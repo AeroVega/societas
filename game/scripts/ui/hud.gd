@@ -1,11 +1,12 @@
-# Heads-up display: planet controls, time controls, overlays and legends,
-# sculpting tools, the cell inspector and the help overlay. Everything the
-# player changes goes to the simulation as a command through main.gd; every
-# number shown comes from the latest snapshot.
+# The interface's root: it builds the time controls, the planet's controls
+# (each group a page of the workspace, shell/build_page.gd), the layers' keys,
+# the alarm and the help, and hands every snapshot on. Where things stand is
+# the shell's business (shell/game_shell.gd). Everything the player changes
+# goes to the simulation as a command through main.gd; every number shown
+# comes from the latest snapshot.
 extends Control
 
-const PANEL_WIDTH := 350
-const FONT_SIZE := 15
+const FONT_SIZE := UiTheme.FONT_SIZE
 const HistoryChart := preload("res://scripts/ui/history_chart.gd")
 const HardshipPanel := preload("res://scripts/ui/hardship_panel.gd")
 
@@ -44,17 +45,13 @@ var _pace_behind := false  # the label shows the pace kept, not the speed chosen
 const PACE_BEHIND_COLOUR := Color(1.0, 0.72, 0.3)
 var _history_ms := 0
 var _pause_button: Button
-var _overlay_buttons: Array[Button] = []
-var _view_buttons := {}   # setting key -> CheckBox: show or hide the sun, the moon, the clouds
 var _brush_buttons: Array[Button] = []
 var _brush_size: HSlider
 var _brush_size_label: Label
 var _brush_strength: HSlider
 var _brush_strength_label: Label
-var _legend: VBoxContainer
-var _inspector: PanelContainer
-var _inspector_body: VBoxContainer
 var _help: PanelContainer
+var _help_centre: CenterContainer
 var _help_box: VBoxContainer
 var _busy: PanelContainer
 var _busy_label: Label
@@ -66,8 +63,8 @@ var _relief_note: Label
 var _was_limited := false
 var _flash_until := 0
 var _state: Dictionary = {}
-var _inspector_dirty := false
-var minimaps: MinimapPanel
+var minimaps: MinimapPanel       # the layers as small maps, in the layer panel
+var layers: LayerPanel           # what the map shows
 # The planet's fate and its water.
 var _fate_sign: Label
 var _water_label: Label
@@ -85,28 +82,22 @@ var _moon_strike: Button
 var _alarm_title: Label
 var _alarm_text: Label
 var _alarm_revert: Button
-var _place_tween: Tween
 
 var hardships: Node
 
 # Part 2 (sprint 5).
 var part2: Part2Hud
-var shell: GameShell             # whole-game UI: the shell Chronicles is played through
-var _time_panel: PanelContainer
-var _bar_end: Array[Control] = []  # the time bar's help and menu
-var _part1_boxes: Array[VBoxContainer] = []
-var _commit_button: Button
-var _subtitle: Label
+var shell: GameShell             # the bar, the workspace and where everything stands
+var bar_end: Array[Control] = []   # help and the menu, at the bar's end
+var shelf: Control               # hidden: the parts no page is showing
+var build_head: VBoxContainer    # the world's readings, at the top of every worldbuilding page
 var _locked_shown := false
 var _skip_button: Button
 var _attention_button: MenuButton
-var _hide_hud_button: Button
 var _stopped_icon: UiIcons.IconView
-const CLOCK_WIDTH := 430          # sprint 11: the date's fixed width in the time bar
-var time_row: HBoxContainer       # the time bar's row (its width is checked by the flow test)
+var time_row: HBoxContainer       # the time controls, in the middle of the shell's bar
 var compass: Compass              # sprint 11: north, south, east and west on screen
 var continent_map: ContinentMap   # sprint 11: the land around the view, in the corner (Part 2)
-var _overlay_panel: PanelContainer
 
 
 func setup(main_node: Node) -> void:
@@ -114,14 +105,14 @@ func setup(main_node: Node) -> void:
 	set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	mouse_filter = Control.MOUSE_FILTER_IGNORE
 	theme = Game.theme
-	_build_left_panel()
+	shelf = Control.new()
+	shelf.visible = false
+	add_child(shelf)
+	_build_sections()
 	_build_time_bar()
-	_build_overlay_bar()
-	_build_inspector()
 	_build_help()
 	_build_busy()
 	_flash = Label.new()
-	_flash.add_theme_color_override("font_color", Color(1, 0.95, 0.75))
 	_flash.set_anchors_preset(Control.PRESET_BOTTOM_RIGHT)
 	_flash.offset_left = -640
 	_flash.offset_right = -20
@@ -131,7 +122,7 @@ func setup(main_node: Node) -> void:
 	_flash.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
 	_flash.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	_flash.grow_vertical = Control.GROW_DIRECTION_BEGIN
-	_flash.add_theme_stylebox_override("normal", UiTheme._box(Color("101925ed"), Color("ffd18b70"), 5))
+	_flash.add_theme_stylebox_override("normal", UiTheme._box(ShellTheme.SURFACE, Color(1, 1, 1, 0.16), 6, 10))
 	_flash.hide()
 	add_child(_flash)
 	_build_alarm()
@@ -142,14 +133,15 @@ func setup(main_node: Node) -> void:
 	continent_map = ContinentMap.new()  # sprint 11 (playtest): Part 2's map, at continent scale
 	add_child(continent_map)
 	continent_map.setup(main)
+	layers = LayerPanel.new()
+	add_child(layers)
+	layers.setup(main)
+	minimaps = layers.maps
 	shell = GameShell.new()
 	add_child(shell)
 	shell.setup(main)
-	minimaps = MinimapPanel.new()
-	add_child(minimaps)
-	minimaps.setup(main)
-	minimaps.layout_changed.connect(_place_inspector.bind(true))
-	_place_inspector()
+	for c in [_alarm, _busy, _help_centre]:   # over the bar and the workspace while they show
+		c.move_to_front()
 	main.snapshot_applied.connect(_on_snapshot)
 	on_overlay_changed(0)
 	on_brush_changed()
@@ -167,8 +159,8 @@ func _panel(anchor: int) -> PanelContainer:
 func _heading(parent: Control, text: String) -> void:
 	var l := Label.new()
 	l.text = text
-	l.add_theme_font_size_override("font_size", FONT_SIZE + 2)
-	l.add_theme_color_override("font_color", Color(0.98, 0.85, 0.55))
+	l.add_theme_font_size_override("font_size", ShellTheme.SECTION)
+	l.add_theme_font_override("font", ShellTheme.bold())
 	parent.add_child(l)
 
 
@@ -177,7 +169,7 @@ func _note(parent: Control, text: String) -> Label:
 	l.text = text
 	l.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	l.add_theme_font_size_override("font_size", FONT_SIZE - 2)
-	l.add_theme_color_override("font_color", Color(0.65, 0.68, 0.74))
+	l.add_theme_color_override("font_color", ShellTheme.MUTED)
 	parent.add_child(l)
 	return l
 
@@ -235,74 +227,36 @@ func _slider(parent: Control, key: String, title: String, lo: float, hi: float, 
 	return s
 
 
-# Sprint 9: Part 1's panel no longer scrolls. What a player needs at every
-# moment stays on top (the way into the age of life and the hardship readings).
-# Controls sit in five sections, one shown at a time,
-# each picked by an icon; explanations moved into tooltips. Part 2 hides the
-# panel: its own interface is Part2Hud.
-const SECTIONS := [["life", "Hardships and their maps"], ["orbit", "Star and orbit"],
-	["planet", "The planet: size, water, readings and the air over time"], ["sculpt", "Sculpt the land"],
-	["acts", "Acts and the moon"]]
-var _left: PanelContainer
+# Worldbuilding's controls, a group to a page (shell/build_page.gd shows one at a time
+# with the world's readings above it): [title, the word on its tab].
+const SECTIONS := [["What will be hard", "Hardships"], ["Star and orbit", "Orbit"], ["Water and air", "Planet"],
+	["Shape the land", "Land"], ["Comets, volcanoes and the moon", "Events"]]
 var _sections: Array[VBoxContainer] = []
-var _section_buttons: Array[Button] = []
 
 
-func _build_left_panel() -> void:
-	var panel := _panel(Control.PRESET_TOP_LEFT)
-	_left = panel
-	panel.offset_left = 12
-	panel.offset_top = 12
-	panel.custom_minimum_size = Vector2(PANEL_WIDTH, 0)
-	var box := VBoxContainer.new()
-	box.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	box.add_theme_constant_override("separation", 8)
-	panel.add_child(box)
-	_subtitle = Label.new()  # kept for the flow of _sync_part; not shown
-	_subtitle.visible = false
-	box.add_child(_subtitle)
-
-	# Part 2 (sprint 9): its own interface, over the whole screen.
+func _build_sections() -> void:
+	# Part 2: its panels' content and what is said over the land.
 	part2 = Part2Hud.new()
 	add_child(part2)
 	part2.setup(main)
 	part2.visible = false
-
-	var outer := box
-	box = VBoxContainer.new()
-	box.add_theme_constant_override("separation", 8)
-	outer.add_child(box)
-	_part1_boxes.append(box)
-	_commit_button = _button(box, "Begin the age of life…", func(): main.commit_panel.open())
-	_commit_button.custom_minimum_size = Vector2(0, 40)
-	_commit_button.tooltip_text = "Lock the planet, follow life ashore and look for a chance to shelter wildlife before the first tool users appear."
-
+	build_head = VBoxContainer.new()
+	build_head.add_theme_constant_override("separation", 8)
+	shelf.add_child(build_head)
 	var summary := VBoxContainer.new()
-	box.add_child(summary)
-	_fate_sign = _note(box, "")
+	build_head.add_child(summary)
+	_fate_sign = _note(build_head, "")
 	_fate_sign.add_theme_color_override("font_color", UiTheme.WARN)
 	_fate_sign.visible = false
-
-	# The sections, one at a time.
-	var tabs := HBoxContainer.new()
-	tabs.add_theme_constant_override("separation", 4)
-	box.add_child(tabs)
-	var group := ButtonGroup.new()
 	for i in SECTIONS.size():
-		var b := UiIcons.button(SECTIONS[i][0], SECTIONS[i][1], func(): _show_section(i), "", 20.0)
-		b.toggle_mode = true
-		b.button_group = group
-		b.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-		tabs.add_child(b)
-		_section_buttons.append(b)
 		var sec := VBoxContainer.new()
-		sec.add_theme_constant_override("separation", 6)
-		box.add_child(sec)
+		sec.add_theme_constant_override("separation", 8)
+		shelf.add_child(sec)
 		_sections.append(sec)
 	hardships = HardshipPanel.new()
 	add_child(hardships)
 	hardships.setup(main, summary, _sections[0])
-	box = _sections[1]
+	var box: VBoxContainer = _sections[1]
 
 	# Star and orbit
 	_slider(box, "zone", "Habitable zone", 0.0, 1.0, 0.001,
@@ -366,8 +320,7 @@ func _build_left_panel() -> void:
 		var kind: int = item[1]
 		var b := _button(brush_row, item[0], func(): main.set_brush(kind if main.brush_kind != kind else -1), true)
 		b.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-		Controls.tip(b, brush_tips[kind] + "
-Shift-scroll or {tool_less} {tool_more} size the brush, Ctrl-scroll sets its strength; middle-drag moves the camera.")
+		Controls.tip(b, brush_tips[kind] + "\nShift-scroll or {tool_less} {tool_more} size the brush, Ctrl-scroll sets its strength; middle-drag moves the camera.")
 		_brush_buttons.append(b)
 	box.add_child(brush_row)
 	_brush_size = _slider(box, "brush_size", "Brush size", 50.0, 3000.0, 10.0,
@@ -389,16 +342,13 @@ Shift-scroll or {tool_less} {tool_more} size the brush, Ctrl-scroll sets its str
 
 	# Acts and the moon
 	_build_acts_section(_sections[4])
-	_show_section(int(Game.settings.get("part1_section", 1)))
 
 
+# Opens a group of the planet's controls in the workspace.
 func _show_section(i: int) -> void:
 	i = clampi(i, 0, _sections.size() - 1)
-	for k in _sections.size():
-		_sections[k].visible = k == i
-		_section_buttons[k].set_pressed_no_signal(k == i)
-	if _history and _sections[2].visible:
-		_history_ms = 0
+	_history_ms = 0
+	shell.open("build", {"section": i}, "replace" if shell.showing() == "build" else "push")
 
 
 # Water and the acts that change it: an icy comet brings water, a volcanic
@@ -647,13 +597,8 @@ func on_fate_stage(f: Dictionary, stage: int, first: bool) -> void:
 
 
 func _build_time_bar() -> void:
-	var panel := _panel(Control.PRESET_CENTER_TOP)
-	panel.offset_top = 12
-	panel.grow_horizontal = Control.GROW_DIRECTION_BOTH
-	_time_panel = panel
 	var row := HBoxContainer.new()
 	row.add_theme_constant_override("separation", 6)
-	panel.add_child(row)
 	_pause_button = UiIcons.button("pause", "", func(): main.toggle_pause())
 	Controls.tip(_pause_button, "Pause or resume ({pause})")
 	row.add_child(_pause_button)
@@ -687,7 +632,6 @@ func _build_time_bar() -> void:
 	# longer text is cut short with an ellipsis), and the stopped icon keeps
 	# its place when hidden.
 	_clock = Label.new()
-	_clock.custom_minimum_size = Vector2(CLOCK_WIDTH, 0)
 	_clock.clip_text = true
 	_clock.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
 	_clock.mouse_filter = Control.MOUSE_FILTER_PASS
@@ -704,103 +648,23 @@ func _build_time_bar() -> void:
 	stopped_slot.size_flags_vertical = Control.SIZE_SHRINK_CENTER
 	stopped_slot.add_child(_stopped_icon)
 	row.add_child(stopped_slot)
-	_hide_hud_button = UiIcons.button("layers", "", main.toggle_interface)
-	Controls.tip(_hide_hud_button, "Hide interface ({toggle_interface})")
-	row.add_child(_hide_hud_button)
+	for c in [_skip_button, _attention_button]:   # the age of life's
+		c.visible = false
 	time_row = row
-	var gap := Control.new()
-	gap.custom_minimum_size = Vector2(6, 0)
-	row.add_child(gap)
-	_bar_end.append(gap)
-	row.add_child(Controls.tip(UiIcons.button("help", "", toggle_help), "Help ({help})"))
-	row.add_child(Controls.tip(UiIcons.button("menu", "", func(): main.pause_menu.open()), "Menu ({cancel}): save, load, options"))
-	_bar_end.append(row.get_child(-2))
-	_bar_end.append(row.get_child(-1))
-
-
-# Whole-game UI: the shell shows the time controls in its own bar while it is
-# active (`middle`), with help and the menu at its end (`end`); null gives them back.
-func lend_time_bar(middle: Control, end: Control) -> void:
-	time_row.reparent(middle if middle else _time_panel, false)
-	for c in _bar_end:
-		c.reparent(end if end else time_row, false)
-	_time_panel.visible = middle == null
-	if middle == null:
-		_clock.custom_minimum_size.x = CLOCK_WIDTH
-		_time_panel.reset_size()
-
-
-# What each layer shows: on the layer's button, not under the bar.
-const OVERLAY_TIPS := [
-	"True colour: the planet as it would look from orbit",
-	"Temperature",
-	"Rainfall: a year's rate",
-	"Biomes: what this climate would support",
-	"Surface winds. Teal: from the east. Orange: from the west",
-	"Sea ice and snow cover",
-	"Surface currents: the heat a current brings (warm poleward, cold toward the equator); streaks drift with the water",
-	"Hardships: choose what to map in the survey cards",
-	"Plates: each plate its own colour, streaks drifting the way it moves; edges by kind; dark red dots volcanoes, orange dots plumes; warm ground shakes",
-	"Knowledge: where a capability spread and when, coloured from the first places to the latest, with a line at each front",
-]
-
-
-func _build_overlay_bar() -> void:
-	var panel := _panel(Control.PRESET_CENTER_BOTTOM)
-	_overlay_panel = panel
-	panel.offset_bottom = -12
-	panel.grow_horizontal = Control.GROW_DIRECTION_BOTH
-	panel.grow_vertical = Control.GROW_DIRECTION_BEGIN
-	var col := VBoxContainer.new()
-	panel.add_child(col)
-	var row := HBoxContainer.new()
-	for i in Globe.OVERLAYS.size():
-		var b := _button(row, Globe.OVERLAYS[i], func(): main.set_overlay(i), true)
-		Controls.tip(b, OVERLAY_TIPS[i] + " ({map_view_%d})" % (i + 1))
-		_overlay_buttons.append(b)
-	# What the view shows besides the planet.
-	var gap := Control.new()
-	gap.custom_minimum_size = Vector2(14, 0)
-	row.add_child(gap)
-	for item in [["show_sun", "Sun", "{toggle_sun}: show or hide the sun (its light stays)"],
-			["show_moon", "Moon", "{toggle_moon}: show or hide the moon (its tides stay)"],
-			["show_clouds", "Clouds", "{toggle_clouds}: show or hide the clouds (ash, haze and steam stay)"]]:
-		var key: String = item[0]
-		# Check boxes, not tabs: they show or hide, they don't pick a layer.
-		var b := CheckBox.new()
-		b.text = item[1]
-		b.focus_mode = Control.FOCUS_NONE
-		Controls.tip(b, item[2])
-		b.set_pressed_no_signal(Game.settings[key])
-		b.toggled.connect(func(_on): main.toggle_view(key))
-		row.add_child(b)
-		_view_buttons[key] = b
-	col.add_child(row)
-	_legend = VBoxContainer.new()
-	col.add_child(_legend)
-
-
-func _build_inspector() -> void:
-	_inspector = _panel(Control.PRESET_RIGHT_WIDE)
-	_inspector.offset_right = -12
-	_inspector.offset_left = -12 - PANEL_WIDTH
-	_inspector.offset_top = 12
-	_inspector.offset_bottom = -12
-	var scroll := ScrollContainer.new()
-	scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
-	_inspector.add_child(scroll)
-	_inspector_body = VBoxContainer.new()
-	_inspector_body.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	scroll.add_child(_inspector_body)
-	_inspector.visible = false
+	bar_end = [Controls.tip(UiIcons.button("help", "", toggle_help), "Help ({help})"),
+		Controls.tip(UiIcons.button("menu", "", func(): main.pause_menu.open()), "Menu ({cancel}): save, load, options")]
 
 
 func _build_help() -> void:
-	_help = _panel(Control.PRESET_CENTER)
-	_help.grow_horizontal = Control.GROW_DIRECTION_BOTH
-	_help.grow_vertical = Control.GROW_DIRECTION_BOTH
-	_help_box = VBoxContainer.new()
-	_help.add_child(_help_box)
+	_help_centre = CenterContainer.new()
+	_help_centre.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	_help_centre.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	add_child(_help_centre)
+	_help = PanelContainer.new()
+	_help_centre.add_child(_help)
+	var parts := ShellTheme.dialog(_help, 0)
+	_help_box = parts[0]
+	(parts[1] as Control).add_child(ShellTheme.button("Close", toggle_help))
 	_fill_help()
 	Game.controls_changed.connect(_fill_help)
 	_help.visible = false
@@ -865,7 +729,7 @@ func _help_grid(parent: Control, title: String, rows: Array) -> void:
 	for pair in rows:
 		var k := Label.new()
 		k.text = pair[0]
-		k.add_theme_color_override("font_color", Color(0.98, 0.85, 0.55))
+		k.add_theme_color_override("font_color", ShellTheme.MUTED)
 		k.add_theme_font_size_override("font_size", FONT_SIZE - 1)
 		grid.add_child(k)
 		var v := Label.new()
@@ -1031,10 +895,6 @@ func _draw() -> void:
 func _process(_delta: float) -> void:
 	if main._plate_from != Vector3.ZERO:
 		queue_redraw()
-	# The panel follows its content down as well as up (a section or a
-	# line that goes away): a container keeps its size otherwise.
-	if _left.visible and _left.size.y > _left.get_combined_minimum_size().y + 0.5:
-		_left.reset_size()
 	if not _pending.is_empty() and Time.get_ticks_msec() - _last_send_ms > 100:
 		_flush_params()
 	if _flash.text != "" and Time.get_ticks_msec() > _flash_until and not _flash.has_meta("fading"):
@@ -1048,9 +908,6 @@ func _process(_delta: float) -> void:
 			_flash.modulate.a = 1.0
 			_flash.remove_meta("fading"))
 		_flash.set_meta("tween", tw)
-	if _inspector_dirty and _inspector.visible:
-		_inspector_dirty = false
-		refresh_inspector()
 
 
 # --- Snapshot updates ------------------------------------------------------------------
@@ -1114,33 +971,20 @@ func _on_snapshot(state: Dictionary) -> void:
 	t = main._prof("hud_part1", t)
 	if state.get("annual_climate", false) != _legend_annual:
 		on_overlay_changed(_legend_overlay)
-	if main.selected_cell >= 0:
-		_inspector_dirty = true
 	_sync_part(state)
 	_sync_interrupt_banner(state)
 	main._prof("hud_part2", t)
 
 
-# Part 1 shows the planet's controls and the way into the age of life; Part
-# 2 hides them (the planet is locked, and the core ignores them too) and
-# shows the species, mana and the rain.
+# Before the age of life the workspace holds the planet's controls; after it the
+# planet is locked (the core ignores them too) and the people's pages take over.
 func _sync_part(state: Dictionary) -> void:
 	var is_locked: bool = state.get("locked", false)
 	if is_locked != _locked_shown:
 		_locked_shown = is_locked
-		for b in _part1_boxes:
-			b.visible = not is_locked
-		_left.visible = not is_locked
 		part2.visible = is_locked
-		_overlay_panel.visible = not is_locked
-		minimaps.set_part_allowed(not is_locked)
 		_skip_button.visible = is_locked
 		_attention_button.visible = is_locked
-		_hide_hud_button.visible = not is_locked
-		_inspector.offset_top = 184.0 if is_locked else 12.0
-		compass.offset_top = 110.0 if is_locked else 60.0
-		compass.offset_bottom = compass.offset_top + Compass.SIZE
-		_place_inspector()
 		on_overlay_changed(_legend_overlay)
 	shell.sync(state)
 	if is_locked:
@@ -1326,14 +1170,11 @@ func on_overlay_changed(index: int) -> void:
 	_legend_overlay = index
 	_legend_annual = _state.get("annual_climate", false)
 	var when := "annual mean" if _legend_annual else "current"
-	for i in _overlay_buttons.size():
-		_overlay_buttons[i].set_pressed_no_signal(i == index)
-	for c in _legend.get_children():
+	for c in layers.legend.get_children():
+		layers.legend.remove_child(c)
 		c.queue_free()
-	if part2:
-		for c in part2.layer_legend.get_children():
-			c.queue_free()
-		part2.on_overlay_changed(index)
+	if Globe.is_society(index):
+		SocietyLegend.build(layers.legend, index - Globe.SOCIETY, main)
 	match index:
 		0:
 			pass
@@ -1355,12 +1196,7 @@ func on_overlay_changed(index: int) -> void:
 				["sliding", Color(0.92, 0.92, 0.92)], ["volcano", Color(0.45, 0.03, 0.02)], ["plume", Color(1.0, 0.62, 0.10)]])
 		9:
 			_knowledge_legend()
-
-
-# Where a layer's legend goes: under the layer bar in Part 1, in the layer
-# badge in Part 2 (which hides the bar).
-func _legend_box() -> VBoxContainer:
-	return part2.layer_legend if part2 and _state.get("locked", false) else _legend
+	layers.on_overlay(index)
 
 
 # Capabilities You Can See: the knowledge layer's legend. A choice of what to
@@ -1376,7 +1212,7 @@ func _knowledge_legend() -> void:
 		if int(e["id"]) == main.knowledge_shown:
 			pick.select(pick.item_count - 1)
 	pick.item_selected.connect(func(i: int): main.show_knowledge(pick.get_item_id(i)))
-	_legend_box().add_child(pick)
+	layers.legend.add_child(pick)
 	var shown: Dictionary = {}
 	for e in info:
 		if int(e["id"]) == main.knowledge_shown:
@@ -1399,8 +1235,9 @@ func _knowledge_legend() -> void:
 
 
 func _word_legend(items: Array) -> void:
-	var row := HBoxContainer.new()
-	row.add_theme_constant_override("separation", 14)
+	var row := GridContainer.new()
+	row.columns = 6 if items.size() > 4 else items.size() * 2
+	row.add_theme_constant_override("h_separation", 8)
 	for it in items:
 		var sw := ColorRect.new()
 		sw.color = it[1]
@@ -1411,14 +1248,15 @@ func _word_legend(items: Array) -> void:
 		l.text = it[0]
 		l.add_theme_font_size_override("font_size", FONT_SIZE - 3)
 		row.add_child(l)
-	_legend_box().add_child(row)
+	layers.legend.add_child(row)
 
 
 func _legend_note(text: String) -> void:
 	var l := Label.new()
 	l.text = text
+	l.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	l.add_theme_font_size_override("font_size", FONT_SIZE - 2)
-	_legend_box().add_child(l)
+	layers.legend.add_child(l)
 
 
 func _gradient_legend(stops: Array, colors: Array, unit: String) -> void:
@@ -1432,8 +1270,8 @@ func _gradient_legend(stops: Array, colors: Array, unit: String) -> void:
 	var rect := TextureRect.new()
 	rect.texture = tex
 	rect.stretch_mode = TextureRect.STRETCH_SCALE
-	rect.custom_minimum_size = Vector2(560, 12)
-	_legend_box().add_child(rect)
+	rect.custom_minimum_size = Vector2(300, 12)
+	layers.legend.add_child(rect)
 	var labels := HBoxContainer.new()
 	for s in stops:
 		var l := Label.new()
@@ -1445,7 +1283,7 @@ func _gradient_legend(stops: Array, colors: Array, unit: String) -> void:
 	u.text = unit
 	u.add_theme_font_size_override("font_size", FONT_SIZE - 3)
 	labels.add_child(u)
-	_legend_box().add_child(labels)
+	layers.legend.add_child(labels)
 
 
 # Ocean currents: the heat a current brings, cold blue to warm red-orange,
@@ -1459,8 +1297,8 @@ func _currents_legend() -> void:
 	var rect := TextureRect.new()
 	rect.texture = tex
 	rect.stretch_mode = TextureRect.STRETCH_SCALE
-	rect.custom_minimum_size = Vector2(560, 12)
-	_legend_box().add_child(rect)
+	rect.custom_minimum_size = Vector2(300, 12)
+	layers.legend.add_child(rect)
 	var labels := HBoxContainer.new()
 	for word in ["cold current", "drift", "warm current"]:
 		var l := Label.new()
@@ -1470,18 +1308,17 @@ func _currents_legend() -> void:
 		l.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER if word == "drift" else (
 			HORIZONTAL_ALIGNMENT_RIGHT if word == "warm current" else HORIZONTAL_ALIGNMENT_LEFT)
 		labels.add_child(l)
-	_legend_box().add_child(labels)
+	layers.legend.add_child(labels)
 
 
 func on_view_changed() -> void:
-	for key in _view_buttons:
-		_view_buttons[key].set_pressed_no_signal(Game.settings[key])
+	layers.refresh()
 
 
 func _biome_legend() -> void:
 	var names: PackedStringArray = SimCore.biome_names()
 	var grid := GridContainer.new()
-	grid.columns = 5
+	grid.columns = 2
 	for i in names.size():
 		var row := HBoxContainer.new()
 		var sw := ColorRect.new()
@@ -1493,7 +1330,7 @@ func _biome_legend() -> void:
 		l.add_theme_font_size_override("font_size", FONT_SIZE - 3)
 		row.add_child(l)
 		grid.add_child(row)
-	_legend_box().add_child(grid)
+	layers.legend.add_child(grid)
 
 
 # --- Brushes ----------------------------------------------------------------------------
@@ -1509,150 +1346,19 @@ func on_brush_changed() -> void:
 	_value_labels["brush_strength"].text = _strength_text(v)
 
 
-# --- Inspector ------------------------------------------------------------------------------
+# --- The place looked at --------------------------------------------------------------------
 
-# The inspector sits left of the mini-map column when the column shows.
-# It glides there when the column comes or goes (cubic ease-out, 260 ms).
-func _place_inspector(animate := false) -> void:
-	var right := -12.0 - (minimaps.shown_width() if minimaps else 0.0)
-	var targets := [[_inspector, right, right - PANEL_WIDTH]]
-	if _locked_shown:
-		_flash.set_anchors_preset(Control.PRESET_CENTER_BOTTOM)
-		_flash.offset_top = -151
-		_flash.offset_bottom = -117
-		targets.append([_flash, 245.0, -245.0])
-	else:
-		_flash.set_anchors_preset(Control.PRESET_BOTTOM_RIGHT)
-		_flash.offset_top = -196
-		_flash.offset_bottom = -164
-		targets.append([_flash, right - 8.0, right - 8.0 - 560.0])
-	if _place_tween and _place_tween.is_valid():
-		_place_tween.kill()
-	if not animate or UiMotion.reduced():
-		for t in targets:
-			t[0].offset_right = t[1]
-			t[0].offset_left = t[2]
-		return
-	_place_tween = create_tween().set_parallel().set_trans(Tween.TRANS_CUBIC).set_ease(Tween.EASE_OUT)
-	for t in targets:
-		_place_tween.tween_property(t[0], "offset_right", t[1], 0.26)
-		_place_tween.tween_property(t[0], "offset_left", t[2], 0.26)
+# Worldbuilding (and developer mode): the page of the district selected (shell/cell_page.gd).
+func show_inspector(visible_now: bool) -> void:
+	main.sim.set_watched_cell(main.selected_cell if visible_now else -1)
+	if visible_now:
+		shell.open("cell", {"cell": main.selected_cell}, "replace" if shell.showing() == "cell" else "push")
+	elif shell.showing() == "cell":
+		shell.back()
 
 
 func toggle_minimaps() -> void:
-	minimaps.toggle()
-	if not _state.get("locked", false):
-		flash("Maps shown" if minimaps.shown else Controls.text("Maps hidden ({toggle_minimaps})"))
-
-
-func show_inspector(visible_now: bool) -> void:
-	UiMotion.show_if(_inspector, visible_now, Vector2(1.0, 0.5))
-	main.sim.set_watched_cell(main.selected_cell if visible_now else -1)
-
-
-func refresh_inspector() -> void:
-	for c in _inspector_body.get_children():
-		c.queue_free()
-	var cell: int = main.selected_cell
-	if cell < 0:
-		return
-	var info: Dictionary = main.sim.cell_info(cell)
-	var x: Dictionary = main.sim.get_watched_explanation()
-	if info.is_empty():
-		return
-	# Sprint 8, Ruins That Remain: a ruin says what it knows about itself first (how it ended, when, what is left).
-	var site: Dictionary = SocietyView.ruin_on(_state, cell)
-	if not site.is_empty():
-		_heading(_inspector_body, SocietyView.ruin_title(site))
-		_add_line(String(site.get("clue", "")))
-		for line in SocietyView.ruin_lines(site):
-			_add_line(String(line))
-		if int(site.get("kind", 0)) == 2:
-			var who := String(site.get("people_name", "its people"))
-			_note(_inspector_body, "%s%s keep their village above the flood line, on the valley side." % [who.left(1).to_upper(), who.substr(1)])
-		var record_id: int = int(site.get("record", -1))
-		if record_id >= 0:
-			_button(_inspector_body, "Trace it in the record", func(): main.show_record_chain(record_id))
-	_heading(_inspector_body, "Cell %d" % cell)
-	var lat: float = info["latitude_deg"]
-	var lon: float = info["longitude_deg"]
-	_add_line("%.1f° %s, %.1f° %s" % [absf(lat), "N" if lat >= 0 else "S", absf(lon), "E" if lon >= 0 else "W"])
-	_add_line("%s, %+.0f m (%.0f km²)" % ["Land" if info["land"] else "Sea", info["elevation_m"], info["area_km2"]])
-	var relief: Dictionary = _state.get("relief", {})
-	var top: float = relief.get("max_height_m", 1e9)
-	var bottom: float = relief.get("max_depth_m", 1e9)
-	if info["elevation_m"] >= top - 1.0:
-		_add_line("Limited by gravity: %.1f km is as high as rock stands here." % (top / 1000.0))
-	elif info["elevation_m"] <= -bottom + 1.0:
-		_add_line("Limited by gravity: %.1f km is as deep as a basin goes here." % (bottom / 1000.0))
-	_add_line("Temperature: %.1f °C now, %.1f °C yearly mean" % [info["temperature_c"], info["annual_temperature_c"]])
-	_add_line("Rain: %.0f mm/yr now, %.0f mm/yr yearly" % [info["precipitation_mm_yr"], info["annual_precipitation_mm"]])
-	_add_line("Ice or snow: %.0f%%" % (info["ice"] * 100.0))
-	_add_line("Wind: %.1f m/s %s" % [Vector2(info["wind_east_ms"], info["wind_north_ms"]).length(),
-		_compass(info["wind_east_ms"], info["wind_north_ms"])])
-	_add_line("Potential biome: %s" % info["biome_name"])
-	# Restless Ground: the plate under the place and the nearest edge.
-	var ground: Dictionary = main.sim.ground_at(info["direction"])
-	if not ground.is_empty() and String(ground.get("text", "")) != "":
-		_add_line("Ground: %s" % ground["text"])
-	if x.get("cell", -1) != cell:
-		_note(_inspector_body, "Working out why...")
-		return
-	_heading(_inspector_body, "Why this temperature?")
-	_parts(x["temperature_parts"], "%+.1f °C", x["temperature_c"], "%.1f °C")
-	_heading(_inspector_body, "Why this much rain?")
-	_parts(x["precipitation_parts"], "%+.0f mm", x["precipitation_mm_yr"], "%.0f mm/yr")
-	_note(_inspector_body, "Air here carries %.0f mm of water, %.0f%% of what it could hold." % [x["moisture_mm"],
-		x["moisture_vs_saturation"] * 100.0])
-
-
-func _compass(u: float, v: float) -> String:
-	if Vector2(u, v).length() < 0.2:
-		return "(calm)"
-	var dirs := ["east", "north-east", "north", "north-west", "west", "south-west", "south", "south-east"]
-	var a := fposmod(atan2(v, u), TAU)
-	return "toward the " + dirs[int(round(a / (TAU / 8.0))) % 8]
-
-
-func _add_line(text: String) -> void:
-	var l := Label.new()
-	l.text = text
-	l.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-	_inspector_body.add_child(l)
-
-
-func _parts(parts: Array, fmt: String, total: float, total_fmt: String) -> void:
-	var grid := GridContainer.new()
-	grid.columns = 2
-	grid.add_theme_constant_override("h_separation", 12)
-	var biggest := 0.001
-	for p in parts:
-		biggest = maxf(biggest, absf(p["value"]))
-	for p in parts:
-		var v: float = p["value"]
-		var name_box := VBoxContainer.new()
-		name_box.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-		var n := Label.new()
-		n.text = p["name"]
-		n.add_theme_font_size_override("font_size", FONT_SIZE - 2)
-		name_box.add_child(n)
-		var bar := ColorRect.new()
-		bar.color = Color(0.90, 0.50, 0.30) if v >= 0 else Color(0.35, 0.60, 0.95)
-		bar.custom_minimum_size = Vector2(maxf(2.0, absf(v) / biggest * 200.0), 4)
-		name_box.add_child(bar)
-		grid.add_child(name_box)
-		var val := Label.new()
-		val.text = fmt % v
-		val.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
-		grid.add_child(val)
-	var tl := Label.new()
-	tl.text = "Total"
-	grid.add_child(tl)
-	var tv := Label.new()
-	tv.text = total_fmt % total
-	tv.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
-	grid.add_child(tv)
-	_inspector_body.add_child(grid)
+	layers.toggle()
 
 
 # --- Misc -------------------------------------------------------------------------------------

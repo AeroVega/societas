@@ -29,25 +29,31 @@ var _challenge_state := {}
 
 func setup(game: Node) -> void:
 	main = game
-	add_theme_constant_override("separation", 7)
+	add_theme_constant_override("separation", 8)
 	add_child(_board)
-	_board.add_child(UiTheme.heading("Challenges"))
+	_board.add_theme_constant_override("separation", 10)
 	_board.add_child(_board_summary)
 	_active_location = UiTheme.button("Visit challenge", func():
 		main.show_problem(_challenge_state.active.direction))
 	_board.add_child(_active_location)
 	for i in 3:
+		var ground := PanelContainer.new()
+		ground.add_theme_stylebox_override("panel", ShellTheme._row(ShellTheme.WELL, 12))
 		var card := VBoxContainer.new()
+		ground.add_child(card)
 		card.add_child(UiTheme.heading(""))
 		card.add_child(UiTheme.note(""))
 		var actions := HBoxContainer.new()
 		actions.add_child(UiTheme.button("Visit", func():
 			main.show_problem(_challenge_state.offers[i].direction)))
-		actions.add_child(UiTheme.button("Accept", func():
+		actions.add_child(UiTheme.button("Take it on", func():
 			main.sim.accept_challenge(_challenge_state.offers[i].id)))
 		card.add_child(actions)
-		_board.add_child(card)
+		_board.add_child(ground)
 		_offer_cards.append(card)
+	var gap := Control.new()
+	gap.custom_minimum_size.y = 8
+	add_child(gap)
 	add_child(UiTheme.heading("Five-year promises"))
 	_art.custom_minimum_size = Vector2(304, 78)
 	_art.draw.connect(_draw_land)
@@ -92,7 +98,7 @@ func refresh(so: Dictionary, force := false) -> void:
 		var button := _buttons[i]
 		button.visible = not active or current == i
 		button.disabled = active or v.tried or so.group_count == 0
-		button.text = "Promise   ·   " + str(v.name)
+		button.text = "Promise: " + str(v.name)
 		_terms[i].visible = button.visible
 		_terms[i].text = "%s for %d of %d seasons." % [TERMS[i], v.goal, p.duration]
 		if v.tried:
@@ -159,12 +165,12 @@ func _refresh_challenges(board: Dictionary) -> void:
 	_board_summary.visible = not _board_summary.text.is_empty()
 	for i in _offer_cards.size():
 		var card := _offer_cards[i]
-		card.visible = active.is_empty() and i < board.offers.size()
-		if not card.visible:
+		(card.get_parent() as Control).visible = active.is_empty() and i < board.offers.size()
+		if not (card.get_parent() as Control).visible:
 			continue
 		var offer: Dictionary = board.offers[i]
 		card.get_child(0).text = offer.title
-		card.get_child(1).text = "%s\n%s\n%s · Offer expires in %d seasons" % [
+		card.get_child(1).text = "%s\n%s\n%s. The offer stands for %d seasons." % [
 			offer.target, _challenge_goal(offer), _challenge_reward(offer), offer.expires]
 
 

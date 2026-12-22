@@ -13,7 +13,12 @@ func title() -> String:
 
 
 func subtitle() -> String:
-	return "What you changed, whether it held, and what that earns"
+	return "What you changed, whether it held, and what that earns" if _earned() else "What you changed, whether it held, and 30 years at a time"
+
+
+# Chronicles: a jump is earned. Anywhere else the years may pass at any time.
+func _earned() -> bool:
+	return main.mode_rules().get("earned_jump", false)
 
 
 func key() -> Array:
@@ -56,6 +61,14 @@ func _standing(j: Dictionary) -> void:
 	var box := section("")
 	if args.get("made", false) and not j.get("can", false):
 		box.add_child(ShellTheme.label("Done. The game now follows what comes of it.", ShellTheme.BODY, ShellTheme.GAIN, ShellTheme.bold()))
+	if not _earned():
+		if j.get("can", false):
+			box.add_child(para("Let %d years pass whenever you like. Time stops at the end, and the game shows what is different." % int(j.get("years", 30))))
+		else:
+			box.add_child(para(String(j.get("why", ""))))
+		if society().get("watches", []).is_empty():
+			box.add_child(small("Whatever you do at a place is followed here until it shows whether it made the difference it was for."))
+		return
 	if j.get("can", false):
 		box.add_child(ShellTheme.label("You may let %d years pass" % int(j.get("years", 30)), ShellTheme.SECTION, ShellTheme.ACCENT, ShellTheme.bold()))
 		box.add_child(para("A change you made held. Take the years now or later. Time stops at the end, and the game shows what is different."))
@@ -122,6 +135,10 @@ static func basis(w: Dictionary) -> String:
 	return "Compared with the day you acted, not with a world where you did nothing. Other things changed in that time too."
 
 
+func _waits() -> bool:
+	return society().get("watches", []).any(func(w): return int(w["state"]) == 0)
+
+
 func footer() -> Array[Control]:
 	var j: Dictionary = society().get("jump", {})
 	var out: Array[Control] = []
@@ -129,6 +146,8 @@ func footer() -> Array[Control]:
 		out.append(ShellTheme.button("Stop here", func(): main.stop_generation_jump()))
 		return out
 	if j.get("can", false):
+		if not _earned() and _waits():
+			out.append(ShellTheme.button("Run until it shows", func(): shell.wait_for_watch()))
 		out.append(ShellTheme.button("Let %d years pass" % int(j.get("years", 30)), func(): shell.take_jump(), "PrimaryButton"))
 		return out
 	for w in society().get("watches", []):

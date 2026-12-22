@@ -1,57 +1,46 @@
 # The people's record (sprints 5 and 6): the society's history since the species
 # appeared. Each crisis and each intervention reads as a chain: what happened,
 # why, what it did to the people, and what it leads to, with the people before
-# and after. Every entry with a place can turn the view to it. The planet's
-# own timeline (the eons) and its replay belong to the film that ends Part 1
-# (the hard world's film), not to Part 2's sidebar.
+# and after. An entry shows what happened; the rest unfolds under it, and what
+# it grew from is a press away. The planet's own timeline (the eons) and its
+# replay belong to the film that ends Part 1. The workspace shows it (the
+# "record" panel).
 class_name HistoryPanel
-extends PanelContainer
+extends VBoxContainer
+
+const SHOWN := 40
 
 var main: Node
-var _box: VBoxContainer
 var _key := ""
 var _titles := {}  # record id -> [title, years], for entries that trace back to another
 var _chain_from := -1  # sprint 8: an entry shown first with what it traces back to (-1: none)
+var _unfolded := {}    # record ids whose detail is on show
 
 
 func setup(main_node: Node) -> void:
 	main = main_node
-	set_anchors_and_offsets_preset(Control.PRESET_RIGHT_WIDE)
-	offset_right = -12
-	offset_left = -12 - 420
-	offset_top = 184
-	offset_bottom = -110
-	var bg := StyleBoxFlat.new()
-	bg.bg_color = UiTheme.PANEL_SOLID
-	bg.set_corner_radius_all(8)
-	bg.set_content_margin_all(12)
-	add_theme_stylebox_override("panel", bg)
-	var scroll := ScrollContainer.new()
-	scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
-	add_child(scroll)
-	_box = VBoxContainer.new()
-	_box.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	_box.add_theme_constant_override("separation", 6)
-	scroll.add_child(_box)
+	add_theme_constant_override("separation", 18)
 	visible = false
 
 
 func toggle() -> void:
-	if UiMotion.is_shown(self):
-		UiMotion.conceal(self, Vector2(1.0, 0.5))
-		_chain_from = -1
-	else:
-		refresh(true)
-		UiMotion.reveal(self, Vector2(1.0, 0.5))
+	main.ui.part2.toggle_panel("record")
 
 
 # Sprint 8: opens the record with an entry first, followed back through what
 # it grew from (each entry's "because of"), however old.
 func show_chain(record_id: int) -> void:
 	_chain_from = record_id
-	refresh(true)
-	if not UiMotion.is_shown(self):
-		UiMotion.reveal(self, Vector2(1.0, 0.5))
+	_unfolded[record_id] = true
+	if main.ui.shell.panel_open("record"):
+		refresh(true)
+	else:
+		main.ui.shell.open_panel("record")
+
+
+# Put away: the next look starts from the whole record.
+func end_chain() -> void:
+	_chain_from = -1
 
 
 const KIND_COLOURS := {2: Color(0.55, 0.78, 1.0), 3: Color(1.0, 0.68, 0.30), 5: Color(0.80, 0.72, 1.0),
@@ -72,27 +61,26 @@ func refresh(force := false) -> void:
 	if key == _key and not force:
 		return
 	_key = key
-	for c in _box.get_children():
+	for c in get_children():
+		remove_child(c)
 		c.queue_free()
-	_box.add_child(UiTheme.heading("The record", UiTheme.FONT_SIZE + 6))
 	if not committed:
-		_box.add_child(UiTheme.note("The record begins when the first people appear."))
+		add_child(ShellPage.para("The record begins when the first people appear."))
 		return
-	if _chain_from >= 0:
-		_add_chain(main.sim.get_record())
-	# The planet's own timeline (the eons) belongs to the film that ends Part 1;
-	# this panel holds the people's.
-	_box.add_child(UiTheme.heading("Since they appeared"))
-	_box.add_child(UiTheme.note("Newest first. Each crisis and each thing you did, from its cause to what it led to."))
 	var record: Array = main.sim.get_record()
 	_titles.clear()
 	for e in record:
 		_titles[int(e["id"])] = [String(e["title"]), float(e["years"])]
+	if _chain_from >= 0:
+		_add_chain(record)
+		return
 	record.reverse()
-	for e in record.slice(0, 40):
+	if record.is_empty():
+		add_child(ShellPage.para("Nothing has happened yet that anyone will remember."))
+	for e in record.slice(0, SHOWN):
 		_add_entry(e)
-	if record.size() > 40:
-		_box.add_child(UiTheme.note("Older entries are kept in the save; the panel shows the newest 40."))
+	if record.size() > SHOWN:
+		add_child(ShellPage.small("The newest %d. Older entries are kept in the save." % SHOWN))
 
 
 # Sprint 8: the chosen entry, then each entry it grew from, oldest last.
@@ -100,26 +88,20 @@ func _add_chain(record: Array) -> void:
 	var by_id := {}
 	for e in record:
 		by_id[int(e["id"])] = e
-		_titles[int(e["id"])] = [String(e["title"]), float(e["years"])]
-	_box.add_child(UiTheme.heading("Traced back"))
-	_box.add_child(UiTheme.note("From what is there now, back to what began it."))
+	var back := ShellTheme.button("Show the whole record", _clear_chain)
+	back.size_flags_horizontal = Control.SIZE_SHRINK_BEGIN
+	add_child(back)
 	var id := _chain_from
 	var shown := 0
 	while by_id.has(id) and shown < 6:
 		var e: Dictionary = by_id[id]
 		if shown > 0:
-			var arrow := UiTheme.note("which grew from")
-			arrow.add_theme_color_override("font_color", UiTheme.ACCENT)
-			_box.add_child(arrow)
+			add_child(ShellPage.small("which grew from"))
 		_add_entry(e)
 		shown += 1
 		id = int(e.get("cause_record", -1))
 	if shown == 0:
-		_box.add_child(UiTheme.note("The record no longer holds this story; the place itself still says what it knows."))
-	var close := UiTheme.button("Back to the whole record", _clear_chain)
-	close.focus_mode = Control.FOCUS_NONE
-	_box.add_child(close)
-	_box.add_child(HSeparator.new())
+		add_child(ShellPage.para("The record no longer holds this story. The place itself still says what it knows."))
 
 
 func _clear_chain() -> void:
@@ -128,41 +110,66 @@ func _clear_chain() -> void:
 
 
 func _add_entry(e: Dictionary) -> void:
-	var row := HBoxContainer.new()
-	var line := Label.new()
-	line.text = "Year %d · %s%s" % [Game.part2_year(float(e["years"])), e["title"], "  (still unfolding)" if e.get("open", false) else ""]
-	line.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-	line.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	line.add_theme_color_override("font_color", KIND_COLOURS.get(int(e["kind"]), UiTheme.VALUE))
-	row.add_child(line)
+	var id := int(e["id"])
+	var box := VBoxContainer.new()
+	box.add_theme_constant_override("separation", 3)
+	add_child(box)
+	var head := HBoxContainer.new()
+	head.add_theme_constant_override("separation", 8)
+	var mark := ColorRect.new()   # its kind, as everywhere the record is coloured
+	mark.color = KIND_COLOURS.get(int(e["kind"]), UiTheme.VALUE)
+	mark.custom_minimum_size = Vector2(8, 8)
+	mark.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	mark.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	head.add_child(mark)
+	head.add_child(ShellPage.small("Year %d%s" % [Game.part2_year(float(e["years"])), ", still unfolding" if e.get("open", false) else ""]))
+	box.add_child(head)
+	box.add_child(ShellTheme.label(String(e["title"]), ShellTheme.BODY, ShellTheme.TEXT, ShellTheme.bold()))
+	box.add_child(ShellPage.small(String(e["text"])))
+	var detail := _detail(e)
+	var actions := HBoxContainer.new()
+	actions.add_theme_constant_override("separation", 18)
+	if detail != null:
+		var b := ShellTheme.button("", func(): pass, "QuietButton")
+		var show_it := func():
+			detail.visible = _unfolded.get(id, false)
+			b.text = "Less" if detail.visible else "Why, and what followed"
+		b.pressed.connect(func():
+			_unfolded[id] = not _unfolded.get(id, false)
+			show_it.call())
+		show_it.call()
+		actions.add_child(b)
+		box.add_child(detail)
 	if e.get("has_place", false):
 		var dir: Vector3 = e["direction"]
-		var show := UiTheme.button("Show", func(): main.show_problem(dir))
-		show.focus_mode = Control.FOCUS_NONE
-		row.add_child(show)
-	_box.add_child(row)
-	_box.add_child(UiTheme.note(String(e["text"])))
-	# Sprint 7: an earlier act this traces back to (a river moved, the act a story grew from).
-	var back: int = int(e.get("cause_record", -1))
-	if back >= 0 and _titles.has(back):
-		var because := UiTheme.note("Because of: %s (year %d)" % [_titles[back][0], Game.part2_year(float(_titles[back][1]))])
-		because.add_theme_color_override("font_color", Color(0.55, 0.78, 1.0))
-		_box.add_child(because)
+		actions.add_child(ShellTheme.button("Go there", func(): main.ui.shell.look_at_place(dir), "QuietButton"))
+	if actions.get_child_count() > 0:
+		box.add_child(actions)
+
+
+# Why it happened, what it did, what may come, and the people before and after. Null when there is no more to say.
+func _detail(e: Dictionary) -> Control:
+	var box := VBoxContainer.new()
+	box.add_theme_constant_override("separation", 4)
 	for part in [["Why", "cause"], ["What it did", "effect"], ["What next", "next"]]:
-		var text: String = e.get(part[1], "")
+		var text := String(e.get(part[1], ""))
 		if text != "":
-			var n := UiTheme.note("%s: %s" % [part[0], text])
-			n.add_theme_color_override("font_color", UiTheme.TEXT)
-			_box.add_child(n)
+			box.add_child(ShellPage.para("%s: %s" % [part[0], text]))
 	if e.get("has_before", false):
-		var before := "Before: %s people, %s for the year ahead" % [Part2Hud.num(e["before_people"]), Part2Hud.months(float(e["before_food_year"]))]
-		if float(e.get("before_harvest", 0.0)) > 0.0:
-			before += ", the harvest heading for %d%% of normal" % int(round(float(e["before_harvest"]) * 100.0))
-		var after := "After: still unfolding."
-		if e.get("has_after", false):
-			after = "After: %s people, %s for the year ahead" % [Part2Hud.num(e["after_people"]), Part2Hud.months(float(e["after_food_year"]))]
-			if float(e.get("after_harvest", 0.0)) > 0.0:
-				after += ", the last harvest at %d%% of normal" % int(round(float(e["after_harvest"]) * 100.0))
-		var ba := UiTheme.note(before + ".  " + after + ("" if after.ends_with(".") else "."))
-		ba.add_theme_color_override("font_color", UiTheme.ACCENT)
-		_box.add_child(ba)
+		box.add_child(ShellPage.small(_people_then("Before", e, "before")))
+		box.add_child(ShellPage.small(_people_then("After", e, "after") if e.get("has_after", false) else "After: still unfolding."))
+	# Sprint 7: an earlier act this traces back to (a river moved, the act a story grew from).
+	var back := int(e.get("cause_record", -1))
+	if back >= 0 and _chain_from < 0 and _titles.has(back):
+		box.add_child(ShellPage.choice("Because of: %s" % _titles[back][0], "Year %d" % Game.part2_year(float(_titles[back][1])), "", func(): main.show_record_chain(int(e["id"]))))
+	if box.get_child_count() == 0:
+		box.free()
+		return null
+	return box
+
+
+static func _people_then(when: String, e: Dictionary, key: String) -> String:
+	var text := "%s: %s people, food for %s ahead" % [when, Part2Hud.num(e[key + "_people"]), Part2Hud.months(float(e[key + "_food_year"]))]
+	if float(e.get(key + "_harvest", 0.0)) > 0.0:
+		text += ", the harvest at %d%% of normal" % roundi(float(e[key + "_harvest"]) * 100.0)
+	return text + "."

@@ -34,7 +34,7 @@
 #   --start-shots=<dir> --start-at=<polar|lat,lon>  the start picker and the opening on a chosen start (scripts/start_shots.gd)
 #   --land-shots=<dir> --save=<path> [--stage=<name>]  open a Part 2 save paused and capture sprint 10's views (scripts/land_shots.gd)
 #   --trade-shots=<dir> --save=<path> --stage=<name>  open a walkthrough save paused and capture sprint 11's views (scripts/trade_shots.gd)
-#   --open=<path> --chronicles --look-group=<id>  open a save paused, as Chronicles, over a town (tools/whole-game-ui.ps1)
+#   --open=<path> --chronicles|--sandbox --look-group=<id>  open a save paused, in that mode, over a town (tools/whole-game-ui.ps1)
 #   --slice-shots=<dir> --save=<path> [--stage=<name>]  the Chronicles journey through the new interface, captured and checked (scripts/slice_shots.gd)
 #   --visual-shots=<dir> --save=<path> --stage=<name> [--tag=<name>]  open a walkthrough save paused and capture sprint 13's matched views and clips (scripts/visual_shots.gd)
 #   --town-shots=<dir> --save=<path> --stage=<name>    living town stills, parity, slow check & clips (scripts/town_shots.gd)
@@ -206,10 +206,11 @@ func _open_save() -> void:
 		main.ui.flash("This opening could not be loaded.")
 		return
 	main.set_paused(true)
-	if opts.has("chronicles"):   # whole-game UI: a save from before the modes, played as Chronicles
-		if main.play_mode() != main.MODE_CHRONICLES:
-			main.sim.choose_mode(main.MODE_CHRONICLES)
-		while main.play_mode() != main.MODE_CHRONICLES:
+	if opts.has("chronicles") or opts.has("sandbox"):   # whole-game UI: a save from before the modes, played as either
+		var mode: int = main.MODE_SANDBOX if opts.has("sandbox") else main.MODE_CHRONICLES
+		if main.play_mode() != mode:
+			main.sim.choose_mode(mode)
+		while main.play_mode() != mode:
 			await get_tree().process_frame
 		main.name_dialog.hide()
 		main.name_dialog.is_open = false
@@ -353,4 +354,3 @@ func select_lat_lon(lat_deg: float, lon_deg: float) -> void:
 	main.selected_cell = main.sim.cell_at(lat_lon_dir(lat_deg, lon_deg))
 	main.globe.set_selected(main.selected_cell)
 	main.ui.show_inspector(true)
-	main.ui.refresh_inspector()

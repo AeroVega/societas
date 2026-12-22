@@ -1,5 +1,5 @@
-# A Ledger for a Growing World: the outliner. A short list, on the right, of the
-# places and peoples the player follows (the ledger's star, or a people's card),
+# A Ledger for a Growing World: the outliner. A short list, on the left, of the
+# places and peoples the player follows (the ledger's star, or its page),
 # each with its state at a glance: how many, which way it is going, and any
 # trouble. A click goes there; the cross stops following. The list itself is
 # the society's (saved, sim/ledger.h), so News That Scales can read it too.
@@ -15,21 +15,21 @@ var _key := ""
 var _people_index := {}   # people id -> row in main.ledger_book.peoples
 var _place_index := {}    # group id -> row in main.ledger_book.places
 var _collapsed := false
+var crowded := false      # the list of map layers stands here now
 var _toggle: Button
 
 
 func setup(main_node: Node) -> void:
 	main = main_node
-	place_right()
+	custom_minimum_size.x = WIDTH
 	_box = VBoxContainer.new()
 	_box.add_theme_constant_override("separation", 4)
 	add_child(_box)
 	var head := HBoxContainer.new()
 	_box.add_child(head)
-	head.add_child(UiIcons.view("followed", 16, UiTheme.ACCENT))
 	var title := Label.new()
 	title.text = "Following"
-	title.add_theme_color_override("font_color", UiTheme.ACCENT)
+	title.add_theme_font_override("font", ShellTheme.bold())
 	title.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	head.add_child(title)
 	_toggle = UiTheme.button("Hide", func():
@@ -45,15 +45,6 @@ func setup(main_node: Node) -> void:
 	visible = false
 
 
-# Its place in every mode the whole-game shell does not lay out.
-func place_right() -> void:
-	set_anchors_and_offsets_preset(Control.PRESET_TOP_RIGHT)
-	offset_right = -12
-	offset_left = -12 - WIDTH
-	offset_top = 184
-	grow_horizontal = Control.GROW_DIRECTION_BEGIN
-
-
 # Whether the ledger's rows are wanted for it (something is followed).
 func wants_rows() -> bool:
 	return main.locked() and not main.followed().is_empty()
@@ -63,8 +54,7 @@ func _process(_delta: float) -> void:
 	if main == null or main.sim == null:
 		return
 	var follows: Array = main.followed() if main.locked() else []
-	var blocked: bool = main.interface_hidden or UiMotion.is_shown(main.history_panel) or UiMotion.is_shown(main.chronicles_panel) \
-		or UiMotion.is_shown(main.ledger_panel) or (main.ui and main.ui.part2.readings_open())
+	var blocked: bool = main.interface_hidden or crowded or UiMotion.is_shown(main.ledger_panel)
 	var show := not follows.is_empty() and not blocked
 	if show != visible:
 		visible = show
@@ -109,9 +99,13 @@ func _build(follows: Array) -> void:
 		row.add_child(UiIcons.button("close", "Stop following", func(): main.follow(kind, id, false), "", 12.0))
 		var cell := {"kind": kind, "id": id, "swatch": sw, "name": name_button, "nums": nums, "dir": Vector3.ZERO}
 		name_button.pressed.connect(func():
-			var d: Vector3 = cell.dir
-			if d != Vector3.ZERO:
-				main.rig.fly_to(d.normalized(), 0.12 if kind == 0 else 0.012))
+			if cell.dir == Vector3.ZERO:
+				return
+			if kind == 0:
+				main.ui.shell.open_people(id)
+				main.ui.shell.fly_clear((cell.dir as Vector3).normalized(), 0.12)
+			else:
+				main.ui.shell.open_place(id, true))
 		_cells.append(cell)
 		_rows.add_child(row)
 

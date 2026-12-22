@@ -26,7 +26,7 @@ func subtitle() -> String:
 
 
 func key() -> Array:
-	return [society().get("season", 0), society().get("resource_edits", 0), society().get("watches", []).size()]
+	return [main.follows(1, int(args.get("group", -1))), society().get("season", 0), society().get("resource_edits", 0), society().get("watches", []).size()]
 
 
 func marks() -> Array:
@@ -44,6 +44,7 @@ func build() -> void:
 			add_child(para("No one lives here now."))
 		return
 	_happening()
+	_owners()
 	_watch()
 	_needs()
 	_trade()
@@ -86,6 +87,27 @@ func _happening() -> void:
 	var said := shell.newest_voice(int(_g["id"])) as Dictionary
 	if not said.is_empty():
 		box.add_child(voice(String(said["text"]), "%s, year %d" % [String(said["speaker"]), Game.part2_year(float(said["years"]))]))
+
+
+# Whose place it is.
+func _owners() -> void:
+	var id := int(_g.get("people", -1))
+	var p: Dictionary = main.ui.part2.find_people(id)
+	if p.is_empty():
+		return
+	add_child(choice(Part2Hud.people_name(p), "Their people: how they live, and their neighbours", "", func(): shell.open_people(id)))
+
+
+func footer() -> Array[Control]:
+	if _g.is_empty():
+		return []
+	var id := int(_g["id"])
+	var on: bool = main.follows(1, id)
+	var out: Array[Control] = [ShellTheme.button("Stop following" if on else "Follow this place", func():
+			main.follow(1, id, not on)
+			shell.refresh_page()),
+		ShellTheme.button("Look closer", func(): shell.look_at_place(_g["direction"]))]
+	return out
 
 
 # Something the player did here that the game still follows, or has judged.
@@ -176,14 +198,14 @@ func _actions() -> void:
 	for p in society().get("problems", []):
 		if int(p["id"]) == int(_g.get("problem", -1)) and int(p["stage"]) in [1, 2] and String(p["kind_name"]) in ["drought", "flood"]:
 			var tool := 0 if String(p["kind_name"]) == "drought" else 1
-			box.add_child(choice("Send rain" if tool == 0 else "Clear the skies", "Choose where on the map. Its price grows with the people it touches", "%d+ Mana" % int(main.tool_cost(tool)),
+			box.add_child(choice("Send rain" if tool == 0 else "Clear the skies", "Choose where on the map" if main.free_play() else "Choose where on the map. Its price grows with the people it touches", "" if main.free_play() else "%d+ Mana" % int(main.tool_cost(tool)),
 				func(): main.set_tool(tool), ShellTheme.MANA))
 	var picks := suggestions(site, ec, int(_g.get("problem", -1)) >= 0)
 	for pick in picks.slice(0, 3 if box.get_child_count() < 2 else 2):
 		box.add_child(plan_choice(pick["plan"], pick["why"], site))
 	box.add_child(choice("Any other change to this land", "Forest, ore, salt, fish, soil and wild kinds, given or taken away", "",
 		func(): shell.open("land", {"group": int(_g["id"]), "direction": dir})))
-	box.add_child(choice("Help its people", "A Great Person born here, a rite or a project", "%d Acumen" % int(society().get("acumen", 0)),
+	box.add_child(choice("Help its people", "A Great Person born here, a rite or a project", "" if main.free_play() else "%d Acumen" % int(society().get("acumen", 0)),
 		func(): main.ui.part2.open_acumen_at(int(_g["id"]), 0), ShellTheme.ACUMEN))
 
 
@@ -191,7 +213,7 @@ func plan_choice(plan: Dictionary, why: String, site: Dictionary) -> Control:
 	var cost := float(plan.get("cost", 0.0))
 	var can: bool = plan.get("affordable", false)
 	var b := choice(deed(String(plan["name"]), String(site.get("place", ""))), why if can else why + ". Not enough Mana yet",
-		"%s Mana" % Part2Hud.num(cost), func(): shell.open("plan", {"plan": plan, "direction": site["direction"], "group": int(args.get("group", -1))}),
+		"" if main.free_play() else "%s Mana" % Part2Hud.num(cost), func(): shell.open("plan", {"plan": plan, "direction": site["direction"], "group": int(args.get("group", -1)), "place": String(site.get("place", ""))}),
 		ShellTheme.MANA if can else ShellTheme.LOSS)
 	return b
 

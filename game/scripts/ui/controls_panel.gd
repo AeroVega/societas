@@ -46,7 +46,7 @@ func _ready() -> void:
 	var head := HBoxContainer.new()
 	head.add_theme_constant_override("separation", 16)
 	add_child(head)
-	var title := UiTheme.heading("Controls", UiTheme.FONT_SIZE + 6)
+	var title := UiTheme.heading("Controls", ShellTheme.TITLE)
 	title.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	head.add_child(title)
 	_caption(head, "Layout")

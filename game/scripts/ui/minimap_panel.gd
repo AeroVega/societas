@@ -1,103 +1,42 @@
-# The mini-map panel: a column of small flat maps on the right, one per
-# layer, so the data can be seen all at once while the globe stays the
-# central view. The player shows or hides each map with the chips at the
-# top, and Tab hides the whole column. Clicking a map puts its layer on the
-# globe; hovering a map or the globe drops a marker at that place on every
-# map (and on the globe while the pointer is over a map).
-#
-# The maps draw from the same data textures and the same overlay colours as
-# the globe (minimap.gdshader), through the core's lookup from map pixels
-# to the smooth globe's triangles. Nothing here computes a simulation value.
+# The planet's layers as small maps: each one a picture of the planet drawn that
+# way, in the layer panel before the age of life (shell/layer_panel.gd). A click
+# puts that layer on the globe. The pointer over a map marks the place on every
+# map and on the globe, and the pointer over the globe marks it on the maps.
 class_name MinimapPanel
-extends PanelContainer
+extends GridContainer
 
-const WIDTH := 252
-const MAP_HEIGHT := 112
 const LOOKUP_SIZE := Vector2i(512, 256)
-const SHORT_NAMES := ["True colour", "Temperature", "Rainfall", "Biomes", "Winds", "Ice", "Currents"]
-
-signal layout_changed
+const MAP_HEIGHT := 76.0
 
 var main: Node
-var _maps: Array[Control] = []        # one per overlay, in overlay order
+var _maps: Array[Control] = []        # one per layer, in overlay order
 var _materials: Array[ShaderMaterial] = []
 var _cards: Array[Control] = []
 var _labels: Array[Label] = []
-var _chips: Array[Button] = []
-var _list: VBoxContainer
 var _lookup_cells: ImageTexture
 var _lookup_weights: ImageTexture
 var _grid_generation := -1
 var _textures_bound := false
 var _hovered_map := -1
 var _hover_amount: Array[float] = []
-var _empty_note: Label
-var shown := true  # the player's choice; visible lags it while the column fades out
-var _probe_shown := false  # the globe shows this panel's probe
-var _labels_active := -2   # the overlay the labels were last coloured for
+var shown := false                    # the layer panel is open
+var _probe_shown := false             # the globe shows this panel's probe
+var _labels_active := -2              # the overlay the labels were last coloured for
+var _panel: Control
 
 
-func setup(main_node: Node) -> void:
+func setup(main_node: Node, panel: Control) -> void:
 	main = main_node
+	_panel = panel
 	name = "MiniMaps"
-	set_anchors_preset(Control.PRESET_RIGHT_WIDE)
-	offset_right = -12
-	offset_left = -12 - WIDTH
-	offset_top = 12
-	offset_bottom = -12
-	mouse_filter = Control.MOUSE_FILTER_STOP
-	var scroll := ScrollContainer.new()
-	scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
-	add_child(scroll)
-	var box := VBoxContainer.new()
-	box.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	box.add_theme_constant_override("separation", 8)
-	scroll.add_child(box)
-
-	var head := HBoxContainer.new()
-	head.add_child(UiTheme.heading("Maps"))
-	var spacer := Control.new()
-	spacer.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	head.add_child(spacer)
-	Controls.tip(head, "{toggle_minimaps} hides the maps. Click a map to put its layer on the globe.")
-	head.mouse_filter = Control.MOUSE_FILTER_PASS
-	box.add_child(head)
-
-	# One chip per layer: which maps the column shows.
-	var chips := HFlowContainer.new()
-	chips.add_theme_constant_override("h_separation", 3)
-	chips.add_theme_constant_override("v_separation", 4)
-	for i in Globe.HARDSHIPS:
-		var chip := Button.new()
-		chip.text = str(i + 1)
-		chip.toggle_mode = true
-		chip.focus_mode = Control.FOCUS_NONE
-		chip.custom_minimum_size = Vector2(29, 26)
-		for state in ["normal", "hover", "pressed", "hover_pressed", "disabled"]:
-			var sb: StyleBox = Game.theme.get_stylebox(state, "Button").duplicate()
-			sb.content_margin_left = 4
-			sb.content_margin_right = 4
-			chip.add_theme_stylebox_override(state, sb)
-		chip.tooltip_text = "Show or hide the %s map" % Globe.OVERLAYS[i]
-		chip.button_pressed = Game.settings.minimaps.has(i)
-		chip.toggled.connect(_on_chip.bind(i))
-		chips.add_child(chip)
-		_chips.append(chip)
-	box.add_child(chips)
-
-	_list = VBoxContainer.new()
-	_list.add_theme_constant_override("separation", 10)
-	box.add_child(_list)
+	columns = 2
+	add_theme_constant_override("h_separation", 8)
+	add_theme_constant_override("v_separation", 8)
 	var shader: Shader = load("res://assets/shaders/minimap.gdshader")
 	for i in Globe.HARDSHIPS:
 		var card := VBoxContainer.new()
-		card.add_theme_constant_override("separation", 3)
-		var label := Label.new()
-		label.text = "%d  %s" % [i + 1, SHORT_NAMES[i]]
-		label.add_theme_font_size_override("font_size", UiTheme.FONT_SIZE - 2)
-		label.add_theme_color_override("font_color", UiTheme.MUTED)
-		card.add_child(label)
-		_labels.append(label)
+		card.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		card.add_theme_constant_override("separation", 1)
 		var mat := ShaderMaterial.new()
 		mat.shader = shader
 		Palette.apply(mat)
@@ -111,76 +50,26 @@ func setup(main_node: Node) -> void:
 		map.material = mat
 		map.mouse_filter = Control.MOUSE_FILTER_STOP
 		map.mouse_default_cursor_shape = Control.CURSOR_POINTING_HAND
-		map.tooltip_text = "Click to put %s on the globe" % Globe.OVERLAYS[i]
+		Controls.tip(map, "%s ({map_view_%d})" % [LayerPanel.TIPS[i], i + 1])
 		map.gui_input.connect(_on_map_input.bind(i))
 		map.mouse_exited.connect(func():
 			if _hovered_map == i:
 				_hovered_map = -1)
 		card.add_child(map)
-		_list.add_child(card)
+		var label := ShellTheme.label(Globe.OVERLAYS[i], ShellTheme.SMALL, ShellTheme.MUTED, null, false)
+		card.add_child(label)
+		_labels.append(label)
+		add_child(card)
 		_cards.append(card)
 		_maps.append(map)
 		_materials.append(mat)
 		_hover_amount.append(0.0)
-	_empty_note = UiTheme.note("All maps are hidden. Pick a layer above to show its map.")
-	box.add_child(_empty_note)
-	_sync_cards()
-	shown = Game.settings.minimaps_shown
-	visible = shown
 	main.snapshot_applied.connect(_on_snapshot)
 
 
-func _on_chip(on: bool, index: int) -> void:
-	var maps: Array = Game.settings.minimaps.duplicate()
-	if on and not maps.has(index):
-		maps.append(index)
-		maps.sort()
-	elif not on:
-		maps.erase(index)
-	Game.set_setting("minimaps", maps)
-	_sync_cards()
-
-
-func _sync_cards() -> void:
-	var any := false
-	for i in _cards.size():
-		var shown: bool = Game.settings.minimaps.has(i)
-		_cards[i].visible = shown
-		any = any or shown
-	_empty_note.visible = not any
-
-
-# Sprint 9: the column belongs to Part 1 (worldbuilding's layers); Part 2's
-# view is about the peoples, so the column stays out of it whatever Tab
-# last chose.
-var _allowed := true
-
-
-func set_part_allowed(on: bool) -> void:
-	if on == _allowed:
-		return
-	_allowed = on
-	visible = shown and on
-	layout_changed.emit()
-
-
-# Tab: the whole column in or out (Part 1).
+# The key that shows the maps shows the layer panel they are in.
 func toggle() -> void:
-	if not _allowed:
-		return
-	shown = not shown
-	Game.set_setting("minimaps_shown", shown)
-	if shown:
-		UiMotion.reveal(self, Vector2(1.0, 0.5))
-		layout_changed.emit()
-	else:
-		# The inspector slides into the clearing space as the column leaves.
-		UiMotion.conceal(self, Vector2(1.0, 0.5))
-		layout_changed.emit()
-
-
-func shown_width() -> float:
-	return WIDTH + 12.0 if shown and _allowed else 0.0
+	_panel.toggle()
 
 
 func _on_snapshot(state: Dictionary) -> void:
@@ -254,7 +143,7 @@ func _process(delta: float) -> void:
 		return
 	var probe := Vector3.ZERO
 	var on_map := false
-	if shown and _hovered_map >= 0:
+	if _hovered_map >= 0:
 		var map := _maps[_hovered_map]
 		var local := map.get_local_mouse_position()
 		if Rect2(Vector2.ZERO, map.size).has_point(local):

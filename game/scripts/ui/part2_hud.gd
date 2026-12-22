@@ -1,90 +1,61 @@
-# The map stays central. The dock groups geography tools, the View menu controls
-# overlays, and the right-hand panel shows river readings or society trends.
+# The age of life: what is said over the land (trouble, war, what is under the
+# pointer) and the longer tools the workspace holds one at a time
+# (shell/panel_page.gd): the powers and the one in hand, the Flame, Acumen,
+# challenges, the river gauge, the histories. Where they stand is the shell's
+# business (shell/game_shell.gd).
 class_name Part2Hud
 extends Control
 
-const WAY_ICONS := ["forage", "fish", "herd", "farm", "river_farm"]
 const WAY_WORDS := ["Hunters and gatherers", "Fishers", "Herders", "Farmers", "River farmers"]
-const CONTACT_ICONS := ["met", "trade", "raid"]
-const CONTACT_WORDS := ["met", "trade", "raids"]
 const HUNGER := Color(0.95, 0.36, 0.28)
-const CARD_WIDTH := 340
 const SEASON_NAMES := ["sowing", "growing", "harvest", "lean season"]
+# What the workspace can hold, and its title there.
+const PANELS := {"powers": "Powers", "power": "The power in hand", "flame": "Carry the flame", "weather": "What the weather did",
+	"acumen": "Help their people", "promises": "Challenges", "river": "River gauge", "trends": "Population and food",
+	"bowl": "The spare bowl", "record": "The record", "voices": "What people say"}
 
 var main: Node
-var _strip: HBoxContainer
-var _chips := {}            # people id -> {button, swatch, name, nums, badges}
-var _strip_key := ""
-var _card: PanelContainer
-var _card_box: VBoxContainer
-var _card_people := -1
-var _card_key := ""
-var _renaming := false
+var _panels := {}           # id -> its content: on the shelf, or in the workspace
+var _shelf := Control.new()
 var _alerts: HBoxContainer
 var _alert_buttons := {}    # kind -> [Button, Label]
 var _alert_items := {}      # kind -> Array of {direction, line}
 var _alert_cursor := {}     # kind -> next index shown
-var _mana: Button
-var _mana_label: Label
-var _view_button: Button
 var _tools: Array[Button] = []
-# Whole-game UI: what the shell puts away while Chronicles is played through it.
-var _dock: PanelContainer
-var _shelved: Array[Control] = []
-var _corner: HBoxContainer
-var _tool_tabs: TabContainer
-var _view_menu: MenuButton
-var _readings: PanelContainer
-var _scroll := ScrollContainer.new()
-var _pages := VBoxContainer.new()
-var _reading_title: Label
-var _river_body: VBoxContainer
+var _tool_prices: Array[Label] = []
 var _river_text: Label
-var _wind_buttons: Array[Button] = []
-var _turn_prices: Array[float] = []
-var _weather_button: Button
 var _await_cast := -2
 var _weather := preload("res://scripts/ui/weather_history.gd").new()
 var _bowl := preload("res://scripts/ui/spare_bowl.gd").new()
-var _bowl_button: Button
 var _flame := preload("res://scripts/ui/flame_panel.gd").new()
-var _flame_button: Button
 var _flame_seen := []
 var _acumen := preload("res://scripts/ui/acumen.gd").new()
-var _acumen_button: Button
 var _balance := -1
 var _ages := []
-var _promise_button: Button
 var _promises := preload("res://scripts/ui/promises.gd").new()
-# Sandbox and Chronicles: the generation's jump, the resource editor, a route from both ends.
-var _generations := preload("res://scripts/ui/generations.gd").new()
-var _gen_button: Button
-var _resources := preload("res://scripts/ui/resource_editor.gd").new()
-var _res_button: Button
-var _route := preload("res://scripts/ui/route_page.gd").new()
-var _mode_button: Button
-var _jump_seen := -1
-var _trend_body: VBoxContainer
+var _route := preload("res://scripts/ui/route_follower.gd").new()   # follows a route's cargo
 var _trend_plot: Control
 var _trend_value: Label
 var _trend_metric: OptionButton
 var _trend_year := -1
-# The dock's tab for each tool. Powers That Grow: weather over years has its
-# own tab (Decades), a spring joins Water, a pass Land, plague and blight Life.
-# Living Resources: letting a wild plant or herd spread joins Life.
-const TOOL_TABS := [0, 0, 1, 2, 2, 2, 3, 3, 3, 4, 4, 4, 4, 1, 2, 5, 5, 5]
+# The powers, by what they change; TOOL_GROUPS gives each tool's.
+const GROUPS := ["Weather", "Water", "Land", "Climate for a year", "Climate for ten years", "Living things"]
+const TOOL_GROUPS := [0, 0, 1, 2, 2, 2, 3, 3, 3, 4, 4, 4, 4, 1, 2, 5, 5, 5]
 const TOOL_ICONS := ["rain", "sun", "river", "sculpt", "salt", "volcano", "sun", "rain", "river",
 	"rain", "sun", "sun", "cold", "spring", "pass", "plague", "blight", "sprout"]
-const VIEW_TOGGLES := {"show_labels": "Map labels and badges", "show_routes": "Routes",
-	"show_clouds": "Clouds", "show_sun": "Sun", "show_moon": "Moon"}
-var _preview: PanelContainer
-var _preview_box: VBoxContainer
+# What each does, in a line; the tip says the rest.
+const TOOL_LINES := ["Half a year of rain over a region", "Half a year of sun; brings a flood down", "New land gets its water, for good; the old bed dries",
+	"Raise or cut one district and the ground around it", "Only where the planet holds it, in a dry closed hollow", "Bleed the strain from a volcano or fault before it breaks",
+	"Warm a cold growing season by up to 5°C", "Cool the land and bring a little rain", "Nine months of rain across 420 km",
+	"Ten years with a third more rain", "Ten years with a third less rain", "Ten years up to 1.2°C warmer", "Ten years up to 1.2°C colder",
+	"Deep water rises in dry country and runs to the sea", "Open a way through high, rough country, or close one", "Strikes one place, and spreads along trade",
+	"Almost half the crop lost at one place, for six seasons", "A wild plant or herd crosses into new land"]
+var _controls: VBoxContainer     # how the power in hand is set: which way, how far
+var _controls_key := []
+var _preview_box: VBoxContainer  # what it would do at the pointer
 var _preview_key := ""
 var _forecast_sites: Array = []
 var _watched_flow := 0
-var _layer: PanelContainer
-var layer_legend: VBoxContainer   # the HUD builds a layer's legend here in Part 2
-var _layer_name: Label
 var _tip: PanelContainer
 var _tip_box: VBoxContainer
 var _tip_key := ""
@@ -99,52 +70,20 @@ func setup(main_node: Node) -> void:
 	main = main_node
 	set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	mouse_filter = Control.MOUSE_FILTER_IGNORE
-	_build_strip()
-	_build_card()
+	_shelf.visible = false
+	add_child(_shelf)
 	_build_alerts()
-	_build_corner()
-	_build_tools()
-	_build_layer()
-	_build_views()
-	_build_readings()
+	_build_powers()
+	_build_panels()
 	_build_tip()
 
 
 # --- Builders -------------------------------------------------------------------------------
 
-func _build_strip() -> void:
-	_strip = HBoxContainer.new()
-	var scroll := ScrollContainer.new()
-	scroll.position = Vector2(12, 64)
-	scroll.size = Vector2(340, 53)
-	scroll.vertical_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
-	add_child(scroll)
-	_shelved.append(scroll)
-	_strip.add_theme_constant_override("separation", 6)
-	_strip.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	scroll.add_child(_strip)
-
-
-func _panel() -> PanelContainer:
-	var p := PanelContainer.new()
-	add_child(p)
-	return p
-
-
-func _build_card() -> void:
-	_card = _panel()
-	_card.position = Vector2(12, 122)
-	_card.custom_minimum_size = Vector2(CARD_WIDTH, 0)
-	_card_box = VBoxContainer.new()
-	_card_box.add_theme_constant_override("separation", 8)
-	_card.add_child(_card_box)
-	_card.visible = false
-
-
 func _build_alerts() -> void:
 	_alerts = HBoxContainer.new()
 	_alerts.set_anchors_and_offsets_preset(Control.PRESET_CENTER_TOP)
-	_alerts.offset_top = 70
+	_alerts.offset_top = 68
 	_alerts.grow_horizontal = Control.GROW_DIRECTION_BOTH
 	_alerts.alignment = BoxContainer.ALIGNMENT_CENTER
 	_alerts.add_theme_constant_override("separation", 8)
@@ -169,86 +108,17 @@ func _build_alerts() -> void:
 		_alert_cursor[kind] = 0
 
 
-func _build_corner() -> void:
-	var row := HBoxContainer.new()
-	row.set_anchors_and_offsets_preset(Control.PRESET_TOP_RIGHT)
-	row.offset_right = -12
-	row.offset_top = 64
-	row.grow_horizontal = Control.GROW_DIRECTION_BEGIN
-	row.add_theme_constant_override("separation", 6)
-	add_child(row)
-	_shelved.append(row)
-	_corner = row
-	_mana = UiIcons.button("mana", "", func(): pass, "0", 18.0)
-	_mana.mouse_default_cursor_shape = Control.CURSOR_HELP
-	(_mana.get_meta("icon") as UiIcons.IconView).colour = Color(0.72, 0.62, 1.0)
-	_mana_label = (_mana.get_child(0) as HBoxContainer).get_child(1)
-	_mana_label.add_theme_color_override("font_color", Color(0.80, 0.74, 1.0))
-	_mana_label.add_theme_font_size_override("font_size", UiTheme.FONT_SIZE + 2)
-	_mana.custom_minimum_size.x = 76
-	_mode_button = UiIcons.solid(UiTheme.button("", _on_mode_button))
-	_mode_button.hide()
-	row.add_child(_mode_button)
-	row.add_child(UiIcons.solid(_mana))
-	_view_button = UiIcons.button("planet", "", func(): main.toggle_region_view())
-	Controls.tip(_view_button, "Fly out to the planet ({toggle_close_up})")
-	row.add_child(UiIcons.solid(_view_button))
-	_view_menu = MenuButton.new()
-	_view_menu.text = "View"
-	_view_menu.flat = false
-	row.add_child(_view_menu)
-	var popup := _view_menu.get_popup()
-	for i in Globe.SOCIETY_VIEWS.size():
-		popup.add_radio_check_item(Globe.SOCIETY_VIEWS[i], 300 + i)
-	popup.add_separator()
-	for i in Globe.OVERLAYS.size():
-		popup.add_radio_check_item(Globe.OVERLAYS[i], i)
-	popup.add_separator()
-	for i in VIEW_TOGGLES.size():
-		popup.add_check_item(VIEW_TOGGLES.values()[i], 100 + i)
-	popup.add_item("Hide interface", 200)
-	popup.about_to_popup.connect(refresh_view_menu)
-	popup.id_pressed.connect(func(id: int):
-		if id == 200:
-			main.toggle_interface()
-		elif id >= 300:
-			main.set_overlay(Globe.SOCIETY + id - 300)
-		elif id >= 100:
-			main.toggle_view(VIEW_TOGGLES.keys()[id - 100])
-		else:
-			main.set_overlay(id))
-	row.add_child(UiIcons.solid(Controls.tip(UiIcons.button("record", "", func(): main.toggle_history(), "Record"), "Record ({record}): what happened, and why")))
-	row.add_child(UiIcons.solid(Controls.tip(UiIcons.button("voices", "", func(): main.toggle_chronicles()), "Chronicles ({chronicles}): what the people say")))
-	row.add_child(UiIcons.solid(UiIcons.button("layers", "Population and food trends", toggle_trends, "Trends")))
-
-
-func refresh_view_menu() -> void:
-	var popup := _view_menu.get_popup()
-	for i in Globe.OVERLAYS.size():
-		popup.set_item_checked(popup.get_item_index(i), i == main.globe.overlay)
-	for i in Globe.SOCIETY_VIEWS.size():
-		popup.set_item_checked(popup.get_item_index(300 + i), Globe.SOCIETY + i == main.globe.overlay)
-	for i in VIEW_TOGGLES.size():
-		popup.set_item_checked(popup.get_item_index(100 + i), Game.settings[VIEW_TOGGLES.keys()[i]])
-
-
-func _build_tools() -> void:
-	var dock := PanelContainer.new()
-	_dock = dock
-	add_child(dock)
-	dock.set_anchors_and_offsets_preset(Control.PRESET_CENTER_BOTTOM, Control.PRESET_MODE_MINSIZE, 12)
-	dock.grow_horizontal = Control.GROW_DIRECTION_BOTH
-	dock.grow_vertical = Control.GROW_DIRECTION_BEGIN
-	dock.custom_minimum_size.x = 465
-	_tool_tabs = TabContainer.new()
-	_tool_tabs.use_hidden_tabs_for_min_size = true
-	dock.add_child(_tool_tabs)
-	for category in ["Weather", "Water", "Land", "Climate", "Decades", "Life"]:
-		var row := HBoxContainer.new()
-		row.name = category
-		row.alignment = BoxContainer.ALIGNMENT_CENTER
-		row.add_theme_constant_override("separation", 6)
-		_tool_tabs.add_child(row)
+# Every power in one list, each with what it does and its price. Choosing one
+# takes it in hand; the workspace then shows what it would do (the "power" panel).
+func _build_powers() -> void:
+	var list := _panel("powers", 20)
+	var groups: Array[VBoxContainer] = []
+	for title in GROUPS:
+		var box := VBoxContainer.new()
+		box.add_theme_constant_override("separation", 6)
+		box.add_child(ShellTheme.label(title, ShellTheme.SECTION, ShellTheme.TEXT, ShellTheme.bold()))
+		list.add_child(box)
+		groups.append(box)
 	var rules: Dictionary = SimCore.society_rules()
 	var defs := [
 		["rain", "Rain", 0, "", int(rules["tools"][0]["cost"]), "Rain: half a year of rain over a region. Waters fields; too much floods rivers; the air downwind dries."],
@@ -291,189 +161,68 @@ func _build_tools() -> void:
 		var tool: int = d[2]
 		# Powers That Grow: a weather tool's or a power's price grows with the people it touches.
 		var scaled: bool = main.is_weather(tool) or main.is_power(tool)
-		var label := ("%s  %d+" if scaled else "%s  %d") % [d[1], d[4]] if int(d[4]) >= 0 else String(d[1])
+		var price := ("%d+" if scaled else "%d") % d[4] if int(d[4]) >= 0 else "by reach"
 		if scaled:
 			d[5] += " The price shown is over empty land; it grows with the people it touches."
-		var b := UiIcons.button(d[0], "", func(): main.set_tool(tool if main.weather_tool != tool else -1), label, 20.0)
+		var row := HBoxContainer.new()
+		row.add_theme_constant_override("separation", 10)
+		var icon := UiIcons.view(d[0], 20.0)
+		icon.size_flags_vertical = Control.SIZE_SHRINK_BEGIN
+		row.add_child(icon)
+		var says := VBoxContainer.new()
+		says.add_theme_constant_override("separation", 1)
+		says.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		says.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		says.add_child(ShellTheme.label(d[1], ShellTheme.BODY, ShellTheme.TEXT, ShellTheme.medium()))
+		says.add_child(ShellPage.small(TOOL_LINES[tool]))
+		row.add_child(says)
+		var cost := ShellTheme.label(price, ShellTheme.BODY, ShellTheme.MANA, ShellTheme.medium(), false)
+		cost.set_meta("price", price)
+		cost.size_flags_vertical = Control.SIZE_SHRINK_BEGIN
+		row.add_child(cost)
+		var b := ShellTheme.row_button(row, func(): main.set_tool(tool if main.weather_tool != tool else -1), "%s, %s Mana" % [d[1], price])
 		# Standard Controls: the tool's slot key, the same slot as its kind of power before the age of life.
 		Controls.tip(b, "{tool_%d}  ·  %s" % [main.slot_of_tool(tool) + 1, d[5]])
 		b.toggle_mode = true
-		_tool_tabs.get_child(TOOL_TABS[tool]).add_child(b)
+		groups[TOOL_GROUPS[tool]].add_child(b)
 		_tools.append(b)
-	for tool in rules.tools:
-		_turn_prices.append(float(tool.cost) + float(rules.turn_cost))
-	for tab in [0, 3, 4]:
-		var wind := HBoxContainer.new()
-		_tool_tabs.get_child(tab).add_child(wind)
-		wind.add_theme_constant_override("separation", 2)
-		for turn in [-1, 0, 1]:
-			var button := UiTheme.button(["Left", "Wind", "Right"][turn + 1], func(): main.set_wind_turn(turn), true)
-			button.focus_mode = Control.FOCUS_NONE
-			Controls.tip(button, "Follow the prevailing wind ({tool_flip})" if turn == 0 else (
-				"Turn the wind %d° %s for %d extra mana. The second circle moves." %
-				[rules.turn_degrees, "left ({tool_less})" if turn < 0 else "right ({tool_more})", rules.turn_cost]))
-			wind.add_child(button)
-			_wind_buttons.append(button)
-	_tool_tabs.tab_changed.connect(func(tab: int):
-		if main.weather_tool >= 0 and TOOL_TABS[main.weather_tool] != tab:
-			main.set_tool(-1))
-	_preview = PanelContainer.new()
-	add_child(_preview)
-	_preview.set_anchors_and_offsets_preset(Control.PRESET_CENTER_BOTTOM, Control.PRESET_MODE_MINSIZE, 12)
-	_preview.offset_bottom = -118
-	_preview.grow_horizontal = Control.GROW_DIRECTION_BOTH
-	_preview.grow_vertical = Control.GROW_DIRECTION_BEGIN
-	_preview.custom_minimum_size = Vector2(640, 0)
+		_tool_prices.append(cost)
+	var held := _panel("power", 16)
+	_controls = VBoxContainer.new()
+	_controls.add_theme_constant_override("separation", 10)
+	held.add_child(_controls)
 	_preview_box = VBoxContainer.new()
-	_preview_box.add_theme_constant_override("separation", 4)
-	_preview.add_child(_preview_box)
-	_preview.visible = false
-
-
-func _build_layer() -> void:
-	_layer = _panel()
-	_layer.set_anchors_and_offsets_preset(Control.PRESET_BOTTOM_LEFT, Control.PRESET_MODE_MINSIZE, 12)
-	_layer.grow_vertical = Control.GROW_DIRECTION_BEGIN
-	_layer.offset_bottom = -292
-	var col := VBoxContainer.new()
-	_layer.add_child(col)
-	var head := HBoxContainer.new()
-	head.add_child(UiIcons.view("layers", 18))
-	_layer_name = Label.new()
-	_layer_name.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	head.add_child(_layer_name)
-	head.add_child(Controls.tip(UiIcons.button("close", "", func(): main.set_overlay(0), "", 14.0), "Back to true colour ({map_view_1})"))
-	col.add_child(head)
-	layer_legend = VBoxContainer.new()
-	col.add_child(layer_legend)
-	_layer.visible = false
+	_preview_box.add_theme_constant_override("separation", 8)
+	held.add_child(_preview_box)
 
 
 # A Ledger for a Growing World: the view bar, above the continent map. The society's own
 # views first (Alt+1 to Alt+9), then the planet's physical layers in a menu, then the ledger.
-var _view_bar: PanelContainer
-var _society_buttons: Array[Button] = []
-var _planet_menu: MenuButton
 
 
-func _build_views() -> void:
-	_view_bar = _panel()
-	_shelved.append(_view_bar)
-	_view_bar.set_anchors_and_offsets_preset(Control.PRESET_BOTTOM_LEFT, Control.PRESET_MODE_MINSIZE, 12)
-	_view_bar.grow_vertical = Control.GROW_DIRECTION_BEGIN
-	_view_bar.offset_bottom = -240
-	var row := HBoxContainer.new()
-	row.add_theme_constant_override("separation", 2)
-	_view_bar.add_child(row)
-	for i in Globe.SOCIETY_VIEWS.size():
-		var v := Globe.SOCIETY + i
-		var b := UiIcons.button(SocietyLegend.ICONS[i], "", func(): main.set_overlay(0 if main.globe.overlay == v else v), "", 17.0)
-		Controls.tip(b, "%s ({society_view_%d})" % [SocietyLegend.TIPS[i], i + 1])
-		b.toggle_mode = true
-		row.add_child(b)
-		_society_buttons.append(b)
-	row.add_child(VSeparator.new())
-	_planet_menu = MenuButton.new()
-	_planet_menu.text = "Planet"
-	_planet_menu.flat = false
-	_planet_menu.tooltip_text = "The planet's own layers: temperature, rainfall, biomes, winds, ice, currents, hardships, plates and where knowledge spread"
-	var popup := _planet_menu.get_popup()
-	for i in Globe.OVERLAYS.size():
-		popup.add_radio_check_item(Globe.OVERLAYS[i], i)
-	popup.about_to_popup.connect(func():
-		for i in Globe.OVERLAYS.size():
-			popup.set_item_checked(i, i == main.globe.overlay))
-	popup.id_pressed.connect(func(id: int): main.set_overlay(id))
-	row.add_child(_planet_menu)
-	row.add_child(Controls.tip(UiIcons.button("ledger", "", func(): main.toggle_ledger(), "Ledger", 17.0),
-		"The ledger ({ledger}): every people, place, trade route and capability, sortable; click a row to go there"))
+# A panel's content, on the shelf until the workspace asks for it.
+func _panel(id: String, gap := 8) -> VBoxContainer:
+	var box := VBoxContainer.new()
+	box.add_theme_constant_override("separation", gap)
+	adopt(id, box)
+	return box
 
 
-func _build_readings() -> void:
-	var row := HBoxContainer.new()
-	add_child(row)
-	_shelved.append(row)
-	row.set_anchors_and_offsets_preset(Control.PRESET_TOP_RIGHT)
-	row.offset_right = -92
-	row.offset_top = 118
-	row.grow_horizontal = Control.GROW_DIRECTION_BEGIN
-	row.add_theme_constant_override("separation", 6)
-	_bowl_button = UiIcons.solid(UiTheme.button("Spare bowl", toggle_bowl))
-	_bowl_button.tooltip_text = "See what survived the last generation and where the first gift travelled."
-	_bowl_button.add_theme_color_override("font_color", Color("94dbcd"))
-	_bowl_button.hide()
-	row.add_child(_bowl_button)
-	_flame_button = UiIcons.solid(UiTheme.button("Carry the flame", toggle_flame))
-	_flame_button.add_theme_color_override("font_color", Color("ffa273"))
-	Controls.tip(_flame_button, "Follow one community and its descendants for 25 years. Choose who carries the fire. ({flame})")
-	row.add_child(_flame_button)
-	_weather_button = UiIcons.solid(UiTheme.button("Weather history", toggle_weather))
-	_weather_button.tooltip_text = "See which communities gained food or lost it and follow them to their new homes."
-	_weather_button.add_theme_color_override("font_color", Color("81d9d0"))
-	row.add_child(_weather_button)
-	_weather_button.hide()
-	_promise_button = UiTheme.button("Challenges", toggle_promises)
-	row.add_child(_promise_button)
-	_promise_button.add_theme_color_override("font_color", UiTheme.ACCENT)
-	_promise_button.tooltip_text = "Choose what matters over the next five years and draw mana to help."
-	UiIcons.solid(_promise_button)
-	_acumen_button = UiIcons.solid(UiTheme.button("Acumen", toggle_acumen))
-	_acumen_button.add_theme_color_override("font_color", Color("ffce83"))
-	_acumen_button.tooltip_text = "Earn Acumen through challenges. Choose a birthplace for a Great Person or hold a rite."
-	row.add_child(_acumen_button)
-	_res_button = UiIcons.solid(UiTheme.button("Resources", toggle_resources))
-	_res_button.add_theme_color_override("font_color", Color("a8d8a0"))
-	_res_button.tooltip_text = "Add or take away what the land holds at a place: forest, ore, salt, fish, wild plants and herds."
-	row.add_child(_res_button)
-	_gen_button = UiIcons.solid(UiTheme.button("Generations", toggle_generations))
-	_gen_button.add_theme_color_override("font_color", Color("b9c8ff"))
-	_gen_button.tooltip_text = "What you did and whether it held, and a jump of a generation."
-	row.add_child(_gen_button)
-	_readings = _panel()
-	_readings.set_anchors_and_offsets_preset(Control.PRESET_TOP_RIGHT, Control.PRESET_MODE_MINSIZE, 12)
-	_readings.offset_top = 162
-	_readings.grow_horizontal = Control.GROW_DIRECTION_BEGIN
-	_readings.custom_minimum_size.x = 342
-	_scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
-	_scroll.follow_focus = true
-	_readings.add_child(_scroll)
-	var column := _pages
-	column.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	column.add_theme_constant_override("separation", 8)
-	_scroll.add_child(column)
-	column.minimum_size_changed.connect(_fit_readings)
-	resized.connect(_fit_readings)
-	var head := HBoxContainer.new()
-	column.add_child(head)
-	_reading_title = UiTheme.heading("River gauge")
-	_reading_title.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	head.add_child(_reading_title)
-	head.add_child(UiIcons.button("close", "Close readings", close_readings, "", 16.0))
-	column.add_child(_bowl)
-	_bowl.setup(main)
-	_bowl.hide()
-	column.add_child(_flame)
-	_flame.setup(main)
-	_flame.hide()
-	column.add_child(_weather)
-	_weather.setup(main)
-	_weather.hide()
-	column.add_child(_acumen)
-	_acumen.setup(main)
-	_acumen.hide()
-	column.add_child(_promises)
-	_promises.setup(main)
-	_promises.hide()
-	for page in [_generations, _resources, _route]:
-		column.add_child(page)
-		page.setup(main)
-		page.hide()
-	_river_body = VBoxContainer.new()
-	column.add_child(_river_body)
-	_river_text = UiTheme.note("")
-	_river_body.add_child(_river_text)
-	_trend_body = VBoxContainer.new()
-	column.add_child(_trend_body)
+func adopt(id: String, content: Control) -> void:
+	content.name = id.capitalize()
+	content.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	_shelf.add_child(content)
+	_panels[id] = content
+
+
+func _build_panels() -> void:
+	for pair in [["bowl", _bowl], ["flame", _flame], ["weather", _weather], ["acumen", _acumen], ["promises", _promises]]:
+		adopt(pair[0], pair[1])
+		pair[1].setup(main)
+	_route.setup(main)
+	_river_text = ShellPage.para("")
+	_panel("river").add_child(_river_text)
+	var trend := _panel("trends")
 	_trend_metric = OptionButton.new()
 	_trend_metric.add_item("Population")
 	_trend_metric.add_item("Lowest food reserves")
@@ -481,58 +230,115 @@ func _build_readings() -> void:
 	_trend_metric.fit_to_longest_item = false
 	_trend_metric.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
 	_trend_metric.item_selected.connect(func(_i: int): _refresh_trend(main.state, true))
-	_trend_body.add_child(_trend_metric)
+	trend.add_child(_trend_metric)
 	_trend_plot = preload("res://scripts/ui/society_trend.gd").new()
-	_trend_body.add_child(_trend_plot)
-	_trend_value = UiTheme.note("")
-	_trend_body.add_child(_trend_value)
-	_readings.hide()
+	trend.add_child(_trend_plot)
+	_trend_value = ShellPage.para("")
+	trend.add_child(_trend_value)
 
 
-func _fit_readings() -> void:
-	# Long family names and a larger UI scale should never put a choice below the window.
-	var height := minf(_pages.get_combined_minimum_size().y, maxf(104, size.y - _readings.offset_top - 40))
-	if not is_equal_approx(height, _scroll.custom_minimum_size.y):
-		_scroll.custom_minimum_size.y = height
-		_readings.reset_size.call_deferred()
+# --- The workspace borrows a panel, and gives it back (shell/panel_page.gd) ------------------
+
+func lend_panel(id: String, to: Control) -> void:
+	var content: Control = _panels[id]
+	content.reparent(to, false)
+	content.visible = true
+	if main.weather_tool >= 0 and id != "power":
+		main.set_tool(-1)
+	match id:
+		"record":
+			main.history_panel.refresh(true)
+		"voices":
+			main.chronicles_panel.refresh(true)
+		"trends":
+			_refresh_trend(main.state, true)
+		"river":
+			_refresh_river(main.state)
+		"bowl":
+			_bowl.refresh(main.state.society, true)
+		"weather":
+			_weather.refresh(main.state.society, true)
+		"promises":
+			_promises.refresh(main.state.society, true)
+		"flame":
+			_flame.refresh(main.state.society)
 
 
-# The shell takes the place of the button rows and shows the tools only when
-# they are asked for; the map-layer menu moves to its bar. Off: all as before.
-func set_shell(on: bool, bar: Control, at: int) -> void:
-	for c in _shelved:
-		c.visible = not on
-	_dock.visible = not on
-	var home := _view_menu.get_parent()
-	if on and home != bar:
-		_view_menu.set_meta("home_index", _view_menu.get_index())
-		_view_menu.reparent(bar, false)
-		bar.move_child(_view_menu, at)
-		_view_menu.text = "Map layers"
-		_view_menu.size_flags_vertical = Control.SIZE_SHRINK_CENTER
-	elif not on and home != _corner:
-		_view_menu.reparent(_corner, false)
-		_corner.move_child(_view_menu, int(_view_menu.get_meta("home_index", _corner.get_child_count() - 1)))
-		_view_menu.text = "View"
-		_view_menu.size_flags_vertical = Control.SIZE_FILL
-	if not on:
-		_card.position = Vector2(12, 122)
-		_layer.set_anchors_and_offsets_preset(Control.PRESET_BOTTOM_LEFT, Control.PRESET_MODE_MINSIZE, 12)
-		_layer.offset_bottom = -292
-		_readings.offset_top = 162
+func take_panel_back(id: String) -> void:
+	var content: Control = _panels[id]
+	content.reparent(_shelf, false)
+	match id:
+		"record", "voices":
+			content.visible = false
+			main.history_panel.end_chain()
+		"acumen":
+			main.globe.set_selected(-1)
+		"river":
+			main.society_view.focus_river(Vector3.ZERO)
+		"power":
+			if main.weather_tool >= 0:
+				main.set_tool(-1)
 
 
-func readings_open() -> bool:
-	return _readings.is_visible_in_tree()
+# The title of the power in hand, and the one or two things to press at its foot.
+func panel_title(id: String) -> String:
+	if id == "power" and main.weather_tool >= 0:
+		return main.tool_name(main.weather_tool)
+	return PANELS[id]
+
+
+func panel_subtitle(id: String) -> String:
+	match id:
+		"powers":
+			return "Everything is free in Sandbox" if main.free_play() else "Choose one, then a place on the map"
+		"power":
+			if main.weather_target != Vector3.ZERO:
+				return "Time waits while you compare"
+			return "Lasting: this can't be taken back" if main.weather_tool in [main.RIVER_TOOL, main.SPRING_TOOL, main.PASS_TOOL] else ("Nothing is spent until you cast it" if main.is_weather(main.weather_tool) else "Nothing is spent until you click the land")
+		"acumen":
+			return "Great People, rites and projects"
+		"record":
+			return "What happened, why, and what it led to"
+		"voices":
+			return "Newest first. Many voices about one thing mark real trouble"
+		"flame":
+			return "One community and its descendants, for 25 years"
+	return ""
+
+
+func panel_key(id: String) -> Array:
+	if id == "power":
+		return [main.weather_tool, main.weather_target != Vector3.ZERO, main.forecast_ready(main.state.get("preview", {})),
+			main.state.get("preview", {}).get("affordable", true)]
+	return [main.free_play()]
+
+
+func panel_footer(id: String) -> Array[Control]:
+	var out: Array[Control] = []
+	if id != "power" or main.weather_tool < 0:
+		return out
+	out.append(Controls.caption(ShellTheme.button("", func(): main.set_tool(-1)), "Put it away"))
+	if main.weather_target != Vector3.ZERO:
+		var cast := ShellTheme.button("Cast " + main.tool_name(main.weather_tool).to_lower(), main.cast_pinned_weather, "PrimaryButton")
+		cast.disabled = not main.forecast_ready(main.state.get("preview", {})) or not main.state.get("preview", {}).get("affordable", true)
+		out.append(cast)
+	return out
+
+
+# From a key or a button: show it, or put it away.
+func toggle_panel(id: String) -> void:
+	if UiMotion.is_shown(main.ledger_panel):
+		main.ledger_panel.toggle()
+	if main.ui.shell.panel_open(id):
+		main.ui.shell.close_panel(id)
+	else:
+		main.ui.shell.open_panel(id)
 
 
 func close_readings() -> void:
 	_route.stop_follow()
-	if _acumen.visible:
-		main.globe.set_selected(-1)
-		_acumen.hide()
-	_readings.hide()
-	main.society_view.focus_river(Vector3.ZERO)
+	if main.ui.shell.panel_open():
+		main.ui.shell.close_panel()
 
 
 func reset_readings() -> void:
@@ -551,19 +357,11 @@ func await_weather(previous: int) -> void:
 
 
 func toggle_bowl() -> void:
-	if _bowl.is_visible_in_tree():
-		close_readings()
-		return
 	if main.state.society.bowl.is_empty():
 		return
-	if main.weather_tool >= 0:
-		main.set_tool(-1)
-	main.set_paused(true)
-	_open_readings(false)
-	_trend_body.hide()
-	_bowl.show()
-	_reading_title.text = "The spare bowl"
-	_bowl.refresh(main.state.society, true)
+	if not main.ui.shell.panel_open("bowl"):
+		main.set_paused(true)
+	toggle_panel("bowl")
 
 
 func gift_journey() -> Dictionary:
@@ -571,16 +369,12 @@ func gift_journey() -> Dictionary:
 
 
 func toggle_flame(group := -1) -> void:
-	if _readings.visible and _flame.visible and group < 0:
-		close_readings()
+	if group >= 0 and main.ui.shell.panel_open("flame"):
+		_flame.begin(group)
 		return
-	if main.weather_tool >= 0:
-		main.set_tool(-1)
-	_open_readings(false)
-	_trend_body.hide()
-	_flame.show()
-	_reading_title.text = "Carry the flame"
-	_flame.begin(group)
+	toggle_panel("flame")
+	if main.ui.shell.panel_open("flame"):
+		_flame.begin(group)
 
 
 func preview_handoff() -> void:
@@ -603,16 +397,6 @@ func select_branch(id: int) -> void:
 
 func _update_fire(so: Dictionary) -> void:
 	var f: Dictionary = so.flame
-	_bowl_button.visible = not so.bowl.is_empty()
-	if main.weather_tool >= 0 and (_flame.is_visible_in_tree() or _bowl.is_visible_in_tree() or _acumen.is_visible_in_tree()):
-		close_readings()
-	_flame_button.text = "Carry the flame"
-	if f.forecast >= 0 and f.outcome < 0:
-		_flame_button.text = "Third Path   ·   %d/%d fed   ·   %d left" % [f.score, f.forecast + 1, f.horizon - f.progress]
-	elif f.active:
-		_flame_button.text = "Flame  ·  %d/%d fed" % [f.fed, f.goal]
-	elif f.verdict >= 0:
-		_flame_button.text = "Flame  ·  Verdict"
 	if not _flame_seen.is_empty() and _flame_seen[0] == f.origin and f.origin >= 0:
 		if f.get("outcome", -1) >= 0 and _flame_seen[4] < 0:
 			if not _flame.is_visible_in_tree():
@@ -621,52 +405,44 @@ func _update_fire(so: Dictionary) -> void:
 			var camp := " A new band set out." if f.camp else (" No band left in those years." if f.expected_camp else "")
 			main.ui.flash("%s %d well-fed seasons.%s" % [result, f.score, camp])
 		elif so.bowl.get("record", -1) >= 0 and _flame_seen[3] != so.bowl.record:
-			main.ui.flash("A gift reached a hungry home. Open Spare bowl to trace the journey.")
+			main.ui.flash("A gift reached a hungry home. World shows its journey, under the spare bowl.")
 		elif f.verdict >= 0 and _flame_seen[2] == -1:
-			main.ui.flash("The generation has ended. Open Flame to read the verdict.")
+			main.ui.flash(Controls.text("The generation has ended. {flame} opens the flame's verdict."))
 		elif _flame_seen[1] < f.branches:
 			main.ui.flash("A new branch has left home. Who should carry the flame?")
 	_flame_seen = [f.origin, f.branches, f.verdict, so.bowl.get("record", -1), f.get("outcome", -1)]
 
 
+# Where the flame stands, in a line (the World page).
+func flame_line(so: Dictionary) -> String:
+	var f: Dictionary = so.get("flame", {})
+	if f.is_empty():
+		return ""
+	if f.forecast >= 0 and f.outcome < 0:
+		return "Third Path: %d of %d seasons fed, %d left" % [f.score, f.forecast + 1, f.horizon - f.progress]
+	if f.active:
+		return "%d of %d seasons fed" % [f.fed, f.goal]
+	return "The verdict is in" if f.verdict >= 0 else "Follow one community and its descendants for 25 years"
+
+
+func challenge_line(so: Dictionary) -> String:
+	var active: Dictionary = so.get("challenges", {}).get("active", {})
+	if not active.is_empty():
+		return "%s, %s" % [active.title, active.target]
+	var p: Dictionary = so.get("promises", {})
+	if not p.is_empty() and p.current >= 0:
+		var v: Dictionary = p.choices[p.current]
+		if p.elapsed < p.duration:
+			return "%s: %d of %d seasons, %d left" % [v.name, v.hits, v.goal, p.duration - p.elapsed]
+		return "%s: %s" % [v.name, "kept" if v.kept else "broken"]
+	return "A goal to meet" if main.free_play() else "A goal to meet, for Mana and Acumen"
+
+
 func toggle_weather() -> void:
-	if _readings.visible and _weather.visible:
-		close_readings()
-		return
-	_open_readings(false)
-	_trend_body.hide()
-	_weather.show()
-	_reading_title.text = "Weather history"
-	_weather.refresh(main.state.society, true)
-
-
-# Announce crossings even when several years pass between HUD updates.
-# Sandbox and Chronicles: the mode's badge, the Generations button, and the jump's end.
-func _update_mode(so: Dictionary) -> void:
-	var mode := int(so.get("mode", 0))
-	_mode_button.visible = mode != 0
-	_mode_button.text = ["", "Sandbox", "Chronicles", "Choose a mode"][clampi(mode, 0, 3)]
-	_mode_button.tooltip_text = ["", "Sandbox: every tool free, every speed, the broad land brush and stock edits. Click for Generations.",
-		"Chronicles: Mana for the land, Acumen for the people, ordinary speeds, jumps earned. Click for Generations.",
-		"This game was saved before Sandbox and Chronicles and keeps its old rules. Click to choose."][clampi(mode, 0, 3)]
-	var j: Dictionary = so.get("jump", {})
-	if j.get("running", false):
-		_gen_button.text = "A generation passes…"
-	elif j.get("can", false) and j.get("earned", false):
-		_gen_button.text = "Generations  ·  ready"
-	else:
-		_gen_button.text = "Generations"
-	# A jump ended: time is stopped; show what changed.
-	var jumps := int(j.get("jumps", 0))
-	if _jump_seen >= 0 and jumps > _jump_seen and not j.get("running", false) and not main.ui.shell.active:
-		if not (_readings.visible and _generations.visible):
-			toggle_generations()
-		main.ui.flash("%d years have passed. Here is what changed." % int(round(float(j.get("report_years", 0.0)) - float(j.get("report_from", 0.0)))))
-	_jump_seen = jumps
+	toggle_panel("weather")
 
 
 func _update_acumen(so: Dictionary) -> void:
-	_acumen_button.text = "Acumen  free" if main.free_play() else "Acumen  %d" % so.acumen
 	var notice := ""
 	if _balance >= 0 and so.acumen > _balance:
 		notice = "+%d Acumen. Choose a birthplace or hold a rite." % (so.acumen - _balance)
@@ -685,9 +461,9 @@ func _update_acumen(so: Dictionary) -> void:
 						var unit := "gatherings" if life.calling in [5, 6] else "communities"
 						notice = "%s at %d. Lessons have reached %d %s." % [life.name, age, life.taught, unit]
 					elif age == 72:
-						notice = "%s has died. Visit their birthplace in Acumen." % life.name
+						notice = "%s has died. Their birthplace is under Help their people." % life.name
 					else:
-						notice = "%d years since the birth of %s. Open Acumen to see what remains." % [age, life.name]
+						notice = "%d years since the birth of %s. See what remains under Help their people." % [age, life.name]
 			_ages[i] = life.age
 	_balance = so.acumen
 	if not notice.is_empty():
@@ -695,123 +471,63 @@ func _update_acumen(so: Dictionary) -> void:
 
 
 func toggle_acumen() -> void:
-	if _acumen.is_visible_in_tree():
-		close_readings()
-		return
-	var cell: int = main.selected_cell
-	main.set_tool(-1)
-	main.set_paused(true)
-	_open_readings(false)
-	_trend_body.hide()
-	_acumen.show()
-	_reading_title.text = "Acumen  /  Great People & rites"
-	_acumen.begin(cell)
+	var opening: bool = not main.ui.shell.panel_open("acumen")
+	var cell := -1
+	if main.ui.shell.showing() == "place":
+		cell = int(main.sim.get_group(int(main.ui.shell.about().get("group", -1))).get("cell", -1))
+	elif main.selected_cell >= 0:
+		cell = main.selected_cell
+	toggle_panel("acumen")
+	if opening:
+		main.set_paused(true)
+		_acumen.begin(cell)
 
 
+# A click on the map while helping people picks who.
 func pick_community(direction: Vector3) -> bool:
-	return _resources.pick(direction) or _acumen.pick(direction)
+	return _acumen.pick(direction)
 
 
-func toggle_generations() -> void:
-	if _readings.visible and _generations.visible:
-		close_readings()
-		return
-	_open_readings(false)
-	_trend_body.hide()
-	_generations.show()
-	_reading_title.text = "Generations"
-	_generations.refresh(main.state.society, true)
+func pick_place(id: int) -> bool:
+	if not _acumen.is_visible_in_tree():
+		return false
+	_acumen.select_home(id)
+	return true
 
 
-func toggle_resources() -> void:
-	if _readings.visible and _resources.visible:
-		close_readings()
-		return
-	var at: Vector3 = main.sim.cell_center(main.selected_cell) if main.selected_cell >= 0 else main.rig.target
-	open_resources(at)
+func find_people(id: int) -> Dictionary:
+	for p in main.state.get("society", {}).get("peoples", []):
+		if int(p["id"]) == id:
+			return p
+	return {}
 
 
 func open_resources(at: Vector3) -> void:
-	main.set_tool(-1)
-	_open_readings(false)
-	_trend_body.hide()
-	_resources.show()
-	_reading_title.text = "Resources"
-	_resources.begin(at)
-	_resources.refresh(main.state.society)
+	main.ui.shell.open("land", {"group": -1, "direction": at})
 
 
-# From a route's page: the Acumen panel at one end, with a project chosen.
+# From a place's or a route's page: help for the people at one place, with a choice made.
 func open_acumen_at(group: int, choice: int) -> void:
 	var g: Dictionary = main.sim.get_group(group)
 	if g.is_empty():
 		return
-	main.set_tool(-1)
-	_open_readings(false)
-	_trend_body.hide()
-	_acumen.show()
-	_reading_title.text = "Acumen  /  Great People & rites"
+	main.ui.shell.open_panel("acumen")
 	_acumen.begin(int(g.cell))
 	_acumen.select_choice(choice)
 
 
-func _on_mode_button() -> void:
-	if main.play_mode() == main.MODE_CLASSIC:
-		main.name_dialog.open_mode_choice()
-	else:
-		toggle_generations()
-
-
 func toggle_promises() -> void:
-	if _readings.visible and _promises.visible:
-		close_readings()
-		return
-	_open_readings(false)
-	_trend_body.hide()
-	_promises.show()
-	_reading_title.text = "Challenges and promises"
-	_promises.refresh(main.state.society, true)
+	toggle_panel("promises")
 
 
 func toggle_trends() -> void:
-	if _readings.visible and _trend_body.visible:
-		close_readings()
-		return
-	_open_readings(false)
-	_refresh_trend(main.state, true)
+	toggle_panel("trends")
 
 
 func select_river(direction: Vector3) -> void:
+	main.ui.shell.open_panel("river", "new")
 	main.society_view.focus_river(direction)
-	_open_readings(true)
 	_refresh_river(main.state)
-
-
-func _open_readings(river: bool) -> void:
-	if not river:
-		main.society_view.focus_river(Vector3.ZERO)
-	main.ui.show_inspector(false)
-	main.globe.set_selected(-1)
-	main.selected_cell = -1
-	if UiMotion.is_shown(main.history_panel):
-		main.history_panel.toggle()
-	if UiMotion.is_shown(main.chronicles_panel):
-		main.chronicles_panel.toggle()
-	_acumen.hide()
-	_promises.hide()
-	_weather.hide()
-	_flame.hide()
-	_bowl.hide()
-	_generations.hide()
-	_resources.hide()
-	_route.hide()
-	_route.stop_follow()
-	_river_body.visible = river
-	_trend_body.visible = not river
-	_reading_title.text = "River gauge" if river else "Trends"
-	_readings.show()
-	_scroll.scroll_vertical = 0
-	_fit_readings.call_deferred()
 
 
 func _refresh_river(state: Dictionary) -> void:
@@ -850,6 +566,7 @@ func _refresh_trend(state: Dictionary, force := false) -> void:
 
 func _build_tip() -> void:
 	_tip = PanelContainer.new()
+	_tip.theme_type_variation = "TipPanel"
 	add_child(_tip)
 	_tip.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	_tip_box = VBoxContainer.new()
@@ -871,79 +588,107 @@ func update(state: Dictionary, now := false) -> void:
 	if watched != 0 and watched != _watched_flow:
 		main.ui.flash("River watcher reports %s downstream" % ("high water" if watched > 0 else "low water"))
 	_watched_flow = watched
-	_update_strip(state)
-	_update_card(state)
 	_update_alerts(state)
 	_watch_wars(so)
 	var mana: float = so.get("mana", 0.0)
 	var free: bool = main.free_play()
-	_mana_label.text = "Free" if free else "%d" % int(mana)
-	_mana.tooltip_text = "Sandbox: every tool and every Acumen choice is free. Mana and Acumen are not spent." if free else _mana_tip(so)
-	_update_mode(so)
-	Controls.tip(_view_button, "Fly out to the planet ({toggle_close_up})" if main.region_view.close else "Fly down to the land ({toggle_close_up})")
-	(_view_button.get_meta("icon") as UiIcons.IconView).set_kind("planet" if main.region_view.close else "close_view")
 	for i in _tools.size():
 		_tools[i].disabled = mana < main.tool_cost(i)
 		_tools[i].set_pressed_no_signal(main.weather_tool == i)
-	if main.weather_tool >= 0:
-		_tool_tabs.current_tab = TOOL_TABS[main.weather_tool]
-	var steering: bool = main.is_weather(main.weather_tool)
-	for i in _wind_buttons.size():
-		var button := _wind_buttons[i]
-		button.disabled = not steering or (i % 3 != 1 and not free and mana < _turn_prices[main.WEATHER_SLOTS[main.weather_tool]])
-		button.set_pressed_no_signal(steering and i % 3 == main.wind_turn + 1)
+		_tool_prices[i].text = "" if free else String(_tool_prices[i].get_meta("price"))
+	_hold_power()
+	_update_controls()
 	_update_preview(state)
 	_update_fire(so)
-	_weather_button.visible = int(so.get("last_weather", -1)) >= 0
 	if _await_cast != -2 and int(so.get("last_weather", -1)) > _await_cast:
 		_await_cast = -2
 		_weather.reset()
 		if not _weather.is_visible_in_tree():
 			toggle_weather()
-	var p: Dictionary = so.get("promises", {})
 	_update_acumen(so)
-	_promise_button.visible = not p.is_empty()
-	if not p.is_empty():
-		_promise_button.text = "Challenges"
-		if p.current >= 0:
-			var v: Dictionary = p.choices[p.current]
-			var status := "Kept" if v.kept else "Broken"
-			if p.elapsed < p.duration:
-				status = "%d/%d  ·  %d left" % [v.hits, v.goal, p.duration - p.elapsed]
-			_promise_button.text = "%s   /   %s" % [v.name, status]
-		var active: Dictionary = so.get("challenges", {}).get("active", {})
-		if not active.is_empty():
-			_promise_button.text = "Challenge   /   %s" % active.title
-	if _readings.visible:
-		if _bowl.visible:
-			_bowl.refresh(so)
-		elif _flame.visible:
-			_flame.refresh(so)
-		elif _weather.visible:
-			_weather.refresh(so)
-		elif _acumen.visible:
-			_acumen.refresh(so)
-		elif _promises.visible:
-			_promises.refresh(so)
-		elif _generations.visible:
-			_generations.refresh(so)
-		elif _resources.visible:
-			_resources.refresh(so)
-		elif _route.visible:
-			pass
-		elif _river_body.visible:
-			_refresh_river(state)
-		else:
-			_refresh_trend(state)
+	for panel in [_bowl, _flame, _weather, _acumen, _promises]:
+		if panel.is_visible_in_tree():
+			panel.refresh(so)
+	if main.ui.shell.panel_open("river"):
+		_refresh_river(state)
+	elif main.ui.shell.panel_open("trends"):
+		_refresh_trend(state)
 
 
-func on_overlay_changed(index: int) -> void:
-	_layer_name.text = Globe.overlay_name(index)
-	UiMotion.show_if(_layer, index != 0, Vector2(0.0, 1.0))
-	for i in _society_buttons.size():
-		_society_buttons[i].set_pressed_no_signal(index == Globe.SOCIETY + i)
-	if Globe.is_society(index):
-		SocietyLegend.build(layer_legend, index - Globe.SOCIETY, main)
+# The workspace shows the power in hand for as long as it is held.
+func _hold_power() -> void:
+	var shell: GameShell = main.ui.shell
+	if shell.moving or not shell.active:
+		return
+	if main.weather_tool >= 0 and not shell.panel_open("power"):
+		shell.open_panel("power")
+	elif main.weather_tool < 0 and shell.panel_open("power"):
+		shell.close_panel("power")
+
+
+# How the power in hand is set. Built again only when a setting changes, so a
+# press on one is never lost to the preview changing under it.
+func _update_controls() -> void:
+	var tool: int = main.weather_tool
+	var rules: Dictionary = main.mode_rules()
+	var mana := float(main.state.get("society", {}).get("mana", 0.0))
+	var steering: bool = main.is_weather(tool)
+	var dear: bool = steering and not main.free_play() and mana < float(SimCore.society_rules()["tools"][main.WEATHER_SLOTS[tool]]["cost"]) + float(SimCore.society_rules()["turn_cost"])
+	var key := [tool, main.wind_turn, dear, main.shape_raise, main.shape_step, main.shape_rings(), main.pass_open, main.spread_plant, rules.get("broad_land", false)]
+	if key == _controls_key:
+		return
+	_controls_key = key
+	for c in _controls.get_children():
+		_controls.remove_child(c)
+		c.queue_free()
+	if steering:
+		var turn: Dictionary = SimCore.society_rules()
+		_pick("Wind", ["Turned left", "As it blows", "Turned right"], main.wind_turn + 1, func(i: int): main.set_wind_turn(i - 1),
+			["{tool_less}: turned %d° left, for %d extra Mana" % [turn.turn_degrees, turn.turn_cost], "{tool_flip}: the prevailing wind",
+			"{tool_more}: turned %d° right, for %d extra Mana" % [turn.turn_degrees, turn.turn_cost]], [0, 2] if dear else [])
+	elif tool == main.SHAPE_TOOL:
+		_pick("The ground", ["Raise", "Lower"], 0 if main.shape_raise else 1, func(i: int): main.set_shape(i == 0, main.shape_step), ["{tool_flip}", "{tool_flip}"])
+		_step("How far", "%d m" % int(main.shape_step), func(by: int): main.shape_step_by(by), "{tool_less}", "{tool_more}")
+		if rules.get("broad_land", false):
+			var rings: int = main.shape_rings()
+			_step("How wide", "one district" if rings == 0 else "%d rings" % (rings + 1), func(by: int): main.shape_reach_by(by), "Shift-scroll", "Shift-scroll")
+	elif tool == main.PASS_TOOL:
+		_pick("The pass", ["Open", "Close"], 0 if main.pass_open else 1, func(i: int): main.set_pass_open(i == 0), ["{tool_flip}", "{tool_flip}"])
+	elif tool == main.SPREAD_TOOL:
+		_pick("What spreads", ["A plant", "A herd"], 0 if main.spread_plant else 1, func(i: int): main.set_spread_plant(i == 0), ["{tool_flip}", "{tool_flip}"])
+
+
+# One of a few: a word for what is chosen, then a button for each.
+func _pick(what: String, words: Array, at: int, choose: Callable, tips: Array, shut := []) -> void:
+	var box := VBoxContainer.new()
+	box.add_theme_constant_override("separation", 4)
+	box.add_child(ShellPage.small(what))
+	var row := HBoxContainer.new()
+	row.add_theme_constant_override("separation", 6)
+	box.add_child(row)
+	for i in words.size():
+		var b := ShellTheme.button(words[i], func(): choose.call(i))
+		b.toggle_mode = true
+		b.set_pressed_no_signal(i == at)
+		b.disabled = i in shut
+		b.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		Controls.tip(b, tips[i])
+		row.add_child(b)
+	_controls.add_child(box)
+
+
+# A little less or a little more.
+func _step(what: String, now: String, by: Callable, less: String, more: String) -> void:
+	var row := HBoxContainer.new()
+	row.add_theme_constant_override("separation", 6)
+	row.add_child(ShellPage.para(what))
+	row.add_child(Controls.tip(ShellTheme.button("Less", func(): by.call(-1)), less))
+	var l := ShellTheme.label(now, ShellTheme.BODY, ShellTheme.TEXT, ShellTheme.bold(), false)
+	l.custom_minimum_size.x = 92
+	l.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	row.add_child(l)
+	row.add_child(Controls.tip(ShellTheme.button("More", func(): by.call(1)), more))
+	_controls.add_child(row)
 
 
 static func num(v) -> String:
@@ -975,7 +720,7 @@ static func short_number(v: float) -> String:
 	return "%d" % int(round(v))
 
 
-# A people's name on its chip, as the land labels it ("Vaikaitan", "People").
+# A people's name as the land labels it ("Vaikaitan", "People").
 static func chip_name(p: Dictionary) -> String:
 	var n := String(p.get("name", "")).trim_prefix("the ").trim_prefix("The ")
 	return n.left(1).to_upper() + n.substr(1)
@@ -983,119 +728,6 @@ static func chip_name(p: Dictionary) -> String:
 
 static func people_name(p: Dictionary) -> String:
 	return EonFilm._sentence(String(p.get("name", "")))
-
-
-# The groups of each people that go hungry or face raiders, for the chips' marks.
-func _troubles(state: Dictionary) -> Dictionary:
-	var so: Dictionary = state.get("society", {})
-	var out := {}
-	for p in so.get("peoples", []):
-		if p.get("has_hunger", false):
-			out[int(p.id)] = {"hunger": true}
-	for c in so.get("contacts", []):
-		if c.get("current", true) and int(c.get("threat", 0)) > 0:
-			for id in [int(c["a"]), int(c["b"])]:
-				out[id] = out.get(id, {})
-				out[id]["raid"] = true
-		if c.get("war", false):
-			for id in [int(c["a"]), int(c["b"])]:
-				out[id] = out.get(id, {})
-				out[id]["war"] = true
-	return out
-
-
-func _update_strip(state: Dictionary) -> void:
-	var so: Dictionary = state.get("society", {})
-	var peoples: Array = so.get("peoples", []).duplicate()
-	peoples.sort_custom(func(a, b): return float(a["population"]) > float(b["population"]))
-	var key := ""
-	for p in peoples:
-		if int(p.get("groups", 0)) > 0:
-			key += "%d:%s|" % [p["id"], p["name"]]
-	if key != _strip_key:
-		_strip_key = key
-		for c in _strip.get_children():
-			_strip.remove_child(c)
-			c.queue_free()
-		_chips.clear()
-		for p in peoples:
-			if int(p.get("groups", 0)) <= 0:
-				continue
-			_strip.add_child(_make_chip(p))
-	var troubles := _troubles(state)
-	for p in peoples:
-		var chip: Dictionary = _chips.get(int(p["id"]), {})
-		if chip.is_empty():
-			continue
-		(chip["nums"] as Label).text = short_number(float(p["population"]))
-		(chip["swatch"] as UiIcons.IconView).set_kind(WAY_ICONS[clampi(int(p["way"]), 0, 4)])
-		var t: Dictionary = troubles.get(int(p["id"]), {})
-		var badges: HBoxContainer = chip["badges"]
-		var want := []
-		for k in ["war", "raid", "hunger"]:
-			if t.get(k, false):
-				want.append(k)
-		if float(p.get("sail_since", -1.0)) >= 0.0:
-			want.append("boat")  # sprint 11: they sail
-		if str(want) != String(badges.get_meta("key", "")):
-			badges.set_meta("key", str(want))
-			for c in badges.get_children():
-				c.queue_free()
-			for k in want:
-				var tint := UiTheme.VALUE if k == "boat" else (HUNGER if k != "raid" else Color(1.0, 0.55, 0.35))
-				badges.add_child(UiIcons.view(k, 16, tint))
-		(chip["button"] as Button).tooltip_text = _people_tip(p, t)
-		(chip["button"] as Button).set_pressed_no_signal(_card_people == int(p["id"]) and _card.visible)
-
-
-func _make_chip(p: Dictionary) -> Button:
-	var id: int = p["id"]
-	var b := UiIcons.solid(Button.new())
-	b.toggle_mode = true
-	b.focus_mode = Control.FOCUS_NONE
-	b.pressed.connect(func(): pin_people(id if not (_card_people == id and _card.visible) else -1))
-	var row := HBoxContainer.new()
-	row.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	row.add_theme_constant_override("separation", 7)
-	b.add_child(row)
-	var sw := UiIcons.view(WAY_ICONS[clampi(int(p["way"]), 0, 4)], 24, Color(0.06, 0.06, 0.08))
-	sw.fill = SocietyView.people_colour(id)
-	sw.size_flags_vertical = Control.SIZE_SHRINK_CENTER
-	row.add_child(sw)
-	var name := Label.new()
-	name.text = chip_name(p)
-	name.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	row.add_child(name)
-	var nums := Label.new()
-	nums.add_theme_color_override("font_color", UiTheme.VALUE)
-	nums.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	row.add_child(nums)
-	var badges := HBoxContainer.new()
-	badges.add_theme_constant_override("separation", 2)
-	badges.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	row.add_child(badges)
-	row.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT, Control.PRESET_MODE_MINSIZE, 6)
-	_chips[id] = {"button": b, "swatch": sw, "name": name, "nums": nums, "badges": badges, "row": row}
-	# The button sizes itself to its row.
-	row.minimum_size_changed.connect(func(): b.custom_minimum_size = row.get_combined_minimum_size() + Vector2(12, 8))
-	b.custom_minimum_size = Vector2(160, 36)
-	return b
-
-
-func _people_tip(p: Dictionary, t: Dictionary) -> String:
-	var lines: Array = []
-	lines.append("%s · %s people in %d %s" % [WAY_WORDS[clampi(int(p["way"]), 0, 4)], Part2Hud.num(p["population"]),
-		int(p["groups"]), "place" if int(p["groups"]) == 1 else "places"])
-	if t.get("war", false):
-		lines.append("At war")
-	if t.get("hunger", false):
-		lines.append("Some of them are hungry")
-	if t.get("raid", false):
-		lines.append("Raiders may come")
-	if float(p.get("sail_since", -1.0)) >= 0.0:
-		lines.append("They sail out of sight of land")
-	lines.append("Click for more")
-	return "\n".join(lines)
 
 
 func _mana_tip(so: Dictionary) -> String:
@@ -1124,324 +756,7 @@ func _mana_text(mana: float) -> String:
 	return "%d" % roundi(mana) if absf(mana - roundf(mana)) < 0.05 else "%.1f" % mana
 
 
-# --- The pinned card ------------------------------------------------------------------------
-
-func pin_people(id: int) -> void:
-	_card_people = id
-	_renaming = false
-	_card_key = ""
-	if id < 0:
-		if _card.visible:
-			UiMotion.conceal(_card, Vector2(0.0, 0.0))
-	else:
-		_update_card(main.state)
-		if not UiMotion.is_shown(_card):
-			UiMotion.reveal(_card, Vector2(0.0, 0.0))
-	update(main.state, true)
-
-
-func card_open() -> bool:
-	return _card.visible and _card_people >= 0
-
-
-func _find_people(state: Dictionary, id: int) -> Dictionary:
-	for p in state.get("society", {}).get("peoples", []):
-		if int(p["id"]) == id:
-			return p
-	return {}
-
-
-func _update_card(state: Dictionary) -> void:
-	if _card_people < 0:
-		return
-	var p := _find_people(state, _card_people)
-	if p.is_empty() or int(p.get("groups", 0)) <= 0:
-		pin_people(-1)
-		return
-	_card.position.y = _strip.position.y + _strip.size.y + 8.0
-	# Sprint 12 (review F13): while the name is being typed the card stays as
-	# it is; a rebuild (every few hundred ms as numbers change) freed the field.
-	if _renaming and _card_key != "":
-		return
-	var so: Dictionary = state.get("society", {})
-	var key := "%s|%d|%d|%d|%d|%s|%s" % [p["name"], int(p["population"] / 100.0), int(float(p["poorest"]) * 100.0),
-		int(float(p["happiness"]) * 100.0), int(p["groups"]), str(_renaming), str(so.get("myths", []).size())]
-	key += "|f%s" % str(main.follows(0, int(p["id"])))
-	for c in so.get("contacts", []):
-		key += "|%d-%d:%d:%d:%s" % [c["a"], c["b"], c["state"], int(c.get("current", true)), str(c.get("war", false))]
-	var cu: Dictionary = main.sim.get_culture(int(p["id"]))  # knowledge travels: on demand, only while the card is open
-	key += _culture_key(cu)
-	if key == _card_key:
-		return
-	_card_key = key
-	for c in _card_box.get_children():
-		_card_box.remove_child(c)
-		c.queue_free()
-	var id: int = p["id"]
-	# Head: swatch, name (or the rename field), rename, close.
-	var head := HBoxContainer.new()
-	head.add_theme_constant_override("separation", 8)
-	var sw := UiIcons.view(WAY_ICONS[clampi(int(p["way"]), 0, 4)], 30, Color(0.06, 0.06, 0.08))
-	sw.fill = SocietyView.people_colour(id)
-	head.add_child(sw)
-	if _renaming:
-		var edit := LineEdit.new()
-		edit.text = people_name(p).trim_prefix("The ")
-		edit.max_length = 40
-		edit.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-		edit.text_submitted.connect(func(t):
-			main.sim.rename_people(id, t)
-			_renaming = false
-			_card_key = "")
-		head.add_child(edit)
-		edit.call_deferred("grab_focus")
-	else:
-		var name := Label.new()
-		name.text = people_name(p)
-		name.add_theme_font_size_override("font_size", UiTheme.FONT_SIZE + 5)
-		name.add_theme_color_override("font_color", SocietyView.people_colour(id).lightened(0.3))
-		name.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-		name.clip_text = true
-		head.add_child(name)
-		var first_unnamed: bool = int(p.get("parent", -1)) < 0 and String(state.get("species", {}).get("name", "")) == ""
-		head.add_child(UiIcons.button("rename", "Rename", func():
-			if first_unnamed:
-				main.open_naming()
-			else:
-				_renaming = true
-				_card_key = ""
-				_update_card(main.state), "", 16.0))
-	head.add_child(UiIcons.button("show", "Look at them", func(): main.show_problem(p.get("heart", p["direction"])), "", 16.0))
-	# A Ledger for a Growing World: follow them in the outliner.
-	var followed: bool = main.follows(0, id)
-	var star := UiIcons.button("followed" if followed else "follow", "Stop following them" if followed else "Follow them: they stay in the list on the right",
-		func():
-			main.follow(0, id, not main.follows(0, id))
-			_card_key = ""
-			_update_card(main.state), "", 16.0)
-	if followed:
-		(star.get_meta("icon") as UiIcons.IconView).colour = UiTheme.ACCENT
-	head.add_child(star)
-	head.add_child(Controls.tip(UiIcons.button("close", "", func(): pin_people(-1), "", 16.0), "Close ({cancel})"))
-	_card_box.add_child(head)
-	# How they live, and how many.
-	_card_box.add_child(_fact(WAY_ICONS[clampi(int(p["way"]), 0, 4)], "%s · %s" % [WAY_WORDS[clampi(int(p["way"]), 0, 4)],
-		"salt of their own" if p.get("salt", false) else ("salt by trade" if p.get("salt_traded", false) else "no salt")],
-		String(p.get("food", ""))))
-	_card_box.add_child(_fact("people", "%s in %d %s" % [Part2Hud.num(p["population"]), int(p["groups"]),
-		"place" if int(p["groups"]) == 1 else "places"], ""))
-	_card_box.add_child(_meter("Poorest", float(p["poorest"]), "Food the worst-off place has for the year ahead, as a share of its need"))
-	_card_box.add_child(_meter("Happiness", float(p["happiness"]), "Share of the last five years they ate their fill"))
-	if int(p.get("parent", -1)) >= 0:
-		var why := "far from where %s began" % p.get("origin", "") if String(p.get("barrier", "distance")) == "distance" \
-			else "%s lay between" % p.get("barrier", "")
-		_card_box.add_child(_fact("split", "A people since year %d" % (Game.part2_year(float(p["founded_years"]))),
-			"Set apart: %s" % why))
-	# Knowledge travels: how they decide, what they do and what they believe.
-	_add_culture(cu)
-	# Their neighbours.
-	var names := {}
-	for q in so.get("peoples", []):
-		names[int(q["id"])] = q
-	for c in so.get("contacts", []):
-		if not c.get("current", true) or (int(c["a"]) != id and int(c["b"]) != id):
-			continue
-		var other: int = int(c["b"]) if int(c["a"]) == id else int(c["a"])
-		if not names.has(other):
-			continue
-		_card_box.add_child(_neighbour(names[other], c, id, _speech_with(cu, other)))
-	# Their stories, by title; hover tells what each changed.
-	for m in so.get("myths", []):
-		if int(m["people"]) != id:
-			continue
-		var row := _fact("story", String(m["title"]), String(m["effect"]))
-		_card_box.add_child(row)
-	_card.call_deferred("reset_size")
-	var foot := HBoxContainer.new()
-	foot.add_theme_constant_override("separation", 6)
-	foot.add_child(Controls.tip(UiIcons.button("voices", "", func(): main.toggle_chronicles(), "Voices"), "Chronicles ({chronicles})"))
-	foot.add_child(Controls.tip(UiIcons.button("record", "", func(): main.toggle_history(), "Record"), "Record ({record})"))
-	_card_box.add_child(foot)
-
-
-func _fact(icon: String, text: String, tip: String) -> Control:
-	var row := HBoxContainer.new()
-	row.add_theme_constant_override("separation", 8)
-	row.tooltip_text = tip
-	row.mouse_filter = Control.MOUSE_FILTER_PASS if tip != "" else Control.MOUSE_FILTER_IGNORE
-	var ic := UiIcons.view(icon, 18, UiTheme.MUTED)
-	ic.size_flags_vertical = Control.SIZE_SHRINK_CENTER
-	row.add_child(ic)
-	var l := Label.new()
-	l.text = text
-	l.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	l.clip_text = true
-	l.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
-	l.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	row.add_child(l)
-	if tip == "" and text.length() > 40:
-		row.tooltip_text = text
-		row.mouse_filter = Control.MOUSE_FILTER_PASS
-	return row
-
-
-func _meter(title: String, v: float, tip: String) -> Control:
-	var row := HBoxContainer.new()
-	row.add_theme_constant_override("separation", 8)
-	row.tooltip_text = tip
-	row.mouse_filter = Control.MOUSE_FILTER_PASS
-	var l := Label.new()
-	l.text = title
-	l.custom_minimum_size = Vector2(90, 0)
-	l.add_theme_color_override("font_color", UiTheme.MUTED)
-	l.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	row.add_child(l)
-	var bar := ProgressBar.new()
-	bar.min_value = 0.0
-	bar.max_value = 1.0
-	bar.value = clampf(v, 0.0, 1.0)
-	bar.show_percentage = false
-	bar.custom_minimum_size = Vector2(0, 8)
-	bar.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	bar.size_flags_vertical = Control.SIZE_SHRINK_CENTER
-	bar.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	if v < 0.95:
-		var fill := StyleBoxFlat.new()
-		fill.bg_color = HUNGER if v < 0.6 else UiTheme.WARN
-		fill.set_corner_radius_all(3)
-		bar.add_theme_stylebox_override("fill", fill)
-	row.add_child(bar)
-	var n := Label.new()
-	n.text = "%d%%" % int(round(v * 100.0))
-	n.custom_minimum_size = Vector2(48, 0)
-	n.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
-	n.add_theme_color_override("font_color", UiTheme.VALUE)
-	n.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	row.add_child(n)
-	return row
-
-
 # --- Knowledge travels: the card's culture rows -------------------------------------------
-
-const PRACTICE_ICONS := ["granary", "canal", "plough", "palisade", "rack"]
-const POLITY_ICONS := ["bands", "council", "chief"]
-
-
-static func _culture_key(cu: Dictionary) -> String:
-	var k := "|c%d" % int(cu.get("polity", 0))
-	for pr in cu.get("practices", []):
-		k += ":%d.%d.%d" % [int(pr["practice"]), int(pr["villages"]), int(pr["knowing"])]
-	for b in cu.get("beliefs", []):
-		k += ":b%d%s" % [int(b["belief"]), "h" if b["held"] else ""]
-	return k
-
-
-func _add_culture(cu: Dictionary) -> void:
-	if cu.is_empty():
-		return
-	# How they decide: one line, the reason on hover.
-	var polity := clampi(int(cu.get("polity", 0)), 0, 2)
-	var seat := String(cu.get("seat_place", ""))
-	var how: String = ["Each band decides for itself", "The elders decide together",
-		"A chief rules" + (" from " + seat if seat != "" else "")][polity]
-	var tip := String(cu.get("polity_why", ""))
-	if float(cu.get("polity_since", -1.0)) > 0.0 and tip != "":
-		tip = "Since year %d: %s" % [Game.part2_year(float(cu["polity_since"])), tip]
-	_card_box.add_child(_fact(POLITY_ICONS[polity], how, tip))
-	# What they do: a glyph a practice, bright where villages use it, faint where it is only known.
-	var practices: Array = cu.get("practices", [])
-	if not practices.is_empty():
-		var row := HBoxContainer.new()
-		row.add_theme_constant_override("separation", 10)
-		for pr in practices:
-			var used := int(pr["villages"]) > 0
-			var ic := UiIcons.view(PRACTICE_ICONS[clampi(int(pr["practice"]), 0, 4)], 22,
-				UiTheme.VALUE if used else Color(UiTheme.MUTED, 0.45))
-			ic.mouse_filter = Control.MOUSE_FILTER_PASS
-			ic.tooltip_text = _practice_tip(pr)
-			row.add_child(ic)
-		_card_box.add_child(row)
-	# What they believe, once it is held.
-	for b in cu.get("beliefs", []):
-		if b["held"]:
-			_card_box.add_child(_fact("belief", String(b["name"]), String(b["does"])))
-
-
-static func _practice_tip(pr: Dictionary) -> String:
-	var t := String(pr["name"])
-	var word := String(pr.get("word", ""))
-	if word != "":
-		t += ": they call it \"%s\"" % word
-		if String(pr.get("word_from", "")) != "":
-			t += ", a word of %s" % pr["word_from"]
-	var used := int(pr["villages"])
-	var known := int(pr["knowing"])
-	if used > 0:
-		t += "\nUsed in %d %s" % [used, "village" if used == 1 else "villages"]
-	else:
-		t += "\nKnown in %d %s, but no village uses it: it does not fit their land or needs" % [known, "village" if known == 1 else "villages"]
-	if String(pr.get("learned_from", "")) != "":
-		t += "\nLearned from %s" % pr["learned_from"]
-	t += "\n" + String(pr["does"])
-	return t
-
-
-static func _speech_with(cu: Dictionary, other: int) -> float:
-	for sd in cu.get("speech", []):
-		if int(sd["people"]) == other:
-			return float(sd["understanding"])
-	return -1.0
-
-
-func _neighbour(q: Dictionary, c: Dictionary, me: int, understood := -1.0) -> Control:
-	var row := HBoxContainer.new()
-	row.add_theme_constant_override("separation", 8)
-	row.mouse_filter = Control.MOUSE_FILTER_PASS
-	var war: bool = c.get("war", false)
-	var state_i: int = clampi(int(c["state"]), 0, 2)
-	var icon: String = "war" if war else CONTACT_ICONS[state_i]
-	var col := Color(1.0, 0.42, 0.32) if war or state_i == 2 else (Color(1.0, 0.82, 0.45) if state_i == 1 else UiTheme.MUTED)
-	var ic := UiIcons.view(icon, 18, col)
-	ic.size_flags_vertical = Control.SIZE_SHRINK_CENTER
-	row.add_child(ic)
-	var sw := UiIcons.view("", 12)
-	sw.fill = SocietyView.people_colour(int(q["id"]))
-	sw.size_flags_vertical = Control.SIZE_SHRINK_CENTER
-	row.add_child(sw)
-	var l := Label.new()
-	l.text = people_name(q)
-	l.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	l.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	row.add_child(l)
-	if understood >= 0.0:
-		# Their speech: the bubbles fade as the tongues part.
-		var sp := UiIcons.view("speech", 16, Color(UiTheme.MUTED, lerpf(0.25, 1.0, understood)))
-		sp.size_flags_vertical = Control.SIZE_SHRINK_CENTER
-		row.add_child(sp)
-	var days := maxi(1, int(round(float(c["cost"]))))
-	var d := Label.new()
-	d.text = "%d %s" % [days, "day" if days == 1 else "days"]
-	d.add_theme_color_override("font_color", UiTheme.MUTED)
-	d.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	row.add_child(d)
-	var goods: Array = []
-	var a_is_me := int(c["a"]) == me
-	if c.get("salt_ab", false):
-		goods.append("salt to " + ("them" if a_is_me else "us"))
-	if c.get("salt_ba", false):
-		goods.append("salt to " + ("us" if a_is_me else "them"))
-	var to_them := float(c.get("food_ab" if a_is_me else "food_ba", 0.0))
-	var to_us := float(c.get("food_ba" if a_is_me else "food_ab", 0.0))
-	if to_them >= 1.0:
-		goods.append("food to them")
-	if to_us >= 1.0:
-		goods.append("food to us")
-	var what: String = "At war" if war else ["They have met", "They trade", "Raids between them"][state_i]
-	row.tooltip_text = what + ((": " + ", ".join(goods)) if not goods.is_empty() else "") + \
-		("\nHunger beside full stores: raiders may come" if int(c.get("threat", 0)) > 0 else "") + \
-		("" if understood < 0.0 else "\n" + ("They understand each other" if understood >= 0.85
-			else ("They understand each other in part" if understood >= 0.5 else "They need go-betweens to talk")))
-	return row
 
 
 # --- Alerts ---------------------------------------------------------------------------------
@@ -1497,7 +812,7 @@ func _next_alert(kind: String) -> void:
 # --- The armed tool's preview ---------------------------------------------------------------
 
 func _mark_forecast(g: Dictionary, reading: String, change: float) -> void:
-	var place := String(g.place).rsplit(" of ", true, 1)[-1]
+	var place := GameShell.name_of(g)
 	_forecast_sites.append({"direction": g.direction, "label": "%s   %s" % [EonFilm._sentence(place), reading],
 		"tint": UiTheme.WARN if change < 0 else UiTheme.VALUE})
 
@@ -1519,8 +834,9 @@ func weather_path(pv: Dictionary) -> Dictionary:
 func _update_preview(state: Dictionary) -> void:
 	var tool: int = main.weather_tool
 	if tool < 0:
-		if _preview.visible:
-			UiMotion.conceal(_preview, Vector2(0.5, 1.0))
+		for c in _preview_box.get_children():
+			_preview_box.remove_child(c)
+			c.queue_free()
 		_preview_key = ""
 		_forecast_sites = []
 		return
@@ -1545,36 +861,14 @@ func _update_preview(state: Dictionary) -> void:
 		key += "|%s|%s" % [pv.get("river_group", -1), pv.get("river_change", 0.0)]
 	if pinned:
 		key += "|%d|%d" % [hash(main.weather_target), state.society.season]
-	if key == _preview_key and UiMotion.is_shown(_preview):
+	if key == _preview_key:
 		return
 	_preview_key = key
 	_forecast_sites = []
 	for c in _preview_box.get_children():
 		_preview_box.remove_child(c)
 		c.queue_free()
-	var head := HBoxContainer.new()
-	head.add_theme_constant_override("separation", 8)
-	head.add_child(UiIcons.view(TOOL_ICONS[tool], 20, UiTheme.ACCENT))
-	var title := Label.new()
-	title.text = main.tool_name(tool)
-	title.add_theme_font_size_override("font_size", UiTheme.FONT_SIZE + 2)
-	title.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	head.add_child(title)
-	if not river:
-		var wind: String = ["Wind left", "Prevailing wind", "Wind right"][main.wind_turn + 1]
-		head.add_child(_muted(Controls.text("%s   ·   {tool_less} {tool_more} turn   ·   {tool_flip} reset") % wind))
-	if river:
-		# The one tool that can't be taken back: said where the player decides.
-		var tag := Label.new()
-		tag.text = "Permanent"
-		tag.add_theme_color_override("font_color", UiTheme.WARN)
-		head.add_child(tag)
-	head.add_child(UiIcons.view("mana", 16, Color(0.72, 0.62, 1.0)))
-	var cost := Label.new()
-	cost.text = "%d" % int(main.tool_cost(tool))
-	cost.add_theme_color_override("font_color", Color(0.80, 0.74, 1.0))
-	head.add_child(cost)
-	_preview_box.add_child(head)
+	_price(float(main.tool_cost(tool)), true)
 	if tool > main.EASE_TOOL:
 		var rule: Dictionary = main.weather_rule(tool)
 		var moisture := "+%d mm" % rule.rain_mm if rule.rain_mm > 0 else "%+d%% rain" % roundi(-float(rule.hold_share) * 100)
@@ -1589,7 +883,7 @@ func _update_preview(state: Dictionary) -> void:
 		if price_note != "":
 			_preview_box.add_child(_muted(price_note))
 	if main.rain_hover == Vector3.ZERO:
-		_preview_box.add_child(_muted(Controls.text("Point at the land · {cancel} or right-click cancels")))
+		_preview_box.add_child(_muted("Point at the land to see what it would do."))
 	elif turning:
 		_preview_box.add_child(_muted("Checking the new wind direction…"))
 	elif not valid:
@@ -1610,7 +904,7 @@ func _update_preview(state: Dictionary) -> void:
 					forecast.append("%s people may gain" % num(gaining))
 				if losing > 0:
 					forecast.append("%s may lose food" % num(losing))
-				var balance := UiTheme.heading("Food outlook   /   " + "   ·   ".join(forecast), 15)
+				var balance := ShellTheme.label("; ".join(forecast), ShellTheme.BODY, ShellTheme.TEXT, ShellTheme.bold())
 				balance.add_theme_color_override("font_color", UiTheme.WARN if losing > 0 else UiTheme.VALUE)
 				_preview_box.add_child(balance)
 		var shown := 0
@@ -1633,34 +927,27 @@ func _update_preview(state: Dictionary) -> void:
 		if not river and pv.get("river_group", -1) >= 0:
 			var g: Dictionary = main.sim.get_group(pv.river_group)
 			if not g.is_empty():
-				var words := "Downwind runoff   ·   %+.1f%% of normal river flow at %s" % [pv.river_change * 100.0, g.place]
-				var risk: Control
+				var words := "The river at %s" % GameShell.name_of(g)
+				var change := "%+.1f%%" % (pv.river_change * 100.0)
+				var colour := ShellTheme.LOSS if pv.river_change < 0 else ShellTheme.GAIN
 				if pinned:
-					_mark_forecast(g, "river %+.1f%%" % (pv.river_change * 100.0), pv.river_change)
-					risk = UiTheme.button(words + "   ›", func(): main.show_problem(g.direction))
-					risk.tooltip_text = "Visit this river before you decide. The food outlook may miss changes farther downstream."
+					_mark_forecast(g, "river " + change, pv.river_change)
+					_preview_box.add_child(ShellPage.choice(words, "Visit it before you decide: farther downstream may change too", change, func(): main.show_problem(g.direction), colour))
 				else:
-					risk = _muted(words)
-				risk.add_theme_color_override("font_color", UiTheme.WARN if pv.river_change < 0 else UiTheme.VALUE)
-				_preview_box.add_child(risk)
+					_preview_box.add_child(ShellPage.fact(words, change, colour))
 		if pinned:
-			var actions := HBoxContainer.new()
+			var actions := HFlowContainer.new()
+			actions.add_theme_constant_override("h_separation", 6)
+			actions.add_theme_constant_override("v_separation", 6)
 			_preview_box.add_child(actions)
-			var cast := UiTheme.button("Cast " + main.tool_name(tool), main.cast_pinned_weather)
-			cast.disabled = not pv.affordable
-			cast.add_theme_color_override("font_color", UiTheme.ACCENT)
-			actions.add_child(cast)
-			actions.add_child(UiTheme.button("See downwind", func(): main.show_problem(pv.downwind)))
-			actions.add_child(UiTheme.button("Both", func():
+			actions.add_child(ShellTheme.button("Where it falls", func(): main.show_problem(pv.direction)))
+			actions.add_child(ShellTheme.button("Downwind", func(): main.show_problem(pv.downwind)))
+			actions.add_child(ShellTheme.button("Both", func():
 				main.come_down(true)
 				main.frame_weather(pv.direction, pv.downwind)))
-			actions.add_child(UiTheme.button("Return to source", func(): main.show_problem(pv.direction)))
-			actions.add_child(UiTheme.button("Cancel", func(): main.set_tool(-1)))
 		else:
-			var hint := Controls.text("Click to pay   ·   {cancel} cancels" if river else "Click to pay   ·   Shift-click to pin and compare winds   ·   {cancel} cancels")
-			_preview_box.add_child(_muted(hint + ("" if pv.get("affordable", true) else " · not enough mana")))
-	if not UiMotion.is_shown(_preview):
-		UiMotion.reveal(_preview, Vector2(0.5, 1.0))
+			var hint := "Click the land to do it." if river else "Click the land to hold it there, compare, and then cast."
+			_preview_box.add_child(_muted(hint + ("" if pv.get("affordable", true) else  " Not enough Mana.")))
 
 
 # Restless Ground: easing the ground, armed. What is building under the
@@ -1671,43 +958,27 @@ func _ease_preview(state: Dictionary) -> void:
 	var hovering: bool = main.rain_hover != Vector3.ZERO and pv.get("armed", false)
 	var key := "ease|%s|%s|%s|%s|%.0f|%s" % [str(hovering), str(pv.get("valid", false)), str(pv.get("summary", "")),
 		str(pv.get("reason", "")), float(pv.get("cost", 0.0)), str(pv.get("affordable", false))]
-	if key == _preview_key and UiMotion.is_shown(_preview):
+	if key == _preview_key:
 		return
 	_preview_key = key
 	for c in _preview_box.get_children():
 		_preview_box.remove_child(c)
 		c.queue_free()
-	var head := HBoxContainer.new()
-	head.add_theme_constant_override("separation", 8)
-	head.add_child(UiIcons.view("volcano", 20, UiTheme.ACCENT))
-	var title := Label.new()
-	title.text = main.tool_name(main.EASE_TOOL)
-	title.add_theme_font_size_override("font_size", UiTheme.FONT_SIZE + 2)
-	title.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	head.add_child(title)
-	head.add_child(UiIcons.view("mana", 16, Color(0.72, 0.62, 1.0)))
-	var cost := Label.new()
-	cost.text = "%d" % int(round(float(pv.get("cost", 0.0)))) if hovering and pv.get("valid", false) else "–"
-	cost.add_theme_color_override("font_color", Color(0.80, 0.74, 1.0))
-	head.add_child(cost)
-	_preview_box.add_child(head)
+	_price(float(pv.get("cost", 0.0)) if hovering and pv.get("valid", false) else -1.0, true)
 	if not hovering:
-		_preview_box.add_child(_muted(Controls.text("Point at a volcano or a fault line in the known land · {cancel} cancels")))
+		_preview_box.add_child(_muted("Point at a volcano or a fault line in the known land."))
 	elif not pv.get("valid", false):
 		_preview_box.add_child(_muted("Not here: " + String(pv.get("reason", ""))))
-		_preview_box.add_child(_muted("Nothing is paid"))
+		_preview_box.add_child(_muted("Nothing is spent."))
 	else:
 		var text := Label.new()
 		text.text = String(pv.get("summary", ""))
 		text.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-		text.custom_minimum_size = Vector2(600, 0)
 		_preview_box.add_child(text)
 		var years := maxf(0.0, float(pv.get("next_years", 0.0)) - float(state.get("era_years", 0.0)))
 		var when := "within a lifetime" if years < 60.0 else ("within a few lifetimes" if years < 250.0 else "far off, but building")
 		_preview_box.add_child(_muted("It would come %s · it costs more the sooner it would come" % when))
-		_preview_box.add_child(_muted(Controls.text("Click to pay · {cancel} cancels") + ("" if pv.get("affordable", true) else " · not enough mana")))
-	if not UiMotion.is_shown(_preview):
-		UiMotion.reveal(_preview, Vector2(0.5, 1.0))
+		_preview_box.add_child(_muted("Click the land to do it." + ("" if pv.get("affordable", true) else  " Not enough Mana.")))
 
 
 # Sprint 10: the land brush and the salt tool, armed. The brush: which way
@@ -1721,71 +992,36 @@ func _land_preview(state: Dictionary, tool: int) -> void:
 	var key := "%d|%s|%s|%s|%s|%.1f|%s|%s" % [tool, str(hovering), str(pv.get("valid", false)), str(pv.get("summary", "")),
 		str(pv.get("reason", "")), float(pv.get("cost", 0.0)), str(main.shape_raise), str(main.shape_step)]
 	key += "|%d|%d" % [(pv.get("eligible", PackedVector3Array()) as PackedVector3Array).size(), main.shape_rings()]
-	if key == _preview_key and UiMotion.is_shown(_preview):
+	if key == _preview_key:
 		return
 	_preview_key = key
 	for c in _preview_box.get_children():
 		_preview_box.remove_child(c)
 		c.queue_free()
-	var head := HBoxContainer.new()
-	head.add_theme_constant_override("separation", 8)
-	head.add_child(UiIcons.view("sculpt" if shape else "salt", 20, UiTheme.ACCENT))
-	var title := Label.new()
-	title.text = main.tool_name(tool)
-	if shape:
-		title.text += " · %s %d m" % ["raise" if main.shape_raise else "lower", int(main.shape_step)]
-	title.add_theme_font_size_override("font_size", UiTheme.FONT_SIZE + 2)
-	title.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	head.add_child(title)
-	head.add_child(UiIcons.view("mana", 16, Color(0.72, 0.62, 1.0)))
-	var cost := Label.new()
-	var amount: float = float(pv.get("cost", 0.0)) if hovering and pv.get("valid", false) else float(main.tool_cost(tool))
-	cost.text = ("%.1f" % amount) if shape and amount < 10.0 else "%d" % int(round(amount))
-	cost.add_theme_color_override("font_color", Color(0.80, 0.74, 1.0))
-	head.add_child(cost)
-	_preview_box.add_child(head)
-	if shape and main.mode_rules().get("broad_land", false):
-		# Sandbox: how wide, apart from how high: a district up to a mountain range.
-		var reach := HBoxContainer.new()
-		reach.add_theme_constant_override("separation", 6)
-		var rings: int = main.shape_rings()
-		var words := Label.new()
-		words.text = "Reach: one district and its ring" if rings == 0 else "Reach: %d rings beyond the centre" % (rings + 1)
-		words.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-		reach.add_child(words)
-		var narrower := UiTheme.button("Narrower", func(): main.shape_reach_by(-1))
-		narrower.disabled = rings <= 0
-		reach.add_child(narrower)
-		var wider := UiTheme.button("Wider", func(): main.shape_reach_by(1))
-		wider.disabled = rings >= main.BROAD_REACH[-1]
-		reach.add_child(wider)
-		_preview_box.add_child(reach)
+	var known: bool = hovering and pv.get("valid", false)
+	_price(float(pv.get("cost", 0.0)) if known else float(main.tool_cost(tool)), known or not shape)
 	if not shape:
 		# Sprint 11 (playtest): where it can be done, before a place is picked.
 		var places := (pv.get("eligible", PackedVector3Array()) as PackedVector3Array).size()
 		_preview_box.add_child(_muted("Outlined in white: the %d %s in the known land where salt lies in a dry closed hollow" % [places, "place" if places == 1 else "places"]
 			if places > 0 else "Nowhere in the known land holds salt in a dry closed hollow"))
 	if not hovering:
-		var wide := " · Shift-scroll how wide" if shape and main.mode_rules().get("broad_land", false) else ""
-		_preview_box.add_child(_muted(Controls.text("Point at the land · " + ("{tool_flip} raise or lower · {tool_less} {tool_more} how far" + wide + " · " if shape else "") + "{cancel} cancels")))
+		_preview_box.add_child(_muted("Point at the land to see what it would do."))
 	elif not pv.get("valid", false):
 		_preview_box.add_child(_muted(("Not here: " if shape else "No salt here: ") + String(pv.get("reason", ""))))
-		_preview_box.add_child(_muted(Controls.text("Nothing is paid" + (" · {tool_flip} raise or lower · {tool_less} {tool_more} how far" if shape else ""))))
+		_preview_box.add_child(_muted("Nothing is spent."))
 	else:
 		var text := Label.new()
 		text.text = String(pv.get("summary", ""))
 		text.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-		text.custom_minimum_size = Vector2(600, 0)
 		_preview_box.add_child(text)
 		if shape:
 			var used := int(pv.get("cells_after", 0))
 			var cap := int(SimCore.society_rules()["ground"]["max_cells"])
 			_preview_box.add_child(_muted("Districts reshaped in all: %d of %d · what people do with it is theirs" % [used, cap]
 				+ (" · held at its bound" if pv.get("limited", false) else "")))
-		_preview_box.add_child(_muted("Click to pay" + (" (again to go further)" if shape else "") + " · Esc cancels"
-			+ ("" if pv.get("affordable", true) else " · not enough mana")))
-	if not UiMotion.is_shown(_preview):
-		UiMotion.reveal(_preview, Vector2(0.5, 1.0))
+		_preview_box.add_child(_muted("Click the land to do it" + (", and again to go further." if shape else ".")
+			+ ("" if pv.get("affordable", true) else  " Not enough Mana.")))
 
 
 # Powers That Grow: why the price is what it is. Empty when nobody lives in reach.
@@ -1807,49 +1043,26 @@ func _power_preview(state: Dictionary, tool: int) -> void:
 	var key := "power|%d|%s|%s|%s|%s|%.1f|%s|%s|%d" % [tool, str(hovering), str(valid), str(pv.get("summary", "")),
 		str(pv.get("reason", "")), float(pv.get("cost", 0.0)), str(pv.get("affordable", false)), str(main.pass_open),
 		hash(pv.get("effects", []))] + str(main.spread_plant)
-	if key == _preview_key and UiMotion.is_shown(_preview):
+	if key == _preview_key:
 		return
 	_preview_key = key
 	for c in _preview_box.get_children():
 		_preview_box.remove_child(c)
 		c.queue_free()
-	var head := HBoxContainer.new()
-	head.add_theme_constant_override("separation", 8)
-	head.add_child(UiIcons.view(TOOL_ICONS[tool], 20, UiTheme.ACCENT))
-	var title := Label.new()
-	title.text = String(pv.get("name", "")) if valid and String(pv.get("name", "")) != "" else main.tool_name(tool)
-	if tool == main.PASS_TOOL:
-		title.text += " · " + ("open" if main.pass_open else "close")
-	elif tool == main.SPREAD_TOOL and not valid:
-		title.text += " · " + ("a plant" if main.spread_plant else "a herd")
-	title.add_theme_font_size_override("font_size", UiTheme.FONT_SIZE + 2)
-	title.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	head.add_child(title)
-	if tool == main.SPRING_TOOL or tool == main.PASS_TOOL:
-		# Neither fades: said where the player decides.
-		var tag := Label.new()
-		tag.text = "Lasting"
-		tag.add_theme_color_override("font_color", UiTheme.WARN)
-		head.add_child(tag)
-	head.add_child(UiIcons.view("mana", 16, Color(0.72, 0.62, 1.0)))
-	var cost := Label.new()
-	cost.text = "%d" % ceili(float(pv.get("cost", 0.0))) if valid else "%d+" % int(main.tool_cost(tool))
-	cost.add_theme_color_override("font_color", Color(0.80, 0.74, 1.0))
-	head.add_child(cost)
-	_preview_box.add_child(head)
-	var flip := " · {tool_flip} open or close" if tool == main.PASS_TOOL else (" · {tool_flip} plant or herd" if tool == main.SPREAD_TOOL else "")
+	if valid and String(pv.get("name", "")) != "":
+		_preview_box.add_child(ShellTheme.label(String(pv["name"]), ShellTheme.SECTION, ShellTheme.TEXT, ShellTheme.bold()))
+	_price(ceilf(float(pv.get("cost", 0.0))) if valid else float(main.tool_cost(tool)), valid)
 	if not hovering:
 		var where: String = ["Point at dry land", "Point at high, rough ground between two peoples", "Point at a place", "Point at a farming place",
 			"Point at land beyond a wild kind's range"][tool - main.SPRING_TOOL]
-		_preview_box.add_child(_muted(Controls.text(where + flip + " · {cancel} cancels")))
+		_preview_box.add_child(_muted(where + "."))
 	elif not valid:
 		_preview_box.add_child(_muted("Not here: " + String(pv.get("reason", ""))))
-		_preview_box.add_child(_muted(Controls.text("Nothing is paid" + flip)))
+		_preview_box.add_child(_muted("Nothing is spent."))
 	else:
 		var text := Label.new()
 		text.text = String(pv.get("summary", ""))
 		text.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-		text.custom_minimum_size = Vector2(600, 0)
 		_preview_box.add_child(text)
 		var gaining := 0.0
 		var losing := 0.0
@@ -1864,7 +1077,7 @@ func _power_preview(state: Dictionary, tool: int) -> void:
 				parts.append("%s people gain" % num(gaining))
 			if losing > 0.0:
 				parts.append(("%s people in its way" if tool >= main.PLAGUE_TOOL else "%s people pay") % num(losing))
-			var balance := UiTheme.heading("   ·   ".join(parts), 15)
+			var balance := ShellTheme.label("; ".join(parts), ShellTheme.BODY, ShellTheme.TEXT, ShellTheme.bold())
 			balance.add_theme_color_override("font_color", UiTheme.WARN if losing > 0.0 else UiTheme.VALUE)
 			_preview_box.add_child(balance)
 		var shown := 0
@@ -1876,10 +1089,8 @@ func _power_preview(state: Dictionary, tool: int) -> void:
 		var price := _price_note(pv)
 		if price != "":
 			_preview_box.add_child(_muted(price))
-		_preview_box.add_child(_muted(Controls.text("Click to pay" + flip + " · {cancel} cancels")
-			+ ("" if pv.get("affordable", true) else " · not enough mana")))
-	if not UiMotion.is_shown(_preview):
-		UiMotion.reveal(_preview, Vector2(0.5, 1.0))
+		_preview_box.add_child(_muted("Click the land to do it."
+			+ ("" if pv.get("affordable", true) else  " Not enough Mana.")))
 
 
 # One place a power reaches, in the units its plan gives: people fed for a
@@ -1896,11 +1107,10 @@ func _power_row(tool: int, fx: Dictionary) -> Control:
 	var before := float(fx.get("before", 0.0))
 	var after := float(fx.get("after", 0.0))
 	var chance := float(fx.get("chance", 1.0))
-	place.text = EonFilm._sentence(String(fx.get("place", "")))
+	place.text = _named(fx)
+	place.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	if String(fx.get("note", "")) != "":
 		place.text = String(fx.note)
-		place.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-		place.custom_minimum_size = Vector2(460, 0)
 	match tool:
 		main.SPRING_TOOL, main.SPREAD_TOOL:
 			detail.text = "feeds %s → %s" % [num(before), num(after)]
@@ -1920,14 +1130,28 @@ func _power_row(tool: int, fx: Dictionary) -> Control:
 
 
 func _muted(text: String) -> Label:
-	var l := Label.new()
-	l.text = text
-	l.add_theme_color_override("font_color", UiTheme.MUTED)
-	l.add_theme_font_size_override("font_size", UiTheme.FONT_SIZE - 1)
-	return l
+	return ShellPage.small(text)
+
+
+# What it costs, and what would be left. `sure`: the price for this very place.
+func _price(cost: float, sure: bool) -> void:
+	if main.free_play():
+		_preview_box.add_child(ShellPage.fact("Costs", "nothing"))
+		return
+	var have := float(main.state.get("society", {}).get("mana", 0.0))
+	var text := "by what it moves" if cost <= 0.0 else ("%.1f Mana" % cost if cost < 10.0 and absf(cost - roundf(cost)) > 0.05 else "%d Mana" % roundi(cost))
+	if not sure and cost > 0.0:
+		text = "from " + text
+	_preview_box.add_child(ShellPage.fact("Costs", text, ShellTheme.MANA if cost <= have else ShellTheme.LOSS))
 
 
 # One village the tool would change: its name, then before → after.
+# The town's name, as its page has it; the valley's where no town is known.
+func _named(fx: Dictionary) -> String:
+	var g: Dictionary = main.sim.get_group(int(fx.get("group", -1)))
+	return GameShell.name_of(g) if not g.is_empty() else EonFilm._sentence(String(fx.get("place", "")))
+
+
 func _effect_row(fx: Dictionary, river: bool) -> Control:
 	var before: float = fx.get("before", 0.0)
 	var after: float = fx.get("after", 0.0)
@@ -1938,11 +1162,9 @@ func _effect_row(fx: Dictionary, river: bool) -> Control:
 	var better := after > before
 	row.add_child(UiIcons.view("village", 16, UiTheme.MUTED))
 	var place := Label.new()
-	place.text = EonFilm._sentence(String(fx.get("place", ""))) + (" (downwind)" if fx.get("downwind", false) else "")
+	place.text = _named(fx) + (" (downwind)" if fx.get("downwind", false) else "")
 	place.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	place.clip_text = true
-	place.custom_minimum_size = Vector2(320, 0)
-	place.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
+	place.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	place.tooltip_text = place.text
 	place.mouse_filter = Control.MOUSE_FILTER_PASS
 	row.add_child(place)
@@ -1975,10 +1197,9 @@ func _effect_row(fx: Dictionary, river: bool) -> Control:
 # this interface: mana that came glows.
 func on_interrupt(it: Dictionary, _pin: Array) -> void:
 	if int(it.get("kind", -1)) == 3:
-		var tw := _mana.create_tween()
-		_mana.modulate = Color(1.6, 1.4, 2.0)
-		tw.tween_property(_mana, "modulate", Color.WHITE, 1.2).set_trans(Tween.TRANS_EXPO).set_ease(Tween.EASE_OUT)
-		_mana.tooltip_text = String(it.get("text", "")) + "\n\n" + _mana_tip(main.state.get("society", {}))
+		var purse: Control = main.ui.shell._mana.get_parent()
+		purse.modulate = Color(1.6, 1.4, 2.0)
+		purse.create_tween().tween_property(purse, "modulate", Color.WHITE, 1.2).set_trans(Tween.TRANS_EXPO).set_ease(Tween.EASE_OUT)
 
 
 # The one notice that interrupts the land (sprint 9): a war has begun. Who,
@@ -2023,12 +1244,7 @@ func _war_notice() -> void:
 		_notice.gui_input.connect(func(e):
 			if e is InputEventMouseButton and e.pressed:
 				UiMotion.conceal(_notice, Vector2(0.5, 0.0)))
-		var style := StyleBoxFlat.new()
-		style.bg_color = Color(0.09, 0.04, 0.04, 0.95)
-		style.border_color = Color(1.0, 0.30, 0.24)
-		style.set_border_width_all(2)
-		style.set_corner_radius_all(10)
-		style.set_content_margin_all(12)
+		var style := UiTheme._box(ShellTheme.SURFACE, Color(1.0, 0.36, 0.28, 0.8), 8, 12)
 		_notice.add_theme_stylebox_override("panel", style)
 	for ch in _notice.get_children():
 		_notice.remove_child(ch)
@@ -2093,18 +1309,8 @@ func inspect_trouble(button: Button, info: Dictionary) -> void:
 var _route_pinned := false
 
 
+# A way no two known places share: only its tip, held until the next press.
 func pin_route(at: Vector2, info: Dictionary) -> void:
-	close_readings()
-	# Sandbox and Chronicles: the route from both ends, with its cargo to follow.
-	if info.has("pair_a") and _route.open(int(info["pair_a"]), int(info["pair_b"]), info.get("pair_points", PackedVector3Array())):
-		_set_tip({})
-		_open_readings(false)
-		_trend_body.hide()
-		_route.show()
-		_reading_title.text = "Route"
-		main.society_view.set_focus({"path": _route._points, "colour": Color(1.0, 0.86, 0.55, 0.95), "width_km": 2.4})
-		_route_pinned = true
-		return
 	_set_tip(info)
 	_place_tip(at)
 	_route_pinned = true
@@ -2117,7 +1323,7 @@ func show_tip_at(at: Vector2) -> void:
 
 
 func _input(event: InputEvent) -> void:
-	if _route_pinned and event.is_pressed() and not (_route.visible and _readings.visible):
+	if _route_pinned and event.is_pressed():
 		_route_pinned = false
 		_set_tip({})
 

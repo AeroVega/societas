@@ -106,13 +106,13 @@ static func _note(box: VBoxContainer, text: String) -> void:
 	var l := Label.new()
 	l.text = text
 	l.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-	l.custom_minimum_size.x = 420
+	l.custom_minimum_size.x = 300
 	l.add_theme_font_size_override("font_size", UiTheme.FONT_SIZE - 3)
 	l.add_theme_color_override("font_color", UiTheme.MUTED)
 	box.add_child(l)
 
 
-static func _swatches(box: VBoxContainer, items: Array, per_row := 3) -> void:
+static func _swatches(box: VBoxContainer, items: Array, per_row := 2) -> void:
 	var grid := GridContainer.new()
 	grid.columns = per_row * 2
 	grid.add_theme_constant_override("h_separation", 6)
@@ -142,7 +142,7 @@ static func _ramp(box: VBoxContainer, colours: Array, labels: Array, unit: Strin
 	var rect := TextureRect.new()
 	rect.texture = tex
 	rect.stretch_mode = TextureRect.STRETCH_SCALE
-	rect.custom_minimum_size = Vector2(420, 12)
+	rect.custom_minimum_size = Vector2(300, 12)
 	box.add_child(rect)
 	var row := HBoxContainer.new()
 	for i in labels.size():

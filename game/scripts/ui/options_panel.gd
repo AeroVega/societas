@@ -25,12 +25,13 @@ var controls_page: ControlsPanel  # Options > Controls, while it shows
 
 
 func _ready() -> void:
+	theme_type_variation = "DialogPanel"
 	custom_minimum_size = Vector2(520, 0)
 	var box := VBoxContainer.new()
 	_box = box
 	box.add_theme_constant_override("separation", 10)
 	add_child(box)
-	box.add_child(UiTheme.heading("Options", UiTheme.FONT_SIZE + 6))
+	box.add_child(UiTheme.heading("Options", ShellTheme.TITLE))
 	var grid := GridContainer.new()
 	grid.columns = 2
 	grid.add_theme_constant_override("h_separation", 24)

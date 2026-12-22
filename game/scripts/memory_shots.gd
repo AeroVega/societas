@@ -166,7 +166,6 @@ func run(main_node: Node, out_dir: String, save_path: String) -> void:
 	main.selected_cell = PLACE_CELL
 	main.globe.set_selected(PLACE_CELL)
 	main.ui.show_inspector(true)
-	main.ui.refresh_inspector()
 	await tree.create_timer(0.8).timeout
 	_quiet()
 	await _shot("memory_7_old_site")

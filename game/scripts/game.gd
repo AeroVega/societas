@@ -48,8 +48,7 @@ var settings := {
 	"ambience": 50,
 	"developer_mode": false,
 	"reduce_motion": false,
-	"minimaps_shown": true,
-	"minimaps": [0, 1, 2, 3, 4, 5, 6, 7],  # the overlays that have a mini map
+	"minimaps_shown": false,
 	# What the globe shows besides the planet (sprint 4): each can be hidden.
 	"show_sun": true,
 	"show_moon": true,
@@ -110,7 +109,7 @@ func _ready() -> void:
 	# Sprint 12: say what the game renders with (Vulkan and Forward+, from project.godot).
 	var r: Dictionary = GraphicsQuality.driver_report()
 	print("Societas renders with %s (%s)" % [r["rendering_driver"], r["rendering_method"]])
-	theme = UiTheme.build()
+	theme = ShellTheme.theme()
 	add_child(UiMotion.new())  # every control answers with motion (scripts/ui/motion.gd)
 	var args := OS.get_cmdline_user_args()
 	world_surface = args.has("--world-surface")
@@ -229,13 +228,6 @@ func load_settings() -> void:
 	settings.news_overrides = clean_overrides
 	settings.graphics = clampi(int(cfg.get_value("display", "graphics", settings.graphics)), 0, 2)
 	settings.earth_years = bool(cfg.get_value("game", "earth_years", settings.earth_years))
-	var maps = cfg.get_value("interface", "minimaps", settings.minimaps)
-	if maps is Array:
-		var clean: Array = []
-		for m in maps:
-			if (m is int or m is float) and int(m) >= 0 and int(m) < 16 and not clean.has(int(m)):
-				clean.append(int(m))
-		settings.minimaps = clean
 	var preset := String(cfg.get_value("controls", "preset", "strategy"))
 	settings.controls_preset = preset if preset in Controls.PRESETS else "strategy"
 	settings.edge_pan = bool(cfg.get_value("controls", "edge_pan", false))
@@ -258,7 +250,6 @@ func save_settings() -> void:
 	cfg.set_value("developer", "developer_mode", settings.developer_mode)
 	cfg.set_value("interface", "reduce_motion", settings.reduce_motion)
 	cfg.set_value("interface", "minimaps_shown", settings.minimaps_shown)
-	cfg.set_value("interface", "minimaps", settings.minimaps)
 	for key in VIEW_SETTINGS:
 		cfg.set_value("view", key, settings[key])
 	cfg.set_value("game", "attention", settings.attention)

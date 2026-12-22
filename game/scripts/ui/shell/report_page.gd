@@ -51,7 +51,7 @@ func build() -> void:
 		box.add_child(_change(c))
 
 
-# The change that earned the years, as it was judged before they passed.
+# The change the years were about (in Chronicles, the one that earned them), as it was judged before they passed.
 func _judged(site: Dictionary) -> void:
 	for w in society().get("watches", []):
 		if int(w["record"]) != int(site.get("record", -1)):

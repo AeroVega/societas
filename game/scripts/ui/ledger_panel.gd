@@ -87,7 +87,7 @@ func setup(main_node: Node) -> void:
 	_table.row_pressed.connect(_go)
 	_table.row_followed.connect(_toggle_follow)
 	var foot := Label.new()
-	foot.text = "Click a heading to sort, again to reverse. Click a row to go there; the star follows it in the list on the right."
+	foot.text = "Click a heading to sort, again to reverse. Click a row to go there; the star follows it in the list on the left."
 	foot.add_theme_font_size_override("font_size", UiTheme.FONT_SIZE - 3)
 	foot.add_theme_color_override("font_color", UiTheme.MUTED)
 	col.add_child(foot)

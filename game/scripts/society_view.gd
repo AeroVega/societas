@@ -1224,12 +1224,7 @@ func _sync_trouble_badges(state: Dictionary) -> void:
 
 
 func _inspect_trouble(id: int) -> void:
-	if main.ui.shell.active:   # the place's own page says what is wrong and what can be done
-		main.ui.shell.select_place(id)
-		return
-	var badge: Dictionary = _trouble_badges.get(id, {})
-	if not badge.is_empty():
-		main.ui.part2.inspect_trouble(badge["button"], badge["info"])
+	main.ui.shell.select_place(id)   # its page says what is wrong and what can be done
 
 
 func _inspect_cluster(idx: int) -> void:

@@ -731,7 +731,7 @@ func hover_info(screen: Vector2, cam: Camera3D, so: Dictionary) -> Dictionary:
 	# Sandbox and Chronicles: the pinned route opens from both ends (Part2Hud.pin_route).
 	tip["pair_a"] = int(p["a"])
 	tip["pair_b"] = int(p["b"])
-	if main.ui and main.ui.shell.active:   # the towns, as the page a click opens names them
+	if main.ui:   # the towns, as the page a click opens names them
 		tip["title"] = "%s and %s" % [main.ui.shell.group_name(tip["pair_a"]), main.ui.shell.group_name(tip["pair_b"])]
 	tip["pair_points"] = p.get("points", PackedVector3Array())
 	if so.get("trade_lens", false):

@@ -9,6 +9,7 @@ var shell: Control     # GameShell
 var main: Node
 var args := {}
 var opened := {}
+var hosts := false     # it shows a tool that keeps itself current, and gives it back on leaving
 
 
 func setup(owner_shell: Control, page_args: Dictionary) -> void:
@@ -36,6 +37,11 @@ func subtitle() -> String:
 
 # The buttons at the foot, always in view: the next thing to do last.
 func footer() -> Array[Control]:
+	return []
+
+
+# Ways to look at the same subject, under its title.
+func tabs() -> Array[Control]:
 	return []
 
 

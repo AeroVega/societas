@@ -2,7 +2,7 @@
 
 ## Reports
 
-- [Whole-game UI](whole-game-ui.md) (one shell for the whole game; stage 1, a playable Chronicles slice, awaits approval)
+- [Whole-game UI](whole-game-ui.md) (one bar, one workspace and a way back, for every part of the game)
 - [Sandbox and Chronicles](sandbox-and-chronicles.md) (two ways to play Part 2, the resource editor, following trade and earned generation jumps)
 
 - [World presentation](world-presentation.md) (draft migration, matched flights, ground checks and timing)

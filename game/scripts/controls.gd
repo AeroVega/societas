@@ -65,7 +65,7 @@ const _PANELS := [
 	["chronicles", "Views and panels", "The chronicles (age of life)", ["F3", "L"], []],
 	["ledger", "Views and panels", "The ledger: peoples, places, trade, knowledge (age of life)", ["F8", "K"], []],
 	["flame", "Views and panels", "Carry the flame (age of life)", ["F4", "B"], []],
-	["toggle_minimaps", "Views and panels", "The column of maps (before the age of life)", ["F6"], []],
+	["toggle_minimaps", "Views and panels", "Map layers: what the map shows", ["F6"], []],
 	["toggle_interface", "Views and panels", "Hide or restore the interface", ["F10"], []],
 	["quicksave", "Game", "Quicksave", ["F5"], []],
 	["quickload", "Game", "Quickload", ["F9"], []],
@@ -80,7 +80,7 @@ const MOUSE := [
 	["Wheel", "Zoom. With a brush: Shift-wheel sizes it, Ctrl-wheel sets its strength (or how deep the land tool cuts)."],
 	["Click", "Select and inspect. Double-click centres the view there."],
 	["Right-click", "Put the tool down, or deselect"],
-	["Shift-click", "With rain or clear skies: pin the forecast to compare winds"],
+	["Shift-click", "With weather in hand: cast it at once, without comparing first"],
 ]
 
 static var _actions: Array = []

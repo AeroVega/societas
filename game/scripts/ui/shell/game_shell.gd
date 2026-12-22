@@ -1,18 +1,19 @@
-# Whole-game UI, stage 1: the shell the game is played through. A bar along the
-# top holds what is always true (the mode, what the player can spend, time, the
-# generation) and one workspace on the right follows what is selected on the
-# map. Going from a town to its trade route to its partner is a trail; Back
-# walks it, and puts the view back where it was at each step.
-#
-# Stage 1: Chronicles only. The shell takes the time controls and the map-layer
-# menu from the HUD while it is active and gives them back when it is not, so
-# every other mode keeps the interface it had. The panels not moved here yet
-# (Acumen, Challenges, the Flame, the Record...) open where the workspace
-# stands, and it returns when they close.
+# Whole-game UI: the shell the whole game is played through, before the age of
+# life and after it, in every mode. A bar along the top holds what is always
+# true (the mode, what the player can spend, time, the generation) and one
+# workspace on the right follows what the player is doing: shaping the planet,
+# or what is selected on the map. Going from a town to its trade route to its
+# partner is a trail; Back walks it, and puts the view back where it was at
+# each step. The left edge is the map's own: its layers, who is followed, news.
 class_name GameShell
 extends Control
 
 const PAGES := {
+	"build": preload("res://scripts/ui/shell/build_page.gd"),
+	"cell": preload("res://scripts/ui/shell/cell_page.gd"),
+	"world": preload("res://scripts/ui/shell/world_page.gd"),
+	"people": preload("res://scripts/ui/shell/people_page.gd"),
+	"panel": preload("res://scripts/ui/shell/panel_page.gd"),
 	"place": preload("res://scripts/ui/shell/place_page.gd"),
 	"route": preload("res://scripts/ui/shell/route_view_page.gd"),
 	"land": preload("res://scripts/ui/shell/land_page.gd"),
@@ -20,25 +21,28 @@ const PAGES := {
 	"generations": preload("res://scripts/ui/shell/generations_page.gd"),
 	"report": preload("res://scripts/ui/shell/report_page.gd"),
 }
+const HOMES := ["build", "world"]   # where a trail starts, before the age of life and after it
 const BAR := 56.0
 const WIDTH := 432.0
 const EDGE := 12.0
 const TRAIL_MAX := 16
 const REBUILD_MS := 900          # a page follows running time about once a second
-const ROOMY := 1860.0            # wide enough for the powers beside the workspace
 const COMPACT := 1700.0          # narrower than this, the bar's secondary buttons lose their words
 
 var main: Node
-var active := false
+var active := false               # there is a planet to play with
+var people := false               # the age of life has begun
+var moving := false               # the trail is changing: nothing else may change it
 var waiting_for_watch := false   # time was let run until an intervention shows
 var before_jump := {}            # group id -> measure(), as the last jump began (this session only)
-var powers_open := false
 
 var _trail: Array = []           # [{page, args, opened, scroll, pose}]
 var _page: ShellPage
 var _page_key := []
 var _page_ms := 0
 var _refresh := false
+var _met := false                # a planet has been seen
+var _welcomed := false           # its first page has been shown
 var _watch_seen := {}            # record -> state
 var _jumps_seen := -1
 var _lit := PackedVector3Array()
@@ -53,13 +57,18 @@ var _middle: CenterContainer
 var _right: HBoxContainer
 var _end_slot: HBoxContainer
 var _mode: Label
+var _choose_mode: Button         # a game from before the modes: choosing one is a thing to do
 var _mana: Label
 var _acumen: Label
 var _gen: Button
 var _powers: Button
 var _record: Button
-var _more: MenuButton
-var _people_menu: PopupMenu
+var _world: Button
+var _layers: Button
+var _build: Button
+var _commit: Button
+var _free: Label
+var _tabs: HBoxContainer
 var _workspace: PanelContainer
 var _back: Button
 var _title: Label
@@ -73,7 +82,6 @@ var _foot_row: HBoxContainer
 func setup(main_node: Node) -> void:
 	main = main_node
 	name = "Shell"
-	theme = ShellTheme.theme()
 	set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	mouse_filter = Control.MOUSE_FILTER_IGNORE
 	_marks = MapMarks.new()
@@ -84,9 +92,12 @@ func setup(main_node: Node) -> void:
 	main.ui.move_child(_marks, 0)   # on the map: under every panel and tip
 	_build_bar()
 	_build_workspace()
+	_middle.add_child(main.ui.time_row)
+	for b in main.ui.bar_end:
+		_end_slot.add_child(b)
 	visible = false
 	resized.connect(func():
-		if active:   # a narrow bar words the date shorter
+		if active and main.state.has("orbit"):   # a narrow bar words the date shorter
 			main.ui._clock.text = main.ui._clock_text(main.state))
 
 
@@ -112,8 +123,18 @@ func _build_bar() -> void:
 	row.add_child(_left)
 	_mode = ShellTheme.label("Chronicles", ShellTheme.SECTION, ShellTheme.TEXT, ShellTheme.bold(), false)
 	_left.add_child(_mode)
+	_choose_mode = ShellTheme.button("Choose a mode", func(): main.name_dialog.open_mode_choice())
+	_choose_mode.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	_choose_mode.tooltip_text = "This game was saved before Sandbox and Chronicles and keeps its old rules until you choose."
+	_left.add_child(_choose_mode)
 	_mana = _purse("mana", ShellTheme.MANA)
 	_acumen = _purse("council", ShellTheme.ACUMEN)
+	_free = ShellTheme.label("Everything is free", ShellTheme.SMALL, ShellTheme.MUTED, null, false)
+	_free.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	_left.add_child(_free)
+	_layers = _bar_button("layers", "Map layers", func(): main.ui.layers.toggle(), _left)
+	Controls.tip(_layers, "What the map shows: climate, peoples, trade, names ({toggle_minimaps})")
+	_layers.toggle_mode = true
 	_middle = CenterContainer.new()
 	row.add_child(_middle)
 	_right = HBoxContainer.new()
@@ -121,24 +142,26 @@ func _build_bar() -> void:
 	_right.alignment = BoxContainer.ALIGNMENT_END
 	_right.add_theme_constant_override("separation", 6)
 	row.add_child(_right)
-	_gen = ShellTheme.button("Generations", func(): toggle("generations"))
-	_gen.size_flags_vertical = Control.SIZE_SHRINK_CENTER
-	_gen.tooltip_text = "What you changed, whether it held, and the 30 years it earns"
-	_right.add_child(_gen)
-	_powers = _bar_button("rain", "Powers", func(): show_powers(not powers_open))
+	_build = _bar_button("sculpt", "Shape the planet", func(): toggle("build"))
+	_build.tooltip_text = "Its orbit, water, land and moon, and how hard life will be"
+	_build.toggle_mode = true
+	_commit = ShellTheme.button("Begin the age of life…", func(): main.commit_panel.open(), "PrimaryButton")
+	_commit.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	_commit.tooltip_text = "Lock the planet, follow life ashore and meet the first tool users."
+	_right.add_child(_commit)
+	_world = _bar_button("people", "World", func(): toggle("world"))
+	_world.tooltip_text = "Who needs help, the peoples, and what you can take on"
+	_world.toggle_mode = true
+	_powers = _bar_button("rain", "Powers", func(): show_powers(not powers_shown()))
 	Controls.tip(_powers, "Rain, rivers, land and climate: choose one, then a place on the map ({tool_1} to {tool_10})")
 	_powers.toggle_mode = true
+	_gen = ShellTheme.button("Generations", func(): toggle("generations"))
+	_gen.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	_gen.tooltip_text = "What you changed, whether it held, and a jump of 30 years"
+	_right.add_child(_gen)
 	_record = _bar_button("record", "Record", func(): main.toggle_history())
 	Controls.tip(_record, "The record ({record}): what happened, and why")
-	_more = MenuButton.new()
-	_more.text = "More"
-	_more.flat = false
-	_more.size_flags_vertical = Control.SIZE_SHRINK_CENTER
-	_right.add_child(_more)
-	_more.about_to_popup.connect(_fill_more)
-	_more.get_popup().id_pressed.connect(_on_more)
-	_people_menu = PopupMenu.new()
-	_people_menu.id_pressed.connect(func(id: int): main.ui.part2.pin_people(id))
+	_record.toggle_mode = true
 	_end_slot = HBoxContainer.new()
 	_end_slot.add_theme_constant_override("separation", 6)
 	_end_slot.size_flags_vertical = Control.SIZE_SHRINK_CENTER
@@ -160,18 +183,19 @@ func _purse(icon: String, colour: Color) -> Label:
 	return l
 
 
-func _bar_button(icon: String, words: String, callback: Callable) -> Button:
+func _bar_button(icon: String, words: String, callback: Callable, into: Control = null) -> Button:
 	var b := UiIcons.button(icon, "", callback, words, 18.0)
 	b.accessibility_name = words
 	b.focus_mode = Control.FOCUS_ALL
 	b.size_flags_vertical = Control.SIZE_SHRINK_CENTER
 	ShellTheme.let_go(b)
-	_right.add_child(b)
+	(into if into != null else _right).add_child(b)
 	return b
 
 
 func _build_workspace() -> void:
 	_workspace = PanelContainer.new()
+	_workspace.theme_type_variation = "BarePanel"
 	_workspace.set_anchors_and_offsets_preset(Control.PRESET_TOP_RIGHT)
 	_workspace.offset_left = -WIDTH - EDGE
 	_workspace.offset_right = -EDGE
@@ -188,28 +212,31 @@ func _build_workspace() -> void:
 	var stack := VBoxContainer.new()
 	stack.add_theme_constant_override("separation", 2)
 	head.add_child(stack)
-	var nav := HBoxContainer.new()
-	stack.add_child(nav)
 	_back = ShellTheme.button("", back, "QuietButton")
 	_back.alignment = HORIZONTAL_ALIGNMENT_LEFT
 	_back.clip_text = true
 	_back.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
 	_back.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	_back.add_theme_constant_override("h_separation", 6)
-	nav.add_child(_back)
+	stack.add_child(_back)
+	var nav := HBoxContainer.new()
+	stack.add_child(nav)
+	_title = ShellTheme.label("", ShellTheme.TITLE, ShellTheme.TEXT, ShellTheme.bold())
+	_title.add_theme_constant_override("line_spacing", -4)
+	nav.add_child(_title)
 	var shut := UiIcons.button("close", "", close, "", 16.0)
 	shut.theme_type_variation = "QuietButton"
 	shut.focus_mode = Control.FOCUS_ALL
 	shut.accessibility_name = "Close"
 	shut.size_flags_horizontal = Control.SIZE_SHRINK_END
+	shut.size_flags_vertical = Control.SIZE_SHRINK_BEGIN
 	ShellTheme.let_go(shut)
 	Controls.tip(shut, "Close, and leave the map clear")
 	nav.add_child(shut)
-	_title = ShellTheme.label("", ShellTheme.TITLE, ShellTheme.TEXT, ShellTheme.bold())
-	_title.add_theme_constant_override("line_spacing", -4)
-	stack.add_child(_title)
 	_subtitle = ShellTheme.label("", ShellTheme.SMALL, ShellTheme.MUTED)
 	stack.add_child(_subtitle)
+	_tabs = HBoxContainer.new()
+	_tabs.add_theme_constant_override("separation", 2)
+	stack.add_child(_tabs)
 	column.add_child(_rule())
 	_scroll = ScrollContainer.new()
 	_scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
@@ -245,46 +272,50 @@ static func _rule() -> ColorRect:
 	return r
 
 
-# --- Taking over from the HUD, and giving back ---------------------------------------------------
+# --- With every snapshot --------------------------------------------------------------------------
 
-# Called with every snapshot (hud.gd _sync_part).
+# Called by hud.gd (_sync_part).
 func sync(state: Dictionary) -> void:
-	var on: bool = state.get("locked", false) and main.play_mode() == main.MODE_CHRONICLES
-	if on != active:
-		_set_active(on)
+	active = state.get("has_planet", false)
+	visible = active
 	if not active:
 		return
+	var now: bool = state.get("locked", false)
+	if now != people or not _met:
+		_met = true
+		people = now
+		reset()
+		_arrive()
 	var so: Dictionary = state.get("society", {})
 	_sync_bar(so)
-	_sync_watches(so)
-	_sync_jump(so)
+	if people:
+		_sync_watches(so)
+		_sync_jump(so)
+	elif not _welcomed:
+		_welcomed = true
+		open("build", {"section": 0})
 
 
-func _set_active(on: bool) -> void:
-	active = on
-	visible = on
-	var hud: Control = main.ui
-	hud.lend_time_bar(_middle if on else null, _end_slot if on else null)
-	hud.part2.set_shell(on, _right, _record.get_index())
-	powers_open = false
-	if not on:
-		reset()
-		main.ui.compass.offset_left = -Compass.SIZE - 16.0
-		main.ui.compass.offset_right = -16.0
-		main.ui.compass.offset_top = 110.0 if main.locked() else 60.0
-		main.ui.compass.offset_bottom = main.ui.compass.offset_top + Compass.SIZE
-		main.ui._flash.offset_left = -640
-		main.ui._flash.offset_right = -20
-		main.news_feed.place(12.0, -96.0)
-		main.outliner.place_right()
-		for p in [main.history_panel, main.chronicles_panel]:
-			p.offset_top = 184
-			p.offset_bottom = -110
-		main.ledger_panel.offset_top = 118
+# Before and after the age of life the bar offers different things to do.
+func _arrive() -> void:
+	for c in [_build, _commit]:
+		c.visible = not people
+	for c in [_world, _powers, _gen, _record]:
+		c.visible = people
+	main.ui.layers.set_part(people)
+
+
+# The first look at a world with people in it, once the film and the choice of a mode are over.
+func welcome() -> void:
+	if people and not _welcomed and not main.name_dialog.is_open and not (main.film and main.film.playing):
+		_welcomed = true
+		if _trail.is_empty():
+			open("world", {})
 
 
 # Another planet or another save: nothing of this one's trail applies.
 func reset() -> void:
+	_welcomed = false
 	waiting_for_watch = false
 	before_jump = {}
 	_watch_seen = {}
@@ -297,6 +328,16 @@ func reset() -> void:
 # --- The bar --------------------------------------------------------------------------------------
 
 func _sync_bar(so: Dictionary) -> void:
+	var mode: int = main.play_mode()
+	_mode.text = ["Age of life", "Sandbox", "Chronicles", "Age of life"][clampi(mode, 0, 3)] if people else "Worldbuilding"
+	_choose_mode.visible = people and mode == main.MODE_CLASSIC
+	var pays: bool = people and not main.free_play()
+	(_mana.get_parent() as Control).visible = pays
+	(_acumen.get_parent() as Control).visible = pays
+	_free.visible = people and not pays
+	if not people:
+		_commit.disabled = main.state.get("busy", false)
+		return
 	_mana.text = "%s Mana" % Part2Hud.num(floorf(float(so.get("mana", 0.0))))
 	(_mana.get_parent() as Control).tooltip_text = main.ui.part2._mana_tip(so)
 	_acumen.text = "%s Acumen" % Part2Hud.num(float(so.get("acumen", 0)))
@@ -307,8 +348,8 @@ func _sync_bar(so: Dictionary) -> void:
 	if j.get("running", false):
 		words = "Year %d of %d" % [mini(int(float(main.state.get("era_years", 0.0)) - float(j["from"])) + 1, int(j["years"])), int(j["years"])]
 	elif j.get("can", false):
-		words = "%d years ready" % int(j.get("years", 30))
-		ready = true
+		ready = main.mode_rules().get("earned_jump", false)
+		words = "%d years ready" % int(j.get("years", 30)) if ready else "Generations"
 	else:
 		var left := -1
 		for w in so.get("watches", []):
@@ -323,64 +364,63 @@ func _sync_bar(so: Dictionary) -> void:
 		UiMotion.rewire(_gen)
 
 
-func _fill_more() -> void:
-	var p := _more.get_popup()
-	p.clear()
-	if _people_menu.get_parent() == null:
-		p.add_child(_people_menu)
-	_people_menu.clear()
-	for q in main.state.get("society", {}).get("peoples", []):
-		if float(q.get("population", 1.0)) > 0.0:
-			_people_menu.add_item("%s, %s" % [Part2Hud.people_name(q), Part2Hud.short_number(float(q.get("population", 0.0)))], int(q["id"]))
-	p.add_submenu_node_item("Peoples", _people_menu)
-	p.add_item("What people say", 1)
-	p.add_item("Ledger: every place, people and route", 2)
-	p.add_item("Population and food trends", 3)
-	p.add_separator()
-	p.add_item("Challenges", 4)
-	p.add_item("Carry the flame", 5)
-	if int(main.state.get("society", {}).get("last_weather", -1)) >= 0:
-		p.add_item("Weather history", 6)
-	if main.ui.part2._bowl_button.visible:
-		p.add_item("Spare bowl", 7)
-	p.add_separator()
-	p.add_item("Fly out to the planet" if main.region_view.close else "Fly down to the land", 8)
-	p.add_item("Hide interface", 9)
-
-
-func _on_more(id: int) -> void:
-	var part2: Part2Hud = main.ui.part2
-	match id:
-		1: main.toggle_chronicles()
-		2: main.toggle_ledger()
-		3: part2.toggle_trends()
-		4: part2.toggle_promises()
-		5: part2.toggle_flame()
-		6: part2.toggle_weather()
-		7: part2.toggle_bowl()
-		8: main.toggle_region_view()
-		9: main.toggle_interface()
+func powers_shown() -> bool:
+	return panel_open("powers") or panel_open("power")
 
 
 func show_powers(on: bool) -> void:
-	powers_open = on
-	if not on and main.weather_tool >= 0:
+	if on:
+		open_panel("powers")
+	else:
 		main.set_tool(-1)
+		close_panel("powers")
 
 
 # --- The trail ------------------------------------------------------------------------------------
 
 func toggle(page: String) -> void:
 	if showing() == page and _workspace.is_visible_in_tree():
-		back()
+		if _trail.size() > 1:
+			back()
+		else:
+			close()
 	else:
 		main.close_open_panel()
-		open(page, {})
+		open(page, {}, "new" if page in HOMES else "push")
+
+
+# A page that holds one of the longer tools (Part2Hud.PANELS): the Flame, Acumen, the Record, the powers.
+func open_panel(id: String, how := "push") -> void:
+	if not panel_open(id):
+		open("panel", {"panel": id}, how)
+
+
+func panel_open(id := "") -> bool:
+	return showing() == "panel" and (id == "" or String(_trail[-1]["args"]["panel"]) == id)
+
+
+# Takes a panel away wherever the trail has it, and leaves the view alone.
+func close_panel(id := "") -> void:
+	var top := panel_open(id)
+	if top and _page:
+		_leave_page()
+	_trail = _trail.filter(func(step): return step["page"] != "panel" or (id != "" and step["args"]["panel"] != id))
+	if not top:
+		return
+	if _trail.is_empty():
+		close()
+	else:
+		_show_top()
 
 
 # The page on view ("": the workspace is closed).
 func showing() -> String:
 	return "" if _trail.is_empty() else String(_trail[-1]["page"])
+
+
+# What that page is about.
+func about() -> Dictionary:
+	return {} if _trail.is_empty() else _trail[-1]["args"]
 
 
 # how: "push" adds to the trail, "new" starts another, "replace" takes this page's place.
@@ -390,8 +430,8 @@ func open(page: String, args: Dictionary, how := "push") -> void:
 		if top["page"] == page and _same(top["args"], args):
 			return
 		_keep()
-		if how == "new":
-			_trail.clear()
+		if how == "new":   # another trail, from the same home
+			_trail = _trail.slice(0, 1) if String(_trail[0]["page"]) in HOMES and page not in HOMES else []
 		elif how == "replace":
 			_trail.pop_back()
 	_trail.append({"page": page, "args": args, "opened": {}, "scroll": 0, "pose": {}})
@@ -402,7 +442,7 @@ func open(page: String, args: Dictionary, how := "push") -> void:
 
 # The same subject: a drawn path or a planned price may differ.
 static func _same(a: Dictionary, b: Dictionary) -> bool:
-	for k in ["group", "a", "b", "direction"]:
+	for k in ["group", "a", "b", "direction", "panel", "section", "cell", "people"]:
 		if a.get(k) != b.get(k):
 			return false
 	return a.has("plan") == b.has("plan") and a.get("note", {}) == b.get("note", {}) and (not a.has("plan") or a["plan"].get("name") == b["plan"].get("name"))
@@ -414,16 +454,26 @@ func _keep() -> void:
 		return
 	_trail[-1]["scroll"] = _scroll.scroll_vertical
 	_trail[-1]["pose"] = pose()
-	if _page:
-		_page.leave()
+	_leave_page()
+
+
+# The page puts back what it borrowed. What that sets off must not touch the trail.
+func _leave_page() -> void:
+	if _page == null:
+		return
+	moving = true
+	_page.leave()
+	_body.remove_child(_page)
+	_page.queue_free()
+	_page = null
+	moving = false
 
 
 func back() -> void:
 	if _trail.size() <= 1:
 		close()
 		return
-	if _page:
-		_page.leave()
+	_leave_page()
 	_trail.pop_back()
 	_show_top()
 	restore_pose(_trail[-1]["pose"])
@@ -435,10 +485,7 @@ func back() -> void:
 
 
 func close() -> void:
-	if _page:
-		_page.leave()
-		_page.queue_free()
-		_page = null
+	_leave_page()
 	_trail.clear()
 	if _workspace.visible:
 		UiMotion.conceal(_workspace, Vector2(1.0, 0.0), false)
@@ -454,20 +501,15 @@ func cancel() -> bool:
 		main.ui.part2._route.stop_follow()
 		refresh_page()
 		return true
-	if powers_open:
-		show_powers(false)
-		return true
-	if _trail.is_empty():
-		return false
+	if _trail.is_empty() or (_trail.size() == 1 and showing() in HOMES):
+		return false   # home: Esc is the menu's
 	back()
 	return true
 
 
 func _show_top() -> void:
 	var top: Dictionary = _trail[-1]
-	if _page:
-		_body.remove_child(_page)
-		_page.queue_free()
+	_leave_page()
 	_page = PAGES[top["page"]].new()
 	_page.opened = top["opened"]
 	_page.setup(self, top["args"])
@@ -490,6 +532,9 @@ func _rebuild() -> void:
 		return
 	var held := get_viewport().gui_get_focus_owner()
 	var kept := _buttons(_workspace).find(held) if held != null and _workspace.is_ancestor_of(held) else -1
+	if _page.hosts:   # its content keeps itself current
+		_after_build()
+		return
 	for c in _page.get_children():
 		_page.remove_child(c)
 		c.queue_free()
@@ -513,8 +558,14 @@ func _after_build() -> void:
 	_title.text = _page.title()
 	_subtitle.text = _page.subtitle()
 	_subtitle.visible = _subtitle.text != ""
-	_back.disabled = _trail.size() < 2
-	_back.modulate.a = 1.0 if _trail.size() > 1 else 0.0
+	for c in _tabs.get_children():
+		_tabs.remove_child(c)
+		c.queue_free()
+	var tabs := _page.tabs()
+	for b in tabs:
+		_tabs.add_child(b)
+	_tabs.visible = not tabs.is_empty()
+	_back.visible = _trail.size() > 1
 	if _trail.size() > 1:
 		_back.text = "‹  " + _title_of(_trail[-2])
 		_back.tooltip_text = "Back to %s, and to where you were looking (Esc)" % _title_of(_trail[-2])
@@ -539,9 +590,19 @@ func _title_of(step: Dictionary) -> String:
 		"route":
 			return "%s and %s" % [group_name(int(a["a"])), group_name(int(a["b"]))]
 		"land":
-			return "The land at %s" % group_name(int(a["group"]))
+			return "The land at %s" % group_name(int(a["group"])) if int(a.get("group", -1)) >= 0 else "The land"
 		"report":
 			return "What changed"
+		"build":
+			return "Shape the planet"
+		"world":
+			return "The world"
+		"people":
+			return Part2Hud.people_name(main.ui.part2.find_people(int(a["people"])))
+		"cell":
+			return "The land"
+		"panel":
+			return String(Part2Hud.PANELS[a["panel"]])
 		"plan":
 			return String(a["plan"].get("name", ""))
 	return "Generations"
@@ -552,6 +613,8 @@ func _title_of(step: Dictionary) -> String:
 # A town clicked on the map: a new trail, unless it is an end of the route on view.
 func select_place(id: int) -> void:
 	var how := "new"
+	if showing() == "panel" and main.ui.part2.pick_place(id):
+		return
 	if showing() == "route" and id in [int(_trail[-1]["args"]["a"]), int(_trail[-1]["args"]["b"])]:
 		how = "push"
 	main.close_open_panel()
@@ -566,6 +629,18 @@ func select_route(a: int, b: int, points: PackedVector3Array, closed := "") -> v
 		_open_route(here, b if here == a else a, points, false, "push", closed)
 	else:
 		_open_route(a, b, points, false, "new", closed)
+
+
+# Open land clicked on the map: what it holds. With the land's page open, it reads the new place.
+func select_land(direction: Vector3) -> void:
+	if not main.sim.knows_place(direction):
+		return
+	main.close_open_panel()
+	open("land", {"group": -1, "direction": direction}, "replace" if showing() == "land" else "new")
+
+
+func open_people(id: int) -> void:
+	open("people", {"people": id})
 
 
 func open_place(id: int, fly: bool, push := true) -> void:
@@ -595,8 +670,8 @@ func _frame_ends(a: Dictionary, b: Dictionary) -> void:
 		return
 	var from: Vector3 = (a["direction"] as Vector3).normalized()
 	var to: Vector3 = (b["direction"] as Vector3).normalized()
-	var clear := (size.x - WIDTH - EDGE) / maxf(size.y, 1.0)   # the map's width beside the workspace, in heights
-	_fly_clear((from + to).normalized(), clampf(from.angle_to(to) * 2.0 / clear, 0.018, 0.6))
+	var clear := maxf(size.x - WIDTH - EDGE, size.x * 0.5) / maxf(size.y, 1.0)   # the map's width beside the workspace, in heights
+	fly_clear((from + to).normalized(), clampf(from.angle_to(to) * 2.0 / clear, 0.018, 0.6))
 
 
 # From the report: the place where something happened, and what to look for there.
@@ -661,20 +736,17 @@ func _ground_key() -> String:
 	return "%.3f|%d|%s" % [main.globe.exaggeration_now, main.region_view.terrain_revision, main.region_view.close]
 
 
-# Flies to a place so that it stands in the middle of the map left clear of the workspace.
 func look_at_place(direction: Vector3) -> void:
-	if main.locked() and main.region_view.build(main.state) and main.sim.knows_place(direction):
-		_fly_clear(direction, clampf(main.rig._target_dist, CameraRig.MIN_DIST, 0.05))
-	else:
-		main.show_problem(direction)
+	main.show_problem(direction)
 
 
-func _fly_clear(direction: Vector3, d: float) -> void:
+# Flies so that a place stands in the middle of the map left clear of the workspace.
+func fly_clear(direction: Vector3, d: float) -> void:
 	var up := direction.normalized()
 	var f: Array = RegionView.frame_at(up)
 	var right: Vector3 = (f[2] as Vector3) * cos(main.rig.heading) - (f[1] as Vector3) * sin(main.rig.heading)
 	var across := 2.0 * d * tan(deg_to_rad(CameraRig.fov_at(d) * 0.5)) * size.x / maxf(size.y, 1.0)
-	main.rig.fly_to((up + right * across * 0.5 * (WIDTH + EDGE) / maxf(size.x, 1.0)).normalized(), d)
+	main.rig.fly_to((up + right * across * 0.5 * minf(covered() / maxf(size.x, 1.0), 0.5)).normalized(), d)
 
 
 # --- Interventions and generations --------------------------------------------------------------------
@@ -830,28 +902,27 @@ func _place() -> void:
 	var part2: Part2Hud = main.ui.part2
 	var width := size.x
 	var compact := width < COMPACT
-	for b in [_powers, _record]:
+	for b in [_world, _powers, _record, _layers, _build]:
 		var words: Label = (b.get_child(0) as HBoxContainer).get_child(1)
 		if words.visible == compact:
 			words.visible = not compact
-	main.ui._clock.custom_minimum_size.x = clampf(width * 0.5 - 640.0, 190.0, 330.0)
-	_mode.visible = width >= 1400.0
-	var armed: bool = main.weather_tool >= 0
-	var powers := powers_open or armed
-	_powers.set_pressed_no_signal(powers)
-	part2._dock.visible = powers
-	if powers:   # beside the small map, not over it
-		var dock_x := (width - part2._dock.size.x) * 0.5
-		part2._dock.position.x = maxf(dock_x, minf(ContinentMap.PX + 28.0 + EDGE, width - part2._dock.size.x - EDGE))
-	# The older panels stand where the workspace does; it waits behind them.
-	var other: bool = part2.readings_open() or UiMotion.is_shown(main.history_panel) or UiMotion.is_shown(main.chronicles_panel) \
-		or UiMotion.is_shown(main.ledger_panel)
-	var room := width >= ROOMY or not powers
-	var want := _page != null and not other and room
+	main.ui._clock.custom_minimum_size.x = clampf(width * 0.5 - (640.0 if people else 560.0), 190.0, 330.0)
+	_mode.visible = width >= 1400.0 or not people or main.free_play()   # Sandbox has no purses to show
+	_free.visible = people and main.free_play() and width >= 1500.0
+	welcome()
+	_powers.set_pressed_no_signal(powers_shown())
+	_record.set_pressed_no_signal(panel_open("record"))
+	_world.set_pressed_no_signal(showing() == "world")
+	_build.set_pressed_no_signal(showing() == "build")
+	_layers.set_pressed_no_signal(main.ui.layers.is_open)
+	# The ledger is as wide as the window: the workspace waits behind it.
+	var ledger: bool = UiMotion.is_shown(main.ledger_panel)
+	var picking: bool = main.start_picker.is_open or main.commit_panel.is_open
+	var want := _page != null and not ledger and not picking
 	if not _workspace.has_meta("ui_motion_closing") and _workspace.visible != want:
 		_workspace.visible = want
 		_workspace.modulate.a = 1.0
-	_marks.visible = _page != null and not UiMotion.is_shown(main.ledger_panel)
+	_marks.visible = _page != null and not ledger
 	var tall := size.y - BAR - EDGE * 2.0
 	if want:
 		var column: Control = _workspace.get_child(0)
@@ -859,8 +930,9 @@ func _place() -> void:
 		var h := minf(_body.get_combined_minimum_size().y, maxf(120.0, tall - rest))
 		if not is_equal_approx(h, _scroll.custom_minimum_size.y):
 			_scroll.custom_minimum_size.y = h
+		if _workspace.size.y > _workspace.get_combined_minimum_size().y + 0.5:
 			_workspace.reset_size()
-	var side := WIDTH + EDGE if want or other else 0.0
+	var side := covered()
 	# What is said over the land stands in the middle of the land that shows.
 	for c in [part2._alerts, part2._notice]:
 		if c != null:
@@ -870,22 +942,34 @@ func _place() -> void:
 	compass.offset_left = compass.offset_right - Compass.SIZE
 	compass.offset_top = BAR + EDGE
 	compass.offset_bottom = compass.offset_top + Compass.SIZE
-	main.ui._flash.offset_right = -side - EDGE - 8.0
-	main.ui._flash.offset_left = main.ui._flash.offset_right - minf(520.0, width - side - 40.0)
-	for p in [main.history_panel, main.chronicles_panel]:
-		p.offset_top = BAR + EDGE
-		p.offset_bottom = -EDGE
+	var flash: Label = main.ui._flash
+	flash.offset_right = -side - EDGE - 8.0
+	flash.offset_left = flash.offset_right - minf(520.0, width - side - 40.0)
+	flash.offset_bottom = -EDGE - 8.0
+	flash.offset_top = flash.offset_bottom - flash.get_combined_minimum_size().y
 	main.ledger_panel.offset_top = BAR + EDGE
-	part2._readings.offset_top = BAR + EDGE
-	# The left edge, from the top: a people's card, those followed, the map layer's key.
+	# The left edge is the map's: its layers from the top, then who is followed; news over the small map.
+	var foot := EDGE
+	if main.ui.continent_map.visible:
+		foot = -main.ui.continent_map.offset_top + 8.0
+	var layers: LayerPanel = main.ui.layers
+	layers.position = Vector2(EDGE, BAR + EDGE)
+	layers.fit(size.y - BAR - EDGE - foot)
 	var y := BAR + EDGE
-	for c in [part2._card, main.outliner, part2._layer]:
-		if c.visible:
-			c.position = Vector2(EDGE, y)
-			y += c.size.y + 8.0
-	var map_top: float = main.ui.continent_map.offset_top
-	main.news_feed.place(EDGE, map_top - 8.0)
-	main.news_feed.crowded = y > size.y + map_top - 8.0 - 240.0
+	if layers.visible:
+		y += layers.size.y + 8.0
+	if main.outliner.visible:
+		main.outliner.position = Vector2(EDGE, y)
+		y += main.outliner.size.y + 8.0
+	main.outliner.crowded = layers.is_open
+	main.news_feed.place(EDGE, -foot)
+	# A held forecast needs the map: its two ends and what lies between.
+	main.news_feed.crowded = y > size.y - foot - 240.0 or ledger or (width < COMPACT and main.weather_target != Vector3.ZERO)
+
+
+# How much of the map's right side is under the workspace.
+func covered() -> float:
+	return WIDTH + EDGE if _workspace.visible else 0.0
 
 
 func _unhandled_input(event: InputEvent) -> void:

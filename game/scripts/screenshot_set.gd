@@ -37,7 +37,6 @@ func run(main_node: Node, dir: String) -> void:
 	_view(25.0, 20.0, 2.9)
 	_select(40.0, 40.0)
 	await _wait_snapshots(4)
-	main.ui.refresh_inspector()
 	await _shot("inspector_rain_explained")
 	_clear_selection()
 

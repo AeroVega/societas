@@ -1,9 +1,14 @@
-# Whole-game UI captures (--slice-shots=<dir> --save=<path> --stage=<name> [--window=1920x1080]).
-#   --stage=before   the old Chronicles interface over the slice's town and route
-#   --stage=journey  the stage 1 journey played through the shell with real
-#                    clicks on its buttons: a town, its route, the cargo, the
-#                    partner and back, a paid change, the jump it earns, the
-#                    report and a visit; each step captured and checked
+# Whole-game UI captures (--slice-shots=<dir> --save=<path> --stage=<name> [--window=1920x1080] [--sandbox]).
+#   --stage=journey        Chronicles played through the shell with real clicks on
+#                          its buttons: a town, its route, the cargo, the partner
+#                          and back, a paid change, the jump it earns, the report
+#                          and a visit; each step captured and checked
+#   --stage=building       worldbuilding played with real clicks: a control moved, the
+#                          land read, the lock list, a start chosen, and back
+#   --stage=sandbox        with --sandbox: land clicked and changed three rings wide,
+#                          a village's stores changed, a people and the way back
+#   --stage=worldbuilding  every screen before the age of life (no save is read)
+#   --stage=panels         every page of the workspace, one after another
 extends "res://scripts/land_shots.gd"
 
 var town := 88
@@ -21,32 +26,134 @@ func run_slice(main_node: Node, out: String, save: String, stage: String) -> voi
 			var wh := a.trim_prefix("--window=").split("x")
 			DisplayServer.window_set_mode(DisplayServer.WINDOW_MODE_WINDOWED)
 			DisplayServer.window_set_size(Vector2i(int(wh[0]), int(wh[1])))
+	if stage in ["worldbuilding", "building"]:
+		await call("_" + stage)
+		return
 	main.sim.load_bytes(FileAccess.get_file_as_bytes(save))
 	main.set_paused(true)
 	main._forget_planet()
 	if not await _wait_for(func(): return not main.state.get("busy", true) and main.state.get("planet_serial", -1) == main.sim.planet_requested() and main.state.get("locked", false)):
 		print("slice shots: cannot read ", save)
 		return
-	if main.play_mode() != main.MODE_CHRONICLES:
-		main.sim.choose_mode(main.MODE_CHRONICLES)
-	await _wait_for(func(): return main.play_mode() == main.MODE_CHRONICLES, 10.0)
+	var mode: int = main.MODE_SANDBOX if OS.get_cmdline_user_args().has("--sandbox") else main.MODE_CHRONICLES
+	if main.play_mode() != mode:
+		main.sim.choose_mode(mode)
+	await _wait_for(func(): return main.play_mode() == mode, 10.0)
 	if main.name_dialog.is_open:
 		main.name_dialog.hide()
 		main.name_dialog.is_open = false
 	await call("_" + stage)
 
 
-func _before() -> void:
+# Part One, on the default world: no save is read.
+func _worldbuilding() -> void:
+	main.set_paused(true)
+	for i in 5:
+		main.ui._show_section(i)
+		await _shot("p1_section_%d" % i, 10)
+	main._select_at(main.get_viewport().get_visible_rect().size * 0.5)
+	await tree.create_timer(1.0).timeout
+	await _shot("p1_inspector", 10)
+	main.cancel(false)
+	main.ui.toggle_minimaps()
+	main.set_overlay(1)
+	await _shot("p1_layers", 20)
+	main.ui.toggle_minimaps()
+	await _shot("p1_overlay", 10)
+	main.set_overlay(0)
+	main.commit_panel.open()
+	await tree.create_timer(1.0).timeout
+	await _shot("p1_commit", 10)
+	main.commit_panel._choose_start()
+	await _wait_for(func(): return not main.start_picker._busy, 30.0)
+	await tree.create_timer(1.5).timeout
+	await _shot("p1_picker", 10)
+	main.start_picker.close()
+	main.pause_menu.open()
+	await tree.create_timer(0.6).timeout
+	await _shot("menu_pause", 5)
+	main.pause_menu._show_options()
+	await tree.create_timer(0.6).timeout
+	await _shot("menu_options", 5)
+	main.pause_menu._show_save()
+	await tree.create_timer(0.6).timeout
+	await _shot("menu_save", 5)
+	main.pause_menu._show_load()
+	await tree.create_timer(0.6).timeout
+	await _shot("menu_load", 5)
+	main.pause_menu.close()
+	await tree.create_timer(0.6).timeout
+	main.ui.toggle_help()
+	await tree.create_timer(0.6).timeout
+	await _shot("menu_help", 5)
+	main.ui.toggle_help()
+
+
+# Sandbox or Chronicles: every page in turn.
+func _panels() -> void:
+	var hud: Part2Hud = main.ui.part2
+	var shell: GameShell = main.ui.shell
 	var g: Dictionary = main.sim.get_group(town)
 	main.rig.frame(g.direction, 0.03, main.rig.heading)
-	await tree.create_timer(4.0).timeout
-	main.ui.part2.pin_people(int(g.people))
-	await _shot("before_town", 30)
-	main.ui.part2.pin_people(-1)
-	main.ui.part2.pin_route(Vector2(900, 500), {"pair_a": town, "pair_b": partner})
-	await _shot("before_route", 30)
-	main.ui.part2.open_resources(g.direction)
-	await _shot("before_resources", 30)
+	await tree.create_timer(3.0).timeout
+	shell.open("world", {})
+	await _shot("s_world", 20)
+	shell._scroll.scroll_vertical = 100000
+	await _shot("s_world_foot", 10)
+	shell.open_people(int(g.people))
+	await _shot("s_people", 20)
+	shell._scroll.scroll_vertical = 100000
+	await _shot("s_people_foot", 10)
+	for item in [["promises", hud.toggle_promises], ["flame", hud.toggle_flame], ["acumen", hud.toggle_acumen], ["trends", hud.toggle_trends],
+			["powers", func(): shell.show_powers(true)], ["record", main.toggle_history], ["voices", main.toggle_chronicles]]:
+		item[1].call()
+		await tree.create_timer(0.8).timeout
+		await _shot("s_" + item[0], 5)
+		if item[0] == "acumen":
+			hud._acumen._show_list(true)
+			await _shot("s_acumen_list", 5)
+			hud._acumen._show_list(false)
+		hud.close_readings()
+	shell.open("generations", {}, "new")
+	await _shot("s_generations", 10)
+	shell.select_land((g.direction as Vector3).rotated(Vector3.UP, 0.004))
+	await _shot("s_land", 20)
+	shell.open("land", {"group": town, "direction": g.direction}, "new")
+	await _shot("s_land_town", 20)
+	shell._scroll.scroll_vertical = 100000
+	await _shot("s_land_town_foot", 10)
+	shell.open("place", {"group": town}, "new")
+	await _shot("s_place", 20)
+	main.set_tool(0)
+	main.set_tool_target(g.direction)
+	await tree.create_timer(1.5).timeout
+	await _shot("s_rain", 5)
+	main.aim_weather(0, g.direction)
+	await tree.create_timer(2.5).timeout
+	await _shot("s_rain_held", 5)
+	main.set_tool(main.SHAPE_TOOL)
+	main.set_tool_target(g.direction)
+	await tree.create_timer(1.0).timeout
+	await _shot("s_shape", 5)
+	main.set_tool(-1)
+	main.ui.layers.toggle()
+	main.set_overlay(Globe.SOCIETY)
+	await _shot("s_layers", 40)
+	main.ui.layers.toggle()
+	await _shot("s_layer_key", 20)
+	main.set_overlay(0)
+	main.toggle_ledger()
+	await tree.create_timer(1.5).timeout
+	await _shot("s_ledger", 5)
+	main.toggle_ledger()
+	main.name_dialog.open()
+	await tree.create_timer(0.6).timeout
+	await _shot("s_naming", 5)
+	main.name_dialog._confirm()
+	await _shot("s_mode", 5)
+	main.name_dialog._pick_mode(main.MODE_CHRONICLES)
+	await _shot("s_mode_chosen", 5)
+	main.name_dialog._close()
 
 
 func _check(ok: bool, what: String) -> void:
@@ -59,9 +166,9 @@ func _check(ok: bool, what: String) -> void:
 		await tree.create_timer(60.0).timeout
 
 
-# A real press and release on the button of the workspace whose words start with `words`.
-func _press(words: String) -> bool:
-	for b in GameShell._buttons(main.ui.shell._workspace):
+# A real press and release on the button whose words start with `words`, in the workspace unless told otherwise.
+func _press(words: String, from: Node = null) -> bool:
+	for b in GameShell._buttons(from if from else main.ui.shell._workspace):
 		var said: String = b.text if b.text != "" else b.accessibility_name
 		if said.trim_prefix("‹  ").begins_with(words) and b.is_visible_in_tree():
 			if b.disabled:
@@ -112,7 +219,10 @@ func _journey() -> void:
 	var shell: GameShell = main.ui.shell
 	var g: Dictionary = main.sim.get_group(town)
 	await _wait_for(func(): return shell.active, 5.0)
-	await _check(shell.active and shell.showing() == "", "Chronicles opens on the map, with the shell's bar and no panel")
+	await _wait_for(func(): return shell.showing() == "world", 5.0)
+	await _check(shell.active and shell.showing() == "world", "Chronicles opens on the world at a glance")
+	await _shot("00_world", 20)
+	shell.close()
 	main.rig.frame(g.direction, 0.03, main.rig.heading)
 	await tree.create_timer(4.0).timeout
 	await _shot("01_map", 10)
@@ -208,17 +318,29 @@ func _journey() -> void:
 	await _check(await _press("What changed"), "Back returns to the report")
 	await _still()
 	await _check(shell.showing() == "report", "still there")
-	# The older panels, and leaving.
-	main.toggle_history()
+	# A longer tool takes its turn on the same trail.
+	await _check(await _press("Record", shell._bar), "the bar opens the Record")
 	await tree.create_timer(0.5).timeout
-	await _check(not shell._workspace.visible, "the Record takes the workspace's place")
+	await _check(shell.panel_open("record"), "in the workspace")
 	await _shot("14_record", 10)
 	await _key("cancel")
 	await tree.create_timer(0.5).timeout
-	await _check(shell._workspace.visible and shell.showing() == "report", "and gives it back")
-	shell.show_powers(true)
+	await _check(shell.showing() == "report", "and Esc goes back to the report")
+	await _check(await _press("Powers", shell._bar), "the bar opens the powers")
 	await _shot("15_powers", 20)
-	shell.show_powers(false)
+	mana = float(main.state.society.mana)
+	await _check(await _press("Rain"), "a power can be chosen")
+	await _still()
+	await _click(main.rig.screen_point(shell.site_of(main.sim.get_group(town))) if main.rig.screen_point(shell.site_of(main.sim.get_group(town))).x < shell.size.x - 460 else shell.size * Vector2(0.35, 0.5))
+	await _still()
+	await _shot("16_rain", 10)
+	await _check(shell.panel_open("power") and main.ui.part2._preview_box.get_child_count() > 0, "a click on the map shows what the rain would do")
+	await _check(float(main.state.society.mana) == mana, "and spends nothing yet")
+	for i in 3:   # the held place, the power, then the list of them
+		if main.weather_tool >= 0:
+			await _key("cancel")
+	await tree.create_timer(0.5).timeout
+	await _check(main.weather_tool < 0 and not main.pause_menu.is_open, "Esc puts the power away")
 	main.profile = {}
 	main.profiling = true
 	for i in 300:
@@ -227,4 +349,92 @@ func _journey() -> void:
 	for k in ["shell_frame", "hud_part2"]:
 		if main.profile.has(k):
 			print("  %s: %.2f ms a frame, %.2f at most" % [k, main.profile[k][0] / 300.0, main.profile[k][1]])
+	print("slice journey: %d failed" % _failed)
+
+
+# Before the age of life, by clicks alone.
+func _building() -> void:
+	var shell: GameShell = main.ui.shell
+	main.set_paused(true)
+	await _wait_for(func(): return shell.showing() == "build", 20.0)
+	await _check(shell.showing() == "build", "a new planet opens on shaping it")
+	await tree.create_timer(1.0).timeout
+	for i in main.ui.SECTIONS.size():
+		await _check(await _press(main.ui.SECTIONS[i][1], shell._tabs) and shell.about()["section"] == i, "the %s tab opens its controls" % main.ui.SECTIONS[i][1])
+	await _click(shell.size * Vector2(0.35, 0.5))
+	await tree.create_timer(0.8).timeout
+	await _check(shell.showing() in ["cell", "build"], "a click on the globe is taken (%s)" % shell.showing())
+	main.set_tool(-1)
+	await _press(main.ui.SECTIONS[0][1], shell._tabs)
+	await tree.create_timer(0.5).timeout
+	await _click(shell.size * Vector2(0.35, 0.5))
+	await tree.create_timer(0.8).timeout
+	await _check(shell.showing() == "cell", "with no tool in hand it reads the land there")
+	await _check(await _press("Shape the planet"), "and Back names where it goes")
+	await _check(shell.showing() == "build", "back to shaping")
+	await _check(await _press("Begin the age of life", shell._bar), "the bar's main button opens the lock list")
+	await tree.create_timer(1.0).timeout
+	await _check(main.commit_panel.visible and not shell._workspace.visible, "which stands alone")
+	if main.commit_panel._begin.disabled:
+		print("  (this world is not ready to begin: %s)" % main.commit_panel.preview.get("reason", ""))
+		await _check(await _press("Keep building", main.commit_panel), "Keep building closes it")
+	else:
+		await _check(await _press("Choose where they begin", main.commit_panel), "and leads to choosing a start")
+		await _wait_for(func(): return not main.start_picker._busy, 30.0)
+		await tree.create_timer(1.0).timeout
+		await _check(main.start_picker.visible and not main.start_picker.reading.is_empty(), "with one read already")
+		await _check(await _press("Back", main.start_picker), "Back is offered")
+		await tree.create_timer(0.8).timeout
+		if main.commit_panel.is_visible_in_tree():
+			await _press("Keep building", main.commit_panel)
+	await tree.create_timer(0.8).timeout
+	await _check(shell._workspace.visible and shell.showing() == "build" and not main.state.locked, "and the planet is there to shape, nothing locked")
+	print("slice journey: %d failed" % _failed)
+
+
+# Sandbox, by clicks alone.
+func _sandbox() -> void:
+	var shell: GameShell = main.ui.shell
+	var g: Dictionary = main.sim.get_group(town)
+	await _wait_for(func(): return shell.showing() == "world", 8.0)
+	await _check(shell.showing() == "world" and main.free_play(), "Sandbox opens on the world at a glance")
+	await _check(shell._mode.is_visible_in_tree() and shell._mode.text == "Sandbox" and not (shell._mana.get_parent() as Control).visible, "the bar says Sandbox, and counts no Mana")
+	main.rig.frame(g.direction, 0.03, main.rig.heading)
+	await tree.create_timer(3.0).timeout
+	# Open land: the first spot clear of towns and routes.
+	var opened := false
+	for i in 20:
+		await _click(shell.size * Vector2(0.2 + 0.06 * (i % 5), 0.35 + 0.1 * (i / 5)))
+		await tree.create_timer(0.3).timeout
+		if shell.showing() == "land":
+			opened = true
+			break
+	await _check(opened, "a click on open land reads it")
+	await _check(await _press("3 rings"), "a change can reach three rings")
+	await tree.create_timer(1.2).timeout
+	await _shot("b1_land", 10)
+	var edits := int(main.state.society.resource_edits)
+	var done := false
+	for words in ["Plant", "Grow", "Raise", "Enrich", "Clear", "Add"]:
+		if await _press(words):
+			done = true
+			break
+	await _check(done and shell.showing() == "plan", "a change opens its plan")
+	await _shot("b2_plan", 20)
+	var feet: Array = shell._foot_row.get_children().filter(func(b): return b.theme_type_variation == "PrimaryButton")
+	await _check(feet.size() == 1 and not feet[0].text.contains("Mana"), "one button makes it, with no price (%s)" % (feet[0].text if feet.size() else ""))
+	await _press(feet[0].text)
+	await _wait_for(func(): return int(main.state.society.resource_edits) > edits, 5.0)
+	await _check(int(main.state.society.resource_edits) > edits, "the land is changed")
+	await tree.create_timer(1.2).timeout
+	await _check(shell.showing() == "land", "and its page is there for the next change")
+	await _shot("b3_changed", 10)
+	await _click(main.rig.screen_point(shell.site_of(g)))
+	await _check(shell.showing() == "place", "a click on the town opens it")
+	await _shot("b4_town", 10)
+	await _check(await _press("The world"), "Back names the world")
+	await _check(shell.showing() == "world", "and leads home")
+	await _key("cancel")
+	await tree.create_timer(0.6).timeout
+	await _check(main.pause_menu.is_open, "from there Esc is the menu")
 	print("slice journey: %d failed" % _failed)

@@ -7,7 +7,7 @@
 extends ShellPage
 
 const FLOW_LINES := 3
-# Acumen's work on a route: [choice, name, what it does] (sim/society.h Inspire kinds, as route_page.gd).
+# Acumen's work on a route: [choice, name, what it does] (sim/society.h Inspire kinds).
 const PROJECTS := [[25, "A market truce", "Raids between the two peoples stop for four years"],
 	[44, "A keeper of weights", "A common measure: less lost in packing and handling"],
 	[49, "Mutual aid at the bridge", "Both ends keep the bridge approaches: less lost overland"],
@@ -123,7 +123,7 @@ func _actions(near: Dictionary, far: Dictionary) -> void:
 	for e in ([far, near] if from == int(far["group"]) else [near, far]):
 		var dir: Vector3 = e["direction"]
 		var id := int(e["group"])
-		box.add_child(choice("Change the land at %s" % String(e["place"]), "What they grow, cut, dig or fish, and so what they can send", "Mana",
+		box.add_child(choice("Change the land at %s" % String(e["place"]), "What they grow, cut, dig or fish, and so what they can send", "" if main.free_play() else "Mana",
 			func(): shell.open("land", {"group": id, "direction": dir}), ShellTheme.MANA))
 	var taker := int(story.get("to", -1))
 	if taker < 0:
@@ -134,7 +134,7 @@ func _actions(near: Dictionary, far: Dictionary) -> void:
 			var plan: Dictionary = main.sim.get_acumen_project(taker, int(p[0]))
 			var can: bool = plan.get("available", false)
 			var b := choice(p[1], p[2] if can else "%s. %s" % [p[2], String(plan.get("text", ""))],
-				"%d Acumen" % int(costs[p[0]]) if int(p[0]) < costs.size() else "", func(): main.ui.part2.open_acumen_at(taker, int(p[0])), ShellTheme.ACUMEN)
+				"%d Acumen" % int(costs[p[0]]) if int(p[0]) < costs.size() and not main.free_play() else "", func(): main.ui.part2.open_acumen_at(taker, int(p[0])), ShellTheme.ACUMEN)
 			b.disabled = not can
 			into.add_child(b)))
 
