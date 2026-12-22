@@ -24,7 +24,7 @@ $fixtures = Join-Path $root "docs\sprints\world-presentation"
 $libam = Join-Path $fixtures "libam.societas"
 $planet = Join-Path $fixtures "planetwide_seed1_y1300.societas"
 $flags = @()
-if (-not $Legacy) { $flags += "--world-surface" }
+if ($Legacy) { $flags += "--legacy-surface" }
 if ($Mode -eq "Explore") {
     & $godot --path $game -- @flags
     exit $LASTEXITCODE

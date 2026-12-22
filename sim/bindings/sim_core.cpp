@@ -2447,6 +2447,19 @@ void SimCore::set_region_patch(const Vector3 &center, double radius_km, int side
     patch_side_ = side;
 }
 
+double SimCore::CachedTileHeights::sample(double u, double v, double sea_m, double scale, uint8_t stitch, double *raw,
+                                          bool float32_vertices) const {
+    if (shore_km.empty())
+        return core::sample_terrain_tile_m(key, side, height_m, u, v, sea_m, scale, stitch, raw, float32_vertices);
+    if (raw) {
+        core::sample_terrain_tile_m(key, side, height_m, u, v, sea_m, scale, stitch, raw);
+        double km = -core::kDryShoreKm;
+        core::sample_terrain_tile_m(key, side, shore_km, u, v, sea_m, scale, stitch, &km);
+        if (km > 0.0) *raw = sea_m - 2.0 - 10.0 * km;
+    }
+    return core::sample_terrain_tile_m(key, side, surface_m, u, v, sea_m, scale, stitch, nullptr, float32_vertices);
+}
+
 std::vector<core::Vec3> SimCore::place_on_land_snap(const core::Snapshot &s, const Vector3 &center, double radius_km,
                                                     std::vector<core::Vec3> ds, double exaggeration, bool detail, bool clamp_sea,
                                                     std::vector<double> *elevations) const {
@@ -2468,6 +2481,22 @@ std::vector<core::Vec3> SimCore::place_on_land_snap(const core::Snapshot &s, con
     const double sea = clamp_sea ? s.params.ocean_level_m : std::numeric_limits<double>::lowest();
     const double scale = exaggeration / (R * 1000.0);
     std::vector<double> hs;
+    // As the globe's own mesh shows it: the cells' heights, the lakes at their level.
+    auto globe_sample = [&](int i) {
+        int ids[3];
+        double w[3], ground = 0.0, top = 0.0, wet = 0.0;
+        core::cell_weights(*s.grid, ds[static_cast<size_t>(i)], ids, w);
+        for (int k = 0; k < 3; ++k) {
+            const double z = s.elevation[ids[k]];
+            const bool lake = core::lake_cell(s.lake_water.get(), ids[k]);
+            ground += w[k] * z;
+            top += w[k] * (lake ? std::max(z, static_cast<double>(s.lake_water->level_m[ids[k]])) : z);
+            if (lake) wet += w[k];
+        }
+        const double raw = wet > 0.5 ? s.params.ocean_level_m - 5.0 : ground;
+        hs[i] = std::max(clamp_sea ? top : raw, sea);
+        if (elevations) (*elevations)[i] = raw;
+    };
     if (detail && active_tiles && !active_tiles->entries.empty()) {
         hs.resize(ds.size());
         if (elevations) elevations->resize(ds.size());
@@ -2480,14 +2509,12 @@ std::vector<core::Vec3> SimCore::place_on_land_snap(const core::Snapshot &s, con
                 if (eidx >= 0) {
                     const auto &entry = active_tiles->entries[static_cast<size_t>(eidx)];
                     double raw = s.params.ocean_level_m;
-                    const double surface = core::sample_terrain_tile_m(entry->key, entry->side, entry->height_m,
-                        u, v, s.params.ocean_level_m, scale, active_tiles->stitches[eidx], &raw, entry->world_surface && entry->exaggeration == exaggeration);
+                    const double surface = entry->sample(u, v, s.params.ocean_level_m, scale, active_tiles->stitches[eidx],
+                                                         &raw, entry->world_surface && entry->exaggeration == exaggeration);
                     hs[i] = clamp_sea ? surface : raw;
                     if (elevations) (*elevations)[i] = raw;
                 } else {
-                    const double raw = core::globe_height_m(*s.grid, s.elevation, ds[i]);
-                    hs[i] = std::max(raw, sea);
-                    if (elevations) (*elevations)[i] = raw;
+                    globe_sample(i);
                 }
             }
         };
@@ -2525,11 +2552,7 @@ std::vector<core::Vec3> SimCore::place_on_land_snap(const core::Snapshot &s, con
             hs.resize(ds.size());
             if (elevations) elevations->resize(ds.size());
             auto eval_globe = [&](int begin, int end) {
-                for (int i = begin; i < end; ++i) {
-                    const double raw = core::globe_height_m(*s.grid, s.elevation, ds[i]);
-                    hs[i] = std::max(raw, sea);
-                    if (elevations) (*elevations)[i] = raw;
-                }
+                for (int i = begin; i < end; ++i) globe_sample(i);
             };
             if (ds.size() >= 1024)
                 core::parallel_for(static_cast<int>(ds.size()), core::parallel_threads(), eval_globe, 512);
@@ -2632,9 +2655,8 @@ PackedFloat64Array SimCore::ground_gaps(const PackedFloat32Array &xforms, const 
                 if (eidx >= 0) {
                     const auto &e = active_tiles->entries[static_cast<size_t>(eidx)];
                     const uint8_t stitch = active_tiles->stitches[static_cast<size_t>(eidx)];
-                    model = core::sample_terrain_tile_m(e->key, e->side, e->height_m, u, v, sea, scale, stitch);
-                    drawn = core::sample_terrain_tile_m(e->key, e->side, e->height_m, u, v, sea, scale, stitch,
-                                                        nullptr, true);
+                    model = e->sample(u, v, sea, scale, stitch);
+                    drawn = e->sample(u, v, sea, scale, stitch, nullptr, true);
                 }
             }
             const int64_t at = (i * n_locals + k) * 2;
@@ -5725,7 +5747,7 @@ Dictionary SimCore::build_terrain_tile_arrays(int face, int level, int tx, int t
         };
     }
     const core::TerrainTile tile = core::build_terrain_tile(*s.grid, s.elevation, *s.terrain_mask, s.config.seed, R,
-                                                            sea, exaggeration, key, side, channel);
+                                                            sea, exaggeration, key, side, channel, s.lake_water.get());
     auto cached = std::make_shared<CachedTileHeights>();
     cached->seed = s.config.seed;
     cached->grid_generation = s.grid_generation;
@@ -5737,6 +5759,8 @@ Dictionary SimCore::build_terrain_tile_arrays(int face, int level, int tx, int t
     cached->has_known = tile.has_known;
     cached->all_interior = tile.all_interior;
     cached->height_m = tile.height_m;
+    cached->surface_m = tile.surface_m;
+    cached->shore_km = tile.shore_km;
     Array arrays;
     arrays.resize(Mesh::ARRAY_MAX);
     if (tile.has_known) {
@@ -5756,7 +5780,8 @@ Dictionary SimCore::build_terrain_tile_arrays(int face, int level, int tx, int t
         const core::Vec3 anchor = core::terrain_tile_anchor(key);
         for (int64_t v = 0; v < n; ++v) {
             const size_t uv = static_cast<size_t>(v);
-            const double surf_h = std::max(static_cast<double>(tile.height_m[uv]), sea);
+            const double surf_h = tile.surface_m.empty() ? std::max(static_cast<double>(tile.height_m[uv]), sea)
+                                                         : static_cast<double>(tile.surface_m[uv]);
             wv[v] = to_godot(tile.dirs[uv] * (1.0 + scale * surf_h) - anchor);
             wn[v] = to_godot(tile.normals[uv]);
             wc0[4 * v + 0] = static_cast<float>(tile.cells[3 * uv + 0]);
@@ -5766,7 +5791,7 @@ Dictionary SimCore::build_terrain_tile_arrays(int face, int level, int tx, int t
             wc1[4 * v + 0] = tile.weights[3 * uv + 0];
             wc1[4 * v + 1] = tile.weights[3 * uv + 1];
             wc1[4 * v + 2] = tile.weights[3 * uv + 2];
-            wc1[4 * v + 3] = 0.0f;
+            wc1[4 * v + 3] = tile.shore_km.empty() ? static_cast<float>(-core::kDryShoreKm) : tile.shore_km[uv];
         }
         // Ground texture coordinates: metres on the tile's cube face, as the shaders' cube_local_km
         // measures them, worked out in doubles. Float32 planet space rounds the ground to 0.4 m, too

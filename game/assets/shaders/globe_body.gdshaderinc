@@ -115,10 +115,15 @@ void fragment() {
 		rough = surf.roughness;
 		spec = surf.specular;
 		ao = surf.ao;
+		if (world_surface) orbit_look(up, macro_nw, land, above, ice, length(VERTEX) * radius_m * 0.001, col, final_nw, rough, spec);
 
-		// Lakes, inland seas, and dry salt pans clipped flat against raw v_elev.
+		// Lakes, inland seas, and dry salt pans: their edge runs half way between a wet cell and a dry one.
 		if (lake_on > 0.0) {
-			apply_lake_surface(up, view_ws, vec2(v_wind_u, v_wind_v), v_air, ice, v_elev, v_lake, land,
+			bool pan = v_lake.a <= 0.25;
+			float ragged = 0.30 * (value_noise(up * radius_m * 0.00006) - 0.5);
+			apply_lake_surface(up, view_ws, vec2(v_wind_u, v_wind_v), v_air, ice,
+				((pan ? v_lake.a * 4.0 : v_lake.a) - 0.5 + ragged) * 28.0, v_lake.r - v_elev,
+				vec4(v_lake.rgb, pan ? 0.25 : 1.0), land,
 				col, final_nw, rough, spec);
 		}
 

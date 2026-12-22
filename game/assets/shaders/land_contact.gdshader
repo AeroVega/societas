@@ -81,7 +81,6 @@ void fragment() {
 		INV_PROJECTION_MATRIX[2][3], INV_PROJECTION_MATRIX[3][3]);
 	vec3 p = position_m_fast(SCREEN_UV, p_inv);
 	float fade = strength * (1.0 - smoothstep(380.0, 1250.0, -p.z));
-	if (fade <= 0.001) discard;
 	vec3 sun = mat3(VIEW_MATRIX) * sun_ws;
 	vec3 up = mat3(VIEW_MATRIX) * up_ws;
 	float pixel_m = -2.0 * p.z / (VIEWPORT_SIZE.x * PROJECTION_MATRIX[0][0]);
@@ -89,7 +88,9 @@ void fragment() {
 	// A step towards the light must be behind a visible surface, but still
 	// inside its approximate thickness. Don't project across gaps to the sky.
 	float shade = 0.0;
-	float grain = fract(52.982 * fract(dot(floor(FRAGCOORD.xy), vec2(0.06711, 0.005837))));
+	// Each pixel of a group of four starts a quarter step on from the last; the group shares its result below.
+	ivec2 cell = ivec2(FRAGCOORD.xy) % 2;
+	float grain = (float((cell.x ^ cell.y) * 2 + cell.y) + 0.5) * 0.25;
 	vec3 p_lifted = p + up * (0.06 + 0.68 * pixel_m);
 	for (int i = 0; i < 16; i++) {
 		float t = (float(i) + 0.5 + 0.55 * grain) / 16.0;
@@ -118,6 +119,10 @@ void fragment() {
 		cavity += smoothstep(0.30, 0.84, dot(offset, up) / max(0.01, dist)) * (1.0 - smoothstep(1.0, 5.0, dist));
 	}
 	float occlusion = fade * min(0.73, 0.49 * shade + 0.1275 * cavity);
+	vec2 way = vec2(1.0) - 2.0 * vec2(cell);
+	float row = occlusion + 0.5 * way.x * dFdxFine(occlusion);
+	float four_mean = row + 0.5 * way.y * dFdyFine(row);
+	if (fwidth(p.z) < 6.0 * pixel_m + 0.4) occlusion = four_mean;
 	vec4 surface = textureLod(surface_data, SCREEN_UV, 0.0);
 	vec3 n = normalize(surface.xyz * 2.0 - 1.0);
 	vec4 reflected = vec4(0.0);
@@ -130,6 +135,7 @@ void fragment() {
 	}
 	float mirror = reflected.a * (1.0 - occlusion);
 	float alpha = occlusion + mirror;
+	if (alpha <= 0.001) discard;
 	ALBEDO = (vec3(0.008, 0.013, 0.022) * occlusion + reflected.rgb * vec3(0.74, 0.86, 0.90) * mirror) / max(alpha, 0.0001);
 	ALPHA = alpha;
 }

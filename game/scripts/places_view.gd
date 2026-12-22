@@ -244,7 +244,6 @@ func setup(main_node: Node, society_view: Node) -> void:
 	_food_img = Image.create(FOOD_W, FOOD_W, false, Image.FORMAT_R8)
 	_food_tex = ImageTexture.create_from_image(_food_img)
 	built.set_shader_parameter("village_food", _food_tex)
-	var trees := SceneryAssets.material(main, 0)
 	var roads := SceneryAssets.material(main, 2)
 	var stone := SceneryAssets.material(main, 3)
 	# Peoples You Can Tell Apart: each people's colours (view.people_look keeps the textures up to date).
@@ -260,8 +259,8 @@ func setup(main_node: Node, society_view: Node) -> void:
 		if fam in ["hut", "hall", "granary", "warehouse", "town_house", "quarters", "commons", "workshop", "seats"] \
 				or StructureCatalogue.FAMILIES.has(fam):
 			mat = built
-		elif fam.begins_with("tree_"):
-			mat = trees
+		elif fam.begins_with("tree_") or SceneryAssets.leafy(fam):
+			mat = SceneryAssets.plant_material(main, fam)
 		elif fam == "ways" and not key.begins_with("ways/bridge/"):
 			mat = roads
 		elif fam == "boats":
@@ -274,7 +273,7 @@ func setup(main_node: Node, society_view: Node) -> void:
 	_make(PLINTH_KEY + "/LOD1", stone, plinth)
 	_far_road_mat = ShaderMaterial.new()
 	_far_road_mat.shader = load("res://assets/shaders/far_road.gdshader")
-	_far_road_mat.render_priority = 1
+	_far_road_mat.render_priority = -25   # on the ground: under the air (air_view.gd, -20)
 	_far_roads = MeshInstance3D.new()
 	_far_roads.name = "FarRoads"
 	_far_roads.material_override = _far_road_mat
@@ -284,7 +283,7 @@ func setup(main_node: Node, society_view: Node) -> void:
 	add_child(_far_roads)
 	_near_road_mat = ShaderMaterial.new()
 	_near_road_mat.shader = load("res://assets/shaders/road.gdshader")
-	_near_road_mat.render_priority = 1
+	_near_road_mat.render_priority = -24
 	_near_roads = MeshInstance3D.new()
 	_near_roads.name = "NearRoads"
 	_near_roads.material_override = _near_road_mat
@@ -3835,6 +3834,10 @@ func _set_ranges() -> void:
 		if detailed:
 			_shadow_lod0_nodes.append(inst)
 		inst.lod_bias = 4.0 if detailed else 1.0
+		if lod0 and not detailed and Game.world_surface and GraphicsQuality.level() == GraphicsQuality.HIGH \
+				and _tier_name(item_key) in ["landmark", "building", "ruin", "prop_mid"]:
+			detailed = true   # in an evening light whatever stands up throws a long shadow
+			_shadow_lod0_nodes.append(inst)
 		inst.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_ON if (detailed and _shadows_low_alt) else GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 		inst.set_instance_shader_parameter("lod_near", 0.0 if lod0 else d0 / _planet_km)
 		inst.set_instance_shader_parameter("lod_far", (d0 if lod0 else d1) / _planet_km)

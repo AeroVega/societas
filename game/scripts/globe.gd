@@ -44,6 +44,7 @@ var _atmo_material: ShaderMaterial
 var _horizon_sky: MeshInstance3D
 var _horizon_material: ShaderMaterial
 var _horizon_alt_ok := true
+var _air_on := 0.0
 var _arrows: MultiMeshInstance3D
 var _arrow_material: ShaderMaterial
 var _clouds := Node3D.new()
@@ -119,6 +120,7 @@ func _ready() -> void:
 	# Clouds share the smooth mesh, on a shell above the surface.
 	_cloud_material = _surface_material("res://assets/shaders/clouds.gdshader")
 	_cloud_material.set_shader_parameter("terrain_noise_tex", _terrain_noise_tex)
+	_cloud_material.set_shader_parameter("cloud_volume", AirView.volume())
 	_clouds.name = "Clouds"
 	add_child(_clouds)
 
@@ -151,6 +153,7 @@ func _ready() -> void:
 
 	_horizon_material = ShaderMaterial.new()
 	_horizon_material.shader = load("res://assets/shaders/horizon_sky.gdshader")
+	_horizon_material.render_priority = -30   # behind the air pass (air_view.gd)
 	var sky_sphere := SphereMesh.new()
 	sky_sphere.radius = 1.034
 	sky_sphere.height = 2.068
@@ -604,14 +607,23 @@ func set_overlay(index: int) -> void:
 	_set_surface("night_level", 0.03 if overlay == 0 else 0.3)
 	_arrows.visible = overlay == 4
 	if _horizon_sky:
-		_horizon_sky.visible = overlay == 0 and _horizon_alt_ok
+		_horizon_sky.visible = overlay == 0 and _horizon_alt_ok and _air_on < 0.999
 	_sync_clouds()
+
+
+# The air pass (air_view.gd) draws the sky and the sun close in; the dome and the far sun give way to it.
+func set_air(on: float) -> void:
+	_air_on = on
+	if _horizon_sky:
+		_horizon_sky.visible = overlay == 0 and _horizon_alt_ok and on < 0.999
+	if _sun:
+		_sun.visible = show_sun and on < 0.5
 
 
 func set_horizon_altitude(alt: float) -> void:
 	_horizon_alt_ok = alt < 0.076
 	if _horizon_sky:
-		_horizon_sky.visible = overlay == 0 and _horizon_alt_ok
+		_horizon_sky.visible = overlay == 0 and _horizon_alt_ok and _air_on < 0.999
 	# The cloud shell sits at r = 1.016 with cull_back: when the camera is
 	# strictly inside it, zero front-facing triangles can render. Hide tile
 	# children rather than _clouds so _clouds.visible stays authoritative.

@@ -32,19 +32,21 @@ void fragment() {
 	vec3 view_ws = normalize((INV_VIEW_MATRIX * vec4(VIEW, 0.0)).xyz);
 	vec3 sun = normalize(sun_dir);
 
-	// Fresnel grazing limb intensity with smooth exponential outer fade (no hard sphere edge).
-	float rim_pow = mix(4.6, 2.1, thickness);
-	float fresnel = pow(1.0 - facing, rim_pow);
-	float inner_haze = pow(1.0 - facing, 2.0) * 0.22;
-	float outer_fade = smoothstep(0.0, 0.26, facing);
-	float limb_profile = (fresnel + inner_haze) * outer_fade;
+	// The air is a thin bright line along the planet's edge: from there it falls away quickly into
+	// space, and more slowly inward over the disc.
+	float edge = 0.262;   // how the shell faces the eye where the planet's own edge lies behind it
+	float outside = pow(clamp(facing / edge, 0.0, 1.0), mix(3.4, 1.6, thickness));
+	float inside = pow(clamp((1.0 - facing) / (1.0 - edge), 0.0, 1.0), mix(16.0, 4.0, thickness));
+	float line = facing < edge ? outside : inside;
+	float outer_fade = smoothstep(0.0, edge, facing);
+	float limb_profile = line * 1.05 + pow(1.0 - facing, 3.0) * 0.07 * outer_fade;
 
 	// Day-side Rayleigh illumination & warm sunset band across the terminator.
 	float sun_dot = dot(nw, sun);
 	float day_lit = mix(1.0, smoothstep(-0.28, 0.32, sun_dot), day_night);
 	float sunset_band = day_night * exp(-pow((sun_dot + 0.05) / (0.16 + 0.08 * thickness), 2.0));
 
-	vec3 day_col = tint * vec3(0.95, 1.02, 1.15);
+	vec3 day_col = tint * mix(vec3(0.62, 0.95, 1.28), vec3(1.25, 1.22, 1.15), line * line);
 	vec3 sunset_col = vec3(1.0, 0.42, 0.14);
 	vec3 col = mix(day_col, sunset_col, clamp(sunset_band * 0.72, 0.0, 0.80));
 

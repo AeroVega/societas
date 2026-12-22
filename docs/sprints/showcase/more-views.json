@@ -1,0 +1,170 @@
+{
+  "shots": [
+    {
+      "name": "6-high-peaks",
+      "save": "libam",
+      "dist": 0.0016,
+      "heading": 200,
+      "tilt": 16,
+      "sun": [
+        250,
+        20
+      ],
+      "weather": [
+        0.45,
+        0,
+        0,
+        0.5
+      ],
+      "dir": [
+        0.19574,
+        -0.29511,
+        -0.9352
+      ]
+    },
+    {
+      "name": "7-storm",
+      "save": "libam",
+      "dist": 0.00015696,
+      "heading": 60,
+      "tilt": 17,
+      "sun": [
+        28,
+        24
+      ],
+      "weather": [
+        0.95,
+        1,
+        0,
+        0.4
+      ],
+      "group": 125,
+      "lightning": [
+        66,
+        7.0,
+        0.3,
+        0.8
+      ]
+    },
+    {
+      "name": "8-night",
+      "save": "libam",
+      "dist": 5.494e-05,
+      "heading": 40,
+      "tilt": 9,
+      "sun": [
+        62,
+        -14
+      ],
+      "weather": [
+        0.25,
+        0,
+        0,
+        0.5
+      ],
+      "group": 178
+    },
+    {
+      "name": "9-rainforest",
+      "save": "libam",
+      "dist": 0.0004,
+      "heading": 20,
+      "tilt": 18,
+      "sun": [
+        300,
+        24
+      ],
+      "weather": [
+        0.5,
+        0,
+        0,
+        0.8
+      ],
+      "dir": [
+        0.22273,
+        -0.19184,
+        -0.95582
+      ]
+    },
+    {
+      "name": "10-mid-zoom",
+      "save": "libam",
+      "dist": 0.012,
+      "heading": 30,
+      "tilt": 38,
+      "sun": [
+        300,
+        30
+      ],
+      "weather": [
+        0.5,
+        0,
+        0,
+        0.3
+      ],
+      "group": 178
+    },
+    {
+      "name": "11-coast",
+      "save": "libam",
+      "dist": 0.0006,
+      "heading": 120,
+      "tilt": 20,
+      "sun": [
+        90,
+        22
+      ],
+      "weather": [
+        0.5,
+        0,
+        0,
+        0.3
+      ],
+      "dir": [
+        0.14444,
+        -0.16722,
+        -0.97528
+      ]
+    },
+    {
+      "name": "12-aurora",
+      "save": "libam",
+      "dist": 0.00016,
+      "heading": 20,
+      "tilt": 8,
+      "sun": [
+        200,
+        -20
+      ],
+      "weather": [
+        0.2,
+        0,
+        0,
+        0.4
+      ],
+      "dir": [
+        0.3,
+        -0.88,
+        -0.37
+      ]
+    },
+    {
+      "name": "13-fireflies",
+      "save": "libam",
+      "group": 92,
+      "dist": 2.354e-05,
+      "heading": 30,
+      "tilt": 13,
+      "sun": [
+        250,
+        -9
+      ],
+      "weather": [
+        0.3,
+        0,
+        0,
+        0.6
+      ]
+    }
+  ]
+}

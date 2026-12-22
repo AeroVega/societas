@@ -42,6 +42,8 @@ double height_with(const GradientNoise &noise, const HexGrid &grid, const std::v
 
 }  // namespace
 
+GradientNoise terrain_noise(uint64_t seed) { return detail_noise(seed); }
+
 void cell_weights(const HexGrid &grid, const Vec3 &dir, int cells[3], double weights[3]) {
     const Vec3 d = normalize(dir);
     const int p = grid.cell_at(d);
@@ -712,7 +714,18 @@ static double landscape(const HexGrid &grid, const std::vector<float> &z, const 
     const double amplitude = std::min(720.0, region::kDetailBaseM + 0.29 * relief);
     const double rolling = noise.fbm(p, 6);
     const double ridges = noise.ridged(p * 1.7 + Vec3{3.1, 7.4, 1.9}, 5);
-    const double upland = amplitude * ((1 - hills) * rolling + hills * 1.35 * (ridges - 0.39));
+    double upland = amplitude * ((1 - hills) * rolling + hills * 1.35 * (ridges - 0.39));
+    // High country breaks into peaks: sharp crests standing in groups, cut by deep valleys, with
+    // spurs running off them. Only the drawn ground of the high land, well above where people live.
+    const double high = smooth01((base - 2250.0) / 850.0) * (0.35 + 0.65 * smooth01((relief - 60.0) / 500.0));
+    if (high > 0.0) {
+        const double massif = smooth01((noise.fbm(p * 0.9 + Vec3{5.7, 1.3, 8.8}, 3) + 0.34) / 0.62);
+        const Vec3 bent = p + Vec3{noise.fbm(p * 2.1, 3), noise.fbm(p * 2.1 + Vec3{9.2, 0.0, 4.1}, 3), rolling} * 0.16;
+        const double crest = noise.ridged(bent * 2.6 + Vec3{2.2, 6.1, 0.4}, 6);
+        const double spurs = noise.ridged(bent * 9.0 + Vec3{7.7, 0.9, 3.3}, 4);
+        const double peak = crest * crest * (0.62 + 0.38 * spurs);
+        upland = upland * (1.0 - 0.6 * high) + high * massif * (1150.0 * peak - 170.0);
+    }
     const double ground = base + coast * upland;
     const auto water = channel(d);
     if (water.bank_km >= 5.9) return ground;
@@ -763,8 +776,10 @@ static float terrain_vertex(const HexGrid &grid, const std::vector<float> &eleva
 TerrainTile build_terrain_tile(const HexGrid &grid, const std::vector<float> &elevation,
                                const std::vector<uint8_t> &known_mask, uint64_t seed,
                                double planet_radius_km, double sea_m, double exaggeration,
-                               const TerrainTileKey &key, int side, const ChannelQuery &channel) {
+                               const TerrainTileKey &key, int side, const ChannelQuery &channel,
+                               const LakeWater *water) {
     TerrainTile tile;
+    if (water && water->empty()) water = nullptr;
     tile.key = key;
     side = std::max(3, side);
     if ((side & 1) == 0) ++side;
@@ -812,7 +827,18 @@ TerrainTile build_terrain_tile(const HexGrid &grid, const std::vector<float> &el
             } else {
                 hf = terrain_vertex(grid, elevation, known_mask, noise, planet_radius_km, d, ids, w, kn);
             }
-            const double surf_h = std::max(static_cast<double>(hf), sea_m);
+            double surf_h = std::max(static_cast<double>(hf), sea_m);
+            float edge = static_cast<float>(-kDryShoreKm);
+            if (water) {
+                const LakeShore shore = lake_shore(*water, noise, d, ids, w);
+                edge = lake_edge_value(shore);
+                if (edge != static_cast<float>(-kDryShoreKm)) {
+                    const double smooth = w[0] * elevation[ids[0]] + w[1] * elevation[ids[1]] + w[2] * elevation[ids[2]];
+                    hf = static_cast<float>(lake_ground(shore, hf, smooth));
+                    surf_h = std::max(static_cast<double>(hf), sea_m);
+                    if (shore.shore_km > 0.0) surf_h = std::max(surf_h, shore.level_m);
+                }
+            }
             halo_pos[static_cast<size_t>(hj) * static_cast<size_t>(hside) + static_cast<size_t>(hi)] =
                 d * (1.0 + scale * surf_h);
 
@@ -820,6 +846,16 @@ TerrainTile build_terrain_tile(const HexGrid &grid, const std::vector<float> &el
                 const size_t idx = static_cast<size_t>(j) * static_cast<size_t>(side) + static_cast<size_t>(i);
                 tile.dirs[idx] = d;
                 tile.height_m[idx] = hf;
+                if (edge != static_cast<float>(-kDryShoreKm) && tile.shore_km.empty()) {
+                    tile.shore_km.assign(n, static_cast<float>(-kDryShoreKm));
+                    tile.surface_m.resize(n);
+                    for (size_t k = 0; k < idx; ++k)
+                        tile.surface_m[k] = static_cast<float>(std::max(static_cast<double>(tile.height_m[k]), sea_m));
+                }
+                if (!tile.shore_km.empty()) {
+                    tile.shore_km[idx] = edge;
+                    tile.surface_m[idx] = static_cast<float>(surf_h);
+                }
                 tile.known[idx] = static_cast<float>(kn);
                 for (int k = 0; k < 3; ++k) {
                     tile.cells[3 * idx + k] = ids[k];
@@ -853,6 +889,13 @@ TerrainTile build_terrain_tile(const HexGrid &grid, const std::vector<float> &el
     return tile;
 }
 
+float lake_edge_value(const LakeShore &shore) {
+    // Where a pan lies beside a lake, the lake's own bank gives way to it a little way up the shore.
+    if (shore.shore_km > lakes::kNoShoreKm && (shore.shore_km > -1.5 || shore.pan < 0.3))
+        return static_cast<float>(std::clamp(shore.shore_km, -kDryShoreKm, kDryShoreKm));
+    return static_cast<float>(-kDryShoreKm * (1.0 + shore.pan));
+}
+
 uint64_t TerrainTile::fingerprint() const {
     uint64_t h = kFnvOffset;
     fnv1a(h, &key.face, sizeof(key.face));
@@ -861,6 +904,8 @@ uint64_t TerrainTile::fingerprint() const {
     fnv1a(h, &key.ty, sizeof(key.ty));
     fnv1a(h, dirs.data(), dirs.size() * sizeof(Vec3));
     fnv1a(h, height_m.data(), height_m.size() * sizeof(float));
+    fnv1a(h, surface_m.data(), surface_m.size() * sizeof(float));
+    fnv1a(h, shore_km.data(), shore_km.size() * sizeof(float));
     fnv1a(h, normals.data(), normals.size() * sizeof(Vec3));
     fnv1a(h, cells.data(), cells.size() * sizeof(int32_t));
     fnv1a(h, weights.data(), weights.size() * sizeof(float));
@@ -953,7 +998,7 @@ double sample_terrain_tile_m(const TerrainTileKey &key, int side, const std::vec
 
 double terrain_elevation_m(const HexGrid &grid, const std::vector<float> &elevation,
                            const std::vector<uint8_t> &mask, uint64_t seed, double radius_km,
-                           double sea_m, double exaggeration, const Vec3 &dir, int side) {
+                           double sea_m, double exaggeration, const Vec3 &dir, int side, const LakeWater *water) {
     int face;
     double u, v;
     dir_to_cube_face(dir, face, u, v);
@@ -964,10 +1009,28 @@ double terrain_elevation_m(const HexGrid &grid, const std::vector<float> &elevat
     auto height = [&](int, int, double a, double b) {
         int ids[3];
         double w[3], coverage;
-        return terrain_vertex(grid, elevation, mask, noise, radius_km, cube_face_dir(face, a, b), ids, w, coverage);
+        const Vec3 d = cube_face_dir(face, a, b);
+        const double h = terrain_vertex(grid, elevation, mask, noise, radius_km, d, ids, w, coverage);
+        if (!water) return h;
+        const double smooth = w[0] * elevation[ids[0]] + w[1] * elevation[ids[1]] + w[2] * elevation[ids[2]];
+        return lake_ground(lake_shore(*water, noise, d, ids, w), h, smooth);
     };
+    if (water && water->empty()) water = nullptr;
+    const double scale = exaggeration / (radius_km * 1000);
+    if (water) {
+        auto shore = [&](int, int, double a, double b) {
+            int ids[3];
+            double w[3];
+            const Vec3 d = cube_face_dir(face, a, b);
+            cell_weights(grid, d, ids, w);
+            return static_cast<double>(lake_edge_value(lake_shore(*water, noise, d, ids, w)));
+        };
+        double km;
+        sample_triangle(key, side, shore, u, v, sea_m, scale, 0, &km);
+        if (km > 0.0) return sea_m - 5.0;
+    }
     double raw;
-    sample_triangle(key, side, height, u, v, sea_m, exaggeration / (radius_km * 1000), 0, &raw);
+    sample_triangle(key, side, height, u, v, sea_m, scale, 0, &raw);
     return raw;
 }
 

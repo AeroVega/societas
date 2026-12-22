@@ -4,11 +4,10 @@
 #include "res://assets/shaders/globe_common.gdshaderinc"
 #include "res://assets/shaders/planet_surface.gdshaderinc"
 uniform bool aerial_detail = false;
-#ifndef PLAIN_GROUND
-#include "res://assets/shaders/aerial_land.gdshaderinc"
-#endif
+#include "res://assets/shaders/land_paint.gdshaderinc"
 #include "res://assets/shaders/river_water.gdshaderinc"
 #include "res://assets/shaders/surface_detail.gdshaderinc"
+#include "res://assets/shaders/lake_paint.gdshaderinc"
 
 uniform float tree_density[16];
 uniform float mesh_exaggeration;
@@ -40,6 +39,8 @@ varying vec4 v_life4;
 #define v_biome v_biome4.xyz
 #define v_known v_biome4.w
 #define v_life v_life4.xyz
+// km from a lake's waterline, above 0 in the water; below -14 the share of dry salt pan (lake_edge_value)
+#define v_lake_edge v_life4.w
 instance uniform int tile_face = -1;
 instance uniform vec3 tile_anchor;  // planet-space point VERTEX is relative to (RegionView: terrain_tile_anchor)
 varying vec4 v_society;
@@ -87,7 +88,7 @@ void vertex() {
 	vec4 soc = vec4(0.0);
 	vec4 stain = vec4(0.0);
 	v_districts = CUSTOM0.xyz;
-	float pop_d = 0.0, lit = 0.0, herds = 0.0, trees = 0.0, slope = 0.0, kn = 0.0, lk_max = 0.0;
+	float pop_d = 0.0, lit = 0.0, herds = 0.0, trees = 0.0, slope = 0.0, kn = 0.0;
 	vec4 g0 = vec4(0.0), g1 = vec4(0.0), g2 = vec4(0.0);
 	for (int i = 0; i < 3; i++) {
 		int id = int(CUSTOM0[i] + 0.5);
@@ -98,7 +99,6 @@ void vertex() {
 		b += w * bi;
 		c += w * ci;
 		kn += w * fetch_known(id);
-		if (lake_on > 0.0) lk_max = max(lk_max, fetch_lake(id).a);
 		slope += w * length(ci.rg);
 #ifndef PLAIN_GROUND
 		if (ground_on > 0.0) {
@@ -148,7 +148,7 @@ void vertex() {
 	v_air = e;
 	v_biome = biome;
 	v_known = kn;
-	v_life4 = vec4(life, lk_max);
+	v_life4 = vec4(life, CUSTOM1.w);
 	v_society = soc;
 	v_stain = stain;
 	v_pop_density = pop_d;
@@ -230,7 +230,25 @@ void fragment() {
 		GroundMix gm = ground_mix(v_ground0, v_ground1, v_ground2);
 		float detail = 1.0;
 #endif
-		PlanetSurface surf = evaluate_true_colour_surface(
+		// Close in the land is painted (land_paint.gdshaderinc); the planet's own surface takes over with
+		// distance. Where the painter covers the whole pixel the planet's surface is never worked out.
+		float painted = 0.0;
+		if (world_surface) painted = 1.0 - smoothstep(420.0, 1300.0, cam_d_km);
+		vec2 ground_m = vec2(v_misc.w, v_normal.w);
+		vec2 gm_dx = dFdx(ground_m);
+		vec2 gm_dy = dFdy(ground_m);
+		LandPaint paint;
+		paint.rock = 0.0;
+		paint.snow = 0.0;
+		PlanetSurface surf;
+		surf.albedo = vec3(0.0);
+		surf.cover = vec4(0.0);
+		surf.normal_ws = macro_nw;
+		surf.roughness = 0.9;
+		surf.specular = 0.2;
+		surf.ao = 1.0;
+		surf.emission = vec3(0.0);
+		if (painted < 1.0 || land < 1.0) surf = evaluate_true_colour_surface(
 			up, macro_nw, view_ws, land, v_elev, v_smooth, v_annual_t, v_rain, ice,
 			v_current, vec2(v_wind_u, v_wind_v), v_air, v_life, worked,
 			forest, river.wet * river.coverage, boulder_gate,
@@ -241,6 +259,21 @@ void fragment() {
 		rough = surf.roughness;
 		spec = surf.specular;
 		ao = surf.ao;
+		float paint_on = painted * land;
+		if (paint_on > 0.0) {
+			// What grows: what the simulation counts, and once life has come, the turf the climate feeds.
+			float turf = smoothstep(180.0, 620.0, v_rain) * smoothstep(-9.0, 1.0, v_annual_t);
+			float growth = v_life.x < 1e6 ? max(smoothstep(0.02, 0.55, v_life.y) * 0.8, turf) * life_shown(v_life.x, 30.0) : 0.0;
+			paint = land_paint(up, macro_nw, ground_m, gm_dx, gm_dy, (v_elev - ocean_level) * exaggeration, above, v_elev - v_smooth, cam_d_km,
+				v_rain, v_annual_t, growth, forest.x, forest.y, clamp(worked.g * 1.6, 0.0, 1.0), ice, river.bank, gm);
+			col = mix(col, paint.colour, paint_on);
+			vec3 n_view = normalize((VIEW_MATRIX * vec4(paint.normal_ws, 0.0)).xyz);
+			vec3 bent = sd_perturb_view(n_view, dFdx(VERTEX), dFdy(VERTEX), gm_dx, gm_dy, paint.bump);
+			final_nw = normalize(mix(final_nw, (INV_VIEW_MATRIX * vec4(bent, 0.0)).xyz, paint_on));
+			rough = mix(rough, paint.rough, paint_on);
+			spec = mix(spec, 0.14, paint_on);
+			surf.cover = mix(surf.cover, vec4(paint.grass, paint.snow, paint.rock, 0.0), paint_on);
+		}
 
 		// The banks: a band of wet, darker ground strewn with rounded cobbles,
 		// each lit on its sunward side.
@@ -275,24 +308,15 @@ void fragment() {
 			float wash = smoothstep(0.48, 0.69, grain.r + grain.b * 0.16);
 			float patch = mix(seam, wash, smoothstep(0.22, 0.8, pigment.g));
 			float show = smoothstep(0.18, 0.76, v_stain.a) * land * (1.0 - ice);
-			col = mix(col, pigment * (0.7 + 0.5 * grain.b), show * patch * 0.82);
-		}
-		if (world_surface) {
-			float steep = smoothstep(0.14, 0.48, grade);
-			float strata = sin(0.12 * v_elev + 4.0 * value_noise(up * 1400.0));
-			vec3 rock = mix(vec3(0.133, 0.089, 0.058), ground_rock(gm, vec3(0.225, 0.151, 0.097)), 0.24);
-			vec3 slope = mix(col * vec3(0.78, 0.91, 0.82), rock * (0.92 + 0.09 * strata), steep);
-			float lip = smoothstep(0.06, 0.22, grade) * river.bank;
-			float reeds = texture(terrain_noise_tex, v_river_km * 12.0).g;
-			slope *= 1.0 - river.bank * (0.16 + 0.28 * reeds);
-			slope = mix(slope, vec3(0.24, 0.142, 0.072) * (0.50 + 0.42 * reeds + 0.08 * strata), lip);
-			if (valley > 0.0 && lip > 0.0) {
-				float grass = smoothstep(0.24, 0.69, reeds) * smoothstep(0.03, 0.28, surf.cover.x);
-				vec3 verge = mix(vec3(0.105, 0.073, 0.045), vec3(0.077, 0.099, 0.029), grass);
-				slope = mix(slope, verge * (0.64 + 0.62 * reeds), lip * valley);
+			float laid = patch * 0.82;
+			if (paint_on > 0.0) {
+				// Close in the mineral shows where it would: through the bare rock, and as small
+				// weathered outcrops in the turf.
+				vec3 speck = ground_noise(lp, 0.31);
+				float outcrop = 0.16 * smoothstep(0.655, 0.73, 0.62 * speck.r + 0.38 * speck.b) * (0.55 + 0.45 * smoothstep(0.35, 0.6, grain.r));
+				laid = mix(laid, max(paint.rock * (0.22 + 0.40 * seam), outcrop * 0.62), paint_on);
 			}
-			col = mix(col, slope, land * (1.0 - smoothstep(0.17, 0.85, ice)));
-			final_nw = normalize(mix(final_nw, macro_nw, steep * 0.68));
+			col = mix(col, pigment * (0.7 + 0.5 * grain.b), show * laid);
 		}
 		float pixel_km = max(0.0001, length(fwidth(up)) * radius_m * 0.0005);
 		if (society_on > 0.0 && known_detail > 0.001 && land > 0.0 && (v_society.g > 0.0 || v_herds > 0.0)) {
@@ -307,16 +331,13 @@ void fragment() {
 			float aa = max(0.5, pixel_km * 1000.0);
 			float brush = texture(terrain_noise_tex, v_river_km * 24.0).g;
 			float wear = 1.0 - smoothstep(1.7 - aa, 2.5 + aa + brush, d);
-			vec3 earth = mix(vec3(0.16, 0.094, 0.048), vec3(0.36, 0.23, 0.105) * (0.84 + 0.31 * brush), wear);
+			vec3 earth = mix(vec3(0.135, 0.090, 0.055), vec3(0.285, 0.200, 0.120) * (0.84 + 0.31 * brush), wear);
 			float edge = 1.0 - smoothstep(3.0 - aa, 5.3 + aa, d);
 			col = mix(col, earth, edge * land * known_detail * (1.0 - smoothstep(2.5, 10.0, cam_d_km)));
 			track_wear = edge * known_detail;
 		}
 		// Wrapped at 4096 m by the terrain builder. Derive the footprint
 		// before branching so both banks and water have valid mip levels.
-		vec2 ground_m = vec2(v_misc.w, v_normal.w);
-		vec2 gm_dx = dFdx(ground_m);
-		vec2 gm_dy = dFdy(ground_m);
 		if (river.coverage > 0.0) {
 			float chart = world_surface ? smoothstep(240.0, 980.0, cam_d_km) : 0.0;
 			vec3 water = river.colour;
@@ -327,6 +348,7 @@ void fragment() {
 				// Cooler reflected sky and a quieter band of shallow water.
 				float shallows = smoothstep(0.18, 0.38, water.g);
 				water = mix(water, vec3(0.023, 0.117, 0.132), 0.26 + 0.35 * shallows);
+				water = mix(water, vec3(0.016, 0.058, 0.082), u_air_on * smoothstep(20.0, 60.0, cam_d_km));
 				if (valley > 0.0 && river.wet > 0.0) {
 					// Use the same sky at the bridge and in the distance. The
 					// mipmapped ripples disappear as their footprint shrinks.
@@ -342,12 +364,15 @@ void fragment() {
 						water_n = normalize(up + (river_east * river_ripple.x + river_north * river_ripple.y)
 							* 0.35 * (1.0 - smoothstep(0.7, 2.0, cam_d_km)));
 					}
-					vec3 sky = sample_ocean_sky(reflect(-view_ws, water_n), up, sun_dir, v_air.x, v_air.y);
-					float grazing = pow(1.0 - clamp(dot(view_ws, water_n), 0.0, 1.0), 4.0);
-					vec3 channel = mix(water * vec3(0.52, 0.36, 0.41), vec3(0.048, 0.075, 0.058), 0.46);
+					vec3 sky = sample_ocean_sky(reflect(-view_ws, water_n), up, sun_dir, v_air.x, v_air.y) * mix(vec3(1.0), vec3(0.90, 1.0, 1.04), u_air_on);
+					sky /= 1.0 + 1.3 * u_air_on * dot(sky, vec3(0.3, 0.59, 0.11));   // a low sun's path glows, it does not burn out
+					float grazing = pow(1.0 - clamp(dot(view_ws, water_n), 0.0, 1.0), mix(4.0, 2.6, u_air_on));
+					vec3 channel = mix(water * vec3(0.20, 0.30, 0.48), vec3(0.012, 0.040, 0.062), 0.60);
+					channel = mix(channel, vec3(0.009, 0.026, 0.031), 0.85 * u_air_on);
 					float glint = smoothstep(0.24, 0.72, texture(terrain_noise_tex, v_river_km * 1.7).r);
-					vec3 reflected = mix(channel, sky, 0.08 + (0.21 + 0.32 * glint) * grazing);
+					vec3 reflected = mix(channel, sky, 0.10 + (0.34 + 0.42 * glint) * grazing);
 					// Only cast the canopy's shade while its crowns are visible.
+					reflected *= 1.35;
 					water = mix(water, reflected * (1.0 - 0.58 * river.fringe * aerial_blend), valley);
 					// Cold reaches reflect the shaded banks and broken shelves of snow.
 					float frost = valley * smoothstep(0.32, 0.91, ice);
@@ -382,6 +407,13 @@ void fragment() {
 						water = mix(water, stone * vec3(0.38, 0.54, 0.62), 0.64 * bed);
 						water = mix(water, stone * (0.58 + 0.54 * tongue), exposed);
 					}
+				} else if (!aerial_detail && river.wet > 0.0) {
+					// Low and Medium: the same dark channel with the sky in it, without the ripples, trees and bars.
+					vec3 sky = sample_ocean_sky(reflect(-view_ws, up), up, sun_dir, v_air.x, v_air.y);
+					sky /= 1.0 + 1.3 * dot(sky, vec3(0.3, 0.59, 0.11));
+					float grazing = pow(1.0 - clamp(dot(view_ws, up), 0.0, 1.0), 2.6);
+					vec3 still = mix(mix(water, vec3(0.012, 0.040, 0.050), 0.80), sky, 0.10 + 0.52 * grazing) * 1.35;
+					water = mix(water, still, u_air_on * (1.0 - smoothstep(38.0, 105.0, cam_d_km)));
 				}
 			}
 			// At metre scale the sun cascades can lose the narrow deck.
@@ -399,44 +431,9 @@ void fragment() {
 			float wet = river.coverage * river.wet * (1.0 - exposed);
 			final_nw = normalize(mix(final_nw, water_n, wet * (0.9 + 0.1 * valley)));
 			float mirror = valley * (1.0 - smoothstep(0.65, 1.25, cam_d_km));
-			rough = mix(rough, world_surface ? mix(0.76, 0.14, mirror) : 0.60, wet);
+			rough = mix(rough, world_surface ? mix(0.42, 0.11, mirror) : 0.60, wet);
 			spec = mix(spec, world_surface ? 0.082 : 0.24, wet);
 		}
-
-		// Grain, clumps of grass and exposed earth at walking scale.
-		// Use a metre-scale repeat here so the last five octaves of
-		// camera travel never resolve into a single terrain texel.
-#ifndef PLAIN_GROUND
-		if (cam_d_km < 7.0 && land > 0.0) {
-			vec2 local;
-			vec3 east, north;
-			cube_local_km(up, tile_face, local, east, north);
-			vec3 tuft = ground_noise(local, 0.16);
-			vec3 dust = ground_noise(local, 0.034);
-			float grain = (tuft.r - 0.5) * 0.65 + (dust.b - 0.5) * 0.36;
-			float weight = land * (1.0 - smoothstep(0.8, 7.0, cam_d_km)) * (1.0 - river.coverage);
-			col *= 1.0 + (grain - 0.12) * weight;
-			if (valley > 0.0) {
-				// Wind streaks cross dry gravel fans. In snowy woodland keep
-				// room in the highlights for the sunlit edges of drifts.
-				float dry = (1.0 - smoothstep(155.0, 480.0, v_rain)) * (1.0 - ice);
-				float snow = smoothstep(0.15, 0.94, ice);
-				float stand = forest.x * (1.0 - snow);
-				float close_land = weight * valley;
-				vec3 wash = ground_noise(local, 0.82);
-				float gravel = smoothstep(0.53, 0.79, wash.r + 0.42 * (tuft.b - 0.5) + 0.36 * (dust.r - 0.5));
-				float wind = ground_noise(local * vec2(0.43, 1.63), 0.11).g;
-				vec3 sand = mix(vec3(0.42, 0.225, 0.094), vec3(0.26, 0.143, 0.073), gravel);
-				float sand_ripple = sin(local.y * 1380.0 + 13.0 * wind + 2.4 * dust.b);
-				float ridges = (1.0 - smoothstep(0.00024, 0.00082, pixel_km)) * (1.0 - gravel);
-				sand *= 0.58 + 0.21 * wind + 0.42 * wash.g + 0.22 * dust.b + 0.058 * sand_ripple * ridges;
-				sand *= 1.0 - 0.39 * gravel * smoothstep(0.58, 0.81, dust.g);
-				col = mix(col, sand, close_land * dry * 0.85 * (1.0 - grade));
-				col *= mix(vec3(1.0), vec3(0.38, 0.29, 0.43), close_land * stand * 0.78 * canopy_left);
-				col = mix(col, col * vec3(0.45, 0.58, 0.76) * (0.83 + 0.26 * wind), close_land * snow);
-			}
-		}
-#endif
 
 		// Close-range surface detail (surface_detail.gdshaderinc): grass blades, clods, pebbles, cracked
 		// mud, leaf litter and rock, modelled in Blender, chosen from what the ground already shows
@@ -444,12 +441,6 @@ void fragment() {
 #ifndef PLAIN_GROUND
 		vec3 pos_dx = dFdx(VERTEX);
 		vec3 pos_dy = dFdy(VERTEX);
-		if (aerial_blend > 0.0) {
-			float ground = land * max(1.0 - river.coverage, river.fringe) * (1.0 - smoothstep(0.05, 0.65, ice));
-			aerial_land(up, macro_nw, mat3(INV_VIEW_MATRIX) * pos_dx * radius_m,
-				mat3(INV_VIEW_MATRIX) * pos_dy * radius_m, grade, river.fringe, surf.cover.x,
-				v_tree_density, clamp(worked.g * 2.0, 0.0, 1.0), aerial_blend * ground, col, final_nw);
-		}
 		float sd_on = sd_fade(max(length(gm_dx), length(gm_dy))) * land * (1.0 - river.coverage);
 		if (sd_on > 0.001) {
 			vec4 cover = surf.cover;
@@ -488,24 +479,42 @@ void fragment() {
 
 		if (world_surface) {
 			col = regional_colour(col, up, macro_nw, land, above, ice, cam_d_km);
+			orbit_look(up, macro_nw, land, above, ice, cam_d_km, col, final_nw, rough, spec);
 		}
-		// Lakes, inland seas, and dry salt pans (zero extra varyings: read directly from v_districts,
-		// gated by vertex-hoisted v_life4.w so dry terrain skips all three lake texture fetches).
-		// Laid over every ground layer above (slopes, fields, tracks, surface detail), so none of
-		// them shows through standing water; the veil and aerial perspective below still apply.
-		if (lake_on > 0.0 && land > 0.001 && v_life4.w > 0.02) {
+		// Lakes, inland seas, and dry salt pans, where the terrain builder set their edges. Laid over
+		// every ground layer above, so none of them shows through standing water; the veil and aerial
+		// perspective below still apply.
+		if (lake_on > 0.0 && land > 0.001 && v_lake_edge != -14.0) {
 			vec4 lk_best = vec4(0.0);
 			for (int i = 0; i < 3; i++) {
 				vec4 lki = fetch_lake(int(v_districts[i] + 0.5));
 				if (lki.a > lk_best.a || (lki.a == lk_best.a && lki.b > lk_best.b)) lk_best = lki;
 			}
-			if (lk_best.a > 0.02) {
-				apply_lake_surface(up, view_ws, vec2(v_wind_u, v_wind_v), v_air, ice, v_elev, lk_best, land,
-					col, final_nw, rough, spec);
+			bool pan = v_lake_edge < -14.0;
+			if (painted < 1.0) {
+				lk_best.a = pan ? 0.25 : 1.0;
+				apply_lake_surface(up, view_ws, vec2(v_wind_u, v_wind_v), v_air, ice, pan ? (-v_lake_edge / 14.0 - 1.5) * 28.0 : v_lake_edge,
+					lk_best.r - v_elev, lk_best, land, col, final_nw, rough, spec);
+			}
+			if (painted > 0.0) {
+				vec2 lp;
+				vec3 lake_e, lake_n;
+				cube_local_km(up, tile_face, lp, lake_e, lake_n);
+				LakeLook look;
+				look.colour = col;
+				look.normal_ws = final_nw;
+				look.rough = rough;
+				look.spec = spec;
+				paint_lake(up, view_ws, ground_m, gm_dx, gm_dy, lake_e, lake_n, v_lake_edge, lk_best.r - v_elev, lk_best,
+					cam_d_km, ice, v_rain, v_annual_t, vec2(v_wind_u, v_wind_v), v_air, paint_on, look);
+				col = look.colour;
+				final_nw = look.normal_ws;
+				rough = look.rough;
+				spec = look.spec;
 			}
 		}
 		if (world_surface) {
-			float veil = (1.0 - exp(-cam_d_km / 22.0)) * (1.0 - smoothstep(0.003, 0.055, view_dist));
+			float veil = (1.0 - u_air_on) * (1.0 - exp(-cam_d_km / 22.0)) * (1.0 - smoothstep(0.003, 0.055, view_dist));
 			float forward = pow(max(0.0, dot(-view_ws, sun_dir)), 6.0);
 			vec3 air = mix(vec3(0.058, 0.095, 0.142), vec3(0.046, 0.069, 0.097)
 				+ vec3(0.24, 0.156, 0.082) * forward, aerial_blend);
@@ -513,7 +522,7 @@ void fragment() {
 			col *= 1.0 - veil * 0.24;
 		}
 		// Subtle atmospheric aerial perspective on distant horizons in close-up view.
-		float aerial = smoothstep(0.055, 0.34, view_dist) * (1.0 - u_zoom_blend);
+		float aerial = smoothstep(0.055, 0.34, view_dist) * (1.0 - u_zoom_blend) * (1.0 - u_air_on) * (world_surface ? 0.35 : 1.0);
 		if (aerial > 0.001) {
 			vec3 sky_haze = sample_ocean_sky(normalize(-view_ws + up * 0.25), up, sun_dir, v_air.x, v_air.y);
 			col = mix(col, sky_haze, aerial * 0.28);
@@ -533,9 +542,11 @@ void fragment() {
 		// Night lights (Capabilities You Can See), as the globe draws them (globe_body): from afar,
 		// where the tiles stand in for the globe, and fainter regionally, where the villages' own lamps take over.
 		if (culture_tex_on > 0.0 && v_lights > 0.02 && night_f > 0.05) {
-			emit += night_lights(up, v_lights) * land * night_f * mix(0.35, 1.0, u_zoom_blend);
+			emit += night_lights(up, v_lights) * land * night_f * mix(0.35, 1.0, u_zoom_blend) * mix(1.0, smoothstep(25.0, 140.0, cam_d_km), u_air_on);
 		}
-		emit += (col * night_level * 0.45 + vec3(0.004, 0.007, 0.016)) * night_f;
+		emit += (col * night_level * 0.45 + mix(vec3(0.004, 0.007, 0.016), vec3(0.003, 0.005, 0.009), u_air_on)) * night_f;
+		// Dark water gives back little of the moon.
+		emit += air_moonlight(mix(col, vec3(dot(col, vec3(0.45))), 0.8 * river.wet * river.coverage * land), dot(final_nw, up)) * mix(1.0, 0.45, river.wet * river.coverage * land) * night_f;
 	} else {
 		col = overlay_colour(land, v_elev, v_temp, v_precip, ice, v_wind_u, v_rain, v_biome, up, v_current, v_air);
 	}
@@ -553,6 +564,12 @@ void fragment() {
 		emit = mix(even_col, emit, pbr_mode);
 	}
 
+	// On the very edge of a ridge a pixel's slopes can come out as no number at all, which would
+	// show as a black speck against the sky.
+	if (!(dot(final_nw, final_nw) > 0.0 && dot(final_nw, final_nw) < 4.0)) final_nw = up;
+	if (!(dot(col, vec3(1.0)) >= 0.0 && dot(col, vec3(1.0)) < 100.0)) col = vec3(0.09, 0.09, 0.07);
+	if (!(dot(emit, vec3(1.0)) >= 0.0 && dot(emit, vec3(1.0)) < 1e4)) emit = vec3(0.0);
+	if (!(rough >= 0.0 && rough <= 1.0)) rough = 0.9;
 	NORMAL = normalize((VIEW_MATRIX * vec4(final_nw, 0.0)).xyz);
 	ALBEDO = col * pbr_mode;
 	ROUGHNESS = rough;

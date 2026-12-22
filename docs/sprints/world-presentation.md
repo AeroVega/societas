@@ -1,6 +1,6 @@
 # World presentation
 
-Draft [#80](https://github.com/AeroVega/societas/pull/80) started at main `eb68e51195bd80049974199b3bcb12ac9ada40ef`. **Keep the existing renderer as the default during review.** The replacement is playable on ordinary worlds with `--world-surface`. Nothing is written into a save to select it.
+Draft [#80](https://github.com/AeroVega/societas/pull/80) started at main `eb68e51195bd80049974199b3bcb12ac9ada40ef`. The replacement became the default in December 2026 ([the look of the land](showcase/README.md)); `--legacy-surface` starts the old renderer. Nothing is written into a save to select it.
 
 [Libam flight](world-presentation/libam/flight.mp4) · [Kilapash flight](world-presentation/kilapash/flight.mp4) · [Frame measurements](world-presentation/timings/summary.csv) · [Raw runs](world-presentation/timings/frames.zip)
 

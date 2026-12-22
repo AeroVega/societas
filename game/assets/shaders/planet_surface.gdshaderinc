@@ -35,6 +35,8 @@ global uniform float u_camera_altitude;  // camera height above unit sphere (0.0
 global uniform float u_zoom_blend;       // 0.0 regional/close-up -> 1.0 planetary/orbital
 global uniform float u_planet_time;      // continuous view animation time (seconds)
 
+#include "res://assets/shaders/air.gdshaderinc"
+
 uniform sampler2D terrain_noise_tex : hint_default_white, filter_linear_mipmap, repeat_enable;
 uniform sampler2D terrain_normal_tex : hint_normal, filter_linear_mipmap, repeat_enable;
 uniform sampler2D water_normal_tex : hint_normal, filter_linear_mipmap, repeat_enable;
@@ -522,6 +524,7 @@ struct PlanetSurface {
 // Procedural sky reflection colour for Fresnel ocean reflections, driven by sun
 // elevation, optical depth `tau_air`, and local haze/ash.
 vec3 sample_ocean_sky(vec3 refl_dir, vec3 up, vec3 sun, float ash, float haze) {
+	if (u_air_on > 0.99) return air_reflected(air_dir(refl_dir), air_dir(sun), u_air_at, 1.0) * exp(-ash * 0.45);
 	float elev = clamp(dot(refl_dir, up), 0.0, 1.0);
 	float sun_h = dot(up, sun);
 	float day = mix(1.0, smoothstep(-0.14, 0.22, sun_h), day_night);
@@ -980,7 +983,7 @@ PlanetSurface evaluate_true_colour_surface(
 		// fades cleanly at orbital altitude so continents never get a neon coastline halo).
 		float foam_zoom = 1.0 - smoothstep(0.18, 0.68, u_zoom_blend);
 		if (foam_zoom > 0.005) {
-			float foam_range = mix(42.0, 85.0, u_zoom_blend);
+			float foam_range = mix(mix(42.0, 20.0, u_air_on), 85.0, u_zoom_blend);
 			float shore_norm = clamp(depth_m / foam_range, 0.0, 1.0);
 			water_col *= mix(vec3(1.0), vec3(0.40, 0.69, 0.86), shore_norm * foam_zoom);
 			if (shore_norm < 0.999) {
@@ -996,7 +999,7 @@ PlanetSurface evaluate_true_colour_surface(
 				float surf_foam = (crest_line * 0.95 + wash * 0.45) * broken * (1.0 - smoothstep(0.30, 1.0, shore_norm));
 				float crest_foam = (1.0 - smoothstep(0.0, 0.16, shore_norm)) * smoothstep(0.32, 0.72, lacy + 0.18);
 				foam = clamp(max(surf_foam, crest_foam * 0.72), 0.0, 1.0) * (1.0 - land) * (1.0 - clamp(sea_ice_amt * 1.4, 0.0, 1.0)) * foam_zoom * (1.0 - river_opening);
-				water_col = mix(water_col, vec3(0.88, 0.93, 0.95), foam * 0.95);
+				water_col = mix(water_col, mix(vec3(0.88, 0.93, 0.95), vec3(0.50, 0.55, 0.57), u_air_on), foam * mix(0.95, 0.72, u_air_on));
 			}
 		}
 
@@ -1024,17 +1027,59 @@ PlanetSurface evaluate_true_colour_surface(
 	return s;
 }
 
+// The planet from high up, as a photograph would have it: mountains stand in their own shade, woods
+// are deep and mottled, deserts tan, and the sea is navy with a bright shelf along the coasts.
+void orbit_look(vec3 up, vec3 macro_nw, float land, float above, float ice, float km,
+		inout vec3 col, inout vec3 nw, inout float rough, inout float spec) {
+	float on = smoothstep(260.0, 1300.0, km) * (1.0 - u_air_on);
+	if (on <= 0.003) return;
+	float open = 1.0 - smoothstep(0.15, 0.7, ice);
+	vec3 tw = triplanar_weights(up);
+	if (land > 0.001) {
+		float broad = sample_triplanar_scalar(terrain_noise_tex, up, tw, 9.0);
+		vec3 fine = sample_triplanar_rgb(terrain_noise_tex, up, tw, 34.0);
+		float crest = 1.0 - abs(fine.r * 2.0 - 1.0);
+		float arid = smoothstep(0.90, 1.07, col.r / max(col.g, 0.01));
+		vec3 wood = col * mix(vec3(0.34, 0.47, 0.22), vec3(0.62, 0.70, 0.34), smoothstep(0.35, 0.65, broad * 0.5 + fine.g * 0.5));
+		vec3 sand = min(col, vec3(0.62, 0.52, 0.40)) * mix(vec3(0.40, 0.31, 0.22), vec3(0.72, 0.56, 0.40), smoothstep(0.34, 0.66, broad * 0.4 + fine.b * 0.6));
+		vec3 ground = mix(wood, sand, arid) * mix(0.62, 1.20, crest);
+		ground = mix(ground, vec3(0.46, 0.36, 0.22), 0.40 * (1.0 - smoothstep(20.0, 110.0, above)));
+		col = mix(col, ground, on * open * land);
+		float high = smoothstep(150.0, 1900.0, above);
+		vec3 n = sample_triplanar_normals_3(terrain_normal_tex, up, normalize(mix(up, macro_nw, 1.35)), tw,
+			11.0, 1.0 + 1.3 * high, true, 34.0, 1.0 + 1.1 * high, true, 92.0, 0.70);
+		nw = normalize(mix(nw, n, on * land * mix(0.45, 1.0, open)));
+		rough = mix(rough, 0.92, on * land);
+		spec = mix(spec, 0.06, on * land);
+	}
+	if (land < 0.999) {
+		float deep = max(-above, 0.0);
+		vec3 sea = mix(vec3(0.0045, 0.0170, 0.0500), vec3(0.0100, 0.0420, 0.0880), exp(-deep / 2200.0));
+		sea = mix(sea, vec3(0.018, 0.150, 0.180), 0.90 * exp(-deep / 260.0));
+		sea = mix(sea, col, 0.10);
+		float water = on * open * (1.0 - land);
+		col = mix(col, sea, water);
+		rough = mix(rough, 0.17, water);
+		spec = mix(spec, 0.16, water);
+		// The swell breaks the sun's image into a rippled patch: finer than one can make out from lower down, so a sheen there.
+		float chop = mix(0.05, 0.34, smoothstep(2000.0, 7000.0, km));
+		rough = mix(rough, 0.27, water * (1.0 - smoothstep(2000.0, 7000.0, km)));
+		vec3 swell = sample_triplanar_normals_3(water_normal_tex, up, up, tw, 40.0, chop, true, 130.0, chop, false, 300.0, 0.0);
+		nw = normalize(mix(nw, swell, water));
+	}
+}
+
 // Shared lake, inland sea, and salt-pan shading (globe and close-up region).
 // `lake` packs (surface_m, salinity 0..1, log10(area_km2), presence: 1 water, 0.25 salt pan).
-// Flat water is clipped against raw terrain elevation `elev`, so curved shorelines
-// and high-ground islands emerge naturally inside every basin.
+// `shore_km` is the distance from its edge, above 0 inside, and `depth_m` the water's depth there.
 void apply_lake_surface(
 		vec3 up,
 		vec3 view_ws,
 		vec2 wind,
 		vec4 air,
 		float ice,
-		float elev,
+		float shore_km,
+		float depth_m,
 		vec4 lake,
 		float land,
 		inout vec3 col,
@@ -1046,40 +1091,44 @@ void apply_lake_surface(
 	// Zoom-out culling: tiny lakes fade out smoothly from far orbit so continents
 	// never look speckled with noisy dots; Great Lakes and Inland Seas stay crisp.
 	float far_vis = mix(1.0, smoothstep(3.55, 4.25, lake.b), smoothstep(0.32, 0.88, u_zoom_blend));
+	float calm = 1.0;
+	if (world_surface) {   // a lake keeps its colour until it is only a few pixels across
+		float pixel_km = max(length(fwidth(up)) * radius_m * 0.001, 1e-6);
+		calm = mix(1.0, 0.10, smoothstep(0.03, 0.35, pixel_km));   // from high up its waves are a sheen, not facets
+		far_vis = smoothstep(2.0, 5.0, pow(10.0, 0.5 * lake.b) / pixel_km);
+	}
 	if (far_vis <= 0.005) return;
 
 	// Dry salt pan / alkali playa (presence ~ 0.25).
 	if (lake.a < 0.5) {
+		if (world_surface) far_vis *= 1.0 - 0.72 * u_zoom_blend;
 		vec3 tw = triplanar_weights(up);
 		float grain = sample_triplanar_scalar(terrain_noise_tex, up, tw, mix(180.0, 28.0, u_zoom_blend));
 		vec3 alkali = mix(vec3(0.68, 0.67, 0.62), vec3(0.84, 0.82, 0.76), smoothstep(0.25, 0.78, grain));
-		float pan_cov = smoothstep(0.05, 0.22, lake.a) * land * far_vis * (1.0 - smoothstep(0.35, 0.85, ice));
+		if (world_surface) alkali *= vec3(0.62, 0.60, 0.58);
+		float pan_cov = smoothstep(-2.0, 2.0, shore_km) * land * far_vis * (1.0 - smoothstep(0.35, 0.85, ice));
 		col = mix(col, alkali, pan_cov * 0.85);
 		rough = mix(rough, 0.78, pan_cov * 0.7);
 		spec = mix(spec, 0.22, pan_cov * 0.5);
 		return;
 	}
 
-	float depth_m = lake.r - elev;
 	float sal = clamp(lake.g, 0.0, 1.0);
 	float size_w = smoothstep(3.6, 4.4, lake.b);  // waves & foam scale strictly by size, not salinity
 
 	// Pale salt-crust ring on the dry bank just above a salty lake or inland sea.
-	if (sal >= 0.4 && depth_m <= 0.0 && depth_m > -32.0) {
-		float crust = (1.0 - smoothstep(0.0, 32.0, -depth_m)) * smoothstep(0.35, 0.85, sal) * land * far_vis;
+	if (sal >= 0.4 && shore_km <= 0.0 && shore_km > -3.0) {
+		float crust = (1.0 - smoothstep(0.0, 3.0, -shore_km)) * smoothstep(0.35, 0.85, sal) * land * far_vis;
 		crust *= (1.0 - smoothstep(0.25, 0.75, ice));
 		col = mix(col, vec3(0.76, 0.74, 0.67), crust * 0.42);
 		rough = mix(rough, 0.82, crust * 0.5);
 	}
 
-	// Standing water mask: require non-trivial basin presence so water never bleeds
-	// over ridges into adjacent lower valleys, and anti-alias the shoreline edge.
-	float pres_gate = smoothstep(0.08, 0.35, lake.a);
-	float shore_aa = max(fwidth(depth_m), 0.75);
-	float water_cov = clamp(depth_m / shore_aa + 0.5, 0.0, 1.0) * pres_gate * land * far_vis;
+	float shore_aa = max(fwidth(shore_km), 0.01);
+	float water_cov = clamp(shore_km / shore_aa + 0.5, 0.0, 1.0) * land * far_vis;
 	if (water_cov <= 0.005) return;
 
-	float dpos = max(depth_m, 0.0);
+	float dpos = max(min(depth_m, 60.0 * shore_km), 0.0);
 	float lake_ice = clamp(ice, 0.0, 1.0);
 
 	// Beer-Lambert depth tint matching ocean value range: deep blue-green for fresh
@@ -1090,6 +1139,12 @@ void apply_lake_surface(
 	vec3 fresh_deep = vec3(0.012, 0.085, 0.19);
 	vec3 salt_shallow = vec3(0.10, 0.34, 0.36);
 	vec3 salt_deep = vec3(0.020, 0.14, 0.24);
+	if (world_surface) {   // a lake is as dark as its depth, and the sky does the rest
+		fresh_shallow = vec3(0.016, 0.062, 0.074);
+		fresh_deep = vec3(0.006, 0.024, 0.042);
+		salt_shallow = vec3(0.030, 0.118, 0.120);
+		salt_deep = vec3(0.008, 0.048, 0.068);
+	}
 	vec3 c_shallow = mix(fresh_shallow, salt_shallow, sal);
 	vec3 c_deep = mix(fresh_deep, salt_deep, sal);
 	vec3 wcol = mix(c_deep, c_shallow, shallow_w * 0.78 + 0.22 * deep_w);
@@ -1098,7 +1153,7 @@ void apply_lake_surface(
 	vec3 tw = triplanar_weights(up);
 	vec3 n_lake = up;
 	float wind_rough = clamp(length(wind) / 14.0, 0.0, 1.0);
-	float ripple_amp = mix(0.05, 0.20, size_w) * mix(1.0, 0.45, u_zoom_blend) * (0.6 + 0.6 * wind_rough) * (1.0 - lake_ice);
+	float ripple_amp = mix(0.05, 0.20, size_w) * mix(1.0, 0.45, u_zoom_blend) * (0.6 + 0.6 * wind_rough) * (1.0 - lake_ice) * calm;
 	float anim_t = u_planet_time * current_shimmer;
 	if (ripple_amp > 0.001) {
 		vec3 east = east_at(up);
@@ -1140,7 +1195,7 @@ void apply_lake_surface(
 
 	col = mix(col, wcol, water_cov);
 	final_nw = normalize(mix(final_nw, n_lake, water_cov));
-	float w_rough = mix(0.08 + 0.09 * wind_rough * size_w, 0.52, max(foam * 0.7, lake_ice));
+	float w_rough = mix(0.08 + 0.09 * wind_rough * size_w + 0.24 * (1.0 - calm), 0.52, max(foam * 0.7, lake_ice));
 	rough = clamp(mix(rough, w_rough, water_cov), 0.06, 0.96);
 	float w_spec = mix(0.88, 0.36, max(foam * 0.6, lake_ice));
 	spec = mix(spec, w_spec, water_cov);
@@ -1220,6 +1275,11 @@ void apply_planet_directional_light(
 		return;
 	}
 	vec3 trans = sunlight(max(sun_h, 0.0), air_ash_haze.x, air_ash_haze.y);
+	// Down on the land the eye opens as the sun sinks: its raking light still outshines the sky's, and
+	// the long shadows stay dark.
+	trans = mix(trans, sqrt(max(trans, vec3(0.0))), 0.45 * u_air_on);
+	trans = mix(trans, vec3(dot(trans, vec3(0.3, 0.59, 0.11))), 0.45 * u_air_on);   // white things still look white in it
+	trans *= mix(1.0, clamp(0.24 / max(sun_h, 0.05), 1.0, 1.55), u_air_on);
 	vec3 sun_irrad = light_col * trans * (1.0 / PI);
 
 	float ndotl = max(dot(normal_vs, light_vs), 0.0);

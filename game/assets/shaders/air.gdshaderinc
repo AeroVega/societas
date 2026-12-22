@@ -1,0 +1,94 @@
+// The air over the land close up, shared by the pass that draws it (air.gdshader) and by the water
+// that reflects it (planet_surface.gdshaderinc). Everything here works in the air frame: x and z
+// along the ground (u_air_e, u_air_n), y up, kilometres, the camera at u_air_at. air_view.gd sets
+// the globals each frame; the frame travels with the camera, so numbers stay small.
+global uniform vec3 u_air_e;
+global uniform vec3 u_air_n;
+global uniform vec3 u_air_at;    // x, z: the camera's place over the cloud map (wind included); y: its height over the ground looked at
+global uniform vec4 u_air_mood;  // cloud cover, storm, dust, mist: each 0..1
+global uniform float u_air_on;   // 0 from orbit and in the data overlays
+global uniform sampler2D u_air_map : repeat_enable, filter_linear_mipmap;
+
+const float AIR_MAP_KM = 34.0;   // the cloud map repeats over this distance
+const float AIR_PUFF_KM = 15.0;
+
+vec3 air_dir(vec3 ws) {
+	return vec3(dot(ws, u_air_e), dot(ws, cross(u_air_e, u_air_n)), dot(ws, u_air_n));
+}
+
+// The clouds stay over the head of someone near the ground, however far they step back; from higher up
+// they lie below. Between the two the air is clear, so the view never has to pass through a cloud.
+const float AIR_ABOVE_KM = 5.5;
+float air_shadow_base() { return mix(1.75, 1.0, u_air_mood.y); }
+float air_cloud_base() { return air_shadow_base() + (u_air_at.y < AIR_ABOVE_KM ? 0.9 * max(u_air_at.y, 0.0) : 0.0); }
+float air_cloud_show() {
+	return u_air_at.y < AIR_ABOVE_KM ? 1.0 - smoothstep(3.4, AIR_ABOVE_KM, u_air_at.y) : 0.62 * smoothstep(AIR_ABOVE_KM, 10.0, u_air_at.y);
+}
+float air_cloud_depth() { return mix(1.55, 3.6, u_air_mood.y); }
+
+// How much cloud stands over a place, 0..1, before the billows cut its edges.
+float air_cover(vec2 km, float lod) {
+	float banks = textureLod(u_air_map, km / AIR_MAP_KM, lod).r;
+	float puffs = textureLod(u_air_map, km / AIR_PUFF_KM + 0.37, lod).b;
+	return banks * 0.70 + puffs * 0.30;
+}
+
+// The share of the sun the clouds let through to a point of the air frame.
+float air_sunlit(vec3 p, vec3 sun) {
+	float base = air_shadow_base();
+	if (p.y > base + 0.5 || u_air_mood.x <= 0.01) return 1.0;
+	vec2 q = p.xz + sun.xz * ((base + 0.3 - p.y) / max(sun.y, 0.12));
+	float c = air_cover(q, 0.0);
+	return 1.0 - smoothstep(0.95 - u_air_mood.x * 0.78, 1.10 - u_air_mood.x * 0.78, c);
+}
+
+// The sun's colour through the air at a height (the sine of its elevation).
+vec3 air_sun(float h) {
+	return exp(-vec3(0.030, 0.105, 0.265) / (max(h, 0.0) + 0.07)) * smoothstep(-0.07, 0.06, h);
+}
+
+// The sky behind the clouds. `d` looks up from the ground (y up), `s` is toward the sun.
+vec3 air_sky(vec3 d, vec3 s, vec3 tint) {
+	float e = clamp(d.y, 0.0, 1.0);
+	float mu = dot(d, s);
+	float side = mu * 0.5 + 0.5;
+	float low = 1.0 - smoothstep(0.05, 0.62, s.y);
+	float day = smoothstep(-0.16, 0.12, s.y);
+	vec3 zenith = vec3(0.013, 0.050, 0.150) * tint;
+	vec3 horizon = vec3(0.070, 0.130, 0.220) * mix(vec3(1.0), tint, 0.5);
+	vec3 glow = mix(vec3(0.098, 0.145, 0.225), vec3(0.62, 0.310, 0.105), smoothstep(0.45, 0.97, side));
+	horizon = mix(horizon, glow, low * (0.08 + 0.80 * side * side * side * side * side));
+	vec3 col = mix(zenith, horizon, exp(-e * mix(4.2, 5.6, side)));
+	// Light scattered forward by haze round the sun.
+	float m = max(mu, 0.0);
+	vec3 sun = air_sun(s.y);
+	col += sun * (0.050 * pow(m, 12.0) + 0.30 * pow(m, 70.0) + 3.0 * pow(m, 1200.0));
+	vec3 night = vec3(0.0055, 0.0105, 0.0230) + vec3(0.016, 0.029, 0.044) * exp(-e * 4.0);
+	col = mix(night, col, day);
+	// A storm takes the colour out of the air; dust fills it with its own.
+	vec3 slate = vec3(0.050, 0.061, 0.071) * (0.46 + 1.5 * exp(-e * 8.0)) * day + night;   // the light left under the storm's edge
+	col = mix(col, slate, u_air_mood.y * 0.92);
+	vec3 dusty = vec3(0.335, 0.175, 0.090) * (0.35 + 0.85 * side * side) * day;
+	return mix(col, dusty, u_air_mood.z * (0.30 + 0.62 * exp(-e * 3.6)));
+}
+
+// What still or gently moving water shows: the sky and the undersides of its clouds.
+vec3 air_reflected(vec3 d, vec3 s, vec3 from, float lod) {
+	d = normalize(vec3(d.x, max(d.y, 0.035), d.z));
+	vec3 col = air_sky(d, s, vec3(1.0)) * (1.0 - 0.45 * u_air_mood.y);
+	float reach = (air_cloud_base() + 0.4 - min(from.y, 1.0)) / (d.y + 0.03);
+	vec2 q = from.xz + d.xz * reach;
+	float c = air_cover(q, lod);
+	float cover = smoothstep(0.92 - u_air_mood.x * 0.78, 1.12 - u_air_mood.x * 0.78, c);
+	float toward = air_cover(q + s.xz * 0.9, lod);   // brighter where the cloud thins toward the sun
+	float lit = clamp(0.40 + 1.7 * (c - toward), 0.0, 1.0);
+	vec3 cloud = mix(vec3(0.060, 0.092, 0.150), vec3(0.34, 0.36, 0.39), lit) * mix(1.0, 0.36, u_air_mood.y) * smoothstep(-0.12, 0.15, s.y);
+	cloud += air_sun(s.y) * 0.30 * lit * pow(max(dot(d, s), 0.0), 8.0);
+	return mix(col, cloud, cover * exp(-reach / 42.0));
+}
+
+// What the moon and the stars let one see of a surface at night.
+vec3 air_moonlight(vec3 col, float facing_up) {
+	float grey = dot(col, vec3(0.3, 0.59, 0.11));
+	return mix(vec3(grey), col, 0.28) * vec3(0.205, 0.285, 0.440) * (0.45 + 0.55 * clamp(facing_up, 0.0, 1.0)) * u_air_on;
+}

@@ -91,7 +91,7 @@ func part2_year_word() -> String:
 
 # What the main scene should start with: {"new": config} or {"load": path}.
 var _pending: Dictionary = {}
-var world_surface := false  # presentation only, never written to player settings or saves
+var world_surface := true  # the painted land, its air and its plants; --legacy-surface starts without them. Never written to settings or saves
 var automated := false  # started by a tool script (benchmark, screenshots, review kit)
 # Where saves and settings live. Test runs point these elsewhere, so they never
 # touch the player's own files.
@@ -112,9 +112,11 @@ func _ready() -> void:
 	theme = ShellTheme.theme()
 	add_child(UiMotion.new())  # every control answers with motion (scripts/ui/motion.gd)
 	var args := OS.get_cmdline_user_args()
-	world_surface = args.has("--world-surface")
-	if world_surface:
-		args.remove_at(args.find("--world-surface"))
+	world_surface = not args.has("--legacy-surface")
+	SceneryAssets.leaves_on = world_surface
+	for flag in ["--world-surface", "--legacy-surface"]:   # the first was how to ask for it before it was the default
+		if args.has(flag):
+			args.remove_at(args.find(flag))
 	for a in args:
 		if a.begins_with("--ui-shot="):
 			ui_shot = a.trim_prefix("--ui-shot=")

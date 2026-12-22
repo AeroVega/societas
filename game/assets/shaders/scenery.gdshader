@@ -40,53 +40,9 @@ render_mode cull_disabled, depth_draw_opaque;
 
 #include "res://assets/shaders/globe_common.gdshaderinc"
 #include "res://assets/shaders/surface_detail.gdshaderinc"
+#include "res://assets/shaders/air.gdshaderinc"
 
-// Trees give way to the fields the ground paints (farmland.gdshaderinc): the
-// same district record, holding radius and cultivated margin, without the
-// strip pattern. Only the instance's own district is asked.
-uniform sampler2D farm_layout : filter_nearest, repeat_disable;
-uniform sampler2D terrain_noise_tex : hint_default_white, filter_linear_mipmap, repeat_enable;
-uniform float shadow_max_dist = 100.0;
-
-vec4 field_record(int i) {
-	return texelFetch(farm_layout, ivec2(i % 1024, i / 1024), 0);
-}
-
-float field_noise_2d(vec2 q, float s) {
-	return textureLod(terrain_noise_tex, q * 0.18 + vec2(s * 0.37, s * 0.71), 0.0).r;
-}
-
-bool in_painted_field(vec3 up, int c) {
-	if (c < 0 || textureSize(farm_layout, 0).x < 2) return false;
-	vec4 lookup = field_record(c / 4);
-	int m = c % 4;
-	int index = int(m == 0 ? lookup.x : (m == 1 ? lookup.y : (m == 2 ? lookup.z : lookup.w)));
-	if (index == 0) return false;
-	float radius = radius_m * 0.001;
-	vec4 district = field_record(index);
-	float distance_km = length(up - district.xyz) * radius;
-	float reach = district.w;
-	if (distance_km >= reach) return false;
-	float worked = max(fetch_g(c).g, fetch_herds(c));
-	if (worked <= 0.0) return false;
-	vec4 site = field_record(index + 1);
-	vec4 axis = field_record(index + 2);
-	vec3 delta = (up - site.xyz) * radius;
-	float d = length(delta);
-	if (d <= site.w) return false;
-	vec2 q = vec2(dot(delta, axis.xyz), dot(delta, cross(site.xyz, axis.xyz)));
-	float seed = float(c % 997) * 0.083;
-	float pocket = field_noise_2d(q * 0.39, seed);
-	float fold = field_noise_2d(q * 1.08, seed + 4.2);
-	float valley = field_noise_2d(q * vec2(0.145, 0.32), seed + 9.1);
-	float suitability = 0.43 * pocket + 0.21 * fold + 0.44 * worked + 0.48 * valley - 0.04;
-	suitability -= 0.40 * distance_km / reach + 0.49 * d / reach;
-	suitability = max(suitability, 0.75 * (1.0 - smoothstep(0.2, 1.8, d)));
-	float yard = site.w * (1.0 + 0.38 * field_noise_2d(q * 16.0, seed));
-	float edge = smoothstep(yard, yard + 0.015, d)
-		* (1.0 - smoothstep(0.47 + 0.34 * valley, 0.77 + 0.23 * pocket, distance_km / reach));
-	return suitability >= 0.06 && edge > 0.05;
-}
+#include "res://assets/shaders/scenery_common.gdshaderinc"
 
 global uniform float u_camera_altitude;
 global uniform float u_zoom_blend;
@@ -94,6 +50,7 @@ global uniform float u_planet_time;
 global uniform vec3 u_world_origin;  // planet-space point drawn at the origin (CameraRig.world_origin)
 
 uniform sampler2D palette : source_color, filter_nearest, repeat_disable;
+uniform float shadow_max_dist = 100.0;
 uniform int kind = 0;                 // 0 plants, 1 buildings, 2 roads, 3 stone and wood, 4 moored boats, 5 trade boats, 6 opening, 7 ground cover
 uniform float society_season = 1.0;   // the society's season, 0..4 (0, 1 and 2 grow; the harvest ends 2; 3 is lean)
 // Each village's food outlook by group id (places_view.gd _sync_food): 0 enough, 1/3 lean, 2/3 hungry.
@@ -121,25 +78,6 @@ instance uniform float fade_out = 0.0;
 // ones that stay grow to cover the gap, so the canopy keeps its weight while the
 // terrain's own crown pattern takes over (scenery_view.gd FAR_THIN_KM).
 instance uniform vec2 thin_range = vec2(0.0);
-
-const int INHABITED = 1;
-const int LEAN = 2;
-const int HUNGRY = 4;
-const int BURNED = 8;
-const int ABANDONED = 16;
-const int CLEARABLE = 32;
-const int BOB = 64;
-const int SWAY = 128;
-const int DECIDUOUS = 256;
-const int FOOD = 2048;
-const int LANTERN = 4096;   // tested under kind == 3 only (A Living Town's lanterns)
-const int WALK = 8192;      // tested under kind == 6 only (the opening's provisioning trips)
-const int HEARTH = 16384;   // tested under kind == 6 only; its own bit, not LANTERN's
-const int STYLED = 262144;  // the seed's integer part is a people id: its wall, roof, trim and accent colours (kinds 1 and 3)
-const int BUFF_RED = 65536;  // kind 3 rock slots: desert rock, red-buff
-const int BUFF_PALE = 131072; // paler buff
-const int RUIN = 32768;     // tested under kind == 3 only (the bit PURPLE uses under kind 7): a ruin's model, the age fraction its progress
-const int PURPLE = 32768;   // tested under kind == 7 only: lupin spikes and heather bloom (the paint slot) turn purple
 
 // Fixed materials by index (sRGB), and per material: roughness, metallic, surface pattern, flags.
 // Patterns: 0 none, 1 brick courses, 2 block courses, 3 roof courses, 4 log courses, 5 ribs, 6 cell grid, 7 window grid.
@@ -186,13 +124,6 @@ varying flat vec3 v_own_col;    // matching people_look colour for this vertex's
 varying flat float v_ice_val;   // hoisted per-instance seasonal ice
 varying flat int v_wmark;       // hoisted per-instance rock weathering mark
 
-float hash11(float p) {
-	p = fract(p * 0.1031);
-	p *= p + 33.33;
-	p *= p + p;
-	return fract(p);
-}
-
 // The surface pattern of a material (a multiplier, near 1), faded before it aliases. `q` is the model-space point.
 float material_pattern(int pattern, vec3 q) {
 	if (pattern == 0 || pattern == 3) return 1.0;
@@ -220,6 +151,110 @@ float material_pattern(int pattern, vec3 q) {
 	float frame = step(0.44, max(f.x, f.y));
 	float detail = 1.0 - smoothstep(0.3, 0.9, max(fwidth(g.x), fwidth(g.y)));
 	return mix(1.0, mix(1.0, pattern == 6 ? 2.2 : 1.9, frame), detail);
+}
+
+// Rubble: the nearest of the stones scattered one to a cell through the wall's own volume, so courses
+// run on round any corner. x how far into the joint, y the stone's own number.
+vec2 rubble(vec3 q) {
+	vec3 base = floor(q - 0.5);
+	float first = 9.0;
+	float second = 9.0;
+	float id = 0.0;
+	for (int i = 0; i < 8; i++) {
+		vec3 c = base + vec3(float(i & 1), float((i >> 1) & 1), float(i >> 2));
+		float h = hash11(dot(c, vec3(1.0, 57.0, 113.0)) * 0.137);
+		vec3 at = c + 0.5 + 0.62 * (vec3(h, fract(h * 17.31), fract(h * 41.77)) - 0.5);
+		float far = length(q - at);
+		if (far < first) {
+			second = first;
+			first = far;
+			id = h;
+		} else if (far < second) {
+			second = far;
+		}
+	}
+	return vec2(1.0 - smoothstep(0.03, 0.20, second - first), id);
+}
+
+// What the painted buildings are made of. `n` is the face's own normal, `m_px` metres a pixel, `own` the
+// roofing or wall colour before light. Returns the colour; `bend` leans the normal, in model space.
+vec3 roof_cover(vec3 own, vec3 q, vec3 n, float m_px, float seed, out vec3 bend) {
+	bend = vec3(0.0);
+	// Along the eaves and down the slope, whichever way the face looks: a cone's staves each carry their own courses.
+	vec3 along = normalize(vec3(-n.z, 0.0, n.x) + vec3(1e-5, 0.0, 0.0));
+	vec3 down = cross(along, n);
+	down *= down.y > 0.0 ? -1.0 : 1.0;
+	float u = dot(q, along);
+	float pitch = max(sqrt(max(1.0 - n.y * n.y, 0.0)), 0.25);
+	float v = -q.y / pitch;
+	float straw = smoothstep(1.15, 1.35, own.r / max(own.g, 1e-4)) * (1.0 - smoothstep(1.9, 2.3, own.r / max(own.g, 1e-4))) * smoothstep(0.10, 0.22, own.r);
+	if (straw > 0.5) {
+		// Thatch: thick coats, each ending in a ragged lip, with the reeds running down the slope.
+		float ragged = value_noise(vec3(u * 1.7, floor(v / 1.15) * 3.1, seed * 9.0)) * 0.34;
+		float coat = fract(v / 1.15 + ragged);
+		float reeds = value_noise(vec3(u * 9.0, v * 0.9, seed * 5.0)) * 0.6 + value_noise(vec3(u * 23.0, v * 1.8, 3.0)) * 0.4;
+		float weather = value_noise(q * 0.55 + seed * 13.0);
+		float fine = 1.0 - smoothstep(0.10, 0.34, m_px);
+		float broad = 1.0 - smoothstep(0.35, 1.0, m_px);
+		vec3 c = own * mix(vec3(0.62, 0.56, 0.46), vec3(1.16, 1.06, 0.88), weather);
+		c *= mix(1.0, mix(0.46, 1.42, reeds), fine);
+		c *= mix(1.0, 1.10 - 0.62 * smoothstep(0.72, 0.99, coat), broad);
+		bend = along * (reeds - 0.5) * 0.9 * fine + down * smoothstep(0.6, 1.0, coat) * 0.5 * broad;
+		return c;
+	}
+	// Tiles, or shingles where the roofing is wood: laid in overlapping courses, no two alike.
+	float fired = smoothstep(2.6, 3.6, own.r / max(own.g, 1e-4));
+	vec2 size = mix(vec2(0.42, 0.50), vec2(0.66, 0.82), fired);
+	float row = floor(v / size.y);
+	float slip = 0.22 * (hash11(row * 3.7 + seed) - 0.5);
+	// Shingles break joint; clay tiles run in ribs from ridge to eaves.
+	float across = u / size.x + 0.5 * mod(row, 2.0) * (1.0 - fired) + slip;
+	float id = hash11(floor(across) * 1.93 + row * 7.31 + seed * 31.0);
+	float lip = fract(v / size.y + 0.10 * (id - 0.5));
+	float side = abs(fract(across) - 0.5) * 2.0;
+	float shows = 1.0 - smoothstep(0.24, 0.62, m_px);
+	float tone = hash11(id * 91.0 + 0.3);
+	vec3 c = own * mix(0.70, 1.36, tone);
+	// Kiln and weather: some tiles burnt brown, some paled to straw, some lichened.
+	vec3 aged = mix(own * vec3(0.52, 0.72, 0.85), own * vec3(1.05, 1.75, 1.9) + vec3(0.02), step(0.52, id));
+	c = mix(c, aged, fired * 0.60 * smoothstep(0.66, 0.98, fract(id * 7.7)));
+	float stain = value_noise(q * 0.8 + seed * 7.0);
+	c *= mix(0.72, 1.14, stain);
+	float gap = max(smoothstep(0.70, 0.98, side) * 0.58, smoothstep(0.84, 0.97, lip) * 0.84);
+	gap = max(gap, 0.40 * (1.0 - smoothstep(0.0, 0.16, lip)));
+	c *= 1.0 - gap;
+	bend = (along * (fract(across) - 0.5) * 1.15 * fired + down * (lip - 0.35) * 0.45) * shows;
+	return mix(own * 0.80, c, shows);
+}
+
+vec3 wall_cover(int slot, vec3 own, vec3 q, vec3 n, float m_px, float seed, bool lived, float earthen, out vec3 bend) {
+	bend = vec3(0.0);
+	float shows = 1.0 - smoothstep(0.16, 0.55, m_px);
+	float patchy = value_noise(q * 0.9 + seed * 11.0);
+	float upright = 1.0 - smoothstep(0.35, 0.7, abs(n.y));
+	// Limewash over daub, laid on thick and uneven: the people's own colour under a warm white.
+	// In the dry countries the wall is the mud it was built of.
+	vec3 lime = mix(vec3(0.80, 0.580, 0.350), vec3(0.330, 0.215, 0.128), 0.80 * earthen) * mix(0.86, 1.10, fract(seed * 5.3)) * mix(0.80, 1.0, shows);
+	float light = clamp(dot(own, vec3(0.30, 0.59, 0.11)), 0.0, 0.8);
+	vec3 plaster = slot == 7 ? mix(own, lime * mix(0.86, 1.12, light / 0.6), 0.82) : lime;
+	plaster *= mix(vec3(0.76, 0.69, 0.60), vec3(1.14, 1.13, 1.10), smoothstep(0.22, 0.80, patchy));
+	float flake = value_noise(q * vec3(3.4, 2.1, 3.4) + seed * 3.0);
+	plaster *= mix(1.0, mix(0.80, 1.12, flake), shows);
+	// Bare daub where the coat has come away, and streaks below the eaves.
+	float bare = smoothstep(0.72, 0.84, flake * 0.55 + patchy * 0.45);
+	plaster = mix(plaster, vec3(0.300, 0.200, 0.115), 0.60 * bare);
+	plaster *= 1.0 - 0.16 * upright * shows * smoothstep(0.52, 0.85, value_noise(vec3(q.x * 2.6, q.y * 0.30, q.z * 2.6)));
+	// Splashed earth climbs the foot of the wall.
+	plaster *= mix(vec3(0.62, 0.52, 0.42), vec3(1.0), smoothstep(0.1, 1.9, q.y + 0.8 * patchy));
+	float stone_top = slot == 7 ? -1.0 : (lived ? 0.85 + 0.40 * (patchy - 0.5) : 99.0);
+	if (q.y > stone_top && upright > 0.5) return plaster;
+	vec2 r = rubble(q * vec3(1.75, 2.5, 1.75));
+	vec3 stone = mix(vec3(0.150, 0.124, 0.096), vec3(0.420, 0.352, 0.268), fract(r.y * 13.7));
+	stone = lived ? stone : mix(stone * 1.5, own, 0.55);
+	stone *= mix(0.85, 1.15, flake);
+	vec3 joint = vec3(0.070, 0.052, 0.034);
+	bend = (vec3(fract(r.y * 5.1), fract(r.y * 9.7), fract(r.y * 3.3)) - 0.5) * 0.7 * shows;
+	return mix(mix(stone, joint, 0.22), mix(stone, joint, 0.88 * r.x), shows);
 }
 
 void vertex() {
@@ -253,20 +288,7 @@ void vertex() {
 	int cell = int(round(v_cell));
 	// Land the core has put under fields or under many people is cleared of trees.
 	if (scale > 0.0 && (v_flags & CLEARABLE) != 0 && cell >= 0 && society_on > 0.0) {
-		float g_raw = texelFetch(data_g, texel(cell), 0).g;
-		float fields = g_raw < 0.755 ? g_raw / 0.75 : 0.0;
-		float herds = g_raw >= 0.755 ? clamp((g_raw - 0.76) / 0.24, 0.0, 1.0) : 0.0;
-		float population = culture_tex_on > 0.0 ? fetch_h(cell).b : 0.0;
-		if (fields > 0.004 || population > 0.62) {
-			float pockets = working_land(v_up);
-			if (v_seed < woodland_clearance(fields, population, pockets)) {
-				scale = 0.0;
-			}
-		}
-		// A few hedgerow trees stay on a field's margins; none stand in the crop.
-		if (scale > 0.0 && (fields > 0.0 || herds > 0.0) && fract(v_seed * 13.7) > 0.03 && in_painted_field(v_up, cell)) {
-			scale = 0.0;
-		}
+		if (tree_cleared(v_up, cell, v_seed)) scale = 0.0;
 	}
 	v_people = -1;
 	v_own_col = vec3(0.0);
@@ -431,7 +453,7 @@ void fragment() {
 		float width = v_wmark == 7 ? 0.035 : 0.13;
 		col = mix(col, weathering(v_wmark), 0.8 * (1.0 - smoothstep(width, width + 0.05, vein)));
 	}
-	bool crown = kind == 0 && (slot == 1 || slot == 2);
+	bool crown = (kind == 0 || ((kind == 1 || kind == 3) && mat == 0 && u_air_on > 0.5)) && (slot == 1 || slot == 2);
 	// Tree to tree: broadleaf crowns run from yellow-green to deep green by the tree's seed,
 	// evergreens only a little (they stay green).
 	if (crown) {
@@ -466,15 +488,8 @@ void fragment() {
 	// Leaves turn in autumn and thin in the lean season (broadleaf trees of the temperate biomes).
 	// Each tree turns red, orange or gold, and a few turn late or hold their green.
 	if ((v_flags & DECIDUOUS) != 0 && (slot == 1 || slot == 2)) {
-		float autumn = smoothstep(2.2, 2.8, society_season) * (1.0 - smoothstep(3.6, 3.95, society_season));
-		float pick = hash11(v_seed * 71.0 + 1.3);
-		float late = hash11(v_seed * 29.0 + 5.1);
-		vec3 gold = vec3(0.93, 0.68, 0.14);
-		vec3 orange = vec3(0.92, 0.40, 0.08);
-		vec3 red = vec3(0.78, 0.15, 0.09);
-		vec3 turned = pick < 0.34 ? red : (pick < 0.68 ? orange : gold);
-		turned *= (slot == 2 ? 1.12 : 0.94) * mix(0.9, 1.1, vary);
-		float amount = clamp(autumn * 1.4 - 0.4 * late, 0.0, 1.0) * (late > 0.92 ? 0.3 : 1.0);
+		float amount;
+		vec3 turned = autumn_leaf(society_season, v_seed, slot == 2, vary, amount);
 		col = mix(col, turned * turned, amount * 0.92);
 		col = mix(col, col * vec3(0.78, 0.72, 0.66), smoothstep(3.2, 3.6, society_season) * (1.0 - smoothstep(3.8, 3.98, society_season)));
 	}
@@ -486,9 +501,40 @@ void fragment() {
 		col *= mix(vec3(0.64, 0.79, 0.88), vec3(1.18, 1.04, 0.87), smoothstep(0.35, 0.94, v_shade));
 	}
 	bool built = kind == 1;
+	if (crown && built) col *= vec3(2.1, 1.9, 1.4);
 	bool roof = slot == 6 || (slot == 4 && built);
 	// Courses follow the roof pitch. Fade the seams before they alias at district scale.
-	if (built && roof && (mat == 0 || int(mprop.z) == 3)) {
+	// Seats, shrines and works stand among the houses and are built of the same things; ruins keep their own.
+	bool work = kind == 3 && (v_flags & RUIN) == 0;
+	if ((built || work) && u_air_on > 0.5 && mat == 0) {
+		if (slot == 8) col = vec3(0.165, 0.112, 0.068) * mix(0.9, 1.1, vary);       // the swept earth at the door
+		if (slot == 5 && built) col = mix(col, vec3(0.215, 0.138, 0.080) * mix(0.8, 1.2, vary), 0.62);   // weathered boards
+		if (slot == 15) col = mix(col, vec3(0.200, 0.120, 0.070), 0.45);
+	}
+	// The painted look builds its houses of something: tile, thatch, limewash and rubble.
+	bool faced = (mat == 24 && slot == 3) || (mat == 1 && slot == 8);   // terraces: dressed in field stone, whatever holds them up
+	bool crafted = u_air_on > 0.5 && (built || work) && ((faced && abs(v_model_n.y) < 0.5)
+		|| (built && slot == 3 && mat == 0) || (slot == 7 && mat == 0) || (roof && (mat == 0 || mat == 2 || int(mprop.z) == 3)));
+	vec3 lean = vec3(0.0);
+	if (crafted) {
+		vec3 qx = dFdx(model_pos);
+		vec3 qy = dFdy(model_pos);
+		vec3 face = cross(qx, qy);
+		face = dot(face, face) > 1e-16 ? normalize(face) : normalize(v_model_n);
+		face *= dot(face, v_model_n) < 0.0 ? -1.0 : 1.0;
+		float m_px = max(length(qx), length(qy));
+		if (roof) {
+			// Fired clay is a brown red, not paint.
+			float clay = smoothstep(2.6, 3.6, col.r / max(col.g, 1e-4));
+			vec3 own = mix(col, vec3(0.500, 0.165, 0.055) * mix(0.85, 1.15, vary), 0.72 * clay * float(slot == 6));
+			if (slot == 4) own = mix(col, vec3(0.150, 0.158, 0.165), 0.75);
+			col = roof_cover(own, model_pos, face, m_px, v_seed, lean);
+		} else {
+			if (faced) col = vec3(0.225, 0.185, 0.140) * mix(0.85, 1.15, vary);
+			col = wall_cover(slot, col, model_pos, face, m_px, v_seed, (v_flags & INHABITED) != 0 && !faced,
+				float(row == 5 || row == 6 || row == 10 || row == 12), lean);
+		}
+	} else if (built && roof && (mat == 0 || int(mprop.z) == 3)) {
 		float course = model_pos.y * 1.85;
 		float tile = model_pos.x * 1.4 + floor(course) * 0.5;
 		float detail = 1.0 - smoothstep(0.28, 0.85, fwidth(course));
@@ -505,8 +551,11 @@ void fragment() {
 	vec3 mp_dy = dFdy(model_pos);
 	float sd_on = detail_layer >= 0 ? sd_fade_model(max(length(mp_dx), length(mp_dy))) : 0.0;
 	float sd_rough = 0.85;
+	if (crafted && sd_on <= 0.001 && dot(lean, lean) > 0.0) {
+		NORMAL = normalize((VIEW_MATRIX * vec4(v_basis * normalize(normalize(v_model_n) + lean * 0.7), 0.0)).xyz);
+	}
 	if (sd_on > 0.001) {
-		vec3 n_model = normalize(v_model_n);
+		vec3 n_model = normalize(normalize(v_model_n) + lean * 0.7);
 		vec3 n_bent;
 		SurfaceDetail sd = model_detail(model_pos, mp_dx, mp_dy, n_model, detail_layer, n_bent);
 		col *= mix(vec3(1.0), sd.tint * mix(1.0, sd.ao, 0.6), sd_on);
@@ -566,8 +615,9 @@ void fragment() {
 	float sun_h = dot(v_up, sun);
 	float day = mix(1.0, smoothstep(-0.12, 0.16, sun_h), day_night);
 	float night = (1.0 - day) * day_night;
-	vec3 emit = col * v_shade * vec3(0.20, 0.22, 0.26) * day;  // skylight fill, so shaded sides aren't black
-	emit += col * night_level * 0.35 * night;
+	vec3 emit = col * v_shade * mix(vec3(0.20, 0.22, 0.26), vec3(0.60, 0.52, 0.44), u_air_on) * day;  // skylight fill, so shaded sides aren't black
+	if (crafted) emit += col * v_shade * vec3(0.46, 0.33, 0.20) * day;   // light thrown back up from the street and the walls opposite
+	emit += (col * night_level * 0.35 + air_moonlight(col, dot(nws, v_up)) * v_shade) * night;
 	if (crown) {
 		// Transmitted light softens the backs of the leaf clusters.
 		float backlight = 1.0 - smoothstep(-0.28, 0.52, dot(nws, sun));
@@ -577,8 +627,8 @@ void fragment() {
 		emit += col * vec3(1.0, 0.84, 0.58) * rim * smoothstep(-0.1, 0.5, dot(nws, sun)) * 0.45 * day;
 	}
 	if (built) {
-		if (slot == 6 && mat == 0) col *= vec3(0.78, 0.54, 0.32);
-		if (slot == 4 && mat == 0) col *= vec3(0.7, 0.79, 0.97);
+		if (slot == 6 && mat == 0 && !crafted) col *= mix(vec3(0.78, 0.54, 0.32), vec3(0.72, 0.60, 0.46), u_air_on);
+		if (slot == 4 && mat == 0 && !crafted) col *= mix(vec3(0.7, 0.79, 0.97), vec3(0.97, 0.92, 0.84), u_air_on);
 		bool lived = (v_flags & INHABITED) != 0;
 		bool glass = (mflags & 2) != 0;
 		if (lived && slot == 13) {
@@ -625,8 +675,25 @@ void fragment() {
 		emit += (slot == 15 ? vec3(1.2, 0.25, 0.052) : vec3(1.6, 0.88, 0.19)) *
 			(0.81 + 0.19 * sin(u_planet_time * 8.0 + v_seed * 6.0));
 	}
-	ROUGHNESS = mix(mat > 0 ? mprop.x : (slot == 12 ? 0.7 : 0.88), sd_rough, 0.5 * sd_on);
-	SPECULAR = mat > 0 ? mix(0.12, 0.6, 1.0 - mprop.x) : 0.12;
+	float rough_all = mix(mat > 0 ? mprop.x : (slot == 12 ? 0.7 : 0.88), sd_rough, 0.5 * sd_on);
+	float spec_all = mat > 0 ? mix(0.12, 0.6, 1.0 - mprop.x) : 0.12;
+	if (mat == 21 && u_air_on > 0.5 && dot(nws, v_up) > 0.97) {
+		// Glaze laid flat stands for water in the models (a paddy's terraces, a pool): it shows the sky.
+		vec3 v = -CAMERA_DIRECTION_WORLD;
+		vec3 mirror = air_reflected(air_dir(reflect(-v, v_up)), air_dir(sun), u_air_at, 1.0);
+		float graze = pow(1.0 - clamp(dot(v, v_up), 0.0, 1.0), 3.0);
+		float wavelet = value_noise(model_pos * vec3(1.6, 0.0, 1.6) + vec3(u_planet_time * 0.15));
+		ALBEDO = vec3(0.012, 0.030, 0.030);
+		emit = mirror * vec3(0.80, 0.95, 1.0) * (0.13 + 0.55 * graze) * (0.82 + 0.36 * wavelet) + vec3(0.006, 0.014, 0.012) * day;
+		rough_all = 0.16;
+		spec_all = 0.35;
+	}
+	ROUGHNESS = rough_all;
+	SPECULAR = spec_all;
 	METALLIC = mat > 0 ? mprop.y : 0.0;
-	EMISSION = emit;
+	// The planet itself stands between these and a sun that has set.
+	float up_yet = mix(1.0, smoothstep(-0.05, 0.03, sun_h), day_night * u_air_on);
+	ALBEDO *= up_yet;
+	SPECULAR *= up_yet;
+	EMISSION = emit * (1.0 - 0.35 * u_air_mood.y * u_air_on * day);   // a storm takes the light the streets throw back
 }

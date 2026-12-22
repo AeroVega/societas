@@ -723,7 +723,7 @@ static Vector3 choose_site(const core::Snapshot &s, const core::Group &g, const 
         double low = 1e30;
         for (int side : {33, 41})
             low = std::min(low, core::terrain_elevation_m(grid, s.elevation, *s.terrain_mask, s.config.seed,
-                radius, s.params.ocean_level_m, 12.0, to_core(d), side) - s.params.ocean_level_m);
+                radius, s.params.ocean_level_m, 12.0, to_core(d), side, s.lake_water.get()) - s.params.ocean_level_m);
         return low;
     };
     Vector3 best = origin;
@@ -801,6 +801,32 @@ static Vector3 choose_site(const core::Snapshot &s, const core::Group &g, const 
             const double span = dry.distance_to(center) * radius;
             if (span <= 0.0) continue;
             for (double setback : {0.12, 0.28, 0.55, 1.0, 2.0})
+                consider(dry.lerp(center, std::min(1.0, setback / span)).normalized(), setback);
+        }
+    }
+    // A lake's towns stand by its water too, on whichever shore of their cell has the best ground.
+    if (!g.above_flood() && s.lake_water && !s.lake_water->empty()) {
+        const core::GradientNoise noise = core::terrain_noise(s.config.seed);
+        auto shore_km = [&](const Vector3 &d) {
+            int ids[3];
+            double w[3];
+            const core::Vec3 at = to_core(d);
+            core::cell_weights(grid, at, ids, w);
+            return core::lake_shore(*s.lake_water, noise, at, ids, w).shore_km;
+        };
+        for (int e = grid.neighbor_begin(g.cell); e < grid.neighbor_end(g.cell); ++e) {
+            const int neighbour = grid.neighbor(e);
+            if (!core::lake_cell(s.lake_water.get(), neighbour)) continue;
+            Vector3 wet = to_godot(grid.center(neighbour));
+            Vector3 dry = center;
+            for (int i = 0; i < 16; ++i) {
+                const Vector3 mid = (wet + dry).normalized();
+                if (shore_km(mid) > 0.0) wet = mid;
+                else dry = mid;
+            }
+            const double span = dry.distance_to(center) * radius;
+            if (span <= 0.0) continue;
+            for (double setback : {0.22, 0.45, 0.9, 1.8})
                 consider(dry.lerp(center, std::min(1.0, setback / span)).normalized(), setback);
         }
     }

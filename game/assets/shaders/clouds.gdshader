@@ -14,6 +14,7 @@ render_mode unshaded, blend_mix, cull_back, depth_draw_never, shadows_disabled;
 #include "res://assets/shaders/globe_common.gdshaderinc"
 
 uniform sampler2D terrain_noise_tex : hint_default_white, filter_linear_mipmap, repeat_enable;
+uniform sampler3D cloud_volume : repeat_enable, filter_linear;
 uniform float shell = 1.016;       // radius of the shell (globe radii)
 uniform float opacity = 1.0;       // fades the shell out of the data overlays
 uniform float drift = 1.0;         // 0 holds the shapes still (reduced motion)
@@ -68,6 +69,23 @@ float cloud_fine_tex(vec3 p, vec3 tw) {
 	return r * 0.875;
 }
 
+// How much cloud stands at a place (its drifting twin `pb` mixed in by `w`), and how high it billows.
+// Weather systems come from the flat noise; the billows and their torn edges from the volume the
+// clouds near the ground are made of. An exact bound lets clear sky skip the billows.
+float cloud_at(vec3 pa, vec3 pb, float w, float cover, out float height) {
+	vec3 tw = cloud_tri_w(normalize(pa));
+	float edge = 0.76 - cover * 0.4;
+	float lo_e = edge - 0.1;
+	float hi_e = edge + 0.2;
+	height = mix(cloud_tex(pa * 7.0, tw), cloud_tex(pb * 7.0, tw), w) * 0.65;
+	if (height + 0.46 <= lo_e) return 0.0;
+	float billow = mix(textureLod(cloud_volume, pa * 3.1, 0.0).r, textureLod(cloud_volume, pb * 3.1, 0.0).r, w);
+	vec2 puff = mix(textureLod(cloud_volume, pa * 9.5 + 0.4, 0.0).rg, textureLod(cloud_volume, pb * 9.5 + 0.4, 0.0).rg, w);
+	float torn = mix(textureLod(cloud_volume, pa * 23.0, 0.0).g, textureLod(cloud_volume, pb * 23.0, 0.0).g, w);
+	height += billow * 0.24 + puff.r * 0.15;
+	return smoothstep(lo_e, hi_e, height + (puff.g - 0.5) * 0.09 + (torn - 0.5) * 0.06);
+}
+
 // Over (premultiplied): a layer of colour `c` and coverage `a` on top of `acc`.
 vec4 over(vec4 acc, vec3 c, float a) {
 	return vec4(acc.rgb * (1.0 - a) + c * a, acc.a + a * (1.0 - acc.a));
@@ -94,28 +112,23 @@ void fragment() {
 	// and solid cloud interiors skip finer noise taps cleanly.
 	float cover = clamp(v_cloud, 0.0, 1.0);
 	float density = 0.0;
+	float relief = 0.0;     // -1 the far side of a billow from the sun, 1 the side turned to it
+	float cast = 0.0;       // the shadow the cloud beside this place throws on the surface here
 	if (cloud_amount > 0.0) {
-		float edge = 0.76 - cover * 0.4;
-		float lo_e = edge - 0.1;
-		float hi_e = edge + 0.2;
-		float fine_hi = 0.13125 * near_detail + 0.03;
-		float fine_lo = 0.175 * near_detail + 0.03;
-		float base_n = mix(cloud_tex(pa * 7.0, tw), cloud_tex(pb * 7.0, tw), w) * 0.65;
-		if (base_n + 0.35 + fine_hi > lo_e) {
-			float mid_n = base_n + mix(cloud_tex(pa * 26.0 + vec3(3.1, 7.4, 1.9), tw),
-				cloud_tex(pb * 26.0 + vec3(3.1, 7.4, 1.9), tw), w) * 0.4;
-			if (mid_n - fine_lo >= hi_e) {
-				density = 1.0;
-			} else if (mid_n + fine_hi > lo_e) {
-				float fine = near_detail > 0.0 ? (mix(
-					cloud_fine_tex(pa * 140.0 + vec3(5.3, 1.1, 8.7), tw),
-					cloud_fine_tex(pb * 140.0 + vec3(5.3, 1.1, 8.7), tw), w) - 0.5) * 0.35 * near_detail : 0.0;
-				density = smoothstep(lo_e, hi_e, mid_n + fine + 0.06 * (cloud_fine_tex(pa * 90.0, tw) - 0.5));
-			}
+		float height;
+		density = cloud_at(pa, pb, w, cover, height);
+		vec3 toward = sun_dir - up * dot(up, sun_dir);
+		toward /= max(length(toward), 0.25);
+		float far = 1.0 - near_detail;
+		if (far > 0.0) {
+			float beside;
+			float shadow = cloud_at(pa + toward * 0.012, pb + toward * 0.012, w, cover, beside);
+			relief = clamp((height - beside) * 19.0, -1.0, 1.0) * far * day_night;
+			cast = shadow * (1.0 - density) * 0.55 * far * day_night * smoothstep(-0.02, 0.15, dot(up, sun_dir));
 		}
 	}
 
-	if (density <= 0.0 && steam <= 0.002 && ash <= 0.002 && haze <= 0.002) {
+	if (density <= 0.0 && cast <= 0.002 && steam <= 0.002 && ash <= 0.002 && haze <= 0.002) {
 		ALBEDO = vec3(0.0);
 		ALPHA = 0.0;
 	} else {
@@ -126,7 +139,7 @@ void fragment() {
 		vec3 lit_c = mix(vec3(0.012, 0.016, 0.03), light, day);
 		float limb = clamp(dot(NORMAL, VIEW), 0.0, 1.0);
 
-		vec4 acc = vec4(0.0);
+		vec4 acc = vec4(0.0, 0.0, 0.0, cast * cloud_amount * near_thin);
 		// Steam: low, quick wisps over warm seas.
 		if (steam > 0.002) {
 			float ns = mix(cloud_tex(pa * 48.0 + vec3(1.3), tw), cloud_tex(pb * 48.0 + vec3(4.1), tw), w);
@@ -137,6 +150,9 @@ void fragment() {
 		if (density > 0.0) {
 			// Thicker cloud is a little greyer underneath.
 			vec3 c = vec3(0.97, 0.98, 1.0) * mix(1.0, 0.82, smoothstep(0.6, 1.0, density) * cover) * lit_c;
+			// Billows are bright toward the sun and blue-grey behind.
+			vec3 shaded = mix(vec3(0.16, 0.19, 0.26), vec3(0.96, 0.92, 0.87), smoothstep(-0.80, 0.75, relief));
+			c *= mix(vec3(1.0), shaded, (1.0 - near_detail) * day_night);
 			// Under a paid rain the cloud is dark and heavy with rain.
 			c *= mix(1.0, 0.62, clamp(v_rain * 1.5, 0.0, 1.0));
 			float thin = mix(near_thin, 1.0, clamp(v_rain * 2.0, 0.0, 1.0));
