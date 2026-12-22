@@ -57,7 +57,6 @@ var _middle: CenterContainer
 var _right: HBoxContainer
 var _end_slot: HBoxContainer
 var _mode: Label
-var _choose_mode: Button         # a game from before the modes: choosing one is a thing to do
 var _mana: Label
 var _acumen: Label
 var _gen: Button
@@ -123,10 +122,6 @@ func _build_bar() -> void:
 	row.add_child(_left)
 	_mode = ShellTheme.label("Chronicles", ShellTheme.SECTION, ShellTheme.TEXT, ShellTheme.bold(), false)
 	_left.add_child(_mode)
-	_choose_mode = ShellTheme.button("Choose a mode", func(): main.name_dialog.open_mode_choice())
-	_choose_mode.size_flags_vertical = Control.SIZE_SHRINK_CENTER
-	_choose_mode.tooltip_text = "This game was saved before Sandbox and Chronicles and keeps its old rules until you choose."
-	_left.add_child(_choose_mode)
 	_mana = _purse("mana", ShellTheme.MANA)
 	_acumen = _purse("council", ShellTheme.ACUMEN)
 	_free = ShellTheme.label("Everything is free", ShellTheme.SMALL, ShellTheme.MUTED, null, false)
@@ -329,8 +324,7 @@ func reset() -> void:
 
 func _sync_bar(so: Dictionary) -> void:
 	var mode: int = main.play_mode()
-	_mode.text = ["Age of life", "Sandbox", "Chronicles", "Age of life"][clampi(mode, 0, 3)] if people else "Worldbuilding"
-	_choose_mode.visible = people and mode == main.MODE_CLASSIC
+	_mode.text = ["Age of life", "Sandbox", "Chronicles"][clampi(mode, 0, 2)] if people else "Worldbuilding"
 	var pays: bool = people and not main.free_play()
 	(_mana.get_parent() as Control).visible = pays
 	(_acumen.get_parent() as Control).visible = pays

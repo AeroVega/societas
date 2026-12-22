@@ -42,9 +42,6 @@ constexpr int kKinds = kWild + 1;
 constexpr bool is_food(int k) { return k == kGrain || k == kLivestock || k == kFish || k == kWild; }
 constexpr bool is_mineral(int k) { return k >= kCopper && k <= kSulfur; }
 const char *good_name(int k);
-// The goods a save's ledgers hold: all of them (version 39 on), all but wool
-// (versions 28 to 38), or neither the minerals nor wool (before 28).
-enum class GoodsLayout : uint8_t { All, NoWool, NoMinerals };
 
 // What people need of the non-food goods, a person a year (in "a person's
 // year" of the good: units).
@@ -138,7 +135,7 @@ struct GoodsLedger {
     std::array<double, economy::kKinds> asked{};  // what others asked of them (sent at their end)
     void clear();
     void save(ByteWriter &w) const;
-    bool load(ByteReader &r, economy::GoodsLayout layout = economy::GoodsLayout::All);
+    bool load(ByteReader &r);
 };
 
 // Presentation-facing supply-chain facts per season, maintained by the
@@ -170,7 +167,7 @@ struct TownFlow {
     uint8_t local_work_shift = 0;
     void clear_season();
     void save(ByteWriter &w) const;
-    bool load(ByteReader &r, economy::GoodsLayout layout = economy::GoodsLayout::All);
+    bool load(ByteReader &r);
 };
 
 // A village's economy (saved with the village).
@@ -190,7 +187,7 @@ struct GroupEconomy {
     uint32_t buys = 0;                // goods (bit per good) they leave to trade: an open route brings a good share of what they use
     TownFlow flow;
     void save(ByteWriter &w) const;
-    bool load(ByteReader &r, economy::GoodsLayout layout = economy::GoodsLayout::All);
+    bool load(ByteReader &r);
 };
 
 class HexGrid;

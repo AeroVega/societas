@@ -82,22 +82,27 @@ TEST_CASE("geology: a worked ridge, its trade and memory survive burial and reop
     CHECK(world.outcrop(site).sign == kCopper);
 }
 
-TEST_CASE("geology: save 28 reads old goods and keeps wild food separate") {
-    CHECK(Simulation::kSaveVersion >= 28);  // planetwide: 29 adds its own section after the goods
-    std::ifstream in("docs/sprints/peoples-you-can-tell-apart/peoples_apart_y1100.societas", std::ios::binary);
-    REQUIRE(in.good());
-    std::vector<uint8_t> bytes((std::istreambuf_iterator<char>(in)), {});
+TEST_CASE("geology: save round-trips goods and keeps wild food separate") {
+    WorldConfig cfg;
+    cfg.seed = 1;
+    cfg.grid_level = 4;
+    cfg.climate_level = 3;
+    cfg.use_presets = true;
     Simulation sim;
     std::string error;
-    REQUIRE_MESSAGE(sim.load(bytes.data(), bytes.size(), error), error);
-    CHECK(sim.society().finds.empty());
+    REQUIRE_MESSAGE(sim.create(cfg, error), error);
+    sim.apply(Command::of(CommandType::Commit));
+    sim.apply(Command::set_attention(0));
+    sim.apply(Command::set_speed(society::kLastSpeedIndex));
+    sim.apply(Command::set_paused(false));
+    for (int i = 0; i < 60; ++i) sim.step();
     REQUIRE(!sim.society().groups.empty());
     for (const Group &g : sim.society().groups) {
         CHECK(g.econ.stock[kCopper] == 0);
         CHECK(g.econ.stock[kWild] + g.econ.stock[kFish] + g.econ.stock[kLivestock] +
               g.econ.stock[kGrain] == doctest::Approx(g.stores));
     }
-    bytes = sim.save();
+    const auto bytes = sim.save();
     Simulation copy;
     REQUIRE_MESSAGE(copy.load(bytes.data(), bytes.size(), error), error);
     CHECK(copy.state_hash() == sim.state_hash());

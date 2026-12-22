@@ -1,5 +1,5 @@
 # The land the species knows across the whole globe, streamed close up on a
-# cube-sphere quadtree (levels 3..6, extending to 16 unless --legacy-surface) built by the core (SimCore.select_terrain_tiles /
+# cube-sphere quadtree (levels 3..16) built by the core (SimCore.select_terrain_tiles /
 # build_terrain_tile_arrays) with seeded detail that depends only on the place.
 # Terrain streams over all land and the sea beside it, known or not: the camera may come down
 # anywhere. What the people know decides only what stands on it (places, routes, voices, land
@@ -15,8 +15,8 @@ const BLEND_S := 3.2            # the film's last flight, down from orbit
 const CLOSE_IN := 0.16
 const CLOSE_OUT := 0.2
 const NEAR_TOP := 0.5
-const MAX_IN_FLIGHT := 4
-const MAX_INSTALLS_PER_FRAME := 2
+const MAX_IN_FLIGHT := 8
+const MAX_INSTALLS_PER_FRAME := 8
 const COVER_W := 384
 const COVER_H := 64
 
@@ -89,7 +89,6 @@ func setup(main_node: Node) -> void:
 	add_child(_terrain)
 	main.globe.add_surface_material(_material)
 	main.globe.add_surface_material(_interior_material)
-	main.globe._set_surface("world_surface", Game.world_surface)
 	_cover_img = Image.create_empty(COVER_W, COVER_H, false, Image.FORMAT_R8)
 	Game.settings_changed.connect(_on_settings_changed)
 
@@ -161,7 +160,7 @@ func set_society_season(season: float, year: int) -> void:
 func set_river_mask(mask: RiverMask) -> void:
 	# A GPU window recenter keeps its serial. A changed course invalidates
 	# the terrain generation before any of its old jobs can be published.
-	if Game.world_surface and mask.serial != _course_serial:
+	if mask.serial != _course_serial:
 		_course_serial = mask.serial
 		var chart: Image = main.sim.basin_map() if mask.has_global else null
 		main.globe._set_surface("basins_on", chart != null)
@@ -450,7 +449,7 @@ func _update_streaming(sync_all: bool) -> void:
 	_frame_tick += 1
 
 	_poll_tasks(sync_all)
-	_install_completed(100000 if sync_all else (8 if Game.world_surface else MAX_INSTALLS_PER_FRAME))
+	_install_completed(100000 if sync_all else MAX_INSTALLS_PER_FRAME)
 
 	var rig: CameraRig = main.rig
 	var cam: Camera3D = rig.camera if rig != null else null
@@ -480,7 +479,7 @@ func _update_streaming(sync_all: bool) -> void:
 			_cache[k]["last_used"] = _frame_tick
 			continue
 		if sync_all:
-			var res: Dictionary = main.sim.build_terrain_tile_arrays(f, l, tx, ty, _tile_side_cur, EXAGGERATION, Game.world_surface)
+			var res: Dictionary = main.sim.build_terrain_tile_arrays(f, l, tx, ty, _tile_side_cur, EXAGGERATION)
 			var job := {"key": k, "face": f, "level": l, "tx": tx, "ty": ty, "known_state": ks, "side": _tile_side_cur}
 			_cache[k] = _make_cache_entry(job, res)
 			tile_builds += 1
@@ -552,7 +551,7 @@ func _update_streaming(sync_all: bool) -> void:
 		if not blocked:
 			drawn_keys[anc] = true
 
-	if Game.world_surface and rig.dist < 0.065:
+	if rig.dist < 0.065:
 		var cut: Array = main.sim.surface_cut(PackedInt64Array(drawn_keys.keys()), PackedInt64Array(_cache.keys()), rig.target, rig.dist)
 		var wanted: PackedInt64Array = cut[1]
 		for k in wanted:
@@ -565,7 +564,7 @@ func _update_streaming(sync_all: bool) -> void:
 				var ty := key_ty(k)
 				var job := {"key": k, "face": f, "level": l, "tx": tx, "ty": ty, "known_state": 2, "side": _tile_side_cur}
 				if sync_all:
-					var res: Dictionary = main.sim.build_terrain_tile_arrays(f, l, tx, ty, _tile_side_cur, EXAGGERATION, Game.world_surface)
+					var res: Dictionary = main.sim.build_terrain_tile_arrays(f, l, tx, ty, _tile_side_cur, EXAGGERATION)
 					_cache[k] = _make_cache_entry(job, res)
 					tile_builds += 1
 					tiles_installed += 1
@@ -579,10 +578,9 @@ func _update_streaming(sync_all: bool) -> void:
 		for k in cut[0]:
 			drawn_keys[k] = true
 
-	_waiting = Game.world_surface and not missing.is_empty()
-	# The old two-install budget can leave completed jobs queued. Reserve
-	# their slots and keys until publication instead of building them again.
-	var capacity := (8 if Game.world_surface else MAX_IN_FLIGHT) - _completed.size()
+	_waiting = not missing.is_empty()
+	# Reserve completed jobs' slots and keys until publication instead of building them again.
+	var capacity := MAX_IN_FLIGHT - _completed.size()
 	if not sync_all and not missing.is_empty() and _in_flight.size() < capacity:
 		missing.sort_custom(func(a, b): return float(a["d2"]) < float(b["d2"]))
 		for m in missing:
@@ -604,10 +602,9 @@ func _update_streaming(sync_all: bool) -> void:
 			}
 			var sim_ref: SimCore = main.sim
 			var build_side := _tile_side_cur
-			var surface := Game.world_surface
 			job["task_id"] = WorkerThreadPool.add_task(func():
-				result_box[0] = sim_ref.build_terrain_tile_arrays(f, l, tx, ty, build_side, EXAGGERATION, surface)
-			, surface)
+				result_box[0] = sim_ref.build_terrain_tile_arrays(f, l, tx, ty, build_side, EXAGGERATION)
+			, true)
 			_in_flight[k] = job
 			tile_builds += 1
 
@@ -699,18 +696,16 @@ func _apply_drawn_list(draw_list: Array[Dictionary], sig: String) -> void:
 		next_entries.append(e)
 		vsum += int(e["vcount"])
 		if int(e["level"]) >= 6:
-			if Game.world_surface:
-				var part := k
-				var stamp := hash([k, smask])
-				while key_level(part) >= 6:
-					_ground_keys[part] = int(_ground_keys.get(part, 0)) ^ stamp
-					part = parent_key(part)
+			var part := k
+			var stamp := hash([k, smask])
+			while key_level(part) >= 6:
+				_ground_keys[part] = int(_ground_keys.get(part, 0)) ^ stamp
+				part = parent_key(part)
 			var shift := int(e["level"]) - 6
 			var root := Vector3i(int(e["face"]), int(e["tx"]) >> shift, int(e["ty"]) >> shift)
 			next_l6[root] = smask
 	for root: Vector3i in next_l6:
-		if Game.world_surface:
-			next_l6[root] = _ground_keys[tile_key(root.x, 6, root.y, root.z)]
+		next_l6[root] = _ground_keys[tile_key(root.x, 6, root.y, root.z)]
 		if prev_l6.get(root, -1) != next_l6[root]:
 			_upgraded_l6.append(root)
 
@@ -737,9 +732,7 @@ func ground_stamp(face: int, level: int, x: int, y: int) -> int:
 
 
 func _evict_lru(drawn_keys: Dictionary) -> void:
-	var cap := int(GraphicsQuality.value("tile_cache"))
-	if Game.world_surface:
-		cap += 512  # fine leaves and the ancestors needed while zooming back out
+	var cap := int(GraphicsQuality.value("tile_cache")) + 512  # fine leaves and the ancestors needed while zooming back out
 	if _cache.size() <= cap:
 		return
 	var victims: Array = []
@@ -748,7 +741,7 @@ func _evict_lru(drawn_keys: Dictionary) -> void:
 			continue
 		var e: Dictionary = _cache[k]
 		var lvl := int(e["level"])
-		if Game.world_surface and int(e["last_used"]) == _frame_tick:
+		if int(e["last_used"]) == _frame_tick:
 			continue
 		var score := int(e["last_used"]) + maxi(0, 6 - lvl) * 600
 		victims.append([score, int(k)])
@@ -787,7 +780,6 @@ func forget() -> void:
 	for r in _rain_nodes:
 		r.emitting = false
 		r.visible = false
-	main.sim.set_region_patch(Vector3.UP, 0.0, 0)
 
 
 func _exit_tree() -> void:
@@ -906,7 +898,7 @@ func _sync_view() -> void:
 	if want_terrain != _terrain_vis:
 		_terrain_vis = want_terrain
 		_terrain.visible = want_terrain
-		if Game.world_surface and not want_terrain:
+		if not want_terrain:
 			_poll_tasks(true)
 			_install_completed(_completed.size())
 			_waiting = false

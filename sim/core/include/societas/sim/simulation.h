@@ -325,15 +325,9 @@ public:
     uint64_t state_hash() const;
 
     // --- Save and load (3.3) -------------------------------------------------
-    // Version 6 (sprint 5) adds the era, the eons' history, the species and
-    // Part 2's society, and a text field in the command log. Version 7
-    // (sprint 6) adds the climate's normals and the society's people,
-    // weather, problems, record, triggers and attention. Version 8 (sprint 7)
-    // adds the peoples, their contacts, marks on the land, voices, myths and
-    // moved rivers. Older saves are refused with a message (backwards
-    // compatibility is not a priority, Connie, Dec 4, 2026); read_info still
-    // lists them.
-    static constexpr uint32_t kSaveVersion = 50;  // 50: Sandbox or Chronicles (the mode, the interventions followed, the generation's jump, the resource edits); 49: named town districts; 48: remaining projects and the settlement atlas; 47: witness commands and lasting works; 46: Acumen projects and census; 45: expanded Acumen catalogue, charters and cargo records; 44: challenge board; 43: peace council command; 42: glaciation choice; 41: geological acts, rift and migration; 40: refuge; 39: wool as its own good (each ledger's wool, each village's wool met) and sickness by contact (each group's years among keepers and years since each sickness last went round); 38: kinds bred for their land (each group's strains, the first of each); 37: fibre plants and herd sickness (each group's kinds in 16 bits, its sicknesses, the first of each); 36: living resources (wild ranges, first tamed, each group's crops and herds); 35: news that scales (per-kind overrides, rarity history, live feed); 34: powers that grow (mana income, new lands, springs, passes, plague and blight); 33: a ledger for a growing world (followed places and peoples); 32: capabilities you can see (the capabilities after the first five, roads, where each came first); 31: river crossings (the bridges peoples built); 30: towns and cities (each place's name, rank, roles and footprint); 29: planetwide (the known land beyond the opening's, looks for new land, voyages); 28: mineral finds and extended goods ledgers; 27: climate and cultural callings; 26: Acumen and Great People; 25: The Third Path; 24: the spare bowl; 23: Carry the Flame; 22: weather traces and steering; 21: promises (also reads 20); 20: ruins that remain (each mark keeps its cause, material, size, works, wear inputs and later layer); 19: restless ground (the plates, their crust and the plumes); 18: the hard world's film (what the film dwells on); 17: where the story begins (the start's choice, difficulty and rewards)
+    // Only the current save version is loaded; older saves are refused with a
+    // clear message (backwards compatibility is not kept during development).
+    static constexpr uint32_t kSaveVersion = 51;
     // `info` supplies the name and date; the time and summary come from the state.
     std::vector<uint8_t> save(const SaveInfo &info = SaveInfo{}) const;
     bool load(const uint8_t *data, size_t size, std::string &error);

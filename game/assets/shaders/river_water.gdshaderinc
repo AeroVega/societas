@@ -161,7 +161,7 @@ RiverSurface river_surface(vec2 km, float aa, float above_sea, float land, float
 // white. Saturated turquoise at the margins, deeper blue in the channel.
 RiverSurface river_surface(vec2 km, float aa, float above_sea, float land, float slope) {
 	RiverSurface river = dry_ground();
-	float belt = world_surface && aerial_detail ? 0.22 : 0.0;
+	float belt = aerial_detail ? 0.22 : 0.0;
 	ivec2 cell = ivec2(floor(km / river_cell_km)) - river_grid_origin;
 	if (any(lessThan(cell, ivec2(0))) || any(greaterThanEqual(cell, textureSize(river_grid, 0)))) {
 		return river;
@@ -295,12 +295,10 @@ RiverSurface river_surface(vec2 km, float aa, float above_sea, float land, float
 	foam = max(foam, thread * (kind == 4.0 ? 0.06 : 0.54) * fine_detail);
 	float edge = smoothstep(0.74, 0.97, bank) * smoothstep(0.34, 0.73, shoal);
 	foam = max(foam * interior, edge * 0.78);
-	if (world_surface) {
-		river.reflection = smoothstep(0.40, 0.98, bank + 0.21 * (n - 0.5) + 0.08 * wave_ripple);
-		float sand = smoothstep(0.65 + 0.19 * n, 1.0, bank);
-		water = mix(water * vec3(0.78, 0.86, 0.90), vec3(0.21, 0.30, 0.22), sand * 0.74);
-		foam *= mix(0.24, 0.89, fast) * (0.28 + 0.72 * n);
-	}
+	river.reflection = smoothstep(0.40, 0.98, bank + 0.21 * (n - 0.5) + 0.08 * wave_ripple);
+	float sand = smoothstep(0.65 + 0.19 * n, 1.0, bank);
+	water = mix(water * vec3(0.78, 0.86, 0.90), vec3(0.21, 0.30, 0.22), sand * 0.74);
+	foam *= mix(0.24, 0.89, fast) * (0.28 + 0.72 * n);
 	river.colour = mix(water * (1.0 + wave_ripple * 0.12 * ripple_detail), vec3(0.78, 0.92, 0.93), foam * mix(0.4, 1.0, ripple_detail));
 	return river;
 }

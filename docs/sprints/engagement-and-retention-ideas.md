@@ -4,22 +4,18 @@ Societas gives the player a reason to stay when there is something happening in 
 
 ## Already built
 
-- [Reading the World](reading-the-world.md): one local river gauge that improves through use.
-- [Voices That Stay](reports/voices-that-stay.md): a recurring chronicle voice tied to a place and role, without tracking an individual.
-
-This page does not assign more work to either sprint.
+- Local river gauge that improves through use.
+- Recurring chronicle voices tied to a place and role, without tracking an individual.
 
 ## Keep the two parts distinct
 
 Part 1 is worldbuilding. The eons film is the handoff: it can show how an earlier choice shaped the landscape and what the first people will face. Part 2 is the game that follows. It inherits the actual world and its consequences, without messages that tell the player what they changed or repeat the effect they intended. Let settlement, trade, and terrain show the result.
 
-Use [The Hard World's Film](the-hard-worlds-film.md) to test that handoff. This is not a separate sprint.
-
 ## Keep aspirations player-led
 
 Players can decide for themselves that they want to see a valley weather a drought or remain connected by river. Keep that freedom without a quest list, progress tracker, rewards, or a pass/fail screen. Revisit tooling only if play shows a clear need.
 
-**Superseded in part (Dec 13, 2026).** The playtest asked for challenges that always offer new ways to earn mana and Acumen. [Challenges and Callings](challenges-and-callings.md) builds a generated library with rewards. Player-written goals remain welcome alongside it.
+**Superseded in part (Dec 13, 2026).** The playtest asked for challenges that always offer new ways to earn mana and Acumen. The generated challenge library (`sim/core/src/sim/challenges.cpp`) provides offers with rewards. Player-written goals remain welcome alongside it.
 
 ## Explore local history playback
 
@@ -27,7 +23,7 @@ The player can only watch one part of the globe at a time. Let them select a pla
 
 Start with one landing and one recorded change over years or decades. For example, boats stop arriving and overland activity takes over, if the record supports both. Show gaps honestly. Use existing evidence first and assess storage before adding more history. Playback is read-only and returns the player to the live world as they left it. It is separate from the eons film and does not reopen the planet’s timeline.
 
-This is a follow-on idea to explore, not an expansion of [Voices That Stay](reports/voices-that-stay.md) or a new dispatch.
+This is a follow-on idea to explore, not an expansion of recurring chronicle voices.
 
 ## Park for later
 

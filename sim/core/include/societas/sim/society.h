@@ -187,9 +187,6 @@ double event_share(const WeatherEvent &e, double from_years, double to_years);
 constexpr double kEventRampSeconds = 5.0, kGroundRampSeconds = 8.0, kGroundLingerSeconds = 30.0;
 double event_shown(const WeatherEvent &e, double now_years, double speed_years_per_s = 1e9);
 double event_ground_shown(const WeatherEvent &e, double now_years, double speed_years_per_s = 1e9);
-// Sprint 5's helper, kept for the view: extra rain (mm over the whole rain) at
-// `at` from a rain centred on `center`.
-double rain_total_mm(const Vec3 &center, const Vec3 &at, double planet_radius_km);
 
 // --- Problems ---------------------------------------------------------------------
 
@@ -285,12 +282,8 @@ struct RecordEntry {
 // How often the game stops the player (sprint 6): never, on crises, on every
 // problem (the default: warnings and crises), or on every event.
 enum class Attention : int32_t { Never = 0, Crises = 1, Problems = 2, Everything = 3 };
-// A tagged event mask shares the existing save and command field with legacy presets.
-constexpr int32_t kAttentionMask = 1 << 16;
 constexpr int32_t kLastAttention = 3;
-constexpr bool valid_attention(int32_t value) {
-    return (value >= 0 && value <= kLastAttention) || (value >= kAttentionMask && value < 2 * kAttentionMask);
-}
+constexpr bool valid_attention(int32_t value) { return value >= 0 && value <= kLastAttention; }
 // What stopped (or slowed) time last.
 struct Interrupt {
     double years = -1.0;
@@ -762,7 +755,7 @@ struct Society {
     void survey_districts();
     void season_projects(SocietyWorld &world, double now, bool harvest, Species *species = nullptr);
     void save_projects(ByteWriter &w) const;
-    bool load_projects(ByteReader &r, int cells, bool before_people, uint32_t version);
+    bool load_projects(ByteReader &r, int cells, bool before_people);
     challenges::Board challenges;
     int32_t acumen = 0;
     // Sandbox and Chronicles (sim/modes.h, save version 50): how this world is
@@ -818,7 +811,7 @@ struct Society {
     void save_reach(ByteWriter &w) const;
     bool load_reach(ByteReader &r, int cells);
     void save_lives(ByteWriter &w) const;
-    bool load_lives(ByteReader &r, int cells, int calling_limit = options);
+    bool load_lives(ByteReader &r, int cells);
     // Towns and Cities (save version 30): each group's name, rank, roles and footprint, and the
     // names the player gave regions, volcanoes and faults.
     NameBook names;
@@ -826,7 +819,6 @@ struct Society {
     bool load_towns(ByteReader &r, int cells);
     void save_bridges(ByteWriter &w) const;
     bool load_bridges(ByteReader &r, int cells);
-    bool towns_quiet = false;  // not saved: a game from before the ranks works them out without a word
     SharedFire shared_fire;
     Flame flame;
     bool can_light(int id, bool pass) const;
@@ -1003,8 +995,8 @@ struct Society {
     bool load(ByteReader &r, int cells);
     // Game files put climate, plates and the command log between these two sections.
     void save_body(ByteWriter &w) const;
-    bool load_body(ByteReader &r, int cells, economy::GoodsLayout layout);
-    bool load_appendix(ByteReader &r, int cells, uint32_t version, bool before_people, std::string &error);
+    bool load_body(ByteReader &r, int cells);
+    bool load_appendix(ByteReader &r, int cells, bool before_people, std::string &error);
 };
 
 enum EarnedBit : uint32_t {

@@ -357,8 +357,6 @@ public:
     StartReading start_suggestion();
     std::vector<uint8_t> start_floor_map(int width, int height);
 
-    // Publishes a snapshot every N ticks while time runs (default 2: 15 Hz).
-    void set_publish_interval(int ticks) { publish_interval_.store(ticks < 1 ? 1 : ticks); }
     // Threads the simulation uses (the one worker pool, util/parallel.h, and
     // the snapshot's downscale). The sim keeps some hardware threads free for
     // rendering (technical design 4.2); the default is half of them.
@@ -428,9 +426,9 @@ private:
     } pace_;
     void measure_pace(bool time_runs);
 
+    static constexpr uint64_t kPublishInterval = 2;  // publish every N ticks while time runs (15 Hz)
     std::atomic<bool> running_{false};
     std::atomic<bool> busy_{false};
-    std::atomic<int> publish_interval_{2};
     std::atomic<int> worker_threads_{0};  // set from the pool's size in the constructor
     std::atomic<int> watched_cell_{-1};
     std::atomic<bool> force_publish_{false};

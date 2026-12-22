@@ -223,8 +223,7 @@ Dictionary SimCore::build_territory_meshes(const Vector3 &center, double radius_
         if (active_tiles_ && !active_tiles_->entries.empty()) {
             key = cache_key + vformat("|q:%llu", static_cast<unsigned long long>(active_tiles_->revision));
         } else {
-            key = cache_key + vformat("|%d|%.6f|%.6f|%.6f|%.3f", patch_side_, patch_center_.x, patch_center_.y,
-                                      patch_center_.z, patch_radius_km_);
+            key = cache_key + String("|globe");
         }
     }
 
@@ -619,8 +618,7 @@ Ref<ImageTexture> SimCore::sync_settlements_full(const Ref<MultiMesh> &mm, const
         if (active_tiles_ && !active_tiles_->entries.empty()) {
             full_key = place_key + vformat("|q:%llu", static_cast<unsigned long long>(active_tiles_->revision));
         } else {
-            full_key = place_key + vformat("|%d|%.6f|%.6f|%.6f|%.3f", patch_side_, patch_center_.x, patch_center_.y,
-                                           patch_center_.z, patch_radius_km_);
+            full_key = place_key + String("|globe");
         }
     }
 
@@ -1109,37 +1107,6 @@ int SimCore::land_people_at(const Vector3 &dir) const {
     return -1;
 }
 
-void SimCore::set_village_site(int group_id, const Vector3 &dir) {
-    std::lock_guard<std::mutex> lock(settle_mu_);
-    village_site_overrides_[group_id] = dir;
-    land_sites_cache_valid_ = false;
-    ++village_site_revision_;
-}
-
-void SimCore::set_village_sites_batch(const PackedInt32Array &ids, const PackedVector3Array &dirs) {
-    const int64_t n = std::min(ids.size(), dirs.size());
-    if (n <= 0) return;
-    const int32_t *ip = ids.ptr();
-    const Vector3 *dp = dirs.ptr();
-    std::lock_guard<std::mutex> lock(settle_mu_);
-    for (int64_t i = 0; i < n; ++i) {
-        if (dp[i] == Vector3())
-            { village_site_overrides_.erase(ip[i]); site_keys_.erase(ip[i]); }
-        else
-            village_site_overrides_[ip[i]] = dp[i];
-    }
-    land_sites_cache_valid_ = false;
-    ++village_site_revision_;
-}
-
-void SimCore::erase_village_site(int group_id) {
-    std::lock_guard<std::mutex> lock(settle_mu_);
-    village_site_overrides_.erase(group_id);
-    site_keys_.erase(group_id);
-    land_sites_cache_valid_ = false;
-    ++village_site_revision_;
-}
-
 void SimCore::clear_village_sites() {
     std::lock_guard<std::mutex> lock(settle_mu_);
     village_site_overrides_.clear();
@@ -1382,7 +1349,7 @@ Dictionary SimCore::places_diff(const String &geo_key, const Vector3 &focus, dou
     std::shared_ptr<const ActiveTerrainTiles> ground;
     {
         std::lock_guard<std::mutex> lock(patch_mutex_);
-        if (active_tiles_ && !active_tiles_->entries.empty() && active_tiles_->entries.front()->world_surface)
+        if (active_tiles_ && !active_tiles_->entries.empty())
             ground = active_tiles_;
     }
     const auto ground_key = [&](uint64_t &hash, const Vector3 &dir) {

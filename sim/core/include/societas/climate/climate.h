@@ -255,8 +255,7 @@ public:
 
     void hash(uint64_t &h) const;
     void save(ByteWriter &w) const;
-    // save_version 1 files lack the seasonal-swing fields; they start at zero.
-    bool load(ByteReader &r, uint32_t save_version);
+    bool load(ByteReader &r);
 
     // Annual-mean sunlight (W/m^2) and the amplitude of its yearly cycle, per
     // coarse cell, for the current orbit (cached; recomputed when it changes).

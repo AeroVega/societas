@@ -561,10 +561,7 @@ func sync(state: Dictionary) -> void:
 	var river_moves := int(state.society.get("river_moves_made", 0))
 	_land_tools_dirty = true
 	if not low_now:
-		if Game.world_surface:
-			_sync_rivers()
-		else:
-			_rivers_pending = true
+		_sync_rivers()
 		_sites_pending = true
 		_farms_pending = true
 		var so_r: Dictionary = state.get("society", {})
@@ -901,7 +898,6 @@ func _sync_rivers() -> void:
 	var exag := _exaggeration()
 	var place_key := "%.3f|%s" % [exag, sphere_key]
 	river_passage_key = hash([place_key, so.river_passage_key])
-	var surface := Game.world_surface
 	var paused_now: bool = main.state.get("paused", false)
 	var now_ms := Time.get_ticks_msec()
 	if sphere_key != _river_geometry_key:
@@ -925,7 +921,7 @@ func _sync_rivers() -> void:
 			_river_gpu_serial += 1
 			var pkm := _planet_km()
 			var built: Dictionary = main.sim.build_river_geometry(
-				river_geometry_serial, pkm, main.rig.target, GPU_RIVER_WINDOW_KM, surface)
+				river_geometry_serial, pkm, main.rig.target, GPU_RIVER_WINDOW_KM)
 			_has_river_segments = bool(built.get("has_segments", false))
 			var mask := RiverMask.new()
 			mask.serial = _mask_serial
@@ -950,7 +946,7 @@ func _sync_rivers() -> void:
 			_river_build_box = result_box
 			_river_build_task = WorkerThreadPool.add_task(func():
 				var r: Dictionary = sim_ref.get_rivers()
-				var built: Dictionary = sim_ref.build_river_geometry(req_geo_serial, pkm, cam_target, GPU_RIVER_WINDOW_KM, surface)
+				var built: Dictionary = sim_ref.build_river_geometry(req_geo_serial, pkm, cam_target, GPU_RIVER_WINDOW_KM)
 				var courses: Array = sim_ref.project_river_courses(
 					req_geo_serial, req_passage_key, known_center, known_radius, exag, lift)
 				var indices := {}
@@ -971,7 +967,7 @@ func _sync_rivers() -> void:
 	# The globe uses the sphere mask and its atlas. Projecting all the
 	# boat and highlight paths for each change in orbital relief blocks
 	# zooming. Resolve them once on entering the close band, even if paused.
-	if Game.world_surface and not main.region_view.low:
+	if not main.region_view.low:
 		_rivers_pending = true
 		_finish_river_gpu(false)
 		return
@@ -980,9 +976,6 @@ func _sync_rivers() -> void:
 		var lift := RIVER_LIFT_M * exag / (_planet_km() * 1000.0)
 		_courses = main.sim.project_river_courses(
 			river_geometry_serial, river_passage_key, known[0], known[1], exag, lift)
-	if not main.region_view.low:
-		_finish_river_gpu(false)
-		return
 	_update_river_window()
 	_river_reaches["populated"] = so.river_populated
 	var colour_key := str(so.river_colour_key)

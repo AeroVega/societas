@@ -6,8 +6,7 @@
 # a place, a region, a volcano or a fault, a Great Person (SimCore.rename).
 # Sandbox and Chronicles: naming them is also where the player chooses how to
 # go on (SimCore.choose_mode), once: first who they are and their name, then
-# the two ways to play, side by side. A game saved before the modes is offered
-# the same choice (open_mode_choice).
+# the two ways to play, side by side.
 class_name NameDialog
 extends Control
 
@@ -20,7 +19,6 @@ var _box: VBoxContainer
 var _edit: LineEdit
 var _on_rename := Callable()   # set while renaming: called with the new name
 var _mode := 0                 # the mode picked on the cards (0: none yet)
-var _mode_only := false        # choosing a mode for a game saved before the modes
 var _ok: Button
 var _foot: HBoxContainer
 var _name := ""                # kept from the first step to the second
@@ -28,7 +26,6 @@ var _naming := false           # the name field is on show
 
 const SANDBOX := 1
 const CHRONICLES := 2
-const CLASSIC := 3
 const MODES := {
 	SANDBOX: ["Sandbox", "The world is yours to change", ["Everything is free, and nothing has to be earned", "Raise ranges, sink basins, and give or take what villages hold",
 		"Time runs as fast as 30 years a second"]],
@@ -73,7 +70,6 @@ func _show() -> void:
 func open() -> void:
 	_on_rename = Callable()
 	_mode = 0
-	_mode_only = false
 	_name = ""
 	_who()
 	_show()
@@ -141,30 +137,6 @@ func _how() -> void:
 	_foot.add_child(_ok)
 
 
-# A game saved before Sandbox and Chronicles keeps its old rules until the player chooses.
-func open_mode_choice() -> void:
-	_on_rename = Callable()
-	_mode = 0
-	_mode_only = true
-	_begin("Choose how to go on")
-	_box.add_child(ShellPage.para("This game was saved before Sandbox and Chronicles. Until you choose, it keeps the rules it was made under."))
-	_box.add_child(ShellPage.small("Its history, Mana and Acumen stay as they are whichever you pick."))
-	_mode_cards()
-	if main.state.get("society", {}).get("classic_kept", false):
-		_foot.add_child(ShellTheme.button("Not now", _close))
-	else:
-		# Kept with the game: loading it again doesn't ask. The bar still offers the choice.
-		var keep := ShellTheme.button("Keep the old rules", func():
-			main.sim.choose_mode(CLASSIC)
-			_close())
-		keep.tooltip_text = "This game won't ask again when you load it. Choose a mode, in the bar at the top, offers it later."
-		_foot.add_child(keep)
-	_ok = ShellTheme.button("Choose one to go on", _confirm, "PrimaryButton")
-	_ok.disabled = true
-	_foot.add_child(_ok)
-	_show()
-
-
 # The two ways side by side: what each is, and what is different in it.
 func _mode_cards() -> void:
 	_box.add_child(_gap())
@@ -205,7 +177,6 @@ func _pick_mode(m: int) -> void:
 # name now, and `done` takes the new one.
 func open_rename(what: String, current: String, done: Callable) -> void:
 	_on_rename = done
-	_mode_only = false
 	_begin("Rename")
 	_box.add_child(ShellPage.para(what))
 	_name_field(current)
@@ -230,10 +201,6 @@ func _confirm() -> void:
 		if _naming:
 			_how()
 		return
-	if _mode_only:
-		main.sim.choose_mode(_mode)
-		_close()
-		return
 	# The moment before the choice, kept so the world can be played the other way too.
 	main.save_emergence()
 	main.sim.name_species(_name)
@@ -245,14 +212,13 @@ func _confirm() -> void:
 
 func _close() -> void:
 	_on_rename = Callable()
-	_mode_only = false
 	is_open = false
 	UiMotion.conceal(_panel, Vector2(0.5, 0.5), true, func(): visible = false)
 
 
 # The cancel key closes a rename (the species must be named), before the name field takes it.
 func _input(event: InputEvent) -> void:
-	if is_open and (_on_rename.is_valid() or _mode_only) and Controls.pressed(event, "cancel"):
+	if is_open and _on_rename.is_valid() and Controls.pressed(event, "cancel"):
 		_close()
 		get_viewport().set_input_as_handled()
 

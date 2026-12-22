@@ -45,17 +45,6 @@ void reopen(const std::vector<uint8_t> &bytes, Simulation &into) {
     REQUIRE(into.load(bytes.data(), bytes.size(), error));
 }
 
-// A save as version 49 wrote it: the same bytes without the modes' section.
-std::vector<uint8_t> as_version_49(const Simulation &sim) {
-    std::vector<uint8_t> bytes = sim.save();
-    ByteWriter play;
-    sim.society().save_play(play);
-    bytes.resize(bytes.size() - play.bytes().size());
-    const uint32_t v = 49;
-    std::memcpy(bytes.data() + 8, &v, sizeof v);
-    return bytes;
-}
-
 // The largest village, and its cell's centre.
 const Group &biggest(const Simulation &sim) {
     const auto &gs = sim.society().groups;
@@ -86,7 +75,7 @@ TEST_CASE("modes: both branches from the same emergence save keep their own rule
         CHECK(ch.play_mode() == PlayMode::Chronicles);
         Simulation c;
         reopen(emergence, c);
-        c.apply(Command::choose_mode(static_cast<int32_t>(PlayMode::Classic)));  // not a choice to make
+        c.apply(Command::choose_mode(3));  // invalid mode
         c.apply(Command::choose_mode(99));
         CHECK(c.play_mode() == PlayMode::Unchosen);
     }
@@ -195,59 +184,6 @@ TEST_CASE("modes: both branches from the same emergence save keep their own rule
         run_years(sb2, 2.0);
         CHECK(sb2.state_hash() == sb.state_hash());
     }
-}
-
-TEST_CASE("modes: a game saved before the modes keeps its rules and its progress until the player chooses") {
-    Simulation sim;
-    committed(sim);
-    sim.apply(Command::name_species("Tavi"));
-    run_years(sim, 3.0);
-    mut(sim).mana = 37.0;
-    mut(sim).acumen = 3;
-    sim.apply(Command::set_speed(society::kLastSpeedIndex));
-    Simulation old;
-    reopen(as_version_49(sim), old);
-    CHECK(old.play_mode() == PlayMode::Classic);
-    CHECK(old.society().mana == 37.0);
-    CHECK(old.society().acumen == 3);
-    CHECK(old.society().rules().pays);
-    CHECK_FALSE(old.society().rules().earned_jump);
-    CHECK(old.speed_index() == society::kLastSpeedIndex);  // its speed is kept
-    CHECK(old.society().record.size() == sim.society().record.size());
-    // The player may keep the old rules: the game says so in its save, and asks no more on load.
-    CHECK_FALSE(old.society().play.classic_kept);
-    old.apply(Command::choose_mode(static_cast<int32_t>(PlayMode::Classic)));
-    CHECK(old.play_mode() == PlayMode::Classic);
-    CHECK(old.society().play.classic_kept);
-    const size_t log = old.command_log().size();
-    old.apply(Command::choose_mode(static_cast<int32_t>(PlayMode::Classic)));  // once is enough
-    CHECK(old.command_log().size() == log);
-    {
-        Simulation again;
-        reopen(old.save(), again);
-        CHECK(again.society().play.classic_kept);
-        CHECK(again.play_mode() == PlayMode::Classic);
-    }
-    // A new game can't take the old rules.
-    {
-        Simulation fresh;
-        committed(fresh);
-        fresh.apply(Command::name_species("Tavi"));
-        fresh.apply(Command::choose_mode(static_cast<int32_t>(PlayMode::Classic)));
-        CHECK(fresh.play_mode() == PlayMode::Unchosen);
-    }
-    // Choosing later works, once.
-    old.apply(Command::choose_mode(static_cast<int32_t>(PlayMode::Chronicles)));
-    CHECK(old.play_mode() == PlayMode::Chronicles);
-    CHECK(old.speed_index() == modes::kChroniclesTopSpeed);
-    CHECK(old.society().mana == 37.0);
-
-    // An old save from before the people were named chooses with the name.
-    Simulation unnamed;
-    committed(unnamed);
-    Simulation old_unnamed;
-    reopen(as_version_49(unnamed), old_unnamed);
-    CHECK(old_unnamed.play_mode() == PlayMode::Unchosen);
 }
 
 TEST_CASE("resources: goods are edited only in Sandbox; sources in both, Chronicles pays Mana") {

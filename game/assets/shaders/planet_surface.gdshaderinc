@@ -1,5 +1,4 @@
 // The same drainage and elevation hierarchy on the orbital and streamed meshes.
-uniform bool world_surface = false;
 uniform bool basins_on = false;
 uniform sampler2D basins : filter_linear_mipmap, repeat_enable;
 
@@ -1088,24 +1087,18 @@ void apply_lake_surface(
 		inout float spec) {
 	if (land <= 0.001 || lake.a <= 0.02) return;
 
-	// Zoom-out culling: tiny lakes fade out smoothly from far orbit so continents
-	// never look speckled with noisy dots; Great Lakes and Inland Seas stay crisp.
-	float far_vis = mix(1.0, smoothstep(3.55, 4.25, lake.b), smoothstep(0.32, 0.88, u_zoom_blend));
-	float calm = 1.0;
-	if (world_surface) {   // a lake keeps its colour until it is only a few pixels across
-		float pixel_km = max(length(fwidth(up)) * radius_m * 0.001, 1e-6);
-		calm = mix(1.0, 0.10, smoothstep(0.03, 0.35, pixel_km));   // from high up its waves are a sheen, not facets
-		far_vis = smoothstep(2.0, 5.0, pow(10.0, 0.5 * lake.b) / pixel_km);
-	}
+	// A lake keeps its colour until it is only a few pixels across.
+	float pixel_km = max(length(fwidth(up)) * radius_m * 0.001, 1e-6);
+	float calm = mix(1.0, 0.10, smoothstep(0.03, 0.35, pixel_km));   // from high up its waves are a sheen, not facets
+	float far_vis = smoothstep(2.0, 5.0, pow(10.0, 0.5 * lake.b) / pixel_km);
 	if (far_vis <= 0.005) return;
 
 	// Dry salt pan / alkali playa (presence ~ 0.25).
 	if (lake.a < 0.5) {
-		if (world_surface) far_vis *= 1.0 - 0.72 * u_zoom_blend;
+		far_vis *= 1.0 - 0.72 * u_zoom_blend;
 		vec3 tw = triplanar_weights(up);
 		float grain = sample_triplanar_scalar(terrain_noise_tex, up, tw, mix(180.0, 28.0, u_zoom_blend));
-		vec3 alkali = mix(vec3(0.68, 0.67, 0.62), vec3(0.84, 0.82, 0.76), smoothstep(0.25, 0.78, grain));
-		if (world_surface) alkali *= vec3(0.62, 0.60, 0.58);
+		vec3 alkali = mix(vec3(0.68, 0.67, 0.62), vec3(0.84, 0.82, 0.76), smoothstep(0.25, 0.78, grain)) * vec3(0.62, 0.60, 0.58);
 		float pan_cov = smoothstep(-2.0, 2.0, shore_km) * land * far_vis * (1.0 - smoothstep(0.35, 0.85, ice));
 		col = mix(col, alkali, pan_cov * 0.85);
 		rough = mix(rough, 0.78, pan_cov * 0.7);
@@ -1131,20 +1124,13 @@ void apply_lake_surface(
 	float dpos = max(min(depth_m, 60.0 * shore_km), 0.0);
 	float lake_ice = clamp(ice, 0.0, 1.0);
 
-	// Beer-Lambert depth tint matching ocean value range: deep blue-green for fresh
-	// lakes, mineral turquoise-teal for salty lakes & inland seas.
+	// Beer-Lambert depth tint: a lake is as dark as its depth, and the sky does the rest.
 	float shallow_w = exp(-dpos / 55.0);
 	float deep_w = exp(-dpos / 240.0);
-	vec3 fresh_shallow = vec3(0.055, 0.25, 0.30);
-	vec3 fresh_deep = vec3(0.012, 0.085, 0.19);
-	vec3 salt_shallow = vec3(0.10, 0.34, 0.36);
-	vec3 salt_deep = vec3(0.020, 0.14, 0.24);
-	if (world_surface) {   // a lake is as dark as its depth, and the sky does the rest
-		fresh_shallow = vec3(0.016, 0.062, 0.074);
-		fresh_deep = vec3(0.006, 0.024, 0.042);
-		salt_shallow = vec3(0.030, 0.118, 0.120);
-		salt_deep = vec3(0.008, 0.048, 0.068);
-	}
+	vec3 fresh_shallow = vec3(0.016, 0.062, 0.074);
+	vec3 fresh_deep = vec3(0.006, 0.024, 0.042);
+	vec3 salt_shallow = vec3(0.030, 0.118, 0.120);
+	vec3 salt_deep = vec3(0.008, 0.048, 0.068);
 	vec3 c_shallow = mix(fresh_shallow, salt_shallow, sal);
 	vec3 c_deep = mix(fresh_deep, salt_deep, sal);
 	vec3 wcol = mix(c_deep, c_shallow, shallow_w * 0.78 + 0.22 * deep_w);
@@ -1286,10 +1272,8 @@ void apply_planet_directional_light(
 	// Direct shadowed grazing relief + subtle sky-scatter fill in shadow troughs.
 	float direct_diff = ndotl * atten;
 	float sky_bounce = 0.075 * smoothstep(-0.22, 0.55, dot(normal_vs, light_vs)) * (0.45 + 0.55 * atten);
-	if (world_surface) {
-		// Cool skylight separates overlapping slopes even in the sun's shadow.
-		diffuse_out += sun_irrad * vec3(0.070, 0.103, 0.152) * (1.0 - ndotl * 0.8) * term * pbr_mode;
-	}
+	// Cool skylight separates overlapping slopes even in the sun's shadow.
+	diffuse_out += sun_irrad * vec3(0.070, 0.103, 0.152) * (1.0 - ndotl * 0.8) * term * pbr_mode;
 	diffuse_out += sun_irrad * (direct_diff + sky_bounce) * term * pbr_mode;
 
 	// GGX microfacet specular (crisp solar glint across water ripples & ice/ridge sheen).

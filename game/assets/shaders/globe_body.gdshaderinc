@@ -107,15 +107,12 @@ void fragment() {
 			v_current, vec2(v_wind_u, v_wind_v), v_air, v_life, v_society, vec2(0.0), 0.0,
 			0.0, ground_mix_far(v_ground, ground_on), 0.0, -1
 		);
-		col = surf.albedo;
-		if (world_surface) {
-			col = regional_colour(col, up, macro_nw, land, above, ice, length(VERTEX) * radius_m * 0.001);
-		}
+		col = regional_colour(surf.albedo, up, macro_nw, land, above, ice, length(VERTEX) * radius_m * 0.001);
 		final_nw = surf.normal_ws;
 		rough = surf.roughness;
 		spec = surf.specular;
 		ao = surf.ao;
-		if (world_surface) orbit_look(up, macro_nw, land, above, ice, length(VERTEX) * radius_m * 0.001, col, final_nw, rough, spec);
+		orbit_look(up, macro_nw, land, above, ice, length(VERTEX) * radius_m * 0.001, col, final_nw, rough, spec);
 
 		// Lakes, inland seas, and dry salt pans: their edge runs half way between a wet cell and a dry one.
 		if (lake_on > 0.0) {

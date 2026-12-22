@@ -223,11 +223,6 @@ struct RiverMaskMirror {
 
     bool is_empty() const { return segments.empty(); }
 
-    void rebuild(int64_t new_serial, const godot::Vector3 &centre, double new_planet_km,
-                 const godot::PackedFloat32Array &seg_floats, const godot::PackedVector3Array &style_vec);
-    void rebuild_global(int64_t new_serial, double new_planet_km, const godot::PackedVector3Array &seg_a,
-                        const godot::PackedVector3Array &seg_b, const godot::PackedFloat32Array &seg_half,
-                        const godot::PackedInt32Array &seg_reach);
     void rebuild_global_vecs(int64_t new_serial, double new_planet_km, const std::vector<godot::Vector3> &seg_a,
                              const std::vector<godot::Vector3> &seg_b, const std::vector<godot::Vector2> &seg_half,
                              const std::vector<int32_t> &seg_reach);

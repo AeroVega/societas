@@ -260,7 +260,7 @@ void Society::save_lives(ByteWriter &w) const {
     }
 }
 
-bool Society::load_lives(ByteReader &r, int cells, int calling_limit) {
+bool Society::load_lives(ByteReader &r, int cells) {
     uint32_t count;
     if (!r.get(acumen) || acumen < 0 || acumen > 100000000 || !r.get(count) || count > max_lives) return false;
     lives.clear();
@@ -268,7 +268,7 @@ bool Society::load_lives(ByteReader &r, int cells, int calling_limit) {
         GreatPerson v{};
         if (!r.get(v.group) || v.group < 0 || v.group >= next_group ||
             !r.get(v.cell) || v.cell < 0 || v.cell >= cells ||
-            !r.get(v.calling) || v.calling < 0 || v.calling >= calling_limit || !is_birth(v.calling) ||
+            !r.get(v.calling) || v.calling < 0 || v.calling >= options || !is_birth(v.calling) ||
             !r.get(v.born) || v.born < 0 || v.born > season || (i && v.born < lives.back().born) ||
             !r.get_string(v.place, 4096) || !r.get(v.taught) || v.taught < 0 ||
             v.taught > 3 * std::max(cells, 0)) return false;

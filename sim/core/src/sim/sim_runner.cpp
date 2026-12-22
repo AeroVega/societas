@@ -1518,9 +1518,8 @@ void SimRunner::loop() {
                 if (was_running && !time_runs) changed = true;
             }
         }
-        const int interval = publish_interval_.load();
         if (force_publish_.exchange(false)) changed = true;
-        if (changed || (time_runs && tick % static_cast<uint64_t>(interval) == 0)) {
+        if (changed || (time_runs && tick % kPublishInterval == 0)) {
             publish(tick_ms);
         }
         next += period;

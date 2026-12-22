@@ -201,7 +201,7 @@ void fragment() {
 		}
 		float view_dist = length(VERTEX);
 		float cam_d_km = view_dist * radius_m * 0.001;
-		float valley = world_surface && aerial_detail ? 1.0 - smoothstep(38.0, 105.0, cam_d_km) : 0.0;
+		float valley = aerial_detail ? 1.0 - smoothstep(38.0, 105.0, cam_d_km) : 0.0;
 		natural_haze = valley;
 		aerial_blend = smoothstep(0.18, 0.94, cam_d_km) * valley;
 		// The terrain's own forest and stones take over past the instanced
@@ -210,12 +210,9 @@ void fragment() {
 		if (society_on > 0.0 && (v_society.g > 0.004 || v_pop_density > 0.62)) parcels = working_land(up);
 		vec4 worked = v_society;
 		float grade = length(cross(macro_nw, up));
-		float grow = 1.0;
-		if (world_surface) {
-			grow = 1.0 - smoothstep(0.055, 0.19, grade);
-			grow *= 1.0 - smoothstep(0.34, 0.83, v_society.a) * 0.6;
-			grow *= 1.0 - smoothstep(0.20, 0.77, river.bank);
-		}
+		float grow = 1.0 - smoothstep(0.055, 0.19, grade);
+		grow *= 1.0 - smoothstep(0.34, 0.83, v_society.a) * 0.6;
+		grow *= 1.0 - smoothstep(0.20, 0.77, river.bank);
 		worked.g *= parcels * known_detail * grow;
 		float canopy_left = 1.0 - woodland_clearance(v_society.g, v_pop_density, parcels);
 		vec2 forest = vec2(smoothstep(0.06, 0.88, v_tree_density) * canopy_left,
@@ -232,8 +229,7 @@ void fragment() {
 #endif
 		// Close in the land is painted (land_paint.gdshaderinc); the planet's own surface takes over with
 		// distance. Where the painter covers the whole pixel the planet's surface is never worked out.
-		float painted = 0.0;
-		if (world_surface) painted = 1.0 - smoothstep(420.0, 1300.0, cam_d_km);
+		float painted = 1.0 - smoothstep(420.0, 1300.0, cam_d_km);
 		vec2 ground_m = vec2(v_misc.w, v_normal.w);
 		vec2 gm_dx = dFdx(ground_m);
 		vec2 gm_dy = dFdy(ground_m);
@@ -326,7 +322,7 @@ void fragment() {
 			col = mix(col, fields, show * grow);
 		}
 		float track_wear = 0.0;
-		if (world_surface && approach_count > 1 && cam_d_km < 10.0 && known_detail > 0.0) {
+		if (approach_count > 1 && cam_d_km < 10.0 && known_detail > 0.0) {
 			float d = distance_to_track(up);
 			float aa = max(0.5, pixel_km * 1000.0);
 			float brush = texture(terrain_noise_tex, v_river_km * 24.0).g;
@@ -339,12 +335,12 @@ void fragment() {
 		// Wrapped at 4096 m by the terrain builder. Derive the footprint
 		// before branching so both banks and water have valid mip levels.
 		if (river.coverage > 0.0) {
-			float chart = world_surface ? smoothstep(240.0, 980.0, cam_d_km) : 0.0;
+			float chart = smoothstep(240.0, 980.0, cam_d_km);
 			vec3 water = river.colour;
 			vec3 water_n = up;
 			float exposed = 0.0;
 			float facets = 0.0;
-			if (world_surface) {
+			{
 				// Cooler reflected sky and a quieter band of shallow water.
 				float shallows = smoothstep(0.18, 0.38, water.g);
 				water = mix(water, vec3(0.023, 0.117, 0.132), 0.26 + 0.35 * shallows);
@@ -418,7 +414,7 @@ void fragment() {
 			}
 			// At metre scale the sun cascades can lose the narrow deck.
 			// Project its actual span onto the channel under the current sun.
-			if (world_surface && bridge_deck.w > 0.0 && cam_d_km < 3.0) {
+			if (bridge_deck.w > 0.0 && cam_d_km < 3.0) {
 				vec3 sun = sun_dir - up * dot(up, sun_dir);
 				vec3 v = (up - bridge_start) * radius_m + sun * bridge_deck.w / max(dot(up, sun_dir), 0.17);
 				vec3 ab = bridge_deck.xyz * radius_m;
@@ -431,8 +427,8 @@ void fragment() {
 			float wet = river.coverage * river.wet * (1.0 - exposed);
 			final_nw = normalize(mix(final_nw, water_n, wet * (0.9 + 0.1 * valley)));
 			float mirror = valley * (1.0 - smoothstep(0.65, 1.25, cam_d_km));
-			rough = mix(rough, world_surface ? mix(0.42, 0.11, mirror) : 0.60, wet);
-			spec = mix(spec, world_surface ? 0.082 : 0.24, wet);
+			rough = mix(rough, mix(0.42, 0.11, mirror), wet);
+			spec = mix(spec, 0.082, wet);
 		}
 
 		// Close-range surface detail (surface_detail.gdshaderinc): grass blades, clods, pebbles, cracked
@@ -449,7 +445,7 @@ void fragment() {
 			float under_trees = clamp(forest.x * 1.3, 0.0, 1.0);
 			float kinds = dot(gm.k0 + gm.k1 + gm.k2, vec4(1.0));
 			float rock_kind = gm.k1.x + gm.k1.y + gm.k1.z + gm.k1.w;
-			float steep = max(cover.z, world_surface ? smoothstep(0.14, 0.48, grade) : 0.0);
+			float steep = max(cover.z, smoothstep(0.14, 0.48, grade));
 			float tilled = clamp(worked.g * 1.5, 0.0, 1.0);
 			float bare_bank = river.bank * open_ground;  // grass on a bank keeps its own texture
 			vec4 w0 = vec4(
@@ -477,10 +473,8 @@ void fragment() {
 		}
 #endif
 
-		if (world_surface) {
-			col = regional_colour(col, up, macro_nw, land, above, ice, cam_d_km);
-			orbit_look(up, macro_nw, land, above, ice, cam_d_km, col, final_nw, rough, spec);
-		}
+		col = regional_colour(col, up, macro_nw, land, above, ice, cam_d_km);
+		orbit_look(up, macro_nw, land, above, ice, cam_d_km, col, final_nw, rough, spec);
 		// Lakes, inland seas, and dry salt pans, where the terrain builder set their edges. Laid over
 		// every ground layer above, so none of them shows through standing water; the veil and aerial
 		// perspective below still apply.
@@ -513,16 +507,18 @@ void fragment() {
 				spec = look.spec;
 			}
 		}
-		if (world_surface) {
+		if (u_air_on < 0.999) {
 			float veil = (1.0 - u_air_on) * (1.0 - exp(-cam_d_km / 22.0)) * (1.0 - smoothstep(0.003, 0.055, view_dist));
-			float forward = pow(max(0.0, dot(-view_ws, sun_dir)), 6.0);
-			vec3 air = mix(vec3(0.058, 0.095, 0.142), vec3(0.046, 0.069, 0.097)
-				+ vec3(0.24, 0.156, 0.082) * forward, aerial_blend);
-			emit += air * veil * smoothstep(0.02, 0.46, dot(up, sun_dir)) * pbr_mode;
-			col *= 1.0 - veil * 0.24;
+			if (veil > 0.001) {
+				float forward = pow(max(0.0, dot(-view_ws, sun_dir)), 6.0);
+				vec3 air = mix(vec3(0.058, 0.095, 0.142), vec3(0.046, 0.069, 0.097)
+					+ vec3(0.24, 0.156, 0.082) * forward, aerial_blend);
+				emit += air * veil * smoothstep(0.02, 0.46, dot(up, sun_dir)) * pbr_mode;
+				col *= 1.0 - veil * 0.24;
+			}
 		}
 		// Subtle atmospheric aerial perspective on distant horizons in close-up view.
-		float aerial = smoothstep(0.055, 0.34, view_dist) * (1.0 - u_zoom_blend) * (1.0 - u_air_on) * (world_surface ? 0.35 : 1.0);
+		float aerial = smoothstep(0.055, 0.34, view_dist) * (1.0 - u_zoom_blend) * (1.0 - u_air_on) * 0.35;
 		if (aerial > 0.001) {
 			vec3 sky_haze = sample_ocean_sky(normalize(-view_ws + up * 0.25), up, sun_dir, v_air.x, v_air.y);
 			col = mix(col, sky_haze, aerial * 0.28);

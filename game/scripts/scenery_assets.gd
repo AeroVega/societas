@@ -10,9 +10,9 @@ extends RefCounted
 const KM_PER_M := 0.001
 
 const FAMILIES := {
-	"tree_copse": "trees", "tree_conifer": "trees", "tree_broadleaf": "trees", "tree_palm": "trees", "tree_scrub": "trees",
+	"tree_copse": "foliage", "tree_conifer": "foliage", "tree_broadleaf": "foliage", "tree_palm": "foliage", "tree_scrub": "foliage",
 	# A Wider World: more species for the biomes' tree mixes (scenery_view.gd PLANTS).
-	"tree_birch": "trees", "tree_willow": "trees", "tree_cypress": "trees", "tree_baobab": "trees", "tree_kapok": "trees",
+	"tree_birch": "foliage", "tree_willow": "foliage", "tree_cypress": "foliage", "tree_baobab": "foliage", "tree_kapok": "foliage",
 	# Otherworlds: growths and stones for planets unlike Earth (otherworld.gd; scenery_view.gd SPECIES).
 	"tree_spire": "trees", "tree_bladder": "trees", "tree_cushion": "trees", "tree_creeper": "trees", "tree_parasol": "trees",
 	"tree_puffball": "trees", "tree_lantern": "trees", "tree_crystal": "trees", "tree_pipes": "trees", "tree_corkscrew": "trees",
@@ -28,7 +28,7 @@ const FAMILIES := {
 	"ways": "ways", "walls": "walls", "boulders": "rocks", "ruins": "ruins",
 	# A Richer Landscape: rocks (LOD0, LOD1, CARD) and ground cover (LOD0, LOD1).
 	"outcrop": "rocks", "basalt": "rocks", "arid_rock": "rocks", "coast_rock": "rocks", "scree": "rocks", "bank_stones": "rocks",
-	"grass": "ground", "reeds": "ground", "shrub": "ground", "flowers": "ground", "cactus": "ground", "deadwood": "ground",
+	"grass": "foliage", "reeds": "foliage", "shrub": "foliage", "flowers": "foliage", "cactus": "ground", "deadwood": "ground",
 	"river_craft": "rivers",
 	"early": "early",
 	# Knowledge travels: what a people does, believes and how it decides (places_view.gd _culture).
@@ -51,11 +51,10 @@ const FOLIAGE := ["tree_copse", "tree_conifer", "tree_broadleaf", "tree_palm", "
 
 static var _meshes := {}
 static var _loaded := false
-static var leaves_on := true   # Game turns them off with the rest of the painted land (--legacy-surface)
 
 
 static func leafy(family: String) -> bool:
-	return leaves_on and FOLIAGE.has(family)
+	return FOLIAGE.has(family)
 
 
 static func load_all() -> void:
@@ -63,7 +62,7 @@ static func load_all() -> void:
 		return
 	_loaded = true
 	for family in FAMILIES:
-		var path := "res://assets/art/%s/%s.glb" % ["foliage" if leafy(family) else FAMILIES[family], family]
+		var path := "res://assets/art/%s/%s.glb" % [FAMILIES[family], family]
 		if not ResourceLoader.exists(path):
 			if not LANDSCAPE_FAMILIES.has(family):   # the landscape families arrive from the art pipeline: absent ones are skipped
 				push_warning("scenery: no %s" % path)

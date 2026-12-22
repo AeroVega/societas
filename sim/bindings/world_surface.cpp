@@ -2,6 +2,9 @@
 
 #include <algorithm>
 #include <cmath>
+#include <memory>
+#include <mutex>
+#include <unordered_map>
 #include <unordered_set>
 
 using namespace godot;
@@ -19,6 +22,16 @@ SurfaceKey at(int face, int level, double u, double v) {
     const int n = 1 << level;
     auto index = [n](double x) { return std::clamp(int((x + 1.0) * (n / 2)), 0, n - 1); };
     return {face, level, index(u), index(v)};
+}
+
+std::shared_ptr<const std::vector<int32_t>> cached_tile_indices(int side, uint8_t stitch_mask) {
+    static std::mutex mu;
+    static std::unordered_map<uint64_t, std::shared_ptr<const std::vector<int32_t>>> cache;
+    const uint64_t key = (static_cast<uint64_t>(static_cast<uint32_t>(side)) << 8) | stitch_mask;
+    std::lock_guard<std::mutex> lock(mu);
+    auto &slot = cache[key];
+    if (!slot) slot = std::make_shared<std::vector<int32_t>>(core::build_tile_indices(side, stitch_mask));
+    return slot;
 }
 }  // namespace
 
@@ -100,7 +113,8 @@ Vector3 SimCore::surface_hit(const Vector3 &origin, const Vector3 &offset, const
         if (tile.vertices.is_empty() || tile.exaggeration != exaggeration) continue;
         const auto pos = eye - core::terrain_tile_anchor(tile.key);
         if (!tile.bounds.intersects_segment(to_godot(pos), to_godot(pos + dir * best))) continue;
-        const auto indices = core::build_tile_indices(tile.side, tiles->stitches[i]);
+        const auto indices_ptr = cached_tile_indices(tile.side, tiles->stitches[i]);
+        const auto &indices = *indices_ptr;
         const Vector3 *v = tile.vertices.ptr();
         for (size_t j = 0; j < indices.size(); j += 3) {
             const auto a = to_core(v[indices[j]]);

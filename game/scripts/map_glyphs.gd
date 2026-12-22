@@ -86,7 +86,7 @@ var _sun := [Vector3.RIGHT, 1.0, 0.03]
 
 func _process(_delta: float) -> void:
 	var rig = main.rig
-	if rig == null or not enabled or not main.state.get("has_planet", false) or (Game.world_surface and main.globe.overlay == 0):
+	if rig == null or not enabled or not main.state.get("has_planet", false) or main.globe.overlay == 0:
 		visible = false
 		return
 	var d: float = rig.dist

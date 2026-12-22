@@ -238,51 +238,6 @@ void build_footprint_dirs(const Transform3D &xf, const AABB &model, std::vector<
 
 }  // namespace
 
-void RiverMaskMirror::rebuild(int64_t new_serial, const Vector3 &centre, double new_planet_km,
-                              const PackedFloat32Array &seg_floats, const PackedVector3Array &style_vec) {
-    up = centre.normalized();
-    Vector3 n = Vector3(0, 1, 0) - up * up.dot(Vector3(0, 1, 0));
-    if (n.length() < 1e-5f) n = Vector3(0, 0, -1);
-    north = n.normalized();
-    east = north.cross(up);
-    const int64_t n_seg = seg_floats.size() / 5;
-    PackedVector3Array seg_a, seg_b;
-    PackedFloat32Array seg_half;
-    PackedInt32Array seg_reach;
-    seg_a.resize(n_seg);
-    seg_b.resize(n_seg);
-    seg_half.resize(n_seg);
-    seg_reach.resize(n_seg);
-    const float *sp = seg_floats.ptr();
-    const Vector3 *stp = style_vec.ptr();
-    const int64_t n_st = style_vec.size();
-    planet_km = std::max(new_planet_km, 1.0);
-    for (int64_t k = 0; k < n_seg; ++k) {
-        seg_a.set(k, dir_of(Vector2(sp[k * 5 + 0], sp[k * 5 + 1])));
-        seg_b.set(k, dir_of(Vector2(sp[k * 5 + 2], sp[k * 5 + 3])));
-        seg_half.set(k, sp[k * 5 + 4]);
-        seg_reach.set(k, k < n_st ? static_cast<int32_t>(stp[k].x) : -1);
-    }
-    rebuild_global(new_serial, new_planet_km, seg_a, seg_b, seg_half, seg_reach);
-}
-
-void RiverMaskMirror::rebuild_global(int64_t new_serial, double new_planet_km, const PackedVector3Array &seg_a,
-                                     const PackedVector3Array &seg_b, const PackedFloat32Array &seg_half,
-                                     const PackedInt32Array &seg_reach) {
-    const int64_t n_seg = std::min<int64_t>({seg_a.size(), seg_b.size(), seg_half.size()});
-    std::vector<Vector3> va(static_cast<size_t>(n_seg));
-    std::vector<Vector3> vb(static_cast<size_t>(n_seg));
-    std::vector<Vector2> vh(static_cast<size_t>(n_seg));
-    std::vector<int32_t> vr(static_cast<size_t>(seg_reach.size()));
-    if (n_seg > 0) {
-        std::memcpy(va.data(), seg_a.ptr(), static_cast<size_t>(n_seg) * sizeof(Vector3));
-        std::memcpy(vb.data(), seg_b.ptr(), static_cast<size_t>(n_seg) * sizeof(Vector3));
-        for (int64_t i = 0; i < n_seg; ++i) vh[i] = Vector2(seg_half[i], seg_half[i]);
-    }
-    if (!vr.empty()) std::memcpy(vr.data(), seg_reach.ptr(), vr.size() * sizeof(int32_t));
-    rebuild_global_vecs(new_serial, new_planet_km, va, vb, vh, vr);
-}
-
 void RiverMaskMirror::rebuild_global_vecs(int64_t new_serial, double new_planet_km,
                                           const std::vector<Vector3> &seg_a, const std::vector<Vector3> &seg_b,
                                           const std::vector<Vector2> &seg_half, const std::vector<int32_t> &seg_reach) {
@@ -566,23 +521,6 @@ bool RiverCoursesCache::find_path(const Vector3 &a, const Vector3 &b, const std:
 
 using namespace societas_bindings;
 
-void SimCore::sync_river_mask(int64_t serial, const Vector3 &centre, double planet_km,
-                              const PackedFloat32Array &seg_floats, const PackedVector3Array &style_vec) {
-    auto next = std::make_shared<RiverMaskMirror>();
-    next->rebuild(serial, centre, planet_km, seg_floats, style_vec);
-    std::lock_guard<std::mutex> lock(spatial_mu_);
-    river_mask_ = std::move(next);
-}
-
-void SimCore::sync_river_mask_global(int64_t serial, double planet_km, const PackedVector3Array &seg_a,
-                                     const PackedVector3Array &seg_b, const PackedFloat32Array &seg_half,
-                                     const PackedInt32Array &seg_reach) {
-    auto next = std::make_shared<RiverMaskMirror>();
-    next->rebuild_global(serial, planet_km, seg_a, seg_b, seg_half, seg_reach);
-    std::lock_guard<std::mutex> lock(spatial_mu_);
-    river_mask_ = std::move(next);
-}
-
 double SimCore::river_clearance(const Vector3 &dir) const {
     std::shared_ptr<const RiverMaskMirror> rmask;
     {
@@ -643,42 +581,6 @@ bool SimCore::river_covers_footprint(const PackedVector3Array &corners, double m
     }
     if (!rmask || rmask->is_empty()) return false;
     return rmask->covers_footprint_dir(corners.ptr(), static_cast<int>(corners.size()), static_cast<float>(margin_km));
-}
-
-void SimCore::sync_river_courses(int64_t geo_serial, int64_t passage_serial, const PackedVector3Array &from_dirs,
-                                 const PackedVector3Array &to_dirs, const PackedVector3Array &points_flat,
-                                 const PackedInt32Array &course_starts, const PackedByteArray &passages) {
-    auto next = std::make_shared<RiverCoursesCache>();
-    next->geometry_serial = geo_serial;
-    auto next_pas = std::make_shared<std::vector<uint8_t>>();
-    const int64_t n = std::min<int64_t>({from_dirs.size(), to_dirs.size(), course_starts.size() - 1});
-    if (n > 0) {
-        next->edges.resize(static_cast<size_t>(n));
-        next_pas->resize(static_cast<size_t>(n), 0);
-        next->by_endpoints.reserve(static_cast<size_t>(n) * 2);
-        const Vector3 *fp = from_dirs.ptr();
-        const Vector3 *tp = to_dirs.ptr();
-        const Vector3 *pp = points_flat.ptr();
-        const int32_t *sp = course_starts.ptr();
-        const uint8_t *pas = passages.ptr();
-        const int64_t np = passages.size();
-        const int64_t npts = points_flat.size();
-        for (int64_t i = 0; i < n; ++i) {
-            RiverCoursesCache::CourseEdge &e = next->edges[static_cast<size_t>(i)];
-            e.from = fp[i];
-            e.to = tp[i];
-            e.reach_index = static_cast<int32_t>(i);
-            (*next_pas)[static_cast<size_t>(i)] = i < np ? pas[i] : 0;
-            const int32_t b = std::clamp<int32_t>(sp[i], 0, static_cast<int32_t>(npts));
-            const int32_t end = std::clamp<int32_t>(sp[i + 1], b, static_cast<int32_t>(npts));
-            e.points.assign(pp + b, pp + end);
-            next->by_endpoints[RiverCoursesCache::make_key(e.from, e.to)] = static_cast<size_t>(i);
-        }
-    }
-    std::lock_guard<std::mutex> lock(spatial_mu_);
-    river_courses_ = std::move(next);
-    river_passages_ = std::move(next_pas);
-    river_passage_serial_ = passage_serial;
 }
 
 namespace {
@@ -745,7 +647,7 @@ void refine_course(std::vector<Vector2> &out, const Sample &sample, float t0, fl
 }
 
 void meander_course(const Vector2 &a, const Vector2 &b, const Vector2 &start, const Vector2 &finish, float half_km,
-                    float phase, float grade_m_per_km, bool world_surface, std::vector<Vector2> &out) {
+                    float phase, float grade_m_per_km, std::vector<Vector2> &out) {
     out.clear();
     const Vector2 axis = b - a;
     const float length = axis.length();
@@ -766,7 +668,7 @@ void meander_course(const Vector2 &a, const Vector2 &b, const Vector2 &start, co
     const float cycles = std::clamp(length / wavelength + 0.32f * std::sin(phase * 1.58f), 0.65f, 7.0f);
     // A second scale of bends within the floodplain. Limit the number of
     // segments on long reaches and leave small streams on the coarse course.
-    const float strength = world_surface ? smoothstep_f(0.045f, 0.095f, width_km) : 0.0f;
+    const float strength = smoothstep_f(0.045f, 0.095f, width_km);
     const float waves = strength > 0 ? std::min(18.0f, length / std::clamp(width_km * 29, 3.1f, 9.0f)) : 0;
     const auto sample = [&](float t) {
         Vector2 centre = course_point(a, axis, length, side, t, s0, s1, amplitude, cycles, phase);
@@ -962,7 +864,7 @@ Dictionary prepare_river_gpu_window_from(const CachedRiverSphere &sphere, const 
 }  // namespace
 
 Dictionary SimCore::build_river_geometry(int64_t serial, double planet_km, const Vector3 &cam_target,
-                                        double window_km, bool world_surface) {
+                                        double window_km) {
     Dictionary out;
     const std::shared_ptr<const core::Snapshot> snap = current_snapshot();
     const core::Snapshot &s = *snap;
@@ -1106,7 +1008,7 @@ Dictionary SimCore::build_river_geometry(int64_t serial, double planet_km, const
                                              cell_height[static_cast<size_t>(rs.to)]) /
                                     std::max(1.0f, a.distance_to(b));
                 const Vector2 end_2d = local_of_frame(end_dir, up, north, east, pkm);
-                meander_course(a, end_2d, enter, coast ? forward : leave, half_km, phase, grade, world_surface, centreline);
+                meander_course(a, end_2d, enter, coast ? forward : leave, half_km, phase, grade, centreline);
 
                 ReachOut &ro = per_reach[static_cast<size_t>(i)];
                 ro.course_dirs.resize(centreline.size());
@@ -1140,13 +1042,7 @@ Dictionary SimCore::build_river_geometry(int64_t serial, double planet_km, const
                         if (sp <= 0.00001f) continue;
                         ro.seg_a.push_back(seg_dirs[k]);
                         ro.seg_b.push_back(seg_dirs[k + 1]);
-                        if (world_surface) {
-                            ro.seg_half.emplace_back(radius_at(dist_acc), radius_at(dist_acc + sp));
-                        } else {
-                            const float t_mid = static_cast<float>((dist_acc + sp * 0.5) / total_len);
-                            const float radius = 0.5f * (width_in + (width_out - width_in) * t_mid);
-                            ro.seg_half.emplace_back(radius, radius);
-                        }
+                        ro.seg_half.emplace_back(radius_at(dist_acc), radius_at(dist_acc + sp));
                         ro.seg_style.push_back(Vector3(static_cast<float>(i), static_cast<float>(dist_acc / total_len),
                                                        static_cast<float>(sp / total_len)));
                         dist_acc += sp;
@@ -1372,120 +1268,6 @@ void SimCore::sync_road_clearance(int64_t serial, double cell_step, const Packed
     next->rebuild(serial, cell_step, mins, sizes);
     std::lock_guard<std::mutex> lock(spatial_mu_);
     road_clearance_ = std::move(next);
-}
-
-static Array trade_line_arrays_from_data(const TradeViewData &data, int band, double planet_km,
-                                         uint64_t *out_hash = nullptr) {
-    Array out;
-    if (out_hash) *out_hash = 0;
-    if (band == 2 || data.pairs.empty()) return out;
-    size_t est_segs = 0;
-    for (const TradePairEntry &p : data.pairs) {
-        if (p.points.size() < 2) continue;
-        if (band == 1 && p.open && p.traffic < 10.0) continue;
-        est_segs += p.points.size() - 1;
-    }
-    std::vector<Vector3> verts_tmp;
-    std::vector<Color> cols_tmp;
-    std::vector<int32_t> idx_tmp;
-    verts_tmp.reserve(est_segs * 4);
-    cols_tmp.reserve(est_segs * 4);
-    idx_tmp.reserve(est_segs * 6);
-    const float inv_km = 1.0f / static_cast<float>(planet_km);
-    const double log10 = std::log(10.0);
-    std::unordered_set<uint64_t> painted;
-    std::unordered_set<uint64_t> painted_sea;
-    for (const TradePairEntry &p : data.pairs) {
-        const size_t n = p.points.size();
-        if (n < 2) continue;
-        if (band == 1 && p.open && p.traffic < 10.0) continue;
-        const float raw_w =
-            (band == 0 ? 0.105f : 0.55f) *
-            (1.0f + 0.3f * std::clamp(static_cast<float>(std::log1p(p.traffic) / log10 - 1.0), 0.0f, 3.0f));
-        // Quantize width to 0.025 km steps so minor seasonal volume ticks keep line_hash stable.
-        const float width_km = std::round(raw_w * 40.0f) * 0.025f;
-        const float half_w = 0.5f * width_km * inv_km;
-        Color col = p.open ? kGoodColours[std::clamp(p.main_good, 0, 14)] : kClosedColour;
-        col.a = p.open ? (band == 0 ? kRestAlpha * 0.65f : kRestAlpha) : kRestAlpha * 0.6f;
-        const Color sea_col(kSeaColour.r, kSeaColour.g, kSeaColour.b, col.a);
-
-        auto emit_seg = [&](const Vector3 &a, const Vector3 &b, const Color &c) {
-            const Vector3 cross = a.normalized().cross(b - a);
-            const float len = cross.length();
-            const Vector3 side = len > 1e-12f ? cross * (half_w / len) : Vector3();
-            const int32_t base = static_cast<int32_t>(verts_tmp.size());
-            verts_tmp.push_back(a - side);
-            verts_tmp.push_back(a + side);
-            verts_tmp.push_back(b - side);
-            verts_tmp.push_back(b + side);
-            cols_tmp.push_back(c);
-            cols_tmp.push_back(c);
-            cols_tmp.push_back(c);
-            cols_tmp.push_back(c);
-            idx_tmp.push_back(base + 0);
-            idx_tmp.push_back(base + 1);
-            idx_tmp.push_back(base + 2);
-            idx_tmp.push_back(base + 1);
-            idx_tmp.push_back(base + 3);
-            idx_tmp.push_back(base + 2);
-        };
-
-        const size_t step = (kWaySteps >= 2) ? 2 : 1;
-        for (size_t i = 0; i + 1 < n; i += step) {
-            const size_t next_i = std::min(i + step, n - 1);
-            const uint8_t mode = i / kWaySteps < p.modes.size() ? p.modes[i / kWaySteps] : 0;
-            if (mode == 1) continue;  // RIVER
-            const bool at_sea = mode == 2;
-            // Shared road and sea edges are drawn once, regardless of how many routes share them.
-            if (p.open && i % kWaySteps == 0) {
-                const size_t j = i / kWaySteps;
-                const int a = p.cells[j], b = p.cells[j + 1];
-                const uint64_t key = (uint64_t(std::min(a,b)) << 32) | uint32_t(std::max(a,b));
-                auto &set_ref = at_sea ? painted_sea : painted;
-                if (!set_ref.insert(key).second) {
-                    i += kWaySteps - step;
-                    continue;
-                }
-            }
-            const Vector3 pa = p.points[i] * (1.0f + 0.035f * inv_km);
-            const Vector3 pb = p.points[next_i] * (1.0f + 0.035f * inv_km);
-            if (!p.open) {
-                const double seg_km = static_cast<double>(pa.distance_to(pb)) * planet_km;
-                const int n_sub = std::max(2, std::min(8, static_cast<int>(std::llround(seg_km / 10.0))));
-                for (int si = 0; si < n_sub; si += 2) {
-                    const float u0 = static_cast<float>(si) / n_sub;
-                    const float u1 = static_cast<float>(si + 1) / n_sub;
-                    emit_seg(pa.lerp(pb, u0), pa.lerp(pb, u1), col);
-                }
-            } else {
-                emit_seg(pa, pb, at_sea ? sea_col : col);
-            }
-        }
-    }
-    if (verts_tmp.empty()) return out;
-    if (out_hash) {
-        uint64_t h = 0xcbf29ce484222325ull;
-        const size_t nv = verts_tmp.size();
-        core::fnv1a(h, &nv, sizeof(nv));
-        // Sampled fast hash over vertices & colours (or full when small) for exact change detection.
-        core::fnv1a(h, verts_tmp.data(), nv * sizeof(Vector3));
-        core::fnv1a(h, cols_tmp.data(), cols_tmp.size() * sizeof(Color));
-        *out_hash = h | 1ull;
-    }
-    PackedVector3Array verts;
-    PackedColorArray cols;
-    PackedInt32Array indices;
-    verts.resize(static_cast<int64_t>(verts_tmp.size()));
-    cols.resize(static_cast<int64_t>(cols_tmp.size()));
-    indices.resize(static_cast<int64_t>(idx_tmp.size()));
-    std::memcpy(verts.ptrw(), verts_tmp.data(), verts_tmp.size() * sizeof(Vector3));
-    std::memcpy(cols.ptrw(), cols_tmp.data(), cols_tmp.size() * sizeof(Color));
-    std::memcpy(indices.ptrw(), idx_tmp.data(), idx_tmp.size() * sizeof(int32_t));
-    out.resize(Mesh::ARRAY_MAX);
-    out[Mesh::ARRAY_VERTEX] = verts;
-    out[Mesh::ARRAY_COLOR] = cols;
-    out[Mesh::ARRAY_INDEX] = indices;
-    return out;
 }
 
 constexpr int kTradeLineChunks = 24;
@@ -2456,12 +2238,6 @@ Dictionary SimCore::commit_trade_view_step(const Ref<MultiMesh> &mm_landings, co
     return out;
 }
 
-int SimCore::commit_trade_view(const Ref<MultiMesh> &mm_landings, const Ref<MultiMesh> &mm_landings1,
-                               const Ref<MultiMesh> &mm_transfers, const Ref<MultiMesh> &mm_transfers1) {
-    Dictionary r = commit_trade_view_step(mm_landings, mm_landings1, mm_transfers, mm_transfers1, 7);
-    return static_cast<int>(r["pair_count"]);
-}
-
 void SimCore::clear_trade_view() {
     {
         std::lock_guard<std::mutex> lock(trade_mu_);
@@ -2474,16 +2250,6 @@ void SimCore::clear_trade_view() {
     std::lock_guard<std::mutex> lock(trade_cache_mu_);
     trade_placed_geo_key_ = String();
     trade_placed_cache_.clear();
-}
-
-Array SimCore::build_trade_line_arrays(int band, double planet_km) const {
-    std::shared_ptr<TradeViewData> data;
-    {
-        std::lock_guard<std::mutex> lock(trade_mu_);
-        data = active_trade_;
-    }
-    if (!data) return Array();
-    return trade_line_arrays_from_data(*data, band, planet_km);
 }
 
 Dictionary SimCore::build_trade_line_chunks(int band, double planet_km,
@@ -2757,34 +2523,14 @@ PackedInt32Array SimCore::step_trade_traffic(
     // and hoist the region height-cache snapshot once outside the boat loop.
     if (!data->sea_pair_indices.empty()) {
         std::shared_ptr<const ActiveTerrainTiles> active_tiles;
-        Vector3 patch_center;
-        double patch_radius_km = 0.0;
-        int patch_side = 0;
-        std::shared_ptr<const CachedRegionHeights> cached_heights;
         {
             std::lock_guard<std::mutex> plock(patch_mutex_);
             active_tiles = active_tiles_;
-            patch_center = patch_center_;
-            patch_radius_km = patch_radius_km_;
-            patch_side = patch_side_;
-            cached_heights = patch_heights_;
         }
         const double R = s.params.radius_km;
         const double sea_m = s.params.ocean_level_m;
         const double h_scale = exaggeration / (R * 1000.0);
         const bool has_tiles = active_tiles && !active_tiles->entries.empty();
-        const bool fast_patch =
-            !has_tiles && patch_side >= 2 && std::fabs(patch_radius_km - known_radius_km) < 1e-6 &&
-            (patch_center - known_center).length() < 1e-6 && cached_heights &&
-            cached_heights->seed == s.config.seed && cached_heights->grid_generation == s.grid_generation &&
-            cached_heights->terrain_serial == s.terrain_serial &&
-            std::fabs(cached_heights->planet_radius_km - R) < 1e-6 && cached_heights->side == patch_side &&
-            std::fabs(cached_heights->radius_km - patch_radius_km) < 1e-6 &&
-            (cached_heights->center - patch_center).length() < 1e-6 &&
-            cached_heights->height_m.size() == static_cast<size_t>(patch_side) * static_cast<size_t>(patch_side);
-        const core::Vec3 pc = core::normalize(to_core(patch_center));
-        std::vector<double> hs;
-        hs.reserve(5);
 
         for (const uint32_t pi : data->sea_pair_indices) {
             if (static_cast<int>(wakes.size()) >= kBoatsMax) break;
@@ -2814,8 +2560,7 @@ PackedInt32Array SimCore::step_trade_traffic(
                     if (eidx >= 0) {
                         const auto &entry = active_tiles->entries[static_cast<size_t>(eidx)];
                         double raw = sea_m;
-                        const double top = entry->sample(tu, tv, sea_m, h_scale, active_tiles->stitches[eidx], &raw,
-                                                         entry->world_surface);
+                        const double top = entry->sample(tu, tv, sea_m, h_scale, active_tiles->stitches[eidx], &raw, true);
                         if (raw < sea_m) water_r = 1.0 + h_scale * top;
                     }
                 }
@@ -2841,8 +2586,7 @@ PackedInt32Array SimCore::step_trade_traffic(
                             const auto &entry = active_tiles->entries[static_cast<size_t>(eidx)];
                             // A boat needs both a wet pixel and room above the displaced mesh.
                             double elevation = sea_m;
-                            hv = entry->sample(tu, tv, sea_m, h_scale, active_tiles->stitches[eidx], &elevation,
-                                               entry->world_surface);
+                            hv = entry->sample(tu, tv, sea_m, h_scale, active_tiles->stitches[eidx], &elevation, true);
                             if (elevation > sea_m) {
                                 below = false;
                                 break;
@@ -2851,16 +2595,6 @@ PackedInt32Array SimCore::step_trade_traffic(
                             hv = std::max(core::globe_height_m(*s.grid, s.elevation, fd), sea_m);
                         }
                         if (1.0 + h_scale * hv > water_r + 0.0000002) {
-                            below = false;
-                            break;
-                        }
-                    }
-                } else if (fast_patch) {
-                    core::region_surfaces_from_heights(*s.grid, s.elevation, R, pc, patch_radius_km, patch_side,
-                                                       cached_heights->height_m, fp_dirs, sea_m, hs);
-                    if (hs.size() != 5) continue;
-                    for (double hv : hs) {
-                        if (1.0 + h_scale * hv > sea_r + 0.0000002) {
                             below = false;
                             break;
                         }

@@ -466,17 +466,12 @@ void notify_event(Ctx &x, news::Event ev) {
     s.news.last_kind_years[kind] = x.now;
 
     // Determine whether this event is a Headline (pauses or slows) vs Feed.
-    const int32_t attention = static_cast<int32_t>(s.attention);
-    const bool legacy_mask = attention >= kAttentionMask;
     const news::Override ov = s.news.override_of(kind);
 
     bool pause = false;
     bool slow = false;
 
-    if (legacy_mask) {
-        // Legacy exact bitmask (kept for backward compatibility with older settings & tests).
-        pause = (attention & (1 << kind)) != 0;
-    } else if (s.attention == Attention::Never) {
+    if (s.attention == Attention::Never) {
         // Muted: nothing interrupts; everything still enters the feed & record.
         pause = false;
         slow = false;
@@ -509,10 +504,7 @@ void notify_event(Ctx &x, news::Event ev) {
     const bool soon = x.now - s.interrupt.years < society::kQuietYears && kind != kInterruptHarvest;
     const bool bypass_cooldown = kind == kInterruptWar || kind == kInterruptUpheaval ||
                                  kind == kInterruptHarvest || priority;
-    if (!legacy_mask && (repeat || (soon && !bypass_cooldown))) {
-        pause = false;
-        slow = false;
-    } else if (legacy_mask && (repeat || soon) && kind != kInterruptWar && kind != kInterruptUpheaval) {
+    if (repeat || (soon && !bypass_cooldown)) {
         pause = false;
         slow = false;
     }
