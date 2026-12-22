@@ -179,7 +179,8 @@ RiverSurface river_surface(vec2 km, float aa, float above_sea, float land, float
 		return river;
 	}
 	int list_base = int(range.x);
-	float cell_max_r = 1.45 * range.z + 5.35 * aa + 0.005 + belt;
+	float cell_belt = min(belt, (range.z + 2.0 * aa) * 4.2);
+	float cell_max_r = 1.45 * range.z + 5.35 * aa + 0.005 + cell_belt;
 	float best = 1e9;
 	float width = 1.0;
 	int best_seg = -1;
@@ -198,11 +199,12 @@ RiverSurface river_surface(vec2 km, float aa, float above_sea, float land, float
 		float d2 = dot(delta, delta);
 		if (d2 > cell_max_r * cell_max_r) continue;
 		vec4 meta = texelFetch(river_segments, river_texel(ebase + 1), 0);
-		float max_r = 1.45 * meta.x + 5.35 * aa + 0.005 + belt;
+		float seg_belt = min(belt, (meta.x + 2.0 * aa) * 4.2);
+		float max_r = 1.45 * meta.x + 5.35 * aa + 0.005 + seg_belt;
 		if (d2 > max_r * max_r) continue;
 		float drawn = river_drawn_half(meta.x, meta.y, t, aa);
 		float d = sqrt(d2) - drawn;
-		if (d < best && d <= aa + river_bank_width(drawn) + belt) {
+		if (d < best && d <= aa + river_bank_width(drawn) + min(belt, drawn * 4.2)) {
 			vec2 reach = texelFetch(river_reach_data, river_texel(int(meta.z)), 0).rg;
 			if (reach.y > 0.0) {
 				best = d;

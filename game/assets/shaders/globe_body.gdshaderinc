@@ -37,12 +37,14 @@ void vertex() {
 	int id = int(CUSTOM0.x + 0.5);
 	vec4 a = fetch_a(id);
 	vec4 b = fetch_b(id);
-	vec4 c = fetch_c(id);
 #ifdef TRUE_COLOUR_ONLY
+	bool deep_sea = a.r < ocean_level - 50.0;
+	vec4 c = deep_sea ? vec4(0.0) : fetch_c(id);
 	vec4 d = (a.r < ocean_level + 50.0 || abs(season_cos) > 0.0001) ? fetch_d(id) : vec4(0.0);
-	vec4 lk = fetch_lake(id);
+	vec4 lk = deep_sea ? vec4(0.0) : fetch_lake(id);
 	v_air = air_tex_on > 0.0 ? fetch_e(id) : vec4(0.0);
 #else
+	vec4 c = fetch_c(id);
 	vec4 d = fetch_d(id);
 	vec4 lk = fetch_lake(id);
 	v_air = fetch_e(id);
@@ -73,6 +75,24 @@ void vertex() {
 	v_biome = biome_colour(b.r);
 #endif
 	v_life = fetch_f(id);
+#ifdef TRUE_COLOUR_ONLY
+	v_society = (!deep_sea && society_on > 0.0) ? fetch_g(id) : vec4(1.0, 0.0, 1.0, 0.0);
+	if (!deep_sea && culture_tex_on > 0.0) {
+		vec4 h = fetch_h(id);
+		float flags = round(h.a * 255.0);
+		float is_border = mod(floor(flags / 2.0), 2.0);
+		v_culture = vec3(h.b, is_border, h.g);
+	} else {
+		v_culture = vec3(0.0);
+	}
+	v_annual_t = b.a;
+	v_ground = vec4(0.0);
+	if (!deep_sea && ground_on > 0.0) {
+		vec4 g0 = vec4(0.0), g1 = vec4(0.0), g2 = vec4(0.0);
+		ground_weights(id, 1.0, g0, g1, g2);
+		v_ground = ground_far(g0, g1, g2, b.a, c.b);
+	}
+#else
 	v_society = society_on > 0.0 ? fetch_g(id) : vec4(1.0, 0.0, 1.0, 0.0);
 
 	if (culture_tex_on > 0.0) {
@@ -90,6 +110,7 @@ void vertex() {
 		ground_weights(id, 1.0, g0, g1, g2);
 		v_ground = ground_far(g0, g1, g2, b.a, c.b);
 	}
+#endif
 	v_known = fetch_known(id);
 	v_lake = lk;
 }

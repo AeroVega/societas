@@ -449,7 +449,7 @@ bool in_region_cut(vec3 up) {
 vec3 region_haze(vec3 col, vec3 up, float known_val, float natural) {
 	if (known_on > 0.0) {
 		if (region_dim <= 0.0 && region_ring <= 0.0) return col;
-		if (region_dim > 0.0) {
+		if (region_dim > 0.0 && known_val < 0.56) {
 			float n = (value_noise(up * 260.0) - 0.5) * 0.14;
 			float k = clamp(known_val + n, 0.0, 1.0);
 			float beyond = 1.0 - smoothstep(0.08, 0.48, k);

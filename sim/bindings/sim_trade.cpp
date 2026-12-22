@@ -1979,15 +1979,58 @@ Dictionary SimCore::prepare_trade_view(double now_years, double shown_closed_yea
     data->roads_key = roads_key;
     data->sea_landings_key = sea_key;
 
-    // Build coarse spatial buckets for open pairs so step_trade_traffic culls
-    // ~13K+ planetwide pairs down to the handful in/near the camera frustum.
+    // Build coarse spatial buckets for open pairs (traffic) and all pairs + 8-segment
+    // sub-blocks (hover_trade_route) so ~13K+ planetwide pairs cull in microseconds.
     {
+        constexpr size_t kHoverBlockSegs = 8;
+        data->hover_blocks.reserve(data->pairs.size() * 4);
         std::unordered_map<uint64_t, size_t> bucket_map;
         std::vector<Vector3> bucket_sums;
+        std::unordered_map<uint64_t, size_t> hbucket_map;
+        std::vector<Vector3> hbucket_sums;
         constexpr float kCellScale = 6.0f;
         for (size_t i = 0; i < data->pairs.size(); ++i) {
-            const TradePairEntry &p = data->pairs[i];
-            if (!p.open || p.points.size() < 2) continue;
+            TradePairEntry &p = data->pairs[i];
+            const size_t npts = p.points.size();
+            if (npts < 2) continue;
+
+            // Build tight sub-block bounding spheres along the polyline for hover culling.
+            p.hover_block_begin = static_cast<uint32_t>(data->hover_blocks.size());
+            for (size_t b0 = 0; b0 + 1 < npts; b0 += kHoverBlockSegs) {
+                const size_t b1 = std::min(b0 + kHoverBlockSegs, npts - 1);
+                const Vector3 c = (p.points[b0] + p.points[b1]) * 0.5f;
+                float r2 = 0.0f;
+                for (size_t k = b0; k <= b1; ++k) {
+                    const float d2 = p.points[k].distance_squared_to(c);
+                    if (d2 > r2) r2 = d2;
+                }
+                data->hover_blocks.push_back(TradeHoverBlock{
+                    c, std::sqrt(r2), static_cast<uint32_t>(b0), static_cast<uint32_t>(b1)});
+            }
+            p.hover_block_end = static_cast<uint32_t>(data->hover_blocks.size());
+
+            // Hover buckets include both open and closed pairs.
+            if (p.reach > 0.18f) {
+                data->hover_large_pairs.push_back(static_cast<uint32_t>(i));
+            } else {
+                const int32_t bx = static_cast<int32_t>(std::floor(p.mid.x * kCellScale));
+                const int32_t by = static_cast<int32_t>(std::floor(p.mid.y * kCellScale));
+                const int32_t bz = static_cast<int32_t>(std::floor(p.mid.z * kCellScale));
+                const uint64_t bk = ClearanceMirror::pack_cell(bx, by, bz);
+                auto it = hbucket_map.find(bk);
+                if (it == hbucket_map.end()) {
+                    const size_t bi = data->hover_buckets.size();
+                    hbucket_map[bk] = bi;
+                    data->hover_buckets.push_back(TradeSpatialBucket{});
+                    hbucket_sums.push_back(p.mid);
+                    data->hover_buckets[bi].pair_indices.push_back(static_cast<uint32_t>(i));
+                } else {
+                    hbucket_sums[it->second] += p.mid;
+                    data->hover_buckets[it->second].pair_indices.push_back(static_cast<uint32_t>(i));
+                }
+            }
+
+            if (!p.open) continue;
             if (p.wet_first >= 0 && p.wet_last > p.wet_first) {
                 data->sea_pair_indices.push_back(static_cast<uint32_t>(i));
             }
@@ -2011,18 +2054,22 @@ Dictionary SimCore::prepare_trade_view(double now_years, double shown_closed_yea
                 data->pair_buckets[it->second].pair_indices.push_back(static_cast<uint32_t>(i));
             }
         }
-        for (size_t bi = 0; bi < data->pair_buckets.size(); ++bi) {
-            TradeSpatialBucket &b = data->pair_buckets[bi];
-            b.center = bucket_sums[bi].length_squared() > 1e-8f
-                           ? bucket_sums[bi].normalized()
-                           : data->pairs[b.pair_indices[0]].mid;
-            float r = 0.0f;
-            for (const uint32_t pi : b.pair_indices) {
-                const TradePairEntry &p = data->pairs[pi];
-                r = std::max(r, b.center.distance_to(p.mid) + p.reach);
+        auto finalize_buckets = [&](std::vector<TradeSpatialBucket> &buckets, const std::vector<Vector3> &sums) {
+            for (size_t bi = 0; bi < buckets.size(); ++bi) {
+                TradeSpatialBucket &b = buckets[bi];
+                b.center = sums[bi].length_squared() > 1e-8f
+                               ? sums[bi].normalized()
+                               : data->pairs[b.pair_indices[0]].mid;
+                float r = 0.0f;
+                for (const uint32_t pi : b.pair_indices) {
+                    const TradePairEntry &p = data->pairs[pi];
+                    r = std::max(r, b.center.distance_to(p.mid) + p.reach);
+                }
+                b.radius = r;
             }
-            b.radius = r;
-        }
+        };
+        finalize_buckets(data->pair_buckets, bucket_sums);
+        finalize_buckets(data->hover_buckets, hbucket_sums);
     }
 
     // Release any previous retired TradeViewData on this worker thread (never on the main thread).
@@ -2836,10 +2883,28 @@ Dictionary SimCore::hover_trade_route(const Vector2 &screen, const Transform3D &
     if (!data || data->pairs.empty()) return out;
 
     const Vector3 rd = ray_dir.normalized();
-    const bool use_ray = ray_angle > 0.0;
+    const bool use_ray = ray_angle > 0.0 && ray_angle < 1.4;
+    const float tan_ray = use_ray ? static_cast<float>(std::tan(ray_angle)) : 0.0f;
+    const float inv_cos_ray = use_ray ? static_cast<float>(1.0 / std::cos(ray_angle)) : 1.0f;
+    // Exact ray-cone vs bounding-sphere test: zero trig, zero sqrt, zero false negatives.
+    auto ray_hits_sphere = [&](const Vector3 &c, float r) -> bool {
+        if (!use_ray) return true;
+        const Vector3 v = c - ray_origin;
+        const float t = v.dot(rd);
+        if (t < -r) return false;
+        const float ct = t > 0.0f ? t : 0.0f;
+        const Vector3 perp = v - rd * ct;
+        const float allow = r * inv_cos_ray + ct * tan_ray;
+        return perp.length_squared() <= allow * allow;
+    };
+
+    // Quick planet-shell miss check (routes lie on radius ~1.0 +/- 0.06).
+    if (use_ray && !ray_hits_sphere(Vector3(0.0f, 0.0f, 0.0f), 1.08f)) return out;
+
     const Vector3 eye = camera.origin;
     const Vector3 forward = -camera.basis.get_column(2).normalized();
     const Transform3D to_camera = camera.affine_inverse();
+    const float px2 = static_cast<float>(px * px);
     auto on_screen = [&](const Vector3 &at, Vector2 &sp) {
         if (forward.dot(at - eye) < near_plane) return false;
         if (at.normalized().dot((eye - at).normalized()) < -0.05f) return false;
@@ -2850,33 +2915,48 @@ Dictionary SimCore::hover_trade_route(const Vector2 &screen, const Transform3D &
         return true;
     };
 
-    int hit = -1;
-    for (size_t i = 0; i < data->pairs.size(); ++i) {
-        const TradePairEntry &p = data->pairs[i];
-        if (p.points.size() < 2) continue;
-        if (use_ray) {
-            const Vector3 v = p.mid - ray_origin;
-            const double dist = v.length();
-            const double r = p.reach;
-            if (dist > r && static_cast<double>(rd.angle_to(v)) - std::asin(r / dist) > ray_angle) continue;
+    // Collect only pairs whose spatial bucket AND pair bounding sphere intersect the cursor cone.
+    std::vector<uint32_t> candidates;
+    candidates.reserve(64);
+    for (const uint32_t pi : data->hover_large_pairs) {
+        const TradePairEntry &p = data->pairs[pi];
+        if (ray_hits_sphere(p.mid, p.reach)) candidates.push_back(pi);
+    }
+    for (const TradeSpatialBucket &b : data->hover_buckets) {
+        if (!ray_hits_sphere(b.center, b.radius)) continue;
+        for (const uint32_t pi : b.pair_indices) {
+            const TradePairEntry &p = data->pairs[pi];
+            if (ray_hits_sphere(p.mid, p.reach)) candidates.push_back(pi);
         }
-        bool have_prev = false;
-        Vector2 prev;
-        for (const Vector3 &pt : p.points) {
-            Vector2 at;
-            const bool shown = on_screen(pt, at);
-            if (shown && have_prev) {
-                const Vector2 seg = at - prev;
-                const real_t len2 = seg.length_squared();
-                const real_t t =
-                    len2 > 0.0f ? std::clamp((screen - prev).dot(seg) / len2, real_t(0), real_t(1)) : real_t(0);
-                if ((prev + seg * t).distance_to(screen) < px) {
-                    hit = static_cast<int>(i);
-                    break;
+    }
+    if (candidates.empty()) return out;
+    if (candidates.size() > 1) std::sort(candidates.begin(), candidates.end());
+
+    int hit = -1;
+    for (const uint32_t pi : candidates) {
+        const TradePairEntry &p = data->pairs[pi];
+        for (uint32_t bi = p.hover_block_begin; bi < p.hover_block_end; ++bi) {
+            const TradeHoverBlock &blk = data->hover_blocks[bi];
+            if (!ray_hits_sphere(blk.center, blk.radius)) continue;
+            bool have_prev = false;
+            Vector2 prev;
+            for (uint32_t k = blk.pt_begin; k <= blk.pt_end; ++k) {
+                Vector2 at;
+                const bool shown = on_screen(p.points[k], at);
+                if (shown && have_prev) {
+                    const Vector2 seg = at - prev;
+                    const real_t len2 = seg.length_squared();
+                    const real_t t =
+                        len2 > 0.0f ? std::clamp((screen - prev).dot(seg) / len2, real_t(0), real_t(1)) : real_t(0);
+                    if ((prev + seg * t).distance_squared_to(screen) < px2) {
+                        hit = static_cast<int>(pi);
+                        break;
+                    }
                 }
+                have_prev = shown;
+                if (shown) prev = at;
             }
-            have_prev = shown;
-            if (shown) prev = at;
+            if (hit >= 0) break;
         }
         if (hit >= 0) break;
     }

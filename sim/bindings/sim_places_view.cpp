@@ -1002,7 +1002,15 @@ Ref<ImageTexture> SimCore::sync_farm_layout() {
         write(axis, static_cast<float>(p.flags));
         write(lane, static_cast<float>(p.people));
         const auto &paths = yards[p.cell];
-        write(Vector3(static_cast<float>(paths.size()), 0, 0), static_cast<float>(list.size()));
+        float max_reserve_d = 0.0f;
+        for (const auto &d : list) {
+            max_reserve_d = std::max(max_reserve_d, Vector3(d.x, d.y, d.z).distance_to(p.site) * radius + d.w);
+        }
+        float max_house_d = 0.0f;
+        for (const auto &d : paths) {
+            max_house_d = std::max(max_house_d, Vector3(d.x, d.y, d.z).distance_to(p.site) * radius + d.w * 1.2f);
+        }
+        write(Vector3(static_cast<float>(paths.size()), max_reserve_d, max_house_d), static_cast<float>(list.size()));
         for (const auto &d : list) write(Vector3(d.x, d.y, d.z), d.w);
         for (const auto &d : paths) write(Vector3(d.x, d.y, d.z), d.w);
     }
@@ -2294,25 +2302,36 @@ Dictionary SimCore::assign_place_bands(const Array &planes, const Vector3 &eye, 
     for (size_t i = 0; i < n; ++i) {
         const int32_t avail = pb.tier_masks[i];
         if (avail == 0) continue;
+        const int32_t id = pb.chunk_ids[i];
+        const bool was_mid = !initial && pb.prev_mid.find(id) != pb.prev_mid.end();
+        const bool was_near = !initial && pb.prev_near.find(id) != pb.prev_near.end();
+        const bool was_in = was_mid || was_near;
         const Vector3 &c = pb.centres[i];
         const double r = static_cast<double>(pb.radii[i]);
         const double dist = eye.distance_to(c);
         const double near_km = std::max(0.0, dist - r) * planet_km;
-        if (near_km > static_cast<double>(max_lim_km)) continue;
+        const double lim_scale = was_in ? 1.12 : 1.0;
+        if (near_km > static_cast<double>(max_lim_km) * lim_scale) continue;
         int32_t mask = 0;
         for (int64_t t = 0; t < tcount; ++t) {
-            if ((avail & (1 << t)) && near_km <= static_cast<double>(lim[t])) mask |= (1 << t);
+            if ((avail & (1 << t)) && near_km <= static_cast<double>(lim[t]) * lim_scale) mask |= (1 << t);
         }
         if (mask == 0) continue;
-        const double margin = r + dist * turn_margin;
-        bool inside = true;
-        for (const Plane &pl : ps) {
-            if (pl.distance_to(c) > margin) {
-                inside = false;
-                break;
+        // Hysteresis on frustum membership prevents MultiMesh buffer churn during camera orbits
+        // (GPU frustum clipping handles the small extra margin cheaply while eliminating per-frame uploads).
+        const bool keep_orbit_ring = was_in && near_km <= 95.0;
+        if (!keep_orbit_ring) {
+            const double extra_margin = was_in ? 0.55 : 0.14;
+            const double margin = r + dist * (turn_margin + extra_margin);
+            bool inside = true;
+            for (const Plane &pl : ps) {
+                if (pl.distance_to(c) > margin) {
+                    inside = false;
+                    break;
+                }
             }
+            if (!inside) continue;
         }
-        if (!inside) continue;
 
         const uint8_t fl = pb.flags[i];
         if ((fl & 2u) != 0 && near_km <= near_road_km) {
@@ -2324,8 +2343,6 @@ Dictionary SimCore::assign_place_bands(const Array &planes, const Vector3 &eye, 
             if (near_km < min_town_d) min_town_d = near_km;
         }
 
-        const int32_t id = pb.chunk_ids[i];
-        const bool was_near = pb.prev_near.find(id) != pb.prev_near.end();
         const double ch_diam_km = r * 2.0 * planet_km;
         int32_t near_mask = 0;
         int32_t mid_mask = 0;

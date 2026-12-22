@@ -2123,11 +2123,12 @@ func _update_cursor() -> void:
 	if weather_target != Vector3.ZERO and Time.get_ticks_msec() - _preview_asked_ms > 400 and not rig.flying() \
 			and String(state.get("preview", {}).get("reason", "")).begins_with("Too far from the view"):
 		_preview_tool_sent = -2
-	# The core previews the armed tool where the pointer rests.
-	if weather_tool >= 0 and dir != Vector3.ZERO and (weather_tool != _preview_tool_sent or dir.angle_to(_preview_sent) > 0.002):
+	# The core previews the armed tool where the pointer rests (debounced at 12.5 Hz during motion).
+	var now_pv := Time.get_ticks_msec()
+	if weather_tool >= 0 and dir != Vector3.ZERO and (weather_tool != _preview_tool_sent or (now_pv - _preview_asked_ms >= 80 and dir.angle_to(_preview_sent) > 0.003)):
 		_preview_sent = dir
 		_preview_tool_sent = weather_tool
-		_preview_asked_ms = Time.get_ticks_msec()
+		_preview_asked_ms = now_pv
 		sim.set_tool_preview(weather_tool, dir, wind_turn)
 	if dir == Vector3.ZERO:
 		globe.set_cursor(Vector3.UP, 0.0, 0.0)

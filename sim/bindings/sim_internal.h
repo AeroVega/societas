@@ -343,6 +343,13 @@ struct TradeRouteSummary {
 // Simulation indices stay in cells and modes. Only the drawn path is denser.
 constexpr int kWaySteps = 12;
 
+struct TradeHoverBlock {
+    godot::Vector3 center;
+    float radius = 0.0f;
+    uint32_t pt_begin = 0;
+    uint32_t pt_end = 0;
+};
+
 struct TradePairEntry {
     int32_t a = -1;
     int32_t b = -1;
@@ -367,6 +374,8 @@ struct TradePairEntry {
     std::vector<uint8_t> modes;              // TravelMode per edge (0 LAND, 1 RIVER, 2 SEA)
     uint32_t route_begin = 0;
     uint32_t route_end = 0;
+    uint32_t hover_block_begin = 0;
+    uint32_t hover_block_end = 0;
 };
 
 struct RiverRunEntry {
@@ -417,6 +426,9 @@ struct TradeViewData {
     std::vector<TradePairEntry> pairs;
     std::vector<TradeSpatialBucket> pair_buckets;
     std::vector<uint32_t> large_pair_indices;
+    std::vector<TradeSpatialBucket> hover_buckets;
+    std::vector<uint32_t> hover_large_pairs;
+    std::vector<TradeHoverBlock> hover_blocks;
     std::vector<uint32_t> sea_pair_indices;
     std::vector<TradeRouteSummary> routes;
     std::vector<RiverRunEntry> river_runs;

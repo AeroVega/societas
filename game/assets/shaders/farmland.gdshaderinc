@@ -12,8 +12,8 @@ float farm_line(float d, float width, float px) {
 	return (1.0 - smoothstep(max(0.0, width - px), width + px, d)) * min(1.0, width / px);
 }
 
-float farm_noise(vec2 q, float s) {
-	return texture(terrain_noise_tex, q * 0.18 + vec2(s * 0.37, s * 0.71)).r;
+float farm_noise_lod(vec2 q, float s, float lod) {
+	return textureLod(terrain_noise_tex, q * 0.18 + vec2(s * 0.37, s * 0.71), lod).r;
 }
 
 // Orchard bushes as round crowns standing on the ground: a ray from a point of the ground (metres,
@@ -83,30 +83,26 @@ vec3 farmland(vec3 ground, vec3 up, float px, float altitude, float temp, float 
 	float d = length(delta);
 	vec4 counts = farm_record(slot + 4);
 	int count = int(counts.w);
+#ifndef NO_ULTRA_CLOSE
 	// Worn earth beneath houses and paths into the square. Use actual
 	// occupied plots. An empty space between two streets stays grass.
-	if (d < 0.10 && px < 0.006) {
+	if (d < 0.10 && px < 0.006 && (d < 0.020 || (counts.x > 0.5 && d <= counts.z + 0.006))) {
 		float wear = 1.0 - smoothstep(0.009, 0.019, d);
-		for (int j = 0; j < int(counts.x); j++) {
-			vec4 house = farm_record(slot + 5 + count + j);
-			vec3 end = (house.xyz - site.xyz) * radius;
-			float t = clamp(dot(delta, end) / max(1e-7, dot(end, end)), 0.0, 1.0);
-			float yard = 1.0 - smoothstep(house.w * 0.53, house.w * 1.2, length(delta - end));
-			float trail = 1.0 - smoothstep(0.00055, 0.0023, length(delta - t * end));
-			wear = max(wear, max(yard, trail * 0.71));
+		if (counts.x > 0.5 && d <= counts.z + 0.006) {
+			for (int j = 0; j < int(counts.x); j++) {
+				vec4 house = farm_record(slot + 5 + count + j);
+				vec3 end = (house.xyz - site.xyz) * radius;
+				float t = clamp(dot(delta, end) / max(1e-7, dot(end, end)), 0.0, 1.0);
+				float yard = 1.0 - smoothstep(house.w * 0.53, house.w * 1.2, length(delta - end));
+				float trail = 1.0 - smoothstep(0.00055, 0.0023, length(delta - t * end));
+				wear = max(wear, max(yard, trail * 0.71));
+			}
 		}
 		vec3 dirt = mix(ground, vec3(0.29, 0.157, 0.071), 0.62);
 		ground = mix(ground, dirt, wear * (1.0 - smoothstep(0.001, 0.006, px)));
 	}
+#endif
 	if (d <= site.w) return ground;
-	float clearance = 1.0;
-	if (px < 0.06) {
-		for (int j = 0; j < count; j++) {
-			vec4 reserve = farm_record(slot + 5 + j);
-			float gap = length((up - reserve.xyz) * radius) - reserve.w;
-			clearance = min(clearance, smoothstep(0.0, 0.022, gap));
-		}
-	}
 	vec2 q = vec2(dot(delta, axis.xyz), dot(delta, cross(site.xyz, axis.xyz)));
 	int flags = int(axis.w);
 	bool canal = (flags & 1) != 0;
@@ -119,24 +115,36 @@ vec3 farmland(vec3 ground, vec3 up, float px, float altitude, float temp, float 
 		int pid = int(lane.w);
 		tradition = texelFetch(people_look, ivec2(pid % 256, ((pid / 256) % 4) * 10 + 9), 0).rg;
 	}
+	// Explicit mip LOD from pixel footprint avoids implicit-gradient helper stalls in branched farm code.
+	float fn_lod_base = log2(max(px * 0.18 * 256.0, 1e-4));
 	// Rough margins, sheltered pockets and fingers of cultivation. Looser
 	// spacing near the limits of a holding, no regular disks round the towns.
-	float pocket = farm_noise(q * 0.39, seed);
-	float fold = farm_noise(q * 1.08, seed + 4.2);
+	float pocket = farm_noise_lod(q * 0.39, seed, fn_lod_base - 1.36);
+	float fold = farm_noise_lod(q * 1.08, seed + 4.2, fn_lod_base + 0.11);
 	float worked = max(state.g, herds);
-	float valley = farm_noise(q * vec2(0.145, 0.32), seed + 9.1);
+	float valley = farm_noise_lod(q * vec2(0.145, 0.32), seed + 9.1, fn_lod_base - 1.64);
 	float suitability = 0.43 * pocket + 0.21 * fold + 0.44 * worked + 0.48 * valley - 0.04;
 	suitability -= 0.40 * distance_km / reach + 0.49 * d / reach;
 	suitability -= 0.32 * smoothstep(28.0, 95.0, slope);
 	suitability = max(suitability, 0.75 * (1.0 - smoothstep(0.2, 1.8, d)));
-	float yard = site.w * (1.0 + 0.38 * farm_noise(q * 16.0, seed));
-	float edge = clearance * smoothstep(yard, yard + 0.015, d)
+	float yard = site.w * (1.0 + 0.38 * farm_noise_lod(q * 16.0, seed, fn_lod_base + 4.0));
+	float edge = smoothstep(yard, yard + 0.015, d)
 		* (1.0 - smoothstep(0.47 + 0.34 * valley, 0.77 + 0.23 * pocket, distance_km / reach));
 	if (dot(lane.xyz, lane.xyz) > 0.1) {
 		float path = abs(dot(delta, lane.xyz));
 		edge *= mix(smoothstep(0.004, 0.012, path), 1.0, smoothstep(0.12, 0.4, d));
 	}
 	if (suitability < 0.06 || edge <= 0.0) return ground;
+	if (px < 0.06 && count > 0 && d <= counts.y + 0.025) {
+		float clearance = 1.0;
+		for (int j = 0; j < count; j++) {
+			vec4 reserve = farm_record(slot + 5 + j);
+			float gap = length((up - reserve.xyz) * radius) - reserve.w;
+			clearance = min(clearance, smoothstep(0.0, 0.022, gap));
+		}
+		edge *= clearance;
+		if (edge <= 0.0) return ground;
+	}
 
 	// Split meandering bands at staggered headlands. High farms use actual
 	// height for the cross-strip coordinate, so risers turn with the slope.
@@ -204,7 +212,7 @@ vec3 farmland(vec3 ground, vec3 up, float px, float altitude, float temp, float 
 		vec3 sky = sample_ocean_sky(reflect(-view_ws, up), up, sun_dir, 0.0, 0.0);
 		bed = mix(vec3(0.020, 0.036, 0.020), sky, 0.05 + 0.22 * pow(1.0 - clamp(dot(view_ws, up), 0.0, 1.0), 3.0));
 	}
-	if (blossom) sprout = mix(sprout, vec3(0.42, 0.42, 0.36), 0.42 * smoothstep(0.46, 0.62, farm_noise(q * 74.0, seed + 2.0)));
+	if (blossom) sprout = mix(sprout, vec3(0.42, 0.42, 0.36), 0.42 * smoothstep(0.46, 0.62, farm_noise_lod(q * 74.0, seed + 2.0, fn_lod_base + 6.21)));
 	float stand_cover = growth * ((wet ? 0.92 : 0.68) + (wet ? 0.08 : 0.32) * health);
 	vec3 colour = mix(bed, sprout, stand_cover);
 	colour = mix(colour, mix(soil, straw, 0.47), cut);
@@ -231,18 +239,19 @@ vec3 farmland(vec3 ground, vec3 up, float px, float altitude, float temp, float 
 		float divide = abs(fract(strip + 0.5) - 0.5) * run / plots;
 		float margin = min(side, divide);
 		float hedge_width = mix(0.0018, 0.006, smoothstep(0.001, 0.006, px));
-		float hedge = farm_line(margin, hedge_width, px) * smoothstep(0.31, 0.63, farm_noise(q * 9.0, seed));
+		float hedge = farm_line(margin, hedge_width, px) * smoothstep(0.31, 0.63, farm_noise_lod(q * 9.0, seed, fn_lod_base + 3.17));
 		vec3 tilled = colour * mix(0.69, 1.19, plot);
 		colour = mix(colour, mix(tilled, vec3(0.031, 0.055, 0.017), hedge), aerial_weight * detail);
 	}
 	if (detail > 0.001) {
+#ifndef NO_ULTRA_CLOSE
 		// Ridges and furrows, crowns in the orchard, cut straw in stooks.
 		float furrow = sin(q.y * (tuber ? 1900.0 : 3100.0)) * (1.0 - smoothstep(0.00035, 0.0011, px));
-		float clumps = farm_noise(q * 103.0, seed);
 		float close_crop = 1.0 - smoothstep(0.00065, 0.002, px);
 		if (close_crop > 0.0) {
+			float clumps = farm_noise_lod(q * 103.0, seed, fn_lod_base + 6.69);
 			// Uneven emergence, turns at the headland and dry gaps between raised rows.
-			float blades = farm_noise(q * vec2(117.0, 265.0), seed);
+			float blades = farm_noise_lod(q * vec2(117.0, 265.0), seed, fn_lod_base + 7.5);
 			float tuft = hash12(floor(flat_km * vec2(2700.0, 3500.0)) + seed);
 			blades += (tuft - 0.5) * (1.0 - smoothstep(0.00009, 0.00026, px));
 			float head = 1.0 - smoothstep(0.0, 0.012, margins.x);
@@ -301,8 +310,8 @@ vec3 farmland(vec3 ground, vec3 up, float px, float altitude, float temp, float 
 				float on_bush = 0.0;
 				if (hit > 0.0) {
 					vec3 at_m = vec3(g, 0.0) + to_eye * hit;
-					float leaf = farm_noise(at_m.xy * 0.0052 + at_m.z * vec2(0.0031, 0.0047), seed);
-					float leaf2 = farm_noise(at_m.yx * 0.0017 + at_m.z * vec2(0.0011, 0.0023), seed + 3.0);
+					float leaf = farm_noise_lod(at_m.xy * 0.0052 + at_m.z * vec2(0.0031, 0.0047), seed, 0.0);
+					float leaf2 = farm_noise_lod(at_m.yx * 0.0017 + at_m.z * vec2(0.0011, 0.0023), seed + 3.0, 0.0);
 					float light_leaf = clamp(0.30 + 0.55 * leaf + 0.75 * (leaf2 - 0.5) + 0.25 * n.z, 0.0, 1.0);
 					bush = mix(vec3(0.020, 0.040, 0.010), vec3(0.150, 0.190, 0.042), light_leaf * light_leaf);
 					bush *= 0.45 + 0.55 * smoothstep(0.0, 1.6, at_m.z);
@@ -321,12 +330,15 @@ vec3 farmland(vec3 ground, vec3 up, float px, float altitude, float temp, float 
 			float crown = 1.0 - smoothstep(0.15, 0.28, length(repeat_at * vec2(2.9, 2.1)));
 			colour = mix(colour, straw, cut * (1.0 - fallow) * crown * (1.0 - smoothstep(0.0006, 0.003, px)));
 		}
+#else
+		if (orchard) colour = mix(colour, vec3(0.062, 0.088, 0.022), 0.34);
+#endif
 		vec3 verge = pasture ? vec3(0.105, 0.062, 0.032) : mix(ground, vec3(0.040, 0.066, 0.018), 0.6);
 		if (wet || terrace) verge = soil * 0.68;
 		float hedge = farm_line(side, pasture ? 0.001 : 0.0035, px);
 		// Hedge crowns break the silhouette of a bank, fence posts punctuate pasture.
-		float hedge_seed = farm_noise(q * 90.0, seed);
-		if (!wet && !terrace && !canal) {
+		if (!wet && !terrace && !canal && side < 0.008 + px) {
+			float hedge_seed = farm_noise_lod(q * 90.0, seed, fn_lod_base + 6.49);
 			float radius_km = pasture ? 0.0016 : 0.003 + 0.004 * hedge_seed;
 			hedge = max(hedge, farm_line(side, radius_km, px) * smoothstep(0.17, 0.44, hedge_seed));
 			verge *= 0.58 + 0.84 * hedge_seed;
@@ -335,26 +347,29 @@ vec3 farmland(vec3 ground, vec3 up, float px, float altitude, float temp, float 
 		if (terrace) colour *= 1.0 - 0.34 * farm_line(margins.y, 0.006, px);
 		if (canal && !pasture) {
 			float channel = min(margins.y, margins.x + 0.002);
-			if (wet || crop == 3) {
-				// An earth-banked channel, the sky lying in it.
-				vec3 sky = sample_ocean_sky(reflect(-view_ws, up), up, sun_dir, 0.0, 0.0);
-				float ruffle = farm_noise(q * 34.0, seed) * 0.7 + 0.3 * farm_noise(q * 110.0, seed);
-				vec3 ditch = mix(vec3(0.016, 0.036, 0.046), sky, 0.22 + 0.72 * pow(1.0 - clamp(dot(view_ws, up), 0.0, 1.0), 1.6));
-				ditch *= 0.80 + 0.85 * smoothstep(0.36, 0.68, ruffle);
-				colour = mix(colour, ground * vec3(0.72, 0.80, 0.60), 0.8 * farm_line(channel, 0.0031, px) * detail);
-				colour = mix(colour, soil * vec3(0.62, 0.58, 0.52), farm_line(channel, 0.0023, px) * detail);
-				colour = mix(colour, ditch, farm_line(channel, 0.0015, px) * detail);
-			} else {
-				// A farm lane between grass verges, worn into two ruts.
-				float worn = farm_noise(q * 60.0, seed);
-				colour = mix(colour, ground * 0.92, farm_line(channel, 0.0040 + 0.0012 * worn, px) * detail);
-				vec3 dust = mix(vec3(0.155, 0.098, 0.056), vec3(0.262, 0.178, 0.110), worn);
-				dust = mix(dust, ground, 0.55 * (1.0 - smoothstep(0.0002, 0.0006, channel)) * (1.0 - smoothstep(0.0002, 0.0008, px)));
-				colour = mix(colour, dust, farm_line(channel, 0.0016 + 0.0004 * worn, px) * detail);
+			if (channel < 0.006 + px) {
+				if (wet || crop == 3) {
+					// An earth-banked channel, the sky lying in it.
+					vec3 sky = sample_ocean_sky(reflect(-view_ws, up), up, sun_dir, 0.0, 0.0);
+					float ruffle = farm_noise_lod(q * 34.0, seed, fn_lod_base + 5.09) * 0.7 + 0.3 * farm_noise_lod(q * 110.0, seed, fn_lod_base + 6.78);
+					vec3 ditch = mix(vec3(0.016, 0.036, 0.046), sky, 0.22 + 0.72 * pow(1.0 - clamp(dot(view_ws, up), 0.0, 1.0), 1.6));
+					ditch *= 0.80 + 0.85 * smoothstep(0.36, 0.68, ruffle);
+					colour = mix(colour, ground * vec3(0.72, 0.80, 0.60), 0.8 * farm_line(channel, 0.0031, px) * detail);
+					colour = mix(colour, soil * vec3(0.62, 0.58, 0.52), farm_line(channel, 0.0023, px) * detail);
+					colour = mix(colour, ditch, farm_line(channel, 0.0015, px) * detail);
+				} else {
+					// A farm lane between grass verges, worn into two ruts.
+					float worn = farm_noise_lod(q * 60.0, seed, fn_lod_base + 5.91);
+					colour = mix(colour, ground * 0.92, farm_line(channel, 0.0040 + 0.0012 * worn, px) * detail);
+					vec3 dust = mix(vec3(0.155, 0.098, 0.056), vec3(0.262, 0.178, 0.110), worn);
+					dust = mix(dust, ground, 0.55 * (1.0 - smoothstep(0.0002, 0.0006, channel)) * (1.0 - smoothstep(0.0002, 0.0008, px)));
+					colour = mix(colour, dust, farm_line(channel, 0.0016 + 0.0004 * worn, px) * detail);
+				}
 			}
 		}
 	}
-	colour *= 0.91 + 0.16 * fold + 0.10 * (farm_noise(q * 45.0, seed) - 0.5) * detail;
+	float micro_f = detail > 0.001 ? 0.10 * (farm_noise_lod(q * 45.0, seed, fn_lod_base + 5.49) - 0.5) * detail : 0.0;
+	colour *= 0.91 + 0.16 * fold + micro_f;
 	colour = mix(colour, vec3(0.055, 0.075, 0.066), smoothstep(0.06, 0.62, state.a));
 	return mix(ground, colour, edge * occupancy * mix(0.89, 0.54, distant));
 }

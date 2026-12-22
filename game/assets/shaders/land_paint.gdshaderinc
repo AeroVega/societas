@@ -93,9 +93,9 @@ LandPaint land_paint(vec3 up, vec3 base_n, vec2 gm, vec2 dx, vec2 dy, float heig
 	float lod_base = log2(max(px, 1e-4) * 256.0);
 	vec3 n2k = paint_noise_lod(gm, 2048.0, lod_base - 11.0);
 	vec3 n512 = paint_noise_lod(gm + 91.0, 512.0, lod_base - 9.0);
-	vec3 n128 = px < 85.0 ? paint_noise_lod(gm, 128.0, lod_base - 7.0) : vec3(0.5);
-	vec3 n32 = px < 20.0 ? paint_noise_lod(gm + 17.0, 32.0, lod_base - 5.0) : vec3(0.5);
-	vec3 n8 = px < 5.0 ? paint_noise_lod(gm, 8.0, lod_base - 3.0) : vec3(0.5);
+	vec3 n128 = px < 52.0 ? paint_noise_lod(gm, 128.0, lod_base - 7.0) : vec3(0.5);
+	vec3 n32 = px < 13.0 ? paint_noise_lod(gm + 17.0, 32.0, lod_base - 5.0) : vec3(0.5);
+	vec3 n8 = px < 3.4 ? paint_noise_lod(gm, 8.0, lod_base - 3.0) : vec3(0.5);
 	float grade = length(cross(base_n, up));
 	vec3 downhill = base_n - up * dot(base_n, up);
 	downhill /= max(length(downhill), 1e-4);
@@ -161,6 +161,7 @@ LandPaint land_paint(vec3 up, vec3 base_n, vec2 gm, vec2 dx, vec2 dy, float heig
 	}
 	vec3 turf = grass;
 	grass *= 0.70 + 0.62 * n8.b;
+#ifndef NO_ULTRA_CLOSE
 	float near = 1.0 - smoothstep(0.12, 0.70, px);
 	if (near > 0.0) {
 		// Tussocks: a lit crown and a dark root to each, taller where the ground is damp; and the
@@ -178,6 +179,7 @@ LandPaint land_paint(vec3 up, vec3 base_n, vec2 gm, vec2 dx, vec2 dy, float heig
 		vec3 petal = fract(h * 91.0) < 0.55 ? vec3(0.62, 0.60, 0.52) : (fract(h * 91.0) < 0.85 ? vec3(0.66, 0.44, 0.05) : vec3(0.32, 0.12, 0.42));
 		grass = mix(grass, petal, dot_f * drift_f * 0.85);
 	}
+#endif
 
 	// Soil and what lies on it where little grows.
 	vec3 soil = mix(vec3(0.120, 0.070, 0.036), vec3(0.205, 0.128, 0.070), n32.r);
@@ -193,6 +195,7 @@ LandPaint land_paint(vec3 up, vec3 base_n, vec2 gm, vec2 dx, vec2 dy, float heig
 		vec3 gravel = mix(vec3(0.080, 0.052, 0.036), vec3(0.250, 0.170, 0.115), n8.b * 0.6 + 0.4 * n2g);
 		sand = mix(sand, gravel, pebbly * 0.75);
 	}
+#ifndef NO_ULTRA_CLOSE
 	// Pans where the last water dried: the mud has shrunk into plates. Stones lie about on the rest.
 	float close = 1.0 - smoothstep(0.16, 0.60, px);
 	if (dry * close > 0.01) {
@@ -207,6 +210,7 @@ LandPaint land_paint(vec3 up, vec3 base_n, vec2 gm, vec2 dx, vec2 dy, float heig
 		float stony = smoothstep(0.40, 0.62, pebbly * 0.6 + n128.g * 0.5) * step(0.45, stone_at.y);
 		sand = mix(sand, mix(vec3(0.060, 0.044, 0.036), vec3(0.330, 0.255, 0.190), fract(stone_at.y * 17.0)), stony * close * smoothstep(0.42, 0.62, stone_at.x));
 	}
+#endif
 	// The hills of the cool deserts are striped: lilac ash, rust, cream, each an old lake's floor.
 	float striped = sage * smoothstep(0.46, 0.58, 0.6 * n2k.g + 0.4 * n512.r) * smoothstep(0.02, 0.09, grade);
 	if (striped > 0.01) {
@@ -241,8 +245,11 @@ LandPaint land_paint(vec3 up, vec3 base_n, vec2 gm, vec2 dx, vec2 dy, float heig
 	// Low round bushes, too many to stand as models: sage in the cool deserts, rosemary, broom and
 	// lavender on the dry hills, thorn in the savanna.
 	float bushy = max(max(1.25 * scrub, 0.75 * sage * (1.0 - salt)), 0.38 * savanna) * wild * (1.0 - beach);
-	float seen = 1.0 - smoothstep(0.6, 2.2, px);
 	float thicket = smoothstep(mix(0.40, 0.33, scrub), mix(0.62, 0.55, scrub), 0.45 * n128.r + 0.35 * n32.g + 0.20 * n512.b);
+#ifdef NO_ULTRA_CLOSE
+	col = mix(col, mix(vec3(0.062, 0.072, 0.034), vec3(0.118, 0.122, 0.088), sage), clamp(0.55 * bushy, 0.0, 0.75) * thicket);
+#else
+	float seen = 1.0 - smoothstep(0.6, 2.2, px);
 	// From farther off they are a bloom of grey-green on the slope.
 	col = mix(col, mix(vec3(0.062, 0.072, 0.034), vec3(0.118, 0.122, 0.088), sage), clamp(0.55 * bushy, 0.0, 0.75) * thicket * (1.0 - seen));
 	if (bushy * seen > 0.01) {
@@ -265,6 +272,7 @@ LandPaint land_paint(vec3 up, vec3 base_n, vec2 gm, vec2 dx, vec2 dy, float heig
 		col *= 1.0 + 0.35 * tundra * level * seen * (rim - 0.4);
 		pool = tundra * level * seen * step(frost.y, 0.42) * smoothstep(0.30, 0.38, frost.x + 0.2 * (n8.g - 0.5));
 	}
+#endif
 
 	// Beds of rock. The eye reads a cliff by its ledges: each bed has a riser of bare stone and a
 	// tread where soil gathers, and the slope's normal is stepped to match.
@@ -293,9 +301,18 @@ LandPaint land_paint(vec3 up, vec3 base_n, vec2 gm, vec2 dx, vec2 dy, float heig
 		// broad courses, not as stripes.
 		float sets = count / 5.0 + 1.1 * (n2k.b - 0.5) + 0.5 * (n512.b - 0.5);
 		float aa_sets = fwidth(sets);
-		vec3 course = mix(rock_bed(kinds, floor(sets) - 1.0), rock_bed(kinds, floor(sets)), smoothstep(0.0, 0.10 + aa_sets, fract(sets)));
-		vec3 own_bed = mix(rock_bed(kinds, bed - 1.0), rock_bed(kinds, bed), smoothstep(0.0, 0.09 + aa, at));
-		vec3 stone = mix(course, own_bed, 0.52 * (1.0 - smoothstep(0.10, 0.60, aa)));
+		float fsets = fract(sets);
+		float s_blend = smoothstep(0.0, 0.10 + aa_sets, fsets);
+		vec3 course = rock_bed(kinds, floor(sets));
+		if (s_blend < 0.999) course = mix(rock_bed(kinds, floor(sets) - 1.0), course, s_blend);
+		vec3 stone = course;
+		float bed_w = 0.52 * (1.0 - smoothstep(0.10, 0.60, aa));
+		if (bed_w > 0.001) {
+			float b_blend = smoothstep(0.0, 0.09 + aa, at);
+			vec3 own_bed = rock_bed(kinds, bed);
+			if (b_blend < 0.999) own_bed = mix(rock_bed(kinds, bed - 1.0), own_bed, b_blend);
+			stone = mix(course, own_bed, bed_w);
+		}
 		// The high country is older rock: cold grey, veined with paler stone, its beds folded away.
 		vec3 granite = mix(vec3(0.090, 0.092, 0.102), vec3(0.265, 0.250, 0.240), clamp(0.5 * n128.b + 0.5 * n512.r + 0.9 * (n32.r - 0.5), 0.0, 1.0));
 		granite = mix(granite, vec3(0.200, 0.130, 0.095), 0.45 * smoothstep(0.52, 0.70, n2k.g * 0.5 + n512.b * 0.5));
@@ -313,6 +330,10 @@ LandPaint land_paint(vec3 up, vec3 base_n, vec2 gm, vec2 dx, vec2 dy, float heig
 	}
 	o.rock = rock;
 	o.grass *= 1.0 - max(rock, apron);
+
+	// Hoist shared 512 m and 128 m normal samples so woodland canopy and ground relief never sample them twice.
+	vec2 s512 = px < 220.0 ? paint_slope_lod(gm + 91.0, 512.0, lod_base - 9.0) : vec2(0.0);
+	vec2 s128 = px < 55.0 ? paint_slope_lod(gm, 128.0, lod_base - 7.0) : vec2(0.0);
 
 	// Bushes and stands of trees too far off to stand up on their own, lit from the sun's side.
 	vec2 lean = vec2(0.0);
@@ -333,10 +354,8 @@ LandPaint land_paint(vec3 up, vec3 base_n, vec2 gm, vec2 dx, vec2 dy, float heig
 			leaf = mix(leaf, leaf * vec3(0.62, 0.92, 1.05), 1.0 - smoothstep(2.0, 9.0, warm));
 			leaf = mix(leaf, leaf * vec3(1.9, 1.35, 0.95), dry);
 			col = mix(col, leaf, woods * 0.92);
-			vec2 wslope = vec2(0.0);
+			vec2 wslope = s128 * 1.3 + s512 * 0.9;
 			if (px < 42.0) wslope += paint_slope_lod(gm + 5.0, 64.0, lod_base - 6.0) * 1.5;
-			if (px < 85.0) wslope += paint_slope_lod(gm, 128.0, lod_base - 7.0) * 1.3;
-			if (px < 340.0) wslope += paint_slope_lod(gm + 91.0, 512.0, lod_base - 9.0) * 0.9;
 			lean = wslope * woods;
 		}
 	}
@@ -372,13 +391,14 @@ LandPaint land_paint(vec3 up, vec3 base_n, vec2 gm, vec2 dx, vec2 dy, float heig
 	// Relief too small for the mesh.
 	float hard = max(rock, 0.8 * apron) * (1.0 - snow);
 	float hill = smoothstep(0.08, 0.32, grade) * (1.0 - 0.6 * snow);
-	vec2 slope = vec2(0.0);
-	if (hill > 0.005 && px < 680.0) slope += paint_slope_lod(gm, 1024.0, lod_base - 10.0) * (0.75 * hill);
-	if (px < 340.0) slope += paint_slope_lod(gm + 91.0, 512.0, lod_base - 9.0) * mix(mix(0.16, 0.70, hill), mix(1.35, 0.85, worn), hard);
-	if (px < 85.0) slope += paint_slope_lod(gm, 128.0, lod_base - 7.0) * mix(mix(0.17, 0.42, hill), mix(1.15, 0.45, worn), hard);
-	if (px < 20.0) slope += paint_slope_lod(gm + 17.0, 32.0, lod_base - 5.0) * mix(0.16, 0.62, hard);
-	if (px < 5.0) slope += paint_slope_lod(gm, 8.0, lod_base - 3.0) * mix(0.20, 0.40, hard);
-	if (px < 1.2) slope += paint_slope_lod(gm + 3.0, 2.0, lod_base - 1.0) * 0.42;
+	vec2 slope = s512 * mix(mix(0.16, 0.70, hill), mix(1.35, 0.85, worn), hard)
+		+ s128 * mix(mix(0.17, 0.42, hill), mix(1.15, 0.45, worn), hard);
+	if (hill > 0.005 && px < 480.0) slope += paint_slope_lod(gm, 1024.0, lod_base - 10.0) * (0.75 * hill);
+	if (px < 14.0) slope += paint_slope_lod(gm + 17.0, 32.0, lod_base - 5.0) * mix(0.16, 0.62, hard);
+#ifndef NO_ULTRA_CLOSE
+	if (px < 3.5) slope += paint_slope_lod(gm, 8.0, lod_base - 3.0) * mix(0.20, 0.40, hard);
+	if (px < 0.85) slope += paint_slope_lod(gm + 3.0, 2.0, lod_base - 1.0) * 0.42;
+#endif
 	float snow_carve = snow * (1.0 - 0.7 * glassy);
 	if (snow_carve > 0.005) {
 		float lod_carve = log2(max(max(length(dx * vec2(1.0, 0.25)), length(dy * vec2(1.0, 0.25))), 1e-4) * 256.0);
@@ -407,6 +427,7 @@ LandPaint land_paint(vec3 up, vec3 base_n, vec2 gm, vec2 dx, vec2 dy, float heig
 		col = mix(col, mix(vec3(0.225, 0.146, 0.086), vec3(0.355, 0.240, 0.145), smoothstep(0.1, 0.66, at_dune)) * (0.92 + 0.16 * n32.r), 0.8 * sea);
 		col *= 1.0 - 0.14 * lee * high;
 	}
+#ifndef NO_ULTRA_CLOSE
 	// Wind draws ripples on open sand.
 	float loose = dry * hot * (1.0 - pebbly) * (1.0 - rock) * bare * (1.0 - smoothstep(0.10, 0.50, px));
 	if (loose > 0.01) {
@@ -423,6 +444,7 @@ LandPaint land_paint(vec3 up, vec3 base_n, vec2 gm, vec2 dx, vec2 dy, float heig
 		o.bump += vec2(0.42, 0.91) * ridge * 0.16 * drifted;
 		col *= 1.0 + 0.13 * ridge * drifted;
 	}
+#endif
 	// Through kilometres of air the greens lose their brightness.
 	float off = smoothstep(9.0, 60.0, km) * (1.0 - snow);
 	col = mix(col, dot(col, vec3(0.3, 0.59, 0.11)) * vec3(1.02, 0.99, 0.74), 0.46 * off) * (1.0 + 0.12 * off);

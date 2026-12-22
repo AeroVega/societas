@@ -382,7 +382,7 @@ vec3 triplanar_weights(vec3 dir) {
 	vec3 b = a * a;
 	vec3 w = b * b;
 	w /= max(w.x + w.y + w.z, 1e-5);
-	w = max(w - vec3(0.03), vec3(0.0));
+	w = max(w - vec3(0.07), vec3(0.0));
 	return w / max(w.x + w.y + w.z, 1e-5);
 }
 
@@ -991,7 +991,8 @@ PlanetSurface evaluate_true_colour_surface(
 		}
 
 		// Fresnel atmospheric sky reflection on open water.
-		if (sea_ice_amt < 0.999) {
+		// In full orbit, orbit_look replaces ocean shading and blends water_col at 10% weight.
+		if (sea_ice_amt < 0.999 && !(orbit_full && sea_ice_amt < 0.01 && u_air_on < 0.01)) {
 			float ndotv = clamp(dot(n_water, view_ws), 0.0, 1.0);
 			float omv = 1.0 - ndotv;
 			float omv2 = omv * omv;
@@ -1049,6 +1050,97 @@ PlanetSurface evaluate_true_colour_surface(
 	return s;
 }
 
+// Lean ocean-only path for CLOSE_PAINTED_ONLY tiles (painted == 1.0 on all land pixels),
+// identical to evaluate_true_colour_surface's ocean branch without compiling 500 lines of
+// unused triplanar land shading into the close-range fragment shader.
+PlanetSurface evaluate_close_ocean(
+		vec3 up,
+		vec3 view_ws,
+		float land,
+		float elev,
+		float ice,
+		vec2 current,
+		vec2 wind,
+		vec4 air,
+		vec3 life,
+		float river_opening) {
+	PlanetSurface s;
+	vec3 tw = triplanar_weights(up);
+	float depth_m = max(ocean_level - elev, 0.0);
+	float sea_ice_amt = clamp(ice, 0.0, 1.0);
+	float shallow_w = exp(-depth_m / 240.0);
+	float shelf_w = exp(-depth_m / 1550.0);
+	vec3 water_col = mix(vec3(0.010, 0.042, 0.13), vec3(0.028, 0.17, 0.34), shelf_w);
+	water_col = mix(water_col, vec3(0.075, 0.40, 0.48), shallow_w * 0.82);
+
+	float shallow_sand = exp(-depth_m / 60.0) * (1.0 - sea_ice_amt) * mix(0.65, 0.20, u_zoom_blend);
+	float n_meso_r = (shallow_sand > 0.001 || sea_ice_amt > 0.001) ? sample_triplanar_scalar(terrain_noise_tex, up, tw, 58.0) : 0.5;
+	water_col += vec3(0.05, 0.10, 0.09) * shallow_sand * (0.65 + 0.35 * n_meso_r);
+	water_col = current_colour(water_col, up, current);
+	if (life.x < 1e6) {
+		float sea_life = smoothstep(0.1, 0.8, life.y) * life_shown(life.x, 60.0) * (1.0 - sea_ice_amt);
+		water_col = mix(water_col, life_sea.rgb, sea_life * 0.40);
+	}
+	if (air.b > 0.001) {
+		float n_macro_r = sample_triplanar_scalar(terrain_noise_tex, up, tw, 11.0);
+		water_col = mix(water_col, vec3(0.70, 0.74, 0.77), air.b * 0.42 * (0.6 + 0.4 * n_macro_r));
+	}
+
+	vec3 n_water = up;
+	float wind_rough = clamp(length(wind) / 14.0, 0.0, 1.0);
+	float ripple_amp = mix(0.24, 0.095, u_zoom_blend) * (0.65 + 0.55 * wind_rough) * (1.0 - sea_ice_amt);
+	float anim_t = u_planet_time * current_shimmer;
+	if (ripple_amp > 0.001) {
+		vec3 east = east_at(up);
+		vec3 north = cross(up, east);
+		vec3 flow_dir = east * (current.x * 0.35 + wind.x * 0.04 + 0.25) + north * (current.y * 0.35 + wind.y * 0.04 + 0.15);
+		float wave_scale_a = mix(290.0, 26.0, u_zoom_blend);
+		float wave_scale_b = mix(640.0, 58.0, u_zoom_blend);
+		vec3 p_wave_a = up + flow_dir * (anim_t * mix(0.00018, 0.0014, u_zoom_blend));
+		vec3 p_wave_b = up - flow_dir.yzx * (anim_t * mix(0.00014, 0.0011, u_zoom_blend)) + vec3(0.37, 0.19, 0.53);
+		n_water = sample_triplanar_water_2(water_normal_tex, p_wave_a, p_wave_b, up, tw,
+			wave_scale_a, ripple_amp, wave_scale_b, ripple_amp * 0.72);
+	}
+	if (sea_ice_amt < 0.999) {
+		float ndotv = clamp(dot(n_water, view_ws), 0.0, 1.0);
+		float omv = 1.0 - ndotv;
+		float omv2 = omv * omv;
+		float fresnel = 0.02 + 0.98 * (omv2 * omv2 * omv);
+		vec3 refl_dir = reflect(-view_ws, n_water);
+		vec3 sky_refl = sample_ocean_sky(refl_dir, up, sun_dir, air.x, air.y);
+		water_col = mix(water_col, sky_refl, clamp(fresnel * 0.62, 0.0, 0.68) * (1.0 - sea_ice_amt));
+	}
+	float foam = 0.0;
+	float foam_zoom = 1.0 - smoothstep(0.18, 0.68, u_zoom_blend);
+	if (foam_zoom > 0.005) {
+		float foam_range = mix(mix(42.0, 20.0, u_air_on), 85.0, u_zoom_blend);
+		float shore_norm = clamp(depth_m / foam_range, 0.0, 1.0);
+		water_col *= mix(vec3(1.0), vec3(0.40, 0.69, 0.86), shore_norm * foam_zoom);
+		if (shore_norm < 0.999) {
+			float foam_noise = sample_triplanar_scalar(terrain_noise_tex, up + vec3(anim_t * 0.0002), tw, mix(560.0, 140.0, u_zoom_blend));
+			float foam_fine = sample_triplanar_scalar(terrain_noise_tex, up - vec3(anim_t * 0.00015), tw, mix(1150.0, 280.0, u_zoom_blend));
+			float lacy = foam_noise * 0.65 + foam_fine * 0.35;
+			float roll = fract(shore_norm * 2.7 + anim_t * 0.10 + foam_noise * 0.62 + foam_fine * 0.28);
+			float crest_line = smoothstep(0.0, 0.035, roll) * (1.0 - smoothstep(0.05, 0.15, roll));
+			float wash = (1.0 - smoothstep(0.05, 0.55, roll)) * smoothstep(0.45, 0.80, lacy);
+			float broken = smoothstep(0.28, 0.58, lacy + 0.12);
+			float surf_foam = (crest_line * 0.95 + wash * 0.45) * broken * (1.0 - smoothstep(0.30, 1.0, shore_norm));
+			float crest_foam = (1.0 - smoothstep(0.0, 0.16, shore_norm)) * smoothstep(0.32, 0.72, lacy + 0.18);
+			foam = clamp(max(surf_foam, crest_foam * 0.72), 0.0, 1.0) * (1.0 - land) * (1.0 - clamp(sea_ice_amt * 1.4, 0.0, 1.0)) * foam_zoom * (1.0 - river_opening);
+			water_col = mix(water_col, mix(vec3(0.88, 0.93, 0.95), vec3(0.50, 0.55, 0.57), u_air_on), foam * mix(0.95, 0.72, u_air_on));
+		}
+	}
+	water_col = mix(water_col, tc_sea_ice.rgb * mix(0.92, 1.04, n_meso_r), sea_ice_amt);
+	s.albedo = water_col;
+	s.normal_ws = n_water;
+	s.roughness = clamp(mix(0.08 + 0.09 * wind_rough, 0.52, max(foam * 0.7, sea_ice_amt)), 0.06, 0.96);
+	s.specular = mix(0.92, 0.38, max(foam * 0.6, sea_ice_amt));
+	s.ao = 1.0;
+	s.cover = vec4(0.0);
+	s.emission = vec3(0.0);
+	return s;
+}
+
 // The planet from high up, as a photograph would have it: mountains stand in their own shade, woods
 // are deep and mottled, deserts tan, and the sea is navy with a bright shelf along the coasts.
 void orbit_look(vec3 up, vec3 macro_nw, float land, float above, float ice, float km,
@@ -1058,8 +1150,27 @@ void orbit_look(vec3 up, vec3 macro_nw, float land, float above, float ice, floa
 	float open = 1.0 - smoothstep(0.15, 0.7, ice);
 	vec3 tw = triplanar_weights(up);
 	if (land > 0.001) {
-		float broad = sample_triplanar_scalar(terrain_noise_tex, up, tw, 9.0);
-		vec3 fine = sample_triplanar_rgb(terrain_noise_tex, up, tw, 34.0);
+		float broad = 0.0;
+		vec3 fine = vec3(0.0);
+		float wsum = 0.0;
+		if (tw.x > 0.004) {
+			broad += texture(terrain_noise_tex, up.yz * 9.0).r * tw.x;
+			fine += texture(terrain_noise_tex, up.yz * 34.0).rgb * tw.x;
+			wsum += tw.x;
+		}
+		if (tw.y > 0.004) {
+			broad += texture(terrain_noise_tex, up.xz * 9.0).r * tw.y;
+			fine += texture(terrain_noise_tex, up.xz * 34.0).rgb * tw.y;
+			wsum += tw.y;
+		}
+		if (tw.z > 0.004) {
+			broad += texture(terrain_noise_tex, up.xy * 9.0).r * tw.z;
+			fine += texture(terrain_noise_tex, up.xy * 34.0).rgb * tw.z;
+			wsum += tw.z;
+		}
+		float inv_w = 1.0 / max(wsum, 1e-5);
+		broad *= inv_w;
+		fine *= inv_w;
 		float crest = 1.0 - abs(fine.r * 2.0 - 1.0);
 		float arid = smoothstep(0.90, 1.07, col.r / max(col.g, 0.01));
 		vec3 wood = col * mix(vec3(0.34, 0.47, 0.22), vec3(0.62, 0.70, 0.34), smoothstep(0.35, 0.65, broad * 0.5 + fine.g * 0.5));

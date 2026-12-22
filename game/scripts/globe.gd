@@ -506,10 +506,11 @@ func update_data(sim: RefCounted, state: Dictionary) -> void:
 		# unless Winds overlay or an active weather event (ad_key == 0) is showing.
 		var now_ms := Time.get_ticks_msec()
 		var paused_now: bool = state.get("paused", false)
-		var ad_interval := 350 if int(state.get("era", 0)) != 0 else 100
+		var fast_p2: bool = int(state.get("era", 0)) != 0 and overlay == 0 and not paused_now and float(state.get("years_per_second", 0.0)) >= 2.5
+		var ad_interval := 650 if fast_p2 else (350 if int(state.get("era", 0)) != 0 else 100)
 		var ad_due := paused_now or ad_key == 0 or fresh_c or overlay != _ad_overlay or bool(state.get("stroke_limited", false)) or _ad_upload_ms == 0 or now_ms - _ad_upload_ms >= ad_interval
 		var fresh_ad := ad_changed and ad_due
-		var d_due := paused_now or ad_key == 0 or overlay == 5 or overlay == 6 or overlay != _ad_overlay or _d_upload_ms == 0 or now_ms - _d_upload_ms >= (350 if int(state.get("era", 0)) != 0 else 200)
+		var d_due := paused_now or ad_key == 0 or overlay == 5 or overlay == 6 or overlay != _ad_overlay or _d_upload_ms == 0 or now_ms - _d_upload_ms >= (650 if fast_p2 else (350 if int(state.get("era", 0)) != 0 else 200))
 		var fresh_d := ad_changed and d_due
 		if fresh_ad:
 			_ad_key = ad_key
@@ -517,7 +518,7 @@ func update_data(sim: RefCounted, state: Dictionary) -> void:
 			_ad_overlay = overlay
 		if fresh_d:
 			_d_upload_ms = now_ms
-		var b_due := paused_now or overlay == 4 or ad_key == 0 or now_ms - _b_upload_ms >= (350 if int(state.get("era", 0)) != 0 else G_UPLOAD_MS)
+		var b_due := paused_now or overlay == 4 or ad_key == 0 or now_ms - _b_upload_ms >= (650 if fast_p2 else (350 if int(state.get("era", 0)) != 0 else G_UPLOAD_MS))
 		var fresh_b := (fresh_ad or ad_key != _b_key) and b_due
 		if fresh_b:
 			_b_key = ad_key
@@ -530,9 +531,10 @@ func update_data(sim: RefCounted, state: Dictionary) -> void:
 	# Texture G (Part 2): soil water, fields, crops, floods.
 	var paused_gh: bool = state.get("paused", false)
 	var now_gh := Time.get_ticks_msec()
+	var gh_interval := 550 if (not paused_gh and overlay == 0 and float(state.get("years_per_second", 0.0)) >= 2.5) else 350
 	var uploaded_gh := false
 	var g_key: int = sim.get_texture_g_key()
-	var g_due: bool = now_gh - _g_upload_ms >= 350 or paused_gh
+	var g_due: bool = now_gh - _g_upload_ms >= gh_interval or paused_gh
 	if g_key == 0:
 		_set_surface("society_on", 0.0)
 		_g_key = 0
@@ -551,7 +553,7 @@ func update_data(sim: RefCounted, state: Dictionary) -> void:
 
 	# Texture H (Part 2): zero-alloc per-hex culture ID, secondary ID, population density, border/war flags.
 	var h_key: int = sim.get_texture_h_key()
-	var h_due: bool = paused_gh or (not uploaded_gh and now_gh - _h_upload_ms >= 350)
+	var h_due: bool = paused_gh or (not uploaded_gh and now_gh - _h_upload_ms >= gh_interval)
 	if h_key == 0:
 		_set_surface("culture_tex_on", 0.0)
 		_h_key = 0
