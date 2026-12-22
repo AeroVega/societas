@@ -161,7 +161,7 @@ SurfaceDetail ground_detail(vec2 metres, vec2 gx, vec2 gy, vec4 w0, vec4 w1, vec
 	}
 	SurfaceDetail a = sd_layer(metres, gx, gy, px, first);
 	float share = max(ws, 0.0) / max(wf + max(ws, 0.0), 1e-4);
-	if (share < 0.04) return a;
+	if (share < 0.08) return a;
 	SurfaceDetail b = sd_layer(metres, gx, gy, px, second);
 	// Height blend: the higher surface (plus its share) shows, in a narrow band where they meet.
 	float ha = a.height + (1.0 - share) * 1.2;

@@ -16,7 +16,7 @@ const CLOSE_IN := 0.16
 const CLOSE_OUT := 0.2
 const NEAR_TOP := 0.5
 const MAX_IN_FLIGHT := 8
-const MAX_INSTALLS_PER_FRAME := 8
+const MAX_INSTALLS_PER_FRAME := 3
 const COVER_W := 384
 const COVER_H := 64
 
@@ -42,6 +42,7 @@ var _tile_entries: Array[Dictionary] = []
 var _tile_indices := {}         # stitch_mask -> PackedInt32Array
 var _material: ShaderMaterial
 var _interior_material: ShaderMaterial
+var _overlay := 0
 var _built_for := ""
 var side := 0                   # vertices across an active terrain tile
 var _generation := 0            # bumped by forget(): a new or loaded planet
@@ -97,13 +98,31 @@ func setup(main_node: Node) -> void:
 func _terrain_shader() -> Shader:
 	if GraphicsQuality.level() == GraphicsQuality.LOW:
 		return load("res://assets/shaders/region_plain.gdshader")
+	if _overlay == 0:
+		return load("res://assets/shaders/region_true.gdshader")
 	return load("res://assets/shaders/region.gdshader")
 
 
 func _interior_terrain_shader() -> Shader:
 	if GraphicsQuality.level() == GraphicsQuality.LOW:
 		return load("res://assets/shaders/region_plain_interior.gdshader")
+	if _overlay == 0:
+		return load("res://assets/shaders/region_true_interior.gdshader")
 	return load("res://assets/shaders/region_interior.gdshader")
+
+
+func set_overlay(index: int) -> void:
+	if _overlay == index:
+		return
+	_overlay = index
+	if _material != null:
+		var shader := _terrain_shader()
+		if _material.shader != shader:
+			_material.shader = shader
+	if _interior_material != null:
+		var interior := _interior_terrain_shader()
+		if _interior_material.shader != interior:
+			_interior_material.shader = interior
 
 
 func _on_settings_changed() -> void:
@@ -668,32 +687,38 @@ func _apply_drawn_list(draw_list: Array[Dictionary], sig: String) -> void:
 			old.hide()
 			_free_nodes.append(old)
 
+	var part2_no_cut: bool = main != null and main.globe != null and main.globe._known_key != 0
 	for i in n:
 		var e: Dictionary = draw_list[i]
 		var k := int(e["key"])
 		var smask := int(stitches[i]) if i < stitches.size() else 0
 		var node: MeshInstance3D = _active_nodes[k] if _active_nodes.has(k) else null
-		if node == null:
+		var is_new := node == null
+		if is_new:
 			if not _free_nodes.is_empty():
 				node = _free_nodes.pop_back()
 			else:
 				node = MeshInstance3D.new()
 				_terrain.add_child(node)
 		var mesh := _tile_mesh(e, smask)
-		node.mesh = mesh
-		# The node holds the anchor and the mesh the small offsets from it: Godot's float32 sums the
-		# anchor and the floating origin exactly when they lie close, so the ground keeps its millimetres.
-		var anchor: Vector3 = e["anchor"]
-		node.position = anchor
-		node.set_instance_shader_parameter("tile_face", int(e["face"]))
-		node.set_instance_shader_parameter("tile_anchor", anchor)
-		node.material_override = _interior_material if bool(e["all_interior"]) else _material
-		var box := mesh.get_aabb()
-		box.position += anchor
-		var near := Vector3.ZERO.clamp(box.position, box.end).length()
-		var far := box.position.abs().max(box.end.abs()).length()
-		node.extra_cull_margin = maxf(absf(near - 1.0), absf(far - 1.0)) * (Globe.EXAGGERATION / EXAGGERATION - 1.0)
-		node.visible = true
+		var want_mat: ShaderMaterial = _interior_material if (part2_no_cut or bool(e["all_interior"])) else _material
+		if is_new or node.mesh != mesh:
+			node.mesh = mesh
+			# The node holds the anchor and the mesh the small offsets from it: Godot's float32 sums the
+			# anchor and the floating origin exactly when they lie close, so the ground keeps its millimetres.
+			var anchor: Vector3 = e["anchor"]
+			node.position = anchor
+			node.set_instance_shader_parameter("tile_face", int(e["face"]))
+			node.set_instance_shader_parameter("tile_anchor", anchor)
+			var box := mesh.get_aabb()
+			box.position += anchor
+			var near := Vector3.ZERO.clamp(box.position, box.end).length()
+			var far := box.position.abs().max(box.end.abs()).length()
+			node.extra_cull_margin = maxf(absf(near - 1.0), absf(far - 1.0)) * (Globe.EXAGGERATION / EXAGGERATION - 1.0)
+		if node.material_override != want_mat:
+			node.material_override = want_mat
+		if not node.visible:
+			node.visible = true
 		next_nodes[k] = node
 		next_tiles.append(node)
 		next_entries.append(e)
@@ -880,14 +905,14 @@ func _update_tile_shadows(force: bool) -> void:
 	var altitude := maxf(cam_pos.length() - 1.0, 0.0015)
 	var zoom_blend := clampf(smoothstep(0.06, 0.55, altitude), 0.0, 1.0)
 	var land_f := 1.0 - smoothstep(0.10, 0.35, altitude)
-	var sdist := lerpf(lerpf(0.35, 5.5, zoom_blend), clampf(rig.dist * 3.2, 0.00009, 0.5), land_f)
+	var sdist := lerpf(lerpf(0.35, 5.5, zoom_blend), clampf(rig.dist * 2.8, 0.00002, 0.35), land_f)
 	if not force and _tile_shadows and absf(sdist - _shadow_dist_sent) <= sdist * 0.05 \
 			and cam_pos.distance_to(_shadow_cam_pos) <= maxf(sdist * 0.08, 0.001):
 		return
 	_tile_shadows = true
 	_shadow_cam_pos = cam_pos
 	_shadow_dist_sent = sdist
-	var lim_base := sdist * 1.25 + 0.03
+	var lim_base := sdist * 1.25 + minf(0.03, sdist * 0.35)
 	var n := mini(_tiles.size(), _tile_entries.size())
 	for i in n:
 		var e: Dictionary = _tile_entries[i]
@@ -900,7 +925,7 @@ func _sync_view() -> void:
 	var film_past: bool = main.film != null and main.film.playing and not main.film._region_started
 	var want: bool = bool(main.state.get("locked", false)) and side > 0 and _initialized and not film_past
 	var rig: CameraRig = main.rig
-	var want_terrain: bool = want and (rig == null or rig.dist < (0.78 if _terrain_vis else 0.68))
+	var want_terrain: bool = want and (rig == null or rig.dist < (0.70 if _terrain_vis else 0.62))
 	if want != _shown:
 		_shown = want
 		main.globe.set_region(center, angle(), want, 0.0)

@@ -19,6 +19,7 @@ uniform float culture_tex_on = 0.0;  // 1 once per-hex culture/population textur
 uniform float known_on = 0.0;  // 1 once data_known is bound
 uniform float lake_on = 0.0;   // 1 once data_lake is bound
 uniform float tile_cover_on = 0.0;  // 1 once tile_cover is active
+uniform float air_tex_on = 1.0;  // 0 when data_e has zero ash/haze/steam (texture_e_key != 0)
 // Rings on the land (sprint 6): problems the people face, and where a weather
 // tool's moisture goes downwind. xyz: the centre (unit vector), w: the
 // ring's angular radius; the colour's alpha is its strength.
@@ -183,6 +184,14 @@ vec4 fetch_g(int id) {
 float fetch_herds(int id) {
 	float g = texelFetch(data_g, texel(id), 0).g;
 	return g >= 0.755 ? clamp((g - 0.76) / 0.24, 0.0, 1.0) : 0.0;
+}
+
+// Decodes both soil/fields/crop/flood and herding intensity from a single data_g fetch.
+vec4 fetch_g_and_herds(int id, out float herds) {
+	vec4 g = texelFetch(data_g, texel(id), 0);
+	float fields = g.g < 0.755 ? g.g / 0.75 : 0.0;
+	herds = g.g >= 0.755 ? clamp((g.g - 0.76) / 0.24, 0.0, 1.0) : 0.0;
+	return vec4(g.r * 2.0, fields, g.b * 2.0, g.a);
 }
 
 // Texture H (per-hex civilization GPU lookup):

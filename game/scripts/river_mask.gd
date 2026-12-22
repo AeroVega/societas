@@ -13,8 +13,8 @@ class_name RiverMask
 extends RefCounted
 
 const CELL_KM := 12.0
-const SHADER_CELL_KM := 6.0   # tighter shader lookup grid (bounded <= 1024 texels per side)
-const SHADER_PAD_KM := 2.6   # room for the cartographic minimum width of a river seen from far out
+const SHADER_CELL_KM := 2.5   # tighter shader lookup grid (bounded <= 1024 texels per side)
+const SHADER_PAD_KM := 1.6    # room for the cartographic minimum width of a river seen from far out
 const REACH_KM := 4.0         # farther than this from a bank, the answer is FAR
 const FAR := 1.0e9
 const DATA_WIDTH := 512
@@ -323,6 +323,8 @@ static func _pack_gpu_data(segs: PackedFloat32Array, styles: PackedVector3Array,
 		return {"empty": true, "up": up, "east": east, "north": north, "center": up}
 	var cell_km := clampf(maxf(max_x - min_x, max_y - min_y) / 1024.0, SHADER_CELL_KM, CELL_KM)
 	var scells := {}
+	var cell_max_half := {}
+	var cell_rad := cell_km * 0.707107
 	for i in seg_count:
 		var o := i * 5
 		var ax := segs[o]
@@ -331,16 +333,30 @@ static func _pack_gpu_data(segs: PackedFloat32Array, styles: PackedVector3Array,
 		var by := segs[o + 3]
 		var half_km := segs[o + 4]
 		var pad := half_km * 1.6 + SHADER_PAD_KM
+		var lim := pad + cell_rad
+		var lim2 := lim * lim
+		var abx := bx - ax
+		var aby := by - ay
+		var ab2 := abx * abx + aby * aby
 		var i0 := int(floor((minf(ax, bx) - pad) / cell_km))
 		var i1 := int(floor((maxf(ax, bx) + pad) / cell_km))
 		var j0 := int(floor((minf(ay, by) - pad) / cell_km))
 		var j1 := int(floor((maxf(ay, by) + pad) / cell_km))
 		for cx in range(i0, i1 + 1):
+			var cpx := (float(cx) + 0.5) * cell_km
 			for cy in range(j0, j1 + 1):
+				var cpy := (float(cy) + 0.5) * cell_km
+				var t := clampf(((cpx - ax) * abx + (cpy - ay) * aby) / ab2, 0.0, 1.0) if ab2 > 1e-8 else 0.0
+				var dx := cpx - (ax + t * abx)
+				var dy := cpy - (ay + t * aby)
+				if dx * dx + dy * dy > lim2:
+					continue
 				var k := Vector2i(cx, cy)
 				var list: PackedInt32Array = scells.get(k, PackedInt32Array())
 				list.append(i)
 				scells[k] = list
+				if half_km > float(cell_max_half.get(k, 0.0)):
+					cell_max_half[k] = half_km
 	var cells := scells.keys()
 	if cells.is_empty():
 		return {"empty": true, "up": up, "east": east, "north": north, "center": up}
@@ -351,23 +367,25 @@ static func _pack_gpu_data(segs: PackedFloat32Array, styles: PackedVector3Array,
 		high = high.max(cell)
 	var size := high - low + Vector2i.ONE
 	var grid := PackedFloat32Array()
-	grid.resize(size.x * size.y * 2)
+	grid.resize(size.x * size.y * 4)
 	var data := PackedFloat32Array()
 	for i in seg_count:
-		var o := i * 5
-		data.append_array([segs[o], segs[o + 1], segs[o + 2], segs[o + 3],
-			segs[o + 4], styles[i].x, styles[i].y, styles[i].z])
+		data.append_array([styles[i].x, styles[i].y, styles[i].z, 0.0])
 	for cell: Vector2i in cells:
 		var local := cell - low
-		var at := (local.y * size.x + local.x) * 2
+		var at := (local.y * size.x + local.x) * 4
 		var indices: PackedInt32Array = scells[cell]
 		grid[at] = float(data.size() / 4)
 		grid[at + 1] = float(indices.size())
+		grid[at + 2] = float(cell_max_half.get(cell, 0.0))
+		grid[at + 3] = 0.0
 		for index in indices:
-			data.append_array([float(index * 2), 0.0, 0.0, 0.0])
+			var o := index * 5
+			data.append_array([segs[o], segs[o + 1], segs[o + 2], segs[o + 3],
+				segs[o + 4], 0.0, styles[index].x, float(index)])
 	var rows := ceili(float(data.size()) / (DATA_WIDTH * 4))
 	data.resize(rows * DATA_WIDTH * 4)
-	var grid_img := Image.create_from_data(size.x, size.y, false, Image.FORMAT_RGF, grid.to_byte_array())
+	var grid_img := Image.create_from_data(size.x, size.y, false, Image.FORMAT_RGBAF, grid.to_byte_array())
 	var segs_img := Image.create_from_data(DATA_WIDTH, rows, false, Image.FORMAT_RGBAF, data.to_byte_array())
 	return {
 		"empty": false, "grid_img": grid_img, "segs_img": segs_img,

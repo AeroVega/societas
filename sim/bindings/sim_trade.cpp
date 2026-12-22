@@ -694,9 +694,9 @@ void meander_course(const Vector2 &a, const Vector2 &b, const Vector2 &start, co
 
 Dictionary prepare_river_gpu_window_from(const CachedRiverSphere &sphere, const Vector3 &cam_target, double planet_km,
                                          double window_km) {
-    constexpr float kShaderCellKm = 6.0f;
+    constexpr float kShaderCellKm = 2.5f;
     constexpr float kCellKm = 12.0f;
-    constexpr float kShaderPadKm = 2.6f;
+    constexpr float kShaderPadKm = 1.6f;
     constexpr int kDataWidth = 512;
 
     Dictionary out;
@@ -758,12 +758,14 @@ Dictionary prepare_river_gpu_window_from(const CachedRiverSphere &sphere, const 
     const size_t n_box = static_cast<size_t>(box_w) * static_cast<size_t>(box_h);
     std::vector<int32_t> cell_head(n_box, -1);
     std::vector<int32_t> cell_count(n_box, 0);
+    std::vector<float> cell_max_half(n_box, 0.0f);
     std::vector<int32_t> node_next;
     std::vector<int32_t> node_seg;
     node_next.reserve(seg_count * 4);
     node_seg.reserve(seg_count * 4);
     int low_x = std::numeric_limits<int>::max(), low_y = std::numeric_limits<int>::max();
     int high_x = std::numeric_limits<int>::min(), high_y = std::numeric_limits<int>::min();
+    const float cell_rad = cell_km * 0.707107f;
     // Push in reverse segment index order so traversing head -> next preserves ascending index order.
     for (size_t ri = seg_count; ri > 0; --ri) {
         const size_t i = ri - 1;
@@ -772,12 +774,22 @@ Dictionary prepare_river_gpu_window_from(const CachedRiverSphere &sphere, const 
         const float bx = local_segs[o + 2], by = local_segs[o + 3];
         const float half_km = local_segs[o + 4];
         const float pad = half_km * 1.6f + kShaderPadKm;
+        const float lim = pad + cell_rad;
+        const float lim2 = lim * lim;
+        const float abx = bx - ax, aby = by - ay;
+        const float ab2 = abx * abx + aby * aby;
         const int i0 = std::max(box_lo_x, static_cast<int>(std::floor((std::min(ax, bx) - pad) / cell_km)));
         const int i1 = std::min(box_hi_x, static_cast<int>(std::floor((std::max(ax, bx) + pad) / cell_km)));
         const int j0 = std::max(box_lo_y, static_cast<int>(std::floor((std::min(ay, by) - pad) / cell_km)));
         const int j1 = std::min(box_hi_y, static_cast<int>(std::floor((std::max(ay, by) + pad) / cell_km)));
         for (int cy = j0; cy <= j1; ++cy) {
+            const float cpy = (static_cast<float>(cy) + 0.5f) * cell_km;
             for (int cx = i0; cx <= i1; ++cx) {
+                const float cpx = (static_cast<float>(cx) + 0.5f) * cell_km;
+                const float t = ab2 > 1e-8f ? std::clamp(((cpx - ax) * abx + (cpy - ay) * aby) / ab2, 0.0f, 1.0f) : 0.0f;
+                const float dx = cpx - (ax + t * abx);
+                const float dy = cpy - (ay + t * aby);
+                if (dx * dx + dy * dy > lim2) continue;
                 const size_t idx = static_cast<size_t>(cy - box_lo_y) * static_cast<size_t>(box_w) +
                                    static_cast<size_t>(cx - box_lo_x);
                 const int32_t node = static_cast<int32_t>(node_seg.size());
@@ -785,6 +797,7 @@ Dictionary prepare_river_gpu_window_from(const CachedRiverSphere &sphere, const 
                 node_next.push_back(cell_head[idx]);
                 cell_head[idx] = node;
                 ++cell_count[idx];
+                if (half_km > cell_max_half[idx]) cell_max_half[idx] = half_km;
                 low_x = std::min(low_x, cx);
                 low_y = std::min(low_y, cy);
                 high_x = std::max(high_x, cx);
@@ -803,24 +816,21 @@ Dictionary prepare_river_gpu_window_from(const CachedRiverSphere &sphere, const 
 
     const int size_x = high_x - low_x + 1;
     const int size_y = high_y - low_y + 1;
-    Ref<Image> grid_img = Image::create_empty(size_x, size_y, false, Image::FORMAT_RGF);
+    Ref<Image> grid_img = Image::create_empty(size_x, size_y, false, Image::FORMAT_RGBAF);
     float *grid_ptr = reinterpret_cast<float *>(grid_img->ptrw());
-    std::memset(grid_ptr, 0, static_cast<size_t>(size_x) * static_cast<size_t>(size_y) * 2 * sizeof(float));
+    std::memset(grid_ptr, 0, static_cast<size_t>(size_x) * static_cast<size_t>(size_y) * 4 * sizeof(float));
 
+    // Base style table (1 texel per segment): fetched once after the loop for the winning segment.
     std::vector<float> data;
-    data.reserve(seg_count * 8 + seg_count * 8);
+    data.reserve(seg_count * 4 + node_seg.size() * 8);
     for (size_t i = 0; i < seg_count; ++i) {
-        const size_t o = i * 5;
-        data.push_back(local_segs[o]);
-        data.push_back(local_segs[o + 1]);
-        data.push_back(local_segs[o + 2]);
-        data.push_back(local_segs[o + 3]);
-        data.push_back(local_segs[o + 4]);
         data.push_back(local_styles[i].x);
         data.push_back(local_styles[i].y);
         data.push_back(local_styles[i].z);
+        data.push_back(0.0f);
     }
 
+    // Inline sequential 2-texel cell entries: (ax, ay, bx, by) then (half_km, width_delta, reach_idx, seg_idx).
     for (int cy = low_y; cy <= high_y; ++cy) {
         for (int cx = low_x; cx <= high_x; ++cx) {
             const size_t idx = static_cast<size_t>(cy - box_lo_y) * static_cast<size_t>(box_w) +
@@ -829,17 +839,22 @@ Dictionary prepare_river_gpu_window_from(const CachedRiverSphere &sphere, const 
             if (cnt == 0) continue;
             const size_t at = (static_cast<size_t>(cy - low_y) * static_cast<size_t>(size_x) +
                                static_cast<size_t>(cx - low_x)) *
-                              2;
+                              4;
             grid_ptr[at] = static_cast<float>(data.size() / 4);
             grid_ptr[at + 1] = static_cast<float>(cnt);
+            grid_ptr[at + 2] = cell_max_half[idx];
+            grid_ptr[at + 3] = 0.0f;
             for (int32_t node = cell_head[idx]; node >= 0; node = node_next[static_cast<size_t>(node)]) {
-                // Keep the larger radius in the bounds. The list entry has a spare
-                // channel for the signed change in radius, zero for legacy capsules.
                 const int32_t index = node_seg[static_cast<size_t>(node)];
-                data.push_back(static_cast<float>(index * 2));
+                const size_t o = static_cast<size_t>(index) * 5;
+                data.push_back(local_segs[o]);
+                data.push_back(local_segs[o + 1]);
+                data.push_back(local_segs[o + 2]);
+                data.push_back(local_segs[o + 3]);
+                data.push_back(local_segs[o + 4]);
                 data.push_back(width_deltas[index]);
-                data.push_back(0.0f);
-                data.push_back(0.0f);
+                data.push_back(local_styles[index].x);
+                data.push_back(static_cast<float>(index));
             }
         }
     }

@@ -21,8 +21,12 @@ vec3 paint_noise(vec2 gm, vec2 dx, vec2 dy, float period) {
 	return textureGrad(terrain_noise_tex, gm / period, dx / period, dy / period).rgb;
 }
 
-vec2 paint_slope(vec2 gm, vec2 dx, vec2 dy, float period) {
-	return textureGrad(terrain_normal_tex, gm / period, dx / period, dy / period).rg * 2.0 - 1.0;
+vec3 paint_noise_lod(vec2 gm, float period, float lod) {
+	return textureLod(terrain_noise_tex, gm / period, lod).rgb;
+}
+
+vec2 paint_slope_lod(vec2 gm, float period, float lod) {
+	return textureLod(terrain_normal_tex, gm / period, lod).rg * 2.0 - 1.0;
 }
 
 // The colour of one bed of rock (`bed` counts them upward) in the kinds of ground here.
@@ -86,11 +90,12 @@ LandPaint land_paint(vec3 up, vec3 base_n, vec2 gm, vec2 dx, vec2 dy, float heig
 		float rain, float warm, float growth, float trees, float far_trees, float farm, float ice, float wet_bank, GroundMix kinds) {
 	LandPaint o;
 	float px = max(length(dx), length(dy));
-	vec3 n2k = paint_noise(gm, dx, dy, 2048.0);
-	vec3 n512 = paint_noise(gm + 91.0, dx, dy, 512.0);
-	vec3 n128 = paint_noise(gm, dx, dy, 128.0);
-	vec3 n32 = paint_noise(gm + 17.0, dx, dy, 32.0);
-	vec3 n8 = paint_noise(gm, dx, dy, 8.0);
+	float lod_base = log2(max(px, 1e-4) * 256.0);
+	vec3 n2k = paint_noise_lod(gm, 2048.0, lod_base - 11.0);
+	vec3 n512 = paint_noise_lod(gm + 91.0, 512.0, lod_base - 9.0);
+	vec3 n128 = px < 85.0 ? paint_noise_lod(gm, 128.0, lod_base - 7.0) : vec3(0.5);
+	vec3 n32 = px < 20.0 ? paint_noise_lod(gm + 17.0, 32.0, lod_base - 5.0) : vec3(0.5);
+	vec3 n8 = px < 5.0 ? paint_noise_lod(gm, 8.0, lod_base - 3.0) : vec3(0.5);
 	float grade = length(cross(base_n, up));
 	vec3 downhill = base_n - up * dot(base_n, up);
 	downhill /= max(length(downhill), 1e-4);
@@ -118,7 +123,13 @@ LandPaint land_paint(vec3 up, vec3 base_n, vec2 gm, vec2 dx, vec2 dy, float heig
 	vec3 grass = mix(straw, green, clamp(lush + (n32.g - 0.5) * 0.35, 0.0, 1.0));
 	vec3 heath = mix(vec3(0.070, 0.066, 0.036), vec3(0.145, 0.112, 0.062), tone);
 	grass = mix(heath, grass, smoothstep(-9.0, 1.0, warm));
-	vec3 combed = 0.55 * paint_noise(vec2(gm.x, gm.y * 0.5) + 40.0, dx * vec2(1.0, 0.5), dy * vec2(1.0, 0.5), 128.0) + 0.45 * paint_noise(vec2(gm.x, gm.y * 0.5) + 9.0, dx * vec2(1.0, 0.5), dy * vec2(1.0, 0.5), 32.0);   // laid over by the wind
+	vec3 combed = vec3(0.5);
+	if (savanna > 0.01 || steppe > 0.01 || ice > 0.01 || rise > 150.0) {
+		float lod_comb = log2(max(max(length(dx * vec2(1.0, 0.5)), length(dy * vec2(1.0, 0.5))), 1e-4) * 256.0);
+		vec3 c128 = px < 85.0 ? paint_noise_lod(vec2(gm.x, gm.y * 0.5) + 40.0, 128.0, lod_comb - 7.0) : vec3(0.5);
+		vec3 c32 = px < 20.0 ? paint_noise_lod(vec2(gm.x, gm.y * 0.5) + 9.0, 32.0, lod_comb - 5.0) : vec3(0.5);
+		combed = 0.55 * c128 + 0.45 * c32;   // laid over by the wind
+	}
 	if (savanna > 0.01) {
 		// Tall grass gone to gold, green still where the ground dips and holds water, and the fresh growth of old burns.
 		vec3 gold = mix(vec3(0.120, 0.078, 0.024), vec3(0.330, 0.222, 0.076), clamp(tone * 0.7 + 0.5 * (combed.g - 0.3), 0.0, 1.0));
@@ -154,8 +165,8 @@ LandPaint land_paint(vec3 up, vec3 base_n, vec2 gm, vec2 dx, vec2 dy, float heig
 	if (near > 0.0) {
 		// Tussocks: a lit crown and a dark root to each, taller where the ground is damp; and the
 		// meadow's flowers, in drifts.
-		vec3 n2 = paint_noise(gm + 3.0, dx, dy, 2.0);
-		vec3 n4 = paint_noise(gm + 29.0, dx, dy, 4.0);
+		vec3 n2 = paint_noise_lod(gm + 3.0, 2.0, lod_base - 1.0);
+		vec3 n4 = paint_noise_lod(gm + 29.0, 4.0, lod_base - 2.0);
 		float tuss = smoothstep(0.30, 0.72, 0.55 * n4.r + 0.45 * n2.b);
 		grass *= mix(1.0, 0.42 + 1.10 * tuss, near);
 		grass = mix(grass, grass * vec3(1.45, 1.18, 0.70), near * 0.55 * smoothstep(0.52, 0.72, n4.g));
@@ -177,8 +188,11 @@ LandPaint land_paint(vec3 up, vec3 base_n, vec2 gm, vec2 dx, vec2 dy, float heig
 	vec3 sand = mix(vec3(0.104, 0.072, 0.052), vec3(0.200, 0.140, 0.101), 0.55 * n512.r + 0.45 * n32.r);
 	sand = mix(sand, mix(vec3(0.105, 0.086, 0.068), vec3(0.200, 0.166, 0.132), 0.55 * n512.r + 0.45 * n32.r), 1.0 - hot);
 	float pebbly = smoothstep(0.50, 0.70, 0.55 * n128.g + 0.45 * n512.b);
-	vec3 gravel = mix(vec3(0.080, 0.052, 0.036), vec3(0.250, 0.170, 0.115), n8.b * 0.6 + 0.4 * paint_noise(gm + 7.0, dx, dy, 2.0).r);
-	sand = mix(sand, gravel, pebbly * 0.75);
+	if (dry > 0.005 && pebbly > 0.005) {
+		float n2g = px < 1.2 ? paint_noise_lod(gm + 7.0, 2.0, lod_base - 1.0).r : 0.5;
+		vec3 gravel = mix(vec3(0.080, 0.052, 0.036), vec3(0.250, 0.170, 0.115), n8.b * 0.6 + 0.4 * n2g);
+		sand = mix(sand, gravel, pebbly * 0.75);
+	}
 	// Pans where the last water dried: the mud has shrunk into plates. Stones lie about on the rest.
 	float close = 1.0 - smoothstep(0.16, 0.60, px);
 	if (dry * close > 0.01) {
@@ -270,31 +284,33 @@ LandPaint land_paint(vec3 up, vec3 base_n, vec2 gm, vec2 dx, vec2 dy, float heig
 	float ledge_grass = growth * (1.0 - riser) * smoothstep(0.30, 0.62, n128.r + 0.2);
 	float rock = steep * (1.0 - 0.85 * ledge_grass * (1.0 - 0.8 * worn) * (1.0 - smoothstep(0.50, 0.75, crag)));
 	rock = max(rock, smoothstep(0.60, 0.74, n128.g * 0.5 + n512.g * 0.5) * (1.0 - cover) * smoothstep(0.05, 0.2, grade));
-	float thin = fract(count * 5.0 + n128.r * 0.8);
-	// Beds go in thick groups of one colour, each bed a shade of its group: a face reads as a few
-	// broad courses, not as stripes.
-	float sets = count / 5.0 + 1.1 * (n2k.b - 0.5) + 0.5 * (n512.b - 0.5);
-	float aa_sets = fwidth(sets);
-	vec3 course = mix(rock_bed(kinds, floor(sets) - 1.0), rock_bed(kinds, floor(sets)), smoothstep(0.0, 0.10 + aa_sets, fract(sets)));
-	vec3 own_bed = mix(rock_bed(kinds, bed - 1.0), rock_bed(kinds, bed), smoothstep(0.0, 0.09 + aa, at));
-	vec3 stone = mix(course, own_bed, 0.52 * (1.0 - smoothstep(0.10, 0.60, aa)));
-	// The high country is older rock: cold grey, veined with paler stone, its beds folded away.
 	float alpine = smoothstep(1500.0, 2700.0, above_sea + 900.0 * (n2k.r - 0.5));
-	vec3 granite = mix(vec3(0.090, 0.092, 0.102), vec3(0.265, 0.250, 0.240), clamp(0.5 * n128.b + 0.5 * n512.r + 0.9 * (n32.r - 0.5), 0.0, 1.0));
-	granite = mix(granite, vec3(0.200, 0.130, 0.095), 0.45 * smoothstep(0.52, 0.70, n2k.g * 0.5 + n512.b * 0.5));
-	stone = mix(stone, granite, alpine * 0.90);
 	riser = mix(riser, 0.55, max(alpine * 0.8, smoothstep(0.15, 0.6, aa)));
-	stone *= mix(1.0, 0.72 + 0.45 * smoothstep(0.1, 0.5, thin) * (1.0 - smoothstep(0.8, 1.0, thin)), (1.0 - 0.8 * alpine) * (1.0 - smoothstep(0.05, 0.22, aa)));
-	stone *= 0.50 + 0.62 * n32.g + 0.38 * n128.g;       // cracks
-	// Gullies: water has cut the face into buttresses, dark between them.
-	float cut = 1.0 - smoothstep(0.0, 0.11, abs(n128.r * 0.62 + n512.b * 0.38 - 0.5));
-	stone *= 1.0 - 0.52 * cut;
-	stone *= 1.0 + 0.45 * worn * (1.0 - alpine);   // bleached by the weather
-	stone *= mix(1.12, 0.62, smoothstep(0.80, 1.0, at) * riser);   // the overhang's own shade
-	vec3 scree = mix(stone, soil, 0.45) * (0.72 + 0.55 * n8.b);
 	float apron = smoothstep(0.35, 0.44, crag) * (1.0 - rock) * (1.0 - cover * 0.80);
-	col = mix(col, scree, apron * 0.8);
-	col = mix(col, stone, rock);
+	if (rock > 0.002 || apron > 0.002) {
+		float thin = fract(count * 5.0 + n128.r * 0.8);
+		// Beds go in thick groups of one colour, each bed a shade of its group: a face reads as a few
+		// broad courses, not as stripes.
+		float sets = count / 5.0 + 1.1 * (n2k.b - 0.5) + 0.5 * (n512.b - 0.5);
+		float aa_sets = fwidth(sets);
+		vec3 course = mix(rock_bed(kinds, floor(sets) - 1.0), rock_bed(kinds, floor(sets)), smoothstep(0.0, 0.10 + aa_sets, fract(sets)));
+		vec3 own_bed = mix(rock_bed(kinds, bed - 1.0), rock_bed(kinds, bed), smoothstep(0.0, 0.09 + aa, at));
+		vec3 stone = mix(course, own_bed, 0.52 * (1.0 - smoothstep(0.10, 0.60, aa)));
+		// The high country is older rock: cold grey, veined with paler stone, its beds folded away.
+		vec3 granite = mix(vec3(0.090, 0.092, 0.102), vec3(0.265, 0.250, 0.240), clamp(0.5 * n128.b + 0.5 * n512.r + 0.9 * (n32.r - 0.5), 0.0, 1.0));
+		granite = mix(granite, vec3(0.200, 0.130, 0.095), 0.45 * smoothstep(0.52, 0.70, n2k.g * 0.5 + n512.b * 0.5));
+		stone = mix(stone, granite, alpine * 0.90);
+		stone *= mix(1.0, 0.72 + 0.45 * smoothstep(0.1, 0.5, thin) * (1.0 - smoothstep(0.8, 1.0, thin)), (1.0 - 0.8 * alpine) * (1.0 - smoothstep(0.05, 0.22, aa)));
+		stone *= 0.50 + 0.62 * n32.g + 0.38 * n128.g;       // cracks
+		// Gullies: water has cut the face into buttresses, dark between them.
+		float cut = 1.0 - smoothstep(0.0, 0.11, abs(n128.r * 0.62 + n512.b * 0.38 - 0.5));
+		stone *= 1.0 - 0.52 * cut;
+		stone *= 1.0 + 0.45 * worn * (1.0 - alpine);   // bleached by the weather
+		stone *= mix(1.12, 0.62, smoothstep(0.80, 1.0, at) * riser);   // the overhang's own shade
+		vec3 scree = mix(stone, soil, 0.45) * (0.72 + 0.55 * n8.b);
+		col = mix(col, scree, apron * 0.8);
+		col = mix(col, stone, rock);
+	}
 	o.rock = rock;
 	o.grass *= 1.0 - max(rock, apron);
 
@@ -307,16 +323,22 @@ LandPaint land_paint(vec3 up, vec3 base_n, vec2 gm, vec2 dx, vec2 dy, float heig
 		float clump = 0.46 * n128.r + 0.30 * n32.r + 0.24 * n512.r;
 		float need = mix(0.70, 0.27, clamp(1.6 * trees * far_trees + 0.16 * lush + 0.34 * lush * smoothstep(0.10, 0.30, grade) + 0.95 * wet_bank * lush, 0.0, 1.0));   // woods follow the rivers
 		woods = smoothstep(need, need + 0.10, clump) * open * near_gone;
-		vec3 crowns = paint_noise(gm + 5.0, dx, dy, 64.0);
-		// A canopy is lumps of light on dark: crowns close by, stands and hollows farther off.
-		float lump = mix(crowns.b * 0.55 + n32.b * 0.45, n128.g * 0.62 + n512.g * 0.38, smoothstep(1.2, 6.0, px));
-		lump = smoothstep(0.36, 0.64, lump);
-		vec3 leaf = mix(vec3(0.006, 0.015, 0.004), vec3(0.036, 0.064, 0.012), lump);
-		leaf *= 0.72 + 0.56 * smoothstep(0.35, 0.65, n2k.g);
-		leaf = mix(leaf, leaf * vec3(0.62, 0.92, 1.05), 1.0 - smoothstep(2.0, 9.0, warm));
-		leaf = mix(leaf, leaf * vec3(1.9, 1.35, 0.95), dry);
-		col = mix(col, leaf, woods * 0.92);
-		lean = (paint_slope(gm + 5.0, dx, dy, 64.0) * 1.5 + paint_slope(gm, dx, dy, 128.0) * 1.3 + paint_slope(gm + 91.0, dx, dy, 512.0) * 0.9) * woods;
+		if (woods > 0.002) {
+			vec3 crowns = px < 42.0 ? paint_noise_lod(gm + 5.0, 64.0, lod_base - 6.0) : vec3(0.5);
+			// A canopy is lumps of light on dark: crowns close by, stands and hollows farther off.
+			float lump = mix(crowns.b * 0.55 + n32.b * 0.45, n128.g * 0.62 + n512.g * 0.38, smoothstep(1.2, 6.0, px));
+			lump = smoothstep(0.36, 0.64, lump);
+			vec3 leaf = mix(vec3(0.006, 0.015, 0.004), vec3(0.036, 0.064, 0.012), lump);
+			leaf *= 0.72 + 0.56 * smoothstep(0.35, 0.65, n2k.g);
+			leaf = mix(leaf, leaf * vec3(0.62, 0.92, 1.05), 1.0 - smoothstep(2.0, 9.0, warm));
+			leaf = mix(leaf, leaf * vec3(1.9, 1.35, 0.95), dry);
+			col = mix(col, leaf, woods * 0.92);
+			vec2 wslope = vec2(0.0);
+			if (px < 42.0) wslope += paint_slope_lod(gm + 5.0, 64.0, lod_base - 6.0) * 1.5;
+			if (px < 85.0) wslope += paint_slope_lod(gm, 128.0, lod_base - 7.0) * 1.3;
+			if (px < 340.0) wslope += paint_slope_lod(gm + 91.0, 512.0, lod_base - 9.0) * 0.9;
+			lean = wslope * woods;
+		}
 	}
 
 	// Snow lies on what is flat and blows off what is not.
@@ -350,14 +372,21 @@ LandPaint land_paint(vec3 up, vec3 base_n, vec2 gm, vec2 dx, vec2 dy, float heig
 	// Relief too small for the mesh.
 	float hard = max(rock, 0.8 * apron) * (1.0 - snow);
 	float hill = smoothstep(0.08, 0.32, grade) * (1.0 - 0.6 * snow);
-	vec2 slope = paint_slope(gm, dx, dy, 1024.0) * mix(0.0, 0.75, hill);
-	slope += paint_slope(gm + 91.0, dx, dy, 512.0) * mix(mix(0.16, 0.70, hill), mix(1.35, 0.85, worn), hard);
-	slope += paint_slope(gm, dx, dy, 128.0) * mix(mix(0.17, 0.42, hill), mix(1.15, 0.45, worn), hard);
-	slope += paint_slope(gm + 17.0, dx, dy, 32.0) * mix(0.16, 0.62, hard);
-	slope += paint_slope(gm, dx, dy, 8.0) * mix(0.20, 0.40, hard);
-	slope += paint_slope(gm + 3.0, dx, dy, 2.0) * 0.42;
-	slope = mix(slope, slope * 0.35 + (paint_slope(vec2(gm.x, gm.y * 0.25), dx * vec2(1.0, 0.25), dy * vec2(1.0, 0.25), 32.0) * 0.85
-		+ paint_slope(vec2(gm.x, gm.y * 0.25), dx * vec2(1.0, 0.25), dy * vec2(1.0, 0.25), 128.0) * 0.80) * vec2(1.0, 0.35), snow * (1.0 - 0.7 * glassy));   // the wind's own carving
+	vec2 slope = vec2(0.0);
+	if (hill > 0.005 && px < 680.0) slope += paint_slope_lod(gm, 1024.0, lod_base - 10.0) * (0.75 * hill);
+	if (px < 340.0) slope += paint_slope_lod(gm + 91.0, 512.0, lod_base - 9.0) * mix(mix(0.16, 0.70, hill), mix(1.35, 0.85, worn), hard);
+	if (px < 85.0) slope += paint_slope_lod(gm, 128.0, lod_base - 7.0) * mix(mix(0.17, 0.42, hill), mix(1.15, 0.45, worn), hard);
+	if (px < 20.0) slope += paint_slope_lod(gm + 17.0, 32.0, lod_base - 5.0) * mix(0.16, 0.62, hard);
+	if (px < 5.0) slope += paint_slope_lod(gm, 8.0, lod_base - 3.0) * mix(0.20, 0.40, hard);
+	if (px < 1.2) slope += paint_slope_lod(gm + 3.0, 2.0, lod_base - 1.0) * 0.42;
+	float snow_carve = snow * (1.0 - 0.7 * glassy);
+	if (snow_carve > 0.005) {
+		float lod_carve = log2(max(max(length(dx * vec2(1.0, 0.25)), length(dy * vec2(1.0, 0.25))), 1e-4) * 256.0);
+		vec2 carve = vec2(0.0);
+		if (px < 20.0) carve += paint_slope_lod(vec2(gm.x, gm.y * 0.25), 32.0, lod_carve - 5.0) * 0.85;
+		if (px < 85.0) carve += paint_slope_lod(vec2(gm.x, gm.y * 0.25), 128.0, lod_carve - 7.0) * 0.80;
+		slope = mix(slope, slope * 0.35 + carve * vec2(1.0, 0.35), snow_carve);   // the wind's own carving
+	}
 	o.bump = slope * mix(1.0, 0.85, snow) * (1.0 - mix(0.50, 0.78, hot) * dry * (1.0 - hard)) * (1.0 - pool) + lean + domes * (1.0 - snow);
 	float stepped = steep * (1.0 - snow) * (1.0 - smoothstep(0.25, 0.8, aa));
 	vec3 face = normalize(mix(up, downhill, 0.94));

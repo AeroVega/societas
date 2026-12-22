@@ -48,6 +48,7 @@ const ORBIT_NEAREST := 1.35     # set_view's nearest, from the planet's centre (
 # sum of the two is exact. Planet-space helpers: eye, screen_point, behind,
 # frustum, view_transform, ray_origin.
 const ORIGIN_DIST := 0.02       # below this distance the world is drawn about world_origin
+const ORIGIN_OUT := 0.038       # hysteresis exit so oscillating near ORIGIN_DIST never thrashes origin
 const REBASE := 0.0005          # the origin follows when the ground point strays this far (about 3 km)
 const SETTLE_RATE := 14.0       # how fast the pivot's and the clearance's heights follow the ground (1/s)
 
@@ -428,7 +429,7 @@ func _apply(delta := -1.0) -> void:
 		_clear_shown = -1.0
 	# Close in, the world is drawn about a point near the ground looked at.
 	var o := Vector3.ZERO
-	if main and dist < ORIGIN_DIST:
+	if main and (dist < ORIGIN_DIST or (world_origin != Vector3.ZERO and dist < ORIGIN_OUT)):
 		o = world_origin
 		if o == Vector3.ZERO or Vector3(pivot[0] - o.x, pivot[1] - o.y, pivot[2] - o.z).length() > REBASE:
 			o = _vec(pivot)

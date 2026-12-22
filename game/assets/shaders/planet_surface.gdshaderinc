@@ -570,6 +570,7 @@ PlanetSurface evaluate_true_colour_surface(
 	// Zoom-adaptive triplanar detail scales: crisp from orbit down to close-up.
 	float close_w = 1.0 - smoothstep(0.03, 0.42, u_camera_altitude);
 	float mid_w = 1.0 - smoothstep(0.18, 1.6, u_camera_altitude);
+	bool orbit_full = u_camera_altitude >= 0.24 && u_air_on <= 0.001;
 
 	vec3 n_macro = vec3(0.5);
 	vec3 n_meso = vec3(0.5);
@@ -588,30 +589,31 @@ PlanetSurface evaluate_true_colour_surface(
 	float cover_beach = 0.0;
 	if (land > 0.001) {
 		// Fused active-axis triplanar noise fetch: issues macro, meso, and micro taps in parallel.
+		bool want_meso = !orbit_full || ice > 0.15;
 		bool want_micro = close_w > 0.005;
 		vec3 mac_s = vec3(0.0), mes_s = vec3(0.0);
 		float mic_s = 0.0, wsum = 0.0;
 		if (tw.x > 0.004) {
 			mac_s += texture(terrain_noise_tex, up.yz * 11.0).rgb * tw.x;
-			mes_s += texture(terrain_noise_tex, up.yz * 58.0).rgb * tw.x;
+			if (want_meso) mes_s += texture(terrain_noise_tex, up.yz * 58.0).rgb * tw.x;
 			if (want_micro) mic_s += texture(terrain_noise_tex, up.yz * 310.0).r * tw.x;
 			wsum += tw.x;
 		}
 		if (tw.y > 0.004) {
 			mac_s += texture(terrain_noise_tex, up.xz * 11.0).rgb * tw.y;
-			mes_s += texture(terrain_noise_tex, up.xz * 58.0).rgb * tw.y;
+			if (want_meso) mes_s += texture(terrain_noise_tex, up.xz * 58.0).rgb * tw.y;
 			if (want_micro) mic_s += texture(terrain_noise_tex, up.xz * 310.0).r * tw.y;
 			wsum += tw.y;
 		}
 		if (tw.z > 0.004) {
 			mac_s += texture(terrain_noise_tex, up.xy * 11.0).rgb * tw.z;
-			mes_s += texture(terrain_noise_tex, up.xy * 58.0).rgb * tw.z;
+			if (want_meso) mes_s += texture(terrain_noise_tex, up.xy * 58.0).rgb * tw.z;
 			if (want_micro) mic_s += texture(terrain_noise_tex, up.xy * 310.0).r * tw.z;
 			wsum += tw.z;
 		}
 		float inv_w = 1.0 / max(wsum, 1e-5);
 		n_macro = mac_s * inv_w;
-		n_meso = mes_s * inv_w;
+		n_meso = want_meso ? mes_s * inv_w : n_macro;
 		float n_micro = want_micro ? mic_s * inv_w : 0.5;
 		float fbm_val = n_macro.r * 0.52 + n_meso.r * 0.34 + mix(0.5, n_micro, close_w) * 0.14;
 		float ridge_val = n_macro.g * 0.48 + n_meso.g * 0.38 + mix(0.5, n_micro, close_w) * 0.14;
@@ -666,10 +668,12 @@ PlanetSurface evaluate_true_colour_surface(
 			alpine_rock = mix(alpine_rock, ground_rock(g, alpine_rock), kinds_on * (1.0 - peak_mask * 0.5));
 			// Rock faces show their strata by height, strongest in sandstone and limestone.
 			float layered = kinds_on > 0.0 ? 0.35 + 0.65 * (g.k1.x + g.k1.y) - 0.2 * (g.k1.z + g.k2.x) : 0.0;
-			float bands = strata_bands(elev, n_meso.g - 0.5, fwidth(elev));
 			alpine_rock *= mix(0.84, 1.16, ridge_val);
-			alpine_rock *= mix(1.0, mix(0.78, 1.16, bands), layered);
-			alpine_rock = mix(alpine_rock, alpine_rock * vec3(1.08, 0.94, 0.84), (bands - 0.5) * g.k1.x * 0.8);
+			if (!orbit_full && layered > 0.001) {
+				float bands = strata_bands(elev, n_meso.g - 0.5, fwidth(elev));
+				alpine_rock *= mix(1.0, mix(0.78, 1.16, bands), layered);
+				alpine_rock = mix(alpine_rock, alpine_rock * vec3(1.08, 0.94, 0.84), (bands - 0.5) * g.k1.x * 0.8);
+			}
 			rock = mix(rock, alpine_rock, high_mask);
 		}
 
@@ -782,7 +786,9 @@ PlanetSurface evaluate_true_colour_surface(
 		}
 
 		// Sprint 10: the cover as a pattern (canopy, grass, bushes, ripples).
-		land_col = cover_pattern(land_col, lp, fine_px, annual_t, annual_rain, plants, h, kinds_bare);
+		if (!orbit_full) {
+			land_col = cover_pattern(land_col, lp, fine_px, annual_t, annual_rain, plants, h, kinds_bare);
+		}
 		// Cooler hollows break up sunlit meadows beneath the tree layer.
 		vec3 meadow = mix(vec3(0.48, 0.69, 0.95), vec3(1.04, 0.90, 0.78), smoothstep(0.21, 0.79, n_meso.g));
 		land_col *= mix(vec3(1.0), meadow, clamp(plants * detail, 0.0, 1.0));
@@ -897,7 +903,7 @@ PlanetSurface evaluate_true_colour_surface(
 		// The contours are a map aid: they fade out at the closest zooms, where
 		// the scenery is drawn and straight lines across the ground read wrong.
 		float contour_zoom = near_ground * smoothstep(0.05, 0.12, fine_px);
-		if (land_contours > 0.0 && contour_zoom > 0.01) {
+		if (!orbit_full && land_contours > 0.0 && contour_zoom > 0.01) {
 			float index_line;
 			float line = contour_mask(mix(smooth_elev, elev, 0.68) - ocean_level, index_line);
 			vec3 ink = land_col * vec3(0.38, 0.33, 0.28);
@@ -905,11 +911,16 @@ PlanetSurface evaluate_true_colour_surface(
 		}
 
 		// --- 2. Triplanar Terrain Detail Normal ---
-		float bump_amp = (0.18 + 0.48 * high_mask + 0.38 * cliff_mask + 0.24 * woodland + bw * 0.42 + kinds_bump) * (1.0 - snow_amt * 0.50) * (1.0 - beach_mask * 0.45);
-		n_land = sample_triplanar_normals_3(terrain_normal_tex, up, macro_nw, tw,
-			24.0, bump_amp * 0.85,
-			mid_w > 0.01, 115.0, bump_amp * 0.70 * mid_w,
-			close_w > 0.06, 440.0, (0.12 + bump_amp * 0.48) * close_w);
+		// In full orbit (km >= 1300 km), orbit_look completely replaces open-land normals.
+		if (!orbit_full || ice > 0.15) {
+			float bump_amp = (0.18 + 0.48 * high_mask + 0.38 * cliff_mask + 0.24 * woodland + bw * 0.42 + kinds_bump) * (1.0 - snow_amt * 0.50) * (1.0 - beach_mask * 0.45);
+			n_land = sample_triplanar_normals_3(terrain_normal_tex, up, macro_nw, tw,
+				24.0, bump_amp * 0.85,
+				mid_w > 0.01, 115.0, bump_amp * 0.70 * mid_w,
+				close_w > 0.06, 440.0, (0.12 + bump_amp * 0.48) * close_w);
+		} else {
+			n_land = macro_nw;
+		}
 	}
 
 	vec3 water_col = vec3(0.0);
@@ -942,7 +953,19 @@ PlanetSurface evaluate_true_colour_surface(
 		water_col += vec3(0.05, 0.10, 0.09) * shallow_sand * (0.65 + 0.35 * n_meso.r);
 
 		// Preserve simulation's ocean currents, productive sea life, and steaming seas.
-		water_col = current_colour(water_col, up, current);
+		// In full orbit, orbit_look blends water_col at 10% weight and replaces wave normals with swell,
+		// so skip the expensive dual 3D value_noise current shimmer and ocean wave normal taps there.
+		if (!orbit_full || sea_ice_amt > 0.15) {
+			water_col = current_colour(water_col, up, current);
+		} else {
+			float speed = length(current);
+			if (speed >= 0.005) {
+				float poleward = current.y * (up.y >= 0.0 ? 1.0 : -1.0);
+				float warmth = clamp(poleward / 0.6, -1.0, 1.0);
+				vec3 tint = warmth > 0.0 ? vec3(0.10, 0.55, 0.62) : vec3(0.06, 0.18, 0.42);
+				water_col = mix(water_col, mix(water_col, tint, 0.85), abs(warmth) * 0.35);
+			}
+		}
 		if (life.x < 1e6) {
 			float sea_life = smoothstep(0.1, 0.8, life.y) * life_shown(life.x, 60.0) * (1.0 - sea_ice_amt);
 			water_col = mix(water_col, life_sea.rgb, sea_life * 0.40);
@@ -955,7 +978,7 @@ PlanetSurface evaluate_true_colour_surface(
 		wind_rough = clamp(length(wind) / 14.0, 0.0, 1.0);
 		float ripple_amp = mix(0.24, 0.095, u_zoom_blend) * (0.65 + 0.55 * wind_rough) * (1.0 - sea_ice_amt);
 		float anim_t = u_planet_time * current_shimmer;
-		if (ripple_amp > 0.001) {
+		if (ripple_amp > 0.001 && (!orbit_full || sea_ice_amt > 0.15)) {
 			vec3 east = east_at(up);
 			vec3 north = cross(up, east);
 			vec3 flow_dir = east * (current.x * 0.35 + wind.x * 0.04 + 0.25) + north * (current.y * 0.35 + wind.y * 0.04 + 0.15);
@@ -1046,7 +1069,7 @@ void orbit_look(vec3 up, vec3 macro_nw, float land, float above, float ice, floa
 		col = mix(col, ground, on * open * land);
 		float high = smoothstep(150.0, 1900.0, above);
 		vec3 n = sample_triplanar_normals_3(terrain_normal_tex, up, normalize(mix(up, macro_nw, 1.35)), tw,
-			11.0, 1.0 + 1.3 * high, true, 34.0, 1.0 + 1.1 * high, true, 92.0, 0.70);
+			11.0, 1.0 + 1.3 * high, true, 34.0, 1.0 + 1.1 * high, km < 3500.0, 92.0, 0.70);
 		nw = normalize(mix(nw, n, on * land * mix(0.45, 1.0, open)));
 		rough = mix(rough, 0.92, on * land);
 		spec = mix(spec, 0.06, on * land);
@@ -1063,7 +1086,7 @@ void orbit_look(vec3 up, vec3 macro_nw, float land, float above, float ice, floa
 		// The swell breaks the sun's image into a rippled patch: finer than one can make out from lower down, so a sheen there.
 		float chop = mix(0.05, 0.34, smoothstep(2000.0, 7000.0, km));
 		rough = mix(rough, 0.27, water * (1.0 - smoothstep(2000.0, 7000.0, km)));
-		vec3 swell = sample_triplanar_normals_3(water_normal_tex, up, up, tw, 40.0, chop, true, 130.0, chop, false, 300.0, 0.0);
+		vec3 swell = sample_triplanar_normals_3(water_normal_tex, up, up, tw, 40.0, chop, km < 5000.0, 130.0, chop, false, 300.0, 0.0);
 		nw = normalize(mix(nw, swell, water));
 	}
 }

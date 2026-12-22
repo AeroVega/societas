@@ -1600,6 +1600,8 @@ func set_overlay(index: int) -> void:
 	if Globe.is_society(index) and not locked():
 		return  # the society views are Part 2's
 	globe.set_overlay(index)
+	if region_view:
+		region_view.set_overlay(globe.overlay)
 	if index == Globe.KNOWLEDGE:
 		_sync_knowledge(true)
 	if Globe.is_society(index):
@@ -1973,6 +1975,7 @@ func _sync_lighting_and_globals(sun: Vector3, day_night: float) -> void:
 	RenderingServer.global_shader_parameter_set("u_planet_time", 0.0 if Game.settings.reduce_motion else flow_time)
 	if globe:
 		globe.set_horizon_altitude(altitude)
+		globe.update_horizon_cull(rig.eye())
 	if air:
 		air.update(sun, day_night, altitude)
 		if sky_life:
@@ -2013,13 +2016,13 @@ func _sync_lighting_and_globals(sun: Vector3, day_night: float) -> void:
 			sun_light.directional_shadow_max_distance = shadow_dist
 			for m in SceneryAssets.all_materials():
 				(m as ShaderMaterial).set_shader_parameter("shadow_max_dist", shadow_dist * 1.15)
-			# Four cascades only in true close-up; two splits above 0.014 altitude halves shadow passes.
+			# Four cascades only in true close-up (<25 km altitude); two splits above halves shadow passes.
 			var want_mode := DirectionalLight3D.SHADOW_PARALLEL_4_SPLITS \
-				if (int(GraphicsQuality.value("shadow_splits")) >= 4 and altitude < 0.014) \
+				if (int(GraphicsQuality.value("shadow_splits")) >= 4 and altitude < 0.004) \
 				else DirectionalLight3D.SHADOW_PARALLEL_2_SPLITS
 			if sun_light.directional_shadow_mode != want_mode:
 				sun_light.directional_shadow_mode = want_mode
-			var want_blend := altitude < 0.014
+			var want_blend := altitude < 0.004
 			if sun_light.directional_shadow_blend_splits != want_blend:
 				sun_light.directional_shadow_blend_splits = want_blend
 			var two := want_mode == DirectionalLight3D.SHADOW_PARALLEL_2_SPLITS
@@ -2052,10 +2055,10 @@ func _sync_lighting_and_globals(sun: Vector3, day_night: float) -> void:
 				sun_light.shadow_opacity = lerpf(sun_light.shadow_opacity, 0.90, air.mix_on)
 	if world_env and world_env.environment:
 		var env := world_env.environment
-		var want_ssao := bool(GraphicsQuality.value("ssao")) and altitude < 0.055
+		var want_ssao := bool(GraphicsQuality.value("ssao")) and altitude < 0.030
 		if env.ssao_enabled != want_ssao:
 			env.ssao_enabled = want_ssao
-		var want_ssil := bool(GraphicsQuality.value("ssil")) and altitude < 0.024
+		var want_ssil := bool(GraphicsQuality.value("ssil")) and altitude < 0.004
 		if env.ssil_enabled != want_ssil:
 			env.ssil_enabled = want_ssil
 		# A share of the view at every zoom: a doorway's shade close to, a valley's from afar.

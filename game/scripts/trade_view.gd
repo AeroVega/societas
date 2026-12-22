@@ -540,6 +540,14 @@ func _apply_fetch(out: Dictionary) -> void:
 		_clear_line_chunks()
 		return
 	var band: int = view.zoom_band()
+	if band != int(out.get("band", -1)) and not paused:
+		# Avoid a synchronous main-thread rebuild when the camera crossed a zoom band during the worker fetch:
+		# install whatever the worker already built and let the next sync refresh asynchronously.
+		_lines_band = int(out.get("band", band))
+		var lc_old: Dictionary = out.get("line_chunks", {})
+		_pending_line_chunks = lc_old.get("dirty", [])
+		_key = ""
+		return
 	_lines_band = band
 	var lc: Dictionary = out.get("line_chunks", {}) if band == int(out.get("band", -1)) \
 		else main.sim.build_trade_line_chunks(band, view._planet_km(), _chunk_hashes)
@@ -657,7 +665,9 @@ func _move(delta: float) -> void:
 	if not running and drive < 0.0 and _last_move_phase == _phase and state_same and cam_still:
 		return
 	var now_ms := Time.get_ticks_msec()
-	if running and drive < 0.0 and _last_move_phase >= 0.0 and state_same and cam_still and now_ms - _move_ms < 33:
+	var cam_near_still := cp.distance_to(_last_move_cam) * planet_km < 90.0 * rs \
+			and forward_axis.dot(_last_move_forward) > 0.965
+	if running and drive < 0.0 and _last_move_phase >= 0.0 and state_same and cam_near_still and now_ms - _move_ms < 50:
 		return
 	_move_ms = now_ms
 	_last_move_phase = _phase

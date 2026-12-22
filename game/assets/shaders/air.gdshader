@@ -51,6 +51,7 @@ float to_height(float h0, float dy, float h, bool from_above) {
 float cloud_density(vec3 p, float h01, bool fine, float coarse) {
 	float c = air_cover(p.xz, 1.6 + 1.6 * coarse);
 	float need = 1.0 - u_air_mood.x * 0.78;
+	if (c + 0.565 - need - 0.10 * h01 <= 0.0) return 0.0;
 	float top = mix(0.30, 1.0, smoothstep(need - 0.12, need + 0.40, c));
 	float body = smoothstep(0.0, 0.10, h01) * (1.0 - smoothstep(top * 0.45, top, h01));
 	if (body <= 0.0) return 0.0;
@@ -128,13 +129,24 @@ vec4 clouds(vec3 d, float t_scene, float grain, out float far) {
 			empty = 0;
 			float ext = min(mix(9.0, 13.0, u_air_mood.y), 0.9 / dt_in);
 			float toward = 0.0;
-			float reach = 0.09;
-			for (int j = 0; j < 4; j++) {
-				vec3 q = p + v_sun * reach;
-				float qh = (q.y - base) / depth;
-				if (qh > 1.0) break;
-				toward += cloud_density(q, max(qh, 0.0), false, coarse) * reach;
-				reach *= 1.9;
+			if (coarse < 0.65) {
+				float reach = 0.12;
+				for (int j = 0; j < 3; j++) {
+					vec3 q = p + v_sun * reach;
+					float qh = (q.y - base) / depth;
+					if (qh > 1.0) break;
+					toward += cloud_density(q, max(qh, 0.0), false, coarse) * (reach * 1.15);
+					reach *= 2.4;
+				}
+			} else {
+				float reach = 0.16;
+				for (int j = 0; j < 2; j++) {
+					vec3 q = p + v_sun * reach;
+					float qh = (q.y - base) / depth;
+					if (qh > 1.0) break;
+					toward += cloud_density(q, max(qh, 0.0), false, coarse) * (reach * 1.65);
+					reach *= 3.2;
+				}
 			}
 			float tau = toward * mix(9.0, 13.0, u_air_mood.y);
 			// Light that has bounced within the cloud goes deeper than the sun's own beam.
@@ -423,28 +435,34 @@ void fragment() {
 	float deep = relief_km * (1.0 + 3.5 * steam);
 	vec3 added = vec3(0.0);
 	float through = 1.0;
-	float last = 0.0;
-	for (int i = 0; i < air_steps; i++) {
-		float f = (float(i) + 1.0) / float(air_steps);
-		float next = reach * f * f;
-		float dt = next - last;
-		float at = last + dt * (0.15 + 0.7 * grain);
-		last = next;
-		vec3 p = u_air_at + d * at;
-		float height = p.y + at * at / (2.0 * planet_km);
-		float open = air_sunlit(p, v_sun);
-		float haze = haze_k * exp(-max(height, 0.0) / 2.6);
-		float mist = 0.0;
-		if (mist_k > 0.0) {
-			float bank = textureLod(cloud_volume, vec3(p.x + u_planet_time * 0.004, height * 1.6, p.z) / 1.7, 0.0).r;
-			if (steam > 0.0) bank = mix(bank, bank * 0.45 + 0.55 * textureLod(cloud_volume, vec3(p.x + u_planet_time * 0.003, height * 2.2, p.z) / 0.46, 0.0).r, steam);
-			mist = mist_k * exp(-max(height, 0.0) / deep) * smoothstep(mix(0.25, 0.42, steam), mix(0.80, 0.66, steam), bank) * smoothstep(0.05, 0.9, at / (relief_km * 8.0));
+	// When looking down from well above the haze layer, skip the empty upper air.
+	float start_t = (u_air_at.y > 14.0 && d.y < -0.01) ? min(reach, max(0.0, to_height(u_air_at.y, d.y, 14.0, true))) : 0.0;
+	float span_air = reach - start_t;
+	float last = start_t;
+	float mist_ceil = deep * 5.0;
+	if (span_air > 0.001) {
+		for (int i = 0; i < air_steps; i++) {
+			float f = (float(i) + 1.0) / float(air_steps);
+			float next = start_t + span_air * f * f;
+			float dt = next - last;
+			float at = last + dt * (0.15 + 0.7 * grain);
+			last = next;
+			vec3 p = u_air_at + d * at;
+			float height = p.y + at * at / (2.0 * planet_km);
+			float open = air_sunlit(p, v_sun);
+			float haze = haze_k * exp(-max(height, 0.0) / 2.6);
+			float mist = 0.0;
+			if (mist_k > 0.0 && height < mist_ceil) {
+				float bank = textureLod(cloud_volume, vec3(p.x + u_planet_time * 0.004, height * 1.6, p.z) / 1.7, 0.0).r;
+				if (steam > 0.0) bank = mix(bank, bank * 0.45 + 0.55 * textureLod(cloud_volume, vec3(p.x + u_planet_time * 0.003, height * 2.2, p.z) / 0.46, 0.0).r, steam);
+				mist = mist_k * exp(-max(height, 0.0) / deep) * smoothstep(mix(0.25, 0.42, steam), mix(0.80, 0.66, steam), bank) * smoothstep(0.05, 0.9, at / (relief_km * 8.0));
+			}
+			float k = haze + mist;
+			float a = 1.0 - exp(-k * dt);
+			vec3 lit = mix(glow, cool, 0.55) * (0.32 + 0.28 * open) * (1.0 - 0.45 * mood.y) + sun * forward * open * (1.0 - 0.8 * mood.y);
+			added += through * a * lit;
+			through *= 1.0 - a;
 		}
-		float k = haze + mist;
-		float a = 1.0 - exp(-k * dt);
-		vec3 lit = mix(glow, cool, 0.55) * (0.32 + 0.28 * open) * (1.0 - 0.45 * mood.y) + sun * forward * open * (1.0 - 0.8 * mood.y);
-		added += through * a * lit;
-		through *= 1.0 - a;
 	}
 
 	if (mood.y > 0.05) {

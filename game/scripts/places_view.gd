@@ -51,17 +51,17 @@ class_name PlacesView
 extends Node3D
 
 const TIERS := {
-	"landmark":      [690.0, 920.0, 45.0, 80.0, 90.0],
-	"building":      [630.0, 820.0, 40.0, 75.0, 85.0],
-	"ruin":          [660.0, 880.0, 45.0, 80.0, 90.0],
-	"field":         [690.0, 840.0, 45.0, 70.0, 80.0],
-	"road":          [480.0, 600.0, 32.0, 45.0, 45.0],
-	"boats_harbour": [720.0, 960.0, 45.0, 90.0, 90.0],
-	"prop_mid":      [510.0, 620.0, 32.0, 40.0, 45.0],
-	"prop_fine":     [420.0, 500.0, 28.0, 30.0, 35.0],
+	"landmark":      [ 60.0, 920.0, 10.0, 80.0, 90.0],
+	"building":      [ 45.0, 820.0,  8.0, 75.0, 85.0],
+	"ruin":          [ 45.0, 880.0,  8.0, 80.0, 90.0],
+	"field":         [ 50.0, 840.0,  8.0, 70.0, 80.0],
+	"road":          [ 35.0, 600.0,  6.0, 45.0, 45.0],
+	"boats_harbour": [ 60.0, 960.0, 10.0, 90.0, 90.0],
+	"prop_mid":      [ 30.0, 620.0,  5.0, 40.0, 45.0],
+	"prop_fine":     [ 20.0, 500.0,  4.0, 30.0, 35.0],
 }
-const NEAR_EDGE_KM := 720.0
-const ROAD_EDGE_KM := 510.0
+const NEAR_EDGE_KM := 60.0
+const ROAD_EDGE_KM := 40.0
 const NEAR_IN := 1.05               # a chunk joins the near buffers inside this many times its LOD0 distance
 const NEAR_OUT := 1.12              # and leaves them beyond this
 const ROAD_HANDOFF_MIN_KM := 195.0
@@ -71,14 +71,14 @@ const UPLOAD_US_INIT := 1500        # initial load buffer upload budget (µs)
 const ROAD_CHUNK_KM := 40.0         # roads are grouped in chunks of about this size
 # Longest shader band ends at 850 km. Leave space for model offsets and
 # camera movement before shifting the working set (including while paused).
-const DETAIL_KM := 1200.0
+const DETAIL_KM := 1000.0
 const RECENTER_KM := 220.0
 const ROAD_DETAIL_KM := 650.0
-const SYNC_S := 1.5                 # while time runs, the layout follows the snapshot at most this often
+const SYNC_S := 3.0                 # while time runs, the layout follows the snapshot at most this often
 # Keep the layout worker interruptible on a world change. Publish nearby
 # chunks during a large initial build instead of waiting for the last road.
 const BATCH_US := 90000
-const PUBLISH_MS := 550
+const PUBLISH_MS := 1800
 # Existing street plans use 0.12 layout units per metre. Convert offsets
 # separately from mesh dimensions, including the pitch of adjoining walls.
 const PLAN_PER_M := 0.12
@@ -3457,7 +3457,7 @@ func _process(_delta: float) -> void:
 		main._prof("places_layout", start)
 	# A committed tile is ready for placement even while distant terrain
 	# streams. During a turn the global work queue may never empty.
-	elif not _upgraded_l6_set.is_empty() and not _chunks.is_empty():
+	elif not _upgraded_l6_set.is_empty() and not _chunks.is_empty() and (paused or now_ms - _ms >= 4000):
 		var hit_chunk := false
 		for ch in _chunks:
 			var fc := Globe._cube_face_uv(ch["centre"])
@@ -3738,12 +3738,16 @@ func _upload() -> void:
 	var rs := GraphicsQuality.range_scale()
 	var empty_idx := PackedInt32Array()
 	var did_near := false
+	var near_done := 0
 	while not _pending.is_empty() and String(_pending[0]).ends_with("LOD0"):
+		if near_done > 0 and not _initial_upload and Time.get_ticks_usec() - t0 >= UPLOAD_US_INIT:
+			break
 		var mk_n: String = _pending.pop_front()
 		_pending_set.erase(mk_n)
 		var kn := mk_n.substr(0, mk_n.length() - 5)
 		if _fill(mk_n, _near_by_key.get(kn, empty_idx), rs):
 			did_near = true
+			near_done += 1
 	if not _pending_far_roads.is_empty():
 		var far_arr := _pending_far_roads
 		_pending_far_roads = []
@@ -3848,7 +3852,7 @@ func _fill(mk: String, chunk_indices: PackedInt32Array, rs := -1.0) -> bool:
 
 
 func set_shadow_altitude(altitude: float) -> void:
-	var want := altitude < 0.035 and GraphicsQuality.level() == GraphicsQuality.HIGH
+	var want := altitude < 0.004 and GraphicsQuality.level() == GraphicsQuality.HIGH
 	if want == _shadows_low_alt:
 		return
 	_shadows_low_alt = want

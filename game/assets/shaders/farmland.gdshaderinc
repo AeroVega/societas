@@ -73,8 +73,8 @@ vec3 farmland(vec3 ground, vec3 up, float px, float altitude, float temp, float 
 		}
 	}
 	if (slot == 0) return ground;
-	vec4 state = fetch_g(id);
-	float herds = fetch_herds(id);
+	float herds;
+	vec4 state = fetch_g_and_herds(id, herds);
 	if (state.g <= 0.0 && herds <= 0.0) return ground;
 	vec4 site = farm_record(slot + 1);
 	vec4 axis = farm_record(slot + 2);
@@ -100,10 +100,12 @@ vec3 farmland(vec3 ground, vec3 up, float px, float altitude, float temp, float 
 	}
 	if (d <= site.w) return ground;
 	float clearance = 1.0;
-	for (int j = 0; j < count; j++) {
-		vec4 reserve = farm_record(slot + 5 + j);
-		float gap = length((up - reserve.xyz) * radius) - reserve.w;
-		clearance = min(clearance, smoothstep(0.0, 0.022, gap));
+	if (px < 0.06) {
+		for (int j = 0; j < count; j++) {
+			vec4 reserve = farm_record(slot + 5 + j);
+			float gap = length((up - reserve.xyz) * radius) - reserve.w;
+			clearance = min(clearance, smoothstep(0.0, 0.022, gap));
+		}
 	}
 	vec2 q = vec2(dot(delta, axis.xyz), dot(delta, cross(site.xyz, axis.xyz)));
 	int flags = int(axis.w);
@@ -219,7 +221,8 @@ vec3 farmland(vec3 ground, vec3 up, float px, float altitude, float temp, float 
 	vec2 margins = (0.5 - abs(fract(vec2(along, across)) - 0.5)) * vec2(run, width);
 	colour = mix(colour, ground, 0.06 + 0.10 * variety);
 	float side = min(margins.x, margins.y);
-	if (aerial_weight > 0.0) {
+	float detail = 1.0 - distant;
+	if (aerial_weight * detail > 0.001) {
 		// Resolve shorter plots within long holdings and broken hedgerows
 		// along the headlands. Keep the crop, harvest and irrigation layout.
 		float plots = 2.0 + floor(3.0 * pick);
@@ -230,10 +233,9 @@ vec3 farmland(vec3 ground, vec3 up, float px, float altitude, float temp, float 
 		float hedge_width = mix(0.0018, 0.006, smoothstep(0.001, 0.006, px));
 		float hedge = farm_line(margin, hedge_width, px) * smoothstep(0.31, 0.63, farm_noise(q * 9.0, seed));
 		vec3 tilled = colour * mix(0.69, 1.19, plot);
-		colour = mix(colour, mix(tilled, vec3(0.031, 0.055, 0.017), hedge), aerial_weight * (1.0 - distant));
+		colour = mix(colour, mix(tilled, vec3(0.031, 0.055, 0.017), hedge), aerial_weight * detail);
 	}
-	float detail = 1.0 - distant;
-	if (detail > 0.0) {
+	if (detail > 0.001) {
 		// Ridges and furrows, crowns in the orchard, cut straw in stooks.
 		float furrow = sin(q.y * (tuber ? 1900.0 : 3100.0)) * (1.0 - smoothstep(0.00035, 0.0011, px));
 		float clumps = farm_noise(q * 103.0, seed);
@@ -264,11 +266,11 @@ vec3 farmland(vec3 ground, vec3 up, float px, float altitude, float temp, float 
 					float offset = dot(view_ws, across_ws) * height_m / max(0.16, dot(view_ws, up));
 					float base = phase + 1.4 * clumps + 0.58 * blades;
 					float level = 0.0;
-					for (int i = 0; i < 12; i++) {
-						float layer = 1.0 - float(i) / 12.0;
+					for (int i = 0; i < 6; i++) {
+						float layer = 1.0 - float(i) / 6.0;
 						float row_height = smoothstep(-0.87, 0.72, sin(base + freq * offset * layer));
 						float top = row_height * (0.58 + 0.32 * cover + 0.16 * blades);
-						level = max(level, layer * smoothstep(layer - 0.095, layer + 0.015, top));
+						level = max(level, layer * smoothstep(layer - 0.16, layer + 0.02, top));
 					}
 					float surface_phase = base + freq * offset * level;
 					float tilt = cos(surface_phase) * (1.0 - smoothstep(0.55, 1.0, abs(sin(surface_phase))));
@@ -285,32 +287,34 @@ vec3 farmland(vec3 ground, vec3 up, float px, float altitude, float temp, float 
 		}
 		if (!pasture && !orchard) colour *= 1.0 + furrow * (0.19 - 0.08 * growth);
 		if (orchard) {
-			vec3 across_ws = cross(site.xyz, axis.xyz);
-			vec2 g = flat_km * 1000.0;
-			vec3 to_eye = vec3(dot(view_ws, axis.xyz), dot(view_ws, across_ws), dot(view_ws, up));
-			vec3 to_sun = vec3(dot(sun_dir, axis.xyz), dot(sun_dir, across_ws), dot(sun_dir, up));
 			float fade = (1.0 - smoothstep(0.0006, 0.0022, px)) * smoothstep(0.0030, 0.0036, side);
-			float leafy = mix(0.75, 1.0, growth) * (1.0 - 0.15 * cut);
-			vec3 n;
-			vec3 unused;
-			float hit = orchard_hit(g, to_eye, seed, leafy, n);
-			vec3 bush = vec3(0.0);
-			float on_bush = 0.0;
-			if (hit > 0.0) {
-				vec3 at_m = vec3(g, 0.0) + to_eye * hit;
-				float leaf = farm_noise(at_m.xy * 0.0052 + at_m.z * vec2(0.0031, 0.0047), seed);
-				float leaf2 = farm_noise(at_m.yx * 0.0017 + at_m.z * vec2(0.0011, 0.0023), seed + 3.0);
-				float light_leaf = clamp(0.30 + 0.55 * leaf + 0.75 * (leaf2 - 0.5) + 0.25 * n.z, 0.0, 1.0);
-				bush = mix(vec3(0.020, 0.040, 0.010), vec3(0.150, 0.190, 0.042), light_leaf * light_leaf);
-				bush *= 0.45 + 0.55 * smoothstep(0.0, 1.6, at_m.z);
-				on_bush = fade * edge * occupancy;
-				vec3 n_ws = axis.xyz * n.x + across_ws * n.y + up * n.z;
-				field_normal = normalize(mix(field_normal, normalize(n_ws + (leaf - 0.5) * 0.9 * across_ws + (leaf2 - 0.5) * 0.9 * axis.xyz), on_bush));
+			if (fade > 0.005) {
+				vec3 across_ws = cross(site.xyz, axis.xyz);
+				vec2 g = flat_km * 1000.0;
+				vec3 to_eye = vec3(dot(view_ws, axis.xyz), dot(view_ws, across_ws), dot(view_ws, up));
+				vec3 to_sun = vec3(dot(sun_dir, axis.xyz), dot(sun_dir, across_ws), dot(sun_dir, up));
+				float leafy = mix(0.75, 1.0, growth) * (1.0 - 0.15 * cut);
+				vec3 n;
+				vec3 unused;
+				float hit = orchard_hit(g, to_eye, seed, leafy, n);
+				vec3 bush = vec3(0.0);
+				float on_bush = 0.0;
+				if (hit > 0.0) {
+					vec3 at_m = vec3(g, 0.0) + to_eye * hit;
+					float leaf = farm_noise(at_m.xy * 0.0052 + at_m.z * vec2(0.0031, 0.0047), seed);
+					float leaf2 = farm_noise(at_m.yx * 0.0017 + at_m.z * vec2(0.0011, 0.0023), seed + 3.0);
+					float light_leaf = clamp(0.30 + 0.55 * leaf + 0.75 * (leaf2 - 0.5) + 0.25 * n.z, 0.0, 1.0);
+					bush = mix(vec3(0.020, 0.040, 0.010), vec3(0.150, 0.190, 0.042), light_leaf * light_leaf);
+					bush *= 0.45 + 0.55 * smoothstep(0.0, 1.6, at_m.z);
+					on_bush = fade * edge * occupancy;
+					vec3 n_ws = axis.xyz * n.x + across_ws * n.y + up * n.z;
+					field_normal = normalize(mix(field_normal, normalize(n_ws + (leaf - 0.5) * 0.9 * across_ws + (leaf2 - 0.5) * 0.9 * axis.xyz), on_bush));
+				}
+				float shade = orchard_hit(g, to_sun, seed, leafy, unused) > 0.0 ? 1.0 : 0.0;
+				colour *= 1.0 - 0.66 * shade * fade;
+				// Farther off than a bush can be told apart, the rows keep their mean tone.
+				colour = mix(colour, bush, on_bush);
 			}
-			float shade = orchard_hit(g, to_sun, seed, leafy, unused) > 0.0 ? 1.0 : 0.0;
-			colour *= 1.0 - 0.66 * shade * fade;
-			// Farther off than a bush can be told apart, the rows keep their mean tone.
-			colour = mix(colour, bush, on_bush);
 			colour = mix(colour, vec3(0.062, 0.088, 0.022), 0.34 * (1.0 - fade));
 		} else if (!pasture && cut > 0.0 && !tuber) {
 			vec2 repeat_at = fract(flat_km / 0.016 + row_pick) - 0.5;

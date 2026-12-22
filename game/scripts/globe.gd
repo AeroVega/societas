@@ -28,10 +28,17 @@ var _smooth := Node3D.new()
 var _cells: MeshInstance3D
 var _smooth_material: ShaderMaterial
 var _smooth_solid_material: ShaderMaterial
+var _sh_smooth_true: Shader
+var _sh_smooth_full: Shader
+var _sh_solid_true: Shader
+var _sh_solid_full: Shader
 var _cells_material: ShaderMaterial
-var _smooth_tiles: Array[Dictionary] = []  # {node, base_aabb, dir, ang}
-var _cloud_tiles: Array[MeshInstance3D] = []
+var _smooth_tiles: Array[Dictionary] = []  # {node, base_aabb, dir, ang, cover, region_vis, horizon_culled}
+var _cloud_tiles: Array[Dictionary] = []   # {node, dir, ang, horizon_culled}
 var _clouds_inside := false
+var _cull_cam_dir := Vector3.ZERO
+var _cull_cam_dist := -1.0
+var _cull_disp := -1.0
 var _disp_headroom := 0.3
 var _max_elev_m := 15000.0
 var _ocean_level_m := 0.0
@@ -57,6 +64,7 @@ var _tex_c: ImageTexture
 var _tex_d: ImageTexture
 var _tex_e: ImageTexture
 var _e_key := -1              # texture E's key as last uploaded (0: it changes every snapshot)
+var _air_tex_on := true       # false when data_e has zero ash/haze/steam (e_key != 0)
 var _tex_f: ImageTexture      # life's arrival, its cover, wet ground (sprint 5)
 var _tex_g: ImageTexture      # Part 2: soil water, fields, crops, floods (sprint 6)
 var _tex_h: ImageTexture      # Part 2: zero-alloc per-hex culture id, secondary id, pop density, flags
@@ -107,9 +115,13 @@ var day_night_shown := 1.0
 
 func _ready() -> void:
 	_build_procedural_noise_textures()
-	_smooth_material = _surface_material("res://assets/shaders/globe.gdshader")
+	_sh_smooth_true = load("res://assets/shaders/globe_true.gdshader")
+	_sh_smooth_full = load("res://assets/shaders/globe.gdshader")
+	_sh_solid_true = load("res://assets/shaders/globe_true_solid.gdshader")
+	_sh_solid_full = load("res://assets/shaders/globe_solid.gdshader")
+	_smooth_material = _surface_material("res://assets/shaders/globe_true.gdshader")
 	_bind_procedural_textures(_smooth_material)
-	_smooth_solid_material = _surface_material("res://assets/shaders/globe_solid.gdshader")
+	_smooth_solid_material = _surface_material("res://assets/shaders/globe_true_solid.gdshader")
 	_bind_procedural_textures(_smooth_solid_material)
 	_cells_material = _surface_material("res://assets/shaders/globe_cells.gdshader")
 	_smooth.name = "Surface"
@@ -292,7 +304,7 @@ func add_surface_material(m: ShaderMaterial) -> void:
 	for key in ["overlay", "night_level", "sun_dir", "day_night", "tau_air", "map_light", "flow_time", "season_cos",
 			"current_shimmer", "ocean_level", "radius_m", "exaggeration", "eon_myr", "arrival_per_myr", "region_dir",
 			"region_angle", "region_cut", "region_dim", "region_ring", "lava_sites", "lava_count", "lava_radius",
-			"society_on", "culture_tex_on", "known_on", "lake_on", "tile_cover_on"]:
+			"society_on", "culture_tex_on", "known_on", "lake_on", "tile_cover_on", "air_tex_on"]:
 		var v = _smooth_material.get_shader_parameter(key)
 		if v != null:
 			m.set_shader_parameter(key, v)
@@ -346,18 +358,28 @@ func sync_grid(sim: RefCounted, state: Dictionary) -> bool:
 		land.mesh = tile
 		land.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_ON if _globe_tile_shadows else GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 		land.custom_aabb = base_aabb.grow(_disp_headroom)
-		_smooth_tiles.append({"node": land, "base_aabb": base_aabb, "dir": tdir, "ang": tang, "cover": _tile_cover_indices(verts)})
+		_smooth_tiles.append({"node": land, "base_aabb": base_aabb, "dir": tdir, "ang": tang, "cover": _tile_cover_indices(verts), "region_vis": true, "horizon_culled": false})
 		i += 1
 	var ci := 0
 	for carrays in sim.get_cloud_tiles():
 		var ctile := _array_mesh(carrays)
 		var cbox := ctile.get_aabb()
+		var cverts: PackedVector3Array = carrays[Mesh.ARRAY_VERTEX]
+		var ccenter := cbox.get_center()
+		var cdir := ccenter.normalized() if ccenter.length_squared() > 1e-12 else Vector3.UP
+		var cmin_dot := 1.0
+		for cv in cverts:
+			var cdp := cdir.dot(cv)
+			if cdp < cmin_dot:
+				cmin_dot = cdp
+		var cang := acos(clampf(cmin_dot, -1.0, 1.0)) + 0.002
 		var cloud := _surface_instance("Cloud%d" % ci, _cloud_material, _clouds)
 		cloud.mesh = ctile
 		cloud.custom_aabb = cbox.grow(0.017) # shell radius 1.016
 		cloud.visible = not _clouds_inside
-		_cloud_tiles.append(cloud)
+		_cloud_tiles.append({"node": cloud, "dir": cdir, "ang": cang, "horizon_culled": false})
 		ci += 1
+	_cull_cam_dist = -1.0
 	_apply_region_tiles()
 	if raw_cells:
 		_build_cells()
@@ -432,6 +454,10 @@ func update_data(sim: RefCounted, state: Dictionary) -> void:
 	var e_key: int = sim.get_texture_e_key()
 	var fresh_e := e_key == 0 or e_key != _e_key or _tex_e == null or resized
 	_e_key = e_key
+	var want_air_tex := e_key == 0
+	if want_air_tex != _air_tex_on or resized:
+		_air_tex_on = want_air_tex
+		_set_surface("air_tex_on", 1.0 if want_air_tex else 0.0)
 	var f_key: int = sim.get_texture_f_key()
 	var fresh_f := f_key == 0 or f_key != _f_key or _tex_f == null or resized
 	_f_key = f_key
@@ -480,10 +506,10 @@ func update_data(sim: RefCounted, state: Dictionary) -> void:
 		# unless Winds overlay or an active weather event (ad_key == 0) is showing.
 		var now_ms := Time.get_ticks_msec()
 		var paused_now: bool = state.get("paused", false)
-		var ad_interval := 250 if int(state.get("era", 0)) != 0 else 100
+		var ad_interval := 350 if int(state.get("era", 0)) != 0 else 100
 		var ad_due := paused_now or ad_key == 0 or fresh_c or overlay != _ad_overlay or bool(state.get("stroke_limited", false)) or _ad_upload_ms == 0 or now_ms - _ad_upload_ms >= ad_interval
 		var fresh_ad := ad_changed and ad_due
-		var d_due := paused_now or ad_key == 0 or overlay == 5 or overlay == 6 or overlay != _ad_overlay or _d_upload_ms == 0 or now_ms - _d_upload_ms >= 200
+		var d_due := paused_now or ad_key == 0 or overlay == 5 or overlay == 6 or overlay != _ad_overlay or _d_upload_ms == 0 or now_ms - _d_upload_ms >= (350 if int(state.get("era", 0)) != 0 else 200)
 		var fresh_d := ad_changed and d_due
 		if fresh_ad:
 			_ad_key = ad_key
@@ -491,7 +517,7 @@ func update_data(sim: RefCounted, state: Dictionary) -> void:
 			_ad_overlay = overlay
 		if fresh_d:
 			_d_upload_ms = now_ms
-		var b_due := paused_now or overlay == 4 or ad_key == 0 or now_ms - _b_upload_ms >= G_UPLOAD_MS
+		var b_due := paused_now or overlay == 4 or ad_key == 0 or now_ms - _b_upload_ms >= (350 if int(state.get("era", 0)) != 0 else G_UPLOAD_MS)
 		var fresh_b := (fresh_ad or ad_key != _b_key) and b_due
 		if fresh_b:
 			_b_key = ad_key
@@ -502,13 +528,16 @@ func update_data(sim: RefCounted, state: Dictionary) -> void:
 		ad_uploads += 1 if fresh_ad else 0
 
 	# Texture G (Part 2): soil water, fields, crops, floods.
+	var paused_gh: bool = state.get("paused", false)
+	var now_gh := Time.get_ticks_msec()
+	var uploaded_gh := false
 	var g_key: int = sim.get_texture_g_key()
-	var g_due: bool = Time.get_ticks_msec() - _g_upload_ms >= G_UPLOAD_MS or state.get("paused", false)
+	var g_due: bool = now_gh - _g_upload_ms >= 350 or paused_gh
 	if g_key == 0:
 		_set_surface("society_on", 0.0)
 		_g_key = 0
 	elif (g_key != _g_key and g_due) or _tex_g == null or _tex_g.get_size() != Vector2(w, h):
-		_g_upload_ms = Time.get_ticks_msec()
+		_g_upload_ms = now_gh
 		_g_key = g_key
 		if _tex_g == null or _tex_g.get_size() != Vector2(w, h):
 			var img_g := Image.create_from_data(w, h, false, Image.FORMAT_RGBA8, sim.get_texture_g())
@@ -517,16 +546,17 @@ func update_data(sim: RefCounted, state: Dictionary) -> void:
 				m.set_shader_parameter("data_g", _tex_g)
 		else:
 			sim.sync_gpu_texture_g(_tex_g)
+			uploaded_gh = true
 		_set_surface("society_on", 1.0)
 
 	# Texture H (Part 2): zero-alloc per-hex culture ID, secondary ID, population density, border/war flags.
 	var h_key: int = sim.get_texture_h_key()
-	var h_due: bool = Time.get_ticks_msec() - _h_upload_ms >= G_UPLOAD_MS or state.get("paused", false)
+	var h_due: bool = paused_gh or (not uploaded_gh and now_gh - _h_upload_ms >= 350)
 	if h_key == 0:
 		_set_surface("culture_tex_on", 0.0)
 		_h_key = 0
 	elif (h_key != _h_key and h_due) or _tex_h == null or _tex_h.get_size() != Vector2(w, h):
-		_h_upload_ms = Time.get_ticks_msec()
+		_h_upload_ms = now_gh
 		_h_key = h_key
 		if _tex_h == null or _tex_h.get_size() != Vector2(w, h):
 			var img_h := Image.create_from_data(w, h, false, Image.FORMAT_RGBA8, sim.get_texture_h())
@@ -602,6 +632,12 @@ static func is_society(index: int) -> bool:
 
 func set_overlay(index: int) -> void:
 	overlay = clampi(index, 0, SOCIETY + SOCIETY_VIEWS.size() - 1)
+	var want_smooth := _sh_smooth_true if overlay == 0 else _sh_smooth_full
+	if _smooth_material.shader != want_smooth:
+		_smooth_material.shader = want_smooth
+	var want_solid := _sh_solid_true if overlay == 0 else _sh_solid_full
+	if _smooth_solid_material.shader != want_solid:
+		_smooth_solid_material.shader = want_solid
 	_set_surface("overlay", overlay)
 	# Linear light: 0.03 shows as about a fifth of the day side once on screen.
 	_set_surface("night_level", 0.03 if overlay == 0 else 0.3)
@@ -630,8 +666,39 @@ func set_horizon_altitude(alt: float) -> void:
 	var inside := alt < 0.0155
 	if inside != _clouds_inside:
 		_clouds_inside = inside
-		for c in _cloud_tiles:
-			c.visible = not inside
+		for entry in _cloud_tiles:
+			(entry["node"] as MeshInstance3D).visible = not inside and not bool(entry["horizon_culled"])
+
+
+# Hides globe surface and cloud tiles strictly behind the planetary horizon.
+func update_horizon_cull(cam_pos: Vector3) -> void:
+	if _smooth_tiles.is_empty() and _cloud_tiles.is_empty():
+		return
+	var cam_d := cam_pos.length()
+	if cam_d < 1e-4:
+		return
+	var cam_dir := cam_pos / cam_d
+	if _cull_cam_dist > 0.0 and absf(cam_d - _cull_cam_dist) < 0.003 \
+			and cam_dir.dot(_cull_cam_dir) > 0.99995 and absf(_disp_headroom - _cull_disp) < 0.002:
+		return
+	_cull_cam_dir = cam_dir
+	_cull_cam_dist = cam_d
+	_cull_disp = _disp_headroom
+	var a_cam := acos(clampf(1.0 / maxf(cam_d, 1.0), 0.0, 1.0))
+	var r_max := 1.0 + _disp_headroom
+	var a_peak := acos(clampf(1.0 / r_max, 0.0, 1.0))
+	var surf_lim := a_cam + a_peak + 0.08
+	for entry in _smooth_tiles:
+		var lim := surf_lim + float(entry["ang"])
+		var culled := lim < PI and (entry["dir"] as Vector3).dot(cam_dir) < cos(lim)
+		entry["horizon_culled"] = culled
+		(entry["node"] as MeshInstance3D).visible = bool(entry["region_vis"]) and not culled
+	var cloud_lim := a_cam + acos(1.0 / 1.016) + 0.08
+	for entry in _cloud_tiles:
+		var lim := cloud_lim + float(entry["ang"])
+		var culled := lim < PI and (entry["dir"] as Vector3).dot(cam_dir) < cos(lim)
+		entry["horizon_culled"] = culled
+		(entry["node"] as MeshInstance3D).visible = not _clouds_inside and not culled
 
 
 # Restless Ground: the plates layer's picture (SimCore.plate_map) and each
@@ -953,7 +1020,8 @@ func _apply_region_tiles() -> void:
 		if not _region_cut:
 			for entry in _smooth_tiles:
 				var land: MeshInstance3D = entry["node"]
-				land.visible = true
+				entry["region_vis"] = true
+				land.visible = not bool(entry["horizon_culled"])
 				land.material_override = _smooth_solid_material
 			return
 		for entry in _smooth_tiles:
@@ -968,18 +1036,22 @@ func _apply_region_tiles() -> void:
 				if byte_val < 200:
 					all_int = false
 			if not any_cov:
-				land.visible = true
+				entry["region_vis"] = true
+				land.visible = not bool(entry["horizon_culled"])
 				land.material_override = _smooth_solid_material
 			elif all_int:
+				entry["region_vis"] = false
 				land.visible = false
 			else:
-				land.visible = true
+				entry["region_vis"] = true
+				land.visible = not bool(entry["horizon_culled"])
 				land.material_override = _smooth_material
 		return
 	if not _region_cut or _region_angle <= 0.0:
 		for entry in _smooth_tiles:
 			var land: MeshInstance3D = entry["node"]
-			land.visible = true
+			entry["region_vis"] = true
+			land.visible = not bool(entry["horizon_culled"])
 			land.material_override = _smooth_solid_material
 		return
 	var inner_lim := _region_angle * 0.925
@@ -989,12 +1061,15 @@ func _apply_region_tiles() -> void:
 		var d: float = _region_dir.angle_to(entry["dir"])
 		var ang: float = entry["ang"]
 		if d + ang < inner_lim:
+			entry["region_vis"] = false
 			land.visible = false
 		elif d - ang > outer_lim:
-			land.visible = true
+			entry["region_vis"] = true
+			land.visible = not bool(entry["horizon_culled"])
 			land.material_override = _smooth_solid_material
 		else:
-			land.visible = true
+			entry["region_vis"] = true
+			land.visible = not bool(entry["horizon_culled"])
 			land.material_override = _smooth_material
 
 

@@ -72,52 +72,59 @@ RiverSurface dry_ground() {
 #ifdef PLAIN_GROUND
 // The Low preset (region_plain.gdshader): the river as it was drawn before A
 // Richer Landscape, with no banks, churn or fringe.
-RiverSurface river_surface(vec2 km, float aa, float above_sea, float land, float slope) {
+RiverSurface river_surface(vec2 km, float aa, float above_sea, float land, float slope, float valley_w) {
 	RiverSurface river = dry_ground();
 	ivec2 cell = ivec2(floor(km / river_cell_km)) - river_grid_origin;
 	if (any(lessThan(cell, ivec2(0))) || any(greaterThanEqual(cell, textureSize(river_grid, 0)))) {
 		return river;
 	}
-	vec2 range = texelFetch(river_grid, cell, 0).rg;
+	vec3 range = texelFetch(river_grid, cell, 0).rgb;
 	int count = int(range.y);
 	if (count <= 0) {
 		return river;
 	}
+	int list_base = int(range.x);
+	float cell_max_r = range.z + 4.0 * aa + 0.002;
 	float best = 1e9;
 	float width = 1.0;
-	float along = 0.0;
-	float stream = 0.0;
+	int best_seg = -1;
+	vec4 best_bounds = vec4(0.0);
+	float best_t = 0.0;
 	vec2 state = vec2(0.0);
 	for (int i = 0; i < count; i++) {
-		vec2 entry = texelFetch(river_segments, river_texel(int(range.x) + i), 0).rg;
-		int index = int(entry.x);
-		vec4 bounds = texelFetch(river_segments, river_texel(index), 0);
-		vec4 style = texelFetch(river_segments, river_texel(index + 1), 0);
-		float max_r = style.x + 4.0 * aa + 0.002;
-		vec2 seg_lo = min(bounds.xy, bounds.zw) - max_r;
-		vec2 seg_hi = max(bounds.xy, bounds.zw) + max_r;
+		int ebase = list_base + i * 2;
+		vec4 bounds = texelFetch(river_segments, river_texel(ebase), 0);
+		vec2 seg_lo = min(bounds.xy, bounds.zw) - cell_max_r;
+		vec2 seg_hi = max(bounds.xy, bounds.zw) + cell_max_r;
 		if (km.x < seg_lo.x || km.x > seg_hi.x || km.y < seg_lo.y || km.y > seg_hi.y) continue;
 		vec2 axis = bounds.zw - bounds.xy;
 		float t = clamp(dot(km - bounds.xy, axis) / max(dot(axis, axis), 1e-6), 0.0, 1.0);
 		vec2 delta = km - (bounds.xy + t * axis);
 		float d2 = dot(delta, delta);
+		if (d2 > cell_max_r * cell_max_r) continue;
+		vec4 meta = texelFetch(river_segments, river_texel(ebase + 1), 0);
+		float max_r = meta.x + 4.0 * aa + 0.002;
 		if (d2 > max_r * max_r) continue;
-		float drawn = river_drawn_half(style.x, entry.y, t, aa);
+		float drawn = river_drawn_half(meta.x, meta.y, t, aa);
 		float d = sqrt(d2) - drawn;
 		if (d < best && d <= aa) {
-			vec2 reach = texelFetch(river_reach_data, river_texel(int(style.y)), 0).rg;
+			vec2 reach = texelFetch(river_reach_data, river_texel(int(meta.z)), 0).rg;
 			if (reach.y > 0.0) {
 				best = d;
 				width = drawn;
 				state = reach;
-				along = style.z + t * style.w;
-				stream = river_stream_km(bounds, style, t).x;
+				best_seg = int(meta.w);
+				best_bounds = bounds;
+				best_t = t;
 			}
 		}
 	}
-	if (best > aa) {
+	if (best_seg < 0 || best > aa) {
 		return river;
 	}
+	vec4 win_style = texelFetch(river_segments, river_texel(best_seg), 0);
+	float along = win_style.y + best_t * win_style.z;
+	float stream = river_stream_km(best_bounds, vec4(0.0, win_style.x, win_style.y, win_style.z), best_t).x;
 	float kind = state.y;
 	float coast = smoothstep(-6.0, 3.0, above_sea);   // a river runs on into the shallows at its mouth
 	river.coverage = (1.0 - smoothstep(-aa, aa, best)) * coast;
@@ -159,56 +166,62 @@ RiverSurface river_surface(vec2 km, float aa, float above_sea, float land, float
 #else
 // `slope` is the ground's slope (m per km): where it is steep the water runs
 // white. Saturated turquoise at the margins, deeper blue in the channel.
-RiverSurface river_surface(vec2 km, float aa, float above_sea, float land, float slope) {
+RiverSurface river_surface(vec2 km, float aa, float above_sea, float land, float slope, float valley_w) {
 	RiverSurface river = dry_ground();
-	float belt = aerial_detail ? 0.22 : 0.0;
+	float belt = (aerial_detail && valley_w > 0.001) ? 0.22 : 0.0;
 	ivec2 cell = ivec2(floor(km / river_cell_km)) - river_grid_origin;
 	if (any(lessThan(cell, ivec2(0))) || any(greaterThanEqual(cell, textureSize(river_grid, 0)))) {
 		return river;
 	}
-	vec2 range = texelFetch(river_grid, cell, 0).rg;
+	vec3 range = texelFetch(river_grid, cell, 0).rgb;
 	int count = int(range.y);
 	if (count <= 0) {
 		return river;
 	}
+	int list_base = int(range.x);
+	float cell_max_r = 1.45 * range.z + 5.35 * aa + 0.005 + belt;
 	float best = 1e9;
 	float width = 1.0;
-	float along = 0.0;
-	float stream = 0.0;
-	float reach_km = 1.0;
+	int best_seg = -1;
+	vec4 best_bounds = vec4(0.0);
+	float best_t = 0.0;
 	vec2 state = vec2(0.0);
 	for (int i = 0; i < count; i++) {
-		vec2 entry = texelFetch(river_segments, river_texel(int(range.x) + i), 0).rg;
-		int index = int(entry.x);
-		vec4 bounds = texelFetch(river_segments, river_texel(index), 0);
-		vec4 style = texelFetch(river_segments, river_texel(index + 1), 0);
-		float max_r = 1.45 * style.x + 5.35 * aa + 0.005 + belt;
-		vec2 seg_lo = min(bounds.xy, bounds.zw) - max_r;
-		vec2 seg_hi = max(bounds.xy, bounds.zw) + max_r;
+		int ebase = list_base + i * 2;
+		vec4 bounds = texelFetch(river_segments, river_texel(ebase), 0);
+		vec2 seg_lo = min(bounds.xy, bounds.zw) - cell_max_r;
+		vec2 seg_hi = max(bounds.xy, bounds.zw) + cell_max_r;
 		if (km.x < seg_lo.x || km.x > seg_hi.x || km.y < seg_lo.y || km.y > seg_hi.y) continue;
 		vec2 axis = bounds.zw - bounds.xy;
 		float t = clamp(dot(km - bounds.xy, axis) / max(dot(axis, axis), 1e-6), 0.0, 1.0);
 		vec2 delta = km - (bounds.xy + t * axis);
 		float d2 = dot(delta, delta);
+		if (d2 > cell_max_r * cell_max_r) continue;
+		vec4 meta = texelFetch(river_segments, river_texel(ebase + 1), 0);
+		float max_r = 1.45 * meta.x + 5.35 * aa + 0.005 + belt;
 		if (d2 > max_r * max_r) continue;
-		float drawn = river_drawn_half(style.x, entry.y, t, aa);
+		float drawn = river_drawn_half(meta.x, meta.y, t, aa);
 		float d = sqrt(d2) - drawn;
 		if (d < best && d <= aa + river_bank_width(drawn) + belt) {
-			vec2 reach = texelFetch(river_reach_data, river_texel(int(style.y)), 0).rg;
+			vec2 reach = texelFetch(river_reach_data, river_texel(int(meta.z)), 0).rg;
 			if (reach.y > 0.0) {
 				best = d;
 				width = drawn;
 				state = reach;
-				along = style.z + t * style.w;
-				vec2 sk = river_stream_km(bounds, style, t);
-				stream = sk.x;
-				reach_km = sk.y;
+				best_seg = int(meta.w);
+				best_bounds = bounds;
+				best_t = t;
 			}
 		}
 	}
-	if (best > 1e8) {
+	if (best_seg < 0) {
 		return river;
 	}
+	vec4 win_style = texelFetch(river_segments, river_texel(best_seg), 0);
+	float along = win_style.y + best_t * win_style.z;
+	vec2 sk = river_stream_km(best_bounds, vec4(0.0, win_style.x, win_style.y, win_style.z), best_t);
+	float stream = sk.x;
+	float reach_km = sk.y;
 	// The bank: a band of wet ground and stones either side, a little more
 	// than half the river's half width.
 	float coast = smoothstep(-6.0, 3.0, above_sea);   // a river runs on into the shallows at its mouth

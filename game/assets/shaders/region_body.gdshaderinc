@@ -34,10 +34,14 @@ varying vec4 v_rc;
 #define v_river_km v_rc.xy
 #define v_current v_rc.zw
 varying vec4 v_air;
+#ifdef TRUE_COLOUR_ONLY
+varying float v_known;
+#else
 varying vec4 v_biome4;
-varying vec4 v_life4;
 #define v_biome v_biome4.xyz
 #define v_known v_biome4.w
+#endif
+varying vec4 v_life4;
 #define v_life v_life4.xyz
 // km from a lake's waterline, above 0 in the water; below -14 the share of dry salt pan (lake_edge_value)
 #define v_lake_edge v_life4.w
@@ -84,7 +88,10 @@ float distance_to_track(vec3 up) {
 
 void vertex() {
 	vec4 a = vec4(0.0), b = vec4(0.0), c = vec4(0.0), d = vec4(0.0), e = vec4(0.0);
-	vec3 biome = vec3(0.0), life = vec3(0.0);
+#ifndef TRUE_COLOUR_ONLY
+	vec3 biome = vec3(0.0);
+#endif
+	vec3 life = vec3(0.0);
 	vec4 soc = vec4(0.0);
 	vec4 stain = vec4(0.0);
 	v_districts = CUSTOM0.xyz;
@@ -93,9 +100,10 @@ void vertex() {
 	for (int i = 0; i < 3; i++) {
 		int id = int(CUSTOM0[i] + 0.5);
 		float w = CUSTOM1[i];
+		vec4 ai = fetch_a(id);
 		vec4 bi = fetch_b(id);
 		vec4 ci = fetch_c(id);
-		a += w * fetch_a(id);
+		a += w * ai;
 		b += w * bi;
 		c += w * ci;
 		kn += w * fetch_known(id);
@@ -105,12 +113,28 @@ void vertex() {
 			ground_weights(id, w, g0, g1, g2);
 		}
 #endif
+#ifdef TRUE_COLOUR_ONLY
+		if (ai.r < ocean_level + 50.0 || abs(season_cos) > 0.0001) {
+			d += w * fetch_d(id);
+		}
+		if (air_tex_on > 0.0) {
+			e += w * fetch_e(id);
+		}
+#else
 		d += w * fetch_d(id);
 		e += w * fetch_e(id);
+#endif
 		life += w * fetch_f(id);
-		soc += w * (society_on > 0.0 ? fetch_g(id) : vec4(1.0, 0.0, 1.0, 0.0));
-		herds += w * (society_on > 0.0 ? fetch_herds(id) : 0.0);
+		if (society_on > 0.0) {
+			float hi;
+			soc += w * fetch_g_and_herds(id, hi);
+			herds += w * hi;
+		} else {
+			soc += w * vec4(1.0, 0.0, 1.0, 0.0);
+		}
+#ifndef TRUE_COLOUR_ONLY
 		biome += w * biome_colour(bi.r);
+#endif
 		trees += w * tree_density[clamp(int(bi.r + 0.5), 0, 15)];
 		if (culture_tex_on > 0.0) {
 			vec4 h_tex = fetch_h(id);
@@ -136,8 +160,13 @@ void vertex() {
 	MODELVIEW_MATRIX = VIEW_MATRIX;
 	v_elev = raw_h;
 	v_smooth = a.r;
+#ifndef TRUE_COLOUR_ONLY
 	v_temp = a.g;
 	v_precip = a.b;
+#else
+	v_temp = 0.0;
+	v_precip = 0.0;
+#endif
 	v_ice = a.a;
 	v_wind_u = b.g;
 	v_wind_v = b.b;
@@ -146,7 +175,9 @@ void vertex() {
 	v_current = d.gb;
 	v_season = d.a;
 	v_air = e;
+#ifndef TRUE_COLOUR_ONLY
 	v_biome = biome;
+#endif
 	v_known = kn;
 	v_life4 = vec4(life, CUSTOM1.w);
 	v_society = soc;
@@ -181,7 +212,11 @@ void fragment() {
 
 	vec3 macro_nw = normalize(mix(up, normalize(v_normal.xyz), land));
 	vec3 view_ws = normalize((INV_VIEW_MATRIX * vec4(VIEW, 0.0)).xyz);
+#ifdef TRUE_COLOUR_ONLY
+	float pbr_mode = day_night;
+#else
 	float pbr_mode = day_night * float(overlay == 0);
+#endif
 
 	vec3 col;
 	vec3 final_nw = macro_nw;
@@ -191,17 +226,21 @@ void fragment() {
 	float ao = 1.0;
 	vec3 emit = vec3(0.0);
 
+#ifndef TRUE_COLOUR_ONLY
 	if (overlay == 0) {
+#else
+	{
+#endif
 		// What the people made (fields, farmland) shows with what they know; the land itself shows everywhere.
 		float known_detail = known_on > 0.0 ? smoothstep(0.05, 0.72, v_known) : 1.0;
 		RiverSurface river = dry_ground();
-		float river_aa = clamp(length(fwidth(up)) * (radius_m * 0.001) * 0.5, 0.0002, 1.0);   // half a pixel, km
-		if (rivers_on && above > -50.0) {
-			river = river_surface(v_river_km, river_aa, above, land, v_misc.z);
-		}
 		float view_dist = length(VERTEX);
 		float cam_d_km = view_dist * radius_m * 0.001;
 		float valley = aerial_detail ? 1.0 - smoothstep(38.0, 105.0, cam_d_km) : 0.0;
+		float river_aa = clamp(length(fwidth(up)) * (radius_m * 0.001) * 0.5, 0.0002, 1.0);   // half a pixel, km
+		if (rivers_on && above > -50.0 && cam_d_km < 980.0) {
+			river = river_surface(v_river_km, river_aa, above, land, v_misc.z, valley);
+		}
 		natural_haze = valley;
 		aerial_blend = smoothstep(0.18, 0.94, cam_d_km) * valley;
 		// The terrain's own forest and stones take over past the instanced
@@ -229,10 +268,12 @@ void fragment() {
 #endif
 		// Close in the land is painted (land_paint.gdshaderinc); the planet's own surface takes over with
 		// distance. Where the painter covers the whole pixel the planet's surface is never worked out.
-		float painted = 1.0 - smoothstep(420.0, 1300.0, cam_d_km);
+		float painted = 1.0 - smoothstep(760.0, 1250.0, cam_d_km);
 		vec2 ground_m = vec2(v_misc.w, v_normal.w);
 		vec2 gm_dx = dFdx(ground_m);
 		vec2 gm_dy = dFdy(ground_m);
+		vec3 pos_dx = dFdx(VERTEX);
+		vec3 pos_dy = dFdy(VERTEX);
 		LandPaint paint;
 		paint.rock = 0.0;
 		paint.snow = 0.0;
@@ -248,7 +289,7 @@ void fragment() {
 			up, macro_nw, view_ws, land, v_elev, v_smooth, v_annual_t, v_rain, ice,
 			v_current, vec2(v_wind_u, v_wind_v), v_air, v_life, worked,
 			forest, river.wet * river.coverage, boulder_gate,
-			gm, detail, tile_face
+			gm, (painted < 1.0 && cam_d_km > 600.0) ? 0.0 : detail, tile_face
 		);
 		col = surf.albedo;
 		final_nw = surf.normal_ws;
@@ -263,9 +304,13 @@ void fragment() {
 			paint = land_paint(up, macro_nw, ground_m, gm_dx, gm_dy, (v_elev - ocean_level) * exaggeration, above, v_elev - v_smooth, cam_d_km,
 				v_rain, v_annual_t, growth, forest.x, forest.y, clamp(worked.g * 1.6, 0.0, 1.0), ice, river.bank, gm);
 			col = mix(col, paint.colour, paint_on);
-			vec3 n_view = normalize((VIEW_MATRIX * vec4(paint.normal_ws, 0.0)).xyz);
-			vec3 bent = sd_perturb_view(n_view, dFdx(VERTEX), dFdy(VERTEX), gm_dx, gm_dy, paint.bump);
-			final_nw = normalize(mix(final_nw, (INV_VIEW_MATRIX * vec4(bent, 0.0)).xyz, paint_on));
+			vec3 paint_nw = paint.normal_ws;
+			if (dot(paint.bump, paint.bump) > 1e-6) {
+				vec3 n_view = normalize((VIEW_MATRIX * vec4(paint_nw, 0.0)).xyz);
+				vec3 bent = sd_perturb_view(n_view, pos_dx, pos_dy, gm_dx, gm_dy, paint.bump);
+				paint_nw = (INV_VIEW_MATRIX * vec4(bent, 0.0)).xyz;
+			}
+			final_nw = normalize(mix(final_nw, paint_nw, paint_on));
 			rough = mix(rough, paint.rough, paint_on);
 			spec = mix(spec, 0.14, paint_on);
 			surf.cover = mix(surf.cover, vec4(paint.grass, paint.snow, paint.rock, 0.0), paint_on);
@@ -435,8 +480,6 @@ void fragment() {
 		// mud, leaf litter and rock, modelled in Blender, chosen from what the ground already shows
 		// here. It only modulates that colour, so the biome, season and fields still decide it.
 #ifndef PLAIN_GROUND
-		vec3 pos_dx = dFdx(VERTEX);
-		vec3 pos_dy = dFdy(VERTEX);
 		float sd_on = sd_fade(max(length(gm_dx), length(gm_dy))) * land * (1.0 - river.coverage);
 		if (sd_on > 0.001) {
 			vec4 cover = surf.cover;
@@ -543,9 +586,13 @@ void fragment() {
 		emit += (col * night_level * 0.45 + mix(vec3(0.004, 0.007, 0.016), vec3(0.003, 0.005, 0.009), u_air_on)) * night_f;
 		// Dark water gives back little of the moon.
 		emit += air_moonlight(mix(col, vec3(dot(col, vec3(0.45))), 0.8 * river.wet * river.coverage * land), dot(final_nw, up)) * mix(1.0, 0.45, river.wet * river.coverage * land) * night_f;
+#ifndef TRUE_COLOUR_ONLY
 	} else {
 		col = overlay_colour(land, v_elev, v_temp, v_precip, ice, v_wind_u, v_rain, v_biome, up, v_current, v_air);
 	}
+#else
+	}
+#endif
 
 	col = region_haze(col, up, v_known, natural_haze);
 	col = apply_surface_indicators(col, up, emit);
@@ -554,9 +601,13 @@ void fragment() {
 		vec3 map_l = normalize(map_light);
 		float relief = clamp(1.0 + 2.2 * (dot(final_nw, map_l) - dot(up, map_l)), 0.58, 1.32);
 		vec3 even_col = col * relief;
+#ifdef TRUE_COLOUR_ONLY
+		even_col *= sunlight(1.0, v_air.x, v_air.y);
+#else
 		if (overlay == 0) {
 			even_col *= sunlight(1.0, v_air.x, v_air.y);
 		}
+#endif
 		emit = mix(even_col, emit, pbr_mode);
 	}
 
