@@ -59,7 +59,8 @@ var _active_nodes := {}         # int key -> MeshInstance3D
 var _l6_active := {}            # Vector3i(face, tx, ty) -> stitch mask
 var _upgraded_l6: Array = []    # Array[Vector3i]
 var _drawn_signature := ""
-var _ground_keys := {}  # subtree signatures for refitting just the scenery above a changed tile
+var _ground_keys := {}  # subtree signatures for notifying PlacesView when an L6 subtree changes
+var _ground_leaves := {}  # drawn leaf key -> hash([k, smask]); avoids invalidating unrelated siblings in a subtree
 var tile_builds := 0
 var tiles_installed := 0
 var _waiting := false
@@ -314,6 +315,7 @@ func _invalidate_all() -> void:
 	_cache.clear()
 	_waiting = false
 	_ground_keys.clear()
+	_ground_leaves.clear()
 	_tile_indices.clear()
 	_release_active_nodes()
 	_drawn_signature = ""
@@ -653,6 +655,7 @@ func _apply_drawn_list(draw_list: Array[Dictionary], sig: String) -> void:
 	var next_entries: Array[Dictionary] = []
 	var prev_l6 := _l6_active
 	_ground_keys.clear()
+	_ground_leaves.clear()
 	var next_l6 := {}
 	var vsum := 0
 
@@ -698,6 +701,7 @@ func _apply_drawn_list(draw_list: Array[Dictionary], sig: String) -> void:
 		if int(e["level"]) >= 6:
 			var part := k
 			var stamp := hash([k, smask])
+			_ground_leaves[k] = stamp
 			while key_level(part) >= 6:
 				_ground_keys[part] = int(_ground_keys.get(part, 0)) ^ stamp
 				part = parent_key(part)
@@ -725,9 +729,15 @@ func _apply_drawn_list(draw_list: Array[Dictionary], sig: String) -> void:
 func ground_stamp(face: int, level: int, x: int, y: int) -> int:
 	var k := tile_key(face, level, x, y)
 	while key_level(k) >= 6:
-		if _ground_keys.has(k):
-			return _ground_keys[k]
+		if _ground_leaves.has(k):
+			return _ground_leaves[k]
 		k = parent_key(k)
+	# If terrain has already refined finer than `level` under this L6 cell, treat it as resident (0)
+	# instead of re-hashing the whole subtree whenever an unrelated descendant splits or merges.
+	if level > 6:
+		var shift := level - 6
+		if _l6_active.has(Vector3i(face, x >> shift, y >> shift)):
+			return 0
 	return -1
 
 
