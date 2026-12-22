@@ -198,6 +198,7 @@ var _preview_sent := Vector3.ZERO
 var _hover_override := Vector3.ZERO  # scripted runs aim the tool without a pointer (set_tool_target)
 var _witness_state := Vector3i(-1, -1, -2)
 var _preview_tool_sent := -2
+var _preview_asked_ms := 0
 var society_view: SocietyView
 var _interrupt_seen := -1.0     # the last interrupt shown
 var _attention_sent := -1
@@ -265,15 +266,11 @@ func _ready() -> void:
 	ui.setup(self)
 	globe.set_overlay(0)
 	history_panel = HistoryPanel.new()
-	history_panel.name = "History"
-	ui_layer.add_child(history_panel)
 	history_panel.setup(self)
-	history_panel.theme = Game.theme
+	ui.part2.adopt("record", history_panel)
 	chronicles_panel = ChroniclesPanel.new()
-	chronicles_panel.name = "Chronicles"
-	ui_layer.add_child(chronicles_panel)
 	chronicles_panel.setup(self)
-	chronicles_panel.theme = Game.theme
+	ui.part2.adopt("voices", chronicles_panel)
 	ledger_panel = LedgerPanel.new()
 	ledger_panel.name = "Ledger"
 	ui_layer.add_child(ledger_panel)
@@ -501,6 +498,7 @@ func _forget_planet() -> void:
 		set_overlay(0)
 		ui.part2.forget_wars()
 		ui.part2.reset_readings()
+		ui.shell.reset()
 
 
 func set_params(params: Dictionary) -> void:
@@ -710,10 +708,7 @@ func _sync_era() -> void:
 			set_tool(-1)
 		if ui:
 			ui.visible = false
-		if history_panel.visible:
-			history_panel.toggle()
-		if chronicles_panel.visible:
-			chronicles_panel.toggle()
+			ui.shell.close()
 		film.play(state)
 	elif was == -1 and ui:
 		ui.on_part2_started()
@@ -809,41 +804,22 @@ func come_down(instant := false, at := Vector3.ZERO) -> bool:
 
 
 func toggle_history() -> void:
-	if interface_hidden:
-		return
-	ui.part2.close_readings()
-	if UiMotion.is_shown(chronicles_panel):
-		chronicles_panel.toggle()
-	if UiMotion.is_shown(ledger_panel):
-		ledger_panel.toggle()
-	history_panel.toggle()
+	if not interface_hidden:
+		history_panel.toggle()
 
 
 # Sprint 8: opens the record at an entry and what it traces back to (an old
 # village site's story, back to the flood and what caused it).
 func show_record_chain(record_id: int) -> void:
-	if interface_hidden:
-		return
-	ui.part2.close_readings()
-	if UiMotion.is_shown(chronicles_panel):
-		chronicles_panel.toggle()
-	history_panel.show_chain(record_id)
+	if not interface_hidden:
+		history_panel.show_chain(record_id)
 
 
-# Closes the record, the chronicles or the help, whichever is open; false if none was.
+# Closes what lies over the map and the workspace (the ledger, the help); false if neither was open.
 func close_open_panel() -> bool:
 	# (Shown, not visible: a panel stays visible while it fades out.)
 	if ledger_panel and UiMotion.is_shown(ledger_panel):
 		ledger_panel.toggle()
-		return true
-	if history_panel and UiMotion.is_shown(history_panel):
-		history_panel.toggle()
-		return true
-	if chronicles_panel and UiMotion.is_shown(chronicles_panel):
-		chronicles_panel.toggle()
-		return true
-	if ui and ui.part2.readings_open():
-		ui.part2.close_readings()
 		return true
 	if ui and ui.help_shown():
 		ui.toggle_help()
@@ -852,15 +828,8 @@ func close_open_panel() -> bool:
 
 
 func toggle_chronicles() -> void:
-	if interface_hidden:
-		return
-	ui.part2.close_readings()
-	# Shown, not visible: a panel fading out stays visible, and toggling it re-opened it.
-	if UiMotion.is_shown(history_panel):
-		history_panel.toggle()
-	if UiMotion.is_shown(ledger_panel):
-		ledger_panel.toggle()
-	chronicles_panel.toggle()
+	if not interface_hidden:
+		chronicles_panel.toggle()
 
 
 static func is_weather(tool: int) -> bool:
@@ -900,7 +869,7 @@ func tool_cost(tool: int) -> float:
 			return float(sp.get("cost", 0.0))
 		return shape_cost_estimate(float(rules["ground"]["min_step_m"]))
 	# Powers That Grow: a price grows with the people a power touches. The
-	# preview has the real one; the dock shows the base (over an empty land).
+	# preview has the real one; the list of powers shows the base (over an empty land).
 	if is_power(tool):
 		var pp: Dictionary = state.get("power_preview", {})
 		if weather_tool == tool and pp.get("armed", false) and pp.get("valid", false):
@@ -1049,27 +1018,23 @@ func show_place(direction: Vector3, distance: float) -> void:
 	rig.focus_on(direction, distance)
 
 
-# Flies to a place on the land, no higher than the land's view.
+# Flies to a place on the land, no higher than the land's view, and sets it in
+# the middle of the map that the workspace leaves clear.
 func look_at_place(direction: Vector3) -> void:
-	rig.fly_to(direction, clampf(rig._target_dist, CameraRig.MIN_DIST, 0.05))
+	ui.shell.fly_clear(direction, clampf(rig._target_dist, CameraRig.MIN_DIST, 0.05))
 
 
-# Fit both ends of a pinned weather transfer above the forecast panel.
+# Fit both ends of a pinned weather transfer beside the workspace.
 # Keep the compass steady while the player compares winds.
 func frame_weather(source: Vector3, downwind: Vector3) -> void:
-	var mid := source.slerp(downwind, 0.5).normalized()
-	var f := RegionView.frame_at(mid)
-	var forward: Vector3 = (f[1] as Vector3) * cos(rig.heading) + (f[2] as Vector3) * sin(rig.heading)
-	var span := source.angle_to(downwind)
-	rig.fly_to((mid - forward * span * 0.13).normalized(), clampf(span * 1.25, CameraRig.MIN_DIST, 0.14))
+	# The narrower the map beside the workspace, the farther back both ends show.
+	var clear := clampf((ui.shell.size.x - GameShell.WIDTH) / maxf(ui.shell.size.y, 1.0), 0.7, 1.4)
+	ui.shell.fly_clear(source.slerp(downwind, 0.5).normalized(), clampf(source.angle_to(downwind) * 2.6 / clear, CameraRig.MIN_DIST, 0.14))   # farther, and the close-up land and its rivers go
 
 
-# Fits a family's places, leaving room for the list of branches on the right.
+# Fits a family's places beside the workspace, which lists its branches.
 func frame_family(mid: Vector3, radius: float) -> void:
-	var f := RegionView.frame_at(mid)
-	var right: Vector3 = (f[2] as Vector3) * cos(rig.heading) - (f[1] as Vector3) * sin(rig.heading)
-	var d := clampf(maxf(radius * 3.65, 0.009), CameraRig.MIN_DIST, 0.14)
-	rig.fly_to((mid + right * d * 0.17).normalized(), d)
+	ui.shell.fly_clear(mid, clampf(maxf(radius * 3.65, 0.009), CameraRig.MIN_DIST, 0.14))
 
 
 func set_rain_armed(on: bool) -> void:
@@ -1089,7 +1054,6 @@ func aim_weather(tool: int, direction: Vector3) -> void:
 	weather_target = direction.normalized()
 	_frame_weather = true
 	_preview_tool_sent = -2
-	ui.part2.close_readings()
 	show_problem(weather_target)
 	_update_cursor()
 	ui.on_rain_changed()
@@ -1541,13 +1505,8 @@ func refresh_ledger_now() -> void:
 
 
 func toggle_ledger() -> void:
-	if interface_hidden or not locked():
-		return
-	ui.part2.close_readings()
-	for p in [history_panel, chronicles_panel]:
-		if UiMotion.is_shown(p):
-			p.toggle()
-	ledger_panel.toggle()
+	if not interface_hidden and locked():
+		ledger_panel.toggle()
 
 
 # Follows a place (kind 1) or a people (kind 0), or stops (sim/ledger.h); the outliner
@@ -1643,7 +1602,8 @@ func set_overlay(index: int) -> void:
 		_society_ms = -100000
 	if ui:
 		if index == Globe.HARDSHIPS and not locked():
-			ui._show_section(0)
+			if not ui.shell.showing() == "build":
+				ui._show_section(0)
 			ui.hardships.open_layer()
 		ui.on_overlay_changed(index)
 
@@ -1715,7 +1675,6 @@ func _on_settings_changed() -> void:
 	_sync_earth_units()
 	_apply_view_settings()
 	ui.on_settings_changed()
-	ui.part2.refresh_view_menu()
 
 
 # Owner decision, Dec 7, 2026: the slow speeds (a second to a week a second)
@@ -2123,10 +2082,15 @@ func _update_cursor() -> void:
 	elif weather_tool >= 0 and _hover_override != Vector3.ZERO:
 		dir = _hover_override
 	rain_hover = dir if weather_tool >= 0 else Vector3.ZERO
+	# A place held before the view had reached it was out of the tool's reach then: ask again.
+	if weather_target != Vector3.ZERO and Time.get_ticks_msec() - _preview_asked_ms > 400 and not rig.flying() \
+			and String(state.get("preview", {}).get("reason", "")).begins_with("Too far from the view"):
+		_preview_tool_sent = -2
 	# The core previews the armed tool where the pointer rests.
 	if weather_tool >= 0 and dir != Vector3.ZERO and (weather_tool != _preview_tool_sent or dir.angle_to(_preview_sent) > 0.002):
 		_preview_sent = dir
 		_preview_tool_sent = weather_tool
+		_preview_asked_ms = Time.get_ticks_msec()
 		sim.set_tool_preview(weather_tool, dir, wind_turn)
 	if dir == Vector3.ZERO:
 		globe.set_cursor(Vector3.UP, 0.0, 0.0)
@@ -2237,13 +2201,18 @@ func _unhandled_input(event: InputEvent) -> void:
 				_wheel(mb)
 			return
 		elif mb.button_index == MOUSE_BUTTON_LEFT:
+			# A page that changes as its button is let go leaves that release to the
+			# land behind it: only a click that began on the land is the land's.
+			if not mb.pressed and not _left_down:
+				return
 			_left_down = mb.pressed
 			if not mb.pressed:
 				_left_tool = false
 				if _plate_from != Vector3.ZERO:
 					_finish_plate(mb.position)
 			if mb.pressed and weather_tool >= 0:
-				if is_weather(weather_tool) and (mb.shift_pressed or weather_target != Vector3.ZERO):
+				# Weather is held where it was clicked, to compare, and paid for in the workspace; Shift casts it at once.
+				if is_weather(weather_tool) and not mb.shift_pressed:
 					aim_weather(weather_tool, pick(mb.position))
 				else:
 					_cast_tool(mb.position)
@@ -2550,7 +2519,7 @@ func do_action(id: String) -> void:
 			if ui:
 				ui.toggle_day_night()
 		"toggle_minimaps":
-			if ui and not locked():
+			if ui:
 				ui.toggle_minimaps()
 		"record":
 			if locked():
@@ -2591,31 +2560,21 @@ func brush_flip_text() -> String:
 	return "Left-drag %s, right-drag %s" % ([pair[1], pair[0]] if brush_flipped else pair)
 
 
-# Esc, or a right-click (from_click): the tool down, a card or panel closed,
-# the selection cleared, in that order; Esc then opens the menu. A right-click
-# leaves panels and the menu alone.
+# Esc, or a right-click (from_click): the tool down; Esc then closes what lies
+# over the map, goes a step back in the workspace, and at last opens the menu.
 func cancel(from_click: bool) -> void:
 	if weather_tool >= 0:
 		set_tool(-1)
 		return
-	if ui and ui.part2.card_open():
-		ui.part2.pin_people(-1)
-		return
-	# Sprint 12 (review F13): Esc closes an open panel before it opens the menu.
-	if not from_click and close_open_panel():
-		return
 	if act_kind > 0:
 		set_act(0)
 		return
-	if brush_kind >= 0 or selected_cell >= 0:
+	if brush_kind >= 0:
 		set_brush(-1)
-		selected_cell = -1
-		globe.set_selected(-1)
-		if ui:
-			ui.show_inspector(false)
 		return
-	if not from_click:
-		pause_menu.open()
+	if from_click or close_open_panel() or (ui and ui.shell.cancel()):
+		return
+	pause_menu.open()
 
 
 # Home: the homeland close up. Before the age of life, the selected place.
@@ -2636,10 +2595,8 @@ func toggle_interface() -> void:
 	interface_hidden = not interface_hidden
 	ui.visible = not interface_hidden
 	if interface_hidden:
-		if UiMotion.is_shown(history_panel):
-			history_panel.toggle()
-		if UiMotion.is_shown(chronicles_panel):
-			chronicles_panel.toggle()
+		if UiMotion.is_shown(ledger_panel):
+			ledger_panel.toggle()
 		society_view.set_focus({})
 	society_view.apply_view_settings()
 
@@ -2749,7 +2706,10 @@ func _select_at(screen_pos: Vector2) -> void:
 			return
 		var info: Dictionary = society_view.hover_info(screen_pos)
 		if info.has("site"):
-			ui.part2.pin_people(int(info.people))
+			ui.shell.select_place(int(info["group"]))
+			return
+		if info.has("pair_a"):   # before the river it crosses: a click takes what the tip named
+			ui.shell.select_route(int(info["pair_a"]), int(info["pair_b"]), info.get("pair_points", PackedVector3Array()), String(info.get("closed", "")))
 			return
 		var river := society_view.river_at(dir)
 		if river != Vector3.ZERO:
@@ -2758,17 +2718,10 @@ func _select_at(screen_pos: Vector2) -> void:
 		if info.has("route"):
 			ui.part2.pin_route(screen_pos, info)
 			return
-		var owner: int = sim.land_people_at(dir) if sim.knows_place(dir) else -1
-		if owner >= 0:
-			ui.part2.pin_people(owner)
-		else:
-			ui.part2.close_readings()
+		ui.shell.select_land(dir)
 		return
-	if ui:
-		ui.part2.close_readings()
 	selected_cell = sim.cell_at(dir)
 	_selected_dir = dir
 	globe.set_selected(selected_cell)
 	if ui:
 		ui.show_inspector(true)
-		ui.refresh_inspector()

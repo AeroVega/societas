@@ -32,7 +32,11 @@ var _sliders: Array = []   # [Slider, StyleBoxFlat live, Color rest, Color lit]
 var _popups: Array = []    # [PopupMenu, float t, Vector2i rest position, StyleBoxFlat live, Color bg]
 
 
+static var _live: UiMotion
+
+
 func _ready() -> void:
+	_live = self
 	get_tree().node_added.connect(_on_node_added)
 
 
@@ -88,6 +92,22 @@ func _wire_button(b: Button) -> void:
 	var entry := [b, live, states, fonts, 1.0, fonts["normal"], false]
 	_apply_button(entry, 1.0)
 	_buttons.append(entry)
+
+
+# A button given another look (a theme variation) after it was wired.
+static func rewire(b: Button) -> void:
+	for st in ["normal", "hover", "pressed", "hover_pressed", "disabled"]:
+		b.remove_theme_stylebox_override(st)
+	for f in ["font_color", "font_hover_color", "font_pressed_color", "font_hover_pressed_color", "font_focus_color"]:
+		b.remove_theme_color_override(f)
+	b.remove_meta("ui_motion")
+	if is_instance_valid(_live):
+		_live.rewire_button(b)
+
+
+func rewire_button(b: Button) -> void:
+	_buttons = _buttons.filter(func(e): return e[0] != b)
+	_wire_button(b)
 
 
 func _button_state(b: Button) -> String:

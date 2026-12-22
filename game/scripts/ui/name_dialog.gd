@@ -5,7 +5,8 @@
 # Towns and Cities: the same dialog renames what the world named (open_rename):
 # a place, a region, a volcano or a fault, a Great Person (SimCore.rename).
 # Sandbox and Chronicles: naming them is also where the player chooses how to
-# go on (SimCore.choose_mode), once; a game saved before the modes is offered
+# go on (SimCore.choose_mode), once: first who they are and their name, then
+# the two ways to play, side by side. A game saved before the modes is offered
 # the same choice (open_mode_choice).
 class_name NameDialog
 extends Control
@@ -21,13 +22,18 @@ var _on_rename := Callable()   # set while renaming: called with the new name
 var _mode := 0                 # the mode picked on the cards (0: none yet)
 var _mode_only := false        # choosing a mode for a game saved before the modes
 var _ok: Button
+var _foot: HBoxContainer
+var _name := ""                # kept from the first step to the second
+var _naming := false           # the name field is on show
 
 const SANDBOX := 1
 const CHRONICLES := 2
 const CLASSIC := 3
-const MODE_TEXT := {
-	SANDBOX: "Sandbox\n\nEvery tool is free: no Mana, no Acumen, nothing to earn.\nRaise ranges and sink basins anywhere; add or take away any resource, even what villages hold, sow and keep.\nTime runs at any speed, up to 30 years a second.\nThe people still answer in their own way.",
-	CHRONICLES: "Chronicles\n\nFollow peoples across the planet: hear them, trace their trade.\nMana makes small, precise changes to the land; Acumen helps people do things together.\nTime runs paused or up to a year a second.\nAn intervention that makes the difference it was for earns a jump of a generation.",
+const MODES := {
+	SANDBOX: ["Sandbox", "The world is yours to change", ["Everything is free, and nothing has to be earned", "Raise ranges, sink basins, and give or take what villages hold",
+		"Time runs as fast as 30 years a second"]],
+	CHRONICLES: ["Chronicles", "Follow peoples through their history", ["Mana pays for small changes to the land, Acumen for help to its people", "The game follows each change and shows whether it held",
+		"Time runs at up to a year a second; a change that holds earns 30 years"]],
 }
 
 
@@ -45,167 +51,184 @@ func setup(main_node: Node) -> void:
 	mouse_filter = Control.MOUSE_FILTER_STOP
 	_panel = PanelContainer.new()
 	center.add_child(_panel)
-	_box = VBoxContainer.new()
-	_box.custom_minimum_size = Vector2(640, 0)
-	_box.add_theme_constant_override("separation", 8)
-	_panel.add_child(_box)
+	var parts := ShellTheme.dialog(_panel, 660)
+	_box = parts[0]
+	_foot = parts[1]
+
+
+func _begin(heading: String) -> void:
+	ShellTheme.empty(_box)
+	ShellTheme.empty(_foot)
+	_box.add_child(ShellTheme.label(heading, ShellTheme.TITLE, ShellTheme.TEXT, ShellTheme.bold()))
+	_ok = null
+	_naming = false
+
+
+func _show() -> void:
+	is_open = true
+	visible = true
+	UiMotion.reveal(_panel)
 
 
 func open() -> void:
 	_on_rename = Callable()
+	_mode = 0
+	_mode_only = false
+	_name = ""
+	_who()
+	_show()
+
+
+# First: who they are, how the player's world shaped them, and a name.
+func _who() -> void:
+	_begin("The first tool users")
 	var state: Dictionary = main.state
 	var sp: Dictionary = state.get("species", {})
-	for c in _box.get_children():
-		c.queue_free()
-	_box.add_child(UiTheme.heading("The first tool users", UiTheme.FONT_SIZE + 10))
 	var ms: Array = state.get("eon", {}).get("milestones", [])
 	if ms.size() >= 5:
-		var where := Label.new()
-		where.text = EonFilm._sentence(ms[4]["where"]) + "."
-		where.add_theme_color_override("font_color", UiTheme.VALUE)
-		_box.add_child(where)
+		_box.add_child(ShellPage.para(EonFilm._sentence(ms[4]["where"]) + "."))
+	_box.add_child(_gap())
 	_box.add_child(UiTheme.heading("How your world shaped them"))
 	# The player's own choices first, then the rest, at most five lines.
 	var circ: Array = sp.get("circumstances", []).duplicate()
 	circ.sort_custom(func(a, b): return int(a.get("your_choice", false)) > int(b.get("your_choice", false)))
 	for i in mini(circ.size(), 5):
 		var c: Dictionary = circ[i]
-		var title := Label.new()
-		title.text = ("+  " if c.get("advantage", true) else "–  ") + String(c["title"]) + ("   (your choice)" if c.get("your_choice", false) else "")
-		title.add_theme_color_override("font_color", Color(0.62, 0.90, 0.70) if c.get("advantage", true) else UiTheme.WARN)
-		_box.add_child(title)
-		_box.add_child(UiTheme.note(c["text"]))
-	_box.add_child(UiTheme.heading("Name them"))
+		var good: bool = c.get("advantage", true)
+		var words := VBoxContainer.new()
+		words.add_theme_constant_override("separation", 0)
+		words.add_child(ShellPage.fact(String(c["title"]) + (", by your choice" if c.get("your_choice", false) else ""), "Helps them" if good else "Tests them",
+			ShellTheme.GAIN if good else ShellTheme.LOSS))
+		words.add_child(ShellPage.small(String(c["text"])))
+		_box.add_child(words)
+	_box.add_child(_gap())
+	_box.add_child(UiTheme.heading("What are they called?"))
+	var current := String(sp.get("name", ""))
+	_name_field(_name if _name != "" else (current if current != "" else suggest_name(int(state.get("seed", 1)))))
+	_ok = ShellTheme.button("Name them", _confirm, "PrimaryButton")
+	_foot.add_child(_ok)
+
+
+func _gap() -> Control:
+	var c := Control.new()
+	c.custom_minimum_size.y = 6
+	return c
+
+
+func _name_field(text: String) -> void:
 	_edit = LineEdit.new()
 	_edit.max_length = 40
-	var current: String = sp.get("name", "")
-	_edit.text = current if current != "" else suggest_name(int(state.get("seed", 1)))
+	_edit.text = text
 	_edit.select_all_on_focus = true
 	_edit.text_submitted.connect(func(_t): _confirm())
 	_box.add_child(_edit)
-	_mode_only = false
-	_add_mode_cards("How will you go on?")
-	_box.add_child(UiTheme.note("Then time runs as you choose. Watch where the bands pitch their shelters and what they bring back."))
-	var row := HBoxContainer.new()
-	row.alignment = BoxContainer.ALIGNMENT_END
-	_ok = UiTheme.button("Name them", _confirm)
-	_ok.custom_minimum_size = Vector2(0, 38)
+	_naming = true
+	var field := _edit
+	(func():
+		if is_instance_valid(field) and field.is_inside_tree():
+			field.grab_focus()).call_deferred()
+
+
+# Then: which way to play. One choice, made once for this world.
+func _how() -> void:
+	_begin("How will you follow the %s?" % _name.trim_prefix("The ").trim_prefix("the "))
+	_box.add_child(ShellPage.para("Both begin from this world as it stands, and its people answer in their own way in either."))
+	_mode_cards()
+	_box.add_child(ShellPage.small("You choose once. The save “The first tool users” keeps this moment, so you can come back and play it the other way."))
+	_foot.add_child(ShellTheme.button("Back", _who))
+	_ok = ShellTheme.button("Choose one to begin", _confirm, "PrimaryButton")
 	_ok.disabled = true
-	_ok.tooltip_text = "Choose Sandbox or Chronicles first"
-	row.add_child(_ok)
-	_box.add_child(row)
-	is_open = true
-	visible = true
-	UiMotion.reveal(_panel)
-	_edit.grab_focus.call_deferred()
+	_foot.add_child(_ok)
 
 
 # A game saved before Sandbox and Chronicles keeps its old rules until the player chooses.
 func open_mode_choice() -> void:
 	_on_rename = Callable()
-	for c in _box.get_children():
-		c.queue_free()
+	_mode = 0
 	_mode_only = true
-	_box.add_child(UiTheme.heading("Choose how to go on", UiTheme.FONT_SIZE + 6))
-	_box.add_child(UiTheme.note("This game was saved before Sandbox and Chronicles. Until you choose, it keeps the rules it was made under: every speed, with Mana and Acumen spent as before. Its history, Mana and Acumen stay as they are whichever you pick."))
-	_add_mode_cards("")
-	var row := HBoxContainer.new()
-	row.alignment = BoxContainer.ALIGNMENT_END
-	row.add_theme_constant_override("separation", 8)
-	var asked: bool = main.state.get("society", {}).get("classic_kept", false)
-	if asked:
-		row.add_child(UiTheme.button("Not now", _close))
+	_begin("Choose how to go on")
+	_box.add_child(ShellPage.para("This game was saved before Sandbox and Chronicles. Until you choose, it keeps the rules it was made under."))
+	_box.add_child(ShellPage.small("Its history, Mana and Acumen stay as they are whichever you pick."))
+	_mode_cards()
+	if main.state.get("society", {}).get("classic_kept", false):
+		_foot.add_child(ShellTheme.button("Not now", _close))
 	else:
-		# Kept with the game: loading it again doesn't ask. The corner badge still offers the choice.
-		var keep := UiTheme.button("Keep the old rules", func():
+		# Kept with the game: loading it again doesn't ask. The bar still offers the choice.
+		var keep := ShellTheme.button("Keep the old rules", func():
 			main.sim.choose_mode(CLASSIC)
 			_close())
-		keep.tooltip_text = "This game won't ask again when you load it. Click Classic in the corner to choose later."
-		row.add_child(keep)
-	_ok = UiTheme.button("Play this way", _confirm)
-	_ok.custom_minimum_size = Vector2(0, 38)
+		keep.tooltip_text = "This game won't ask again when you load it. Choose a mode, in the bar at the top, offers it later."
+		_foot.add_child(keep)
+	_ok = ShellTheme.button("Choose one to go on", _confirm, "PrimaryButton")
 	_ok.disabled = true
-	row.add_child(_ok)
-	_box.add_child(row)
-	is_open = true
-	visible = true
-	UiMotion.reveal(_panel)
+	_foot.add_child(_ok)
+	_show()
 
 
-func _add_mode_cards(title: String) -> void:
-	_mode = 0
-	if title != "":
-		_box.add_child(UiTheme.heading(title))
+# The two ways side by side: what each is, and what is different in it.
+func _mode_cards() -> void:
+	_box.add_child(_gap())
 	var row := HBoxContainer.new()
-	row.add_theme_constant_override("separation", 10)
+	row.add_theme_constant_override("separation", 12)
 	var group := ButtonGroup.new()
 	for m in [SANDBOX, CHRONICLES]:
-		var b := Button.new()
+		var words := VBoxContainer.new()
+		words.add_theme_constant_override("separation", 8)
+		words.add_child(ShellTheme.label(MODES[m][0], ShellTheme.TITLE - 3, ShellTheme.TEXT, ShellTheme.bold()))
+		words.add_child(ShellTheme.label(MODES[m][1], ShellTheme.BODY, ShellTheme.TEXT, ShellTheme.medium()))
+		for line in MODES[m][2]:
+			words.add_child(ShellPage.small(line))
+		var b := ShellTheme.row_button(words, func(): pass, "%s. %s" % [MODES[m][0], MODES[m][1]])
 		b.name = "Mode%d" % m
 		b.toggle_mode = true
 		b.button_group = group
-		b.text = MODE_TEXT[m]
-		b.alignment = HORIZONTAL_ALIGNMENT_LEFT
-		b.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-		b.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-		b.custom_minimum_size = Vector2(0, 176)
+		b.size_flags_vertical = Control.SIZE_FILL
 		b.toggled.connect(func(on: bool):
 			if on:
 				_pick_mode(m))
 		row.add_child(b)
 	_box.add_child(row)
-	_box.add_child(UiTheme.note("You choose once. Both go on from this world as it stands. The save \"The first tool users\" keeps this moment, so you can come back and play it the other way."))
+	_box.add_child(_gap())
 
 
 func _pick_mode(m: int) -> void:
 	_mode = m
-	if _ok:
+	var card := find_child("Mode%d" % m, true, false) as Button
+	if card:
+		card.set_pressed_no_signal(true)
+	if _ok and not _naming:
 		_ok.disabled = false
-		_ok.tooltip_text = ""
-		if not _mode_only:
-			_ok.text = "Name them and play " + ("Sandbox" if m == SANDBOX else "Chronicles")
+		_ok.text = "Play " + String(MODES[m][0])
 
 
 # Renames one thing: `what` says what it is ("Veikim, a city at a confluence"), `current` is its
 # name now, and `done` takes the new one.
 func open_rename(what: String, current: String, done: Callable) -> void:
-	for c in _box.get_children():
-		c.queue_free()
 	_on_rename = done
 	_mode_only = false
-	_box.add_child(UiTheme.heading("Rename", UiTheme.FONT_SIZE + 6))
-	_box.add_child(UiTheme.note(what))
-	_edit = LineEdit.new()
-	_edit.max_length = 40
-	_edit.text = current
-	_edit.select_all_on_focus = true
-	_edit.text_submitted.connect(func(_t): _confirm())
-	_box.add_child(_edit)
-	_box.add_child(UiTheme.note("The new name is used from now on; the record keeps what was written before."))
-	var row := HBoxContainer.new()
-	row.alignment = BoxContainer.ALIGNMENT_END
-	row.add_theme_constant_override("separation", 8)
-	row.add_child(UiTheme.button("Cancel", _close))
-	var ok := UiTheme.button("Rename", _confirm)
-	ok.custom_minimum_size = Vector2(0, 38)
-	row.add_child(ok)
-	_box.add_child(row)
-	is_open = true
-	visible = true
-	UiMotion.reveal(_panel)
-	_edit.grab_focus.call_deferred()
+	_begin("Rename")
+	_box.add_child(ShellPage.para(what))
+	_name_field(current)
+	_box.add_child(ShellPage.small("The new name is used from now on. The record keeps what was written before."))
+	_foot.add_child(ShellTheme.button("Cancel", _close))
+	_ok = ShellTheme.button("Rename", _confirm, "PrimaryButton")
+	_foot.add_child(_ok)
+	_show()
 
 
 func _confirm() -> void:
-	var text := _edit.text.strip_edges() if _edit and is_instance_valid(_edit) and not _mode_only else "-"
-	if text == "":
-		return
+	if _naming:
+		_name = _edit.text.strip_edges()
+		if _name == "":
+			return
 	if _on_rename.is_valid():
 		var done := _on_rename
 		_close()
-		done.call(text)
+		done.call(_name)
 		return
 	if _mode == 0:
+		if _naming:
+			_how()
 		return
 	if _mode_only:
 		main.sim.choose_mode(_mode)
@@ -213,11 +236,11 @@ func _confirm() -> void:
 		return
 	# The moment before the choice, kept so the world can be played the other way too.
 	main.save_emergence()
-	main.sim.name_species(text)
+	main.sim.name_species(_name)
 	main.sim.choose_mode(_mode)
 	is_open = false
 	UiMotion.conceal(_panel, Vector2(0.5, 0.5), true, func(): visible = false)
-	named.emit(text)
+	named.emit(_name)
 
 
 func _close() -> void:

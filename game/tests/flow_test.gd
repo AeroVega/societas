@@ -70,17 +70,18 @@ func run(main_node: Node) -> int:
 		"the mini maps have their lookup")
 	var was_shown := maps.shown
 	main.ui.toggle_minimaps()
-	_check(maps.shown != was_shown and Game.settings.minimaps_shown == maps.shown, "Tab hides and shows the maps")
-	main.ui.toggle_minimaps()
+	_check(maps.shown != was_shown and Game.settings.minimaps_shown == maps.shown and maps.shown == main.ui.layers.is_open, "Tab hides and shows the maps, in the layer panel")
+	if not maps.shown:
+		main.ui.toggle_minimaps()
 	var click := InputEventMouseButton.new()
 	click.button_index = MOUSE_BUTTON_LEFT
 	click.pressed = true
 	maps._on_map_input(click, 2)
 	_check(main.globe.overlay == 2, "clicking a map puts its layer on the globe")
-	maps._on_chip(false, 3)
-	_check(not maps._cards[3].visible and not Game.settings.minimaps.has(3), "a map can be hidden")
-	maps._on_chip(true, 3)
-	_check(maps._cards[3].visible, "and shown again")
+	_check(maps._cards.all(func(c): return c.is_visible_in_tree()), "every layer has its map there")
+	main.ui.toggle_minimaps()
+	await _wait_for(func(): return not maps.is_visible_in_tree(), 2.0)
+	_check(not maps.shown and not maps.is_visible_in_tree() and main.globe.overlay == 2, "and closed, the layer stays on the globe")
 	var dir := Vector3(0.3, 0.5, -0.8).normalized()
 	_check(MinimapPanel.uv_to_dir(MinimapPanel.dir_to_uv(dir)).distance_to(dir) < 1e-4, "map places and globe places agree")
 	main.set_overlay(0)
@@ -254,25 +255,28 @@ func _age_of_life() -> void:
 	DirAccess.remove_absolute(Game.slot_absolute_path(Game.BEFORE_LIFE_SLOT))
 	main.new_planet({"seed": 1, "start_mode": "seeded", "presets": {}, "grid_level": 6, "climate_level": 4})
 	await _wait_for(func(): return main.state.get("has_planet", false) and not main.state.get("busy", true) and main._era_seen == 0)
-	_check(main.ui._commit_button.visible and not main.ui.part2.visible, "Part 1 offers the way into the age of life")
-	# Sprint 9: Part 1 keeps its tools: the panel (which fits without
-	# scrolling), the column of maps and the layer bar.
-	_check(main.ui._left.visible and main.ui.minimaps._allowed and main.ui._overlay_panel.visible,
-		"Part 1 shows its panel, its maps and its layers")
-	_check(main.ui._left.find_children("*", "ScrollContainer", true, false).is_empty(), "Part 1's panel doesn't scroll")
-	for i in 3:
-		await tree.process_frame
-	# Headless, the window is 64 px; the panel must fit a 1440 px screen with
-	# room for the layer bar, so it is held to 720 px whatever section shows.
+	var shell: GameShell = main.ui.shell
+	await _wait_for(func(): return shell.showing() == "build", 5.0)
+	_check(shell._commit.is_visible_in_tree() and not shell._commit.disabled and not main.ui.part2.visible, "Part 1 offers the way into the age of life")
+	# Whole-game UI: worldbuilding is played through the same shell: its controls in the workspace,
+	# the maps and layers on demand, time in the bar.
+	_check(shell.showing() == "build" and shell._workspace.visible and shell._bar.is_ancestor_of(main.ui.time_row) and shell._layers.is_visible_in_tree(),
+		"Part 1 shows its controls, its layers and its time in the shell")
+	_check(not main.ui._skip_button.visible and not main.ui._attention_button.visible and not shell._powers.visible and not shell._gen.visible,
+		"and none of the age of life's buttons")
+	# Headless, the window is 64 px; each section's page is held to what a 1080 px screen shows without scrolling.
 	var tallest := 0.0
 	for i in main.ui._sections.size():
 		main.ui._show_section(i)
 		for k in 3:
 			await tree.process_frame
-		tallest = maxf(tallest, main.ui._left.get_global_rect().end.y)
+		_check(shell.showing() == "build" and int(shell.about()["section"]) == i and main.ui._sections[i].is_visible_in_tree()
+			and main.ui._sections.filter(func(c): return shell._workspace.is_ancestor_of(c)).size() == 1, "section %d shows, alone" % i)
+		tallest = maxf(tallest, GameShell.BAR + GameShell.EDGE + shell._workspace.get_combined_minimum_size().y - shell._scroll.get_combined_minimum_size().y
+			+ shell._body.get_combined_minimum_size().y)
 	main.ui._show_section(0)
-	print("    Part 1's panel, tallest section: %d px" % int(tallest))
-	_check(tallest <= 720.0, "and fits on the screen, whatever section shows")
+	print("    Part 1's workspace, tallest section: %d px" % int(tallest))
+	_check(tallest <= 760.0, "and fits a 1080 px screen without scrolling, whatever section shows")
 	# Keep building: the dialog pauses time, and closing it lets time run again.
 	main.set_paused(false)
 	await _wait_for(func(): return not main.state.get("paused", true), 5.0)
@@ -326,9 +330,9 @@ func _age_of_life() -> void:
 	await _wait_for(func(): return main.state.get("saves_done", 0) > 0 and main.has_before_life_save(), 10.0)
 	_check(main.has_before_life_save(), "the world before the commit is saved")
 	_check(main.film.playing and not main.ui.visible, "the eon film plays, without the instruments")
-	_check(not main.ui._part1_boxes[0].visible and main.ui.part2.visible, "the planet's controls give way to Part 2's")
-	_check(not main.ui._left.visible and not main.ui.minimaps.visible and not main.ui._overlay_panel.visible,
-		"Part 2 has no side panel, no column of maps and no layer bar")
+	_check(not main.ui.build_head.is_visible_in_tree() and shell.showing() != "build" and main.ui.part2.visible, "the planet's controls give way to Part 2's")
+	_check(not shell._build.visible and not shell._commit.visible and shell._world.visible and shell._powers.visible and shell._gen.visible and shell._record.visible,
+		"Part 2's bar has its own ways in, and none of Part 1's")
 	# The core refuses what the interface no longer shows.
 	main.sim.set_params({"axial_tilt_deg": tilt + 10.0})
 	var cell: int = main.state["species"]["origin_cell"]
@@ -433,6 +437,7 @@ func _age_of_life() -> void:
 	main.name_dialog._confirm()
 	await tree.create_timer(0.3).timeout
 	_check(main.name_dialog.is_open and main.state["species"]["name"] == "", "naming waits until Sandbox or Chronicles is chosen")
+	_check(not main.name_dialog._naming and main.name_dialog._ok.disabled, "which is the next step, with nothing chosen for the player")
 	main.name_dialog._pick_mode(NameDialog.SANDBOX)
 	main.name_dialog._confirm()
 	await _wait_for(func(): return main.state["species"]["name"] == "Flowfolk", 5.0)
@@ -482,19 +487,19 @@ func _age_of_life() -> void:
 		"model metres and street spacing share the planet scale")
 	var plain: Vector3 = main.state["species"]["plain_direction"]
 	main.set_tool(0)
-	var tool_tabs: TabContainer = main.ui.part2._tool_tabs
-	_check(tool_tabs.get_tab_title(tool_tabs.current_tab) == "Weather", "the armed rain tool opens Weather")
-	tool_tabs.current_tab = 1
-	_check(main.weather_tool < 0 and tool_tabs.get_tab_title(tool_tabs.current_tab) == "Water",
-		"browsing Water disarms the weather tool")
+	main.ui.part2.update(main.state, true)
+	_check(shell.panel_open("power") and shell._title.text == "Rain", "the armed rain tool opens its own page (%s)" % shell._title.text)
+	shell.show_powers(true)
+	await tree.process_frame
+	_check(main.weather_tool < 0 and shell.panel_open("powers"), "going back to all the powers disarms it")
 	main.set_tool(0)
 	main.set_tool_target(plain)
 	await _wait_for(func(): return main.state.get("preview", {}).get("valid", false) and main.state["preview"]["tool"] == 0, 5.0)
 	_check(main.rain_armed and main.tool_preview_text().contains("Here:"), "the rain is previewed before it is paid for")
 	main.ui.part2.update(main.state, true)
 	await tree.process_frame
-	_check(main.ui.part2._preview.visible and main.ui.part2._preview_box.get_child_count() >= 2,
-		"in a few rows over the tools")
+	_check(main.ui.part2._preview_box.is_visible_in_tree() and main.ui.part2._preview_box.get_child_count() >= 2,
+		"in a few rows in the workspace")
 	_check(main.state["preview"]["cost"] == rules["tools"][0]["cost"] and main.state["preview"]["radius_km"] == rules["tools"][0]["radius_km"],
 		"the preview gives the cost and the reach")
 	main.set_tool(1)
@@ -504,13 +509,13 @@ func _age_of_life() -> void:
 		main.aim_weather(tool, plain)
 		await _wait_for(func(): return main.forecast_ready(main.state.preview), 5.0)
 		_check(main.state.preview.tool == tool and main.state.preview.cost == rules.tools[tool - 4].cost and
-			tool_tabs.current_tab == 3, "climate forecast matches the selected tool")
+			shell.panel_open("power") and Part2Hud.TOOL_GROUPS[tool] == 3, "climate forecast matches the selected tool")
 	main.set_tool(-1)
 	main.set_tool_target(Vector3.ZERO)
 	var hud: Part2Hud = main.ui.part2
 	hud.toggle_promises()
 	await tree.process_frame
-	_check(hud._promises.is_visible_in_tree() and not hud._trend_body.visible, "promises open beside the map")
+	_check(hud._promises.is_visible_in_tree() and shell.panel_open("promises"), "promises open beside the map")
 	var before_gift: float = main.state.society.mana
 	hud._promises._buttons[0].pressed.emit()
 	await _wait_for(func(): return main.state.society.promises.current == 0, 5.0)
@@ -538,8 +543,8 @@ func _age_of_life() -> void:
 	# The walkthrough plays Sandbox (chosen at the naming): the same rain, free. Chronicles' prices
 	# are checked where they are charged, in the core (sim/tests/sim/modes_test.cpp).
 	_check(is_equal_approx(main.state["society"]["mana"], mana_before_rain), "in Sandbox the rain is free: no mana spent")
-	_check(main.ui.part2._mana_label.text == "Free" and main.ui.part2._mode_button.text == "Sandbox",
-		"the HUD says Sandbox, and Free where the mana was")
+	_check(shell._mode.text == "Sandbox" and shell._mode.is_visible_in_tree() and shell._free.text == "Everything is free" and not (shell._mana.get_parent() as Control).visible,
+		"the bar says Sandbox, and counts no mana")
 	_check(main.state["society"]["events"].size() == 2 and not main.state["society"]["events"][1]["player"],
 		"and moves moisture downwind")
 	main.set_speed(main.part2_speed(1.0))
@@ -601,19 +606,19 @@ func _age_of_life() -> void:
 	var inhabited: PackedByteArray = rivers["populated"]
 	var reach := inhabited.find(1)
 	_check(reach >= 0, "the known rivers include a populated reach")
-	_check(not main.ui.part2._readings.visible, "the gauge stays closed until a river is selected")
+	_check(not shell.panel_open("river"), "the gauge stays closed until a river is selected")
 	if reach >= 0:
 		var source: Vector3 = rivers["from"][reach]
 		var course: PackedVector3Array = main.society_view._courses[reach]
 		var clicked: Vector3 = main.society_view.river_at(course[course.size() / 2])
 		_check(clicked == source, "the drawn river resolves to its populated reach")
 		main.ui.part2.select_river(clicked)
-		_check(main.ui.part2._readings.visible and main.ui.part2._river_text.text.contains("usual flow"),
+		_check(shell.panel_open("river") and main.ui.part2._river_text.is_visible_in_tree() and main.ui.part2._river_text.text.contains("usual flow"),
 			"selecting the reach opens its seasonal reading")
 		main.ui.part2.close_readings()
-		_check(not main.ui.part2._readings.visible, "the gauge closes")
+		_check(not shell.panel_open("river"), "the gauge closes")
 	main.ui.part2.toggle_trends()
-	_check(main.ui.part2._readings.visible and main.ui.part2._trend_body.visible, "Trends opens an annual chart")
+	_check(shell.panel_open("trends") and main.ui.part2._trend_plot.is_visible_in_tree(), "Trends opens an annual chart")
 	main.ui.part2.close_readings()
 	Game.set_news_override(-1, 0)  # earlier steps cycled some kinds
 	main.ui._attention_button.get_popup().id_pressed.emit(5)
@@ -641,7 +646,7 @@ func _age_of_life() -> void:
 		"Part 2 has its own speeds, a second to 30 years a second")
 	_check(main.ui._speed_label.text == main.state["speed_names"][main.state["speed_index"]], "and the time bar names them")
 	# Sprint 12 (decision 4): the calendar counts the planet's years; the Earth-years setting shows Earth years.
-	_check(main.ui._clock_text(main.state).begins_with("Year %d of" % Game.part2_year(float(main.state["era_years"]))),
+	_check(main.ui._clock_text(main.state).begins_with("Year %d " % Game.part2_year(float(main.state["era_years"]))),
 		"the clock counts the planet's years from the emergence")
 	Game.set_setting("earth_years", true)
 	_check(main.ui._clock_text(main.state).begins_with("Earth year"), "and Earth years with that setting")
@@ -674,22 +679,23 @@ func _age_of_life() -> void:
 	await tree.create_timer(0.3).timeout
 	# Sprint 12 (review F13): Esc closes an open panel before it opens the menu.
 	main.toggle_history()
-	_check(UiMotion.is_shown(main.history_panel), "the record opens")
+	_check(shell.panel_open("record") and main.history_panel.is_visible_in_tree(), "the record opens")
 	_act("cancel")
-	_check(not UiMotion.is_shown(main.history_panel) and not main.pause_menu.is_open, "Esc closes the record, not opening the menu")
+	_check(not shell.panel_open("record") and not main.pause_menu.is_open, "Esc closes the record, not opening the menu")
 	main.toggle_chronicles()
+	_check(shell.panel_open("voices"), "the chronicles open")
 	_act("cancel")
-	_check(not UiMotion.is_shown(main.chronicles_panel) and not main.pause_menu.is_open, "and the chronicles")
+	_check(not shell.panel_open("voices") and not main.pause_menu.is_open, "and Esc closes them")
 	# The shortcuts reach the people's record and the chronicles, and nothing planetary.
 	_act("record")
-	_check(UiMotion.is_shown(main.history_panel) and not UiMotion.is_shown(main.chronicles_panel), "the record key opens the record")
-	_check(main.history_panel._box.get_children().any(func(c): return c is Label and (c as Label).text == "The record"),
-		"and it is the people's record")
+	_check(shell.panel_open("record") and not main.chronicles_panel.is_visible_in_tree(), "the record key opens the record")
+	_check(shell._title.text == "The record" and main.history_panel.get_child_count() > 0, "and it is the people's record")
 	_act("chronicles")
-	_check(UiMotion.is_shown(main.chronicles_panel) and not UiMotion.is_shown(main.history_panel), "the chronicles key opens them in its place")
+	_check(shell.panel_open("voices") and main.chronicles_panel.is_visible_in_tree() and not main.history_panel.is_visible_in_tree(), "the chronicles key opens them in its place")
 	_act("chronicles")
-	_check(not UiMotion.is_shown(main.chronicles_panel) and not UiMotion.is_shown(main.history_panel),
-		"and nothing reopens a planetary panel")
+	_check(not shell.panel_open("voices") and not main.chronicles_panel.is_visible_in_tree(), "the same key puts them away")
+	hud_closed(shell)
+	_check(not shell.panel_open() and shell.showing() != "build", "and nothing reopens a planetary panel")
 	# A Ledger for a Growing World: the ledger opens on its key with the places listed, Esc closes it,
 	# a followed place stands in the outliner (and in the next snapshot), and a society view is drawn.
 	_act("ledger")
@@ -724,6 +730,10 @@ func _age_of_life() -> void:
 	_act("society_view_1")  # back to the population view, so the same key can put it away
 	_act("society_view_1")
 	_check(main.globe.overlay == 0, "the same key puts it away")
+	# Whole-game UI: a release whose press was a panel's is not a click on the land behind it.
+	shell.close()
+	_click(MOUSE_BUTTON_LEFT, false, main.get_viewport().get_visible_rect().size * 0.5)
+	_check(shell.showing() == "", "a release that began on a panel selects nothing on the land")
 	# A game loaded in Part 2: its last stop is history, not news.
 	var gauge_before_save: Dictionary = main.state["society"].get("river_gauge", {}).duplicate()
 	var saves0: int = main.state.get("saves_done", 0)
@@ -739,37 +749,40 @@ func _age_of_life() -> void:
 		gauge_after_load.get("improved") == gauge_before_save.get("improved"), "the river gauge survives saving and reopening the world")
 	_check(main.state["society"]["interrupt"]["years"] > 0.0 and not main.ui._stopped_icon.visible and main.society_view._pins.is_empty(),
 		"a game loaded in Part 2 doesn't show its last stop as news")
-	_check(main.ui.part2.visible and not main.ui._left.visible and not main.ui.minimaps.visible and not main.ui._overlay_panel.visible,
-		"and has the same layout as entering Part 2")
+	await _wait_for(func(): return shell.showing() == "world", 5.0)
+	_check(main.ui.part2.visible and shell.people and shell._world.visible and not shell._build.visible and shell.showing() == "world",
+		"and opens on the world at a glance, as entering Part 2 does (%s)" % shell.showing())
 	Game.set_setting("attention", 0)
 	main.ui.part2.update(main.state, true)
 	await tree.process_frame
-	_check(main.ui.part2._chips.size() == main.state["society"]["peoples"].size(), "each people has a chip")
-	var first_id: int = int(main.state["society"]["peoples"][0]["id"])
-	main.ui.part2.pin_people(first_id)
+	var alive: Array = main.state["society"]["peoples"].filter(func(p): return int(p.get("groups", 0)) > 0)
+	shell.open("world", {}, "new")
+	var listed: Array = GameShell._buttons(shell._page).filter(func(b): return alive.any(func(p): return (b as Button).accessibility_name.begins_with(Part2Hud.people_name(p))))
+	_check(listed.size() == mini(alive.size(), 4), "each people is listed on the world's page (%d of %d)" % [listed.size(), alive.size()])
+	(listed[0] as Button).pressed.emit()
 	await tree.process_frame
-	_check(main.ui.part2.card_open() and main.ui.part2._card_box.get_child_count() >= 4, "a click pins a people's card")
-	main.ui.part2.pin_people(-1)
+	_check(shell.showing() == "people" and shell._page.get_child_count() >= 4, "a click opens a people's page")
+	shell.close()
 	main.set_paused(true)
 	main.history_panel.refresh(true)
 	await tree.process_frame
-	_check(main.history_panel._box.get_child_count() > 4, "the record lists the society's years")
+	_check(main.history_panel.get_child_count() > 4, "the record lists the society's years")
 	for m in main.state["eon"]["milestones"]:
-		_check(not main.history_panel._box.get_children().any(func(c): return c is Label and (c as Label).text == String(m["title"])),
+		_check(not main.history_panel.get_children().any(func(c): return c is Label and (c as Label).text == String(m["title"])),
 			"the sidebar holds no planet milestone: " + String(m["title"]))
-	_check(not main.history_panel._box.get_children().any(func(c): return c is Button and (c as Button).text.contains("Replay")),
+	_check(not main.history_panel.get_children().any(func(c): return c is Button and (c as Button).text.contains("Replay")),
 		"Part 2's sidebar has no eons replay entry")
 	_check(not main.has_method("replay_film"), "and nothing but the film itself replays the eons")
 	var rec: Array = main.sim.get_record()
 	_check(not rec.is_empty(), "the society's record has entries")
 	main.show_record_chain(int(rec[-1]["id"]))
 	await tree.process_frame
-	_check(main.history_panel.visible and main.history_panel._chain_from == int(rec[-1]["id"])
-		and (main.history_panel._box.get_child(1) as Label).text == "Traced back",
+	_check(main.history_panel.is_visible_in_tree() and main.history_panel._chain_from == int(rec[-1]["id"])
+		and (main.history_panel.get_child(0) as Button).text == "Show the whole record",
 		"the history panel opens traced back from a record entry")
 	main.history_panel._clear_chain()
 	main.toggle_history()
-	await _wait_for(func(): return not main.history_panel.visible, 2.0)
+	await _wait_for(func(): return not main.history_panel.is_visible_in_tree(), 2.0)
 	# Sprint 7: the peoples, renaming, the chronicles, the river tool.
 	var so: Dictionary = main.state["society"]
 	_check(so["peoples"].size() >= 1 and String(so["peoples"][0]["name"]) == "the Flowfolk", "the first people carry the species' name")
@@ -863,7 +876,7 @@ func _age_of_life() -> void:
 		"a place's pointer names its crop, fibre and herd, its grain by kind, its breeding and its sicknesses: " + kt11)
 	main.toggle_chronicles()
 	await tree.process_frame
-	_check(main.chronicles_panel.visible and main.chronicles_panel._box.get_child_count() >= 4, "L opens the chronicles, by place")
+	_check(main.chronicles_panel.is_visible_in_tree() and main.chronicles_panel.find_children("*", "Label", true, false).size() >= 3, "L opens the chronicles, by place")
 	main.toggle_chronicles()
 	# The river tool: aimed beside a river, previewed before it is paid for.
 	var r: Dictionary = main.sim.get_rivers()
@@ -906,12 +919,12 @@ func _age_of_life() -> void:
 		_check(not main.tool_preview_text().contains("Not enough mana"), "and in Sandbox never refused for want of mana")
 	main.set_tool_target(Vector3.ZERO)
 	main.set_tool(-1)
-	# Sprint 10: the land brush and the salt tool, in the dock; previewed, and
+	# Sprint 10: the land brush and the salt tool, among the powers; previewed, and
 	# a refusal costs nothing.
-	_check(main.ui.part2._tools.size() == 18 and main.ui.part2._tool_tabs.get_tab_count() == 6,
-		"the dock holds six original tools, three climate tools, four decades and five powers in six tabs")
+	_check(main.ui.part2._tools.size() == 18 and Part2Hud.GROUPS.size() == 6 and Part2Hud.TOOL_GROUPS.size() == 18,
+		"the powers' page holds six original tools, three climate tools, four decades and five powers in six groups")
 	var home: Vector3 = main.state["species"]["direction"]
-	# Powers That Grow: a power armed at the homeland is previewed by the core, priced by the people, and shown at the dock.
+	# Powers That Grow: a power armed at the homeland is previewed by the core, priced by the people, and shown in the workspace.
 	main.weather_tool = main.PLAGUE_TOOL
 	main.set_tool_target(home)
 	var power_ready := func() -> bool:
@@ -923,7 +936,7 @@ func _age_of_life() -> void:
 		"a plague is previewed at the homeland, its price at least the base")
 	main.ui.part2.update(main.state, true)
 	await tree.process_frame
-	_check(UiMotion.is_shown(main.ui.part2._preview), "and shows it at the dock")
+	_check(main.ui.shell.panel_open("power") and main.ui.part2._preview_box.is_visible_in_tree() and main.ui.part2._preview_box.get_child_count() > 0, "and shows it in the workspace")
 	main.set_tool_target(Vector3.ZERO)
 	main.set_tool(-1)
 	# Living Resources: letting a wild herd spread is previewed by the core too, with a plan or a reason.
@@ -950,7 +963,7 @@ func _age_of_life() -> void:
 		"the land brush previews the districts it moves and what it costs")
 	main.ui.part2.update(main.state, true)
 	await tree.process_frame
-	_check(UiMotion.is_shown(main.ui.part2._preview), "and shows it at the dock")
+	_check(main.ui.shell.panel_open("power") and main.ui.part2._preview_box.is_visible_in_tree() and main.ui.part2._preview_box.get_child_count() > 0, "and shows it in the workspace")
 	main.weather_tool = main.REVEAL_TOOL
 	main.set_tool_target(home)
 	await _wait_for(func(): return main.state.get("reveal_preview", {}).get("armed", false) and main.state["reveal_preview"].get("reason", "") != "", 5.0)
@@ -975,7 +988,7 @@ func _age_of_life() -> void:
 		"easing the ground is refused beyond the known land, with the reason")
 	main.ui.part2.update(main.state, true)
 	await tree.process_frame
-	_check(UiMotion.is_shown(main.ui.part2._preview), "and its preview shows at the dock")
+	_check(main.ui.shell.panel_open("power") and main.ui.part2._preview_box.is_visible_in_tree() and main.ui.part2._preview_box.get_child_count() > 0, "and its preview shows in the workspace")
 	main.weather_tool = main.REVEAL_TOOL
 	main.set_tool_target(home)
 	_check(absf(float(main.state["society"]["mana"]) - mana_before) < 1e-6, "previews and refusals cost no mana")
@@ -1112,7 +1125,9 @@ func _age_of_life() -> void:
 	main._stroke_open = true
 	main.return_to_worldbuilding()
 	await _wait_for(func(): return main.state.get("has_planet", false) and not main.state.get("busy", true) and main._era_seen == 0, 30.0)
-	_check(not main.state.get("locked", true) and main.ui._part1_boxes[0].visible, "the world before the commit loads back")
+	_check(not main.state.get("locked", true) and not main.ui.shell.people, "the world before the commit loads back")
+	await _wait_for(func(): return main.ui.shell.showing() == "build", 5.0)
+	_check(main.ui.shell.showing() == "build" and main.ui.build_head.is_visible_in_tree() and main.ui.shell._commit.visible and not main.ui.shell._world.visible, "with the interface that goes with it")
 	_check(main.act_kind == 0 and main.brush_kind == -1 and main.weather_tool == -1 and not main._left_down and not main._stroke_open,
 		"no act, brush, tool, stroke or held button carries over to the loaded world")
 
@@ -1335,6 +1350,12 @@ func _controls() -> void:
 	_check(Controls.matched(_key_event(KEY_F1)) == "help" and not Game.settings.edge_pan, "and the default layout comes back")
 
 
+func hud_closed(shell: GameShell) -> void:
+	main.ui.part2.close_readings()
+	if shell.showing() != "":
+		shell.close()
+
+
 func _scripts(dir: String) -> Array:
 	var out: Array = []
 	for f in DirAccess.get_files_at(dir):
@@ -1408,21 +1429,27 @@ func _events_on_the_planet() -> void:
 # Sandbox and Chronicles: the resource editor at the homeland, then a generation passing and its report.
 func _check_modes(hud: Part2Hud) -> void:
 	var home: Vector3 = main.state["species"]["direction"]
+	var shell: GameShell = main.ui.shell
 	hud.open_resources(home)
 	await tree.process_frame
-	_check(hud._resources.is_visible_in_tree() and hud._resources._rows.get_child_count() > 3,
-		"the resource editor reads what lies at the homeland")
+	_check(shell.showing() == "land" and shell._page.is_visible_in_tree() and shell._page.get_child_count() > 3,
+		"the land's page reads what lies at the homeland")
 	var site: Dictionary = main.sim.resource_site(home, 0)
 	var plan := {}
 	for r in site.get("rows", []):
 		if int(r["kind"]) == 0:
 			plan = r["add"] if r["add"].get("valid", false) else r["remove"]
 	_check(plan.get("valid", false) and float(plan.get("cost", 1.0)) == 0.0, "a forest edit is planned there, free in Sandbox")
+	_check(shell.active and main.mode_rules().get("broad_land", false) and GameShell._buttons(shell._page).any(func(b): return b.text == "3 rings"),
+		"Sandbox's reach over the land is offered there")
 	var edits := int(main.state.society.get("resource_edits", 0))
-	hud._resources._show_plan(plan)
-	hud._resources._do()
+	shell.open("plan", {"plan": plan, "direction": home, "group": -1, "place": String(site.get("place", "")), "rings": 0})
+	shell._page._do()
+	shell._page._do()  # pressed twice
 	await _wait_for(func(): return int(main.state.society.get("resource_edits", 0)) == edits + 1, 5.0)
-	_check(int(main.state.society.get("resource_edits", 0)) == edits + 1, "and made")
+	_check(int(main.state.society.get("resource_edits", 0)) == edits + 1, "and made, once")
+	await _wait_for(func(): return shell.showing() == "land", 5.0)
+	_check(shell.showing() == "land", "with the land's page back for the next one")
 	_check(main.state.society.get("watches", []).size() >= 1, "and followed, to see whether it holds")
 	hud.close_readings()
 	main.set_paused(true)
@@ -1430,7 +1457,7 @@ func _check_modes(hud: Part2Hud) -> void:
 	var j: Dictionary = main.state.society.jump
 	_check(j.get("can", false), "Sandbox can let a generation pass at once")
 	var from := float(main.state.era_years)
-	hud.toggle_generations()
+	shell.open("generations", {}, "new")
 	main.take_generation_jump()
 	await _wait_for(func(): return main.jumping(), 5.0)
 	_check(main.jumping(), "the jump begins")
@@ -1441,7 +1468,8 @@ func _check_modes(hud: Part2Hud) -> void:
 		"thirty years pass, and time stops at their end (%.2f years)" % (float(main.state.era_years) - from))
 	_check(int(main.state.speed_index) == int(SimCore.society_rules()["default_speed"]), "back at ordinary speed")
 	hud.update(main.state, true)
-	_check(hud._generations.is_visible_in_tree() and hud._generations._report_head.visible, "the report of what changed is shown")
+	await _wait_for(func(): return shell.showing() == "report", 5.0)
+	_check(shell.showing() == "report" and shell._page.is_visible_in_tree(), "the report of what changed is shown")
 	hud.close_readings()
 
 
@@ -1453,6 +1481,7 @@ func _check_chronicles_branch(hud: Part2Hud) -> void:
 	_check(main.name_dialog.is_open and String(main.state["species"]["name"]) == "",
 		"the emergence save asks for the name and the mode again")
 	main.name_dialog._edit.text = "Chronfolk"
+	main.name_dialog._confirm()
 	main.name_dialog._pick_mode(NameDialog.CHRONICLES)
 	main.name_dialog._confirm()
 	await _wait_for(func(): return int(main.state["society"].get("mode", 0)) == NameDialog.CHRONICLES, 5.0)
@@ -1464,7 +1493,8 @@ func _check_chronicles_branch(hud: Part2Hud) -> void:
 	_check(int(main.state["max_speed_index"]) == 6 and int(main.state["speed_index"]) <= 6,
 		"Chronicles runs no faster than a year a second")
 	hud.update(main.state, true)
-	_check(hud._mana_label.text != "Free" and hud._mode_button.text == "Chronicles", "the HUD shows its Mana, and Chronicles")
+	var bar: GameShell = main.ui.shell
+	_check((bar._mana.get_parent() as Control).visible and bar._mana.text.ends_with("Mana") and not bar._free.visible and bar._mode.text == "Chronicles", "the bar shows its Mana, and Chronicles")
 	var j: Dictionary = main.state["society"]["jump"]
 	_check(not j.get("can", true) and String(j.get("qualification", "")) != "", "a jump must be earned first, and the page says how")
 	main.take_generation_jump()
@@ -1479,6 +1509,64 @@ func _check_chronicles_branch(hud: Part2Hud) -> void:
 		if int(r["kind"]) == 0:
 			forest = r["add"] if r["add"].get("valid", false) else r["remove"]
 	_check(forest.get("valid", false) and float(forest.get("cost", 0.0)) > 0.0, "while a forest there has a Mana price")
+	await _check_shell(hud, g)
+
+
+# Whole-game UI: Chronicles is played through the shell. A place, a paid change to its land, its watch,
+# and the way back; the longer tools take their turn on the same trail.
+func _check_shell(hud: Part2Hud, g: Dictionary) -> void:
+	var shell: GameShell = main.ui.shell
+	main.set_paused(true)
+	await _wait_for(func(): return main.state.get("paused", false), 5.0)
+	hud.close_readings()
+	_check(shell.active and shell._bar.is_ancestor_of(main.ui.time_row) and main.ui.time_row.is_visible_in_tree(),
+		"Chronicles is played through the shell, with time in its bar")
+	await tree.process_frame
+	_check(not shell.powers_shown(), "its powers are put away until they are asked for")
+	main.set_tool(0)
+	hud.update(main.state, true)
+	_check(shell.panel_open("power"), "a tool taken by its key brings them out")
+	main.cancel(false)
+	await tree.process_frame
+	hud.update(main.state, true)
+	_check(main.weather_tool < 0 and not shell.panel_open("power"), "and Esc puts it away")
+	shell.select_place(int(g["id"]))
+	await tree.process_frame
+	_check(shell.showing() == "place" and shell._workspace.visible and shell._title.text == GameShell.name_of(main.sim.get_group(int(g["id"]))),
+		"a place chosen on the map opens its page")
+	var stood: Vector3 = shell.pose()["at"]
+	shell.open("land", {"group": int(g["id"]), "direction": g["direction"]})
+	var plan := {}
+	for r in main.sim.resource_site(g["direction"], 0).get("rows", []):
+		if int(r["kind"]) in [0, 6, 7] and plan.is_empty() and r["add"].get("affordable", false):
+			plan = r["add"]
+	_check(not plan.is_empty(), "a change to its land can be paid for")
+	shell.open("plan", {"plan": plan, "direction": g["direction"], "group": int(g["id"])})
+	var mana := float(main.state.society.mana)
+	var edits := int(main.state.society.get("resource_edits", 0))
+	main.cancel(false)
+	_check(shell.showing() == "land" and int(main.state.society.get("resource_edits", 0)) == edits, "Esc steps back from a plan and nothing is spent")
+	shell.open("plan", {"plan": plan, "direction": g["direction"], "group": int(g["id"])})
+	shell._page._do()
+	shell._page._do()  # pressed twice
+	await _wait_for(func(): return shell.showing() == "generations", 6.0)
+	_check(shell.showing() == "generations" and int(main.state.society.get("resource_edits", 0)) == edits + 1
+		and absf(mana - float(plan["cost"]) - float(main.state.society.mana)) < 0.01, "confirming twice makes one change, paid once, and shows its watch")
+	main.rig.frame(-stood, 0.5, 0.0)
+	main.toggle_history()
+	await tree.create_timer(0.3).timeout
+	_check(shell._workspace.visible and shell.panel_open("record"), "the Record opens in the workspace")
+	main.cancel(false)
+	await tree.create_timer(0.4).timeout
+	_check(shell._workspace.visible and shell.showing() == "generations", "and Esc goes back to what was there")
+	shell.back()
+	shell.back()
+	await _wait_for(func(): return not main.rig.flying(), 8.0)
+	_check(shell.showing() == "place", "Back walks the trail to the place")
+	shell.close()
+	main.cancel(false)
+	_check(main.pause_menu.is_open, "with nothing open, Esc is the menu")
+	main.pause_menu.back()
 
 
 func _check_landscape_view() -> void:

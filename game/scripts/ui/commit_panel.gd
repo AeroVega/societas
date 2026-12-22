@@ -8,6 +8,7 @@ extends Control
 var main: Node
 var is_open := false
 var _box: VBoxContainer
+var _foot: HBoxContainer
 var _panel: PanelContainer
 var _begin: Button
 var preview: Dictionary = {}
@@ -28,14 +29,9 @@ func setup(main_node: Node) -> void:
 	add_child(center)
 	_panel = PanelContainer.new()
 	center.add_child(_panel)
-	var scroll := ScrollContainer.new()
-	scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
-	scroll.custom_minimum_size = Vector2(720, 640)
-	_panel.add_child(scroll)
-	_box = VBoxContainer.new()
-	_box.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	_box.add_theme_constant_override("separation", 8)
-	scroll.add_child(_box)
+	var parts := ShellTheme.dialog(_panel, 660)
+	_box = parts[0]
+	_foot = parts[1]
 
 
 func open() -> void:
@@ -61,59 +57,48 @@ func close(restore_pause := true) -> void:
 
 
 func _fill() -> void:
-	for c in _box.get_children():
-		c.queue_free()
-	_box.add_child(UiTheme.heading("Begin the age of life", UiTheme.FONT_SIZE + 10))
-	var survey: Dictionary = main.state.get("hardships", {})
-	if not survey.is_empty():
-		_box.add_child(UiTheme.note("Ease %d%%      Steadiness %d%%      Time %.2f billion Earth years" % [
-			roundi(survey["ease"] * 100.0), roundi(survey["steadiness"] * 100.0), float(survey["years"]) / 1e9]))
-	_box.add_child(UiTheme.heading("These lock for good"))
-	var grid := GridContainer.new()
-	grid.columns = 2
-	grid.add_theme_constant_override("h_separation", 18)
-	grid.add_theme_constant_override("v_separation", 4)
-	for item in preview.get("locks", []):
-		var k := Label.new()
-		k.text = item["name"]
-		k.add_theme_color_override("font_color", UiTheme.ACCENT)
-		grid.add_child(k)
-		var v := Label.new()
-		v.text = item["value"]
-		v.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-		v.custom_minimum_size = Vector2(470, 0)
-		grid.add_child(v)
-	# The start is part of the lock list: chosen at the next step, locked here.
-	var start_key := Label.new()
-	start_key.text = "Where the story begins"
-	start_key.add_theme_color_override("font_color", UiTheme.ACCENT)
-	grid.add_child(start_key)
-	var start_value := Label.new()
-	start_value.text = "The first people's place, which you choose next and never again" if not preview.get("start_chosen", false) \
-		else "The place you chose (you can choose again before you begin)"
-	start_value.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-	start_value.custom_minimum_size = Vector2(470, 0)
-	grid.add_child(start_value)
-	_box.add_child(grid)
-	_box.add_child(UiTheme.note("The land and planet settings lock here. During Life ashore, you can shelter one wild lineage near the first camps. If a shallow crossing and suitable habitat exist, you can help a herd cross during an ice age. You may also change how far a wild herd can migrate. Skip to leave nature alone. Once people arrive, local powers cost mana."))
+	ShellTheme.empty(_box)
+	ShellTheme.empty(_foot)
+	_box.add_child(ShellTheme.label("Begin the age of life", ShellTheme.TITLE, ShellTheme.TEXT, ShellTheme.bold()))
+	_box.add_child(ShellPage.para("Your world is finished once you begin: from then on you change it through the powers of the age of life."))
 	var ready: bool = preview.get("ready", false)
 	if not ready:
-		var why := Label.new()
-		why.text = "Not yet: " + String(preview.get("reason", ""))
-		why.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-		why.add_theme_color_override("font_color", UiTheme.WARN)
-		_box.add_child(why)
-	_box.add_child(UiTheme.note("A save named \"Before the age of life\" will keep this world as it is now. Load it (or use the menu) to come back and begin again."))
-	var row := HBoxContainer.new()
-	row.alignment = BoxContainer.ALIGNMENT_END
-	row.add_theme_constant_override("separation", 10)
-	row.add_child(UiTheme.button("Keep building", func(): close()))
-	_begin = UiTheme.button("Choose where they begin", _choose_start)
+		_box.add_child(ShellPage.para("Not yet: " + String(preview.get("reason", "")), ShellTheme.LOSS))
+	var survey: Dictionary = main.state.get("hardships", {})
+	if not survey.is_empty():
+		_box.add_child(ShellPage.small("Ease %d%%, steadiness %d%%, %.2f billion Earth years to come" % [
+			roundi(survey["ease"] * 100.0), roundi(survey["steadiness"] * 100.0), float(survey["years"]) / 1e9]))
+	var gap := Control.new()
+	gap.custom_minimum_size.y = 8
+	_box.add_child(gap)
+	_box.add_child(UiTheme.heading("What locks for good"))
+	var grid := GridContainer.new()
+	grid.columns = 2
+	grid.add_theme_constant_override("h_separation", 24)
+	grid.add_theme_constant_override("v_separation", 5)
+	for item in preview.get("locks", []):
+		_lock(grid, String(item["name"]), String(item["value"]))
+	# The start is part of the lock list: chosen at the next step, locked here.
+	_lock(grid, "Where the story begins", "The first people's place, which you choose next and never again" if not preview.get("start_chosen", false) \
+		else "The place you chose (you can choose again before you begin)")
+	_box.add_child(grid)
+	var after := Control.new()
+	after.custom_minimum_size.y = 8
+	_box.add_child(after)
+	_box.add_child(UiTheme.heading("What happens next"))
+	_box.add_child(ShellPage.small("You choose where the first people begin, then watch life come ashore. On the way you may shelter one wild lineage near the first camps, and help a herd cross in an ice age where the land allows it. Skip either to leave nature alone."))
+	_box.add_child(ShellPage.small("The save “Before the age of life” keeps this world as it is now, so you can come back and begin again."))
+	_foot.add_child(ShellTheme.button("Keep building", func(): close()))
+	_begin = ShellTheme.button("Choose where they begin", _choose_start, "PrimaryButton")
 	_begin.disabled = not ready
-	row.add_child(_begin)
-	for b in row.get_children():
-		(b as Button).custom_minimum_size = Vector2(0, 38)
-	_box.add_child(row)
+	_foot.add_child(_begin)
+
+
+static func _lock(grid: Control, what: String, value: String) -> void:
+	var k := ShellTheme.label(what, ShellTheme.BODY, ShellTheme.MUTED, null, false)
+	k.size_flags_vertical = Control.SIZE_SHRINK_BEGIN
+	grid.add_child(k)
+	grid.add_child(ShellPage.para(value))
 
 
 # The player's way on: close the lock list and open the start picker, which

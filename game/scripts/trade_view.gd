@@ -731,6 +731,8 @@ func hover_info(screen: Vector2, cam: Camera3D, so: Dictionary) -> Dictionary:
 	# Sandbox and Chronicles: the pinned route opens from both ends (Part2Hud.pin_route).
 	tip["pair_a"] = int(p["a"])
 	tip["pair_b"] = int(p["b"])
+	if main.ui:   # the towns, as the page a click opens names them
+		tip["title"] = "%s and %s" % [main.ui.shell.group_name(tip["pair_a"]), main.ui.shell.group_name(tip["pair_b"])]
 	tip["pair_points"] = p.get("points", PackedVector3Array())
 	if so.get("trade_lens", false):
 		var manifests: Array[Dictionary] = []
@@ -799,13 +801,15 @@ static func route_info(p: Dictionary, groups: Dictionary, so: Dictionary) -> Dic
 			way.append("%s by sea" % _days(sea))
 		if not way.is_empty():
 			lines.append(", ".join(way))
+	var closed := ""
 	if open_routes.is_empty() and not closed_routes.is_empty():
 		var c: Dictionary = closed_routes[0]
-		lines.append("Closed in year %d: %s" % [Game.part2_year(float(c.get("closed_years", 0.0))), String(c.get("closed_why", ""))])
+		closed = "Closed in year %d: %s" % [Game.part2_year(float(c.get("closed_years", 0.0))), String(c.get("closed_why", ""))]
+		lines.append(closed)
 	var title := "%s ⇄ %s" % [EonFilm._sentence(place_short(a)), place_short(b)]
 	var good := int(p.get("main_good", -1))
 	return {"icon": "trade", "colour": GOOD_COLOURS[clampi(good, 0, GOOD_COLOURS.size() - 1)] if p["open"] else CLOSED,
-		"title": title, "lines": lines}
+		"title": title, "lines": lines, "closed": closed}
 
 
 static func _days(d: float) -> String:

@@ -1,18 +1,18 @@
-# The one theme every screen uses: a plain, modern instrument panel. Dark
-# graphite panels with hairline borders, light grey text, one amber accent
-# for headings and the focused control. Built in code in this one place, and
-# shared through the Game autoload.
+# The ground every screen's look is built on: dark graphite panels with
+# hairline borders, light grey text and one amber accent for what is chosen
+# and what to do next. ShellTheme adds the typefaces, the sizes and the kinds
+# of button; the Game autoload shares the finished theme with every screen.
 class_name UiTheme
 extends RefCounted
 
-const FONT_SIZE := 15
+const FONT_SIZE := 17
 const BG := Color(0.035, 0.04, 0.05)            # behind the menus
 const PANEL := Color(0.075, 0.085, 0.105, 0.92)
 const PANEL_SOLID := Color(0.075, 0.085, 0.105)
 const LINE := Color(1, 1, 1, 0.08)              # hairline borders
 const TEXT := Color(0.90, 0.91, 0.93)
 const MUTED := Color(0.62, 0.66, 0.72)
-const ACCENT := Color(0.96, 0.76, 0.42)          # headings, focus, selection
+const ACCENT := Color(0.96, 0.76, 0.42)          # what is chosen, what to do next
 const VALUE := Color(0.75, 0.85, 1.0)           # live numbers
 const WARN := Color(1.0, 0.62, 0.2)
 const DIFFICULTY := {
@@ -87,12 +87,12 @@ static func build() -> Theme:
 	return t
 
 
-# A heading in the accent colour.
-static func heading(text: String, size := FONT_SIZE + 2) -> Label:
+# A heading: the text's own colour, with weight.
+static func heading(text: String, size := FONT_SIZE + 1) -> Label:
 	var l := Label.new()
 	l.text = text
 	l.add_theme_font_size_override("font_size", size)
-	l.add_theme_color_override("font_color", ACCENT)
+	l.add_theme_font_override("font", ShellTheme.bold())
 	return l
 
 
@@ -111,4 +111,5 @@ static func button(text: String, callback: Callable, toggle := false) -> Button:
 	b.text = text
 	b.toggle_mode = toggle
 	b.pressed.connect(callback)
+	ShellTheme.let_go(b)
 	return b

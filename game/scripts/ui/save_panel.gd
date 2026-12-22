@@ -16,18 +16,19 @@ func _init(main_node: Node) -> void:
 
 
 func _ready() -> void:
+	theme_type_variation = "DialogPanel"
 	custom_minimum_size = Vector2(640, 420)
 	var box := VBoxContainer.new()
 	box.add_theme_constant_override("separation", 10)
 	add_child(box)
-	box.add_child(UiTheme.heading("Save game", UiTheme.FONT_SIZE + 6))
+	box.add_child(UiTheme.heading("Save game", ShellTheme.TITLE))
 	var row := HBoxContainer.new()
 	_name = LineEdit.new()
 	_name.text = main.slot_name if main.slot_name != "" else "Planet " + Game.now_text().left(10)
 	_name.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	_name.text_submitted.connect(func(_t): _save())
 	row.add_child(_name)
-	row.add_child(UiTheme.button("Save", _save))
+	row.add_child(ShellTheme.button("Save", _save, "PrimaryButton"))
 	box.add_child(row)
 	box.add_child(UiTheme.note("Saving under an existing name replaces that save."))
 	var scroll := ScrollContainer.new()
@@ -41,7 +42,7 @@ func _ready() -> void:
 		if String(info["slot"]).begins_with(Game.AUTOSAVE_SLOT):
 			continue
 		var b := Button.new()
-		b.text = "%s   ·   %s" % [info.get("name", ""), info.get("saved_at", "")]
+		b.text = "%s  (%s)" % [info.get("name", ""), info.get("saved_at", "")]
 		b.alignment = HORIZONTAL_ALIGNMENT_LEFT
 		var slot_name: String = info.get("name", "")
 		b.pressed.connect(func(): _name.text = slot_name)

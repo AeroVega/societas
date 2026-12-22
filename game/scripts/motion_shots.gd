@@ -106,7 +106,7 @@ func _interface() -> void:
 	var hud: Part2Hud = main.ui.part2
 	var peoples: Array = main.state["society"]["peoples"]
 	if peoples.size() > 1:
-		hud.pin_people(int(peoples[1]["id"]))
+		main.ui.shell.open_people(int(peoples[1]["id"]))
 	var cam: Camera3D = main.get_viewport().get_camera_3d()
 	var at := Vector2(-1, -1)
 	var sv = main.society_view
@@ -119,7 +119,7 @@ func _interface() -> void:
 	if at.x >= 0.0:
 		hud.show_tip_at(at)
 	await _shot("interface_on_demand")
-	hud.pin_people(-1)
+	main.ui.shell.close()
 	# A stop: what the player sees when time stops for hunger somewhere.
 	var groups: Array = main.groups()
 	if not groups.is_empty():
@@ -349,7 +349,6 @@ func _trace() -> void:
 	main.selected_cell = int(site["cell"])
 	main.globe.set_selected(main.selected_cell)
 	main.ui.show_inspector(true)
-	main.ui.refresh_inspector()
 	await tree.create_timer(0.8).timeout
 	await _shot("trace_1_old_site")
 	print("  the clue: ", site.get("clue", ""))

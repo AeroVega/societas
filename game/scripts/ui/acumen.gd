@@ -68,7 +68,14 @@ const MODELS := [preload("res://assets/art/acumen/harvest.glb"),
 	preload("res://assets/art/acumen/water.glb"), preload("res://assets/art/acumen/council.glb")]
 var main: Node
 var _group := -1
-var _choice := OptionButton.new()
+# Everything there is to do, by what it is for: [what, choices].
+const KINDS := [["A Great Person is born", BIRTHS], ["Rites and beliefs", [3, 4, 24, 32, 36, 45, 47]],
+	["Peace and trade", [8, 9, 51, 25, 26, 34, 37, 40, 41, 42, 43, 44]], ["Shared works", [20, 31, 33, 35, 38, 39, 46, 48, 49]],
+	["Ways for you to see more", [21, 27, 28, 29, 30, 50]]]
+var _doing := 0                       # the choice on show (an index into NAMES; PEACE_COUNCIL after them)
+var _chosen := VBoxContainer.new()    # what it is and what it would do
+var _list := VBoxContainer.new()      # everything there is to choose from
+var _name := ShellTheme.label("", ShellTheme.SECTION, ShellTheme.TEXT, ShellTheme.bold())
 var _council := OptionButton.new()
 var _wars: Array[Dictionary] = []
 var _target := UiTheme.note("")
@@ -114,35 +121,108 @@ func setup(game: Node) -> void:
 		var model: Node3D = scene.instantiate()
 		_view.add_child(model)
 		_models.append(model)
-	add_child(UiTheme.note("Click a community on the map or browse below."))
+	move_child(frame, 0)
+	add_theme_constant_override("separation", 14)
+	var who := VBoxContainer.new()
+	add_child(who)
+	_target.add_theme_color_override("font_color", UiTheme.TEXT)
+	who.add_child(_target)
 	var row := HBoxContainer.new()
-	add_child(row)
+	who.add_child(row)
 	row.add_child(UiTheme.button("‹", _cycle.bind(-1)))
-	var find := UiTheme.button("Visit community", _visit)
+	var find := UiTheme.button("Look at them", _visit)
 	find.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	row.add_child(find)
 	row.add_child(UiTheme.button("›", _cycle.bind(1)))
-	_target.add_theme_color_override("font_color", UiTheme.TEXT)
-	add_child(_target)
-	for i in NAMES.size():
-		_choice.add_item(("Birth  ·  " if i in BIRTHS else "Envoys  ·  " if _is_envoy(i) else "Rite  ·  " if i < 8 else "") + NAMES[i])
-	_choice.add_item("Envoys  ·  Peace council")
-	_choice.item_selected.connect(func(_i): refresh(main.state.society))
-	add_child(_choice)
+	who.add_child(UiTheme.note("Or click another place on the map."))
+	_chosen.add_theme_constant_override("separation", 8)
+	add_child(_chosen)
+	var head := HBoxContainer.new()
+	_chosen.add_child(head)
+	head.add_child(_name)
+	head.add_child(ShellTheme.button("Choose another", _show_list.bind(true)))
+	_effects.add_theme_color_override("font_color", UiTheme.TEXT)
+	_chosen.add_child(_effects)
 	_council.item_selected.connect(func(_i): _council_terms(main.state.society))
 	_council.hide()
-	add_child(_council)
+	_chosen.add_child(_council)
+	_chosen.add_child(_terms)
 	_find = UiTheme.button("Find a community", _find_home)
-	add_child(_find)
-	add_child(_effects)
-	_spend = UiTheme.button("", _apply)
-	_spend.add_theme_color_override("font_color", Color("ffce83"))
-	add_child(_spend)
-	add_child(_terms)
+	_chosen.add_child(_find)
+	_spend = ShellTheme.button("", _apply, "PrimaryButton")
+	_chosen.add_child(_spend)
+	_list.add_theme_constant_override("separation", 6)
+	_list.hide()
+	add_child(_list)
 	add_child(_archive)
 
 
+# The choices, by kind, each with what it does and its price; what can be done at this place now stands out.
+func _show_list(on: bool) -> void:
+	_list.visible = on
+	_chosen.visible = not on
+	_archive.visible = not on
+	get_child(0).visible = not on
+	if not on:
+		return
+	ShellTheme.empty(_list)
+	var so: Dictionary = main.state.society
+	for kind in KINDS:
+		var gap := Control.new()
+		gap.custom_minimum_size.y = 6
+		_list.add_child(gap)
+		_list.add_child(UiTheme.heading(kind[0]))
+		for i in kind[1]:
+			var price := "" if not _pays(so) else "%d Acumen" % _price_of(so, i)
+			var ready := _can(so, i)
+			var b := ShellPage.choice("Peace council" if i == PEACE_COUNCIL else NAMES[i], _line(so, i), price, select_choice.bind(i),
+				ShellTheme.ACUMEN if ready else ShellTheme.MUTED)
+			b.name = "Choice%d" % i
+			if not ready:
+				b.tooltip_text = "Not at this place now. Choose it to see why."
+			_list.add_child(b)
+
+
+static func _price_of(so: Dictionary, i: int) -> int:
+	return int(so.peace_council_cost) if i == PEACE_COUNCIL else int(so.costs[i])
+
+
+func _can(so: Dictionary, i: int) -> bool:
+	var g := _current()
+	if g.is_empty() or (_pays(so) and so.acumen < _price_of(so, i)):
+		return false
+	if i == PEACE_COUNCIL:
+		return so.contacts.any(func(c): return c.war and c.council_ready and g.people in [c.a, c.b])
+	if i == TRADE_LENS:
+		return not so.trade_lens
+	if i == RESERVE_CHARTER:
+		return main.sim.get_reserve_charter(_group).available
+	if i >= HARVEST_FEAST:
+		return main.sim.get_acumen_project(_group, i).available
+	return bool(int(g.inspire) & (1 << i))
+
+
+# What it does, in its first sentence.
+static func _line(so: Dictionary, i: int) -> String:
+	var text := ""
+	match i:
+		PEACE_COUNCIL:
+			text = "Two weary peoples lay down arms, and the land stays where it stands."
+		RESERVE_CHARTER:
+			text = "Granary settlements on one road send each other spare grain for a generation."
+		TRADE_LENS:
+			text = "See a route's last cargo, its stops, and what was lost on the way."
+		PILOT:
+			text = "Their people learn to sail twice as fast."
+		BRIDGEWRIGHT:
+			text = "River crossings near by are bridged for less traffic."
+		_:
+			text = PROJECT_EFFECTS[i - HARVEST_FEAST] if i >= HARVEST_FEAST else (EFFECTS[i] if i < EFFECTS.size() else String(so.calling_effects[i]))
+	return text.get_slice(". ", 0).trim_suffix(".")
+
+
 func begin(cell: int) -> void:
+	_show_list(false)
 	_key.clear()
 	var so: Dictionary = main.state.society
 	for g in main.groups():
@@ -157,10 +237,11 @@ func begin(cell: int) -> void:
 
 # Sandbox and Chronicles: a route's page opens a project here, chosen.
 func select_choice(choice: int) -> void:
-	if choice < 0 or choice >= _choice.item_count:
+	if choice < 0 or choice > PEACE_COUNCIL:
 		return
-	_choice.select(choice)
+	_doing = choice
 	_key.clear()
+	_show_list(false)
 	refresh(main.state.society)
 
 
@@ -208,16 +289,16 @@ func _visit() -> void:
 
 
 func _apply() -> void:
-	if _choice.selected == PEACE_COUNCIL:
+	if _doing == PEACE_COUNCIL:
 		if _council.selected < 0:
 			return
 		main.sim.hold_peace_council(_wars[_council.selected].war_record)
-	elif _choice.selected == TRADE_LENS:
+	elif _doing == TRADE_LENS:
 		main.sim.inspire(-1, TRADE_LENS)
-	elif (_choice.selected >= CENSUS_ROLL and _choice.selected < SEISMOGRAPH) or _choice.selected == SETTLEMENT_ATLAS:
-		main.sim.inspire(-1, _choice.selected)
+	elif (_doing >= CENSUS_ROLL and _doing < SEISMOGRAPH) or _doing == SETTLEMENT_ATLAS:
+		main.sim.inspire(-1, _doing)
 	else:
-		main.sim.inspire(_group, _choice.selected)
+		main.sim.inspire(_group, _doing)
 	_spend.disabled = true
 	_key.clear()
 
@@ -254,7 +335,7 @@ static func _fits(g: Dictionary, action: int) -> bool:
 # manual choice, and no suggested location spends the player's reward.
 func _find_home() -> void:
 	var so: Dictionary = main.state.society
-	var action := _choice.selected
+	var action := _doing
 	if action == SEISMOGRAPH:
 		var station: Dictionary = main.sim.get_acumen_project(_group, action)
 		if station.has("station"):
@@ -385,7 +466,7 @@ func _council_choices(so: Dictionary, home: Dictionary) -> void:
 
 func _council_terms(so: Dictionary) -> void:
 	var price: int = so.peace_council_cost if _pays(so) else 0
-	_spend.text = "Convene council  ·  %s" % _price(so, so.peace_council_cost)
+	_spend.text = "Convene council  (%s)" % _price(so, so.peace_council_cost)
 	_find.text = "Find a war ready for a council"
 	_find.show()
 	_find.disabled = false
@@ -418,19 +499,22 @@ static func _price(so: Dictionary, n: int) -> String:
 
 
 func refresh(so: Dictionary) -> void:
-	var i := _choice.selected
+	var i := _doing
+	if _list.visible:
+		return   # choosing: the list stays put
 	var key := [so.season, so.acumen, _group, i, so.lives.map(func(l): return l.name)]   # a rename shows at once
 	if key == _key:
 		return
 	_key = key
+	_name.text = "Peace council" if i == PEACE_COUNCIL else NAMES[i]
 	for j in _models.size():
 		_models[j].visible = j == ([0, 1, 0, 2, 2, 2, 1, 1, 2, 2][i] if i < 10 else 2)
 	_view.render_target_update_mode = SubViewport.UPDATE_ONCE
 	var g := _current()
 	_target.text = "No community here. Browse for another home."
 	if not g.is_empty():
-		_target.text = "%s\n%s people  ·  %s  ·  %s stored" % [EonFilm._sentence(g.place),
-			Part2Hud.num(g.population), "Farming" if g.farming else "No fields", Part2Hud.months(g.stores_years)]
+		_target.text = "%s\n%s people, %s, %s of food stored" % [GameShell.name_of(g),
+			Part2Hud.num(g.population), "farming" if g.farming else "no fields", Part2Hud.months(g.stores_years)]
 	if i == PEACE_COUNCIL:
 		map_points = []
 		_council_choices(so, g)
@@ -448,7 +532,7 @@ func refresh(so: Dictionary) -> void:
 			_find.disabled = false
 			_find.text = "Visit station"
 			_terms.text = "No recent ground signals near the station." if plan.signals.is_empty() else "\n".join(plan.signals)
-		_spend.text = "%s  ·  %s" % [NAMES[i], _price(so, so.costs[i])]
+		_spend.text = "%s  (%s)" % [NAMES[i], _price(so, so.costs[i])]
 		_spend.disabled = not plan.available
 	elif i == RESERVE_CHARTER or i == TRADE_LENS:
 		map_points = []
@@ -456,7 +540,7 @@ func refresh(so: Dictionary) -> void:
 		_find.visible = i == RESERVE_CHARTER
 		_find.text = "Find connected granaries"
 		_find.disabled = so.acumen < _cost(so, i)
-		_spend.text = "%s  ·  %s" % ["Charter reserves" if i == RESERVE_CHARTER else "Acquire trade lens", _price(so, so.costs[i])]
+		_spend.text = "%s  (%s)" % ["Charter reserves" if i == RESERVE_CHARTER else "Acquire trade lens", _price(so, so.costs[i])]
 		if i == RESERVE_CHARTER:
 			var charter: Dictionary = main.sim.get_reserve_charter(_group)
 			_effects.text = "For a generation, connected granary settlements send spare grain after ordinary trade. Donors keep six months of food."
@@ -487,7 +571,7 @@ func refresh(so: Dictionary) -> void:
 			_effects.text += "\nAt 16 they influence their whole people. At 32 they renew that work. At 52 they reach peoples within 600 km of their birthplace."
 		elif i in BIRTHS and i != PILOT and i != BRIDGEWRIGHT:
 			_effects.text += "\nAt 16 they teach at home, at 32 across their people, at 52 within 600 km of their birthplace. The map shows today's homes."
-		_spend.text = "%s  ·  %s" % ["Begin a life" if i in BIRTHS else "Send envoys" if _is_envoy(i) else "Hold rite", _price(so, so.costs[i])]
+		_spend.text = "%s  (%s)" % ["Begin a life" if i in BIRTHS else "Send envoys" if _is_envoy(i) else "Hold rite", _price(so, so.costs[i])]
 		_spend.disabled = g.is_empty() or not (int(g.inspire) & (1 << i))
 		_terms.text = "Some challenges pay Acumen. Keep a promise or feed a generation for +%d. Beat both Third Path forecasts for +1." % so.acumen_reward
 		if so.acumen >= _cost(so, i) and _spend.disabled and not g.is_empty():

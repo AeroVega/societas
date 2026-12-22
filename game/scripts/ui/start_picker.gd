@@ -18,6 +18,7 @@ var is_open := false
 var reading: Dictionary = {}
 var _panel: PanelContainer
 var _box: VBoxContainer
+var _foot: HBoxContainer
 var _floor_texture: ImageTexture
 var _previous_overlay := 0
 var _busy := false
@@ -29,22 +30,19 @@ func setup(main_node: Node) -> void:
 	set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	mouse_filter = Control.MOUSE_FILTER_IGNORE
 	visible = false
+	# Where the workspace stands (GameShell), and as wide.
 	_panel = PanelContainer.new()
-	_panel.set_anchors_and_offsets_preset(Control.PRESET_RIGHT_WIDE)
-	_panel.offset_left = -430
-	_panel.offset_right = -16
-	_panel.offset_top = 16
-	_panel.offset_bottom = -16
-	_panel.mouse_filter = Control.MOUSE_FILTER_STOP
 	add_child(_panel)
-	var scroll := ScrollContainer.new()
-	scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
-	_panel.add_child(scroll)
-	_box = VBoxContainer.new()
-	_box.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	_box.custom_minimum_size = Vector2(390, 0)
-	_box.add_theme_constant_override("separation", 7)
-	scroll.add_child(_box)
+	var parts := ShellTheme.dialog(_panel, GameShell.WIDTH - 40.0)
+	_panel.theme_type_variation = ""
+	_panel.add_theme_stylebox_override("panel", UiTheme._box(ShellTheme.SURFACE, Color(1, 1, 1, 0.10), 8, 20))
+	_panel.set_anchors_and_offsets_preset(Control.PRESET_TOP_RIGHT)
+	_panel.grow_horizontal = Control.GROW_DIRECTION_BEGIN
+	_panel.offset_right = -GameShell.EDGE
+	_panel.offset_top = GameShell.BAR + GameShell.EDGE
+	_panel.mouse_filter = Control.MOUSE_FILTER_STOP
+	_box = parts[0]
+	_foot = parts[1]
 
 
 # Opens at the eons' suggestion, or at the start already chosen (a world saved
@@ -60,8 +58,7 @@ func open(chosen := Vector3.ZERO) -> void:
 	main.set_paused(true)
 	_previous_overlay = main.globe.overlay
 	_clear()
-	_box.add_child(UiTheme.heading("Where the story begins", UiTheme.FONT_SIZE + 6))
-	_box.add_child(UiTheme.note("Reading the land the people would meet..."))
+	_box.add_child(ShellPage.small("Reading the land the people would meet…"))
 	# Let the note draw: the first reading builds the planet's land at full resolution.
 	await get_tree().process_frame
 	await get_tree().process_frame
@@ -112,78 +109,64 @@ func _show(r: Dictionary) -> void:
 
 
 func _clear() -> void:
-	for c in _box.get_children():
-		c.queue_free()
+	ShellTheme.empty(_box)
+	ShellTheme.empty(_foot)
+	_box.add_child(ShellTheme.label("Where the story begins", ShellTheme.TITLE, ShellTheme.TEXT, ShellTheme.bold()))
 
 
 func _fill() -> void:
 	_clear()
-	_box.add_child(UiTheme.heading("Where the story begins", UiTheme.FONT_SIZE + 6))
-	_box.add_child(UiTheme.note("Click any land on the globe. Green land can begin the story; grey land cannot. The start locks with the rest when you begin."))
+	_box.add_child(ShellPage.small("Click any land on the globe. Green land can begin the story, grey land cannot. This locks when you begin."))
 	var r := reading
-	var title := Label.new()
-	title.text = "%s: %s" % [String(r["kind"]).capitalize(), r["region"]]
-	title.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-	title.add_theme_color_override("font_color", UiTheme.VALUE)
-	_box.add_child(title)
-	if r["land"]:
-		_box.add_child(_floor_row("Fresh water", r["water_ok"], r["water_text"]))
-		_box.add_child(_floor_row("Wild food", r["food_ok"], r["food_text"]))
-		if not r["passes"]:
-			var why := Label.new()
-			why.text = r["failure"]
-			why.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-			why.add_theme_color_override("font_color", UiTheme.WARN)
-			_box.add_child(why)
-	else:
-		var sea := Label.new()
-		sea.text = r["failure"]
-		sea.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-		sea.add_theme_color_override("font_color", UiTheme.WARN)
-		_box.add_child(sea)
+	_box.add_child(ShellTheme.label("%s, %s" % [ShellPage.sentence(String(r["region"])), String(r["kind"]).to_lower()], ShellTheme.SECTION, ShellTheme.TEXT, ShellTheme.bold()))
+	_foot.add_child(ShellTheme.button("Back", back))
+	var begin := ShellTheme.button("Begin the age of life here", _confirm, "PrimaryButton")
+	begin.disabled = not r["passes"]
+	_foot.add_child(begin)
+	for b in _foot.get_children():
+		b.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	if not r["land"]:
+		_box.add_child(ShellPage.para(r["failure"], ShellTheme.LOSS))
 		return
 	if not r["passes"]:
-		_box.add_child(UiTheme.note(r["nearest_text"]))
+		_box.add_child(ShellPage.para(r["failure"], ShellTheme.LOSS))
+		_box.add_child(ShellPage.small(r["nearest_text"]))
 		if r["has_nearest"]:
-			_box.add_child(UiTheme.button("Go to the nearest place that passes", func(): pick(r["nearest_direction"])))
+			_box.add_child(ShellTheme.button("Go to the nearest place that can", func(): pick(r["nearest_direction"])))
+	_floor(_box, "Fresh water", r["water_ok"], r["water_text"])
+	_floor(_box, "Wild food", r["food_ok"], r["food_text"])
 	var hard: Dictionary = r.get("hardships", {})
 	if not hard.is_empty():
-		_box.add_child(UiTheme.heading("How hard it is", UiTheme.FONT_SIZE))
-		_box.add_child(UiTheme.note("Difficulty %d%% across the land they will know (1,500 km around). Mana from milestones x%.1f; %.0f mana to begin with." % [
-			roundi(float(r["difficulty"]) * 100.0), float(r["mana_scale"]), float(r["opening_mana"])]))
+		_section("How hard it is")
+		_box.add_child(ShellPage.fact("Across the land they will know", "%d%%" % roundi(float(r["difficulty"]) * 100.0)))
 		var rows: Array = hard["readings"].duplicate()
 		rows.sort_custom(func(a, b): return a["score"] > b["score"])
 		for row in rows.slice(0, 4):
-			var line := Label.new()
-			line.text = "%s %d%%: %s" % [row["short_name"], roundi(float(row["score"]) * 100.0), row["cause"]]
-			line.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-			_box.add_child(line)
+			_box.add_child(ShellPage.small("%s, %d%%: %s" % [row["short_name"], roundi(float(row["score"]) * 100.0), row["cause"]]))
+		_box.add_child(ShellPage.small("You begin with %.0f Mana. What the people reach pays %.1f times the usual here." % [float(r["opening_mana"]), float(r["mana_scale"])]))
 	if r["passes"]:
-		_box.add_child(UiTheme.heading("What they start with", UiTheme.FONT_SIZE))
+		_section("What they start with")
 		for b in r["begins"]:
-			var line := Label.new()
-			line.text = "%s: %s" % [b["label"], b["text"]]
-			line.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+			var line := VBoxContainer.new()
+			line.add_theme_constant_override("separation", 0)
+			line.add_child(ShellPage.para(b["label"]))
+			line.add_child(ShellPage.small(b["text"]))
 			_box.add_child(line)
-	_box.add_child(UiTheme.note("Only what the people reach earns mana: a hard start pays more for the same milestones and earns nothing by itself. Once you begin, you never choose a start again."))
-	var row := HBoxContainer.new()
-	row.alignment = BoxContainer.ALIGNMENT_END
-	row.add_theme_constant_override("separation", 10)
-	row.add_child(UiTheme.button("Back", back))
-	var begin := UiTheme.button("Begin the age of life here", _confirm)
-	begin.disabled = not r["passes"]
-	row.add_child(begin)
-	for b in row.get_children():
-		(b as Button).custom_minimum_size = Vector2(0, 38)
-	_box.add_child(row)
 
 
-func _floor_row(label: String, ok: bool, text: String) -> Control:
-	var l := Label.new()
-	l.text = "%s %s" % ["Passes" if ok else "Fails", label.to_lower() + ". " + text]
-	l.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-	l.add_theme_color_override("font_color", UiTheme.TEXT if ok else UiTheme.WARN)
-	return l
+func _section(title: String) -> void:
+	var gap := Control.new()
+	gap.custom_minimum_size.y = 6
+	_box.add_child(gap)
+	_box.add_child(UiTheme.heading(title))
+
+
+static func _floor(box: Control, what: String, ok: bool, text: String) -> void:
+	var line := VBoxContainer.new()
+	line.add_theme_constant_override("separation", 0)
+	line.add_child(ShellPage.fact(what, "Enough" if ok else "Too little", ShellTheme.GAIN if ok else ShellTheme.LOSS))
+	line.add_child(ShellPage.small(text))
+	box.add_child(line)
 
 
 func _confirm() -> void:

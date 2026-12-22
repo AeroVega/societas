@@ -14,6 +14,8 @@ var _scroll: ScrollContainer
 var _rows: VBoxContainer
 var _toggle: Button
 var _collapsed := false
+var crowded := false      # whole-game UI: the left edge is full, so the news waits
+var _bottom := -96.0
 var _last_key := -1
 var _headline_followed := {}  # "kind:id" -> years of latest headline
 
@@ -26,35 +28,22 @@ func setup(main_node: Node) -> void:
 	offset_bottom = -96
 	offset_top = -96 - 230
 	grow_vertical = Control.GROW_DIRECTION_BEGIN
-	var bg := StyleBoxFlat.new()
-	bg.bg_color = Color(UiTheme.PANEL_SOLID.r, UiTheme.PANEL_SOLID.g, UiTheme.PANEL_SOLID.b, 0.88)
-	bg.set_corner_radius_all(8)
-	bg.set_content_margin_all(8)
-	add_theme_stylebox_override("panel", bg)
-
 	_box = VBoxContainer.new()
 	_box.add_theme_constant_override("separation", 4)
 	add_child(_box)
 
 	var head := HBoxContainer.new()
 	_box.add_child(head)
-	head.add_child(UiIcons.view("bell", 15, UiTheme.ACCENT))
 	var title := Label.new()
 	title.text = "News"
-	title.add_theme_color_override("font_color", UiTheme.ACCENT)
+	title.add_theme_font_override("font", ShellTheme.bold())
 	title.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	head.add_child(title)
-	var record_btn := UiTheme.button("Record", func():
-		if main.history_panel:
-			main.history_panel.toggle())
-	record_btn.focus_mode = Control.FOCUS_NONE
-	record_btn.tooltip_text = "Open the full record (everything is kept there)."
-	head.add_child(record_btn)
 	_toggle = UiTheme.button("Hide", func():
 		_collapsed = not _collapsed
 		_toggle.text = "Show" if _collapsed else "Hide"
 		_scroll.visible = not _collapsed
-		offset_top = -96 - (40 if _collapsed else 230))
+		place(offset_left, _bottom))
 	_toggle.focus_mode = Control.FOCUS_NONE
 	head.add_child(_toggle)
 
@@ -69,6 +58,15 @@ func setup(main_node: Node) -> void:
 	_rows.add_theme_constant_override("separation", 2)
 	_scroll.add_child(_rows)
 	visible = false
+
+
+# Where it stands: its left edge, and its foot from the bottom of the window.
+func place(left: float, bottom: float) -> void:
+	_bottom = bottom
+	offset_left = left
+	offset_right = left + WIDTH
+	offset_bottom = bottom
+	offset_top = bottom - (40.0 if _collapsed else 230.0)
 
 
 func reset() -> void:
@@ -89,15 +87,11 @@ func _process(_delta: float) -> void:
 		return
 	var so: Dictionary = main.state.get("society", {})
 	var news_key := int(so.get("news_key", 0))
-	var blocked: bool = not main.locked() or main.interface_hidden \
-		or UiMotion.is_shown(main.history_panel) \
-		or UiMotion.is_shown(main.chronicles_panel) \
-		or UiMotion.is_shown(main.ledger_panel) \
-		or (main.ui and main.ui.part2.readings_open())
+	var blocked: bool = not main.locked() or main.interface_hidden or UiMotion.is_shown(main.ledger_panel)
 	if news_key != _last_key and main.locked():
 		_last_key = news_key
 		_refresh()
-	var show := not blocked and _rows.get_child_count() > 0
+	var show: bool = not blocked and not crowded and _rows.get_child_count() > 0
 	if show != visible:
 		visible = show
 
@@ -138,11 +132,12 @@ func _make_row(it: Dictionary) -> Control:
 	btn.alignment = HORIZONTAL_ALIGNMENT_LEFT
 	btn.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	btn.clip_text = true
+	btn.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
 	btn.add_theme_font_size_override("font_size", UiTheme.FONT_SIZE - (1 if is_headline else 2))
 
 	var yr := int(floor(float(it.get("years", 0.0)))) + 1
 	var prefix := "★ " if is_followed else ("● " if is_headline else ("▪ " if is_summary else "· "))
-	btn.text = "%sy%d  %s" % [prefix, yr, String(it.get("title", ""))]
+	btn.text = "%s%d  %s" % [prefix, yr, String(it.get("title", ""))]
 
 	var tint: Color = pin[2] if is_headline else (UiTheme.TEXT if is_summary else UiTheme.MUTED)
 	btn.add_theme_color_override("font_color", tint)

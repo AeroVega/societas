@@ -28,16 +28,19 @@ func setup(main_node: Node) -> void:
 	_overlay.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	add_child(_overlay)
 	_menu = PanelContainer.new()
+	_menu.theme_type_variation = "DialogPanel"
 	var box := VBoxContainer.new()
 	box.custom_minimum_size = Vector2(320, 0)
 	box.add_theme_constant_override("separation", 10)
 	_menu.add_child(box)
-	box.add_child(UiTheme.heading("Paused", UiTheme.FONT_SIZE + 6))
+	box.add_child(UiTheme.heading("Paused", ShellTheme.TITLE))
 	for item in [["Resume", close], ["Save game", _show_save], ["Load game", _show_load],
 			["Revert to last safe point", _revert], ["Back to before the age of life", _before_life],
 			["Options", _show_options], ["Quit to title", main.quit_to_title]]:
 		var b := UiTheme.button(item[0], item[1])
 		b.custom_minimum_size = Vector2(0, 38)
+		if item[0] == "Resume":
+			b.theme_type_variation = "PrimaryButton"
 		box.add_child(b)
 		if item[0].begins_with("Revert"):
 			_revert_button = b

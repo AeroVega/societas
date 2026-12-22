@@ -54,11 +54,11 @@ func run_culture(main_node: Node, out_dir: String, save_path: String) -> void:
 	for p in main.state["society"]["peoples"]:
 		if int(p.get("groups", 0)) <= 0:
 			continue
-		main.ui.part2.pin_people(int(p["id"]))
+		main.ui.shell.open_people(int(p["id"]))
 		await look(p.get("heart", p["direction"]), 0.12, 0.0, 55.0)
 		quiet()
 		await _shot("%s_card_people%d" % [tag, int(p["id"])])
-		main.ui.part2.pin_people(-1)
+		main.ui.shell.close()
 	print("culture shots done, year %d" % _year())
 
 

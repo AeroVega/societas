@@ -60,14 +60,14 @@ func _run() -> void:
 				await process_frame
 				var panel = hud._acumen
 				_check(panel.is_visible_in_tree() and panel.pick(main.groups().back().direction), "pick a birthplace on the map")
-				_check(panel._choice.item_count == 10, "all Acumen actions are available to inspect")
+				panel._show_list(true)
+				var listed: Array = panel._list.get_children().filter(func(c): return c is Button and not c.is_queued_for_deletion())
+				_check(listed.size() == panel.NAMES.size() + 1, "all Acumen actions are available to inspect")
 				for action in range(5, 10):
-					panel._choice.select(action)
-					panel._choice.item_selected.emit(action)
+					panel.select_choice(action)
 					panel._find.pressed.emit()
 					_check(not panel.map_points.is_empty() and main.state.society.acumen == 2, "browse %s without spending" % panel.NAMES[action])
-				panel._choice.select(1)
-				panel._choice.item_selected.emit(1)
+				panel.select_choice(1)
 				_check(panel.map_points.size() > 1 and panel.map_points.front().chosen, "teaching routes start at the selected community")
 				_check(not panel._spend.disabled, "can afford a river engineer")
 				panel._spend.pressed.emit()
@@ -83,12 +83,13 @@ func _run() -> void:
 				while not main.forecast_ready(main.state.preview) and Time.get_ticks_msec() < until:
 					await process_frame
 				_check(main.forecast_ready(main.state.preview), "pin a sea mist forecast")
+				var price := float(main.state.preview.get("cost", 0.0))   # its base is 6; it grows with the people it touches
 				main.cast_pinned_weather()
 				until = Time.get_ticks_msec() + 3000
 				while main.state.society.last_weather == last and Time.get_ticks_msec() < until:
 					await process_frame
 				var traces: Array = main.sim.get_weather_traces()
-				_check(not traces.is_empty() and traces.back().tool == 3 and is_equal_approx(main.state.society.mana, before - 6.0), "the cast debits Mana and enters weather history")
+				_check(not traces.is_empty() and traces.back().tool == 3 and price >= 6.0 and is_equal_approx(main.state.society.mana, before - price), "the cast debits Mana and enters weather history")
 				main.save_to_slot("Night")
 				until = Time.get_ticks_msec() + 3000
 				while main.state.saves_done == 0 and Time.get_ticks_msec() < until:

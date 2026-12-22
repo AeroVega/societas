@@ -174,7 +174,7 @@ func _tip_at(p: Vector2) -> String:
 		var c := _column_at(p.x)
 		return String(columns[c].get("tip", "")) + ("\nClick to sort" if c >= 0 else "") if c >= 0 else ""
 	if follow_star and p.x < STAR_W and _row_at(p) >= 0:
-		return "Follow or stop following: followed places and peoples stay in the list on the right"
+		return "Follow or stop following: followed places and peoples stay in the list on the left"
 	return ""
 
 
