@@ -1695,6 +1695,10 @@ Dictionary SimCore::prepare_trade_view(double now_years, double shown_closed_yea
     const core::Society &so = s.society;
     const int cells = s.grid->cell_count();
     const double planet_km = s.params.radius_km;
+    // Water a boat sails: the sea and the lakes (the simulation sends boats only over the large ones).
+    auto open_water = [&](int c) {
+        return s.elevation[c] <= so.sea_level_m || core::lake_cell(s.lake_water.get(), c);
+    };
     const core::GroupsByCell by_cell(so);
     std::unordered_set<int32_t> road_cells;  // Capabilities You Can See: the roads peoples built
     road_cells.reserve(so.roads.size());
@@ -1793,7 +1797,7 @@ Dictionary SimCore::prepare_trade_view(double now_years, double shown_closed_yea
             for (int32_t ci = 0; ci < static_cast<int32_t>(way_cells.size()); ++ci) {
                 const int32_t c = way_cells[static_cast<size_t>(ci)];
                 p.path_dirs.push_back(to_godot(s.grid->center(c)));
-                const uint8_t is_wet = s.elevation[c] <= so.sea_level_m ? 1 : 0;
+                const uint8_t is_wet = open_water(c) ? 1 : 0;
                 p.wet.push_back(is_wet);
                 if (is_wet == 1) {
                     if (wf < 0) wf = ci;
@@ -1874,12 +1878,12 @@ Dictionary SimCore::prepare_trade_view(double now_years, double shown_closed_yea
     auto junction = [&](int cell) {
         if (auto it = nodes.find(cell); it != nodes.end()) return it->second;
         const Vector3 center = to_godot(s.grid->center(cell));
-        const bool wet = s.elevation[cell] <= so.sea_level_m;
+        const bool wet = open_water(cell);
         Vector3 best = center;
         double lowest = 1e30;
         for (int j = s.grid->neighbor_begin(cell); j < s.grid->neighbor_end(cell); ++j) {
             const int other = s.grid->neighbor(j);
-            if ((s.elevation[other] <= so.sea_level_m) != wet) continue;
+            if (open_water(other) != wet) continue;
             // Prefer sheltered grades on land and deeper water offshore.
             const double cost = wet ? s.elevation[other] : std::abs(s.elevation[cell] - s.elevation[other]);
             if (cost < lowest) {
@@ -1905,7 +1909,8 @@ Dictionary SimCore::prepare_trade_view(double now_years, double shown_closed_yea
         const float bias = (g_hash(std::min(a,b), std::max(a,b)) - 0.5f) * 0.24f;
         for (float u : {-0.15f, -0.065f, 0.065f, 0.15f}) {
             const Vector3 d = (mid + side * u).normalized();
-            const double h = core::globe_height_m(*s.grid, s.elevation, to_core(d));
+            const double h = core::in_lake(s.lake_water.get(), *s.grid, to_core(d))
+                ? so.sea_level_m - 5.0 : core::globe_height_m(*s.grid, s.elevation, to_core(d));
             const double cost = (sea ? 0.05 * h : std::abs(h - level)) + std::abs(u - bias) * 45
                               + ((h <= so.sea_level_m) != sea ? 10000 : 0);
             if (cost < best) {
@@ -1956,7 +1961,8 @@ Dictionary SimCore::prepare_trade_view(double now_years, double shown_closed_yea
             Vector3 d = point(i);
             if (i > 0 && i < last && p.wet[i] && p.wet[i-1] && p.wet[i+1]) {
                 const auto q = (d * 0.50f + (point(i-1) + point(i+1)) * 0.25f).normalized();
-                if (core::globe_height_m(*s.grid, s.elevation, to_core(q)) < so.sea_level_m) d = q;
+                if (core::in_lake(s.lake_water.get(), *s.grid, to_core(q)) ||
+                    core::globe_height_m(*s.grid, s.elevation, to_core(q)) < so.sea_level_m) d = q;
             }
             return d;
         };
@@ -2798,8 +2804,23 @@ PackedInt32Array SimCore::step_trade_traffic(
                 const int seg = std::clamp(static_cast<int>(pos_idx), 0, static_cast<int>(p.points.size()) - 2) / kWaySteps;
                 if (seg >= static_cast<int>(p.modes.size()) || p.modes[static_cast<size_t>(seg)] != 2) continue;
                 Transform3D bt = on_path(p.points, pos_idx, boat_size, j % 2 == 1, 0.008f / static_cast<float>(planet_km), 0.15f);
+                // On a lake the water stands at the lake's own level.
+                double water_r = sea_r;
+                if (has_tiles && s.lake_water) {
+                    int tf = 0;
+                    double tu = 0.0, tv = 0.0;
+                    core::dir_to_cube_face(core::normalize(to_core(bt.origin)), tf, tu, tv);
+                    const int32_t eidx = active_tiles->find(tf, tu, tv);
+                    if (eidx >= 0) {
+                        const auto &entry = active_tiles->entries[static_cast<size_t>(eidx)];
+                        double raw = sea_m;
+                        const double top = entry->sample(tu, tv, sea_m, h_scale, active_tiles->stitches[eidx], &raw,
+                                                         entry->world_surface);
+                        if (raw < sea_m) water_r = 1.0 + h_scale * top;
+                    }
+                }
                 bt.origin = bt.origin.normalized() *
-                            (static_cast<float>(sea_r) + bt.basis.get_column(1).length() * 0.15f);
+                            (static_cast<float>(water_r) + bt.basis.get_column(1).length() * 0.15f);
                 const float d = has_cam ? cam_pos.distance_to(bt.origin) * static_cast<float>(planet_km) : 0.0f;
                 if (d > boat_far_max || (has_cam && !includes_frustum(planes, cam_pos, bt.origin, actor_radius, turn_margin)))
                     continue;
@@ -2820,8 +2841,8 @@ PackedInt32Array SimCore::step_trade_traffic(
                             const auto &entry = active_tiles->entries[static_cast<size_t>(eidx)];
                             // A boat needs both a wet pixel and room above the displaced mesh.
                             double elevation = sea_m;
-                            hv = core::sample_terrain_tile_m(entry->key, entry->side, entry->height_m, tu, tv,
-                                                             sea_m, h_scale, active_tiles->stitches[eidx], &elevation, entry->world_surface);
+                            hv = entry->sample(tu, tv, sea_m, h_scale, active_tiles->stitches[eidx], &elevation,
+                                               entry->world_surface);
                             if (elevation > sea_m) {
                                 below = false;
                                 break;
@@ -2829,7 +2850,7 @@ PackedInt32Array SimCore::step_trade_traffic(
                         } else {
                             hv = std::max(core::globe_height_m(*s.grid, s.elevation, fd), sea_m);
                         }
-                        if (1.0 + h_scale * hv > sea_r + 0.0000002) {
+                        if (1.0 + h_scale * hv > water_r + 0.0000002) {
                             below = false;
                             break;
                         }

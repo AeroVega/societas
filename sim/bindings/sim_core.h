@@ -570,6 +570,11 @@ private:
         bool has_known = false;
         bool all_interior = false;
         std::vector<float> height_m;
+        std::vector<float> surface_m, shore_km;  // TerrainTile's: empty where there is no lake
+        // The height as drawn at (u, v): the ground, or the water over it. `raw`: the ground's own
+        // height, always under the sea's level in a lake, as it is in the sea.
+        double sample(double u, double v, double sea_m, double scale, uint8_t stitch, double *raw = nullptr,
+                      bool float32_vertices = false) const;
     };
     struct ActiveTerrainTiles {
         uint64_t revision = 0;

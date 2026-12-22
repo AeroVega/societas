@@ -82,6 +82,7 @@ std::shared_ptr<Snapshot> build_snapshot(const Simulation &sim, uint64_t version
         s->texture_known_key = reuse->texture_known_key;
         s->texture_lake.swap(reuse->texture_lake);
         s->texture_lake_key = reuse->texture_lake_key;
+        s->lake_water = std::move(reuse->lake_water);
         s->terrain_mask = std::move(reuse->terrain_mask);
         s->terrain_tiles = std::move(reuse->terrain_tiles);
         s->terrain_grid_generation = reuse->terrain_grid_generation;
@@ -758,86 +759,47 @@ std::shared_ptr<Snapshot> build_snapshot(const Simulation &sim, uint64_t version
         if (lake_key == 0u) {
             s->texture_lake.clear();
             s->texture_lake_key = 0;
+            s->lake_water.reset();
         } else if (lake_key != s->texture_lake_key || s->texture_lake.size() != texels * 4) {
             if (prev && prev->texture_lake_key == lake_key && prev->texture_lake.size() == texels * 4) {
                 s->texture_lake = prev->texture_lake;
+                s->lake_water = prev->lake_water;
                 s->texture_lake_key = lake_key;
             } else {
                 const HexGrid &g = *s->grid;
-                const int n_cells = g.cell_count();
+                auto water = std::make_shared<LakeWater>(
+                    build_lake_water(g, sim.society_world().elevation(), drain, sim.params().radius_km));
                 s->texture_lake.assign(texels * 4, 0);
-                auto put_lake = [&](int c, float surf, float sal, float log_area, float pres) {
+                auto put_lake = [&](int c, float surf, double sal, double km2, float pres) {
                     uint16_t *p = &s->texture_lake[static_cast<size_t>(c) * 4];
                     p[0] = float_to_half(surf);
-                    p[1] = float_to_half(sal);
-                    p[2] = float_to_half(log_area);
+                    p[1] = float_to_half(static_cast<float>(sal));
+                    p[2] = float_to_half(static_cast<float>(std::log10(std::max(1.0, km2))));
                     p[3] = float_to_half(pres);
                 };
-                // Salt pans: the dry hollows that hold salt (the rule the land tools
-                // and the hardships use), each sized by its connected pan cells so
-                // the far view fades small ones as it fades small lakes.
-                const std::vector<float> &ground = sim.society_world().elevation();
-                const int n_drain = std::min(n_cells, drain.cells);
-                const double r2 = sim.params().radius_km * sim.params().radius_km;
-                std::vector<uint8_t> pan(static_cast<size_t>(n_cells), 0);
-                for (int c = 0; c < n_drain; ++c)
-                    pan[c] = drain.land[c] && !drain.lake[c] &&
-                             holds_salt(drain.filled_m[c] - ground[c], drain.rain_mm[c], drain.pet_mm[c]);
-                std::vector<float> pan_km2(static_cast<size_t>(n_cells), 0.0f);
-                {
-                    std::vector<uint8_t> seen(static_cast<size_t>(n_cells), 0);
-                    std::vector<int> stack, members;
-                    for (int c = 0; c < n_cells; ++c) {
-                        if (!pan[c] || seen[c]) continue;
-                        double km2 = 0.0;
-                        members.clear();
-                        stack.assign(1, c);
-                        seen[c] = 1;
-                        while (!stack.empty()) {
-                            const int at = stack.back();
-                            stack.pop_back();
-                            members.push_back(at);
-                            km2 += g.area(at) * r2;
-                            for (int e = g.neighbor_begin(at); e < g.neighbor_end(at); ++e) {
-                                const int k = g.neighbor(e);
-                                if (pan[k] && !seen[k]) {
-                                    seen[k] = 1;
-                                    stack.push_back(k);
-                                }
-                            }
-                        }
-                        for (const int m : members) pan_km2[m] = static_cast<float>(km2);
-                    }
-                }
-                for (int c = 0; c < n_drain && static_cast<size_t>(c) < texels; ++c) {
-                    if (drain.lake[c]) {
+                for (int c = 0; c < drain.cells && static_cast<size_t>(c) < texels; ++c) {
+                    if (water->kind[c] == LakeWater::kWater) {
                         const WaterBody *wb = drain.water_body_at(c);
-                        const float surf = wb ? static_cast<float>(wb->surface_m) : drain.filled_m[c];
-                        const float sal = wb ? static_cast<float>(wb->salinity) : 0.0f;
-                        const float la = static_cast<float>(std::log10(std::max(1.0, wb ? wb->area_km2 : 1000.0)));
-                        put_lake(c, surf, sal, la, 1.0f);
-                    } else if (pan[c]) {
-                        const float la = static_cast<float>(std::log10(std::max(1.0f, pan_km2[c])));
-                        put_lake(c, s->elevation[c], 1.0f, la, 0.25f);
+                        put_lake(c, water->level_m[c], wb->salinity, wb->area_km2, 1.0f);
+                    } else if (water->kind[c] == LakeWater::kPan) {
+                        put_lake(c, s->elevation[c], 1.0, water->pan_km2[c], 0.25f);
                     } else {
-                        // Carry an adjacent standing-water lake's flat surface level onto
-                        // dry bank/island cells (elev >= surface_m) so triangles crossing
-                        // the shore clip cleanly against the rising terrain slope.
-                        const float h = s->elevation[c];
-                        const WaterBody *best_wb = nullptr;
+                        // A dry bank carries its largest lake's values, so they hold steady
+                        // across the triangles where the shore runs.
+                        int best = -1;
                         for (int e = g.neighbor_begin(c); e < g.neighbor_end(c); ++e) {
                             const int k = g.neighbor(e);
-                            if (!drain.lake[k]) continue;
-                            const WaterBody *wb = drain.water_body_at(k);
-                            if (!wb || h < static_cast<float>(wb->surface_m)) continue;
-                            if (!best_wb || wb->area_km2 > best_wb->area_km2) best_wb = wb;
+                            if (water->kind[k] == LakeWater::kWater &&
+                                (best < 0 || drain.water_body_at(k)->area_km2 > drain.water_body_at(best)->area_km2))
+                                best = k;
                         }
-                        if (best_wb) {
-                            const float la = static_cast<float>(std::log10(std::max(1.0, best_wb->area_km2)));
-                            put_lake(c, static_cast<float>(best_wb->surface_m), static_cast<float>(best_wb->salinity), la, 0.0f);
+                        if (best >= 0) {
+                            const WaterBody *wb = drain.water_body_at(best);
+                            put_lake(c, water->level_m[best], wb->salinity, wb->area_km2, 0.0f);
                         }
                     }
                 }
+                s->lake_water = std::move(water);
                 s->texture_lake_key = lake_key;
             }
         }
@@ -846,6 +808,7 @@ std::shared_ptr<Snapshot> build_snapshot(const Simulation &sim, uint64_t version
         s->texture_known_key = 0;
         s->texture_lake.clear();
         s->texture_lake_key = 0;
+        s->lake_water.reset();
         s->terrain_tiles.reset();
         s->terrain_mask.reset();
     }

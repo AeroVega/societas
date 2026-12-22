@@ -271,11 +271,12 @@ struct Snapshot {
     //   Known (8 bits R8, Part 2 only): 0 = unknown land/sea, 64..255 = known inward ramp.
     std::vector<uint8_t> texture_known;
     uint64_t texture_known_key = 0;
-    //   Lake (16-bit half RGBAH, Part 2 only): equilibrium water surface (m),
+    //   Lake (16-bit half RGBAH, Part 2 only): the lake's drawn level (m, LakeWater),
     //     salinity (0..1), log10(area_km2), and presence (1 standing water,
-    //     0.25 dry salt pan, 0 dry bank carrying adjacent surface_m or none).
+    //     0.25 dry salt pan, 0 dry; a dry bank carries its lake's other values).
     std::vector<uint16_t> texture_lake;
     uint64_t texture_lake_key = 0;
+    std::shared_ptr<const LakeWater> lake_water;  // what the texture and the drawn ground are made from
     // The terrain streamed up close: every land cell and its margin of sea (build_terrain_mask), whatever
     // the people know. Built once for a planet's grid, so it is carried from snapshot to snapshot.
     std::shared_ptr<const std::vector<uint8_t>> terrain_mask;

@@ -44,8 +44,18 @@ const COVER_FAMILIES := ["grass", "reeds", "shrub", "flowers", "cactus", "deadwo
 const LANDSCAPE_FAMILIES := ["outcrop", "basalt", "arid_rock", "coast_rock", "scree", "bank_stones",
 	"grass", "reeds", "shrub", "flowers", "cactus", "deadwood"]
 
+# The plants made of leaf cards (assets/art/src/foliage.py, drawn by foliage.gdshader). They fill the
+# same boxes as the models of the same names, so both kinds stand in the same places.
+const FOLIAGE := ["tree_copse", "tree_conifer", "tree_broadleaf", "tree_palm", "tree_scrub", "tree_birch", "tree_willow",
+	"tree_cypress", "tree_baobab", "tree_kapok", "grass", "reeds", "shrub", "flowers"]
+
 static var _meshes := {}
 static var _loaded := false
+static var leaves_on := true   # Game turns them off with the rest of the painted land (--legacy-surface)
+
+
+static func leafy(family: String) -> bool:
+	return leaves_on and FOLIAGE.has(family)
 
 
 static func load_all() -> void:
@@ -53,7 +63,7 @@ static func load_all() -> void:
 		return
 	_loaded = true
 	for family in FAMILIES:
-		var path := "res://assets/art/%s/%s.glb" % [FAMILIES[family], family]
+		var path := "res://assets/art/%s/%s.glb" % ["foliage" if leafy(family) else FAMILIES[family], family]
 		if not ResourceLoader.exists(path):
 			if not LANDSCAPE_FAMILIES.has(family):   # the landscape families arrive from the art pipeline: absent ones are skipped
 				push_warning("scenery: no %s" % path)
@@ -143,6 +153,29 @@ static func material(main: Node, kind: int) -> ShaderMaterial:
 	m.shader = load("res://assets/shaders/scenery.gdshader")
 	m.set_shader_parameter("palette", _palette)
 	m.set_shader_parameter("kind", kind)
+	main.globe.add_surface_material(m)
+	_materials[key] = m
+	return m
+
+
+# The material a plant's family is drawn with: leaf cards, or the plain models' (kind 0 trees, 7 ground cover).
+static func plant_material(main: Node, family: String) -> ShaderMaterial:
+	var cover := COVER_FAMILIES.has(family)
+	if not leafy(family):
+		return material(main, 7 if cover else 0)
+	var palm := family == "tree_palm"
+	var key := "leafy cover" if cover else ("leafy palm" if palm else "leafy tree")
+	if _materials.has(key) and is_instance_valid(_materials[key]):
+		return _materials[key]
+	if _palette == null:
+		_palette = SceneryPalette.texture()
+	var m := ShaderMaterial.new()
+	m.shader = load("res://assets/shaders/foliage.gdshader")
+	m.set_shader_parameter("palette", _palette)
+	m.set_shader_parameter("leaves", load("res://assets/art/foliage/leaves.png"))
+	m.set_shader_parameter("far_trees", load("res://assets/art/foliage/far.png"))
+	m.set_shader_parameter("cover", cover)
+	m.set_shader_parameter("palm", palm)
 	main.globe.add_surface_material(m)
 	_materials[key] = m
 	return m

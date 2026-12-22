@@ -1,5 +1,5 @@
 # The land the species knows across the whole globe, streamed close up on a
-# cube-sphere quadtree (levels 3..6, extending to 16 with --world-surface) built by the core (SimCore.select_terrain_tiles /
+# cube-sphere quadtree (levels 3..6, extending to 16 unless --legacy-surface) built by the core (SimCore.select_terrain_tiles /
 # build_terrain_tile_arrays) with seeded detail that depends only on the place.
 # Terrain streams over all land and the sea beside it, known or not: the camera may come down
 # anywhere. What the people know decides only what stands on it (places, routes, voices, land

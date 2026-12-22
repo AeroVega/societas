@@ -540,12 +540,20 @@ func _check_landscape_assets() -> void:
 	if not missing.is_empty():
 		print("  note  landscape families not exported yet: ", ", ".join(PackedStringArray(missing)))
 	var scenery: GDScript = load("res://scripts/scenery_view.gd")
+	# Where the ground paints the far forest, it must have taken over before the last standing trees end.
+	for cls in [scenery.CLASS_TREE, scenery.CLASS_ROCK]:
+		var over: Vector2 = scenery.handoff(cls, 1.0)
+		_check(not scenery.painted_far() or over.y <= float(scenery.class_spec(cls, 1.0)["bands"][2]),
+			"the painted ground is complete (%.1f km) before the last cards end" % over.y)
+	# The plainer ground (--legacy-surface) leaves the horizon to the cards.
+	SceneryAssets.leaves_on = false
 	var far_tree: float = 0.0
 	var sp: Dictionary = scenery.class_spec(scenery.CLASS_TREE, 1.0)
 	far_tree = float(sp["bands"][2]) + float(sp["blend"][2])
 	_check(far_tree >= 1.5 * 200.0, "the tree cards reach 1.5 times Far-View's 200 km (%.0f km)" % far_tree)
 	var rock: Dictionary = scenery.class_spec(scenery.CLASS_ROCK, 1.0)
 	_check(float(rock["bands"][2]) + float(rock["blend"][2]) >= 1.5 * 207.0, "the rock cards reach 1.5 times Far-View's 207 km")
+	SceneryAssets.leaves_on = true
 	_check(scenery.class_of("tree_palm") == scenery.CLASS_TREE and scenery.class_of("bank_stones") == scenery.CLASS_BANK
 		and scenery.class_of("grass") == scenery.CLASS_COVER and scenery.class_of("scree") == scenery.CLASS_ROCK,
 		"every landscape family has its class")

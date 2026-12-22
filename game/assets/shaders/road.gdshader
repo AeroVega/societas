@@ -5,6 +5,8 @@
 shader_type spatial;
 render_mode cull_disabled, depth_draw_never, blend_mix;
 
+#include "res://assets/shaders/air.gdshaderinc"
+
 global uniform float u_zoom_blend;
 global uniform vec3 u_world_origin;
 
@@ -79,24 +81,36 @@ void fragment() {
 	track_alpha *= mix(0.62, 0.96, ruts);
 
 	// Dirt track palette: warm compacted earth with darker wheel ruts.
-	vec3 earth = mix(vec3(0.30, 0.20, 0.11), vec3(0.23, 0.15, 0.08), n_broad);
+	vec3 earth = mix(vec3(0.255, 0.172, 0.102), vec3(0.185, 0.122, 0.070), n_broad);
 	earth = mix(earth, vec3(0.19, 0.12, 0.06), ruts * 0.45);
 	earth += (n_fine - 0.5) * 0.035;
 
 	// Paved road / cobbled street: staggered stone courses with a soft earthy verge.
-	vec2 stone_uv = mpos * vec2(1.45, 1.85);
-	float row = floor(stone_uv.y);
-	vec2 cell_uv = vec2(stone_uv.x + mod(row, 2.0) * 0.5, stone_uv.y);
-	vec2 cell_id = floor(cell_uv);
-	vec2 f = fract(cell_uv);
-	float jitter_s = hash21(cell_id);
-	vec2 mortar = min(f, 1.0 - f);
-	float stone_mask = smoothstep(0.05, 0.16, min(mortar.x, mortar.y));
-	vec3 stone_col = mix(vec3(0.42, 0.39, 0.34), vec3(0.55, 0.51, 0.45), jitter_s);
+	// Field stones as they came to hand: no two of a shape, set close with earth between.
+	vec2 stone_uv = mpos * vec2(1.20, 1.45);
+	float first = 9.0;
+	float second = 9.0;
+	float jitter_s = 0.0;
+	for (int i = 0; i < 9; i++) {
+		vec2 c = floor(stone_uv) + vec2(float(i % 3), float(i / 3)) - 1.0;
+		float h = hash21(c + 0.5);
+		float far = length(stone_uv - c - 0.5 - 0.74 * (vec2(h, fract(h * 57.3)) - 0.5));
+		if (far < first) {
+			second = first;
+			first = far;
+			jitter_s = fract(h * 91.7);
+		} else if (far < second) {
+			second = far;
+		}
+	}
+	float px_m = max(length(dFdx(mpos)), length(dFdy(mpos)));
+	float stone_mask = mix(0.80, smoothstep(0.04, 0.20, second - first), 1.0 - smoothstep(0.30, 0.80, px_m));
+	vec3 stone_col = mix(vec3(0.205, 0.172, 0.135), vec3(0.455, 0.400, 0.325), jitter_s);
+	stone_col *= 1.12 - 0.40 * first;
 	stone_col *= 0.92 + 0.16 * n_fine;
 	// Subtle cart wear along the cobbles.
 	stone_col = mix(stone_col, stone_col * 0.80, ruts * 0.35);
-	vec3 mortar_col = vec3(0.29, 0.24, 0.18);
+	vec3 mortar_col = vec3(0.078, 0.060, 0.037);
 	vec3 cobbled = mix(mortar_col, stone_col, stone_mask);
 	// Soft stone-to-earth verge at the outer 22% of paved width.
 	float verge = smoothstep(0.68, 0.92, ax + edge_jitter * 0.5);
@@ -114,6 +128,7 @@ void fragment() {
 
 	ALBEDO = col * step(0.5, day_night);
 	EMISSION = col * (day_night < 0.5 ? vec3(1.0) : (vec3(0.20, 0.22, 0.26) * day + night_level * 0.35 * night));
+	EMISSION += air_moonlight(col, 1.0) * night;
 	ROUGHNESS = mix(0.95, 0.88, paved * stone_mask);
 	SPECULAR = mix(0.04, 0.10, paved * stone_mask);
 	METALLIC = 0.0;

@@ -36,7 +36,7 @@ The ground and its rocks and plants follow a decoration-only field, the [ground 
 
 - **Terrain**: `region.gdshader` is a thin wrapper around `region_body.gdshaderinc`; `planet_surface.gdshaderinc` colours and textures the ground by kind (soft grass patches and tufts, salt crust, sand ripples, strata, black volcanic shores, cool snow with ripples) and `river_water.gdshaderinc` adds turquoise water, bank foam and gravel banks. The globe draws the kinds too, one colour a vertex (`ground_far`), so the ground varies to the horizon; the patch draws them in full to its edge. Beyond the placed boulders, small lit stones (`far_stones`) stand on stony ground out to the horizon. Low's globe stays plain. On Low the region uses `region_plain.gdshader` (`PLAIN_GROUND`), which compiles the ground as it was before the kinds; `RegionView` swaps the shader on `Game.settings_changed`.
 - **Scenery**: `SceneryView` places rocks (`boulders`, `outcrop`, `basalt`, `arid_rock`, `coast_rock`, `scree`, `bank_stones`) and ground cover (`grass`, `flowers`, `shrub`, `reeds`, `cactus`, `deadwood`) by kind, biome, slope, height, shore, river banks and wetness. Rocks have `LOD0`, `LOD1` and `CARD`; cover and bank stones have `LOD0` and `LOD1` (ending at 28 and 86 km on Medium and High, 26 and 70 km on Low, each times the preset's `scenery_range`) and hand over to the ground's own tuft shading. On coarse tiles, trees and rocks cast shadows at `LOD0`. On fine tiles, High also draws shadows for `LOD0` trees on the continuous surface. Empty MultiMeshes are hidden (their custom AABB spans the planet, so culling never drops them). Tile scan, rebuild and upload are sliced across frames.
-- **Riverbank detail** on High with `--world-surface` keeps nearby trees at `LOD0` to about 360 m and fine ground cover to about 660 m. Short stands of reeds, cattails and willow scrub follow the tangent of the nearest river. Placement checks each root against the channel and fits the scrub by its core to let adjacent crowns overlap. The repeating `ways/arcade` mesh spans 14 m before stretching. Its level deck and rail line up at bay boundaries. The legacy view uses `ways/bridge`.
+- **Riverbank detail** on High keeps nearby trees at `LOD0` to about 320 m and fine ground cover to about 950 m. Short stands of reeds, cattails and willow scrub follow the tangent of the nearest river. Placement checks each root against the channel and fits the scrub by its core to let adjacent crowns overlap. The repeating `ways/arcade` mesh spans 14 m before stretching. Its level deck and rail line up at bay boundaries. The `--legacy-surface` view uses `ways/bridge`.
 - **Light**: near the land the sun is warmer, the shadow fill cooler and the grade richer, easing back to the orbit look with altitude; the directional shadow uses four cascades (two on Low) whose splits follow the camera's distance as it comes down to the land, blending continuously with no change of mode, with a tight depth range over the land so tree-sized casters show.
 - **Art**: the families are built by `game/assets/art/src/societas_art.py` (`build.py`, background Blender), with each `.blend` kept beside its `.glb`.
 
@@ -54,7 +54,7 @@ At the closest zoom (about 115 m from the target) a screen pixel covers 5 to 20 
 
 ### Close lighting and vegetation
 
-On High with `--world-surface`, `land_contact.gdshader` samples the camera depth buffer in metres. Short rays toward the sun and a local occlusion term shade the feet of buildings, trees and rocks. The pass fades out with distance and switches off on overlays. Only visible surfaces can cast these short shadows. The existing directional light still handles terrain shadows.
+On High, `land_contact.gdshader` samples the camera depth buffer in metres. Short rays toward the sun and a local occlusion term shade the feet of buildings, trees and rocks. The pass fades out with distance and switches off on overlays. Only visible surfaces can cast these short shadows. The existing directional light still handles terrain shadows.
 
 The same pass traces reflections in the opaque scene for smooth, upward-facing water. It fades at the screen edges and over distance. The sky and bank shading remain visible where the reflected surface is hidden or outside the camera. Close river water uses roughness 0.14 to select it in the normal and roughness buffer. Exposed gravel and snow retain the ground's roughness.
 
@@ -147,11 +147,11 @@ Configured in `game/scripts/main.gd` (`_setup_environment`, `_sync_lighting_and_
 | `DirectionalLight3D` (`SunLight`) | `light_energy = 2.05`, `light_color = Color(1.0, 0.965, 0.91)` (sky-tinted) | Grazing solar relief & terminator gradient |
 | `directional_shadow_mode` | `SHADOW_PARALLEL_4_SPLITS`, `blend_splits = true` | 4-split PSSM cascades across planetary & regional scales |
 | `directional_shadow_max_distance` | `lerpf(0.35, 5.5, u_zoom_blend)` | Concentrates shadow texels on ridges in close-up |
-| `project.godot` PCF shadows | `size = 4096`, `soft_shadow_filter_quality = 3` | Soft Medium PCF filtering |
+| PCF shadows | `size = 4096` in `project.godot`, 8192 on High (`shadow_atlas` in `graphics_quality.gd`), `soft_shadow_filter_quality = 3` | Soft Medium PCF filtering |
 | `Environment.tonemap_mode` | `TONE_MAPPER_ACES`, `exposure = 0.98`, `white = 6.0` | Filmic highlight roll-off without clipping snow/clouds |
 | `Environment.glow_*` | `enabled = true`, `blend = SCREEN`, `hdr_threshold = 1.22`, `intensity = 0.34`, `strength = 0.68`, `bloom = 0.06` | Subtle HDR bloom on sun, atmospheric rim, lava, and borders |
-| `Environment.ssao_*` | `enabled = true`, `radius = clamp(alt * 0.042, 0.0035, 0.055)`, `intensity = 1.35`, `power = 1.8`, `half_size = true` | Terrain valley & mountain crevice depth |
-| `Environment.ssil_*` | `enabled = true`, `radius = clamp(alt * 0.095, 0.008, 0.12)`, `intensity = 0.42`, `half_size = true` | Subtle indirect terrain bounce light |
+| `Environment.ssao_*` | `enabled = true`, `radius = min(min(alt, rig.dist) * 0.042, 0.055)`, `intensity = 1.35`, `power = 1.8`, `half_size = true` | Terrain valley & mountain crevice depth |
+| `Environment.ssil_*` | `enabled = true`, `radius = min(min(alt, rig.dist) * 0.095, 0.12)`, `intensity = 0.42`, `half_size = true` | Subtle indirect terrain bounce light |
 | `game/assets/shaders/atmosphere.gdshader` | Rayleigh Fresnel limb + sunset terminator scatter + Henyey-Greenstein Mie solar aureole | Horizon rim-light shell (`radius = 1.036`) |
 
 ## Pass 4 — Zero-Allocation C++ GDExtension Data Pipeline
@@ -166,3 +166,9 @@ Implemented in `sim/core/include/societas/sim/sim_runner.h`, `sim/core/src/sim/s
    - Steady-state ticks copy directly into `staging.ptrw()` (`std::memcpy`), update the persistent `Image` (`set_data`), and call `ImageTexture::update(image)` in place without allocating per-tick byte arrays, recreating GPU textures, or performing GPU readbacks.
 3. **Zero-Allocation Bulk `MultiMesh` Buffer Sync (`SimCore::sync_settlement_multimesh`)**:
    - Writes all settlement 3×4 transforms (deterministically rotated per cell and aligned to the radial normal), status RGBA colours, and `INSTANCE_CUSTOM` metadata (`20 floats/instance`) into a persistent `PackedFloat32Array` and uploads in one `MultiMesh::set_buffer()` call.
+
+## The look of the land
+
+The painted ground, leaf-card plants, volumetric air and orbit view are described in [sprints/showcase](sprints/showcase/README.md), with the pictures they aim at. They are the default; `--legacy-surface` turns them off.
+
+Lakes are drawn from `CUSTOM1.w`, each vertex's distance from the waterline in kilometres (above 0 in the water), by `lake_paint.gdshaderinc`. The level, shore and bed come from `sim/lake_water.h` ([Lakes and Inland Seas](sprints/lakes-and-inland-seas.md)).

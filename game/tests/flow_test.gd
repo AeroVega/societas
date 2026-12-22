@@ -1654,11 +1654,16 @@ func _check_far_view() -> void:
 		_check(view.scenery._mmi.size() == base_scenery_n and view.places._mmi.size() == base_places_n,
 			"preset %s keeps every scenery and places family" % GraphicsQuality.NAMES[q])
 		if q == 2:
-			# A Richer Landscape: the tree cards reach at least 1.5 times Far-View's 200 km edge on High.
-			_check(handoff.y >= 300.0, "High's forest handoff reaches 1.5x Far-View's (%.0f km)" % handoff.y)
+			# The painted ground carries the forest past the trees that stand, with no gap between the two
+			# (smoke_test.gd holds the plainer ground to its cards' 300 km).
+			var last_trees: float = SceneryView.class_spec(SceneryView.CLASS_TREE, GraphicsQuality.range_scale())["bands"][2]
+			_check(SceneryView.painted_far() and handoff.y <= last_trees, "the painted forest is complete (%.1f km) before High's last trees (%.1f km)" % [handoff.y, last_trees])
 			var cards: MultiMeshInstance3D = view.scenery._mmi.get("tree_conifer/mature/CARD")
 			_check(cards != null and not cards.cast_shadow, "the far tree cards cast no shadows")
-			var lod0: MultiMeshInstance3D = view.scenery._mmi.get("tree_conifer/mature/LOD0")
+			# The ones that stand round the camera are made as they are needed.
+			var near_key: String = view.scenery._ensure_fine_mmi("tree_conifer/mature/LOD0", 0)
+			view.scenery._apply_bands(true)
+			var lod0: MultiMeshInstance3D = view.scenery._fmmi.get(near_key)
 			_check(lod0 != null and lod0.cast_shadow == GeometryInstance3D.SHADOW_CASTING_SETTING_ON, "close trees cast sun shadows")
 		prev_far = handoff.y
 
@@ -1740,11 +1745,13 @@ func _unanchored(view: SocietyView) -> String:
 func _check_terrain_anchors(terrain: RegionView) -> void:
 	var probes := PackedVector3Array()
 	var raw := PackedFloat32Array()
+	var shore := PackedFloat32Array()
 	for i in terrain._tiles.size():
 		var arrays: Array = terrain._tile_entries[i].arrays
 		var anchor: Vector3 = terrain._tile_entries[i].anchor
 		var verts: PackedVector3Array = arrays[Mesh.ARRAY_VERTEX]
 		var data: PackedFloat32Array = arrays[Mesh.ARRAY_CUSTOM0]
+		var lake: PackedFloat32Array = arrays[Mesh.ARRAY_CUSTOM1]
 		var indices: PackedInt32Array = terrain._tiles[i].mesh.surface_get_arrays(0)[Mesh.ARRAY_INDEX]
 		for j in [0, indices.size() - 3]:
 			var a := indices[j]
@@ -1752,12 +1759,23 @@ func _check_terrain_anchors(terrain: RegionView) -> void:
 			var c := indices[j + 2]
 			probes.append(anchor + (verts[a] + verts[b] + verts[c]) / 3.0)
 			raw.append((data[4*a+3] + data[4*b+3] + data[4*c+3]) / 3.0)
+			shore.append((lake[4*a+3] + lake[4*b+3] + lake[4*c+3]) / 3.0)
 	var samples: Array = main.sim.land_samples(terrain.center, terrain.radius_km, probes, RegionView.EXAGGERATION)
 	var aligned: bool = not probes.is_empty() and samples[0].size() == probes.size() and samples[1].size() == probes.size()
+	var sea: float = float(main.state.params.ocean_level_m)
+	var in_lakes := 0
 	for i in probes.size():
 		# Allow for the probe's own sum in float32 planet space.
-		aligned = aligned and probes[i].distance_to(samples[0][i]) < 0.0000005 and absf(raw[i] - samples[1][i]) < 0.25
-	_check(aligned, "asset anchors and shoreline elevations follow the streamed triangles")
+		aligned = aligned and probes[i].distance_to(samples[0][i]) < 0.0000005
+		# Under a lake (kilometres from the waterline above 0) the ground must read as below the
+		# sea's level, which keeps buildings and scenery out of the water; land reads as it is.
+		if shore[i] > 0.0:
+			in_lakes += 1
+			aligned = aligned and samples[1][i] < sea
+		else:
+			aligned = aligned and absf(raw[i] - samples[1][i]) < 0.25
+	_check(aligned, "asset anchors and shoreline elevations follow the streamed triangles (%d of %d in lakes)" % [
+		in_lakes, probes.size()])
 	# A point on a streamed vertex is on the ground as drawn, and the drawn ground is the model's: tiles
 	# hold their vertices about an anchor, so float32 doesn't round them to the 0.4 m of planet space.
 	# SimCore.ground_gaps measures both in doubles.

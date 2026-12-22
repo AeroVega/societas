@@ -15,6 +15,8 @@ var rig: CameraRig
 var _view_sent_ms := -100000
 var sun_light: DirectionalLight3D
 var _land_contact: MeshInstance3D
+var sky_life: SkyLife            # birds by day, fireflies after dark
+var air: AirView                  # the sky, clouds, haze and weather close to the land
 var world_env: WorldEnvironment
 var ui: Control
 var state: Dictionary = {}
@@ -37,6 +39,8 @@ const SUN_COLOUR_FAR := Color(1.0, 0.965, 0.91)
 const SUN_COLOUR_NEAR := Color(1.0, 0.905, 0.76)
 const AMBIENT_FAR := Color(0.11, 0.17, 0.30)
 const AMBIENT_NEAR := Color(0.12, 0.20, 0.36)
+const AMBIENT_AIR := Color(0.50, 0.56, 0.62)
+const SPACE := Color(0.008, 0.012, 0.024)
 const CORE_RAISE := 0
 const CORE_LOWER := 1
 const CORE_SMOOTH := 2
@@ -229,6 +233,9 @@ func _ready() -> void:
 	moon_view = load("res://scripts/moon_view.gd").new()
 	moon_view.name = "MoonView"
 	world_root.add_child(moon_view)
+	sky_life = SkyLife.new()
+	sky_life.setup(self)
+	world_root.add_child(sky_life)
 	event_view = load("res://scripts/event_view.gd").new()
 	event_view.name = "EventView"
 	world_root.add_child(event_view)
@@ -334,7 +341,7 @@ func _exit_tree() -> void:
 func _setup_environment() -> void:
 	var env := Environment.new()
 	env.background_mode = Environment.BG_COLOR
-	env.background_color = Color(0.008, 0.012, 0.024)
+	env.background_color = SPACE
 	# Subtle deep-space / sky ambient fill so dark valleys and night silhouettes stay legible.
 	env.ambient_light_source = Environment.AMBIENT_SOURCE_COLOR
 	env.ambient_light_color = Color(0.11, 0.17, 0.30)
@@ -414,6 +421,9 @@ func _setup_environment() -> void:
 		_land_contact.visible = false
 		add_child(_land_contact)
 	GraphicsQuality.apply(get_viewport(), env, sun_light)
+	air = AirView.new()
+	air.setup(self)
+	add_child(air)
 
 	_add_starfield()
 
@@ -1968,8 +1978,13 @@ func _sync_lighting_and_globals(sun: Vector3, day_night: float) -> void:
 	RenderingServer.global_shader_parameter_set("u_planet_time", 0.0 if Game.settings.reduce_motion else flow_time)
 	if globe:
 		globe.set_horizon_altitude(altitude)
+	if air:
+		air.update(sun, day_night, altitude)
+		if sky_life:
+			sky_life.update(sun)
 
-	var near_land := (1.0 - zoom_blend) if (globe.overlay == 0 and day_night > 0.5) else 0.0
+	# The painted look lights the land for a low camera only: a continent seen from high up takes the orbit's light.
+	var near_land := (1.0 - (smoothstep(0.02, 0.16, altitude) if Game.world_surface else zoom_blend)) if (globe.overlay == 0 and day_night > 0.5) else 0.0
 	if globe:
 		globe.set_shadow_altitude(altitude)
 	if society_view:
@@ -1999,7 +2014,7 @@ func _sync_lighting_and_globals(sun: Vector3, day_night: float) -> void:
 			# of about 10 to 40 m at the close view, instead of about 90 m).
 			var land := 1.0 - smoothstep(0.10, 0.35, altitude)
 			if land > 0.0:
-				shadow_dist = lerpf(shadow_dist, clampf(rig.dist * 2.8, 0.00009, 0.35), land)
+				shadow_dist = lerpf(shadow_dist, clampf(rig.dist * 2.8, 0.00002, 0.35), land)
 			sun_light.directional_shadow_max_distance = shadow_dist
 			for m in SceneryAssets.all_materials():
 				(m as ShaderMaterial).set_shader_parameter("shadow_max_dist", shadow_dist * 1.15)
@@ -2013,14 +2028,16 @@ func _sync_lighting_and_globals(sun: Vector3, day_night: float) -> void:
 			if sun_light.directional_shadow_blend_splits != want_blend:
 				sun_light.directional_shadow_blend_splits = want_blend
 			var two := want_mode == DirectionalLight3D.SHADOW_PARALLEL_2_SPLITS
-			sun_light.directional_shadow_split_1 = lerpf(0.08, 0.34 if two else 0.12, land)
-			sun_light.directional_shadow_split_2 = lerpf(0.22, 0.3, land)
-			sun_light.directional_shadow_split_3 = lerpf(0.50, 0.6, land)
+			sun_light.directional_shadow_split_1 = lerpf(0.08, 0.34 if two else 0.30, land)   # nothing stands nearer than the ground looked at
+			sun_light.directional_shadow_split_2 = lerpf(0.22, 0.44, land)
+			sun_light.directional_shadow_split_3 = lerpf(0.50, 0.66, land)
+			sun_light.shadow_blur = lerpf(2.0, 0.5, land)
 			# The default pancake (20 radii) makes the depth range, and so the bias, many times the height
 			# of a tree: no tree or rock shadow survived. Over the land the range follows the cascades.
 			sun_light.directional_shadow_pancake_size = lerpf(20.0, minf(0.01, rig.dist * 1.5), land)
-			sun_light.shadow_bias = lerpf(lerpf(0.014, 0.018, zoom_blend), 0.009, land)
-			sun_light.shadow_normal_bias = lerpf(1.6, 0.32, land)
+			sun_light.shadow_bias = lerpf(lerpf(0.014, 0.018, zoom_blend), lerpf(0.003, 0.009, smoothstep(2.5e-5, 8e-5, rig.dist)), land)
+			# Close to, a hut's long evening shadow; from higher, no rings of the ground's shade on itself.
+			sun_light.shadow_normal_bias = lerpf(1.6, lerpf(0.6, 2.0, smoothstep(2.5e-5, 8e-5, rig.dist)), land)
 			sun_light.shadow_opacity = lerpf(1.0, 0.68, land) * orbit_shadow_fade
 			var sky_light: Vector3 = state.get("sky", {}).get("light", Vector3.ONE)
 			var peak := maxf(maxf(sky_light.x, sky_light.y), maxf(sky_light.z, 0.01))
@@ -2032,6 +2049,12 @@ func _sync_lighting_and_globals(sun: Vector3, day_night: float) -> void:
 				lerpf(1.0, sky_light.y / peak, 0.45),
 				lerpf(1.0, sky_light.z / peak, 0.45)
 			)
+			if air and air.visible:
+				# A low sun shines gold through the air (air_sun in air.gdshaderinc), and its shadows are deep.
+				var low := (1.0 - smoothstep(0.08, 0.62, rig.target.dot(sun))) * air.mix_on
+				sun_light.light_color *= Color(1.0, 1.0, 1.0).lerp(Color(1.03, 0.87, 0.66), low)
+				sun_light.light_energy *= lerpf(1.0, 2.0, low) * lerpf(1.0, 0.30, air.mood.y)   # under a storm the light comes from all round
+				sun_light.shadow_opacity = lerpf(sun_light.shadow_opacity, 0.90, air.mix_on)
 	if world_env and world_env.environment:
 		var env := world_env.environment
 		var want_ssao := bool(GraphicsQuality.value("ssao")) and altitude < 0.055
@@ -2040,14 +2063,30 @@ func _sync_lighting_and_globals(sun: Vector3, day_night: float) -> void:
 		var want_ssil := bool(GraphicsQuality.value("ssil")) and altitude < 0.024
 		if env.ssil_enabled != want_ssil:
 			env.ssil_enabled = want_ssil
-		env.ssao_radius = clampf(altitude * 0.042, 0.0035, 0.055)
-		env.ssil_radius = clampf(altitude * 0.095, 0.008, 0.12)
+		# A share of the view at every zoom: a doorway's shade close to, a valley's from afar.
+		var reach := minf(altitude, rig.dist)
+		env.ssao_radius = minf(reach * 0.042, 0.055)
+		env.ssil_radius = minf(reach * 0.095, 0.12)
 		env.ambient_light_energy = lerpf(0.24, 0.36, near_land) if (globe.overlay == 0 and day_night > 0.5) else 0.0
 		env.tonemap_exposure = lerpf(0.98, 1.08, near_land)
 		env.adjustment_brightness = lerpf(1.02, 1.04, near_land)
 		env.ambient_light_color = AMBIENT_FAR.lerp(AMBIENT_NEAR, near_land)
 		env.adjustment_saturation = lerpf(1.07, 1.17, near_land)
+		env.background_color = SPACE
+		if air and air.visible:
+			# The whole sky lights the shade, not only the blue of it: greens stay green out of the sun.
+			env.ambient_light_color = env.ambient_light_color.lerp(AMBIENT_AIR, air.mix_on)
+			env.ambient_light_energy = lerpf(env.ambient_light_energy, 0.62 * lerpf(0.90, 1.0, smoothstep(0.05, 0.40, rig.target.dot(sun))) + 0.85 * air.mood.y, air.mix_on)
+			# Where a pixel is part land, part sky, the space behind the sky would show as a black speck.
+			env.background_color = SPACE.lerp(Color(0.20, 0.27, 0.37), air.mix_on * smoothstep(-0.1, 0.12, rig.target.dot(sun)))
+			env.adjustment_saturation = lerpf(env.adjustment_saturation, 0.88, air.mix_on)
 		env.adjustment_contrast = lerpf(1.05, 1.09, near_land)
+		if air and air.visible:
+			# Deep shade and a held-back exposure: the light is what stands out.
+			# After dark the eye opens again.
+			var up_yet := smoothstep(-0.14, 0.06, rig.target.dot(sun))
+			env.adjustment_contrast = lerpf(env.adjustment_contrast, lerpf(1.06, 1.10, up_yet), air.mix_on)
+			env.tonemap_exposure = lerpf(env.tonemap_exposure, lerpf(1.55, 0.90, up_yet), air.mix_on)
 
 
 func _update_cursor() -> void:

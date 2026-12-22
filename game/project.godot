@@ -69,3 +69,27 @@ u_surface_detail={
 "type": "float",
 "value": 1.0
 }
+u_air_e={
+"type": "vec3",
+"value": Vector3(1, 0, 0)
+}
+u_air_n={
+"type": "vec3",
+"value": Vector3(0, 0, -1)
+}
+u_air_at={
+"type": "vec3",
+"value": Vector3(0, 0, 0)
+}
+u_air_mood={
+"type": "vec4",
+"value": Vector4(0.4, 0, 0, 0.2)
+}
+u_air_on={
+"type": "float",
+"value": 0.0
+}
+u_air_map={
+"type": "sampler2D",
+"value": "res://assets/art/sky/cloud_map.png"
+}

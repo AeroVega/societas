@@ -5,6 +5,7 @@
 #include <vector>
 
 #include "societas/grid/hex_grid.h"
+#include "societas/sim/lake_water.h"
 #include "societas/util/vec3.h"
 
 namespace societas {
@@ -30,6 +31,9 @@ constexpr int kTileMaxLevel = 6;              // 64x64 tiles per cube face (~156
 constexpr int kKnownFadeRings = 4;            // inward hex rings over which known terrain meets globe relief
 constexpr int kTerrainMarginRings = 3;        // hex rings of sea round the land that are streamed as terrain too
 }  // namespace region
+
+// The noise all the drawn land's detail comes from, one for each planet.
+GradientNoise terrain_noise(uint64_t seed);
 
 // The three fine cells around a direction and their barycentric weights over
 // the smooth globe's triangle (cell centres joined), the same interpolation
@@ -147,7 +151,12 @@ struct TerrainTile {
     TerrainTileKey key;
     int side = 0;
     std::vector<Vec3> dirs;       // side * side unit directions (core frame)
-    std::vector<float> height_m;  // terrain height with detail (sea floor included)
+    std::vector<float> height_m;  // terrain height with detail (sea floor and lake beds included)
+    // Where a lake or a salt pan is in reach (else empty): the height as drawn, water standing in the
+    // lakes, and the distance from the waterline in km (above 0 in the water; a pan's share is packed
+    // below kDryShoreKm, see lake_edge_value).
+    std::vector<float> surface_m;
+    std::vector<float> shore_km;
     std::vector<Vec3> normals;    // displaced surface normals at `exaggeration` (core frame)
     std::vector<int32_t> cells;   // three fine cells per vertex
     std::vector<float> weights;   // their barycentric weights
@@ -169,12 +178,20 @@ using ChannelQuery = std::function<ChannelSample(const Vec3 &)>;
 TerrainTile build_terrain_tile(const HexGrid &grid, const std::vector<float> &elevation,
                                const std::vector<uint8_t> &known_mask, uint64_t seed,
                                double planet_radius_km, double sea_m, double exaggeration,
-                               const TerrainTileKey &key, int side, const ChannelQuery &channel = {});
+                               const TerrainTileKey &key, int side, const ChannelQuery &channel = {},
+                               const LakeWater *water = nullptr);
+
+// One number a vertex carries for the shaders: km from the lake's waterline (within
+// +-kDryShoreKm), or below -kDryShoreKm the share of dry salt pan.
+constexpr double kDryShoreKm = 14.0;
+float lake_edge_value(const LakeShore &shore);
 
 // Raw elevation on the finest unstitched mesh without requiring a resident tile (odd side >= 3).
+// In a lake it is under `sea_m`, as in the sea: nothing can stand there.
 double terrain_elevation_m(const HexGrid &grid, const std::vector<float> &elevation,
                            const std::vector<uint8_t> &mask, uint64_t seed, double radius_km,
-                           double sea_m, double exaggeration, const Vec3 &dir, int side);
+                           double sea_m, double exaggeration, const Vec3 &dir, int side,
+                           const LakeWater *water = nullptr);
 
 // Exact two-triangle height lookup matching the rendered tile mesh at cube-face coordinates (u, v).
 // With float32_vertices (and a nonzero scale), the triangle's corners are first rounded as
