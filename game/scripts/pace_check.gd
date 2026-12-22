@@ -7,7 +7,29 @@
 # distance from the ground (otherwise the save's own view), and each line shows how far the screen
 # reaches: the land that far from the view is simulated in full (sim/aggregates.h).
 # Nothing is written to the player's settings or saves.
-extends "res://scripts/land_shots.gd"
+extends RefCounted
+
+var main: Node
+var tree: SceneTree
+
+
+func load_save(path: String) -> bool:
+	if not FileAccess.file_exists(path):
+		push_error("pace_check: missing save %s" % path)
+		return false
+	main.sim.load_bytes(FileAccess.get_file_as_bytes(path))
+	main.set_paused(true)
+	main._forget_planet()
+	while main.state.get("busy", true) or main.state.get("planet_serial", -1) != main.sim.planet_requested():
+		await tree.process_frame
+	if not main.state.get("locked", false):
+		push_error("pace_check: save %s did not load a locked Part 2 world" % path)
+		return false
+	return true
+
+
+func _year() -> int:
+	return int(floor(float(main.state.get("era_years", 0.0)))) + 1
 
 
 func run_pace(main_node: Node, seconds: float, save_path: String, speed: int, zoom := -1.0, home := false) -> void:

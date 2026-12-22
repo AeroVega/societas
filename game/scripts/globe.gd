@@ -1019,7 +1019,7 @@ func set_exaggeration(x: float) -> void:
 
 # Close to the ground (0 to 1): the clouds thin and gain fine detail.
 func set_near(amount: float) -> void:
-	_cloud_material.set_shader_parameter("near_thin", lerpf(0.82 if Game.world_surface else 1.0, 0.15, amount))  # sprint 10: thinner, so the land reads
+	_cloud_material.set_shader_parameter("near_thin", lerpf(0.82, 0.15, amount))  # sprint 10: thinner, so the land reads
 	# Sprint 12: the close-up detail noise is the clouds' costliest; the graphics preset scales it.
 	_cloud_material.set_shader_parameter("near_detail", amount * float(GraphicsQuality.value("cloud_detail")))
 

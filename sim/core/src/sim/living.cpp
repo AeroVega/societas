@@ -208,10 +208,7 @@ void State::save(ByteWriter &w, const std::vector<Group> &groups) const {
     }
 }
 
-bool State::load(ByteReader &r, int cells, std::vector<Group> &groups, uint32_t version) {
-    // Version 36 had eight kinds: garden plants were kind 7, and there were no fibres.
-    const bool v36 = version < 37;
-    auto kind_of = [&](int32_t k) { return v36 && k == 7 ? kGardenPlants : k; };
+bool State::load(ByteReader &r, int cells, std::vector<Group> &groups) {
     uint8_t p = 0;
     uint32_t n = 0;
     if (!r.get(p) || p > 1 || !r.get(n) || n > kKinds * kMaxHearths + kMaxSpreads) return false;
@@ -220,7 +217,7 @@ bool State::load(ByteReader &r, int cells, std::vector<Group> &groups, uint32_t 
     for (size_t i = 0; i < ranges.size(); ++i) {
         Range &x = ranges[i];
         uint8_t told = 0;
-        if (!r.get(x.kind) || x.kind < 0 || x.kind >= (v36 ? 7 : kWildKinds) || !r.get(x.cell) || x.cell < 0 || x.cell >= cells ||
+        if (!r.get(x.kind) || x.kind < 0 || x.kind >= kWildKinds || !r.get(x.cell) || x.cell < 0 || x.cell >= cells ||
             !r.get(x.radius_km) || !std::isfinite(x.radius_km) || x.radius_km <= 0.0f || x.radius_km > 5000.0f || !r.get(x.years) ||
             !std::isfinite(x.years) || !r.get(x.from) || x.from >= static_cast<int32_t>(i) || x.from < -1 || !r.get(x.record) ||
             !r.get(x.living_before) || x.living_before < 0 || !r.get(told) || told > 1)
@@ -230,71 +227,42 @@ bool State::load(ByteReader &r, int cells, std::vector<Group> &groups, uint32_t 
     if (!r.get(n) || n > kKinds) return false;
     firsts.assign(n, FirstTame{});
     for (FirstTame &f : firsts) {
-        if (!r.get(f.kind) || f.kind < 0 || f.kind >= (v36 ? 8 : kKinds) || !r.get(f.cell) || f.cell < 0 || f.cell >= cells ||
+        if (!r.get(f.kind) || f.kind < 0 || f.kind >= kKinds || !r.get(f.cell) || f.cell < 0 || f.cell >= cells ||
             !r.get(f.group) || !r.get(f.people) || !r.get(f.years) || !std::isfinite(f.years))
             return false;
-        f.kind = kind_of(f.kind);
     }
-    sicknesses.clear();
-    if (!v36) {
-        if (!r.get(n) || n > kKinds) return false;
-        sicknesses.assign(n, FirstSick{});
-        for (FirstSick &f : sicknesses)
-            if (!r.get(f.kind) || !is_animal(f.kind) || !r.get(f.cell) || f.cell < 0 || f.cell >= cells || !r.get(f.group) ||
-                !r.get(f.people) || !r.get(f.years) || !std::isfinite(f.years) || !r.get(f.dead) || !std::isfinite(f.dead) || f.dead < 0.0)
-                return false;
-    }
-    breds.clear();
-    if (version >= 38) {
-        if (!r.get(n) || n > 2 * kKinds) return false;
-        breds.assign(n, FirstBred{});
-        for (FirstBred &f : breds) {
-            uint8_t colder = 0;
-            if (!r.get(f.kind) || f.kind < 0 || f.kind >= kKinds || !r.get(f.cell) || f.cell < 0 || f.cell >= cells || !r.get(f.group) ||
-                !r.get(f.people) || !r.get(f.years) || !std::isfinite(f.years) || !r.get(colder) || colder > 1)
-                return false;
-            f.colder = colder != 0;
-        }
+    if (!r.get(n) || n > kKinds) return false;
+    sicknesses.assign(n, FirstSick{});
+    for (FirstSick &f : sicknesses)
+        if (!r.get(f.kind) || !is_animal(f.kind) || !r.get(f.cell) || f.cell < 0 || f.cell >= cells || !r.get(f.group) ||
+            !r.get(f.people) || !r.get(f.years) || !std::isfinite(f.years) || !r.get(f.dead) || !std::isfinite(f.dead) || f.dead < 0.0)
+            return false;
+    if (!r.get(n) || n > 2 * kKinds) return false;
+    breds.assign(n, FirstBred{});
+    for (FirstBred &f : breds) {
+        uint8_t colder = 0;
+        if (!r.get(f.kind) || f.kind < 0 || f.kind >= kKinds || !r.get(f.cell) || f.cell < 0 || f.cell >= cells || !r.get(f.group) ||
+            !r.get(f.people) || !r.get(f.years) || !std::isfinite(f.years) || !r.get(colder) || colder > 1)
+            return false;
+        f.colder = colder != 0;
     }
     if (!r.get(n) || n != groups.size()) return false;
     for (Group &g : groups) {
         g.adapt.fill(0);
-        if (v36) {
-            uint8_t t = 0;
-            if (!r.get(t)) return false;
-            g.tamed = static_cast<Bits>((t & 0x7F) | ((t & 0x80) ? bit(kGardenPlants) : 0));
-            g.ills = 0;
-        } else if (!r.get(g.tamed) || (g.tamed & ~kAll) || !r.get(g.ills) || (g.ills & ~kAnimals)) {
-            return false;
-        }
-        g.among.fill(0);
-        g.ill_ago.fill(0);  // before version 39: each sickness they came through still goes round among them
-        if (version >= 39) {
-            for (uint8_t &v : g.among)
-                if (!r.get(v)) return false;
-            for (uint8_t &v : g.ill_ago)
-                if (!r.get(v)) return false;
-        }
-        if (version >= 38) {
-            uint16_t bred = 0;
-            if (!r.get(bred) || (bred & ~kAll)) return false;
-            for (int k = 0; k < kKinds; ++k) {
-                if (!((bred >> k) & 1u)) continue;
-                int16_t a = 0;
-                if (!r.get(a) || std::abs(static_cast<int>(a)) > static_cast<int>(kAdaptMax * kAdaptUnits)) return false;
-                g.adapt[static_cast<size_t>(k)] = a;
-            }
+        if (!r.get(g.tamed) || (g.tamed & ~kAll) || !r.get(g.ills) || (g.ills & ~kAnimals)) return false;
+        for (uint8_t &v : g.among)
+            if (!r.get(v)) return false;
+        for (uint8_t &v : g.ill_ago)
+            if (!r.get(v)) return false;
+        uint16_t bred = 0;
+        if (!r.get(bred) || (bred & ~kAll)) return false;
+        for (int k = 0; k < kKinds; ++k) {
+            if (!((bred >> k) & 1u)) continue;
+            int16_t a = 0;
+            if (!r.get(a) || std::abs(static_cast<int>(a)) > static_cast<int>(kAdaptMax * kAdaptUnits)) return false;
+            g.adapt[static_cast<size_t>(k)] = a;
         }
     }
-    if (version < 39) {
-        // Exposure as it was judged before: a place whose people keep a herd anywhere has lived with it.
-        std::unordered_map<int32_t, Bits> kept;
-        for (const Group &g : groups) kept[g.people] |= g.tamed & kAnimals;
-        for (Group &g : groups)
-            for (int k = kFirstAnimal; k <= kColdHerd; ++k)
-                if ((kept[g.people] >> k) & 1u) g.among[herd_slot(k)] = static_cast<uint8_t>(kAgoNever);
-    }
-    fibres_missing = v36 && placed;
     wild.clear();
     wild_ranges = static_cast<size_t>(-1);
     return true;
@@ -423,13 +391,6 @@ void sync_living(Society &s, SocietyWorld &world, double now) {
     State &st = s.living;
     const bool fresh = !st.placed && !s.groups.empty();
     if (fresh) place_ranges(st, world, now, world.grid().cell_at(world.home()));
-    // A game saved before the fibre plants: their native areas, as a new game would have them.
-    if (st.fibres_missing) {
-        st.fibres_missing = false;
-        const std::vector<int32_t> land = land_cells(world);
-        for (const int k : {kCoolFibre, kHotFibre}) place_hearths(st, world, now, k, {}, land);
-        st.wild_ranges = static_cast<size_t>(-1);
-    }
     const int n = world.grid().cell_count();
     if (st.wild.size() != static_cast<size_t>(n) || st.wild_generation != world.generation() || st.wild_ranges != st.ranges.size() ||
         st.wild_edits != s.play.edits.size()) {

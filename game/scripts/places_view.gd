@@ -126,7 +126,7 @@ const HEARTH := 16384             # the opening's hearths (kind 6 only); its own
 const WALK := 8192                 # the opening's provisioning trips (kind 6 only)
 const CAMP_STORE := 6.2 * PLAN_PER_M
 
-enum Home { LEGACY, BAND, CAMP, VILLAGE }
+enum Home { BAND = 1, CAMP = 2, VILLAGE = 3 }
 enum Provision { NONE, GATHERED, FISHED, HERDED, STORED, RECOVERED }
 const GOOD_IMPORT_KEYS := {3: "cargo/salt_import", 4: "cargo/timber_import", 5: "cargo/fiber_import"}
 const GOOD_LOCAL_KEYS := {0: "cargo/grain_local", 2: "cargo/fish_local", 4: "cargo/timber_local"}
@@ -554,7 +554,7 @@ static func home_variant(vkey: String, craft: int, home_tier: int, biome: int, o
 # wait for it. Read from the practices in use, the life way, the home and the settlement level, all
 # in the village's layout signature (SimCore::places_diff), so a change of era lays it out again.
 static func era_of(g: Dictionary) -> int:
-	var home: int = g.get("home", Home.LEGACY)
+	var home: int = g.get("home", Home.VILLAGE)
 	if home == Home.BAND or home == Home.CAMP or int(g.get("way", 0)) == 0:
 		return 0
 	var used := int(g.get("practices", 0))
@@ -594,7 +594,7 @@ static func era_home(vkey: String, era: int, styles: Array, way: int, r_people: 
 # serves]: a band its work ground; a camp that too and its food store; a village its work and food,
 # and as it grows and organizes, its faith, council, trade, care, stronghold and gathering place.
 static func signature_purposes(g: Dictionary, era: int) -> Array:
-	var home: int = g.get("home", Home.LEGACY)
+	var home: int = g.get("home", Home.VILLAGE)
 	var way := clampi(int(g.get("way", 0)), 0, 2)
 	var level := clampi(int(g.get("level", 2)), 0, 5)
 	var used := int(g.get("practices", 0))
@@ -1347,19 +1347,18 @@ func _village(items: Array, chunk: Dictionary, g: Dictionary, c: Vector3, h_here
 	if shore != Vector3.ZERO:
 		var waterward := shore - c
 		rot = atan2(waterward.dot(f[1]), waterward.dot(f[2])) + PI * 0.5
-	var home: int = g.get("home", Home.LEGACY)
+	var home: int = g.get("home", Home.VILLAGE)
 	var pid := int(g.get("people", -1))   # whose look the buildings take (people_look.gd)
 	var craft := craft_tier(g)
 	var people_wall: int = _ctx.look.wall_kind(pid)       # the people's building material
 	# The village builds in stone for want of timber, or because its masons dress it (masonry).
 	var short_of_timber := int(g.get("stone", 0)) != 0 or (int(g.get("practices", 0)) & (1 << MASONRY)) != 0
 	# Before the first village: a band's or camp's fire is what makes a place lived in.
-	var flags := FOOD | (INHABITED if home == Home.LEGACY or g.get("hearth", false) else 0)
+	var flags := FOOD | (INHABITED if g.get("hearth", false) else 0)
 	# Built From Every Age: the age its works show, and the traditions its land calls for.
 	var era := era_of(g)
 	var styles := StructureCatalogue.styles_for(biome, h_here)
-	if home != Home.LEGACY:
-		_early(items, chunk, g, c, f, unit, biome, rot)
+	_early(items, chunk, g, c, f, unit, biome, rot)
 	if home == Home.BAND or home == Home.CAMP:
 		# Bands and camps keep their camp art (no square, boardwalk, lanterns or yard) and set up their work ground.
 		_signatures(items, chunk, g, c, f, unit, biome, rot, CAMP_SIGNATURE_R, era, styles, flags)
@@ -1372,7 +1371,7 @@ func _village(items: Array, chunk: Dictionary, g: Dictionary, c: Vector3, h_here
 	# Knowledge travels: a chief's seat has the great hall where the village hall would stand (the
 	# same 13 x 8 m footprint), and the square, market and storehouse are spaced as for a hall.
 	var seat: bool = g.get("seat", false)
-	var has_hall := seat or ((level >= 2 or pop >= 400.0) and (home == Home.LEGACY or level >= 3))
+	var has_hall := seat or ((level >= 2 or pop >= 400.0) and level >= 3)
 	if seat:
 		items.append([chunk, _styled(_item("civic/mud_palace" if level >= 4 and int(g.get("practices", 0)) & (1 << MASONRY) else "seats/chief_hall", c, f, 0.0, 0.0, unit * 1.0, rot, cell, biome, id, INHABITED), pid)])
 	elif has_hall:
@@ -1530,7 +1529,7 @@ func _village(items: Array, chunk: Dictionary, g: Dictionary, c: Vector3, h_here
 	# Pens where they herd (and one at a farming village of some size), each with the village's herd
 	# in it: most of a village's pens keep its main herd (Living Resources: the kind it lives by),
 	# the rest another kind it holds, or another of its land's animals of the same kind.
-	var n_pens: int = [1, 2, 3, 4][lv3] if way == 2 else (1 if home == Home.LEGACY and way == 1 and level >= 2 else 0)
+	var n_pens: int = [1, 2, 3, 4][lv3] if way == 2 else 0
 	var herd := int(g.get("herd", -2))
 	var others: Array[int] = []
 	for kind in [4, 5, 6]:
@@ -1549,7 +1548,7 @@ func _village(items: Array, chunk: Dictionary, g: Dictionary, c: Vector3, h_here
 			pkey = odd_pen(local_pen(way, biome, h_here, hr, kind), _ctx.otherworld, biome, _hash(id, k + 499), _hash(id, k + 503))
 		items.append([chunk, _item(pkey, c, f, cos(a) * r, sin(a) * r, unit, a, cell, biome, id + 7 * k, 0)])
 	if way == 1:
-		if level >= 2 and (home == Home.LEGACY or level >= 3) and not (int(g.get("practices", 0)) & (1 << PALISADES)):
+		if level >= 3 and not (int(g.get("practices", 0)) & (1 << PALISADES)):
 			var ga := rot + PI * 1.5
 			items.append([chunk, _item("walls/gate_wall", c, f, cos(ga) * (ring + 1.2), sin(ga) * (ring + 1.2), unit, ga + PI * 0.5, cell, biome, 3, 0)])
 	_culture(items, chunk, g, c, f, ring, rot, unit, cell, biome)
@@ -2134,7 +2133,7 @@ func _signatures(items: Array, chunk: Dictionary, g: Dictionary, c: Vector3, f: 
 	var id := int(g["id"])
 	var pid := int(g.get("people", -1))
 	var cell := int(g["cell"])
-	var landmark_ok := int(g.get("level", 2)) >= 2 and int(g.get("home", Home.LEGACY)) != Home.CAMP
+	var landmark_ok := int(g.get("level", 2)) >= 2 and int(g.get("home", Home.VILLAGE)) != Home.CAMP
 	var wants := signature_purposes(g, era)
 	var n := wants.size()
 	var placed := {}
@@ -3178,7 +3177,7 @@ func _follow_ground(pts: PackedVector3Array, known: Array) -> PackedVector3Array
 func _collect_road_runs(runs: Array, cur: PackedVector3Array, a: Vector3, b: Vector3, half_m: float, unit: float, depth := 0) -> void:
 	var half_dir := half_m / (_planet_km * 1000.0)
 	if _road_over_river(_ctx.sim, a, b, half_dir):
-		if Game.world_surface and depth < 7 and a.distance_to(b) > 14.0 * unit:
+		if depth < 7 and a.distance_to(b) > 14.0 * unit:
 			var halfway := a.lerp(b, 0.5).normalized()
 			_collect_road_runs(runs, cur, a, halfway, half_m, unit, depth + 1)
 			_collect_road_runs(runs, cur, halfway, b, half_m, unit, depth + 1)
@@ -3457,8 +3456,6 @@ func _process(_delta: float) -> void:
 				break
 		_upgraded_l6_set.clear()
 		if hit_chunk:
-			if not Game.world_surface:
-				main.sim.places_reset_diff()
 			_layout(main.state, focus, true)
 	var origin: Vector3 = main.rig.world_origin
 	if origin != Vector3.ZERO and origin.distance_to(_draw_at) > SceneryView.REANCHOR:
@@ -3834,7 +3831,7 @@ func _set_ranges() -> void:
 		if detailed:
 			_shadow_lod0_nodes.append(inst)
 		inst.lod_bias = 4.0 if detailed else 1.0
-		if lod0 and not detailed and Game.world_surface and GraphicsQuality.level() == GraphicsQuality.HIGH \
+		if lod0 and not detailed and GraphicsQuality.level() == GraphicsQuality.HIGH \
 				and _tier_name(item_key) in ["landmark", "building", "ruin", "prop_mid"]:
 			detailed = true   # in an evening light whatever stands up throws a long shadow
 			_shadow_lod0_nodes.append(inst)

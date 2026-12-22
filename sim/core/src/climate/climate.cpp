@@ -1851,7 +1851,7 @@ void Climate::save(ByteWriter &w) const {
 }
 #undef SOCIETAS_CLIMATE_SAVED
 
-bool Climate::load(ByteReader &r, uint32_t save_version) {
+bool Climate::load(ByteReader &r) {
     int32_t level = -1;
     if (!r.get(level) || level != coarse().level()) return false;
     const size_t n = static_cast<size_t>(coarse().cell_count());
@@ -1865,15 +1865,10 @@ bool Climate::load(ByteReader &r, uint32_t save_version) {
     r.get(global_mean_t_);
     r.get(transport_k_);
     r.get(forcing_);
-    if (save_version >= 2) {
-        SOCIETAS_CLIMATE_STATE_V2(X)
-    } else {
-        swing_ocean_.assign(n, 0.0f);
-        swing_land_.assign(n, 0.0f);
-    }
+    SOCIETAS_CLIMATE_STATE_V2(X)
 #undef X
     uint8_t annual = 0;
-    if (save_version >= 13 && !r.get(annual)) return false;
+    if (!r.get(annual)) return false;
     annual_ = annual != 0;
     base_.clear();
     season_.clear();

@@ -22,7 +22,7 @@ const SPACING_KM := 1.2             # the sampling grid inside a tile (up to two
 # CARD band (ground cover and bank stones end at LOD1: the terrain's own ground
 # texture carries them farther).
 enum { CLASS_TREE, CLASS_ROCK, CLASS_COVER, CLASS_BANK }
-# Where the ground paints the far forest (painted_far), a band ends where its detail stops showing: a
+# The ground shader paints the far forest, so each band ends where its detail stops showing: a
 # 14 m tree is about 120 pixels tall at 170 m, 20 at 1 km and under 2 at 12 km (1080 lines, 40
 # degrees). Past the coarse reach a tree is below a pixel.
 const PAINTED_SPECS := [
@@ -30,20 +30,6 @@ const PAINTED_SPECS := [
 	{"bands": [3.0, 8.0, 18.0], "blend": [0.3, 1.0, 2.0], "fade": 5.0, "cards": true},    # rocks
 	{"bands": [1.4, 1.6, 1.6], "blend": [0.1, 0.2, 0.2], "fade": 0.3, "cards": false},    # ground cover
 	{"bands": [1.4, 1.6, 1.6], "blend": [0.1, 0.2, 0.2], "fade": 0.3, "cards": false},    # bank stones
-]
-# --legacy-surface draws a plainer ground, with no forest of its own: there the models and their cards
-# carry the woods to the horizon.
-const CLASS_SPECS := [
-	{"bands": [144.0, 200.0, 270.0], "blend": [12.0, 20.0, 40.0], "fade": 40.0, "cards": true},    # trees (6x LOD0 reach)
-	{"bands": [144.0, 200.0, 274.0], "blend": [12.0, 20.0, 40.0], "fade": 40.0, "cards": true},    # rocks (6x LOD0 reach)
-	{"bands": [168.0, 186.0, 186.0], "blend": [12.0, 18.0, 18.0], "fade": 24.0, "cards": false},   # ground cover (6x LOD0 reach)
-	{"bands": [168.0, 186.0, 186.0], "blend": [12.0, 18.0, 18.0], "fade": 24.0, "cards": false},   # bank stones (6x LOD0 reach)
-]
-const LOW_SPECS := [
-	{"bands": [144.0, 156.0, 168.0], "blend": [12.0, 16.0, 32.0], "fade": 30.0, "cards": true},
-	{"bands": [144.0, 158.0, 175.0], "blend": [12.0, 16.0, 32.0], "fade": 30.0, "cards": true},
-	{"bands": [156.0, 168.0, 168.0], "blend": [12.0, 16.0, 16.0], "fade": 22.0, "cards": false},      # ground cover
-	{"bands": [156.0, 168.0, 168.0], "blend": [12.0, 16.0, 16.0], "fade": 22.0, "cards": false},      # bank stones
 ]
 # True-scale scenery: the coarse tiles above place about a tree for every square km (each tile is
 # sampled on a 1.2 km grid), which suits a far view and leaves a forest bare at street height. The
@@ -63,12 +49,6 @@ const FINE_PAINTED_SPECS := [
 	{"bands": [0.16, 0.60, 0.60], "blend": [0.03, 0.08, 0.08], "fade": 0.12, "cards": false},  # ground cover
 	{"bands": [0.20, 0.60, 0.60], "blend": [0.03, 0.08, 0.08], "fade": 0.12, "cards": false},  # bank stones
 ]
-const FINE_SPECS := [
-	{"bands": [1.08, 1.8, 3.2], "blend": [0.14, 0.25, 0.3], "fade": 0.5, "cards": true},    # trees (6x LOD0 reach)
-	{"bands": [1.50, 2.0, 2.8], "blend": [0.16, 0.25, 0.3], "fade": 0.5, "cards": true},    # rocks (6x LOD0 reach)
-	{"bands": [0.60, 0.80, 0.80], "blend": [0.06, 0.08, 0.08], "fade": 0.12, "cards": false},  # ground cover (6x LOD0 reach)
-	{"bands": [0.60, 0.80, 0.80], "blend": [0.06, 0.08, 0.08], "fade": 0.12, "cards": false},  # bank stones (6x LOD0 reach)
-]
 # Trees per km2 of fine land by biome row (the family mixes are PLANTS'): a forest stands at about
 # one tree to a 13 m square, open woodland and savanna far fewer.
 const FINE_DENSITY := {
@@ -81,8 +61,7 @@ const FINE_CORE := 0.15             # the share of a tree's crown width the fine
 const FAR_TILE := 1 << 12          # in a tile's band bits: it lies far out, its tree cards use the thinned set
 const FAR_TILE_FRAC := 0.8
 const FAR_COMMIT_MS := 1500
-const FAR_THIN_KM := 150.0          # the far tree card thins out from here to its outer edge (scenery.gdshader thin_range)
-const PAINTED_THIN_KM := 8.0        # the same where the ground paints the forest
+const PAINTED_THIN_KM := 8.0        # the far tree card thins out from here to its outer edge (scenery.gdshader thin_range)
 const TILE_REACH := TILE_KM * 0.73     # tile diagonal from its centre, including placement jitter
 const TILES_PER_FRAME := 4          # coarse tiles queued a frame (sampled on WorkerThreadPool)
 const MAX_SAMPLE_TASKS := 12        # cap in-flight WorkerThreadPool sampling tasks
@@ -242,25 +221,14 @@ static func class_of(fam: String) -> int:
 	return CLASS_ROCK
 
 
-# Whether the ground itself paints the forest and stones past the standing ones (land_paint.gdshaderinc).
-static func painted_far() -> bool:
-	return SceneryAssets.leaves_on
-
-
 static func _high_foliage() -> bool:
-	return SceneryAssets.leaves_on and GraphicsQuality.level() == GraphicsQuality.HIGH
+	return GraphicsQuality.level() == GraphicsQuality.HIGH
 
 
 static func class_spec(cls: int, rs: float, fine := false) -> Dictionary:
-	var sp: Dictionary
-	if painted_far():
-		sp = FINE_PAINTED_SPECS[cls] if fine else PAINTED_SPECS[cls]
-		if fine and _high_foliage() and (cls == CLASS_COVER or cls == CLASS_BANK):
-			sp = {"bands": [0.22, 0.95, 0.95], "blend": [0.04, 0.12, 0.12], "fade": 0.18, "cards": false}
-	elif fine:
-		sp = FINE_SPECS[cls]
-	else:
-		sp = LOW_SPECS[cls] if GraphicsQuality.level() == GraphicsQuality.LOW else CLASS_SPECS[cls]
+	var sp: Dictionary = FINE_PAINTED_SPECS[cls] if fine else PAINTED_SPECS[cls]
+	if fine and _high_foliage() and (cls == CLASS_COVER or cls == CLASS_BANK):
+		sp = {"bands": [0.22, 0.95, 0.95], "blend": [0.04, 0.12, 0.12], "fade": 0.18, "cards": false}
 	var b: Array = sp["bands"]
 	var bl: Array = sp["blend"]
 	return {
@@ -468,7 +436,7 @@ func _step() -> void:
 	# Low thins ground cover, High adds river groves. Rebuild on either transition.
 	var geo := "%d|%.3f|%d|%d|%d|%d|%d" % [rv.side, main.globe.exaggeration_now,
 		int(so.get("land_serial", 0)), int(main.state.get("grid_generation", -1)), main.society_view.river_geometry_serial, GroundKind.serial,
-		GraphicsQuality.level() if Game.world_surface else int(GraphicsQuality.level() == GraphicsQuality.LOW)]
+		GraphicsQuality.level()]
 	# The planet's strangeness re-places the land only when a trait or its quarter-step changes.
 	var ow := Otherworld.profile(main.state)
 	geo += "|" + Otherworld.key(ow)
@@ -553,7 +521,7 @@ func set_shadow_altitude(altitude: float) -> void:
 
 func _apply_bands(force: bool) -> void:
 	var rs := GraphicsQuality.range_scale()
-	var sk := "%.1f|%.2f|%s" % [_planet_km, rs, painted_far()]
+	var sk := "%.1f|%.2f" % [_planet_km, rs]
 	if not force and sk == _band_spec_key:
 		return
 	_band_spec_key = sk
@@ -567,11 +535,9 @@ func _apply_bands(force: bool) -> void:
 
 # Between which distances the ground takes a class over from its models.
 static func handoff(cls: int, rs: float) -> Vector2:
-	var sp := class_spec(cls, rs, painted_far())
+	var sp := class_spec(cls, rs, true)
 	var bands: Array = sp["bands"]
-	if painted_far():
-		return Vector2(float(bands[1]), float(bands[2]))   # painted in as the standing ones thin out
-	return Vector2(float(bands[2]) - float(sp["blend"][2]), float(bands[2]) + float(sp["blend"][2]))
+	return Vector2(float(bands[1]), float(bands[2]))   # painted in as the standing ones thin out
 
 
 func _set_band_params(instance: MultiMeshInstance3D, key: String, rs: float, fine: bool) -> void:
@@ -582,7 +548,7 @@ func _set_band_params(instance: MultiMeshInstance3D, key: String, rs: float, fin
 	var band := ["LOD0", "LOD1", "CARD"].find(key.get_file())
 	# Refresh casters with the distance bands on every preset change.
 	# Within the sun cascades' reach (main.gd) the fine trees, rocks and bushes cast; grass is too small to.
-	var casts := (fine and (band < 2 and cls in [CLASS_TREE, CLASS_ROCK] or band == 0 and key.get_slice("/", 0) in ["cactus", "shrub", "deadwood"])) if painted_far() else (band == 0 and not fine and cls != CLASS_COVER)
+	var casts := fine and (band < 2 and cls in [CLASS_TREE, CLASS_ROCK] or band == 0 and key.get_slice("/", 0) in ["cactus", "shrub", "deadwood"])
 	if casts:
 		_shadow_casters.append(instance)
 	instance.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_ON if (casts and _shadows_low_alt) else GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
@@ -605,7 +571,7 @@ func _set_band_params(instance: MultiMeshInstance3D, key: String, rs: float, fin
 	# The far tree card thins toward its outer edge.
 	var thin := Vector2.ZERO
 	if not fine and cls == CLASS_TREE and band == 2 and GraphicsQuality.level() != GraphicsQuality.LOW:
-		thin = Vector2((PAINTED_THIN_KM if painted_far() else FAR_THIN_KM) * rs, float(bands[2])) / _planet_km
+		thin = Vector2(PAINTED_THIN_KM * rs, float(bands[2])) / _planet_km
 	instance.set_instance_shader_parameter("thin_range", thin)
 
 
@@ -651,7 +617,7 @@ func _scan_fine(cam: Camera3D) -> void:
 	var rs := GraphicsQuality.range_scale()
 	var specs := []
 	var reach := 0.0
-	for cls in CLASS_SPECS.size():
+	for cls in PAINTED_SPECS.size():
 		var sp := class_spec(cls, rs, true)
 		specs.append(sp)
 		reach = maxf(reach, float(sp["bands"][int(sp["n"]) - 1]) + float(sp["blend"][int(sp["n"]) - 1]))
@@ -849,7 +815,7 @@ func _scan_begin(cam: Camera3D) -> void:
 	var rs := GraphicsQuality.range_scale()
 	var specs := []
 	var max_far := 0.0
-	for cls in CLASS_SPECS.size():
+	for cls in PAINTED_SPECS.size():
 		var sp := class_spec(cls, rs)
 		specs.append(sp)
 		max_far = maxf(max_far, float(sp["bands"][int(sp["n"]) - 1]) + float(sp["blend"][int(sp["n"]) - 1]))
@@ -986,18 +952,7 @@ func _request() -> void:
 # tile can change when a neighbour switches detail.
 func _ground_mask(key: Vector3i) -> int:
 	var fine := key.x >= FINE_BIT
-	if Game.world_surface:
-		return main.region_view.ground_stamp(key.x - FINE_BIT if fine else key.x, 14 if fine else 9, key.y, key.z)
-	var span := (FINE_TILES if fine else 512) >> 6
-	var parent := Vector3i(key.x - FINE_BIT if fine else key.x, key.y / span, key.z / span)
-	var mask: int = main.region_view._l6_active.get(parent, -1)
-	if mask <= 0:
-		return mask
-	var edge := ceili(float(span) / maxf(1.0, main.region_view.side - 1))
-	var x := key.y % span
-	var y := key.z % span
-	return mask & (int(x < edge) | (int(x >= span - edge) << 1) |
-		(int(y < edge) << 2) | (int(y >= span - edge) << 3))
+	return main.region_view.ground_stamp(key.x - FINE_BIT if fine else key.x, 14 if fine else 9, key.y, key.z)
 
 
 # Every LOD uses these same samples. Both terrain sampling and placement run on the worker.
@@ -1450,7 +1405,7 @@ func _place(job: Dictionary) -> void:
 						yaw + 0.9 * (_hs(key, gx, gy, salt + 4) - 0.5), cell, biome, sd, 0, 0.3)
 			# The gallery wood: where the water keeps the ground damp, trees crowd the bank in groves
 			# with bushes under them, and the fields stop short of it.
-			if fine and painted_far() and rc >= 0.0 and rc < GALLERY_KM + 0.03 and slope < 200.0 and biome in GALLERY_BIOMES:
+			if fine and rc >= 0.0 and rc < GALLERY_KM + 0.03 and slope < 200.0 and biome in GALLERY_BIOMES:
 				var grove := smoothstep(0.26, 0.60, _vnoise(px, py, 0.16, 401))
 				for b in GALLERY_PER_SAMPLE:
 					var salt := 409 + 6 * b

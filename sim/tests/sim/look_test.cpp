@@ -281,43 +281,28 @@ TEST_CASE("peoples you can tell apart: the same state gives the same looks every
     REQUIRE(landless.size() == 3);
 }
 
-// The scripted history's save (docs/sprints/peoples-you-can-tell-apart): the looks are not saved, so a
-// reopened save must give the same looks as the world that wrote it. Runs from the repository root.
+// Looks are derived from saved state, never saved themselves, so a reopened save
+// must produce identical looks to the simulation that wrote it.
 TEST_CASE("peoples you can tell apart: a reopened save looks the same") {
-    std::FILE *f = std::fopen("docs/sprints/peoples-you-can-tell-apart/peoples_apart_y1100.societas", "rb");
-    REQUIRE_MESSAGE(f != nullptr, "run from the repository root, with Git LFS files present");
-    std::vector<uint8_t> bytes;
-    uint8_t buf[65536];
-    for (size_t n; (n = std::fread(buf, 1, sizeof buf, f)) > 0;) bytes.insert(bytes.end(), buf, buf + n);
-    std::fclose(f);
+    WorldConfig cfg;
+    cfg.seed = 22;
+    cfg.grid_level = 4;
+    cfg.climate_level = 3;
+    cfg.use_presets = true;
     std::string error;
     Simulation a;
-    REQUIRE_MESSAGE(a.load(bytes.data(), bytes.size(), error), error);
+    REQUIRE_MESSAGE(a.create(cfg, error), error);
+    a.apply(Command::of(CommandType::Commit));
+    a.apply(Command::set_attention(0));
+    a.apply(Command::set_speed(society::kLastSpeedIndex));
+    a.apply(Command::set_paused(false));
+    for (int i = 0; i < 150; ++i) a.step();
     const auto before = a.people_looks();
-    REQUIRE(before.size() >= 4);
+    REQUIRE_FALSE(before.empty());
     const std::vector<uint8_t> again = a.save();
     Simulation b;
     REQUIRE_MESSAGE(b.load(again.data(), again.size(), error), error);
     const auto after = b.people_looks();
     REQUIRE(after.size() == before.size());
     for (size_t i = 0; i < before.size(); ++i) CHECK(same_all(before[i], after[i]));
-}
-
-// The scripted history's looks, for the report:
-//   build/sim_tests -tc="peoples you can tell apart: print*" --no-skip
-TEST_CASE("peoples you can tell apart: print the scripted history's looks (diagnostic)" * doctest::skip()) {
-    std::FILE *f = std::fopen("docs/sprints/peoples-you-can-tell-apart/peoples_apart_y1100.societas", "rb");
-    REQUIRE(f != nullptr);
-    std::vector<uint8_t> bytes;
-    uint8_t buf[65536];
-    for (size_t n; (n = std::fread(buf, 1, sizeof buf, f)) > 0;) bytes.insert(bytes.end(), buf, buf + n);
-    std::fclose(f);
-    std::string error;
-    Simulation a;
-    REQUIRE_MESSAGE(a.load(bytes.data(), bytes.size(), error), error);
-    std::printf("people roof roof_from wall roofing wash hue trim_light accent_hue accent_from drift practice_from\n");
-    for (const PeopleLook &k : a.people_looks())
-        std::printf("%d %d %d %d %d %.2f %.2f %.2f %.2f %d %.2f %d,%d,%d,%d,%d\n", k.people, k.roof, k.roof_from, k.wall, k.roofing,
-                    k.wash, k.hue, k.trim_light, k.accent_hue, k.accent_from, k.drift, k.practice_from[0], k.practice_from[1],
-                    k.practice_from[2], k.practice_from[3], k.practice_from[4]);
 }

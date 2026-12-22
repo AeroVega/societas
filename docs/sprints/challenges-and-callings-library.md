@@ -1,6 +1,6 @@
 # Challenges and Callings Library
 
-First pass for the [sprint](challenges-and-callings.md). Each idea names a situation that makes the offer timely and an outcome the simulation could judge. The spans and thresholds are design candidates. The list mixes things the current simulation can see with possibilities that need new evidence or systems.
+Design library for Part 2 challenges (`sim/core/src/sim/challenges.cpp` and `challenge_catalogue.inc`). Each idea names a situation that makes the offer timely and an outcome the simulation could judge. The spans and thresholds are design candidates. The list mixes things the current simulation can see with possibilities that need new evidence or systems.
 
 A challenge should give the player a reason to follow particular people or places. Prefer an outcome they can understand from the map and the Record. An already bad situation can make a rescue relevant, but creating a crisis must never make it profitable. Judge what improves for the people affected, and show the cost to neighbours whenever water, food or land changes hands.
 

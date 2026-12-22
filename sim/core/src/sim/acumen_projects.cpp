@@ -270,12 +270,12 @@ void Society::save_projects(ByteWriter &w) const {
     }
 }
 
-bool Society::load_projects(ByteReader &r, int cells, bool before_people, uint32_t version) {
+bool Society::load_projects(ByteReader &r, int cells, bool before_people) {
     uint32_t n = 0;
     if (!r.get(n) || n > 256 || (before_people && n != 0)) return false;
     for (uint32_t i = 0; i < n; ++i) {
         AcumenProject p;
-        if (!r.get(p.kind) || p.kind < HarvestFeast || p.kind >= (version >= 48 ? options : version >= 47 ? OrchardKeeper : FloodStair) || !r.get(p.site) ||
+        if (!r.get(p.kind) || p.kind < HarvestFeast || p.kind >= options || !r.get(p.site) ||
             !r.get(p.a) || !r.get(p.b) || !r.get(p.record) || p.record < 0 || p.record >= next_record ||
             !r.get(p.started) || p.started < 0 || p.started > season || !r.get(p.reading) || p.reading < -1 ||
             p.reading > (p.kind >= FloodStair ? 10000 : p.kind == Seismograph ? cells : truce_seasons)) return false;

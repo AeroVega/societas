@@ -1,81 +1,15 @@
 # Sprint documents
 
-## Reports
+Completed sprint reports and capture archives are retired once their behavior lives in code and the current design docs. Current behavior is defined by the code; product direction is in the [design notes](../design-notes.md) and [roadmap](../../ROADMAP.md).
 
-- [Whole-game UI](whole-game-ui.md) (one bar, one workspace and a way back, for every part of the game)
-- [Sandbox and Chronicles](sandbox-and-chronicles.md) (two ways to play Part 2, the resource editor, following trade and earned generation jumps)
+## Active plans and design libraries
 
-- [World presentation](world-presentation.md) (draft migration, matched flights, ground checks and timing)
-
-- [Simulation Pace](simulation-pace.md) (why time falls behind on large worlds, and the choices for keeping up)
-- [Lakes and Inland Seas](lakes-and-inland-seas.md) (connected water bodies, lake and salt-pan rendering, and boats and river routes across large lakes)
-- [Settlements and Waterfronts](settlements-and-waterfronts.md)
-
-- [A Genesis Worth Playing](a-genesis-worth-playing.md) (terrain, climate and two eon choices)
-
-- [Performance Optimization Pass (Rounds 1–2 & Remaining Opportunities)](performance-optimization-pass.md)
-- [Living Resources](living-resources.md)
-- [News That Scales](news-that-scales.md)
-- [A Ledger for a Growing World](a-ledger-for-a-growing-world.md)
-- [Powers That Grow](powers-that-grow.md)
-- [Capabilities You Can See](capabilities-you-can-see.md)
-- [The World at True Scale: Play-Test Fixes](true-scale-play-test.md), with [River Crossings](river-crossings.md), [Rivers at True Scale](rivers-at-true-scale.md) and [Map symbols](map-symbols.md)
-- [River Crossings](river-crossings.md)
-- [Map symbols](map-symbols.md)
-- [No Visible Hexes](no-visible-hexes.md)
-- [Fields That Fit the Land](fields-that-fit-the-land.md)
-- [Rivers at True Scale](rivers-at-true-scale.md)
-- [Graphics Believability](reports/graphics-believability.md)
-- [A Believable Landscape](a-believable-landscape.md)
-- [Far-View Scenery](far-view-scenery.md)
-- [A Richer Landscape](a-richer-landscape.md)
-- [The World's Hardships](the-worlds-hardships.md)
-- [Where the Story Begins](where-the-story-begins.md)
-- [The Hard World's Film](the-hard-worlds-film.md)
-- [Voices That Stay](reports/voices-that-stay.md)
-- [Reading the World](reading-the-world.md)
-- [Restless Ground](restless-ground.md)
-- [Peoples You Can Tell Apart](peoples-you-can-tell-apart.md)
-- [Ruins That Remain](ruins-that-remain.md)
-- [Reading the Rock](reading-the-rock.md)
-- [The Whole Planet](the-whole-planet.md) and its follow-up, [Planetwide rendering performance](planetwide-performance.md)
-- [Standard Controls](standard-controls.md)
-- [Towns and Cities](towns-and-cities.md)
-- [One Continuous Zoom](one-continuous-zoom.md)
-- [The Whole World Up Close](the-whole-world-up-close.md)
-
-Four sprints extended Part 2 together and were merged into `main` on Dec 8, 2026, in this order. Each report records its own source commit, checks and captures; a note at the end of each says what changed when the four were merged.
-
-- [A Living Town](reports/a-living-town-report.md)
-- [Rivers That Matter](reports/rivers-that-matter-report.md)
-- [Before the First Village](reports/before-the-first-village.md)
-- [Knowledge Travels](reports/knowledge-travels.md)
-
-Two recent changes have no sprint report: the promises, Carry the Flame, the Third Path, the Spare Bowl and Acumen with its Great People (#54) are recorded in the [creative review](../creative-direction.md), and the wider asset set with local variants (#57) in the [graphics pipeline](../graphics-pipeline.md).
-
-Current behavior is defined by the code; product direction is in the [design notes](../design-notes.md). Sprint reports preserve implementation history and measured results.
-
-## Kickoffs
-
-Each kickoff is a future agent's assignment, not a claim that the sprint has started. A kickoff defines the intended player experience, the code to read first, what to build, how to prove it and what to hand off. The agent should confirm against the then-current `main` where the project has moved and sharpen the details before changing behavior. Rename a kickoff to the sprint's brief or report (`sprints/sprint-name.md`) when work starts.
-
-### Launch order
-
-[The next level](the-next-level.md) turns the [December 13 playtest](../reviews/playtest-2026-12-13.md) into thirteen assignments on five tracks that can run side by side. Within a track, start each sprint after the one above it has landed on `main`. The plan lists where tracks meet, the rules every assignment follows, the assumptions made until Connie answers the playtest's questions, and where the plan is deliberately open.
-
-- **View:** 1. [Standard Controls](standard-controls.md) → 2. [One Continuous Zoom](one-continuous-zoom.md) → 3. [The Whole World Up Close](the-whole-world-up-close.md) → 4. [No Visible Hexes](no-visible-hexes.md)
-- **Settlements:** 5. [Towns and Cities](towns-and-cities.md) → 6. [Fields That Fit the Land](fields-that-fit-the-land.md) (also after 4) → 7. [Capabilities You Can See](capabilities-you-can-see.md)
-- **Information:** 8. [A Ledger for a Growing World](a-ledger-for-a-growing-world.md) (after 5) → 9. [News That Scales](news-that-scales.md)
-- **Agency:** 10. [Powers That Grow](powers-that-grow.md) → 11. [Living Resources](living-resources.md) and 12. [Challenges and Callings](challenges-and-callings.md)
-- **Genesis:** 13. [A Genesis Worth Playing](a-genesis-worth-playing.md)
-
-A suggested first wave: Standard Controls, Towns and Cities, Powers That Grow and A Genesis Worth Playing.
-
-Earlier directions, from many faiths to sky and light, are in [The road ahead](the-road-ahead.md).
-
-## Next ideas
-
-- [Engagement and retention](engagement-and-retention-ideas.md): builds on the river gauge and recurring voices, plus player-led aspirations and parked ideas for world cards and a history scrubber.
+- [The road ahead](the-road-ahead.md): longer-term directions from many faiths and fingerprints to rare disasters and sky and light.
+- [Engagement and retention](engagement-and-retention-ideas.md): local history playback and parked ideas for world cards and a history scrubber.
+- [Challenges and callings library](challenges-and-callings-library.md): candidate challenges and outcomes across eras.
+- [Acumen catalogue ideas](acumen-catalogue-ideas.md): callings, rites, institutions, missions, landmarks and instruments.
+- [Simulation pace](simulation-pace.md): why simulation speed falls behind on large worlds and paths for keeping up.
+- [Performance optimization pass](performance-optimization-pass.md): remaining CPU and rendering optimization opportunities.
 
 ## Shared direction for future sprints
 

@@ -480,14 +480,10 @@ bool Simulation::canonical(Command &c) const {
             c.speed_index = std::clamp(c.speed_index, 0, max_speed_index());
             break;
         case CommandType::ChooseMode:
-            // Once, when societies emerge (or on a game saved before the modes): never back and forth.
-            // A game saved before the modes may also keep its old rules (Classic), and is asked no more on load.
+            // Once, when societies emerge: never back and forth.
             if (!locked() || society_.rules().chosen) return false;
-            if (c.act == static_cast<int32_t>(PlayMode::Classic)) {
-                if (society_.mode != PlayMode::Classic || society_.play.classic_kept) return false;
-            } else if (c.act != static_cast<int32_t>(PlayMode::Sandbox) && c.act != static_cast<int32_t>(PlayMode::Chronicles)) {
+            if (c.act != static_cast<int32_t>(PlayMode::Sandbox) && c.act != static_cast<int32_t>(PlayMode::Chronicles))
                 return false;
-            }
             break;
         case CommandType::EditResource:
             if (!locked() || !society_world_.ready() || c.act < 0 || c.act > kLastResourceKind ||
@@ -783,7 +779,6 @@ void Simulation::apply(const Command &raw) {
             society_.challenges.observed_cell = command.act;
             return;  // no gameplay or view state changes until an event is observed
         case CommandType::ChooseMode:
-            if (command.act == static_cast<int32_t>(PlayMode::Classic)) society_.play.classic_kept = true;
             society_.mode = static_cast<PlayMode>(command.act);
             speed_index_ = std::min(speed_index_, max_speed_index());
             bump_eon_serial();
@@ -1346,35 +1341,17 @@ bool Simulation::read_info(const uint8_t *data, size_t size, SaveInfo &out, std:
         error = "unsupported save version " + std::to_string(out.version);
         return false;
     }
-    if (out.version >= 2) {
-        uint32_t header_size = 0;
-        if (!r.get(header_size) || !r.get_string(out.name, 4096) || !r.get_string(out.saved_at, 256) ||
-            !r.get(out.time_years) || !r.get_string(out.summary, 4096)) {
-            error = "corrupt save header";
-            return false;
-        }
-        return true;
+    if (out.version < kSaveVersion) {
+        error = "saved by an older version of Societas (save version " + std::to_string(out.version) +
+                "); this version loads save version " + std::to_string(kSaveVersion);
+        return false;
     }
-    // Version 1 has no header: its clock sits after the configuration.
-    uint64_t seed = 0, tick = 0;
-    int32_t mode = 0, grid_level = 0, climate_level = 0, level = 0;
-    std::string template_name;
-    PlanetParams params;
-    r.get(seed);
-    r.get(mode);
-    r.get_string(template_name);
-    r.get(grid_level);
-    r.get(climate_level);
-    read_params(r, params);
-    r.get(level);
-    r.get(tick);
-    if (!r.get(out.time_years)) {
+    uint32_t header_size = 0;
+    if (!r.get(header_size) || !r.get_string(out.name, 4096) || !r.get_string(out.saved_at, 256) ||
+        !r.get(out.time_years) || !r.get_string(out.summary, 4096)) {
         error = "corrupt save header";
         return false;
     }
-    out.summary = (mode == 2 ? "Template: " + template_name
-                             : (mode == 0 ? std::string("Blank slate") : "Seeded world, seed " + std::to_string(seed))) +
-                  " · saved by an earlier version";
     return true;
 }
 
@@ -1390,10 +1367,9 @@ bool Simulation::load(const uint8_t *data, size_t size, std::string &error) {
         error = "unsupported save version " + std::to_string(version);
         return false;
     }
-    // Version 21 appends promises after the complete version 20 payload.
-    if (version < 20) {
+    if (version < kSaveVersion) {
         error = "saved by an older version of Societas (save version " + std::to_string(version) +
-                "); this version loads versions 20 through " + std::to_string(kSaveVersion);
+                "); this version loads save version " + std::to_string(kSaveVersion);
         return false;
     }
     {
@@ -1448,7 +1424,7 @@ bool Simulation::load(const uint8_t *data, size_t size, std::string &error) {
         // Parse the climate into a scratch object so a bad file changes nothing.
         const int clevel = climate_level >= 0 ? std::min<int>(climate_level, level) : std::max(0, level - kClimateLevelOffset);
         loaded_climate = std::make_unique<Climate>(HexGrid::get(level), clevel);
-        if (!loaded_climate->load(r, version)) {
+        if (!loaded_climate->load(r)) {
             error = "corrupt climate state";
             return false;
         }
@@ -1489,9 +1465,7 @@ bool Simulation::load(const uint8_t *data, size_t size, std::string &error) {
     Society society;
     const size_t coarse_cells = static_cast<size_t>(loaded_climate->coarse().cell_count());
     if (!r.get(era) || era < 0 || era > static_cast<int32_t>(Era::Intelligence) || !eon.load(r, coarse_cells) ||
-        !species.load(r, cells) || !society.load_body(r, static_cast<int>(cells), version < 28   ? economy::GoodsLayout::NoMinerals
-                                                                          : version < 39 ? economy::GoodsLayout::NoWool
-                                                                                         : economy::GoodsLayout::All) ||
+        !species.load(r, cells) || !society.load_body(r, static_cast<int>(cells)) ||
         (era != 0 && (!eon.committed() || !species.present()))) {
         error = "corrupt history of the eons";
         return false;
@@ -1524,33 +1498,8 @@ bool Simulation::load(const uint8_t *data, size_t size, std::string &error) {
             error = "corrupt command log";
             return false;
         }
-        // Version 33 on main used command 33 for following ledger entries.
-        // Version 34 reserves it for Power and assigns Follow command 34.
-        if (version == 33 && rc.command.type == CommandType::Power) rc.command.type = CommandType::Follow;
-        if ((version < 50 && rc.command.type > CommandType::ObserveChallenge) ||
-            (version < 48 && rc.command.type == CommandType::Inspire && rc.command.speed_index >= Society::OrchardKeeper) ||
-            (version < 47 && (rc.command.type == CommandType::ObserveChallenge ||
-                              (rc.command.type == CommandType::Inspire && rc.command.speed_index >= Society::FloodStair))) ||
-            (version < 46 && rc.command.type == CommandType::Inspire && rc.command.speed_index >= Society::HarvestFeast) ||
-            (version < 45 && rc.command.type == CommandType::Inspire && rc.command.speed_index >= 10) ||
-            (version < 44 && rc.command.type == CommandType::AcceptChallenge) ||
-            (version < 43 && rc.command.type == CommandType::PeaceCouncil) ||
-            (version < 42 && rc.command.type == CommandType::Glaciation) ||
-            (version < 41 && (rc.command.type == CommandType::HerdPassage || (rc.command.type == CommandType::Act && rc.command.act > 3) ||
-                              (rc.command.type == CommandType::Plates && rc.command.act > 4))) ||
-            (version < 40 && (rc.command.type == CommandType::Refuge ||
-                              (rc.command.type == CommandType::Plates && rc.command.act == static_cast<int>(PlateEdit::Range)))) ||
-            (version == 20 && rc.command.type > CommandType::EaseGround) ||
-            (version < 23 && rc.command.type > CommandType::NextSeason) ||
-            (version < 27 && (rc.command.type == CommandType::Climate ||
-                              (rc.command.type == CommandType::Inspire && rc.command.speed_index >= 5))) ||
-            (version < 26 && rc.command.type > CommandType::ThirdPath) ||
-            (version < 25 && rc.command.type > CommandType::FlameYear)) {
-            error = "corrupt command log";
-            return false;
-        }
     }
-    if (!society.load_appendix(r, static_cast<int>(cells), version, era == 0, error)) return false;
+    if (!society.load_appendix(r, static_cast<int>(cells), era == 0, error)) return false;
     if (!r.at_end()) {
         error = "unexpected data after the end of the save";
         return false;
@@ -1594,7 +1543,6 @@ bool Simulation::load(const uint8_t *data, size_t size, std::string &error) {
     glacial_kind_ = glacial_from_ = glacial_to_ = glacial_shelf_ = -1;
     species_ = std::move(species);
     society_ = std::move(society);
-    if (version < 50 && species_.name.empty()) society_.mode = PlayMode::Unchosen;  // the choice comes with the name
     normal_temp_ = std::move(normal_temp);
     normal_rain_ = std::move(normal_rain);
     tectonics_ = std::move(plates);
@@ -1610,8 +1558,7 @@ bool Simulation::load(const uint8_t *data, size_t size, std::string &error) {
         const Orbit o = orbit();
         climate_->freeze(species_.emerged_years, drivers(o));
         build_society_world();
-        name_places(society_, config_.seed);  // a game from before the names: every place gets its own
-        if (version < 44) society_.challenges.refresh(society_, society_world_);
+        name_places(society_, config_.seed);
         speed_index_ = std::min(speed_index_, max_speed_index());
     }
     bump_eon_serial();

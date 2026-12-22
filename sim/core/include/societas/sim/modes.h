@@ -20,10 +20,6 @@
 // cost and scale where a command executes (Society::can_pay, pay,
 // can_pay_acumen, pay_acumen and Simulation::max_speed_index), not only in
 // the interface.
-//
-// Saves from before the modes (version 49 and older) play by the rules they
-// were made under ("Classic": every speed, Mana and Acumen spent) until the
-// player chooses a mode for them; their Mana, Acumen and history are kept.
 #include <cstdint>
 #include <string>
 #include <vector>
@@ -37,9 +33,8 @@ enum class PlayMode : uint8_t {
     Unchosen = 0,    // Part 1, and Part 2 until the species is named and a mode chosen
     Sandbox = 1,
     Chronicles = 2,
-    Classic = 3,     // a save from before the modes: the old rules, until the player chooses
 };
-constexpr int32_t kLastPlayMode = 3;
+constexpr int32_t kLastPlayMode = 2;
 const char *play_mode_name(PlayMode m);  // "Sandbox", "Chronicles", ...
 
 namespace modes {
@@ -262,7 +257,6 @@ struct ModesState {
     Jump jump;
     std::vector<ResourceEdit> edits;
     int32_t next_edit = 0;
-    bool classic_kept = false;   // Classic: the player chose to keep playing by the old rules (asked no more on load)
     bool jump_ready() const { return ready_record >= 0; }
     void save(ByteWriter &w) const;
     bool load(ByteReader &r, int cells, int32_t next_record);

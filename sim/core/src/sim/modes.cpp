@@ -18,7 +18,6 @@ const char *play_mode_name(PlayMode m) {
     switch (m) {
         case PlayMode::Sandbox: return "Sandbox";
         case PlayMode::Chronicles: return "Chronicles";
-        case PlayMode::Classic: return "Classic";
         default: return "Unchosen";
     }
 }
@@ -39,7 +38,7 @@ ModeRules mode_rules(PlayMode m) {
             r.chosen = true;
             break;
         default:
-            break;  // Unchosen and Classic: the rules from before the modes
+            break;
     }
     return r;
 }
@@ -199,7 +198,6 @@ void ModesState::save(ByteWriter &w) const {
     w.put(static_cast<uint32_t>(edits.size()));
     for (const ResourceEdit &e : edits) e.save(w);
     w.put(next_edit);
-    w.put<uint8_t>(classic_kept ? 1 : 0);
 }
 
 bool ModesState::load(ByteReader &r, int cells, int32_t next_record) {
@@ -247,7 +245,7 @@ bool ModesState::load(ByteReader &r, int cells, int32_t next_record) {
     edits.assign(n, ResourceEdit{});
     for (ResourceEdit &e : edits)
         if (!e.load(r, cells)) return false;
-    return r.get(next_edit) && next_edit >= 0 && get_bool(r, classic_kept);
+    return r.get(next_edit) && next_edit >= 0;
 }
 
 void Society::save_play(ByteWriter &w) const {

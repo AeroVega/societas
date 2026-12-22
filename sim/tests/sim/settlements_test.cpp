@@ -516,13 +516,6 @@ TEST_CASE("a market is made by years of trade, not one busy year, and kept throu
     f.at(id).econ.last.in[economy::kGrain] = 2.0 * towns::kMarketGoods;
     f.year(1000.0 + y);
     CHECK((f.at(id).roles & towns::kMarket) == 0);
-    // A game from before the ranks kept no market's years: its last year stands for them.
-    const int32_t old = f.place(f.w.rings(cell, 3).back(), 8000.0).id;
-    f.at(old).econ.last.in[economy::kGrain] = towns::kMarketGoods;
-    f.s.towns_quiet = true;
-    f.year(1000.0 + y + 1);
-    CHECK((f.at(old).roles & towns::kMarket) != 0);
-    CHECK(f.at(old).rank == static_cast<int>(SettlementLevel::Town));
 }
 
 TEST_CASE("a place keeps its name through every change, and names come from the people who found it") {

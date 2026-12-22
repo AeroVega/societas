@@ -25,10 +25,8 @@ const PAUSE_EVENTS := [
 	"New stories", "Raid warning", "Raids", "War begins", "Peace",
 	"New practices", "Disasters affecting people", "Geological warnings",
 ]
-const ATTENTION_MASK := 1 << 16
 const ATTENTION_SCALED := 2  # News That Scales: Attention::Problems (scaled to the world)
 const ATTENTION_DEFAULT := ATTENTION_SCALED
-const ATTENTION_LEGACY_DEFAULT := ATTENTION_MASK | (1 << 11) | (1 << 14)
 const VIEW_SETTINGS := ["show_sun", "show_moon", "show_clouds", "show_labels", "show_routes"]
 
 signal settings_changed
@@ -91,7 +89,6 @@ func part2_year_word() -> String:
 
 # What the main scene should start with: {"new": config} or {"load": path}.
 var _pending: Dictionary = {}
-var world_surface := true  # the painted land, its air and its plants; --legacy-surface starts without them. Never written to settings or saves
 var automated := false  # started by a tool script (benchmark, screenshots, review kit)
 # Where saves and settings live. Test runs point these elsewhere, so they never
 # touch the player's own files.
@@ -112,11 +109,6 @@ func _ready() -> void:
 	theme = ShellTheme.theme()
 	add_child(UiMotion.new())  # every control answers with motion (scripts/ui/motion.gd)
 	var args := OS.get_cmdline_user_args()
-	world_surface = not args.has("--legacy-surface")
-	SceneryAssets.leaves_on = world_surface
-	for flag in ["--world-surface", "--legacy-surface"]:   # the first was how to ask for it before it was the default
-		if args.has(flag):
-			args.remove_at(args.find(flag))
 	for a in args:
 		if a.begins_with("--ui-shot="):
 			ui_shot = a.trim_prefix("--ui-shot=")
@@ -214,11 +206,7 @@ func load_settings() -> void:
 	for key in VIEW_SETTINGS:
 		settings[key] = bool(cfg.get_value("view", key, settings[key]))
 	var attention := int(cfg.get_value("game", "attention", ATTENTION_DEFAULT))
-	if attention == ATTENTION_LEGACY_DEFAULT:
-		# Upgrade former War+Upheaval default to News That Scales.
-		attention = ATTENTION_SCALED
-	var valid_att := (attention >= 0 and attention <= 3) or (attention >= ATTENTION_MASK and attention < 2 * ATTENTION_MASK)
-	settings.attention = attention if valid_att else ATTENTION_DEFAULT
+	settings.attention = attention if (attention >= 0 and attention <= 3) else ATTENTION_DEFAULT
 	var overrides = cfg.get_value("game", "news_overrides", {})
 	var clean_overrides := {}
 	if overrides is Dictionary:
@@ -460,16 +448,6 @@ static func _thousands(v: float) -> String:
 	return s + out
 
 
-# Legacy presets are accepted by scripted walkthroughs and older settings files.
-static func pause_mask(value: int) -> int:
-	match value:
-		0: return ATTENTION_MASK
-		1: return ATTENTION_LEGACY_DEFAULT
-		2: return ATTENTION_LEGACY_DEFAULT | (1 << 5) | (1 << 12) | (1 << 15)
-		3: return (2 * ATTENTION_MASK - 1) & ~((1 << 0) | (1 << 1) | (1 << 9) | (1 << 10))
-	return value
-
-
 const _MENU_SCALED := 100
 const _MENU_MUTE := 101
 const _MENU_RESET := 102
@@ -512,8 +490,7 @@ func setup_pause_menu(menu: MenuButton) -> void:
 			set_setting("attention", ATTENTION_SCALED)
 			set_news_override(-1, 0)
 		elif id >= 0 and id < PAUSE_EVENTS.size():
-			# Switch into scaled mode if a legacy mask was active, then cycle Auto -> Always -> Never -> Auto.
-			if int(settings.attention) >= ATTENTION_MASK or int(settings.attention) == 0:
+			if int(settings.attention) == 0:
 				set_setting("attention", ATTENTION_SCALED)
 			var next_mode := (news_override(id) + 1) % 3
 			set_news_override(id, next_mode)
@@ -522,17 +499,13 @@ func setup_pause_menu(menu: MenuButton) -> void:
 
 func refresh_pause_menu(popup: PopupMenu) -> void:
 	var att := int(settings.attention)
-	var muted := att == 0 or att == ATTENTION_MASK
+	var muted := att == 0
 	popup.set_item_checked(popup.get_item_index(_MENU_SCALED), not muted)
 	popup.set_item_checked(popup.get_item_index(_MENU_MUTE), muted)
 	for i in PAUSE_EVENTS.size():
 		var idx := popup.get_item_index(i)
 		var mode := news_override(i)
-		if att >= ATTENTION_MASK:
-			var on := (att & (1 << i)) != 0
-			popup.set_item_text(idx, PAUSE_EVENTS[i] + ("  ·  Always" if on else "  ·  Never"))
-			popup.set_item_checked(idx, on)
-		elif mode == 1:
+		if mode == 1:
 			popup.set_item_text(idx, PAUSE_EVENTS[i] + "  ·  Always")
 			popup.set_item_checked(idx, true)
 		elif mode == 2:

@@ -195,14 +195,6 @@ double event_ground_shown(const WeatherEvent &e, double now, double speed_years_
     return in * (1.0 - smooth01((now - e.end_years) / linger));
 }
 
-double rain_total_mm(const Vec3 &center, const Vec3 &at, double planet_radius_km) {
-    const ToolRules &r = tool_rules(WeatherTool::Rain);
-    WeatherEvent e;
-    e.center = center;
-    e.radius_km = r.radius_km;
-    return r.rain_mm * event_falloff(e, at, planet_radius_km);
-}
-
 void WeatherEvent::save(ByteWriter &w) const {
     w.put(id);
     w.put(static_cast<int32_t>(tool));
@@ -912,9 +904,6 @@ void Society::save_body(ByteWriter &w) const {
     w.put(static_cast<int32_t>(attention));
     w.put<uint8_t>(run_to_event ? 1 : 0);
     interrupt.save(w);
-    // Reserved slots for the removed first-harvest legacy model.
-    w.put(0.0);
-    w.put<int32_t>(0);
     w.put(sea_level_m);
     w.put<uint32_t>(static_cast<uint32_t>(diversions.size()));
     for (const Diversion &d : diversions) {
@@ -989,132 +978,119 @@ void Society::save_body(ByteWriter &w) const {
 
 bool Society::load(ByteReader &r, int cells) {
     std::string error;
-    return load_body(r, cells, economy::GoodsLayout::All) && load_appendix(r, cells, UINT32_MAX, false, error);
+    return load_body(r, cells) && load_appendix(r, cells, false, error);
 }
 
-bool Society::load_appendix(ByteReader &r, int cells, uint32_t version, bool before_people, std::string &error) {
-    if (version >= 21 && (!promises.load(r, next_record) ||
-                          promises.first_event > next_event || (before_people && promises.tried))) {
+bool Society::load_appendix(ByteReader &r, int cells, bool before_people, std::string &error) {
+    if (!promises.load(r, next_record) || promises.first_event > next_event || (before_people && promises.tried)) {
         error = "corrupt promises";
         return false;
     }
-    if (version >= 22 && (!load_traces(r, cells) || (before_people && !weather_traces.empty()))) {
+    if (!load_traces(r, cells) || (before_people && !weather_traces.empty())) {
         error = "corrupt weather history";
         return false;
     }
-    if (version >= 23 && (!flame.load(r, cells, *this) || (before_people && !flame.branches.empty()))) {
+    if (!flame.load(r, cells, *this) || (before_people && !flame.branches.empty())) {
         error = "corrupt flame";
         return false;
     }
-    if (version >= 24 && (!shared_fire.load(r, cells, *this) || (before_people && !shared_fire.homes.empty()))) {
+    if (!shared_fire.load(r, cells, *this) || (before_people && !shared_fire.homes.empty())) {
         error = "corrupt shared fire";
         return false;
     }
-    if (version >= 25 && !flame.trial.load(r, *this)) {
+    if (!flame.trial.load(r, *this)) {
         error = "corrupt third path";
         return false;
     }
-    if (version >= 26 && (!load_lives(r, cells, version >= 45 ? options : 10) ||
-                          (before_people && (acumen || !lives.empty())))) {
+    if (!load_lives(r, cells) || (before_people && (acumen || !lives.empty()))) {
         error = "corrupt Acumen or Great People";
         return false;
     }
-    if (version >= 28 && (!load_finds(r, cells) || (before_people && !finds.empty()))) {
+    if (!load_finds(r, cells) || (before_people && !finds.empty())) {
         error = "corrupt mineral discoveries";
         return false;
     }
-    if (version >= 29 && !load_reach(r, cells)) {
+    if (!load_reach(r, cells)) {
         error = "corrupt known land";
         return false;
     }
-    if (version >= 30 && !load_towns(r, cells)) {
+    if (!load_towns(r, cells)) {
         error = "corrupt towns";
         return false;
     }
-    if (version >= 31 && !load_bridges(r, cells)) {
+    if (!load_bridges(r, cells)) {
         error = "corrupt bridges";
         return false;
     }
-    if (version >= 32 && !load_capabilities(r, cells)) {
+    if (!load_capabilities(r, cells)) {
         error = "corrupt capabilities";
         return false;
     }
     follows.clear();
     past.clear();
-    if (version >= 33 && !load_follows(r)) {
+    if (!load_follows(r)) {
         error = "corrupt follows";
         return false;
     }
-    if (version >= 34 && !load_powers(r, cells)) {
+    if (!load_powers(r, cells)) {
         error = "corrupt powers";
         return false;
     }
     news.clear();
-    if (version >= 35 && !load_news(r)) {
+    if (!load_news(r)) {
         error = "corrupt news";
         return false;
     }
-    if (version < 35) news.first_uses_seen = first_uses.size();
     living = living::State{};
-    if (version >= 36 && !living.load(r, cells, groups, version)) {
+    if (!living.load(r, cells, groups)) {
         error = "corrupt living resources";
         return false;
     }
     challenges = {};
-    if (version >= 44 && (!challenges.load(r, *this, cells) || (before_people && challenges.next_id != 0))) {
+    if (!challenges.load(r, *this, cells) || (before_people && challenges.next_id != 0)) {
         error = "corrupt challenges";
         return false;
     }
     trade_lens = false;
     reserve_charters.clear();
-    if (version >= 45 && !load_acumen_works(r, before_people)) {
+    if (!load_acumen_works(r, before_people)) {
         error = "corrupt Acumen projects";
         return false;
     }
     projects.clear();
     census.clear();
     census_season = -1;
-    if (version >= 46 && !load_projects(r, cells, before_people, version)) {
+    if (!load_projects(r, cells, before_people)) {
         error = "corrupt Acumen projects and census";
         return false;
     }
     atlas.clear();
     atlas_season = -1;
-    if (version >= 48 && !load_atlas(r, cells)) {
+    if (!load_atlas(r, cells)) {
         error = "corrupt settlement atlas";
         return false;
     }
-    if (version >= 49) {
-        for (Group &g : groups) {
-            if (!r.get(g.town) || g.town < -1 || g.town >= next_group || g.town == g.id) {
-                error = "corrupt town districts";
-                return false;
-            }
-        }
-        for (const Group &g : groups) {
-            if (const Group *town = group(g.town); g.town >= 0 && (!town || town->town >= 0)) {
-                error = "corrupt town centre";
-                return false;
-            }
-        }
-    }
-    if (version >= 50) {
-        if (!load_play(r, cells)) {
-            error = "corrupt play mode";
+    for (Group &g : groups) {
+        if (!r.get(g.town) || g.town < -1 || g.town >= next_group || g.town == g.id) {
+            error = "corrupt town districts";
             return false;
         }
-    } else {
-        // A game saved before the modes keeps its rules (Classic) until the player picks one;
-        // a world still before its people chooses when they emerge.
-        mode = before_people || groups.empty() ? PlayMode::Unchosen : PlayMode::Classic;
-        play = ModesState{};
+    }
+    for (const Group &g : groups) {
+        if (const Group *town = group(g.town); g.town >= 0 && (!town || town->town >= 0)) {
+            error = "corrupt town centre";
+            return false;
+        }
+    }
+    if (!load_play(r, cells)) {
+        error = "corrupt play mode";
+        return false;
     }
     first_use_bits_count = road_at_count = static_cast<size_t>(-1);
-    towns_quiet = version < 30;
     return true;
 }
 
-bool Society::load_body(ByteReader &r, int cells, economy::GoodsLayout layout) {
+bool Society::load_body(ByteReader &r, int cells) {
     uint32_t n = 0;
     uint8_t cult = 0, run = 0;
     int32_t att = 0;
@@ -1126,7 +1102,7 @@ bool Society::load_body(ByteReader &r, int cells, economy::GoodsLayout layout) {
     if (!r.get(n) || n > static_cast<uint32_t>(std::max(cells, 0))) return false;
     groups.resize(n);
     for (size_t i = 0; i < groups.size(); ++i)
-        if (!groups[i].load(r, cells, layout) || (i > 0 && groups[i].id <= groups[i - 1].id)) return false;
+        if (!groups[i].load(r, cells) || (i > 0 && groups[i].id <= groups[i - 1].id)) return false;
     finds.clear();
     if (!r.get(next_group) || !get_finite(r, known_km) || known_km < 0.0 || (!groups.empty() && groups.back().id >= next_group))
         return false;
@@ -1153,13 +1129,8 @@ bool Society::load_body(ByteReader &r, int cells, economy::GoodsLayout layout) {
         if (!get_finite(r, s.years) || !get_finite(r, s.population) || !get_finite(r, s.poorest) ||
             !get_finite(r, s.happiness))
             return false;
-    double reserved_plain_water = 0.0;
-    int32_t reserved_plain_seasons = 0;
-    if (!r.get(att) || !valid_attention(att) || !r.get(run) || !interrupt.load(r) ||
-        !get_finite(r, reserved_plain_water) || !r.get(reserved_plain_seasons) || !get_finite(r, sea_level_m))
+    if (!r.get(att) || !valid_attention(att) || !r.get(run) || !interrupt.load(r) || !get_finite(r, sea_level_m))
         return false;
-    (void)reserved_plain_water;
-    (void)reserved_plain_seasons;
     attention = static_cast<Attention>(att);
     run_to_event = run != 0;
     if (!r.get(n) || n > 100000) return false;

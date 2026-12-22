@@ -121,18 +121,19 @@ func run(main_node: Node) -> int:
 	_check(absf(found.get("time_years", -1.0) - saved_time) < 1.0, "the slot list shows the planet's age")
 	_check(String(found.get("summary", "")).contains("Gentle"), "the slot list shows the presets")
 
-	# A sprint 1 save in the folder lists and loads.
-	var fixture := ProjectSettings.globalize_path("res://").path_join("../sim/tests/data/v1_level4.societas")
-	var bytes := FileAccess.get_file_as_bytes(fixture)
-	_check(bytes.size() == 67488, "version 1 fixture readable")
-	var f := FileAccess.open(Game.slot_path("sprint_1_save"), FileAccess.WRITE)
+	# An older save version in the folder is flagged as unreadable and refused cleanly.
+	var bytes := FileAccess.get_file_as_bytes(Game.slot_path("flow_test"))
+	_check(bytes.size() > 16, "saved file readable")
+	bytes.encode_u32(8, 1)
+	var f := FileAccess.open(Game.slot_path("older_version_save"), FileAccess.WRITE)
 	f.store_buffer(bytes)
 	f.close()
-	var v1 := {}
+	var old_slot := {}
 	for s in Game.list_slots():
-		if s["slot"] == "sprint_1_save":
-			v1 = s
-	_check(v1.get("ok", false) and v1.get("version", 0) == 1, "a version 1 save lists")
+		if s["slot"] == "older_version_save":
+			old_slot = s
+	_check(not old_slot.get("ok", true) and String(old_slot.get("error", "")).contains("older version"),
+		"an older save is flagged in the slot list")
 
 	# Load the named slot back.
 	main.load_slot("flow_test")
@@ -142,10 +143,9 @@ func run(main_node: Node) -> int:
 	_check(absf(main.state["params"]["orbit_ratio"] - 1.02) < 1e-9, "with its settings")
 	_check(main.slot_name == "Flow test", "and remembers its name for the next save")
 
-	# A sprint 1 save is refused with a message, and the planet in play stays
-	# (backwards compatibility is not a priority).
+	# An older save is refused with a message, and the planet in play stays.
 	var level_before: int = main.state.get("grid_level", 0)
-	main.load_slot("sprint_1_save")
+	main.load_slot("older_version_save")
 	await _wait_for(func(): return not main.state.get("busy", true) and String(main.state.get("message", "")) != "")
 	_check(String(main.state.get("message", "")).contains("older version"), "an old save is refused with a message")
 	_check(main.state.get("grid_level", 0) == level_before and main.state.get("has_planet", false),
@@ -424,9 +424,16 @@ func _age_of_life() -> void:
 		not CameraCull.includes(planes, cp, cp * 2.0 - front, 0.0),
 		"the camera keeps a margin at the edge and culls out to the side and behind")
 	var center: Vector3 = main.state["species"]["direction"]
-	var a: Array = main.sim.get_region_mesh(center, 350.0, 64, RegionView.EXAGGERATION)
-	var b: Array = main.sim.get_region_mesh(center, 350.0, 64, RegionView.EXAGGERATION)
-	_check(a[Mesh.ARRAY_VERTEX] == b[Mesh.ARRAY_VERTEX] and a[Mesh.ARRAY_CUSTOM0] == b[Mesh.ARRAY_CUSTOM0],
+	var sel: Dictionary = main.sim.select_terrain_tiles(center * 1.1, 0.1, [], false, 1.0, 0.05)
+	var faces: PackedInt32Array = sel.get("faces", PackedInt32Array())
+	var levels: PackedInt32Array = sel.get("levels", PackedInt32Array())
+	var txs: PackedInt32Array = sel.get("txs", PackedInt32Array())
+	var tys: PackedInt32Array = sel.get("tys", PackedInt32Array())
+	_check(not faces.is_empty(), "terrain tiles select for the homeland")
+	var a: Dictionary = main.sim.build_terrain_tile_arrays(faces[0], levels[0], txs[0], tys[0], 33, RegionView.EXAGGERATION)
+	var b: Dictionary = main.sim.build_terrain_tile_arrays(faces[0], levels[0], txs[0], tys[0], 33, RegionView.EXAGGERATION)
+	_check(a.get("arrays", [])[Mesh.ARRAY_VERTEX] == b.get("arrays", [])[Mesh.ARRAY_VERTEX] and
+		a.get("arrays", [])[Mesh.ARRAY_CUSTOM0] == b.get("arrays", [])[Mesh.ARRAY_CUSTOM0],
 		"the close-up terrain is the same on every visit")
 	main.film._finish()
 	_check(main.name_dialog.is_open and main.ui.visible, "the film ends with naming the species")
@@ -1657,7 +1664,7 @@ func _check_far_view() -> void:
 			# The painted ground carries the forest past the trees that stand, with no gap between the two
 			# (smoke_test.gd holds the plainer ground to its cards' 300 km).
 			var last_trees: float = SceneryView.class_spec(SceneryView.CLASS_TREE, GraphicsQuality.range_scale())["bands"][2]
-			_check(SceneryView.painted_far() and handoff.y <= last_trees, "the painted forest is complete (%.1f km) before High's last trees (%.1f km)" % [handoff.y, last_trees])
+			_check(handoff.y <= last_trees, "the painted forest is complete (%.1f km) before High's last trees (%.1f km)" % [handoff.y, last_trees])
 			var cards: MultiMeshInstance3D = view.scenery._mmi.get("tree_conifer/mature/CARD")
 			_check(cards != null and not cards.cast_shadow, "the far tree cards cast no shadows")
 			# The ones that stand round the camera are made as they are needed.

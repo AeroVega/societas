@@ -407,19 +407,18 @@ func _setup_environment() -> void:
 	sun_light.shadow_normal_bias = 1.6
 	sun_light.shadow_blur = 2.0
 	add_child(sun_light)
-	if Game.world_surface:
-		_land_contact = MeshInstance3D.new()
-		_land_contact.name = "LandContact"
-		var quad := QuadMesh.new()
-		quad.size = Vector2(2, 2)
-		var mat := ShaderMaterial.new()
-		mat.shader = preload("res://assets/shaders/land_contact.gdshader")
-		quad.material = mat
-		_land_contact.mesh = quad
-		_land_contact.extra_cull_margin = 16.0
-		_land_contact.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-		_land_contact.visible = false
-		add_child(_land_contact)
+	_land_contact = MeshInstance3D.new()
+	_land_contact.name = "LandContact"
+	var quad := QuadMesh.new()
+	quad.size = Vector2(2, 2)
+	var mat := ShaderMaterial.new()
+	mat.shader = preload("res://assets/shaders/land_contact.gdshader")
+	quad.material = mat
+	_land_contact.mesh = quad
+	_land_contact.extra_cull_margin = 16.0
+	_land_contact.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	_land_contact.visible = false
+	add_child(_land_contact)
 	GraphicsQuality.apply(get_viewport(), env, sun_light)
 	air = AirView.new()
 	air.setup(self)
@@ -725,15 +724,12 @@ func _sync_era() -> void:
 		_offer_mode_after_load.call_deferred()
 
 
-# A game opened in Part 2: the emergence save asks for the name and the mode again; a game saved
-# before the modes is offered the choice (it keeps its old rules until then).
+# A game opened in Part 2: the emergence save asks for the name and the mode again.
 func _offer_mode_after_load() -> void:
 	if not locked() or name_dialog.is_open or (film and film.playing):
 		return
 	if String(state.get("species", {}).get("name", "")) == "":
 		name_dialog.open()
-	elif int(state.get("society", {}).get("mode", 0)) == MODE_CLASSIC and not state.get("society", {}).get("classic_kept", false):
-		name_dialog.open_mode_choice()
 
 
 func _on_film_finished() -> void:
@@ -790,7 +786,6 @@ func toggle_region_view() -> void:
 # Sandbox and Chronicles (sim/modes.h PlayMode).
 const MODE_SANDBOX := 1
 const MODE_CHRONICLES := 2
-const MODE_CLASSIC := 3
 
 
 const PLANET_DIST := 0.75   # the planet view G flies out to (globe radii above the ground)
@@ -1984,7 +1979,7 @@ func _sync_lighting_and_globals(sun: Vector3, day_night: float) -> void:
 			sky_life.update(sun)
 
 	# The painted look lights the land for a low camera only: a continent seen from high up takes the orbit's light.
-	var near_land := (1.0 - (smoothstep(0.02, 0.16, altitude) if Game.world_surface else zoom_blend)) if (globe.overlay == 0 and day_night > 0.5) else 0.0
+	var near_land := (1.0 - smoothstep(0.02, 0.16, altitude)) if (globe.overlay == 0 and day_night > 0.5) else 0.0
 	if globe:
 		globe.set_shadow_altitude(altitude)
 	if society_view:

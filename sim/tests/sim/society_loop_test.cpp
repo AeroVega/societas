@@ -270,7 +270,10 @@ TEST_CASE("individual pause preferences distinguish events and keep the cause of
     committed(sim);
     Society s = sim.society();
     Species species = sim.species();
-    s.attention = static_cast<Attention>(kAttentionMask | (1 << kInterruptRaid) | (1 << kInterruptWar));
+    s.attention = Attention::Problems;
+    s.news.set_override(kInterruptRaidWarning, news::Override::Never);
+    s.news.set_override(kInterruptRaid, news::Override::Always);
+    s.news.set_override(kInterruptWar, news::Override::Always);
     detail::Ctx ctx{s, sim.society_world_mut(), species, {}, 10.0};
     detail::notify(ctx, kInterruptRaidWarning, "Warning", true, {}, -1);
     CHECK_FALSE(ctx.req.pause);
@@ -282,12 +285,14 @@ TEST_CASE("individual pause preferences distinguish events and keep the cause of
     CHECK(s.interrupt.kind == kInterruptRaid);
 }
 
-TEST_CASE("fast-forward skips unchecked events and stops for a checked event") {
+TEST_CASE("fast-forward skips muted events and stops for an enabled event") {
     Simulation sim;
     committed(sim);
     Society s = sim.society();
     Species species = sim.species();
-    s.attention = static_cast<Attention>(kAttentionMask | (1 << kInterruptRaid));
+    s.attention = Attention::Problems;
+    for (int k = 0; k < news::kKinds; ++k) s.news.set_override(k, news::Override::Never);
+    s.news.set_override(kInterruptRaid, news::Override::Always);
     s.run_to_event = true;
     detail::Ctx ctx{s, sim.society_world_mut(), species, {}, 10.0};
     for (const int event : {kInterruptWarning, kInterruptCrisis, kInterruptMove, kInterruptRaidWarning, kInterruptPeace}) {
@@ -329,7 +334,7 @@ TEST_CASE("fast-forward keeps going with no stops selected and ends on an eligib
     // Never: nothing stops it.
     Simulation quiet;
     committed(quiet);
-    quiet.apply(Command::set_attention(kAttentionMask));
+    quiet.apply(Command::set_attention(static_cast<int32_t>(Attention::Never)));
     quiet.apply(Command::of(CommandType::RunToEvent));
     const double end = quiet.time_years() + 300.0;
     while (quiet.time_years() < end) {
@@ -348,8 +353,12 @@ TEST_CASE("fast-forward keeps going with no stops selected and ends on an eligib
     quiet.apply(Command::set_speed(society::kLastSpeedIndex));
     CHECK_FALSE(quiet.society().run_to_event);
     // Select events and verify the actual clock stops for one of them.
+    quiet.apply(Command::set_attention(static_cast<int32_t>(Attention::Problems)));
     const int eligible = (1 << kInterruptMana) | (1 << kInterruptSettled) | (1 << kInterruptHarvest) | (1 << kInterruptMove);
-    quiet.apply(Command::set_attention(kAttentionMask | eligible));
+    for (int k = 0; k < news::kKinds; ++k) {
+        const auto ov = (eligible & (1 << k)) ? news::Override::Always : news::Override::Never;
+        quiet.apply(Command::news_override(k, static_cast<int32_t>(ov)));
+    }
     quiet.apply(Command::set_speed(society::kDefaultSpeed));
     quiet.apply(Command::of(CommandType::RunToEvent));
     CHECK(quiet.speed_index() == society::kLastSpeedIndex);

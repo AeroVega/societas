@@ -73,8 +73,7 @@ std::vector<float> plate_heights(const HexGrid &plates, const HexGrid &display, 
 // Multi-source shortest paths over a grid (km), out to `max_km`. With
 // `same_plate`, paths never cross from one plate to another.
 void spread(const HexGrid &g, double radius_km, const std::vector<int32_t> &sources, double max_km,
-            const std::vector<uint8_t> *same_plate, std::vector<float> &dist, std::vector<int32_t> &from,
-            bool legacy_features = false) {
+            const std::vector<uint8_t> *same_plate, std::vector<float> &dist, std::vector<int32_t> &from) {
     const int n = g.cell_count();
     dist.assign(n, std::numeric_limits<float>::infinity());
     from.assign(n, -1);
@@ -98,9 +97,7 @@ void spread(const HexGrid &g, double radius_km, const std::vector<int32_t> &sour
             from[k] = from[c];
             // Queue exactly the stored distance. A double rounded down on
             // storage otherwise looks stale on pop and stops a whole path.
-            // Keep the original ordering for the hazard map: saves identify
-            // volcanoes by their index in the resulting candidate list.
-            open.push({legacy_features ? nd : dist[k], k});
+            open.push({dist[k], k});
         }
     }
 }
@@ -427,7 +424,7 @@ TectonicField derive_field(const TectonicState &s, double radius_km, uint64_t se
         }
         if (f.boundary[c] != 0) sources.push_back(c);
     }
-    spread(g, radius_km, sources, 900.0, &s.plate, f.near_km, f.near_cell, true);
+    spread(g, radius_km, sources, 900.0, &s.plate, f.near_km, f.near_cell);
     // The land's targets and the earthquakes, from the nearest boundary on the cell's own plate.
     f.up_w.assign(n, 0.0f);
     f.up_h.assign(n, kNoUp);

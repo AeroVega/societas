@@ -1,15 +1,15 @@
 # Roadmap
 
-Long-term direction, ordered loosely by priority. There are no deadlines or implementation plans here; those belong in focused kickoff documents, and any open ones are listed in [docs/sprints/README.md](docs/sprints/README.md#kickoffs). Product direction lives in [design notes](docs/design-notes.md); current technical behavior is in code, with a short map in [technical design](docs/technical-design.md). Recent sprint reports and shared direction for future sprints are in [docs/sprints/README.md](docs/sprints/README.md).
+Long-term direction, ordered loosely by priority. There are no deadlines or implementation plans here; active forward-looking notes and shared sprint direction are in [docs/sprints/README.md](docs/sprints/README.md). Product direction lives in [design notes](docs/design-notes.md); current technical behavior is in code, with a short map in [technical design](docs/technical-design.md).
 
 ## 1. Answer the December 13 playtest
 
-The [playtest review](docs/reviews/playtest-2026-12-13.md) groups thirteen findings into themes, and [the next level](docs/sprints/the-next-level.md) turns them into thirteen sprint assignments on five tracks.
+Remaining work from the [playtest review](docs/reviews/playtest-2026-12-13.md):
 
-- **News that scales.** [A Ledger for a Growing World](docs/sprints/a-ledger-for-a-growing-world.md) gave Part 2 its own views, a ledger and a list of followed places. Still to come: news whose bar rises as the world grows, trends over time beside the ledger's tables, and the Historian as an in-world voice.
-- **Reasons to act.** [Powers That Grow](docs/sprints/powers-that-grow.md) gave the civilization powers and mana income that scale with its people, and [Living Resources](docs/sprints/living-resources.md) gave each world its own wild ancestors of crops, fibre plants and herds, sickness that rides with herds and whose toll follows contact and fades in small, cut-off places, kinds bred for new climates as they spread, grain and livestock that carry their kind, wool as its own good, and the power to let a kind cross a barrier. Still to come: a calm or stormy sailing season, a land bridge or ford, a harbour silted or deepened, a fertile flood, disease that arises on its own from causes other than herds, and costs that depend on a people's beliefs (Miracles with memory); a library of challenges generated from the world; and more uses for Acumen, including instruments that sharpen the player's sight.
-- **A genesis worth playing.** Worldbuilding with the power of the best sandbox games: plateaus, inland seas and volcanic chains, erosion over running time, ice and current controls, and choices about first landfall and extinction.
-- **More capabilities to see.** [Capabilities You Can See](docs/sprints/capabilities-you-can-see.md) made fourteen visible, gained in any order. Still to come: writing and records, mills, aqueducts and harbour works; smoke over kilns and forges; boats that change shape with what a people knows; and a Great People calling for each capability.
+- **News and history.** Trends over time beside the ledger's tables, and the Historian as an in-world voice.
+- **Reasons to act.** A calm or stormy sailing season, a land bridge or ford, a harbour silted or deepened, a fertile flood, disease that arises on its own from causes other than herds, and costs that depend on a people's beliefs (Miracles with memory); deeper challenge variety and instruments that sharpen the player's sight.
+- **A genesis worth playing.** Plateaus, inland seas and volcanic chains, erosion over running time, ice and current controls, and richer eon choices around first landfall and extinction.
+- **More capabilities to see.** Writing and records, mills, aqueducts and harbour works; smoke over kilns and forges; boats that change shape with what a people knows.
 
 ## 2. Give players a reason to return
 
@@ -29,7 +29,7 @@ The [playtest review](docs/reviews/playtest-2026-12-13.md) groups thirteen findi
 
 - Let continents drift continuously as geological time runs. Preserve narrow straits, island chains and mountain passes through repeated motion. This is part of a fuller genesis (section 1).
 - Link clouds and volcanic aerosols back to climate when their modeled effects are clear and testable.
-- Let lakes find their own level from the climate: closed basins that settle below their rim, rivers that end in inland seas, and shores that move as the climate changes. The drainage feeds the hardship survey that times the species' arrival, so this reshapes every world's opening; it needs its scripted opening scenarios re-authored with it (see [Lakes and Inland Seas](docs/sprints/lakes-and-inland-seas.md)).
+- Let lakes find their own level from the climate: closed basins that settle below their rim, rivers that end in inland seas, and shores that move as the climate changes. The drainage feeds the hardship survey that times the species' arrival, so this reshapes every world's opening and needs its scripted opening scenarios re-authored with it.
 - Give the eon film more milestones when the simulation can show their causes, including complex life, climate shifts and mass extinctions.
 - Develop multicellular life and evolution that respond to changing conditions. Keep scientific facts and deliberate simplifications clear.
 
@@ -56,7 +56,7 @@ The [playtest review](docs/reviews/playtest-2026-12-13.md) groups thirteen findi
 - Extend the chronicles and warning systems into later eras and new kinds of crisis.
 - Make it easier to investigate regions, understand causes and notice trouble before it becomes urgent. Existing warnings should become clearer as the player investigates.
 - Revisit how the game chooses and presents trouble locations based on play, starting with quiet town badges instead of rings.
-- Explore further local instruments that improve with use, beyond the first river gauge. See [Reading the World](docs/sprints/reading-the-world.md).
+- Explore further local instruments that improve with use, beyond the first river gauge.
 
 ## 7. Support open-ended play
 
@@ -65,7 +65,7 @@ The [playtest review](docs/reviews/playtest-2026-12-13.md) groups thirteen findi
 
 ## 8. Complete the presentation and product
 
-- Keep the world readable at planetary, regional and close-up scales, with major crossings that read as more important than ordinary ones, and preserve the frame-time budget as activity grows. The main thread's cost per village at close range rose about a third in [Capabilities You Can See](docs/sprints/capabilities-you-can-see.md#costs), not yet explained; its report lists what is ruled out and what to test next. Rivers should read as one body of water across tributary joins and the coast, and forests and terrain should stay readable farther into the regional view.
+- Keep the world readable at planetary, regional and close-up scales, with major crossings that read as more important than ordinary ones, and preserve the frame-time budget as activity grows (investigate close-range per-village main-thread costs and follow up on [Performance Optimization Pass](docs/sprints/performance-optimization-pass.md)). Rivers should read as one body of water across tributary joins and the coast, and forests and terrain should stay readable farther into the regional view.
 - Keep the fast speeds true as worlds fill. Land beyond what the screen shows now lives as aggregates, but on a 3,000-village world seen over its homeland the game still runs at only 4.3 to 5.6 years/s (3.4 before): a village in full costs about 80 µs a year, the land within about 1,150 km of the view stays in full, and an aggregated village still passes through the challenges, problems, peoples and trade bookkeeping ([Simulation Pace](docs/sprints/simulation-pace.md#path-3-far-regions-as-aggregates)).
 - Make slow-time viewing and animation work together; new motion must reflect real state and remain legible at the speeds players use.
 - Add audio, music, accessibility work and a fuller settings experience. Revisit cinematic presentation and finer zoom levels as the core map experience matures.

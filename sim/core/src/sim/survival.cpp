@@ -24,7 +24,7 @@ void Survival::save(ByteWriter &w) const {
 
 bool Survival::load(ByteReader &r, int cells) {
     uint8_t site = 0, flags = 0, food_event = 0;
-    if (!r.get(site) || site > static_cast<uint8_t>(Home::Village) || !r.get(flags) || flags > 15 ||
+    if (!r.get(site) || site < static_cast<uint8_t>(Home::Band) || site > static_cast<uint8_t>(Home::Village) || !r.get(flags) || flags > 15 ||
         !detail::get_finite(r, work) || work < 0.0 || work > 1.0 ||
         !r.get(cache_cell) || cache_cell < -1 || cache_cell >= cells)
         return false;
@@ -38,8 +38,7 @@ bool Survival::load(ByteReader &r, int cells) {
         food_event > static_cast<uint8_t>(Provision::Recovered) || (cache_cell < 0) != (cached_food() == 0.0) ||
         !std::isfinite(cached_food()))
         return false;
-    // Value 0 was the removed legacy home; read old saves as an established village.
-    home = site == 0 ? Home::Village : static_cast<Home>(site);
+    home = static_cast<Home>(site);
     fire = (flags & 1) != 0;
     insulated = (flags & 2) != 0;
     preserve = (flags & 4) != 0;

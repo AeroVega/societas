@@ -291,14 +291,13 @@ struct State {
     std::vector<FirstSick> sicknesses;  // save version 37
     std::vector<FirstBred> breds;       // save version 38
     bool placed = false;          // the native areas are decided
-    bool fibres_missing = false;  // a version 36 save: the fibre kinds get their native areas at the next sync
     // Derived, not saved: per cell, the kinds growing wild there (bits); rebuilt by sync.
     std::vector<Bits> wild;
     uint64_t wild_generation = 0;
     size_t wild_ranges = static_cast<size_t>(-1);
     size_t wild_edits = static_cast<size_t>(-1);  // the resource editor's edits the mask was built with (sim/play.h)
     void save(ByteWriter &w, const std::vector<Group> &groups) const;
-    bool load(ByteReader &r, int cells, std::vector<Group> &groups, uint32_t version);
+    bool load(ByteReader &r, int cells, std::vector<Group> &groups);
 };
 
 // Decides the native areas from the world's climate and seed (once, at the

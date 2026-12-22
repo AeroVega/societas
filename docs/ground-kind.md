@@ -1,6 +1,6 @@
 # The ground kind
 
-The ground kind is one kind of ground per display cell, derived from slow, real fields of the snapshot. The terrain shader colours and textures the ground by it, and the scenery chooses rocks and ground cover by it. The simulation derives a separate geological field from the same landscape. See [Reading the Rock](sprints/reading-the-rock.md) for the signs and how people learn from them.
+The ground kind is one kind of ground per display cell, derived from slow, real fields of the snapshot. The terrain shader colours and textures the ground by it, and the scenery chooses rocks and ground cover by it. The simulation derives a separate geological field from the same landscape (`sim/core/src/sim/geology.cpp`).
 
 Code: `game/scripts/ground_kind.gd` (`class_name GroundKind`). Shaders: `ground_weights` in `globe_common.gdshaderinc`, the `GroundMix` helpers in `planet_surface.gdshaderinc`.
 
@@ -52,7 +52,7 @@ The rules run in this order for each cell; the first that matches decides. The c
 12. Slope at least 6 m/km, 6 °C or warmer and 650 mm or wetter: `LIMESTONE`.
 13. Otherwise `LOAM`.
 
-On the reference save (`docs/sprints/far-view-scenery/far-view-y420.societas`, 655,362 cells, 195,488 on land) the land splits into 53,499 loam, 35,937 sand, 32,613 granite, 24,388 sandstone, 17,798 moraine, 11,289 salt, 7,392 limestone, 5,079 peat, 5,058 alluvium, 1,926 basalt and 509 shingle.
+On an example level-9 world (655,362 cells, 195,488 on land) the land splits into 53,499 loam, 35,937 sand, 32,613 granite, 24,388 sandstone, 17,798 moraine, 11,289 salt, 7,392 limestone, 5,079 peat, 5,058 alluvium, 1,926 basalt and 509 shingle.
 
 ## Determinism and when it changes
 

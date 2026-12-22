@@ -342,12 +342,7 @@ bool can_work_more_land(Ctx &x, const Group &g, const std::vector<int32_t> &take
 void yearly_settlements(Ctx &x) {
     Society &s = x.s;
     SocietyWorld &world = x.world;
-    const bool quiet = s.towns_quiet;  // a game from before the ranks: they are worked out without a word
-    s.towns_quiet = false;
     name_places(s, world.seed());
-    // Nor did it keep a market's years: its last year stands for them.
-    if (quiet)
-        for (Group &g : s.groups) g.trade_avg = year_trade(g);
     // Roles and ranks.
     const std::vector<uint32_t> roles = roles_of(x);
     for (size_t i = 0; i < s.groups.size(); ++i) {
@@ -366,7 +361,7 @@ void yearly_settlements(Ctx &x) {
         }
         g.rank = after;
         g.rank_since = x.now;
-        if (!quiet) tell_rank(x, g, before, after);
+        tell_rank(x, g, before, after);
         g.best_rank = std::max(g.best_rank, after);
     }
     update_districts(x);

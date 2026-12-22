@@ -316,7 +316,7 @@ struct Group {
     int footprint() const { return 1 + static_cast<int>(extent.size()); }
     bool above_flood() const { return above_flood_years >= 0.0; }
     void save(ByteWriter &w) const;
-    bool load(ByteReader &r, int cells, economy::GoodsLayout layout = economy::GoodsLayout::All);
+    bool load(ByteReader &r, int cells);
 };
 
 // Sprint 11 (playtest): how built-up a village's place is, for the map:

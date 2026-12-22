@@ -700,51 +700,6 @@ TEST_CASE("wool is its own good: flocks give it, cold lands and weaving towns wa
     CHECK(hg->econ.last.made[economy::kWool] > 0.0);
 }
 
-TEST_CASE("a game from before the fibre plants keeps its kinds and gains the fibres' native areas") {
-    Land l;
-    SocietyWorld w;
-    l.world(w);
-    Species sp = species_at(l);
-    Society s = bare_society(w, sp);
-    add_group(s, w, l.at(0.0, 0.0), 100.0, 1.0, 0);
-    add_group(s, w, l.at(400.0, 0.0), 100.0, 1.0, 0);
-    // A version-36 living section: one range, garden plants (then kind 7) first tamed, kinds a byte a group.
-    ByteWriter v;
-    v.put<uint8_t>(1);
-    v.put<uint32_t>(1);
-    v.put<int32_t>(living::kCoolGrain);
-    v.put<int32_t>(l.at(0.0, 0.0));
-    v.put(500.0f);
-    v.put(0.0f);
-    v.put<int32_t>(-1);
-    v.put<int32_t>(-1);
-    v.put<int32_t>(0);
-    v.put<uint8_t>(0);
-    v.put<uint32_t>(1);
-    v.put<int32_t>(7);
-    v.put<int32_t>(l.at(400.0, 0.0));
-    v.put<int32_t>(1);
-    v.put<int32_t>(0);
-    v.put(20.0f);
-    v.put<uint32_t>(2);
-    v.put<uint8_t>(0x81);  // the cool-country grain and garden plants
-    v.put<uint8_t>(0x30);  // the hill flock and the great grazer
-    living::State st;
-    ByteReader r(v.bytes().data(), v.bytes().size());
-    REQUIRE(st.load(r, l.grid->cell_count(), s.groups, 36));
-    CHECK(s.groups[0].tamed == (bit(living::kCoolGrain) | bit(living::kGardenPlants)));
-    CHECK(s.groups[1].tamed == (bit(living::kHillFlock) | bit(living::kGreatGrazer)));
-    CHECK(s.groups[0].ills == 0);
-    REQUIRE(st.firsts.size() == 1);
-    CHECK(st.firsts[0].kind == living::kGardenPlants);
-    CHECK(st.fibres_missing);
-    s.living = st;
-    living::sync_living(s, w, 50.0);
-    CHECK_FALSE(s.living.fibres_missing);
-    CHECK(s.living.ranges[0].kind == living::kCoolGrain);
-    for (size_t i = 1; i < s.living.ranges.size(); ++i) CHECK(living::is_fibre(s.living.ranges[i].kind));
-}
-
 TEST_CASE("a kind grown at the edge of its climate is bred for the land, and the bred kind spreads beyond") {
     Land l;
     l.band(300.0, 600.0, [&](int c) { l.temp[c] = 3.0f; });    // cool margin, 0 < x < 600 km

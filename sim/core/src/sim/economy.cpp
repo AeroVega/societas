@@ -100,13 +100,10 @@ namespace {
 void put_arr(ByteWriter &w, const std::array<double, kKinds> &a) {
     for (double v : a) w.put(v);
 }
-bool get_arr(ByteReader &r, std::array<double, kKinds> &a, GoodsLayout layout) {
+bool get_arr(ByteReader &r, std::array<double, kKinds> &a) {
     a.fill(0);
-    for (int i = 0; i < kKinds; ++i) {
-        if (layout != GoodsLayout::All && i == kWool) continue;
-        if (layout == GoodsLayout::NoMinerals && is_mineral(i)) continue;
+    for (int i = 0; i < kKinds; ++i)
         if (!r.get(a[i]) || !std::isfinite(a[i])) return false;
-    }
     return true;
 }
 }  // namespace
@@ -139,11 +136,11 @@ void TownFlow::save(ByteWriter &w) const {
     w.put(local_work_shift);
 }
 
-bool TownFlow::load(ByteReader &r, GoodsLayout layout) {
+bool TownFlow::load(ByteReader &r) {
     for (auto *a : {&season_start_stock, &season_made, &season_used, &season_sea_in, &season_land_in,
                     &season_sea_out, &season_land_out, &port_sea_in, &port_sea_out, &reserve_draw, &imported_stock,
                     &season_river_in, &season_river_out})
-        if (!get_arr(r, *a, layout)) return false;
+        if (!get_arr(r, *a)) return false;
     if (!r.get(storm_blocked_goods) || !r.get(storm_draw_goods) || !r.get(local_shift_goods) || !r.get(prev_buys) ||
         !r.get(prev_craft) || !std::isfinite(prev_craft) || prev_craft < 0.0 ||
         !r.get(sea_closed_by_storm) || !r.get(local_work_shift))
@@ -162,9 +159,9 @@ void GoodsLedger::save(ByteWriter &w) const {
     for (const auto *a : {&made, &used, &spoiled, &in, &out, &other, &asked}) put_arr(w, *a);
 }
 
-bool GoodsLedger::load(ByteReader &r, GoodsLayout layout) {
+bool GoodsLedger::load(ByteReader &r) {
     for (auto *a : {&made, &used, &spoiled, &in, &out, &other, &asked})
-        if (!get_arr(r, *a, layout)) return false;
+        if (!get_arr(r, *a)) return false;
     return true;
 }
 
@@ -186,14 +183,13 @@ void GroupEconomy::save(ByteWriter &w) const {
     flow.save(w);
 }
 
-bool GroupEconomy::load(ByteReader &r, GoodsLayout layout) {
+bool GroupEconomy::load(ByteReader &r) {
     uint8_t h = 0;
-    wool_met = 0.0;
-    if (!get_arr(r, stock, layout) || !get_arr(r, grown, layout) || !year.load(r, layout) || !last.load(r, layout) || !r.get(craft) ||
+    if (!get_arr(r, stock) || !get_arr(r, grown) || !year.load(r) || !last.load(r) || !r.get(craft) ||
         !std::isfinite(craft) || craft < 0.0 || craft > kMaxCraft + 1e-9 || !r.get(specialty) || specialty < -1 ||
-        (specialty > kFiber && specialty != kWool) || (specialty == kWool && layout != GoodsLayout::All) || !r.get(food_in) ||
+        (specialty > kFiber && specialty != kWool) || !r.get(food_in) ||
         !std::isfinite(food_in) || !r.get(salt_met) || !r.get(timber_met) || !r.get(fiber_met) ||
-        (layout == GoodsLayout::All && !r.get(wool_met)) || !r.get(h) || !r.get(record) || !r.get(buys) || !flow.load(r, layout))
+        !r.get(wool_met) || !r.get(h) || !r.get(record) || !r.get(buys) || !flow.load(r))
         return false;
     hungry_year = h != 0;
     for (double v : {salt_met, timber_met, fiber_met, wool_met})
