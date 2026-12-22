@@ -1113,6 +1113,7 @@ func _age_of_life() -> void:
 	main.return_to_worldbuilding()
 	await _wait_for(func(): return main.state.get("has_planet", false) and not main.state.get("busy", true) and main._era_seen == 0, 30.0)
 	_check(not main.state.get("locked", true) and main.ui._part1_boxes[0].visible, "the world before the commit loads back")
+	_check(not main.ui.shell.active and main.ui._time_panel.visible and main.ui._time_panel.is_ancestor_of(main.ui.time_row), "with the interface that goes with it")
 	_check(main.act_kind == 0 and main.brush_kind == -1 and main.weather_tool == -1 and not main._left_down and not main._stroke_open,
 		"no act, brush, tool, stroke or held button carries over to the loaded world")
 
@@ -1418,6 +1419,8 @@ func _check_modes(hud: Part2Hud) -> void:
 		if int(r["kind"]) == 0:
 			plan = r["add"] if r["add"].get("valid", false) else r["remove"]
 	_check(plan.get("valid", false) and float(plan.get("cost", 1.0)) == 0.0, "a forest edit is planned there, free in Sandbox")
+	_check(not main.ui.shell.active and hud._corner.visible and hud._dock.visible and main.ui._time_panel.is_ancestor_of(main.ui.time_row),
+		"Sandbox keeps its own interface")
 	var edits := int(main.state.society.get("resource_edits", 0))
 	hud._resources._show_plan(plan)
 	hud._resources._do()
@@ -1479,6 +1482,62 @@ func _check_chronicles_branch(hud: Part2Hud) -> void:
 		if int(r["kind"]) == 0:
 			forest = r["add"] if r["add"].get("valid", false) else r["remove"]
 	_check(forest.get("valid", false) and float(forest.get("cost", 0.0)) > 0.0, "while a forest there has a Mana price")
+	await _check_shell(hud, g)
+
+
+# Whole-game UI, stage 1: Chronicles is played through the shell. A place, a paid change to its land, its watch,
+# and the way back; the older panels take the workspace's place and give it back.
+func _check_shell(hud: Part2Hud, g: Dictionary) -> void:
+	var shell: GameShell = main.ui.shell
+	main.set_paused(true)
+	await _wait_for(func(): return main.state.get("paused", false), 5.0)
+	_check(shell.active and not hud._corner.visible and shell._bar.is_ancestor_of(main.ui.time_row) and not main.ui._time_panel.visible,
+		"Chronicles is played through the shell, with time in its bar")
+	await tree.process_frame
+	_check(not hud._dock.visible, "its powers are put away until they are asked for")
+	main.set_tool(0)
+	await tree.process_frame
+	_check(hud._dock.visible, "a tool taken by its key brings them out")
+	main.cancel(false)
+	await tree.process_frame
+	_check(main.weather_tool < 0 and not hud._dock.visible, "and Esc puts them away")
+	shell.select_place(int(g["id"]))
+	await tree.process_frame
+	_check(shell.showing() == "place" and shell._workspace.visible and shell._title.text == GameShell.name_of(main.sim.get_group(int(g["id"]))),
+		"a place chosen on the map opens its page")
+	var stood: Vector3 = shell.pose()["at"]
+	shell.open("land", {"group": int(g["id"]), "direction": g["direction"]})
+	var plan := {}
+	for r in main.sim.resource_site(g["direction"], 0).get("rows", []):
+		if int(r["kind"]) in [0, 6, 7] and plan.is_empty() and r["add"].get("affordable", false):
+			plan = r["add"]
+	_check(not plan.is_empty(), "a change to its land can be paid for")
+	shell.open("plan", {"plan": plan, "direction": g["direction"], "group": int(g["id"])})
+	var mana := float(main.state.society.mana)
+	var edits := int(main.state.society.get("resource_edits", 0))
+	main.cancel(false)
+	_check(shell.showing() == "land" and int(main.state.society.get("resource_edits", 0)) == edits, "Esc steps back from a plan and nothing is spent")
+	shell.open("plan", {"plan": plan, "direction": g["direction"], "group": int(g["id"])})
+	shell._page._do()
+	shell._page._do()  # pressed twice
+	await _wait_for(func(): return shell.showing() == "generations", 6.0)
+	_check(shell.showing() == "generations" and int(main.state.society.get("resource_edits", 0)) == edits + 1
+		and absf(mana - float(plan["cost"]) - float(main.state.society.mana)) < 0.01, "confirming twice makes one change, paid once, and shows its watch")
+	main.rig.frame(-stood, 0.5, 0.0)
+	main.toggle_history()
+	await tree.create_timer(0.3).timeout
+	_check(not shell._workspace.visible, "the Record takes the workspace's place")
+	main.cancel(false)
+	await tree.create_timer(0.4).timeout
+	_check(shell._workspace.visible and shell.showing() == "generations", "and gives it back")
+	shell.back()
+	shell.back()
+	await _wait_for(func(): return not main.rig.flying(), 8.0)
+	_check(shell.showing() == "place", "Back walks the trail to the place")
+	shell.close()
+	main.cancel(false)
+	_check(main.pause_menu.is_open, "with nothing open, Esc is the menu")
+	main.pause_menu.back()
 
 
 func _check_landscape_view() -> void:

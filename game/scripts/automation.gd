@@ -34,6 +34,8 @@
 #   --start-shots=<dir> --start-at=<polar|lat,lon>  the start picker and the opening on a chosen start (scripts/start_shots.gd)
 #   --land-shots=<dir> --save=<path> [--stage=<name>]  open a Part 2 save paused and capture sprint 10's views (scripts/land_shots.gd)
 #   --trade-shots=<dir> --save=<path> --stage=<name>  open a walkthrough save paused and capture sprint 11's views (scripts/trade_shots.gd)
+#   --open=<path> --chronicles --look-group=<id>  open a save paused, as Chronicles, over a town (tools/whole-game-ui.ps1)
+#   --slice-shots=<dir> --save=<path> [--stage=<name>]  the Chronicles journey through the new interface, captured and checked (scripts/slice_shots.gd)
 #   --visual-shots=<dir> --save=<path> --stage=<name> [--tag=<name>]  open a walkthrough save paused and capture sprint 13's matched views and clips (scripts/visual_shots.gd)
 #   --town-shots=<dir> --save=<path> --stage=<name>    living town stills, parity, slow check & clips (scripts/town_shots.gd)
 #   --towns-shots=<dir> --save=<path> [--group=<id>]    a town or city close up and its footprint at regional zoom (scripts/towns_shots.gd; --group=-1 picks the highest level)
@@ -104,6 +106,8 @@ func _process(_delta: float) -> void:
 		await load("res://scripts/land_shots.gd").new().run(main, opts["land-shots"], String(opts.get("save", "")), String(opts.get("stage", "")))
 	elif opts.has("trade-shots"):
 		await load("res://scripts/trade_shots.gd").new().run(main, opts["trade-shots"], String(opts.get("save", "")), String(opts.get("stage", "")))
+	elif opts.has("slice-shots"):
+		await load("res://scripts/slice_shots.gd").new().run_slice(main, opts["slice-shots"], String(opts.get("save", "")), String(opts.get("stage", "journey")))
 	elif opts.has("visual-shots"):
 		await load("res://scripts/visual_shots.gd").new().run_visual(main, opts["visual-shots"], String(opts.get("save", "")), String(opts.get("stage", "")), String(opts.get("tag", "after")))
 	elif opts.has("zoom-shots"):
@@ -202,6 +206,18 @@ func _open_save() -> void:
 		main.ui.flash("This opening could not be loaded.")
 		return
 	main.set_paused(true)
+	if opts.has("chronicles"):   # whole-game UI: a save from before the modes, played as Chronicles
+		if main.play_mode() != main.MODE_CHRONICLES:
+			main.sim.choose_mode(main.MODE_CHRONICLES)
+		while main.play_mode() != main.MODE_CHRONICLES:
+			await get_tree().process_frame
+		main.name_dialog.hide()
+		main.name_dialog.is_open = false
+		var g: Dictionary = main.sim.get_group(int(opts.get("look-group", "-1")))
+		if not g.is_empty():
+			main.rig.frame(g["direction"], 0.03, main.rig.heading)
+			main.ui.flash("Click %s, the town in the middle of the view." % GameShell.name_of(g))
+			return
 	var cell := int(opts.get("look-cell", "-1"))
 	if cell >= 0:
 		await get_tree().create_timer(0.5).timeout

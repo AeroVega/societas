@@ -501,6 +501,7 @@ func _forget_planet() -> void:
 		set_overlay(0)
 		ui.part2.forget_wars()
 		ui.part2.reset_readings()
+		ui.shell.reset()
 
 
 func set_params(params: Dictionary) -> void:
@@ -2604,6 +2605,8 @@ func cancel(from_click: bool) -> void:
 	# Sprint 12 (review F13): Esc closes an open panel before it opens the menu.
 	if not from_click and close_open_panel():
 		return
+	if not from_click and ui and ui.shell.cancel():
+		return
 	if act_kind > 0:
 		set_act(0)
 		return
@@ -2748,8 +2751,14 @@ func _select_at(screen_pos: Vector2) -> void:
 			show_record_chain(int(ruin["record"]))
 			return
 		var info: Dictionary = society_view.hover_info(screen_pos)
+		if info.has("site") and ui.shell.active:
+			ui.shell.select_place(int(info["group"]))
+			return
 		if info.has("site"):
 			ui.part2.pin_people(int(info.people))
+			return
+		if info.has("pair_a") and ui.shell.active:   # before the river it crosses: a click takes what the tip named
+			ui.shell.select_route(int(info["pair_a"]), int(info["pair_b"]), info.get("pair_points", PackedVector3Array()), String(info.get("closed", "")))
 			return
 		var river := society_view.river_at(dir)
 		if river != Vector3.ZERO:
@@ -2757,6 +2766,9 @@ func _select_at(screen_pos: Vector2) -> void:
 			return
 		if info.has("route"):
 			ui.part2.pin_route(screen_pos, info)
+			return
+		if ui.shell.active:   # open land: the workspace keeps what it is about
+			ui.part2.close_readings()
 			return
 		var owner: int = sim.land_people_at(dir) if sim.knows_place(dir) else -1
 		if owner >= 0:

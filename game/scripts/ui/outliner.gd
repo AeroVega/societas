@@ -20,11 +20,7 @@ var _toggle: Button
 
 func setup(main_node: Node) -> void:
 	main = main_node
-	set_anchors_and_offsets_preset(Control.PRESET_TOP_RIGHT)
-	offset_right = -12
-	offset_left = -12 - WIDTH
-	offset_top = 184
-	grow_horizontal = Control.GROW_DIRECTION_BEGIN
+	place_right()
 	_box = VBoxContainer.new()
 	_box.add_theme_constant_override("separation", 4)
 	add_child(_box)
@@ -47,6 +43,15 @@ func setup(main_node: Node) -> void:
 	_box.add_child(_rows)
 	main.ledger_changed.connect(_on_rows)
 	visible = false
+
+
+# Its place in every mode the whole-game shell does not lay out.
+func place_right() -> void:
+	set_anchors_and_offsets_preset(Control.PRESET_TOP_RIGHT)
+	offset_right = -12
+	offset_left = -12 - WIDTH
+	offset_top = 184
+	grow_horizontal = Control.GROW_DIRECTION_BEGIN
 
 
 # Whether the ledger's rows are wanted for it (something is followed).

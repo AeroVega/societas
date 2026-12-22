@@ -91,6 +91,9 @@ var hardships: Node
 
 # Part 2 (sprint 5).
 var part2: Part2Hud
+var shell: GameShell             # whole-game UI: the shell Chronicles is played through
+var _time_panel: PanelContainer
+var _bar_end: Array[Control] = []  # the time bar's help and menu
 var _part1_boxes: Array[VBoxContainer] = []
 var _commit_button: Button
 var _subtitle: Label
@@ -139,6 +142,9 @@ func setup(main_node: Node) -> void:
 	continent_map = ContinentMap.new()  # sprint 11 (playtest): Part 2's map, at continent scale
 	add_child(continent_map)
 	continent_map.setup(main)
+	shell = GameShell.new()
+	add_child(shell)
+	shell.setup(main)
 	minimaps = MinimapPanel.new()
 	add_child(minimaps)
 	minimaps.setup(main)
@@ -644,6 +650,7 @@ func _build_time_bar() -> void:
 	var panel := _panel(Control.PRESET_CENTER_TOP)
 	panel.offset_top = 12
 	panel.grow_horizontal = Control.GROW_DIRECTION_BOTH
+	_time_panel = panel
 	var row := HBoxContainer.new()
 	row.add_theme_constant_override("separation", 6)
 	panel.add_child(row)
@@ -704,8 +711,23 @@ func _build_time_bar() -> void:
 	var gap := Control.new()
 	gap.custom_minimum_size = Vector2(6, 0)
 	row.add_child(gap)
+	_bar_end.append(gap)
 	row.add_child(Controls.tip(UiIcons.button("help", "", toggle_help), "Help ({help})"))
 	row.add_child(Controls.tip(UiIcons.button("menu", "", func(): main.pause_menu.open()), "Menu ({cancel}): save, load, options"))
+	_bar_end.append(row.get_child(-2))
+	_bar_end.append(row.get_child(-1))
+
+
+# Whole-game UI: the shell shows the time controls in its own bar while it is
+# active (`middle`), with help and the menu at its end (`end`); null gives them back.
+func lend_time_bar(middle: Control, end: Control) -> void:
+	time_row.reparent(middle if middle else _time_panel, false)
+	for c in _bar_end:
+		c.reparent(end if end else time_row, false)
+	_time_panel.visible = middle == null
+	if middle == null:
+		_clock.custom_minimum_size.x = CLOCK_WIDTH
+		_time_panel.reset_size()
 
 
 # What each layer shows: on the layer's button, not under the bar.
@@ -1120,6 +1142,7 @@ func _sync_part(state: Dictionary) -> void:
 		compass.offset_bottom = compass.offset_top + Compass.SIZE
 		_place_inspector()
 		on_overlay_changed(_legend_overlay)
+	shell.sync(state)
 	if is_locked:
 		part2.update(state)
 		main.history_panel.refresh()
@@ -1250,6 +1273,8 @@ func _clock_text(state: Dictionary) -> String:
 		# Their own season, in their own hemisphere: not the planet's northern one.
 		var word := Game.part2_year_word()
 		text = "%s %d of %s   ·   %s" % [word.substr(0, 1).to_upper() + word.substr(1), Game.part2_year(era), who, their]
+		if shell.active and shell.size.x < GameShell.COMPACT:   # a narrow bar: when, before who
+			text = "%s %d   ·   %s" % [word.substr(0, 1).to_upper() + word.substr(1), Game.part2_year(era), their]
 		# Sprint 11 (playtest): at a day a second or slower, the day of the year and the hour.
 		# (Dec 7: the slow speeds count the planet's own day, so the test is the speed, not Earth time.)
 		if int(state.get("speed_index", 99)) <= 3:

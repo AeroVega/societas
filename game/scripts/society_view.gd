@@ -1224,6 +1224,9 @@ func _sync_trouble_badges(state: Dictionary) -> void:
 
 
 func _inspect_trouble(id: int) -> void:
+	if main.ui.shell.active:   # the place's own page says what is wrong and what can be done
+		main.ui.shell.select_place(id)
+		return
 	var badge: Dictionary = _trouble_badges.get(id, {})
 	if not badge.is_empty():
 		main.ui.part2.inspect_trouble(badge["button"], badge["info"])
@@ -2820,7 +2823,12 @@ func hover_info(screen: Vector2) -> Dictionary:
 
 # A route under the pointer lights up.
 # An empty dictionary lets go (the pointer on nothing, or on the interface).
+var pinned_focus := {}   # whole-game UI: the route the workspace is about, lit while nothing else is
+
+
 func set_focus(focus: Dictionary) -> void:
+	if focus.is_empty() and not pinned_focus.is_empty() and not main.interface_hidden:
+		focus = pinned_focus
 	if focus.is_empty() and main.region_view.close and not main.interface_hidden:
 		var index := int(_river_indices.get(_selected_river, -1))
 		var inhabited: PackedByteArray = _river_reaches.get("populated", PackedByteArray())
@@ -2970,7 +2978,7 @@ func _pointed_at(screen: Vector2) -> Dictionary:
 			lines.append("Homes uphill in this district since year %d" % (Game.part2_year(float(g.get("above_flood_years", 0.0)))))
 		lines.append_array(TradeView.living_lines(g))  # Living Resources: their crops, fibre, herds, breeding and sicknesses
 		lines.append_array(TradeView.village_lines(g, so, main.sim.get_economy(int(g["id"]))))  # sprint 11: what they make and trade
-		return {"site": village_site(g), "people": int(g["people"]), "icon": ["forage", "farm", "herd"][clampi(way, 0, 2)],
+		return {"site": village_site(g), "group": int(g["id"]), "people": int(g["people"]), "icon": ["forage", "farm", "herd"][clampi(way, 0, 2)],
 			"title": ("%s, %s %s of %s" % [place_name, "an" if kind.to_lower().begins_with("a") else "a", kind.to_lower(), people_name]) if place_name != ""
 				else EonFilm._sentence(String(g.get("place", ""))), "lines": lines}
 	if Game.settings.show_routes:

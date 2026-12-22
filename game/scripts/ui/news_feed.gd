@@ -14,6 +14,8 @@ var _scroll: ScrollContainer
 var _rows: VBoxContainer
 var _toggle: Button
 var _collapsed := false
+var crowded := false      # whole-game UI: the left edge is full, so the news waits
+var _bottom := -96.0
 var _last_key := -1
 var _headline_followed := {}  # "kind:id" -> years of latest headline
 
@@ -54,7 +56,7 @@ func setup(main_node: Node) -> void:
 		_collapsed = not _collapsed
 		_toggle.text = "Show" if _collapsed else "Hide"
 		_scroll.visible = not _collapsed
-		offset_top = -96 - (40 if _collapsed else 230))
+		place(offset_left, _bottom))
 	_toggle.focus_mode = Control.FOCUS_NONE
 	head.add_child(_toggle)
 
@@ -69,6 +71,15 @@ func setup(main_node: Node) -> void:
 	_rows.add_theme_constant_override("separation", 2)
 	_scroll.add_child(_rows)
 	visible = false
+
+
+# Where it stands: its left edge, and its foot from the bottom of the window.
+func place(left: float, bottom: float) -> void:
+	_bottom = bottom
+	offset_left = left
+	offset_right = left + WIDTH
+	offset_bottom = bottom
+	offset_top = bottom - (40.0 if _collapsed else 230.0)
 
 
 func reset() -> void:
@@ -97,7 +108,7 @@ func _process(_delta: float) -> void:
 	if news_key != _last_key and main.locked():
 		_last_key = news_key
 		_refresh()
-	var show := not blocked and _rows.get_child_count() > 0
+	var show: bool = not blocked and not (crowded and main.ui.shell.active) and _rows.get_child_count() > 0
 	if show != visible:
 		visible = show
 

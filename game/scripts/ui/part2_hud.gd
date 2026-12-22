@@ -28,6 +28,10 @@ var _mana: Button
 var _mana_label: Label
 var _view_button: Button
 var _tools: Array[Button] = []
+# Whole-game UI: what the shell puts away while Chronicles is played through it.
+var _dock: PanelContainer
+var _shelved: Array[Control] = []
+var _corner: HBoxContainer
 var _tool_tabs: TabContainer
 var _view_menu: MenuButton
 var _readings: PanelContainer
@@ -115,6 +119,7 @@ func _build_strip() -> void:
 	scroll.size = Vector2(340, 53)
 	scroll.vertical_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
 	add_child(scroll)
+	_shelved.append(scroll)
 	_strip.add_theme_constant_override("separation", 6)
 	_strip.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	scroll.add_child(_strip)
@@ -172,6 +177,8 @@ func _build_corner() -> void:
 	row.grow_horizontal = Control.GROW_DIRECTION_BEGIN
 	row.add_theme_constant_override("separation", 6)
 	add_child(row)
+	_shelved.append(row)
+	_corner = row
 	_mana = UiIcons.button("mana", "", func(): pass, "0", 18.0)
 	_mana.mouse_default_cursor_shape = Control.CURSOR_HELP
 	(_mana.get_meta("icon") as UiIcons.IconView).colour = Color(0.72, 0.62, 1.0)
@@ -227,6 +234,7 @@ func refresh_view_menu() -> void:
 
 func _build_tools() -> void:
 	var dock := PanelContainer.new()
+	_dock = dock
 	add_child(dock)
 	dock.set_anchors_and_offsets_preset(Control.PRESET_CENTER_BOTTOM, Control.PRESET_MODE_MINSIZE, 12)
 	dock.grow_horizontal = Control.GROW_DIRECTION_BOTH
@@ -350,6 +358,7 @@ var _planet_menu: MenuButton
 
 func _build_views() -> void:
 	_view_bar = _panel()
+	_shelved.append(_view_bar)
 	_view_bar.set_anchors_and_offsets_preset(Control.PRESET_BOTTOM_LEFT, Control.PRESET_MODE_MINSIZE, 12)
 	_view_bar.grow_vertical = Control.GROW_DIRECTION_BEGIN
 	_view_bar.offset_bottom = -240
@@ -383,6 +392,7 @@ func _build_views() -> void:
 func _build_readings() -> void:
 	var row := HBoxContainer.new()
 	add_child(row)
+	_shelved.append(row)
 	row.set_anchors_and_offsets_preset(Control.PRESET_TOP_RIGHT)
 	row.offset_right = -92
 	row.offset_top = 118
@@ -485,6 +495,31 @@ func _fit_readings() -> void:
 	if not is_equal_approx(height, _scroll.custom_minimum_size.y):
 		_scroll.custom_minimum_size.y = height
 		_readings.reset_size.call_deferred()
+
+
+# The shell takes the place of the button rows and shows the tools only when
+# they are asked for; the map-layer menu moves to its bar. Off: all as before.
+func set_shell(on: bool, bar: Control, at: int) -> void:
+	for c in _shelved:
+		c.visible = not on
+	_dock.visible = not on
+	var home := _view_menu.get_parent()
+	if on and home != bar:
+		_view_menu.set_meta("home_index", _view_menu.get_index())
+		_view_menu.reparent(bar, false)
+		bar.move_child(_view_menu, at)
+		_view_menu.text = "Map layers"
+		_view_menu.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	elif not on and home != _corner:
+		_view_menu.reparent(_corner, false)
+		_corner.move_child(_view_menu, int(_view_menu.get_meta("home_index", _corner.get_child_count() - 1)))
+		_view_menu.text = "View"
+		_view_menu.size_flags_vertical = Control.SIZE_FILL
+	if not on:
+		_card.position = Vector2(12, 122)
+		_layer.set_anchors_and_offsets_preset(Control.PRESET_BOTTOM_LEFT, Control.PRESET_MODE_MINSIZE, 12)
+		_layer.offset_bottom = -292
+		_readings.offset_top = 162
 
 
 func readings_open() -> bool:
@@ -623,7 +658,7 @@ func _update_mode(so: Dictionary) -> void:
 		_gen_button.text = "Generations"
 	# A jump ended: time is stopped; show what changed.
 	var jumps := int(j.get("jumps", 0))
-	if _jump_seen >= 0 and jumps > _jump_seen and not j.get("running", false):
+	if _jump_seen >= 0 and jumps > _jump_seen and not j.get("running", false) and not main.ui.shell.active:
 		if not (_readings.visible and _generations.visible):
 			toggle_generations()
 		main.ui.flash("%d years have passed. Here is what changed." % int(round(float(j.get("report_years", 0.0)) - float(j.get("report_from", 0.0)))))
