@@ -545,14 +545,60 @@ func pick(screen_pos: Vector2, radius := 1.0) -> Vector3:
 				return hit.normalized()
 			at = next
 	var b := origin.dot(dir)
-	var c := origin.dot(origin) - radius * radius
-	var disc := b * b - c
+	if radius == 1.0:
+		return _pick_relief(origin, dir, b)
+	var disc := b * b - origin.dot(origin) + radius * radius
 	if disc < 0.0:
 		return Vector3.ZERO
 	var t := -b - sqrt(disc)
 	if t < 0.0:
 		return Vector3.ZERO
 	return (origin + dir * t).normalized()
+
+
+# Where a ray first meets the land as drawn: high ground stands in front of what lies behind it,
+# and above the sea's own horizon. Walks from the highest the land can stand down to the sea.
+func _pick_relief(origin: Vector3, dir: Vector3, b: float) -> Vector3:
+	var relief: Dictionary = main.state.get("relief", {}) if main else {}
+	var top: float = 1.0 + float(relief.get("max_height_m", 9000.0)) * main.globe.exaggeration_now / _planet_m() if main else 1.0
+	var off := origin.dot(origin) - b * b   # the ray's nearest approach to the centre, squared
+	if off >= top * top:
+		return Vector3.ZERO
+	var from := maxf(-b - sqrt(top * top - off), 0.0)
+	var to := -b - sqrt(1.0 - off) if off < 1.0 else -b + sqrt(top * top - off)
+	if to <= 0.0:
+		return Vector3.ZERO
+	var meets_sea := off < 1.0
+	for round_ in 3:
+		var n := 24 if round_ == 0 else 8
+		var dirs := PackedVector3Array()
+		for i in n + 1:
+			dirs.append((origin + dir * lerpf(from, to, float(i) / n)).normalized())
+		var ground := _surface_at_all(dirs)
+		var hit := -1
+		for i in n + 1:
+			if (origin + dir * lerpf(from, to, float(i) / n)).length_squared() <= ground[i].length_squared():
+				hit = i
+				break
+		if hit < 0:
+			return (origin + dir * to).normalized() if meets_sea or round_ > 0 else Vector3.ZERO
+		var step := (to - from) / n
+		to = from + step * hit
+		from = maxf(to - step, 0.0)
+	return (origin + dir * to).normalized()
+
+
+func _planet_m() -> float:
+	return float(main.state.get("params", {}).get("radius_km", 6371.0)) * 1000.0
+
+
+func _surface_at_all(dirs: PackedVector3Array) -> PackedVector3Array:
+	var rv: RegionView = main.region_view
+	if not main.state.get("has_planet", false):
+		return dirs
+	var pts: PackedVector3Array = main.sim.surface_points(rv.center if rv else Vector3.UP, rv.radius_km if rv else 0.0,
+		dirs, main.globe.exaggeration_now, rv != null and rv.terrain_at(dirs[dirs.size() / 2]))
+	return pts if pts.size() == dirs.size() else dirs
 
 
 # --- Doubles ----------------------------------------------------------------------------

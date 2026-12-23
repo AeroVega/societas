@@ -879,6 +879,7 @@ func _finish_river_build(discard: bool) -> void:
 	mask.serial = _mask_serial
 	mask.has_global = true
 	mask.apply_prepared_gpu_data(built.get("gpu", {}))
+	mask.chart = box["chart"]
 	river_mask = mask
 	main.region_view.set_river_mask(mask)
 	_courses = box["courses"]
@@ -935,6 +936,7 @@ func _sync_planet_rivers() -> void:
 			"rivers": {},
 			"indices": {},
 			"built": built,
+			"chart": sim_ref.basin_map(),
 			"courses": [],
 		}
 	, false, "planet river geometry")
@@ -1027,6 +1029,7 @@ func _sync_rivers() -> void:
 					"rivers": r,
 					"indices": indices,
 					"built": built,
+					"chart": sim_ref.basin_map(),
 					"courses": courses,
 				}
 			, false, "river geometry build")

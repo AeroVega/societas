@@ -172,8 +172,24 @@ ReliefEdit sculpt(const HexGrid &grid, double radius, std::vector<float> &elevat
     switch (dab.mode) {
         case SculptMode::Raise:
         case SculptMode::Lower: {
-            const double by = dab.mode == SculptMode::Raise ? dab.strength : -dab.strength;
-            f = [&, by](const Vec3 &d, double) { return ReliefChange{by * weight(d), 0.0, 0.0}; };
+            // The land answers unevenly, in a pattern fixed in space: strokes build uplands and lowlands
+            // rather than a slab, and the edge of a large one is a coast rather than the brush's outline.
+            // Near gravity's limit each stroke lifts less, so peaks stay peaks.
+            static const GradientNoise noise(0x5EA1A4Dull);
+            const bool up = dab.mode == SculptMode::Raise;
+            const double freq = radius / std::max(0.75 * r, 6.0);
+            const int octaves = std::clamp(static_cast<int>(std::floor(std::log2(std::max(0.75 * r, 6.0) / 5.0))) + 1, 1, 6);
+            f = [&, up, freq, octaves](const Vec3 &d, double ground) {
+                const double t = l.km(d) / r;
+                if (t >= 1.0) return ReliefChange{};
+                const double shore = noise.fbm(d * freq, octaves), lie = noise.fbm(d * freq + Vec3{5.3, 2.9, 8.1}, octaves);
+                // Pushed in and out by up to a third of the way, and always done at the brush's reach.
+                const double w = brush_weight(std::max(t * (1.0 + 0.55 * shore), 1.0 - 5.0 * (1.0 - t)), dab.hardness);
+                const double left = up ? limits.max_height_m - ground : ground + limits.max_depth_m;
+                const double room = smooth(left / (0.5 * (up ? limits.max_height_m : limits.max_depth_m)));
+                const double by = dab.strength * w * (1.0 + 0.45 * std::clamp(1.5 * lie, -1.0, 1.0)) * room;
+                return ReliefChange{up ? by : -by, 0.0, 0.0};
+            };
             break;
         }
         case SculptMode::Flatten:
@@ -282,11 +298,12 @@ ReliefEdit shape_path(const HexGrid &grid, double radius, std::vector<float> &el
     };
 
     // The path wanders: distances are read from a point pushed aside by slow noise.
+    constexpr double kWander = 1.3;  // of the half width, at most
     const double wave = std::max(6.0 * half, 40.0);
     auto bend = [&](const Vec3 &d) {
         const Vec3 q = d * (radius / wave);
         const Vec3 push{noise.fbm(q, 3), noise.fbm(q + Vec3{7.1, 0.0, 3.3}, 3), noise.fbm(q + Vec3{0.0, 5.7, 9.1}, 3)};
-        return normalize(d + push * (0.55 * std::min(half, 30.0) / radius));
+        return normalize(d + push * (kWander * std::min(half, 30.0) / radius));
     };
     const ReliefFunction f = [&](const Vec3 &d, double g) {
         double km, s_km;
@@ -297,7 +314,8 @@ ReliefEdit shape_path(const HexGrid &grid, double radius, std::vector<float> &el
             case PathTool::River:
             case PathTool::Strait: {
                 // A flat floor, then concave walls, cut only where the ground stands higher.
-                const double edge = order.tool == PathTool::River ? 0.35 * half : 0.55 * half;
+                const double edge = (order.tool == PathTool::River ? 0.35 : 0.55) * half *
+                                    (1.0 + 0.5 * noise.fbm(d * (radius / (5.0 * half + 25.0)) + Vec3{1.7, 6.1, 4.4}, 2));
                 const double spur = 1.0 + 0.35 * noise.fbm(d * (radius / (2.2 * half + 6.0)), 3);
                 const double t = std::max(0.0, km - edge) / ((flank - edge) * std::max(0.4, spur));
                 if (t >= 1.0) return ReliefChange{};
@@ -332,7 +350,7 @@ ReliefEdit shape_path(const HexGrid &grid, double radius, std::vector<float> &el
     mid = normalize(mid);
     double far = 0.0;
     for (const Vec3 &p : path.p) far = std::max(far, angle_between(mid, p) * radius);
-    ReliefEdit out = apply_relief(grid, radius, elevation, fine, mid, far + reach_side + 0.6 * std::min(half, 30.0), f, limits);
+    ReliefEdit out = apply_relief(grid, radius, elevation, fine, mid, far + reach_side + kWander * std::min(half, 30.0), f, limits);
 
     // The cells along the path must drain along it (or join two seas, or stand clear of them) though
     // the path is narrower than they are: their own heights follow the floor, the drawn ground stays.

@@ -19,6 +19,8 @@
 #   {"point": [lat, lon]}   {"draw": [[lat, lon]..], "right": bool, "seconds": s}   the pointer resting, and a real drag with the mouse
 #   {"key": "undo"}                           an action of scripts/controls.gd
 #   {"note": "text", "read": [lat, lon]}     prints what the simulation says there
+#   {"map": true}                             prints the land as text (4 by 5 degrees a letter), to aim the steps by
+#   {"probe": [x, y]}                         what lies under a point of the view (0 to 1 across and down)
 #   {"commit": true}
 extends RefCounted
 
@@ -36,6 +38,9 @@ static func dir_of(ll: Array) -> Vector3:
 func run(main_node: Node, steps_path: String, out_dir: String) -> int:
 	main = main_node
 	out = out_dir
+	# A playtest neither takes the keyboard from whoever is at the machine nor hears it.
+	DisplayServer.window_set_flag(DisplayServer.WINDOW_FLAG_NO_FOCUS, true)
+	DisplayServer.window_set_flag(DisplayServer.WINDOW_FLAG_MOUSE_PASSTHROUGH, true)
 	DirAccess.make_dir_recursive_absolute(out)
 	var steps = JSON.parse_string(FileAccess.get_file_as_string(steps_path))
 	if not steps is Array:
@@ -236,6 +241,10 @@ func _do(s: Dictionary) -> bool:
 				main.state.get("shaping", {}).get("water_behind"), rv._in_flight.size(), rv._completed.size(), rv._waiting,
 				rv._refresh.size(), rv.tile_builds, main.society_view._river_build_task])
 		await _frames(int(s.get("frames", 20)))
+	if s.has("probe"):
+		_probe(s["probe"])
+	if s.has("map"):
+		_map()
 	if s.has("note"):
 		_note(s)
 	if s.has("shot"):
@@ -297,6 +306,31 @@ func _clip(name: String, seconds: float, fps: float) -> void:
 			WorkerThreadPool.add_task(func(): img.save_jpg(path, 0.9))
 			n += 1
 		await main.get_tree().process_frame
+
+
+func _probe(at: Array) -> void:
+	var size: Vector2 = main.get_viewport().get_visible_rect().size
+	var d: Vector3 = main.pick(Vector2(at[0], at[1]) * size)
+	if d == Vector3.ZERO:
+		print("note probe: nothing there")
+		return
+	print("note probe %.2f %.2f: %.2f N %.2f E ground %.0f m " % [at[0], at[1], rad_to_deg(asin(d.y)), rad_to_deg(atan2(-d.z, d.x)),
+		main.sim.ground_height_m(d)], main.sim.cell_info(main.sim.cell_at(d)), main.sim.water_at(d))
+
+
+func _map() -> void:
+	var head := "      "
+	for lo in range(-180, 180, 20):
+		head += "%-5d" % lo
+	print(head)
+	for la in range(85, -90, -5):
+		var dirs := PackedVector3Array()
+		for lo in range(-180, 180, 4):
+			dirs.append(dir_of([la, lo]))
+		var row := "%4d  " % la
+		for h in main.sim.map_samples(dirs).get("height_m", PackedFloat32Array()):
+			row += "~" if h < -3000.0 else ("-" if h < 0.0 else ("." if h < 300.0 else ("o" if h < 1000.0 else ("O" if h < 2500.0 else "A"))))
+		print(row)
 
 
 func _note(s: Dictionary) -> void:

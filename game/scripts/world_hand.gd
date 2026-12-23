@@ -142,6 +142,7 @@ var points := PackedVector3Array()   # the path or the pull being drawn
 var hover := Vector3.ZERO       # where the pointer is on the globe
 var _opposite := false
 var _open := false              # a gesture is under way
+var _layer_before := -1         # the layer the plate map took the place of, put back with the tool
 var _last := Vector3.ZERO
 var _last_ms := 0
 var _level := 0.0
@@ -169,8 +170,14 @@ func take(id: String) -> void:
 	tool = id
 	if id != "":
 		page = page_of(id)
-		if id in PLATES and main.globe.overlay != Globe.PLATES:
+	if id in PLATES:
+		if main.globe.overlay != Globe.PLATES:
+			_layer_before = main.globe.overlay
 			main.set_overlay(Globe.PLATES)
+	elif _layer_before >= 0:
+		if main.globe.overlay == Globe.PLATES:
+			main.set_overlay(_layer_before)
+		_layer_before = -1
 	changed.emit()
 
 
@@ -185,6 +192,7 @@ func reset() -> void:
 	tool = ""
 	flipped = false
 	hover = Vector3.ZERO
+	_layer_before = -1
 	changed.emit()
 
 

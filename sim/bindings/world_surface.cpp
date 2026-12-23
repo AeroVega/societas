@@ -145,7 +145,7 @@ Ref<Image> SimCore::basin_map() const {
         mask = river_mask_;
     }
     if (!mask || mask->is_empty()) return {};
-    constexpr int width = 2048, height = width / 2;
+    constexpr int width = 4096, height = width / 2;
     PackedByteArray bytes;
     bytes.resize(width * height);
     bytes.fill(0);
@@ -154,23 +154,32 @@ Ref<Image> SimCore::basin_map() const {
         return Vector2(width * (0.5 + std::atan2(d.z, d.x) / core::kTwoPi),
                        height * (0.5 - std::asin(std::clamp(d.y, -1.f, 1.f)) / core::kPi));
     };
+    Vector3 last;
+    Vector2 last_uv;
     for (const auto &s : mask->segments) {
         const float half = (s.half_km.x + s.half_km.y) * 0.5f;
         if (half < 0.025f) continue;
-        const auto a = uv(s.a);
-        auto delta = uv(s.b) - a;
+        const float weight = std::min(std::log2(half / 0.022f) * 0.36f, 1.f);
+        const bool joined = s.a == last;
+        const Vector2 a = joined ? last_uv : uv(s.a), b = uv(s.b);
+        last = s.b;
+        last_uv = b;
+        auto delta = b - a;
         delta.x = std::remainder(delta.x, float(width));
-        const float weight = std::clamp(std::log2(half / 0.022f) * 0.36f, 0.f, 1.f);
-        const int steps = std::max(1, int(std::ceil(delta.length() * 2)));
-        for (int i = 0; i <= steps; ++i) {
+        const float reach = 0.9f + weight * 0.9f;
+        const int steps = std::max(1, int(std::ceil(delta.length() * 1.5f)));
+        for (int i = joined ? 1 : 0; i <= steps; ++i) {
             const Vector2 c = a + delta * (float(i) / steps);
-            for (int y = int(c.y) - 2; y <= int(c.y) + 2; ++y) {
-                if (y < 0 || y >= height) continue;
-                for (int x = int(c.x) - 2; x <= int(c.x) + 2; ++x) {
-                    const float r = c.distance_to(Vector2(x + 0.5f, y + 0.5f));
-                    const float ink = std::clamp(1.f + weight * 1.4f - r, 0.f, 1.f);
+            const int y0 = std::max(0, int(std::ceil(c.y - 0.5f - reach))), y1 = std::min(height - 1, int(std::floor(c.y - 0.5f + reach)));
+            const int x0 = int(std::ceil(c.x - 0.5f - reach)), x1 = int(std::floor(c.x - 0.5f + reach));
+            for (int y = y0; y <= y1; ++y) {
+                for (int x = x0; x <= x1; ++x) {
+                    const float dx = c.x - x - 0.5f, dy = c.y - y - 0.5f, d2 = dx * dx + dy * dy;
+                    if (d2 >= reach * reach) continue;
                     auto &pixel = p[y * width + ((x + width) % width)];
-                    pixel = std::max(pixel, uint8_t(255 * ink * weight));
+                    const float most = 255.f * weight;
+                    if (float(pixel) >= most) continue;
+                    pixel = std::max(pixel, uint8_t(most * std::min(reach - std::sqrt(d2), 1.f)));
                 }
             }
         }

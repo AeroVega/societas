@@ -227,7 +227,7 @@ func set_river_mask(mask: RiverMask) -> void:
 	# the terrain generation before any of its old jobs can be published.
 	if mask.serial != _course_serial:
 		_course_serial = mask.serial
-		var chart: Image = main.sim.basin_map() if mask.has_global else null
+		var chart: Image = (mask.chart if mask.chart != null else main.sim.basin_map()) if mask.has_global else null
 		main.globe._set_surface("basins_on", chart != null)
 		if chart != null:
 			main.globe._set_surface("basins", ImageTexture.create_from_image(chart))

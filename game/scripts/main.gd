@@ -2086,7 +2086,7 @@ func _update_cursor() -> void:
 		globe.set_cursor(Vector3.UP, 0.0, 0.0)
 		rain_hover = Vector3.ZERO
 		return
-	var dir := pick(get_viewport().get_mouse_position())
+	var dir := hand.hover if hand.tool != "" else pick(get_viewport().get_mouse_position())
 	if weather_target != Vector3.ZERO:
 		dir = weather_target
 	elif weather_tool >= 0 and _hover_override != Vector3.ZERO:

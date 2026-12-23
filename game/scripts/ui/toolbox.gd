@@ -546,9 +546,18 @@ func _fill_stories() -> void:
 			box.add_child(ShellTheme.label("Nothing yet. Impacts, volcanoes, new seas and rivers will be remembered here.", ShellTheme.SMALL, ShellTheme.MUTED))
 			continue
 		var most: int = box.get_meta("most")
-		for i in range(story.size() - 1, maxi(-1, story.size() - 1 - most), -1):
+		# Newest first; the same thing happening again and again is one line.
+		var shown := 0
+		var i := story.size() - 1
+		while i >= 0 and shown < most:
 			var e: Dictionary = story[i]
+			var times := 1
+			while i - times >= 0 and story[i - times]["title"] == e["title"] and story[i - times]["kind"] == e["kind"]:
+				times += 1
+			i -= times
+			shown += 1
 			var go := func():
 				if e["placed"]:
 					main.show_place(e["direction"], maxf(main.rig.target_distance, 1.25))
-			box.add_child(ShellPage.choice(String(e["title"]), String(e["text"]) if most > 3 else "", Game.format_age(e["years"]), go))
+			var title := String(e["title"]) + (" (%d times, the last here)" % times if times > 1 else "")
+			box.add_child(ShellPage.choice(title, String(e["text"]) if most > 3 else "", Game.format_age(e["years"]), go))

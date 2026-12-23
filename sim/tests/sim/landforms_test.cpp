@@ -346,3 +346,39 @@ TEST_CASE("landforms: dump pictures" * doctest::skip()) {
         }
     }
 }
+
+TEST_CASE("sculpting: raised land has a coast of its own, and piles into peaks rather than a table") {
+    Land land(7, -4000.0f);
+    const Vec3 c = dir(12.0, 20.0);
+    SculptDab dab;
+    dab.mode = SculptMode::Raise;
+    dab.center = c;
+    dab.radius_km = 700.0;
+    dab.strength = 1500.0;
+    dab.hardness = 0.4;
+    for (int i = 0; i < 5; ++i) sculpt(*land.grid, kR, land.z, land.fine, dab, land.limits);
+    // Where the shore lies, all round: an outline drawn by the brush alone would be a circle.
+    double nearest = 1e9, farthest = 0.0;
+    for (int k = 0; k < 72; ++k) {
+        double km = 0.0;
+        while (km < 700.0 && land.at(away(c, km, kTwoPi * k / 72.0)) > 0.0) km += 5.0;
+        nearest = std::min(nearest, km);
+        farthest = std::max(farthest, km);
+    }
+    MESSAGE("shore from " << nearest << " to " << farthest << " km out");
+    CHECK(nearest > 150.0);
+    CHECK(farthest <= 700.0);
+    CHECK(farthest - nearest > 60.0);
+    // Pressed on and on, it nears gravity's limit without going flat against it.
+    for (int i = 0; i < 30; ++i) sculpt(*land.grid, kR, land.z, land.fine, dab, land.limits);
+    double low = 1e9, high = -1e9;
+    for (double km = 0.0; km < 250.0; km += 25.0)
+        for (int k = 0; k < 12; ++k) {
+            const double h = land.at(away(c, km, kTwoPi * k / 12.0));
+            low = std::min(low, h);
+            high = std::max(high, h);
+        }
+    MESSAGE("the heart of it stands from " << low << " to " << high << " m, the limit " << land.limits.max_height_m);
+    CHECK(high < land.limits.max_height_m);
+    CHECK(high - low > 30.0);
+}

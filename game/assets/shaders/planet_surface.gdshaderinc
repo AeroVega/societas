@@ -13,7 +13,7 @@ vec3 regional_colour(vec3 colour, vec3 up, vec3 normal_ws, float land, float abo
 	ground = mix(ground, vec3(0.64, 0.54, 0.34), 0.36 * coast);
 	if (basins_on && km > 240.0) {
 		vec2 uv = vec2(0.5 + atan(up.z, up.x) / (2.0 * PI), 0.5 - asin(clamp(up.y, -1.0, 1.0)) / PI);
-		float ink = textureLod(basins, uv, clamp(log2(km / 7400.0), 0.0, 2.5)).r;
+		float ink = textureLod(basins, uv, clamp(log2(km / 3700.0), 0.0, 3.5)).r;
 		ground = mix(ground, vec3(0.017, 0.135, 0.17), smoothstep(0.06, 0.75, ink) * smoothstep(240.0, 980.0, km));
 	}
 	vec3 water = mix(colour * vec3(0.65, 0.78, 0.91), vec3(0.026, 0.27, 0.32), coast * 0.66);
