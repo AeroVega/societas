@@ -188,7 +188,7 @@ func run(main_node: Node) -> int:
 	# moon designer gives way to what the moon does.
 	main.new_planet(Game.default_config())
 	await _wait_for(func(): return main.state.get("has_planet", false) and not main.state.get("busy", true) and main._moon_known >= 0)
-	_check(not main.state["fate"]["has_moon"] and main.ui._moon_design.visible, "a new planet has no moon, and the moon can be designed")
+	_check(not main.state["fate"]["has_moon"] and main.hand.can_use("moon"), "a new planet has no moon, and one can be made")
 	_check(not main.has_safe_point(), "a new planet has no safe point from the one before")
 	main.set_params({"axial_tilt_deg": main.state["params"]["axial_tilt_deg"] + 0.5})
 	await _wait_for(func(): return main.has_safe_point())
@@ -198,7 +198,8 @@ func run(main_node: Node) -> int:
 	await _wait_for(func(): return main.state["fate"]["has_moon"])
 	_check(main.state["fate"]["has_moon"] and absf(main.state["params"]["axial_tilt_deg"] - 23.4) < 0.01, "an Earth-like moon leaves an Earth-like tilt")
 	await tree.create_timer(0.3).timeout
-	_check(not main.ui._moon_design.visible, "the moon is made once")
+	main.hand.take("moon")
+	_check(main.hand.tool == "" and main.ui.toolbox.buttons["moon"].disabled, "the moon is made once")
 
 	# Acts and the planet's fate: a comet raises the sea; piling up volcanic
 	# ages tips the planet, the first warning sign saves a safe point, the
@@ -276,7 +277,7 @@ func _age_of_life() -> void:
 			+ shell._body.get_combined_minimum_size().y)
 	main.ui._show_section(0)
 	print("    Part 1's workspace, tallest section: %d px" % int(tallest))
-	_check(tallest <= 760.0, "and fits a 1080 px screen without scrolling, whatever section shows")
+	_check(tallest <= 1080.0 - GameShell.EDGE, "and fits a 1080 px screen without scrolling, whatever section shows")
 	# Keep building: the dialog pauses time, and closing it lets time run again.
 	main.set_paused(false)
 	await _wait_for(func(): return not main.state.get("paused", true), 5.0)
@@ -590,7 +591,10 @@ func _age_of_life() -> void:
 	_check(main.sim.get_texture_g_key() != 0 and main.globe._tex_g != null, "the season shows on the land (texture G)")
 	_check(main.society_view._settlements.multimesh.instance_count == main.groups().size(),
 		"every group has a settlement on the land")
-	await _wait_for(func(): return not main.society_view.river_mask.is_empty(), 5.0)
+	# The forecast framed the view on wherever the wind carried the rain: back to the homeland.
+	await _wait_for(func(): return not main.rig.flying(), 5.0)
+	main.rig.frame(main.region_view.center, main.LAND_DIST, main.rig.heading)
+	await _wait_for(func(): return main.region_view.close and not main.society_view.river_mask.is_empty(), 5.0)
 	await _wait_for(func(): return not main.rig.flying(), 5.0)  # the view goes to a stop's place by a flight
 	_check(main.region_view.close and not main.society_view.river_mask.is_empty(), "the known land's rivers show close up")
 	var historic := main.state.duplicate(true) as Dictionary
@@ -1134,16 +1138,16 @@ func _age_of_life() -> void:
 	await _check_chronicles_branch(hud)
 	# Back to the designed world, to begin again.
 	# Review B9: nothing armed or held carries over to the loaded world.
-	main.act_kind = 1
+	main.hand.tool = "raise"
+	main.hand._open = true
 	main._left_down = true
-	main._stroke_open = true
 	main.return_to_worldbuilding()
 	await _wait_for(func(): return main.state.get("has_planet", false) and not main.state.get("busy", true) and main._era_seen == 0, 30.0)
 	_check(not main.state.get("locked", true) and not main.ui.shell.people, "the world before the commit loads back")
 	await _wait_for(func(): return main.ui.shell.showing() == "build", 5.0)
 	_check(main.ui.shell.showing() == "build" and main.ui.build_head.is_visible_in_tree() and main.ui.shell._commit.visible and not main.ui.shell._world.visible, "with the interface that goes with it")
-	_check(main.act_kind == 0 and main.brush_kind == -1 and main.weather_tool == -1 and not main._left_down and not main._stroke_open,
-		"no act, brush, tool, stroke or held button carries over to the loaded world")
+	_check(main.hand.tool == "" and not main.hand.working() and main.weather_tool == -1 and not main._left_down,
+		"no tool, gesture or held button carries over to the loaded world")
 
 
 func _click(button: MouseButton, pressed: bool, at: Vector2, shift := false, ctrl := false) -> void:
@@ -1192,68 +1196,126 @@ func _ground_at(at: Vector2) -> float:
 
 
 func _brush_mode() -> void:
+	var hand: WorldHand = main.hand
 	var centre := main.get_viewport().get_visible_rect().size * 0.5
 	_check(main.rig.pick(centre) != Vector3.ZERO, "the middle of the view is on the globe")
 	var undo_base: int = main.state.get("undo_count", 0)
+	_act("tool_12")
+	_check(main.ui.toolbox.open_page() == "land", "Ctrl+2 opens the land page")
 	_act("tool_1")
-	_check(main.brush_kind == main.SCULPT, "slot 1 picks the sculpt brush")
+	_check(hand.tool == "raise", "1 picks the first tool of the open page")
 	var ground := _ground_at(centre)
-	var undo0: int = main.state.get("undo_count", 0)
-	_click(MOUSE_BUTTON_LEFT, true, centre)
-	_click(MOUSE_BUTTON_LEFT, false, centre)
-	await _wait_for(func(): return main.state.get("undo_count", 0) > undo0)
-	await tree.process_frame
+	await _stroke(centre)
 	var raised := _ground_at(centre)
 	_check(raised > ground + 50.0, "left click raises the land")
-	undo0 = main.state.get("undo_count", 0)
-	_click(MOUSE_BUTTON_RIGHT, true, centre)
-	_click(MOUSE_BUTTON_RIGHT, false, centre)
-	await _wait_for(func(): return main.state.get("undo_count", 0) > undo0)
-	await tree.process_frame
+	_check(String(main.state["shaping"]["undo"]["text"]) == "raising the land", "and the undo step is named for it")
+	await _stroke(centre, MOUSE_BUTTON_RIGHT)
 	_check(_ground_at(centre) < raised - 50.0, "right click lowers it")
 	# Standard Controls: X swaps the buttons, so the left button lowers.
 	_act("tool_flip")
 	var lowered := _ground_at(centre)
-	undo0 = main.state.get("undo_count", 0)
-	_click(MOUSE_BUTTON_LEFT, true, centre)
-	_click(MOUSE_BUTTON_LEFT, false, centre)
-	await _wait_for(func(): return main.state.get("undo_count", 0) > undo0)
-	await tree.process_frame
-	_check(main.brush_flipped and _ground_at(centre) < lowered - 50.0, "flipped, left click lowers it")
+	await _stroke(centre)
+	_check(hand.flipped and _ground_at(centre) < lowered - 50.0, "flipped, left click lowers it")
 	_act("tool_flip")
-	var size: float = main.brush_radius_km
+	var size: float = hand.values["size"]
 	_click(MOUSE_BUTTON_WHEEL_UP, true, centre, true)
-	_check(main.brush_radius_km > size * 1.1, "Shift-scroll sizes the brush")
-	var strength: float = main.brush_strength[main.SCULPT]
+	_check(hand.values["size"] > size * 1.1, "Shift-scroll sizes the tool")
+	var strength: float = hand.values["raise_m"]
 	_click(MOUSE_BUTTON_WHEEL_DOWN, true, centre, false, true)
-	_check(absf(main.brush_strength[main.SCULPT] - (strength - 0.05)) < 1e-6, "Ctrl-scroll sets its strength")
+	_check(hand.values["raise_m"] < strength * 0.95, "Ctrl-scroll sets its strength")
 	var distance: float = main.rig.target_distance
 	_click(MOUSE_BUTTON_WHEEL_UP, true, centre)
 	_check(main.rig.target_distance < distance, "plain scroll still zooms")
 	var heading: float = main.rig.heading
-	undo0 = main.state.get("undo_count", 0)
 	_click(MOUSE_BUTTON_MIDDLE, true, centre)
-	var move := InputEventMouseMotion.new()
-	move.position = centre + Vector2(80, 0)
-	move.relative = Vector2(80, 0)
-	main._unhandled_input(move)
+	_move(centre + Vector2(80, 0), Vector2(80, 0))
 	_click(MOUSE_BUTTON_MIDDLE, false, centre + Vector2(80, 0))
-	_check(absf(main.rig.heading - heading) > 0.01 and not main._stroke_open, "middle-drag turns the camera, not the land")
-	_act("tool_3")
-	_check(main.brush_kind == main.ROUGHEN, "slot 3 picks the roughen brush")
-	undo0 = main.state.get("undo_count", 0)
-	main.brush_radius_km = 900.0
-	_click(MOUSE_BUTTON_LEFT, true, centre)
-	_click(MOUSE_BUTTON_LEFT, false, centre)
-	await _wait_for(func(): return main.state.get("undo_count", 0) > undo0)
-	_check(main.state.get("undo_count", 0) > undo0, "a roughen stroke is one undo step")
-	_act("tool_3")
-	_check(main.brush_kind == -1, "slot 3 again turns the brush off")
-	# Undo the four strokes, so the rest of the walkthrough sees the planet as it was.
+	_check(absf(main.rig.heading - heading) > 0.01 and not hand.working(), "middle-drag turns the camera, not the land")
+	# Flatten keeps the height the right button reads.
+	_act("tool_4")
+	_click(MOUSE_BUTTON_RIGHT, true, centre)
+	_click(MOUSE_BUTTON_RIGHT, false, centre)
+	_check(hand.tool == "flatten" and not hand.sample_level, "right click with Flatten keeps the height there")
+	hand.set_value("level_m", 1234.0)
+	hand.set_value("flatten", 1.0)
+	await _stroke(centre)
+	_check(absf(_ground_at(centre) - 1234.0 - main.state["params"]["ocean_level_m"]) < 200.0, "and levels the land to a height chosen (%.0f m)" % _ground_at(centre))
+	_act("tool_4")
+	_check(hand.tool == "", "the same key puts the tool down")
 	for i in 4:
 		main.undo()
 	await _wait_for(func(): return main.state.get("undo_count", 0) <= undo_base)
 	_check(main.state.get("undo_count", 0) == undo_base, "the strokes undo")
+	await _whole_shapes(centre)
+
+
+# Press and let go with a brush: one undo step.
+func _stroke(at: Vector2, button := MOUSE_BUTTON_LEFT) -> void:
+	var undo0: int = main.state.get("undo_count", 0)
+	_click(button, true, at)
+	_click(button, false, at)
+	await _wait_for(func(): return main.state.get("undo_count", 0) > undo0)
+	await tree.process_frame
+
+
+func _move(to: Vector2, by := Vector2.ZERO) -> void:
+	var move := InputEventMouseMotion.new()
+	move.position = to
+	move.relative = by
+	main._unhandled_input(move)
+
+
+# Reimagine Part One: a path, an area, riches, an influence, the planet's water, a
+# strike and a volcano, each through its tool, each one step to undo.
+func _whole_shapes(centre: Vector2) -> void:
+	var hand: WorldHand = main.hand
+	var undo0: int = main.state.get("undo_count", 0)
+	var at: Vector3 = main.rig.pick(centre)
+	var far := centre + Vector2(main.get_viewport().get_visible_rect().size.y * 0.12, 0.0)
+	hand.take("ridge")
+	_check(main.ui.toolbox.open_page() == "land" and main.ui.toolbox.buttons["ridge"].button_pressed, "a tool taken shows on its page")
+	var before: float = main.sim.ground_height_m(at)
+	_click(MOUSE_BUTTON_LEFT, true, centre - (far - centre))
+	_move(centre)
+	_move(far)
+	_check(hand.working() and hand.points.size() >= 2, "a path is drawn while the button is held")
+	_act("cancel")
+	_click(MOUSE_BUTTON_LEFT, false, far)
+	_check(hand.tool == "ridge" and main.state.get("undo_count", 0) == undo0, "Esc gives the path up and keeps the tool")
+	_click(MOUSE_BUTTON_LEFT, true, centre - (far - centre))
+	_move(centre)
+	_move(far)
+	_click(MOUSE_BUTTON_LEFT, false, far)
+	await _wait_for(func(): return main.state.get("undo_count", 0) == undo0 + 1)
+	await tree.process_frame
+	_check(main.state.get("undo_count", 0) == undo0 + 1 and main.sim.ground_height_m(at) > before + 200.0, "a ridge drawn is one step, and stands")
+	hand.take("basin")
+	await _stroke(centre)
+	_check(main.sim.ground_height_m(at) < before + 1500.0, "a basin sinks under it")
+	hand.take("wetter")
+	_check(main.ui.toolbox.open_page() == "climate", "a tool of another page opens it")
+	await _stroke(centre)
+	_check(main.state["shaping"]["influences"].size() == 1, "an influence is laid")
+	var sea: float = main.state["params"]["ocean_level_m"]
+	hand.add_water(50.0)
+	await _wait_for(func(): return main.state["params"]["ocean_level_m"] > sea + 20.0)
+	_check(main.state["params"]["ocean_level_m"] > sea + 20.0 and main.state["shaping"]["undo"]["rewinds"], "water added raises the sea, and can be rewound")
+	hand.take("volcano")
+	await _stroke(centre)
+	hand.take("impact")
+	hand.take_body(0)
+	_click(MOUSE_BUTTON_LEFT, true, centre)
+	_click(MOUSE_BUTTON_LEFT, false, centre)
+	await _wait_for(func(): return int(main.state["shaping"].get("scars", 0)) == 1)
+	await _wait_for(func(): return main.craft.get("scars", []).size() == 1, 5.0)
+	_check(main.craft.get("scars", []).size() == 1 and main.craft.get("story", []).size() >= 3, "a body strikes, and the world remembers it")
+	_act("cancel")
+	for i in main.state.get("undo_count", 0) - undo0:
+		main.undo()
+	await _wait_for(func(): return main.state.get("undo_count", 0) <= undo0)
+	await _wait_for(func(): return absf(main.state["params"]["ocean_level_m"] - sea) < 0.5, 5.0)
+	_check(main.state["shaping"]["influences"].is_empty() and int(main.state["shaping"]["scars"]) == 0 and absf(main.sim.ground_height_m(at) - before) < 1.0,
+		"undone, the ground, the sea and the climate are as they were")
 
 
 # Restless Ground: a plate tool shows the Plates layer; a plume is one undo
@@ -1264,7 +1326,7 @@ func _plates() -> void:
 	_check(main.plate_info.get("plates", []).size() >= 2, "the planet has plates (%d)" % main.plate_info.get("plates", []).size())
 	var plumes: int = main.plate_info.get("hotspots", []).size()
 	var undo0: int = main.state.get("undo_count", 0)
-	main.set_act(main.PLATE_ACT + 3)
+	main.hand.take("plume")
 	_check(main.globe.overlay == Globe.PLATES, "a plate tool shows the Plates layer")
 	_click(MOUSE_BUTTON_LEFT, true, centre)
 	_click(MOUSE_BUTTON_LEFT, false, centre)
@@ -1274,19 +1336,19 @@ func _plates() -> void:
 	main.undo()
 	await _wait_for(func(): return main.plate_info.get("hotspots", []).size() == plumes)
 	_check(main.plate_info.get("hotspots", []).size() == plumes, "Ctrl+Z takes the plume away")
-	main.ui._plate_buttons[main.PLATE_RANGE].pressed.emit()
+	main.ui.toolbox.buttons["range"].pressed.emit()
 	_click(MOUSE_BUTTON_LEFT, true, centre)
-	_check(main.act_kind == main.PLATE_ACT + main.PLATE_RANGE and main._plate_from != Vector3.ZERO,
+	_check(main.hand.tool == "range" and main.hand.working(),
 		"Draw a range begins a plate cut on press")
 	_act("cancel")
 	_click(MOUSE_BUTTON_LEFT, false, centre)
-	_check(main._plate_from == Vector3.ZERO and main.state.undo_count == undo0, "cancelling a range leaves no edit")
-	main.set_act(main.PLATE_ACT)
+	_check(not main.hand.working() and main.state.undo_count == undo0, "cancelling a range leaves no edit")
+	main.hand.take("push")
 	_click(MOUSE_BUTTON_LEFT, true, centre)
 	_click(MOUSE_BUTTON_LEFT, false, centre)
-	_check(main.act_kind == main.PLATE_ACT and main._plate_from == Vector3.ZERO, "a push without a drag sends nothing and stays armed")
+	_check(main.hand.tool == "push" and not main.hand.working(), "a push without a drag sends nothing and stays armed")
 	_act("cancel")
-	_check(main.act_kind == 0, "Esc puts the plate tool down")
+	_check(main.hand.tool == "", "Esc puts the plate tool down")
 	main.set_overlay(0)
 
 
@@ -1387,13 +1449,13 @@ func _view_toggles() -> void:
 	_act("toggle_sun")
 	var clouds: bool = Game.settings.show_clouds
 	_act("toggle_clouds")
-	_check(Game.settings.show_clouds != clouds and main.act_kind == 0, "Shift+C hides the clouds, and arms no comet")
+	_check(Game.settings.show_clouds != clouds and main.hand.tool == "", "Shift+C hides the clouds, and arms no comet")
 	_check(main.globe._clouds.visible and main.globe._cloud_material.get_shader_parameter("cloud_amount") == 0.0,
 		"hidden clouds keep the air shell for ash, haze and steam")
 	_act("toggle_clouds")
 	var moon: bool = Game.settings.show_moon
 	_act("toggle_moon")
-	_check(Game.settings.show_moon != moon and main.moon_view.show_moon == Game.settings.show_moon and main.brush_kind == -1,
+	_check(Game.settings.show_moon != moon and main.moon_view.show_moon == Game.settings.show_moon and main.hand.tool == "",
 		"Shift+M hides the moon, and picks no brush")
 	_act("toggle_moon")
 	var speed: int = main.state.get("speed_index", 0)
@@ -1428,7 +1490,9 @@ func _events_on_the_planet() -> void:
 	_check(ages.size() == 1 and ages[0]["erupting"] and (ages[0]["direction"] as Vector3).distance_to(where) < 1e-3,
 		"a volcanic age erupts where it was placed")
 	_check(main.event_view._columns.multimesh.visible_instance_count > 0, "eruption columns rise from it")
-	_check(main.globe._smooth_material.get_shader_parameter("lava_count") == 1, "its lava glows")
+	var lava: PackedVector4Array = main.globe._smooth_material.get_shader_parameter("lava_sites")
+	_check(main.globe._smooth_material.get_shader_parameter("lava_count") >= 1 and Vector3(lava[0].x, lava[0].y, lava[0].z).distance_to(where) < 1e-3
+		and lava[0].w > 0.0, "its lava glows")
 	_check(main.state["sky"]["mean_haze"] > 0.05 and main.state["sky"]["light"].y < 0.97, "haze dims the light")
 	main.set_paused(true)
 	var comets: int = main.state["fate"]["comets"]

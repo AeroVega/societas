@@ -53,8 +53,7 @@ func open(chosen := Vector3.ZERO) -> void:
 	_busy = true
 	is_open = true
 	visible = true
-	main.set_brush(-1)
-	main.set_act(0)
+	main.hand.take("")
 	main.set_paused(true)
 	_previous_overlay = main.globe.overlay
 	_clear()

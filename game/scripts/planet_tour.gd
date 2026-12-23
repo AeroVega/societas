@@ -15,6 +15,9 @@
 #   {"hide": "node name"}                      leaves a part of the picture out, to see what draws what
 #   {"overlay": n}  {"sun": degrees west of the view, or null}  {"clean": bool}  {"section": id}
 #   {"shot": "name"}  {"clip": "name", "seconds": s, "fps": n}   PNGs into the out folder
+#   {"tool": "river", "set": {"river_km": 10}}   takes a tool of the hand (world_hand.gd) and sets it; "" puts it down
+#   {"point": [lat, lon]}   {"draw": [[lat, lon]..], "right": bool, "seconds": s}   the pointer resting, and a real drag with the mouse
+#   {"key": "undo"}                           an action of scripts/controls.gd
 #   {"note": "text", "read": [lat, lon]}     prints what the simulation says there
 #   {"commit": true}
 extends RefCounted
@@ -154,9 +157,7 @@ func _do(s: Dictionary) -> bool:
 		main.sim.act(int(s["act"]), dir_of(s["at"]))
 		await _next_snapshot()
 	elif s.has("moon"):
-		main.moon_mass = float(s["moon"][0]) * 0.0123
-		main.moon_distance = float(s["moon"][1])
-		main.make_moon(dir_of(s["at"]))
+		main.make_moon(dir_of(s["at"]), float(s["moon"][0]) * 0.0123, float(s["moon"][1]))
 	if s.has("params"):
 		main.set_params(s["params"])
 		await _next_snapshot()
@@ -213,6 +214,18 @@ func _do(s: Dictionary) -> bool:
 			part.visible = false
 		else:
 			print("tour: nothing named ", s["hide"])
+	if s.has("tool"):
+		main.hand.take(String(s["tool"]))
+	if s.has("set"):
+		for k in s["set"]:
+			main.hand.set_value(k, float(s["set"][k]))
+	if s.has("point"):
+		main.set_tool_target(dir_of(s["point"]) if s["point"] != null else Vector3.ZERO)
+	if s.has("draw"):
+		await _draw_with_mouse(s)
+	if s.has("key"):
+		main.do_action(String(s["key"]))
+		await _next_snapshot()
 	if s.has("wait"):
 		await main.get_tree().create_timer(float(s["wait"])).timeout
 	if s.has("settle"):
@@ -232,6 +245,44 @@ func _do(s: Dictionary) -> bool:
 	if s.has("clip"):
 		await _clip(String(s["clip"]), float(s.get("seconds", 5.0)), float(s.get("fps", 12.0)))
 	return true
+
+
+# A drag as the player makes it: press, move, release, through the game's own input.
+func _draw_with_mouse(s: Dictionary) -> void:
+	var way: Array = s["draw"]
+	var button := MOUSE_BUTTON_RIGHT if s.get("right", false) else MOUSE_BUTTON_LEFT
+	var steps := maxi(1, int(float(s.get("seconds", 0.6)) * 30.0))
+	var at := func(t: float) -> Vector3:
+		var x := t * (way.size() - 1)
+		var i := mini(int(x), maxi(way.size() - 2, 0))
+		return dir_of(way[i]) if way.size() == 1 else dir_of(way[i]).slerp(dir_of(way[i + 1]), x - i)
+	var from: Vector3 = at.call(0.0)
+	main.set_tool_target(from)
+	_mouse_button(button, true, from)
+	for k in range(1, steps + 1):
+		var p: Vector3 = at.call(float(k) / steps)
+		main.set_tool_target(p)
+		var mm := InputEventMouseMotion.new()
+		mm.position = main.rig.screen_point(main.rig.surface_at(p))
+		main._unhandled_input(mm)
+		if s.has("shot_at") and k == int(steps * float(s["shot_at"])):
+			await RenderingServer.frame_post_draw
+			main.get_viewport().get_texture().get_image().save_png("%s/%s.png" % [out, s.get("shot_name", "draw")])
+		await main.get_tree().process_frame
+		await main.get_tree().create_timer(0.02).timeout
+	_mouse_button(button, false, at.call(1.0))
+	await _next_snapshot()
+	var no := String(main.state.get("shaping", {}).get("refusal", ""))
+	if no != "":
+		print("tour: refused: ", no)
+
+
+func _mouse_button(button: MouseButton, pressed: bool, at: Vector3) -> void:
+	var e := InputEventMouseButton.new()
+	e.button_index = button
+	e.pressed = pressed
+	e.position = main.rig.screen_point(main.rig.surface_at(at))
+	main._unhandled_input(e)
 
 
 func _clip(name: String, seconds: float, fps: float) -> void:
