@@ -712,6 +712,7 @@ Ref<ImageTexture> SimCore::sync_farm_layout() {
         uint64_t ground = 0;
         std::vector<Vector4> outlying;  // the other places: direction, how far their fields reach
         std::vector<Vector4> built;     // the built-up ground no field is laid on: direction, radius in km
+        const BuiltGround *town = nullptr;  // the main place's part of it
     };
     std::vector<Plot> plots;
     uint64_t key = core::kFnvOffset;
@@ -719,7 +720,6 @@ Ref<ImageTexture> SimCore::sync_farm_layout() {
     hash(cells);
     hash(radius);
     hash(s.config.seed);
-    hash(solids ? solids->serial : 0);
     // Bearings must survive re-tessellation, camera changes and a reload
     // before the first road mesh arrives. Use the same route endpoints.
     if (farm_roads_cells_ != cells || farm_roads_routes_key_ != s.routes_key) {
@@ -788,44 +788,70 @@ Ref<ImageTexture> SimCore::sync_farm_layout() {
             }
         }
     }
-    if (farm_layout_.is_valid() && farm_key_ == key) return farm_layout_;
 
-    // The streets and plots each main place covers.
-    core::parallel_for(
-        static_cast<int>(plots.size()), core::parallel_threads(),
-        [&](int begin, int end) {
-            for (int i = begin; i < end; ++i) {
-                Plot &p = plots[static_cast<size_t>(i)];
-                if (p.homes <= 0) continue;
-                const auto plan = place_plans_.get(s, p.cell, -1, p.site, water.get(), p.ground, p.homes);
-                Vector3 up, north, east;
-                frame_at(p.site, up, north, east);
-                for (const Vector3 &d : footprint(*plan, p.homes)) {
-                    const Vector3 at = offset_dir(p.site, north, east, d.x, d.y, 0.001, radius);
-                    p.built.emplace_back(at.x, at.y, at.z, 0.001f * d.z);
-                }
+    // The streets and plots each main place covers, where it has been laid out: the places within sight of
+    // the camera are, before they are drawn (PlacesView). The others are a round of about their size.
+    const auto piece = [&](const Vector4 &d) {
+        const Vector3 half = Vector3(1, 1, 1) * (0.92f * d.w / radius);
+        return AABB(Vector3(d.x, d.y, d.z) - half, half * 2.0f);
+    };
+    bool rebuilt = false;
+    for (Plot &p : plots) {
+        if (p.homes <= 0) continue;
+        uint64_t own = p.ground;
+        core::fnv1a(own, &p.site, sizeof(p.site));
+        core::fnv1a(own, &p.homes, sizeof(p.homes));
+        BuiltGround &b = built_ground_[p.cell];
+        p.town = &b;
+        if (b.key == own && b.laid_out) continue;
+        const auto plan = place_plans_.peek(s, p.cell, -1, p.site, p.ground, p.homes);
+        if (b.key == own && !plan) continue;
+        b.key = own;
+        b.laid_out = plan != nullptr;
+        b.discs.clear();
+        b.gap_km.clear();
+        b.side = 0;
+        if (plan) {
+            Vector3 up, north, east;
+            frame_at(p.site, up, north, east);
+            const std::vector<Vector3> covered = footprint(*plan, p.homes);
+            for (const Vector3 &d : covered) {
+                const Vector3 at = offset_dir(p.site, north, east, d.x, d.y, 0.001, radius);
+                b.discs.emplace_back(at.x, at.y, at.z, 0.001f * d.z);
             }
-        },
-        8);
+            b.gap_km = built_gaps(covered, b.side, b.step_km);
+        } else {
+            b.discs.emplace_back(p.site.x, p.site.y, p.site.z, static_cast<float>(0.030 + 0.0105 * std::sqrt(p.homes)));
+        }
+        auto pieces = std::make_shared<std::vector<AABB>>();
+        for (const Vector4 &d : b.discs) pieces->push_back(piece(d));
+        b.pieces = std::move(pieces);
+        rebuilt = true;
+    }
+    if (rebuilt || town_ground_key_ != key) {
+        auto ground = std::make_shared<TownGround>();  // no wild tree stands here, and a click here is the place's
+        ground->boxes.reset(static_cast<int64_t>(key), 2.0 / radius);
+        for (const Plot &p : plots) {
+            for (const Vector4 &d : p.built) ground->add(p.group, std::make_shared<const std::vector<AABB>>(1, piece(d)));
+            if (p.town) ground->add(p.group, p.town->pieces);
+        }
+        town_ground_key_ = key;
+        std::lock_guard<std::mutex> lock(spatial_mu_);
+        town_ground_ = std::move(ground);
+        ++town_ground_serial_;
+    }
+    hash(solids ? solids->serial : 0);
+    if (farm_layout_.is_valid() && farm_key_ == key && !rebuilt) return farm_layout_;
 
     // Include secondary sites (quays, ruins, outlying stores). Merge
     // neighbouring reservations so the fragment loop stays local.
     std::unordered_map<int, const Plot *> by_cell;
     std::unordered_map<int, std::vector<Vector4>> reserves;
-    auto ground = std::make_shared<ClearanceMirror>();  // no wild tree stands here, and a click here is the place's
-    ground->reset(static_cast<int64_t>(key), 0.12 / radius);
     for (Plot &p : plots) {
-        for (const Vector4 &d : p.built) {
-            const Vector3 half = Vector3(1, 1, 1) * (0.92f * d.w / radius);
-            ground->add(p.group, AABB(Vector3(d.x, d.y, d.z) - half, half * 2.0f));
-        }
         by_cell[p.cell] = &p;
-        reserves[p.cell] = std::move(p.built);
-    }
-    {
-        std::lock_guard<std::mutex> lock(spatial_mu_);
-        town_ground_ = std::move(ground);
-        ++town_ground_serial_;
+        auto &list = reserves[p.cell];
+        list = std::move(p.built);
+        if (p.town && p.town->side == 0) list.insert(list.end(), p.town->discs.begin(), p.town->discs.end());
     }
     if (solids) {
         if (farm_solid_serial_ != solids->serial || farm_solid_cells_n_ != cells ||
@@ -851,7 +877,11 @@ Ref<ImageTexture> SimCore::sync_farm_layout() {
             const Vector3 at = entry.box.get_center().normalized();
             const float r = 0.007f + entry.box.size.length() * radius * 0.70f;
             auto &list = reserves[cell];
-            bool covered = false;
+            const BuiltGround *town = it->second->town;
+            bool covered = town && town->side > 0 && std::any_of(town->discs.begin(), town->discs.end(), [&](const Vector4 &disk) {
+                return at.distance_to(Vector3(disk.x, disk.y, disk.z)) * radius + 0.6f * r < disk.w;
+            });
+            if (covered) continue;
             for (auto &disk : list) {
                 const float d = at.distance_to(Vector3(disk.x, disk.y, disk.z)) * radius;
                 if (d + 0.6f * r < disk.w) {
@@ -899,10 +929,18 @@ Ref<ImageTexture> SimCore::sync_farm_layout() {
         write(lane, static_cast<float>(p.people));
         float farthest = 0.0f;
         for (const auto &d : list) farthest = std::max(farthest, Vector3(d.x, d.y, d.z).distance_to(p.site) * radius + d.w);
+        const BuiltGround *town = p.town && p.town->side > 0 ? p.town : nullptr;
+        if (town)
+            for (const auto &d : town->discs) farthest = std::max(farthest, Vector3(d.x, d.y, d.z).distance_to(p.site) * radius + d.w);
         write(Vector3(static_cast<float>(p.outlying.size()), farthest, 0.0065f * std::sqrt(static_cast<float>(p.homes))),
               static_cast<float>(list.size()));
+        write(town ? Vector3(static_cast<float>(town->side), town->step_km, 0.0f) : Vector3(), 0.0f);
         for (const auto &d : list) write(Vector3(d.x, d.y, d.z), d.w);
         for (const auto &d : p.outlying) write(Vector3(d.x, d.y, d.z), d.w);
+        if (town) {
+            data.insert(data.end(), town->gap_km.begin(), town->gap_km.end());
+            data.resize((data.size() + 3) / 4 * 4);
+        }
     }
     const int rows = static_cast<int>((data.size() + 4 * width - 1) / (4 * width));
     if (farm_img_.is_null() || farm_img_->get_width() != width || farm_img_->get_height() != rows)
@@ -1103,7 +1141,8 @@ Dictionary SimCore::town_plan(int group_id, int k) const {
         water = river_mask_;
     }
     const int homes = core::home_plots(people), before = std::max(homes, core::home_plots(once));
-    const auto kept = place_plans_.get(*snap, g->cell, k, site, water.get(), ground, before);
+    // The farm layout reads the same plan a step ahead of the people (sync_farm_layout).
+    const auto kept = place_plans_.get(*snap, g->cell, k, site, water.get(), ground, std::max(before, stepped(homes)));
     const core::TownPlan &plan = kept->plan;
     const auto plots = [](const std::vector<core::TownPlot> &from, size_t most) {
         PackedFloat32Array a;
@@ -1149,12 +1188,50 @@ Dictionary SimCore::town_plan(int group_id, int k) const {
 }
 
 int SimCore::place_on_ground(const Vector3 &dir) const {
-    std::shared_ptr<const ClearanceMirror> ground;
+    std::shared_ptr<const TownGround> ground;
     {
         std::lock_guard<std::mutex> lock(spatial_mu_);
         ground = town_ground_;
     }
-    return ground ? ground->id_at(dir.normalized()) : -1;
+    return ground ? ground->group_at(dir.normalized()) : -1;
+}
+
+void SimCore::lay_out_places(const PackedInt32Array &group_ids) const {
+    const std::shared_ptr<const core::Snapshot> snap = places_diff_.snapshot ? places_diff_.snapshot : current_snapshot();
+    if (!snap->grid) return;
+    struct Place {
+        int cell, homes;
+        Vector3 site;
+        uint64_t ground;
+    };
+    std::vector<Place> places;
+    std::shared_ptr<const RiverMaskMirror> water;
+    {
+        std::lock_guard<std::mutex> lock(spatial_mu_);
+        water = river_mask_;
+    }
+    {
+        std::lock_guard<std::mutex> lock(settle_mu_);
+        for (int64_t i = 0; i < group_ids.size(); ++i) {
+            const core::Group *g = snap->society.group(group_ids[i]);
+            if (!g || g->survival.mobile()) continue;
+            const auto site = village_site_overrides_.find(g->id);
+            const auto ground = site_keys_.find(g->id);
+            if (site == village_site_overrides_.end() || ground == site_keys_.end()) continue;
+            const int homes = core::home_plots(core::main_place_people(g->population));
+            const int before = core::home_plots(core::main_place_people(std::max(g->peak, g->population)));
+            places.push_back({g->cell, std::max(before, stepped(homes)), site->second, ground->second});
+        }
+    }
+    core::parallel_for(
+        static_cast<int>(places.size()), static_cast<int>(places.size()),
+        [&](int begin, int end) {
+            for (int i = begin; i < end; ++i) {
+                const Place &p = places[static_cast<size_t>(i)];
+                place_plans_.get(*snap, p.cell, -1, p.site, water.get(), p.ground, p.homes);
+            }
+        },
+        1);
 }
 
 Array SimCore::near_places(const Vector3 &focus, double range_km) const {
@@ -1245,6 +1322,7 @@ void SimCore::clear_village_sites() {
     outlying_sites_.clear();
     site_keys_.clear();
     place_plans_.clear();
+    built_ground_.clear();
     land_sites_cache_valid_ = false;
     ++village_site_revision_;
 }
@@ -2189,7 +2267,8 @@ Dictionary SimCore::scenery_filter_clearances(const AABB &tile_bounds, const Pac
                                               const PackedVector3Array &bound_pos, const PackedVector3Array &bound_size,
                                               const Dictionary &items_in, const Vector3 &anchor) const {
     Dictionary out;
-    std::shared_ptr<const ClearanceMirror> solids, roads, towns;
+    std::shared_ptr<const ClearanceMirror> solids, roads;
+    std::shared_ptr<const TownGround> towns;
     {
         std::lock_guard<std::mutex> lock(spatial_mu_);
         solids = solid_clearance_;

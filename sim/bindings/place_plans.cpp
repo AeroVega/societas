@@ -145,19 +145,28 @@ private:
 
 }  // namespace
 
-std::shared_ptr<const PlacePlan> PlacePlans::get(const core::Snapshot &s, int cell, int k, const Vector3 &site,
-                                                 const RiverMaskMirror *water, uint64_t ground, int homes) {
-    const int64_t id = static_cast<int64_t>(cell) * 64 + k + 1;
+uint64_t PlacePlans::key_of(const core::Snapshot &s, const Vector3 &site, uint64_t ground) {
     uint64_t key = ground;
     const float at[3] = {site.x, site.y, site.z};
     core::fnv1a(key, at, sizeof(at));
     core::fnv1a(key, &s.config.seed, sizeof(s.config.seed));
-    {
-        std::lock_guard<std::mutex> lock(mu_);
-        const auto it = entries_.find(id);
-        if (it != entries_.end() && it->second.key == key && it->second.plan->asked >= std::min(homes, core::town_plan::kMostPlots))
-            return it->second.plan;
-    }
+    return key;
+}
+
+std::shared_ptr<const PlacePlan> PlacePlans::peek(const core::Snapshot &s, int cell, int k, const Vector3 &site,
+                                                  uint64_t ground, int homes) const {
+    const uint64_t key = key_of(s, site, ground);
+    std::lock_guard<std::mutex> lock(mu_);
+    const auto it = entries_.find(static_cast<int64_t>(cell) * 64 + k + 1);
+    if (it == entries_.end() || it->second.key != key || it->second.plan->asked < std::min(homes, core::town_plan::kMostPlots)) return {};
+    return it->second.plan;
+}
+
+std::shared_ptr<const PlacePlan> PlacePlans::get(const core::Snapshot &s, int cell, int k, const Vector3 &site,
+                                                 const RiverMaskMirror *water, uint64_t ground, int homes) {
+    if (auto known = peek(s, cell, k, site, ground, homes)) return known;
+    const int64_t id = static_cast<int64_t>(cell) * 64 + k + 1;
+    const uint64_t key = key_of(s, site, ground);
     // Laid out with room to grow, so a growing place is seldom laid out again.
     auto made = std::make_shared<PlacePlan>();
     made->asked = std::min(core::town_plan::kMostPlots, std::max(k < 0 ? 40 : 16, homes + homes / 2));
@@ -220,6 +229,34 @@ std::vector<Vector3> footprint(const PlacePlan &place, int homes) {
         out.emplace_back(static_cast<float>(x), static_cast<float>(y), static_cast<float>(r));
     }
     return out;
+}
+
+std::vector<float> built_gaps(const std::vector<Vector3> &discs, int &side, float &step_km) {
+    constexpr double kOpenM = 40.0;  // the farthest gap anything asks about
+    constexpr int kMostSide = 160;
+    double half = 0.0;
+    for (const Vector3 &d : discs) half = std::max(half, static_cast<double>(std::max(std::fabs(d.x), std::fabs(d.y)) + d.z));
+    half += kOpenM;
+    double step = 16.0;
+    side = static_cast<int>(std::ceil(2.0 * half / step)) + 1;
+    if (side > kMostSide) {
+        side = kMostSide;
+        step = 2.0 * half / (side - 1);
+    }
+    step_km = static_cast<float>(0.001 * step);
+    const double first = -0.5 * (side - 1) * step;
+    std::vector<float> gaps(static_cast<size_t>(side) * side, static_cast<float>(0.001 * kOpenM));
+    for (const Vector3 &d : discs) {
+        const double reach = d.z + kOpenM;
+        const auto from = [&](double v) { return std::clamp(static_cast<int>(std::floor((v - reach - first) / step)), 0, side - 1); };
+        const auto to = [&](double v) { return std::clamp(static_cast<int>(std::ceil((v + reach - first) / step)), 0, side - 1); };
+        for (int j = from(d.y); j <= to(d.y); ++j)
+            for (int i = from(d.x); i <= to(d.x); ++i) {
+                float &gap = gaps[static_cast<size_t>(j) * side + i];
+                gap = std::min(gap, static_cast<float>(0.001 * (std::hypot(first + i * step - d.x, first + j * step - d.y) - d.z)));
+            }
+    }
+    return gaps;
 }
 
 }  // namespace societas_bindings

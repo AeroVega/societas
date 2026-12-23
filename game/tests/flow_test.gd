@@ -490,7 +490,7 @@ func _age_of_life() -> void:
 			"the terrain lays its fields round the actual settlement")
 		var yard := 0.0   # farm_layout.gdshaderinc: the ground kept clear, [direction, km], after the district's own records
 		for j in int(records[offset + 19]):
-			var o := offset + 20 + 4 * j
+			var o := offset + 24 + 4 * j
 			if Vector3(records[o], records[o + 1], records[o + 2]).distance_to(sites[group.id]) < 1e-6:
 				yard = maxf(yard, records[o + 3])
 		_check(yard >= 0.069, "and leaves a yard there")

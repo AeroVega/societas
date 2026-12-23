@@ -11,6 +11,8 @@
 # - stalls: a market's pitches.
 import math
 
+import bmesh
+
 from societas_art import _rect, _ring, _stack, _wall_shade, door
 
 RUN = 6.0
@@ -365,8 +367,11 @@ def woodpile(p, lod):
     else:
         for row in range(5):
             for k in range(8 - row % 2):
-                p.tube((-1.24 + 0.34 * k + 0.17 * (row % 2), -0.42, 0.16 + 0.24 * row),
-                       (-1.24 + 0.34 * k + 0.17 * (row % 2), 0.42, 0.16 + 0.24 * row), 0.16, 0.16, 5, "timber", 0.62 + 0.07 * ((k * 3 + row) % 5))
+                log = p.tube((-1.24 + 0.34 * k + 0.17 * (row % 2), -0.42, 0.16 + 0.24 * row),
+                             (-1.24 + 0.34 * k + 0.17 * (row % 2), 0.42, 0.16 + 0.24 * row), 0.16, 0.16, 5, "timber", 0.62 + 0.07 * ((k * 3 + row) % 5))
+                if 0 < k < 7 - row % 2:
+                    _unseen(p, log, lambda n, c: abs(n.y) < 0.5)   # inside the stack only its ends show
+        p.box((0, 0, 0.62), (2.5, 0.7, 1.1), "bark", 0.5)          # the dark between them
         for x in (-1.5, 1.5):
             p.box((x, 0, 0.65), (0.12, 0.12, 1.6), "bark", 0.7)
     p.box((0, 0, 1.36), (3.2, 1.1, 0.1), "bark", 0.86, tilt=(0.1, 'X'))
@@ -420,18 +425,30 @@ def rails(p, lod):
             p.box((s * RUN / 4, 0.03 * s, z + 0.03 * s), (RUN / 2 + 0.15 if s else RUN, 0.08, 0.13), "timber", 0.82)
 
 
+def _unseen(p, faces, hidden):
+    # Leaves out the faces nobody can see: a wall is drawn by the hundred, and cast into four shadow maps.
+    gone = []
+    for f in faces:
+        f.normal_update()
+        if hidden(f.normal, f.calc_center_median()):
+            gone.append(f)
+    bmesh.ops.delete(p.bm, geom=gone, context='FACES')
+
+
 def drystone(p, lod):
     # A field-stone wall, 1.1 m high, its cope set on edge.
     p.prism([(-RUN / 2, -0.34), (RUN / 2, -0.34), (RUN / 2, 0.34), (-RUN / 2, 0.34)], -0.7, 0.55, "stone", 0.68)
     p.prism([(-RUN / 2, -0.26), (RUN / 2, -0.26), (RUN / 2, 0.26), (-RUN / 2, 0.26)], 0.55, 1.0, "stone", 0.86)
     if lod == 0:
         rng = p.plan(3)
+        for k in range(10):
+            x = -RUN / 2 + (k + 0.5) * RUN / 10
+            _unseen(p, p.box((x, 0, 1.06), (0.5, 0.46, 0.2 + 0.12 * rng.random()), "stone", 0.62 + 0.3 * rng.random(),
+                             tilt=(0.3 * (rng.random() - 0.5), 'Y')), lambda n, c: n.z < -0.9)
         for k in range(12):
-            x = -RUN / 2 + (k + 0.5) * RUN / 12
-            p.box((x, 0, 1.06), (0.4, 0.46, 0.2 + 0.12 * rng.random()), "stone" if k % 4 == 1 else "stone", 0.62 + 0.3 * rng.random(), tilt=(0.3 * (rng.random() - 0.5), 'Y'))
-        for k in range(14):
-            x, z, s = rng.uniform(-2.8, 2.8), rng.uniform(0.05, 0.85), 1 if k % 2 else -1
-            p.box((x, s * (0.35 if z < 0.5 else 0.27), z), (0.5, 0.1, 0.26), "stone" if k % 3 else "stone", 0.66 + 0.24 * rng.random())
+            x, z, s = rng.uniform(-2.7, 2.7), rng.uniform(0.05, 0.85), 1 if k % 2 else -1
+            _unseen(p, p.box((x, s * (0.35 if z < 0.5 else 0.27), z), (0.55, 0.1, 0.26), "stone", 0.66 + 0.24 * rng.random()),
+                    lambda n, c, s=s: n.y * s < -0.9 or n.z < -0.9)
 
 
 def mud_wall(p, lod):
@@ -480,7 +497,8 @@ def beds(p, lod):
             n = 8 if lod == 0 else 2
             x = -2.9 + (j + 0.5) * 5.8 / n
             if lod == 0:
-                p.blob((x, y + rng.uniform(-0.08, 0.08), 0.26), rng.uniform(0.24, 0.34), 1, slot, squash=0.8)
+                _unseen(p, p.blob((x, y + rng.uniform(-0.08, 0.08), 0.26), rng.uniform(0.24, 0.34), 1, slot, squash=0.8),
+                        lambda n, c: c.z < 0.2)   # below the soil
             else:
                 p.box((x, y, 0.28), (2.7, 0.55, 0.24), slot, 0.86)
     _beds(p, lod, 6.0, 5.0, 4, plants)

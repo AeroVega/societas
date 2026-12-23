@@ -59,7 +59,8 @@ const TIERS := {
 	"boats_harbour": [ 60.0, 960.0, 10.0, 90.0, 90.0],
 	"prop_mid":      [ 30.0, 620.0,  5.0, 40.0, 45.0],
 	"prop_fine":     [ 20.0, 500.0,  4.0, 30.0, 35.0],
-	"near":          [  2.4,  34.0,  0.4,  6.0,  8.0],   # the near layer (TownDresser.lay_near): a roof there is a pixel at 13 km
+	"near":          [  1.6,  34.0,  0.3,  6.0,  8.0],   # the near layer (TownDresser.lay_near): a roof there is a pixel at 13 km
+	"near_low":      [  0.7,  34.0,  0.15, 6.0,  8.0],   # and what stands no higher than a person: two pixels at 0.6 km
 }
 # The near layer: every home, garden and wall of the places within NEAR_LAYER_KM of the ground under the
 # camera, while it is lower than NEAR_LAYER_ALT_KM; kept until NEAR_LAYER_KEEP times that far.
@@ -70,6 +71,7 @@ const NEAR_LAYER_KEEP := 1.25
 const NEAR_LAYER_MOVE_KM := 3.0     # the camera moves this far before the places round it are looked up again
 const NEAR_CHUNK_M := 300.0
 const NEAR_SCAN_KM := 1.0           # and this far before its chunks are sorted by distance again
+const NEAR_LOW := ["+closes/", "+cargo/", "+people/", "+stalls/", "+town_props/", "+farmyard/woodpile", "+farmyard/hives", "+farmyard/trough", "+farmyard/rick"]
 const NEAR_FAMILIES := ["hut", "town_house", "quarters", "commons", "granary", "livestock_pen", "town_props", "workshop", "seats",
 	"ruins", "dwellings", "farmsteads", "industry", "cargo", "people", "defences", "forts", "plinth", "dock", "boats", "harbour_props",
 	"homestead", "farmyard", "closes", "waterfront", "stalls", "works"]
@@ -378,7 +380,7 @@ func _make(key: String, mat: ShaderMaterial, mesh: Mesh = null) -> void:
 
 static func _tier_name(item_key: String) -> String:
 	if item_key.begins_with(NEAR_MARK):
-		return "near"
+		return "near_low" if NEAR_LOW.any(func(low: String) -> bool: return item_key.begins_with(low)) else "near"
 	var fam := item_key.get_slice("/", 0)
 	if fam == "plinth":
 		return "building"
@@ -1108,15 +1110,30 @@ func _prepare_jobs() -> void:
 		return a[4] < b[4])
 
 
+# Lays out the next few places of the queue at once; one by one they would hold up what is drawn.
+const LAID_OUT_AT_ONCE := 12
+var _laid_out := 0
+func _lay_out_ahead() -> void:
+	var ids := PackedInt32Array()
+	_laid_out = _built
+	while _laid_out < _jobs.size() and _jobs[_laid_out][2] == "village" and ids.size() < LAID_OUT_AT_ONCE:
+		ids.append(int((_jobs[_laid_out][3] as Dictionary).get("id", -1)))
+		_laid_out += 1
+	_ctx.sim.lay_out_places(ids)
+
+
 func _build_batch() -> void:
 	if _ctx.prepare:
 		_ctx.prepare = false
 		_prepare_jobs()
 	var t0 := Time.get_ticks_usec()
 	_built = 0
+	_laid_out = 0
 	while _built < _jobs.size() and Time.get_ticks_usec() - t0 < BATCH_US:
 		var j: Array = _jobs[_built]
 		var slot: String = j[0]
+		if j[2] == "village" and _built >= _laid_out:
+			_lay_out_ahead()
 		if _solids == null:
 			_solids = AssetClearance.new(SOLID_STEP_KM / _planet_km)
 		if _structure_solids == null:
@@ -3432,12 +3449,12 @@ func _assign_bands(force: bool, initial := false) -> void:
 		lod0_in_lim[ti] = (d0 + b0) * NEAR_IN + 35.0
 		lod0_out_lim[ti] = (d0 + b0) * NEAR_OUT + 45.0
 		lod1_min_lim[ti] = maxf(0.0, d0 - b0 - 45.0)
-		if String(TIERS.keys()[ti]) == "near":
-			var pad := NEAR_SCAN_KM * 5.0 * rs   # looked at again after a kilometre or so, not after 24
-			limits[ti] = d1 + b1 + pad
-			lod0_in_lim[ti] = d0 + b0 + 0.3 * pad
-			lod0_out_lim[ti] = d0 + b0 + 0.45 * pad
-			lod1_min_lim[ti] = maxf(0.0, d0 - b0 - pad)
+		if String(TIERS.keys()[ti]).begins_with("near"):
+			var pad := move_thr * 1.1   # as far as the camera goes before the chunks are looked at again
+			limits[ti] = d1 + b1 + 5.0 * NEAR_SCAN_KM * rs
+			lod0_in_lim[ti] = d0 + b0 + pad
+			lod0_out_lim[ti] = d0 + b0 + 1.4 * pad
+			lod1_min_lim[ti] = maxf(0.0, d0 - b0 - 1.4 * pad)
 	var res: Dictionary = main.sim.assign_place_bands(planes, cp, CameraCull.TURN_MARGIN, _planet_km,
 		limits, lod0_in_lim, lod0_out_lim, lod1_min_lim, near_road_lim, force, initial)
 	_min_town_d = float(res.get("min_town_d", INF))
@@ -3679,7 +3696,7 @@ func _set_ranges() -> void:
 			_shadow_lod0_nodes.append(inst)
 		inst.lod_bias = 4.0 if detailed else 1.0
 		if lod0 and not detailed and GraphicsQuality.level() == GraphicsQuality.HIGH \
-				and _tier_name(item_key) in ["landmark", "building", "ruin", "prop_mid", "near"]:
+				and _tier_name(item_key) in ["landmark", "building", "ruin", "prop_mid", "near", "near_low"]:
 			detailed = true   # in an evening light whatever stands up throws a long shadow
 			_shadow_lod0_nodes.append(inst)
 		inst.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_ON if (detailed and _shadows_low_alt) else GeometryInstance3D.SHADOW_CASTING_SETTING_OFF

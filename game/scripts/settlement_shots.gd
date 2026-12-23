@@ -344,7 +344,9 @@ func _flight(group_id: int, film: bool) -> int:
 	main.sun_hold = _sun_of(at, SUN)
 	_hide_marks(false)
 	var out := FileAccess.open(dir.path_join("flight_%d.csv" % group_id), FileAccess.WRITE)
-	out.store_line("pass,t,frame_ms,km,places,scenery")
+	var view: RID = main.get_viewport().get_viewport_rid()
+	RenderingServer.viewport_set_measure_render_time(view, true)
+	out.store_line("pass,t,frame_ms,km,places,render_ms,gpu_ms")
 	var f := RegionView.frame_at(at)
 	for pass_name in (["film"] if film else ["cold", "warm"]):
 		_pose(at, f, 0.0)
@@ -369,8 +371,9 @@ func _flight(group_id: int, film: bool) -> int:
 				img.save_png(dir.path_join("flight_%d_%04d.png" % [group_id, i]))
 				t += 0.125
 			else:
-				out.store_line("%s,%.4f,%.3f,%.2f,%d,%d" % [pass_name, t, ms, main.rig.dist * _planet_km(),
-					main.society_view.places.instances_drawn, 0])
+				out.store_line("%s,%.4f,%.3f,%.2f,%d,%.3f,%.3f" % [pass_name, t, ms, main.rig.dist * _planet_km(),
+					main.society_view.places.instances_drawn, RenderingServer.viewport_get_measured_render_time_cpu(view),
+					RenderingServer.viewport_get_measured_render_time_gpu(view)])
 				t += ms / 1000.0
 			i += 1
 	out.close()

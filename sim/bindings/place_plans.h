@@ -28,18 +28,26 @@ public:
     // homes. `ground` names the state of the land and its water.
     std::shared_ptr<const PlacePlan> get(const societas::Snapshot &s, int cell, int k, const godot::Vector3 &site,
                                          const RiverMaskMirror *water, uint64_t ground, int homes);
+    // The same plan if it has been laid out already, or nothing.
+    std::shared_ptr<const PlacePlan> peek(const societas::Snapshot &s, int cell, int k, const godot::Vector3 &site,
+                                          uint64_t ground, int homes) const;
     void clear();
 
 private:
+    static uint64_t key_of(const societas::Snapshot &s, const godot::Vector3 &site, uint64_t ground);
     struct Entry {
         uint64_t key = 0;
         std::shared_ptr<const PlacePlan> plan;
     };
-    std::mutex mu_;
+    mutable std::mutex mu_;
     std::unordered_map<int64_t, Entry> entries_;
 };
 
 // The built-up ground of a place of `homes` homes: discs (metres east, metres north, radius in metres).
 std::vector<godot::Vector3> footprint(const PlacePlan &place, int homes);
+
+// The distance to those discs, km (below 0 on them), at the points of a square grid about the site: rows
+// from south to north, each from west to east. The last few steps on every side are open ground.
+std::vector<float> built_gaps(const std::vector<godot::Vector3> &discs, int &side, float &step_km);
 
 }  // namespace societas_bindings

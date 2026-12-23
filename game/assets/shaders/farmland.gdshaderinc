@@ -77,19 +77,14 @@ vec3 farmland(vec3 ground, vec3 up, float px, float altitude, float temp, float 
 	vec3 delta = (up - site.xyz) * radius;
 	float d = length(delta);
 	vec4 counts = farm_record(slot + 4);
-	int count = int(counts.w);
 	float hold = farm_hold(up, slot, site, counts, d, radius);
 	if (hold > 1.6) return ground;
 	vec2 q = vec2(dot(delta, axis.xyz), dot(delta, cross(site.xyz, axis.xyz)));
 	// No field within a place's own streets, yards and closes. Its ground is trodden bare in patches, the
 	// more so toward the middle of a large one, with grass left where few pass.
 	float clearance = 1.0;
-	if (px < 0.25 && count > 0 && d <= counts.y + 0.025) {
-		for (int j = 0; j < count; j++) {
-			vec4 reserve = farm_record(slot + 5 + j);
-			float gap = length((up - reserve.xyz) * radius) - reserve.w;
-			clearance = min(clearance, smoothstep(-0.004, 0.014, gap));
-		}
+	if (px < 0.25 && d <= counts.y + 0.025) {
+		clearance = smoothstep(-0.004, 0.014, farm_built_gap(up, slot, site.xyz, delta, counts, radius));
 		if (clearance < 1.0) {
 			float town_lod = log2(max(px * 0.18 * 256.0, 1e-4));
 			float broad = farm_noise_lod(q * 30.0, 1.7, town_lod + 4.91);

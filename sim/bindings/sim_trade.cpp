@@ -457,36 +457,34 @@ void ClearanceMirror::rebuild(int64_t new_serial, double new_step, const PackedV
     for (int64_t i = 0; i < n; ++i) add(static_cast<int32_t>(i), AABB(mp[i], sp[i]));
 }
 
-int32_t ClearanceMirror::id_at(const Vector3 &point) const {
-    const auto it = buckets.find(pack_cell(static_cast<int>(std::floor(point.x / step)), static_cast<int>(std::floor(point.y / step)),
-                                           static_cast<int>(std::floor(point.z / step))));
-    if (it == buckets.end()) return -1;
-    for (const int32_t i : it->second)
-        if (entries[static_cast<size_t>(i)].box.has_point(point)) return entries[static_cast<size_t>(i)].id;
-    return -1;
+bool ClearanceMirror::overlaps(const AABB &box) const {
+    return any_over(box, [](int32_t) { return true; });
 }
 
-bool ClearanceMirror::overlaps(const AABB &box) const {
-    if (entries.empty()) return false;
-    const Vector3 end = box.position + box.size;
-    const int x0 = static_cast<int>(std::floor(box.position.x / step));
-    const int y0 = static_cast<int>(std::floor(box.position.y / step));
-    const int z0 = static_cast<int>(std::floor(box.position.z / step));
-    const int x1 = static_cast<int>(std::floor(end.x / step));
-    const int y1 = static_cast<int>(std::floor(end.y / step));
-    const int z1 = static_cast<int>(std::floor(end.z / step));
-    // A box across more cells than there are entries (a whole terrain tile) is quicker held against each.
-    if ((x1 - x0 + 1.0) * (y1 - y0 + 1.0) * (z1 - z0 + 1.0) > static_cast<double>(entries.size()))
-        return std::any_of(entries.begin(), entries.end(), [&](const Entry &e) { return box.intersects(e.box); });
-    for (int x = x0; x <= x1; ++x)
-        for (int y = y0; y <= y1; ++y)
-            for (int z = z0; z <= z1; ++z) {
-                const auto it = buckets.find(pack_cell(x, y, z));
-                if (it == buckets.end() || it->second.empty()) continue;
-                for (const int32_t idx : it->second)
-                    if (box.intersects(entries[static_cast<size_t>(idx)].box)) return true;
-            }
-    return false;
+void TownGround::add(int32_t group, std::shared_ptr<const std::vector<AABB>> pieces) {
+    if (!pieces || pieces->empty()) return;
+    AABB all = pieces->front();
+    for (const AABB &p : *pieces) all = all.merge(p);
+    boxes.add(static_cast<int32_t>(places.size()), all);
+    places.push_back({group, std::move(pieces)});
+}
+
+bool TownGround::overlaps(const AABB &box) const {
+    return boxes.any_over(box, [&](int32_t i) {
+        const auto &pieces = *places[static_cast<size_t>(i)].pieces;
+        return std::any_of(pieces.begin(), pieces.end(), [&](const AABB &p) { return box.intersects(p); });
+    });
+}
+
+int32_t TownGround::group_at(const Vector3 &point) const {
+    int32_t found = -1;
+    boxes.any_over(AABB(point, Vector3()), [&](int32_t i) {
+        const Place &place = places[static_cast<size_t>(i)];
+        if (std::none_of(place.pieces->begin(), place.pieces->end(), [&](const AABB &p) { return p.has_point(point); })) return false;
+        found = place.group;
+        return true;
+    });
+    return found;
 }
 
 RiverCoursesCache::EdgeKey RiverCoursesCache::make_key(const Vector3 &a, const Vector3 &b) {
