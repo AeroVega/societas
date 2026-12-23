@@ -59,7 +59,24 @@ const TIERS := {
 	"boats_harbour": [ 60.0, 960.0, 10.0, 90.0, 90.0],
 	"prop_mid":      [ 30.0, 620.0,  5.0, 40.0, 45.0],
 	"prop_fine":     [ 20.0, 500.0,  4.0, 30.0, 35.0],
+	"near":          [  1.6,  34.0,  0.3,  6.0,  8.0],   # the near layer (TownDresser.lay_near): a roof there is a pixel at 13 km
+	"near_low":      [  0.7,  34.0,  0.15, 6.0,  8.0],   # and what stands no higher than a person: two pixels at 0.6 km
 }
+# The near layer: every home, garden and wall of the places within NEAR_LAYER_KM of the ground under the
+# camera, while it is lower than NEAR_LAYER_ALT_KM; kept until NEAR_LAYER_KEEP times that far.
+const NEAR_MARK := "+"              # its models' keys, so they have buffers and distances of their own
+const NEAR_LAYER_KM := 32.0
+const NEAR_LAYER_ALT_KM := 30.0
+const NEAR_LAYER_KEEP := 1.25
+const NEAR_LAYER_MOVE_KM := 3.0     # the camera moves this far before the places round it are looked up again
+const NEAR_CHUNK_M := 300.0
+const NEAR_SCAN_KM := 1.0           # and this far before its chunks are sorted by distance again
+const NEAR_LOW := ["+closes/", "+cargo/", "+people/", "+stalls/", "+town_props/", "+farmyard/woodpile", "+farmyard/hives", "+farmyard/trough", "+farmyard/rick"]
+const NEAR_FAMILIES := ["hut", "town_house", "quarters", "commons", "granary", "livestock_pen", "town_props", "workshop", "seats",
+	"ruins", "dwellings", "farmsteads", "industry", "cargo", "people", "defences", "forts", "plinth", "dock", "boats", "harbour_props",
+	"homestead", "farmyard", "closes", "waterfront", "stalls", "works"]
+const SOLID_STEP_KM := 0.1          # the clearance grid buildings are placed on
+const ROAD_STEP_KM := 1.5           # and the one roads, whose pieces are long, are held against
 const NEAR_EDGE_KM := 60.0
 const ROAD_EDGE_KM := 40.0
 const NEAR_IN := 1.05               # a chunk joins the near buffers inside this many times its LOD0 distance
@@ -79,11 +96,13 @@ const SYNC_S := 4.0                 # while time runs, the layout follows the sn
 # chunks during a large initial build instead of waiting for the last road.
 const BATCH_US := 90000
 const PUBLISH_MS := 3200
+const NEAR_PUBLISH_MS := 500
 # Existing street plans use 0.12 layout units per metre. Convert offsets
 # separately from mesh dimensions, including the pitch of adjoining walls.
 const PLAN_PER_M := 0.12
 const PLACE_SCALE := SceneryAssets.KM_PER_M / PLAN_PER_M
 const DRY_MIN_M := 1.5              # land is where the drawn ground stands this far above the sea
+const ROW_CLAIM := 0.5             # the share of its world box a street home claims (see _on_land)
 const TREE_SINK_M := 0.3            # a tree's origin below the ground, in model metres (SceneryView._add's sink)
 # Close up the relief is drawn exaggerated, and a model stands on the land as drawn. Nothing but a tree
 # stands where the drawn ground under it climbs more than MAX_GRADE (rise over its footprint's diagonal;
@@ -97,7 +116,7 @@ const PLINTH_FOOT_M := 0.35
 const PLINTH_KEY := "plinth/earth"
 # The buildings to level: a model of these families at least PLINTH_MIN_H tall whose base fills
 # PLINTH_COVER of its footprint (walls all round: not a threshing floor, a fence or a stone ring).
-const PLINTH_FAMILIES := ["hut", "quarters", "commons", "town_house", "granary", "warehouse", "hall", "seats",
+const PLINTH_FAMILIES := ["hut", "quarters", "commons", "town_house", "homestead", "farmyard", "granary", "warehouse", "hall", "seats",
 	"dwellings", "farmsteads", "commerce", "industry", "care", "civic", "culture"]
 const PLINTH_MIN_H := 2.0
 # Layouts that lie on or are dug into the ground, whatever their props: never put on a plinth.
@@ -107,7 +126,8 @@ const PLINTH_NEVER := ["culture/amphitheatre", "culture/ball_court", "culture/da
 	"dwellings/windbreak_camp", "dwellings/nomad_camp", "dwellings/tipi_camp", "dwellings/grass_huts",
 	"farmsteads/earth_ovens", "farmsteads/grain_pits", "farmsteads/shell_midden", "farmsteads/terraced_paddies",
 	"farmsteads/threshing_floor", "farmsteads/apiary", "industry/adit_mine", "industry/ochre_pit",
-	"industry/hide_frames", "industry/solar_array", "industry/salt_works"]
+	"industry/hide_frames", "industry/solar_array", "industry/salt_works",
+	"farmyard/cart_shed", "farmyard/hay_barn", "farmyard/rick_round", "farmyard/rick_long"]
 const RIGID_RELIEF := 0.35          # what isn't levelled is set into the slope: buried uphill at most this share of its height
 const PLINTH_COVER := 0.7
 
@@ -210,6 +230,7 @@ var _jobs: Array = []               # slots to lay out again: [slot, sig, kind, 
 var _task := -1
 var _built := 0
 var _publish_at := 0
+var _published_ms := 0
 var _new_chunks := {}
 var _new_ruins := {}
 var _ports := {}
@@ -230,6 +251,10 @@ var harbours := {}                  # group id -> "busy" | "idle" (for captures 
 var _due := {}                      # the latest snapshot, checked on the frame after it arrived
 var _food_img: Image
 var _food_tex: ImageTexture
+var _near_slots := {}               # "n<group>_<k>" -> signature: the places whose near layer is laid out or on its way
+var _near_focus := Vector3.ZERO     # where the places round the camera were last looked up
+var _near_scan := Vector3.ZERO
+var _town_ways := {}                # group id -> [its site, its street corners (directions), its landing (or ZERO), the way to its water]
 var _village_layouts := {}          # group id -> village layout anchor dictionary
 var _harbour_layouts := {}          # group id -> harbour layout anchor dictionary
 var town_layouts := {}              # merged group id -> complete town + port layout for TownActivityView
@@ -258,7 +283,7 @@ func setup(main_node: Node, society_view: Node) -> void:
 		if key.ends_with("CARD") or fam == "boulders":
 			continue
 		var mat: ShaderMaterial = stone
-		if fam in ["hut", "hall", "granary", "warehouse", "town_house", "quarters", "commons", "workshop", "seats"] \
+		if fam in ["hut", "hall", "granary", "warehouse", "town_house", "homestead", "farmyard", "closes", "waterfront", "quarters", "commons", "workshop", "seats"] \
 				or StructureCatalogue.FAMILIES.has(fam):
 			mat = built
 		elif fam.begins_with("tree_") or SceneryAssets.leafy(fam):
@@ -270,9 +295,12 @@ func setup(main_node: Node, society_view: Node) -> void:
 		elif fam == "early":
 			mat = SceneryAssets.material(main, 6)
 		_make(key, mat)
+		if fam in NEAR_FAMILIES or fam.begins_with("tree_"):
+			_make(NEAR_MARK + key, mat, SceneryAssets.mesh(key))
 	var plinth := _plinth_mesh()
-	_make(PLINTH_KEY + "/LOD0", stone, plinth)
-	_make(PLINTH_KEY + "/LOD1", stone, plinth)
+	for lod in ["/LOD0", "/LOD1"]:
+		_make(PLINTH_KEY + lod, stone, plinth)
+		_make(NEAR_MARK + PLINTH_KEY + lod, stone, plinth)
 	_far_road_mat = ShaderMaterial.new()
 	_far_road_mat.shader = load("res://assets/shaders/far_road.gdshader")
 	_far_road_mat.render_priority = -25   # on the ground: under the air (air_view.gd, -20)
@@ -351,6 +379,8 @@ func _make(key: String, mat: ShaderMaterial, mesh: Mesh = null) -> void:
 
 
 static func _tier_name(item_key: String) -> String:
+	if item_key.begins_with(NEAR_MARK):
+		return "near_low" if NEAR_LOW.any(func(low: String) -> bool: return item_key.begins_with(low)) else "near"
 	var fam := item_key.get_slice("/", 0)
 	if fam == "plinth":
 		return "building"
@@ -374,7 +404,7 @@ static func _tier_name(item_key: String) -> String:
 		return "boats_harbour"
 	if fam in ["workshop", "cargo", "harbour_props"]:
 		return "prop_mid"
-	if fam in ["town_props", "people", "vehicles"]:
+	if fam in ["town_props", "people", "vehicles", "stalls"]:
 		return "prop_fine"
 	return "building"
 
@@ -448,6 +478,9 @@ func clear() -> void:
 	_solid_dirty = false
 	clearance_serial += 1
 	_village_layouts.clear()
+	_near_slots.clear()
+	_near_focus = Vector3.ZERO
+	_town_ways.clear()
 	_harbour_layouts.clear()
 	town_layouts.clear()
 	layouts_serial += 1
@@ -891,7 +924,8 @@ class Item:
 	var ground_r := 0.0     # its distance from the planet's centre in doubles (0: draw at `anchor`)
 	var trim_height := 0.0  # world-space adjustment after fitting the base
 	var tilt := 0.0       # radians about its length (boats drawn up on a shore)
-	var row := false      # a town's row house (_dense_block): its lane keeps it clear of its neighbours
+	var near := false     # it belongs to the near layer
+	var row := false      # it stands on a plot of its place's plan, which keeps it clear of its neighbours
 	var plinth := 0.0     # the depth of the plinth levelling it, planet radii (0: none)
 
 
@@ -917,11 +951,13 @@ func _layout(state: Dictionary, focus: Vector3, moved: bool) -> void:
 	if moved:
 		_focus = focus
 	var diff: Dictionary = main.sim.places_diff(geo, _focus, DETAIL_KM)
-	if not moved and not diff.changed:
+	var near_jobs := _near_jobs()
+	if not moved and not diff.changed and near_jobs.is_empty() and not _chunks_dirty:
 		return
 	for gid in diff.removed_groups:
 		_remove_slot("g%d" % gid)
 		_village_layouts.erase(gid)
+		_town_ways.erase(gid)
 	for gid in diff.removed_caches:
 		_remove_slot("cache%d" % gid)
 	for slot in diff.removed_ruins:
@@ -938,7 +974,8 @@ func _layout(state: Dictionary, focus: Vector3, moved: bool) -> void:
 		var gid: int = diff.dirty_caches[i]
 		_jobs.append(["cache%d" % gid, diff.dirty_cache_sigs[i], "cache", gid, target.distance_to(diff.dirty_cache_centres[i])])
 	for r in diff.dirty_ruins:
-		_jobs.append([r[0], r[1], "ruin", [so.marks[r[2]], r[3]], target.distance_to(r[4])])
+		_jobs.append([r[0], r[1], "ruin", [so.marks[r[2]], r[3], r[4]], target.distance_to(r[4])])
+	_jobs.append_array(near_jobs)
 	if moved or diff.harbours_dirty:
 		_jobs.append(["harbours", diff.harbours_sig, "harbours", null, 0.0])
 	if moved or diff.roads_dirty:
@@ -956,6 +993,42 @@ func _layout(state: Dictionary, focus: Vector3, moved: bool) -> void:
 	var pub_ms: int = 6500 if fast_sim else PUBLISH_MS
 	_publish_at = Time.get_ticks_msec() + (100 if _chunks.is_empty() else pub_ms)
 	# The jobs run from the next frame (_process).
+
+
+func _near_due() -> bool:
+	var eye: Vector3 = main.rig.eye()
+	var km := (eye.length() - 1.0) * _planet_km
+	if km >= NEAR_LAYER_ALT_KM:
+		return km > NEAR_LAYER_ALT_KM * NEAR_LAYER_KEEP and not _near_slots.is_empty()
+	return not _chunks.is_empty() and eye.normalized().distance_to(_near_focus) * _planet_km > NEAR_LAYER_MOVE_KM
+
+
+# The near layer's jobs: the places round the ground under the camera whose homes and lanes are not laid
+# out yet, or are out of date. Drops those the camera has left behind.
+func _near_jobs() -> Array:
+	var eye: Vector3 = main.rig.eye()
+	var at := eye.normalized()
+	_near_focus = at
+	var jobs: Array = []
+	var here := {}
+	if (eye.length() - 1.0) * _planet_km < NEAR_LAYER_ALT_KM * (1.0 if _near_slots.is_empty() else NEAR_LAYER_KEEP):
+		var found: Array = main.sim.near_places(at, NEAR_LAYER_KM * NEAR_LAYER_KEEP)
+		var ids: PackedInt32Array = found[0]
+		for i in ids.size():
+			var slot := "n%d_%d" % [ids[i], found[1][i]]
+			var km := at.distance_to(found[3][i]) * _planet_km
+			if km > NEAR_LAYER_KM and not _near_slots.has(slot):
+				continue
+			here[slot] = true
+			if _near_slots.get(slot) == found[2][i]:
+				continue
+			_near_slots[slot] = found[2][i]
+			jobs.append([slot, found[2][i], "near", ids[i], km / _planet_km, found[1][i]])
+	for slot in _near_slots.keys():
+		if not here.has(slot):
+			_near_slots.erase(slot)
+			_remove_slot(slot)
+	return jobs
 
 
 # The main thread owns the job queue and rendering resources. Only the
@@ -1001,6 +1074,7 @@ func _work() -> void:
 					_pending_far_roads = _published.roads_arrays
 			_assign_bands(true, was_empty)
 			_published = {}
+			_published_ms = Time.get_ticks_msec()
 			var fast_pub: bool = not main.state.get("paused", false) and main.speed_years_per_second() >= 2.5
 			_publish_at = Time.get_ticks_msec() + (6500 if fast_pub else PUBLISH_MS)
 		main._prof("places_work", t0)
@@ -1013,16 +1087,20 @@ func _work() -> void:
 func _prepare_jobs() -> void:
 	var ids := PackedInt32Array()
 	for j in _jobs:
-		if j[2] == "village" or j[2] == "cache":
+		if j[2] in ["village", "cache", "near"]:
 			ids.append(j[3])
 	var groups := {}
 	for entry in _ctx.sim.get_groups_for_layout(ids):
 		groups[entry.group.id] = entry.group
 		_ctx.activity[entry.group.id] = entry.activity
 	for j in _jobs:
-		if j[2] == "village" or j[2] == "cache":
-			j[3] = groups[j[3]]
+		if j[2] in ["village", "cache", "near"]:
+			j[3] = groups.get(j[3], {})
 	_ctx["road_edges"] = _ctx.sim.get_trade_road_edges()
+	var sea_ports := {}
+	for landing in _ctx.sim.get_sea_landings():
+		sea_ports[landing.group_id] = true
+	_ctx["sea_ports"] = sea_ports
 	_jobs.sort_custom(func(a, b):
 		# Completed building footprints guide the ruins beside them and the road placement.
 		var ra := _job_rank(String(a[2]))
@@ -1032,23 +1110,38 @@ func _prepare_jobs() -> void:
 		return a[4] < b[4])
 
 
+# Lays out the next few places of the queue at once; one by one they would hold up what is drawn.
+const LAID_OUT_AT_ONCE := 12
+var _laid_out := 0
+func _lay_out_ahead() -> void:
+	var ids := PackedInt32Array()
+	_laid_out = _built
+	while _laid_out < _jobs.size() and _jobs[_laid_out][2] == "village" and ids.size() < LAID_OUT_AT_ONCE:
+		ids.append(int((_jobs[_laid_out][3] as Dictionary).get("id", -1)))
+		_laid_out += 1
+	_ctx.sim.lay_out_places(ids)
+
+
 func _build_batch() -> void:
 	if _ctx.prepare:
 		_ctx.prepare = false
 		_prepare_jobs()
 	var t0 := Time.get_ticks_usec()
 	_built = 0
+	_laid_out = 0
 	while _built < _jobs.size() and Time.get_ticks_usec() - t0 < BATCH_US:
 		var j: Array = _jobs[_built]
 		var slot: String = j[0]
+		if j[2] == "village" and _built >= _laid_out:
+			_lay_out_ahead()
 		if _solids == null:
-			_solids = AssetClearance.new(6.0 / _planet_km)
+			_solids = AssetClearance.new(SOLID_STEP_KM / _planet_km)
 		if _structure_solids == null:
-			_structure_solids = AssetClearance.new(6.0 / _planet_km)
+			_structure_solids = AssetClearance.new(ROAD_STEP_KM / _planet_km)
 		if j[2] != "roads":
 			_solids.remove(slot)
 			_structure_solids.remove(slot)
-			_solid_dirty = true
+			_solid_dirty = _solid_dirty or j[2] != "near"
 		var items: Array = []       # [chunk, Item]
 		var stretches: Array = []   # [chunk, key, a, b, width_unit, model_len_m, lift_m, biome, seed, flags]
 		var list: Array = []
@@ -1059,22 +1152,26 @@ func _build_batch() -> void:
 				var g: Dictionary = j[3]
 				var c := _site_of(g)
 				var h_here := 100.0
-				if int(g.get("way", 0)) == 1:
-					var h: PackedFloat32Array = _ctx.sim.map_samples(PackedVector3Array([c])).get("height_m", PackedFloat32Array())
-					if h.size() > 0:
-						h_here = h[0]
+				var h: PackedFloat32Array = _ctx.sim.map_samples(PackedVector3Array([c])).get("height_m", PackedFloat32Array())
+				if h.size() > 0:
+					h_here = h[0]
 				var chunk := _chunk(c, {}, false)
 				var gid := int(g["id"])
 				var vlayout := _village(items, chunk, g, c, h_here, unit, biomes, _ctx.get("activity", {}).get(gid, {}))
 				items = _on_land(items, slot)
-				items = _trim_dense(items, vlayout.get("dense", []))
-				vlayout.erase("dense")
-				if vlayout.is_empty():
-					_village_layouts.erase(gid)  # a band or camp: no town for the activity layer
-				else:
-					items = _streets(items, chunk, g, c, unit, stretches)
+				_village_layouts.erase(gid)  # a band or camp has no town for the activity layer
+				if not vlayout.is_empty():
+					var town: TownDresser = vlayout.town
+					vlayout.erase("town")
+					items.append_array(_afloat(town.afloat, slot))
+					_lay_streets(town, town.streets(-1.0, town.far_age()) + town.paths, func(_x: float, _y: float) -> Dictionary: return chunk)
 					_finish_village_layout(gid, vlayout, items)
 				list = [chunk]
+			"near":
+				var afloat: Array = []
+				list = _near_place(items, afloat, j[3], int(j[5]), slot, biomes)
+				items = _on_land(items, slot)
+				items.append_array(_afloat(afloat, slot))
 			"cache":
 				var g: Dictionary = j[3]
 				var c := _dry_site(g["cache_direction"])
@@ -1094,7 +1191,7 @@ func _build_batch() -> void:
 				items = split[0]
 				_place(split[1])
 			"ruin":
-				_ruin(j[3][0], j[3][1], items, biomes, unit, list)
+				_ruin(j[3][0], j[3][1], j[3][2], items, biomes, unit, list)
 				items = _on_land(items, slot)
 			"roads":
 				# The roads are laid in pieces across frames.
@@ -1107,6 +1204,8 @@ func _build_batch() -> void:
 		_place_stretches(stretches)
 		_new_chunks[slot] = {"chunks": list}
 		_chunks_dirty = true
+		if j[2] == "near":
+			_publish_at = mini(_publish_at, _published_ms + NEAR_PUBLISH_MS)   # what the camera looks at doesn't wait for the rest
 	if not _new_chunks.is_empty():
 		_slots.merge(_new_chunks, true)
 		_new_chunks.clear()
@@ -1163,8 +1262,9 @@ func _build_batch() -> void:
 		"harbours": harbours_copy, "harbour_layouts": harbour_layouts_copy, "town_layouts": merged_town_layouts,
 		"solid_dirty": _solid_dirty}
 	if _solid_dirty and _solids != null:
-		var boxes := _solids.export_boxes()
-		_ctx.sim.sync_solid_clearance(clearance_serial + 1, 6.0 / _planet_km, boxes[0], boxes[1])
+		# The near layer stands on its places' own ground (SimCore::sync_farm_layout), which nothing else is put on.
+		var boxes := _solids.export_boxes("n")
+		_ctx.sim.sync_solid_clearance(clearance_serial + 1, 0.5 / _planet_km, boxes[0], boxes[1])
 		_published["solid_boxes"] = boxes
 		_solid_dirty = false
 	if _far_roads_dirty:
@@ -1368,14 +1468,21 @@ func _village(items: Array, chunk: Dictionary, g: Dictionary, c: Vector3, h_here
 	# Built From Every Age: the age its works show, and the traditions its land calls for.
 	var era := era_of(g)
 	var styles := StructureCatalogue.styles_for(biome, h_here)
-	_early(items, chunk, g, c, f, unit, biome, rot)
 	if home == Home.BAND or home == Home.CAMP:
+		_early(items, chunk, g, c, f, unit, biome, rot)
 		# Bands and camps keep their camp art (no square, boardwalk, lanterns or yard) and set up their work ground.
 		_signatures(items, chunk, g, c, f, unit, biome, rot, CAMP_SIGNATURE_R, era, styles, flags)
 		return {}
-	var ring := 1.55 + 0.24 * float(HOMES_BASE[ht3])
 	var layout := {"id": id, "cell": cell, "biome": biome, "site": c, "square_pos": c, "pop": pop,
 		"storehouse_pos": c, "workshops": [], "homes": [], "act": act}
+	var plan: Dictionary = _ctx.sim.town_plan(id, -1)
+	if plan.is_empty():
+		return {}
+	var town := TownDresser.new(self, g, plan, -1, biome, h_here)
+	town.chunk_of = func(_x: float, _y: float) -> Dictionary: return chunk
+	town.out = items
+	town.assign_yards(act)
+	layout["town"] = town
 
 	# Town square / civic heart: hall for large centres, cobble boardwalk, well, market, ambient lanterns.
 	# Knowledge travels: a chief's seat has the great hall where the village hall would stand (the
@@ -1418,575 +1525,309 @@ func _village(items: Array, chunk: Dictionary, g: Dictionary, c: Vector3, h_here
 		layout["storehouse_pos"] = sh.dir
 	_append_stockpile_yard(items, chunk, id, c, f, store_xy, store_ang, unit, cell, biome, act)
 
-	# Specialty / active workshops (timber, fiber, salt) from TownFlow seasonal production.
-	var spec := int(act.get("specialty", -1))
-	var made: PackedFloat64Array = act.get("season_made", PackedFloat64Array())
-	var shift_bits := int(act.get("local_shift_goods", 0))
-	var ws_specs := [[4, "workshop/timber", rot - 1.75], [5, "workshop/fiber", rot + 2.55], [3, "workshop/salt", rot - 2.65]]
-	var ws_r := 2.05 if has_hall else 1.65
-	for entry in ws_specs:
-		var gk := int(entry[0])
-		var m_val := float(made[gk]) if gk < made.size() else 0.0
-		if spec == gk or m_val > 8.0 or (shift_bits & (1 << gk)) != 0:
-			var wang := float(entry[2])
-			var wxy := Vector2(cos(wang), sin(wang)) * ws_r
-			var ws := _fed(_item(String(entry[1]), c, f, wxy.x, wxy.y, unit * 0.88, 0.0, cell, biome, id * 17 + gk, flags), id)
-			ws.face = c
-			items.append([chunk, ws])
-			(layout["workshops"] as Array).append(ws.dir)
-			if m_val > 2.0:
-				var wk_xy := wxy * 0.78
-				var wk := _item("people/worker", c, f, wk_xy.x, wk_xy.y, unit * 1.12, 0.0, -1, biome, id * 19 + gk, 0.0)
-				_face_neg_z(wk, wk.dir, ws.dir)
-				items.append([chunk, wk])
-				if gk == 4:
-					var tl_xy := wxy + Vector2(-sin(wang), cos(wang)) * 0.55
-					items.append([chunk, _item("cargo/timber_local", c, f, tl_xy.x, tl_xy.y, unit * 1.0, wang, cell, biome, id + gk, 0.0)])
-
-	# Residential homes: mix of town_houses, cottages and huts matching honest settlement size.
-	var base_homes := maxi(1, HOMES_BASE[ht3] - int(way == 0))
-	var lanes := 3 + maxi(0, home_tier - 3)   # cities pack the extra homes into more lanes
-	var n_homes := residential_count(g)
-	var ring_homes := 0 if level >= 3 else n_homes   # a town's rows (_core_rows) stand for its ring
-	for k in ring_homes:
-		var a := rot + TAU * (float(k) + 0.35 * _hash(id, k + 7)) / base_homes
-		var r := ring * (0.82 + 0.42 * _hash(id, k + 31)) if home_tier >= 1 else 0.0
-		if k >= base_homes:
-			var extra := k - base_homes
-			var lane := extra % lanes
-			var row := extra / lanes
-			a = rot + TAU * float(lane) / float(lanes) + (0.11 if row % 2 == 0 else -0.11)
-			r = ring + 1.45 + float(row / 2) * (1.12 if home_tier < 4 else 0.9) + 0.25 * _hash(id, k + 31)
-		var vkey := "hut/" + ("worn" if empty and _hash(id, k + 53) < 0.6 else "settled")
-		var hscale := unit * lerpf(0.90, 1.08, _hash(id, k))
-		if home_tier >= 1 and (home_tier >= 2 or k % 2 == 0):
-			if empty and _hash(id, k + 53) < 0.5:
-				vkey = "hut/worn"
-			elif k % 3 == 0 and (home_tier >= 2 or _hash(id, k + 17) < 0.6):
-				vkey = "town_house/timber"
-				hscale = unit * lerpf(0.84, 0.96, _hash(id, k))
-			else:
-				vkey = "town_house/cottage"
-				hscale = unit * lerpf(0.86, 0.98, _hash(id, k))
-		if vkey.begins_with("town_house/"):
-			var plan := quarter_plan(population_tier, n_homes, k)
-			if plan != "":
-				vkey = "quarters/" + plan
-				hscale = unit * lerpf(0.84, 0.94, _hash(id, k))
-			elif k % 3 != 2 and _ctx.look.roof_form(pid) == PeopleLook.Roof.GABLE:
-				vkey = "commons/lodge"
-		var hv := odd_home(vkey, _ctx.otherworld, biome, _hash(id, k + 433), _hash(id, k + 457))
-		if hv == vkey:
-			hv = era_home(vkey, era, styles, way, _hash(pid if pid >= 0 else id, 613 + k % 3), _hash(id, k + 601))
-		if hv == vkey:
-			hv = local_home(vkey, craft, biome, people_wall, short_of_timber, way, _hash(id, k + 389))
-		if hv == vkey:
-			hv = home_variant(vkey, craft, home_tier, biome, bool(g.get("on_river", false)), _hash(id, k + 211))
-		if hv != vkey:
-			vkey = hv
-			var sc: Array = HOME_SCALE.get(vkey, ODD_HOME_SCALE.get(vkey, []))
-			if not sc.is_empty():
-				hscale = unit * lerpf(sc[0], sc[1], _hash(id, k))
-			elif vkey.begins_with("dwellings/"):
-				hscale = unit * minf(1.0, ERA_HOME_FIT_M / maxf(StructureCatalogue.extent_m(vkey), 1.0)) * lerpf(0.92, 1.0, _hash(id, k))
-		if home_tier >= 1 and g.get("farming", false) and k % 2 == 0:
-			var garden := Vector2.from_angle(a + 0.21) * (r + 0.62)
-			items.append([chunk, _item("commons/garden", c, f, garden.x, garden.y,
-				unit * 1.18, a, cell, biome, id * 31 + k, 0)])
-		var it := _fed(_item(_form(vkey, pid), c, f, cos(a) * r, sin(a) * r, hscale, 0.0, cell, biome, id * 31 + k, flags), id)
-		it.face = c
-		items.append([chunk, it])
-		(layout["homes"] as Array).append(it.dir)
-		if home_tier >= 1 and k % 3 == 1:
-			var f_xy := Vector2(cos(a), sin(a)) * (r + 0.58)
-			items.append([chunk, _item("town_props/fence", c, f, f_xy.x, f_xy.y, unit * 0.9, a + PI * 0.5, cell, biome, id + k, 0.0)])
-		if home_tier >= 1 and (k == 0 or (n_homes >= 5 and k == n_homes / 2)):
-			var l_xy := Vector2(cos(a), sin(a)) * (r - 0.55)
-			var l_it := _item("town_props/lantern", c, f, l_xy.x, l_xy.y, unit * 1.15, 0.0, cell, biome, id * 41 + k, float(LANTERN))
-			_face_neg_z(l_it, l_it.dir, c)
-			items.append([chunk, l_it])
-
-	# Additional compact frontages can fit behind the square. Keep the
-	# outer streets in place if terrain or the civic buildings block them.
-	var infill := clampi(n_homes - base_homes, 0, 6) if ring_homes > 0 else 0
-	for block in infill:
-		var a := rot + TAU * (float((block % 2) * 3 + block / 2) + 0.35) / 6.0
-		var r := 2.42 + 0.12 * _hash(id, block + 31)
-		var row_key := _form("quarters/row", pid)
-		var frontage := _fed(_item(row_key, c, f, cos(a) * r, sin(a) * r, unit * 0.74,
-			0.0, cell, biome, id * 37 + block, flags), id)
-		frontage.face = c
-		items.append([chunk, frontage])
-		(layout["homes"] as Array).append(frontage.dir)
-
-	var dense: Array = []
-	if level >= 3:   # a town by rank (settlements.h) lays its homes in rows
-		dense.append(_core_rows(items, chunk, g, c, f, unit, level, biome, flags, rot))
-		for it in (dense[0][1] as Array).slice(0, 14):   # the town's activity (walkers, carts) keeps to its nearest homes
-			(layout["homes"] as Array).append((it as Item).dir)
-	if not dense.is_empty():
-		layout["dense"] = dense
-
-	# Granaries where they farm; worn when the stores are nearly gone.
-	if way == 1 or home == Home.VILLAGE:
-		var n_gran: int = [1, 1, 2, 3][lv3]
-		for k in n_gran:
-			var a := rot + PI + 0.65 * k
-			var r := ring + 0.95
-			var gkey := "granary/worn" if empty else odd_granary(local_granary(craft, biome, people_wall), _ctx.otherworld, biome,
-				_hash(id, k + 461), _hash(id, k + 467))
-			items.append([chunk, _fed(_item(gkey, c, f, cos(a) * r, sin(a) * r, unit * float(GRANARY_SCALE.get(gkey, 1.0)), a, cell, biome, id + k, flags), id)])
-	# Pens where they herd (and one at a farming village of some size), each with the village's herd
-	# in it: most of a village's pens keep its main herd (Living Resources: the kind it lives by),
-	# the rest another kind it holds, or another of its land's animals of the same kind.
-	var n_pens: int = [1, 2, 3, 4][lv3] if way == 2 else 0
-	var herd := int(g.get("herd", -2))
-	var others: Array[int] = []
-	for kind in [4, 5, 6]:
-		if kind != herd and (int(g.get("tamed", 0)) >> kind) & 1:
-			others.append(kind)
-	for k in n_pens:
-		var a := rot + 2.2 + 1.0 * k
-		var r := ring + 1.95 + 0.55 * k
-		var pkey := "livestock_pen/worn"
-		if not empty:
-			var main := k == 0 or _hash(id, k + 487) < 0.6
-			var hr := _hash(id, 479) if main else _hash(id, k + 491)
-			var kind := herd
-			if not main and herd >= 0 and not others.is_empty():
-				kind = others[int(_hash(id, k + 509) * others.size()) % others.size()]
-			pkey = odd_pen(local_pen(way, biome, h_here, hr, kind), _ctx.otherworld, biome, _hash(id, k + 499), _hash(id, k + 503))
-		items.append([chunk, _item(pkey, c, f, cos(a) * r, sin(a) * r, unit, a, cell, biome, id + 7 * k, 0)])
-	if way == 1:
-		if level >= 3 and not (int(g.get("practices", 0)) & (1 << PALISADES)):
-			var ga := rot + PI * 1.5
-			items.append([chunk, _item("walls/gate_wall", c, f, cos(ga) * (ring + 1.2), sin(ga) * (ring + 1.2), unit, ga + PI * 0.5, cell, biome, 3, 0)])
-	_culture(items, chunk, g, c, f, ring, rot, unit, cell, biome)
-	# The structures it sets up beyond its homes: past the pens, or past a town's rows.
-	var sig_r := ring + SIGNATURE_GAP
-	if not dense.is_empty():
-		sig_r = maxf(sig_r, _dense_reach(int(dense[0][0]), 2.7) + 0.6)
-	_signatures(items, chunk, g, c, f, unit, biome, rot, sig_r, era, styles, flags)
-	# Shade trees in small groups on the edge of the yards. They yield
-	# to every structure in the same clearance pass as the houses.
-	var plants: Array = SceneryView.PLANTS.get(biome, [])
-	if not plants.is_empty():
-		var count := clampi(roundi(14 + 28 * float(plants[0])), 10, 40)
-		for k in count:
-			var angle := rot + TAU * _hash(id, 720 + k / 4) + _hash(id, 779 + k) * 0.42
-			var r := ring * (0.78 + _hash(id, 830 + k) * 1.12)
-			var species: Array = plants[1][0]
-			var pick := _hash(id, 887 + k)
-			for option in plants[1]:
-				pick -= float(option[2])
-				if pick <= 0.0:
-					species = option
-					break
-			var key := "%s/%s" % [species[0], species[1]]
-			items.append([chunk, _item(key, c, f, cos(angle) * r, sin(angle) * r,
-				unit * lerpf(0.72, 1.0, _hash(id, 947 + k)), angle, cell, biome, id + k, SWAY)])
+	# The oldest homes, the yards at work and what stands round the square (TownDresser). The near layer
+	# adds the rest.
+	for k in town.far_homes():
+		var it := town.home(k)
+		if k < 14:   # the town's walkers and carts keep to its oldest homes
+			(layout["homes"] as Array).append(it.dir)
+	var yards_from := items.size()
+	town.lay_yards()
+	var granary := Vector2.INF
+	for e in items.slice(yards_from):
+		var it: Item = e[1]
+		if it.key.begins_with("workshop/"):
+			(layout["workshops"] as Array).append(it.dir)
+		elif it.key.begins_with("granary/") and granary == Vector2.INF:
+			granary = it.at
+	town.lay_square_edge(rot, has_hall)
+	town.lay_waterfront((_ctx.sea_ports as Dictionary).has(id))
+	_early(items, chunk, g, c, f, unit, biome, rot, granary)
+	_note_ways(id, town)
 	return layout
 
 
-# Towns and Cities: compact blocks of homes in brick-bonded rows along short lanes. `block` lays them
-# around (qx, qy) (layout km from the site) at least `rmin` from it, nearest first. More positions are
-# tried than `want`; _trim_dense keeps the first `want` that _on_land leaves standing, so a home the
-# rivers or slopes refuse is replaced by the next position out (the dry side, the next row).
-const LANE_STEP := 0.85          # along a lane, house to house: wall to wall, as in a town
-const ROW_STEP := 1.2            # lane to lane: the houses back to back, a lane between
-const DENSE_OVER := 1.7          # positions tried per home wanted
-const ROW_CLAIM := 0.5           # the share of its world box a row house claims (see _on_land)
+# Where a place's streets run and its landing lies, for the roads and the harbour that meet them.
+func _note_ways(id: int, town: TownDresser) -> void:
+	var corners := PackedVector3Array()
+	for way in town.streets(-1.0, town.age):
+		if int(way[1]) < 2:
+			for p: Vector2 in way[0]:
+				corners.append(_offset(town.c, town.f, p.x * PLAN_PER_M, p.y * PLAN_PER_M))
+	var landing := Vector3.ZERO
+	if town.plan.has("landing"):
+		var l: Vector3 = town.plan.landing
+		landing = _offset(town.c, town.f, l.x * PLAN_PER_M, l.y * PLAN_PER_M)
+	var w: Vector2 = town.plan.to_water
+	_town_ways[id] = [town.c, corners, landing, _offset(town.c, town.f, w.x * 2000.0 * PLAN_PER_M, w.y * 2000.0 * PLAN_PER_M) - town.c]
 
 
-func _dense_ctx(g: Dictionary) -> Dictionary:
-	var pid := int(g.get("people", -1))
-	return {"id": int(g["id"]), "cell": int(g["cell"]), "pid": pid, "way": int(g.get("way", 0)), "craft": craft_tier(g),
-		"wall": _ctx.look.wall_kind(pid),
-		"short": int(g.get("stone", 0)) != 0 or (int(g.get("practices", 0)) & (1 << MASONRY)) != 0,
-		"empty": float(g.get("stores_years", 1.0)) < 0.08, "gable": _ctx.look.roof_form(pid) == PeopleLook.Roof.GABLE,
-		"river": bool(g.get("on_river", false))}
-
-
-func _dense_block(items: Array, chunk: Dictionary, dctx: Dictionary, c: Vector3, f: Array, unit: float, biome: int,
-		flags: float, qx: float, qy: float, rot: float, want: int, rmin: float, storehouses: bool, seed0: int) -> Array:
-	var tries := ceili(float(want) * DENSE_OVER)
-	var reach := _dense_reach(want, rmin)
-	var spots: Array = []   # [distance, Vector2 along/across]
-	var rows := ceili(reach / ROW_STEP)
-	for j in range(-rows, rows + 1):
-		var shift := 0.5 * LANE_STEP if j % 2 != 0 else 0.0
-		for i in range(-ceili(reach / LANE_STEP), ceili(reach / LANE_STEP) + 1):
-			var p := Vector2(float(i) * LANE_STEP + shift, float(j) * ROW_STEP)
-			var d := p.length()
-			# No lane runs through the well and market at the heart of a block; none lies past the reach.
-			if d >= rmin and d <= reach:
-				spots.append([d + 0.35 * _hash(seed0, i * 131 + j + 977), p])
-	spots.sort_custom(func(a: Array, b: Array) -> bool: return a[0] < b[0])
-	var id: int = dctx.id
-	var ca := cos(rot)
-	var sa := sin(rot)
-	var out: Array = []
-	var heart := _offset(c, f, qx, qy)
-	for k in mini(tries, spots.size()):
-		var p: Vector2 = spots[k][1]
-		var x := qx + ca * p.x - sa * p.y
-		var y := qy + sa * p.x + ca * p.y
-		var key := "hut/worn" if dctx.empty and _hash(seed0, k + 53) < 0.5 else "town_house/cottage"
-		var hscale := unit * lerpf(0.86, 0.98, _hash(seed0, k))
-		if key == "town_house/cottage":
-			if k % 3 == 0:
-				key = "town_house/timber"
-				hscale = unit * lerpf(0.84, 0.96, _hash(seed0, k))
-			elif storehouses and k % 11 == 5:
-				key = "town_house/storehouse"
-				hscale = unit * 0.88
-			elif k % 3 != 2 and dctx.gable:
-				key = "commons/lodge"
-		var hv := odd_home(key, _ctx.otherworld, biome, _hash(seed0, k + 433), _hash(seed0, k + 457))
-		if hv == key:
-			hv = local_home(key, dctx.craft, biome, dctx.wall, dctx.short, dctx.way, _hash(seed0, k + 389))
-		if hv == key:
-			hv = home_variant(key, dctx.craft, 3, biome, dctx.river, _hash(seed0, k + 211))
-		if hv != key:
-			key = hv
-			var sc: Array = HOME_SCALE.get(key, ODD_HOME_SCALE.get(key, []))
-			if not sc.is_empty():
-				hscale = unit * lerpf(sc[0], sc[1], _hash(seed0, k))
-		# The rows run along the lane; the houses on either side turn their doors to it.
-		var it := _fed(_item(_form(key, dctx.pid), c, f, x, y, hscale, rot + (PI * 0.5 if p.y < 0.0 else -PI * 0.5),
-			dctx.cell, biome, seed0 + k + 11, flags), id)
-		it.row = true
-		items.append([chunk, it])
-		out.append(it)
-	return out
-
-
-# How far a _dense_block of `want` homes from `rmin` reaches (layout units), as it lays them out.
-static func _dense_reach(want: int, rmin: float) -> float:
-	var tries := ceili(float(want) * DENSE_OVER)
-	return sqrt(float(tries) * LANE_STEP * ROW_STEP / PI) + rmin + 1.0
-
-
-# After _on_land: of each block's positions keep the first `want` that stand (the nearest first), so the
-# count survives where some were refused.
-func _trim_dense(kept: Array, blocks: Array) -> Array:
-	if blocks.is_empty():
-		return kept
-	var drop := {}
-	var standing := {}
-	for e in kept:
-		standing[(e[1] as Item).get_instance_id()] = true
-	for b in blocks:
-		var n := 0
-		for it in b[1]:
-			if standing.has((it as Item).get_instance_id()):
-				n += 1
-				if n > int(b[0]):
-					drop[(it as Item).get_instance_id()] = true
-	if drop.is_empty():
-		return kept
-	return kept.filter(func(e: Array) -> bool: return not drop.has((e[1] as Item).get_instance_id()))
-
-
-# A town's core: its homes (Town about 24, City 46, Great city 76) packed in rows around the square.
-func _core_rows(items: Array, chunk: Dictionary, g: Dictionary, c: Vector3, f: Array, unit: float, level: int,
-		biome: int, flags: float, rot: float) -> Array:
-	var want: int = [24, 46, 76][clampi(level - 3, 0, 2)] - int(int(g.get("way", 0)) == 0)
-	var made := _dense_block(items, chunk, _dense_ctx(g), c, f, unit, biome, flags, 0.0, 0.0, rot + 0.35, want, 2.7, true, int(g["id"]) * 67)
-	return [want, made]
-
-
-# Streets: how a place's buildings meet. Homes, stores and workshops used to stand round a square and
-# along their rows with bare ground between them, each placed on its own. Now a street joins every
-# doorstep to the nearest it can reach without crossing a wall, so a place reads as one connected
-# thing: footpaths in a village (the ways models' ruts and grass strip, narrowed), paved lanes in a
-# town or where a people built roads. The plan is made after the clearance pass, from the buildings
-# that were kept, in layout units about the site, so a house the land refused leaves no path to nothing.
-# It is a minimum spanning tree over the doorsteps, the square and the gates of a wall, each link kept
-# only where a straight way clears every wall by STREET_CLEAR. Trees, gardens and fences that stand
-# on a street give way to it. The streets carry no state of their own.
-const STREET_OUT := 0.21            # a doorstep stands this far (layout units) off the wall it belongs to
-const STREET_CLEAR := 0.10          # a street keeps this far from any wall
-const STREET_LINK := 7.0            # no link is longer than this
-const STREET_PIECE := 1.2           # a link is laid in pieces about this long (10 m), each fitted to the ground
-const STREET_MERGE := 0.2           # doorsteps this close are one node
-const STREET_TESTS := 6000          # visibility tests a place may spend (a place the walls cut apart stops here)
-const STREET_FAMILIES := ["hut", "hall", "granary", "warehouse", "town_house", "quarters", "workshop", "seats", "livestock_pen"]
-const STREET_YIELD := {"town_props/fence": 0.2, "commons/garden": 0.55}   # props that give way to a street, with their reach
-const STREET_TREE_REACH := 0.4
-
-
-static func _street_building(key: String) -> bool:
-	var fam := key.get_slice("/", 0)
-	if fam == "commons":
-		return key != "commons/garden"
-	return fam in STREET_FAMILIES or StructureCatalogue.FAMILIES.has(fam)
-
-
-# One wall's footprint as the streets see it: [middle, model x axis, model z axis, half size], in layout units.
-func _street_wall(it: Item, f: Array, unit: float) -> Array:
-	var model: AABB = _model_bounds.get(it.key, AABB())
-	if model.size == Vector3.ZERO:
+# One place's near layer: [its chunks], a few hundred metres across each, with `items` to be fitted to the land.
+func _near_place(items: Array, afloat: Array, g: Dictionary, k: int, slot: String, biomes: PackedByteArray) -> Array:
+	if g.is_empty():
 		return []
-	var basis := _item_basis(it)
-	var ex := _plan_axis(f, basis.x)
-	var ez := _plan_axis(f, basis.z)
-	var k := it.scale / unit * PLAN_PER_M   # model metres to layout units
-	var mid := it.at + ex * (model.get_center().x * k) + ez * (model.get_center().z * k)
-	return [mid, ex, ez, Vector2(model.size.x, model.size.z) * 0.5 * k]
+	var plan: Dictionary = _ctx.sim.town_plan(int(g["id"]), k)
+	if plan.is_empty():
+		return []
+	var c: Vector3 = plan.site
+	var biome := SceneryView._biome(biomes, int(g["cell"]))
+	var h: PackedFloat32Array = _ctx.sim.map_samples(PackedVector3Array([c])).get("height_m", PackedFloat32Array())
+	var town := TownDresser.new(self, g, plan, k, 8 if biome < 0 else biome, h[0] if h.size() > 0 else 100.0)
+	var chunks := {}
+	town.chunk_of = func(x: float, y: float) -> Dictionary:
+		var at := Vector2i(floori(x / NEAR_CHUNK_M), floori(y / NEAR_CHUNK_M))
+		if not chunks.has(at):
+			chunks[at] = _chunk(_offset(town.c, town.f, (at.x + 0.5) * NEAR_CHUNK_M * PLAN_PER_M, (at.y + 0.5) * NEAR_CHUNK_M * PLAN_PER_M), {}, false)
+		return chunks[at]
+	town.out = items
+	town.afloat = afloat
+	town.assign_yards(_ctx.get("activity", {}).get(int(g["id"]), {}))
+	var drawn := 0
+	var streets_from := -1.0
+	if k < 0:
+		drawn = town.far_homes()
+		streets_from = town.far_age()
+	else:
+		town.near = true
+		town.lay_yards()
+		town.lay_waterfront(false)
+		_lay_lane(town)
+	town.lay_near(drawn)
+	town.lay_wall()
+	_lay_runs(town)
+	_lay_streets(town, town.streets(streets_from, maxf(town.age, float(plan.age_before))) + town.paths, town.chunk_of)
+	_wear(town)
+	return chunks.values()
 
 
-static func _plan_axis(f: Array, v: Vector3) -> Vector2:
-	var n := v.normalized()
-	var axis := Vector2(n.dot(f[2]), n.dot(f[1]))
-	return axis.normalized() if axis.length_squared() > 1e-12 else Vector2.RIGHT
+# The least of its streets that are paved (0: the first ones, 1: those off them too), or -1.
+func _paved_rank(town: TownDresser) -> int:
+	return 1 if town.level >= 4 else (0 if town.level >= 3 or (town.home_tier >= 2 and town.used & (1 << ROADS)) else -1)
 
 
-# Whether a way from a to b clears every wall by `margin`.
-static func _street_free(a: Vector2, b: Vector2, walls: Array, margin: float) -> bool:
-	for w: Array in walls:
-		var mid: Vector2 = w[0]
-		var half: Vector2 = w[3]
-		if mid.distance_to(Geometry2D.get_closest_point_to_segment(mid, a, b)) > half.length() + margin:
-			continue
-		var ex: Vector2 = w[1]
-		var ez: Vector2 = w[2]
-		var pa := Vector2((a - mid).dot(ex), (a - mid).dot(ez))
-		var pb := Vector2((b - mid).dot(ex), (b - mid).dot(ez))
-		if _segment_in_box(pa, pb, half + Vector2(margin, margin)):
-			return false
-	return true
-
-
-static func _street_inside(p: Vector2, walls: Array, margin: float) -> bool:
-	for w: Array in walls:
-		var mid: Vector2 = w[0]
-		var half: Vector2 = w[3]
-		if p.distance_to(mid) > half.length() + margin:
-			continue
-		var ex: Vector2 = w[1]
-		var ez: Vector2 = w[2]
-		var q := Vector2((p - mid).dot(ex), (p - mid).dot(ez))
-		if absf(q.x) < half.x + margin and absf(q.y) < half.y + margin:
-			return true
-	return false
-
-
-# Whether the segment pa..pb meets the box centred on the origin with half sizes `h`.
-static func _segment_in_box(pa: Vector2, pb: Vector2, h: Vector2) -> bool:
-	var d := pb - pa
-	var t0 := 0.0
-	var t1 := 1.0
-	for i in 2:
-		if absf(d[i]) < 1e-9:
-			if absf(pa[i]) > h[i]:
-				return false
-			continue
-		var ta := (-h[i] - pa[i]) / d[i]
-		var tb := (h[i] - pa[i]) / d[i]
-		t0 = maxf(t0, minf(ta, tb))
-		t1 = minf(t1, maxf(ta, tb))
-		if t0 > t1:
-			return false
-	return true
-
-
-static func _uf_find(parent: Array, x: int) -> int:
-	while int(parent[x]) != x:
-		parent[x] = parent[int(parent[x])]
-		x = int(parent[x])
-	return x
-
-
-# Incoming trade road directions (unit 2D vectors in the local east/north plane) that terminate near `c`.
-func _road_approaches(c: Vector3, f: Array) -> Array[Vector2]:
-	var out: Array[Vector2] = []
-	var edges: Array = _ctx.get("road_edges", [])
-	if edges.is_empty():
-		return out
-	var max_ang := 10.0 / _planet_km
-	for e: Array in edges:
-		var da: Vector3 = e[1]
-		var db: Vector3 = e[2]
-		var pts: PackedVector3Array = e[4]
-		if pts.size() < 2:
-			continue
-		var toward := Vector3.ZERO
-		if da.angle_to(c) < max_ang:
-			toward = pts[1] - c
-		elif db.angle_to(c) < max_ang:
-			toward = pts[pts.size() - 2] - c
-		else:
-			continue
-		var v := Vector2(toward.dot(f[2]), toward.dot(f[1]))
-		if v.length_squared() < 1e-12:
-			continue
-		v = v.normalized()
-		var dup := false
-		for prev in out:
-			if prev.dot(v) > 0.92:
-				dup = true
-				break
-		if not dup:
-			out.append(v)
-	return out
-
-
-# The streets of one place: lays them into `stretches` and returns `items` without what stands on them.
-func _streets(items: Array, chunk: Dictionary, g: Dictionary, c: Vector3, unit: float, stretches: Array) -> Array:
-	var f := RegionView.frame_at(c)
-	var id := int(g["id"])
-	var level := int(g.get("level", 2))
-	var biome := maxi(0, SceneryView._biome(_ctx["biomes"], int(g["cell"])))
-	var walls: Array = []
-	var doors: Array = []
-	var gates: Array = []
-	var hub := Vector2.ZERO
-	for e: Array in items:
-		var it: Item = e[1]
-		var fam := it.key.get_slice("/", 0)
-		if (fam == "defences" or fam == "walls") and it.key.contains("gate"):
-			gates.append(it.at)
-			continue
-		var is_wall := fam == "defences" or fam == "walls"
-		if not (is_wall or it.key == "town_props/well" or _street_building(it.key)):
-			continue
-		var wall := _street_wall(it, f, unit)
-		if wall.is_empty():
-			continue
-		walls.append(wall)
-		if is_wall or it.key == "town_props/well":
-			continue
-		# Its door is the side it faces, or where it has none (pens, stores) the side toward the square.
-		var mid: Vector2 = wall[0]
-		var ex: Vector2 = wall[1]
-		var ez: Vector2 = wall[2]
-		var half: Vector2 = wall[3]
-		var d := ez
-		if it.face == Vector3.ZERO and not it.row and mid.length() > 0.5:
-			d = -mid.normalized()
-		doors.append(mid + d * (absf(d.dot(ex)) * half.x + absf(d.dot(ez)) * half.y + STREET_OUT))
-	var nodes := PackedVector2Array()
-	var candidates: Array = []
-	if not _street_inside(hub, walls, STREET_CLEAR):
-		candidates.append(hub)
-	candidates.append_array(gates)
-	candidates.append_array(doors)
-	for p: Vector2 in candidates:
-		if _street_inside(p, walls, STREET_CLEAR * 0.5):
-			continue
-		var fresh := true
-		for q in nodes:
-			if p.distance_to(q) < STREET_MERGE:
-				fresh = false
-				break
-		if fresh:
-			nodes.append(p)
-	var approach_start := nodes.size()
-	for v: Vector2 in _road_approaches(c, f):
-		var perp := Vector2(-v.y, v.x)
-		var proj_r := 2.0
-		for w: Array in walls:
-			var mid: Vector2 = w[0]
-			var half: Vector2 = w[3]
-			var reach := half.length()
-			if absf(mid.dot(perp)) < reach + 1.2:
-				proj_r = maxf(proj_r, mid.dot(v) + reach)
-		var ap := v * (proj_r + 1.1)
-		for _step in 3:
-			if not _street_inside(ap, walls, STREET_CLEAR * 0.5):
-				break
-			ap += v * 0.9
-		if _street_inside(ap, walls, STREET_CLEAR * 0.5):
-			continue
-		var fresh := true
-		for q in nodes:
-			if ap.distance_to(q) < STREET_MERGE:
-				fresh = false
-				break
-		if fresh:
-			nodes.append(ap)
-	var n := nodes.size()
-	if n < 2:
-		return items
-	var pairs: Array = []
-	for i in n:
-		for j in range(i + 1, n):
-			var span := nodes[i].distance_to(nodes[j])
-			var max_span := STREET_LINK * 2.0 if (i >= approach_start or j >= approach_start) else STREET_LINK
-			if span <= max_span:
-				pairs.append([span, i, j])
-	pairs.sort_custom(func(a: Array, b: Array) -> bool: return a[0] < b[0])
-	var parent: Array = []
-	for i in n:
-		parent.append(i)
-	var links: Array = []
-	var tests := 0
-	for pr: Array in pairs:
-		var ri := _uf_find(parent, pr[1])
-		var rj := _uf_find(parent, pr[2])
-		if ri == rj:
-			continue
-		tests += 1
-		if tests > STREET_TESTS:
-			break
-		if _street_free(nodes[pr[1]], nodes[pr[2]], walls, STREET_CLEAR):
-			parent[ri] = rj
-			links.append(pr)
-	if links.is_empty():
-		return items
-
-	var pave := level >= 3 or (level >= 2 and (int(g.get("practices", 0)) & (1 << ROADS)) != 0)
-	var half_m := 1.45 if pave else 1.15
-	var dirs := PackedVector3Array()
-	var spans: Array = []   # [first dir index, count, is_approach]
-	for l: Array in links:
-		var a := nodes[l[1]]
-		var b := nodes[l[2]]
-		var pieces := maxi(1, ceili(float(l[0]) / STREET_PIECE))
-		spans.append([dirs.size(), pieces + 1, int(l[1]) >= approach_start or int(l[2]) >= approach_start])
-		for k in pieces + 1:
-			var p := a.lerp(b, float(k) / pieces)
-			dirs.append(_offset(c, f, p.x, p.y))
-	var dry := _dry_points(dirs, 0.0)
-	var half_dir := half_m / (_planet_km * 1000.0)
-	for s in spans.size():
-		var first: int = spans[s][0]
-		var cnt: int = spans[s][1]
+# The streets of a place (TownDresser.streets): beaten footpaths in a village, dressed stone on the first
+# streets of a town or where a people builds roads.
+func _lay_streets(town: TownDresser, ways: Array, chunk_of: Callable) -> void:
+	var paved := _paved_rank(town)
+	for way in ways:
+		var pts: PackedVector2Array = way[0]
+		var rank: int = way[1]
+		var pave := rank <= paved
+		var half_m: float = [2.3, 1.7, 1.2][rank] if town.home_tier >= 3 else [1.6, 1.3, 1.0][rank]
+		var dirs := PackedVector3Array()
+		for p in pts:
+			dirs.append(_offset(town.c, town.f, p.x * PLAN_PER_M, p.y * PLAN_PER_M))
+		var dry := _dry_points(dirs, -DRY_MIN_M)
 		var run := PackedVector3Array()
-		for k in cnt:
-			var i := first + k
-			var ok := dry[i] != 0
-			if ok and k > 0 and _road_over_river(_ctx.sim, dirs[i - 1], dirs[i], half_dir):
+		var from := 0
+		for k in dirs.size() + 1:
+			# A chunk's worth at a time, each piece beginning where the last one ended.
+			if k == dirs.size() or not dry[k] or run.size() >= 20:
 				if run.size() >= 2:
-					_append_road_ribbon(chunk, run, half_m, pave, 0.92 if pave else (0.86 if spans[s][2] else 0.68), true, true)
-				run.clear()
-				continue
-			if ok:
-				run.append(dirs[i])
-			else:
-				if run.size() >= 2:
-					_append_road_ribbon(chunk, run, half_m, pave, 0.92 if pave else (0.86 if spans[s][2] else 0.68), true, true)
-				run.clear()
-		if run.size() >= 2:
-			_append_road_ribbon(chunk, run, half_m, pave, 0.92 if pave else (0.86 if spans[s][2] else 0.68), true, true)
-	# Trees, gardens and fences that stand on a street give way to it.
-	var reach := half_m * PLAN_PER_M
-	return items.filter(func(e: Array) -> bool:
-		var it: Item = e[1]
-		var pad := -1.0
-		if it.key.begins_with("tree_"):
-			pad = STREET_TREE_REACH
-		elif STREET_YIELD.has(it.key):
-			pad = float(STREET_YIELD[it.key])
-		if pad < 0.0:
-			return true
-		for l: Array in links:
-			var a := nodes[l[1]]
-			var b := nodes[l[2]]
-			if it.at.distance_to(Geometry2D.get_closest_point_to_segment(it.at, a, b)) < reach + pad:
-				return false
-		return true)
+					_append_road_ribbon(chunk_of.call(pts[from].x, pts[from].y), run, half_m, pave, 0.92 if pave else 0.80,
+						from == 0, k == dirs.size())
+				run = PackedVector3Array([run[run.size() - 1]]) if k < dirs.size() and dry[k] and run.size() >= 2 else PackedVector3Array()
+				from = maxi(k - 1, 0)
+			if k < dirs.size() and dry[k]:
+				run.append(dirs[k])
+
+
+# The footpath from an outlying place to the streets of the main one, broken where a river cuts it (a ford).
+const LANE_STEP_KM := 0.07
+func _lay_lane(town: TownDresser) -> void:
+	if not _town_ways.has(town.id) or town.lived < 2:
+		return
+	var from := town.c
+	var to := _nearest_corner(town.id, from, _town_ways[town.id][0])
+	var km := from.angle_to(to) * _planet_km
+	if km < 0.1 or km > 16.0:
+		return
+	var steps := clampi(ceili(km / LANE_STEP_KM), 2, 220)
+	var side := from.cross(to).normalized()
+	var sway := minf(0.035 * km, 0.16) / _planet_km
+	var phase := TAU * town._h(0, 811)
+	var dirs := PackedVector3Array()
+	for i in steps + 1:
+		var t := float(i) / steps
+		var bend := sin(PI * t) * (0.65 * sin(2.4 * km * t + phase) + 0.35 * sin(6.1 * km * t + 2.0 * phase))
+		dirs.append((from.slerp(to, t) + side * sway * bend).normalized())
+	var dry := _dry_points(dirs, -DRY_MIN_M)
+	var run := PackedVector3Array()
+	for i in dirs.size() + 1:
+		var open: bool = i < dirs.size() and dry[i] and float(_ctx.sim.river_clearance(dirs[i])) > 0.004
+		if not open or run.size() >= 20:
+			if run.size() >= 2:
+				var d := run[0] - town.c
+				_append_road_ribbon(town.chunk_of.call(d.dot(town.f[2]) * _planet_km * 1000.0, d.dot(town.f[1]) * _planet_km * 1000.0),
+					run, 1.0, false, 0.72, false, false)
+			run = PackedVector3Array([run[run.size() - 1]]) if open and not run.is_empty() else PackedVector3Array()
+		if open:
+			run.append(dirs[i])
+
+
+# Fences, hedges and walls (TownDresser.runs), piece by piece along the ground. Worked out in metres about
+# the site, in doubles: float32 directions on a planet are good to 0.4 m, which would leave gaps between them.
+const RUN_MAX_GRADE := 0.36
+func _lay_runs(town: TownDresser) -> void:
+	if town.runs.is_empty():
+		return
+	var dirs := PackedVector3Array()
+	for r in town.runs:
+		for p: Vector2 in [r[1], r[2]]:
+			dirs.append(_offset(town.c, town.f, p.x * PLAN_PER_M, p.y * PLAN_PER_M))
+	var known: Array = _ctx.known
+	var radii: PackedFloat64Array = _ctx.sim.land_samples(known[0], known[1], dirs, _ctx.exag)[2]
+	if radii.size() != dirs.size():
+		return
+	var m := 1.0 / (_planet_km * 1000.0)
+	var c := town.c
+	var e: Vector3 = town.f[2]
+	var n: Vector3 = town.f[1]
+	var at := func(p: Vector2, r: float, centre: Vector3) -> Vector3:
+		var x := float(c.x) + (float(e.x) * p.x + float(n.x) * p.y) * m
+		var y := float(c.y) + (float(e.y) * p.x + float(n.y) * p.y) * m
+		var z := float(c.z) + (float(e.z) * p.x + float(n.z) * p.y) * m
+		var s := r / sqrt(x * x + y * y + z * z)
+		return Vector3(x * s - float(centre.x), y * s - float(centre.y), z * s - float(centre.z))
+	for i in town.runs.size():
+		var r: Array = town.runs[i]
+		var a2: Vector2 = r[1]
+		var b2: Vector2 = r[2]
+		var long := a2.distance_to(b2)
+		if absf(radii[2 * i + 1] - radii[2 * i]) > RUN_MAX_GRADE * long * m \
+				or float(_ctx.sim.river_clearance(dirs[2 * i])) < 0.004 or not SceneryAssets.has(String(r[0]) + "/LOD0"):
+			continue
+		var chunk: Dictionary = town.chunk_of.call(0.5 * (a2.x + b2.x), 0.5 * (a2.y + b2.y))
+		var centre: Vector3 = chunk["centre"]
+		var from: Vector3 = at.call(a2, radii[2 * i], centre)
+		var to: Vector3 = at.call(b2, radii[2 * i + 1], centre)
+		var along := (to - from).normalized()
+		var out := along.cross(dirs[2 * i]).normalized()
+		var up := out.cross(along)
+		var s: float = town.unit
+		var x := along * (long / float(r[3])) * s
+		var o := (from + to) * 0.5
+		var key := NEAR_MARK + String(r[0])
+		var store: Dictionary = chunk["items"]
+		var arr: PackedFloat32Array = store.get(key, PackedFloat32Array())
+		arr.append_array([x.x, up.x * s, out.x * s, o.x, x.y, up.y * s, out.y * s, o.y, x.z, up.z * s, out.z * s, o.z,
+			float(town.cell), float(town.biome), _hash(town.seed0, i + 90000), 0.0])
+		store[key] = arr
+		chunk["bounds"] = (chunk["bounds"] as AABB).merge(AABB(o + centre, Vector3.ZERO).grow(4.0 * s))
+
+
+# What stands in the water or over its edge (TownDresser.afloat): on the surface, whatever lies under it.
+# A boat keeps clear of what is there already; the landing goes first.
+func _afloat(entries: Array, slot: String) -> Array:
+	var kept: Array = []
+	if entries.is_empty():
+		return kept
+	var dirs := PackedVector3Array()
+	for entry in entries:
+		dirs.append((entry[1] as Item).dir)
+	var known: Array = _ctx.known
+	var points: PackedVector3Array = _ctx.sim.surface_points(known[0], known[1], dirs, _ctx.exag, true)
+	for i in mini(points.size(), entries.size()):
+		var it: Item = entries[i][1]
+		if not _model_bounds.has(it.key):
+			continue
+		it.anchor = points[i]
+		it.ground_r = 0.0
+		var box := Transform3D(_item_basis(it), it.anchor + it.dir * it.lift_m * it.scale) * (_model_bounds[it.key] as AABB)
+		var claim := AABB(box.get_center() - box.size * 0.35, box.size * 0.7)
+		if it.key.begins_with("boats/") and _solids.overlaps(claim):
+			continue
+		_solids.add(slot, claim)
+		_structure_solids.add(slot, claim)
+		kept.append(entries[i])
+	return kept
+
+
+# The water's edge nearest a landing, `at` metres from the site: [the edge in metres, the bearing out over
+# the water], or empty where there is none within reach.
+const LANDING_REACH_M := 90.0
+func _water_edge(town: TownDresser, at: Vector2) -> Array:
+	var m := _planet_km * 1000.0
+	var dir := _offset(town.c, town.f, at.x * PLAN_PER_M, at.y * PLAN_PER_M)
+	if town.front == 1:
+		var hit: Array = _ctx.sim.river_nearest(dir)
+		if float(hit[0]) * 1000.0 > LANDING_REACH_M:
+			return []
+		var away: Vector3 = hit[1]
+		var bank := (hit[2] as Vector3) + away * (float(hit[3]) / _planet_km) - town.c
+		var out := -Vector2(away.dot(town.f[2]), away.dot(town.f[1])).normalized()
+		return [Vector2(bank.dot(town.f[2]), bank.dot(town.f[1])) * m, out, 2000.0 * float(hit[3])] if out != Vector2.ZERO else []
+	var toward: Vector2 = town.plan.to_water
+	var dirs := PackedVector3Array()
+	for k in int(LANDING_REACH_M / 1.5):
+		var p := at + toward * 1.5 * k
+		dirs.append(_offset(town.c, town.f, p.x * PLAN_PER_M, p.y * PLAN_PER_M))
+	var dry := _dry_points(dirs, -DRY_MIN_M)
+	var wet := dry.find(0)
+	return [at + toward * 1.5 * wet, toward, 200.0] if wet > 0 else []
+
+
+# The ground people have worn bare: the square, the space before each door, the yards.
+const WORN := 0.5                   # the road ribbon's kind for it (road.gdshader)
+const SQUARE := 0.85               # and for the square, SQUARE_M to its ragged edge
+const SQUARE_M := 23.0
+func _wear(town: TownDresser) -> void:
+	var patch := func(at: Vector2, way: float, half: float, long: float, strength: float) -> void:
+		var d := Vector2(cos(way), sin(way)) * long * 0.5
+		var pts := PackedVector3Array()
+		for t: float in ([-1.0, 0.0, 1.0] if long > 16.0 else [-1.0, 1.0]):
+			var p: Vector2 = (at + d * t) * PLAN_PER_M
+			pts.append(_offset(town.c, town.f, p.x, p.y))
+		_append_road_ribbon(town.chunk_of.call(at.x, at.y), pts, half, false, strength, false, false, WORN)
+	var busy := 0.62 if town.home_tier >= 2 else 0.5
+	if town.outlying < 0:
+		_lay_square(town)
+	else:
+		for q in 4:
+			patch.call(Vector2.from_angle(TAU * q / 4.0 + 0.6) * 8.0, 0.8 * q, 13.0, 27.0, busy)
+	for i in town.lived:
+		var o := i * TownDresser.STRIDE
+		if int(town.homes[o + 4]) & 7 == TownDresser.Kind.BACKLAND:
+			patch.call(town._at(town.homes, i, 0.0, -1.0), town.homes[o + 2], 5.0, 11.0, busy * 0.8)
+		else:
+			patch.call(town._at(town.homes, i, 0.0, -3.0), town.homes[o + 2], 5.6, 13.5, busy)
+	for j in town.yard_uses.size():
+		patch.call(town._at(town.yards, j, 0.0, -1.0), town.yards[j * TownDresser.STRIDE + 2], 11.0, 23.0, busy)
+
+
+# The open ground its first streets meet at, beaten by feet and wheels, and paved once they are. Fitted to
+# the land on a grid, so it lies on a slope as the streets do.
+func _lay_square(town: TownDresser) -> void:
+	const N := 12
+	var step := 2.0 * (SQUARE_M + 5.0) / N
+	var dirs := PackedVector3Array()
+	var spots := PackedVector2Array()
+	for j in N + 1:
+		for i in N + 1:
+			var p := Vector2(i - N * 0.5, j - N * 0.5) * step
+			spots.append(p)
+			dirs.append(_offset(town.c, town.f, p.x * PLAN_PER_M, p.y * PLAN_PER_M).normalized())
+	var radii: PackedFloat64Array = _ctx.sim.land_samples(_ctx.known[0], _ctx.known[1], dirs, _ctx.exag)[2]
+	if radii.size() != dirs.size():
+		return
+	var chunk: Dictionary = town.chunk_of.call(0.0, 0.0)
+	var centre: Vector3 = chunk["centre"]
+	var geo: Array = chunk["road_geo"]
+	var lift := 0.10 * SceneryAssets.KM_PER_M / _planet_km
+	var dress := Color(SQUARE, 1.0 if _paved_rank(town) >= 0 else 0.0, SQUARE_M / 32.0, 0.92)
+	var at := PackedVector3Array()
+	for k in dirs.size():
+		var r := radii[k] + lift
+		at.append(Vector3(float(dirs[k].x) * r - float(centre.x), float(dirs[k].y) * r - float(centre.y), float(dirs[k].z) * r - float(centre.z)))
+		chunk["bounds"] = (chunk["bounds"] as AABB).expand(at[k] + centre)
+	for j in N:
+		for i in N:
+			var a := j * (N + 1) + i
+			for k: int in [a, a + N + 2, a + 1, a, a + N + 1, a + N + 2]:
+				geo[0].append(at[k])
+				geo[1].append(dirs[k])
+				geo[2].append(spots[k])
+				geo[3].append(dress)
 
 
 # Knowledge travels: a village shows what its people do, believe and how they
@@ -2007,112 +1848,6 @@ const ROADS := 11
 const MASONRY := 12
 const TERRACES := 13
 const RUN_M := 8.0                   # one palisade or wall model's length
-const HARBOUR_GAP := 0.5             # radians either side of the way to a harbour the palisade leaves open
-const HARBOUR_NEAR_KM := 120.0       # a sea route's landing this near a village is its harbour
-
-
-func _culture(items: Array, chunk: Dictionary, g: Dictionary, c: Vector3, f: Array, ring: float, rot: float, unit: float,
-		cell: int, biome: int) -> void:
-	var id := int(g["id"])
-	var used := int(g.get("practices", 0))
-	var stone := int(g.get("stone", 0))
-	var beliefs := int(g.get("beliefs", 0))
-	var level := clampi(int(g.get("level", 2)), 0, 3)
-	var way := int(g.get("way", 0))
-	# Peoples You Can Tell Apart: a practice's works show the style of the people it was learned from
-	# (its own where none was borrowed): the shader reads that people's colours from the seed.
-	var pl: PeopleLook = _ctx.look
-	var pid := int(g.get("people", -1))
-	# The palisade (or a drystone wall where timber is short) rings the huts, a gate toward the fields' gap.
-	if used & (1 << PALISADES):
-		var wall_r := ring + 1.2
-		var run_km := RUN_M * PLAN_PER_M
-		var n := maxi(6, ceili(TAU * wall_r / run_km))
-		var ga := rot + PI * 1.5
-		var kind := "defences/stone_wall" if stone & (1 << PALISADES) else "defences/palisade"
-		# A people that builds in mudbrick raises an earth wall where the village's is of stone.
-		if kind == "defences/stone_wall" and pl.wall_kind(pid) == PeopleLook.Wall.MUDBRICK and SceneryAssets.has("defences/earth_wall/LOD0"):
-			kind = "defences/earth_wall"
-		var who := pl.practice_style(pid, PALISADES)
-		var s := TAU * wall_r / (float(n) * run_km)  # stretch the runs to close the ring
-		var gaps := Array(_ctx.sim.harbour_bearings(c, _planet_km, HARBOUR_NEAR_KM))  # A Living Town: the dock road and boardwalk stay open
-		var road_angles: Array[float] = []
-		for v: Vector2 in _road_approaches(c, f):
-			road_angles.append(atan2(v.y, v.x))
-		if not road_angles.is_empty():
-			ga = road_angles[0]
-		for k in n:
-			var a := ga + TAU * float(k) / n
-			if gaps.any(func(b: float) -> bool: return absf(angle_difference(a, b)) < HARBOUR_GAP):
-				continue
-			if k > 0 and road_angles.any(func(b: float) -> bool: return absf(angle_difference(a, b)) < 0.22):
-				continue
-			var key := kind
-			if k == 0 and kind == "defences/palisade":
-				key = "defences/palisade_gate"
-			var section := _item(key, c, f, cos(a) * wall_r, sin(a) * wall_r, unit * s, a, cell, biome, id + k, 0)
-			section.row = true  # adjoining runs deliberately meet at the ends
-			items.append([chunk, _styled(section, who)])
-		if kind == "defences/stone_wall" and used & (1 << IRON) and level >= 3:
-			var a := ga + PI * 0.5
-			var r := wall_r - 0.55
-			items.append([chunk, _styled(_item("forts/watchtower", c, f,
-				cos(a) * r, sin(a) * r, unit, a, cell, biome, id + 291, 0), who)])
-	# The plough at work in the fields.
-	if used & (1 << PLOUGH) and way == 1:
-		var who := pl.practice_style(pid, PLOUGH)
-		for j in mini(level, 2) + 1:
-			var a := rot + 1.3 + 2.1 * j
-			var r := ring + 3.6 + 1.4 * _hash(id, j + 201)
-			items.append([chunk, _styled(_item("works/plough_team", c, f, cos(a) * r, sin(a) * r, unit, a + PI * 0.5, cell, biome, id + j, 0), who)])
-	# Fish racks by the huts.
-	if used & (1 << DRYING):
-		var who := pl.practice_style(pid, DRYING)
-		for j in 1 + mini(level, 2):
-			var a := rot + 0.9 + 0.8 * j
-			var r := ring + 0.4
-			var key := "industry/fish_smokehouse" if j == 0 and level >= 2 and g.get("fishing_water", false) and used & (1 << POTTERY) else "works/drying_rack"
-			items.append([chunk, _styled(_item(key, c, f, cos(a) * r, sin(a) * r, unit, a + PI * 0.5, cell, biome, id + j, 0), who)])
-	# Capabilities You Can See: the crafts' yards at the village's edge. Each yard's fire is
-	# the built material's char slot, which glows at night where people live.
-	var crafts := []
-	if used & (1 << POTTERY):
-		crafts.append([POTTERY, "workshop/kiln"])
-	if used & (1 << IRON):
-		crafts.append([IRON, "workshop/bloomery"])
-	if used & ((1 << COPPER) | (1 << BRONZE)):
-		crafts.append([BRONZE if used & (1 << BRONZE) else COPPER, "workshop/smithy"])
-	if used & (1 << WEAVING):
-		crafts.append([WEAVING, "workshop/loom"])
-	for j in crafts.size():
-		var a := rot + 2.35 + 0.62 * j
-		var r := ring + 1.0 + 0.5 * _hash(id, j + 311)
-		var who := pl.practice_style(pid, int(crafts[j][0]))
-		items.append([chunk, _styled(_item(String(crafts[j][1]), c, f, cos(a) * r, sin(a) * r, unit * 0.8, a + PI * 0.5,
-				cell, biome, id + 300 + j, INHABITED), who)])
-	# Stores kept against the lean years: a row of raised stores, or clay ones where timber is short.
-	if used & (1 << GRANARIES):
-		var store := "seats/clay_store" if stone & (1 << GRANARIES) else "seats/raised_store"
-		var who := pl.practice_style(pid, GRANARIES)
-		for j in 1 + level:
-			var a := rot + PI - 0.55 - 0.42 * j
-			var r := ring + 0.45
-			items.append([chunk, _styled(_item(store, c, f, cos(a) * r, sin(a) * r, unit, a + PI * 0.5, cell, biome, id + j, 0), who)])
-	# What they believe, set up where all can see it, beside the huts.
-	const SHRINES := ["shrines/river_posts", "shrines/ancestor_stones", "shrines/feast_ground", "shrines/war_poles"]
-	for b in SHRINES.size():
-		if beliefs & (1 << b):
-			# Faith hook: a people's faith markers (a shrine form, a trim motif) go here, read through
-			# pl.faith(pid) (PeopleLook.faith; always -1 in "Peoples You Can Tell Apart"). Nothing is drawn for it yet.
-			var a := rot + 0.35 + 1.55 * b
-			var r := ring * 0.55 + 0.4
-			var shrine: String = "faith/standing_stones" if b == 1 else SHRINES[b]
-			items.append([chunk, _item(shrine, c, f, cos(a) * r, sin(a) * r, unit, a + PI * 0.5, cell, biome, id + b, 0)])
-	# How they decide: the elders' ring in each village of some size (a chief's seat has its hall).
-	if int(g.get("polity", 0)) == 1 and level >= 1:
-		var a := rot + PI * 0.75
-		var r := ring * 0.5
-		items.append([chunk, _item("seats/council_ring", c, f, cos(a) * r, sin(a) * r, unit, a, cell, biome, id, 0)])
 
 
 # Built From Every Age: the structures a place sets up beyond its homes (signature_purposes), each the
@@ -2190,7 +1925,9 @@ static func _clear_spot(a: float, r: float, size: float, taken: Array) -> Vector
 	return Vector2(cos(a), sin(a)) * r
 
 
-func _early(items: Array, chunk: Dictionary, g: Dictionary, c: Vector3, f: Array, unit: float, biome: int, rot: float) -> void:
+# `store`: where a village's first granary stands (layout units), or INF.
+func _early(items: Array, chunk: Dictionary, g: Dictionary, c: Vector3, f: Array, unit: float, biome: int, rot: float,
+		store := Vector2.INF) -> void:
 	var home: int = g["home"]
 	var cell: int = g["cell"]
 	var id: int = g["id"]
@@ -2220,14 +1957,12 @@ func _early(items: Array, chunk: Dictionary, g: Dictionary, c: Vector3, f: Array
 	if provision != Provision.NONE:
 		var model: String = ["", "gather", "fish", "herd", "carry", "carry"][provision]
 		var to_store := provision == Provision.STORED or provision == Provision.RECOVERED
-		var destination := CAMP_STORE if to_store and home == Home.CAMP else 0.0
-		if to_store and home == Home.VILLAGE:
-			# The first granary of the town layout (_village: ring + 0.95, behind the square).
-			var tier := mini(maxi(int(g["level"]), _pop_tier(g)), 3)
-			destination = -(1.55 + 0.24 * float([1, 4, 7, 11][tier]) + 0.95)
-		var start := destination + 2.8 * metres
-		var person := _item("early/" + model, c, f, ca * start, sa * start + 1.3 * metres, unit, rot, cell, biome, id, WALK)
-		person.face = _offset(c, f, ca * destination, sa * destination)
+		var destination := Vector2(ca, sa) * CAMP_STORE if to_store and home == Home.CAMP else Vector2.ZERO
+		if to_store and home == Home.VILLAGE and store != Vector2.INF:
+			destination = store
+		var start := destination + (Vector2(ca, sa) if destination == Vector2.ZERO else -destination.normalized()) * 2.8 * metres
+		var person := _item("early/" + model, c, f, start.x, start.y + 1.3 * metres, unit, rot, cell, biome, id, WALK)
+		person.face = _offset(c, f, destination.x, destination.y)
 		items.append([chunk, person])
 
 
@@ -2280,8 +2015,8 @@ func _ruin_water(at: Vector3, f: Array) -> Array:
 	return [INF, 0.0]
 
 
-func _ruin(m: Dictionary, rank: int, items: Array, biomes: PackedByteArray, unit: float, list: Array) -> void:
-	if not _ctx.sim.knows_place(m.direction):
+func _ruin(m: Dictionary, rank: int, stood: Vector3, items: Array, biomes: PackedByteArray, unit: float, list: Array) -> void:
+	if not _ctx.sim.knows_place(stood):
 		return
 	var cell := int(m.get("cell", 0))
 	var level := clampi(int(m.get("level", 1)), 0, 3)
@@ -2290,7 +2025,7 @@ func _ruin(m: Dictionary, rank: int, items: Array, biomes: PackedByteArray, unit
 	var extent := ring * 1.24 + 0.9
 	var rot := _hash(cell, 3) * TAU
 	var known: Array = _ctx.known
-	var placement: Dictionary = _ctx.sim.ruin_placement(m.direction, cell, rank, extent, rot,
+	var placement: Dictionary = _ctx.sim.ruin_placement(stood, cell, rank, extent, rot,
 		m.get("toward_direction", Vector3.ZERO), _planet_km, PLACE_SCALE, (int(m.get("works", 0)) & WORK_ROAD) != 0,
 		RUIN_NEAR_UNITS, RUIN_ROAD_UNITS, known[0], known[1], _ctx.exag)
 	var at: Vector3 = placement.at
@@ -2626,9 +2361,8 @@ func _harbour(items: Array, stretches: Array, chunk: Dictionary, id: int, g: Dic
 			stretches.append([chunk, "town_props/boardwalk", deck_end, ramp[1], unit, 8.0, 0.0, biome, _hash(id, 77), 0.0])
 			dock_road = PackedVector3Array([quay_pt, landing])
 	if not g.is_empty() and not dock_road.is_empty():
-		var site := _site_of(g)
-		var dist_km := landing.angle_to(site) * _planet_km
-		var known_road := _dry_approach(landing, site, dist_km)
+		var town := _nearest_corner(id, landing, _site_of(g))
+		var known_road := _dry_approach(landing, town, landing.angle_to(town) * _planet_km)
 		if not known_road.is_empty():
 			dock_road.append_array(known_road.slice(1))
 			var road_dirs := known_road
@@ -2688,6 +2422,15 @@ func _harbour(items: Array, stretches: Array, chunk: Dictionary, id: int, g: Dic
 		"port_sea_in": pin_arr,
 		"port_sea_out": pout_arr,
 	}
+
+
+# The corner of town `id`'s streets nearest `at`, or `site` where it has none.
+func _nearest_corner(id: int, at: Vector3, site: Vector3) -> Vector3:
+	var best := site
+	for corner: Vector3 in (_town_ways[id][1] if _town_ways.has(id) else PackedVector3Array()):
+		if corner.distance_squared_to(at) < best.distance_squared_to(at):
+			best = corner
+	return best
 
 
 # Pick a continuous dry approach; avoid leaving disconnected road pieces
@@ -2819,6 +2562,7 @@ func _dry_points(dirs: PackedVector3Array, margin_m: float) -> PackedByteArray:
 # Fit the actual oriented base, including its corners and edge midpoints.
 # Large slopes reject rigid land props rather than floating or burying them.
 func _on_land(items: Array, slot: String) -> Array:
+	var own_near := "n%s_-1" % slot.substr(1) if slot.begins_with("g") else ""   # laid round this place's far layer, and again after it
 	if items.is_empty():
 		return items
 	var dirs := PackedVector3Array()
@@ -2913,7 +2657,7 @@ func _on_land(items: Array, slot: String) -> Array:
 			# A world box round a turned house on a sphere is far wider than the house; its row's spacing
 			# keeps it off its neighbours, so it claims only its middle and still yields to everything else.
 			bounds = AABB(bounds.get_center() - bounds.size * ROW_CLAIM * 0.5, bounds.size * ROW_CLAIM)
-		if _solids.overlaps(bounds):
+		if _solids.overlaps(bounds, own_near):
 			continue
 		_solids.add(slot, bounds)
 		if not it.key.begins_with("tree_") and it.key != "commons/garden" and it.key != "town_props/fence":
@@ -2987,7 +2731,7 @@ static func _placement_priority(key: String) -> int:
 		return 4
 	if key == "commons/garden":
 		return 3
-	if family in ["quarters", "commons", "hut", "warehouse", "granary", "dock", "town_house", "workshop", "early", "defences"]:
+	if family in ["quarters", "commons", "hut", "warehouse", "granary", "dock", "town_house", "homestead", "workshop", "early", "defences"]:
 		return 0
 	return 1
 
@@ -3047,14 +2791,15 @@ func _append(chunk: Dictionary, it: Item, at: Vector3) -> void:
 	var model: AABB = _model_bounds.get(it.key, AABB())
 	var bounds := Transform3D(basis, o + centre) * model
 	chunk["bounds"] = (chunk["bounds"] as AABB).merge(bounds)
-	if not store.has(it.key):
-		store[it.key] = PackedFloat32Array()
-	var a: PackedFloat32Array = store[it.key]
+	var key := NEAR_MARK + it.key if it.near else it.key
+	if not store.has(key):
+		store[key] = PackedFloat32Array()
+	var a: PackedFloat32Array = store[key]
 	a.append_array([basis.x.x, basis.y.x, basis.z.x, o.x,
 		basis.x.y, basis.y.y, basis.z.y, o.y,
 		basis.x.z, basis.y.z, basis.z.z, o.z,
 		float(it.cell), float(it.biome), it.seed, it.flags])
-	store[it.key] = a
+	store[key] = a
 	if it.plinth > 0.0 and _feet.has(it.key):
 		# The unit plinth (_plinth_mesh) under the base's footprint, from the base down by it.plinth.
 		var feet: Array = _feet[it.key]
@@ -3065,15 +2810,16 @@ func _append(chunk: Dictionary, it: Item, at: Vector3) -> void:
 		var pbox := pxf * AABB(Vector3(-0.6, -1.0, -0.6), Vector3(1.2, 1.0, 1.2))
 		pbox.position += centre
 		chunk["bounds"] = (chunk["bounds"] as AABB).merge(pbox)
-		if not store.has(PLINTH_KEY):
-			store[PLINTH_KEY] = PackedFloat32Array()
-		var pa: PackedFloat32Array = store[PLINTH_KEY]
+		var plinth_key := NEAR_MARK + PLINTH_KEY if it.near else PLINTH_KEY
+		if not store.has(plinth_key):
+			store[plinth_key] = PackedFloat32Array()
+		var pa: PackedFloat32Array = store[plinth_key]
 		var pb := pxf.basis
 		pa.append_array([pb.x.x, pb.y.x, pb.z.x, pxf.origin.x,
 			pb.x.y, pb.y.y, pb.z.y, pxf.origin.y,
 			pb.x.z, pb.y.z, pb.z.z, pxf.origin.z,
 			float(it.cell), float(it.biome), it.seed, 0.0])
-		store[PLINTH_KEY] = pa
+		store[plinth_key] = pa
 
 
 # Lays the roads of the open land routes, each way once however many routes
@@ -3102,6 +2848,7 @@ func _roads_part(job: Array, t0: int, budget: int) -> bool:
 		# The road cache can predate the detailed terrain. Keep the
 		# route's bearings and refit its height with the houses.
 		var known: Array = _ctx.known
+		pts = _meet_streets(pts)
 		pts = _ctx.sim.surface_points(known[0], known[1], pts, _ctx.exag, true)
 		pts = _follow_ground(pts, known)
 		if pts.size() >= 2:
@@ -3139,6 +2886,51 @@ func _roads_part(job: Array, t0: int, budget: int) -> bool:
 			_append_road_ribbon(chunk, run, half_m, paved, 0.92, true, true)
 		(job[7] as Array).append(chunk)
 	return true
+
+
+# A road between two places runs from the last corner of the streets of the one to that of the other: its
+# own first points, laid to the middle of a place before it had streets, are left out inside them.
+func _meet_streets(pts: PackedVector3Array) -> PackedVector3Array:
+	if pts.size() < 2:
+		return pts
+	var ends := [Vector3.ZERO, Vector3.ZERO]
+	var reach := [0.0, 0.0]
+	for e in 2:
+		var at := (pts[0] if e == 0 else pts[pts.size() - 1]).normalized()
+		var town: Array = []
+		for id in _town_ways:
+			if at.distance_to(_town_ways[id][0]) * _planet_km < 1.5:
+				town = _town_ways[id]
+				break
+		if town.is_empty():
+			continue
+		var site: Vector3 = town[0]
+		var toward := Vector3.ZERO
+		for i in pts.size():
+			toward = pts[i if e == 0 else pts.size() - 1 - i].normalized() - site
+			if toward.length() * _planet_km > 2.0:
+				break
+		toward = (toward - site * toward.dot(site)).normalized()
+		var best := -INF
+		for corner: Vector3 in town[1]:
+			var d := corner - site
+			var along := d.dot(toward)
+			var score := along - 0.6 * (d - toward * along).length()
+			if score > best:
+				best = score
+				ends[e] = corner
+				reach[e] = d.length() + 0.06 / _planet_km
+	var out := PackedVector3Array()
+	if ends[0] != Vector3.ZERO:
+		out.append(ends[0])
+	for p in pts:
+		var d := p.normalized()
+		if (ends[0] == Vector3.ZERO or d.distance_to(pts[0].normalized()) > reach[0]) \
+				and (ends[1] == Vector3.ZERO or d.distance_to(pts[pts.size() - 1].normalized()) > reach[1]):
+			out.append(p)
+	if ends[1] != Vector3.ZERO:
+		out.append(ends[1])
+	return out
 
 
 const ROAD_FIT_M := 0.25            # a road piece may stand this far (m) off the drawn ground along its length
@@ -3226,7 +3018,7 @@ func _collect_road_runs(runs: Array, cur: PackedVector3Array, a: Vector3, b: Vec
 # Builds a continuous, terrain-conforming mitered ribbon mesh for a polyline of ground directions
 # into `chunk["road_geo"]`, with 3 cross-section vertices (left, crown, right) per station.
 func _append_road_ribbon(chunk: Dictionary, pts_in: PackedVector3Array, half_m: float, paved: bool,
-		opacity: float, cap_start: bool, cap_end: bool) -> void:
+		opacity: float, cap_start: bool, cap_end: bool, kind := -1.0) -> void:
 	if pts_in.size() < 2:
 		return
 	var m_per := _planet_km * 1000.0
@@ -3296,7 +3088,7 @@ func _append_road_ribbon(chunk: Dictionary, pts_in: PackedVector3Array, half_m: 
 	var cz := float(centre.z)
 	var edge_lift := (0.08 if paved else 0.065) * unit
 	var crown_lift := (0.14 if paved else 0.115) * unit
-	var pval := 1.0 if paved else 0.0
+	var pval := kind if kind >= 0.0 else (1.0 if paved else 0.0)
 	var base := verts.size()
 	var add_count := (m - 1) * 12
 	verts.resize(base + add_count)
@@ -3327,8 +3119,11 @@ func _append_road_ribbon(chunk: Dictionary, pts_in: PackedVector3Array, half_m: 
 		var r1 := local_pts[(k + 1) * 3 + 2]
 		var f0 := 0.0 if (cap_start and k == 0) else 1.0
 		var f1 := 0.0 if (cap_end and k + 1 == m - 1) else 1.0
-		var col0 := Color(pval, f0, half_m, opacity)
-		var col1 := Color(pval, f1, half_m, opacity)
+		if kind >= 0.0:   # a patch of ground: how far along it lies, for its rounded edge
+			f0 = float(k) / float(m - 1)
+			f1 = float(k + 1) / float(m - 1)
+		var col0 := Color(pval, f0, half_m / 32.0, opacity)
+		var col1 := Color(pval, f1, half_m / 32.0, opacity)
 		var v0 := dists[k]
 		var v1 := dists[k + 1]
 		# Left half (UV.x: -1 -> 0)
@@ -3454,7 +3249,7 @@ func _process(_delta: float) -> void:
 	var sync_interval_ms: float = (8000.0 if (not paused and main.speed_years_per_second() >= 2.5) else SYNC_S * 1000.0)
 	if _task >= 0 or not _jobs.is_empty() or _chunks_dirty:
 		_work()
-	elif moved or (not _layout_due.is_empty() and (paused or now_ms - _ms >= sync_interval_ms)):
+	elif moved or _near_due() or (not _layout_due.is_empty() and (paused or now_ms - _ms >= sync_interval_ms)):
 		var start := Time.get_ticks_usec()
 		_layout_due = {}
 		_layout(main.state, focus, moved)
@@ -3623,6 +3418,8 @@ func _assign_bands(force: bool, initial := false) -> void:
 	var fwd := cam.global_basis.z
 	var rs := GraphicsQuality.range_scale()
 	var move_thr := maxf(24.0, main.rig.dist * _planet_km * 0.12) * rs
+	if not _near_slots.is_empty():
+		move_thr = clampf((cp.length() - 1.0) * _planet_km * 0.3, NEAR_SCAN_KM * 0.5, NEAR_SCAN_KM * 4.0) * rs
 	if not force and _scan_eye != Vector3.ZERO \
 			and cp.distance_to(_scan_eye) * _planet_km < move_thr \
 			and fwd.dot(_scan_forward) > 0.985:
@@ -3652,6 +3449,12 @@ func _assign_bands(force: bool, initial := false) -> void:
 		lod0_in_lim[ti] = (d0 + b0) * NEAR_IN + 35.0
 		lod0_out_lim[ti] = (d0 + b0) * NEAR_OUT + 45.0
 		lod1_min_lim[ti] = maxf(0.0, d0 - b0 - 45.0)
+		if String(TIERS.keys()[ti]).begins_with("near"):
+			var pad := move_thr * 1.1   # as far as the camera goes before the chunks are looked at again
+			limits[ti] = d1 + b1 + 5.0 * NEAR_SCAN_KM * rs
+			lod0_in_lim[ti] = d0 + b0 + pad
+			lod0_out_lim[ti] = d0 + b0 + 1.4 * pad
+			lod1_min_lim[ti] = maxf(0.0, d0 - b0 - 1.4 * pad)
 	var res: Dictionary = main.sim.assign_place_bands(planes, cp, CameraCull.TURN_MARGIN, _planet_km,
 		limits, lod0_in_lim, lod0_out_lim, lod1_min_lim, near_road_lim, force, initial)
 	_min_town_d = float(res.get("min_town_d", INF))
@@ -3886,13 +3689,14 @@ func _set_ranges() -> void:
 		var inst: MultiMeshInstance3D = _mmi[mk]
 		# Only close architecture casts on High at close altitude. Keep crowds, fields, distant
 		# buffers and small props out of the shadow passes.
-		var building := item_key.begins_with("tree_") or item_key.get_slice("/", 0) in ["quarters", "commons", "hall", "hut", "seats", "town_house", "granary", "warehouse"]
+		var model_key := item_key.trim_prefix(NEAR_MARK)
+		var building := model_key.begins_with("tree_") or model_key.get_slice("/", 0) in ["quarters", "commons", "hall", "hut", "seats", "town_house", "homestead", "granary", "warehouse"]
 		var detailed := lod0 and building and GraphicsQuality.level() == GraphicsQuality.HIGH
 		if detailed:
 			_shadow_lod0_nodes.append(inst)
 		inst.lod_bias = 4.0 if detailed else 1.0
 		if lod0 and not detailed and GraphicsQuality.level() == GraphicsQuality.HIGH \
-				and _tier_name(item_key) in ["landmark", "building", "ruin", "prop_mid"]:
+				and _tier_name(item_key) in ["landmark", "building", "ruin", "prop_mid", "near", "near_low"]:
 			detailed = true   # in an evening light whatever stands up throws a long shadow
 			_shadow_lod0_nodes.append(inst)
 		inst.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_ON if (detailed and _shadows_low_alt) else GeometryInstance3D.SHADOW_CASTING_SETTING_OFF

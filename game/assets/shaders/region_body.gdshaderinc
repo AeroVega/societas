@@ -279,7 +279,8 @@ void fragment() {
 		if (society_on > 0.0 && (v_society.g > 0.004 || v_pop_density > 0.62)) parcels = working_land(up);
 		vec4 worked = v_society;
 		float grade = length(cross(macro_nw, up));
-		float grow = 1.0 - smoothstep(0.055, 0.19, grade);
+		// Drawn relief is raised twelvefold close in, so an ordinary valley side stands at 0.2 to 0.3 here.
+		float grow = 1.0 - smoothstep(0.24, 0.40, grade);
 		grow *= 1.0 - smoothstep(0.34, 0.83, v_society.a) * 0.6;
 		grow *= 1.0 - smoothstep(0.20, 0.77, river.bank);
 		worked.g *= parcels * known_detail * grow;

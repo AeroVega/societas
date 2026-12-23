@@ -865,7 +865,7 @@ struct Society {
     // names the player gave regions, volcanoes and faults.
     NameBook names;
     void save_towns(ByteWriter &w) const;
-    bool load_towns(ByteReader &r, int cells);
+    bool load_towns(ByteReader &r, int cells, uint32_t version);
     void save_bridges(ByteWriter &w) const;
     bool load_bridges(ByteReader &r, int cells);
     SharedFire shared_fire;
@@ -1041,11 +1041,12 @@ struct Society {
     RecordEntry *entry(int32_t id);
     RecordEntry &add(RecordEntry entry);
     void save(ByteWriter &w) const;
-    bool load(ByteReader &r, int cells);
+    bool load(ByteReader &r, int cells);  // as save() wrote it: the current version
     // Game files put climate, plates and the command log between these two sections.
     void save_body(ByteWriter &w) const;
     bool load_body(ByteReader &r, int cells);
-    bool load_appendix(ByteReader &r, int cells, bool before_people, std::string &error);
+    // `version`: the save version the bytes were written by (Simulation::kOldestSaveVersion or later).
+    bool load_appendix(ByteReader &r, int cells, bool before_people, uint32_t version, std::string &error);
 };
 
 enum EarnedBit : uint32_t {

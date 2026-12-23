@@ -293,6 +293,14 @@ struct Group {
     double rank_wane = -1.0;      // since when it has fallen short of its rank (-1: it hasn't)
     double trade_avg = 0.0;       // goods in and out a year, averaged over about kMarketYears (a market's memory)
     bool renamed = false;         // the player named it
+    // Where in its district the place stands, worked out from the land by the views (save version 52).
+    // `site_rule` is the rule its founders followed: a place keeps it, and so its site, for as long as
+    // it stays (towns::kSiteRule for new places; 0 for places founded before version 52). `toward` is
+    // the market town's cell next door that drew them, or -1. `peak` is the most people it has held,
+    // fading over generations of decline: what its streets and empty plots remember.
+    int32_t site_rule = 1;
+    int32_t toward = -1;
+    double peak = 0.0;
     // Living Resources (save version 36, sim/living.h): the crops and herds it
     // holds (bit per living::kind), and the crop and herd it lives by on its
     // own land (derived each year: -1 none). Version 37: the herd sicknesses

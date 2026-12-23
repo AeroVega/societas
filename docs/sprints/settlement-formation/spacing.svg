@@ -1,0 +1,67 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1200 400" font-family="Segoe UI, system-ui, sans-serif" role="img" aria-label="Distance from each place to its nearest neighbour, before and after, in three worlds at year 1200">
+<rect width="1200" height="400" fill="#ffffff"/>
+<text x="58" y="32" font-size="19" font-weight="600" fill="#191919">Places no longer stand one even step apart</text>
+<text x="58" y="54" font-size="13" fill="#666666">Share of places by distance to the nearest other place, in 5 km bands, year 1200. Hamlets are left out.</text>
+<line x1="58" y1="74" x2="80" y2="74" stroke="#257de0" stroke-width="2.5"/><text x="86" y="78" font-size="13" fill="#666666">Before</text>
+<line x1="154" y1="74" x2="176" y2="74" stroke="#f47230" stroke-width="2.5"/><text x="182" y="78" font-size="13" fill="#666666">After</text>
+<text x="58" y="98" font-size="13" font-weight="600" fill="#191919">World 1</text>
+<line x1="58" y1="324.0" x2="398" y2="324.0" stroke="#c2c2c2" stroke-width="1"/>
+<text x="50" y="328.0" font-size="12" text-anchor="end" fill="#666666">0%</text>
+<line x1="58" y1="280.0" x2="398" y2="280.0" stroke="#e7e7e7" stroke-width="1"/>
+<text x="50" y="284.0" font-size="12" text-anchor="end" fill="#666666">10%</text>
+<line x1="58" y1="236.0" x2="398" y2="236.0" stroke="#e7e7e7" stroke-width="1"/>
+<text x="50" y="240.0" font-size="12" text-anchor="end" fill="#666666">20%</text>
+<line x1="58" y1="192.0" x2="398" y2="192.0" stroke="#e7e7e7" stroke-width="1"/>
+<text x="50" y="196.0" font-size="12" text-anchor="end" fill="#666666">30%</text>
+<line x1="58" y1="148.0" x2="398" y2="148.0" stroke="#e7e7e7" stroke-width="1"/>
+<text x="50" y="152.0" font-size="12" text-anchor="end" fill="#666666">40%</text>
+<line x1="58" y1="104.0" x2="398" y2="104.0" stroke="#e7e7e7" stroke-width="1"/>
+<text x="50" y="108.0" font-size="12" text-anchor="end" fill="#666666">50%</text>
+<text x="58.0" y="342" font-size="12" text-anchor="middle" fill="#666666">0</text>
+<text x="106.6" y="342" font-size="12" text-anchor="middle" fill="#666666">10</text>
+<text x="155.1" y="342" font-size="12" text-anchor="middle" fill="#666666">20</text>
+<text x="203.7" y="342" font-size="12" text-anchor="middle" fill="#666666">30</text>
+<text x="252.3" y="342" font-size="12" text-anchor="middle" fill="#666666">40</text>
+<text x="300.9" y="342" font-size="12" text-anchor="middle" fill="#666666">50</text>
+<text x="349.4" y="342" font-size="12" text-anchor="middle" fill="#666666">60</text>
+<text x="398.0" y="342" font-size="12" text-anchor="middle" fill="#666666">70</text>
+<text x="228.0" y="362" font-size="12" text-anchor="middle" fill="#666666">km to the nearest place</text>
+<polyline points="70.1,324.0 94.4,322.2 118.7,312.6 143.0,287.2 167.3,239.2 191.6,122.1 215.9,309.6 240.1,319.0 264.4,307.1 288.7,285.8 313.0,302.3 337.3,318.5 361.6,323.1 385.9,323.8" fill="none" stroke="#257de0" stroke-width="2.5" stroke-linejoin="round" stroke-linecap="round"/>
+<polyline points="70.1,323.0 94.4,318.3 118.7,303.5 143.0,270.1 167.3,239.5 191.6,189.9 215.9,273.9 240.1,290.4 264.4,300.9 288.7,307.3 313.0,315.4 337.3,321.1 361.6,322.1 385.9,323.5" fill="none" stroke="#f47230" stroke-width="2.5" stroke-linejoin="round" stroke-linecap="round"/>
+<text x="440" y="98" font-size="13" font-weight="600" fill="#191919">World 22</text>
+<line x1="440" y1="324.0" x2="780" y2="324.0" stroke="#c2c2c2" stroke-width="1"/>
+<line x1="440" y1="280.0" x2="780" y2="280.0" stroke="#e7e7e7" stroke-width="1"/>
+<line x1="440" y1="236.0" x2="780" y2="236.0" stroke="#e7e7e7" stroke-width="1"/>
+<line x1="440" y1="192.0" x2="780" y2="192.0" stroke="#e7e7e7" stroke-width="1"/>
+<line x1="440" y1="148.0" x2="780" y2="148.0" stroke="#e7e7e7" stroke-width="1"/>
+<line x1="440" y1="104.0" x2="780" y2="104.0" stroke="#e7e7e7" stroke-width="1"/>
+<text x="440.0" y="342" font-size="12" text-anchor="middle" fill="#666666">0</text>
+<text x="488.6" y="342" font-size="12" text-anchor="middle" fill="#666666">10</text>
+<text x="537.1" y="342" font-size="12" text-anchor="middle" fill="#666666">20</text>
+<text x="585.7" y="342" font-size="12" text-anchor="middle" fill="#666666">30</text>
+<text x="634.3" y="342" font-size="12" text-anchor="middle" fill="#666666">40</text>
+<text x="682.9" y="342" font-size="12" text-anchor="middle" fill="#666666">50</text>
+<text x="731.4" y="342" font-size="12" text-anchor="middle" fill="#666666">60</text>
+<text x="780.0" y="342" font-size="12" text-anchor="middle" fill="#666666">70</text>
+<text x="610.0" y="362" font-size="12" text-anchor="middle" fill="#666666">km to the nearest place</text>
+<polyline points="452.1,324.0 476.4,324.0 500.7,322.1 525.0,304.4 549.3,293.0 573.6,122.7 597.9,266.6 622.1,320.6 646.4,319.6 670.7,297.8 695.0,246.0 719.3,313.5 743.6,318.7 767.9,323.4" fill="none" stroke="#257de0" stroke-width="2.5" stroke-linejoin="round" stroke-linecap="round"/>
+<polyline points="452.1,323.4 476.4,319.9 500.7,310.7 525.0,271.8 549.3,249.4 573.6,183.4 597.9,252.6 622.1,291.4 646.4,302.7 670.7,314.0 695.0,316.5 719.3,320.4 743.6,321.4 767.9,322.1" fill="none" stroke="#f47230" stroke-width="2.5" stroke-linejoin="round" stroke-linecap="round"/>
+<text x="822" y="98" font-size="13" font-weight="600" fill="#191919">World 45</text>
+<line x1="822" y1="324.0" x2="1162" y2="324.0" stroke="#c2c2c2" stroke-width="1"/>
+<line x1="822" y1="280.0" x2="1162" y2="280.0" stroke="#e7e7e7" stroke-width="1"/>
+<line x1="822" y1="236.0" x2="1162" y2="236.0" stroke="#e7e7e7" stroke-width="1"/>
+<line x1="822" y1="192.0" x2="1162" y2="192.0" stroke="#e7e7e7" stroke-width="1"/>
+<line x1="822" y1="148.0" x2="1162" y2="148.0" stroke="#e7e7e7" stroke-width="1"/>
+<line x1="822" y1="104.0" x2="1162" y2="104.0" stroke="#e7e7e7" stroke-width="1"/>
+<text x="822.0" y="342" font-size="12" text-anchor="middle" fill="#666666">0</text>
+<text x="870.6" y="342" font-size="12" text-anchor="middle" fill="#666666">10</text>
+<text x="919.1" y="342" font-size="12" text-anchor="middle" fill="#666666">20</text>
+<text x="967.7" y="342" font-size="12" text-anchor="middle" fill="#666666">30</text>
+<text x="1016.3" y="342" font-size="12" text-anchor="middle" fill="#666666">40</text>
+<text x="1064.9" y="342" font-size="12" text-anchor="middle" fill="#666666">50</text>
+<text x="1113.4" y="342" font-size="12" text-anchor="middle" fill="#666666">60</text>
+<text x="1162.0" y="342" font-size="12" text-anchor="middle" fill="#666666">70</text>
+<text x="992.0" y="362" font-size="12" text-anchor="middle" fill="#666666">km to the nearest place</text>
+<polyline points="834.1,324.0 858.4,322.5 882.7,315.3 907.0,294.1 931.3,237.2 955.6,168.8 979.9,299.3 1004.1,312.4 1028.4,310.3 1052.7,271.2 1077.0,284.7 1101.3,313.0 1125.6,320.7 1149.9,323.2" fill="none" stroke="#257de0" stroke-width="2.5" stroke-linejoin="round" stroke-linecap="round"/>
+<polyline points="834.1,324.0 858.4,321.1 882.7,301.6 907.0,264.8 931.3,237.7 955.6,164.8 979.9,269.6 1004.1,300.2 1028.4,312.6 1052.7,313.4 1077.0,319.7 1101.3,321.9 1125.6,323.6 1149.9,323.4" fill="none" stroke="#f47230" stroke-width="2.5" stroke-linejoin="round" stroke-linecap="round"/>
+</svg>

@@ -63,20 +63,38 @@ void founding_story(Ctx &x);
 double normal_food(SocietyWorld &world, const Group &g);
 double crowding(SocietyWorld &world, const Group &g);
 bool stay_and_grow(SocietyWorld &world, const Group &g, double now);
-// Every group's cell, sorted; and whether a cell or its neighbours hold a
-// group (new groups settle only on land no group's district touches).
-std::vector<int32_t> group_cells(const Society &s);
-void take_cell(std::vector<int32_t> &sorted_cells, int cell);  // a group was founded there: keep the cells sorted
+// The land already lived on or worked, and whether settlers may found beside it (settlements.cpp, the
+// rules in sim/settlements.h, namespace founding).
+struct TakenLand {
+    std::vector<int32_t> cells;    // every place's cell and the cells of its footprint, sorted
+    std::vector<int32_t> markets;  // the cells of the places ranked town or more, sorted
+    bool established = false;      // the people sow and are past their first generations here (founding::kPioneerYears)
+    bool holds(int cell) const { return std::binary_search(cells.begin(), cells.end(), cell); }
+    void take(int cell) { cells.insert(std::upper_bound(cells.begin(), cells.end(), cell), cell); }  // a place was founded there
+    void release(int cell) {  // the band there moved on
+        const auto it = std::lower_bound(cells.begin(), cells.end(), cell);
+        if (it != cells.end() && *it == cell) cells.erase(it);
+    }
+};
+TakenLand taken_land(const Society &s);
+std::vector<int32_t> group_cells(const Society &s);  // its cells alone
+// Whether a new place may stand on this cell: no one lives on it or works it, and the land leaves it
+// enough of the country around for its people (founding::elbow_room).
+bool open_to_settlers(SocietyWorld &world, const TakenLand &taken, int cell);
+// The cell of the largest town in the six districts round this one, or -1.
+int32_t market_next_door(const Society &s, const HexGrid &grid, int cell);
+// How much founders favour a cell for what lies at its door besides its yield: water, a road, a market
+// in reach, easy ground (about 0.6 to 1.6).
+double founding_draw(SocietyWorld &world, const TakenLand &taken, int cell);
 void refresh_land(Society &s, const SocietyWorld &world);   // the land each people works (peoples.cpp), after places come or go
 // Planetwide: a group that looked for new land and found none looks again
 // after a quarter of the time since `since` (when it last sent people away,
 // or was founded), people::kLookAgainYears to kLookAgainMaxYears, and a
 // seeded part of a year (so groups that fail together look again apart).
 double look_again(uint64_t seed, const Group &g, double now, double since, uint64_t salt);
-bool claimed(const std::vector<int32_t> &sorted_cells, const HexGrid &grid, int cell);
 Way way_for(const Society &s, const LandYield &y);
 // The best free land within `reach` rings for a group to found on, as its crops and herds would feed it (-1: none feeds `min_people`).
-int best_land(Ctx &x, const Group &from, const std::vector<int32_t> &taken, int reach, double min_people, bool now_weather, uint64_t salt);
+int best_land(Ctx &x, const Group &from, const TakenLand &taken, int reach, double min_people, bool now_weather, uint64_t salt);
 bool can_found(const Group &from, double share);
 Group &found_group(Ctx &x, Group &from, int cell, double share, double now);
 void settle_in_aggregate(const Society &s, const SocietyWorld &world, const Group &from, Group &n);

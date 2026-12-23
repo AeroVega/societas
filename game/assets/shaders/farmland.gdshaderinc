@@ -1,12 +1,8 @@
-// See SimCore::sync_farm_layout. All distances on the ground are in km.
+// The fields as the ground paints them; farm_layout.gdshaderinc says where they lie.
 // The cell triplet only finds candidates. Nobody interpolates an address,
 // a compass bearing or the presence of a crop across a district boundary.
 uniform float rotation_year = 0.0;
-uniform sampler2D farm_layout : filter_nearest, repeat_disable;
-
-vec4 farm_record(int i) {
-	return texelFetch(farm_layout, ivec2(i % 1024, i / 1024), 0);
-}
+#include "farm_layout.gdshaderinc"
 
 float farm_line(float d, float width, float px) {
 	return (1.0 - smoothstep(max(0.0, width - px), width + px, d)) * min(1.0, width / px);
@@ -59,8 +55,7 @@ vec3 farmland(vec3 ground, vec3 up, float px, float altitude, float temp, float 
 	float distance_km = 0.0;
 	for (int k = 0; k < 3; k++) {
 		int c = int((k == 0 ? v_districts.x : (k == 1 ? v_districts.y : v_districts.z)) + 0.5);
-		vec4 lookup = farm_record(c / 4);
-		int index = int(c % 4 == 0 ? lookup.x : (c % 4 == 1 ? lookup.y : (c % 4 == 2 ? lookup.z : lookup.w)));
+		int index = farm_index(c);
 		if (index == 0) continue;
 		vec4 district = farm_record(index);
 		float d = length(up - district.xyz) * radius;
@@ -82,32 +77,28 @@ vec3 farmland(vec3 ground, vec3 up, float px, float altitude, float temp, float 
 	vec3 delta = (up - site.xyz) * radius;
 	float d = length(delta);
 	vec4 counts = farm_record(slot + 4);
-	int count = int(counts.w);
-#ifndef NO_ULTRA_CLOSE
-	// Worn earth beneath houses and paths into the square. Use actual
-	// occupied plots. An empty space between two streets stays grass.
-	if (d < 0.10 && px < 0.006 && (d < 0.020 || (counts.x > 0.5 && d <= counts.z + 0.006))) {
-		float wear = 1.0 - smoothstep(0.009, 0.019, d);
-		if (counts.x > 0.5 && d <= counts.z + 0.006) {
-			for (int j = 0; j < int(counts.x); j++) {
-				vec4 house = farm_record(slot + 5 + count + j);
-				vec3 end = (house.xyz - site.xyz) * radius;
-				float t = clamp(dot(delta, end) / max(1e-7, dot(end, end)), 0.0, 1.0);
-				float yard = 1.0 - smoothstep(house.w * 0.53, house.w * 1.2, length(delta - end));
-				float trail = 1.0 - smoothstep(0.00055, 0.0023, length(delta - t * end));
-				wear = max(wear, max(yard, trail * 0.71));
-			}
-		}
-		vec3 dirt = mix(ground, vec3(0.29, 0.157, 0.071), 0.62);
-		ground = mix(ground, dirt, wear * (1.0 - smoothstep(0.001, 0.006, px)));
-	}
-#endif
-	if (d <= site.w) return ground;
+	float hold = farm_hold(up, slot, site, counts, d, radius);
+	if (hold > 1.6) return ground;
 	vec2 q = vec2(dot(delta, axis.xyz), dot(delta, cross(site.xyz, axis.xyz)));
+	// No field within a place's own streets, yards and closes. Its ground is trodden bare in patches, the
+	// more so toward the middle of a large one, with grass left where few pass.
+	float clearance = 1.0;
+	if (px < 0.25 && d <= counts.y + 0.025) {
+		clearance = smoothstep(-0.004, 0.014, farm_built_gap(up, slot, site.xyz, delta, counts, radius));
+		if (clearance < 1.0) {
+			float town_lod = log2(max(px * 0.18 * 256.0, 1e-4));
+			float broad = farm_noise_lod(q * 30.0, 1.7, town_lod + 4.91);
+			float fine = farm_noise_lod(q * 124.0, 5.3, town_lod + 6.95);
+			float crowded = counts.z > 0.0 ? 1.0 - smoothstep(0.35, 1.5, d / counts.z) : 0.0;
+			float bare = smoothstep(0.62, 0.36, 0.72 * broad + 0.28 * fine + 0.20 - 0.38 * crowded);
+			vec3 trodden = mix(vec3(0.235, 0.165, 0.105), vec3(0.128, 0.090, 0.058), smoothstep(350.0, 1500.0, rain));
+			ground = mix(ground, mix(trodden, ground, 0.22) * (0.82 + 0.36 * fine), 0.80 * bare * (1.0 - clearance));
+		}
+	}
 	int flags = int(axis.w);
 	bool canal = (flags & 1) != 0;
 	bool plough = (flags & 2) != 0;
-	bool terrace = (flags & 4) != 0 && slope > 3.0;
+	bool terrace = (flags & 4) != 0 && slope > 14.0;   // m per km: flatter ground needs no walls
 	bool pasture = herds > 0.0;
 	float seed = float(id % 997) * 0.083;
 	vec2 tradition = vec2(0.0);
@@ -123,28 +114,16 @@ vec3 farmland(vec3 ground, vec3 up, float px, float altitude, float temp, float 
 	float fold = farm_noise_lod(q * 1.08, seed + 4.2, fn_lod_base + 0.11);
 	float worked = max(state.g, herds);
 	float valley = farm_noise_lod(q * vec2(0.145, 0.32), seed + 9.1, fn_lod_base - 1.64);
-	float suitability = 0.43 * pocket + 0.21 * fold + 0.44 * worked + 0.48 * valley - 0.04;
-	suitability -= 0.40 * distance_km / reach + 0.49 * d / reach;
-	suitability -= 0.32 * smoothstep(28.0, 95.0, slope);
-	suitability = max(suitability, 0.75 * (1.0 - smoothstep(0.2, 1.8, d)));
-	float yard = site.w * (1.0 + 0.38 * farm_noise_lod(q * 16.0, seed, fn_lod_base + 4.0));
-	float edge = smoothstep(yard, yard + 0.015, d)
-		* (1.0 - smoothstep(0.47 + 0.34 * valley, 0.77 + 0.23 * pocket, distance_km / reach));
+	vec2 tilth = farm_tilth(site.w <= 0.0, hold, distance_km / reach, d, reach, worked, slope, pocket, fold, valley);
+	float suitability = tilth.x;
+	float edge = tilth.y;
 	if (dot(lane.xyz, lane.xyz) > 0.1) {
 		float path = abs(dot(delta, lane.xyz));
 		edge *= mix(smoothstep(0.004, 0.012, path), 1.0, smoothstep(0.12, 0.4, d));
 	}
 	if (suitability < 0.06 || edge <= 0.0) return ground;
-	if (px < 0.06 && count > 0 && d <= counts.y + 0.025) {
-		float clearance = 1.0;
-		for (int j = 0; j < count; j++) {
-			vec4 reserve = farm_record(slot + 5 + j);
-			float gap = length((up - reserve.xyz) * radius) - reserve.w;
-			clearance = min(clearance, smoothstep(0.0, 0.022, gap));
-		}
-		edge *= clearance;
-		if (edge <= 0.0) return ground;
-	}
+	edge *= clearance;
+	if (edge <= 0.0) return ground;
 
 	// Split meandering bands at staggered headlands. High farms use actual
 	// height for the cross-strip coordinate, so risers turn with the slope.
@@ -152,7 +131,7 @@ vec3 farmland(vec3 ground, vec3 up, float px, float altitude, float temp, float 
 	float run = (plough ? 1.05 : 0.45) + 0.24 * tradition.x + 0.18 * tradition.y;
 	vec2 flat_km = q;
 	if (terrace) {
-		q.y = (altitude - ocean_level) * 0.010 + q.y * 0.14;
+		q.y = (altitude - ocean_level) * 0.010 + q.y * 0.45;   // strips some 160 m wide where it barely slopes, 70 m on a hillside
 		width = 0.096;
 		run = 0.48;
 	} else {

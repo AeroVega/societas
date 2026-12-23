@@ -26,6 +26,39 @@ int rank_roles(int rank) { return std::clamp(rank - static_cast<int>(SettlementL
 
 int role_count(uint32_t roles) { return __builtin_popcount(roles & ((1u << kRoleCount) - 1u)); }
 
+int elbow_room(const LandYield &y, double days, bool established, bool by_market) {
+    using namespace founding;
+    if (!established || !(y.area_km2 > 0.0)) return 0;
+    const double food = std::max({y.forage, y.farm(), y.herding()}) / y.area_km2;
+    int room = food < kThin ? -1 : food >= kRich;
+    if (y.river || y.coast || y.lake_shore) room += 1 + (food >= kGood);  // water, fish and a way to carry goods
+    if (by_market && days < kEasyDays) ++room;
+    if (days >= kHardDays) --room;
+    return std::clamp(room, -1, kMostNeighbours);
+}
+
+double main_place_people(double population) {
+    using namespace outlying;
+    if (population <= kAlone) return population;
+    // From a few hundred people to a hundred thousand, by orders of magnitude: no step at a rank.
+    const double t = std::clamp((std::log10(population) - 2.6) / 2.4, 0.0, 1.0);
+    return kAlone + (population - kAlone) * (kNearShare + (kTownShare - kNearShare) * t);
+}
+
+int outlying_places(double population) {
+    using namespace outlying;
+    const double away = population - main_place_people(population);
+    if (away < 6.0) return 0;
+    return std::min(static_cast<int>(std::ceil(std::pow(away / kHamletPeople, kGrowth))), kMost);
+}
+
+double outlying_people(double population, int n, int k) {
+    if (n <= 0 || k < 0 || k >= n) return 0.0;
+    double all = 0.0;
+    for (int i = 0; i < n; ++i) all += 1.0 / std::sqrt(1.0 + i);
+    return (population - main_place_people(population)) / std::sqrt(1.0 + k) / all;
+}
+
 const char *rank_name(int rank) {
     switch (rank) {
         case static_cast<int>(SettlementLevel::Town): return "town";
@@ -332,6 +365,83 @@ int pick_field(Ctx &x, const Group &g, const std::vector<int32_t> &taken) {
 
 }  // namespace
 
+std::vector<int32_t> group_cells(const Society &s) {
+    std::vector<int32_t> cells;
+    cells.reserve(s.groups.size() + 64);
+    for (const Group &g : s.groups) {
+        cells.push_back(g.cell);
+        cells.insert(cells.end(), g.extent.begin(), g.extent.end());
+    }
+    std::sort(cells.begin(), cells.end());
+    return cells;
+}
+
+TakenLand taken_land(const Society &s) {
+    TakenLand t;
+    t.cells = group_cells(s);
+    t.established = s.cultivation && s.season >= founding::kPioneerYears * people::kSeasons;
+    for (const Group &g : s.groups)
+        if (g.rank >= static_cast<int>(SettlementLevel::Town) && g.population > 0.0) t.markets.push_back(g.cell);
+    std::sort(t.markets.begin(), t.markets.end());
+    return t;
+}
+
+bool open_to_settlers(SocietyWorld &world, const TakenLand &taken, int cell) {
+    if (taken.holds(cell)) return false;
+    const HexGrid &grid = world.grid();
+    int neighbours = 0;
+    bool by_market = false;
+    for (int e = grid.neighbor_begin(cell); e < grid.neighbor_end(cell); ++e) {
+        const int c = grid.neighbor(e);
+        if (!taken.holds(c)) continue;
+        ++neighbours;
+        by_market = by_market || std::binary_search(taken.markets.begin(), taken.markets.end(), c);
+    }
+    const int room = elbow_room(world.land(cell), world.travel(cell), taken.established, by_market);
+    if (neighbours > std::max(room, 0)) return false;
+    if (room >= 0) return true;
+    for (int e = grid.neighbor_begin(cell); e < grid.neighbor_end(cell); ++e) {
+        const int c = grid.neighbor(e);
+        for (int f = grid.neighbor_begin(c); f < grid.neighbor_end(c); ++f)
+            if (taken.holds(grid.neighbor(f))) return false;
+    }
+    return true;
+}
+
+int32_t market_next_door(const Society &s, const HexGrid &grid, int cell) {
+    int32_t best = -1;
+    double people = 0.0;
+    for (const Group &g : s.groups) {
+        if (g.rank < static_cast<int>(SettlementLevel::Town) || g.population <= people) continue;
+        for (int e = grid.neighbor_begin(cell); e < grid.neighbor_end(cell); ++e)
+            if (grid.neighbor(e) == g.cell) {
+                best = g.cell;
+                people = g.population;
+            }
+    }
+    return best;
+}
+
+double founding_draw(SocietyWorld &world, const TakenLand &taken, int cell) {
+    using namespace founding;
+    if (!taken.established) return 1.0;
+    const LandYield &y = world.land(cell);
+    const double days = world.travel(cell);
+    double draw = 1.0 / (1.0 + 0.1 * std::max(0.0, days - 1.0));
+    if (y.river || y.coast || y.lake_shore) draw *= kWaterDraw;
+    if (world.road(cell)) draw *= kRoadDraw;
+    if (taken.markets.empty() || days >= kHardDays) return draw;
+    const HexGrid &grid = world.grid();
+    const auto market = [&](int c) { return std::binary_search(taken.markets.begin(), taken.markets.end(), c); };
+    bool near = false;
+    for (int e = grid.neighbor_begin(cell); e < grid.neighbor_end(cell); ++e) {
+        const int c = grid.neighbor(e);
+        if (market(c)) return draw * kMarketDraw;
+        for (int f = grid.neighbor_begin(c); f < grid.neighbor_end(c) && !near; ++f) near = market(grid.neighbor(f));
+    }
+    return near ? draw * kMarketNearDraw : draw;
+}
+
 bool can_work_more_land(Ctx &x, const Group &g, const std::vector<int32_t> &taken) {
     // A town or its district can absorb moderate crowding through more
     // fields. Independent villages still look to found an offshoot.
@@ -349,6 +459,7 @@ void yearly_settlements(Ctx &x) {
         Group &g = s.groups[i];
         if (g.population <= 0.0) continue;
         g.roles = roles[i];
+        g.peak = std::max(g.population, g.peak * (1.0 - kPeakFade));
         const int before = g.rank, after = rank_for(g, g.roles);
         // A place falls in rank only once it has fallen short for years on end (a bad
         // harvest or a quiet market takes no rank away); it rises at once.
@@ -382,7 +493,7 @@ void yearly_settlements(Ctx &x) {
     });
     const CrossingServices services = services_of(s, world);
     world.set_crossing_services(&services);
-    std::vector<int32_t> taken = group_cells(s);
+    TakenLand taken = taken_land(s);
     // Simulation Pace: each place's choices on the worker threads (a place's
     // own land and the ground don't change before its turn), then the claims
     // in order, each seeing those before it.
@@ -393,10 +504,10 @@ void yearly_settlements(Ctx &x) {
     }, 8);
     for (size_t k = 0; k < growing.size(); ++k) {
         Group &g = s.groups[growing[k]];
-        const int field = best_field(choices[k], taken);
+        const int field = best_field(choices[k], taken.cells);
         if (field < 0) continue;
         g.extent.push_back(field);
-        take_cell(taken, field);
+        taken.take(field);
     }
     world.set_crossing_services(nullptr);
 }

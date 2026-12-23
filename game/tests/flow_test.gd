@@ -486,8 +486,15 @@ func _age_of_life() -> void:
 	var records := farm_texture.get_image().get_data().to_float32_array()
 	for group in full_society.groups:
 		var offset := int(records[group.cell]) * 4
-		_check(offset > 0 and Vector3(records[offset + 4], records[offset + 5], records[offset + 6]) == sites[group.id]
-			and records[offset + 7] >= 0.069, "the terrain leaves a yard at the actual settlement")
+		_check(offset > 0 and Vector3(records[offset + 4], records[offset + 5], records[offset + 6]) == sites[group.id],
+			"the terrain lays its fields round the actual settlement")
+		var yard := 0.0   # farm_layout.gdshaderinc: the ground kept clear, [direction, km], after the district's own records
+		for j in int(records[offset + 19]):
+			var o := offset + 24 + 4 * j
+			if Vector3(records[o], records[o + 1], records[o + 2]).distance_to(sites[group.id]) < 1e-6:
+				yard = maxf(yard, records[o + 3])
+		_check(yard >= 0.069, "and leaves a yard there")
+		_check(main.sim.place_on_ground(sites[group.id]) == int(group.id), "a click on that ground is the place's")
 		_check(main.sim.cell_at(sites[group.id]) == group.cell, "the home stays in its own district")
 	_check(is_equal_approx(SceneryAssets.KM_PER_M, 0.001) and
 		is_equal_approx(PlacesView.PLAN_PER_M * PlacesView.PLACE_SCALE, SceneryAssets.KM_PER_M),
@@ -597,7 +604,7 @@ func _age_of_life() -> void:
 	var scenery_items := []
 	var probe := PlacesView.new()
 	probe._ctx = {"sim": main.sim, "known": site_view._known(), "exag": site_view._exaggeration(), "rivers": site_view.river_mask}
-	probe._ruin(old_site, 0, scenery_items, PackedByteArray(), 1.0, [])
+	probe._ruin(old_site, 0, old_site["direction"], scenery_items, PackedByteArray(), 1.0, [])
 	probe.free()
 	_check(not scenery_items.is_empty() and not site_view.has_node("OldSiteGround") and
 		not site_view.has_node("OldSitePaths") and not site_view.has_node("OldSiteFootings"),

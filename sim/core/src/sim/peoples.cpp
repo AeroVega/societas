@@ -406,7 +406,7 @@ void send_pioneers(Ctx &x) {
     SocietyWorld &world = x.world;
     int sent = 0;
     const size_t n_groups = s.groups.size();
-    std::vector<int32_t> taken = group_cells(s);  // kept sorted as pioneers settle
+    TakenLand taken = taken_land(s);  // kept as pioneers settle
     const auto may_send = [&](const Group &g) {
         return !(g.survival.mobile() || x.now < g.pioneer_look_years || crowding(world, g) < people::kSplitCrowding ||
                  x.now - g.last_pioneer_years < peoples::kPioneerCooldownYears ||
@@ -441,7 +441,7 @@ void send_pioneers(Ctx &x) {
         bool near_free = false;
         for (const int c : world.rings(g.cell, people::kSplitReach)) {
             const LandYield &y = world.land(c);
-            if (y.land && y.settle && !claimed(taken, world.grid(), c) && std::max({y.forage, y.farm(), y.herding()}) >= need &&
+            if (y.land && y.settle && std::max({y.forage, y.farm(), y.herding()}) >= need && open_to_settlers(world, taken, c) &&
                 living::settle_value(s, world, g, c) >= need) {
                 near_free = true;
                 break;
@@ -458,12 +458,12 @@ void send_pioneers(Ctx &x) {
         double best_score = 0.0, best_cost = 0.0, plain_score = 0.0;
         for (const auto &[c, cost] : reached) {
             const LandYield &y = world.land(c);
-            if (!y.land || !y.settle || claimed(taken, world.grid(), c) || std::max({y.forage, y.farm(), y.herding()}) < need) continue;
+            if (!y.land || !y.settle || std::max({y.forage, y.farm(), y.herding()}) < need || !open_to_settlers(world, taken, c)) continue;
             const double k = living::settle_value(s, world, g, c);  // Living Resources: as their crops and herds make it
             if (k < need) continue;
             const double jitter = 0.9 + 0.2 * unit(key_of(world.seed(), 0x91013Eull ^ static_cast<uint64_t>(s.season),
                                                           static_cast<uint64_t>(g.id), static_cast<uint64_t>(c)));
-            const double plain = k * (1.0 - cost / (1.5 * peoples::kPioneerCost)) * jitter;
+            const double plain = k * (1.0 - cost / (1.5 * peoples::kPioneerCost)) * founding_draw(world, taken, c) * jitter;
             const double score = plain * story_pull(s, world, g.people, c);
             if (score > best_score) {
                 best_score = score;
@@ -489,7 +489,7 @@ void send_pioneers(Ctx &x) {
         g.last_pioneer_years = x.now;
         g.last_split_years = x.now;
         const std::string from_place = g.place;
-        take_cell(taken, best);
+        taken.take(best);
         Group &p = found_group(x, s.groups[i], best, peoples::kPioneerShare, x.now);
         settle_in_aggregate(s, world, s.groups[i], p);
         p.last_pioneer_years = x.now;
@@ -530,7 +530,7 @@ void send_voyagers(Ctx &x) {
     if (x.now < s.storm_until) return;
     int sent = 0;
     const size_t n_groups = s.groups.size();
-    std::vector<int32_t> taken;
+    TakenLand taken;
     bool have_taken = false;
     const int64_t year = static_cast<int64_t>(std::floor(x.now));
     for (size_t i = 0; i < n_groups && sent < voyages::kPerYear; ++i) {
@@ -548,7 +548,7 @@ void send_voyagers(Ctx &x) {
         if (unit(key_of(world.seed(), 0x40Ea6Eull, static_cast<uint64_t>(g.id), static_cast<uint64_t>(year))) >= voyages::kSailChance)
             continue;
         if (!have_taken) {
-            taken = group_cells(s);
+            taken = taken_land(s);
             have_taken = true;
         }
         // How far they dare: farther with every generation at sea.
@@ -561,12 +561,13 @@ void send_voyagers(Ctx &x) {
         for (const SocietyWorld::Landfall &l : world.sea_reach(g.cell, reach)) {
             if (world.landmass(l.cell) == home_mass) continue;  // across the sea: another shore, not their own
             const LandYield &y = world.land(l.cell);
-            if (!y.land || !y.settle || claimed(taken, world.grid(), l.cell) || std::max({y.forage, y.farm(), y.herding()}) < need) continue;
+            if (!y.land || !y.settle || std::max({y.forage, y.farm(), y.herding()}) < need || !open_to_settlers(world, taken, l.cell)) continue;
             const double k = living::settle_value(s, world, g, l.cell);  // Living Resources: as their crops and herds make it
             if (k < need) continue;
             const double jitter = 0.9 + 0.2 * unit(key_of(world.seed(), 0x40Ea6Full ^ static_cast<uint64_t>(year),
                                                           static_cast<uint64_t>(g.id), static_cast<uint64_t>(l.cell)));
-            const double score = k * (1.0 - l.days / (1.5 * reach)) * jitter * story_pull(s, world, g.people, l.cell);
+            const double score = k * (1.0 - l.days / (1.5 * reach)) * founding_draw(world, taken, l.cell) * jitter *
+                                 story_pull(s, world, g.people, l.cell);
             if (score > best_score) {
                 best_score = score;
                 best = l.cell;
@@ -585,7 +586,7 @@ void send_voyagers(Ctx &x) {
         const double km = world.distance_km(g.cell, best);
         g.voyage_look_years = x.now + voyages::kPortCooldownYears;
         g.last_split_years = x.now;
-        take_cell(taken, best);
+        taken.take(best);
         Group &v = found_group(x, s.groups[i], best, voyages::kShare, x.now);
         settle_in_aggregate(s, world, s.groups[i], v);
         s.challenges.note_landfall(s.groups[i].id, v.id, first);
@@ -1255,13 +1256,13 @@ void raid_check(Ctx &x, Contact &c, std::vector<Group *> &raiders, std::vector<G
     int targets_people = 0;
     for (const Group &g : s.groups) targets_people += g.people == target;
     if (rich->stores < peoples::kAbandonFood * rich->population && targets_people > 1) {
-        const std::vector<int32_t> taken_cells = group_cells(s);
+        const TakenLand taken_cells = taken_land(s);
         const double from_raiders = world.distance_km(rich->cell, hungriest->cell);
         int best = -1;
         double best_score = 0.0;
         for (const int c2 : world.rings(rich->cell, people::kMoveReach)) {
             const LandYield &y = world.land(c2);
-            if (!y.land || !y.settle || claimed(taken_cells, world.grid(), c2) ||
+            if (!y.land || !y.settle || !open_to_settlers(world, taken_cells, c2) ||
                 world.distance_km(c2, hungriest->cell) <= from_raiders + 30.0)
                 continue;
             const double score = living::settle_value(s, world, *rich, c2) * story_pull(s, world, target, c2);
@@ -1491,7 +1492,7 @@ bool leave_front(Ctx &x, const Contact &c, Group &g, const std::vector<Group *> 
     Society &s = x.s;
     SocietyWorld &world = x.world;
     const int old = g.cell;
-    const std::vector<int32_t> taken_cells = group_cells(s);
+    const TakenLand taken_cells = taken_land(s);
     auto from_enemy = [&](int c) {
         double d = 1e18;
         for (const Group *o : enemy) d = std::min(d, world.distance_km(c, o->cell));
@@ -1502,7 +1503,7 @@ bool leave_front(Ctx &x, const Contact &c, Group &g, const std::vector<Group *> 
     double best_score = 0.0;
     for (const int c2 : world.rings(old, people::kMoveReach)) {
         const LandYield &y = world.land(c2);
-        if (!y.land || !y.settle || claimed(taken_cells, world.grid(), c2) ||
+        if (!y.land || !y.settle || !open_to_settlers(world, taken_cells, c2) ||
             from_enemy(c2) <= now_d + 30.0)
             continue;
         const double score = living::settle_value(s, world, g, c2) * story_pull(s, world, g.people, c2);

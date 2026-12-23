@@ -270,6 +270,42 @@ struct ClearanceMirror {
                  const godot::PackedVector3Array &sizes);
     void add(int32_t id, const godot::AABB &box);
     bool overlaps(const godot::AABB &box) const;
+    // Whether hit(id) is true of any box that `box` meets.
+    template <class F>
+    bool any_over(const godot::AABB &box, F &&hit) const {
+        if (entries.empty()) return false;
+        const godot::Vector3 end = box.position + box.size;
+        const int x0 = static_cast<int>(std::floor(box.position.x / step)), x1 = static_cast<int>(std::floor(end.x / step));
+        const int y0 = static_cast<int>(std::floor(box.position.y / step)), y1 = static_cast<int>(std::floor(end.y / step));
+        const int z0 = static_cast<int>(std::floor(box.position.z / step)), z1 = static_cast<int>(std::floor(end.z / step));
+        const auto met = [&](const Entry &e) { return box.intersects(e.box) && hit(e.id); };
+        // A box across more cells than there are entries (a whole terrain tile) is quicker held against each.
+        if ((x1 - x0 + 1.0) * (y1 - y0 + 1.0) * (z1 - z0 + 1.0) > static_cast<double>(entries.size()))
+            return std::any_of(entries.begin(), entries.end(), met);
+        for (int x = x0; x <= x1; ++x)
+            for (int y = y0; y <= y1; ++y)
+                for (int z = z0; z <= z1; ++z) {
+                    const auto it = buckets.find(pack_cell(x, y, z));
+                    if (it == buckets.end()) continue;
+                    for (const int32_t idx : it->second)
+                        if (met(entries[static_cast<size_t>(idx)])) return true;
+                }
+        return false;
+    }
+};
+
+// The built-up ground of every place: one box a place, and within it the pieces of ground it covers.
+struct TownGround {
+    struct Place {
+        int32_t group = -1;
+        std::shared_ptr<const std::vector<godot::AABB>> pieces;
+    };
+    ClearanceMirror boxes;  // each entry's id is its place's index
+    std::vector<Place> places;
+
+    void add(int32_t group, std::shared_ptr<const std::vector<godot::AABB>> pieces);
+    bool overlaps(const godot::AABB &box) const;
+    int32_t group_at(const godot::Vector3 &point) const;  // -1 for open country
 };
 
 struct CachedRiverSphere {
@@ -452,6 +488,7 @@ struct PlacesDiffState {
     uint64_t roads_key = 0;
     uint64_t sea_landings_key = 0;
     std::unordered_map<int32_t, uint64_t> group_sigs;
+    std::unordered_map<int32_t, uint64_t> style_sigs;  // what its homes and yards look like, without the day's stocks
     std::unordered_map<int32_t, uint64_t> cache_sigs;
     std::unordered_map<std::string, uint64_t> ruin_sigs;
 };

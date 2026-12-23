@@ -3,6 +3,7 @@
 #include "society_internal.h"
 #include "societas/sim/play.h"
 #include "societas/sim/settlements.h"
+#include "societas/sim/simulation.h"  // the save version
 #include "societas/sim/start.h"
 
 #include <algorithm>
@@ -785,11 +786,19 @@ void Society::save_towns(ByteWriter &w) const {
         w.put(g.trade_avg);
         w.put(static_cast<uint8_t>(g.renamed ? 1 : 0));
         put_ids(w, g.extent);
+        w.put(g.site_rule);
+        w.put(g.toward);
+        w.put(g.peak);
+    }
+    for (const Mark &m : marks) {
+        w.put(m.site_rule);
+        w.put(m.market);
+        w.put(m.uphill);
     }
     names.save(w);
 }
 
-bool Society::load_towns(ByteReader &r, int cells) {
+bool Society::load_towns(ByteReader &r, int cells, uint32_t version) {
     uint32_t count = 0;
     if (!r.get(count) || count != groups.size()) return false;
     auto rank_ok = [](int32_t k) { return k == 0 || (k >= static_cast<int32_t>(SettlementLevel::Town) && k <= kLastSettlementLevel); };
@@ -803,7 +812,21 @@ bool Society::load_towns(ByteReader &r, int cells) {
         g.renamed = renamed != 0;
         for (const int32_t c : g.extent)
             if (c < 0 || c >= cells || c == g.cell) return false;
+        if (version < 52) {
+            // Founded under the old rules: it stays where it stands, and what it once was goes by its rank.
+            g.site_rule = 0;
+            g.toward = -1;
+            g.peak = std::max(g.population, g.best_rank > 0 ? towns::kKeepShare * rank_people(g.best_rank) : 0.0);
+        } else if (!r.get(g.site_rule) || g.site_rule < 0 || g.site_rule > towns::kSiteRule || !r.get(g.toward) ||
+                   g.toward < -1 || g.toward >= cells || !get_finite(r, g.peak) || g.peak < 0.0) {
+            return false;
+        }
     }
+    if (version >= 52)
+        for (Mark &m : marks)
+            if (!r.get(m.site_rule) || m.site_rule < 0 || m.site_rule > towns::kSiteRule || !r.get(m.market) || m.market < -1 ||
+                m.market >= cells || !r.get(m.uphill) || m.uphill < -1 || m.uphill >= cells)
+                return false;
     if (!names.load(r)) return false;
     for (const auto &[k, v] : names.lives) {
         if (k >= static_cast<int32_t>(lives.size())) return false;
@@ -978,10 +1001,10 @@ void Society::save_body(ByteWriter &w) const {
 
 bool Society::load(ByteReader &r, int cells) {
     std::string error;
-    return load_body(r, cells) && load_appendix(r, cells, false, error);
+    return load_body(r, cells) && load_appendix(r, cells, false, Simulation::kSaveVersion, error);
 }
 
-bool Society::load_appendix(ByteReader &r, int cells, bool before_people, std::string &error) {
+bool Society::load_appendix(ByteReader &r, int cells, bool before_people, uint32_t version, std::string &error) {
     if (!promises.load(r, next_record) || promises.first_event > next_event || (before_people && promises.tried)) {
         error = "corrupt promises";
         return false;
@@ -1014,7 +1037,7 @@ bool Society::load_appendix(ByteReader &r, int cells, bool before_people, std::s
         error = "corrupt known land";
         return false;
     }
-    if (!load_towns(r, cells)) {
+    if (!load_towns(r, cells, version)) {
         error = "corrupt towns";
         return false;
     }
@@ -2467,35 +2490,10 @@ int count_kind(const Society &s, RecordKind kind) {
     return static_cast<int>(std::count_if(s.record.begin(), s.record.end(), [&](const RecordEntry &e) { return e.kind == kind; }));
 }
 
-std::vector<int32_t> group_cells(const Society &s) {
-    std::vector<int32_t> cells;
-    cells.reserve(s.groups.size() + 64);
-    for (const Group &g : s.groups) {
-        cells.push_back(g.cell);
-        cells.insert(cells.end(), g.extent.begin(), g.extent.end());  // Towns and Cities: the footprint is theirs
-    }
-    std::sort(cells.begin(), cells.end());
-    return cells;
-}
-
 double look_again(uint64_t seed, const Group &g, double now, double since, uint64_t salt) {
     const uint64_t when = static_cast<uint64_t>(std::llround(now * 4.0));
     const double wait = std::clamp(0.25 * (now - since), people::kLookAgainYears, people::kLookAgainMaxYears);
     return now + wait + unit(key_of(seed, 0x100CA6A1ull ^ salt, static_cast<uint64_t>(g.id), when));
-}
-
-void take_cell(std::vector<int32_t> &sorted_cells, int cell) {
-    sorted_cells.insert(std::upper_bound(sorted_cells.begin(), sorted_cells.end(), cell), cell);
-}
-
-// Sprint 7: a group is the people of a district: the cell it farms, herds or
-// gathers on, and the land around it. A new group settles only where no
-// other group's land touches.
-bool claimed(const std::vector<int32_t> &sorted_cells, const HexGrid &grid, int cell) {
-    if (std::binary_search(sorted_cells.begin(), sorted_cells.end(), cell)) return true;
-    for (int e = grid.neighbor_begin(cell); e < grid.neighbor_end(cell); ++e)
-        if (std::binary_search(sorted_cells.begin(), sorted_cells.end(), grid.neighbor(e))) return true;
-    return false;
 }
 
 // Once they know how to sow (and to keep animals), each group lives by what
@@ -2509,7 +2507,7 @@ Way way_for(const Society &s, const LandYield &y) {
 
 // The best free land within reach for a way of life, scored by what it
 // feeds; -1 if none feeds at least `min_people`.
-int best_land(Ctx &x, const Group &from, const std::vector<int32_t> &taken, int reach, double min_people, bool now_weather,
+int best_land(Ctx &x, const Group &from, const TakenLand &taken, int reach, double min_people, bool now_weather,
               uint64_t salt) {
     Society &s = x.s;
     SocietyWorld &world = x.world;
@@ -2517,7 +2515,6 @@ int best_land(Ctx &x, const Group &from, const std::vector<int32_t> &taken, int 
     double best_score = 0.0, plain_score = 0.0;
     x.story_chosen = x.story_shunned = -1;
     const std::vector<int32_t> cells = world.rings(from.cell, reach);
-    const auto &drainage = world.drainage();
     // Overland founders consider connected ground before scoring its yield.
     const bool clustered = !now_weather && settlement_level(from, world.land(from.cell), x.now) >= SettlementLevel::Town;
     if (clustered) world.trade_search({from.cell}, {0}, (reach + 1) * 3.0);
@@ -2526,14 +2523,10 @@ int best_land(Ctx &x, const Group &from, const std::vector<int32_t> &taken, int 
         if (clustered && world.searched_owner(c) < 0) continue;
         const LandYield &y = world.land(c);
         if (!y.land || !y.settle) continue;
-        const bool same_river = clustered && drainage.river(from.cell) && drainage.river(c) &&
-                                (drainage.receiver[from.cell] == c || drainage.receiver[c] == from.cell);
-        // Fertile river corridors can support neighboring districts. Elsewhere
-        // new founders need room around them for fields or gathering.
-        if (same_river ? std::binary_search(taken.begin(), taken.end(), c) : claimed(taken, world.grid(), c)) continue;
         // Living Resources: the land as the crops and herds they hold, or find wild there, would make it
         // (never more than the land's own best, so land short of that is passed over first).
         if (std::max({y.forage, y.farm(), y.herding()}) < min_people) continue;
+        if (!open_to_settlers(world, taken, c)) continue;
         Way w = Way::Foraging;
         double k = living::settle_value(s, world, from, c, &w);
         if (k < min_people) continue;
@@ -2547,7 +2540,7 @@ int best_land(Ctx &x, const Group &from, const std::vector<int32_t> &taken, int 
         const double distance = world.distance_km(from.cell, c);
         const double travel = clustered ? 1.0 / (1.0 + 0.16 * world.searched_cost(c))
                                         : 1.0 - 0.04 * distance / 28.0;
-        const double plain = k * travel * jitter;
+        const double plain = k * travel * founding_draw(world, taken, c) * jitter;
         const double score = plain * story_pull(s, world, from.people, c);
         if (score > best_score) {
             best_score = score;
@@ -2614,6 +2607,8 @@ Group &found_group(Ctx &x, Group &from, int cell, double share, double now) {
     g.last_split_years = now;
     g.place = world.place_of(cell);
     g.name = place_name(world.seed(), g.people, g.id);  // Towns and Cities: named by the people who found it
+    g.toward = market_next_door(s, world.grid(), cell);
+    g.peak = g.population;
     g.well_seasons = from.well_seasons;
     g.ate_recent = from.ate_recent;
     g.problem = from.problem;
@@ -3750,13 +3745,13 @@ void step_season(Ctx &x) {
         // Planetwide: no cap on the groups; the land they can reach and feed on decides.
         // (Simulation Pace, path 3: an aggregate's villages too, by the same rule.)
         const size_t n_groups = s.groups.size();
-        std::vector<int32_t> taken = group_cells(s);  // kept sorted as groups are founded
+        TakenLand taken = taken_land(s);  // kept as groups are founded
         for (size_t i = 0; i < n_groups; ++i) {
             Group &g = s.groups[i];
             if (g.survival.mobile() || to < g.split_look_years || crowding(world, g) < people::kSplitCrowding ||
                 to - g.last_split_years < people::kSplitCooldownYears || !can_found(g, people::kSplitShare) || stay_and_grow(world, g, to))
                 continue;
-            if (can_work_more_land(x, g, taken)) continue;
+            if (can_work_more_land(x, g, taken.cells)) continue;
             const int target = best_land(x, g, taken, people::kSplitReach, g.population * people::kSplitShare * 1.5, false,
                                          static_cast<uint64_t>(s.season));
             if (target < 0) {
@@ -3764,7 +3759,7 @@ void step_season(Ctx &x) {
                 continue;
             }
             g.last_split_years = to;
-            take_cell(taken, target);
+            taken.take(target);
             Group &n = found_group(x, s.groups[i], target, people::kSplitShare, to);
             settle_in_aggregate(s, world, s.groups[i], n);
             const Group copy = n;
@@ -3780,7 +3775,7 @@ void step_season(Ctx &x) {
     // The hungry leave for better land, if they can find it.
     {
         const size_t n_groups = s.groups.size();
-        std::vector<int32_t> taken = group_cells(s);  // after the bands' moves; kept sorted as groups are founded
+        TakenLand taken = taken_land(s);  // after the bands' moves; kept as groups are founded
         for (size_t i = 0; i < n_groups; ++i) {
             Group &g = s.groups[i];
             if (g.survival.mobile() || g.hungry_seasons < people::kHungerSeasonsToMove || !can_found(g, people::kMoveShare)) continue;
@@ -3805,7 +3800,7 @@ void step_season(Ctx &x) {
             // Towns and Cities: no more leave than the land there feeds (a city's hungry go to many places, not one).
             const double share = std::min(people::kMoveShare, std::max(feeds, people::kMinGroup * 2.0) / g.population);
             if (!can_found(g, share)) continue;
-            take_cell(taken, target);
+            taken.take(target);
             const double leaving = g.population * share;
             lose_people(s, g, 0.0, leaving);
             const int32_t problem = g.problem;

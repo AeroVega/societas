@@ -28,15 +28,10 @@ const int BUFF_PALE = 131072; // paler buff
 const int RUIN = 32768;     // tested under kind == 3 only (the bit PURPLE uses under kind 7): a ruin's model, the age fraction its progress
 const int PURPLE = 32768;   // tested under kind == 7 only: lupin spikes and heather bloom (the paint slot) turn purple
 
-// Trees give way to the fields the ground paints (farmland.gdshaderinc): the
-// same district record, holding radius and cultivated margin, without the
-// strip pattern. Only the instance's own district is asked.
-uniform sampler2D farm_layout : filter_nearest, repeat_disable;
+// Trees give way to the fields the ground paints (farmland.gdshaderinc), by the same rule
+// without the strip pattern. Only the instance's own district is asked.
+#include "farm_layout.gdshaderinc"
 uniform sampler2D terrain_noise_tex : hint_default_white, filter_linear_mipmap, repeat_enable;
-
-vec4 field_record(int i) {
-	return texelFetch(farm_layout, ivec2(i % 1024, i / 1024), 0);
-}
 
 float field_noise_2d(vec2 q, float s) {
 	return textureLod(terrain_noise_tex, q * 0.18 + vec2(s * 0.37, s * 0.71), 0.0).r;
@@ -44,34 +39,28 @@ float field_noise_2d(vec2 q, float s) {
 
 bool in_painted_field(vec3 up, int c) {
 	if (c < 0 || textureSize(farm_layout, 0).x < 2) return false;
-	vec4 lookup = field_record(c / 4);
-	int m = c % 4;
-	int index = int(m == 0 ? lookup.x : (m == 1 ? lookup.y : (m == 2 ? lookup.z : lookup.w)));
+	int index = farm_index(c);
 	if (index == 0) return false;
 	float radius = radius_m * 0.001;
-	vec4 district = field_record(index);
+	vec4 district = farm_record(index);
 	float distance_km = length(up - district.xyz) * radius;
 	float reach = district.w;
 	if (distance_km >= reach) return false;
 	float worked = max(fetch_g(c).g, fetch_herds(c));
 	if (worked <= 0.0) return false;
-	vec4 site = field_record(index + 1);
-	vec4 axis = field_record(index + 2);
+	vec4 site = farm_record(index + 1);
 	vec3 delta = (up - site.xyz) * radius;
 	float d = length(delta);
-	if (d <= site.w) return false;
+	float hold = farm_hold(up, index, site, farm_record(index + 4), d, radius);
+	if (hold > 1.6) return false;
+	vec4 axis = farm_record(index + 2);
 	vec2 q = vec2(dot(delta, axis.xyz), dot(delta, cross(site.xyz, axis.xyz)));
 	float seed = float(c % 997) * 0.083;
 	float pocket = field_noise_2d(q * 0.39, seed);
 	float fold = field_noise_2d(q * 1.08, seed + 4.2);
 	float valley = field_noise_2d(q * vec2(0.145, 0.32), seed + 9.1);
-	float suitability = 0.43 * pocket + 0.21 * fold + 0.44 * worked + 0.48 * valley - 0.04;
-	suitability -= 0.40 * distance_km / reach + 0.49 * d / reach;
-	suitability = max(suitability, 0.75 * (1.0 - smoothstep(0.2, 1.8, d)));
-	float yard = site.w * (1.0 + 0.38 * field_noise_2d(q * 16.0, seed));
-	float edge = smoothstep(yard, yard + 0.015, d)
-		* (1.0 - smoothstep(0.47 + 0.34 * valley, 0.77 + 0.23 * pocket, distance_km / reach));
-	return suitability >= 0.06 && edge > 0.05;
+	vec2 tilth = farm_tilth(site.w <= 0.0, hold, distance_km / reach, d, reach, worked, 0.0, pocket, fold, valley);
+	return tilth.x >= 0.06 && tilth.y > 0.05;
 }
 
 // Whether the core's fields or many people have cleared this tree away.

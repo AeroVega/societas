@@ -471,7 +471,7 @@ constexpr double kJoinKm = 300.0;
 void drowned(Ctx &x, const LandEdit &ed) {
     Society &s = x.s;
     SocietyWorld &world = x.world;
-    std::vector<int32_t> taken = group_cells(s);
+    TakenLand taken = taken_land(s);
     const auto add = [&](const Group &g, const std::string &title, const std::string &text, int cell) {
         RecordEntry e;
         e.years = x.now;
@@ -487,7 +487,7 @@ void drowned(Ctx &x, const LandEdit &ed) {
     };
     const auto free_dry = [&](int c) {
         const LandYield &y = world.land(c);
-        return y.land && y.settle && !claimed(taken, world.grid(), c);
+        return y.land && y.settle && open_to_settlers(world, taken, c);
     };
     for (Group &g : s.groups) {
         if (!(g.population > 0.0)) continue;
@@ -528,7 +528,7 @@ void drowned(Ctx &x, const LandEdit &ed) {
         if (best >= 0) {
             leave_works(g);
             survival_relocate(x, g, best);
-            take_cell(taken, best);
+            taken.take(best);
             add(g, "The water took " + was, water + was + "; its " + many + " people built again at " + g.place + ", " + km_to(best), best);
             continue;
         }

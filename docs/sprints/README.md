@@ -11,6 +11,10 @@ Completed sprint reports and capture archives are retired once their behavior li
 - [Simulation pace](simulation-pace.md): why simulation speed falls behind on large worlds and paths for keeping up.
 - [Performance optimization pass](performance-optimization-pass.md): remaining CPU and rendering optimization opportunities.
 
+## Reports awaiting review
+
+- [Settlement formation, growth and visual overhaul](settlement-formation.md): what made settlements stand in a grid, the new founding rules and town plans, matched pictures and films, and the performance cost.
+
 ## Shared direction for future sprints
 
 **Design pillar: if it matters to the player, the world should show it.** Give each player-facing mechanic a visible consequence. Never animate an event the simulation says did not happen. Ambient motion such as drying nets, a moored boat rocking or a lantern coming on can make a place feel lived in; movement that signals cargo, crossings, work or migration must follow real state. Text can give exact quantities, history or an accessible alternative, but should not be required to follow the action.

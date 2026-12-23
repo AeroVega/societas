@@ -25,6 +25,7 @@
 #include <godot_cpp/variant/vector2.hpp>
 #include <godot_cpp/variant/vector3.hpp>
 
+#include "place_plans.h"
 #include "sim_internal.h"
 #include "societas/sim/sim_runner.h"
 
@@ -357,6 +358,21 @@ public:
                                            double known_radius_km, double exaggeration, bool close) const;
     int land_people_at(const godot::Vector3 &dir) const;
     void clear_village_sites();
+    // The outlying places of a settled district as they are lived in now (sim/settlements.h, namespace
+    // outlying): [their directions, their people], the largest first. Empty for a band or a camp.
+    godot::Array outlying_places(int group_id) const;
+    // The streets and plots of a district's main place (k = -1) or its k-th outlying one (sim/town_plan.h),
+    // metres east and north of its "site": "homes", "yards" and "compounds" hold 7 numbers a plot (x, y,
+    // facing, age, kind and marks, serial, metres to the water), "homes" as far as the place ever reached and "lived"
+    // of them lived in. Empty for a band or a camp. Any thread.
+    godot::Dictionary town_plan(int group_id, int k) const;
+    // Lays out the main places of these groups side by side, for the town_plan calls that follow.
+    void lay_out_places(const godot::PackedInt32Array &group_ids) const;
+    // The places within `range_km` of `focus` as last laid out by places_diff, nearest first: [group ids,
+    // their k as in town_plan, signatures of all their homes and yards depend on, directions].
+    godot::Array near_places(const godot::Vector3 &focus, double range_km) const;
+    int place_on_ground(const godot::Vector3 &dir) const;  // the place whose built-up ground (hamlets too) holds a direction, -1 for none
+    int town_ground_serial() const { return town_ground_serial_; }
     godot::Dictionary nearest_settlement_on_screen(const godot::Vector2 &screen, const godot::Transform3D &camera,
                                                    const godot::Projection &projection,
                                                    const godot::Vector2 &viewport_size, double near_plane,
@@ -489,6 +505,20 @@ private:
     godot::Ref<godot::ImageTexture> farm_layout_;
     godot::Ref<godot::Image> farm_img_;
     uint64_t farm_key_ = 0;
+    // The ground each main place covers (sync_farm_layout), by cell, kept until the place or its land changes.
+    struct BuiltGround {
+        uint64_t key = 0;
+        bool laid_out = false;  // from its plan; before that, a round of about its size
+        std::vector<godot::Vector4> discs;  // direction, radius in km
+        // How far each point of a square grid about the site is from that ground, km (below 0 on it): what
+        // the ground's shader reads, so that it need not look at every disc.
+        int side = 0;
+        float step_km = 0.0f;
+        std::vector<float> gap_km;
+        std::shared_ptr<const std::vector<godot::AABB>> pieces;
+    };
+    std::unordered_map<int32_t, BuiltGround> built_ground_;
+    uint64_t town_ground_key_ = 0;
     uint64_t village_people_hash_ = 0, village_food_hash_ = 0, cluster_look_hash_ = 0;
     int cluster_look_rows_ = 0;
     godot::PackedFloat32Array settlement_buffer_;
@@ -547,6 +577,8 @@ private:
     mutable std::mutex spatial_mu_;
     std::shared_ptr<const societas_bindings::RiverMaskMirror> river_mask_;
     std::shared_ptr<const societas_bindings::ClearanceMirror> solid_clearance_;
+    std::shared_ptr<const societas_bindings::TownGround> town_ground_;  // the built-up ground of every place
+    int town_ground_serial_ = 0;                                         // counts its changes
     std::shared_ptr<const societas_bindings::ClearanceMirror> road_clearance_;
     std::shared_ptr<const societas_bindings::RiverCoursesCache> river_courses_;
     std::shared_ptr<const std::vector<uint8_t>> river_passages_;
@@ -584,7 +616,11 @@ private:
     std::unordered_map<uint64_t, godot::Vector3> settle_pos_cache_;
     std::unordered_map<int32_t, godot::Vector3> village_site_overrides_;
     std::unordered_map<int32_t, uint64_t> site_keys_;
+    std::unordered_map<int32_t, std::vector<godot::Vector3>> outlying_sites_;  // group id -> its district's other sites
+    std::unordered_map<uint64_t, godot::Vector3> mark_sites_;  // where the places that ended stood, by mark_site_key
+    int64_t sites_land_ = 0, sites_rivers_ = 0;                // the land the sites were last read from
     uint64_t village_site_revision_ = 0;
+    mutable societas_bindings::PlacePlans place_plans_;
     godot::Dictionary land_sites_cache_;
     bool land_sites_cache_valid_ = false;
     uint64_t farm_roads_routes_key_ = 0;

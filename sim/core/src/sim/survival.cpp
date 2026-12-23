@@ -1,10 +1,10 @@
 #include "society_internal.h"
+#include "societas/sim/settlements.h"
 #include "societas/util/parallel.h"
 
 #include <algorithm>
 #include <cmath>
 #include <numeric>
-#include <set>
 #include <unordered_map>
 
 namespace societas {
@@ -326,6 +326,9 @@ void survival_relocate(Ctx &x, Group &g, int cell) {
     g.rank = 0;
     g.cell = cell;
     g.place = x.world.place_of(cell);
+    g.site_rule = towns::kSiteRule;  // new ground, chosen as new places are
+    g.toward = market_next_door(x.s, x.world.grid(), cell);
+    g.peak = g.population;
     g.founded_years = x.now;
     g.way = g.way == Way::Herding ? mobile_way(x.world.land(cell), living::herd_factor(x.world, g, cell)) : Way::Foraging;
     g.first_crop = false;
@@ -348,8 +351,7 @@ void survival_moves(Ctx &x) {
     SocietyWorld &world = x.world;
     const int sy = (s.season_of_year() + 1) % people::kSeasons;
     if (std::none_of(s.groups.begin(), s.groups.end(), [](const Group &g) { return g.survival.mobile(); })) return;
-    const std::vector<int32_t> cells = group_cells(s);
-    std::set<int32_t> taken(cells.begin(), cells.end());
+    TakenLand taken = taken_land(s);  // kept as the bands move
     // Planetwide: the season's outlook at a cell is the same for every band
     // that weighs it, so each cell's is worked out once.
     std::unordered_map<int32_t, SeasonWeather> outlooks;
@@ -470,17 +472,22 @@ void survival_moves(Ctx &x) {
             return false;
         };
         double target_days = 0.0;
+        taken.release(here);  // their own camp doesn't stand in their way
         for (const Camp &c : camps[mover_of[gi]]) {
-            if (taken.count(c.cell)) continue;
+            if (c.cell == here || taken.holds(c.cell)) continue;
             const double score = c.food + std::min(stores, kPackYears) + can_cache + c.stored / g.population -
                                  0.25 * c.need - 0.26 * c.flood - 0.12 * c.cold - 0.006 * c.days +
                                  (offered_near(c.cell) ? aid / g.population : 0.0);
-            if (score > best) {
+            // Among settled people who sow, a camp grows into a village: it needs the country a village does,
+            // unless a host has asked them in or their own cache waits there.
+            if (score > best && (!taken.established || c.stored > 0.0 || offered_near(c.cell) ||
+                                 open_to_settlers(world, taken, c.cell))) {
                 best = score;
                 target = c.cell;
                 target_days = c.days;
             }
         }
+        taken.take(target);
         if (target == here) continue;
         const bool welcomed = offered_near(target);
         const double travel = welcomed ? target_days : 0.0;
@@ -521,8 +528,6 @@ void survival_moves(Ctx &x) {
             e.place = world.grid().center(target);
             s.add(e);
         }
-        taken.erase(here);
-        taken.insert(target);
         if (left > 0.0)
             record(x, g, RecordKind::Survival, "A cache left at " + from,
                    "The band leaves " + months_words(left / g.population) + " of food in the raised store.",

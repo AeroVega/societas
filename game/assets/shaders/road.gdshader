@@ -19,7 +19,7 @@ uniform vec2 road_handoff_km = vec2(195.0, 290.0);
 varying vec3 v_world_pos;
 varying vec3 v_up;
 varying vec2 v_uv;
-varying vec4 v_data; // r: paved (0..1), g: end_fade (0..1), b: half_width_m, a: opacity
+varying vec4 v_data; // r: paved (0..1; 0.5: ground worn bare round a door or in a yard; 0.85: a place's square, its UV in metres from the middle and g 1 where it is paved), g: end_fade (0..1), b: half_width_m / 32, a: opacity
 
 float hash21(vec2 p) {
 	p = fract(p * vec2(123.34, 456.21));
@@ -64,11 +64,12 @@ void fragment() {
 
 	float paved = v_data.r;
 	float end_fade = v_data.g;
-	float half_w = max(0.4, v_data.b);
+	float half_w = max(0.4, v_data.b * 32.0);
 	float base_alpha = v_data.a;
 
 	// World-metre coordinates along (y) and across (x) the road.
-	vec2 mpos = vec2(v_uv.x * half_w, v_uv.y);
+	bool square = paved > 0.75 && paved < 0.95;
+	vec2 mpos = square ? v_uv : vec2(v_uv.x * half_w, v_uv.y);
 	float n_broad = fbm(mpos * 0.45 + vec2(3.1, 1.7));
 	float n_fine = vnoise(mpos * 2.6 + vec2(9.4, 4.2));
 	float ax = abs(v_uv.x);
@@ -119,6 +120,25 @@ void fragment() {
 
 	vec3 col = mix(earth, cobbled, paved);
 	float shape_alpha = mix(track_alpha, paved_alpha, paved);
+	if (paved > 0.25 && paved < 0.75) {
+		// Trodden earth: no ruts, thinning out unevenly into the grass on every side.
+		vec2 w = v_world_pos.xz * planet_km * 1000.0 + v_world_pos.yy * planet_km * 700.0;
+		float patches = fbm(vec2(v_uv.x * 2.6, v_uv.y * 0.42) + v_uv.y * 0.07);
+		float grit = vnoise(vec2(v_uv.x * 9.0, v_uv.y * 1.6));
+		col = mix(vec3(0.235, 0.166, 0.104), vec3(0.176, 0.121, 0.074), patches) * (0.93 + 0.14 * grit);
+		float rim = max(ax, abs(end_fade * 2.0 - 1.0));
+		shape_alpha = 1.0 - smoothstep(0.30, 0.98, length(vec2(ax, abs(end_fade * 2.0 - 1.0))) + (patches - 0.5) * 0.62);
+		end_fade = 1.0;
+	} else if (square) {
+		// The square: beaten earth, or laid stone, out to a ragged edge.
+		float patches = fbm(mpos * 0.16);
+		float inside = half_w - length(mpos) + (n_broad - 0.5) * 2.4 + (patches - 0.5) * 9.0;
+		vec3 beaten = mix(vec3(0.235, 0.166, 0.104), vec3(0.176, 0.121, 0.074), patches) * (0.93 + 0.14 * n_fine);
+		vec3 laid = mix(mortar_col, stone_col * mix(0.78, 1.04, patches), stone_mask);
+		col = mix(beaten, laid, end_fade * smoothstep(1.2, 3.4, inside));
+		shape_alpha = smoothstep(0.0, mix(6.0, 2.2, end_fade), inside);
+		end_fade = 1.0;
+	}
 	float alpha = shape_alpha * end_fade * handoff * base_alpha;
 	if (alpha <= 0.01) discard;
 

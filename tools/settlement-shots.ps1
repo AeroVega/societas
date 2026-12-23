@@ -1,0 +1,46 @@
+# Runs the settlement capture driver (game/scripts/settlement_shots.gd) on a saved world.
+#   tools/settlement-shots.ps1 -Save <path.societas> [-Out build/settlements] [-Stage shots|survey|flight]
+#                              [-Views tools/settlement-views.json] [-Group <id>] [-Only <prefix>] [-Film]
+#                              [-Game <other checkout>/game] [-TimeoutMinutes 15] [-Advance <years> [-Keep <path>]]
+# -Groups 325,991 also writes the plans of those places with the survey. -Game points at another checkout, for matched pictures of two builds. The survey's sites.json goes to
+# tools/settlement-spread.py. -Advance runs the world on before the capture, and -Keep saves that later world.
+param(
+    [Parameter(Mandatory = $true)][string]$Save,
+    [string]$Out = "build/settlements",
+    [ValidateSet("shots", "survey", "flight")][string]$Stage = "shots",
+    [string]$Views = "tools/settlement-views.json",
+    [int]$Group = -1,
+    [string]$Groups = "",
+    [string]$Only = "",
+    [string]$Game = "",
+    [switch]$Film,
+    [double]$Advance = 0,
+    [string]$Keep = "",
+    [int]$TimeoutMinutes = 15)
+$ErrorActionPreference = "Stop"
+. "$PSScriptRoot\common.ps1"
+$root = Get-RepoRoot
+if (-not $Game) { $Game = Join-Path $root "game" }
+$outDir = [System.IO.Path]::GetFullPath([System.IO.Path]::Combine($root, $Out))
+$savePath = (Resolve-Path $Save).Path
+$viewsPath = [System.IO.Path]::GetFullPath([System.IO.Path]::Combine($root, $Views))
+New-Item -ItemType Directory -Force $outDir | Out-Null
+$arguments = @("--path", "`"$Game`"", "--resolution", "1920x1080", "--", "`"--settlement-shots=$outDir`"",
+    "`"--save=$savePath`"", "--stage=$Stage", "`"--views=$viewsPath`"")
+if ($Group -ge 0) { $arguments += "--group=$Group" }
+if ($Groups) { $arguments += "--groups=$Groups" }
+if ($Only) { $arguments += "--only=$Only" }
+if ($Film) { $arguments += "--film" }
+if ($Advance -gt 0) { $arguments += "--advance=$Advance" }
+if ($Keep) { $arguments += "`"--keep=$([System.IO.Path]::GetFullPath([System.IO.Path]::Combine($root, $Keep)))`"" }
+$log = Join-Path $outDir "$Stage.log"
+$p = Start-Process -FilePath (Get-GodotPath) -PassThru -NoNewWindow -ArgumentList $arguments -RedirectStandardOutput $log -RedirectStandardError "$log.err"
+$null = $p.Handle      # keeps the exit code readable
+# A script error leaves Godot open, so every run has a limit.
+if (-not $p.WaitForExit($TimeoutMinutes * 60000)) {
+    $p.Kill()
+    throw "The capture ran past $TimeoutMinutes minutes: see $log"
+}
+Get-Content $log | Select-String "^(SETTLEMENTS|settlement shots|saved|flight)"
+Get-Content "$log.err" | Select-String "SCRIPT ERROR|settlement shots" | Select-Object -First 10
+exit $p.ExitCode

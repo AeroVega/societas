@@ -12,7 +12,8 @@ func _init(step: float) -> void:
 	_step = step
 
 
-func overlaps(bounds: AABB) -> bool:
+# Whether anything stands in `bounds`, but for what `besides` put there.
+func overlaps(bounds: AABB, besides := "") -> bool:
 	var first := _cell(bounds.position)
 	var last := _cell(bounds.end)
 	for x in range(first.x, last.x + 1):
@@ -22,7 +23,7 @@ func overlaps(bounds: AABB) -> bool:
 				if not _buckets.has(key):
 					continue
 				for entry in _buckets[key]:
-					if bounds.intersects(entry[1]):
+					if bounds.intersects(entry[1]) and entry[0] != besides:
 						return true
 	return false
 
@@ -71,11 +72,14 @@ func snapshot() -> AssetClearance:
 	return frozen
 
 
-func export_boxes() -> Array:
+# Every box, but for those of owners whose name begins with `leave`.
+func export_boxes(leave := "") -> Array:
 	var mins := PackedVector3Array()
 	var sizes := PackedVector3Array()
-	for boxes in _owners.values():
-		for b: AABB in boxes:
+	for owner: String in _owners:
+		if leave != "" and owner.begins_with(leave):
+			continue
+		for b: AABB in _owners[owner]:
 			mins.append(b.position)
 			sizes.append(b.size)
 	return [mins, sizes]

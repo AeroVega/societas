@@ -7005,6 +7005,7 @@ HERD_PENS = ("cattle", "zebu", "buffalo", "yak", "sheep", "goats", "horses", "ca
 
 
 def _families():
+    import settlement_kit
     import structures
     T = lambda f, a: (lambda p, lod: f(p, lod, a))
     fams = {
@@ -7125,12 +7126,13 @@ def _families():
         "seats": ("culture", [("chief_hall", chief_hall), ("council_ring", council_ring), ("raised_store", raised_store),
                               ("clay_store", clay_store)], None),
     }
-    # Built From Every Age: structures across the ages (structures.py), under names of their own.
-    ages = structures.families()
-    clash = sorted(set(fams) & set(ages))
-    if clash:
-        raise ValueError("structures families reuse existing names: " + ", ".join(clash))
-    fams.update(ages)
+    # Built From Every Age: structures across the ages (structures.py), and the settlement kit
+    # (settlement_kit.py), under names of their own.
+    for more in (structures.families(), settlement_kit.families()):
+        clash = sorted(set(fams) & set(more))
+        if clash:
+            raise ValueError("families reuse existing names: " + ", ".join(clash))
+        fams.update(more)
     return fams
 
 
