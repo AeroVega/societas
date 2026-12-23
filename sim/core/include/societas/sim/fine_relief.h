@@ -48,7 +48,7 @@ public:
     double rough(const Vec3 &dir) const;
     // Both at once; false (and 0, 1) where the ground was never shaped.
     bool at(const Vec3 &dir, double &height_m, double &rough) const;
-    // About the most the ground within some 20 km was moved, metres, falling away smoothly beyond
+    // About the most the ground within some 10 km was moved, metres, falling away smoothly beyond
     // (at least |height_m| here): how far the land as drawn follows the shaped surface.
     double reach_m(const Vec3 &dir) const;
     // Changes whenever the content does (a content hash: equal content, equal serial).
@@ -74,13 +74,14 @@ private:
     void refresh_serial();
     static uint32_t key_of(int face, int tx, int ty) { return static_cast<uint32_t>((face * kTiles + ty) * kTiles + tx); }
 
+    static constexpr int kBlocks = 8;  // along a tile: about 10 km each
     struct Entry {
         uint32_t key;
         std::shared_ptr<const FineTile> tile;
         uint64_t print;
-        std::array<uint8_t, 16> most;  // the greatest height in each of its 4 x 4 blocks, in 4 m, never saved
+        std::array<uint8_t, kBlocks * kBlocks> most;  // the greatest height in each of its blocks, in 4 m, never saved
     };
-    static std::array<uint8_t, 16> most_of(const FineTile &t);
+    static std::array<uint8_t, kBlocks * kBlocks> most_of(const FineTile &t);
     std::vector<Entry> tiles_;    // sorted by key
     std::vector<int32_t> index_;  // key -> tiles_ index, -1 without one (empty while there are none)
     uint64_t serial_ = 0;

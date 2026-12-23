@@ -104,12 +104,12 @@ double FineRelief::rough(const Vec3 &dir) const {
     return r;
 }
 
-std::array<uint8_t, 16> FineRelief::most_of(const FineTile &t) {
-    std::array<uint8_t, 16> out{};
-    constexpr int kBlock = kSide / 4;
+std::array<uint8_t, FineRelief::kBlocks * FineRelief::kBlocks> FineRelief::most_of(const FineTile &t) {
+    std::array<uint8_t, kBlocks * kBlocks> out{};
+    constexpr int kBlock = kSide / kBlocks;
     for (int j = 0; j < kSide; ++j)
         for (int i = 0; i < kSide; ++i) {
-            uint8_t &m = out[static_cast<size_t>((j / kBlock) * 4 + i / kBlock)];
+            uint8_t &m = out[static_cast<size_t>((j / kBlock) * kBlocks + i / kBlock)];
             const double metres = std::abs(static_cast<int>(t.height[j * kSide + i])) * FineTile::kUnitM;
             m = std::max(m, static_cast<uint8_t>(std::min(255.0, std::ceil(metres / 4.0))));
         }
@@ -118,11 +118,11 @@ std::array<uint8_t, 16> FineRelief::most_of(const FineTile &t) {
 
 double FineRelief::reach_m(const Vec3 &dir) const {
     if (tiles_.empty()) return 0.0;
-    constexpr int kBlock = kSide / 4, kBlocks = kLattice / kBlock;
+    constexpr int kFace = FineRelief::kLattice / kSide * kBlocks;  // blocks along a cube face
     int face;
     double u, v;
     dir_to_cube_face(dir, face, u, v);
-    const double fi = (u + 1.0) * 0.5 * kBlocks - 0.5, fj = (v + 1.0) * 0.5 * kBlocks - 0.5;
+    const double fi = (u + 1.0) * 0.5 * kFace - 0.5, fj = (v + 1.0) * 0.5 * kFace - 0.5;
     const int i0 = static_cast<int>(std::floor(fi)), j0 = static_cast<int>(std::floor(fj));
     // Each block's value is the most of the nine round it, so that a block that holds a
     // height gives it in full everywhere inside, and the way down begins beyond.
@@ -130,14 +130,14 @@ double FineRelief::reach_m(const Vec3 &dir) const {
     for (int b = 0; b < 4; ++b)
         for (int a = 0; a < 4; ++a) {
             int i = i0 + a - 1, j = j0 + b - 1, f = face;
-            if (i < 0 || j < 0 || i >= kBlocks || j >= kBlocks) {
+            if (i < 0 || j < 0 || i >= kFace || j >= kFace) {
                 double pu, pv;
-                dir_to_cube_face(cube_face_dir(face, -1.0 + 2.0 * (i + 0.5) / kBlocks, -1.0 + 2.0 * (j + 0.5) / kBlocks), f, pu, pv);
-                i = std::clamp(static_cast<int>((pu + 1.0) * 0.5 * kBlocks), 0, kBlocks - 1);
-                j = std::clamp(static_cast<int>((pv + 1.0) * 0.5 * kBlocks), 0, kBlocks - 1);
+                dir_to_cube_face(cube_face_dir(face, -1.0 + 2.0 * (i + 0.5) / kFace, -1.0 + 2.0 * (j + 0.5) / kFace), f, pu, pv);
+                i = std::clamp(static_cast<int>((pu + 1.0) * 0.5 * kFace), 0, kFace - 1);
+                j = std::clamp(static_cast<int>((pv + 1.0) * 0.5 * kFace), 0, kFace - 1);
             }
-            const int32_t at = index_[key_of(f, i / 4, j / 4)];
-            most[b][a] = at < 0 ? 0 : tiles_[static_cast<size_t>(at)].most[static_cast<size_t>((j % 4) * 4 + i % 4)];
+            const int32_t at = index_[key_of(f, i / kBlocks, j / kBlocks)];
+            most[b][a] = at < 0 ? 0 : tiles_[static_cast<size_t>(at)].most[static_cast<size_t>((j % kBlocks) * kBlocks + i % kBlocks)];
         }
     auto nine = [&](int a, int b) {
         int m = 0;

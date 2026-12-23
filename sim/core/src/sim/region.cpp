@@ -617,6 +617,11 @@ DrawnLand::Shores DrawnLand::shores(const Vec3 &d, const int ids[3], const doubl
     return out;
 }
 
+// The farthest a shore is measured beside ground that was shaped, km.
+constexpr double kMostShoreKm = 200.0;
+// How a shore slopes where it is only painted: about as a shelf goes down.
+constexpr double kShelfMPerKm = 5.0;
+
 // Ground that was shaped below a cell's size has a surface of its own, the cells' and the fine relief's
 // together, and the sea stands wherever that lies below it. Round it, and where the shaping came to a few
 // metres, the ground passes back to the land's own, whose shore is bent from the cells' line.
@@ -627,7 +632,7 @@ DrawnLand::Ground DrawnLand::at(const Vec3 &d, const int ids[3], const double w[
     const bool touched = fine_ && fine_->at(d, shaped, rough);
     Ground out = unshaped(d, ids, w, water, shores, rough, smooth);
     bool open = out.height_m < sea_m_;
-    const double share = touched ? smooth01(fine_->reach_m(d) / 40.0) : 0.0;
+    const double share = touched ? smooth01(fine_->reach_m(d) / 16.0) : 0.0;
     if (share > 0.0) {
         const Vec3 p = d * (radius_km_ / region::kDetailWavelengthKm);
         double own = elevation_[ids[0]] * w[0] + elevation_[ids[1]] * w[1] + elevation_[ids[2]] * w[2] + shaped;
@@ -642,11 +647,12 @@ DrawnLand::Ground DrawnLand::at(const Vec3 &d, const int ids[3], const double w[
         smooth += (own - smooth) * share;
         const bool was_open = open;
         open = out.height_m < sea_m_;
-        // About how far off its waterline is, by the slope of an ordinary shore.
-        const double slope_km = std::clamp((sea_m_ - out.height_m) / 40.0, -40.0, 40.0);
-        const double km = std::clamp(out.shore_km, -40.0, 40.0);
-        out.shore_km = km + (slope_km - km) * share;
-        out.shore_km = open ? std::max(out.shore_km, 0.001) : std::min(out.shore_km, -0.001);
+        // How far off its waterline is, as if it sloped like a shelf: so painted (build_terrain_tile), it keeps
+        // the height it has. Where the coast the cells have is not near, or is on the other side, only this counts.
+        const double shelf_km = std::clamp((sea_m_ - own) / kShelfMPerKm, -kMostShoreKm, kMostShoreKm);
+        const bool agree = open == (out.shore_km > 0.0) && std::abs(out.shore_km) < kMostShoreKm;
+        out.shore_km = agree ? out.shore_km + (shelf_km - out.shore_km) * share : shelf_km;
+        if (open != (out.shore_km > 0.0)) out.shore_km = (sea_m_ - out.height_m) / kShelfMPerKm;
         out.surface_m = std::max(out.height_m, sea_m_);
         if (was_open && !open) out.edge = static_cast<float>(-kDryShoreKm);
     }
@@ -789,7 +795,7 @@ TerrainTile build_terrain_tile(const HexGrid &grid, const std::vector<float> &el
     const double scale = exaggeration / (planet_radius_km * 1000.0);
     const DrawnLand land(grid, elevation, seed, planet_radius_km, sea_m, channel, water, fine);
     const double step_km = du * 0.25 * kPi * planet_radius_km;
-    constexpr double kCoarseShoreKm = 0.4;
+    constexpr double kCoarseShoreKm = 0.1;
     const bool valid_mask = known_mask.size() >= static_cast<size_t>(grid.cell_count());
 
     // Evaluate a 1-ring halo around the tile so border normals agree across adjacent tiles.
@@ -870,8 +876,10 @@ TerrainTile build_terrain_tile(const HexGrid &grid, const std::vector<float> &el
                     by_shore = by_shore || (near < sea_m) != open;
                 }
             if (!by_shore) continue;
-            const double shore_km = halo_shore[hcenter];
-            if (step_km > kCoarseShoreKm && std::abs(shore_km) < 2.0 * step_km) {
+            if (step_km > kCoarseShoreKm) {
+                // (every vertex beside the shore alike, or the two ends of an edge would disagree on where it is)
+                const double off_km = std::abs(static_cast<double>(halo_shore[hcenter]));
+                const double shore_km = off_km < kMostShoreKm ? off_km : step_km;
                 // Seen from high up a tile's edges are longer than a shore is wide. On both sides of the shore
                 // the painted height goes by the way to the waterline, so that it passes the sea's level there
                 // and not near one end of the edge, which would draw the coast in steps. The ground stays as it is.
@@ -882,7 +890,7 @@ TerrainTile build_terrain_tile(const HexGrid &grid, const std::vector<float> &el
                     for (size_t k = 0; k < n; ++k)
                         tile.surface_m[k] = static_cast<float>(std::max(static_cast<double>(tile.height_m[k]), sea_m));
                 }
-                const double rise_m = std::max(0.25, 5.0 * std::abs(shore_km));  // about as a shelf goes down
+                const double rise_m = std::max(0.25, kShelfMPerKm * shore_km);
                 tile.height_m[idx] = static_cast<float>(open ? sea_m - rise_m : sea_m + rise_m);
             } else if (open && beside > sea_m + 5.0 && tile.height_m[idx] < sea_m - 0.25) {
                 // Between a deep vertex and one high on a cliff the height passes the sea's level part way up
