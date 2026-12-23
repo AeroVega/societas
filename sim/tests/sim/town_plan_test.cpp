@@ -87,7 +87,7 @@ TEST_CASE("a town plan only adds to itself as a place grows") {
         }
 }
 
-TEST_CASE("plots keep off the water, the square, steep ground and one another, and stand by a street") {
+TEST_CASE("plots keep off the water, the square, steep ground and one another, and stand by a street or the square") {
     for (int which = 0; which < 3; ++which)
         for (int id = 0; id < 6; ++id) {
             const MadeGround g = which == 0 ? riverside() : which == 1 ? hillside() : MadeGround{};
@@ -98,7 +98,7 @@ TEST_CASE("plots keep off the water, the square, steep ground and one another, a
                 const TownPlot &a = p.homes[i];
                 dry = std::min(dry, g.water(a.x, a.y));
                 middle = std::min(middle, static_cast<double>(std::hypot(a.x, a.y)));
-                if (a.kind != PlotKind::Backland) far_street = std::max(far_street, nearest_street(p, a.x, a.y));
+                if (a.kind != PlotKind::Backland && !a.on_square) far_street = std::max(far_street, nearest_street(p, a.x, a.y));
                 for (size_t j = i + 1; j < p.homes.size(); ++j)
                     closest = std::min(closest, static_cast<double>(std::hypot(a.x - p.homes[j].x, a.y - p.homes[j].y)));
             }
@@ -109,6 +109,23 @@ TEST_CASE("plots keep off the water, the square, steep ground and one another, a
             // Room for its granaries, pens and workshops, and for a few large works.
             CHECK(p.yards.size() >= 12);
             CHECK(p.compounds.size() >= 6);
+        }
+}
+
+TEST_CASE("houses close round the square, and all but one of the large works stand clear of it") {
+    for (int which = 0; which < 3; ++which)
+        for (int id = 0; id < 6; ++id) {
+            const MadeGround g = which == 0 ? riverside() : which == 1 ? hillside() : MadeGround{};
+            const TownPlan p = plan_town(which == 0 ? river_site(id) : inland_site(id), g, 700);
+            int facing = 0, near_works = 0;
+            for (const TownPlot &h : p.homes) {
+                if (!h.on_square) continue;
+                // Its door looks onto the square.
+                facing += std::cos(h.face) * -h.x + std::sin(h.face) * -h.y > 0.9 * std::hypot(h.x, h.y);
+            }
+            for (const TownPlot &c : p.compounds) near_works += std::hypot(c.x, c.y) < 100.0;
+            CHECK(facing >= 6);
+            CHECK(near_works <= 1);
         }
 }
 

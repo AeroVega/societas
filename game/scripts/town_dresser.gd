@@ -146,17 +146,19 @@ func far_homes() -> int:
 
 
 # How the street a home stands on is built up: a village of single homes, a town whose first streets
-# have closed into rows, with courts and arcades round the square of a large one.
+# have closed into rows, with courts and arcades round the square of a large one. A row fills its plot's
+# width, so neighbours make one street front; behind it and toward the edges stand single homes.
 func _frontage(about: int, core: bool, r: float) -> String:
 	if pop_tier < 2 or (about & 7) == Kind.BACKLAND:
 		return ""
 	if pop_tier == 2:
-		return "row" if about & (ON_SQUARE | ON_MAIN) and r < 0.3 else ""
+		return "row" if about & (ON_SQUARE | ON_MAIN) and r < 0.4 else ""
 	if about & ON_SQUARE:
 		return "arcade" if r < 0.55 else "court"
-	if about & ON_MAIN and core:
-		return "row" if r < 0.55 else ("court" if r < 0.72 else "")
-	return "row" if core and r < 0.28 else ""
+	if about & ON_MAIN:
+		var closed := 0.95 if core else 0.4
+		return "court" if r < 0.2 * closed else ("row" if r < closed else "")
+	return "row" if core and r < 0.5 else ""
 
 
 func home(i: int) -> PlacesView.Item:
@@ -727,6 +729,7 @@ func _garden(i: int, plants: Array, green: float) -> void:
 	var about := int(homes[o + 4])
 	var dense := home_tier >= 3 and homes[o + 3] < age * 0.5
 	if (about & 7) == Kind.BACKLAND:
+		_back_court(i, k, plants, green)
 		return
 	if home_tier >= 1:
 		var kind := _bound()
@@ -747,8 +750,25 @@ func _garden(i: int, plants: Array, green: float) -> void:
 		_put_in(homes, i, "farmyard/woodpile", 5.0 * (1.0 if _h(k, 163) < 0.5 else -1.0), 2.0, PI * 0.5, 0.9, 9000 + k)
 	elif farming and not dense and _h(k, 151) < 0.12:
 		_put_in(homes, i, "farmyard/hives", 2.5, 5.4, PI, 0.95, 9000 + k)
-	if _h(k, 167) < (0.08 if dense else 0.12 + 0.2 * green):
+	if _h(k, 167) < (0.06 if dense else 0.12) + 0.2 * green:
 		_tree(plants, _at(homes, i, 8.0 * (_h(k, 173) - 0.5), 5.6), k, 0.5, 0.8)
+
+
+# Behind the streets' houses people keep what room is left: a bed of greens, a fruit tree, wood under a wall.
+func _back_court(i: int, k: int, plants: Array, green: float) -> void:
+	var side := 1.0 if _h(k, 163) < 0.5 else -1.0
+	var r := _h(k, 439)
+	if farming and r < 0.34:
+		_put_in(homes, i, "closes/beds" if _h(k, 433) < 0.75 else "closes/beans", 0.6 * side, 5.0, 0.0, 0.62, 43000 + k)
+	elif r < 0.5 and not (biome in PlacesView.ARID_BIOMES):
+		_put_in(homes, i, "farmyard/woodpile", 4.8 * side, 1.5, PI * 0.5, 0.85, 9000 + k)
+	elif _h(k, 167) < 0.12 + 0.4 * green:
+		_tree(plants, _at(homes, i, 4.4 * side, 5.2), k, 0.42, 0.7)
+	if _h(k, 421) < 0.34:
+		var kind := _bound()
+		runs.append([kind, _at(homes, i, 5.5 * side, -4.0), _at(homes, i, 5.5 * side, 1.2), RUN])
+		runs.append([kind, _at(homes, i, 5.5 * side, 1.2), _at(homes, i, 5.5 * side, 6.4), RUN])
+		runs.append([kind, _at(homes, i, 5.5 * side, 6.4), _at(homes, i, 0.0, 6.4), RUN])
 
 
 # The home on the next plot along the same side of the street, or -1.

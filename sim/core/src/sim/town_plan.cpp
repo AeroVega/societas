@@ -174,6 +174,35 @@ private:
         start(-ax, -ay, 0, 2.0, keep, false);
         start(dx * cs - dy * sn, dx * sn + dy * cs, front ? 0 : 1, front ? 1.0 : 24.0, 0.0, front);
         start(-dx * cs + dy * sn, -dx * sn - dy * cs, 1, 14.0, 0.0, false);
+        round_the_square();
+    }
+
+    // The plots that face the square, between the mouths of its streets. Half are built on while the place
+    // is a village; the others close the square up after.
+    void round_the_square() {
+        const double r = kSquare + 0.36 * kPlotDepth;
+        const double mouth = std::asin((kStreetHalf + 0.5 * kPlotWidth + 2.0) / r);
+        const double each = 2.0 * std::asin((0.5 * kPlotWidth + 0.3) / (r - 0.5 * kPlotDepth));
+        std::vector<double> ways;
+        for (const TownStreet &s : plan_.streets) ways.push_back(std::atan2(s.nodes[0].y, s.nodes[0].x));
+        std::sort(ways.begin(), ways.end());
+        int k = 0;
+        for (size_t i = 0; i < ways.size(); ++i) {
+            const double from = ways[i] + mouth;
+            const double room = (i + 1 < ways.size() ? ways[i + 1] : ways[0] + 2.0 * kPi) - mouth - from;
+            if (room < 0.0) continue;
+            const int n = 1 + static_cast<int>(room / each);
+            const double lead = 0.5 * (room - (n - 1) * each);
+            for (int j = 0; j < n; ++j, ++k) {
+                const double a = from + lead + j * each, ox = std::cos(a), oy = std::sin(a);
+                Tip t{};
+                t.dx = -oy;
+                t.dy = ox;
+                const bool later = whim(41, k) < 0.5;
+                plot(t, 0.0, 0.0, ox, oy, r, kPlotWidth, kPlotDepth, later ? PlotKind::Infill : PlotKind::Home,
+                     8.0 + 60.0 * whim(42, k) + (later ? kInfill * (0.5 + 0.6 * whim(43, k)) : 0.0), 8.0);
+            }
+        }
     }
 
     void start(double dx, double dy, int rank, double age, double keep, bool to_landing) {
@@ -352,10 +381,12 @@ private:
 
     // The plots either side of the piece of street just laid, about its middle; none where a lane leaves it.
     void frontage(const Tip &t, double mx, double my, int lane_side) {
-        // Ground for a large work, reaching on ahead of the street's end: soon out along each of the first
-        // streets, farther apart after; on the other side where the water or a slope takes the first choice.
+        // Ground for a large work, reaching on ahead of the street's end; on the other side where the water or
+        // a slope takes the first choice. A village has one near its square. The others stand farther out, so
+        // the middle of the place is houses.
         const int every = t.rank == 0 ? 16 : 20;
-        if (t.rank < 2 && t.steps % every == 3) {
+        const bool first_work = t.rank == 0 && t.steps == 3 && plan_.compounds.empty();
+        if (t.rank < 2 && (first_work || t.steps % every == (t.rank == 0 ? 9 : 6))) {
             const int first = whim(t.street, 37 + t.steps / every) < 0.5 ? 1 : -1;
             const double ahead = 0.5 * kCompoundWidth - 9.0;
             for (int side : {first, -first})
