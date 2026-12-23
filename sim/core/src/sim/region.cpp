@@ -628,7 +628,9 @@ TerrainTile build_terrain_tile(const HexGrid &grid, const std::vector<float> &el
                 const LakeShore shore = lake_shore(*water, noise, d, ids, w);
                 edge = lake_edge_value(shore);
                 if (edge != static_cast<float>(-kDryShoreKm)) {
-                    const double smooth = w[0] * elevation[ids[0]] + w[1] * elevation[ids[1]] + w[2] * elevation[ids[2]];
+                    // A salt pan levels the seeded detail, not the ground that was shaped.
+                    const double smooth = w[0] * elevation[ids[0]] + w[1] * elevation[ids[1]] + w[2] * elevation[ids[2]] +
+                                          (fine ? fine->height_m(d) : 0.0);
                     hf = static_cast<float>(lake_ground(shore, hf, smooth));
                     surf_h = std::max(static_cast<double>(hf), sea_m);
                     if (shore.shore_km > 0.0) surf_h = std::max(surf_h, shore.level_m);
@@ -810,7 +812,8 @@ double terrain_elevation_m(const HexGrid &grid, const std::vector<float> &elevat
         const Vec3 d = cube_face_dir(face, a, b);
         const double h = terrain_vertex(grid, elevation, mask, noise, radius_km, d, ids, w, coverage, fine);
         if (!water) return h;
-        const double smooth = w[0] * elevation[ids[0]] + w[1] * elevation[ids[1]] + w[2] * elevation[ids[2]];
+        const double smooth = w[0] * elevation[ids[0]] + w[1] * elevation[ids[1]] + w[2] * elevation[ids[2]] +
+                              (fine ? fine->height_m(d) : 0.0);
         return lake_ground(lake_shore(*water, noise, d, ids, w), h, smooth);
     };
     if (water && water->empty()) water = nullptr;

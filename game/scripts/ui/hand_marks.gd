@@ -9,6 +9,7 @@ const RING_POINTS := 56
 const DARK := Color(0.03, 0.035, 0.05, 0.6)
 const RICH := Color(0.99, 0.86, 0.55)
 const INFLUENCE := [Color(1.0, 0.55, 0.36), Color(0.52, 0.74, 1.0), Color(0.36, 0.85, 0.80), Color(0.93, 0.78, 0.46)]
+const WATER := Color(0.53, 0.88, 1.0)
 const TIP_MS := 110
 
 var main: Node
@@ -39,7 +40,7 @@ func setup(main_node: Node, in_hand: WorldHand) -> void:
 func _process(_delta: float) -> void:
 	if main == null or main.rig == null or main.region_view == null:
 		return
-	var busy: bool = not main.locked() and main.state.get("has_planet", false) and (hand.tool != "" or _placed_shown())
+	var busy: bool = not main.locked() and main.state.get("has_planet", false) and (hand.tool != "" or _placed_shown() or main.ui.shell.showing() == "cell")
 	if busy or _drew:
 		queue_redraw()
 	_drew = busy
@@ -85,6 +86,8 @@ func _draw() -> void:
 				var c: Color = INFLUENCE[int(e["kind"])]
 				_ring(e["direction"], e["radius_km"], Color(c, 0.25 + 0.65 * e["share"]), 1.8)
 				_name(e["direction"], "%s, %.0f%% left" % [["Warmer", "Cooler", "Wetter", "Drier"][int(e["kind"])], e["share"] * 100.0])
+	if main.ui.shell.showing() == "cell" and main.ui.shell.lit().size() > 1:   # where the water of the land being read goes
+		_line(SocietyView._chaikin(SocietyView._chaikin(main.ui.shell.lit())), WATER, 2.6)
 	if hand.tool == "":
 		return
 	var pull := hand.points

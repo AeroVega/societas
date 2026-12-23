@@ -4,7 +4,7 @@
 # The file holds a list of steps, run in order; each is a dictionary with one
 # of the keys below. Directions are [latitude, longitude] in degrees.
 #   {"new": {config}}                        a new planet (SimCore.new_planet's config)
-#   {"load": "path"}  {"save": "path"}
+#   {"load": "path"}  {"save": "path"}     "<out>" in a path is the out folder
 #   {"view": [lat, lon, distance, tilt?, heading?]}   {"fly": [lat, lon, distance, seconds]}
 #   {"shape": "sculpt", "at": [lat, lon], ...order}   {"path": tool, "points": [[lat, lon]..], "half_km", "amount_m"}
 #   {"stroke": [[lat, lon]..], ...sculpt order}       one brush stroke, a dab at each point
@@ -15,6 +15,7 @@
 #   {"hide": "node name"}                      leaves a part of the picture out, to see what draws what
 #   {"overlay": n}  {"sun": degrees west of the view, or null}  {"clean": bool}  {"section": id}
 #   {"shot": "name"}  {"clip": "name", "seconds": s, "fps": n}   PNGs into the out folder
+#   {"film": "name", "fps": n}  {"film": ""}   films the steps between the two
 #   {"tool": "river", "set": {"river_km": 10}}   takes a tool of the hand (world_hand.gd) and sets it; "" puts it down
 #   {"point": [lat, lon]}   {"draw": [[lat, lon]..], "right": bool, "seconds": s}   the pointer resting, and a real drag with the mouse
 #   {"key": "undo"}                           an action of scripts/controls.gd
@@ -26,7 +27,7 @@ extends RefCounted
 
 var main: Node
 var out := ""
-var _clip_jobs: Array = []
+var _filming := ""
 
 
 static func dir_of(ll: Array) -> Vector3:
@@ -42,7 +43,7 @@ func run(main_node: Node, steps_path: String, out_dir: String) -> int:
 	DisplayServer.window_set_flag(DisplayServer.WINDOW_FLAG_NO_FOCUS, true)
 	DisplayServer.window_set_flag(DisplayServer.WINDOW_FLAG_MOUSE_PASSTHROUGH, true)
 	DirAccess.make_dir_recursive_absolute(out)
-	var steps = JSON.parse_string(FileAccess.get_file_as_string(steps_path))
+	var steps = JSON.parse_string(FileAccess.get_file_as_string(steps_path).replace("<out>", out.replace("\\", "/")))
 	if not steps is Array:
 		printerr("tour: no steps in ", steps_path)
 		return 2
@@ -261,6 +262,10 @@ func _do(s: Dictionary) -> bool:
 		await _frames(3)
 		await RenderingServer.frame_post_draw
 		main.get_viewport().get_texture().get_image().save_png("%s/%s.png" % [out, s["shot"]])
+	if s.has("film"):
+		_filming = String(s["film"])
+		if _filming != "":
+			_clip(_filming, 600.0, float(s.get("fps", 12.0)))
 	if s.has("clip"):
 		await _clip(String(s["clip"]), float(s.get("seconds", 5.0)), float(s.get("fps", 12.0)))
 	return true
@@ -308,12 +313,14 @@ func _clip(name: String, seconds: float, fps: float) -> void:
 	DirAccess.make_dir_recursive_absolute("%s/%s" % [out, name])
 	var began := Time.get_ticks_msec()
 	var n := 0
-	while Time.get_ticks_msec() - began < seconds * 1000.0:
+	while Time.get_ticks_msec() - began < seconds * 1000.0 and (seconds < 600.0 or _filming == name):
 		await RenderingServer.frame_post_draw
 		if Time.get_ticks_msec() - began >= n * 1000.0 / fps:
 			var img := main.get_viewport().get_texture().get_image()
 			var path := "%s/%s/%04d.jpg" % [out, name, n]
-			WorkerThreadPool.add_task(func(): img.save_jpg(path, 0.9))
+			WorkerThreadPool.add_task(func():
+				img.resize(1280, roundi(1280.0 * img.get_height() / img.get_width()), Image.INTERPOLATE_BILINEAR)
+				img.save_jpg(path, 0.92))
 			n += 1
 		await main.get_tree().process_frame
 
