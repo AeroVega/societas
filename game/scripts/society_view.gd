@@ -885,13 +885,18 @@ func _finish_river_build(discard: bool) -> void:
 	_river_colour_key = ""
 	if main.region_view != null and main.region_view.low:
 		_update_river_window()
-		var so: Dictionary = main.state.get("society", {}) if main.state.get("locked", false) else main.state.get("shaping", {})
-		_river_reaches["populated"] = so.get("river_populated", PackedByteArray())
-		var colour_key := str(so.get("river_colour_key", ""))
-		if int(so.get("river_count", 0)) > 0 and colour_key != _river_colour_key:
-			_river_colour_key = colour_key
-			_river_state_texture = main.sim.sync_river_state_texture(_river_state_texture)
-			main.region_view.set_river_state(_river_state_texture)
+		_sync_river_colour()
+
+
+# What each reach carries (its water, its banks' people), sent to the terrain when it changes.
+func _sync_river_colour() -> void:
+	var so: Dictionary = main.state.get("society", {}) if main.state.get("locked", false) else main.state.get("shaping", {})
+	_river_reaches["populated"] = so.get("river_populated", PackedByteArray())
+	var colour_key := str(so.get("river_colour_key", ""))
+	if int(so.get("river_count", 0)) > 0 and colour_key != _river_colour_key:
+		_river_colour_key = colour_key
+		_river_state_texture = main.sim.sync_river_state_texture(_river_state_texture)
+		main.region_view.set_river_state(_river_state_texture)
 
 
 # Part 1: the rivers the planet's rain feeds (sim/planet_water.h), drawn by the
@@ -941,6 +946,8 @@ func _frame_planet_rivers(delta: float) -> void:
 		if _river_build_task < 0:
 			_sync_planet_rivers()  # the land may have changed again meanwhile
 	_update_river_window()
+	if main.region_view.low and river_mask.has_global:
+		_sync_river_colour()  # the camera may have come down since the rivers were surveyed
 	if main.region_view.low and not river_mask.is_empty() and not UiMotion.reduced():
 		_river_clock = fposmod(_river_clock + delta, TAU / (48.0 * 0.01))
 		main.region_view.set_river_flow_time(_river_clock)

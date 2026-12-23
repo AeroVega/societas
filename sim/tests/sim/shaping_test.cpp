@@ -189,6 +189,21 @@ TEST_CASE("shaping: an impact leaves a crater, a dark sky that clears, and a sto
     same_after_load(sim);
 }
 
+TEST_CASE("shaping: impacts at geological speed do not freeze the planet for an age") {
+    // A tick here is far longer than the dust stays up: the climate must feel its average, not its first year.
+    Simulation sim;
+    make(sim);
+    run(sim, 1.0e6, kSpeed1My);
+    const Vec3 at = inland(sim);
+    const double mean = sim.climate().global_annual_mean_temperature();
+    for (int i = 0; i < 3; ++i) sim.apply(stone(normalize(at + east_at(at) * (0.35 * i)), 30.0));
+    CHECK(sim.craft().dust_wm2 < -20.0);
+    run(sim, 3.0e6, kSpeed1My);
+    MESSAGE("mean before " << mean << " C, 3 My after three great impacts " << sim.climate().global_annual_mean_temperature() << " C");
+    CHECK(sim.climate().global_annual_mean_temperature() > mean - 3.0);
+    CHECK(sim.craft().scars.size() == 3);
+}
+
 TEST_CASE("shaping: a volcano raised at sea grows into an island and goes quiet off the plates' edges") {
     Simulation sim;
     make(sim);

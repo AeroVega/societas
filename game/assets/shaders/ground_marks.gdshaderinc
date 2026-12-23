@@ -39,7 +39,7 @@ vec3 chart_relief(vec3 up, vec3 east, vec3 north) {
 
 // A cell's share turned into an edge that wanders: 0 and 1 stay as they are.
 float ragged_share(float share, float wander, float soft) {
-	float t = share + wander * 4.0 * share * (1.0 - share);
+	float t = share + wander * 6.0 * share * (1.0 - share);
 	return smoothstep(0.42 - soft, 0.42 + soft, t);
 }
 
@@ -69,7 +69,7 @@ void paint_marks(vec3 up, float land, vec4 made, float plants, float ice, float 
 	col = mix(col, rubble, thrown * 0.80 * show * (1.0 - 0.85 * plants));
 
 	// Lava: near black when it has just cooled, rust-brown as it weathers.
-	float lava = ragged_share(made.x, wander, 0.07);
+	float lava = ragged_share(made.x, wander, 0.16);
 	if (lava > 0.002) {
 		float fresh = clamp(made.y / max(made.x, 0.02), 0.0, 1.0);
 		float lobes = 1.0 - abs(2.0 * fract(1.6 * (broad + 0.8 * mid + 0.55 * fine) + 0.5) - 1.0);

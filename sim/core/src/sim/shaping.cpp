@@ -610,7 +610,7 @@ void Simulation::mark_lava(const VolcanoShape &shape, double built) {
     for (int32_t c : brush_footprint(*grid_, params_.radius_km, shape.at, volcano_reach_km(shape) + 0.5 * cell_km).cells) {
         const double h = volcano_height_m(shape, params_.radius_km, grid_->center(c), built);
         const double near = angle_between(grid_->center(c), shape.at) * params_.radius_km;
-        const double share = std::max(std::clamp(h / 60.0, 0.0, 1.0), near < 0.6 * cell_km ? 0.6 : 0.0);
+        const double share = std::max(std::clamp(h / 130.0, 0.0, 1.0), near < 0.6 * cell_km ? 0.6 : 0.0);
         const auto v = static_cast<uint8_t>(std::lround(255.0 * share));
         uint8_t &lava = craft_.lava[static_cast<size_t>(c)], &fresh = craft_.fresh[static_cast<size_t>(c)];
         lava = std::max(lava, v);

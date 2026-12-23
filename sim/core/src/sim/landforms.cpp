@@ -634,11 +634,13 @@ double volcano_height_m(const VolcanoShape &v, double radius, const Vec3 &dir, d
             return high * std::max(0.0, body + gully + fallen * inside * (floor - body - gully));
         }
         case VolcanoForm::LavaField: {
-            // Sheet on sheet, each with its own ragged front: stepped, nearly flat.
+            // Sheet on sheet, each running out in long tongues of its own: stepped, nearly flat.
             double h = 0.0;
             for (int k = 0; k < 5; ++k) {
-                const double front = (1.0 - 0.15 * k) * (1.0 + 0.6 * noise.fbm(dir * (radius / (0.45 * big + 8.0)) + Vec3{3.1 * k, 1.7 * k, 0.0}, 4));
-                h += 0.2 * (1.0 - smooth(front - 0.07, front, r / 0.8));
+                const Vec3 own{3.1 * k, 1.7 * k, 0.6 * r};
+                const double tongues = noise.ridged(round * 2.6 + own, 3);
+                const double front = (1.0 - 0.13 * k) * (0.30 + 1.05 * tongues + 0.55 * noise.fbm(dir * (radius / (0.32 * big + 8.0)) + own, 4));
+                h += 0.2 * (1.0 - smooth(front - 0.10, front, r));
             }
             return high * h * smooth(0.0, 0.12, edge);
         }
