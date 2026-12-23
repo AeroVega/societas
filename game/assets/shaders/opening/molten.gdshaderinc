@@ -15,6 +15,8 @@ varying float v_low;             // 1 the deepest basins, 0 the heights
 
 #ifdef GLOBE
 uniform sampler2D data_a : filter_nearest, repeat_disable;
+uniform sampler2D data_lake : filter_nearest, repeat_disable;
+uniform float lake_on = 0.0;
 uniform int tex_width = 2048;
 uniform float ocean_level = 0.0;
 uniform float radius_m = 6371000.0;
@@ -48,7 +50,10 @@ void vertex() {
 #ifdef GLOBE
 	int id = int(CUSTOM0.x + 0.5);
 	float elev = texelFetch(data_a, ivec2(id % tex_width, id / tex_width), 0).r;
-	VERTEX = d * (1.0 + lift + exaggeration * max(elev, ocean_level) / radius_m);
+	// A lake stands above its bed (globe_body.gdshaderinc): the magma has to lie over it too.
+	vec4 lake = lake_on > 0.0 ? texelFetch(data_lake, ivec2(id % tex_width, id / tex_width), 0) : vec4(0.0);
+	float top = lake.a > 0.5 ? max(elev, lake.r) : elev;
+	VERTEX = d * (1.0 + lift + exaggeration * max(top, ocean_level) / radius_m);
 	NORMAL = d;
 	v_low = clamp(0.5 - (elev - ocean_level) / 7000.0, 0.0, 1.0);
 #else

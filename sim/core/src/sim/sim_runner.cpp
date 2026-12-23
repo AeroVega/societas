@@ -3,6 +3,7 @@
 #include <chrono>
 #include <algorithm>
 #include <cmath>
+#include <ctime>
 #include <filesystem>
 #include <fstream>
 #include <system_error>
@@ -112,6 +113,13 @@ std::shared_ptr<Snapshot> build_snapshot(const Simulation &sim, uint64_t version
     s->stroke_limited = sim.stroke_limited();
     s->undo_count = sim.undo_count();
     s->redo_count = sim.redo_count();
+    s->fine = sim.craft().fine;
+    s->craft = sim.craft_view();
+    s->craft_serial = sim.craft_serial();
+    s->undo_label = sim.undo_label();
+    s->redo_label = sim.undo_label(true);
+    s->shaping_refusal = sim.shaping_refusal();
+    s->nature_outdated = sim.nature_outdated();
     s->physics = sim.physics();
 
     const Orbit orbit = sim.orbit();
@@ -181,7 +189,7 @@ std::shared_ptr<Snapshot> build_snapshot(const Simulation &sim, uint64_t version
     s->escape_velocity_kms = sim.physics().escape_velocity_kms;
     for (const VolcanicAge &a : sim.fate().ages)
         s->ages.push_back({a.center, a.start_years, a.years_left, sim.age_shown(a), a.erupting()});
-    for (const Strike &k : sim.fate().strikes) s->strikes.push_back({k.center, k.years, sim.strike_shown(k)});
+    for (const Strike &k : sim.fate().strikes) s->strikes.push_back({k.center, k.years, sim.strike_shown(k), sim.strike_severity(k)});
     s->events_slowed = sim.events_slowed();
     s->era = sim.era();
     s->max_speed_index = sim.max_speed_index();
@@ -782,36 +790,7 @@ std::shared_ptr<Snapshot> build_snapshot(const Simulation &sim, uint64_t version
                 const HexGrid &g = *s->grid;
                 auto water = std::make_shared<LakeWater>(
                     build_lake_water(g, sim.society_world().elevation(), drain, sim.params().radius_km));
-                s->texture_lake.assign(texels * 4, 0);
-                auto put_lake = [&](int c, float surf, double sal, double km2, float pres) {
-                    uint16_t *p = &s->texture_lake[static_cast<size_t>(c) * 4];
-                    p[0] = float_to_half(surf);
-                    p[1] = float_to_half(static_cast<float>(sal));
-                    p[2] = float_to_half(static_cast<float>(std::log10(std::max(1.0, km2))));
-                    p[3] = float_to_half(pres);
-                };
-                for (int c = 0; c < drain.cells && static_cast<size_t>(c) < texels; ++c) {
-                    if (water->kind[c] == LakeWater::kWater) {
-                        const WaterBody *wb = drain.water_body_at(c);
-                        put_lake(c, water->level_m[c], wb->salinity, wb->area_km2, 1.0f);
-                    } else if (water->kind[c] == LakeWater::kPan) {
-                        put_lake(c, s->elevation[c], 1.0, water->pan_km2[c], 0.25f);
-                    } else {
-                        // A dry bank carries its largest lake's values, so they hold steady
-                        // across the triangles where the shore runs.
-                        int best = -1;
-                        for (int e = g.neighbor_begin(c); e < g.neighbor_end(c); ++e) {
-                            const int k = g.neighbor(e);
-                            if (water->kind[k] == LakeWater::kWater &&
-                                (best < 0 || drain.water_body_at(k)->area_km2 > drain.water_body_at(best)->area_km2))
-                                best = k;
-                        }
-                        if (best >= 0) {
-                            const WaterBody *wb = drain.water_body_at(best);
-                            put_lake(c, water->level_m[best], wb->salinity, wb->area_km2, 0.0f);
-                        }
-                    }
-                }
+                s->texture_lake = pack_lake_texture(g, s->elevation, drain, *water, texels);
                 s->lake_water = std::move(water);
                 s->texture_lake_key = lake_key;
             }
@@ -819,11 +798,14 @@ std::shared_ptr<Snapshot> build_snapshot(const Simulation &sim, uint64_t version
     } else {
         s->texture_known.clear();
         s->texture_known_key = 0;
+        // Part 1's water and streamed ground come from the runner's own survey (follow_water).
         s->texture_lake.clear();
         s->texture_lake_key = 0;
         s->lake_water.reset();
         s->terrain_tiles.reset();
         s->terrain_mask.reset();
+        s->terrain_grid_generation = -1;
+        s->society.sea_level_m = s->params.ocean_level_m;
     }
     const std::vector<float> &slope_e = climate.fine_slope_east();
     const std::vector<float> &slope_n = climate.fine_slope_north();
@@ -1022,6 +1004,8 @@ SimRunner::~SimRunner() { stop(); }
 
 void SimRunner::start() {
     if (running_.exchange(true)) return;
+    water_stop_ = false;
+    water_thread_ = std::thread([this] { water_loop(); });
     thread_ = std::thread([this] { loop(); });
 }
 
@@ -1029,6 +1013,12 @@ void SimRunner::stop() {
     if (!running_.exchange(false)) return;
     wake_.notify_all();
     if (thread_.joinable()) thread_.join();
+    {
+        std::lock_guard<std::mutex> lock(water_mutex_);
+        water_stop_ = true;
+    }
+    water_wake_.notify_all();
+    if (water_thread_.joinable()) water_thread_.join();
     // A save asked for just before stopping (Save, then Quit) must still land.
     finish_saves();
 }
@@ -1104,6 +1094,36 @@ void SimRunner::write_save(const Request &req) {
     }
     last_save_ok_ = true;
     last_save_message_ = "Saved";
+}
+
+void SimRunner::keep_safe_point(const std::string &path, const std::string &name) {
+    std::lock_guard<std::mutex> lock(safe_mutex_);
+    safe_path_ = path;
+    safe_name_ = name;
+}
+
+void SimRunner::watch_fate() {
+    Request save{Request::Save, WorldConfig{}, {}, {}, {}, {}, {}, 0};
+    {
+        std::lock_guard<std::mutex> lock(sim_mutex_);
+        if (!has_planet_) return;
+        const int before = fate_stage_;
+        fate_stage_ = static_cast<int>(sim_->fate_reading().stage);
+        const bool first = before == static_cast<int>(FateStage::Calm) && fate_stage_ > before;
+        // A blow that brings the alarm at once leaves the safe point from before it.
+        if (!first || fate_stage_ >= static_cast<int>(FateStage::Alarm)) return;
+    }
+    {
+        std::lock_guard<std::mutex> lock(safe_mutex_);
+        if (safe_path_.empty()) return;
+        save.path = safe_path_;
+        save.info.name = safe_name_;
+    }
+    const std::time_t now = std::time(nullptr);
+    char text[32];
+    if (std::strftime(text, sizeof(text), "%Y-%m-%d %H:%M:%S", std::localtime(&now)) > 0) save.info.saved_at = text;
+    write_save(save);
+    safe_point_ = last_save_ok_;
 }
 
 void SimRunner::finish_saves() {
@@ -1319,6 +1339,8 @@ bool SimRunner::handle_queue() {
                 hardship_change_ = {};
                 has_planet_ = true;
                 clock_held_.store(req.kind == Request::NewPlanet && req.config.hold);
+                fate_stage_ = static_cast<int>(sim_->fate_reading().stage);
+                safe_point_ = false;
                 last_message_.clear();
             } else {
                 last_message_ = error;
@@ -1408,6 +1430,86 @@ void SimRunner::publish_preview() {
     latest_preview_ = std::move(pv);
 }
 
+// --- Part 1's water ---------------------------------------------------------------
+
+std::shared_ptr<const PlanetWater> SimRunner::survey(const WaterJob &job) {
+    const Snapshot &s = *job.from;
+    const size_t texels = static_cast<size_t>(Snapshot::kTextureWidth) * static_cast<size_t>(s.texture_height);
+    auto out = std::make_shared<PlanetWater>(survey_water(*s.grid, s.elevation, s.params.ocean_level_m, s.climate.annual_temperature_c,
+                                                          s.climate.annual_precipitation_mm, s.params.radius_km, texels));
+    out->key = job.key;
+    out->planet = job.planet;
+    out->grid_generation = s.grid_generation;
+    return out;
+}
+
+void SimRunner::water_loop() {
+    std::unique_lock<std::mutex> lock(water_mutex_);
+    for (;;) {
+        water_wake_.wait(lock, [this] { return water_stop_ || water_job_.from; });
+        if (water_stop_) return;
+        const WaterJob job = std::move(water_job_);
+        water_job_ = {};
+        lock.unlock();
+        auto done = survey(job);
+        lock.lock();
+        water_done_ = std::move(done);
+        water_busy_.store(false);
+        // The view hears of it at once, though time may stand still.
+        force_publish_.store(true);
+        {
+            std::lock_guard<std::mutex> wake(wake_mutex_);
+        }
+        wake_.notify_all();
+    }
+}
+
+void SimRunner::follow_water(const std::shared_ptr<Snapshot> &snap, uint64_t climate_serial) {
+    // The land it depends on: its cells, the sea and the planet itself.
+    uint64_t key = kFnvOffset;
+    const uint64_t land[3] = {snap->terrain_serial, planet_serial_, static_cast<uint64_t>(snap->grid_generation)};
+    fnv1a(key, land, sizeof(land));
+    std::shared_ptr<const PlanetWater> have;
+    {
+        std::lock_guard<std::mutex> lock(water_mutex_);
+        have = water_done_;
+    }
+    if (have && (have->planet != planet_serial_ || have->grid_generation != snap->grid_generation || have->drainage.cells != snap->grid->cell_count())) have.reset();
+    // New land at once, and a changing climate about once a second.
+    const bool behind = !have || have->key != key;
+    const bool drifted = have && !snap->paused && climate_serial != 0 && ms_since(water_asked_) > 1200.0;
+    const bool rested = snap->paused || !have || ms_since(water_asked_) > 400.0;
+    if (((behind && rested) || drifted) && !water_busy_.load()) {
+        WaterJob job{snap, key, planet_serial_};
+        water_asked_ = Clock::now();
+        if (running_.load() && have) {
+            water_busy_.store(true);
+            std::lock_guard<std::mutex> lock(water_mutex_);
+            water_job_ = std::move(job);
+            water_wake_.notify_all();
+        } else {
+            // A new planet appears with its rivers; and scripted runs have no thread.
+            have = survey(job);
+            std::lock_guard<std::mutex> lock(water_mutex_);
+            water_done_ = have;
+        }
+    }
+    snap->water = have;
+    snap->water_behind = have->key != key;
+    snap->rivers = have->rivers;
+    snap->river_populated.assign(have->rivers.size(), 0);
+    snap->river_geometry_key = have->river_geometry_key;
+    snap->river_passage_key = snap->river_colour_key = have->river_flow_key;
+    snap->lake_water = have->lakes;
+    snap->texture_lake = have->lake_texture;
+    snap->texture_lake_key = have->drainage.fingerprint() | 1u;
+    snap->terrain_mask = have->mask;
+    snap->terrain_tiles = have->tiles;
+    ground_watch_.look(snap->grid, snap->elevation, snap->params.ocean_level_m, snap->fine, snap->lake_water,
+                       snap->paused ? 0.05 : std::clamp(snap->speed_years_per_second * 2e-5, 0.5, 12.0));
+    snap->ground_counts = ground_watch_.counts();
+}
+
 void SimRunner::publish(double tick_ms) {
     std::shared_ptr<Snapshot> snap;
     std::shared_ptr<PreviewSnapshot> pv_out;
@@ -1460,6 +1562,7 @@ void SimRunner::publish(double tick_ms) {
                 before_hardship_edit_.reset();
                 hardship_change_ = {};
             }
+            if (!sim_->locked()) follow_water(snap, sim_->climate().annual_serial());
             snap->publish_ms += ms_since(survey_start);
             if (sim_->locked()) {
                 const uint64_t sser = sim_->society_serial();
@@ -1530,6 +1633,7 @@ void SimRunner::publish(double tick_ms) {
     snap->planet_serial = planet_serial_;
     snap->message = last_message_;
     snap->saves_done = saves_done_;
+    snap->safe_point = safe_point_;
     snap->last_save_ok = last_save_ok_;
     snap->last_save_path = last_save_path_;
     snap->last_save_message = last_save_message_;
@@ -1605,6 +1709,7 @@ void SimRunner::loop() {
                 if (was_running && !time_runs) changed = true;
             }
         }
+        watch_fate();
         if (force_publish_.exchange(false)) changed = true;
         if (changed || (time_runs && tick % kPublishInterval == 0)) {
             publish(tick_ms);
@@ -1626,11 +1731,13 @@ void SimRunner::loop() {
 
 void SimRunner::run_ticks_now(int n) {
     handle_queue();
-    {
-        std::lock_guard<std::mutex> lock(sim_mutex_);
-        apply_view();
-        if (has_planet_ && !clock_held_.load())
-            for (int i = 0; i < n; ++i) sim_->step();
+    for (int i = 0; i < std::max(n, 1); ++i) {
+        {
+            std::lock_guard<std::mutex> lock(sim_mutex_);
+            if (i == 0) apply_view();
+            if (has_planet_ && !clock_held_.load() && i < n) sim_->step();
+        }
+        watch_fate();
     }
     publish();
 }

@@ -151,7 +151,7 @@ func _process(delta: float) -> void:
 			on_map = true
 		else:
 			_hovered_map = -1
-	if not on_map and main.brush_kind < 0 and _pointer_on_globe():
+	if not on_map and main.hand.tool == "" and _pointer_on_globe():
 		probe = main.pick(get_viewport().get_mouse_position())
 	var uv := dir_to_uv(probe) if probe != Vector3.ZERO else Vector2(-1, -1)
 	var active: int = main.globe.overlay

@@ -36,11 +36,16 @@ varying vec4 v_rc;
 #define v_current v_rc.zw
 varying vec4 v_air;
 #ifdef TRUE_COLOUR_ONLY
-varying float v_known;
+varying vec4 v_known4;     // known land, then the ground's marks (ground_marks): lava, how fresh, ejecta
+#define v_known v_known4.x
+#define v_marks vec4(v_known4.yzw, v_temp)
 #else
 varying vec4 v_biome4;
 #define v_biome v_biome4.xyz
 #define v_known v_biome4.w
+#ifdef PLAIN_GROUND
+varying vec4 v_marks;      // (the full ground's data views have no varying to spare, and do not show them)
+#endif
 #endif
 varying vec4 v_life4;
 #define v_life v_life4.xyz
@@ -96,6 +101,7 @@ void vertex() {
 	vec4 soc = vec4(0.0);
 	vec4 stain = vec4(0.0);
 	v_districts = CUSTOM0.xyz;
+	vec4 made = vec4(0.0);
 	float pop_d = 0.0, lit = 0.0, herds = 0.0, trees = 0.0, slope = 0.0, kn = 0.0;
 	vec4 g0 = vec4(0.0), g1 = vec4(0.0), g2 = vec4(0.0);
 	for (int i = 0; i < 3; i++) {
@@ -113,6 +119,7 @@ void vertex() {
 		b += w * bi;
 		c += w * ci;
 		kn += w * fetch_known(id);
+		made += w * fetch_marks(id);
 		slope += w * length(ci.rg);
 #ifndef PLAIN_GROUND
 #ifdef TRUE_COLOUR_ONLY
@@ -185,7 +192,9 @@ void vertex() {
 	// (both small) before rotating into view. Combining the two transforms
 	// first loses sub-metre detail as the camera turns.
 	if (exaggeration != mesh_exaggeration) {
-		VERTEX = sphere_dir * (1.0 + exaggeration * max(h, ocean_level) / radius_m) - tile_anchor;
+		// (from the mesh's own surface: beside a shore and under a lake CUSTOM0.w is the painted height, not the ground's)
+		float raised = length(VERTEX + tile_anchor) - 1.0;
+		VERTEX = sphere_dir * (1.0 + raised * exaggeration / mesh_exaggeration) - tile_anchor;
 	}
 	// Water casts no shadow: in the sun's own view (which has no perspective) it lies well under its surface,
 	// or the flat sea would be striped with its own shade.
@@ -198,8 +207,11 @@ void vertex() {
 	v_temp = a.g;
 	v_precip = a.b;
 #else
-	v_temp = 0.0;
+	v_temp = made.w;  // the true-colour ground has no use for the temperature
 	v_precip = 0.0;
+#endif
+#if defined(PLAIN_GROUND) && !defined(TRUE_COLOUR_ONLY)
+	v_marks = made;
 #endif
 	v_ice = a.a;
 	v_wind_u = b.g;
@@ -213,6 +225,9 @@ void vertex() {
 	v_biome = biome;
 #endif
 	v_known = kn;
+#ifdef TRUE_COLOUR_ONLY
+	v_known4.yzw = made.xyz;
+#endif
 	v_life4 = vec4(life, CUSTOM1.w);
 	v_society = soc;
 	v_stain = stain;
@@ -234,7 +249,7 @@ void fragment() {
 	vec3 up = normalize(sphere_dir);
 	// Terrain streams over all land whether or not it is known; v_known only washes unknown land.
 #ifndef NO_REGION_CUT
-	if (known_on <= 0.0 && angle_to(up, region_dir) >= region_edge(up)) discard;
+	if (known_on <= 0.0 && open_world <= 0.0 && angle_to(up, region_dir) >= region_edge(up)) discard;
 #endif
 
 	float above = v_elev - ocean_level;
@@ -289,7 +304,7 @@ void fragment() {
 		grow *= 1.0 - smoothstep(0.20, 0.77, river.bank);
 		worked.g *= parcels * known_detail * grow;
 		float canopy_left = 1.0 - woodland_clearance(v_society.g, v_pop_density, parcels);
-		vec2 forest = vec2(smoothstep(0.06, 0.88, v_tree_density) * canopy_left,
+		vec2 forest = (1.0 - open_world) * vec2(smoothstep(0.06, 0.88, v_tree_density) * canopy_left,
 			smoothstep(forest_handoff_km.x * 0.72, forest_handoff_km.y, cam_d_km) * society_on);
 		float boulder_gate = smoothstep(boulder_handoff_km.x * 0.75, boulder_handoff_km.y, cam_d_km);
 #ifdef PLAIN_GROUND
@@ -359,8 +374,11 @@ void fragment() {
 		if (paint_on > 0.0) {
 			// What grows: what the simulation counts, and once life has come, the turf the climate feeds.
 			float turf = smoothstep(180.0, 620.0, v_rain) * smoothstep(-9.0, 1.0, v_annual_t);
-			float growth = v_life.x < 1e6 ? max(smoothstep(0.02, 0.55, v_life.y) * 0.8, turf) * life_shown(v_life.x, 30.0) : 0.0;
-			paint = land_paint(up, macro_nw, ground_m, gm_dx, gm_dy, (v_elev - ocean_level) * exaggeration, above, v_elev - v_smooth, cam_d_km,
+			float growth = v_life.x < 1e6 && open_world <= 0.0 ? max(smoothstep(0.02, 0.55, v_life.y) * 0.8, turf) * life_shown(v_life.x, 30.0) : 0.0;
+			vec2 paint_km;
+			vec3 paint_e, paint_n;
+			cube_local_km(up, tile_face, paint_km, paint_e, paint_n);
+			paint = land_paint(up, macro_nw, paint_km, ground_m, gm_dx, gm_dy, (v_elev - ocean_level) * exaggeration, above, v_elev - v_smooth, cam_d_km,
 				v_rain, v_annual_t, growth, forest.x, forest.y, clamp(worked.g * 1.6, 0.0, 1.0), ice, river.bank, gm);
 			col = mix(col, paint.colour, paint_on);
 			final_nw = normalize(mix(final_nw, paint.normal_ws, paint_on));
@@ -397,7 +415,7 @@ void fragment() {
 			vec3 _e0, _n0;
 			cube_local_km(up, tile_face, lp, _e0, _n0);
 			vec3 pigment = v_stain.rgb / v_stain.a;
-			vec3 grain = ground_noise(lp, 6.0);
+			vec3 grain = ground_noise_open(lp, 6.0);
 			float bed = abs(fract(v_elev / 135.0 + grain.r * 0.42) - 0.5);
 			float seam = 1.0 - smoothstep(0.055, 0.16, bed);
 			float wash = smoothstep(0.48, 0.69, grain.r + grain.b * 0.16);
@@ -407,7 +425,7 @@ void fragment() {
 			if (paint_on > 0.0) {
 				// Close in the mineral shows where it would: through the bare rock, and as small
 				// weathered outcrops in the turf.
-				vec3 speck = ground_noise(lp, 0.31);
+				vec3 speck = ground_noise_open(lp, 0.31);
 				float outcrop = 0.16 * smoothstep(0.655, 0.73, 0.62 * speck.r + 0.38 * speck.b) * (0.55 + 0.45 * smoothstep(0.35, 0.6, grain.r));
 				laid = mix(laid, max(paint.rock * (0.22 + 0.40 * seam), outcrop * 0.62), paint_on);
 			}
@@ -634,6 +652,15 @@ void fragment() {
 
 		col = regional_colour(col, up, macro_nw, land, above, ice, cam_d_km);
 		orbit_look(up, macro_nw, land, above, ice, cam_d_km, col, final_nw, rough, spec);
+#if defined(TRUE_COLOUR_ONLY) || defined(PLAIN_GROUND)
+		paint_marks(up, land * (1.0 - river.wet * river.coverage), v_marks,
+			max(surf.cover.x, smoothstep(0.02, 0.55, v_life.y) * life_shown(v_life.x, 30.0)), ice, cam_d_km, col, rough, spec, emit);
+		if (lava_count > 0) {
+			vec4 lava = lava_at(up);
+			col = mix(col, vec3(0.05, 0.046, 0.044), lava.w * land);
+			emit += lava.rgb * land * mix(1.35, 0.65, smoothstep(-0.12, 0.12, dot(up, sun_dir)));
+		}
+#endif
 		// Lakes, inland seas, and dry salt pans, where the terrain builder set their edges. Laid over
 		// every ground layer above, so none of them shows through standing water; the veil and aerial
 		// perspective below still apply.
@@ -672,22 +699,7 @@ void fragment() {
 				spec = look.spec;
 			}
 		}
-		if (u_air_on < 0.999) {
-			float veil = (1.0 - u_air_on) * (1.0 - exp(-cam_d_km / 22.0)) * (1.0 - smoothstep(0.003, 0.055, view_dist));
-			if (veil > 0.001) {
-				float forward = pow(max(0.0, dot(-view_ws, sun_dir)), 6.0);
-				vec3 air = mix(vec3(0.058, 0.095, 0.142), vec3(0.046, 0.069, 0.097)
-					+ vec3(0.24, 0.156, 0.082) * forward, aerial_blend);
-				emit += air * veil * smoothstep(0.02, 0.46, dot(up, sun_dir)) * pbr_mode;
-				col *= 1.0 - veil * 0.24;
-			}
-		}
-		// Subtle atmospheric aerial perspective on distant horizons in close-up view.
-		float aerial = smoothstep(0.055, 0.34, view_dist) * (1.0 - u_zoom_blend) * (1.0 - u_air_on) * 0.35;
-		if (aerial > 0.001) {
-			vec3 sky_haze = sample_ocean_sky(normalize(-view_ws + up * 0.25), up, sun_dir, v_air.x, v_air.y);
-			col = mix(col, sky_haze, aerial * 0.28);
-		}
+		distant_air(up, view_ws, view_dist, cam_d_km, aerial_blend, v_air, pbr_mode, col, emit);
 
 		// Subtle dusk glow & night fill.
 		float sun_h = dot(up, sun_dir);

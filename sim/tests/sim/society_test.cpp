@@ -15,12 +15,13 @@ namespace {
 
 constexpr int kTop = society::kLastSpeedIndex;  // 30 years a second
 
-void committed(Simulation &sim, uint64_t seed = 1, int level = 6) {
+void committed(Simulation &sim, uint64_t seed = 1, int level = 6, int circulation = Climate::kLatestCirculation) {
     WorldConfig cfg;
     cfg.seed = seed;
     cfg.use_presets = true;
     cfg.grid_level = level;
     cfg.climate_level = level - 2;
+    cfg.circulation = circulation;
     std::string error;
     REQUIRE(sim.create(cfg, error));
     sim.apply(Command::of(CommandType::Commit));
@@ -745,7 +746,7 @@ TEST_CASE("Weather trace follows a group and remembers its first site") {
 // gives (from year 40) moved one of them: the valley that gains is Taivai (9).
 TEST_CASE("Steered weather: rain at Lilada can spare the river at Paidavai") {
     Simulation sim;
-    committed(sim);
+    committed(sim, 1, 6, Climate::kLatitudeBands);  // pinned to a history on the first circulation
     for (int i = 0; i < 800; ++i) sim.apply(Command::of(CommandType::NextSeason));
     const auto &groups = sim.society().groups;
     const auto site = std::find_if(groups.begin(), groups.end(), [](const Group &g) { return g.id == 4; });
@@ -815,7 +816,7 @@ Command torch(int id, bool pass = false) {
 
 TEST_CASE("Flame: a third path can beat both forecasts but leave a shore empty") {
     Simulation sim;
-    committed(sim);
+    committed(sim, 1, 6, Climate::kLatitudeBands);  // pinned to a history on the first circulation
     const auto &s = sim.society();
     const auto next = Command::of(CommandType::NextSeason);
     auto challenge = Command::of(CommandType::ThirdPath);
@@ -892,7 +893,7 @@ TEST_CASE("Flame: a third path can beat both forecasts but leave a shore empty")
 
 TEST_CASE("Flame: a new branch stops the year, the fire travels only with kin") {
     Simulation sim;
-    committed(sim);
+    committed(sim, 1, 6, Climate::kLatitudeBands);  // pinned to a history on the first circulation
     const auto &s = sim.society();
     for (int i = 0; i < 30; ++i) sim.apply(Command::of(CommandType::NextSeason));
     const auto untouched = sim.state_hash();
@@ -947,7 +948,7 @@ TEST_CASE("Flame: a new branch stops the year, the fire travels only with kin") 
 
 TEST_CASE("Flame: the timing of the handoff changes the next generation") {
     Simulation sim;
-    committed(sim);
+    committed(sim, 1, 6, Climate::kLatitudeBands);  // pinned to a history on the first circulation
     for (int i = 0; i < 30; ++i) sim.apply(Command::of(CommandType::NextSeason));
     sim.apply(torch(0));
     const auto start = sim.save();
@@ -982,7 +983,7 @@ TEST_CASE("Flame: the timing of the handoff changes the next generation") {
 
 TEST_CASE("Shared fire: a new village returns food to the homeland over a real route") {
     Simulation sim;
-    committed(sim);
+    committed(sim, 1, 6, Climate::kLatitudeBands);  // pinned to a history on the first circulation
     for (int i = 0; i < 30; ++i) sim.apply(Command::of(CommandType::NextSeason));
     sim.apply(torch(0));
     const auto &s = sim.society();

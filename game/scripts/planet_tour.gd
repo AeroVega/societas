@@ -1,0 +1,370 @@
+# A scripted play-through of the worldbuilding tools (Reimagine Part One), for
+# playtests, captures and before-and-after comparisons:
+#   Godot --path game -- --tour=<steps.json> --out=<dir>
+# The file holds a list of steps, run in order; each is a dictionary with one
+# of the keys below. Directions are [latitude, longitude] in degrees.
+#   {"new": {config}}                        a new planet (SimCore.new_planet's config)
+#   {"load": "path"}  {"save": "path"}     "<out>" in a path is the out folder
+#   {"view": [lat, lon, distance, tilt?, heading?]}   {"fly": [lat, lon, distance, seconds]}
+#   {"shape": "sculpt", "at": [lat, lon], ...order}   {"path": tool, "points": [[lat, lon]..], "half_km", "amount_m"}
+#   {"stroke": [[lat, lon]..], ...sculpt order}       one brush stroke, a dab at each point
+#   {"plates": edit, "from": [..], "to": [..], "rate": mm}  {"act": kind, "at": [..]}  {"moon": [mass, radii], "at": [..]}
+#   {"params": {..}}  {"speed": n}  {"run_years": y}  {"pause": true}  {"undo": n}  {"redo": n}
+#   {"throw": {impact order}, "at": [lat, lon]}       a body comes in and strikes (event_view); waits until it lands unless "clip"
+#   {"wait": seconds}  {"settle": true}      until the water, the terrain and the climate view have caught up
+#   {"hide": "node name"}                      leaves a part of the picture out, to see what draws what
+#   {"overlay": n}  {"sun": degrees west of the view, or null}  {"clean": bool}  {"section": id}
+#   {"shot": "name"}  {"clip": "name", "seconds": s, "fps": n}   PNGs into the out folder
+#   {"film": "name", "fps": n}  {"film": ""}   films the steps between the two
+#   {"tool": "river", "set": {"river_km": 10}}   takes a tool of the hand (world_hand.gd) and sets it; "" puts it down
+#   {"point": [lat, lon]}   {"draw": [[lat, lon]..], "right": bool, "seconds": s}   the pointer resting, and a real drag with the mouse
+#   {"key": "undo"}                           an action of scripts/controls.gd
+#   {"note": "text", "read": [lat, lon]}     prints what the simulation says there
+#   {"map": true}                             prints the land as text (4 by 5 degrees a letter), to aim the steps by
+#   {"probe": [x, y]}                         what lies under a point of the view (0 to 1 across and down)
+#   {"commit": true}                          the age of life begins, its film skipped, the first people met
+extends RefCounted
+
+var main: Node
+var out := ""
+var _filming := ""
+
+
+static func dir_of(ll: Array) -> Vector3:
+	var la := deg_to_rad(float(ll[0]))
+	var lo := deg_to_rad(float(ll[1]))
+	return Vector3(cos(la) * cos(lo), sin(la), -cos(la) * sin(lo))
+
+
+func run(main_node: Node, steps_path: String, out_dir: String) -> int:
+	main = main_node
+	out = out_dir
+	# A playtest neither takes the keyboard from whoever is at the machine nor hears it.
+	DisplayServer.window_set_flag(DisplayServer.WINDOW_FLAG_NO_FOCUS, true)
+	DisplayServer.window_set_flag(DisplayServer.WINDOW_FLAG_MOUSE_PASSTHROUGH, true)
+	DirAccess.make_dir_recursive_absolute(out)
+	var steps = JSON.parse_string(FileAccess.get_file_as_string(steps_path).replace("<out>", out.replace("\\", "/")))
+	if not steps is Array:
+		printerr("tour: no steps in ", steps_path)
+		return 2
+	for step in steps:
+		var began := Time.get_ticks_msec()
+		if not await _do(step):
+			printerr("tour: failed at ", step)
+			return 1
+		print("tour %6.1fs  %s" % [(Time.get_ticks_msec() - began) / 1000.0, JSON.stringify(step).left(150)])
+	return 0
+
+
+func _frames(n: int) -> void:
+	for i in n:
+		await main.get_tree().process_frame
+
+
+func _until(ready: Callable, seconds: float) -> bool:
+	var end := Time.get_ticks_msec() + int(seconds * 1000.0)
+	while not ready.call():
+		if Time.get_ticks_msec() > end:
+			return false
+		await main.get_tree().process_frame
+	return true
+
+
+func _planet_ready() -> bool:
+	return main.state.get("has_planet", false) and not main.state.get("busy", true) \
+		and int(main.state.get("planet_serial", -1)) == main.sim.planet_requested()
+
+
+# An order given now shows in a later snapshot.
+func _next_snapshot() -> void:
+	var before: int = main._version
+	await _until(func(): return main._version != before, 5.0)
+
+
+func _settled() -> bool:
+	var shaping: Dictionary = main.state.get("shaping", {})
+	if not main.state.get("locked", false) and (shaping.get("water_behind", false) or not shaping.get("water_ready", false)):
+		return false
+	return main.region_view.is_settled() and main.society_view._river_build_task < 0 and main.globe.marks_ready()
+
+
+func _do(s: Dictionary) -> bool:
+	if s.has("new"):
+		main.new_planet(s["new"])
+		return await _until(_planet_ready, 90.0)
+	elif s.has("load"):
+		main.sim.load_bytes(FileAccess.get_file_as_bytes(String(s["load"])))
+		main._forget_planet()
+		await _frames(2)
+		return await _until(_planet_ready, 90.0)
+	elif s.has("save"):
+		var bytes: PackedByteArray = main.sim.save_bytes()
+		var f := FileAccess.open(String(s["save"]), FileAccess.WRITE)
+		if f == null or bytes.is_empty():
+			return false
+		f.store_buffer(bytes)
+	elif s.has("view"):
+		var v: Array = s["view"]
+		main.rig.frame(dir_of(v), float(v[2]), deg_to_rad(float(v[4])) if v.size() > 4 else 0.0,
+			deg_to_rad(float(v[3])) if v.size() > 3 else NAN)
+	elif s.has("fly"):
+		var v: Array = s["fly"]
+		main.rig.fly_to(dir_of(v), float(v[2]), float(v[3]) if v.size() > 3 else -1.0)
+		if not s.has("clip"):
+			await _until(func(): return not main.rig.flying(), 30.0)
+	if s.has("shape"):
+		var order: Dictionary = s.duplicate()
+		order["at"] = dir_of(s["at"]) if s.has("at") else Vector3.UP
+		main.last_edit_ms = Time.get_ticks_msec()
+		if not main.sim.shape(String(s["shape"]), order):
+			return false
+		await _next_snapshot()
+		var no := String(main.state.get("shaping", {}).get("refusal", ""))
+		if no != "":
+			print("tour: refused: ", no)
+	elif s.has("path"):
+		var points := PackedVector3Array()
+		for p in s["points"]:
+			points.append(dir_of(p))
+		main.last_edit_ms = Time.get_ticks_msec()
+		if not main.sim.shape_path(int(s["path"]), points, float(s.get("half_km", 15.0)), float(s.get("amount_m", 400.0))):
+			return false
+		await _next_snapshot()
+		var no := String(main.state.get("shaping", {}).get("refusal", ""))
+		if no != "":
+			print("tour: refused: ", no)
+	elif s.has("stroke"):
+		main.sim.begin_stroke()
+		var points: Array = s["stroke"]
+		for i in points.size():
+			var a := dir_of(points[i])
+			var b := dir_of(points[mini(i + 1, points.size() - 1)])
+			var order: Dictionary = s.duplicate()
+			var gap: float = a.angle_to(b) * float(main.state["params"]["radius_km"])
+			var dabs := maxi(1, int(ceil(gap / (float(s.get("radius_km", 100.0)) * 0.35))))
+			for k in dabs:
+				order["at"] = a.slerp(b, float(k) / dabs)
+				main.sim.shape("sculpt", order)
+			main.last_edit_ms = Time.get_ticks_msec()
+			await _frames(2)
+		main.sim.end_stroke()
+		await _next_snapshot()
+	elif s.has("plates"):
+		main.sim.edit_plates(int(s["plates"]), dir_of(s["from"]), dir_of(s.get("to", s["from"])), float(s.get("rate", 50.0)))
+		await _next_snapshot()
+		if String(main.state.get("plate_refusal", "")) != "":
+			print("tour: refused: ", main.state["plate_refusal"])
+	elif s.has("throw"):
+		main.throw_impactor(dir_of(s["at"]), s["throw"])
+		if not s.has("clip"):
+			await _until(func(): return not main.event_view.comet_in_flight(), 10.0)
+			await _next_snapshot()
+	elif s.has("act"):
+		main.sim.act(int(s["act"]), dir_of(s["at"]))
+		await _next_snapshot()
+	elif s.has("moon"):
+		main.make_moon(dir_of(s["at"]), float(s["moon"][0]) * 0.0123, float(s["moon"][1]))
+	if s.has("params"):
+		main.set_params(s["params"])
+		await _next_snapshot()
+	if s.has("speed"):
+		main.set_speed(int(s["speed"]))
+	if s.has("pause"):
+		main.set_paused(bool(s["pause"]))
+	if s.has("undo"):
+		for i in int(s["undo"]):
+			main.sim.undo()
+		await _next_snapshot()
+	if s.has("redo"):
+		for i in int(s["redo"]):
+			main.sim.redo()
+		await _next_snapshot()
+	if s.has("run_years"):
+		var until := float(main.state["time_years"]) + float(s["run_years"])
+		# At the speed that takes a few seconds, unless the step says which.
+		if not s.has("speed"):
+			var speeds: PackedFloat64Array = SimCore.speed_values()
+			var best := 0
+			for i in speeds.size():
+				if speeds[i] <= float(s["run_years"]) / float(s.get("seconds", 5.0)) * 1.5:
+					best = i
+			main.set_speed(best)
+		main.set_paused(false)
+		var ok := await _until(func(): return float(main.state["time_years"]) >= until, float(s.get("limit", 120.0)))
+		main.set_paused(true)
+		await _next_snapshot()
+		if not ok:
+			print("tour: ran out of time at ", main.state["time_years"])
+	if s.has("commit"):
+		main.sim.commit()
+		if not await _until(func(): return main.state.get("locked", false), 60.0):
+			return false
+		await _until(func(): return main.film.playing, 10.0)
+		main.film.skip()
+		main.film._meet_button.pressed.emit()
+		await _until(func(): return main.name_dialog.is_open, 5.0)
+		main.name_dialog._edit.text = "Tourfolk"
+		main.name_dialog._confirm()
+		await main.get_tree().create_timer(0.4).timeout
+		main.name_dialog._pick_mode(NameDialog.SANDBOX)
+		main.name_dialog._confirm()
+		await _until(func(): return int(main.state["society"].get("mode", 0)) == NameDialog.SANDBOX, 5.0)
+	if s.has("overlay"):
+		main.set_overlay(int(s["overlay"]))
+	if s.has("clean"):
+		main.ui.visible = not bool(s["clean"])
+	if s.has("section"):
+		main.ui._show_section(int(s["section"]))
+	if s.has("sun"):
+		if s["sun"] == null:
+			main.sun_hold = Vector3.ZERO
+		else:
+			var f := RegionView.frame_at(main.rig.target)
+			var a := deg_to_rad(float(s["sun"]))
+			var up := deg_to_rad(float(s.get("sun_up", 35.0)))
+			main.sun_hold = ((f[0] as Vector3) * sin(up) + ((f[1] as Vector3) * 0.5 - (f[2] as Vector3)).normalized() * cos(up)).normalized() \
+				if s.get("near", false) else (main.rig.target.rotated(Vector3.UP, -a) + Vector3.UP * 0.3).normalized()
+	if s.has("hide"):
+		var part: Node = main.world_root.find_child(String(s["hide"]), true, false)
+		if part:
+			part.visible = false
+		else:
+			print("tour: nothing named ", s["hide"])
+	if s.has("tool"):
+		main.hand.take(String(s["tool"]))
+	if s.has("set"):
+		for k in s["set"]:
+			main.hand.set_value(k, float(s["set"][k]))
+	if s.has("point"):
+		main.set_tool_target(dir_of(s["point"]) if s["point"] != null else Vector3.ZERO)
+	if s.has("draw"):
+		await _draw_with_mouse(s)
+	if s.has("key"):
+		main.do_action(String(s["key"]))
+		await _next_snapshot()
+	if s.has("wait"):
+		await main.get_tree().create_timer(float(s["wait"])).timeout
+	if s.has("settle"):
+		await _frames(8)
+		if not await _until(_settled, 20.0):
+			var rv: RegionView = main.region_view
+			print("tour: still catching up: behind %s, in flight %d, completed %d, waiting %s, refresh %d, builds %d, river task %d" % [
+				main.state.get("shaping", {}).get("water_behind"), rv._in_flight.size(), rv._completed.size(), rv._waiting,
+				rv._refresh.size(), rv.tile_builds, main.society_view._river_build_task])
+		await _frames(int(s.get("frames", 20)))
+	if s.has("probe"):
+		_probe(s["probe"])
+	if s.has("map"):
+		_map()
+	if s.has("note"):
+		_note(s)
+	if s.has("shot"):
+		await _frames(3)
+		await RenderingServer.frame_post_draw
+		main.get_viewport().get_texture().get_image().save_png("%s/%s.png" % [out, s["shot"]])
+	if s.has("film"):
+		_filming = String(s["film"])
+		if _filming != "":
+			_clip(_filming, 600.0, float(s.get("fps", 12.0)))
+	if s.has("clip"):
+		await _clip(String(s["clip"]), float(s.get("seconds", 5.0)), float(s.get("fps", 12.0)))
+	return true
+
+
+# A drag as the player makes it: press, move, release, through the game's own input.
+func _draw_with_mouse(s: Dictionary) -> void:
+	var way: Array = s["draw"]
+	var button := MOUSE_BUTTON_RIGHT if s.get("right", false) else MOUSE_BUTTON_LEFT
+	var steps := maxi(1, int(float(s.get("seconds", 0.6)) * 30.0))
+	var at := func(t: float) -> Vector3:
+		var x := t * (way.size() - 1)
+		var i := mini(int(x), maxi(way.size() - 2, 0))
+		return dir_of(way[i]) if way.size() == 1 else dir_of(way[i]).slerp(dir_of(way[i + 1]), x - i)
+	var from: Vector3 = at.call(0.0)
+	main.set_tool_target(from)
+	_mouse_button(button, true, from)
+	for k in range(1, steps + 1):
+		var p: Vector3 = at.call(float(k) / steps)
+		main.set_tool_target(p)
+		var mm := InputEventMouseMotion.new()
+		mm.position = main.rig.screen_point(main.rig.surface_at(p))
+		main._unhandled_input(mm)
+		if s.has("shot_at") and k == int(steps * float(s["shot_at"])):
+			await RenderingServer.frame_post_draw
+			main.get_viewport().get_texture().get_image().save_png("%s/%s.png" % [out, s.get("shot_name", "draw")])
+		await main.get_tree().process_frame
+		await main.get_tree().create_timer(0.02).timeout
+	_mouse_button(button, false, at.call(1.0))
+	await _next_snapshot()
+	var no := String(main.state.get("shaping", {}).get("refusal", ""))
+	if no != "":
+		print("tour: refused: ", no)
+
+
+func _mouse_button(button: MouseButton, pressed: bool, at: Vector3) -> void:
+	var e := InputEventMouseButton.new()
+	e.button_index = button
+	e.pressed = pressed
+	e.position = main.rig.screen_point(main.rig.surface_at(at))
+	main._unhandled_input(e)
+
+
+func _clip(name: String, seconds: float, fps: float) -> void:
+	DirAccess.make_dir_recursive_absolute("%s/%s" % [out, name])
+	var began := Time.get_ticks_msec()
+	var n := 0
+	while Time.get_ticks_msec() - began < seconds * 1000.0 and (seconds < 600.0 or _filming == name):
+		await RenderingServer.frame_post_draw
+		if Time.get_ticks_msec() - began >= n * 1000.0 / fps:
+			var img := main.get_viewport().get_texture().get_image()
+			var path := "%s/%s/%04d.jpg" % [out, name, n]
+			WorkerThreadPool.add_task(func():
+				img.resize(1280, roundi(1280.0 * img.get_height() / img.get_width()), Image.INTERPOLATE_BILINEAR)
+				img.save_jpg(path, 0.92))
+			n += 1
+		await main.get_tree().process_frame
+
+
+func _probe(at: Array) -> void:
+	var size: Vector2 = main.get_viewport().get_visible_rect().size
+	var d: Vector3 = main.pick(Vector2(at[0], at[1]) * size)
+	if d == Vector3.ZERO:
+		print("note probe: nothing there")
+		return
+	print("note probe %.2f %.2f: %.2f N %.2f E ground %.0f m " % [at[0], at[1], rad_to_deg(asin(d.y)), rad_to_deg(atan2(-d.z, d.x)),
+		main.sim.ground_height_m(d)], main.sim.cell_info(main.sim.cell_at(d)), main.sim.water_at(d))
+
+
+func _map() -> void:
+	var head := "      "
+	for lo in range(-180, 180, 20):
+		head += "%-5d" % lo
+	print(head)
+	for la in range(85, -90, -5):
+		var dirs := PackedVector3Array()
+		for lo in range(-180, 180, 4):
+			dirs.append(dir_of([la, lo]))
+		var row := "%4d  " % la
+		for h in main.sim.map_samples(dirs).get("height_m", PackedFloat32Array()):
+			row += "~" if h < -3000.0 else ("-" if h < 0.0 else ("." if h < 300.0 else ("o" if h < 1000.0 else ("O" if h < 2500.0 else "A"))))
+		print(row)
+
+
+func _note(s: Dictionary) -> void:
+	var st: Dictionary = main.state
+	var line := "note %s | years %.0f T %.2f C sea %.0f m" % [s["note"], st["time_years"],
+		st.get("climate", {}).get("annual_mean_temperature_c", 0.0), st["params"]["ocean_level_m"]]
+	var sh: Dictionary = st.get("shaping", {})
+	line += " | rivers %s lakes %s volcanoes %s/%s scars %s dust %.2f | undo '%s'" % [sh.get("rivers", "-"), sh.get("lakes", "-"),
+		sh.get("volcanoes_active", 0), sh.get("volcanoes", 0), sh.get("scars", 0), sh.get("dust_wm2", 0.0), sh.get("undo", {}).get("text", "")]
+	if s.has("read"):
+		var at := dir_of(s["read"])
+		var c: Dictionary = main.sim.cell_info(main.sim.cell_at(at))
+		line += " | ground %.1f m cell %.1f T %.2f rain %.0f %s" % [main.sim.ground_height_m(at), c.get("elevation_m", 0.0),
+			c.get("annual_temperature_c", 0.0), c.get("annual_precipitation_mm", 0.0), c.get("biome_name", "")]
+		var w: Dictionary = main.sim.water_at(at)
+		w.erase("way")
+		line += " water " + JSON.stringify(w)
+		if main.locked():
+			line += " | people at %s | ground %s" % [main.state["species"]["direction"], JSON.stringify(main.sim.ground_at(at))]
+	print(line)

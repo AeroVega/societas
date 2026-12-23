@@ -2927,7 +2927,7 @@ Dictionary SimCore::build_map_glyphs(int level, const Vector3 &center, double rh
                 const core::Vec3 cv = core::normalize(to_core(dir));
                 const int cid = s.grid->cell_at(cv);
                 if (cid < 0 || cid >= n_cells) continue;
-                const float h = static_cast<float>(core::region_height_m(*s.grid, s.elevation, s.config.seed, R, cv, 1.0) - sea);
+                const float h = static_cast<float>(core::region_height_m(*s.grid, s.elevation, s.config.seed, R, cv, 1.0, s.fine.get()) - sea);
                 const uint32_t hh = glyph_hash(level, i, 7);
                 const float r1 = static_cast<float>(hh & 0xFFFFu) / 65535.0f;
                 const float r2 = static_cast<float>((hh >> 16) & 0xFFFFu) / 65535.0f;

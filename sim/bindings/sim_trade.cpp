@@ -452,7 +452,7 @@ core::DrawnLand drawn_land(const core::Snapshot &s, const RiverMaskMirror *river
     return core::DrawnLand(*s.grid, s.elevation, s.config.seed, s.params.radius_km, s.params.ocean_level_m,
                            rivers ? channel_query(std::shared_ptr<const RiverMaskMirror>(std::shared_ptr<const RiverMaskMirror>(), rivers))
                                   : core::ChannelQuery{},
-                           s.lake_water.get());
+                           s.lake_water.get(), s.fine.get());
 }
 
 bool RiverMaskMirror::covers_footprint_dir(const Vector3 *corners, int count, float margin) const {
@@ -962,6 +962,7 @@ Dictionary SimCore::build_river_geometry(int64_t serial, double planet_km, const
             std::lock_guard<std::mutex> lock(spatial_mu_);
             river_sphere_ = sphere;
             river_mask_ = std::make_shared<RiverMaskMirror>();
+            note_river_change(*river_mask_);
         }
         out["gpu"] = prepare_river_gpu_window_from(*sphere, cam_target, planet_km, window_km);
         out["reach_count"] = 0;
@@ -1012,11 +1013,15 @@ Dictionary SimCore::build_river_geometry(int64_t serial, double planet_km, const
     const double R = s.params.radius_km;
     const double sea = s.params.ocean_level_m;
     const core::LakeWater *lakes = s.lake_water && !s.lake_water->empty() ? s.lake_water.get() : nullptr;
+    // A cell's height with what was shaped below its size.
+    auto ground_m = [&](int32_t c) {
+        return s.elevation[static_cast<size_t>(c)] + (s.fine ? s.fine->height_m(s.grid->center(c)) : 0.0);
+    };
     std::vector<float> node_m(static_cast<size_t>(n_cells), 0.0f);
     std::vector<int32_t> waiting(static_cast<size_t>(n_cells), 0);
     for (const ReachSpec &rs : reaches) {
         for (const int32_t c : {rs.cell, rs.to}) {
-            const double own = core::lake_cell(lakes, c) ? lakes->level_m[static_cast<size_t>(c)] : s.elevation[static_cast<size_t>(c)];
+            const double own = core::lake_cell(lakes, c) ? lakes->level_m[static_cast<size_t>(c)] : ground_m(c);
             node_m[static_cast<size_t>(c)] = static_cast<float>(std::max(0.0, own - sea));
         }
         ++waiting[static_cast<size_t>(rs.to)];
@@ -1033,7 +1038,7 @@ Dictionary SimCore::build_river_geometry(int64_t serial, double planet_km, const
         float &to = node_m[static_cast<size_t>(rs.to)];
         if (!core::lake_cell(lakes, rs.to) && to > from) {
             // Out of a hollow too deep to cut a way from, the water goes underground and comes up beyond.
-            const float own = static_cast<float>(s.elevation[static_cast<size_t>(rs.to)] - sea);
+            const float own = static_cast<float>(ground_m(rs.to) - sea);
             if (own - from > kDeepestGorgeM) sunk[static_cast<size_t>(order[k])] = 1;
             else to = from;
         }
@@ -1542,6 +1547,7 @@ Dictionary SimCore::build_river_geometry(int64_t serial, double planet_km, const
     {
         std::lock_guard<std::mutex> lock(spatial_mu_);
         river_sphere_ = sphere;
+        note_river_change(*next_mask);
         river_mask_ = std::move(next_mask);
     }
 
@@ -2325,7 +2331,7 @@ Dictionary SimCore::prepare_trade_view(double now_years, double shown_closed_yea
         for (float u : {-0.15f, -0.065f, 0.065f, 0.15f}) {
             const Vector3 d = (mid + side * u).normalized();
             const double h = core::in_lake(s.lake_water.get(), *s.grid, to_core(d))
-                ? so.sea_level_m - 5.0 : core::globe_height_m(*s.grid, s.elevation, to_core(d));
+                ? so.sea_level_m - 5.0 : core::globe_height_m(*s.grid, s.elevation, to_core(d), s.fine.get());
             const double cost = (sea ? 0.05 * h : std::abs(h - level)) + std::abs(u - bias) * 45
                               + (drawn.wet(to_core(d)) != sea ? 10000 : 0);
             if (cost < best) {
@@ -3271,7 +3277,7 @@ PackedInt32Array SimCore::step_trade_traffic(
                                 break;
                             }
                         } else {
-                            hv = std::max(core::globe_height_m(*s.grid, s.elevation, fd), sea_m);
+                            hv = std::max(core::globe_height_m(*s.grid, s.elevation, fd, s.fine.get()), sea_m);
                         }
                         if (1.0 + h_scale * hv > water_r + 0.0000002) {
                             below = false;

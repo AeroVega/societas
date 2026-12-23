@@ -33,10 +33,9 @@ var _autosave: Timer
 var _saves_seen := 0
 var _dev_sent = null  # the developer-mode value last sent to the core, until a snapshot shows it
 
-# Connie's brush mode (sprint 4): left click applies the brush, right click
-# its opposite (raise and lower, smooth and roughen), middle-drag moves the
-# camera, Shift-scroll sizes the brush and Ctrl-scroll sets its strength.
-enum { SCULPT = 0, SMOOTH = 1, ROUGHEN = 2, DRAG = 3 }
+# The tools that shape the planet before the age of life, and the one in use.
+var hand: WorldHand
+var craft := {}   # SimCore.get_craft: the volcanoes, craters, riches and story (fetched as they change)
 # Light and grade: far (orbit, overlays) as it was, near (the close land) warmer and richer.
 const SUN_COLOUR_FAR := Color(1.0, 0.965, 0.91)
 const SUN_COLOUR_NEAR := Color(1.0, 0.905, 0.76)
@@ -44,26 +43,9 @@ const AMBIENT_FAR := Color(0.11, 0.17, 0.30)
 const AMBIENT_NEAR := Color(0.12, 0.20, 0.36)
 const AMBIENT_AIR := Color(0.50, 0.56, 0.62)
 const SPACE := Color(0.008, 0.012, 0.024)
-const CORE_RAISE := 0
-const CORE_LOWER := 1
-const CORE_SMOOTH := 2
-const CORE_ROUGHEN := 4
-var brush_kind := -1  # -1 none, else SCULPT, SMOOTH, ROUGHEN or DRAG
-var act_kind := 0     # 0 none, 1 icy comet, 2 volcanic age, 3 the moon's strike, PLATE_ACT + a plate edit: armed
-const ACT_RADIUS_KM := {1: 140.0, 2: 700.0, 3: 1200.0, 4: 60.0, 5: 60.0, 6: 60.0, 7: 60.0, 8: 60.0, 9: 60.0}
-# Restless Ground: the plate tools are acts that can be undone. Push, split,
-# range and rift take a drag (from where, toward where); weld and plume take a click.
-const PLATE_ACT := 4  # + 0 push, 1 split, 2 weld, 3 plume, 4 range, 5 rift (SimCore.edit_plates)
-const PLATE_PUSH := 0
-const PLATE_SPLIT := 1
-const PLATE_RANGE := 4
-const PLATE_RIFT := 5
-# Global acts use ActKind ids, separate from the armed pointer tools.
+# One pulse over the whole planet (sim/fate.h, ActKind).
 const ERODE := 4
 const DRIFT := 5
-const WEATHERING := 6
-const OUTGAS := 7
-var plate_rate_mm := 50.0
 const PLATE_MAP_SIZE := Vector2i(1024, 512)
 var plate_info := {}           # SimCore.plate_info, fetched when the plates change
 var _plate_serial := -1
@@ -96,23 +78,14 @@ var ledger_panel: LedgerPanel
 var outliner: Outliner
 var news_feed: NewsFeed
 var _plate_refusal := ""
-var _plate_from := Vector3.ZERO  # where a push or a split began
-var moon_mass := 0.0123      # the moon the player is designing (planet masses)
-var moon_distance := 60.0    # and its distance (planet radii)
 var moon_view: Node3D
 var event_view: Node3D
+var flow_view: Node3D
 var _moon_known := -1        # -1 until a planet's first snapshot; then 0 or 1
 var _moon_strike := Vector3.RIGHT
-const FATE_LOST := 4
 var _fate_seen := -1  # the fate stage last seen for this planet; -1 until its first snapshot
 var _safe_ms := -100000  # when the last safe point was saved before a big change
 var _safe_ours := false  # the safe point on disk was saved from this planet (not one played before)
-var brush_radius_km := 400.0
-var brush_strength := {SCULPT: 0.25, SMOOTH: 0.5, ROUGHEN: 0.35, DRAG: 0.0}  # 0 to 1 per brush
-const SCULPT_M := 1000.0   # metres per stroke at full strength
-const ROUGHEN_M := 700.0   # metres of relief per stroke at full strength
-var _drag_last := Vector3.ZERO  # the drag brush's last place on the globe
-const DRAG_MAX_KM := 2500.0     # the drag brush's largest reach: each stroke resamples every cell under it
 var selected_cell := -1
 
 var _version := -1
@@ -121,16 +94,14 @@ var _left_down := false
 # Sprint 11 (playtest): a left press that a tool or an act took is the tool's:
 # dragging on with it never moves the camera.
 var _left_tool := false
-var _stroke_open := false
-var _stroke_opposite := false  # the stroke in progress is the right button's: the brush's opposite
 var _right_down := false
+var _hand_right := false  # the gesture under way is the right button's
 var _middle_down := false
 var _drag_moved := 0.0
 var _right_moved := 0.0  # how far the right button has dragged: a right-click without a drag cancels
-var brush_flipped := false  # X: the brush's buttons swapped (Sculpt lowers with the left button)
 var _selected_dir := Vector3.ZERO  # the place last clicked (Home turns back to it before the age of life)
-var _last_brush_ms := 0
 var _sun_base := Vector3.RIGHT
+var _work_light := 0.0     # 1: the shown sun lights the work of the hand
 var _sun_time := 0.0
 var _sun_rate := 0.0  # radians per simulated year, about the spin axis
 var _sun_lon := 0.0        # the sun's longitude in the planet's frame, as shown
@@ -244,6 +215,7 @@ func _ready() -> void:
 	moon_view = load("res://scripts/moon_view.gd").new()
 	moon_view.name = "MoonView"
 	world_root.add_child(moon_view)
+	moon_view.globe = globe
 	sky_life = SkyLife.new()
 	sky_life.setup(self)
 	world_root.add_child(sky_life)
@@ -254,6 +226,10 @@ func _ready() -> void:
 	event_view.name = "EventView"
 	world_root.add_child(event_view)
 	event_view.setup(self)
+	flow_view = load("res://scripts/flow_view.gd").new()
+	flow_view.name = "FlowView"
+	world_root.add_child(flow_view)
+	flow_view.setup(self)
 	await step()
 	region_view = RegionView.new()
 	region_view.name = "RegionView"
@@ -285,6 +261,7 @@ func _ready() -> void:
 	ui_layer.name = "UI"
 	ui_layer.visible = not Game.forming()
 	add_child(ui_layer)
+	hand = WorldHand.new(self)
 	await step()
 	ui = load("res://scripts/ui/hud.gd").new()
 	ui.name = "Hud"
@@ -470,7 +447,7 @@ func step() -> void:
 
 # The planet asked for is made, drawn and read by the interface.
 func planet_shown() -> bool:
-	return _built and not _ui_pending and state.get("has_planet", false) and not state.get("busy", false) \
+	return _built and globe.marks_ready() and not _ui_pending and state.get("has_planet", false) and not state.get("busy", false) \
 		and int(state.get("planet_serial", 0)) == _planet_wanted and _version > _planet_gate_version
 
 
@@ -505,6 +482,8 @@ func new_planet(config: Dictionary) -> void:
 
 # Snapshots up to the current version still show the old planet.
 func _forget_planet() -> void:
+	DirAccess.make_dir_recursive_absolute(ProjectSettings.globalize_path(Game.save_dir))
+	sim.keep_safe_point(Game.slot_absolute_path(Game.SAFE_SLOT), "Last safe point")
 	_safe_ms = -100000
 	_moon_known = -1
 	_fate_seen = -1
@@ -514,7 +493,8 @@ func _forget_planet() -> void:
 	# (a publish of the planet before can land after the version above).
 	_planet_wanted = sim.planet_requested()
 	if event_view:
-		event_view.cancel_comet()  # a comet in flight belongs to the planet before
+		event_view.cancel_comet()  # a body in flight belongs to the planet before
+		moon_view.cancel()
 	if globe:
 		globe.set_life_marker(Vector3.UP, 0.0, 1.0)
 		globe.set_region(Vector3.UP, 0.0, false, 0.0)
@@ -615,9 +595,9 @@ func toggle_pause() -> void:
 	set_paused(not state.get("paused", false))
 
 
-# The planet's fate: the first warning sign of a runaway saves a last safe
-# point, so there is always somewhere to go back to; the alarm and the point
-# of no return pause the game and say so.
+# The planet's fate: at the first warning sign of a runaway the core saves a
+# last safe point (SimRunner.keep_safe_point), so there is always somewhere to
+# go back to; the alarm and the point of no return pause the game and say so.
 func _sync_fate() -> void:
 	var f: Dictionary = state.get("fate", {})
 	var stage: int = f.get("stage", 0)
@@ -625,8 +605,6 @@ func _sync_fate() -> void:
 		_fate_seen = stage  # a new or loaded planet: what it already shows is no news
 		return
 	if stage > _fate_seen:
-		if _fate_seen == 0 and stage < FATE_LOST:
-			_save_safe_point()
 		if stage >= 3:
 			set_paused(true)
 		if ui:
@@ -643,10 +621,26 @@ func _sync_moon() -> void:
 	var was := _moon_known
 	_moon_known = 1 if has else 0
 	if was == 0 and has:
-		var d: Dictionary = sim.design_moon(f["moon_mass"], f["moon_distance"])
-		moon_view.play_impact(_moon_strike, d.get("angle_deg", 45.0), d.get("impactor_mass", 0.1))
-		# From above the orbit and far enough out to watch the ring gather into a moon.
-		rig.focus_on((_moon_strike.rotated(Vector3.UP, 0.6) + Vector3.UP * 1.4).normalized(), 5.8)
+		if not moon_view.playing():  # made by a script: the collision still shows
+			moon_view.play_impact(_moon_strike, f["moon_mass"], f["moon_distance"], sim.design_moon(f["moon_mass"], f["moon_distance"]))
+			_watch_moon()
+
+
+# From above the orbit and far enough out to watch the disc gather into a moon, with the day
+# side in sight.
+func _watch_moon() -> void:
+	var from := _moon_strike.rotated(Vector3.UP, 0.6) + Vector3.UP * 0.9 + globe.sun_dir_shown * 1.1
+	rig.focus_on(from.normalized() if from.length() > 0.3 else _moon_strike, 4.6)
+
+
+# The giant impact: the small planet comes in, and the act reaches the
+# simulation as it touches.
+func make_moon(where: Vector3, mass: float, distance: float) -> void:
+	_moon_strike = where
+	moon_view.strike(where, mass, distance, sim.design_moon(mass, distance), func():
+		sim.moon_impact(where, mass, distance)
+		last_edit_ms = Time.get_ticks_msec())
+	_watch_moon()
 
 
 func _save_safe_point() -> void:
@@ -670,7 +664,7 @@ func _guard_safe_point() -> void:
 
 
 func has_safe_point() -> bool:
-	return _safe_ours and FileAccess.file_exists(Game.slot_path(Game.SAFE_SLOT))
+	return (_safe_ours or bool(state.get("safe_point", false))) and FileAccess.file_exists(Game.slot_path(Game.SAFE_SLOT))
 
 
 # Back to the moment the first warning sign appeared, paused, so the player
@@ -680,8 +674,7 @@ func revert_to_safe_point() -> void:
 		if ui:
 			ui.flash("No safe point yet")
 		return
-	load_slot(Game.SAFE_SLOT)
-	set_paused(true)
+	load_slot(Game.SAFE_SLOT, true)
 	if ui:
 		ui.flash("Back at the last safe point, paused")
 
@@ -698,9 +691,8 @@ func locked() -> bool:
 func begin_age_of_life() -> void:
 	if locked() or not state.get("has_planet", false) or state.get("busy", false):
 		return
-	_end_stroke()
-	set_brush(-1)
-	set_act(0)
+	hand.abort()
+	hand.take("")
 	DirAccess.make_dir_recursive_absolute(ProjectSettings.globalize_path(Game.save_dir))
 	sim.save_to_file(Game.slot_absolute_path(Game.BEFORE_LIFE_SLOT), "Before the age of life", Game.now_text(), "")
 	_sync_attention()
@@ -725,8 +717,7 @@ func return_to_worldbuilding() -> void:
 		if ui:
 			ui.flash("No \"Before the age of life\" save yet")
 		return
-	load_slot(Game.BEFORE_LIFE_SLOT)
-	set_paused(true)
+	load_slot(Game.BEFORE_LIFE_SLOT, true)
 	if ui:
 		ui.flash("Before the age of life, paused")
 
@@ -1364,75 +1355,23 @@ func pick(screen_pos: Vector2) -> Vector3:
 	return rig.pick(screen_pos)
 
 
-func set_act(kind: int) -> void:
-	_end_stroke()
-	_plate_from = Vector3.ZERO
-	if ui:
-		ui.queue_redraw()
-	act_kind = kind
-	if kind >= PLATE_ACT and globe.overlay != Globe.PLATES:
-		set_overlay(Globe.PLATES)
-	if kind > 0 and brush_kind >= 0:
-		brush_kind = -1
-		if ui:
-			ui.on_brush_changed()
-	if ui:
-		ui.on_act_changed()
-
-
 func geological_pulse(kind: int) -> void:
 	if locked() or state.get("busy", true):
 		return
-	set_act(0)
-	set_brush(-1)
+	hand.abort()
 	_guard_safe_point()
 	sim.act(kind, Vector3.UP)
 	last_edit_ms = Time.get_ticks_msec()
 
 
-func _do_act(screen_pos: Vector2) -> void:
-	var dir := rig.pick(screen_pos)
-	if dir == Vector3.ZERO:
-		return
-	if act_kind >= PLATE_ACT:
-		var edit := act_kind - PLATE_ACT
-		if edit in [PLATE_PUSH, PLATE_SPLIT, PLATE_RANGE, PLATE_RIFT]:
-			_plate_from = dir  # the edit goes when the button comes up
-		else:
-			sim.edit_plates(edit, dir, dir, plate_rate_mm)
-			last_edit_ms = Time.get_ticks_msec()
-		return
-	_guard_safe_point()
-	if act_kind == 3:
-		_moon_strike = dir
-		sim.moon_impact(dir, moon_mass, moon_distance)
-	elif act_kind == 1:
-		# The comet comes in first; the act reaches the simulation as it lands.
-		event_view.launch_comet(dir, func():
-			sim.act(1, dir)
-			last_edit_ms = Time.get_ticks_msec())
-	else:
-		sim.act(act_kind, dir)
-	last_edit_ms = Time.get_ticks_msec()
-	set_act(0)
-
-
-# A push, split, range or rift ends where the button comes up. The plate tools stay
-# armed: plates are shaped in several moves, and each one can be undone.
-func _finish_plate(screen_pos: Vector2) -> void:
-	var from := _plate_from
-	_plate_from = Vector3.ZERO
-	if ui:
-		ui.queue_redraw()
-	var to := rig.pick(screen_pos)
-	if from == Vector3.ZERO or to == Vector3.ZERO or act_kind < PLATE_ACT:
-		return
-	if from.angle_to(to) < 0.01:
-		if ui:
-			ui.flash("Drag across the globe: %s" % ("from a plate toward where it should go" if act_kind - PLATE_ACT == PLATE_PUSH else "along the line the plate should break"))
-		return
-	sim.edit_plates(act_kind - PLATE_ACT, from, to, plate_rate_mm)
-	last_edit_ms = Time.get_ticks_msec()
+# A body thrown at the planet (SimCore.shape, "impact"): it comes in first,
+# and the act reaches the simulation as it lands.
+func throw_impactor(where: Vector3, order: Dictionary) -> void:
+	var o := order.duplicate()
+	o["at"] = where
+	event_view.launch_impact(where, o, sim.plan_impact(o), func():
+		sim.shape("impact", o)
+		last_edit_ms = Time.get_ticks_msec())
 
 
 # The knowledge layer's picture, while it is showing: fetched again when a place
@@ -1648,7 +1587,7 @@ func set_overlay(index: int) -> void:
 	if ui:
 		if index == Globe.HARDSHIPS and not locked():
 			if not ui.shell.showing() == "build":
-				ui._show_section(0)
+				ui.toolbox.show_page("hardships")
 			ui.hardships.open_layer()
 		ui.on_overlay_changed(index)
 
@@ -1663,7 +1602,8 @@ func save_to_slot(name: String) -> void:
 		ui.flash("Saving \"%s\"..." % name)
 
 
-func load_slot(slot: String) -> void:
+# `paused`: time stands still in it from the first, whatever speed it was saved at.
+func load_slot(slot: String, paused := false) -> void:
 	var path := Game.slot_path(slot)
 	if not FileAccess.file_exists(path):
 		if ui:
@@ -1672,6 +1612,8 @@ func load_slot(slot: String) -> void:
 	var bytes := FileAccess.get_file_as_bytes(path)
 	_safe_ours = slot == Game.SAFE_SLOT  # going back to the safe point keeps it; any other planet doesn't
 	sim.load_bytes(bytes)
+	if paused:
+		sim.set_paused(true)  # right behind the load: whatever else is asked for may wait for ticks
 	sim.set_attention(int(Game.settings.attention))
 	var info: Dictionary = SimCore.read_save_info(bytes.slice(0, 8192))
 	slot_name = String(info.get("name", slot)) if not slot.begins_with(Game.AUTOSAVE_SLOT) else ""
@@ -1867,6 +1809,8 @@ func _process(_delta: float) -> void:
 				_sync_fate()
 				_sync_moon()
 				_sync_era()
+				if not locked():
+					region_view.sync_planet(state)
 		t = _prof("sync_era", t)
 		_sync_developer_mode()
 		_sync_earth_units()
@@ -1893,6 +1837,7 @@ func _process(_delta: float) -> void:
 	_poll_camera(_delta)
 	_update_sun()
 	_update_cursor()
+	hand.hold()
 	_prof("per_frame", t2)
 
 
@@ -1993,6 +1938,15 @@ func _update_sun() -> void:
 		# Low over the land, a held late-morning light, coming in with the camera.
 		var held := sun.lerp(land_sun.normalized(), smoothstep(0.0, 1.0, land_sun_amount))
 		sun = held.normalized() if held.length() > 1e-3 else land_sun.normalized()
+	# A light to work by: with a tool in the hand the shown sun comes round to the
+	# upper left of the view, so the ground under the pointer can be read at any
+	# hour. The simulated sun is untouched, and the shown one goes back after.
+	_work_light = move_toward(_work_light, 1.0 if hand.tool != "" else 0.0, delta / (0.01 if Game.settings.reduce_motion else 0.8))
+	if _work_light > 0.0 and sun_hold == Vector3.ZERO:
+		var b := rig.camera.global_transform.basis
+		var bench := (rig.target * 0.8 - b.x * 0.62 + b.y * 0.38).normalized()
+		var t := smoothstep(0.0, 1.0, _work_light)
+		sun = sun.slerp(bench, t) if sun.dot(bench) > -0.98 else bench
 	var day_night := 1.0
 	if ui and not ui.day_night_enabled:
 		day_night = 0.0
@@ -2002,6 +1956,7 @@ func _update_sun() -> void:
 	moon_view.sun_dir = sun
 	moon_view.advance(delta, not paused, Game.settings.reduce_motion)
 	event_view.advance(delta, flow_time, sun, day_night, Game.settings.reduce_motion)
+	flow_view.advance(delta, flow_time, Game.settings.reduce_motion)
 	if society_view:
 		society_view.set_lighting(sun, day_night, not Game.settings.reduce_motion)
 	# Seasons on the globe: the annual climate's ice range swept by the
@@ -2140,7 +2095,12 @@ func _sync_lighting_and_globals(sun: Vector3, day_night: float) -> void:
 
 
 func _update_cursor() -> void:
-	var ring_km := (minf(brush_radius_km, DRAG_MAX_KM) if brush_kind == DRAG else brush_radius_km) if brush_kind >= 0 else float(ACT_RADIUS_KM.get(act_kind, 0.0))
+	var ring_km := 0.0
+	hand.hover = Vector3.ZERO
+	if hand.tool != "":
+		hand.hover = _hover_override if _hover_override != Vector3.ZERO else (pick(get_viewport().get_mouse_position()) if _pointer_on_map() else Vector3.ZERO)
+	if hand.hover != Vector3.ZERO:
+		ring_km = hand.rings()[0][0]
 	if weather_tool >= 0:
 		if weather_tool == RIVER_TOOL:
 			ring_km = 20.0
@@ -2165,7 +2125,7 @@ func _update_cursor() -> void:
 		globe.set_cursor(Vector3.UP, 0.0, 0.0)
 		rain_hover = Vector3.ZERO
 		return
-	var dir := pick(get_viewport().get_mouse_position())
+	var dir := hand.hover if hand.tool != "" else pick(get_viewport().get_mouse_position())
 	if weather_target != Vector3.ZERO:
 		dir = weather_target
 	elif weather_tool >= 0 and _hover_override != Vector3.ZERO:
@@ -2191,7 +2151,13 @@ func _update_cursor() -> void:
 		width = 0.0006
 	globe.set_cursor(dir, ring_km / radius_km, width)
 	# The ring turns amber while a stroke presses against gravity's limit.
-	globe.set_cursor_limited(_stroke_open and state.get("stroke_limited", false))
+	globe.set_cursor_limited(hand.working() and state.get("stroke_limited", false))
+
+
+# The pointer is over the planet's view, not over a panel.
+func _pointer_on_map() -> bool:
+	var under := get_viewport().gui_get_hovered_control()
+	return under == null or under.mouse_filter == Control.MOUSE_FILTER_IGNORE
 
 
 # --- Input -------------------------------------------------------------------------
@@ -2199,21 +2165,15 @@ func _update_cursor() -> void:
 # Nothing held, armed or half-done carries over to another planet or save:
 # no tool, brush or act armed, no stroke open, no button held, no camera drag.
 func reset_interaction_state() -> void:
-	_stroke_open = false  # (the stroke belonged to the planet before: nothing to end on this one)
-	_stroke_opposite = false
 	_release_buttons()
-	brush_kind = -1
-	brush_flipped = false
-	act_kind = 0
-	_plate_from = Vector3.ZERO
+	if hand:
+		hand.reset()
 	_plate_serial = -1
 	if globe:
 		set_tool(-1)
 	else:
 		weather_tool = -1
 	if ui:
-		ui.on_brush_changed()
-		ui.on_act_changed()
 		ui.show_inspector(false)
 
 
@@ -2239,13 +2199,11 @@ func _after_release(button: int) -> void:
 	if button == MOUSE_BUTTON_LEFT and _left_down:
 		_left_down = false
 		_left_tool = false
-		if not _stroke_opposite:
-			_end_stroke()
+		_end_gesture(Vector3.ZERO)
 		_release_camera()
 	elif button == MOUSE_BUTTON_RIGHT and _right_down:
 		_right_down = false
-		if _stroke_opposite:
-			_end_stroke()
+		_end_gesture(Vector3.ZERO)
 		_release_camera()
 	elif button == MOUSE_BUTTON_MIDDLE and _middle_down:
 		_middle_down = false
@@ -2254,7 +2212,8 @@ func _after_release(button: int) -> void:
 
 func _notification(what: int) -> void:
 	if what == NOTIFICATION_APPLICATION_FOCUS_OUT or what == NOTIFICATION_WM_WINDOW_FOCUS_OUT:
-		_end_stroke()
+		if hand:  # not yet there while the scene is built behind the formation film
+			hand.abort()
 		_release_buttons()
 
 
@@ -2296,10 +2255,12 @@ func _unhandled_input(event: InputEvent) -> void:
 			if not mb.pressed and not _left_down:
 				return
 			_left_down = mb.pressed
+			if not mb.pressed and hand.working() and not _hand_right:
+				_end_gesture(pick(mb.position))
+				_left_tool = false
+				return
 			if not mb.pressed:
 				_left_tool = false
-				if _plate_from != Vector3.ZERO:
-					_finish_plate(mb.position)
 			if mb.pressed and weather_tool >= 0:
 				# Weather is held where it was clicked, to compare, and paid for in the workspace; Shift casts it at once.
 				if is_weather(weather_tool) and not mb.shift_pressed:
@@ -2309,38 +2270,31 @@ func _unhandled_input(event: InputEvent) -> void:
 				_drag_moved = 1e9
 				_left_tool = true
 				return
-			if mb.pressed and act_kind > 0:
-				_do_act(mb.position)
+			if mb.pressed and _begin_gesture(mb.position, false):
 				_drag_moved = 1e9  # the release doesn't also select a cell
 				_left_tool = true
 				return
 			if mb.pressed:
 				_drag_moved = 0.0
-				if brush_kind >= 0:
-					_begin_brush(mb.position, false)
-				else:
-					rig.dragging = true
-					if mb.double_click:
-						_focus_at(mb.position)
+				rig.dragging = true
+				if mb.double_click:
+					_focus_at(mb.position)
 			else:
-				if not _stroke_opposite:
-					_end_stroke()
 				_release_camera()
-				if brush_kind < 0 and _drag_moved < 4.0:
+				if _drag_moved < 4.0:
 					_select_at(mb.position)
 		elif mb.button_index == MOUSE_BUTTON_RIGHT:
 			_right_down = mb.pressed
-			# With a brush on, the right button applies its opposite; the
-			# drag brush has none, so it spins the globe as without a brush.
-			if mb.pressed and brush_kind >= 0 and brush_kind != DRAG and act_kind == 0:
+			# With a brush in the hand the right button does its opposite; the
+			# other tools leave it to the camera, and a click puts them down.
+			if mb.pressed and _begin_gesture(mb.position, true):
 				_right_moved = 1e9
-				_begin_brush(mb.position, true)
 			elif mb.pressed:
 				_right_moved = 0.0
 				rig.dragging = true
 			else:
-				if _stroke_opposite:
-					_end_stroke()
+				if _hand_right:
+					_end_gesture(pick(mb.position))
 				_release_camera()
 				if _right_moved < 4.0:
 					cancel(true)
@@ -2353,8 +2307,8 @@ func _unhandled_input(event: InputEvent) -> void:
 				_release_camera()
 	elif event is InputEventMouseMotion:
 		var mm := event as InputEventMouseMotion
-		if _stroke_open:
-			_apply_brush(mm.position, false)
+		if hand.working() and not _middle_down and not (_right_down and not _hand_right):
+			hand.drag(pick(mm.position))
 		elif _right_down or _middle_down:
 			# Right- or middle-drag turns the view and, close in, tilts it.
 			_right_moved += mm.relative.length()
@@ -2433,24 +2387,23 @@ func _held(id: String) -> float:
 	return 1.0 if Input.is_action_pressed(id, true) else 0.0
 
 
-func _end_stroke() -> void:
-	if _stroke_open:
-		sim.end_stroke()
-		_stroke_open = false
-	_stroke_opposite = false
+# A press the hand takes: true when the camera must not have it.
+func _begin_gesture(screen_pos: Vector2, right: bool) -> bool:
+	if not hand.press(pick(screen_pos), right):
+		return false
+	_hand_right = right
+	return true
 
 
-# One drag, button down to button up, is one undo step.
-func _begin_brush(screen_pos: Vector2, opposite: bool) -> void:
-	_end_stroke()
-	sim.begin_stroke()
-	_stroke_open = true
-	_stroke_opposite = opposite
-	_apply_brush(screen_pos, true)
+# One gesture, button down to button up, is one undo step.
+func _end_gesture(at: Vector3) -> void:
+	_hand_right = false
+	if hand.working():
+		hand.release(at)
 
 
 func _release_camera() -> void:
-	if not (_left_down and not _stroke_open) and not (_right_down and not _stroke_open) and not _middle_down:
+	if not (_left_down and not hand.working()) and not (_right_down and not hand.working()) and not _middle_down:
 		rig.dragging = false
 		rig.end_drag()
 
@@ -2460,10 +2413,10 @@ func _release_camera() -> void:
 func _wheel(mb: InputEventMouseButton) -> void:
 	var up := mb.button_index in [MOUSE_BUTTON_WHEEL_UP, MOUSE_BUTTON_WHEEL_LEFT]
 	var sideways := mb.button_index in [MOUSE_BUTTON_WHEEL_LEFT, MOUSE_BUTTON_WHEEL_RIGHT]
-	if brush_kind >= 0 and (mb.shift_pressed or sideways):
-		set_brush_radius(brush_radius_km * (1.12 if up else 1.0 / 1.12))
-	elif brush_kind >= 0 and mb.ctrl_pressed:
-		set_brush_strength(brush_strength[brush_kind] + (0.05 if up else -0.05))
+	if hand.tool != "" and (mb.shift_pressed or sideways):
+		hand.step(0, up)
+	elif hand.tool != "" and mb.ctrl_pressed:
+		hand.step(1, up)
 	elif weather_tool == SHAPE_TOOL and mb.ctrl_pressed:
 		shape_step_by(1 if up else -1)
 	elif weather_tool == SHAPE_TOOL and (mb.shift_pressed or sideways) and mode_rules().get("broad_land", false):
@@ -2474,52 +2427,37 @@ func _wheel(mb: InputEventMouseButton) -> void:
 
 
 func undo() -> void:
-	_end_stroke()
+	hand.abort()
 	sim.undo()
 	last_edit_ms = Time.get_ticks_msec()
 
 
 func redo() -> void:
-	_end_stroke()
+	hand.abort()
 	sim.redo()
 	last_edit_ms = Time.get_ticks_msec()
 
 
-# Standard Controls: the tool slots. The same slot holds the same kind of
-# power in both parts: 1 to 4 shape the ground (the brushes; the land and
-# water tools), 5 and 6 come from the sky (a comet and a volcanic age; rain
-# and clear skies), 7 to 10 reach deeper (the moon and the plates) or change
-# the climate. [kind, value]: a brush, an act or a Part 2 tool.
-const PART1_SLOTS := [["brush", SCULPT], ["brush", SMOOTH], ["brush", ROUGHEN], ["brush", DRAG],
-	["act", 1], ["act", 2], ["act", 3], ["act", PLATE_ACT + PLATE_PUSH], ["act", PLATE_ACT + PLATE_SPLIT],
-	["act", PLATE_ACT + 3]]
+# Standard Controls: the tool slots. In the age of life each holds one power.
+# Before it, the first ten pick from the page of the toolbox that is open, and
+# the second bank (Ctrl) opens its pages.
+const BUILD_TABS := ["Planet", "Land", "Water", "Climate", "Geology", "Riches", "Events"]
 const PART2_SLOTS := [SHAPE_TOOL, REVEAL_TOOL, EASE_TOOL, RIVER_TOOL, 0, 1, 6, 7, 8, -1,
 	# Powers That Grow: the second bank (Ctrl and a number): weather over years, then the land and life.
 	9, 10, 11, 12, SPRING_TOOL, PASS_TOOL, PLAGUE_TOOL, BLIGHT_TOOL, SPREAD_TOOL, -1]
 
 
-# The tool slot (0-based) that holds a Part 1 brush or act, or a Part 2 tool; -1 if none.
-static func slot_of_brush(kind: int) -> int:
-	return PART1_SLOTS.find(["brush", kind])
-
-
-static func slot_of_act(kind: int) -> int:
-	return PART1_SLOTS.find(["act", kind])
-
-
+# The tool slot (0-based) that holds a tool of the age of life; -1 if none.
 static func slot_of_tool(tool: int) -> int:
 	return PART2_SLOTS.find(tool) if tool >= 0 else -1
-
-
-const PART1_SLOT_NAMES := ["Sculpt", "Smooth", "Roughen", "Drag", "Icy comet", "Volcanic age",
-	"Moon-forming impact", "Plate push", "Plate split", "Plume",
-	"(empty)", "(empty)", "(empty)", "(empty)", "(empty)", "(empty)", "(empty)", "(empty)", "(empty)", "(empty)"]
 
 
 # What a slot holds, before the age of life or after it.
 static func tool_slot_name(slot: int, part2: bool) -> String:
 	if not part2:
-		return PART1_SLOT_NAMES[slot]
+		if slot < Controls.TOOL_BANK:
+			return "Tool %d of the open page" % (slot + 1)
+		return "%s page" % BUILD_TABS[slot - Controls.TOOL_BANK] if slot - Controls.TOOL_BANK < BUILD_TABS.size() else "(empty)"
 	return tool_name(PART2_SLOTS[slot]) if PART2_SLOTS[slot] >= 0 else "(empty)"
 
 
@@ -2529,14 +2467,15 @@ func use_slot(slot: int) -> void:
 		if tool >= 0:
 			set_tool(tool if weather_tool != tool else -1)
 		return
-	if slot >= PART1_SLOTS.size():
-		return  # Powers That Grow: the second bank is the age of life's alone
-	var kind: String = PART1_SLOTS[slot][0]
-	var value: int = PART1_SLOTS[slot][1]
-	if kind == "brush":
-		set_brush(value if brush_kind != value else -1)
-	elif value != 3 or not state.get("fate", {}).get("has_moon", false):
-		set_act(value if act_kind != value else 0)
+	if slot >= Controls.TOOL_BANK:
+		if slot - Controls.TOOL_BANK < BUILD_TABS.size():
+			ui._show_section(slot - Controls.TOOL_BANK)
+		return
+	var tools: Array = WorldHand.PAGES[hand.page]
+	if slot < tools.size() and hand.can_use(tools[slot]):
+		if ui.shell.showing() != "build":
+			ui.toolbox.show_page(hand.page)
+		hand.toggle(tools[slot])
 
 
 # The key actions (scripts/controls.gd), in both parts. Camera movement is
@@ -2583,7 +2522,7 @@ func do_action(id: String) -> void:
 				elif weather_tool == SHAPE_TOOL:
 					shape_step_by(step)
 			else:
-				set_brush_radius(brush_radius_km * (1.25 if step > 0 else 1.0 / 1.25))
+				hand.step(0, step > 0, 1.25)
 		"tool_flip":
 			flip_tool()
 		"cancel":
@@ -2624,7 +2563,7 @@ func do_action(id: String) -> void:
 
 # X: the armed tool's other way. Part 2: the land tool raises or lowers, the
 # weather follows the prevailing wind again. Part 1: a brush swaps its two
-# buttons (Sculpt lowers with the left button), so one button can do both.
+# buttons, so one button can do both; riches are taken away instead of added.
 func flip_tool() -> void:
 	if locked():
 		if is_weather(weather_tool):
@@ -2636,18 +2575,11 @@ func flip_tool() -> void:
 		elif weather_tool == SPREAD_TOOL:
 			set_spread_plant(not spread_plant)
 		return
-	if brush_kind < 0 or brush_kind == DRAG:
+	if hand.flip_text() == "":
 		return
-	brush_flipped = not brush_flipped
+	hand.flip()
 	if ui:
-		ui.on_brush_changed()
-		ui.flash(Controls.text(brush_flip_text() + " · {tool_flip} flips it back" if brush_flipped else brush_flip_text()))
-
-
-func brush_flip_text() -> String:
-	var names := {SCULPT: ["raises", "lowers"], SMOOTH: ["smooths", "roughens"], ROUGHEN: ["roughens", "smooths"]}
-	var pair: Array = names.get(brush_kind, ["", ""])
-	return "Left-drag %s, right-drag %s" % ([pair[1], pair[0]] if brush_flipped else pair)
+		ui.flash(Controls.text(hand.flip_text() + " · {tool_flip} swaps"))
 
 
 # Esc, or a right-click (from_click): the tool down; Esc then closes what lies
@@ -2656,11 +2588,11 @@ func cancel(from_click: bool) -> void:
 	if weather_tool >= 0:
 		set_tool(-1)
 		return
-	if act_kind > 0:
-		set_act(0)
+	if hand.working() and not from_click:
+		hand.abort()   # the gesture first, then the tool
 		return
-	if brush_kind >= 0:
-		set_brush(-1)
+	if hand.tool != "":
+		hand.take("")
 		return
 	if from_click or close_open_panel() or (ui and ui.shell.cancel()):
 		return
@@ -2704,75 +2636,6 @@ func _apply_view_settings() -> void:
 	moon_view.show_moon = Game.settings.show_moon
 	moon_view.set_moon(state.get("fate", {}).get("has_moon", false), state.get("fate", {}).get("moon_mass", 0.0),
 		state.get("fate", {}).get("moon_distance", 60.0))
-
-
-func set_brush(kind: int) -> void:
-	_end_stroke()
-	if kind != brush_kind:
-		brush_flipped = false
-	brush_kind = kind
-	if kind >= 0 and act_kind > 0:
-		act_kind = 0
-		if ui:
-			ui.on_act_changed()
-	if ui:
-		ui.on_brush_changed()
-
-
-# Tools sized for the era (design notes, sprint 3): at geological speeds a
-# brush reaches twice as far and moves three times as much rock per stroke.
-func era_scale() -> float:
-	return 3.0 if state.get("speed_index", 0) >= 6 and not state.get("locked", false) else 1.0
-
-
-func set_brush_radius(km: float) -> void:
-	brush_radius_km = clampf(km, 50.0, 6000.0 if era_scale() > 1.0 else 3000.0)
-	if ui:
-		ui.on_brush_changed()
-
-
-func set_brush_strength(v: float) -> void:
-	if brush_kind < 0 or brush_kind == DRAG:
-		return
-	brush_strength[brush_kind] = clampf(v, 0.0, 1.0)
-	if ui:
-		ui.on_brush_changed()
-
-
-# The core brush and its strength for a stroke: the brush's own action, or
-# with the right button its opposite (raise and lower, smooth and roughen).
-func _core_stroke(opposite: bool) -> Array:
-	var s: float = brush_strength[brush_kind]
-	match brush_kind:
-		SCULPT:
-			return [CORE_LOWER if opposite else CORE_RAISE, s * SCULPT_M * era_scale()]
-		SMOOTH:
-			return [CORE_ROUGHEN, s * ROUGHEN_M * era_scale()] if opposite else [CORE_SMOOTH, s]
-		ROUGHEN:
-			return [CORE_SMOOTH, s] if opposite else [CORE_ROUGHEN, s * ROUGHEN_M * era_scale()]
-	return [CORE_RAISE, 0.0]
-
-
-func _apply_brush(screen_pos: Vector2, first: bool) -> void:
-	var now := Time.get_ticks_msec()
-	# Strokes at most 20 a second; the drag brush, which resamples every cell
-	# under it, at most 10.
-	if not first and now - _last_brush_ms < (100 if brush_kind == DRAG else 50):
-		return
-	var dir := rig.pick(screen_pos)
-	if dir == Vector3.ZERO:
-		return
-	_last_brush_ms = now
-	if brush_kind == DRAG:
-		# Drag: the land moves from where the pointer was to where it is.
-		if not first and _drag_last != Vector3.ZERO and _drag_last.distance_to(dir) > 1e-5:
-			sim.brush_drag(_drag_last, dir, minf(brush_radius_km, DRAG_MAX_KM))
-		_drag_last = dir
-		last_edit_ms = now
-		return
-	var stroke := _core_stroke(_stroke_opposite != brush_flipped)
-	sim.brush(stroke[0], dir, brush_radius_km, stroke[1])
-	last_edit_ms = now
 
 
 func _select_at(screen_pos: Vector2) -> void:

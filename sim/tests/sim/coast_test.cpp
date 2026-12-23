@@ -4,6 +4,7 @@
 
 #include "doctest/doctest.h"
 #include "societas/sim/coast.h"
+#include "societas/sim/fine_relief.h"
 #include "societas/sim/region.h"
 #include "societas/sim/river_course.h"
 
@@ -76,6 +77,91 @@ TEST_CASE("low land comes down to the sea without a step, and the sea floor shel
             break;
         }
     CHECK(shores == 60);
+}
+
+TEST_CASE("ground shaped finer than a cell is drawn as it was shaped, and joins the land's own coast without a step") {
+    const World w(300.0f);
+    std::vector<float> elevation = w.elevation;
+    FineRelief fine;
+    // An island off the shore, and a strait cut through the land, each a few kilometres wide.
+    Vec3 island{}, strait{};
+    for (int c = 0; c < w.grid->cell_count(); ++c) {
+        int same = 0, sides = 0;
+        for (int e = w.grid->neighbor_begin(c); e < w.grid->neighbor_end(c); ++e, ++sides)
+            same += (w.elevation[w.grid->neighbor(e)] > 0.0f) == (w.elevation[c] > 0.0f);
+        if (same == sides) continue;  // cells on the shore, where the coast is bent
+        (w.elevation[c] > 0.0f ? strait : island) = w.grid->center(c);
+    }
+    const ReliefLimits limits = relief_limits(kR);
+    auto raise = [&](const Vec3 &at, double to_m) {
+        apply_relief(*w.grid, kR, elevation, fine, at, 30.0, [&](const Vec3 &d, double ground) {
+            const double km = angle_between(d, at) * kR, t = std::clamp((14.0 - km) / 8.0, 0.0, 1.0);
+            return ReliefChange{(to_m - ground) * t * t * (3.0 - 2.0 * t), 0.0, 0.0};
+        }, limits);
+    };
+    raise(island, 400.0);
+    raise(strait, -300.0);
+    REQUIRE_FALSE(fine.empty());
+
+    const DrawnLand land(*w.grid, elevation, 11, kR, 0.0, {}, nullptr, &fine);
+    const DrawnLand plain(*w.grid, elevation, 11, kR, 0.0);
+    CHECK_FALSE(land.wet(island));
+    CHECK(land.standing_m(island) > 200.0);
+    CHECK(land.wet(strait));
+    CHECK(land.standing_m(strait) < -100.0);
+    for (const Vec3 &at : {island, strait}) {
+        const Vec3 east = normalize(cross(Vec3{0, 0, 1}, at)), north = cross(at, east);
+        for (int k = 0; k < 8; ++k) {
+            const Vec3 along = east * std::cos(k * 0.785) + north * std::sin(k * 0.785);
+            double last = land.standing_m(at), steepest = 0.0;
+            for (double km = 0.05; km < 90.0; km += 0.05) {
+                const Vec3 d = normalize(at + along * (km / kR));
+                const double h = land.standing_m(d);
+                CHECK(land.wet(d) == (h < 0.0));
+                if (km < 60.0) steepest = std::max(steepest, std::abs(h - last));
+                last = h;
+                double shaped, rough;
+                if (!fine.at(d, shaped, rough)) CHECK(h == plain.standing_m(d));
+            }
+            INFO("way " << k);
+            CHECK(steepest < 60.0);  // metres in fifty: a cliff at most, never a tear
+        }
+    }
+}
+
+TEST_CASE("a coarse tile paints the waterline where the shore is, and leaves the ground as it stands") {
+    const World w(900.0f);
+    const DrawnLand land(*w.grid, w.elevation, 11, kR, 0.0);
+    constexpr int kSide = 33;
+    int edges = 0;
+    double off = 0.0;
+    for (int ty = 0; ty < 8; ++ty)
+        for (int tx = 0; tx < 8; ++tx) {
+            const TerrainTile tile = build_terrain_tile(*w.grid, w.elevation, {}, 11, kR, 0.0, 1.0, {0, 3, tx, ty}, kSide);
+            for (int j = 0; j < kSide; ++j)
+                for (int i = 0; i + 1 < kSide; ++i) {
+                    const size_t a = static_cast<size_t>(j * kSide + i), b = a + 1;
+                    const double ha = tile.height_m[a], hb = tile.height_m[b];
+                    REQUIRE((ha < 0.0) == land.wet(tile.dirs[a]));
+                    if (ha > 0.0 && !tile.surface_m.empty())
+                        CHECK(tile.surface_m[a] == doctest::Approx(land.standing_m(tile.dirs[a])).epsilon(1e-4));
+                    if ((ha < 0.0) == (hb < 0.0)) continue;
+                    // Painted low, or the whole of a small island would be coloured as crag.
+                    CHECK(std::max(ha, hb) < 100.0);
+                    double from = 0.0, to = 1.0;
+                    for (int k = 0; k < 12; ++k) {
+                        const double mid = 0.5 * (from + to);
+                        (land.wet(normalize(tile.dirs[a] * (1.0 - mid) + tile.dirs[b] * mid)) == (ha < 0.0) ? from : to) = mid;
+                    }
+                    off += std::abs(ha / (ha - hb) - from);
+                    ++edges;
+                }
+        }
+    REQUIRE(edges > 200);
+    // Of an edge's length. The shore bends within an edge this long (about 40 km), so it is never 0; with a bed
+    // that only follows the height of the land beside it, it was 0.18, and the coast was drawn in steps.
+    CHECK(off / edges < 0.16);
+    MESSAGE("mean way between the painted and the true waterline: ", off / edges, " of an edge, over ", edges);
 }
 
 TEST_CASE("high ground meets the sea in cliffs in some places and beaches in others") {

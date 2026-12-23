@@ -30,6 +30,7 @@
 #   --aim-rain                 pin a rain forecast at the --look-cell site when opening a save
 #   --open=<save path> [--look-cell=<cell>]  load a save and hand the game to the player (paused)
 #   --benchmark=<json path>    run the frame-rate benchmark, then quit
+#   --tour=<steps.json> --out=<dir>  a scripted play-through of the worldbuilding tools (scripts/planet_tour.gd)
 #   --settlement-shots=<dir> --save=<path> [--stage=shots|survey|water|flight] [--views=<json>]  settlement captures (scripts/settlement_shots.gd)
 #   --flow                     run the scripted play-scene walkthrough (tests/flow_test.gd), exit 0 on pass
 #   --kit=<dir>                render the template review kit (scripts/review_kit.gd), then quit
@@ -70,6 +71,9 @@ func _process(_delta: float) -> void:
 	elif opts.has("open"):
 		await _open_save()
 		return  # the player plays on
+	elif opts.has("tour"):
+		get_tree().quit(await load("res://scripts/planet_tour.gd").new().run(main, opts["tour"], String(opts.get("out", "user://tour"))))
+		return
 	elif opts.has("benchmark"):
 		await load("res://scripts/benchmark.gd").new().run(main, opts["benchmark"])
 	elif opts.has("kit"):
@@ -165,10 +169,8 @@ func _single_shot() -> void:
 	if opts.has("moon"):
 		# --moon=<mass x Moon>,<radii>: make a moon by impact, then let the animation play out.
 		var mv := String(opts["moon"]).split(",")
-		main.moon_mass = float(mv[0]) * 0.0123
-		main.moon_distance = float(mv[1])
 		main._moon_strike = Vector3(0.4, 0.3, 0.85).normalized()
-		main.sim.moon_impact(main._moon_strike, main.moon_mass, main.moon_distance)
+		main.sim.moon_impact(main._moon_strike, float(mv[0]) * 0.0123, float(mv[1]))
 		await get_tree().create_timer(float(opts.get("moon-wait", "6"))).timeout
 	if opts.has("wait-stage"):
 		while int(main.state.get("fate", {}).get("stage", 0)) < int(opts["wait-stage"]):
@@ -186,8 +188,10 @@ func _single_shot() -> void:
 		var up := deg_to_rad(30.0)
 		main.sun_hold = Vector3(sin(yaw) * cos(up), sin(up), cos(yaw) * cos(up))
 	if opts.has("launch-comet"):
-		main.set_act(1)
-		main._do_act(get_viewport().get_visible_rect().size * 0.5)
+		var at: Vector3 = main.pick(get_viewport().get_visible_rect().size * 0.5)
+		main.hand.take_body(1)
+		main.throw_impactor(at, main.hand.body_order(at, Vector3.ZERO))
+		main.hand.take("")
 	if opts.has("seconds"):
 		await get_tree().create_timer(float(opts["seconds"])).timeout
 	if opts.has("sun-side"):

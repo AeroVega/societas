@@ -41,4 +41,11 @@ constexpr double kTwoPi = 2.0 * kPi;
 constexpr double kDegToRad = kPi / 180.0;
 constexpr double kRadToDeg = 180.0 / kPi;
 
+// The unit vector pointing east at a direction (any one at a pole).
+inline Vec3 east_at(const Vec3 &d) {
+    const Vec3 e = cross(Vec3{0.0, 0.0, 1.0}, d);
+    const double l = length(e);
+    return l < 1e-12 ? Vec3{0.0, 1.0, 0.0} : e / l;
+}
+
 }  // namespace societas

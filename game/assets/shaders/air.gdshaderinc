@@ -11,6 +11,8 @@ global uniform sampler2D u_air_map : repeat_enable, filter_linear_mipmap;
 
 const float AIR_MAP_KM = 34.0;   // the cloud map repeats over this distance
 const float AIR_PUFF_KM = 15.0;
+const float AIR_ACROSS_KM = 47.0;
+const float AIR_COUNTRY_KM = 193.0;   // over which one country has more cloud than the next
 
 vec3 air_dir(vec3 ws) {
 	return vec3(dot(ws, u_air_e), dot(ws, cross(u_air_e, u_air_n)), dot(ws, u_air_n));
@@ -28,9 +30,14 @@ float air_cloud_depth() { return mix(1.55, 3.6, u_air_mood.y); }
 
 // How much cloud stands over a place, 0..1, before the billows cut its edges.
 float air_cover(vec2 km, float lod) {
+	// From high up many repeats of the map are in view at once. Two readings of the banks at angles and
+	// scales that never fall into step, and a wider one that gives one country more cloud than the next,
+	// leave no lattice to see.
 	float banks = textureLod(u_air_map, km / AIR_MAP_KM, lod).r;
+	float across = textureLod(u_air_map, vec2(km.x * 0.79 - km.y * 0.61, km.x * 0.61 + km.y * 0.79) / AIR_ACROSS_KM, lod).r;
+	float country = textureLod(u_air_map, vec2(km.x * 0.32 - km.y * 0.95, km.x * 0.95 + km.y * 0.32) / AIR_COUNTRY_KM, lod).r;
 	float puffs = textureLod(u_air_map, km / AIR_PUFF_KM + 0.37, lod).b;
-	return banks * 0.70 + puffs * 0.30;
+	return 0.5 + (banks + across - 1.0) * 0.50 + (country - 0.5) * 0.30 + (puffs - 0.5) * 0.30;
 }
 
 // The share of the sun the clouds let through to a point of the air frame.

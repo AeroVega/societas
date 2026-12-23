@@ -285,8 +285,9 @@ TEST_CASE("the first use of each capability at each place is logged once, with i
     CHECK(pottery == 1);
     CHECK(weaving == 1);
     // Old saves have none of the new capabilities: the body keeps the first five only.
+    // The run can add villages and move the list, so `g` may no longer point at anything.
     ByteWriter body;
-    g.culture.save(body);
+    s.groups.front().culture.save(body);
     GroupCulture back;
     ByteReader rd(body.bytes().data(), body.bytes().size());
     REQUIRE(back.load(rd));

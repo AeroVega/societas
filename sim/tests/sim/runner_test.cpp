@@ -226,6 +226,45 @@ TEST_CASE("saves are written on the sim thread, atomically, with an autosave rot
     fs::remove_all(dir, ec);
 }
 
+TEST_CASE("the first warning sign is saved at the tick that shows it, however fast time runs") {
+    namespace fs = std::filesystem;
+    const fs::path path = fs::temp_directory_path() / "societas_safe_point_test" / "safe.societas";
+    std::error_code ec;
+    fs::remove_all(path.parent_path(), ec);
+    SimRunner runner;
+    runner.keep_safe_point(path.string(), "Last safe point");
+    WorldConfig cfg = tiny();
+    cfg.seed = 1;
+    runner.new_planet(cfg);
+    for (int i = 0; i < 4; ++i)
+        runner.push(Command::make_act(static_cast<int32_t>(ActKind::VolcanicAge), normalize(Vec3{1.0, 0.1, 0.0})));
+    runner.push(Command::set_speed(10));
+    runner.push(Command::set_paused(false));
+    runner.run_ticks_now(0);
+    CHECK_FALSE(runner.latest()->safe_point);
+    int stage = 0;
+    // The view hears of it only now and then: here once the alarm is up.
+    for (int i = 0; i < 40 && stage < static_cast<int>(FateStage::Alarm); ++i) {
+        runner.run_ticks_now(25);
+        stage = static_cast<int>(runner.latest()->fate_reading.stage);
+    }
+    REQUIRE(stage >= static_cast<int>(FateStage::Alarm));
+    CHECK(runner.latest()->safe_point);
+    std::ifstream in(path, std::ios::binary);
+    const std::vector<uint8_t> bytes((std::istreambuf_iterator<char>(in)), std::istreambuf_iterator<char>());
+    Simulation sim;
+    std::string error;
+    REQUIRE_MESSAGE(sim.load(bytes.data(), bytes.size(), error), error);
+    CHECK(sim.fate_reading().stage > FateStage::Calm);
+    CHECK(sim.fate_reading().stage < FateStage::Alarm);
+    // Another planet has none of its own yet.
+    runner.new_planet(tiny());
+    runner.run_ticks_now(0);
+    CHECK_FALSE(runner.latest()->safe_point);
+    in.close();
+    fs::remove_all(path.parent_path(), ec);
+}
+
 TEST_CASE("smooth globe mesh: one vertex per cell, one triangle per corner, same winding") {
     const auto g = HexGrid::get(4);
     const GlobeMesh m = build_smooth_globe_mesh(*g);

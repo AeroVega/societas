@@ -22,13 +22,15 @@ void vertex() {
 	vec3 cam = INV_VIEW_MATRIX[3].xyz;
 	vec3 side = normalize(cross(normalize(along + vec3(1e-6)), normalize(cam - centre)) + vec3(1e-6));
 	float w = width * mix(1.0, 0.25, t);
+	centre -= normalize(along) * width * 0.6 * max(0.0, 1.0 - t * 40.0);
 	VERTEX = (VIEW_MATRIX * vec4(centre + side * across * w, 1.0)).xyz;
 	v_t = t;
 	v_across = across;
 }
 
 void fragment() {
-	float core = exp(-v_across * v_across * (9.0 + 14.0 * v_t));
+	float blunt = smoothstep(0.0, 1.0, v_t / 0.045);  // a rounded head
+	float core = exp(-v_across * v_across * mix(60.0, 9.0 + 14.0 * v_t, blunt)) * smoothstep(0.0, 0.012, v_t + 0.004);
 	float tail_fade = pow(1.0 - v_t, 2.4) * 0.8;
 	float head_glow = exp(-v_t * 30.0) * 3.0;
 	vec3 c = mix(colour, vec3(1.0), clamp(head_glow * 0.5, 0.0, 1.0));

@@ -24,6 +24,7 @@ This is a short map of the current implementation and its durable boundaries. Th
 | --- | --- |
 | Planet, presets, orbit and atmosphere | `sim/core/include/societas/planet/`, `orbit/`, `atmosphere/` |
 | Climate and weather | `sim/core/include/societas/climate/` |
+| Part 1's shaping, volcanoes, craters, endowments | `sim/core/include/societas/sim/craft.h`, `landforms.h`, `fine_relief.h`, `planet_water.h`, `sim/core/src/sim/shaping.cpp`, `sim/bindings/sim_shaping.cpp`, `game/scripts/world_hand.gd`, `game/scripts/ui/toolbox.gd` |
 | Terrain, tectonics and hydrology | `sim/core/include/societas/terrain/`, `tectonics/`, `hydrology/` |
 | Eons, start assessment and hardships | `sim/core/include/societas/sim/eon.h`, `start.h`, `hardships.h` |
 | People, economy, culture and records | `sim/core/include/societas/sim/` |
@@ -48,6 +49,18 @@ The player chooses the starting place; the core checks its food and water floor 
 ### Restless Ground
 
 Plates freeze at commit, and Part 2 ground events use deterministic intervals. Exact values and rules are in `tectonics.h` and `upheaval.h`.
+
+### Shaping a Living Planet
+
+Part 1's tools are orders to the core (`SimCore.shape` and `shape_path`, commands 45 to 55), which validates each one, clamps it and keeps the undo step. The view holds no terrain of its own.
+
+- **One height.** Cells are about 28 km wide. An edit is one function of position: cells take its mean, and `FineRelief` keeps the rest on a 2.4 km cube-sphere lattice where the ground was shaped. `DrawnLand` joins the two with the rivers and coasts of the drawn land, and the mesh, picking, sampling and placement in both parts read the result, so an edit means the same at every zoom.
+- **Water is a survey, not state.** `survey_water` works out Part 1's rivers and lakes from a published snapshot on its own thread with the same drainage Part 2 uses. A sketch drawn while it is behind is labelled as catching up.
+- **The sea is solved from its coasts** (`climate/ocean.h`): a steady, one-layer, wind-driven flow written as a stream function with one value for each landmass. It is solved when a stroke ends and as geology moves the coast, not on each dab. Tidally locked planets have no solved currents. The solution is saved.
+- **Rules are versioned with the world.** `Climate::circulation` and `Craft::rules` are saved. A world from before save version 53 keeps its old currents and its volcanoes as points until its player chooses the new ones on the Climate page (`kRenewClimate`, which can be undone).
+- **Great acts are undone by keeping the world.** Impacts, volcanoes, moons, volcanic ages, renewals and changes to the water or air restore the whole world from before, its age included; other edits undo what they changed. Eight worlds are kept among the 50 steps.
+- **The safe point is saved by the core** (`SimRunner::watch_fate`) at the tick that shows the first warning sign. At a million years a second the interface hears of it too late to save the right planet. `load_slot` queues the pause directly behind the load for the same reason.
+- **Endowments are the resource editor's edits.** `endowment_edits` hands Part 1's placements to the same code that serves the sandbox's resource tools, so there is one path into the age of life.
 
 ### Settlement Formation
 

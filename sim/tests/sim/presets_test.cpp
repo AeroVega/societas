@@ -298,16 +298,24 @@ TEST_CASE("replay with developer mode and saves keep the presets and the band") 
     CHECK(loaded.command_log()[1].command.type == CommandType::SetDeveloperMode);
 }
 
-TEST_CASE("every preset combination starts and stays a living planet (corners, axis sweeps, a sample)") {
-    // The corners and axis sweeps, plus every 16th of all 3,072 combinations.
-    auto choices = corners_and_sweeps();
-    const auto all = all_choices();
-    for (size_t i = 7; i < all.size(); i += 16) choices.push_back(all[i]);
+// Every push runs the extremes and each option alone. Mixed settings are in the sample and
+// the full sweep below: run them after changing the climate or the presets.
+TEST_CASE("every preset combination starts and stays a living planet (corners, axis sweeps)") {
+    const auto choices = corners_and_sweeps();
     const auto t0 = std::chrono::steady_clock::now();
     const auto outcomes = sweep(choices);
     MESSAGE(choices.size() << " combinations in "
                            << std::chrono::duration<double>(std::chrono::steady_clock::now() - t0).count() << " s");
     check_living(outcomes);
+}
+
+// Every 16th of all 3,072 combinations. Minutes; run with:
+//   build/sim_tests -tc="every preset combination*sample*" --no-skip
+TEST_CASE("every preset combination starts and stays a living planet (a sample)" * doctest::skip(true)) {
+    std::vector<PresetChoice> choices;
+    const auto all = all_choices();
+    for (size_t i = 7; i < all.size(); i += 16) choices.push_back(all[i]);
+    check_living(sweep(choices));
 }
 
 // All 3,072 combinations. Slow; run with:

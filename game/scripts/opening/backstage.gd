@@ -7,10 +7,10 @@
 class_name Backstage
 extends Node
 
-const FILES := ["res://scenes/main.tscn", "res://scripts/ui/hud.gd", "res://scripts/moon_view.gd", "res://scripts/event_view.gd",
+const FILES := ["res://scenes/main.tscn", "res://scripts/ui/hud.gd", "res://scripts/moon_view.gd", "res://scripts/event_view.gd", "res://scripts/flow_view.gd",
 	"res://assets/textures/surface_albedo.png", "res://assets/textures/surface_normal.png",
 	"res://assets/art/foliage/leaves.png", "res://assets/art/foliage/far.png"]
-const SHADERS := ["globe", "globe_solid", "globe_cells", "globe_true", "globe_true_solid", "clouds", "atmosphere", "horizon_sky", "sun", "wind_arrow", "moon",
+const SHADERS := ["globe", "globe_solid", "globe_cells", "globe_true", "globe_true_solid", "clouds", "atmosphere", "horizon_sky", "sun", "moon", "flow_line", "debris", "impact_curtain", "impact_glow",
 	"land_contact", "air", "scenery", "foliage", "settlement_cluster", "far_mark", "trade_route", "cartographic_territory",
 	"cartographic_border", "road", "farmland", "far_road", "map_glyph", "plume", "streak", "waterfall", "fall_mist", "fall_churn", "birds", "motes", "minimap", "hardship_minimap"]
 # What the film brings on after the menu, or shows in a new way: drawn once beforehand, out of sight. The graphics driver

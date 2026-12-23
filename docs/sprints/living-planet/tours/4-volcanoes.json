@@ -1,0 +1,6 @@
+[{"new": {"seed": 1, "start_mode": "seeded", "presets": {}}}, {"pause": true}, {"view": [32, 86, 0.6]}, {"sun": -25}, {"settle": true}, {"wait": 0.5}, {"film": "film"},
+{"tool": "volcano", "set": {"volcano_km": 160, "volcano_m": 7000, "volcano_years": 2000000}}, {"point": [30, 84]}, {"wait": 1}, {"shot": "a_plan"}, {"draw": [[30, 84]], "seconds": 0.1},
+{"tool": "plume"}, {"draw": [[40, 93]], "seconds": 0.1}, {"tool": ""}, {"point": null}, {"note": "before", "read": [30, 84]},
+{"pause": false}, {"speed": 9}, {"wait": 1}, {"shot": "b_young"}, {"run_years": 700000}, {"shot": "c_700k"}, {"run_years": 1600000}, {"settle": true}, {"shot": "d_2m"}, {"note": "grown", "read": [30, 84]},
+{"run_years": 12000000, "speed": 10}, {"settle": true}, {"note": "14 My", "read": [30, 84]}, {"shot": "e_14m"}, {"film": ""},
+{"view": [30, 84, 0.12, 45]}, {"settle": true}, {"shot": "f_close"}, {"view": [20, 60, 1.6]}, {"sun": -20}, {"section": 4}, {"act": 2, "at": [30, 84]}, {"wait": 3}, {"shot": "g_volcanic_age"}, {"run_years": 300000}, {"note": "300,000 years into a volcanic age"}, {"settle": true}, {"shot": "h_hothouse"}]

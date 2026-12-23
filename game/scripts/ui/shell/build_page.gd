@@ -18,8 +18,12 @@ func title() -> String:
 
 
 func subtitle() -> String:
-	return ["Each hardship, how strong it is, and what would change it", "Where the planet stands, and how it turns",
-		"How large it is, its sea and its air", "Choose a tool, then drag on the globe", "Choose one, then click the globe"][args["section"]]
+	return main.ui.SECTIONS[args["section"]][1]
+
+
+# The next undo and redo, by name, always in view.
+func footer() -> Array[Control]:
+	return main.ui.toolbox.foot()
 
 
 func key() -> Array:
@@ -28,8 +32,10 @@ func key() -> Array:
 
 func tabs() -> Array[Control]:
 	var out: Array[Control] = []
-	for i in main.ui.SECTIONS.size():
-		var b := ShellTheme.button(main.ui.SECTIONS[i][1], func(): shell.open("build", {"section": i}, "replace"), "TabButton")
+	for i in main.BUILD_TABS.size():
+		var b := ShellTheme.button(main.BUILD_TABS[i], func(): shell.open("build", {"section": i}, "replace"), "TabButton")
+		b.add_theme_font_size_override("font_size", ShellTheme.SMALL)
+		Controls.tip(b, "%s ({tool_%d})" % [main.ui.SECTIONS[i][0], Controls.TOOL_BANK + i + 1])
 		b.toggle_mode = true
 		b.set_pressed_no_signal(i == args["section"])
 		b.size_flags_horizontal = Control.SIZE_EXPAND_FILL
@@ -41,6 +47,7 @@ func build() -> void:
 	main.ui.build_head.reparent(self, false)
 	_section = main.ui._sections[args["section"]]
 	_section.reparent(self, false)
+	main.ui.toolbox.fill.call_deferred()   # its readings now, not at the next snapshot: time may be stopped
 
 
 func leave() -> void:

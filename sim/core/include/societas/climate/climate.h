@@ -1,4 +1,5 @@
 #pragma once
+#include <algorithm>
 #include <array>
 #include <cstdint>
 #include <memory>
@@ -6,6 +7,7 @@
 #include <vector>
 
 #include "societas/atmosphere/atmosphere.h"
+#include "societas/climate/ocean.h"
 #include "societas/grid/grid_mapping.h"
 #include "societas/grid/hex_grid.h"
 #include "societas/orbit/orbit.h"
@@ -195,9 +197,41 @@ public:
     const GridMapping &mapping() const { return mapping_; }
     const ClimateTuning &tuning() const { return tuning_; }
 
+    // Which rules move the sea and bend the winds. Saved with the world: an
+    // older world keeps the rules it was made with until its player asks for
+    // the new ones (Command kRenewClimate). Call update_terrain after a change.
+    //   kLatitudeBands (saves before version 53): currents by latitude and the
+    //     distance to a coast; winds by latitude alone.
+    //   kFlowing: the wind-driven ocean (climate/ocean.h), and winds that turn
+    //     round high ground and with the continents.
+    enum Circulation : int32_t { kLatitudeBands = 0, kFlowing = 1, kLatestCirculation = kFlowing };
+    int circulation() const { return circulation_; }
+    void set_circulation(int model) { circulation_ = std::clamp(model, 0, static_cast<int>(kLatestCirculation)); }
+    // What the player's regional tools and the colour of the ground add to a
+    // coarse cell (sim/craft.h): heat (W/m2) on its land and its sea, moisture
+    // put into the air (mm a day) and a factor on how readily it rains. Set
+    // before each step by the simulation; empty when there is none.
+    struct Regional {
+        std::vector<float> land_wm2, sea_wm2, moisture_mm_day, rain_gain;
+    };
+    void set_regional(Regional r) { regional_ = std::move(r); }
+    const Regional &regional() const { return regional_; }
+    // The sea's solution (circulation 1; empty otherwise and on a locked planet).
+    const OceanFlow &ocean_flow() const { return ocean_flow_; }
+
     // Recomputes terrain-derived inputs (land share, relief, maritime
     // influence, currents) from the fine elevation and the ocean level.
-    void update_terrain(const std::vector<float> &fine_elevation, const PlanetParams &params, const Orbit &orbit);
+    // With `circulate` false the winds' shape and the sea keep the last
+    // solution (circulation 1), and circulation_stale() says so: a stroke in
+    // progress, or ground that moves a little every tick, need not solve the
+    // sea thirty times a second.
+    void update_terrain(const std::vector<float> &fine_elevation, const PlanetParams &params, const Orbit &orbit,
+                        bool circulate = true);
+    bool circulation_stale() const { return circulation_stale_; }
+    // The solution, saved with the world (version 53): a load goes on exactly
+    // where it stopped, whenever the sea was last solved.
+    void save_circulation(ByteWriter &w) const;
+    bool load_circulation(ByteReader &r);
 
     // Starts from a uniform state and runs years_of_spin_up years so the
     // seasons at time `start_time` are already settled.
@@ -333,6 +367,21 @@ private:
     std::vector<uint8_t> deg_;
     double radius_km_ = 6371.0;
 
+    int circulation_ = kFlowing;
+    OceanFlow ocean_flow_;
+    // How the ground bends the wind (circulation 1), per coarse cell: what a
+    // unit of east and of north wind become, and the breeze the continents add
+    // in a summer hemisphere (m/s, before the season's share).
+    std::vector<float> bend_ee_, bend_en_, bend_ne_, bend_nn_;  // bend_en_: north wind from an east wind
+    std::vector<float> breeze_e_, breeze_n_;
+    void update_wind_shape(const Orbit &orbit);
+    void refresh_year_winds();
+    bool circulation_stale_ = false, circulation_loaded_ = false;
+    // The bands' wind at cell c as the ground and the season's breeze leave it.
+    void shape_wind(int c, double declination, double &u, double &v, double &aloft_u, double &aloft_v) const;
+    std::vector<float> year_wind_u_, year_wind_v_;  // the year's mean winds, shaped
+    void update_ocean(const std::vector<float> &elevation, const PlanetParams &params, const Orbit &orbit, bool solve = true);
+
     // Terrain-derived (recomputed by update_terrain).
     std::vector<float> land_frac_, surface_height_m_, grad_e_, grad_n_, maritime_, current_wm2_;
     std::vector<float> current_u_, current_v_;
@@ -340,6 +389,8 @@ private:
     bool locked_ = false;
 
     // Drivers of the current step.
+    Regional regional_;
+    std::vector<float> ms_wind_u_, ms_wind_v_;  // the wind that carries the moisture (set with the winds, each step)
     std::vector<float> insol_, wind_u_, wind_v_, rising_, upslope_;
     double transport_k_ = 0.0, forcing_ = 0.0;
 

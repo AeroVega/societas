@@ -66,6 +66,21 @@ public:
     void brush_drag(const godot::Vector3 &from, const godot::Vector3 &to, double radius_km);  // moves the land under the brush  // an act at planetary scale (sim/fate.h)
     void undo();
     void redo();
+    // Reimagine Part One (sim_shaping.cpp): the worldbuilding toolbox's orders and what it reads back.
+    bool shape(const godot::String &tool, const godot::Dictionary &order);
+    bool shape_path(int tool, const godot::PackedVector3Array &points, double half_km, double amount_m);
+    godot::Dictionary get_craft() const;
+    godot::Dictionary plan_impact(const godot::Dictionary &order) const;
+    godot::Dictionary volcanic_setting(const godot::Vector3 &direction) const;
+    double ground_height_m(const godot::Vector3 &direction) const;
+    godot::Dictionary water_at(const godot::Vector3 &direction) const;
+    static godot::Dictionary shaping_rules();
+    godot::Ref<godot::Image> marks_image() const;
+    static constexpr int kChart = 1024, kChartRim = 2;
+    godot::Array relief_chart();
+    void forget_relief_chart();
+    godot::PackedInt32Array tile_revisions(const godot::PackedInt64Array &keys) const;
+    godot::Dictionary flow_lines(int kind, double spacing_km, double height) const;
     // Part 2 (sprint 5): begin the age of life, name the species, pay for rain.
     void commit();
     void choose_refuge(int kind);
@@ -452,7 +467,6 @@ public:
     static godot::Dictionary tile_reach(const godot::PackedVector3Array &verts, const godot::Vector3 &middle, bool want_cover);
     godot::Array get_smooth_mesh_arrays() const;  // cell-center triangles: no visible hexes
     godot::Dictionary get_map_lookup(int width, int height) const;  // the mini maps: cells and weights per pixel
-    godot::Dictionary get_arrow_cells(int level) const;
     int cell_at(const godot::Vector3 &direction) const;
     godot::Dictionary cell_info(int cell) const;
     // Sprint 11: for the continent map: each direction's district and its height above the sea (the globe's surface).
@@ -467,6 +481,8 @@ public:
     void set_view(const godot::Vector3 &direction, double reach = 0.0);
     godot::Dictionary get_watched_explanation() const;
     godot::PackedByteArray save_bytes();
+    // Where the planet is saved at the first warning sign of a runaway (SimRunner::keep_safe_point).
+    void keep_safe_point(const godot::String &path, const godot::String &name);
     // Saves on the sim thread to an absolute path (see SimRunner::save_to_file).
     void save_to_file(const godot::String &path, const godot::String &name, const godot::String &saved_at,
                       const godot::String &previous_path);
@@ -492,6 +508,10 @@ private:
                                    const void *src, size_t byte_count, int w, int h,
                                    godot::Image::Format fmt);
     godot::Dictionary build_state_impl(bool include_bulk) const;
+    godot::Dictionary shaping_state(const societas::Snapshot &s) const;
+    static int32_t tile_revision_of(const societas::Snapshot &s, const std::shared_ptr<const std::vector<uint32_t>> &rivers,
+                                    const societas::TerrainTileKey &key);
+    void note_river_change(const societas_bindings::RiverMaskMirror &next);
     void fill_preview_dicts(godot::Dictionary &d, const societas::PreviewSnapshot &pv,
                             const societas::Snapshot &s) const;
     bool update_river_passages(int64_t passage_serial, const godot::PackedByteArray &passages);
@@ -582,6 +602,13 @@ private:
     // Spatial mirrors (updated on main thread, snapshotted cleanly by workers).
     mutable std::mutex spatial_mu_;
     std::shared_ptr<const societas_bindings::RiverMaskMirror> river_mask_;
+    // Which blocks of ground the last change of channels touched (as GroundWatch counts the land's).
+    std::shared_ptr<const std::vector<uint32_t>> river_counts_;
+    std::vector<uint64_t> river_prints_;
+    uint32_t river_count_ = 0;
+    // The small relief's pictures for the globe, and the relief they show (main thread).
+    std::array<godot::Ref<godot::Image>, 6> chart_faces_;
+    std::shared_ptr<const societas::FineRelief> chart_of_;
     std::shared_ptr<const societas_bindings::ClearanceMirror> solid_clearance_;
     std::shared_ptr<const societas_bindings::TownGround> town_ground_;  // the built-up ground of every place
     int town_ground_serial_ = 0;                                         // counts its changes

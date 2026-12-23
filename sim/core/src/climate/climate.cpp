@@ -8,6 +8,7 @@
 #include <thread>
 
 #include "societas/util/check.h"
+#include "societas/util/half.h"
 #include "societas/util/parallel.h"
 
 namespace societas {
@@ -43,12 +44,6 @@ double smoothstep(double e0, double e1, double x) {
 double rain_factor(const ClimateTuning &tu, double r) {
     const double rise = r > 0.0 ? tu.rising_air_gain * r : -tu.sinking_air_cut * -r;
     return std::max(0.1, 1.0 + rise);
-}
-
-Vec3 east_at(const Vec3 &d) {
-    const Vec3 e = cross(Vec3{0.0, 0.0, 1.0}, d);
-    const double l = length(e);
-    return l < 1e-12 ? Vec3{0.0, 1.0, 0.0} : e / l;
 }
 
 // Air temperature at which moisture saturates, as a cap on carried water (mm).
@@ -270,7 +265,7 @@ Climate::Climate(std::shared_ptr<const HexGrid> fine, int climate_level, Climate
 
 // --- Terrain-derived inputs -------------------------------------------------
 
-void Climate::update_terrain(const std::vector<float> &elev, const PlanetParams &params, const Orbit &orbit) {
+void Climate::update_terrain(const std::vector<float> &elev, const PlanetParams &params, const Orbit &orbit, bool circulate) {
     const HexGrid &cg = coarse();
     const HexGrid &fg = fine();
     SOCIETAS_CHECK(static_cast<int>(elev.size()) == fg.cell_count(), "elevation size mismatch");
@@ -394,7 +389,28 @@ void Climate::update_terrain(const std::vector<float> &elev, const PlanetParams 
         }
     }, 256);
 
-    // Ocean gyres: warm currents run poleward along a basin's western edge
+    if (circulation_ == kFlowing) {
+        if (circulation_loaded_) {
+            circulation_loaded_ = false;
+            refresh_year_winds();
+            update_ocean(elev, params, orbit, false);
+        } else if (circulate || static_cast<int>(bend_ee_.size()) != n) {
+            update_wind_shape(orbit);
+            refresh_year_winds();
+            update_ocean(elev, params, orbit);
+            circulation_stale_ = false;
+        } else {
+            refresh_year_winds();
+            circulation_stale_ = true;
+        }
+        return;
+    }
+    circulation_stale_ = false;
+    ocean_flow_ = {};
+    year_wind_u_.clear();
+    year_wind_v_.clear();
+
+    // Ocean gyres (circulation 0): warm currents run poleward along a basin's western edge
     // (east coasts of continents) and cold ones equatorward along its eastern
     // edge (west coasts), with the pattern flipping in subpolar waters.
     const double rotation_strength = std::clamp(annual.cells_per_hemisphere - 1.0, 0.0, 1.0);
@@ -457,6 +473,242 @@ void Climate::update_terrain(const std::vector<float> &elev, const PlanetParams 
             current_v_[c] = static_cast<float>(cv);
         }
     }, 256);
+}
+
+// --- Circulation 1: winds shaped by the ground, and the sea they drive ----------------
+
+// High ground stands in the lowest few kilometres of the air, where the
+// surface wind blows, so the wind parts and goes round it, faster at the ends
+// of a range and slack behind it. The air's layer is thinner over high ground
+// (D below), and the wind that keeps the bands' own flow of air is the bands'
+// wind plus the gradient of a potential solving div(D grad x) = -div((D-1) U).
+// Solved once for an east wind and once for a north wind; every season's wind
+// is a sum of the two. Then the breeze: land warms faster than the sea, so a
+// summer continent draws air in, turned by the spin, and a winter one sheds it.
+void Climate::update_wind_shape(const Orbit &orbit) {
+    const HexGrid &g = coarse();
+    const int n = g.cell_count();
+    const double radius_m = radius_km_ * 1000.0;
+    bend_ee_.assign(n, 1.0f);
+    bend_en_.assign(n, 0.0f);
+    bend_ne_.assign(n, 0.0f);
+    bend_nn_.assign(n, 1.0f);
+    breeze_e_.assign(n, 0.0f);
+    breeze_n_.assign(n, 0.0f);
+    std::vector<float> layer(n);
+    bool high = false;
+    for (int c = 0; c < n; ++c) {
+        layer[c] = static_cast<float>(1.0 - 0.75 * smoothstep(800.0, 4200.0, surface_height_m_[c]));
+        high = high || layer[c] < 0.97f;
+    }
+    if (high) {
+        SparseMatrix a;
+        a.rows = n;
+        a.offsets.assign(n + 1, 0);
+        std::vector<int32_t> cells(n);
+        for (int c = 0; c < n; ++c) {
+            cells[c] = c;
+            a.offsets[c + 1] = a.offsets[c] + g.neighbor_count(c) + 1;
+        }
+        a.cols.resize(a.offsets[n]);
+        a.vals.assign(a.offsets[n], 0.0);
+        std::vector<double> be(n, 0.0), bn(n, 0.0);
+        parallel_for(n, parallel_threads(), [&](int b, int e) {
+            for (int c = b; c < e; ++c) {
+                const int nb = g.neighbor_begin(c), cnt = g.neighbor_count(c), row = a.offsets[c];
+                a.cols[row] = c;
+                for (int k = 0; k < cnt; ++k) a.cols[row + 1 + k] = g.neighbor(nb + k);
+                for (int k = 0; k < cnt; ++k) {
+                    const int k1 = (k + 1) % cnt;
+                    const int p = g.neighbor(nb + k), q = g.neighbor(nb + k1);
+                    const Vec3 &pc = g.center(c), &pp = g.center(p), &pq = g.center(q);
+                    const Vec3 ec = pq - pp, ep = pc - pq, eq = pp - pc;
+                    const Vec3 normal = cross(eq, pq - pc);
+                    const double twice = length(normal);
+                    const double d = (layer[c] + layer[p] + layer[q]) / 3.0, w = d / (2.0 * twice);
+                    a.vals[row] += w * dot(ec, ec);
+                    a.vals[row + 1 + k] += w * dot(ec, ep);
+                    a.vals[row + 1 + k1] += w * dot(ec, eq);
+                    // -(D - 1) U . grad(tent), the tent's gradient being (normal x ec) / twice.
+                    const Vec3 slope = cross(normal / twice, ec) * 0.5;
+                    const Vec3 mid = normalize(pc + pp + pq), east = east_at(mid);
+                    be[c] -= (d - 1.0) * dot(east, slope);
+                    bn[c] -= (d - 1.0) * dot(cross(mid, east), slope);
+                }
+            }
+        }, 512);
+        std::vector<double> xe, xn;
+        parallel_for(2, 2, [&](int b, int e) {
+            for (int i = b; i < e; ++i) solve_sparse(a, i ? bn : be, i ? xn : xe, g.level(), cells, 1e-2, 20);
+        }, 1);
+        parallel_for(n, parallel_threads(), [&](int b, int e) {
+            for (int c = b; c < e; ++c) {
+                double a11 = 0, a12 = 0, a22 = 0, e1 = 0, e2 = 0, n1 = 0, n2 = 0;
+                for (int k = g.neighbor_begin(c); k < g.neighbor_end(c); ++k) {
+                    const double s = g.neighbor_distance(k);
+                    const double de = g.neighbor_dir_east(k) * s, dn = g.neighbor_dir_north(k) * s;
+                    const double fe = xe[g.neighbor(k)] - xe[c], fn = xn[g.neighbor(k)] - xn[c];
+                    a11 += de * de; a12 += de * dn; a22 += dn * dn;
+                    e1 += de * fe; e2 += dn * fe;
+                    n1 += de * fn; n2 += dn * fn;
+                }
+                const double det = a11 * a22 - a12 * a12;
+                if (std::fabs(det) < 1e-18) continue;
+                auto limit = [](double v) { return static_cast<float>(std::clamp(v, -0.9, 0.9)); };
+                bend_ee_[c] += limit((a22 * e1 - a12 * e2) / det);
+                bend_en_[c] += limit((a11 * e2 - a12 * e1) / det);
+                bend_ne_[c] += limit((a22 * n1 - a12 * n2) / det);
+                bend_nn_[c] += limit((a11 * n2 - a12 * n1) / det);
+            }
+        }, 512);
+    }
+    if (!orbit.tidally_locked()) {
+        // The continents, seen as broadly as a season's low pressure is.
+        const double cell_km = std::sqrt(4.0 * kPi / n) * radius_km_;
+        const int passes = std::clamp(static_cast<int>(std::lround(4.0 * (650.0 / cell_km) * (650.0 / cell_km))), 1, 160);
+        std::vector<float> s(land_frac_), next(n);
+        for (int p = 0; p < passes; ++p) {
+            parallel_for(n, parallel_threads(), [&](int b, int e) {
+                for (int c = b; c < e; ++c) {
+                    float sum = s[c];
+                    for (int k = g.neighbor_begin(c); k < g.neighbor_end(c); ++k) sum += s[g.neighbor(k)];
+                    next[c] = sum / static_cast<float>(g.neighbor_count(c) + 1);
+                }
+            }, 4096);
+            s.swap(next);
+        }
+        const double rot_hours = orbit.sidereal_day_years() * kHoursPerYear;
+        const double spin = std::clamp(24.0 / rot_hours, 0.0, 2.0);
+        parallel_for(n, parallel_threads(), [&](int b, int e) {
+            for (int c = b; c < e; ++c) {
+                double a11 = 0, a12 = 0, a22 = 0, e1 = 0, e2 = 0;
+                for (int k = g.neighbor_begin(c); k < g.neighbor_end(c); ++k) {
+                    const double d = g.neighbor_distance(k);
+                    const double de = g.neighbor_dir_east(k) * d, dn = g.neighbor_dir_north(k) * d;
+                    const double f = s[g.neighbor(k)] - s[c];
+                    a11 += de * de; a12 += de * dn; a22 += dn * dn;
+                    e1 += de * f; e2 += dn * f;
+                }
+                const double det = a11 * a22 - a12 * a12;
+                if (std::fabs(det) < 1e-18) continue;
+                const double scale = 5.5 * 1.6e6 / radius_m;  // m/s where the land share climbs by 1 in 1,600 km
+                const double ge = scale * (a22 * e1 - a12 * e2) / det, gn = scale * (a11 * e2 - a12 * e1) / det;
+                const double sl = std::sin(g.latitude(c));
+                const double t = -1.05 * std::tanh(4.0 * sl * spin);  // to the right in the north
+                // Strongest where the sun's seasons are strong but the winds are not the storms of the high latitudes.
+                const double lat = std::fabs(g.latitude(c)) * kRadToDeg;
+                const double share = 0.45 + 0.55 * smoothstep(4.0, 22.0, lat) * (1.0 - smoothstep(45.0, 70.0, lat));
+                breeze_e_[c] = static_cast<float>(share * (ge * std::cos(t) - gn * std::sin(t)));
+                breeze_n_[c] = static_cast<float>(share * (ge * std::sin(t) + gn * std::cos(t)));
+            }
+        }, 512);
+    }
+    // Kept as saved, so a loaded world blows exactly as it did.
+    for (auto *v : {&bend_ee_, &bend_en_, &bend_ne_, &bend_nn_, &breeze_e_, &breeze_n_})
+        for (float &x : *v) x = half_to_float(float_to_half(x));
+}
+
+// The year's mean winds as the ground leaves them.
+void Climate::refresh_year_winds() {
+    const int n = coarse().cell_count();
+    if (annual_wind_u_.empty()) {
+        year_wind_u_.clear();
+        year_wind_v_.clear();
+        return;
+    }
+    year_wind_u_.resize(n);
+    year_wind_v_.resize(n);
+    for (int c = 0; c < n; ++c) {
+        double u = annual_wind_u_[c], v = annual_wind_v_[c];
+        double au, av;
+        shape_wind(c, 0.0, u, v, au, av);
+        year_wind_u_[c] = static_cast<float>(u);
+        year_wind_v_[c] = static_cast<float>(v);
+    }
+}
+
+void Climate::shape_wind(int c, double declination, double &u, double &v, double &aloft_u, double &aloft_v) const {
+    // Over a year land is a little warmer than the sea at the same latitude
+    // where the sun is strong; the season swings it either way.
+    const double hemisphere = std::clamp(coarse().latitude(c) * kRadToDeg / 12.0, -1.0, 1.0);
+    const double season = 0.3 + hemisphere * std::clamp(declination / 0.41, -1.6, 1.6);
+    const double u1 = bend_ee_[c] * u + bend_ne_[c] * v + season * breeze_e_[c];
+    const double v1 = bend_en_[c] * u + bend_nn_[c] * v + season * breeze_n_[c];
+    // The surface wind turns round high ground. The air a mountain's height up, which
+    // carries the moisture, goes over it and drops its rain on the way.
+    aloft_u = u + season * breeze_e_[c];
+    aloft_v = v + season * breeze_n_[c];
+    u = u1;
+    v = v1;
+}
+
+void Climate::update_ocean(const std::vector<float> &elev, const PlanetParams &params, const Orbit &orbit, bool solve) {
+    const int n = coarse().cell_count();
+    std::fill(current_wm2_.begin(), current_wm2_.end(), 0.0f);
+    std::fill(current_u_.begin(), current_u_.end(), 0.0f);
+    std::fill(current_v_.begin(), current_v_.end(), 0.0f);
+    // A locked planet's wind blows straight at its substellar point and stirs
+    // no gyres; its ocean's heat is in locked_transport_factor.
+    if (locked_ || !tuning_.ocean_currents || static_cast<int>(year_wind_u_.size()) != n) {
+        ocean_flow_ = {};
+        return;
+    }
+    OceanInput in;
+    in.elevation = &elev;
+    in.sea_level_m = params.ocean_level_m;
+    in.radius_km = params.radius_km;
+    in.rotation_hours = orbit.sidereal_day_years() * kHoursPerYear;
+    in.wind_east = &year_wind_u_;
+    in.wind_north = &year_wind_v_;
+    in.annual_sun = &annual_insol_;
+    if (solve) {
+        solve_ocean(mapping_, in, ocean_flow_);
+        for (float &h : ocean_flow_.heat) h = half_to_float(float_to_half(h));
+    }
+    show_ocean(mapping_, in, land_frac_, ocean_flow_);
+    for (int c = 0; c < n; ++c) {
+        current_wm2_[c] = ocean_flow_.heat[c];
+        current_u_[c] = ocean_flow_.east[c];
+        current_v_[c] = ocean_flow_.north[c];
+    }
+}
+
+void Climate::save_circulation(ByteWriter &w) const {
+    w.put<int32_t>(circulation_);
+    if (circulation_ == kLatitudeBands) return;
+    w.put<uint8_t>(circulation_stale_ ? 1 : 0);
+    for (const auto *v : {&bend_ee_, &bend_en_, &bend_ne_, &bend_nn_, &breeze_e_, &breeze_n_, &ocean_flow_.heat}) {
+        std::vector<uint16_t> half(v->size());
+        for (size_t i = 0; i < v->size(); ++i) half[i] = float_to_half((*v)[i]);
+        w.put_array(half);
+    }
+    w.put_array(ocean_flow_.stream);
+}
+
+bool Climate::load_circulation(ByteReader &r) {
+    int32_t model = 0;
+    uint8_t stale = 0;
+    if (!r.get(model) || model < 0 || model > kLatestCirculation) return false;
+    circulation_ = model;
+    ocean_flow_ = {};
+    if (model == kLatitudeBands) return true;
+    const size_t n = static_cast<size_t>(coarse().cell_count());
+    if (!r.get(stale)) return false;
+    for (auto *v : {&bend_ee_, &bend_en_, &bend_ne_, &bend_nn_, &breeze_e_, &breeze_n_, &ocean_flow_.heat}) {
+        std::vector<uint16_t> half;
+        if (!r.get_array(half, n) || (half.size() != n && !(v == &ocean_flow_.heat && half.empty()))) return false;
+        v->resize(half.size());
+        for (size_t i = 0; i < half.size(); ++i) {
+            (*v)[i] = half_to_float(half[i]);
+            if (!std::isfinite((*v)[i])) return false;
+        }
+    }
+    if (!r.get_array(ocean_flow_.stream, n) || ocean_flow_.stream.size() != ocean_flow_.heat.size()) return false;
+    for (const float v : ocean_flow_.stream)
+        if (!std::isfinite(v)) return false;
+    circulation_stale_ = stale != 0;
+    circulation_loaded_ = true;  // the next update_terrain shows it and solves nothing
+    return true;
 }
 
 // --- Insolation and winds --------------------------------------------------------
@@ -626,18 +878,29 @@ void Climate::compute_annual_winds(const Orbit &orbit) {
         return;
     }
     const int nc = coarse().cell_count();
+    const bool shaped = circulation_ == kFlowing && static_cast<int>(bend_ee_.size()) == nc;
+    ms_wind_u_.resize(nc);
+    ms_wind_v_.resize(nc);
     parallel_for(
         nc, parallel_threads(),
         [&](int b, int e) {
             for (int c = b; c < e; ++c) {
-                const double u = annual_wind_u_[c], v = annual_wind_v_[c];
-                wind_u_[c] = annual_wind_u_[c];
-                wind_v_[c] = annual_wind_v_[c];
+                double u = annual_wind_u_[c], v = annual_wind_v_[c];
+                double au = u, av = v;
+                if (shaped) shape_wind(c, 0.0, u, v, au, av);
+                wind_u_[c] = static_cast<float>(u);
+                wind_v_[c] = static_cast<float>(v);
                 rising_[c] = annual_rising_[c];
-                upslope_[c] = static_cast<float>((u * grad_e_[c] + v * grad_n_[c]) * 1e-3);
+                ms_wind_u_[c] = static_cast<float>(au);
+                ms_wind_v_[c] = static_cast<float>(av);
+                upslope_[c] = static_cast<float>((au * grad_e_[c] + av * grad_n_[c]) * 1e-3);
             }
         },
         256);
+    if (shaped) {
+        year_wind_u_ = wind_u_;
+        year_wind_v_ = wind_v_;
+    }
 }
 
 const std::vector<float> &Climate::annual_insolation(const Orbit &orbit) {
@@ -653,17 +916,24 @@ const std::vector<float> &Climate::annual_insolation_swing(const Orbit &orbit) {
 void Climate::compute_winds(const Orbit &orbit, const SunState &mid) {
     const HexGrid &g = coarse();
     const WindModel wm = WindModel::from(orbit, mid);
+    const bool shaped = circulation_ == kFlowing && static_cast<int>(bend_ee_.size()) == g.cell_count();
+    ms_wind_u_.resize(g.cell_count());
+    ms_wind_v_.resize(g.cell_count());
     parallel_for(
         g.cell_count(), parallel_threads(),
         [&](int b, int e) {
             for (int c = b; c < e; ++c) {
                 double u, v, r;
                 wm.at(g.latitude(c), g.center(c), u, v, r);
+                double au = u, av = v;
+                if (shaped) shape_wind(c, wm.day_night_flow ? 0.0 : mid.declination, u, v, au, av);
                 wind_u_[c] = static_cast<float>(u);
                 wind_v_[c] = static_cast<float>(v);
                 rising_[c] = static_cast<float>(r);
                 // Forced vertical motion (m/s) where wind meets a slope.
-                upslope_[c] = static_cast<float>((u * grad_e_[c] + v * grad_n_[c]) * 1e-3);
+                ms_wind_u_[c] = static_cast<float>(au);
+                ms_wind_v_[c] = static_cast<float>(av);
+                upslope_[c] = static_cast<float>((au * grad_e_[c] + av * grad_n_[c]) * 1e-3);
             }
         },
         256);
@@ -768,6 +1038,7 @@ void Climate::step_temperature(double dt_years, const ClimateDrivers &drv, bool 
     // Pass 1: surface temperatures. In annual mode, also how much each
     // surface's equilibrium moves per kelvin of the global mean that the
     // heat transport pulls it toward.
+    const bool regional = !regional_.land_wm2.empty();
     std::vector<float> sens_o, sens_l;
     if (annual) {
         sens_o.resize(n);
@@ -778,6 +1049,8 @@ void Climate::step_temperature(double dt_years, const ClimateDrivers &drv, bool 
         [&](int b, int e) {
             for (int c = b; c < e; ++c) {
                 const double s = insol_[c];
+                const double sea_extra = current_wm2_[c] + (regional ? regional_.sea_wm2[c] : 0.0f);
+                const double land_extra = regional ? regional_.land_wm2[c] : 0.0f;
                 // Ocean surface. In annual mode the albedo is the one the last annual
                 // step left: its sunlight-weighted cover, not the year-round mean.
                 const double ice = tuning_.ice_albedo_feedback ? ice_ocean_[c] : 0.0;
@@ -786,10 +1059,10 @@ void Climate::step_temperature(double dt_years, const ClimateDrivers &drv, bool 
                                             : (1.0 - ice) * tuning_.albedo_ocean + ice * tuning_.albedo_sea_ice;
                 albedo_o_[c] = static_cast<float>(a_o);
                 const double sw_o = annual ? static_cast<double>(swing_ocean_[c]) : 0.0;
-                const double teq_o = equilibrium(s * (1.0 - a_o), forcing_, transport_k_, t_bar, 0.0, 0.0, current_wm2_[c],
+                const double teq_o = equilibrium(s * (1.0 - a_o), forcing_, transport_k_, t_bar, 0.0, 0.0, sea_extra,
                                                  t_ocean_[c], sw_o);
                 teq_ocean_[c] = static_cast<float>(teq_o);
-                const double olr_o = s * (1.0 - a_o) + current_wm2_[c] - transport_k_ * (teq_o - t_bar);
+                const double olr_o = s * (1.0 - a_o) + sea_extra - transport_k_ * (teq_o - t_bar);
                 t_ocean_[c] = static_cast<float>(relax(t_ocean_[c], teq_o, olr_o, tuning_.heat_capacity_ocean, 0.0, sw_o));
 
                 // Land surface, exchanging heat with sea air near coasts.
@@ -800,10 +1073,10 @@ void Climate::step_temperature(double dt_years, const ClimateDrivers &drv, bool 
                 albedo_l_[c] = static_cast<float>(a_l);
                 const double m = tuning_.maritime_wm2k * maritime_[c];
                 const double sw_l = annual ? static_cast<double>(swing_land_[c]) : 0.0;
-                const double teq_l = equilibrium(s * (1.0 - a_l), forcing_, transport_k_, t_bar, m, t_ocean_[c], 0.0,
+                const double teq_l = equilibrium(s * (1.0 - a_l), forcing_, transport_k_, t_bar, m, t_ocean_[c], land_extra,
                                                  t_land_[c], sw_l);
                 teq_land_[c] = static_cast<float>(teq_l);
-                const double olr_l = s * (1.0 - a_l) - transport_k_ * (teq_l - t_bar) - m * (teq_l - t_ocean_[c]);
+                const double olr_l = s * (1.0 - a_l) + land_extra - transport_k_ * (teq_l - t_bar) - m * (teq_l - t_ocean_[c]);
                 t_land_[c] = static_cast<float>(relax(t_land_[c], teq_l, olr_l, tuning_.heat_capacity_land, m, sw_l));
                 if (annual) {
                     const double so = transport_k_ / feedback(t_ocean_[c], 0.0);
@@ -938,6 +1211,7 @@ void Climate::step_temperature(double dt_years, const ClimateDrivers &drv, bool 
     const double snow_da = tuning_.albedo_snow - tuning_.albedo_land;
     auto land_year = [&](int c, double t_start, double snow_start, double wet) {
         const float *sk = &annual_samples_[static_cast<size_t>(c) * kYear];
+        const double land_extra = regional ? regional_.land_wm2[c] : 0.0f;
         const double m = tuning_.maritime_wm2k * maritime_[c];
         const double k = transport_k_ + m;
         // Heat transport pulls toward the global mean, and sea air toward the
@@ -961,7 +1235,7 @@ void Climate::step_temperature(double dt_years, const ClimateDrivers &drv, bool 
         for (int year = 0; year < 2; ++year) {
             for (int i = 0; i < kYear; ++i) {
                 const double s_now = sk[i];
-                const double q = s_now * (1.0 - tuning_.albedo_land - snow * snow_da);
+                const double q = s_now * (1.0 - tuning_.albedo_land - snow * snow_da) + land_extra;
                 pull = pull_mean + pull_cos * year_cos[i] + pull_sin * year_sin[i];
                 for (int it = 0; it < 2; ++it) {  // Newton from the last sample's equilibrium
                     double slope = 0.0;
@@ -1130,13 +1404,14 @@ void Climate::step_moisture(double dt_years, int sweeps) {
     double *inv_loss = ms_inv_loss_.data();
     double *inv_loss_cap = ms_inv_loss_cap_.data();
 
+    const bool regional = !regional_.land_wm2.empty();
     parallel_for(
         n, parallel_threads(),
         [&](int b, int end) {
             for (int c = b; c < end; ++c) {
                 double total = 0.0;
                 for (int e = g.neighbor_begin(c); e < g.neighbor_end(c); ++e) {
-                    const double along = wind_u_[c] * g.neighbor_dir_east(e) + wind_v_[c] * g.neighbor_dir_north(e);
+                    const double along = ms_wind_u_[c] * g.neighbor_dir_east(e) + ms_wind_v_[c] * g.neighbor_dir_north(e);
                     const double r =
                         along > 0.0 ? along * kKmPerDayPerMs * g.edge_length(e) * radius_km_ / coarse_area_km2_[c] : 0.0;
                     out_rate[e] = static_cast<float>(r);
@@ -1151,7 +1426,7 @@ void Climate::step_moisture(double dt_years, int sweeps) {
                 const double sea = (1.0 - lf) * (1.0 - ice_ocean_[c]) * tu.evaporation_mm_day *
                                    std::exp(0.04 * std::clamp(t_ocean_[c] - 15.0, -40.0, 25.0)) * wind_factor;
                 const double ground = lf * (1.0 - snow_land_[c]) * 0.25 * precip_[c];
-                evap[c] = static_cast<float>(std::max(0.0, sea + ground));
+                evap[c] = static_cast<float>(std::max(0.0, sea + ground + (regional ? regional_.moisture_mm_day[c] : 0.0f)));
 
                 // Rain rate (1/day): a base rate, more where air rises, less where it
                 // sinks, more where wind is forced up a slope, less on lee slopes.
@@ -1160,6 +1435,7 @@ void Climate::step_moisture(double dt_years, int sweeps) {
                 dry[c] = static_cast<float>(std::exp(-tu.downslope_cut * std::max(0.0, -up) * 10.0));
                 rate[c] =
                     static_cast<float>(r0 * rain_factor(tu, rising_[c]) * dry[c] + tu.uplift_per_ms * std::max(0.0, up));
+                if (regional) rate[c] *= regional_.rain_gain[c];
                 // Air lifted over high ground cools and holds less water.
                 const double t_air = lf * t_land_[c] + (1.0 - lf) * t_ocean_[c] -
                                      tu.lapse_rate_k_per_km * 1e-3 * surface_height_m_[c];
@@ -1547,6 +1823,8 @@ void Climate::downscale(const std::vector<float> &elev, double ocean_level, Fine
     const float ocean_f = static_cast<float>(ocean_level);
     const float days_f = static_cast<float>(kDaysPerYear);
     const CoarseFullCell *cf_data = cf.data();
+    // Circulation 1 follows the fine coast itself (climate/ocean.h).
+    const bool flowing = circulation_ == kFlowing && static_cast<int>(ocean_flow_.fine_east.size()) == nf;
     parallel_for(nf, threads, [&](int b, int e) {
         bool chunk_steam = false;
         for (int f = b; f < e; ++f) {
@@ -1622,8 +1900,8 @@ void Climate::downscale(const std::vector<float> &elev, double ocean_level, Fine
                     season = 0.5f * (winter - summer);
                 }
                 out.cloud[f] = cl;
-                out.current_east[f] = cu;
-                out.current_north[f] = cv;
+                out.current_east[f] = flowing ? ocean_flow_.fine_east[f] : cu;
+                out.current_north[f] = flowing ? ocean_flow_.fine_north[f] : cv;
                 out.ice_season[f] = season;
                 const float steam_val =
                     t > 32.0f ? static_cast<float>(steam_from_sea(t) * (1.0 - std::clamp<double>(ice, 0.0, 1.0))) : 0.0f;
@@ -1832,6 +2110,11 @@ void Climate::hash(uint64_t &h) const {
     fnv1a(h, &transport_k_, sizeof(transport_k_));
     fnv1a(h, &forcing_, sizeof(forcing_));
     fnv1a(h, &annual, sizeof(annual));
+    if (circulation_ != kLatitudeBands) {
+        fnv1a(h, ocean_flow_.stream.data(), ocean_flow_.stream.size() * sizeof(float));
+        for (const auto *v : {&bend_ee_, &bend_en_, &breeze_e_, &breeze_n_, &ocean_flow_.heat})
+            fnv1a(h, v->data(), v->size() * sizeof(float));
+    }
 }
 
 void Climate::save(ByteWriter &w) const {
@@ -1901,7 +2184,8 @@ constexpr int kShownSteps = 48;
 
 const std::vector<float> &Climate::year_wind(bool east) const {
     if (frozen()) return east ? base_wind_u_ : base_wind_v_;
-    const std::vector<float> &annual = east ? annual_wind_u_ : annual_wind_v_;
+    const std::vector<float> &shaped = east ? year_wind_u_ : year_wind_v_;
+    const std::vector<float> &annual = !shaped.empty() ? shaped : east ? annual_wind_u_ : annual_wind_v_;
     const std::vector<float> &live = east ? wind_u_ : wind_v_;
     return annual.size() == live.size() ? annual : live;
 }

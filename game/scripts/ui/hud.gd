@@ -45,11 +45,6 @@ var _pace_behind := false  # the label shows the pace kept, not the speed chosen
 const PACE_BEHIND_COLOUR := Color(1.0, 0.72, 0.3)
 var _history_ms := 0
 var _pause_button: Button
-var _brush_buttons: Array[Button] = []
-var _brush_size: HSlider
-var _brush_size_label: Label
-var _brush_strength: HSlider
-var _brush_strength_label: Label
 var _help: PanelContainer
 var _help_centre: CenterContainer
 var _help_box: VBoxContainer
@@ -57,33 +52,22 @@ var _busy: PanelContainer
 var _busy_label: Label
 var _busy_back: Button
 var _flash: Label
-var _undo_button: Button
-var _redo_button: Button
-var _relief_note: Label
 var _was_limited := false
+var _refusal := ""                # why the last shaping order could not be carried out
 var _flash_until := 0
 var _state: Dictionary = {}
 var minimaps: MinimapPanel       # the layers as small maps, in the layer panel
 var layers: LayerPanel           # what the map shows
 # The planet's fate and its water.
 var _fate_sign: Label
-var _water_label: Label
-var _act_buttons: Array[Button] = []
-var _plate_buttons: Array[Button] = []
-var _plate_note: Label
-var _plate_hint: Label
-var _act_note: Label
 var _ocean_row: Array[Control] = []
 var _alarm: PanelContainer
-var _moon_box: VBoxContainer
-var _moon_design: VBoxContainer
-var _moon_text: Label
-var _moon_strike: Button
 var _alarm_title: Label
 var _alarm_text: Label
 var _alarm_revert: Button
 
 var hardships: Node
+var toolbox: Toolbox             # the pages that shape the planet, and the tools on them
 
 # Part 2 (sprint 5).
 var part2: Part2Hud
@@ -143,8 +127,8 @@ func setup(main_node: Node) -> void:
 	for c in [_alarm, _busy, _help_centre]:   # over the bar and the workspace while they show
 		c.move_to_front()
 	main.snapshot_applied.connect(_on_snapshot)
+	move_child(toolbox.marks, 0)     # on the map, under everything
 	on_overlay_changed(0)
-	on_brush_changed()
 
 
 # --- Builders ---------------------------------------------------------------------
@@ -227,10 +211,13 @@ func _slider(parent: Control, key: String, title: String, lo: float, hi: float, 
 	return s
 
 
-# Worldbuilding's controls, a group to a page (shell/build_page.gd shows one at a time
-# with the world's readings above it): [title, the word on its tab].
-const SECTIONS := [["What will be hard", "Hardships"], ["Star and orbit", "Orbit"], ["Water and air", "Planet"],
-	["Shape the land", "Land"], ["Comets, volcanoes and the moon", "Events"]]
+# Worldbuilding's pages (shell/build_page.gd shows one at a time under the world's
+# readings, with a tab for the first seven): [title, what it is for]. Toolbox.PAGE_IDS names them.
+const SECTIONS := [["The planet", "Its orbit, its turning and its size"], ["Shape the land", "By hand, or a whole landform at once"],
+	["Shape the water", "Where it runs, where it gathers, and how much there is"], ["Shape the climate", "The air, and what warms or wets a region"],
+	["Move the rock", "Plates, plumes and the mountains they build"], ["Natural riches", "What people will one day find in the land"],
+	["Bodies from the sky", "Each leaves its mark on the ground and in the air"],
+	["What will be hard", "Each hardship, how strong it is, and what would change it"], ["What this world remembers", "Its history so far, the latest first"]]
 var _sections: Array[VBoxContainer] = []
 
 
@@ -255,10 +242,22 @@ func _build_sections() -> void:
 		_sections.append(sec)
 	hardships = HardshipPanel.new()
 	add_child(hardships)
-	hardships.setup(main, summary, _sections[0])
-	var box: VBoxContainer = _sections[1]
+	hardships.setup(main, summary, _sections[7])
+	toolbox = Toolbox.new()
+	add_child(toolbox)
+	toolbox.setup(main, self)
+	toolbox.build_head(build_head)
+	var ways := HBoxContainer.new()
+	ways.add_theme_constant_override("separation", 22)
+	build_head.add_child(ways)
+	for way in [["What will be hard, and why", "hardships"], ["What this world remembers", "history"]]:
+		var to: String = way[1]
+		var b := ShellTheme.button(way[0], func(): toolbox.show_page(to), "QuietButton")
+		b.focus_mode = Control.FOCUS_NONE
+		b.add_theme_font_size_override("font_size", ShellTheme.SMALL)
+		ways.add_child(b)
+	var box: VBoxContainer = _sections[0]
 
-	# Star and orbit
 	_slider(box, "zone", "Habitable zone", 0.0, 1.0, 0.001,
 		func(v): return "%.2f AU" % _zone_from(v),
 		func(v): _queue_param("zone_distance_au", _zone_from(v)))
@@ -282,22 +281,9 @@ func _build_sections() -> void:
 		_flush_params())
 	box.add_child(_locked)
 
-	# Planet
-	box = _sections[2]
 	_slider(box, "radius", "Radius", 3389.5, 15927.5, 0.5,
 		func(v): return "%.0f km (%.2f × Earth)" % [v, v / 6371.0],
 		func(v): _queue_param("radius_km", v), true)
-	_slider(box, "ocean", "Ocean level", -4000.0, 4000.0, 10.0,
-		func(v): return "%+.0f m" % v,
-		func(v): _queue_param("ocean_level_m", v))
-	# The sea is no longer a setting in play: acts and processes move it.
-	# Developer mode keeps the slider.
-	_ocean_row = [_value_labels["ocean"].get_parent(), _sliders["ocean"]]
-	_build_water_section(box)
-	var air := HBoxContainer.new()
-	box.add_child(air)
-	_button(air, "Weather rock", func(): main.geological_pulse(main.WEATHERING)).tooltip_text = "Bind up to half the airborne carbon dioxide in rock. Run time to cool the climate. Cannot be undone."
-	_button(air, "Release gas", func(): main.geological_pulse(main.OUTGAS)).tooltip_text = "Vent carbon dioxide from the mantle, up to twice the current amount. Run time to warm the climate. Cannot be undone."
 	_readout = Label.new()
 	_readout.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	_readout.add_theme_font_size_override("font_size", FONT_SIZE - 2)
@@ -306,42 +292,18 @@ func _build_sections() -> void:
 	_history = HistoryChart.new()
 	_history.tooltip_text = "Carbon dioxide and temperature over time. At 100,000 years a second or faster, nudge the orbit and watch carbon dioxide answer."
 	box.add_child(_history)
-
-	# Sculpt
-	box = _sections[3]
-	var brush_row := HBoxContainer.new()
-	var brush_tips := [
-		"Sculpt ({tool_1}): left-drag raises, right-drag lowers ({tool_flip} swaps them)",
-		"Smooth ({tool_2}): left-drag smooths, right-drag roughens ({tool_flip} swaps them)",
-		"Roughen ({tool_3}): left-drag roughens, right-drag smooths ({tool_flip} swaps them)",
-		"Drag ({tool_4}): moves the land with the pointer; right-drag spins the globe",
-	]
-	for item in [["Sculpt", 0], ["Smooth", 1], ["Roughen", 2], ["Drag", 3]]:
-		var kind: int = item[1]
-		var b := _button(brush_row, item[0], func(): main.set_brush(kind if main.brush_kind != kind else -1), true)
-		b.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-		Controls.tip(b, brush_tips[kind] + "\nShift-scroll or {tool_less} {tool_more} size the brush, Ctrl-scroll sets its strength; middle-drag moves the camera.")
-		_brush_buttons.append(b)
-	box.add_child(brush_row)
-	_brush_size = _slider(box, "brush_size", "Brush size", 50.0, 3000.0, 10.0,
-		func(v): return "%.0f km" % v,
-		func(v): main.brush_radius_km = v)
-	_brush_strength = _slider(box, "brush_strength", "Strength", 0.0, 1.0, 0.01,
-		func(v): return _strength_text(v),
-		func(v): _set_strength(v))
-	var undo_row := HBoxContainer.new()
-	_undo_button = Controls.caption(_button(undo_row, "", func(): main.undo()), "Undo ({undo})")
-	_redo_button = Controls.caption(_button(undo_row, "", func(): main.redo()), "Redo ({redo})")
-	box.add_child(undo_row)
-	_relief_note = _note(box, "")
-	_build_plates_section(box)
-	var ages := HBoxContainer.new()
-	box.add_child(ages)
-	_button(ages, "Erode land", func(): main.geological_pulse(main.ERODE)).tooltip_text = "Run one pulse of river and ice erosion. Sediment settles on plains, in lakes and at the coast. Undo reverses the pulse."
-	_button(ages, "Drift plates", func(): main.geological_pulse(main.DRIFT)).tooltip_text = "Move the plates and land by five million years of motion. The clock stays put. Undo restores both."
-
-	# Acts and the moon
-	_build_acts_section(_sections[4])
+	toolbox.build_land(_sections[1])
+	toolbox.build_water(_sections[2])
+	# The sea is not a setting in play: water, ice and the land move it. Developer mode keeps the slider.
+	_slider(_sections[2], "ocean", "Ocean level", -4000.0, 4000.0, 10.0,
+		func(v): return "%+.0f m" % v,
+		func(v): _queue_param("ocean_level_m", v))
+	_ocean_row = [_value_labels["ocean"].get_parent(), _sliders["ocean"]]
+	toolbox.build_climate(_sections[3])
+	toolbox.build_geology(_sections[4])
+	toolbox.build_riches(_sections[5])
+	toolbox.build_events(_sections[6])
+	toolbox.build_history(_sections[8])
 
 
 # Opens a group of the planet's controls in the workspace.
@@ -351,147 +313,35 @@ func _show_section(i: int) -> void:
 	shell.open("build", {"section": i}, "replace" if shell.showing() == "build" else "push")
 
 
-# Water and the acts that change it: an icy comet brings water, a volcanic
-# age brings carbon dioxide and water vapour for millions of years.
-func _build_water_section(box: VBoxContainer) -> void:
-	_water_label = Label.new()
-	_water_label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-	_water_label.add_theme_font_size_override("font_size", FONT_SIZE - 1)
-	box.add_child(_water_label)
-
-
-func _build_acts_section(box: VBoxContainer) -> void:
-	var row := HBoxContainer.new()
-	for item in [["Icy comet ({tool_5})", 1], ["Volcanic age ({tool_6})", 2]]:
-		var kind: int = item[1]
-		var b := _button(row, "", func(): main.set_act(kind if main.act_kind != kind else 0), true)
-		Controls.caption(b, item[0])
-		b.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-		_act_buttons.append(b)
-	_act_buttons[0].tooltip_text = "Brings about 25 m of water (the whole planet's worth), leaves a crater and a short warm pulse."
-	_act_buttons[1].tooltip_text = "For 3 million years: 15 times the volcanoes' carbon dioxide and some water vapour, and a lava province.\nAges that overlap add up."
-	box.add_child(row)
-	_act_note = _note(box, "")
-	_act_note.add_theme_color_override("font_color", UiTheme.ACCENT)
-	_act_note.visible = false
-	_build_moon_section(box)
-
-
-# Restless Ground: the plates under the land. Their edges raise ranges, open
-# rifts and ocean floor, and set where volcanoes and earthquakes come. While
-# time runs the edges rework the land; each edit can be undone.
-const PLATE_TIPS := [
-	"Push: drag from a plate toward where it should go (its speed below).\nWhere plates close, ranges, trenches and volcano chains rise; where they part, rifts and ocean floor.",
-	"Split: drag along the line where a plate should break in two. The new plate drifts apart from the old.",
-	"Weld: click a plate to join it to the neighbour it shares the longest edge with.",
-	"Plume: click to start a mantle plume (a hotspot) there, or click one to end it. It builds a volcano and a trail of older islands.",
-	"Drag across a plate, then run time. The halves push together to raise mountains on land or volcanic arcs at sea.",
-	"Drag across a plate to pull the halves apart. Run time to open a rift on land or a spreading ridge at sea.",
-]
-
-
-func _build_plates_section(box: VBoxContainer) -> void:
-	_heading(box, "Plates")
-	var row := HBoxContainer.new()
-	box.add_child(row)
-	for i in PLATE_TIPS.size():
-		if i == main.PLATE_RANGE:
-			row = HBoxContainer.new()
-			box.add_child(row)
-		var kind: int = main.PLATE_ACT + i
-		var b := _button(row, ["Push", "Split", "Weld", "Plume", "Draw a range", "Open a rift"][i], func(): main.set_act(kind if main.act_kind != kind else 0), true)
-		b.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-		var slot: int = main.slot_of_act(kind)
-		Controls.tip(b, PLATE_TIPS[i] + ("\nKey: {tool_%d}" % (slot + 1) if slot >= 0 else ""))
-		_plate_buttons.append(b)
-	var rules: Dictionary = SimCore.plate_rules()
-	_slider(box, "plate_rate", "Push speed", float(rules["min_rate_mm"]), float(rules["max_rate_mm"]), 1.0,
-		func(v): return "%.0f mm a year" % v,
-		func(v): main.plate_rate_mm = v)
-	_sliders["plate_rate"].set_value_no_signal(float(rules["default_rate_mm"]))
-	_value_labels["plate_rate"].text = "%.0f mm a year" % float(rules["default_rate_mm"])
-	_plate_hint = _note(box, "")
-	_plate_hint.add_theme_color_override("font_color", UiTheme.ACCENT)
-	_plate_hint.visible = false
-	_plate_note = _note(box, "")
-
-
 func on_plates_changed() -> void:
-	if _plate_note == null:
-		return
+	var note: Label = toolbox._notes["plates"]
 	var info: Dictionary = main.plate_info
 	var plates: Array = info.get("plates", [])
 	if plates.is_empty():
-		_plate_note.text = ""
+		note.text = ""
 		return
 	var fastest := 0.0
 	for p in plates:
 		fastest = maxf(fastest, float(p["speed_mm"]))
-	_plate_note.text = "%d plates, the fastest %.0f mm a year · %d volcanoes · %d plumes · %d active fault lines" % [
+	note.text = "%d plates, the fastest %.0f mm a year · %d vents · %d plumes · %d active fault lines" % [
 		plates.size(), fastest, info.get("volcanoes", []).size(), info.get("hotspots", []).size(), int(info.get("faults", 0))]
 
 
 # The moon: designed by the player in the barren-rock era, made by a giant
 # impact the core works out; afterwards, what it does for the planet.
-func _build_moon_section(box: VBoxContainer) -> void:
-	_heading(box, "Moon")
-	_moon_box = box
-	_moon_design = VBoxContainer.new()
-	_moon_design.add_theme_constant_override("separation", 6)
-	box.add_child(_moon_design)
-	_slider(_moon_design, "moon_mass", "Moon size", 0.2, 2.4, 0.05,
-		func(v): return "%.2f × the Moon" % v,
-		func(v):
-			main.moon_mass = v * 0.0123
-			_refresh_moon())
-	_slider(_moon_design, "moon_distance", "Distance", 20.0, 90.0, 1.0,
-		func(v): return "%.0f planet radii" % v,
-		func(v):
-			main.moon_distance = v
-			_refresh_moon())
-	_sliders["moon_mass"].set_value_no_signal(1.0)
-	_sliders["moon_distance"].set_value_no_signal(60.0)
-	_value_labels["moon_mass"].text = "1.00 × the Moon"
-	_value_labels["moon_distance"].text = "60 planet radii"
-	_moon_strike = _button(_moon_design, "", func(): main.set_act(3 if main.act_kind != 3 else 0), true)
-	Controls.caption(_moon_strike, "Strike: make this moon ({tool_7})")
-	_moon_strike.tooltip_text = "Once in Part 1. Click the globe where the impactor strikes."
-	_act_buttons.append(_moon_strike)
-	_moon_text = _note(box, "")
-
-
 func _refresh_moon() -> void:
-	if _moon_text == null or main.sim == null:
+	if toolbox.open_page() != "events" or main.sim == null:
 		return
+	var note: Label = toolbox._notes["moon"]
 	var f: Dictionary = _state.get("fate", {})
 	if f.get("has_moon", false):
-		_moon_design.visible = false
-		_moon_text.text = "A moon %.2f × the Moon's mass at %.0f planet radii. Its tides are %.1f × Earth's, filling tidal pools along the coasts, and it holds the tilt steady." % [
+		note.text = "A moon %.2f × the Moon's mass at %.0f planet radii. Its tides are %.1f × Earth's, filling tidal pools along the coasts, and it holds the tilt steady." % [
 			f["moon_mass"] / 0.0123, f["moon_distance"], f.get("moon_tide", 0.0)]
 		return
-	_moon_design.visible = true
 	var wander := "No moon: the tilt wanders up to ±8° over millions of years (now %+.0f°), and the tides are the sun's alone." % f.get("tilt_wander_deg", 0.0)
-	var d: Dictionary = main.sim.design_moon(main.moon_mass, main.moon_distance)
-	_moon_text.text = "%s\nThe impact that would make this moon: a body %.2f × this planet's mass at %.1f km/s, %.0f° from straight down. It would leave a %.0f-hour day, a %.0f° tilt and tides %.1f × Earth's." % [
+	var d: Dictionary = main.sim.design_moon(main.hand.moon_mass(), main.hand.values["moon_far"])
+	note.text = wander if main.hand.tool != "moon" else "%s\nThe impact that would make this moon: a body %.2f × this planet's mass at %.1f km/s, %.0f° from straight down. It would leave a %.0f-hour day, a %.0f° tilt and tides %.1f × Earth's." % [
 		wander, d["impactor_mass"], d["speed_kms"], d["angle_deg"], d["day_hours"], d["tilt_deg"], d["tide"]]
-
-
-func on_act_changed() -> void:
-	for i in _act_buttons.size():
-		_act_buttons[i].set_pressed_no_signal(main.act_kind == i + 1)
-	for i in _plate_buttons.size():
-		_plate_buttons[i].set_pressed_no_signal(main.act_kind == main.PLATE_ACT + i)
-	# Acts can't be undone: said when one is armed, where the player decides.
-	var plate: bool = main.act_kind >= main.PLATE_ACT
-	_act_note.visible = main.act_kind > 0 and not plate
-	if main.act_kind > 0 and not plate:
-		_act_note.text = Controls.text("Click the globe · can't be undone · {cancel} or right-click cancels")
-	if _plate_hint:
-		_plate_hint.visible = plate
-		if plate:
-			var edit: int = main.act_kind - main.PLATE_ACT
-			_plate_hint.text = PLATE_TIPS[edit] if edit >= main.PLATE_RANGE else ("Drag on the globe" if edit < 2 else "Click the globe")
-			_plate_hint.text += Controls.text(" · {undo} undoes · {cancel} puts the tool down")
 
 
 func _water_text(state: Dictionary) -> String:
@@ -518,7 +368,6 @@ func _update_fate(state: Dictionary) -> void:
 	var sign: String = f.get("sign", "")
 	_fate_sign.text = sign
 	_fate_sign.visible = sign != ""
-	_water_label.text = _water_text(state)
 
 
 # The ripple's line, above the overlay bar (scripts/ui/ripple.gd).
@@ -698,11 +547,17 @@ func _fill_help() -> void:
 	rows["Views and panels"].push_front([Controls.key("map_view_1") + " … " + Controls.key("map_view_%d" % Globe.OVERLAYS.size()), "Map views: " + ", ".join(Globe.OVERLAYS).to_lower()])
 	for group in ["Camera", "Time", "Views and panels"]:
 		_help_grid(left, group, rows.get(group, []))
+	# Before the age of life: a page's tools on the number keys, the pages on Ctrl and a number.
+	var building: Array = [["%s … %s" % [Controls.key("tool_1"), Controls.key("tool_10")], "The tools of the page that is open, in order"]]
+	for i in main.BUILD_TABS.size():
+		var tools: Array = WorldHand.PAGES.get(Toolbox.PAGE_IDS[i], [])
+		building.append([Controls.key("tool_%d" % (Controls.TOOL_BANK + i + 1)), main.BUILD_TABS[i] + (": " + ", ".join(tools.map(WorldHand.title)).to_lower() if not tools.is_empty() else ": orbit, turning and size")])
+	_help_grid(right, "Shaping the planet", building)
 	var slots: Array = []
 	for i in Controls.TOOL_BANK:
 		var k := Controls.key("tool_%d" % (i + 1))
-		if k != "":
-			slots.append([k, main.tool_slot_name(i, false) + "   ·   " + main.tool_slot_name(i, true)])
+		if k != "" and main.tool_slot_name(i, true) != "(empty)":
+			slots.append([k, main.tool_slot_name(i, true)])
 	# Powers That Grow: the second bank holds only the age of life's larger powers, listed on one line.
 	var bank: Array = []
 	for i in range(Controls.TOOL_BANK, Controls.TOOL_SLOTS):
@@ -710,8 +565,8 @@ func _fill_help() -> void:
 		if k != "" and main.tool_slot_name(i, true) != "(empty)":
 			bank.append("%s %s" % [k, main.tool_slot_name(i, true).to_lower()])
 	if not bank.is_empty():
-		slots.append(["", "After: " + ", ".join(bank)])
-	_help_grid(right, "Tool slots: before the age of life · after", slots)
+		slots.append(["", ", ".join(bank)])
+	_help_grid(right, "Tools in the age of life", slots)
 	_help_grid(right, "Tools", rows.get("Tools", []) + rows.get("Game", []))
 	_help_grid(right, "Mouse", Controls.MOUSE)
 	_help_grid(right, "The eon film", [[Controls.key("pause"), "Pause or continue"], [Controls.key("cancel"), "Skip to the species"]])
@@ -828,36 +683,6 @@ func _format_hours(h: float) -> String:
 	return "%.2f years" % (h / 8766.0)
 
 
-func _strength_text(v: float) -> String:
-	if main.brush_kind == main.DRAG:
-		return "moves with the pointer"
-	if main.brush_kind == main.SMOOTH:
-		return "%.0f%%" % (v * 100.0)
-	if main.brush_kind == main.ROUGHEN:
-		return "%.0f m of relief per stroke" % (v * main.ROUGHEN_M * main.era_scale())
-	if main.brush_kind < 0:
-		return "pick a brush"
-	return "%.0f m per stroke" % (v * main.SCULPT_M * main.era_scale())
-
-
-func _set_strength(v: float) -> void:
-	main.set_brush_strength(v)
-
-
-# Tools sized for the era: at geological speeds the brush reaches twice as
-# far and each stroke moves three times as much rock (main.era_scale()).
-func _sync_era(state: Dictionary) -> void:
-	var geological: bool = state.get("speed_index", 0) >= 6 and not state.get("locked", false)
-	var size_max := 6000.0 if geological else 3000.0
-	if _brush_size.max_value != size_max:
-		_brush_size.max_value = size_max
-		if main.brush_radius_km > size_max:
-			main.set_brush_radius(size_max)
-		on_brush_changed()
-		if geological:
-			flash("Geological time: continent-sized brushes")
-
-
 # --- Commands ---------------------------------------------------------------------
 
 func _queue_param(key: String, value) -> void:
@@ -875,26 +700,7 @@ func _flush_params() -> void:
 	_last_send_ms = Time.get_ticks_msec()
 
 
-# Show the great-circle stroke while aiming a cut. The simulation
-# extends it to the edges of the starting plate on release.
-func _draw() -> void:
-	if main == null or main._plate_from == Vector3.ZERO or main.act_kind - main.PLATE_ACT not in [main.PLATE_SPLIT, main.PLATE_RANGE, main.PLATE_RIFT]:
-		return
-	var start: Vector3 = main._plate_from
-	var end: Vector3 = main.pick(get_viewport().get_mouse_position())
-	if end == Vector3.ZERO or start.angle_to(end) < 0.001:
-		return
-	var points := PackedVector2Array()
-	var local := get_global_transform_with_canvas().affine_inverse()
-	for i in 33:
-		points.append(local * main.rig.screen_point(start.slerp(end, i / 32.0)))
-	draw_polyline(points, Color(0, 0, 0, 0.7), 5.0, true)
-	draw_polyline(points, UiTheme.ACCENT, 2.5, true)
-
-
 func _process(_delta: float) -> void:
-	if main._plate_from != Vector3.ZERO:
-		queue_redraw()
 	if not _pending.is_empty() and Time.get_ticks_msec() - _last_send_ms > 100:
 		_flush_params()
 	if _flash.text != "" and Time.get_ticks_msec() > _flash_until and not _flash.has_meta("fading"):
@@ -948,11 +754,11 @@ func _on_snapshot(state: Dictionary) -> void:
 	(_pause_button.get_meta("icon") as UiIcons.IconView).set_kind("play" if state["paused"] else "pause")
 	_clock.text = _clock_text(state)
 	_readout.text = _readout_text(state)
-	_undo_button.disabled = state.get("undo_count", 0) == 0
-	_redo_button.disabled = state.get("redo_count", 0) == 0
-	var relief: Dictionary = state.get("relief", {})
-	_relief_note.text = "Gravity's limits: peaks %.1f km, basins %.1f km" % [
-		relief.get("max_height_m", 9000.0) / 1000.0, relief.get("max_depth_m", 11000.0) / 1000.0]
+	toolbox.sync(state)
+	var refusal := String(state.get("shaping", {}).get("refusal", ""))
+	if refusal != _refusal and refusal != "":
+		flash(refusal)
+	_refusal = refusal
 	var limited: bool = state.get("stroke_limited", false)
 	if limited and not _was_limited:
 		flash("Limited by gravity")
@@ -966,7 +772,6 @@ func _on_snapshot(state: Dictionary) -> void:
 	if not state.get("busy", false) and int(state.get("planet_serial", -1)) == main._planet_wanted:
 		hardships.update_survey(state.get("hardships", {}))
 	_update_fate(state)
-	_sync_era(state)
 	_refresh_moon()
 	t = main._prof("hud_part1", t)
 	if state.get("annual_climate", false) != _legend_annual:
@@ -1142,18 +947,15 @@ func _readout_text(state: Dictionary) -> String:
 	var solar: float = o["solar_day_hours"]
 	var lines := []
 	lines.append("Presets: %s" % state.get("difficulty", ""))
-	lines.append("Year: %s" % _format_hours(o["year_days"] * 24.0))
-	lines.append("Solar day: %s" % ("none (tidally locked)" if solar < 0.0 else _format_hours(solar)))
-	lines.append("Sunlight: %.2f × Earth (now %.0f W/m²)" % [o["sunlight_relative"], o["flux_now_wm2"]])
-	lines.append("Gravity: %.1f m/s², escape %.1f km/s" % [phys["gravity_ms2"], phys["escape_velocity_kms"]])
+	lines.append("Year %s, solar day %s" % [_format_hours(o["year_days"] * 24.0), "none (tidally locked)" if solar < 0.0 else _format_hours(solar)])
+	lines.append("Sunlight %.2f × Earth's (now %.0f W/m²)" % [o["sunlight_relative"], o["flux_now_wm2"]])
+	lines.append("Gravity %.1f m/s², escape %.1f km/s" % [phys["gravity_ms2"], phys["escape_velocity_kms"]])
 	# CO2 is a trace gas, so it reads as parts per million of the air.
 	var co2_ppm: float = 1e6 * partial.get("carbon_dioxide", 0.0) / maxf(atmo["total_bar"], 1e-9)
-	lines.append("Air: %.2f bar (N₂ %.2f, O₂ %.2f)" % [atmo["total_bar"], partial.get("nitrogen", 0.0),
-		partial.get("oxygen", 0.0)])
-	lines.append("Greenhouse: %+.1f W/m² vs. Earth, CO₂ %.0f ppm" % [atmo["greenhouse_wm2"], co2_ppm])
-	lines.append("Mean temperature: %.1f °C now, %.1f °C annual mean" % [cl["global_mean_temperature_c"],
-		cl.get("annual_mean_temperature_c", cl["global_mean_temperature_c"])])
-	lines.append("Ocean: %.0f%% of surface, %.0f%% of it liquid" % [cl["ocean_share"] * 100.0, cl["liquid_ocean_share"] * 100.0])
+	lines.append("Air %.2f bar (N₂ %.2f, O₂ %.2f), CO₂ %.0f ppm" % [atmo["total_bar"], partial.get("nitrogen", 0.0),
+		partial.get("oxygen", 0.0), co2_ppm])
+	lines.append("%.1f °C now, %.1f °C over a year · %.0f%% sea" % [cl["global_mean_temperature_c"],
+		cl.get("annual_mean_temperature_c", cl["global_mean_temperature_c"]), cl["ocean_share"] * 100.0])
 	if Game.settings.developer_mode:
 		# Developer mode: the grid and the simulation's own timings.
 		lines.append("Grid: level %d (%d cells), climate level %d" % [state["grid_level"], state["cell_count"], state["climate_level"]])
@@ -1197,6 +999,7 @@ func on_overlay_changed(index: int) -> void:
 		9:
 			_knowledge_legend()
 	layers.on_overlay(index)
+	toolbox.on_overlay(index)
 
 
 # Capabilities You Can See: the knowledge layer's legend. A choice of what to
@@ -1331,19 +1134,6 @@ func _biome_legend() -> void:
 		row.add_child(l)
 		grid.add_child(row)
 	layers.legend.add_child(grid)
-
-
-# --- Brushes ----------------------------------------------------------------------------
-
-func on_brush_changed() -> void:
-	for i in _brush_buttons.size():
-		_brush_buttons[i].set_pressed_no_signal(main.brush_kind == i)
-	_brush_size.set_value_no_signal(main.brush_radius_km)
-	_value_labels["brush_size"].text = "%.0f km" % main.brush_radius_km
-	var v: float = main.brush_strength[main.brush_kind] if main.brush_kind >= 0 else 0.0
-	_brush_strength.set_value_no_signal(v)
-	_brush_strength.editable = main.brush_kind >= 0 and main.brush_kind != main.DRAG
-	_value_labels["brush_strength"].text = _strength_text(v)
 
 
 # --- The place looked at --------------------------------------------------------------------

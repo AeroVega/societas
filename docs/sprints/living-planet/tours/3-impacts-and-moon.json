@@ -1,0 +1,8 @@
+[{"new": {"seed": 1, "start_mode": "seeded", "presets": {}}}, {"pause": true}, {"clean": true}, {"view": [-28, 38, 0.6]}, {"sun": -40}, {"settle": true}, {"shot": "a_before"}, {"film": "craters"},
+{"throw": {"diameter_km": 1.2, "speed_kms": 18, "angle_deg": 50, "kind": 1}, "at": [-26, 28]},
+{"throw": {"diameter_km": 9.0, "speed_kms": 16, "angle_deg": 9, "kind": 0, "heading": 0.6}, "at": [-19, 29]},
+{"throw": {"diameter_km": 12.0, "speed_kms": 20, "angle_deg": 60, "kind": 0}, "at": [-23, 36]}, {"wait": 2}, {"note": "struck", "read": [-23, 36]}, {"film": ""},
+{"run_years": 3000}, {"note": "3,000 years", "read": [-23, 36]}, {"settle": true}, {"shot": "b_three_craters"},
+{"view": [-26, 28, 0.02, 45]}, {"settle": true}, {"shot": "c_iron"}, {"view": [-19, 29, 0.06, 45]}, {"settle": true}, {"shot": "d_grazing"}, {"view": [-23, 36, 0.08, 45]}, {"settle": true}, {"shot": "e_great"},
+{"view": [38, 150, 1.4]}, {"sun": -30}, {"settle": true}, {"film": "basin"}, {"throw": {"diameter_km": 75, "speed_kms": 22, "angle_deg": 55, "kind": 0}, "at": [36, 152]}, {"wait": 4}, {"film": ""}, {"run_years": 200000}, {"settle": true}, {"shot": "f_basin"}, {"note": "basin", "read": [36, 152]},
+{"view": [10, -20, 2.4]}, {"wait": 1}, {"moon": [1.0, 40], "at": [10, -20], "clip": "moon", "seconds": 25, "fps": 12}, {"wait": 1}, {"note": "moon"}, {"shot": "g_after_the_moon"}, {"undo": 1}, {"wait": 1}, {"note": "undone"}]

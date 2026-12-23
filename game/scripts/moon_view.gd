@@ -1,34 +1,48 @@
-# The moon on screen, and the impact that made it (design notes, sprint 3).
+# The moon on screen, and the collision that makes it (design notes, sprint 3;
+# Reimagine Part One).
 #
 # Once the core says the planet has a moon, a grey moon circles the globe:
 # its size follows its mass, its distance is drawn compressed (60 planet
 # radii would put it off screen), and it turns once every ORBIT_S seconds
 # while time runs, an illustrative month like the illustrative day.
 #
-# play_impact() shows what must have happened: the impactor sweeps in at the
-# angle the core worked out, a flash at the strike, a ring of debris thrown
-# out to the moon's orbit, and the moon gathering from it.
+# strike() plays the collision: a small planet comes in at the angle the core
+# worked out, the act reaches the simulation as it touches, both bodies' rock
+# melts and is thrown out, the pieces spread into a disc and gather into a
+# moon that glows and then cools. The basin, the new spin and tilt and the
+# heat are the simulation's; this draws the day it happened. (The real disc
+# took from weeks to centuries to gather: a logged distortion.)
 extends Node3D
 
 const ORBIT_S := 45.0
-const IMPACT_S := 4.2
+const ARRIVE_S := 2.8
+const SPREAD_S := 3.4
+const GATHER_S := 5.5
+const GATHERED_S := 11.0
+const COOL_S := 19.0
+const PIECES := 1500
 
 var _moon: MeshInstance3D
 var _moon_mat: ShaderMaterial
 var _impactor: MeshInstance3D
+var _impactor_mat: ShaderMaterial
 var _flash: MeshInstance3D
-var _flash_mat: StandardMaterial3D
+var _flash_mat: ShaderMaterial
 var _debris: MultiMeshInstance3D
+var _debris_mat: ShaderMaterial
 var _has_moon := false
 var _radius := 0.27        # the moon's drawn radius (planet radii)
 var _distance := 3.8       # its drawn orbit (planet radii)
 var _phase := 0.0
-var _impact_t := -1.0      # seconds into the impact animation; -1 when none
+var _impact_t := -1.0      # seconds into the collision; -1 when none
 var _impact_dir := Vector3.RIGHT
 var _impact_angle := 45.0
 var _impactor_radius := 0.5
+var _on_contact: Callable
+var _touched := false
+var globe: Globe           # its rock melts (main.gd)
 var sun_dir := Vector3.RIGHT
-var show_moon := true  # the player can hide the moon (Shift+M); its impact still plays
+var show_moon := true  # the player can hide the moon (Shift+M); its making still plays
 
 
 func _ready() -> void:
@@ -37,73 +51,106 @@ func _ready() -> void:
 	var sphere := SphereMesh.new()
 	sphere.radius = 1.0
 	sphere.height = 2.0
-	sphere.radial_segments = 48
-	sphere.rings = 24
-	_moon = MeshInstance3D.new()
-	_moon.name = "Moon"
-	_moon.mesh = sphere
-	_moon.material_override = _moon_mat
-	_moon.visible = false
-	add_child(_moon)
-	_impactor = MeshInstance3D.new()
-	_impactor.name = "Impactor"
-	_impactor.mesh = sphere
-	var imp_mat := ShaderMaterial.new()
-	imp_mat.shader = _moon_mat.shader
-	imp_mat.set_shader_parameter("tint", Color(0.62, 0.45, 0.36))
-	_impactor.material_override = imp_mat
-	_impactor.visible = false
-	add_child(_impactor)
-	_flash_mat = StandardMaterial3D.new()
-	_flash_mat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
-	_flash_mat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
-	_flash_mat.blend_mode = BaseMaterial3D.BLEND_MODE_ADD
-	_flash_mat.albedo_color = Color(1.0, 0.8, 0.5, 1.0)
-	_flash = MeshInstance3D.new()
-	_flash.name = "ImpactFlash"
-	_flash.mesh = sphere
-	_flash.material_override = _flash_mat
-	_flash.visible = false
-	add_child(_flash)
-	# Debris: small glowing fragments, thrown out into a ring.
+	sphere.radial_segments = 64
+	sphere.rings = 32
+	_moon = _part("Moon", sphere, _moon_mat)
+	_impactor_mat = ShaderMaterial.new()
+	_impactor_mat.shader = _moon_mat.shader
+	_impactor_mat.set_shader_parameter("tint", Color(0.62, 0.45, 0.36))
+	_impactor = _part("Impactor", sphere, _impactor_mat)
+	_flash_mat = ShaderMaterial.new()
+	_flash_mat.shader = load("res://assets/shaders/impact_glow.gdshader")
+	_flash = _part("ImpactFlash", sphere, _flash_mat)
 	var mm := MultiMesh.new()
 	mm.transform_format = MultiMesh.TRANSFORM_3D
-	mm.use_colors = true
-	var bit := SphereMesh.new()
-	bit.radius = 0.011
-	bit.height = 0.022
-	bit.radial_segments = 6
-	bit.rings = 3
+	mm.use_custom_data = true
+	var bit := QuadMesh.new()
+	bit.size = Vector2(2, 2)
 	mm.mesh = bit
-	mm.instance_count = 160
+	mm.instance_count = PIECES
+	var rng := RandomNumberGenerator.new()
+	rng.seed = 42
+	for i in PIECES:
+		mm.set_instance_transform(i, Transform3D.IDENTITY)
+		mm.set_instance_custom_data(i, Color(rng.randf(), rng.randf(), rng.randf(), rng.randf()))
+	_debris_mat = ShaderMaterial.new()
+	_debris_mat.shader = load("res://assets/shaders/debris.gdshader")
+	_debris_mat.set_shader_parameter("spread_s", SPREAD_S)
+	_debris_mat.set_shader_parameter("gather_s", GATHER_S)
+	_debris_mat.set_shader_parameter("gathered_s", GATHERED_S)
+	_debris_mat.set_shader_parameter("slant", deg_to_rad(18.0))
 	_debris = MultiMeshInstance3D.new()
 	_debris.name = "Debris"
 	_debris.multimesh = mm
-	var dmat := StandardMaterial3D.new()
-	dmat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
-	dmat.vertex_color_use_as_albedo = true
-	_debris.material_override = dmat
+	_debris.material_override = _debris_mat
+	_debris.custom_aabb = AABB(Vector3(-5, -5, -5), Vector3(10, 10, 10))
+	_debris.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	_debris.visible = false
 	add_child(_debris)
+
+
+func _part(node_name: String, mesh: Mesh, material: Material) -> MeshInstance3D:
+	var mi := MeshInstance3D.new()
+	mi.name = node_name
+	mi.mesh = mesh
+	mi.material_override = material
+	mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	mi.visible = false
+	add_child(mi)
+	return mi
 
 
 # The moon from the core's state: mass in planet masses, distance in radii.
 func set_moon(has_moon: bool, mass: float, distance: float) -> void:
 	_has_moon = has_moon
-	_radius = clampf(0.27 * pow(maxf(mass, 1e-4) / 0.0123, 1.0 / 3.0), 0.12, 0.4)
-	_distance = 1.8 + clampf((distance - 20.0) / 70.0, 0.0, 1.0) * 0.7  # compressed so the camera frames the whole orbit
+	if has_moon:
+		_size(mass, distance)
 	if _impact_t < 0.0:
 		_moon.visible = has_moon and show_moon
 
 
-# The impact that made the moon: where it struck (a unit direction), at what
-# angle from straight down, and how big the impactor was (planet masses).
-func play_impact(where: Vector3, angle_deg: float, impactor_mass: float) -> void:
+func _size(mass: float, distance: float) -> void:
+	_radius = clampf(0.27 * pow(maxf(mass, 1e-4) / 0.0123, 1.0 / 3.0), 0.12, 0.4)
+	_distance = 1.8 + clampf((distance - 20.0) / 70.0, 0.0, 1.0) * 0.7  # compressed so the camera frames the whole orbit
+
+
+func playing() -> bool:
+	return _impact_t >= 0.0
+
+
+# Seconds the whole sequence takes, for scripts that film it.
+static func length_s() -> float:
+	return ARRIVE_S + COOL_S
+
+
+# The collision that makes the moon: where it strikes (a unit direction), and
+# the core's design of it (SimCore.design_moon). `on_contact` sends the act.
+func strike(where: Vector3, mass: float, distance: float, design: Dictionary, on_contact: Callable) -> void:
+	_size(mass, distance)
 	_impact_dir = where.normalized()
-	_impact_angle = angle_deg
-	_impactor_radius = clampf(0.53 * pow(maxf(impactor_mass, 1e-3) / 0.1, 1.0 / 3.0), 0.2, 0.8)
+	_impact_angle = design.get("angle_deg", 45.0)
+	_impactor_radius = clampf(0.53 * pow(maxf(float(design.get("impactor_mass", 0.1)), 1e-3) / 0.1, 1.0 / 3.0), 0.2, 0.8)
+	_on_contact = on_contact
+	_touched = false
 	_impact_t = 0.0
 	_moon.visible = false
+
+
+# The same from the moment of contact, for a moon the simulation already made (scripts).
+func play_impact(where: Vector3, mass: float, distance: float, design: Dictionary) -> void:
+	strike(where, mass, distance, design, Callable())
+	_impact_t = ARRIVE_S * 0.6
+
+
+# Another planet: nothing of the last one's collision goes on.
+func cancel() -> void:
+	_impact_t = -1.0
+	_touched = true
+	for part in [_impactor, _flash, _debris]:
+		part.visible = false
+	_moon_mat.set_shader_parameter("heat", 0.0)
+	if globe:
+		globe.set_molten(Vector3.UP, 0.0)
 
 
 func _moon_position(phase: float) -> Vector3:
@@ -114,19 +161,15 @@ func _moon_position(phase: float) -> Vector3:
 
 func advance(delta: float, running: bool, reduced: bool) -> void:
 	_moon_mat.set_shader_parameter("sun_dir", sun_dir)
-	(_impactor.material_override as ShaderMaterial).set_shader_parameter("sun_dir", sun_dir)
-	if running and not reduced:
+	_impactor_mat.set_shader_parameter("sun_dir", sun_dir)
+	if (running or _impact_t >= 0.0) and not reduced:
 		_phase = fmod(_phase + TAU / ORBIT_S * delta, TAU)
 	if _impact_t >= 0.0:
 		_impact_t += delta
 		_animate_impact(_impact_t)
-		if _impact_t > IMPACT_S:
-			_impact_t = -1.0
-			_impactor.visible = false
-			_flash.visible = false
-			_debris.visible = false
+		if _impact_t > ARRIVE_S + COOL_S:
+			cancel()
 			_moon.visible = _has_moon and show_moon
-			_moon.scale = Vector3.ONE * _radius
 	if _moon.visible and _impact_t < 0.0:
 		_moon.position = _moon_position(_phase)
 		_moon.scale = Vector3.ONE * _radius
@@ -141,47 +184,44 @@ func _animate_impact(t: float) -> void:
 	# The approach: in along a line tilted from straight down by the angle.
 	var a := deg_to_rad(_impact_angle)
 	var approach := (d * cos(a) + side * sin(a)).normalized()
-	var contact := d * (1.0 + _impactor_radius * 0.6)
-	var arrive := 1.4
-	if t < arrive:
-		var k := t / arrive
-		k = k * k  # it accelerates as it falls in
+	var contact := d * (1.0 + _impactor_radius * 0.75)
+	if t < ARRIVE_S + 0.35:
+		var k := minf(t / ARRIVE_S, 1.0)
+		k = pow(k, 2.2)  # it accelerates as it falls in
+		var sink := clampf((t - ARRIVE_S) / 0.35, 0.0, 1.0)
 		_impactor.visible = true
-		_impactor.scale = Vector3.ONE * _impactor_radius
-		_impactor.position = contact + approach * (7.0 * (1.0 - k))
+		_impactor.position = contact + approach * (6.0 * (1.0 - k)) - d * sink * _impactor_radius * 1.6
+		# The planet's pull draws it out in the last moments.
+		_impactor.scale = Vector3.ONE * _impactor_radius * (1.0 - 0.35 * sink)
+		_impactor_mat.set_shader_parameter("heat", 0.8 * smoothstep(0.80, 1.0, k))
 	else:
 		_impactor.visible = false
-	# The flash where it strikes.
-	var ft := t - arrive
-	if ft >= 0.0 and ft < 1.2:
+	if t < ARRIVE_S:
+		return
+	if not _touched:
+		_touched = true
+		if _on_contact.is_valid():
+			_on_contact.call()
+	var st := t - ARRIVE_S
+	if st < 2.4:
 		_flash.visible = true
-		var s := 0.1 + 0.35 * (1.0 - pow(1.0 - minf(ft / 0.5, 1.0), 3.0))
-		_flash.position = d * 1.0
-		_flash.scale = Vector3.ONE * s
-		_flash_mat.albedo_color = Color(1.0, 0.75, 0.45, clampf(1.0 - ft / 1.2, 0.0, 1.0))
+		_flash.position = d
+		_flash.scale = Vector3.ONE * (0.3 + 1.1 * (1.0 - pow(1.0 - minf(st / 0.9, 1.0), 3.0)))
+		_flash_mat.set_shader_parameter("tone", Color(1.0, 0.74, 0.44, pow(clampf(1.0 - st / 2.4, 0.0, 1.0), 1.5)))
 	else:
 		_flash.visible = false
-	# Debris thrown out into a ring at the moon's orbit, then gathering.
-	var dt := t - arrive - 0.15
-	if dt >= 0.0:
-		_debris.visible = true
-		var mm := _debris.multimesh
-		var gather := clampf((dt - 1.4) / 1.2, 0.0, 1.0)
-		var moon_at := _moon_position(_phase)
-		var rng := RandomNumberGenerator.new()
-		rng.seed = 42
-		for i in mm.instance_count:
-			var spread := rng.randf()
-			var ang := rng.randf() * TAU
-			var out := 1.0 - pow(1.0 - clampf(dt / (1.0 + spread), 0.0, 1.0), 3.0)
-			var ring := Vector3(cos(ang + dt * 0.8), rng.randf_range(-0.08, 0.08), sin(ang + dt * 0.8))
-			ring = ring.rotated(Vector3.RIGHT, deg_to_rad(18.0)) * lerpf(1.0, _distance * (0.85 + 0.3 * spread), out)
-			var p := (d * 1.02).lerp(ring, out).lerp(moon_at, gather * gather)
-			mm.set_instance_transform(i, Transform3D(Basis.IDENTITY, p))
-			var glow := lerpf(1.0, 0.35, out)
-			mm.set_instance_color(i, Color(1.0 * glow + 0.4, 0.6 * glow + 0.3, 0.35, 1.0))
-		# The moon gathers out of the debris.
-		if gather > 0.0:
-			_moon.visible = true
-			_moon.position = moon_at
-			_moon.scale = Vector3.ONE * _radius * gather
+	if globe:
+		# Molten rock spreads from the strike over the whole planet, then crusts over.
+		globe.set_molten(d, smoothstep(0.0, 1.6, st) * (1.0 - smoothstep(4.0, COOL_S, st)))
+	var moon_at := _moon_position(_phase)
+	_debris.visible = st < GATHERED_S + 0.5
+	_debris_mat.set_shader_parameter("since", st)
+	_debris_mat.set_shader_parameter("orbit", _distance)
+	_debris_mat.set_shader_parameter("strike", d)
+	_debris_mat.set_shader_parameter("moon", moon_at)
+	# The moon grows out of the disc, glowing, and cools to grey rock.
+	var gather := clampf((st - GATHER_S - 0.6) / (GATHERED_S - GATHER_S), 0.0, 1.0)
+	_moon.visible = gather > 0.0
+	_moon.position = moon_at
+	_moon.scale = Vector3.ONE * maxf(_radius * pow(gather, 0.45), 0.001)
+	_moon_mat.set_shader_parameter("heat", 1.0 - smoothstep(GATHERED_S - 2.0, COOL_S, st))

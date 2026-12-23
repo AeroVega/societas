@@ -58,7 +58,7 @@ Vector3 founded_before_v52(const core::Snapshot &s, const core::Group &g, const 
     frame_at(origin, up, north, east);
     const core::DrawnLand land = drawn_land(s, water);
     auto height = [&](const Vector3 &d) {
-        const double h = core::region_height_m(grid, s.elevation, s.config.seed, radius, to_core(d), 1.0) - s.params.ocean_level_m;
+        const double h = core::region_height_m(grid, s.elevation, s.config.seed, radius, to_core(d), 1.0, s.fine.get()) - s.params.ocean_level_m;
         return h > 2.0 ? h : land.wet(to_core(d)) ? std::min(h, 0.0) : 2.0;  // the drawn shore runs a little way off the smooth one
     };
     // Keep the broad relief for ranking, but validate the winning yard on the ground as drawn.
@@ -203,7 +203,7 @@ struct Survey {
     Vector3 at(const Vector3 &d, double x_km, double y_km) const { return offset_dir(d, north, east, x_km, y_km, 1, radius); }
     // The land's own relief, metres above the sea, the same at every distance of the camera.
     double height(const Vector3 &d) const {
-        return std::max(1.0, core::region_height_m(grid, s.elevation, s.config.seed, radius, to_core(d), 1.0) - s.params.ocean_level_m);
+        return std::max(1.0, core::region_height_m(grid, s.elevation, s.config.seed, radius, to_core(d), 1.0, s.fine.get()) - s.params.ocean_level_m);
     }
     // The ground as drawn close up; below 0 in the sea and in a lake.
     double drawn(const Vector3 &d) const { return land.standing_m(to_core(d)); }
