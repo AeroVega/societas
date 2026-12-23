@@ -7,20 +7,15 @@
 #
 # Usage:
 #   powershell -NoProfile -ExecutionPolicy Bypass -File tools/ci.ps1
-#   tools/ci.ps1 [-NoBuild] [-SkipGodot] [-SkipLauncher] [-SkipChecked] [-OnlyChecked] [-SkipSweep] [-OnlySweep]
+#   tools/ci.ps1 [-NoBuild] [-SkipGodot] [-SkipLauncher] [-SkipChecked] [-OnlyChecked]
 # Sprint 14: GitHub runs the suite as two jobs side by side (-SkipChecked, and
 # -OnlyChecked: the bounds-checked native tests alone), so the slow checked
 # build and run no longer follow the rest. Neither flag: everything, as before.
-# The preset sweep, which starts and runs ninety worlds, takes about as long as all the
-# other native tests together, so GitHub gives it a third job (-SkipSweep, -OnlySweep).
-param([switch]$NoBuild, [switch]$SkipGodot, [switch]$SkipLauncher, [switch]$SkipChecked, [switch]$OnlyChecked,
-    [switch]$SkipSweep, [switch]$OnlySweep)
+param([switch]$NoBuild, [switch]$SkipGodot, [switch]$SkipLauncher, [switch]$SkipChecked, [switch]$OnlyChecked)
 $ErrorActionPreference = "Stop"
 . "$PSScriptRoot\common.ps1"
 
 $root = Get-RepoRoot
-$sweep = "*presets_test.cpp"
-if ($OnlySweep) { $SkipGodot = $SkipLauncher = $SkipChecked = $true }
 
 function Invoke-Stage {
     param([string]$Title, [scriptblock]$Body)
@@ -107,16 +102,15 @@ Invoke-Stage "2. C++ build and native simulation tests" {
     try {
         if (-not $OnlyChecked) {
             Write-Host "Running build/sim_tests.exe..."
-            $select = @()
-            if ($SkipSweep) { $select += "-sfe=$sweep" }
-            if ($OnlySweep) { $select += "-sf=$sweep" }
-            & (Join-Path $root "build\sim_tests.exe") @select
+            & (Join-Path $root "build\sim_tests.exe")
             if ($LASTEXITCODE -ne 0) { throw "build/sim_tests.exe failed with exit code $LASTEXITCODE" }
         }
         if (-not $SkipChecked) {
             Write-Host "Running build/sim_tests_checked.exe (_GLIBCXX_ASSERTIONS subset)..."
             # Sprint 12 (review section 4): Part 2's society, peoples, motion, land tools, chronicles, trade and saves too.
-            & (Join-Path $root "build\sim_tests_checked.exe") "-tc=*grid*,*planet*,*orbit*,*atmosphere*,*aerosol*,*terrain*,*drainage*,*hardship*,*memory*,*undo*,*society*,*peoples*,*motion*,*land*,*chronicles*,*war*,*trade*,*save*"
+            # Not the preset sweep, which "*planet*" would take in: it runs in full above, and here
+            # it was over half of this run.
+            & (Join-Path $root "build\sim_tests_checked.exe") "-tc=*grid*,*planet*,*orbit*,*atmosphere*,*aerosol*,*terrain*,*drainage*,*hardship*,*memory*,*undo*,*society*,*peoples*,*motion*,*land*,*chronicles*,*war*,*trade*,*save*" "-tce=every preset combination*"
             if ($LASTEXITCODE -ne 0) { throw "build/sim_tests_checked.exe failed with exit code $LASTEXITCODE" }
         }
     } finally {

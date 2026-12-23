@@ -84,43 +84,7 @@ jobs:
 
       - name: Run CI suite
         shell: powershell
-        run: powershell -NoProfile -ExecutionPolicy Bypass -File tools/ci.ps1 -SkipChecked -SkipSweep
-
-  # The preset sweep alone: with it in the suite above, that job ran past its 25 minutes.
-  sweep:
-    name: Preset sweep
-    runs-on: windows-latest
-    timeout-minutes: 25
-    env:
-      SCONS_CACHE: ${{ github.workspace }}\.scons_cache
-    steps:
-      - name: Checkout repository
-        uses: actions/checkout@v4
-        with:
-          submodules: recursive
-          lfs: true
-
-      - name: Set up Python
-        uses: actions/setup-python@v5
-        with:
-          python-version: "3.12"
-
-      - name: Install SCons
-        shell: pwsh
-        run: python -m pip install --upgrade pip scons
-
-      # The suite's job saves this cache; here it is only read.
-      - name: Restore the simulation's objects
-        uses: actions/cache/restore@v4
-        with:
-          path: .scons_cache
-          key: ${{ runner.os }}-mingw-scons-${{ hashFiles('SConstruct', 'sim/**') }}
-          restore-keys: |
-            ${{ runner.os }}-mingw-scons-
-
-      - name: Run the preset sweep
-        shell: powershell
-        run: powershell -NoProfile -ExecutionPolicy Bypass -File tools/ci.ps1 -OnlySweep
+        run: powershell -NoProfile -ExecutionPolicy Bypass -File tools/ci.ps1 -SkipChecked
 
   # Sprint 14: the bounds-checked native tests (a separate build and about four
   # minutes of tests) run beside the suite above, on their own runner, not after it.
