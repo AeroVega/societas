@@ -210,7 +210,7 @@ From the sprint 2 playtest, Dec 3, 2026. Connie's changes with the mouse and bru
 - Tools are grouped by what the player wants to do (land, water, climate, geology, riches, events), and one gesture means one thing: hold and draw, draw a path, click a place, or drag to aim.
 - Digging moves no water. How much water the planet has is its own control, stated as an amount to add or take away, beside the comets and volcanic gas that do the same as events.
 - A climate tool says what kind of cause it is: the planet's air, the ground's own colour, or a temporary influence that fades and is listed until it ends.
-- Everything can be undone, great impacts included, by keeping the world from before. Experiment costs nothing.
+- Everything can be undone, great impacts included, by keeping the world from before (the last eight). Experiment costs nothing.
 - Natural riches placed here reach the age of life. Forests, game and goods wait for life.
 
 **The moon-forming impact.**

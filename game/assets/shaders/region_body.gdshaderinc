@@ -192,7 +192,9 @@ void vertex() {
 	// (both small) before rotating into view. Combining the two transforms
 	// first loses sub-metre detail as the camera turns.
 	if (exaggeration != mesh_exaggeration) {
-		VERTEX = sphere_dir * (1.0 + exaggeration * max(h, ocean_level) / radius_m) - tile_anchor;
+		// (from the mesh's own surface: beside a shore and under a lake CUSTOM0.w is the painted height, not the ground's)
+		float raised = length(VERTEX + tile_anchor) - 1.0;
+		VERTEX = sphere_dir * (1.0 + raised * exaggeration / mesh_exaggeration) - tile_anchor;
 	}
 	// Water casts no shadow: in the sun's own view (which has no perspective) it lies well under its surface,
 	// or the flat sea would be striped with its own shade.

@@ -146,6 +146,8 @@ TEST_CASE("a coarse tile paints the waterline where the shore is, and leaves the
                     if (ha > 0.0 && !tile.surface_m.empty())
                         CHECK(tile.surface_m[a] == doctest::Approx(land.standing_m(tile.dirs[a])).epsilon(1e-4));
                     if ((ha < 0.0) == (hb < 0.0)) continue;
+                    // Painted low, or the whole of a small island would be coloured as crag.
+                    CHECK(std::max(ha, hb) < 100.0);
                     double from = 0.0, to = 1.0;
                     for (int k = 0; k < 12; ++k) {
                         const double mid = 0.5 * (from + to);

@@ -796,6 +796,10 @@ TerrainTile build_terrain_tile(const HexGrid &grid, const std::vector<float> &el
     const DrawnLand land(grid, elevation, seed, planet_radius_km, sea_m, channel, water, fine);
     const double step_km = du * 0.25 * kPi * planet_radius_km;
     constexpr double kCoarseShoreKm = 0.1;
+    // Painted heights only place the waterline, by their ratio along an edge. Over the widest tiles' long edges
+    // they stay low all the same: ground painted far above its cell's mean would be coloured as bare crag.
+    constexpr double kMostPaintedM = 40.0;
+    const double painted_m_per_km = std::min(kShelfMPerKm, kMostPaintedM / step_km);
     const bool valid_mask = known_mask.size() >= static_cast<size_t>(grid.cell_count());
 
     // Evaluate a 1-ring halo around the tile so border normals agree across adjacent tiles.
@@ -890,7 +894,7 @@ TerrainTile build_terrain_tile(const HexGrid &grid, const std::vector<float> &el
                     for (size_t k = 0; k < n; ++k)
                         tile.surface_m[k] = static_cast<float>(std::max(static_cast<double>(tile.height_m[k]), sea_m));
                 }
-                const double rise_m = std::max(0.25, kShelfMPerKm * shore_km);
+                const double rise_m = std::max(0.25, painted_m_per_km * shore_km);
                 tile.height_m[idx] = static_cast<float>(open ? sea_m - rise_m : sea_m + rise_m);
             } else if (open && beside > sea_m + 5.0 && tile.height_m[idx] < sea_m - 0.25) {
                 // Between a deep vertex and one high on a cliff the height passes the sea's level part way up
