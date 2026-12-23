@@ -7,7 +7,7 @@ This is a short map of the current implementation and its durable boundaries. Th
 - `sim/core` is the Godot-independent C++ simulation. `sim/bindings` exposes it through GDExtension. `game/` owns presentation, input and interface. See [architecture](architecture.md).
 - `SimRunner` owns the simulation thread. The game sends commands and reads published snapshots; it does not mutate live simulation state. See `sim/core/include/societas/sim/sim_runner.h` and `sim/bindings/`.
 - The planet uses a cached icosahedral hex-sphere. Grid geometry and neighbor rules live in `sim/core/include/societas/grid/hex_grid.h`; do not assume six neighbors or rectangular indexing.
-- Simulation state and transitions live in `sim/core/include/societas/sim/` and the corresponding `sim/core/src/` files. Saves are versioned and validated by the core (`Simulation::kSaveVersion`); older saves are rejected with an explicit version error.
+- Simulation state and transitions live in `sim/core/include/societas/sim/` and the corresponding `sim/core/src/` files. Saves are versioned and validated by the core (`Simulation::kSaveVersion`); saves from `Simulation::kOldestSaveVersion` on are read, older ones are rejected with an explicit version error.
 
 ## Durable design constraints
 
@@ -27,6 +27,8 @@ This is a short map of the current implementation and its durable boundaries. Th
 | Terrain, tectonics and hydrology | `sim/core/include/societas/terrain/`, `tectonics/`, `hydrology/` |
 | Eons, start assessment and hardships | `sim/core/include/societas/sim/eon.h`, `start.h`, `hardships.h` |
 | People, economy, culture and records | `sim/core/include/societas/sim/` |
+| Where places are founded, ranks, hamlets | `sim/core/include/societas/sim/settlements.h` (`founding`, `towns`, `outlying`), `sim/core/src/sim/settlements.cpp` |
+| Sites, streets and plots | `sim/bindings/settlement_sites.*` (a site from the drawn land), `sim/core/include/societas/sim/town_plan.h` (the plan), `sim/bindings/place_plans.*` (plans kept for the view), `game/scripts/town_dresser.gd` (what stands on them) |
 | Geology and minerals | `sim/core/src/sim/geology.cpp`, the goods in `economy.h` |
 | Promises, Carry the Flame, Acumen and Great People | `society.h` (`Promises`, `Flame`, `GreatPerson`), `sim/core/src/sim/flame.cpp`, `acumen.cpp`; [creative review](creative-direction.md) |
 | Binding and rendering | `sim/bindings/`, `game/scripts/`, `game/assets/shaders/` |
@@ -46,6 +48,10 @@ The player chooses the starting place; the core checks its food and water floor 
 ### Restless Ground
 
 Plates freeze at commit, and Part 2 ground events use deterministic intervals. Exact values and rules are in `tectonics.h` and `upheaval.h`.
+
+### Settlement Formation
+
+A group is the people of one district (a cell, some 780 km²). Where in the district they live is presentation, worked out from the land: `Group::site_rule` and `Group::toward` record the rule and the market their founders followed, `Group::peak` the most people it held, and `Mark` keeps the same for a place that ended, so both a town and its ruin stay where they stood. Rule 0 is the one used before save version 52 and must keep giving the same ground; a changed rule needs a new number. Plans are derived, never saved: they depend on the seed, the place and the land, and a plan of N homes is always the start of a plan of more.
 
 ### The Whole Planet
 

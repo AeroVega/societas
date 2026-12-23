@@ -94,7 +94,7 @@ The fire has a three-note call. When a gift returns, the notes come back in reve
 
 Run [export-playtest.ps1](../tools/export-playtest.ps1) from the repository root. It calls the [scenario generator](../tools/first_rains.gd) and checks the opening conditions. Keep the exported folder together. Open `build/playtest/Societas.exe` and select **Stories of the Aru**. Try First Rains, Carry the Flame, The Spare Bowl or The Price of Rain. These are alternate histories. Playing one never rewrites another opening.
 
-Story saves are in their own subfolder. Use **Load a story save** in the story menu to resume one. The four `Play … .cmd` shortcuts still use the separate tool folder. Saves require the current format version (`Simulation::kSaveVersion`, currently 51); older saves are refused with a clear version message.
+Story saves are in their own subfolder. Use **Load a story save** in the story menu to resume one. The four `Play … .cmd` shortcuts still use the separate tool folder. Saves load from format version 51 on (`Simulation::kOldestSaveVersion`; the current one is `kSaveVersion`, 52); older saves are refused with a clear version message.
 
 After export, these checks exercise the title and saves, the audio mix, and the handoff through to the next generation. Look for PASS in each log. A frame limit can also end Godot successfully.
 
