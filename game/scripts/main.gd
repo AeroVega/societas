@@ -1831,7 +1831,9 @@ func _process(_delta: float) -> void:
 	var t2 := Time.get_ticks_usec()
 	_sync_society()
 	_sync_ledger()
+	t2 = _prof("ledger", t2)
 	journey.direct(_delta)
+	t2 = _prof("journey", t2)
 	_poll_camera(_delta)
 	_update_sun()
 	_update_cursor()
@@ -1897,7 +1899,9 @@ func _update_sun() -> void:
 	var paused: bool = state.get("paused", false)
 	var params: Dictionary = state.get("params", {})
 	var locked: bool = params.get("tidally_locked", false)
-	if not paused:
+	if journey.playing:
+		flow_time += delta * journey.rush()
+	elif not paused:
 		flow_time += delta
 	var elapsed := Time.get_ticks_usec() / 1e6 - _sun_time
 	var real := _sun_base.rotated(Vector3.UP, _sun_rate * earth_years_per_second() * minf(elapsed, 0.5))

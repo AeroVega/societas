@@ -519,7 +519,8 @@ private:
     static godot::Array chapters_array(const std::vector<societas::Chapter> &chapters);
     static int32_t tile_revision_of(const societas::Snapshot &s, const std::shared_ptr<const std::vector<uint32_t>> &rivers,
                                     const societas::TerrainTileKey &key);
-    void note_river_change(const societas_bindings::RiverMaskMirror &next);
+    static std::vector<uint64_t> river_prints_of(const societas_bindings::RiverMaskMirror &next);
+    void note_river_change(std::vector<uint64_t> prints);
     void fill_preview_dicts(godot::Dictionary &d, const societas::PreviewSnapshot &pv,
                             const societas::Snapshot &s) const;
     bool update_river_passages(int64_t passage_serial, const godot::PackedByteArray &passages);

@@ -16,7 +16,7 @@
 #   {"overlay": n}  {"sun": degrees west of the view, or null}  {"clean": bool}  {"section": id}
 #   {"shot": "name"}  {"clip": "name", "seconds": s, "fps": n}   PNGs into the out folder
 #   {"film": "name", "fps": n}  {"film": ""}   films the steps between the two
-#   {"times": "name"}  {"times": ""}          writes every frame's length between the two (name.csv), with what the journey showed
+#   {"times": "name"}  {"times": ""}          writes every frame's length between the two (name.csv), with what the journey showed; prints what took longest
 #   {"tool": "river", "set": {"river_km": 10}}   takes a tool of the hand (world_hand.gd) and sets it; "" puts it down
 #   {"point": [lat, lon]}   {"draw": [[lat, lon]..], "right": bool, "seconds": s}   the pointer resting, and a real drag with the mouse
 #   {"key": "undo"}                           an action of scripts/controls.gd
@@ -326,8 +326,15 @@ func _do(s: Dictionary) -> bool:
 			_clip(_filming, 600.0, float(s.get("fps", 12.0)))
 	if s.has("times"):
 		_timing = String(s["times"])
+		main.profiling = _timing != ""
 		if _timing != "":
+			main.profile.clear()
 			_time_frames(_timing)
+		else:
+			var parts: Array = main.profile.keys()
+			parts.sort_custom(func(a, b): return main.profile[a][1] > main.profile[b][1])
+			for k in parts.slice(0, 14):
+				print("tour: %-24s longest %6.1f ms, %6.0f ms in %d" % [k, main.profile[k][1], main.profile[k][0], main.profile[k][2]])
 	if s.has("clip"):
 		await _clip(String(s["clip"]), float(s.get("seconds", 5.0)), float(s.get("fps", 12.0)))
 	return true

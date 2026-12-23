@@ -21,6 +21,7 @@ const FASTER := 3.0
 const DIP := 0.45            # seconds to dark, and back (a skip; reduced motion)
 const LEAD := 0.86           # how much of the time between two chapters passes going round the planet
 const AHEAD_S := [0.5, 1.2, 2.2, 3.4, 5.0]   # how far ahead the land is built (seconds of the flight)
+const RUSH := 14.0           # how much faster the weather goes by while it circles the planet
 const LAND_SEEN := 0.09      # how close the land is left when the tools come out (globe radii)
 
 var main: Node
@@ -385,6 +386,15 @@ func direct(delta: float) -> void:
 		if stage.cue != "" and Game.soundscape:
 			Game.soundscape.life(stage.cue, chapter_now(), replaying)
 	hud.sync()
+
+
+# How fast the weather goes by: it races while the ages do.
+func rush() -> float:
+	if paused and mode != REST:
+		return 0.0
+	if mode != ROUND or UiMotion.reduced():
+		return 1.0
+	return 1.0 + RUSH * smoothstep(1.0, 4.5, t)
 
 
 func _go_round(from: Dictionary) -> void:

@@ -476,8 +476,8 @@ int32_t SimCore::tile_revision_of(const core::Snapshot &s, const std::shared_ptr
     return static_cast<int32_t>(n);
 }
 
-// Counts the blocks whose channels are not as they were (spatial_mu_ held).
-void SimCore::note_river_change(const RiverMaskMirror &next) {
+// What the channels are, block by block: read before spatial_mu_ is taken, for a whole planet's take a while.
+std::vector<uint64_t> SimCore::river_prints_of(const RiverMaskMirror &next) {
     std::vector<uint64_t> prints(static_cast<size_t>(core::GroundWatch::kBlocks), 0);
     const double margin = 6.0 / std::max(1.0, next.planet_km) * 4.0 / core::kPi;
     for (const auto &s : next.segments) {
@@ -496,6 +496,11 @@ void SimCore::note_river_change(const RiverMaskMirror &next) {
         for (int y = y0; y <= y1; ++y)
             for (int x = x0; x <= x1; ++x) prints[static_cast<size_t>((face * 64 + y) * 64 + x)] += h;  // order does not matter
     }
+    return prints;
+}
+
+// Counts the blocks whose channels are not as they were (spatial_mu_ held).
+void SimCore::note_river_change(std::vector<uint64_t> prints) {
     auto counts = std::make_shared<std::vector<uint32_t>>(river_counts_ ? *river_counts_ : std::vector<uint32_t>(prints.size(), 0));
     ++river_count_;
     bool any = false;
