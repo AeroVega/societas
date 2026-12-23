@@ -188,7 +188,7 @@ std::shared_ptr<Snapshot> build_snapshot(const Simulation &sim, uint64_t version
     s->escape_velocity_kms = sim.physics().escape_velocity_kms;
     for (const VolcanicAge &a : sim.fate().ages)
         s->ages.push_back({a.center, a.start_years, a.years_left, sim.age_shown(a), a.erupting()});
-    for (const Strike &k : sim.fate().strikes) s->strikes.push_back({k.center, k.years, sim.strike_shown(k)});
+    for (const Strike &k : sim.fate().strikes) s->strikes.push_back({k.center, k.years, sim.strike_shown(k), sim.strike_severity(k)});
     s->events_slowed = sim.events_slowed();
     s->era = sim.era();
     s->max_speed_index = sim.max_speed_index();

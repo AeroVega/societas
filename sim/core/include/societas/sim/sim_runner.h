@@ -116,6 +116,7 @@ struct Snapshot {
     struct StrikeView {
         Vec3 center;
         double years = 0.0, shown = 0.0;
+        int severity = 2;  // 0 local to 4 world-changing
     };
     std::vector<AgeView> ages;
     std::vector<StrikeView> strikes;

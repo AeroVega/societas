@@ -31,6 +31,7 @@ varying vec3 v_culture;    // pop density (0..1), frontier/war flag intensity, n
 varying vec4 v_ground;     // A Richer Landscape: the cell's bare ground (colour, rock share; ground_far)
 varying vec4 v_lake;       // Lakes & inland seas: surface_m, salinity, log10(area_km2), presence
 varying float v_known;     // Known-land mask (0 unknown, 0.25..1.0 known)
+varying vec4 v_marks;      // lava, how fresh, ejecta, the ground's tone (ground_marks)
 varying vec3 sphere_dir;
 
 void vertex() {
@@ -112,6 +113,7 @@ void vertex() {
 	}
 #endif
 	v_known = fetch_known(id);
+	v_marks = fetch_marks(id);
 	v_lake = lk;
 }
 
@@ -121,12 +123,15 @@ void fragment() {
 	if (in_region_cut(up)) discard;
 #endif
 
-	float above = v_elev - ocean_level;
-	float land = clamp(above / max(fwidth(above), 1e-3) + 0.5, 0.0, 1.0);
-	float ice = season_ice(v_ice, v_season, up);
 	vec3 east = east_at(up);
 	vec3 north = cross(up, east);
-	vec3 macro_nw = normalize(up - exaggeration * 1e-3 * (v_slope.x * east + v_slope.y * north));
+	vec3 fine = chart_relief(up, east, north);  // craters, cones and valleys finer than the cells
+	float elev = v_elev + fine.z;
+	float above = elev - ocean_level;
+	float land = clamp(above / max(fwidth(above), 1e-3) + 0.5, 0.0, 1.0);
+	float ice = season_ice(v_ice, v_season, up);
+	vec2 slope = v_slope + fine.xy;
+	vec3 macro_nw = normalize(up - exaggeration * 1e-3 * (slope.x * east + slope.y * north));
 	vec3 view_ws = normalize((INV_VIEW_MATRIX * vec4(VIEW, 0.0)).xyz);
 
 #ifdef TRUE_COLOUR_ONLY
@@ -148,7 +153,7 @@ void fragment() {
 #endif
 		float cam_d_km = length(VERTEX) * radius_m * 0.001;
 		PlanetSurface surf = evaluate_true_colour_surface(
-			up, macro_nw, view_ws, land, v_elev, v_elev, v_annual_t, v_rain, ice,
+			up, macro_nw, view_ws, land, elev, elev, v_annual_t, v_rain, ice,
 			v_current, vec2(v_wind_u, v_wind_v), v_air, v_life, v_society, vec2(0.0), 0.0,
 			0.0, ground_mix_far(v_ground, ground_on), 0.0, -1
 		);
@@ -158,6 +163,8 @@ void fragment() {
 		spec = surf.specular;
 		ao = surf.ao;
 		orbit_look(up, macro_nw, land, above, ice, cam_d_km, col, final_nw, rough, spec);
+		paint_marks(up, land, v_marks, smoothstep(0.02, 0.55, v_life.y) * life_shown(v_life.x, 30.0), ice, cam_d_km,
+			col, rough, spec, emit);
 
 		// Lakes, inland seas, and dry salt pans: their edge runs half way between a wet cell and a dry one.
 		if (lake_on > 0.0 && land > 0.001 && v_lake.a > 0.02) {
@@ -176,6 +183,13 @@ void fragment() {
 		float day_f = smoothstep(-0.12, 0.12, sun_h);
 		float night_f = (1.0 - day_f) * day_night;
 		emit += lava.rgb * mix(0.65, 1.35, night_f);
+		if (molten > 0.0) {
+			vec4 melt = molten_at(up);
+			col = mix(col, vec3(0.045, 0.036, 0.032), melt.w);
+			rough = mix(rough, 0.8, melt.w);
+			spec = mix(spec, 0.1, melt.w);
+			emit += melt.rgb;
+		}
 
 		// Soft warm twilight band along the terminator (tinted by surface luminance so ocean stays deep).
 		vec3 dusk = vec3(0.42, 0.16, 0.04) * (1.0 + 1.8 * v_air.y) * exp(-v_air.x);
@@ -191,7 +205,7 @@ void fragment() {
 		emit += (col * night_level * 0.45 + vec3(0.004, 0.007, 0.016)) * night_f;
 #ifndef TRUE_COLOUR_ONLY
 	} else {
-		col = overlay_colour(land, v_elev, v_temp, v_precip, ice, v_wind_u, v_rain, v_biome, up, v_current, v_air);
+		col = overlay_colour(land, elev, v_temp, v_precip, ice, v_wind_u, v_rain, v_biome, up, v_current, v_air);
 	}
 #else
 	}

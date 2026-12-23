@@ -86,7 +86,6 @@ namespace impact {
 constexpr double kMinDiameterKm = 0.8, kMaxDiameterKm = 250.0;
 constexpr double kMinSpeedKms = 5.0, kMaxSpeedKms = 72.0;
 constexpr double kMinAngleDeg = 8.0, kMaxAngleDeg = 90.0;
-constexpr double kDustFadeYears = 6.0;    // the soot and dust rain out within a decade or so
 constexpr double kSteamFadeYears = 8000.0;  // steam and the CO2 of baked rock warm for longer
 }  // namespace impact
 

@@ -305,13 +305,17 @@ int Simulation::pick_climate_level(int level) const {
     return std::max(0, level - kClimateLevelOffset);
 }
 
-ClimateDrivers Simulation::drivers(const Orbit &orbit) const {
+ClimateDrivers Simulation::drivers(const Orbit &orbit, double dt) const {
     ClimateDrivers d;
     d.orbit = &orbit;
     d.greenhouse = compute_greenhouse(atmosphere_);
     // Water vapour on a hot planet and an impact's warm pulse (sim/fate.h),
     // reading the climate's annual mean with the same lag as the atmosphere.
-    const double extra = fate::runaway_forcing_wm2(climate_->global_annual_mean_temperature()) + fate_.impact_heat_wm2 + craft_.dust_wm2;
+    // The dust of an impact rains out in years: over a long tick it counts by
+    // the share of the tick it lasted, or one dark decade would freeze an age.
+    const double fades = dt / craft::kDustFadeYears;
+    const double dust = craft_.dust_wm2 * (fades > 1e-6 ? -std::expm1(-fades) / fades : 1.0);
+    const double extra = fate::runaway_forcing_wm2(climate_->global_annual_mean_temperature()) + fate_.impact_heat_wm2 + dust;
     d.greenhouse.forcing_wm2 += extra;
     d.rotation_hours = orbit.sidereal_day_years() * constants::kHoursPerYear;
     return d;
@@ -1195,7 +1199,7 @@ void Simulation::step() {
     // annual mode when a tick spans most of a year or more.
     auto t0 = Clock::now();
     refresh_regional();
-    climate_->step(time_years_, dt, drivers(o), annual_climate());
+    climate_->step(time_years_, dt, drivers(o, dt), annual_climate());
     layer_times_.climate_ms = ms_since(t0);
     advance_clock(dt);
 
@@ -1267,6 +1271,12 @@ double Simulation::strike_shown(const Strike &strike) const {
     return event_shown(time_years_ - strike.years, speed_years_per_second());
 }
 
+int Simulation::strike_severity(const Strike &strike) const {
+    for (auto scar = craft_.scars.rbegin(); scar != craft_.scars.rend(); ++scar)
+        if (scar->years == strike.years && dot(scar->at, strike.center) > 1.0 - 1e-12) return std::clamp(scar->severity, 0, 4);
+    return 2;  // a comet from before the craters kept their records
+}
+
 bool Simulation::events_slowed() const {
     if (!event_slowed(speed_years_per_second())) return false;
     for (const VolcanicAge &a : fate_.ages)
@@ -1291,11 +1301,28 @@ std::vector<AerosolSource> Simulation::aerosol_sources() const {
     for (const Strike &k : fate_.strikes) {
         const double shown = strike_shown(k);
         if (shown <= 0.0) continue;
+        // A stone a few hundred metres across raises a local cloud; a body tens
+        // of kilometres across veils the whole planet.
+        const int severity = strike_severity(k);
+        const double reach[] = {0.35, 0.7, 1.0, 2.6, 6.0}, much[] = {0.12, 0.25, 0.45, 0.7, 1.2};
         AerosolSource s;
         s.center = k.center;
-        s.radius_km = sky::kStrikeAshRadiusKm;
-        s.ash_depth = sky::kStrikeAshDepth * shown;
-        s.haze_depth = sky::kStrikeHazeDepth * shown;
+        s.radius_km = sky::kStrikeAshRadiusKm * reach[severity];
+        s.ash_depth = sky::kStrikeAshDepth * much[severity] * shown;
+        s.haze_depth = sky::kStrikeHazeDepth * much[severity] * (severity > 0 ? 1.0 : 0.0) * shown;
+        out.push_back(s);
+    }
+    // The volcanoes the player lit, while they build. (The planet's own erupt
+    // now and then over ages; their ash falls out within days.)
+    int plumes = 0;
+    for (const VolcanoSite &v : craft_.volcanoes) {
+        if (!v.active() || v.source != static_cast<int32_t>(VolcanoSource::Player) || ++plumes > 8) continue;
+        const double size = std::clamp(v.shape.radius_km / 120.0, 0.25, 1.0);
+        AerosolSource s;
+        s.center = v.shape.at;
+        s.radius_km = sky::kEruptionAshRadiusKm * 0.5 * size;
+        s.ash_depth = sky::kEruptionAshDepth * 0.6 * size;
+        s.haze_depth = sky::kEruptionHazeDepth * 0.2 * size;
         out.push_back(s);
     }
     return out;

@@ -98,6 +98,7 @@ var moon_mass := 0.0123      # the moon the player is designing (planet masses)
 var moon_distance := 60.0    # and its distance (planet radii)
 var moon_view: Node3D
 var event_view: Node3D
+var flow_view: Node3D
 var _moon_known := -1        # -1 until a planet's first snapshot; then 0 or 1
 var _moon_strike := Vector3.RIGHT
 const FATE_LOST := 4
@@ -234,6 +235,7 @@ func _ready() -> void:
 	moon_view = load("res://scripts/moon_view.gd").new()
 	moon_view.name = "MoonView"
 	world_root.add_child(moon_view)
+	moon_view.globe = globe
 	sky_life = SkyLife.new()
 	sky_life.setup(self)
 	world_root.add_child(sky_life)
@@ -241,6 +243,10 @@ func _ready() -> void:
 	event_view.name = "EventView"
 	world_root.add_child(event_view)
 	event_view.setup(self)
+	flow_view = load("res://scripts/flow_view.gd").new()
+	flow_view.name = "FlowView"
+	world_root.add_child(flow_view)
+	flow_view.setup(self)
 	region_view = RegionView.new()
 	region_view.name = "RegionView"
 	world_root.add_child(region_view)
@@ -478,7 +484,8 @@ func _forget_planet() -> void:
 	# (a publish of the planet before can land after the version above).
 	_planet_wanted = sim.planet_requested()
 	if event_view:
-		event_view.cancel_comet()  # a comet in flight belongs to the planet before
+		event_view.cancel_comet()  # a body in flight belongs to the planet before
+		moon_view.cancel()
 	if globe:
 		globe.set_life_marker(Vector3.UP, 0.0, 1.0)
 		globe.set_region(Vector3.UP, 0.0, false, 0.0)
@@ -607,10 +614,26 @@ func _sync_moon() -> void:
 	var was := _moon_known
 	_moon_known = 1 if has else 0
 	if was == 0 and has:
-		var d: Dictionary = sim.design_moon(f["moon_mass"], f["moon_distance"])
-		moon_view.play_impact(_moon_strike, d.get("angle_deg", 45.0), d.get("impactor_mass", 0.1))
-		# From above the orbit and far enough out to watch the ring gather into a moon.
-		rig.focus_on((_moon_strike.rotated(Vector3.UP, 0.6) + Vector3.UP * 1.4).normalized(), 5.8)
+		if not moon_view.playing():  # made by a script: the collision still shows
+			moon_view.play_impact(_moon_strike, f["moon_mass"], f["moon_distance"], sim.design_moon(f["moon_mass"], f["moon_distance"]))
+			_watch_moon()
+
+
+# From above the orbit and far enough out to watch the disc gather into a moon.
+func _watch_moon() -> void:
+	rig.focus_on((_moon_strike.rotated(Vector3.UP, 0.6) + Vector3.UP * 0.9).normalized(), 5.2)
+
+
+# The giant impact: the small planet comes in, and the act reaches the
+# simulation as it touches.
+func make_moon(where: Vector3) -> void:
+	_moon_strike = where
+	var mass := moon_mass
+	var distance := moon_distance
+	moon_view.strike(where, mass, distance, sim.design_moon(mass, distance), func():
+		sim.moon_impact(where, mass, distance)
+		last_edit_ms = Time.get_ticks_msec())
+	_watch_moon()
 
 
 func _save_safe_point() -> void:
@@ -1368,8 +1391,7 @@ func _do_act(screen_pos: Vector2) -> void:
 		return
 	_guard_safe_point()
 	if act_kind == 3:
-		_moon_strike = dir
-		sim.moon_impact(dir, moon_mass, moon_distance)
+		make_moon(dir)
 	elif act_kind == 1:
 		# The comet comes in first; the act reaches the simulation as it lands.
 		event_view.launch_comet(dir, func():
@@ -1379,6 +1401,16 @@ func _do_act(screen_pos: Vector2) -> void:
 		sim.act(act_kind, dir)
 	last_edit_ms = Time.get_ticks_msec()
 	set_act(0)
+
+
+# A body thrown at the planet (SimCore.shape, "impact"): it comes in first,
+# and the act reaches the simulation as it lands.
+func throw_impactor(where: Vector3, order: Dictionary) -> void:
+	var o := order.duplicate()
+	o["at"] = where
+	event_view.launch_impact(where, o, sim.plan_impact(o), func():
+		sim.shape("impact", o)
+		last_edit_ms = Time.get_ticks_msec())
 
 
 # A push, split, range or rift ends where the button comes up. The plate tools stay
@@ -1968,6 +2000,7 @@ func _update_sun() -> void:
 	moon_view.sun_dir = sun
 	moon_view.advance(delta, not paused, Game.settings.reduce_motion)
 	event_view.advance(delta, flow_time, sun, day_night, Game.settings.reduce_motion)
+	flow_view.advance(delta, flow_time, Game.settings.reduce_motion)
 	if society_view:
 		society_view.set_lighting(sun, day_night, not Game.settings.reduce_motion)
 	# Seasons on the globe: the annual climate's ice range swept by the

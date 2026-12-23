@@ -475,7 +475,6 @@ void SimCore::_bind_methods() {
     ClassDB::bind_method(D_METHOD("get_texture_width"), &SimCore::get_texture_width);
     ClassDB::bind_method(D_METHOD("get_texture_height"), &SimCore::get_texture_height);
     ClassDB::bind_method(D_METHOD("get_mesh_arrays"), &SimCore::get_mesh_arrays);
-    ClassDB::bind_method(D_METHOD("get_arrow_cells", "level"), &SimCore::get_arrow_cells);
     ClassDB::bind_method(D_METHOD("cell_at", "direction"), &SimCore::cell_at);
     ClassDB::bind_method(D_METHOD("cell_info", "cell"), &SimCore::cell_info);
     ClassDB::bind_method(D_METHOD("map_samples", "directions", "with_height"), &SimCore::map_samples, DEFVAL(true));
@@ -3571,6 +3570,7 @@ Dictionary SimCore::build_state_impl(bool include_bulk) const {
         e["direction"] = to_godot(k.center);
         e["years"] = k.years;
         e["shown"] = k.shown;
+        e["severity"] = k.severity;
         strikes.push_back(e);
     }
     events["ages"] = ages;
@@ -4798,23 +4798,6 @@ Array mesh_to_arrays(const core::GlobeMesh &m) {
     return arrays;
 }
 }  // namespace
-
-Dictionary SimCore::get_arrow_cells(int level) const {
-    Dictionary d;
-    if (!held_->has_planet) return d;
-    const auto coarse = core::HexGrid::get(level < 0 ? 0 : (level > held_->grid->level() ? held_->grid->level() : level));
-    PackedVector3Array positions;
-    PackedInt32Array cells;
-    positions.resize(coarse->cell_count());
-    cells.resize(coarse->cell_count());
-    for (int c = 0; c < coarse->cell_count(); ++c) {
-        positions.set(c, to_godot(coarse->center(c)));
-        cells.set(c, held_->grid->cell_at(coarse->center(c)));
-    }
-    d["positions"] = positions;
-    d["cells"] = cells;
-    return d;
-}
 
 int SimCore::cell_at(const Vector3 &direction) const {
     const std::shared_ptr<const core::Snapshot> snap = current_snapshot();

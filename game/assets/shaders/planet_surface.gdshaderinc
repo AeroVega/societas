@@ -59,6 +59,20 @@ vec2 local_km(vec3 up) {
 	return lp;
 }
 
+// Three numbers of a whole cell's own (PCG3D, Jarzynski and Olano 2020). hash12 and hash22 come
+// close to repeating every 97 cells, which shows as a pattern over open country.
+vec3 cell_hash(vec2 cell) {
+	uvec3 v = uvec3(uvec2(ivec2(cell) + ivec2(1048576)), 7u) * 1664525u + 1013904223u;
+	v.x += v.y * v.z;
+	v.y += v.z * v.x;
+	v.z += v.x * v.y;
+	v ^= v >> uvec3(16u);
+	v.x += v.y * v.z;
+	v.y += v.z * v.x;
+	v.z += v.x * v.y;
+	return vec3(v) / 4294967295.0;
+}
+
 vec2 hash22(vec2 p) {
 	vec3 p3 = fract(vec3(p.xyx) * vec3(0.1031, 0.1030, 0.0973));
 	p3 += dot(p3, p3.yzx + 33.33);
@@ -188,6 +202,14 @@ GroundMix ground_mix_far(vec4 far, float on) {
 // distance instead of shimmering.
 vec3 ground_noise(vec2 lp, float tile_km) {
 	return texture(terrain_noise_tex, lp / tile_km).rgb;
+}
+
+// The same over open country, where one tile after another would show: two
+// turned copies whose sizes share no multiple, brought back to one's contrast.
+vec3 ground_noise_open(vec2 lp, float tile_km) {
+	vec2 turned = vec2(0.8253 * lp.x - 0.5646 * lp.y, 0.5646 * lp.x + 0.8253 * lp.y);
+	vec3 sum = texture(terrain_noise_tex, lp / tile_km).rgb + texture(terrain_noise_tex, turned / (tile_km * 2.618) + 0.37).rgb;
+	return clamp((sum * 0.5 - 0.5) * 1.41 + 0.5, 0.0, 1.0);
 }
 
 // Bare-ground colours of the kinds (loam is coloured by the climate instead).
@@ -320,8 +342,9 @@ vec3 far_canopy(vec3 floor_col, vec2 lp, float px, vec2 sun2, float density, flo
 // `share` of the cells holding one; one layer of cells one unit across.
 vec3 stone_layer(vec3 col, vec2 p, vec2 sun2, float share, vec3 stone, float snow) {
 	vec2 i = floor(p);
-	vec2 hh = hash22(i);
-	float present = step(hash12(i + 3.3), share);
+	vec3 own = cell_hash(i);
+	vec2 hh = own.xy;
+	float present = step(own.z, share);
 	vec2 r = p - (i + 0.3 + 0.4 * hh);
 	float rad = mix(0.14, 0.30, hh.y);
 	float body = (1.0 - smoothstep(rad * 0.75, rad, length(r))) * present;
@@ -641,13 +664,14 @@ PlanetSurface evaluate_true_colour_surface(
 		// texture read counts on a full-screen patch).
 		// `detail` is a literal 0 from the globe, which is seen from far off:
 		// the compiler then drops the ragged edges and the fine patterns there.
-		vec3 nk_9 = vec3(0.5), nk_2 = vec3(0.5), grit = vec3(0.5);
+		vec3 nk_9 = vec3(0.5), nk_2 = vec3(0.5), grit = vec3(0.5), country = vec3(0.5);
 		GroundMix g = gm;
 		if (detail > 0.0) {
-			nk_9 = ground_noise(lp + 7.3, 9.0);
+			nk_9 = ground_noise_open(lp + 7.3, 9.0);
+			country = ground_noise_open(lp, 24.0);
 			nk_2 = ground_noise(lp + 3.1, 2.4);
 			grit = ground_noise(lp, 0.45);
-			g = ground_sharpen(gm, ground_noise(lp, 24.0), nk_9);
+			g = ground_sharpen(gm, country, nk_9);
 		}
 
 		// Base geological rock (respects Societas art rule: no green before life arrives).
@@ -820,6 +844,7 @@ PlanetSurface evaluate_true_colour_surface(
 		// and lit, out to the horizon (snow-capped in the cold).
 		if (boulder_gate > 0.001) {
 			float share = boulder_gate * rock_pot * 0.55 * (1.0 - smoothstep(0.45, 0.85, plants)) * (1.0 - clamp(soc.g * 1.4, 0.0, 1.0));
+			share *= mix(1.0, smoothstep(0.38, 0.72, country.b * 0.6 + nk_9.g * 0.4), detail);  // they lie in drifts, with open ground between
 			if (share > 0.001) {
 				vec3 stone = mix(alpine_rock, tc_rock_high.rgb, 0.4) * 0.92;
 				land_col = far_stones(land_col, lp, px_km, sun2, share, stone, smoothstep(0.1, 0.5, ice));
@@ -1331,13 +1356,15 @@ vec3 apply_surface_indicators(vec3 col, vec3 up, inout vec3 glow_out) {
 		glow_out += cursor_color * ring * 0.45;
 	}
 	if (shock_radius > 0.0) {
-		float ang = acos(clamp(dot(up, shock_dir), -1.0, 1.0));
-		float ahead = ang - shock_radius;
-		float edge = 1.0 - smoothstep(0.0, 0.004 + shock_radius * 0.04, abs(ahead));
-		float trail = ahead < 0.0 ? exp(ahead / (0.25 * shock_radius + 1e-4)) * 0.45 : 0.0;
-		float s_amt = clamp(max(edge, trail), 0.0, 1.0) * shock_alpha;
-		col = mix(col, vec3(1.0, 0.92, 0.78), s_amt);
-		glow_out += vec3(1.2, 0.98, 0.78) * edge * shock_alpha * 0.8;
+		// The blast's front: a thin, broken line of raised dust, uneven as it crosses the land.
+		float ang = angle_to(up, shock_dir);
+		float ragged = value_noise(up * 38.0) - 0.5;
+		float ahead = ang - shock_radius * (1.0 + 0.05 * ragged);
+		float edge = 1.0 - smoothstep(0.0, 0.0016 + shock_radius * 0.012, abs(ahead));
+		float trail = ahead < 0.0 ? exp(ahead / (0.12 * shock_radius + 1e-4)) * 0.38 : 0.0;
+		float s_amt = clamp(max(edge * (0.55 + 0.9 * ragged), trail * (0.7 + ragged)), 0.0, 1.0) * shock_alpha;
+		col = mix(col, vec3(0.86, 0.78, 0.66), s_amt);
+		glow_out += vec3(1.2, 0.82, 0.55) * edge * shock_alpha * shock_alpha * 0.22;
 	}
 	if (mark_count > 0) {
 		float breathe = 0.72 + 0.28 * sin(TIME * 3.1);

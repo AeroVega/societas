@@ -10,7 +10,9 @@
 #   {"stroke": [[lat, lon]..], ...sculpt order}       one brush stroke, a dab at each point
 #   {"plates": edit, "from": [..], "to": [..], "rate": mm}  {"act": kind, "at": [..]}  {"moon": [mass, radii], "at": [..]}
 #   {"params": {..}}  {"speed": n}  {"run_years": y}  {"pause": true}  {"undo": n}  {"redo": n}
+#   {"throw": {impact order}, "at": [lat, lon]}       a body comes in and strikes (event_view); waits until it lands unless "clip"
 #   {"wait": seconds}  {"settle": true}      until the water, the terrain and the climate view have caught up
+#   {"hide": "node name"}                      leaves a part of the picture out, to see what draws what
 #   {"overlay": n}  {"sun": degrees west of the view, or null}  {"clean": bool}  {"section": id}
 #   {"shot": "name"}  {"clip": "name", "seconds": s, "fps": n}   PNGs into the out folder
 #   {"note": "text", "read": [lat, lon]}     prints what the simulation says there
@@ -143,14 +145,18 @@ func _do(s: Dictionary) -> bool:
 		await _next_snapshot()
 		if String(main.state.get("plate_refusal", "")) != "":
 			print("tour: refused: ", main.state["plate_refusal"])
+	elif s.has("throw"):
+		main.throw_impactor(dir_of(s["at"]), s["throw"])
+		if not s.has("clip"):
+			await _until(func(): return not main.event_view.comet_in_flight(), 10.0)
+			await _next_snapshot()
 	elif s.has("act"):
 		main.sim.act(int(s["act"]), dir_of(s["at"]))
 		await _next_snapshot()
 	elif s.has("moon"):
-		main._moon_strike = dir_of(s["at"])
 		main.moon_mass = float(s["moon"][0]) * 0.0123
 		main.moon_distance = float(s["moon"][1])
-		main.sim.moon_impact(main._moon_strike, main.moon_mass, main.moon_distance)
+		main.make_moon(dir_of(s["at"]))
 	if s.has("params"):
 		main.set_params(s["params"])
 		await _next_snapshot()
@@ -168,6 +174,14 @@ func _do(s: Dictionary) -> bool:
 		await _next_snapshot()
 	if s.has("run_years"):
 		var until := float(main.state["time_years"]) + float(s["run_years"])
+		# At the speed that takes a few seconds, unless the step says which.
+		if not s.has("speed"):
+			var speeds: PackedFloat64Array = SimCore.speed_values()
+			var best := 0
+			for i in speeds.size():
+				if speeds[i] <= float(s["run_years"]) / float(s.get("seconds", 5.0)) * 1.5:
+					best = i
+			main.set_speed(best)
 		main.set_paused(false)
 		var ok := await _until(func(): return float(main.state["time_years"]) >= until, float(s.get("limit", 120.0)))
 		main.set_paused(true)
@@ -193,6 +207,12 @@ func _do(s: Dictionary) -> bool:
 			var up := deg_to_rad(float(s.get("sun_up", 35.0)))
 			main.sun_hold = ((f[0] as Vector3) * sin(up) + ((f[1] as Vector3) * 0.5 - (f[2] as Vector3)).normalized() * cos(up)).normalized() \
 				if s.get("near", false) else (main.rig.target.rotated(Vector3.UP, -a) + Vector3.UP * 0.3).normalized()
+	if s.has("hide"):
+		var part: Node = main.world_root.find_child(String(s["hide"]), true, false)
+		if part:
+			part.visible = false
+		else:
+			print("tour: nothing named ", s["hide"])
 	if s.has("wait"):
 		await main.get_tree().create_timer(float(s["wait"])).timeout
 	if s.has("settle"):

@@ -220,7 +220,8 @@ LandPaint land_paint(vec3 up, vec3 base_n, vec2 gm, vec2 dx, vec2 dy, float heig
 		vec3 lower = 0.5 + 0.5 * cos(6.2831853 * (fract(sin(no * 12.9898) * 43758.5453) + vec3(0.02, 0.10, 0.22)));
 		vec3 upper = 0.5 + 0.5 * cos(6.2831853 * (fract(sin((no + 1.0) * 12.9898) * 43758.5453) + vec3(0.02, 0.10, 0.22)));
 		vec3 clay = mix(vec3(0.150, 0.092, 0.082), vec3(0.390, 0.300, 0.245), mix(lower, upper, smoothstep(0.55, 1.0, at_band)));
-		sand = mix(sand, clay * (0.8 + 0.4 * n8.b), 0.85 * striped * (1.0 - smoothstep(0.35, 0.9, fwidth(band))));
+		sand = mix(sand, clay * (0.8 + 0.4 * n8.b), 0.85 * striped
+			* (1.0 - smoothstep(0.35, 0.9, max(fwidth(band), px * grade / 13.0))) * (1.0 - smoothstep(16.0, 50.0, px)));  // finer than a pixel they are no band, on level triangles either
 	}
 	// Salt, where a cool desert's floor lies level.
 	float salt = sage * smoothstep(0.62, 0.70, 0.7 * n2k.b + 0.3 * n512.g) * (1.0 - smoothstep(0.02, 0.06, grade));
@@ -424,7 +425,7 @@ LandPaint land_paint(vec3 up, vec3 base_n, vec2 gm, vec2 dx, vec2 dy, float heig
 		float high = smoothstep(0.40, 0.60, along) * (0.45 + 0.8 * n512.g) * sea * (1.0 - smoothstep(0.15, 0.5, wide));
 		o.bump = mix(o.bump, o.bump * 0.35, sea);
 		o.bump += vec2(0.41, 0.91) * mix(-0.10, 0.27, lee) * high;
-		col = mix(col, mix(vec3(0.225, 0.146, 0.086), vec3(0.355, 0.240, 0.145), smoothstep(0.1, 0.66, at_dune)) * (0.92 + 0.16 * n32.r), 0.8 * sea);
+		col = mix(col, mix(vec3(0.225, 0.146, 0.086), vec3(0.355, 0.240, 0.145), mix(smoothstep(0.1, 0.66, at_dune), 0.5, smoothstep(0.12, 0.45, wide))) * (0.92 + 0.16 * n32.r), 0.8 * sea);
 		col *= 1.0 - 0.14 * lee * high;
 	}
 #ifndef NO_ULTRA_CLOSE

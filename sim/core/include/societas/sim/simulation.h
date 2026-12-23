@@ -215,6 +215,7 @@ public:
     // fate().strikes.
     double age_shown(const VolcanicAge &age) const;
     double strike_shown(const Strike &strike) const;
+    int strike_severity(const Strike &strike) const;  // 0 local to 4 world-changing (ImpactPlan)
     // True while an ended event is shown slowed (the time bar says so).
     bool events_slowed() const;
 
@@ -378,7 +379,7 @@ private:
     void refresh_terrain_derived(bool circulate = true);
     void land_changed(uint64_t calm_ticks);
     void update_life(double dt_years);
-    ClimateDrivers drivers(const Orbit &orbit) const;
+    ClimateDrivers drivers(const Orbit &orbit, double dt = 0.0) const;  // over a tick of `dt` years
     void on_params_changed(const PlanetParams &old_params);
     void record_history();
     void act(int32_t kind, const Vec3 &where);

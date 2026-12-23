@@ -35,11 +35,16 @@ varying vec4 v_rc;
 #define v_current v_rc.zw
 varying vec4 v_air;
 #ifdef TRUE_COLOUR_ONLY
-varying float v_known;
+varying vec4 v_known4;     // known land, then the ground's marks (ground_marks): lava, how fresh, ejecta
+#define v_known v_known4.x
+#define v_marks vec4(v_known4.yzw, v_temp)
 #else
 varying vec4 v_biome4;
 #define v_biome v_biome4.xyz
 #define v_known v_biome4.w
+#ifdef PLAIN_GROUND
+varying vec4 v_marks;      // (the full ground's data views have no varying to spare, and do not show them)
+#endif
 #endif
 varying vec4 v_life4;
 #define v_life v_life4.xyz
@@ -95,6 +100,7 @@ void vertex() {
 	vec4 soc = vec4(0.0);
 	vec4 stain = vec4(0.0);
 	v_districts = CUSTOM0.xyz;
+	vec4 made = vec4(0.0);
 	float pop_d = 0.0, lit = 0.0, herds = 0.0, trees = 0.0, slope = 0.0, kn = 0.0;
 	vec4 g0 = vec4(0.0), g1 = vec4(0.0), g2 = vec4(0.0);
 	for (int i = 0; i < 3; i++) {
@@ -112,6 +118,7 @@ void vertex() {
 		b += w * bi;
 		c += w * ci;
 		kn += w * fetch_known(id);
+		made += w * fetch_marks(id);
 		slope += w * length(ci.rg);
 #ifndef PLAIN_GROUND
 #ifdef TRUE_COLOUR_ONLY
@@ -194,8 +201,11 @@ void vertex() {
 	v_temp = a.g;
 	v_precip = a.b;
 #else
-	v_temp = 0.0;
+	v_temp = made.w;  // the true-colour ground has no use for the temperature
 	v_precip = 0.0;
+#endif
+#if defined(PLAIN_GROUND) && !defined(TRUE_COLOUR_ONLY)
+	v_marks = made;
 #endif
 	v_ice = a.a;
 	v_wind_u = b.g;
@@ -209,6 +219,9 @@ void vertex() {
 	v_biome = biome;
 #endif
 	v_known = kn;
+#ifdef TRUE_COLOUR_ONLY
+	v_known4.yzw = made.xyz;
+#endif
 	v_life4 = vec4(life, CUSTOM1.w);
 	v_society = soc;
 	v_stain = stain;
@@ -382,7 +395,7 @@ void fragment() {
 			vec3 _e0, _n0;
 			cube_local_km(up, tile_face, lp, _e0, _n0);
 			vec3 pigment = v_stain.rgb / v_stain.a;
-			vec3 grain = ground_noise(lp, 6.0);
+			vec3 grain = ground_noise_open(lp, 6.0);
 			float bed = abs(fract(v_elev / 135.0 + grain.r * 0.42) - 0.5);
 			float seam = 1.0 - smoothstep(0.055, 0.16, bed);
 			float wash = smoothstep(0.48, 0.69, grain.r + grain.b * 0.16);
@@ -392,7 +405,7 @@ void fragment() {
 			if (paint_on > 0.0) {
 				// Close in the mineral shows where it would: through the bare rock, and as small
 				// weathered outcrops in the turf.
-				vec3 speck = ground_noise(lp, 0.31);
+				vec3 speck = ground_noise_open(lp, 0.31);
 				float outcrop = 0.16 * smoothstep(0.655, 0.73, 0.62 * speck.r + 0.38 * speck.b) * (0.55 + 0.45 * smoothstep(0.35, 0.6, grain.r));
 				laid = mix(laid, max(paint.rock * (0.22 + 0.40 * seam), outcrop * 0.62), paint_on);
 			}
@@ -569,6 +582,15 @@ void fragment() {
 
 		col = regional_colour(col, up, macro_nw, land, above, ice, cam_d_km);
 		orbit_look(up, macro_nw, land, above, ice, cam_d_km, col, final_nw, rough, spec);
+#if defined(TRUE_COLOUR_ONLY) || defined(PLAIN_GROUND)
+		paint_marks(up, land * (1.0 - river.wet * river.coverage), v_marks,
+			max(surf.cover.x, smoothstep(0.02, 0.55, v_life.y) * life_shown(v_life.x, 30.0)), ice, cam_d_km, col, rough, spec, emit);
+		if (lava_count > 0) {
+			vec4 lava = lava_at(up);
+			col = mix(col, vec3(0.05, 0.046, 0.044), lava.w * land);
+			emit += lava.rgb * land * mix(1.35, 0.65, smoothstep(-0.12, 0.12, dot(up, sun_dir)));
+		}
+#endif
 		// Lakes, inland seas, and dry salt pans, where the terrain builder set their edges. Laid over
 		// every ground layer above, so none of them shows through standing water; the veil and aerial
 		// perspective below still apply.
