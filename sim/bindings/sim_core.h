@@ -83,6 +83,12 @@ public:
     godot::Dictionary flow_lines(int kind, double spacing_km, double height) const;
     // Part 2 (sprint 5): begin the age of life, name the species, pay for rain.
     void commit();
+    // The age of life (sim_ages.cpp): begin it, go on from a chapter, take back what was done to one.
+    void begin_ages();
+    void advance_age(int stage, bool to_the_end = false);
+    void restore_age();
+    godot::PackedByteArray get_texture_survival() const;
+    int64_t get_texture_survival_key() const;
     void choose_refuge(int kind);
     void herd_passage(int change);
     void glaciation(bool cross);
@@ -509,6 +515,8 @@ private:
                                    godot::Image::Format fmt);
     godot::Dictionary build_state_impl(bool include_bulk) const;
     godot::Dictionary shaping_state(const societas::Snapshot &s) const;
+    godot::Dictionary journey_state(const societas::Snapshot &s) const;
+    static godot::Array chapters_array(const std::vector<societas::Chapter> &chapters);
     static int32_t tile_revision_of(const societas::Snapshot &s, const std::shared_ptr<const std::vector<uint32_t>> &rivers,
                                     const societas::TerrainTileKey &key);
     void note_river_change(const societas_bindings::RiverMaskMirror &next);

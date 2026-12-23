@@ -959,15 +959,59 @@ bool Simulation::age_allows(const Command &c, std::string &why) const {
 
 // --- The way ahead ----------------------------------------------------------------
 
+namespace {
+
+// The journey ahead, before and after the player's changes, told as differences.
+std::vector<std::string> tell_changes(const std::vector<Chapter> &was, const AgesOutlook &now, int stage, double radius_km) {
+    std::vector<std::string> out;
+    const auto find = [stage](const std::vector<Chapter> &list, ChapterKind kind) -> const Chapter * {
+        for (size_t i = static_cast<size_t>(stage) + 1; i < list.size(); ++i)
+            if (list[i].kind == kind) return &list[i];
+        return nullptr;
+    };
+    const auto moved = [&](const Chapter *a, const Chapter *b) { return a && b ? km_between(a->place, b->place, radius_km) : 0.0; };
+    constexpr double kFarKm = 250.0;
+    const Chapter *people = find(was, ChapterKind::ToolUsers), *people_now = find(now.chapters, ChapterKind::ToolUsers);
+    if (const double far = moved(people, people_now); far > kFarKm)
+        out.push_back("The first people will arise at " + place_text(people_now->place) + ", " + thousands(far) + " km from where they would have.");
+    const Chapter *hard = find(was, ChapterKind::Pressure), *hard_now = find(now.chapters, ChapterKind::Pressure);
+    if (hard && !hard_now) out.push_back("\u201c" + hard->title + "\u201d no longer lies ahead: life will not meet that hardship.");
+    else if (hard_now && (!hard || hard->detail != hard_now->detail)) out.push_back("A hardship now lies ahead: \u201c" + hard_now->title + "\u201d.");
+    else if (hard && std::fabs(hard->share - hard_now->share) >= 0.01)
+        out.push_back("The hardship ahead will cost life " + percent(hard_now->share) + " of its growth, not " + percent(hard->share) + ".");
+    if (std::fabs(now.green_share - now.green_before) >= 0.004)
+        out.push_back(fmt("%.1f", 100.0 * now.green_share) + "% of the land can grow green, " +
+                      (now.green_share > now.green_before ? "up" : "down") + " from " + fmt("%.1f", 100.0 * now.green_before) + "%.");
+    const Chapter *ashore = find(was, ChapterKind::LifeAshore), *ashore_now = find(now.chapters, ChapterKind::LifeAshore);
+    if (const double far = moved(ashore, ashore_now); far > kFarKm)
+        out.push_back("Life will come ashore at " + place_text(ashore_now->place) + " instead of " + place_text(ashore->place) + ".");
+    const Chapter *roots = find(was, ChapterKind::TakesRoot), *roots_now = find(now.chapters, ChapterKind::TakesRoot);
+    if (roots && roots_now && (roots->habitat != roots_now->habitat || moved(roots, roots_now) > kFarKm))
+        out.push_back("The first great growth will be " + std::string(habitat_words(roots_now->habitat)) + " at " + place_text(roots_now->place) + ".");
+    if (people && people_now && std::fabs(people_now->years - people->years) > 2.0e6)
+        out.push_back("The first people will come " + years_text(std::fabs(people_now->years - people->years)) +
+                      (people_now->years < people->years ? " sooner." : " later."));
+    return out;
+}
+
+}  // namespace
+
 AgesOutlook look_ahead(const std::vector<uint8_t> &world) {
     AgesOutlook out;
     Simulation sim;
     std::string error;
     if (!sim.load(world.data(), world.size(), error) || sim.era() != Era::Ages) return out;
-    out.green_share = green_share(sim);
+    out.green_share = out.green_before = green_share(sim);
+    if (const std::vector<uint8_t> &began = sim.ages().checkpoint; !began.empty()) {
+        Simulation before;
+        if (before.load(began.data(), began.size(), error)) out.green_before = green_share(before);
+    }
+    const std::vector<Chapter> was = sim.eon().chapters;
+    const int stage = sim.ages().stage;
     out.valid = sim.close_chapter(out.reason);
     out.note = sim.ages().note;
     out.chapters = sim.eon().chapters;
+    if (out.valid) out.changes = tell_changes(was, out, stage, sim.params().radius_km);
     out.ready = true;
     return out;
 }

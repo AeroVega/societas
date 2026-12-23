@@ -11,6 +11,7 @@
 #include <vector>
 
 #include "doctest/doctest.h"
+#include "societas/sim/sim_runner.h"
 #include "societas/sim/simulation.h"
 
 using namespace societas;
@@ -331,6 +332,53 @@ TEST_CASE("ages: the look ahead says what then happens") {
         CHECK(ahead.chapters[i].years == s->eon().chapters[i].years);
         CHECK(ahead.chapters[i].cause == s->eon().chapters[i].cause);
     }
+    CHECK_FALSE(ahead.changes.empty());
+    CHECK(ahead.green_share != ahead.green_before);
+    for (const std::string &line : ahead.changes) MESSAGE(line);
+}
+
+TEST_CASE("ages: the view hears of a change, and of what it would do") {
+    SimRunner runner;
+    WorldConfig cfg = small_world(2);
+    runner.new_planet(cfg);
+    runner.push(Command::of(CommandType::BeginAges));
+    runner.run_ticks_now(1);
+    auto now = runner.latest();
+    REQUIRE(now->journey.stage == 0);
+    CHECK(now->era == Era::Ages);
+    CHECK(now->chapters.size() >= 6);
+    CHECK_FALSE(now->journey.outlook);
+    Command on = Command::of(CommandType::AdvanceAge);
+    on.act = 0;
+    runner.push(on);
+    runner.push(on);  // pressed twice: it moves once
+    runner.run_ticks_now(1);
+    now = runner.latest();
+    REQUIRE(now->journey.stage == 1);
+    CHECK(now->time_years == now->chapters[1].years);
+    const uint64_t cover = now->texture_f_key;
+    runner.push(raise(now->chapters[3].place, 700.0, 3000.0));
+    runner.run_ticks_now(20);
+    now = runner.latest();
+    CHECK(now->journey.edits == 1);
+    CHECK_FALSE(now->journey.settling);
+    CHECK(now->texture_f_key != cover);
+    REQUIRE(now->journey.outlook);
+    CHECK(now->journey.outlook->ready);
+    CHECK_FALSE(now->journey.outlook_behind);
+    runner.push(Command::of(CommandType::RestoreAge));
+    runner.run_ticks_now(1);
+    now = runner.latest();
+    CHECK(now->journey.edits == 0);
+    CHECK_FALSE(now->journey.outlook);
+    on.act = 1;
+    on.flag = true;
+    runner.push(on);
+    runner.run_ticks_now(1);
+    now = runner.latest();
+    CHECK(now->era == Era::Intelligence);
+    CHECK(now->journey.stage == -1);
+    CHECK(now->chapters.size() >= 6);
 }
 
 TEST_CASE("ages: each chapter allows its own tools") {
