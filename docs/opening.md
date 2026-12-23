@@ -10,7 +10,7 @@ From the first black frame to the first input in Part One, the player is in one 
 | The title | `game/scripts/ui/title.gd` | The splash, the mark and the menu. The splash plays once a run; any key passes it. |
 | New Game | `game/scripts/ui/new_game.gd` | The same choices as before. It makes no planet; it hands a config to `Game.form_planet`. |
 | The film | `game/scripts/opening/formation_film.gd` | Every picture is a function of its time `t`: three great impacts at 10.0, 15.6 and 22.6 s, the crust clearing from 27.6 s, the end at 38.5 s. |
-| Reading ahead | `game/scripts/opening/backstage.gd` | Loads the play scene's scripts, shaders and models one a frame behind the title, so confirming does not stop the picture. |
+| Reading ahead | `game/scripts/opening/backstage.gd` | Loads the play scene's scripts, shaders and models one a frame behind the title, so confirming does not stop the picture. It also draws each thing the film brings on once, in a small viewport nobody sees (`DRAWN`), because the graphics driver builds what a thing needs when it is first drawn. A new material or mesh layout in the film belongs in that list. |
 | Look | `game/scripts/opening/opening_look.gd` | The warm theme and the serif of the menu. |
 | Sound | `Soundscape.opening(cue)` in `game/scripts/soundscape.gd` | The pad, the swells, the impacts and the arrival, made by `tools/compose.py`. |
 

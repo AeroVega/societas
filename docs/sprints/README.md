@@ -13,6 +13,7 @@ Completed sprint reports and capture archives are retired once their behavior li
 
 ## Reports awaiting review
 
+- [First Light](first-light.md): the new title, New Game and planet formation film, with clips of each way through, checks and performance.
 - [Settlement formation, growth and visual overhaul](settlement-formation.md): what made settlements stand in a grid, the new founding rules and town plans, matched pictures and films, and the performance cost.
 
 ## Shared direction for future sprints
