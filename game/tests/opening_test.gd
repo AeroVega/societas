@@ -76,6 +76,7 @@ func _new_game(how: String, seed_no: int, axes := {}, start := 0) -> Dictionary:
 	page._create()
 	page._create()   # a second press does nothing
 	var film = game.formation
+	var cues: Dictionary = film._said   # outlives the film
 	var began := Time.get_ticks_msec()
 	if how == "watch":
 		Engine.time_scale = 5.0
@@ -97,6 +98,8 @@ func _new_game(how: String, seed_no: int, axes := {}, start := 0) -> Dictionary:
 	out["runs"] = await _until(func(): return int(main.state.get("tick", 0)) > 0 and not main.state.get("held", true), 10.0)
 	main.sim.set_paused(true)
 	out["serial"] = int(main.state.get("planet_serial", 0))
+	var late := cues.keys().filter(func(cue): return cue in ["first", "second", "fall", "giant", "reveal"])
+	_check(cues.has("end") and late.size() == (5 if how == "watch" else 0), "%s: the cues given are %s" % [how, cues.keys()])
 	return out
 
 
@@ -106,6 +109,25 @@ func _title() -> void:
 	else:
 		game.go_to_title()
 	await _scene(game.TITLE_SCENE)
+
+
+# The mark is put together from its parts, and each is in its place before the picture they were
+# cut from takes over.
+func _check_mark(mark: Emblem) -> void:
+	_check(mark._making != null and mark._making.visible and mark._whole.modulate.a == 0.0, "the mark is put together from its parts")
+	if mark._making == null:
+		return
+	var kinds := {}
+	var last := 0.0
+	for p in mark._parts + mark._letters:
+		kinds[p.kind] = kinds.get(p.kind, 0) + 1
+		last = maxf(last, p.start + p.length)
+	for n in mark._nodes:
+		last = maxf(last, n.start + 1.35)
+	_check(kinds.size() == 5 and mark._letters.size() == 8 and mark._planets.size() == 3 and mark._nodes.size() > 100,
+		"with its leaves, bushes, stones, windows and letters (%s)" % kinds)
+	_check(last <= Emblem.WHOLE_AT and Emblem.RIVER_TO <= Emblem.WHOLE_AT and Emblem.ORBIT_TO <= Emblem.WHOLE_AT,
+		"and all of it is in place in time (%.2f of %.2f s)" % [last, Emblem.WHOLE_AT])
 
 
 func _run() -> void:
@@ -123,8 +145,10 @@ func _run() -> void:
 	await _scene(game.TITLE_SCENE)
 	var title = current_scene
 	_check(title._splash >= 0.0, "the first title opens with the splash")
+	_check_mark(title._emblem)
 	await _escape()
 	_check(title._splash < 0.0 and current_scene == title, "any key passes the splash and does nothing else")
+	_check(title._emblem._whole.modulate.a == 1.0 and not title._emblem._making.visible, "and leaves the mark whole")
 	await _until(func(): return title._menu.modulate.a > 0.99, 5.0)
 	var names: Array = title._menu.get_children().map(func(b): return b.text)
 	_check(names.slice(-4) == ["New Game", "Load Game", "Options", "Quit"], "the menu holds %s" % ", ".join(names))

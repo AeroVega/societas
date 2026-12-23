@@ -1,7 +1,7 @@
 """Render Societas' original stereo instruments and seamless environmental beds.
 
 Run with Python 3 and NumPy. No samples or network required. Godot imports
-the resulting 24 kHz PCM files. The score itself lives in soundscape.gd.
+the resulting 24 kHz PCM files. The score is tools/score.py; soundscape.gd plays both.
 """
 from pathlib import Path
 import wave
@@ -134,8 +134,8 @@ def strings(t, notes, rng, drift, periodic=0.0):
 
 
 def opening():
-    """What the title, the making of the planet and its reveal are heard with. The arrival's
-    chord is the fire's own three notes (D, A, D) with the ninth over them."""
+    """What lies under the title and the making of the planet: the dust, what is coming, and the
+    blows. The music over it is tools/score.py's."""
     rng = np.random.default_rng(4567)
 
     # Under the title: one breath in three, closing on itself.
@@ -180,17 +180,6 @@ def opening():
                 a[at:at + crackle.size] += size * band(crackle, 120, rng.uniform(500, 2400), rng) * np.exp(-crackle * rng.uniform(45, 160))
         impact.append(np.tanh(a * .62) * np.minimum(1, (9 - t) / 2.0))
     save("impact", impact, .16, True)
-
-    # The planet is there: the chord opens from below and rests.
-    t = clock(16)
-    chord = [np.zeros_like(t), np.zeros_like(t)]
-    for i, (note, gain) in enumerate([(38, .9), (45, .6), (50, .6), (57, .5), (62, .42), (66, .24), (69, .26), (76, .13)]):
-        enter = i * .34
-        env = np.clip((t - enter) / (1.9 + .1 * i), 0, 1) ** 1.6 * np.exp(-np.maximum(t - 7.5, 0) * .42)
-        for side, a in enumerate(strings(t, [(note, gain)], rng, .0021)):
-            chord[side] += a * env
-    wide = [list(room(c))[i] for i, c in enumerate(chord)]
-    save("arrival", wide, .115, True)
 
 
 if __name__ == "__main__":

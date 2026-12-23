@@ -88,7 +88,7 @@ In this world Laidaikei sent the homeland 137.1 person-months of food. Only 128.
 
 ### A sound from home
 
-The fire has a three-note call. When a gift returns, the notes come back in reverse. Zoom toward a hearth or a storm to hear the place beneath the music. The score breathes in real time so the fastest clock cannot turn a hundred years into a burst of notes. Adjust **Music** and **World sounds** separately in Options. The recordings are synthesized by [compose.py](../tools/compose.py). Python and NumPy are only needed to regenerate them.
+The fire has a three-note call. When a gift returns, the notes come back in reverse. Zoom toward a hearth or a storm to hear the place beneath the music. The score breathes in real time so the fastest clock cannot turn a hundred years into a burst of notes. Adjust **Music** and **World sounds** separately in Options. The music is written and synthesized by [score.py](../tools/score.py), the single instruments and the sounds of the world by [compose.py](../tools/compose.py). Python, NumPy and Blender's Ogg writer are only needed to regenerate them. [The opening](opening.md#the-score) lists the pieces.
 
 ### Rebuild the playtests
 

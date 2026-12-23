@@ -1,6 +1,6 @@
 # The title: the game's mark and a short menu over the young system the planet will form in
-# (scripts/opening/primordial.gd). The first time in a run it opens with a splash: the mark comes
-# to light on black, stands while the main scene's heavy parts are read (opening/backstage.gd),
+# (scripts/opening/primordial.gd). The first time in a run it opens with a splash: the mark is put
+# together on black (opening/emblem.gd), stands while the main scene's heavy parts are read (opening/backstage.gd),
 # then moves to its place as the star lights the rocks behind it.
 # Tool runs (benchmark, screenshots, review kit) pass command-line
 # arguments and go straight to the default planet.
@@ -8,10 +8,10 @@ class_name TitleScreen
 extends Control
 
 const Stories := preload("res://scripts/ui/aru_stories.gd")
-const REVEAL_S := 1.7       # the mark comes to light
+const FADE_S := 1.7         # with Reduce motion the whole mark comes to light instead
 const DAWN_S := 2.3         # and goes to its place
 const STAND_S := 0.35       # the least it stands still between the two
-const STAND_MOST_S := 9.0   # and the longest: what is not read by then is read later
+const STAND_MOST_S := 7.3   # and the longest: what is not read by then is read later
 const GLEAM_EVERY := 17.0
 
 static var _splashed := false   # the splash has been seen in this run
@@ -20,8 +20,7 @@ var _first: Button
 var _menu: VBoxContainer
 var _overlay: CenterContainer
 var _stage: Primordial
-var _emblem: TextureRect
-var _emblem_material: ShaderMaterial
+var _emblem: Emblem
 var _shade: TextureRect
 var _version: Label
 var _splash := -1.0         # seconds into the splash; below 0, it is over
@@ -42,15 +41,7 @@ func _ready() -> void:
 	_stage.move_to(Primordial.title_pose(), 2.6)
 	_shade = OpeningLook.shade(0.56, 0.90)
 	add_child(_shade)
-	_emblem = TextureRect.new()
-	_emblem.texture = load(OpeningLook.EMBLEM)
-	_emblem.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
-	_emblem.stretch_mode = TextureRect.STRETCH_SCALE
-	_emblem.texture_filter = CanvasItem.TEXTURE_FILTER_LINEAR_WITH_MIPMAPS
-	_emblem.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	_emblem_material = ShaderMaterial.new()
-	_emblem_material.shader = load("res://assets/shaders/opening/emblem.gdshader")
-	_emblem.material = _emblem_material
+	_emblem = Emblem.new()
 	add_child(_emblem)
 
 	_menu = VBoxContainer.new()
@@ -149,16 +140,22 @@ func _begin_splash() -> void:
 	_menu.modulate.a = 0.0
 	_version.modulate.a = 0.0
 	_menu.process_mode = Node.PROCESS_MODE_DISABLED
-	_emblem_material.set_shader_parameter("reveal", 0.0)
 	_stage.exposure = 0.0
 	_place_emblem()
+	if UiMotion.reduced():
+		_emblem.modulate.a = 0.0
+	else:
+		_emblem.prepare()
+		_emblem.t = 0.0
+	if Game.soundscape:
+		Game.soundscape.opening("mark")
 
 
 # Straight to the menu, from black if the field was not there before it.
 func _open(fade: float) -> void:
 	_splash = -1.0
 	_dawn = 1.0
-	_emblem_material.set_shader_parameter("reveal", 1.0)
+	_emblem.t = Emblem.LENGTH
 	_menu.process_mode = Node.PROCESS_MODE_INHERIT
 	_place_emblem()
 	if fade > 0.0:
@@ -178,12 +175,19 @@ func _process(delta: float) -> void:
 	delta = minf(delta, 0.05)
 	if _splash >= 0.0:
 		_splash += delta
-		if _splash < REVEAL_S:
-			_emblem_material.set_shader_parameter("reveal", _splash / REVEAL_S)
+		var made := FADE_S if UiMotion.reduced() else Emblem.LENGTH
+		if _splash < made:
+			if UiMotion.reduced():
+				_emblem.modulate.a = smoothstep(0.0, 1.0, _splash / FADE_S)
+			else:
+				_emblem.t = _splash
+				_emblem.gleam = remap(_splash, Emblem.WHOLE_AT, Emblem.LENGTH, 0.0, 1.0)
 			Backstage.wait = true
-		elif _dawn <= 0.0 and (_stood < STAND_S or (not Backstage.done() and _splash < STAND_MOST_S)):
+		elif _dawn <= 0.0 and (_stood < STAND_S or (not Backstage.done() and _stood < STAND_MOST_S)):
 			# Nothing moves now, so nothing can be seen to stop.
-			_emblem_material.set_shader_parameter("reveal", 1.0)
+			_emblem.t = Emblem.LENGTH
+			_emblem.gleam = -1.0
+			_emblem.modulate.a = 1.0
 			Backstage.wait = false
 			_stood += delta
 		else:
@@ -200,14 +204,16 @@ func _process(delta: float) -> void:
 				_first.grab_focus()
 		return
 	if UiMotion.reduced():
-		_emblem_material.set_shader_parameter("gleam", -1.0)
+		_emblem.gleam = -1.0
 		return
 	_gleam += delta
-	_emblem_material.set_shader_parameter("gleam", fmod(_gleam, GLEAM_EVERY) / 2.6)
+	_emblem.gleam = fmod(_gleam, GLEAM_EVERY) / 2.6
 
 
 func _end_splash() -> void:
 	Backstage.wait = false
+	if Game.soundscape and _dawn <= 0.0:
+		Game.soundscape.opening("passed")
 	_open(0.5)
 	_emblem.modulate.a = 1.0
 

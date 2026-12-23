@@ -1,17 +1,29 @@
-# Original score for Societas. The instruments come from tools/compose.py.
+# Original score for Societas. The pieces are written and played by tools/score.py, the single
+# instruments and the sounds of the world by tools/compose.py.
 # Music runs on wall time. The simulation supplies cues, never a metronome.
+#
+# A piece is three stems that sound together (ground, hands, voice), so the world can thin or fill
+# it without breaking it. Between pieces there is quiet, and one of the old plucked lines alone.
 extends Node
 
 const GUT := preload("res://assets/audio/gut.wav")
 const REED := preload("res://assets/audio/reed.wav")
 const CLAY := preload("res://assets/audio/clay.wav")
 const BEDS := [preload("res://assets/audio/wind.wav"), preload("res://assets/audio/rain.wav"), preload("res://assets/audio/embers.wav")]
-# The opening: a pad under the field of rocks, a swell before each great body, its blow, and the
-# chord the planet is found in. formation_film.gd says when.
+# The opening: a pad under the field of rocks, a swell before each great body and its blow.
+# formation_film.gd says when.
 const NEBULA := preload("res://assets/audio/nebula.wav")
 const SWELL := preload("res://assets/audio/swell.wav")
 const IMPACT := preload("res://assets/audio/impact.wav")
-const ARRIVAL := preload("res://assets/audio/arrival.wav")
+const SCORE := "res://assets/audio/score/"
+const STEMS := ["ground", "hands", "voice"]
+const FILM := ["film_gather", "film_first", "film_fall", "film_giant", "film_reveal", "film_home"]
+const ANSWERS := ["answer_good", "answer_bad"]
+# What the world is heard with: a planet before life, and the ages after the first fire.
+const BEFORE := ["before_life", "deep_water"]
+const AGES := ["hearth", "long_walk", "deep_water", "long_night"]
+const HARD := "long_night"      # when people go hungry
+const RESTS := [17.0, 24.0, 20.0, 31.0]  # seconds of quiet after a piece
 const SWELL_S := 10.0 # from the swell's start to the blow it leads to
 const ROOT := 62.0 # D4
 const MAX_VOICES := 10
@@ -36,8 +48,19 @@ var _next_read := 0.0
 var _theme := 0
 var _last := {}
 var _planet := -1
+var _decks: Array[Deck] = []      # the pieces sounding now
+var _lengths := {}                # piece: seconds to its last bar, without what rings on
+var _sheets := {}                 # piece: its stream or streams, once loaded
+var _next_piece := 0.0
+var _played := ""                 # the last piece of the world's
+var _turn := 0
+var _answering := 0.0             # until when the pieces make room for a signal
+var _living := false              # Part Two: there are people
+var _near := 0.0                  # how close the player looks, 0 to 1
+var _choosing := false            # on the new-game page
 var _hungry := false
 var _duck := 1.0
+var _answered := 1.0
 var _pad: AudioStreamPlayer       # the opening's pad, while its stage stands
 var _pad_gain := 0.0
 var _cues: Array[AudioStreamPlayer] = []   # the opening's single sounds; meta "gain", and "world_sound" for the blows
@@ -45,7 +68,29 @@ var _cut := 1.0                   # what is left of them after a skip
 var _skipped := false
 
 
+# One piece sounding: its player, how loud it is and where that is going.
+class Deck:
+	var piece: String
+	var player: AudioStreamPlayer
+	var streams: AudioStreamSynchronized
+	var level := 1.0
+	var target := 1.0
+	var rate := 1.0           # change of level a second
+	var began := 0.0
+	var follows := false      # its end has been seen to
+	var weights := [1.0, 1.0, 1.0]
+
+
 func _ready() -> void:
+	# With everything turned up, a great blow over the full score is held just under full scale.
+	var ceiling := AudioEffectHardLimiter.new()
+	ceiling.ceiling_db = -0.5
+	AudioServer.add_bus_effect(0, ceiling)
+	var known = JSON.parse_string(FileAccess.get_file_as_string(SCORE + "lengths.json"))
+	if known is Dictionary:
+		_lengths = known
+	for piece in ["mark", "field"] + FILM:
+		_fetch(piece)
 	for clip in BEDS:
 		var p := _player()
 		p.stream = clip
@@ -70,6 +115,8 @@ func stop_all() -> void:
 	_phrase.clear()
 	for p in _notes + _bed + _cues + [_pad]:
 		p.stop()
+	for deck in _decks:
+		deck.player.stop()
 
 
 func enter(world: Node) -> void:
@@ -79,43 +126,177 @@ func enter(world: Node) -> void:
 	_next_read = 0
 	_phrase.clear()
 	_next_phrase = _time + 1.2
+	if world != null:
+		for piece in BEFORE + AGES + ANSWERS:
+			_fetch(piece)
+		_next_piece = _time + 2.0
+	else:
+		_next_piece = _time + 0.6
 
 
-# A moment of the opening, from the title's dawn to the first look at the planet.
+# --- The pieces -------------------------------------------------------------------------
+
+func _files(piece: String) -> Array:
+	return [SCORE + piece + ".ogg"] if piece == "mark" or piece in FILM or piece in ANSWERS \
+			else STEMS.map(func(stem): return SCORE + piece + "_" + stem + ".ogg")
+
+
+# Read beside the game, so that starting a piece never stops a frame.
+func _fetch(piece: String) -> void:
+	if not _sheets.has(piece):
+		_sheets[piece] = null
+		for file in _files(piece):
+			ResourceLoader.load_threaded_request(file)
+
+
+func _start(piece: String) -> Deck:
+	_fetch(piece)
+	if _sheets[piece] == null:
+		_sheets[piece] = _files(piece).map(func(file): return ResourceLoader.load_threaded_get(file))
+	var deck := Deck.new()
+	deck.piece = piece
+	deck.began = _time
+	deck.streams = AudioStreamSynchronized.new()
+	deck.streams.stream_count = _sheets[piece].size()
+	for i in _sheets[piece].size():
+		deck.streams.set_sync_stream(i, _sheets[piece][i])
+	if _sheets[piece].size() > 1:
+		deck.weights = _balance()
+	_weigh(deck)
+	deck.player = _player()
+	deck.player.stream = deck.streams
+	deck.player.volume_linear = _room_for(deck) * float(Game.settings.music) / 100.0
+	deck.player.play()
+	_decks.append(deck)
+	return deck
+
+
+func _fade(seconds: float, but := "") -> void:
+	for deck in _decks:
+		if deck.piece != but:
+			deck.target = 0.0
+			deck.rate = 1.0 / maxf(seconds, 0.05)
+			deck.follows = true
+
+
+func _sounding(piece: String) -> bool:
+	return _decks.any(func(d): return d.piece == piece and d.target > 0.0)
+
+
+# How much of each stem the moment asks for.
+func _balance() -> Array:
+	if is_instance_valid(Game.stage):
+		return [0.9, 0.85, 0.30] if _choosing else [1.0, 1.0, 1.0]
+	if _hungry:
+		return [1.0, 0.35, 0.90]
+	return [1.0, lerpf(0.72, 1.0, _near) if _living else 0.85, 1.0]
+
+
+func _weigh(deck: Deck) -> void:
+	for i in deck.streams.stream_count:
+		deck.streams.set_sync_stream_volume(i, linear_to_db(maxf(deck.weights[i], 0.0001)))
+
+
+func _room_for(deck: Deck) -> float:
+	return maxf(deck.level * _duck * (_answered if not deck.piece in ANSWERS else 1.0), 0.00001)
+
+
+func _mix_pieces(delta: float, music: float) -> void:
+	_answered = move_toward(_answered, 0.40 if _time < _answering else 1.0, delta * (1.6 if _time < _answering else 0.35))
+	var asked := _balance()
+	var stage := is_instance_valid(Game.stage)
+	for deck: Deck in _decks.duplicate():
+		# A piece ends with the place it belongs to.
+		var over: bool = not stage if deck.piece in ["mark", "field"] else stage and not Game.forming()
+		if over and deck.target > 0.0:
+			deck.target = 0.0
+			deck.rate = 0.45
+			deck.follows = true
+		deck.level = move_toward(deck.level, deck.target, deck.rate * delta)
+		if not deck.player.playing or deck.level <= 0.0 or music <= 0.0:
+			deck.player.stop()
+			deck.player.queue_free()
+			_decks.erase(deck)
+			continue
+		deck.player.volume_linear = _room_for(deck) * music
+		if deck.streams.stream_count > 1:
+			for i in 3:
+				deck.weights[i] = lerpf(deck.weights[i], asked[i], 1.0 - exp(-delta * 0.8))
+			_weigh(deck)
+		if not deck.follows and _time - deck.began >= float(_lengths.get(deck.piece, 1e9)):
+			deck.follows = true
+			if deck.piece == "field":
+				_start("field")   # its last bar leads to its first, and rings on over it
+			elif deck.piece in BEFORE or deck.piece in AGES:
+				var rest: float = RESTS[_turn % RESTS.size()]
+				_next_piece = _time + rest
+				_next_phrase = _time + rest * 0.38
+	if music <= 0.0 or Game.forming():
+		return
+	if stage:
+		if _time >= _next_piece and not _sounding("field") and not _sounding("mark"):
+			_start("field")
+	elif is_instance_valid(_world) and _time >= _next_piece:
+		_next_piece = INF
+		_start(_choose())
+
+
+# The next of the world's pieces: never the last one again.
+func _choose() -> String:
+	var from: Array = AGES if _living else BEFORE
+	_turn += 1
+	var piece: String = HARD if _living and _hungry and _played != HARD else from[_turn % from.size()]
+	if piece == _played:
+		_turn += 1
+		piece = from[_turn % from.size()]
+	_played = piece
+	return piece
+
+
+# A moment of the opening, from the title's first frame to the first look at the planet.
 func opening(cue: String) -> void:
+	var music := float(Game.settings.music) > 0.0
 	match cue:
+		"mark":
+			_phrase.clear()
+			_next_phrase = INF
+			_next_piece = _time + 1.0
+			if music:
+				_start("mark")
 		"dawn":
-			_next_phrase = _time + 2.4
+			_next_phrase = INF
+			if music and not _sounding("field"):
+				_start("field")
+		"passed":     # the splash was cut short
+			_fade(0.9)
+			opening("dawn")
 		"gather":
 			_skipped = false
 			_cut = 1.0
 			_phrase.clear()
-			_play_cue(SWELL, 0.50, 1.0)
+			_fade(2.4)
+			_play_cue(SWELL, 0.30, 1.0)
 		"first":
 			_play_cue(IMPACT, 0.42, 1.30, true)
-			_play_cue(SWELL, 0.42, 1.0, false, SWELL_S - 5.4)
+			_play_cue(SWELL, 0.26, 1.0, false, SWELL_S - 5.4)
 		"second":
 			_play_cue(IMPACT, 0.66, 1.0, true)
 		"fall":
-			_play_cue(SWELL, 0.90, 1.0, false, SWELL_S - 4.8)
+			_play_cue(SWELL, 0.55, 1.0, false, SWELL_S - 4.8)
 		"giant":
 			_play_cue(IMPACT, 1.0, 0.70, true)
 			_play_cue(IMPACT, 0.45, 1.12, true)
-		"arrive":
-			_play_cue(ARRIVAL, 0.80, 1.0)
-			# The fire's call, long before there is a fire.
-			_phrase.clear()
-			for note in [[2.6, 50, 0.30], [3.7, 57, 0.28], [4.8, 62, 0.30], [6.6, 64, 0.20], [7.7, 69, 0.22]]:
-				_queue(note[0], GUT, note[1], note[2])
-			_queue(4.9, REED, 50, 0.16)
-			_queue(7.8, CLAY, 81, 0.07)
-			_next_phrase = _time + 26.0
 		"skip":
 			_skipped = true
 			_phrase.clear()
-		"end":
-			if _skipped:
-				_signal([50, 57, 62], GUT)
+			_fade(0.6)
+		"end":        # watched or not, the planet is met with the same chord and the fire's call
+			if music:
+				_start("film_home")
+			_next_piece = _time + 27.0
+			_next_phrase = INF
+	if music and "film_" + cue in FILM:
+		_start("film_" + cue)
 
 
 func _play_cue(sound: AudioStream, gain: float, pitch: float, world_sound := false, from := 0.0) -> void:
@@ -133,7 +314,7 @@ func _play_cue(sound: AudioStream, gain: float, pitch: float, world_sound := fal
 func _mix_opening(delta: float, music: float, ambience: float) -> void:
 	var on := 0.0
 	if is_instance_valid(Game.stage):
-		on = 0.62 if Game.forming() else 0.50
+		on = 0.34 if Game.forming() else 0.20
 	_pad_gain = lerpf(_pad_gain, on, 1.0 - exp(-delta * (0.9 if on > 0.0 else 0.55)))
 	if _pad_gain * music > 0.001:
 		if not _pad.playing:
@@ -150,8 +331,6 @@ func _mix_opening(delta: float, music: float, ambience: float) -> void:
 			p.stop()
 		else:
 			p.volume_linear = maxf(0.00001, level)
-	if Game.forming():
-		_next_phrase = maxf(_next_phrase, _time + 1.5)
 
 
 func _process(delta: float) -> void:
@@ -167,6 +346,7 @@ func _process(delta: float) -> void:
 	var menu: bool = is_instance_valid(_world) and _world.pause_menu.visible
 	_duck = move_toward(_duck, 0.42 if menu else 1.0, delta * 2.4)
 	_mix_opening(delta, music, ambience)
+	_mix_pieces(delta, music)
 	for i in _bed.size():
 		var p := _bed[i]
 		var gain := float(_target[i]) * ambience * _duck
@@ -182,6 +362,7 @@ func _process(delta: float) -> void:
 	if music <= 0:
 		_phrase.clear()
 		_next_phrase = _time + 0.35
+		_next_piece = _time + 0.35
 		for p in _notes:
 			if p.playing:
 				p.stop()
@@ -190,7 +371,10 @@ func _process(delta: float) -> void:
 		if p.playing:
 			p.volume_linear = _pitch_gain[p] * music * _duck
 	if _time >= _next_phrase:
-		_landscape()
+		if is_instance_valid(Game.stage) or not _decks.is_empty():
+			_next_phrase = INF   # a piece sets the time of the line that follows it
+		else:
+			_landscape()
 	while not _phrase.is_empty() and _phrase.front()[0] <= _time:
 		var event: Array = _phrase.pop_front()
 		for player in _notes:
@@ -225,19 +409,29 @@ func _queue(offset: float, sample: AudioStream, pitch: int, gain: float) -> void
 	_phrase.append([_time + offset, sample, pitch, gain])
 
 
-func _signal(notes: Array, tone: AudioStream = CLAY) -> void:
+# Something has happened: its few notes, with a chord under them when it is good news or bad, and
+# whatever piece is playing makes room.
+func _signal(notes: Array, tone: AudioStream = CLAY, chord := "") -> void:
 	_phrase.clear()
 	for i in notes.size():
 		if notes[i] != REST:
-			_queue(i * 0.38, tone, notes[i], 0.30)
-	_queue(notes.size() * 0.38, REED, notes.back() - 12, 0.20)
-	_next_phrase = _time + 12
+			_queue(i * 0.38, tone, notes[i], 0.34)
+	_queue(notes.size() * 0.38, REED, notes.back() - 12, 0.22)
+	_answering = _time + notes.size() * 0.38 + 2.2
+	if chord != "" and float(Game.settings.music) > 0.0 and not _sounding(chord):
+		_start(chord)
+	_next_piece = maxf(_next_piece, _time + 6)
+	if _next_phrase != INF:
+		_next_phrase = maxf(_next_phrase, _time + 12)
 
 
 func _listen() -> void:
 	_target = [0.055, 0.0, 0.0]
 	_hungry = false
+	_near = 0.0
 	if is_instance_valid(Game.stage):
+		var page := get_tree().current_scene
+		_choosing = page != null and page.scene_file_path == Game.NEW_GAME_SCENE
 		_target[0] = 0.0 # no wind out there
 		return
 	if not is_instance_valid(_world):
@@ -249,7 +443,8 @@ func _listen() -> void:
 		_planet = state.planet_serial
 		_last.clear()
 	var so: Dictionary = state.get("society", {})
-	if not state.get("locked", false) or not so.has("flame"):
+	_living = state.get("locked", false) and so.has("flame")
+	if not _living:
 		_target[0] = 0.085
 		_last = {"before": true}
 		return
@@ -260,6 +455,7 @@ func _listen() -> void:
 	var close := clampf(1.0 - float(_world.rig.dist) / 0.125, 0.0, 1.0) if region.close else 0.0
 	_target[0] = 0.065 + 0.17 * close
 	_hungry = bool(so.get("any_hungry", false))
+	_near = close
 	if close > 0.0:
 		_target[2] = maxf(_target[2], float(_world.sim.soundscape_hearth_presence(focus, radius, bool(fire.active), int(fire.bearer))) * close)
 	for e in so.events:
@@ -271,23 +467,23 @@ func _listen() -> void:
 		"promise": so.promises.current, "finished": so.promises.elapsed == so.promises.duration}
 	if _last.is_empty() or _last.has("before"):
 		if now.gift >= 0:
-			_signal([62, 57, 50, 55], GUT)
+			_signal([62, 57, 50, 55], GUT, "answer_good")
 		elif fire.active:
-			_signal([50, 57, 62], GUT)
+			_signal([50, 57, 62], GUT, "answer_good")
 		else:
 			_signal([50, 57, 64, 69], REED)
 	elif now.acumen < _last.acumen:
 		_signal([50, 62, 69, 74], REED)
 	elif _last.gift != now.gift and now.gift >= 0:
-		_signal([62, 57, 50, 55], GUT)
+		_signal([62, 57, 50, 55], GUT, "answer_good")
 	elif now.verdict >= 0 and _last.verdict != now.verdict:
-		_signal([50, 57, 62, 69] if fire.fed >= fire.goal else [62, 57, 53, 50])
+		_signal([50, 57, 62, 69] if fire.fed >= fire.goal else [62, 57, 53, 50], CLAY, "answer_good" if fire.fed >= fire.goal else "answer_bad")
 	elif now.third >= 0 and _last.third != now.third:
-		_signal([50, 57, 62, 64, 69] if fire.score > fire.forecast else [62, REST, 57, 50], REED)
+		_signal([50, 57, 62, 64, 69] if fire.score > fire.forecast else [62, REST, 57, 50], REED, "answer_good" if fire.score > fire.forecast else "answer_bad")
 	elif now.origin != _last.origin or now.bearer != _last.bearer:
 		_signal([50, 57, 62], GUT)
 	elif _last.homes != now.homes:
-		_signal([57, 62, 69, 74], GUT)
+		_signal([57, 62, 69, 74], GUT, "answer_good")
 	elif _last.rain != now.rain:
 		_signal([74, 69, 64, 62] if so.events.is_empty() or so.events[-1].rain_mm <= 0 else [62, 64, 69, 74])
 	elif _last.promise != now.promise or _last.finished != now.finished:

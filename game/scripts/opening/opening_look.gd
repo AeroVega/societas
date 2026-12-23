@@ -7,7 +7,6 @@ const GOLD := Color(0.98, 0.78, 0.42)
 const IVORY := Color(1.0, 0.93, 0.80)
 const DIM := Color(0.80, 0.70, 0.57)
 const CHARCOAL := Color(0.052, 0.041, 0.034)
-const EMBLEM := "res://assets/branding/emblem.png"
 
 static var _theme: Theme
 

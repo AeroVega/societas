@@ -362,7 +362,7 @@ func _show(x: float) -> void:
 	stage.halo().set_shader_parameter("body_radius", r)
 	stage.halo().set_shader_parameter("amount", melt * 0.85 * _ramp(0.05, 0.4, r))
 	stage.halo().set_shader_parameter("turn", _lava)
-	if not reduced:
+	if not skipped and not reduced:   # a skip goes to the end without the cues between
 		_say_by(x)
 
 
@@ -436,9 +436,10 @@ func _show_impacts(x: float, r: float) -> void:
 
 
 # --- The sound ------------------------------------------------------------------------
+# The score is written to these times (tools/score.py, the_formation), a part for each cue.
 
 func _say_by(x: float) -> void:
-	for cue in [["gather", 0.05], ["first", FIRST], ["second", SECOND], ["fall", GIANT - APPROACH], ["giant", GIANT], ["arrive", BARE_FROM + 1.4]]:
+	for cue in [["gather", 0.05], ["first", FIRST], ["second", SECOND], ["fall", GIANT - APPROACH], ["giant", GIANT], ["reveal", BARE_FROM]]:
 		if x >= float(cue[1]):
 			_say(cue[0])
 
