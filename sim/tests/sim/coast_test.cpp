@@ -152,6 +152,29 @@ TEST_CASE("a delta's arms leave the river, spread toward the sea and open at the
     }
 }
 
+TEST_CASE("a delta's arms bend like rivers, with no corners in them") {
+    for (const double half : {0.018, 0.03, 0.06, 0.18}) {
+        for (uint32_t seed = 1; seed <= 20; ++seed) {
+            INFO("half width " << half << " km, seed " << seed);
+            const auto arms = courses::delta({0.0, 0.0}, {1.0, 0.0}, 2.0 + 34.0 * half, half, seed);
+            double sharpest = 1.0;
+            size_t points = 0;
+            for (const auto &arm : arms) {
+                points += arm.points.size();
+                CHECK(arm.out.size() == arm.points.size());
+                for (size_t k = 1; k + 1 < arm.points.size(); ++k) {
+                    const auto &p = arm.points[k - 1], &q = arm.points[k], &r = arm.points[k + 1];
+                    CHECK(arm.out[k + 1] >= arm.out[k]);
+                    sharpest = std::min(sharpest, ((q.x - p.x) * (r.x - q.x) + (q.y - p.y) * (r.y - q.y)) /
+                                                      (std::hypot(q.x - p.x, q.y - p.y) * std::hypot(r.x - q.x, r.y - q.y)));
+                }
+            }
+            CHECK(std::acos(sharpest) < 0.45);
+            CHECK(points < 120 * arms.size());
+        }
+    }
+}
+
 TEST_CASE("the silt at the head of a delta lies along its river, with no cliff round it") {
     // A river 60 m up as it comes to the land it has built: that land once lay at the sea's own height all the
     // way to its head, and its round edge cut a cliff across the river.

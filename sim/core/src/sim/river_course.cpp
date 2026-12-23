@@ -48,11 +48,16 @@ struct Curve {
     }
 };
 
-// Leaves out the points of a line that lie within `error` of the line without them.
-std::vector<Point> thinned(const std::vector<Point> &line, double error) {
-    std::vector<uint8_t> kept(line.size(), 0);
+// Which points of a line to keep, so that it stays within `error` of the whole line: those already kept, its
+// ends, and as many more as that takes.
+void keep(const std::vector<Point> &line, double error, std::vector<uint8_t> &kept) {
     kept.front() = kept.back() = 1;
-    std::vector<std::pair<size_t, size_t>> open{{0, line.size() - 1}};
+    std::vector<std::pair<size_t, size_t>> open;
+    for (size_t i = 1, last = 0; i < line.size(); ++i)
+        if (kept[i]) {
+            open.push_back({last, i});
+            last = i;
+        }
     while (!open.empty()) {
         const auto [from, to] = open.back();
         open.pop_back();
@@ -74,6 +79,12 @@ std::vector<Point> thinned(const std::vector<Point> &line, double error) {
         open.push_back({from, at});
         open.push_back({at, to});
     }
+}
+
+// Leaves out the points of a line that lie within `error` of the line without them.
+std::vector<Point> thinned(const std::vector<Point> &line, double error) {
+    std::vector<uint8_t> kept(line.size(), 0);
+    keep(line, error, kept);
     std::vector<Point> out;
     for (size_t i = 0; i < line.size(); ++i)
         if (kept[i]) out.push_back(line[i]);
@@ -195,6 +206,11 @@ std::vector<Arm> delta(const Point &apex, const Point &forward, double reach_km,
         double r, low, high, half;
         int tips;
     };
+    // A place an arm passes through, and how far it swings and how long its bends are on the way there.
+    struct Stop {
+        Point at;
+        double r, swing, bend;
+    };
     std::vector<Arm> arms;
     std::vector<Bud> buds{{apex, forward, 0.0, -fan, fan, half_km * 0.66, tips}};
     int draw = 10;
@@ -204,21 +220,11 @@ std::vector<Arm> delta(const Point &apex, const Point &forward, double reach_km,
         Arm arm;
         arm.half_in = bud.half;
         arm.half_out = bud.half * 0.8;
-        arm.points.push_back(bud.at);
-        std::vector<double> out{bud.r};
+        std::vector<Stop> stops{{bud.at, bud.r, 0.0, 1.0}};
+        std::vector<std::pair<size_t, size_t>> forks;  // (the stop, and the bud that leaves there)
         auto run = [&](double r, double angle) {
-            const Point to = apex + way(angle) * r;
-            const double span = length(to - bud.at);
-            const Curve line{bud.at, to, bud.going * (0.8 * span), way(angle) * (0.8 * span)};
-            const int n = std::max(4, static_cast<int>(std::ceil(span / 0.42)));
-            const double swing = 0.055 * span * (chance() < 0.5 ? -1.0 : 1.0), bend = 0.8 + 0.7 * chance();
-            for (int i = 1; i <= n; ++i) {
-                const double t = static_cast<double>(i) / n;
-                arm.points.push_back(line.at(t) + left_of(line.way(t)) * (swing * std::sin(kPi * t) * std::sin(kTwoPi * bend * t)));
-                out.push_back(bud.r + (r - bud.r) * t);
-            }
-            bud.at = to;
-            bud.going = way(angle);
+            const double swing = 0.09 + 0.07 * chance(), bend = 0.8 + 0.45 * chance();
+            stops.push_back({apex + way(angle) * r, r, swing, bend});
             bud.r = r;
         };
         while (bud.tips > 1) {
@@ -232,12 +238,76 @@ std::vector<Arm> delta(const Point &apex, const Point &forward, double reach_km,
             other.half = bud.half * (0.46 + 0.22 * chance());
             other.tips = low_is_main ? bud.tips - low_tips : low_tips;
             (low_is_main ? other.low : other.high) = cut;
+            other.going = {1.0, low_is_main ? 0.45 : -0.45};  // (from the way this arm runs there: to its own side)
+            forks.push_back({stops.size() - 1, buds.size()});
             buds.push_back(other);
             (low_is_main ? bud.high : bud.low) = cut;
             bud.tips = low_is_main ? low_tips : bud.tips - low_tips;
         }
         const double middle = 0.5 * (bud.low + bud.high);
-        run(reach_km * (1.0 - 0.20 * std::abs(middle) / fan) * (0.84 + 0.22 * chance()), middle);
+        const double mouth = reach_km * (1.0 - 0.20 * std::abs(middle) / fan) * (0.84 + 0.22 * chance());
+        run(std::max(mouth, bud.r + 0.4 * (reach_km - bud.r)), middle);  // (always on out from its last fork)
+        // One easy line through them all, that swings from side to side as a river does: its bends are about
+        // twelve times as long as it is wide. It leaves its parent without a swing, and swings less near its mouth.
+        const double bend_km = std::clamp(24.0 * bud.half, 0.75, 4.5);
+        double all = 0.0, gone = 0.0, phase = kTwoPi * hashed(seed, 500 + static_cast<int>(k));
+        for (size_t i = 1; i < stops.size(); ++i) all += length(stops[i].at - stops[i - 1].at);
+        std::vector<Point> line{bud.at};
+        std::vector<double> radii{stops.front().r};
+        std::vector<uint8_t> kept{1};
+        std::vector<size_t> stop_at{0};
+        Point going = bud.going;
+        for (size_t i = 1; i < stops.size(); ++i) {
+            const Stop &from = stops[i - 1], &to = stops[i];
+            const double span = length(to.at - from.at);
+            Point next = i + 1 < stops.size() ? stops[i + 1].at - from.at : way(middle);
+            next = next * (1.0 / std::max(length(next), 1e-9));
+            const Curve middle_line{from.at, to.at, going * (0.8 * span), next * (0.8 * span)};
+            const int n = std::max(8, static_cast<int>(std::ceil(span / (bend_km / 40.0))));
+            const int most = std::max(1, std::min(n / 4, static_cast<int>(0.42 * n / span)));  // (its banks change along it)
+            for (int j = 1; j <= n; ++j) {
+                const double t = static_cast<double>(j) / n, along = gone + span * t;
+                phase += kTwoPi * span / n / (bend_km * to.bend);
+                const double swing = bend_km * (from.swing + (to.swing - from.swing) * smooth01(t)) *
+                                     smooth01(along / (0.6 * bend_km)) * (0.45 + 0.55 * smooth01((all - along) / (0.45 * bend_km)));
+                line.push_back(middle_line.at(t) + left_of(middle_line.way(t)) * (swing * std::sin(phase)));
+                radii.push_back(from.r + (to.r - from.r) * t);
+                kept.push_back(j == n || j % most == 0);
+            }
+            stop_at.push_back(line.size() - 1);
+            gone += span;
+            going = next;
+        }
+        // No bend is tighter than a channel this wide can take: where one is, it is eased out.
+        const double tightest = 1.0 / (5.0 * bud.half);
+        line.push_back(line.back() + way(middle) * (bend_km / 40.0));  // (the way it goes on at its mouth)
+        bool tight = true;
+        for (int pass = 0; pass < 120 && tight; ++pass) {
+            tight = false;
+            for (size_t i = 1; i + 2 < line.size(); ++i) {
+                const Point in = line[i] - line[i - 1], on = line[i + 1] - line[i];
+                const double turned = std::abs(std::atan2(in.x * on.y - in.y * on.x, in.x * on.x + in.y * on.y));
+                if (turned < 0.5 * tightest * (length(in) + length(on))) continue;
+                line[i] = line[i] * 0.5 + (line[i - 1] + line[i + 1]) * 0.25;
+                tight = true;
+            }
+        }
+        line.pop_back();
+        const Point last = line.back() - line[line.size() - 2];
+        for (const auto &[stop, other] : forks) {
+            const size_t at = stop_at[stop];
+            const Point here = line[at + 1] - line[at - 1], turn = buds[other].going;
+            const Point leaves = here * turn.x + left_of(here) * turn.y;
+            buds[other].at = line[at];
+            buds[other].going = leaves * (1.0 / std::max(length(leaves), 1e-9));
+        }
+        keep(line, std::max(0.0015, 0.05 * bud.half), kept);
+        std::vector<double> out;
+        for (size_t i = 0; i < line.size(); ++i)
+            if (kept[i]) {
+                arm.points.push_back(line[i]);
+                out.push_back(radii[i]);
+            }
         // The land each arm has laid down beside it: it meets its neighbour's as far as the front of the
         // delta, and runs out past that as a pair of low banks.
         for (const double r : out) {
@@ -246,7 +316,7 @@ std::vector<Arm> delta(const Point &apex, const Point &forward, double reach_km,
             arm.silt_km.push_back(gap + (0.10 + bud.half * 0.5 - gap) * smooth01((r / bud.r - 0.70) / 0.30));
         }
         // Its mouth is open: the channel goes on a little way into the water without its banks.
-        arm.points.push_back(arm.points.back() + bud.going * std::min(0.7, 0.3 * reach_km));
+        arm.points.push_back(arm.points.back() + last * (std::min(0.7, 0.3 * reach_km) / std::max(length(last), 1e-9)));
         arm.silt_km.push_back(0.0);
         arm.out.push_back(1.0);
         arms.push_back(std::move(arm));

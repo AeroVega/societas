@@ -1450,10 +1450,12 @@ Dictionary SimCore::build_river_geometry(int64_t serial, double planet_km, const
                     const courses::Arm &arm = arms[n];
                     if (rs.mouth) send_plume(round(arm.points.back()), round(arm.points[arm.points.size() - 2]), arm.half_out, 1.0);
                     double km = apex_km;
-                    const double count = static_cast<double>(arm.points.size() - 1);
+                    double arm_km = 0.0;
+                    for (size_t k = 0; k + 1 < arm.points.size(); ++k) arm_km += round(arm.points[k]).angle_to(round(arm.points[k + 1])) * pkm;
+                    arm_km = std::max(arm_km, 1e-6);
                     for (size_t k = 0; k + 1 < arm.points.size(); ++k) {
                         const Vector3 p = round(arm.points[k]), q = round(arm.points[k + 1]);
-                        const double span = p.angle_to(q) * pkm, t0 = k / count, t1 = (k + 1) / count;
+                        const double span = p.angle_to(q) * pkm, t0 = (km - apex_km) / arm_km, t1 = (km + span - apex_km) / arm_km;
                         const double beyond1 = k + 2 == arm.points.size() ? kOpening : 0.0;
                         add(p, q, km, span, static_cast<float>(arm.half_in + (arm.half_out - arm.half_in) * t0),
                             static_cast<float>((arm.half_in + (arm.half_out - arm.half_in) * t1) * spread(beyond1)), arm.silt_km[k], arm.silt_km[k + 1], to_m + (apex_m - to_m) * (1.0 - arm.out[k]),
