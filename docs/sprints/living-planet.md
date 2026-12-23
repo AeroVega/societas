@@ -105,7 +105,7 @@ This is an approximation. The sea is one layer deep: no eddies, tides, salt, dee
 
 **Impacts.** One family from a 0.8 km body to a 250 km one. Size, speed, angle, material and gravity set the crater, its rim, floor, central peak or rings, its stretch at a grazing angle, the ejecta, the dust and the heat. No two craters have the same outline. Before you click, the pointer says what the body will do.
 
-**Volcanoes.** The plates' own arcs, rifts and hotspots build mountains as time runs, and go quiet when the plate carries them off their source. Fresh lava is dark and turns to rich soil. A volcanic age cools the planet with ash, then warms it with carbon dioxide.
+**Volcanoes.** The plates' own arcs, rifts and hotspots build mountains as time runs, and go quiet when the plate carries them off their source. Past 1,000 years a tick they grow in as few as three stages, and at most one of them is laid each tick. Fresh lava is dark and turns to rich soil. A volcanic age cools the planet with ash, then warms it with carbon dioxide.
 
 **Riches** are stored as the same edits the sandbox's resource tools make, so they reach the age of life by the path that already existed.
 
@@ -174,7 +174,7 @@ Three alternating rounds of `main` (`41021c4`) and this branch at 2560×1440, 8 
 - A tick has 33 ms before time runs slower than asked. Sculpting while undoing can pass that. **In a volcanic age at a million years a second, time runs at roughly 40% of the speed shown** (33 ms allowed, about 82 taken); the frame rate holds because the simulation has its own thread.
 - The extra time goes to rivers, small ground, currents and volcanoes that did not exist before. Measured alone, a wide smoothing stroke takes 22.5 ms, a tick at a million years a second 25.1 ms on average and 98 ms at worst, and a survey of the planet's rivers 65 ms on its own thread.
 - The age of life ran at a similar speed in one round each (planet view 201 and 209 fps, close-up 78 and 69, regional 77 and 69). The two worlds differ, so this shows only that nothing large was lost.
-- One of the three optimisation rounds was used: ground kinds, the relief chart and the marks moved to worker threads. I stopped there. The next step would be the volcanic tick.
+- One of the three optimisation rounds was used: ground kinds, the relief chart and the marks moved to worker threads. I stopped there. A second round came afterwards, when CI ran past its time limit: the plates' mountains are now laid less often at high speeds. Natively, a tick at a million years a second then took 34.9 ms against 32.7 ms on `main`. The frame rates above were measured before it and have not been repeated, volcanic ages included.
 - The first switch to a map layer stalls for about 0.3 s, as it does on `main`.
 
 ## Limits

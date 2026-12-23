@@ -416,11 +416,13 @@ ReliefEdit apply_relief(const HexGrid &grid, double planet_radius_km, std::vecto
         float add, rough, share;
     };
     std::vector<Point> points;
-    std::vector<int32_t> touched;                  // cells, in order of first touch
     std::unordered_map<int, std::pair<double, int>> sums;  // cell -> sum and count of the lattice points it holds
     if (detailed) {
         // The cells' interpolation carries their means past the reach by up to a cell: that is taken back too.
         const double wide = std::min(kPi, reach + 1.3 * cell_angle), cos_wide = std::cos(wide);
+        // Neighbouring points mostly share a cell: the last one's sum is kept to hand.
+        std::pair<double, int> *sum = nullptr;
+        int sum_cell = -1;
         for (const FineEdit::Patch &p : FineEdit::patches(center, wide)) {
             const int rows = p.j1 - p.j0 + 1;
             std::vector<std::vector<Point>> found(rows);
@@ -435,10 +437,15 @@ ReliefEdit apply_relief(const HexGrid &grid, double planet_radius_km, std::vecto
                         q.face = p.face;
                         q.i = i;
                         q.j = j;
-                        double w[3], h, r;
+                        double w[3];
                         cell_weights(grid, d, q.ids, w);
-                        fine.at(d, h, r);
-                        const ReliefChange c = near < cos_reach ? ReliefChange{} : f(d, ground(q.ids, w, h));
+                        // Past the reach nothing is asked for, so the ground there is not read.
+                        ReliefChange c;
+                        if (near >= cos_reach) {
+                            double h, r;
+                            fine.at(d, h, r);
+                            c = f(d, ground(q.ids, w, h));
+                        }
                         for (int k = 0; k < 3; ++k) q.w[k] = static_cast<float>(w[k]);
                         q.add = static_cast<float>(c.add_m);
                         q.rough = static_cast<float>(c.rough);
@@ -452,10 +459,12 @@ ReliefEdit apply_relief(const HexGrid &grid, double planet_radius_km, std::vecto
                     // A point on a face's edge is held by both faces: it counts once.
                     points.push_back(q);
                     if (q.i == FineRelief::kLattice || q.j == FineRelief::kLattice) continue;
-                    auto [it, fresh] = sums.try_emplace(q.ids[0], 0.0, 0);
-                    if (fresh) touched.push_back(q.ids[0]);
-                    it->second.first += q.add;
-                    ++it->second.second;
+                    if (q.ids[0] != sum_cell) {
+                        sum_cell = q.ids[0];
+                        sum = &sums.try_emplace(sum_cell, 0.0, 0).first->second;  // stays put as the map grows
+                    }
+                    sum->first += q.add;
+                    ++sum->second;
                 }
         }
     }
@@ -514,11 +523,17 @@ ReliefEdit apply_relief(const HexGrid &grid, double planet_radius_km, std::vecto
     // What the cells could not hold. An edit they hold to a couple of metres leaves nothing.
     double worst = 0.0;
     bool textured = false;
+    int ids[3] = {-1, -1, -1};
+    float moved[3] = {};
     for (Point &q : points) {
         double held = 0.0;
         for (int k = 0; k < 3; ++k) {
-            const auto it = mean.find(q.ids[k]);
-            if (it != mean.end()) held += q.w[k] * it->second;
+            if (q.ids[k] != ids[k]) {
+                ids[k] = q.ids[k];
+                const auto it = mean.find(ids[k]);
+                moved[k] = it != mean.end() ? it->second : 0.0f;
+            }
+            held += q.w[k] * moved[k];
         }
         q.add = static_cast<float>(q.add - held);
         worst = std::max(worst, std::fabs(static_cast<double>(q.add)));

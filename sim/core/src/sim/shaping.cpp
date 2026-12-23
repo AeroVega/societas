@@ -774,8 +774,10 @@ void Simulation::step_nature(double dt) {
     sync_volcanoes();
     // Mountains grow by shares of their span. Laying lava reshapes the ground, so each waits
     // until a visible share is due, and only a few are laid in one tick: the rest keep. The
-    // player's own go first and in the smallest shares, to be watched.
-    int laid = 0;
+    // player's own go first and in the smallest shares, to be watched. The plates' own are
+    // many, so one is laid a tick, and where their stages would pass in moments they grow in
+    // three, not nine: as many mountains finish, for a third of the work.
+    int laid = 0, laid_natural = 0;
     auto natural = [](const VolcanoSite &s) {
         return s.source != static_cast<int32_t>(VolcanoSource::Player) && s.source != static_cast<int32_t>(VolcanoSource::Province);
     };
@@ -798,10 +800,12 @@ void Simulation::step_nature(double dt) {
         if (time_years_ < s.start_years) continue;
         s.due = std::min(1.0 - s.built, s.due + dt / s.span_years);
         // A province is a thousand kilometres of ground: fewer, larger flows.
-        const double step = turn ? 0.12 : (s.source == static_cast<int32_t>(VolcanoSource::Province) ? 0.1 : 0.05);
-        if ((s.due >= step || s.built + s.due >= 1.0) && laid < 3) {
+        const double step = turn ? (dt > craft::kHurriedTickYears ? 0.34 : 0.12)
+                                 : (s.source == static_cast<int32_t>(VolcanoSource::Province) ? 0.1 : 0.05);
+        if ((s.due >= step || s.built + s.due >= 1.0) && laid < 3 && (!turn || laid_natural < 1)) {
             lay_lava(s);
             ++laid;
+            laid_natural += turn ? 1 : 0;
         }
     }
     // Weather: once in a while, the small shapes wear and the marks fade.

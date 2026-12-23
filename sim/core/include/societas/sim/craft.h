@@ -140,6 +140,7 @@ constexpr double kFreshFadeYears = 4.0e6;     // basalt weathers to soil
 constexpr double kLavaFadeYears = 6.0e7;
 constexpr double kEjectaFadeYears = 4.0e7;    // rays fade first
 constexpr double kWearYears = 1.0e6;          // the small shapes are worn once in this span
+constexpr double kHurriedTickYears = 1.0e3;   // past this, the plates' mountains grow in fewer stages
 constexpr double kWearShare = 0.006;          // by this much: half is gone in about 115 million years
 constexpr double kInfluenceWm2 = 34.0;        // a full-strength warm or cool influence at its centre
 constexpr double kMinInfluenceYears = 1e3, kMaxInfluenceYears = 2e7;
