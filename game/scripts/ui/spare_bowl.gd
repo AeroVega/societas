@@ -83,7 +83,7 @@ func refresh(so: Dictionary, force := false) -> void:
 			role = "Gave   ·   "
 		elif g.id == m.to:
 			role = "Received   ·   "
-		_homes.add_item(role + EonFilm._sentence(g.place), g.id)
+		_homes.add_item(role + Game.sentence(g.place), g.id)
 	if not _groups.has(_id):
 		_id = -1 if _groups.is_empty() else _groups.keys()[0]
 	_record.visible = not _gift.is_empty()

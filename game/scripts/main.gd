@@ -125,7 +125,7 @@ var last_edit_ms := -100000    # the rain ripple captures the globe before an ed
 # Part 2 (sprint 5): the commit, the eon film, the homeland's close-up view,
 # naming the species, the history and the one power of this age, paid rain.
 var region_view: RegionView
-var film: EonFilm
+var journey: LifeJourney
 var commit_panel: CommitPanel
 var start_picker: StartPicker
 var name_dialog: NameDialog
@@ -184,7 +184,6 @@ var _attention_sent := -1
 var _overrides_sent := ""
 var interface_hidden := false
 var _era_seen := -1            # the era last seen for this planet; -1 until its first snapshot
-var _film_on_commit := false   # the commit was sent from here: play the film when it lands
 
 
 func _ready() -> void:
@@ -290,11 +289,11 @@ func _ready() -> void:
 	ui_layer.add_child(news_feed)
 	news_feed.setup(self)
 	news_feed.theme = Game.theme
-	film = EonFilm.new()
-	film.name = "EonFilm"
-	ui_layer.add_child(film)
-	film.setup(self)
-	film.finished.connect(_on_film_finished)
+	journey = LifeJourney.new()
+	journey.setup(self)
+	add_child(journey)
+	ui_layer.add_child(journey.hud)
+	journey.finished.connect(_on_people_met)
 	name_dialog = NameDialog.new()
 	name_dialog.name = "NameDialog"
 	ui_layer.add_child(name_dialog)
@@ -504,7 +503,6 @@ func _forget_planet() -> void:
 	_ledger_key = ""
 	_society_key = ""
 	_era_seen = -1
-	_film_on_commit = false
 	reset_interaction_state()
 	_interrupt_seen = -1.0
 	_attention_sent = -1
@@ -513,8 +511,8 @@ func _forget_planet() -> void:
 		news_feed.reset()
 	if society_view:
 		society_view.clear()
-	if film and film.playing:
-		film.stop()
+	if journey:
+		journey.stop()
 	if region_view:
 		region_view.forget()
 	if ui:
@@ -577,7 +575,7 @@ func _sync_interrupt() -> void:
 	if years < 0.0 or years == _interrupt_seen:
 		return
 	_interrupt_seen = years
-	if ui and not (film and film.playing):
+	if ui and not (journey and journey.playing):
 		ui.on_interrupt(it)
 
 
@@ -685,19 +683,22 @@ func locked() -> bool:
 	return state.get("locked", false)
 
 
-# The commit: keep the world as it is in "Before the age of life", then lock
-# it and let the eons run. The runner writes saves before it applies
-# commands, so the save holds the world before the commit.
+# Between the world's making and the first people: time goes from chapter to chapter (LifeJourney).
+func in_ages() -> bool:
+	return state.has("journey")
+
+
+# The world is handed to the ages of life: it is kept as it is in "Before the age of life", and
+# the journey (scripts/life) goes through its chapters to the first people. The runner writes
+# saves before it applies commands, so the save holds the world before any of it.
 func begin_age_of_life() -> void:
-	if locked() or not state.get("has_planet", false) or state.get("busy", false):
+	if locked() or in_ages() or not state.get("has_planet", false) or state.get("busy", false):
 		return
-	hand.abort()
-	hand.take("")
 	DirAccess.make_dir_recursive_absolute(ProjectSettings.globalize_path(Game.save_dir))
 	sim.save_to_file(Game.slot_absolute_path(Game.BEFORE_LIFE_SLOT), "Before the age of life", Game.now_text(), "")
 	_sync_attention()
-	sim.commit()
-	_film_on_commit = true
+	sim.begin_ages()
+	journey.begin()
 
 
 # Sandbox and Chronicles: the moment the people emerged, before the player chose how to go on.
@@ -722,13 +723,16 @@ func return_to_worldbuilding() -> void:
 		ui.flash("Before the age of life, paused")
 
 
-# The era as the snapshots show it. A commit made here plays the film; a
-# planet loaded already in Part 2 starts there, with its history to replay.
+# The era as the snapshots show it: 0 worldbuilding, 1 the first people and after, 2 the ages of
+# life between. A planet loaded in the ages goes on where it was left; one loaded in Part 2 starts
+# there, with its ages to look back on.
 func _sync_era() -> void:
-	var era := 1 if locked() else 0
+	var era := 1 if locked() else (2 if in_ages() else 0)
 	var was := _era_seen
 	_era_seen = era
-	if era == 0:
+	if era == 2 and was != 2 and journey.mode == LifeJourney.IDLE:
+		journey.resume()
+	if era != 1:
 		return
 	if was != 1:
 		# Entering Part 2, by a commit or a load: whatever stopped time
@@ -739,28 +743,21 @@ func _sync_era() -> void:
 		region_view.build(state)  # the known land grew: the patch follows it
 	_sync_attention()
 	_sync_interrupt()
-	if was == 0 and _film_on_commit:
-		_film_on_commit = false
-		if globe:
-			set_tool(-1)
-		if ui:
-			ui.visible = false
-			ui.shell.close()
-		film.play(state)
-	elif was == -1 and ui:
+	if was == -1 and ui:
 		ui.on_part2_started()
 		_offer_mode_after_load.call_deferred()
 
 
 # A game opened in Part 2: the emergence save asks for the name and the mode again.
 func _offer_mode_after_load() -> void:
-	if not locked() or name_dialog.is_open or (film and film.playing):
+	if not locked() or name_dialog.is_open or journey.playing:
 		return
 	if String(state.get("species", {}).get("name", "")) == "":
 		name_dialog.open()
 
 
-func _on_film_finished() -> void:
+# The journey ends over the first people's land: their name, and how the player goes on with them.
+func _on_people_met() -> void:
 	if ui:
 		ui.visible = not interface_hidden
 		ui.on_part2_started()
@@ -1202,7 +1199,7 @@ func tool_preview_text() -> String:
 			verdict = " Not enough on its own: hunger still ahead."
 		lines.append("%s%s (%s people): harvest %d%% → %d%% of normal, food for %s → %s ahead%s.%s" % [
 			"Downwind, " if fx["downwind"] else "",
-			EonFilm._sentence(String(fx["place"])) if not fx["downwind"] else String(fx["place"]),
+			Game.sentence(String(fx["place"])) if not fx["downwind"] else String(fx["place"]),
 			Part2Hud.num(fx["people"]), int(round(before * 100.0)), int(round(after * 100.0)),
 			Part2Hud.months(food_before), Part2Hud.months(food_after),
 			" (the river would flood)" if fx["floods"] else "", verdict])
@@ -1234,7 +1231,7 @@ Not here: " + String(rp.get("reason", ""))
 		var before: float = fx["before"]
 		var after: float = fx["after"]
 		lines.append("%s (%s people): their land would feed %s instead of %s in a normal year." % [
-			EonFilm._sentence(String(fx["place"])), Part2Hud.num(fx["people"]), Part2Hud.num(after), Part2Hud.num(before)])
+			Game.sentence(String(fx["place"])), Part2Hud.num(fx["people"]), Part2Hud.num(after), Part2Hud.num(before)])
 	if not rp.get("affordable", false):
 		lines.append("Not enough mana now.")
 	return "
@@ -1834,6 +1831,7 @@ func _process(_delta: float) -> void:
 	var t2 := Time.get_ticks_usec()
 	_sync_society()
 	_sync_ledger()
+	journey.direct(_delta)
 	_poll_camera(_delta)
 	_update_sun()
 	_update_cursor()
@@ -1881,7 +1879,7 @@ func speed_years_per_second() -> float:
 func locked_view_day_watchable(turns_per_second: float, paused: bool) -> bool:
 	if not state.get("locked", false) or region_view == null or not region_view.close:
 		return false
-	if film and film.playing:
+	if journey and journey.playing:
 		return false
 	return not paused and turns_per_second > 0.0 and turns_per_second <= 1.0 / 20.0
 
@@ -1983,6 +1981,10 @@ func _sync_lighting_and_globals(sun: Vector3, day_night: float) -> void:
 		globe.update_horizon_cull(eye)
 	if air:
 		air.update(sun, day_night, altitude)
+		# By day the lit air hides the stars; by night it draws its own (air.gdshader).
+		var stars := get_node_or_null("Stars") as GeometryInstance3D
+		if stars:
+			stars.transparency = air.mix_on
 		if sky_life:
 			sky_life.update(sun)
 		if falls_view:
@@ -2234,12 +2236,9 @@ func _unhandled_input(event: InputEvent) -> void:
 			if Controls.pressed(event, "cancel"):
 				start_picker.back()
 			return
-	# The film holds the view: Space pauses or continues it, Esc skips it.
-	if film and film.playing:
-		if Controls.pressed(event, "pause"):
-			film.toggle_pause()
-		elif Controls.pressed(event, "cancel") and not film.done:
-			film.skip()
+	# The ages of life hold the view (scripts/life).
+	if journey.playing:
+		journey.key(event)
 		return
 	if name_dialog and name_dialog.is_open:
 		return
@@ -2357,7 +2356,7 @@ const EDGE_PX := 6.0
 
 
 func _poll_camera(delta: float) -> void:
-	if Game.forming() or (pause_menu and pause_menu.is_open) or (film and film.playing) or (name_dialog and name_dialog.is_open) or (
+	if Game.forming() or (pause_menu and pause_menu.is_open) or (journey and journey.playing) or (name_dialog and name_dialog.is_open) or (
 			commit_panel and commit_panel.is_open):
 		return
 	if get_viewport().gui_get_focus_owner() is LineEdit or get_viewport().gui_get_focus_owner() is TextEdit:

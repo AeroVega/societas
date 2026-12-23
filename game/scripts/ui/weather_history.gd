@@ -129,13 +129,13 @@ func _select(t: Dictionary, keep: int) -> void:
 		b.set_meta("group", c.group)
 		b.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 		b.custom_minimum_size.y = 30
-		b.tooltip_text = "%s\nSource %+.2f   ·   Downwind %+.2f person-months" % [EonFilm._sentence(c.place), c.local, c.downwind]
+		b.tooltip_text = "%s\nSource %+.2f   ·   Downwind %+.2f person-months" % [Game.sentence(c.place), c.local, c.downwind]
 		var line := HBoxContainer.new()
 		line.mouse_filter = Control.MOUSE_FILTER_IGNORE
 		b.add_child(line)
 		line.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT, Control.PRESET_MODE_MINSIZE, 6)
 		var name_label := Label.new()
-		name_label.text = EonFilm._sentence(c.place)
+		name_label.text = Game.sentence(c.place)
 		name_label.clip_text = true
 		name_label.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
 		name_label.size_flags_horizontal = Control.SIZE_EXPAND_FILL
@@ -163,7 +163,7 @@ func _follow(c: Dictionary, jump: bool) -> void:
 	_group = c.group
 	_then = c
 	var place := String(c.place).rsplit(" of ", true, 1)[-1]
-	_site_name = "%s  %+.1f" % [EonFilm._sentence(place), _net(c)]
+	_site_name = "%s  %+.1f" % [Game.sentence(place), _net(c)]
 	for b in _rows.get_children():
 		b.set_pressed_no_signal(b.get_meta("group") == _group)
 	_current = main.sim.get_group(_group)

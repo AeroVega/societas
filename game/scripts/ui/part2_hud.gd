@@ -727,7 +727,7 @@ static func chip_name(p: Dictionary) -> String:
 
 
 static func people_name(p: Dictionary) -> String:
-	return EonFilm._sentence(String(p.get("name", "")))
+	return Game.sentence(String(p.get("name", "")))
 
 
 func _mana_tip(so: Dictionary) -> String:
@@ -813,7 +813,7 @@ func _next_alert(kind: String) -> void:
 
 func _mark_forecast(g: Dictionary, reading: String, change: float) -> void:
 	var place := GameShell.name_of(g)
-	_forecast_sites.append({"direction": g.direction, "label": "%s   %s" % [EonFilm._sentence(place), reading],
+	_forecast_sites.append({"direction": g.direction, "label": "%s   %s" % [Game.sentence(place), reading],
 		"tint": UiTheme.WARN if change < 0 else UiTheme.VALUE})
 
 
@@ -1149,7 +1149,7 @@ func _price(cost: float, sure: bool) -> void:
 # The town's name, as its page has it; the valley's where no town is known.
 func _named(fx: Dictionary) -> String:
 	var g: Dictionary = main.sim.get_group(int(fx.get("group", -1)))
-	return GameShell.name_of(g) if not g.is_empty() else EonFilm._sentence(String(fx.get("place", "")))
+	return GameShell.name_of(g) if not g.is_empty() else Game.sentence(String(fx.get("place", "")))
 
 
 func _effect_row(fx: Dictionary, river: bool) -> Control:

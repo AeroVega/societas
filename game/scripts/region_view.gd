@@ -17,6 +17,8 @@ const CLOSE_OUT := 0.2
 const NEAR_TOP := 0.5
 const MAX_IN_FLIGHT := 8
 const MAX_INSTALLS_PER_FRAME := 3
+const AHEAD_IN_FLIGHT := 14       # and while a flight says where it is going (ahead)
+const AHEAD_INSTALLS := 7
 const COVER_W := 384
 const COVER_H := 64
 
@@ -83,6 +85,8 @@ var _revisions_for := []
 var _refresh := {}              # tiles being drawn again: key -> true until the last of them is built
 var _refreshed: Array[Dictionary] = []  # and those ready, put in together so neighbours keep one edge
 var _ground_asked_ms := 0
+var ahead: Array = []             # where the camera is about to be, soonest first (LifeFlight.view): its tiles are built on the way
+var _coming: Array = []           # those the cache still lacks
 
 
 func setup(main_node: Node) -> void:
@@ -573,13 +577,15 @@ func _collect_cached_descendants(face: int, level: int, tx: int, ty: int, out: D
 func _update_streaming(sync_all: bool) -> void:
 	if main == null or not streams() or _streamed_shaping != int(shaping()) or _tile_side_cur <= 0:
 		return
-	var film_past: bool = main.film != null and main.film.playing and not main.film._region_started
-	if film_past or not _terrain_vis:
+	if not _terrain_vis and (ahead.is_empty() or sync_all):
 		return
 	_frame_tick += 1
 
 	_poll_tasks(sync_all)
-	_install_completed(100000 if sync_all else MAX_INSTALLS_PER_FRAME)
+	_install_completed(100000 if sync_all else (MAX_INSTALLS_PER_FRAME if ahead.is_empty() else AHEAD_INSTALLS))
+	if not _terrain_vis:
+		_build_ahead()
+		return
 
 	var rig: CameraRig = main.rig
 	var cam: Camera3D = rig.camera if rig != null else null
@@ -723,33 +729,15 @@ func _update_streaming(sync_all: bool) -> void:
 
 	_waiting = not missing.is_empty()
 	# Reserve completed jobs' slots and keys until publication instead of building them again.
-	var capacity := MAX_IN_FLIGHT - _completed.size()
+	var capacity := (MAX_IN_FLIGHT if ahead.is_empty() else AHEAD_IN_FLIGHT) - _completed.size()
 	if not sync_all and not missing.is_empty() and _in_flight.size() < capacity:
 		missing.sort_custom(func(a, b): return float(a["d2"]) < float(b["d2"]))
 		for m in missing:
 			if _in_flight.size() >= capacity:
 				break
-			var k := int(m["key"])
-			if _pending_install(k):
-				continue
-			var f := int(m["face"])
-			var l := int(m["level"])
-			var tx := int(m["tx"])
-			var ty := int(m["ty"])
-			var ks := int(m["known_state"])
-			var result_box := [{}]
-			var job := {
-				"key": k, "face": f, "level": l, "tx": tx, "ty": ty,
-				"known_state": ks, "side": _tile_side_cur, "gen": _generation,
-				"result_box": result_box, "task_id": -1, "again": m.get("again", false),
-			}
-			var sim_ref: SimCore = main.sim
-			var build_side := _tile_side_cur
-			job["task_id"] = WorkerThreadPool.add_task(func():
-				result_box[0] = sim_ref.build_terrain_tile_arrays(f, l, tx, ty, build_side, EXAGGERATION)
-			, true)
-			_in_flight[k] = job
-			tile_builds += 1
+			_start_tile(m)
+	if not sync_all:
+		_build_ahead()
 
 	var draw_list: Array[Dictionary] = []
 	var key_list := drawn_keys.keys()
@@ -766,6 +754,72 @@ func _update_streaming(sync_all: bool) -> void:
 		_apply_drawn_list(draw_list, sig)
 
 	_evict_lru(drawn_keys)
+
+
+func _start_tile(m: Dictionary) -> void:
+	var k := int(m["key"])
+	if _pending_install(k):
+		return
+	var f := int(m["face"])
+	var l := int(m["level"])
+	var tx := int(m["tx"])
+	var ty := int(m["ty"])
+	var result_box := [{}]
+	var job := {
+		"key": k, "face": f, "level": l, "tx": tx, "ty": ty,
+		"known_state": int(m["known_state"]), "side": _tile_side_cur, "gen": _generation,
+		"result_box": result_box, "task_id": -1, "again": m.get("again", false),
+	}
+	var sim_ref: SimCore = main.sim
+	var build_side := _tile_side_cur
+	job["task_id"] = WorkerThreadPool.add_task(func():
+		result_box[0] = sim_ref.build_terrain_tile_arrays(f, l, tx, ty, build_side, EXAGGERATION)
+	, true)
+	_in_flight[k] = job
+	tile_builds += 1
+
+
+# The tiles the coming views need, built with what the present one leaves free. The widest come
+# first: a tile is only drawn whole, and until it is there its parent stands in for it.
+func _build_ahead() -> void:
+	if ahead.is_empty():
+		_coming.clear()
+		return
+	if _frame_tick % 5 == 0:
+		_coming.clear()
+		var listed := {}
+		for i in ahead.size():
+			var v: Dictionary = ahead[i]
+			var sel: Dictionary = main.sim.select_terrain_tiles(v["eye"], v["dist"], v["planes"], true,
+				float(GraphicsQuality.value("tile_split")), Globe.EXAGGERATION * 0.002 + 0.02)
+			var faces: PackedInt32Array = sel.get("faces", PackedInt32Array())
+			var levels: PackedInt32Array = sel.get("levels", PackedInt32Array())
+			var txs: PackedInt32Array = sel.get("txs", PackedInt32Array())
+			var tys: PackedInt32Array = sel.get("tys", PackedInt32Array())
+			var states: PackedByteArray = sel.get("known_states", PackedByteArray())
+			var keys := PackedInt64Array()
+			for j in faces.size():
+				var k := tile_key(faces[j], levels[j], txs[j], tys[j])
+				keys.append(k)
+				_foresee(k, int(states[j]), i, listed)
+			if float(v["dist"]) < 0.065:
+				var cut: Array = main.sim.surface_cut(keys, PackedInt64Array(_cache.keys()), v["target"], v["dist"])
+				for k: int in cut[1]:
+					_foresee(k, 2, i, listed)
+		_coming.sort_custom(func(a, b): return a["first"] < b["first"])
+	while not _coming.is_empty() and _in_flight.size() + _completed.size() < AHEAD_IN_FLIGHT:
+		var m: Dictionary = _coming.pop_front()
+		if not _in_flight.has(m["key"]) and not _cache.has(m["key"]):
+			_start_tile(m)
+
+
+func _foresee(k: int, known_state: int, view: int, listed: Dictionary) -> void:
+	if _cache.has(k):
+		_cache[k]["last_used"] = _frame_tick
+	elif not _in_flight.has(k) and not listed.has(k):
+		listed[k] = true
+		_coming.append({"key": k, "face": key_face(k), "level": key_level(k), "tx": key_tx(k), "ty": key_ty(k),
+			"known_state": known_state, "first": view * 16 + key_level(k)})
 
 
 func _apply_drawn_list(draw_list: Array[Dictionary], sig: String) -> void:
@@ -1100,8 +1154,7 @@ func _update_tile_materials() -> void:
 
 
 func _sync_view() -> void:
-	var film_past: bool = main.film != null and main.film.playing and not main.film._region_started
-	var want: bool = streams() and _streamed_shaping == int(shaping()) and side > 0 and _initialized and not film_past
+	var want: bool = streams() and _streamed_shaping == int(shaping()) and side > 0 and _initialized
 	var rig: CameraRig = main.rig
 	# In Part 1 the globe keeps the stage a little longer: its chart of craters and valleys is finer than the widest tiles.
 	var from := 0.42 if _streamed_shaping == 1 else 0.62

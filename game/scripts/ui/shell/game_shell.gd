@@ -302,7 +302,7 @@ func _arrive() -> void:
 
 # The first look at a world with people in it, once the film and the choice of a mode are over.
 func welcome() -> void:
-	if people and not _welcomed and not main.name_dialog.is_open and not (main.film and main.film.playing):
+	if people and not _welcomed and not main.name_dialog.is_open and not main.journey.playing:
 		_welcomed = true
 		if _trail.is_empty():
 			open("world", {})

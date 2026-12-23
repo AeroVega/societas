@@ -254,6 +254,11 @@ func _choose() -> String:
 
 
 # A moment of the opening, from the title's first frame to the first look at the planet.
+# The ages of life (scripts/life) say what is on the screen.
+func life(_cue: String, _chapter: Dictionary, _again: bool) -> void:
+	pass
+
+
 func opening(cue: String) -> void:
 	var music := float(Game.settings.music) > 0.0
 	match cue:

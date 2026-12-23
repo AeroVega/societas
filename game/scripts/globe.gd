@@ -102,6 +102,8 @@ var _ad_overlay := -1
 var _c_key := -1              # texture C's key (slopes + annual precip: constant across Part 2 weekly seasons)
 var ad_uploads := 0           # how many times A to D went to the GPU (tests and the benchmark)
 var eon_myr := 0.0            # the planet's age shown (million years): the clock, or the film's
+var _hard_age := 0.0
+var _known_shown := true
 var film_eon := -1.0          # the eon film's age while it plays; negative follows the clock
 var exaggeration_now := EXAGGERATION  # lower in the close-up view of the homeland
 var _extra: Array[ShaderMaterial] = []  # other surfaces drawn from the same data (the region patch)
@@ -308,7 +310,7 @@ func add_surface_material(m: ShaderMaterial) -> void:
 	for key in ["overlay", "night_level", "sun_dir", "day_night", "tau_air", "map_light", "flow_time", "season_cos",
 			"current_shimmer", "ocean_level", "radius_m", "exaggeration", "eon_myr", "arrival_per_myr", "region_dir",
 			"region_angle", "region_cut", "region_dim", "region_ring", "lava_sites", "lava_count", "lava_reach",
-			"open_world", "data_marks", "marks_on", "relief_chart", "relief_chart_on",
+			"open_world", "life_grow", "hard_age_shown", "data_marks", "marks_on", "relief_chart", "relief_chart_on",
 			"society_on", "culture_tex_on", "known_on", "lake_on", "tile_cover_on", "air_tex_on"]:
 		var v = _smooth_material.get_shader_parameter(key)
 		if v != null:
@@ -541,7 +543,7 @@ func update_data(sim: RefCounted, state: Dictionary) -> void:
 				m.set_shader_parameter("data_known", _tex_known)
 		else:
 			sim.sync_gpu_texture_known(_tex_known)
-		_set_surface("known_on", 1.0)
+		_set_surface("known_on", 1.0 if _known_shown else 0.0)
 	# Lakes & inland seas (Part 2): RGBAH (surface_m, salinity, log10(area_km2), presence).
 	var lk_key: int = sim.get_texture_lake_key()
 	if lk_key == 0:
@@ -988,6 +990,25 @@ func set_film_eon(myr: float) -> void:
 	film_eon = myr
 	if myr >= 0.0:
 		set_eon_shown(myr)
+
+
+# The age of life (scripts/life): plants stand only where and as far as they have grown by the age
+# shown, over so many million years (0: all grown, as in Part 2).
+func set_life_growth(myr: float) -> void:
+	_set_surface("life_grow", myr)
+
+
+# How much of the hard age lies over the world (its texture is `hard_age`).
+func set_hard_age(amount: float) -> void:
+	if amount != _hard_age:
+		_hard_age = amount
+		_set_surface("hard_age_shown", amount)
+
+
+# Whether the land the people do not know is veiled. The ages before them have no such veil.
+func set_known_shown(on: bool) -> void:
+	_known_shown = on
+	_set_surface("known_on", 1.0 if on and _known_key != 0 else 0.0)
 
 
 # The land the species knows: its centre and reach (radians). `cut` gives

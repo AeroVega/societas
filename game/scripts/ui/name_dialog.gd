@@ -82,7 +82,7 @@ func _who() -> void:
 	var sp: Dictionary = state.get("species", {})
 	var ms: Array = state.get("eon", {}).get("milestones", [])
 	if ms.size() >= 5:
-		_box.add_child(ShellPage.para(EonFilm._sentence(ms[4]["where"]) + "."))
+		_box.add_child(ShellPage.para(Game.sentence(ms[4]["where"]) + "."))
 	_box.add_child(_gap())
 	_box.add_child(UiTheme.heading("How your world shaped them"))
 	# The player's own choices first, then the rest, at most five lines.

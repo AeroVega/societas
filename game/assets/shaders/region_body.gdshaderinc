@@ -143,7 +143,7 @@ void vertex() {
 		d += w * fetch_d(id);
 		e += w * fetch_e(id);
 #endif
-		life += w * fetch_f(id);
+		life += w * life_of(id);
 #ifdef TRUE_COLOUR_ONLY
 		if (!deep_sea && society_on > 0.0) {
 			float hi;
@@ -247,6 +247,7 @@ varying float aerial_blend;
 void fragment() {
 	aerial_blend = 0.0;
 	vec3 up = normalize(sphere_dir);
+	vec3 life_here = life_front(v_life, up);
 	// Terrain streams over all land whether or not it is known; v_known only washes unknown land.
 #ifndef NO_REGION_CUT
 	if (known_on <= 0.0 && open_world <= 0.0 && angle_to(up, region_dir) >= region_edge(up)) discard;
@@ -304,8 +305,11 @@ void fragment() {
 		grow *= 1.0 - smoothstep(0.20, 0.77, river.bank);
 		worked.g *= parcels * known_detail * grow;
 		float canopy_left = 1.0 - woodland_clearance(v_society.g, v_pop_density, parcels);
-		vec2 forest = (1.0 - open_world) * vec2(smoothstep(0.06, 0.88, v_tree_density) * canopy_left,
-			smoothstep(forest_handoff_km.x * 0.72, forest_handoff_km.y, cam_d_km) * society_on);
+		// Between a wooded cell and an open one the forest's edge wanders.
+		float wooded = v_tree_density;
+		if (wooded > 0.02 && wooded < 0.98) wooded += 5.5 * wooded * (1.0 - wooded) * front_noise(up);
+		vec2 forest = (1.0 - barren(life_here.x)) * vec2(smoothstep(0.06, 0.88, wooded) * canopy_left * stand_grown(life_here.x, up, 0.22, 0.45),
+			smoothstep(forest_handoff_km.x * 0.72, forest_handoff_km.y, cam_d_km) * max(society_on, step(0.001, life_grow)));
 		float boulder_gate = smoothstep(boulder_handoff_km.x * 0.75, boulder_handoff_km.y, cam_d_km);
 #ifdef PLAIN_GROUND
 		// The Low preset: no kinds and, as on the globe, no fine detail (the
@@ -343,12 +347,12 @@ void fragment() {
 #ifdef CLOSE_PAINTED_ONLY
 		if (land < 1.0) surf = evaluate_close_ocean(
 			up, view_ws, land, v_elev, ice, v_current, vec2(v_wind_u, v_wind_v),
-			v_air, v_life, river.wet * river.coverage
+			v_air, life_here, river.wet * river.coverage
 		);
 #else
 		if (painted < 1.0 || land < 1.0) surf = evaluate_true_colour_surface(
 			up, macro_nw, view_ws, land, v_elev, v_smooth, v_annual_t, v_rain, ice,
-			v_current, vec2(v_wind_u, v_wind_v), v_air, v_life, worked,
+			v_current, vec2(v_wind_u, v_wind_v), v_air, life_here, worked,
 			forest, river.wet * river.coverage, boulder_gate,
 			gm, (painted < 1.0 && cam_d_km > 600.0) ? 0.0 : detail, tile_face
 		);
@@ -374,7 +378,7 @@ void fragment() {
 		if (paint_on > 0.0) {
 			// What grows: what the simulation counts, and once life has come, the turf the climate feeds.
 			float turf = smoothstep(180.0, 620.0, v_rain) * smoothstep(-9.0, 1.0, v_annual_t);
-			float growth = v_life.x < 1e6 && open_world <= 0.0 ? max(smoothstep(0.02, 0.55, v_life.y) * 0.8, turf) * life_shown(v_life.x, 30.0) : 0.0;
+			float growth = life_here.x < 1e6 && (open_world <= 0.0 || life_grow > 0.0) ? max(smoothstep(0.02, 0.55, life_here.y) * 0.8, turf) * life_shown(life_here.x, 30.0) : 0.0;
 			vec2 paint_km;
 			vec3 paint_e, paint_n;
 			cube_local_km(up, tile_face, paint_km, paint_e, paint_n);
@@ -651,10 +655,10 @@ void fragment() {
 		}
 
 		col = regional_colour(col, up, macro_nw, land, above, ice, cam_d_km);
-		orbit_look(up, macro_nw, land, above, ice, cam_d_km, col, final_nw, rough, spec);
+		orbit_look(up, macro_nw, land, above, ice, barren(life_here.x), cam_d_km, col, final_nw, rough, spec);
 #if defined(TRUE_COLOUR_ONLY) || defined(PLAIN_GROUND)
 		paint_marks(up, land * (1.0 - river.wet * river.coverage), v_marks,
-			max(surf.cover.x, smoothstep(0.02, 0.55, v_life.y) * life_shown(v_life.x, 30.0)), ice, cam_d_km, col, rough, spec, emit);
+			max(surf.cover.x, smoothstep(0.02, 0.55, life_here.y) * life_shown(life_here.x, 30.0)), ice, cam_d_km, col, rough, spec, emit);
 		if (lava_count > 0) {
 			vec4 lava = lava_at(up);
 			col = mix(col, vec3(0.05, 0.046, 0.044), lava.w * land);

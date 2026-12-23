@@ -366,7 +366,7 @@ func setup(main_node: Node) -> void:
 	add_child(town_activity)
 	town_activity.setup(main, self)
 	scenery = SceneryView.new()
-	add_child(scenery)
+	main.world_root.add_child(scenery)   # the land has its stones and trees before it has people, when this view is hidden
 	scenery.setup(main)
 	add_child(glyphs)
 	glyphs.setup(main, self)
@@ -537,7 +537,7 @@ func sync(state: Dictionary) -> void:
 		_overlay.visible = false
 		_sync_planet_rivers()
 		return
-	if main.film and main.film.playing:
+	if main.journey and main.journey.before_people():
 		visible = false
 		_overlay.visible = false
 		return
@@ -1126,7 +1126,7 @@ func _sync_trouble_badges(state: Dictionary) -> void:
 		var icon: String = ["sun", "river", "cold", "people"][clampi(int(problem["kind"]), 0, 3)]
 		var crisis: bool = trouble["stage"] == 2
 		var colour := HUNGER_MARK if crisis else UiTheme.WARN
-		var title := "%s · %s · %s" % [EonFilm._sentence(String(g["place"])),
+		var title := "%s · %s · %s" % [Game.sentence(String(g["place"])),
 			"Hunger" if crisis else "Warning", String(problem["kind_name"]).capitalize()]
 		var lines: Array = [String(problem["cause"]),
 			"Food for %s" % Part2Hud.months(float(g["food_year"]))]
@@ -1242,7 +1242,7 @@ func _update_trouble_clusters() -> void:
 			var ic := String(m.get("icon", "sun"))
 			icon_counts[ic] = int(icon_counts.get(ic, 0)) + 1
 			if sample_places.size() < 3:
-				sample_places.append(EonFilm._sentence(String(m.get("place", ""))))
+				sample_places.append(Game.sentence(String(m.get("place", ""))))
 		if worst_cause == "" and not members.is_empty():
 			worst_cause = String(members[0].get("cause", ""))
 		var top_icon := "sun"
@@ -2144,7 +2144,7 @@ func rename_target(screen: Vector2) -> Dictionary:
 	var sight := _ground_sight_at(screen)
 	if not sight.is_empty():
 		return {"kind": 2 if sight.get("eruption", false) else 3, "id": int(sight["feature"]), "where": sight["direction"],
-			"name": String(sight["name"]), "what": EonFilm._sentence(String(sight["name"]))}
+			"name": String(sight["name"]), "what": Game.sentence(String(sight["name"]))}
 	var dir: Vector3 = main.pick(screen)
 	if dir == Vector3.ZERO:
 		return {}
@@ -2912,7 +2912,7 @@ func _pointed_at(screen: Vector2) -> Dictionary:
 		if place_name != "":
 			# The title says "Paikain, a city of the Tavi" (names hold "the Tavi"); the line its people and roles.
 			lines.append(pop_text + (" · " + roles if roles != "" else ""))
-			lines.append(EonFilm._sentence(String(g.get("place", ""))) + Controls.text(" · {rename}: rename"))
+			lines.append(Game.sentence(String(g.get("place", ""))) + Controls.text(" · {rename}: rename"))
 		else:
 			lines.append("%s of %s · %s" % [kind, people_name, pop_text])
 		if float(g.get("hunger", 0.0)) > 0.1:
@@ -2927,7 +2927,7 @@ func _pointed_at(screen: Vector2) -> Dictionary:
 		lines.append_array(TradeView.village_lines(g, so, main.sim.get_economy(int(g["id"]))))  # sprint 11: what they make and trade
 		return {"site": village_site(g), "group": int(g["id"]), "people": int(g["people"]), "icon": ["forage", "farm", "herd"][clampi(way, 0, 2)],
 			"title": ("%s, %s %s of %s" % [place_name, "an" if kind.to_lower().begins_with("a") else "a", kind.to_lower(), people_name]) if place_name != ""
-				else EonFilm._sentence(String(g.get("place", ""))), "lines": lines}
+				else Game.sentence(String(g.get("place", ""))), "lines": lines}
 	if Game.settings.show_routes:
 		# Sprint 11: a trade route under the pointer.
 		var trade_tip: Dictionary = trade.hover_info(screen, cam, so)
@@ -2956,7 +2956,7 @@ func _pointed_at(screen: Vector2) -> Dictionary:
 		if since >= 0.0:
 			lines.append(("Last erupted %d years ago" if sight.get("eruption", false) else "Last broke %d years ago") % int(since))
 		lines.append(Controls.text("{rename}: rename"))
-		return {"icon": "volcano", "colour": Color(1.0, 0.62, 0.35), "title": EonFilm._sentence(String(sight.get("name", ""))), "lines": lines}
+		return {"icon": "volcano", "colour": Color(1.0, 0.62, 0.35), "title": Game.sentence(String(sight.get("name", ""))), "lines": lines}
 	# Ground the player reshaped (sprint 10).
 	var land_tip := land_info(main.pick(screen))
 	if not land_tip.is_empty():
@@ -2973,7 +2973,7 @@ func _route_info(c: Dictionary, names: Dictionary) -> Dictionary:
 	var war: bool = c.get("war", false)
 	var title: String = "War" if war else ["They have met", "Trade", "Raids"][state_i]
 	var days := maxi(1, int(round(float(c["cost"]))))
-	var lines: Array = ["%s and %s · %d %s apart" % [EonFilm._sentence(a), b, days, "day" if days == 1 else "days"]]
+	var lines: Array = ["%s and %s · %d %s apart" % [Game.sentence(a), b, days, "day" if days == 1 else "days"]]
 	var goods: Array = []
 	if c.get("salt_ab", false):
 		goods.append("salt to " + b)
@@ -3184,9 +3184,9 @@ func _sync_war(state: Dictionary) -> void:
 		elif sb > 1.3 * sa:
 			front = "%s are the stronger on the shared land" % nb
 		var lines: Array = [
-			"%s and %s, since year %d" % [EonFilm._sentence(na), nb, Game.part2_year(float(c["war_since"]))],
+			"%s and %s, since year %d" % [Game.sentence(na), nb, Game.part2_year(float(c["war_since"]))],
 			"Fought over %d districts that feed %s (%d at first)" % [int(c["war_cells"]), Part2Hud.num(c["war_stake"]), int(c["war_cells_start"])],
-			EonFilm._sentence(front),
+			Game.sentence(front),
 			"Dead: %s of %s, %s of %s" % [Part2Hud.num(c["war_deaths_a"]), na, Part2Hud.num(c["war_deaths_b"]), nb],
 		]
 		if int(c["war_left_a"]) + int(c["war_left_b"]) > 0:

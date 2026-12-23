@@ -405,20 +405,21 @@ void fragment() {
 	if (open_sky) {
 		behind = air_sky(d, v_sun, tint);
 		// High ice cloud, combed by the wind, catches the light above the weather.
-		if (d.y > 0.01) {
+		if (d.y > 0.01 && u_air_at.y < 8.4) {   // (seen from beneath only)
 			float hi = to_height(u_air_at.y, d.y, 8.5, false);
 			vec2 q = (u_air_at.xz + d.xz * hi) / vec2(150.0, 95.0);
 			q += q.yx * vec2(0.45, -0.3);
 			float lod = clamp(1.5 + log2(hi / 9.0) * 1.4, 0.0, 7.0);
 			float streak = textureLod(u_air_map, q, lod).g * textureLod(u_air_map, q * 0.41 + 0.2, lod * 0.6).r;
 			vec3 ice = air_sun(v_sun.y) * (0.62 + 1.2 * pow(max(mu, 0.0), 5.0)) + vec3(0.10, 0.13, 0.18) * day;
-			behind = mix(behind, ice, smoothstep(0.34, 0.90, streak) * 0.32 * (1.0 - mood.y) * exp(-hi / 38.0) * day);
+			behind = mix(behind, ice, smoothstep(0.34, 0.90, streak) * 0.32 * (1.0 - mood.y) * exp(-hi / 38.0) * day * smoothstep(8.4, 6.5, u_air_at.y));
 		}
 		if (day < 0.999) behind += night_sky(normalize(mat3(INV_VIEW_MATRIX) * ray), d, grain) * (1.0 - day) * (1.0 - 0.9 * mood.y);
 		kept = 0.0;
 	} else {
 		vec3 p = u_air_at + d * t;
-		float open = air_sunlit(p, v_sun);
+		// From up in the air the far shadows are too small and too many to tell apart: they are their mean there.
+		float open = mix(air_sunlit(p, v_sun), 0.8, smoothstep(1.0, 3.0, u_air_at.y) * smoothstep(3.0, 14.0, t));
 		float shade = (1.0 - open) * mix(0.38, 0.30, mood.y) + mood.y * 0.04;
 		kept = 1.0 - clamp(shade, 0.0, 0.8) * day * smoothstep(0.02, 0.20, v_sun.y);
 	}
@@ -449,13 +450,16 @@ void fragment() {
 			last = next;
 			vec3 p = u_air_at + d * at;
 			float height = p.y + at * at / (2.0 * planet_km);
-			float open = air_sunlit(p, v_sun);
+			// From high above, the few steps would draw the clouds' shadows through the haze as stripes.
+			float open = mix(air_sunlit(p, v_sun), 0.85, smoothstep(1.5, 4.0, u_air_at.y));
 			float haze = haze_k * exp(-max(height, 0.0) / 2.6);
 			float mist = 0.0;
 			if (mist_k > 0.0 && height < mist_ceil) {
 				float bank = textureLod(cloud_volume, vec3(p.x + u_planet_time * 0.004, height * 1.6, p.z) / 1.7, 0.0).r;
 				if (steam > 0.0) bank = mix(bank, bank * 0.45 + 0.55 * textureLod(cloud_volume, vec3(p.x + u_planet_time * 0.003, height * 2.2, p.z) / 0.46, 0.0).r, steam);
-				mist = mist_k * exp(-max(height, 0.0) / deep) * smoothstep(mix(0.25, 0.42, steam), mix(0.80, 0.66, steam), bank) * smoothstep(0.05, 0.9, at / (relief_km * 8.0));
+				// From above, its far banks are too small to tell apart (they would draw as a weave): a thin even veil.
+				float banks = mix(smoothstep(mix(0.25, 0.42, steam), mix(0.80, 0.66, steam), bank), 0.10, smoothstep(0.8, 2.6, u_air_at.y));
+				mist = mist_k * exp(-max(height, 0.0) / deep) * banks * smoothstep(0.05, 0.9, at / (relief_km * 8.0));
 			}
 			float k = haze + mist;
 			float a = 1.0 - exp(-k * dt);

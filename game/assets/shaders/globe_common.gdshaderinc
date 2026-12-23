@@ -152,7 +152,19 @@ uniform vec4 current_calm;
 uniform vec4 current_land;
 
 ivec2 texel(int id) { return ivec2(id % tex_width, id / tex_width); }
-vec4 fetch_a(int id) { return texelFetch(data_a, texel(id), 0); }
+// The age of life (scripts/life): over how many million years a stand of plants grows up once life
+// has reached its ground (0, as everywhere in Part 2: what grows stands grown), and a hard age laid
+// over the world as it is (SimCore.get_texture_survival: r the share of each place's plants that
+// live through it, g its ice), by how much of it shows.
+uniform float life_grow = 0.0;
+uniform sampler2D hard_age : filter_nearest, repeat_disable;
+uniform float hard_age_shown = 0.0;
+
+vec4 fetch_a(int id) {
+	vec4 a = texelFetch(data_a, texel(id), 0);
+	if (hard_age_shown > 0.0) a.a = mix(a.a, max(a.a, texelFetch(hard_age, texel(id), 0).g), hard_age_shown);
+	return a;
+}
 vec4 fetch_b(int id) { return texelFetch(data_b, texel(id), 0); }
 vec4 fetch_c(int id) { return texelFetch(data_c, texel(id), 0); }
 vec4 fetch_d(int id) { return texelFetch(data_d, texel(id), 0); }
@@ -170,6 +182,7 @@ vec4 fetch_e(int id) {
 vec3 fetch_f(int id) {
 	vec4 f = texelFetch(data_f, texel(id), 0);
 	float code = round(f.r * 255.0) * 256.0 + round(f.g * 255.0);
+	if (hard_age_shown > 0.0) f.b *= mix(1.0, texelFetch(hard_age, texel(id), 0).r, hard_age_shown);
 	return vec3(code >= 65535.0 ? 1e7 : code / arrival_per_myr, f.b, f.a);
 }
 
@@ -303,6 +316,56 @@ float value_noise(vec3 p) {
 			mix(hash13(i + vec3(0, 1, 0)), hash13(i + vec3(1, 1, 0)), f.x), f.y),
 		mix(mix(hash13(i + vec3(0, 0, 1)), hash13(i + vec3(1, 0, 1)), f.x),
 			mix(hash13(i + vec3(0, 1, 1)), hash13(i + vec3(1, 1, 1)), f.x), f.y), f.z);
+}
+
+// How grown a stand is at the age shown: 1 outside the age of life. `wait`, how long after life's
+// arrival it starts, and `span`, how long it takes, are shares of life_grow: with the raggedness
+// (0.2 at most) they add up to no more than 1, so that long after the arrival everything stands.
+// The front comes in over valleys and spurs, not cell by cell.
+float stand_grown(float arrival, vec3 up, float wait, float span) {
+	if (life_grow <= 0.0) return 1.0;
+	float km = radius_m * 0.001;
+	float ragged = value_noise(up * km * 0.21) * 0.12 + value_noise(up * km * 1.9) * 0.08;
+	return clamp(((eon_myr - arrival) / life_grow - wait - ragged) / span, 0.0, 1.0);
+}
+
+// A plant's size as it grows: a seedling at once, then up and out.
+vec3 growing(float grown) {
+	if (grown >= 1.0) return vec3(1.0);
+	float rise = 1.0 - (1.0 - grown) * (1.0 - grown);
+	float tall = smoothstep(0.0, 0.03, grown) * mix(0.07, 1.0, rise);
+	return vec3(tall * mix(0.62, 1.0, grown), tall, tall * mix(0.62, 1.0, grown));
+}
+
+// A cell's life for the vertices. While the ages pass, arrivals far from the age shown (or that never
+// come) are brought near it: between a green cell and a bare one the front then lies half way.
+const float LIFE_NEAR = 90.0;
+vec3 life_of(int id) {
+	vec3 f = fetch_f(id);
+	if (life_grow > 0.0) f.x = clamp(f.x, eon_myr - LIFE_NEAR, eon_myr + LIFE_NEAR);
+	return f;
+}
+
+// Tongues and islands for a boundary that would else run straight from cell to cell: -0.5 to 0.5.
+float front_noise(vec3 up) {
+	float km = radius_m * 0.001;
+	return value_noise(up * km / 24.0) * 0.50 + value_noise(up * km / 8.0) * 0.30 + value_noise(up * km / 2.6) * 0.20 - 0.5;
+}
+
+// Life's arrival as the ages show it. The front between two cells is drawn over the land in tongues and
+// islands, not along the cells: the steeper the arrival climbs, the further it strays. (Fragments only.)
+vec3 life_front(vec3 life, vec3 up) {
+	if (life_grow <= 0.0) return life;
+	float km = radius_m * 0.001;
+	float climb = fwidth(life.x) / max(length(fwidth(up)) * km, 1e-6);
+	if (climb <= 0.0) return life;
+	return vec3(life.x + min(climb * 60.0, LIFE_NEAR * 1.7) * front_noise(up), life.yz);
+}
+
+// 1 on ground no life has reached, in the ages before the species.
+float barren(float arrival) {
+	if (open_world <= 0.0) return 0.0;
+	return life_grow > 0.0 ? 1.0 - life_shown(arrival, 30.0) : 1.0;
 }
 
 float fbm(vec3 p, int octaves) {

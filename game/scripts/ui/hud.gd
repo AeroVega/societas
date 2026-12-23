@@ -798,6 +798,12 @@ func _sync_part(state: Dictionary) -> void:
 		main.chronicles_panel.refresh()
 
 
+# The tools come out in the ages of life: what the chapter leaves open is on the toolbox's pages.
+func on_age_opened() -> void:
+	_sync_part(_state)
+	shell.open("build", {"section": 0})
+
+
 func on_part2_started() -> void:
 	_sync_part(_state)
 
