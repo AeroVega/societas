@@ -41,6 +41,7 @@ const GREAT := [
 var drift_time := 40.0                 # the field's clock, seconds
 var pace := 1.0                        # how fast it runs; eases to 0 when motion is reduced
 var clashes := true                    # collisions out in the field now and then
+var filming := false                   # the formation film has the camera
 var star_gain := 1.0:
 	set(v):
 		star_gain = v
@@ -172,22 +173,13 @@ func rock_mesh(shape: String, lod: int) -> Mesh:
 func material(file: String) -> ShaderMaterial:
 	var m := ShaderMaterial.new()
 	m.shader = load(SHADERS + file + ".gdshader")
-	adopt(m)
-	return m
-
-
-# A material made elsewhere (the lava on the real globe) that takes the stage's light too.
-func adopt(m: ShaderMaterial) -> void:
 	m.set_shader_parameter("cosmic", load("res://assets/textures/cosmic_noise.png"))
 	m.set_shader_parameter("detail", load("res://assets/textures/asteroid_detail.png"))
 	_materials.append(m)
 	m.set_shader_parameter("star_pos", _basis_now * STAR_AT)
 	m.set_shader_parameter("field_up", _basis_now.y)
 	m.set_shader_parameter("star_gain", star_gain)
-
-
-func release(m: ShaderMaterial) -> void:
-	_materials.erase(m)
+	return m
 
 
 func _all(param: String, value: Variant) -> void:
@@ -506,10 +498,6 @@ func eye() -> Vector3:
 	return transform * _lens.transform.origin
 
 
-func is_filming() -> bool:
-	return _lens.is_current()
-
-
 func use_environment(e: Environment) -> void:
 	env = e
 	_lens.environment = e
@@ -609,9 +597,6 @@ func _process(delta: float) -> void:
 		# A slow sway, so the nearest rocks slide over the far ones.
 		var sway := Vector3(sin(drift_time * 0.047) * 0.34, sin(drift_time * 0.031 + 1.0) * 0.16, 0.0) * minf(pace, 1.0)
 		_lens.transform = Transform3D(_pose.basis * Basis(Vector3(0, 0, 1), sin(drift_time * 0.023) * 0.012 * pace), _pose * sway)
-
-
-var filming := false   # the formation film has the camera
 
 
 # In the film the camera flies on between the great rocks; they part to let it through.
