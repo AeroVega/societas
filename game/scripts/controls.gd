@@ -16,11 +16,10 @@ const PRESETS := ["strategy", "rts"]
 const PRESET_NAMES := ["Strategy (mouse-led, the default)", "RTS (WASD moves the view)"]
 const MAX_BINDINGS := 2  # a primary and a secondary key per action
 
-# The ten tool slots: the same slot holds the same kind of power in both
-# parts. 1 to 4 shape the ground; 5 and 6 come from the sky; 7 to 10 reach
-# deeper (Part 1: the moon and the plates) or change the climate (Part 2).
-# Powers That Grow: a second bank of ten on Ctrl and the number keys holds
-# the civilization-scale powers (Part 2 only).
+# The tool slots. Before the age of life the first ten pick from the page of
+# the toolbox that is open, in the order it lists them, and the second bank
+# (Ctrl and a number) opens its pages. In the age of life each slot holds one
+# power, the civilization-scale ones on the second bank.
 const TOOL_BANK := 10
 const TOOL_SLOTS := 20
 
@@ -46,7 +45,7 @@ const _BASE := [
 const _TOOL_OPTIONS := [
 	["tool_less", "Tools", "Tool option: smaller, shallower, or the wind left", ["BracketLeft"], []],
 	["tool_more", "Tools", "Tool option: larger, deeper, or the wind right", ["BracketRight"], []],
-	["tool_flip", "Tools", "Flip the tool: raise or lower; the wind back", ["X"], []],
+	["tool_flip", "Tools", "Flip the tool: raise or lower, add or take away; the wind back", ["X"], []],
 	["undo", "Tools", "Undo (before the age of life)", ["Ctrl+Z"], []],
 	["redo", "Tools", "Redo (before the age of life)", ["Ctrl+Y", "Ctrl+Shift+Z"], []],
 	["cancel", "Tools", "Put the tool down, close a panel, then the menu", ["Escape"], []],
@@ -76,8 +75,8 @@ const _PANELS := [
 # The mouse, which is not rebound: listed in the help and on the Controls page.
 const MOUSE := [
 	["Left-drag", "Move the view (spin the globe; close up, slide over the land). With a tool, use it."],
-	["Right-drag or middle-drag", "Turn and tilt the view. Before the age of life, with a brush on, right-drag applies its opposite."],
-	["Wheel", "Zoom. With a brush: Shift-wheel sizes it, Ctrl-wheel sets its strength (or how deep the land tool cuts)."],
+	["Right-drag or middle-drag", "Turn and tilt the view. Before the age of life, with a brush in hand, right-drag does its opposite."],
+	["Wheel", "Zoom. With a tool: Shift-wheel sizes it, Ctrl-wheel sets its strength (or how deep the land tool cuts)."],
 	["Click", "Select and inspect. Double-click centres the view there."],
 	["Right-click", "Put the tool down, or deselect"],
 	["Shift-click", "With weather in hand: cast it at once, without comparing first"],

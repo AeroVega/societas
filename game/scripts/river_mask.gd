@@ -34,6 +34,7 @@ var _gpu_cell_km := CELL_KM
 var _gpu_empty := false
 var gpu_center := Vector3.ZERO
 var has_global := false
+var chart: Image = null         # the rivers as the far view draws them, when a worker has already made it
 
 
 func setup(centre: Vector3, planet_km: float, new_serial: int) -> void:

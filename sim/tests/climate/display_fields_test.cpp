@@ -13,8 +13,9 @@ using namespace societas::test;
 namespace {
 
 // One continent from pole to pole between 30 W and 30 E; ocean elsewhere.
-ClimateWorld basin_world(bool locked = false) {
+ClimateWorld basin_world(bool locked = false, int circulation = Climate::kLatestCirculation) {
     ClimateWorld w;
+    w.climate->set_circulation(circulation);
     w.params.tidally_locked = locked;
     for (int c = 0; c < w.fine->cell_count(); ++c)
         if (std::fabs(w.lon_deg(c)) < 30.0 && std::fabs(w.lat_deg(c)) < 65.0) w.elevation[c] = 400.0f;
@@ -26,8 +27,7 @@ bool is_land(const ClimateWorld &w, int c) { return w.elevation[c] > w.params.oc
 
 }  // namespace
 
-TEST_CASE("ocean currents run only at sea, poleward where warm and equatorward where cold") {
-    ClimateWorld w = basin_world();
+void check_currents(const ClimateWorld &w) {
     const FineClimate f = w.downscaled();
     double east_v = 0, west_v = 0;
     int east_n = 0, west_n = 0;
@@ -47,6 +47,31 @@ TEST_CASE("ocean currents run only at sea, poleward where warm and equatorward w
     // A Gulf Stream off the continent's east coast, a Canary Current off its west.
     CHECK(east_v / east_n > 0.15);
     CHECK(west_v / west_n < -0.05);
+    // The flowing sea carries its warmth with it: over the basin, water that
+    // runs poleward warms the sea it reaches and water that runs back cools it.
+    if (w.climate->circulation() == Climate::kFlowing) {
+        const Climate &cl = *w.climate;
+        double warm = 0.0, cold = 0.0, warm_n = 0.0, cold_n = 0.0, west = 0.0, east = 0.0;
+        int west_n2 = 0, east_n2 = 0;
+        for (int c = 0; c < cl.coarse().cell_count(); ++c) {
+            if (cl.land_share()[c] > 0.5) continue;
+            const double heat = cl.current_heat()[c], lat = cl.coarse().latitude(c) * kRadToDeg, lon = cl.coarse().longitude(c) * kRadToDeg;
+            const double poleward = cl.current_north()[c] * (lat >= 0.0 ? 1.0 : -1.0);
+            if (std::fabs(lat) > 15.0 && std::fabs(lat) < 40.0) {
+                if (poleward > 0.1) { warm += heat; ++warm_n; }
+                if (poleward < -0.02) { cold += heat; ++cold_n; }
+                if (lon > 30.0 && lon < 50.0) { west += heat; ++west_n2; }
+                if (lon < -30.0 && lon > -50.0) { east += heat; ++east_n2; }
+            }
+        }
+        REQUIRE(warm_n > 0);
+        REQUIRE(cold_n > 0);
+        MESSAGE("heat where it runs poleward " << warm / warm_n << ", equatorward " << cold / cold_n << " W/m2; the basin's west " << west / west_n2 << ", east " << east / east_n2);
+        CHECK(warm / warm_n > 5.0);
+        CHECK(cold / cold_n < -2.0);
+        CHECK(west / west_n2 > east / east_n2 + 10.0);
+        return;
+    }
     // The coarse current agrees with the climate's heat: warm water runs poleward.
     const Climate &cl = *w.climate;
     int agree = 0, strong = 0;
@@ -59,6 +84,10 @@ TEST_CASE("ocean currents run only at sea, poleward where warm and equatorward w
     }
     REQUIRE(strong > 10);
     CHECK(agree >= strong * 9 / 10);
+}
+
+TEST_CASE("ocean currents run only at sea, poleward where warm and equatorward where cold") {
+    for (int circulation : {Climate::kLatitudeBands, Climate::kFlowing}) check_currents(basin_world(false, circulation));
 }
 
 TEST_CASE("ocean currents never run into a coast") {

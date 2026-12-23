@@ -20,8 +20,10 @@ void paint_lake(vec3 up, vec3 view_ws, vec2 gm, vec2 dx, vec2 dy, vec3 east, vec
 	float px = max(length(dx), length(dy));
 	float lod_base = log2(max(px, 1e-4) * 256.0);
 	vec3 n2k = paint_noise_lod(gm + 300.0, 2048.0, lod_base - 11.0);
-	vec3 n512 = paint_noise_lod(gm, 512.0, lod_base - 9.0);
-	vec3 n128 = px < 85.0 ? paint_noise_lod(gm + 40.0, 128.0, lod_base - 7.0) : vec3(0.5);
+	// Each scale leaves before its pattern can be seen to repeat.
+	vec3 n512 = mix(paint_noise_lod(gm, 512.0, lod_base - 9.0), vec3(0.5), smoothstep(25.0, 75.0, px));
+	n2k = mix(n2k, vec3(0.5), smoothstep(120.0, 360.0, px));
+	vec3 n128 = px < 40.0 ? mix(paint_noise_lod(gm + 40.0, 128.0, lod_base - 7.0), vec3(0.5), smoothstep(12.0, 40.0, px)) : vec3(0.5);
 	vec3 n32 = px < 20.0 ? paint_noise_lod(gm, 32.0, lod_base - 5.0) : vec3(0.5);
 	vec3 n8 = px < 5.0 ? paint_noise_lod(gm + 3.0, 8.0, lod_base - 3.0) : vec3(0.5);
 

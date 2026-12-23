@@ -1,6 +1,7 @@
 #include "societas/sim/society.h"
 
 #include "society_internal.h"
+#include "societas/sim/planet_water.h"
 #include "societas/sim/play.h"
 #include "societas/sim/settlements.h"
 #include "societas/sim/simulation.h"  // the save version
@@ -4026,18 +4027,7 @@ void build_society_view(SocietyView &v, const Society &s, SocietyWorld &world, d
     // The land beyond what the people know still has its rivers, at a normal flow: the player may go and see.
     if (v.natural_generation != static_cast<int64_t>(world.generation())) {
         v.natural_generation = static_cast<int64_t>(world.generation());
-        v.natural.clear();
-        for (int c = 0; c < grid.cell_count(); ++c) {
-            if (!d.land[c] || !(d.river(c) || d.lake[c]) || d.receiver[c] < 0) continue;
-            const int r = d.receiver[c];
-            if (d.lake[c] && d.lake[r] && d.lake_id[c] >= 0 && d.lake_id[c] == d.lake_id[r]) continue;
-            SocietyView::River rv;
-            rv.cell = c;
-            rv.to = d.receiver[c];
-            rv.flow_km3 = d.flow_km3[c];
-            rv.passage = river_reach(d, world.elevation(), c, world.distance_km(c, rv.to), 1.0).passage;
-            v.natural.push_back(rv);
-        }
+        v.natural = natural_rivers(grid, world.elevation(), d, world.radius_km());
     }
     std::vector<int32_t> cell_to_view(static_cast<size_t>(n_cells), -1);
     for (size_t i = 0; i < v.cells.size(); ++i) cell_to_view[static_cast<size_t>(v.cells[i])] = static_cast<int32_t>(i);
@@ -4109,7 +4099,12 @@ void begin_society(Society &s, SocietyWorld &world, const Species &species, doub
     const std::vector<Diversion> diversions = s.diversions;
     const double sea = s.sea_level_m;
     const Attention attention = s.attention;
+    // What the player gave the planet before anyone lived on it (sim/craft.h).
+    std::vector<ResourceEdit> endowment = std::move(s.play.edits);
+    const int32_t next_edit = s.play.next_edit;
     s = Society{};
+    s.play.edits = std::move(endowment);
+    s.play.next_edit = next_edit;
     s.diversions = diversions;
     s.sea_level_m = sea;
     s.mana = society::kStartMana;

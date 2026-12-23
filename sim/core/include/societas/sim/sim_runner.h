@@ -11,6 +11,7 @@
 #include <vector>
 
 #include "societas/sim/simulation.h"
+#include "societas/sim/planet_water.h"
 #include "societas/sim/region.h"
 #include "societas/sim/sky.h"
 #include "societas/sim/start.h"
@@ -31,6 +32,7 @@ struct Snapshot {
     std::string message;        // last error or status line, if any
     // The last save to a file: how many have finished, and how the last went.
     uint64_t saves_done = 0;
+    bool safe_point = false;  // the runner saved this planet's first warning sign (keep_safe_point)
     bool last_save_ok = false;
     std::string last_save_path;
     std::string last_save_message;
@@ -115,6 +117,7 @@ struct Snapshot {
     struct StrikeView {
         Vec3 center;
         double years = 0.0, shown = 0.0;
+        int severity = 2;  // 0 local to 4 world-changing
     };
     std::vector<AgeView> ages;
     std::vector<StrikeView> strikes;
@@ -283,6 +286,21 @@ struct Snapshot {
     std::shared_ptr<const KnownTileGrid> terrain_tiles;
     int terrain_grid_generation = -1;
 
+    // Reimagine Part One. The ground below a cell's size (both parts), what the
+    // player and the planet's geology have made, and what undo would take back.
+    std::shared_ptr<const FineRelief> fine;
+    std::shared_ptr<const Craft> craft;
+    uint64_t craft_serial = 0;
+    Simulation::UndoLabel undo_label, redo_label;
+    std::string shaping_refusal;
+    bool nature_outdated = false;
+    // Part 1: where its water runs, a survey made beside the simulation. While
+    // `water_behind`, the land has changed since and a new one is on its way.
+    std::shared_ptr<const PlanetWater> water;
+    bool water_behind = false;
+    // Part 1: which blocks of ground changed (GroundWatch).
+    std::shared_ptr<const std::vector<uint32_t>> ground_counts;
+
     // Explanation of the watched cell (cell < 0 when none), computed on the
     // sim thread so the view never waits for it.
     Explanation watched;
@@ -344,6 +362,10 @@ public:
     // existing file at path is first moved to previous_path (autosave
     // rotation). The result appears in a later snapshot.
     void save_to_file(const std::string &path, const SaveInfo &info, const std::string &previous_path = "");
+    // Where to save the planet at the first warning sign of a runaway. The runner saves it itself, between
+    // the tick that shows the sign and the next: at a million years a second the alarm can follow
+    // within a few ticks, before a view that watches the snapshots could ask for a save. "" for never.
+    void keep_safe_point(const std::string &path, const std::string &name);
 
     // The newest snapshot (never null after construction).
     std::shared_ptr<const Snapshot> latest() const;
@@ -398,6 +420,7 @@ private:
     };
     void enqueue(Request req);
     void write_save(const Request &req);
+    void watch_fate();  // after a tick: the safe point
     void finish_saves();  // on stop: applies queued commands and writes queued saves, in order
     void loop();
     bool handle_queue();  // returns true if the world changed
@@ -409,6 +432,11 @@ private:
     mutable std::mutex sim_mutex_;    // guards sim_ and has_planet_
     std::unique_ptr<Simulation> sim_;
     bool has_planet_ = false;
+
+    std::mutex safe_mutex_;  // guards the two below
+    std::string safe_path_, safe_name_;
+    int fate_stage_ = 0;  // after the last tick
+    bool safe_point_ = false;
 
     std::mutex queue_mutex_;
     std::deque<Request> queue_;
@@ -474,6 +502,23 @@ private:
     bool preview_raise_ = true;
     double preview_step_m_ = ground::kDefaultStepM;
     int preview_rings_ = 0;
+    // Part 1's survey of its water (sim/planet_water.h), on a thread of its own.
+    struct WaterJob {
+        std::shared_ptr<const Snapshot> from;
+        uint64_t key = 0, planet = 0;
+    };
+    void water_loop();
+    void follow_water(const std::shared_ptr<Snapshot> &snap, uint64_t climate_serial);  // publishes the last survey, asks for the next
+    static std::shared_ptr<const PlanetWater> survey(const WaterJob &job);
+    std::thread water_thread_;
+    std::mutex water_mutex_;
+    std::condition_variable water_wake_;
+    WaterJob water_job_;                                // under water_mutex_, as the next two
+    bool water_stop_ = false;
+    std::shared_ptr<const PlanetWater> water_done_;
+    std::atomic<bool> water_busy_{false};
+    std::chrono::steady_clock::time_point water_asked_{};  // (sim thread)
+    GroundWatch ground_watch_;                          // (sim thread)
     std::thread thread_;
     std::condition_variable wake_;
     std::mutex wake_mutex_;

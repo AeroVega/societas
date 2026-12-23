@@ -1,0 +1,11 @@
+[{"new": {"seed": 1, "start_mode": "seeded", "presets": {}}}, {"pause": true}, {"view": [30, -82, 1.5]}, {"sun": -25}, {"settle": true}, {"shot": "a_before"},
+{"film": "film"}, {"tool": "raise", "set": {"size": 900, "raise_m": 1500, "edge": 0.4}},
+{"draw": [[36, -90], [30, -84], [24, -76]], "seconds": 2.0}, {"draw": [[28, -78], [30, -82], [36, -92]], "seconds": 2.0}, {"note": "raised", "read": [30, -83]},
+{"tool": "ridge", "set": {"ridge_km": 60, "ridge_m": 2600}}, {"draw": [[37, -90], [32, -80], [26, -74]], "seconds": 1.6}, {"wait": 0.6},
+{"tool": "roughen", "set": {"size": 500, "roughen_m": 500}}, {"draw": [[33, -90], [27, -80]], "seconds": 1.2},
+{"tool": ""}, {"point": null}, {"settle": true}, {"wait": 1}, {"shot": "b_continent"},
+{"fly": [30, -83, 0.25, 2.5]}, {"settle": true}, {"tool": "valley", "set": {"valley_km": 12, "valley_m": 900}},
+{"draw": [[31.0, -82], [30, -83], [29.6, -84.5], [28.8, -86]], "seconds": 1.6, "shot_at": 0.9, "shot_name": "c_valley_drawn"}, {"note": "valley", "read": [30, -83]}, {"tool": ""}, {"point": null}, {"settle": true}, {"shot": "d_valley"},
+{"view": [30, -83, 0.02, 45]}, {"settle": true}, {"wait": 1}, {"tool": "raise", "set": {"size": 10, "raise_m": 300}}, {"draw": [[30.05, -82.95], [30.06, -82.9]], "seconds": 0.7}, {"note": "hill", "read": [30.05, -82.95]}, {"tool": ""}, {"point": null}, {"settle": true}, {"wait": 1}, {"shot": "e_hill"},
+{"key": "undo"}, {"settle": true}, {"wait": 1}, {"note": "undone", "read": [30.05, -82.95]}, {"shot": "f_undone"}, {"key": "redo"}, {"settle": true}, {"wait": 1}, {"note": "redone", "read": [30.05, -82.95]}, {"film": ""},
+{"save": "<out>/continent.societas"}, {"wait": 1.5}, {"load": "<out>/continent.societas"}, {"note": "loaded", "read": [30.05, -82.95]}, {"view": [30, -83, 0.02, 45]}, {"sun": -25}, {"settle": true}, {"shot": "g_loaded"}]

@@ -14,12 +14,13 @@ using namespace societas;
 
 namespace {
 
-void committed(Simulation &sim, uint64_t seed = 1) {
+void committed(Simulation &sim, uint64_t seed = 1, int circulation = Climate::kLatestCirculation) {
     WorldConfig cfg;
     cfg.seed = seed;
     cfg.use_presets = true;
     cfg.grid_level = 7;
     cfg.climate_level = 5;
+    cfg.circulation = circulation;
     std::string error;
     REQUIRE(sim.create(cfg, error));
     sim.apply(Command::of(CommandType::Commit));
@@ -205,7 +206,7 @@ TEST_CASE("recurring voice history survives a society save and reopen") {
 
 TEST_CASE("recurring voices appear in a running world") {
     Simulation sim;
-    committed(sim);
+    committed(sim, 1, Climate::kLatitudeBands);  // pinned to a history on the first circulation
     std::vector<Voice> heard;
     listen(sim, 400.0, heard);
     MESSAGE("recurring roles: " << sim.society().recurring_voices.size());

@@ -8,7 +8,7 @@ Remaining work from the [playtest review](docs/reviews/playtest-2026-12-13.md):
 
 - **News and history.** Trends over time beside the ledger's tables, and the Historian as an in-world voice.
 - **Reasons to act.** A calm or stormy sailing season, a land bridge or ford, a harbour silted or deepened, a fertile flood, disease that arises on its own from causes other than herds, and costs that depend on a people's beliefs (Miracles with memory); deeper challenge variety and instruments that sharpen the player's sight.
-- **A genesis worth playing.** Plateaus, inland seas and volcanic chains, erosion over running time, ice and current controls, and richer eon choices around first landfall and extinction.
+- **A genesis worth playing.** Richer eon choices around first landfall and extinction, and a transition film that shows the player the planet they made.
 - **More capabilities to see.** Writing and records, mills, aqueducts and harbour works; smoke over kilns and forges; boats that change shape with what a people knows.
 
 ## 2. Give players a reason to return

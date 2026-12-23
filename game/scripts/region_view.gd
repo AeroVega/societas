@@ -77,6 +77,12 @@ var _ground_serial := -1
 var _ground_bound := false
 var _course_serial := -1
 var _ground_version := -1
+var _streamed_shaping := -1     # 1: the tiles are Part 1's, 0: Part 2's
+var _revisions := {}            # Part 1: tile key -> how often its ground has changed (SimCore.tile_revisions)
+var _revisions_for := []
+var _refresh := {}              # tiles being drawn again: key -> true until the last of them is built
+var _refreshed: Array[Dictionary] = []  # and those ready, put in together so neighbours keep one edge
+var _ground_asked_ms := 0
 
 
 func setup(main_node: Node) -> void:
@@ -221,11 +227,11 @@ func set_river_mask(mask: RiverMask) -> void:
 	# the terrain generation before any of its old jobs can be published.
 	if mask.serial != _course_serial:
 		_course_serial = mask.serial
-		var chart: Image = main.sim.basin_map() if mask.has_global else null
+		var chart: Image = (mask.chart if mask.chart != null else main.sim.basin_map()) if mask.has_global else null
 		main.globe._set_surface("basins_on", chart != null)
 		if chart != null:
 			main.globe._set_surface("basins", ImageTexture.create_from_image(chart))
-		if not _cache.is_empty() or not is_settled():
+		if (not _cache.is_empty() or not is_settled()) and not shaping():
 			_invalidate_all()
 			_initialized = side > 0
 	mask.upload_to(_material)
@@ -301,6 +307,35 @@ static func _cube_tile_center_dir(face: int, level: int, tx: int, ty: int) -> Ve
 	return Vector3(core.x, core.z, -core.y)
 
 
+# Part 1 streams the same terrain over the whole planet, once its water has been
+# surveyed. The land changes under the player's hand and with time, so a tile
+# whose ground has changed stays on screen until its new shape is ready.
+func shaping() -> bool:
+	return not bool(main.state.get("locked", false))
+
+
+func streams() -> bool:
+	return not shaping() or bool(main.state.get("shaping", {}).get("water_ready", false))
+
+
+func sync_planet(state: Dictionary) -> void:
+	if not streams() or state.get("busy", false):
+		return
+	var want_side := int(GraphicsQuality.value("tile_side"))
+	var gg := int(state.get("grid_generation", -1))
+	if gg != _grid_generation or want_side != _tile_side_cur or _streamed_shaping != 1:
+		_invalidate_all()
+		_streamed_shaping = 1
+		_grid_generation = gg
+		_land_serial = -1
+		_tile_side_cur = want_side
+		side = want_side
+		main.globe._set_surface("open_world", 1.0)
+	if not _initialized:
+		_initialized = true
+		_sync_view()
+
+
 # Initializes/refreshes quadtree streaming state for Part 2. Global land edits or
 # preset detail changes invalidate all cached tiles; frontier expansion only
 # invalidates boundary or newly discovered tiles.
@@ -315,8 +350,10 @@ func build(state: Dictionary) -> bool:
 	var want_side := int(GraphicsQuality.value("tile_side"))
 	var gg := int(state.get("grid_generation", -1))
 	var ls := int(state.get("society", {}).get("land_serial", 0))
-	if gg != _grid_generation or ls != _land_serial or want_side != _tile_side_cur:
+	if gg != _grid_generation or ls != _land_serial or want_side != _tile_side_cur or _streamed_shaping != 0:
 		_invalidate_all()
+		_streamed_shaping = 0
+		main.globe._set_surface("open_world", 0.0)
 		_grid_generation = gg
 		_land_serial = ls
 		_tile_side_cur = want_side
@@ -373,6 +410,10 @@ func _invalidate_all() -> void:
 	_wait_all_tasks()
 	_completed.clear()
 	_cache.clear()
+	_revisions.clear()
+	_revisions_for = []
+	_refresh.clear()
+	_refreshed.clear()
 	_waiting = false
 	_ground_keys.clear()
 	_ground_leaves.clear()
@@ -430,11 +471,37 @@ func _install_completed(budget: int) -> void:
 		var box: Array = job.get("result_box", [])
 		var res: Dictionary = box[0] if not box.is_empty() else {}
 		if res.is_empty():
+			_refresh.erase(int(job["key"]))
 			continue
 		var entry := _make_cache_entry(job, res)
+		if job.get("again", false):
+			_refresh.erase(int(job["key"]))
+			_refreshed.append(entry)
+			tiles_installed += 1
+			continue
 		_cache[int(job["key"])] = entry
 		installed += 1
 		tiles_installed += 1
+	if _refresh.is_empty() and not _refreshed.is_empty():
+		for entry in _refreshed:
+			_cache[int(entry["key"])] = entry
+		_refreshed.clear()
+
+
+# Part 1: whether a drawn tile shows ground that has changed since it was built.
+func _stale(entry: Dictionary) -> bool:
+	return int(_revisions.get(int(entry["key"]), 0)) > int(entry["revision"])
+
+
+func _read_revisions(keys: PackedInt64Array) -> void:
+	var now := [int(main.state.get("version", -1)), _course_serial, hash(keys)]
+	if now == _revisions_for:
+		return
+	_revisions_for = now
+	var counts: PackedInt32Array = main.sim.tile_revisions(keys)
+	_revisions.clear()
+	for i in keys.size():
+		_revisions[keys[i]] = counts[i]
 
 
 func _make_cache_entry(job: Dictionary, res: Dictionary) -> Dictionary:
@@ -461,6 +528,7 @@ func _make_cache_entry(job: Dictionary, res: Dictionary) -> Dictionary:
 		"vcount": verts.size(),
 		"meshes": {},
 		"last_used": _frame_tick,
+		"revision": int(res.get("revision", 0)),
 	}
 
 
@@ -503,7 +571,7 @@ func _collect_cached_descendants(face: int, level: int, tx: int, ty: int, out: D
 
 
 func _update_streaming(sync_all: bool) -> void:
-	if main == null or not bool(main.state.get("locked", false)) or _tile_side_cur <= 0:
+	if main == null or not streams() or _streamed_shaping != int(shaping()) or _tile_side_cur <= 0:
 		return
 	var film_past: bool = main.film != null and main.film.playing and not main.film._region_started
 	if film_past or not _terrain_vis:
@@ -640,6 +708,19 @@ func _update_streaming(sync_all: bool) -> void:
 		for k in cut[0]:
 			drawn_keys[k] = true
 
+	if _streamed_shaping == 1:
+		_read_revisions(PackedInt64Array(drawn_keys.keys()))
+		if missing.is_empty() and _refresh.is_empty() and _refreshed.is_empty():
+			for k in drawn_keys:
+				if _stale(_cache[k]):
+					_refresh[k] = true
+		for k in _refresh:
+			if _in_flight.has(k) or _pending_install(k) or not _cache.has(k):
+				continue
+			var e: Dictionary = _cache[k]
+			missing.append({"key": k, "face": e["face"], "level": e["level"], "tx": e["tx"], "ty": e["ty"],
+				"known_state": e["known_state"], "again": true, "d2": cam_pos.distance_squared_to(e["cdir"])})
+
 	_waiting = not missing.is_empty()
 	# Reserve completed jobs' slots and keys until publication instead of building them again.
 	var capacity := MAX_IN_FLIGHT - _completed.size()
@@ -660,7 +741,7 @@ func _update_streaming(sync_all: bool) -> void:
 			var job := {
 				"key": k, "face": f, "level": l, "tx": tx, "ty": ty,
 				"known_state": ks, "side": _tile_side_cur, "gen": _generation,
-				"result_box": result_box, "task_id": -1,
+				"result_box": result_box, "task_id": -1, "again": m.get("again", false),
 			}
 			var sim_ref: SimCore = main.sim
 			var build_side := _tile_side_cur
@@ -678,7 +759,7 @@ func _update_streaming(sync_all: bool) -> void:
 		var entry: Dictionary = _cache[k]
 		if bool(entry["has_known"]):
 			draw_list.append(entry)
-			sig_parts.append(str(k))
+			sig_parts.append("%d.%d" % [k, entry["revision"]])
 	var sig := "|".join(sig_parts)
 
 	if sig != _drawn_signature:
@@ -728,7 +809,7 @@ func _apply_drawn_list(draw_list: Array[Dictionary], sig: String) -> void:
 			old.hide()
 			_free_nodes.append(old)
 
-	var part2_no_cut: bool = main != null and main.globe != null and main.globe._known_key != 0
+	var part2_no_cut: bool = main != null and main.globe != null and (main.globe._known_key != 0 or _streamed_shaping == 1)
 	var rig: CameraRig = main.rig if main != null else null
 	var cam_pos: Vector3 = rig.eye() if rig != null else Vector3(0.0, 2.0, 0.0)
 	var pkm: float = float(main.state.get("params", {}).get("radius_km", 6371.0)) if main != null else 6371.0
@@ -782,7 +863,7 @@ func _apply_drawn_list(draw_list: Array[Dictionary], sig: String) -> void:
 		vsum += int(e["vcount"])
 		if int(e["level"]) >= 6:
 			var part := k
-			var stamp := hash([k, smask])
+			var stamp := hash([k, smask, e["revision"]])
 			_ground_leaves[k] = stamp
 			while key_level(part) >= 6:
 				_ground_keys[part] = int(_ground_keys.get(part, 0)) ^ stamp
@@ -842,6 +923,7 @@ func _evict_lru(drawn_keys: Dictionary) -> void:
 	for i in mini(to_drop, victims.size()):
 		main.sim.discard_terrain_tile(int(victims[i][1]))
 		_cache.erase(int(victims[i][1]))
+		_refresh.erase(int(victims[i][1]))
 
 
 # A new or loaded planet: cached tiles and active tasks belong to the planet before.
@@ -865,6 +947,8 @@ func forget() -> void:
 	_initialized = false
 	_terrain.hide()
 	placed_exaggeration = Globe.EXAGGERATION
+	_streamed_shaping = -1
+	main.globe._set_surface("open_world", 0.0)
 	terrain_revision = 0
 	for tile in _free_nodes:
 		tile.queue_free()
@@ -889,7 +973,14 @@ func _sync_ground() -> void:
 	if int(main.state.get("planet_serial", 0)) != main._planet_wanted:
 		return
 	var version: int = int(main.state.get("version", -1))
-	if version != _ground_version and main.state.get("locked", false):
+	if shaping():
+		# The land changes all the time in Part 1: read its ground again when it has rested a little.
+		var now_ms := Time.get_ticks_msec()
+		if version != _ground_version and now_ms - _ground_asked_ms > 4000 and now_ms - main.last_edit_ms > 1200:
+			if GroundKind.request(main.sim, main.state):
+				_ground_version = version
+				_ground_asked_ms = now_ms
+	elif version != _ground_version:
 		_ground_version = version if GroundKind.request(main.sim, main.state) else -1
 
 
@@ -986,7 +1077,7 @@ func _update_tile_materials() -> void:
 	if cam_pos.distance_to(_mat_cam_pos) < step_thr:
 		return
 	_mat_cam_pos = cam_pos
-	var part2_no_cut: bool = main.globe != null and main.globe._known_key != 0
+	var part2_no_cut: bool = main.globe != null and (main.globe._known_key != 0 or _streamed_shaping == 1)
 	var pkm: float = float(main.state.get("params", {}).get("radius_km", 6371.0))
 	var close_lim := 820.0 / maxf(pkm, 1.0)
 	var near_lim := 15.0 / maxf(pkm, 1.0)
@@ -1010,9 +1101,11 @@ func _update_tile_materials() -> void:
 
 func _sync_view() -> void:
 	var film_past: bool = main.film != null and main.film.playing and not main.film._region_started
-	var want: bool = bool(main.state.get("locked", false)) and side > 0 and _initialized and not film_past
+	var want: bool = streams() and _streamed_shaping == int(shaping()) and side > 0 and _initialized and not film_past
 	var rig: CameraRig = main.rig
-	var want_terrain: bool = want and (rig == null or rig.dist < (0.70 if _terrain_vis else 0.62))
+	# In Part 1 the globe keeps the stage a little longer: its chart of craters and valleys is finer than the widest tiles.
+	var from := 0.42 if _streamed_shaping == 1 else 0.62
+	var want_terrain: bool = want and (rig == null or rig.dist < (from + 0.08 if _terrain_vis else from))
 	if want != _shown:
 		_shown = want
 		main.globe.set_region(center, angle(), want, 0.0)
@@ -1027,7 +1120,8 @@ func _sync_view() -> void:
 			_apply_drawn_list([], "")
 		if _cover_img != null:
 			main.globe.set_tile_cover(_cover_img, want_terrain)
-	var kn := detail_at(rig.target) if rig != null else 0.0
+	# In Part 1 nobody stands on the land: its natural detail shows (low), and nothing the people made (close).
+	var kn := detail_at(rig.target) if rig != null and _streamed_shaping == 0 else 0.0
 	var on_land := kn > (0.15 if close else 0.35)
 	low = _shown and rig.dist < (CLOSE_OUT if low else CLOSE_IN)
 	var want_close := _shown and on_land and rig.dist < (CLOSE_OUT if close else CLOSE_IN)

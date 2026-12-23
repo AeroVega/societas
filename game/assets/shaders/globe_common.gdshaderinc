@@ -17,6 +17,7 @@ uniform sampler2D tile_cover : filter_nearest, repeat_disable;  // 384x64 R8: ac
 uniform float society_on = 0.0;  // 1 once the society's texture G is there
 uniform float culture_tex_on = 0.0;  // 1 once per-hex culture/population texture H is active
 uniform float known_on = 0.0;  // 1 once data_known is bound
+uniform float open_world = 0.0;  // 1 in Part 1: terrain streams everywhere, and no land is uncharted
 uniform float lake_on = 0.0;   // 1 once data_lake is bound
 uniform float tile_cover_on = 0.0;  // 1 once tile_cover is active
 uniform float air_tex_on = 1.0;  // 0 when data_e has zero ash/haze/steam (texture_e_key != 0)
@@ -110,11 +111,14 @@ uniform float probe_on = 0.0;
 // The sky (the core's SkyReading): the clear air's straight-up optical depth
 // in red, green and blue. Local ash and haze come from data_e.
 uniform vec3 tau_air = vec3(0.131, 0.199, 0.354);
-// Erupting provinces (the snapshot's volcanic ages): direction and how
-// strongly each shows; lava glows across lava_radius (radians).
-uniform vec4 lava_sites[8];
+// Erupting provinces and growing volcanoes (the snapshot's): direction and how
+// strongly each shows; lava glows across lava_reach (radians).
+uniform vec4 lava_sites[16];
+uniform float lava_reach[16];
 uniform int lava_count = 0;
-uniform float lava_radius = 0.04;
+// The planet's rock molten by the collision that makes its moon (moon_view.gd).
+uniform vec3 molten_dir = vec3(0.0, 1.0, 0.0);
+uniform float molten = 0.0;
 // A comet's strike: the ring of its shock racing out over the surface.
 uniform vec3 shock_dir = vec3(0.0, 1.0, 0.0);
 uniform float shock_radius = 0.0;   // radians; 0 hides it
@@ -429,6 +433,8 @@ void cube_local_km(vec3 up_godot, int forced_face, out vec2 lp, out vec3 e0, out
 	n0 = normalize(cross(up_godot, e0));
 }
 
+#include "res://assets/shaders/ground_marks.gdshaderinc"
+
 // The edge of the known region (radians from its centre): fallback before data_known is bound.
 float region_edge(vec3 up) {
 	return region_angle * (1.0 + 0.07 * (value_noise(up * 260.0) - 0.5));
@@ -437,7 +443,7 @@ float region_edge(vec3 up) {
 // In the close-up view: true where the globe gives way to a resident streamed terrain tile.
 bool in_region_cut(vec3 up) {
 	if (region_cut <= 0.0) return false;
-	if (known_on > 0.0) {
+	if (known_on > 0.0 || open_world > 0.0) {
 		return tile_cover_on > 0.0 && tile_covered_inset(up);
 	}
 	return region_angle > 0.0 && angle_to(up, region_dir) < region_edge(up) * 0.97;
@@ -447,6 +453,7 @@ bool in_region_cut(vec3 up) {
 // strongest far from known land and fading across the frontier as the people come to know it.
 // From afar a faint contour marks the edge of known land across every continent.
 vec3 region_haze(vec3 col, vec3 up, float known_val, float natural) {
+	if (open_world > 0.0) return col;
 	if (known_on > 0.0) {
 		if (region_dim <= 0.0 && region_ring <= 0.0) return col;
 		if (region_dim > 0.0 && known_val < 0.56) {
@@ -504,32 +511,13 @@ vec2 flow_phases(float cycle_time) {
 	return vec2(fract(t), fract(t + 0.5));
 }
 
-// Ocean currents in True colour: slow streaks drawn along the flow, and a
-// faint tint of warm water running poleward and cold water equatorward.
+// Ocean currents in True colour: a faint tint of warm water running poleward
+// and cold water equatorward. The flow itself is drawn as lines (flow_view.gd).
 vec3 current_colour(vec3 sea, vec3 up, vec2 current) {
-	float speed = length(current);
-	if (speed < 0.005) return sea;
-	vec3 east = east_at(up);
-	vec3 north = cross(up, east);
-	vec3 dir = normalize(east * current.x + north * current.y);
 	float poleward = current.y * (up.y >= 0.0 ? 1.0 : -1.0);
 	float warmth = clamp(poleward / 0.6, -1.0, 1.0);
 	vec3 tint = warmth > 0.0 ? vec3(0.10, 0.55, 0.62) : vec3(0.06, 0.18, 0.42);
-	vec3 col = mix(sea, mix(sea, tint, 0.85), abs(warmth) * 0.35);
-	if (current_shimmer > 0.0) {
-		vec2 ph = flow_phases(14.0);
-		float w = abs(1.0 - 2.0 * ph.x);
-		// Streaks: noise stretched along the flow, moving with it.
-		vec3 p = up * 70.0;
-		p -= dir * dot(p, dir) * 0.8;
-		float shift = clamp(speed, 0.0, 1.2) * 0.6;  // noise cells per second at 1 m/s
-		float a = value_noise(p - dir * shift * ph.x * 14.0);
-		float b = value_noise(p - dir * shift * ph.y * 14.0 + vec3(5.2, 1.3, 7.7));
-		float streak = mix(a, b, w);
-		float strength = smoothstep(0.03, 0.5, speed) * current_shimmer;
-		col += vec3(0.55, 0.75, 0.85) * smoothstep(0.55, 0.95, streak) * 0.10 * strength;
-	}
-	return col;
+	return mix(sea, mix(sea, tint, 0.85), abs(warmth) * 0.35);
 }
 
 float surface_m(int id) { return max(fetch_a(id).r, ocean_level); }
@@ -806,26 +794,11 @@ vec3 land_colour(float elev, float annual_rain, float ice) {
 }
 
 // The ocean currents layer: the sea coloured by the heat its current brings
-// (the climate's own gyre heat: warm red-orange, cold blue), with streaks
-// drifting along the flow so its direction shows; land and ice dimmed.
-vec3 currents_colour(float land, float ice, vec3 up, vec2 current, float heat) {
+// (the climate's own transport: warm red-orange, cold blue), under the lines
+// of the flow (flow_view.gd); land and ice dimmed.
+vec3 currents_colour(float land, float ice, float heat) {
 	float warmth = clamp(heat / 34.0, -1.0, 1.0);
 	vec3 sea = mix(current_calm.rgb, warmth > 0.0 ? current_warm.rgb : current_cold.rgb, 0.85 * abs(warmth));
-	float speed = length(current);
-	if (speed > 0.004) {
-		vec3 east = east_at(up);
-		vec3 north = cross(up, east);
-		vec3 dir = normalize(east * current.x + north * current.y);
-		vec2 ph = flow_phases(10.0);
-		float w = abs(1.0 - 2.0 * ph.x);
-		vec3 p = up * 60.0;
-		p -= dir * dot(p, dir) * 0.94;  // long streaks along the flow
-		float shift = 0.35 + 0.9 * clamp(speed, 0.0, 1.0);
-		float a = value_noise(p - dir * shift * ph.x * 10.0 * current_shimmer);
-		float b = value_noise(p - dir * shift * ph.y * 10.0 * current_shimmer + vec3(5.2, 1.3, 7.7));
-		float streak = smoothstep(0.62, 0.9, mix(a, b, w));
-		sea = mix(sea, vec3(0.92, 0.96, 1.0), streak * 0.6 * smoothstep(0.01, 0.3, speed));
-	}
 	sea = mix(sea, vec3(0.62, 0.66, 0.70), clamp(ice, 0.0, 1.0) * 0.8);
 	return mix(sea, current_land.rgb, land);
 }
@@ -846,7 +819,7 @@ vec3 overlay_colour(float land, float elev, float temp, float precip, float ice,
 	} else if (overlay >= 10) {
 		return society_colour(land, up);
 	} else if (overlay == 6) {
-		return currents_colour(land, ice, up, current, air.a);
+		return currents_colour(land, ice, air.a);
 	} else if (overlay == 1) {
 		col = temperature_color(temp);
 	} else if (overlay == 2) {
@@ -909,18 +882,19 @@ vec3 sunlight(float sun_h, float ash, float haze) {
 vec4 lava_at(vec3 up) {
 	vec4 out_l = vec4(0.0);
 	for (int i = 0; i < lava_count; i++) {
-		float ang = acos(clamp(dot(up, lava_sites[i].xyz), -1.0, 1.0));
+		float ang = length(up - lava_sites[i].xyz);  // the chord: exact for small volcanoes too
+		float lava_radius = lava_reach[i];
 		float reach = 1.0 - smoothstep(lava_radius * 0.35, lava_radius, ang);
 		if (reach <= 0.0) continue;
 		float strength = lava_sites[i].w;
 		// Fissures: a few long glowing rifts where coarse noise crosses its
 		// middle, with lava pooled around the vents near the centre.
-		vec3 p = up * 55.0 + lava_sites[i].xyz * 31.0;
+		vec3 p = (up - lava_sites[i].xyz) * (4.15 / lava_radius) + lava_sites[i].xyz * 86.0;
 		float n = value_noise(p) * 0.7 + value_noise(p * 2.3) * 0.3;
 		float d = abs(n - 0.5);
 		float fissure = (1.0 - smoothstep(0.0, 0.045, d)) + 1.2 * (1.0 - smoothstep(0.0, 0.012, d));
 		float pool = smoothstep(0.62, 0.8, value_noise(p * 1.6 + vec3(4.0))) * (1.0 - smoothstep(0.0, lava_radius * 0.6, ang));
-		float flicker = 0.7 + 0.3 * value_noise(up * 140.0 + vec3(flow_time * 1.3));
+		float flicker = 0.7 + 0.3 * value_noise(p * 2.5 + vec3(flow_time * 1.3));
 		float hot = max(fissure, pool * 1.4);
 		// Red at the edges, yellow-white where it is hottest.
 		vec3 glow = mix(vec3(0.95, 0.22, 0.04), vec3(1.0, 0.82, 0.45), clamp(hot - 0.9, 0.0, 1.0));
@@ -928,6 +902,25 @@ vec4 lava_at(vec3 up) {
 		out_l.w = max(out_l.w, reach * strength * 0.7);
 	}
 	return out_l;
+}
+
+// Molten rock spreading from the giant impact, crusting over in plates as
+// `molten` falls: the glow, and in w how much of the ground it covers.
+vec4 molten_at(vec3 up) {
+	float far = length(up - molten_dir) * 0.5;
+	float amount = clamp(molten * 1.7 - far * 0.7, 0.0, 1.0);
+	if (amount <= 0.0) return vec4(0.0);
+	// Slow swirls of melt, and crust in rafts on it that widen and join as it cools.
+	vec3 q = up + 0.10 * (vec3(value_noise(up * 5.0), value_noise(up * 5.0 + 17.0), value_noise(up * 5.0 + 41.0)) - 0.5);
+	float broad = value_noise(q * 7.0 + 3.0);
+	float plates = broad * 0.45 + value_noise(q * 19.0) * 0.33 + value_noise(q * 53.0) * 0.22;
+	float seam = 1.0 - smoothstep(0.0, 0.16, abs(plates - 0.5));   // the lines the rafts part along
+	float near = exp(-far * far * 9.0);                             // hottest where it was struck
+	float swell = smoothstep(0.30, 0.70, broad);
+	float hot = clamp(seam * mix(0.25, 1.0, amount) + (0.35 * swell + 0.75 * near - 0.15) * amount * amount, 0.0, 1.0);
+	vec3 glow = mix(vec3(0.10, 0.008, 0.002), vec3(0.62, 0.085, 0.010), smoothstep(0.0, 0.45, hot));
+	glow = mix(glow, vec3(1.25, 0.42, 0.075), smoothstep(0.40, 1.0, hot));
+	return vec4(glow * smoothstep(0.0, 0.6, amount), smoothstep(0.0, 0.25, amount));
 }
 
 // Lighting shared by both globes: relief from the surface normal (world

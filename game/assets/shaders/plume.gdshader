@@ -9,7 +9,8 @@
 // height (globe radii; about 13 km of column at the globe's 30x relief
 // exaggeration, doubled for readability), X the lean at the top.
 // INSTANCE_CUSTOM: x how strongly it shows (0 to 1), y a seed, z the puff's
-// place up the column (0 to 1), w the vent's glow. COLOR tints it.
+// place up the column (0 to 1), w the vent's glow. COLOR tints it, and its alpha
+// sets the size of the puffs.
 shader_type spatial;
 render_mode unshaded, blend_mix, cull_disabled, depth_draw_never, shadows_disabled, skip_vertex_transform;
 
@@ -34,7 +35,7 @@ void vertex() {
 	float grow = 0.5 + 0.5 * INSTANCE_CUSTOM.x;
 	vec3 centre = base + column * (t * grow) + lean * (t * t);
 	// Puffs swell as the column rises, into an umbrella near the top.
-	float r = width * (0.55 + 1.5 * t + 1.6 * smoothstep(0.65, 1.0, t)) * (0.55 + 0.45 * INSTANCE_CUSTOM.x);
+	float r = width * (0.55 + 1.5 * t + 1.6 * smoothstep(0.65, 1.0, t)) * (0.55 + 0.45 * INSTANCE_CUSTOM.x) * COLOR.a;
 	vec3 c_view = (VIEW_MATRIX * vec4(centre, 1.0)).xyz;
 	VERTEX = c_view + vec3(VERTEX.xy * 2.0 * r, 0.0);
 	v_uv = UV * 2.0 - 1.0;

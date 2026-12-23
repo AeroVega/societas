@@ -58,6 +58,11 @@ void fragment() {
 	vec3 col = mix(v_col_horizon, v_col_zenith, st);
 
 	float alpha = clamp(v_scale, 0.0, 1.0);
+	// Seen from above most of the air, it thins into space with the height a ray passes at.
+	vec3 eye = CAMERA_POSITION_WORLD + u_world_origin;
+	float above = length(eye) - 1.0;
+	float passes = dot(ray_ws, eye) < 0.0 ? length(cross(ray_ws, eye)) - 1.0 : above;
+	alpha *= mix(1.0, exp(-max(passes, 0.0) / 0.0075) * (1.0 - smoothstep(0.016, 0.028, passes)), smoothstep(0.010, 0.024, above));
 	if (alpha <= 0.004) discard;
 
 	ALBEDO = col;

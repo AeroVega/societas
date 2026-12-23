@@ -451,6 +451,19 @@ void SimCore::_bind_methods() {
     ClassDB::bind_method(D_METHOD("build_map_glyphs", "level", "center", "rho", "planet_km"),
                          &SimCore::build_map_glyphs);
     ClassDB::bind_method(D_METHOD("get_history"), &SimCore::get_history);
+    ClassDB::bind_method(D_METHOD("shape", "tool", "order"), &SimCore::shape);
+    ClassDB::bind_method(D_METHOD("shape_path", "tool", "points", "half_km", "amount_m"), &SimCore::shape_path);
+    ClassDB::bind_method(D_METHOD("get_craft"), &SimCore::get_craft);
+    ClassDB::bind_method(D_METHOD("plan_impact", "order"), &SimCore::plan_impact);
+    ClassDB::bind_method(D_METHOD("volcanic_setting", "direction"), &SimCore::volcanic_setting);
+    ClassDB::bind_method(D_METHOD("ground_height_m", "direction"), &SimCore::ground_height_m);
+    ClassDB::bind_method(D_METHOD("water_at", "direction"), &SimCore::water_at);
+    ClassDB::bind_static_method("SimCore", D_METHOD("shaping_rules"), &SimCore::shaping_rules);
+    ClassDB::bind_method(D_METHOD("marks_image"), &SimCore::marks_image);
+    ClassDB::bind_method(D_METHOD("relief_chart"), &SimCore::relief_chart);
+    ClassDB::bind_method(D_METHOD("forget_relief_chart"), &SimCore::forget_relief_chart);
+    ClassDB::bind_method(D_METHOD("tile_revisions", "keys"), &SimCore::tile_revisions);
+    ClassDB::bind_method(D_METHOD("flow_lines", "kind", "spacing_km", "height"), &SimCore::flow_lines);
     ClassDB::bind_method(D_METHOD("get_texture_a"), &SimCore::get_texture_a);
     ClassDB::bind_method(D_METHOD("get_texture_b"), &SimCore::get_texture_b);
     ClassDB::bind_method(D_METHOD("get_texture_c"), &SimCore::get_texture_c);
@@ -464,7 +477,6 @@ void SimCore::_bind_methods() {
     ClassDB::bind_method(D_METHOD("get_texture_width"), &SimCore::get_texture_width);
     ClassDB::bind_method(D_METHOD("get_texture_height"), &SimCore::get_texture_height);
     ClassDB::bind_method(D_METHOD("get_mesh_arrays"), &SimCore::get_mesh_arrays);
-    ClassDB::bind_method(D_METHOD("get_arrow_cells", "level"), &SimCore::get_arrow_cells);
     ClassDB::bind_method(D_METHOD("cell_at", "direction"), &SimCore::cell_at);
     ClassDB::bind_method(D_METHOD("cell_info", "cell"), &SimCore::cell_info);
     ClassDB::bind_method(D_METHOD("map_samples", "directions", "with_height"), &SimCore::map_samples, DEFVAL(true));
@@ -473,6 +485,7 @@ void SimCore::_bind_methods() {
     ClassDB::bind_method(D_METHOD("set_watched_cell", "cell"), &SimCore::set_watched_cell);
     ClassDB::bind_method(D_METHOD("get_watched_explanation"), &SimCore::get_watched_explanation);
     ClassDB::bind_method(D_METHOD("save_bytes"), &SimCore::save_bytes);
+    ClassDB::bind_method(D_METHOD("keep_safe_point", "path", "name"), &SimCore::keep_safe_point);
     ClassDB::bind_method(D_METHOD("save_to_file", "path", "name", "saved_at", "previous_path"), &SimCore::save_to_file);
     ClassDB::bind_static_method("SimCore", D_METHOD("read_save_info", "head"), &SimCore::read_save_info);
     ClassDB::bind_static_method("SimCore", D_METHOD("speed_names"), &SimCore::speed_names);
@@ -2570,7 +2583,7 @@ PackedFloat64Array SimCore::ground_gaps(const PackedFloat32Array &xforms, const 
             const core::Vec3 p{gx, -gz, gy};  // to_core, without rounding to float32 on the way
             const double r = core::length(p);
             const core::Vec3 d = p / r;
-            double model = std::max(core::globe_height_m(*s.grid, s.elevation, d), sea);
+            double model = std::max(core::globe_height_m(*s.grid, s.elevation, d, s.fine.get()), sea);
             double drawn = std::numeric_limits<double>::quiet_NaN();
             if (active_tiles && !active_tiles->entries.empty() && scale != 0.0) {
                 int f = 0;
@@ -3404,6 +3417,7 @@ Dictionary SimCore::build_state_impl(bool include_bulk) const {
     d["busy"] = s.busy;
     d["message"] = String::utf8(s.message.c_str());
     d["saves_done"] = static_cast<int64_t>(s.saves_done);
+    d["safe_point"] = s.safe_point;
     d["last_save_ok"] = s.last_save_ok;
     d["last_save_path"] = String::utf8(s.last_save_path.c_str());
     d["last_save_message"] = String::utf8(s.last_save_message.c_str());
@@ -3433,6 +3447,8 @@ Dictionary SimCore::build_state_impl(bool include_bulk) const {
     relief["max_height_m"] = s.relief.max_height_m;
     relief["max_depth_m"] = s.relief.max_depth_m;
     d["relief"] = relief;
+    d["shaping"] = shaping_state(s);
+    d["terrain_serial"] = static_cast<int64_t>(s.terrain_serial);
     d["stroke_limited"] = s.stroke_limited;
     d["undo_count"] = static_cast<int64_t>(s.undo_count);
     d["redo_count"] = static_cast<int64_t>(s.redo_count);
@@ -3558,6 +3574,7 @@ Dictionary SimCore::build_state_impl(bool include_bulk) const {
         e["direction"] = to_godot(k.center);
         e["years"] = k.years;
         e["shown"] = k.shown;
+        e["severity"] = k.severity;
         strikes.push_back(e);
     }
     events["ages"] = ages;
@@ -4786,23 +4803,6 @@ Array mesh_to_arrays(const core::GlobeMesh &m) {
 }
 }  // namespace
 
-Dictionary SimCore::get_arrow_cells(int level) const {
-    Dictionary d;
-    if (!held_->has_planet) return d;
-    const auto coarse = core::HexGrid::get(level < 0 ? 0 : (level > held_->grid->level() ? held_->grid->level() : level));
-    PackedVector3Array positions;
-    PackedInt32Array cells;
-    positions.resize(coarse->cell_count());
-    cells.resize(coarse->cell_count());
-    for (int c = 0; c < coarse->cell_count(); ++c) {
-        positions.set(c, to_godot(coarse->center(c)));
-        cells.set(c, held_->grid->cell_at(coarse->center(c)));
-    }
-    d["positions"] = positions;
-    d["cells"] = cells;
-    return d;
-}
-
 int SimCore::cell_at(const Vector3 &direction) const {
     const std::shared_ptr<const core::Snapshot> snap = current_snapshot();
     if (!snap->has_planet || !snap->grid) return -1;
@@ -4834,7 +4834,7 @@ Dictionary SimCore::map_samples(const PackedVector3Array &dirs, bool with_height
             const core::Vec3 v = core::normalize(to_core(dp[i]));
             cp[i] = s.grid->cell_at(v);
             if (with_height)
-                hp[i] = static_cast<float>(core::region_height_m(*s.grid, s.elevation, s.config.seed, R, v, 1.0) - sea);
+                hp[i] = static_cast<float>(core::region_height_m(*s.grid, s.elevation, s.config.seed, R, v, 1.0, s.fine.get()) - sea);
         }
     };
     if (n_dirs >= 512)
@@ -5025,6 +5025,10 @@ PackedByteArray SimCore::save_bytes() {
     out.resize(static_cast<int64_t>(bytes.size()));
     if (!bytes.empty()) std::memcpy(out.ptrw(), bytes.data(), bytes.size());
     return out;
+}
+
+void SimCore::keep_safe_point(const String &path, const String &name) {
+    runner_->keep_safe_point(path.utf8().get_data(), name.utf8().get_data());
 }
 
 void SimCore::save_to_file(const String &path, const String &name, const String &saved_at, const String &previous_path) {
@@ -5352,10 +5356,11 @@ Dictionary SimCore::build_terrain_tile_arrays(int face, int level, int tx, int t
     core::ChannelQuery channel;
     {
         std::lock_guard<std::mutex> lock(spatial_mu_);
+        out["revision"] = tile_revision_of(s, river_counts_, key);
         channel = channel_query(river_mask_);
     }
     const core::TerrainTile tile = core::build_terrain_tile(*s.grid, s.elevation, *s.terrain_mask, s.config.seed, R,
-                                                            sea, exaggeration, key, side, channel, s.lake_water.get());
+                                                            sea, exaggeration, key, side, channel, s.lake_water.get(), s.fine.get());
     auto cached = std::make_shared<CachedTileHeights>();
     cached->seed = s.config.seed;
     cached->grid_generation = s.grid_generation;
@@ -5446,7 +5451,8 @@ Dictionary SimCore::build_terrain_tile_arrays(int face, int level, int tx, int t
     {
         std::lock_guard<std::mutex> lock(patch_mutex_);
         if (tile_cache_seed_ != s.config.seed || tile_cache_grid_gen_ != s.grid_generation ||
-            tile_cache_terrain_serial_ != s.terrain_serial || std::fabs(tile_cache_planet_km_ - R) > 1e-6) {
+            // In Part 1 the land changes a little at a time: a tile stands until its own ground changes.
+            (tile_cache_terrain_serial_ != s.terrain_serial && s.era != core::Era::Worldbuilding) || std::fabs(tile_cache_planet_km_ - R) > 1e-6) {
             tile_heights_cache_.clear();
             tile_cache_seed_ = s.config.seed;
             tile_cache_grid_gen_ = s.grid_generation;

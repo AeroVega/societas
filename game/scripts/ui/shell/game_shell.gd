@@ -711,6 +711,11 @@ func restore_pose(p: Dictionary) -> void:
 # A way through the land, lit until the page leaves it. Its points lie on the
 # planet's sphere; the line lies on the ground as drawn now, so it is laid
 # again when that ground changes (closer, or taller from afar).
+# The path the open page speaks of.
+func lit() -> PackedVector3Array:
+	return _lit
+
+
 func _light(path: PackedVector3Array) -> void:
 	if main.society_view == null:
 		return

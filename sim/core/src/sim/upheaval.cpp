@@ -4,6 +4,7 @@
 #include <cmath>
 
 #include "societas/grid/hex_grid.h"
+#include "societas/sim/craft.h"
 #include "societas/sim/eon.h"
 #include "societas/sim/play.h"
 #include "societas/sim/peoples.h"
@@ -103,7 +104,7 @@ const Vec3 &GroundMap::where(UpheavalKind kind, int32_t feature) const {
     return kind == UpheavalKind::Eruption ? volcanoes[feature].at : faults[feature].at;
 }
 
-std::shared_ptr<const GroundMap> build_ground_map(const TectonicField &field, const HexGrid &display) {
+std::shared_ptr<const GroundMap> build_ground_map(const TectonicField &field, const HexGrid &display, const Craft *craft) {
     auto g = std::make_shared<GroundMap>();
     if (!field.ready()) return g;
     g->radius_km = field.radius_km;
@@ -138,7 +139,24 @@ std::shared_ptr<const GroundMap> build_ground_map(const TectonicField &field, co
             g->quake[c] = static_cast<float>(quake / ws);
         }
     }
+    // Weathered lava is rich ground, wherever it came from.
+    if (craft && !craft->lava.empty())
+        for (int c = 0; c < n; ++c) g->soil[c] = std::max(g->soil[c], static_cast<float>(craft->lava_soil(static_cast<size_t>(c))));
     g->volcanoes = field.volcanoes;
+    // The mountains the player raised and that still erupt are as restless as the plates' own.
+    if (craft)
+        for (const VolcanoSite &s : craft->volcanoes) {
+            if (s.source != static_cast<int32_t>(VolcanoSource::Player) || !s.active() || s.built < 0.3) continue;
+            Volcano v;
+            v.id = static_cast<int32_t>(g->volcanoes.size());
+            v.at = s.shape.at;
+            v.kind = s.shape.form == VolcanoForm::Cone || s.shape.form == VolcanoForm::Caldera ? VolcanoKind::Arc : VolcanoKind::Hotspot;
+            v.interval_years = v.kind == VolcanoKind::Arc ? 2200.0 : 1500.0;
+            v.great_share = s.shape.form == VolcanoForm::Caldera ? 0.4 : v.kind == VolcanoKind::Arc ? 0.3 : 0.05;
+            v.reach_km = v.kind == VolcanoKind::Arc ? 35.0 : 20.0;
+            v.ash_km = v.kind == VolcanoKind::Arc ? 120.0 : 60.0;
+            g->volcanoes.push_back(v);
+        }
     for (Volcano &v : g->volcanoes) v.cell = display.cell_at(v.at);
     g->faults = field.faults;
     for (Fault &f : g->faults) {

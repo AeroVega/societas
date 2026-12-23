@@ -1,4 +1,4 @@
-# The globe view: the surface, data textures, atmosphere rim and wind arrows.
+# The globe view: the surface, data textures, and atmosphere rim.
 # It only displays snapshots; it never computes simulation values.
 #
 # Two surfaces share the same textures and uniforms. The smooth one (cell
@@ -15,11 +15,12 @@ const KNOWLEDGE := 9  # Capabilities You Can See: where a capability spread, and
 const SOCIETY := 10
 const SOCIETY_VIEWS := ["Population", "Peoples", "Settlements", "Trade", "Food", "Capabilities", "Beliefs", "Speech", "Conflict", "Crops and herds"]
 const MAX_PLATES := 24
+const WINDS := 4
 const CURRENTS := 6
+const MAX_LAVA := 16
 # Close-range surface detail, twenty layers each (surface_detail.gdshaderinc).
 const SURFACE_ALBEDO := preload("res://assets/textures/surface_albedo.png")
 const SURFACE_NORMAL := preload("res://assets/textures/surface_normal.png")
-const ARROW_LEVEL := 4
 const EXAGGERATION := 30.0
 
 var overlay := 0
@@ -52,8 +53,6 @@ var _horizon_sky: MeshInstance3D
 var _horizon_material: ShaderMaterial
 var _horizon_alt_ok := true
 var _air_on := 0.0
-var _arrows: MultiMeshInstance3D
-var _arrow_material: ShaderMaterial
 var _clouds := Node3D.new()
 var _cloud_material: ShaderMaterial
 var _sun: MeshInstance3D
@@ -71,6 +70,15 @@ var _tex_h: ImageTexture      # Part 2: zero-alloc per-hex culture id, secondary
 var _tex_known: ImageTexture  # Part 2: per-hex known-land inward ramp (0 unknown, 64..255 known)
 var _tex_lake: ImageTexture   # Part 2: per-hex lake surface (m), salinity, log10(area_km2), presence
 var _lake_key := 0
+var _tex_marks: ImageTexture        # lava, ejecta and the ground's own colour (_sync_marks)
+var _relief_chart: Texture2DArray   # the small relief, a cube face a layer
+var _marks_planet := -1
+var _marks_key := -1
+var _marks_ms := -100000
+var _chart_key := -1
+var _marks_task := -1
+var _marks_made := {}
+var _marks_from := []             # [SimCore, state] as last seen
 var _tile_cover_tex: ImageTexture  # 384x64 R8 active terrain L6 coverage
 var _tile_cover_bytes := PackedByteArray()
 var _tile_cover_on := false
@@ -181,16 +189,6 @@ func _ready() -> void:
 	_horizon_sky.material_override = _horizon_material
 	_horizon_sky.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	add_child(_horizon_sky)
-
-	_arrow_material = ShaderMaterial.new()
-	_arrow_material.shader = load("res://assets/shaders/wind_arrow.gdshader")
-	_arrows = MultiMeshInstance3D.new()
-	_arrows.name = "WindArrows"
-	_arrows.material_override = _arrow_material
-	_arrows.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-	_arrows.custom_aabb = AABB(Vector3(-1.3, -1.3, -1.3), Vector3(2.6, 2.6, 2.6))
-	_arrows.visible = false
-	add_child(_arrows)
 
 
 # Generates seamless, mipmapped FastNoiseLite textures once at startup for
@@ -307,7 +305,8 @@ func add_surface_material(m: ShaderMaterial) -> void:
 	_extra.append(m)
 	for key in ["overlay", "night_level", "sun_dir", "day_night", "tau_air", "map_light", "flow_time", "season_cos",
 			"current_shimmer", "ocean_level", "radius_m", "exaggeration", "eon_myr", "arrival_per_myr", "region_dir",
-			"region_angle", "region_cut", "region_dim", "region_ring", "lava_sites", "lava_count", "lava_radius",
+			"region_angle", "region_cut", "region_dim", "region_ring", "lava_sites", "lava_count", "lava_reach",
+			"open_world", "data_marks", "marks_on", "relief_chart", "relief_chart_on",
 			"society_on", "culture_tex_on", "known_on", "lake_on", "tile_cover_on", "air_tex_on"]:
 		var v = _smooth_material.get_shader_parameter(key)
 		if v != null:
@@ -387,7 +386,6 @@ func sync_grid(sim: RefCounted, state: Dictionary) -> bool:
 	_apply_region_tiles()
 	if raw_cells:
 		_build_cells()
-	_build_arrows(sim)
 	return true
 
 
@@ -413,38 +411,6 @@ func set_raw_cells(on: bool) -> void:
 	_cells.visible = on
 	_smooth.visible = not on
 	_sync_clouds()
-
-
-func _build_arrows(sim: RefCounted) -> void:
-	var cells: Dictionary = sim.get_arrow_cells(ARROW_LEVEL)
-	var positions: PackedVector3Array = cells.get("positions", PackedVector3Array())
-	var ids: PackedInt32Array = cells.get("cells", PackedInt32Array())
-	var mm := MultiMesh.new()
-	mm.transform_format = MultiMesh.TRANSFORM_3D
-	mm.use_custom_data = true
-	mm.mesh = _arrow_mesh()
-	mm.instance_count = positions.size()
-	for i in positions.size():
-		mm.set_instance_transform(i, Transform3D.IDENTITY)
-		var p := positions[i]
-		mm.set_instance_custom_data(i, Color(float(ids[i]), p.x, p.y, p.z))
-	_arrows.multimesh = mm
-
-
-func _arrow_mesh() -> ArrayMesh:
-	# A flat arrow along +X in the XZ plane: shaft and head.
-	var v := PackedVector3Array([
-		Vector3(-0.5, 0, -0.08), Vector3(0.15, 0, -0.08), Vector3(0.15, 0, 0.08), Vector3(-0.5, 0, 0.08),
-		Vector3(0.15, 0, -0.25), Vector3(0.5, 0, 0.0), Vector3(0.15, 0, 0.25),
-	])
-	var idx := PackedInt32Array([0, 1, 2, 0, 2, 3, 4, 5, 6])
-	var arrays := []
-	arrays.resize(Mesh.ARRAY_MAX)
-	arrays[Mesh.ARRAY_VERTEX] = v
-	arrays[Mesh.ARRAY_INDEX] = idx
-	var mesh := ArrayMesh.new()
-	mesh.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, arrays)
-	return mesh
 
 
 # Uploads the snapshot's data textures and parameters via the zero-allocation C++
@@ -495,7 +461,7 @@ func update_data(sim: RefCounted, state: Dictionary) -> void:
 		_tex_e = ImageTexture.create_from_image(img_e)
 		_tex_f = ImageTexture.create_from_image(img_f)
 		_tex_size = Vector2i(w, h)
-		for m in [_smooth_material, _smooth_solid_material, _cells_material, _arrow_material, _cloud_material] + _extra:
+		for m in [_smooth_material, _smooth_solid_material, _cells_material, _cloud_material] + _extra:
 			m.set_shader_parameter("data_a", _tex_a)
 			m.set_shader_parameter("data_b", _tex_b)
 			m.set_shader_parameter("data_c", _tex_c)
@@ -613,16 +579,104 @@ func update_data(sim: RefCounted, state: Dictionary) -> void:
 	_ocean_level_m = ocean
 	_max_elev_m = float(relief.get("max_height_m", 15000.0))
 	_update_tile_aabbs()
-	for m in [_smooth_material, _smooth_solid_material, _cells_material, _arrow_material] + _extra:
+	for m in [_smooth_material, _smooth_solid_material, _cells_material] + _extra:
 		m.set_shader_parameter("ocean_level", ocean)
 		m.set_shader_parameter("radius_m", radius_m)
 		m.set_shader_parameter("exaggeration", exaggeration_now)
 	_cloud_material.set_shader_parameter("ocean_level", ocean)
 	if film_eon < 0.0:
 		set_eon_shown(state.get("time_years", 0.0) / 1e6)
-	# Lava glows over the heart of a 700 km province.
-	_set_surface("lava_radius", 480000.0 / radius_m)
-	_cloud_material.set_shader_parameter("lava_radius", 480000.0 / radius_m)
+	_sync_marks(sim, state)
+
+
+# What was made of the ground (Reimagine Part One): lava, ejecta and its own
+# colour a cell, and the craters, cones and valleys finer than the cells. The
+# pictures are drawn again, on a worker, when the simulation says they changed.
+func _sync_marks(sim: RefCounted, state: Dictionary) -> void:
+	if state.get("busy", false):
+		return
+	var planet := int(state.get("planet_serial", 0))
+	if planet != _marks_planet:
+		_drop_marks()
+		_marks_planet = planet
+		_marks_key = -1
+		_chart_key = -1
+		sim.forget_relief_chart()
+		_relief_chart = null
+		_set_surface("relief_chart_on", 0.0)
+	_marks_from = [sim, state]
+	if _marks_task >= 0:
+		return  # taken up again when it is done (_finish_marks)
+	var now := Time.get_ticks_msec()
+	# Lava creeps and weathers while time runs: five times a second is enough to follow it.
+	if not state.get("paused", false) and now - _marks_ms < 200:
+		return
+	var key := int(state.get("shaping", {}).get("craft_serial", 0))
+	var terrain := int(state.get("terrain_serial", 0))
+	var marks := key != _marks_key
+	var chart := terrain != _chart_key
+	if not marks and not chart:
+		return
+	_marks_key = key
+	_chart_key = terrain
+	_marks_ms = now
+	var made := {}
+	_marks_made = made
+	_marks_task = WorkerThreadPool.add_task(func():
+		if marks:
+			made["marks"] = sim.marks_image()
+		if chart:
+			made["faces"] = sim.relief_chart(), false, "ground marks")
+
+
+func _finish_marks() -> void:
+	if _marks_task < 0 or not WorkerThreadPool.is_task_completed(_marks_task):
+		return
+	WorkerThreadPool.wait_for_task_completion(_marks_task)
+	_marks_task = -1
+	if _marks_made.has("marks"):
+		var image: Image = _marks_made["marks"]
+		if image != null:
+			if _tex_marks == null or Vector2i(_tex_marks.get_size()) != image.get_size():
+				_tex_marks = ImageTexture.create_from_image(image)
+				_set_surface("data_marks", _tex_marks)
+			else:
+				_tex_marks.update(image)
+		_set_surface("marks_on", 0.0 if image == null else 1.0)
+	var faces: Array = _marks_made.get("faces", [])
+	_marks_made = {}
+	if not faces.is_empty():
+		if _relief_chart != null:
+			for f in faces:
+				_relief_chart.update_layer(f["image"], int(f["face"]))
+		elif faces.size() == 6:
+			var layers: Array[Image] = []
+			for f in faces:
+				layers.append(f["image"])
+			_relief_chart = Texture2DArray.new()
+			_relief_chart.create_from_images(layers)
+			_set_surface("relief_chart", _relief_chart)
+			_set_surface("relief_chart_on", 1.0)
+		else:
+			_marks_from[0].forget_relief_chart()  # a new array needs all six
+			_chart_key = -1
+	_sync_marks(_marks_from[0], _marks_from[1])  # it may have changed again meanwhile
+
+
+# Waits for the pictures being drawn and drops them.
+func _drop_marks() -> void:
+	if _marks_task >= 0:
+		WorkerThreadPool.wait_for_task_completion(_marks_task)
+		_marks_task = -1
+	_marks_made = {}
+
+
+func marks_ready() -> bool:
+	return _marks_task < 0
+
+
+func _exit_tree() -> void:
+	_drop_marks()
 
 
 # A map view's name, the planet's layers and the society views alike.
@@ -647,7 +701,6 @@ func set_overlay(index: int) -> void:
 	_set_surface("overlay", overlay)
 	# Linear light: 0.03 shows as about a fifth of the day side once on screen.
 	_set_surface("night_level", 0.03 if overlay == 0 else 0.3)
-	_arrows.visible = overlay == 4
 	if _horizon_sky:
 		_horizon_sky.visible = overlay == 0 and _horizon_alt_ok and _air_on < 0.999
 	_sync_clouds()
@@ -807,17 +860,28 @@ func set_sky(sky: Dictionary) -> void:
 	_sun_material.set_shader_parameter("brightness", clampf(0.35 + 0.65 * light.y, 0.3, 1.0))
 
 
-# Erupting provinces for the lava glow: each as {direction, shown}.
+# Where lava glows: each as {direction, shown, reach_km}.
 func set_lava(sites: Array) -> void:
 	var packed := PackedVector4Array()
-	packed.resize(8)
-	var n := mini(sites.size(), 8)
+	packed.resize(MAX_LAVA)
+	var reach := PackedFloat32Array()
+	reach.resize(MAX_LAVA)
+	reach.fill(0.04)
+	var n := mini(sites.size(), MAX_LAVA)
 	for i in n:
 		var d: Vector3 = sites[i]["direction"]
 		packed[i] = Vector4(d.x, d.y, d.z, float(sites[i]["shown"]))
-	for m in [_smooth_material, _smooth_solid_material, _cells_material, _cloud_material]:
+		reach[i] = maxf(float(sites[i]["reach_km"]) * 1000.0 / _radius_m, 1e-4)
+	for m in [_smooth_material, _smooth_solid_material, _cells_material, _cloud_material] + _extra:
 		m.set_shader_parameter("lava_sites", packed)
+		m.set_shader_parameter("lava_reach", reach)
 		m.set_shader_parameter("lava_count", n)
+
+
+# The planet's rock molten by a giant impact: where it struck, and how much (0 to 1).
+func set_molten(direction: Vector3, amount: float) -> void:
+	_set_surface("molten_dir", direction)
+	_set_surface("molten", amount)
 
 
 # A comet's shock ring: where, how far out (radians) and how bright; 0 hides it.
@@ -1093,7 +1157,7 @@ func _update_tile_aabbs() -> void:
 # The relief's vertical exaggeration: 30 times from orbit, less close up.
 func set_exaggeration(x: float) -> void:
 	exaggeration_now = x
-	for m in [_smooth_material, _smooth_solid_material, _cells_material, _arrow_material] + _extra:
+	for m in [_smooth_material, _smooth_solid_material, _cells_material] + _extra:
 		m.set_shader_parameter("exaggeration", x)
 	_update_tile_aabbs()
 
@@ -1172,6 +1236,7 @@ func set_life_marker(direction: Vector3, radius_km: float, planet_radius_km: flo
 
 
 func _process(_delta: float) -> void:
+	_finish_marks()
 	var left := _ripple_until - Time.get_ticks_msec()
 	_set_surface("ripple", clampf(left / 1500.0, 0.0, 1.0) if left > 0 else 0.0)
 	if _life_marker_on:
