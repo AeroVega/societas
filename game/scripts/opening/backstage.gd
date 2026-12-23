@@ -13,6 +13,11 @@ const FILES := ["res://scenes/main.tscn", "res://scripts/ui/hud.gd", "res://scri
 const SHADERS := ["globe", "globe_solid", "globe_cells", "globe_true", "globe_true_solid", "clouds", "atmosphere", "horizon_sky", "sun", "wind_arrow", "moon",
 	"land_contact", "air", "scenery", "foliage", "settlement_cluster", "far_mark", "trade_route", "cartographic_territory",
 	"cartographic_border", "road", "farmland", "far_road", "map_glyph", "plume", "streak", "waterfall", "fall_mist", "fall_churn", "birds", "motes", "minimap", "hardship_minimap"]
+# What the film brings on after the menu, or shows in a new way: drawn once beforehand, out of sight. The graphics driver
+# builds what it needs for a thing when it is first drawn, and the first time on a machine that
+# stopped the film for up to two seconds under an impact. "ground" is a mesh laid out as the globe's.
+const DRAWN := [["chip", "opening/rock_field"], ["chip", "opening/rock"], ["quad", "opening/sparks"], ["chip", "opening/rock_fragments"], ["quad", "opening/blast"], ["ball", "opening/molten_body"],
+	["ground", "globe_true_solid"], ["ground", "opening/molten_globe"], ["ground", "clouds"], ["ball", "atmosphere"]]
 const LAND := ["region_true", "region_true_interior", "region_true_close", "region_true_near"]
 const LAND_PLAIN := ["region_plain", "region_plain_interior"]
 
@@ -21,10 +26,13 @@ static var _kept := []          # what has been loaded, for the rest of the run
 static var _todo := []
 static var _begun := false
 static var _models := false
+static var _undrawn := []      # [mesh, shader, with the main scene's screen effects]
+
+var _booth: SubViewport        # where they are drawn
 
 
 static func done() -> bool:
-	return _begun and _todo.is_empty() and _models
+	return _begun and _todo.is_empty() and _undrawn.is_empty() and _models
 
 
 func _ready() -> void:
@@ -37,6 +45,9 @@ func _ready() -> void:
 		var path := "res://assets/shaders/%s.gdshader" % file
 		if ResourceLoader.exists(path):
 			_todo.append(_compile.bind(path))
+	for it in DRAWN:
+		for effects in [false, true]:
+			_undrawn.append([it[0], it[1], effects])
 
 
 func _process(_delta: float) -> void:
@@ -44,8 +55,12 @@ func _process(_delta: float) -> void:
 		return
 	if not _todo.is_empty():
 		(_todo.pop_front() as Callable).call()
+	elif not _undrawn.is_empty():
+		_draw(_undrawn.pop_front())
 	elif SceneryAssets.load_next():
 		_models = true
+		if _booth != null:
+			_booth.queue_free()
 		set_process(false)
 
 
@@ -58,3 +73,46 @@ static func _compile(path: String) -> void:
 	var m := ShaderMaterial.new()
 	m.shader = load(path)
 	_kept.append(m)
+
+
+func _draw(it: Array) -> void:
+	if _booth == null:
+		_booth = SubViewport.new()
+		_booth.size = Vector2i(64, 64)
+		_booth.own_world_3d = true
+		_booth.render_target_update_mode = SubViewport.UPDATE_ALWAYS
+		var lens := Camera3D.new()
+		lens.environment = Environment.new()
+		lens.position.z = 4.0
+		_booth.add_child(lens)
+		_booth.add_child(MeshInstance3D.new())
+		add_child(_booth)
+	var env: Environment = (_booth.get_child(0) as Camera3D).environment
+	GraphicsQuality.apply(_booth, env)
+	if not it[2]:
+		env.ssao_enabled = false
+		env.ssil_enabled = false
+	var m := ShaderMaterial.new()
+	m.shader = load("res://assets/shaders/%s.gdshader" % it[1])
+	_kept.append(m)
+	var shown := _booth.get_child(1) as MeshInstance3D
+	shown.custom_aabb = AABB(-Vector3.ONE, Vector3.ONE * 2.0)
+	shown.mesh = _mesh(it[0])
+	shown.material_override = m
+
+
+static func _mesh(kind: String) -> Mesh:
+	match kind:
+		"quad": return QuadMesh.new()
+		"ball": return SphereMesh.new()
+		"chip": return Game.stage.rock_mesh("Chip", 2) if Game.stage != null else QuadMesh.new()
+	var arrays := []
+	arrays.resize(Mesh.ARRAY_MAX)
+	arrays[Mesh.ARRAY_VERTEX] = PackedVector3Array([Vector3.ZERO, Vector3.RIGHT, Vector3.UP])
+	arrays[Mesh.ARRAY_NORMAL] = PackedVector3Array([Vector3.BACK, Vector3.BACK, Vector3.BACK])
+	arrays[Mesh.ARRAY_TANGENT] = PackedFloat32Array([1, 0, 0, 1, 1, 0, 0, 1, 1, 0, 0, 1])
+	arrays[Mesh.ARRAY_CUSTOM0] = PackedFloat32Array([0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0])
+	arrays[Mesh.ARRAY_INDEX] = PackedInt32Array([0, 1, 2])
+	var ground := ArrayMesh.new()
+	ground.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, arrays, [], {}, Mesh.ARRAY_CUSTOM_RGBA_FLOAT << Mesh.ARRAY_FORMAT_CUSTOM0_SHIFT)
+	return ground

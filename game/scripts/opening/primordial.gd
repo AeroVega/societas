@@ -128,6 +128,8 @@ static func dismiss() -> void:
 
 func _ready() -> void:
 	var level: int = clampi(int(Game.settings.graphics), 0, 2)
+	# As the main scene draws: a change of antialiasing builds every pipeline on screen anew.
+	GraphicsQuality.apply(get_viewport())
 	pace = 0.0 if UiMotion.reduced() else 1.0
 	_load_meshes()
 	_make_camera()

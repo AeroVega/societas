@@ -195,6 +195,10 @@ func _run() -> void:
 
 	await _title()
 	print("  film watched in %.1f s at five times the speed, skipped in %.1f s, reduced in %.1f s" % [watched.seconds, others.skip.seconds, others.reduced.seconds])
+	var folder: String = ProjectSettings.globalize_path(game.save_dir)
+	for file in DirAccess.get_files_at(folder):
+		DirAccess.remove_absolute(folder.path_join(file))
+	DirAccess.remove_absolute(folder.trim_suffix("/"))
 	print("PASS" if failures == 0 else "FAILED: %d" % failures)
 	await process_frame
 	quit(0 if failures == 0 else 1)

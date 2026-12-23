@@ -207,6 +207,10 @@ func _aim() -> void:
 	stage.orient(Primordial.planet_axes(sun, float(main.state.get("params", {}).get("axial_tilt_deg", 0.0))))
 	main.rig.set_view(atan2(sun.x, sun.z) - VIEW_FROM_SUN, VIEW_LAT, 1.0 + VIEW_DIST)
 	_ends = stage.transform.affine_inverse() * (main.rig.view_transform() as Transform3D)
+	# On the globe while it is still hidden, so that the renderer prepares the two together now
+	# and not under the flash.
+	_globe_lava = stage.material("molten_globe")
+	main.globe.cover(_globe_lava)
 
 
 func _take_over() -> void:
@@ -214,8 +218,6 @@ func _take_over() -> void:
 		return
 	_taken = true
 	stage.body.visible = false
-	_globe_lava = stage.material("molten_globe")
-	main.globe.cover(_globe_lava)
 	main.world_root.visible = true
 	# The main scene's own light and shade on its globe, under the film's bloom.
 	var env: Environment = main.world_env.environment.duplicate()
@@ -232,7 +234,7 @@ func _finish() -> void:
 	playing = false
 	_say("end")
 	if main != null and is_instance_valid(main):
-		if _taken:
+		if _aimed:
 			main.globe.uncover()
 		main.globe.set_sky_shown(1.0)
 		main.opened(stage.axes_now())
