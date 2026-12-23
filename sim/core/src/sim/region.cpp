@@ -582,14 +582,19 @@ DrawnLand::Shores DrawnLand::shores(const Vec3 &d, const int ids[3], const doubl
         if (out.lake_near) out.lake = lake_shore(*water_, noise_, d, near, nw);
     }
     // A river that carries more than the sea takes away builds its banks out into it.
-    if (water.silt_km > 0.0) {
+    if (water.built_km > -1e6) {
         const Vec3 p = d * (radius_km_ / region::kDetailWavelengthKm);
-        const double silt = water.silt_km * (1.0 + 0.55 * noise_.fbm(p * 38.0 + Vec3{4.0, 4.0, 1.0}, 3));
-        // (what thins out to nothing at its end leaves the channel itself open)
-        const double out_km = water.silt_km - silt - water.built_km + 4.0 * (1.0 - smooth01(silt / 0.08));
+        // (how wide it is here: as the arm at hand has it, which passes evenly from one arm's land to the next's)
+        const double bank_km = std::max(water.bank_km, 0.0);
+        const double wide_km = std::max(0.0, water.built_km + bank_km);
+        const double silt = wide_km * (1.0 + 0.55 * noise_.fbm(p * 38.0 + Vec3{4.0, 4.0, 1.0}, 3));
+        // (what thins out to nothing at its end leaves the channel itself open, through the bar of sand off its mouth)
+        // and it ends before the farthest a river is looked for (RiverMaskMirror::kReachKm)
+        const double out_km = wide_km - silt - water.built_km + 0.3 * (1.0 - smooth01(silt / 0.08)) * (1.0 - smooth01(bank_km / (0.04 + 0.6 * water.half_km))) + 9.0 * smooth01((bank_km - 3.4) / 2.2);
         if (out.coast.mixed || out.coast.shore_km > 0.0) out.coast.shore_km = std::min(out.coast.shore_km, out_km);
         if (out.lake.shore_km > lakes::kNoShoreKm) out.lake.shore_km = std::min(out.lake.shore_km, out_km);
-        out.marsh = smooth01(silt / 0.25) * smooth01((0.6 * silt + 0.5 + water.built_km) / (silt + 0.5));
+        out.silt_km = silt;
+        out.marsh = smooth01((0.6 * silt + 0.5 + water.built_km) / (silt + 0.5));
     }
     // Where both are in reach the sea comes first.
     if (out.lake.shore_km > 0.0 && out.coast.shore_km > -out.coast.inland_km)
@@ -610,7 +615,7 @@ DrawnLand::Ground DrawnLand::at(const Vec3 &d, const int ids[3], const double w[
     const Shores shores = this->shores(d, ids, w, water);
     CoastShore shore = shores.coast;
     const LakeShore &lake = shores.lake;
-    const double marsh = shores.marsh, rise = shores.rise_m;
+    const double rise = shores.rise_m;
     const bool lake_near = shores.lake_near;
     const Vec3 p = d * (radius_km_ / region::kDetailWavelengthKm);
     Ground out;
@@ -659,7 +664,16 @@ DrawnLand::Ground DrawnLand::at(const Vec3 &d, const int ids[3], const double w[
         const double least = 0.05 + bank * (0.55 + std::min(4.0, 0.03 * (smooth - sea_m_)));
         h = soft_max(h, least, 0.2 + 4.8 * bank);
         const double water_m = lake.shore_km > lakes::kNoShoreKm ? std::max(0.0, lake.level_m - sea_m_) : 0.0;
-        if (marsh > 0.0) h += (std::min(h, water_m + 1.5 + 0.4 * noise_.fbm(p * 60.0, 2) + 0.4 * smooth01(water.bank_km / 0.1)) - h) * marsh;
+        double marsh = 0.0;
+        if (shores.marsh > 0.0) {
+            // The silt lies a little above the water that laid it down, all the way up to the head of the delta,
+            // and laps gently onto higher country.
+            const double stands = std::max(0.0, water.bed_m - sea_m_);
+            const double level = std::max(water_m, stands - std::min(0.23 * stands, 12.0)) + 1.5 + 0.4 * noise_.fbm(p * 60.0, 2) + 0.4 * smooth01(water.bank_km / 0.1);
+            const double over = std::max(0.0, h - level);
+            marsh = shores.marsh * smooth01(shores.silt_km / (0.25 + 0.022 * over));
+            h -= over * marsh;
+        }
         if (off < shore.inland_km) {
             const double cliff = cliff_height_m(shore, noise_, radius_km_, d) * (1.0 - marsh);
             h = coast_profile_m(shore, cliff, h, water.bank_km, noise_, radius_km_, d);

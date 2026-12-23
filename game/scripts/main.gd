@@ -16,6 +16,7 @@ var _view_sent_ms := -100000
 var sun_light: DirectionalLight3D
 var _land_contact: MeshInstance3D
 var sky_life: SkyLife            # birds by day, fireflies after dark
+var falls_view: FallsView        # the water, foam and mist of the waterfalls close by
 var air: AirView                  # the sky, clouds, haze and weather close to the land
 var world_env: WorldEnvironment
 var ui: Control
@@ -237,6 +238,9 @@ func _ready() -> void:
 	sky_life = SkyLife.new()
 	sky_life.setup(self)
 	world_root.add_child(sky_life)
+	falls_view = FallsView.new()
+	falls_view.setup(self)
+	world_root.add_child(falls_view)
 	event_view = load("res://scripts/event_view.gd").new()
 	event_view.name = "EventView"
 	world_root.add_child(event_view)
@@ -1993,6 +1997,8 @@ func _sync_lighting_and_globals(sun: Vector3, day_night: float) -> void:
 		air.update(sun, day_night, altitude)
 		if sky_life:
 			sky_life.update(sun)
+		if falls_view:
+			falls_view.update(sun)
 
 	# The painted look lights the land for a low camera only: a continent seen from high up takes the orbit's light.
 	var near_land := (1.0 - smoothstep(0.02, 0.16, altitude)) if (globe.overlay == 0 and day_night > 0.5) else 0.0

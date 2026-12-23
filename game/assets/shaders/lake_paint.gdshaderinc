@@ -15,7 +15,7 @@ struct LakeLook {
 // `edge` as lake_edge_value packs it: km from the waterline, above 0 in the water, and below -14 the
 // share of dry pan. `lake` is (level m, salinity, log10 km2, presence).
 void paint_lake(vec3 up, vec3 view_ws, vec2 gm, vec2 dx, vec2 dy, vec3 east, vec3 north, float edge, float depth_m,
-		vec4 lake, float km, float ice, float rain, float warm, vec2 wind, vec4 air, float on, inout LakeLook o) {
+		vec4 lake, float km, float ice, float rain, float warm, vec2 wind, vec4 air, float silt, float on, inout LakeLook o) {
 	o.water = 0.0;
 	float px = max(length(dx), length(dy));
 	float lod_base = log2(max(px, 1e-4) * 256.0);
@@ -96,6 +96,9 @@ void paint_lake(vec3 up, vec3 view_ws, vec2 gm, vec2 dx, vec2 dy, vec3 east, vec
 	vec3 body = mix(deep, shelf, 0.85 * shallow);
 	body = mix(body, mix(vec3(0.140, 0.120, 0.080), vec3(0.330, 0.320, 0.290), salty), 0.80 * exp(-max(m, 0.0) / mix(7.0, 20.0, salty)));  // the bed through the first water
 	body *= mix(0.86, 1.12, n2k.r);
+	// What a river brings in hangs in the water off its mouth.
+	float muddy = 0.8 * smoothstep(0.02, 0.95, silt * 1.05 + 0.5 * silt * (n512.b + n128.b - 1.0));
+	body = mix(body, mix(vec3(0.026, 0.062, 0.052), vec3(0.088, 0.076, 0.044), muddy), 0.75 * muddy);
 
 	// Wind: cat's-paws and long slicks, and waves that die away as they shrink past a pixel.
 	float blow = clamp(length(wind) / 11.0, 0.12, 1.0);

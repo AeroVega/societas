@@ -30,6 +30,7 @@ double sinuosity(const std::vector<Point> &course);
 struct Arm {
     std::vector<Point> points;
     std::vector<double> silt_km;  // at each point: how much land it has built beyond its bank
+    std::vector<double> out;      // and how far out across the delta it is: 0 where it parts, 1 at the front
     double half_in = 0.0, half_out = 0.0;
 };
 // The arms of a delta: from `apex`, the way `forward` (a unit vector), to `reach_km` beyond it. The

@@ -113,6 +113,10 @@ var sun_dir_shown := Vector3.RIGHT
 var day_night_shown := 1.0
 
 
+func terrain_noise() -> Texture2D:
+	return _terrain_noise_tex
+
+
 func _ready() -> void:
 	_build_procedural_noise_textures()
 	_sh_smooth_true = load("res://assets/shaders/globe_true.gdshader")

@@ -131,7 +131,7 @@ struct ChannelSample {
     double half_km = 0;
     double bed_m = 0;         // the bed's height; above a waterfall near by, as if it were not there yet
     double silt_km = 0;       // where the river has built land into the water: how wide beside its bank,
-    double built_km = -1e9;   // and how far inside the edge of that land this is
+    double built_km = -1e9;   // and how far inside the edge of that land this is, below 0 outside it (-1e9: none near)
     double plume = 0;         // how much of a river's silt hangs in the water here, 0 to 1
     double fall_m = 0;        // a waterfall near by: its drop, and how far below its lip this is (km)
     double fall_km = 0;
@@ -164,6 +164,7 @@ private:
         CoastShore coast;
         LakeShore lake;
         double marsh = 0.0;
+        double silt_km = 0.0;  // how wide the built land is here
         bool sea_near = false, land_near = false, lake_near = false;
         double rise_m = 0.0;  // how much the land's height changes from cell to cell
     };

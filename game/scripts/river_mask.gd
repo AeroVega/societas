@@ -252,7 +252,7 @@ static func _pack_gpu_data(segs: PackedFloat32Array, styles: PackedVector3Array,
 	grid.resize(size.x * size.y * 4)
 	var data := PackedFloat32Array()
 	for i in seg_count:
-		data.append_array([styles[i].x, styles[i].y, styles[i].z, -1.0])  # (no waterfall)
+		data.append_array([0.0, styles[i].y, styles[i].z, -1.0])  # (no mouth, no waterfall)
 	for cell: Vector2i in cells:
 		var local := cell - low
 		var at := (local.y * size.x + local.x) * 4

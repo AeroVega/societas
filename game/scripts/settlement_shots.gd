@@ -14,7 +14,8 @@
 # The views file is {"shots": [{"name": n, "group": id or "dir": [x, y, z], "km": camera distance,
 # "heading": deg, "tilt": deg above the horizon, "sun": [bearing deg, height deg], "map": true}]}.
 # "at": "landing" looks at where the first street meets the water; "at": "port" at its harbour, with the heading
-# counted from the way its pier runs. "map" keeps the settlement symbols and the
+# counted from the way its pier runs. "at": "fall" looks at the foot of the nearest waterfall, or with "sea": true
+# of the nearest stream that leaps into the sea, with the heading counted from facing it. "map" keeps the settlement symbols and the
 # routes, for the regional views. A view may name its "save" (a file
 # name without its ending): a run takes only its own save's views. Run it with tools/settlement-shots.ps1.
 extends RefCounted
@@ -144,6 +145,15 @@ func _shots(views_path: String, save_name: String, only: String) -> int:
 			var f := RegionView.frame_at(at)
 			var out: Vector3 = (port["pier_tip"] as Vector3) - (port["quay_pos"] as Vector3)
 			heading += atan2(out.dot(f[2]), out.dot(f[1]))
+		elif v.get("at", "") == "fall":
+			var falls: Array = main.sim.waterfalls_near(at, 3000.0).filter(func(w: Dictionary) -> bool: return w["to_sea"] == v.get("sea", false))
+			if falls.is_empty():
+				printerr("settlement shots: no waterfall for ", v["name"])
+				continue
+			at = falls[0]["foot"]
+			var f := RegionView.frame_at(at)
+			heading += atan2(-(falls[0]["way"] as Vector3).dot(f[2]), -(falls[0]["way"] as Vector3).dot(f[1]))
+			main.sun_hold = _sun_of(at, v.get("sun", SUN))
 		main.rig.frame(at, float(v["km"]) / _planet_km(), heading, deg_to_rad(float(v["tilt"])))
 		await _settle(at)
 		_hide_marks(bool(v.get("map", false)))

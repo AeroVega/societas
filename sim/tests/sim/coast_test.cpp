@@ -151,3 +151,39 @@ TEST_CASE("a delta's arms leave the river, spread toward the sea and open at the
         }
     }
 }
+
+TEST_CASE("the silt at the head of a delta lies along its river, with no cliff round it") {
+    // A river 60 m up as it comes to the land it has built: that land once lay at the sea's own height all the
+    // way to its head, and its round edge cut a cliff across the river.
+    const World w(60.0f);
+    int inland = -1;
+    for (int c = 0; c < w.grid->cell_count() && inland < 0; ++c) {
+        bool dry = w.elevation[c] > 0.0f;
+        for (int j = w.grid->neighbor_begin(c); j < w.grid->neighbor_end(c); ++j) dry = dry && w.elevation[w.grid->neighbor(j)] > 0.0f;
+        if (dry) inland = c;
+    }
+    REQUIRE(inland >= 0);
+    const Vec3 up = w.grid->center(inland);
+    const Vec3 east = normalize(cross(std::abs(up.y) < 0.9 ? Vec3{0, 1, 0} : Vec3{1, 0, 0}, up)), north = cross(up, east);
+    const double half = 0.3;
+    const DrawnLand land(*w.grid, w.elevation, 11, kR, 0.0, [&](const Vec3 &d) {
+        const double x = dot(d, east) * kR, y = dot(d, north) * kR;
+        ChannelSample out;
+        out.half_km = half;
+        out.bank_km = std::abs(y) - half;
+        out.bed_m = 55.0 - 1.5 * x;
+        out.silt_km = 2.3 * std::clamp(1.0 + x / 1.5, 0.0, 1.0);
+        out.built_km = out.silt_km - out.bank_km;
+        return out;
+    });
+    for (const double y : {0.0, 0.5, 1.2}) {
+        INFO(y << " km from the middle of the river");
+        double before = 0.0;
+        for (double x = -4.0; x <= 4.0; x += 0.02) {
+            const double here = land.standing_m(normalize(up + (east * x + north * y) * (1.0 / kR)));
+            CHECK(here > 0.6 * (55.0 - 1.5 * x));
+            if (x > -4.0) CHECK(std::abs(here - before) < 2.5);
+            before = here;
+        }
+    }
+}

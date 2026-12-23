@@ -352,6 +352,7 @@ void SimCore::_bind_methods() {
     ClassDB::bind_method(D_METHOD("build_river_geometry", "serial", "planet_km", "cam_target", "window_km"),
                          &SimCore::build_river_geometry);
     ClassDB::bind_method(D_METHOD("survey_rivers"), &SimCore::survey_rivers);
+    ClassDB::bind_method(D_METHOD("waterfalls_near", "dir", "within_km"), &SimCore::waterfalls_near);
     ClassDB::bind_method(D_METHOD("prepare_river_gpu_window", "cam_target", "planet_km", "window_km"),
                          &SimCore::prepare_river_gpu_window);
     ClassDB::bind_method(D_METHOD("project_river_courses", "geo_serial", "passage_serial", "known_center",

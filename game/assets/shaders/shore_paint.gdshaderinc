@@ -33,7 +33,10 @@ void paint_sea(vec3 up, vec3 view_ws, vec2 gm, vec2 dx, vec2 dy, vec3 east, vec3
 	float tropic = smoothstep(15.0, 23.0, warm);
 	float cold = 1.0 - smoothstep(-1.0, 9.0, warm);
 	float bottom_slope = length(vec2(dFdx(depth_m), dFdy(depth_m))) / max(px, 0.01);
-	float cliffy = smoothstep(0.035, 0.09, bottom_slope) * (1.0 - smoothstep(9.0, 14.0, depth_m));
+	// (the slope is one number to each triangle of the ground: the noise breaks up their edges, and only a slope
+	// that comes up to the land a few metres away is a cliff's foot, not the far side of a sandbar)
+	float cliffy = smoothstep(0.035, 0.12, bottom_slope * (0.55 + 0.6 * n32.g + 0.3 * n8.r)) * (1.0 - smoothstep(12.0, 34.0, depth_m / max(bottom_slope, 0.001)))
+		* (1.0 - smoothstep(9.0, 14.0, depth_m)) * (1.0 - smoothstep(0.05, 0.30, silt));
 
 	// The bed: rippled sand, dark meadows of weed or coral heads on it, boulders under a cliff.
 	vec3 sand = mix(vec3(0.300, 0.240, 0.160), vec3(0.480, 0.420, 0.310), 0.5 * n128.r + 0.5 * n32.g);

@@ -348,6 +348,21 @@ struct CachedRiverSphere {
     std::vector<godot::Vector3> seg_style;
     std::vector<int32_t> seg_reach;
     std::vector<float> fall_km;  // per reach: where along it its waterfall is, below 0 for none
+    // The segments near a mouth, in their own order: how far the river's water has become that of the sea
+    // or lake it runs into (0 to 1), and past the mouth how far it has spread and died away (0 to 1).
+    struct Meeting {
+        int32_t segment = 0;
+        bool lake = false;
+        godot::Vector2 meet, beyond;  // at each end
+        godot::Vector2 spread;        // and how many times wider than its bed it is drawn
+    };
+    std::vector<Meeting> meetings;
+    struct Fall {
+        godot::Vector3 at, way;  // about where the river goes over, and the way it goes there
+        float half_km = 0.0f;
+        bool to_sea = false;     // a stream that leaps off a sea cliff
+    };
+    std::vector<Fall> falls;
 };
 
 struct RiverCoursesCache {

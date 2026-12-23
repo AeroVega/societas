@@ -185,7 +185,8 @@ double sinuosity(const std::vector<Point> &course) {
 std::vector<Arm> delta(const Point &apex, const Point &forward, double reach_km, double half_km, uint32_t seed) {
     // A river that builds its bed up over the land beside it breaks through its bank and goes on in two,
     // again and again. Each arm keeps to its own part of the fan and splits half way through what is left.
-    const int tips = std::clamp(static_cast<int>(3.0 + half_km * 13.0 + hashed(seed, 1)), 3, 7);
+    // (a small one mostly keeps to a single channel between the banks it pushes out)
+    const int tips = std::clamp(static_cast<int>(1.2 + half_km * 32.0 + 1.5 * hashed(seed, 1)), 1, 7);
     const double fan = 0.66 + 0.24 * hashed(seed, 2);  // to each side
     const Point side = left_of(forward);
     auto way = [&](double angle) { return forward * std::cos(angle) + side * std::sin(angle); };
@@ -240,12 +241,14 @@ std::vector<Arm> delta(const Point &apex, const Point &forward, double reach_km,
         // The land each arm has laid down beside it: it meets its neighbour's as far as the front of the
         // delta, and runs out past that as a pair of low banks.
         for (const double r : out) {
-            const double gap = 2.1 * r * fan / tips + 0.20;
+            arm.out.push_back(std::min(r / reach_km, 1.0));
+            const double gap = std::min(2.1 * r * fan / std::max(tips, 2) + 0.20, 2.3);
             arm.silt_km.push_back(gap + (0.10 + bud.half * 0.5 - gap) * smooth01((r / bud.r - 0.70) / 0.30));
         }
         // Its mouth is open: the channel goes on a little way into the water without its banks.
-        arm.points.push_back(arm.points.back() + bud.going * 0.7);
+        arm.points.push_back(arm.points.back() + bud.going * std::min(0.7, 0.3 * reach_km));
         arm.silt_km.push_back(0.0);
+        arm.out.push_back(1.0);
         arms.push_back(std::move(arm));
     }
     return arms;
