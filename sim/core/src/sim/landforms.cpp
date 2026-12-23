@@ -174,7 +174,8 @@ ReliefEdit sculpt(const HexGrid &grid, double radius, std::vector<float> &elevat
         case SculptMode::Lower: {
             // The land answers unevenly, in a pattern fixed in space: strokes build uplands and lowlands
             // rather than a slab, and the edge of a large one is a coast rather than the brush's outline.
-            // Near gravity's limit each stroke lifts less, so peaks stay peaks.
+            // Toward gravity's limit each stroke moves less, and how near it a place can come varies, so
+            // however long the hand works there are peaks and passes, never a table.
             static const GradientNoise noise(0x5EA1A4Dull);
             const bool up = dab.mode == SculptMode::Raise;
             const double freq = radius / std::max(0.75 * r, 6.0);
@@ -185,9 +186,10 @@ ReliefEdit sculpt(const HexGrid &grid, double radius, std::vector<float> &elevat
                 const double shore = noise.fbm(d * freq, octaves), lie = noise.fbm(d * freq + Vec3{5.3, 2.9, 8.1}, octaves);
                 // Pushed in and out by up to a third of the way, and always done at the brush's reach.
                 const double w = brush_weight(std::max(t * (1.0 + 0.55 * shore), 1.0 - 5.0 * (1.0 - t)), dab.hardness);
-                const double left = up ? limits.max_height_m - ground : ground + limits.max_depth_m;
-                const double room = smooth(left / (0.5 * (up ? limits.max_height_m : limits.max_depth_m)));
-                const double by = dab.strength * w * (1.0 + 0.45 * std::clamp(1.5 * lie, -1.0, 1.0)) * room;
+                const double lay = std::clamp(1.5 * lie, -1.0, 1.0);
+                const double most = up ? limits.max_height_m : limits.max_depth_m;
+                const double room = smooth((most * (0.82 + 0.18 * lay) - (up ? ground : -ground)) / (0.5 * most));
+                const double by = dab.strength * w * (1.0 + 0.45 * lay) * room;
                 return ReliefChange{up ? by : -by, 0.0, 0.0};
             };
             break;

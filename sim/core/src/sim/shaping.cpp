@@ -382,7 +382,7 @@ void Simulation::shape(const Command &c) {
             break;
         }
         case CommandType::Influence: {
-            UndoStep step = lists(c.act < 0 ? "lifting the influence" : "the climate influence");
+            UndoStep step = lists(c.act < 0 ? "lifting the influence" : "the influence");
             if (c.act < 0) {
                 const size_t before = craft_.influences.size();
                 craft_.influences.erase(std::remove_if(craft_.influences.begin(), craft_.influences.end(), [&](const Influence &i) {
@@ -408,7 +408,7 @@ void Simulation::shape(const Command &c) {
             break;
         }
         case CommandType::GroundColour: {
-            UndoStep step = lists("the colour of the ground");
+            UndoStep step = lists("the new ground");
             if (craft_.pale.empty()) craft_.pale.assign(elevation_.size(), 0);
             const BrushFootprint fp = brush_footprint(*grid_, params_.radius_km, c.brush.center, c.brush.radius_km);
             const double to = c.act == 0 ? 100.0 : c.act == 1 ? -60.0 : 0.0;

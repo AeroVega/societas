@@ -262,7 +262,7 @@ TEST_CASE("shaping: a climate influence is felt, fades and leaves nothing behind
     make(plain);
     const Vec3 at = inland(sim);
     sim.apply(order(CommandType::Influence, 1, at, 1500.0, 1.0, 1000.0));  // cooler, fading over a thousand years
-    CHECK(sim.undo_label().text == "the climate influence");
+    CHECK(sim.undo_label().text == "the influence");
     run(sim, 20.0, kSpeed1YearPerSecond);
     run(plain, 20.0, kSpeed1YearPerSecond);
     const double cooler = temperature(plain, at) - temperature(sim, at);

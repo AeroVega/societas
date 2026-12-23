@@ -21,7 +21,7 @@
 #   {"note": "text", "read": [lat, lon]}     prints what the simulation says there
 #   {"map": true}                             prints the land as text (4 by 5 degrees a letter), to aim the steps by
 #   {"probe": [x, y]}                         what lies under a point of the view (0 to 1 across and down)
-#   {"commit": true}
+#   {"commit": true}                          the age of life begins, its film skipped, the first people met
 extends RefCounted
 
 var main: Node
@@ -198,6 +198,16 @@ func _do(s: Dictionary) -> bool:
 		main.sim.commit()
 		if not await _until(func(): return main.state.get("locked", false), 60.0):
 			return false
+		await _until(func(): return main.film.playing, 10.0)
+		main.film.skip()
+		main.film._meet_button.pressed.emit()
+		await _until(func(): return main.name_dialog.is_open, 5.0)
+		main.name_dialog._edit.text = "Tourfolk"
+		main.name_dialog._confirm()
+		await main.get_tree().create_timer(0.4).timeout
+		main.name_dialog._pick_mode(NameDialog.SANDBOX)
+		main.name_dialog._confirm()
+		await _until(func(): return int(main.state["society"].get("mode", 0)) == NameDialog.SANDBOX, 5.0)
 	if s.has("overlay"):
 		main.set_overlay(int(s["overlay"]))
 	if s.has("clean"):
@@ -348,4 +358,6 @@ func _note(s: Dictionary) -> void:
 		var w: Dictionary = main.sim.water_at(at)
 		w.erase("way")
 		line += " water " + JSON.stringify(w)
+		if main.locked():
+			line += " | people at %s | ground %s" % [main.state["species"]["direction"], JSON.stringify(main.sim.ground_at(at))]
 	print(line)

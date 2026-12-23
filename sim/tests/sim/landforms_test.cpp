@@ -380,5 +380,5 @@ TEST_CASE("sculpting: raised land has a coast of its own, and piles into peaks r
         }
     MESSAGE("the heart of it stands from " << low << " to " << high << " m, the limit " << land.limits.max_height_m);
     CHECK(high < land.limits.max_height_m);
-    CHECK(high - low > 30.0);
+    CHECK(high - low > 500.0);
 }

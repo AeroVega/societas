@@ -150,7 +150,14 @@ Ref<Image> SimCore::basin_map() const {
     bytes.resize(width * height);
     bytes.fill(0);
     uint8_t *p = bytes.ptrw();
-    auto uv = [](const Vector3 &d) {
+    // Water is routed from district to district, so over a smooth plain its courses keep to a few bearings.
+    // From afar, where a pixel is many kilometres, they are drawn wandering a little to either side.
+    static const core::GradientNoise wander(0x21FE5ull);
+    const double stretch = 9.0 / mask->planet_km;
+    auto uv = [&](const Vector3 &at) {
+        const core::Vec3 u = to_core(at), q = u * (mask->planet_km / 85.0);
+        const Vector3 d = to_godot(core::normalize(u + core::Vec3{wander.fbm(q, 2), wander.fbm(q + core::Vec3{9.2, 3.1, 5.7}, 2),
+                                                                  wander.fbm(q + core::Vec3{2.6, 8.8, 1.4}, 2)} * (2.0 * stretch)));
         return Vector2(width * (0.5 + std::atan2(d.z, d.x) / core::kTwoPi),
                        height * (0.5 - std::asin(std::clamp(d.y, -1.f, 1.f)) / core::kPi));
     };
