@@ -170,7 +170,14 @@ void Simulation::rebuild_grid(int level) {
         life_.first_life_cell = next->cell_at(grid_->center(life_.first_life_cell));
     grid_ = next;
     grid_generation_ = next_grid_generation();
+    land_changed(0);
+}
+
+// The land's derived inputs are due at the next settle; the winds' shape and
+// the sea follow within `calm_ticks` (kGradual: at their own pace).
+void Simulation::land_changed(uint64_t calm_ticks) {
     terrain_dirty_ = true;
+    if (calm_ticks != kGradual) circulation_due_ = tick_ + calm_ticks;
 }
 
 void Simulation::clear_undo() {
@@ -191,7 +198,7 @@ void Simulation::push_undo(UndoStep step) {
 
 void Simulation::brush(const BrushStroke &stroke) {
     const BrushResult r = apply_brush(*grid_, params_.radius_km, elevation_, stroke, relief());
-    if (r.changed() > 0) terrain_dirty_ = true;
+    if (r.changed() > 0) land_changed(kGradual);
     const bool lone = !stroke_open_;
     if (lone) stroke_limited_ = false;
     stroke_limited_ = stroke_limited_ || r.limited;
@@ -214,6 +221,7 @@ void Simulation::close_stroke() {
     if (!stroke_open_) return;
     stroke_open_ = false;
     if (group_cells_.empty()) return;
+    land_changed(0);
     ++hardship_edit_;
     UndoStep step;
     step.terrain = true;
@@ -238,7 +246,7 @@ void Simulation::restore(const UndoStep &step, bool forward) {
     if (step.terrain) {
         const std::vector<float> &values = forward ? step.after : step.before;
         for (size_t i = 0; i < step.cells.size(); ++i) elevation_[step.cells[i]] = values[i];
-        terrain_dirty_ = true;
+        land_changed(0);
         if (!step.plates) crust_follows();
     } else if (!step.plates) {
         // Settings come back through the current limits, so undo never
@@ -269,15 +277,17 @@ ClimateDrivers Simulation::drivers(const Orbit &orbit) const {
 
 void Simulation::rebuild_climate(bool spin_up) {
     climate_ = std::make_unique<Climate>(grid_, pick_climate_level(grid_->level()));
+    climate_->set_circulation(config_.circulation);
     const Orbit o = orbit();
     refresh_terrain_derived();
     if (spin_up) climate_->spin_up(time_years_, std::max(kSpinUpYears, 2.0 * o.year_years()), drivers(o));
 }
 
-void Simulation::refresh_terrain_derived() {
+void Simulation::refresh_terrain_derived(bool circulate) {
     static std::atomic<uint64_t> serial{0};
     terrain_serial_ = ++serial;
-    climate_->update_terrain(elevation_, params_, orbit());
+    climate_->update_terrain(elevation_, params_, orbit(), circulate);
+    if (circulate) circulation_due_ = kGradual;
     shores_ = find_shores(climate_->mapping(), elevation_, params_.ocean_level_m, params_.radius_km);
     terrain_dirty_ = false;
 }
@@ -349,6 +359,7 @@ bool Simulation::create(const WorldConfig &config, std::string &error) {
     elevation_ = std::move(elevation);
     atmosphere_ = starting_atmosphere(params_.radius_km);
     tick_ = 0;
+    circulation_due_ = kGradual;
     time_years_ = 0.0;
     era_years_ = 0.0;
     speed_index_ = kDefaultSpeedIndex;
@@ -431,8 +442,9 @@ void Simulation::on_params_changed(const PlanetParams &old) {
         clear_undo();
     }
     // Ocean level moves coasts; spin, tilt and orbit move the winds that set
-    // maritime reach and currents.
-    terrain_dirty_ = true;
+    // maritime reach and currents. A slider sends many settings a second: the
+    // sea is solved once it rests.
+    land_changed(kSliderRest);
 }
 
 // Sprint 12 (review F11): the command as it takes effect, or false when it
@@ -999,9 +1011,11 @@ void Simulation::apply(const Command &raw) {
 }
 
 void Simulation::settle() {
-    if (!terrain_dirty_) return;
+    const bool due = tick_ >= circulation_due_ ||
+                     ((terrain_dirty_ || climate_->circulation_stale()) && tick_ % kCirculationTicks == 0);
+    if (!terrain_dirty_ && !(due && climate_->circulation_stale())) return;
     const auto t0 = Clock::now();
-    refresh_terrain_derived();
+    refresh_terrain_derived(due);
     // New coasts change the odds at once, even while paused (Part 1: life's
     // odds are settled at the commit).
     if (!locked()) update_life(0.0);
@@ -1248,6 +1262,7 @@ uint64_t Simulation::state_hash() const {
     species_.save(w);
     society_.save(w);
     tectonics_.save(w);
+    if (climate_->circulation() != Climate::kLatitudeBands) w.put(circulation_due_);
     fnv1a(h, w.bytes().data(), w.bytes().size());
     fnv1a(h, normal_temp_.data(), normal_temp_.size() * sizeof(uint16_t));
     fnv1a(h, normal_rain_.data(), normal_rain_.size() * sizeof(uint16_t));
@@ -1323,6 +1338,9 @@ std::vector<uint8_t> Simulation::save(const SaveInfo &info) const {
     w.put_array(normal_rain_);
     // Version 19: the plates.
     tectonics_.save(w);
+    // Version 53: the winds' shape and the sea, as last solved.
+    climate_->save_circulation(w);
+    w.put(circulation_due_);
     // Command log.
     w.put<uint64_t>(log_.size());
     for (const auto &rc : log_) write_command(w, rc);
@@ -1486,6 +1504,14 @@ bool Simulation::load(const uint8_t *data, size_t size, std::string &error) {
         error = "corrupt plates";
         return false;
     }
+    // Worlds from before version 53 keep the winds and currents they were made with.
+    uint64_t circulation_due = kGradual;
+    if (version < 53) {
+        loaded_climate->set_circulation(Climate::kLatitudeBands);
+    } else if (!loaded_climate->load_circulation(r) || !r.get(circulation_due)) {
+        error = "corrupt winds and currents";
+        return false;
+    }
     uint64_t log_count = 0;
     // Each command takes at least its tick and type: a count the bytes left
     // can't hold is corrupt, found before anything is allocated for it.
@@ -1513,8 +1539,11 @@ bool Simulation::load(const uint8_t *data, size_t size, std::string &error) {
     cfg.params = params.clamped();
     cfg.presets = presets;
     cfg.developer_mode = developer_mode != 0;
+    cfg.circulation = loaded_climate->circulation();
     config_ = cfg;
     params_ = params.clamped();
+    // One sea level in Part 2: the society's, frozen at the commit.
+    if (era != 0) params_.ocean_level_m = society.sea_level_m;
     grid_ = HexGrid::get(level);
     grid_generation_ = next_grid_generation();
     elevation_ = std::move(elevation);
@@ -1529,7 +1558,8 @@ bool Simulation::load(const uint8_t *data, size_t size, std::string &error) {
     atmosphere_last_ = atmo_last;
     log_ = std::move(log);
     climate_ = std::move(loaded_climate);
-    refresh_terrain_derived();
+    circulation_due_ = circulation_due;
+    refresh_terrain_derived(false);
     history_ = std::move(history);
     life_ = life;
     clear_undo();  // the undo history isn't saved (author's decision)
@@ -1551,10 +1581,6 @@ bool Simulation::load(const uint8_t *data, size_t size, std::string &error) {
     rebuild_tectonics();
     society_world_ = SocietyWorld{};
     if (locked()) {
-        // One sea level in Part 2: the society's, frozen at the commit.
-        params_.ocean_level_m = society_.sea_level_m;
-        terrain_dirty_ = true;
-        settle();
         // The frozen climate's seasons, recorded again from the saved base
         // exactly as the commit recorded them.
         const Orbit o = orbit();
@@ -1668,7 +1694,7 @@ void Simulation::act(int32_t kind, const Vec3 &where) {
             step.after.push_back(elevation_[i]);
         }
         if (step.cells.empty() && !step.plates) return;
-        terrain_dirty_ = true;
+        land_changed(0);
         ++hardship_edit_;
         push_undo(std::move(step));
         return;
@@ -1701,7 +1727,7 @@ void Simulation::act(int32_t kind, const Vec3 &where) {
     // The scar or the lava province: terrain, kept within gravity's limits.
     // Acts are events in the world, not settings, so they are not undone.
     const BrushResult r = apply_brush(*grid_, params_.radius_km, elevation_, s, relief());
-    if (r.changed() > 0) terrain_dirty_ = true;
+    if (r.changed() > 0) land_changed(0);
     update_fate(0.0, true);  // the sea follows at once
     crust_follows();
 }
@@ -1728,7 +1754,7 @@ void Simulation::moon_impact(const Vec3 &where, double mass, double distance) {
     s.center = normalize(where);
     s.radius_km = moon::kBasinRadiusKm;
     s.strength = moon::kBasinDepthM;
-    if (apply_brush(*grid_, params_.radius_km, elevation_, s, relief()).changed() > 0) terrain_dirty_ = true;
+    if (apply_brush(*grid_, params_.radius_km, elevation_, s, relief()).changed() > 0) land_changed(0);
     if (params_ != old) on_params_changed(old);
     update_fate(0.0, true);
 }
@@ -1767,7 +1793,7 @@ void Simulation::update_fate(double dt, bool now) {
         fate_.sea_shift_m += level - params_.ocean_level_m;
         if (level != params_.ocean_level_m) {
             params_.ocean_level_m = level;
-            terrain_dirty_ = true;
+            land_changed(now ? 0 : kGradual);
         }
     }
     read_fate();
@@ -1820,7 +1846,7 @@ void Simulation::commit_world() {
     aerosol_dt_ = 0.0;
     // The climate settles under the new air: a few whole-year steps from where
     // it stood, as when the player slows down from geological time.
-    terrain_dirty_ = true;
+    land_changed(0);
     settle();
     const Orbit o = orbit();
     for (int i = 0; i < 6; ++i) climate_->step(time_years_, 1.0e4, drivers(o), true);
@@ -2190,7 +2216,7 @@ void Simulation::shape_land(const Vec3 &where, bool raise, double step_m, int ri
     for (size_t i = 0; i < slopes.size(); ++i) oro_before[i] = climate_->year_orographic_factor(slopes[i]);
     if (!societas::shape_land(society_, society_world_, species_, plan, elevation_, normal_temp_, era_years_)) return;
     // The climate's own picture of the land follows too, as it would after a load.
-    terrain_dirty_ = true;
+    land_changed(kGradual);
     settle();
     reshape_rain(slopes, oro_before);
     build_society_world();  // the drainage, the yields and the travel costs on the new ground
@@ -2339,7 +2365,7 @@ void Simulation::step_tectonics() {
     if (since >= tectonics::kStepYears) {
         const ReliefLimits lim = relief();
         if (apply_uplift(uplift_, elevation_, params_.ocean_level_m, since, -lim.max_depth_m, lim.max_height_m) > 0)
-            terrain_dirty_ = true;
+            land_changed(kGradual);
         tectonics_.uplift_years = time_years_;
     } else if (since < 0.0) {
         tectonics_.uplift_years = time_years_;

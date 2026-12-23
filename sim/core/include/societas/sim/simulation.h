@@ -56,6 +56,8 @@ struct WorldConfig {
     // Start with an Earth-like moon already in place, with no impact (tests
     // and tools that want a steady tilt). Players make theirs by impact.
     bool start_moon = false;
+    // How its winds and seas run (Climate::Circulation).
+    int circulation = Climate::kLatestCirculation;
 };
 
 // Seconds of real time per tick and the time speeds, in simulated years per
@@ -327,7 +329,7 @@ public:
     // --- Save and load (3.3) -------------------------------------------------
     // Only the current save version is loaded; older saves are refused with a
     // clear message (backwards compatibility is not kept during development).
-    static constexpr uint32_t kSaveVersion = 52;
+    static constexpr uint32_t kSaveVersion = 53;
     // The oldest version that still loads. 51: places without a site rule keep the ground they stood on.
     static constexpr uint32_t kOldestSaveVersion = 51;
     // `info` supplies the name and date; the time and summary come from the state.
@@ -343,7 +345,9 @@ private:
     void rebuild_grid(int level);
     int pick_climate_level(int level) const;
     void rebuild_climate(bool spin_up);
-    void refresh_terrain_derived();  // the climate's terrain inputs and the shores
+    // The climate's terrain inputs and the shores; with `circulate`, the winds' shape and the sea too.
+    void refresh_terrain_derived(bool circulate = true);
+    void land_changed(uint64_t calm_ticks);
     void update_life(double dt_years);
     ClimateDrivers drivers(const Orbit &orbit) const;
     void on_params_changed(const PlanetParams &old_params);
@@ -424,6 +428,10 @@ private:
     bool paused_ = false;
     double atmosphere_last_ = 0.0;
     bool terrain_dirty_ = true;
+    // The winds' shape and the sea are solved again at this tick, or every
+    // kCirculationTicks while the land moves on its own or under the brush.
+    static constexpr uint64_t kGradual = ~uint64_t(0), kSliderRest = 5, kCirculationTicks = 30;
+    uint64_t circulation_due_ = kGradual;
     uint64_t terrain_serial_ = 0;
     uint64_t hardship_edit_ = 0;
     std::vector<RecordedCommand> log_;

@@ -656,6 +656,7 @@ TEST_CASE("the opening remembers a moved river's flood, villages rise above the 
     WorldConfig cfg;
     cfg.seed = 1;
     cfg.use_presets = true;
+    cfg.circulation = Climate::kLatitudeBands;  // pinned to a history on the first circulation
     std::string error;
     REQUIRE(sim.create(cfg, error));
     sim.apply(Command::of(CommandType::Commit));
