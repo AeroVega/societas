@@ -84,9 +84,14 @@ enum class CommandType : int32_t {
     Air = 53,           // the gas `act` now stands at `brush.strength` bar
     GroundColour = 54,  // `act` 0 paler, 1 darker, 2 as it was: `brush.radius_km`, `brush.strength` 0 to 1
     RenewNature = 55,   // an older world takes up the newest winds, seas and geology
+    // The age of life, a chapter at a time (sim/ages.h). Commit passes straight through it.
+    BeginAges = 56,     // the planet's settings lock, and its history from here is planned
+    AdvanceAge = 57,    // from the chapter `act` (the one now standing) to the next; `flag`: on to the first tool users
+    RestoreAge = 58,    // this chapter's land as it was before the player changed it
 };
-constexpr int32_t kLastCommandType = 55;
+constexpr int32_t kLastCommandType = 58;
 constexpr int32_t kFirstShapingCommand = 45;
+constexpr int32_t kLastShapingCommand = 55;
 
 enum class PlateEdit : int32_t { Push = 0, Split = 1, Weld = 2, Hotspot = 3, Range = 4, Rift = 5 };
 constexpr int32_t kLastPlateEdit = 5;

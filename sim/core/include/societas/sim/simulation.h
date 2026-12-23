@@ -17,6 +17,7 @@
 #include "societas/sim/commands.h"
 #include "societas/sim/craft.h"
 #include "societas/sim/eon.h"
+#include "societas/sim/ages.h"
 #include "societas/sim/fate.h"
 #include "societas/sim/hardships.h"
 #include "societas/sim/history.h"
@@ -158,6 +159,8 @@ public:
     // planet's tilt wandering about them over millions of years.
     PlanetParams effective_params() const;
     double tilt_wander_deg() const;
+    double tilt_wander_at(double years) const;  // and at another age of the planet
+    Orbit orbit_at(double years) const;
     // Part 2 keeps its own clock from the emergence, so the sun moves smoothly at its slow speeds.
     SunState sun() const {
         return locked() && species_.present() ? orbit().at(species_.emerged_years, era_years_ * orbit().year_years())
@@ -226,7 +229,20 @@ public:
     // locked: parameter changes, brushes, acts, undo and redo are ignored,
     // and time runs at Part 2's own speeds (society::kSpeeds).
     Era era() const { return era_; }
-    bool locked() const { return era_ != Era::Worldbuilding; }
+    bool locked() const { return era_ == Era::Intelligence; }
+    // The age of life between them (sim/ages.h): the clock stands at a completed
+    // chapter, and the player may shape the land as far as the chapter allows.
+    bool in_ages() const { return era_ == Era::Ages; }
+    const AgesState &ages() const { return ages_; }
+    // The climate still settles round a change to this chapter.
+    bool age_settling() const { return era_ == Era::Ages && ages_.settling > 0; }
+    // Whether the chapter allows a command, and in words why not.
+    bool age_allows(const Command &c, std::string &why) const;
+    // Closes the chapter now standing: what the player began is finished and all
+    // that is still to come is planned again. False, and why, when no first
+    // people could follow; the world is then left half closed, so callers keep a
+    // copy (advance_age) or work on one (look_ahead).
+    bool close_chapter(std::string &reason);
     int herd_range() const { return herd_range_; }
     int glacial_kind() const { return glacial_kind_; }
     int glacial_from() const { return glacial_from_; }
@@ -331,7 +347,7 @@ public:
     const std::string &shaping_refusal() const { return shaping_refusal_; }
     // The newest winds, seas and geology are not this world's yet (an older save).
     bool nature_outdated() const {
-        return !locked() && (climate_->circulation() != Climate::kLatestCirculation || craft_.rules != Craft::kLatestRules);
+        return era_ == Era::Worldbuilding && (climate_->circulation() != Climate::kLatestCirculation || craft_.rules != Craft::kLatestRules);
     }
     // Whether the plates feed volcanoes near a place, and how, in words.
     std::string volcanic_setting(const Vec3 &where, bool *fed = nullptr) const;
@@ -362,7 +378,7 @@ public:
     // --- Save and load (3.3) -------------------------------------------------
     // Only the current save version is loaded; older saves are refused with a
     // clear message (backwards compatibility is not kept during development).
-    static constexpr uint32_t kSaveVersion = 53;
+    static constexpr uint32_t kSaveVersion = 54;
     // The oldest version that still loads. 51: places without a site rule keep the ground they stood on.
     static constexpr uint32_t kOldestSaveVersion = 51;
     // `info` supplies the name and date; the time and summary come from the state.
@@ -393,6 +409,17 @@ private:
     void read_fate();  // the reading only, changing no state
     // Part 2.
     void commit_world();
+    bool begin_ages();
+    void show_chapter(int index);
+    void advance_age(bool to_the_end);
+    void restore_chapter();
+    void emerge();
+    void step_ages();
+    void capture_base();
+    void restore_base();
+    void quiet_sky();
+    void settle_climate(int steps);
+    void keep_plan(EonPlan &plan, double commit_years);
     void name_species(const std::string &name);
     void cast_weather(WeatherTool tool, const Vec3 &where, int turn);
     void move_river(const Vec3 &where);
@@ -507,6 +534,7 @@ private:
     LayerTimes layer_times_;
     Era era_ = Era::Worldbuilding;
     EonHistory eon_;
+    AgesState ages_;
     living::Refuge refuge_;
     int herd_range_ = -1;
     int glacial_kind_ = -1, glacial_from_ = -1, glacial_to_ = -1, glacial_shelf_ = -1;

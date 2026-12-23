@@ -196,10 +196,16 @@ func _do(s: Dictionary) -> bool:
 		if not ok:
 			print("tour: ran out of time at ", main.state["time_years"])
 	if s.has("commit"):
-		main.sim.commit()
+		if s["commit"] is String:
+			main.begin_age_of_life()
+		else:
+			main.sim.commit()
 		if not await _until(func(): return main.state.get("locked", false), 60.0):
 			return false
 		await _until(func(): return main.film.playing, 10.0)
+		if s["commit"] is String:
+			await _until(func(): return main.film.done, 100.0)
+			await main.get_tree().create_timer(4.0).timeout
 		main.film.skip()
 		main.film._meet_button.pressed.emit()
 		await _until(func(): return main.name_dialog.is_open, 5.0)

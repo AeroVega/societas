@@ -213,6 +213,10 @@ void Simulation::clear_undo() {
 }
 
 void Simulation::push_undo(UndoStep step) {
+    if (in_ages()) {
+        ++ages_.edits;
+        ages_.settling = ages::kEditSteps;
+    }
     undo_.push_back(std::move(step));
     if (undo_.size() > kUndoDepth) undo_.pop_front();
     // Whole worlds are large: past the limit the oldest goes, and with it the steps before it.
@@ -452,6 +456,7 @@ bool Simulation::create(const WorldConfig &config, std::string &error) {
 }
 
 bool Simulation::annual_climate() const {
+    if (in_ages()) return climate_->last_step_annual();
     // Part 2's ticks are in planet years already.
     return tick_dt_years() >= kAnnualClimateYearShare * (locked() ? 1.0 : orbit().year_years());
 }
@@ -526,6 +531,19 @@ bool Simulation::canonical(Command &c) const {
                 break;
         }
     }
+    // The ages: the clock moves by whole chapters, and the chapter says which tools it allows.
+    if (in_ages()) {
+        std::string why;
+        if (!age_allows(c, why)) return false;
+        switch (c.type) {
+            case CommandType::SetSpeed:
+            case CommandType::SetPaused:
+            case CommandType::SetDeveloperMode:
+                return false;
+            default:
+                break;
+        }
+    }
     // A generation passing: the clock is the jump's until it ends or is stopped.
     if (society_.play.jump.running()) {
         switch (c.type) {
@@ -540,8 +558,19 @@ bool Simulation::canonical(Command &c) const {
                 break;
         }
     }
-    if (static_cast<int32_t>(c.type) >= kFirstShapingCommand && !canonical_shaping(c)) return false;
+    if (static_cast<int32_t>(c.type) >= kFirstShapingCommand && static_cast<int32_t>(c.type) <= kLastShapingCommand && !canonical_shaping(c))
+        return false;
     switch (c.type) {
+        case CommandType::BeginAges:
+            if (era_ != Era::Worldbuilding) return false;
+            break;
+        case CommandType::AdvanceAge:
+            // Asked twice, it still moves one chapter: the second names one that has passed.
+            if (!in_ages() || c.act != ages_.stage) return false;
+            break;
+        case CommandType::RestoreAge:
+            if (!in_ages() || ages_.checkpoint.empty()) return false;
+            break;
         case CommandType::SetSpeed:
             c.speed_index = std::clamp(c.speed_index, 0, max_speed_index());
             break;
@@ -679,7 +708,16 @@ bool Simulation::canonical(Command &c) const {
 
 void Simulation::apply(const Command &raw) {
     Command command = raw;
+    if (in_ages()) {
+        std::string why;
+        if (!age_allows(command, why)) shaping_refusal_ = why;
+    }
     if (!canonical(command)) return;
+    if (in_ages() && ages_.checkpoint.empty()) {
+        // The chapter as it began, kept before its first change.
+        AgeTool tool;
+        if (ages::tool_of(command, tool)) ages_.checkpoint = save();
+    }
     const bool prev_run_to_event = society_.run_to_event;
     const double prior_mana = society_.mana;
     const int prior_acumen = society_.acumen;
@@ -696,10 +734,20 @@ void Simulation::apply(const Command &raw) {
     }
     log_.push_back({tick_, command});
     ++craft_serial_;
-    if (static_cast<int32_t>(command.type) >= kFirstShapingCommand) shape(command);
+    if (static_cast<int32_t>(command.type) >= kFirstShapingCommand && static_cast<int32_t>(command.type) <= kLastShapingCommand)
+        shape(command);
     switch (command.type) {
         case CommandType::Commit:
             commit_world();
+            break;
+        case CommandType::BeginAges:
+            if (begin_ages()) show_chapter(0);
+            break;
+        case CommandType::AdvanceAge:
+            advance_age(command.flag);
+            break;
+        case CommandType::RestoreAge:
+            restore_chapter();
             break;
         case CommandType::ChooseStart:
             break;  // the log holds the choice (has_chosen_start)
@@ -941,7 +989,11 @@ void Simulation::apply(const Command &raw) {
                     log_.pop_back();
                     step.world_after = std::make_shared<const std::vector<uint8_t>>(save());
                     rewind(*step.world_before);
-                } else restore(step, false);
+                } else {
+                    restore(step, false);
+                    if (in_ages()) --ages_.edits;
+                }
+                if (in_ages()) ages_.settling = ages::kEditSteps;
                 redo_.push_back(std::move(step));
             }
             break;
@@ -952,7 +1004,11 @@ void Simulation::apply(const Command &raw) {
                 UndoStep step = std::move(redo_.back());
                 redo_.pop_back();
                 if (step.world_after) rewind(*step.world_after);
-                else restore(step, true);
+                else {
+                    restore(step, true);
+                    if (in_ages()) ++ages_.edits;
+                }
+                if (in_ages()) ages_.settling = ages::kEditSteps;
                 undo_.push_back(std::move(step));
             }
             break;
@@ -1075,8 +1131,9 @@ void Simulation::apply(const Command &raw) {
 }
 
 void Simulation::settle() {
+    // (In the ages the tick stands still with the clock: the winds and the sea wait for the end of a stroke.)
     const bool due = tick_ >= circulation_due_ ||
-                     ((terrain_dirty_ || climate_->circulation_stale()) && tick_ % kCirculationTicks == 0);
+                     (!in_ages() && (terrain_dirty_ || climate_->circulation_stale()) && tick_ % kCirculationTicks == 0);
     if (!terrain_dirty_ && !(due && climate_->circulation_stale())) return;
     const auto t0 = Clock::now();
     refresh_terrain_derived(due);
@@ -1185,6 +1242,10 @@ void Simulation::advance_to(double years) {
 void Simulation::step() {
     layer_times_ = LayerTimes{};
     settle();
+    if (in_ages()) {
+        step_ages();
+        return;
+    }
     ++tick_;
     if (locked()) {
         step_part2();
@@ -1348,6 +1409,7 @@ uint64_t Simulation::state_hash() const {
     fate_.save(w);
     w.put(static_cast<int32_t>(era_));
     eon_.save(w);
+    if (in_ages()) ages_.save(w);
     species_.save(w);
     society_.save(w);
     tectonics_.save(w);
@@ -1432,6 +1494,8 @@ std::vector<uint8_t> Simulation::save(const SaveInfo &info) const {
     climate_->save_circulation(w);
     w.put(circulation_due_);
     craft_.save(w);
+    // Version 54: where the journey through the ages stands.
+    if (in_ages()) ages_.save(w);
     // Command log.
     w.put<uint64_t>(log_.size());
     for (const auto &rc : log_) write_command(w, rc);
@@ -1575,17 +1639,23 @@ bool Simulation::load(const uint8_t *data, size_t size, std::string &error) {
     Species species;
     Society society;
     const size_t coarse_cells = static_cast<size_t>(loaded_climate->coarse().cell_count());
-    if (!r.get(era) || era < 0 || era > static_cast<int32_t>(Era::Intelligence) || !eon.load(r, coarse_cells) ||
+    AgesState ages_state;
+    if (!r.get(era) || era < 0 || era > (version < 54 ? static_cast<int32_t>(Era::Intelligence) : kLastEra)) {
+        error = "corrupt history of the eons";
+        return false;
+    }
+    const bool intelligence = era == static_cast<int32_t>(Era::Intelligence), in_the_ages = era == static_cast<int32_t>(Era::Ages);
+    if (!eon.load(r, coarse_cells, version) ||
         !species.load(r, cells) || !society.load_body(r, static_cast<int>(cells)) ||
-        (era != 0 && (!eon.committed() || !species.present()))) {
+        (era != 0 && !eon.committed()) || (intelligence && !species.present())) {
         error = "corrupt history of the eons";
         return false;
     }
     std::vector<uint16_t> normal_temp, normal_rain;
     auto finite_half = [](uint16_t h) { return std::isfinite(half_to_float(h)); };
     if (!r.get_array(normal_temp, cells) || !r.get_array(normal_rain, cells) ||
-        normal_temp.size() != normal_rain.size() || (era != 0 && normal_temp.size() != cells) ||
-        (era == 0 && !normal_temp.empty()) || !std::all_of(normal_temp.begin(), normal_temp.end(), finite_half) ||
+        normal_temp.size() != normal_rain.size() || (intelligence && normal_temp.size() != cells) ||
+        (!intelligence && !normal_temp.empty()) || !std::all_of(normal_temp.begin(), normal_temp.end(), finite_half) ||
         !std::all_of(normal_rain.begin(), normal_rain.end(), finite_half)) {
         error = "corrupt climate normals";
         return false;
@@ -1610,6 +1680,11 @@ bool Simulation::load(const uint8_t *data, size_t size, std::string &error) {
         error = "corrupt shaping of the land";
         return false;
     }
+    if (in_the_ages && (!ages_state.load(r, cells, coarse_cells) || eon.milestones.size() != 5 || eon.chapters.size() < 3 ||
+                        ages_state.stage + 1 >= static_cast<int32_t>(eon.chapters.size()) || eon.arrival_myr.size() != coarse_cells)) {
+        error = "corrupt chapter of the ages";
+        return false;
+    }
     uint64_t log_count = 0;
     // Each command takes at least its tick and type: a count the bytes left
     // can't hold is corrupt, found before anything is allocated for it.
@@ -1625,7 +1700,7 @@ bool Simulation::load(const uint8_t *data, size_t size, std::string &error) {
             return false;
         }
     }
-    if (!society.load_appendix(r, static_cast<int>(cells), era == 0, version, error)) return false;
+    if (!society.load_appendix(r, static_cast<int>(cells), !intelligence, version, error)) return false;
     if (!r.at_end()) {
         error = "unexpected data after the end of the save";
         return false;
@@ -1641,15 +1716,15 @@ bool Simulation::load(const uint8_t *data, size_t size, std::string &error) {
     config_ = cfg;
     params_ = params.clamped();
     // One sea level in Part 2: the society's, frozen at the commit.
-    if (era != 0) params_.ocean_level_m = society.sea_level_m;
+    if (intelligence) params_.ocean_level_m = society.sea_level_m;
     grid_ = HexGrid::get(level);
     grid_generation_ = next_grid_generation();
     elevation_ = std::move(elevation);
     atmosphere_.partial_bar = std::move(partial);
     tick_ = tick;
     time_years_ = time;
-    era_years_ = era == 0 ? 0.0 : era_years;
-    speed_index_ = std::max(0, std::min(era != 0 ? society::kLastSpeedIndex : kSpeedCount - 1, static_cast<int>(speed)));
+    era_years_ = intelligence ? era_years : 0.0;
+    speed_index_ = std::max(0, std::min(intelligence ? society::kLastSpeedIndex : kSpeedCount - 1, static_cast<int>(speed)));
     // (Chronicles' cap on the speed is applied below, once the society is in place.)
     earth_units_ = false;  // a view setting: the view sends it again
     paused_ = paused != 0;
@@ -1672,6 +1747,7 @@ bool Simulation::load(const uint8_t *data, size_t size, std::string &error) {
     if (fate_.ice_reference_m < 0.0) fate_.ice_reference_m = ice_locked_m();
     era_ = static_cast<Era>(era);
     eon_ = std::move(eon);
+    ages_ = std::move(ages_state);
     herd_range_ = -1;
     refuge_ = {};
     glacial_kind_ = glacial_from_ = glacial_to_ = glacial_shelf_ = -1;
@@ -1735,14 +1811,23 @@ PlanetParams Simulation::within_limits(const PlanetParams &incoming, uint32_t ma
 // swings of about 4 and 10 million years (a distortion: Mars's chaotic tilt
 // wanders further and less regularly). A heavy moon holds it steady.
 double Simulation::tilt_wander_deg() const {
+    // The tilt locks at the commit with the rest of the orbit (decision 1).
+    return tilt_wander_at(locked() && species_.present() ? species_.emerged_years : time_years_);
+}
+
+Orbit Simulation::orbit_at(double years) const {
+    PlanetParams p = params_;
+    p.axial_tilt_deg = std::clamp(p.axial_tilt_deg + tilt_wander_at(years), 0.0, 180.0);
+    return Orbit(p);
+}
+
+double Simulation::tilt_wander_at(double years) const {
     if (params_.tidally_locked) return 0.0;
     const double amp = moon::kWanderDeg * (1.0 - moon_steadiness(fate_.moon_mass));
     if (amp <= 0.0) return 0.0;
     const double p1 = static_cast<double>(config_.seed % 1000) * 0.0063;
     const double p2 = static_cast<double>((config_.seed / 1000) % 1000) * 0.0071 + 1.3;
-    // The tilt locks at the commit with the rest of the orbit (decision 1).
-    const double now = locked() && species_.present() ? species_.emerged_years : time_years_;
-    const double t = (now - fate_.wander_origin_years) * 1e-6;
+    const double t = (years - fate_.wander_origin_years) * 1e-6;
     // Measured from the start (or, for an older save, from when it loaded),
     // so a planet starts at its chosen tilt.
     const double w = 0.6 * (std::sin(kTwoPi * t / 4.1 + p1) - std::sin(p1)) +
@@ -1907,50 +1992,47 @@ void Simulation::bump_society_serial() {
     society_serial_ = serial.fetch_add(1, std::memory_order_relaxed);
 }
 
-// The commit: the planet locks, the eons pass, and the first tool users
-// appear. The plan is worked out from the world as it stands (plan_eons is
-// pure); here it is applied, and the clock jumps to the species' arrival.
+// The whole age of life at once: the planet locks, the eons pass, and the first
+// tool users appear. The same steps as going through its chapters one by one.
 void Simulation::commit_world() {
     if (locked()) return;
-    settle();
-    EonPlan plan = plan_eons(*this);
-    if (!plan.valid) return;
-    close_stroke();
+    if (!in_ages() && !begin_ages()) return;
+    advance_age(true);
+}
+
+// The end of the ages: the first tool users appear, and the planet freezes. The
+// plan made at the commit (or when a chapter was last shaped) is applied to the
+// planet it was made from, and the clock jumps to the species' arrival.
+void Simulation::emerge() {
+    restore_base();
     clear_undo();
-    eon_ = std::move(plan.history);
-    eon_.commit_years = time_years_;
+    // What the first people's ground is checked against below.
+    const std::shared_ptr<const HardshipSurvey> survey = survey_hardships(*this);
     if (!life_.present()) {
         life_.progress = 1.0;
-        life_.first_life_years = plan.first_life_years;
-        life_.first_life_cell = plan.first_life_cell;
+        life_.first_life_years = ages_.first_life_years;
+        life_.first_life_cell = ages_.first_life_cell;
     }
     // Oxygen joins the air (its extra pressure warms the planet a little,
     // through the same pressure broadening any gas adds).
     const int o2 = gas_index("oxygen");
-    if (o2 >= 0) atmosphere_.partial_bar[o2] = plan.oxygen_bar;
+    if (o2 >= 0) atmosphere_.partial_bar[o2] = ages_.oxygen_bar;
     // The eons pass: what was in the air from the acts has long settled.
-    time_years_ = plan.end_years;
+    time_years_ = ages_.end_years;
     atmosphere_last_ = time_years_;
-    fate_.ages.clear();
-    fate_.strikes.clear();
-    fate_.impact_heat_wm2 = 0.0;
-    craft_.dust_wm2 = 0.0;
-    craft_.influences.clear();  // temporary by nature: the eons outlast them
-    refresh_regional();
-    aerosols_.clear();
-    aerosol_dt_ = 0.0;
+    quiet_sky();
     // The climate settles under the new air: a few whole-year steps from where
     // it stood, as when the player slows down from geological time.
     land_changed(0);
     settle();
+    settle_climate(ages::kSettleSteps);
     const Orbit o = orbit();
-    for (int i = 0; i < 6; ++i) climate_->step(time_years_, 1.0e4, drivers(o), true);
     record_history();
-    species_ = std::move(plan.species);
+    species_ = std::move(ages_.species);
     // The start assessor belongs to the planet as it was: the commit changes
     // the air a little, and its world is the society's from here on.
-    const std::shared_ptr<StartAssessor> start_survey = start_assessor_;
     start_assessor_.reset();
+    ages_ = AgesState{};
     era_ = Era::Intelligence;
     // The plates freeze with the planet: their crust read once more from the
     // land as it stands, and no more reworking of it from here on.
@@ -1987,8 +2069,8 @@ void Simulation::commit_world() {
     // The floor was checked against the planet before the commit; the eons
     // warm the air a little, so check the people's own world once more, and
     // in the rare case the place just failed, begin at the nearest that passes.
-    if (start_survey) {
-        StartAssessor real(society_world_, start_survey->survey_ptr());
+    {
+        StartAssessor real(society_world_, survey);
         if (!real.passes(species_.origin_cell)) {
             const int near = real.nearest_valid(species_.origin_cell);
             if (near >= 0) {
