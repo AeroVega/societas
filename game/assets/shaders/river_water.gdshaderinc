@@ -28,6 +28,15 @@ struct RiverSurface {
 	float reflection; // rippled margin of the channel under the trees
 	vec2 margin_m;   // signed distance to bank (negative in water), half-width
 	float fringe;    // aerial tree cover, including crowns overhanging the channel
+	float churn;     // white water above and below a waterfall
+	// Where it runs into standing water, the painter of that water colours the river's last stretch too, and
+	// the water it sends out: one surface, with no line where the two meet.
+	float meet;      // how far its water has become the sea's or the lake's, 0 to 1
+	float open;      // how much of its channel, or past the mouth of what it sends out, is here
+	float channel;   // the same, of the channel alone and not what lies past it
+	bool to_lake;
+	float depth_m;
+	float silt;
 };
 
 // Rivers are drawn at their true width (a few metres to a kilometre). `aa` is
@@ -64,9 +73,35 @@ RiverSurface dry_ground() {
 	river.colour = vec3(0.0);
 	river.bank = 0.0;
 	river.fringe = 0.0;
+	river.churn = 0.0;
 	river.reflection = 0.0;
 	river.margin_m = vec2(0.0);
+	river.meet = 0.0;
+	river.open = 0.0;
+	river.channel = 0.0;
+	river.to_lake = false;
+	river.depth_m = 0.0;
+	river.silt = 0.0;
 	return river;
+}
+
+// The river's last stretch and the way out past its mouth. `best` and `width` as the search below found them.
+void river_meeting(vec4 style, float t, vec2 km, float best, float width, float aa, inout RiverSurface river) {
+	if (style.x == 0.0) return;
+	vec4 ends = texelFetch(river_segments, river_texel(int(abs(style.x) + 0.5)), 0);
+	float meet = mix(ends.x, ends.y, t);
+	float beyond = mix(ends.z, ends.w, t);
+	float n = texture(terrain_noise_tex, km * 0.61).r * 0.6 + texture(terrain_noise_tex, km * 2.7).b * 0.4 - 0.5;
+	// The two waters mix in tongues, not along a line.
+	river.meet = smoothstep(0.0, 1.0, meet + 5.0 * n * meet * (1.0 - meet));
+	float r = max(1.0 + best / width, 0.0);
+	river.open = beyond <= 0.0 ? 1.0 - smoothstep(-aa, aa, best)
+		: (1.0 - smoothstep(mix(0.85, 0.0, sqrt(min(1.6 * beyond, 1.0))), 1.0, r + 1.6 * n * beyond)) * (1.0 - smoothstep(0.0, 1.0, beyond + 0.9 * n * beyond));
+	river.channel = (1.0 - smoothstep(-aa, aa, best)) * (1.0 - smoothstep(0.32, 0.45, beyond));
+	river.to_lake = style.x < 0.0;
+	river.margin_m = vec2(best, width) * 1000.0;
+	river.depth_m = clamp(1.4 + 13.0 * width, 1.6, 6.0) * (1.0 - 0.72 * r * r * r * r);
+	river.silt = 0.12 + 0.52 * smoothstep(0.015, 0.12, width);
 }
 
 #ifdef PLAIN_GROUND
@@ -126,10 +161,12 @@ RiverSurface river_surface(vec2 km, float aa, float above_sea, float land, float
 	float along = win_style.y + best_t * win_style.z;
 	float stream = river_stream_km(best_bounds, vec4(0.0, win_style.x, win_style.y, win_style.z), best_t).x;
 	float kind = state.y;
-	float coast = smoothstep(-6.0, 3.0, above_sea);   // a river runs on into the shallows at its mouth
+	float coast = smoothstep(-6.0, -1.0, above_sea);   // a river runs on into the shallows at its mouth
 	river.coverage = (1.0 - smoothstep(-aa, aa, best)) * coast;
+	river_meeting(win_style, best_t, km, best, width, aa, river);
 	float bank = clamp(1.0 + best / width, 0.0, 1.0);
 	river.coverage *= mix(1.0 - smoothstep(0.26, 1.0, bank), 1.0, land);
+	if (river.meet > 0.0) river.coverage = min(river.coverage, river.channel);
 	vec3 silt = vec3(0.29, 0.28, 0.17);
 	river.wet = 1.0;
 	// Reach colours and cross-channel ripples soften at shared endpoints.
@@ -226,7 +263,7 @@ RiverSurface river_surface(vec2 km, float aa, float above_sea, float land, float
 	float reach_km = sk.y;
 	// The bank: a band of wet ground and stones either side, a little more
 	// than half the river's half width.
-	float coast = smoothstep(-6.0, 3.0, above_sea);   // a river runs on into the shallows at its mouth
+	float coast = smoothstep(-6.0, -1.0, above_sea);   // a river runs on into the shallows at its mouth
 	river.margin_m = vec2(best, width) * 1000.0;
 	float bank_w = river_bank_width(width);
 	river.bank = (1.0 - smoothstep(bank_w * 0.6, bank_w, best)) * coast * land;
@@ -252,8 +289,10 @@ RiverSurface river_surface(vec2 km, float aa, float above_sea, float land, float
 	float wave_detail = (1.0 - smoothstep(0.004, 0.012, aa)) * narrow;
 	float fine_detail = (1.0 - smoothstep(0.0015, 0.005, aa)) * narrow;
 	river.coverage = (1.0 - smoothstep(-aa, aa, best)) * coast;
+	river_meeting(win_style, best_t, km, best, width, aa, river);
 	float bank = clamp(1.0 + best / width, 0.0, 1.0);
 	river.coverage *= mix(1.0 - smoothstep(0.26, 1.0, bank), 1.0, land);
+	if (river.meet > 0.0) river.coverage = min(river.coverage, river.channel);
 	vec3 silt = vec3(0.29, 0.28, 0.17);
 	river.wet = 1.0;
 	// Reach colours and cross-channel ripples soften at shared endpoints.
@@ -308,6 +347,27 @@ RiverSurface river_surface(vec2 km, float aa, float above_sea, float land, float
 	water *= mix(0.89, 1.14, smoothstep(0.29, 0.74, shoal));
 	water += vec3(0.02, 0.063, 0.06) * smoothstep(0.38, 0.65, n) * interior;
 	foam = max(foam, thread * (kind == 4.0 ? 0.06 : 0.54) * fine_detail);
+	// It races to the lip of a waterfall, and the pool at its foot boils and carries the foam away.
+	if (win_style.w >= 0.0) {
+		float past = stream - win_style.w;
+		float boil = past < 0.0 ? 0.55 * smoothstep(-0.10, 0.0, past) : max(exp(-past / 0.34), 0.0);
+		// Foam that rides down with the water, drawn out along it: two sets, each let go again as it has gone its way.
+		vec2 way = (best_bounds.zw - best_bounds.xy) / max(length(best_bounds.zw - best_bounds.xy), 1e-6);
+		float torn = 0.0;
+		for (int j = 0; j < 2; j++) {
+			float beat = river_flow_time * 0.28 + 0.5 * float(j);
+			vec2 at = km - way * 0.075 * fract(beat) + vec2(0.137, 0.271) * floor(beat);
+			float strands = 0.0;
+			for (int k = 0; k < 5 && boil > 0.02; k++) {
+				vec2 q = at + way * (float(k) - 2.0) * 0.0085;
+				strands += 0.14 * texture(terrain_noise_tex, q * 13.0).b + 0.06 * texture(terrain_noise_tex, q * 41.0).g;
+			}
+			torn += (0.5 + 2.1 * (strands - 0.5) + 0.7 * (texture(terrain_noise_tex, at * 3.1).r - 0.5)) * (1.0 - abs(2.0 * fract(beat) - 1.0));
+		}
+		river.churn = smoothstep(0.02, 0.3, boil) * smoothstep(0.52 - 0.50 * boil, 0.92 - 0.42 * boil, torn);
+		foam = max(foam, 1.6 * boil * smoothstep(0.52 - 0.34 * boil, 0.72 - 0.20 * boil, n));
+		fast = max(fast, boil);
+	}
 	float edge = smoothstep(0.74, 0.97, bank) * smoothstep(0.34, 0.73, shoal);
 	foam = max(foam * interior, edge * 0.78);
 	river.reflection = smoothstep(0.40, 0.98, bank + 0.21 * (n - 0.5) + 0.08 * wave_ripple);

@@ -48,6 +48,7 @@ struct LakeShore {
     double shore_km = lakes::kNoShoreKm;  // distance from the waterline: above 0 in the water
     double level_m = 0.0;
     double pan = 0.0;                     // share of dry salt pan (the pan's edge is at 0.5)
+    double island = 0.0;                  // 1 where the ground here belongs to the lake's own bed
 };
 
 LakeWater build_lake_water(const HexGrid &grid, const std::vector<float> &elevation, const Drainage &drainage,
@@ -65,8 +66,9 @@ LakeShore lake_shore(const LakeWater &water, const GradientNoise &noise, const V
 
 // The ground shaped to the water: a bed under it, a low shore beside it, and
 // the land's own height `ground` beyond. `smooth` is the ground without its
-// detail, which a salt pan is as flat as.
-double lake_ground(const LakeShore &shore, double ground, double smooth);
+// detail, which a salt pan is as flat as. A river `bank_km` away (below 0 in its
+// channel) keeps its way down to the water through the shore.
+double lake_ground(const LakeShore &shore, double ground, double smooth, double bank_km = 1e9);
 
 // Whether a direction's own cell is a lake's (`water` may be null).
 bool in_lake(const LakeWater *water, const HexGrid &grid, const Vec3 &dir);

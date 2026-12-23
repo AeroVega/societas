@@ -3,6 +3,7 @@
 #include <chrono>
 #include <algorithm>
 #include <cmath>
+#include <ctime>
 #include <filesystem>
 #include <fstream>
 #include <system_error>
@@ -1095,6 +1096,36 @@ void SimRunner::write_save(const Request &req) {
     last_save_message_ = "Saved";
 }
 
+void SimRunner::keep_safe_point(const std::string &path, const std::string &name) {
+    std::lock_guard<std::mutex> lock(safe_mutex_);
+    safe_path_ = path;
+    safe_name_ = name;
+}
+
+void SimRunner::watch_fate() {
+    Request save{Request::Save, WorldConfig{}, {}, {}, {}, {}, {}, 0};
+    {
+        std::lock_guard<std::mutex> lock(sim_mutex_);
+        if (!has_planet_) return;
+        const int before = fate_stage_;
+        fate_stage_ = static_cast<int>(sim_->fate_reading().stage);
+        const bool first = before == static_cast<int>(FateStage::Calm) && fate_stage_ > before;
+        // A blow that brings the alarm at once leaves the safe point from before it.
+        if (!first || fate_stage_ >= static_cast<int>(FateStage::Alarm)) return;
+    }
+    {
+        std::lock_guard<std::mutex> lock(safe_mutex_);
+        if (safe_path_.empty()) return;
+        save.path = safe_path_;
+        save.info.name = safe_name_;
+    }
+    const std::time_t now = std::time(nullptr);
+    char text[32];
+    if (std::strftime(text, sizeof(text), "%Y-%m-%d %H:%M:%S", std::localtime(&now)) > 0) save.info.saved_at = text;
+    write_save(save);
+    safe_point_ = last_save_ok_;
+}
+
 void SimRunner::finish_saves() {
     std::deque<Request> pending;
     {
@@ -1300,6 +1331,8 @@ bool SimRunner::handle_queue() {
                 before_hardship_edit_.reset();
                 hardship_change_ = {};
                 has_planet_ = true;
+                fate_stage_ = static_cast<int>(sim_->fate_reading().stage);
+                safe_point_ = false;
                 last_message_.clear();
             } else {
                 last_message_ = error;
@@ -1590,6 +1623,7 @@ void SimRunner::publish(double tick_ms) {
     snap->planet_serial = planet_serial_;
     snap->message = last_message_;
     snap->saves_done = saves_done_;
+    snap->safe_point = safe_point_;
     snap->last_save_ok = last_save_ok_;
     snap->last_save_path = last_save_path_;
     snap->last_save_message = last_save_message_;
@@ -1665,6 +1699,7 @@ void SimRunner::loop() {
                 if (was_running && !time_runs) changed = true;
             }
         }
+        watch_fate();
         if (force_publish_.exchange(false)) changed = true;
         if (changed || (time_runs && tick % kPublishInterval == 0)) {
             publish(tick_ms);
@@ -1686,11 +1721,13 @@ void SimRunner::loop() {
 
 void SimRunner::run_ticks_now(int n) {
     handle_queue();
-    {
-        std::lock_guard<std::mutex> lock(sim_mutex_);
-        apply_view();
-        if (has_planet_)
-            for (int i = 0; i < n; ++i) sim_->step();
+    for (int i = 0; i < std::max(n, 1); ++i) {
+        {
+            std::lock_guard<std::mutex> lock(sim_mutex_);
+            if (i == 0) apply_view();
+            if (has_planet_ && i < n) sim_->step();
+        }
+        watch_fate();
     }
     publish();
 }

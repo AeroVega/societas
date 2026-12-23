@@ -3,7 +3,6 @@
 #include <algorithm>
 #include <cmath>
 #include <limits>
-#include <optional>
 
 #include "societas/sim/lake_water.h"
 #include "societas/sim/region.h"
@@ -39,9 +38,9 @@ constexpr double kVillageYardKm = 0.070;
 constexpr double kCloseRelief = 12.0;
 constexpr double kSiteMaxGrade = 0.10;
 
-// Site rule 0: the rule places were founded by before save version 52, kept as it was so that every one
-// of them stands where it always stood. Use the same underlying relief on both sides of a tile handoff. Choosing
-// from resident triangles would move a home when the camera returned.
+// Site rule 0: the rule places were founded by before save version 52, kept so that each of them stands
+// where it did as nearly as the shores and rivers allow. Use the same underlying relief on both sides of a
+// tile handoff. Choosing from resident triangles would move a home when the camera returned.
 Vector3 founded_before_v52(const core::Snapshot &s, const core::Group &g, const RiverMaskMirror *water) {
     const auto &grid = *s.grid;
     const double radius = s.params.radius_km;
@@ -57,20 +56,13 @@ Vector3 founded_before_v52(const core::Snapshot &s, const core::Group &g, const 
     }
     Vector3 up, north, east;
     frame_at(origin, up, north, east);
+    const core::DrawnLand land = drawn_land(s, water);
     auto height = [&](const Vector3 &d) {
-        return core::region_height_m(grid, s.elevation, s.config.seed, radius, to_core(d), 1.0, s.fine.get())
-               - s.params.ocean_level_m;
+        const double h = core::region_height_m(grid, s.elevation, s.config.seed, radius, to_core(d), 1.0, s.fine.get()) - s.params.ocean_level_m;
+        return h > 2.0 ? h : land.wet(to_core(d)) ? std::min(h, 0.0) : 2.0;  // the drawn shore runs a little way off the smooth one
     };
-    // Keep the broad relief for ranking, but validate the winning yard on
-    // both close-up graphics presets, independently of camera residency.
-    auto clearance = [&](const Vector3 &d) {
-        if (!s.terrain_mask) return height(d);
-        double low = 1e30;
-        for (int side : {33, 41})
-            low = std::min(low, core::terrain_elevation_m(grid, s.elevation, *s.terrain_mask, s.config.seed,
-                radius, s.params.ocean_level_m, 12.0, to_core(d), side, s.lake_water.get(), s.fine.get()) - s.params.ocean_level_m);
-        return low;
-    };
+    // Keep the broad relief for ranking, but validate the winning yard on the ground as drawn.
+    auto clearance = [&](const Vector3 &d) { return land.standing_m(to_core(d)); };
     Vector3 best = origin;
     int quality = 0;
     double score = -1e30;
@@ -137,11 +129,9 @@ Vector3 founded_before_v52(const core::Snapshot &s, const core::Group &g, const 
             if (s.elevation[neighbour] > s.params.ocean_level_m) continue;
             Vector3 wet = to_godot(grid.center(neighbour));
             Vector3 dry = center;
-            if (height(wet) > 0.0) continue;
             for (int i = 0; i < 16; ++i) {
                 const Vector3 mid = (wet + dry).normalized();
-                if (height(mid) > 0.0) dry = mid;
-                else wet = mid;
+                (land.wet(to_core(mid)) ? wet : dry) = mid;
             }
             const double span = dry.distance_to(center) * radius;
             if (span <= 0.0) continue;
@@ -151,14 +141,6 @@ Vector3 founded_before_v52(const core::Snapshot &s, const core::Group &g, const 
     }
     // A lake's towns stand by its water too, on whichever shore of their cell has the best ground.
     if (!g.above_flood() && s.lake_water && !s.lake_water->empty()) {
-        const core::GradientNoise noise = core::terrain_noise(s.config.seed);
-        auto shore_km = [&](const Vector3 &d) {
-            int ids[3];
-            double w[3];
-            const core::Vec3 at = to_core(d);
-            core::cell_weights(grid, at, ids, w);
-            return core::lake_shore(*s.lake_water, noise, at, ids, w).shore_km;
-        };
         for (int e = grid.neighbor_begin(g.cell); e < grid.neighbor_end(g.cell); ++e) {
             const int neighbour = grid.neighbor(e);
             if (!core::lake_cell(s.lake_water.get(), neighbour)) continue;
@@ -166,8 +148,7 @@ Vector3 founded_before_v52(const core::Snapshot &s, const core::Group &g, const 
             Vector3 dry = center;
             for (int i = 0; i < 16; ++i) {
                 const Vector3 mid = (wet + dry).normalized();
-                if (shore_km(mid) > 0.0) wet = mid;
-                else dry = mid;
+                (land.wet(to_core(mid)) ? wet : dry) = mid;
             }
             const double span = dry.distance_to(center) * radius;
             if (span <= 0.0) continue;
@@ -210,40 +191,23 @@ struct Survey {
     const int cell;
     const double radius;
     const Vector3 centre;
-    std::optional<core::GradientNoise> noise;
+    const core::DrawnLand land;
     Vector3 up, north, east;
 
     Survey(const core::Snapshot &snap, int c, const RiverMaskMirror *w)
-        : s(snap), water(w), grid(*snap.grid), cell(c), radius(snap.params.radius_km), centre(to_godot(snap.grid->center(c))) {
-        if (s.lake_water && !s.lake_water->empty()) noise.emplace(core::terrain_noise(s.config.seed));
+        : s(snap), water(w), grid(*snap.grid), cell(c), radius(snap.params.radius_km), centre(to_godot(snap.grid->center(c))),
+          land(drawn_land(snap, w)) {
         frame_at(centre, up, north, east);
     }
 
     Vector3 at(const Vector3 &d, double x_km, double y_km) const { return offset_dir(d, north, east, x_km, y_km, 1, radius); }
     // The land's own relief, metres above the sea, the same at every distance of the camera.
     double height(const Vector3 &d) const {
-        return core::region_height_m(grid, s.elevation, s.config.seed, radius, to_core(d), 1.0, s.fine.get()) - s.params.ocean_level_m;
+        return std::max(1.0, core::region_height_m(grid, s.elevation, s.config.seed, radius, to_core(d), 1.0, s.fine.get()) - s.params.ocean_level_m);
     }
-    // The ground as drawn close up, the lower of the two detail presets.
-    double drawn(const Vector3 &d) const {
-        if (!s.terrain_mask) return height(d);
-        double low = 1e30;
-        for (int side : {33, 41})
-            low = std::min(low, core::terrain_elevation_m(grid, s.elevation, *s.terrain_mask, s.config.seed, radius,
-                                                          s.params.ocean_level_m, kCloseRelief, to_core(d), side,
-                                                          s.lake_water.get(), s.fine.get()) - s.params.ocean_level_m);
-        return low;
-    }
-    // How far into a lake (above 0) or from it.
-    double lake_km(const Vector3 &d) const {
-        if (!noise) return core::lakes::kNoShoreKm;
-        int ids[3];
-        double w[3];
-        const core::Vec3 v = to_core(d);
-        core::cell_weights(grid, v, ids, w);
-        return core::lake_shore(*s.lake_water, *noise, v, ids, w).shore_km;
-    }
-    bool wet(const Vector3 &d) const { return height(d) <= 0.0 || lake_km(d) > 0.0; }
+    // The ground as drawn close up; below 0 in the sea and in a lake.
+    double drawn(const Vector3 &d) const { return land.standing_m(to_core(d)); }
+    bool wet(const Vector3 &d) const { return land.wet(to_core(d)); }
     // From the district's own line, km (below 0 outside it).
     double inside_km(const Vector3 &d) const {
         double least = 1e9;
@@ -332,7 +296,7 @@ struct Survey {
     }
 
     void add(std::vector<Spot> &out, const Vector3 &d, double shore_km) const {
-        if (inside_km(d) < kEdgeKm || (water && water->clearance_dir(d) < 0.06) || height(d) < 2.0) return;
+        if (inside_km(d) < kEdgeKm || (water && water->clearance_dir(d) < 0.06) || wet(d)) return;
         Spot p{d, shore_km, 0.0};
         p.score = worth(p) + 0.3 * (2.0 * whim(static_cast<int>(out.size())) - 1.0);
         out.push_back(p);

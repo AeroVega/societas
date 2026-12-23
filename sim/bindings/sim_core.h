@@ -308,6 +308,8 @@ public:
     bool river_covers_footprint(const godot::PackedVector3Array &corners, double margin_km) const;
     godot::Dictionary build_river_geometry(int64_t serial, double planet_km, const godot::Vector3 &cam_target,
                                            double window_km);
+    godot::Dictionary survey_rivers() const;
+    godot::Array waterfalls_near(const godot::Vector3 &dir, double within_km) const;
     godot::Dictionary prepare_river_gpu_window(const godot::Vector3 &cam_target, double planet_km,
                                                double window_km) const;
     godot::Array project_river_courses(int64_t geo_serial, int64_t passage_serial,
@@ -475,6 +477,8 @@ public:
     void set_view(const godot::Vector3 &direction, double reach = 0.0);
     godot::Dictionary get_watched_explanation() const;
     godot::PackedByteArray save_bytes();
+    // Where the planet is saved at the first warning sign of a runaway (SimRunner::keep_safe_point).
+    void keep_safe_point(const godot::String &path, const godot::String &name);
     // Saves on the sim thread to an absolute path (see SimRunner::save_to_file).
     void save_to_file(const godot::String &path, const godot::String &name, const godot::String &saved_at,
                       const godot::String &previous_path);

@@ -16,6 +16,7 @@ var _view_sent_ms := -100000
 var sun_light: DirectionalLight3D
 var _land_contact: MeshInstance3D
 var sky_life: SkyLife            # birds by day, fireflies after dark
+var falls_view: FallsView        # the water, foam and mist of the waterfalls close by
 var air: AirView                  # the sky, clouds, haze and weather close to the land
 var world_env: WorldEnvironment
 var ui: Control
@@ -80,7 +81,6 @@ var event_view: Node3D
 var flow_view: Node3D
 var _moon_known := -1        # -1 until a planet's first snapshot; then 0 or 1
 var _moon_strike := Vector3.RIGHT
-const FATE_LOST := 4
 var _fate_seen := -1  # the fate stage last seen for this planet; -1 until its first snapshot
 var _safe_ms := -100000  # when the last safe point was saved before a big change
 var _safe_ours := false  # the safe point on disk was saved from this planet (not one played before)
@@ -210,6 +210,9 @@ func _ready() -> void:
 	sky_life = SkyLife.new()
 	sky_life.setup(self)
 	world_root.add_child(sky_life)
+	falls_view = FallsView.new()
+	falls_view.setup(self)
+	world_root.add_child(falls_view)
 	event_view = load("res://scripts/event_view.gd").new()
 	event_view.name = "EventView"
 	world_root.add_child(event_view)
@@ -447,6 +450,8 @@ func new_planet(config: Dictionary) -> void:
 
 # Snapshots up to the current version still show the old planet.
 func _forget_planet() -> void:
+	DirAccess.make_dir_recursive_absolute(ProjectSettings.globalize_path(Game.save_dir))
+	sim.keep_safe_point(Game.slot_absolute_path(Game.SAFE_SLOT), "Last safe point")
 	_safe_ms = -100000
 	_moon_known = -1
 	_fate_seen = -1
@@ -558,9 +563,9 @@ func toggle_pause() -> void:
 	set_paused(not state.get("paused", false))
 
 
-# The planet's fate: the first warning sign of a runaway saves a last safe
-# point, so there is always somewhere to go back to; the alarm and the point
-# of no return pause the game and say so.
+# The planet's fate: at the first warning sign of a runaway the core saves a
+# last safe point (SimRunner.keep_safe_point), so there is always somewhere to
+# go back to; the alarm and the point of no return pause the game and say so.
 func _sync_fate() -> void:
 	var f: Dictionary = state.get("fate", {})
 	var stage: int = f.get("stage", 0)
@@ -568,8 +573,6 @@ func _sync_fate() -> void:
 		_fate_seen = stage  # a new or loaded planet: what it already shows is no news
 		return
 	if stage > _fate_seen:
-		if _fate_seen == 0 and stage < FATE_LOST:
-			_save_safe_point()
 		if stage >= 3:
 			set_paused(true)
 		if ui:
@@ -629,7 +632,7 @@ func _guard_safe_point() -> void:
 
 
 func has_safe_point() -> bool:
-	return _safe_ours and FileAccess.file_exists(Game.slot_path(Game.SAFE_SLOT))
+	return (_safe_ours or bool(state.get("safe_point", false))) and FileAccess.file_exists(Game.slot_path(Game.SAFE_SLOT))
 
 
 # Back to the moment the first warning sign appeared, paused, so the player
@@ -639,8 +642,7 @@ func revert_to_safe_point() -> void:
 		if ui:
 			ui.flash("No safe point yet")
 		return
-	load_slot(Game.SAFE_SLOT)
-	set_paused(true)
+	load_slot(Game.SAFE_SLOT, true)
 	if ui:
 		ui.flash("Back at the last safe point, paused")
 
@@ -683,8 +685,7 @@ func return_to_worldbuilding() -> void:
 		if ui:
 			ui.flash("No \"Before the age of life\" save yet")
 		return
-	load_slot(Game.BEFORE_LIFE_SLOT)
-	set_paused(true)
+	load_slot(Game.BEFORE_LIFE_SLOT, true)
 	if ui:
 		ui.flash("Before the age of life, paused")
 
@@ -1569,7 +1570,8 @@ func save_to_slot(name: String) -> void:
 		ui.flash("Saving \"%s\"..." % name)
 
 
-func load_slot(slot: String) -> void:
+# `paused`: time stands still in it from the first, whatever speed it was saved at.
+func load_slot(slot: String, paused := false) -> void:
 	var path := Game.slot_path(slot)
 	if not FileAccess.file_exists(path):
 		if ui:
@@ -1578,6 +1580,8 @@ func load_slot(slot: String) -> void:
 	var bytes := FileAccess.get_file_as_bytes(path)
 	_safe_ours = slot == Game.SAFE_SLOT  # going back to the safe point keeps it; any other planet doesn't
 	sim.load_bytes(bytes)
+	if paused:
+		sim.set_paused(true)  # right behind the load: whatever else is asked for may wait for ticks
 	sim.set_attention(int(Game.settings.attention))
 	var info: Dictionary = SimCore.read_save_info(bytes.slice(0, 8192))
 	slot_name = String(info.get("name", slot)) if not slot.begins_with(Game.AUTOSAVE_SLOT) else ""
@@ -1948,6 +1952,8 @@ func _sync_lighting_and_globals(sun: Vector3, day_night: float) -> void:
 		air.update(sun, day_night, altitude)
 		if sky_life:
 			sky_life.update(sun)
+		if falls_view:
+			falls_view.update(sun)
 
 	# The painted look lights the land for a low camera only: a continent seen from high up takes the orbit's light.
 	var near_land := (1.0 - smoothstep(0.02, 0.16, altitude)) if (globe.overlay == 0 and day_night > 0.5) else 0.0

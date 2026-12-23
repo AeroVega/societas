@@ -2150,7 +2150,8 @@ func _harbours(items: Array, stretches: Array, biomes: PackedByteArray, unit: fl
 	# Try parallel approaches around a river mouth. A quay needs dry
 	# ground on the landward side and enough room to clear the channel.
 	const COAST_PROBES := 48
-	const COAST_OFFSETS_KM := [0.0, -0.18, 0.18, -0.5, 0.5, -1.0, 1.0]
+	const COAST_OFFSETS_KM := [0.0, -0.18, 0.18, -0.5, 0.5, -1.0, 1.0, -1.8, 1.8, -3.0, 3.0]
+	const STEEP_M := 26.0  # drawn metres the ground may climb in the first 90 m from a harbour's water
 	var known: Array = _ctx.known
 	for key in landings:
 		var e: Dictionary = landings[key]
@@ -2159,6 +2160,7 @@ func _harbours(items: Array, stretches: Array, biomes: PackedByteArray, unit: fl
 		var sea: Vector3 = e.sea
 		var across := start.cross(sea).normalized()
 		var shore := Vector3.ZERO
+		var climb := INF     # of the lowest shore found: a harbour lies on a beach, not under a cliff
 		for km: float in COAST_OFFSETS_KM:
 			var offset := across * (km / _planet_km)
 			var dirs := PackedVector3Array()
@@ -2178,9 +2180,14 @@ func _harbours(items: Array, stretches: Array, biomes: PackedByteArray, unit: fl
 						offshore = mid
 				var approach := bank.slerp(dirs[0], minf(1.0, 0.04 / maxf(bank.angle_to(dirs[0]) * _planet_km, 0.04)))
 				if float(_ctx.sim.river_clearance(bank)) >= 0.025 and float(_ctx.sim.river_clearance(approach)) >= 0.025:
-					shore = bank
+					var behind := bank.slerp(dirs[0], minf(1.0, 0.09 / maxf(bank.angle_to(dirs[0]) * _planet_km, 0.09)))
+					var rise: PackedVector3Array = _ctx.sim.surface_points(known[0], known[1], PackedVector3Array([bank, behind]), _ctx.exag, true)
+					var up_m := (rise[1].length() - rise[0].length()) * _planet_km * 1000.0 if rise.size() == 2 else 0.0
+					if up_m < climb:
+						climb = up_m
+						shore = bank
 				break
-			if shore != Vector3.ZERO:
+			if climb < STEEP_M:
 				break
 		if shore == Vector3.ZERO:
 			continue
@@ -2357,59 +2364,30 @@ func _harbour(items: Array, stretches: Array, chunk: Dictionary, id: int, g: Dic
 			PackedVector3Array([quay_pt, landing]), _ctx.exag, true)
 		if ramp.size() == 2:
 			# Boardwalk top is 0.14 m above its model origin.
-			var deck_end := ramp[0] + quay_pt * (0.65 - 0.14) * unit
-			stretches.append([chunk, "town_props/boardwalk", deck_end, ramp[1], unit, 8.0, 0.0, biome, _hash(id, 77), 0.0])
+			_ramp(stretches, chunk, ramp[0] + quay_pt * (0.65 - 0.14) * unit, ramp[1], unit, biome, _hash(id, 77))
 			dock_road = PackedVector3Array([quay_pt, landing])
 	if not g.is_empty() and not dock_road.is_empty():
 		var town := _nearest_corner(id, landing, _site_of(g))
 		var known_road := _dry_approach(landing, town, landing.angle_to(town) * _planet_km)
 		if not known_road.is_empty():
-			dock_road.append_array(known_road.slice(1))
-			var road_dirs := known_road
-			var steps := road_dirs.size() - 1
-			var road_pts: PackedVector3Array = _ctx.sim.surface_points(known[0], known[1], road_dirs, _ctx.exag, true)
+			# Up from the shore it is a path that people on foot and with loads can climb.
+			var road_dirs := _climb(known_road)
+			dock_road.append_array(road_dirs.slice(1))
 			var road_u := SceneryAssets.KM_PER_M / _planet_km
-			var s := 0
-			var harbour_run := PackedVector3Array()
-			while s < steps:
-				var from_pt: Vector3 = road_pts[s]
-				var to_pt: Vector3 = road_pts[s + 1]
-				if s < 2:
-					if _road_over_river(_ctx.sim, road_dirs[s], road_dirs[s + 1], 0.0023 / _planet_km):
-						var span := _river_span(road_dirs[s], road_dirs[s + 1], 24)
-						if span.size() == 2:
-							var ends: PackedVector3Array = _ctx.sim.surface_points(known[0], known[1],
-								PackedVector3Array([span[0], span[1]]), _ctx.exag, true)
-							if ends.size() == 2:
-								if ends[0].distance_to(from_pt) > 1e-9:
-									stretches.append([chunk, "town_props/boardwalk", from_pt, ends[0], unit * 0.85, 8.0, 0.08, biome, _hash(id * 131 + s, 77), 0.0])
-								stretches.append([chunk, "ways/bridge", ends[0], ends[1], road_u, 14.0, 0.95, biome, _hash(id * 131 + s, 79), 0.0])
-								from_pt = ends[1]
-					if from_pt.distance_to(to_pt) > 1e-9:
-						stretches.append([chunk, "town_props/boardwalk", from_pt, to_pt, unit * 0.85, 8.0, 0.08, biome, _hash(id * 131 + s, 77), 0.0])
-				else:
-					if _road_over_river(_ctx.sim, road_dirs[s], road_dirs[s + 1], 0.0023 / _planet_km):
-						var span := _river_span(road_dirs[s], road_dirs[s + 1], 24)
-						if span.size() == 2:
-							var ends: PackedVector3Array = _ctx.sim.surface_points(known[0], known[1],
-								PackedVector3Array([span[0], span[1]]), _ctx.exag, true)
-							if ends.size() == 2:
-								if ends[0].distance_to(from_pt) > 1e-9:
-									harbour_run.append(road_dirs[s])
-									harbour_run.append(span[0])
-								if harbour_run.size() >= 2:
-									_append_road_ribbon(chunk, harbour_run, 1.6, true, 0.92, true, true)
-								harbour_run.clear()
-								stretches.append([chunk, "ways/bridge", ends[0], ends[1], road_u, 14.0, 0.95, biome, _hash(id * 131 + s, 79), 0.0])
-								harbour_run.append(span[1])
-								s += 1
-								continue
-					if harbour_run.is_empty():
-						harbour_run.append(road_dirs[s])
-					harbour_run.append(road_dirs[s + 1])
-				s += 1
-			if harbour_run.size() >= 2:
-				_append_road_ribbon(chunk, harbour_run, 1.6, true, 0.92, true, true)
+			# (it begins under the last boards, where its own thin end does not show)
+			var harbour_run := PackedVector3Array([landing.move_toward(quay_pt, minf(2.6 * unit, 0.5 * landing.distance_to(quay_pt))).normalized(), road_dirs[0]])
+			for s in road_dirs.size() - 1:
+				if _road_over_river(_ctx.sim, road_dirs[s], road_dirs[s + 1], 0.0023 / _planet_km):
+					var span := _river_span(road_dirs[s], road_dirs[s + 1], 24)
+					if span.size() == 2:
+						var ends: PackedVector3Array = _ctx.sim.surface_points(known[0], known[1], span, _ctx.exag, true)
+						if ends.size() == 2:
+							harbour_run.append(span[0])
+							_harbour_way(chunk, harbour_run, known)
+							stretches.append([chunk, "ways/bridge", ends[0], ends[1], road_u, 14.0, 0.95, biome, _hash(id * 131 + s, 79), 0.0])
+							harbour_run = PackedVector3Array([span[1]])
+				harbour_run.append(road_dirs[s + 1])
+			_harbour_way(chunk, harbour_run, known)
 
 	_port_layouts[id] = {
 		"port_shore": c,
@@ -2431,6 +2409,111 @@ func _nearest_corner(id: int, at: Vector3, site: Vector3) -> Vector3:
 		if corner.distance_squared_to(at) < best.distance_squared_to(at):
 			best = corner
 	return best
+
+
+# A boardwalk in short lengths from the deck to the shore, none of them lower than the ground beneath it.
+func _ramp(stretches: Array, chunk: Dictionary, deck: Vector3, shore: Vector3, unit: float, biome: int, seed_value: float) -> void:
+	const HALF_M := 0.9
+	var pieces := clampi(ceili(deck.distance_to(shore) / (3.0 * unit)), 1, 12)
+	var side := deck.cross(shore).normalized() * HALF_M * unit
+	var line := PackedVector3Array()
+	var under := PackedVector3Array()   # at each joint, and half way along each length
+	for i in 2 * pieces + 1:
+		var p := deck.lerp(shore, 0.5 * i / pieces)
+		if i % 2 == 0:
+			line.append(p)
+		under.append_array([(p - side).normalized(), p.normalized(), (p + side).normalized()])
+	var known: Array = _ctx.known
+	var ground: PackedVector3Array = _ctx.sim.surface_points(known[0], known[1], under, _ctx.exag, true)
+	if ground.size() != under.size():
+		return
+	var least := PackedFloat64Array()
+	for i in 2 * pieces + 1:
+		least.append(maxf(ground[3 * i].length(), maxf(ground[3 * i + 1].length(), ground[3 * i + 2].length())) + 0.05 * unit)
+	for i in pieces + 1:
+		line[i] = line[i].normalized() * maxf(line[i].length(), least[2 * i])
+	for i in pieces:
+		var short := least[2 * i + 1] - 0.5 * (line[i].length() + line[i + 1].length())
+		if short > 0.0:
+			line[i] += line[i].normalized() * short
+			line[i + 1] += line[i + 1].normalized() * short
+	for i in pieces:
+		stretches.append([chunk, "town_props/boardwalk", line[i], line[i + 1], unit, 8.0, 0.0, biome, seed_value, 0.0])
+
+
+func _harbour_way(chunk: Dictionary, run: PackedVector3Array, known: Array) -> void:
+	if run.size() < 2:
+		return
+	var pts: PackedVector3Array = _ctx.sim.surface_points(known[0], known[1], run, _ctx.exag, true)
+	if pts.size() == run.size():
+		_append_road_ribbon(chunk, _follow_ground(pts, known), 1.6, true, 0.92, true, true)
+
+
+# The way up from a harbour. Where the ground beside the shore is too steep to walk straight up, the path goes
+# back and forth across the slope, no steeper than CLIMB, until it comes out on easy ground and joins `road`.
+func _climb(road: PackedVector3Array) -> PackedVector3Array:
+	const CLIMB := 0.42       # metres up, as drawn, for a metre along
+	const STEP_M := 6.0
+	const LEG_M := 42.0       # across the slope before it turns
+	const EASY_M := 66.0
+	const MOST := 260
+	const LOOK_M := 5.0
+	var known: Array = _ctx.known
+	var m_per := _planet_km * 1000.0
+	var f := RegionView.frame_at(road[0])
+	var to_dir := func(p: Vector2) -> Vector3: return (road[0] + ((f[2] as Vector3) * p.x + (f[1] as Vector3) * p.y) / m_per).normalized()
+	var flat := func(d: Vector3) -> Vector2: return Vector2((d - road[0]).dot(f[2]), (d - road[0]).dot(f[1])) * m_per
+	var threshold := float(_ctx.sea) + DRY_MIN_M * 0.5
+	var out := PackedVector3Array([road[0]])
+	var p := Vector2.ZERO
+	var easy := 0.0
+	var turn := 1.0
+	var leg := 0.5 * LEG_M
+	for _i in MOST:
+		# Where the straight road is at least a little way ahead of here.
+		var next := road.size() - 1
+		for k in range(1, road.size()):
+			if (flat.call(road[k]) as Vector2).length() > p.length() + 30.0:
+				next = k
+				break
+		var goal: Vector2 = flat.call(road[next])
+		if easy >= EASY_M or p.distance_to(goal) < 2.0 * STEP_M:
+			out.append_array(road.slice(next))
+			return out if out.size() > 1 else road
+		var ahead := (goal - p).normalized()
+		var look := PackedVector3Array()
+		for o: Vector2 in [Vector2.ZERO, Vector2(LOOK_M, 0), Vector2(-LOOK_M, 0), Vector2(0, LOOK_M), Vector2(0, -LOOK_M)]:
+			look.append(to_dir.call(p + o))
+		var seen: Array = _ctx.sim.land_samples(known[0], known[1], look, _ctx.exag)
+		var r: PackedFloat64Array = seen[2]
+		if r.size() != 5:
+			return road
+		var slope := Vector2(r[1] - r[2], r[3] - r[4]) * m_per / (2.0 * LOOK_M)
+		var steep := slope.length()
+		var way := ahead
+		if absf(ahead.dot(slope)) > CLIMB:
+			easy = 0.0
+			var up := slope / steep * signf(ahead.dot(slope))
+			var along := sqrt(1.0 - (CLIMB / steep) * (CLIMB / steep))
+			if leg >= LEG_M:
+				turn = -turn
+				leg = 0.0
+			way = up * (CLIMB / steep) + up.orthogonal() * along * turn
+			# Not into the water, nor a river.
+			for _side in 2:
+				var there: Vector3 = to_dir.call(p + way * 2.0 * STEP_M)
+				var height: PackedFloat32Array = _ctx.sim.land_samples(known[0], known[1], PackedVector3Array([there]), _ctx.exag)[1]
+				if height.size() == 1 and height[0] >= threshold and float(_ctx.sim.river_clearance(there)) > 0.004:
+					break
+				turn = -turn
+				leg = 0.0
+				way = up * (CLIMB / steep) + up.orthogonal() * along * turn
+			leg += STEP_M * along
+		else:
+			easy += STEP_M
+		p += way * STEP_M
+		out.append(to_dir.call(p))
+	return road   # no way up: straight on, as the ground lies
 
 
 # Pick a continuous dry approach; avoid leaving disconnected road pieces

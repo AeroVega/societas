@@ -30,8 +30,8 @@
 #   --aim-rain                 pin a rain forecast at the --look-cell site when opening a save
 #   --open=<save path> [--look-cell=<cell>]  load a save and hand the game to the player (paused)
 #   --benchmark=<json path>    run the frame-rate benchmark, then quit
-#   --settlement-shots=<dir> --save=<path> [--stage=shots|survey|flight] [--views=<json>]  settlement captures (scripts/settlement_shots.gd)
 #   --tour=<steps.json> --out=<dir>  a scripted play-through of the worldbuilding tools (scripts/planet_tour.gd)
+#   --settlement-shots=<dir> --save=<path> [--stage=shots|survey|water|flight] [--views=<json>]  settlement captures (scripts/settlement_shots.gd)
 #   --flow                     run the scripted play-scene walkthrough (tests/flow_test.gd), exit 0 on pass
 #   --kit=<dir>                render the template review kit (scripts/review_kit.gd), then quit
 extends Node

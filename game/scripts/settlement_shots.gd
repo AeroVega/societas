@@ -1,10 +1,11 @@
-# Settlement captures (--settlement-shots=<dir> --save=<path> [--stage=shots|survey|flight] [--views=<json>]
-# [--group=<id>] [--film] [--advance=<years>] [--keep=<path>]): opens a save paused, runs it --advance years on
+# Settlement captures (--settlement-shots=<dir> --save=<path> [--stage=shots|survey|water|flight] [--views=<json>]
+# [--group=<id>] [--film] [--graphics=0|1|2] [--advance=<years>] [--keep=<path>]): opens a save paused, runs it --advance years on
 # (and writes the later world to --keep), hides the interface, and
 #   --stage=shots   takes every view of a views file at 1920 x 1080. The same file against two builds
-#                   gives matched before and after pictures
+#                   gives matched before and after pictures. Each is printed with its GPU time
 #   --stage=survey  writes <dir>/sites.json: where every settlement is drawn, with its people, rank, roles,
 #                   water and climate, for choosing views and measuring how places are spread
+#   --stage=water   writes <dir>/water.json: river mouths, climbing rivers, lakes and towns where the water breaks (water_survey.gd)
 #   --stage=flight  flies the camera route of PR #90 over --group (down from orbit to the streets, along
 #                   them, out and back round the detail thresholds) and writes <dir>/flight_<id>.csv, a frame
 #                   time a row; with --film, a fixed 16 frames a second is saved as pictures instead, and the
@@ -12,7 +13,9 @@
 #
 # The views file is {"shots": [{"name": n, "group": id or "dir": [x, y, z], "km": camera distance,
 # "heading": deg, "tilt": deg above the horizon, "sun": [bearing deg, height deg], "map": true}]}.
-# "at": "landing" looks at where the first street meets the water. "map" keeps the settlement symbols and the
+# "at": "landing" looks at where the first street meets the water; "at": "port" at its harbour, with the heading
+# counted from the way its pier runs. "at": "fall" looks at the foot of the nearest waterfall, or with "sea": true
+# of the nearest stream that leaps into the sea, with the heading counted from facing it. "map" keeps the settlement symbols and the
 # routes, for the regional views. A view may name its "save" (a file
 # name without its ending): a run takes only its own save's views. Run it with tools/settlement-shots.ps1.
 extends RefCounted
@@ -37,6 +40,10 @@ func run(main_node: Node, opts: Dictionary) -> int:
 	DisplayServer.window_set_vsync_mode(DisplayServer.VSYNC_DISABLED)
 	Engine.max_fps = 0
 	main._autosave.stop()
+	if opts.has("graphics"):
+		# For this run only: the player's settings file is not written.
+		Game.settings["graphics"] = int(opts["graphics"])
+		Game.settings_changed.emit()
 	var save := String(opts.get("save", ""))
 	if not await _load_save(save):
 		return 1
@@ -56,6 +63,8 @@ func run(main_node: Node, opts: Dictionary) -> int:
 			_check_water()
 			for id in String(opts.get("groups", "")).split(",", false):
 				_plan(int(id))
+		"water":
+			load("res://scripts/water_survey.gd").new().run(main, dir)
 		"flight":
 			return await _flight(int(opts.get("group", "-1")), opts.has("film"))
 		_:
@@ -124,7 +133,28 @@ func _shots(views_path: String, save_name: String, only: String) -> int:
 			printerr("settlement shots: no place for ", v["name"])
 			continue
 		main.sun_hold = _sun_of(at, v.get("sun", SUN))
-		main.rig.frame(at, float(v["km"]) / _planet_km(), deg_to_rad(float(v.get("heading", 0.0))), deg_to_rad(float(v["tilt"])))
+		var heading := deg_to_rad(float(v.get("heading", 0.0)))
+		if v.get("at", "") == "port":
+			main.rig.frame(at, 2.0 / _planet_km(), heading, deg_to_rad(40.0))
+			await _settle(at)
+			var port: Dictionary = main.society_view.places.town_layouts.get(int(v["group"]), {})
+			if not port.has("port_shore"):
+				printerr("settlement shots: no harbour for ", v["name"])
+				continue
+			at = port["port_shore"]
+			var f := RegionView.frame_at(at)
+			var out: Vector3 = (port["pier_tip"] as Vector3) - (port["quay_pos"] as Vector3)
+			heading += atan2(out.dot(f[2]), out.dot(f[1]))
+		elif v.get("at", "") == "fall":
+			var falls: Array = main.sim.waterfalls_near(at, 3000.0).filter(func(w: Dictionary) -> bool: return w["to_sea"] == v.get("sea", false))
+			if falls.is_empty():
+				printerr("settlement shots: no waterfall for ", v["name"])
+				continue
+			at = falls[0]["foot"]
+			var f := RegionView.frame_at(at)
+			heading += atan2(-(falls[0]["way"] as Vector3).dot(f[2]), -(falls[0]["way"] as Vector3).dot(f[1]))
+			main.sun_hold = _sun_of(at, v.get("sun", SUN))
+		main.rig.frame(at, float(v["km"]) / _planet_km(), heading, deg_to_rad(float(v["tilt"])))
 		await _settle(at)
 		_hide_marks(bool(v.get("map", false)))
 		await tree.process_frame
@@ -133,8 +163,20 @@ func _shots(views_path: String, save_name: String, only: String) -> int:
 		if img.get_width() != WIDTH or img.get_height() != HEIGHT:
 			img.resize(WIDTH, HEIGHT, Image.INTERPOLATE_LANCZOS)
 		img.save_png(dir.path_join(String(v["name"]) + ".png"))
-		print("saved ", v["name"])
+		print("saved %s gpu_ms=%.2f" % [v["name"], await _gpu_ms()])
 	return 0
+
+
+# The settled view's cost on the graphics card: the middle of 31 frames.
+func _gpu_ms() -> float:
+	var view: RID = main.get_viewport().get_viewport_rid()
+	RenderingServer.viewport_set_measure_render_time(view, true)
+	var times: Array[float] = []
+	for _i in 31:
+		await tree.process_frame
+		times.append(RenderingServer.viewport_get_measured_render_time_gpu(view))
+	times.sort()
+	return times[15]
 
 
 func _planet_km() -> float:

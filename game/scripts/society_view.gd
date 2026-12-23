@@ -59,11 +59,6 @@ var river_geometry_serial := 0
 var _river_gpu_task := -1
 var _river_gpu_box := [{}]
 var _river_gpu_serial := 0
-var _river_seg_a := PackedVector3Array()
-var _river_seg_b := PackedVector3Array()
-var _river_seg_half := PackedFloat32Array()
-var _river_seg_style := PackedVector3Array()
-var _river_seg_reach := PackedInt32Array()
 var _river_colour_key := ""
 var _courses: Array = []
 var _river_state_texture: ImageTexture
@@ -391,11 +386,6 @@ func clear() -> void:
 	_mask_serial += 1
 	river_geometry_serial += 1
 	_river_gpu_serial += 1
-	_river_seg_a = PackedVector3Array()
-	_river_seg_b = PackedVector3Array()
-	_river_seg_half = PackedFloat32Array()
-	_river_seg_style = PackedVector3Array()
-	_river_seg_reach = PackedInt32Array()
 	river_mask = RiverMask.new()
 	river_mask.serial = _mask_serial
 	_river_geometry_key = ""
@@ -1061,114 +1051,6 @@ func _sync_rivers() -> void:
 # out the shader draws every river at least a couple of pixels wide.
 static func river_width_km(flow_km3: float) -> float:
 	return 0.024 * sqrt(maxf(flow_km3, 1.5))
-
-
-# Meanders each reach in its own local tangent frame at the reach midpoint, so rivers
-# are distortion-free and deterministic at every latitude and colony across the planet.
-func _build_courses(from: PackedVector3Array, to: PackedVector3Array, flow: PackedFloat32Array,
-		mouth: PackedByteArray, known: Array) -> void:
-	_courses.clear()
-	_mask_serial += 1
-	river_geometry_serial += 1
-	_river_gpu_serial += 1
-	var planet_km := _planet_km()
-	var lift := RIVER_LIFT_M * _exaggeration() / (planet_km * 1000.0)
-	var upstream := {}
-	var downstream := {}
-	for i in from.size():
-		downstream[from[i]] = i
-		var prior: int = upstream.get(to[i], -1)
-		if prior < 0 or flow[i] > flow[prior]:
-			upstream[to[i]] = i
-	var endpoints := from.duplicate()
-	endpoints.append_array(to)
-	var elevations: PackedFloat32Array = main.sim.map_samples(endpoints).get("height_m", PackedFloat32Array())
-	var dirs := PackedVector3Array()
-	var counts := PackedInt32Array()
-	_river_seg_a = PackedVector3Array()
-	_river_seg_b = PackedVector3Array()
-	_river_seg_half = PackedFloat32Array()
-	_river_seg_style = PackedVector3Array()
-	_river_seg_reach = PackedInt32Array()
-	for i in from.size():
-		var source := from[i]
-		var outlet := to[i]
-		var mid_dir := (source + outlet).normalized()
-		var f := RegionView.frame_at(mid_dir)
-		var u: Vector3 = f[0]
-		var n: Vector3 = f[1]
-		var e: Vector3 = f[2]
-		var a := RiverMask.local_of_frame(source, u, n, e, planet_km)
-		var b := RiverMask.local_of_frame(outlet, u, n, e, planet_km)
-		var forward := (b - a).normalized()
-		var enter := forward
-		var leave := forward
-		var prior: int = upstream.get(source, -1)
-		var next_r: int = downstream.get(outlet, -1)
-		if prior >= 0:
-			enter = ((a - RiverMask.local_of_frame(from[prior], u, n, e, planet_km)).normalized() + forward).normalized()
-		if next_r >= 0:
-			var trunk: int = upstream[outlet]
-			var trunk_dir := (b - RiverMask.local_of_frame(from[trunk], u, n, e, planet_km)).normalized()
-			leave = (trunk_dir + (RiverMask.local_of_frame(to[next_r], u, n, e, planet_km) - b).normalized()).normalized()
-		var coast := mouth[i] != 0
-		var end_dir := source.slerp(outlet, 0.5).normalized() if coast else outlet
-		var width := river_width_km(flow[i])
-		var half_km := width * 0.5
-		# The channel changes width along the reach to meet its neighbours, and
-		# flares into an estuary at the sea.
-		var width_in := width * 0.8 if prior < 0 else 0.5 * (width + river_width_km(flow[prior]))
-		var width_out := width * 2.0 if coast else (width if next_r < 0 else 0.5 * (width + river_width_km(flow[next_r])))
-		var phase := source.x * 773.0 + source.z * 439.0
-		var grade := 0.0
-		if elevations.size() == endpoints.size():
-			grade = absf(elevations[i] - elevations[from.size() + i]) / maxf(1.0, a.distance_to(b))
-		var path := PackedVector3Array()
-		var end_2d := RiverMask.local_of_frame(end_dir, u, n, e, planet_km)
-		var centreline := RiverMask.meander(a, end_2d, enter, forward if coast else leave, half_km, phase, grade)
-		for point in centreline:
-			path.append(RiverMask.dir_of_frame(point, u, n, e, planet_km))
-		path[0] = source
-		path[-1] = end_dir
-		dirs.append_array(path)
-		counts.append(path.size())
-		var seg_dirs := path.duplicate()
-		if coast:
-			seg_dirs.append(outlet)
-		var total_len := 0.0
-		var spans := PackedFloat32Array()
-		for k in seg_dirs.size() - 1:
-			var sp := seg_dirs[k].angle_to(seg_dirs[k + 1]) * planet_km
-			spans.append(sp)
-			total_len += sp
-		if total_len >= 0.001:
-			var dist_acc := 0.0
-			for k in seg_dirs.size() - 1:
-				var sp := spans[k]
-				if sp <= 0.00001:
-					continue
-				_river_seg_a.append(seg_dirs[k])
-				_river_seg_b.append(seg_dirs[k + 1])
-				_river_seg_half.append(0.5 * lerpf(width_in, width_out, (dist_acc + sp * 0.5) / total_len))
-				_river_seg_style.append(Vector3(i, dist_acc / total_len, sp / total_len))
-				_river_seg_reach.append(i)
-				dist_acc += sp
-	var placed: PackedVector3Array = main.sim.surface_points(known[0], known[1], dirs, _exaggeration(), true)
-	var offset := 0
-	for count in counts:
-		var points := placed.slice(offset, offset + count)
-		for j in points.size():
-			points[j] += points[j].normalized() * lift
-		_courses.append(points)
-		offset += count
-	var mask := RiverMask.new()
-	mask.serial = _mask_serial
-	mask.has_global = true
-	mask.apply_prepared_gpu_data(RiverMask.prepare_gpu_data_3d(
-		main.rig.target, planet_km, GPU_RIVER_WINDOW_KM,
-		_river_seg_a, _river_seg_b, _river_seg_half, _river_seg_style))
-	river_mask = mask
-	main.region_view.set_river_mask(mask)
 
 
 static func _chaikin(pts: PackedVector3Array) -> PackedVector3Array:

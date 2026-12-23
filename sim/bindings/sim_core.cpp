@@ -351,6 +351,8 @@ void SimCore::_bind_methods() {
     ClassDB::bind_method(D_METHOD("river_covers_footprint", "corners", "margin_km"), &SimCore::river_covers_footprint);
     ClassDB::bind_method(D_METHOD("build_river_geometry", "serial", "planet_km", "cam_target", "window_km"),
                          &SimCore::build_river_geometry);
+    ClassDB::bind_method(D_METHOD("survey_rivers"), &SimCore::survey_rivers);
+    ClassDB::bind_method(D_METHOD("waterfalls_near", "dir", "within_km"), &SimCore::waterfalls_near);
     ClassDB::bind_method(D_METHOD("prepare_river_gpu_window", "cam_target", "planet_km", "window_km"),
                          &SimCore::prepare_river_gpu_window);
     ClassDB::bind_method(D_METHOD("project_river_courses", "geo_serial", "passage_serial", "known_center",
@@ -483,6 +485,7 @@ void SimCore::_bind_methods() {
     ClassDB::bind_method(D_METHOD("set_watched_cell", "cell"), &SimCore::set_watched_cell);
     ClassDB::bind_method(D_METHOD("get_watched_explanation"), &SimCore::get_watched_explanation);
     ClassDB::bind_method(D_METHOD("save_bytes"), &SimCore::save_bytes);
+    ClassDB::bind_method(D_METHOD("keep_safe_point", "path", "name"), &SimCore::keep_safe_point);
     ClassDB::bind_method(D_METHOD("save_to_file", "path", "name", "saved_at", "previous_path"), &SimCore::save_to_file);
     ClassDB::bind_static_method("SimCore", D_METHOD("read_save_info", "head"), &SimCore::read_save_info);
     ClassDB::bind_static_method("SimCore", D_METHOD("speed_names"), &SimCore::speed_names);
@@ -3414,6 +3417,7 @@ Dictionary SimCore::build_state_impl(bool include_bulk) const {
     d["busy"] = s.busy;
     d["message"] = String::utf8(s.message.c_str());
     d["saves_done"] = static_cast<int64_t>(s.saves_done);
+    d["safe_point"] = s.safe_point;
     d["last_save_ok"] = s.last_save_ok;
     d["last_save_path"] = String::utf8(s.last_save_path.c_str());
     d["last_save_message"] = String::utf8(s.last_save_message.c_str());
@@ -5023,6 +5027,10 @@ PackedByteArray SimCore::save_bytes() {
     return out;
 }
 
+void SimCore::keep_safe_point(const String &path, const String &name) {
+    runner_->keep_safe_point(path.utf8().get_data(), name.utf8().get_data());
+}
+
 void SimCore::save_to_file(const String &path, const String &name, const String &saved_at, const String &previous_path) {
     core::SaveInfo info;
     info.name = name.utf8().get_data();
@@ -5349,11 +5357,7 @@ Dictionary SimCore::build_terrain_tile_arrays(int face, int level, int tx, int t
     {
         std::lock_guard<std::mutex> lock(spatial_mu_);
         out["revision"] = tile_revision_of(s, river_counts_, key);
-        channel = [mask = river_mask_](const core::Vec3 &dir) {
-            if (!mask) return core::ChannelSample{};
-            const auto hit = mask->nearest_dir(to_godot(dir));
-            return core::ChannelSample{hit.dist, hit.half_km, hit.bed_m};
-        };
+        channel = channel_query(river_mask_);
     }
     const core::TerrainTile tile = core::build_terrain_tile(*s.grid, s.elevation, *s.terrain_mask, s.config.seed, R,
                                                             sea, exaggeration, key, side, channel, s.lake_water.get(), s.fine.get());

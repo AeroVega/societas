@@ -104,12 +104,59 @@ double FineRelief::rough(const Vec3 &dir) const {
     return r;
 }
 
+std::array<uint8_t, 16> FineRelief::most_of(const FineTile &t) {
+    std::array<uint8_t, 16> out{};
+    constexpr int kBlock = kSide / 4;
+    for (int j = 0; j < kSide; ++j)
+        for (int i = 0; i < kSide; ++i) {
+            uint8_t &m = out[static_cast<size_t>((j / kBlock) * 4 + i / kBlock)];
+            const double metres = std::abs(static_cast<int>(t.height[j * kSide + i])) * FineTile::kUnitM;
+            m = std::max(m, static_cast<uint8_t>(std::min(255.0, std::ceil(metres / 4.0))));
+        }
+    return out;
+}
+
+double FineRelief::reach_m(const Vec3 &dir) const {
+    if (tiles_.empty()) return 0.0;
+    constexpr int kBlock = kSide / 4, kBlocks = kLattice / kBlock;
+    int face;
+    double u, v;
+    dir_to_cube_face(dir, face, u, v);
+    const double fi = (u + 1.0) * 0.5 * kBlocks - 0.5, fj = (v + 1.0) * 0.5 * kBlocks - 0.5;
+    const int i0 = static_cast<int>(std::floor(fi)), j0 = static_cast<int>(std::floor(fj));
+    // Each block's value is the most of the nine round it, so that a block that holds a
+    // height gives it in full everywhere inside, and the way down begins beyond.
+    int most[4][4];
+    for (int b = 0; b < 4; ++b)
+        for (int a = 0; a < 4; ++a) {
+            int i = i0 + a - 1, j = j0 + b - 1, f = face;
+            if (i < 0 || j < 0 || i >= kBlocks || j >= kBlocks) {
+                double pu, pv;
+                dir_to_cube_face(cube_face_dir(face, -1.0 + 2.0 * (i + 0.5) / kBlocks, -1.0 + 2.0 * (j + 0.5) / kBlocks), f, pu, pv);
+                i = std::clamp(static_cast<int>((pu + 1.0) * 0.5 * kBlocks), 0, kBlocks - 1);
+                j = std::clamp(static_cast<int>((pv + 1.0) * 0.5 * kBlocks), 0, kBlocks - 1);
+            }
+            const int32_t at = index_[key_of(f, i / 4, j / 4)];
+            most[b][a] = at < 0 ? 0 : tiles_[static_cast<size_t>(at)].most[static_cast<size_t>((j % 4) * 4 + i % 4)];
+        }
+    auto nine = [&](int a, int b) {
+        int m = 0;
+        for (int y = b; y < b + 3; ++y)
+            for (int x = a; x < a + 3; ++x) m = std::max(m, most[y][x]);
+        return static_cast<double>(m);
+    };
+    auto ease = [](double t) { return t * t * (3.0 - 2.0 * t); };
+    const double s = ease(fi - i0), t = ease(fj - j0);
+    return 4.0 * ((nine(0, 0) * (1.0 - s) + nine(1, 0) * s) * (1.0 - t) + (nine(0, 1) * (1.0 - s) + nine(1, 1) * s) * t);
+}
+
 void FineRelief::set_tile(uint32_t key, std::shared_ptr<const FineTile> t) {
     if (index_.empty()) index_.assign(static_cast<size_t>(6) * kTiles * kTiles, -1);
     const int32_t at = index_[key];
     if (at >= 0) {
         if (t) {
             tiles_[at].print = print_of(*t);
+            tiles_[at].most = most_of(*t);
             tiles_[at].tile = std::move(t);
             return;
         }
@@ -119,8 +166,9 @@ void FineRelief::set_tile(uint32_t key, std::shared_ptr<const FineTile> t) {
         return;
     }
     if (!t || tiles_.size() >= kMaxTiles) return;
-    Entry e{key, std::move(t), 0};
+    Entry e{key, std::move(t), 0, {}};
     e.print = print_of(*e.tile);
+    e.most = most_of(*e.tile);
     auto it = std::lower_bound(tiles_.begin(), tiles_.end(), key, [](const Entry &a, uint32_t k) { return a.key < k; });
     it = tiles_.insert(it, std::move(e));
     for (size_t i = it - tiles_.begin(); i < tiles_.size(); ++i) index_[tiles_[i].key] = static_cast<int32_t>(i);
@@ -205,6 +253,7 @@ bool FineRelief::load(ByteReader &r) {
             !r.get_raw(t.get(), sizeof(FineTile)))
             return false;
         e.print = print_of(*t);
+        e.most = most_of(*t);
         e.tile = std::move(t);
         index_[e.key] = static_cast<int32_t>(i);
         tiles_.push_back(std::move(e));

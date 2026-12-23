@@ -952,7 +952,6 @@ PlanetSurface evaluate_true_colour_surface(
 	vec3 n_water = up;
 	float sea_ice_amt = clamp(ice, 0.0, 1.0);
 	float wind_rough = clamp(length(wind) / 14.0, 0.0, 1.0);
-	float foam = 0.0;
 	if (land < 0.999) {
 		// --- 3. Bathymetric Ocean, Dual-Layer Ripples, Fresnel Reflections & Shoreline Foam ---
 		float depth_m = max(ocean_level - elev, 0.0);
@@ -1027,29 +1026,8 @@ PlanetSurface evaluate_true_colour_surface(
 			water_col = mix(water_col, sky_refl, clamp(fresnel * 0.62, 0.0, 0.68) * (1.0 - sea_ice_amt));
 		}
 
-		// Organic shoreline foam where terrain meets sea level (visible at regional/close zoom,
-		// fades cleanly at orbital altitude so continents never get a neon coastline halo).
-		float foam_zoom = 1.0 - smoothstep(0.18, 0.68, u_zoom_blend);
-		if (foam_zoom > 0.005) {
-			float foam_range = mix(mix(42.0, 20.0, u_air_on), 85.0, u_zoom_blend);
-			float shore_norm = clamp(depth_m / foam_range, 0.0, 1.0);
-			water_col *= mix(vec3(1.0), vec3(0.40, 0.69, 0.86), shore_norm * foam_zoom);
-			if (shore_norm < 0.999) {
-				float foam_noise = sample_triplanar_scalar(terrain_noise_tex, up + vec3(anim_t * 0.0002), tw, mix(560.0, 140.0, u_zoom_blend));
-				float foam_fine = sample_triplanar_scalar(terrain_noise_tex, up - vec3(anim_t * 0.00015), tw, mix(1150.0, 280.0, u_zoom_blend));
-				float lacy = foam_noise * 0.65 + foam_fine * 0.35;
-				// Breaking waves: foam lines parallel to the shore rolling in, each a
-				// crisp leading crest with lacy wash trailing seaward, fading out to sea.
-				float roll = fract(shore_norm * 2.7 + anim_t * 0.10 + foam_noise * 0.62 + foam_fine * 0.28);
-				float crest_line = smoothstep(0.0, 0.035, roll) * (1.0 - smoothstep(0.05, 0.15, roll));
-				float wash = (1.0 - smoothstep(0.05, 0.55, roll)) * smoothstep(0.45, 0.80, lacy);
-				float broken = smoothstep(0.28, 0.58, lacy + 0.12);
-				float surf_foam = (crest_line * 0.95 + wash * 0.45) * broken * (1.0 - smoothstep(0.30, 1.0, shore_norm));
-				float crest_foam = (1.0 - smoothstep(0.0, 0.16, shore_norm)) * smoothstep(0.32, 0.72, lacy + 0.18);
-				foam = clamp(max(surf_foam, crest_foam * 0.72), 0.0, 1.0) * (1.0 - land) * (1.0 - clamp(sea_ice_amt * 1.4, 0.0, 1.0)) * foam_zoom * (1.0 - river_opening);
-				water_col = mix(water_col, mix(vec3(0.88, 0.93, 0.95), vec3(0.50, 0.55, 0.57), u_air_on), foam * mix(0.95, 0.72, u_air_on));
-			}
-		}
+		// Lower down the sea is darker. Its shore is painted there (shore_paint.gdshaderinc).
+		water_col *= mix(vec3(0.40, 0.69, 0.86), vec3(1.0), smoothstep(0.18, 0.68, u_zoom_blend));
 
 		// Sea ice blends cleanly over the water.
 		water_col = mix(water_col, tc_sea_ice.rgb * mix(0.92, 1.04, n_meso.r), sea_ice_amt);
@@ -1062,11 +1040,11 @@ PlanetSurface evaluate_true_colour_surface(
 	float land_rough = mix(0.88, 0.68, high_mask + cliff_mask * 0.5);
 	land_rough = mix(land_rough, 0.30, wet_shore);
 	land_rough = mix(land_rough, 0.44, snow_amt);
-	float water_rough = mix(0.08 + 0.09 * wind_rough, 0.52, max(foam * 0.7, sea_ice_amt));
+	float water_rough = mix(0.08 + 0.09 * wind_rough, 0.52, sea_ice_amt);
 	s.roughness = clamp(mix(water_rough, land_rough, land), 0.06, 0.96);
 
 	float land_spec = mix(0.16, 0.40, max(wet_shore, snow_amt));
-	float water_spec = mix(0.92, 0.38, max(foam * 0.6, sea_ice_amt));
+	float water_spec = mix(0.92, 0.38, sea_ice_amt);
 	s.specular = mix(water_spec, land_spec, land);
 
 	s.ao = mix(1.0, crevice, land);
@@ -1135,31 +1113,12 @@ PlanetSurface evaluate_close_ocean(
 		vec3 sky_refl = sample_ocean_sky(refl_dir, up, sun_dir, air.x, air.y);
 		water_col = mix(water_col, sky_refl, clamp(fresnel * 0.62, 0.0, 0.68) * (1.0 - sea_ice_amt));
 	}
-	float foam = 0.0;
-	float foam_zoom = 1.0 - smoothstep(0.18, 0.68, u_zoom_blend);
-	if (foam_zoom > 0.005) {
-		float foam_range = mix(mix(42.0, 20.0, u_air_on), 85.0, u_zoom_blend);
-		float shore_norm = clamp(depth_m / foam_range, 0.0, 1.0);
-		water_col *= mix(vec3(1.0), vec3(0.40, 0.69, 0.86), shore_norm * foam_zoom);
-		if (shore_norm < 0.999) {
-			float foam_noise = sample_triplanar_scalar(terrain_noise_tex, up + vec3(anim_t * 0.0002), tw, mix(560.0, 140.0, u_zoom_blend));
-			float foam_fine = sample_triplanar_scalar(terrain_noise_tex, up - vec3(anim_t * 0.00015), tw, mix(1150.0, 280.0, u_zoom_blend));
-			float lacy = foam_noise * 0.65 + foam_fine * 0.35;
-			float roll = fract(shore_norm * 2.7 + anim_t * 0.10 + foam_noise * 0.62 + foam_fine * 0.28);
-			float crest_line = smoothstep(0.0, 0.035, roll) * (1.0 - smoothstep(0.05, 0.15, roll));
-			float wash = (1.0 - smoothstep(0.05, 0.55, roll)) * smoothstep(0.45, 0.80, lacy);
-			float broken = smoothstep(0.28, 0.58, lacy + 0.12);
-			float surf_foam = (crest_line * 0.95 + wash * 0.45) * broken * (1.0 - smoothstep(0.30, 1.0, shore_norm));
-			float crest_foam = (1.0 - smoothstep(0.0, 0.16, shore_norm)) * smoothstep(0.32, 0.72, lacy + 0.18);
-			foam = clamp(max(surf_foam, crest_foam * 0.72), 0.0, 1.0) * (1.0 - land) * (1.0 - clamp(sea_ice_amt * 1.4, 0.0, 1.0)) * foam_zoom * (1.0 - river_opening);
-			water_col = mix(water_col, mix(vec3(0.88, 0.93, 0.95), vec3(0.50, 0.55, 0.57), u_air_on), foam * mix(0.95, 0.72, u_air_on));
-		}
-	}
+	water_col *= mix(vec3(0.40, 0.69, 0.86), vec3(1.0), smoothstep(0.18, 0.68, u_zoom_blend));
 	water_col = mix(water_col, tc_sea_ice.rgb * mix(0.92, 1.04, n_meso_r), sea_ice_amt);
 	s.albedo = water_col;
 	s.normal_ws = n_water;
-	s.roughness = clamp(mix(0.08 + 0.09 * wind_rough, 0.52, max(foam * 0.7, sea_ice_amt)), 0.06, 0.96);
-	s.specular = mix(0.92, 0.38, max(foam * 0.6, sea_ice_amt));
+	s.roughness = clamp(mix(0.08 + 0.09 * wind_rough, 0.52, sea_ice_amt), 0.06, 0.96);
+	s.specular = mix(0.92, 0.38, sea_ice_amt);
 	s.ao = 1.0;
 	s.cover = vec4(0.0);
 	s.emission = vec3(0.0);

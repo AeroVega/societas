@@ -32,6 +32,7 @@ struct Snapshot {
     std::string message;        // last error or status line, if any
     // The last save to a file: how many have finished, and how the last went.
     uint64_t saves_done = 0;
+    bool safe_point = false;  // the runner saved this planet's first warning sign (keep_safe_point)
     bool last_save_ok = false;
     std::string last_save_path;
     std::string last_save_message;
@@ -361,6 +362,10 @@ public:
     // existing file at path is first moved to previous_path (autosave
     // rotation). The result appears in a later snapshot.
     void save_to_file(const std::string &path, const SaveInfo &info, const std::string &previous_path = "");
+    // Where to save the planet at the first warning sign of a runaway. The runner saves it itself, between
+    // the tick that shows the sign and the next: at a million years a second the alarm can follow
+    // within a few ticks, before a view that watches the snapshots could ask for a save. "" for never.
+    void keep_safe_point(const std::string &path, const std::string &name);
 
     // The newest snapshot (never null after construction).
     std::shared_ptr<const Snapshot> latest() const;
@@ -415,6 +420,7 @@ private:
     };
     void enqueue(Request req);
     void write_save(const Request &req);
+    void watch_fate();  // after a tick: the safe point
     void finish_saves();  // on stop: applies queued commands and writes queued saves, in order
     void loop();
     bool handle_queue();  // returns true if the world changed
@@ -426,6 +432,11 @@ private:
     mutable std::mutex sim_mutex_;    // guards sim_ and has_planet_
     std::unique_ptr<Simulation> sim_;
     bool has_planet_ = false;
+
+    std::mutex safe_mutex_;  // guards the two below
+    std::string safe_path_, safe_name_;
+    int fate_stage_ = 0;  // after the last tick
+    bool safe_point_ = false;
 
     std::mutex queue_mutex_;
     std::deque<Request> queue_;

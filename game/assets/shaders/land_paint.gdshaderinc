@@ -238,10 +238,26 @@ LandPaint land_paint(vec3 up, vec3 base_n, vec2 lp, vec2 gm, vec2 dx, vec2 dy, f
 	soil = mix(soil, mix(vec3(0.215, 0.148, 0.092), vec3(0.415, 0.315, 0.215), 0.5 * n32.r + 0.5 * n8.b), 0.85 * scrub);   // pale stony earth
 
 	soil = mix(soil, turf * (0.75 + 0.4 * n8.b), 0.80 * tundra);   // little of the far north is wholly bare
-	float beach = (1.0 - smoothstep(3.0, 14.0, above_sea + (n128.r - 0.5) * 10.0)) * (1.0 - smoothstep(0.10, 0.35, grade)) * (1.0 - kinds.k2.y);
-	soil = mix(soil, mix(vec3(0.34, 0.255, 0.165), vec3(0.47, 0.375, 0.26), n32.r), beach);
+	// The strand, up to the storm line (coast_profile_m lays its sand about 1 m high). Pale coral sand in
+	// warm seas, tan in mild ones, grey shingle where the ground is stony, black below volcanoes.
+	float beach = (1.0 - smoothstep(0.80, 1.30, above_sea + 0.5 * (n128.r - 0.5) + 0.35 * (n32.b - 0.5))) * (1.0 - smoothstep(0.38, 0.60, grade));
+	if (beach > 0.002) {
+		vec3 strand = mix(vec3(0.270, 0.200, 0.128), vec3(0.400, 0.318, 0.218), 0.6 * n32.r + 0.4 * n8.b);
+		strand = mix(strand, mix(vec3(0.420, 0.350, 0.245), vec3(0.560, 0.490, 0.365), 0.6 * n32.r + 0.4 * n8.b), tropic);
+		float shingle = clamp(kinds.k2.z + kinds.k2.x + 0.5 * tundra, 0.0, 1.0);
+		strand = mix(strand, mix(vec3(0.105, 0.100, 0.094), vec3(0.300, 0.285, 0.262), n8.g), 0.85 * shingle);
+		strand = mix(strand, mix(vec3(0.022, 0.022, 0.025), vec3(0.070, 0.066, 0.066), n32.r), clamp(1.4 * (kinds.volcanic + kinds.k1.w), 0.0, 0.92));
+		strand = mix(strand, strand * vec3(0.52, 0.50, 0.44), 0.7 * kinds.k2.y);   // mud where a river lays it
+		// Lines of weed and shell the last tides left, and the damp below them.
+		float tide = above_sea + 0.12 * (n128.g - 0.5) + 0.06 * (n32.g - 0.5);
+		float wrack = (1.0 - smoothstep(0.010, 0.035 + 0.02 * px, abs(tide - 0.42))) + 0.7 * (1.0 - smoothstep(0.010, 0.030 + 0.02 * px, abs(tide - 0.78)));
+		strand = mix(strand, vec3(0.060, 0.048, 0.030), 0.62 * wrack * smoothstep(0.42, 0.60, n8.r + 0.3 * (n32.b - 0.5)) * (1.0 - smoothstep(2.0, 9.0, px)));
+		float damp = 1.0 - smoothstep(0.16, 0.36, tide);
+		strand *= mix(vec3(1.0), vec3(0.50, 0.52, 0.56), damp);
+		soil = mix(soil, strand, beach);
+	}
 
-	float cover = growth * mix(0.55, 1.0, smoothstep(120.0, 380.0, rain)) * (1.0 - 0.9 * beach) * (1.0 - 0.85 * kinds.k0.w) * (1.0 - 0.35 * kinds.k2.z);
+	float cover = growth * mix(0.55, 1.0, smoothstep(120.0, 380.0, rain)) * (1.0 - 0.97 * beach) * (1.0 - 0.85 * kinds.k0.w) * (1.0 - 0.35 * kinds.k2.z);
 	cover *= 1.0 - 0.45 * scrub * wild * smoothstep(0.30, 0.60, n128.g);
 	cover *= 1.0 - 0.30 * savanna * wild * smoothstep(0.52, 0.64, 0.5 * n512.r + 0.5 * n32.g);
 	float bare = smoothstep(0.62, 0.36, cover + 0.55 * (n32.b * 0.5 + n128.r * 0.5 - 0.5) + 0.12 * (n8.g - 0.5));
@@ -336,6 +352,8 @@ LandPaint land_paint(vec3 up, vec3 base_n, vec2 lp, vec2 gm, vec2 dx, vec2 dy, f
 		col = mix(col, scree, apron * 0.8);
 		col = mix(col, stone, rock);
 	}
+	// The sea keeps the foot of a cliff black with weed.
+	col *= mix(vec3(1.0), vec3(0.34, 0.37, 0.34), max(rock, apron) * (1.0 - smoothstep(0.25, 1.1, above_sea + 0.5 * (n32.r - 0.5))));
 	o.rock = rock;
 	o.grass *= 1.0 - max(rock, apron);
 

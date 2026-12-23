@@ -236,18 +236,14 @@ TEST_CASE("streamed terrain tiles are deterministic across visits and reload on 
             const double sampled =
                 sample_terrain_tile_m(keys[i], c.side, c.height_m, u0 + vi * du, v0 + vi * dv, sea);
             CHECK(sampled == doctest::Approx(std::max<double>(c.height_m[idx], sea)).epsilon(1e-4));
-            if (keys[i].level != region::kTileMaxLevel) continue;
-            const double u = u0 + (vi + 0.27) * du, v = v0 + (vi + 0.68) * dv;
-            double raw;
-            sample_terrain_tile_m(keys[i], c.side, c.height_m, u, v, sea, 12.0 / (R * 1000), 0, &raw);
-            CHECK(terrain_elevation_m(loaded.grid(), loaded.elevation(), known_mask, loaded.config().seed,
-                                      R, sea, 12.0, cube_face_dir(keys[i].face, u, v), c.side) ==
-                  doctest::Approx(raw).epsilon(1e-7));
+            // What towns are laid out on is the ground that is drawn.
+            const DrawnLand land(loaded.grid(), loaded.elevation(), loaded.config().seed, R, sea);
+            CHECK(land.standing_m(c.dirs[idx]) == doctest::Approx(c.height_m[idx] - sea).epsilon(1e-5));
         }
     }
 }
 
-TEST_CASE("nothing is drawn or detailed on unknown land, and tiles follow known colonies planetwide") {
+TEST_CASE("unknown land is marked as such, and tiles follow known colonies planetwide") {
     Simulation sim;
     planet(sim);
     sim.apply(Command::of(CommandType::Commit));
@@ -304,7 +300,6 @@ TEST_CASE("nothing is drawn or detailed on unknown land, and tiles follow known 
     CHECK(build_terrain_tile(grid, sim.elevation(), mask, sim.config().seed, R, sea, 12.0, {uf, 7, 2 * utx, 2 * uty}, 9).has_known);
     for (size_t i = 0; i < unk_tile.dirs.size(); ++i) {
         CHECK(unk_tile.known[i] == 0.0f);
-        CHECK(std::fabs(unk_tile.height_m[i] - globe_height_m(grid, sim.elevation(), unk_tile.dirs[i])) < 1e-2);
     }
 
     // Looking closely at the colony yields colony tiles, zero unknown tiles, and valid 2:1 balanced stitches.
