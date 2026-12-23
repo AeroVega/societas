@@ -103,21 +103,21 @@ Each world was grown from year 0 to 1200 by its own build, so the histories diff
 | On a coast | 10% → 14% | 6% → 7% | 5% → 6% |
 | Main places | 1,924 → 1,844 | 2,723 → 3,033 | 2,282 → 2,126 |
 | Hamlets and farmsteads | 0 → 9,080 | 0 → 17,077 | 0 → 11,373 |
-| Towns and larger | 175 → 210 | 254 → 323 | 246 → 267 |
+| Places of town rank or larger | 175 → 210 | 254 → 323 | 246 → 267 |
 | Markets / ports | 107 / 170 → 126 / 227 | 185 / 145 → 202 / 188 | 138 / 106 → 141 / 108 |
 | People, millions | 6.4 → 7.3 | 12.7 → 14.6 | 10.3 → 9.6 |
 | Largest place, thousands | 99 → 53 | 114 → 103 | 60 → 61 |
 
 The median hardly moves, because two main places still cannot share a district. What went is the gap between one step and two, and the six-sided order.
 
-**Why the populations differ.** Worlds 1 and 22 hold 13% and 15% more people and world 45 holds 7% less. One history for each seed cannot separate the effect of the rules from the effect of a different history, so I would not read a trend into the totals. These differences appear in all three worlds:
+**Why the populations differ.** Worlds 1 and 22 hold 13% and 15% more people and world 45 holds 7% less. One history for each seed cannot separate the effect of the rules from the effect of a different history, so the totals do not show a trend. These differences appear in all three worlds. The reasons given are likely ones, not tested one by one:
 
-- **More towns, markets and ports**, although two of the worlds have fewer places. Neighbours close enough to trade raise each other's rank.
-- **More very small places** (under 500 people: 608 → 630, 680 → 849 and 606 → 680), in the gaps founders used to leave.
+- **More towns, markets and ports**, although two of the worlds have fewer places. A rank needs trade and services as well as people, and more places now have a neighbour close by.
+- **More very small places** (under 500 people: 608 → 630, 680 → 849 and 606 → 680). Founders now settle nearer to others where the land allows it.
 - **Dry shrubland holds more people** (1.05 → 1.90, 0.98 → 1.65 and 0.15 → 0.18 million).
 - **Rainforest places are smaller** on average (1,852 → 1,523, 1,580 → 1,300 and 1,677 → 1,421 people).
 
-The largest city of world 1 fell from 99,000 to 53,000 people because its country is shared differently. The land within 150 km of old Laidilan holds 381,000 people, against 387,000 before, but as four cities of 35,000 to 53,000 instead of one of 99,000. The same is true round its second city (367,000 → 378,000).
+The largest city of world 1 fell from 99,000 to 53,000 people because its country is shared between more towns. The land within 150 km of old Laidilan holds 381,000 people, against 387,000 before, but as four cities of 35,000 to 53,000 instead of one of 99,000. The same is true round its second city (367,000 → 378,000).
 
 ## Growth and decline
 
@@ -170,6 +170,8 @@ Run on the final code, on Windows:
 | Launcher `go vet` and `go test` | Passed |
 | Repository hygiene and documentation links | Passed |
 | Town plans against rivers, seed 1 at year 1200 | 2,000 plans, no street corner and no home in a river |
+
+The audio test passed too. **One check fails, and it fails on `main` as well:** `tools/export-playtest.ps1` stops at "The two futures no longer tell the intended story", so three of the four Stories of the Aru are not written, and `story_test` and `generation_test` were not run. Its opening plays the same on both builds, season for season. The playable build itself is written before that point. CI does not run this check. I left the story as it is, since its fix is a design choice.
 
 **New tests** (`founding_test.cpp`, `town_plan_test.cpp`): good land takes neighbours and thin land keeps them off; settlers stay off land that is lived on; a district's people add up over its places; a version 51 world opens unmoved; a plan only adds to itself as it grows; plots keep off water, the square, steep ground and one another; houses close round the square; a river town follows its bank and an inland one needs no landing. The flow test also checks that a click on a place's ground selects it.
 
