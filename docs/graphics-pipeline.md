@@ -12,15 +12,16 @@ Both region materials use `farmland.gdshaderinc`. `SimCore::sync_farm_layout` pu
 
 A place is drawn from its plan (`SimCore.town_plan`, `town_plan.h`): streets, plots with ages, yards and larger grounds, in metres from its first square. `town_dresser.gd` decides what stands on each from the place's state; `places_view.gd` lays it on the land, levels and grounds it, and uploads it.
 
-- **Two layers.** The far layer covers every place in the detailed region with its centre, its oldest homes and its working yards. The near layer (`NEAR_LAYER_KM`, 32 km round the ground under a camera lower than 30 km) adds every other home, garden, wall, lane and hamlet. Both take a plot's model from the plot's own number, so a home stays the same home between them and while the town grows.
-- **Ground.** Plots avoid the drawn water and slopes above `town_plan::kMaxPlotGrade`; each building stands on a plinth fitted to the drawn relief. Main streets and the square are paved from town rank (`road.gdshader`; the square is a grid fitted to the land). Wild trees and field patterns stay off the built-up ground, which is also what a click on a town selects (`SimCore.place_on_ground`).
+- **Two layers.** The far layer covers every place in the detailed region with its centre, its oldest homes and its working yards. The near layer (`NEAR_LAYER_KM`, 32 km round the ground under a camera lower than 30 km) adds every other home, garden, wall, lane and hamlet. Both take a plot's model from the plot's own number, so a home stays the same home between them and while the town grows. In the near layer buildings and trees change to `LOD1` at 1.6 km, and what stands no higher than a person at 0.7 km.
+- **Ground.** Plots avoid the drawn water and slopes above `town_plan::kMaxPlotGrade`; each building stands on a plinth fitted to the drawn relief. Main streets and the square are paved from town rank (`road.gdshader`; the square is a grid fitted to the land). Wild trees and field patterns stay off the built-up ground, which is also what a click on a town selects (`SimCore.place_on_ground`). Its shape reaches the ground shader as a small grid of distances for each place, not as a list of its parts, since every pixel near a town reads it.
+- **When it is laid out.** The worker lays out the places near the camera, twelve at a time and nearest first, before it dresses them. Until a place has a plan, the farm layout keeps a round of about its size clear of fields. Only the places that changed are measured again.
 - **The kit** (`game/assets/art/src/settlement_kit.py`), 48 variants with `LOD0` and `LOD1`, on the palette slots of the older art:
 
   | Family | Variants | LOD0 triangles | What it is for |
   | --- | --- | --- | --- |
   | `buildings/homestead` | 20 | 166 to 446 | five house plans (front gable, outshot, ell, twin, byre) under the four roof forms |
-  | `farm/farmyard` | 9 | 48 to 644 | barns, ricks, cart shed, trough, hives, woodpile |
-  | `walls/closes` | 10 | 32 to 688 | fences, hedges, garden walls, a gate, retaining walls, steps, garden beds |
+  | `farm/farmyard` | 9 | 48 to 376 | barns, ricks, cart shed, trough, hives, woodpile |
+  | `walls/closes` | 10 | 32 to 528 | fences, hedges, garden walls, a gate, retaining walls, steps, garden beds |
   | `harbour/waterfront` | 5 | 272 to 644 | jetty, wharf, river stairs, boat hard, net racks |
   | `props/stalls` | 4 | 162 to 476 | market pitches |
 

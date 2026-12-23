@@ -7,7 +7,7 @@
 #                   water and climate, for choosing views and measuring how places are spread
 #   --stage=flight  flies the camera route of PR #90 over --group (down from orbit to the streets, along
 #                   them, out and back round the detail thresholds) and writes <dir>/flight_<id>.csv, a frame
-#                   time a row; with --film, a fixed 8 frames a second is saved as pictures instead, and the
+#                   time a row; with --film, a fixed 16 frames a second is saved as pictures instead, and the
 #                   times mean nothing
 #
 # The views file is {"shots": [{"name": n, "group": id or "dir": [x, y, z], "km": camera distance,
@@ -363,13 +363,13 @@ func _flight(group_id: int, film: bool) -> int:
 			last = now
 			if film:
 				# Let the work of the frames between two pictures run, as it would have in play.
-				for _k in 6:
+				for _k in 3:
 					await tree.process_frame
 				await RenderingServer.frame_post_draw
 				var img: Image = main.get_viewport().get_texture().get_image()
 				img.resize(1280, 720, Image.INTERPOLATE_BILINEAR)
 				img.save_png(dir.path_join("flight_%d_%04d.png" % [group_id, i]))
-				t += 0.125
+				t += 0.0625
 			else:
 				out.store_line("%s,%.4f,%.3f,%.2f,%d,%.3f,%.3f" % [pass_name, t, ms, main.rig.dist * _planet_km(),
 					main.society_view.places.instances_drawn, RenderingServer.viewport_get_measured_render_time_cpu(view),
