@@ -911,10 +911,10 @@ func _age_of_life() -> void:
 				break
 			var side := east.rotated(p, k * TAU / 6.0)
 			var target := (p + side * 60.0 / 6371.0).normalized()
-			var previous: int = main._version
+			var previous: int = main._preview_version
 			main.set_tool_target(target)
 			var preview_ready := func() -> bool:
-				return main._version != previous and main.state.get("river_preview", {}).get("armed", false)
+				return main._preview_version != previous and main.state.get("river_preview", {}).get("armed", false)
 			var published := await _wait_for(preview_ready, 2.0)
 			if published and main.state["river_preview"].get("valid", false):
 				found = true

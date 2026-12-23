@@ -113,6 +113,7 @@ const DRAG_MAX_KM := 2500.0     # the drag brush's largest reach: each stroke re
 var selected_cell := -1
 
 var _version := -1
+var _preview_version := -1
 var _left_down := false
 # Sprint 11 (playtest): a left press that a tool or an act took is the tool's:
 # dragging on with it never moves the camera.
@@ -1319,6 +1320,7 @@ func _cast_rain(screen_pos: Vector2) -> void:
 # without the pointer; ZERO gives the pointer back.
 func set_tool_target(direction: Vector3) -> void:
 	_hover_override = direction.normalized() if direction != Vector3.ZERO else Vector3.ZERO
+	_preview_asked_ms = 0
 
 
 # The place on the globe under a screen point.
@@ -1600,6 +1602,8 @@ func set_overlay(index: int) -> void:
 	if Globe.is_society(index) and not locked():
 		return  # the society views are Part 2's
 	globe.set_overlay(index)
+	if region_view:
+		region_view.set_overlay(globe.overlay)
 	if index == Globe.KNOWLEDGE:
 		_sync_knowledge(true)
 	if Globe.is_society(index):
@@ -1804,6 +1808,7 @@ func _process(_delta: float) -> void:
 	elif sim.latest_version() != _version:
 		var t := Time.get_ticks_usec()
 		_version = sim.fetch_snapshot()
+		_preview_version = sim.latest_preview_version()
 		state = sim.get_frame_state()
 		if _frame_weather and region_view.close and forecast_ready(state.get("preview", {})):
 			frame_weather(weather_target, state.preview.downwind)
@@ -1836,6 +1841,16 @@ func _process(_delta: float) -> void:
 				var path: String = state.get("last_save_path", "")
 				ui.flash(("Saved to %s" % path) if state.get("last_save_ok", false) else String(state.get("last_save_message", "")))
 		_ui_pending = true
+	elif sim.latest_preview_version() != _preview_version:
+		var pv: Dictionary = sim.fetch_preview()
+		_preview_version = int(pv.get("version", _preview_version))
+		if pv.has("preview"):
+			for k in ["preview", "river_preview", "shape_preview", "reveal_preview", "ease_preview", "power_preview"]:
+				state[k] = pv[k]
+			if _frame_weather and region_view.close and forecast_ready(state.get("preview", {})):
+				frame_weather(weather_target, state.preview.downwind)
+				_frame_weather = false
+			_ui_pending = true
 	var t2 := Time.get_ticks_usec()
 	_sync_society()
 	_sync_ledger()
@@ -1973,6 +1988,7 @@ func _sync_lighting_and_globals(sun: Vector3, day_night: float) -> void:
 	RenderingServer.global_shader_parameter_set("u_planet_time", 0.0 if Game.settings.reduce_motion else flow_time)
 	if globe:
 		globe.set_horizon_altitude(altitude)
+		globe.update_horizon_cull(rig.eye())
 	if air:
 		air.update(sun, day_night, altitude)
 		if sky_life:
@@ -2013,13 +2029,13 @@ func _sync_lighting_and_globals(sun: Vector3, day_night: float) -> void:
 			sun_light.directional_shadow_max_distance = shadow_dist
 			for m in SceneryAssets.all_materials():
 				(m as ShaderMaterial).set_shader_parameter("shadow_max_dist", shadow_dist * 1.15)
-			# Four cascades only in true close-up; two splits above 0.014 altitude halves shadow passes.
+			# Four cascades only in true close-up (<25 km altitude); two splits above halves shadow passes.
 			var want_mode := DirectionalLight3D.SHADOW_PARALLEL_4_SPLITS \
-				if (int(GraphicsQuality.value("shadow_splits")) >= 4 and altitude < 0.014) \
+				if (int(GraphicsQuality.value("shadow_splits")) >= 4 and altitude < 0.004) \
 				else DirectionalLight3D.SHADOW_PARALLEL_2_SPLITS
 			if sun_light.directional_shadow_mode != want_mode:
 				sun_light.directional_shadow_mode = want_mode
-			var want_blend := altitude < 0.014
+			var want_blend := altitude < 0.004
 			if sun_light.directional_shadow_blend_splits != want_blend:
 				sun_light.directional_shadow_blend_splits = want_blend
 			var two := want_mode == DirectionalLight3D.SHADOW_PARALLEL_2_SPLITS
@@ -2052,10 +2068,10 @@ func _sync_lighting_and_globals(sun: Vector3, day_night: float) -> void:
 				sun_light.shadow_opacity = lerpf(sun_light.shadow_opacity, 0.90, air.mix_on)
 	if world_env and world_env.environment:
 		var env := world_env.environment
-		var want_ssao := bool(GraphicsQuality.value("ssao")) and altitude < 0.055
+		var want_ssao := bool(GraphicsQuality.value("ssao")) and altitude < 0.030
 		if env.ssao_enabled != want_ssao:
 			env.ssao_enabled = want_ssao
-		var want_ssil := bool(GraphicsQuality.value("ssil")) and altitude < 0.024
+		var want_ssil := bool(GraphicsQuality.value("ssil")) and altitude < 0.004
 		if env.ssil_enabled != want_ssil:
 			env.ssil_enabled = want_ssil
 		# A share of the view at every zoom: a doorway's shade close to, a valley's from afar.
@@ -2120,11 +2136,12 @@ func _update_cursor() -> void:
 	if weather_target != Vector3.ZERO and Time.get_ticks_msec() - _preview_asked_ms > 400 and not rig.flying() \
 			and String(state.get("preview", {}).get("reason", "")).begins_with("Too far from the view"):
 		_preview_tool_sent = -2
-	# The core previews the armed tool where the pointer rests.
-	if weather_tool >= 0 and dir != Vector3.ZERO and (weather_tool != _preview_tool_sent or dir.angle_to(_preview_sent) > 0.002):
+	# The core previews the armed tool where the pointer rests (debounced at 12.5 Hz during motion).
+	var now_pv := Time.get_ticks_msec()
+	if weather_tool >= 0 and dir != Vector3.ZERO and (weather_tool != _preview_tool_sent or (now_pv - _preview_asked_ms >= 80 and dir.angle_to(_preview_sent) > 0.003)):
 		_preview_sent = dir
 		_preview_tool_sent = weather_tool
-		_preview_asked_ms = Time.get_ticks_msec()
+		_preview_asked_ms = now_pv
 		sim.set_tool_preview(weather_tool, dir, wind_turn)
 	if dir == Vector3.ZERO:
 		globe.set_cursor(Vector3.UP, 0.0, 0.0)

@@ -3,7 +3,7 @@ class_name CameraCull
 extends RefCounted
 
 const TURN_MARGIN := 0.28 # side-plane allowance as a fraction of viewing distance
-const TURN_DOT := 0.99985 # refresh paused traffic after about a degree of rotation
+const TURN_DOT := 0.996 # refresh culled batches after ~5 deg of rotation (well inside TURN_MARGIN's ~16 deg)
 
 
 static func includes(planes: Array[Plane], camera_pos: Vector3, centre: Vector3, radius: float) -> bool:

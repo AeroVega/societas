@@ -71,19 +71,24 @@ float cloud_fine_tex(vec3 p, vec3 tw) {
 
 // How much cloud stands at a place (its drifting twin `pb` mixed in by `w`), and how high it billows.
 // Weather systems come from the flat noise; the billows and their torn edges from the volume the
-// clouds near the ground are made of. An exact bound lets clear sky skip the billows.
-float cloud_at(vec3 pa, vec3 pb, float w, float cover, out float height) {
-	vec3 tw = cloud_tri_w(normalize(pa));
+// clouds near the ground are made of. Exact bounds let clear sky and solid interiors skip fine taps.
+float cloud_at(vec3 pa, vec3 pb, vec3 tw, float w, float cover, bool want_torn, out float height) {
 	float edge = 0.76 - cover * 0.4;
 	float lo_e = edge - 0.1;
 	float hi_e = edge + 0.2;
 	height = mix(cloud_tex(pa * 7.0, tw), cloud_tex(pb * 7.0, tw), w) * 0.65;
 	if (height + 0.46 <= lo_e) return 0.0;
 	float billow = mix(textureLod(cloud_volume, pa * 3.1, 0.0).r, textureLod(cloud_volume, pb * 3.1, 0.0).r, w);
+	height += billow * 0.24;
+	if (height + 0.23 <= lo_e) return 0.0;
 	vec2 puff = mix(textureLod(cloud_volume, pa * 9.5 + 0.4, 0.0).rg, textureLod(cloud_volume, pb * 9.5 + 0.4, 0.0).rg, w);
+	height += puff.r * 0.15;
+	float base_h = height + (puff.g - 0.5) * 0.09;
+	if (!want_torn || base_h + 0.035 <= lo_e || base_h - 0.035 >= hi_e) {
+		return smoothstep(lo_e, hi_e, base_h);
+	}
 	float torn = mix(textureLod(cloud_volume, pa * 23.0, 0.0).g, textureLod(cloud_volume, pb * 23.0, 0.0).g, w);
-	height += billow * 0.24 + puff.r * 0.15;
-	return smoothstep(lo_e, hi_e, height + (puff.g - 0.5) * 0.09 + (torn - 0.5) * 0.06);
+	return smoothstep(lo_e, hi_e, base_h + (torn - 0.5) * 0.06);
 }
 
 // Over (premultiplied): a layer of colour `c` and coverage `a` on top of `acc`.
@@ -114,15 +119,15 @@ void fragment() {
 	float density = 0.0;
 	float relief = 0.0;     // -1 the far side of a billow from the sun, 1 the side turned to it
 	float cast = 0.0;       // the shadow the cloud beside this place throws on the surface here
-	if (cloud_amount > 0.0) {
+	if (cloud_amount > 0.0 && cover > 0.005) {
 		float height;
-		density = cloud_at(pa, pb, w, cover, height);
-		vec3 toward = sun_dir - up * dot(up, sun_dir);
-		toward /= max(length(toward), 0.25);
+		density = cloud_at(pa, pb, tw, w, cover, true, height);
 		float far = 1.0 - near_detail;
-		if (far > 0.0) {
+		if (far > 0.0 && day_night > 0.01) {
+			vec3 toward = sun_dir - up * dot(up, sun_dir);
+			toward /= max(length(toward), 0.25);
 			float beside;
-			float shadow = cloud_at(pa + toward * 0.012, pb + toward * 0.012, w, cover, beside);
+			float shadow = cloud_at(pa + toward * 0.012, pb + toward * 0.012, tw, w, cover, false, beside);
 			relief = clamp((height - beside) * 19.0, -1.0, 1.0) * far * day_night;
 			cast = shadow * (1.0 - density) * 0.55 * far * day_night * smoothstep(-0.02, 0.15, dot(up, sun_dir));
 		}

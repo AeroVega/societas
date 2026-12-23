@@ -51,34 +51,34 @@ class_name PlacesView
 extends Node3D
 
 const TIERS := {
-	"landmark":      [690.0, 920.0, 45.0, 80.0, 90.0],
-	"building":      [630.0, 820.0, 40.0, 75.0, 85.0],
-	"ruin":          [660.0, 880.0, 45.0, 80.0, 90.0],
-	"field":         [690.0, 840.0, 45.0, 70.0, 80.0],
-	"road":          [480.0, 600.0, 32.0, 45.0, 45.0],
-	"boats_harbour": [720.0, 960.0, 45.0, 90.0, 90.0],
-	"prop_mid":      [510.0, 620.0, 32.0, 40.0, 45.0],
-	"prop_fine":     [420.0, 500.0, 28.0, 30.0, 35.0],
+	"landmark":      [ 60.0, 920.0, 10.0, 80.0, 90.0],
+	"building":      [ 45.0, 820.0,  8.0, 75.0, 85.0],
+	"ruin":          [ 45.0, 880.0,  8.0, 80.0, 90.0],
+	"field":         [ 50.0, 840.0,  8.0, 70.0, 80.0],
+	"road":          [ 35.0, 600.0,  6.0, 45.0, 45.0],
+	"boats_harbour": [ 60.0, 960.0, 10.0, 90.0, 90.0],
+	"prop_mid":      [ 30.0, 620.0,  5.0, 40.0, 45.0],
+	"prop_fine":     [ 20.0, 500.0,  4.0, 30.0, 35.0],
 }
-const NEAR_EDGE_KM := 720.0
-const ROAD_EDGE_KM := 510.0
+const NEAR_EDGE_KM := 60.0
+const ROAD_EDGE_KM := 40.0
 const NEAR_IN := 1.05               # a chunk joins the near buffers inside this many times its LOD0 distance
 const NEAR_OUT := 1.12              # and leaves them beyond this
 const ROAD_HANDOFF_MIN_KM := 195.0
 const ROAD_HANDOFF_MAX_KM := 290.0
-const UPLOAD_US := 250              # live LOD0 buffer upload budget a frame (µs)
+const UPLOAD_US := 1400             # live buffer upload budget a frame (µs)
 const UPLOAD_US_INIT := 1500        # initial load buffer upload budget (µs)
 const ROAD_CHUNK_KM := 40.0         # roads are grouped in chunks of about this size
 # Longest shader band ends at 850 km. Leave space for model offsets and
 # camera movement before shifting the working set (including while paused).
-const DETAIL_KM := 1200.0
+const DETAIL_KM := 1000.0
 const RECENTER_KM := 220.0
 const ROAD_DETAIL_KM := 650.0
-const SYNC_S := 1.5                 # while time runs, the layout follows the snapshot at most this often
+const SYNC_S := 4.0                 # while time runs, the layout follows the snapshot at most this often
 # Keep the layout worker interruptible on a world change. Publish nearby
 # chunks during a large initial build instead of waiting for the last road.
 const BATCH_US := 90000
-const PUBLISH_MS := 550
+const PUBLISH_MS := 3200
 # Existing street plans use 0.12 layout units per metre. Convert offsets
 # separately from mesh dimensions, including the pitch of adjoining walls.
 const PLAN_PER_M := 0.12
@@ -952,7 +952,9 @@ func _layout(state: Dictionary, focus: Vector3, moved: bool) -> void:
 		"sim": main.sim, "known": view._known(), "exag": main.globe.exaggeration_now,
 		"sea": float(state.params.ocean_level_m), "focus": _focus, "geo": geo, "look": view.people_look.layout_copy(),
 		"otherworld": Otherworld.profile(state)}
-	_publish_at = Time.get_ticks_msec() + (100 if _chunks.is_empty() else PUBLISH_MS)
+	var fast_sim: bool = not main.state.get("paused", false) and main.speed_years_per_second() >= 2.5
+	var pub_ms: int = 6500 if fast_sim else PUBLISH_MS
+	_publish_at = Time.get_ticks_msec() + (100 if _chunks.is_empty() else pub_ms)
 	# The jobs run from the next frame (_process).
 
 
@@ -999,7 +1001,8 @@ func _work() -> void:
 					_pending_far_roads = _published.roads_arrays
 			_assign_bands(true, was_empty)
 			_published = {}
-			_publish_at = Time.get_ticks_msec() + PUBLISH_MS
+			var fast_pub: bool = not main.state.get("paused", false) and main.speed_years_per_second() >= 2.5
+			_publish_at = Time.get_ticks_msec() + (6500 if fast_pub else PUBLISH_MS)
 		main._prof("places_work", t0)
 	if not _jobs.is_empty() or _chunks_dirty:
 		_task = WorkerThreadPool.add_task(_build_batch, false, "place models")
@@ -3448,16 +3451,17 @@ func _process(_delta: float) -> void:
 	var moved := _focus == Vector3.ZERO or focus.distance_to(_focus) * _planet_km > RECENTER_KM
 	# Finish a batch before committing another diff. Coalesce intervening snapshots,
 	# including the last one before a pause. Camera movement also wakes the layout.
+	var sync_interval_ms: float = (8000.0 if (not paused and main.speed_years_per_second() >= 2.5) else SYNC_S * 1000.0)
 	if _task >= 0 or not _jobs.is_empty() or _chunks_dirty:
 		_work()
-	elif moved or (not _layout_due.is_empty() and (paused or now_ms - _ms >= SYNC_S * 1000.0)):
+	elif moved or (not _layout_due.is_empty() and (paused or now_ms - _ms >= sync_interval_ms)):
 		var start := Time.get_ticks_usec()
 		_layout_due = {}
 		_layout(main.state, focus, moved)
 		main._prof("places_layout", start)
 	# A committed tile is ready for placement even while distant terrain
 	# streams. During a turn the global work queue may never empty.
-	elif not _upgraded_l6_set.is_empty() and not _chunks.is_empty():
+	elif not _upgraded_l6_set.is_empty() and not _chunks.is_empty() and (paused or now_ms - _ms >= 4000):
 		var hit_chunk := false
 		for ch in _chunks:
 			var fc := Globe._cube_face_uv(ch["centre"])
@@ -3618,9 +3622,10 @@ func _assign_bands(force: bool, initial := false) -> void:
 	var cp: Vector3 = main.rig.eye()
 	var fwd := cam.global_basis.z
 	var rs := GraphicsQuality.range_scale()
+	var move_thr := maxf(24.0, main.rig.dist * _planet_km * 0.12) * rs
 	if not force and _scan_eye != Vector3.ZERO \
-			and cp.distance_to(_scan_eye) * _planet_km < 10.0 * rs \
-			and fwd.dot(_scan_forward) > CameraCull.TURN_DOT:
+			and cp.distance_to(_scan_eye) * _planet_km < move_thr \
+			and fwd.dot(_scan_forward) > 0.985:
 		return
 	var planes: Array[Plane] = main.rig.frustum()
 	_scan_eye = cp
@@ -3738,12 +3743,16 @@ func _upload() -> void:
 	var rs := GraphicsQuality.range_scale()
 	var empty_idx := PackedInt32Array()
 	var did_near := false
+	var near_done := 0
 	while not _pending.is_empty() and String(_pending[0]).ends_with("LOD0"):
+		if near_done > 0 and not _initial_upload and Time.get_ticks_usec() - t0 >= UPLOAD_US_INIT:
+			break
 		var mk_n: String = _pending.pop_front()
 		_pending_set.erase(mk_n)
 		var kn := mk_n.substr(0, mk_n.length() - 5)
 		if _fill(mk_n, _near_by_key.get(kn, empty_idx), rs):
 			did_near = true
+			near_done += 1
 	if not _pending_far_roads.is_empty():
 		var far_arr := _pending_far_roads
 		_pending_far_roads = []
@@ -3751,14 +3760,16 @@ func _upload() -> void:
 		if not _initial_upload:
 			main._prof("places_upload", t0)
 			return
-	if not _pending_near_road_buckets.is_empty():
+	var road_done := 0
+	while not _pending_near_road_buckets.is_empty():
 		var entry: Array = _pending_near_road_buckets.pop_front()
 		_rebuild_near_road_bucket(int(entry[0]), entry[1], String(entry[2]))
-		if not _initial_upload:
+		road_done += 1
+		if not _initial_upload and (road_done >= 4 or Time.get_ticks_usec() - t0 >= UPLOAD_US):
 			main._prof("places_upload", t0)
 			return
 	var budget := UPLOAD_US_INIT if _initial_upload else UPLOAD_US
-	var max_items := 999 if _initial_upload else (0 if did_near else 2)
+	var max_items := 999 if _initial_upload else (0 if did_near else 12)
 	var uploaded := 0
 	while not _pending.is_empty() and uploaded < max_items and (uploaded == 0 or Time.get_ticks_usec() - t0 < budget):
 		var mk: String = _pending.pop_front()
@@ -3848,7 +3859,7 @@ func _fill(mk: String, chunk_indices: PackedInt32Array, rs := -1.0) -> bool:
 
 
 func set_shadow_altitude(altitude: float) -> void:
-	var want := altitude < 0.035 and GraphicsQuality.level() == GraphicsQuality.HIGH
+	var want := altitude < 0.004 and GraphicsQuality.level() == GraphicsQuality.HIGH
 	if want == _shadows_low_alt:
 		return
 	_shadows_low_alt = want

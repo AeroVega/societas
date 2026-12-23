@@ -55,19 +55,30 @@ func _needs_help() -> void:
 		if box.get_child_count() == 1:
 			box.add_child(para("No one is in trouble that you know of."))
 		return
+	var worst_by_problem := {}
+	for g in main.groups():
+		var pid := int(g.get("problem", -1))
+		if pid < 0:
+			continue
+		var cur: Dictionary = worst_by_problem.get(pid, {})
+		if cur.is_empty() or float(g["population"]) > float(cur["population"]):
+			worst_by_problem[pid] = g
 	for p in troubles.slice(0, TROUBLES):
-		box.add_child(_trouble(p))
+		box.add_child(_trouble(p, worst_by_problem.get(int(p["id"]), {})))
 	if troubles.size() > TROUBLES:
 		box.add_child(more("troubles", "%d more" % (troubles.size() - TROUBLES), func(into: Control):
+			var more_worst := {}
+			for g in main.groups():
+				var pid := int(g.get("problem", -1))
+				if pid >= 0:
+					var cur: Dictionary = more_worst.get(pid, {})
+					if cur.is_empty() or float(g["population"]) > float(cur["population"]):
+						more_worst[pid] = g
 			for p in troubles.slice(TROUBLES, 24):
-				into.add_child(_trouble(p))))
+				into.add_child(_trouble(p, more_worst.get(int(p["id"]), {})))))
 
 
-func _trouble(p: Dictionary) -> Control:
-	var worst := {}
-	for g in main.groups():
-		if int(g.get("problem", -1)) == int(p["id"]) and (worst.is_empty() or float(g["population"]) > float(worst["population"])):
-			worst = g
+func _trouble(p: Dictionary, worst := {}) -> Control:
 	var now := int(p["stage"]) == 2
 	var cause := sentence(String(p.get("cause", "")))
 	var dir: Vector3 = p["direction"]

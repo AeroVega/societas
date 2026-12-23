@@ -12,7 +12,7 @@ const TOP := 0.030              # altitude (globe radii) above which the pass is
 const FULL := 0.012
 const EASE_S := 6.0             # how slowly one weather becomes another
 const WIND_KM_S := 0.011        # how fast the clouds cross the land (40 km/h)
-const STEPS := [[16, 6], [28, 8], [52, 12]]   # cloud and haze steps by graphics preset
+const STEPS := [[14, 6], [22, 7], [32, 8]]   # cloud and haze steps by graphics preset
 
 static var _shared_volume: ImageTexture3D   # the globe's clouds are made of it too
 
@@ -116,7 +116,10 @@ func update(sun: Vector3, day_night: float, altitude: float) -> void:
 	_mat.set_shader_parameter("planet_km", km)
 	_mat.set_shader_parameter("relief_km", clampf(main.rig.dist * km * 0.030, 0.035, 2.0))
 	var steps: Array = STEPS[GraphicsQuality.level()]
-	_mat.set_shader_parameter("cloud_steps", steps[0])
+	var csteps: int = int(steps[0])
+	if height > 5.5:
+		csteps = maxi(14, int(round(lerpf(float(csteps), 18.0, smoothstep(5.5, 25.0, height)))))
+	_mat.set_shader_parameter("cloud_steps", csteps)
 	_mat.set_shader_parameter("air_steps", steps[1])
 	_lightning(delta if moving else 0.0)
 

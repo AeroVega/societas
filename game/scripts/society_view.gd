@@ -44,8 +44,8 @@ enum RiverPassage { DRY, SHALLOW, RAPIDS, OPEN, LAKE, MOUTH }
 # neighbour; its old site stays on the riverbank.
 const VILLAGE_SHIFT := 0.46
 
-const GPU_RIVER_WINDOW_KM := 2200.0
-const GPU_RIVER_RECENTER_KM := 600.0
+const GPU_RIVER_WINDOW_KM := 1250.0
+const GPU_RIVER_RECENTER_KM := 250.0
 
 var main: Node
 var _settlements: MultiMeshInstance3D
@@ -1789,7 +1789,7 @@ func _move_traffic() -> void:
 	if running and not UiMotion.reduced():
 		# Sprint 11: a steady pace on screen whatever the speed (traffic, not travellers), a little quicker fast.
 		_traffic_phase += dt * 0.05 * (1.0 + 0.25 * clampf(log(main.speed_years_per_second() / 0.25) / log(3.3), 0.0, 4.0))
-	if running and not _traffic_key.is_empty() and _traffic_key[0] == _route_serial and _traffic_key[1] == 0 and now - _traffic_upload_ms < 33:
+	if running and not _traffic_key.is_empty() and _traffic_key[0] == _route_serial and _traffic_key[1] == 0 and now - _traffic_upload_ms < 50:
 		return
 	# Sprint 12 (review F6.6): the dots stand still while paused; write them
 	# only when the routes, the zoom or the phase changed.
@@ -2523,7 +2523,10 @@ func _place_labels() -> void:
 		if at.x < -1e8:
 			button.visible = false
 			continue
-		var size := button.get_combined_minimum_size()
+		var size: Vector2 = c.get("size", Vector2.ZERO)
+		if size == Vector2.ZERO:
+			size = button.get_combined_minimum_size()
+			c["size"] = size
 		var rect := Rect2(at - Vector2(size.x * 0.5, size.y + 16.0), size)
 		button.visible = screen.intersects(rect)
 		if button.visible:

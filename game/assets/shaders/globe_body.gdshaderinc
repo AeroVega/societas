@@ -21,7 +21,9 @@ varying vec4 v_pack_c;     // annual rainfall before change, unused, annual temp
 varying vec2 v_slope;      // m per km, east and north
 varying vec2 v_current;    // ocean current m/s, east and north
 varying vec4 v_air;        // ash, haze, steam, current heat
+#ifndef TRUE_COLOUR_ONLY
 varying vec3 v_biome;
+#endif
 varying vec3 v_life;       // life arrival, potential cover, wet ground
 varying vec4 v_society;    // soil water, fields, crop, flood
 
@@ -35,10 +37,18 @@ void vertex() {
 	int id = int(CUSTOM0.x + 0.5);
 	vec4 a = fetch_a(id);
 	vec4 b = fetch_b(id);
+#ifdef TRUE_COLOUR_ONLY
+	bool deep_sea = a.r < ocean_level - 50.0;
+	vec4 c = deep_sea ? vec4(0.0) : fetch_c(id);
+	vec4 d = (a.r < ocean_level + 50.0 || abs(season_cos) > 0.0001) ? fetch_d(id) : vec4(0.0);
+	vec4 lk = deep_sea ? vec4(0.0) : fetch_lake(id);
+	v_air = air_tex_on > 0.0 ? fetch_e(id) : vec4(0.0);
+#else
 	vec4 c = fetch_c(id);
 	vec4 d = fetch_d(id);
 	vec4 lk = fetch_lake(id);
 	v_air = fetch_e(id);
+#endif
 	sphere_dir = normalize(VERTEX);
 	float disp_h = (lk.a > 0.5) ? max(a.r, lk.r) : a.r;
 	VERTEX = sphere_dir * (1.0 + exaggeration * max(disp_h, ocean_level) / radius_m);
@@ -46,8 +56,13 @@ void vertex() {
 	vec3 north = cross(sphere_dir, east);
 	NORMAL = normalize(sphere_dir - exaggeration * 1e-3 * (c.r * east + c.g * north));
 	v_elev = a.r;
+#ifndef TRUE_COLOUR_ONLY
 	v_temp = a.g;
 	v_precip = a.b;
+#else
+	v_temp = 0.0;
+	v_precip = 0.0;
+#endif
 	v_ice = a.a;
 	v_wind_u = b.g;
 	v_wind_v = b.b;
@@ -55,9 +70,29 @@ void vertex() {
 	v_slope = c.rg;
 	v_current = d.gb;
 	v_season = d.a;
-	v_rain_before = texelFetch(ripple_base, texel(id), 0).b;
+	v_rain_before = ripple > 0.0 ? texelFetch(ripple_base, texel(id), 0).b : 0.0;
+#ifndef TRUE_COLOUR_ONLY
 	v_biome = biome_colour(b.r);
+#endif
 	v_life = fetch_f(id);
+#ifdef TRUE_COLOUR_ONLY
+	v_society = (!deep_sea && society_on > 0.0) ? fetch_g(id) : vec4(1.0, 0.0, 1.0, 0.0);
+	if (!deep_sea && culture_tex_on > 0.0) {
+		vec4 h = fetch_h(id);
+		float flags = round(h.a * 255.0);
+		float is_border = mod(floor(flags / 2.0), 2.0);
+		v_culture = vec3(h.b, is_border, h.g);
+	} else {
+		v_culture = vec3(0.0);
+	}
+	v_annual_t = b.a;
+	v_ground = vec4(0.0);
+	if (!deep_sea && ground_on > 0.0) {
+		vec4 g0 = vec4(0.0), g1 = vec4(0.0), g2 = vec4(0.0);
+		ground_weights(id, 1.0, g0, g1, g2);
+		v_ground = ground_far(g0, g1, g2, b.a, c.b);
+	}
+#else
 	v_society = society_on > 0.0 ? fetch_g(id) : vec4(1.0, 0.0, 1.0, 0.0);
 
 	if (culture_tex_on > 0.0) {
@@ -75,6 +110,7 @@ void vertex() {
 		ground_weights(id, 1.0, g0, g1, g2);
 		v_ground = ground_far(g0, g1, g2, b.a, c.b);
 	}
+#endif
 	v_known = fetch_known(id);
 	v_lake = lk;
 }
@@ -93,7 +129,11 @@ void fragment() {
 	vec3 macro_nw = normalize(up - exaggeration * 1e-3 * (v_slope.x * east + v_slope.y * north));
 	vec3 view_ws = normalize((INV_VIEW_MATRIX * vec4(VIEW, 0.0)).xyz);
 
+#ifdef TRUE_COLOUR_ONLY
+	float pbr_mode = day_night;
+#else
 	float pbr_mode = day_night * float(overlay == 0);
+#endif
 	vec3 col;
 	vec3 final_nw = macro_nw;
 	float rough = 0.85;
@@ -101,21 +141,26 @@ void fragment() {
 	float ao = 1.0;
 	vec3 emit = vec3(0.0);
 
+#ifndef TRUE_COLOUR_ONLY
 	if (overlay == 0) {
+#else
+	{
+#endif
+		float cam_d_km = length(VERTEX) * radius_m * 0.001;
 		PlanetSurface surf = evaluate_true_colour_surface(
 			up, macro_nw, view_ws, land, v_elev, v_elev, v_annual_t, v_rain, ice,
 			v_current, vec2(v_wind_u, v_wind_v), v_air, v_life, v_society, vec2(0.0), 0.0,
 			0.0, ground_mix_far(v_ground, ground_on), 0.0, -1
 		);
-		col = regional_colour(surf.albedo, up, macro_nw, land, above, ice, length(VERTEX) * radius_m * 0.001);
+		col = regional_colour(surf.albedo, up, macro_nw, land, above, ice, cam_d_km);
 		final_nw = surf.normal_ws;
 		rough = surf.roughness;
 		spec = surf.specular;
 		ao = surf.ao;
-		orbit_look(up, macro_nw, land, above, ice, length(VERTEX) * radius_m * 0.001, col, final_nw, rough, spec);
+		orbit_look(up, macro_nw, land, above, ice, cam_d_km, col, final_nw, rough, spec);
 
 		// Lakes, inland seas, and dry salt pans: their edge runs half way between a wet cell and a dry one.
-		if (lake_on > 0.0) {
+		if (lake_on > 0.0 && land > 0.001 && v_lake.a > 0.02) {
 			bool pan = v_lake.a <= 0.25;
 			float ragged = 0.30 * (value_noise(up * radius_m * 0.00006) - 0.5);
 			apply_lake_surface(up, view_ws, vec2(v_wind_u, v_wind_v), v_air, ice,
@@ -144,12 +189,20 @@ void fragment() {
 
 		// Faint starlight silhouette on the night side so continents stay legible.
 		emit += (col * night_level * 0.45 + vec3(0.004, 0.007, 0.016)) * night_f;
+#ifndef TRUE_COLOUR_ONLY
 	} else {
 		col = overlay_colour(land, v_elev, v_temp, v_precip, ice, v_wind_u, v_rain, v_biome, up, v_current, v_air);
 	}
+#else
+	}
+#endif
 
 	// Rainfall shift ripple on land.
+#ifdef TRUE_COLOUR_ONLY
+	if (ripple > 0.0 && hardship_delta_amount <= 0.001) col = mix(col, ripple_colour(col, v_rain, v_rain_before), land);
+#else
 	if (overlay != 7 && hardship_delta_amount <= 0.001) col = mix(col, ripple_colour(col, v_rain, v_rain_before), land);
+#endif
 	col = hardship_ripple(col, land, up);
 	// Region haze & frontier contour outside the known land.
 	col = region_haze(col, up, v_known, 0.0);
@@ -161,9 +214,13 @@ void fragment() {
 		vec3 map_l = normalize(map_light);
 		float relief = clamp(1.0 + 2.2 * (dot(final_nw, map_l) - dot(up, map_l)), 0.58, 1.32);
 		vec3 even_col = col * relief;
+#ifdef TRUE_COLOUR_ONLY
+		even_col *= sunlight(1.0, v_air.x, v_air.y);
+#else
 		if (overlay == 0) {
 			even_col *= sunlight(1.0, v_air.x, v_air.y);
 		}
+#endif
 		emit = mix(even_col, emit, pbr_mode);
 	}
 

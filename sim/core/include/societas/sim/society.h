@@ -345,6 +345,10 @@ public:
     // derived from this world key on it, so a rebuilt or different world is
     // never mistaken for the one they were made from.
     uint64_t generation() const { return generation_; }
+    uint64_t travel_serial() const { return travel_serial_; }
+    uint64_t road_revision() const { return road_revision_; }
+    uint64_t pass_serial() const { return pass_serial_; }
+    const std::vector<int32_t> &added_roads() const { return added_roads_; }
     const HexGrid &grid() const { return *grid_; }
     const Drainage &drainage() const { return drainage_; }
     const std::vector<float> &elevation() const { return elevation_; }
@@ -411,6 +415,7 @@ public:
     const std::vector<int32_t> &search(const std::vector<int32_t> &sources, double max_cost);
     double searched_cost(int cell) const { return scratch().dist[cell]; }
     int32_t searched_owner(int cell) const { return scratch().owner[cell]; }
+    int32_t searched_from(int cell) const { return scratch().from[cell]; }
     // Simulation Pace: searches on a worker thread. While one of these lives,
     // this thread's searches (and the results read back) use the thread's own
     // scratch space, so many threads can search the world at once; others
@@ -438,6 +443,45 @@ public:
                                              double max_cost, int stop_at = -1);
     // A step by trade from a cell to its neighbour (entry `e`), under sail where it is sea.
     double trade_step(int from, int e, bool sail);
+    // Incremental cache for build_links() (layer 0 = land, layer 1 = sea): stores the Voronoi
+    // multi-source Dijkstra state and extracted surface links so quiet years are O(1) hits and
+    // newly founded groups update only their local Voronoi neighborhood.
+    struct TradeLinkCache {
+        uint64_t world_gen = 0;
+        uint64_t road_revision = 0;
+        uint64_t pass_serial = 0;
+        size_t road_cursor = 0;
+        uint64_t services_hash = 0;
+        CrossingServices services;
+        std::vector<int32_t> source_cells;
+        std::vector<int32_t> source_ids;
+        std::vector<int32_t> source_peoples;
+        std::vector<uint8_t> sails;
+        std::vector<double> dist;
+        std::vector<int32_t> owner;
+        std::vector<int32_t> from;
+        std::vector<int32_t> reached;
+        std::vector<std::vector<int32_t>> owner_cells;
+        struct Meet {
+            double cost = 0.0;
+            int32_t u = -1, v = -1;
+        };
+        std::unordered_map<uint64_t, Meet> best;
+        std::vector<uint64_t> link_keys;
+        std::vector<TradeLink> links;
+        bool valid = false;
+    };
+    TradeLinkCache &trade_link_cache(int layer) const { return link_cache_[static_cast<size_t>(layer)]; }
+    // Runs a full multi-source Voronoi trade search directly into `cache` without extra copies.
+    void trade_search_into(TradeLinkCache &cache, const std::vector<int32_t> &sources,
+                           const std::vector<uint8_t> &sails, double max_cost);
+    // Propagates newly added sources and monotone cost reductions (new roads, bridges, ferries)
+    // into an existing Voronoi cache, returning cells whose distance improved and owners affected.
+    void trade_search_incremental(TradeLinkCache &cache, const std::vector<int32_t> &new_indices,
+                                  const std::vector<int32_t> &cheaper_cells,
+                                  const std::vector<int32_t> &sources, const std::vector<uint8_t> &sails,
+                                  double max_cost, std::vector<int32_t> &dirty_cells,
+                                  std::vector<uint8_t> &affected_owners);
     // The way between two cells over land only, in days (-1: none within 80 days).
     struct LandWay {
         double days = -1.0;
@@ -503,6 +547,11 @@ private:
     mutable CellOnce<double> crossing_days_;  // by river cell, for the services set
     std::map<int, double> overburden_;
     uint64_t generation_ = 0;
+    uint64_t travel_serial_ = 0;
+    uint64_t road_revision_ = 0;
+    uint64_t pass_serial_ = 0;
+    std::vector<int32_t> added_roads_;
+    mutable std::array<TradeLinkCache, 2> link_cache_;
     std::shared_ptr<const HexGrid> grid_;
     std::vector<float> elevation_;
     double sea_ = 0.0, radius_km_ = 6371.0;

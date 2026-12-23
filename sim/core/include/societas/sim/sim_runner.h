@@ -293,11 +293,29 @@ struct Snapshot {
     double publish_ms = 0.0;
 };
 
+// Lightweight tool preview payload updated independently of full world snapshots
+// so pointer movement with an armed tool never triggers a full build_snapshot().
+struct PreviewSnapshot {
+    uint64_t version = 0;
+    uint64_t planet_serial = 0;
+    int preview_tool = -1;
+    ToolPreview preview;
+    RiverPlan river_plan;
+    ShapePlan shape_plan;
+    RevealPlan reveal_plan;
+    std::vector<int32_t> reveal_cells;
+    EasePlan ease_plan;
+    PowerPlan power_plan;
+};
+
 // Builds a snapshot from a simulation (on the calling thread). `reuse`, an
 // older snapshot nobody else holds, lends its large buffers, which saves
-// allocating and clearing tens of megabytes each time.
+// allocating and clearing tens of megabytes each time. When `refresh_seasonal_ad`
+// is false in Part 2, unchanged terrain/annual snapshots reuse `prev`'s
+// downscaled climate and textures A/B/D instead of downscaling all fine cells.
 std::shared_ptr<Snapshot> build_snapshot(const Simulation &sim, uint64_t version, int threads = 4,
-                                         std::shared_ptr<Snapshot> reuse = nullptr, const Snapshot *prev = nullptr);
+                                         std::shared_ptr<Snapshot> reuse = nullptr, const Snapshot *prev = nullptr,
+                                         bool refresh_seasonal_ad = true);
 
 // Owns a Simulation on its own thread. Commands go in through a queue and are
 // applied at the next tick boundary; snapshots come out. Thread-safe.
@@ -329,6 +347,8 @@ public:
 
     // The newest snapshot (never null after construction).
     std::shared_ptr<const Snapshot> latest() const;
+    // The newest lightweight tool preview (never null after construction).
+    std::shared_ptr<const PreviewSnapshot> latest_preview() const;
 
     // The cell whose explanation each snapshot carries (-1 for none). Setting
     // it publishes a fresh snapshot soon, even while paused.
@@ -381,6 +401,8 @@ private:
     void finish_saves();  // on stop: applies queued commands and writes queued saves, in order
     void loop();
     bool handle_queue();  // returns true if the world changed
+    PreviewSnapshot compute_preview_locked();  // under sim_mutex_
+    void publish_preview();
     void publish(double tick_ms = 0.0);
     std::shared_ptr<Snapshot> take_spare();  // a published snapshot only the pool still holds
 
@@ -397,8 +419,16 @@ private:
     mutable std::mutex snapshot_mutex_;
     std::shared_ptr<const Snapshot> latest_;
     std::shared_ptr<const Snapshot> last_published_;
+    mutable std::mutex preview_snap_mutex_;
+    std::shared_ptr<const PreviewSnapshot> latest_preview_;
+    uint64_t preview_version_ = 0;
     std::vector<std::shared_ptr<Snapshot>> pool_;  // recently published (sim thread only)
     uint64_t version_ = 0;
+    std::chrono::steady_clock::time_point last_ad_downscale_wall_{};
+    bool has_ad_downscale_wall_ = false;
+    uint64_t last_ad_terrain_serial_ = 0;
+    int last_ad_grid_generation_ = -1;
+    bool last_ad_annual_ = false;
     uint64_t cached_looks_serial_ = 0;
     double cached_looks_era_ = -1.0;
     uint64_t cached_footprints_serial_ = 0;
@@ -432,6 +462,7 @@ private:
     std::atomic<int> worker_threads_{0};  // set from the pool's size in the constructor
     std::atomic<int> watched_cell_{-1};
     std::atomic<bool> force_publish_{false};
+    std::atomic<bool> preview_dirty_{false};
     std::mutex preview_mutex_;
     int preview_tool_ = -1;
     int preview_turn_ = 0;

@@ -275,6 +275,8 @@ public:
     // Snapshot access.
     int64_t latest_version() const;
     int64_t fetch_snapshot();
+    int64_t latest_preview_version() const;
+    godot::Dictionary fetch_preview();
     godot::Dictionary get_state() const;
     godot::Dictionary get_frame_state() const;
     godot::Array get_groups() const;
@@ -468,6 +470,8 @@ private:
                                    const void *src, size_t byte_count, int w, int h,
                                    godot::Image::Format fmt);
     godot::Dictionary build_state_impl(bool include_bulk) const;
+    void fill_preview_dicts(godot::Dictionary &d, const societas::PreviewSnapshot &pv,
+                            const societas::Snapshot &s) const;
     bool update_river_passages(int64_t passage_serial, const godot::PackedByteArray &passages);
     void fill_settlement_buffer(const societas::Snapshot &s, const std::vector<godot::Vector3> &pts,
                                 double exaggeration, bool close, const godot::Ref<godot::MultiMesh> &mm);
@@ -479,6 +483,7 @@ private:
     std::unique_ptr<societas::SimRunner> runner_;
     mutable std::mutex held_mu_;
     std::shared_ptr<const societas::Snapshot> held_;
+    std::shared_ptr<const societas::PreviewSnapshot> held_preview_;
     GpuTexChannel gpu_a_, gpu_b_, gpu_c_, gpu_d_, gpu_e_, gpu_f_, gpu_g_, gpu_h_, gpu_known_, gpu_lake_;
     GpuTexChannel village_people_tex_, village_food_tex_, river_state_tex_, cluster_look_tex_;
     godot::Ref<godot::ImageTexture> farm_layout_;

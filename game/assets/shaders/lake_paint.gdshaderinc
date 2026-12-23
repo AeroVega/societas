@@ -18,11 +18,12 @@ void paint_lake(vec3 up, vec3 view_ws, vec2 gm, vec2 dx, vec2 dy, vec3 east, vec
 		vec4 lake, float km, float ice, float rain, float warm, vec2 wind, vec4 air, float on, inout LakeLook o) {
 	o.water = 0.0;
 	float px = max(length(dx), length(dy));
-	vec3 n2k = paint_noise(gm + 300.0, dx, dy, 2048.0);
-	vec3 n512 = paint_noise(gm, dx, dy, 512.0);
-	vec3 n128 = paint_noise(gm + 40.0, dx, dy, 128.0);
-	vec3 n32 = paint_noise(gm, dx, dy, 32.0);
-	vec3 n8 = paint_noise(gm + 3.0, dx, dy, 8.0);
+	float lod_base = log2(max(px, 1e-4) * 256.0);
+	vec3 n2k = paint_noise_lod(gm + 300.0, 2048.0, lod_base - 11.0);
+	vec3 n512 = paint_noise_lod(gm, 512.0, lod_base - 9.0);
+	vec3 n128 = px < 85.0 ? paint_noise_lod(gm + 40.0, 128.0, lod_base - 7.0) : vec3(0.5);
+	vec3 n32 = px < 20.0 ? paint_noise_lod(gm, 32.0, lod_base - 5.0) : vec3(0.5);
+	vec3 n8 = px < 5.0 ? paint_noise_lod(gm + 3.0, 8.0, lod_base - 3.0) : vec3(0.5);
 
 	if (edge < -14.0) {
 		// A dry lake floor: salt risen into plates, grey clay where the last water stood.
@@ -99,11 +100,11 @@ void paint_lake(vec3 up, vec3 view_ws, vec2 gm, vec2 dx, vec2 dy, vec3 east, vec
 	// Wind: cat's-paws and long slicks, and waves that die away as they shrink past a pixel.
 	float blow = clamp(length(wind) / 11.0, 0.12, 1.0);
 	float drift = river_flow_time;
-	float lanes = smoothstep(0.34, 0.66, 0.6 * paint_noise(vec2(gm.x + 2.0 * gm.y, 3.0 * gm.y - gm.x) + 2.0 * drift, dx * 3.0, dy * 3.0, 4096.0).g + 0.4 * n512.b);
+	float lanes = smoothstep(0.34, 0.66, 0.6 * paint_noise_lod(vec2(gm.x + 2.0 * gm.y, 3.0 * gm.y - gm.x) + 2.0 * drift, 4096.0, lod_base - 10.415).g + 0.4 * n512.b);
 	vec2 w = vec2(0.0);
-	w += (textureGrad(water_normal_tex, gm / 256.0 + vec2(0.004, 0.002) * drift, dx / 256.0, dy / 256.0).rg - 0.5) * 0.8;
-	w += (textureGrad(water_normal_tex, gm / 64.0 - vec2(0.006, 0.011) * drift, dx / 64.0, dy / 64.0).rg - 0.5) * 0.9;
-	w += (textureGrad(water_normal_tex, gm.yx / 16.0 + vec2(0.017, 0.012) * drift, dx.yx / 16.0, dy.yx / 16.0).rg - 0.5) * 0.7;
+	w += (textureLod(water_normal_tex, gm / 256.0 + vec2(0.004, 0.002) * drift, lod_base - 8.0).rg - 0.5) * 0.8;
+	if (px < 42.0) w += (textureLod(water_normal_tex, gm / 64.0 - vec2(0.006, 0.011) * drift, lod_base - 6.0).rg - 0.5) * 0.9;
+	if (px < 10.0) w += (textureLod(water_normal_tex, gm.yx / 16.0 + vec2(0.017, 0.012) * drift, lod_base - 4.0).rg - 0.5) * 0.7;
 	float chop = mix(0.10, 0.30, blow) * mix(0.55, 1.0, wide) * mix(0.45, 1.0, lanes);
 	vec3 wave = normalize(up + (east * w.x + north * w.y) * chop);
 	float ndv = clamp(dot(view_ws, wave), 0.0, 1.0);

@@ -74,7 +74,7 @@ const REBUILD_S := 0.35             # new tiles and band changes are drawn at mo
 # joined: the GPU then sums small numbers, good to millimetres, where planet-space float32 is good
 # to 0.4 m. When the floating origin moves this far (planet radii, about 13 km) from the anchor,
 # everything is joined again about the new one.
-const REANCHOR := 0.002
+const REANCHOR := 0.004
 const UPLOAD_US := 300             # buffer uploads a frame (µs)
 const MAX_TILES := 2600             # tiles held before the farthest out of sight are forgotten
 
@@ -514,7 +514,7 @@ func apply_quality() -> void:
 
 
 func set_shadow_altitude(altitude: float) -> void:
-	var want := altitude < 0.035
+	var want := altitude < 0.06
 	if want == _shadows_low_alt:
 		return
 	_shadows_low_alt = want

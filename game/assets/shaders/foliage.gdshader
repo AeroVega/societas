@@ -51,7 +51,8 @@ void vertex() {
 	float near_d = lod_near + jitter.x;
 	float far_d = lod_far + jitter.y;
 	float scale = (cam_d >= near_d && cam_d < far_d) ? 1.0 : 0.0;
-	if (distance(INV_VIEW_MATRIX[3].xyz, MAIN_CAM_INV_VIEW_MATRIX[3].xyz) > 0.0005 && cam_d > shadow_max_dist) scale = 0.0;
+	bool is_shadow = distance(INV_VIEW_MATRIX[3].xyz, MAIN_CAM_INV_VIEW_MATRIX[3].xyz) > 0.0005;
+	if (is_shadow && cam_d > shadow_max_dist) scale = 0.0;
 	if (scale > 0.0 && fade_out > 0.0) scale *= 1.0 - smoothstep(max(near_d, far_d - fade_out), far_d, cam_d);
 	if (scale > 0.0 && thin_range.y > 0.0) {
 		float thin = smoothstep(thin_range.x, thin_range.y, cam_d);
@@ -65,7 +66,7 @@ void vertex() {
 	if (scale <= 0.0) {
 		VERTEX = vec3(0.0);
 	} else {
-		if (cell >= 0) v_kind.w = season_ice(fetch_a(cell).a, fetch_d(cell).a, v_up);
+		if (cell >= 0 && !is_shadow) v_kind.w = season_ice(fetch_a(cell).a, fetch_d(cell).a, v_up);
 		v_look.y = VERTEX.y;
 		float t = u_planet_time;
 		float ph = seed * 6.283;
@@ -152,7 +153,9 @@ void fragment() {
 	}
 	if (bark_mix > 0.0) {
 		vec3 wood = slot == 3 ? slot_colour(3, row) * vec3(1.10, 1.08, 1.0) : slot_colour(0, row) * 0.85;
-		float rough_bark = value_noise(vec3(v_at.x * 9.0, v_at.y * (slot == 3 ? 7.0 : 1.4), v_at.z * 9.0));
+		float rough_bark = length(fwidth(v_at)) < 0.35
+			? value_noise(vec3(v_at.x * 9.0, v_at.y * (slot == 3 ? 7.0 : 1.4), v_at.z * 9.0))
+			: 0.5;
 		wood *= slot == 3 ? mix(0.35, 1.0, smoothstep(0.24, 0.42, rough_bark)) : 0.55 + 0.75 * rough_bark;
 		col = mix(col, wood * (v_kind.z > 0.25 ? 0.5 + leaf.r : 1.0), bark_mix);
 	}

@@ -190,18 +190,25 @@ vec3 roof_cover(vec3 own, vec3 q, vec3 n, float m_px, float seed, out vec3 bend)
 	float straw = smoothstep(1.15, 1.35, own.r / max(own.g, 1e-4)) * (1.0 - smoothstep(1.9, 2.3, own.r / max(own.g, 1e-4))) * smoothstep(0.10, 0.22, own.r);
 	if (straw > 0.5) {
 		// Thatch: thick coats, each ending in a ragged lip, with the reeds running down the slope.
-		float ragged = value_noise(vec3(u * 1.7, floor(v / 1.15) * 3.1, seed * 9.0)) * 0.34;
-		float coat = fract(v / 1.15 + ragged);
-		float reeds = value_noise(vec3(u * 9.0, v * 0.9, seed * 5.0)) * 0.6 + value_noise(vec3(u * 23.0, v * 1.8, 3.0)) * 0.4;
-		float weather = value_noise(q * 0.55 + seed * 13.0);
 		float fine = 1.0 - smoothstep(0.10, 0.34, m_px);
 		float broad = 1.0 - smoothstep(0.35, 1.0, m_px);
+		float weather = value_noise(q * 0.55 + seed * 13.0);
 		vec3 c = own * mix(vec3(0.62, 0.56, 0.46), vec3(1.16, 1.06, 0.88), weather);
-		c *= mix(1.0, mix(0.46, 1.42, reeds), fine);
-		c *= mix(1.0, 1.10 - 0.62 * smoothstep(0.72, 0.99, coat), broad);
-		bend = along * (reeds - 0.5) * 0.9 * fine + down * smoothstep(0.6, 1.0, coat) * 0.5 * broad;
+		if (broad > 0.001) {
+			float ragged = value_noise(vec3(u * 1.7, floor(v / 1.15) * 3.1, seed * 9.0)) * 0.34;
+			float coat = fract(v / 1.15 + ragged);
+			c *= mix(1.0, 1.10 - 0.62 * smoothstep(0.72, 0.99, coat), broad);
+			bend += down * smoothstep(0.6, 1.0, coat) * 0.5 * broad;
+		}
+		if (fine > 0.001) {
+			float reeds = value_noise(vec3(u * 9.0, v * 0.9, seed * 5.0)) * 0.6 + value_noise(vec3(u * 23.0, v * 1.8, 3.0)) * 0.4;
+			c *= mix(1.0, mix(0.46, 1.42, reeds), fine);
+			bend += along * (reeds - 0.5) * 0.9 * fine;
+		}
 		return c;
 	}
+	float shows = 1.0 - smoothstep(0.24, 0.62, m_px);
+	if (shows <= 0.001) return own * 0.80;
 	// Tiles, or shingles where the roofing is wood: laid in overlapping courses, no two alike.
 	float fired = smoothstep(2.6, 3.6, own.r / max(own.g, 1e-4));
 	vec2 size = mix(vec2(0.42, 0.50), vec2(0.66, 0.82), fired);
@@ -212,7 +219,6 @@ vec3 roof_cover(vec3 own, vec3 q, vec3 n, float m_px, float seed, out vec3 bend)
 	float id = hash11(floor(across) * 1.93 + row * 7.31 + seed * 31.0);
 	float lip = fract(v / size.y + 0.10 * (id - 0.5));
 	float side = abs(fract(across) - 0.5) * 2.0;
-	float shows = 1.0 - smoothstep(0.24, 0.62, m_px);
 	float tone = hash11(id * 91.0 + 0.3);
 	vec3 c = own * mix(0.70, 1.36, tone);
 	// Kiln and weather: some tiles burnt brown, some paled to straw, some lichened.
@@ -230,29 +236,35 @@ vec3 roof_cover(vec3 own, vec3 q, vec3 n, float m_px, float seed, out vec3 bend)
 vec3 wall_cover(int slot, vec3 own, vec3 q, vec3 n, float m_px, float seed, bool lived, float earthen, out vec3 bend) {
 	bend = vec3(0.0);
 	float shows = 1.0 - smoothstep(0.16, 0.55, m_px);
-	float patchy = value_noise(q * 0.9 + seed * 11.0);
 	float upright = 1.0 - smoothstep(0.35, 0.7, abs(n.y));
+	float patchy = shows > 0.001 ? value_noise(q * 0.9 + seed * 11.0) : 0.5;
 	// Limewash over daub, laid on thick and uneven: the people's own colour under a warm white.
 	// In the dry countries the wall is the mud it was built of.
 	vec3 lime = mix(vec3(0.80, 0.580, 0.350), vec3(0.330, 0.215, 0.128), 0.80 * earthen) * mix(0.86, 1.10, fract(seed * 5.3)) * mix(0.80, 1.0, shows);
 	float light = clamp(dot(own, vec3(0.30, 0.59, 0.11)), 0.0, 0.8);
 	vec3 plaster = slot == 7 ? mix(own, lime * mix(0.86, 1.12, light / 0.6), 0.82) : lime;
 	plaster *= mix(vec3(0.76, 0.69, 0.60), vec3(1.14, 1.13, 1.10), smoothstep(0.22, 0.80, patchy));
-	float flake = value_noise(q * vec3(3.4, 2.1, 3.4) + seed * 3.0);
-	plaster *= mix(1.0, mix(0.80, 1.12, flake), shows);
-	// Bare daub where the coat has come away, and streaks below the eaves.
-	float bare = smoothstep(0.72, 0.84, flake * 0.55 + patchy * 0.45);
-	plaster = mix(plaster, vec3(0.300, 0.200, 0.115), 0.60 * bare);
-	plaster *= 1.0 - 0.16 * upright * shows * smoothstep(0.52, 0.85, value_noise(vec3(q.x * 2.6, q.y * 0.30, q.z * 2.6)));
+	float flake = shows > 0.001 ? value_noise(q * vec3(3.4, 2.1, 3.4) + seed * 3.0) : 0.5;
+	if (shows > 0.001) {
+		plaster *= mix(1.0, mix(0.80, 1.12, flake), shows);
+		// Bare daub where the coat has come away, and streaks below the eaves.
+		float bare = smoothstep(0.72, 0.84, flake * 0.55 + patchy * 0.45);
+		plaster = mix(plaster, vec3(0.300, 0.200, 0.115), 0.60 * bare);
+		if (upright > 0.01) plaster *= 1.0 - 0.16 * upright * shows * smoothstep(0.52, 0.85, value_noise(vec3(q.x * 2.6, q.y * 0.30, q.z * 2.6)));
+	}
 	// Splashed earth climbs the foot of the wall.
 	plaster *= mix(vec3(0.62, 0.52, 0.42), vec3(1.0), smoothstep(0.1, 1.9, q.y + 0.8 * patchy));
 	float stone_top = slot == 7 ? -1.0 : (lived ? 0.85 + 0.40 * (patchy - 0.5) : 99.0);
 	if (q.y > stone_top && upright > 0.5) return plaster;
+	vec3 joint = vec3(0.070, 0.052, 0.034);
+	if (shows <= 0.001) {
+		vec3 stone_far = lived ? vec3(0.285, 0.238, 0.182) : mix(vec3(0.428, 0.357, 0.273), own, 0.55);
+		return mix(stone_far, joint, 0.22);
+	}
 	vec2 r = rubble(q * vec3(1.75, 2.5, 1.75));
 	vec3 stone = mix(vec3(0.150, 0.124, 0.096), vec3(0.420, 0.352, 0.268), fract(r.y * 13.7));
 	stone = lived ? stone : mix(stone * 1.5, own, 0.55);
 	stone *= mix(0.85, 1.15, flake);
-	vec3 joint = vec3(0.070, 0.052, 0.034);
 	bend = (vec3(fract(r.y * 5.1), fract(r.y * 9.7), fract(r.y * 3.3)) - 0.5) * 0.7 * shows;
 	return mix(mix(stone, joint, 0.22), mix(stone, joint, 0.88 * r.x), shows);
 }
@@ -275,7 +287,8 @@ void vertex() {
 	float near_d = lod_near + jitter.x;
 	float far_d = lod_far + jitter.y;
 	float scale = (cam_d >= near_d && cam_d < far_d) ? 1.0 : 0.0;
-	if (scale > 0.0 && distance(INV_VIEW_MATRIX[3].xyz, MAIN_CAM_INV_VIEW_MATRIX[3].xyz) > 0.0005 && cam_d > shadow_max_dist) {
+	bool is_shadow = distance(INV_VIEW_MATRIX[3].xyz, MAIN_CAM_INV_VIEW_MATRIX[3].xyz) > 0.0005;
+	if (scale > 0.0 && is_shadow && cam_d > shadow_max_dist) {
 		scale = 0.0;
 	}
 	if (scale > 0.0 && fade_out > 0.0) {
@@ -311,42 +324,44 @@ void vertex() {
 		model_pos = VERTEX;
 		float sway = COLOR.b;
 		v_sry = vec2(v_slot, ic.y);
-		if (cell >= 0) {
-			v_ice_val = season_ice(fetch_a(cell).a, fetch_d(cell).a, v_up);
-			if (kind == 3 && (slot_i == 3 || slot_i == 4) && culture_tex_on > 0.0) {
-				v_wmark = int(round(fetch_h(cell).a * 255.0)) >> 4;
+		if (!is_shadow) {
+			if (cell >= 0) {
+				v_ice_val = season_ice(fetch_a(cell).a, fetch_d(cell).a, v_up);
+				if (kind == 3 && (slot_i == 3 || slot_i == 4) && culture_tex_on > 0.0) {
+					v_wmark = int(round(fetch_h(cell).a * 255.0)) >> 4;
+				}
 			}
-		}
-		if ((v_flags & FOOD) != 0) {
-			// The village's outlook, live: no relayout when it changes.
-			int gid = int(floor(ic.z));
-			int outlook = int(round(texelFetch(village_food, ivec2(gid % 256, (gid / 256) % 256), 0).r * 3.0));
-			v_flags = (v_flags & ~(LEAN | HUNGRY)) | (outlook == 1 ? LEAN : (outlook == 2 ? HUNGRY : 0));
-			vec4 vp = texelFetch(village_people, ivec2(gid % 256, (gid / 256) % 256), 0);
-			v_people = int(round(vp.r * 255.0)) + 256 * int(round(vp.g * 255.0)) - 1;
-		} else if ((v_flags & STYLED) != 0) {
-			v_people = int(floor(ic.z));
-		}
-		if (v_people >= 0 && (kind == 1 || kind == 3)) {
-			int look_row = -1;
-			if (slot_i == 7 || (slot_i == 5 && kind == 1 && v_mat == 0)) look_row = 0;
-			else if (slot_i == 6) look_row = 1;
-			else if (slot_i == 15) look_row = 2;
-			else if (slot_i == 12) look_row = 3;
-			if (look_row >= 0) {
-				int px = v_people % 256;
-				int py = ((v_people / 256) % 4) * 10;   // PeopleLook.ROWS
-				vec4 picked = texelFetch(people_look, ivec2(px, py + look_row), 0);
-				if (picked.a < 0.5) {
-					v_people = -1;
+			if ((v_flags & FOOD) != 0) {
+				// The village's outlook, live: no relayout when it changes.
+				int gid = int(floor(ic.z));
+				int outlook = int(round(texelFetch(village_food, ivec2(gid % 256, (gid / 256) % 256), 0).r * 3.0));
+				v_flags = (v_flags & ~(LEAN | HUNGRY)) | (outlook == 1 ? LEAN : (outlook == 2 ? HUNGRY : 0));
+				vec4 vp = texelFetch(village_people, ivec2(gid % 256, (gid / 256) % 256), 0);
+				v_people = int(round(vp.r * 255.0)) + 256 * int(round(vp.g * 255.0)) - 1;
+			} else if ((v_flags & STYLED) != 0) {
+				v_people = int(floor(ic.z));
+			}
+			if (v_people >= 0 && (kind == 1 || kind == 3)) {
+				int look_row = -1;
+				if (slot_i == 7 || (slot_i == 5 && kind == 1 && v_mat == 0)) look_row = 0;
+				else if (slot_i == 6) look_row = 1;
+				else if (slot_i == 15) look_row = 2;
+				else if (slot_i == 12) look_row = 3;
+				if (look_row >= 0) {
+					int px = v_people % 256;
+					int py = ((v_people / 256) % 4) * 10;   // PeopleLook.ROWS
+					vec4 picked = texelFetch(people_look, ivec2(px, py + look_row), 0);
+					if (picked.a < 0.5) {
+						v_people = -1;
+					} else {
+						v_own_col = picked.rgb;
+					}
 				} else {
-					v_own_col = picked.rgb;
+					v_people = -1;
 				}
 			} else {
 				v_people = -1;
 			}
-		} else {
-			v_people = -1;
 		}
 		float t = u_planet_time;
 		// A left place sinks into the ground over the decades.
