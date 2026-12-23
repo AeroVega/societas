@@ -4,6 +4,7 @@
 #include <cmath>
 #include <functional>
 
+#include "societas/sim/coast.h"
 #include "societas/sim/land_tools.h"
 
 namespace societas {
@@ -127,22 +128,25 @@ LakeShore lake_shore(const LakeWater &water, const GradientNoise &noise, const V
     // headlands. The bend is nothing at the cells' own middles, so a wet cell
     // stays wet there and a dry one dry.
     const Vec3 p = dir * (water.radius_km / 45.0);
-    const double bays = noise.fbm(p * 2.3 + Vec3{4.4, 0.8, 6.6}, 5);
-    auto bend = [&](double x) { return x - 0.5 + 4.0 * x * (1.0 - x) * std::clamp(0.62 * bays, -0.24, 0.24); };
+    const double bays = noise.fbm(shore_noise_at(dir, water.radius_km, water.cell_km) * 2.3 + Vec3{4.4, 0.8, 6.6}, 5);
+    auto bend = [&](double x) { return x - 0.5 + 4.0 * x * (1.0 - x) * std::clamp(1.05 * bays, -0.24, 0.24); };
     if (pan > 0.0) out.pan = 0.5 + bend(pan);
     if (share <= 0.0) return out;
     out.level_m = level / share;
     double km = bend(share) * water.cell_km;
-    if (std::abs(km) < 3.0) {  // spits and inlets, down to tens of metres
-        const double near = 1.0 - std::abs(km) / 3.0;
-        km += near * (0.75 * noise.fbm(p * 21.0, 4) + 0.10 * noise.fbm(p * 260.0, 4));
+    if (std::abs(km) < 5.0) {  // spits and inlets, down to tens of metres
+        const double near = 1.0 - std::abs(km) / 5.0;
+        km += near * (1.20 * noise.fbm(p * 17.0, 4) + 0.10 * noise.fbm(p * 260.0, 4));
     }
     if (share > lakes::kIslandShare) {
-        const double isle = noise.fbm(p * 1.55 + Vec3{8.1, 2.9, 5.2}, 5);
+        const double isle = noise.fbm(shore_noise_at(dir, water.radius_km, water.cell_km) * 1.55 + Vec3{8.1, 2.9, 5.2}, 5);
         const double open = smooth01((share - lakes::kIslandShare) / 0.15);
         km = std::min(km, 9.0 - open * 60.0 * (isle - 0.10));
     }
     out.shore_km = km;
+    // A salt pan beside the lake thins out toward its shore.
+    if (km > -12.0) out.pan = std::min(out.pan, std::max(0.0, 0.29 - 0.07 * (km + 1.5)));
+    out.island = smooth01((share - 0.45) / 0.2);
     return out;
 }
 
@@ -150,7 +154,7 @@ bool in_lake(const LakeWater *water, const HexGrid &grid, const Vec3 &dir) {
     return water && !water->empty() && lake_cell(water, grid.cell_at(dir));
 }
 
-double lake_ground(const LakeShore &s, double ground, double smooth) {
+double lake_ground(const LakeShore &s, double ground, double smooth, double bank_km) {
     if (s.pan > 0.0) ground += (smooth - ground) * 0.94 * smooth01((s.pan - 0.25) / 0.45);
     if (s.shore_km <= lakes::kNoShoreKm) return ground;
     if (s.shore_km > 0.0) {
@@ -160,9 +164,14 @@ double lake_ground(const LakeShore &s, double ground, double smooth) {
         return s.level_m - shelf - basin * smooth01(s.shore_km / 9.0);
     }
     const double off = -s.shore_km;
-    const double beach = s.level_m + lakes::kDryShoreM + 1.4 * std::min(off, 4.0);
+    const double bank = smooth01(bank_km / 0.06);
+    const double beach = s.level_m + 0.1 + 0.05 * off +
+                         bank * (lakes::kDryShoreM - 0.1 + 1.35 * std::min(off, 4.0));
+    if (bank < 1.0) ground = std::max(ground, (s.level_m + 0.1 + 0.05 * off) * (1.0 - bank) + ground * bank);
     // Land that lies lower than the lake falls away only behind the shore flat, never at the water.
-    const double from = ground < beach ? 4.0 : 0.15;
+    // An island stands on the lake's bed: its hills rise from the water's height, not from the bed's.
+    if (s.island > 0.0) ground += s.island * (std::max(ground, beach + 0.7 * std::max(0.0, ground - smooth)) - ground);
+    const double from = ground < beach && bank >= 1.0 ? 4.0 : 0.15;
     return beach + (ground - beach) * smooth01((off - from) / lakes::kBankKm);
 }
 

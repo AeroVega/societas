@@ -351,6 +351,8 @@ void SimCore::_bind_methods() {
     ClassDB::bind_method(D_METHOD("river_covers_footprint", "corners", "margin_km"), &SimCore::river_covers_footprint);
     ClassDB::bind_method(D_METHOD("build_river_geometry", "serial", "planet_km", "cam_target", "window_km"),
                          &SimCore::build_river_geometry);
+    ClassDB::bind_method(D_METHOD("survey_rivers"), &SimCore::survey_rivers);
+    ClassDB::bind_method(D_METHOD("waterfalls_near", "dir", "within_km"), &SimCore::waterfalls_near);
     ClassDB::bind_method(D_METHOD("prepare_river_gpu_window", "cam_target", "planet_km", "window_km"),
                          &SimCore::prepare_river_gpu_window);
     ClassDB::bind_method(D_METHOD("project_river_courses", "geo_serial", "passage_serial", "known_center",
@@ -5350,11 +5352,7 @@ Dictionary SimCore::build_terrain_tile_arrays(int face, int level, int tx, int t
     core::ChannelQuery channel;
     {
         std::lock_guard<std::mutex> lock(spatial_mu_);
-        channel = [mask = river_mask_](const core::Vec3 &dir) {
-            if (!mask) return core::ChannelSample{};
-            const auto hit = mask->nearest_dir(to_godot(dir));
-            return core::ChannelSample{hit.dist, hit.half_km, hit.bed_m};
-        };
+        channel = channel_query(river_mask_);
     }
     const core::TerrainTile tile = core::build_terrain_tile(*s.grid, s.elevation, *s.terrain_mask, s.config.seed, R,
                                                             sea, exaggeration, key, side, channel, s.lake_water.get());

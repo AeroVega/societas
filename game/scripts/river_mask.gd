@@ -1,7 +1,7 @@
 # Sprint 14: where the drawn rivers run, as flat km about the known land's
 # centre, so what stands on the land (trees, stones, villages, fields) keeps
 # off the water. Decoration only: the mask is read from the courses the
-# society view draws (SocietyView._build_courses) and never feeds the
+# native side draws (SimCore.build_river_geometry) and never feeds the
 # simulation. Built once for a set of courses and not changed afterwards, so
 # the scenery's worker threads may read it.
 #
@@ -50,23 +50,6 @@ func is_empty() -> bool:
 	return _seg.is_empty() and not has_global
 
 
-static func local_of_frame(dir: Vector3, up: Vector3, north: Vector3, east: Vector3, planet_km: float) -> Vector2:
-	var d := dir.normalized()
-	var t := Vector2(d.dot(east), d.dot(north))
-	var s := t.length()
-	if s < 1e-9:
-		return Vector2.ZERO
-	return t / s * atan2(s, d.dot(up)) * planet_km
-
-
-static func dir_of_frame(p: Vector2, up: Vector3, north: Vector3, east: Vector3, planet_km: float) -> Vector3:
-	var r := p.length()
-	if r < 1e-6:
-		return up
-	var a := r / planet_km
-	return (up * cos(a) + (east * p.x + north * p.y) * (sin(a) / r)).normalized()
-
-
 # A direction on the planet to km east and north of the centre.
 func local_of(dir: Vector3) -> Vector2:
 	var d := dir.normalized()
@@ -84,69 +67,6 @@ func dir_of(p: Vector2) -> Vector3:
 		return _up
 	var a := r / _planet_km
 	return (_up * cos(a) + (_east * p.x + _north * p.y) * (sin(a) / r)).normalized()
-
-
-# Trace a reach in the same local kilometres used by the rendered water.
-# The end slopes carry the channel through shared nodes, and the meander
-# fades to zero at both ends so it cannot break or kink a confluence.
-static func meander(a: Vector2, b: Vector2, start: Vector2, finish: Vector2,
-		half_km: float, phase: float, grade_m_per_km: float) -> PackedVector2Array:
-	var axis := b - a
-	var length := axis.length()
-	if length < 0.001:
-		return PackedVector2Array([a, b])
-	var forward := axis / length
-	var side := forward.orthogonal()
-	var s0 := _course_slope(start, forward, side)
-	var s1 := _course_slope(finish, forward, side)
-	# A river wanders in a belt about a dozen channel widths across, with bends
-	# a few hundred widths apart: a small stream curves gently and often, a
-	# great river sweeps wide.
-	var width_km := half_km * 2.0
-	var amplitude := minf(length * 0.15, clampf(width_km * 10.0, 0.35, 6.5))
-	amplitude *= lerpf(0.45, 1.0, 1.0 - smoothstep(1.0, 14.0, grade_m_per_km))
-	amplitude *= 0.83 + 0.17 * sin(phase * 0.73)
-	var wavelength := clampf(width_km * 300.0, 18.0, 53.0)
-	var cycles := clampf(length / wavelength + 0.32 * sin(phase * 1.58), 0.65, 7.0)
-	var error := maxf(0.008, half_km * 0.12)
-	var out := PackedVector2Array([a])
-	# Start with six intervals a bend so inflections cannot hide between samples, then
-	# split any interval whose chord strays from the curve by more than `error`.
-	var parts := maxi(4, ceili(cycles * 6.0))
-	for i in parts:
-		var t1 := float(i + 1) / parts
-		var p1 := b if i == parts - 1 else _course_point(a, axis, side, t1, s0, s1, amplitude, cycles, phase)
-		_refine_course(out, a, axis, side, float(i) / parts, t1, out[-1], p1, s0, s1, amplitude, cycles, phase, error, 0)
-	return out
-
-
-# Appends the points between `p0` (at t0) and `p1` (at t1), then `p1`.
-static func _refine_course(out: PackedVector2Array, a: Vector2, axis: Vector2, side: Vector2, t0: float, t1: float,
-		p0: Vector2, p1: Vector2, s0: float, s1: float, amplitude: float, cycles: float, phase: float,
-		error: float, depth: int) -> void:
-	if depth < 6:
-		var tm := (t0 + t1) * 0.5
-		var mid := _course_point(a, axis, side, tm, s0, s1, amplitude, cycles, phase)
-		var q1 := _course_point(a, axis, side, t0 + (t1 - t0) * 0.25, s0, s1, amplitude, cycles, phase)
-		var q3 := _course_point(a, axis, side, t0 + (t1 - t0) * 0.75, s0, s1, amplitude, cycles, phase)
-		if maxf(mid.distance_to(p0.lerp(p1, 0.5)), maxf(q1.distance_to(p0.lerp(p1, 0.25)), q3.distance_to(p0.lerp(p1, 0.75)))) > error:
-			_refine_course(out, a, axis, side, t0, tm, p0, mid, s0, s1, amplitude, cycles, phase, error, depth + 1)
-			_refine_course(out, a, axis, side, tm, t1, mid, p1, s0, s1, amplitude, cycles, phase, error, depth + 1)
-			return
-	out.append(p1)
-
-
-static func _course_slope(direction: Vector2, forward: Vector2, side: Vector2) -> float:
-	return clampf(direction.dot(side) / maxf(0.45, direction.dot(forward)), -0.85, 0.85)
-
-
-static func _course_point(a: Vector2, axis: Vector2, side: Vector2, t: float,
-		s0: float, s1: float, amplitude: float, cycles: float, phase: float) -> Vector2:
-	var u := 1.0 - t
-	var join := axis.length() * t * u * (s0 * u - s1 * t)
-	var envelope := sin(PI * t)
-	var bends := sin(TAU * cycles * t + phase) + 0.22 * sin(TAU * (cycles + 1.0) * t - phase)
-	return a + axis * t + side * (join + amplitude * envelope * envelope * bends)
 
 
 # A river's centre line (directions on the surface) and its half width in km.
@@ -277,44 +197,6 @@ func pushed(p: Vector2, margin_km: float) -> Vector2:
 	return at
 
 
-# Builds the regional shader lookup textures for a camera-centered window from
-# globe-wide 3D river segments. Safe to execute on a WorkerThreadPool thread.
-static func prepare_gpu_data_3d(centre: Vector3, planet_km: float, window_km: float,
-		seg_a: PackedVector3Array, seg_b: PackedVector3Array,
-		seg_half: PackedFloat32Array, seg_style: PackedVector3Array) -> Dictionary:
-	var up := centre.normalized()
-	var north_v := Vector3.UP - up * up.dot(Vector3.UP)
-	var north := (north_v if north_v.length() >= 1e-5 else Vector3.FORWARD).normalized()
-	var east := north.cross(up)
-	var cos_lim := cos(clampf(window_km / maxf(planet_km, 1.0), 0.01, PI * 0.85))
-	var total := mini(mini(seg_a.size(), seg_b.size()), mini(seg_half.size(), seg_style.size()))
-	var local_segs := PackedFloat32Array()
-	var local_styles := PackedVector3Array()
-	var min_x := INF
-	var min_y := INF
-	var max_x := -INF
-	var max_y := -INF
-	for i in total:
-		var va := seg_a[i]
-		var vb := seg_b[i]
-		if va.dot(up) < cos_lim and vb.dot(up) < cos_lim:
-			continue
-		var a := local_of_frame(va, up, north, east, planet_km)
-		var b := local_of_frame(vb, up, north, east, planet_km)
-		var half_km := seg_half[i]
-		local_segs.append_array([a.x, a.y, b.x, b.y, half_km])
-		local_styles.append(seg_style[i])
-		var pad := half_km * 1.6 + SHADER_PAD_KM
-		min_x = minf(min_x, minf(a.x, b.x) - pad)
-		max_x = maxf(max_x, maxf(a.x, b.x) + pad)
-		min_y = minf(min_y, minf(a.y, b.y) - pad)
-		max_y = maxf(max_y, maxf(a.y, b.y) + pad)
-	var seg_count := local_styles.size()
-	if seg_count == 0:
-		return {"empty": true, "up": up, "east": east, "north": north, "center": up}
-	return _pack_gpu_data(local_segs, local_styles, min_x, min_y, max_x, max_y, up, north, east)
-
-
 static func _pack_gpu_data(segs: PackedFloat32Array, styles: PackedVector3Array,
 		min_x: float, min_y: float, max_x: float, max_y: float,
 		up: Vector3, north: Vector3, east: Vector3) -> Dictionary:
@@ -370,7 +252,7 @@ static func _pack_gpu_data(segs: PackedFloat32Array, styles: PackedVector3Array,
 	grid.resize(size.x * size.y * 4)
 	var data := PackedFloat32Array()
 	for i in seg_count:
-		data.append_array([styles[i].x, styles[i].y, styles[i].z, 0.0])
+		data.append_array([0.0, styles[i].y, styles[i].z, -1.0])  # (no mouth, no waterfall)
 	for cell: Vector2i in cells:
 		var local := cell - low
 		var at := (local.y * size.x + local.x) * 4

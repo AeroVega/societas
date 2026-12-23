@@ -5,6 +5,7 @@
 #include <cmath>
 #include <queue>
 
+#include "societas/sim/coast.h"
 #include "societas/util/binary_io.h"
 #include "societas/util/noise.h"
 #include "societas/util/parallel.h"
@@ -470,24 +471,28 @@ KnownTileGrid build_known_tile_grid(const HexGrid &grid, const std::vector<uint8
     return out;
 }
 
-// Relief at a place, independent of camera, tile level and visit order.
-// Interpolate roughness from the cells themselves. Switching the third
-// corner of a triangle must not introduce a cliff on its opposite edge.
-static double landscape(const HexGrid &grid, const std::vector<float> &z, const GradientNoise &noise,
-                        double radius, double sea, const Vec3 &d, const int ids[3], const double w[3],
-                        const ChannelQuery &channel) {
-    double base = 0, relief = 0;
-    for (int i = 0; i < 3; ++i) {
-        const int c = ids[i];
-        base += z[c] * w[i];
-        double range = 0;
-        for (int j = grid.neighbor_begin(c); j < grid.neighbor_end(c); ++j)
-            range = std::max(range, std::abs(double(z[c]) - z[grid.neighbor(j)]));
-        relief += w[i] * range;
-    }
-    if (base <= sea) return base;
-    const double coast = smooth01((base - sea) / 90.0);
-    const Vec3 p = d * (radius / region::kDetailWavelengthKm);
+namespace {
+
+// The greater of two heights, eased together within `k` metres of each other.
+double soft_max(double a, double b, double k) {
+    const double x = a - b;
+    if (x >= k) return a;
+    if (x <= -k) return b;
+    return b + (x + k) * (x + k) / (4.0 * k);
+}
+
+}  // namespace
+
+DrawnLand::DrawnLand(const HexGrid &grid, const std::vector<float> &elevation, uint64_t seed, double radius_km,
+                     double sea_m, const ChannelQuery &channel, const LakeWater *water)
+    : grid_(grid), elevation_(elevation), noise_(detail_noise(seed)), radius_km_(radius_km), sea_m_(sea_m),
+      cell_km_(cell_spacing_km(grid, radius_km)), channel_(channel), water_(water && !water->empty() ? water : nullptr) {}
+
+// The land's own relief round a smooth height `base`, with the valley its river has cut. It depends on
+// the place alone, not on the camera, the tile's level or the order of visits.
+double DrawnLand::relief(const Vec3 &p, double base, double relief, const ChannelSample &water) const {
+    const GradientNoise &noise = noise_;
+    const double coast = smooth01((base - sea_m_) / 90.0);
     const double hills = smooth01((relief - 100) / 1350.0);
     const double amplitude = std::min(720.0, region::kDetailBaseM + 0.29 * relief);
     const double rolling = noise.fbm(p, 6);
@@ -505,7 +510,6 @@ static double landscape(const HexGrid &grid, const std::vector<float> &z, const 
         upland = upland * (1.0 - 0.6 * high) + high * massif * (1150.0 * peak - 170.0);
     }
     const double ground = base + coast * upland;
-    const auto water = channel(d);
     if (water.bank_km >= 5.9) return ground;
 
     // Lower the channel relative to its shoulders. The flat apron is wide
@@ -531,24 +535,179 @@ static double landscape(const HexGrid &grid, const std::vector<float> &z, const 
                          * (1 - 0.29 * gully) * spur;
     const double merge = smooth01((x - 1.5) / 4.4);
     const double unfurl = smooth01((x - bench * (1 + 0.8 * fold)) / (3.2 + fold));
-    const double floor = water.bed_m + (base - water.bed_m) * unfurl;
-    const double cut = std::clamp((floor - sea) * 0.23, 0.0, 12.0 + 30 * hills);
+    double bed = water.bed_m;
+    if (water.fall_m > 0.0) {
+        // A waterfall. Its lip is worn back furthest where the river runs over it, so the cliff bends
+        // downstream to either side; it drops in ledges, but clear in one leap under the water.
+        const double lip = 1000.0 * (water.fall_km - 0.75 * x / (1.0 + 0.35 * x)) + (90.0 * bars + 260.0 * fold) * smooth01(x / 0.12);
+        const double t = std::clamp(lip / (12.0 + 1.7 * water.fall_m), 0.0, 1.0);
+        const double steps = t - 0.8 * std::sin(kTwoPi * 2.0 * t) / (kTwoPi * 2.0);
+        bed -= water.fall_m * (t + (steps - t) * smooth01(x / 0.02));
+    }
+    const double floor = bed + (base - bed) * unfurl;
+    const double cut = std::clamp((floor - sea_m_) * 0.23, 0.0, 12.0 + 30 * hills);
     const double valley = floor - cut + shelf + coast * (flank + (upland * 0.34 + bars * 2.0) * spur);
     return valley + (ground - valley) * merge;
 }
 
-static float terrain_vertex(const HexGrid &grid, const std::vector<float> &elevation,
-                            const std::vector<uint8_t> &known_mask, const GradientNoise &noise,
-                            double planet_radius_km, const Vec3 &d, int ids[3], double w[3], double &kn) {
-    const bool valid_mask = known_mask.size() >= static_cast<size_t>(grid.cell_count());
-    cell_weights(grid, d, ids, w);
-    kn = 0.0;
-    if (valid_mask) {
-        for (int k = 0; k < 3; ++k) kn += w[k] * (static_cast<double>(known_mask[ids[k]]) / 255.0);
+DrawnLand::Shores DrawnLand::shores(const Vec3 &d, const int ids[3], const double w[3], const ChannelSample &water) const {
+    Shores out;
+    auto look = [&](int c) {
+        (elevation_[c] <= sea_m_ ? out.sea_near : out.land_near) = true;
+        out.lake_near = out.lake_near || (water_ && water_->kind[c] != LakeWater::kDry);
+    };
+    // Interpolate roughness from the cells themselves. Switching the third
+    // corner of a triangle must not introduce a cliff on its opposite edge.
+    for (int i = 0; i < 3; ++i) {
+        const int c = ids[i];
+        look(c);
+        double range = 0;
+        for (int j = grid_.neighbor_begin(c); j < grid_.neighbor_end(c); ++j) {
+            const int n = grid_.neighbor(j);
+            // The drop to the sea floor is no roughness of the land's.
+            range = std::max(range, std::abs(std::max<double>(elevation_[c], sea_m_) - std::max<double>(elevation_[n], sea_m_)));
+            look(n);
+        }
+        out.rise_m += w[i] * range;
     }
-    const double fade = known_detail_fade(kn);
-    const double h = height_with_fade(noise, elevation, planet_radius_km, d, fade, ids, w);
-    return static_cast<float>(h);
+    if (!out.land_near) {
+        out.coast.shore_km = coasts::kFarKm;
+        return out;
+    }
+    if (out.sea_near || out.lake_near) {
+        int near[3];
+        double nw[3];
+        shore_weights(grid_, noise_, radius_km_, d, near, nw);
+        if (out.sea_near) out.coast = coast_shore(elevation_, sea_m_, noise_, radius_km_, cell_km_, d, near, nw);
+        if (out.lake_near) out.lake = lake_shore(*water_, noise_, d, near, nw);
+    }
+    // A river that carries more than the sea takes away builds its banks out into it.
+    if (water.built_km > -1e6) {
+        const Vec3 p = d * (radius_km_ / region::kDetailWavelengthKm);
+        // (how wide it is here: as the arm at hand has it, which passes evenly from one arm's land to the next's)
+        const double bank_km = std::max(water.bank_km, 0.0);
+        const double wide_km = std::max(0.0, water.built_km + bank_km);
+        const double silt = wide_km * (1.0 + 0.55 * noise_.fbm(p * 38.0 + Vec3{4.0, 4.0, 1.0}, 3));
+        // (what thins out to nothing at its end leaves the channel itself open, through the bar of sand off its mouth)
+        // and it ends before the farthest a river is looked for (RiverMaskMirror::kReachKm)
+        const double out_km = wide_km - silt - water.built_km + 0.3 * (1.0 - smooth01(silt / 0.08)) * (1.0 - smooth01(bank_km / (0.04 + 0.6 * water.half_km))) + 9.0 * smooth01((bank_km - 3.4) / 2.2);
+        if (out.coast.mixed || out.coast.shore_km > 0.0) out.coast.shore_km = std::min(out.coast.shore_km, out_km);
+        if (out.lake.shore_km > lakes::kNoShoreKm) out.lake.shore_km = std::min(out.lake.shore_km, out_km);
+        out.silt_km = silt;
+        out.marsh = smooth01((0.6 * silt + 0.5 + water.built_km) / (silt + 0.5));
+    }
+    // Where both are in reach the sea comes first.
+    if (out.lake.shore_km > 0.0 && out.coast.shore_km > -out.coast.inland_km)
+        out.lake.shore_km = std::min(out.lake.shore_km, -out.coast.shore_km - 0.4);
+    return out;
+}
+
+DrawnLand::Ground DrawnLand::at(const Vec3 &d, const int ids[3], const double w[3]) const {
+    double base = 0.0, dry_share = 0.0, dry_m = 0.0;
+    for (int i = 0; i < 3; ++i) {
+        const double z = elevation_[ids[i]];
+        base += z * w[i];
+        if (z <= sea_m_) continue;
+        dry_share += w[i];
+        dry_m += w[i] * z;
+    }
+    const ChannelSample water = channel_ ? channel_(d) : ChannelSample{};
+    const Shores shores = this->shores(d, ids, w, water);
+    CoastShore shore = shores.coast;
+    const LakeShore &lake = shores.lake;
+    const double rise = shores.rise_m;
+    const bool lake_near = shores.lake_near;
+    const Vec3 p = d * (radius_km_ / region::kDetailWavelengthKm);
+    Ground out;
+    out.edge = static_cast<float>(-kDryShoreKm);
+    // A river's silt: a shoal off its mouth, and its colour in the sea.
+    auto silted = [&](double shore_km) {
+        if (water.plume <= 0.0 || out.height_m >= sea_m_) return;
+        out.edge = static_cast<float>(-kDryShoreKm * (1.0 + kMostSilt * water.plume * smooth01(shore_km / 0.03)));
+        out.height_m = sea_m_ - (sea_m_ - out.height_m) / (1.0 + 0.9 * water.plume);
+    };
+    if (!shores.land_near) {
+        out.height_m = base;
+        silted(coasts::kFarKm);
+        out.surface_m = std::max(base, sea_m_);
+        return out;
+    }
+    const double off = -shore.shore_km;
+    out.shore_km = shore.shore_km;
+    double smooth = base;
+    if (off <= 0.0 && !shore.mixed) {
+        out.height_m = std::min(dry_share < 1.0 ? (base - dry_m) / (1.0 - dry_share) : base, sea_m_ - 0.5);
+        silted(coasts::kFarKm);
+        out.surface_m = sea_m_;
+    } else if (off <= 0.0) {
+        // Out from the shelf the sea floor is the cells' own.
+        const double wet = 1.0 - dry_share;
+        const double own = wet > 0.0 ? smooth01((shore.shore_km - 6.0) / 6.0) * smooth01(wet / 0.2) : 0.0;
+        if (own > 0.0) shore.depth_m += ((sea_m_ - (base - dry_m) / wet) - shore.depth_m) * own;
+        out.height_m = sea_m_ + coast_profile_m(shore, cliff_height_m(shore, noise_, radius_km_, d), 0.0, water.bank_km, noise_, radius_km_, d);
+        silted(shore.shore_km);
+        out.surface_m = std::max(out.height_m, sea_m_);
+        return out;
+    } else {
+        // Near the shore the land's height is that of the dry cells here; farther in it is its own.
+        if (off < shore.inland_km) {
+            const double own = dry_share > 0.0 ? smooth01(2.0 * off / shore.inland_km - 1.0) * smooth01(dry_share / 0.2) : 0.0;
+            smooth = sea_m_ + shore.land_m;
+            if (own > 0.0) smooth += (dry_m / dry_share - smooth) * own;
+        } else if (dry_share > 0.0) {
+            smooth = dry_m / dry_share;
+        }
+        double h = relief(p, smooth, rise, water) - sea_m_;
+        // Nothing dry lies as low as the sea, whatever hollows its relief has.
+        // A river's channel does come down to it.
+        const double bank = smooth01(water.bank_km / 0.15);
+        const double least = 0.05 + bank * (0.55 + std::min(4.0, 0.03 * (smooth - sea_m_)));
+        h = soft_max(h, least, 0.2 + 4.8 * bank);
+        const double water_m = lake.shore_km > lakes::kNoShoreKm ? std::max(0.0, lake.level_m - sea_m_) : 0.0;
+        double marsh = 0.0;
+        if (shores.marsh > 0.0) {
+            // The silt lies a little above the water that laid it down, all the way up to the head of the delta,
+            // and laps gently onto higher country.
+            const double stands = std::max(0.0, water.bed_m - sea_m_);
+            const double level = std::max(water_m, stands - std::min(0.23 * stands, 12.0)) + 1.5 + 0.4 * noise_.fbm(p * 60.0, 2) + 0.4 * smooth01(water.bank_km / 0.1);
+            const double over = std::max(0.0, h - level);
+            marsh = shores.marsh * smooth01(shores.silt_km / (0.25 + 0.022 * over));
+            h -= over * marsh;
+        }
+        if (off < shore.inland_km) {
+            const double cliff = cliff_height_m(shore, noise_, radius_km_, d) * (1.0 - marsh);
+            h = coast_profile_m(shore, cliff, h, water.bank_km, noise_, radius_km_, d);
+        }
+        out.height_m = sea_m_ + h;
+        out.surface_m = out.height_m;
+        if (!lake_near) return out;
+    }
+    if (!lake_near) return out;
+    out.edge = lake_edge_value(lake);
+    if (out.edge == static_cast<float>(-kDryShoreKm)) return out;
+    out.height_m = lake_ground(lake, out.height_m, smooth, water.bank_km);
+    // A lake's bed can lie below the sea, but is not drawn there: the sea's own water would show in it.
+    out.height_m = std::max(out.height_m, sea_m_ + 0.3);
+    out.surface_m = lake.shore_km > 0.0 ? std::max(out.height_m, lake.level_m) : out.height_m;
+    return out;
+}
+
+double DrawnLand::standing_m(const Vec3 &dir) const {
+    int ids[3];
+    double w[3];
+    const Vec3 d = normalize(dir);
+    cell_weights(grid_, d, ids, w);
+    const Ground g = at(d, ids, w);
+    return g.edge > 0.0f ? -5.0 : g.height_m - sea_m_;
+}
+
+bool DrawnLand::wet(const Vec3 &dir) const {
+    int ids[3];
+    double w[3];
+    const Vec3 d = normalize(dir);
+    cell_weights(grid_, d, ids, w);
+    const Shores near = shores(d, ids, w, channel_ ? channel_(d) : ChannelSample{});
+    return near.coast.shore_km > 0.0 || near.lake.shore_km > 0.0;
 }
 
 TerrainTile build_terrain_tile(const HexGrid &grid, const std::vector<float> &elevation,
@@ -557,7 +716,6 @@ TerrainTile build_terrain_tile(const HexGrid &grid, const std::vector<float> &el
                                const TerrainTileKey &key, int side, const ChannelQuery &channel,
                                const LakeWater *water) {
     TerrainTile tile;
-    if (water && water->empty()) water = nullptr;
     tile.key = key;
     side = std::max(3, side);
     if ((side & 1) == 0) ++side;
@@ -576,12 +734,15 @@ TerrainTile build_terrain_tile(const HexGrid &grid, const std::vector<float> &el
     const double du = (u1 - u0) / static_cast<double>(side - 1);
     const double dv = (v1 - v0) / static_cast<double>(side - 1);
     const double scale = exaggeration / (planet_radius_km * 1000.0);
-    const GradientNoise noise = detail_noise(seed);
+    const DrawnLand land(grid, elevation, seed, planet_radius_km, sea_m, channel, water);
+    const double step_km = du * 0.25 * kPi * planet_radius_km;
+    constexpr double kCoarseShoreKm = 0.4;
     const bool valid_mask = known_mask.size() >= static_cast<size_t>(grid.cell_count());
 
     // Evaluate a 1-ring halo around the tile so border normals agree across adjacent tiles.
     const int hside = side + 2;
     std::vector<Vec3> halo_pos(static_cast<size_t>(hside) * static_cast<size_t>(hside));
+    std::vector<float> halo_m(halo_pos.size()), halo_shore(halo_pos.size());
 
     bool any_known = false;
     bool all_int = valid_mask;
@@ -594,31 +755,18 @@ TerrainTile build_terrain_tile(const HexGrid &grid, const std::vector<float> &el
             const Vec3 d = cube_face_dir(key.face, u, v);
             int ids[3];
             double w[3];
-            double kn;
-            float hf;
-            if (channel) {
-                cell_weights(grid, d, ids, w);
-                kn = 0;
-                if (valid_mask)
-                    for (int k = 0; k < 3; ++k) kn += w[k] * (known_mask[ids[k]] / 255.0);
-                hf = static_cast<float>(landscape(grid, elevation, noise, planet_radius_km, sea_m, d, ids, w, channel));
-            } else {
-                hf = terrain_vertex(grid, elevation, known_mask, noise, planet_radius_km, d, ids, w, kn);
-            }
-            double surf_h = std::max(static_cast<double>(hf), sea_m);
-            float edge = static_cast<float>(-kDryShoreKm);
-            if (water) {
-                const LakeShore shore = lake_shore(*water, noise, d, ids, w);
-                edge = lake_edge_value(shore);
-                if (edge != static_cast<float>(-kDryShoreKm)) {
-                    const double smooth = w[0] * elevation[ids[0]] + w[1] * elevation[ids[1]] + w[2] * elevation[ids[2]];
-                    hf = static_cast<float>(lake_ground(shore, hf, smooth));
-                    surf_h = std::max(static_cast<double>(hf), sea_m);
-                    if (shore.shore_km > 0.0) surf_h = std::max(surf_h, shore.level_m);
-                }
-            }
+            cell_weights(grid, d, ids, w);
+            double kn = 0.0;
+            if (valid_mask)
+                for (int k = 0; k < 3; ++k) kn += w[k] * (known_mask[ids[k]] / 255.0);
+            const DrawnLand::Ground ground = land.at(d, ids, w);
+            const float hf = static_cast<float>(ground.height_m);
+            const float edge = ground.edge;
+            const double surf_h = ground.surface_m;
             halo_pos[static_cast<size_t>(hj) * static_cast<size_t>(hside) + static_cast<size_t>(hi)] =
                 d * (1.0 + scale * surf_h);
+            halo_m[static_cast<size_t>(hj) * static_cast<size_t>(hside) + static_cast<size_t>(hi)] = hf;
+            halo_shore[static_cast<size_t>(hj) * static_cast<size_t>(hside) + static_cast<size_t>(hi)] = static_cast<float>(ground.shore_km);
 
             if (i >= 0 && i < side && j >= 0 && j < side) {
                 const size_t idx = static_cast<size_t>(j) * static_cast<size_t>(side) + static_cast<size_t>(i);
@@ -659,6 +807,29 @@ TerrainTile build_terrain_tile(const HexGrid &grid, const std::vector<float> &el
             Vec3 normal = normalize(cross(e, nn));
             if (dot(normal, tile.dirs[idx]) < 0.0) normal = -normal;
             tile.normals[idx] = normal;
+            if (tile.height_m[idx] >= sea_m) continue;
+            float beside = tile.height_m[idx];
+            double land_m = 0.0, land_km = 0.0;
+            for (int dy = -1; dy <= 1; ++dy)
+                for (int dx = -1; dx <= 1; ++dx) {
+                    const size_t near = hcenter + dy * hside + dx;
+                    beside = std::max(beside, halo_m[near]);
+                    if (halo_m[near] <= sea_m) continue;
+                    land_m += halo_m[near] - sea_m;
+                    land_km += std::max(0.0f, -halo_shore[near]);
+                }
+            if (land_m <= 0.0) continue;
+            if (step_km > kCoarseShoreKm && halo_shore[hcenter] < 2.0 * step_km) {
+                // Seen from high up a tile's edges are longer than a shore is wide. The bed is given the
+                // slope of the land beside it, so that the height passes the sea's level at the waterline
+                // and not at the same share of every edge, which would draw the coast in steps.
+                const double slope = std::min(land_m / std::max(land_km, 0.05 * step_km), 400.0 / step_km);
+                tile.height_m[idx] = static_cast<float>(sea_m - std::max(0.25, slope * halo_shore[hcenter]));
+            } else if (beside > sea_m + 5.0 && tile.height_m[idx] < sea_m - 0.25) {
+                // Between a deep vertex and one high on a cliff the height passes the sea's level part way up
+                // the drawn face, and the sea would be painted that far up it. Keep the bed at its foot shallow.
+                tile.height_m[idx] = static_cast<float>(sea_m - 0.25);
+            }
         }
     }
 
@@ -772,44 +943,6 @@ double sample_terrain_tile_m(const TerrainTileKey &key, int side, const std::vec
     if (side < 2 || height_m.size() != static_cast<size_t>(side) * static_cast<size_t>(side)) return sea_m;
     auto height = [&](int i, int j, double, double) { return height_m[j * side + i]; };
     return sample_triangle(key, side, height, u, v, sea_m, scale, stitch_mask, elevation_m, float32_vertices);
-}
-
-double terrain_elevation_m(const HexGrid &grid, const std::vector<float> &elevation,
-                           const std::vector<uint8_t> &mask, uint64_t seed, double radius_km,
-                           double sea_m, double exaggeration, const Vec3 &dir, int side, const LakeWater *water) {
-    int face;
-    double u, v;
-    dir_to_cube_face(dir, face, u, v);
-    constexpr int n = 1 << region::kTileMaxLevel;
-    auto index = [](double x) { return std::clamp(int((x + 1) * (n / 2)), 0, n - 1); };
-    const TerrainTileKey key{face, region::kTileMaxLevel, index(u), index(v)};
-    const auto noise = detail_noise(seed);
-    auto height = [&](int, int, double a, double b) {
-        int ids[3];
-        double w[3], coverage;
-        const Vec3 d = cube_face_dir(face, a, b);
-        const double h = terrain_vertex(grid, elevation, mask, noise, radius_km, d, ids, w, coverage);
-        if (!water) return h;
-        const double smooth = w[0] * elevation[ids[0]] + w[1] * elevation[ids[1]] + w[2] * elevation[ids[2]];
-        return lake_ground(lake_shore(*water, noise, d, ids, w), h, smooth);
-    };
-    if (water && water->empty()) water = nullptr;
-    const double scale = exaggeration / (radius_km * 1000);
-    if (water) {
-        auto shore = [&](int, int, double a, double b) {
-            int ids[3];
-            double w[3];
-            const Vec3 d = cube_face_dir(face, a, b);
-            cell_weights(grid, d, ids, w);
-            return static_cast<double>(lake_edge_value(lake_shore(*water, noise, d, ids, w)));
-        };
-        double km;
-        sample_triangle(key, side, shore, u, v, sea_m, scale, 0, &km);
-        if (km > 0.0) return sea_m - 5.0;
-    }
-    double raw;
-    sample_triangle(key, side, height, u, v, sea_m, scale, 0, &raw);
-    return raw;
 }
 
 std::vector<SelectedTile> select_terrain_tiles(const KnownTileGrid &known_tiles, const Vec3 &cam_pos, double cam_dist,

@@ -1,0 +1,212 @@
+// The drawn water's edge: coasts, river courses and deltas (coast.h, river_course.h, DrawnLand).
+#include <algorithm>
+#include <cmath>
+
+#include "doctest/doctest.h"
+#include "societas/sim/coast.h"
+#include "societas/sim/region.h"
+#include "societas/sim/river_course.h"
+
+using namespace societas;
+
+namespace {
+
+constexpr double kR = 6371.0;
+
+// Land where `high` says so, sea elsewhere.
+struct World {
+    std::shared_ptr<const HexGrid> grid = HexGrid::get(6);
+    std::vector<float> elevation;
+    explicit World(float land_m) {
+        for (int c = 0; c < grid->cell_count(); ++c) {
+            const Vec3 d = grid->center(c);
+            const double shape = std::sin(7.0 * d.x) + std::cos(5.0 * d.y + 1.0) + std::sin(6.0 * d.z);
+            elevation.push_back(shape > 0.4 ? land_m * static_cast<float>(0.5 + 0.4 * shape) : -2500.0f);
+        }
+    }
+};
+
+double reach(const std::vector<courses::Point> &line) {
+    double most = 0.0;
+    for (const auto &p : line) most = std::max(most, std::abs(p.y));
+    return most;
+}
+
+}  // namespace
+
+TEST_CASE("the drawn coast bends, but every cell keeps its kind at its middle") {
+    const World w(300.0f);
+    const DrawnLand land(*w.grid, w.elevation, 11, kR, 0.0);
+    for (int c = 0; c < w.grid->cell_count(); c += 3) {
+        INFO("cell " << c);
+        CHECK(land.wet(w.grid->center(c)) == (w.elevation[c] <= 0.0f));
+        CHECK((land.standing_m(w.grid->center(c)) > 0.0) == (w.elevation[c] > 0.0f));
+    }
+}
+
+TEST_CASE("low land comes down to the sea without a step, and the sea floor shelves away from it") {
+    const World w(20.0f);  // too low for cliffs
+    const DrawnLand land(*w.grid, w.elevation, 11, kR, 0.0);
+    int shores = 0;
+    for (int c = 0; c < w.grid->cell_count() && shores < 60; ++c)
+        for (int e = w.grid->neighbor_begin(c); e < w.grid->neighbor_end(c); ++e) {
+            const int k = w.grid->neighbor(e);
+            if (w.elevation[c] <= 0.0f || w.elevation[k] > 0.0f) continue;
+            const Vec3 a = w.grid->center(c), b = w.grid->center(k);
+            const double km = angle_between(a, b) * kR;
+            double dry = 0.0, wet = 1.0;
+            for (int i = 0; i < 24; ++i) {
+                const double mid = 0.5 * (dry + wet);
+                (land.wet(normalize(a * (1.0 - mid) + b * mid)) ? wet : dry) = mid;
+            }
+            auto height = [&](double off_m) {
+                const double t = dry - off_m / 1000.0 / km;
+                return land.standing_m(normalize(a * (1.0 - t) + b * t));
+            };
+            double last = height(0.0), steepest = 0.0;
+            for (double m = 10.0; m <= 300.0; m += 10.0) {
+                const double h = height(m);
+                steepest = std::max(steepest, std::abs(h - last));
+                last = h;
+            }
+            CHECK(steepest < 1.5);  // metres in ten metres
+            CHECK(std::abs(height(1.0)) < 0.5);
+            CHECK(height(-15.0) < 0.0);
+            ++shores;
+            break;
+        }
+    CHECK(shores == 60);
+}
+
+TEST_CASE("high ground meets the sea in cliffs in some places and beaches in others") {
+    const World w(700.0f);
+    const GradientNoise noise = terrain_noise(11);
+    const double cell_km = cell_spacing_km(*w.grid, kR);
+    int cliffs = 0, beaches = 0;
+    for (int c = 0; c < w.grid->cell_count(); ++c)
+        for (int e = w.grid->neighbor_begin(c); e < w.grid->neighbor_end(c); ++e) {
+            const int k = w.grid->neighbor(e);
+            if (w.elevation[c] <= 0.0f || w.elevation[k] > 0.0f) continue;
+            const Vec3 d = normalize(w.grid->center(c) + w.grid->center(k));
+            int ids[3];
+            double weights[3];
+            shore_weights(*w.grid, noise, kR, d, ids, weights);
+            const CoastShore shore = coast_shore(w.elevation, 0.0, noise, kR, cell_km, d, ids, weights);
+            const double high = cliff_height_m(shore, noise, kR, d);
+            CHECK(high >= 0.0);
+            CHECK(high < 60.0);
+            if (std::abs(shore.shore_km) < 3.0) ++(high > 8.0 ? cliffs : beaches);
+        }
+    CHECK(cliffs > 20);
+    CHECK(beaches > 20);
+}
+
+TEST_CASE("a river's course joins its ends and winds as its slope and ground let it") {
+    const courses::Point a{0.0, 0.0}, b{55.0, 0.0}, east{1.0, 0.0};
+    const double half = 0.15;
+    const double slow = courses::turning(0.05, half, 0.0), quick = courses::turning(12.0, half, 0.0), rock = courses::turning(0.05, half, 1.0);
+    CHECK(slow > rock);
+    CHECK(rock > quick);
+    double lazy = 0.0, steep = 0.0;
+    for (uint32_t seed = 1; seed <= 12; ++seed) {
+        INFO("seed " << seed);
+        const auto line = courses::course(a, b, east, east, half, slow, seed);
+        CHECK(line.front().x == a.x);
+        CHECK(line.back().x == b.x);
+        CHECK(line.back().y == b.y);
+        CHECK(reach(line) < 12.0);  // it stays in its valley
+        lazy += courses::sinuosity(line) / 12.0;
+        steep += courses::sinuosity(courses::course(a, b, east, east, half, quick, seed)) / 12.0;
+        const auto again = courses::course(a, b, east, east, half, slow, seed);
+        REQUIRE(again.size() == line.size());
+        CHECK(again[line.size() / 2].y == line[line.size() / 2].y);
+    }
+    CHECK(lazy > 1.5);  // a meandering river, by the usual measure
+    CHECK(steep < 1.2);
+    CHECK(steep >= 1.0);
+}
+
+TEST_CASE("a delta's arms leave the river, spread toward the sea and open at their mouths") {
+    const courses::Point forward{1.0, 0.0};
+    for (uint32_t seed = 1; seed <= 20; ++seed) {
+        INFO("seed " << seed);
+        const auto arms = courses::delta({0.0, 0.0}, forward, 8.0, 0.18, seed);
+        CHECK(arms.size() >= 3);
+        CHECK(arms.size() <= 7);
+        CHECK(arms.front().points.front().x == 0.0);
+        for (const auto &arm : arms) {
+            REQUIRE(arm.silt_km.size() == arm.points.size());
+            CHECK(arm.silt_km.back() == 0.0);
+            CHECK(arm.half_out <= arm.half_in);
+            CHECK(arm.half_in <= 0.18);
+            const auto &tip = arm.points.back();
+            CHECK(tip.x > 0.4 * std::hypot(tip.x, tip.y));  // toward the sea, not along the coast
+            CHECK(std::hypot(tip.x, tip.y) > 4.5);
+            // Each begins on another.
+            bool joined = arm.points.front().x == 0.0;
+            for (const auto &other : arms)
+                for (const auto &p : other.points)
+                    joined = joined || (&other != &arm && std::hypot(p.x - arm.points.front().x, p.y - arm.points.front().y) < 1e-9);
+            CHECK(joined);
+        }
+    }
+}
+
+TEST_CASE("a delta's arms bend like rivers, with no corners in them") {
+    for (const double half : {0.018, 0.03, 0.06, 0.18}) {
+        for (uint32_t seed = 1; seed <= 20; ++seed) {
+            INFO("half width " << half << " km, seed " << seed);
+            const auto arms = courses::delta({0.0, 0.0}, {1.0, 0.0}, 2.0 + 34.0 * half, half, seed);
+            double sharpest = 1.0;
+            size_t points = 0;
+            for (const auto &arm : arms) {
+                points += arm.points.size();
+                CHECK(arm.out.size() == arm.points.size());
+                for (size_t k = 1; k + 1 < arm.points.size(); ++k) {
+                    const auto &p = arm.points[k - 1], &q = arm.points[k], &r = arm.points[k + 1];
+                    CHECK(arm.out[k + 1] >= arm.out[k]);
+                    sharpest = std::min(sharpest, ((q.x - p.x) * (r.x - q.x) + (q.y - p.y) * (r.y - q.y)) /
+                                                      (std::hypot(q.x - p.x, q.y - p.y) * std::hypot(r.x - q.x, r.y - q.y)));
+                }
+            }
+            CHECK(std::acos(sharpest) < 0.45);
+            CHECK(points < 120 * arms.size());
+        }
+    }
+}
+
+TEST_CASE("the silt at the head of a delta lies along its river, with no cliff round it") {
+    // A river 60 m up as it comes to the land it has built: that land once lay at the sea's own height all the
+    // way to its head, and its round edge cut a cliff across the river.
+    const World w(60.0f);
+    int inland = -1;
+    for (int c = 0; c < w.grid->cell_count() && inland < 0; ++c) {
+        bool dry = w.elevation[c] > 0.0f;
+        for (int j = w.grid->neighbor_begin(c); j < w.grid->neighbor_end(c); ++j) dry = dry && w.elevation[w.grid->neighbor(j)] > 0.0f;
+        if (dry) inland = c;
+    }
+    REQUIRE(inland >= 0);
+    const Vec3 up = w.grid->center(inland);
+    const Vec3 east = normalize(cross(std::abs(up.y) < 0.9 ? Vec3{0, 1, 0} : Vec3{1, 0, 0}, up)), north = cross(up, east);
+    const double half = 0.3;
+    const DrawnLand land(*w.grid, w.elevation, 11, kR, 0.0, [&](const Vec3 &d) {
+        const double x = dot(d, east) * kR, y = dot(d, north) * kR;
+        ChannelSample out;
+        out.half_km = half;
+        out.bank_km = std::abs(y) - half;
+        out.bed_m = 55.0 - 1.5 * x;
+        out.silt_km = 2.3 * std::clamp(1.0 + x / 1.5, 0.0, 1.0);
+        out.built_km = out.silt_km - out.bank_km;
+        return out;
+    });
+    for (const double y : {0.0, 0.5, 1.2}) {
+        INFO(y << " km from the middle of the river");
+        double before = 0.0;
+        for (double x = -4.0; x <= 4.0; x += 0.02) {
+            const double here = land.standing_m(normalize(up + (east * x + north * y) * (1.0 / kR)));
+            CHECK(here > 0.6 * (55.0 - 1.5 * x));
+            if (x > -4.0) CHECK(std::abs(here - before) < 2.5);
+            before = here;
+        }
+    }
+}

@@ -26,7 +26,7 @@ constexpr double kShoreSideKm = 1.0;   // and this near a shore has its way down
 class DrawnGround : public core::TownGround {
 public:
     DrawnGround(const core::Snapshot &s, const RiverMaskMirror *water, const Vector3 &site)
-        : s_(s), water_(water), planet_m_(s.params.radius_km * 1000.0), at_(core::normalize(to_core(site))) {
+        : land_(drawn_land(s, water)), water_(water), planet_m_(s.params.radius_km * 1000.0), at_(core::normalize(to_core(site))) {
         const core::Vec3 pole = to_core(Vector3(0, 1, 0));  // the frame the game draws a place in (RegionView.frame_at)
         north_ = pole - at_ * core::dot(pole, at_);
         if (core::dot(north_, north_) < 1e-10) north_ = to_core(Vector3(0, 0, -1));
@@ -93,15 +93,7 @@ private:
     }
     // Metres above the sea; below 0 in the sea and in a lake.
     double raw_m(double x, double y) const {
-        const core::Vec3 d = dir(x, y);
-        if (!s_.terrain_mask)
-            return core::region_height_m(*s_.grid, s_.elevation, s_.config.seed, s_.params.radius_km, d, 1.0) - s_.params.ocean_level_m;
-        double low = 1e30;
-        for (int side : {33, 41})
-            low = std::min(low, core::terrain_elevation_m(*s_.grid, s_.elevation, *s_.terrain_mask, s_.config.seed,
-                                                          s_.params.radius_km, s_.params.ocean_level_m, kCloseRelief, d, side,
-                                                          s_.lake_water.get()));
-        return low - s_.params.ocean_level_m;
+        return land_.standing_m(dir(x, y));
     }
     static int64_t index(int i, int j) { return (static_cast<int64_t>(i) << 32) ^ (static_cast<int64_t>(j) & 0xffffffffll); }
     float node(int i, int j) const {
@@ -134,7 +126,7 @@ private:
         return (f(i, j) * (1 - a) + f(i + 1, j) * a) * (1 - b) + (f(i, j + 1) * (1 - a) + f(i + 1, j + 1) * a) * b;
     }
 
-    const core::Snapshot &s_;
+    const core::DrawnLand land_;
     const RiverMaskMirror *water_;
     const double planet_m_;
     const core::Vec3 at_;

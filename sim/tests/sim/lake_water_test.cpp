@@ -93,9 +93,8 @@ TEST_CASE("a lake's drawn level leaves the dry land beside it dry") {
             CHECK(shore_at(b, water, noise, b.grid->center(k)).shore_km <= 0.0);
         }
     }
-    const std::vector<uint8_t> known(b.elevation.size(), 255);
     for (const int32_t c : gone)  // a town may stand on it: the drawn ground there is over the sea's test level
-        CHECK(terrain_elevation_m(*b.grid, b.elevation, known, 77, kR, 0.0, 12.0, b.grid->center(c), 33, &water) > 100.0);
+        CHECK(DrawnLand(*b.grid, b.elevation, 77, kR, 0.0, {}, &water).standing_m(b.grid->center(c)) > 100.0);
 }
 
 TEST_CASE("the drawn ground meets a lake at its waterline and the water lies flat") {
@@ -142,6 +141,6 @@ TEST_CASE("the drawn ground meets a lake at its waterline and the water lies fla
     CHECK(wet > 100);
     CHECK(dry > 10);
     // Nothing can be placed on the water: its ground reads as under the sea's level.
-    CHECK(terrain_elevation_m(*b.grid, b.elevation, known, 77, kR, 0.0, 12.0, b.grid->center(b.lake().cells[b.lake().cells.size() / 2]),
-                              33, &water) < 0.0);
+    CHECK(DrawnLand(*b.grid, b.elevation, 77, kR, 0.0, {}, &water)
+              .standing_m(b.grid->center(b.lake().cells[b.lake().cells.size() / 2])) < 0.0);
 }
