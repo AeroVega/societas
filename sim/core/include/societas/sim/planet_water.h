@@ -25,7 +25,7 @@ struct PlanetWater {
     std::vector<SocietyView::River> rivers;
     uint64_t river_geometry_key = 0;     // changes with the rivers' courses
     uint64_t river_flow_key = 0;         // and with their size
-    std::shared_ptr<const std::vector<uint8_t>> mask;  // the land and its margin of sea
+    std::shared_ptr<const std::vector<uint8_t>> mask;  // where close-up terrain is drawn: everywhere
     std::shared_ptr<const KnownTileGrid> tiles;
     double ms = 0.0;
 };

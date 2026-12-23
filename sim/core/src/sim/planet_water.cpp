@@ -84,7 +84,8 @@ PlanetWater survey_water(const HexGrid &grid, const std::vector<float> &elevatio
     }
     out.river_geometry_key = geometry;
     out.river_flow_key = flow;
-    auto mask = std::make_shared<std::vector<uint8_t>>(build_terrain_mask(grid, elevation, sea_m));
+    // The player works anywhere, on the open sea too, so the close-up terrain covers the whole planet.
+    auto mask = std::make_shared<std::vector<uint8_t>>(static_cast<size_t>(grid.cell_count()), uint8_t{255});
     out.tiles = std::make_shared<KnownTileGrid>(build_known_tile_grid(grid, *mask));
     out.mask = std::move(mask);
     out.ms = std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - t0).count();

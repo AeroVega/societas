@@ -629,8 +629,13 @@ DrawnLand::Ground DrawnLand::at(const Vec3 &d, const int ids[3], const double w[
     bool open = out.height_m < sea_m_;
     const double share = touched ? smooth01(fine_->reach_m(d) / 40.0) : 0.0;
     if (share > 0.0) {
-        const double own = elevation_[ids[0]] * w[0] + elevation_[ids[1]] * w[1] + elevation_[ids[2]] * w[2] + shaped;
-        const double ground = own <= sea_m_ ? own : relief(d * (radius_km_ / region::kDetailWavelengthKm), own, shores.rise_m, rough, water);
+        const Vec3 p = d * (radius_km_ / region::kDetailWavelengthKm);
+        double own = elevation_[ids[0]] * w[0] + elevation_[ids[1]] * w[1] + elevation_[ids[2]] * w[2] + shaped;
+        // Flat ground close to the sea's level, as a delta is, would show the lattice it is stored on in its
+        // shore: a little unevenness, a metre or two, gives it one of its own.
+        const double low = 1.0 - smooth01(std::abs(own - sea_m_) / 12.0);
+        if (low > 0.0) own += 3.2 * low * noise_.fbm(p * (region::kDetailWavelengthKm / 7.0) + Vec3{2.0, 9.0, 5.0}, 5);
+        const double ground = own <= sea_m_ ? own : relief(p, own, shores.rise_m, rough, water);
         const double beside = out.height_m + shaped;
         out.height_m = beside + (ground - beside) * share;
         smooth += shaped;
