@@ -327,7 +327,9 @@ public:
     // --- Save and load (3.3) -------------------------------------------------
     // Only the current save version is loaded; older saves are refused with a
     // clear message (backwards compatibility is not kept during development).
-    static constexpr uint32_t kSaveVersion = 51;
+    static constexpr uint32_t kSaveVersion = 52;
+    // The oldest version that still loads. 51: places without a site rule keep the ground they stood on.
+    static constexpr uint32_t kOldestSaveVersion = 51;
     // `info` supplies the name and date; the time and summary come from the state.
     std::vector<uint8_t> save(const SaveInfo &info = SaveInfo{}) const;
     bool load(const uint8_t *data, size_t size, std::string &error);

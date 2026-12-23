@@ -1341,9 +1341,10 @@ bool Simulation::read_info(const uint8_t *data, size_t size, SaveInfo &out, std:
         error = "unsupported save version " + std::to_string(out.version);
         return false;
     }
-    if (out.version < kSaveVersion) {
+    if (out.version < kOldestSaveVersion) {
         error = "saved by an older version of Societas (save version " + std::to_string(out.version) +
-                "); this version loads save version " + std::to_string(kSaveVersion);
+                "); this version loads save versions " + std::to_string(kOldestSaveVersion) + " to " +
+                std::to_string(kSaveVersion);
         return false;
     }
     uint32_t header_size = 0;
@@ -1367,9 +1368,10 @@ bool Simulation::load(const uint8_t *data, size_t size, std::string &error) {
         error = "unsupported save version " + std::to_string(version);
         return false;
     }
-    if (version < kSaveVersion) {
+    if (version < kOldestSaveVersion) {
         error = "saved by an older version of Societas (save version " + std::to_string(version) +
-                "); this version loads save version " + std::to_string(kSaveVersion);
+                "); this version loads save versions " + std::to_string(kOldestSaveVersion) + " to " +
+                std::to_string(kSaveVersion);
         return false;
     }
     {
@@ -1499,7 +1501,7 @@ bool Simulation::load(const uint8_t *data, size_t size, std::string &error) {
             return false;
         }
     }
-    if (!society.load_appendix(r, static_cast<int>(cells), era == 0, error)) return false;
+    if (!society.load_appendix(r, static_cast<int>(cells), era == 0, version, error)) return false;
     if (!r.at_end()) {
         error = "unexpected data after the end of the save";
         return false;

@@ -237,15 +237,14 @@ TEST_CASE("partial parameter updates merge when applied, not when sent") {
     CHECK(c.command_log()[0].command.param_mask == kParamEccentricity);
 }
 
-// Backwards compatibility is not kept during development: any save from an
-// older version is refused with a clear message, never loaded wrong.
+// A save older than the oldest version still read is refused with a clear message, never loaded wrong.
 TEST_CASE("a save from an older version is refused with a message") {
     std::string error;
     Simulation sim;
     REQUIRE(sim.create(small_world(5), error));
     const uint64_t hash = sim.state_hash();
 
-    for (uint32_t old_ver : {uint32_t(1), Simulation::kSaveVersion - 1}) {
+    for (uint32_t old_ver : {uint32_t(1), Simulation::kOldestSaveVersion - 1}) {
         std::vector<uint8_t> old = sim.save();
         std::memcpy(old.data() + 8, &old_ver, sizeof(old_ver));
         error.clear();
@@ -308,7 +307,7 @@ TEST_CASE("a slot list reads a save's header from its first bytes") {
     CHECK(b.state_hash() == sim.state_hash());
     // Older saves are refused by read_info with a clear message.
     auto older = bytes;
-    const uint32_t old_ver = Simulation::kSaveVersion - 1;
+    const uint32_t old_ver = Simulation::kOldestSaveVersion - 1;
     std::memcpy(older.data() + 8, &old_ver, sizeof(old_ver));
     error.clear();
     CHECK_FALSE(Simulation::read_info(older.data(), 2048, got, error));

@@ -605,13 +605,13 @@ TEST_CASE("towns and ranks survive a save, and a footprint cell out of range is 
         }
         {
             ByteReader r(w.bytes().data(), w.bytes().size());
-            REQUIRE(back.load_towns(r, cells));
+            REQUIRE(back.load_towns(r, cells, Simulation::kSaveVersion));
             same(f.s, back);
         }
         {  // a cell past the planet's
             ByteReader r(w.bytes().data(), w.bytes().size());
             Society small = f.s;
-            CHECK_FALSE(small.load_towns(r, f.w.rings(cell, 2).back()));
+            CHECK_FALSE(small.load_towns(r, f.w.rings(cell, 2).back(), Simulation::kSaveVersion));
         }
         {  // a footprint cell that is the place's own
             Society bad = f.s;
@@ -619,7 +619,7 @@ TEST_CASE("towns and ranks survive a save, and a footprint cell out of range is 
             ByteWriter bw;
             bad.save_towns(bw);
             ByteReader r(bw.bytes().data(), bw.bytes().size());
-            CHECK_FALSE(f.s.load_towns(r, cells));
+            CHECK_FALSE(f.s.load_towns(r, cells, Simulation::kSaveVersion));
         }
         {  // too many cells for any footprint
             Society bad = f.s;
@@ -629,7 +629,7 @@ TEST_CASE("towns and ranks survive a save, and a footprint cell out of range is 
             bad.save_towns(bw);
             ByteReader r(bw.bytes().data(), bw.bytes().size());
             Society t = f.s;
-            CHECK_FALSE(t.load_towns(r, cells));
+            CHECK_FALSE(t.load_towns(r, cells, Simulation::kSaveVersion));
         }
     }
 }

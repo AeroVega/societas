@@ -422,7 +422,7 @@ TEST_CASE("people settle where the crops and herds they hold, or find wild, will
     // The land as their seed makes it: fields where it grows, gathering where it fails.
     CHECK(living::settle_value(s, w, g, cool) == doctest::Approx(w.land(cool).farm()));
     CHECK(living::settle_value(s, w, g, hot) == doctest::Approx(w.land(hot).forage));
-    const std::vector<int32_t> taken = {g.cell};
+    const TakenLand taken = taken_land(s);
     const int with_cool = best_land(x, g, taken, 5, 1.0, false, 0);
     REQUIRE(with_cool >= 0);
     CHECK(l.x(with_cool) < -100.0);
