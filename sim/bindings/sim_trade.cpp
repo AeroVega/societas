@@ -457,6 +457,15 @@ void ClearanceMirror::rebuild(int64_t new_serial, double new_step, const PackedV
     for (int64_t i = 0; i < n; ++i) add(static_cast<int32_t>(i), AABB(mp[i], sp[i]));
 }
 
+int32_t ClearanceMirror::id_at(const Vector3 &point) const {
+    const auto it = buckets.find(pack_cell(static_cast<int>(std::floor(point.x / step)), static_cast<int>(std::floor(point.y / step)),
+                                           static_cast<int>(std::floor(point.z / step))));
+    if (it == buckets.end()) return -1;
+    for (const int32_t i : it->second)
+        if (entries[static_cast<size_t>(i)].box.has_point(point)) return entries[static_cast<size_t>(i)].id;
+    return -1;
+}
+
 bool ClearanceMirror::overlaps(const AABB &box) const {
     if (entries.empty()) return false;
     const Vector3 end = box.position + box.size;

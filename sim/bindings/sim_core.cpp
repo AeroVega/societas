@@ -408,6 +408,7 @@ void SimCore::_bind_methods() {
     ClassDB::bind_method(D_METHOD("outlying_places", "group_id"), &SimCore::outlying_places);
     ClassDB::bind_method(D_METHOD("town_plan", "group_id", "k"), &SimCore::town_plan);
     ClassDB::bind_method(D_METHOD("near_places", "focus", "range_km"), &SimCore::near_places);
+    ClassDB::bind_method(D_METHOD("place_on_ground", "dir"), &SimCore::place_on_ground);
     ClassDB::bind_method(D_METHOD("town_ground_serial"), &SimCore::town_ground_serial);
     ClassDB::bind_method(D_METHOD("nearest_settlement_on_screen", "screen", "camera", "projection", "viewport_size",
                                   "near_plane", "max_px"),

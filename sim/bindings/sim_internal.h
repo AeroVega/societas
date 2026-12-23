@@ -270,6 +270,7 @@ struct ClearanceMirror {
                  const godot::PackedVector3Array &sizes);
     void add(int32_t id, const godot::AABB &box);
     bool overlaps(const godot::AABB &box) const;
+    int32_t id_at(const godot::Vector3 &point) const;  // the id of a box that holds the point, -1 for none
 };
 
 struct CachedRiverSphere {

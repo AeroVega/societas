@@ -494,6 +494,7 @@ func _age_of_life() -> void:
 			if Vector3(records[o], records[o + 1], records[o + 2]).distance_to(sites[group.id]) < 1e-6:
 				yard = maxf(yard, records[o + 3])
 		_check(yard >= 0.069, "and leaves a yard there")
+		_check(main.sim.place_on_ground(sites[group.id]) == int(group.id), "a click on that ground is the place's")
 		_check(main.sim.cell_at(sites[group.id]) == group.cell, "the home stays in its own district")
 	_check(is_equal_approx(SceneryAssets.KM_PER_M, 0.001) and
 		is_equal_approx(PlacesView.PLAN_PER_M * PlacesView.PLACE_SCALE, SceneryAssets.KM_PER_M),

@@ -2878,10 +2878,15 @@ func ruin_at(screen: Vector2) -> Dictionary:
 func _settlement_at(cam: Camera3D, screen: Vector2, close: bool) -> Dictionary:
 	var reach := 18.0 if close else 12.0
 	var hit := _nearest_settlement(cam, screen, 56.0)
+	if not hit.is_empty() and float(hit["dist"]) <= reach:
+		return hit
+	# Low over the ground a place is as wide as its streets, and its hamlets are part of it.
+	if close:
+		var on := int(main.sim.place_on_ground(main.pick(screen)))
+		if on >= 0:
+			return {"id": on, "dist": 0.0}
 	if hit.is_empty():
 		return {}
-	if float(hit["dist"]) <= reach:
-		return hit
 	var g: Dictionary = main.sim.get_group(int(hit["id"]))
 	if g.is_empty():
 		return {}

@@ -369,6 +369,7 @@ public:
     // The places within `range_km` of `focus` as last laid out by places_diff, nearest first: [group ids,
     // their k as in town_plan, signatures of all their homes and yards depend on, directions].
     godot::Array near_places(const godot::Vector3 &focus, double range_km) const;
+    int place_on_ground(const godot::Vector3 &dir) const;  // the place whose built-up ground (hamlets too) holds a direction, -1 for none
     int town_ground_serial() const { return town_ground_serial_; }
     godot::Dictionary nearest_settlement_on_screen(const godot::Vector2 &screen, const godot::Transform3D &camera,
                                                    const godot::Projection &projection,

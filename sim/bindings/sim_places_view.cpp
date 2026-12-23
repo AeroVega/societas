@@ -812,19 +812,17 @@ Ref<ImageTexture> SimCore::sync_farm_layout() {
     // neighbouring reservations so the fragment loop stays local.
     std::unordered_map<int, const Plot *> by_cell;
     std::unordered_map<int, std::vector<Vector4>> reserves;
-    PackedVector3Array town_mins, town_sizes;  // no wild tree stands here
+    auto ground = std::make_shared<ClearanceMirror>();  // no wild tree stands here, and a click here is the place's
+    ground->reset(static_cast<int64_t>(key), 0.12 / radius);
     for (Plot &p : plots) {
         for (const Vector4 &d : p.built) {
             const Vector3 half = Vector3(1, 1, 1) * (0.92f * d.w / radius);
-            town_mins.push_back(Vector3(d.x, d.y, d.z) - half);
-            town_sizes.push_back(half * 2.0f);
+            ground->add(p.group, AABB(Vector3(d.x, d.y, d.z) - half, half * 2.0f));
         }
         by_cell[p.cell] = &p;
         reserves[p.cell] = std::move(p.built);
     }
     {
-        auto ground = std::make_shared<ClearanceMirror>();
-        ground->rebuild(static_cast<int64_t>(key), 0.12 / radius, town_mins, town_sizes);
         std::lock_guard<std::mutex> lock(spatial_mu_);
         town_ground_ = std::move(ground);
         ++town_ground_serial_;
@@ -1099,6 +1097,15 @@ Dictionary SimCore::town_plan(int group_id, int k) const {
     out["to_water"] = Vector2(static_cast<real_t>(kept->site.to_water_x), static_cast<real_t>(kept->site.to_water_y));
     if (plan.has_landing) out["landing"] = Vector3(plan.landing_x, plan.landing_y, plan.landing_age);
     return out;
+}
+
+int SimCore::place_on_ground(const Vector3 &dir) const {
+    std::shared_ptr<const ClearanceMirror> ground;
+    {
+        std::lock_guard<std::mutex> lock(spatial_mu_);
+        ground = town_ground_;
+    }
+    return ground ? ground->id_at(dir.normalized()) : -1;
 }
 
 Array SimCore::near_places(const Vector3 &focus, double range_km) const {
