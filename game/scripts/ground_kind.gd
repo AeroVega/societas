@@ -64,8 +64,8 @@ static var serial := 0          # bumped by every install of new kinds
 
 
 # Starts computing the kinds if the land changed: the snapshot's fields are
-# read here (SimCore's getters are main-thread only), the classifying runs
-# on a worker, and poll() installs the result. Main thread only. False when
+# read here (SimCore's getters are main-thread only), the sampling and the
+# classifying run on a worker (map_samples holds its own snapshot), and poll() installs the result. Main thread only. False when
 # it could not start yet (another computation runs, or no data): ask again.
 static func request(sim, state: Dictionary) -> bool:
 	var key := _key_of(state)
@@ -134,15 +134,13 @@ static func _gather(sim, state: Dictionary) -> Dictionary:
 		return {}
 	var planet_km := float(params.get("radius_km", 6371.0))
 	var spacing_km := sqrt(4.0 * PI * planet_km * planet_km / float(n))
-	var inputs := {"w": w, "h": h, "n": n, "sea": float(params.get("ocean_level_m", 0.0)),
+	return {"w": w, "h": h, "n": n, "sea": float(params.get("ocean_level_m", 0.0)),
 		"a": sim.get_texture_a(), "b": sim.get_texture_b(), "c": sim.get_texture_c(),
-		"volcanic": _volcanic_samples(sim, planet_km, spacing_km),
-		"river": _river_samples(sim, planet_km, spacing_km),
-		"reading": _reading_samples(sim, planet_km, spacing_km), "triangles": _grid_triangles(sim, state, n)}
-	return inputs
+		"sim": sim, "planet_km": planet_km, "spacing_km": spacing_km,
+		"plates": sim.plate_info(), "rivers": sim.get_rivers(), "triangles": _grid_triangles(sim, state, n)}
 
 
-# The kinds from gathered inputs (pure: safe on a worker thread).
+# The kinds from gathered inputs (on a worker thread).
 static func _classify(inputs: Dictionary) -> Dictionary:
 	if inputs.is_empty():
 		return {}
@@ -155,9 +153,12 @@ static func _classify(inputs: Dictionary) -> Dictionary:
 	if fa.size() < n * 4 or fb.size() < n * 4 or fc.size() < n * 4:
 		return {}
 	var sea: float = inputs["sea"]
-	var volcanic := _per_cell(inputs["volcanic"], n)
-	var river := _per_cell(inputs["river"], n)
-	var reading := _per_cell(inputs["reading"], n)
+	var sim: RefCounted = inputs["sim"]
+	var planet_km: float = inputs["planet_km"]
+	var spacing_km: float = inputs["spacing_km"]
+	var volcanic := _per_cell(_volcanic_samples(sim, inputs["plates"], planet_km, spacing_km), n)
+	var river := _per_cell(_river_samples(sim, inputs["rivers"], planet_km, spacing_km), n)
+	var reading := _per_cell(_reading_samples(sim, inputs["plates"], planet_km, spacing_km), n)
 
 	var cells := PackedByteArray()
 	cells.resize(n)
@@ -377,8 +378,7 @@ static func _disc(at: Vector3, radius_km: float, step_km: float, planet_km: floa
 
 # Volcanic influence samples [cells, shares]: 1 at a volcano or hotspot, 0.7
 # at VOLCANO_KM, fading to 0 at ASH_KM. A world without plates gives none.
-static func _volcanic_samples(sim, planet_km: float, spacing_km: float) -> Array:
-	var info: Dictionary = sim.plate_info()
+static func _volcanic_samples(sim, info: Dictionary, planet_km: float, spacing_km: float) -> Array:
 	var sites: Array = []
 	for v in info.get("volcanoes", []):
 		sites.append(v["direction"])
@@ -402,10 +402,10 @@ static func _volcanic_samples(sim, planet_km: float, spacing_km: float) -> Array
 # it on its coarser plate grid, so a display cell takes the value of the plate
 # cell around it, up to READING_GRID_KM nearer the volcano; this matches that
 # without calling ground_at (about 40 us a call) for every cell.
-static func _reading_samples(sim, planet_km: float, spacing_km: float) -> Array:
+static func _reading_samples(sim, info: Dictionary, planet_km: float, spacing_km: float) -> Array:
 	var dirs := PackedVector3Array()
 	var share := PackedFloat32Array()
-	for vo in sim.plate_info().get("volcanoes", []):
+	for vo in info.get("volcanoes", []):
 		var strength: float = READING_STRENGTH[clampi(int(vo.get("kind", 0)), 0, 2)]
 		var dist := PackedFloat32Array()
 		var at := dirs.size()
@@ -419,8 +419,7 @@ static func _reading_samples(sim, planet_km: float, spacing_km: float) -> Array:
 # Big-river influence samples [cells, shares]: the cells a reach of RIVER_KM3
 # or more runs through (more for bigger rivers), and their neighbours across
 # the plain.
-static func _river_samples(sim, planet_km: float, spacing_km: float) -> Array:
-	var r: Dictionary = sim.get_rivers()
+static func _river_samples(sim, r: Dictionary, planet_km: float, spacing_km: float) -> Array:
 	var from: PackedVector3Array = r.get("from", PackedVector3Array())
 	var to: PackedVector3Array = r.get("to", PackedVector3Array())
 	var flow: PackedFloat32Array = r.get("flow_km3", PackedFloat32Array())

@@ -1,4 +1,4 @@
-# Encodes a PNG sequence (0000.png, 0001.png, ...) to an H.264 MP4 with the
+# Encodes a sequence of PNG or JPEG frames (0000.png, 0001.png, ...) to an H.264 MP4 with the
 # ffmpeg that ships inside Blender (sprint 13: there is no ffmpeg on PATH).
 #
 #   blender --background --factory-startup --python tools/encode_clip.py -- <frames dir> <out.mp4> [fps] [quality]
@@ -14,13 +14,14 @@ args = sys.argv[sys.argv.index("--") + 1:]
 frames_dir, out_path = os.path.abspath(args[0]), os.path.abspath(args[1])
 fps = int(args[2]) if len(args) > 2 else 24
 quality = args[3] if len(args) > 3 else "HIGH"
-files = sorted(f for f in os.listdir(frames_dir) if f.endswith(".png"))
+files = sorted(f for f in os.listdir(frames_dir) if f.lower().endswith((".png", ".jpg")))
 if not files:
     raise SystemExit("no frames in " + frames_dir)
 
 scene = bpy.context.scene
 img = bpy.data.images.load(os.path.join(frames_dir, files[0]))
 w, h = img.size
+w, h = w - w % 2, h - h % 2  # H.264 takes even sizes only
 scene.render.resolution_x, scene.render.resolution_y = w, h
 scene.render.resolution_percentage = 100
 scene.render.fps = fps

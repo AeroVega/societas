@@ -205,6 +205,14 @@ From the sprint 2 playtest, Dec 3, 2026. Connie's changes with the mouse and bru
 - Adding water: icy comets; volcanoes outgassing water vapour over millions of years.
 - Removing water: cooling the planet to lock water in ice caps, water drawn into the rock at plate edges, or a hot sky leaking it to space (the riskiest, and how Venus and Mars lost theirs).
 
+**Built Dec 23, 2026: a toolbox for a living planet.** The owner asked for far more creative power before the age of life. What that settled:
+
+- Tools are grouped by what the player wants to do (land, water, climate, geology, riches, events), and one gesture means one thing: hold and draw, draw a path, click a place, or drag to aim.
+- Digging moves no water. How much water the planet has is its own control, stated as an amount to add or take away, beside the comets and volcanic gas that do the same as events.
+- A climate tool says what kind of cause it is: the planet's air, the ground's own colour, or a temporary influence that fades and is listed until it ends.
+- Everything can be undone, great impacts included, by keeping the world from before. Experiment costs nothing.
+- Natural riches placed here reach the age of life. Forests, game and goods wait for life.
+
 **The moon-forming impact.**
 
 - In the very early game, the player can choose to cause a giant impact that makes a moon.
@@ -472,7 +480,7 @@ Decided by Connie on Dec 9, 2026 (`sim/core/include/societas/tectonics/tectonics
 
 Connie played the build at `3f7d23d` for about two hours. The findings, their causes in the code and a brainstorm of answers are in the [playtest review](reviews/playtest-2026-12-13.md). In short:
 
-- Worldbuilding before the age of life needs far more power, drawing on other worldbuilding sandboxes.
+- Worldbuilding before the age of life needs far more power, drawing on other worldbuilding sandboxes. Built Dec 23, 2026 (`game/scripts/world_hand.gd`).
 - The player must be able to explore the whole world alongside the people, not only near the homeland.
 - Villages should grow into towns and cities that span many places under one name.
 - The player needs more meaningful ways to direct a society; mana builds up with nothing to spend it on. Built Dec 15, 2026 (`sim/core/include/societas/sim/powers.h`).

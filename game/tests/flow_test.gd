@@ -224,7 +224,8 @@ func run(main_node: Node) -> int:
 	_check(main.has_safe_point(), "the first warning sign saved a safe point")
 	main.ui._alarm.visible = false
 	main.revert_to_safe_point()
-	await _wait_for(func(): return not main.state.get("busy", true) and main._fate_seen >= 0)
+	# (The alarm had already paused the game, so a pause alone does not say the safe point is loaded.)
+	await _wait_for(func(): return not main.state.get("busy", true) and main._fate_seen >= 0 and int(main.state.get("fate", {}).get("stage", 3)) < 3)
 	await _wait_for(func(): return main.state.get("paused", false))
 	_check(main.state["fate"]["stage"] < 3 and main.state.get("paused", false), "revert goes back to the first sign, paused")
 	DirAccess.remove_absolute(Game.slot_absolute_path(Game.SAFE_SLOT))

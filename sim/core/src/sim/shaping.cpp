@@ -797,7 +797,8 @@ void Simulation::step_nature(double dt) {
         }
         if (time_years_ < s.start_years) continue;
         s.due = std::min(1.0 - s.built, s.due + dt / s.span_years);
-        const double step = turn ? 0.12 : 0.05;
+        // A province is a thousand kilometres of ground: fewer, larger flows.
+        const double step = turn ? 0.12 : (s.source == static_cast<int32_t>(VolcanoSource::Province) ? 0.1 : 0.05);
         if ((s.due >= step || s.built + s.due >= 1.0) && laid < 3) {
             lay_lava(s);
             ++laid;

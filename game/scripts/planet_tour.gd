@@ -85,7 +85,7 @@ func _settled() -> bool:
 	var shaping: Dictionary = main.state.get("shaping", {})
 	if not main.state.get("locked", false) and (shaping.get("water_behind", false) or not shaping.get("water_ready", false)):
 		return false
-	return main.region_view.is_settled() and main.society_view._river_build_task < 0
+	return main.region_view.is_settled() and main.society_view._river_build_task < 0 and main.globe.marks_ready()
 
 
 func _do(s: Dictionary) -> bool:

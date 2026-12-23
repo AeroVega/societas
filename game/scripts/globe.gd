@@ -76,7 +76,9 @@ var _marks_planet := -1
 var _marks_key := -1
 var _marks_ms := -100000
 var _chart_key := -1
-var _chart_ms := -100000
+var _marks_task := -1
+var _marks_made := {}
+var _marks_from := []             # [SimCore, state] as last seen
 var _tile_cover_tex: ImageTexture  # 384x64 R8 active terrain L6 coverage
 var _tile_cover_bytes := PackedByteArray()
 var _tile_cover_on := false
@@ -585,56 +587,92 @@ func update_data(sim: RefCounted, state: Dictionary) -> void:
 
 # What was made of the ground (Reimagine Part One): lava, ejecta and its own
 # colour a cell, and the craters, cones and valleys finer than the cells. The
-# pictures are drawn again when the simulation says they changed.
+# pictures are drawn again, on a worker, when the simulation says they changed.
 func _sync_marks(sim: RefCounted, state: Dictionary) -> void:
 	if state.get("busy", false):
 		return
 	var planet := int(state.get("planet_serial", 0))
 	if planet != _marks_planet:
+		_drop_marks()
 		_marks_planet = planet
 		_marks_key = -1
+		_chart_key = -1
 		sim.forget_relief_chart()
 		_relief_chart = null
 		_set_surface("relief_chart_on", 0.0)
+	_marks_from = [sim, state]
+	if _marks_task >= 0:
+		return  # taken up again when it is done (_finish_marks)
 	var now := Time.get_ticks_msec()
-	var paused: bool = state.get("paused", false)
 	# Lava creeps and weathers while time runs: five times a second is enough to follow it.
+	if not state.get("paused", false) and now - _marks_ms < 200:
+		return
 	var key := int(state.get("shaping", {}).get("craft_serial", 0))
-	if key != _marks_key and (paused or now - _marks_ms >= 200):
-		_marks_key = key
-		_marks_ms = now
-		var image: Image = sim.marks_image()
-		if image == null:
-			_set_surface("marks_on", 0.0)
-		else:
+	var terrain := int(state.get("terrain_serial", 0))
+	var marks := key != _marks_key
+	var chart := terrain != _chart_key
+	if not marks and not chart:
+		return
+	_marks_key = key
+	_chart_key = terrain
+	_marks_ms = now
+	var made := {}
+	_marks_made = made
+	_marks_task = WorkerThreadPool.add_task(func():
+		if marks:
+			made["marks"] = sim.marks_image()
+		if chart:
+			made["faces"] = sim.relief_chart(), false, "ground marks")
+
+
+func _finish_marks() -> void:
+	if _marks_task < 0 or not WorkerThreadPool.is_task_completed(_marks_task):
+		return
+	WorkerThreadPool.wait_for_task_completion(_marks_task)
+	_marks_task = -1
+	if _marks_made.has("marks"):
+		var image: Image = _marks_made["marks"]
+		if image != null:
 			if _tex_marks == null or Vector2i(_tex_marks.get_size()) != image.get_size():
 				_tex_marks = ImageTexture.create_from_image(image)
 				_set_surface("data_marks", _tex_marks)
 			else:
 				_tex_marks.update(image)
-			_set_surface("marks_on", 1.0)
-	var terrain := int(state.get("terrain_serial", 0))
-	if terrain != _chart_key and (paused or now - _chart_ms >= 200):
-		_chart_key = terrain
-		_chart_ms = now
-		var faces: Array = sim.relief_chart()
-		if faces.is_empty():
-			return
-		if _relief_chart == null:
+		_set_surface("marks_on", 0.0 if image == null else 1.0)
+	var faces: Array = _marks_made.get("faces", [])
+	_marks_made = {}
+	if not faces.is_empty():
+		if _relief_chart != null:
+			for f in faces:
+				_relief_chart.update_layer(f["image"], int(f["face"]))
+		elif faces.size() == 6:
 			var layers: Array[Image] = []
 			for f in faces:
 				layers.append(f["image"])
-			if layers.size() != 6:
-				sim.forget_relief_chart()  # a new array needs all six
-				_chart_key = -1
-				return
 			_relief_chart = Texture2DArray.new()
 			_relief_chart.create_from_images(layers)
 			_set_surface("relief_chart", _relief_chart)
 			_set_surface("relief_chart_on", 1.0)
 		else:
-			for f in faces:
-				_relief_chart.update_layer(f["image"], int(f["face"]))
+			_marks_from[0].forget_relief_chart()  # a new array needs all six
+			_chart_key = -1
+	_sync_marks(_marks_from[0], _marks_from[1])  # it may have changed again meanwhile
+
+
+# Waits for the pictures being drawn and drops them.
+func _drop_marks() -> void:
+	if _marks_task >= 0:
+		WorkerThreadPool.wait_for_task_completion(_marks_task)
+		_marks_task = -1
+	_marks_made = {}
+
+
+func marks_ready() -> bool:
+	return _marks_task < 0
+
+
+func _exit_tree() -> void:
+	_drop_marks()
 
 
 # A map view's name, the planet's layers and the society views alike.
@@ -1194,6 +1232,7 @@ func set_life_marker(direction: Vector3, radius_km: float, planet_radius_km: flo
 
 
 func _process(_delta: float) -> void:
+	_finish_marks()
 	var left := _ripple_until - Time.get_ticks_msec()
 	_set_surface("ripple", clampf(left / 1500.0, 0.0, 1.0) if left > 0 else 0.0)
 	if _life_marker_on:
