@@ -36,7 +36,7 @@ static func available() -> bool:
 
 
 func _ready() -> void:
-	add_theme_stylebox_override("panel", UiTheme._box(Color("101621fb"), Color("ffd38640"), 7, 12))
+	add_theme_stylebox_override("panel", UiTheme._box(Color("15100cfb"), Color("ffd38640"), 7, 12))
 	var col := VBoxContainer.new()
 	col.add_theme_constant_override("separation", 7)
 	add_child(col)

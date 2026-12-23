@@ -6,7 +6,6 @@
 extends Node3D
 
 signal snapshot_applied(state: Dictionary)
-signal handed_over   # the formation film has given the player the planet
 
 var _built := false  # _ready is done (it takes several frames behind the formation film)
 
@@ -347,6 +346,8 @@ func _ready() -> void:
 	_built = true
 	if Game.forming():
 		Game.formation.attach(self)
+	elif not world_root.visible:
+		opened(Basis.IDENTITY)   # the film gave up waiting before this scene was ready
 	Game.settings_changed.connect(_on_settings_changed)
 
 	var args := OS.get_cmdline_user_args()
@@ -489,7 +490,6 @@ func opened(sky: Basis) -> void:
 			c.modulate.a = 0.0
 			create_tween().tween_property(c, "modulate:a", a, 0.3 if UiMotion.reduced() else 1.1)
 	sim.release_hold()
-	handed_over.emit()
 
 
 # --- Commands to the simulation ------------------------------------------------
