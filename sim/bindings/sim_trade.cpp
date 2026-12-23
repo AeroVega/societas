@@ -1,6 +1,7 @@
 #include "sim_core.h"
 
 #include <algorithm>
+#include <array>
 #include <cmath>
 #include <cstring>
 #include <unordered_map>
@@ -11,6 +12,7 @@
 
 #include "societas/sim/settlements.h"
 #include "societas/sim/region.h"
+#include "societas/sim/river_course.h"
 #include "societas/util/parallel.h"
 
 using namespace godot;
@@ -71,6 +73,11 @@ Transform3D on_path(const std::vector<Vector3> &pts, float x, float size, bool b
     basis.set_column(1, up * size);
     basis.set_column(2, -fwd * size);
     return Transform3D(basis, p + up * (size * lift_factor));
+}
+
+inline float smoothstep_f(float e0, float e1, float x) {
+    const float t = std::clamp((x - e0) / (e1 - e0), 0.0f, 1.0f);
+    return t * t * (3.0f - 2.0f * t);
 }
 
 bool includes_frustum(const std::vector<Plane> &planes, const Vector3 &cp, const Vector3 &centre, double radius,
@@ -248,6 +255,8 @@ void RiverMaskMirror::rebuild_global_vecs(int64_t new_serial, double new_planet_
     segments.resize(n_seg);
     buckets.clear();
     const size_t n_r = seg_reach.size();
+    std::array<int, 6> last{};
+    std::vector<std::vector<int32_t> *> into;
     for (size_t k = 0; k < n_seg; ++k) {
         Segment s;
         s.a = seg_a[k].normalized();
@@ -262,11 +271,52 @@ void RiverMaskMirror::rebuild_global_vecs(int64_t new_serial, double new_planet_
         const int y1 = static_cast<int>(std::floor((std::max(s.a.y, s.b.y) + pad) / step_world));
         const int z0 = static_cast<int>(std::floor((std::min(s.a.z, s.b.z) - pad) / step_world));
         const int z1 = static_cast<int>(std::floor((std::max(s.a.z, s.b.z) + pad) / step_world));
-        for (int x = x0; x <= x1; ++x)
-            for (int y = y0; y <= y1; ++y)
-                for (int z = z0; z <= z1; ++z)
-                    buckets[pack_cell(x, y, z)].push_back(static_cast<int32_t>(k));
+        // (the next segment of a river is mostly in the same cells as the last)
+        const std::array<int, 6> box{x0, x1, y0, y1, z0, z1};
+        if (box != last || k == 0) {
+            last = box;
+            into.clear();
+            for (int x = x0; x <= x1; ++x)
+                for (int y = y0; y <= y1; ++y)
+                    for (int z = z0; z <= z1; ++z) into.push_back(&buckets[pack_cell(x, y, z)]);
+        }
+        for (std::vector<int32_t> *bucket : into) bucket->push_back(static_cast<int32_t>(k));
     }
+}
+
+void RiverMaskMirror::add_plume(const Plume &plume) {
+    const int32_t index = static_cast<int32_t>(plumes.size());
+    plumes.push_back(plume);
+    const double pad = 1.3 * plume.long_km / planet_km;
+    int low[3], high[3];
+    for (int k = 0; k < 3; ++k) {
+        low[k] = static_cast<int>(std::floor((plume.at[k] - pad) / step_world));
+        high[k] = static_cast<int>(std::floor((plume.at[k] + pad) / step_world));
+    }
+    for (int x = low[0]; x <= high[0]; ++x)
+        for (int y = low[1]; y <= high[1]; ++y)
+            for (int z = low[2]; z <= high[2]; ++z) plume_buckets[pack_cell(x, y, z)].push_back(index);
+}
+
+double RiverMaskMirror::plume_at(const Vector3 &dir) const {
+    if (plume_buckets.empty()) return 0.0;
+    const auto it = plume_buckets.find(pack_cell(static_cast<int>(std::floor(dir.x / step_world)), static_cast<int>(std::floor(dir.y / step_world)),
+                                                 static_cast<int>(std::floor(dir.z / step_world))));
+    if (it == plume_buckets.end()) return 0.0;
+    double clear = 1.0;
+    for (const int32_t index : it->second) {
+        const Plume &p = plumes[static_cast<size_t>(index)];
+        const Vector3 d = dir - p.at;
+        const double out = d.dot(p.out) * planet_km, t = out / p.long_km;
+        if (t > 1.0 || t < -0.25) continue;
+        // It spreads as it goes, thins, and drifts along the coast.
+        const double across = d.dot(p.side) * planet_km - 0.34 * p.long_km * std::max(t, 0.0) * t;
+        const double wide = p.wide_km + 0.36 * std::max(out, 0.0);
+        const double here = p.strength * std::exp(-across * across / (wide * wide)) * (1.0 - smoothstep_f(0.0f, 1.0f, static_cast<float>(t))) *
+                            smoothstep_f(-0.25f, 0.0f, static_cast<float>(t));
+        clear *= 1.0 - std::min(here, 1.0);
+    }
+    return 1.0 - clear;
 }
 
 Vector2 RiverMaskMirror::local_of(const Vector3 &dir) const {
@@ -299,16 +349,28 @@ RiverMaskMirror::NearestDirHit RiverMaskMirror::nearest_dir(const Vector3 &dir) 
         const Vector3 ab = s.b - s.a;
         const float ab2 = ab.length_squared();
         const float t = ab2 > 1e-16f ? std::clamp((p - s.a).dot(ab) / ab2, 0.0f, 1.0f) : 0.0f;
+        const float half = s.half_km.x + t * (s.half_km.y - s.half_km.x);
+        // The chord is never longer than the way round: most of a bucket falls out here.
+        const float most = (out.dist + half) / static_cast<float>(planet_km);
+        const Water *w = s.water >= 0 ? &waters[static_cast<size_t>(s.water)] : nullptr;
+        const float silt = w ? w->silt_km.x + t * (w->silt_km.y - w->silt_km.x) : 0.0f;
+        if (silt <= 0.0f && out.dist < static_cast<float>(kFar) && (most <= 0.0f || (p - s.a - ab * t).length_squared() > most * most * 1.0001f)) continue;
         const Vector3 q = (s.a + ab * t).normalized();
         const float dist_pq = static_cast<float>(std::atan2(p.cross(q).length(), p.dot(q)) * planet_km);
-        const float half = s.half_km.x + t * (s.half_km.y - s.half_km.x);
         const float d = dist_pq - half;
+        // The land that several arms have built is the most any of them has.
+        if (silt > 0.0f && silt - d > out.built_km) {
+            out.built_km = silt - d;
+            out.silt_km = silt;
+        }
         if (d < out.dist) {
             out.dist = d;
             out.middle = q;
             out.bed_m = s.start_m + double(t) * (s.end_m - s.start_m);
             out.half_km = half;
             out.reach = s.reach;
+            out.water = s.water;
+            out.t = t;
             Vector3 away = p - q * p.dot(q);
             if (away.length_squared() > 1e-14f) {
                 out.away = away.normalized();
@@ -319,6 +381,35 @@ RiverMaskMirror::NearestDirHit RiverMaskMirror::nearest_dir(const Vector3 &dir) 
         }
     }
     return out;
+}
+
+core::ChannelQuery channel_query(std::shared_ptr<const RiverMaskMirror> mask) {
+    return [mask = std::move(mask)](const core::Vec3 &dir) {
+        core::ChannelSample out;
+        if (!mask) return out;
+        const Vector3 at = to_godot(dir);
+        const auto hit = mask->nearest_dir(at);
+        out.plume = mask->plume_at(at);
+        out.bank_km = hit.dist;
+        out.half_km = hit.half_km;
+        out.bed_m = hit.bed_m;
+        out.silt_km = hit.silt_km;
+        out.built_km = hit.built_km;
+        if (hit.water >= 0) {
+            const RiverMaskMirror::Water &w = mask->waters[static_cast<size_t>(hit.water)];
+            auto along = [&](const Vector2 &v) { return v.x + hit.t * (v.y - v.x); };
+            out.fall_m = w.fall_m;
+            out.fall_km = along(w.fall_km);
+        }
+        return out;
+    };
+}
+
+core::DrawnLand drawn_land(const core::Snapshot &s, const RiverMaskMirror *rivers) {
+    return core::DrawnLand(*s.grid, s.elevation, s.config.seed, s.params.radius_km, s.params.ocean_level_m,
+                           rivers ? channel_query(std::shared_ptr<const RiverMaskMirror>(std::shared_ptr<const RiverMaskMirror>(), rivers))
+                                  : core::ChannelQuery{},
+                           s.lake_water.get());
 }
 
 bool RiverMaskMirror::covers_footprint_dir(const Vector3 *corners, int count, float margin) const {
@@ -595,11 +686,6 @@ bool SimCore::river_covers_footprint(const PackedVector3Array &corners, double m
 
 namespace {
 
-inline float smoothstep_f(float e0, float e1, float x) {
-    const float t = std::clamp((x - e0) / (e1 - e0), 0.0f, 1.0f);
-    return t * t * (3.0f - 2.0f * t);
-}
-
 inline Vector2 local_of_frame(const Vector3 &dir, const Vector3 &up, const Vector3 &north, const Vector3 &east,
                               double planet_km) {
     const Vector3 d = dir.normalized();
@@ -619,87 +705,6 @@ inline Vector3 dir_of_frame(const Vector2 &p, const Vector3 &up, const Vector3 &
 
 inline float river_width_km(float flow_km3) {
     return 0.024f * std::sqrt(std::max(flow_km3, 1.5f));
-}
-
-inline float course_slope(const Vector2 &direction, const Vector2 &forward, const Vector2 &side) {
-    return std::clamp(direction.dot(side) / std::max(0.45f, direction.dot(forward)), -0.85f, 0.85f);
-}
-
-inline Vector2 course_point(const Vector2 &a, const Vector2 &axis, float axis_len, const Vector2 &side, float t,
-                            float s0, float s1, float amplitude, float cycles, float phase) {
-    constexpr float kPi = 3.14159265358979323846f;
-    constexpr float kTau = 6.28318530717958647692f;
-    const float u = 1.0f - t;
-    const float join = axis_len * t * u * (s0 * u - s1 * t);
-    const float env = std::sin(kPi * t);
-    const float bends = std::sin(kTau * cycles * t + phase) + 0.22f * std::sin(kTau * (cycles + 1.0f) * t - phase);
-    return a + axis * t + side * (join + amplitude * env * env * bends);
-}
-
-template <class Sample>
-void refine_course(std::vector<Vector2> &out, const Sample &sample, float t0, float t1,
-                   Vector2 p0, Vector2 p1, float error, int depth) {
-    if (depth < 6) {
-        const float tm = (t0 + t1) * 0.5f;
-        const Vector2 mid = sample(tm);
-        const Vector2 q1 = sample(t0 + (t1 - t0) * 0.25f);
-        const Vector2 q3 = sample(t0 + (t1 - t0) * 0.75f);
-        const float d_mid = mid.distance_to(p0.lerp(p1, 0.5f));
-        const float d_q1 = q1.distance_to(p0.lerp(p1, 0.25f));
-        const float d_q3 = q3.distance_to(p0.lerp(p1, 0.75f));
-        if (std::max(d_mid, std::max(d_q1, d_q3)) > error) {
-            refine_course(out, sample, t0, tm, p0, mid, error, depth + 1);
-            refine_course(out, sample, tm, t1, mid, p1, error, depth + 1);
-            return;
-        }
-    }
-    out.push_back(p1);
-}
-
-void meander_course(const Vector2 &a, const Vector2 &b, const Vector2 &start, const Vector2 &finish, float half_km,
-                    float phase, float grade_m_per_km, std::vector<Vector2> &out) {
-    out.clear();
-    const Vector2 axis = b - a;
-    const float length = axis.length();
-    if (length < 0.001f) {
-        out.push_back(a);
-        out.push_back(b);
-        return;
-    }
-    const Vector2 forward = axis / length;
-    const Vector2 side(forward.y, -forward.x);  // Godot Vector2.orthogonal()
-    const float s0 = course_slope(start, forward, side);
-    const float s1 = course_slope(finish, forward, side);
-    const float width_km = half_km * 2.0f;
-    float amplitude = std::min(length * 0.15f, std::clamp(width_km * 10.0f, 0.35f, 6.5f));
-    amplitude *= (0.45f + 0.55f * (1.0f - smoothstep_f(1.0f, 14.0f, grade_m_per_km)));
-    amplitude *= 0.83f + 0.17f * std::sin(phase * 0.73f);
-    const float wavelength = std::clamp(width_km * 300.0f, 18.0f, 53.0f);
-    const float cycles = std::clamp(length / wavelength + 0.32f * std::sin(phase * 1.58f), 0.65f, 7.0f);
-    // A second scale of bends within the floodplain. Limit the number of
-    // segments on long reaches and leave small streams on the coarse course.
-    const float strength = smoothstep_f(0.045f, 0.095f, width_km);
-    const float waves = strength > 0 ? std::min(18.0f, length / std::clamp(width_km * 29, 3.1f, 9.0f)) : 0;
-    const auto sample = [&](float t) {
-        Vector2 centre = course_point(a, axis, length, side, t, s0, s1, amplitude, cycles, phase);
-        if (waves > 0) {
-            const float angle = 6.2831853f * waves * t;
-            const float bend = std::sin(angle + phase + 0.94f * std::sin(angle * 0.43f - phase))
-                             + 0.31f * std::sin(angle * 1.69f - phase);
-            // Preserve position and tangent at confluences and crossings.
-            const float fade = smoothstep_f(0, 1.7f, std::min(t, 1 - t) * length);
-            centre += side * (strength * fade * amplitude * 0.15f * bend);
-        }
-        return centre;
-    };
-    const float error = std::max(0.008f, half_km * 0.12f);
-    out.push_back(a);
-    const int parts = std::max(4, static_cast<int>(std::ceil(std::max(cycles * 6.0f, waves * 4.0f))));
-    for (int i = 0; i < parts; ++i) {
-        const float t1 = static_cast<float>(i + 1) / static_cast<float>(parts);
-        const Vector2 p1 = (i == parts - 1) ? b : sample(t1);
-        refine_course(out, sample, static_cast<float>(i) / parts, t1, out.back(), p1, error, 0);
-    }
 }
 
 Dictionary prepare_river_gpu_window_from(const CachedRiverSphere &sphere, const Vector3 &cam_target, double planet_km,
@@ -722,6 +727,7 @@ Dictionary prepare_river_gpu_window_from(const CachedRiverSphere &sphere, const 
     const size_t total = std::min({sphere.seg_a.size(), sphere.seg_b.size(), sphere.seg_half.size(), sphere.seg_style.size()});
     std::vector<float> local_segs;
     std::vector<Vector3> local_styles;
+    std::vector<float> falls;  // how far along its reach the waterfall is, km; below 0 for none
     std::vector<float> width_deltas;
     float min_x = 1e30f, min_y = 1e30f, max_x = -1e30f, max_y = -1e30f;
 
@@ -740,6 +746,8 @@ Dictionary prepare_river_gpu_window_from(const CachedRiverSphere &sphere, const 
         local_segs.push_back(b.y);
         local_segs.push_back(half_km);
         local_styles.push_back(sphere.seg_style[i]);
+        const size_t reach = static_cast<size_t>(sphere.seg_style[i].x);
+        falls.push_back(reach < sphere.fall_km.size() ? sphere.fall_km[reach] : -1.0f);
         const float pad = half_km * 1.6f + kShaderPadKm;
         min_x = std::min(min_x, std::min(a.x, b.x) - pad);
         max_x = std::max(max_x, std::max(a.x, b.x) + pad);
@@ -837,7 +845,7 @@ Dictionary prepare_river_gpu_window_from(const CachedRiverSphere &sphere, const 
         data.push_back(local_styles[i].x);
         data.push_back(local_styles[i].y);
         data.push_back(local_styles[i].z);
-        data.push_back(0.0f);
+        data.push_back(falls[i]);
     }
 
     // Inline sequential 2-texel cell entries: (ax, ay, bx, by) then (half_km, width_delta, reach_idx, seg_idx).
@@ -946,34 +954,48 @@ Dictionary SimCore::build_river_geometry(int64_t serial, double planet_km, const
         if (prior < 0 || rs.flow > reaches[static_cast<size_t>(prior)].flow) upstream[static_cast<size_t>(rs.to)] = i;
     }
 
-    // Compute per-endpoint detail elevation cleanly (caching by cell so shared nodes compute once).
-    std::vector<int32_t> unique_cells;
-    std::vector<uint8_t> cell_seen(static_cast<size_t>(n_cells), 0);
-    unique_cells.reserve(reaches.size() * 2);
-    for (const ReachSpec &rs : reaches) {
-        if (!cell_seen[static_cast<size_t>(rs.cell)]) {
-            cell_seen[static_cast<size_t>(rs.cell)] = 1;
-            unique_cells.push_back(rs.cell);
-        }
-        if (!cell_seen[static_cast<size_t>(rs.to)]) {
-            cell_seen[static_cast<size_t>(rs.to)] = 1;
-            unique_cells.push_back(rs.to);
-        }
-    }
-    std::vector<float> cell_height(static_cast<size_t>(n_cells), 0.0f);
+    // Where each reach's water stands at its two ends, metres above the sea: the land's own height, but
+    // never higher than the water that comes to it. Where the way out of a hollow crosses a rise the river
+    // has cut down through it, so no river is drawn running uphill. A lake's water stands at its drawn level.
     const double R = s.params.radius_km;
     const double sea = s.params.ocean_level_m;
-    core::parallel_for(
-        static_cast<int>(unique_cells.size()), core::parallel_threads(),
-        [&](int begin, int end) {
-            for (int idx = begin; idx < end; ++idx) {
-                const int32_t cid = unique_cells[static_cast<size_t>(idx)];
-                const core::Vec3 v = core::normalize(s.grid->center(cid));
-                cell_height[static_cast<size_t>(cid)] =
-                    static_cast<float>(core::region_height_m(*s.grid, s.elevation, s.config.seed, R, v, 1.0) - sea);
-            }
-        },
-        64);
+    const core::LakeWater *lakes = s.lake_water && !s.lake_water->empty() ? s.lake_water.get() : nullptr;
+    std::vector<float> node_m(static_cast<size_t>(n_cells), 0.0f);
+    std::vector<int32_t> waiting(static_cast<size_t>(n_cells), 0);
+    for (const ReachSpec &rs : reaches) {
+        for (const int32_t c : {rs.cell, rs.to}) {
+            const double own = core::lake_cell(lakes, c) ? lakes->level_m[static_cast<size_t>(c)] : s.elevation[static_cast<size_t>(c)];
+            node_m[static_cast<size_t>(c)] = static_cast<float>(std::max(0.0, own - sea));
+        }
+        ++waiting[static_cast<size_t>(rs.to)];
+    }
+    constexpr float kDeepestGorgeM = 110.0f;
+    std::vector<int32_t> order;  // every reach before the one it runs into
+    std::vector<uint8_t> sunk(reaches.size(), 0);
+    order.reserve(reaches.size());
+    for (int i = 0; i < rcount; ++i)
+        if (waiting[static_cast<size_t>(reaches[static_cast<size_t>(i)].cell)] == 0) order.push_back(i);
+    for (size_t k = 0; k < order.size(); ++k) {
+        const ReachSpec &rs = reaches[static_cast<size_t>(order[k])];
+        const float from = node_m[static_cast<size_t>(rs.cell)];
+        float &to = node_m[static_cast<size_t>(rs.to)];
+        if (!core::lake_cell(lakes, rs.to) && to > from) {
+            // Out of a hollow too deep to cut a way from, the water goes underground and comes up beyond.
+            const float own = static_cast<float>(s.elevation[static_cast<size_t>(rs.to)] - sea);
+            if (own - from > kDeepestGorgeM) sunk[static_cast<size_t>(order[k])] = 1;
+            else to = from;
+        }
+        const int32_t next = downstream[static_cast<size_t>(rs.to)];
+        if (--waiting[static_cast<size_t>(rs.to)] == 0 && next >= 0) order.push_back(next);
+    }
+    // A river that comes to a lake lying a little higher than its own bed has silted that bed up.
+    for (size_t k = order.size(); k > 0; --k) {
+        const int32_t i = order[k - 1];
+        const ReachSpec &rs = reaches[static_cast<size_t>(i)];
+        float &from = node_m[static_cast<size_t>(rs.cell)];
+        const float to = node_m[static_cast<size_t>(rs.to)];
+        if (!sunk[static_cast<size_t>(i)] && from < to && !core::lake_cell(lakes, rs.cell)) from = std::min(to + 0.2f, from + 40.0f);
+    }
 
     struct ReachOut {
         std::vector<Vector3> course_dirs;
@@ -981,96 +1003,331 @@ Dictionary SimCore::build_river_geometry(int64_t serial, double planet_km, const
         std::vector<Vector3> seg_b;
         std::vector<Vector2> seg_half;
         std::vector<Vector3> seg_style;
+        std::vector<Vector2> seg_bed;  // metres above the sea at each end
+        std::vector<RiverMaskMirror::Water> seg_water;
+        std::vector<RiverMaskMirror::Plume> plumes;
+        float fall_km = -1.0f;         // along the reach, where it has a waterfall
     };
     std::vector<ReachOut> per_reach(reaches.size());
     const double pkm = sphere->planet_km;
+    const core::GradientNoise noise = core::terrain_noise(s.config.seed);
+    const double cell_km = core::cell_spacing_km(*s.grid, R);
+    auto shore_at = [&](const Vector3 &dir, bool sea_shore) {
+        int ids[3];
+        double w[3];
+        const core::Vec3 d = core::normalize(to_core(dir));
+        core::shore_weights(*s.grid, noise, R, d, ids, w);
+        core::CoastShore shore;
+        if (sea_shore) shore = core::coast_shore(s.elevation, sea, noise, R, cell_km, d, ids, w);
+        else shore.shore_km = core::lake_shore(*lakes, noise, d, ids, w).shore_km;
+        return shore;
+    };
     core::parallel_for(
         rcount, core::parallel_threads(),
         [&](int begin, int end) {
-            std::vector<Vector2> centreline;
-            std::vector<Vector3> seg_dirs;
-            std::vector<float> spans;
+            namespace courses = core::courses;
             for (int i = begin; i < end; ++i) {
                 const ReachSpec &rs = reaches[static_cast<size_t>(i)];
                 const Vector3 &source = rs.from_dir;
                 const Vector3 &outlet = rs.to_dir;
-                const Vector3 mid_dir = (source + outlet).normalized();
-                const Vector3 up = mid_dir;
+                const Vector3 up = (source + outlet).normalized();
                 Vector3 north = Vector3(0, 1, 0) - up * up.y;
                 if (north.length() < 1e-5f) north = Vector3(0, 0, -1);
                 north.normalize();
                 const Vector3 east = north.cross(up);
+                auto flat = [&](const Vector3 &d) { return local_of_frame(d, up, north, east, pkm); };
+                auto round = [&](const courses::Point &p) {
+                    return dir_of_frame(Vector2(static_cast<float>(p.x), static_cast<float>(p.y)), up, north, east, pkm);
+                };
+                auto point = [](const Vector2 &v) { return courses::Point{v.x, v.y}; };
 
-                const Vector2 a = local_of_frame(source, up, north, east, pkm);
-                const Vector2 b = local_of_frame(outlet, up, north, east, pkm);
+                const Vector2 a = flat(source), b = flat(outlet);
                 const Vector2 forward = (b - a).normalized();
-                Vector2 enter = forward;
-                Vector2 leave = forward;
+                Vector2 enter = forward, leave = forward;
                 const int32_t prior = upstream[static_cast<size_t>(rs.cell)];
                 const int32_t next_r = downstream[static_cast<size_t>(rs.to)];
-                if (prior >= 0) {
-                    const Vector2 fp = local_of_frame(reaches[static_cast<size_t>(prior)].from_dir, up, north, east, pkm);
-                    enter = ((a - fp).normalized() + forward).normalized();
-                }
+                if (prior >= 0)
+                    enter = ((a - flat(reaches[static_cast<size_t>(prior)].from_dir)).normalized() + forward).normalized();
                 if (next_r >= 0) {
                     const int32_t trunk = upstream[static_cast<size_t>(rs.to)];
-                    const Vector2 ft = local_of_frame(reaches[static_cast<size_t>(trunk)].from_dir, up, north, east, pkm);
-                    const Vector2 nt = local_of_frame(reaches[static_cast<size_t>(next_r)].to_dir, up, north, east, pkm);
-                    const Vector2 trunk_dir = (b - ft).normalized();
-                    leave = (trunk_dir + (nt - b).normalized()).normalized();
+                    const Vector2 trunk_dir = (b - flat(reaches[static_cast<size_t>(trunk)].from_dir)).normalized();
+                    leave = (trunk_dir + (flat(reaches[static_cast<size_t>(next_r)].to_dir) - b).normalized()).normalized();
                 }
-                const bool coast = rs.mouth;
-                const Vector3 end_dir = coast ? source.slerp(outlet, 0.5f).normalized() : outlet;
+                const uint32_t seed = static_cast<uint32_t>(rs.cell) * 2654435761u ^ static_cast<uint32_t>(s.config.seed);
+                auto chance = [&](uint32_t k) {
+                    uint32_t h = (seed + k * 0x9E3779B9u) * 0x2C1B3C6Du;
+                    h ^= h >> 14;
+                    h *= 0x297A2D39u;
+                    return (h ^ (h >> 15)) / 4294967296.0;
+                };
+                const float phase = static_cast<float>(core::kTwoPi * chance(1));
                 const float width = river_width_km(rs.flow);
                 const float half_km = width * 0.5f;
                 const float width_in =
                     prior < 0 ? width * 0.8f : 0.5f * (width + river_width_km(reaches[static_cast<size_t>(prior)].flow));
-                const float width_out =
-                    coast ? width * 2.0f
-                          : (next_r < 0 ? width : 0.5f * (width + river_width_km(reaches[static_cast<size_t>(next_r)].flow)));
-                const float phase = source.x * 773.0f + source.z * 439.0f;
-                const float grade = std::abs(cell_height[static_cast<size_t>(rs.cell)] -
-                                             cell_height[static_cast<size_t>(rs.to)]) /
-                                    std::max(1.0f, a.distance_to(b));
-                const Vector2 end_2d = local_of_frame(end_dir, up, north, east, pkm);
-                meander_course(a, end_2d, enter, coast ? forward : leave, half_km, phase, grade, centreline);
+                const bool to_lake = !rs.mouth && core::lake_cell(lakes, rs.to);
+                const bool ends_in_water = rs.mouth || to_lake;
+                const float width_out = ends_in_water || next_r < 0
+                                            ? width : 0.5f * (width + river_width_km(reaches[static_cast<size_t>(next_r)].flow));
+
+                // A river that comes out of a lake begins at its shore, and one that never leaves it is not drawn:
+                // land another river has built out into the lake would show it.
+                double leaves_t = 0.0;
+                bool drowned = false;
+                if (core::lake_cell(lakes, rs.cell)) {
+                    int k = 0;
+                    while (k <= 24 && shore_at(dir_of_frame(a.lerp(b, k / 24.0f), up, north, east, pkm), false).shore_km > 0.0) ++k;
+                    leaves_t = std::min(k, 24) / 24.0;
+                    drowned = k > 24;
+                }
+
+                // Where the reach meets standing water, and what it does there.
+                Vector2 finish = b;
+                double shore_t = 1.0;
+                core::CoastShore shore;
+                if (ends_in_water) {
+                    double dry = leaves_t, wet = 1.0;
+                    for (int k = static_cast<int>(std::lround(24.0 * leaves_t)) + 1; k <= 24; ++k)
+                        if (shore_at(dir_of_frame(a.lerp(b, k / 24.0f), up, north, east, pkm), rs.mouth).shore_km > 0.0) {
+                            wet = k / 24.0;
+                            break;
+                        } else dry = k / 24.0;
+                    for (int k = 0; k < 9; ++k) {
+                        const double mid = 0.5 * (dry + wet);
+                        (shore_at(dir_of_frame(a.lerp(b, static_cast<float>(mid)), up, north, east, pkm), rs.mouth).shore_km > 0.0 ? wet : dry) = mid;
+                    }
+                    shore_t = dry;
+                    finish = a.lerp(b, static_cast<float>(shore_t));
+                    // It turns to face the open water for its last few kilometres.
+                    Vector2 open = forward * 1.5f;
+                    for (int k = 0; k < 8; ++k) {
+                        const Vector2 look = Vector2(1, 0).rotated(static_cast<float>(core::kTwoPi * k / 8.0));
+                        open += look * static_cast<float>(std::clamp(shore_at(dir_of_frame(finish + look * 4.0f, up, north, east, pkm), rs.mouth).shore_km, -4.0, 4.0) * 0.25);
+                    }
+                    leave = open.length_squared() > 0.01f ? open.normalized() : forward;
+                    // Beside a second shore that can be a way along the land: then the way to the deepest water near by.
+                    auto depth_that_way = [&](const Vector2 &way) {
+                        return shore_at(dir_of_frame(finish + way * 1.2f, up, north, east, pkm), rs.mouth).shore_km;
+                    };
+                    double best = depth_that_way(leave);
+                    if (best < 0.4)
+                        for (int k = 0; k < 16; ++k) {
+                            const Vector2 look = Vector2(1, 0).rotated(static_cast<float>(core::kTwoPi * k / 16.0));
+                            const double depth = depth_that_way(look);
+                            if (depth > best) {
+                                best = depth;
+                                leave = look;
+                            }
+                        }
+                }
+                const double reach_km = std::max(1.0f, a.distance_to(finish));
+                const float from_m = node_m[static_cast<size_t>(rs.cell)];
+                float to_m = rs.mouth ? 0.0f : node_m[static_cast<size_t>(rs.to)];
+                double cliff = 0.0;
+                if (rs.mouth) {
+                    const Vector3 brink = dir_of_frame(finish - forward * 0.12f, up, north, east, pkm);
+                    cliff = core::cliff_height_m(shore_at(brink, true), noise, R, core::normalize(to_core(brink)));
+                    // A stream is too weak to cut the cliff down as fast as the sea wears it back: it leaps off.
+                    if (half_km < 0.045f) to_m = std::min(static_cast<float>(cliff), 0.85f * from_m);
+                }
+
+                double rise = 0.0;
+                for (int e = s.grid->neighbor_begin(rs.cell); e < s.grid->neighbor_end(rs.cell); ++e)
+                    rise = std::max(rise, std::abs(std::max<double>(s.elevation[static_cast<size_t>(rs.cell)], sea) -
+                                                   std::max<double>(s.elevation[static_cast<size_t>(s.grid->neighbor(e))], sea)));
+                const double rock = std::clamp((rise - 90.0) / 700.0, 0.0, 1.0);
+                const double drop = std::max(0.0f, from_m - to_m);
+
+                // A waterfall, where a river comes down hard ground: a good part of its drop at one place.
+                double fall_m = 0.0, fall_t = 0.0;
+                if (drop > 45.0 && width > 0.030f && reach_km > 14.0 && chance(2) < 0.15 + 0.5 * rock) {
+                    fall_m = std::clamp(0.30 * drop, 12.0, 42.0) * (0.75 + 0.4 * chance(3));
+                    fall_t = 0.34 + 0.32 * chance(4);
+                }
+                const double slope = (drop - fall_m) / reach_km;
+                const double turn = courses::turning(slope, half_km, rock);
+
+                // A big slow river that brings its silt to open water builds a delta there. Others end in a
+                // widening mouth that the tide keeps clear.
+                double delta_km = 0.0, back_km = 0.0;
+                std::vector<courses::Arm> arms;
+                if (ends_in_water && !drowned && width > 0.115f && slope < 5.0 && cliff < 9.0 && chance(5) < (rs.mouth ? 0.72 : 0.85)) {
+                    delta_km = std::clamp(1.4 + 10.0 * width, 2.2, 8.5) * (0.8 + 0.4 * chance(6)) * (to_lake ? 0.7 : 1.0);
+                    back_km = std::min(0.34 * delta_km + 0.4, 0.45 * reach_km);
+                    // Its main arm has to come to the water, or there is no delta. Another that does not is no
+                    // arm, and nor is one that starts from it.
+                    auto dry_end = [&](const courses::Arm &arm) { return shore_at(round(arm.points.back()), rs.mouth).shore_km < 0.3; };
+                    const courses::Point apex = point(finish - leave * static_cast<float>(back_km));
+                    for (uint32_t k = 0; k < 4 && (arms.empty() || dry_end(arms.front())); ++k)
+                        arms = courses::delta(apex, point(leave), back_km + delta_km, half_km, seed + k);
+                    if (dry_end(arms.front())) {
+                        arms.clear();
+                        delta_km = back_km = 0.0;
+                    }
+                    for (size_t k = 1; k < arms.size();) {
+                        bool joined = false;
+                        for (size_t o = 0; o < k && !joined; ++o)
+                            for (const courses::Point &q : arms[o].points)
+                                joined = joined || (q.x == arms[k].points.front().x && q.y == arms[k].points.front().y);
+                        if (joined && !dry_end(arms[k])) ++k;
+                        else arms.erase(arms.begin() + static_cast<ptrdiff_t>(k));
+                    }
+                }
+                const courses::Point head = point(finish - leave * static_cast<float>(back_km));
+                std::vector<std::vector<courses::Point>> oxbows;
+                const std::vector<courses::Point> line = courses::course(
+                    point(a), head, point(enter), point(leave), half_km, turn, seed, rock < 0.4 && slope < 1.6 ? &oxbows : nullptr);
 
                 ReachOut &ro = per_reach[static_cast<size_t>(i)];
-                ro.course_dirs.resize(centreline.size());
-                for (size_t k = 0; k < centreline.size(); ++k)
-                    ro.course_dirs[k] = dir_of_frame(centreline[k], up, north, east, pkm);
+                for (const courses::Point &p : line) ro.course_dirs.push_back(round(p));
                 ro.course_dirs.front() = source;
-                ro.course_dirs.back() = end_dir;
-
-                seg_dirs = ro.course_dirs;
-                if (coast) seg_dirs.push_back(outlet);
-                double total_len = 0.0;
-                spans.resize(seg_dirs.size() > 0 ? seg_dirs.size() - 1 : 0);
-                for (size_t k = 0; k + 1 < seg_dirs.size(); ++k) {
-                    const float sp = static_cast<float>(seg_dirs[k].angle_to(seg_dirs[k + 1]) * pkm);
-                    spans[k] = sp;
-                    total_len += sp;
+                const size_t shore_at_point = ro.course_dirs.size() - 1;
+                if (delta_km > 0.0) {
+                    for (size_t k = 1; k < arms.front().points.size(); ++k) ro.course_dirs.push_back(round(arms.front().points[k]));
+                } else if (!ends_in_water) {
+                    ro.course_dirs.back() = outlet;
                 }
-                if (total_len >= 0.001) {
-                    // Sample both ends so adjoining segments agree even where
-                    // the channel narrows. Ease back to the flow width at nodes.
-                    auto radius_at = [&](double distance) {
-                        const float t = static_cast<float>(distance / total_len);
-                        const float radius = 0.5f * (width_in + (width_out - width_in) * t);
-                        const float fade = smoothstep_f(0, 1.2f, static_cast<float>(std::min(distance, total_len - distance)));
-                        const float angle = static_cast<float>(distance) * 6.2831853f / std::clamp(width * 22, 2.4f, 8.0f);
-                        return radius * (1 + fade * (0.23f * std::sin(angle + phase) + 0.13f * std::sin(angle * 1.87f - phase)));
-                    };
-                    double dist_acc = 0.0;
-                    for (size_t k = 0; k + 1 < seg_dirs.size(); ++k) {
-                        const float sp = spans[k];
-                        if (sp <= 0.00001f) continue;
-                        ro.seg_a.push_back(seg_dirs[k]);
-                        ro.seg_b.push_back(seg_dirs[k + 1]);
-                        ro.seg_half.emplace_back(radius_at(dist_acc), radius_at(dist_acc + sp));
-                        ro.seg_style.push_back(Vector3(static_cast<float>(i), static_cast<float>(dist_acc / total_len),
-                                                       static_cast<float>(sp / total_len)));
-                        dist_acc += sp;
+                std::vector<Vector3> dirs = ro.course_dirs;
+                // (out past its mouth, so that the channel runs on into the water; a delta's arms do so already)
+                if (ends_in_water && delta_km <= 0.0) dirs.push_back(round(point(finish + leave * 1.2f)));
+                std::vector<double> at(dirs.size(), 0.0);
+                for (size_t k = 1; k < dirs.size(); ++k) at[k] = at[k - 1] + dirs[k - 1].angle_to(dirs[k]) * pkm;
+                const double total = at.back();
+                if (sunk[static_cast<size_t>(i)] || drowned || total < 0.001) continue;
+                double start_km = 0.0;
+                if (leaves_t > 0.0) {
+                    for (size_t k = 0; k + 1 < dirs.size() && start_km >= at[k]; ++k)
+                        for (double km = at[k]; km < at[k + 1]; km += 0.25) {
+                            const float t = static_cast<float>((km - at[k]) / (at[k + 1] - at[k]));
+                            start_km = km;
+                            if (shore_at(dirs[k].slerp(dirs[k + 1], t).normalized(), false).shore_km <= 0.0) {
+                                start_km = -km;
+                                break;
+                            }
+                        }
+                    start_km = std::max(0.0, std::abs(start_km) - 0.5);
+                }
+                const double land_km = std::max(at[ro.course_dirs.size() - 1], 1e-6);  // to the end of its dry course
+                const double apex_km = at[shore_at_point];
+                const double fall_km = fall_t * land_km;
+                if (fall_m > 0.0) ro.fall_km = static_cast<float>(fall_km);
+
+                // Sample both ends so adjoining segments agree even where the channel narrows. Ease back to
+                // the flow's own width at nodes. The outside of a bend is worn wide.
+                auto radius_at = [&](double km) {
+                    const double t = std::min(1.0, km / land_km);
+                    double radius = 0.5 * (width_in + (width_out - width_in) * t);
+                    const double fade = smoothstep_f(0, 1.2f, static_cast<float>(std::min(km, total - km)));
+                    const double angle = km * core::kTwoPi / std::clamp(width * 22.0f, 2.4f, 8.0f);
+                    radius *= 1.0 + fade * (0.17 * std::sin(angle + phase) + 0.10 * std::sin(angle * 1.87 - phase));
+                    if (delta_km > 0.0) {
+                        const double main = 2.0 * arms.front().half_in / width;
+                        radius *= 1.0 + (main - 1.0) * smoothstep_f(-0.4f, 0.4f, static_cast<float>(km - apex_km));
+                        radius *= 1.0 + 1.4 * smoothstep_f(0.0f, 5.0f, static_cast<float>(km - land_km));
+                    } else if (ends_in_water) {
+                        const double flare = std::min(6.0, 26.0 * width);
+                        const double open = smoothstep_f(static_cast<float>(-flare), 0.4f, static_cast<float>(km - land_km));
+                        radius *= 1.0 + (cliff > 0.0 && half_km < 0.045f ? 0.0 : 2.1) * open * open;
+                    }
+                    return radius;
+                };
+                auto bed_at = [&](double km) {
+                    // The bed falls quickly in its upper course and hardly at all near its end.
+                    const double t = std::clamp(km / land_km, 0.0, 1.0);
+                    const double f = 0.5 * t * t * (3 - 2 * t) + 0.5 * (1.0 - (1.0 - t) * (1.0 - t));
+                    double bed = from_m + (to_m + fall_m - from_m) * f;
+                    if (fall_m > 0.0 && km > fall_km + 3.0) bed -= fall_m;
+                    return bed;
+                };
+                auto silt_at = [&](double km) {
+                    if (delta_km <= 0.0) return 0.0;
+                    const std::vector<double> &silt = arms.front().silt_km;
+                    if (km >= land_km) return 0.0;
+                    if (km < apex_km) return silt.front() * std::max(0.0, 1.0 + (km - apex_km) / 1.5);
+                    size_t k = 1;
+                    while (k + 1 < silt.size() && at[shore_at_point + k] < km) ++k;
+                    const double from = at[shore_at_point + k - 1], to = at[shore_at_point + k];
+                    return silt[k - 1] + (silt[k] - silt[k - 1]) * std::clamp((km - from) / std::max(to - from, 1e-9), 0.0, 1.0);
+                };
+                auto add = [&](const Vector3 &p, const Vector3 &q, double km, double span, float r0, float r1, double silt0,
+                               double silt1, double bed0, double bed1, bool own) {
+                    if (span <= 0.00001) return;
+                    ro.seg_a.push_back(p);
+                    ro.seg_b.push_back(q);
+                    ro.seg_half.emplace_back(r0, r1);
+                    ro.seg_style.push_back(Vector3(static_cast<float>(i), static_cast<float>(std::min(km / total, 1.0)),
+                                                   static_cast<float>(span / total)));
+                    ro.seg_bed.emplace_back(static_cast<float>(bed0), static_cast<float>(bed1));
+                    RiverMaskMirror::Water water;
+                    water.silt_km = Vector2(static_cast<float>(silt0), static_cast<float>(silt1));
+                    if (own && fall_m > 0.0 && std::abs(km + 0.5 * span - fall_km) < 3.0) {
+                        water.fall_m = static_cast<float>(fall_m);
+                        water.fall_km = Vector2(static_cast<float>(km - fall_km), static_cast<float>(km + span - fall_km));
+                    }
+                    ro.seg_water.push_back(water);
+                };
+                for (size_t k = 0; k + 1 < dirs.size(); ++k) {
+                    // Break the course at the edges of a waterfall's reach, and long straights into shorter ones.
+                    std::vector<double> cuts{at[k], at[k + 1]};
+                    if (fall_m > 0.0)
+                        for (const double edge : {fall_km - 3.0, fall_km + 3.0})
+                            if (edge > at[k] + 1e-4 && edge < at[k + 1] - 1e-4) cuts.push_back(edge);
+                    if (ends_in_water && delta_km <= 0.0)
+                        for (const double back : {0.75, 0.5, 0.3, 0.14, 0.0}) {
+                            const double edge = land_km - back * std::min(6.0, 26.0 * width);  // its mouth opens in an even curve
+                            if (edge > at[k] + 0.05 && edge < at[k + 1] - 0.05) cuts.push_back(edge);
+                        }
+                    if (start_km > at[k] + 1e-4 && start_km < at[k + 1] - 1e-4) cuts.push_back(start_km);
+                    std::sort(cuts.begin(), cuts.end());
+                    for (size_t c = 0; c + 1 < cuts.size(); ++c) {
+                        if (cuts[c + 1] <= start_km + 1e-4) continue;
+                        const double long_km = std::max(at[k + 1] - at[k], 1e-9);
+                        const Vector3 p = c == 0 ? dirs[k] : dirs[k].slerp(dirs[k + 1], static_cast<float>((cuts[c] - at[k]) / long_km)).normalized();
+                        const Vector3 q = c + 2 == cuts.size() ? dirs[k + 1] : dirs[k].slerp(dirs[k + 1], static_cast<float>((cuts[c + 1] - at[k]) / long_km)).normalized();
+                        const double inside = 1e-6;  // which side of a waterfall's far edge each end is on
+                        add(p, q, cuts[c], cuts[c + 1] - cuts[c], static_cast<float>(radius_at(cuts[c])), static_cast<float>(radius_at(cuts[c + 1])),
+                            silt_at(cuts[c]), silt_at(cuts[c + 1]), bed_at(cuts[c] + inside), bed_at(cuts[c + 1] - inside), true);
+                    }
+                }
+                // Rivers bring the sea their silt; one that has built a delta sends a little out of every arm.
+                auto send_plume = [&](const Vector3 &mouth, const Vector3 &before, double half, double share) {
+                    RiverMaskMirror::Plume plume;
+                    plume.at = mouth;
+                    plume.out = (mouth - before - mouth * (mouth - before).dot(mouth)).normalized();
+                    plume.side = plume.out.cross(mouth).normalized() * (mouth.y < 0.0f ? -1.0f : 1.0f);
+                    plume.wide_km = static_cast<float>(0.12 + 1.7 * half);
+                    plume.long_km = static_cast<float>(std::clamp(3.5 + 70.0 * half * share, 3.5, 13.0));
+                    plume.strength = static_cast<float>(smoothstep_f(0.015f, 0.10f, static_cast<float>(half)) * (1.0 - 0.7 * rock) * 0.80);
+                    if (plume.strength > 0.02f) ro.plumes.push_back(plume);
+                };
+                if (rs.mouth && ro.course_dirs.size() > 1)
+                    send_plume(ro.course_dirs.back(), ro.course_dirs[ro.course_dirs.size() - 2], half_km, arms.empty() ? 1.0 : 0.7);
+                for (size_t n = 1; n < arms.size(); ++n) {
+                    const courses::Arm &arm = arms[n];
+                    if (rs.mouth) send_plume(round(arm.points.back()), round(arm.points[arm.points.size() - 2]), arm.half_out, 1.0);
+                    double km = apex_km;
+                    const double count = static_cast<double>(arm.points.size() - 1);
+                    for (size_t k = 0; k + 1 < arm.points.size(); ++k) {
+                        const Vector3 p = round(arm.points[k]), q = round(arm.points[k + 1]);
+                        const double span = p.angle_to(q) * pkm, t0 = k / count, t1 = (k + 1) / count;
+                        add(p, q, km, span, static_cast<float>(arm.half_in + (arm.half_out - arm.half_in) * t0),
+                            static_cast<float>(arm.half_in + (arm.half_out - arm.half_in) * t1), arm.silt_km[k], arm.silt_km[k + 1], to_m + (bed_at(apex_km) - to_m) * (1.0 - t0),
+                            to_m + (bed_at(apex_km) - to_m) * (1.0 - t1), false);
+                        km += span;
+                    }
+                }
+                for (const auto &loop : oxbows) {
+                    // Still water at the height of the river beside it.
+                    const Vector3 beside = round(loop[loop.size() / 2]);
+                    size_t near = 0;
+                    for (size_t k = 1; k < ro.course_dirs.size(); ++k)
+                        if (ro.course_dirs[k].distance_squared_to(beside) < ro.course_dirs[near].distance_squared_to(beside)) near = k;
+                    const double bed = bed_at(at[near]) + 0.4;
+                    const double count = static_cast<double>(loop.size() - 1);
+                    for (size_t k = 0; k + 1 < loop.size(); ++k) {
+                        const Vector3 p = round(loop[k]), q = round(loop[k + 1]);
+                        auto broad = [&](double t) { return static_cast<float>(half_km * (0.18 + 0.46 * std::sin(core::kPi * t))); };
+                        add(p, q, at[near], p.angle_to(q) * pkm, broad(k / count), broad((k + 1) / count), 0.0, 0.0, bed, bed, false);
                     }
                 }
             }
@@ -1090,6 +1347,7 @@ Dictionary SimCore::build_river_geometry(int64_t serial, double planet_km, const
     sphere->seg_half.reserve(total_segs);
     sphere->seg_style.reserve(total_segs);
     sphere->seg_reach.reserve(total_segs);
+    sphere->fall_km.reserve(reaches.size());
 
     for (int i = 0; i < rcount; ++i) {
         const ReachOut &ro = per_reach[static_cast<size_t>(i)];
@@ -1100,24 +1358,26 @@ Dictionary SimCore::build_river_geometry(int64_t serial, double planet_km, const
         sphere->seg_half.insert(sphere->seg_half.end(), ro.seg_half.begin(), ro.seg_half.end());
         sphere->seg_style.insert(sphere->seg_style.end(), ro.seg_style.begin(), ro.seg_style.end());
         sphere->seg_reach.insert(sphere->seg_reach.end(), ro.seg_a.size(), static_cast<int32_t>(i));
+        sphere->fall_km.push_back(ro.fall_km);
     }
 
     auto next_mask = std::make_shared<RiverMaskMirror>();
     next_mask->rebuild_global_vecs(serial, sphere->planet_km, sphere->seg_a, sphere->seg_b, sphere->seg_half,
                                    sphere->seg_reach);
-    // Grade along the same arc length the shader uses for flow. Ease into
-    // shared nodes so a cell junction doesn't put adjacent lots on a ramp.
-    for (size_t i = 0; i < next_mask->segments.size(); ++i) {
-        auto &seg = next_mask->segments[i];
-        const auto &reach = reaches[seg.reach];
-        const Vector3 style = sphere->seg_style[i];
-        auto level = [&](double t) {
-            const double a = cell_height[reach.cell], b = cell_height[reach.to];
-            const double f = t * t * (3 - 2 * t);
-            return static_cast<float>(sea + a + (b - a) * f);
-        };
-        seg.start_m = level(style.y);
-        seg.end_m = level(style.y + style.z);
+    {
+        for (const ReachOut &ro : per_reach)
+            for (const RiverMaskMirror::Plume &plume : ro.plumes) next_mask->add_plume(plume);
+        size_t at = 0;
+        for (const ReachOut &ro : per_reach)
+            for (size_t k = 0; k < ro.seg_bed.size(); ++k, ++at) {
+                auto &seg = next_mask->segments[at];
+                seg.start_m = static_cast<float>(sea + ro.seg_bed[k].x);
+                seg.end_m = static_cast<float>(sea + ro.seg_bed[k].y);
+                const RiverMaskMirror::Water &water = ro.seg_water[k];
+                if (water.silt_km.x <= 0.0f && water.silt_km.y <= 0.0f && water.fall_m <= 0.0f) continue;
+                seg.water = static_cast<int32_t>(next_mask->waters.size());
+                next_mask->waters.push_back(water);
+            }
     }
     {
         std::lock_guard<std::mutex> lock(spatial_mu_);
@@ -1128,6 +1388,137 @@ Dictionary SimCore::build_river_geometry(int64_t serial, double planet_km, const
     out["gpu"] = prepare_river_gpu_window_from(*sphere, cam_target, sphere->planet_km, window_km);
     out["reach_count"] = rcount;
     out["has_segments"] = !sphere->seg_a.empty();
+    return out;
+}
+
+// How the drawn rivers stand on the drawn land, for tools (game/scripts/water_survey.gd): each river's mouth
+// with the greatest step in its bed there, the reaches that climb, and where the falls, deltas and sea
+// cliffs are.
+Dictionary SimCore::survey_rivers() const {
+    Dictionary out;
+    std::shared_ptr<const CachedRiverSphere> sphere;
+    std::shared_ptr<const RiverMaskMirror> mask;
+    {
+        std::lock_guard<std::mutex> lock(spatial_mu_);
+        sphere = river_sphere_;
+        mask = river_mask_;
+    }
+    const std::shared_ptr<const core::Snapshot> snap = current_snapshot();
+    const core::Snapshot &s = *snap;
+    if (!sphere || !mask || !s.grid || sphere->course_starts.size() < 2) return out;
+    const core::DrawnLand land = drawn_land(s, mask.get());
+    const double sea = s.params.ocean_level_m, R = s.params.radius_km;
+    const size_t reaches = sphere->course_starts.size() - 1;
+    std::vector<uint8_t> mouth;
+    for (const auto &r : s.rivers) {
+        if (r.cell < 0 || r.cell >= s.grid->cell_count() || r.to < 0 || r.to >= s.grid->cell_count()) continue;
+        mouth.push_back(s.elevation[static_cast<size_t>(r.to)] <= sea);
+    }
+    struct Found {
+        double step_m = 0.0, climb_m = 0.0, half_km = 0.0;
+        int arms = 0;
+        Vector3 fall;
+        double fall_m = 0.0;
+    };
+    std::vector<Found> found(reaches);
+    for (size_t k = 0; k < mask->segments.size(); ++k) {
+        const auto &seg = mask->segments[k];
+        Found &f = found[static_cast<size_t>(seg.reach)];
+        f.climb_m = std::max(f.climb_m, static_cast<double>(seg.end_m - seg.start_m));
+        f.half_km = f.half_km > 0.0 ? std::min<double>(f.half_km, seg.half_km.x) : seg.half_km.x;
+        if (seg.water < 0) continue;
+        const auto &w = mask->waters[static_cast<size_t>(seg.water)];
+        if (w.silt_km.x > 0.0f && k > 0 && mask->segments[k - 1].b != seg.a) ++f.arms;
+        if (w.fall_m > 0.0f && w.fall_km.x <= 0.0f && w.fall_km.y >= 0.0f) {
+            f.fall = seg.a;
+            f.fall_m = w.fall_m;
+        }
+    }
+    core::parallel_for(
+        static_cast<int>(reaches), core::parallel_threads(),
+        [&](int begin, int end) {
+            for (int i = begin; i < end; ++i) {
+                if (!mouth[static_cast<size_t>(i)]) continue;
+                const auto from = sphere->course_dirs_flat.begin() + sphere->course_starts[static_cast<size_t>(i)];
+                const auto to = sphere->course_dirs_flat.begin() + sphere->course_starts[static_cast<size_t>(i) + 1];
+                double last_h = 1e9;
+                for (auto p = to - std::min<ptrdiff_t>(to - from, 6); p + 1 < to; ++p) {
+                    const int n = std::max(1, static_cast<int>((p + 1)->angle_to(*p) * R / 0.015));
+                    for (int k = 0; k <= n; ++k) {
+                        const double h = std::max(0.0, land.standing_m(to_core(p->lerp(*(p + 1), static_cast<float>(k) / n))));
+                        if (last_h < 1e8) found[static_cast<size_t>(i)].step_m = std::max(found[static_cast<size_t>(i)].step_m, std::abs(h - last_h));
+                        last_h = h;
+                    }
+                }
+            }
+        },
+        32);
+    PackedVector3Array mouths, falls, deltas, cliffs;
+    PackedVector3Array mouths_from, falls_from, deltas_from, cliffs_from;  // a place inland of each
+    PackedFloat32Array steps, widths, climbs, fall_m, cliff_m;
+    PackedInt32Array arms;
+    for (size_t i = 0; i < reaches; ++i) {
+        const Found &f = found[i];
+        const Vector3 end = sphere->course_dirs_flat[static_cast<size_t>(sphere->course_starts[i + 1] - 1)];
+        climbs.push_back(static_cast<float>(f.climb_m));
+        if (mouth[i]) {
+            mouths.push_back(end);
+            mouths_from.push_back(sphere->from_dirs[i]);
+            steps.push_back(static_cast<float>(f.step_m));
+            widths.push_back(static_cast<float>(2000.0 * f.half_km));  // metres, at its narrowest
+        }
+        if (f.arms > 0) {
+            deltas.push_back(end);
+            deltas_from.push_back(sphere->from_dirs[i]);
+            arms.push_back(f.arms);
+        }
+        if (f.fall_m > 0.0) {
+            falls.push_back(f.fall);
+            falls_from.push_back(sphere->from_dirs[i]);
+            fall_m.push_back(static_cast<float>(f.fall_m));
+        }
+    }
+    const core::GradientNoise noise = core::terrain_noise(s.config.seed);
+    const double cell_km = core::cell_spacing_km(*s.grid, R);
+    for (int c = 0; c < s.grid->cell_count(); ++c) {
+        if (s.elevation[static_cast<size_t>(c)] - sea < 60.0) continue;
+        for (int e = s.grid->neighbor_begin(c); e < s.grid->neighbor_end(c); ++e) {
+            const int n = s.grid->neighbor(e);
+            if (s.elevation[static_cast<size_t>(n)] > sea) continue;
+            double dry = 0.0, wet = 1.0;
+            core::Vec3 at{};
+            core::CoastShore shore;
+            for (int k = 0; k < 10; ++k) {
+                const double mid = 0.5 * (dry + wet);
+                at = core::normalize(s.grid->center(c) * (1.0 - mid) + s.grid->center(n) * mid);
+                int ids[3];
+                double w[3];
+                core::shore_weights(*s.grid, noise, R, at, ids, w);
+                shore = core::coast_shore(s.elevation, sea, noise, R, cell_km, at, ids, w);
+                (shore.shore_km > 0.0 ? wet : dry) = mid;
+            }
+            const double high = core::cliff_height_m(shore, noise, R, at);
+            if (high < 14.0) continue;
+            cliffs.push_back(to_godot(at));
+            cliffs_from.push_back(to_godot(s.grid->center(c)));
+            cliff_m.push_back(static_cast<float>(high));
+        }
+    }
+    out["mouths"] = mouths;
+    out["mouths_from"] = mouths_from;
+    out["falls_from"] = falls_from;
+    out["deltas_from"] = deltas_from;
+    out["cliffs_from"] = cliffs_from;
+    out["steps_m"] = steps;
+    out["widths_m"] = widths;
+    out["climbs_m"] = climbs;
+    out["falls"] = falls;
+    out["falls_m"] = fall_m;
+    out["deltas"] = deltas;
+    out["arms"] = arms;
+    out["cliffs"] = cliffs;
+    out["cliffs_m"] = cliff_m;
+    out["segments"] = static_cast<int64_t>(sphere->seg_a.size());
     return out;
 }
 
@@ -1704,6 +2095,7 @@ Dictionary SimCore::prepare_trade_view(double now_years, double shown_closed_yea
     // Pick a saddle or channel for each shared span. Store a signed bend
     // in a canonical orientation so both directions use the same track.
     std::unordered_map<uint64_t, Vector3> bends;
+    const core::DrawnLand drawn = drawn_land(s, nullptr);  // which side of the drawn shore a place is on
     auto bend = [&](int a, int b, bool sea) {
         const uint64_t key = (uint64_t(sea) << 63) | (uint64_t(std::min(a, b)) << 32) | uint32_t(std::max(a, b));
         if (auto it = bends.find(key); it != bends.end()) return it->second;
@@ -1719,7 +2111,7 @@ Dictionary SimCore::prepare_trade_view(double now_years, double shown_closed_yea
             const double h = core::in_lake(s.lake_water.get(), *s.grid, to_core(d))
                 ? so.sea_level_m - 5.0 : core::globe_height_m(*s.grid, s.elevation, to_core(d));
             const double cost = (sea ? 0.05 * h : std::abs(h - level)) + std::abs(u - bias) * 45
-                              + ((h <= so.sea_level_m) != sea ? 10000 : 0);
+                              + (drawn.wet(to_core(d)) != sea ? 10000 : 0);
             if (cost < best) {
                 best = cost;
                 offset = side * u;
@@ -1768,8 +2160,7 @@ Dictionary SimCore::prepare_trade_view(double now_years, double shown_closed_yea
             Vector3 d = point(i);
             if (i > 0 && i < last && p.wet[i] && p.wet[i-1] && p.wet[i+1]) {
                 const auto q = (d * 0.50f + (point(i-1) + point(i+1)) * 0.25f).normalized();
-                if (core::in_lake(s.lake_water.get(), *s.grid, to_core(q)) ||
-                    core::globe_height_m(*s.grid, s.elevation, to_core(q)) < so.sea_level_m) d = q;
+                if (drawn.wet(to_core(q))) d = q;
             }
             return d;
         };

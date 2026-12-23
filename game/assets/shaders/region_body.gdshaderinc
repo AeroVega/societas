@@ -8,6 +8,7 @@ uniform bool aerial_detail = false;
 #include "res://assets/shaders/river_water.gdshaderinc"
 #include "res://assets/shaders/surface_detail.gdshaderinc"
 #include "res://assets/shaders/lake_paint.gdshaderinc"
+#include "res://assets/shaders/shore_paint.gdshaderinc"
 
 uniform float tree_density[16];
 uniform float mesh_exaggeration;
@@ -186,6 +187,9 @@ void vertex() {
 	if (exaggeration != mesh_exaggeration) {
 		VERTEX = sphere_dir * (1.0 + exaggeration * max(h, ocean_level) / radius_m) - tile_anchor;
 	}
+	// Water casts no shadow: in the sun's own view (which has no perspective) it lies well under its surface,
+	// or the flat sea would be striped with its own shade.
+	if (PROJECTION_MATRIX[3][3] > 0.5 && (h <= ocean_level || CUSTOM1.w > 0.0)) VERTEX -= sphere_dir * (60.0 / radius_m);
 	VERTEX += MODEL_MATRIX[3].xyz;
 	MODELVIEW_MATRIX = VIEW_MATRIX;
 	v_elev = raw_h;
@@ -339,6 +343,15 @@ void fragment() {
 		rough = surf.roughness;
 		spec = surf.specular;
 		ao = surf.ao;
+		if (land < 1.0) {
+			vec2 sea_lp;
+			vec3 sea_e, sea_n;
+			cube_local_km(up, tile_face, sea_lp, sea_e, sea_n);
+			// (in the sea the lake's number is a river's silt: DrawnLand)
+			paint_sea(up, view_ws, ground_m, gm_dx, gm_dy, sea_e, sea_n, max(-above, 0.0), clamp((-v_lake_edge / 14.0 - 1.0) / 0.3, 0.0, 1.0),
+				ice, v_annual_t, clamp(gm.k2.z + gm.k2.x, 0.0, 1.0), clamp(gm.volcanic + gm.k1.w, 0.0, 1.0),
+				vec2(v_wind_u, v_wind_v), v_air, 1.0 - smoothstep(120.0, 700.0, cam_d_km), col, final_nw, rough, spec);
+		}
 		float paint_on = painted * land;
 		vec2 pending_bump = vec2(0.0);
 		if (paint_on > 0.0) {
@@ -515,6 +528,31 @@ void fragment() {
 				water *= mix(1.0, 0.43 + 0.57 * penumbra, smoothstep(0.07, 0.25, dot(up, sun_dir)));
 			}
 #endif
+			// In the cold it freezes over: snow on grey ice, swept bare in places.
+			float frozen = smoothstep(0.35, 0.80, ice);
+			if (frozen > 0.0) {
+				float swept = texture(terrain_noise_tex, ground_m / 310.0).g * 0.6 + texture(terrain_noise_tex, ground_m / 43.0).r * 0.4;
+				vec3 sheet = mix(vec3(0.120, 0.190, 0.240), vec3(0.330, 0.400, 0.460), smoothstep(0.30, 0.62, swept));
+				water = mix(water, sheet, 0.92 * frozen);
+				exposed = max(exposed, frozen);
+			}
+			// Where the bed drops away the river falls: white ropes of water, drawn long by their speed, that
+			// break into spray below. Frozen, they hang still.
+			float falling = smoothstep(0.40, 0.68, grade) * (1.0 - smoothstep(9.0, 26.0, cam_d_km));
+			if (falling > 0.002) {
+				float down_m = v_elev * mesh_exaggeration + (frozen > 0.5 ? 0.0 : 34.0 * river_flow_time);
+				// (the ground axis that runs most nearly along the lip)
+				vec3 step_x = dFdx(up) * dFdy(ground_m.y) - dFdy(up) * dFdx(ground_m.y);
+				vec3 step_y = dFdy(up) * dFdx(ground_m.x) - dFdx(up) * dFdy(ground_m.x);
+				float across_m = abs(dot(normalize(step_x + 1e-12), macro_nw)) < abs(dot(normalize(step_y + 1e-12), macro_nw)) ? ground_m.x : ground_m.y;
+				float ropes = texture(terrain_noise_tex, vec2(across_m / 61.0, down_m / 760.0)).r * 0.45
+					+ texture(terrain_noise_tex, vec2(across_m / 23.0 + 0.3, down_m / 330.0)).b * 0.35
+					+ texture(terrain_noise_tex, vec2(across_m / 8.0 + 0.7, down_m / 140.0)).g * 0.20;
+				vec3 veil = mix(vec3(0.130, 0.205, 0.220), vec3(0.690, 0.735, 0.735), smoothstep(0.36, 0.58, ropes));
+				veil = mix(veil, vec3(0.330, 0.480, 0.560) + 0.35 * vec3(ropes), 0.7 * frozen);
+				water = mix(water, veil, 0.95 * falling);
+				exposed = max(exposed, falling);   // foam, not a mirror
+			}
 			col = mix(col, water, river.coverage * (1.0 - chart));
 			float wet = river.coverage * river.wet * (1.0 - exposed);
 			pending_bump *= (1.0 - wet);

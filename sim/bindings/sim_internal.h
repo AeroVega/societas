@@ -25,6 +25,7 @@
 #include <godot_cpp/variant/vector2i.hpp>
 #include <godot_cpp/variant/vector3.hpp>
 
+#include "societas/sim/region.h"
 #include "societas/sim/sim_runner.h"
 
 namespace societas_bindings {
@@ -206,6 +207,19 @@ struct RiverMaskMirror {
         godot::Vector2 half_km;  // radius at each endpoint
         int32_t reach = -1;
         float start_m = 0, end_m = 0;
+        int32_t water = -1;  // into `waters`
+    };
+    // What some segments also do to the land round them, a value at each end (ChannelSample).
+    struct Water {
+        godot::Vector2 silt_km;
+        float fall_m = 0;
+        godot::Vector2 fall_km;
+    };
+
+    // The silt a river's mouth sends out into the sea.
+    struct Plume {
+        godot::Vector3 at, out, side;  // the mouth, the way it runs, and the side the turning world bends it to
+        float wide_km = 0, long_km = 0, strength = 0;
     };
 
     int64_t serial = 0;
@@ -213,7 +227,10 @@ struct RiverMaskMirror {
     double step_world = 24.0 / 6371.0;
     godot::Vector3 up{0, 1, 0}, north{0, 0, -1}, east{1, 0, 0};
     std::vector<Segment> segments;
+    std::vector<Water> waters;
     std::unordered_map<uint64_t, std::vector<int32_t>> buckets;
+    std::vector<Plume> plumes;
+    std::unordered_map<uint64_t, std::vector<int32_t>> plume_buckets;
 
     static inline uint64_t pack_cell(int32_t x, int32_t y, int32_t z) {
         return (static_cast<uint64_t>(x & 0x1FFFFF)) |
@@ -222,6 +239,8 @@ struct RiverMaskMirror {
     }
 
     bool is_empty() const { return segments.empty(); }
+    void add_plume(const Plume &plume);
+    double plume_at(const godot::Vector3 &dir) const;
 
     void rebuild_global_vecs(int64_t new_serial, double new_planet_km, const std::vector<godot::Vector3> &seg_a,
                              const std::vector<godot::Vector3> &seg_b, const std::vector<godot::Vector2> &seg_half,
@@ -237,6 +256,9 @@ struct RiverMaskMirror {
         double bed_m = 0;
         float half_km = 0.0f;
         int32_t reach = -1;
+        int32_t water = -1;
+        float t = 0.0f;  // along the segment
+        float silt_km = 0, built_km = static_cast<float>(-kFar);  // ChannelSample
     };
 
     NearestDirHit nearest_dir(const godot::Vector3 &dir) const;
@@ -245,6 +267,11 @@ struct RiverMaskMirror {
     godot::Vector3 pushed_dir(const godot::Vector3 &dir, float margin_km) const;
     std::vector<godot::Vector3> banks_dir(const godot::Vector3 &dir, float margin_km) const;
 };
+
+// The rivers as the drawn land asks about them (core::DrawnLand).
+societas::ChannelQuery channel_query(std::shared_ptr<const RiverMaskMirror> mask);
+// The land as it is drawn close up. `rivers` must outlive it.
+societas::DrawnLand drawn_land(const societas::Snapshot &s, const RiverMaskMirror *rivers);
 
 struct ClearanceMirror {
     struct Entry {
@@ -320,6 +347,7 @@ struct CachedRiverSphere {
     std::vector<godot::Vector2> seg_half;
     std::vector<godot::Vector3> seg_style;
     std::vector<int32_t> seg_reach;
+    std::vector<float> fall_km;  // per reach: where along it its waterfall is, below 0 for none
 };
 
 struct RiverCoursesCache {

@@ -1,13 +1,14 @@
 # Runs the settlement capture driver (game/scripts/settlement_shots.gd) on a saved world.
-#   tools/settlement-shots.ps1 -Save <path.societas> [-Out build/settlements] [-Stage shots|survey|flight]
+#   tools/settlement-shots.ps1 -Save <path.societas> [-Out build/settlements] [-Stage shots|survey|water|flight]
 #                              [-Views tools/settlement-views.json] [-Group <id>] [-Only <prefix>] [-Film]
 #                              [-Game <other checkout>/game] [-TimeoutMinutes 15] [-Advance <years> [-Keep <path>]]
 # -Groups 325,991 also writes the plans of those places with the survey. -Game points at another checkout, for matched pictures of two builds. The survey's sites.json goes to
 # tools/settlement-spread.py. -Advance runs the world on before the capture, and -Keep saves that later world.
+# -Graphics 0, 1 or 2 takes the pictures on Low, Medium or High, for this run only.
 param(
     [Parameter(Mandatory = $true)][string]$Save,
     [string]$Out = "build/settlements",
-    [ValidateSet("shots", "survey", "flight")][string]$Stage = "shots",
+    [ValidateSet("shots", "survey", "water", "flight")][string]$Stage = "shots",
     [string]$Views = "tools/settlement-views.json",
     [int]$Group = -1,
     [string]$Groups = "",
@@ -16,6 +17,7 @@ param(
     [switch]$Film,
     [double]$Advance = 0,
     [string]$Keep = "",
+    [ValidateSet("", "0", "1", "2")][string]$Graphics = "",
     [int]$TimeoutMinutes = 15)
 $ErrorActionPreference = "Stop"
 . "$PSScriptRoot\common.ps1"
@@ -30,6 +32,7 @@ $arguments = @("--path", "`"$Game`"", "--resolution", "1920x1080", "--", "`"--se
 if ($Group -ge 0) { $arguments += "--group=$Group" }
 if ($Groups) { $arguments += "--groups=$Groups" }
 if ($Only) { $arguments += "--only=$Only" }
+if ($Graphics) { $arguments += "--graphics=$Graphics" }
 if ($Film) { $arguments += "--film" }
 if ($Advance -gt 0) { $arguments += "--advance=$Advance" }
 if ($Keep) { $arguments += "`"--keep=$([System.IO.Path]::GetFullPath([System.IO.Path]::Combine($root, $Keep)))`"" }

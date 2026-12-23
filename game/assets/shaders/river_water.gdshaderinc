@@ -308,6 +308,13 @@ RiverSurface river_surface(vec2 km, float aa, float above_sea, float land, float
 	water *= mix(0.89, 1.14, smoothstep(0.29, 0.74, shoal));
 	water += vec3(0.02, 0.063, 0.06) * smoothstep(0.38, 0.65, n) * interior;
 	foam = max(foam, thread * (kind == 4.0 ? 0.06 : 0.54) * fine_detail);
+	// It races to the lip of a waterfall, and the pool at its foot boils and carries the foam away.
+	if (win_style.w >= 0.0) {
+		float past = stream - win_style.w;
+		float boil = past < 0.0 ? 0.55 * smoothstep(-0.10, 0.0, past) : exp(-past / 0.16);
+		foam = max(foam, 1.6 * boil * smoothstep(0.52 - 0.34 * boil, 0.72 - 0.20 * boil, n));
+		fast = max(fast, boil);
+	}
 	float edge = smoothstep(0.74, 0.97, bank) * smoothstep(0.34, 0.73, shoal);
 	foam = max(foam * interior, edge * 0.78);
 	river.reflection = smoothstep(0.40, 0.98, bank + 0.21 * (n - 0.5) + 0.08 * wave_ripple);

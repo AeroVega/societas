@@ -5,6 +5,7 @@
 #include <vector>
 
 #include "societas/grid/hex_grid.h"
+#include "societas/sim/coast.h"
 #include "societas/sim/lake_water.h"
 #include "societas/util/vec3.h"
 
@@ -123,14 +124,59 @@ struct TerrainTile {
     uint64_t fingerprint() const;
 };
 
-// A read-only query into the view's meander segments. No channel data is
+// A read-only query into the view's river segments. No channel data is
 // persisted, and simulation callers never opt into the presentation profile.
 struct ChannelSample {
-    double bank_km = 1e9;
+    double bank_km = 1e9;     // from the nearest bank, below 0 in the channel
     double half_km = 0;
-    double bed_m = 0;
+    double bed_m = 0;         // the bed's height; above a waterfall near by, as if it were not there yet
+    double silt_km = 0;       // where the river has built land into the water: how wide beside its bank,
+    double built_km = -1e9;   // and how far inside the edge of that land this is
+    double plume = 0;         // how much of a river's silt hangs in the water here, 0 to 1
+    double fall_m = 0;        // a waterfall near by: its drop, and how far below its lip this is (km)
+    double fall_km = 0;
 };
 using ChannelQuery = std::function<ChannelSample(const Vec3 &)>;
+
+// The land as it is drawn close up, and the only place that says so: the terrain tiles, the sites of
+// towns and the plots in them all ask here, so what is built stands on the ground that is seen.
+class DrawnLand {
+public:
+    DrawnLand(const HexGrid &grid, const std::vector<float> &elevation, uint64_t seed, double radius_km,
+              double sea_m, const ChannelQuery &channel = {}, const LakeWater *water = nullptr);
+
+    struct Ground {
+        double height_m = 0.0;   // sea floor and lake beds included; below the sea's level only in the sea
+        double surface_m = 0.0;  // what is seen: the water where it stands
+        float edge = 0.0f;       // lake_edge_value; in the sea off a river's mouth, the share of its silt
+        double shore_km = -coasts::kFarKm;  // from the sea's waterline, above 0 in the sea
+    };
+    // `cells` and `weights` are cell_weights(dir).
+    Ground at(const Vec3 &dir, const int cells[3], const double weights[3]) const;
+    // Metres above the sea where something could stand; below 0 in the sea and in a lake.
+    double standing_m(const Vec3 &dir) const;
+    // Whether the sea or a lake lies here, without working out the land's relief.
+    bool wet(const Vec3 &dir) const;
+
+private:
+    // The shores in reach, with the land a river has built out into the water. `marsh` is its share.
+    struct Shores {
+        CoastShore coast;
+        LakeShore lake;
+        double marsh = 0.0;
+        bool sea_near = false, land_near = false, lake_near = false;
+        double rise_m = 0.0;  // how much the land's height changes from cell to cell
+    };
+    Shores shores(const Vec3 &dir, const int cells[3], const double weights[3], const ChannelSample &water) const;
+    double relief(const Vec3 &p, double base, double relief, const ChannelSample &water) const;
+
+    const HexGrid &grid_;
+    const std::vector<float> &elevation_;
+    const GradientNoise noise_;
+    const double radius_km_, sea_m_, cell_km_;
+    const ChannelQuery channel_;
+    const LakeWater *water_;
+};
 
 TerrainTile build_terrain_tile(const HexGrid &grid, const std::vector<float> &elevation,
                                const std::vector<uint8_t> &known_mask, uint64_t seed,
@@ -139,16 +185,11 @@ TerrainTile build_terrain_tile(const HexGrid &grid, const std::vector<float> &el
                                const LakeWater *water = nullptr);
 
 // One number a vertex carries for the shaders: km from the lake's waterline (within
-// +-kDryShoreKm), or below -kDryShoreKm the share of dry salt pan.
+// +-kDryShoreKm), or below -kDryShoreKm the share of dry salt pan. In the sea it is
+// a river's silt instead.
 constexpr double kDryShoreKm = 14.0;
+constexpr double kMostSilt = 0.3;  // in the sea, a river's silt takes the number this far below -kDryShoreKm
 float lake_edge_value(const LakeShore &shore);
-
-// Raw elevation on the finest unstitched mesh without requiring a resident tile (odd side >= 3).
-// In a lake it is under `sea_m`, as in the sea: nothing can stand there.
-double terrain_elevation_m(const HexGrid &grid, const std::vector<float> &elevation,
-                           const std::vector<uint8_t> &mask, uint64_t seed, double radius_km,
-                           double sea_m, double exaggeration, const Vec3 &dir, int side,
-                           const LakeWater *water = nullptr);
 
 // Exact two-triangle height lookup matching the rendered tile mesh at cube-face coordinates (u, v).
 // With float32_vertices (and a nonzero scale), the triangle's corners are first rounded as

@@ -1861,37 +1861,13 @@ func _check_river_widths() -> void:
 	var great := SocietyView.river_width_km(490.0)
 	_check(stream > 0.02 and stream < 0.045 and great > 0.4 and great < 0.7 and stream < middling and middling < great,
 		"river width follows flow: a stream is tens of metres across, the biggest rivers hundreds")
-	# A stream wanders a little, in smooth steps, not in a wide belt of straight chords.
-	var a := Vector2.ZERO
-	var b := Vector2(60.0, 0.0)
-	var narrow := RiverMask.meander(a, b, Vector2.RIGHT, Vector2.RIGHT, stream * 0.5, 0.0, 0.0)
-	var belt := 0.0
-	var sharpest := 0.0
-	for i in narrow.size():
-		belt = maxf(belt, absf(narrow[i].y))
-		if i >= 2:
-			sharpest = maxf(sharpest, absf((narrow[i] - narrow[i - 1]).angle_to(narrow[i - 1] - narrow[i - 2])))
-	_check(narrow[0] == a and narrow[-1] == b and belt < 1.0 and belt > 0.1 and sharpest < deg_to_rad(14.0),
-		"a stream's meanders stay within a narrow belt and bend smoothly")
 
 
 func _check_river_meanders() -> void:
-	var a := Vector2.ZERO
-	var b := Vector2(53.0, 0.0)
-	var flat := RiverMask.meander(a, b, Vector2.RIGHT, Vector2.RIGHT, 0.75, 0.0, 0.0)
-	var steep := RiverMask.meander(a, b, Vector2.RIGHT, Vector2.RIGHT, 0.75, 0.0, 20.0)
-	var left := 0.0
-	var right := 0.0
-	var steep_bend := 0.0
-	for point in flat:
-		left = minf(left, point.y)
-		right = maxf(right, point.y)
-	for point in steep:
-		steep_bend = maxf(steep_bend, absf(point.y))
-	_check(flat[0] == a and flat[-1] == b and left < -1.0 and right > 1.0,
-		"a lowland river bends both ways and still connects its original nodes")
-	_check(steep_bend < maxf(-left, right), "steep channels meander less than lowland channels")
-
+	# (the courses themselves are tested natively: sim/tests/sim/coast_test.cpp)
+	var flat := PackedVector2Array()
+	for i in 40:
+		flat.append(Vector2(i * 1.3, 2.5 * sin(i * 0.45)))
 	var mask := RiverMask.new()
 	mask.setup(Vector3.UP, 6371.0, 1)
 	var dirs := PackedVector3Array()

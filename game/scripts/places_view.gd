@@ -2150,7 +2150,8 @@ func _harbours(items: Array, stretches: Array, biomes: PackedByteArray, unit: fl
 	# Try parallel approaches around a river mouth. A quay needs dry
 	# ground on the landward side and enough room to clear the channel.
 	const COAST_PROBES := 48
-	const COAST_OFFSETS_KM := [0.0, -0.18, 0.18, -0.5, 0.5, -1.0, 1.0]
+	const COAST_OFFSETS_KM := [0.0, -0.18, 0.18, -0.5, 0.5, -1.0, 1.0, -1.8, 1.8, -3.0, 3.0]
+	const STEEP_M := 26.0  # drawn metres the ground may climb in the first 90 m from a harbour's water
 	var known: Array = _ctx.known
 	for key in landings:
 		var e: Dictionary = landings[key]
@@ -2159,6 +2160,7 @@ func _harbours(items: Array, stretches: Array, biomes: PackedByteArray, unit: fl
 		var sea: Vector3 = e.sea
 		var across := start.cross(sea).normalized()
 		var shore := Vector3.ZERO
+		var climb := INF     # of the lowest shore found: a harbour lies on a beach, not under a cliff
 		for km: float in COAST_OFFSETS_KM:
 			var offset := across * (km / _planet_km)
 			var dirs := PackedVector3Array()
@@ -2178,9 +2180,14 @@ func _harbours(items: Array, stretches: Array, biomes: PackedByteArray, unit: fl
 						offshore = mid
 				var approach := bank.slerp(dirs[0], minf(1.0, 0.04 / maxf(bank.angle_to(dirs[0]) * _planet_km, 0.04)))
 				if float(_ctx.sim.river_clearance(bank)) >= 0.025 and float(_ctx.sim.river_clearance(approach)) >= 0.025:
-					shore = bank
+					var behind := bank.slerp(dirs[0], minf(1.0, 0.09 / maxf(bank.angle_to(dirs[0]) * _planet_km, 0.09)))
+					var rise: PackedVector3Array = _ctx.sim.surface_points(known[0], known[1], PackedVector3Array([bank, behind]), _ctx.exag, true)
+					var up_m := (rise[1].length() - rise[0].length()) * _planet_km * 1000.0 if rise.size() == 2 else 0.0
+					if up_m < climb:
+						climb = up_m
+						shore = bank
 				break
-			if shore != Vector3.ZERO:
+			if climb < STEEP_M:
 				break
 		if shore == Vector3.ZERO:
 			continue
