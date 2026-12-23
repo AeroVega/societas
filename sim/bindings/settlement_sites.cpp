@@ -406,8 +406,50 @@ Vector3 default_village_dir(const core::HexGrid &grid, const core::Group &g, int
     return at.normalized();
 }
 
+namespace {
+
+// After a flood that is told of, a place builds again on the first good ground above the water, on the side
+// the land rises (Group::uphill): a terrace a walk from the old village, whose fields it still works.
+Vector3 above_the_flood(const Survey &land, const Vector3 &old_site, int uphill) {
+    constexpr double kNearKm = 0.7, kFarKm = 4.0, kRiseM = 8.0;
+    double level = land.height(old_site);
+    if (land.water)
+        if (const auto r = land.water->nearest_dir(old_site); r.dist < RiverMaskMirror::kReachKm) level = land.height(r.middle);
+    const Vector3 rising = to_godot(land.grid.center(uphill)) - old_site;
+    const double bearing = std::atan2(rising.dot(land.north), rising.dot(land.east));
+    double best = -1e30;
+    Vector3 site = old_site;
+    for (double km = kNearKm; km <= kFarKm; km *= 1.3) {
+        for (int i = 0; i < 16; ++i) {
+            const double turn = i * 0.39269908169872414;
+            const Vector3 d = land.at(old_site, km * std::cos(bearing + turn), km * std::sin(bearing + turn));
+            if (land.inside_km(d) < kEdgeKm || (land.water && land.water->clearance_dir(d) < 0.25)) continue;
+            const double score = 4.0 * std::clamp((land.height(d) - level) / kRiseM, 0.0, 1.0) - km + 0.4 * std::cos(turn);
+            if (score <= best) continue;
+            bool fits = false;
+            const double cost = land.yard_cost(d, fits);
+            if (!fits || score - cost <= best) continue;
+            best = score - cost;
+            site = d;
+        }
+    }
+    return site;
+}
+
+}  // namespace
+
+Vector3 site_of(const core::Snapshot &s, const core::Mark &m, const RiverMaskMirror *water) {
+    core::Group g;
+    g.cell = m.cell;
+    g.site_rule = m.site_rule;
+    g.toward = m.market;
+    g.uphill = m.uphill;
+    g.above_flood_years = m.uphill >= 0 ? m.years : -1.0;
+    return choose_site(s, g, water);
+}
+
 Vector3 choose_site(const core::Snapshot &s, const core::Group &g, const RiverMaskMirror *water) {
-    if (g.site_rule == 0 || g.above_flood()) return founded_before_v52(s, g, water);
+    if (g.site_rule == 0) return founded_before_v52(s, g, water);
     const Survey land(s, g.cell, water);
     std::vector<Spot> spots = land.spots();
     if (g.toward >= 0 && g.toward < land.grid.cell_count()) {
@@ -430,7 +472,8 @@ Vector3 choose_site(const core::Snapshot &s, const core::Group &g, const RiverMa
             site = spots[i].dir;
         }
     }
-    return best > -1e29 ? site : founded_before_v52(s, g, water);
+    if (best <= -1e29) return founded_before_v52(s, g, water);
+    return g.above_flood() && g.uphill >= 0 && g.uphill < land.grid.cell_count() ? above_the_flood(land, site, g.uphill) : site;
 }
 
 std::vector<Vector3> outlying_sites(const core::Snapshot &s, int cell, const Vector3 &main_site, const RiverMaskMirror *water) {

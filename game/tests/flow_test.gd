@@ -604,7 +604,7 @@ func _age_of_life() -> void:
 	var scenery_items := []
 	var probe := PlacesView.new()
 	probe._ctx = {"sim": main.sim, "known": site_view._known(), "exag": site_view._exaggeration(), "rivers": site_view.river_mask}
-	probe._ruin(old_site, 0, scenery_items, PackedByteArray(), 1.0, [])
+	probe._ruin(old_site, 0, old_site["direction"], scenery_items, PackedByteArray(), 1.0, [])
 	probe.free()
 	_check(not scenery_items.is_empty() and not site_view.has_node("OldSiteGround") and
 		not site_view.has_node("OldSitePaths") and not site_view.has_node("OldSiteFootings"),

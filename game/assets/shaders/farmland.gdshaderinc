@@ -103,7 +103,7 @@ vec3 farmland(vec3 ground, vec3 up, float px, float altitude, float temp, float 
 	int flags = int(axis.w);
 	bool canal = (flags & 1) != 0;
 	bool plough = (flags & 2) != 0;
-	bool terrace = (flags & 4) != 0 && slope > 3.0;
+	bool terrace = (flags & 4) != 0 && slope > 14.0;   // m per km: flatter ground needs no walls
 	bool pasture = herds > 0.0;
 	float seed = float(id % 997) * 0.083;
 	vec2 tradition = vec2(0.0);
@@ -136,7 +136,7 @@ vec3 farmland(vec3 ground, vec3 up, float px, float altitude, float temp, float 
 	float run = (plough ? 1.05 : 0.45) + 0.24 * tradition.x + 0.18 * tradition.y;
 	vec2 flat_km = q;
 	if (terrace) {
-		q.y = (altitude - ocean_level) * 0.010 + q.y * 0.14;
+		q.y = (altitude - ocean_level) * 0.010 + q.y * 0.45;   // strips some 160 m wide where it barely slopes, 70 m on a hillside
 		width = 0.096;
 		run = 0.48;
 	} else {

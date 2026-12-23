@@ -790,6 +790,11 @@ void Society::save_towns(ByteWriter &w) const {
         w.put(g.toward);
         w.put(g.peak);
     }
+    for (const Mark &m : marks) {
+        w.put(m.site_rule);
+        w.put(m.market);
+        w.put(m.uphill);
+    }
     names.save(w);
 }
 
@@ -817,6 +822,11 @@ bool Society::load_towns(ByteReader &r, int cells, uint32_t version) {
             return false;
         }
     }
+    if (version >= 52)
+        for (Mark &m : marks)
+            if (!r.get(m.site_rule) || m.site_rule < 0 || m.site_rule > towns::kSiteRule || !r.get(m.market) || m.market < -1 ||
+                m.market >= cells || !r.get(m.uphill) || m.uphill < -1 || m.uphill >= cells)
+                return false;
     if (!names.load(r)) return false;
     for (const auto &[k, v] : names.lives) {
         if (k >= static_cast<int32_t>(lives.size())) return false;

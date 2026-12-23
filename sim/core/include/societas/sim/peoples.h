@@ -264,6 +264,11 @@ struct Mark {
     int32_t level = 0;              // SettlementLevel it had
     double later_years = -1.0;      // when a later village first stood on this cell or beside it (-1: none yet)
     int32_t later_people = -1;      // and whose
+    // Where in its district it stood, as Group::site_rule and Group::toward tell it for a living place
+    // (save version 52), and the side it had built uphill toward after a flood, or -1.
+    int32_t site_rule = 0;
+    int32_t market = -1;
+    int32_t uphill = -1;
     void save(ByteWriter &w) const;
     bool load(ByteReader &r, int cells);
 };

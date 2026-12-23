@@ -215,6 +215,9 @@ Mark ruin_mark(Ctx &x, const Group &g, RuinCause cause, bool burned, MarkKind ki
     m.group = g.id;
     m.cause = cause;
     m.burned = burned;
+    m.site_rule = g.site_rule;
+    m.market = g.toward;
+    m.uphill = g.above_flood() && cause != RuinCause::Flood ? g.uphill : -1;  // a flood's mark is the village below
     SocietyWorld &world = x.world;
     const LandYield &y = world.land(g.cell);
     m.reclaim = static_cast<float>(ruins::reclaim_of(y.rain_mm, y.temp_c));

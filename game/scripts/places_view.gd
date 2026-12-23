@@ -972,7 +972,7 @@ func _layout(state: Dictionary, focus: Vector3, moved: bool) -> void:
 		var gid: int = diff.dirty_caches[i]
 		_jobs.append(["cache%d" % gid, diff.dirty_cache_sigs[i], "cache", gid, target.distance_to(diff.dirty_cache_centres[i])])
 	for r in diff.dirty_ruins:
-		_jobs.append([r[0], r[1], "ruin", [so.marks[r[2]], r[3]], target.distance_to(r[4])])
+		_jobs.append([r[0], r[1], "ruin", [so.marks[r[2]], r[3], r[4]], target.distance_to(r[4])])
 	_jobs.append_array(near_jobs)
 	if moved or diff.harbours_dirty:
 		_jobs.append(["harbours", diff.harbours_sig, "harbours", null, 0.0])
@@ -1174,7 +1174,7 @@ func _build_batch() -> void:
 				items = split[0]
 				_place(split[1])
 			"ruin":
-				_ruin(j[3][0], j[3][1], items, biomes, unit, list)
+				_ruin(j[3][0], j[3][1], j[3][2], items, biomes, unit, list)
 				items = _on_land(items, slot)
 			"roads":
 				# The roads are laid in pieces across frames.
@@ -1998,8 +1998,8 @@ func _ruin_water(at: Vector3, f: Array) -> Array:
 	return [INF, 0.0]
 
 
-func _ruin(m: Dictionary, rank: int, items: Array, biomes: PackedByteArray, unit: float, list: Array) -> void:
-	if not _ctx.sim.knows_place(m.direction):
+func _ruin(m: Dictionary, rank: int, stood: Vector3, items: Array, biomes: PackedByteArray, unit: float, list: Array) -> void:
+	if not _ctx.sim.knows_place(stood):
 		return
 	var cell := int(m.get("cell", 0))
 	var level := clampi(int(m.get("level", 1)), 0, 3)
@@ -2008,7 +2008,7 @@ func _ruin(m: Dictionary, rank: int, items: Array, biomes: PackedByteArray, unit
 	var extent := ring * 1.24 + 0.9
 	var rot := _hash(cell, 3) * TAU
 	var known: Array = _ctx.known
-	var placement: Dictionary = _ctx.sim.ruin_placement(m.direction, cell, rank, extent, rot,
+	var placement: Dictionary = _ctx.sim.ruin_placement(stood, cell, rank, extent, rot,
 		m.get("toward_direction", Vector3.ZERO), _planet_km, PLACE_SCALE, (int(m.get("works", 0)) & WORK_ROAD) != 0,
 		RUIN_NEAR_UNITS, RUIN_ROAD_UNITS, known[0], known[1], _ctx.exag)
 	var at: Vector3 = placement.at

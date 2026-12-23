@@ -601,6 +601,8 @@ private:
     std::unordered_map<int32_t, godot::Vector3> village_site_overrides_;
     std::unordered_map<int32_t, uint64_t> site_keys_;
     std::unordered_map<int32_t, std::vector<godot::Vector3>> outlying_sites_;  // group id -> its district's other sites
+    std::unordered_map<uint64_t, godot::Vector3> mark_sites_;  // where the places that ended stood, by mark_site_key
+    int64_t sites_land_ = 0, sites_rivers_ = 0;                // the land the sites were last read from
     uint64_t village_site_revision_ = 0;
     mutable societas_bindings::PlacePlans place_plans_;
     godot::Dictionary land_sites_cache_;

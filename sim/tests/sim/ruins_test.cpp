@@ -8,6 +8,7 @@
 
 #include "doctest/doctest.h"
 #include "societas/sim/ruins.h"
+#include "societas/sim/settlements.h"
 #include "societas/sim/simulation.h"
 #include "made_up_land.h"
 
@@ -262,6 +263,8 @@ TEST_CASE("the same raid makes the same ruin, and it is saved and reopened as it
     REQUIRE(loaded.load(reader, a.l.grid->cell_count()));
     REQUIRE(loaded.marks.size() == a.s.marks.size());
     const Mark &x = a.s.marks[0], &y = loaded.marks[0];
+    CHECK(x.site_rule == towns::kSiteRule);  // it remembers where in its district the village stood
+    CHECK((x.site_rule == y.site_rule && x.market == y.market && x.uphill == y.uphill));
     CHECK(y.cause == x.cause);
     CHECK(y.burned == x.burned);
     CHECK(y.material == x.material);

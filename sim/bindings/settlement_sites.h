@@ -19,6 +19,9 @@ godot::Vector3 default_village_dir(const societas::HexGrid &grid, const societas
 // The main place's site, by the rule its founders followed (Group::site_rule).
 godot::Vector3 choose_site(const societas::Snapshot &s, const societas::Group &g, const RiverMaskMirror *water);
 
+// Where a place that has ended, or moved, stood: by the same rule, from what its mark remembers of it.
+godot::Vector3 site_of(const societas::Snapshot &s, const societas::Mark &m, const RiverMaskMirror *water);
+
 // The outlying places of a district, best ground first, none near `main_site`: as many as the land has
 // room for, up to outlying::kMost. The list doesn't depend on the people, so the first of them are there
 // first and the last to empty.
