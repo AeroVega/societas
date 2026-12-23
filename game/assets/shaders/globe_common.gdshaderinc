@@ -17,6 +17,7 @@ uniform sampler2D tile_cover : filter_nearest, repeat_disable;  // 384x64 R8: ac
 uniform float society_on = 0.0;  // 1 once the society's texture G is there
 uniform float culture_tex_on = 0.0;  // 1 once per-hex culture/population texture H is active
 uniform float known_on = 0.0;  // 1 once data_known is bound
+uniform float open_world = 0.0;  // 1 in Part 1: terrain streams everywhere, and no land is uncharted
 uniform float lake_on = 0.0;   // 1 once data_lake is bound
 uniform float tile_cover_on = 0.0;  // 1 once tile_cover is active
 uniform float air_tex_on = 1.0;  // 0 when data_e has zero ash/haze/steam (texture_e_key != 0)
@@ -437,7 +438,7 @@ float region_edge(vec3 up) {
 // In the close-up view: true where the globe gives way to a resident streamed terrain tile.
 bool in_region_cut(vec3 up) {
 	if (region_cut <= 0.0) return false;
-	if (known_on > 0.0) {
+	if (known_on > 0.0 || open_world > 0.0) {
 		return tile_cover_on > 0.0 && tile_covered_inset(up);
 	}
 	return region_angle > 0.0 && angle_to(up, region_dir) < region_edge(up) * 0.97;
@@ -447,6 +448,7 @@ bool in_region_cut(vec3 up) {
 // strongest far from known land and fading across the frontier as the people come to know it.
 // From afar a faint contour marks the edge of known land across every continent.
 vec3 region_haze(vec3 col, vec3 up, float known_val, float natural) {
+	if (open_world > 0.0) return col;
 	if (known_on > 0.0) {
 		if (region_dim <= 0.0 && region_ring <= 0.0) return col;
 		if (region_dim > 0.0 && known_val < 0.56) {

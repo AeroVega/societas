@@ -902,6 +902,7 @@ Dictionary SimCore::build_river_geometry(int64_t serial, double planet_km, const
             std::lock_guard<std::mutex> lock(spatial_mu_);
             river_sphere_ = sphere;
             river_mask_ = std::make_shared<RiverMaskMirror>();
+            note_river_change(*river_mask_);
         }
         out["gpu"] = prepare_river_gpu_window_from(*sphere, cam_target, planet_km, window_km);
         out["reach_count"] = 0;
@@ -970,7 +971,7 @@ Dictionary SimCore::build_river_geometry(int64_t serial, double planet_km, const
                 const int32_t cid = unique_cells[static_cast<size_t>(idx)];
                 const core::Vec3 v = core::normalize(s.grid->center(cid));
                 cell_height[static_cast<size_t>(cid)] =
-                    static_cast<float>(core::region_height_m(*s.grid, s.elevation, s.config.seed, R, v, 1.0) - sea);
+                    static_cast<float>(core::region_height_m(*s.grid, s.elevation, s.config.seed, R, v, 1.0, s.fine.get()) - sea);
             }
         },
         64);
@@ -1122,6 +1123,7 @@ Dictionary SimCore::build_river_geometry(int64_t serial, double planet_km, const
     {
         std::lock_guard<std::mutex> lock(spatial_mu_);
         river_sphere_ = sphere;
+        note_river_change(*next_mask);
         river_mask_ = std::move(next_mask);
     }
 
@@ -1717,7 +1719,7 @@ Dictionary SimCore::prepare_trade_view(double now_years, double shown_closed_yea
         for (float u : {-0.15f, -0.065f, 0.065f, 0.15f}) {
             const Vector3 d = (mid + side * u).normalized();
             const double h = core::in_lake(s.lake_water.get(), *s.grid, to_core(d))
-                ? so.sea_level_m - 5.0 : core::globe_height_m(*s.grid, s.elevation, to_core(d));
+                ? so.sea_level_m - 5.0 : core::globe_height_m(*s.grid, s.elevation, to_core(d), s.fine.get());
             const double cost = (sea ? 0.05 * h : std::abs(h - level)) + std::abs(u - bias) * 45
                               + ((h <= so.sea_level_m) != sea ? 10000 : 0);
             if (cost < best) {
@@ -1769,7 +1771,7 @@ Dictionary SimCore::prepare_trade_view(double now_years, double shown_closed_yea
             if (i > 0 && i < last && p.wet[i] && p.wet[i-1] && p.wet[i+1]) {
                 const auto q = (d * 0.50f + (point(i-1) + point(i+1)) * 0.25f).normalized();
                 if (core::in_lake(s.lake_water.get(), *s.grid, to_core(q)) ||
-                    core::globe_height_m(*s.grid, s.elevation, to_core(q)) < so.sea_level_m) d = q;
+                    core::globe_height_m(*s.grid, s.elevation, to_core(q), s.fine.get()) < so.sea_level_m) d = q;
             }
             return d;
         };
@@ -2664,7 +2666,7 @@ PackedInt32Array SimCore::step_trade_traffic(
                                 break;
                             }
                         } else {
-                            hv = std::max(core::globe_height_m(*s.grid, s.elevation, fd), sea_m);
+                            hv = std::max(core::globe_height_m(*s.grid, s.elevation, fd, s.fine.get()), sea_m);
                         }
                         if (1.0 + h_scale * hv > water_r + 0.0000002) {
                             below = false;

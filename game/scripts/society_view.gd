@@ -542,7 +542,12 @@ func replace() -> void:
 
 # Called with every snapshot.
 func sync(state: Dictionary) -> void:
-	if not state.get("locked", false) or (main.film and main.film.playing):
+	if not state.get("locked", false):
+		visible = false
+		_overlay.visible = false
+		_sync_planet_rivers()
+		return
+	if main.film and main.film.playing:
 		visible = false
 		_overlay.visible = false
 		return
@@ -614,6 +619,8 @@ func sync_farms() -> void:
 
 func _process(delta: float) -> void:
 	if not visible:
+		if not main.state.get("locked", false) and main.state.get("has_planet", false):
+			_frame_planet_rivers(delta)
 		return
 	var t0 := Time.get_ticks_usec()
 	_update_river_window()
@@ -878,13 +885,65 @@ func _finish_river_build(discard: bool) -> void:
 	_river_colour_key = ""
 	if main.region_view != null and main.region_view.low:
 		_update_river_window()
-		var so: Dictionary = main.state.get("society", {})
+		var so: Dictionary = main.state.get("society", {}) if main.state.get("locked", false) else main.state.get("shaping", {})
 		_river_reaches["populated"] = so.get("river_populated", PackedByteArray())
 		var colour_key := str(so.get("river_colour_key", ""))
 		if int(so.get("river_count", 0)) > 0 and colour_key != _river_colour_key:
 			_river_colour_key = colour_key
 			_river_state_texture = main.sim.sync_river_state_texture(_river_state_texture)
 			main.region_view.set_river_state(_river_state_texture)
+
+
+# Part 1: the rivers the planet's rain feeds (sim/planet_water.h), drawn by the
+# terrain as in Part 2. The simulation surveys them beside itself after each
+# change; the new courses are worked out on a worker and put in when ready.
+func _sync_planet_rivers() -> void:
+	_finish_river_build(false)
+	var water: Dictionary = main.state.get("shaping", {})
+	if not water.get("water_ready", false) or main.state.get("busy", false):
+		return
+	var base_sphere_key := "shaping|%d|%d" % [main.state.get("planet_serial", 0), main.state.get("grid_generation", 0)]
+	var courses_key := "%s|%d" % [base_sphere_key, water.river_geometry_key]
+	var sphere_key := "%s|%d" % [courses_key, water.river_passage_key]
+	river_passage_key = hash([sphere_key])
+	if sphere_key == _river_geometry_key or _river_build_task >= 0:
+		return
+	# A river's size drifts with the climate; its course changes with the land.
+	var now_ms := Time.get_ticks_msec()
+	if now_ms - _rivers_ms < (300 if not _river_geometry_key.begins_with(courses_key + "|") else 6000) and _rivers_ms > 0:
+		return
+	_river_next_serial = maxi(_river_next_serial, river_geometry_serial) + 1
+	var geo_serial := _river_next_serial
+	var pkm := _planet_km()
+	var cam_target: Vector3 = main.rig.target
+	var sim_ref: SimCore = main.sim
+	var result_box := [{}]
+	_river_build_serial = geo_serial
+	_river_build_box = result_box
+	_river_build_task = WorkerThreadPool.add_task(func():
+		var built: Dictionary = sim_ref.build_river_geometry(geo_serial, pkm, cam_target, GPU_RIVER_WINDOW_KM)
+		result_box[0] = {
+			"geo_serial": geo_serial,
+			"sphere_key": sphere_key,
+			"base_sphere_key": base_sphere_key,
+			"place_key": "",
+			"rivers": {},
+			"indices": {},
+			"built": built,
+			"courses": [],
+		}
+	, false, "planet river geometry")
+
+
+func _frame_planet_rivers(delta: float) -> void:
+	if _river_build_task >= 0:
+		_finish_river_build(false)
+		if _river_build_task < 0:
+			_sync_planet_rivers()  # the land may have changed again meanwhile
+	_update_river_window()
+	if main.region_view.low and not river_mask.is_empty() and not UiMotion.reduced():
+		_river_clock = fposmod(_river_clock + delta, TAU / (48.0 * 0.01))
+		main.region_view.set_river_flow_time(_river_clock)
 
 
 func _sync_rivers() -> void:

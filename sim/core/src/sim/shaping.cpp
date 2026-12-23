@@ -39,6 +39,14 @@ uint8_t faded(uint8_t v, double keep) { return static_cast<uint8_t>(std::floor(v
 
 }  // namespace
 
+std::shared_ptr<const Craft> Simulation::craft_view() const {
+    if (!craft_view_ || craft_view_serial_ != craft_serial_) {
+        craft_view_ = std::make_shared<Craft>(craft_);
+        craft_view_serial_ = craft_serial_;
+    }
+    return craft_view_;
+}
+
 // --- Orders, checked ------------------------------------------------------------
 
 bool Simulation::canonical_shaping(Command &c) const {
@@ -562,12 +570,15 @@ void Simulation::moon_scars(const Vec3 &where, const MoonImpact &m) {
 // --- Volcanoes ------------------------------------------------------------------
 
 std::string Simulation::volcanic_setting(const Vec3 &where, bool *fed) const {
+    return societas::volcanic_setting(tectonics_, *tect_field_, params_.radius_km, where, fed);
+}
+
+std::string volcanic_setting(const TectonicState &plates, const TectonicField &f, double radius_km, const Vec3 &where, bool *fed) {
     if (fed) *fed = false;
-    const TectonicField &f = *tect_field_;
     if (!f.ready() || !points_somewhere(where)) return "";
     const Vec3 at = normalize(where);
-    for (const Hotspot &h : tectonics_.hotspots)
-        if (angle_between(h.at, at) * params_.radius_km < 250.0) {
+    for (const Hotspot &h : plates.hotspots)
+        if (angle_between(h.at, at) * radius_km < 250.0) {
             if (fed) *fed = true;
             return "A plume of hot rock rises under it, so it goes on erupting while the plate carries older volcanoes away.";
         }
@@ -752,6 +763,7 @@ void Simulation::sync_volcanoes() {
 
 void Simulation::step_nature(double dt) {
     if (locked()) return;
+    ++craft_serial_;
     if (craft_.dust_wm2 < 0.0) {
         craft_.dust_wm2 *= std::exp(-dt / craft::kDustFadeYears);
         if (craft_.dust_wm2 > -0.01) craft_.dust_wm2 = 0.0;

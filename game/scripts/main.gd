@@ -1831,6 +1831,8 @@ func _process(_delta: float) -> void:
 				_sync_fate()
 				_sync_moon()
 				_sync_era()
+				if not locked():
+					region_view.sync_planet(state)
 		t = _prof("sync_era", t)
 		_sync_developer_mode()
 		_sync_earth_units()

@@ -230,7 +230,7 @@ void fragment() {
 	vec3 up = normalize(sphere_dir);
 	// Terrain streams over all land whether or not it is known; v_known only washes unknown land.
 #ifndef NO_REGION_CUT
-	if (known_on <= 0.0 && angle_to(up, region_dir) >= region_edge(up)) discard;
+	if (known_on <= 0.0 && open_world <= 0.0 && angle_to(up, region_dir) >= region_edge(up)) discard;
 #endif
 
 	float above = v_elev - ocean_level;
@@ -285,7 +285,7 @@ void fragment() {
 		grow *= 1.0 - smoothstep(0.20, 0.77, river.bank);
 		worked.g *= parcels * known_detail * grow;
 		float canopy_left = 1.0 - woodland_clearance(v_society.g, v_pop_density, parcels);
-		vec2 forest = vec2(smoothstep(0.06, 0.88, v_tree_density) * canopy_left,
+		vec2 forest = (1.0 - open_world) * vec2(smoothstep(0.06, 0.88, v_tree_density) * canopy_left,
 			smoothstep(forest_handoff_km.x * 0.72, forest_handoff_km.y, cam_d_km) * society_on);
 		float boulder_gate = smoothstep(boulder_handoff_km.x * 0.75, boulder_handoff_km.y, cam_d_km);
 #ifdef PLAIN_GROUND
@@ -344,7 +344,7 @@ void fragment() {
 		if (paint_on > 0.0) {
 			// What grows: what the simulation counts, and once life has come, the turf the climate feeds.
 			float turf = smoothstep(180.0, 620.0, v_rain) * smoothstep(-9.0, 1.0, v_annual_t);
-			float growth = v_life.x < 1e6 ? max(smoothstep(0.02, 0.55, v_life.y) * 0.8, turf) * life_shown(v_life.x, 30.0) : 0.0;
+			float growth = v_life.x < 1e6 && open_world <= 0.0 ? max(smoothstep(0.02, 0.55, v_life.y) * 0.8, turf) * life_shown(v_life.x, 30.0) : 0.0;
 			paint = land_paint(up, macro_nw, ground_m, gm_dx, gm_dy, (v_elev - ocean_level) * exaggeration, above, v_elev - v_smooth, cam_d_km,
 				v_rain, v_annual_t, growth, forest.x, forest.y, clamp(worked.g * 1.6, 0.0, 1.0), ice, river.bank, gm);
 			col = mix(col, paint.colour, paint_on);

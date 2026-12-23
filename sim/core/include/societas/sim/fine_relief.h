@@ -52,6 +52,10 @@ public:
     // Tiles whose content differs between two states, as the centre directions and angular reach.
     static std::vector<Vec3> changed(const FineRelief &a, const FineRelief &b);
 
+    // The same tiles by address, for a picture of the relief kept up to date.
+    struct Patch { int face, tx, ty; };
+    static std::vector<Patch> changed_patches(const FineRelief &a, const FineRelief &b);
+
     // Puts back the tiles that differ between `from` and `to` as `to` has them; the rest stay.
     void replace_changed(const FineRelief &from, const FineRelief &to);
 

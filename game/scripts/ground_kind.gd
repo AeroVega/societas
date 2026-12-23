@@ -102,7 +102,8 @@ static func _key_of(state: Dictionary) -> String:
 		return ""
 	var so: Dictionary = state.get("society", {})
 	var params: Dictionary = state.get("params", {})
-	return "%d|%d|%d|%d|%d|%d|%.1f|%d" % [int(state.get("planet_serial", 0)), int(state.get("grid_generation", -1)),
+	var shaped := 0 if state.get("locked", false) else int(state.get("terrain_serial", 0))
+	return "%d|%d|%d|%d|%d|%d|%d|%.1f|%d" % [shaped, int(state.get("planet_serial", 0)), int(state.get("grid_generation", -1)),
 		int(state.get("cell_count", 0)), int(so.get("land_serial", 0)), int(so.get("river_moves_made", 0)),
 		int(state.get("tectonic_serial", 0)), float(params.get("ocean_level_m", 0.0)), int(state.get("seed", 0))]
 

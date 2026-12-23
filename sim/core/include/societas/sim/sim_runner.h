@@ -11,6 +11,7 @@
 #include <vector>
 
 #include "societas/sim/simulation.h"
+#include "societas/sim/planet_water.h"
 #include "societas/sim/region.h"
 #include "societas/sim/sky.h"
 #include "societas/sim/start.h"
@@ -283,6 +284,21 @@ struct Snapshot {
     std::shared_ptr<const KnownTileGrid> terrain_tiles;
     int terrain_grid_generation = -1;
 
+    // Reimagine Part One. The ground below a cell's size (both parts), what the
+    // player and the planet's geology have made, and what undo would take back.
+    std::shared_ptr<const FineRelief> fine;
+    std::shared_ptr<const Craft> craft;
+    uint64_t craft_serial = 0;
+    Simulation::UndoLabel undo_label, redo_label;
+    std::string shaping_refusal;
+    bool nature_outdated = false;
+    // Part 1: where its water runs, a survey made beside the simulation. While
+    // `water_behind`, the land has changed since and a new one is on its way.
+    std::shared_ptr<const PlanetWater> water;
+    bool water_behind = false;
+    // Part 1: which blocks of ground changed (GroundWatch).
+    std::shared_ptr<const std::vector<uint32_t>> ground_counts;
+
     // Explanation of the watched cell (cell < 0 when none), computed on the
     // sim thread so the view never waits for it.
     Explanation watched;
@@ -474,6 +490,23 @@ private:
     bool preview_raise_ = true;
     double preview_step_m_ = ground::kDefaultStepM;
     int preview_rings_ = 0;
+    // Part 1's survey of its water (sim/planet_water.h), on a thread of its own.
+    struct WaterJob {
+        std::shared_ptr<const Snapshot> from;
+        uint64_t key = 0, planet = 0;
+    };
+    void water_loop();
+    void follow_water(const std::shared_ptr<Snapshot> &snap, uint64_t climate_serial);  // publishes the last survey, asks for the next
+    static std::shared_ptr<const PlanetWater> survey(const WaterJob &job);
+    std::thread water_thread_;
+    std::mutex water_mutex_;
+    std::condition_variable water_wake_;
+    WaterJob water_job_;                                // under water_mutex_, as the next two
+    bool water_stop_ = false;
+    std::shared_ptr<const PlanetWater> water_done_;
+    std::atomic<bool> water_busy_{false};
+    std::chrono::steady_clock::time_point water_asked_{};  // (sim thread)
+    GroundWatch ground_watch_;                          // (sim thread)
     std::thread thread_;
     std::condition_variable wake_;
     std::mutex wake_mutex_;

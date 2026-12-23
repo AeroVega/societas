@@ -142,11 +142,17 @@ void FineRelief::refresh_serial() {
 
 std::vector<Vec3> FineRelief::changed(const FineRelief &a, const FineRelief &b) {
     std::vector<Vec3> out;
+    for (const Patch &p : changed_patches(a, b))
+        out.push_back(cube_face_dir(p.face, lattice_uv(std::min(kLattice, p.tx * kSide + kSide / 2)),
+                                    lattice_uv(std::min(kLattice, p.ty * kSide + kSide / 2))));
+    return out;
+}
+
+std::vector<FineRelief::Patch> FineRelief::changed_patches(const FineRelief &a, const FineRelief &b) {
+    std::vector<Patch> out;
     auto add = [&](uint32_t key) {
-        const int face = static_cast<int>(key / (kTiles * kTiles)), ty = static_cast<int>(key / kTiles) % kTiles,
-                  tx = static_cast<int>(key % kTiles);
-        out.push_back(cube_face_dir(face, lattice_uv(std::min(kLattice, tx * kSide + kSide / 2)),
-                                    lattice_uv(std::min(kLattice, ty * kSide + kSide / 2))));
+        out.push_back({static_cast<int>(key / (kTiles * kTiles)), static_cast<int>(key % kTiles),
+                       static_cast<int>(key / kTiles) % kTiles});
     };
     size_t i = 0, j = 0;
     while (i < a.tiles_.size() || j < b.tiles_.size()) {

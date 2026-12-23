@@ -318,6 +318,8 @@ public:
     // Reimagine Part One (sim/craft.h): what the worldbuilder and the
     // planet's geology have made, and what an order would do if given now.
     const Craft &craft() const { return craft_; }
+    std::shared_ptr<const Craft> craft_view() const;  // a copy for the view, made again only after a change
+    uint64_t craft_serial() const { return craft_serial_; }
     ImpactPlan plan_impact(const Impactor &body, const Vec3 &where) const;
     // The height of the ground as drawn, without its seeded detail (m).
     double ground_m(const Vec3 &where) const;
@@ -535,6 +537,9 @@ private:
     std::string group_label_;
 
     Craft craft_;
+    uint64_t craft_serial_ = 1;
+    mutable std::shared_ptr<const Craft> craft_view_;
+    mutable uint64_t craft_view_serial_ = 0;
     std::string shaping_refusal_;
     uint64_t synced_plates_ = 0;     // derived: the plates the volcano sites were last matched to
     // Derived: the marks' share of the ground's albedo; worked out again when `ground_marked_`.

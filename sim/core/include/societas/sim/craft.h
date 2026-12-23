@@ -12,6 +12,9 @@
 
 namespace societas {
 
+struct TectonicState;
+struct TectonicField;
+
 // What the worldbuilder and the planet's own geology have made of it
 // (Reimagine Part One): the ground below a cell's size, volcanoes and how far
 // they have grown, the marks lava and impacts left, the natural endowment
@@ -150,6 +153,10 @@ Climate::Regional regional_climate(const Craft &c, const Climate &climate, doubl
                                    const std::vector<float> &ground_albedo, const std::vector<float> &annual_sun);
 // What fresh lava and the player's ground colours add to each climate cell's albedo (empty: nothing).
 std::vector<float> ground_albedo(const Craft &c, const Climate &climate);
+
+// Whether the plates feed volcanoes near a place, and how, in words.
+std::string volcanic_setting(const TectonicState &plates, const TectonicField &field, double radius_km, const Vec3 &where,
+                             bool *fed = nullptr);
 
 // The endowments as edits of the resource editor's kind, on the display cells.
 std::vector<ResourceEdit> endowment_edits(const Craft &c, const HexGrid &grid, const std::vector<float> &elevation,

@@ -95,12 +95,12 @@ private:
     double raw_m(double x, double y) const {
         const core::Vec3 d = dir(x, y);
         if (!s_.terrain_mask)
-            return core::region_height_m(*s_.grid, s_.elevation, s_.config.seed, s_.params.radius_km, d, 1.0) - s_.params.ocean_level_m;
+            return core::region_height_m(*s_.grid, s_.elevation, s_.config.seed, s_.params.radius_km, d, 1.0, s_.fine.get()) - s_.params.ocean_level_m;
         double low = 1e30;
         for (int side : {33, 41})
             low = std::min(low, core::terrain_elevation_m(*s_.grid, s_.elevation, *s_.terrain_mask, s_.config.seed,
                                                           s_.params.radius_km, s_.params.ocean_level_m, kCloseRelief, d, side,
-                                                          s_.lake_water.get()));
+                                                          s_.lake_water.get(), s_.fine.get()));
         return low - s_.params.ocean_level_m;
     }
     static int64_t index(int i, int j) { return (static_cast<int64_t>(i) << 32) ^ (static_cast<int64_t>(j) & 0xffffffffll); }

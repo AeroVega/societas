@@ -1172,7 +1172,7 @@ void orbit_look(vec3 up, vec3 macro_nw, float land, float above, float ice, floa
 		broad *= inv_w;
 		fine *= inv_w;
 		float crest = 1.0 - abs(fine.r * 2.0 - 1.0);
-		float arid = smoothstep(0.90, 1.07, col.r / max(col.g, 0.01));
+		float arid = max(open_world, smoothstep(0.90, 1.07, col.r / max(col.g, 0.01)));  // before life no ground is green
 		vec3 wood = col * mix(vec3(0.34, 0.47, 0.22), vec3(0.62, 0.70, 0.34), smoothstep(0.35, 0.65, broad * 0.5 + fine.g * 0.5));
 		vec3 sand = min(col, vec3(0.62, 0.52, 0.40)) * mix(vec3(0.40, 0.31, 0.22), vec3(0.72, 0.56, 0.40), smoothstep(0.34, 0.66, broad * 0.4 + fine.b * 0.6));
 		vec3 ground = mix(wood, sand, arid) * mix(0.62, 1.20, crest);

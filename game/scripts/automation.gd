@@ -31,6 +31,7 @@
 #   --open=<save path> [--look-cell=<cell>]  load a save and hand the game to the player (paused)
 #   --benchmark=<json path>    run the frame-rate benchmark, then quit
 #   --settlement-shots=<dir> --save=<path> [--stage=shots|survey|flight] [--views=<json>]  settlement captures (scripts/settlement_shots.gd)
+#   --tour=<steps.json> --out=<dir>  a scripted play-through of the worldbuilding tools (scripts/planet_tour.gd)
 #   --flow                     run the scripted play-scene walkthrough (tests/flow_test.gd), exit 0 on pass
 #   --kit=<dir>                render the template review kit (scripts/review_kit.gd), then quit
 extends Node
@@ -70,6 +71,9 @@ func _process(_delta: float) -> void:
 	elif opts.has("open"):
 		await _open_save()
 		return  # the player plays on
+	elif opts.has("tour"):
+		get_tree().quit(await load("res://scripts/planet_tour.gd").new().run(main, opts["tour"], String(opts.get("out", "user://tour"))))
+		return
 	elif opts.has("benchmark"):
 		await load("res://scripts/benchmark.gd").new().run(main, opts["benchmark"])
 	elif opts.has("kit"):

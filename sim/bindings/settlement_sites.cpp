@@ -58,7 +58,7 @@ Vector3 founded_before_v52(const core::Snapshot &s, const core::Group &g, const 
     Vector3 up, north, east;
     frame_at(origin, up, north, east);
     auto height = [&](const Vector3 &d) {
-        return core::region_height_m(grid, s.elevation, s.config.seed, radius, to_core(d), 1.0)
+        return core::region_height_m(grid, s.elevation, s.config.seed, radius, to_core(d), 1.0, s.fine.get())
                - s.params.ocean_level_m;
     };
     // Keep the broad relief for ranking, but validate the winning yard on
@@ -68,7 +68,7 @@ Vector3 founded_before_v52(const core::Snapshot &s, const core::Group &g, const 
         double low = 1e30;
         for (int side : {33, 41})
             low = std::min(low, core::terrain_elevation_m(grid, s.elevation, *s.terrain_mask, s.config.seed,
-                radius, s.params.ocean_level_m, 12.0, to_core(d), side, s.lake_water.get()) - s.params.ocean_level_m);
+                radius, s.params.ocean_level_m, 12.0, to_core(d), side, s.lake_water.get(), s.fine.get()) - s.params.ocean_level_m);
         return low;
     };
     Vector3 best = origin;
@@ -222,7 +222,7 @@ struct Survey {
     Vector3 at(const Vector3 &d, double x_km, double y_km) const { return offset_dir(d, north, east, x_km, y_km, 1, radius); }
     // The land's own relief, metres above the sea, the same at every distance of the camera.
     double height(const Vector3 &d) const {
-        return core::region_height_m(grid, s.elevation, s.config.seed, radius, to_core(d), 1.0) - s.params.ocean_level_m;
+        return core::region_height_m(grid, s.elevation, s.config.seed, radius, to_core(d), 1.0, s.fine.get()) - s.params.ocean_level_m;
     }
     // The ground as drawn close up, the lower of the two detail presets.
     double drawn(const Vector3 &d) const {
@@ -231,7 +231,7 @@ struct Survey {
         for (int side : {33, 41})
             low = std::min(low, core::terrain_elevation_m(grid, s.elevation, *s.terrain_mask, s.config.seed, radius,
                                                           s.params.ocean_level_m, kCloseRelief, to_core(d), side,
-                                                          s.lake_water.get()) - s.params.ocean_level_m);
+                                                          s.lake_water.get(), s.fine.get()) - s.params.ocean_level_m);
         return low;
     }
     // How far into a lake (above 0) or from it.

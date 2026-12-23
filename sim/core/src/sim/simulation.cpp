@@ -410,6 +410,7 @@ bool Simulation::create(const WorldConfig &config, std::string &error) {
     atmosphere_last_ = 0.0;
     log_.clear();
     craft_ = Craft{};
+    ++craft_serial_;
     if (config.circulation == Climate::kLatitudeBands) craft_.rules = 0;
     craft_.fine = std::make_shared<FineRelief>();
     synced_plates_ = 0;
@@ -690,6 +691,7 @@ void Simulation::apply(const Command &raw) {
         }
     }
     log_.push_back({tick_, command});
+    ++craft_serial_;
     if (static_cast<int32_t>(command.type) >= kFirstShapingCommand) shape(command);
     switch (command.type) {
         case CommandType::Commit:
@@ -1627,6 +1629,7 @@ bool Simulation::load(const uint8_t *data, size_t size, std::string &error) {
     atmosphere_last_ = atmo_last;
     log_ = std::move(log);
     craft_ = std::move(made);
+    ++craft_serial_;
     synced_plates_ = 0;
     ground_marked_ = true;
     climate_ = std::move(loaded_climate);
