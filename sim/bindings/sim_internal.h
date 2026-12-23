@@ -452,6 +452,7 @@ struct PlacesDiffState {
     uint64_t roads_key = 0;
     uint64_t sea_landings_key = 0;
     std::unordered_map<int32_t, uint64_t> group_sigs;
+    std::unordered_map<int32_t, uint64_t> style_sigs;  // what its homes and yards look like, without the day's stocks
     std::unordered_map<int32_t, uint64_t> cache_sigs;
     std::unordered_map<std::string, uint64_t> ruin_sigs;
 };

@@ -30,6 +30,7 @@
 #   --aim-rain                 pin a rain forecast at the --look-cell site when opening a save
 #   --open=<save path> [--look-cell=<cell>]  load a save and hand the game to the player (paused)
 #   --benchmark=<json path>    run the frame-rate benchmark, then quit
+#   --settlement-shots=<dir> --save=<path> [--stage=shots|survey|flight] [--views=<json>]  settlement captures (scripts/settlement_shots.gd)
 #   --flow                     run the scripted play-scene walkthrough (tests/flow_test.gd), exit 0 on pass
 #   --kit=<dir>                render the template review kit (scripts/review_kit.gd), then quit
 extends Node
@@ -73,6 +74,10 @@ func _process(_delta: float) -> void:
 		await load("res://scripts/benchmark.gd").new().run(main, opts["benchmark"])
 	elif opts.has("kit"):
 		await load("res://scripts/review_kit.gd").new().run(main, opts["kit"])
+	elif opts.has("settlement-shots"):
+		var code: int = await load("res://scripts/settlement_shots.gd").new().run(main, opts)
+		get_tree().quit(code)
+		return
 	elif opts.has("flow"):
 		var flow = load("res://tests/flow_test.gd")
 		if flow == null or not flow.can_instantiate():

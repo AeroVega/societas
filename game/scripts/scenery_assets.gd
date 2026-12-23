@@ -20,6 +20,8 @@ const FAMILIES := {
 	"livestock_pen": "farm",
 	"hut": "buildings", "hall": "buildings", "granary": "buildings", "warehouse": "buildings",
 	"quarters": "buildings", "commons": "buildings", "workshop": "buildings", "town_house": "buildings",
+	# The settlement kit (assets/art/src/settlement_kit.py, placed by town_dresser.gd).
+	"homestead": "buildings", "farmyard": "farm", "closes": "walls", "waterfront": "harbour", "stalls": "props",
 	"dock": "harbour",
 	"boats": "boats",
 	"vehicles": "vehicles",

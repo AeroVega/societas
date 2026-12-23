@@ -1,0 +1,391 @@
+# Settlement captures (--settlement-shots=<dir> --save=<path> [--stage=shots|survey|flight] [--views=<json>]
+# [--group=<id>] [--film] [--advance=<years>] [--keep=<path>]): opens a save paused, runs it --advance years on
+# (and writes the later world to --keep), hides the interface, and
+#   --stage=shots   takes every view of a views file at 1920 x 1080. The same file against two builds
+#                   gives matched before and after pictures
+#   --stage=survey  writes <dir>/sites.json: where every settlement is drawn, with its people, rank, roles,
+#                   water and climate, for choosing views and measuring how places are spread
+#   --stage=flight  flies the camera route of PR #90 over --group (down from orbit to the streets, along
+#                   them, out and back round the detail thresholds) and writes <dir>/flight_<id>.csv, a frame
+#                   time a row; with --film, a fixed 8 frames a second is saved as pictures instead, and the
+#                   times mean nothing
+#
+# The views file is {"shots": [{"name": n, "group": id or "dir": [x, y, z], "km": camera distance,
+# "heading": deg, "tilt": deg above the horizon, "sun": [bearing deg, height deg], "map": true}]}.
+# "at": "landing" looks at where the first street meets the water. "map" keeps the settlement symbols and the
+# routes, for the regional views. A view may name its "save" (a file
+# name without its ending): a run takes only its own save's views. Run it with tools/settlement-shots.ps1.
+extends RefCounted
+
+const WIDTH := 1920
+const HEIGHT := 1080
+const IDLE_PLACES := ["_due", "_layout_due", "_jobs", "_pending"]
+const IDLE_SCENERY := ["_wanted", "_pending", "_uploads", "_rb", "_up", "_tasks"]
+const SUN := [235.0, 34.0]      # the light every view uses unless it names its own
+const SEASON_SPEED := 5         # society::kSeasonSpeed
+
+var main: Node
+var tree: SceneTree
+var dir := ""
+
+
+func run(main_node: Node, opts: Dictionary) -> int:
+	main = main_node
+	tree = main.get_tree()
+	dir = String(opts["settlement-shots"])
+	DirAccess.make_dir_recursive_absolute(dir)
+	DisplayServer.window_set_vsync_mode(DisplayServer.VSYNC_DISABLED)
+	Engine.max_fps = 0
+	main._autosave.stop()
+	var save := String(opts.get("save", ""))
+	if not await _load_save(save):
+		return 1
+	if opts.has("advance") and not await _advance(float(opts["advance"]), String(opts.get("keep", ""))):
+		return 1
+	main.set_process_input(false)
+	var win: Window = main.get_window()
+	win.mode = Window.MODE_WINDOWED
+	win.size = Vector2i(WIDTH, HEIGHT)
+	for _i in 10:
+		await tree.process_frame
+	print("SETTLEMENTS graphics=%s build=%s seed=%s year=%.0f" % [GraphicsQuality.driver_report()["graphics_quality"],
+		str(SimCore.build_info()), str(main.state.get("seed", 0)), float(main.state.get("era_years", 0.0))])
+	match String(opts.get("stage", "shots")):
+		"survey":
+			_survey()
+			_check_water()
+			for id in String(opts.get("groups", "")).split(",", false):
+				_plan(int(id))
+		"flight":
+			return await _flight(int(opts.get("group", "-1")), opts.has("film"))
+		_:
+			return await _shots(String(opts.get("views", "")), save.get_file().get_basename(), String(opts.get("only", "")))
+	return 0
+
+
+func _load_save(save: String) -> bool:
+	var bytes := FileAccess.get_file_as_bytes(save)
+	if bytes.is_empty():
+		printerr("settlement shots: cannot read save ", save)
+		return false
+	main.sim.load_bytes(bytes)
+	main.set_paused(true)
+	main._forget_planet()
+	var deadline := Time.get_ticks_msec() + 180000
+	while not main.state.get("locked", false) or main.state.get("busy", true):
+		await tree.process_frame
+		if Time.get_ticks_msec() >= deadline:
+			printerr("settlement shots: timed out loading ", save, " ", main.state.get("message", ""))
+			return false
+	main.set_paused(true)
+	main.come_down(true)
+	main.society_view.sync(main.state)
+	while main.region_view.side <= 0 or main.society_view.river_mask.is_empty():
+		await tree.process_frame
+		if Time.get_ticks_msec() >= deadline:
+			printerr("settlement shots: no land or river mask")
+			return false
+	await tree.create_timer(1.0).timeout
+	return true
+
+
+# Runs the world on, for another season or a later age of the same places.
+func _advance(years: float, keep: String) -> bool:
+	var until := float(main.state.get("era_years", 0.0)) + years
+	main.sim.set_speed(main.max_speed_index() if years > 4.0 else SEASON_SPEED)
+	main.set_paused(false)
+	while float(main.state.get("era_years", 0.0)) < until:
+		await tree.process_frame
+		if main.state.get("paused", false):
+			main.set_paused(false)   # an event stopped the clock
+	main.set_paused(true)
+	while not main.state.get("paused", false):
+		await tree.process_frame
+	await tree.create_timer(1.0).timeout
+	if keep != "":
+		main.sim.save_to_file(keep, keep.get_file().get_basename(), Game.now_text(), "")
+		await tree.create_timer(2.0).timeout
+	print("SETTLEMENTS ran on to year %.2f" % float(main.state.get("era_years", 0.0)))
+	return true
+
+
+func _shots(views_path: String, save_name: String, only: String) -> int:
+	var spec = JSON.parse_string(FileAccess.get_file_as_string(views_path))
+	if not spec is Dictionary or not spec.has("shots"):
+		printerr("settlement shots: cannot read views file ", views_path)
+		return 1
+	for v in spec["shots"]:
+		if v.has("save") and String(v["save"]) != save_name:
+			continue
+		if only != "" and not String(v["name"]).begins_with(only):
+			continue
+		var at := _place_of(v)
+		if at == Vector3.ZERO:
+			printerr("settlement shots: no place for ", v["name"])
+			continue
+		main.sun_hold = _sun_of(at, v.get("sun", SUN))
+		main.rig.frame(at, float(v["km"]) / _planet_km(), deg_to_rad(float(v.get("heading", 0.0))), deg_to_rad(float(v["tilt"])))
+		await _settle(at)
+		_hide_marks(bool(v.get("map", false)))
+		await tree.process_frame
+		await RenderingServer.frame_post_draw
+		var img: Image = main.get_viewport().get_texture().get_image()
+		if img.get_width() != WIDTH or img.get_height() != HEIGHT:
+			img.resize(WIDTH, HEIGHT, Image.INTERPOLATE_LANCZOS)
+		img.save_png(dir.path_join(String(v["name"]) + ".png"))
+		print("saved ", v["name"])
+	return 0
+
+
+func _planet_km() -> float:
+	return maxf(float(main.state.get("params", {}).get("radius_km", 6371.0)), 1.0)
+
+
+func _place_of(v: Dictionary) -> Vector3:
+	if v.has("dir"):
+		var d: Array = v["dir"]
+		return Vector3(d[0], d[1], d[2]).normalized()
+	for g in main.groups():
+		if int(g["id"]) == int(v.get("group", -1)):
+			var site: Vector3 = main.society_view.village_site(g)
+			if v.get("at", "") == "landing" and main.sim.has_method("town_plan"):
+				var plan: Dictionary = main.sim.town_plan(int(g["id"]), -1)
+				if plan.has("landing"):
+					var f := RegionView.frame_at(site)
+					var l: Vector3 = plan.landing
+					return (site + ((f[2] as Vector3) * l.x + (f[1] as Vector3) * l.y) * 0.001 / _planet_km()).normalized()
+			return site
+	return Vector3.ZERO
+
+
+func _sun_of(at: Vector3, sun: Array) -> Vector3:
+	var f := RegionView.frame_at(at)
+	var bearing := deg_to_rad(float(sun[0]))
+	var height := deg_to_rad(float(sun[1]))
+	var flat: Vector3 = (f[1] as Vector3) * cos(bearing) + (f[2] as Vector3) * sin(bearing)
+	return ((f[0] as Vector3) * sin(height) + flat * cos(height)).normalized()
+
+
+# The interface, the labels and the lines go; `map` keeps the settlement symbols and the routes.
+func _hide_marks(map: bool) -> void:
+	var view: SocietyView = main.society_view
+	main.ui.hide()
+	main.name_dialog.hide()
+	for layer in main.find_children("*", "CanvasLayer", true, false):
+		layer.hide()
+	for node in view.get_children():
+		if node is MultiMeshInstance3D or node is MeshInstance3D:
+			node.visible = map and (node == view._settlements or node == view._routes)
+	for node in [view._overlay.get_parent(), view.trade._lines, view.trade._dots]:
+		if node != null:
+			node.visible = false
+	view.glyphs.visible = false
+	main.globe.set_marks([])
+
+
+# Waits for the terrain, the places and the scenery to stream in, then for two matching frames.
+func _settle(_at: Vector3) -> void:
+	var p = main.society_view.places
+	var s = main.society_view.scenery
+	main.region_view.ensure_ready_sync()
+	main.society_view.sync(main.state)
+	for _i in 3:
+		await tree.process_frame
+	s._scan(main.rig.camera)
+	p._assign_bands(false)
+	var from := Time.get_ticks_msec()
+	while Time.get_ticks_msec() - from < 90000:
+		await tree.process_frame
+		var slice := Time.get_ticks_msec()
+		while Time.get_ticks_msec() - slice < 100 and _waiting(p, s) != "":
+			p._process(0.0)
+			s._process(0.0)
+		if _waiting(p, s) == "" and p._task < 0:
+			break
+	var left := _waiting(p, s)
+	if left != "":
+		print("settlement shots: still waiting on ", left)
+	var last := await _small_frame()
+	for _i in 40:
+		for _j in 3:
+			await tree.process_frame
+		var now := await _small_frame()
+		var diff := _diff(last, now)
+		last = now
+		if diff < 0.0015:
+			return
+
+
+func _waiting(p: Object, s: Object) -> String:
+	var out := "" if main.region_view.is_settled() or not main.region_view._terrain_vis else "terrain "
+	for pair in [[p, IDLE_PLACES], [s, IDLE_SCENERY]]:
+		for n in pair[1]:
+			var held = pair[0].get(n)
+			if held != null and not held.is_empty():
+				out += "%s(%d) " % [n, held.size()]
+	return out + ("scan " if s._sc_on else "") + ("dirty " if s._dirty else "")
+
+
+func _small_frame() -> Image:
+	await RenderingServer.frame_post_draw
+	var img: Image = main.get_viewport().get_texture().get_image()
+	img.resize(240, 135, Image.INTERPOLATE_BILINEAR)
+	return img
+
+
+func _diff(a: Image, b: Image) -> float:
+	var da := a.get_data()
+	var db := b.get_data()
+	var total := 0
+	for i in da.size():
+		total += absi(da[i] - db[i])
+	return float(total) / float(da.size()) / 255.0
+
+
+func _survey() -> void:
+	var sites := []
+	var outlying := []
+	for g in main.groups():
+		if float(g.get("population", 0.0)) <= 0.0:
+			continue
+		var s: Vector3 = main.society_view.village_site(g)
+		var cell: int = int(g["cell"])
+		var ci: Dictionary = main.sim.cell_info(cell)
+		var c: Vector3 = main.sim.cell_center(cell)
+		var water: Array = main.sim.river_nearest(s)
+		sites.append({"id": g["id"], "name": g.get("name", ""), "cell": cell, "pop": int(g["population"]), "level": g.get("level", 0),
+			"roles": g.get("roles", 0), "people": g.get("people", -1), "way": g.get("way", 0), "home": g.get("home", 0),
+			"town": g.get("town", -1), "dir": [s.x, s.y, s.z], "cell_dir": [c.x, c.y, c.z], "biome": ci.get("biome", -1),
+			"t": ci.get("annual_temperature_c", 0.0), "rain": ci.get("annual_precipitation_mm", 0.0),
+			"elev": ci.get("elevation_m", 0.0), "river_km": water[0] if water.size() > 0 else -1.0,
+			"on_river": g.get("on_river", false), "coast": g.get("coast_direction", Vector3.ZERO) != Vector3.ZERO,
+			"founded": g.get("founded_years", 0.0)})
+		if main.sim.has_method("outlying_places"):   # (not in builds before the settlement sprint)
+			var away: Array = main.sim.outlying_places(int(g["id"]))
+			for k in away[0].size():
+				var o: Vector3 = away[0][k]
+				outlying.append({"of": g["id"], "pop": int(away[1][k]), "dir": [o.x, o.y, o.z]})
+	var f := FileAccess.open(dir.path_join("sites.json"), FileAccess.WRITE)
+	f.store_string(JSON.stringify({"seed": main.state.get("seed", 0), "year": main.state["era_years"],
+		"radius_km": _planet_km(), "sites": sites, "outlying": outlying}))
+	f.close()
+	print("settlement shots: %d settlements, %d outlying places" % [sites.size(), outlying.size()])
+
+
+# Whether the plans stand clear of the rivers as they are drawn: every street and plot of the 400 largest places.
+func _check_water() -> void:
+	var groups: Array = main.groups().duplicate()
+	groups.sort_custom(func(a: Dictionary, b: Dictionary) -> bool: return a["population"] > b["population"])
+	var checked := 0
+	var wet_streets := 0
+	var wet_plots := 0
+	var wet_places := []
+	for g in groups.slice(0, 400):
+		for k in mini(5, 1 + (main.sim.outlying_places(int(g["id"]))[0] as Array).size()):
+			var p: Dictionary = main.sim.town_plan(int(g["id"]), k - 1)
+			if p.is_empty():
+				continue
+			checked += 1
+			var f := RegionView.frame_at(p["site"])
+			var wet := 0
+			for way: PackedVector3Array in p["streets"]:
+				for v in way:
+					if v.z <= float(p["age"]) and _river_m(p["site"], f, v.x, v.y) < 0.0:
+						wet += 1
+			wet_streets += wet
+			var homes: PackedFloat32Array = p["homes"]
+			for i in int(p["lived"]):
+				if _river_m(p["site"], f, homes[i * 7], homes[i * 7 + 1]) < 5.0:
+					wet += 1
+					wet_plots += 1
+			if wet > 0:
+				wet_places.append("%d/%d:%d" % [int(g["id"]), k - 1, wet])
+	print("SETTLEMENTS water: %d plans, %d street corners and %d homes in a river; %s" % [checked, wet_streets, wet_plots, ", ".join(wet_places.slice(0, 12))])
+
+
+func _river_m(site: Vector3, f: Array, x: float, y: float) -> float:
+	var m := 0.001 / _planet_km()
+	return main.sim.river_clearance((site + (f[2] as Vector3) * (x * m) + (f[1] as Vector3) * (y * m)).normalized()) * 1000.0
+
+
+# The plan a place is laid out by, main place and hamlets, to <dir>/plan_<id>.json (metres east and north).
+func _plan(id: int) -> void:
+	var out := []
+	var away: Array = main.sim.outlying_places(id)
+	for k in range(-1, away[0].size()):
+		var p: Dictionary = main.sim.town_plan(id, k)
+		var streets := []
+		for way: PackedVector3Array in p["streets"]:
+			var line := []
+			for v in way:
+				line.append([v.x, v.y, v.z])
+			streets.append(line)
+		out.append({"homes": Array(p["homes"]), "yards": Array(p["yards"]), "compounds": Array(p["compounds"]), "lived": p["lived"],
+			"age": p["age"], "ranks": Array(p["ranks"]), "front": p["front"], "streets": streets})
+	var f := FileAccess.open(dir.path_join("plan_%d.json" % id), FileAccess.WRITE)
+	f.store_string(JSON.stringify(out))
+	f.close()
+
+
+# PR #90's route, in seconds: [time, distance km, tilt deg, sideways km, turn deg]. Between two rows
+# the distance moves by its logarithm and the rest smoothly.
+const ROUTE := [
+	[0.0, 541.0, 78.0, 0.0, 0.0], [4.8, 0.54, 26.0, 0.0, 0.0], [8.4, 0.51, 22.0, 0.45, 12.0],
+	[11.4, 0.31, 15.5, 0.05, 100.0], [13.8, 4.6, 34.0, 0.0, 118.0], [15.8, 0.89, 24.0, 0.0, 128.0],
+	[18.9, 605.0, 74.0, 0.0, 140.0], [20.6, 834.0, 78.0, 0.0, 146.0], [22.0, 583.0, 74.0, 0.0, 150.0],
+]
+
+
+func _flight(group_id: int, film: bool) -> int:
+	var at := _place_of({"group": group_id})
+	if at == Vector3.ZERO:
+		printerr("settlement shots: no settlement ", group_id)
+		return 1
+	main.sun_hold = _sun_of(at, SUN)
+	_hide_marks(false)
+	var out := FileAccess.open(dir.path_join("flight_%d.csv" % group_id), FileAccess.WRITE)
+	out.store_line("pass,t,frame_ms,km,places,scenery")
+	var f := RegionView.frame_at(at)
+	for pass_name in (["film"] if film else ["cold", "warm"]):
+		_pose(at, f, 0.0)
+		await _settle(at)
+		_hide_marks(false)
+		var t := 0.0
+		var i := 0
+		var last := Time.get_ticks_usec()
+		while t <= 22.0:
+			_pose(at, f, t)
+			await tree.process_frame
+			var now := Time.get_ticks_usec()
+			var ms := (now - last) / 1000.0
+			last = now
+			if film:
+				# Let the work of the frames between two pictures run, as it would have in play.
+				for _k in 6:
+					await tree.process_frame
+				await RenderingServer.frame_post_draw
+				var img: Image = main.get_viewport().get_texture().get_image()
+				img.resize(1280, 720, Image.INTERPOLATE_BILINEAR)
+				img.save_png(dir.path_join("flight_%d_%04d.png" % [group_id, i]))
+				t += 0.125
+			else:
+				out.store_line("%s,%.4f,%.3f,%.2f,%d,%d" % [pass_name, t, ms, main.rig.dist * _planet_km(),
+					main.society_view.places.instances_drawn, 0])
+				t += ms / 1000.0
+			i += 1
+	out.close()
+	print("flight %d done" % group_id)
+	return 0
+
+
+func _pose(at: Vector3, f: Array, t: float) -> void:
+	var k := 0
+	while k < ROUTE.size() - 2 and t > float(ROUTE[k + 1][0]):
+		k += 1
+	var a: Array = ROUTE[k]
+	var b: Array = ROUTE[k + 1]
+	var u := smoothstep(0.0, 1.0, clampf((t - float(a[0])) / (float(b[0]) - float(a[0])), 0.0, 1.0))
+	var km := exp(lerpf(log(float(a[1])), log(float(b[1])), u))
+	var side: float = lerpf(float(a[3]), float(b[3]), u) / _planet_km()
+	main.rig.frame((at + (f[2] as Vector3) * side).normalized(), km / _planet_km(),
+		deg_to_rad(lerpf(float(a[4]), float(b[4]), u)), deg_to_rad(lerpf(float(a[2]), float(b[2]), u)))

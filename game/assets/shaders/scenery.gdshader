@@ -557,6 +557,12 @@ void fragment() {
 		float reed = hash11(floor(tile) + floor(course) * 14.0);
 		col *= mix(1.0, (0.53 + 0.46 * seam) * (0.74 + reed * 0.32), detail);
 	}
+	// No two houses weather alike: old roofs go brown and grey, and some walls were never limed.
+	if (kind == 1 && (v_flags & FOOD) != 0 && (slot == 6 || slot == 7)) {
+		float years = hash11(v_seed * 53.0 + 1.7);
+		col *= slot == 6 ? mix(vec3(1.05, 1.02, 0.98), vec3(0.46, 0.56, 0.66), years * years)
+				: mix(vec3(1.04, 1.02, 1.0), vec3(0.74, 0.62, 0.48), years * years * years);
+	}
 	// Close-range surface detail (surface_detail.gdshaderinc): bark, leaves, planks, thatch, daub,
 	// stone, cloth and the rest, modelled in Blender, laid on in the model's own metres by what each
 	// face is made of. It only modulates the colour above, so the people's colours and every state

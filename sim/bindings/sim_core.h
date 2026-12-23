@@ -25,6 +25,7 @@
 #include <godot_cpp/variant/vector2.hpp>
 #include <godot_cpp/variant/vector3.hpp>
 
+#include "place_plans.h"
 #include "sim_internal.h"
 #include "societas/sim/sim_runner.h"
 
@@ -357,6 +358,18 @@ public:
                                            double known_radius_km, double exaggeration, bool close) const;
     int land_people_at(const godot::Vector3 &dir) const;
     void clear_village_sites();
+    // The outlying places of a settled district as they are lived in now (sim/settlements.h, namespace
+    // outlying): [their directions, their people], the largest first. Empty for a band or a camp.
+    godot::Array outlying_places(int group_id) const;
+    // The streets and plots of a district's main place (k = -1) or its k-th outlying one (sim/town_plan.h),
+    // metres east and north of its "site": "homes", "yards" and "compounds" hold 7 numbers a plot (x, y,
+    // facing, age, kind and marks, serial, metres to the water), "homes" as far as the place ever reached and "lived"
+    // of them lived in. Empty for a band or a camp. Any thread.
+    godot::Dictionary town_plan(int group_id, int k) const;
+    // The places within `range_km` of `focus` as last laid out by places_diff, nearest first: [group ids,
+    // their k as in town_plan, signatures of all their homes and yards depend on, directions].
+    godot::Array near_places(const godot::Vector3 &focus, double range_km) const;
+    int town_ground_serial() const { return town_ground_serial_; }
     godot::Dictionary nearest_settlement_on_screen(const godot::Vector2 &screen, const godot::Transform3D &camera,
                                                    const godot::Projection &projection,
                                                    const godot::Vector2 &viewport_size, double near_plane,
@@ -547,6 +560,8 @@ private:
     mutable std::mutex spatial_mu_;
     std::shared_ptr<const societas_bindings::RiverMaskMirror> river_mask_;
     std::shared_ptr<const societas_bindings::ClearanceMirror> solid_clearance_;
+    std::shared_ptr<const societas_bindings::ClearanceMirror> town_ground_;  // the built-up ground of every place
+    int town_ground_serial_ = 0;                                              // counts its changes
     std::shared_ptr<const societas_bindings::ClearanceMirror> road_clearance_;
     std::shared_ptr<const societas_bindings::RiverCoursesCache> river_courses_;
     std::shared_ptr<const std::vector<uint8_t>> river_passages_;
@@ -584,7 +599,9 @@ private:
     std::unordered_map<uint64_t, godot::Vector3> settle_pos_cache_;
     std::unordered_map<int32_t, godot::Vector3> village_site_overrides_;
     std::unordered_map<int32_t, uint64_t> site_keys_;
+    std::unordered_map<int32_t, std::vector<godot::Vector3>> outlying_sites_;  // group id -> its district's other sites
     uint64_t village_site_revision_ = 0;
+    mutable societas_bindings::PlacePlans place_plans_;
     godot::Dictionary land_sites_cache_;
     bool land_sites_cache_valid_ = false;
     uint64_t farm_roads_routes_key_ = 0;

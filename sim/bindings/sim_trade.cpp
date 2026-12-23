@@ -466,6 +466,9 @@ bool ClearanceMirror::overlaps(const AABB &box) const {
     const int x1 = static_cast<int>(std::floor(end.x / step));
     const int y1 = static_cast<int>(std::floor(end.y / step));
     const int z1 = static_cast<int>(std::floor(end.z / step));
+    // A box across more cells than there are entries (a whole terrain tile) is quicker held against each.
+    if ((x1 - x0 + 1.0) * (y1 - y0 + 1.0) * (z1 - z0 + 1.0) > static_cast<double>(entries.size()))
+        return std::any_of(entries.begin(), entries.end(), [&](const Entry &e) { return box.intersects(e.box); });
     for (int x = x0; x <= x1; ++x)
         for (int y = y0; y <= y1; ++y)
             for (int z = z0; z <= z1; ++z) {
