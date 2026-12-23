@@ -478,10 +478,10 @@ void survival_moves(Ctx &x) {
             const double score = c.food + std::min(stores, kPackYears) + can_cache + c.stored / g.population -
                                  0.25 * c.need - 0.26 * c.flood - 0.12 * c.cold - 0.006 * c.days +
                                  (offered_near(c.cell) ? aid / g.population : 0.0);
-            // Once they sow, a camp grows into a village: it needs the country a village does, unless a
-            // host has asked them in or their own cache waits there.
-            if (score > best && (!s.cultivation || c.stored > 0.0 || offered_near(c.cell) ||
-                                 open_to_settlers(s, world, taken, c.cell))) {
+            // Among settled people who sow, a camp grows into a village: it needs the country a village does,
+            // unless a host has asked them in or their own cache waits there.
+            if (score > best && (!taken.established || c.stored > 0.0 || offered_near(c.cell) ||
+                                 open_to_settlers(world, taken, c.cell))) {
                 best = score;
                 target = c.cell;
                 target_days = c.days;

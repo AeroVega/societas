@@ -487,7 +487,7 @@ void drowned(Ctx &x, const LandEdit &ed) {
     };
     const auto free_dry = [&](int c) {
         const LandYield &y = world.land(c);
-        return y.land && y.settle && open_to_settlers(s, world, taken, c);
+        return y.land && y.settle && open_to_settlers(world, taken, c);
     };
     for (Group &g : s.groups) {
         if (!(g.population > 0.0)) continue;

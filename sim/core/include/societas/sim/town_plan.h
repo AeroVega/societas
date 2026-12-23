@@ -31,7 +31,10 @@ constexpr double kMaxPlotGrade = 0.26;   // and no plot (PlacesView.PLINTH_MAX_G
 constexpr double kStreetDry = 11.0;      // a street keeps this far from the water's edge
 constexpr double kPlotDry = 14.0;        // and a plot's middle this far
 constexpr double kInfill = 130.0;        // a gap along a street is built on once the place has spread this much farther
-constexpr double kBackland = 260.0;      // and the ground behind the houses after this
+constexpr double kCloseUp = 300.0;       // the older a place, the slower its streets reach out: it closes up behind them
+constexpr double kLaterLane = 170.0;     // a lane is cut through between two older ones after this
+constexpr double kBackland = 260.0;      // and the ground behind the houses is built on after this
+constexpr double kFill = 330.0;          // what room is left along an old street is found and built on after this
 constexpr int kMostPlots = 2600;
 }  // namespace town_plan
 
@@ -63,6 +66,7 @@ struct TownPlot {
     bool by_water = false;    // a street's width or two from the water
     float water_m = 0;        // from its middle to the water
     int32_t serial = 0;       // its own number in the plan, for choices that stay with it
+    float since = 0;          // infill and backland: the age its ground was taken in, as a close, until it is built on
 };
 
 struct StreetNode {
@@ -78,10 +82,14 @@ struct TownPlan {
     std::vector<TownPlot> homes;    // homes, infill and backland together, oldest first
     std::vector<TownPlot> yards;    // oldest first
     std::vector<TownPlot> compounds;  // oldest first; the first few stand at a village's edge, inside the town it becomes
+    // The ground kept for infill and backland, by serial: a garden or a paddock from `since` until its age,
+    // when it is built on or a lane is cut through it.
+    std::vector<TownPlot> closes;
     std::vector<TownStreet> streets;
     bool has_landing = false;
     float landing_x = 0, landing_y = 0;  // where the first street down to the water ends
     float landing_age = 0;
+    float landing_water_m = 0;  // from there to the water's edge
     // The age of a place with this many homes: its streets, yards and compounds up to it exist.
     float age_of(int homes_built) const;
 };

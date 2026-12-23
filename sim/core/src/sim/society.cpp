@@ -2516,7 +2516,7 @@ int best_land(Ctx &x, const Group &from, const TakenLand &taken, int reach, doub
         // Living Resources: the land as the crops and herds they hold, or find wild there, would make it
         // (never more than the land's own best, so land short of that is passed over first).
         if (std::max({y.forage, y.farm(), y.herding()}) < min_people) continue;
-        if (!open_to_settlers(s, world, taken, c)) continue;
+        if (!open_to_settlers(world, taken, c)) continue;
         Way w = Way::Foraging;
         double k = living::settle_value(s, world, from, c, &w);
         if (k < min_people) continue;

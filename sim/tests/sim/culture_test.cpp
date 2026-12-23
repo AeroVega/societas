@@ -7,6 +7,7 @@
 #include <string>
 
 #include "doctest/doctest.h"
+#include "societas/sim/settlements.h"
 #include "societas/sim/simulation.h"
 #include "societas/util/half.h"
 #include "made_up_land.h"
@@ -300,12 +301,20 @@ TEST_CASE("contact carries several practices; each people takes up only what fit
     const int32_t farmers = add_group(s, w, plain, 700.0, 1.0, 2).id;
     REQUIRE(s.group(herders)->way == Way::Herding);
     REQUIRE(s.group(farmers)->way == Way::Farming);
-    run_years(s, w, sp, 90);
+    run_years(s, w, sp, founding::kPioneerYears);
+    CHECK(s.group(herders)->way == Way::Herding);
+    CHECK(uses_of(s, 1, kCanals) == 0);
+    run_years(s, w, sp, 90 - founding::kPioneerYears);
     INFO("giver uses " << practices_of(*s.group(giver_id)));
     // The herders hear of the plough and of granaries, and take up neither: no fields to plough, little grain to keep.
     CHECK(knows_of(s, 1, kPlough));
     CHECK(uses_of(s, 1, kPlough) == 0);
-    CHECK(uses_of(s, 1, kCanals) == 0);
+    // Nor do any who herd dig canals. Those of them who have settled a river's land to farm it since may.
+    for (const Group &g : s.groups) {
+        if (g.people != 1 || g.culture.use[kCanals] <= 0.0f) continue;
+        CHECK(g.way == Way::Farming);
+        CHECK(w.land(g.cell).river);
+    }
     // The dry-plain farmers take up the plough and granaries, but dig no canals: no river runs through their fields.
     const Group *fg = s.group(farmers);
     REQUIRE(fg != nullptr);

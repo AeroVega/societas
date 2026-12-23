@@ -441,7 +441,7 @@ void send_pioneers(Ctx &x) {
         bool near_free = false;
         for (const int c : world.rings(g.cell, people::kSplitReach)) {
             const LandYield &y = world.land(c);
-            if (y.land && y.settle && std::max({y.forage, y.farm(), y.herding()}) >= need && open_to_settlers(s, world, taken, c) &&
+            if (y.land && y.settle && std::max({y.forage, y.farm(), y.herding()}) >= need && open_to_settlers(world, taken, c) &&
                 living::settle_value(s, world, g, c) >= need) {
                 near_free = true;
                 break;
@@ -458,7 +458,7 @@ void send_pioneers(Ctx &x) {
         double best_score = 0.0, best_cost = 0.0, plain_score = 0.0;
         for (const auto &[c, cost] : reached) {
             const LandYield &y = world.land(c);
-            if (!y.land || !y.settle || std::max({y.forage, y.farm(), y.herding()}) < need || !open_to_settlers(s, world, taken, c)) continue;
+            if (!y.land || !y.settle || std::max({y.forage, y.farm(), y.herding()}) < need || !open_to_settlers(world, taken, c)) continue;
             const double k = living::settle_value(s, world, g, c);  // Living Resources: as their crops and herds make it
             if (k < need) continue;
             const double jitter = 0.9 + 0.2 * unit(key_of(world.seed(), 0x91013Eull ^ static_cast<uint64_t>(s.season),
@@ -561,7 +561,7 @@ void send_voyagers(Ctx &x) {
         for (const SocietyWorld::Landfall &l : world.sea_reach(g.cell, reach)) {
             if (world.landmass(l.cell) == home_mass) continue;  // across the sea: another shore, not their own
             const LandYield &y = world.land(l.cell);
-            if (!y.land || !y.settle || std::max({y.forage, y.farm(), y.herding()}) < need || !open_to_settlers(s, world, taken, l.cell)) continue;
+            if (!y.land || !y.settle || std::max({y.forage, y.farm(), y.herding()}) < need || !open_to_settlers(world, taken, l.cell)) continue;
             const double k = living::settle_value(s, world, g, l.cell);  // Living Resources: as their crops and herds make it
             if (k < need) continue;
             const double jitter = 0.9 + 0.2 * unit(key_of(world.seed(), 0x40Ea6Full ^ static_cast<uint64_t>(year),
@@ -1262,7 +1262,7 @@ void raid_check(Ctx &x, Contact &c, std::vector<Group *> &raiders, std::vector<G
         double best_score = 0.0;
         for (const int c2 : world.rings(rich->cell, people::kMoveReach)) {
             const LandYield &y = world.land(c2);
-            if (!y.land || !y.settle || !open_to_settlers(s, world, taken_cells, c2) ||
+            if (!y.land || !y.settle || !open_to_settlers(world, taken_cells, c2) ||
                 world.distance_km(c2, hungriest->cell) <= from_raiders + 30.0)
                 continue;
             const double score = living::settle_value(s, world, *rich, c2) * story_pull(s, world, target, c2);
@@ -1503,7 +1503,7 @@ bool leave_front(Ctx &x, const Contact &c, Group &g, const std::vector<Group *> 
     double best_score = 0.0;
     for (const int c2 : world.rings(old, people::kMoveReach)) {
         const LandYield &y = world.land(c2);
-        if (!y.land || !y.settle || !open_to_settlers(s, world, taken_cells, c2) ||
+        if (!y.land || !y.settle || !open_to_settlers(world, taken_cells, c2) ||
             from_enemy(c2) <= now_d + 30.0)
             continue;
         const double score = living::settle_value(s, world, g, c2) * story_pull(s, world, g.people, c2);

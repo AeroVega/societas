@@ -66,6 +66,17 @@ TEST_CASE("a town plan only adds to itself as a place grows") {
                 for (size_t i = 0; i < small.yards.size(); ++i) CHECK(same(small.yards[i], big.yards[i]));
                 for (size_t i = 0; i < small.compounds.size(); ++i) CHECK(same(small.compounds[i], big.compounds[i]));
                 CHECK(small.age_of(n) == big.age_of(n));
+                // The gardens between its houses are the same however far ahead it was laid out.
+                const float now = small.age_of(n);
+                const auto kept = [now](const TownPlan &p) {
+                    std::vector<int> serials;
+                    for (const TownPlot &c : p.closes)
+                        if (c.since <= now && c.age > now) serials.push_back(c.serial);
+                    std::sort(serials.begin(), serials.end());
+                    return serials;
+                };
+                CHECK(kept(small) == kept(big));
+                CHECK(!kept(small).empty());
                 // Its streets are the beginnings of the bigger place's.
                 for (size_t k = 0; k < small.streets.size(); ++k) {
                     REQUIRE(k < big.streets.size());

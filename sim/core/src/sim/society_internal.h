@@ -68,6 +68,7 @@ bool stay_and_grow(SocietyWorld &world, const Group &g, double now);
 struct TakenLand {
     std::vector<int32_t> cells;    // every place's cell and the cells of its footprint, sorted
     std::vector<int32_t> markets;  // the cells of the places ranked town or more, sorted
+    bool established = false;      // the people sow and are past their first generations here (founding::kPioneerYears)
     bool holds(int cell) const { return std::binary_search(cells.begin(), cells.end(), cell); }
     void take(int cell) { cells.insert(std::upper_bound(cells.begin(), cells.end(), cell), cell); }  // a place was founded there
     void release(int cell) {  // the band there moved on
@@ -79,7 +80,7 @@ TakenLand taken_land(const Society &s);
 std::vector<int32_t> group_cells(const Society &s);  // its cells alone
 // Whether a new place may stand on this cell: no one lives on it or works it, and the land leaves it
 // enough of the country around for its people (founding::elbow_room).
-bool open_to_settlers(const Society &s, SocietyWorld &world, const TakenLand &taken, int cell);
+bool open_to_settlers(SocietyWorld &world, const TakenLand &taken, int cell);
 // The cell of the largest town in the six districts round this one, or -1.
 int32_t market_next_door(const Society &s, const HexGrid &grid, int cell);
 // How much founders favour a cell for what lies at its door besides its yield: water, a road, a market

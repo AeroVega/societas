@@ -490,22 +490,10 @@ TEST_CASE("Promises: fast play and a mid-promise save judge the same seasons") {
     std::string error;
     REQUIRE(b.load(bytes.data(), bytes.size(), error));
     CHECK(a.state_hash() == b.state_hash());
-    ByteWriter tail;
-    a.society().save_traces(tail);
-    a.society().flame.save(tail);
-    a.society().shared_fire.save(tail);
-    a.society().flame.trial.save(tail);
-    a.society().save_lives(tail);
-    a.society().save_finds(tail);
-    a.society().save_reach(tail);
-    a.society().save_towns(tail);
-    a.society().save_bridges(tail);
-    a.society().save_capabilities(tail);
-    a.society().save_follows(tail);
-    a.society().save_powers(tail);
-    a.society().save_news(tail);
-    a.society().living.save(tail, a.society().groups);
-    bytes[bytes.size() - tail.bytes().size() - 1] = 127;  // invalid founding record
+    ByteWriter appendix, promise;  // the save ends with the appendix, which begins with the promise
+    a.society().save_appendix(appendix);
+    a.society().promises.save(promise);
+    bytes[bytes.size() - appendix.bytes().size() + promise.bytes().size() - 1] = 127;  // invalid founding record
     CHECK_FALSE(b.load(bytes.data(), bytes.size(), error));
     CHECK(a.state_hash() == b.state_hash());
     run_years(a, 4);
@@ -753,7 +741,8 @@ TEST_CASE("Weather trace follows a group and remembers its first site") {
 // Deilaita (9). Wool as its own good changed it again (a farming village that
 // keeps the hill flock shears it from season 15): the river is now Paidavai's
 // (group 2), the dry plain that gains is still Davaikish (8), and the turned
-// storm falls on the river valley of Deilaita (7).
+// storm falls on the river valley of Deilaita (7). Founding by what the land
+// gives (from year 40) moved one of them: the valley that gains is Taivai (9).
 TEST_CASE("Steered weather: rain at Lilada can spare the river at Paidavai") {
     Simulation sim;
     committed(sim);
@@ -783,7 +772,7 @@ TEST_CASE("Steered weather: rain at Lilada can spare the river at Paidavai") {
                 if (c.group == id) return c.local + c.downwind;
             return 0.0;
         };
-        CHECK(impact(8) > 50.0);
+        CHECK(impact(9) > 40.0);
         if (turn == 0) CHECK(impact(2) < -30.0);
         else CHECK(impact(2) == 0.0);
         if (turn == 1) CHECK(impact(7) < -30.0);

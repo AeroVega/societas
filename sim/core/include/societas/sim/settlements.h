@@ -47,8 +47,11 @@ constexpr double kShrineKm = 40.0;         // a blessed story's place this near
 // district or two, so its river valleys and coasts fill with neighbouring places; ordinary land leaves
 // free country between them; thin pasture, cold and dry ground take a wide hinterland each. A market
 // feeds some who live beside it, so places gather round a town where the way is easy; hard ground keeps
-// them apart. Gatherers (before anyone sows) range over all the land next to their camp.
+// them apart. Gatherers (before anyone sows) range over all the land next to their camp, and the first
+// generations in a country still have the pick of it: until then settlers keep a free district on every
+// side, look only at what the land feeds, and camp where they must. The gaps fill in after.
 namespace founding {
+constexpr int kPioneerYears = 40;        // from the first season they are counted
 // People a km2 the land feeds in a normal year, by the way of life that suits it best.
 constexpr double kThin = 1.0;            // below: two districts free on every side
 constexpr double kGood = 4.0;            // from here a river, a lake or the coast gives room for two neighbours (below, one)
@@ -66,7 +69,7 @@ constexpr double kMarketNearDraw = 1.12; // a town two districts away
 // How many of the six districts round a cell may already be lived on or worked when settlers found a
 // place there; -1 where even the ring beyond must be free. `days`: to cross the cell; `by_market`: a
 // town stands in one of the six.
-int elbow_room(const LandYield &land, double days, bool sowing, bool by_market);
+int elbow_room(const LandYield &land, double days, bool established, bool by_market);
 
 // How the people of a settled district live over it. The simulation counts them together (a Group is
 // the people of a district, some 780 km2); no one walks half a day to their fields, so beside the main

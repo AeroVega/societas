@@ -53,9 +53,11 @@ struct Tip {
     int rank;
     int steps;     // laid so far
     int to_branch; // steps until the next lane leaves it
-    int side;      // which side that lane takes
+    int lanes;     // that have left it
     double keep_m; // a street along the water holds this distance from it (0: none)
     bool to_landing;
+
+    bool fill = false;  // not a street's end: a piece of one, come back to for the room left along it
 
     double turn() const { return age - lead; }
 };
@@ -74,8 +76,12 @@ public:
         while (!tips_.empty() && homes_older_than(tips_.top().turn()) < want_) {
             Tip t = tips_.top();
             tips_.pop();
-            if (extend(t)) tips_.push(t);
+            if (t.fill) fill(t);
+            else if (extend(t)) tips_.push(t);
         }
+        for (const TownPlot &p : plan_.homes)
+            if (p.kind != PlotKind::Home) plan_.closes.push_back(p);
+        std::sort(plan_.closes.begin(), plan_.closes.end(), [](const TownPlot &a, const TownPlot &b) { return a.serial < b.serial; });
         const auto older = [](const TownPlot &a, const TownPlot &b) { return a.age < b.age; };
         std::stable_sort(plan_.homes.begin(), plan_.homes.end(), older);
         std::stable_sort(plan_.yards.begin(), plan_.yards.end(), older);
@@ -172,7 +178,7 @@ private:
 
     void start(double dx, double dy, int rank, double age, double keep, bool to_landing) {
         Tip t{age, rank == 0 ? 240.0 : 90.0, next_order_++, dx * (kSquare - 5.0), dy * (kSquare - 5.0), dx, dy, dx, dy, -1, rank, 0,
-              2 + static_cast<int>(3.0 * whim(3, next_order_)), whim(4, next_order_) < 0.5 ? 1 : -1, keep, to_landing};
+              2 + static_cast<int>(2.0 * whim(3, next_order_)), whim(4, next_order_) < 0.5 ? 1 : 0, keep, to_landing};
         if (ground_.water_m(t.x, t.y) < kStreetDry) return;
         t.street = static_cast<int>(plan_.streets.size());
         plan_.streets.push_back(TownStreet{{{static_cast<float>(t.x), static_cast<float>(t.y), static_cast<float>(age)}}, rank});
@@ -223,7 +229,7 @@ private:
     bool extend(Tip &t) {
         static constexpr double kPace[3] = {1.0, 1.4, 1.75};  // a lane is built up later than a street as far out
         const double pace = kPace[t.rank] * (t.keep_m > 0.0 ? 0.8 : 1.0);
-        const double age = t.age + kStep * pace;
+        const double age = t.age + kStep * pace * (1.0 + t.age / kCloseUp);
         double nx = 0, ny = 0, dx = 0, dy = 0;
         if (!step_from(t, age, nx, ny, dx, dy)) {
             if (t.to_landing) land(t);
@@ -258,7 +264,7 @@ private:
         // Into the square: nothing but its own first streets.
         if (std::hypot(nx, ny) < kSquare - 6.0) blocked = true;
         if (blocked) return false;
-        for (const Box &b : yields) give_up(b);
+        for (const Box &b : yields) give_up(b, age);
         TownStreet &street = plan_.streets[static_cast<size_t>(t.street)];
         if (joined) {
             street.nodes.push_back({static_cast<float>(jx), static_cast<float>(jy), static_cast<float>(age)});
@@ -275,10 +281,21 @@ private:
         t.age = age;
         ++t.steps;
         const double mx = 0.5 * (from_x + nx), my = 0.5 * (from_y + ny);
+        Tip later = t;
+        later.fill = true;
+        later.order = next_order_++;
+        later.x = mx;
+        later.y = my;
+        later.age = age + kFill;
+        later.lead = 0.0;
+        tips_.push(later);
         const bool branch = --t.to_branch <= 0 && t.rank < 2;
-        frontage(t, mx, my, branch ? t.side : 0);
+        // Lanes leave by either side in turn. Of every four, two are walked from the start; the ground kept
+        // for the others is a way out to the fields until the place has grown enough to build along it.
+        const int turn = t.lanes % 4, side = turn & 1 ? 1 : -1;
+        frontage(t, mx, my, branch ? side : 0);
         if (branch) {
-            const double a = t.side * (0.5 * kPi + 0.5 * (whim(t.street, 700 + t.steps) - 0.5));
+            const double a = side * (0.5 * kPi + 0.5 * (whim(t.street, 700 + t.steps) - 0.5));
             Tip lane = t;
             lane.order = next_order_++;
             lane.dx = dx * std::cos(a) - dy * std::sin(a);
@@ -288,18 +305,18 @@ private:
             lane.way_x = lane.dx;
             lane.way_y = lane.dy;
             lane.rank = t.rank + 1;
-            lane.age = age + 12.0;
+            lane.age = age + 12.0 + (turn < 2 ? 0.0 : kLaterLane * (0.7 + 0.6 * whim(t.street, 500 + t.steps)));
             lane.lead = 0.0;
             lane.steps = 0;
             lane.keep_m = 0.0;
             lane.to_landing = false;
-            lane.to_branch = 3 + static_cast<int>(3.0 * whim(t.street, 900 + t.steps));
-            lane.side = whim(t.street, 800 + t.steps) < 0.5 ? 1 : -1;
+            lane.to_branch = 2 + static_cast<int>(2.0 * whim(t.street, 900 + t.steps));
+            lane.lanes = whim(t.street, 800 + t.steps) < 0.5 ? 1 : 0;
             lane.street = static_cast<int>(plan_.streets.size());
             plan_.streets.push_back(TownStreet{{{static_cast<float>(mx), static_cast<float>(my), static_cast<float>(lane.age)}}, lane.rank});
             tips_.push(lane);
-            t.side = -t.side;
-            t.to_branch = 3 + static_cast<int>(3.0 * whim(t.street, 600 + t.steps));
+            ++t.lanes;
+            t.to_branch = 2 + static_cast<int>(2.0 * whim(t.street, 600 + t.steps));
         }
         const int most = t.rank == 0 ? 220 : t.rank == 1 ? 60 : 16;
         if (t.to_landing && ground_.water_m(nx, ny) < kStreetDry + 4.0) {
@@ -309,33 +326,52 @@ private:
         return t.steps < most;
     }
 
+    // An old quarter closes up: houses go wherever one fits, along a street and in the ground behind it.
+    void fill(const Tip &t) {
+        static constexpr double kAlong[5] = {0.0, 4.0, -4.0, 7.5, -7.5};
+        for (int side : {1, -1}) {
+            const double ox = -t.dy * side, oy = t.dx * side;
+            for (int row = 0; row < 3; ++row) {
+                const int k = t.steps * 8 + row * 2 + (side > 0);
+                const double set = kStreetHalf + 0.5 * kPlotDepth + row * (kPlotDepth + 0.8) + 1.6 * whim(t.street, 1200 + k);
+                for (double along : kAlong)
+                    if (plot(t, t.x + t.dx * along, t.y + t.dy * along, ox, oy, set, kPlotWidth, kPlotDepth,
+                             row == 0 ? PlotKind::Infill : PlotKind::Backland, t.age + 160.0 * whim(t.street, 1600 + k), t.age)) break;
+            }
+        }
+    }
+
     void land(const Tip &t) {
         if (plan_.has_landing || ground_.water_m(t.x, t.y) > 70.0) return;
         plan_.has_landing = true;
         plan_.landing_x = static_cast<float>(t.x);
         plan_.landing_y = static_cast<float>(t.y);
         plan_.landing_age = static_cast<float>(t.age);
+        plan_.landing_water_m = static_cast<float>(std::max(0.0, ground_.water_m(t.x, t.y)));
     }
 
     // The plots either side of the piece of street just laid, about its middle; none where a lane leaves it.
     void frontage(const Tip &t, double mx, double my, int lane_side) {
+        // Ground for a large work, reaching on ahead of the street's end: soon out along each of the first
+        // streets, farther apart after; on the other side where the water or a slope takes the first choice.
+        const int every = t.rank == 0 ? 16 : 20;
+        if (t.rank < 2 && t.steps % every == 3) {
+            const int first = whim(t.street, 37 + t.steps / every) < 0.5 ? 1 : -1;
+            const double ahead = 0.5 * kCompoundWidth - 9.0;
+            for (int side : {first, -first})
+                if (side != lane_side && plot(t, mx + t.dx * ahead, my + t.dy * ahead, -t.dy * side, t.dx * side,
+                                              kStreetHalf + 0.5 * kCompoundDepth + 1.0, kCompoundWidth, kCompoundDepth,
+                                              PlotKind::Compound, t.age)) break;
+        }
         for (int side : {1, -1}) {
             if (side == lane_side) continue;
             const double ox = -t.dy * side, oy = t.dx * side;
             const int k = t.steps * 2 + (side > 0);
             const double r = whim(t.street * 64 + 23, k);
-            // Ground for a large work, reaching on ahead of the street's end: soon out along each of the
-            // first streets, farther apart after.
-            const int every = t.rank == 0 ? 10 : 13;
-            if (t.rank < 2 && t.steps % every == 3 && side == (whim(t.street, 37 + t.steps / every) < 0.5 ? 1 : -1)) {
-                const double ahead = 0.5 * kCompoundWidth - 9.0;
-                plot(t, mx + t.dx * ahead, my + t.dy * ahead, ox, oy, kStreetHalf + 0.5 * kCompoundDepth + 1.0,
-                     kCompoundWidth, kCompoundDepth, PlotKind::Compound, t.age);
-            }
             // Barns, pens and workshops want ground, off the first streets' fronts.
             // One early on each of the first streets: a village of ten homes has its granary and its pen.
             const bool first_yard = t.rank == 0 && t.steps == 2 && side == (whim(t.street, 31) < 0.5 ? 1 : -1);
-            const bool yard = first_yard || (t.rank > 0 ? r < 0.16 : t.steps > 2 && r < 0.12);
+            const bool yard = first_yard || (t.rank > 0 ? r < 0.10 : t.steps > 2 && r < 0.08);
             const double on = 0.5 * kYardWidth - 9.0;  // clear of the last plot on this side
             if (yard && plot(t, mx + t.dx * on, my + t.dy * on, ox, oy, kStreetHalf + 0.5 * kYardDepth + 1.0, kYardWidth, kYardDepth, PlotKind::Yard, t.age + 6.0 * whim(t.street, 40 + k)))
                 continue;
@@ -343,15 +379,15 @@ private:
             // Three in ten of the first plots stay a garden until the place fills in.
             const bool gap = whim(t.street * 64 + 29, k) < (t.rank == 0 ? 0.24 : 0.36);
             const double age = t.age + 9.0 * whim(t.street, 120 + k) + (gap ? kInfill * (0.7 + 0.6 * whim(t.street, 160 + k)) : 0.0);
-            if (!plot(t, mx, my, ox, oy, set, kPlotWidth, kPlotDepth, gap ? PlotKind::Infill : PlotKind::Home, age)) continue;
-            if (whim(t.street * 64 + 31, k) < 0.6)
-                plot(t, mx, my, ox, oy, set + kPlotDepth + 1.0, kPlotWidth, kPlotDepth, PlotKind::Backland,
-                     age + kBackland * (0.7 + 0.6 * whim(t.street, 200 + k)));
+            if (!plot(t, mx, my, ox, oy, set, kPlotWidth, kPlotDepth, gap ? PlotKind::Infill : PlotKind::Home, age, t.age)) continue;
+            const double wait = whim(t.street * 64 + 31, k) < 0.6 ? kBackland : 2.0 * kBackland;
+            plot(t, mx, my, ox, oy, set + kPlotDepth + 1.0, kPlotWidth, kPlotDepth, PlotKind::Backland,
+                 age + wait * (0.7 + 0.6 * whim(t.street, 200 + k)), gap ? t.age : age);
         }
     }
 
     bool plot(const Tip &t, double mx, double my, double ox, double oy, double set, double width, double depth,
-              PlotKind kind, double age) {
+              PlotKind kind, double age, double since = 0.0) {
         const Box b{mx + ox * set, my + oy * set, t.dx, t.dy, 0.5 * width, 0.5 * depth, age, next_plot_++};
         const double reach = reach_of(b);
         if (std::hypot(b.x, b.y) < kSquare + 0.35 * depth) return false;
@@ -382,6 +418,7 @@ private:
         p.y = static_cast<float>(b.y);
         p.face = static_cast<float>(std::atan2(-oy, -ox));
         p.age = static_cast<float>(age);
+        p.since = static_cast<float>(since);
         p.kind = kind;
         p.on_square = kind < PlotKind::Yard && std::hypot(b.x, b.y) < kSquare + 16.0;
         p.on_main = t.rank == 0;
@@ -398,13 +435,18 @@ private:
         return true;
     }
 
-    void give_up(const Box &b) {
+    // A plot no one has built on gives way to a street that arrives at `age`.
+    void give_up(const Box &b, double age) {
         std::vector<Box> &boxes = cells_[bucket(b.x, b.y)].boxes;
         boxes.erase(std::remove_if(boxes.begin(), boxes.end(), [&](const Box &o) { return o.serial == b.serial; }), boxes.end());
         const auto is = [&](const TownPlot &p) { return p.serial == b.serial; };
         const auto home = std::find_if(plan_.homes.begin(), plan_.homes.end(), is);
         if (home != plan_.homes.end()) {
             ages_.erase(std::lower_bound(ages_.begin(), ages_.end(), b.age));
+            if (home->kind != PlotKind::Home) {
+                plan_.closes.push_back(*home);
+                plan_.closes.back().age = static_cast<float>(age);
+            }
             plan_.homes.erase(home);
             return;
         }

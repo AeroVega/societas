@@ -26,9 +26,9 @@ int rank_roles(int rank) { return std::clamp(rank - static_cast<int>(SettlementL
 
 int role_count(uint32_t roles) { return __builtin_popcount(roles & ((1u << kRoleCount) - 1u)); }
 
-int elbow_room(const LandYield &y, double days, bool sowing, bool by_market) {
+int elbow_room(const LandYield &y, double days, bool established, bool by_market) {
     using namespace founding;
-    if (!sowing || !(y.area_km2 > 0.0)) return 0;
+    if (!established || !(y.area_km2 > 0.0)) return 0;
     const double food = std::max({y.forage, y.farm(), y.herding()}) / y.area_km2;
     int room = food < kThin ? -1 : food >= kRich;
     if (y.river || y.coast || y.lake_shore) room += 1 + (food >= kGood);  // water, fish and a way to carry goods
@@ -379,13 +379,14 @@ std::vector<int32_t> group_cells(const Society &s) {
 TakenLand taken_land(const Society &s) {
     TakenLand t;
     t.cells = group_cells(s);
+    t.established = s.cultivation && s.season >= founding::kPioneerYears * people::kSeasons;
     for (const Group &g : s.groups)
         if (g.rank >= static_cast<int>(SettlementLevel::Town) && g.population > 0.0) t.markets.push_back(g.cell);
     std::sort(t.markets.begin(), t.markets.end());
     return t;
 }
 
-bool open_to_settlers(const Society &s, SocietyWorld &world, const TakenLand &taken, int cell) {
+bool open_to_settlers(SocietyWorld &world, const TakenLand &taken, int cell) {
     if (taken.holds(cell)) return false;
     const HexGrid &grid = world.grid();
     int neighbours = 0;
@@ -396,7 +397,7 @@ bool open_to_settlers(const Society &s, SocietyWorld &world, const TakenLand &ta
         ++neighbours;
         by_market = by_market || std::binary_search(taken.markets.begin(), taken.markets.end(), c);
     }
-    const int room = elbow_room(world.land(cell), world.travel(cell), s.cultivation, by_market);
+    const int room = elbow_room(world.land(cell), world.travel(cell), taken.established, by_market);
     if (neighbours > std::max(room, 0)) return false;
     if (room >= 0) return true;
     for (int e = grid.neighbor_begin(cell); e < grid.neighbor_end(cell); ++e) {
@@ -423,6 +424,7 @@ int32_t market_next_door(const Society &s, const HexGrid &grid, int cell) {
 
 double founding_draw(SocietyWorld &world, const TakenLand &taken, int cell) {
     using namespace founding;
+    if (!taken.established) return 1.0;
     const LandYield &y = world.land(cell);
     const double days = world.travel(cell);
     double draw = 1.0 / (1.0 + 0.1 * std::max(0.0, days - 1.0));

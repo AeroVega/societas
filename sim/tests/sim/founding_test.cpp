@@ -68,7 +68,7 @@ TEST_CASE("founding: watered, easy, good land takes neighbours and thin or hard 
     // A market feeds some who live beside it, where the way is easy; hard ground costs a neighbour.
     CHECK(elbow_room(plain, easy, true, true) == elbow_room(plain, easy, true, false) + 1);
     CHECK(elbow_room(rich_river, hard, true, true) < elbow_room(rich_river, easy, true, false));
-    // Before anyone sows, a camp ranges over all the land next to it, however rich.
+    // Before anyone sows, and in a people's first generations, free country on every side however rich.
     CHECK(elbow_room(rich_river, easy, false, true) == 0);
     for (double food : {0.2, 2.0, 5.0, 40.0, 400.0})
         for (bool water : {false, true}) {
@@ -83,12 +83,24 @@ TEST_CASE("founding: settlers stay off land that is lived on or worked, and a di
     SocietyWorld w;
     l.world(w);
     Society s;
-    s.cultivation = true;
     const int cell = l.at(0.0, 0.0);
-    TakenLand taken;
-    CHECK(open_to_settlers(s, w, taken, cell));
+    // The first generations have the pick of the country: nothing but free land on every side will do, and
+    // they weigh nothing but what it feeds.
+    CHECK_FALSE(taken_land(s).established);
+    s.cultivation = true;
+    s.season = founding::kPioneerYears * people::kSeasons - 1;
+    TakenLand taken = taken_land(s);
+    CHECK_FALSE(taken.established);
+    CHECK(founding_draw(w, taken, cell) == 1.0);
+    const int beside = l.grid->neighbor(l.grid->neighbor_begin(cell));
+    taken.take(beside);
+    CHECK_FALSE(open_to_settlers(w, taken, cell));
+    ++s.season;
+    taken = taken_land(s);
+    REQUIRE(taken.established);
+    CHECK(open_to_settlers(w, taken, cell));
     taken.take(cell);
-    CHECK_FALSE(open_to_settlers(s, w, taken, cell));
+    CHECK_FALSE(open_to_settlers(w, taken, cell));
     taken.release(cell);
     CHECK(taken.cells.empty());
 
@@ -97,7 +109,7 @@ TEST_CASE("founding: settlers stay off land that is lived on or worked, and a di
     int neighbours = 0;
     for (int e = l.grid->neighbor_begin(cell); e < l.grid->neighbor_end(cell); ++e) {
         taken.take(l.grid->neighbor(e));
-        CHECK(open_to_settlers(s, w, taken, cell) == (++neighbours <= room));
+        CHECK(open_to_settlers(w, taken, cell) == (++neighbours <= room));
     }
     CHECK(neighbours > room);  // it does fill
 }
