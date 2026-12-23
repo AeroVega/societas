@@ -18,10 +18,10 @@ vec3 instance_home(mat4 model) {
 // farther falls behind, and everything breathes in and out along its own small ellipse.
 // Returns the place, and in w how much of it to show (0 where it wraps around the far ends).
 vec4 drifted(vec3 home, float phase, float t) {
-	float shear = 0.0075 * home.x + 0.045;
+	float shear = 0.012 * home.x + 0.085;
 	float z = home.z + shear * t * (1.0 + 0.3 * sin(phase * 5.0));
 	z = mod(z + field_length * 0.5, field_length) - field_length * 0.5;
-	float w = t * 0.09 + phase * TAU;
+	float w = t * 0.13 + phase * TAU;
 	vec3 p = vec3(home.x + 0.22 * sin(w), home.y + 0.16 * sin(w * 1.13 + phase * 2.0), z + 0.44 * cos(w));
 	return vec4(p, smoothstep(0.0, 5.0, field_length * 0.5 - abs(z)));
 }

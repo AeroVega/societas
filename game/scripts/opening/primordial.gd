@@ -581,7 +581,7 @@ func _process(delta: float) -> void:
 	_dome_mat.set_shader_parameter("drift", drift_time)
 	for i in _great.size():
 		var g: Dictionary = GREAT[i]
-		var turn := Basis.from_euler(g["pose"]) * Basis((g["turn"] as Vector3).normalized(), drift_time * float(g["rate"]))
+		var turn := Basis.from_euler(g["pose"]) * Basis((g["turn"] as Vector3).normalized(), drift_time * float(g["rate"]) * 1.8)
 		_great[i].basis = turn.scaled(Vector3.ONE * float(g["size"]))
 	var size := get_viewport().get_visible_rect().size.y * maxf(get_viewport().get_final_transform().get_scale().y, 0.01)
 	var pixel := tan(deg_to_rad(_lens.fov) * 0.5) / maxf(size, 1.0)
@@ -595,7 +595,7 @@ func _process(delta: float) -> void:
 			_pose = Transform3D(Basis(_from.basis.get_rotation_quaternion().slerp(_to.basis.get_rotation_quaternion(), k)),
 				_from.origin.lerp(_to.origin, k))
 		# A slow sway, so the nearest rocks slide over the far ones.
-		var sway := Vector3(sin(drift_time * 0.047) * 0.34, sin(drift_time * 0.031 + 1.0) * 0.16, 0.0) * minf(pace, 1.0)
+		var sway := Vector3(sin(drift_time * 0.075) * 0.42, sin(drift_time * 0.052 + 1.0) * 0.20, 0.0) * minf(pace, 1.0)
 		_lens.transform = Transform3D(_pose.basis * Basis(Vector3(0, 0, 1), sin(drift_time * 0.023) * 0.012 * pace), _pose * sway)
 
 
