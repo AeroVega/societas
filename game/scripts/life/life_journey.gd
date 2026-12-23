@@ -381,6 +381,9 @@ func direct(delta: float) -> void:
 			_drift(delta)
 	if stage.active():
 		stage.advance(step if mode != REST else delta)
+		hud.sight(stage.caption)
+		if stage.cue != "" and Game.soundscape:
+			Game.soundscape.life(stage.cue, chapter_now(), replaying)
 	hud.sync()
 
 

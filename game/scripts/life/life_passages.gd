@@ -83,7 +83,8 @@ static func down_to(main: Node, chapter: Dictionary, before: Dictionary, from: D
 			out["eon"].append([t + 5.0, myr])
 			out["sun"].append([t, 150.0, 30.0])
 			out["close"] = t + 6.7
-			out["arrive"] = t + 9.5
+			out["arrive"] = t + 8.6
+			keys.append({"t": t + 17.0, "at": way[1], "dist": 0.5 * km, "tilt": 24.0 if shore else 52.0})
 		OXYGEN:
 			keys.append({"t": t, "at": way[0], "dist": 120.0 * km, "tilt": 19.0})
 			keys.append({"t": t + 3.6, "at": way[0].slerp(way[1], 0.75), "dist": 22.0 * km, "tilt": 14.0})
@@ -104,11 +105,12 @@ static func down_to(main: Node, chapter: Dictionary, before: Dictionary, from: D
 			keys.append({"t": t, "at": way[0], "dist": 90.0 * km, "tilt": 16.0})
 			keys.append({"t": t + 3.2, "at": way[0].slerp(way[1], 0.70), "dist": 26.0 * km, "tilt": 12.0})
 			keys.append({"t": t + 6.4, "at": way[0].slerp(way[1], 0.965), "dist": 5.0 * km, "tilt": 12.0})
-			keys.append({"t": t + 9.0, "at": way[1], "dist": 0.8 * km, "tilt": 14.0})
+			keys.append({"t": t + 9.0, "at": way[1], "dist": 0.8 * km, "tilt": 10.0})
+			keys.append({"t": t + 19.0, "at": way[1], "dist": 0.7 * km, "tilt": 9.0})
 			out["eon"].append([t + 6.0, myr])
-			out["sun"].append([t, 112.0, 22.0])
-			out["close"] = t + 8.0
-			out["arrive"] = t + 11.0
+			out["sun"].append([t, 112.0, 26.0])
+			out["close"] = t + 7.6
+			out["arrive"] = t + 10.0
 		ROOTS:
 			var run := _run(main, chapter)
 			var start: Vector3 = run["from"]
@@ -136,15 +138,18 @@ static func down_to(main: Node, chapter: Dictionary, before: Dictionary, from: D
 			keys.append({"t": t + 4.6, "at": way[0].slerp(way[1], 0.30), "dist": 62.0 * km, "tilt": 15.0})
 			keys.append({"t": t + 9.6, "at": way[0].slerp(way[1], 0.90), "dist": 34.0 * km, "tilt": 13.0})
 			keys.append({"t": t + 12.8, "at": way[1], "dist": 2.6 * km, "tilt": 13.0})
-			keys.append({"t": t + 18.0, "at": _on(way[1], way[0], way[1], 1.0 * km), "dist": 0.9 * km, "tilt": 15.0, "look": 34.0})
+			keys.append({"t": t + 18.0, "at": _on(way[1], way[0], way[1], 1.0 * km), "dist": 0.8 * km, "tilt": 11.0, "look": 34.0})
+			keys.append({"t": t + 21.0, "at": _on(way[1], way[0], way[1], 1.02 * km), "dist": 0.8 * km, "tilt": 11.0, "look": 34.0})
 			out["eon"].append([t + 6.0, myr])
 			out["sun"].append([t, 84.0, 24.0])
-			out["arrive"] = t + 12.0
+			out["close"] = t + 13.6
+			out["arrive"] = t + 14.6
 		PEOPLE:
 			keys.append({"t": t, "at": way[0], "dist": 170.0 * km, "tilt": 20.0})
 			keys.append({"t": t + 4.0, "at": way[0].slerp(way[1], 0.76), "dist": 30.0 * km, "tilt": 13.0})
 			keys.append({"t": t + 7.6, "at": way[0].slerp(way[1], 0.975), "dist": 4.0 * km, "tilt": 13.0})
-			keys.append({"t": t + 10.4, "at": way[1], "dist": 0.7 * km, "tilt": 14.0})
+			keys.append({"t": t + 10.4, "at": way[1], "dist": 0.7 * km, "tilt": 12.0})
+			keys.append({"t": t + 21.0, "at": _on(way[1], way[0], way[1], 0.05 * km), "dist": 0.7 * km, "tilt": 11.0})
 			# And out again to the land they will know (main.gd come_down's view).
 			keys.append({"t": t + 24.5, "at": _on(way[1], way[0], way[1], 0.2 * km), "dist": 1.0 * km, "tilt": 15.0})
 			keys.append({"t": t + 32.0, "at": place, "dist": main.LAND_DIST, "tilt": rad_to_deg(CameraRig.auto_tilt(main.LAND_DIST))})

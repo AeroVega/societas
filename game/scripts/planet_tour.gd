@@ -120,8 +120,12 @@ func _life(s: Dictionary) -> bool:
 			j.straight_to_people()
 		"seek":
 			# To a moment of the passage under way, to look at one picture of it.
+			if j.mode == LifeJourney.REST and j.at == int(s.get("chapter", j.at)):
+				j.mode = LifeJourney.DOWN
+				j.hud.flying()
 			await _until(func(): return j.mode == LifeJourney.DOWN and j.at == int(s.get("chapter", j.at)), 60.0)
-			j.t = float(s["to"])
+			# "close": so many seconds into the close view, whatever the way down took.
+			j.t = float(j.passage["close"]) + float(s["close"]) if s.has("close") else float(s["to"])
 			j.paused = bool(s.get("hold", false))
 		"people":
 			return await _name_them(int(s.get("mode", NameDialog.SANDBOX)), float(s.get("limit", 90.0)))
