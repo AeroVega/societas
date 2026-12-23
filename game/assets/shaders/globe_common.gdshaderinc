@@ -910,11 +910,17 @@ vec4 molten_at(vec3 up) {
 	float far = length(up - molten_dir) * 0.5;
 	float amount = clamp(molten * 1.7 - far * 0.7, 0.0, 1.0);
 	if (amount <= 0.0) return vec4(0.0);
-	float plates = value_noise(up * 11.0 + 3.0) * 0.55 + value_noise(up * 29.0) * 0.30 + value_noise(up * 71.0) * 0.15;
-	float seam = 1.0 - abs(2.0 * plates - 1.0) * 2.2;
-	float hot = smoothstep(1.0 - 1.25 * amount, 1.25 - 1.05 * amount, seam);
-	vec3 glow = mix(vec3(0.55, 0.07, 0.01), vec3(1.7, 0.72, 0.22), hot * amount) * mix(0.10, 1.35, hot);
-	return vec4(glow * amount, smoothstep(0.0, 0.25, amount));
+	// Slow swirls of melt, and crust in rafts on it that widen and join as it cools.
+	vec3 q = up + 0.10 * (vec3(value_noise(up * 5.0), value_noise(up * 5.0 + 17.0), value_noise(up * 5.0 + 41.0)) - 0.5);
+	float broad = value_noise(q * 7.0 + 3.0);
+	float plates = broad * 0.45 + value_noise(q * 19.0) * 0.33 + value_noise(q * 53.0) * 0.22;
+	float seam = 1.0 - smoothstep(0.0, 0.16, abs(plates - 0.5));   // the lines the rafts part along
+	float near = exp(-far * far * 9.0);                             // hottest where it was struck
+	float swell = smoothstep(0.30, 0.70, broad);
+	float hot = clamp(seam * mix(0.25, 1.0, amount) + (0.35 * swell + 0.75 * near - 0.15) * amount * amount, 0.0, 1.0);
+	vec3 glow = mix(vec3(0.10, 0.008, 0.002), vec3(0.62, 0.085, 0.010), smoothstep(0.0, 0.45, hot));
+	glow = mix(glow, vec3(1.25, 0.42, 0.075), smoothstep(0.40, 1.0, hot));
+	return vec4(glow * smoothstep(0.0, 0.6, amount), smoothstep(0.0, 0.25, amount));
 }
 
 // Lighting shared by both globes: relief from the surface normal (world

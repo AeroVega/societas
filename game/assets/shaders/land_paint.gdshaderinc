@@ -86,13 +86,20 @@ vec4 near_bush(vec2 q) {
 
 // `growth` 0..1 what the simulation lets grow, `trees` the stand's density, `farm` what is worked,
 // `far_trees` how far past the standing trees' reach this is.
-LandPaint land_paint(vec3 up, vec3 base_n, vec2 gm, vec2 dx, vec2 dy, float height_m, float above_sea, float rise, float km,
+// `lp` is the same place on the tile's face, km, unwrapped.
+LandPaint land_paint(vec3 up, vec3 base_n, vec2 lp, vec2 gm, vec2 dx, vec2 dy, float height_m, float above_sea, float rise, float km,
 		float rain, float warm, float growth, float trees, float far_trees, float farm, float ice, float wet_bank, GroundMix kinds) {
 	LandPaint o;
 	float px = max(length(dx), length(dy));
 	float lod_base = log2(max(px, 1e-4) * 256.0);
 	vec3 n2k = paint_noise_lod(gm, 2048.0, lod_base - 11.0);
 	vec3 n512 = paint_noise_lod(gm + 91.0, 512.0, lod_base - 9.0);
+	// From high over open country the ground's 2 km pattern would show as a weave. Broader ones take over.
+	float high_up = smoothstep(14.0, 60.0, px);
+	if (high_up > 0.0) {
+		n2k = mix(n2k, 0.5 + 0.50 * (ground_noise_open(lp + 5.1, 31.0) - 0.5), high_up);
+		n512 = mix(n512, 0.5 + 0.35 * (ground_noise_open(lp + 1.7, 11.0) - 0.5), high_up);
+	}
 	vec3 n128 = px < 52.0 ? paint_noise_lod(gm, 128.0, lod_base - 7.0) : vec3(0.5);
 	vec3 n32 = px < 13.0 ? paint_noise_lod(gm + 17.0, 32.0, lod_base - 5.0) : vec3(0.5);
 	vec3 n8 = px < 3.4 ? paint_noise_lod(gm, 8.0, lod_base - 3.0) : vec3(0.5);

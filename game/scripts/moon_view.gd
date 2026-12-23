@@ -27,7 +27,7 @@ var _moon_mat: ShaderMaterial
 var _impactor: MeshInstance3D
 var _impactor_mat: ShaderMaterial
 var _flash: MeshInstance3D
-var _flash_mat: StandardMaterial3D
+var _flash_mat: ShaderMaterial
 var _debris: MultiMeshInstance3D
 var _debris_mat: ShaderMaterial
 var _has_moon := false
@@ -58,10 +58,8 @@ func _ready() -> void:
 	_impactor_mat.shader = _moon_mat.shader
 	_impactor_mat.set_shader_parameter("tint", Color(0.62, 0.45, 0.36))
 	_impactor = _part("Impactor", sphere, _impactor_mat)
-	_flash_mat = StandardMaterial3D.new()
-	_flash_mat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
-	_flash_mat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
-	_flash_mat.blend_mode = BaseMaterial3D.BLEND_MODE_ADD
+	_flash_mat = ShaderMaterial.new()
+	_flash_mat.shader = load("res://assets/shaders/impact_glow.gdshader")
 	_flash = _part("ImpactFlash", sphere, _flash_mat)
 	var mm := MultiMesh.new()
 	mm.transform_format = MultiMesh.TRANSFORM_3D
@@ -195,7 +193,7 @@ func _animate_impact(t: float) -> void:
 		_impactor.position = contact + approach * (6.0 * (1.0 - k)) - d * sink * _impactor_radius * 1.6
 		# The planet's pull draws it out in the last moments.
 		_impactor.scale = Vector3.ONE * _impactor_radius * (1.0 - 0.35 * sink)
-		_impactor_mat.set_shader_parameter("heat", smoothstep(0.86, 1.0, k))
+		_impactor_mat.set_shader_parameter("heat", 0.8 * smoothstep(0.80, 1.0, k))
 	else:
 		_impactor.visible = false
 	if t < ARRIVE_S:
@@ -208,8 +206,8 @@ func _animate_impact(t: float) -> void:
 	if st < 2.4:
 		_flash.visible = true
 		_flash.position = d
-		_flash.scale = Vector3.ONE * (0.15 + 0.75 * (1.0 - pow(1.0 - minf(st / 0.9, 1.0), 3.0)))
-		_flash_mat.albedo_color = Color(1.0, 0.80, 0.52, pow(clampf(1.0 - st / 2.4, 0.0, 1.0), 1.5) * 0.9)
+		_flash.scale = Vector3.ONE * (0.3 + 1.1 * (1.0 - pow(1.0 - minf(st / 0.9, 1.0), 3.0)))
+		_flash_mat.set_shader_parameter("tone", Color(1.0, 0.74, 0.44, pow(clampf(1.0 - st / 2.4, 0.0, 1.0), 1.5)))
 	else:
 		_flash.visible = false
 	if globe:

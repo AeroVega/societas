@@ -358,7 +358,10 @@ void fragment() {
 			// What grows: what the simulation counts, and once life has come, the turf the climate feeds.
 			float turf = smoothstep(180.0, 620.0, v_rain) * smoothstep(-9.0, 1.0, v_annual_t);
 			float growth = v_life.x < 1e6 && open_world <= 0.0 ? max(smoothstep(0.02, 0.55, v_life.y) * 0.8, turf) * life_shown(v_life.x, 30.0) : 0.0;
-			paint = land_paint(up, macro_nw, ground_m, gm_dx, gm_dy, (v_elev - ocean_level) * exaggeration, above, v_elev - v_smooth, cam_d_km,
+			vec2 paint_km;
+			vec3 paint_e, paint_n;
+			cube_local_km(up, tile_face, paint_km, paint_e, paint_n);
+			paint = land_paint(up, macro_nw, paint_km, ground_m, gm_dx, gm_dy, (v_elev - ocean_level) * exaggeration, above, v_elev - v_smooth, cam_d_km,
 				v_rain, v_annual_t, growth, forest.x, forest.y, clamp(worked.g * 1.6, 0.0, 1.0), ice, river.bank, gm);
 			col = mix(col, paint.colour, paint_on);
 			final_nw = normalize(mix(final_nw, paint.normal_ws, paint_on));
@@ -625,22 +628,7 @@ void fragment() {
 				spec = look.spec;
 			}
 		}
-		if (u_air_on < 0.999) {
-			float veil = (1.0 - u_air_on) * (1.0 - exp(-cam_d_km / 22.0)) * (1.0 - smoothstep(0.003, 0.055, view_dist));
-			if (veil > 0.001) {
-				float forward = pow(max(0.0, dot(-view_ws, sun_dir)), 6.0);
-				vec3 air = mix(vec3(0.058, 0.095, 0.142), vec3(0.046, 0.069, 0.097)
-					+ vec3(0.24, 0.156, 0.082) * forward, aerial_blend);
-				emit += air * veil * smoothstep(0.02, 0.46, dot(up, sun_dir)) * pbr_mode;
-				col *= 1.0 - veil * 0.24;
-			}
-		}
-		// Subtle atmospheric aerial perspective on distant horizons in close-up view.
-		float aerial = smoothstep(0.055, 0.34, view_dist) * (1.0 - u_zoom_blend) * (1.0 - u_air_on) * 0.35;
-		if (aerial > 0.001) {
-			vec3 sky_haze = sample_ocean_sky(normalize(-view_ws + up * 0.25), up, sun_dir, v_air.x, v_air.y);
-			col = mix(col, sky_haze, aerial * 0.28);
-		}
+		distant_air(up, view_ws, view_dist, cam_d_km, aerial_blend, v_air, pbr_mode, col, emit);
 
 		// Subtle dusk glow & night fill.
 		float sun_h = dot(up, sun_dir);

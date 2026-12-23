@@ -1227,6 +1227,25 @@ void orbit_look(vec3 up, vec3 macro_nw, float land, float above, float ice, floa
 	}
 }
 
+// What the air between lays over far ground when the camera is low but above the air pass (air.gdshader).
+void distant_air(vec3 up, vec3 view_ws, float view_dist, float km, float valley, vec4 air, float lit, inout vec3 col, inout vec3 emit) {
+	if (u_air_on < 0.999) {
+		float veil = (1.0 - u_air_on) * (1.0 - exp(-km / 22.0)) * (1.0 - smoothstep(0.003, 0.055, view_dist));
+		if (veil > 0.001) {
+			float forward = pow(max(0.0, dot(-view_ws, sun_dir)), 6.0);
+			vec3 hue = mix(vec3(0.058, 0.095, 0.142), vec3(0.046, 0.069, 0.097)
+				+ vec3(0.24, 0.156, 0.082) * forward, valley);
+			emit += hue * veil * smoothstep(0.02, 0.46, dot(up, sun_dir)) * lit;
+			col *= 1.0 - veil * 0.24;
+		}
+	}
+	float aerial = smoothstep(0.055, 0.34, view_dist) * (1.0 - u_zoom_blend) * (1.0 - u_air_on) * 0.35;
+	if (aerial > 0.001) {
+		vec3 sky_haze = sample_ocean_sky(normalize(-view_ws + up * 0.25), up, sun_dir, air.x, air.y);
+		col = mix(col, sky_haze, aerial * 0.28);
+	}
+}
+
 // Shared lake, inland sea, and salt-pan shading (globe and close-up region).
 // `lake` packs (surface_m, salinity 0..1, log10(area_km2), presence: 1 water, 0.25 salt pan).
 // `shore_km` is the distance from its edge, above 0 inside, and `depth_m` the water's depth there.

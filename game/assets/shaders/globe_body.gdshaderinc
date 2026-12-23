@@ -188,8 +188,11 @@ void fragment() {
 			col = mix(col, vec3(0.045, 0.036, 0.032), melt.w);
 			rough = mix(rough, 0.8, melt.w);
 			spec = mix(spec, 0.1, melt.w);
-			emit += melt.rgb;
+			emit += melt.rgb * mix(0.30, 1.0, sqrt(clamp(dot(up, view_ws), 0.0, 1.0)));
 		}
+
+		// The open sea beyond the streamed terrain lies in the same air as the terrain beside it.
+		distant_air(up, view_ws, length(VERTEX), cam_d_km, 0.0, v_air, pbr_mode, col, emit);
 
 		// Soft warm twilight band along the terminator (tinted by surface luminance so ocean stays deep).
 		vec3 dusk = vec3(0.42, 0.16, 0.04) * (1.0 + 1.8 * v_air.y) * exp(-v_air.x);

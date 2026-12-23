@@ -619,9 +619,11 @@ func _sync_moon() -> void:
 			_watch_moon()
 
 
-# From above the orbit and far enough out to watch the disc gather into a moon.
+# From above the orbit and far enough out to watch the disc gather into a moon, with the day
+# side in sight.
 func _watch_moon() -> void:
-	rig.focus_on((_moon_strike.rotated(Vector3.UP, 0.6) + Vector3.UP * 0.9).normalized(), 5.2)
+	var from := _moon_strike.rotated(Vector3.UP, 0.6) + Vector3.UP * 0.9 + globe.sun_dir_shown * 1.1
+	rig.focus_on(from.normalized() if from.length() > 0.3 else _moon_strike, 4.6)
 
 
 # The giant impact: the small planet comes in, and the act reaches the

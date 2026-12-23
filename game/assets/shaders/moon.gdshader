@@ -36,8 +36,12 @@ void fragment() {
 	float light = clamp(dot(nw, normalize(sun_dir)), 0.0, 1.0);
 	ALBEDO = col * (0.04 + 0.96 * smoothstep(0.0, 0.25, light) * (0.55 + 0.45 * light));
 	if (heat > 0.0) {
-		float crust = noise(n * 5.0) * 0.6 + noise(n * 13.0) * 0.4;
-		float open_rock = smoothstep(1.05 - heat * 1.05, 1.25 - heat * 1.05, 1.0 - abs(2.0 * crust - 1.0) + 0.25 * heat);
-		ALBEDO = mix(ALBEDO * (1.0 - 0.7 * heat), mix(vec3(0.75, 0.13, 0.02), vec3(1.6, 0.85, 0.35), heat * heat), open_rock * heat);
+		float broad = noise(n * 3.0 + 2.0);
+		float crust = broad * 0.45 + noise(n * 8.0) * 0.33 + noise(n * 21.0) * 0.22;
+		float seam = 1.0 - smoothstep(0.0, 0.16, abs(crust - 0.5));
+		float hot = clamp(seam * mix(0.25, 1.0, heat) + 0.40 * smoothstep(0.3, 0.7, broad) * heat * heat, 0.0, 1.0);
+		vec3 glow = mix(vec3(0.10, 0.008, 0.002), vec3(0.62, 0.085, 0.010), smoothstep(0.0, 0.45, hot));
+		glow = mix(glow, vec3(1.25, 0.42, 0.075), smoothstep(0.40, 1.0, hot)) * mix(0.35, 1.0, clamp(dot(NORMAL, VIEW), 0.0, 1.0));
+		ALBEDO = ALBEDO * (1.0 - 0.7 * heat) + glow * smoothstep(0.0, 0.5, heat);
 	}
 }
