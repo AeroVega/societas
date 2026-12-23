@@ -291,7 +291,7 @@ static func star_field() -> MultiMeshInstance3D:
 	mm.transform_format = MultiMesh.TRANSFORM_3D
 	mm.use_colors = true
 	var quad := QuadMesh.new()
-	quad.size = Vector2(0.20, 0.20)
+	quad.size = Vector2(0.17, 0.17)
 	mm.mesh = quad
 	mm.instance_count = 2500
 	for i in mm.instance_count:
@@ -312,8 +312,8 @@ static func star_field() -> MultiMeshInstance3D:
 	soft.fill_from = Vector2(0.5, 0.5)
 	soft.fill_to = Vector2(1.0, 0.5)
 	soft.gradient = Gradient.new()
-	soft.gradient.offsets = PackedFloat32Array([0.0, 0.35, 1.0])
-	soft.gradient.colors = PackedColorArray([Color.WHITE, Color(0.55, 0.55, 0.55), Color.BLACK])
+	soft.gradient.offsets = PackedFloat32Array([0.0, 0.62, 1.0])
+	soft.gradient.colors = PackedColorArray([Color.WHITE, Color.WHITE, Color.BLACK])
 	mat.albedo_texture = soft
 	var stars := MultiMeshInstance3D.new()
 	stars.multimesh = mm
