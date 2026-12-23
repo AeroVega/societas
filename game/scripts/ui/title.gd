@@ -1,74 +1,81 @@
+# The title: the game's mark and a short menu over the young system the planet will form in
+# (scripts/opening/primordial.gd). The first time in a run it opens with a splash: the mark comes
+# to light on black, stands while the main scene's heavy parts are read (opening/backstage.gd),
+# then moves to its place as the star lights the rocks behind it.
 # Tool runs (benchmark, screenshots, review kit) pass command-line
 # arguments and go straight to the default planet.
 class_name TitleScreen
 extends Control
 
 const Stories := preload("res://scripts/ui/aru_stories.gd")
+const REVEAL_S := 1.7       # the mark comes to light
+const DAWN_S := 2.3         # and goes to its place
+const STAND_S := 0.35       # the least it stands still between the two
+const STAND_MOST_S := 9.0   # and the longest: what is not read by then is read later
+const GLEAM_EVERY := 17.0
+
+static var _splashed := false   # the splash has been seen in this run
+
 var _first: Button
 var _menu: VBoxContainer
 var _overlay: CenterContainer
+var _stage: Primordial
+var _emblem: TextureRect
+var _emblem_material: ShaderMaterial
+var _shade: TextureRect
+var _version: Label
+var _splash := -1.0         # seconds into the splash; below 0, it is over
+var _stood := 0.0
+var _dawn := 0.0            # 0 the mark in the middle on black, 1 in its place over the field
+var _gleam := 6.0
+var _lighting: Tween
 
 
 func _ready() -> void:
 	if Game.automated:
 		Game.start_new.call_deferred(Game.default_config())
 		return
-	theme = Game.theme
+	theme = OpeningLook.theme()
 	set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
-	add_child(preload("res://scripts/ui/first_light.gd").new())
+	var here_before := Game.stage != null and is_instance_valid(Game.stage)
+	_stage = Primordial.ensure()
+	_stage.move_to(Primordial.title_pose(), 2.6)
+	_shade = OpeningLook.shade(0.56, 0.90)
+	add_child(_shade)
+	_emblem = TextureRect.new()
+	_emblem.texture = load(OpeningLook.EMBLEM)
+	_emblem.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+	_emblem.stretch_mode = TextureRect.STRETCH_SCALE
+	_emblem.texture_filter = CanvasItem.TEXTURE_FILTER_LINEAR_WITH_MIPMAPS
+	_emblem.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_emblem_material = ShaderMaterial.new()
+	_emblem_material.shader = load("res://assets/shaders/opening/emblem.gdshader")
+	_emblem.material = _emblem_material
+	add_child(_emblem)
 
-	var center := CenterContainer.new()
-	center.resized.connect(_fit.bind(center))
-	center.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
-	add_child(center)
 	_menu = VBoxContainer.new()
-	_menu.add_theme_constant_override("separation", 12)
-	_menu.custom_minimum_size = Vector2(360, 0)
-	center.add_child(_menu)
-	var title := Label.new()
-	title.text = "SOCIETAS"
-	title.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	title.add_theme_font_size_override("font_size", 64)
-	title.add_theme_color_override("font_color", UiTheme.TEXT)
-	_menu.add_child(title)
-	var sub := UiTheme.note("Shape a planet. Decide who gets the rain.")
-	sub.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	sub.add_theme_color_override("font_color", Color("ffdbac"))
-	sub.add_theme_font_size_override("font_size", 15)
-	sub.add_theme_constant_override("outline_size", 4)
-	sub.add_theme_color_override("font_outline_color", Color("171726be"))
-	_menu.add_child(sub)
-	var gap := Control.new()
-	gap.custom_minimum_size = Vector2(0, 24)
-	_menu.add_child(gap)
-	var items := [["New game", Game.go_to_new_game], ["Load game", _show_load], ["Options", _show_options],
-			["Quit", Game.quit_game]]
-	if Stories.available():
-		items.push_front(["Stories of the Aru", _show_stories])
-	for item in items:
-		var b := UiTheme.button(item[0], item[1])
-		b.custom_minimum_size = Vector2(0, 44)
-		b.add_theme_font_size_override("font_size", UiTheme.FONT_SIZE + 3)
-		if _first == null:
-			_first = b
-			if item[1] == _show_stories:
-				b.add_theme_color_override("font_color", UiTheme.ACCENT)
-		b.add_theme_stylebox_override("normal", UiTheme._box(Color("0c1727dd"), Color("ffe2af3b"), 4))
-		b.add_theme_stylebox_override("hover", UiTheme._box(Color("313143"), UiTheme.ACCENT, 4))
-		_menu.add_child(b)
-	_first.grab_focus()
-
+	add_child(_menu)
+	_version = UiTheme.note(build_text())
+	_version.name = "BuildLabel"
+	_version.autowrap_mode = TextServer.AUTOWRAP_OFF
+	_version.add_theme_color_override("font_color", Color(OpeningLook.DIM, 0.62))
+	_version.set_anchors_and_offsets_preset(Control.PRESET_BOTTOM_LEFT, Control.PRESET_MODE_MINSIZE, 16)
+	add_child(_version)
 	_overlay = CenterContainer.new()
 	_overlay.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	_overlay.visible = false
 	add_child(_overlay)
-	_overlay.resized.connect(_fit.bind(_overlay))
+	_overlay.resized.connect(_fit)
+	resized.connect(_lay_out)
+	_lay_out()
 
-	var version := UiTheme.note(build_text())
-	version.name = "BuildLabel"
-	version.autowrap_mode = TextServer.AUTOWRAP_OFF
-	version.set_anchors_and_offsets_preset(Control.PRESET_BOTTOM_LEFT, Control.PRESET_MODE_MINSIZE, 16)
-	add_child(version)
+	add_child(Backstage.new())
+	var straight_in := Game.ui_shot != "" or Game.ui_panel != "" or Game.story_error != ""
+	if _splashed or straight_in:
+		_open(0.0 if here_before or straight_in else 0.7)
+	else:
+		_begin_splash()
+	_splashed = true
 	if Game.ui_panel == "stories" or Game.story_error != "":
 		_show_stories()
 	elif Game.ui_panel == "load":
@@ -78,6 +85,149 @@ func _ready() -> void:
 	elif Game.ui_panel == "controls":
 		_show_options()
 		(_overlay.get_child(_overlay.get_child_count() - 1) as OptionsPanel).show_controls()
+
+
+# --- Where things stand ----------------------------------------------------------------
+
+# Everything is measured from the window's height, so the title keeps its proportions from a
+# laptop to a television; on a narrow window it gives way to the width.
+func _lay_out() -> void:
+	var unit := minf(size.y, size.x * 0.72)
+	var left := minf(size.x * 0.066, unit * 0.13)
+	var words := maxi(roundi(unit * 0.036), 17)
+	var chosen := get_viewport().gui_get_focus_owner()
+	var chosen_text: String = chosen.text if chosen is Button and _menu.is_ancestor_of(chosen) else ""
+	for c in _menu.get_children():
+		_menu.remove_child(c)
+		c.queue_free()
+	_first = null
+	var items := [["New Game", Game.go_to_new_game], ["Load Game", _show_load], ["Options", _show_options],
+			["Quit", Game.quit_game]]
+	if Stories.available():
+		items.push_front(["Stories of the Aru", _show_stories])
+	_menu.add_theme_constant_override("separation", roundi(unit * 0.0135))
+	var again: Button = null
+	for item in items:
+		var b := OpeningLook.menu_item(item[0], item[1], words)
+		_menu.add_child(b)
+		if _first == null:
+			_first = b
+		if item[0] == chosen_text:
+			again = b
+	if again != null:
+		again.grab_focus()
+	_menu.reset_size()
+	var home := _emblem_home(unit, left)
+	_menu.position = Vector2(home.position.x + home.size.x * 0.055, home.end.y + unit * 0.052)
+	_place_emblem()
+
+
+func _emblem_home(unit: float, left: float) -> Rect2:
+	var high := unit * 0.385
+	return Rect2(Vector2(left * 0.82, unit * 0.062), Vector2(high * 1077.0 / 900.0, high))
+
+
+func _place_emblem() -> void:
+	var unit := minf(size.y, size.x * 0.72)
+	var home := _emblem_home(unit, minf(size.x * 0.066, unit * 0.13))
+	var high := unit * 0.56
+	var middle := Rect2(size * 0.5 - Vector2(high * 1077.0 / 900.0, high) * 0.5, Vector2(high * 1077.0 / 900.0, high))
+	var k := Primordial._ease(clampf(_dawn, 0.0, 1.0))
+	if UiMotion.reduced():
+		# No travel: it fades out in the middle and in again in its place.
+		k = 0.0 if _dawn < 0.5 else 1.0
+		_emblem.modulate.a = absf(_dawn - 0.5) * 2.0
+	_emblem.position = middle.position.lerp(home.position, k)
+	_emblem.size = middle.size.lerp(home.size, k)
+
+
+# --- The splash --------------------------------------------------------------------------
+
+func _begin_splash() -> void:
+	_splash = 0.0
+	_dawn = 0.0
+	_menu.modulate.a = 0.0
+	_version.modulate.a = 0.0
+	_menu.process_mode = Node.PROCESS_MODE_DISABLED
+	_emblem_material.set_shader_parameter("reveal", 0.0)
+	_stage.exposure = 0.0
+	_place_emblem()
+
+
+# Straight to the menu, from black if the field was not there before it.
+func _open(fade: float) -> void:
+	_splash = -1.0
+	_dawn = 1.0
+	_emblem_material.set_shader_parameter("reveal", 1.0)
+	_menu.process_mode = Node.PROCESS_MODE_INHERIT
+	_place_emblem()
+	if fade > 0.0:
+		_stage.exposure = 0.0
+	_light(1.0, fade)
+	for c in [_menu, _version, _emblem]:
+		if fade > 0.0 or c.modulate.a > 0.99:
+			c.modulate.a = 0.0
+		create_tween().tween_property(c, "modulate:a", 1.0, 0.45)
+	if not _overlay.visible:
+		_first.grab_focus()
+
+
+func _process(delta: float) -> void:
+	if _stage == null:
+		return
+	delta = minf(delta, 0.05)
+	if _splash >= 0.0:
+		_splash += delta
+		if _splash < REVEAL_S:
+			_emblem_material.set_shader_parameter("reveal", _splash / REVEAL_S)
+			Backstage.wait = true
+		elif _dawn <= 0.0 and (_stood < STAND_S or (not Backstage.done() and _splash < STAND_MOST_S)):
+			# Nothing moves now, so nothing can be seen to stop.
+			_emblem_material.set_shader_parameter("reveal", 1.0)
+			Backstage.wait = false
+			_stood += delta
+		else:
+			if _dawn <= 0.0 and Game.soundscape:
+				Game.soundscape.opening("dawn")
+			_dawn = minf(_dawn + delta / DAWN_S, 1.0)
+			_place_emblem()
+			_stage.exposure = pow(smoothstep(0.0, 0.95, _dawn), 1.6)
+			_menu.modulate.a = smoothstep(0.72, 1.0, _dawn)
+			_version.modulate.a = _menu.modulate.a
+			if _dawn >= 1.0:
+				_splash = -1.0
+				_menu.process_mode = Node.PROCESS_MODE_INHERIT
+				_first.grab_focus()
+		return
+	if UiMotion.reduced():
+		_emblem_material.set_shader_parameter("gleam", -1.0)
+		return
+	_gleam += delta
+	_emblem_material.set_shader_parameter("gleam", fmod(_gleam, GLEAM_EVERY) / 2.6)
+
+
+func _end_splash() -> void:
+	Backstage.wait = false
+	_open(0.5)
+	_emblem.modulate.a = 1.0
+
+
+# Brings the field's light to `to` over some seconds.
+func _light(to: float, seconds: float) -> void:
+	if _lighting:
+		_lighting.kill()
+	if seconds <= 0.0:
+		_stage.exposure = to
+		return
+	_lighting = create_tween()
+	_lighting.tween_property(_stage, "exposure", to, seconds)
+
+
+func _input(event: InputEvent) -> void:
+	# Any key, button or click passes the splash, and does nothing else.
+	if _splash >= 0.0 and event.is_pressed() and not event.is_echo() and not event is InputEventMouseMotion:
+		get_viewport().set_input_as_handled()
+		_end_splash()
 
 
 # The commit this build came from (stamped into the simulation library when it
@@ -94,31 +244,37 @@ static func build_text() -> String:
 	return text
 
 
-func _fit(container: CenterContainer) -> void:
-	if container == _overlay and (_overlay.get_child_count() == 0 or not _overlay.get_child(-1) is Stories):
-		container.scale = Vector2.ONE
+func _fit() -> void:
+	if _overlay.get_child_count() == 0 or not _overlay.get_child(-1) is Stories:
+		_overlay.scale = Vector2.ONE
 		return
-	var k := minf(container.size.x / 1200, container.size.y / 780)
-	container.pivot_offset = container.size * 0.5
-	container.scale = Vector2.ONE * clampf(k, 0.85, 1.6)
+	var k := minf(_overlay.size.x / 1200, _overlay.size.y / 780)
+	_overlay.pivot_offset = _overlay.size * 0.5
+	_overlay.scale = Vector2.ONE * clampf(k, 0.85, 1.6)
 
 
 func _show_panel(panel: Control) -> void:
 	for c in _overlay.get_children():
 		c.queue_free()
 	_overlay.add_child(panel)
-	_fit(_overlay)
+	_fit()
 	_overlay.visible = true
 	_menu.visible = false
+	_emblem.visible = false
+	_shade.visible = false
+	_light(0.26, 0.3)
 	UiMotion.reveal(panel)
 
 
 func _close_panel() -> void:
 	_overlay.visible = false
+	_emblem.visible = true
+	_shade.visible = true
+	_light(1.0, 0.4)
 	for c in _overlay.get_children():
 		c.queue_free()
 	Game.story_slots(false)
-	UiMotion.reveal(_menu)
+	_menu.visible = true
 	_first.grab_focus()
 
 

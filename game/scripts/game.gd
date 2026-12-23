@@ -33,6 +33,8 @@ signal settings_changed
 signal controls_changed
 
 var soundscape: Node
+var formation: FormationFilm
+var stage: Primordial   # the opening's asteroid field, kept from the title to the planet (Primordial.ensure)
 var _quitting := false
 var theme: Theme
 var templates: Array = []
@@ -46,6 +48,7 @@ var settings := {
 	"ambience": 50,
 	"developer_mode": false,
 	"reduce_motion": false,
+	"formation_film": true,  # a new planet's formation plays before Part 1 (scripts/opening/formation_film.gd)
 	"minimaps_shown": false,
 	# What the globe shows besides the planet (sprint 4): each can be hidden.
 	"show_sun": true,
@@ -202,6 +205,7 @@ func load_settings() -> void:
 	settings.autosave_minutes = minutes if minutes in AUTOSAVE_MINUTES else 5
 	settings.developer_mode = bool(cfg.get_value("developer", "developer_mode", settings.developer_mode))
 	settings.reduce_motion = bool(cfg.get_value("interface", "reduce_motion", settings.reduce_motion))
+	settings.formation_film = bool(cfg.get_value("interface", "formation_film", settings.formation_film))
 	settings.minimaps_shown = bool(cfg.get_value("interface", "minimaps_shown", settings.minimaps_shown))
 	for key in VIEW_SETTINGS:
 		settings[key] = bool(cfg.get_value("view", key, settings[key]))
@@ -239,6 +243,7 @@ func save_settings() -> void:
 		cfg.set_value("audio", key, settings[key])
 	cfg.set_value("developer", "developer_mode", settings.developer_mode)
 	cfg.set_value("interface", "reduce_motion", settings.reduce_motion)
+	cfg.set_value("interface", "formation_film", settings.formation_film)
 	cfg.set_value("interface", "minimaps_shown", settings.minimaps_shown)
 	for key in VIEW_SETTINGS:
 		cfg.set_value("view", key, settings[key])
@@ -338,6 +343,38 @@ func start_story(kind: String, bytes: PackedByteArray) -> void:
 func start_new(config: Dictionary) -> void:
 	_pending = {"new": config}
 	get_tree().change_scene_to_file(MAIN_SCENE)
+
+
+# A new planet the player asked for: its formation plays (or, with the film off or motion
+# reduced, a short fade) while the main scene is built behind it. The planet is made at once
+# and held at its first moment until the film hands it over (WorldConfig::hold). `sheet`, the
+# screen the player confirmed on, fades out over the film's first moments.
+func form_planet(config: Dictionary, sheet: Control = null) -> void:
+	if forming():
+		return
+	var cfg := config.duplicate()
+	cfg["hold"] = true
+	_pending = {"new": cfg}
+	formation = FormationFilm.new()
+	get_tree().root.add_child(formation)
+	if sheet != null:
+		formation.see_off(sheet)
+	ResourceLoader.load_threaded_request(MAIN_SCENE)
+	while ResourceLoader.load_threaded_get_status(MAIN_SCENE) == ResourceLoader.THREAD_LOAD_IN_PROGRESS:
+		await get_tree().process_frame
+	var scene := ResourceLoader.load_threaded_get(MAIN_SCENE) as PackedScene
+	if scene == null or get_tree().change_scene_to_packed(scene) != OK:
+		push_error("The main scene could not be opened.")
+		formation.queue_free()
+		formation = null
+		_pending = {}
+		Primordial.dismiss()
+		go_to_title()
+
+
+# Whether the formation film has the screen.
+func forming() -> bool:
+	return formation != null and is_instance_valid(formation) and formation.playing
 
 
 func start_load(slot: String) -> void:

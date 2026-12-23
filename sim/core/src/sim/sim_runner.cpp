@@ -1126,6 +1126,13 @@ void SimRunner::finish_saves() {
     }
 }
 
+void SimRunner::release() {
+    if (!clock_held_.exchange(false)) return;
+    force_publish_.store(true);
+    std::lock_guard<std::mutex> lock(wake_mutex_);
+    wake_.notify_all();
+}
+
 void SimRunner::push(const Command &command) {
     Request r{Request::Apply, WorldConfig{}, {}, {}, {}, {}, command, 0};
     enqueue(std::move(r));
@@ -1311,6 +1318,7 @@ bool SimRunner::handle_queue() {
                 before_hardship_edit_.reset();
                 hardship_change_ = {};
                 has_planet_ = true;
+                clock_held_.store(req.kind == Request::NewPlanet && req.config.hold);
                 last_message_.clear();
             } else {
                 last_message_ = error;
@@ -1516,6 +1524,8 @@ void SimRunner::publish(double tick_ms) {
         std::lock_guard<std::mutex> lock(preview_snap_mutex_);
         latest_preview_ = std::move(pv_out);
     }
+    snap->held = clock_held_.load();
+    snap->paused = snap->paused || snap->held;
     snap->busy = busy_.load();
     snap->planet_serial = planet_serial_;
     snap->message = last_message_;
@@ -1582,7 +1592,7 @@ void SimRunner::loop() {
         uint64_t tick = 0;
         {
             std::lock_guard<std::mutex> lock(sim_mutex_);
-            if (has_planet_) {
+            if (has_planet_ && !clock_held_.load()) {
                 const bool was_running = !sim_->paused();
                 const auto t0 = Clock::now();
                 sim_->step();
@@ -1619,7 +1629,7 @@ void SimRunner::run_ticks_now(int n) {
     {
         std::lock_guard<std::mutex> lock(sim_mutex_);
         apply_view();
-        if (has_planet_)
+        if (has_planet_ && !clock_held_.load())
             for (int i = 0; i < n; ++i) sim_->step();
     }
     publish();

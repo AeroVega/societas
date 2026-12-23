@@ -9,4 +9,5 @@ try {
     & go build -trimpath -ldflags "-s -w -H=windowsgui" -o (Join-Path $root "Societas.exe") .
     if ($LASTEXITCODE -ne 0) { throw "go build failed" }
 } finally { Pop-Location }
+& "$PSScriptRoot\set-exe-icon.ps1" -Exe (Join-Path $root "Societas.exe")
 Write-Host "Built $root\Societas.exe"

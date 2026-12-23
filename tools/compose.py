@@ -18,10 +18,10 @@ def clock(seconds):
     return np.arange(round(RATE * seconds)) / RATE
 
 
-def band(t, low, high):
+def band(t, low, high, rng=RNG):
     freq = np.fft.rfftfreq(t.size, 1 / RATE)
     curve = np.exp(-((freq / high) ** 2 + (low / (freq + 0.001)) ** 2))
-    x = np.fft.irfft(np.fft.rfft(RNG.standard_normal(t.size)) * curve, n=t.size)
+    x = np.fft.irfft(np.fft.rfft(rng.standard_normal(t.size)) * curve, n=t.size)
     return x / np.std(x)
 
 
@@ -112,6 +112,88 @@ def beds():
     save("embers", fire, .08)
 
 
+def strings(t, notes, rng, drift, periodic=0.0):
+    """A wide, slow choir of saw-like partials: the opening's pad. A periodic one closes on
+    itself after `periodic` seconds."""
+    sides = []
+    for _ in range(2):
+        a = np.zeros_like(t)
+        for note, gain in notes:
+            f = 440 * 2 ** ((note - 69) / 12)
+            for _ in range(5):
+                near = f * (1 + rng.uniform(-drift, drift))
+                for k in range(1, 9):
+                    if near * k > 3200:
+                        break
+                    p = near * k
+                    if periodic:
+                        p = round(p * periodic) / periodic
+                    a += gain / k ** 1.75 * np.sin(TAU * (p * t + rng.random()))
+        sides.append(a / 5)
+    return sides
+
+
+def opening():
+    """What the title, the making of the planet and its reveal are heard with. The arrival's
+    chord is the fire's own three notes (D, A, D) with the ninth over them."""
+    rng = np.random.default_rng(4567)
+
+    # Under the title: one breath in three, closing on itself.
+    span = 24
+    t = clock(span)
+    pads = []
+    low = strings(t, [(38, 1.0), (45, .55), (50, .30)], rng, .0016, span)
+    high = strings(t, [(57, .30), (62, .22), (64, .16), (69, .10)], rng, .0022, span)
+    for side in range(2):
+        breath = .5 + .5 * np.sin(TAU * (t / span * 2 + .25 * side))
+        gleam = .5 - .5 * np.cos(TAU * (t / span * 3 + .33 * side))
+        dust = band(t, 40, 130, rng) * .20 + band(t, 900, 2600, rng) * .010 * gleam
+        pads.append(low[side] * (.72 + .28 * breath) + high[side] * gleam ** 1.5 + dust)
+    save("nebula", pads, .085)
+
+    # A great body coming in: ten seconds up to the blow, and gone just after it.
+    t = clock(11)
+    x = np.clip(t / 10, 0, 1)
+    rise = x ** 3.2 * np.where(t > 10, np.exp(-(t - 10) * 9), 1)
+    swell = []
+    glide = TAU * np.cumsum(36.7 * 2 ** (x ** 2 * 1.0)) / RATE
+    for side in range(2):
+        a = .9 * np.sin(glide + side * .4) + .45 * np.sin(2.003 * glide) + .22 * np.sin(3.01 * glide + side)
+        a += .55 * band(t, 60, 340, rng) * x + .30 * band(t, 380, 2300, rng) * x ** 3
+        a *= 1 + .22 * np.sin(TAU * np.cumsum(2.2 + 9 * x ** 2) / RATE)
+        swell.append(a * rise)
+    save("swell", swell, .13, True)
+
+    # The blow: a deep drop, the crust breaking, and what was thrown up falling back.
+    t = clock(9)
+    drop = TAU * np.cumsum(27 + 74 * np.exp(-t * 7.5)) / RATE
+    impact = []
+    crackle = clock(.09)
+    for side in range(2):
+        a = 1.9 * np.sin(drop) * np.exp(-t * .95) + .7 * np.sin(2.02 * drop + side) * np.exp(-t * 2.2)
+        a += 1.5 * band(t, 30, 210, rng) * (np.exp(-t * .75) * (1 - np.exp(-t * 26)))
+        a += 1.1 * band(t, 180, 1500, rng) * np.exp(-t * 7) + .30 * band(t, 220, 900, rng) * np.exp(-t * 1.3)
+        for _ in range(240):
+            at = int(RATE * (.12 + rng.exponential(1.5)))
+            if at + crackle.size < t.size:
+                size = rng.uniform(.05, .8) * np.exp(-at / RATE * .55)
+                a[at:at + crackle.size] += size * band(crackle, 120, rng.uniform(500, 2400), rng) * np.exp(-crackle * rng.uniform(45, 160))
+        impact.append(np.tanh(a * .62) * np.minimum(1, (9 - t) / 2.0))
+    save("impact", impact, .16, True)
+
+    # The planet is there: the chord opens from below and rests.
+    t = clock(16)
+    chord = [np.zeros_like(t), np.zeros_like(t)]
+    for i, (note, gain) in enumerate([(38, .9), (45, .6), (50, .6), (57, .5), (62, .42), (66, .24), (69, .26), (76, .13)]):
+        enter = i * .34
+        env = np.clip((t - enter) / (1.9 + .1 * i), 0, 1) ** 1.6 * np.exp(-np.maximum(t - 7.5, 0) * .42)
+        for side, a in enumerate(strings(t, [(note, gain)], rng, .0021)):
+            chord[side] += a * env
+    wide = [list(room(c))[i] for i, c in enumerate(chord)]
+    save("arrival", wide, .115, True)
+
+
 if __name__ == "__main__":
     instruments()
     beds()
+    opening()

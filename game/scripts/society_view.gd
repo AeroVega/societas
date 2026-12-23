@@ -361,7 +361,7 @@ func setup(main_node: Node) -> void:
 	# Sprint 13: places and the land's scenery drawn with models made in Blender.
 	places = PlacesView.new()
 	add_child(places)
-	places.setup(main, self)
+	await places.setup(main, self)
 	town_activity = TownActivityView.new()
 	add_child(town_activity)
 	town_activity.setup(main, self)

@@ -413,7 +413,7 @@ Godot for the game and visuals, with the simulation core written in C++. Connie 
 Windows first, with the easiest possible setup: download, run the executable, and the game starts.
 
 - **Packaging:** Godot exports the game as one executable, with the C++ simulation shipped as a small library beside it.
-- **Title screen first:** a classic main menu with New game, Load game and Options, then the barren rock.
+- **Title screen first:** a classic main menu with New Game, Load Game and Options over the young system, then the planet forming ([the opening](opening.md)), then the barren rock.
 - **Updates through GitHub Releases:** the game checks the repository's latest release now and then, and offers the download if a newer version is out. No Steam for now.
 - **Code signing, later:** Windows SmartScreen warns people about unsigned executables, so a code-signing certificate may be worth getting before a wider release. Tabled for now: Connie is the only player and accepts the warning.
 

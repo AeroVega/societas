@@ -1,4 +1,4 @@
-# New game: the start (a seed, a template or a blank slate), one preset on
+# New game, over the same field of rocks as the title: the start (a seed, a template or a blank slate), one preset on
 # each of the six axes with its difficulty, an Earth-like reset, the overall
 # difficulty, and Create. The preset tables come from the core.
 extends Control
@@ -12,46 +12,50 @@ var _chosen := {}        # axis id -> option index
 var _buttons := {}       # axis id -> [Button]
 var _details := {}       # axis id -> Label
 var _summary: Label
+var _sheet: MarginContainer
+var _scroll: ScrollContainer
+var _leaving := false    # confirmed or gone back: nothing more to press
 
 
 func _ready() -> void:
-	theme = Game.theme
+	theme = OpeningLook.theme()
 	set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
-	add_child(Starfield.new())
 	_table = SimCore.preset_table()
+	# The same place as the title, a step nearer to where the planet will gather.
+	var stage := Primordial.ensure()
+	stage.move_to(Primordial.setup_pose(), 2.6)
+	stage.exposure = 1.0
+	add_child(OpeningLook.shade(0.80, 0.86))
+	add_child(Backstage.new())
 
-	var margin := MarginContainer.new()
-	margin.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
-	for side in ["left", "right", "top", "bottom"]:
-		margin.add_theme_constant_override("margin_" + side, 40)
-	add_child(margin)
+	_sheet = MarginContainer.new()
+	add_child(_sheet)
+	var panel := PanelContainer.new()
+	_sheet.add_child(panel)
 	var outer := VBoxContainer.new()
-	outer.add_theme_constant_override("separation", 16)
-	margin.add_child(outer)
-	outer.add_child(UiTheme.heading("New game", 34))
+	outer.add_theme_constant_override("separation", 12)
+	panel.add_child(outer)
+	var title := Label.new()
+	title.text = "New Game"
+	title.add_theme_font_override("font", OpeningLook.serif(34, 0.04, 460))
+	title.add_theme_font_size_override("font_size", 34)
+	title.add_theme_color_override("font_color", OpeningLook.GOLD)
+	outer.add_child(title)
 	outer.add_child(UiTheme.note("Every combination below makes a planet with liquid water. Harder choices make it harder for life to take hold later."))
 
-	var columns := HBoxContainer.new()
-	columns.add_theme_constant_override("separation", 24)
-	columns.size_flags_vertical = Control.SIZE_EXPAND_FILL
-	outer.add_child(columns)
-
-	# Left: the start.
-	var left := PanelContainer.new()
-	left.custom_minimum_size = Vector2(360, 0)
-	columns.add_child(left)
-	var lbox := VBoxContainer.new()
-	lbox.add_theme_constant_override("separation", 10)
-	left.add_child(lbox)
-	lbox.add_child(UiTheme.heading("Start"))
+	# The start.
+	var start := HBoxContainer.new()
+	start.add_theme_constant_override("separation", 12)
+	outer.add_child(start)
 	_start = OptionButton.new()
 	_start.add_item("Seeded world")
 	for t in Game.templates:
 		_start.add_item("Template: " + String(t.get("name", "?")))
 	_start.add_item("Blank slate")
 	_start.item_selected.connect(func(_i): _update_start())
-	lbox.add_child(_start)
+	start.add_child(_start)
 	_seed_row = HBoxContainer.new()
+	_seed_row.add_theme_constant_override("separation", 8)
 	var seed_label := Label.new()
 	seed_label.text = "Seed"
 	_seed_row.add_child(seed_label)
@@ -60,32 +64,31 @@ func _ready() -> void:
 	_seed.max_value = 2147483647
 	_seed.value = 1
 	_seed.rounded = true
-	_seed.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	_seed.custom_minimum_size = Vector2(150, 0)
 	_seed_row.add_child(_seed)
 	_seed_row.add_child(UiTheme.button("Random", func(): _seed.value = randi() % 1000000))
-	lbox.add_child(_seed_row)
+	start.add_child(_seed_row)
 	_lesson = UiTheme.note("")
-	lbox.add_child(_lesson)
+	outer.add_child(_lesson)
 
-	# Right: the six axes.
-	var right := PanelContainer.new()
-	right.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	columns.add_child(right)
+	# The six axes.
 	var scroll := ScrollContainer.new()
 	scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
-	right.add_child(scroll)
-	var rbox := VBoxContainer.new()
-	rbox.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	rbox.add_theme_constant_override("separation", 6)
-	scroll.add_child(rbox)
+	scroll.follow_focus = true
+	outer.add_child(scroll)
+	_scroll = scroll
+	var axes := VBoxContainer.new()
+	axes.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	axes.add_theme_constant_override("separation", 6)
+	scroll.add_child(axes)
 	for axis in _table:
-		_build_axis(rbox, axis)
+		_build_axis(axes, axis)
 
-	# Bottom: the summary and the actions.
+	# The summary and the actions.
 	var bottom := HBoxContainer.new()
 	bottom.add_theme_constant_override("separation", 12)
 	outer.add_child(bottom)
-	bottom.add_child(UiTheme.button("Back", Game.go_to_title))
+	bottom.add_child(UiTheme.button("Back", _back))
 	bottom.add_child(UiTheme.button("Earth-like", _earth_like))
 	_summary = Label.new()
 	_summary.size_flags_horizontal = Control.SIZE_EXPAND_FILL
@@ -93,13 +96,40 @@ func _ready() -> void:
 	_summary.add_theme_font_size_override("font_size", UiTheme.FONT_SIZE + 2)
 	bottom.add_child(_summary)
 	var create := UiTheme.button("Create planet", _create)
-	create.custom_minimum_size = Vector2(200, 44)
+	create.theme_type_variation = "PrimaryButton"
+	create.custom_minimum_size = Vector2(190, 42)
 	create.add_theme_font_size_override("font_size", UiTheme.FONT_SIZE + 3)
 	bottom.add_child(create)
 
 	_earth_like()
 	_update_start()
+	resized.connect(_lay_out)
+	axes.minimum_size_changed.connect(_lay_out)
+	outer.minimum_size_changed.connect(_lay_out)
+	_lay_out()
+	UiMotion.reveal(_sheet)
 	create.grab_focus()
+
+
+# The sheet stands at the left and leaves the place the planet will form in view.
+func _lay_out() -> void:
+	var edge := clampf(size.y * 0.045, 16.0, 56.0)
+	_sheet.size.x = minf(clampf(size.x * 0.54, 760.0, 1080.0), size.x - edge * 2.0)
+	# As tall as its rows, or as the window lets it be; then the rows scroll. A note's height is
+	# known only once it has its width, so this runs again whenever a height changes.
+	var rest := _sheet.get_combined_minimum_size().y - _scroll.get_combined_minimum_size().y
+	var rows: float = _scroll.get_child(0).get_combined_minimum_size().y
+	var tall := maxf(minf(rows, size.y - edge * 2.0 - rest), 80.0)
+	if not is_equal_approx(_scroll.custom_minimum_size.y, tall):
+		_scroll.custom_minimum_size.y = tall
+	_sheet.size.y = rest + tall
+	_sheet.position = Vector2(minf(size.x * 0.05, edge * 2.0), maxf((size.y - rest - tall) * 0.5, edge))
+
+
+func _back() -> void:
+	if not _leaving:
+		_leaving = true
+		Game.go_to_title()
 
 
 func _build_axis(parent: VBoxContainer, axis: Dictionary) -> void:
@@ -182,6 +212,9 @@ func _update_start() -> void:
 
 
 func _create() -> void:
+	if _leaving:
+		return
+	_leaving = true
 	var idx := _start.selected
 	var cfg := {"seed": int(_seed.value), "presets": choice(), "developer_mode": Game.settings.developer_mode}
 	if idx == 0:
@@ -193,10 +226,10 @@ func _create() -> void:
 		cfg["template_file"] = t.get("file", "")
 	else:
 		cfg["start_mode"] = "blank"
-	Game.start_new(cfg)
+	Game.form_planet(cfg, _sheet)
 
 
 func _unhandled_input(event: InputEvent) -> void:
 	if Controls.pressed(event, "cancel"):
-		Game.go_to_title()
-		get_viewport().set_input_as_handled()
+		get_viewport().set_input_as_handled()   # first: going back takes this page out of the tree
+		_back()

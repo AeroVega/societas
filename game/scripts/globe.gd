@@ -108,6 +108,8 @@ var _sim: RefCounted
 var _life_marker_on := false
 var season_cos := 0.0  # the illustrative season shown, for the mini maps
 var show_clouds := true
+var _air_shown := 1.0           # set_sky_shown
+var _atmo_strength := 0.6
 var show_sun := true
 var sun_dir_shown := Vector3.RIGHT
 var day_night_shown := 1.0
@@ -350,38 +352,23 @@ func sync_grid(sim: RefCounted, state: Dictionary) -> bool:
 		var tile := _array_mesh(arrays)
 		var base_aabb := tile.get_aabb()
 		var verts: PackedVector3Array = arrays[Mesh.ARRAY_VERTEX]
-		var center_v := base_aabb.get_center()
-		var tdir := center_v.normalized() if center_v.length_squared() > 1e-12 else Vector3.UP
-		var min_dot := 1.0
-		for v in verts:
-			var dp := tdir.dot(v)
-			if dp < min_dot:
-				min_dot = dp
-		var tang := acos(clampf(min_dot, -1.0, 1.0)) + 0.002
+		var reach := SimCore.tile_reach(verts, base_aabb.get_center(), true)
 		var land := _surface_instance("Land%d" % i, _smooth_solid_material, _smooth)
 		land.mesh = tile
 		land.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_ON if _globe_tile_shadows else GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 		land.custom_aabb = base_aabb.grow(_disp_headroom)
-		_smooth_tiles.append({"node": land, "base_aabb": base_aabb, "dir": tdir, "ang": tang, "cover": _tile_cover_indices(verts), "region_vis": true, "horizon_culled": false})
+		_smooth_tiles.append({"node": land, "base_aabb": base_aabb, "dir": reach["dir"], "ang": reach["ang"], "cover": reach["cover"], "region_vis": true, "horizon_culled": false})
 		i += 1
 	var ci := 0
 	for carrays in sim.get_cloud_tiles():
 		var ctile := _array_mesh(carrays)
 		var cbox := ctile.get_aabb()
-		var cverts: PackedVector3Array = carrays[Mesh.ARRAY_VERTEX]
-		var ccenter := cbox.get_center()
-		var cdir := ccenter.normalized() if ccenter.length_squared() > 1e-12 else Vector3.UP
-		var cmin_dot := 1.0
-		for cv in cverts:
-			var cdp := cdir.dot(cv)
-			if cdp < cmin_dot:
-				cmin_dot = cdp
-		var cang := acos(clampf(cmin_dot, -1.0, 1.0)) + 0.002
+		var creach := SimCore.tile_reach(carrays[Mesh.ARRAY_VERTEX], cbox.get_center(), false)
 		var cloud := _surface_instance("Cloud%d" % ci, _cloud_material, _clouds)
 		cloud.mesh = ctile
 		cloud.custom_aabb = cbox.grow(0.017) # shell radius 1.016
 		cloud.visible = not _clouds_inside
-		_cloud_tiles.append({"node": cloud, "dir": cdir, "ang": cang, "horizon_culled": false})
+		_cloud_tiles.append({"node": cloud, "dir": creach["dir"], "ang": creach["ang"], "horizon_culled": false})
 		ci += 1
 	_cull_cam_dist = -1.0
 	_apply_region_tiles()
@@ -753,7 +740,7 @@ func set_hardship_ripple_amount(amount: float) -> void:
 func _sync_clouds() -> void:
 	if _clouds:
 		_clouds.visible = overlay == 0 and not raw_cells
-		_cloud_material.set_shader_parameter("cloud_amount", 1.0 if show_clouds else 0.0)
+		_cloud_material.set_shader_parameter("cloud_amount", _air_shown if show_clouds else 0.0)
 
 
 func set_show_clouds(on: bool) -> void:
@@ -793,7 +780,8 @@ func set_sky(sky: Dictionary) -> void:
 		* (1.0 + 0.5 * clampf(ice, 0.0, 1.0)) * (1.0 + 0.25 * clampf(vapour - 1.0, 0.0, 3.0))
 	var thickness := clampf(1.0 - exp(-2.5 * haze) + 0.15 * log(maxf(column, 1.0)), 0.0, 1.0)
 	_atmo_material.set_shader_parameter("tint", tint)
-	_atmo_material.set_shader_parameter("strength", strength)
+	_atmo_strength = strength
+	_atmo_material.set_shader_parameter("strength", strength * _air_shown)
 	_atmo_material.set_shader_parameter("thickness", thickness)
 	if _horizon_material != null:
 		_horizon_material.set_shader_parameter("tint", tint)
@@ -825,6 +813,30 @@ func set_shock(direction: Vector3, radius: float, alpha: float) -> void:
 	_set_surface("shock_dir", direction.normalized())
 	_set_surface("shock_radius", radius)
 	_set_surface("shock_alpha", alpha)
+
+
+# --- The planet's formation (scripts/opening/formation_film.gd) -------------------------
+
+# Lays another surface over the globe's tiles: the magma ocean, which reads the same heights.
+func cover(m: ShaderMaterial) -> void:
+	for key in ["data_a", "tex_width", "ocean_level", "radius_m", "exaggeration"]:
+		var v = _smooth_solid_material.get_shader_parameter(key)
+		if v != null:
+			m.set_shader_parameter(key, v)
+	for entry in _smooth_tiles:
+		(entry["node"] as MeshInstance3D).material_overlay = m
+
+
+func uncover() -> void:
+	for entry in _smooth_tiles:
+		(entry["node"] as MeshInstance3D).material_overlay = null
+
+
+# How much of the air and its clouds show: 1 in play, less while the planet is still bare.
+func set_sky_shown(amount: float) -> void:
+	_air_shown = amount
+	_atmo_material.set_shader_parameter("strength", _atmo_strength * amount)
+	_sync_clouds()
 
 
 func set_sun(direction: Vector3, day_night: float) -> void:
@@ -973,41 +985,6 @@ static func _cube_face_uv(up_godot: Vector3) -> Array:
 		else:
 			face = 5; a = c.x / az; b = -c.y / az
 	return [face, clampf(atan(a) * 1.273239545, -1.0, 1.0), clampf(atan(b) * 1.273239545, -1.0, 1.0)]
-
-
-static func _tile_cover_indices(verts: PackedVector3Array) -> PackedInt32Array:
-	var seen := {}
-	var pad := 0.015
-	for v in verts:
-		var samples: Array[Vector3] = [v]
-		var fc0 := _cube_face_uv(v)
-		if absf(float(fc0[1])) > 0.98 or absf(float(fc0[2])) > 0.98:
-			var n := v.normalized()
-			var t1 := (Vector3.RIGHT if absf(n.x) < 0.9 else Vector3.UP).cross(n).normalized() * 0.012
-			var t2 := n.cross(t1).normalized() * 0.012
-			samples.append(n + t1)
-			samples.append(n - t1)
-			samples.append(n + t2)
-			samples.append(n - t2)
-		for sv in samples:
-			var fc := _cube_face_uv(sv)
-			var f: int = fc[0]
-			var u: float = fc[1]
-			var w: float = fc[2]
-			var x0 := clampi(int(floor((u - pad + 1.0) * 32.0)), 0, 63)
-			var x1 := clampi(int(floor((u + pad + 1.0) * 32.0)), 0, 63)
-			var y0 := clampi(int(floor((w - pad + 1.0) * 32.0)), 0, 63)
-			var y1 := clampi(int(floor((w + pad + 1.0) * 32.0)), 0, 63)
-			for ty in range(y0, y1 + 1):
-				for tx in range(x0, x1 + 1):
-					seen[ty * 384 + f * 64 + tx] = true
-	var out := PackedInt32Array()
-	out.resize(seen.size())
-	var idx := 0
-	for k in seen.keys():
-		out[idx] = int(k)
-		idx += 1
-	return out
 
 
 func set_shadow_altitude(altitude: float) -> void:

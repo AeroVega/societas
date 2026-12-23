@@ -142,6 +142,37 @@ TEST_CASE("synchronous runs give the same state as the simulation alone") {
     CHECK(runner.latest()->climate.temperature_c == f.temperature_c);
 }
 
+TEST_CASE("a held planet waits at tick 0, and its history after the release is the unheld one") {
+    // The formation film plays over a held planet: watched for a minute or
+    // skipped at once, the player must get the same world.
+    WorldConfig held = tiny();
+    held.hold = true;
+    SimRunner watched;
+    watched.new_planet(held);
+    watched.start();
+    REQUIRE(wait_for([&] { return watched.latest() && watched.latest()->held; }));
+    std::this_thread::sleep_for(std::chrono::milliseconds(300));  // nine ticks' worth of film
+    watched.stop();
+    watched.run_ticks_now(25);  // still held: nothing runs
+    CHECK(watched.latest()->tick == 0);
+    CHECK(watched.latest()->held);
+    CHECK(watched.latest()->paused);
+    watched.release();
+    watched.run_ticks_now(40);
+    SimRunner plain;
+    plain.new_planet(tiny());
+    plain.run_ticks_now(40);
+    CHECK_FALSE(watched.latest()->held);
+    CHECK_FALSE(watched.latest()->paused);
+    CHECK(watched.latest()->tick == plain.latest()->tick);
+    CHECK(watched.save() == plain.save());
+    // A new planet without the hold runs, whatever the last one was.
+    watched.new_planet(held);
+    watched.new_planet(tiny());
+    watched.run_ticks_now(3);
+    CHECK(watched.latest()->tick == 3);
+}
+
 TEST_CASE("saves are written on the sim thread, atomically, with an autosave rotation") {
     namespace fs = std::filesystem;
     const fs::path dir = fs::temp_directory_path() / "societas_save_test";
