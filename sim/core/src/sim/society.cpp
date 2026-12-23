@@ -4109,7 +4109,12 @@ void begin_society(Society &s, SocietyWorld &world, const Species &species, doub
     const std::vector<Diversion> diversions = s.diversions;
     const double sea = s.sea_level_m;
     const Attention attention = s.attention;
+    // What the player gave the planet before anyone lived on it (sim/craft.h).
+    std::vector<ResourceEdit> endowment = std::move(s.play.edits);
+    const int32_t next_edit = s.play.next_edit;
     s = Society{};
+    s.play.edits = std::move(endowment);
+    s.play.next_edit = next_edit;
     s.diversions = diversions;
     s.sea_level_m = sea;
     s.mana = society::kStartMana;

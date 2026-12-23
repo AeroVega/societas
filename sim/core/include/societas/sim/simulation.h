@@ -15,6 +15,7 @@
 #include "societas/planet/planet.h"
 #include "societas/planet/presets.h"
 #include "societas/sim/commands.h"
+#include "societas/sim/craft.h"
 #include "societas/sim/eon.h"
 #include "societas/sim/fate.h"
 #include "societas/sim/hardships.h"
@@ -295,6 +296,7 @@ public:
     // Undo and redo (3.5): one step per brush drag (BeginStroke..EndStroke,
     // or a lone stroke) or parameter change, up to kUndoDepth. Not saved.
     static constexpr size_t kUndoDepth = 50;
+    static constexpr size_t kWorldSteps = 8;  // whole worlds kept among them
     size_t undo_count() const { return undo_.size(); }
     size_t redo_count() const { return redo_.size(); }
     // Gravity's limits on relief for this planet, and whether the stroke in
@@ -302,6 +304,31 @@ public:
     ReliefLimits relief() const { return relief_limits(params_.radius_km); }
     bool stroke_limited() const { return stroke_limited_; }
     const std::vector<RecordedCommand> &command_log() const { return log_; }
+
+    // What undoing (or redoing) next would do, in words ("" when nothing). An
+    // event that changed the whole world takes it back to the moment before,
+    // clock included; `rewinds` says so and gives that moment.
+    struct UndoLabel {
+        std::string text;
+        bool rewinds = false;
+        double years = 0.0;
+    };
+    UndoLabel undo_label(bool redo = false) const;
+
+    // Reimagine Part One (sim/craft.h): what the worldbuilder and the
+    // planet's geology have made, and what an order would do if given now.
+    const Craft &craft() const { return craft_; }
+    ImpactPlan plan_impact(const Impactor &body, const Vec3 &where) const;
+    // The height of the ground as drawn, without its seeded detail (m).
+    double ground_m(const Vec3 &where) const;
+    // Why the last shaping order did nothing ("" when it did something).
+    const std::string &shaping_refusal() const { return shaping_refusal_; }
+    // The newest winds, seas and geology are not this world's yet (an older save).
+    bool nature_outdated() const {
+        return !locked() && (climate_->circulation() != Climate::kLatestCirculation || craft_.rules != Craft::kLatestRules);
+    }
+    // Whether the plates feed volcanoes near a place, and how, in words.
+    std::string volcanic_setting(const Vec3 &where, bool *fed = nullptr) const;
 
     // Tectonics (Restless Ground): the plates as saved, and what they make of
     // the ground (derived). In Part 1 the player edits them and, while time
@@ -381,6 +408,23 @@ private:
     void step_part2();
     void advance_to(double years);
     bool canonical(Command &c) const;
+    // Reimagine Part One (sim/shaping.cpp).
+    bool canonical_shaping(Command &c) const;
+    void shape(const Command &c);
+    void sculpt_dab(const Command &c);
+    void remember(const ReliefEdit &edit);  // a change to the land, kept for the open stroke's undo
+    void strike(const Impactor &body, const Vec3 &where, const ImpactPlan &plan, const char *what);
+    void begin_age(const Vec3 &where);
+    void moon_scars(const Vec3 &where, const MoonImpact &m);
+    void mark_ejecta(const Vec3 &where, const ImpactPlan &plan, double heading, uint64_t seed);
+    void mark_lava(const VolcanoShape &shape, double built);
+    void step_nature(double dt_years);
+    void sync_volcanoes();
+    void lay_lava(VolcanoSite &site);
+    double volcanic_outgassing() const;  // the growing mountains', times Earth's volcanism
+    void refresh_regional();
+    void begin_world_step(const std::string &label);  // keeps the whole world, for a true undo
+    bool rewind(const std::vector<uint8_t> &world);
     void reshape_rain(const std::vector<int32_t> &slopes, const std::vector<double> &oro_before);
     void advance_clock(double dt_years);
     void show_season();  // Part 2: the frozen climate at the season now
@@ -399,6 +443,17 @@ private:
         PlanetParams params_before, params_after;
         bool plates = false;         // a plate edit: the plates before and after
         TectonicState plates_before, plates_after;
+        // The ground below a cell's size, for a terrain step (tiles are shared, so a copy is small).
+        std::shared_ptr<const FineRelief> fine_before, fine_after;
+        // An event that changed the whole world: the saved world before it, and (once undone) after it.
+        std::shared_ptr<const std::vector<uint8_t>> world_before, world_after;
+        double years = 0.0;
+        // Endowments, influences and the ground's colour.
+        bool lists = false;
+        std::vector<Endowment> endow_before, endow_after;
+        std::vector<Influence> influence_before, influence_after;
+        std::vector<int8_t> pale_before, pale_after;
+        std::string label;
     };
     void brush(const BrushStroke &stroke);
     void close_stroke();
@@ -476,6 +531,15 @@ private:
     std::vector<int32_t> group_cells_;
     std::vector<float> group_before_;
     std::vector<uint8_t> group_touched_;
+    std::shared_ptr<const FineRelief> group_fine_;  // the fine relief at the stroke's start
+    std::string group_label_;
+
+    Craft craft_;
+    std::string shaping_refusal_;
+    uint64_t synced_plates_ = 0;     // derived: the plates the volcano sites were last matched to
+    // Derived: the marks' share of the ground's albedo; worked out again when `ground_marked_`.
+    std::vector<float> ground_albedo_;
+    bool ground_marked_ = true;
 };
 
 }  // namespace societas

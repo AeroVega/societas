@@ -46,12 +46,6 @@ double rain_factor(const ClimateTuning &tu, double r) {
     return std::max(0.1, 1.0 + rise);
 }
 
-Vec3 east_at(const Vec3 &d) {
-    const Vec3 e = cross(Vec3{0.0, 0.0, 1.0}, d);
-    const double l = length(e);
-    return l < 1e-12 ? Vec3{0.0, 1.0, 0.0} : e / l;
-}
-
 // Air temperature at which moisture saturates, as a cap on carried water (mm).
 double saturation_mm(double t_c) { return 24.0 * std::exp(0.065 * std::clamp(t_c - 15.0, -60.0, 35.0)); }
 
@@ -1044,6 +1038,7 @@ void Climate::step_temperature(double dt_years, const ClimateDrivers &drv, bool 
     // Pass 1: surface temperatures. In annual mode, also how much each
     // surface's equilibrium moves per kelvin of the global mean that the
     // heat transport pulls it toward.
+    const bool regional = !regional_.land_wm2.empty();
     std::vector<float> sens_o, sens_l;
     if (annual) {
         sens_o.resize(n);
@@ -1054,6 +1049,8 @@ void Climate::step_temperature(double dt_years, const ClimateDrivers &drv, bool 
         [&](int b, int e) {
             for (int c = b; c < e; ++c) {
                 const double s = insol_[c];
+                const double sea_extra = current_wm2_[c] + (regional ? regional_.sea_wm2[c] : 0.0f);
+                const double land_extra = regional ? regional_.land_wm2[c] : 0.0f;
                 // Ocean surface. In annual mode the albedo is the one the last annual
                 // step left: its sunlight-weighted cover, not the year-round mean.
                 const double ice = tuning_.ice_albedo_feedback ? ice_ocean_[c] : 0.0;
@@ -1062,10 +1059,10 @@ void Climate::step_temperature(double dt_years, const ClimateDrivers &drv, bool 
                                             : (1.0 - ice) * tuning_.albedo_ocean + ice * tuning_.albedo_sea_ice;
                 albedo_o_[c] = static_cast<float>(a_o);
                 const double sw_o = annual ? static_cast<double>(swing_ocean_[c]) : 0.0;
-                const double teq_o = equilibrium(s * (1.0 - a_o), forcing_, transport_k_, t_bar, 0.0, 0.0, current_wm2_[c],
+                const double teq_o = equilibrium(s * (1.0 - a_o), forcing_, transport_k_, t_bar, 0.0, 0.0, sea_extra,
                                                  t_ocean_[c], sw_o);
                 teq_ocean_[c] = static_cast<float>(teq_o);
-                const double olr_o = s * (1.0 - a_o) + current_wm2_[c] - transport_k_ * (teq_o - t_bar);
+                const double olr_o = s * (1.0 - a_o) + sea_extra - transport_k_ * (teq_o - t_bar);
                 t_ocean_[c] = static_cast<float>(relax(t_ocean_[c], teq_o, olr_o, tuning_.heat_capacity_ocean, 0.0, sw_o));
 
                 // Land surface, exchanging heat with sea air near coasts.
@@ -1076,10 +1073,10 @@ void Climate::step_temperature(double dt_years, const ClimateDrivers &drv, bool 
                 albedo_l_[c] = static_cast<float>(a_l);
                 const double m = tuning_.maritime_wm2k * maritime_[c];
                 const double sw_l = annual ? static_cast<double>(swing_land_[c]) : 0.0;
-                const double teq_l = equilibrium(s * (1.0 - a_l), forcing_, transport_k_, t_bar, m, t_ocean_[c], 0.0,
+                const double teq_l = equilibrium(s * (1.0 - a_l), forcing_, transport_k_, t_bar, m, t_ocean_[c], land_extra,
                                                  t_land_[c], sw_l);
                 teq_land_[c] = static_cast<float>(teq_l);
-                const double olr_l = s * (1.0 - a_l) - transport_k_ * (teq_l - t_bar) - m * (teq_l - t_ocean_[c]);
+                const double olr_l = s * (1.0 - a_l) + land_extra - transport_k_ * (teq_l - t_bar) - m * (teq_l - t_ocean_[c]);
                 t_land_[c] = static_cast<float>(relax(t_land_[c], teq_l, olr_l, tuning_.heat_capacity_land, m, sw_l));
                 if (annual) {
                     const double so = transport_k_ / feedback(t_ocean_[c], 0.0);
@@ -1214,6 +1211,7 @@ void Climate::step_temperature(double dt_years, const ClimateDrivers &drv, bool 
     const double snow_da = tuning_.albedo_snow - tuning_.albedo_land;
     auto land_year = [&](int c, double t_start, double snow_start, double wet) {
         const float *sk = &annual_samples_[static_cast<size_t>(c) * kYear];
+        const double land_extra = regional ? regional_.land_wm2[c] : 0.0f;
         const double m = tuning_.maritime_wm2k * maritime_[c];
         const double k = transport_k_ + m;
         // Heat transport pulls toward the global mean, and sea air toward the
@@ -1237,7 +1235,7 @@ void Climate::step_temperature(double dt_years, const ClimateDrivers &drv, bool 
         for (int year = 0; year < 2; ++year) {
             for (int i = 0; i < kYear; ++i) {
                 const double s_now = sk[i];
-                const double q = s_now * (1.0 - tuning_.albedo_land - snow * snow_da);
+                const double q = s_now * (1.0 - tuning_.albedo_land - snow * snow_da) + land_extra;
                 pull = pull_mean + pull_cos * year_cos[i] + pull_sin * year_sin[i];
                 for (int it = 0; it < 2; ++it) {  // Newton from the last sample's equilibrium
                     double slope = 0.0;
@@ -1406,6 +1404,7 @@ void Climate::step_moisture(double dt_years, int sweeps) {
     double *inv_loss = ms_inv_loss_.data();
     double *inv_loss_cap = ms_inv_loss_cap_.data();
 
+    const bool regional = !regional_.land_wm2.empty();
     parallel_for(
         n, parallel_threads(),
         [&](int b, int end) {
@@ -1427,7 +1426,7 @@ void Climate::step_moisture(double dt_years, int sweeps) {
                 const double sea = (1.0 - lf) * (1.0 - ice_ocean_[c]) * tu.evaporation_mm_day *
                                    std::exp(0.04 * std::clamp(t_ocean_[c] - 15.0, -40.0, 25.0)) * wind_factor;
                 const double ground = lf * (1.0 - snow_land_[c]) * 0.25 * precip_[c];
-                evap[c] = static_cast<float>(std::max(0.0, sea + ground));
+                evap[c] = static_cast<float>(std::max(0.0, sea + ground + (regional ? regional_.moisture_mm_day[c] : 0.0f)));
 
                 // Rain rate (1/day): a base rate, more where air rises, less where it
                 // sinks, more where wind is forced up a slope, less on lee slopes.
@@ -1436,6 +1435,7 @@ void Climate::step_moisture(double dt_years, int sweeps) {
                 dry[c] = static_cast<float>(std::exp(-tu.downslope_cut * std::max(0.0, -up) * 10.0));
                 rate[c] =
                     static_cast<float>(r0 * rain_factor(tu, rising_[c]) * dry[c] + tu.uplift_per_ms * std::max(0.0, up));
+                if (regional) rate[c] *= regional_.rain_gain[c];
                 // Air lifted over high ground cools and holds less water.
                 const double t_air = lf * t_land_[c] + (1.0 - lf) * t_ocean_[c] -
                                      tu.lapse_rate_k_per_km * 1e-3 * surface_height_m_[c];

@@ -207,6 +207,15 @@ public:
     enum Circulation : int32_t { kLatitudeBands = 0, kFlowing = 1, kLatestCirculation = kFlowing };
     int circulation() const { return circulation_; }
     void set_circulation(int model) { circulation_ = std::clamp(model, 0, static_cast<int>(kLatestCirculation)); }
+    // What the player's regional tools and the colour of the ground add to a
+    // coarse cell (sim/craft.h): heat (W/m2) on its land and its sea, moisture
+    // put into the air (mm a day) and a factor on how readily it rains. Set
+    // before each step by the simulation; empty when there is none.
+    struct Regional {
+        std::vector<float> land_wm2, sea_wm2, moisture_mm_day, rain_gain;
+    };
+    void set_regional(Regional r) { regional_ = std::move(r); }
+    const Regional &regional() const { return regional_; }
     // The sea's solution (circulation 1; empty otherwise and on a locked planet).
     const OceanFlow &ocean_flow() const { return ocean_flow_; }
 
@@ -380,6 +389,7 @@ private:
     bool locked_ = false;
 
     // Drivers of the current step.
+    Regional regional_;
     std::vector<float> ms_wind_u_, ms_wind_v_;  // the wind that carries the moisture (set with the winds, each step)
     std::vector<float> insol_, wind_u_, wind_v_, rising_, upslope_;
     double transport_k_ = 0.0, forcing_ = 0.0;

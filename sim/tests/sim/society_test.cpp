@@ -893,7 +893,7 @@ TEST_CASE("Flame: a third path can beat both forecasts but leave a shore empty")
 
 TEST_CASE("Flame: a new branch stops the year, the fire travels only with kin") {
     Simulation sim;
-    committed(sim);
+    committed(sim, 1, 6, Climate::kLatitudeBands);  // pinned to a history on the first circulation
     const auto &s = sim.society();
     for (int i = 0; i < 30; ++i) sim.apply(Command::of(CommandType::NextSeason));
     const auto untouched = sim.state_hash();
@@ -983,7 +983,7 @@ TEST_CASE("Flame: the timing of the handoff changes the next generation") {
 
 TEST_CASE("Shared fire: a new village returns food to the homeland over a real route") {
     Simulation sim;
-    committed(sim);
+    committed(sim, 1, 6, Climate::kLatitudeBands);  // pinned to a history on the first circulation
     for (int i = 0; i < 30; ++i) sim.apply(Command::of(CommandType::NextSeason));
     sim.apply(torch(0));
     const auto &s = sim.society();

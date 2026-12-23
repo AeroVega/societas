@@ -5,6 +5,7 @@
 #include <cmath>
 #include <queue>
 
+#include "societas/sim/fine_relief.h"
 #include "societas/util/binary_io.h"
 #include "societas/util/noise.h"
 #include "societas/util/parallel.h"
@@ -38,7 +39,7 @@ double smooth01(double x) {
 GradientNoise detail_noise(uint64_t seed) { return GradientNoise(hash64(seed ^ 0xDE7A11ull)); }
 
 double height_with(const GradientNoise &noise, const HexGrid &grid, const std::vector<float> &elevation,
-                   double planet_radius_km, const Vec3 &dir, double edge);
+                   double planet_radius_km, const Vec3 &dir, double edge, const FineRelief *fine);
 
 }  // namespace
 
@@ -71,45 +72,56 @@ void cell_weights(const HexGrid &grid, const Vec3 &dir, int cells[3], double wei
 }
 
 double region_height_m(const HexGrid &grid, const std::vector<float> &elevation, uint64_t seed, double planet_radius_km,
-                       const Vec3 &dir, double edge) {
-    return height_with(detail_noise(seed), grid, elevation, planet_radius_km, dir, edge);
+                       const Vec3 &dir, double edge, const FineRelief *fine) {
+    return height_with(detail_noise(seed), grid, elevation, planet_radius_km, dir, edge, fine);
 }
 
 namespace {
 
-double height_with_fade(const GradientNoise &noise, const std::vector<float> &elevation, double planet_radius_km,
-                        const Vec3 &dir, double fade, const int ids[3], const double w[3]) {
-    double h = 0.0, lo = 1e9, hi = -1e9;
+// The most a cell differs from a neighbour, against the range over one triangle: about this much more.
+constexpr double kRangeShare = 0.7;
+
+double height_with_fade(const GradientNoise &noise, const HexGrid &grid, const std::vector<float> &elevation, double planet_radius_km,
+                        const Vec3 &dir, double fade, const int ids[3], const double w[3], const FineRelief *fine,
+                        double fine_fade) {
+    double h = 0.0;
+    for (int i = 0; i < 3; ++i) h += w[i] * elevation[ids[i]];
+    // The ground shaped below a cell's size, and how much of the seeded detail it left.
+    double shaped = 0.0, rough = 1.0;
+    if (fine && fine_fade > 0.0 && fine->at(dir, shaped, rough)) h += fine_fade * shaped;
+    if (fade <= 0.0 || rough <= 0.0) return h;  // no detail at the edge: skip its eleven octaves
+    // Rougher where the cells already differ (mountains), gentle on plains. Each corner brings the
+    // relief round it, so the detail's strength never jumps where two of the globe's triangles meet.
+    double relief = 0.0;
     for (int i = 0; i < 3; ++i) {
-        const double e = elevation[ids[i]];
-        h += w[i] * e;
-        lo = std::min(lo, e);
-        hi = std::max(hi, e);
+        const double z = elevation[ids[i]];
+        double range = 0.0;
+        for (int e = grid.neighbor_begin(ids[i]); e < grid.neighbor_end(ids[i]); ++e)
+            range = std::max(range, std::fabs(z - elevation[grid.neighbor(e)]));
+        relief += w[i] * range;
     }
-    if (fade <= 0.0) return h;  // no detail at the edge: skip its eleven octaves
-    // Rougher where the cells already differ (mountains), gentle on plains.
-    const double amp =
-        std::min(region::kDetailMaxM, region::kDetailBaseM + region::kDetailReliefShare * (hi - lo));
+    relief *= kRangeShare;
+    const double amp = std::min(region::kDetailMaxM, region::kDetailBaseM + region::kDetailReliefShare * relief);
     const Vec3 p = normalize(dir) * (planet_radius_km / region::kDetailWavelengthKm);
     const double rolling = noise.fbm(p, 6);
     const double ridges = noise.ridged(p * 1.7 + Vec3{3.1, 7.4, 1.9}, 5) - 0.5;
-    const double ridged_share = smooth01((hi - lo - 300.0) / 1500.0);  // ridges where the relief is high
+    const double ridged_share = smooth01((relief - 300.0) / 1500.0);  // ridges where the relief is high
     const double detail = amp * ((1.0 - ridged_share) * rolling + ridged_share * 1.6 * ridges);
-    return h + detail * fade;
+    return h + detail * fade * rough;
 }
 
-double height_with_weights(const GradientNoise &noise, const std::vector<float> &elevation, double planet_radius_km,
-                           const Vec3 &dir, double edge, const int ids[3], const double w[3]) {
+double height_with_weights(const GradientNoise &noise, const HexGrid &grid, const std::vector<float> &elevation, double planet_radius_km,
+                           const Vec3 &dir, double edge, const int ids[3], const double w[3], const FineRelief *fine) {
     const double fade = 1.0 - smooth01((edge - region::kEdgeFadeStart) / (1.0 - region::kEdgeFadeStart));
-    return height_with_fade(noise, elevation, planet_radius_km, dir, fade, ids, w);
+    return height_with_fade(noise, grid, elevation, planet_radius_km, dir, fade, ids, w, fine, 1.0);
 }
 
 double height_with(const GradientNoise &noise, const HexGrid &grid, const std::vector<float> &elevation,
-                   double planet_radius_km, const Vec3 &dir, double edge) {
+                   double planet_radius_km, const Vec3 &dir, double edge, const FineRelief *fine) {
     int ids[3];
     double w[3];
     cell_weights(grid, dir, ids, w);
-    return height_with_weights(noise, elevation, planet_radius_km, dir, edge, ids, w);
+    return height_with_weights(noise, grid, elevation, planet_radius_km, dir, edge, ids, w, fine);
 }
 
 double globe_height_local(const HexGrid &grid, const std::vector<float> &elevation, const Vec3 &dir) {
@@ -121,8 +133,8 @@ double globe_height_local(const HexGrid &grid, const std::vector<float> &elevati
 
 }  // namespace
 
-double globe_height_m(const HexGrid &grid, const std::vector<float> &elevation, const Vec3 &dir) {
-    return globe_height_local(grid, elevation, dir);
+double globe_height_m(const HexGrid &grid, const std::vector<float> &elevation, const Vec3 &dir, const FineRelief *fine) {
+    return globe_height_local(grid, elevation, dir) + (fine ? fine->height_m(dir) : 0.0);
 }
 
 // --- Equiangular cube-sphere tiles & known-land mask ---------------------------
@@ -475,7 +487,7 @@ KnownTileGrid build_known_tile_grid(const HexGrid &grid, const std::vector<uint8
 // corner of a triangle must not introduce a cliff on its opposite edge.
 static double landscape(const HexGrid &grid, const std::vector<float> &z, const GradientNoise &noise,
                         double radius, double sea, const Vec3 &d, const int ids[3], const double w[3],
-                        const ChannelQuery &channel) {
+                        const ChannelQuery &channel, const FineRelief *fine) {
     double base = 0, relief = 0;
     for (int i = 0; i < 3; ++i) {
         const int c = ids[i];
@@ -485,6 +497,8 @@ static double landscape(const HexGrid &grid, const std::vector<float> &z, const 
             range = std::max(range, std::abs(double(z[c]) - z[grid.neighbor(j)]));
         relief += w[i] * range;
     }
+    double shaped = 0.0, rough = 1.0;
+    if (fine && fine->at(d, shaped, rough)) base += shaped;
     if (base <= sea) return base;
     const double coast = smooth01((base - sea) / 90.0);
     const Vec3 p = d * (radius / region::kDetailWavelengthKm);
@@ -504,6 +518,7 @@ static double landscape(const HexGrid &grid, const std::vector<float> &z, const 
         const double peak = crest * crest * (0.62 + 0.38 * spurs);
         upland = upland * (1.0 - 0.6 * high) + high * massif * (1150.0 * peak - 170.0);
     }
+    upland *= rough;
     const double ground = base + coast * upland;
     const auto water = channel(d);
     if (water.bank_km >= 5.9) return ground;
@@ -539,7 +554,8 @@ static double landscape(const HexGrid &grid, const std::vector<float> &z, const 
 
 static float terrain_vertex(const HexGrid &grid, const std::vector<float> &elevation,
                             const std::vector<uint8_t> &known_mask, const GradientNoise &noise,
-                            double planet_radius_km, const Vec3 &d, int ids[3], double w[3], double &kn) {
+                            double planet_radius_km, const Vec3 &d, int ids[3], double w[3], double &kn,
+                            const FineRelief *fine) {
     const bool valid_mask = known_mask.size() >= static_cast<size_t>(grid.cell_count());
     cell_weights(grid, d, ids, w);
     kn = 0.0;
@@ -547,7 +563,7 @@ static float terrain_vertex(const HexGrid &grid, const std::vector<float> &eleva
         for (int k = 0; k < 3; ++k) kn += w[k] * (static_cast<double>(known_mask[ids[k]]) / 255.0);
     }
     const double fade = known_detail_fade(kn);
-    const double h = height_with_fade(noise, elevation, planet_radius_km, d, fade, ids, w);
+    const double h = height_with_fade(noise, grid, elevation, planet_radius_km, d, fade, ids, w, fine, fade);
     return static_cast<float>(h);
 }
 
@@ -555,8 +571,9 @@ TerrainTile build_terrain_tile(const HexGrid &grid, const std::vector<float> &el
                                const std::vector<uint8_t> &known_mask, uint64_t seed,
                                double planet_radius_km, double sea_m, double exaggeration,
                                const TerrainTileKey &key, int side, const ChannelQuery &channel,
-                               const LakeWater *water) {
+                               const LakeWater *water, const FineRelief *fine) {
     TerrainTile tile;
+    if (fine && fine->empty()) fine = nullptr;
     if (water && water->empty()) water = nullptr;
     tile.key = key;
     side = std::max(3, side);
@@ -601,9 +618,9 @@ TerrainTile build_terrain_tile(const HexGrid &grid, const std::vector<float> &el
                 kn = 0;
                 if (valid_mask)
                     for (int k = 0; k < 3; ++k) kn += w[k] * (known_mask[ids[k]] / 255.0);
-                hf = static_cast<float>(landscape(grid, elevation, noise, planet_radius_km, sea_m, d, ids, w, channel));
+                hf = static_cast<float>(landscape(grid, elevation, noise, planet_radius_km, sea_m, d, ids, w, channel, fine));
             } else {
-                hf = terrain_vertex(grid, elevation, known_mask, noise, planet_radius_km, d, ids, w, kn);
+                hf = terrain_vertex(grid, elevation, known_mask, noise, planet_radius_km, d, ids, w, kn, fine);
             }
             double surf_h = std::max(static_cast<double>(hf), sea_m);
             float edge = static_cast<float>(-kDryShoreKm);
@@ -776,7 +793,8 @@ double sample_terrain_tile_m(const TerrainTileKey &key, int side, const std::vec
 
 double terrain_elevation_m(const HexGrid &grid, const std::vector<float> &elevation,
                            const std::vector<uint8_t> &mask, uint64_t seed, double radius_km,
-                           double sea_m, double exaggeration, const Vec3 &dir, int side, const LakeWater *water) {
+                           double sea_m, double exaggeration, const Vec3 &dir, int side, const LakeWater *water,
+                           const FineRelief *fine) {
     int face;
     double u, v;
     dir_to_cube_face(dir, face, u, v);
@@ -788,7 +806,7 @@ double terrain_elevation_m(const HexGrid &grid, const std::vector<float> &elevat
         int ids[3];
         double w[3], coverage;
         const Vec3 d = cube_face_dir(face, a, b);
-        const double h = terrain_vertex(grid, elevation, mask, noise, radius_km, d, ids, w, coverage);
+        const double h = terrain_vertex(grid, elevation, mask, noise, radius_km, d, ids, w, coverage, fine);
         if (!water) return h;
         const double smooth = w[0] * elevation[ids[0]] + w[1] * elevation[ids[1]] + w[2] * elevation[ids[2]];
         return lake_ground(lake_shore(*water, noise, d, ids, w), h, smooth);

@@ -71,7 +71,8 @@ struct GroundMap {
     double distance_km(UpheavalKind kind, int32_t feature, const Vec3 &at) const;
     const Vec3 &where(UpheavalKind kind, int32_t feature) const;
 };
-std::shared_ptr<const GroundMap> build_ground_map(const TectonicField &field, const HexGrid &display);
+std::shared_ptr<const GroundMap> build_ground_map(const TectonicField &field, const HexGrid &display,
+                                                  const struct Craft *craft = nullptr);
 
 // One eruption or earthquake.
 struct Upheaval {

@@ -82,10 +82,15 @@ TEST_CASE("a comet raises the sea and leaves a crater; the sea level is no longe
     const Vec3 where = normalize(Vec3{0.3, 0.4, 0.5});
     const int cell = sim.grid().cell_at(where);
     const double ground0 = sim.elevation()[cell];
+    // The crater has a floor, a rim and a central peak, finer than this grid's cells:
+    // its floor is where it is deepest, a third of the way out.
+    const Vec3 floor = normalize(where + east_at(where) * (60.0 / sim.params().radius_km));
+    const double floor0 = sim.ground_m(floor);
     sim.apply(Command::make_act(static_cast<int32_t>(ActKind::Comet), where));
     sim.step();
     CHECK(sim.fate().comets == 1);
-    CHECK(sim.elevation()[cell] < ground0 - 500.0);
+    CHECK(sim.elevation()[cell] < ground0 - 200.0);
+    CHECK(sim.ground_m(floor) < floor0 - 1000.0);
     const double rise = sim.params().ocean_level_m - level0;
     CHECK(rise == doctest::Approx(acts::kCometWaterM / share).epsilon(0.15));
     // A setting changed afterwards, and its undo, leave the sea where the comet put it.

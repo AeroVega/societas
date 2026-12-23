@@ -10,6 +10,8 @@
 
 namespace societas {
 
+class FineRelief;  // sim/fine_relief.h: the shaped ground below a cell's size (null: none)
+
 // Close-up terrain for a region the species has discovered (sprint 5). The
 // globe's cells are about 28 km wide on an Earth-sized planet: from a camera
 // close to the ground they read as flat facets. A region patch is a finer
@@ -43,10 +45,11 @@ void cell_weights(const HexGrid &grid, const Vec3 &dir, int cells[3], double wei
 // The close-up terrain height at a direction: the cells' interpolated
 // elevation plus the seeded detail, faded to none at `edge` = 1.
 double region_height_m(const HexGrid &grid, const std::vector<float> &elevation, uint64_t seed, double planet_radius_km,
-                       const Vec3 &dir, double edge = 0.0);
+                       const Vec3 &dir, double edge = 0.0, const FineRelief *fine = nullptr);
 
 // Smooth globe surface height at `dir` (barycentric cell interpolation without detail noise).
-double globe_height_m(const HexGrid &grid, const std::vector<float> &elevation, const Vec3 &dir);
+double globe_height_m(const HexGrid &grid, const std::vector<float> &elevation, const Vec3 &dir,
+                      const FineRelief *fine = nullptr);
 
 // Canonical cube-sphere quadtree tiles (The Whole World Up Close): deterministic per place,
 // streamed across the whole globe wherever there is land (and a margin of sea), known or not.
@@ -136,7 +139,7 @@ TerrainTile build_terrain_tile(const HexGrid &grid, const std::vector<float> &el
                                const std::vector<uint8_t> &known_mask, uint64_t seed,
                                double planet_radius_km, double sea_m, double exaggeration,
                                const TerrainTileKey &key, int side, const ChannelQuery &channel = {},
-                               const LakeWater *water = nullptr);
+                               const LakeWater *water = nullptr, const FineRelief *fine = nullptr);
 
 // One number a vertex carries for the shaders: km from the lake's waterline (within
 // +-kDryShoreKm), or below -kDryShoreKm the share of dry salt pan.
@@ -148,7 +151,7 @@ float lake_edge_value(const LakeShore &shore);
 double terrain_elevation_m(const HexGrid &grid, const std::vector<float> &elevation,
                            const std::vector<uint8_t> &mask, uint64_t seed, double radius_km,
                            double sea_m, double exaggeration, const Vec3 &dir, int side,
-                           const LakeWater *water = nullptr);
+                           const LakeWater *water = nullptr, const FineRelief *fine = nullptr);
 
 // Exact two-triangle height lookup matching the rendered tile mesh at cube-face coordinates (u, v).
 // With float32_vertices (and a nonzero scale), the triangle's corners are first rounded as

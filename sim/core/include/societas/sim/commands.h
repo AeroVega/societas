@@ -1,6 +1,7 @@
 #pragma once
 #include <cstdint>
 #include <string>
+#include <vector>
 
 #include "societas/planet/planet.h"
 #include "societas/terrain/brush.h"
@@ -71,8 +72,21 @@ enum class CommandType : int32_t {
     // `brush.radius_km` the rings around the place (Sandbox), `text` the group id of a stock edit.
     EditResource = 43,
     GenerationJump = 44,  // act 1: take the earned jump (a generation, run by the real simulation); 0: stop it early
+    // Reimagine Part One (sim/landforms.h, sim/craft.h): the worldbuilder's hand, before the commit.
+    Sculpt = 45,        // `act` a SculptMode at `brush.center`: `brush.radius_km`, `brush.strength`, `hardness`, `level`
+    ShapePath = 46,     // `act` a PathTool along `path`: half its width in `brush.radius_km`, metres in `brush.strength`
+    ShapeArea = 47,     // `act` an AreaTool at `brush.center`: `brush.radius_km`, `brush.strength` m, `hardness`
+    Impact = 48,        // `act` an ImpactorKind: km across in `brush.radius_km`, km/s in `brush.strength`, degrees in `level`, `heading`
+    RaiseVolcano = 49,  // `act` a VolcanoForm: `brush.radius_km`, `brush.strength` m, years to build in `level`
+    Endow = 50,         // `act` a ResourceKind, `speed_index` the good (-2: clear the edits here), `flag` adds: `brush.radius_km`, amount in `brush.strength`
+    Influence = 51,     // `act` an InfluenceKind (-1: lift those here): `brush.radius_km`, `brush.strength` 0 to 1, years to fade in `level`
+    PlanetWater = 52,   // water added to (or, below 0, taken from) the planet, as metres of its sea level in `brush.strength`
+    Air = 53,           // the gas `act` now stands at `brush.strength` bar
+    GroundColour = 54,  // `act` 0 paler, 1 darker, 2 as it was: `brush.radius_km`, `brush.strength` 0 to 1
+    RenewNature = 55,   // an older world takes up the newest winds, seas and geology
 };
-constexpr int32_t kLastCommandType = 44;
+constexpr int32_t kLastCommandType = 55;
+constexpr int32_t kFirstShapingCommand = 45;
 
 enum class PlateEdit : int32_t { Push = 0, Split = 1, Weld = 2, Hotspot = 3, Range = 4, Rift = 5 };
 constexpr int32_t kLastPlateEdit = 5;
@@ -97,6 +111,28 @@ struct Command {
     bool flag = false;  // SetDeveloperMode: on or off
     int32_t act = 0;    // Act: an ActKind
     std::string text;   // NameSpecies: the name
+    // The shaping commands' own (written only for them).
+    double level = 0.0, hardness = 0.0, heading = 0.0;
+    std::vector<Vec3> path;
+
+    static Command shaping(CommandType type, int32_t act, const Vec3 &where, double radius_km, double strength,
+                           double level = 0.0, double hardness = 0.0, double heading = 0.0) {
+        Command c;
+        c.type = type;
+        c.act = act;
+        c.brush.center = where;
+        c.brush.radius_km = radius_km;
+        c.brush.strength = strength;
+        c.level = level;
+        c.hardness = hardness;
+        c.heading = heading;
+        return c;
+    }
+    static Command shape_path(int32_t tool, std::vector<Vec3> points, double half_km, double amount_m) {
+        Command c = shaping(CommandType::ShapePath, tool, points.empty() ? Vec3{0.0, 0.0, 1.0} : points.front(), half_km, amount_m);
+        c.path = std::move(points);
+        return c;
+    }
 
     static Command set_params(const PlanetParams &p, uint32_t mask = kParamAll) {
         Command c;
