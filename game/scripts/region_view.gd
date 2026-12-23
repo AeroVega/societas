@@ -1103,7 +1103,9 @@ func _sync_view() -> void:
 	var film_past: bool = main.film != null and main.film.playing and not main.film._region_started
 	var want: bool = streams() and _streamed_shaping == int(shaping()) and side > 0 and _initialized and not film_past
 	var rig: CameraRig = main.rig
-	var want_terrain: bool = want and (rig == null or rig.dist < (0.70 if _terrain_vis else 0.62))
+	# In Part 1 the globe keeps the stage a little longer: its chart of craters and valleys is finer than the widest tiles.
+	var from := 0.42 if _streamed_shaping == 1 else 0.62
+	var want_terrain: bool = want and (rig == null or rig.dist < (from + 0.08 if _terrain_vis else from))
 	if want != _shown:
 		_shown = want
 		main.globe.set_region(center, angle(), want, 0.0)

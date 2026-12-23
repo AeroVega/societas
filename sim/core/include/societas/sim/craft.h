@@ -135,7 +135,7 @@ struct Craft {
 };
 
 namespace craft {
-constexpr double kDustFadeYears = 6.0;
+constexpr double kDustFadeYears = 2.0;
 constexpr double kFreshFadeYears = 4.0e6;     // basalt weathers to soil
 constexpr double kLavaFadeYears = 6.0e7;
 constexpr double kEjectaFadeYears = 4.0e7;    // rays fade first

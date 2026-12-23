@@ -40,7 +40,7 @@ void vertex() {
 	vec4 b = fetch_b(id);
 #ifdef TRUE_COLOUR_ONLY
 	bool deep_sea = a.r < ocean_level - 50.0;
-	vec4 c = deep_sea ? vec4(0.0) : fetch_c(id);
+	vec4 c = a.r < ocean_level - 4000.0 ? vec4(0.0) : fetch_c(id);  // the slope off a steep coast shapes the shoreline
 	vec4 d = (a.r < ocean_level + 50.0 || abs(season_cos) > 0.0001) ? fetch_d(id) : vec4(0.0);
 	vec4 lk = deep_sea ? vec4(0.0) : fetch_lake(id);
 	v_air = air_tex_on > 0.0 ? fetch_e(id) : vec4(0.0);
@@ -117,6 +117,13 @@ void vertex() {
 	v_lake = lk;
 }
 
+// The shore and the edge of the ice run straight from cell to cell, which from afar draws the grid's
+// teeth. This wanders them to either side by up to about half a cell (-1 to 1).
+float edge_wander(vec3 up) {
+	vec3 q = up * plate_radius_km;
+	return (value_noise(q / 62.0) + 0.55 * value_noise(q / 27.0 + 5.3) + 0.25 * value_noise(q / 12.0 + 2.1)) * (2.0 / 1.8) - 1.0;
+}
+
 void fragment() {
 	vec3 up = normalize(sphere_dir);
 #ifndef NO_REGION_CUT
@@ -127,9 +134,17 @@ void fragment() {
 	vec3 north = cross(up, east);
 	vec3 fine = chart_relief(up, east, north);  // craters, cones and valleys finer than the cells
 	float elev = v_elev + fine.z;
+	float ice = season_ice(v_ice, v_season, up);
+	float shore_m = 40.0 * length(v_slope);  // the height the ground gains over the way the shore may wander
+	bool by_shore = abs(elev - ocean_level) < shore_m;
+	bool by_ice = ice > 0.02 && ice < 0.98;
+	if (by_shore || by_ice) {
+		float wander = edge_wander(up);
+		if (by_shore) elev += wander * (1.0 - smoothstep(20.0, 150.0, abs(fine.z))) * shore_m * (1.0 - smoothstep(0.5, 1.0, abs(elev - ocean_level) / max(shore_m, 1e-3)));
+		if (by_ice) ice = smoothstep(0.32, 0.68, ice + 0.42 * wander * (1.0 - pow(abs(2.0 * ice - 1.0), 4.0)));
+	}
 	float above = elev - ocean_level;
 	float land = clamp(above / max(fwidth(above), 1e-3) + 0.5, 0.0, 1.0);
-	float ice = season_ice(v_ice, v_season, up);
 	vec2 slope = v_slope + fine.xy;
 	vec3 macro_nw = normalize(up - exaggeration * 1e-3 * (slope.x * east + slope.y * north));
 	vec3 view_ws = normalize((INV_VIEW_MATRIX * vec4(VIEW, 0.0)).xyz);

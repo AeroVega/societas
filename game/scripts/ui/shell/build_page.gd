@@ -47,6 +47,7 @@ func build() -> void:
 	main.ui.build_head.reparent(self, false)
 	_section = main.ui._sections[args["section"]]
 	_section.reparent(self, false)
+	main.ui.toolbox.fill.call_deferred()   # its readings now, not at the next snapshot: time may be stopped
 
 
 func leave() -> void:

@@ -189,6 +189,22 @@ TEST_CASE("shaping: an impact leaves a crater, a dark sky that clears, and a sto
     same_after_load(sim);
 }
 
+TEST_CASE("shaping: the winter after several great impacts at once ends within decades") {
+    Simulation sim;
+    make(sim);
+    run(sim, 2.0, kSpeed1YearPerSecond);
+    const Vec3 at = inland(sim);
+    const double mean = sim.climate().global_annual_mean_temperature();
+    for (int i = 0; i < 4; ++i) sim.apply(stone(normalize(at + east_at(at) * (0.35 * i)), 14.0));
+    run(sim, 3.0, kSpeed1YearPerSecond);
+    const double winter = sim.climate().global_annual_mean_temperature();
+    run(sim, 40.0, kSpeed1YearPerSecond);
+    MESSAGE("mean before " << mean << " C, 3 years after four great impacts " << winter << " C, 43 years after "
+                           << sim.climate().global_annual_mean_temperature() << " C");
+    CHECK(winter < mean - 3.0);
+    CHECK(sim.climate().global_annual_mean_temperature() > mean - 3.0);
+}
+
 TEST_CASE("shaping: impacts at geological speed do not freeze the planet for an age") {
     // A tick here is far longer than the dust stays up: the climate must feel its average, not its first year.
     Simulation sim;

@@ -679,7 +679,9 @@ TerrainTile build_terrain_tile(const HexGrid &grid, const std::vector<float> &el
         }
     }
 
-    tile.has_known = any_known;
+    // The globe gives way to whole tiles of the coarsest close-up level, so a finer piece of one is
+    // always drawn, even where it is all open sea: without it the sea would have a hole.
+    tile.has_known = any_known || key.level > region::kTileMaxLevel;
     tile.all_interior = any_known && all_int;
     return tile;
 }

@@ -488,7 +488,7 @@ void Simulation::strike(const Impactor &body, const Vec3 &where, const ImpactPla
     if (craft_.scars.size() >= Craft::kMaxScars) craft_.scars.erase(craft_.scars.begin());
     craft_.scars.push_back(scar);
     // The sky and the sea take their share.
-    craft_.dust_wm2 = std::max(-160.0, craft_.dust_wm2 + plan.dust_wm2);
+    craft_.dust_wm2 = std::max(-90.0, craft_.dust_wm2 + plan.dust_wm2);
     fate_.impact_heat_wm2 += plan.heat_wm2;
     fate_.water_added_m += plan.water_m;
     atmosphere_.partial_bar[static_cast<size_t>(gas_index("carbon_dioxide"))] += plan.co2_bar;

@@ -445,6 +445,12 @@ func _sync_undo() -> void:
 		b.tooltip_text = Controls.text(tip)
 
 
+# The page just opened, read from the state already known.
+func fill() -> void:
+	if main.state.get("has_planet", false):
+		sync(main.state)
+
+
 func sync(state: Dictionary) -> void:
 	if state.get("locked", false):
 		return

@@ -300,6 +300,8 @@ TEST_CASE("nothing is drawn or detailed on unknown land, and tiles follow known 
         build_terrain_tile(grid, sim.elevation(), mask, sim.config().seed, R, sea, 12.0, {uf, 6, utx, uty}, 17);
     CHECK(!unk_tile.has_known);
     CHECK(!unk_tile.all_interior);
+    // A finer piece exists only under a tile that is drawn whole: it is drawn too, or the globe would show a hole there.
+    CHECK(build_terrain_tile(grid, sim.elevation(), mask, sim.config().seed, R, sea, 12.0, {uf, 7, 2 * utx, 2 * uty}, 9).has_known);
     for (size_t i = 0; i < unk_tile.dirs.size(); ++i) {
         CHECK(unk_tile.known[i] == 0.0f);
         CHECK(std::fabs(unk_tile.height_m[i] - globe_height_m(grid, sim.elevation(), unk_tile.dirs[i])) < 1e-2);
