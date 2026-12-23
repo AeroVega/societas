@@ -278,7 +278,11 @@ func setup(main_node: Node, society_view: Node) -> void:
 		m.set_shader_parameter("village_people", view.people_look.village_people)
 		m.set_shader_parameter("people_look", view.people_look.people_look)
 	var moored := SceneryAssets.material(main, 4)
+	var made := 0
 	for key in SceneryAssets.keys():
+		made += 1
+		if made % 48 == 0:
+			await main.step()
 		var fam: String = key.get_slice("/", 0)
 		if key.ends_with("CARD") or fam == "boulders":
 			continue

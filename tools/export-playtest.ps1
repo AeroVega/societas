@@ -29,6 +29,7 @@ if ($LASTEXITCODE -ne 0 -or -not (Test-Path (Join-Path $out "Societas.pck"))) { 
 
 Copy-Item (Get-GodotPath -Windowed) (Join-Path $out "Societas.exe") -Force
 Copy-Item $godot (Join-Path $out "Societas.console.exe") -Force
+& "$PSScriptRoot\set-exe-icon.ps1" -Exe (Join-Path $out "Societas.exe")
 Copy-Item (Join-Path $game "bin\societas_sim.windows.template_debug.x86_64.dll") $out -Force
 & $godot --headless --path $game --script (Join-Path $PSScriptRoot "first_rains.gd")
 if ($LASTEXITCODE -ne 0) { throw "Failed to prepare Stories of the Aru" }

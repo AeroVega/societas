@@ -51,6 +51,22 @@ func _run() -> void:
 	await create_timer(0.32).timeout
 	var muted := await _sample(0.30)
 	_check(muted.x < 0.00001 and muted.y == 0, "both controls mute the mix")
+	# Every piece of the score is there, its stems equally long, and sounds without clipping.
+	game.settings.ambience = 0
+	game.settings.music = 100
+	for piece in ["mark", "field"] + sound.FILM + sound.BEFORE + sound.AGES + sound.ANSWERS:
+		var deck = sound._start(piece)
+		var rings: float = deck.streams.get_sync_stream(0).get_length()
+		for i in deck.streams.stream_count:
+			_check(absf(deck.streams.get_sync_stream(i).get_length() - rings) < 0.01, "%s, stem %d of %d: %.1f s" % [piece, i + 1, deck.streams.stream_count, rings])
+		_check(rings > float(sound._lengths.get(piece, 1e9)), "%s rings on after its last bar" % piece)
+		sound._decks.erase(deck)
+		deck.player.volume_linear = 1.0
+		deck.player.seek(rings * 0.55)
+		var heard := await _sample(0.4)
+		_check(heard.x > 0.02 and heard.x < 0.995, "%s sounds" % piece)
+		deck.player.queue_free()
+		await process_frame
 	AudioServer.remove_bus_effect(0, AudioServer.get_bus_effect_count(0) - 1)
 	game.settings.music = 50
 	game.settings.ambience = 50

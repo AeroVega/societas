@@ -51,6 +51,7 @@ public:
     void start();
     void stop();
     void new_planet(const godot::Dictionary &config);
+    void release_hold();  // starts the clock of a planet made with {"hold": true}
     void set_params(const godot::Dictionary &params);
     void brush(int kind, const godot::Vector3 &direction, double radius_km, double strength);
     void set_speed(int index);
@@ -461,6 +462,9 @@ public:
     godot::Array get_mesh_arrays() const;         // hex fans: crisp cells (developer mode)
     godot::Array get_smooth_tiles() const;
     godot::Array get_cloud_tiles() const;
+    // A globe tile's reach, for culling: {dir, ang (radians), cover (the 384 x 64 cube-face
+    // cells it touches; only with want_cover)}. Safe to call from a worker thread.
+    static godot::Dictionary tile_reach(const godot::PackedVector3Array &verts, const godot::Vector3 &middle, bool want_cover);
     godot::Array get_smooth_mesh_arrays() const;  // cell-center triangles: no visible hexes
     godot::Dictionary get_map_lookup(int width, int height) const;  // the mini maps: cells and weights per pixel
     int cell_at(const godot::Vector3 &direction) const;

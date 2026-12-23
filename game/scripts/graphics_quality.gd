@@ -57,11 +57,17 @@ static func range_scale() -> float:
 	return float(value("scenery_range"))
 
 
+static var _soft_shadows := -1   # the shadow filter last set
+
+
 # Applies the current preset to a viewport and, when given, the environment and the sun.
 static func apply(viewport: Viewport, env: Environment = null, sun: DirectionalLight3D = null) -> void:
 	var p := preset()
 	RenderingServer.directional_shadow_atlas_set_size(int(p["shadow_atlas"]), true)
-	RenderingServer.directional_soft_shadow_filter_set_quality(p["soft_shadows"])
+	# Setting this drops every pipeline the renderer has built, even when the value is the same.
+	if _soft_shadows != int(p["soft_shadows"]):
+		_soft_shadows = int(p["soft_shadows"])
+		RenderingServer.directional_soft_shadow_filter_set_quality(p["soft_shadows"])
 	# The close-range textures on the ground and the models (surface_detail.gdshaderinc).
 	RenderingServer.global_shader_parameter_set("u_surface_detail", p["surface_detail"])
 	if viewport:

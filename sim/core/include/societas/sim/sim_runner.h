@@ -46,7 +46,8 @@ struct Snapshot {
     double era_years = 0.0;
     double year_earth_years = 1.0;
     int speed_index = kDefaultSpeedIndex;
-    bool paused = false;
+    bool paused = false;          // stopped by the player, or held
+    bool held = false;            // WorldConfig::hold, until SimRunner::release
     bool annual_climate = false;  // the climate shows whole-year means (geological speeds)
 
     // Planet.
@@ -355,6 +356,8 @@ public:
     uint64_t new_planet(const WorldConfig &config);
     uint64_t load(std::vector<uint8_t> bytes);
     void push(const Command &command);
+    // Lets a planet made with WorldConfig::hold start its clock. No effect otherwise.
+    void release();
     // The planet serial of the last new-planet or load request made.
     uint64_t planet_requested() const { return requested_serial_.load(); }
     // Writes a save on the sim thread, between ticks, so the view never waits:
@@ -490,6 +493,7 @@ private:
     std::atomic<int> worker_threads_{0};  // set from the pool's size in the constructor
     std::atomic<int> watched_cell_{-1};
     std::atomic<bool> force_publish_{false};
+    std::atomic<bool> clock_held_{false};  // WorldConfig::hold: the planet stands, no tick runs
     std::atomic<bool> preview_dirty_{false};
     std::mutex preview_mutex_;
     int preview_tool_ = -1;

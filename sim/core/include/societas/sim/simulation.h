@@ -57,6 +57,9 @@ struct WorldConfig {
     // Start with an Earth-like moon already in place, with no impact (tests
     // and tools that want a steady tilt). Players make theirs by impact.
     bool start_moon = false;
+    // The runner makes the planet and then keeps its clock still, not one tick
+    // run, until SimRunner::release (the formation film plays over it).
+    bool hold = false;
     // How its winds and seas run (Climate::Circulation).
     int circulation = Climate::kLatestCirculation;
 };

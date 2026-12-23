@@ -16,6 +16,7 @@ var _scale_label: Label
 var _autosave: OptionButton
 var _developer: CheckBox
 var _reduce_motion: CheckBox
+var _formation: CheckBox
 var _attention: MenuButton
 var _graphics: OptionButton
 var _earth_years: CheckBox
@@ -106,6 +107,11 @@ func _ready() -> void:
 	_reduce_motion.toggled.connect(func(on): Game.set_setting("reduce_motion", on))
 	_row(grid, "Reduce motion", _reduce_motion)
 
+	_formation = CheckBox.new()
+	_formation.text = "Watch a new planet form before shaping it"
+	_formation.toggled.connect(func(on): Game.set_setting("formation_film", on))
+	_row(grid, "Planet formation", _formation)
+
 	# Standard Controls: every key, rebindable, on a page of its own.
 	_row(grid, "Controls", UiTheme.button("Keys and mouse…", show_controls))
 
@@ -186,5 +192,6 @@ func refresh() -> void:
 	_autosave.select(maxi(0, Game.AUTOSAVE_MINUTES.find(s.autosave_minutes)))
 	_developer.set_pressed_no_signal(s.developer_mode)
 	_reduce_motion.set_pressed_no_signal(s.get("reduce_motion", false))
+	_formation.set_pressed_no_signal(s.get("formation_film", true))
 	_graphics.select(clampi(int(s.get("graphics", GraphicsQuality.DEFAULT)), 0, GraphicsQuality.NAMES.size() - 1))
 	_earth_years.set_pressed_no_signal(bool(s.get("earth_years", false)))

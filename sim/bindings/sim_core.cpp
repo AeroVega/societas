@@ -316,6 +316,7 @@ void SimCore::_bind_methods() {
     ClassDB::bind_method(D_METHOD("set_speed", "index"), &SimCore::set_speed);
     ClassDB::bind_method(D_METHOD("set_earth_units", "earth"), &SimCore::set_earth_units);
     ClassDB::bind_method(D_METHOD("set_paused", "paused"), &SimCore::set_paused);
+    ClassDB::bind_method(D_METHOD("release_hold"), &SimCore::release_hold);
     ClassDB::bind_method(D_METHOD("set_developer_mode", "on"), &SimCore::set_developer_mode);
     ClassDB::bind_method(D_METHOD("begin_stroke"), &SimCore::begin_stroke);
     ClassDB::bind_method(D_METHOD("end_stroke"), &SimCore::end_stroke);
@@ -344,6 +345,7 @@ void SimCore::_bind_methods() {
                          DEFVAL(Vector3()));
     ClassDB::bind_method(D_METHOD("get_smooth_tiles"), &SimCore::get_smooth_tiles);
     ClassDB::bind_method(D_METHOD("get_cloud_tiles"), &SimCore::get_cloud_tiles);
+    ClassDB::bind_static_method("SimCore", D_METHOD("tile_reach", "verts", "middle", "want_cover"), &SimCore::tile_reach);
     ClassDB::bind_method(D_METHOD("get_groups_for_layout", "ids"), &SimCore::get_groups_for_layout);
     ClassDB::bind_method(D_METHOD("river_clearance", "dir"), &SimCore::river_clearance);
     ClassDB::bind_method(D_METHOD("river_nearest", "dir"), &SimCore::river_nearest);
@@ -667,8 +669,11 @@ void SimCore::new_planet(const Dictionary &config) {
     if (config.has("developer_mode")) cfg.developer_mode = config["developer_mode"];
     if (config.has("grid_level")) cfg.grid_level = config["grid_level"];
     if (config.has("climate_level")) cfg.climate_level = config["climate_level"];
+    if (config.has("hold")) cfg.hold = config["hold"];
     runner_->new_planet(cfg);
 }
+
+void SimCore::release_hold() { runner_->release(); }
 
 void SimCore::set_params(const Dictionary &params) {
     // Only the given fields change; the core merges them when it applies the command.
@@ -3428,6 +3433,7 @@ Dictionary SimCore::build_state_impl(bool include_bulk) const {
     d["year_earth_years"] = s.year_earth_years;
     d["speed_index"] = s.speed_index;
     d["paused"] = s.paused;
+    d["held"] = s.held;
     d["annual_climate"] = s.annual_climate;
     d["grid_generation"] = s.grid_generation;
     d["grid_level"] = s.grid->level();
@@ -4717,6 +4723,62 @@ Array SimCore::get_smooth_tiles() const {
     Array tiles;
     if (!held_->has_planet || !held_->grid) return tiles;
     return slice_smooth_tiles(core::build_smooth_globe_mesh(*held_->grid), 40);
+}
+
+Dictionary SimCore::tile_reach(const PackedVector3Array &verts, const Vector3 &middle, bool want_cover) {
+    // The cube face and its two coordinates of a direction (Globe._cube_face_uv).
+    const auto face_uv = [](const Vector3 &up, float &u, float &v) {
+        float a = 0.0f, b = 0.0f;
+        int face = 0;
+        const float x = up.x, y = -up.z, z = up.y;
+        const float ax = std::fabs(x), ay = std::fabs(y), az = std::fabs(z);
+        if (ax >= ay && ax >= az) {
+            a = (x >= 0.0f ? y : -y) / ax, b = z / ax;
+            face = x >= 0.0f ? 0 : 1;
+        } else if (ay >= ax && ay >= az) {
+            a = (y >= 0.0f ? -x : x) / ay, b = z / ay;
+            face = y >= 0.0f ? 2 : 3;
+        } else {
+            a = x / az, b = (z >= 0.0f ? y : -y) / az;
+            face = z >= 0.0f ? 4 : 5;
+        }
+        u = std::clamp(std::atan(a) * 1.273239545f, -1.0f, 1.0f);
+        v = std::clamp(std::atan(b) * 1.273239545f, -1.0f, 1.0f);
+        return face;
+    };
+    const Vector3 dir = middle.length_squared() > 1e-12f ? middle.normalized() : Vector3(0, 1, 0);
+    constexpr float kPad = 0.015f;
+    const auto cell = [](float v) { return std::clamp(static_cast<int>(std::floor((v + 1.0f) * 32.0f)), 0, 63); };
+    std::vector<uint8_t> seen(want_cover ? 384 * 64 : 0, 0);
+    float min_dot = 1.0f;
+    const Vector3 *v = verts.ptr();
+    for (int64_t i = 0; i < verts.size(); ++i) {
+        min_dot = std::min(min_dot, static_cast<float>(dir.dot(v[i])));
+        if (!want_cover) continue;
+        const auto mark = [&](const Vector3 &p) {
+            float a = 0.0f, b = 0.0f;
+            const int f = face_uv(p, a, b);
+            for (int y = cell(b - kPad); y <= cell(b + kPad); ++y)
+                for (int x = cell(a - kPad); x <= cell(a + kPad); ++x) seen[y * 384 + f * 64 + x] = 1;
+        };
+        mark(v[i]);
+        float a = 0.0f, b = 0.0f;
+        face_uv(v[i], a, b);
+        if (std::fabs(a) > 0.98f || std::fabs(b) > 0.98f) {  // near a face's edge: its neighbour too
+            const Vector3 n = v[i].normalized();
+            const Vector3 t1 = (std::fabs(n.x) < 0.9f ? Vector3(1, 0, 0) : Vector3(0, 1, 0)).cross(n).normalized() * 0.012f;
+            const Vector3 t2 = n.cross(t1).normalized() * 0.012f;
+            mark(n + t1), mark(n - t1), mark(n + t2), mark(n - t2);
+        }
+    }
+    PackedInt32Array cover;
+    for (size_t i = 0; i < seen.size(); ++i)
+        if (seen[i]) cover.push_back(static_cast<int32_t>(i));
+    Dictionary d;
+    d["dir"] = dir;
+    d["ang"] = std::acos(std::clamp(min_dot, -1.0f, 1.0f)) + 0.002f;
+    d["cover"] = cover;
+    return d;
 }
 
 Array SimCore::get_cloud_tiles() const {

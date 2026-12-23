@@ -1,7 +1,7 @@
 # Headless Godot smoke test: imports the project once (which registers the
 # extension), then runs game/tests/smoke_test.gd. Exit code 0 on pass.
 #   tools/smoke-test.ps1 [-NoBuild]
-# Then runs game/tests/flow_test.gd through the play scene (headless).
+# Then runs game/tests/opening_test.gd, and game/tests/flow_test.gd through the play scene (headless).
 # Sprint 12 (review section 4): each run's output, stderr included, is
 # captured and scanned; a "SCRIPT ERROR:" or "Parse Error:" fails the test even
 # when the script's own checks pass.
@@ -60,6 +60,10 @@ function Invoke-GodotChecked {
 if ($LASTEXITCODE -ne 0) { Write-Host "Note: the import exited with $LASTEXITCODE" }
 $code = Invoke-GodotChecked "smoke test" @("--headless", "--path", "`"$game`"", "--script", "res://tests/smoke_test.gd") 300
 if ($code -ne 0) { Write-Host "Smoke test failed ($code)"; exit $code }
+# The title, the new-game page and the formation film: a watched, a skipped and a
+# reduced-motion run hand over the same planet.
+$code = Invoke-GodotChecked "opening test" @("--headless", "--path", "`"$game`"", "--script", "res://tests/opening_test.gd") 400
+if ($code -ne 0) { Write-Host "Opening test failed ($code)"; exit $code }
 # The play scene, scripted: time, undo, save slots, loading, autosave. Uses
 # its own save folder (user://test_saves), never the player's.
 $code = Invoke-GodotChecked "flow test" @("--headless", "--path", "`"$game`"", "--", "--flow", "--settle=10")

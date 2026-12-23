@@ -17,6 +17,10 @@ compatibility/default_parent_skeleton_in_mesh_instance_3d=true
 config/name="Societas"
 run/main_scene="res://scenes/title.tscn"
 config/features=PackedStringArray("4.7")
+config/icon="res://assets/branding/icon.png"
+config/windows_native_icon="res://assets/branding/icon.ico"
+boot_splash/bg_color=Color(0.01, 0.007, 0.006, 1)
+boot_splash/show_image=false
 
 [autoload]
 

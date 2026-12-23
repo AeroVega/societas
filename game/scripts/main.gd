@@ -7,6 +7,8 @@ extends Node3D
 
 signal snapshot_applied(state: Dictionary)
 
+var _built := false  # _ready is done (it takes several frames behind the formation film)
+
 var sim: RefCounted
 var globe: Globe
 # Everything drawn on the planet, moved so the camera works near the origin (CameraRig.world_origin).
@@ -192,17 +194,24 @@ func _ready() -> void:
 		label.text = "The simulation extension is missing. Build it with scons, then restart."
 		add_child(label)
 		return
+	if not Game.forming():
+		Primordial.dismiss()   # a load, or a tool run: no opening to continue
 	_setup_environment()
 	world_root = Node3D.new()
 	world_root.name = "World"
+	world_root.visible = not Game.forming()
 	add_child(world_root)
+	await step()
 	globe = Globe.new()
 	globe.name = "Globe"
 	world_root.add_child(globe)
+	await step()
 	rig = CameraRig.new()
 	rig.name = "CameraRig"
 	add_child(rig)
 	rig.setup(self)
+	if not Game.forming():
+		rig.camera.make_current()
 	moon_view = load("res://scripts/moon_view.gd").new()
 	moon_view.name = "MoonView"
 	world_root.add_child(moon_view)
@@ -221,14 +230,17 @@ func _ready() -> void:
 	flow_view.name = "FlowView"
 	world_root.add_child(flow_view)
 	flow_view.setup(self)
+	await step()
 	region_view = RegionView.new()
 	region_view.name = "RegionView"
 	world_root.add_child(region_view)
 	region_view.setup(self)
+	await step()
 	society_view = SocietyView.new()
 	society_view.name = "SocietyView"
 	world_root.add_child(society_view)
-	society_view.setup(self)
+	await society_view.setup(self)
+	await step()
 	_apply_view_settings()
 	templates = Game.templates
 
@@ -247,12 +259,15 @@ func _ready() -> void:
 
 	var ui_layer := CanvasLayer.new()
 	ui_layer.name = "UI"
+	ui_layer.visible = not Game.forming()
 	add_child(ui_layer)
 	hand = WorldHand.new(self)
+	await step()
 	ui = load("res://scripts/ui/hud.gd").new()
 	ui.name = "Hud"
 	ui_layer.add_child(ui)
 	ui.setup(self)
+	await step()
 	globe.set_overlay(0)
 	history_panel = HistoryPanel.new()
 	history_panel.setup(self)
@@ -305,6 +320,11 @@ func _ready() -> void:
 	_autosave.timeout.connect(_on_autosave)
 	add_child(_autosave)
 	_restart_autosave()
+	_built = true
+	if Game.forming():
+		Game.formation.attach(self)
+	elif not world_root.visible:
+		opened(Basis.IDENTITY)   # the film gave up waiting before this scene was ready
 	Game.settings_changed.connect(_on_settings_changed)
 
 	var args := OS.get_cmdline_user_args()
@@ -409,32 +429,44 @@ func _setup_environment() -> void:
 	_add_starfield()
 
 
-# A few thousand faint stars on a far sphere, generated (no texture asset).
+# The stars the opening shows too (Primordial.star_field).
 func _add_starfield() -> void:
-	var rng := RandomNumberGenerator.new()
-	rng.seed = 20261203
-	var mm := MultiMesh.new()
-	mm.transform_format = MultiMesh.TRANSFORM_3D
-	mm.use_colors = true
-	var quad := QuadMesh.new()
-	quad.size = Vector2(0.12, 0.12)
-	mm.mesh = quad
-	mm.instance_count = 2500
-	for i in mm.instance_count:
-		var d := Vector3(rng.randf_range(-1, 1), rng.randf_range(-1, 1), rng.randf_range(-1, 1)).normalized() * 60.0
-		var t := Transform3D(Basis.looking_at(-d), d)
-		mm.set_instance_transform(i, t)
-		var b := pow(rng.randf(), 3.0) * 0.8 + 0.1
-		mm.set_instance_color(i, Color(b, b, b * 1.1))
-	var mat := StandardMaterial3D.new()
-	mat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
-	mat.vertex_color_use_as_albedo = true
-	mat.billboard_mode = BaseMaterial3D.BILLBOARD_ENABLED
-	var stars := MultiMeshInstance3D.new()
-	stars.multimesh = mm
-	stars.material_override = mat
-	stars.name = "Stars"
+	var stars := Primordial.star_field()
+	stars.visible = not Game.forming()
 	add_child(stars)
+
+
+# --- The formation film (scripts/opening/formation_film.gd) ---------------------------------
+
+# Behind the film the scene is built a part at a time, so the picture keeps moving. Without it,
+# this returns at once and _ready runs through.
+func step() -> void:
+	if Game.forming():
+		await get_tree().process_frame
+
+
+# The planet asked for is made, drawn and read by the interface.
+func planet_shown() -> bool:
+	return _built and globe.marks_ready() and not _ui_pending and state.get("has_planet", false) and not state.get("busy", false) \
+		and int(state.get("planet_serial", 0)) == _planet_wanted and _version > _planet_gate_version
+
+
+# The film's last picture is this scene's first: its camera takes over, the interface comes in
+# and the planet's time starts. The stars keep the places the film showed them in.
+func opened(sky: Basis) -> void:
+	world_root.visible = true
+	var stars := get_node("Stars") as Node3D
+	stars.basis = sky
+	stars.visible = true
+	rig.camera.make_current()
+	var layer := get_node("UI") as CanvasLayer
+	layer.visible = true
+	for c in layer.get_children():
+		if c is Control and c.visible:
+			var a: float = c.modulate.a
+			c.modulate.a = 0.0
+			create_tween().tween_property(c, "modulate:a", a, 0.3 if UiMotion.reduced() else 1.1)
+	sim.release_hold()
 
 
 # --- Commands to the simulation ------------------------------------------------
@@ -1713,7 +1745,7 @@ func groups() -> Array:
 
 
 func _process(_delta: float) -> void:
-	if sim == null:
+	if sim == null or not _built:
 		return
 	# Simulation Pace, path 3: the simulation keeps regions far from here as aggregates.
 	if rig != null and Time.get_ticks_msec() - _view_sent_ms >= 250:
@@ -1751,7 +1783,7 @@ func _process(_delta: float) -> void:
 			present_story(_opening, cell)
 			_opening = ""
 		_prof("hud", tu)
-	elif sim.latest_version() != _version:
+	elif sim.latest_version() != _version and not (Game.forming() and Game.formation.wants_quiet()):
 		var t := Time.get_ticks_usec()
 		_version = sim.fetch_snapshot()
 		_preview_version = sim.latest_preview_version()
@@ -1940,14 +1972,15 @@ func _update_sun() -> void:
 # Synchronizes the real DirectionalLight3D sun, zoom-adaptive SSAO/shadow cascades,
 # and global shader uniforms (u_camera_altitude, u_zoom_blend, u_planet_time).
 func _sync_lighting_and_globals(sun: Vector3, day_night: float) -> void:
-	var altitude := maxf(rig.eye().length() - 1.0, 0.0015)
+	var eye := Game.stage.eye() if Game.forming() else rig.eye()
+	var altitude := maxf(eye.length() - 1.0, 0.0015)
 	var zoom_blend := clampf(smoothstep(0.06, 0.55, altitude), 0.0, 1.0)
 	RenderingServer.global_shader_parameter_set("u_camera_altitude", altitude)
 	RenderingServer.global_shader_parameter_set("u_zoom_blend", zoom_blend)
 	RenderingServer.global_shader_parameter_set("u_planet_time", 0.0 if Game.settings.reduce_motion else flow_time)
 	if globe:
 		globe.set_horizon_altitude(altitude)
-		globe.update_horizon_cull(rig.eye())
+		globe.update_horizon_cull(eye)
 	if air:
 		air.update(sun, day_night, altitude)
 		if sky_life:
@@ -2179,12 +2212,13 @@ func _after_release(button: int) -> void:
 
 func _notification(what: int) -> void:
 	if what == NOTIFICATION_APPLICATION_FOCUS_OUT or what == NOTIFICATION_WM_WINDOW_FOCUS_OUT:
-		hand.abort()
+		if hand:  # not yet there while the scene is built behind the formation film
+			hand.abort()
 		_release_buttons()
 
 
 func _unhandled_input(event: InputEvent) -> void:
-	if sim == null:
+	if sim == null or not _built or Game.forming():
 		return
 	if pause_menu and pause_menu.is_open:
 		if Controls.pressed(event, "cancel"):
@@ -2323,7 +2357,7 @@ const EDGE_PX := 6.0
 
 
 func _poll_camera(delta: float) -> void:
-	if (pause_menu and pause_menu.is_open) or (film and film.playing) or (name_dialog and name_dialog.is_open) or (
+	if Game.forming() or (pause_menu and pause_menu.is_open) or (film and film.playing) or (name_dialog and name_dialog.is_open) or (
 			commit_panel and commit_panel.is_open):
 		return
 	if get_viewport().gui_get_focus_owner() is LineEdit or get_viewport().gui_get_focus_owner() is TextEdit:

@@ -52,7 +52,7 @@ const FOLIAGE := ["tree_copse", "tree_conifer", "tree_broadleaf", "tree_palm", "
 	"tree_cypress", "tree_baobab", "tree_kapok", "grass", "reeds", "shrub", "flowers"]
 
 static var _meshes := {}
-static var _loaded := false
+static var _next := 0   # how many families are loaded
 
 
 static func leafy(family: String) -> bool:
@@ -60,22 +60,27 @@ static func leafy(family: String) -> bool:
 
 
 static func load_all() -> void:
-	if _loaded:
-		return
-	_loaded = true
-	for family in FAMILIES:
-		var path := "res://assets/art/%s/%s.glb" % [FAMILIES[family], family]
-		if not ResourceLoader.exists(path):
-			if not LANDSCAPE_FAMILIES.has(family):   # the landscape families arrive from the art pipeline: absent ones are skipped
-				push_warning("scenery: no %s" % path)
-			continue
-		var scene: PackedScene = load(path)
-		if scene == null:
-			continue
+	while not load_next():
+		pass
+
+
+# Loads one more family; true once all are in.
+static func load_next() -> bool:
+	if _next >= FAMILIES.size():
+		return true
+	var family: String = FAMILIES.keys()[_next]
+	_next += 1
+	var path := "res://assets/art/%s/%s.glb" % [FAMILIES[family], family]
+	if not ResourceLoader.exists(path):
+		if not LANDSCAPE_FAMILIES.has(family):   # the landscape families arrive from the art pipeline: absent ones are skipped
+			push_warning("scenery: no %s" % path)
+		return false
+	var scene: PackedScene = load(path)
+	if scene != null:
 		var root := scene.instantiate()
 		_collect(root, family)
 		root.free()
-
+	return false
 
 
 static func _collect(node: Node, family: String) -> void:

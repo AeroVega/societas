@@ -13,6 +13,7 @@ Completed sprint reports and capture archives are retired once their behavior li
 
 ## Reports awaiting review
 
+- [First Light](first-light.md): the new title, New Game and planet formation film, with clips of each way through, checks and performance.
 - [Building a living planet](living-planet.md): the worldbuilding toolbox before the age of life, terrain shaped at every scale, a sea that follows its coasts, impacts, volcanoes and natural riches, with films, measurements and an owner playtest guide.
 - [Settlement formation, growth and visual overhaul](settlement-formation.md): what made settlements stand in a grid, the new founding rules and town plans, matched pictures and films, and the performance cost.
 
