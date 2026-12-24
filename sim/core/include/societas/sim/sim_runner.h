@@ -133,6 +133,8 @@ struct Snapshot {
     // known land, and a weather tool's preview when one is armed.
     Era era = Era::Worldbuilding;
     int max_speed_index = kSpeedCount - 1;
+    Playtest playtest;    // a playtester's hold on the clock, and what last stopped it
+    ClockStop last_stop;
     double speed_years_per_second = 1.0 / 12.0;
     // The pace time actually keeps, in the same years a second, measured over
     // the last second or so of running time (-1: not known yet, or paused). A

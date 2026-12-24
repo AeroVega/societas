@@ -471,7 +471,7 @@ void notify_event(Ctx &x, news::Event ev) {
     bool pause = false;
     bool slow = false;
 
-    if (s.attention == Attention::Never) {
+    if (s.attention == Attention::Never || s.news_never_stops) {
         // Muted: nothing interrupts; everything still enters the feed & record.
         pause = false;
         slow = false;

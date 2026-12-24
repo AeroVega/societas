@@ -315,6 +315,7 @@ void SimCore::_bind_methods() {
     ClassDB::bind_method(D_METHOD("brush", "kind", "direction", "radius_km", "strength"), &SimCore::brush);
     ClassDB::bind_method(D_METHOD("set_speed", "index"), &SimCore::set_speed);
     ClassDB::bind_method(D_METHOD("set_earth_units", "earth"), &SimCore::set_earth_units);
+    ClassDB::bind_method(D_METHOD("set_playtest", "aid", "on", "era_years"), &SimCore::set_playtest, DEFVAL(0.0));
     ClassDB::bind_method(D_METHOD("set_paused", "paused"), &SimCore::set_paused);
     ClassDB::bind_method(D_METHOD("release_hold"), &SimCore::release_hold);
     ClassDB::bind_method(D_METHOD("set_developer_mode", "on"), &SimCore::set_developer_mode);
@@ -708,6 +709,9 @@ void SimCore::brush(int kind, const Vector3 &direction, double radius_km, double
 
 void SimCore::set_speed(int index) { runner_->push(core::Command::set_speed(index)); }
 void SimCore::set_earth_units(bool earth) { runner_->push(core::Command::set_earth_units(earth)); }
+void SimCore::set_playtest(int aid, bool on, double era_years) {
+    runner_->push(core::Command::playtest(static_cast<core::PlaytestAid>(aid), on, era_years));
+}
 void SimCore::set_paused(bool paused) { runner_->push(core::Command::set_paused(paused)); }
 void SimCore::set_developer_mode(bool on) { runner_->push(core::Command::set_developer_mode(on)); }
 void SimCore::begin_stroke() { runner_->push(core::Command::of(core::CommandType::BeginStroke)); }
@@ -3595,6 +3599,16 @@ Dictionary SimCore::build_state_impl(bool include_bulk) const {
     d["era"] = static_cast<int>(s.era);
     d["locked"] = s.era == core::Era::Intelligence;
     d["max_speed_index"] = s.max_speed_index;
+    Dictionary playtest;
+    playtest["uncapped"] = s.playtest.uncapped;
+    playtest["no_stops"] = s.society.news_never_stops;
+    playtest["run_to_years"] = s.playtest.run_to_years;
+    d["playtest"] = playtest;
+    Dictionary stop;
+    stop["serial"] = static_cast<int64_t>(s.last_stop.serial);
+    stop["cause"] = static_cast<int>(s.last_stop.cause);
+    stop["years"] = s.last_stop.years;
+    d["last_stop"] = stop;
     d["earth_units"] = s.earth_units;
     d["speed_years_per_second"] = s.speed_years_per_second;  // sprint 11: scripts compare speeds by what they are
     std::lock_guard<std::mutex> state_cache_lock(state_cache_mu_);
