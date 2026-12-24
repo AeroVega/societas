@@ -4,6 +4,7 @@ Completed sprint reports and capture archives are retired once their behavior li
 
 ## Active plans and design libraries
 
+- [Answering the December 24 playtest](december-24-playtest-plan.md): **the current work plan.** A batch of small fixes and seven sprints, with numbered items to take one at a time.
 - [The road ahead](the-road-ahead.md): longer-term directions from many faiths and fingerprints to rare disasters and sky and light.
 - [Engagement and retention](engagement-and-retention-ideas.md): local history playback and parked ideas for world cards and a history scrubber.
 - [Challenges and callings library](challenges-and-callings-library.md): candidate challenges and outcomes across eras.
