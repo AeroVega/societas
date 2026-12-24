@@ -4,7 +4,7 @@
 
 This plan turns the playtest into one batch of small fixes and seven sprints, worked through one item at a time. Each item has a number and the findings it answers.
 
-The causes in [Step 0](#step-0-fix-batch) were checked in the running game or in code before they were fixed, as noted there. Nothing else here has been reproduced. "Confirmed in code" means the code does what the report describes. "Likely" and "unknown" causes need a reproduction before anyone fixes them.
+The causes in [Step 0](#step-0-fix-batch) were checked in the running game or in code before they were fixed, as noted there. Sprint 1 then looked for the causes under [Reproduce first](#reproduce-first), which says what was found. Nothing else here has been reproduced. "Confirmed in code" means the code does what the report describes. "Likely" and "unknown" causes need a reproduction before anyone fixes them.
 
 ## What the playtest says
 
@@ -20,7 +20,7 @@ The loop of acting, watching and comparing works, and so do the opening, the pre
 | Step | Name | What the player gets | Why here | Status |
 | --- | --- | --- | --- | --- |
 | 0 | [Fix batch](#step-0-fix-batch) | The blue bars are gone; Look closer goes closer; results stop contradicting themselves | Small changes with known causes | **Done** ([#100](https://github.com/AeroVega/societas/pull/100)) |
-| 1 | [Clear Instruments](#sprint-1-clear-instruments) | Visual bugs that can be reproduced from a report | Every later visual sprint uses it | Not started |
+| 1 | [Clear Instruments](#sprint-1-clear-instruments) | Visual bugs that can be reproduced from a report | Every later visual sprint uses it | **Done** ([#PRNUM](https://github.com/AeroVega/societas/pull/PRNUM)) |
 | 2 | [Weather Worth Watching](#sprint-2-weather-worth-watching) | One convincing rain, with the land still visible | The strongest criticism in the report | Not started |
 | 3 | [Take Me There](#sprint-3-take-me-there) | Reliable travel to any place, and a journey worth following | The camera affects every other activity | Not started |
 | 4 | [Let Time Run](#sprint-4-let-time-run) | Fewer, explained stops, and a 30-year skip worth earning | Changes pacing, so it needs its own playtest | Not started |
@@ -76,30 +76,63 @@ Connie decided these on December 24, 2026.
 
 **Done when:** each fix is checked in the game at the place it was reported, and native tests cover the result wording and plurals. Both are met.
 
-**Photosensitivity.** The season change is a plausible cause of the farm flicker, not a proven one, and item 0.2 does not settle it: at 1 season/s the whole year still passes in four seconds. The concern stays open until item 1.8 can measure flashes.
+**Photosensitivity.** The season change is a plausible cause of the farm flicker, not a proven one, and item 0.2 does not settle it: at 1 season/s the whole year still passes in four seconds. Item 1.8 has since [measured it](#sprint-1-clear-instruments): farms pass at every speed, on one computer and in two views.
 
 ## Sprint 1: Clear Instruments
 
+**Done** in one pull request, [#PRNUM](https://github.com/AeroVega/societas/pull/PRNUM): the instruments share one panel, one view line and one trace, and finding the causes (1.10) was the test of the rest. How to use them is in the [development guide](../development-guide.md#playtest-instruments).
+
 **Goal:** a coding agent can reproduce a visual problem exactly from one report, and can playtest centuries of Chronicles without waiting at the player's pace.
 
-Developer mode (F7) is one switch for raw hex cells, full engine ranges and timings. Turning it on to inspect a visual bug replaces the surface that has the bug.
+Developer mode (F7) used to be one switch for raw hex cells, full engine ranges and timings, so turning it on to inspect a visual bug replaced the surface that had the bug. It now opens a panel over the ordinary picture.
 
-| # | Item | Findings |
-| --- | --- | --- |
-| 1.1 | **Separate switches** for raw cells, engine ranges and readouts, so the normal picture can be inspected. | R71 |
-| 1.2 | **Fast playtesting.** Developer mode lifts the Chronicles speed cap, up to 30 years/s, for ordinary play and "run until it shows". Add running to a chosen year, and a switch that keeps news from stopping time. The cap is enforced in the simulation (`max_speed_index` in [simulation.h](../../sim/core/include/societas/sim/simulation.h)), so lift it there. It works without raw cells or engine ranges, and shows on screen when the cap is off. | R71, decision 1 |
-| 1.3 | **A view readout:** camera distance and altitude in kilometres, target latitude and longitude, heading, tilt, speed, season and graphics preset. | R71 |
-| 1.4 | **Copy view and go to view.** One line of text holds the seed, year and camera pose, and works in the game and the capture tools. | R71 |
-| 1.5 | **A bug bundle** on one key: screenshot, view line, save, active layers and recent events in one folder. | R4, R71 |
-| 1.6 | **Layer toggles and a handoff display:** switch or tint the air pass, cloud shell, rain, tree bands, roads, trade lines and terrain tiles, and show which distance transitions are active. | R64, R70, R80 |
-| 1.7 | **An event trace** recording why time stopped, what a click hit and where a flight was sent. | R61, R73 |
-| 1.8 | **A flash check** on captured frames: how often large areas change brightness or colour, and by how much. | R56, R58 |
-| 1.9 | **A reduced-flash option** covering impacts, lightning and fast seasons. | R9, R58 |
-| 1.10 | **Baseline and causes.** Save the playtest's views for before-and-after use, then work through [Reproduce first](#reproduce-first) and record a cause or "not reproduced" for each. | R16 and that table |
+| # | Item | Status | What it does now | Findings |
+| --- | --- | --- | --- | --- |
+| 1.1 | **Separate switches** | **Done** | Raw cells, engine ranges and the readout are three switches in the panel. The first two start off. | R71 |
+| 1.2 | **Fast playtesting** | **Done** | Developer mode lifts the Chronicles cap to 30 years/s, runs to a chosen year, and can keep news from stopping time. All three are commands to the simulation, and a chip on the screen says when one holds. They are not saved with the world. | R71, decision 1 |
+| 1.3 | **A view readout** | **Done** | Distance, altitude, latitude, longitude, heading, tilt, speed, season and graphics preset. | R71 |
+| 1.4 | **Copy view and go to view** | **Done** | Ctrl+F11 copies one line with the seed, year, camera pose, map, light and clouds. The panel, the capture tools and the flash check all take it. | R71 |
+| 1.5 | **A bug bundle** | **Done** | F11, in or out of developer mode, writes a folder with the picture, view line, save, settings, layers and recent events, and copies its path. `tools/open-bundle.ps1` opens it. | R4, R71 |
+| 1.6 | **Layer toggles and a handoff display** | **Done** | 21 parts of the picture can be taken away one at a time. A list shows each distance transition and how far through it the view is. | R64, R70, R80 |
+| 1.7 | **An event trace** | **Done** | Records why time stopped and which news did it, what a click hit, and where a flight was sent and by which code. | R61, R73 |
+| 1.8 | **A flash check** | **Done** | `tools/flash-check.ps1` records every frame of a saved view at each speed, and measures how often and how strongly any region flashes against the limit of three a second (WCAG 2.3.1). | R56, R58 |
+| 1.9 | **A reduced-flash option** | **Done** | **Options > Reduce flashes** dims impacts, a moon's making and the opening's collisions to about an eighth, leaves out lightning, and holds the seasons steady above 1 week/s. | R9, R58 |
+| 1.10 | **Baseline and causes** | **Done** | The views are in [playtest-december-24-views.json](../../tools/playtest-december-24-views.json). The causes are under [Reproduce first](#reproduce-first). | R16 and that table |
+
+**What the flash check found** (a Radeon RX 9070 XT at 1280 x 720, 30 to 60 frames a second). A flash is a swing of a tenth of full white and back; the limit is three in any second. The check also counts many small sparks as if they flashed together, so it is stricter than the rule. It finds likely trouble and does not prove a picture safe.
+
+| View | Most flashes a second, over all ten speeds | Largest swing in brightness | Result |
+| --- | --- | --- | --- |
+| Farms from 6 km | 0.5, at 1 season/s | 10%, at 1 season/s | Pass at every speed |
+| Farms from 60 km | 0 | 5%, at 1 season/s | Pass at every speed |
+| The homeland from 400 km | 1.5, at 1 year/s | 15%, at 1 season/s to 3 years/s | Pass at every speed |
+| The whole planet | 1.5, at 1 year/s | 23%, at 3 years/s | Pass at every speed |
+| A great impact | 1 | 79%; 31% with Reduce flashes | Pass |
+| Lightning | 1; 0.5 with Reduce flashes | 23%; 8% with Reduce flashes | Pass |
+| **Making a moon** | **7**; 3 with Reduce flashes | 55%; 44% with Reduce flashes | **Over the limit;** at the limit with Reduce flashes |
+
+**Open: making a moon.** The glowing crust of the incoming body and thousands of sparks crossing the globe flicker over two thirds of a field of view for about three seconds. Reduce flashes now calms both. Without it nothing has changed, and whether to calm it for everyone is Connie's decision. No later item owns it.
 
 **Done when:** a second agent, given only a bug bundle, lands on the same view; each visual finding has a saved view or is marked not reproduced; flashes at every player speed have been measured; and an agent can reach year 400 in Chronicles without the speed cap or news stopping it.
 
-**Leave out:** in-game editing tools and a general console.
+- **Same view:** met by the tool, in a separate run of the game given only the bundle. The two pictures matched except for the pointer's tip and the small map's ring. No second agent has tried it yet.
+- **Saved views:** met for the visual findings. R11's bands of light are marked not reproduced, with the view where they were looked for.
+- **Flashes measured:** met, above.
+- **Year 400:** met. From a copy of the playtest's own first save, one order ran to year 400 in 13 seconds, with no player acts and three small bands on the land. A populous world is slower: it runs as fast as the simulation can.
+
+**Left out:** in-game editing tools and a general console.
+
+### Playtest guide for Connie
+
+About ten minutes, in your year-417 world.
+
+1. **Report something.** Go to any view you dislike and press **F11**. A line at the top right gives the folder, and its path is copied. Paste that path into a message to an agent; that is the whole report.
+2. **Copy a view.** Press **Ctrl+F11** and paste the line into a note. Fly away, press **F7**, and choose **Go to copied view**.
+3. **See what draws a problem.** In the same panel, open **Show: Layers** and turn off **Trade lines** near Taidadin, then **Cloud shell** from about 230 km up.
+4. **Run ahead.** Set a year and choose **Run to it**. The amber line says what is being held. Turn developer mode off with F7 to have the normal Chronicles cap and news stops back.
+5. **Reduce flashes.** Turn on **Options > Reduce flashes** and play a year at 1 season/s. Say whether the still seasons are calmer, or too still.
+
+**Worth telling us:** whether F11 is a key you would think to press, and whether the panel covers anything you need.
 
 ## Sprint 2: Weather Worth Watching
 
@@ -246,25 +279,28 @@ Widen the sounds and give each people its own style, so related peoples sound re
 
 ## Reproduce first
 
-These have no confirmed cause. Item 1.10 investigates them; the owning item fixes them.
+Item 1.10 looked for these on copies of Connie's saves. The owning item fixes them. "View" names an entry in [playtest-december-24-views.json](../../tools/playtest-december-24-views.json).
 
-| Finding | Report | Where to start | Owner |
-| --- | --- | --- | --- |
-| R70 | Horizontal light and dark line at one zoom | Air pass fade and cloud shell | 6.2 |
-| R56, R65 | Farm flicker that remains after Step 0 | Field rebuilds at speed; measure flashes | 6.4 |
-| R80 | Yellow trade line flickers | Depth against terrain at several heights and angles | 3.5 |
-| R61 | Double-click flew into forest | The clicked point, what was hit and the flight target | 3.3 |
-| R73 | Play button would not stay on | Event trace: click lost, or a news stop | 4.2 |
-| R29, R55 | White cover on pass previews; blue, white and green flashes when a river moves | Preview overlays and terrain rebuild | 5.5 |
-| R28 | Two white dashes left after a river move | Old river course marker or leftover preview | 5.5 |
-| R16 | Lakes 842 then 834 and sea -9 m then -2 m after undoing a basin | The world before and after undo, with time stopped | 1.10 |
-| R18 | Amane's "now: 1" against 2 communities | Whether the two counts measure the same thing | 5.9 |
-| R25 | Raised granaries fell from 3 users to 0 | Whether the practice was lost, the places were, or the count differs | 5.9 |
-| R62 | Isolated bridge near the year-302 event | Whether the event, the bridge and a road refer to the same crossing | 6.5 |
-| R47 | Searching the Timeline for "Telaya" finds nothing | The search already covers titles and event text, so check which entries it holds | 7.3 |
-| R11, R14 | Lighting bands at a panel's scroll edge; panel height flicker | Captured frames while scrolling and refreshing | 3.4, 4.4 |
-| R13 | Earth-like world without a moon | Preset and moon-forming impact | 7.6 |
-| R36 | Kamivi practices promise an origin that is not shown | Label against the expanded content | 5.9 |
+| Finding | Report | Cause found | View | Owner |
+| --- | --- | --- | --- | --- |
+| R70 | Horizontal light and dark line at one zoom | **Reproduced.** The cloud shell stands 102 km up, and the camera's near plane, 5% of the viewing distance, cuts it when the camera is just above. At 107 km altitude the shell shows beyond the cut and not before it. The line moves with the near plane, and goes with the shell off or the plane close. | `r70_line` | 6.2 |
+| (new) | Straight edges over the sea at 265 to 420 km | **Found with R70.** They are where the fine terrain tiles end and the globe's own surface, a slightly different blue, begins. | `r70_tile_edge` | 6.2 |
+| R56, R65 | Farm flicker that remains after Step 0 | **Not reproduced as a flash.** No speed comes near the limit. At 1 season/s the whole year of colour still passes in four seconds; at 1 year/s and faster the seasons already hold still since item 0.2. | `farms_6km`, `farms_60km` | 6.4 |
+| R80 | Yellow trade line flickers | **Reproduced.** Trade lines are straight strips lying 35 m above their points. Ground that rises between two points hides them, so they break and mend as the view moves. It is not two surfaces at one height. | `r80_trade_line` | 3.5 |
+| R61 | Double-click flew into forest | **Reproduced the behaviour; the reported click is not known.** A double-click on or near a place's symbol goes to that place, 250 m from its site, whatever was under the pointer. One click landed 9 km away among riverbank trees. A click clear of any place centres correctly. | `r61_double_click` | 3.3 |
+| R73 | Play button would not stay on | **Reproduced.** Every press worked. News stopped time again 10 times in 10 years at 1 year/s, mostly for "A permanent village at..." | none needed | 4.2 |
+| R55 | White cover on pass previews | **Reproduced.** It is the tool's own ring round the pointer: opaque white and at least 4 km wide at every height, on valid ground too. | `r55_pass_ring` | 5.5 |
+| R29 | Blue, white and green flashes when a river moves | **Reproduced.** The move throws away every terrain tile and rebuilds them all at once, which holds the picture still for about 2.3 s. For one frame after it the bare globe shows, sand and turquoise. | `r28_river_move` | 5.5 |
+| R28 | Two white dashes left after a river move | **Reproduced; it is intended.** It marks the dry old bed: a cream strip 3 km wide that fades over 50 years. The width and the hidden parts make it read as dashes. | `r28_river_move` | 5.5 |
+| R16 | Lakes 842 then 834 and sea -9 m then -2 m after undoing a basin | **Reproduced with the same numbers.** In the age of life the first edit of a chapter makes the climate settle. That brings the lakes and sea up to date: a basin one metre deep moves them as far as one of 2 km. Undo gives back the land exactly, but not the readings from before the settling. | none needed | 5.9 |
+| R18 | Amane's "now: 1" against 2 communities | **Confirmed in code.** Two counts: communities ever taught, and villages using the practice that year. | none needed | 5.9 |
+| R25 | Raised granaries fell from 3 users to 0 | **Confirmed in code, and the save agrees.** A village counts as a user from 25% use, but the Record only says a practice fell out of use, and why, below 12%. Between the two the count drops to 0 without a word. This save never recorded a loss. | none needed | 5.9 |
+| R62 | Isolated bridge near the year-302 event | **Reproduced the look; the event itself has left the Record.** The bridge is real and carries trade. [crossing_view.gd](../../game/scripts/crossing_view.gd) puts it where the river passes nearest its district's centre, and the road is laid without regard to it, so here the road runs past a few hundred metres off. A worn path to it is drawn only when a settlement is within 4 km. | `r62_bridge` | 6.5 |
+| R47 | Searching the Timeline for "Telaya" finds nothing | **Not a fault.** Her name is Teluya, and the search covers titles and text. The Timeline does leave things out without saying so: it holds 240 entries, so in this world ordinary events go back only about 25 years, beside the player's own acts and a few that are kept. | none needed | 7.3 |
+| R11 | Lighting bands at a panel's scroll edge | **Partly reproduced.** At the end of a panel's scroll the wheel passes to the map and zooms the camera. No separate bands showed; that zoom passes through the heights of the R70 line. | `r11_wheel` | 3.4 |
+| R14 | Panel height flicker | **Reproduced.** On each refresh a short panel is one frame at the height its new text would need unwrapped: 137, 515, then 137 pixels. Panels as tall as the window don't show it. | none needed | 4.4 |
+| R13 | Earth-like world without a moon | **By design.** Every new planet starts without a moon, and the player makes one with an impact. The New Game page doesn't say so. | none needed | 7.6 |
+| R36 | Kamivi practices promise an origin that is not shown | **Confirmed in code and the save.** An origin shows only for a practice learned from another people. The Kamivi worked out all of theirs, and the page doesn't say that. | none needed | 5.9 |
 
 ## Playtests along the way
 

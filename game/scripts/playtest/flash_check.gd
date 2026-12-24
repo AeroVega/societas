@@ -91,7 +91,12 @@ func _strike(kind: String) -> void:
 	await tree.create_timer(1.0).timeout
 	var at: Vector3 = main.rig.target
 	if kind == "moon":
-		main.make_moon(at, 0.0123, 60.0)
+		# As main.make_moon, but with the camera back where it watches from before the light: the globe's
+		# pattern sweeping past during that flight would be counted too.
+		main._moon_strike = at
+		main._watch_moon()
+		await tree.create_timer(3.0).timeout
+		main.moon_view.strike(at, 0.0123, 60.0, main.sim.design_moon(0.0123, 60.0), main.sim.moon_impact.bind(at, 0.0123, 60.0))
 	else:
 		main.event_view.launch_impact(at, {"kind": 0, "diameter_km": 60.0}, {"severity": 4, "crater_km": 900.0}, func(): pass)
 	await _capture(kind, kind, 14.0 if kind == "moon" else 9.0)

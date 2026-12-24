@@ -288,6 +288,8 @@ func _settle(_at: Vector3) -> void:
 
 func _waiting(p: Object, s: Object) -> String:
 	var out := "" if main.region_view.is_settled() or not main.region_view._terrain_vis else "terrain "
+	if not main.region_view.close:   # high over the land its models are away, and nothing works through what waits
+		return out
 	for pair in [[p, IDLE_PLACES], [s, IDLE_SCENERY]]:
 		for n in pair[1]:
 			var held = pair[0].get(n)

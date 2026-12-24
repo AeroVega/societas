@@ -1105,6 +1105,7 @@ func _age_of_life() -> void:
 	hud.close_readings()
 	_check(hud.fire_sites().is_empty(), "closing the watch restores the unobstructed map")
 	await _check_chronicles_branch(hud)
+	await _check_playtest_tools()
 	# Back to the designed world, to begin again.
 	# Review B9: nothing armed or held carries over to the loaded world.
 	main.hand.tool = "raise"
@@ -1557,6 +1558,72 @@ func _check_chronicles_branch(hud: Part2Hud) -> void:
 			forest = r["add"] if r["add"].get("valid", false) else r["remove"]
 	_check(forest.get("valid", false) and float(forest.get("cost", 0.0)) > 0.0, "while a forest there has a Mana price")
 	await _check_shell(hud, g)
+
+
+# The playtester's instruments (scripts/playtest), in the Chronicles world the branch check leaves.
+func _check_playtest_tools() -> void:
+	var kept: Dictionary = Game.settings.duplicate(true)
+	main.ui.shell.close()
+	main.set_paused(true)
+	await _wait_for(func(): return main.state.get("paused", false), 5.0)
+	# A view line brings the camera back to the same view.
+	var home: Vector3 = main.state["species"]["direction"]
+	var at: PackedFloat64Array = main.rig.lat_lon_of(home)
+	main.rig.frame_lat_lon(at[0], at[1], 0.004, 0.7, 0.6)
+	var line := ViewLine.of(main)
+	var asked := ViewLine.parse("Seen here: " + line)
+	_check(not asked.has("error") and asked.get("seed") == str(main.state["seed"]) and ViewLine.differs(main, asked) == "", "a view line reads back, with words before it")
+	main.rig.frame_lat_lon(at[0] - 3.0, at[1] + 4.0, 0.3, 0.0, 0.9)
+	ViewLine.go(main, asked)
+	var again := ViewLine.parse(ViewLine.of(main))
+	_check(["lat", "lon", "km", "heading", "tilt"].all(func(k: String) -> bool: return absf(float(again[k]) - float(asked[k])) < 2e-3),
+		"and going to it frames the same view")
+	_check(["", "hello", "societas-view v9 seed=1", line.replace(" lat=", " lost="), line.replace(" km=", " km=x")].all(
+		func(t: String) -> bool: return ViewLine.parse(t).has("error")), "what is no view line is refused")
+	asked["era"] = float(asked["era"]) + 5.0
+	_check(ViewLine.differs(main, asked).begins_with("The view is from year"), "a view of another year says so")
+	# Developer mode leaves the picture alone; each of its switches is its own.
+	Game.settings.developer_mode = true
+	for key in ["dev_raw_cells", "dev_engine_ranges", "dev_no_stops"]:
+		Game.settings[key] = false
+	Game.settings.dev_uncapped = true
+	Game.settings_changed.emit()
+	await tree.process_frame
+	_check(not main.globe.raw_cells and main.playtest.panel._box.is_visible_in_tree(), "developer mode shows its panel over the ordinary land")
+	Game.settings.dev_raw_cells = true
+	Game.settings_changed.emit()
+	await tree.process_frame
+	_check(main.globe.raw_cells, "raw cells are a switch of their own")
+	Game.settings.dev_raw_cells = false
+	Game.settings_changed.emit()
+	# A layer taken away comes back as it was.
+	var lines: Node3D = main.society_view.trade._lines.get_child(0)
+	var was: int = lines.layers
+	main.playtest.layers.set_on("trade_lines", false)
+	_check(was != 0 and lines.layers == 0, "a layer can be taken out of the picture")
+	main.playtest.layers.set_on("trade_lines", true)
+	_check(lines.layers == was, "and put back")
+	# Chronicles without its cap, and years run through without a stop for news.
+	Game.settings.dev_no_stops = true
+	await _wait_for(func():
+		main.playtest.sync_core()
+		return int(main.state["max_speed_index"]) == 9 and main.state["playtest"]["no_stops"], 5.0)
+	_check(int(main.state["max_speed_index"]) == 9, "developer mode lifts the Chronicles speed cap")
+	_check(main.playtest.held_text().contains("speed cap off"), "and says so on the screen")
+	var to := Game.part2_year(float(main.state["era_years"])) + 3
+	_check(main.playtest.run_to_year(to - 3) != "", "a year already begun is refused")
+	_check(main.playtest.run_to_year(to) == "", "a later one is run to")
+	await _wait_for(func(): return main.state.get("paused", false) and float(main.state["era_years"]) >= Game.planet_years_at(to) - 0.001, 60.0)
+	_check(main.state["paused"] and absf(float(main.state["era_years"]) - Game.planet_years_at(to)) < 0.001, "and time stops as it begins")
+	_check(main.playtest.trace.text().contains("the year asked for was reached"), "the trace says why it stopped")
+	var report := BugBundle._report(main)
+	_check(report["world"]["seed"] == str(main.state["seed"]) and report["settings"].size() == BugBundle.KEPT_SETTINGS.size(), "a bug report holds the world and the settings")
+	Game.settings = kept
+	Game.settings_changed.emit()
+	await _wait_for(func():
+		main.playtest.sync_core()
+		return int(main.state["max_speed_index"]) == 6, 5.0)
+	_check(int(main.state["max_speed_index"]) == 6 and not main.playtest.panel._box.is_visible_in_tree(), "with developer mode off the cap is back")
 
 
 # Whole-game UI: Chronicles is played through the shell. A place, a paid change to its land, its watch,
