@@ -972,7 +972,7 @@ func _readout_text(state: Dictionary) -> String:
 		partial.get("oxygen", 0.0), co2_ppm])
 	lines.append("%.1f °C now, %.1f °C over a year · %.0f%% sea" % [cl["global_mean_temperature_c"],
 		cl.get("annual_mean_temperature_c", cl["global_mean_temperature_c"]), cl["ocean_share"] * 100.0])
-	if Game.settings.developer_mode:
+	if Game.dev("dev_readout"):
 		# Developer mode: the grid and the simulation's own timings.
 		lines.append("Grid: level %d (%d cells), climate level %d" % [state["grid_level"], state["cell_count"], state["climate_level"]])
 		var t: Dictionary = state["timings"]

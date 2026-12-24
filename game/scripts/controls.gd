@@ -69,7 +69,9 @@ const _PANELS := [
 	["quicksave", "Game", "Quicksave", ["F5"], []],
 	["quickload", "Game", "Quickload", ["F9"], []],
 	["rename", "Game", "Rename what the pointer is on: a place, a volcano or fault, the land (age of life)", ["R"], []],
-	["developer_mode", "Game", "Developer mode", ["F7"], []],
+	["report_problem", "Game", "Report a problem: the picture, the view, the world and what just happened, in a folder", ["F11"], []],
+	["copy_view", "Game", "Copy the view, as a line of text", ["Ctrl+F11"], []],
+	["developer_mode", "Game", "Developer mode: the playtest panel", ["F7"], []],
 ]
 
 # The mouse, which is not rebound: listed in the help and on the Controls page.

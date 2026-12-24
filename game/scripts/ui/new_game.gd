@@ -216,7 +216,7 @@ func _create() -> void:
 		return
 	_leaving = true
 	var idx := _start.selected
-	var cfg := {"seed": int(_seed.value), "presets": choice(), "developer_mode": Game.settings.developer_mode}
+	var cfg := {"seed": int(_seed.value), "presets": choice(), "developer_mode": Game.dev("dev_engine_ranges")}
 	if idx == 0:
 		cfg["start_mode"] = "seeded"
 	elif idx <= Game.templates.size():

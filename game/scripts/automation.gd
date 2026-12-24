@@ -15,7 +15,9 @@
 #   --wait-stage=<n>           wait until the planet's fate reaches stage n, for --shot
 #   --moon=<mass,radii> [--moon-wait=<s>]  make a moon by impact before --shot (mass in Moons)
 #   --sun-side=<degrees>       turn the view this far from the sun and pause, for --shot
-#   --dev                      developer mode (raw cells, debug readouts) for --shot
+#   --dev                      developer mode (raw cells, full engine ranges, debug readouts) for --shot
+#   --bundle=<folder>          open a bug bundle (scripts/playtest/bug_bundle.gd) at its view, paused; with --shot, only take its picture
+#   --view-line=<line>         the view of a line the game copied (scripts/playtest/view_line.gd), for --shot (with --load) and --open
 #   --clean                    hide the interface: nothing but the planet
 #   --face-act                 turn the view to the first act (with --view's pitch and distance)
 #   --hold-sun=<degrees>       hold the shown sun this far west of the view's centre, 30 degrees up
@@ -32,6 +34,7 @@
 #   --benchmark=<json path>    run the frame-rate benchmark, then quit
 #   --tour=<steps.json> --out=<dir>  a scripted play-through of the worldbuilding tools (scripts/planet_tour.gd)
 #   --settlement-shots=<dir> --save=<path> [--stage=shots|survey|water|flight] [--views=<json>]  settlement captures (scripts/settlement_shots.gd)
+#   --flash-check=<dir> --save=<path> --views=<json>  capture frames at every speed for the flash check (scripts/playtest/flash_check.gd)
 #   --flow                     run the scripted play-scene walkthrough (tests/flow_test.gd), exit 0 on pass
 #   --kit=<dir>                render the template review kit (scripts/review_kit.gd), then quit
 extends Node
@@ -62,7 +65,10 @@ func _process(_delta: float) -> void:
 	if _frames_ready < int(opts.get("settle", "30")):
 		return
 	_busy = true
-	if opts.has("shot"):
+	if opts.has("bundle"):
+		if await _open_bundle(String(opts["bundle"])) and not opts.has("shot"):
+			return  # the player looks round
+	elif opts.has("shot"):
 		await _single_shot()
 	elif opts.has("shots"):
 		await load("res://scripts/screenshot_set.gd").new().run(main, opts["shots"])
@@ -82,6 +88,9 @@ func _process(_delta: float) -> void:
 		var code: int = await load("res://scripts/settlement_shots.gd").new().run(main, opts)
 		get_tree().quit(code)
 		return
+	elif opts.has("flash-check"):
+		get_tree().quit(await load("res://scripts/playtest/flash_check.gd").new().run(main, opts))
+		return
 	elif opts.has("flow"):
 		var flow = load("res://tests/flow_test.gd")
 		if flow == null or not flow.can_instantiate():
@@ -91,6 +100,65 @@ func _process(_delta: float) -> void:
 		get_tree().quit(code)
 		return
 	get_tree().quit()
+
+
+# Loads a save and holds it still from the first. False if it can't be read.
+func _load_still(path: String) -> bool:
+	var bytes := FileAccess.get_file_as_bytes(path)
+	if bytes.is_empty():
+		printerr("cannot read ", path)
+		return false
+	main.sim.load_bytes(bytes)
+	main.set_paused(true)
+	main._forget_planet()
+	while main.state.get("busy", true) or main.state.get("planet_serial", -1) != main.sim.planet_requested() or not main.state.get("paused", false):
+		if main.state.get("message", "") != "" and not main.state.get("busy", true) and not main.state.get("has_planet", false):
+			printerr("cannot load ", path, ": ", main.state["message"])
+			return false
+		await get_tree().process_frame
+	await get_tree().create_timer(1.0).timeout
+	return true
+
+
+# The world, settings, layers and view of a bug bundle; with --shot, its picture taken again.
+func _open_bundle(dir: String) -> bool:
+	if not await _load_still(dir.path_join(BugBundle.WORLD)):
+		return false
+	main.name_dialog.hide()
+	main.name_dialog.is_open = false
+	var differs := BugBundle.restore(main, dir)
+	if differs != "":
+		printerr("bug bundle: ", differs)
+	await _settled()
+	print("bug bundle opened: ", ViewLine.of(main))
+	if opts.has("shot"):
+		await _save_picture(String(opts["shot"]))
+	return true
+
+
+# Cuts to a view line, and waits for the land there to stream in.
+func _go_to_line(line: String) -> void:
+	var v := ViewLine.parse(line)
+	if v.has("error"):
+		printerr("view line: ", v["error"])
+		return
+	ViewLine.go(main, v)
+	if ViewLine.differs(main, v) != "":
+		printerr("view line: ", ViewLine.differs(main, v))
+	await _settled()
+
+
+func _settled() -> void:
+	var shots: RefCounted = load("res://scripts/settlement_shots.gd").new()
+	shots.main = main
+	shots.tree = get_tree()
+	await shots._settle(main.rig.target)
+
+
+func _save_picture(path: String) -> void:
+	await RenderingServer.frame_post_draw
+	get_viewport().get_texture().get_image().save_png(path)
+	print("saved ", path)
 
 
 # Sprint 8: opens a save for the player (the walkthrough's start), paused,
@@ -109,6 +177,9 @@ func _open_save() -> void:
 		main.ui.flash("This opening could not be loaded.")
 		return
 	main.set_paused(true)
+	if opts.has("view-line"):
+		await _go_to_line(String(opts["view-line"]))
+		return
 	if opts.has("chronicles") or opts.has("sandbox"):   # whole-game UI: a save from before the modes, played as either
 		var mode: int = main.MODE_SANDBOX if opts.has("sandbox") else main.MODE_CHRONICLES
 		if main.play_mode() != mode:
@@ -142,7 +213,8 @@ func _single_shot() -> void:
 		while main.state.get("busy", true) or main._fate_seen < 0:
 			await get_tree().process_frame
 	if opts.has("dev"):
-		Game.settings.developer_mode = true
+		for key in ["developer_mode", "dev_raw_cells", "dev_engine_ranges"]:
+			Game.settings[key] = true
 		main._sync_developer_mode()
 		main.ui.on_settings_changed()
 	main.set_overlay(int(opts.get("overlay", "0")))
@@ -179,6 +251,9 @@ func _single_shot() -> void:
 	if opts.has("view"):
 		var v := String(opts["view"]).split(",")
 		main.rig.set_view(deg_to_rad(float(v[0])), deg_to_rad(float(v[1])), float(v[2]))
+	if opts.has("view-line"):
+		main.set_paused(true)
+		await _go_to_line(String(opts["view-line"]))
 	if opts.has("face-act"):
 		var d := act_dir(0)
 		var v := String(opts.get("view", "0,12,2.6")).split(",")
@@ -217,10 +292,7 @@ func _single_shot() -> void:
 				main.pause_menu._show_options()
 	for i in 20:
 		await get_tree().process_frame
-	await RenderingServer.frame_post_draw
-	var img := get_viewport().get_texture().get_image()
-	img.save_png(String(opts["shot"]))
-	print("saved ", opts["shot"])
+	await _save_picture(String(opts["shot"]))
 	if opts.has("report"):
 		var events: Dictionary = main.state.get("events", {})
 		print("sky ", main.state.get("sky", {}))

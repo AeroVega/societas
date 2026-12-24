@@ -1,0 +1,77 @@
+{
+ "about": "The places the December 24 playtest's visual findings were reproduced (docs/reviews/playtest-2026-12-24.md). The save is Connie's societas_playtest_year_417, not kept in the repository. tools/settlement-shots.ps1 and tools/flash-check.ps1 read this file; a view line can also be pasted into the developer panel (F7).",
+ "shots": [
+  {
+   "name": "farms_6km",
+   "save": "societas_playtest_year_417",
+   "finding": "R56, R65: fields and tree colours at speed (flash check)",
+   "view": "societas-view v1 seed=1 year=417 era=416.562153 lat=-36.57623 lon=40.13336 km=6 heading=0 tilt=30 map=0 sun=60,10 clock=30"
+  },
+  {
+   "name": "farms_60km",
+   "save": "societas_playtest_year_417",
+   "finding": "R56, R65: the same farmland from higher up (flash check)",
+   "view": "societas-view v1 seed=1 year=417 era=416.562153 lat=-36.57623 lon=40.13336 km=60 heading=0 tilt=45 map=0 sun=60,10 clock=30"
+  },
+  {
+   "name": "home_400km",
+   "save": "societas_playtest_year_417",
+   "finding": "The homeland at the height of the regional view (flash check)",
+   "view": "societas-view v1 seed=1 year=417 era=416.562153 lat=-36.7236 lon=40.737 km=400 heading=0 tilt=60 map=0 sun=60,10 clock=30"
+  },
+  {
+   "name": "orbit",
+   "save": "societas_playtest_year_417",
+   "finding": "The whole planet (flash check)",
+   "view": "societas-view v1 seed=1 year=417 era=416.562153 lat=-36.7236 lon=40.737 km=6000 heading=0 tilt=88 map=0 sun=60,10 clock=30"
+  },
+  {
+   "name": "r70_line",
+   "save": "societas_playtest_year_417",
+   "finding": "R70: the horizontal light and dark line, 5 km above the cloud shell",
+   "view": "societas-view v1 seed=1 year=417 era=416.562153 lat=-36.6 lon=40.4 km=230 heading=0 tilt=25.7055 map=0 sun=-15.0614,-22.0108 clock=30 clouds=-0.0004,-24.1905,-0.0000,0.7100,0,0,0.4483"
+  },
+  {
+   "name": "r70_tile_edge",
+   "save": "societas_playtest_year_417",
+   "finding": "Seen with R70: straight edges over the sea where the fine tiles end",
+   "view": "societas-view v1 seed=1 year=417 era=416.562153 lat=-36.6 lon=40.4 km=330 heading=0 tilt=31.8161 map=0 sun=-132.5144,11.3501 clock=30 clouds=0,0,0,0.5257,0,0,0.3007"
+  },
+  {
+   "name": "r80_trade_line",
+   "save": "societas_playtest_year_417",
+   "finding": "R80: the trade line cut by the ground at Taidadin",
+   "view": "societas-view v1 seed=1 year=417 era=416.562153 lat=-36.576 lon=40.22 km=15 heading=34.3775 tilt=18 map=0 sun=-132.5144,11.3501 clock=30"
+  },
+  {
+   "name": "r61_double_click",
+   "save": "societas_playtest_year_417",
+   "finding": "R61: double-click at the left edge, upper third (160, 180 of 1280 x 720), near Keika's name",
+   "view": "societas-view v1 seed=1 year=417 era=416.562153 lat=-36.576 lon=40.133 km=8 heading=0 tilt=18 map=0 sun=-132.5144,11.3501 clock=30"
+  },
+  {
+   "name": "r55_pass_ring",
+   "save": "societas_playtest_year_417",
+   "finding": "R29, R55: take up Open a pass and point at the middle of the view",
+   "view": "societas-view v1 seed=1 year=417 era=416.562153 lat=-36.6 lon=40.4 km=60 heading=0 tilt=18 map=0 sun=-132.5144,11.3501 clock=30"
+  },
+  {
+   "name": "r28_river_move",
+   "save": "societas_playtest_year_417",
+   "finding": "R28, R29: move the river to the middle of the view, then watch",
+   "view": "societas-view v1 seed=1 year=417 era=416.562153 lat=-36.789998 lon=39.599998 km=45 heading=0 tilt=18.0174 map=0 sun=-132.5144,11.3501 clock=30"
+  },
+  {
+   "name": "r62_bridge",
+   "save": "societas_playtest_year_417",
+   "finding": "R62: a bridge in the forest that the road beside it doesn't meet",
+   "view": "societas-view v1 seed=1 year=417 era=416.562153 lat=-36.9283823 lon=39.5569757 km=0.9 heading=0 tilt=18 map=0 sun=-132.5144,11.3501 clock=30"
+  },
+  {
+   "name": "r11_wheel",
+   "save": "societas_playtest_year_417",
+   "finding": "R11: open Taidadin, then turn the wheel over the panel past the end of its scroll",
+   "view": "societas-view v1 seed=1 year=417 era=416.562153 lat=-36.6 lon=40.4 km=30 heading=0 tilt=18 map=0 sun=-132.5144,11.3501 clock=30"
+  }
+ ]
+}

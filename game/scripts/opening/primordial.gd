@@ -94,6 +94,7 @@ class Burst:
 		sparks.set_shader_parameter("age", age)
 		pieces.set_shader_parameter("age", age)
 		blast.set_shader_parameter("age", age)
+		blast.set_shader_parameter("flash_gain", Game.flash_share())
 
 	# at and out in the field's axes; size in planet radii.
 	func aim(at: Vector3, out: Vector3, size: float, spread: float, pull := 0.0, life := 1.0) -> void:
@@ -560,7 +561,7 @@ func all(param: String, value: Variant) -> void:
 # The light of up to two impacts, in the field's axes.
 func flash(slot: int, at: Vector3, strength: float) -> void:
 	var p := _basis_now * at
-	_flash[slot] = Vector4(p.x, p.y, p.z, strength)
+	_flash[slot] = Vector4(p.x, p.y, p.z, strength * Game.flash_share())
 	_all("flash_a" if slot == 0 else "flash_b", _flash[slot])
 
 

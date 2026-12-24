@@ -193,7 +193,7 @@ func _animate_impact(t: float) -> void:
 		_impactor.position = contact + approach * (6.0 * (1.0 - k)) - d * sink * _impactor_radius * 1.6
 		# The planet's pull draws it out in the last moments.
 		_impactor.scale = Vector3.ONE * _impactor_radius * (1.0 - 0.35 * sink)
-		_impactor_mat.set_shader_parameter("heat", 0.8 * smoothstep(0.80, 1.0, k))
+		_impactor_mat.set_shader_parameter("heat", 0.8 * smoothstep(0.80, 1.0, k) * Game.flash_share())   # its glowing crust sweeps by fast
 	else:
 		_impactor.visible = false
 	if t < ARRIVE_S:
@@ -207,7 +207,7 @@ func _animate_impact(t: float) -> void:
 		_flash.visible = true
 		_flash.position = d
 		_flash.scale = Vector3.ONE * (0.3 + 1.1 * (1.0 - pow(1.0 - minf(st / 0.9, 1.0), 3.0)))
-		_flash_mat.set_shader_parameter("tone", Color(1.0, 0.74, 0.44, pow(clampf(1.0 - st / 2.4, 0.0, 1.0), 1.5)))
+		_flash_mat.set_shader_parameter("tone", Color(1.0, 0.74, 0.44, pow(clampf(1.0 - st / 2.4, 0.0, 1.0), 1.5) * Game.flash_share()))
 	else:
 		_flash.visible = false
 	if globe:
@@ -216,6 +216,7 @@ func _animate_impact(t: float) -> void:
 	var moon_at := _moon_position(_phase)
 	_debris.visible = st < GATHERED_S + 0.5
 	_debris_mat.set_shader_parameter("since", st)
+	_debris_mat.set_shader_parameter("strength", Game.flash_share())   # thousands of sparks crossing the globe shimmer
 	_debris_mat.set_shader_parameter("orbit", _distance)
 	_debris_mat.set_shader_parameter("strike", d)
 	_debris_mat.set_shader_parameter("moon", moon_at)

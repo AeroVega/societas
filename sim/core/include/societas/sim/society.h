@@ -922,6 +922,7 @@ struct Society {
     std::vector<ScoreSample> scores;
     Attention attention = Attention::Problems;
     bool run_to_event = false;
+    bool news_never_stops = false;  // a playtester's switch (PlaytestAid::NoStops): not saved
     Interrupt interrupt;
     // Where the story begins (sim/start.h). A start the player chose scales
     // the mana milestones earn by its difficulty (1 at the easiest start, up

@@ -414,6 +414,8 @@ bool Simulation::create(const WorldConfig &config, std::string &error) {
     era_years_ = 0.0;
     speed_index_ = kDefaultSpeedIndex;
     earth_units_ = false;
+    playtest_ = Playtest{};
+    last_stop_ = ClockStop{};
     paused_ = false;
     atmosphere_last_ = 0.0;
     log_.clear();
@@ -526,6 +528,8 @@ bool Simulation::canonical(Command &c) const {
             case CommandType::Commit:
             case CommandType::Plates:
                 return false;
+            case CommandType::Playtest:
+                break;
             default:
                 if (static_cast<int32_t>(c.type) >= kFirstShapingCommand) return false;
                 break;
@@ -597,6 +601,15 @@ bool Simulation::canonical(Command &c) const {
             break;
         case CommandType::SetEarthUnits:
             if (!locked() || c.flag == earth_units_) return false;  // Part 2 only; a no-op is not logged
+            break;
+        case CommandType::Playtest:
+            // Part 2 only, and only a change (a no-op is not logged).
+            if (!locked() || c.act < 0 || c.act > kLastPlaytestAid) return false;
+            if (c.act == static_cast<int32_t>(PlaytestAid::Uncapped) && c.flag == playtest_.uncapped) return false;
+            if (c.act == static_cast<int32_t>(PlaytestAid::NoStops) && c.flag == society_.news_never_stops) return false;
+            if (c.act == static_cast<int32_t>(PlaytestAid::RunToYear) &&
+                (c.flag ? !(c.brush.strength > era_years_) || society_.play.jump.running() : playtest_.run_to_years < 0.0))
+                return false;
             break;
         case CommandType::Follow:
             // Part 2 only, and only a change (a no-op is not logged).
@@ -868,12 +881,14 @@ void Simulation::apply(const Command &raw) {
         case CommandType::ThirdPath:
             society_.flame.trial = {command.act, society_.flame.elapsed, 0, -1, command.brush.center, command.text};
             paused_ = true;
+            stopped(StopCause::Decision);
             society_.run_to_event = false;
             bump_eon_serial();
             break;
         case CommandType::FlameYear: {
             society_.run_to_event = false;
             paused_ = true;
+            stopped(StopCause::Step);
             double to = society_.season_end_years();
             const auto &fire = society_.flame;
             const int steps = fire.ready > fire.elapsed ? fire.ready - fire.elapsed : people::kSeasons;
@@ -932,6 +947,7 @@ void Simulation::apply(const Command &raw) {
         case CommandType::NextSeason:
             society_.run_to_event = false;
             paused_ = true;
+            stopped(StopCause::Step);
             advance_to(society_.season_end_years());
             break;
         case CommandType::RunToEvent:
@@ -1036,7 +1052,28 @@ void Simulation::apply(const Command &raw) {
         case CommandType::SetEarthUnits:
             earth_units_ = command.flag;
             break;
+        case CommandType::Playtest:
+            switch (static_cast<PlaytestAid>(command.act)) {
+                case PlaytestAid::Uncapped:
+                    playtest_.uncapped = command.flag;
+                    speed_index_ = std::min(speed_index_, max_speed_index());
+                    break;
+                case PlaytestAid::NoStops:
+                    society_.news_never_stops = command.flag;
+                    break;
+                case PlaytestAid::RunToYear:
+                    playtest_.run_to_years = command.flag ? command.brush.strength : -1.0;
+                    if (!command.flag) break;
+                    society_.run_to_event = false;
+                    speed_index_ = max_speed_index();
+                    paused_ = false;
+                    break;
+            }
+            break;
         case CommandType::SetPaused:
+            if (command.paused && !paused_) stopped(StopCause::Asked);
+            // A run to a year goes on where news stopped it, at the speed it had.
+            if (paused_ && !command.paused && playtest_.run_to_years >= 0.0) speed_index_ = max_speed_index();
             paused_ = command.paused;
             if (paused_) society_.run_to_event = false;
             break;
@@ -1187,7 +1224,22 @@ void Simulation::step_part2() {
     }
     if (paused_) return;
     // The era clock in planet years; the planet's age follows from it.
-    advance_to(era_years_ + tick_dt_years());
+    const double to = era_years_ + tick_dt_years(), stop_at = playtest_.run_to_years;
+    advance_to(stop_at >= 0.0 ? std::min(to, stop_at) : to);
+    // (News may have stopped it short of the year: then the run waits to be let on.)
+    if (stop_at >= 0.0 && era_years_ >= stop_at) {
+        playtest_.run_to_years = -1.0;
+        paused_ = true;
+        society_.run_to_event = false;
+        stopped(StopCause::YearReached);
+        bump_society_serial();
+    }
+}
+
+void Simulation::stopped(StopCause cause) {
+    ++last_stop_.serial;
+    last_stop_.cause = cause;
+    last_stop_.years = era_years_;
 }
 
 void Simulation::finish_jump() {
@@ -1196,6 +1248,7 @@ void Simulation::finish_jump() {
     // Back to ordinary time, stopped, so the player can look at what changed.
     speed_index_ = std::min(society::kDefaultSpeed, max_speed_index());
     paused_ = true;
+    stopped(StopCause::JumpEnded);
     society_.run_to_event = false;
     bump_eon_serial();
     bump_society_serial();
@@ -1727,6 +1780,8 @@ bool Simulation::load(const uint8_t *data, size_t size, std::string &error) {
     speed_index_ = std::max(0, std::min(intelligence ? society::kLastSpeedIndex : kSpeedCount - 1, static_cast<int>(speed)));
     // (Chronicles' cap on the speed is applied below, once the society is in place.)
     earth_units_ = false;  // a view setting: the view sends it again
+    playtest_ = Playtest{};
+    last_stop_ = ClockStop{};
     paused_ = paused != 0;
     atmosphere_last_ = atmo_last;
     log_ = std::move(log);
@@ -2712,7 +2767,11 @@ void Simulation::update_society() {
             era_years_ = society_.season_start_years;
             time_years_ = species_.emerged_years + era_years_ * orbit().year_years();
         }
+        // (The news that stops time is of this very moment; Carry the flame stops it without any.)
+        stopped(society_.interrupt.paused && society_.interrupt.years == society_.season_start_years ? StopCause::News
+                                                                                                  : StopCause::Decision);
     }
+    if (playtest_.run_to_years >= 0.0) req.slow = false;
     if ((req.pause || req.slow) && speed_index_ > society::kDefaultSpeed) speed_index_ = society::kDefaultSpeed;
     // The rains' clouds and the known land are drawn from the history's serial.
     if (society_.events.size() != events || society_.known_km != known || society_.known_count != known_cells) bump_eon_serial();

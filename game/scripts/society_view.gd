@@ -851,6 +851,7 @@ func _sync_settlements(state: Dictionary) -> void:
 # Sprint 13: the society's season (0, 1 and 2 grow, the harvest ends 2, 3 is
 # lean), with how far into it, for the crops and the leaves the models show.
 const SEASONS_SHOWN_TO := 0.5     # years a second: at a season a second each still shows, at a year a second none does
+const SEASONS_CALM_TO := 0.1      # with Reduce flashes: at a week a second a year takes most of a minute, at a season a second four seconds
 const STEADY_SEASON := 1.4        # of 0 to 4: the crop ripening, the trees in full leaf
 const SEASON_EASE_S := 1.5
 var _season_state := {}
@@ -871,7 +872,7 @@ func _sync_season(delta: float) -> void:
 	var span := float(so.get("season_years", 0.25))
 	var into := clampf((float(state.get("era_years", 0.0)) - float(so.get("season_start_years", 0.0))) / maxf(span, 1e-6), 0.0, 0.999)
 	var season := float(int(so.get("season", 0)) % 4) + into
-	var fast: bool = not state.get("paused", true) and main.speed_years_per_second() > SEASONS_SHOWN_TO
+	var fast: bool = not state.get("paused", true) and main.speed_years_per_second() > (SEASONS_CALM_TO if Game.settings.reduce_flashes else SEASONS_SHOWN_TO)
 	if fast and _season_calm == 0.0:
 		_season_from = season   # it stops turning here, and eases from here
 	_season_calm = move_toward(_season_calm, 1.0 if fast else 0.0, delta / SEASON_EASE_S)

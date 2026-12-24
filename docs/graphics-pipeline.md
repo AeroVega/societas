@@ -4,7 +4,7 @@ Texture streaming in Godot 4.8 is experimental and remains disabled: the world u
 
 ## Current landscape
 
-An asset metre occupies 0.001 km before division by the planet radius. The view compensates for oversized figures and livestock in the authored meshes. Structural runs span their endpoints. A small locator marks a settlement when the roofs are too small to see. Developer mode retains the raw cells.
+An asset metre occupies 0.001 km before division by the planet radius. The view compensates for oversized figures and livestock in the authored meshes. Structural runs span their endpoints. A small locator marks a settlement when the roofs are too small to see. Developer mode's **Raw cells** switch retains the raw cells.
 
 Both region materials use `farmland.gdshaderinc`. `SimCore::sync_farm_layout` publishes a float texture indexed by district, with the site, how far its fields reach, axes, the built-up ground, the hamlets and their fields, practices and people (`farm_layout.gdshaderinc` reads it for the ground and for the trees that give way to fields). Texture G supplies agricultural activity, water and crop condition.
 

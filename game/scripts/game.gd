@@ -27,6 +27,7 @@ const PAUSE_EVENTS := [
 const ATTENTION_SCALED := 2  # News That Scales: Attention::Problems (scaled to the world)
 const ATTENTION_DEFAULT := ATTENTION_SCALED
 const VIEW_SETTINGS := ["show_sun", "show_moon", "show_clouds", "show_labels", "show_routes"]
+const DEV_SETTINGS := ["developer_mode", "dev_readout", "dev_raw_cells", "dev_engine_ranges", "dev_uncapped", "dev_no_stops"]
 
 signal settings_changed
 signal controls_changed
@@ -46,7 +47,14 @@ var settings := {
 	"music": 52,
 	"ambience": 50,
 	"developer_mode": false,
+	# What developer mode turns on, each on its own (the developer panel, scripts/playtest).
+	"dev_readout": true,          # the camera and the clock, and the simulation's timings
+	"dev_raw_cells": false,       # the simulation's cells instead of the drawn land
+	"dev_engine_ranges": false,   # the sliders open to all the engine can run
+	"dev_uncapped": true,         # every speed in Chronicles
+	"dev_no_stops": false,        # news never stops time
 	"reduce_motion": false,
+	"reduce_flashes": false,      # impacts dimmed, no lightning, the seasons' colours held steady at every fast speed
 	"formation_film": true,  # a new planet's formation plays before Part 1 (scripts/opening/formation_film.gd)
 	"minimaps_shown": false,
 	# What the globe shows besides the planet (sprint 4): each can be hidden.
@@ -82,6 +90,21 @@ func part2_years(planet_years: float) -> float:
 # The calendar year a society time falls in (year 1 the first).
 func part2_year(planet_years: float) -> int:
 	return int(floor(part2_years(planet_years))) + 1
+
+
+# The society time a calendar year begins at.
+func planet_years_at(year: int) -> float:
+	return float(year - 1) / (year_earth_years if settings.get("earth_years", false) else 1.0)
+
+
+# How much of a sudden light shows: all of it, or a share with Options > Reduce flashes.
+func flash_share() -> float:
+	return 0.12 if settings.reduce_flashes else 1.0
+
+
+# Whether one of developer mode's switches (DEV_SETTINGS) is on, which needs developer mode on too.
+func dev(key: String) -> bool:
+	return settings.developer_mode and settings[key]
 
 
 # "year" or "Earth year", for labels that name the unit.
@@ -202,8 +225,10 @@ func load_settings() -> void:
 	settings.ui_scale = clampf(float(cfg.get_value("interface", "ui_scale", settings.ui_scale)), 0.75, 1.5)
 	var minutes := int(cfg.get_value("game", "autosave_minutes", settings.autosave_minutes))
 	settings.autosave_minutes = minutes if minutes in AUTOSAVE_MINUTES else 5
-	settings.developer_mode = bool(cfg.get_value("developer", "developer_mode", settings.developer_mode))
+	for key in DEV_SETTINGS:
+		settings[key] = bool(cfg.get_value("developer", key, settings[key]))
 	settings.reduce_motion = bool(cfg.get_value("interface", "reduce_motion", settings.reduce_motion))
+	settings.reduce_flashes = bool(cfg.get_value("interface", "reduce_flashes", settings.reduce_flashes))
 	settings.formation_film = bool(cfg.get_value("interface", "formation_film", settings.formation_film))
 	settings.minimaps_shown = bool(cfg.get_value("interface", "minimaps_shown", settings.minimaps_shown))
 	for key in VIEW_SETTINGS:
@@ -240,8 +265,10 @@ func save_settings() -> void:
 	cfg.set_value("game", "autosave_minutes", settings.autosave_minutes)
 	for key in ["music", "ambience"]:
 		cfg.set_value("audio", key, settings[key])
-	cfg.set_value("developer", "developer_mode", settings.developer_mode)
+	for key in DEV_SETTINGS:
+		cfg.set_value("developer", key, settings[key])
 	cfg.set_value("interface", "reduce_motion", settings.reduce_motion)
+	cfg.set_value("interface", "reduce_flashes", settings.reduce_flashes)
 	cfg.set_value("interface", "formation_film", settings.formation_film)
 	cfg.set_value("interface", "minimaps_shown", settings.minimaps_shown)
 	for key in VIEW_SETTINGS:

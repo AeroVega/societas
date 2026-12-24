@@ -56,6 +56,7 @@ public:
     void brush(int kind, const godot::Vector3 &direction, double radius_km, double strength);
     void set_speed(int index);
     void set_earth_units(bool earth);
+    void set_playtest(int aid, bool on, double era_years);  // PlaytestAid
     void set_paused(bool paused);
     void set_developer_mode(bool on);
     void begin_stroke();

@@ -95,6 +95,28 @@ constexpr int kFirstGeologicalSpeed = 6;
 constexpr double kAnnualClimateYearShare = 0.5;
 constexpr int kClimateLevelOffset = 2;
 
+// What last stopped Part 2's clock, for the event trace and the interface. Not saved.
+enum class StopCause : int32_t {
+    None = 0,
+    Asked = 1,      // the player or the interface (SetPaused)
+    News = 2,       // Society::interrupt has the event
+    Decision = 3,   // Carry the flame waits for a choice
+    Step = 4,       // a single season or year asked for has been taken
+    JumpEnded = 5,  // the generation has passed
+    YearReached = 6,  // PlaytestAid::RunToYear
+};
+struct ClockStop {
+    uint64_t serial = 0;  // counts the stops of this world
+    StopCause cause = StopCause::None;
+    double years = -1.0;  // the era clock then
+};
+
+// A playtester's hold on Part 2's clock. Tools' settings, not the world's: neither saved nor hashed.
+struct Playtest {
+    bool uncapped = false;
+    double run_to_years = -1.0;  // the era year to stop on (-1: none)
+};
+
 // The whole simulated world: parameters, terrain, atmosphere, climate, clock
 // and the command log. Single-threaded; SimRunner owns one on its thread.
 class StartAssessor;
@@ -307,9 +329,11 @@ public:
     // Part 2's fastest speed: Chronicles stops at a year a second, except during an earned jump.
     int max_speed_index() const {
         if (!locked()) return kSpeedCount - 1;
-        if (society_.play.jump.running()) return society::kLastSpeedIndex;
+        if (society_.play.jump.running() || playtest_.uncapped) return society::kLastSpeedIndex;
         return std::min(society::kLastSpeedIndex, society_.rules().top_speed);
     }
+    const Playtest &playtest() const { return playtest_; }
+    const ClockStop &last_stop() const { return last_stop_; }
     // The prevailing wind at a place now (m/s, east and north), from the climate.
     void wind_at(const Vec3 &where, double &east, double &north) const;
 
@@ -517,6 +541,9 @@ private:
     int speed_index_ = kDefaultSpeedIndex;
     bool earth_units_ = false;  // the slow speeds in Earth's units (a view setting, not saved)
     bool paused_ = false;
+    Playtest playtest_;
+    ClockStop last_stop_;
+    void stopped(StopCause cause);  // notes why the clock now stands still
     double atmosphere_last_ = 0.0;
     bool terrain_dirty_ = true;
     // The winds' shape and the sea are solved again at this tick, or every

@@ -16,7 +16,8 @@
 # "at": "landing" looks at where the first street meets the water; "at": "port" at its harbour, with the heading
 # counted from the way its pier runs. "at": "fall" looks at the foot of the nearest waterfall, or with "sea": true
 # of the nearest stream that leaps into the sea, with the heading counted from facing it. "map" keeps the settlement symbols and the
-# routes, for the regional views. A view may name its "save" (a file
+# routes, for the regional views. "view" is a view line copied from the game (scripts/playtest/view_line.gd) in place of
+# the place, the pose and the sun: the picture is then of exactly that view, light and clouds. A view may name its "save" (a file
 # name without its ending): a run takes only its own save's views. Run it with tools/settlement-shots.ps1.
 extends RefCounted
 
@@ -128,6 +129,10 @@ func _shots(views_path: String, save_name: String, only: String) -> int:
 			continue
 		if only != "" and not String(v["name"]).begins_with(only):
 			continue
+		if v.has("view"):
+			if not await _line_shot(v):
+				return 1
+			continue
 		var at := _place_of(v)
 		if at == Vector3.ZERO:
 			printerr("settlement shots: no place for ", v["name"])
@@ -157,14 +162,37 @@ func _shots(views_path: String, save_name: String, only: String) -> int:
 		main.rig.frame(at, float(v["km"]) / _planet_km(), heading, deg_to_rad(float(v["tilt"])))
 		await _settle(at)
 		_hide_marks(bool(v.get("map", false)))
-		await tree.process_frame
-		await RenderingServer.frame_post_draw
-		var img: Image = main.get_viewport().get_texture().get_image()
-		if img.get_width() != WIDTH or img.get_height() != HEIGHT:
-			img.resize(WIDTH, HEIGHT, Image.INTERPOLATE_LANCZOS)
-		img.save_png(dir.path_join(String(v["name"]) + ".png"))
-		print("saved %s gpu_ms=%.2f" % [v["name"], await _gpu_ms()])
+		await _picture(String(v["name"]))
 	return 0
+
+
+func _picture(name: String) -> void:
+	await tree.process_frame
+	await RenderingServer.frame_post_draw
+	var img: Image = main.get_viewport().get_texture().get_image()
+	if img.get_width() != WIDTH or img.get_height() != HEIGHT:
+		img.resize(WIDTH, HEIGHT, Image.INTERPOLATE_LANCZOS)
+	img.save_png(dir.path_join(name + ".png"))
+	print("saved %s gpu_ms=%.2f" % [name, await _gpu_ms()])
+
+
+# A view line's picture, without the interface but with the map's own marks unless "map" is false.
+func _line_shot(v: Dictionary) -> bool:
+	var view := ViewLine.parse(String(v["view"]))
+	var wrong: String = view["error"] if view.has("error") else ViewLine.differs(main, view)
+	if wrong != "":
+		printerr("settlement shots: %s: %s" % [v["name"], wrong])
+		return false
+	main.sun_hold = Vector3.ZERO
+	ViewLine.go(main, view)
+	await _settle(main.rig.target)
+	if v.get("map", true):
+		main.ui.hide()
+		main.name_dialog.hide()
+	else:
+		_hide_marks(false)
+	await _picture(String(v["name"]))
+	return true
 
 
 # The settled view's cost on the graphics card: the middle of 31 frames.
@@ -260,6 +288,8 @@ func _settle(_at: Vector3) -> void:
 
 func _waiting(p: Object, s: Object) -> String:
 	var out := "" if main.region_view.is_settled() or not main.region_view._terrain_vis else "terrain "
+	if not main.region_view.close:   # high over the land its models are away, and nothing works through what waits
+		return out
 	for pair in [[p, IDLE_PLACES], [s, IDLE_SCENERY]]:
 		for n in pair[1]:
 			var held = pair[0].get(n)

@@ -88,10 +88,19 @@ enum class CommandType : int32_t {
     BeginAges = 56,     // the planet's settings lock, and its history from here is planned
     AdvanceAge = 57,    // from the chapter `act` (the one now standing) to the next; `flag`: on to the first tool users
     RestoreAge = 58,    // this chapter's land as it was before the player changed it
+    // Clear Instruments: a playtester's hold on Part 2's clock (Simulation::Playtest); never a player's.
+    Playtest = 59,      // the PlaytestAid `act`, on or off by `flag` (RunToYear: the era year in `brush.strength`)
 };
-constexpr int32_t kLastCommandType = 58;
+constexpr int32_t kLastCommandType = 59;
 constexpr int32_t kFirstShapingCommand = 45;
 constexpr int32_t kLastShapingCommand = 55;
+
+enum class PlaytestAid : int32_t {
+    Uncapped = 0,   // every speed is open, whatever the mode allows
+    NoStops = 1,    // news is still told, but never stops or slows time
+    RunToYear = 2,  // run at the fastest speed allowed, and stop on this year exactly
+};
+constexpr int32_t kLastPlaytestAid = 2;
 
 enum class PlateEdit : int32_t { Push = 0, Split = 1, Weld = 2, Hotspot = 3, Range = 4, Rift = 5 };
 constexpr int32_t kLastPlateEdit = 5;
@@ -187,6 +196,14 @@ struct Command {
         Command c;
         c.type = CommandType::SetEarthUnits;
         c.flag = earth;
+        return c;
+    }
+    static Command playtest(PlaytestAid aid, bool on, double era_years = 0.0) {
+        Command c;
+        c.type = CommandType::Playtest;
+        c.act = static_cast<int32_t>(aid);
+        c.flag = on;
+        c.brush.strength = era_years;
         return c;
     }
     static Command choose_start(const Vec3 &where) {

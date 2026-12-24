@@ -193,6 +193,8 @@ std::shared_ptr<Snapshot> build_snapshot(const Simulation &sim, uint64_t version
     s->events_slowed = sim.events_slowed();
     s->era = sim.era();
     s->max_speed_index = sim.max_speed_index();
+    s->playtest = sim.playtest();
+    s->last_stop = sim.last_stop();
     s->speed_years_per_second = sim.speed_years_per_second();
     s->earth_units = sim.earth_units();
     s->commit_years = sim.eon().commit_years;
