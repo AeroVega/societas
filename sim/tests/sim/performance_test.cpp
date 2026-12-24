@@ -32,6 +32,9 @@ double tick_budget_ms() {
 }
 }  // namespace
 
+// tools/native-tests.ps1 runs this suite on its own, after the tests it runs side by side.
+TEST_SUITE_BEGIN("timed");
+
 TEST_CASE("layer timings on the default planet") {
     WorldConfig cfg;
     cfg.seed = 1;
@@ -262,3 +265,5 @@ TEST_CASE("the drainage of a level 8 planet") {
                                          << " cells): " << total / n << " ms");
     CHECK(total / n < 2000.0);
 }
+
+TEST_SUITE_END();

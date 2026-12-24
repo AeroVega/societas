@@ -425,7 +425,8 @@ TEST_CASE("each new planet or load has a serial the snapshots answering it carry
 }
 
 // A command or preview wakes the sim thread at once instead of at the next tick.
-TEST_CASE("the runner wakes for new work") {
+// "timed": tools/native-tests.ps1 runs it on its own, since it checks how long work takes.
+TEST_CASE("the runner wakes for new work" * doctest::test_suite("timed")) {
     SimRunner runner;
     runner.new_planet(tiny());
     runner.start();

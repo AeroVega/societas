@@ -101,9 +101,9 @@ Invoke-Stage "2. C++ build and native simulation tests" {
     Push-Location $root
     try {
         if (-not $OnlyChecked) {
-            Write-Host "Running build/sim_tests.exe..."
-            & (Join-Path $root "build\sim_tests.exe")
-            if ($LASTEXITCODE -ne 0) { throw "build/sim_tests.exe failed with exit code $LASTEXITCODE" }
+            Write-Host "Running build/sim_tests.exe in parallel parts..."
+            & "$PSScriptRoot\native-tests.ps1"
+            if ($LASTEXITCODE -ne 0) { throw "native-tests.ps1 failed with exit code $LASTEXITCODE" }
         }
         if (-not $SkipChecked) {
             Write-Host "Running build/sim_tests_checked.exe (_GLIBCXX_ASSERTIONS subset)..."
