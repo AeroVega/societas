@@ -26,8 +26,11 @@ void begin(Simulation &sim, PlayMode mode = PlayMode::Chronicles) {
     sim.apply(Command::choose_mode(static_cast<int32_t>(mode)));
 }
 
+// Seasons at once, as no player can: Chronicles refuses it under its speed cap.
 void seasons(Simulation &sim, int n) {
+    sim.apply(Command::playtest(PlaytestAid::Uncapped, true));
     for (int i = 0; i < n; ++i) sim.apply(Command::of(CommandType::NextSeason));
+    sim.apply(Command::playtest(PlaytestAid::Uncapped, false));
 }
 
 Society &mut(Simulation &sim) { return const_cast<Society &>(sim.society()); }
@@ -113,6 +116,26 @@ TEST_CASE("run until: it survives a pause, a speed and a save, and can be given 
     back.apply(Command::run_until(0));
     CHECK(back.society().run_until == RunUntil::None);
     CHECK_FALSE(back.paused());  // ordinary time runs on
+}
+
+TEST_CASE("run until: a season takes its time in Chronicles, and cannot be had at once") {
+    Simulation sim;
+    begin(sim);
+    sim.apply(Command::set_paused(true));
+    const auto hash = sim.state_hash();
+    sim.apply(Command::of(CommandType::NextSeason));
+    CHECK(sim.state_hash() == hash);
+    const int64_t season = sim.society().season;
+    const double from = sim.era_years();
+    sim.apply(Command::run_until(static_cast<int32_t>(RunUntil::Season)));
+    sim.apply(Command::run_until(static_cast<int32_t>(RunUntil::Season)));  // pressed twice, it is still one season
+    int ticks = 0;
+    while (!sim.paused() && ++ticks < 20000) sim.step();
+    CHECK(sim.society().season == season + 1);
+    CHECK(sim.last_stop().cause == StopCause::Step);
+    CHECK(sim.society().run_until == RunUntil::None);
+    // No faster than the clock at its cap (30 ticks a second).
+    CHECK(ticks / 30.0 >= (sim.era_years() - from) / sim.speed_years_per_second() - 0.1);
 }
 
 TEST_CASE("run until: Sandbox keeps a faster speed the player chose") {

@@ -7,6 +7,7 @@ extends PanelContainer
 const NEWS := 2          # StopCause
 const RESULT := 2        # RunUntil
 const DECISION := 3
+const SEASON := 4
 const WORDS_MIN := 150.0
 
 var main: Node
@@ -69,7 +70,7 @@ func sync(state: Dictionary) -> void:
 	_mute.visible = by_news
 	if by_news:
 		_mute.tooltip_text = "“%s” will be told in the news without stopping time.\nThe bell in the top bar turns it back on." % Game.PAUSE_EVENTS[_kind]
-	_end.visible = goal != "" and why == ""
+	_end.visible = why == "" and int(so.get("run_until", 0)) in [RESULT, DECISION]
 
 
 # What stopped time, in words; "" when it was the player's own pause.
@@ -87,6 +88,8 @@ func goal_words(so: Dictionary) -> String:
 		DECISION:
 			var f: Dictionary = so.get("flame", {})
 			return "until the watch ends" if int(f.get("fed", 0)) >= int(f.get("goal", 90)) else "until the next decision about the flame"
+		SEASON:
+			return "until this season ends"
 	return ""
 
 

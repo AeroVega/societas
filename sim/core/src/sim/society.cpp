@@ -3915,6 +3915,11 @@ void step_season(Ctx &x) {
     s.season_projects(world, to, harvest, &x.species);
     s.challenges.season(s, world, to);
     season_play(x);  // Sandbox and Chronicles: the interventions followed, the resource edits' news
+    if (s.run_until == RunUntil::Season) {
+        x.req.step = !x.req.pause;  // (what else stopped time here gives its own reason)
+        x.req.pause = true;
+        s.run_until = RunUntil::None;
+    }
     // The known land: the disc round the homeland grows to the opening's
     // reach; beyond it, the land round every place a group has lived.
     double far = 0.0;

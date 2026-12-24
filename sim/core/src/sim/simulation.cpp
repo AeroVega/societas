@@ -673,7 +673,7 @@ bool Simulation::canonical(Command &c) const {
             break;
         }
         case CommandType::FlameYear:
-            if (!locked() || !society_.flame.active()) return false;
+            if (!locked() || !society_.flame.active() || max_speed_index() < society::kLastSpeedIndex) return false;
             break;
         case CommandType::Inspire:
             if (!locked() || !society_.can_inspire(c.act, c.speed_index)) return false;
@@ -692,7 +692,7 @@ bool Simulation::canonical(Command &c) const {
             if (!locked() || society_.groups.empty() || !society_.promises.available(c.act)) return false;
             break;
         case CommandType::NextSeason:
-            if (!locked()) return false;
+            if (!locked() || max_speed_index() < society::kLastSpeedIndex) return false;  // never past a mode's speed cap
             break;
         case CommandType::RunUntil: {
             // Only to something there is to wait for, or back to ordinary time.
@@ -701,6 +701,7 @@ bool Simulation::canonical(Command &c) const {
             const bool open = std::any_of(ws.begin(), ws.end(), [](const Watch &w) { return w.state == 0; });
             if (c.act == static_cast<int32_t>(RunUntil::Result) ? !open
                 : c.act == static_cast<int32_t>(RunUntil::Decision) ? !society_.flame.active()
+                : c.act == static_cast<int32_t>(RunUntil::Season) ? false
                 : c.act != 0 || society_.run_until == RunUntil::None)
                 return false;
             break;
@@ -2798,6 +2799,8 @@ void Simulation::update_society() {
             stopped(StopCause::Result, std::move(why), req.result);
         } else if (society_.interrupt.paused && society_.interrupt.years == society_.season_start_years) {
             stopped(StopCause::News, society_.interrupt.text);
+        } else if (req.step) {
+            stopped(StopCause::Step, "The season you asked for has passed");
         } else {
             stopped(StopCause::Decision, req.why);
         }

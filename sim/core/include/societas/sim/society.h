@@ -740,16 +740,17 @@ struct GreatPerson {
     static constexpr double reach_km = 600.0;
 };
 
-// What time has been let run to. Beyond an event, a run passes over everything but a crisis
-// (news.cpp, notify_event): milestones wait in the feed. Saved in the byte that once held only
+// What time has been let run to. A run to a result or a decision passes over everything but a
+// crisis (news.cpp, notify_event). Saved in the byte that once held only
 // "run to the next event" (0 or 1).
 enum class RunUntil : uint8_t {
     None = 0,      // ordinary time: news that matters stops it
     Event = 1,     // at top speed, the next event that may stop time
     Result = 2,    // an act the player made shows whether it held (modes.h, Watch)
     Decision = 3,  // Carry the flame: something for the player to decide, or the watch's end
+    Season = 4,    // this season's end; news stops time as it ordinarily does
 };
-constexpr int32_t kLastRunUntil = 3;
+constexpr int32_t kLastRunUntil = 4;
 
 struct Society {
     struct ReserveCharter {
@@ -1094,6 +1095,7 @@ struct ClockRequest {
     bool pause = false;
     bool slow = false;   // to a year a second, if faster
     int32_t result = -1;  // the pause is a RunUntil::Result's: the followed act's record entry
+    bool step = false;    // the pause is a RunUntil::Season's
     std::string why;      // the pause is Carry the flame's: what there is to decide
 };
 

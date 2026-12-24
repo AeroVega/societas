@@ -133,6 +133,7 @@ TEST_CASE("playtest: a year gone by, no year at all or an unknown aid is refused
     CHECK_FALSE(sim.paused());
     sim.apply(Command::set_paused(true));
     CHECK(sim.last_stop().cause == StopCause::Asked);
+    sim.apply(Command::playtest(PlaytestAid::Uncapped, true));  // (a season at once is past the cap)
     sim.apply(Command::of(CommandType::NextSeason));
     CHECK(sim.last_stop().cause == StopCause::Step);
 }

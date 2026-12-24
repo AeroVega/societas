@@ -897,6 +897,9 @@ TEST_CASE("Flame: a run to the next decision stops for a new branch, and when th
     const Flame &fire = sim.society().flame;
     for (int i = 0; i < 30; ++i) sim.apply(Command::of(CommandType::NextSeason));
     sim.apply(torch(0));
+    // The family goes hungry in the season it splits, which would be the reason given.
+    for (const int kind : {kInterruptCrisis, kInterruptWarning})
+        sim.apply(Command::news_override(kind, static_cast<int32_t>(news::Override::Never)));
     const auto run = [&] {
         sim.apply(Command::run_until(static_cast<int32_t>(RunUntil::Decision)));
         for (int i = 0; i < 20000 && !sim.paused(); ++i) sim.step();

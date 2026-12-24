@@ -54,7 +54,7 @@ func setup(game: Node) -> void:
 	actions.add_child(_visit)
 	_rain = UiTheme.button("Aim rain", func(): main.aim_weather(0, _groups[_id].direction))
 	actions.add_child(_rain)
-	actions.add_child(UiTheme.button("Next season   ›", func(): main.sim.next_season()))
+	actions.add_child(UiTheme.button("Next season   ›", func(): main.sim.run_until(TimeNote.SEASON)))
 	_follow = UiTheme.button("Start the next watch here", func(): main.ui.part2.toggle_flame(_id))
 	_follow.add_theme_color_override("font_color", GOLD)
 	add_child(_follow)

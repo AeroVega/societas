@@ -14,7 +14,6 @@ var _list := ScrollContainer.new()
 var _rows := VBoxContainer.new()
 var _report := UiTheme.note("")
 var _action: Button
-var _year: Button
 var _step: Button
 var _run: Button
 var _rain: Button
@@ -78,14 +77,9 @@ func setup(game: Node) -> void:
 	places.add_child(_rain)
 	_record = UiTheme.button("Record", func(): main.show_record_chain(_fire.origin if _fire.active else _fire.verdict))
 	places.add_child(_record)
-	var steps := HBoxContainer.new()
-	add_child(steps)
-	_step = UiTheme.button("Next season", func(): main.sim.next_season())
-	_year = UiTheme.button("Up to a year   ›", func(): main.sim.flame_year())
-	_year.tooltip_text = "Stop at the next handoff, new branch, alert or end of the watch."
-	for b in [_step, _year]:
-		steps.add_child(b)
-		b.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	_step = UiTheme.button("Next season   ›", func(): main.sim.run_until(TimeNote.SEASON))
+	_step.tooltip_text = "Time runs to the end of this season, then stops."
+	add_child(_step)
 	_run = ShellTheme.button("", _run_on, "PrimaryButton")
 	add_child(_run)
 
@@ -214,7 +208,6 @@ func _process(_delta: float) -> void:
 	_forecast_map = _map
 	_calendar.show_paths(_result)
 	_outlook.show()
-	_year.text = "Keep & advance"
 	_compare.hide()
 
 
@@ -327,7 +320,6 @@ func refresh(so: Dictionary) -> void:
 		_add_row(id)
 	_record.visible = not _choosing
 	_step.visible = f.active
-	_year.visible = f.active
 	select_branch(selected)
 	if split or resolved:
 		frame()
@@ -401,7 +393,6 @@ func select_branch(id: int) -> void:
 		_trial.text = "Third Path   ·   %d fed vs %d predicted   ›" % [_fire.score, _fire.forecast]
 		_trial.tooltip_text = "Read the result in the Record."
 	_forecast_map = []
-	_year.text = "Up to a year   ›"
 	_compare.visible = _fire.active and _fire.wait == 0 and id != _fire.bearer and _places.has(id)
 	_map = []
 	for row in _rows.get_children():

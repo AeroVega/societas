@@ -1747,6 +1747,16 @@ func _check_run_until(shell: GameShell) -> void:
 	await _wait_for(func(): return int(main.state["society"]["run_until"]) == 0, 5.0)
 	await tree.process_frame
 	_check(int(main.state["society"]["run_until"]) == 0 and not note.visible, "until it is given up")
+	# A season takes its time: there is no passing it at once under the speed limit.
+	season = int(main.state["society"]["season"])
+	main.sim.next_season()
+	main.sim.run_until(TimeNote.SEASON)
+	await _wait_for(func(): return not main.state["paused"], 5.0)
+	await tree.process_frame
+	_check(int(main.state["society"]["season"]) == season and note._words.text.ends_with("until this season ends"), "Next season lets the season run")
+	await _wait_for(func(): return main.state["paused"], 40.0)
+	await tree.process_frame
+	_check(int(main.state["society"]["season"]) == season + 1 and note._words.text.begins_with("Stopped: "), "and stops at its end (%s)" % note._words.text)
 
 
 func _check_landscape_view() -> void:

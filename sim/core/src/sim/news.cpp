@@ -42,12 +42,12 @@ bool group_in_problem_followed(const Society &s, int32_t problem_id) {
     return false;
 }
 
-// Whether trouble strikes what a run is waiting on: a community whose act is being followed, a
-// home of the family that carries the flame, or anyone the player's own act brought it to.
+// Whether trouble strikes what the player is waiting on: a community whose act is being followed,
+// a home of the family that carries the flame, or anyone the player's own act brought it to.
 bool at_stake(const Society &s, const Event &ev) {
     const auto concerns = [&](int32_t gid) {
         if (gid < 0) return false;
-        if (s.run_until == RunUntil::Decision) return s.flame.index(gid) >= 0;
+        if (s.flame.active() && s.flame.index(gid) >= 0) return true;
         return std::any_of(s.play.watches.begin(), s.play.watches.end(),
                            [&](const Watch &w) { return w.state == 0 && w.group == gid; });
     };
@@ -484,10 +484,13 @@ void notify_event(Ctx &x, news::Event ev) {
 
     bool pause = false;
     bool slow = false;
-    // Time let run to a result or a decision: only a crisis stops it on the way, and trouble that
-    // the player could still turn from the flame's family. Being near an old act is not enough.
+    // Time stops for what matters: a crisis that is large, followed or at stake; a warning of one
+    // that the player follows or has at stake; how an act of theirs came out; and the first
+    // harvest. Milestones wait in the feed, however near to an old act they happen.
     const bool long_run = s.run_until == RunUntil::Result || s.run_until == RunUntil::Decision;
-    const bool stake = long_run && news::at_stake(s, ev);
+    const bool stake = news::at_stake(s, ev);
+    const bool crisis = kind == kInterruptCrisis || kind == kInterruptWar || kind == kInterruptUpheaval || kind == kInterruptRaid;
+    const bool warning = kind == kInterruptWarning || kind == kInterruptRaidWarning;
 
     if (s.attention == Attention::Never || s.news_never_stops) {
         // Muted: nothing interrupts; everything still enters the feed & record.
@@ -499,29 +502,20 @@ void notify_event(Ctx &x, news::Event ev) {
     } else if (ov == news::Override::Always) {
         pause = true;
     } else if (long_run) {
-        const bool crisis = kind == kInterruptCrisis || kind == kInterruptWar || kind == kInterruptUpheaval || kind == kInterruptRaid;
-        const bool warning = kind == kInterruptWarning || kind == kInterruptRaidWarning;
         pause = (crisis && (followed || stake || sc.total >= bar)) || (warning && stake && s.run_until == RunUntil::Decision && s.flame.fed < Flame::goal);
     } else if (s.attention == Attention::Everything) {
         pause = true;
     } else {
         // Scaled mode (Attention::Problems = default, Attention::Crises = higher bar).
         const double effective_bar = (s.attention == Attention::Crises) ? (bar + 10.0) : bar;
-        const bool priority = followed || acted;
-        if (priority || sc.total >= effective_bar) {
-            const bool major_kind = kind == kInterruptCrisis || kind == kInterruptWar ||
-                                    kind == kInterruptUpheaval || kind == kInterruptHarvest ||
-                                    kind == kInterruptRaid;
-            if (priority || major_kind || sc.total >= effective_bar + 10.0 || s.run_until == RunUntil::Event) {
-                pause = true;
-            } else {
-                slow = true;
-            }
-        }
+        const bool large = sc.total >= effective_bar;
+        pause = ev.own || ((crisis || warning) && (followed || stake)) || (large && (crisis || kind == kInterruptHarvest)) ||
+                (s.run_until == RunUntil::Event && (large || followed));  // asked for: the next event of any kind
+        slow = !pause && large;
     }
 
     // Cooldown & problem repeat rules.
-    const bool priority = followed || (long_run ? stake : acted) || ov == news::Override::Always;
+    const bool priority = followed || stake || ev.own || ov == news::Override::Always;
     const bool repeat = ev.problem >= 0 && s.problem(ev.problem) && s.problem(ev.problem)->alerted;
     const bool soon = x.now - s.interrupt.years < society::kQuietYears && kind != kInterruptHarvest;
     const bool bypass_cooldown = kind == kInterruptWar || kind == kInterruptUpheaval ||

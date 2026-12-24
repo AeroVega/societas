@@ -209,11 +209,11 @@ About 15 minutes, on the year-417 save.
 
 **Why it kept stopping.** Confirmed in [news.cpp](../../sim/core/src/sim/news.cpp):
 
-- Ordinary news can stop time once every 3 years: once every 3 seconds at 1 year/s.
-- News near a place the player acted on skips that limit for 25 years, within roughly 200 km of many acts. The more the player does, the more often time stops.
+- Ordinary news could stop time once every 3 years: once every 3 seconds at 1 year/s.
+- News near a place the player acted on skipped that limit for 25 years, within roughly 200 km of many acts. The more the player did, the more often time stopped.
 - "Let time run until it shows" removed neither rule. Only the interface knew about the wait, so the simulation went on stopping for news. In a first-year world, one click on a two-year watch stopped at 1.76 years for "A permanent village at the river valley of the homeland", before the result.
 
-These rules still hold for ordinary time. Only the runs below pass over them, so the pace playtest should say whether ordinary time needs the same.
+The first version of this sprint changed only the runs below and left ordinary time and the instant season steps alone. The owner rejected both on December 24, so items 4.7 and 4.8 were added.
 
 | # | Item | Status | What it does now | Findings |
 | --- | --- | --- | --- | --- |
@@ -223,6 +223,8 @@ These rules still hold for ordinary time. Only the runs below pass over them, so
 | 4.4 | **One countdown** | **Done** | The top bar, the panel and the line below them read the same watch and change together, in watches and passages. The panel no longer rebuilds each season or jumps in height. | R14, R65 |
 | 4.5 | **One clear reward state** | **Done** | The panel names the act that earned the 30 years and says only one skip is held. The top bar reads "30 years ready · 2 seasons left", so a newer watch still shows. The passage summary opens with the act that earned the years and lists the others judged meanwhile. | R15 |
 | 4.6 | **Carry the flame without repeated clicks** | **Done** | **Run to the next decision** stops when a new band leaves, when the flame can be passed on again, when trouble threatens one of the family's homes, or when the watch ends. Once the goal is met the panel says "Goal reached: finish the watch", and the run goes to the end. | R39 |
+| 4.7 | **Ordinary time stops only for what matters** | **Done** | At the bell's default setting, time stops for a crisis that is large, followed or touches something the player is waiting on; for a warning of one at such a place; for an act of the player's that held; and for the first harvest. Milestones wait in the news, even near an old act or among a followed people. The bell can still turn any kind on. | R73, R75 |
+| 4.8 | **No way round the speed limit** | **Done** | **Next season** now lets the season run at the clock's own speed, then stops. **Up to a year** is gone; **Run to the next decision** replaces it. The simulation refuses to pass a season at once in Chronicles, so no button can. | R48 |
 
 **Before and after**, one click on "run until it shows" for a two-year watch in a first-year world at 1920 x 1080. Both builds ran at 1 year/s with the cap off:
 
@@ -231,6 +233,13 @@ These rules still hold for ordinary time. Only the runs below pass over them, so
 | What stopped it | A village founding, at 1.76 years | The watched result |
 | Frames in which the bar and the panel disagreed | 75 of 90 | 1 of 108 |
 | Panel height, in pixels | 394, then 1,000 for 3 frames, then 388 | 394, then 388 |
+
+**Ordinary time, before and after**, 30 years at 1 year/s with the bell's default setting:
+
+| | Before | After |
+| --- | --- | --- |
+| A new world, after one act | 3 stops: a permanent village, the first harvest, pottery | 1 stop: the first harvest |
+| The year-417 world, after one act | 4 stops: two of the player's rains that held, terracing, a city | 3 stops: the player's three rains that held |
 
 **Done when:** a two-year watch started with one click ends with one stop, unless a crisis occurs; every stop names its reason; and Connie has replayed a Chronicles session and confirmed the pace.
 
@@ -241,7 +250,8 @@ These rules still hold for ordinary time. Only the runs below pass over them, so
 **Known limits**
 
 - With several watches open, a run stops at the next result, whichever watch it is. The line names it. In the year-417 save, three older rains show before a new act does.
-- **Next season** and **Up to a year** still pass their time at once, so repeated presses go faster than 1 week/s. They are the single steps this sprint kept.
+- With fewer stops, long stretches may have nothing to do. The pace playtest should look for them.
+- An act that does not hold stops time only in a run; in ordinary time its result waits in Generations.
 - In the game, the flame was carried only by a family that never split, so its run went straight to the end of the watch. A native test covers the stops for a new band and for passing the flame on.
 
 **Risk:** pacing affects balance. At 1 week/s, reaching year 417 takes about 6 hours without skips, and a fifteen-year watch takes 13 minutes. Developer mode removes that wait for agents, not for players, so judge the pace with the cap on and look for long stretches with nothing to do. Change speed first, play it, then adjust rewards.
@@ -251,12 +261,12 @@ These rules still hold for ordinary time. Only the runs below pass over them, so
 About half an hour in Chronicles, with developer mode **off** (F7) so that the cap holds.
 
 1. **Make one change and wait.** In a new world, plant a forest or enrich the soil at your people's home, then choose **Let time run until it shows**. It takes under two minutes. Say whether that is a pleasant wait, too long, or empty.
-2. **Read the stops.** Let ordinary time run for ten minutes. Each time it stops, read the line under the play button. Note any stop you did not want, and try **Don't stop for this again**.
+2. **Read the stops.** Let ordinary time run for ten minutes. Each time it stops, read the line under the play button. Note any stop you did not want, and anything in the news that should have stopped it.
 3. **Hold a skip.** Once a change earns 30 years, don't take them yet. Make another change, and check that the top bar shows both. Then take the years, and read how the summary begins.
-4. **Carry the flame.** Light it and use **Run to the next decision** instead of **Up to a year**. The whole 25 years takes about 22 minutes at this speed, so stop when you have a view.
+4. **Carry the flame.** Light it and use **Run to the next decision** to go from choice to choice. The whole 25 years takes about 22 minutes at this speed, so stop when you have a view.
 5. **Open your year-417 world.** It should run no faster than 1 week/s.
 
-**Worth telling us:** whether 30 years now feels worth earning; where you had nothing to do; whether ordinary time still stops too often; and whether the single steps feel like a way round the speed limit.
+**Worth telling us:** whether 30 years now feels worth earning; where you had nothing to do; whether ordinary time now stops too often or too rarely; and whether **Next season**, about 13 seconds, is still worth pressing.
 
 ## Sprint 5: Acts That Count
 

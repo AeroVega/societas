@@ -709,8 +709,15 @@ void season_play(Ctx &x) {
             x.req.pause = true;
             x.req.result = w.record;
         }
-        if (held && s.mode == PlayMode::Chronicles)
-            notify(x, kInterruptMana, e.title + ": " + w.outcome, true, e.place, -1);
+        if (held && s.mode == PlayMode::Chronicles) {
+            news::Event ev;
+            ev.kind = kInterruptMana;
+            ev.text = e.title + ": " + w.outcome;
+            ev.has_place = true;
+            ev.place = e.place;
+            ev.own = true;
+            notify_event(x, std::move(ev));
+        }
     }
     if (x.req.result >= 0) s.run_until = RunUntil::None;
 
