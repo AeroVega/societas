@@ -20,7 +20,7 @@ The loop of acting, watching and comparing works, and so do the opening, the pre
 | Step | Name | What the player gets | Why here | Status |
 | --- | --- | --- | --- | --- |
 | 0 | [Fix batch](#step-0-fix-batch) | The blue bars are gone; Look closer goes closer; results stop contradicting themselves | Small changes with known causes | **Done** ([#100](https://github.com/AeroVega/societas/pull/100)) |
-| 1 | [Clear Instruments](#sprint-1-clear-instruments) | Visual bugs that can be reproduced from a report | Every later visual sprint uses it | **Done** ([#PRNUM](https://github.com/AeroVega/societas/pull/PRNUM)) |
+| 1 | [Clear Instruments](#sprint-1-clear-instruments) | Visual bugs that can be reproduced from a report | Every later visual sprint uses it | **Done** ([#102](https://github.com/AeroVega/societas/pull/102)) |
 | 2 | [Weather Worth Watching](#sprint-2-weather-worth-watching) | One convincing rain, with the land still visible | The strongest criticism in the report | Not started |
 | 3 | [Take Me There](#sprint-3-take-me-there) | Reliable travel to any place, and a journey worth following | The camera affects every other activity | Not started |
 | 4 | [Let Time Run](#sprint-4-let-time-run) | Fewer, explained stops, and a 30-year skip worth earning | Changes pacing, so it needs its own playtest | Not started |
@@ -80,7 +80,7 @@ Connie decided these on December 24, 2026.
 
 ## Sprint 1: Clear Instruments
 
-**Done** in one pull request, [#PRNUM](https://github.com/AeroVega/societas/pull/PRNUM): the instruments share one panel, one view line and one trace, and finding the causes (1.10) was the test of the rest. How to use them is in the [development guide](../development-guide.md#playtest-instruments).
+**Done** in one pull request, [#102](https://github.com/AeroVega/societas/pull/102): the instruments share one panel, one view line and one trace, and finding the causes (1.10) was the test of the rest. How to use them is in the [development guide](../development-guide.md#playtest-instruments).
 
 **Goal:** a coding agent can reproduce a visual problem exactly from one report, and can playtest centuries of Chronicles without waiting at the player's pace.
 
