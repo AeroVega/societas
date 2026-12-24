@@ -10,10 +10,6 @@ namespace societas::courses {
 
 namespace {
 
-double smooth01(double x) {
-    x = std::clamp(x, 0.0, 1.0);
-    return x * x * (3.0 - 2.0 * x);
-}
 Point operator+(const Point &a, const Point &b) { return {a.x + b.x, a.y + b.y}; }
 Point operator-(const Point &a, const Point &b) { return {a.x - b.x, a.y - b.y}; }
 Point operator*(const Point &a, double k) { return {a.x * k, a.y * k}; }

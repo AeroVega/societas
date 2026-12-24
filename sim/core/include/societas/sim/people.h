@@ -58,7 +58,6 @@ constexpr double kGrowthForaging = 0.01;
 constexpr double kPrudentSurplus = 1.15;    // growth stops as the land's food per person falls to this (the preventive check)
 constexpr double kStoreYearsFarming = 1.5;  // granaries hold a year's food and more, against a bad one
 constexpr double kStoreYearsForaging = 0.25;
-constexpr double kSpoilPerYear = 0.1;
 constexpr double kRationMargin = 0.15;      // rations of 85% kill nobody
 constexpr double kHungerDeath = 0.12;       // a season's deaths per unit of hunger past the margin
 constexpr double kStartPopulation = 300.0;  // the homeland's bands together

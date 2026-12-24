@@ -134,6 +134,36 @@ TEST_CASE("ground watch: small changes add up, and every block under a change is
     }
 }
 
+TEST_CASE("ground watch: terrain_serial skip and reset behave cleanly") {
+    const auto grid = HexGrid::get(6);
+    std::vector<float> z(static_cast<size_t>(grid->cell_count()), 20.0f);
+    GroundWatch w;
+    w.look(grid, z, 0.0, nullptr, nullptr, 0.5, 100);
+    const auto initial = w.counts();
+    // Same terrain_serial skips rescanning even if caller passes same buffer.
+    w.look(grid, z, 0.0, nullptr, nullptr, 0.5, 100);
+    CHECK((w.counts() == initial));
+    // Advancing terrain_serial detects edits.
+    z[500] += 5.0f;
+    w.look(grid, z, 0.0, nullptr, nullptr, 0.5, 101);
+    const auto after_edit = w.counts();
+    CHECK((after_edit != initial));
+    // A change under a coarse tolerance is picked up when the tolerance tightens (pausing),
+    // though the terrain serial has not moved since.
+    z[900] += 5.0f;
+    w.look(grid, z, 0.0, nullptr, nullptr, 12.0, 102);
+    const auto coarse = w.counts();
+    CHECK((coarse == after_edit));
+    w.look(grid, z, 0.0, nullptr, nullptr, 0.05, 102);
+    CHECK((w.counts() != coarse));
+    // Resetting clears history so a new planet's identical serial starts fresh with a higher counter.
+    w.reset();
+    w.look(grid, z, 0.0, nullptr, nullptr, 0.5, 101);
+    REQUIRE((w.counts() != nullptr));
+    CHECK((w.counts() != after_edit));
+    CHECK((*w.counts())[0] > (*after_edit)[0]);
+}
+
 TEST_CASE("planet water: costs on the full globe" * doctest::skip(true)) {
     SimRunner runner;
     WorldConfig cfg = world(8);

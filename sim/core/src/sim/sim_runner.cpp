@@ -1383,6 +1383,19 @@ bool SimRunner::handle_queue() {
                 hardships_.reset();
                 before_hardship_edit_.reset();
                 hardship_change_ = {};
+                ground_watch_.reset();
+                chapter_green_planet_ = 0;
+                chapter_green_stage_ = -1;
+                chapter_green_before_ = -1.0;
+                {
+                    std::lock_guard<std::mutex> wlock(water_mutex_);
+                    water_done_.reset();
+                }
+                {
+                    std::lock_guard<std::mutex> olock(outlook_mutex_);
+                    outlook_done_.reset();
+                    outlook_key_ = 0;
+                }
                 has_planet_ = true;
                 clock_held_.store(req.kind == Request::NewPlanet && req.config.hold);
                 fate_stage_ = static_cast<int>(sim_->fate_reading().stage);
@@ -1518,7 +1531,7 @@ void SimRunner::outlook_loop() {
         const OutlookJob job = std::move(outlook_job_);
         outlook_job_ = {};
         lock.unlock();
-        auto done = std::make_shared<const AgesOutlook>(look_ahead(job.world));
+        auto done = std::make_shared<const AgesOutlook>(look_ahead(job.world, job.green_before));
         lock.lock();
         outlook_done_ = std::move(done);
         outlook_key_ = job.key;
@@ -1533,7 +1546,18 @@ void SimRunner::outlook_loop() {
 
 void SimRunner::follow_outlook(const std::shared_ptr<Snapshot> &snap) {
     Snapshot::AgesView &j = snap->journey;
-    if (j.stage < 0 || j.edits == 0) return;
+    if (j.stage < 0) return;
+    if (j.edits == 0) {
+        if (chapter_green_planet_ != planet_serial_ || chapter_green_stage_ != j.stage) {
+            chapter_green_planet_ = planet_serial_;
+            chapter_green_stage_ = j.stage;
+            chapter_green_before_ = j.green_share;
+        }
+        return;
+    }
+    const double green_hint = (chapter_green_planet_ == planet_serial_ && chapter_green_stage_ == j.stage)
+                                  ? chapter_green_before_
+                                  : -1.0;
     uint64_t key = kFnvOffset;
     const uint64_t of[4] = {planet_serial_, static_cast<uint64_t>(j.stage), sim_->hardship_edit(), sim_->terrain_serial()};
     fnv1a(key, of, sizeof(of));
@@ -1546,7 +1570,7 @@ void SimRunner::follow_outlook(const std::shared_ptr<Snapshot> &snap) {
     }
     if (!running_.load()) {
         // Scripted runs have no thread.
-        j.outlook = std::make_shared<const AgesOutlook>(look_ahead(sim_->save()));
+        j.outlook = std::make_shared<const AgesOutlook>(look_ahead(sim_->save(), green_hint));
         j.outlook_behind = false;
         std::lock_guard<std::mutex> lock(outlook_mutex_);
         outlook_done_ = j.outlook;
@@ -1556,7 +1580,7 @@ void SimRunner::follow_outlook(const std::shared_ptr<Snapshot> &snap) {
     std::vector<uint8_t> world = sim_->save();
     std::lock_guard<std::mutex> lock(outlook_mutex_);
     outlook_busy_ = true;
-    outlook_job_ = {std::move(world), key};
+    outlook_job_ = {std::move(world), key, green_hint};
     outlook_wake_.notify_all();
 }
 
@@ -1590,19 +1614,26 @@ void SimRunner::follow_water(const std::shared_ptr<Snapshot> &snap, uint64_t cli
             water_done_ = have;
         }
     }
+    const bool same_water = snap->water == have;
     snap->water = have;
     snap->water_behind = have->key != key;
-    snap->rivers = have->rivers;
-    snap->river_populated.assign(have->rivers.size(), 0);
+    if (!same_water || snap->rivers.size() != have->rivers.size() || snap->river_geometry_key != have->river_geometry_key) {
+        snap->rivers = have->rivers;
+        snap->river_populated.assign(have->rivers.size(), 0);
+    }
     snap->river_geometry_key = have->river_geometry_key;
     snap->river_passage_key = snap->river_colour_key = have->river_flow_key;
     snap->lake_water = have->lakes;
-    snap->texture_lake = have->lake_texture;
-    snap->texture_lake_key = have->drainage.fingerprint() | 1u;
+    const uint64_t lake_key = have->drainage.fingerprint() | 1u;
+    if (snap->texture_lake_key != lake_key || snap->texture_lake.size() != have->lake_texture.size()) {
+        snap->texture_lake = have->lake_texture;
+        snap->texture_lake_key = lake_key;
+    }
     snap->terrain_mask = have->mask;
     snap->terrain_tiles = have->tiles;
     ground_watch_.look(snap->grid, snap->elevation, snap->params.ocean_level_m, snap->fine, snap->lake_water,
-                       snap->paused ? 0.05 : std::clamp(snap->speed_years_per_second * 2e-5, 0.5, 12.0));
+                       snap->paused ? 0.05 : std::clamp(snap->speed_years_per_second * 2e-5, 0.5, 12.0),
+                       snap->terrain_serial);
     snap->ground_counts = ground_watch_.counts();
 }
 

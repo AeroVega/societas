@@ -47,7 +47,6 @@ double river_width_m(double flow_km3);
 }  // namespace crossings
 
 enum class CrossingKind : uint8_t { Ford = 0, Ferry = 1, Bridge = 2, Raft = 3 };
-const char *crossing_name(CrossingKind k);  // "ford", "ferry", "bridge", "raft crossing"
 
 // A bridge a people built (saved with the society).
 struct Bridge {

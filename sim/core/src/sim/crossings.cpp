@@ -17,15 +17,6 @@ double river_width_m(double flow_km3) {
 
 }  // namespace crossings
 
-const char *crossing_name(CrossingKind k) {
-    switch (k) {
-        case CrossingKind::Ford: return "ford";
-        case CrossingKind::Ferry: return "ferry";
-        case CrossingKind::Bridge: return "bridge";
-        default: return "raft crossing";
-    }
-}
-
 void Bridge::save(ByteWriter &w) const {
     w.put(cell);
     w.put(group);

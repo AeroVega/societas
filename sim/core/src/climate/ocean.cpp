@@ -7,6 +7,7 @@
 #include <mutex>
 
 #include "societas/util/check.h"
+#include "societas/util/half.h"
 #include "societas/util/parallel.h"
 #include "societas/util/vec3.h"
 
@@ -395,13 +396,10 @@ void keep_off(const HexGrid &g, int c, const L &land, double &u, double &v) {
     v -= into * ny / l;
 }
 
-}  // namespace
-
-void solve_ocean(const GridMapping &map, const OceanInput &in, OceanFlow &out, const OceanTuning &tu) {
+void solve_ocean_with(const GridMapping &map, const OceanInput &in, const Landmasses &l, OceanFlow &out,
+                      const OceanTuning &tu) {
     const HexGrid &cg = map.coarse();
-    const int n = cg.cell_count(), nf = map.fine().cell_count();
-    SOCIETAS_CHECK(in.elevation && static_cast<int>(in.elevation->size()) == nf, "ocean: elevation size mismatch");
-    SOCIETAS_CHECK(in.wind_east && in.wind_north && in.annual_sun, "ocean: winds and sunlight needed");
+    const int n = cg.cell_count();
     const std::vector<float> &wu = *in.wind_east, &wv = *in.wind_north;
     const double radius_m = in.radius_km * 1000.0;
     const int threads = parallel_threads();
@@ -413,7 +411,6 @@ void solve_ocean(const GridMapping &map, const OceanInput &in, OceanFlow &out, c
     out.iterations = 0;
     out.residual = 0.0;
 
-    const Landmasses l = read_landmasses(map, *in.elevation, in.sea_level_m, tu);
     const std::vector<int32_t> &dry_mass = l.dry_mass;
     const std::vector<float> &drag = l.drag;
     const int fine_masses = l.fine_masses;
@@ -632,11 +629,10 @@ void solve_ocean(const GridMapping &map, const OceanInput &in, OceanFlow &out, c
         const float mean = static_cast<float>(sum / wet_area);
         for (int i = 0; i < first_mass; ++i) out.heat[dof_cell[i]] -= mean;
     }
-
 }
 
-void show_ocean(const GridMapping &map, const OceanInput &in, const std::vector<float> &land_share, OceanFlow &out,
-                const OceanTuning &tu) {
+void show_ocean_with(const GridMapping &map, const OceanInput &in, const std::vector<float> &land_share,
+                     const Landmasses &l, OceanFlow &out, const OceanTuning &tu) {
     const HexGrid &cg = map.coarse();
     const HexGrid &fg = map.fine();
     const int n = cg.cell_count(), nf = fg.cell_count(), threads = parallel_threads();
@@ -648,7 +644,6 @@ void show_ocean(const GridMapping &map, const OceanInput &in, const std::vector<
     SOCIETAS_CHECK(in.elevation && static_cast<int>(in.elevation->size()) == nf, "ocean: elevation size mismatch");
     const std::vector<float> &wu = *in.wind_east, &wv = *in.wind_north, &psi = out.stream;
     const double radius_m = in.radius_km * 1000.0;
-    const Landmasses l = read_landmasses(map, *in.elevation, in.sea_level_m, tu);
     const std::vector<int32_t> &mass = l.mass;
     const int fine_masses = l.fine_masses;
     out.wet = l.wet;
@@ -781,6 +776,44 @@ void show_ocean(const GridMapping &map, const OceanInput &in, const std::vector<
             out.fine_north[f] = static_cast<float>(v * k);
         }
     });
+}
+
+}  // namespace
+
+void solve_ocean(const GridMapping &map, const OceanInput &in, OceanFlow &out, const OceanTuning &tu) {
+    const int nf = map.fine().cell_count();
+    SOCIETAS_CHECK(in.elevation && static_cast<int>(in.elevation->size()) == nf, "ocean: elevation size mismatch");
+    SOCIETAS_CHECK(in.wind_east && in.wind_north && in.annual_sun, "ocean: winds and sunlight needed");
+    const Landmasses l = read_landmasses(map, *in.elevation, in.sea_level_m, tu);
+    solve_ocean_with(map, in, l, out, tu);
+}
+
+void show_ocean(const GridMapping &map, const OceanInput &in, const std::vector<float> &land_share, OceanFlow &out,
+                const OceanTuning &tu) {
+    const int n = map.coarse().cell_count(), nf = map.fine().cell_count();
+    if (static_cast<int>(out.stream.size()) != n) {
+        out.east.assign(n, 0.0f);
+        out.north.assign(n, 0.0f);
+        out.fine_east.assign(nf, 0.0f);
+        out.fine_north.assign(nf, 0.0f);
+        return;
+    }
+    SOCIETAS_CHECK(in.elevation && static_cast<int>(in.elevation->size()) == nf, "ocean: elevation size mismatch");
+    const Landmasses l = read_landmasses(map, *in.elevation, in.sea_level_m, tu);
+    show_ocean_with(map, in, land_share, l, out, tu);
+}
+
+void solve_and_show_ocean(const GridMapping &map, const OceanInput &in, const std::vector<float> &land_share,
+                          OceanFlow &out, bool quantize_heat, const OceanTuning &tu) {
+    const int nf = map.fine().cell_count();
+    SOCIETAS_CHECK(in.elevation && static_cast<int>(in.elevation->size()) == nf, "ocean: elevation size mismatch");
+    SOCIETAS_CHECK(in.wind_east && in.wind_north && in.annual_sun, "ocean: winds and sunlight needed");
+    const Landmasses l = read_landmasses(map, *in.elevation, in.sea_level_m, tu);
+    solve_ocean_with(map, in, l, out, tu);
+    if (quantize_heat) {
+        for (float &h : out.heat) h = half_to_float(float_to_half(h));
+    }
+    show_ocean_with(map, in, land_share, l, out, tu);
 }
 
 }  // namespace societas

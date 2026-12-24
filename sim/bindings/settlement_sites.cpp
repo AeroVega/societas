@@ -15,14 +15,6 @@ namespace societas_bindings {
 
 namespace {
 
-inline void frame_at(const Vector3 &dir, Vector3 &up, Vector3 &north, Vector3 &east) {
-    up = dir.normalized();
-    north = Vector3(0, 1, 0) - up * up.dot(Vector3(0, 1, 0));
-    if (north.length() < 1e-5f) north = Vector3(0, 0, -1);
-    north.normalize();
-    east = north.cross(up);
-}
-
 inline Vector3 offset_dir(const Vector3 &c, const Vector3 &north, const Vector3 &east, double x, double y,
                           double place_scale, double planet_km) {
     const double s = place_scale / planet_km;
@@ -412,10 +404,10 @@ Vector3 site_of(const core::Snapshot &s, const core::Mark &m, const RiverMaskMir
     return choose_site(s, g, water);
 }
 
-Vector3 choose_site(const core::Snapshot &s, const core::Group &g, const RiverMaskMirror *water) {
-    if (g.site_rule == 0) return founded_before_v52(s, g, water);
-    const Survey land(s, g.cell, water);
-    std::vector<Spot> spots = land.spots();
+namespace {
+
+Vector3 pick_main_site(const core::Snapshot &s, const core::Group &g, const RiverMaskMirror *water,
+                       const Survey &land, std::vector<Spot> spots) {
     if (g.toward >= 0 && g.toward < land.grid.cell_count()) {
         // Drawn by the market next door: the nearer to it, the better.
         const Vector3 market = to_godot(land.grid.center(g.toward));
@@ -440,11 +432,8 @@ Vector3 choose_site(const core::Snapshot &s, const core::Group &g, const RiverMa
     return g.above_flood() && g.uphill >= 0 && g.uphill < land.grid.cell_count() ? above_the_flood(land, site, g.uphill) : site;
 }
 
-std::vector<Vector3> outlying_sites(const core::Snapshot &s, int cell, const Vector3 &main_site, const RiverMaskMirror *water) {
+std::vector<Vector3> pick_outlying_sites(const Survey &land, const Vector3 &main_site, std::vector<Spot> spots) {
     std::vector<Vector3> out;
-    if (cell < 0 || cell >= s.grid->cell_count()) return out;
-    const Survey land(s, cell, water);
-    std::vector<Spot> spots = land.spots();
     // More of the ground within a walk of the main place, where most of its people's fields are.
     for (int i = 0; i < kSpiral; ++i) {
         const double a = 6.283185307 * land.whim(4000 + i);
@@ -468,6 +457,38 @@ std::vector<Vector3> outlying_sites(const core::Snapshot &s, int cell, const Vec
         out.push_back(p.dir);
     }
     return out;
+}
+
+}  // namespace
+
+Vector3 choose_site(const core::Snapshot &s, const core::Group &g, const RiverMaskMirror *water) {
+    if (g.site_rule == 0) return founded_before_v52(s, g, water);
+    const Survey land(s, g.cell, water);
+    return pick_main_site(s, g, water, land, land.spots());
+}
+
+std::vector<Vector3> outlying_sites(const core::Snapshot &s, int cell, const Vector3 &main_site, const RiverMaskMirror *water) {
+    if (cell < 0 || cell >= s.grid->cell_count()) return {};
+    const Survey land(s, cell, water);
+    return pick_outlying_sites(land, main_site, land.spots());
+}
+
+void choose_site_and_outlying(const core::Snapshot &s, const core::Group &g, const RiverMaskMirror *water,
+                              bool want_outlying, Vector3 &site_out, std::vector<Vector3> &outlying_out) {
+    outlying_out.clear();
+    if (g.site_rule == 0) {
+        site_out = founded_before_v52(s, g, water);
+        if (want_outlying) outlying_out = outlying_sites(s, g.cell, site_out, water);
+        return;
+    }
+    const Survey land(s, g.cell, water);
+    std::vector<Spot> base_spots = land.spots();
+    if (want_outlying) {
+        site_out = pick_main_site(s, g, water, land, base_spots);
+        outlying_out = pick_outlying_sites(land, site_out, std::move(base_spots));
+    } else {
+        site_out = pick_main_site(s, g, water, land, std::move(base_spots));
+    }
 }
 
 }  // namespace societas_bindings

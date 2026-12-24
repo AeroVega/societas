@@ -66,8 +66,6 @@ struct WorldFacts {
     double desert_share = 0.0;      // land with food < 0.1
 };
 
-double edge_km(const WorldFacts &f, int entry) { return f.grid->neighbor_distance(entry) * f.radius_km; }
-
 // Shortest paths over the coarse grid from seeds (cell, starting cost) with a
 // cost for stepping into each cell per km.
 std::vector<double> shortest(const HexGrid &g, const std::vector<std::pair<int, double>> &seeds, double radius_km,

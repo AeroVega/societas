@@ -232,9 +232,17 @@ void Simulation::sculpt_dab(const Command &c) {
         group_fine_ = craft_.fine;
         stroke_open_ = true;
     }
-    auto fine = std::make_shared<FineRelief>(*craft_.fine);
-    const ReliefEdit edit = sculpt(*grid_, params_.radius_km, elevation_, *fine, dab, relief());
-    if (fine->serial() != craft_.fine->serial()) craft_.fine = std::move(fine);
+    const bool broad = dab.radius_km > shaping::kFineSculptKm;
+    ReliefEdit edit;
+    if (broad && dab.mode != SculptMode::Smooth) {
+        // Broad Raise/Lower/Flatten/Roughen only modify cell elevation (cells_only = true in sculpt()).
+        FineRelief unused_fine;
+        edit = sculpt(*grid_, params_.radius_km, elevation_, unused_fine, dab, relief());
+    } else {
+        auto fine = std::make_shared<FineRelief>(*craft_.fine);
+        edit = sculpt(*grid_, params_.radius_km, elevation_, *fine, dab, relief());
+        if (fine->serial() != craft_.fine->serial()) craft_.fine = std::move(fine);
+    }
     land_changed(kGradual);
     stroke_limited_ = stroke_limited_ || edit.limited;
     remember(edit);
@@ -694,11 +702,12 @@ double Simulation::volcanic_outgassing() const {
 
 // The plates' volcanoes grow mountains of their own; one whose plate edge or
 // plume has gone falls quiet.
-void Simulation::sync_volcanoes() {
-    if (craft_.rules < 1 || synced_plates_ == tectonic_serial_) return;
+bool Simulation::sync_volcanoes() {
+    if (craft_.rules < 1 || synced_plates_ == tectonic_serial_) return false;
     synced_plates_ = tectonic_serial_;
     std::vector<uint8_t> held(craft_.volcanoes.size(), 0);
     const size_t before = craft_.volcanoes.size();
+    bool changed = false;
     for (const Volcano &v : tect_field_->volcanoes) {
         bool found = false;
         for (size_t i = 0; i < before && !found; ++i) {
@@ -747,31 +756,43 @@ void Simulation::sync_volcanoes() {
                 break;
         }
         craft_.volcanoes.push_back(s);
+        changed = true;
     }
     // Quiet or awake again, as the plates now say.
     for (size_t i = 0; i < before; ++i) {
         VolcanoSite &s = craft_.volcanoes[i];
         if (s.source == static_cast<int32_t>(VolcanoSource::Player) || s.source == static_cast<int32_t>(VolcanoSource::Province)) continue;
-        if (held[i]) s.quiet_years = -1.0;
-        else if (s.active()) s.quiet_years = time_years_;
+        if (held[i]) {
+            if (s.quiet_years != -1.0) { s.quiet_years = -1.0; changed = true; }
+        } else if (s.active()) {
+            s.quiet_years = time_years_;
+            changed = true;
+        }
     }
     // One that never erupted leaves no trace.
+    const size_t after_add = craft_.volcanoes.size();
     craft_.volcanoes.erase(std::remove_if(craft_.volcanoes.begin(), craft_.volcanoes.end(),
                                           [](const VolcanoSite &s) { return !s.active() && s.built <= 0.0; }),
                            craft_.volcanoes.end());
+    if (craft_.volcanoes.size() != after_add) changed = true;
+    return changed;
 }
 
 void Simulation::step_nature(double dt) {
     if (locked()) return;
-    ++craft_serial_;
+    bool craft_changed = false;
     if (craft_.dust_wm2 < 0.0) {
+        const double before_dust = craft_.dust_wm2;
         craft_.dust_wm2 *= std::exp(-dt / craft::kDustFadeYears);
         if (craft_.dust_wm2 > -0.01) craft_.dust_wm2 = 0.0;
+        if (craft_.dust_wm2 != before_dust) craft_changed = true;
     }
+    const size_t inf_before = craft_.influences.size();
     craft_.influences.erase(std::remove_if(craft_.influences.begin(), craft_.influences.end(),
                                            [&](const Influence &i) { return i.share(time_years_) < 0.02; }),
                             craft_.influences.end());
-    sync_volcanoes();
+    if (craft_.influences.size() != inf_before) craft_changed = true;
+    if (sync_volcanoes()) craft_changed = true;
     // Mountains grow by shares of their span. Laying lava reshapes the ground, so each waits
     // until a visible share is due, and only a few are laid in one tick: the rest keep. The
     // player's own go first and in the smallest shares, to be watched. The plates' own are
@@ -784,8 +805,10 @@ void Simulation::step_nature(double dt) {
     for (const bool turn : {false, true}) for (VolcanoSite &s : craft_.volcanoes) {
         if (!s.active() || natural(s) != turn) continue;
         if (s.built >= 1.0) {
-            if (s.source == static_cast<int32_t>(VolcanoSource::Province)) s.quiet_years = time_years_;
-            else if (s.source == static_cast<int32_t>(VolcanoSource::Player) &&
+            if (s.source == static_cast<int32_t>(VolcanoSource::Province)) {
+                s.quiet_years = time_years_;
+                craft_changed = true;
+            } else if (s.source == static_cast<int32_t>(VolcanoSource::Player) &&
                      time_years_ > s.start_years + s.span_years + craft::kActiveYears) {
                 bool fed = false;
                 volcanic_setting(s.shape.at, &fed);
@@ -793,6 +816,7 @@ void Simulation::step_nature(double dt) {
                     s.quiet_years = time_years_;
                     craft_.tell(StoryKind::VolcanoQuiet, time_years_, &s.shape.at, "A volcano went quiet",
                                 "Nothing fed the one at " + place_text(s.shape.at) + " any longer.");
+                    craft_changed = true;
                 }
             }
             continue;
@@ -806,17 +830,23 @@ void Simulation::step_nature(double dt) {
             lay_lava(s);
             ++laid;
             laid_natural += turn ? 1 : 0;
+            craft_changed = true;
         }
     }
     // Weather: once in a while, the small shapes wear and the marks fade.
-    if (craft_.rules < 1) return;
+    if (craft_.rules < 1) {
+        if (craft_changed) ++craft_serial_;
+        return;
+    }
     const double since = time_years_ - craft_.worn_years;
     if (since < craft::kWearYears) {
         if (since < 0.0) craft_.worn_years = time_years_;
+        if (craft_changed) ++craft_serial_;
         return;
     }
     ground_marked_ = true;
     craft_.worn_years = time_years_;
+    craft_changed = true;
     if (!craft_.fine->empty()) {
         auto fine = std::make_shared<FineRelief>(*craft_.fine);
         // Under the sea there is no rain and no ice to wear them.
@@ -843,6 +873,7 @@ void Simulation::step_nature(double dt) {
             craft_.fresh.clear();
         }
     }
+    if (craft_changed) ++craft_serial_;
 }
 
 // The climate's regional terms, every tick: the influences fade. They come

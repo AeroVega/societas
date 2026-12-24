@@ -113,7 +113,7 @@ struct AgesOutlook {
     double green_before = 0.0, green_share = 0.0;  // land that can grow green, of all land: as the chapter began, and now
     std::vector<std::string> changes;  // what the player's changes do to what lies ahead, in words, the greatest first
 };
-AgesOutlook look_ahead(const std::vector<uint8_t> &world);
+AgesOutlook look_ahead(const std::vector<uint8_t> &world, double green_before_hint = -1.0);
 // The share of the land (by area) where plants grow well enough to green it.
 double green_share(const Simulation &sim);
 

@@ -33,11 +33,6 @@ constexpr double kIceTimeYears = 0.15;
 constexpr double kSnowTimeYears = 0.05;
 constexpr double kAnnualTimeYears = 1.0;
 
-double smoothstep(double e0, double e1, double x) {
-    const double t = std::clamp((x - e0) / (e1 - e0), 0.0, 1.0);
-    return t * t * (3.0 - 2.0 * t);
-}
-
 // How much faster carried moisture rains out where air rises (the tropical
 // rain belt, the polar front) and slower where it sinks (the subtropics), for
 // vertical motion r from -1 (sinking) to +1 (rising).
@@ -662,10 +657,10 @@ void Climate::update_ocean(const std::vector<float> &elev, const PlanetParams &p
     in.wind_north = &year_wind_v_;
     in.annual_sun = &annual_insol_;
     if (solve) {
-        solve_ocean(mapping_, in, ocean_flow_);
-        for (float &h : ocean_flow_.heat) h = half_to_float(float_to_half(h));
+        solve_and_show_ocean(mapping_, in, land_frac_, ocean_flow_, true);
+    } else {
+        show_ocean(mapping_, in, land_frac_, ocean_flow_);
     }
-    show_ocean(mapping_, in, land_frac_, ocean_flow_);
     for (int c = 0; c < n; ++c) {
         current_wm2_[c] = ocean_flow_.heat[c];
         current_u_[c] = ocean_flow_.east[c];
@@ -1726,11 +1721,13 @@ void Climate::downscale(const std::vector<float> &elev, double ocean_level, Fine
         struct CoarseStaticCell {
             float t_land, t_ocean, precip, annual_precip, ice_ocean, wind_u, wind_v, upslope, swing_land, cloud;
         };
-        std::vector<CoarseStaticCell> cs(nc);
+        thread_local std::vector<CoarseStaticCell> cs;
+        if (static_cast<int>(cs.size()) != nc) cs.resize(nc);
         for (int c = 0; c < nc; ++c) {
             cs[c] = {t_land_[c],  t_ocean_[c], precip_[c],  annual_precip_[c], ice_ocean_[c],
                      wind_u_[c],  wind_v_[c],  upslope_[c], swing_land_[c],    cloud[c]};
         }
+        const CoarseStaticCell *const cs_data = cs.data();
         parallel_for(nf, threads, [&](int b, int e) {
             bool chunk_steam = false;
             for (int f = b; f < e; ++f) {
@@ -1741,7 +1738,7 @@ void Climate::downscale(const std::vector<float> &elev, double ocean_level, Fine
                 const double w0 = mapping_.interp_weight(f, 0);
                 const double w1 = mapping_.interp_weight(f, 1);
                 const double w2 = mapping_.interp_weight(f, 2);
-                const CoarseStaticCell &s0 = cs[c0], &s1 = cs[c1], &s2 = cs[c2];
+                const CoarseStaticCell &s0 = cs_data[c0], &s1 = cs_data[c1], &s2 = cs_data[c2];
                 if (h > 0.0) {
                     const double t = (w0 * s0.t_land + w1 * s1.t_land + w2 * s2.t_land) - lapse * h;
                     const double p = w0 * s0.precip + w1 * s1.precip + w2 * s2.precip;

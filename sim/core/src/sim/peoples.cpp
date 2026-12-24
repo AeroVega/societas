@@ -346,15 +346,6 @@ std::vector<Group *> market(Ctx &x, int32_t people, int32_t end_group) {
     return out;
 }
 
-double mean_food(const std::vector<Group *> &gs) {
-    double f = 0.0, n = 0.0;
-    for (const Group *g : gs) {
-        f += g->food_year * g->population;
-        n += g->population;
-    }
-    return n > 0.0 ? f / n : 1.0;
-}
-
 double people_in(const std::vector<Group *> &gs) {
     double n = 0.0;
     for (const Group *g : gs) n += g->population;

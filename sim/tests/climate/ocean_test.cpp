@@ -183,6 +183,44 @@ TEST_CASE("winds: a high range turns the wind round its ends, and low ground lea
     CHECK(turn(36.0, -10.0) < -0.25);  // and south round the southern one
 }
 
+TEST_CASE("ocean: solve_and_show_ocean matches separate solve_ocean and show_ocean") {
+    ClimateWorld w(6, 4);
+    basin(w, -50.0, 55.0, -45.0, 50.0);
+    flow(w);
+    const HexGrid &coarse = w.climate->coarse();
+    const GridMapping &mapping = w.climate->mapping();
+    std::vector<float> land_frac(static_cast<size_t>(coarse.cell_count()), 0.0f);
+    for (int c = 0; c < coarse.cell_count(); ++c) {
+        const int b = mapping.child_begin(c), e = mapping.child_end(c);
+        int land = 0;
+        for (int i = b; i < e; ++i)
+            if (w.elevation[mapping.child(i)] > w.params.ocean_level_m) ++land;
+        if (e > b) land_frac[c] = static_cast<float>(land) / static_cast<float>(e - b);
+    }
+    const auto &wu = w.climate->climatological_wind_east();
+    const auto &wv = w.climate->climatological_wind_north();
+    std::vector<float> sun(static_cast<size_t>(coarse.cell_count()), 300.0f);
+    for (int c = 0; c < coarse.cell_count(); ++c) sun[c] = static_cast<float>(340.0 * std::cos(coarse.latitude(c)));
+    OceanInput in;
+    in.elevation = &w.elevation;
+    in.sea_level_m = w.params.ocean_level_m;
+    in.radius_km = w.params.radius_km;
+    in.rotation_hours = w.params.day_length_hours;
+    in.wind_east = &wu;
+    in.wind_north = &wv;
+    in.annual_sun = &sun;
+    OceanFlow combined;
+    solve_and_show_ocean(mapping, in, land_frac, combined, false);
+    OceanFlow split;
+    solve_ocean(mapping, in, split);
+    show_ocean(mapping, in, land_frac, split);
+    CHECK(combined.landmasses == split.landmasses);
+    CHECK(combined.stream == split.stream);
+    CHECK(combined.fine_east == split.fine_east);
+    CHECK(combined.fine_north == split.fine_north);
+    CHECK(combined.heat == split.heat);
+}
+
 // Writes the coarse and fine fields for a picture: SOCIETAS_DUMP=<file>, a real world by its seed.
 #include "societas/sim/simulation.h"
 TEST_CASE("ocean: dump a world's circulation for a picture" * doctest::skip()) {

@@ -347,7 +347,6 @@ private:
     void restore_base();
     // The year's winds for the annual rain: the frozen ones, the annual means, or the live ones.
     const std::vector<float> &year_wind(bool east) const;
-    struct Surface;
     void compute_insolation(double t, double dt, const Orbit &orbit);
     void compute_winds(const Orbit &orbit, const SunState &mid);
     void compute_annual_winds(const Orbit &orbit);  // the year's mean circulation (cached with the sunlight)

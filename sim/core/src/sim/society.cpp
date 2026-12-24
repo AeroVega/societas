@@ -25,11 +25,6 @@ namespace societas {
 
 namespace detail {
 
-double smooth01(double x) {
-    x = std::clamp(x, 0.0, 1.0);
-    return x * x * (3.0 - 2.0 * x);
-}
-
 void put_vec(ByteWriter &w, const Vec3 &v) {
     w.put(v.x);
     w.put(v.y);
@@ -1313,7 +1308,6 @@ void SocietyWorld::build(std::shared_ptr<const HexGrid> grid, const std::vector<
     travel_.reset(n);
     road_.assign(n, 0);
     road_count_ = 0;
-    ++travel_serial_;
     ++road_revision_;
     ++pass_serial_;
     added_roads_.clear();
@@ -1743,7 +1737,6 @@ void SocietyWorld::set_roads(const std::vector<int32_t> &cells) {
     }
     road_ = std::move(now);
     road_count_ = count;
-    if (changed) ++travel_serial_;
     if (removed) {
         ++road_revision_;
         added_roads_.clear();
@@ -2163,10 +2156,7 @@ void SocietyWorld::set_passes(const std::vector<std::pair<int32_t, float>> &fact
         }
     pass_ = factors.empty() ? std::vector<float>{} : std::move(now);
     pass_list_ = factors;
-    if (changed) {
-        ++travel_serial_;
-        ++pass_serial_;
-    }
+    if (changed) ++pass_serial_;
 }
 
 // Planetwide: out from a port over the open sea, as trade_search() sails it,
@@ -4066,24 +4056,6 @@ ScoreSample score_now(const Society &s, double now) {
         n += g.population;
     }
     sc.poorest = s.groups.empty() ? 1.0 : std::clamp(poorest, 0.0, 1.5);
-    sc.happiness = n > 0.0 ? happy / n : 1.0;
-    return sc;
-}
-
-ScoreSample score_people(const Society &s, int32_t people, double now) {
-    ScoreSample sc;
-    sc.years = now;
-    double poorest = 9.0, happy = 0.0, n = 0.0;
-    bool any = false;
-    for (const Group &g : s.groups) {
-        if (g.people != people) continue;
-        any = true;
-        poorest = std::min(poorest, g.food_year);
-        happy += g.population * std::min(g.well_seasons, 20) / 20.0;
-        n += g.population;
-    }
-    sc.population = n;
-    sc.poorest = any ? std::clamp(poorest, 0.0, 1.5) : 1.0;
     sc.happiness = n > 0.0 ? happy / n : 1.0;
     return sc;
 }

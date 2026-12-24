@@ -73,6 +73,10 @@ void solve_ocean(const GridMapping &mapping, const OceanInput &in, OceanFlow &ou
 // `land_share`: each coarse cell's, 0 to 1.
 void show_ocean(const GridMapping &mapping, const OceanInput &in, const std::vector<float> &land_share, OceanFlow &out,
                 const OceanTuning &tuning = {});
+// Combined solve + show sharing one landmass/strait read (bit-identical to solve_ocean followed by show_ocean,
+// with optional half-float heat quantization in between to match saved circulation).
+void solve_and_show_ocean(const GridMapping &mapping, const OceanInput &in, const std::vector<float> &land_share,
+                          OceanFlow &out, bool quantize_heat = false, const OceanTuning &tuning = {});
 
 // A sparse system on a coarse grid's cells, solved with an aggregation
 // multigrid inside BiCGStab. Shared by the ocean and by the winds' way round

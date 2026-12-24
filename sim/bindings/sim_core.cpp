@@ -393,7 +393,6 @@ void SimCore::_bind_methods() {
                          &SimCore::hover_trade_route);
     ClassDB::bind_method(D_METHOD("get_sea_landings"), &SimCore::get_sea_landings);
     ClassDB::bind_method(D_METHOD("get_river_crossings"), &SimCore::get_river_crossings);
-    ClassDB::bind_method(D_METHOD("harbour_bearings", "site_dir", "planet_km", "max_km"), &SimCore::harbour_bearings);
     ClassDB::bind_method(D_METHOD("get_trade_road_edges"), &SimCore::get_trade_road_edges);
     ClassDB::bind_method(D_METHOD("build_territory_meshes", "center", "radius_km", "exaggeration", "detail", "lift",
                                   "cache_key", "palette", "outline_width_km"),
@@ -403,6 +402,8 @@ void SimCore::_bind_methods() {
                                   "wall_colours", "roof_colours"),
                          &SimCore::sync_settlements_full);
     ClassDB::bind_method(D_METHOD("sync_farm_layout"), &SimCore::sync_farm_layout);
+    ClassDB::bind_method(D_METHOD("prepare_farm_layout"), &SimCore::prepare_farm_layout);
+    ClassDB::bind_method(D_METHOD("commit_farm_layout"), &SimCore::commit_farm_layout);
     ClassDB::bind_method(D_METHOD("sync_land_sites", "land_serial", "river_moves"), &SimCore::sync_land_sites);
     ClassDB::bind_method(D_METHOD("get_label_candidates", "cached_key", "known_center", "known_radius_km",
                                   "exaggeration", "close"),
@@ -626,8 +627,6 @@ void SimCore::_bind_methods() {
     ClassDB::bind_method(D_METHOD("commit_terrain_tiles", "faces", "levels", "txs", "tys"),
                          &SimCore::commit_terrain_tiles);
     ClassDB::bind_method(D_METHOD("clear_terrain_tiles"), &SimCore::clear_terrain_tiles);
-    ClassDB::bind_static_method("SimCore", D_METHOD("spheres_near_ray", "origin", "direction", "angle", "centres", "radii"),
-                                &SimCore::spheres_near_ray);
     ClassDB::bind_static_method("SimCore", D_METHOD("spheres_in_view", "planes", "eye", "turn_margin", "centres", "radii"),
                                 &SimCore::spheres_in_view);
     ClassDB::bind_static_method("SimCore", D_METHOD("build_info"), &SimCore::build_info);
@@ -2513,12 +2512,6 @@ std::vector<core::Vec3> SimCore::place_on_land_snap(const core::Snapshot &s, con
     return ds;
 }
 
-std::vector<core::Vec3> SimCore::place_on_land(const Vector3 &center, double radius_km, std::vector<core::Vec3> ds,
-                                               double exaggeration, bool detail) const {
-    const std::shared_ptr<const core::Snapshot> held = current_snapshot();
-    return place_on_land_snap(*held, center, radius_km, std::move(ds), exaggeration, detail);
-}
-
 PackedVector3Array SimCore::surface_points(const Vector3 &center, double radius_km, const PackedVector3Array &dirs,
                                            double exaggeration, bool detail, double lift, bool clamp_sea) const {
     PackedVector3Array out;
@@ -2637,20 +2630,6 @@ PackedFloat64Array SimCore::placement_rounding(const Vector3 &center, double rad
         const core::Vec3 e = stored - meant;
         w[2 * i] = core::dot(e, d) * m_per_unit;
         w[2 * i + 1] = core::length(e) * m_per_unit;
-    }
-    return out;
-}
-
-PackedInt32Array SimCore::spheres_near_ray(const Vector3 &origin, const Vector3 &direction, double angle,
-                                           const PackedVector3Array &centres, const PackedFloat32Array &radii) {
-    PackedInt32Array out;
-    const int64_t n = std::min(centres.size(), radii.size());
-    const Vector3 d = direction.normalized();
-    for (int64_t i = 0; i < n; ++i) {
-        const Vector3 v = centres[i] - origin;
-        const double dist = v.length();
-        const double r = radii[i];
-        if (dist <= r || static_cast<double>(d.angle_to(v)) - std::asin(r / dist) <= angle) out.push_back(static_cast<int32_t>(i));
     }
     return out;
 }
@@ -5486,33 +5465,30 @@ Dictionary SimCore::build_terrain_tile_arrays(int face, int level, int tx, int t
         // measures them, worked out in doubles. Float32 planet space rounds the ground to 0.4 m, too
         // coarse for detail a few millimetres across. Each tile subtracts whole multiples of
         // kGroundWrapM near its anchor. Every texture period divides it, so the tiles still match.
+        // Because cube_face_dir() is equiangular (tan(u * pi/4), tan(v * pi/4)), atan(a/d) == u * pi/4
+        // and atan(b/d) == v * pi/4 identically for every face and vertex.
         {
             constexpr double kGroundWrapM = 4096.0;
-            const auto face_metres = [&](const core::Vec3 &dir, double &x, double &y) {
-                const core::Vec3 c = core::normalize(dir);
-                double d = 1e-4, a = 0.0, b = 0.0;
-                switch (face) {
-                case 0: d = std::max(c.x, 1e-4); a = c.y; b = c.z; break;
-                case 1: d = std::max(-c.x, 1e-4); a = -c.y; b = c.z; break;
-                case 2: d = std::max(c.y, 1e-4); a = -c.x; b = c.z; break;
-                case 3: d = std::max(-c.y, 1e-4); a = c.x; b = c.z; break;
-                case 4: d = std::max(c.z, 1e-4); a = c.x; b = c.y; break;
-                default: d = std::max(-c.z, 1e-4); a = c.x; b = -c.y; break;
-                }
-                x = std::atan(a / d) * R * 1000.0;
-                y = std::atan(b / d) * R * 1000.0;
-            };
-            double ax = 0.0, ay = 0.0;
-            face_metres(core::tile_center_dir(key), ax, ay);
+            double u0 = 0.0, u1 = 0.0, v0 = 0.0, v1 = 0.0;
+            core::tile_uv_bounds(key, u0, u1, v0, v1);
+            const double rad_m = (core::kPi * 0.25) * R * 1000.0;
+            const double ax = 0.5 * (u0 + u1) * rad_m;
+            const double ay = 0.5 * (v0 + v1) * rad_m;
             const double ox = std::floor(ax / kGroundWrapM) * kGroundWrapM;
             const double oy = std::floor(ay / kGroundWrapM) * kGroundWrapM;
+            const double x0 = u0 * rad_m - ox;
+            const double y0 = v0 * rad_m - oy;
+            const double dx = ((u1 - u0) * rad_m) / static_cast<double>(tile.side - 1);
+            const double dy = ((v1 - v0) * rad_m) / static_cast<double>(tile.side - 1);
             PackedVector2Array uvs;
             uvs.resize(n);
             Vector2 *wu = uvs.ptrw();
-            for (int64_t v = 0; v < n; ++v) {
-                double x = 0.0, y = 0.0;
-                face_metres(tile.dirs[static_cast<size_t>(v)], x, y);
-                wu[v] = Vector2(static_cast<real_t>(x - ox), static_cast<real_t>(y - oy));
+            for (int r = 0; r < tile.side; ++r) {
+                const real_t ry = static_cast<real_t>(y0 + static_cast<double>(r) * dy);
+                const int64_t row = static_cast<int64_t>(r) * tile.side;
+                for (int c = 0; c < tile.side; ++c) {
+                    wu[row + c] = Vector2(static_cast<real_t>(x0 + static_cast<double>(c) * dx), ry);
+                }
             }
             arrays[Mesh::ARRAY_TEX_UV] = uvs;
         }

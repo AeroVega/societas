@@ -50,11 +50,6 @@ const Kind kKindTable[kKinds] = {
      0.65, 0.65, 0.0, false, 0.0, -2.0, 6.0, 30.0, 36.0, 250.0, 450.0, 4000.0, 7000.0},
 };
 
-double smooth01(double x) {
-    x = std::clamp(x, 0.0, 1.0);
-    return x * x * (3.0 - 2.0 * x);
-}
-
 // 0 outside lo0..hi0, 1 within lo1..hi1, smooth between.
 double band(double v, double lo0, double lo1, double hi1, double hi0) {
     return smooth01((v - lo0) / std::max(1e-9, lo1 - lo0)) * (1.0 - smooth01((v - hi1) / std::max(1e-9, hi0 - hi1)));

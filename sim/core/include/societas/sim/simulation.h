@@ -416,7 +416,7 @@ private:
     void emerge();
     void step_ages();
     void capture_base();
-    void restore_base();
+    void restore_base(bool refresh = true);
     void replan_base();
     EonPlan replan(const std::vector<Chapter> *was_ahead = nullptr) const;
     void under_influence(const std::vector<Influence> &held, EonPlan &plan) const;
@@ -455,7 +455,7 @@ private:
     void mark_ejecta(const Vec3 &where, const ImpactPlan &plan, double heading, uint64_t seed);
     void mark_lava(const VolcanoShape &shape, double built);
     void step_nature(double dt_years);
-    void sync_volcanoes();
+    bool sync_volcanoes();
     void lay_lava(VolcanoSite &site);
     double volcanic_outgassing() const;  // the growing mountains', times Earth's volcanism
     void refresh_regional();

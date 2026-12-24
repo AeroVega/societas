@@ -13,6 +13,10 @@ namespace societas {
 // from its worker count; the default leaves half the hardware threads to Godot.
 int parallel_threads();
 void set_parallel_threads(int threads);
+// Stops and joins the pool's worker threads (safe outside Windows' loader lock,
+// e.g. from GDExtension uninitialize before the DLL is unmapped). Subsequent
+// parallel_for calls run inline unless set_parallel_threads() restarts workers.
+void shutdown_parallel();
 
 // Runs fn(begin, end) over [0, n) in up to `chunks` contiguous chunks of at
 // least about min_chunk items. Each chunk writes only its own range, and the
