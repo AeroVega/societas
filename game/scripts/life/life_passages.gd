@@ -63,11 +63,12 @@ static func down_to(main: Node, chapter: Dictionary, before: Dictionary, from: D
 				var takes := clampf(1.5 + leg * 1.2, 2.6, 5.0)
 				keys.append({"t": t + takes * 0.55, "at": _toward(_d(was), _d(a), 0.6), "dist": clampf(leg * 0.8, 0.10, 0.62) if i > 0 else minf(high_was, 0.5), "tilt": 44.0})
 				t += takes
-				keys.append({"t": t, "at": a, "dist": 230.0 * km, "tilt": 23.0})
-				keys.append({"t": t + 2.6, "at": a.slerp(b, 0.82), "dist": 150.0 * km, "tilt": 18.0})
-				keys.append({"t": t + 4.8, "at": _on(b, a, b, 12.0 * km), "dist": 165.0 * km, "tilt": 19.0, "look": 26.0})
-				says.append([t + 0.6, t + 5.4, seen[i]["says"]])
-				t += 4.8
+				var rise: Array = seen[i].get("high", [230.0, 150.0, 165.0])
+				keys.append({"t": t, "at": a, "dist": rise[0] * km, "tilt": 23.0})
+				keys.append({"t": t + 2.8, "at": a.slerp(b, 0.80), "dist": rise[1] * km, "tilt": 16.0})
+				keys.append({"t": t + 5.2, "at": _on(b, a, b, 12.0 * km), "dist": rise[2] * km, "tilt": 17.0, "look": 26.0})
+				says.append([t + 0.6, t + 5.8, seen[i]["says"]])
+				t += 5.2
 				was = _on(b, a, b, 12.0 * km)
 			keys.append({"t": t + 2.6, "at": _on(was, seen[-1]["from"], was, 30.0 * km), "dist": 240.0 * km, "tilt": 24.0, "look": 50.0})
 			out["eon"].append([t, myr])
@@ -93,17 +94,17 @@ static func down_to(main: Node, chapter: Dictionary, before: Dictionary, from: D
 			# Up again, until the air itself is seen: the planet's edge with the day coming round it.
 			keys.append({"t": t + 21.0, "at": _on(way[1], way[0], way[1], 60.0 * km), "dist": 160.0 * km, "tilt": 14.0})
 			keys.append({"t": t + 27.0, "at": _on(way[1], way[0], way[1], 700.0 * km), "dist": 0.42, "tilt": 17.0})
-			keys.append({"t": t + 34.0, "at": _on(way[1], way[0], way[1], 1100.0 * km), "dist": 0.58, "tilt": 20.0})
+			keys.append({"t": t + 32.0, "at": _on(way[1], way[0], way[1], 1100.0 * km), "dist": 0.58, "tilt": 20.0})
 			out["eon"].append([t + 6.0, myr])
 			out["sun"].append([t, 120.0, 30.0])
 			out["sun"].append([t + 19.0, 60.0, 24.0])
-			out["sun"].append([t + 32.0, 24.0, 14.0])
+			out["sun"].append([t + 31.0, 24.0, 14.0])
 			out["close"] = t + 6.6
 			out["close_to"] = t + 19.4
 			out["arrive"] = t + 26.0
 		ASHORE:
-			keys.append({"t": t, "at": way[0], "dist": 90.0 * km, "tilt": 16.0})
-			keys.append({"t": t + 3.2, "at": way[0].slerp(way[1], 0.70), "dist": 26.0 * km, "tilt": 12.0})
+			keys.append({"t": t, "at": way[0], "dist": 74.0 * km, "tilt": 19.0})
+			keys.append({"t": t + 3.2, "at": way[0].slerp(way[1], 0.66), "dist": 22.0 * km, "tilt": 13.0})
 			keys.append({"t": t + 6.4, "at": way[0].slerp(way[1], 0.965), "dist": 5.0 * km, "tilt": 12.0})
 			keys.append({"t": t + 9.0, "at": way[1], "dist": 0.8 * km, "tilt": 10.0})
 			keys.append({"t": t + 19.0, "at": way[1], "dist": 0.7 * km, "tilt": 9.0})
@@ -154,7 +155,11 @@ static func down_to(main: Node, chapter: Dictionary, before: Dictionary, from: D
 			keys.append({"t": t + 24.5, "at": _on(way[1], way[0], way[1], 0.2 * km), "dist": 1.0 * km, "tilt": 15.0})
 			keys.append({"t": t + 32.0, "at": place, "dist": main.LAND_DIST, "tilt": rad_to_deg(CameraRig.auto_tilt(main.LAND_DIST))})
 			out["eon"].append([t + 7.0, myr])
-			out["sun"].append([t, 118.0, 16.0])
+			out["sun"].append([t, 118.0, 30.0])
+			out["sun"].append([t + 8.4, 118.0, 16.0])
+			out["sun"].append([t + 23.0, 118.0, 16.0])
+			out["sun"].append([t + 30.0, 128.0, 42.0])
+			out["sights"] = [[t + 25.0, INF, "The land they will know"]]
 			out["close"] = t + 9.4
 			out["close_to"] = t + 24.0
 			out["arrive"] = t + 12.6
@@ -226,7 +231,7 @@ static func _way_in(main: Node, chapter: Dictionary, from: Dictionary) -> Array:
 	var km := 1.0 / float(main.state["params"]["radius_km"])
 	var place: Vector3 = (chapter["place"] as Vector3).normalized()
 	var start: Vector3 = (chapter["from"] as Vector3).normalized()
-	var lengths := {WORLD: [260.0, 900.0], FIRST_LIFE: [240.0, 420.0], OXYGEN: [420.0, 900.0], ASHORE: [240.0, 420.0],
+	var lengths := {WORLD: [260.0, 900.0], FIRST_LIFE: [240.0, 420.0], OXYGEN: [420.0, 900.0], ASHORE: [110.0, 190.0],
 		ROOTS: [500.0, 1600.0], PRESSURE: [500.0, 2600.0], PEOPLE: [420.0, 900.0]}
 	var least: float = lengths[int(chapter["kind"])][0] * km
 	var most: float = lengths[int(chapter["kind"])][1] * km
@@ -272,6 +277,26 @@ static func arrival(main: Node, at: Vector3) -> float:
 	return INF if code >= 65535 else code / float(SimCore.society_rules()["arrival_per_myr"])
 
 
+# The rivers within `far` of a place that are wide enough to see: [[from, to]..].
+static func _waters(main: Node, place: Vector3, far: float) -> Array:
+	var rivers: Dictionary = main.sim.get_rivers()
+	var from: PackedVector3Array = rivers["from"]
+	var to: PackedVector3Array = rivers["to"]
+	var flow: PackedFloat32Array = rivers["flow_km3"]
+	var out := []
+	for i in flow.size():
+		if flow[i] > 3.0 and from[i].angle_to(place) < far:
+			out.append([from[i].normalized(), to[i].normalized()])
+	return out
+
+
+# How far a point lies from the way between two others (radians).
+static func _beside(at: Vector3, a: Vector3, b: Vector3) -> float:
+	var way := b - a
+	var u := clampf((at - a).dot(way) / maxf(way.length_squared(), 1e-18), 0.0, 1.0)
+	return at.distance_to(a + way * u)
+
+
 # What the player will know the world by: the last things that befell it where one can still see them
 # (its own story: craters, volcanoes, straits), its greatest river's mouth, and its highest ground.
 # Three at most, each {at, from: where the way to it begins, says}, in the order they are flown.
@@ -297,10 +322,12 @@ static func _sights(main: Node, chapter: Dictionary, start: Vector3) -> Array:
 	if best >= 0:
 		var at: Vector3 = (rivers["from"][best] as Vector3).normalized()
 		if not found.any(func(s): return at.angle_to(s["at"]) < 700.0 * km):
-			found.append({"at": at, "says": "The greatest river reaches the sea"})
-	var crag := _mountains(main, level)
+			# In from the sea over its mouth, and up along it.
+			var up := _upstream(rivers, best, 130.0 * km)
+			found.append({"at": up, "from": _on(at, up, at, 90.0 * km), "says": "The greatest river, up from the sea", "high": [120.0, 62.0, 84.0]})
+	var crag := _mountains(main)
 	if found.size() < 3 and not crag.is_empty() and not found.any(func(s): return (crag["at"] as Vector3).angle_to(s["at"]) < 700.0 * km):
-		found.append({"at": crag["at"], "says": "Its boldest mountains, %s m above the sea" % Game._thousands(crag["high"])})
+		found.append({"at": crag["at"], "says": "Its boldest mountains, %s m above the sea" % Game._thousands(crag["high"]), "high": [190.0, 92.0, 120.0]})
 	if found.is_empty():
 		found.append({"at": (chapter["place"] as Vector3).normalized(), "says": "Its highest ground"})
 	# The nearest first; each is come at from where the one before lies.
@@ -309,14 +336,35 @@ static func _sights(main: Node, chapter: Dictionary, start: Vector3) -> Array:
 	while not found.is_empty():
 		found.sort_custom(func(a, b): return here.angle_to(a["at"]) < here.angle_to(b["at"]))
 		var s: Dictionary = found.pop_front()
-		s["from"] = _on(s["at"], here if here.angle_to(s["at"]) > 1e-4 else Vector3.UP, s["at"], -330.0 * km)
+		if not s.has("from"):
+			s["from"] = _on(s["at"], here if here.angle_to(s["at"]) > 1e-4 else Vector3.UP, s["at"], -300.0 * km)
 		out.append(s)
 		here = s["at"]
 	return out
 
 
+# So far up a river from where edge `i` (state of SimCore.get_rivers) carries it to the sea, by its largest branch.
+static func _upstream(rivers: Dictionary, i: int, far: float) -> Vector3:
+	var from: PackedVector3Array = rivers["from"]
+	var to: PackedVector3Array = rivers["to"]
+	var flow: PackedFloat32Array = rivers["flow_km3"]
+	var mouth := from[i]
+	var at := i
+	for step in 12:
+		if from[at].angle_to(mouth) >= far:
+			break
+		var next := -1
+		for k in to.size():
+			if to[k] == from[at] and (next < 0 or flow[k] > flow[next]):
+				next = k
+		if next < 0:
+			break
+		at = next
+	return from[at].normalized() if at != i else (from[i] * 2.0 - to[i]).normalized()
+
+
 # Where the land climbs the most within a day's walk, clear of the ice: {at, high: metres above the sea}.
-static func _mountains(main: Node, level: float) -> Dictionary:
+static func _mountains(main: Node) -> Dictionary:
 	const LOOK := 9000
 	const ROUND := 8
 	var km := 1.0 / float(main.state["params"]["radius_km"])
@@ -325,10 +373,10 @@ static func _mountains(main: Node, level: float) -> Dictionary:
 		var y := 1.0 - 2.0 * (i + 0.5) / LOOK
 		var a := i * 2.399963
 		dirs.append(Vector3(cos(a) * sqrt(1.0 - y * y), y, sin(a) * sqrt(1.0 - y * y)))
-	var h: PackedFloat32Array = main.sim.map_samples(dirs, false).get("height_m", PackedFloat32Array())
+	var h: PackedFloat32Array = main.sim.map_samples(dirs, true).get("height_m", PackedFloat32Array())   # above the sea
 	if h.size() != LOOK:
 		return {}
-	var order := range(LOOK).filter(func(i): return h[i] > level + 700.0)
+	var order := range(LOOK).filter(func(i): return h[i] > 700.0)
 	order.sort_custom(func(a, b): return h[a] > h[b])
 	order = order.slice(0, 260)
 	var near := PackedVector3Array()
@@ -338,7 +386,7 @@ static func _mountains(main: Node, level: float) -> Dictionary:
 			var a := TAU * k / ROUND
 			var far := (45.0 if k < ROUND else 110.0) * km
 			near.append(((f[0] as Vector3) + ((f[1] as Vector3) * cos(a) + (f[2] as Vector3) * sin(a)) * far).normalized())
-	var around: Dictionary = main.sim.map_samples(near, false)
+	var around: Dictionary = main.sim.map_samples(near, true)
 	var nh: PackedFloat32Array = around.get("height_m", PackedFloat32Array())
 	var best := {}
 	var most := 0.0
@@ -347,16 +395,16 @@ static func _mountains(main: Node, level: float) -> Dictionary:
 		var low := top
 		var where: Vector3 = dirs[order[n]]
 		for k in ROUND * 2:
-			var v := maxf(nh[n * ROUND * 2 + k], level)
+			var v := maxf(nh[n * ROUND * 2 + k], 0.0)
 			low = minf(low, v)
 			if v > top:
 				top = v
 				where = near[n * ROUND * 2 + k]
 		var ice: float = main.sim.cell_info(main.sim.cell_at(where)).get("ice", 0.0)
-		var climb := (top - low) * (1.0 - 0.8 * ice) * (1.15 if low <= level else 1.0)
+		var climb := (top - low) * (1.0 - 0.8 * ice) * (1.15 if low <= 0.0 else 1.0)
 		if climb > most:
 			most = climb
-			best = {"at": where, "high": top - level}
+			best = {"at": where, "high": top}
 	return best
 
 
@@ -401,6 +449,7 @@ static func _find_run(main: Node, chapter: Dictionary) -> Dictionary:
 	var ms: Dictionary = main.sim.map_samples(dirs, false)
 	var cells: PackedInt32Array = ms.get("cells", PackedInt32Array())
 	var b_tex: PackedByteArray = main.sim.get_texture_b()
+	var waters := _waters(main, place, 150.0 * km)
 	for n in tries.size():
 		var lo := INF
 		var hi := -INF
@@ -431,6 +480,12 @@ static func _find_run(main: Node, chapter: Dictionary) -> Dictionary:
 		if not ok:
 			continue
 		var score := plants / 15.0 + 0.5 * smoothstep(8.0, 90.0, hi - lo) - maxf(hi - lo - 220.0, 0.0) / 200.0 - steep / 90.0 - (tries[n][0] as Vector3).angle_to(place) / km / 300.0
+		# A river in the picture: beside the way, a little beyond its end.
+		var ahead := _on(dirs[n * 15 + 14], dirs[n * 15], dirs[n * 15 + 14], 2.5 * km)
+		var off := INF
+		for w in waters:
+			off = minf(off, _beside(ahead, w[0], w[1]) / km)
+		score += 0.55 * (1.0 - smoothstep(1.5, 7.0, off))
 		if score > best_score:
 			best_score = score
 			best = {"from": dirs[n * 15], "to": dirs[n * 15 + 14], "arrives": late, "relief_m": hi - lo}

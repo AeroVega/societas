@@ -708,9 +708,9 @@ func _build_herd(chapter: Dictionary) -> void:
 	var rise := func(x: float, z: float) -> float:
 		var h := 0.35 * _noise.get_noise_2d(x * 0.10, z * 0.10) + 0.07 * _noise.get_noise_2d(x * 0.5, z * 0.5)
 		return h - 0.050 * pow(maxf(-z - 9.0, 0.0), 1.7) - 0.02 * pow(maxf(absf(x) - 12.0, 0.0), 1.5)
-	var ground: ShaderMaterial = _ground_mat(STRAW if dry else TURF, SOIL if not cold else GRAVEL, {"mixed": 0.52 if dry else 0.42, "tile_m": 1.8, "patch_m": 2.2, "snow": 0.42 if cold else 0.0})
+	var ground: ShaderMaterial = _ground_mat([0, Color(0.42, 0.42, 0.21)] if dry else TURF, SOIL if not cold else GRAVEL, {"mixed": 0.46 if dry else 0.42, "tile_m": 1.8, "patch_m": 2.2, "snow": 0.42 if cold else 0.0})
 	_land(rise, ground, 52.0, 150, Vector2(0, -8))
-	var blades := _mat("life_plant", {"size": 0.46, "dried": 0.92 if dry else (0.55 if cold else 0.25), "snow": 0.35 if cold else 0.0, "wind": 1.3})
+	var blades := _mat("life_plant", {"size": 0.46, "dried": 0.62 if dry else (0.55 if cold else 0.25), "snow": 0.35 if cold else 0.0, "wind": 1.3})
 	var spots := {"Tuft_A": [], "Tuft_B": []}
 	var want := 620 if not cold else 420
 	for i in want * 3:
