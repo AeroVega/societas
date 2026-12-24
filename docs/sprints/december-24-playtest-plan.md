@@ -45,7 +45,7 @@ Keep what the playtest praised: the opening's perspectives and music, the local 
 
 Connie decided these on December 24, 2026.
 
-1. **Chronicles' fastest ordinary speed is 1 week/s,** down from 1 year/s, so that being given 30 years to skip feels like a reward. The game already has this speed. "Run until it shows" may run at 1 season/s, so a two-year watch takes 8 seconds. Sandbox is unchanged. Connie confirms the pace in play.
+1. **Chronicles' fastest ordinary speed is 1 week/s,** down from 1 year/s, so that being given 30 years to skip feels like a reward. The game already has this speed. The same limit applies to "run until it shows", so no button passes time faster except the earned skip. Developer mode has no cap, so agents can playtest quickly (item 1.2). Sandbox is unchanged. Connie confirms the pace in play.
 
    | Top speed | 2 years (most watches) | 30 years |
    | --- | --- | --- |
@@ -76,27 +76,28 @@ One pull request. Each cause below is confirmed in code.
 
 **Done when:** each fix is checked in the game at the place it was reported, and native tests cover the result wording and plurals.
 
-**Photosensitivity.** The season change is a plausible cause of the farm flicker, not a proven one. The concern stays open until item 1.7 can measure flashes.
+**Photosensitivity.** The season change is a plausible cause of the farm flicker, not a proven one. The concern stays open until item 1.8 can measure flashes.
 
 ## Sprint 1: Clear Instruments
 
-**Goal:** a visual problem seen in play can be reproduced exactly by a coding agent from one report.
+**Goal:** a coding agent can reproduce a visual problem exactly from one report, and can playtest centuries of Chronicles without waiting at the player's pace.
 
 Developer mode (F7) is one switch for raw hex cells, full engine ranges and timings. Turning it on to inspect a visual bug replaces the surface that has the bug.
 
 | # | Item | Findings |
 | --- | --- | --- |
 | 1.1 | **Separate switches** for raw cells, engine ranges and readouts, so the normal picture can be inspected. | R71 |
-| 1.2 | **A view readout:** camera distance and altitude in kilometres, target latitude and longitude, heading, tilt, speed, season and graphics preset. | R71 |
-| 1.3 | **Copy view and go to view.** One line of text holds the seed, year and camera pose, and works in the game and the capture tools. | R71 |
-| 1.4 | **A bug bundle** on one key: screenshot, view line, save, active layers and recent events in one folder. | R4, R71 |
-| 1.5 | **Layer toggles and a handoff display:** switch or tint the air pass, cloud shell, rain, tree bands, roads, trade lines and terrain tiles, and show which distance transitions are active. | R64, R70, R80 |
-| 1.6 | **An event trace** recording why time stopped, what a click hit and where a flight was sent. | R61, R73 |
-| 1.7 | **A flash check** on captured frames: how often large areas change brightness or colour, and by how much. | R56, R58 |
-| 1.8 | **A reduced-flash option** covering impacts, lightning and fast seasons. | R9, R58 |
-| 1.9 | **Baseline and causes.** Save the playtest's views for before-and-after use, then work through [Reproduce first](#reproduce-first) and record a cause or "not reproduced" for each. | R16 and that table |
+| 1.2 | **Fast playtesting.** Developer mode lifts the Chronicles speed cap, up to 30 years/s, for ordinary play and "run until it shows". Add running to a chosen year, and a switch that keeps news from stopping time. The cap is enforced in the simulation (`max_speed_index` in [simulation.h](../../sim/core/include/societas/sim/simulation.h)), so lift it there. It works without raw cells or engine ranges, and shows on screen when the cap is off. | R71, decision 1 |
+| 1.3 | **A view readout:** camera distance and altitude in kilometres, target latitude and longitude, heading, tilt, speed, season and graphics preset. | R71 |
+| 1.4 | **Copy view and go to view.** One line of text holds the seed, year and camera pose, and works in the game and the capture tools. | R71 |
+| 1.5 | **A bug bundle** on one key: screenshot, view line, save, active layers and recent events in one folder. | R4, R71 |
+| 1.6 | **Layer toggles and a handoff display:** switch or tint the air pass, cloud shell, rain, tree bands, roads, trade lines and terrain tiles, and show which distance transitions are active. | R64, R70, R80 |
+| 1.7 | **An event trace** recording why time stopped, what a click hit and where a flight was sent. | R61, R73 |
+| 1.8 | **A flash check** on captured frames: how often large areas change brightness or colour, and by how much. | R56, R58 |
+| 1.9 | **A reduced-flash option** covering impacts, lightning and fast seasons. | R9, R58 |
+| 1.10 | **Baseline and causes.** Save the playtest's views for before-and-after use, then work through [Reproduce first](#reproduce-first) and record a cause or "not reproduced" for each. | R16 and that table |
 
-**Done when:** a second agent, given only a bug bundle, lands on the same view; each visual finding has a saved view or is marked not reproduced; and flashes at every player speed have been measured.
+**Done when:** a second agent, given only a bug bundle, lands on the same view; each visual finding has a saved view or is marked not reproduced; flashes at every player speed have been measured; and an agent can reach year 400 in Chronicles without the speed cap or news stopping it.
 
 **Leave out:** in-game editing tools and a general console.
 
@@ -153,16 +154,16 @@ Slowing time makes the stops rarer per minute, but does not remove them. That ma
 
 | # | Item | Findings |
 | --- | --- | --- |
-| 4.1 | **A real "run until it shows".** Only the watched result or a crisis stops it. Milestones collect in the feed for afterwards. | R67 |
+| 4.1 | **A real "run until it shows".** Only the watched result or a crisis stops it. Milestones collect in the feed for afterwards. It runs no faster than the ordinary cap (decision 1). | R67 |
 | 4.2 | **A visible reason for every stop** beside the play button, with "Continue" and "Don't stop for this again". | R73, R75 |
-| 4.3 | **A slower Chronicles.** Make 1 week/s the fastest ordinary speed (decision 1) by lowering `kChroniclesTopSpeed` in [modes.h](../../sim/core/include/societas/sim/modes.h). Check older saves, the speed buttons and their messages, and anything that assumes 1 year/s. Ship it with or after 4.1 and 4.6, which keep long waits playable. | R48, R74 |
+| 4.3 | **A slower Chronicles.** Make 1 week/s the fastest ordinary speed (decision 1) by lowering `kChroniclesTopSpeed` in [modes.h](../../sim/core/include/societas/sim/modes.h). Check older saves, the speed buttons and their messages, and anything that assumes 1 year/s. Ship it with or after 4.1 and 4.6, which let long waits run without repeated clicks. Developer mode stays uncapped. | R48, R74 |
 | 4.4 | **One countdown.** The top bar and panel read the same value and update together, during watches and passages, without the panel changing height. | R14, R65 |
 | 4.5 | **One clear reward state:** which act earned the 30 years, that only one skip is held (decision 2), and which acts the passage summary covers. An unspent reward does not hide a newer watch in the top bar. | R15 |
-| 4.6 | **Carry the flame without repeated clicks.** Add "run to the next decision" beside the single steps, and "Goal reached: finish the watch" once the goal is passed. | R39 |
+| 4.6 | **Carry the flame without repeated clicks.** Add "run to the next decision", under the same speed cap, beside the single steps, and "Goal reached: finish the watch" once the goal is passed. | R39 |
 
 **Done when:** a two-year watch started with one click ends with one stop, unless a crisis occurs; every stop names its reason; and Connie has replayed a Chronicles session and confirmed the pace.
 
-**Risk:** pacing affects balance. At 1 week/s, reaching year 417, where this playtest ended, would take about 6 hours without skips or faster runs. Watch in play for long stretches with nothing to do, and check that "run until it shows" does not become the new way to skip ahead. Change speed first, play it, then adjust rewards.
+**Risk:** pacing affects balance. At 1 week/s, reaching year 417 takes about 6 hours without skips, and a fifteen-year watch takes 13 minutes. Developer mode removes that wait for agents, not for players, so judge the pace with the cap on and look for long stretches with nothing to do. Change speed first, play it, then adjust rewards.
 
 ## Sprint 5: Acts That Count
 
@@ -245,7 +246,7 @@ Widen the sounds and give each people its own style, so related peoples sound re
 
 ## Reproduce first
 
-These have no confirmed cause. Item 1.9 investigates them; the owning item fixes them.
+These have no confirmed cause. Item 1.10 investigates them; the owning item fixes them.
 
 | Finding | Report | Where to start | Owner |
 | --- | --- | --- | --- |
@@ -256,7 +257,7 @@ These have no confirmed cause. Item 1.9 investigates them; the owning item fixes
 | R73 | Play button would not stay on | Event trace: click lost, or a news stop | 4.2 |
 | R29, R55 | White cover on pass previews; blue, white and green flashes when a river moves | Preview overlays and terrain rebuild | 5.5 |
 | R28 | Two white dashes left after a river move | Old river course marker or leftover preview | 5.5 |
-| R16 | Lakes 842 then 834 and sea -9 m then -2 m after undoing a basin | The world before and after undo, with time stopped | 1.9 |
+| R16 | Lakes 842 then 834 and sea -9 m then -2 m after undoing a basin | The world before and after undo, with time stopped | 1.10 |
 | R18 | Amane's "now: 1" against 2 communities | Whether the two counts measure the same thing | 5.9 |
 | R25 | Raised granaries fell from 3 users to 0 | Whether the practice was lost, the places were, or the count differs | 5.9 |
 | R62 | Isolated bridge near the year-302 event | Whether the event, the bridge and a road refer to the same crossing | 6.5 |
