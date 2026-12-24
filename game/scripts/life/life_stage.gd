@@ -16,7 +16,7 @@ const WARM := 3                          # the frames it is drawn out of sight
 const UNDER := [SEA, VENT, BLOOM]       # these cover the whole picture
 const COSMIC := preload("res://assets/textures/cosmic_noise.png")
 const DETAIL := preload("res://assets/textures/asteroid_detail.png")
-const FAMILIES := ["microbes", "pioneers", "crawlers", "grazers", "people_first"]
+const FAMILIES := ["microbes", "pioneers", "crawlers", "grazers", "maker", "learner", "watcher"]
 # The game's own surfaces (surface_detail.gdshaderinc): the layer, and its colour (surface_layers.json).
 const SOIL := [2, Color(0.36, 0.29, 0.22)]
 const SAND := [3, Color(0.74, 0.67, 0.54)]
@@ -39,6 +39,7 @@ var _over: ShaderMaterial
 var _root: Node3D
 var _cam: Camera3D
 var _sun: DirectionalLight3D
+var _fill: DirectionalLight3D            # what the open ground and sky throw back on bodies in their own shade
 var _env: Environment
 var _key := 0
 var _s := 0.0                            # seconds into the scene
@@ -72,11 +73,16 @@ static func _path(family: String) -> String:
 	return "res://assets/art/life/%s.glb" % family
 
 
-static func model(family: String, object: String) -> Mesh:
+# A family as it was built, bones and all.
+static func figure(family: String) -> PackedScene:
 	if not _models.has(family + "/"):
-		_models[family + "/"] = true
-		var scene: PackedScene = ResourceLoader.load_threaded_get(_path(family)) if ResourceLoader.load_threaded_get_status(_path(family)) != ResourceLoader.THREAD_LOAD_INVALID_RESOURCE else load(_path(family))
-		var top := scene.instantiate()
+		_models[family + "/"] = ResourceLoader.load_threaded_get(_path(family)) if ResourceLoader.load_threaded_get_status(_path(family)) != ResourceLoader.THREAD_LOAD_INVALID_RESOURCE else load(_path(family))
+	return _models[family + "/"]
+
+
+static func model(family: String, object: String) -> Mesh:
+	if not _models.has("%s/%s" % [family, object]):
+		var top := figure(family).instantiate()
 		for n in top.find_children("*", "MeshInstance3D", true, false):
 			_models["%s/%s" % [family, n.name]] = (n as MeshInstance3D).mesh
 		top.free()
@@ -271,6 +277,10 @@ func _set_up() -> void:
 		_sun.directional_shadow_mode = DirectionalLight3D.SHADOW_PARALLEL_2_SPLITS
 		_sun.shadow_blur = 1.4
 		_port.add_child(_sun)
+		_fill = DirectionalLight3D.new()
+		_fill.light_specular = 0.25
+		_fill.rotation = Vector3(-0.30, 0.25, 0.0)
+		_port.add_child(_fill)
 		_picture = TextureRect.new()
 		_picture.name = "Close"
 		_picture.texture = _port.get_texture()
@@ -299,6 +309,7 @@ func _set_up() -> void:
 	_port.add_child(_root)
 	_struck = -1
 	_sun.visible = true
+	_fill.visible = cast in [HERD, CAMP]
 	_sun.directional_shadow_max_distance = {SEA: 16.0, VENT: 10.0, BLOOM: 16.0, SHORE: 2.6, HERD: 34.0, CAMP: 14.0}[cast]
 	_sun.directional_shadow_split_1 = 0.28
 	_sun.shadow_bias = 0.02 if cast != SHORE else 0.004
@@ -328,6 +339,8 @@ func _match_view() -> void:
 		var h := maxf(s.y, 0.0) + 0.07
 		_sun.light_color = Color(exp(-0.030 / h), exp(-0.105 / h), exp(-0.265 / h))
 		_sun.light_energy = 2.5 * smoothstep(-0.07, 0.10, s.y)
+		_fill.light_color = _sun.light_color.lerp(Color(0.85, 0.88, 1.0), 0.45)
+		_fill.light_energy = 0.20 * _sun.light_energy
 		_env.ambient_light_color = Color(0.42, 0.55, 0.78).lerp(Color(0.62, 0.50, 0.46), 1.0 - smoothstep(0.1, 0.5, s.y))
 		_env.ambient_light_energy = lerpf(0.60, 0.80, smoothstep(0.0, 0.5, s.y))
 	if absf(s.y) < 0.999:
@@ -797,7 +810,7 @@ func _build_herd(chapter: Dictionary) -> void:
 	for i in want * 3:
 		var z := _rng.randf_range(-19.0, 4.6)
 		var x := _rng.randf_range(-0.62, 0.62) * (9.0 - z)
-		if _noise.get_noise_2d(x * 0.35, z * 0.35) < -0.12 or Vector2(x, z - 6.4).length() < 1.6:
+		if _noise.get_noise_2d(x * 0.35, z * 0.35) < -0.12 or Vector2(x, z - 2.6).length() < 1.6:
 			continue
 		var which := "Tuft_A" if i % 3 != 0 else "Tuft_B"
 		spots[which].append([_spot(x, z, rise.call(x, z), _rng.randf_range(0.65, 1.25)), 0.0])
@@ -806,74 +819,22 @@ func _build_herd(chapter: Dictionary) -> void:
 	for k in spots:
 		_strew(model("pioneers", k), blades, spots[k], k == "Tuft_A")
 	var rock := _mat("life_rock", {"detail_m": 0.5, "film": 0.35, "film_colour": Color(0.30, 0.31, 0.20), "film_other": Color(0.40, 0.28, 0.11), "snow": 0.55 if cold else 0.0})
-	for r in [[-4.6, -5.5, 0.8, "Rock_A"], [5.4, -8.5, 1.1, "Rock_C"], [2.7, -0.6, 0.30, "Rock_B"], [-2.6, 1.1, 0.26, "Rock_C"], [-8.0, -10.0, 1.2, "Rock_B"]]:
+	for r in [[-6.6, -5.5, 0.8, "Rock_A"], [8.8, -11.0, 1.1, "Rock_C"], [2.7, -0.6, 0.30, "Rock_B"], [-2.6, 1.1, 0.26, "Rock_C"], [-9.6, -11.0, 1.2, "Rock_B"]]:
 		_stand(model("pioneers", r[3]), rock, _spot(r[0], r[1], rise.call(r[0], r[1]) - 0.25 * r[2], r[2], 0.2))
-	var coat := _mat("life_body", {"breath": 0.8})
-	var herd := []
-	for h in [[0.9, -3.6, 9.5, 1.0, 0.0], [-2.3, -5.0, 9.0, 0.96, 1.7], [2.9, -6.0, 11.5, 1.04, 0.6], [-0.7, -7.6, 8.5, 0.94, 2.9], [-4.2, -8.2, 10.0, 1.0, 4.1], [0.1, -3.0, 9.8, 0.60, 0.9], [4.6, -8.8, 12.5, 0.97, 5.0]]:
-		herd.append(_grazer(coat, h))
+	var coat := _mat("life_coat", {"winter": 0.55 if cold else 0.0})
+	var herd: Array[LifeGrazer] = []
+	for h in [[0.9, -3.6, 6.4, 1.0, 0.0, true], [-2.9, -5.0, 7.5, 0.93, 1.7, false], [2.9, -6.0, 8.5, 0.96, 0.6, false], [-0.7, -7.6, 8.5, 0.94, 2.9, false], [-5.8, -8.2, 10.0, 1.02, 4.1, true], [-0.9, -2.35, 7.6, 0.62, 0.9, false], [4.6, -8.8, 12.5, 0.95, 5.0, false]]:
+		var g := LifeGrazer.new(figure("grazers"), coat, {"x": h[0], "z": h[1], "way": h[2], "size": h[3], "phase": h[4], "horned": h[5], "young": h[3] < 0.8})
+		_root.add_child(g.it)
+		herd.append(g)
 	_drift(4, 40, {"room": Vector3(12, 2.0, 12), "middle": Vector3(0, 0.3, -5), "large": 0.006, "colour": Color(1.0, 0.94, 0.80) if not cold else Color(0.95, 0.97, 1.0)})
 	var held := "Here the winters stay mild enough" if cold else ("Here the rain still comes" if dry else "Here the seasons stay within reach")
 	_says = [[1.0, 1e9, held + ", and what can walk has come"]]
-	var at := [[0.0, Vector3(-1.2, 3.8, 9.5)], [3.6, Vector3(-0.2, 1.75, 6.4)], [24.0, Vector3(0.5, 1.55, 5.9)], [54.0, Vector3(-0.4, 1.65, 6.2)]]
+	var at := [[0.0, Vector3(-1.2, 3.8, 9.5)], [3.6, Vector3(-0.2, 1.62, 3.0)], [24.0, Vector3(0.5, 1.45, 2.3)], [54.0, Vector3(-0.4, 1.55, 2.8)]]
 	_step = func(s: float, d: float) -> void:
 		_cam.position = _seen_from(at, s if s < 54.0 else 24.0 + pingpong(s - 54.0, 30.0), 24.0)
 		for g in herd:
-			_walk(g, s if not UiMotion.reduced() else maxf(s, 16.0), d, rise)
-
-
-# One of them, hung together from its parts: [it, trunk, neck, legs, its plan, how far its head is down].
-func _grazer(coat: ShaderMaterial, plan: Array) -> Array:
-	var it := Node3D.new()
-	it.scale = Vector3.ONE * float(plan[3])
-	_root.add_child(it)
-	var trunk := Node3D.new()
-	it.add_child(trunk)
-	var skin := _stand(model("grazers", "Trunk"), coat, Transform3D.IDENTITY, trunk)
-	skin.set_instance_shader_parameter("phase", plan[4])
-	var neck := _stand(model("grazers", "Neck"), coat, Transform3D(Basis.IDENTITY, Vector3(0, 0.98, -0.40)), trunk)
-	var legs := []
-	for l in [["Fore", -1, -0.33, 0.83, 0.25], ["Fore", 1, -0.33, 0.83, 0.75], ["Hind", -1, 0.42, 0.815, 0.0], ["Hind", 1, 0.42, 0.815, 0.5]]:
-		var upper := _stand(model("grazers", l[0] + "_Upper"), coat, Transform3D(Basis.IDENTITY, Vector3(l[1] * 0.105, l[3], l[2])), it)
-		var lower := _stand(model("grazers", l[0] + "_Lower"), coat, Transform3D(Basis.IDENTITY, Vector3(0, -0.40, 0.012 if l[0] == "Fore" else 0.075)), upper)
-		legs.append([upper, lower, l[4], l[0] == "Hind"])
-	return [it, trunk, neck, legs, plan, 0.0]
-
-
-# It walks in from the side, slows and stands, and puts its head down to the grass, up again now and then.
-func _walk(g: Array, s: float, delta: float, rise: Callable) -> void:
-	var plan: Array = g[4]
-	var stop: float = plan[0]
-	var way: float = plan[2]
-	const SPEED := 0.95
-	var ease_in := way / SPEED * 1.25
-	var u := clampf(s / ease_in, 0.0, 1.0)
-	var left := way * pow(1.0 - u, 1.6)          # still to go
-	var pace := clampf(1.6 * pow(1.0 - u, 0.6), 0.0, 1.0) if u < 1.0 else 0.0
-	var x := stop + left
-	var z: float = plan[1] + 0.35 * sin(x * 0.5 + plan[4])
-	var turned: float = sin(plan[4] * 3.1) * 0.55 * (1.0 - pace)
-	var it: Node3D = g[0]
-	var size: float = plan[3]
-	var y: float = rise.call(x, z)
-	it.position = Vector3(x, y - 0.012, z)
-	it.rotation = Vector3(atan2(rise.call(x - 0.4, z) - rise.call(x + 0.4, z), 0.8) * 0.8, PI * 0.5 + turned, 0.0)
-	it.scale = Vector3.ONE * size
-	var step := left / (0.78 * size) * TAU
-	for l in g[3]:
-		var p := -step + float(l[2]) * TAU
-		var reach: float = 0.40 * pace
-		(l[0] as Node3D).rotation.x = reach * sin(p)
-		(l[1] as Node3D).rotation.x = -(0.95 * pace * maxf(cos(p), 0.0)) * (1.0 if not l[3] else -0.55) - (0.0 if not l[3] else 0.02)
-	(g[1] as Node3D).position.y = 0.014 * pace * sin(step * 2.0)
-	(g[1] as Node3D).rotation.z = 0.010 * pace * sin(step)
-	# Heads go down by turns; one or two always watch.
-	var turn := sin(s * 0.21 + float(plan[4]) * 2.3)
-	var down := (1.0 - smoothstep(0.0, 0.25, pace)) * smoothstep(-0.25, 0.15, turn)
-	g[5] = move_toward(float(g[5]), down, delta * 0.55)
-	var bow := smoothstep(0.0, 1.0, float(g[5]))
-	(g[2] as Node3D).rotation.x = -lerpf(0.0, 1.92, bow) + 0.05 * pace * sin(step * 2.0 + 0.6) + 0.04 * bow * sin(s * 5.0 + plan[4])
-	(g[2] as Node3D).rotation.y = (1.0 - bow) * 0.35 * sin(s * 0.33 + float(plan[4]) * 5.0) * (1.0 - pace)
+			g.move(s if not UiMotion.reduced() else maxf(s, 18.0), d, rise)      # (all have come to stand by then)
 
 
 # --- The first tool users -------------------------------------------------------------------------------------------
@@ -903,54 +864,39 @@ func _build_camp(chapter: Dictionary) -> void:
 	var rock := _mat("life_rock", {"detail_m": 0.35, "film": 0.32, "film_colour": Color(0.30, 0.31, 0.20), "film_other": Color(0.40, 0.28, 0.11)})
 	for r in [[-2.25, -0.95, 0.62, "Rock_A"], [2.6, -1.3, 0.85, "Rock_C"], [-1.30, 0.75, 0.13, "Rock_B"], [-3.4, -2.3, 0.9, "Rock_B"], [0.35, 0.62, 0.075, "Rock_A"], [-0.2, 0.95, 0.06, "Rock_C"], [1.75, 0.8, 0.22, "Rock_B"]]:
 		_stand(model("pioneers", r[3]), rock, _spot(r[0], r[1], rise.call(r[0], r[1]) - 0.25 * r[2], r[2], 0.2))
-	var skin := _mat("life_body", {"breath": 0.62})
-	var tall := _mat("life_body", {"breath": 1.10})
-	var stone := _mat("life_body")
-	var maker := _sitter(skin, stone, Vector3(-0.72, rise.call(-0.72, 0.0), 0.0), -0.62 + PI, 1.0)
-	var young := _sitter(skin, stone, Vector3(-1.62, rise.call(-1.62, -0.35), -0.35), 0.95 + PI, 0.66)
-	(young[3] as Node3D).visible = false
-	(young[4] as Node3D).visible = false
-	# One stands at the edge of the rise and looks out over the land they will name.
-	var by := Vector3(1.05, rise.call(1.05, -1.75), -1.75)
-	var watcher := Node3D.new()
-	watcher.position = by
-	watcher.rotation.y = 0.32
-	_root.add_child(watcher)
-	_stand(model("people_first", "Watcher"), tall, Transform3D.IDENTITY, watcher)
-	var gaze := _stand(model("people_first", "Head_A"), skin, Transform3D(Basis.IDENTITY, Vector3(0, 1.372, -0.012)), watcher)
-	_stand(model("people_first", "Stick"), stone, Transform3D(Basis(Vector3.RIGHT, 0.06), Vector3(0.305, -0.02, -0.38)), watcher)
+	var skin := _mat("life_skin")
+	var stone := _mat("life_rock", {"detail_m": 0.35, "film": 0.10})
+	# One breaks stone, a young one learns it, and one stands at the edge of the rise and looks out over
+	# the land they will name.
+	var maker: LifePeople
+	var people: Array[LifePeople] = []
+	for w in [["maker", -0.66, 0.0, -0.42 + PI], ["learner", -1.66, 0.02, 1.08 + PI], ["watcher", 1.05, -1.75, 1.45]]:
+		var one := LifePeople.new(w[0], figure(w[0]), skin, stone, Vector3(w[1], rise.call(w[1], w[2]), w[2]), w[3])
+		_root.add_child(one.it)
+		people.append(one)
+	maker = people[0]
 	var chips := []
 	for i in 7:
-		var c := _stand(model("people_first", "Flake"), stone, Transform3D(Basis.IDENTITY, Vector3(0, -9, 0)))
+		var c := _stand(model("maker", "Flake"), stone, Transform3D(Basis.IDENTITY, Vector3(0, -9, 0)))
 		chips.append([c, Vector3.ZERO, Vector3.ZERO, -1.0])
 	_drift(4, 40, {"room": Vector3(6, 0.7, 4), "middle": Vector3(0, 0.15, -1.0), "large": 0.0028, "colour": Color(1.0, 0.86, 0.62)})
 	_says = [[1.0, 1e9, "They break stone to make an edge, and teach it"]]
-	var at := [[0.0, Vector3(1.0, 3.0, 5.6)], [3.6, Vector3(0.25, 1.42, 3.10)], [14.0, Vector3(-0.10, 1.32, 2.75)], [40.0, Vector3(0.35, 1.40, 3.0)]]
+	var at := [[0.0, Vector3(1.0, 3.0, 5.6)], [3.6, Vector3(-0.30, 1.22, 3.05)], [14.0, Vector3(-0.48, 1.10, 2.75)], [40.0, Vector3(-0.22, 1.18, 3.0)]]
 	_step = func(s: float, d: float) -> void:
-		_cam.position = _seen_from(at, s if s < 40.0 else 14.0 + pingpong(s - 40.0, 26.0), 14.0)
-		# Three blows and a look at the edge; the young one's eyes follow the hands.
-		var beat := fmod(s, 5.2)
-		var blow := -1.0
-		for b in [0.9, 1.75, 2.6]:
-			if beat >= b - 0.55 and beat < b + 0.30:
-				blow = beat - b
-		var lift := 0.0
-		if blow > -0.55 and blow <= 0.0:
-			lift = sin(clampf((blow + 0.55) / 0.40, 0.0, 1.0) * PI * 0.5) if blow < -0.12 else pow(-blow / 0.12, 0.7)
-		var fore: Node3D = maker[3]
-		var rest_dir := Vector3(-0.245, 0.02, -0.20)
-		var up_dir := Vector3(-0.10, 0.235, -0.105)
-		var elbow := fore.position
-		fore.transform = Transform3D(Basis.looking_at(rest_dir.lerp(up_dir, lift).normalized(), Vector3.UP), elbow)
-		var count := int(s / 5.2) * 3 + (3 if beat >= 2.6 else (2 if beat >= 1.75 else (1 if beat >= 0.9 else 0)))
+		# The more the view tips down, the higher and further back it stands, so no head is cut off.
+		var tip := maxf(-_cam.rotation.x - 0.08, 0.0)
+		_cam.position = _seen_from(at, s if s < 40.0 else 14.0 + pingpong(s - 40.0, 26.0), 14.0) + Vector3(0.0, 2.3, 1.6) * tip
+		for one in people:
+			one.move(s)
+		var count := int(LifePeople.lifted(s).y)
 		if count != _struck:
 			if _struck >= 0 and count == _struck + 1:
 				cue = "knap"
-				var from: Vector3 = (maker[0] as Node3D).transform * Vector3(0.03, 0.46, -0.55)
+				var from: Vector3 = maker.it.transform * LifePeople.STRUCK
 				for k in 2:
 					var c: Array = chips[(count * 2 + k) % chips.size()]
 					c[1] = from
-					c[2] = Vector3(_rng.randf_range(-0.5, 0.5), _rng.randf_range(0.5, 1.1), _rng.randf_range(0.1, 0.8))
+					c[2] = Vector3(_rng.randf_range(-0.5, 0.5), _rng.randf_range(0.7, 1.2), _rng.randf_range(0.7, 1.3))
 					c[3] = 0.0
 			_struck = count
 		for c in chips:
@@ -967,27 +913,3 @@ func _build_camp(chapter: Dictionary) -> void:
 				c[3] = -1.0
 			else:
 				(c[0] as Node3D).transform = Transform3D(Basis(Vector3(0.6, 0.3, 0.7).normalized(), c[3] * 19.0), p)
-		var look := smoothstep(3.0, 3.5, beat) * (1.0 - smoothstep(4.6, 5.1, beat))
-		(maker[1] as Node3D).rotation = Vector3(-0.72 + 0.10 * look, 0.10 * look, 0.16 * look)
-		(maker[2] as Node3D).rotation = Vector3(0.30 * look, 0.5 * look, 0.0)
-		(young[1] as Node3D).rotation = Vector3(-0.28 - 0.08 * sin(s * 0.7), -0.42 + 0.05 * sin(s * 0.9), 0.05)
-		gaze.rotation = Vector3(0.02, 0.30 * sin(s * 0.16 + 0.6), 0.0)
-
-
-# Someone sitting on their heels: [body, head, the held stone, the striking forearm, its stone].
-func _sitter(skin: ShaderMaterial, stone: ShaderMaterial, at: Vector3, turn: float, size: float) -> Array:
-	var body := Node3D.new()
-	body.transform = Transform3D(Basis(Vector3.UP, turn).scaled(Vector3.ONE * size), at)
-	_root.add_child(body)
-	_stand(model("people_first", "Knapper"), skin, Transform3D.IDENTITY, body)
-	var top := _stand(model("people_first", "Head_A"), skin, Transform3D(Basis.IDENTITY.scaled(Vector3.ONE * (1.0 if size > 0.9 else 1.18)), Vector3(0, 0.858, -0.232)), body)
-	var core := _stand(model("people_first", "Core"), stone, Transform3D(Basis.IDENTITY, Vector3(0.012, 0.475, -0.545)), body)
-	var fore := Node3D.new()
-	fore.position = Vector3(0.285, 0.530, -0.270)
-	body.add_child(fore)
-	_stand(model("people_first", "Forearm"), skin, Transform3D.IDENTITY, fore)
-	var hammer := _stand(model("people_first", "Hammer"), stone, Transform3D(Basis.IDENTITY, Vector3(0, -0.012, -0.335)), fore)
-	if size < 0.9:
-		var rest := _stand(model("people_first", "Forearm"), skin, Transform3D(Basis.looking_at(Vector3(-0.10, -0.045, -0.24).normalized(), Vector3.UP), fore.position), body)
-		rest.name = "Rest"
-	return [body, top, core, fore, hammer]

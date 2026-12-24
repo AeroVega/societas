@@ -8,7 +8,8 @@
 # sky each point sees multiplied in, and in its alpha what the family's shader needs:
 #   rocks and mounds (life_rock.gdshader): how much living film lies there,
 #   plants (life_plant.gdshader): how far a point sways and how late it grows,
-#   animals and people (life_body.gdshader): 0 skin, 0.5 hair or hide, 1 horn, stone or shell.
+#   animals and people (life_body, life_coat and life_skin.gdshader): 0 skin, 0.5 hair or hide,
+#   1 horn, stone, shell or eye. Grazers and people have bones: early_animals.py, early_people.py.
 import math
 import os
 import random
@@ -266,6 +267,22 @@ class Leaves:
             sky = 0.35 + 0.65 * open_sky(ob, sky_reach, 24)
         paint(ob, np.array(self.c), np.array(self.a), sky)
         return ob
+
+
+def only(*obs):
+    """These chosen, the last of them active."""
+    bpy.ops.object.select_all(action='DESELECT')
+    for ob in obs:
+        ob.select_set(True)
+    bpy.context.view_layer.objects.active = obs[-1]
+
+
+def join(obs, name):
+    keep = next((ob for ob in obs if ob.name == name), obs[0])
+    only(*[ob for ob in obs if ob != keep], keep)
+    bpy.ops.object.join()
+    keep.name = keep.data.name = name
+    return keep
 
 
 def rng_of(name):
@@ -585,199 +602,38 @@ def crawlers():
 
 
 def grazers():
-    """A light-boned grazer of open country, in the parts the stage walks: trunk, neck with the head,
-    and the two lengths of each leg, each hung from its joint."""
-    back, belly, dark, horn = (0.235, 0.125, 0.052), (0.560, 0.450, 0.310), (0.060, 0.034, 0.020), (0.055, 0.045, 0.036)
-
-    def coat(p, n, low, high):
-        t = step(low, high, p[:, 2] + 0.05 * fbm(p * 6.0, 4, 3))
-        rgb = mix(belly, back, t)
-        fur = 0.88 + 0.12 * fbm(p * np.array([46.0, 20.0, 46.0]), 12, 2)
-        return rgb * fur[:, None], np.full(len(p), 0.5)
-    s = Sculpt()
-    s.limb([(0, -0.44, 0.88, 0.145), (0, -0.24, 0.875, 0.170), (0, 0.02, 0.85, 0.185), (0, 0.28, 0.865, 0.185), (0, 0.42, 0.90, 0.130)])
-    s.ball((0, -0.42, 0.86), 0.165, (0.98, 1.0, 1.10)).ball((0, 0.30, 0.90), 0.170, (0.92, 1.1, 1.20))
-    s.ball((0, -0.02, 0.76), 0.165, (1.0, 1.9, 0.95))
-    s.limb([(0, -0.585, 0.95, 0.030), (0, -0.64, 0.86, 0.022), (0, -0.655, 0.74, 0.030)])
-    ob = s.skin("Trunk", 0.018, 5, 5200)
-    finish(ob, lambda p, n: coat(p, n, 0.70, 0.86), 0.5)
-    # The neck and the head, from the shoulders (0, 0.40, 0.98).
-    s = Sculpt()
-    s.limb([(0, -0.06, -0.06, 0.125), (0, 0.10, 0.12, 0.090), (0, 0.20, 0.30, 0.068), (0, 0.255, 0.42, 0.062)])
-    s.limb([(0, 0.255, 0.45, 0.066), (0, 0.36, 0.42, 0.054), (0, 0.475, 0.355, 0.036), (0, 0.51, 0.335, 0.033)])
-    for sx in (-1, 1):
-        s.limb([(sx * 0.055, 0.215, 0.49, 0.020), (sx * 0.12, 0.185, 0.54, 0.022), (sx * 0.165, 0.165, 0.575, 0.009)])
-        s.limb([(sx * 0.030, 0.25, 0.50, 0.017), (sx * 0.055, 0.215, 0.60, 0.014), (sx * 0.075, 0.165, 0.69, 0.010), (sx * 0.070, 0.135, 0.76, 0.004)])
-    ob = s.skin("Neck", 0.0105, 3, 5200)
-
-    def face(p, n):
-        rgb, kind = coat(p, n, -0.02 + 0.0, 0.10)
-        throat = step(0.0, 0.05, (p[:, 2] - 0.9 * p[:, 1]) - 0.02)
-        rgb = mix(rgb * 1.25, rgb, throat)
-        nose = step(0.47, 0.50, p[:, 1])
-        horns = step(0.525, 0.55, p[:, 2]) * (np.abs(p[:, 0]) < 0.10) * (p[:, 1] < 0.26)
-        eye = np.exp(-((np.abs(p[:, 0]) - 0.052) ** 2 + (p[:, 1] - 0.325) ** 2 + (p[:, 2] - 0.455) ** 2) / 0.012 ** 2)
-        rgb = mix(mix(rgb, dark, np.clip(nose + eye * 1.5, 0, 1)), horn, horns)
-        return rgb, np.where(horns + eye > 0.5, 1.0, kind)
-    finish(ob, face, 0.3)
-    for name, pts in (("Fore_Upper", [(0, 0, 0.05, 0.078), (0, 0.012, -0.12, 0.062), (0, -0.012, -0.36, 0.034), (0, -0.012, -0.40, 0.034)]),
-                      ("Fore_Lower", [(0, 0, 0, 0.034), (0, 0.004, -0.18, 0.021), (0, 0.0, -0.33, 0.021), (0, 0.022, -0.385, 0.026), (0, 0.040, -0.425, 0.028)]),
-                      ("Hind_Upper", [(0, 0, 0.06, 0.105), (0, 0.045, -0.12, 0.088), (0, 0.050, -0.26, 0.052), (0, -0.075, -0.40, 0.032)]),
-                      ("Hind_Lower", [(0, 0, 0, 0.032), (0, 0.014, -0.16, 0.022), (0, 0.030, -0.32, 0.022), (0, 0.048, -0.375, 0.026), (0, 0.066, -0.415, 0.028)])):
-        ob = Sculpt().limb(pts).skin(name, 0.011, 3, 1500)
-        lower = name.endswith("Lower")
-
-        def leg(p, n, lower=lower):
-            rgb, kind = coat(p, n, -0.42, 0.10)
-            if lower:
-                rgb = mix(np.broadcast_to(belly, (len(p), 3)) * 0.8, back, 0.35)
-                hoof = step(-0.375, -0.392, p[:, 2])
-                rgb = mix(rgb, dark, hoof)
-                kind = np.where(hoof > 0.5, 1.0, kind)
-            return rgb, kind
-        finish(ob, leg, 0.2)
+    import early_animals
+    early_animals.grazers()
 
 
 # --- The first people ---------------------------------------------------------------------------------------
+# One who breaks stone, one who learns it and one who keeps watch: each a family of its own.
 
-SKIN, HAIR, HIDE = (0.105, 0.047, 0.024), (0.012, 0.009, 0.008), (0.215, 0.118, 0.056)
-
-
-def skin_of(p, n, wrap=None, seed=3):
-    rgb = mix(SKIN, (0.155, 0.074, 0.038), step(-0.2, 0.7, fbm(p * 7.0, seed, 3)))
-    kind = np.zeros(len(p))
-    if wrap is not None:
-        w = wrap(p)
-        rgb = mix(rgb, np.array(HIDE) * (0.80 + 0.35 * fbm(p * 24.0, seed + 5, 3))[:, None], w)
-        kind = np.where(w > 0.5, 0.5, kind)
-    return rgb, kind
-
-
-def head(name):
-    """A head from the top of the neck: long low skull, heavy brow, broad nose, hair in tight locks."""
-    s = Sculpt()
-    s.limb([(0, -0.012, -0.030, 0.044), (0, -0.004, 0.030, 0.046)])
-    s.ball((0, -0.005, 0.105), 0.088, (0.90, 1.10, 0.96)).ball((0, 0.036, 0.056), 0.064, (0.90, 0.90, 1.12))
-    s.ball((0, 0.052, 0.004), 0.040, (1.0, 0.85, 0.70)).ball((0, 0.070, 0.034), 0.034, (1.05, 0.80, 0.80))
-    s.limb([(-0.040, 0.066, 0.102, 0.018), (0, 0.078, 0.104, 0.017), (0.040, 0.066, 0.102, 0.018)])
-    s.limb([(0, 0.082, 0.090, 0.010), (0, 0.099, 0.062, 0.0135)]).ball((0.012, 0.091, 0.058), 0.0105).ball((-0.012, 0.091, 0.058), 0.0105)
-    for sx in (-1, 1):
-        s.ball((sx * 0.080, -0.005, 0.075), 0.021, (0.45, 0.9, 1.35))
-        s.ball((sx * 0.040, 0.052, 0.060), 0.027, (1.0, 0.9, 1.1))
-    ob = s.skin(name, 0.0055, 5)
-    p, n = points(ob)
-    scalp = step(0.0, 0.03, (p[:, 2] - 0.125) + 0.95 * np.maximum(0.030 - p[:, 1], -0.05) - 0.03 * (np.abs(p[:, 0]) > 0.0))
-    scalp *= step(-0.005, 0.03, p[:, 2])
-    locks = np.abs(noise(p * 95.0, 5)) + 0.6 * np.abs(noise(p * 190.0, 6))
-    put(ob, p + n * (scalp * (0.012 + 0.012 * locks))[:, None])
-    apply_fewer(ob, 7500)
-    p, n = points(ob)
-    scalp = step(0.0, 0.03, (p[:, 2] - 0.128) + 0.95 * np.maximum(0.030 - p[:, 1], -0.05)) * step(-0.005, 0.03, p[:, 2])
-    eye = np.exp(-(((np.abs(p[:, 0]) - 0.032) / 0.013) ** 2 + ((p[:, 1] - 0.086) / 0.02) ** 2 + ((p[:, 2] - 0.083) / 0.0065) ** 2))
-    lip = np.exp(-((p[:, 0] / 0.026) ** 2 + ((p[:, 1] - 0.105) / 0.03) ** 2 + ((p[:, 2] - 0.026) / 0.006) ** 2))
-    rgb, kind = skin_of(p, n)
-    rgb = mix(mix(mix(rgb, (0.10, 0.030, 0.022), 0.6 * lip), (0.010, 0.007, 0.006), np.clip(eye * 1.6, 0, 1)), HAIR, scalp)
-    paint(ob, rgb, np.where(scalp > 0.5, 0.5, kind), 0.30 + 0.70 * open_sky(ob, 0.15, 32))
-    return ob
-
-
-def person(name, limbs, torso, wrap, voxel=0.0125, tris=9500):
-    s = Sculpt()
-    for t in torso:
-        s.ball(*t)
-    for l in limbs:
-        s.limb(l)
-    ob = s.skin(name, voxel, 3, None)
-    p, n = points(ob)
-    w = wrap(p)
-    put(ob, p + n * (w * (0.014 + 0.006 * fbm(p * 14.0, 8, 3)))[:, None])
-    apply_fewer(ob, tris)
-    p, n = points(ob)
-    rgb, kind = skin_of(p, n, wrap)
-    paint(ob, rgb, kind, 0.26 + 0.74 * open_sky(ob, 0.35, 32, True))
-    return ob
-
-
-def hand(at, along, across, r=0.030):
-    """A closed hand: the palm and four knuckles, as one limb set."""
-    at, along, across = Vector(at), Vector(along).normalized(), Vector(across).normalized()
-    out = [[(*at, r), (*(at + along * r * 1.5), r * 0.92)]]
-    for k in range(4):
-        q = at + along * r * 2.0 + across * r * (k - 1.5) * 0.52
-        out.append([(*q, r * 0.40), (*(q + along * r * 0.7), r * 0.34)])
-    return out
-
-
-def people():
-    head("Head_A")
-    # The knapper sits on their heels over the work, facing +Y: all but the head and the striking arm.
-    limbs = []
-    for sx in (-1, 1):
-        limbs.append([(sx * 0.095, 0.00, 0.255, 0.088), (sx * 0.150, 0.20, 0.36, 0.076), (sx * 0.185, 0.385, 0.455, 0.054)])
-        limbs.append([(sx * 0.185, 0.385, 0.455, 0.054), (sx * 0.178, 0.27, 0.25, 0.055), (sx * 0.165, 0.185, 0.075, 0.034)])
-        limbs.append([(sx * 0.165, 0.165, 0.045, 0.036), (sx * 0.178, 0.29, 0.034, 0.033), (sx * 0.186, 0.375, 0.022, 0.026)])
-    limbs.append([(0, 0.135, 0.70, 0.066), (0, 0.180, 0.79, 0.050), (0, 0.205, 0.840, 0.046)])                      # the neck
-    for sx in (-1, 1):   # and how it runs out into the shoulders
-        limbs.append([(sx * 0.030, 0.165, 0.775, 0.040), (sx * 0.095, 0.140, 0.755, 0.043), (sx * 0.150, 0.130, 0.738, 0.050)])
-    limbs.append([(-0.165, 0.135, 0.735, 0.056), (-0.245, 0.255, 0.575, 0.043), (-0.262, 0.300, 0.515, 0.039)])     # the arm that holds the core
-    limbs.append([(-0.262, 0.300, 0.515, 0.039), (-0.17, 0.42, 0.485, 0.033), (-0.075, 0.500, 0.470, 0.026)])
-    limbs += hand((-0.060, 0.512, 0.468), (0.9, 0.3, 0.05), (0.0, 0.3, 1.0))
-    limbs.append([(0.165, 0.135, 0.735, 0.056), (0.262, 0.235, 0.590, 0.043), (0.285, 0.270, 0.530, 0.039)])        # the striking arm, to the elbow
-    torso = [((0, 0.0, 0.265), 0.130, (1.12, 1.0, 0.95)), ((0, 0.035, 0.40), 0.122, (1.08, 0.85, 1.0)),
-             ((0, 0.072, 0.54), 0.134, (1.10, 0.76, 1.12)), ((0, 0.110, 0.665), 0.135, (1.24, 0.72, 0.88))]
-    person("Knapper", limbs, torso, lambda p: step(0.36, 0.33, p[:, 2] - 0.10 * p[:, 1] + 0.02 * np.sin(p[:, 0] * 40)) * step(0.125, 0.150, p[:, 2]) * step(0.30, 0.25, p[:, 1]))
-    # The forearm and the hammer stone, hung from the elbow, along +Y.
-    s = Sculpt().limb([(0, 0, 0, 0.039), (0, 0.10, 0.004, 0.037), (0, 0.225, 0, 0.026)])
-    for l in hand((0, 0.245, 0), (0, 1, 0), (1, 0, 0)):
-        s.limb(l)
-    ob = s.skin("Forearm", 0.0085, 3, 3000)
-    finish(ob, lambda p, n: skin_of(p, n), 0.15)
-    for nm, st, seed_flat in (("Hammer", (0.042, 0.036, 0.033), 0.0), ("Core", (0.066, 0.052, 0.036), 0.0), ("Flake", (0.026, 0.017, 0.004), 0.0)):
-        ob = rock(nm, st, 900)
-        p, _ = points(ob)
-        put(ob, p - p.mean(axis=0))
-        p, n = points(ob)
-        paint(ob, mix((0.115, 0.100, 0.090), (0.235, 0.205, 0.170), step(-0.3, 0.5, fbm(p * 60.0, 5, 3))), 1.0)
-    # One stands and looks out over the land, a long stick in hand.
-    limbs = []
-    for sx, fwd in ((-1, 0.045), (1, -0.055)):
-        limbs.append([(sx * 0.088, 0.0, 0.76, 0.090), (sx * 0.094, fwd * 0.6 + 0.012, 0.56, 0.072), (sx * 0.092, fwd + 0.016, 0.42, 0.053)])
-        limbs.append([(sx * 0.092, fwd + 0.016, 0.42, 0.053), (sx * 0.093, fwd - 0.018, 0.29, 0.053), (sx * 0.090, fwd - 0.010, 0.07, 0.033)])
-        limbs.append([(sx * 0.090, fwd - 0.022, 0.038, 0.034), (sx * 0.100, fwd + 0.09, 0.030, 0.032), (sx * 0.108, fwd + 0.165, 0.020, 0.025)])
-    limbs.append([(0, -0.008, 1.22, 0.068), (0, -0.002, 1.31, 0.050), (0, 0.006, 1.355, 0.046)])
-    for sx in (-1, 1):
-        limbs.append([(sx * 0.028, -0.010, 1.300, 0.040), (sx * 0.095, -0.012, 1.272, 0.043), (sx * 0.155, -0.008, 1.245, 0.050)])
-        limbs.append([(sx * 0.075, -0.052, 1.20, 0.050), (sx * 0.062, -0.050, 1.10, 0.046), (sx * 0.040, -0.042, 0.98, 0.044)])   # the back either side of the spine
-    limbs.append([(-0.172, -0.005, 1.235, 0.057), (-0.215, -0.015, 1.06, 0.044), (-0.225, -0.012, 0.965, 0.038)])
-    limbs.append([(-0.225, -0.012, 0.965, 0.038), (-0.220, 0.045, 0.84, 0.033), (-0.205, 0.095, 0.735, 0.025)])
-    limbs += hand((-0.203, 0.102, 0.715), (0.05, 0.25, -1), (0, 1, 0.2), 0.028)
-    limbs.append([(0.172, -0.005, 1.235, 0.057), (0.250, 0.055, 1.085, 0.044), (0.272, 0.080, 1.030, 0.038)])
-    limbs.append([(0.272, 0.080, 1.030, 0.038), (0.285, 0.190, 1.095, 0.033), (0.292, 0.275, 1.150, 0.026)])
-    limbs += hand((0.293, 0.295, 1.160), (0, 1, 0.3), (0, -0.3, 1), 0.029)
-    torso = [((0, 0.0, 0.80), 0.128, (1.18, 0.92, 0.95)), ((0, 0.0, 0.93), 0.112, (1.10, 0.82, 1.0)),
-             ((0, 0.004, 1.06), 0.130, (1.12, 0.80, 1.05)), ((0, 0.0, 1.175), 0.133, (1.32, 0.78, 0.82))]
-    person("Watcher", limbs, torso, lambda p: step(0.895, 0.875, p[:, 2] + 0.25 * p[:, 0]) * step(0.545, 0.575, p[:, 2] + 0.025 * np.sin(p[:, 0] * 55 + p[:, 1] * 38)) * (np.abs(p[:, 0]) < 0.20))
-    L = Leaves()
-    L.stalk([(0, 0, 0), (0.012, 0.004, 0.45), (-0.008, 0.0, 0.95), (0.010, 0.006, 1.45), (0.0, 0.0, 1.72)], [0.012, 0.0135, 0.0125, 0.0115, 0.005],
-            lambda t: Vector((0.215, 0.135, 0.070)) * (0.75 + 0.5 * ((t * 7) % 1.0) * 0.4), lambda t: 1.0, 7)
-    L.make("Stick")
+def someone(who):
+    def made():
+        import early_people
+        early_people.one(who)
+    return made
 
 
 # --- Out ------------------------------------------------------------------------------------------------------
 
-FAMILIES = {"microbes": microbes, "pioneers": pioneers, "crawlers": crawlers, "grazers": grazers, "people_first": people}
+FAMILIES = {"microbes": microbes, "pioneers": pioneers, "crawlers": crawlers, "grazers": grazers,
+            "maker": someone("maker"), "learner": someone("learner"), "watcher": someone("watcher")}
+RIGGED = ("grazers", "maker", "learner", "watcher")
 
 
 def build(name):
     bpy.ops.wm.read_homefile(use_empty=True)
     FAMILIES[name]()
     obs = list(bpy.context.scene.collection.all_objects)
-    counts = {ob.name: sum(len(f.vertices) - 2 for f in ob.data.polygons) for ob in obs}
+    counts = {ob.name: sum(len(f.vertices) - 2 for f in ob.data.polygons) for ob in obs if ob.type == 'MESH'}
     bpy.ops.export_scene.gltf(filepath=os.path.join(OUT, name + ".glb"), export_format='GLB', export_yup=True, export_materials='NONE',
                               export_vertex_color='NAME', export_vertex_color_name="Col", export_all_vertex_colors=False,
-                              export_normals=True, export_texcoords=False, export_animations=False, export_extras=False)
+                              export_normals=True, export_texcoords=name in RIGGED, export_skins=name in RIGGED,
+                              export_def_bones=False, export_animations=False, export_extras=False)
     at = 0.0
-    for ob in obs:   # side by side in the .blend
+    for ob in obs if name not in RIGGED else []:   # side by side in the .blend
         w = max(ob.dimensions.x, 0.02)
         ob.location.x = at + w * 0.5
         at += w * 1.25
@@ -786,6 +642,9 @@ def build(name):
 
 
 if __name__ == "__main__":
+    sys.modules["early_life"] = sys.modules["__main__"]
+    sys.path.insert(0, HERE)
+    sys.dont_write_bytecode = True
     os.makedirs(OUT, exist_ok=True)
     names = sys.argv[sys.argv.index("--") + 1:] if "--" in sys.argv else list(FAMILIES)
     for nm in names or list(FAMILIES):

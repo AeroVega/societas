@@ -88,6 +88,7 @@ Skipped, sped up, watched, paused, saved or loaded: a journey nobody edits ends 
 | `life_passages.gd` | Where the camera goes at each kind of chapter, how fast the years pass on the way, and the light |
 | `life_flight.gd` | A flight as a smooth course over the drawn land, laid out before it is flown: speed, heading, lean, and clearance of the ground ahead |
 | `life_stage.gd` | The six close views (the shallows, the vents, the bloom, the shore, the herd, the camp), in a small world of their own that is laid over the planet's picture |
+| `life_grazer.gd`, `life_people.gd` | The grazers and the first people: skeletons posed every frame (`life_bones.gd`), with no animation files. A grazer's feet stay where they are set down |
 | `life_hud.gd` | The words, the thread of chapters, the two ways on, the band over the tools |
 
 *Fast camera, fast time; slow camera, intimate time.* Round the planet hundreds of millions of years go by, low over the land a few, and at the place itself none.
@@ -96,10 +97,14 @@ Skipped, sped up, watched, paused, saved or loaded: a journey nobody edits ends 
 
 **The first time on a machine** the graphics driver has nothing ready, and the first way down to the land used to stop for up to three seconds, several times. The title compiles the shaders of the ages with the rest (`Backstage.SHADERS`: a new shader belongs in that list). The pipelines are built on worker threads for whatever stands in the scene, seen or not, so a tile of the land stands there from the start (`RegionView._stand_in`) and a close view stands a second before it is first drawn. This only works for the multisampling level in the project's settings, which `GraphicsQuality.apply` therefore sets with the viewport's. To see what a new machine sees, give every shader a no-op it has never had and play `{"backstage": true}` before the journey with `{"times": ...}` round it: the fourth number in the `pipelines` column counts those that were not ready when they were drawn, and should stand still.
 
-**The models** (`game/assets/art/life/`: mounds and cells, first plants, crawlers, grazers, the first people) are made by `game/assets/art/src/early_life.py`.
+**The models** (`game/assets/art/life/`: mounds and cells, first plants, crawlers, grazers, and the maker, the learner and the watcher of the camp) are made by `game/assets/art/src/early_life.py`. The grazers (`early_animals.py`) are one solid shaped from their bones and muscles. The people (`early_people.py`) start from two of the [Human Base Meshes](https://www.blender.org/download/demo-files/) by Blender Studio (Dan Ulrich, CC0), kept in `people_base.blend`. Each is shaped, posed and painted there, and wears hides that Blender's cloth simulation let fall on the posed body. The maker's pose in the file is the moment stone meets stone.
+
+| | |
+| --- | --- |
+| ![The grazers of the hard age](sprints/age-of-life/herd-rebuilt.jpg) | ![The first tool users](sprints/age-of-life/camp-rebuilt.jpg) |
 
 ```powershell
-blender --background --factory-startup --python game/assets/art/src/early_life.py -- microbes pioneers crawlers grazers people_first
+blender --background --factory-startup --python game/assets/art/src/early_life.py -- microbes pioneers crawlers grazers maker learner watcher
 ```
 
 ## Sound

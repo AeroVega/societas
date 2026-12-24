@@ -17,6 +17,7 @@ Traps that have each cost someone a wasted round of work, for anyone changing or
 - Do not pipe a build into `head`: it kills the build and leaves the old DLL in place.
 - A running game or flow test locks `game/bin/*.dll` ("Access is denied"). Check the command line of a Godot process before stopping it: it may be another session's.
 - After adding or merging a script with a `class_name`, run Godot once with `--headless --path game --import`, or the class is not found. A new worktree needs this before any windowed run.
+- After rebuilding a model (`.glb`), import it the same way before you take a picture: a game or scene started from the command line goes on showing the old import, without a word.
 - Give Godot the `game` folder as `--path`. With the repository root it opens no project and hangs.
 - `export-playtest.ps1 -NoBuild` refuses when `tests_checked` was built after the DLL, since it counts object files as sources.
 
