@@ -3696,7 +3696,7 @@ Dictionary SimCore::build_state_impl(bool include_bulk) const {
                 eon["refuge"] = refuge;
             }
             eon["seeds"] = seeds;
-            // The hard world's film: what it dwells on, the closing dials and one of the player's choices.
+            // What the world asks of its first people, its dials and one of the player's choices (the naming page).
             Dictionary film;
             Array film_beats, film_dials;
             for (const auto &b : s.film.beats) {

@@ -417,6 +417,8 @@ private:
     void step_ages();
     void capture_base();
     void restore_base();
+    void replan_base();
+    EonPlan replan() const;
     void quiet_sky();
     void settle_climate(int steps);
     void keep_plan(EonPlan &plan, double commit_years);

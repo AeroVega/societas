@@ -6,6 +6,7 @@ Read these as the project's current sources of truth:
 - [Roadmap](../ROADMAP.md): long-term goals that remain to be explored or built.
 - [Technical design](technical-design.md): a short map of current code and durable technical boundaries.
 - [Architecture](architecture.md): repository structure and code conventions.
+- [The age of life](age-of-life.md): the journey from the first world to its first people, what the player may change at each age, and how the simulation and the game share the work.
 - [Development guide](development-guide.md): player-focused development, verification and documentation practices, plus a benchmark-tool follow-up.
 - [Graphics pipeline](graphics-pipeline.md): rendering constraints and asset workflow.
 - [Ground kind](ground-kind.md): the decoration-only ground field the terrain and scenery read.

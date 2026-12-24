@@ -55,6 +55,12 @@ constexpr double kGreenYears = 2.5e7;      // land is green this long after life
 constexpr double kMinAshoreGap = 1.5e8;    // years left before the tool users, at least, once life is ashore,
 constexpr double kMinRootsGap = 1.1e8;     // once the land is green,
 constexpr double kMinPressureGap = 5.0e7;  // and after a hardship
+// Once the player has shaped a chapter, what lay ahead still comes unless the land
+// now says otherwise. Many worlds hold two places that are almost equally good, and
+// a tie between them must not turn on a hill raised half a world away.
+constexpr double kKeepsPlace = 0.9;        // a place stays the one while it is worth this share of the best
+constexpr double kKeepsHardship = 1.25;    // a hardship foreseen goes, or a new one comes, only past its bounds by this factor
+constexpr double kKeepsYears = 1.5e7;      // the tool users come when they would have, but for more than this
 }  // namespace ages
 
 // The planet that later chapters are worked out from (saved while in the ages).
@@ -91,6 +97,7 @@ struct AgesState {
     // had back after a load too (empty while nothing has changed).
     std::vector<uint8_t> checkpoint;
     std::string refusal;           // why the last request to go on did nothing ("" when it did; not saved)
+    PlacesKept drift;              // EonPlan::kept of the untouched chapter (while it is planned again; not saved)
     void save(ByteWriter &w) const;
     bool load(ByteReader &r, size_t cells, size_t coarse_cells);
 };

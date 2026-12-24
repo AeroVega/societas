@@ -26,7 +26,7 @@
 #   {"map": true}                             prints the land as text (4 by 5 degrees a letter), to aim the steps by
 #   {"probe": [x, y]}                         what lies under a point of the view (0 to 1 across and down)
 #   {"commit": true}                          straight through the ages of life to the first people, named
-#   {"life": "begin" | "rest" | "go" | "skip" | "shape" | "restore" | "replay" | "faster" | "straight" | "seek" | "people" | "text"}
+#   {"life": "begin" | "rest" | "go" | "skip" | "shape" | "restore" | "replay" | "faster" | "straight" | "seek" | "people" | "ahead" | "text"}
 #                                              the journey through the ages (_life below; "chapter", "mode", "limit"; "people" with "shots": the pages of the naming)
 extends RefCounted
 
@@ -68,7 +68,9 @@ func _frames(n: int) -> void:
 
 
 func _until(ready: Callable, seconds: float) -> bool:
-	var end := Time.get_ticks_msec() + int(seconds * 1000.0)
+	# A film with sound (--write-movie) is written slower than it plays.
+	var slower := 12.0 if OS.has_feature("movie") else 1.0
+	var end := Time.get_ticks_msec() + int(seconds * slower * 1000.0)
 	while not ready.call():
 		if Time.get_ticks_msec() > end:
 			return false
@@ -136,8 +138,17 @@ func _life(s: Dictionary) -> bool:
 		"people":
 			return await _name_them(int(s.get("mode", NameDialog.SANDBOX)), float(s.get("limit", 90.0)), bool(s.get("shots", false)))
 		"text":
-			print("tour: %s | %s | %s | %s" % [j.hud._title.text, j.hud._cause.text, j.hud._band_says.text,
-				" ".join(j.chapters.map(func(c): return "%d.%d" % [c["kind"], c["detail"]]))])
+			print("tour: %s | %s | %s" % [j.hud._title.text, j.hud._cause.text, j.hud._band_says.text])
+			for i in j.chapters.size():
+				var c: Dictionary = j.planned(i)
+				var at: Vector3 = c["place"]
+				print("tour:   %d.%d  %.0f My  [%.1f, %.1f]  %s, %s" % [c["kind"], c["detail"], float(c["years"]) / 1e6,
+					rad_to_deg(asin(at.y)), rad_to_deg(atan2(-at.z, at.x)), c["title"], c["where"]])
+		"ahead":
+			# Until what the changes would do is worked out.
+			return await _until(func():
+				var way: Dictionary = main.state.get("journey", {}).get("outlook", {})
+				return int(main.state["journey"]["edits"]) > 0 and way.get("ready", false) and not main.state["journey"].get("outlook_behind", true), 120.0)
 	return true
 
 

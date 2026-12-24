@@ -154,12 +154,10 @@ struct Chapter {
     bool load(ByteReader &r);
 };
 
-// What the film dwells on for a hard world (the hard world's film). A world's
+// What a hard world asks of its first people (told where they are named). A world's
 // hardships (sim/hardships.h) are read at the commit; each one that reads at
-// least film::kDominantScore across the land the people will know gets a beat of
-// its own, at the place the survey found it, with the survey's own cause.
-// The camera, timing and extra wording are the film's; which hardships appear,
-// where and why come from here. A world with none gets the Earth-like film.
+// least film::kDominantScore across the land the people will know is told on its
+// own, with the place the survey found it and the survey's own cause.
 namespace film {
 constexpr double kDominantScore = 0.45;  // the same line the start's "it asks of them" uses
 // Volcanic risk reads as the share of the land the people could choose from that
@@ -168,7 +166,7 @@ constexpr double kDominantScore = 0.45;  // the same line the start's "it asks o
 // world's ordinary plate edges read about 0.018 to 0.028 (eight seeds) and the same
 // worlds with six lava provinces 0.046 to 0.072, so the line sits between.
 constexpr double kVolcanicLine = 0.036;
-constexpr int kMaxBeats = 3;             // however hard the world, the film dwells on at most three
+constexpr int kMaxBeats = 3;             // however hard the world, at most three are told
 }  // namespace film
 
 struct FilmBeat {
@@ -263,6 +261,11 @@ struct Species {
 
 // The plan for the eons, worked out from the world as it is now: pure, so
 // the same world and seed always give the same history.
+// How good each place foreseen is beside the best there is now, when the eons are
+// planned again on land the player has shaped (1 = none better).
+struct PlacesKept {
+    double landing = 1.0, home = 1.0, roots = 1.0;
+};
 struct EonPlan {
     bool valid = false;
     std::string reason;
@@ -273,6 +276,7 @@ struct EonPlan {
     double end_years = 0.0;
     double oxygen_bar = 0.0;
     std::string note;  // the first people's place had to move, and why ("" otherwise)
+    PlacesKept kept;
 };
 // The brush strokes of a command log that still stand after its undos and redos.
 std::vector<const Command *> standing_brushes(const std::vector<RecordedCommand> &log);

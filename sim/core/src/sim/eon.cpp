@@ -666,11 +666,16 @@ struct AgesPast {
         at = s.eon().chapters[static_cast<size_t>(s.ages().stage)].kind;
     }
     bool any() const { return sim != nullptr; }
+    // When the chapter the player shaped was (the simulation's own clock may stand at the commit).
+    double years() const { return sim->eon().chapters[static_cast<size_t>(sim->ages().stage)].years; }
     bool done(ChapterKind k) const { return sim && static_cast<int32_t>(k) <= static_cast<int32_t>(at); }
     const Milestone &milestone(MilestoneKind k) const { return sim->eon().milestones[static_cast<size_t>(k)]; }
     // Whether a climate cell was land when life last had its way with it.
     bool was_land(int c) const { return sim->ages().ground[static_cast<size_t>(c)] != 0; }
     double arrival(int c) const { return static_cast<double>(sim->eon().arrival_myr[static_cast<size_t>(c)]) * 1e6; }
+    // What was to come, before this change to the land.
+    bool ahead(ChapterKind k) const { return sim && !done(k); }
+    const Species &species() const { return sim->ages().species; }
     // The least time still to pass before the first tool users.
     double gap() const {
         return at == ChapterKind::Pressure ? ages::kMinPressureGap : at == ChapterKind::TakesRoot ? ages::kMinRootsGap : ages::kMinAshoreGap;
@@ -694,10 +699,11 @@ EonPlan plan_eons(const Simulation &sim, bool suggest) {
     const double R = sim.params().radius_km;
     const uint64_t seed = sim.config().seed;
     const AgesPast past(sim);
-    const double now = sim.time_years();
+    const double now = past.any() ? past.years() : sim.time_years();
     const double t0 = past.any() ? sim.eon().commit_years : now;
     const std::shared_ptr<const HardshipSurvey> survey = survey_hardships(sim);
     double t_end = t0 + survey->stage.years;
+    if (past.any() && std::fabs(t_end - past.species().emerged_years) < ages::kKeepsYears) t_end = past.species().emerged_years;
     const double tools_gap = eon::kEarthToolsAfterAshoreYears * jitter(seed, 3);
     double t_ashore = t_end - tools_gap;
     if (past.done(ChapterKind::LifeAshore)) {
@@ -769,13 +775,20 @@ EonPlan plan_eons(const Simulation &sim, bool suggest) {
     int landing = -1;
     {
         double best = -1.0;
+        const auto worth = [&](int c) {
+            return f.coastal[c] ? (0.01 + f.food[c]) * (1.0 + 0.3 * std::min(tide, 2.0)) * jitter(seed, 1000 + c) : -1.0;
+        };
         for (int c = 0; c < n; ++c) {
-            if (!f.coastal[c]) continue;
-            const double s = (0.01 + f.food[c]) * (1.0 + 0.3 * std::min(tide, 2.0)) * jitter(seed, 1000 + c);
+            const double s = worth(c);
             if (s > best) {
                 best = s;
                 landing = c;
             }
+        }
+        if (past.ahead(ChapterKind::LifeAshore)) {
+            const int was = g.cell_at(past.milestone(MilestoneKind::LifeAshore).place);
+            plan.kept.landing = best > 0.0 ? worth(was) / best : 0.0;
+            if (landing >= 0 && plan.kept.landing >= ages::kKeepsPlace * sim.ages().drift.landing) landing = was;
         }
     }
     if (landing < 0) {
@@ -842,17 +855,19 @@ EonPlan plan_eons(const Simulation &sim, bool suggest) {
     }
     int origin = -1;
     double origin_score = 0.0;
+    const auto home_worth = [&](int c, int pass) {
+        if (!f.land[c] || f.ice[c]) return 0.0;
+        if (pass == 0 && (cl.land_share()[c] < 0.6f || f.temp_c[c] < 10.0f || f.temp_c[c] > 30.0f ||
+                          f.food[c] < 0.2f || land_arrival[c] > t_end - 1.5e8))
+            return 0.0;
+        if (pass == 1 && (f.food[c] < 0.05f || land_arrival[c] > t_end)) return 0.0;
+        const double coast = std::clamp(1.0 - (f.sea_km[c] - 150.0) / 650.0, 0.0, 1.0);
+        return std::pow(f.food[c], 0.7) * (0.55 + 0.45 * mosaic[c]) * (0.6 + 0.4 * coast) *
+               (0.5 + 0.5 * mildness(f.temp_c[c])) * (0.75 + 0.25 * dry_near[c]) * jitter(seed, 50000 + c);
+    };
     for (int pass = 0; pass < 2 && origin < 0; ++pass) {
         for (int c = 0; c < n; ++c) {
-            if (!f.land[c] || f.ice[c]) continue;
-            if (pass == 0 && (cl.land_share()[c] < 0.6f || f.temp_c[c] < 10.0f || f.temp_c[c] > 30.0f ||
-                              f.food[c] < 0.2f || land_arrival[c] > t_end - 1.5e8))
-                continue;
-            if (pass == 1 && (f.food[c] < 0.05f || land_arrival[c] > t_end)) continue;
-            const double coast = std::clamp(1.0 - (f.sea_km[c] - 150.0) / 650.0, 0.0, 1.0);
-            const double s = std::pow(f.food[c], 0.7) * (0.55 + 0.45 * mosaic[c]) * (0.6 + 0.4 * coast) *
-                             (0.5 + 0.5 * mildness(f.temp_c[c])) * (0.75 + 0.25 * dry_near[c]) *
-                             jitter(seed, 50000 + c);
+            const double s = home_worth(c, pass);
             if (s > origin_score) {
                 origin_score = s;
                 origin = c;
@@ -893,6 +908,16 @@ EonPlan plan_eons(const Simulation &sim, bool suggest) {
         }
     } else {
         start_fine = land_cell_near(sim, origin);
+        if (past.any() && !suggest) {
+            // Their place may be the nearest that would do to the land that drew them.
+            const int was = past.species().origin_cell, home = g.cell_at(fine.center(was));
+            double worth = home_worth(home, 1);
+            if (worth > 0.0)
+                for (int c = 0; c < n; ++c)
+                    if (angle_between(g.center(c), fine.center(was)) * R <= eon::kHomelandRadiusKm) worth = std::max(worth, home_worth(c, 1));
+            plan.kept.home = origin_score > 0.0 ? worth / origin_score : 0.0;
+            if (plan.kept.home >= ages::kKeepsPlace * sim.ages().drift.home && assessor->passes(was)) start_fine = was;
+        }
         if (!assessor->passes(start_fine)) start_fine = assessor->nearest_valid(start_fine);
         if (start_fine < 0) {
             plan.reason = "No land on this world can feed and water a first band. Raise fertile land near fresh water and try again.";

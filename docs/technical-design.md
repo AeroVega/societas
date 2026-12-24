@@ -12,7 +12,7 @@ This is a short map of the current implementation and its durable boundaries. Th
 ## Durable design constraints
 
 - The player changes physical conditions through geography. Once they choose a starting place at commit, they do not place or command people. Acumen is the one rare channel of direct influence: a Great Person born into a community, a rite or an envoy, each checked by the core when it is spent. Societies, contact and conflict emerge from simulation state.
-- Part 1 edits the planet before commit. Commit locks planet-defining state and starts the eon history; Part 2 acts through local, paid interventions. The core enforces the transition.
+- Part 1 edits the planet before commit. Commit locks planet-defining state and starts the age of life, which moves by whole chapters and allows only the tools each chapter names (`ages::tool_rule`); Part 2 acts through local, paid interventions. The core enforces all three.
 - Part 1's tectonic plates are an editable map whose boundaries can rework terrain. They do not drift on their own (only via explicit Drift plates steps), and they freeze at commit. Part 2 events use a deterministic schedule rather than a stress simulation. See `sim/core/include/societas/tectonics/tectonics.h` and `sim/core/include/societas/sim/upheaval.h`.
 - The simulation is deterministic for a given seed and command history where the core promises replayability. Keep iteration order and random draws explicit; see `sim/core/include/societas/util/rng.h` and the native tests.
 - Visible events and signals must follow simulation state. The product principles and current play direction are in [design notes](design-notes.md).
@@ -27,6 +27,7 @@ This is a short map of the current implementation and its durable boundaries. Th
 | Part 1's shaping, volcanoes, craters, endowments | `sim/core/include/societas/sim/craft.h`, `landforms.h`, `fine_relief.h`, `planet_water.h`, `sim/core/src/sim/shaping.cpp`, `sim/bindings/sim_shaping.cpp`, `game/scripts/world_hand.gd`, `game/scripts/ui/toolbox.gd` |
 | Terrain, tectonics and hydrology | `sim/core/include/societas/terrain/`, `tectonics/`, `hydrology/` |
 | Eons, start assessment and hardships | `sim/core/include/societas/sim/eon.h`, `start.h`, `hardships.h` |
+| The age of life, chapter by chapter | `sim/core/include/societas/sim/ages.h`, `game/scripts/life/`; [the age of life](age-of-life.md) |
 | People, economy, culture and records | `sim/core/include/societas/sim/` |
 | Where places are founded, ranks, hamlets | `sim/core/include/societas/sim/settlements.h` (`founding`, `towns`, `outlying`), `sim/core/src/sim/settlements.cpp` |
 | Sites, streets and plots | `sim/bindings/settlement_sites.*` (a site from the drawn land), `sim/core/include/societas/sim/town_plan.h` (the plan), `sim/bindings/place_plans.*` (plans kept for the view), `game/scripts/town_dresser.gd` (what stands on them) |
@@ -61,6 +62,16 @@ Part 1's tools are orders to the core (`SimCore.shape` and `shape_path`, command
 - **Great acts are undone by keeping the world.** Impacts, volcanoes, moons, volcanic ages, renewals and changes to the water or air restore the whole world from before, its age included; other edits undo what they changed. Eight worlds are kept among the 50 steps.
 - **The safe point is saved by the core** (`SimRunner::watch_fate`) at the tick that shows the first warning sign. At a million years a second the interface hears of it too late to save the right planet. `load_slot` queues the pause directly behind the load for the same reason.
 - **Endowments are the resource editor's edits.** `endowment_edits` hands Part 1's placements to the same code that serves the sandbox's resource tools, so there is one path into the age of life.
+
+### The Age of Life
+
+Between the commit and the first people the world is in an era of its own (`Era::Ages`, save version 54), whose clock stands at the last completed chapter.
+
+- **Chapters are worked out from a base, not from each other.** The base is the planet at the commit, or at the end of the last chapter the player shaped. However a journey is watched, skipped, saved or loaded, an unedited one ends in the same world byte for byte.
+- **Going on is a request that names the chapter it leaves** (`kAdvanceAge`), so a repeated request moves the world once.
+- **An edit keeps the past.** Completed chapters are carried over as they were and only the ones ahead are planned again. A land no people could begin on is refused, in words, and the world stays where it was.
+- **The whole world is kept before a chapter's first edit,** so it can be had back in one step, after a load as well.
+- **The view directs and never decides.** It waits for the chapter the simulation stands at, and shows no age later than that.
 
 ### Settlement Formation
 

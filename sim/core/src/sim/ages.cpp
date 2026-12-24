@@ -149,7 +149,11 @@ double habitat_worth(int biome) {
 // The finest unbroken stretch of the world's best habitat, eight hundred
 // kilometres long, that life has reached in time: with some relief to fly
 // over, near where life landed rather than far, and over a coast if it can be.
-Flight find_flight(const Simulation &sim, const Land &f, const std::vector<float> &arrival_myr, const Vec3 &landing, double latest) {
+// `was`: the stretch foreseen before the player changed the land, which stays the
+// one unless another is now clearly finer (`kept`: how it compares, and against
+// what share of the best it is held).
+Flight find_flight(const Simulation &sim, const Land &f, const std::vector<float> &arrival_myr, const Vec3 &landing, double latest,
+                   const Chapter *was, double &kept_share) {
     const HexGrid &g = *f.grid, &fine = sim.grid();
     const double level = sim.params().ocean_level_m, radius = f.radius_km;
     const auto &elev = sim.elevation();
@@ -163,41 +167,51 @@ Flight find_flight(const Simulation &sim, const Land &f, const std::vector<float
     if (order.size() > 160) order.resize(160);
     constexpr int kHeadings = 16, kSamples = 17;
     const double length = std::min(800.0 / radius, 0.35);
+    const auto fly = [&](const Vec3 &centre, const Vec3 &way) {
+        Flight flight;
+        double worth = 0.0, low = 1e9, high = -1e9, arrives = 0.0;
+        int wet = 0, start_wet = 0;
+        for (int k = 0; k < kSamples; ++k) {
+            const Vec3 at = along(centre, way, length * (static_cast<double>(k) / (kSamples - 1) - 0.5));
+            const int c = fine.cell_at(at);
+            if (elev[c] <= level) {
+                ++wet;
+                if (k < 3) ++start_wet;
+                continue;
+            }
+            double food = 0.0;
+            worth += habitat_worth(biome_at(sim, c, &food)) * (0.45 + 0.55 * std::min(1.0, food / 0.5));
+            low = std::min(low, elev[c] - level);
+            high = std::max(high, elev[c] - level);
+            arrives = std::max(arrives, static_cast<double>(arrival_myr[g.cell_at(at)]) * 1e6);
+        }
+        // Open water anywhere but under the start breaks the flight.
+        if (wet - start_wet > 2 || arrives + ages::kGreenYears > latest) return flight;
+        const double relief = std::clamp((high - low) / 1400.0, 0.0, 1.0), wall = std::clamp((high - 3000.0) / 2000.0, 0.0, 1.0);
+        const double near = 1.0 / (1.0 + km_between(centre, landing, radius) / 12000.0);
+        flight.score = (worth / kSamples) * (0.8 + 0.2 * relief) * (1.0 - 0.5 * wall) * near *
+                       (start_wet > 0 && start_wet < 3 ? 1.12 : 1.0);
+        flight.from = along(centre, way, -0.5 * length);
+        flight.mid = centre;
+        flight.to = along(centre, way, 0.5 * length);
+        flight.arrival = arrives;
+        return flight;
+    };
     Flight best;
     for (const auto &entry : order) {
         const Vec3 centre = g.center(entry.second);
         for (int h = 0; h < kHeadings; ++h) {
-            const Vec3 way = heading_at(centre, kTwoPi * h / kHeadings);
-            const Vec3 from = along(centre, way, -0.5 * length), to = along(centre, way, 0.5 * length);
-            double worth = 0.0, low = 1e9, high = -1e9, arrives = 0.0;
-            int wet = 0, start_wet = 0;
-            for (int k = 0; k < kSamples; ++k) {
-                const Vec3 at = along(centre, way, length * (static_cast<double>(k) / (kSamples - 1) - 0.5));
-                const int c = fine.cell_at(at);
-                if (elev[c] <= level) {
-                    ++wet;
-                    if (k < 3) ++start_wet;
-                    continue;
-                }
-                double food = 0.0;
-                worth += habitat_worth(biome_at(sim, c, &food)) * (0.45 + 0.55 * std::min(1.0, food / 0.5));
-                low = std::min(low, elev[c] - level);
-                high = std::max(high, elev[c] - level);
-                arrives = std::max(arrives, static_cast<double>(arrival_myr[g.cell_at(at)]) * 1e6);
-            }
-            // Open water anywhere but under the start breaks the flight.
-            if (wet - start_wet > 2 || arrives + ages::kGreenYears > latest) continue;
-            const double relief = std::clamp((high - low) / 1400.0, 0.0, 1.0), wall = std::clamp((high - 3000.0) / 2000.0, 0.0, 1.0);
-            const double near = 1.0 / (1.0 + km_between(centre, landing, radius) / 12000.0);
-            const double score = (worth / kSamples) * (0.8 + 0.2 * relief) * (1.0 - 0.5 * wall) * near *
-                                 (start_wet > 0 && start_wet < 3 ? 1.12 : 1.0);
-            if (score <= best.score) continue;
-            best.score = score;
-            best.from = from;
-            best.mid = centre;
-            best.to = to;
-            best.arrival = arrives;
+            const Flight flight = fly(centre, heading_at(centre, kTwoPi * h / kHeadings));
+            if (flight.score > best.score) best = flight;
         }
+    }
+    bool kept = false;
+    if (was) {
+        const Flight flight = fly(was->place, normalize(was->to - was->place * dot(was->to, was->place)));
+        const double least = ages::kKeepsPlace * kept_share;
+        kept_share = flight.found() && best.found() ? flight.score / best.score : 0.0;
+        kept = flight.found() && kept_share >= least;
+        if (kept) best = flight;
     }
     if (best.found()) {
         // What it is a flight over: the habitat most of it crosses.
@@ -207,6 +221,7 @@ Flight find_flight(const Simulation &sim, const Land &f, const std::vector<float
             const int b = biome_at(sim, fine.cell_at(at));
             if (habitat_worth(b) > 0.0) ++count[b];
         }
+        if (kept && was->habitat >= 0 && was->habitat < kBiomeCount) count[was->habitat] = static_cast<int>(count[was->habitat] / ages::kKeepsPlace) + 1;
         best.habitat = static_cast<int>(std::max_element(count.begin(), count.end()) - count.begin());
         if (count[best.habitat] == 0) best.habitat = kBiomeColdDesert;
     }
@@ -447,13 +462,21 @@ void plan_chapters(const Simulation &sim, EonPlan &plan, const std::vector<Chapt
     const Land &land = rehearsal.before();
     const HexGrid &g = *land.grid;
     const double t_end = plan.end_years;
+    // What lay ahead before the player changed the land.
+    const auto foreseen = [&](ChapterKind k) -> const Chapter * {
+        if (!done) return nullptr;
+        for (const Chapter &c : sim.eon().chapters)
+            if (c.kind == k) return &c;
+        return nullptr;
+    };
     if (!reached(ChapterKind::TakesRoot)) {
         const Chapter &ashore = h.chapters.back();
         const double soonest = std::max(ashore.years, done && !done->empty() ? done->back().years : 0.0) + ages::kGreenYears;
         const double latest = std::max(soonest, t_end - ages::kMinRootsGap);
         Chapter c;
         c.kind = ChapterKind::TakesRoot;
-        const Flight flight = find_flight(sim, land, h.arrival_myr, ashore.place, latest);
+        plan.kept.roots = sim.ages().drift.roots;
+        const Flight flight = find_flight(sim, land, h.arrival_myr, ashore.place, latest, foreseen(ChapterKind::TakesRoot), plan.kept.roots);
         // Half the land that can turn green has, unless the flight's own land comes later.
         std::vector<std::pair<float, double>> waves;
         double greenable = 0.0;
@@ -514,16 +537,27 @@ void plan_chapters(const Simulation &sim, EonPlan &plan, const std::vector<Chapt
             if (stray >= ages::kMinTiltSwing) trials.push_back(rehearsal.under(PressureKind::Tilt, rehearsal.co2_bar(), at));
         }
         const Trial *worst = nullptr;
+        double weight = 0.0;
+        const Chapter *was = foreseen(ChapterKind::Pressure);
+        // How far past its bounds a hardship must go: less for the one foreseen, more for another.
+        const auto bound = [&](PressureKind k) {
+            if (!done) return 1.0;
+            return was && was->detail == static_cast<int32_t>(k) ? 1.0 / ages::kKeepsHardship : ages::kKeepsHardship;
+        };
         for (Trial &t : trials) {
             // Cold alone is no ice age: the ice has to come. Where it does not, cool
             // air that carries less rain can cost as much.
-            if (t.kind == PressureKind::Ice && (t.land.ice_share < 0.1 || t.land.ice_share - land.ice_share < ages::kPressureIce)) {
-                if (t.land.rain_mean_mm > (1.0 - ages::kPressureDrought) * land.rain_mean_mm) continue;
+            if (t.kind == PressureKind::Ice &&
+                (t.land.ice_share < 0.1 || t.land.ice_share - land.ice_share < ages::kPressureIce * bound(PressureKind::Ice))) {
+                if (t.land.rain_mean_mm > (1.0 - ages::kPressureDrought * bound(PressureKind::Drought)) * land.rain_mean_mm) continue;
                 t.kind = PressureKind::Drought;
             }
             const double least = t.kind == PressureKind::Ice ? 0.5 * ages::kPressureLoss
                                  : t.kind == PressureKind::Tilt ? ages::kPressureTilt : ages::kPressureLoss;
-            if (t.loss >= least && (!worst || t.loss > worst->loss)) worst = &t;
+            const double heavy = t.loss / bound(t.kind);
+            if (heavy < least || heavy <= weight) continue;
+            weight = heavy;
+            worst = &t;
         }
         if (worst) {
             const Trial &t = *worst;
@@ -852,8 +886,11 @@ void Simulation::show_chapter(int index) {
 
 // Time moves on from a chapter the player has shaped: what they began is
 // finished, the climate settles round it, and everything still to come is planned
-// again. What has happened stays. False (and in words why) when no first people
-// could follow from this land; the caller puts the chapter back as it was.
+// again. What has happened stays. The plan is made as the first one was, from the
+// planet at the commit on the land as it is now: so the land is all that differs,
+// and a change that alters nothing leaves the future as it stood. False (and in
+// words why) when no first people could follow from this land; the caller puts the
+// chapter back as it was.
 bool Simulation::close_chapter(std::string &reason) {
     close_stroke();
     if (ages_.edits == 0) return true;
@@ -864,8 +901,48 @@ bool Simulation::close_chapter(std::string &reason) {
         lay_lava(s);
         s.quiet_years = time_years_;
     }
-    const ChapterKind at = eon_.chapters[static_cast<size_t>(ages_.stage)].kind;
-    const double years = time_years_, water = fate_.water_added_m - ages_.water_before_m;
+    const bool first = !ages_.shaped;
+    replan_base();
+    EonPlan plan = replan();
+    const PlacesKept &kept = plan.kept;
+    if (first && plan.valid && !ages_.checkpoint.empty() && std::min({kept.landing, kept.home, kept.roots}) < ages::kKeepsPlace) {
+        // A world committed while its climate was still finding its balance drifts
+        // on by itself. What the untouched chapter would do too is not the player's
+        // doing, and does not move what was to come.
+        Simulation untouched;
+        std::string error;
+        if (untouched.load(ages_.checkpoint.data(), ages_.checkpoint.size(), error)) {
+            untouched.replan_base();
+            const PlacesKept drift = untouched.replan().kept;
+            ages_.drift = {std::min(1.0, drift.landing), std::min(1.0, drift.home), std::min(1.0, drift.roots)};
+            plan = replan();
+            ages_.drift = {};
+        }
+    }
+    if (!plan.valid) {
+        reason = plan.reason;
+        return false;
+    }
+    capture_base();
+    keep_plan(plan, eon_.commit_years);
+    ages_.edits = 0;
+    ages_.settling = 0;
+    ages_.checkpoint.clear();
+    clear_undo();
+    return true;
+}
+
+// What lies ahead of the chapter that stands, planned again from the planet as it is.
+EonPlan Simulation::replan() const {
+    EonPlan plan = plan_eons(*this);
+    const std::vector<Chapter> done(eon_.chapters.begin(), eon_.chapters.begin() + ages_.stage + 1);
+    plan_chapters(*this, plan, &done, done.back().kind >= ChapterKind::Pressure ? &eon_.survival : nullptr);
+    return plan;
+}
+
+// The base again with the land the player has shaped, its climate settled round it.
+void Simulation::replan_base() {
+    const double water = fate_.water_added_m - ages_.water_before_m;
     const std::vector<Influence> influences = craft_.influences;
     const LifeState life = life_;
     restore_base();
@@ -874,8 +951,6 @@ bool Simulation::close_chapter(std::string &reason) {
     craft_.influences = influences;
     life_ = life;
     fate_.water_added_m += water;
-    time_years_ = atmosphere_last_ = years;
-    if (at >= ChapterKind::Oxygen) atmosphere_.partial_bar[gas_index("oxygen")] = ages_.oxygen_bar;
     ground_marked_ = true;
     refresh_regional();
     land_changed(0);
@@ -885,20 +960,6 @@ bool Simulation::close_chapter(std::string &reason) {
     settle();
     crust_follows();
     ages_.shaped = true;
-    EonPlan plan = plan_eons(*this);
-    if (!plan.valid) {
-        reason = plan.reason;
-        return false;
-    }
-    const std::vector<Chapter> done(eon_.chapters.begin(), eon_.chapters.begin() + ages_.stage + 1);
-    plan_chapters(*this, plan, &done, at >= ChapterKind::Pressure ? &eon_.survival : nullptr);
-    capture_base();
-    keep_plan(plan, eon_.commit_years);
-    ages_.edits = 0;
-    ages_.settling = 0;
-    ages_.checkpoint.clear();
-    clear_undo();
-    return true;
 }
 
 void Simulation::advance_age(bool to_the_end) {
@@ -977,7 +1038,7 @@ std::vector<std::string> tell_changes(const std::vector<Chapter> &was, const Age
     const Chapter *hard = find(was, ChapterKind::Pressure), *hard_now = find(now.chapters, ChapterKind::Pressure);
     if (hard && !hard_now) out.push_back("\u201c" + hard->title + "\u201d no longer lies ahead: life will not meet that hardship.");
     else if (hard_now && (!hard || hard->detail != hard_now->detail)) out.push_back("A hardship now lies ahead: \u201c" + hard_now->title + "\u201d.");
-    else if (hard && std::fabs(hard->share - hard_now->share) >= 0.01)
+    else if (hard && std::fabs(hard->share - hard_now->share) >= 0.05)
         out.push_back("The hardship ahead will cost life " + percent(hard_now->share) + " of its growth, not " + percent(hard->share) + ".");
     if (std::fabs(now.green_share - now.green_before) >= 0.004)
         out.push_back(fmt("%.1f", 100.0 * now.green_share) + "% of the land can grow green, " +
@@ -988,7 +1049,7 @@ std::vector<std::string> tell_changes(const std::vector<Chapter> &was, const Age
     const Chapter *roots = find(was, ChapterKind::TakesRoot), *roots_now = find(now.chapters, ChapterKind::TakesRoot);
     if (roots && roots_now && (roots->habitat != roots_now->habitat || moved(roots, roots_now) > kFarKm))
         out.push_back("The first great growth will be " + std::string(habitat_words(roots_now->habitat)) + " at " + place_text(roots_now->place) + ".");
-    if (people && people_now && std::fabs(people_now->years - people->years) > 2.0e6)
+    if (people && people_now && std::fabs(people_now->years - people->years) >= ages::kKeepsYears)
         out.push_back("The first people will come " + years_text(std::fabs(people_now->years - people->years)) +
                       (people_now->years < people->years ? " sooner." : " later."));
     return out;

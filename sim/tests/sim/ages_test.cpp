@@ -4,7 +4,10 @@
 // come; and a land no people could begin on is refused, never a dead end.
 #include <algorithm>
 #include <cmath>
+#include <cstdlib>
+#include <fstream>
 #include <iostream>
+#include <iterator>
 #include <memory>
 #include <string>
 #include <utility>
@@ -221,6 +224,38 @@ TEST_CASE("ages: report" * doctest::skip(true)) {
     }
 }
 
+// A world of the game's own size from a save: AGES_WORLD=<file> build/sim_tests -tc="ages: a touch" -ns
+TEST_CASE("ages: a touch" * doctest::skip(true)) {
+    std::ifstream in(std::getenv("AGES_WORLD"), std::ios::binary);
+    const std::vector<uint8_t> bytes((std::istreambuf_iterator<char>(in)), std::istreambuf_iterator<char>());
+    const World s = std::make_unique<Simulation>();
+    std::string error;
+    REQUIRE(s->load(bytes.data(), bytes.size(), error));
+    const auto tell = [](const char *what, const std::vector<Chapter> &chapters) {
+        std::cout << "== " << what << "\n";
+        for (const Chapter &c : chapters)
+            std::cout << "   " << chapter_id(c.kind) << "." << c.detail << " " << c.years / 1e6 << " My, " << c.share << " | " << c.title << " | " << c.where << "\n";
+    };
+    if (const char *run = std::getenv("AGES_RUN")) {
+        s->apply(Command::set_paused(false));
+        s->apply(Command::set_speed(std::atoi(run)));
+        for (int i = 0; i < 600; ++i) s->step();
+        std::cout << "ran to " << s->time_years() / 1e6 << " My\n";
+    }
+    s->apply(Command::set_paused(true));
+    if (!s->in_ages()) s->apply(Command::of(CommandType::BeginAges));
+    if (s->ages().stage == 0) s->apply(advance(*s));
+    while (s->in_ages()) {
+        tell(chapter_id(standing(*s).kind), s->eon().chapters);
+        const World w = again(*s);
+        w->apply(raise(Vec3{0.0, 1.0, 0.0}, 40.0, 1.0));
+        const AgesOutlook ahead = look_ahead(w->save());
+        tell("touched", ahead.chapters);
+        for (const std::string &line : ahead.changes) std::cout << "   > " << line << "\n";
+        s->apply(advance(*s));
+    }
+}
+
 TEST_CASE("ages: what is shaped stays, and only what is to come changes") {
     const World s = made(small_world(1));
     go_to(*s, ChapterKind::FirstLife);
@@ -274,6 +309,33 @@ TEST_CASE("ages: what is shaped stays, and only what is to come changes") {
     CHECK(copy->state_hash() == s->state_hash());
     // The land keeps the player's mark in the people's own world.
     CHECK(s->elevation()[s->grid().cell_at(ashore.place)] == high);
+}
+
+// A band's place and a hardship can hang on a hair, and a world committed at once
+// has a climate still finding its balance: neither is the player's doing.
+TEST_CASE("ages: a touch at the pole does not move what was to come") {
+    for (const WorldConfig &cfg : {small_world(1), small_world(2), small_world(7), small_world(4, {{kAxisOceans, "water_world"}}),
+                                   small_world(6, {{kAxisOrbit, "warm"}, {kAxisOceans, "dry"}})}) {
+        CAPTURE(cfg.seed);
+        const World s = made(cfg);
+        for (const ChapterKind at : {ChapterKind::FirstLife, ChapterKind::TakesRoot}) {
+            go_to(*s, at);
+            const World touched = again(*s);
+            touched->apply(raise(Vec3{0.0, 0.0, 1.0}, 60.0, 1.0));
+            REQUIRE(touched->ages().edits == 1);
+            const AgesOutlook ahead = look_ahead(touched->save());
+            REQUIRE(ahead.valid);
+            for (const std::string &line : ahead.changes) FAIL_CHECK(line);
+            const std::vector<Chapter> &was = s->eon().chapters;
+            REQUIRE(ahead.chapters.size() == was.size());
+            for (size_t i = 0; i < was.size(); ++i) {
+                CHECK(ahead.chapters[i].kind == was[i].kind);
+                CHECK(ahead.chapters[i].detail == was[i].detail);
+                if (was[i].kind != ChapterKind::Pressure)
+                    CHECK(angle_between(ahead.chapters[i].place, was[i].place) * s->params().radius_km < 300.0);
+            }
+        }
+    }
 }
 
 TEST_CASE("ages: how long a change was watched does not matter") {

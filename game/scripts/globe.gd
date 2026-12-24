@@ -983,7 +983,7 @@ func data_textures() -> Dictionary:
 
 
 # The planet's age shown (million years): life shows where it had arrived by
-# then. The film moves it; otherwise it follows the clock.
+# then. The journey through the ages moves it; otherwise it follows the clock.
 func set_eon_shown(myr: float) -> void:
 	eon_myr = myr
 	_set_surface("eon_myr", myr)
@@ -1240,8 +1240,7 @@ func set_selected(cell: int) -> void:
 
 
 # Marks where first life appeared (a unit direction), with a ring of about
-# radius_km; radius_km 0 hides it. The hard world's film rings the places its
-# hardships were found in a warm colour.
+# radius_km; radius_km 0 hides it.
 func set_life_marker(direction: Vector3, radius_km: float, planet_radius_km: float, color := Palette.LIFE_RING) -> void:
 	_set_surface("life_dir", direction.normalized())
 	_set_surface("life_ring", color)
