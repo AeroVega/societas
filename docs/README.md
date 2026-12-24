@@ -12,6 +12,7 @@ Read these as the project's current sources of truth:
 - [Ground kind](ground-kind.md): the decoration-only ground field the terrain and scenery read.
 - [Creative review](creative-direction.md): the player's question, and the promises, Carry the Flame, the Third Path, the Spare Bowl and Acumen, with how to rebuild their playtests.
 - [December 13 playtest](reviews/playtest-2026-12-13.md): playtest findings and next themes.
+- [December 24 playtest](reviews/playtest-2026-12-24.md): the latest playtest report, answered by the [current plan](sprints/december-24-playtest-plan.md).
 - [Direction review](reviews/game-direction-review-2026-12-05.md) and [follow-up](reviews/game-direction-follow-up.md): direction confirmed in early December and proposals from then.
 
 Active forward-looking plans, ideas, and the shared direction for future sprints are in [sprints/README.md](sprints/README.md). Current behavior belongs in code and product direction belongs in the design notes.
