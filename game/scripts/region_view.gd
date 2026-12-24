@@ -334,7 +334,7 @@ func sync_planet(state: Dictionary) -> void:
 		_land_serial = -1
 		_tile_side_cur = want_side
 		side = want_side
-		main.globe._set_surface("open_world", 1.0)
+		main.globe.set_open_world(true)
 	if not _initialized:
 		_initialized = true
 		_sync_view()
@@ -357,7 +357,7 @@ func build(state: Dictionary) -> bool:
 	if gg != _grid_generation or ls != _land_serial or want_side != _tile_side_cur or _streamed_shaping != 0:
 		_invalidate_all()
 		_streamed_shaping = 0
-		main.globe._set_surface("open_world", 0.0)
+		main.globe.set_open_world(false)
 		_grid_generation = gg
 		_land_serial = ls
 		_tile_side_cur = want_side
@@ -370,7 +370,9 @@ func build(state: Dictionary) -> bool:
 func ensure_ready_sync() -> void:
 	if main == null or not bool(main.state.get("locked", false)) or _tile_side_cur <= 0:
 		return
-	_update_streaming(true)
+	# High over the planet the globe itself is what shows: the tiles come as the camera does.
+	if not (main.journey.playing and main.rig.dist > 0.7):
+		_update_streaming(true)
 	_initialized = true
 	_sync_view()
 
@@ -1002,7 +1004,7 @@ func forget() -> void:
 	_terrain.hide()
 	placed_exaggeration = Globe.EXAGGERATION
 	_streamed_shaping = -1
-	main.globe._set_surface("open_world", 0.0)
+	main.globe.set_open_world(false)
 	terrain_revision = 0
 	for tile in _free_nodes:
 		tile.queue_free()

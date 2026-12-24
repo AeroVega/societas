@@ -104,6 +104,9 @@ var ad_uploads := 0           # how many times A to D went to the GPU (tests and
 var eon_myr := 0.0            # the planet's age shown (million years): the clock, or the film's
 var _hard_age := 0.0
 var _known_shown := true
+var _open_world := false     # nothing is uncharted: worldbuilding's land (region_view.gd)
+var _veil := 1.0             # how far the veil over the unknown has come down
+var _region_look := Vector2.ZERO
 var film_eon := -1.0          # the eon film's age while it plays; negative follows the clock
 var exaggeration_now := EXAGGERATION  # lower in the close-up view of the homeland
 var _extra: Array[ShaderMaterial] = []  # other surfaces drawn from the same data (the region patch)
@@ -1007,8 +1010,20 @@ func set_hard_age(amount: float) -> void:
 
 # Whether the land the people do not know is veiled. The ages before them have no such veil.
 func set_known_shown(on: bool) -> void:
+	if on and not _known_shown and _known_key != 0:
+		# The world the ages showed closes in to what its first people know of it.
+		_veil = 0.0
+		create_tween().tween_method(func(v: float):
+			_veil = v
+			set_region_view(_region_look.x, _region_look.y), 0.0, 1.0, 0.5 if UiMotion.reduced() else 3.5)
 	_known_shown = on
 	_set_surface("known_on", 1.0 if on and _known_key != 0 else 0.0)
+	set_open_world(_open_world)
+
+
+func set_open_world(on: bool) -> void:
+	_open_world = on
+	_set_surface("open_world", 1.0 if on or not _known_shown else 0.0)
 
 
 # The land the species knows: its centre and reach (radians). `cut` gives
@@ -1029,8 +1044,9 @@ func set_region(direction: Vector3, angle: float, cut: bool, ring: float) -> voi
 # (0 from orbit, 1 low over the land), and how strongly the ring marks the known
 # land (the other way about), from the camera's distance each frame.
 func set_region_view(dim: float, ring: float) -> void:
-	_set_surface("region_dim", dim)
-	_set_surface("region_ring", ring)
+	_region_look = Vector2(dim, ring)
+	_set_surface("region_dim", dim * _veil)
+	_set_surface("region_ring", ring * _veil)
 
 
 func set_tile_cover(img: Image, active: bool) -> void:

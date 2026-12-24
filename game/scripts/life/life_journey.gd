@@ -255,7 +255,7 @@ func go_on() -> void:
 		return
 	if at >= chapters.size() - 1:
 		return
-	if UiMotion.reduced() or int(planned(at + 1).get("kind", -1)) != LifePassages.PRESSURE:
+	if UiMotion.reduced() or not int(planned(at + 1).get("kind", -1)) in [LifePassages.PRESSURE, LifePassages.PEOPLE]:
 		_ask(false)
 	if UiMotion.reduced():
 		_dip_to("next")
@@ -441,6 +441,8 @@ func _step_round(step: float) -> void:
 		if t > 5.2 and _asked != at:
 			_ask(false)
 		leave = maxf(leave, 6.4)
+	elif t > 2.6 and _asked != at:
+		_ask(false)   # the people's land is laid out anew: from up here nobody sees it
 	_light(flight, t, lerpf(_sun_az, 64.0, smoothstep(0.0, 3.0, t)), lerpf(_sun_el, 40.0, smoothstep(0.0, 3.0, t)), INF)
 	flight.fly(main.rig, t)
 	main.globe.set_film_eon(myr)

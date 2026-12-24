@@ -540,6 +540,7 @@ func sync(state: Dictionary) -> void:
 	if main.journey and main.journey.before_people():
 		visible = false
 		_overlay.visible = false
+		_sync_rivers()   # worked out on the way, for when the first people come into view
 		return
 	visible = true
 	apply_view_settings()
@@ -611,6 +612,9 @@ func _process(delta: float) -> void:
 	if not visible:
 		if not main.state.get("locked", false) and main.state.get("has_planet", false):
 			_frame_planet_rivers(delta)
+		elif main.journey.playing:
+			_finish_river_build(false)
+			_update_river_window()
 		return
 	var t0 := Time.get_ticks_usec()
 	_update_river_window()
@@ -959,7 +963,7 @@ func _sync_rivers() -> void:
 	var paused_now: bool = main.state.get("paused", false)
 	var now_ms := Time.get_ticks_msec()
 	if sphere_key != _river_geometry_key:
-		var sync_required := paused_now or _river_geometry_key == "" or base_sphere_key != _river_base_sphere_key
+		var sync_required: bool = not main.journey.playing and (paused_now or _river_geometry_key == "" or base_sphere_key != _river_base_sphere_key)
 		if not paused_now and _rivers_ms > 0 and base_sphere_key == _river_base_sphere_key and now_ms - _rivers_ms < 2000:
 			pass
 		elif sync_required:
