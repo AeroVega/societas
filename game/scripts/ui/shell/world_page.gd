@@ -50,7 +50,7 @@ func _needs_help() -> void:
 		var at: Vector3 = c.get("war_place", path[path.size() / 2] if not path.is_empty() else Vector3.ZERO)
 		var war: bool = c.get("war", false)
 		box.add_child(choice("%s and %s" % [Part2Hud.people_name(main.ui.part2.find_people(int(c["a"]))), Part2Hud.people_name(main.ui.part2.find_people(int(c["b"])))],
-			"They are at war" if war else "Hunger beside full stores: raiders may come", "War" if war else "Threat", func(): shell.look_at_place(at), ShellTheme.LOSS))
+			"They are at war" if war else "Hunger beside full stores: raiders may come", "War" if war else "Threat", func(): main.travel.to_land(at, "War" if war else "Raiders may come"), ShellTheme.LOSS))
 	if troubles.is_empty():
 		if box.get_child_count() == 1:
 			box.add_child(para("No one is in trouble that you know of."))
@@ -86,7 +86,7 @@ func _trouble(p: Dictionary, worst := {}) -> Control:
 		cause if cause != "" else "%s people" % Part2Hud.num(float(p["people"])), "Now" if now else "Coming",
 		func():
 			if worst.is_empty():
-				shell.look_at_place(dir)
+				main.travel.to(dir)
 			else:
 				shell.open_place(int(worst["id"]), true),
 		ShellTheme.LOSS if now else ShellTheme.ACUMEN)

@@ -28,6 +28,7 @@ var _groups_version := -1
 var templates: Array = []
 var _opening := ""
 var slot_name := ""        # the save slot this planet was last saved to or loaded from
+var travel: Travel             # the one way to a place (travel.gd)
 var playtest: PlaytestTools   # the event trace, the bug bundle and developer mode's switches
 var pause_menu: PauseMenu
 var _autosave: Timer
@@ -317,6 +318,9 @@ func _ready() -> void:
 	pause_menu.name = "PauseMenu"
 	ui_layer.add_child(pause_menu)
 	pause_menu.setup(self)
+	travel = Travel.new()
+	add_child(travel)
+	travel.setup(self)
 	playtest = PlaytestTools.new()
 	add_child(playtest)
 	playtest.setup(self, ui_layer)
@@ -1080,15 +1084,9 @@ func stop_generation_jump() -> void:
 		sim.generation_jump(false)
 
 
-# Turns the view to a place where the people live (a problem, a record
-# entry): close up when it lies in the known land, from orbit otherwise.
+# Turns the view to a place where the people live (a problem, a challenge): its settlement, or its country.
 func show_problem(direction: Vector3) -> void:
-	if direction == Vector3.ZERO:
-		return
-	if locked() and region_view.build(state) and sim.knows_place(direction):
-		look_at_place(direction)
-	else:
-		show_place(direction, 1.6)
+	travel.to(direction)
 
 
 # Turns the view to a place on the planet (from the history), at a distance
@@ -1097,33 +1095,17 @@ func show_place(direction: Vector3, distance: float) -> void:
 	rig.focus_on(direction, distance)
 
 
-# Flies to a place on the land, no higher than the land's view, and sets it in
-# the middle of the map that the workspace leaves clear.
-func look_at_place(direction: Vector3) -> void:
-	ui.shell.fly_clear(direction, clampf(rig._target_dist, CameraRig.MIN_DIST, 0.05))
-
-
-# Flies down to a settlement until its homes fill the view, and never back out from nearer.
-func look_closer(g: Dictionary) -> void:
-	if g.is_empty():
-		return
-	# Homes spread over about 5.5 m a side for each root of a person (0.7 km out for 22,000 people).
-	var reach_km := 0.0055 * sqrt(maxf(float(g.get("population", 0.0)), 1.0))
-	var near := clampf(reach_km * 5.0, 1.2, 5.0) / maxf(float(state.get("params", {}).get("radius_km", 6371.0)), 1.0)
-	ui.shell.fly_clear(society_view.village_site(g).normalized(), clampf(rig._target_dist, CameraRig.MIN_DIST, near))
-
-
 # Fit both ends of a pinned weather transfer beside the workspace.
 # Keep the compass steady while the player compares winds.
 func frame_weather(source: Vector3, downwind: Vector3) -> void:
 	# The narrower the map beside the workspace, the farther back both ends show.
 	var clear := clampf((ui.shell.size.x - GameShell.WIDTH) / maxf(ui.shell.size.y, 1.0), 0.7, 1.4)
-	ui.shell.fly_clear(source.slerp(downwind, 0.5).normalized(), clampf(source.angle_to(downwind) * 2.6 / clear, CameraRig.MIN_DIST, 0.14))   # farther, and the close-up land and its rivers go
+	travel.over(source.slerp(downwind, 0.5).normalized(), clampf(source.angle_to(downwind) * 2.6 / clear, CameraRig.MIN_DIST, 0.14))   # farther, and the close-up land and its rivers go
 
 
 # Fits a family's places beside the workspace, which lists its branches.
 func frame_family(mid: Vector3, radius: float) -> void:
-	ui.shell.fly_clear(mid, clampf(maxf(radius * 3.65, 0.009), CameraRig.MIN_DIST, 0.14))
+	travel.over(mid, clampf(maxf(radius * 3.65, 0.009), CameraRig.MIN_DIST, 0.14))
 
 
 # A pinned forecast pauses time so the player can inspect both ends of the
@@ -1139,7 +1121,7 @@ func aim_weather(tool: int, direction: Vector3) -> void:
 	weather_target = direction.normalized()
 	_frame_weather = true
 	_preview_tool_sent = -2
-	show_problem(weather_target)
+	travel.over(weather_target)
 	_update_cursor()
 	ui.on_rain_changed()
 
@@ -2360,6 +2342,11 @@ func _unhandled_input(event: InputEvent) -> void:
 				rig.dragging = true
 				if mb.double_click:
 					_focus_at(mb.position)
+					# The land moves under the pointer: its release selects nothing, and a hand that
+					# shakes on the way doesn't drag it.
+					_drag_moved = 1e9
+					_left_tool = true
+					rig.dragging = false
 			else:
 				_release_camera()
 				if _drag_moved < 4.0:
@@ -2411,23 +2398,15 @@ const _POINTER_BUTTONS := [MOUSE_BUTTON_LEFT, MOUSE_BUTTON_RIGHT, MOUSE_BUTTON_M
 	MOUSE_BUTTON_WHEEL_DOWN, MOUSE_BUTTON_WHEEL_LEFT, MOUSE_BUTTON_WHEEL_RIGHT]
 
 
-# Double-click: the view moves to face the place, at the same distance.
+# Double-click: the point clicked, whatever stands there, comes to the middle of the clear map at the same
+# distance, and the view holds it. (The click before it has selected what is there.)
 func _focus_at(screen_pos: Vector2) -> void:
 	var dir := pick(screen_pos)
 	if dir == Vector3.ZERO:
 		playtest.clicked(screen_pos, dir, "double-click on the sky")
 		return
-	if locked() and not globe.raw_cells:
-		var info := society_view.hover_info(screen_pos)
-		if info.has("site"):
-			playtest.clicked(screen_pos, dir, "double-click on %s" % _place_hit(info))
-			rig.fly_to(info.site, minf(0.00004, rig._target_dist))
-			return
 	playtest.clicked(screen_pos, dir, "double-click on the land")
-	if locked() and not region_view.low and region_view.terrain_at(dir):
-		come_down(false, dir)
-		return
-	rig.fly_to(dir, rig._target_dist, 0.6)
+	travel.centre(dir)
 
 
 # A place the pointer is on, for the event trace.
@@ -2500,6 +2479,8 @@ func _release_camera() -> void:
 # The wheel zooms. With a brush on, Shift-scroll sizes the brush and
 # Ctrl-scroll sets its strength (some mice send Shift-scroll sideways).
 func _wheel(mb: InputEventMouseButton) -> void:
+	if _over_panel():
+		return
 	var up := mb.button_index in [MOUSE_BUTTON_WHEEL_UP, MOUSE_BUTTON_WHEEL_LEFT]
 	var sideways := mb.button_index in [MOUSE_BUTTON_WHEEL_LEFT, MOUSE_BUTTON_WHEEL_RIGHT]
 	if hand.tool != "" and (mb.shift_pressed or sideways):
@@ -2511,8 +2492,35 @@ func _wheel(mb: InputEventMouseButton) -> void:
 	elif weather_tool == SHAPE_TOOL and (mb.shift_pressed or sideways) and mode_rules().get("broad_land", false):
 		shape_reach_by(1 if up else -1)
 	elif not sideways:
-		# Toward the point under the pointer, as map apps do.
-		rig.zoom(1.0 if up else -1.0, rig.pick(mb.position))
+		# Toward the point under the pointer, as map apps do. Close by the place selected, toward that
+		# place itself: from high up a pointer a little off a town is kilometres off it.
+		rig.zoom(1.0 if up else -1.0, _selected_near(mb.position) if not rig.held else Vector3.ZERO)
+
+
+const NEAR_SELECTED_PX := 70.0
+
+
+func _selected_near(at: Vector2) -> Vector3:
+	var id := int(ui.shell.about().get("group", -1)) if locked() and ui.shell.showing() == "place" else -1
+	var g: Dictionary = sim.get_group(id) if id >= 0 else {}
+	if not g.is_empty():
+		var site: Vector3 = ui.shell.site_of(g)
+		if not rig.behind(site) and rig.screen_point(site).distance_to(at) < NEAR_SELECTED_PX:
+			return site.normalized()
+	return rig.pick(at)
+
+
+# Godot hands a panel the wheel first and the map what the panel leaves over, so a list at its end would
+# move the land behind it. A wheel turned over any panel is the panel's. (Pins stand on the map itself.)
+func _over_panel() -> bool:
+	var at: Node = get_viewport().gui_get_hovered_control()
+	while at is Control:
+		if at.has_meta("pin"):
+			return false
+		if (at as Control).mouse_filter == Control.MOUSE_FILTER_STOP:
+			return true
+		at = at.get_parent()
+	return false
 
 
 func undo() -> void:
@@ -2696,7 +2704,7 @@ func cancel(from_click: bool) -> void:
 func focus_home() -> void:
 	if locked():
 		if region_view.close:
-			look_at_place(region_view.center)
+			travel.over(region_view.center)
 		else:
 			come_down(false, region_view.center)
 	elif selected_cell >= 0 and _selected_dir != Vector3.ZERO:
@@ -2760,7 +2768,7 @@ func _select_at(screen_pos: Vector2) -> void:
 			return
 		if info.has("pair_a"):   # before the river it crosses: a click takes what the tip named
 			playtest.clicked(screen_pos, dir, "a trade route (places %d and %d)" % [int(info["pair_a"]), int(info["pair_b"])])
-			ui.shell.select_route(int(info["pair_a"]), int(info["pair_b"]), info.get("pair_points", PackedVector3Array()), String(info.get("closed", "")))
+			ui.shell.select_route(int(info["pair_a"]), int(info["pair_b"]), info.get("pair_points", PackedVector3Array()))
 			return
 		var river := society_view.river_at(dir)
 		if river != Vector3.ZERO:

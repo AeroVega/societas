@@ -1,0 +1,222 @@
+# Take Me There: the one way to a place. Whatever names a place (a page, the record, the news, the
+# ledger, a double-click) hands its subject here, and the camera flies until that subject stands in the
+# middle of the land left clear of the workspace, at a height that shows all of it. The view then holds
+# it (CameraRig.held): the wheel zooms about it and a turn goes round it, until the player moves the
+# ground. A subject whose spot is only known once its land is drawn (a town's streets, a bridge over
+# its river) is followed there. What has no symbol of its own on the map is ringed and named.
+class_name Travel
+extends Node
+
+const CHECK_MS := 200
+const DISTRICT_KM := 45.0        # a valley or a hill: its district and what lies round it
+const BRIDGE_KM := 0.7
+const STREET_KM := 0.32
+const LAND_KM := 2.0
+const CLOSER := ["Look closer", "Down to the ground", "On the ground"]   # what the button says, by nearness
+const HIGHEST := 0.05            # going over to a place, no higher than the land's own view (globe radii)
+const FROM_ORBIT := 0.6          # how high a place no one knows yet is seen from
+# Events of the land itself, which its valley shows (sim RecordKind): the player's own acts, a river moved, ground reshaped, salt laid
+# bare, an upheaval. Any other is about whoever lives there.
+const LAND_KINDS := [2, 14, 16, 17, 20]
+
+var main: Node
+var mark := {}                   # {direction, name}: the place come to, where the page on view rings no other
+var _where := Callable()         # where the place held stands, as the land there is drawn
+var _checked_ms := 0
+var _told := false
+var _near := 0                   # nearness, as the settlement's page last said it
+
+
+func setup(main_node: Node) -> void:
+	main = main_node
+	name = "Travel"
+
+
+# --- Where to -------------------------------------------------------------------------------------
+
+# A settlement: the whole of it, among its fields.
+func to_town(g: Dictionary, keep_view := true) -> void:
+	if g.is_empty():
+		return
+	var id := int(g["id"])
+	_go(_site(id, g["direction"]), clampf(town_km(g) * 6.0, 3.0, 7.0), {"group": id, "name": GameShell.name_of(g)}, _site.bind(id, g["direction"]), keep_view)
+
+
+# Nearer to a settlement: until its homes fill the view and then, asked again, down to its streets.
+func closer_to_town(g: Dictionary) -> void:
+	if g.is_empty():
+		return
+	var id := int(g["id"])
+	_go(_site(id, g["direction"]), STREET_KM if nearness(g) > 0 else _homes_km(g), {"group": id, "name": GameShell.name_of(g)}, _site.bind(id, g["direction"]), true, true)
+
+
+# Nearer to open land, by the same two steps.
+func closer_to_land(direction: Vector3, words: String) -> void:
+	var there := direction.normalized()
+	_go(there, STREET_KM if nearness_to_land(there) > 0 else LAND_KM, {"direction": there, "name": words}, Callable(), true, true)
+
+
+# A crossing of a river, over its water as drawn. `direction` is its district's middle.
+func to_crossing(direction: Vector3, words: String) -> void:
+	_go(_over_water(direction), BRIDGE_KM, {"direction": direction, "name": words, "where": _over_water.bind(direction)}, _over_water.bind(direction))
+
+
+# A stretch of country: the valley an event happened in, a battlefield.
+func to_land(direction: Vector3, words := "", km := DISTRICT_KM) -> void:
+	_go(direction.normalized(), km, {"direction": direction.normalized(), "name": words if words != "" else _country(direction)})
+
+
+# An entry of the record, or one like it (`kind`, `direction`, and a `bridge` where one was built).
+func to_record(e: Dictionary) -> void:
+	var there: Vector3 = e["direction"]
+	if e.has("bridge"):
+		to_crossing(e["bridge"], "The bridge")
+	elif int(e.get("kind", -1)) in LAND_KINDS:
+		to_land(there)
+	else:
+		to(there)
+
+
+# A place given only as a direction: the settlement whose district it is, the bridge there, or that country.
+func to(direction: Vector3) -> void:
+	if direction == Vector3.ZERO:
+		return
+	var there := direction.normalized()
+	var g := town_at(there)
+	if not g.is_empty():
+		to_town(g)
+	elif main.sim.get_river_crossings().any(func(c): return int(c["kind"]) == 2 and (c["dir"] as Vector3).distance_squared_to(there) < 1e-11):
+		to_crossing(there, "The bridge")
+	else:
+		to_land(there)
+
+
+# Over to a spot at the height the player has, or as low as the land's view.
+func over(direction: Vector3, d := -1.0) -> void:
+	_go(direction.normalized(), (d if d > 0.0 else clampf(main.rig._target_dist, CameraRig.MIN_DIST, HIGHEST)) * _planet_km(), {}, Callable(), false)
+
+
+# Exactly the spot clicked, at the height the player has.
+func centre(direction: Vector3) -> void:
+	_go(direction.normalized(), main.rig._target_dist * _planet_km(), {}, Callable(), false, false, 0.6)
+
+
+# --- What is there ----------------------------------------------------------------------------------
+
+# How far a settlement's homes reach from its middle: about 5.5 m a side for each root of a person
+# (0.8 km out for 22,000 people).
+static func town_km(g: Dictionary) -> float:
+	return 0.0055 * sqrt(maxf(float(g.get("population", 0.0)), 1.0))
+
+
+static func _homes_km(g: Dictionary) -> float:
+	return clampf(town_km(g) * 2.0, 0.8, 2.5)
+
+
+# The settlement whose district has its middle here, the largest if there are several; {} for none.
+func town_at(there: Vector3) -> Dictionary:
+	var best := {}
+	for g in main.groups():
+		if (g["direction"] as Vector3).distance_squared_to(there) < 1e-11 and (best.is_empty() or float(g["population"]) > float(best["population"])):
+			best = g
+	return best
+
+
+# How near the view stands to a settlement: 0 above it, 1 as near as Look closer first goes, 2 in its streets.
+func nearness(g: Dictionary) -> int:
+	return 0 if g.is_empty() else _nearness(_site(int(g["id"]), g["direction"]), _homes_km(g))
+
+
+func nearness_to_land(direction: Vector3) -> int:
+	return _nearness(direction.normalized(), LAND_KM)
+
+
+func _nearness(there: Vector3, first_km: float) -> int:
+	if not at_place(there) or _going_km() > first_km * 1.15:
+		return 0
+	return 2 if _going_km() < STREET_KM * 1.15 else 1
+
+
+# Whether the view looks at a place, or is on its way there.
+func at_place(there: Vector3) -> bool:
+	var rig: CameraRig = main.rig
+	return rig.destination().angle_to(there) * _planet_km() < maxf(0.15, _going_km() * 0.25)
+
+
+func _going_km() -> float:
+	return main.rig.destination_dist() * _planet_km()
+
+
+func _site(id: int, district: Vector3) -> Vector3:
+	return (main.society_view.village_sites.get(id, district) as Vector3).normalized() if main.sim.get_group(id).is_empty() \
+		else main.society_view.village_site(main.sim.get_group(id)).normalized()
+
+
+# The middle of the river in a district; its own middle until the river there is drawn.
+func _over_water(district: Vector3) -> Vector3:
+	var hit: Array = main.sim.river_nearest(district)
+	var middle: Vector3 = hit[2]
+	return middle.normalized() if int(hit[4]) >= 0 and middle.angle_to(district) * _planet_km() < 25.0 else district.normalized()
+
+
+func _country(direction: Vector3) -> String:
+	return Game.sentence(String(main.sim.resource_site(direction, 0).get("place", "")))
+
+
+func _planet_km() -> float:
+	return maxf(float(main.state.get("params", {}).get("radius_km", 6371.0)), 1.0)
+
+
+# --- The way there -----------------------------------------------------------------------------------
+
+# keep_view: Back puts the view here now. never_out: a nearer view of the same place stays as near.
+func _go(there: Vector3, km: float, what: Dictionary, where := Callable(), keep_view := true, never_out := false, seconds := -1.0) -> void:
+	if there == Vector3.ZERO:
+		return
+	var shell: GameShell = main.ui.shell
+	if keep_view:
+		shell.keep_view()
+	mark = what
+	var d := km / _planet_km()
+	if main.locked() and not what.is_empty() and not (main.region_view.build(main.state) and main.sim.knows_place(there)):
+		d = maxf(d, FROM_ORBIT)   # no one the player knows has been there
+	if never_out and at_place(there):
+		d = minf(d, main.rig.destination_dist())
+	main.rig.fly_to(there, clampf(d, CameraRig.MIN_DIST, CameraRig.MAX_DIST), seconds, shell.clear_side())
+	main.rig.held = true
+	_where = where
+	_checked_ms = 0
+	if not _told and not what.is_empty():
+		_told = true
+		main.ui.flash("The wheel stays with %s now. Drag the land to let go." % (what["name"] if what["name"] != "" else "this place"))
+
+
+func forget() -> void:
+	mark = {}
+	_where = Callable()
+
+
+func _process(_delta: float) -> void:
+	var rig: CameraRig = main.rig
+	if rig == null or main.ui == null or not main.locked():
+		return
+	var shell: GameShell = main.ui.shell
+	if rig.held:
+		rig.side_goal = shell.clear_side()
+	if Time.get_ticks_msec() - _checked_ms < CHECK_MS:
+		return
+	_checked_ms = Time.get_ticks_msec()
+	if shell.showing() in ["place", "land"]:
+		var id := int(shell.about().get("group", -1))
+		var near := nearness(main.sim.get_group(id)) if id >= 0 else nearness_to_land(shell.about()["direction"])
+		if near != _near:
+			_near = near
+			shell.refresh_page()
+	if not rig.held:   # let go: what the page on view is about keeps its own ring
+		forget()
+		return
+	if not _where.is_valid():
+		return
+	var there: Vector3 = _where.call()
+	if rig.destination().angle_to(there) * _planet_km() > 0.005:
+		rig.recentre(there)

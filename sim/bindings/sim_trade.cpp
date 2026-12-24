@@ -159,7 +159,7 @@ const Color kGoodColours[15] = {
 };
 const Color kSeaColour(0.80f, 0.92f, 1.0f);
 const Color kClosedColour(0.75f, 0.70f, 0.66f);
-constexpr float kRestAlpha = 0.38f;
+constexpr float kWalkersKm = 4.0f;  // how near a load's people are drawn
 constexpr int kBoatsMax = 48;
 constexpr int kBoatsRoute = 6;
 constexpr int kDotsMax = 80;
@@ -1941,8 +1941,14 @@ static Dictionary trade_line_chunks_from_data(const TradeViewData &data, int ban
         out["dirty"] = dirty;
         return out;
     }
+    // Each line is laid as its middle, with the way across it (NORMAL), how far along and how wide it is
+    // (UV, km) and its style (UV2.x): trade_line.gdshader gives it its breadth, its dashes and its place
+    // before the ground.
     struct ChunkBuf {
         std::vector<Vector3> verts;
+        std::vector<Vector3> sides;
+        std::vector<Vector2> uvs;
+        std::vector<Vector2> styles;
         std::vector<Color> cols;
         std::vector<int32_t> idx;
         Vector3 bmin = Vector3(1e30f, 1e30f, 1e30f);
@@ -1953,42 +1959,46 @@ static Dictionary trade_line_chunks_from_data(const TradeViewData &data, int ban
     const double log10 = std::log(10.0);
     std::unordered_set<uint64_t> painted;
     std::unordered_set<uint64_t> painted_sea;
-    for (const TradePairEntry &p : data.pairs) {
+    // Where two ways share a road, the one with goods on it is the one drawn.
+    std::vector<const TradePairEntry *> order;
+    order.reserve(data.pairs.size());
+    for (const TradePairEntry &p : data.pairs) order.push_back(&p);
+    std::stable_partition(order.begin(), order.end(), [](const TradePairEntry *p) { return p->open && p->traffic >= 1.0; });
+    for (const TradePairEntry *pp : order) {
+        const TradePairEntry &p = *pp;
         const size_t n = p.points.size();
         if (n < 2) continue;
         if (band == 1 && p.open && p.traffic < 10.0) continue;
+        const float style = !p.open ? 2.0f : p.traffic >= 1.0 ? 0.0f : 1.0f;  // closed, active, quiet (TradeView.STATUS)
         const float raw_w =
             (band == 0 ? 0.105f : 0.55f) *
             (1.0f + 0.3f * std::clamp(static_cast<float>(std::log1p(p.traffic) / log10 - 1.0), 0.0f, 3.0f));
         // Quantize width to 0.025 km steps so minor seasonal volume ticks keep chunk hashes stable.
         const float width_km = std::round(raw_w * 40.0f) * 0.025f;
-        const float half_w = 0.5f * width_km * inv_km;
-        Color col = p.open ? kGoodColours[std::clamp(p.main_good, 0, 14)] : kClosedColour;
-        col.a = p.open ? (band == 0 ? kRestAlpha * 0.65f : kRestAlpha) : kRestAlpha * 0.6f;
-        const Color sea_col(kSeaColour.r, kSeaColour.g, kSeaColour.b, col.a);
+        const float half_w = 0.5f * width_km;
+        const Color col = p.open ? kGoodColours[std::clamp(p.main_good, 0, 14)] : kClosedColour;
+        float along = 0.0f;  // km from the first end, so dashes run on over every stretch
 
-        auto emit_seg = [&](const Vector3 &a, const Vector3 &b, const Color &c) {
+        auto emit_seg = [&](const Vector3 &a, const Vector3 &b, const Color &c, float km0, float km1) {
             ChunkBuf &cb = chunks[static_cast<size_t>(trade_chunk_of_dir(a))];
             const Vector3 cross = a.normalized().cross(b - a);
             const float len = cross.length();
-            const Vector3 side = len > 1e-12f ? cross * (half_w / len) : Vector3();
-            const Vector3 v0 = a - side, v1 = a + side, v2 = b - side, v3 = b + side;
+            const Vector3 side = len > 1e-12f ? cross / len : Vector3();
             const int32_t base = static_cast<int32_t>(cb.verts.size());
-            cb.verts.push_back(v0);
-            cb.verts.push_back(v1);
-            cb.verts.push_back(v2);
-            cb.verts.push_back(v3);
-            cb.cols.push_back(c);
-            cb.cols.push_back(c);
-            cb.cols.push_back(c);
-            cb.cols.push_back(c);
+            for (int k = 0; k < 4; ++k) {
+                cb.verts.push_back(k < 2 ? a : b);
+                cb.sides.push_back(side);
+                cb.uvs.push_back(Vector2(k < 2 ? km0 : km1, k % 2 == 0 ? -half_w : half_w));
+                cb.styles.push_back(Vector2(style, 0.0f));
+                cb.cols.push_back(c);
+            }
             cb.idx.push_back(base + 0);
             cb.idx.push_back(base + 1);
             cb.idx.push_back(base + 2);
             cb.idx.push_back(base + 1);
             cb.idx.push_back(base + 3);
             cb.idx.push_back(base + 2);
-            for (const Vector3 &v : {v0, v1, v2, v3}) {
+            for (const Vector3 &v : {a, b}) {
                 cb.bmin.x = std::min(cb.bmin.x, v.x);
                 cb.bmin.y = std::min(cb.bmin.y, v.y);
                 cb.bmin.z = std::min(cb.bmin.z, v.z);
@@ -1998,9 +2008,9 @@ static Dictionary trade_line_chunks_from_data(const TradeViewData &data, int ban
             }
         };
 
-        const size_t step = (kWaySteps >= 2) ? 2 : 1;
-        for (size_t i = 0; i + 1 < n; i += step) {
-            const size_t next_i = std::min(i + step, n - 1);
+        for (size_t i = 0; i + 1 < n; ++i) {
+            const float from_km = along;
+            along += p.points[i].distance_to(p.points[i + 1]) * static_cast<float>(planet_km);
             const uint8_t mode = i / kWaySteps < p.modes.size() ? p.modes[i / kWaySteps] : 0;
             if (mode == 1) continue;  // RIVER
             const bool at_sea = mode == 2;
@@ -2010,23 +2020,15 @@ static Dictionary trade_line_chunks_from_data(const TradeViewData &data, int ban
                 const uint64_t key = (uint64_t(std::min(a, b)) << 32) | uint32_t(std::max(a, b));
                 auto &set_ref = at_sea ? painted_sea : painted;
                 if (!set_ref.insert(key).second) {
-                    i += kWaySteps - step;
+                    for (size_t k = i + 1; k < i + kWaySteps && k + 1 < n; ++k)
+                        along += p.points[k].distance_to(p.points[k + 1]) * static_cast<float>(planet_km);
+                    i += kWaySteps - 1;
                     continue;
                 }
             }
             const Vector3 pa = p.points[i] * (1.0f + 0.035f * inv_km);
-            const Vector3 pb = p.points[next_i] * (1.0f + 0.035f * inv_km);
-            if (!p.open) {
-                const double seg_km = static_cast<double>(pa.distance_to(pb)) * planet_km;
-                const int n_sub = std::max(2, std::min(8, static_cast<int>(std::llround(seg_km / 10.0))));
-                for (int si = 0; si < n_sub; si += 2) {
-                    const float u0 = static_cast<float>(si) / n_sub;
-                    const float u1 = static_cast<float>(si + 1) / n_sub;
-                    emit_seg(pa.lerp(pb, u0), pa.lerp(pb, u1), col);
-                }
-            } else {
-                emit_seg(pa, pb, at_sea ? sea_col : col);
-            }
+            const Vector3 pb = p.points[i + 1] * (1.0f + 0.035f * inv_km);
+            emit_seg(pa, pb, at_sea && p.open ? kSeaColour : col, from_km, along);
         }
     }
 
@@ -2039,6 +2041,8 @@ static Dictionary trade_line_chunks_from_data(const TradeViewData &data, int ban
             core::fnv1a(h, &nv, sizeof(nv));
             core::fnv1a(h, cb.verts.data(), nv * sizeof(Vector3));
             core::fnv1a(h, cb.cols.data(), cb.cols.size() * sizeof(Color));
+            core::fnv1a(h, cb.uvs.data(), cb.uvs.size() * sizeof(Vector2));
+            core::fnv1a(h, cb.styles.data(), cb.styles.size() * sizeof(Vector2));
             chash = static_cast<int64_t>(h | 1ull);
         }
         hp[c] = chash;
@@ -2048,16 +2052,27 @@ static Dictionary trade_line_chunks_from_data(const TradeViewData &data, int ban
         AABB box;
         if (!cb.verts.empty()) {
             PackedVector3Array verts;
+            PackedVector3Array sides;
+            PackedVector2Array uvs, styles;
             PackedColorArray cols;
             PackedInt32Array indices;
             verts.resize(static_cast<int64_t>(cb.verts.size()));
+            sides.resize(static_cast<int64_t>(cb.sides.size()));
+            uvs.resize(static_cast<int64_t>(cb.uvs.size()));
+            styles.resize(static_cast<int64_t>(cb.styles.size()));
             cols.resize(static_cast<int64_t>(cb.cols.size()));
             indices.resize(static_cast<int64_t>(cb.idx.size()));
             std::memcpy(verts.ptrw(), cb.verts.data(), cb.verts.size() * sizeof(Vector3));
+            std::memcpy(sides.ptrw(), cb.sides.data(), cb.sides.size() * sizeof(Vector3));
+            std::memcpy(uvs.ptrw(), cb.uvs.data(), cb.uvs.size() * sizeof(Vector2));
+            std::memcpy(styles.ptrw(), cb.styles.data(), cb.styles.size() * sizeof(Vector2));
             std::memcpy(cols.ptrw(), cb.cols.data(), cb.cols.size() * sizeof(Color));
             std::memcpy(indices.ptrw(), cb.idx.data(), cb.idx.size() * sizeof(int32_t));
             arr.resize(Mesh::ARRAY_MAX);
             arr[Mesh::ARRAY_VERTEX] = verts;
+            arr[Mesh::ARRAY_NORMAL] = sides;
+            arr[Mesh::ARRAY_TEX_UV] = uvs;
+            arr[Mesh::ARRAY_TEX_UV2] = styles;
             arr[Mesh::ARRAY_COLOR] = cols;
             arr[Mesh::ARRAY_INDEX] = indices;
             box = AABB(cb.bmin, cb.bmax - cb.bmin).grow(0.01f);
@@ -2153,8 +2168,15 @@ Dictionary SimCore::prepare_trade_view(double now_years, double shown_closed_yea
     std::vector<uint8_t> way_modes;
     std::vector<std::vector<TradeRouteSummary>> pair_routes;
 
+    // Two places that trade by another way now are not cut off: an old way of theirs is not shown as closed.
+    std::unordered_set<uint64_t> trading;
+    const auto ends_key = [](const core::Route &r) {
+        return (uint64_t(uint32_t(std::min(r.from, r.to))) << 32) | uint32_t(std::max(r.from, r.to));
+    };
+    for (const core::Route &r : so.routes)
+        if (r.open) trading.insert(ends_key(r));
     for (const core::Route &r : so.routes) {
-        if (!r.open && now_years - r.closed_years > shown_closed_years) continue;
+        if (!r.open && (now_years - r.closed_years > shown_closed_years || trading.count(ends_key(r)))) continue;
         const int32_t a = std::min(r.from, r.to), b = std::max(r.from, r.to);
         const bool flip = r.from != a;
         way_cells.clear();
@@ -2928,6 +2950,7 @@ void SimCore::clear_trade_view() {
         cargo_mm_hash_ = 0;
         pack_mm0_.unref();
         pack_mm1_.unref();
+        walkers_mm_.unref();
     }
     std::lock_guard<std::mutex> lock(trade_cache_mu_);
     trade_placed_geo_key_ = String();
@@ -3084,8 +3107,8 @@ PackedInt32Array SimCore::step_trade_traffic(
     const Ref<MultiMesh> &mm_wagons1, const Ref<MultiMesh> &mm_skiffs0, const Ref<MultiMesh> &mm_skiffs1,
     const Ref<MultiMesh> &mm_skiff_wakes, const Vector3 &anchor) {
     PackedInt32Array counts;
-    counts.resize(11);
-    for (int i = 0; i < 11; ++i) counts.set(i, 0);
+    counts.resize(12);
+    for (int i = 0; i < 12; ++i) counts.set(i, 0);
 
     std::shared_ptr<TradeViewData> data;
     {
@@ -3181,7 +3204,7 @@ PackedInt32Array SimCore::step_trade_traffic(
     }
 
     // 2. Sea boats, wagons, and goods dots
-    std::vector<MMInstance> boats0, boats1, wakes, dots, wagons0, wagons1, packs0, packs1;
+    std::vector<MMInstance> boats0, boats1, wakes, dots, wagons0, wagons1, packs0, packs1, walkers;
     const float boat_km = kModelBoatM * kKmPerM;
     const float boat_size = boat_km / static_cast<float>(planet_km);
     const float dot_s = 0.45f / static_cast<float>(planet_km);
@@ -3411,6 +3434,16 @@ PackedInt32Array SimCore::step_trade_traffic(
                     if (d <= wagon_lod0_max) (pack ? packs0 : wagons0).push_back(MMInstance{wt_l, cust});
                     if (d >= wagon_lod1_min) (pack ? packs1 : wagons1).push_back(MMInstance{wt_l, cust});
                     ++pair_wagons;
+                    // The people with it, near enough to be made out: one leads, one walks beside the load.
+                    if (d <= kWalkersKm && walkers_mm_.is_valid()) {
+                        const AABB &load = pack ? pack_bounds_ : wagon_bounds;
+                        for (int who = 0; who < 2; ++who) {
+                            const Vector3 step(who == 0 ? 0.35f : load.position.x + load.size.x + 0.7f, load.position.y,
+                                               who == 0 ? load.position.z - 1.3f : 0.6f);
+                            walkers.push_back(MMInstance{Transform3D(wt.basis, local + wt.basis.xform(step)),
+                                                         Color(-1.0f, 8.0f, g_hash(r.from * 57 + r.to + who, j * 5 + r.good), 0.0f)});
+                        }
+                    }
                 } else if (show_dots && d > dot_min_km && static_cast<int>(dots.size()) < kDotsMax) {
                     const Vector3 &pt = point;
                     dots.push_back(MMInstance{
@@ -3470,6 +3503,7 @@ PackedInt32Array SimCore::step_trade_traffic(
     upload_mm(mm_skiff_wakes, skiff_wakes, false, mm_scratch_[8]);
     if (pack_mm0_.is_valid()) upload_mm(pack_mm0_, packs0, true, mm_scratch_[13]);
     if (pack_mm1_.is_valid()) upload_mm(pack_mm1_, packs1, true, mm_scratch_[14]);
+    if (walkers_mm_.is_valid()) upload_mm(walkers_mm_, walkers, true, mm_scratch_[15]);
 
     counts.set(0, static_cast<int32_t>(boats0.size()));
     counts.set(1, static_cast<int32_t>(boats1.size()));
@@ -3482,13 +3516,98 @@ PackedInt32Array SimCore::step_trade_traffic(
     counts.set(8, static_cast<int32_t>(skiff_wakes.size()));
     counts.set(9, static_cast<int32_t>(packs0.size()));
     counts.set(10, static_cast<int32_t>(packs1.size()));
+    counts.set(11, static_cast<int32_t>(walkers.size()));
     return counts;
 }
 
-void SimCore::set_trade_pack_meshes(const Ref<MultiMesh> &mm0, const Ref<MultiMesh> &mm1, const AABB &bounds) {
+void SimCore::set_trade_pack_meshes(const Ref<MultiMesh> &mm0, const Ref<MultiMesh> &mm1, const AABB &bounds,
+                                    const Ref<MultiMesh> &walkers) {
     pack_mm0_ = mm0;
     pack_mm1_ = mm1;
     pack_bounds_ = bounds;
+    walkers_mm_ = walkers;
+}
+
+// The way one route's goods go, as the map draws it, from where they set out: unit directions, with the mode of
+// each stretch between two of them (TravelMode) and whether it lies on water: a way by sea runs from the middle
+// of one district to another's, and its first and last of it is over the shore. River stretches run along the
+// river's own course. Empty when the route is not on the map now.
+Dictionary SimCore::trade_way(int route) const {
+    Dictionary out;
+    std::shared_ptr<TradeViewData> data;
+    {
+        std::lock_guard<std::mutex> lock(trade_mu_);
+        data = active_trade_;
+    }
+    if (!data) return out;
+    const TradePairEntry *way = nullptr;
+    const TradeRouteSummary *load = nullptr;
+    for (const TradePairEntry &p : data->pairs)
+        for (uint32_t ri = p.route_begin; ri < p.route_end; ++ri)
+            if (data->routes[ri].id == route) {
+                way = &p;
+                load = &data->routes[ri];
+            }
+    if (!way || way->points.size() != (way->cells.size() - 1) * kWaySteps + 1) return out;
+    std::shared_ptr<const RiverCoursesCache> courses;
+    std::shared_ptr<const std::vector<uint8_t>> passages;
+    {
+        std::lock_guard<std::mutex> lock(spatial_mu_);
+        courses = river_courses_;
+        passages = river_passages_;
+    }
+    std::vector<Vector3> dirs;
+    std::vector<uint8_t> modes, afloat;
+    std::vector<Vector3> reach;
+    const std::shared_ptr<const core::Snapshot> snap = current_snapshot();
+    if (!snap || !snap->has_planet || !snap->grid) return out;
+    const core::DrawnLand drawn = drawn_land(*snap, nullptr);
+    dirs.push_back(way->points.front().normalized());
+    auto on = [&](const Vector3 &p, uint8_t mode, bool on_water) {
+        const Vector3 d = p.normalized();
+        if (d.distance_squared_to(dirs.back()) < 1e-14f) return;
+        dirs.push_back(d);
+        modes.push_back(mode);
+        afloat.push_back(on_water ? 1 : 0);
+    };
+    for (size_t e = 0; e + 1 < way->cells.size(); ++e) {
+        const uint8_t mode = e < way->modes.size() ? way->modes[e] : 0;
+        bool rev = false;
+        if (mode == 1 && courses && !courses->edges.empty() &&
+            courses->find_path(way->path_dirs[e], way->path_dirs[e + 1], passages.get(), reach, rev) && reach.size() >= 2) {
+            for (const Vector3 &p : reach) on(p, mode, true);
+            continue;
+        }
+        for (size_t k = 1; k <= kWaySteps; ++k) {
+            const Vector3 a = way->points[e * kWaySteps + k - 1], b = way->points[e * kWaySteps + k];
+            if (mode != 2) {
+                on(b, mode, false);
+                continue;
+            }
+            for (int j = 1; j <= 16; ++j) {  // fine enough to find the shore
+                const Vector3 d = a.lerp(b, j / 16.0f).normalized();
+                on(d, mode, drawn.wet(to_core(d)));
+            }
+        }
+    }
+    if (load->from != way->a) {
+        std::reverse(dirs.begin(), dirs.end());
+        std::reverse(modes.begin(), modes.end());
+        std::reverse(afloat.begin(), afloat.end());
+    }
+    PackedVector3Array points;
+    PackedByteArray kinds, water;
+    water.resize(static_cast<int64_t>(afloat.size()));
+    if (!afloat.empty()) std::memcpy(water.ptrw(), afloat.data(), afloat.size());
+    out["afloat"] = water;
+    points.resize(static_cast<int64_t>(dirs.size()));
+    kinds.resize(static_cast<int64_t>(modes.size()));
+    std::memcpy(points.ptrw(), dirs.data(), dirs.size() * sizeof(Vector3));
+    if (!modes.empty()) std::memcpy(kinds.ptrw(), modes.data(), modes.size());
+    out["points"] = points;
+    out["modes"] = kinds;
+    out["carts"] = load->carts;
+    return out;
 }
 
 Dictionary SimCore::hover_trade_route(const Vector2 &screen, const Transform3D &camera, const Projection &projection,
@@ -3610,6 +3729,7 @@ Dictionary SimCore::hover_trade_route(const Vector2 &screen, const Transform3D &
         rd_entry["good"] = r.good;
         rd_entry["open"] = r.open;
         rd_entry["arrived_last"] = r.arrived_last;
+        rd_entry["arrived"] = r.arrived;
         rd_entry["delivered"] = r.delivered;
         rd_entry["land_days"] = r.land_days;
         rd_entry["river_days"] = r.river_days;

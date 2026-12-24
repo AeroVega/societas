@@ -1,9 +1,9 @@
 # Whole-game UI: a trade route, read from both ends (SimCore.route_story). What
 # goes each way and how much is lost, what the way is to each end, and what can
-# be done about it. The cargo is followed by the route follower that already
-# exists (Part2Hud._route); this page asks it to and keeps the way back.
+# be done about it, how the way stands and its last load. That load is followed
+# by the route follower (Part2Hud._route); this page asks it to and says how it goes.
 #   args: a, b (group ids; a is the end the player came from), points (the
-#   drawn way, when the map had it), closed (when and why, for a way no one uses now)
+#   drawn way, when the map had it)
 extends ShellPage
 
 const FLOW_LINES := 3
@@ -15,7 +15,7 @@ const PROJECTS := [[25, "A market truce", "Raids between the two peoples stop fo
 
 var story := {}
 var _moving := false     # goods go between them now
-var _from_pose := {}     # where the player was looking when the cargo was followed
+var _ride := {}          # the lines about the load being followed, kept as it goes: {title, load, day, bar}
 
 
 func title() -> String:
@@ -42,7 +42,7 @@ func lit_path() -> PackedVector3Array:
 
 
 func key() -> Array:
-	return [society().get("season", 0), main.ui.part2._route.following]
+	return [society().get("season", 0), main.ui.part2._route.following, main.state.get("paused", false)]
 
 
 func leave() -> void:
@@ -60,10 +60,51 @@ func build() -> void:
 		return
 	var near := _end(int(args["a"]))
 	var far := _end(int(args["b"]))
+	if main.ui.part2._route.following:
+		_follow_lines()
 	_flows(near, far)
 	_side(near)
 	_side(far)
 	_actions(near, far)
+
+
+# The load being followed: what it is, and how far it has come.
+func _follow_lines() -> void:
+	var box := section("")
+	_ride = {"title": ShellTheme.label("", ShellTheme.SECTION, ShellTheme.TEXT, ShellTheme.bold()), "load": para(""), "day": small(""),
+		"bar": meter(0.0, ShellTheme.ACCENT)}
+	for k in ["title", "load", "bar", "day"]:
+		box.add_child(_ride[k])
+	_say_ride()
+
+
+func _say_ride() -> void:
+	var w: Dictionary = main.ui.part2._route.words()
+	for k in ["title", "load", "day"]:
+		if _ride[k].text != w[k]:
+			_ride[k].text = w[k]
+	(_ride["bar"] as ProgressBar).value = w["share"]
+
+
+func _process(_delta: float) -> void:
+	if not _ride.is_empty() and main.ui.part2._route.following:
+		_say_ride()
+
+
+# How the way stands, and the last load that went along it.
+func _standing(box: VBoxContainer) -> void:
+	var status := int(story.get("status", 3))
+	var words := "%s: %s." % [TradeView.STATUS[status], TradeView.STATUS_WORDS[status]]
+	if status == 2:
+		words = "Closed since year %d%s." % [Game.part2_year(float(story["closed_years"])),
+			": " + String(story["closed_why"]) if String(story["closed_why"]) != "" else ""]
+	box.add_child(para(words))
+	var last: Dictionary = story.get("load", {})
+	if not last.is_empty():
+		var lost := roundf(float(last["sent"])) - roundf(float(last["arrived"]))
+		box.add_child(small("Last load, year %d: %s %s from %s, %s arrived%s." % [Game.part2_year(float(last["years"])), Part2Hud.num(float(last["sent"])),
+			shell.good_name(int(last["good"])), shell.group_name(int(last["from"])), Part2Hud.num(float(last["arrived"])),
+			", %s lost" % Part2Hud.num(lost) if lost >= 0.5 else ""]))
 
 
 # Both ends side by side, and the goods between them.
@@ -74,9 +115,9 @@ func _flows(near: Dictionary, far: Dictionary) -> void:
 		if int(p["other"]) == int(far["group"]):
 			pair = p
 	_moving = not pair.is_empty()
+	if not main.ui.part2._route.following:   # the load followed says it already
+		_standing(box)
 	if not _moving:
-		var closed := String(args.get("closed", ""))
-		box.add_child(para("No goods move between them now." + (" " + closed + "." if closed != "" else "")))
 		return
 	var flows: Array = []
 	for f in pair["in"]:
@@ -92,9 +133,6 @@ func _flows(near: Dictionary, far: Dictionary) -> void:
 			"lost": 1.0 - float(f[0]["delivered"]), "outward": f[1], "amount": float(f[0]["amount"]),
 			"colour": TradeView.GOOD_COLOURS[clampi(int(f[0]["good"]), 0, TradeView.GOOD_COLOURS.size() - 1)]})
 	box.add_child(diagram)
-	var last := float(story.get("cargo_years", -1.0))
-	if last >= 0.0:
-		box.add_child(small("The last load of %s came in year %d." % [shell.good_name(int(story.get("good", 0))), Game.part2_year(last)]))
 
 
 # What the way is to one end: their trader's words (or the line that matters), and the figures on demand.
@@ -144,32 +182,30 @@ func footer() -> Array[Control]:
 	if not story.get("valid", false):
 		return out
 	var follower = main.ui.part2._route
-	if not _from_pose.is_empty() and not follower.following:
-		out.append(ShellTheme.button("Return to your view", func():
-			shell.restore_pose(_from_pose)
-			_from_pose = {}
-			shell.refresh_page()))
-	else:
-		var b := int(args["b"])
-		out.append(ShellTheme.button("Visit %s" % shell.group_name(b), func(): shell.open_place(b, true, true)))
-	if not _moving and not follower.following:   # nothing to follow
-		var a := int(args["a"])
-		out.push_front(ShellTheme.button("Visit %s" % shell.group_name(a), func(): shell.open_place(a, true, true)))
+	if follower.following:
+		return [ShellTheme.button("Stop following", _stop, "PrimaryButton")]
+	if story.has("load"):
+		if main.state.get("paused", false) and int(story["status"]) in [0, 1]:
+			var on := ShellTheme.button("Run time and follow", _follow.bind(true))
+			on.tooltip_text = "Lets time run and goes with the next load there is"
+			out.append(on)
+		var again := ShellTheme.button("Replay the last load", _follow.bind(false), "PrimaryButton")
+		again.tooltip_text = "Goes with the load of year %d again, from where it set out to where it came in" % Game.part2_year(float(story["load"]["years"]))
+		out.append(again)
 		return out
-	out.append(ShellTheme.button("Stop following" if follower.following else "Follow the cargo", _toggle_follow, "PrimaryButton"))
-	(out[-1] as Button).disabled = lit_path().size() < 2
+	for id in [int(args["a"]), int(args["b"])]:
+		out.append(ShellTheme.button("Visit %s" % shell.group_name(id), func(): shell.open_place(id, true, true)))
 	return out
 
 
-func _toggle_follow() -> void:
-	var follower = main.ui.part2._route
-	if follower.following:
-		follower.stop_follow()
-	else:
-		if _from_pose.is_empty():
-			_from_pose = shell.pose()
-		if follower.open(int(args["a"]), int(args["b"]), lit_path()):
-			follower.toggle_follow()
+func _stop() -> void:
+	main.ui.part2._route.stop_follow()
+	shell.refresh_page()
+
+
+func _follow(next: bool) -> void:
+	shell.keep_view()
+	main.ui.part2._route.start(int(args["a"]), int(args["b"]), next)
 	shell.refresh_page()
 
 

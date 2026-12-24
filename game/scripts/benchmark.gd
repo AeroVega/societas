@@ -194,7 +194,7 @@ func _load_part2(tree: SceneTree, path: String) -> void:
 			if sites == 0:
 				at = m["direction"]
 			sites += 1
-	main.show_problem(at)
+	main.travel.over(at)
 	await tree.create_timer(2.0).timeout
 	print("part 2 benchmark world (from %s): %d people in %d groups, %d peoples, %d old village sites, year %d" % [
 		path, int(main.state["society"]["population"]), main.state["society"]["group_count"],

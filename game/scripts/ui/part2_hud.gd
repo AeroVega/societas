@@ -951,8 +951,8 @@ func _update_preview(state: Dictionary) -> void:
 			actions.add_theme_constant_override("h_separation", 6)
 			actions.add_theme_constant_override("v_separation", 6)
 			_preview_box.add_child(actions)
-			actions.add_child(ShellTheme.button("Where it falls", func(): main.show_problem(pv.direction)))
-			actions.add_child(ShellTheme.button("Downwind", func(): main.show_problem(pv.downwind)))
+			actions.add_child(ShellTheme.button("Where it falls", func(): main.travel.over(pv.direction)))
+			actions.add_child(ShellTheme.button("Downwind", func(): main.travel.over(pv.downwind)))
 			actions.add_child(ShellTheme.button("Both", func():
 				main.come_down(true)
 				main.frame_weather(pv.direction, pv.downwind)))
@@ -1350,9 +1350,10 @@ func _process(_delta: float) -> void:
 	if not is_visible_in_tree():
 		return
 	_age_notice()
-	if _route.following:
-		_route.step_follow()
-	if tip_frozen or _route_pinned or _route.following:
+	if _route.following:   # the eye is on the load, not on what the pointer happens to rest over
+		_set_tip({})
+		return
+	if tip_frozen or _route_pinned:
 		return
 	if main.rig != null and main.rig.flying():
 		_set_tip({})

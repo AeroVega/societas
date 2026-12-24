@@ -113,6 +113,19 @@ struct RouteStory {
     double delivered = 1.0;
     double cargo_years = -1.0;        // the last season it carried
     std::string cargo;                // "timber from Tavi to Mimimis"
+    // How the way stands: goods came in the last year or this one; it is open and nothing came; it is
+    // closed (when and why); or no goods have gone between them.
+    enum class Status : uint8_t { Active, Quiet, Closed, None };
+    Status status = Status::None;
+    double closed_years = -1.0;
+    std::string closed_why;
+    // The last season's load that went between them, by whichever route carried last.
+    struct Load {
+        int32_t route = -1, from = -1, to = -1, good = -1;
+        double years = -1.0, sent = 0.0, arrived = 0.0;
+        double land_days = 0.0, river_days = 0.0, sea_days = 0.0;
+        std::vector<int32_t> hops;    // the villages it went through, ends included
+    } load;
 };
 RouteStory route_story(const Society &s, SocietyWorld &world, int32_t a, int32_t b, double now_years);
 

@@ -934,6 +934,43 @@ TEST_CASE("a route's two ends each have a trader speaking of it, from its number
     CHECK(from.trader.text.find("We lose 17%") != std::string::npos);
     CHECK(from.trader.text.find("only began") != std::string::npos);
     MESSAGE(from.place << ": " << from.trader.text << " / " << to.place << ": " << to.trader.text);
+    // How the way stands, and its last load: none yet, then the season's own; closed, it says why and keeps it.
+    CHECK(st.status == RouteStory::Status::Active);
+    CHECK(st.load.route == -1);
+    Route &way = mut(sim).routes.back();
+    way.cargo_years = sim.era_years();
+    way.cargo_sent = 12.0;
+    way.cargo_arrived = 10.0;
+    // What is said there about other things, or the same thing twice, is not said of this way.
+    Voice v;
+    v.group = way.from;
+    v.people = live[0]->people;
+    v.years = sim.era_years();
+    for (const char *text : {"The river is low.", "Our grain goes far.", "Our grain goes far."}) {
+        v.id = mut(sim).next_voice++;
+        v.text = text;
+        mut(sim).voices.push_back(v);
+    }
+    const RouteStory loaded = sim.route_story(way.from, way.to);
+    CHECK(loaded.load.route == way.id);
+    CHECK(loaded.load.sent == 12.0);
+    CHECK(loaded.load.arrived == 10.0);
+    const RouteEnd &giver = loaded.a.group == way.from ? loaded.a : loaded.b;
+    int about = 0;
+    for (const auto &said : giver.said) {
+        CHECK(said.text != "The river is low.");
+        about += said.text == "Our grain goes far.";
+    }
+    CHECK(about == 1);
+    way.arrived_last = way.arrived = 0.0;
+    CHECK(sim.route_story(way.from, way.to).status == RouteStory::Status::Quiet);
+    way.open = false;
+    way.closed_years = sim.era_years();
+    way.closed_why = "war";
+    const RouteStory shut = sim.route_story(way.from, way.to);
+    CHECK(shut.status == RouteStory::Status::Closed);
+    CHECK(shut.closed_why == "war");
+    CHECK(shut.load.route == way.id);
 }
 
 TEST_CASE("Sandbox crosses the shore: the sea floor rises into land, and a coast sunk moves its people") {
