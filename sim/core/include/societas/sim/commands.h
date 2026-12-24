@@ -90,8 +90,10 @@ enum class CommandType : int32_t {
     RestoreAge = 58,    // this chapter's land as it was before the player changed it
     // Clear Instruments: a playtester's hold on Part 2's clock (Simulation::Playtest); never a player's.
     Playtest = 59,      // the PlaytestAid `act`, on or off by `flag` (RunToYear: the era year in `brush.strength`)
+    // Let Time Run (society.h, RunUntil).
+    RunUntil = 60,      // `act` a RunUntil: time runs until a result or a decision, or (0) under ordinary rules again
 };
-constexpr int32_t kLastCommandType = 59;
+constexpr int32_t kLastCommandType = 60;
 constexpr int32_t kFirstShapingCommand = 45;
 constexpr int32_t kLastShapingCommand = 55;
 
@@ -184,6 +186,12 @@ struct Command {
         Command c;
         c.type = CommandType::GenerationJump;
         c.act = start ? 1 : 0;
+        return c;
+    }
+    static Command run_until(int32_t goal) {
+        Command c;
+        c.type = CommandType::RunUntil;
+        c.act = goal;
         return c;
     }
     static Command set_speed(int index) {

@@ -740,6 +740,17 @@ struct GreatPerson {
     static constexpr double reach_km = 600.0;
 };
 
+// What time has been let run to. Beyond an event, a run passes over everything but a crisis
+// (news.cpp, notify_event): milestones wait in the feed. Saved in the byte that once held only
+// "run to the next event" (0 or 1).
+enum class RunUntil : uint8_t {
+    None = 0,      // ordinary time: news that matters stops it
+    Event = 1,     // at top speed, the next event that may stop time
+    Result = 2,    // an act the player made shows whether it held (modes.h, Watch)
+    Decision = 3,  // Carry the flame: something for the player to decide, or the watch's end
+};
+constexpr int32_t kLastRunUntil = 3;
+
 struct Society {
     struct ReserveCharter {
         int64_t until = 0;
@@ -921,7 +932,7 @@ struct Society {
     double last_again_years = -1e9; // the last award for coming through hard times again
     std::vector<ScoreSample> scores;
     Attention attention = Attention::Problems;
-    bool run_to_event = false;
+    RunUntil run_until = RunUntil::None;
     bool news_never_stops = false;  // a playtester's switch (PlaytestAid::NoStops): not saved
     Interrupt interrupt;
     // Where the story begins (sim/start.h). A start the player chose scales
@@ -1082,6 +1093,8 @@ constexpr double kPlentyMana = 5.0;          // a generation without hunger anyw
 struct ClockRequest {
     bool pause = false;
     bool slow = false;   // to a year a second, if faster
+    int32_t result = -1;  // the pause is a RunUntil::Result's: the followed act's record entry
+    std::string why;      // the pause is Carry the flame's: what there is to decide
 };
 
 // Starts Part 2's society at the species' arrival: the homeland's bands, the

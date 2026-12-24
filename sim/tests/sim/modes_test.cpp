@@ -113,7 +113,7 @@ TEST_CASE("modes: both branches from the same emergence save keep their own rule
         CHECK(ch.speed_index() == modes::kChroniclesTopSpeed);
         ch.apply(Command::of(CommandType::RunToEvent));
         CHECK(ch.speed_index() == modes::kChroniclesTopSpeed);
-        CHECK(ch.speed_years_per_second() == doctest::Approx(1.0));
+        CHECK(std::string(society::kSpeedNames[ch.speed_index()]) == "1 week/s");  // owner's decision, December 24, 2026
     }
 
     SUBCASE("Mana: free in Sandbox, paid and refused when short in Chronicles") {
@@ -505,7 +505,8 @@ TEST_CASE("the generation's jump: earned in Chronicles, free in Sandbox, 30 real
         CHECK_FALSE(ch.jumping());
         CHECK(ch.era_years() == doctest::Approx(from + modes::kJumpYears));
         CHECK(ch.paused());
-        CHECK(ch.speed_index() == society::kDefaultSpeed);
+        CHECK(ch.speed_index() == modes::kChroniclesTopSpeed);
+        CHECK(ch.last_stop().cause == StopCause::JumpEnded);
         CHECK(ch.society().play.jumps == 1);
         CHECK_FALSE(ch.society().play.jump.report.empty());
         CHECK(ch.society().play.jump.report_years - ch.society().play.jump.report_from == doctest::Approx(modes::kJumpYears));

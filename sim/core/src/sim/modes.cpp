@@ -705,9 +705,14 @@ void season_play(Ctx &x) {
             }
         }
         s.add(e);
+        if (s.run_until == RunUntil::Result && x.req.result < 0) {
+            x.req.pause = true;
+            x.req.result = w.record;
+        }
         if (held && s.mode == PlayMode::Chronicles)
             notify(x, kInterruptMana, e.title + ": " + w.outcome, true, e.place, -1);
     }
+    if (x.req.result >= 0) s.run_until = RunUntil::None;
 
     // What came of the resource edits: a bed found, trade that changed, a shortage.
     for (ResourceEdit &ed : s.play.edits) {

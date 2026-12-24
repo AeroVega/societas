@@ -104,11 +104,14 @@ enum class StopCause : int32_t {
     Step = 4,       // a single season or year asked for has been taken
     JumpEnded = 5,  // the generation has passed
     YearReached = 6,  // PlaytestAid::RunToYear
+    Result = 7,     // RunUntil::Result: an act the player made was judged
 };
 struct ClockStop {
     uint64_t serial = 0;  // counts the stops of this world
     StopCause cause = StopCause::None;
     double years = -1.0;  // the era clock then
+    std::string why;      // in words, for the player (empty when they asked)
+    int32_t record = -1;  // Result: the act's entry in the record
 };
 
 // A playtester's hold on Part 2's clock. Tools' settings, not the world's: neither saved nor hashed.
@@ -326,7 +329,7 @@ public:
     // so views know when life's spread or the rain must be redrawn.
     uint64_t eon_serial() const { return eon_serial_; }
     uint64_t society_serial() const { return society_serial_; }
-    // Part 2's fastest speed: Chronicles stops at a year a second, except during an earned jump.
+    // Part 2's fastest speed: Chronicles stops at modes::kChroniclesTopSpeed, except during an earned jump.
     int max_speed_index() const {
         if (!locked()) return kSpeedCount - 1;
         if (society_.play.jump.running() || playtest_.uncapped) return society::kLastSpeedIndex;
@@ -543,7 +546,7 @@ private:
     bool paused_ = false;
     Playtest playtest_;
     ClockStop last_stop_;
-    void stopped(StopCause cause);  // notes why the clock now stands still
+    void stopped(StopCause cause, std::string why = {}, int32_t record = -1);
     double atmosphere_last_ = 0.0;
     bool terrain_dirty_ = true;
     // The winds' shape and the sea are solved again at this tick, or every

@@ -65,7 +65,7 @@ TEST_CASE("playtest: a run stops on its year exactly, whatever the speed, and sa
         sim.apply(Command::playtest(PlaytestAid::RunToYear, true, to));
         CHECK_FALSE(sim.paused());
         CHECK(sim.speed_index() == sim.max_speed_index());
-        run(sim, 4000);
+        run(sim, 16000);
         CHECK(sim.paused());
         CHECK(sim.era_years() == to);
         CHECK(sim.playtest().run_to_years == -1.0);
@@ -118,7 +118,7 @@ TEST_CASE("playtest: a year gone by, no year at all or an unknown aid is refused
     begin_chronicles(sim);
     sim.apply(Command::playtest(PlaytestAid::NoStops, true));
     sim.apply(Command::playtest(PlaytestAid::RunToYear, true, 3.0));
-    run(sim, 1000);
+    run(sim, 6000);
     REQUIRE(sim.era_years() == 3.0);
     for (const double year : {3.0, 1.0, -5.0, std::numeric_limits<double>::quiet_NaN(), std::numeric_limits<double>::infinity()}) {
         sim.apply(Command::playtest(PlaytestAid::RunToYear, true, year));

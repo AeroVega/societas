@@ -114,6 +114,7 @@ public:
     void set_attention(int level);
     void set_news_override(int kind, int mode);
     void run_to_event();
+    void run_until(int goal);  // RunUntil
     void set_tool_preview(int tool, const godot::Vector3 &direction, int turn = 0);
     // Sprint 7: move the river nearest a place through it (the preview is
     // tool 2 of set_tool_preview, in later snapshots under state.river_preview),

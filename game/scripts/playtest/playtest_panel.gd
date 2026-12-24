@@ -191,6 +191,8 @@ func _process(_delta: float) -> void:
 	var held := tools.held_text()
 	_held.text = "Playtest: " + held
 	_held.visible = held != ""
+	var note: TimeNote = main.ui.shell.time_note
+	_held.position.y = GameShell.BAR + GameShell.EDGE + (note.size.y + 2.0 if note.visible else 0.0)
 	if not (_box.visible and _body.visible):
 		return
 	_readout.text = "\n".join(tools.readout())

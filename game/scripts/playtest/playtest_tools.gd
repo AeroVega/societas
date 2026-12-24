@@ -10,7 +10,7 @@ const NO_STOPS := 1
 const RUN_TO := 2
 # StopCause, in words.
 const STOPS := ["", "", "news", "Carry the flame waits for a choice", "the single step asked for was taken", "the generation has passed",
-	"the year asked for was reached"]
+	"the year asked for was reached", "what the player did was judged"]
 
 var main: Node
 var trace := EventTrace.new()

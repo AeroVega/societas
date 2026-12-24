@@ -42,6 +42,20 @@ bool group_in_problem_followed(const Society &s, int32_t problem_id) {
     return false;
 }
 
+// Whether trouble strikes what a run is waiting on: a community whose act is being followed, a
+// home of the family that carries the flame, or anyone the player's own act brought it to.
+bool at_stake(const Society &s, const Event &ev) {
+    const auto concerns = [&](int32_t gid) {
+        if (gid < 0) return false;
+        if (s.run_until == RunUntil::Decision) return s.flame.index(gid) >= 0;
+        return std::any_of(s.play.watches.begin(), s.play.watches.end(),
+                           [&](const Watch &w) { return w.state == 0 && w.group == gid; });
+    };
+    if (concerns(ev.group_id)) return true;
+    const Problem *p = ev.problem >= 0 ? s.problem(ev.problem) : nullptr;
+    return p && (p->cause_record >= 0 || std::any_of(p->groups.begin(), p->groups.end(), concerns));
+}
+
 }  // namespace
 
 void FeedItem::save(ByteWriter &w) const {
@@ -470,6 +484,10 @@ void notify_event(Ctx &x, news::Event ev) {
 
     bool pause = false;
     bool slow = false;
+    // Time let run to a result or a decision: only a crisis stops it on the way, and trouble that
+    // the player could still turn from the flame's family. Being near an old act is not enough.
+    const bool long_run = s.run_until == RunUntil::Result || s.run_until == RunUntil::Decision;
+    const bool stake = long_run && news::at_stake(s, ev);
 
     if (s.attention == Attention::Never || s.news_never_stops) {
         // Muted: nothing interrupts; everything still enters the feed & record.
@@ -480,6 +498,10 @@ void notify_event(Ctx &x, news::Event ev) {
         slow = false;
     } else if (ov == news::Override::Always) {
         pause = true;
+    } else if (long_run) {
+        const bool crisis = kind == kInterruptCrisis || kind == kInterruptWar || kind == kInterruptUpheaval || kind == kInterruptRaid;
+        const bool warning = kind == kInterruptWarning || kind == kInterruptRaidWarning;
+        pause = (crisis && (followed || stake || sc.total >= bar)) || (warning && stake && s.run_until == RunUntil::Decision && s.flame.fed < Flame::goal);
     } else if (s.attention == Attention::Everything) {
         pause = true;
     } else {
@@ -490,7 +512,7 @@ void notify_event(Ctx &x, news::Event ev) {
             const bool major_kind = kind == kInterruptCrisis || kind == kInterruptWar ||
                                     kind == kInterruptUpheaval || kind == kInterruptHarvest ||
                                     kind == kInterruptRaid;
-            if (priority || major_kind || sc.total >= effective_bar + 10.0 || s.run_to_event) {
+            if (priority || major_kind || sc.total >= effective_bar + 10.0 || s.run_until == RunUntil::Event) {
                 pause = true;
             } else {
                 slow = true;
@@ -499,7 +521,7 @@ void notify_event(Ctx &x, news::Event ev) {
     }
 
     // Cooldown & problem repeat rules.
-    const bool priority = followed || acted || ov == news::Override::Always;
+    const bool priority = followed || (long_run ? stake : acted) || ov == news::Override::Always;
     const bool repeat = ev.problem >= 0 && s.problem(ev.problem) && s.problem(ev.problem)->alerted;
     const bool soon = x.now - s.interrupt.years < society::kQuietYears && kind != kInterruptHarvest;
     const bool bypass_cooldown = kind == kInterruptWar || kind == kInterruptUpheaval ||
@@ -509,12 +531,12 @@ void notify_event(Ctx &x, news::Event ev) {
         slow = false;
     }
 
-    if (s.run_to_event) {
+    if (s.run_until == RunUntil::Event) {
         if (!pause) {
             // Fast-forward only stops on a pause; still record into feed below.
             slow = false;
         } else {
-            s.run_to_event = false;
+            s.run_until = RunUntil::None;
         }
     }
 

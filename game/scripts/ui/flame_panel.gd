@@ -16,6 +16,7 @@ var _report := UiTheme.note("")
 var _action: Button
 var _year: Button
 var _step: Button
+var _run: Button
 var _rain: Button
 var _rain_site := Vector3.ZERO
 var _visit: Button
@@ -85,6 +86,28 @@ func setup(game: Node) -> void:
 	for b in [_step, _year]:
 		steps.add_child(b)
 		b.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	_run = ShellTheme.button("", _run_on, "PrimaryButton")
+	add_child(_run)
+
+
+# Time runs, at the speed the bar shows, to the next thing there is to decide.
+func _run_on() -> void:
+	if _running():
+		main.set_paused(true)
+	else:
+		main.sim.run_until(TimeNote.DECISION)
+
+
+func _running() -> bool:
+	return int(main.state.society.get("run_until", 0)) == TimeNote.DECISION and not main.state.get("paused", false)
+
+
+func _sync_run(f: Dictionary) -> void:
+	var met: bool = f.fed >= f.goal
+	_run.visible = f.active
+	_run.text = "Pause" if _running() else ("Finish the watch   ›" if met else "Run to the next decision   ›")
+	_run.tooltip_text = ("Time runs until the 25 years are over." if met
+		else "Time runs until a new band leaves, the flame can be passed on, trouble threatens one of these homes, or the watch ends.")
 
 
 func _compact() -> void:
@@ -95,7 +118,7 @@ func _compact() -> void:
 
 func begin(id: int) -> void:
 	var so: Dictionary = main.state.society
-	main.set_paused(true)
+	main.set_paused(true, "Carry the flame is open")
 	_compact()
 	_choosing = so.flame.origin < 0 or (id >= 0 and not so.flame.active)
 	selected = id
@@ -126,7 +149,7 @@ func preview_handoff() -> void:
 func _forecast() -> void:
 	if _task >= 0 or not _compare.visible:
 		return
-	main.set_paused(true)
+	main.set_paused(true, "two futures are being compared")
 	var bytes: PackedByteArray = main.sim.save_bytes()
 	var id := selected
 	_request = _revision
@@ -142,6 +165,8 @@ func _exit_tree() -> void:
 
 
 func _process(_delta: float) -> void:
+	if is_visible_in_tree():
+		_sync_run(main.state.society.flame)
 	if _task < 0 or not WorkerThreadPool.is_task_completed(_task):
 		return
 	WorkerThreadPool.wait_for_task_completion(_task)
@@ -288,6 +313,8 @@ func refresh(so: Dictionary) -> void:
 		_guide.text += " Feed a generation for %d Acumen." % so.acumen_reward
 		if not f.active:
 			_guide.text = ("A generation fed." if f.fed >= f.goal and left == 0 else "The watch has ended.") + " " + _guide.text
+	if not _choosing and f.active and f.fed >= f.goal:
+		_guide.text = "Goal reached: finish the watch, %s left.\n%s" % [ShellPage.seasons(f.duration - f.elapsed), _guide.text]
 	if not _choosing and f.forecast >= 0 and f.outcome < 0:
 		_guide.text = _challenge_text(f)
 	_guide.tooltip_text = "A season counts when every branch eats at least 90% of its needs. Food is measured before anyone leaves to found a new home."

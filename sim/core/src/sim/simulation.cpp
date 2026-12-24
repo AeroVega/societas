@@ -529,6 +529,7 @@ bool Simulation::canonical(Command &c) const {
             case CommandType::Plates:
                 return false;
             case CommandType::Playtest:
+            case CommandType::RunUntil:
                 break;
             default:
                 if (static_cast<int32_t>(c.type) >= kFirstShapingCommand) return false;
@@ -554,6 +555,7 @@ bool Simulation::canonical(Command &c) const {
             case CommandType::SetSpeed:
             case CommandType::SetPaused:
             case CommandType::RunToEvent:
+            case CommandType::RunUntil:
             case CommandType::NextSeason:
             case CommandType::FlameYear:
             case CommandType::ChooseMode:
@@ -692,6 +694,17 @@ bool Simulation::canonical(Command &c) const {
         case CommandType::NextSeason:
             if (!locked()) return false;
             break;
+        case CommandType::RunUntil: {
+            // Only to something there is to wait for, or back to ordinary time.
+            if (!locked()) return false;
+            const auto &ws = society_.play.watches;
+            const bool open = std::any_of(ws.begin(), ws.end(), [](const Watch &w) { return w.state == 0; });
+            if (c.act == static_cast<int32_t>(RunUntil::Result) ? !open
+                : c.act == static_cast<int32_t>(RunUntil::Decision) ? !society_.flame.active()
+                : c.act != 0 || society_.run_until == RunUntil::None)
+                return false;
+            break;
+        }
         case CommandType::EaseGround:
             if (!locked() || !(length(c.brush.center) >= 1e-9)) return false;
             c.brush.center = normalize(c.brush.center);
@@ -731,7 +744,7 @@ void Simulation::apply(const Command &raw) {
         AgeTool tool;
         if (ages::tool_of(command, tool)) ages_.checkpoint = save();
     }
-    const bool prev_run_to_event = society_.run_to_event;
+    const RunUntil prev_run_until = society_.run_until;
     const double prior_mana = society_.mana;
     const int prior_acumen = society_.acumen;
     const int32_t prior_record = society_.next_record;
@@ -881,14 +894,14 @@ void Simulation::apply(const Command &raw) {
         case CommandType::ThirdPath:
             society_.flame.trial = {command.act, society_.flame.elapsed, 0, -1, command.brush.center, command.text};
             paused_ = true;
-            stopped(StopCause::Decision);
-            society_.run_to_event = false;
+            stopped(StopCause::Decision, "The Third Path begins");
+            society_.run_until = RunUntil::None;
             bump_eon_serial();
             break;
         case CommandType::FlameYear: {
-            society_.run_to_event = false;
+            society_.run_until = RunUntil::None;
             paused_ = true;
-            stopped(StopCause::Step);
+            stopped(StopCause::Step, "The seasons you asked for have passed");
             double to = society_.season_end_years();
             const auto &fire = society_.flame;
             const int steps = fire.ready > fire.elapsed ? fire.ready - fire.elapsed : people::kSeasons;
@@ -932,7 +945,7 @@ void Simulation::apply(const Command &raw) {
         case CommandType::GenerationJump:
             if (command.act == 1) {
                 begin_jump(society_, society_world_, era_years_, modes::kJumpYears);
-                society_.run_to_event = false;
+                society_.run_until = RunUntil::None;
                 speed_index_ = society::kLastSpeedIndex;
                 paused_ = false;
                 bump_eon_serial();
@@ -945,15 +958,22 @@ void Simulation::apply(const Command &raw) {
             bump_eon_serial();
             break;
         case CommandType::NextSeason:
-            society_.run_to_event = false;
+            society_.run_until = RunUntil::None;
             paused_ = true;
-            stopped(StopCause::Step);
+            stopped(StopCause::Step, "The season you asked for has passed");
             advance_to(society_.season_end_years());
             break;
         case CommandType::RunToEvent:
             if (!locked()) break;
-            society_.run_to_event = true;
-            speed_index_ = max_speed_index();  // Chronicles: no faster than a year a second
+            society_.run_until = RunUntil::Event;
+            speed_index_ = max_speed_index();  // Chronicles: no faster than its ordinary cap
+            paused_ = false;
+            break;
+        case CommandType::RunUntil:
+            society_.run_until = static_cast<RunUntil>(command.act);
+            if (society_.run_until == RunUntil::None) break;
+            // At the speed chosen, but a wait of years never at less than a week a second.
+            speed_index_ = std::max(speed_index_, std::min(modes::kChroniclesTopSpeed, max_speed_index()));
             paused_ = false;
             break;
         case CommandType::SetParams: {
@@ -1047,7 +1067,7 @@ void Simulation::apply(const Command &raw) {
             break;
         case CommandType::SetSpeed:
             speed_index_ = std::max(0, std::min(max_speed_index(), command.speed_index));
-            society_.run_to_event = false;  // the player took the clock back
+            if (society_.run_until == RunUntil::Event) society_.run_until = RunUntil::None;  // the player took the clock back
             break;
         case CommandType::SetEarthUnits:
             earth_units_ = command.flag;
@@ -1064,7 +1084,7 @@ void Simulation::apply(const Command &raw) {
                 case PlaytestAid::RunToYear:
                     playtest_.run_to_years = command.flag ? command.brush.strength : -1.0;
                     if (!command.flag) break;
-                    society_.run_to_event = false;
+                    society_.run_until = RunUntil::None;
                     speed_index_ = max_speed_index();
                     paused_ = false;
                     break;
@@ -1075,7 +1095,8 @@ void Simulation::apply(const Command &raw) {
             // A run to a year goes on where news stopped it, at the speed it had.
             if (paused_ && !command.paused && playtest_.run_to_years >= 0.0) speed_index_ = max_speed_index();
             paused_ = command.paused;
-            if (paused_) society_.run_to_event = false;
+            // (A run to a result or a decision goes on from a pause.)
+            if (paused_ && society_.run_until == RunUntil::Event) society_.run_until = RunUntil::None;
             break;
     }
     if (society_.mana < prior_mana || society_.acumen < prior_acumen) society_.challenges.note_spending();
@@ -1162,7 +1183,7 @@ void Simulation::apply(const Command &raw) {
     if (locked() &&
         ((command.type != CommandType::SetSpeed && command.type != CommandType::SetPaused &&
           command.type != CommandType::SetEarthUnits && command.type != CommandType::SetDeveloperMode) ||
-         society_.run_to_event != prev_run_to_event)) {
+         society_.run_until != prev_run_until)) {
         bump_society_serial();
     }
 }
@@ -1230,16 +1251,18 @@ void Simulation::step_part2() {
     if (stop_at >= 0.0 && era_years_ >= stop_at) {
         playtest_.run_to_years = -1.0;
         paused_ = true;
-        society_.run_to_event = false;
-        stopped(StopCause::YearReached);
+        society_.run_until = RunUntil::None;
+        stopped(StopCause::YearReached, "The year asked for has begun");
         bump_society_serial();
     }
 }
 
-void Simulation::stopped(StopCause cause) {
+void Simulation::stopped(StopCause cause, std::string why, int32_t record) {
     ++last_stop_.serial;
     last_stop_.cause = cause;
     last_stop_.years = era_years_;
+    last_stop_.why = std::move(why);
+    last_stop_.record = record;
 }
 
 void Simulation::finish_jump() {
@@ -1248,8 +1271,8 @@ void Simulation::finish_jump() {
     // Back to ordinary time, stopped, so the player can look at what changed.
     speed_index_ = std::min(society::kDefaultSpeed, max_speed_index());
     paused_ = true;
-    stopped(StopCause::JumpEnded);
-    society_.run_to_event = false;
+    stopped(StopCause::JumpEnded, "The years you let pass are over");
+    society_.run_until = RunUntil::None;
     bump_eon_serial();
     bump_society_serial();
 }
@@ -2768,8 +2791,16 @@ void Simulation::update_society() {
             time_years_ = species_.emerged_years + era_years_ * orbit().year_years();
         }
         // (The news that stops time is of this very moment; Carry the flame stops it without any.)
-        stopped(society_.interrupt.paused && society_.interrupt.years == society_.season_start_years ? StopCause::News
-                                                                                                  : StopCause::Decision);
+        if (req.result >= 0) {
+            std::string why = "What you did was judged";
+            for (const Watch &w : society_.play.watches)
+                if (w.record == req.result) why = "\"" + w.what + "\" " + (w.held() ? "held" : "did not hold");
+            stopped(StopCause::Result, std::move(why), req.result);
+        } else if (society_.interrupt.paused && society_.interrupt.years == society_.season_start_years) {
+            stopped(StopCause::News, society_.interrupt.text);
+        } else {
+            stopped(StopCause::Decision, req.why);
+        }
     }
     if (playtest_.run_to_years >= 0.0) req.slow = false;
     if ((req.pause || req.slow) && speed_index_ > society::kDefaultSpeed) speed_index_ = society::kDefaultSpeed;

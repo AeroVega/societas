@@ -527,6 +527,7 @@ void SimCore::_bind_methods() {
     ClassDB::bind_method(D_METHOD("set_attention", "level"), &SimCore::set_attention);
     ClassDB::bind_method(D_METHOD("set_news_override", "kind", "mode"), &SimCore::set_news_override);
     ClassDB::bind_method(D_METHOD("run_to_event"), &SimCore::run_to_event);
+    ClassDB::bind_method(D_METHOD("run_until", "goal"), &SimCore::run_until);
     ClassDB::bind_method(D_METHOD("set_tool_preview", "tool", "direction", "turn"), &SimCore::set_tool_preview, DEFVAL(0));
     ClassDB::bind_method(D_METHOD("set_view", "direction", "reach"), &SimCore::set_view, DEFVAL(0.0));
     ClassDB::bind_method(D_METHOD("move_river", "direction"), &SimCore::move_river);
@@ -781,6 +782,7 @@ void SimCore::clear_skies(const Vector3 &direction, int turn) {
 void SimCore::set_attention(int level) { runner_->push(core::Command::set_attention(level)); }
 void SimCore::set_news_override(int kind, int mode) { runner_->push(core::Command::news_override(kind, mode)); }
 void SimCore::run_to_event() { runner_->push(core::Command::of(core::CommandType::RunToEvent)); }
+void SimCore::run_until(int goal) { runner_->push(core::Command::run_until(goal)); }
 void SimCore::set_tool_preview(int tool, const Vector3 &direction, int turn) {
     runner_->set_preview(tool, direction.length() > 1e-9 ? core::normalize(to_core(direction)) : core::Vec3{0.0, 0.0, 1.0}, turn);
 }
@@ -3639,6 +3641,8 @@ Dictionary SimCore::build_state_impl(bool include_bulk) const {
     stop["serial"] = static_cast<int64_t>(s.last_stop.serial);
     stop["cause"] = static_cast<int>(s.last_stop.cause);
     stop["years"] = s.last_stop.years;
+    stop["why"] = String::utf8(s.last_stop.why.c_str());
+    stop["record"] = s.last_stop.record;
     d["last_stop"] = stop;
     d["earth_units"] = s.earth_units;
     d["speed_years_per_second"] = s.speed_years_per_second;  // sprint 11: scripts compare speeds by what they are
@@ -3963,7 +3967,7 @@ Dictionary SimCore::build_state_impl(bool include_bulk) const {
     society["first_harvest_years"] = so.first_harvest_years;
     society["known_km"] = so.known_km;
     society["attention"] = static_cast<int>(so.attention);
-    society["run_to_event"] = so.run_to_event;
+    society["run_until"] = static_cast<int>(so.run_until);
     society["population"] = so.population();
     society["earned"] = static_cast<int64_t>(so.earned);
     // Sandbox and Chronicles: the mode, its rules, the interventions followed and the generation's jump.
@@ -3992,6 +3996,7 @@ Dictionary SimCore::build_state_impl(bool include_bulk) const {
             e["seasons_left"] = static_cast<int64_t>(std::max<int64_t>(0, w.season + w.span - so.season));
             e["question"] = String::utf8(w.question.c_str());
             e["aim"] = static_cast<int>(w.aim);
+            e["judged"] = w.judged_years;
             watches.push_back(e);
         }
         society["watches"] = watches;
@@ -4003,6 +4008,12 @@ Dictionary SimCore::build_state_impl(bool include_bulk) const {
         jump["qualification"] = String::utf8(core::jump_qualification(so).c_str());
         jump["ready"] = so.play.jump_ready();
         jump["earned"] = rules.earned_jump;
+        // The act that earned the years: those passing, else those held, else those last taken.
+        const int32_t by = j.running() || !so.play.jump_ready() ? j.watch_record : so.play.ready_record;
+        jump["by"] = by;
+        jump["by_what"] = String();
+        for (const core::RecordEntry &e : so.record)
+            if (e.id == by) jump["by_what"] = String::utf8(e.title.c_str());
         jump["running"] = j.running();
         jump["from"] = j.from_years;
         jump["to"] = j.to_years;

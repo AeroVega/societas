@@ -548,11 +548,14 @@ func _age_of_life() -> void:
 		"fast-forward stops on a selected notification")
 	await tree.create_timer(0.3).timeout
 	var stop: Dictionary = main.state["society"]["interrupt"]
-	_check((stops & (1 << int(stop["kind"]))) != 0 and not main.state["society"]["run_to_event"],
+	_check((stops & (1 << int(stop["kind"]))) != 0 and int(main.state["society"]["run_until"]) == 0,
 		"fast-forward uses the bell selection and ends after pausing")
 	var stop_place: bool = stop.get("has_place", false) and int(stop["kind"]) not in [0, 1, 9, 10, 11]
 	_check(main.ui._stopped_icon.visible and main.ui._stopped_icon.tooltip_text != "",
 		"and the time bar says why, on demand")
+	var note: TimeNote = main.ui.shell.time_note
+	_check(note.is_visible_in_tree() and note._words.text.begins_with("Stopped: ") and note._continue.visible and note._mute.visible,
+		"with the reason, Continue and Don't stop for this again beside the play button (%s)" % note._words.text)
 	_check(not stop_place or main.society_view._pins.size() > 0, "and a pin marks the place")
 	Game.set_setting("attention", 0)
 	await _wait_for(func(): return main.sim.get_texture_g_key() != 0, 5.0)
@@ -1536,10 +1539,10 @@ func _check_chronicles_branch(hud: Part2Hud) -> void:
 	_check(int(main.state["society"].get("mode", 0)) == NameDialog.CHRONICLES and main.state["species"]["name"] == "Chronfolk",
 		"and the same world goes on as Chronicles")
 	main.set_speed(9)
-	await _wait_for(func(): return int(main.state.get("max_speed_index", 9)) == 6, 5.0)
+	await _wait_for(func(): return int(main.state.get("max_speed_index", 9)) == 4, 5.0)
 	await tree.create_timer(0.3).timeout
-	_check(int(main.state["max_speed_index"]) == 6 and int(main.state["speed_index"]) <= 6,
-		"Chronicles runs no faster than a year a second")
+	_check(int(main.state["max_speed_index"]) == 4 and int(main.state["speed_index"]) <= 4 and main.state["speed_names"][4] == "1 week/s",
+		"Chronicles runs no faster than a week a second")
 	hud.update(main.state, true)
 	var bar: GameShell = main.ui.shell
 	_check((bar._mana.get_parent() as Control).visible and bar._mana.text.ends_with("Mana") and not bar._free.visible and bar._mode.text == "Chronicles", "the bar shows its Mana, and Chronicles")
@@ -1622,8 +1625,8 @@ func _check_playtest_tools() -> void:
 	Game.settings_changed.emit()
 	await _wait_for(func():
 		main.playtest.sync_core()
-		return int(main.state["max_speed_index"]) == 6, 5.0)
-	_check(int(main.state["max_speed_index"]) == 6 and not main.playtest.panel._box.is_visible_in_tree(), "with developer mode off the cap is back")
+		return int(main.state["max_speed_index"]) == 4, 5.0)
+	_check(int(main.state["max_speed_index"]) == 4 and not main.playtest.panel._box.is_visible_in_tree(), "with developer mode off the cap is back")
 
 
 # Whole-game UI: Chronicles is played through the shell. A place, a paid change to its land, its watch,
@@ -1661,11 +1664,14 @@ func _check_shell(hud: Part2Hud, g: Dictionary) -> void:
 	main.cancel(false)
 	_check(shell.showing() == "land" and int(main.state.society.get("resource_edits", 0)) == edits, "Esc steps back from a plan and nothing is spent")
 	shell.open("plan", {"plan": plan, "direction": g["direction"], "group": int(g["id"])})
+	main.set_paused(false)
+	await _wait_for(func(): return not main.state["paused"], 5.0)
 	shell._page._do()
 	shell._page._do()  # pressed twice
-	await _wait_for(func(): return shell.showing() == "generations", 6.0)
+	await _wait_for(func(): return shell.showing() == "generations" and main.state["paused"], 6.0)
 	_check(shell.showing() == "generations" and int(main.state.society.get("resource_edits", 0)) == edits + 1
 		and absf(mana - float(plan["cost"]) - float(main.state.society.mana)) < 0.01, "confirming twice makes one change, paid once, and shows its watch")
+	await _check_run_until(shell)
 	main.rig.frame(-stood, 0.5, 0.0)
 	main.toggle_history()
 	await tree.create_timer(0.3).timeout
@@ -1715,6 +1721,32 @@ func _check_shell(hud: Part2Hud, g: Dictionary) -> void:
 	main.cancel(false)
 	_check(main.pause_menu.is_open, "with nothing open, Esc is the menu")
 	main.pause_menu.back()
+
+
+# Time let run until a change shows: the bar, the page and the line under the play button say one thing.
+func _check_run_until(shell: GameShell) -> void:
+	var note: TimeNote = shell.time_note
+	await tree.process_frame
+	_check(note.visible and note._words.text.contains("your change is made"), "time stopped for the change says so")
+	main.set_speed(1)
+	shell.wait_for_watch()
+	await _wait_for(func(): return not main.state["paused"] and int(main.state["society"]["run_until"]) == TimeNote.RESULT, 5.0)
+	_check(int(main.state["speed_index"]) == 4, "a run goes at Chronicles' top speed, and no faster")
+	var season := int(main.state["society"]["season"])
+	await _wait_for(func(): return main.state["paused"] or int(main.state["society"]["season"]) > season, 40.0)
+	var left := "%s left" % ShellPage.seasons(int(GameShell.soonest(main.state["society"])["seasons_left"]))
+	var on_page: bool = shell._page.find_children("*", "Label", true, false).any(func(l: Label) -> bool: return l.text == left)
+	_check(shell.showing() == "generations" and shell._gen.text.ends_with(left) and note._words.text.ends_with(left) and on_page,
+		"the bar, the page and the line below them count down together (%s; %s)" % [shell._gen.text, note._words.text])
+	main.set_paused(true)
+	await _wait_for(func(): return main.state["paused"], 5.0)
+	await tree.process_frame
+	_check(note._words.text.begins_with("Paused. Runs until") and int(main.state["society"]["run_until"]) == TimeNote.RESULT,
+		"the player's pause keeps the run, and Continue goes on with it")
+	note._end.pressed.emit()
+	await _wait_for(func(): return int(main.state["society"]["run_until"]) == 0, 5.0)
+	await tree.process_frame
+	_check(int(main.state["society"]["run_until"]) == 0 and not note.visible, "until it is given up")
 
 
 func _check_landscape_view() -> void:

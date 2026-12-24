@@ -35,6 +35,7 @@ func build() -> void:
 				told.append(c)
 			_:
 				rest.append(c)
+	_covers(j, site)
 	if not site.is_empty():
 		_judged(site)
 		_measured(site)
@@ -49,6 +50,27 @@ func build() -> void:
 		box.add_child(para("Little else that the record can point to."))
 	for c in rest:
 		box.add_child(_change(c))
+
+
+# Which of the player's changes these years were about, and what became of the others meanwhile.
+func _covers(j: Dictionary, site: Dictionary) -> void:
+	var others := {}   # words -> how many times
+	var first := ""
+	for w in society().get("watches", []):
+		var name := "“%s” at %s" % [deed(String(w["what"]), String(main.sim.get_group(int(w["group"])).get("place", ""))), String(w["place"])]
+		var judged := float(w["judged"])
+		if int(w["record"]) == int(site.get("record", -1)):
+			first = name
+		elif int(w["state"]) != 0 and judged > float(j.get("report_from", 0.0)) and judged <= float(j.get("report_years", 0.0)):
+			var line := "%s %s" % [name, "held" if int(w["state"]) == 1 else "did not hold"]
+			others[line] = int(others.get(line, 0)) + 1
+	if first == "" and others.is_empty():
+		return
+	var box := section("Your changes in these years")
+	if first != "":
+		box.add_child(para("This summary begins with %s%s." % [first, ", which earned the years" if main.mode_rules().get("earned_jump", false) else ", your latest change then"]))
+	for line in others:
+		box.add_child(small("Also judged: %s%s." % [line, "" if others[line] == 1 else ", %d times" % others[line]]))
 
 
 # The change the years were about (in Chronicles, the one that earned them), as it was judged before they passed.
