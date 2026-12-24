@@ -1,19 +1,34 @@
 # Runs all of build/sim_tests.exe, split over several processes. Exits non-zero if any part fails.
 #   powershell -NoProfile -ExecutionPolicy Bypass -File tools/native-tests.ps1 [-Workers n]
+#       [-Shard i -Shards n] [-Exe path] [-Include pattern] [-Exclude pattern]
+# -Shard runs the i-th of n shares of the tests (CI gives each its own runner; together they
+# run every test once). -Include and -Exclude are doctest -tc and -tce test name filters.
 # The tests marked "timed" (TEST_SUITE) check how long work takes, so they run last, on their
 # own: beside the others they would time the machine's load.
-param([int]$Workers = [Math]::Min([Environment]::ProcessorCount, 12))
+param(
+    [int]$Workers = [Math]::Min([Environment]::ProcessorCount, 12),
+    [int]$Shard = 1,
+    [int]$Shards = 1,
+    [string]$Exe = "build\sim_tests.exe",
+    [string]$Include = "",
+    [string]$Exclude = "")
 $ErrorActionPreference = "Stop"
 . "$PSScriptRoot\common.ps1"
 
 $root = Get-RepoRoot
-$exe = Join-Path $root "build\sim_tests.exe"
+$exePath = Join-Path $root $Exe
+if ($Shard -lt 1 -or $Shard -gt $Shards) { throw "-Shard must be from 1 to -Shards ($Shards), not $Shard" }
+# Quoted, or a name pattern with spaces would reach doctest in pieces.
+$filters = @()
+if ($Include) { $filters += "`"-tc=$Include`"" }
+if ($Exclude) { $filters += "`"-tce=$Exclude`"" }
 $Workers = [Math]::Max($Workers, 1)
 
 # How many tests the filter leaves, so that the parts are sure to cover them all.
-function Get-TestCount([string]$Filter) {
-    $said = (& $exe --count $Filter) -join "`n"
-    if ($LASTEXITCODE -ne 0 -or $said -notmatch 'passing the current filters:\s*(\d+)' -or [int]$Matches[1] -eq 0) {
+function Get-TestCount([string]$Filter, [int]$Least) {
+    $counted = $(if ($Include) { "-tc=$Include" }), $(if ($Exclude) { "-tce=$Exclude" }) | Where-Object { $_ }
+    $said = (& $exePath --count $Filter @counted) -join "`n"
+    if ($LASTEXITCODE -ne 0 -or $said -notmatch 'passing the current filters:\s*(\d+)' -or [int]$Matches[1] -lt $Least) {
         throw "could not count the native tests ($Filter): $said"
     }
     return [int]$Matches[1]
@@ -22,7 +37,7 @@ function Get-TestCount([string]$Filter) {
 function Start-Part([string]$Name, [string[]]$Arguments) {
     $log = [System.IO.Path]::GetTempFileName()
     $err = [System.IO.Path]::GetTempFileName()
-    $p = Start-Process -FilePath $exe -ArgumentList $Arguments -WorkingDirectory $root -NoNewWindow -PassThru `
+    $p = Start-Process -FilePath $exePath -ArgumentList ($Arguments + $filters) -WorkingDirectory $root -NoNewWindow -PassThru `
         -RedirectStandardOutput $log -RedirectStandardError $err
     $null = $p.Handle  # cached now, or ExitCode reads empty after the process ends
     return [pscustomobject]@{ Name = $Name; Process = $p; Log = $log; Err = $err; Began = Get-Date }
@@ -39,15 +54,25 @@ function Complete-Part($Part) {
     return $code -eq 0
 }
 
-$count = Get-TestCount "-tse=timed"
-$timed = Get-TestCount "-ts=timed"
-# More parts than workers: one that draws the long tests doesn't hold up the rest.
-$size = [int][Math]::Ceiling($count / [Math]::Min($count, 4 * $Workers))
+$count = Get-TestCount "-tse=timed" 1
+$timed = Get-TestCount "-ts=timed" 0
+# Many more parts than workers: one that draws the long tests doesn't hold up the rest.
+# Shards deal the parts out in turn, so each gets long and short ones.
+$size = [int][Math]::Ceiling($count / [Math]::Min($count, 12 * $Workers * $Shards))
 $waiting = New-Object System.Collections.Queue
+$dealt = 0
+$mine = 0
 for ($first = 1; $first -le $count; $first += $size) {
-    $waiting.Enqueue(@($first, [Math]::Min($first + $size - 1, $count)))
+    $last = [Math]::Min($first + $size - 1, $count)
+    if ($dealt % $Shards -eq $Shard - 1) {
+        $waiting.Enqueue(@($first, $last))
+        $mine += $last - $first + 1
+    }
+    $dealt++
 }
-Write-Host "Native tests: $count in $($waiting.Count) parts, $Workers at a time, then $timed timed ones alone"
+# The timed tests all go to the first shard.
+if ($Shard -ne 1) { $timed = 0 }
+Write-Host "Native tests, shard $Shard of ${Shards}: $mine of $count in $($waiting.Count) parts, $Workers at a time, then $timed timed ones alone"
 
 $began = Get-Date
 $failed = @()
@@ -63,9 +88,11 @@ try {
         $running = @($running | Where-Object { $done -notcontains $_ })
         foreach ($part in $done) { if (-not (Complete-Part $part)) { $failed += $part.Name } }
     }
-    $running = @(Start-Part "timed" @("-ts=timed"))
-    if (-not (Complete-Part $running[0])) { $failed += "timed" }
-    $running = @()
+    if ($timed -gt 0) {
+        $running = @(Start-Part "timed" @("-ts=timed"))
+        if (-not (Complete-Part $running[0])) { $failed += "timed" }
+        $running = @()
+    }
 } finally {
     # Stopped partway: leave none of our own processes behind.
     $running | Where-Object { -not $_.Process.HasExited } | ForEach-Object { $_.Process.Kill() }
@@ -77,5 +104,5 @@ if ($failed) {
     Write-Host "  FAIL  native tests, parts: $($failed -join '; ')"
     exit 1
 }
-Write-Host "  ok    all $($count + $timed) native tests passed"
+Write-Host "  ok    all $($mine + $timed) native tests passed"
 exit 0

@@ -6,44 +6,82 @@ on:
     branches: [main]
   workflow_dispatch:
 
+permissions:
+  contents: read
+
+# A new push to a pull request cancels its old run. Each commit on main gets a
+# group of its own, so a merge never waits for, or replaces, the run before it.
 concurrency:
-  group: ci-${{ github.workflow }}-${{ github.ref }}
+  group: ci-${{ github.event.pull_request.number || github.sha }}
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
+# The jobs run side by side; "CI" at the end passes only when all of them do.
+# Caches are saved by pushes to main alone: a pull request's copies are readable
+# only by its own reruns, and they pushed main's out of the repository's 10 GB.
 jobs:
-  test:
-    name: Test Suite
+  # A pull request that changes only Markdown and docs/ skips the compiling and
+  # testing jobs. Everything else, and anything this cannot work out, runs them.
+  changes:
+    name: Changes
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    outputs:
+      code: ${{ steps.detect.outputs.code }}
+    steps:
+      # Depth 2 brings the base of the pull request's merge commit.
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 2
+
+      - name: Detect what changed
+        id: detect
+        run: |
+          code=true
+          if [ "$GITHUB_EVENT_NAME" = pull_request ] &&
+             files=$(git diff --name-only --no-renames HEAD^1 HEAD) && [ -n "$files" ]; then
+            grep -qvE '\.md$|^docs/' <<< "$files" || code=false
+          fi
+          echo "code=$code" | tee -a "$GITHUB_OUTPUT"
+
+  checks:
+    name: Hygiene and launcher
     runs-on: windows-latest
-    timeout-minutes: 25
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          lfs: true
+
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: tools/launcher/go.mod
+
+      - name: Check the sources and test the launcher
+        shell: powershell
+        run: powershell -NoProfile -ExecutionPolicy Bypass -File tools/ci.ps1 -NoBuild -SkipNative -SkipChecked -SkipGodot
+
+  build:
+    name: Build
+    needs: changes
+    if: needs.changes.outputs.code == 'true'
+    runs-on: windows-latest
+    timeout-minutes: 20
     env:
       SCONS_CACHE: ${{ github.workspace }}\.scons_cache
     steps:
-      - name: Checkout repository
-        uses: actions/checkout@v4
+      - uses: actions/checkout@v4
         with:
           submodules: recursive
-          lfs: true
 
-      - name: Set up Python
-        uses: actions/setup-python@v5
-        with:
-          python-version: "3.12"
-
-      - name: Install SCons
-        shell: pwsh
-        run: python -m pip install --upgrade pip scons
-
-      - name: Set up Go
-        uses: actions/setup-go@v5
-        with:
-          go-version-file: tools/launcher/go.mod
+      - uses: ./.github/actions/setup-scons
 
       # Sprint 14: godot-cpp as built, not only SCons's cache of its objects. With the objects
       # and SCons's record of them (.sconsign.dblite) restored, SCons finds the 3,000 objects
       # and the library current; from the object cache alone it retrieved every object and
       # archived the library again, about 5.5 of a run's 17 minutes. Keyed by godot-cpp alone.
-      - name: Cache godot-cpp
-        uses: actions/cache@v4
+      - name: Restore godot-cpp
+        id: godot_cpp
+        uses: actions/cache/restore@v4
         with:
           path: |
             extern/godot-cpp/gen
@@ -52,13 +90,90 @@ jobs:
             .sconsign.dblite
           key: ${{ runner.os }}-mingw-godot-cpp-${{ hashFiles('.gitmodules', 'extern/godot-cpp/SConstruct', 'extern/godot-cpp/gdextension/**', 'extern/godot-cpp/tools/**') }}
 
-      - name: Cache the simulation's objects
-        uses: actions/cache@v4
+      - name: Restore the simulation's objects
+        id: objects
+        uses: actions/cache/restore@v4
         with:
           path: .scons_cache
           key: ${{ runner.os }}-mingw-scons-${{ hashFiles('SConstruct', 'sim/**') }}
           restore-keys: |
             ${{ runner.os }}-mingw-scons-
+
+      - name: Build the extension and the native tests
+        shell: powershell
+        run: |
+          . ./tools/common.ps1
+          Invoke-SCons -Arguments extension, tests
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: build
+          path: |
+            game/bin/*.dll
+            build/sim_tests.exe
+          if-no-files-found: error
+          retention-days: 1
+          overwrite: true
+
+      - name: Save godot-cpp
+        if: github.ref == 'refs/heads/main' && steps.godot_cpp.outputs.cache-hit != 'true'
+        uses: actions/cache/save@v4
+        with:
+          path: |
+            extern/godot-cpp/gen
+            extern/godot-cpp/bin
+            extern/godot-cpp/src/**/*.o
+            .sconsign.dblite
+          key: ${{ steps.godot_cpp.outputs.cache-primary-key }}
+
+      - name: Save the simulation's objects
+        if: github.ref == 'refs/heads/main' && steps.objects.outputs.cache-hit != 'true'
+        uses: actions/cache/save@v4
+        with:
+          path: .scons_cache
+          key: ${{ steps.objects.outputs.cache-primary-key }}
+
+  native:
+    name: Native tests ${{ matrix.shard }}
+    needs: build
+    runs-on: windows-latest
+    timeout-minutes: 20
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: [1, 2, 3]
+    steps:
+      # The tests read the templates and the saved fixtures.
+      - uses: actions/checkout@v4
+        with:
+          lfs: true
+
+      - uses: actions/download-artifact@v4
+        with:
+          name: build
+
+      - name: Run the native tests
+        shell: powershell
+        run: powershell -NoProfile -ExecutionPolicy Bypass -File tools/native-tests.ps1 -Shard ${{ matrix.shard }} -Shards ${{ strategy.job-total }}
+
+  # The flow test takes most of this stage, so it has a runner to itself.
+  godot:
+    name: Godot tests (${{ matrix.tests }})
+    needs: build
+    runs-on: windows-latest
+    timeout-minutes: 20
+    strategy:
+      fail-fast: false
+      matrix:
+        tests: ["smoke,opening", "flow"]
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          lfs: true
+
+      - uses: actions/download-artifact@v4
+        with:
+          name: build
 
       - name: Cache Godot 4.8
         uses: actions/cache@v4
@@ -82,36 +197,30 @@ jobs:
           if (-not $console) { throw "Godot_v4.8-stable_win64_console.exe not found under $dir" }
           "GODOT=$console" | Out-File -FilePath $env:GITHUB_ENV -Encoding utf8 -Append
 
-      - name: Run CI suite
+      - name: Run the Godot tests
         shell: powershell
-        run: powershell -NoProfile -ExecutionPolicy Bypass -File tools/ci.ps1 -SkipChecked
+        run: powershell -NoProfile -ExecutionPolicy Bypass -File tools/smoke-test.ps1 -NoBuild -Only "${{ matrix.tests }}"
 
-  # Sprint 14: the bounds-checked native tests (a separate build and about four
-  # minutes of tests) run beside the suite above, on their own runner, not after it.
+  # The bounds-checked native tests: their own build, so they need not wait for the other.
   checked:
     name: Checked native tests
+    needs: changes
+    if: needs.changes.outputs.code == 'true'
     runs-on: windows-latest
     timeout-minutes: 25
     env:
       SCONS_CACHE: ${{ github.workspace }}\.scons_cache
     steps:
-      - name: Checkout repository
-        uses: actions/checkout@v4
+      - uses: actions/checkout@v4
         with:
           submodules: recursive
           lfs: true
 
-      - name: Set up Python
-        uses: actions/setup-python@v5
-        with:
-          python-version: "3.12"
+      - uses: ./.github/actions/setup-scons
 
-      - name: Install SCons
-        shell: pwsh
-        run: python -m pip install --upgrade pip scons
-
-      - name: Cache the checked tests' objects
-        uses: actions/cache@v4
+      - name: Restore the checked tests' objects
+        id: objects
+        uses: actions/cache/restore@v4
         with:
           path: .scons_cache
           key: ${{ runner.os }}-mingw-checked-${{ hashFiles('SConstruct', 'sim/**') }}
@@ -121,3 +230,29 @@ jobs:
       - name: Run the checked tests
         shell: powershell
         run: powershell -NoProfile -ExecutionPolicy Bypass -File tools/ci.ps1 -OnlyChecked
+
+      - name: Save the checked tests' objects
+        if: "!cancelled() && github.ref == 'refs/heads/main' && steps.objects.outputs.cache-hit != 'true'"
+        uses: actions/cache/save@v4
+        with:
+          path: .scons_cache
+          key: ${{ steps.objects.outputs.cache-primary-key }}
+
+  # One result for the whole run. A skipped job would read as a pass to branch
+  # protection, so this always runs, and fails a skip that Changes did not ask for.
+  ci:
+    name: CI
+    if: always()
+    needs: [changes, checks, build, native, godot, checked]
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Require every job to pass
+        env:
+          RESULTS: ${{ toJSON(needs) }}
+        run: |
+          jq -r 'to_entries[] | "\(.key): \(.value.result)"' <<< "$RESULTS"
+          jq -e '.changes.outputs.code as $code
+            | .changes.result == "success" and .checks.result == "success"
+              and all(del(.changes, .checks)[];
+                .result == "success" or (.result == "skipped" and $code == "false"))' <<< "$RESULTS" > /dev/null
