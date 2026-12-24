@@ -9,6 +9,8 @@
 class_name LedgerPanel
 extends PanelContainer
 
+const CENSUS_ROLL := 27         # the projects that open the last two (Acumen.NAMES)
+const SETTLEMENT_ATLAS := 50
 const TABS := ["Peoples", "Settlements", "Trade", "Knowledge", "Timeline", "Census", "Atlas"]
 const TROUBLE := ["", "warned", "in crisis", "at war", "raided"]
 const TROUBLE_COLOURS := [UiTheme.TEXT, UiTheme.WARN, Color(0.95, 0.36, 0.28), Color(1.0, 0.42, 0.32), Color(1.0, 0.55, 0.35)]
@@ -101,8 +103,8 @@ func toggle() -> void:
 	else:
 		if main.ledger_book.is_empty():
 			main.refresh_ledger_now()
-		_on_rows()
 		UiMotion.reveal(self, Vector2(0.5, 0.0))
+		_on_rows()  # after it shows: hidden, it does no work
 
 
 func show_tab(t: int) -> void:
@@ -118,7 +120,10 @@ func _on_rows() -> void:
 	_book = main.ledger_book
 	var census_available: bool = main.state.get("society", {}).get("census_season", -1) >= 0
 	_tabs.set_tab_disabled(5, not census_available)
-	_tabs.set_tab_disabled(6, main.state.get("society", {}).get("atlas_season", -1) < 0)
+	_tabs.set_tab_tooltip(5, "" if census_available else _needs("a Census roll", CENSUS_ROLL))
+	var atlas_available: bool = main.state.get("society", {}).get("atlas_season", -1) >= 0
+	_tabs.set_tab_disabled(6, not atlas_available)
+	_tabs.set_tab_tooltip(6, "" if atlas_available else _needs("a Settlement atlas", SETTLEMENT_ATLAS) + " Its first survey is made the season after.")
 	if tab == 5:
 		_census = main.sim.get_census()
 	if tab == 6:
@@ -135,6 +140,13 @@ func _on_rows() -> void:
 	_year.text = "Year %d" % Game.part2_year(float(_book.get("year", 0.0)))
 	_table.set_rows(_rows())
 	_summary.text = _summary_text()
+
+
+# How a tab that is still closed is opened: its project, where that is found, and its price now.
+func _needs(what: String, project: int) -> String:
+	var costs: Array = main.state.get("society", {}).get("costs", [])
+	var price := "" if main.free_play() or project >= costs.size() else ", for %d Acumen" % int(costs[project])
+	return "Not open yet. It needs %s: take one on under World, Help a people%s." % [what, price]
 
 
 func _rows() -> int:
@@ -373,7 +385,7 @@ func _summary_text() -> String:
 			var total := 0.0
 			for v in peoples.get("population", PackedFloat64Array()):
 				total += v
-			return "%d peoples · %s people. Sorted by %s." % [int(peoples.get("count", 0)), Part2Hud.num(total), _sorted_by()]
+			return "%s · %s people. Sorted by %s." % [Part2Hud.count(peoples.get("count", 0), "people", "peoples"), Part2Hud.num(total), _sorted_by()]
 		1:
 			var n := int(places.get("count", 0))
 			if n == 0:
@@ -388,7 +400,7 @@ func _summary_text() -> String:
 					hungriest = r
 				if int(places.rank[r]) >= 3 and not places.mobile[r]:
 					towns += 1
-			var s := "%d places, %d of them towns or cities. Largest: %s (%s people)." % [n, towns, places.name[biggest], Part2Hud.num(places.population[biggest])]
+			var s := "%s, %d of them towns or cities. Largest: %s (%s people)." % [Part2Hud.count(n, "place"), towns, places.name[biggest], Part2Hud.num(places.population[biggest])]
 			if hungriest >= 0:
 				s += " Hungriest: %s, %s ahead." % [places.name[hungriest], Part2Hud.months(float(places.food_year[hungriest]))]
 			return s
@@ -411,17 +423,17 @@ func _summary_text() -> String:
 			return "Most recently, %s took up %s (%s %d). Click a row to see where it spread." % [Part2Hud.chip_name({"name": k.latest_people_new[latest]}),
 				String(k.name[latest]), Game.part2_year_word(), Game.part2_year(float(k.latest_people_years[latest]))]
 		4:
-			return "%d entries in the record, newest first." % _record.size()
+			return "%s in the record, newest first." % Part2Hud.count(_record.size(), "entry", "entries")
 		5:
 			if _census.get("season", -1) < 0:
-				return "Acquire a Census roll in Acumen to begin counting."
+				return _needs("a Census roll", CENSUS_ROLL)
 			var since := int(main.state.society.season) - int(_census.season)
-			return "%d districts counted %d seasons ago. Renewed at each harvest." % [_census.count, since]
+			return "%s counted %s ago. Renewed at each harvest." % [Part2Hud.count(_census.count, "district"), ShellPage.seasons(since)]
 		6:
 			if _atlas.get("season", -1) < 0:
 				return "The first survey begins next season."
-			return "%d changed districts since the survey, %d seasons ago." % [
-				_rows(), int(main.state.society.season) - int(_atlas.season)]
+			return "%s since the survey, %s ago." % [
+				Part2Hud.count(_rows(), "changed district"), ShellPage.seasons(int(main.state.society.season) - int(_atlas.season))]
 	return ""
 
 

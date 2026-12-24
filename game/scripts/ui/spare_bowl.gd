@@ -88,11 +88,11 @@ func refresh(so: Dictionary, force := false) -> void:
 		_id = -1 if _groups.is_empty() else _groups.keys()[0]
 	_record.visible = not _gift.is_empty()
 	_road.visible = _record.visible
-	var left := "%d seasons left" % m.left if m.left > 0 else "Their custom has ended"
+	var left := "%s left" % ShellPage.seasons(m.left) if m.left > 0 else "Their custom has ended"
 	if _gift.is_empty():
 		_voice.text = "They keep an empty bowl for the people who once shared their fire."
 		_caption.text = "For a generation, these homes can send food without asking for anything in return. They need a settled home, a surplus, a willing neighbour in need and an open route."
-		_food.text = "%d homes   ·   %s" % [_groups.size(), left]
+		_food.text = "%s   ·   %s" % [Part2Hud.count(_groups.size(), "home"), left]
 	else:
 		var parts := String(_gift.account).rsplit("   /   ", true, 1)
 		_voice.text = "“%s”" % parts[0]

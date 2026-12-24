@@ -1045,7 +1045,7 @@ func _knowledge_legend() -> void:
 	var y1 := Game.part2_year(last)
 	_legend_note("First: %s, %s, year %d" % [String(shown.get("first_people", "")), String(shown.get("first_place", "")), y0])
 	if int(shown["id"]) < info.size() - 2:  # the capabilities; sailing and bridges are not a village's to use
-		_legend_note("%d villages use it now" % int(shown["using_now"]))
+		_legend_note("%s it now" % Part2Hud.count(int(shown["using_now"]), "village uses", "villages use"))
 	var mid := Game.part2_year(0.5 * (first + last))
 	_gradient_legend([float(y0), float(mid), float(y1)], [Color(0.16, 0.20, 0.58), Color(0.20, 0.62, 0.62), Color(0.98, 0.80, 0.30)],
 			"%s it arrived" % Game.part2_year_word())

@@ -9,6 +9,7 @@
 #include <string>
 
 #include "doctest/doctest.h"
+#include "societas/sim/eon.h"
 #include "societas/sim/simulation.h"
 #include "societas/util/binary_io.h"
 
@@ -53,6 +54,31 @@ const Group &biggest(const Simulation &sim) {
 }
 
 }  // namespace
+
+TEST_CASE("modes: a good that rose short of the goal is never said to have stood still") {
+    using modes::short_of_goal;
+    // The December 24 playtest's three (R66, R77, R79).
+    CHECK(short_of_goal("grain", 10049.0, 9139.0) == "Grain rose 9.96%, just short of the 10% goal: 10,049 a year, from 9,139.");
+    CHECK(short_of_goal("grain", 21734.0, 20933.0) == "Grain rose 3.8%, short of the 10% goal: 21,734 a year, from 20,933.");
+    CHECK(short_of_goal("timber", 7016.0, 6681.0) == "Timber rose 5%, short of the 10% goal: 7,016 a year, from 6,681.");
+    // A near miss never rounds up to the goal.
+    CHECK(short_of_goal("salt", 109999.0, 100000.0) == "Salt rose 9.99%, just short of the 10% goal: 109,999 a year, from 100,000.");
+    CHECK(short_of_goal("fish", 90.0, 100.0) == "Fish fell 10%: 90 a year, from 100.");
+    CHECK(short_of_goal("fish", 99999.0, 100000.0) == "Fish fell less than 0.1%: 99,999 a year, from 100,000.");
+    CHECK(short_of_goal("wild food", 100.2, 100.0) == "Wild food did not change: 100 a year, as when you acted.");
+    CHECK(short_of_goal("fish", 0.0, 0.0) == "Fish did not change: 0 a year, as when you acted.");
+    CHECK(short_of_goal("fish", 1.0, 0.0) == "Fish rose by too little to count: 1 a year, from 0.");
+}
+
+TEST_CASE("counts and their nouns agree") {
+    CHECK(counted(0, "season") == "0 seasons");
+    CHECK(counted(1, "season") == "1 season");
+    CHECK(counted(1.4, "person-year") == "1 person-year");
+    CHECK(counted(1.6, "person-year") == "2 person-years");
+    CHECK(counted(1, "new community", "new communities") == "1 new community");
+    CHECK(counted(1240, "new community", "new communities") == "1,240 new communities");
+    CHECK(counted(1, "has", "have") == "1 has");
+}
 
 TEST_CASE("modes: both branches from the same emergence save keep their own rules, through a save") {
     Simulation first;

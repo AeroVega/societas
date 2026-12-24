@@ -599,7 +599,7 @@ void send_voyagers(Ctx &x) {
             e.title = first ? "Voyagers find new land at " + v.place : "Voyagers settle " + v.place;
             e.text = sentence(people_words(v.population)) + " sail from " + from_place + " across " +
                      thousands(std::round(km / 10.0) * 10.0) + " km of open sea, about " +
-                     thousands(std::max(1.0, std::round(best_days))) + " days under sail, and settle " + v.place + ".";
+                     counted(std::max(1.0, std::round(best_days)), "day") + " under sail, and settle " + v.place + ".";
             e.cause = "Every field near " + from_place + " is worked, and " + who(x, v.people) +
                       " have sailed out of sight of land for " + thousands(std::round(x.now - nation->sail_since)) +
                       " years: they dare farther with every generation.";

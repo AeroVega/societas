@@ -148,7 +148,7 @@ func _make_row(it: Dictionary) -> Control:
 	if is_headline:
 		meta.append("Headline" + (" (paused)" if bool(it.get("paused", false)) else " (slowed)"))
 	elif is_summary:
-		meta.append("Summary of %d events" % int(it.get("count", 1)))
+		meta.append("Summary of %s" % Part2Hud.count(int(it.get("count", 1)), "event"))
 	else:
 		meta.append("Feed")
 	if is_followed:

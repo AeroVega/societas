@@ -586,7 +586,7 @@ void trace_land(Ctx &x, Problem &p) {
             if (ago > ground::kTraceYears || ago < 0.0) continue;
             const bool lost = std::find(ed.water_lost.begin(), ed.water_lost.end(), g->cell) != ed.water_lost.end();
             const bool gained = std::find(ed.water_gained.begin(), ed.water_gained.end(), g->cell) != ed.water_gained.end();
-            const std::string when = thousands(std::max(1.0, std::round(ago))) + " years ago";
+            const std::string when = counted(std::max(1.0, std::round(ago)), "year") + " ago";
             const std::string what = std::string(ed.raise ? "raised" : "cut down") + " at " + x.world.place_of(ed.center);
             if (lost) {
                 p.cause += " Their river carries less since the ground was " + what + ", " + when + ": its water found another way.";
@@ -631,7 +631,7 @@ void yearly_land(Ctx &x) {
                     e.title = std::string(ed.raise ? "A way over the raised ground" : "A way through the cut");
                     e.text = sentence(who(x, k.a)) + " and " + who(x, k.b) + " meet along a route that crosses " +
                              world.place_of(ed.center) + ", the ground you " + (ed.raise ? "raised" : "lowered") + " " +
-                             thousands(std::max(1.0, std::round(ago))) + " years ago.";
+                             counted(std::max(1.0, std::round(ago)), "year") + " ago.";
                     e.cause = "Crossing it takes " + days_words(ed.days_after) + " where it took " + days_words(ed.days_before) +
                               "; the route, " + days_words(k.cost) + " in all, runs through it.";
                     e.next = "What passes along it (trade, raids or nothing) is theirs to decide.";
@@ -678,7 +678,7 @@ void yearly_land(Ctx &x) {
             e.kind = RecordKind::Deposit;
             e.title = "Salt from " + world.place_of(dep.cell);
             e.text = sentence(who(x, gr.people)) + " at " + gr.place + " take salt from the hollow you laid bare, " +
-                     thousands(std::max(1.0, std::round(x.now - dep.years))) + " years ago.";
+                     counted(std::max(1.0, std::round(x.now - dep.years)), "year") + " ago.";
             e.cause = "They live beside it.";
             e.effect = "With salt their stores keep longer, and it may go to others by trade.";
             e.has_place = true;

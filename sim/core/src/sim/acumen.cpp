@@ -213,17 +213,19 @@ void Society::remember(SocietyWorld &world, double now) {
             e.text = age == 16 ? "The first lessons begin at home. " :
                      age == 32 ? "Pupils carry the teaching among their people. " :
                                  "At the birthplace, neighbours gather from across old borders. ";
-            e.text += "Lessons in " + work + " reached " + std::to_string(pupils) +
-                     " new communities. " + std::to_string(works) + " put the work into full use.";
+            e.text += "Lessons in " + work + " reached " + counted(pupils, "new community", "new communities") + ". " +
+                     counted(works, "puts", "put") + " the work into full use.";
             if (v.calling == curer && works) e.text += " Fish hangs above the smoke, safe for the lean season.";
             else if (works) e.text += std::string(" ") + lesson[v.calling];
             if (v.calling == pilot || v.calling == bridgewright) {
                 e.text = v.calling == pilot ? "The pilot helps ports with timber and fibre learn open-water seamanship faster."
                     : "The bridgewright helps nearby settlements plan crossings where traffic and materials can support one.";
             } else if (p < 0) {
-                e.text = std::to_string(pupils) + (v.calling == speaker ?
-                    " councils now pool labour for common works. Their authority depends on what they achieve." :
-                    " peoples renew their river rites. Floods teach them to work together to protect their fields.");
+                e.text = v.calling == speaker ?
+                    counted(pupils, "council now pools", "councils now pool") + " labour for common works. " +
+                        (pupils == 1 ? "Its authority depends on what it achieves." : "Their authority depends on what they achieve.") :
+                    counted(pupils, "people renews its", "peoples renew their") +
+                        " river rites. Floods teach them to work together to protect their fields.";
             }
             if (!home) e.text += " The community of their childhood is gone.";
         } else if (v.calling == pilot || v.calling == bridgewright) {
@@ -240,8 +242,8 @@ void Society::remember(SocietyWorld &world, double now) {
                                   pp->culture.belief[culture::kRiverGives] >= culture::kBeliefHeld);
                 });
             e.text = "Born at " + v.place + ", " + v.name + " taught " + work + " to " +
-                     std::to_string(v.taught) + (p < 0 ? " gatherings." : " communities.") + " Across the world today, " +
-                     std::to_string(using_now) + " use the practice.";
+                     (p < 0 ? counted(v.taught, "gathering") : counted(v.taught, "community", "communities")) +
+                     ". Across the world today, " + counted(static_cast<double>(using_now), "uses", "use") + " the practice.";
         }
         add(e);
     }

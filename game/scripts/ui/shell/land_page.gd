@@ -112,7 +112,7 @@ func _group(heading: String, rows: Array) -> void:
 			var can: bool = plan.get("affordable", false)
 			box.add_child(choice(deed(String(plan["name"]), String(_site.get("place", ""))),
 				"%s, to %s" % [sentence(String(plan["before"])), String(plan["after"])],
-				"" if main.free_play() else "%s Mana" % Part2Hud.num(float(plan.get("cost", 0.0))), func(): _open(plan),
+				"" if main.free_play() else "%s Mana" % Part2Hud.mana_price(float(plan.get("cost", 0.0))), func(): _open(plan),
 				ShellTheme.MANA if can else ShellTheme.LOSS))
 		if not any:
 			closed.append("%s (%s)" % [String(r["label"]), String(r["add"].get("reason", r["state"]))])

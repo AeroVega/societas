@@ -92,7 +92,7 @@ func refresh(so: Dictionary, force := false) -> void:
 	var offer := "One attempt each. Take %d mana now. Earn %d more if you keep your word and your weather adds a month of food for one person after losses." % [p.gift, p.gift]
 	_intro.text = "Keep your word for %d Acumen. " % so.acumen_reward + offer
 	if active:
-		_intro.text = "%d seasons left   ·   Gold dots count. Slashes missed." % (p.duration - p.elapsed)
+		_intro.text = "%s left   ·   Gold dots count. Slashes missed." % ShellPage.seasons(p.duration - p.elapsed)
 	for i in _buttons.size():
 		var v: Dictionary = p.choices[i]
 		var button := _buttons[i]
@@ -112,7 +112,7 @@ func refresh(so: Dictionary, force := false) -> void:
 	if active:
 		var v: Dictionary = p.choices[current]
 		if v.hits >= v.goal:
-			_intro.text = "Goal reached. Keep them alive for %d more seasons." % (p.duration - p.elapsed)
+			_intro.text = "Goal reached. Keep them alive for %s." % Part2Hud.count(p.duration - p.elapsed, "more season")
 		elif v.goal - v.hits > p.duration - p.elapsed:
 			_intro.text = "Too many seasons missed. The people still need you."
 		_intro.text += "\nKeep it for %d Acumen." % so.acumen_reward
@@ -170,8 +170,8 @@ func _refresh_challenges(board: Dictionary) -> void:
 			continue
 		var offer: Dictionary = board.offers[i]
 		card.get_child(0).text = offer.title
-		card.get_child(1).text = "%s\n%s\n%s. The offer stands for %d seasons." % [
-			offer.target, _challenge_goal(offer), _challenge_reward(offer), offer.expires]
+		card.get_child(1).text = "%s\n%s\n%s. The offer stands for %s." % [
+			offer.target, _challenge_goal(offer), _challenge_reward(offer), ShellPage.seasons(offer.expires)]
 
 
 static func _challenge_goal(offer: Dictionary) -> String:

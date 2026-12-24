@@ -126,11 +126,11 @@ func _price() -> void:
 	var cost := float(_plan.get("cost", 0.0))
 	var have := float(society().get("mana", 0.0))
 	var box := section("What it costs")
-	box.add_child(fact("This change", "%s Mana" % Part2Hud.num(cost), ShellTheme.MANA))
+	box.add_child(fact("This change", "%s Mana" % Part2Hud.mana_price(cost), ShellTheme.MANA))
 	if _plan.get("affordable", false):
-		box.add_child(fact("Left after", "%s Mana" % Part2Hud.num(have - cost)))
+		box.add_child(fact("Left after", "%s Mana" % Part2Hud.mana_held(have - cost)))
 	else:
-		box.add_child(fact("You have", "%s Mana" % Part2Hud.num(have), ShellTheme.LOSS))
+		box.add_child(fact("You have", "%s Mana" % Part2Hud.mana_held(have), ShellTheme.LOSS))
 
 
 func footer() -> Array[Control]:
@@ -141,7 +141,7 @@ func footer() -> Array[Control]:
 		go.disabled = not can
 		out.append(go)
 		return out
-	var words := "Making it…" if _sent >= 0 else ("Spend %s Mana" % Part2Hud.num(float(_plan.get("cost", 0.0))) if _plan.get("affordable", false) else "Not enough Mana")
+	var words := "Making it…" if _sent >= 0 else ("Spend %s Mana" % Part2Hud.mana_price(float(_plan.get("cost", 0.0))) if _plan.get("affordable", false) else "Not enough Mana")
 	var b := ShellTheme.button(words, _do, "PrimaryButton")
 	b.disabled = not can
 	out.append(b)

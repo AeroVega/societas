@@ -61,6 +61,8 @@ constexpr int kHeldAcumen = 1;            // what an intervention that held earn
 constexpr size_t kMaxWatches = 12;        // interventions followed at once (the oldest settled ones go first)
 constexpr size_t kMaxReport = 7;          // concrete changes shown after a jump
 constexpr size_t kMaxEdits = 2000;        // resource edits kept
+// The verdict on a good that was to grow by kGoodsGain and didn't: what it really did, against the goal.
+std::string short_of_goal(const std::string &good, double made, double before);
 }  // namespace modes
 
 // What a mode allows. One table: every check reads it.

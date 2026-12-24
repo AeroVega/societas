@@ -172,8 +172,8 @@ func _fill(cell: Dictionary, book: Dictionary) -> void:
 		elif float(t.hungry[r]) > 0.05:
 			trouble = "%d%% hungry" % roundi(float(t.hungry[r]) * 100.0)
 			colour = Part2Hud.HUNGER
-		name_button.tooltip_text = "%s: %s people in %d places. Click to go to their largest, %s." % [String(t.name[r]).capitalize(),
-			Part2Hud.num(t.population[r]), int(t.cities[r]) + int(t.towns[r]) + int(t.villages[r]) + int(t.camps[r]), String(t.largest_name[r])]
+		name_button.tooltip_text = "%s: %s people in %s. Click to go to their largest, %s." % [String(t.name[r]).capitalize(),
+			Part2Hud.num(t.population[r]), Part2Hud.count(int(t.cities[r]) + int(t.towns[r]) + int(t.villages[r]) + int(t.camps[r]), "place"), String(t.largest_name[r])]
 	if trouble != "":
 		text += "  " + trouble
 	nums.text = text

@@ -2680,7 +2680,7 @@ void build_bridges(Ctx &x) {
                  "bridge of timber over a river about " + thousands(std::round(crossings::river_width_m(d.flow_km3[cell]))) +
                  " metres wide.";
         e.cause = "Goods worth " + thousands(std::round(-neg_goods)) + " a year had to cross by " + (ferried ? "ferry" : "raft") +
-                  ", taking " + thousands(std::round(was * 10.0) / 10.0) + " days each time, and " + who(x, builder->people) +
+                  ", taking " + counted(std::round(was * 10.0) / 10.0, "day") + " each time, and " + who(x, builder->people) +
                   " had the labour and the timber to build.";
         if (-neg_goods < (ferried ? crossings::kBridgeTrafficFerry : crossings::kBridgeTrafficRaft))
             e.cause += " A bridgewright helped the builders make the crossing viable at this level of traffic.";
@@ -2891,11 +2891,11 @@ void yearly_trade(Ctx &x) {
         e.kind = RecordKind::Trade;
         e.title = "Boats carry " + std::string(good_name(r.good)) + " to " + to->place;
         e.text = "Boats carry " + std::string(good_name(r.good)) + " from " + place_of_group(s, r.from) + " to " + to->place +
-                 " across the water: " + thousands(std::max(1.0, std::round(r.land + r.river + r.sea))) + " days, " + pct(r.delivered) +
+                 " across the water: " + counted(std::max(1.0, std::round(r.land + r.river + r.sea)), "day") + ", " + pct(r.delivered) +
                  " of it arriving.";
         // The way round by land, if there is one.
         const SocietyWorld::LandWay round = world.land_way(s.group(r.from) ? s.group(r.from)->cell : -1, to->cell);
-        e.cause = round.days > 0.0 ? "By land the way is " + thousands(std::round(round.days)) + " days, and " +
+        e.cause = round.days > 0.0 ? "By land the way is " + counted(std::round(round.days), "day") + ", and " +
                                          pct(std::max(0.0, 1.0 - round.days * carry_of(r.good).land)) + " of a load of it would arrive."
                                    : std::string("There is no way round by land within reach.");
         e.effect = "What one shore has, the other can count on.";

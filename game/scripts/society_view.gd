@@ -280,7 +280,10 @@ const ROUTE_REST_ALPHA := 0.30      # a contact's line at rest, a trade's and a 
 const ROUTE_TRADE_ALPHA := 0.50
 const ROUTE_RAID_ALPHA := 0.60
 const FOCUS_COLOUR := Color(1.0, 0.95, 0.80, 0.92)
-var _focus := {}                   # route under the pointer, with its path, colour and width
+const FOCUS_PX := 4.0             # a lit route's breadth on the screen: the thin line itself, brightened
+const PREVIEW_PX := 5.0           # and a moved river's new and old courses'
+var _focus := {}                   # route under the pointer, with its path and colour
+var _line_dist := 1.0              # the camera's distance those lines were last laid for (_line_km)
 var _focus_lines: MeshInstance3D
 var _focus_key := ""
 
@@ -484,6 +487,9 @@ func clear() -> void:
 	_preview_rp_ref = {}
 	_preview_fast_key = ""
 	pinned_focus = {}
+	_season_state = {}
+	_season_calm = 0.0
+	_fallow_year = -1
 	_focus = {}
 	_focus_key = ""
 	if _focus_lines != null:
@@ -612,7 +618,8 @@ func sync(state: Dictionary) -> void:
 	_sync_war(state)
 	_sync_routes(state)
 	trade.sync(state)
-	_sync_season(state)
+	_season_state = state
+	_sync_season(0.0)
 	places.sync(state)
 	_sync_trouble_badges(state)
 	_sync_land_marks(state)
@@ -733,6 +740,8 @@ func _frame() -> void:
 	_age_pins()
 	_breathe_war()
 	_place_labels()
+	_keep_lines_thin()
+	_sync_season(get_process_delta_time())
 	if main.weather_tool == 2 or _preview_key != "":
 		_sync_river_preview(main.state)  # follows the armed tool, snapshot or not (cached by its key)
 	var close_now: bool = main.region_view != null and main.region_view.close
@@ -841,14 +850,47 @@ func _sync_settlements(state: Dictionary) -> void:
 
 # Sprint 13: the society's season (0, 1 and 2 grow, the harvest ends 2, 3 is
 # lean), with how far into it, for the crops and the leaves the models show.
-func _sync_season(state: Dictionary) -> void:
+const SEASONS_SHOWN_TO := 0.5     # years a second: at a season a second each still shows, at a year a second none does
+const STEADY_SEASON := 1.4        # of 0 to 4: the crop ripening, the trees in full leaf
+const SEASON_EASE_S := 1.5
+var _season_state := {}
+var _season_calm := 0.0           # 0 the season as it is, 1 the steady look
+var _season_from := 0.0
+var _season_year := -1
+var _fallow_year := -1
+var _season_shown := Vector2(-1.0, -1.0)
+
+
+# Faster than SEASONS_SHOWN_TO a whole year of colour would pass every second or less, and flicker: the
+# land then eases to one steady look, ripe and in leaf, and back to the season it is once time slows or stops.
+func _sync_season(delta: float) -> void:
+	var state := _season_state
+	if state.is_empty():
+		return
 	var so: Dictionary = state.get("society", {})
 	var span := float(so.get("season_years", 0.25))
 	var into := clampf((float(state.get("era_years", 0.0)) - float(so.get("season_start_years", 0.0))) / maxf(span, 1e-6), 0.0, 0.999)
 	var season := float(int(so.get("season", 0)) % 4) + into
+	var fast: bool = not state.get("paused", true) and main.speed_years_per_second() > SEASONS_SHOWN_TO
+	if fast and _season_calm == 0.0:
+		_season_from = season   # it stops turning here, and eases from here
+	_season_calm = move_toward(_season_calm, 1.0 if fast else 0.0, delta / SEASON_EASE_S)
+	if not fast:
+		_season_from = season
+	season = lerpf(_season_from, STEADY_SEASON, smoothstep(0.0, 1.0, _season_calm))
+	# The fallow plots change places with the year, and rest where they are while the land is steady.
+	var year := int(so.get("season", 0)) >> 2
+	if year != _season_year:
+		_season_year = year
+		if _season_calm == 0.0 or _fallow_year < 0:
+			_fallow_year = year
+	var shown := Vector2(season, _fallow_year)
+	if delta > 0.0 and shown == _season_shown:   # each snapshot sends it anyway, for materials made since
+		return
+	_season_shown = shown
 	for m in SceneryAssets.all_materials():
 		m.set_shader_parameter("society_season", season)
-	main.region_view.set_society_season(season, int(so.get("season", 0)) >> 2)
+	main.region_view.set_society_season(season, _fallow_year)
 
 
 # Where a village stands: its district's centre, or, above the flood line
@@ -2777,14 +2819,14 @@ func _sync_river_preview(state: Dictionary) -> void:
 		_preview_fast_key = ""
 		return
 	var close: bool = main.region_view.close
-	var fkey := "%s|%.3f" % [str(close), _exaggeration()]
+	var fkey := "%s|%.3f|%.6f" % [str(close), _exaggeration(), _line_dist]
 	if is_same(rp, _preview_rp_ref) and fkey == _preview_fast_key:
 		return
 	_preview_rp_ref = rp
 	_preview_fast_key = fkey
 	var new_course: PackedVector3Array = rp.get("new_course", PackedVector3Array())
 	var old_course: PackedVector3Array = rp.get("old_course", PackedVector3Array())
-	var key := "%s|%s|%s|%.3f" % [str(hash(new_course)), str(hash(old_course)), str(close), _exaggeration()]
+	var key := "%s|%s|%s" % [str(hash(new_course)), str(hash(old_course)), fkey]
 	if key == _preview_key:
 		return
 	_preview_key = key
@@ -2799,7 +2841,7 @@ func _sync_river_preview(state: Dictionary) -> void:
 		var placed: PackedVector3Array = main.sim.surface_points(known[0], known[1], _chaikin(pts), _exaggeration(), close)
 		for k in placed.size():
 			placed[k] = placed[k] + placed[k].normalized() * lift
-		_ribbon(placed, 5.0 if close else 9.0, pair[1], verts, cols, pair[2])
+		_ribbon(placed, _line_km(PREVIEW_PX), pair[1], verts, cols, pair[2])
 	if verts.is_empty():
 		_preview_lines.mesh = null
 		return
@@ -2909,13 +2951,30 @@ func set_focus(focus: Dictionary) -> void:
 		var index := int(_river_indices.get(_selected_river, -1))
 		var inhabited: PackedByteArray = _river_reaches.get("populated", PackedByteArray())
 		if index >= 0 and index < mini(inhabited.size(), _courses.size()) and inhabited[index] != 0:
-			focus = {"path": _courses[index], "width_km": 1.2, "colour": Color(0.53, 0.88, 1.0, 0.9)}
+			focus = {"path": _courses[index], "colour": Color(0.53, 0.88, 1.0, 0.9)}
 	var key := str(hash(focus.get("path", PackedVector3Array())))
 	if key == _focus_key:
 		return
 	_focus_key = key
 	_focus = focus
 	_sync_focus_path()
+
+
+# A line's breadth on the ground for `px` pixels on the screen, at the point looked at. Lines laid
+# over the map to be read, not lived on, keep one thin breadth at every height.
+func _line_km(px: float) -> float:
+	var d: float = main.rig.dist
+	return px * 2.0 * d * tan(deg_to_rad(CameraRig.fov_at(d) * 0.5)) * _planet_km() / maxf(get_viewport().get_visible_rect().size.y, 1.0)
+
+
+# Lays those lines again once the camera has come enough nearer or farther to show in their breadth.
+func _keep_lines_thin() -> void:
+	var d: float = main.rig.dist
+	if absf(log(d / _line_dist)) < 0.12:
+		return
+	_line_dist = d
+	if not _focus.is_empty():
+		_sync_focus_path()
 
 
 func _sync_focus_path() -> void:
@@ -2932,7 +2991,7 @@ func _sync_focus_path() -> void:
 	var raised := PackedVector3Array()
 	for p in path:
 		raised.append(p + p.normalized() * lift)
-	_ribbon(raised, float(_focus.get("width_km", 1.5)), _focus.get("colour", FOCUS_COLOUR), verts, cols, false)
+	_ribbon(raised, _line_km(FOCUS_PX), _focus.get("colour", FOCUS_COLOUR), verts, cols, false)
 	var arrays := []
 	arrays.resize(Mesh.ARRAY_MAX)
 	arrays[Mesh.ARRAY_VERTEX] = verts
@@ -3077,7 +3136,7 @@ func _pointed_at(screen: Vector2) -> Dictionary:
 					var tip := _route_info(r.get("contact", {}), names)
 					if not tip.is_empty():
 						var hot: Color = tip.get("colour", FOCUS_COLOUR)
-						tip["focus"] = {"path": pts, "colour": Color(hot.lerp(Color.WHITE, 0.35), 0.92), "width_km": (1.6 if main.region_view.close else 4.0)}
+						tip["focus"] = {"path": pts, "colour": Color(hot.lerp(Color.WHITE, 0.35), 0.92)}
 					return tip
 				prev = p
 	# Towns and Cities: a volcano, or a fault that broke, by its name.
@@ -3088,7 +3147,7 @@ func _pointed_at(screen: Vector2) -> Dictionary:
 			lines.append("Its signs are showing")
 		var since := float(sight.get("since_years", -1.0))
 		if since >= 0.0:
-			lines.append(("Last erupted %d years ago" if sight.get("eruption", false) else "Last broke %d years ago") % int(since))
+			lines.append(("Last erupted %s ago" if sight.get("eruption", false) else "Last broke %s ago") % Part2Hud.count(int(since), "year"))
 		lines.append(Controls.text("{rename}: rename"))
 		return {"icon": "volcano", "colour": Color(1.0, 0.62, 0.35), "title": Game.sentence(String(sight.get("name", ""))), "lines": lines}
 	# Ground the player reshaped (sprint 10).
@@ -3319,7 +3378,7 @@ func _sync_war(state: Dictionary) -> void:
 			front = "%s are the stronger on the shared land" % nb
 		var lines: Array = [
 			"%s and %s, since year %d" % [Game.sentence(na), nb, Game.part2_year(float(c["war_since"]))],
-			"Fought over %d districts that feed %s (%d at first)" % [int(c["war_cells"]), Part2Hud.num(c["war_stake"]), int(c["war_cells_start"])],
+			"Fought over %s that feed %s (%d at first)" % [Part2Hud.count(int(c["war_cells"]), "district"), Part2Hud.num(c["war_stake"]), int(c["war_cells_start"])],
 			Game.sentence(front),
 			"Dead: %s of %s, %s of %s" % [Part2Hud.num(c["war_deaths_a"]), na, Part2Hud.num(c["war_deaths_b"]), nb],
 		]
