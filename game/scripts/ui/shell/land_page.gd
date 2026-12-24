@@ -35,6 +35,15 @@ func marks() -> Array:
 	return [{"direction": args["direction"], "name": title()}]
 
 
+func footer() -> Array[Control]:
+	if int(args["group"]) >= 0:
+		return []
+	var near: int = main.travel.nearness_to_land(args["direction"])
+	var closer := ShellTheme.button(Travel.CLOSER[near], func(): main.travel.closer_to_land(args["direction"], title()))
+	closer.disabled = near == 2
+	return [closer]
+
+
 func build() -> void:
 	var wide: bool = main.mode_rules().get("broad_land", false)
 	_site = main.sim.resource_site(args["direction"], int(opened.get("rings", 0)) if wide else 0)

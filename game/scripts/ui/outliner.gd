@@ -103,7 +103,7 @@ func _build(follows: Array) -> void:
 				return
 			if kind == 0:
 				main.ui.shell.open_people(id)
-				main.ui.shell.fly_clear((cell.dir as Vector3).normalized(), 0.12)
+				main.travel.over((cell.dir as Vector3).normalized(), 0.12)
 			else:
 				main.ui.shell.open_place(id, true))
 		_cells.append(cell)

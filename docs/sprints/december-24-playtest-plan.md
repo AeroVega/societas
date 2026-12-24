@@ -22,7 +22,7 @@ The loop of acting, watching and comparing works, and so do the opening, the pre
 | 0 | [Fix batch](#step-0-fix-batch) | The blue bars are gone; Look closer goes closer; results stop contradicting themselves | Small changes with known causes | **Done** ([#100](https://github.com/AeroVega/societas/pull/100)) |
 | 1 | [Clear Instruments](#sprint-1-clear-instruments) | Visual bugs that can be reproduced from a report | Every later visual sprint uses it | **Done** ([#102](https://github.com/AeroVega/societas/pull/102)) |
 | 2 | [Weather Worth Watching](#sprint-2-weather-worth-watching) | One convincing rain, with the land still visible | The strongest criticism in the report | **Built** ([#105](https://github.com/AeroVega/societas/pull/105)); Connie to approve the look and the rain mix |
-| 3 | [Take Me There](#sprint-3-take-me-there) | Reliable travel to any place, and a journey worth following | The camera affects every other activity | Not started |
+| 3 | [Take Me There](#sprint-3-take-me-there) | Reliable travel to any place, and a journey worth following | The camera affects every other activity | **Done** ([#106](https://github.com/AeroVega/societas/pull/106)) |
 | 4 | [Let Time Run](#sprint-4-let-time-run) | Fewer, explained stops, and a 30-year skip worth earning | Changes pacing, so it needs its own playtest | Not started |
 | 5 | [Acts That Count](#sprint-5-acts-that-count) | Honest results, passes that reshape the land, places with their own names | Builds on settled pacing | Not started |
 | 6 | [The Land From Playing Height](#sprint-6-the-land-from-playing-height) | Forests, rivers and farms that hold up at regional zoom | Largest rendering job | Not started |
@@ -201,17 +201,45 @@ About ten minutes, in your year-417 world.
 
 **Goal:** any place the game names is one action away, and following a trade route feels like a journey.
 
-| # | Item | Findings |
-| --- | --- | --- |
-| 3.1 | **The focus camera** (Connie's proposal). Select a town or a point on the land; Look closer flies to a tight, centred view; the wheel zooms about that point and keeps it in view; panning releases it; Back restores the earlier view. Region to town takes few wheel steps. | R2, R11, R52, R53, R76 |
-| 3.2 | **One travel function** for Visit, Look closer, Find now and Go there. It frames the actual subject, clear of the panel and minimap. A bridge event frames and marks the bridge; a valley event frames the valley. | R60, R78 |
-| 3.3 | **Double-click centres the point clicked.** Today it may fly to a nearby settlement or drop to a set height ([main.gd](../../game/scripts/main.gd), `_focus_at`). | R61 |
-| 3.4 | **Panels keep their own scrolling.** Reaching the end of a panel no longer moves the map. | R11, R15 |
-| 3.5 | **Trade lines that explain themselves.** Dashes mean both a contact between peoples and a closed trade route. Give active, quiet, closed and contact-only their own styles, with status and last load on the route card and in the legend. Fix the yellow line's flicker once its cause is known. | R4, R80, R81, R82, R83 |
-| 3.6 | **Follow a carrier.** Today [route_follower.gd](../../game/scripts/ui/route_follower.gd) moves the camera through 3 to 10 timed stops and follows nothing. Follow one carrier closely, on foot, by wagon or by boat, from source to destination. Tie the journey to a real load: goods, amount, losses and days. The simulation tracks cargo, not individual travellers, so the traveller stands for that load and must not suggest events that did not happen. When time is paused, offer to run it or replay the last load, labelled as a replay. | R30, R32 |
-| 3.7 | **People you can recognise** on roads at the closest zoom, and route quotes that match the route's goods without exact repeats. | R31, R76 |
+**Done** in one pull request, [#106](https://github.com/AeroVega/societas/pull/106), because every item uses the same camera. The causes were checked first on a copy of Connie's year-417 save, and the results at the same places. Connie has not played it yet: see [what is left for them](#sprint-3-playtest-guide).
 
-**Done when:** from ten named places across the world, one action puts the subject in the clear part of the screen; a player who has not read this plan reaches street level at Paika without help; and Connie finds a followed journey worth watching.
+| # | Item | Status | Cause, as found in the game | What changed | Findings |
+| --- | --- | --- | --- | --- | --- |
+| 3.1 | **The focus camera** (Connie's proposal) | **Done** | The wheel zoomed toward the ground under the pointer. With the pointer 110 pixels off Paika, eight steps moved the town 180 pixels aside. | After Visit, Look closer or Go there the view holds the place: the wheel zooms about it and turning goes round it, wherever the pointer is. Dragging the land lets go. Look closer has two steps, the whole town and then "Down to the streets" (320 m). Eight wheel steps now go from Look closer to the lowest view, and the town moves less than 2 pixels. The Back button reads "Your earlier view" and restores it first. Open land can be looked at closer too. | R2, R11, R52, R53, R76 |
+| 3.2 | **One travel function** | **Done** | Visit stayed 319 km up, where a town is a dot. Go there and the news each framed only a point, and the panel's share of the screen was made up for by aiming beside the place. | [travel.gd](../../game/scripts/travel.gd) takes the player to a town, a bridge, a valley, open land or a record entry. The place stands in the middle of the land left between the left-hand panels and the workspace. A town is seen from 3 to 7 km by its size, a bridge from 700 m, a valley from 45 km. What has no symbol of its own is ringed and named. | R60, R78 |
+| 3.3 | **Double-click centres the point clicked** | **Done** | As found in Sprint 1 (R61). | The very point clicked comes to the middle at the same height, whatever stands there. | R61 |
+| 3.4 | **Panels keep their own scrolling** | **Done** | At the end of a panel's scroll the wheel passed to the map: 40 steps took the camera from 1 to 416 km. | A wheel turned over any panel stays with the panel. | R11, R15 |
+| 3.5 | **Trade lines that explain themselves** | **Done** | The flicker was the ground hiding the line (R80). A closed line could also be drawn between two towns that still trade: in the save, 12 of 109 pairs with a closed way traded by another. That explains a broken line whose card reported a current load (R82). | Active is a full line, quiet is thin and faint, closed is broken, and peoples who have only met are joined by dots. The Trade legend shows all four. The route card says how the way stands, why it closed and what its last load was. A closed way is not drawn between towns that still trade. Lines keep a readable width at every height and no longer break over rises. Hills in front still hide them. | R4, R80, R81, R82, R83 |
+| 3.6 | **Follow a carrier** | **Done** | As planned: the camera stopped 3 to 10 times and followed nothing. | [route_follower.gd](../../game/scripts/ui/route_follower.gd) follows a pack train or a cart with its people, a skiff or a sailing boat through the middle of the view, for about a minute. The view is low where the load sets out, changes to water, passes a village, bridge or ferry, and comes in. The card gives the goods, sent, lost, arrived, and the day. All of it is the route's last recorded load, and it is labelled as a replay. When time is paused, "Run time and follow" lets it run and goes with the next load, which is counted at the season's end. | R30, R32 |
+| 3.7 | **People you can recognise**, and quotes about the route | **Done** | Carts and pack trains had no people. A route's quotes were the ends' latest words on any subject. | Two people walk with each cart and pack train within 4 km of the camera. Quotes are about trade or a good the route carries, and none repeats. Pack trains also no longer turn into carts after a visit to orbit. | R31, R76 |
+
+**Done when:**
+
+| Check | Result |
+| --- | --- |
+| From ten named places across the world, one action puts the subject in the clear part of the screen | **Met.** Tried at Paika, Taidadin, Keika, Kaveikeim, Pitan and Vividan, two Record entries, a bridge and a stretch of open land, on a 1280 by 720 window. Each stood at (604, 360), in the middle of the land left clear. |
+| A player who has not read this plan reaches street level at Paika without help | **Needs a player.** The way there is a click on Paika and two presses of one button. |
+| Connie finds a followed journey worth watching | **Needs Connie.** |
+
+**Known limits:**
+
+- A load leaves and enters a town in a straight line, and the drawn road ends at a street corner, so it can walk up to a few tens of metres beside the road there.
+- A carrier is drawn larger than life, and larger again from high up, or it could not be seen.
+- A route the map no longer draws (closed more than ten years ago, or replaced) is replayed from district to district.
+- The save's Record no longer holds a bridge's entry. The framing was checked on three of its six bridges, but not by pressing Go there on such an entry.
+- The way through a bridge follows the route's own line. Roads that miss their bridge are item 6.5.
+
+### Sprint 3 playtest guide
+
+About 15 minutes, on the year-417 save.
+
+1. Click Paika, then **Look closer**, then **Down to the streets**. Turn the wheel both ways with the pointer away from the town. Press **Your earlier view**.
+2. Open the Record and press **Go there** on a few entries. Is the thing it names in the middle, and marked?
+3. Double-click a field, a wood and a town's name. Each should come to the middle at the same height.
+4. Scroll a panel to its end and keep going. The land should not move.
+5. Turn on the Trade layer. Can you tell an active, a quiet and a closed line apart without the legend?
+6. Click the line between Vikain and Vakish and press **Replay the last load**. It goes overland and then by sea. Is it worth watching to the end? Is a minute too long?
+7. Pause, open another route and press **Run time and follow**. Is it clear what you are waiting for?
 
 ## Sprint 4: Let Time Run
 
@@ -326,8 +354,8 @@ Item 1.10 looked for these on copies of Connie's saves. The owning item fixes th
 | R70 | Horizontal light and dark line at one zoom | **Reproduced.** The cloud shell stands 102 km up, and the camera's near plane, 5% of the viewing distance, cuts it when the camera is just above. At 107 km altitude the shell shows beyond the cut and not before it. The line moves with the near plane, and goes with the shell off or the plane close. | `r70_line` | 6.2 |
 | (new) | Straight edges over the sea at 265 to 420 km | **Found with R70.** They are where the fine terrain tiles end and the globe's own surface, a slightly different blue, begins. | `r70_tile_edge` | 6.2 |
 | R56, R65 | Farm flicker that remains after Step 0 | **Not reproduced as a flash.** No speed comes near the limit. At 1 season/s the whole year of colour still passes in four seconds; at 1 year/s and faster the seasons already hold still since item 0.2. | `farms_6km`, `farms_60km` | 6.4 |
-| R80 | Yellow trade line flickers | **Reproduced.** Trade lines are straight strips lying 35 m above their points. Ground that rises between two points hides them, so they break and mend as the view moves. It is not two surfaces at one height. | `r80_trade_line` | 3.5 |
-| R61 | Double-click flew into forest | **Reproduced the behaviour; the reported click is not known.** A double-click on or near a place's symbol goes to that place, 250 m from its site, whatever was under the pointer. One click landed 9 km away among riverbank trees. A click clear of any place centres correctly. | `r61_double_click` | 3.3 |
+| R80 | Yellow trade line flickers | **Reproduced.** Trade lines are straight strips lying 35 m above their points. Ground that rises between two points hides them, so they break and mend as the view moves. It is not two surfaces at one height. | `r80_trade_line` | 3.5, done |
+| R61 | Double-click flew into forest | **Reproduced the behaviour; the reported click is not known.** A double-click on or near a place's symbol goes to that place, 250 m from its site, whatever was under the pointer. One click landed 9 km away among riverbank trees. A click clear of any place centres correctly. | `r61_double_click` | 3.3, done |
 | R73 | Play button would not stay on | **Reproduced.** Every press worked. News stopped time again 10 times in 10 years at 1 year/s, mostly for "A permanent village at..." | none needed | 4.2 |
 | R55 | White cover on pass previews | **Reproduced.** It is the tool's own ring round the pointer: opaque white and at least 4 km wide at every height, on valid ground too. | `r55_pass_ring` | 5.5 |
 | R29 | Blue, white and green flashes when a river moves | **Reproduced.** The move throws away every terrain tile and rebuilds them all at once, which holds the picture still for about 2.3 s. For one frame after it the bare globe shows, sand and turquoise. | `r28_river_move` | 5.5 |
@@ -337,7 +365,7 @@ Item 1.10 looked for these on copies of Connie's saves. The owning item fixes th
 | R25 | Raised granaries fell from 3 users to 0 | **Confirmed in code, and the save agrees.** A village counts as a user from 25% use, but the Record only says a practice fell out of use, and why, below 12%. Between the two the count drops to 0 without a word. This save never recorded a loss. | none needed | 5.9 |
 | R62 | Isolated bridge near the year-302 event | **Reproduced the look; the event itself has left the Record.** The bridge is real and carries trade. [crossing_view.gd](../../game/scripts/crossing_view.gd) puts it where the river passes nearest its district's centre, and the road is laid without regard to it, so here the road runs past a few hundred metres off. A worn path to it is drawn only when a settlement is within 4 km. | `r62_bridge` | 6.5 |
 | R47 | Searching the Timeline for "Telaya" finds nothing | **Not a fault.** Her name is Teluya, and the search covers titles and text. The Timeline does leave things out without saying so: it holds 240 entries, so in this world ordinary events go back only about 25 years, beside the player's own acts and a few that are kept. | none needed | 7.3 |
-| R11 | Lighting bands at a panel's scroll edge | **Partly reproduced.** At the end of a panel's scroll the wheel passes to the map and zooms the camera. No separate bands showed; that zoom passes through the heights of the R70 line. | `r11_wheel` | 3.4 |
+| R11 | Lighting bands at a panel's scroll edge | **Partly reproduced.** At the end of a panel's scroll the wheel passes to the map and zooms the camera. No separate bands showed; that zoom passes through the heights of the R70 line. | `r11_wheel` | 3.4, done |
 | R14 | Panel height flicker | **Reproduced.** On each refresh a short panel is one frame at the height its new text would need unwrapped: 137, 515, then 137 pixels. Panels as tall as the window don't show it. | none needed | 4.4 |
 | R13 | Earth-like world without a moon | **By design.** Every new planet starts without a moon, and the player makes one with an impact. The New Game page doesn't say so. | none needed | 7.6 |
 | R36 | Kamivi practices promise an origin that is not shown | **Confirmed in code and the save.** An origin shows only for a practice learned from another people. The Kamivi worked out all of theirs, and the page doesn't say that. | none needed | 5.9 |

@@ -2,7 +2,7 @@
 //   - Planetary zoom: refined glowing trade arcs with animated flow pulses
 //   - Regional zoom: organic cartographic dashed trails / worn roads hugging terrain
 //   - UV.x = arc distance along route, UV.y = 0..1 across width, UV2.x = route kind
-//     (0 contact dashed, 1 trade flow, 2 raid, 3 dried riverbed), UV2.y = traffic
+//     (0 contact dotted, 1 trade flow, 2 raid, 3 dried riverbed), UV2.y = traffic
 //     and its way (SocietyView.route_flow).
 shader_type spatial;
 render_mode unshaded, blend_mix, cull_disabled, depth_draw_never, shadows_disabled;
@@ -52,8 +52,13 @@ void fragment() {
 	// Pattern along the route by kind.
 	float pattern = 1.0;
 	float pulse_boost = 0.0;
-	if (kind < 0.5 || kind > 2.5) {
-		// Contact trail or dried riverbed: clean cartographic dashes.
+	if (kind < 0.5) {
+		// Peoples who have met and trade nothing: fine dots, a few pixels apart at any height (a closed
+		// trade route is dashed, trade_line.gdshader).
+		float period = exp2(round(log2(max(length(vec2(dFdx(v_uv.x), dFdy(v_uv.x))) * 9.0, 1e-6))));
+		pattern = smoothstep(0.45, 0.65, abs(fract(v_uv.x / period) - 0.5) * 2.0);
+	} else if (kind > 2.5) {
+		// Dried riverbed: clean cartographic dashes.
 		float dash_freq = mix(24.0, 9.0, u_zoom_blend);
 		float s = sin(v_uv.x * dash_freq);
 		pattern = smoothstep(-0.15, 0.20, s);

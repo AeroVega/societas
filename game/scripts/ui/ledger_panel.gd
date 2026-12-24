@@ -445,39 +445,38 @@ func _sorted_by() -> String:
 # --- Rows that lead somewhere -------------------------------------------------------------------
 
 func _go(r: int) -> void:
-	var dir := Vector3.ZERO
-	var dist := 0.02
+	var travel: Travel = main.travel
 	match tab:
 		0:
-			dir = _t("peoples").direction[r]
-			dist = 0.12
+			toggle()
+			travel.to_land(_t("peoples").direction[r], String(_t("peoples").name[r]), 700.0)
 		1:
-			dir = _t("places").direction[r]
-			dist = 0.012 if int(_t("places").rank[r]) >= 3 else 0.006
+			toggle()
+			travel.to(_t("places").direction[r])
 		2:
 			var a: Vector3 = _t("routes").from_direction[r]
 			var b: Vector3 = _t("routes").to_direction[r]
 			if a != Vector3.ZERO and b != Vector3.ZERO:
-				dir = a.slerp(b, 0.5).normalized()
-				dist = clampf(a.angle_to(b) * 1.6, 0.006, 0.2)
+				toggle()
+				travel.over(a.slerp(b, 0.5).normalized(), clampf(a.angle_to(b) * 1.6, 0.006, 0.2))
 		3:
 			# The knowledge layer, on this capability, at the last place to take it up.
 			main.knowledge_shown = int(_t("knowledge").practice[r])
 			main.set_overlay(Globe.KNOWLEDGE)
-			dir = _t("knowledge").latest_direction[r]
-			dist = 0.25
+			var at: Vector3 = _t("knowledge").latest_direction[r]
+			if at != Vector3.ZERO:
+				toggle()
+				travel.over(at, 0.25)
 		4:
 			if _record[r].get("has_place", false):
-				dir = _record[r].direction
-				dist = 0.03
+				toggle()
+				travel.to_record(_record[r])
 		5:
-			dir = _census.direction[r]
+			toggle()
+			travel.to(_census.direction[r])
 		6:
-			dir = _atlas.changes[r].direction
-	if dir == Vector3.ZERO:
-		return
-	toggle()
-	main.rig.fly_to(dir.normalized(), dist)
+			toggle()
+			travel.to_land(_atlas.changes[r].direction)
 
 
 func _toggle_follow(r: int) -> void:

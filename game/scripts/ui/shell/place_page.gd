@@ -103,10 +103,12 @@ func footer() -> Array[Control]:
 		return []
 	var id := int(_g["id"])
 	var on: bool = main.follows(1, id)
+	var closer := ShellTheme.button(Travel.CLOSER[main.travel.nearness(_g)], func(): main.travel.closer_to_town(_g))
+	closer.disabled = main.travel.nearness(_g) == 2
 	var out: Array[Control] = [ShellTheme.button("Stop following" if on else "Follow this place", func():
 			main.follow(1, id, not on)
 			shell.refresh_page()),
-		ShellTheme.button("Look closer", func(): main.look_closer(_g))]
+		closer]
 	return out
 
 

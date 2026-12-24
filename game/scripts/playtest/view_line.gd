@@ -4,11 +4,12 @@
 # view's "view" in a views file (settlement_shots.gd).
 #
 #   societas-view v1 seed=22 year=418 era=417.312500 lat=12.345678901 lon=-33.123456789 km=4.512000
-#   heading=34.1000 tilt=28.3000 map=0 sun=101.2000,-8.1000 season=3.1000 clock=123.400
+#   heading=34.1000 tilt=28.3000 side=0.3469 map=0 sun=101.2000,-8.1000 season=3.1000 clock=123.400
 #   clouds=x,y,turn,cover,storm,dust,mist
 #
 # Angles are in degrees, `km` is the distance to the ground looked at, `era` the planet years since
-# the people emerged ("age" instead, before that: the planet's age in Earth years).
+# the people emerged ("age" instead, before that: the planet's age in Earth years). `side` is how far
+# left of the middle the place looked at stands, in half widths of the picture (left out for none).
 class_name ViewLine
 extends RefCounted
 
@@ -30,6 +31,8 @@ static func of(main: Node) -> String:
 		parts.append("age=%.0f" % float(s.get("time_years", 0.0)))
 	parts.append("lat=%.9f lon=%.9f km=%.6f heading=%.4f tilt=%.4f" % [at[0], at[1], rig.dist * planet_km(main),
 		rad_to_deg(wrapf(rig.heading, -PI, PI)), rad_to_deg(rig.tilt)])
+	if rig.side != 0.0:
+		parts.append("side=%.4f" % rig.side)
 	parts.append("map=%d" % main.globe.overlay)
 	parts.append("sun=%.4f,%.4f season=%.4f clock=%.3f" % [rad_to_deg(wrapf(main._sun_lon, -PI, PI)), rad_to_deg(main._sun_decl),
 		main._season_phase, main.flow_time])
@@ -82,6 +85,8 @@ static func go(main: Node, v: Dictionary) -> void:
 	main._season_phase = float(v.get("season", main._season_phase))
 	main.flow_time = float(v.get("clock", main.flow_time))
 	main.rig.frame_lat_lon(v["lat"], v["lon"], float(v["km"]) / planet_km(main), deg_to_rad(v["heading"]), deg_to_rad(v["tilt"]))
+	main.rig.side = clampf(float(v.get("side", 0.0)), -0.9, 0.9)
+	main.rig.side_goal = main.rig.side
 	if v.has("clouds"):
 		main.air.take_pose(v["clouds"])
 

@@ -1690,14 +1690,30 @@ func _check_shell(hud: Part2Hud, g: Dictionary) -> void:
 	_check(shell.showing() == "place", "Back walks the trail to the place")
 	var home: Dictionary = main.sim.get_group(int(g["id"]))
 	main.rig.frame(home["direction"], 0.02, 0.0)
-	main.look_closer(home)
+	main.travel.closer_to_town(home)
 	await _wait_for(func(): return not main.rig.flying(), 8.0)
 	var near: float = main.rig.dist
 	_check(near < 0.02 and main.rig.target.normalized().angle_to(main.society_view.village_site(home)) < 0.0005,
 		"Look closer goes down to the town itself")
-	main.look_closer(home)
+	main.travel.closer_to_town(home)
 	await _wait_for(func(): return not main.rig.flying(), 8.0)
 	_check(main.rig.dist <= near * 1.001, "and never backs away when pressed again")
+	for i in 4:
+		main.rig.zoom(1.0 if i < 3 else -1.0, home["direction"])
+	await tree.create_timer(0.6).timeout
+	_check(main.rig.held and main.rig.target.normalized().angle_to(main.society_view.village_site(home).normalized()) < 0.00001,
+		"the wheel stays with the town, wherever the pointer is")
+	shell.back()
+	await _wait_for(func(): return not main.rig.flying(), 8.0)
+	_check(shell.showing() == "place" and absf(main.rig.dist - 0.02) < 0.001, "and Back puts the view from before it back, on the same page")
+	var middle: Vector2 = main.get_viewport().get_visible_rect().size * Vector2(0.4, 0.6)
+	var spot: Vector3 = main.pick(middle)
+	main._focus_at(middle)
+	await _wait_for(func(): return not main.rig.flying(), 8.0)
+	_check(absf(main.rig.dist - 0.02) < 0.001 and main.rig.target.normalized().angle_to(spot) < 0.00001,
+		"a double-click centres the very point clicked, from as far as before")
+	main.rig.pan(Vector2(5, 0))
+	_check(not main.rig.held, "and a drag lets go")
 	_check(Part2Hud.mana_held(12.7) == "12" and Part2Hud.mana_held(12.7 - 12.0) == "0", "Mana left after a cost reads as the bar will")
 	_check(Part2Hud.count(1, "community", "communities") == "1 community" and Part2Hud.count(2, "season") == "2 seasons",
 		"a count and its noun agree")

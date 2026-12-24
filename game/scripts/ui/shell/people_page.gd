@@ -178,4 +178,4 @@ func footer() -> Array[Control]:
 	return [ShellTheme.button("Stop following" if on else "Follow them", func():
 			main.follow(0, id, not on)
 			shell.refresh_page()),
-		ShellTheme.button("Look at them", func(): shell.look_at_place(_p.get("heart", _p["direction"])))]
+		ShellTheme.button("Look at them", func(): main.travel.to_land(_p.get("heart", _p["direction"]), title(), 400.0))]

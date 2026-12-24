@@ -641,14 +641,16 @@ private:
     uint64_t cargo_mm_hash_ = 0;
     godot::String trade_placed_geo_key_;
     std::unordered_map<uint64_t, std::vector<godot::Vector3>> trade_placed_cache_;
-    mutable std::array<godot::PackedFloat32Array, 15> mm_scratch_;
+    mutable std::array<godot::PackedFloat32Array, 16> mm_scratch_;
     // Capabilities You Can See: pack trains on the land routes of villages that
     // do not cart their loads (the wheel); set once by trade_view.gd.
     godot::Ref<godot::MultiMesh> pack_mm0_, pack_mm1_;
     godot::AABB pack_bounds_;
+    godot::Ref<godot::MultiMesh> walkers_mm_;  // the people who go with carts and pack trains
 public:
     void set_trade_pack_meshes(const godot::Ref<godot::MultiMesh> &mm0, const godot::Ref<godot::MultiMesh> &mm1,
-                               const godot::AABB &bounds);
+                               const godot::AABB &bounds, const godot::Ref<godot::MultiMesh> &walkers);
+    godot::Dictionary trade_way(int route) const;
 private:
     societas_bindings::ClearanceMirror trade_occupied_;
     societas_bindings::ClearanceMirror town_occupied_;

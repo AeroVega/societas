@@ -7,7 +7,9 @@
 # elsewhere it stops at the globe's own detail). The wheel zooms toward the
 # point under the pointer; left-drag slides the ground; right- or middle-drag
 # turns the view and, close in, tilts it. "Going to" a place is a flight: up,
-# across and down again.
+# across and down again. A flight may end with the view `held` on its place: the
+# wheel and a turn then keep that place where it stands on the screen, and any
+# move over the ground lets go (travel.gd).
 class_name CameraRig
 extends Node3D
 
@@ -30,7 +32,8 @@ const TILT_FREE_TOP := 0.6
 # above EXAG_FAR. Everything placed close up stands at the patch's.
 const EXAG_NEAR := 0.2
 const EXAG_FAR := 0.42
-const ZOOM_STEP := 0.86         # one wheel notch
+const ZOOM_STEP := 0.80         # one wheel notch
+const HELD_STEP := 0.70         # and while the view holds a place, which the wheel can't lose
 const FOLLOW_RATE := 10.0       # how fast distance and target catch up with a zoom (1/s)
 const PAN_PER_PX := 0.0022      # radians of ground per pixel of drag, per globe radius of distance
 const PAN_MAX_PER_PX := 0.0063  # from far out
@@ -51,6 +54,9 @@ const ORIGIN_DIST := 0.02       # below this distance the world is drawn about w
 const ORIGIN_OUT := 0.038       # hysteresis exit so oscillating near ORIGIN_DIST never thrashes origin
 const REBASE := 0.0005          # the origin follows when the ground point strays this far (about 3 km)
 const SETTLE_RATE := 14.0       # how fast the pivot's and the clearance's heights follow the ground (1/s)
+const SIDE_RATE := 5.0          # how fast the target takes its place beside a panel (1/s)
+const SIDE_FULL := 0.3          # the sideways place counts fully below this distance
+const SIDE_NONE := 1.0          # and not at all from here out
 
 var main: Node
 var camera: Camera3D
@@ -65,6 +71,11 @@ var heading := 0.0              # 0: north is up the screen
 var dist := 2.2                 # from the ground point looked at, in globe radii
 var tilt_bias := 0.0            # the player's tilt, added to the distance's own
 var dragging := false
+var held := false               # the view keeps to its target: the wheel zooms about it, and moving the ground lets go
+# Where the target stands on the screen: this share of half the width left of the middle, so a
+# place can stand in the middle of the map a panel leaves clear. From far out, the middle again.
+var side := 0.0
+var side_goal := 0.0
 
 var _target_dist := 2.2
 var _t := _dnorm(PackedFloat64Array([0.0, 0.26, 0.97]))
@@ -185,6 +196,7 @@ func end_drag() -> void:
 # Moves the point looked at over the ground, by a drag of `relative` pixels.
 func pan(relative: Vector2) -> void:
 	_stop_flight()
+	held = false
 	var f := RegionView.frame_at(target)
 	var fwd: Vector3 = (f[1] as Vector3) * cos(heading) + (f[2] as Vector3) * sin(heading)
 	var right: Vector3 = fwd.cross(f[0])
@@ -212,11 +224,14 @@ func orbit(relative: Vector2) -> void:
 # The wheel: closer (positive steps) or further, toward the point at `toward`
 # (a unit vector on the ground; ZERO zooms on the middle of the view).
 func zoom(steps: float, toward := Vector3.ZERO) -> void:
+	if held and flying():   # on its way still: it ends nearer or farther
+		_fly["l1"] = clampf(float(_fly["l1"]) + steps * log(HELD_STEP), log(MIN_DIST), log(MAX_DIST))
+		return
 	_stop_flight()
 	var from := _target_dist
 	var lowest := min_dist_at(_vec(_goal))
-	_target_dist = clampf(_target_dist * pow(ZOOM_STEP, steps), minf(lowest, from), MAX_DIST)
-	if toward != Vector3.ZERO and _target_dist != from:
+	_target_dist = clampf(_target_dist * pow(HELD_STEP if held else ZOOM_STEP, steps), minf(lowest, from), MAX_DIST)
+	if toward != Vector3.ZERO and not held and _target_dist != from:
 		# The point under the pointer stays under it: the target moves toward
 		# it in step with the distance (and away from it zooming out).
 		var share := 1.0 - _target_dist / from
@@ -242,6 +257,9 @@ func set_view(new_yaw: float, new_pitch: float, new_distance: float) -> void:
 # keeps the distance's own). For scripted shots.
 func frame(at: Vector3, d: float, new_heading: float, new_tilt := NAN) -> void:
 	_stop_flight()
+	held = false
+	side = 0.0
+	side_goal = 0.0
 	_t = _dclamp_lat(_dnorm(_dvec(at)))
 	_goal = _t
 	dist = clampf(d, MIN_DIST, MAX_DIST)
@@ -283,8 +301,10 @@ func frame_lat_lon(lat: float, lon: float, d: float, new_heading: float, new_til
 
 
 # Flies to look at a direction from a distance: up, across and down again,
-# or a cut with reduced motion. `seconds` < 0 picks a time from the journey.
-func fly_to(direction: Vector3, to_dist: float, seconds := -1.0) -> void:
+# or a cut with reduced motion. `seconds` < 0 picks a time from the journey. The
+# place ends `to_side` of the middle (see `side`).
+func fly_to(direction: Vector3, to_dist: float, seconds := -1.0, to_side := 0.0) -> void:
+	held = false
 	var to := _clamp_lat(direction.normalized())
 	var d1 := clampf(to_dist, minf(min_dist_at(to), _target_dist), MAX_DIST)
 	if main and main.playtest:
@@ -302,7 +322,11 @@ func fly_to(direction: Vector3, to_dist: float, seconds := -1.0) -> void:
 		seconds = clampf(0.8 + 0.35 * log(peak / minf(d0, d1)) / log(2.0), 0.6, 3.0)
 	if seconds <= 0.02 or UiMotion.reduced():
 		frame(to, d1, heading)
+		side = to_side
+		side_goal = to_side
+		_apply()
 		return
+	side_goal = to_side
 	_velocity = Vector2.ZERO
 	var l0 := log(d0)
 	var l1 := log(d1)
@@ -314,6 +338,45 @@ func flying() -> bool:
 	return not _fly.is_empty()
 
 
+# Where the view is going, or is: the unit direction looked at, and from how far.
+func destination() -> Vector3:
+	return _vec(_fly["to"]) if flying() else _vec(_goal)
+
+
+func destination_dist() -> float:
+	return exp(float(_fly["l1"])) if flying() else _target_dist
+
+
+# Looks at a place from a distance now, and holds it: each frame of following something that moves.
+func track(at: PackedFloat64Array, d: float) -> void:
+	_stop_flight()
+	_t = at
+	_goal = at
+	dist = clampf(d, MIN_DIST, MAX_DIST)
+	_target_dist = dist
+	held = true
+
+
+# The point on the ground looked at, as this frame shows it; and from another point, exact however close.
+func standing() -> Vector3:
+	return _vec(_dscale(_t, _pivot_shown))
+
+
+func standing_from(origin: Vector3) -> Vector3:
+	var p := _dscale(_t, _pivot_shown)
+	return Vector3(p[0] - origin.x, p[1] - origin.y, p[2] - origin.z)
+
+
+# The place held turns out to stand a little elsewhere (its town is laid out as the land comes
+# in, or it moves): the view goes on to it.
+func recentre(direction: Vector3) -> void:
+	var to := _dclamp_lat(_dnorm(_dvec(direction)))
+	if flying():
+		_fly["to"] = to
+	else:
+		_goal = to
+
+
 # --- A film's camera (scripts/life) ------------------------------------------------------
 
 # One frame of a flight laid out beforehand: the point looked at (a unit vector in doubles), the
@@ -321,6 +384,9 @@ func flying() -> bool:
 # lens by so many degrees. Held until the next call or `release`.
 func drive(at: PackedFloat64Array, pivot_r: float, d: float, new_heading: float, new_tilt: float, roll := 0.0, wide := 0.0) -> void:
 	_fly = {}
+	held = false
+	side = 0.0
+	side_goal = 0.0
 	_velocity = Vector2.ZERO
 	_left = {}
 	_t = at
@@ -388,6 +454,7 @@ func _process(delta: float) -> void:
 		_left["t"] = float(_left["t"]) + delta
 		if float(_left["t"]) >= float(_left["T"]):
 			_left = {}
+	side = lerpf(side, side_goal, 1.0 - exp(-SIDE_RATE * delta)) if absf(side - side_goal) > 1e-4 else side_goal
 	if not _fly.is_empty():
 		_fly["t"] = float(_fly["t"]) + delta
 		var s := clampf(float(_fly["t"]) / float(_fly["T"]), 0.0, 1.0)
@@ -437,7 +504,7 @@ func _ground_grade(up: Vector3, north: Vector3, east: Vector3) -> float:
 	if rv == null or not rv.terrain_at(up):
 		return 0.0
 	var dirs := PackedVector3Array()
-	var radius := MIN_NEAR * 1.25
+	var radius := MIN_NEAR * 1.25 + absf(_aside())
 	for i in 12:
 		var angle := i * TAU / 12.0
 		dirs.append(up + (north * cos(angle) + east * sin(angle)) * radius)
@@ -497,7 +564,8 @@ func _apply(delta := -1.0) -> void:
 	_pivot = _vec(pivot)
 	var t := tilt
 	var back := up * sin(t) - fwd * cos(t)
-	var pos := PackedFloat64Array([pivot[0] + back.x * dist, pivot[1] + back.y * dist, pivot[2] + back.z * dist])
+	var aside := fwd.cross(up) * _aside()
+	var pos := PackedFloat64Array([pivot[0] + back.x * dist + aside.x, pivot[1] + back.y * dist + aside.y, pivot[2] + back.z * dist + aside.z])
 	# Never inside a hill: close to the ground, keep above the land under the camera.
 	if main and dist < 0.03:
 		var under := _vec(_dnorm(pos))
@@ -509,7 +577,7 @@ func _apply(delta := -1.0) -> void:
 		var lowest := _clear_shown + (MIN_DIST * 0.12 if not film else maxf(MIN_DIST * 0.12, FILM_CLEAR * dist * sin(t)))
 		if _dlen(pos) < lowest:
 			pos = _dscale(_dnorm(pos), lowest)
-			back = Vector3(pos[0] - pivot[0], pos[1] - pivot[1], pos[2] - pivot[2]).normalized()
+			back = Vector3(pos[0] - pivot[0] - aside.x, pos[1] - pivot[1] - aside.y, pos[2] - pivot[2] - aside.z).normalized()
 	else:
 		_clear_shown = -1.0
 	# Close in, the world is drawn about a point near the ground looked at.
@@ -539,6 +607,14 @@ func _apply(delta := -1.0) -> void:
 			near = minf(near, 0.3 * (_dlen(pos) - _clear_r))
 	camera.near = clampf(near, MIN_NEAR, 0.01)
 	camera.far = lerpf(2.5, 100.0, smoothstep(0.0002, 0.015, dist))
+
+
+# How far the camera stands to the right of its target, so the target stands left of the middle (globe radii).
+func _aside() -> float:
+	if side == 0.0 or not _driven.is_empty():
+		return 0.0
+	var size := camera.get_viewport().get_visible_rect().size
+	return side * (1.0 - smoothstep(SIDE_FULL, SIDE_NONE, dist)) * dist * tan(deg_to_rad(fov_at(dist) * 0.5)) * size.x / maxf(size.y, 1.0)
 
 
 func _exit_tree() -> void:

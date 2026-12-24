@@ -281,7 +281,6 @@ const ROUTE_REST_ALPHA := 0.30      # a contact's line at rest, a trade's and a 
 const ROUTE_TRADE_ALPHA := 0.50
 const ROUTE_RAID_ALPHA := 0.60
 const FOCUS_COLOUR := Color(1.0, 0.95, 0.80, 0.92)
-const FOCUS_PX := 4.0             # a lit route's breadth on the screen: the thin line itself, brightened
 const PREVIEW_PX := 5.0           # and a moved river's new and old courses'
 var _focus := {}                   # route under the pointer, with its path and colour
 var _line_dist := 1.0              # the camera's distance those lines were last laid for (_line_km)
@@ -2978,32 +2977,14 @@ func _keep_lines_thin() -> void:
 	if absf(log(d / _line_dist)) < 0.12:
 		return
 	_line_dist = d
-	if not _focus.is_empty():
-		_sync_focus_path()
 
 
 func _sync_focus_path() -> void:
 	if _focus_lines == null:
 		_focus_lines = _line_instance("FocusLine")
-		(_focus_lines.material_override as StandardMaterial3D).render_priority = 4
+		_focus_lines.material_override = TradeView.line_material(4)
 	var path: PackedVector3Array = _focus.get("path", PackedVector3Array())
-	if path.size() < 2:
-		_focus_lines.mesh = null
-		return
-	var verts := PackedVector3Array()
-	var cols := PackedColorArray()
-	var lift := 8.0 * _exaggeration() / (_planet_km() * 1000.0)
-	var raised := PackedVector3Array()
-	for p in path:
-		raised.append(p + p.normalized() * lift)
-	_ribbon(raised, _line_km(FOCUS_PX), _focus.get("colour", FOCUS_COLOUR), verts, cols, false)
-	var arrays := []
-	arrays.resize(Mesh.ARRAY_MAX)
-	arrays[Mesh.ARRAY_VERTEX] = verts
-	arrays[Mesh.ARRAY_COLOR] = cols
-	var mesh := ArrayMesh.new()
-	mesh.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, arrays)
-	_focus_lines.mesh = mesh
+	_focus_lines.mesh = TradeView.lit_line(path, _focus.get("colour", FOCUS_COLOUR), 8.0 * _exaggeration() / (_planet_km() * 1000.0)) if path.size() >= 2 else null
 
 
 func ruin_at(screen: Vector2) -> Dictionary:

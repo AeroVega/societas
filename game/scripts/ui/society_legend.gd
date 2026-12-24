@@ -63,6 +63,7 @@ static func build(box: VBoxContainer, view: int, main: Node) -> void:
 			var full := float(rules().get("trade_full", 2000.0))
 			_ramp(box, Palette.SOCIETY.trade.ramp, ["1", Part2Hud.short_number(exp(0.5 * log(full + 1.0)) - 1.0), Part2Hud.short_number(full) + "+"],
 				"goods a year along the way (by sea: bluer)")
+			_lines(box)
 		4:
 			_ramp(box, Palette.SOCIETY.food.ramp, ["none", "6", "12", "18", "24+"], "months of food ahead")
 			_note(box, "Hatched red: hungry now")
@@ -110,6 +111,44 @@ static func _note(box: VBoxContainer, text: String) -> void:
 	l.add_theme_font_size_override("font_size", UiTheme.FONT_SIZE - 3)
 	l.add_theme_color_override("font_color", UiTheme.MUTED)
 	box.add_child(l)
+
+
+# How the lines between places are drawn (trade_line.gdshader, trade_route.gdshader).
+static func _lines(box: VBoxContainer) -> void:
+	for k in [[0, "%s: %s" % [TradeView.STATUS[0], TradeView.STATUS_WORDS[0]]], [1, "%s: %s" % [TradeView.STATUS[1], TradeView.STATUS_WORDS[1]]],
+			[2, "%s: %s" % [TradeView.STATUS[2], TradeView.STATUS_WORDS[2]]], [3, "Contact only: the peoples have met, and trade nothing"]]:
+		var row := HBoxContainer.new()
+		row.add_theme_constant_override("separation", 8)
+		row.add_child(LineKey.new(int(k[0])))
+		var l := Label.new()
+		l.text = k[1]
+		l.add_theme_font_size_override("font_size", UiTheme.FONT_SIZE - 3)
+		row.add_child(l)
+		box.add_child(row)
+
+
+# A line's style, drawn as on the map.
+class LineKey extends Control:
+	var style := 0
+
+	func _init(which: int) -> void:
+		style = which
+		custom_minimum_size = Vector2(44, 14)
+		size_flags_vertical = Control.SIZE_SHRINK_CENTER
+		mouse_filter = Control.MOUSE_FILTER_IGNORE
+
+	func _draw() -> void:
+		var y := size.y * 0.5
+		var good: Color = TradeView.GOOD_COLOURS[0]
+		match style:
+			0: draw_line(Vector2(0, y), Vector2(size.x, y), good, 3.0, true)
+			1: draw_line(Vector2(0, y), Vector2(size.x, y), Color(good, 0.55), 1.5, true)
+			2:
+				for x in [0.0, 17.0, 34.0]:
+					draw_line(Vector2(x, y), Vector2(x + 9.0, y), TradeView.CLOSED, 3.0)
+			_:
+				for i in 8:
+					draw_circle(Vector2(2.0 + i * 5.7, y), 1.5, Color(0.92, 0.86, 0.70))
 
 
 static func _swatches(box: VBoxContainer, items: Array, per_row := 2) -> void:
