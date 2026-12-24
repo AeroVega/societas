@@ -23,7 +23,7 @@ The loop of acting, watching and comparing works, and so do the opening, the pre
 | 1 | [Clear Instruments](#sprint-1-clear-instruments) | Visual bugs that can be reproduced from a report | Every later visual sprint uses it | **Done** ([#102](https://github.com/AeroVega/societas/pull/102)) |
 | 2 | [Weather Worth Watching](#sprint-2-weather-worth-watching) | One convincing rain, with the land still visible | The strongest criticism in the report | Not started |
 | 3 | [Take Me There](#sprint-3-take-me-there) | Reliable travel to any place, and a journey worth following | The camera affects every other activity | **Done** ([#106](https://github.com/AeroVega/societas/pull/106)) |
-| 4 | [Let Time Run](#sprint-4-let-time-run) | Fewer, explained stops, and a 30-year skip worth earning | Changes pacing, so it needs its own playtest | **Done** ([#PRNUM](https://github.com/AeroVega/societas/pull/PRNUM)); Connie has yet to confirm the pace |
+| 4 | [Let Time Run](#sprint-4-let-time-run) | Fewer, explained stops, and a 30-year skip worth earning | Changes pacing, so it needs its own playtest | **Done** ([#104](https://github.com/AeroVega/societas/pull/104)); Connie has yet to confirm the pace |
 | 5 | [Acts That Count](#sprint-5-acts-that-count) | Honest results, passes that reshape the land, places with their own names | Builds on settled pacing | Not started |
 | 6 | [The Land From Playing Height](#sprint-6-the-land-from-playing-height) | Forests, rivers and farms that hold up at regional zoom | Largest rendering job | Not started |
 | 7 | [Read the World](#sprint-7-read-the-world) | Larger text, real charts, a Ledger that explains itself | Independent; can move earlier | Not started |
@@ -203,7 +203,7 @@ About 15 minutes, on the year-417 save.
 
 ## Sprint 4: Let Time Run
 
-**Done** in one pull request, [#PRNUM](https://github.com/AeroVega/societas/pull/PRNUM), except that Connie has yet to confirm the pace. The items share one clock, one line of words and one countdown, so they could not be checked apart.
+**Done** in one pull request, [#104](https://github.com/AeroVega/societas/pull/104), except that Connie has yet to confirm the pace. The items share one clock, one line of words and one countdown, so they could not be checked apart.
 
 **Goal:** time runs until something matters, and the player knows why it stopped.
 
