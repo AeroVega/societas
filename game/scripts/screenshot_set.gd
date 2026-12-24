@@ -5,6 +5,7 @@
 extends RefCounted
 
 const Automation := preload("res://scripts/automation.gd")
+const CaptureLog := preload("res://scripts/capture_log.gd")
 
 var main: Node
 var tree: SceneTree
@@ -114,6 +115,7 @@ func _new_planet(params: Dictionary, start_fraction_of_year: float) -> void:
 		await _wait_seconds(start_fraction_of_year)
 		main.set_speed(3)
 	await _wait_snapshots(2)
+	CaptureLog.mark("new_planet")
 
 
 func _wait_ready() -> void:
@@ -143,3 +145,4 @@ func _shot(name: String) -> void:
 	var path := out_dir.path_join(name + ".png")
 	main.get_viewport().get_texture().get_image().save_png(path)
 	print("saved ", path)
+	CaptureLog.mark("shot " + name)

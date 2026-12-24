@@ -39,10 +39,13 @@
 #   --kit=<dir>                render the template review kit (scripts/review_kit.gd), then quit
 extends Node
 
+const CaptureLog := preload("res://scripts/capture_log.gd")
+
 var main: Node
 var opts := {}
 var _frames_ready := 0
 var _busy := false
+var _booted := false
 
 
 func setup(main_node: Node, args: PackedStringArray) -> void:
@@ -58,6 +61,9 @@ func setup(main_node: Node, args: PackedStringArray) -> void:
 func _process(_delta: float) -> void:
 	if _busy:
 		return
+	if not _booted:
+		_booted = true
+		CaptureLog.mark("boot")
 	var state: Dictionary = main.state
 	if not state.get("has_planet", false) or state.get("busy", false):
 		return
@@ -65,6 +71,7 @@ func _process(_delta: float) -> void:
 	if _frames_ready < int(opts.get("settle", "30")):
 		return
 	_busy = true
+	CaptureLog.mark("planet_ready")
 	if opts.has("bundle"):
 		if await _open_bundle(String(opts["bundle"])) and not opts.has("shot"):
 			return  # the player looks round
@@ -100,6 +107,10 @@ func _process(_delta: float) -> void:
 		get_tree().quit(code)
 		return
 	get_tree().quit()
+
+
+func _exit_tree() -> void:
+	CaptureLog.mark("exit")
 
 
 # Loads a save and holds it still from the first. False if it can't be read.
@@ -156,9 +167,11 @@ func _settled() -> void:
 
 
 func _save_picture(path: String) -> void:
+	CaptureLog.mark("prepare " + path.get_file())
 	await RenderingServer.frame_post_draw
 	get_viewport().get_texture().get_image().save_png(path)
 	print("saved ", path)
+	CaptureLog.mark("save " + path.get_file())
 
 
 # Sprint 8: opens a save for the player (the walkthrough's start), paused,
@@ -310,6 +323,7 @@ func _single_shot() -> void:
 			var path := "%s_%02d.png" % [base, f + 1]
 			get_viewport().get_texture().get_image().save_png(path)
 			print("saved ", path)
+			CaptureLog.mark("frame " + path.get_file())
 
 
 # Where the i-th scripted act lands: spread out, a little north of the equator.
