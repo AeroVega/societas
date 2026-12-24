@@ -941,11 +941,20 @@ func _sync_planet_rivers() -> void:
 	, false, "planet river geometry")
 
 
+# Whether the rivers drawn, and the valleys they cut, are still those of the land as it was.
+func planet_rivers_behind() -> bool:
+	var water: Dictionary = main.state.get("shaping", {})
+	return not water.get("water_ready", false) or _river_build_task >= 0 or not _river_geometry_key.begins_with(
+		"shaping|%d|%d|%d|" % [main.state.get("planet_serial", 0), main.state.get("grid_generation", 0), water.get("river_geometry_key", 0)])
+
+
 func _frame_planet_rivers(delta: float) -> void:
 	if _river_build_task >= 0:
 		_finish_river_build(false)
 		if _river_build_task < 0:
 			_sync_planet_rivers()  # the land may have changed again meanwhile
+	elif planet_rivers_behind():
+		_sync_planet_rivers()  # asked too soon after the last: a still world sends no other word of it
 	_update_river_window()
 	if main.region_view.low and river_mask.has_global:
 		_sync_river_colour()  # the camera may have come down since the rivers were surveyed

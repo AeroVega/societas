@@ -256,7 +256,12 @@ PackedFloat32Array SimCore::drawn_heights(const PackedVector3Array &directions) 
     const std::shared_ptr<const core::Snapshot> snap = current_snapshot();
     const core::Snapshot &s = *snap;
     if (!s.has_planet || !s.grid || s.elevation.empty()) return out;
-    const core::DrawnLand land = drawn_land(s, nullptr);
+    std::shared_ptr<const RiverMaskMirror> rivers;
+    {
+        std::lock_guard<std::mutex> lock(spatial_mu_);
+        rivers = river_mask_;
+    }
+    const core::DrawnLand land = drawn_land(s, rivers.get());
     out.resize(directions.size());
     float *w = out.ptrw();
     const Vector3 *from = directions.ptr();

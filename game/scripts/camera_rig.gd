@@ -15,6 +15,7 @@ const MIN_DIST := 0.000018      # about 115 m from the target on Earth
 const GLOBE_MIN_DIST := 0.05    # the nearest over the globe's own detail (about 320 km on an Earth)
 const MAX_DIST := 5.0           # the whole planet with room around it
 const MIN_NEAR := 0.000011     # Godot rejects frustum planes below its float epsilon
+const FILM_CLEAR := 0.7        # a flight keeps this share of its height over the place looked at above the land under it
 const MIN_TILT := deg_to_rad(10.0)
 const MAX_TILT := deg_to_rad(90.0)
 # The tilt the distance gives: LOW_TILT near the ground, rising to straight
@@ -479,7 +480,7 @@ func _apply(delta := -1.0) -> void:
 			_clear_key = key
 			_clear_r = surface_at(under).length()
 		_clear_shown = _clear_r if _clear_shown < 0.0 or _clear_r > _clear_shown else lerpf(_clear_shown, _clear_r, settle)
-		var lowest := _clear_shown + MIN_DIST * 0.12
+		var lowest := _clear_shown + (MIN_DIST * 0.12 if not film else maxf(MIN_DIST * 0.12, FILM_CLEAR * dist * sin(t)))
 		if _dlen(pos) < lowest:
 			pos = _dscale(_dnorm(pos), lowest)
 			back = Vector3(pos[0] - pivot[0], pos[1] - pivot[1], pos[2] - pivot[2]).normalized()
@@ -504,7 +505,13 @@ func _apply(delta := -1.0) -> void:
 	camera.global_transform = Transform3D(Basis(x, back.cross(x).normalized(), back), local)
 	camera.fov = fov_at(dist) + (float(_driven["wide"]) if film else _leaving("wide"))
 	# Shorten the far plane down here to preserve the inverse projection.
-	camera.near = clampf(dist * (0.05 if not film else minf(0.05, 0.3 * sin(maxf(t, 0.05)))), MIN_NEAR, 0.01)
+	var near := dist * 0.05
+	if film:
+		# A flight passes over hills lower than its distance alone would say.
+		near = minf(near, 0.3 * dist * sin(maxf(t, 0.05)))
+		if _clear_shown >= 0.0:
+			near = minf(near, 0.3 * (_dlen(pos) - _clear_r))
+	camera.near = clampf(near, MIN_NEAR, 0.01)
 	camera.far = lerpf(2.5, 100.0, smoothstep(0.0002, 0.015, dist))
 
 

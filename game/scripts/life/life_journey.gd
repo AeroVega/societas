@@ -19,6 +19,7 @@ enum { IDLE, WAITING, ROUND, DOWN, REST, SHAPE, ASK }
 
 const FASTER := 3.0
 const DIP := 0.45            # seconds to dark, and back (a skip; reduced motion)
+const RIVERS_MS := 8000        # the longest it circles for the rivers of the next chapter alone
 const LEAD := 0.86           # how much of the time between two chapters passes going round the planet
 const AHEAD_S := [0.5, 1.2, 2.2, 3.4, 5.0]   # how far ahead the land is built (seconds of the flight)
 const RUSH := 14.0           # how much faster the weather goes by while it circles the planet
@@ -475,7 +476,10 @@ func _step_round(step: float) -> void:
 func _arrived() -> bool:
 	if replaying:
 		return true
-	return stage_now() > at and not main.state.get("busy", false) and int(main.state.get("journey", {}).get("settling", 0)) == 0
+	if stage_now() <= at or main.state.get("busy", false) or int(main.state.get("journey", {}).get("settling", 0)) != 0:
+		return false
+	# The way down is laid over the land as it will be drawn, its rivers' valleys with it.
+	return mode != ROUND or not main.in_ages() or not main.society_view.planet_rivers_behind() or Time.get_ticks_msec() - _asked_ms > RIVERS_MS
 
 
 # The simulation would not go on (the land the people need is gone, say): back to the tools, with why.

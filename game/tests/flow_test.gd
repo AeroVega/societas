@@ -2058,6 +2058,21 @@ func _to_chapter(i: int) -> void:
 		low = minf(low, flight.height_of_eye(main, k))
 	low *= float(main.state["params"]["radius_km"]) * 1000.0
 	_check(j.at == i and low > 40.0, "the flight to chapter %d keeps clear of the land (%.0f m at the least)" % [i, low])
+	if not main.region_view.low or main.rig.dist > 0.002:
+		return
+	# And that is the land that is drawn there, with the valleys its rivers cut.
+	await _wait_for(func(): return main.region_view.is_settled(), 30.0)
+	var f := RegionView.frame_at(main.rig.target)
+	var dirs := PackedVector3Array()
+	for k in 24:
+		var away := (f[1] as Vector3).rotated(f[0], TAU * k / 8.0) * (0.0001 * (1 + k / 8))
+		dirs.append((main.rig.target + away).normalized())
+	var planned := LifeFlight._land(main, dirs)
+	var most := 0.0
+	for k in dirs.size():
+		most = maxf(most, absf((main.rig.surface_at(dirs[k]).length() - 1.0) / main.globe.exaggeration_now - planned[k]))
+	most *= float(main.state["params"]["radius_km"]) * 1000.0
+	_check(most < 4.0, "and it was laid over the land as it is drawn (within %.1f m)" % most)
 
 
 # Land well away from every chapter's place, not high and not by the sea.
