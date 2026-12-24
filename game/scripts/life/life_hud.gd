@@ -44,6 +44,7 @@ var _band_back: Button
 var _card: PanelContainer
 var _card_box: VBoxContainer
 var _shown_words := false
+var _told := {}               # the chapter the words are about
 var _words_a := 0.0
 var _hot := -1               # the chapter on the thread under the pointer
 
@@ -277,8 +278,9 @@ func flying() -> void:
 
 # The camera has come to where it happened: what it was, where and why.
 func arrived(yes: bool) -> void:
-	if yes and not _shown_words:
-		var c := journey.chapter_now()
+	var c := journey.chapter_now()
+	if yes and (not _shown_words or c != _told):
+		_told = c
 		_title.text = c["title"]
 		_where.text = Game.sentence(String(c["where"]))
 		_cause.text = c["cause"]

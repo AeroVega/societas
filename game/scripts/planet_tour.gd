@@ -17,6 +17,7 @@
 #   {"shot": "name"}  {"clip": "name", "seconds": s, "fps": n}   PNGs into the out folder
 #   {"film": "name", "fps": n}  {"film": ""}   films the steps between the two
 #   {"times": "name"}  {"times": ""}          writes every frame's length between the two (name.csv), with what the journey showed; prints what took longest
+#   {"setting": {"reduce_motion": true}}      a setting of the game, for this run only
 #   {"tool": "river", "set": {"river_km": 10}}   takes a tool of the hand (world_hand.gd) and sets it; "" puts it down
 #   {"point": [lat, lon]}   {"draw": [[lat, lon]..], "right": bool, "seconds": s}   the pointer resting, and a real drag with the mouse
 #   {"commit_panel": true}                    the way into the age of life, opened
@@ -26,7 +27,7 @@
 #   {"probe": [x, y]}                         what lies under a point of the view (0 to 1 across and down)
 #   {"commit": true}                          straight through the ages of life to the first people, named
 #   {"life": "begin" | "rest" | "go" | "skip" | "shape" | "restore" | "replay" | "faster" | "straight" | "seek" | "people" | "text"}
-#                                              the journey through the ages (_life below; "chapter", "mode", "limit")
+#                                              the journey through the ages (_life below; "chapter", "mode", "limit"; "people" with "shots": the pages of the naming)
 extends RefCounted
 
 var main: Node
@@ -133,7 +134,7 @@ func _life(s: Dictionary) -> bool:
 			j.t = float(j.passage["close"]) + float(s["close"]) if s.has("close") else float(s["to"])
 			j.paused = bool(s.get("hold", false))
 		"people":
-			return await _name_them(int(s.get("mode", NameDialog.SANDBOX)), float(s.get("limit", 90.0)))
+			return await _name_them(int(s.get("mode", NameDialog.SANDBOX)), float(s.get("limit", 90.0)), bool(s.get("shots", false)))
 		"text":
 			print("tour: %s | %s | %s | %s" % [j.hud._title.text, j.hud._cause.text, j.hud._band_says.text,
 				" ".join(j.chapters.map(func(c): return "%d.%d" % [c["kind"], c["detail"]]))])
@@ -141,7 +142,7 @@ func _life(s: Dictionary) -> bool:
 
 
 # Leaves every last choice alone, names the first people and starts the mode.
-func _name_them(mode := NameDialog.SANDBOX, limit := 90.0) -> bool:
+func _name_them(mode := NameDialog.SANDBOX, limit := 90.0, shots := false) -> bool:
 	var end := Time.get_ticks_msec() + int(limit * 1000.0)
 	while not main.name_dialog.is_open:
 		if main.journey.mode == LifeJourney.ASK:
@@ -150,10 +151,17 @@ func _name_them(mode := NameDialog.SANDBOX, limit := 90.0) -> bool:
 			return false
 		await main.get_tree().process_frame
 	await main.get_tree().create_timer(0.4).timeout
+	if shots:
+		await _do({"wait": 1.0, "shot": "naming_who"})
+		main.name_dialog._inheritance()
+		await _do({"wait": 0.5, "shot": "naming_world"})
+		main.name_dialog._who()
 	main.name_dialog._edit.text = "Tourfolk"
 	main.name_dialog._confirm()
 	await main.get_tree().create_timer(0.4).timeout
 	main.name_dialog._pick_mode(mode)
+	if shots:
+		await _do({"wait": 0.5, "shot": "naming_mode"})
 	main.name_dialog._confirm()
 	return await _until(func(): return int(main.state["society"].get("mode", 0)) == mode, 5.0)
 
@@ -324,6 +332,9 @@ func _do(s: Dictionary) -> bool:
 		_map()
 	if s.has("note"):
 		_note(s)
+	if s.has("setting"):
+		for k in s["setting"]:
+			Game.settings[k] = s["setting"][k]
 	if s.has("shot"):
 		await _frames(3)
 		await RenderingServer.frame_post_draw

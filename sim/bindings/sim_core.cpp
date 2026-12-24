@@ -4066,6 +4066,7 @@ Dictionary SimCore::build_state_impl(bool include_bulk) const {
         const core::Group *biggest = nullptr;
         bool has_hunger = false;
         bool any = false;
+        int32_t groups = 0;
         double poorest = 9.0, happy = 0.0, pop_sum = 0.0;
         double farm_total = 0.0, farm_plough = 0.0, farm_canals = 0.0;
     };
@@ -4075,6 +4076,7 @@ Dictionary SimCore::build_state_impl(bool include_bulk) const {
     for (const auto &g : so.groups) {
         PeopleAggregate &agg = p_agg[g.people];
         agg.any = true;
+        ++agg.groups;
         agg.poorest = std::min(agg.poorest, g.food_year);
         agg.happy += g.population * std::min(g.well_seasons, 20) / 20.0;
         agg.pop_sum += g.population;
@@ -4217,9 +4219,9 @@ Dictionary SimCore::build_state_impl(bool include_bulk) const {
         e[K.food] = String(core::life_way_food(p.way));
         e[K.salt] = p.salt;
         e[K.salt_traded] = p.salt_traded;
-        e[K.groups] = p.groups;
         const auto ag = p_agg.find(p.id);
         const bool has_ag = ag != p_agg.end() && ag->second.any;
+        e[K.groups] = has_ag ? ag->second.groups : 0;  // as they stand now: the season's own count comes later
         e[K.population] = has_ag ? ag->second.pop_sum : 0.0;
         e[K.poorest] = has_ag ? std::clamp(ag->second.poorest, 0.0, 1.5) : 1.0;
         e[K.happiness] = has_ag && ag->second.pop_sum > 0.0 ? ag->second.happy / ag->second.pop_sum : 1.0;

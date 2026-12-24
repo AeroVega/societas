@@ -53,7 +53,6 @@ var _hard := 0.0             # how much of the hard age is laid over the world
 var _hard_tex: ImageTexture
 var _hard_key := 0
 var _view_before := {}       # the player's camera, to go back to after a look back
-var _was_resting := false
 var _said := {}
 var _rest_pose := {}
 var _saved := -1             # the last chapter come to rest at: a new one is kept as the autosave
@@ -159,9 +158,8 @@ func replay(i := 0) -> void:
 		return
 	if mode == IDLE or mode == SHAPE:
 		_view_before = {"at": main.rig.target, "dist": main.rig.dist, "heading": main.rig.heading, "tilt": main.rig.tilt}
-		_was_resting = false
 	else:
-		_was_resting = mode == REST
+		stage.leave()
 	replaying = true
 	paused = false
 	at = i - 1
@@ -255,10 +253,7 @@ func set_fast(on: bool) -> void:
 # From a rest: on to the next chapter, or out of a look back.
 func go_on() -> void:
 	if mode == SHAPE:
-		if main.hand.working():
-			main.hand.abort()
-		main.hand.take("")
-		_enter_view()
+		_put_tools_down()
 	elif mode != REST:
 		return
 	paused = false
@@ -285,7 +280,7 @@ func straight_to_people() -> void:
 	if replaying or not main.state.has("journey"):
 		return
 	if mode == SHAPE:
-		_enter_view()
+		_put_tools_down()
 	asked_straight = true
 	paused = false
 	_ask(true)
@@ -317,6 +312,13 @@ func shape() -> void:
 	main.rig.fly_to(here, maxf(LAND_SEEN, main.rig.dist), 2.4)
 	main.ui.visible = not main.interface_hidden
 	main.ui.on_age_opened(FIRST_PAGE.get(int(chapter_now()["kind"]), "land"))
+
+
+# The view is the journey's again, from wherever the player left the camera.
+func _put_tools_down() -> void:
+	_enter_view()
+	_rest_pose = LifeFlight.pose_of(main.rig)
+	mode = REST
 
 
 func can_shape() -> bool:

@@ -1323,6 +1323,7 @@ void SimCore::clear_village_sites() {
     site_keys_.clear();
     place_plans_.clear();
     built_ground_.clear();
+    farm_layout_.unref();  // the fields of homes that are gone: laid out anew with the next ones
     land_sites_cache_valid_ = false;
     ++village_site_revision_;
 }

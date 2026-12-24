@@ -1982,6 +1982,14 @@ func _the_ages(tilt: float) -> void:
 	_check(j.stage_now() == 2 and now[0] == chapters[0] and now[1]["place"] == chapters[1]["place"] and now[1]["years"] == chapters[1]["years"],
 		"and on to the next chapter: what has been lived through stays as it was")
 	_check(main.sim.cell_info(cell)["elevation_m"] > before + 100.0, "and what was changed stays changed")
+	# Straight on from among the tools: the rest is lived through without a stop.
+	j.shape()
+	await tree.process_frame
+	j.straight_to_people()
+	_check(await _wait_for(func(): return main.name_dialog.is_open, 60.0) and main.locked(), "from the tools the way straight to the first people is open")
+	var lived: Array = main.state["eon"]["chapters"]
+	_check(lived.slice(0, 3) == now.slice(0, 3) and main.state["society"]["peoples"].size() == 1, "past every chapter between, with what was lived through kept, and one people at its end")
+	_check(int(main.state["society"]["peoples"][0]["groups"]) == int(main.state["society"]["group_count"]), "whose camps are counted from the first moment")
 	main.load_slot("flow_test")
 	await _wait_for(func(): return main.state.has("journey") and j.stage_now() == 1 and j.mode == LifeJourney.REST, 60.0)
 	_check(j.at == 1 and j.stage_now() == 1 and absf(main.sim.cell_info(cell)["elevation_m"] - raised) < 0.01 and int(main.state["journey"]["edits"]) > 0,
@@ -2005,8 +2013,16 @@ func _the_ages(tilt: float) -> void:
 	await _wait_for(func(): return j.mode == LifeJourney.REST and not j.replaying and j._dip == 0, 20.0)
 	_check(j.at == 2 and not j.replaying and j.hud._shape.is_visible_in_tree(), "and the journey is taken up again")
 	for i in range(3, main.state["eon"]["chapters"].size() - 1):
+		# The first of them as a reader who asked for less motion goes, and from among the tools.
+		var calm: bool = Game.settings.get("reduce_motion", false)
+		Game.settings["reduce_motion"] = calm or i == 3
+		if i == 3:
+			j.shape()
+			await tree.process_frame
 		j.go_on()
 		await _to_chapter(i)
+		_check(j.at == i and j.hud._title.text == j.chapters[i]["title"], "on to %s, by its name" % j.chapters[i]["title"])
+		Game.settings["reduce_motion"] = calm
 	_check(int(j.chapter_now()["kind"]) != LifePassages.PEOPLE and not main.locked(), "every chapter has its rest, up to the last before the people")
 	# The last: watched to its end, where nature's open questions are asked.
 	j.go_on()

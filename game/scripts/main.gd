@@ -513,6 +513,8 @@ func _forget_planet() -> void:
 		society_view.clear()
 	if journey:
 		journey.stop()
+	if name_dialog and name_dialog.is_open:
+		name_dialog._close()   # it asked about the planet before
 	if region_view:
 		region_view.forget()
 	if ui:
