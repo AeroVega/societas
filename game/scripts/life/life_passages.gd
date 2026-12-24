@@ -136,8 +136,19 @@ static func down_to(main: Node, chapter: Dictionary, before: Dictionary, from: D
 			out["arrive"] = t + 25.0
 		PRESSURE:
 			keys.append({"t": t, "at": way[0], "dist": 0.16, "tilt": 30.0})
-			keys.append({"t": t + 4.6, "at": way[0].slerp(way[1], 0.30), "dist": 62.0 * km, "tilt": 15.0})
-			keys.append({"t": t + 9.6, "at": way[0].slerp(way[1], 0.90), "dist": 34.0 * km, "tilt": 13.0})
+			var gap := _sea_between(main, way[0], way[1])
+			var whole: float = (way[0] as Vector3).angle_to(way[1])
+			if gap.y > 0.0 or whole > 1700.0 * km:
+				# Two lands far apart: low over the first, up in one leap from which both can be seen,
+				# and down on the second, near where life held on.
+				var leaves := minf(260.0 * km / whole, 0.3)
+				var lands := clampf(maxf(gap.y, 1.0 - 300.0 * km / whole), leaves + 0.2, 0.985)
+				keys.append({"t": t + 3.8, "at": way[0].slerp(way[1], leaves), "dist": 58.0 * km, "tilt": 15.0})
+				keys.append({"t": t + 6.6, "at": way[0].slerp(way[1], lerpf(leaves, lands, 0.55)), "dist": clampf(whole * 0.5, 0.09, 0.55), "tilt": 36.0})
+				keys.append({"t": t + 9.8, "at": way[0].slerp(way[1], lands), "dist": 42.0 * km, "tilt": 14.0})
+			else:
+				keys.append({"t": t + 4.6, "at": way[0].slerp(way[1], 0.30), "dist": 62.0 * km, "tilt": 15.0})
+				keys.append({"t": t + 9.6, "at": way[0].slerp(way[1], 0.90), "dist": 34.0 * km, "tilt": 13.0})
 			keys.append({"t": t + 12.8, "at": way[1], "dist": 2.6 * km, "tilt": 13.0})
 			keys.append({"t": t + 18.0, "at": _on(way[1], way[0], way[1], 1.0 * km), "dist": 0.8 * km, "tilt": 11.0, "look": 34.0})
 			keys.append({"t": t + 21.0, "at": _on(way[1], way[0], way[1], 1.02 * km), "dist": 0.8 * km, "tilt": 11.0, "look": 34.0})
@@ -232,7 +243,7 @@ static func _way_in(main: Node, chapter: Dictionary, from: Dictionary) -> Array:
 	var place: Vector3 = (chapter["place"] as Vector3).normalized()
 	var start: Vector3 = (chapter["from"] as Vector3).normalized()
 	var lengths := {WORLD: [260.0, 900.0], FIRST_LIFE: [240.0, 420.0], OXYGEN: [420.0, 900.0], ASHORE: [110.0, 190.0],
-		ROOTS: [500.0, 1600.0], PRESSURE: [500.0, 2600.0], PEOPLE: [420.0, 900.0]}
+		ROOTS: [500.0, 1600.0], PRESSURE: [500.0, 12000.0], PEOPLE: [420.0, 900.0]}
 	var least: float = lengths[int(chapter["kind"])][0] * km
 	var most: float = lengths[int(chapter["kind"])][1] * km
 	var end := place
@@ -274,6 +285,26 @@ static func _waterline(main: Node, land: Vector3, sea: Vector3) -> Vector3:
 		a += step * ashore
 		b = minf(a + step, 1.0)
 	return land.slerp(sea, a).normalized()
+
+
+# The widest stretch of sea on a way over land, as shares of the way: where it begins and ends
+# ((0, 0) where there is none wide enough to bore a traveller).
+static func _sea_between(main: Node, a: Vector3, b: Vector3) -> Vector2:
+	var dirs := PackedVector3Array()
+	for i in 97:
+		dirs.append(a.slerp(b, i / 96.0).normalized())
+	var heights: PackedFloat32Array = main.sim.drawn_heights(dirs)
+	var best := Vector2i.ZERO
+	var from := -1
+	for i in heights.size():
+		if heights[i] >= 0.0:
+			from = -1
+			continue
+		if from < 0:
+			from = i
+		if i - from > best.y - best.x:
+			best = Vector2i(from, i)
+	return Vector2(best) / 96.0 if best.y - best.x > 20 else Vector2.ZERO
 
 
 # Out from the water's edge to where the water is over a swimmer's head and stays so: the camera
