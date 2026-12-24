@@ -111,7 +111,7 @@ Developer mode (F7) used to be one switch for raw hex cells, full engine ranges 
 | Lightning | 1; 0.5 with Reduce flashes | 23%; 8% with Reduce flashes | Pass |
 | **Making a moon** | **7**; 3 with Reduce flashes | 55%; 44% with Reduce flashes | **Over the limit;** at the limit with Reduce flashes |
 
-**Open: making a moon.** The glowing crust of the incoming body and thousands of sparks crossing the globe flicker over two thirds of a field of view for about three seconds. Reduce flashes now calms both. Without it nothing has changed, and whether to calm it for everyone is Connie's decision. No later item owns it.
+**Decided: making a moon keeps its full light by default.** The glowing crust of the incoming body and thousands of sparks crossing the globe flicker over two thirds of a field of view for about three seconds. Reduce flashes now calms both. Connie decided on December 24 not to calm it for everyone, so without the option it stays over the limit, and the flash check is expected to fail there.
 
 **Done when:** a second agent, given only a bug bundle, lands on the same view; each visual finding has a saved view or is marked not reproduced; flashes at every player speed have been measured; and an agent can reach year 400 in Chronicles without the speed cap or news stopping it.
 
