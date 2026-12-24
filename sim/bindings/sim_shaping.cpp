@@ -251,6 +251,31 @@ double SimCore::ground_height_m(const Vector3 &direction) const {
     return z + (s.fine ? s.fine->height_m(p) : 0.0);
 }
 
+PackedFloat32Array SimCore::drawn_heights(const PackedVector3Array &directions) const {
+    PackedFloat32Array out;
+    const std::shared_ptr<const core::Snapshot> snap = current_snapshot();
+    const core::Snapshot &s = *snap;
+    if (!s.has_planet || !s.grid || s.elevation.empty()) return out;
+    const core::DrawnLand land = drawn_land(s, nullptr);
+    out.resize(directions.size());
+    float *w = out.ptrw();
+    const Vector3 *from = directions.ptr();
+    core::parallel_for(static_cast<int>(directions.size()), core::parallel_threads(), [&](int b, int e) {
+        for (int i = b; i < e; ++i) {
+            w[i] = 0.0f;
+            if (!pointing(from[i])) continue;
+            const core::Vec3 p = core::normalize(to_core(from[i]));
+            int ids[3];
+            double weights[3];
+            core::cell_weights(*s.grid, p, ids, weights);
+            const core::DrawnLand::Ground g = land.at(p, ids, weights);
+            const double above = std::max(g.height_m, g.surface_m) - s.params.ocean_level_m;
+            w[i] = static_cast<float>(g.shore_km > 0.0 ? std::min(g.height_m - s.params.ocean_level_m, 0.0) : std::max(above, 0.0));
+        }
+    }, 64);
+    return out;
+}
+
 // The rivers and standing water at a place in Part 1, and where its rain goes.
 Dictionary SimCore::water_at(const Vector3 &direction) const {
     Dictionary d;

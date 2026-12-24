@@ -52,7 +52,9 @@ TEST_CASE("the lock list covers every planet parameter, the moon, the water and 
         CHECK_MESSAGE(!id.empty(), "parameter bit ", bit, " has no lock");
         CHECK_MESSAGE(ids.count(id) == 1, "lock ", id, " is missing from the list");
     }
-    for (const char *id : {"terrain", "moon", "water", "air", "star"}) CHECK(ids.count(id) == 1);
+    for (const char *id : {"moon", "water", "air", "star"}) CHECK(ids.count(id) == 1);
+    // The land stays the player's until the first people come (sim/ages.h tool_rule).
+    CHECK(ids.count("terrain") == 0);
 }
 
 TEST_CASE("story seeds each name a physical cause") {

@@ -10,6 +10,7 @@ extends Node
 const PAGE_IDS := ["planet", "land", "water", "climate", "geology", "riches", "events", "hardships", "history"]
 const SEE := [["Warmth", 1], ["Rain", 2], ["What grows", 3], ["Winds", 4], ["Ice", 5], ["Currents", 6]]
 const MAX_STORY := 14
+const BY_THE_CLOCK := ["fade", "volcano_years"]   # settings that count years: no year passes within an age
 
 var main: Node
 var hud: Control
@@ -32,6 +33,8 @@ var _influences: VBoxContainer
 var _influence_key := ""
 var _stories: Array[VBoxContainer] = []
 var _story_serial := -1
+var _aged: Array = []      # [[controls, tools of the ages, Label]]: what a chapter of the age of life may lock, and where it says why
+var _age_key := []
 
 
 func setup(main_node: Node, owner_hud: Control) -> void:
@@ -69,9 +72,8 @@ func build_land(box: VBoxContainer) -> void:
 	_tools(box, ["raise", "smooth", "roughen", "flatten", "move"], "By hand")
 	_tools(box, ["valley", "ridge", "plateau", "weather"], "Whole landforms")
 	_card(box, "land")
-	var row := _row(box)
-	_act(row, "Erode all land", func(): main.geological_pulse(main.ERODE),
-		"One age of rivers and ice over the whole planet. What they wear away settles on plains, in lakes and at the coast.")
+	by_age(box, [_act(_row(box), "Erode all land", func(): main.geological_pulse(main.ERODE),
+		"One age of rivers and ice over the whole planet. What they wear away settles on plains, in lakes and at the coast.")], ["passing"])
 	_notes["relief"] = _note(box, "")
 
 
@@ -98,6 +100,7 @@ func build_water(box: VBoxContainer) -> void:
 		add.disabled = absf(v) < 1.0
 	_water_by.value_changed.connect(words)
 	words.call()
+	by_age(box, [_water_by, add], ["water"])
 	_notes["water"] = _note(box, "")
 
 
@@ -113,6 +116,7 @@ func build_climate(box: VBoxContainer) -> void:
 	_gas(box, "carbon_dioxide", "Carbon dioxide", 0.0001, 0.05,
 		"The planet's own thermostat: more traps heat. Rock binds it again over millions of years.")
 	_gas(box, "nitrogen", "Nitrogen", 0.3, 3.0, "Thicker air holds heat better and carries it farther toward the poles.")
+	by_age(box, [_air["carbon_dioxide"][0], _air["nitrogen"][0]], ["air"])
 	_notes["climate"] = _note(box, "")
 	_heading(box, "See")
 	var grid := GridContainer.new()
@@ -132,8 +136,8 @@ func build_geology(box: VBoxContainer) -> void:
 	_tools(box, ["volcano", "plume", "age"], "Volcanoes")
 	_tools(box, ["push", "split", "weld", "range", "rift"], "Plates")
 	_card(box, "geology")
-	_act(_row(box), "Drift the plates", func(): main.geological_pulse(main.DRIFT),
-		"Carry plates and land through 5 million years of motion at once. The clock stays where it is.")
+	by_age(box, [_act(_row(box), "Drift the plates", func(): main.geological_pulse(main.DRIFT),
+		"Carry plates and land through 5 million years of motion at once. The clock stays where it is.")], ["passing"])
 	_notes["plates"] = _note(box, "")
 	_notes["volcanoes"] = _note(box, "")
 
@@ -217,7 +221,49 @@ func _tools(box: Control, ids: Array, heading: String) -> void:
 		b.add_child(key)
 		key.set_anchors_and_offsets_preset(Control.PRESET_CENTER_RIGHT, Control.PRESET_MODE_MINSIZE, 8)
 		key.grow_horizontal = Control.GROW_DIRECTION_BEGIN
+		b.set_meta("tip", b.tooltip_text)
 		buttons[id] = b
+	var of_ages := []
+	for id: String in ids:
+		if not WorldHand.AGE_TOOLS[id] in of_ages:
+			of_ages.append(WorldHand.AGE_TOOLS[id])
+	by_age(box, [], of_ages)
+
+
+# What a chapter of the age of life may take out of the player's hands (sim/ages.h tool_rule): the
+# controls that then rest, and under them a line that says why. The tools' own buttons follow
+# WorldHand.why_not.
+func by_age(box: Control, controls: Array, tools: Array) -> void:
+	var why := ShellTheme.label("", ShellTheme.SMALL, ShellTheme.MUTED)
+	why.visible = false
+	box.add_child(why)
+	_aged.append([controls, tools, why])
+
+
+func _sync_age(state: Dictionary) -> void:
+	var rules: Dictionary = state.get("journey", {}).get("tools", {})
+	var key := [state.get("journey", {}).get("stage", -1), state.get("fate", {}).get("has_moon", false)]
+	if key == _age_key:
+		return
+	_age_key = key
+	for id in buttons:
+		if WorldHand.TOOLS.has(id):
+			var no := hand.why_not(id)
+			(buttons[id] as Button).disabled = no != ""
+			(buttons[id] as Button).tooltip_text = no if no != "" else String(buttons[id].get_meta("tip"))
+	for part in _aged:
+		var words: PackedStringArray = []
+		for t in part[1]:
+			if rules.has(t) and not rules[t]["allowed"]:
+				words.append(rules[t]["text"])
+		(part[2] as Label).text = " ".join(words)
+		(part[2] as Label).visible = not words.is_empty()
+		for c in part[0]:
+			if c is Slider:
+				(c as Slider).editable = words.is_empty()
+			else:
+				(c as BaseButton).disabled = not words.is_empty()
+	_forget_cards()
 
 
 func _card(box: Control, page: String) -> void:
@@ -247,6 +293,9 @@ func _fill_card(page: String) -> void:
 		box.add_child(ShellTheme.label("Choose a tool, then use it on the globe.", ShellTheme.SMALL, ShellTheme.MUTED))
 		return
 	box.add_child(ShellTheme.label(WorldHand.TOOLS[id][3], ShellTheme.SMALL, ShellTheme.SPOKEN))
+	var rule := hand.age_rule(id)
+	if String(rule.get("text", "")) != "":
+		box.add_child(ShellTheme.label(rule["text"], ShellTheme.SMALL, ShellTheme.ACCENT))
 	if id == "impact":
 		var row := HFlowContainer.new()
 		row.add_theme_constant_override("h_separation", 6)
@@ -256,6 +305,8 @@ func _fill_card(page: String) -> void:
 			var b := _act(row, WorldHand.BODIES[i][0], func(): hand.take_body(i), "")
 			b.size_flags_horizontal = Control.SIZE_FILL
 	for option in WorldHand.options_of(id):
+		if main.in_ages() and option in BY_THE_CLOCK:
+			continue   # the chapter says how long it lasts
 		if WorldHand.OPTIONS[option].size() == 2:
 			_pick(box, option)
 		else:
@@ -463,8 +514,8 @@ func sync(state: Dictionary) -> void:
 		_behind_ms = now
 	_behind.modulate.a = 1.0 if now - _behind_ms > 300 and now - int(main.last_edit_ms) < 15000 else 0.0
 	for o in _renew:
-		o.visible = sh.get("nature_outdated", false)
-	(buttons["moon"] as Button).disabled = state.get("fate", {}).get("has_moon", false)
+		o.visible = sh.get("nature_outdated", false) and not main.in_ages()
+	_sync_age(state)
 	if int(sh.get("craft_serial", -1)) != _story_serial:
 		_story_serial = int(sh.get("craft_serial", -1))
 		_fill_stories()
@@ -508,7 +559,7 @@ func _sync_climate(state: Dictionary, sh: Dictionary) -> void:
 	var dust: float = sh.get("dust_wm2", 0.0)
 	if dust < -0.5:
 		words += "\nDust and ash take %.0f W/m² of sunlight; they settle within years." % absf(dust)
-	if state.get("paused", false):
+	if state.get("paused", false) and not main.in_ages():
 		words += "\nTime is stopped: the climate answers as it runs."
 	_notes["climate"].text = words
 	var list: Array = sh.get("influences", [])

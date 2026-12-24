@@ -19,6 +19,7 @@
 #   {"times": "name"}  {"times": ""}          writes every frame's length between the two (name.csv), with what the journey showed; prints what took longest
 #   {"tool": "river", "set": {"river_km": 10}}   takes a tool of the hand (world_hand.gd) and sets it; "" puts it down
 #   {"point": [lat, lon]}   {"draw": [[lat, lon]..], "right": bool, "seconds": s}   the pointer resting, and a real drag with the mouse
+#   {"commit_panel": true}                    the way into the age of life, opened
 #   {"key": "undo"}                           an action of scripts/controls.gd
 #   {"note": "text", "read": [lat, lon]}     prints what the simulation says there
 #   {"map": true}                             prints the land as text (4 by 5 degrees a letter), to aim the steps by
@@ -100,8 +101,12 @@ func _life(s: Dictionary) -> bool:
 			main.begin_age_of_life()
 			return await _until(func(): return j.mode != LifeJourney.WAITING and j.at >= 0, 60.0)
 		"rest":
+			# "skip": past the passages on the way, as the player's key does it.
 			var want := int(s.get("chapter", -1))
-			return await _until(func(): return j.mode == LifeJourney.REST and j._dip == 0 and (want < 0 or j.at == want), float(s.get("limit", 120.0)))
+			return await _until(func():
+				if s.get("skip", false):
+					j.skip()
+				return j.mode == LifeJourney.REST and j._dip == 0 and (want < 0 or j.at == want), float(s.get("limit", 120.0)))
 		"go":
 			j.go_on()
 		"skip":
@@ -297,6 +302,8 @@ func _do(s: Dictionary) -> bool:
 		main.set_tool_target(dir_of(s["point"]) if s["point"] != null else Vector3.ZERO)
 	if s.has("draw"):
 		await _draw_with_mouse(s)
+	if s.has("commit_panel"):
+		main.commit_panel.open()
 	if s.has("key"):
 		main.do_action(String(s["key"]))
 		await _next_snapshot()

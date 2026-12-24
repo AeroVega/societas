@@ -1,7 +1,7 @@
-# "Begin the age of life" (sprint 5): before the player commits, the complete
-# list of what will lock and the conditions their world hands the story, both
-# from the core (SimCore.preview_commit). Confirming saves "Before the age of
-# life" and sends the commit (main.gd: begin_age_of_life).
+# "Begin the age of life" (sprint 5): before the player commits, what is set from then on
+# (SimCore.preview_commit) and what stays theirs to shape on the way to the first people. The way
+# on leads to where those people will begin, chosen by the player or left to nature; then "Before
+# the age of life" is saved and the ages begin (main.gd: begin_age_of_life).
 class_name CommitPanel
 extends Control
 
@@ -35,7 +35,7 @@ func setup(main_node: Node) -> void:
 
 
 func open() -> void:
-	if is_open:
+	if is_open or main.in_ages():
 		return
 	preview = main.sim.preview_commit()
 	_fill()
@@ -60,7 +60,7 @@ func _fill() -> void:
 	ShellTheme.empty(_box)
 	ShellTheme.empty(_foot)
 	_box.add_child(ShellTheme.label("Begin the age of life", ShellTheme.TITLE, ShellTheme.TEXT, ShellTheme.bold()))
-	_box.add_child(ShellPage.para("Your world is finished once you begin: from then on you change it through the powers of the age of life."))
+	_box.add_child(ShellPage.para("Billions of years pass, and life takes hold of the world you made. You fly through them, and time stops at each great change: go on, or shape the land for what comes next."))
 	var ready: bool = preview.get("ready", false)
 	if not ready:
 		_box.add_child(ShellPage.para("Not yet: " + String(preview.get("reason", "")), ShellTheme.LOSS))
@@ -71,7 +71,7 @@ func _fill() -> void:
 	var gap := Control.new()
 	gap.custom_minimum_size.y = 8
 	_box.add_child(gap)
-	_box.add_child(UiTheme.heading("What locks for good"))
+	_box.add_child(UiTheme.heading("Set from now on"))
 	var grid := GridContainer.new()
 	grid.columns = 2
 	grid.add_theme_constant_override("h_separation", 24)
@@ -79,16 +79,20 @@ func _fill() -> void:
 	for item in preview.get("locks", []):
 		_lock(grid, String(item["name"]), String(item["value"]))
 	# The start is part of the lock list: chosen at the next step, locked here.
-	_lock(grid, "Where the story begins", "The first people's place, which you choose next and never again" if not preview.get("start_chosen", false) \
-		else "The place you chose (you can choose again before you begin)")
+	_lock(grid, "Where people begin", "Chosen next, or left to nature" if not preview.get("start_chosen", false) \
+		else "The place you chose. You can choose again before you begin")
 	_box.add_child(grid)
 	var after := Control.new()
 	after.custom_minimum_size.y = 8
 	_box.add_child(after)
-	_box.add_child(UiTheme.heading("What happens next"))
-	_box.add_child(ShellPage.small("You choose where the first people begin, then watch life come ashore. On the way you may shelter one wild lineage near the first camps, and help a herd cross in an ice age where the land allows it. Skip either to leave nature alone."))
+	_box.add_child(UiTheme.heading("Still yours at every stop"))
+	_box.add_child(ShellPage.small("Land, rivers, coasts, soils and the weather of a region, until the first people come. What you change decides where life spreads and where they begin. You can also change nothing, or go straight to the first people."))
 	_box.add_child(ShellPage.small("The save “Before the age of life” keeps this world as it is now, so you can come back and begin again."))
 	_foot.add_child(ShellTheme.button("Keep building", func(): close()))
+	var nature := ShellTheme.button("Leave it to nature", _confirm)
+	nature.tooltip_text = "The first people begin where the land suits them best."
+	nature.disabled = not ready
+	_foot.add_child(nature)
 	_begin = ShellTheme.button("Choose where they begin", _choose_start, "PrimaryButton")
 	_begin.disabled = not ready
 	_foot.add_child(_begin)
@@ -110,7 +114,7 @@ func _choose_start() -> void:
 	main.start_picker.open(preview.get("start_direction", Vector3.ZERO))
 
 
-# The commit with the eons' own pick (scripted runs, tests and captures).
+# On without a choice of place: the ages find the people's own.
 func _confirm() -> void:
 	if not preview.get("ready", false):
 		return

@@ -369,15 +369,15 @@ static func _wrapped(l: Label, text: String) -> Label:
 func sync() -> void:
 	if not visible:
 		return
-	if journey.mode == LifeJourney.SHAPE:
-		_sync_band()
-		return
 	var want := 1.0 if _shown_words else 0.0
 	var step := get_process_delta_time() / (0.25 if UiMotion.reduced() else (0.9 if want > _words_a else 0.35))
 	_words_a = move_toward(_words_a, want, step)
 	_words.modulate.a = smoothstep(0.0, 1.0, _words_a)
 	_words.visible = _words_a > 0.0
 	_shade.modulate.a = _words.modulate.a
+	if journey.mode == LifeJourney.SHAPE:
+		_sync_band()
+		return
 	if journey.chapters.is_empty():
 		return
 	var end := journey.end_myr()
@@ -405,7 +405,7 @@ func _sync_band() -> void:
 		words = String(j["refusal"])
 		colour = ShellTheme.LOSS
 	elif int(j.get("edits", 0)) == 0:
-		words = "Time stands still while you work. All that has lived so far stays lived."
+		words = "Time stands still while you work. All that has lived so far stays lived, and what you change can be taken back until time goes on."
 	elif int(j.get("settling", 0)) > 0:
 		words = "The weather is finding its new balance."
 	elif j.get("outlook_behind", false) or not out.get("ready", false):

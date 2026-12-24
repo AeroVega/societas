@@ -607,6 +607,7 @@ void SimCore::_bind_methods() {
                          &SimCore::placement_rounding);
     ClassDB::bind_method(D_METHOD("surface_points", "center", "radius_km", "directions", "exaggeration", "detail", "lift", "clamp_sea"),
                          &SimCore::surface_points, DEFVAL(0.0), DEFVAL(true));
+    ClassDB::bind_method(D_METHOD("drawn_heights", "directions"), &SimCore::drawn_heights);
     ClassDB::bind_method(D_METHOD("knows_place", "dir"), &SimCore::knows_place);
     ClassDB::bind_method(D_METHOD("known_detail_at", "dir"), &SimCore::known_detail_at);
     ClassDB::bind_method(D_METHOD("nearest_known_place", "dir"), &SimCore::nearest_known_place);

@@ -222,24 +222,23 @@ func _clear_ground(main: Node) -> void:
 	dirs.resize(n)
 	for i in n:
 		dirs[i] = Vector3(_at[i * 3], _at[i * 3 + 1], _at[i * 3 + 2])
-	var pts: PackedVector3Array = main.sim.surface_points(Vector3.UP, 0.0, dirs, RegionView.EXAGGERATION, true)
+	var here := _land(main, dirs)
 	var ground := PackedFloat64Array()
 	ground.resize(n)
 	for i in n:
-		var rise := (pts[i].length() - 1.0) if pts.size() == n else 0.0
-		ground[i] = rise * CameraRig.exaggeration_at(_dist[i]) / RegionView.EXAGGERATION
+		ground[i] = here[i] * CameraRig.exaggeration_at(_dist[i])
 	# The eye trails the place it looks at; the ground under both counts.
 	var under := PackedVector3Array()
 	under.resize(n)
 	for i in n:
 		under[i] = eye_dir(i)
-	var below: PackedVector3Array = main.sim.surface_points(Vector3.UP, 0.0, under, RegionView.EXAGGERATION, true)
+	var below := _land(main, under)
 	var need := PackedFloat64Array()
 	need.resize(n)
 	for i in n:
 		var rise := ground[i]
-		if below.size() == n and _dist[i] < 0.12:
-			var there := (below[i].length() - 1.0) * CameraRig.exaggeration_at(_dist[i]) / RegionView.EXAGGERATION
+		if _dist[i] < 0.12:
+			var there := below[i] * CameraRig.exaggeration_at(_dist[i])
 			# What the camera's own height above the place does not already clear.
 			rise = maxf(rise, there + CLEAR_SHARE * _dist[i] * sin(_tilt[i]) - _dist[i] * sin(_tilt[i]))
 		need[i] = rise
@@ -250,6 +249,19 @@ func _clear_ground(main: Node) -> void:
 	for i in n:
 		var low := 1.0 - smoothstep(0.05, 0.25, _dist[i])
 		_stand[i] = 1.0 + lerpf(level[i], maxf(high[i], ground[i]), low)
+
+
+# How far the land as drawn close up stands from the planet's sphere, to scale (globe radii). It is
+# asked of the land itself: from where a flight is laid out, what it will pass is not drawn yet.
+static func _land(main: Node, dirs: PackedVector3Array) -> PackedFloat64Array:
+	var p: Dictionary = main.state["params"]
+	var m := 1.0 / (float(p["radius_km"]) * 1000.0)
+	var heights: PackedFloat32Array = main.sim.drawn_heights(dirs)
+	var out := PackedFloat64Array()
+	out.resize(dirs.size())
+	for i in heights.size():
+		out[i] = (float(p["ocean_level_m"]) + maxf(heights[i], 0.0)) * m
+	return out
 
 
 # The highest value within `reach` samples either way.
@@ -352,9 +364,7 @@ func height_of_eye(main: Node, i: int) -> float:
 	var f := RegionView.frame_at(up)
 	var fwd: Vector3 = (f[1] as Vector3) * cos(_heading[i]) + (f[2] as Vector3) * sin(_heading[i])
 	var eye := up * (_stand[i] + _dist[i] * sin(_tilt[i])) - fwd * _dist[i] * cos(_tilt[i])
-	var pts: PackedVector3Array = main.sim.surface_points(Vector3.UP, 0.0, PackedVector3Array([eye.normalized()]),
-		CameraRig.exaggeration_at(_dist[i]), true)
-	return eye.length() - pts[0].length() if pts.size() == 1 else eye.length() - 1.0
+	return eye.length() - 1.0 - _land(main, PackedVector3Array([eye.normalized()]))[0] * CameraRig.exaggeration_at(_dist[i])
 
 
 # What the camera will see at `t` (RegionView.ahead): the eye, what it looks at and the view's sides.

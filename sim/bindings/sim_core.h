@@ -235,6 +235,10 @@ public:
     // routes, path, wet, modes, open, traffic, main_good, main_amount, sig, wet_first,
     // wet_last}}}. A pair is the routes between the same two villages along the same way,
     // its path from the lower id; a closed route shows for `shown_closed_years`.
+    // The land as it is drawn close up, whether or not it is drawn now: metres above the sea at each
+    // direction, the water's surface on a lake, below 0 only in the sea (DrawnLand). For what is laid
+    // out before the camera gets there: a flight, the shore it ends at.
+    godot::PackedFloat32Array drawn_heights(const godot::PackedVector3Array &directions) const;
     // Safe to call from a worker thread, as surface_points is.
     godot::Dictionary get_trade_view(double now_years, double shown_closed_years) const;
     godot::Dictionary get_economy(int group) const;

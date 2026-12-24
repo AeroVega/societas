@@ -22,7 +22,10 @@ const DIP := 0.45            # seconds to dark, and back (a skip; reduced motion
 const LEAD := 0.86           # how much of the time between two chapters passes going round the planet
 const AHEAD_S := [0.5, 1.2, 2.2, 3.4, 5.0]   # how far ahead the land is built (seconds of the flight)
 const RUSH := 14.0           # how much faster the weather goes by while it circles the planet
-const LAND_SEEN := 0.09      # how close the land is left when the tools come out (globe radii)
+const LAND_SEEN := 0.15      # how close the land is left when the tools come out (globe radii)
+# The page of the toolbox each chapter opens on.
+const FIRST_PAGE := {LifePassages.FIRST_LIFE: "water", LifePassages.OXYGEN: "climate", LifePassages.ASHORE: "water",
+	LifePassages.ROOTS: "riches", LifePassages.PRESSURE: "water"}
 
 var main: Node
 var hud: LifeHud
@@ -304,7 +307,7 @@ func shape() -> void:
 	main.sun_hold = Vector3.ZERO
 	main.rig.fly_to(here, maxf(LAND_SEEN, main.rig.dist), 2.4)
 	main.ui.visible = not main.interface_hidden
-	main.ui.on_age_opened()
+	main.ui.on_age_opened(FIRST_PAGE.get(int(chapter_now()["kind"]), "land"))
 
 
 func can_shape() -> bool:

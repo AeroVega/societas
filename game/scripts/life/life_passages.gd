@@ -241,7 +241,7 @@ static func _way_in(main: Node, chapter: Dictionary, from: Dictionary) -> Array:
 			if int(chapter["detail"]) == 1:
 				# In from the open sea to the water's edge.
 				start = (chapter["to"] as Vector3).normalized()
-				end = _waterline(main, place, start)
+				end = _shallows(main, _waterline(main, place, start), start)
 		ASHORE:
 			end = _waterline(main, place, start)
 	var far := start.angle_to(end)
@@ -253,18 +253,43 @@ static func _way_in(main: Node, chapter: Dictionary, from: Dictionary) -> Array:
 	return [start, end]
 
 
-# The last point of the land before the sea, on the way from land to sea.
+# The last point of the land before the sea, on the way from land to sea: the first water met.
 static func _waterline(main: Node, land: Vector3, sea: Vector3) -> Vector3:
-	var level: float = float(main.state["params"]["ocean_level_m"])
 	var a := 0.0
 	var b := 1.0
-	for i in 18:
-		var m := (a + b) * 0.5
-		if main.sim.ground_height_m(land.slerp(sea, m).normalized()) > level:
-			a = m
-		else:
-			b = m
+	for round in 2:
+		var dirs := PackedVector3Array()
+		for i in 129:
+			dirs.append(land.slerp(sea, lerpf(a, b, i / 128.0)).normalized())
+		var heights: PackedFloat32Array = main.sim.drawn_heights(dirs)
+		var ashore := -1
+		for i in heights.size():
+			if heights[i] > 0.0:
+				ashore = i
+			elif ashore >= 0:
+				break
+		if ashore < 0:
+			break
+		var step := (b - a) / 128.0
+		a += step * ashore
+		b = minf(a + step, 1.0)
 	return land.slerp(sea, a).normalized()
+
+
+# Out from the water's edge to where the water is over a swimmer's head and stays so: the camera
+# goes under here, with water before it and the land beyond.
+static func _shallows(main: Node, edge: Vector3, sea: Vector3) -> Vector3:
+	var km := 1.0 / float(main.state["params"]["radius_km"])
+	var dirs := PackedVector3Array()
+	for i in 100:
+		dirs.append(_on(edge, edge, sea, i * 0.3 * km))
+	var heights: PackedFloat32Array = main.sim.drawn_heights(dirs)
+	var deep := 0
+	for i in heights.size():
+		deep = deep + 1 if heights[i] < -4.0 else 0
+		if deep == 5:
+			return dirs[i]
+	return edge
 
 
 # Life's arrival at a place, million years of the planet's age (INF where it never comes).

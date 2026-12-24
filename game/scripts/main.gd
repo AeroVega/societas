@@ -532,6 +532,8 @@ func set_params(params: Dictionary) -> void:
 
 
 func set_speed(index: int) -> void:
+	if in_ages():
+		return
 	if jumping():
 		if ui:
 			ui.flash("A generation is passing. Pause to stop it where it is.")
@@ -584,6 +586,9 @@ func set_paused(paused: bool) -> void:
 
 
 func toggle_pause() -> void:
+	if in_ages():
+		ui.flash("Time stands still until you let it go on.")
+		return
 	# A generation passing keeps the clock until it ends; the pause key stops it where it is.
 	if jumping():
 		stop_generation_jump()
@@ -1366,7 +1371,12 @@ func geological_pulse(kind: int) -> void:
 func throw_impactor(where: Vector3, order: Dictionary) -> void:
 	var o := order.duplicate()
 	o["at"] = where
-	event_view.launch_impact(where, o, sim.plan_impact(o), func():
+	var plan: Dictionary = sim.plan_impact(o)
+	var rule := hand.age_rule("impact")
+	if not rule.is_empty() and int(plan["severity"]) > int(rule["limit"]):
+		ui.flash(rule["text"])   # said before it falls, not after
+		return
+	event_view.launch_impact(where, o, plan, func():
 		sim.shape("impact", o)
 		last_edit_ms = Time.get_ticks_msec())
 

@@ -163,6 +163,38 @@ TEST_CASE("ages: the chapters stand in order, on ground that fits them") {
     }
 }
 
+// The share of all the sea that is joined to the water at or beside a cell.
+double sea_beside(const Simulation &s, const Vec3 &at) {
+    const HexGrid &g = s.grid();
+    const auto wet = [&](int c) { return s.elevation()[c] <= s.params().ocean_level_m; };
+    std::vector<uint8_t> seen(g.cell_count(), 0);
+    std::vector<int> queue;
+    const auto visit = [&](int c) {
+        if (wet(c) && !seen[c]) seen[c] = 1, queue.push_back(c);
+    };
+    const int from = g.cell_at(at);
+    visit(from);
+    for (int k = g.neighbor_begin(from); k < g.neighbor_end(from); ++k) visit(g.neighbor(k));
+    double joined = 0.0, all = 0.0;
+    for (size_t q = 0; q < queue.size(); ++q) {
+        joined += g.area(queue[q]);
+        for (int k = g.neighbor_begin(queue[q]); k < g.neighbor_end(queue[q]); ++k) visit(g.neighbor(k));
+    }
+    for (int c = 0; c < g.cell_count(); ++c) all += wet(c) ? g.area(c) : 0.0;
+    return all > 0.0 ? joined / all : 0.0;
+}
+
+TEST_CASE("ages: life begins on a sea it can spread from") {
+    for (uint64_t seed : {1u, 2u, 3u, 7u, 22u}) {
+        INFO("seed ", seed);
+        World s = made(small_world(seed));
+        s->apply(Command::of(CommandType::BeginAges));
+        const int i = index_of(*s, ChapterKind::FirstLife);
+        REQUIRE(i >= 0);
+        CHECK(sea_beside(*s, s->eon().chapters[static_cast<size_t>(i)].place) >= 0.02);
+    }
+}
+
 TEST_CASE("ages: report" * doctest::skip(true)) {
     const std::vector<std::pair<const char *, WorldConfig>> worlds = {
         {"earth 1", small_world(1)}, {"earth 2", small_world(2)}, {"earth 5", small_world(5)},

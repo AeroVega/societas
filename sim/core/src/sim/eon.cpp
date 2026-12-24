@@ -332,14 +332,12 @@ const char *lock_for_param(uint32_t bit) {
 
 namespace {
 
-std::vector<LockItem> lock_list(const Simulation &sim, const WorldFacts &f) {
+// What is set once the age of life begins. The land is not in it: the ages leave it to the player
+// until the first people come (sim/ages.h tool_rule).
+std::vector<LockItem> lock_list(const Simulation &sim) {
     const PlanetParams &p = sim.params();
     const Orbit orbit = sim.orbit();
     std::vector<LockItem> out;
-    const double land_pct = 100.0 * (1.0 - sim.climate().ocean_area_share());
-    out.push_back({"terrain", "Continents and seas",
-                   (f.big_landmasses == 1 ? std::string("one landmass") : thousands(f.big_landmasses) + " landmasses") +
-                       ", " + fmt("%.0f", land_pct) + "% land, peaks to " + thousands(f.peak_m) + " m"});
     out.push_back({"size", "Planet size",
                    thousands(p.radius_km) + " km radius, gravity " + fmt("%.1f", sim.physics().gravity_ms2) + " m/s²"});
     out.push_back({"star", "The star",
@@ -419,7 +417,7 @@ std::vector<StorySeed> story_seeds(const Simulation &sim, const WorldFacts &f) {
 CommitPreview preview_commit(const Simulation &sim) {
     CommitPreview p;
     const WorldFacts f = gather_facts(sim);
-    p.locks = lock_list(sim, f);
+    p.locks = lock_list(sim);
     p.seeds = story_seeds(sim, f);
     if (sim.locked()) {
         p.reason = "The age of life has already begun.";
@@ -1159,8 +1157,8 @@ EonPlan plan_eons(const Simulation &sim, bool suggest) {
         m.title = "The world you built";
         m.where = "the whole planet";
         m.cause = life.present()
-                      ? "Your continents, seas, orbit, tilt and moon are set, and life has already begun in the sea."
-                      : "Your continents, seas, orbit, tilt and moon are set. Nothing lives here yet.";
+                      ? "Its size, star, orbit, tilt and moon are set, and life has already begun in the sea."
+                      : "Its size, star, orbit, tilt and moon are set. Nothing lives here yet.";
         h.milestones.push_back(m);
     }
     {
