@@ -142,8 +142,8 @@ func _life(s: Dictionary) -> bool:
 			for i in j.chapters.size():
 				var c: Dictionary = j.planned(i)
 				var at: Vector3 = c["place"]
-				print("tour:   %d.%d  %.0f My  [%.1f, %.1f]  %s, %s" % [c["kind"], c["detail"], float(c["years"]) / 1e6,
-					rad_to_deg(asin(at.y)), rad_to_deg(atan2(-at.z, at.x)), c["title"], c["where"]])
+				print("tour:   %d.%d  %.0f My  [%.1f, %.1f]  %.3f  %s, %s" % [c["kind"], c["detail"], float(c["years"]) / 1e6,
+					rad_to_deg(asin(at.y)), rad_to_deg(atan2(-at.z, at.x)), c["share"], c["title"], c["where"]])
 		"ahead":
 			# Until what the changes would do is worked out.
 			return await _until(func():

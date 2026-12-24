@@ -31,6 +31,8 @@ What has been lived through stays lived through. An edit changes the land and th
 
 The plan is made again the way the first one was, with the land as the only difference, and what was to come holds unless the land now says otherwise: a place stays the one while it is worth nine tenths of the best, and a hardship comes or goes only when it is well past its bounds (`ages::kKeepsPlace`, `kKeepsHardship`, `kKeepsYears`). A hill raised half a world away therefore moves nobody, and what the band says is the player's own doing.
 
+A region made warmer, cooler, wetter or drier holds through the age after the one it was laid at, and that age alone is planned under it (`Simulation::under_influence`). Laid over the land just before a drought, warmth can keep it from coming; laid two ages early, it has faded by then.
+
 Shaping costs nothing. Mana and Acumen belong to Part Two and do not exist yet.
 
 ### What each age allows
@@ -42,7 +44,7 @@ The rules are in one place, `ages::tool_rule`. The core refuses a locked tool, a
 | Raise, lower, smooth and carve ground; ranges, rivers, straits, basins | Yes | Yes | Once life is ashore: ground that sinks under the sea takes the life on it |
 | Ore, stone, salt, soil and wild kinds | Yes | Yes | |
 | Colour of the ground | Yes | Yes | |
-| Warmer, cooler, wetter or drier regions | Yes | Yes | It holds through the next age, then fades |
+| Warmer, cooler, wetter or drier regions | Yes | Yes | It holds through the next age, and fades before the first people come |
 | A volcano | Yes | Yes | It will be fully grown when time moves on |
 | An impact | Up to a regional strike | Only a small one | A larger one would end the life that is there |
 | A volcanic age | Yes | No | Three million years of lava would smother what lives on the land |

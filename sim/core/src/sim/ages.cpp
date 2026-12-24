@@ -268,12 +268,14 @@ struct Trial {
 
 class Rehearsal {
 public:
-    Rehearsal(const Simulation &sim, double oxygen_bar) : sim_(sim), base_(sim.climate()), air_(sim.atmosphere()) {
+    // Where the player's influences on the climate count: on the land before the hard age, and through it.
+    Rehearsal(const Simulation &sim, double oxygen_bar, bool on_the_land, bool through_it) : sim_(sim), base_(sim.climate()), air_(sim.atmosphere()) {
         const int o2 = gas_index("oxygen");
         if (o2 >= 0) air_.partial_bar[o2] = oxygen_bar;
         co2_ = gas_index("carbon_dioxide");
-        // The player's influences fade before the chapters ahead; the ground's own colour stays.
-        if (!sim.craft().influences.empty()) {
+        if (through_it) held_ = base_.regional();
+        // Where they have faded, the ground's own colour stays.
+        if (!on_the_land && !sim.craft().influences.empty()) {
             Craft ground = sim.craft();
             ground.influences.clear();
             base_.set_regional(ground.regional() ? regional_climate(ground, base_, sim.params().radius_km, sim.time_years(),
@@ -313,6 +315,7 @@ public:
         // A planet pushed too far would run away: the push is eased until it stays a hardship.
         for (int attempt = 0; attempt < 5; ++attempt) {
             scratch = Climate(base_);
+            if (!held_.land_wm2.empty()) scratch.set_regional(held_);
             AtmosphereState air = air_;
             air.partial_bar[co2_] = co2_bar;
             run(scratch, air, sim_.orbit_at(years), years, ages::kPressureSteps);
@@ -346,6 +349,7 @@ private:
     const Simulation &sim_;
     Climate base_;
     AtmosphereState air_;
+    Climate::Regional held_;
     Land before_;
     int co2_ = 0;
     double mean_c_ = 0.0;
@@ -366,7 +370,8 @@ const char *chapter_id(ChapterKind kind) {
     return names[static_cast<int32_t>(kind)];
 }
 
-void plan_chapters(const Simulation &sim, EonPlan &plan, const std::vector<Chapter> *done, const std::vector<uint8_t> *done_survival) {
+void plan_chapters(const Simulation &sim, EonPlan &plan, const std::vector<Chapter> *done, const std::vector<uint8_t> *done_survival,
+                   const std::vector<Chapter> *was_ahead) {
     if (!plan.valid) return;
     EonHistory &h = plan.history;
     const HexGrid &fine = sim.grid();
@@ -458,14 +463,16 @@ void plan_chapters(const Simulation &sim, EonPlan &plan, const std::vector<Chapt
     }
 
     // What the planet's own climate does to all this, run on copies of it.
-    const Rehearsal rehearsal(sim, plan.oxygen_bar);
+    // An influence holds through the age after the chapter it was laid at (Simulation::under_influence).
+    const bool hard_next = done && h.chapters.back().kind == ChapterKind::TakesRoot;
+    const Rehearsal rehearsal(sim, plan.oxygen_bar, done && !hard_next, hard_next);
     const Land &land = rehearsal.before();
     const HexGrid &g = *land.grid;
     const double t_end = plan.end_years;
     // What lay ahead before the player changed the land.
     const auto foreseen = [&](ChapterKind k) -> const Chapter * {
         if (!done) return nullptr;
-        for (const Chapter &c : sim.eon().chapters)
+        for (const Chapter &c : was_ahead ? *was_ahead : sim.eon().chapters)
             if (c.kind == k) return &c;
         return nullptr;
     };
@@ -520,7 +527,14 @@ void plan_chapters(const Simulation &sim, EonPlan &plan, const std::vector<Chapt
     }
     if (!reached(ChapterKind::Pressure) && t_end - h.chapters.back().years > ages::kMinPressureGap * 1.2) {
         const double begin = h.chapters.back().years, room = t_end - ages::kMinPressureGap - begin;
-        const double when = begin + room * (0.55 + 0.35 * seeded(seed, 71));
+        const double share = 0.55 + 0.35 * seeded(seed, 71);
+        double when = begin + room * share;
+        // It stays at the moment foreseen while that still fits: under a wandering tilt a few hundred
+        // thousand years more or less are another climate, and no doing of the player's.
+        if (const Chapter *green = foreseen(ChapterKind::TakesRoot), *people = foreseen(ChapterKind::ToolUsers); green && people) {
+            const double then = green->years + (people->years - ages::kMinPressureGap - green->years) * share;
+            if (then > begin + 0.3 * room && then < begin + room) when = then;
+        }
         std::vector<Trial> trials;
         const double greened = std::clamp(land.area > 0.0 ? land.growth / land.area / 0.6 : 0.0, 0.0, 1.0);
         trials.push_back(rehearsal.under(PressureKind::Ice, rehearsal.drawn_down(1.0 + ages::kPlantWeathering * greened), when));
@@ -727,7 +741,7 @@ ToolRule tool_rule(ChapterKind at, AgeTool tool) {
             break;
         case AgeTool::Influence:
             r.allowed = true;
-            r.text = "It holds through the next age, then fades.";
+            r.text = "It holds through the next age, and fades before the first people come.";
             break;
         case AgeTool::Volcano:
             r.allowed = true;
@@ -916,6 +930,7 @@ bool Simulation::close_chapter(std::string &reason) {
         s.quiet_years = time_years_;
     }
     const bool first = !ages_.shaped;
+    const std::vector<Influence> held = craft_.influences;
     replan_base();
     EonPlan plan = replan();
     const PlacesKept &kept = plan.kept;
@@ -930,13 +945,14 @@ bool Simulation::close_chapter(std::string &reason) {
             const PlacesKept drift = untouched.replan().kept;
             ages_.drift = {std::min(1.0, drift.landing), std::min(1.0, drift.home), std::min(1.0, drift.roots), std::min(1.0, drift.hardship)};
             plan = replan();
-            ages_.drift = {};
         }
     }
     if (!plan.valid) {
         reason = plan.reason;
         return false;
     }
+    if (!held.empty()) under_influence(held, plan);
+    ages_.drift = {};
     capture_base();
     keep_plan(plan, eon_.commit_years);
     ages_.edits = 0;
@@ -947,22 +963,57 @@ bool Simulation::close_chapter(std::string &reason) {
 }
 
 // What lies ahead of the chapter that stands, planned again from the planet as it is.
-EonPlan Simulation::replan() const {
+EonPlan Simulation::replan(const std::vector<Chapter> *was_ahead) const {
     EonPlan plan = plan_eons(*this);
     const std::vector<Chapter> done(eon_.chapters.begin(), eon_.chapters.begin() + ages_.stage + 1);
-    plan_chapters(*this, plan, &done, done.back().kind >= ChapterKind::Pressure ? &eon_.survival : nullptr);
+    plan_chapters(*this, plan, &done, done.back().kind >= ChapterKind::Pressure ? &eon_.survival : nullptr, was_ahead);
     return plan;
+}
+
+// What the player laid over the climate at a chapter holds through the age after it
+// and no longer. So that age is planned under it, and the rest from how it left the
+// world. (The first people never live under it: an age that ends with them stays as it was.)
+void Simulation::under_influence(const std::vector<Influence> &held, EonPlan &plan) const {
+    const std::vector<uint8_t> world = save();
+    std::string error;
+    Simulation during;
+    if (!during.load(world.data(), world.size(), error)) return;
+    during.ages_.drift = ages_.drift;
+    during.craft_.influences = held;
+    during.ground_marked_ = true;
+    during.refresh_regional();
+    const std::vector<Chapter> &foreseen = eon_.chapters;
+    const size_t index = static_cast<size_t>(ages_.stage) + 1;
+    // A hard age is met by the land as it was; the others by a land that has long lived under it.
+    if (foreseen[index - 1].kind != ChapterKind::TakesRoot) during.settle_climate(ages::kEditSteps);
+    EonPlan next = during.replan();
+    if (!next.valid) return;
+    std::vector<Chapter> &told = plan.history.chapters, &lived = next.history.chapters;
+    if (lived[index].kind == ChapterKind::ToolUsers) {
+        // Under it nothing stands between this age and the people.
+        if (told[index].kind == ChapterKind::Pressure) {
+            told.erase(told.begin() + static_cast<std::ptrdiff_t>(index));
+            told[index].from = told[index - 1].place;
+            plan.history.survival.clear();
+        }
+        return;
+    }
+    Simulation after;
+    if (!after.load(world.data(), world.size(), error)) return;
+    after.ages_.drift = ages_.drift;
+    after.ages_.oxygen_bar = next.oxygen_bar;
+    after.ages_.stage = static_cast<int32_t>(index);
+    after.eon_ = std::move(next.history);
+    // What lay beyond that age is still what was foreseen before.
+    if (EonPlan rest = after.replan(&foreseen); rest.valid) plan = std::move(rest);
 }
 
 // The base again with the land the player has shaped, its climate settled round it.
 void Simulation::replan_base() {
     const double water = fate_.water_added_m - ages_.water_before_m;
-    const std::vector<Influence> influences = craft_.influences;
     const LifeState life = life_;
     restore_base();
     quiet_sky();
-    // The influences placed in this chapter hold through the age that follows it.
-    craft_.influences = influences;
     life_ = life;
     fate_.water_added_m += water;
     ground_marked_ = true;
@@ -1051,8 +1102,10 @@ std::vector<std::string> tell_changes(const std::vector<Chapter> &was, const Age
         out.push_back("The first people will arise at " + place_text(people_now->place) + ", " + thousands(far) + " km from where they would have.");
     const Chapter *hard = find(was, ChapterKind::Pressure), *hard_now = find(now.chapters, ChapterKind::Pressure);
     if (hard && !hard_now) out.push_back("\u201c" + hard->title + "\u201d no longer lies ahead: life will not meet that hardship.");
-    else if (hard_now && (!hard || hard->detail != hard_now->detail)) out.push_back("A hardship now lies ahead: \u201c" + hard_now->title + "\u201d.");
-    else if (hard && std::fabs(hard->share - hard_now->share) >= 0.05)
+    else if (hard_now && !hard) out.push_back("A hardship now lies ahead: \u201c" + hard_now->title + "\u201d.");
+    else if (hard && hard->detail != hard_now->detail)
+        out.push_back("The hardship ahead will be \u201c" + hard_now->title + "\u201d, not \u201c" + hard->title + "\u201d.");
+    else if (hard && std::fabs(hard->share - hard_now->share) >= 0.02)
         out.push_back("The hardship ahead will cost life " + percent(hard_now->share) + " of its growth, not " + percent(hard->share) + ".");
     else if (moved(hard, hard_now) > kFarKm)
         out.push_back("In the hardship ahead, life will find its refuge at " + place_text(hard_now->place) + " instead of " + place_text(hard->place) + ".");

@@ -418,7 +418,8 @@ private:
     void capture_base();
     void restore_base();
     void replan_base();
-    EonPlan replan() const;
+    EonPlan replan(const std::vector<Chapter> *was_ahead = nullptr) const;
+    void under_influence(const std::vector<Influence> &held, EonPlan &plan) const;
     void quiet_sky();
     void settle_climate(int steps);
     void keep_plan(EonPlan &plan, double commit_years);

@@ -139,9 +139,10 @@ bool tool_of(const Command &c, AgeTool &tool);
 
 // The chapters of a world whose eons are planned: which it has, where each
 // belongs, and what the planet's own climate does to it. Pure, like plan_eons.
-// `done` chapters (completed) are kept as they were.
+// `done` chapters (completed) are kept as they were. With them, what was foreseen
+// (`was_ahead`, or else the simulation's own chapters) holds while the land allows it.
 void plan_chapters(const Simulation &sim, EonPlan &plan, const std::vector<Chapter> *done = nullptr,
-                   const std::vector<uint8_t> *done_survival = nullptr);
+                   const std::vector<uint8_t> *done_survival = nullptr, const std::vector<Chapter> *was_ahead = nullptr);
 
 const char *chapter_id(ChapterKind kind);
 

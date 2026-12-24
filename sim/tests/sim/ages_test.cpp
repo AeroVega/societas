@@ -337,6 +337,42 @@ TEST_CASE("ages: a touch at the pole does not move what was to come") {
     }
 }
 
+TEST_CASE("ages: rain laid over the land holds through the next age and no longer") {
+    const auto rain = [](Simulation &w, const Vec3 &at) {
+        for (const double turn : {0.0, 0.5, -0.5})
+            w.apply(Command::shaping(CommandType::Influence, 2, normalize(at + Vec3{0.0, 0.0, 1.0} * turn), 3000.0, 1.0, 1e6));
+    };
+    for (const uint64_t seed : {1, 13, 25}) {  // a wandering tilt, and two droughts
+        CAPTURE(seed);
+        const World s = made(small_world(seed));
+        go_to(*s, ChapterKind::LifeAshore);
+        const int hard = index_of(*s, ChapterKind::Pressure);
+        REQUIRE(hard > 0);
+        const Chapter foreseen = s->eon().chapters[hard];
+        // Two ages before the hard one: it has faded by then.
+        const World early = again(*s), plain = again(*s);
+        rain(*early, foreseen.from);
+        plain->apply(raise(Vec3{0.0, 0.0, 1.0}, 60.0, 1.0));
+        for (Simulation *w : {early.get(), plain.get()}) w->apply(advance(*w));
+        REQUIRE(early->eon().chapters.size() == plain->eon().chapters.size());
+        CHECK(early->eon().chapters[hard].detail == foreseen.detail);
+        CHECK(early->eon().chapters[hard].share == doctest::Approx(plain->eon().chapters[hard].share).epsilon(0.02));
+        CHECK(early->eon().chapters[hard].years == doctest::Approx(foreseen.years).epsilon(1e-3));
+        // Just before it: a drought costs less, or never comes.
+        s->apply(advance(*s));
+        REQUIRE(standing(*s).kind == ChapterKind::TakesRoot);
+        rain(*s, foreseen.from);
+        const World straight = again(*s);
+        s->apply(advance(*s));
+        const int now = index_of(*s, ChapterKind::Pressure);
+        if (foreseen.detail == static_cast<int32_t>(PressureKind::Drought) && now > 0) CHECK(s->eon().chapters[now].share < 0.95 * foreseen.share);
+        CHECK(s->craft().influences.empty());
+        straight->apply(advance(*straight, true));
+        while (s->in_ages()) s->apply(advance(*s));
+        CHECK(s->state_hash() == straight->state_hash());
+    }
+}
+
 TEST_CASE("ages: how long a change was watched does not matter") {
     const World a = made(small_world(5));
     go_to(*a, ChapterKind::LifeAshore);
