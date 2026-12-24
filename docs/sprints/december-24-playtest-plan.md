@@ -19,7 +19,7 @@ The loop of acting, watching and comparing works, and so do the opening, the pre
 
 | Step | Name | What the player gets | Why here | Status |
 | --- | --- | --- | --- | --- |
-| 0 | [Fix batch](#step-0-fix-batch) | The blue bars are gone; Look closer goes closer; results stop contradicting themselves | Small changes with known causes | **Done** ([#PRN](https://github.com/AeroVega/societas/pull/PRN)) |
+| 0 | [Fix batch](#step-0-fix-batch) | The blue bars are gone; Look closer goes closer; results stop contradicting themselves | Small changes with known causes | **Done** ([#100](https://github.com/AeroVega/societas/pull/100)) |
 | 1 | [Clear Instruments](#sprint-1-clear-instruments) | Visual bugs that can be reproduced from a report | Every later visual sprint uses it | Not started |
 | 2 | [Weather Worth Watching](#sprint-2-weather-worth-watching) | One convincing rain, with the land still visible | The strongest criticism in the report | Not started |
 | 3 | [Take Me There](#sprint-3-take-me-there) | Reliable travel to any place, and a journey worth following | The camera affects every other activity | Not started |
@@ -59,7 +59,7 @@ Connie decided these on December 24, 2026.
 
 ## Step 0: Fix batch
 
-**Done** in one pull request, [#PRN](https://github.com/AeroVega/societas/pull/PRN). The causes of 0.1 to 0.8 were reproduced on a copy of Connie's year-417 save; 0.9 and 0.10 were confirmed in code. The fixes were checked in the same save, and the wording in 0.5 and 0.10 by native tests.
+**Done** in one pull request, [#100](https://github.com/AeroVega/societas/pull/100). The causes of 0.1 to 0.8 were reproduced on a copy of Connie's year-417 save; 0.9 and 0.10 were confirmed in code. The fixes were checked in the same save, and the wording in 0.5 and 0.10 by native tests.
 
 | # | Fix | Status | Cause, as found in the game | What changed | Findings |
 | --- | --- | --- | --- | --- | --- |
