@@ -15,7 +15,9 @@ together, so that the world can thin or fill them (soundscape.gd):
     voice    violins, a solo fiddle, the reed, bells: what sings
 
 The film's music is one piece cut where its pictures are (formation_film.gd): each part starts
-with its own cue and rings on over the next, so a slow frame can never pull them apart.
+with its own cue and rings on over the next, so a slow frame can never pull them apart. So is
+the music of the ages (scripts/life): one piece for each chapter, begun as its low flight begins,
+and two for the flights round the planet between them, which last as long as they are needed.
 """
 import json
 import os
@@ -33,7 +35,7 @@ import orchestra as o
 
 OUT = Path(__file__).resolve().parents[1] / "game/assets/audio/score"
 STEMS = ["ground", "hands", "voice"]
-LOUD = {"mark": -17.5, "film": -17.0, "answers": -18.0}   # LUFS of a whole piece, all its stems together
+LOUD = {"mark": -17.5, "film": -17.0, "ages": -18.0, "answers": -18.0}   # LUFS of a whole piece, all its stems together
 ELSE_LOUD = -15.5
 # The balance: how loud each instrument is at full force.
 MIX = {"violins": .40, "seconds": .15, "violas": .13, "celli": .125, "basses": .25, "solo": .36, "cello": .22, "horns": .15, "brass": .20, "choir": .15,
@@ -85,6 +87,12 @@ class Piece:
     def near(self, by=0.010):
         """How far from the beat a hand lands."""
         return float(np.clip(self.rng.normal(0, by), -2 * by, 2 * by))
+
+    def take(self, other, at):
+        """Another piece's notes, from `at` seconds on, all in one stem: a part at its own pace."""
+        for (_stem, kind), notes in other.notes.items():
+            for when, call, args, named in notes:
+                self.add("all", kind, when + at, call, *args, **named)
 
     # --- Layers, over the piece's chords. `bars` is a range, `force` a number or (from, to) ---
 
@@ -160,6 +168,19 @@ class Piece:
                     self.add(stem, "gut", at, "gut", ladder[k], f, seed=s % 5)
                 else:
                     self.add(stem, "pizz", at, "pizz", kind, ladder[k], f, seed=s % 5)
+
+    def drive(self, bars, force, figure, step=.5, low=38, kind="celli", stem="ground"):
+        """`arpeggio` with short bows: strings that will not stand still."""
+        for i in bars:
+            bass, tones = chord(self.chords[i])
+            start = low + (bass - low) % 12
+            ladder = [n for n in range(start, start + 40) if n % 12 in tones or n == start]
+            for s in range(int(round(self.bar / step))):
+                k = figure[(s + (i - bars.start) * int(round(self.bar / step))) % len(figure)]
+                if k is None:
+                    continue
+                self.add(stem, kind, (i * self.bar + s * step) * self.beat, "held", ladder[k], step * self.beat * .62,
+                         self._force(force, bars, i) * (1.0 if s % 4 == 0 else .74), attack=.025, release=.10, arc=(1.0, .8, .5), seed=s % 7)
 
     def sing(self, text, bar, force, kinds=("violins",), up=0, stem="voice", smooth=True):
         """A melody from the start of a bar. Long notes swell, high ones carry a little more."""
@@ -440,6 +461,270 @@ def the_formation():
     return [gather, first, fall, giant, reveal, home]
 
 
+# --- The ages of life ------------------------------------------------------------------------
+
+def the_ages():
+    """The journey through the ages (scripts/life), to its pictures. A chapter's piece begins with
+    its low flight and has its great chord where the chapter's name comes (soundscape.gd CHAPTERS);
+    what follows is for the rest there, as long as it lasts. The call of the fire goes through all
+    of them: whole in the world before life, small in the sea, broad over the forest, in the minor
+    through the hard age, and at last on gut alone, where the first hands work stone."""
+    def part(name, length, tail=5.0):
+        p = Piece("life_" + name, 1.0, tail=tail)
+        p.length = length
+        return p
+
+    def blow(p, at, notes, force=.8, ring=2.6):
+        """A great chord: its lowest notes struck, the others let go one after another."""
+        p.add("all", "great", at, "great", force, pitch=44.0)
+        for i, (n, kind) in enumerate(notes):
+            p.add("all", kind, at + .012 * i, "held", n, 2.4 + .35 * i, force * (.92 - .035 * i), attack=.10, release=ring, arc=(1.0, .64, .28), seed=n)
+
+    # Round the planet, while hundreds of millions of years go by: two pieces that never settle, so
+    # that either can stop wherever the next place comes into view. In three stems: the first
+    # flights have hardly a voice, the last ones the whole orchestra.
+    race = Piece("life_race", .42, "Dm7 Dm7 Bbmaj7 C Am7 Dm7 Bbmaj7 F/A Gm7 Asus4 Dm7 A7sus4", tail=4)
+    race.bass(range(0, 12), (.50, .66), ("basses",), every=1)
+    race.bass(range(0, 12), (.40, .52), ("sub",))
+    race.drive(range(0, 12), (.40, .60), [0, 0, 2, 0, 3, 0, 2, 1], low=38)
+    race.drive(range(0, 1), .28, [2, 4, 3, 4, 5, 4, 3, 4], low=50, kind="violas")
+    race.drive(range(4, 12), (.30, .50), [2, 4, 3, 4, 5, 4, 3, 4], low=50, kind="violas")
+    race.pad(range(0, 1), .26, (None, "horns", "horns", None), attack=.25, release=.5)
+    race.pad(range(2, 12), (.28, .48), (None, "horns", "horns", None), attack=.25, release=.5)
+    race.arpeggio(range(0, 12), (.44, .58), [0, 2, 3, 4, 5, 4, 3, 2, 4, 3, 5, 6, 5, 4, 3, 1], low=50)
+    race.drums(range(0, 1), .24, "X..x..x.")
+    race.drums(range(1, 12), (.28, .44), "X..x..x.X..x.xx.X..x..x...xxX.x.")
+    race.drums(range(0, 12), (.24, .40), "X.......", kind="great")
+    race.drums(range(0, 12), (.15, .24), ".xX..x.x..X..xX.", kind="seeds")
+    line = "D5:1 A5:1 D6:2  D6:1 C6:1 A5:2  G5:1 C6:1 E6:2  E6:1 D6:1 C6:2  A5:1 D6:1 F6:2  F6:1.5 E6:.5 D6:2  C6:2 A5:2  Bb5:1 D6:1 G5:2  D6:2 E6:2  F6:1 E6:1 D6:2  E6:2.5 C6:.5 A5:1"
+    race.sing(line, 1, .52)
+    race.sing(line, 1, .46, ("seconds",), up=-12)
+    race.sing("D4:4  D4:2 F4:2  E4:4  C4:2 E4:2  F4:4  D4:2 F4:2  F4:4  D4:2 G4:2  E4:4  F4:4  E4:4", 1, .46, ("horns",))
+
+    rise = Piece("life_rise", .42, "D D/F# G A Bm7 G D/F# Em7 G/B A Bm7 A7sus4", tail=4)
+    rise.bass(range(0, 12), (.50, .66), ("basses",), every=1)
+    rise.bass(range(0, 12), (.40, .52), ("sub",))
+    rise.drive(range(0, 12), (.38, .58), [0, 2, 1, 2, 3, 2, 1, 2], low=38)
+    rise.drive(range(0, 3), (.36, .30), [3, 4, 2, 4, 5, 4, 2, 4], low=50, kind="violas")
+    rise.drive(range(4, 12), (.30, .50), [3, 4, 2, 4, 5, 4, 2, 4], low=50, kind="violas")
+    rise.pad(range(0, 12), (.26, .48), (None, "horns", "horns", None), attack=.25, release=.5)
+    rise.arpeggio(range(0, 5), (.62, .56), [0, 2, None, 3, 2, None, 4, 3], low=50, kind="violas")
+    rise.arpeggio(range(0, 5), (.60, .56), [0, None, None, 1, None, None, 2, None], low=38, kind="celli")
+    rise.arpeggio(range(5, 12), (.48, .60), [0, 2, 3, 5, 4, 3, 5, 6], low=50)
+    rise.drums(range(0, 12), (.24, .42), "X..x..x.X.xx..x.X..x..x.X...x.xx")
+    rise.drums(range(0, 1), .50, "X.......", kind="great")
+    rise.drums(range(1, 12), (.25, .40), "X.......", kind="great")
+    rise.drums(range(5, 12), (.12, .18), "..X...x...X..x..", kind="seeds")
+    # The lower voices lead it off; the high ones join, and take it over.
+    rise.sing("D5:1 A5:1 D6:2  B5:1 G5:1 D6:2  C#6:1.5 B5:.5 A5:2  F#5:1 B5:1 D6:2", 1, .58, ("seconds", "horns"), up=-12)
+    rise.sing("C#6:1.5 B5:.5 A5:2  F#5:1 B5:1 D6:2", 3, .38)
+    line = "E6:1.5 D6:.5 B5:2  A5:1 F#5:1 D6:2  G5:1 B5:1 E6:2  D6:1.5 C#6:.5 B5:2  C#6:1 E6:1 A5:2  B5:1 D6:1 F#6:2  E6:2.5 C#6:.5 A5:1"
+    rise.sing(line, 5, .52)
+    rise.sing(line, 5, .46, ("seconds",), up=-12)
+    rise.sing("D4:4  D4:2 G4:2  E4:4  F#4:2 D4:2  G4:4  F#4:2 D4:2  E4:4  D4:2 G4:2  E4:4  F#4:4  E4:4", 1, .46, ("horns",))
+
+    # The world we made: what it is known by, one sight after another. One to three of them, so
+    # every two bars have somewhere to go.
+    q = Piece("ages_world", .84, "D5 D5 G/D G/D Dadd9 Dadd9 Gmaj7 Gmaj7 Bm7 Bm7 G G D/F# D/F# Em7 Em7 Gadd9 Gadd9 Asus4 A A A", bar=2, tail=5)
+    q.pad(range(0, 8), (.42, .54), ("celli", "violas", "violas", "seconds"), attack=.8, release=1.0)
+    q.pad(range(8, 22), (.58, .68))
+    q.pad(range(4, 22), (.24, .46), (None, "choir", "choir", "choir"), attack=1.0, release=1.2)
+    q.bass(range(0, 22, 2), (.48, .62), ("basses", "sub"), attack=.4, release=2.4)
+    q.bass(range(8, 22), .40, ("celli",))
+    q.arpeggio(range(0, 8), (.40, .48), [0, None, 2, 3, None, 4, 3, None])
+    q.arpeggio(range(8, 22), (.46, .56), [0, 2, 3, 5, 4, 3, 2, 3])
+    q.drums(range(8, 22), (.22, .36), "X.....x.", kind="great")
+    q.drums(range(12, 22), (.20, .32), "X..x..x.")
+    q.sing("D4:1 A4:1 D5:2  E5:1 A5:1.5 G5:.5 F#5:1  G5:1 D5:2 B4:1  A4:3 -:1", 0, .54, ("horns", "solo"))
+    # The high voice leads, lets the low ones answer, and comes back.
+    high = "D5:1 F#5:1 B5:2  D6:1.5 B5:.5 G5:2  -:4  G5:1 B5:1 E6:2  D6:2 B5:1 G5:1  A5:1 B5:1 C#6:6"
+    q.sing(high, 8, .60)
+    q.sing(high, 8, .38, ("seconds", "cello"), up=-12)
+    q.sing("F#4:2 D4:2  G4:4  A4:1 F#4:1 D4:2  G4:2 E4:2  D4:4  E4:4  E4:4", 8, .52, ("horns",))
+    q.sing("A4:1 F#4:1 D4:2", 12, .54, ("cello",))
+    world = part("world", q.length)
+    world.take(q, 0)
+
+    # The first life. In over the sea, under it at 6.7, and the name at 8.6: half the orchestra
+    # stays above. What lives here is small, and so is the call.
+    q = Piece("ages_sea", .86, "Em9 Bm7 Bm7 Gmaj7 A7sus4 Dadd9 Dadd9 G/D G/D Bm7 Bm7 Gmaj7 Gmaj7 Em9 Em9 A7sus4 A7sus4 Dadd9 G/D Dadd9 Dadd9", bar=2, tail=6)
+    q.pad(range(0, 4), (.44, .58), ("celli", "violas", "violas", "seconds"), attack=.5, release=.32, tremble=.35)
+    q.pad(range(5, 21), (.25, .23), ("celli", "violas", None, None), attack=1.2, release=1.6)
+    q.pad(range(7, 21), (.30, .27), (None, "choir", "choir", None), attack=1.5, release=1.8)
+    q.bass(range(0, 4), .54, ("basses", "sub"), attack=.3)
+    q.bass(range(4, 21), (.46, .30), ("sub",), attack=.9, release=1.4)
+    q.arpeggio(range(0, 4), (.44, .36), [0, 2, 3, 4])
+    q.arpeggio(range(7, 19), (.24, .20), [0, None, 3, None, 5, None, 4, 6, None, 2, None, 5, None, 3, None, None], low=62, skip=.2)
+    q.arpeggio(range(5, 21), (.36, .30), [0, None, None, None, 2, None, None, None], low=50)
+    q.sing("B3:1 F#4:1  B4:2  D5:1 B4:1", 1, .56, ("seconds", "cello"))
+    q.sing("D4:1 A4:1  D5:3 -:1  E5:1 A4:1  G4:2  F#4:1 A4:1  D5:2  -:2  B4:1 D5:1  E5:2.5 D5:.5  B4:2 A4:3 -:1  D4:1 A4:1  D5:4", 5, .31, ("reed", "solo"))
+    q.sing("-:2 D6:2 -:2 G6:2 -:2 B5:2 -:2 F#6:2 -:2 E6:2 -:2 A6:2 -:2 D6:2", 7, .24, ("clay",))
+    for i, n in [(6, 86), (11, 90), (16, 88)]:
+        q.add("voice", "stars", i * 1.72, "held", n, 7.5, .38, attack=2.4, release=3.2, seed=i)
+    sea = part("sea", q.length, 6)
+    sea.take(q, 0)
+    sea.add("all", "great", 7.1, "great", .34, pitch=36.0)
+
+    # A changing atmosphere: the bloom from 6.5, up out of it at 19.5, and at 26 the day comes round
+    # the planet's edge through air that was not there before.
+    q = Piece("ages_air", .8125, "Em9 A7sus4 Dadd9 G/D Bm7 Gmaj7 Em7 Asus4 Dadd9 Gadd9 D/F# A7sus4 Dadd9 Dadd9", tail=6)
+    q.pad(range(0, 2), (.42, .40), attack=.6, release=.9)
+    q.pad(range(2, 6), (.28, .38), ("celli", "violas", "violas", None), attack=1.0, release=1.2)
+    q.pad(range(6, 8), (.48, .70), attack=.8, release=.5, arc=(.7, .9, 1.0))
+    q.pad(range(6, 8), (.36, .56), (None, "choir", "choir", "choir"), attack=1.2, release=.6, arc=(.6, .9, 1.0))
+    q.pad(range(8, 14), (.62, .32))
+    q.pad(range(8, 13), (.50, .28), (None, "choir", "choir", "choir"), attack=.5, release=1.6)
+    q.bass(range(0, 14), (.44, .40), ("basses", "sub"), attack=.5, release=.9)
+    q.arpeggio(range(2, 6), (.36, .44), [0, 3, 2, 4, 3, 5, 4, 2], step=.5, low=62, skip=.15)
+    q.arpeggio(range(2, 6), (.24, .34), [0, None, 1, None, 2, None, 1, None], low=50, kind="violas")
+    q.arpeggio(range(6, 8), (.42, .60), [0, 1, 2, 3, 4, 5, 6, 7, 1, 2, 3, 4, 5, 6, 7, 8], step=.25, low=50)
+    q.arpeggio(range(8, 13), (.56, .32), [0, 2, 3, 5, 4, 3, 5, 4])
+    q.drive(range(6, 8), (.26, .52), [0, 2, 1, 2], step=.25, low=50, kind="violas")
+    q.drums(range(6, 8), (.22, .46), "X...x.x.", kind="great")
+    q.sing("G4:1 B4:1 F#5:2  E5:2 D5:2", 0, .46, ("violins", "solo"))
+    q.sing("-:1 D5:1 E5:1 F#5:1  G5:1.5 F#5:.5 D5:2  -:1 B4:1 D5:1 F#5:1  A5:1.5 G5:.5 D5:2", 2, .42, ("reed",))
+    q.sing("-:4 B5:2 D6:2 -:4 F#6:2 B5:2", 2, .38, ("clay",))
+    q.sing("E5:1 G5:1 B5:2  D6:2 E6:2", 6, .62)
+    q.sing("F#6:3 E6:1", 8, .55)
+    q.sing("D6:1.5 B5:.5 G5:2  A5:1 F#5:1 D5:2  E5:2 D5:2  D5:4", 9, .62)
+    q.sing("F#6:3 E6:1  D6:1.5 B5:.5 G5:2  A5:1 F#5:1 D5:2  E5:2 D5:2  D5:4", 8, .52, ("seconds", "horns"), up=-12)
+    air = part("air", q.length, 6)
+    air.take(q, 0)
+    air.add("all", "surge", 22.4, "surge", 3.2, .68)
+    blow(air, 26.0, [(26, "sub"), (38, "brass"), (50, "brass"), (57, "horns"), (62, "horns")], .62)
+
+    # Life ventures onto land: green a finger high at the name (10 s), and at 15 the first steps.
+    q = Piece("ages_shore", .625, "G D/F# Em7 Asus4 Dadd9 G/D D/F# Em7 G Asus4 Bm7 Gmaj7 D/F# Em7 Asus4 Dadd9 Dadd9", tail=6)
+    q.pad(range(0, 3), (.44, .54), attack=.4, release=.7)
+    q.pad(range(3, 17), (.32, .30), ("celli", "violas", "violas", None), attack=.9, release=1.1)
+    q.bass(range(0, 3), (.48, .54), ("basses", "sub"))
+    q.bass(range(3, 4), .32, ("basses",))
+    q.bass(range(4, 17), (.34, .30), ("basses",), attack=.5, release=.8)
+    q.arpeggio(range(0, 3), (.44, .52), [0, 2, 3, 4, 5, 4, 3, 2])
+    q.arpeggio(range(3, 17), (.36, .32), [0, None, 2, None, 3, None, 2, 4], skip=.1)
+    q.arpeggio(range(7, 15), (.36, .40), [0, 2, None, 1, None, 2, 3, None, 0, None, 2, None, 1, 2, None, None], low=43, kind="celli")
+    q.arpeggio(range(8, 15), (.22, .28), [None, None, 3, None, None, 4, None, 2], low=62, kind="violas")
+    q.drums(range(0, 3), (.24, .34), "X..x..x.")
+    q.drums(range(9, 15), .09, "x..x..x.x.....x.", kind="seeds")
+    q.sing("B4:1 D5:1 G5:2  F#5:1.5 E5:.5 D5:2  E5:1 G5:1 B5:2", 0, .54)
+    q.sing("A5:2 E5:2", 3, .38, ("solo",))
+    q.sing("-:2 B4:2  A4:4", 5, .29, ("solo", "reed"))   # out of the way of the first steps
+    q.sing("D4:1 A4:1 D5:2  E5:1 D5:1 -:2  -:4  -:4  D5:1 B4:.5 D5:.5 G5:2  E5:1.5 D5:.5 A4:2  B4:1 D5:1 F#5:2  E5:1 D5:1 B4:2  A4:1 D5:1 F#5:1 A5:1  G5:1.5 F#5:.5 E5:2  D5:2 E5:2  D5:4", 4, .42, ("solo", "reed"))
+    q.sing("-:4 -:4 -:2 F#6:2 -:4 -:2 D6:2 -:4 -:2 B5:2 -:4 -:2 A6:2", 4, .34, ("clay",))
+    shore = part("shore", q.length, 6)
+    shore.take(q, 0)
+    # The first animal, out of the water: two steps, and it stops to see; two more; and one.
+    for at, n, f in [(14.60, 43, .74), (14.83, 47, .56), (15.78, 50, .66), (15.97, 54, .52), (16.86, 45, .62)]:
+        shore.add("all", "pizz", at, "pizz", "celli", n, f, seed=int(at * 10))
+        shore.add("all", "gut", at + .01, "gut", n + 12, f * .55, seed=int(at * 10))
+
+    # A world takes root, the middle of it all. High over the land as the green comes in; down
+    # among it at 10.4, where the tune breaks out and runs with the flight; the name at 25.
+    q = Piece("ages_green", .65, "Bm7 Gmaj7 D/A Asus4", tail=1)
+    q.pad(range(0, 4), (.42, .66), attack=.6, release=.5)
+    q.pad(range(1, 4), (.34, .56), (None, "choir", "choir", "choir"), attack=1.0, release=.5)
+    q.bass(range(0, 4), (.46, .64), ("basses", "sub"))
+    q.arpeggio(range(0, 4), (.42, .56), [0, 2, 3, 4, 5, 4, 3, 2])
+    q.drive(range(1, 4), (.28, .58), [0, 2, 1, 2], step=.25, low=38)
+    q.drive(range(2, 4), (.26, .50), [0, 2, 1, 3], step=.25, low=50, kind="violas")
+    q.drums(range(1, 4), (.20, .48), "X...x...", kind="great")
+    q.sing("F#4:2 B4:2  D5:2 G5:2  F#5:2 A5:2  D6:2 E6:2", 0, .54)
+    roots = part("roots", 46.0, 6)
+    roots.take(q, 0)
+    roots.add("all", "surge", 7.3, "surge", 3.05, .9)
+    q = Piece("ages_run", 14.6 / 24, "D D/F# Gadd9 G/B Bm7 A G D/F# Em7 G/B Asus4 A", bar=2, tail=1)
+    q.pad(range(0, 12), (.58, .72), attack=.15, release=.4)
+    q.pad(range(4, 12), (.36, .56), (None, "choir", "choir", "choir"), attack=.4, release=.7)
+    q.bass(range(0, 12), (.58, .70), ("basses", "sub"), attack=.10)
+    q.bass(range(0, 12), (.40, .52), ("celli",), every=1)
+    q.drive(range(0, 10), (.44, .60), [0, 2, 1, 2, 3, 2, 1, 2], step=.25, low=50, kind="violas")
+    q.drive(range(10, 11), .50, [0, 2, 1, 2], step=.5, low=50, kind="violas")
+    q.arpeggio(range(0, 10), (.52, .64), [0, 2, 3, 4, 5, 6, 5, 4], step=.25)
+    q.arpeggio(range(10, 12), (.60, .50), [0, None, 2, None, 3, None, 4, None, 0, 2, 3, 4, None, None, None, None], step=.25)
+    q.drums(range(0, 10), (.40, .52), "X..x..x.X.xx..x.X..x..x.X..x.xx.", step=.25)
+    q.drums(range(10, 11), .34, "X...x...", step=.25)
+    q.drums(range(0, 11), (.26, .40), "X...", kind="great")
+    q.drums(range(0, 8), .28, ".xXx..Xx", step=.25, kind="seeds")
+    q.drums(range(8, 10), (.20, .10), ".xXx", step=.25, kind="seeds")
+    line = "D5:.5 A5:.5 D6:1  D6:.5 C#6:.5 A5:1  B5:1 G5:.5 A5:.5  B5:.5 D6:1.5  F#5:.5 B5:.5 D6:1  E6:1 C#6:1  D6:1.5 B5:.5  A5:2  G5:.5 B5:.5 E6:1  D6:1 G5:1  D6:1 E6:1  C#6:1.7 -:.3"
+    q.sing(line, 0, .68)
+    q.sing(line, 0, .54, ("seconds", "solo"), up=-12)
+    q.sing("D4:1 F#4:1  A4:2  G4:2  D4:2  F#4:1 D4:1  E4:2  G4:2  F#4:2  G4:1 E4:1  D4:2  E4:2  E4:2", 0, .56, ("horns",))
+    roots.take(q, 10.4)
+    roots.add("all", "great", 10.4, "great", .74, pitch=46.0)
+    roots.add("all", "surge", 21.9, "surge", 2.85, .52)
+    q = Piece("ages_grown", .80, "D G/D Dadd9 G/D Bm7 Gmaj7", tail=5)
+    q.pad(range(0, 6), (.52, .26), ("celli", "violas", "violas", "seconds"), attack=.4, release=1.4)
+    q.pad(range(0, 6), (.42, .22), (None, "choir", "choir", None), attack=.8, release=1.8)
+    q.bass(range(0, 6), (.50, .28), ("basses", "sub"), attack=.2, release=1.0)
+    q.arpeggio(range(0, 6), (.48, .26), [0, 2, 3, 5, 4, 3, 2, 3], skip=.1)
+    q.sing("D6:3 A5:1  B5:1.5 A5:.5 G5:2  F#5:4", 0, .58)
+    q.sing("-:4 -:4 D4:1 A4:1 D5:2  E5:1 A4:1 B4:2  D5:2 F#5:2  D5:4", 0, .40, ("solo", "reed"))
+    roots.take(q, 25.0)
+    blow(roots, 25.0, [(26, "sub"), (38, "brass"), (45, "brass"), (50, "brass"), (57, "horns"), (62, "horns"), (66, "horns"), (74, "violins")], .96, 3.2)
+    roots.add("all", "great", 25.03, "great", .85, pitch=36.0, seed=3)
+
+    # A world under pressure: the call in the minor, over the land that was taken; the name at
+    # 14.6, where life held on, and it is one fiddle's.
+    # Before the leap (7.3) the tune stops and leaves the low voices alone.
+    q = Piece("ages_hard", .9125, "Dm Bbmaj7 Gm7 Asus4 Dm Bbmaj7 F/A C Gm7 Bbmaj7 Dsus4 Dsus2", tail=6)
+    q.pad(range(0, 1), .50, ("celli", "violas", "violas", "seconds"), attack=.6, release=.8, tremble=.55)
+    q.pad(range(1, 2), .56, ("celli", "violas", "violas", "seconds"), attack=.6, release=.3, arc=(1.0, .85, .30), tremble=.55)
+    q.pad(range(2, 4), (.58, .60), ("celli", "violas", "violas", "seconds"), attack=.10, release=.8, tremble=.55)
+    q.pad(range(4, 12), (.30, .34), ("celli", "celli", "violas", None), attack=1.0, release=1.3)
+    q.pad(range(8, 12), (.20, .30), (None, "choir", "choir", None), attack=1.4, release=1.8)
+    q.bass(range(0, 4), (.70, .70), ("basses", "sub"))
+    q.bass(range(4, 12), (.42, .34), ("basses", "sub"), attack=.6, release=1.0)
+    q.bass(range(0, 3), .60, ("brass",), low=26, attack=.5, release=.7)
+    q.drive(range(0, 1), .42, [0, None, 0, 0, 1, None, 0, 2], step=.5, low=38)
+    q.drive(range(1, 2), .50, [0, None, 0, 0, 1, 0, None, None], step=.5, low=38)   # held back for the leap
+    q.drive(range(2, 3), .54, [0, None, 0, 0, 1, None, 0, 2], step=.5, low=38)
+    q.arpeggio(range(4, 12), (.34, .30), [0, None, 2, None, 3, None, 2, None], low=50, skip=.1)
+    q.drums(range(0, 4), (.52, .30), "X.....x.", kind="great")
+    q.sing("D4:1 A4:1 D5:2  F5:1 A5:1.5 G5:.5 -:1  G5:1 D5:1 Bb4:2  A4:4", 0, .60, ("violins", "seconds"))
+    q.sing("D4:1 A3:1 D4:2  F4:2 D4:1 -:1  D4:2 G4:2  E4:4", 0, .56, ("horns",))
+    q.sing("D4:1 A4:1 D5:2  F5:1 A5:2 G5:1  F5:1 D5:1 A4:2  C5:3 G4:1  Bb4:1 D5:1 G5:2  F5:1.5 E5:.5 D5:2  E5:2 A4:2  D5:4", 4, .44, ("solo",))
+    q.sing("-:4 -:2 A5:2 -:4 -:2 E6:2 -:4 -:2 F6:2 -:4 A6:4", 4, .32, ("clay",))
+    hard = part("hard", q.length, 6)
+    hard.take(q, 0)
+    hard.add("all", "great", 7.3, "great", .62, pitch=40.0)
+    for n, kind in [(31, "basses"), (31, "brass"), (43, "brass"), (50, "horns")]:
+        hard.add("all", kind, 7.3, "held", n, 1.2, .62, attack=.05, release=1.8, arc=(1.0, .6, .3), seed=n)
+
+    # The first intelligent life. Down to the camp by 12.6; the call as it always was, on gut, with
+    # room round it for the sound of the stones; from 25.2 the view opens on the land they will
+    # know, and at 31.5 it is all there.
+    q = Piece("ages_home", .7875, "Bm7 Gmaj7 D/A Asus4 D5 D5 G/D Dadd9 Gadd9 Asus4 D G/D Dadd9 D5", tail=6)
+    q.pad(range(0, 4), (.48, .34), attack=.6, release=1.0)
+    q.pad(range(4, 8), (.22, .30), ("celli", "violas", None, None), attack=1.4, release=1.6)
+    q.pad(range(8, 10), (.44, .68), attack=.7, release=.4, arc=(.7, .9, 1.0))
+    q.pad(range(8, 10), (.36, .58), (None, "choir", "choir", "choir"), attack=.9, release=.5, arc=(.6, .9, 1.0))
+    q.pad(range(10, 14), (.56, .24))
+    q.pad(range(10, 13), (.46, .26), (None, "choir", "choir", "choir"), attack=.4, release=2.0)
+    q.bass(range(0, 4), (.50, .40), ("basses", "sub"))
+    q.bass(range(4, 8), .28, ("basses",), attack=1.0, release=1.2)
+    q.bass(range(8, 14), (.54, .32), ("basses", "sub"))
+    q.arpeggio(range(0, 3), (.44, .34), [0, 2, 3, 4, 5, 4, 3, 2])
+    q.arpeggio(range(8, 9), (.44, .52), [0, 1, 2, 3, 4, 5, 6, 7], step=.5)
+    q.arpeggio(range(9, 10), .58, [0, 1, 2, 3, 4, 5, 6, 7, 2, 3, 4, 5, 6, 7, 8, 9], step=.25)
+    q.bass(range(8, 10), (.34, .50), ("brass",), low=38, attack=1.2, release=.4, arc=(.4, .8, 1.0))
+    q.arpeggio(range(10, 13), (.50, .26), [0, 2, 3, 5, 4, 3, 2, 3], skip=.1)
+    q.drums(range(8, 10), (.24, .44), "X...x.x.", kind="great")
+    q.sing("F#5:1 B5:1 D6:2  B5:1.5 A5:.5 G5:2  F#5:1 A5:1 D5:2  E5:4", 0, .46, ("violins", "solo"))
+    q.sing("D3:1 A3:1 D4:2", 4, .60, ("gut",))
+    q.sing("E4:1 A4:1 G4:2  D4:2 A3:2", 6, .42, ("gut",))
+    q.sing("-:4  D4:1 A4:1 D5:2  E5:1 D5:1 B4:2  A4:3 -:1", 4, .38, ("solo", "reed"))
+    q.sing("D5:1 G5:1 B5:2  A5:2 E6:2  D6:3 A5:1  B5:1 A5:1 G5:2  F#5:4", 8, .66)
+    q.sing("D5:1 G5:1 B5:2  A5:2 E6:2", 8, .48, ("seconds", "horns"), up=-12)
+    q.sing("D6:3 A5:1  B5:1 A5:1 G5:2  F#5:4", 10, .60, ("seconds", "horns"), up=-12)
+    q.sing("D4:1 A4:1 D5:2", 13, .48, ("gut",))
+    home = part("home", q.length, 6)
+    home.take(q, 0)
+    home.add("all", "surge", 28.6, "surge", 2.7, .30)
+    blow(home, 31.5, [(26, "sub"), (38, "brass"), (50, "brass"), (57, "horns"), (62, "horns"), (66, "horns"), (74, "violins")], .84, 3.4)
+    return [race, rise, world, sea, air, shore, roots, hard, home]
+
+
 # --- The world -------------------------------------------------------------------------------
 
 def before_life():
@@ -573,7 +858,7 @@ def answers():
     return [good, bad]
 
 
-PIECES = {"field": the_field, "mark": the_mark, "film": the_formation, "before_life": before_life, "deep_water": deep_water, "hearth": hearth, "long_night": long_night,
+PIECES = {"field": the_field, "mark": the_mark, "film": the_formation, "ages": the_ages, "before_life": before_life, "deep_water": deep_water, "hearth": hearth, "long_night": long_night,
           "long_walk": the_long_walk, "answers": answers}
 
 

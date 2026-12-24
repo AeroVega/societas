@@ -182,7 +182,72 @@ def opening():
     save("impact", impact, .16, True)
 
 
+def ages():
+    """The age of life (scripts/life): the sea from its shore and from under it, going through its
+    surface, and stone on stone."""
+    rng = np.random.default_rng(2718)
+
+    # Two sets of waves that come in and draw back, closing on themselves after the clip.
+    span = 18
+    t = clock(span)
+    surf = []
+    for side in range(2):
+        a = .16 * band(t, 60, 300, rng)
+        for every, at, size in [(6.0, .8 + .5 * side, 1.0), (4.5, 2.9 - .4 * side, .55)]:
+            x = ((t - at) % every) / every
+            come = np.clip(x / .30, 0, 1) ** 2.2 * np.exp(-np.clip(x - .30, 0, 1) * 5.5) * np.clip((1 - x) / .12, 0, 1)
+            draw = np.clip((x - .34) / .16, 0, 1) * np.exp(-np.clip(x - .50, 0, 1) * 7.0) * np.clip((1 - x) / .12, 0, 1)
+            a += size * (1.0 * come * band(t, 120, 900, rng) + .52 * come ** 1.6 * band(t, 700, 4200, rng) + .20 * draw * band(t, 2200, 7000, rng))
+        surf.append(a)
+    save("surf", surf, .085)
+
+    # Under it everything is low and near, and now and then something rises.
+    span = 15
+    t = clock(span)
+    b = clock(.16)
+    under = []
+    for side in range(2):
+        slow = .75 + .25 * np.sin(TAU * (t / span * 2 + .3 * side))
+        a = slow * (1.0 * band(t, 25, 110, rng) + .26 * band(t, 90, 330, rng))
+        for _ in range(8):
+            start, first = rng.uniform(0, span), rng.uniform(300, 560)
+            for k in range(rng.integers(1, 5)):
+                f = first * rng.uniform(.80, 1.25)
+                at = int(RATE * (start + k * rng.uniform(.07, .24))) % t.size
+                bubble = np.sin(TAU * f * (b + .30 * b * b)) * np.exp(-b * 38) * (1 - np.exp(-b * 300))
+                a[(at + np.arange(b.size)) % t.size] += rng.uniform(.04, .18) * bubble
+        under.append(a)
+    save("under", under, .085)
+
+    # Through the surface: the slap, the air that goes down too, and the quiet that closes over it.
+    t = clock(3.4)
+    plunge = []
+    for side in range(2):
+        a = 1.5 * band(t, 180, 1900, rng) * np.exp(-t * 15) + .9 * band(t, 60, 420, rng) * np.exp(-t * 4.2)
+        a += .72 * np.sin(TAU * np.cumsum(46 + 52 * np.exp(-t * 7)) / RATE) * np.exp(-t * 3.2) * (1 - np.exp(-t * 90))
+        a += .50 * band(t, 140, 800, rng) * np.exp(-t * 2.1) * (1 - np.exp(-t * 7))
+        for _ in range(150):
+            at = int(RATE * (.05 + rng.exponential(.42)))
+            if at + b.size < t.size:
+                f = rng.uniform(300, 1500)
+                a[at:at + b.size] += rng.uniform(.03, .15) * np.exp(-at / RATE * 2.0) * np.sin(TAU * f * (b + .30 * b * b)) * np.exp(-b * rng.uniform(40, 90))
+        plunge.append(a * np.minimum(1, (3.4 - t) / .8))
+    save("plunge", plunge, .12, True)
+
+    # One stone struck on another: the click, two short rings that do not agree, a flake falling.
+    t = clock(.9)
+    dry = band(t, 1500, 7500, rng) * np.exp(-t * 260) * 1.5
+    dry += 1.5 * band(t, 450, 1700, rng) * np.exp(-t * 130)
+    for f, gain, decay in [(1830, .50, 150), (2710, .44, 185), (4120, .34, 210), (640, .5, 95)]:
+        dry += gain * np.sin(TAU * f * t + rng.random()) * np.exp(-t * decay)
+    for at, gain in [(.21, .16), (.29, .10), (.34, .06)]:
+        k = int(RATE * at)
+        dry[k:] += gain * band(t, 2600, 8000, rng)[:t.size - k] * np.exp(-t[:t.size - k] * 210)
+    save("knap", list(room(dry * (1 - np.exp(-t * 2600)))), .05, True)
+
+
 if __name__ == "__main__":
     instruments()
     beds()
     opening()
+    ages()
