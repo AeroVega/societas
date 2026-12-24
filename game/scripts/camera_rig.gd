@@ -563,6 +563,17 @@ func eye() -> Vector3:
 	return camera.global_position + world_origin
 
 
+# The same in doubles, finer than float32's 0.4 m: for what moves past the camera drop by drop.
+func eye_exact() -> PackedFloat64Array:
+	var c := camera.global_position
+	return PackedFloat64Array([float(world_origin.x) + c.x, float(world_origin.y) + c.y, float(world_origin.z) + c.z])
+
+
+# A frame set about the camera, in the drawn space, for a node that is not under `main.world_root`.
+func about_eye(basis: Basis) -> Transform3D:
+	return Transform3D(basis, camera.global_position)
+
+
 # A planet-space point on the screen, exactly: the subtraction happens before the camera's.
 func screen_point(p: Vector3) -> Vector2:
 	return camera.unproject_position(p - world_origin)

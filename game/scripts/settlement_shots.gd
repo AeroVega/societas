@@ -17,6 +17,7 @@
 # "page" the page of the settlement of that name;
 # "clock" holds the drift of the weather at that many seconds. "forecast": tool holds weather over the place (or
 # over the community "for": id, or the first with "trouble": kind) and pictures the comparison as the game frames it.
+# "film": seconds and "to": {km, heading, tilt} film a move from the view to that pose, 30 pictures a second.
 # A "trouble" without a forecast is a place like any other.
 # --cast=<weather tool, 0 to 8>,<lat>,<lon> casts weather over a place before the world runs on.
 # "at": "landing" looks at where the first street meets the water; "at": "port" at its harbour, with the heading
@@ -209,8 +210,38 @@ func _shots(views_path: String, save_name: String, only: String) -> int:
 		main.flow_time = float(v.get("clock", 30.0))
 		main.air.settle()
 		await _settle(at)
-		await _picture(String(v["name"]))
+		if v.has("film"):
+			await _film(v, at)
+		else:
+			await _picture(String(v["name"]))
 	return 0
+
+
+# A move at 30 pictures a second, whatever the computer manages: from the view's own pose to "to", its changed
+# parts, over "film" seconds. Time stays paused and the weather runs on. Encode it with tools/encode_clip.py.
+func _film(v: Dictionary, at: Vector3) -> void:
+	var out := dir.path_join(String(v["name"]))
+	DirAccess.make_dir_recursive_absolute(out)
+	var to: Dictionary = v.duplicate()
+	to.merge(v.get("to", {}), true)
+	var count := int(float(v["film"]) * 30.0)
+	for i in count:
+		await tree.process_frame
+		var u := smoothstep(0.0, 1.0, i / float(count - 1))
+		var mix := func(key: String) -> float: return lerpf(float(v.get(key, 0.0)), float(to.get(key, 0.0)), u)
+		main.rig.frame(at, exp(lerpf(log(float(v["km"])), log(float(to["km"])), u)) / _planet_km(), deg_to_rad(mix.call("heading")), deg_to_rad(mix.call("tilt")))
+		main.flow_time += 1.0 / 30.0
+		main.air.film_step = 1.0 / 30.0
+		await RenderingServer.frame_post_draw
+		main.air.film_step = 0.0
+		var img: Image = main.get_viewport().get_texture().get_image()
+		if img.get_width() != WIDTH or img.get_height() != HEIGHT:
+			img.resize(WIDTH, HEIGHT, Image.INTERPOLATE_LANCZOS)
+		img.save_jpg(out.path_join("%04d.jpg" % i), 0.93)
+		for _k in 2:
+			await tree.process_frame   # the land goes on loading between two pictures, as it would in play
+	main.air.film_step = -1.0
+	print("filmed %s, %d pictures" % [v["name"], count])
 
 
 # The first community with a trouble of this kind, or -1.

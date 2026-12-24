@@ -258,6 +258,80 @@
    "tilt": 60,
    "ui": true,
    "page": "Taidadin"
+  },
+  {
+   "name": "film_look",
+   "group": 8,
+   "km": 1.1,
+   "heading": 283,
+   "tilt": 15,
+   "film": 3.5,
+   "to": {
+    "heading": 293
+   }
+  },
+  {
+   "name": "film_town",
+   "group": 8,
+   "km": 1.3,
+   "heading": 95,
+   "tilt": 17,
+   "film": 9,
+   "to": {
+    "km": 0.55,
+    "heading": 128,
+    "tilt": 15
+   }
+  },
+  {
+   "name": "film_water",
+   "group": 1,
+   "at": "landing",
+   "km": 0.11,
+   "heading": 258,
+   "tilt": 18,
+   "film": 7,
+   "to": {
+    "km": 0.15,
+    "heading": 284
+   }
+  },
+  {
+   "name": "film_edge",
+   "lat": -35.0,
+   "lon": 41.0,
+   "km": 12,
+   "heading": 170,
+   "tilt": 14,
+   "film": 6,
+   "to": {
+    "heading": 195
+   }
+  },
+  {
+   "name": "film_region",
+   "group": 8,
+   "km": 17,
+   "heading": 20,
+   "tilt": 38,
+   "film": 6,
+   "to": {
+    "km": 26,
+    "heading": 38
+   }
+  },
+  {
+   "name": "film_climb",
+   "group": 8,
+   "km": 1.2,
+   "heading": 0,
+   "tilt": 18,
+   "film": 15,
+   "ui": true,
+   "to": {
+    "km": 700,
+    "tilt": 72
+   }
   }
  ]
 }

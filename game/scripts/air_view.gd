@@ -46,6 +46,7 @@ var mood := Vector4(0.4, 0.0, 0.0, 0.2)     # cloud cover, storm, dust, mist, as
 var mix_on := 0.0                          # how much of the pass shows, 0..1
 var hold = null                             # a Vector4 that replaces the weather (the capture tools)
 var hold_flash := Vector4.ZERO              # a stroke held in place (the capture tools): x and z from the camera (km), its shape, how bright
+var film_step := -1.0                       # 0 or more: seconds this frame moves the weather on, even while time is paused (the capture tools)
 var dust_from := Vector2(0.8, 0.6)         # the way dust storms come from, in the air frame
 var _want := mood
 var _plain := mood                          # the land's own weather, without any cast's: all that shows from high up
@@ -197,6 +198,9 @@ func update(sun: Vector3, day_night: float, altitude: float) -> void:
 	var delta := minf(now - _last_s, 0.1)
 	_last_s = now
 	var moving: bool = not Game.settings.reduce_motion and not main.state.get("paused", false)
+	if film_step >= 0.0:
+		delta = film_step
+		moving = true
 	if moving:
 		_at.x += WIND_KM_S * delta
 	if Time.get_ticks_msec() - _seen_ms > 700:

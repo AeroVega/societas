@@ -62,7 +62,7 @@ func update(rig: CameraRig, km: float, east: Vector3, up: Vector3, rain: float, 
 		var side := pow(2.0, low + i)
 		var b := _boxes[int(low + i) & 1]      # a box keeps its node as its share of the view changes
 		var share := (1.0 - between) if i == 0 else between
-		b.global_transform = Transform3D(Basis(east, up, -north).scaled_local(Vector3.ONE / km), rig.camera.global_position)
+		b.global_transform = rig.about_eye(Basis(east, up, -north).scaled_local(Vector3.ONE / km))
 		b.visible = share > 0.01
 		var mat := b.material_override as ShaderMaterial
 		mat.set_shader_parameter("shift", Vector3(fposmod(_at[0] / side + ahead.x, 1.0), fposmod(_at[1] / side + ahead.y, 1.0), fposmod(-_at[2] / side + ahead.z, 1.0)))
@@ -76,9 +76,7 @@ func update(rig: CameraRig, km: float, east: Vector3, up: Vector3, rain: float, 
 
 # In doubles: a float32 place on the planet is good to 0.4 m, and the drops would shake.
 func _carry(rig: CameraRig, km: float, east: Vector3, up: Vector3, north: Vector3) -> void:
-	var o := rig.world_origin
-	var c := rig.camera.global_position
-	var now := PackedFloat64Array([float(o.x) + c.x, float(o.y) + c.y, float(o.z) + c.z])
+	var now := rig.eye_exact()
 	if not _eye.is_empty():
 		var s := [now[0] - _eye[0], now[1] - _eye[1], now[2] - _eye[2]]
 		var k := 0
