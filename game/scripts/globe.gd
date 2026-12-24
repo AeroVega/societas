@@ -715,14 +715,18 @@ func set_air(on: float) -> void:
 		_sun.visible = show_sun and on < 0.5
 
 
+const HORIZON_SKY_TOP := 0.076   # altitudes in globe radii
+const SHELL_INSIDE := 0.0155
+
+
 func set_horizon_altitude(alt: float) -> void:
-	_horizon_alt_ok = alt < 0.076
+	_horizon_alt_ok = alt < HORIZON_SKY_TOP
 	if _horizon_sky:
 		_horizon_sky.visible = overlay == 0 and _horizon_alt_ok and _air_on < 0.999
 	# The cloud shell sits at r = 1.016 with cull_back: when the camera is
 	# strictly inside it, zero front-facing triangles can render. Hide tile
 	# children rather than _clouds so _clouds.visible stays authoritative.
-	var inside := alt < 0.0155
+	var inside := alt < SHELL_INSIDE
 	if inside != _clouds_inside:
 		_clouds_inside = inside
 		for entry in _cloud_tiles:

@@ -28,6 +28,7 @@ var _groups_version := -1
 var templates: Array = []
 var _opening := ""
 var slot_name := ""        # the save slot this planet was last saved to or loaded from
+var playtest: PlaytestTools   # the event trace, the bug bundle and developer mode's switches
 var pause_menu: PauseMenu
 var _autosave: Timer
 var _saves_seen := 0
@@ -316,6 +317,9 @@ func _ready() -> void:
 	pause_menu.name = "PauseMenu"
 	ui_layer.add_child(pause_menu)
 	pause_menu.setup(self)
+	playtest = PlaytestTools.new()
+	add_child(playtest)
+	playtest.setup(self, ui_layer)
 	if Game.soundscape:
 		Game.soundscape.enter(self)
 
@@ -589,6 +593,7 @@ func max_speed_index() -> int:
 func run_to_event() -> void:
 	if not locked():
 		return
+	playtest.note("ask", "run to the next event")
 	sim.run_to_event()
 
 
@@ -619,6 +624,8 @@ func _sync_interrupt() -> void:
 
 
 func set_paused(paused: bool) -> void:
+	if playtest:
+		playtest.asked_pause(paused)
 	sim.set_paused(paused)
 
 
@@ -1728,11 +1735,14 @@ func _sync_earth_units() -> void:
 		sim.set_earth_units(want)
 
 
-# Developer mode is a player setting (Options, or F3). It shows the raw cells
-# and the debug readouts, and the core opens the engine's full ranges.
+# Developer mode is a player setting (Options, or F7) with a switch for each thing it can do (Game.dev):
+# the globe shows raw cells, the core opens the engine's full ranges and holds what a playtest asks of time.
 func _sync_developer_mode() -> void:
-	var on: bool = Game.settings.developer_mode
-	globe.set_raw_cells(on)
+	if globe.raw_cells != Game.dev("dev_raw_cells"):
+		globe.set_raw_cells(not globe.raw_cells)
+	if playtest:
+		playtest.sync_core()
+	var on: bool = Game.dev("dev_engine_ranges")
 	if not state.get("has_planet", false) or state.get("busy", false):
 		return
 	if state.get("developer_mode", false) == on:
@@ -1745,8 +1755,7 @@ func _sync_developer_mode() -> void:
 func toggle_developer_mode() -> void:
 	Game.set_setting("developer_mode", not Game.settings.developer_mode)
 	if ui:
-		ui.flash("Developer mode on: raw cells, full ranges, debug readouts" if Game.settings.developer_mode
-			else "Developer mode off")
+		ui.flash("Developer mode on" if Game.settings.developer_mode else "Developer mode off")
 
 
 # The autosave keeps the one before it, so a bad moment never costs both.
@@ -2032,6 +2041,15 @@ func _update_sun() -> void:
 	globe.set_map_light((cam_basis.z * 0.8 + cam_basis.y * 0.6 - cam_basis.x * 0.4).normalized())
 
 
+# Where the light changes with the camera's height (globe radii) and distance (scripts/playtest/handoffs.gd reads them too).
+const NEAR_LAND := Vector2(0.02, 0.16)         # the painted land's own light gives way to the orbit's
+const LAND_CASCADES := Vector2(0.10, 0.35)     # the shadows stop following the camera's distance
+const ORBIT_SHADOWS := Vector2(0.30, 0.44)     # shadows fade out
+const CLOSE_LIGHT := 0.004                     # four cascades and bounce light below, two and none above
+const CORNER_SHADE := 0.030                    # ambient occlusion ends
+const CONTACT_KM := Vector2(0.65, 1.25)
+
+
 # Synchronizes the real DirectionalLight3D sun, zoom-adaptive SSAO/shadow cascades,
 # and global shader uniforms (u_camera_altitude, u_zoom_blend, u_planet_time).
 func _sync_lighting_and_globals(sun: Vector3, day_night: float) -> void:
@@ -2055,17 +2073,17 @@ func _sync_lighting_and_globals(sun: Vector3, day_night: float) -> void:
 			falls_view.update(sun)
 
 	# The painted look lights the land for a low camera only: a continent seen from high up takes the orbit's light.
-	var near_land := (1.0 - smoothstep(0.02, 0.16, altitude)) if (globe.overlay == 0 and day_night > 0.5) else 0.0
+	var near_land := (1.0 - smoothstep(NEAR_LAND.x, NEAR_LAND.y, altitude)) if (globe.overlay == 0 and day_night > 0.5) else 0.0
 	if globe:
 		globe.set_shadow_altitude(altitude)
 	if society_view:
 		society_view.set_shadow_altitude(altitude)
 	if sun_light:
 		var pbr_active := day_night > 0.01 and globe.overlay == 0
-		var orbit_shadow_fade := 1.0 - smoothstep(0.30, 0.44, altitude)
+		var orbit_shadow_fade := 1.0 - smoothstep(ORBIT_SHADOWS.x, ORBIT_SHADOWS.y, altitude)
 		if _land_contact:
 			var metres := float(state.get("params", {}).get("radius_km", 6371.0)) * 1000.0
-			var strength := (1.0 - smoothstep(650.0, 1250.0, rig.dist * metres)) * smoothstep(0.04, 0.24, rig.target.dot(sun))
+			var strength := (1.0 - smoothstep(CONTACT_KM.x * 1000.0, CONTACT_KM.y * 1000.0, rig.dist * metres)) * smoothstep(0.04, 0.24, rig.target.dot(sun))
 			_land_contact.visible = pbr_active and GraphicsQuality.level() == GraphicsQuality.HIGH and strength > 0.001
 			if _land_contact.visible:
 				var mat := _land_contact.mesh.material as ShaderMaterial
@@ -2083,7 +2101,7 @@ func _sync_lighting_and_globals(sun: Vector3, day_night: float) -> void:
 			# A Richer Landscape: over the land the cascades follow the camera's distance from what it
 			# looks at, so the near cascades carry the trees' and rocks' long shadows sharply (a texel
 			# of about 10 to 40 m at the close view, instead of about 90 m).
-			var land := 1.0 - smoothstep(0.10, 0.35, altitude)
+			var land := 1.0 - smoothstep(LAND_CASCADES.x, LAND_CASCADES.y, altitude)
 			if land > 0.0:
 				shadow_dist = lerpf(shadow_dist, clampf(rig.dist * 2.8, 0.00002, 0.35), land)
 			sun_light.directional_shadow_max_distance = shadow_dist
@@ -2091,11 +2109,11 @@ func _sync_lighting_and_globals(sun: Vector3, day_night: float) -> void:
 				(m as ShaderMaterial).set_shader_parameter("shadow_max_dist", shadow_dist * 1.15)
 			# Four cascades only in true close-up (<25 km altitude); two splits above halves shadow passes.
 			var want_mode := DirectionalLight3D.SHADOW_PARALLEL_4_SPLITS \
-				if (int(GraphicsQuality.value("shadow_splits")) >= 4 and altitude < 0.004) \
+				if (int(GraphicsQuality.value("shadow_splits")) >= 4 and altitude < CLOSE_LIGHT) \
 				else DirectionalLight3D.SHADOW_PARALLEL_2_SPLITS
 			if sun_light.directional_shadow_mode != want_mode:
 				sun_light.directional_shadow_mode = want_mode
-			var want_blend := altitude < 0.004
+			var want_blend := altitude < CLOSE_LIGHT
 			if sun_light.directional_shadow_blend_splits != want_blend:
 				sun_light.directional_shadow_blend_splits = want_blend
 			var two := want_mode == DirectionalLight3D.SHADOW_PARALLEL_2_SPLITS
@@ -2128,10 +2146,10 @@ func _sync_lighting_and_globals(sun: Vector3, day_night: float) -> void:
 				sun_light.shadow_opacity = lerpf(sun_light.shadow_opacity, 0.90, air.mix_on)
 	if world_env and world_env.environment:
 		var env := world_env.environment
-		var want_ssao := bool(GraphicsQuality.value("ssao")) and altitude < 0.030
+		var want_ssao := bool(GraphicsQuality.value("ssao")) and altitude < CORNER_SHADE
 		if env.ssao_enabled != want_ssao:
 			env.ssao_enabled = want_ssao
-		var want_ssil := bool(GraphicsQuality.value("ssil")) and altitude < 0.004
+		var want_ssil := bool(GraphicsQuality.value("ssil")) and altitude < CLOSE_LIGHT
 		if env.ssil_enabled != want_ssil:
 			env.ssil_enabled = want_ssil
 		# A share of the view at every zoom: a doorway's shade close to, a valley's from afar.
@@ -2397,16 +2415,24 @@ const _POINTER_BUTTONS := [MOUSE_BUTTON_LEFT, MOUSE_BUTTON_RIGHT, MOUSE_BUTTON_M
 func _focus_at(screen_pos: Vector2) -> void:
 	var dir := pick(screen_pos)
 	if dir == Vector3.ZERO:
+		playtest.clicked(screen_pos, dir, "double-click on the sky")
 		return
-	if locked() and not Game.settings.developer_mode:
+	if locked() and not globe.raw_cells:
 		var info := society_view.hover_info(screen_pos)
 		if info.has("site"):
+			playtest.clicked(screen_pos, dir, "double-click on %s" % _place_hit(info))
 			rig.fly_to(info.site, minf(0.00004, rig._target_dist))
 			return
+	playtest.clicked(screen_pos, dir, "double-click on the land")
 	if locked() and not region_view.low and region_view.terrain_at(dir):
 		come_down(false, dir)
 		return
 	rig.fly_to(dir, rig._target_dist, 0.6)
+
+
+# A place the pointer is on, for the event trace.
+func _place_hit(info: Dictionary) -> String:
+	return "%s (place %d)" % [GameShell.name_of(sim.get_group(int(info["group"]))), int(info["group"])]
 
 
 # Held keys move, turn, tilt and zoom the view, each frame: the camera
@@ -2602,6 +2628,10 @@ func do_action(id: String) -> void:
 			load_slot(Game.slot_id("Quicksave"))
 		"developer_mode":
 			toggle_developer_mode()
+		"report_problem":
+			playtest.report_problem()
+		"copy_view":
+			playtest.copy_view()
 		"rename":
 			rename_under_pointer()
 		"help":
@@ -2712,31 +2742,40 @@ func _select_at(screen_pos: Vector2) -> void:
 		return
 	var dir := pick(screen_pos)
 	if dir == Vector3.ZERO:
+		playtest.clicked(screen_pos, dir, "the sky")
 		return
-	if locked() and ui and not Game.settings.developer_mode:
+	if locked() and ui and not globe.raw_cells:
 		if ui.part2.pick_community(dir):
+			playtest.clicked(screen_pos, dir, "a community to help")
 			return
 		var ruin: Dictionary = society_view.ruin_at(screen_pos)
 		if not ruin.is_empty():
+			playtest.clicked(screen_pos, dir, "an old site (record %d)" % int(ruin["record"]))
 			show_record_chain(int(ruin["record"]))
 			return
 		var info: Dictionary = society_view.hover_info(screen_pos)
 		if info.has("site"):
+			playtest.clicked(screen_pos, dir, _place_hit(info))
 			ui.shell.select_place(int(info["group"]))
 			return
 		if info.has("pair_a"):   # before the river it crosses: a click takes what the tip named
+			playtest.clicked(screen_pos, dir, "a trade route (places %d and %d)" % [int(info["pair_a"]), int(info["pair_b"])])
 			ui.shell.select_route(int(info["pair_a"]), int(info["pair_b"]), info.get("pair_points", PackedVector3Array()), String(info.get("closed", "")))
 			return
 		var river := society_view.river_at(dir)
 		if river != Vector3.ZERO:
+			playtest.clicked(screen_pos, dir, "a river")
 			ui.part2.select_river(river)
 			return
 		if info.has("route"):
+			playtest.clicked(screen_pos, dir, "a route")
 			ui.part2.pin_route(screen_pos, info)
 			return
+		playtest.clicked(screen_pos, dir, "the land")
 		ui.shell.select_land(dir)
 		return
 	selected_cell = sim.cell_at(dir)
+	playtest.clicked(screen_pos, dir, "cell %d" % selected_cell)
 	_selected_dir = dir
 	globe.set_selected(selected_cell)
 	if ui:

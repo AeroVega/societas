@@ -32,6 +32,8 @@ var _last_s := 0.0
 var _flash := 0.0
 var _next_flash_s := 4.0
 var _flash_at := Vector2.ZERO
+var _no_rain := false
+var _no_clouds := false
 
 
 func setup(main_node: Node) -> void:
@@ -78,6 +80,31 @@ func hold_still(weather, place := Vector2.ZERO) -> void:
 		mood = weather
 
 
+# Where the clouds hang and what weather shows, to put back in another run (ViewLine):
+# x, y, how far the air frame is turned from north (degrees), and the mood.
+func pose() -> PackedFloat64Array:
+	var turn := 0.0
+	if _east != Vector3.ZERO:
+		var f := RegionView.frame_at(_up)
+		turn = rad_to_deg(atan2(_east.dot(f[1]), _east.dot(f[2])))
+	return PackedFloat64Array([_at.x, _at.y, turn, mood.x, mood.y, mood.z, mood.w])
+
+
+func take_pose(p: PackedFloat64Array) -> void:
+	_up = main.rig.eye().normalized()
+	var f := RegionView.frame_at(_up)
+	_east = (f[2] as Vector3) * cos(deg_to_rad(p[2])) + (f[1] as Vector3) * sin(deg_to_rad(p[2]))
+	_at = Vector2(p[0], p[1])
+	mood = Vector4(p[3], p[4], p[5], p[6])
+	_want = mood
+
+
+# The playtester's layer switches (LayerSwitches): rain and storm, and the clouds, are drawn within this pass.
+func leave_out(rain: bool, clouds: bool) -> void:
+	_no_rain = rain
+	_no_clouds = clouds
+
+
 func _exit_tree() -> void:
 	RenderingServer.global_shader_parameter_set("u_air_on", 0.0)
 
@@ -117,7 +144,7 @@ func update(sun: Vector3, day_night: float, altitude: float) -> void:
 	# a camera that looks down on them, or comes down among them, sees them. (A flight through the ages
 	# crosses that height at speed, where they would draw as a weave: there they gather lower down.)
 	var over := (smoothstep(2.0, 5.5, height) if main.journey.playing else smoothstep(14.0, 30.0, height)) * (1.0 - smoothstep(deg_to_rad(26.0), deg_to_rad(40.0), main.rig.tilt))
-	RenderingServer.global_shader_parameter_set("u_air_mood", Vector4(mood.x * (1.0 - over), mood.y, mood.z, mood.w))
+	RenderingServer.global_shader_parameter_set("u_air_mood", Vector4(0.0 if _no_clouds else mood.x * (1.0 - over), 0.0 if _no_rain else mood.y, mood.z, mood.w))
 	_mat.set_shader_parameter("sun_ws", sun)
 	_mat.set_shader_parameter("aurora", _aurora())
 	_mat.set_shader_parameter("dust_from", dust_from)
@@ -176,9 +203,9 @@ func _aurora() -> float:
 	return maxf(smoothstep(0.76, 0.90, lat) * pulse, rare)
 
 
-# Lightning under a storm: a flash or two within the cloud, every few seconds.
+# Lightning under a storm: a flash or two within the cloud, every few seconds. None with Reduce flashes.
 func _lightning(delta: float) -> void:
-	if mood.y > 0.45 and delta > 0.0:
+	if mood.y > 0.45 and delta > 0.0 and not Game.settings.reduce_flashes:
 		_next_flash_s -= delta
 		if _next_flash_s <= 0.0:
 			_next_flash_s = randf_range(0.09, 0.2) if randf() < 0.45 else randf_range(2.5, 9.0) / mood.y

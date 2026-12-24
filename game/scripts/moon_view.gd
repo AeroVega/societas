@@ -207,7 +207,7 @@ func _animate_impact(t: float) -> void:
 		_flash.visible = true
 		_flash.position = d
 		_flash.scale = Vector3.ONE * (0.3 + 1.1 * (1.0 - pow(1.0 - minf(st / 0.9, 1.0), 3.0)))
-		_flash_mat.set_shader_parameter("tone", Color(1.0, 0.74, 0.44, pow(clampf(1.0 - st / 2.4, 0.0, 1.0), 1.5)))
+		_flash_mat.set_shader_parameter("tone", Color(1.0, 0.74, 0.44, pow(clampf(1.0 - st / 2.4, 0.0, 1.0), 1.5) * Game.flash_share()))
 	else:
 		_flash.visible = false
 	if globe:

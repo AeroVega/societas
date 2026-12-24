@@ -16,6 +16,7 @@ var _scale_label: Label
 var _autosave: OptionButton
 var _developer: CheckBox
 var _reduce_motion: CheckBox
+var _reduce_flashes: CheckBox
 var _formation: CheckBox
 var _attention: MenuButton
 var _graphics: OptionButton
@@ -107,6 +108,12 @@ func _ready() -> void:
 	_reduce_motion.toggled.connect(func(on): Game.set_setting("reduce_motion", on))
 	_row(grid, "Reduce motion", _reduce_motion)
 
+	_reduce_flashes = CheckBox.new()
+	_reduce_flashes.text = "Dim impacts, no lightning, steady seasons"
+	_reduce_flashes.tooltip_text = "Impacts and collisions glow instead of flashing, storms have no lightning, and the land's seasonal colours hold still when time runs at a season a second or faster."
+	_reduce_flashes.toggled.connect(func(on): Game.set_setting("reduce_flashes", on))
+	_row(grid, "Reduce flashes", _reduce_flashes)
+
 	_formation = CheckBox.new()
 	_formation.text = "Watch a new planet form before shaping it"
 	_formation.toggled.connect(func(on): Game.set_setting("formation_film", on))
@@ -116,7 +123,8 @@ func _ready() -> void:
 	_row(grid, "Controls", UiTheme.button("Keys and mouse…", show_controls))
 
 	_developer = CheckBox.new()
-	_developer.text = "Raw hex cells, full engine ranges, debug readouts"
+	_developer.text = "Tools for playtests, on a panel by the map"
+	_developer.tooltip_text = "Readouts, a view to copy and layers to take away; every speed in Chronicles; and, each on its own switch, raw cells, full engine ranges and news that never stops time."
 	_developer.toggled.connect(func(on): Game.set_setting("developer_mode", on))
 	_row(grid, "Developer mode", _developer)
 
@@ -194,6 +202,7 @@ func refresh() -> void:
 	_autosave.select(maxi(0, Game.AUTOSAVE_MINUTES.find(s.autosave_minutes)))
 	_developer.set_pressed_no_signal(s.developer_mode)
 	_reduce_motion.set_pressed_no_signal(s.get("reduce_motion", false))
+	_reduce_flashes.set_pressed_no_signal(s.get("reduce_flashes", false))
 	_formation.set_pressed_no_signal(s.get("formation_film", true))
 	_graphics.select(clampi(int(s.get("graphics", GraphicsQuality.DEFAULT)), 0, GraphicsQuality.NAMES.size() - 1))
 	_earth_years.set_pressed_no_signal(bool(s.get("earth_years", false)))

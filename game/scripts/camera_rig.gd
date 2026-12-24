@@ -257,11 +257,38 @@ func frame(at: Vector3, d: float, new_heading: float, new_tilt := NAN) -> void:
 		main.region_view.sync_now()
 
 
+# Where the camera looks, in doubles: latitude and longitude in degrees, east positive
+# (as automation.gd's lat_lon_dir).
+func lat_lon() -> PackedFloat64Array:
+	return _lat_lon(_t)
+
+
+static func lat_lon_of(dir: Vector3) -> PackedFloat64Array:
+	return _lat_lon(_dnorm(_dvec(dir)))
+
+
+static func _lat_lon(d: PackedFloat64Array) -> PackedFloat64Array:
+	return PackedFloat64Array([rad_to_deg(asin(clampf(d[1], -1.0, 1.0))), rad_to_deg(atan2(-d[2], d[0]))])
+
+
+# Instantly: a view kept as latitude and longitude, in doubles (frame's float32 place is good to 0.4 m).
+func frame_lat_lon(lat: float, lon: float, d: float, new_heading: float, new_tilt: float) -> void:
+	var la := deg_to_rad(lat)
+	var lo := deg_to_rad(lon)
+	var at := PackedFloat64Array([cos(la) * cos(lo), sin(la), -cos(la) * sin(lo)])
+	frame(_vec(at), d, new_heading, new_tilt)
+	_t = _dclamp_lat(_dnorm(at))
+	_goal = _t
+	_apply()
+
+
 # Flies to look at a direction from a distance: up, across and down again,
 # or a cut with reduced motion. `seconds` < 0 picks a time from the journey.
 func fly_to(direction: Vector3, to_dist: float, seconds := -1.0) -> void:
 	var to := _clamp_lat(direction.normalized())
 	var d1 := clampf(to_dist, minf(min_dist_at(to), _target_dist), MAX_DIST)
+	if main and main.playtest:
+		main.playtest.flew(to, d1, UiMotion.reduced())
 	var d0 := dist
 	var arc := _dangle(_t, _dvec(to))
 	# High enough to see both ends at the top of the arc.

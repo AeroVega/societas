@@ -451,8 +451,8 @@ func _animate_comet(t: float) -> void:
 		_flash.visible = k < 0.55
 		_flash.position = target * 1.02
 		_flash.scale = Vector3.ONE * float(FLASH[_severity]) * (0.35 + burst)
-		_flash_mat.set_shader_parameter("alpha", pow(clampf(1.0 - k / 0.55, 0.0, 1.0), 1.4) * (1.0 + 0.4 * _severity))
-		main.globe.set_shock(target, 0.008 + float(SHOCK_RAD[_severity]) * (1.0 - pow(1.0 - k, 1.8)), clampf(1.0 - k, 0.0, 1.0) * 0.8)
+		_flash_mat.set_shader_parameter("alpha", pow(clampf(1.0 - k / 0.55, 0.0, 1.0), 1.4) * (1.0 + 0.4 * _severity) * Game.flash_share())
+		main.globe.set_shock(target, 0.008 + float(SHOCK_RAD[_severity]) * (1.0 - pow(1.0 - k, 1.8)), clampf(1.0 - k, 0.0, 1.0) * 0.8 * Game.flash_share())
 		# The curtain runs out about two and a half crater radii beyond the rim, leaning over as it goes.
 		var radius_km: float = main.state.get("params", {}).get("radius_km", 6371.0)
 		var rim := maxf(0.5 * _crater_km / radius_km, 0.006)
@@ -462,7 +462,7 @@ func _animate_comet(t: float) -> void:
 		_curtain_mat.set_shader_parameter("foot", rim * (0.25 + 2.9 * out))
 		_curtain_mat.set_shader_parameter("lip", rim * (0.55 + 4.3 * out))
 		_curtain_mat.set_shader_parameter("height", minf(rim * 3.4, 0.42) * sin(PI * minf(pow(k, 0.55), 1.0)) * clampf(main.globe.exaggeration_now / Globe.EXAGGERATION, 0.35, 1.0))
-		_curtain_mat.set_shader_parameter("heat", pow(1.0 - k, 2.0) * 1.5)
+		_curtain_mat.set_shader_parameter("heat", pow(1.0 - k, 2.0) * 1.5 * Game.flash_share())
 		_curtain_mat.set_shader_parameter("shown", smoothstep(0.0, 0.05, k) * (1.0 - smoothstep(0.55, 1.0, k)))
 		_curtain_mat.set_shader_parameter("downrange", _heading)
 	else:

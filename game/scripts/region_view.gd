@@ -14,6 +14,9 @@ const MIN_DIST := CameraRig.MIN_DIST
 const CLOSE_IN := 0.16
 const CLOSE_OUT := 0.2
 const NEAR_TOP := 0.5
+const TILES_TO := 0.62          # above this the globe's own surface shows (Part 1: TILES_TO_SHAPING) ...
+const TILES_TO_SHAPING := 0.42
+const TILES_SLACK := 0.08       # ... once the tiles have shown, a little higher
 const MAX_IN_FLIGHT := 8
 const MAX_INSTALLS_PER_FRAME := 3
 const AHEAD_IN_FLIGHT := 14       # and while a flight says where it is going (ahead)
@@ -1194,8 +1197,8 @@ func _sync_view() -> void:
 	var want: bool = streams() and _streamed_shaping == int(shaping()) and side > 0 and _initialized
 	var rig: CameraRig = main.rig
 	# In Part 1 the globe keeps the stage a little longer: its chart of craters and valleys is finer than the widest tiles.
-	var from := 0.42 if _streamed_shaping == 1 else 0.62
-	var want_terrain: bool = want and (rig == null or rig.dist < (from + 0.08 if _terrain_vis else from))
+	var from := TILES_TO_SHAPING if _streamed_shaping == 1 else TILES_TO
+	var want_terrain: bool = want and (rig == null or rig.dist < (from + TILES_SLACK if _terrain_vis else from))
 	if want != _shown:
 		_shown = want
 		main.globe.set_region(center, angle(), want, 0.0)
