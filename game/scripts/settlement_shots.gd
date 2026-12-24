@@ -35,6 +35,8 @@ const IDLE_SCENERY := ["_wanted", "_pending", "_uploads", "_rb", "_up", "_tasks"
 const SUN := [235.0, 34.0]      # the light every view uses unless it names its own
 const SEASON_SPEED := 5         # society::kSeasonSpeed
 
+const CaptureLog := preload("res://scripts/capture_log.gd")
+
 var main: Node
 var tree: SceneTree
 var dir := ""
@@ -55,10 +57,15 @@ func run(main_node: Node, opts: Dictionary) -> int:
 	var save := String(opts.get("save", ""))
 	if not await _load_save(save):
 		return 1
-	if opts.has("cast") and not await _cast(String(opts["cast"])):
-		return 1
-	if opts.has("advance") and not await _advance(float(opts["advance"]), String(opts.get("keep", ""))):
-		return 1
+	CaptureLog.mark("load_save")
+	if opts.has("cast"):
+		if not await _cast(String(opts["cast"])):
+			return 1
+		CaptureLog.mark("cast")
+	if opts.has("advance"):
+		if not await _advance(float(opts["advance"]), String(opts.get("keep", ""))):
+			return 1
+		CaptureLog.mark("advance")
 	main.set_process_input(false)
 	var win: Window = main.get_window()
 	win.mode = Window.MODE_WINDOWED
@@ -282,6 +289,7 @@ func _forecast_shot(v: Dictionary) -> void:
 
 
 func _picture(name: String) -> void:
+	CaptureLog.mark("settle " + name)
 	await tree.process_frame
 	await RenderingServer.frame_post_draw
 	var img: Image = main.get_viewport().get_texture().get_image()
@@ -289,6 +297,7 @@ func _picture(name: String) -> void:
 		img.resize(WIDTH, HEIGHT, Image.INTERPOLATE_LANCZOS)
 	img.save_png(dir.path_join(name + ".png"))
 	print("saved %s gpu_ms=%.2f" % [name, await _gpu_ms()])
+	CaptureLog.mark("picture " + name)
 
 
 # A view line's picture, without the interface but with the map's own marks unless "map" is false.
@@ -541,6 +550,7 @@ func _flight(group_id: int, film: bool) -> int:
 		_pose(at, f, 0.0)
 		await _settle(at)
 		_hide_marks(false)
+		CaptureLog.mark("settle flight " + pass_name)
 		var t := 0.0
 		var i := 0
 		var last := Time.get_ticks_usec()
@@ -565,6 +575,7 @@ func _flight(group_id: int, film: bool) -> int:
 					RenderingServer.viewport_get_measured_render_time_gpu(view)])
 				t += ms / 1000.0
 			i += 1
+		CaptureLog.mark("flight " + pass_name)
 	out.close()
 	print("flight %d done" % group_id)
 	return 0

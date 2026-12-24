@@ -40,6 +40,7 @@ if ($Cast) { $arguments += "--cast=$Cast" }
 if ($Advance -gt 0) { $arguments += "--advance=$Advance" }
 if ($Keep) { $arguments += "`"--keep=$([System.IO.Path]::GetFullPath([System.IO.Path]::Combine($root, $Keep)))`"" }
 $log = Join-Path $outDir "$Stage.log"
+$clock = [System.Diagnostics.Stopwatch]::StartNew()
 $p = Start-Process -FilePath (Get-GodotPath) -PassThru -NoNewWindow -ArgumentList $arguments -RedirectStandardOutput $log -RedirectStandardError "$log.err"
 $null = $p.Handle      # keeps the exit code readable
 # A script error leaves Godot open, so every run has a limit.
@@ -47,6 +48,7 @@ if (-not $p.WaitForExit($TimeoutMinutes * 60000)) {
     $p.Kill()
     throw "The capture ran past $TimeoutMinutes minutes: see $log"
 }
-Get-Content $log | Select-String "^(SETTLEMENTS|settlement shots|saved|flight)"
+Get-Content $log | Select-String "^(SETTLEMENTS|TIMING|settlement shots|saved|flight)"
+Write-Host "TIMING process ms=$($clock.ElapsedMilliseconds)"
 Get-Content "$log.err" | Select-String "SCRIPT ERROR|settlement shots" | Select-Object -First 10
 exit $p.ExitCode
