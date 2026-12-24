@@ -109,7 +109,11 @@ func update(sun: Vector3, day_night: float, altitude: float) -> void:
 	RenderingServer.global_shader_parameter_set("u_air_e", _east)
 	RenderingServer.global_shader_parameter_set("u_air_n", _up.cross(_east))
 	RenderingServer.global_shader_parameter_set("u_air_at", Vector3(_at.x, height, _at.y))
-	RenderingServer.global_shader_parameter_set("u_air_mood", mood)
+	# Looked across from high up, fair-weather clouds and their shadows crowd together like frost: only
+	# a camera that looks down on them, or comes down among them, sees them. (A flight through the ages
+	# crosses that height at speed, where they would draw as a weave: there they gather lower down.)
+	var over := (smoothstep(2.0, 5.5, height) if main.journey.playing else smoothstep(14.0, 30.0, height)) * (1.0 - smoothstep(deg_to_rad(26.0), deg_to_rad(40.0), main.rig.tilt))
+	RenderingServer.global_shader_parameter_set("u_air_mood", Vector4(mood.x * (1.0 - over), mood.y, mood.z, mood.w))
 	_mat.set_shader_parameter("sun_ws", sun)
 	_mat.set_shader_parameter("aurora", _aurora())
 	_mat.set_shader_parameter("dust_from", dust_from)

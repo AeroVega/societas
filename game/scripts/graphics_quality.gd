@@ -72,6 +72,9 @@ static func apply(viewport: Viewport, env: Environment = null, sun: DirectionalL
 	RenderingServer.global_shader_parameter_set("u_surface_detail", p["surface_detail"])
 	if viewport:
 		viewport.msaa_3d = p["msaa"]
+		# The renderer builds pipelines ahead, on its worker threads, for the level in the project's
+		# settings and not the viewport's: with another there, each was built again when it was drawn.
+		ProjectSettings.set_setting("rendering/anti_aliasing/quality/msaa_3d", p["msaa"])
 		var scale: float = p["scale_3d"]
 		viewport.scaling_3d_scale = scale
 		viewport.scaling_3d_mode = Viewport.SCALING_3D_MODE_FSR if scale < 1.0 else Viewport.SCALING_3D_MODE_BILINEAR

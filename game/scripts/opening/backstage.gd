@@ -12,7 +12,8 @@ const FILES := ["res://scenes/main.tscn", "res://scripts/ui/hud.gd", "res://scri
 	"res://assets/art/foliage/leaves.png", "res://assets/art/foliage/far.png"]
 const SHADERS := ["globe", "globe_solid", "globe_cells", "globe_true", "globe_true_solid", "clouds", "atmosphere", "horizon_sky", "sun", "moon", "flow_line", "debris", "impact_curtain", "impact_glow",
 	"land_contact", "air", "scenery", "foliage", "settlement_cluster", "far_mark", "trade_route", "cartographic_territory",
-	"cartographic_border", "road", "farmland", "far_road", "map_glyph", "plume", "streak", "waterfall", "fall_mist", "fall_churn", "birds", "motes", "minimap", "hardship_minimap"]
+	"cartographic_border", "road", "farmland", "far_road", "map_glyph", "plume", "streak", "waterfall", "fall_mist", "fall_churn", "birds", "motes", "minimap", "hardship_minimap",
+	"life/life_over", "life/life_sea", "life/life_cell", "life/life_drift", "life/life_rock", "life/life_ground", "life/life_plant", "life/life_body"]
 # What the film brings on after the menu, or shows in a new way: drawn once beforehand, out of sight. The graphics driver
 # builds what it needs for a thing when it is first drawn, and the first time on a machine that
 # stopped the film for up to two seconds under an impact. "ground" is a mesh laid out as the globe's.

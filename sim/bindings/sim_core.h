@@ -83,6 +83,12 @@ public:
     godot::Dictionary flow_lines(int kind, double spacing_km, double height) const;
     // Part 2 (sprint 5): begin the age of life, name the species, pay for rain.
     void commit();
+    // The age of life (sim_ages.cpp): begin it, go on from a chapter, take back what was done to one.
+    void begin_ages();
+    void advance_age(int stage, bool to_the_end = false);
+    void restore_age();
+    godot::PackedByteArray get_texture_survival() const;
+    int64_t get_texture_survival_key() const;
     void choose_refuge(int kind);
     void herd_passage(int change);
     void glaciation(bool cross);
@@ -229,6 +235,11 @@ public:
     // routes, path, wet, modes, open, traffic, main_good, main_amount, sig, wet_first,
     // wet_last}}}. A pair is the routes between the same two villages along the same way,
     // its path from the lower id; a closed route shows for `shown_closed_years`.
+    // The land as it is drawn close up, whether or not it is drawn now: metres above the sea at each
+    // direction, the water's surface on a lake, below 0 only in the sea (DrawnLand, with the valleys of
+    // the rivers last built). For what is laid out before the camera gets there: a flight, the shore it
+    // ends at.
+    godot::PackedFloat32Array drawn_heights(const godot::PackedVector3Array &directions) const;
     // Safe to call from a worker thread, as surface_points is.
     godot::Dictionary get_trade_view(double now_years, double shown_closed_years) const;
     godot::Dictionary get_economy(int group) const;
@@ -509,9 +520,12 @@ private:
                                    godot::Image::Format fmt);
     godot::Dictionary build_state_impl(bool include_bulk) const;
     godot::Dictionary shaping_state(const societas::Snapshot &s) const;
+    godot::Dictionary journey_state(const societas::Snapshot &s) const;
+    static godot::Array chapters_array(const std::vector<societas::Chapter> &chapters);
     static int32_t tile_revision_of(const societas::Snapshot &s, const std::shared_ptr<const std::vector<uint32_t>> &rivers,
                                     const societas::TerrainTileKey &key);
-    void note_river_change(const societas_bindings::RiverMaskMirror &next);
+    static std::vector<uint64_t> river_prints_of(const societas_bindings::RiverMaskMirror &next);
+    void note_river_change(std::vector<uint64_t> prints);
     void fill_preview_dicts(godot::Dictionary &d, const societas::PreviewSnapshot &pv,
                             const societas::Snapshot &s) const;
     bool update_river_passages(int64_t passage_serial, const godot::PackedByteArray &passages);

@@ -496,6 +496,11 @@ void SimCore::_bind_methods() {
     ClassDB::bind_static_method("SimCore", D_METHOD("preset_table"), &SimCore::preset_table);
     ClassDB::bind_static_method("SimCore", D_METHOD("summarize_presets", "choice"), &SimCore::summarize_presets);
     ClassDB::bind_method(D_METHOD("commit"), &SimCore::commit);
+    ClassDB::bind_method(D_METHOD("begin_ages"), &SimCore::begin_ages);
+    ClassDB::bind_method(D_METHOD("advance_age", "stage", "to_the_end"), &SimCore::advance_age, DEFVAL(false));
+    ClassDB::bind_method(D_METHOD("restore_age"), &SimCore::restore_age);
+    ClassDB::bind_method(D_METHOD("get_texture_survival"), &SimCore::get_texture_survival);
+    ClassDB::bind_method(D_METHOD("get_texture_survival_key"), &SimCore::get_texture_survival_key);
     ClassDB::bind_method(D_METHOD("herd_passage", "change"), &SimCore::herd_passage);
     ClassDB::bind_method(D_METHOD("glaciation", "cross"), &SimCore::glaciation);
     ClassDB::bind_method(D_METHOD("choose_refuge", "kind"), &SimCore::choose_refuge);
@@ -602,6 +607,7 @@ void SimCore::_bind_methods() {
                          &SimCore::placement_rounding);
     ClassDB::bind_method(D_METHOD("surface_points", "center", "radius_km", "directions", "exaggeration", "detail", "lift", "clamp_sea"),
                          &SimCore::surface_points, DEFVAL(0.0), DEFVAL(true));
+    ClassDB::bind_method(D_METHOD("drawn_heights", "directions"), &SimCore::drawn_heights);
     ClassDB::bind_method(D_METHOD("knows_place", "dir"), &SimCore::knows_place);
     ClassDB::bind_method(D_METHOD("known_detail_at", "dir"), &SimCore::known_detail_at);
     ClassDB::bind_method(D_METHOD("nearest_known_place", "dir"), &SimCore::nearest_known_place);
@@ -1034,7 +1040,7 @@ Dictionary SimCore::ledger_book() const {
     Dictionary out;
     const std::shared_ptr<const core::Snapshot> snap = current_snapshot();
     const core::Snapshot &s = *snap;
-    if (!s.has_planet || !s.grid || s.era == core::Era::Worldbuilding) return out;
+    if (!s.has_planet || !s.grid || s.era != core::Era::Intelligence) return out;
     const core::Society &so = s.society;
     const int cells = s.grid->cell_count();
     auto dir = [&](int32_t c) { return c >= 0 && c < cells ? to_godot(s.grid->center(c)) : Vector3(); };
@@ -3454,6 +3460,7 @@ Dictionary SimCore::build_state_impl(bool include_bulk) const {
     relief["max_depth_m"] = s.relief.max_depth_m;
     d["relief"] = relief;
     d["shaping"] = shaping_state(s);
+    if (s.journey.stage >= 0) d["journey"] = journey_state(s);
     d["terrain_serial"] = static_cast<int64_t>(s.terrain_serial);
     d["stroke_limited"] = s.stroke_limited;
     d["undo_count"] = static_cast<int64_t>(s.undo_count);
@@ -3601,7 +3608,7 @@ Dictionary SimCore::build_state_impl(bool include_bulk) const {
 
     // Part 2 (sprint 5): the era, the eons' history, the species and its society.
     d["era"] = static_cast<int>(s.era);
-    d["locked"] = s.era != core::Era::Worldbuilding;
+    d["locked"] = s.era == core::Era::Intelligence;
     d["max_speed_index"] = s.max_speed_index;
     d["earth_units"] = s.earth_units;
     d["speed_years_per_second"] = s.speed_years_per_second;  // sprint 11: scripts compare speeds by what they are
@@ -3613,6 +3620,11 @@ Dictionary SimCore::build_state_impl(bool include_bulk) const {
         core::fnv1a(ek, &s.oxygen_years, sizeof(s.oxygen_years));
         core::fnv1a(ek, &s.pressure_before_bar, sizeof(s.pressure_before_bar));
         core::fnv1a(ek, &s.pressure_after_bar, sizeof(s.pressure_after_bar));
+        for (const auto &c : s.chapters) {
+            core::fnv1a(ek, &c.years, sizeof(c.years));
+            core::fnv1a(ek, &c.place, sizeof(c.place));
+            core::fnv1a(ek, c.cause.data(), c.cause.size());
+        }
         const size_t eon_sz[4] = {s.milestones.size(), s.seeds.size(), s.film.beats.size(), s.film.dials.size()};
         core::fnv1a(ek, eon_sz, sizeof(eon_sz));
         core::fnv1a(ek, &s.herd_range, sizeof(s.herd_range));
@@ -3648,6 +3660,7 @@ Dictionary SimCore::build_state_impl(bool include_bulk) const {
                 seeds.push_back(e);
             }
             eon["milestones"] = milestones;
+            eon["chapters"] = chapters_array(s.chapters);
             if (s.glacial_kind >= 0 && s.grid) {
                 Dictionary crossing;
                 crossing["name"] = core::living::kind(s.glacial_kind).name;
@@ -3683,7 +3696,7 @@ Dictionary SimCore::build_state_impl(bool include_bulk) const {
                 eon["refuge"] = refuge;
             }
             eon["seeds"] = seeds;
-            // The hard world's film: what it dwells on, the closing dials and one of the player's choices.
+            // What the world asks of its first people, its dials and one of the player's choices (the naming page).
             Dictionary film;
             Array film_beats, film_dials;
             for (const auto &b : s.film.beats) {
@@ -4053,6 +4066,7 @@ Dictionary SimCore::build_state_impl(bool include_bulk) const {
         const core::Group *biggest = nullptr;
         bool has_hunger = false;
         bool any = false;
+        int32_t groups = 0;
         double poorest = 9.0, happy = 0.0, pop_sum = 0.0;
         double farm_total = 0.0, farm_plough = 0.0, farm_canals = 0.0;
     };
@@ -4062,6 +4076,7 @@ Dictionary SimCore::build_state_impl(bool include_bulk) const {
     for (const auto &g : so.groups) {
         PeopleAggregate &agg = p_agg[g.people];
         agg.any = true;
+        ++agg.groups;
         agg.poorest = std::min(agg.poorest, g.food_year);
         agg.happy += g.population * std::min(g.well_seasons, 20) / 20.0;
         agg.pop_sum += g.population;
@@ -4204,9 +4219,9 @@ Dictionary SimCore::build_state_impl(bool include_bulk) const {
         e[K.food] = String(core::life_way_food(p.way));
         e[K.salt] = p.salt;
         e[K.salt_traded] = p.salt_traded;
-        e[K.groups] = p.groups;
         const auto ag = p_agg.find(p.id);
         const bool has_ag = ag != p_agg.end() && ag->second.any;
+        e[K.groups] = has_ag ? ag->second.groups : 0;  // as they stand now: the season's own count comes later
         e[K.population] = has_ag ? ag->second.pop_sum : 0.0;
         e[K.poorest] = has_ag ? std::clamp(ag->second.poorest, 0.0, 1.5) : 1.0;
         e[K.happiness] = has_ag && ag->second.pop_sum > 0.0 ? ag->second.happy / ag->second.pop_sum : 1.0;
@@ -4626,7 +4641,7 @@ Dictionary SimCore::build_state_impl(bool include_bulk) const {
     }
     // The speeds of this part of the game.
     PackedStringArray speed_names;
-    if (s.era != core::Era::Worldbuilding)
+    if (s.era == core::Era::Intelligence)
         for (const char *n : core::society::kSpeedNames) speed_names.push_back(n);
     else
         for (const char *n : core::kSpeedNames) speed_names.push_back(n);
@@ -5513,8 +5528,8 @@ Dictionary SimCore::build_terrain_tile_arrays(int face, int level, int tx, int t
     {
         std::lock_guard<std::mutex> lock(patch_mutex_);
         if (tile_cache_seed_ != s.config.seed || tile_cache_grid_gen_ != s.grid_generation ||
-            // In Part 1 the land changes a little at a time: a tile stands until its own ground changes.
-            (tile_cache_terrain_serial_ != s.terrain_serial && s.era != core::Era::Worldbuilding) || std::fabs(tile_cache_planet_km_ - R) > 1e-6) {
+            // Until the first people the land changes a little at a time: a tile stands until its own ground changes.
+            (tile_cache_terrain_serial_ != s.terrain_serial && s.era == core::Era::Intelligence) || std::fabs(tile_cache_planet_km_ - R) > 1e-6) {
             tile_heights_cache_.clear();
             tile_cache_seed_ = s.config.seed;
             tile_cache_grid_gen_ = s.grid_generation;

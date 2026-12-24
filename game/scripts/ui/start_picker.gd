@@ -115,7 +115,7 @@ func _clear() -> void:
 
 func _fill() -> void:
 	_clear()
-	_box.add_child(ShellPage.small("Click any land on the globe. Green land can begin the story, grey land cannot. This locks when you begin."))
+	_box.add_child(ShellPage.small("Click any land on the globe. Green land can begin the story, grey land cannot. If the land changes on the way so that this place no longer can, they begin at the nearest that can."))
 	var r := reading
 	_box.add_child(ShellTheme.label("%s, %s" % [ShellPage.sentence(String(r["region"])), String(r["kind"]).to_lower()], ShellTheme.SECTION, ShellTheme.TEXT, ShellTheme.bold()))
 	_foot.add_child(ShellTheme.button("Back", back))

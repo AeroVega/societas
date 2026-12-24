@@ -192,23 +192,70 @@ std::vector<float> cradle_values(const Climate &climate, const ShoreMap &shores,
     return out;
 }
 
+namespace {
+
+// The sea cells of the open seas: those bodies of water, joined below the sea level, that hold a
+// fair share of all the sea there is (or the largest, where none does).
+std::vector<uint8_t> open_seas(const HexGrid &g, const std::vector<float> &elevation, double ocean_level_m) {
+    constexpr double kOpenShare = 0.02;
+    const int n = g.cell_count();
+    std::vector<int> body(n, -1), queue;
+    std::vector<double> area;
+    double total = 0.0;
+    for (int s = 0; s < n; ++s) {
+        if (body[s] >= 0 || elevation[s] - ocean_level_m > 0.0) continue;
+        const int id = static_cast<int>(area.size());
+        double a = 0.0;
+        body[s] = id;
+        queue.assign(1, s);
+        for (size_t q = 0; q < queue.size(); ++q) {
+            const int c = queue[q];
+            a += g.area(c);
+            for (int k = g.neighbor_begin(c); k < g.neighbor_end(c); ++k) {
+                const int m = g.neighbor(k);
+                if (body[m] >= 0 || elevation[m] - ocean_level_m > 0.0) continue;
+                body[m] = id;
+                queue.push_back(m);
+            }
+        }
+        area.push_back(a);
+        total += a;
+    }
+    std::vector<uint8_t> open(n, 0);
+    if (area.empty()) return open;
+    const double need = std::min(kOpenShare * total, *std::max_element(area.begin(), area.end()));
+    for (int c = 0; c < n; ++c) open[c] = body[c] >= 0 && area[body[c]] >= need;
+    return open;
+}
+
+}  // namespace
+
 int first_life_cell(const Climate &climate, const ShoreMap &shores, const std::vector<float> &elevation,
                     double ocean_level_m, const LifeOdds &odds, const LifeTuning &tu) {
     const double ponds = tu.pond_weight * odds.factor[kLifeWater] * odds.factor[kLifeWarmth] *
                          odds.factor[kLifeShores];
     const double vents = tu.vent_weight * odds.factor[kLifeVents];
     if (ponds >= vents && !shores.fine_cells.empty()) {
-        // The best cradle region; within it, its first low-coast cell.
+        // The best cradle region; within it, its first low-coast cell. On an open sea wherever
+        // one has such a coast: what begins in an inland sea could not spread from it.
         const std::vector<float> scores = cradle_scores(climate, shores, tu);
-        int best = -1;
-        float best_v = 0.0f;
+        const HexGrid &g = climate.mapping().fine();
+        const std::vector<uint8_t> open = open_seas(g, elevation, ocean_level_m);
+        int best = -1, inland = -1;
+        float best_v = 0.0f, inland_v = 0.0f;
         for (int f : shores.fine_cells) {
             const float v = scores[climate.mapping().parent(f)];
-            if (v > best_v) {
+            bool at_sea = open[f] != 0;
+            for (int k = g.neighbor_begin(f); k < g.neighbor_end(f) && !at_sea; ++k) at_sea = open[g.neighbor(k)] != 0;
+            if (at_sea && v > best_v) {
                 best_v = v;
                 best = f;
+            } else if (!at_sea && v > inland_v) {
+                inland_v = v;
+                inland = f;
             }
         }
+        if (best < 0) best = inland;
         if (best >= 0) return best;
     }
     // The vents: the deepest sea floor under liquid water.

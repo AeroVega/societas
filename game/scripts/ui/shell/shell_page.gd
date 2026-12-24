@@ -172,7 +172,7 @@ static func seasons(n: int) -> String:
 
 
 static func sentence(text: String) -> String:
-	return EonFilm._sentence(text)
+	return Game.sentence(text)
 
 
 # "Enrich the soil of the river valley of Bari" -> "Enrich the soil": the page already says where.

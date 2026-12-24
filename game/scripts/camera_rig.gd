@@ -15,6 +15,7 @@ const MIN_DIST := 0.000018      # about 115 m from the target on Earth
 const GLOBE_MIN_DIST := 0.05    # the nearest over the globe's own detail (about 320 km on an Earth)
 const MAX_DIST := 5.0           # the whole planet with room around it
 const MIN_NEAR := 0.000011     # Godot rejects frustum planes below its float epsilon
+const FILM_CLEAR := 0.7        # a flight keeps this share of its height over the place looked at above the land under it
 const MIN_TILT := deg_to_rad(10.0)
 const MAX_TILT := deg_to_rad(90.0)
 # The tilt the distance gives: LOW_TILT near the ground, rising to straight
@@ -81,6 +82,8 @@ var _near_grade := 0.0
 var _clear_key := ""
 var _clear_r := 0.0
 var _exaggeration_sent := -1.0
+var _driven := {}               # the pose a film gives this frame (drive); empty: the player's camera
+var _left := {}                 # what a film's last pose had beyond the player's camera, eased away
 
 # Compatibility with the orbit camera's terms: the direction faced as yaw and
 # pitch, and the distance from the planet's centre.
@@ -99,7 +102,7 @@ var target_distance: float:
 # The tilt above the horizon now (radians; 90 degrees looks straight down).
 var tilt: float:
 	get:
-		return tilt_at(dist)
+		return float(_driven["tilt"]) if not _driven.is_empty() else clampf(tilt_at(dist) + _leaving("tilt"), 0.0, PI)
 
 
 func setup(main_node: Node) -> void:
@@ -285,6 +288,49 @@ func flying() -> bool:
 	return not _fly.is_empty()
 
 
+# --- A film's camera (scripts/life) ------------------------------------------------------
+
+# One frame of a flight laid out beforehand: the point looked at (a unit vector in doubles), the
+# radius it stands at, how far off, and the heading, tilt and roll (radians). `wide` opens the
+# lens by so many degrees. Held until the next call or `release`.
+func drive(at: PackedFloat64Array, pivot_r: float, d: float, new_heading: float, new_tilt: float, roll := 0.0, wide := 0.0) -> void:
+	_fly = {}
+	_velocity = Vector2.ZERO
+	_left = {}
+	_t = at
+	_goal = _t
+	dist = d
+	_target_dist = d
+	heading = new_heading
+	_driven = {"r": pivot_r, "tilt": new_tilt, "roll": roll, "wide": wide}
+
+
+func driven() -> bool:
+	return not _driven.is_empty()
+
+
+# The camera is the player's again, from where the film left it. What it may not keep (a roll, a
+# tilt the distance does not allow) eases away over `seconds`.
+func release(seconds := 0.9) -> void:
+	if _driven.is_empty():
+		return
+	var was: Dictionary = _driven
+	_driven = {}
+	heading = wrapf(heading, -PI, PI)
+	dist = clampf(dist, MIN_DIST, MAX_DIST)
+	_target_dist = dist
+	var w := tilt_weight(dist)
+	tilt_bias = (clampf(float(was["tilt"]), MIN_TILT, MAX_TILT) - auto_tilt(dist)) / w if w > 0.02 else 0.0
+	_left = {"tilt": float(was["tilt"]) - tilt_at(dist), "roll": was["roll"], "wide": was["wide"], "t": 0.0,
+		"T": 0.01 if UiMotion.reduced() else maxf(seconds, 0.01)}
+
+
+func _leaving(what: String) -> float:
+	if _left.is_empty():
+		return 0.0
+	return float(_left[what]) * (1.0 - smoothstep(0.0, 1.0, float(_left["t"]) / float(_left["T"])))
+
+
 func _stop_flight() -> void:
 	if not _fly.is_empty():
 		_fly = {}
@@ -309,6 +355,13 @@ func _clamp_lat(d: Vector3) -> Vector3:
 # --- Each frame ---------------------------------------------------------------------------
 
 func _process(delta: float) -> void:
+	if not _driven.is_empty():
+		_apply(delta)
+		return
+	if not _left.is_empty():
+		_left["t"] = float(_left["t"]) + delta
+		if float(_left["t"]) >= float(_left["T"]):
+			_left = {}
 	if not _fly.is_empty():
 		_fly["t"] = float(_fly["t"]) + delta
 		var s := clampf(float(_fly["t"]) / float(_fly["T"]), 0.0, 1.0)
@@ -398,7 +451,13 @@ func _apply(delta := -1.0) -> void:
 	# surface sample moves in steps of about 0.4 m, and the drawn ground
 	# changes as tiles refine and the relief's exaggeration eases.
 	var settle := 1.0 if delta < 0.0 else 1.0 - exp(-SETTLE_RATE * delta)
-	if main:
+	var film := not _driven.is_empty()
+	if film:
+		_pivot_r = _driven["r"]
+		_pivot_shown = _pivot_r
+		_pivot_key = ""
+		_near_grade = 0.0
+	elif main:
 		var street := dist < 0.00012
 		var key := _surface_key(aim) + ("|street" if street else "")
 		if key != _pivot_key:
@@ -410,7 +469,7 @@ func _apply(delta := -1.0) -> void:
 	_pivot_shown = _pivot_r if _pivot_shown < 0.0 else lerpf(_pivot_shown, _pivot_r, settle)
 	var pivot := _dscale(_t, _pivot_shown)
 	_pivot = _vec(pivot)
-	var t := tilt_at(dist)
+	var t := tilt
 	var back := up * sin(t) - fwd * cos(t)
 	var pos := PackedFloat64Array([pivot[0] + back.x * dist, pivot[1] + back.y * dist, pivot[2] + back.z * dist])
 	# Never inside a hill: close to the ground, keep above the land under the camera.
@@ -421,7 +480,7 @@ func _apply(delta := -1.0) -> void:
 			_clear_key = key
 			_clear_r = surface_at(under).length()
 		_clear_shown = _clear_r if _clear_shown < 0.0 or _clear_r > _clear_shown else lerpf(_clear_shown, _clear_r, settle)
-		var lowest := _clear_shown + MIN_DIST * 0.12
+		var lowest := _clear_shown + (MIN_DIST * 0.12 if not film else maxf(MIN_DIST * 0.12, FILM_CLEAR * dist * sin(t)))
 		if _dlen(pos) < lowest:
 			pos = _dscale(_dnorm(pos), lowest)
 			back = Vector3(pos[0] - pivot[0], pos[1] - pivot[1], pos[2] - pivot[2]).normalized()
@@ -439,11 +498,20 @@ func _apply(delta := -1.0) -> void:
 	if x.length() < 1e-6:
 		x = fwd.cross(back)
 	x = x.normalized()
+	var roll: float = _driven["roll"] if film else _leaving("roll")
+	if roll != 0.0:
+		x = x.rotated(back, roll)
 	var local := Vector3(pos[0] - o.x, pos[1] - o.y, pos[2] - o.z)
 	camera.global_transform = Transform3D(Basis(x, back.cross(x).normalized(), back), local)
-	camera.fov = fov_at(dist)
+	camera.fov = fov_at(dist) + (float(_driven["wide"]) if film else _leaving("wide"))
 	# Shorten the far plane down here to preserve the inverse projection.
-	camera.near = clampf(dist * 0.05, MIN_NEAR, 0.01)
+	var near := dist * 0.05
+	if film:
+		# A flight passes over hills lower than its distance alone would say.
+		near = minf(near, 0.3 * dist * sin(maxf(t, 0.05)))
+		if _clear_shown >= 0.0:
+			near = minf(near, 0.3 * (_dlen(pos) - _clear_r))
+	camera.near = clampf(near, MIN_NEAR, 0.01)
 	camera.far = lerpf(2.5, 100.0, smoothstep(0.0002, 0.015, dist))
 
 

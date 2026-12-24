@@ -1125,9 +1125,23 @@ PlanetSurface evaluate_close_ocean(
 	return s;
 }
 
+// The nearest and second nearest of points strewn one to a cell, and a number of the nearest's own.
+vec3 floe_at(vec3 p) {
+	vec3 cell = floor(p);
+	vec3 best = vec3(9.0, 9.0, 0.0);
+	for (int x = -1; x <= 1; x++) for (int y = -1; y <= 1; y++) for (int z = -1; z <= 1; z++) {
+		vec3 c = cell + vec3(float(x), float(y), float(z));
+		vec3 h = fract(sin(vec3(dot(c, vec3(127.1, 311.7, 74.7)), dot(c, vec3(269.5, 183.3, 246.1)), dot(c, vec3(113.5, 271.9, 124.6)))) * 43758.5453);
+		float d = length(c + h - p);
+		if (d < best.x) best = vec3(d, best.x, h.x);
+		else if (d < best.y) best.y = d;
+	}
+	return best;
+}
+
 // The planet from high up, as a photograph would have it: mountains stand in their own shade, woods
 // are deep and mottled, deserts tan, and the sea is navy with a bright shelf along the coasts.
-void orbit_look(vec3 up, vec3 macro_nw, float land, float above, float ice, float km,
+void orbit_look(vec3 up, vec3 macro_nw, float land, float above, float ice, float bare, float km,
 		inout vec3 col, inout vec3 nw, inout float rough, inout float spec) {
 	float on = smoothstep(260.0, 1300.0, km) * (1.0 - u_air_on);
 	if (on <= 0.003) return;
@@ -1156,7 +1170,7 @@ void orbit_look(vec3 up, vec3 macro_nw, float land, float above, float ice, floa
 		broad *= inv_w;
 		fine *= inv_w;
 		float crest = 1.0 - abs(fine.r * 2.0 - 1.0);
-		float arid = max(open_world, smoothstep(0.90, 1.07, col.r / max(col.g, 0.01)));  // before life no ground is green
+		float arid = max(bare, smoothstep(0.90, 1.07, col.r / max(col.g, 0.01)));  // before life no ground is green
 		vec3 wood = col * mix(vec3(0.34, 0.47, 0.22), vec3(0.62, 0.70, 0.34), smoothstep(0.35, 0.65, broad * 0.5 + fine.g * 0.5));
 		vec3 sand = min(col, vec3(0.62, 0.52, 0.40)) * mix(vec3(0.40, 0.31, 0.22), vec3(0.72, 0.56, 0.40), smoothstep(0.34, 0.66, broad * 0.4 + fine.b * 0.6));
 		vec3 ground = mix(wood, sand, arid) * mix(0.62, 1.20, crest);
@@ -1183,6 +1197,20 @@ void orbit_look(vec3 up, vec3 macro_nw, float land, float above, float ice, floa
 		rough = mix(rough, 0.27, water * (1.0 - smoothstep(2000.0, 7000.0, km)));
 		vec3 swell = sample_triplanar_normals_3(water_normal_tex, up, up, tw, 40.0, chop, km < 5000.0, 130.0, chop, false, 300.0, 0.0);
 		nw = normalize(mix(nw, swell, water));
+		// The frozen sea: floes of older and younger ice, with dark leads between them.
+		float pack = on * (1.0 - open) * (1.0 - land);
+		if (pack > 0.001) {
+			vec3 stir = vec3(value_noise(up * 60.0), value_noise(up * 60.0 + 7.1), value_noise(up * 60.0 + 13.7)) - 0.5;
+			vec3 small = floe_at(up * 78.0 + stir * 0.7);
+			vec3 large = floe_at(up * 17.0 + stir * 0.30);
+			float loose = value_noise(up * 9.0 + 2.0);   // here the floes are packed tight, there they part
+			vec3 floe = mix(vec3(0.33, 0.41, 0.49), vec3(0.58, 0.63, 0.67), 0.45 * small.z + 0.35 * large.z + 0.35 * value_noise(up * 210.0));
+			float part = smoothstep(0.0, 0.10 + 0.10 * loose, small.y - small.x);
+			floe = mix(mix(vec3(0.10, 0.18, 0.25), floe, 0.75 - 0.55 * smoothstep(0.45, 0.8, loose)), floe, part);
+			floe = mix(vec3(0.055, 0.115, 0.17), floe, max(smoothstep(0.004, 0.030, large.y - large.x), smoothstep(0.62, 0.38, loose)));
+			col = mix(col, floe, pack);
+			rough = mix(rough, 0.75, pack);
+		}
 	}
 }
 

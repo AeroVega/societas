@@ -1,7 +1,8 @@
-# Naming the first tool users (sprint 5), shown when the eon film ends: who
-# they are, the circumstances the world handed them (the ones that name the
-# player's own choices first), and a name for them. The name goes to the core
-# (SimCore.name_species) and is saved with the planet.
+# Naming the first tool users (sprint 5), shown when the journey through the
+# ages ends: who they are, the circumstances the world handed them (the ones
+# that name the player's own choices first), and a name for them. The name goes
+# to the core (SimCore.name_species) and is saved with the planet. What the
+# world itself is like for them, and the ages again, are there to be asked for.
 # Towns and Cities: the same dialog renames what the world named (open_rename):
 # a place, a region, a volcano or a fault, a Great Person (SimCore.rename).
 # Sandbox and Chronicles: naming them is also where the player chooses how to
@@ -67,10 +68,10 @@ func _show() -> void:
 	UiMotion.reveal(_panel)
 
 
-func open() -> void:
+func open(kept_name := "") -> void:
 	_on_rename = Callable()
 	_mode = 0
-	_name = ""
+	_name = kept_name
 	_who()
 	_show()
 
@@ -82,7 +83,7 @@ func _who() -> void:
 	var sp: Dictionary = state.get("species", {})
 	var ms: Array = state.get("eon", {}).get("milestones", [])
 	if ms.size() >= 5:
-		_box.add_child(ShellPage.para(EonFilm._sentence(ms[4]["where"]) + "."))
+		_box.add_child(ShellPage.para(Game.sentence(ms[4]["where"]) + "."))
 	_box.add_child(_gap())
 	_box.add_child(UiTheme.heading("How your world shaped them"))
 	# The player's own choices first, then the rest, at most five lines.
@@ -97,12 +98,56 @@ func _who() -> void:
 			ShellTheme.GAIN if good else ShellTheme.LOSS))
 		words.add_child(ShellPage.small(String(c["text"])))
 		_box.add_child(words)
+	if not state.get("eon", {}).get("film", {}).get("dials", []).is_empty():
+		var more := ShellTheme.button("The world they inherit", _inheritance, "QuietButton")
+		more.size_flags_horizontal = Control.SIZE_SHRINK_BEGIN
+		_box.add_child(more)
 	_box.add_child(_gap())
 	_box.add_child(UiTheme.heading("What are they called?"))
 	var current := String(sp.get("name", ""))
 	_name_field(_name if _name != "" else (current if current != "" else suggest_name(int(state.get("seed", 1)))))
+	if not state.get("eon", {}).get("chapters", []).is_empty():
+		_foot.add_child(ShellTheme.button("See the ages again", _look_back, "QuietButton"))
 	_ok = ShellTheme.button("Name them", _confirm, "PrimaryButton")
 	_foot.add_child(_ok)
+
+
+# The world they inherit, on a page of its own: the dials of Part One as the ages left them, each
+# with the story behind it, and what is hardest in their land (state eon.film, from the survey of
+# the land they came to).
+func _inheritance() -> void:
+	_name = _edit.text.strip_edges()
+	_begin("The world they inherit")
+	var film: Dictionary = main.state.get("eon", {}).get("film", {})
+	for d in film.get("dials", []):
+		_box.add_child(ShellPage.fact(String(d["name"]), dial_value_text(String(d["name"]), float(d["value"]))))
+		_box.add_child(ShellPage.small(String(d["story"])))
+	var beats: Array = film.get("beats", [])
+	if not beats.is_empty():
+		_box.add_child(_gap())
+		_box.add_child(UiTheme.heading("What it asks of them"))
+	for b in beats:
+		_box.add_child(ShellPage.fact(String(b["title"]), Game.sentence(String(b["where"])), ShellTheme.LOSS))
+		_box.add_child(ShellPage.small(String(b["cause"])))
+	_ok = ShellTheme.button("Back", _who, "PrimaryButton")
+	_foot.add_child(_ok)
+
+
+static func dial_value_text(dial: String, value: float) -> String:
+	match dial:
+		"Time":
+			return "%.2f billion years" % (value / 1e9)
+		"The start":
+			return "%d%% hard" % int(round(value * 100.0))
+	return "%d%%" % int(round(value * 100.0))
+
+
+# The ages once more, before they are named: the journey comes back here (main.gd meet_people).
+func _look_back() -> void:
+	_name = _edit.text.strip_edges()
+	is_open = false
+	visible = false
+	main.journey.replay()
 
 
 func _gap() -> Control:

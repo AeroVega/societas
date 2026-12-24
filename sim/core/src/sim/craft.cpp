@@ -26,9 +26,26 @@ bool get_enum(ByteReader &r, E &e, int32_t last) {
     return true;
 }
 
+constexpr double kLong = 1e13;  // years no clock here reaches
+
 }  // namespace
 
 double Influence::share(double now) const { return strength * std::exp(-std::max(0.0, now - start_years) / fade_years); }
+
+void Influence::save(ByteWriter &w) const {
+    w.put(id);
+    w.put(static_cast<int32_t>(kind));
+    put_vec(w, at);
+    w.put(radius_km);
+    w.put(strength);
+    w.put(start_years);
+    w.put(fade_years);
+}
+
+bool Influence::load(ByteReader &r) {
+    return r.get(id) && get_enum(r, kind, kLastInfluenceKind) && get_vec(r, at) && get_num(r, radius_km, 1.0, 1e5) &&
+           get_num(r, strength, 0.0, 1.0) && get_num(r, start_years, -kLong, kLong) && get_num(r, fade_years, 1.0, kLong);
+}
 
 void Craft::save(ByteWriter &w) const {
     w.put(rules);
@@ -76,15 +93,7 @@ void Craft::save(ByteWriter &w) const {
         w.put(e.amount);
     }
     w.put<uint32_t>(static_cast<uint32_t>(influences.size()));
-    for (const Influence &i : influences) {
-        w.put(i.id);
-        w.put(static_cast<int32_t>(i.kind));
-        put_vec(w, i.at);
-        w.put(i.radius_km);
-        w.put(i.strength);
-        w.put(i.start_years);
-        w.put(i.fade_years);
-    }
+    for (const Influence &i : influences) i.save(w);
     w.put<uint32_t>(static_cast<uint32_t>(story.size()));
     for (const StoryEntry &e : story) {
         w.put(e.id);
@@ -109,7 +118,6 @@ bool Craft::load(ByteReader &r, size_t cells) {
     uint32_t n = 0;
     if (!r.get(rules) || rules < 0 || rules > kLatestRules || !r.get(next_id) || next_id < 1 || !relief->load(r)) return false;
     fine = std::move(relief);
-    constexpr double kLong = 1e13;
     if (!r.get(n) || n > kMaxVolcanoes) return false;
     volcanoes.resize(n);
     for (VolcanoSite &v : volcanoes)
@@ -143,9 +151,7 @@ bool Craft::load(ByteReader &r, size_t cells) {
     if (!r.get(n) || n > kMaxInfluences) return false;
     influences.resize(n);
     for (Influence &i : influences)
-        if (!r.get(i.id) || !get_enum(r, i.kind, kLastInfluenceKind) || !get_vec(r, i.at) || !get_num(r, i.radius_km, 1.0, 1e5) ||
-            !get_num(r, i.strength, 0.0, 1.0) || !get_num(r, i.start_years, -kLong, kLong) || !get_num(r, i.fade_years, 1.0, kLong))
-            return false;
+        if (!i.load(r)) return false;
     if (!r.get(n) || n > kMaxStory) return false;
     story.resize(n);
     for (StoryEntry &e : story) {

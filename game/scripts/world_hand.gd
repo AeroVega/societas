@@ -124,6 +124,18 @@ const PATHS := {"valley": 0, "ridge": 1, "river": 2, "strait": 3, "bridge": 4}
 const AREAS := {"basin": 0, "plateau": 1, "delta": 2, "weather": 3}
 const INFLUENCES := {"warmer": 0, "cooler": 1, "wetter": 2, "drier": 3, "lift": -1}
 const COLOURS := {"paler": 0, "darker": 1, "natural": 2}
+# Which of the ages' tools (sim/ages.h AgeTool) each tool of the hand is.
+const AGE_TOOLS := {
+	"raise": "ground", "smooth": "ground", "roughen": "ground", "flatten": "ground", "move": "ground",
+	"valley": "path", "ridge": "path", "river": "path", "strait": "path", "bridge": "path",
+	"plateau": "area", "weather": "area", "basin": "area", "delta": "area",
+	"warmer": "influence", "cooler": "influence", "wetter": "influence", "drier": "influence", "lift": "influence",
+	"paler": "ground_colour", "darker": "ground_colour", "natural": "ground_colour",
+	"volcano": "volcano", "plume": "plates", "age": "volcanic_age",
+	"push": "plates", "split": "plates", "weld": "plates", "range": "plates", "rift": "plates",
+	"deposit": "endow", "salt": "endow", "soil": "endow", "wild": "endow", "clear": "endow",
+	"impact": "impact", "moon": "moon",
+}
 const PLATES := {"push": 0, "split": 1, "weld": 2, "plume": 3, "range": 4, "rift": 5}
 const MOVE_MAX_KM := 2500.0     # each step of the move resamples every cell under it
 const DAB_MS := 50              # dabs at most 20 a second while the pointer moves
@@ -197,7 +209,25 @@ func reset() -> void:
 
 
 func can_use(id: String) -> bool:
-	return not main.locked() and TOOLS.has(id) and (id != "moon" or not main.state.get("fate", {}).get("has_moon", false))
+	return why_not(id) == ""
+
+
+# Why a tool cannot be used now, in words ("" when it can). In the ages of life each chapter says
+# which of them still work on a living world (sim/ages.h tool_rule).
+func why_not(id: String) -> String:
+	if main.locked() or not TOOLS.has(id):
+		return "The world is its people's now."
+	if id == "moon" and main.state.get("fate", {}).get("has_moon", false):
+		return "This planet has its moon."
+	var rule := age_rule(id)
+	return String(rule["text"]) if not rule.is_empty() and not rule["allowed"] else ""
+
+
+# What the chapter says of a tool: {allowed, limit, text}, empty outside the ages of life.
+func age_rule(id: String) -> Dictionary:
+	if not main.in_ages():
+		return {}
+	return main.state["journey"]["tools"].get(AGE_TOOLS.get(id, ""), {})
 
 
 static func page_of(id: String) -> String:

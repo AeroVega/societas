@@ -200,6 +200,42 @@ std::shared_ptr<Snapshot> build_snapshot(const Simulation &sim, uint64_t version
     s->pressure_before_bar = sim.eon().pressure_before_bar;
     s->pressure_after_bar = sim.eon().pressure_after_bar;
     s->milestones = sim.eon().milestones;
+    s->chapters = sim.eon().chapters;
+    if (const std::vector<uint8_t> &kept = sim.eon().survival; !kept.empty()) {
+        uint64_t key = kFnvOffset;
+        const int generation = sim.grid_generation();
+        fnv1a(key, &generation, sizeof(generation));
+        fnv1a(key, kept.data(), kept.size());
+        s->texture_survival_key = key | 1u;
+        if (prev && prev->texture_survival_key == s->texture_survival_key) s->texture_survival = prev->texture_survival;
+        else {
+            const GridMapping &m = climate.mapping();
+            const int cells = sim.grid().cell_count(), width = Snapshot::kTextureWidth;
+            auto out = std::make_shared<std::vector<uint8_t>>(2 * static_cast<size_t>(width) * ((cells + width - 1) / width), uint8_t(255));
+            for (int c = 0; c < cells; ++c) {
+                double share = 0.0, ice = 0.0;
+                for (int k = 0; k < 3; ++k) {
+                    const uint8_t v = kept[static_cast<size_t>(m.interp_cell(c, k))];
+                    share += m.interp_weight(c, k) * (v & 127) / 127.0;
+                    ice += m.interp_weight(c, k) * (v & 128 ? 1.0 : 0.0);
+                }
+                (*out)[2 * static_cast<size_t>(c)] = static_cast<uint8_t>(std::lround(255.0 * std::clamp(share, 0.0, 1.0)));
+                (*out)[2 * static_cast<size_t>(c) + 1] = static_cast<uint8_t>(std::lround(255.0 * std::clamp(ice, 0.0, 1.0)));
+            }
+            s->texture_survival = std::move(out);
+        }
+    }
+    if (sim.in_ages()) {
+        const AgesState &a = sim.ages();
+        s->journey.stage = a.stage;
+        s->journey.edits = a.edits;
+        s->journey.shaped = a.shaped;
+        s->journey.settling = sim.age_settling();
+        s->journey.has_checkpoint = !a.checkpoint.empty();
+        s->journey.refusal = a.refusal;
+        s->journey.note = a.note;
+        s->journey.green_share = green_share(sim);
+    }
     s->refuge = sim.refuge();
     s->herd_range = sim.herd_range();
     s->glacial_kind = sim.glacial_kind();
@@ -572,6 +608,8 @@ std::shared_ptr<Snapshot> build_snapshot(const Simulation &sim, uint64_t version
         // the frozen climate's year (sprint 12: no yearly rebuild).
         uint64_t key = hash64(sim.eon_serial() * 0x9E3779B97F4A7C15ull ^ static_cast<uint64_t>(sim.grid_generation()));
         if (sim.locked()) key = hash64(key ^ sim.terrain_serial());
+        // In the ages its growth follows what the player does to the land and the climate.
+        if (sim.in_ages()) key = hash64(key ^ sim.terrain_serial() ^ (climate.annual_serial() * 0xC2B2AE3D27D4EB4Full));
         key = rain_shapes.empty() ? (key | 1u) : 0;
         fresh_f = key == 0 || key != s->texture_f_key || s->texture_f.size() != texels * 4;
         if (fresh_f && key != 0 && prev && prev->texture_f_key == key && prev->texture_f.size() == texels * 4) {
@@ -1006,6 +1044,8 @@ void SimRunner::start() {
     if (running_.exchange(true)) return;
     water_stop_ = false;
     water_thread_ = std::thread([this] { water_loop(); });
+    outlook_stop_ = false;
+    outlook_thread_ = std::thread([this] { outlook_loop(); });
     thread_ = std::thread([this] { loop(); });
 }
 
@@ -1019,6 +1059,12 @@ void SimRunner::stop() {
     }
     water_wake_.notify_all();
     if (water_thread_.joinable()) water_thread_.join();
+    {
+        std::lock_guard<std::mutex> lock(outlook_mutex_);
+        outlook_stop_ = true;
+    }
+    outlook_wake_.notify_all();
+    if (outlook_thread_.joinable()) outlook_thread_.join();
     // A save asked for just before stopping (Save, then Quit) must still land.
     finish_saves();
 }
@@ -1464,6 +1510,56 @@ void SimRunner::water_loop() {
     }
 }
 
+void SimRunner::outlook_loop() {
+    std::unique_lock<std::mutex> lock(outlook_mutex_);
+    for (;;) {
+        outlook_wake_.wait(lock, [this] { return outlook_stop_ || !outlook_job_.world.empty(); });
+        if (outlook_stop_) return;
+        const OutlookJob job = std::move(outlook_job_);
+        outlook_job_ = {};
+        lock.unlock();
+        auto done = std::make_shared<const AgesOutlook>(look_ahead(job.world));
+        lock.lock();
+        outlook_done_ = std::move(done);
+        outlook_key_ = job.key;
+        outlook_busy_ = false;
+        force_publish_.store(true);
+        {
+            std::lock_guard<std::mutex> wake(wake_mutex_);
+        }
+        wake_.notify_all();
+    }
+}
+
+void SimRunner::follow_outlook(const std::shared_ptr<Snapshot> &snap) {
+    Snapshot::AgesView &j = snap->journey;
+    if (j.stage < 0 || j.edits == 0) return;
+    uint64_t key = kFnvOffset;
+    const uint64_t of[4] = {planet_serial_, static_cast<uint64_t>(j.stage), sim_->hardship_edit(), sim_->terrain_serial()};
+    fnv1a(key, of, sizeof(of));
+    key |= 1u;
+    {
+        std::lock_guard<std::mutex> lock(outlook_mutex_);
+        j.outlook = outlook_done_;
+        j.outlook_behind = outlook_key_ != key;
+        if (!j.outlook_behind || outlook_busy_ || j.settling || sim_->shaping()) return;
+    }
+    if (!running_.load()) {
+        // Scripted runs have no thread.
+        j.outlook = std::make_shared<const AgesOutlook>(look_ahead(sim_->save()));
+        j.outlook_behind = false;
+        std::lock_guard<std::mutex> lock(outlook_mutex_);
+        outlook_done_ = j.outlook;
+        outlook_key_ = key;
+        return;
+    }
+    std::vector<uint8_t> world = sim_->save();
+    std::lock_guard<std::mutex> lock(outlook_mutex_);
+    outlook_busy_ = true;
+    outlook_job_ = {std::move(world), key};
+    outlook_wake_.notify_all();
+}
+
 void SimRunner::follow_water(const std::shared_ptr<Snapshot> &snap, uint64_t climate_serial) {
     // The land it depends on: its cells, the sea and the planet itself.
     uint64_t key = kFnvOffset;
@@ -1563,6 +1659,7 @@ void SimRunner::publish(double tick_ms) {
                 hardship_change_ = {};
             }
             if (!sim_->locked()) follow_water(snap, sim_->climate().annual_serial());
+            follow_outlook(snap);
             snap->publish_ms += ms_since(survey_start);
             if (sim_->locked()) {
                 const uint64_t sser = sim_->society_serial();
@@ -1692,15 +1789,19 @@ void SimRunner::loop() {
             apply_view();  // before the player's commands, so a tool near the view finds its region in full
         }
         bool changed = handle_queue();
-        bool time_runs = false;
+        bool time_runs = false, settles = false;
         uint64_t tick = 0;
         {
             std::lock_guard<std::mutex> lock(sim_mutex_);
             if (has_planet_ && !clock_held_.load()) {
                 const bool was_running = !sim_->paused();
+                // A chapter's climate settles though its clock stands: shown every other step.
+                settles = sim_->age_settling() && sim_->ages().settling % kPublishInterval == 0;
+                const bool settling = sim_->age_settling();
                 const auto t0 = Clock::now();
                 sim_->step();
                 tick_ms = ms_since(t0);
+                if (settling && !sim_->age_settling()) changed = true;
                 time_runs = !sim_->paused();
                 tick = sim_->tick();
                 measure_pace(time_runs);
@@ -1711,7 +1812,7 @@ void SimRunner::loop() {
         }
         watch_fate();
         if (force_publish_.exchange(false)) changed = true;
-        if (changed || (time_runs && tick % kPublishInterval == 0)) {
+        if (changed || settles || (time_runs && tick % kPublishInterval == 0)) {
             publish(tick_ms);
         } else if (preview_dirty_.exchange(false)) {
             publish_preview();

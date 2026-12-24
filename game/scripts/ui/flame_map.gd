@@ -166,7 +166,7 @@ func _draw_journey(camera: Camera3D) -> void:
 		draw_arc(at, 12, 0, TAU, 36, tint, 2, true)
 		var place := String(_gift.sender if i == 0 else _gift.receiver).rsplit(" of ", true, 1)[-1]
 		var text := "%.1f sent" % _gift.sent if i == 0 else "%.1f arrived" % _gift.arrived
-		_label({"name": EonFilm._sentence(place) + "   ·   " + text, "lost": false,
+		_label({"name": Game.sentence(place) + "   ·   " + text, "lost": false,
 			"risk": false, "chosen": true, "future": true}, at, tint)
 
 

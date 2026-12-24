@@ -54,7 +54,7 @@ func _run() -> void:
 	# Every piece of the score is there, its stems equally long, and sounds without clipping.
 	game.settings.ambience = 0
 	game.settings.music = 100
-	for piece in ["mark", "field"] + sound.FILM + sound.BEFORE + sound.AGES + sound.ANSWERS:
+	for piece in ["mark", "field"] + sound.FILM + sound.BEFORE + sound.ROUNDS + sound._chapter_pieces() + sound.AGES + sound.ANSWERS:
 		var deck = sound._start(piece)
 		var rings: float = deck.streams.get_sync_stream(0).get_length()
 		for i in deck.streams.stream_count:

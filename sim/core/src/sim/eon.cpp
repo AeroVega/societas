@@ -9,6 +9,7 @@
 #include <utility>
 
 #include "societas/planet/planet.h"
+#include "societas/sim/ages.h"
 #include "societas/sim/fate.h"
 #include "societas/sim/hardships.h"
 #include "societas/sim/life.h"
@@ -331,14 +332,12 @@ const char *lock_for_param(uint32_t bit) {
 
 namespace {
 
-std::vector<LockItem> lock_list(const Simulation &sim, const WorldFacts &f) {
+// What is set once the age of life begins. The land is not in it: the ages leave it to the player
+// until the first people come (sim/ages.h tool_rule).
+std::vector<LockItem> lock_list(const Simulation &sim) {
     const PlanetParams &p = sim.params();
     const Orbit orbit = sim.orbit();
     std::vector<LockItem> out;
-    const double land_pct = 100.0 * (1.0 - sim.climate().ocean_area_share());
-    out.push_back({"terrain", "Continents and seas",
-                   (f.big_landmasses == 1 ? std::string("one landmass") : thousands(f.big_landmasses) + " landmasses") +
-                       ", " + fmt("%.0f", land_pct) + "% land, peaks to " + thousands(f.peak_m) + " m"});
     out.push_back({"size", "Planet size",
                    thousands(p.radius_km) + " km radius, gravity " + fmt("%.1f", sim.physics().gravity_ms2) + " m/s²"});
     out.push_back({"star", "The star",
@@ -418,9 +417,9 @@ std::vector<StorySeed> story_seeds(const Simulation &sim, const WorldFacts &f) {
 CommitPreview preview_commit(const Simulation &sim) {
     CommitPreview p;
     const WorldFacts f = gather_facts(sim);
-    p.locks = lock_list(sim, f);
+    p.locks = lock_list(sim);
     p.seeds = story_seeds(sim, f);
-    if (sim.era() != Era::Worldbuilding) {
+    if (sim.locked()) {
         p.reason = "The age of life has already begun.";
     } else if (sim.fate().lost != 0 || sim.fate_reading().stage >= FateStage::Alarm) {
         p.reason = "The planet is in a runaway. Bring it back to a calm climate first.";
@@ -429,8 +428,9 @@ CommitPreview preview_commit(const Simulation &sim) {
     } else {
         p.ready = true;
         // Where the story begins: a chosen start must meet the floor.
+        // (In the ages the people simply begin at the nearest ground that does.)
         p.start_chosen = sim.has_chosen_start();
-        if (p.start_chosen) {
+        if (p.start_chosen && sim.era() != Era::Ages) {
             p.start = sim.chosen_start();
             const StartReading r = sim.start_assessor()->read(p.start);
             if (!r.passes) {
@@ -653,6 +653,37 @@ static FilmPlan plan_film(const HardshipSurvey &survey, const StartReading &star
     return film;
 }
 
+namespace {
+
+// What has already happened when the plan is made in the ages, after the player
+// shaped a chapter: nothing, for a world not yet committed or never shaped.
+struct AgesPast {
+    const Simulation *sim = nullptr;
+    ChapterKind at = ChapterKind::World;
+    explicit AgesPast(const Simulation &s) {
+        if (s.era() != Era::Ages || !s.ages().shaped) return;
+        sim = &s;
+        at = s.eon().chapters[static_cast<size_t>(s.ages().stage)].kind;
+    }
+    bool any() const { return sim != nullptr; }
+    // When the chapter the player shaped was (the simulation's own clock may stand at the commit).
+    double years() const { return sim->eon().chapters[static_cast<size_t>(sim->ages().stage)].years; }
+    bool done(ChapterKind k) const { return sim && static_cast<int32_t>(k) <= static_cast<int32_t>(at); }
+    const Milestone &milestone(MilestoneKind k) const { return sim->eon().milestones[static_cast<size_t>(k)]; }
+    // Whether a climate cell was land when life last had its way with it.
+    bool was_land(int c) const { return sim->ages().ground[static_cast<size_t>(c)] != 0; }
+    double arrival(int c) const { return static_cast<double>(sim->eon().arrival_myr[static_cast<size_t>(c)]) * 1e6; }
+    // What was to come, before this change to the land.
+    bool ahead(ChapterKind k) const { return sim && !done(k); }
+    const Species &species() const { return sim->ages().species; }
+    // The least time still to pass before the first tool users.
+    double gap() const {
+        return at == ChapterKind::Pressure ? ages::kMinPressureGap : at == ChapterKind::TakesRoot ? ages::kMinRootsGap : ages::kMinAshoreGap;
+    }
+};
+
+}  // namespace
+
 EonPlan plan_eons(const Simulation &sim, bool suggest) {
     EonPlan plan;
     const CommitPreview pre = preview_commit(sim);
@@ -667,11 +698,24 @@ EonPlan plan_eons(const Simulation &sim, bool suggest) {
     const int n = g.cell_count();
     const double R = sim.params().radius_km;
     const uint64_t seed = sim.config().seed;
-    const double t0 = sim.time_years();
+    const AgesPast past(sim);
+    const double now = past.any() ? past.years() : sim.time_years();
+    const double t0 = past.any() ? sim.eon().commit_years : now;
     const std::shared_ptr<const HardshipSurvey> survey = survey_hardships(sim);
-    const double t_end = t0 + survey->stage.years;
+    double t_end = t0 + survey->stage.years;
+    if (past.any() && std::fabs(t_end - past.species().emerged_years) < ages::kKeepsYears) t_end = past.species().emerged_years;
     const double tools_gap = eon::kEarthToolsAfterAshoreYears * jitter(seed, 3);
-    const double t_ashore = t_end - tools_gap;
+    double t_ashore = t_end - tools_gap;
+    if (past.done(ChapterKind::LifeAshore)) {
+        t_ashore = past.milestone(MilestoneKind::LifeAshore).years;
+        t_end = std::max(t_end, now + past.gap());
+    } else if (past.any()) {
+        const double soonest = now + (past.done(ChapterKind::Oxygen) ? 2.0 : 4.0) * eon::kMinGapYears;
+        if (t_ashore < soonest) {
+            t_ashore = soonest;
+            t_end = t_ashore + tools_gap;
+        }
+    }
     const double steady = steadiness(sim);
     const FateState &fate = sim.fate();
     const double tide = moon_tide(fate.moon_mass, fate.moon_distance);
@@ -703,7 +747,9 @@ EonPlan plan_eons(const Simulation &sim, bool suggest) {
     const double oxygen_gap = eon::kEarthOxygenAfterLifeYears * shelf_factor * jitter(seed, 1);
     const double ashore_gap = eon::kEarthAshoreAfterOxygenYears * (1.2 - 0.2 * steady) * jitter(seed, 2);
     const double first = std::max(t0, plan.first_life_years);
-    const double t_oxygen = first + (t_ashore - first) * oxygen_gap / (oxygen_gap + ashore_gap);
+    double t_oxygen = first + (t_ashore - first) * oxygen_gap / (oxygen_gap + ashore_gap);
+    if (past.done(ChapterKind::Oxygen)) t_oxygen = sim.eon().oxygen_years;
+    else if (past.any()) t_oxygen = std::max(t_oxygen, now + eon::kMinGapYears);
     h.oxygen_years = t_oxygen;
     h.shelf_share = f.shelf_share;
 
@@ -719,6 +765,8 @@ EonPlan plan_eons(const Simulation &sim, bool suggest) {
             if (f.land[c]) continue;
             sea_arrival[c] = std::isfinite(km[c]) ? wave_start + km[c] / eon::kSeaLifeSpeed * 1e6
                                                   : t_oxygen + 0.5 * eon::kSeaWaveYears;  // a sea cut off from the cradle
+            // The seas are full of life already: new water fills from beside it.
+            if (past.done(ChapterKind::Oxygen)) sea_arrival[c] = past.was_land(c) ? std::max(now, sea_arrival[c]) : past.arrival(c);
         }
     }
 
@@ -727,13 +775,20 @@ EonPlan plan_eons(const Simulation &sim, bool suggest) {
     int landing = -1;
     {
         double best = -1.0;
+        const auto worth = [&](int c) {
+            return f.coastal[c] ? (0.01 + f.food[c]) * (1.0 + 0.3 * std::min(tide, 2.0)) * jitter(seed, 1000 + c) : -1.0;
+        };
         for (int c = 0; c < n; ++c) {
-            if (!f.coastal[c]) continue;
-            const double s = (0.01 + f.food[c]) * (1.0 + 0.3 * std::min(tide, 2.0)) * jitter(seed, 1000 + c);
+            const double s = worth(c);
             if (s > best) {
                 best = s;
                 landing = c;
             }
+        }
+        if (past.ahead(ChapterKind::LifeAshore)) {
+            const int was = g.cell_at(past.milestone(MilestoneKind::LifeAshore).place);
+            plan.kept.landing = best > 0.0 ? worth(was) / best : 0.0;
+            if (landing >= 0 && plan.kept.landing >= ages::kKeepsPlace * sim.ages().drift.landing) landing = was;
         }
     }
     if (landing < 0) {
@@ -742,13 +797,26 @@ EonPlan plan_eons(const Simulation &sim, bool suggest) {
     }
     std::vector<double> land_arrival;
     {
-        const auto myr = shortest(g, {{landing, 0.0}}, R, [&](int c) {
+        // Life ashore goes on from wherever it already stands.
+        std::vector<std::pair<int, double>> shores{{landing, 0.0}};
+        const bool spread = past.done(ChapterKind::LifeAshore);
+        auto green = [&](int c) { return spread && f.land[c] && past.was_land(c) && past.arrival(c) <= now + 1.0; };
+        if (spread) {
+            shores.clear();
+            for (int c = 0; c < n; ++c)
+                if (green(c)) shores.push_back({c, 0.0});
+            if (shores.empty()) shores.push_back({landing, 0.0});  // what it had is under the sea: it lands again
+            else landing = shores.front().first;
+            for (const auto &c : shores)
+                if (past.arrival(c.first) < past.arrival(landing)) landing = c.first;
+        }
+        const auto myr = shortest(g, shores, R, [&](int c) {
             double speed = eon::kSeaCrossSpeed;
             if (f.land[c]) speed = f.ice[c] ? eon::kIceSpeed : eon::kLandSpeedBase + eon::kLandSpeedFood * f.food[c];
             return 1.0 / speed;
         });
         land_arrival.resize(n);
-        for (int c = 0; c < n; ++c) land_arrival[c] = t_ashore + myr[c] * 1e6;
+        for (int c = 0; c < n; ++c) land_arrival[c] = green(c) ? past.arrival(c) : (spread ? now : t_ashore) + myr[c] * 1e6;
     }
 
     // The first tool users: where life has long been established, the best mix
@@ -787,17 +855,19 @@ EonPlan plan_eons(const Simulation &sim, bool suggest) {
     }
     int origin = -1;
     double origin_score = 0.0;
+    const auto home_worth = [&](int c, int pass) {
+        if (!f.land[c] || f.ice[c]) return 0.0;
+        if (pass == 0 && (cl.land_share()[c] < 0.6f || f.temp_c[c] < 10.0f || f.temp_c[c] > 30.0f ||
+                          f.food[c] < 0.2f || land_arrival[c] > t_end - 1.5e8))
+            return 0.0;
+        if (pass == 1 && (f.food[c] < 0.05f || land_arrival[c] > t_end)) return 0.0;
+        const double coast = std::clamp(1.0 - (f.sea_km[c] - 150.0) / 650.0, 0.0, 1.0);
+        return std::pow(f.food[c], 0.7) * (0.55 + 0.45 * mosaic[c]) * (0.6 + 0.4 * coast) *
+               (0.5 + 0.5 * mildness(f.temp_c[c])) * (0.75 + 0.25 * dry_near[c]) * jitter(seed, 50000 + c);
+    };
     for (int pass = 0; pass < 2 && origin < 0; ++pass) {
         for (int c = 0; c < n; ++c) {
-            if (!f.land[c] || f.ice[c]) continue;
-            if (pass == 0 && (cl.land_share()[c] < 0.6f || f.temp_c[c] < 10.0f || f.temp_c[c] > 30.0f ||
-                              f.food[c] < 0.2f || land_arrival[c] > t_end - 1.5e8))
-                continue;
-            if (pass == 1 && (f.food[c] < 0.05f || land_arrival[c] > t_end)) continue;
-            const double coast = std::clamp(1.0 - (f.sea_km[c] - 150.0) / 650.0, 0.0, 1.0);
-            const double s = std::pow(f.food[c], 0.7) * (0.55 + 0.45 * mosaic[c]) * (0.6 + 0.4 * coast) *
-                             (0.5 + 0.5 * mildness(f.temp_c[c])) * (0.75 + 0.25 * dry_near[c]) *
-                             jitter(seed, 50000 + c);
+            const double s = home_worth(c, pass);
             if (s > origin_score) {
                 origin_score = s;
                 origin = c;
@@ -821,12 +891,33 @@ EonPlan plan_eons(const Simulation &sim, bool suggest) {
     int start_fine = -1;
     if (chosen) {
         start_fine = fine.cell_at(sim.chosen_start());
+        if (!assessor->passes(start_fine) && sim.era() == Era::Ages) {
+            // The land has changed since the choice: the nearest ground that will do, and say so.
+            const int near = assessor->nearest_valid(start_fine);
+            if (near >= 0) {
+                plan.note = "The place you chose for the first people can no longer feed and water a band. They would begin " +
+                            thousands(std::round(angle_between(fine.center(start_fine), fine.center(near)) * R / 10.0) * 10.0) +
+                            " km to the " + bearing_text(fine.center(start_fine), fine.center(near)) + ", at " +
+                            place_text(fine.center(near)) + ".";
+                start_fine = near;
+            }
+        }
         if (!assessor->passes(start_fine)) {
             plan.reason = "The place you chose cannot begin the story.";
             return plan;
         }
     } else {
         start_fine = land_cell_near(sim, origin);
+        if (past.any() && !suggest) {
+            // Their place may be the nearest that would do to the land that drew them.
+            const int was = past.species().origin_cell, home = g.cell_at(fine.center(was));
+            double worth = home_worth(home, 1);
+            if (worth > 0.0)
+                for (int c = 0; c < n; ++c)
+                    if (angle_between(g.center(c), fine.center(was)) * R <= eon::kHomelandRadiusKm) worth = std::max(worth, home_worth(c, 1));
+            plan.kept.home = origin_score > 0.0 ? worth / origin_score : 0.0;
+            if (plan.kept.home >= ages::kKeepsPlace * sim.ages().drift.home && assessor->passes(was)) start_fine = was;
+        }
         if (!assessor->passes(start_fine)) start_fine = assessor->nearest_valid(start_fine);
         if (start_fine < 0) {
             plan.reason = "No land on this world can feed and water a first band. Raise fertile land near fresh water and try again.";
@@ -1091,8 +1182,8 @@ EonPlan plan_eons(const Simulation &sim, bool suggest) {
         m.title = "The world you built";
         m.where = "the whole planet";
         m.cause = life.present()
-                      ? "Your continents, seas, orbit, tilt and moon are set, and life has already begun in the sea."
-                      : "Your continents, seas, orbit, tilt and moon are set. Nothing lives here yet.";
+                      ? "Its size, star, orbit, tilt and moon are set, and life has already begun in the sea."
+                      : "Its size, star, orbit, tilt and moon are set. Nothing lives here yet.";
         h.milestones.push_back(m);
     }
     {
@@ -1164,6 +1255,21 @@ EonPlan plan_eons(const Simulation &sim, bool suggest) {
         h.milestones.push_back(m);
     }
     h.film = plan_film(*survey, start_reading, sp, sim.params().tidally_locked);
+    if (past.any()) {
+        // What has happened stays as it was told.
+        const EonHistory &was = sim.eon();
+        for (Milestone &m : h.milestones) {
+            const ChapterKind k = m.kind == MilestoneKind::ToolUsers ? ChapterKind::ToolUsers : static_cast<ChapterKind>(m.kind);
+            if (past.done(k)) m = past.milestone(m.kind);
+        }
+        h.commit_years = was.commit_years;
+        h.seeds = was.seeds;
+        if (past.done(ChapterKind::Oxygen)) {
+            h.shelf_share = was.shelf_share;
+            h.pressure_before_bar = was.pressure_before_bar;
+            h.pressure_after_bar = was.pressure_after_bar;
+        }
+    }
     plan.end_years = t_end;
     plan.valid = true;
     return plan;
@@ -1257,6 +1363,38 @@ bool FilmPlan::load(ByteReader &r) {
            r.get_string(choice_text, 1 << 14);
 }
 
+void Chapter::save(ByteWriter &w) const {
+    w.put(static_cast<int32_t>(kind));
+    w.put(years);
+    put_vec(w, place);
+    put_vec(w, from);
+    put_vec(w, to);
+    w.put<uint8_t>(planet_scale ? 1 : 0);
+    w.put(habitat);
+    w.put(detail);
+    w.put(amount);
+    w.put(share);
+    w.put(ice_share);
+    w.put_string(title);
+    w.put_string(where);
+    w.put_string(cause);
+}
+
+bool Chapter::load(ByteReader &r) {
+    int32_t k = 0;
+    uint8_t ps = 0;
+    if (!r.get(k) || !r.get(years) || !get_vec(r, place) || !get_vec(r, from) || !get_vec(r, to) || !r.get(ps) || !r.get(habitat) ||
+        !r.get(detail) || !r.get(amount) || !r.get(share) || !r.get(ice_share) || !r.get_string(title, 4096) ||
+        !r.get_string(where, 4096) || !r.get_string(cause, 1 << 14))
+        return false;
+    if (k < 0 || k > kLastChapterKind || habitat < 0 || habitat >= kBiomeCount || detail < 0 || detail > 3 || !std::isfinite(years) ||
+        !std::isfinite(amount) || !(amount >= 0.0 && amount < 100.0) || !std::isfinite(share) || !std::isfinite(ice_share))
+        return false;
+    kind = static_cast<ChapterKind>(k);
+    planet_scale = ps != 0;
+    return true;
+}
+
 void EonHistory::save(ByteWriter &w) const {
     w.put(commit_years);
     w.put<uint32_t>(static_cast<uint32_t>(milestones.size()));
@@ -1269,9 +1407,12 @@ void EonHistory::save(ByteWriter &w) const {
     w.put(shelf_share);
     w.put(pressure_before_bar);
     w.put(pressure_after_bar);
+    w.put<uint32_t>(static_cast<uint32_t>(chapters.size()));
+    for (const Chapter &c : chapters) c.save(w);
+    w.put_array(survival);
 }
 
-bool EonHistory::load(ByteReader &r, size_t coarse_cells) {
+bool EonHistory::load(ByteReader &r, size_t coarse_cells, uint32_t version) {
     uint32_t n = 0;
     if (!r.get(commit_years) || !std::isfinite(commit_years) || !r.get(n) || n > 64) return false;
     milestones.resize(n);
@@ -1284,7 +1425,17 @@ bool EonHistory::load(ByteReader &r, size_t coarse_cells) {
         if (!s.load(r)) return false;
     if (!r.get_array(arrival_myr, coarse_cells)) return false;
     if (!arrival_myr.empty() && arrival_myr.size() != coarse_cells) return false;
-    return r.get(oxygen_years) && r.get(shelf_share) && r.get(pressure_before_bar) && r.get(pressure_after_bar);
+    if (!r.get(oxygen_years) || !r.get(shelf_share) || !r.get(pressure_before_bar) || !r.get(pressure_after_bar)) return false;
+    chapters.clear();
+    survival.clear();
+    if (version < 54) return true;
+    if (!r.get(n) || n > 16) return false;
+    chapters.resize(n);
+    for (size_t i = 0; i < chapters.size(); ++i) {
+        if (!chapters[i].load(r)) return false;
+        if (i > 0 && (chapters[i].kind <= chapters[i - 1].kind || chapters[i].years < chapters[i - 1].years)) return false;
+    }
+    return r.get_array(survival, coarse_cells) && (survival.empty() || survival.size() == coarse_cells);
 }
 
 void Circumstance::save(ByteWriter &w) const {

@@ -165,6 +165,7 @@ var _pending := {}              # Vector3i -> true while a worker places it
 var _done := {}                 # results from the workers (under _lock)
 var _lock := Mutex.new()
 var _geo_key := ""
+var _ages_key := ""             # in the ages of life: the land and climate the plants were placed for
 var _planet_km := 6371.0
 var _biomes := PackedByteArray()  # texture B (half floats: the biome in the first)
 var _bands_key := ""
@@ -421,7 +422,9 @@ func _process(_delta: float) -> void:
 
 func _step() -> void:
 	var rv = main.region_view
-	if not enabled or not rv.low or main.state.is_empty() or not main.state.get("locked", false) or not main.society_view.visible:
+	# In the ages of life the land has its stones from the start, and its plants as they come (globe_common stand_grown).
+	var ages: bool = main.in_ages() or (main.journey != null and main.journey.before_people())
+	if not enabled or not rv.low or main.state.is_empty() or not (ages or (main.locked() and main.society_view.visible)):
 		if visible:
 			visible = false
 		return
@@ -440,6 +443,11 @@ func _step() -> void:
 	# The planet's strangeness re-places the land only when a trait or its quarter-step changes.
 	var ow := Otherworld.profile(main.state)
 	geo += "|" + Otherworld.key(ow)
+	if main.in_ages():
+		# The player may shape the land and its climate here: what grows where follows, once it has settled.
+		if int(main.state["journey"]["settling"]) == 0:
+			_ages_key = "%d|%d" % [int(main.state.get("terrain_serial", 0)), int(main.state["journey"]["stage"]) * 1000 + int(main.state["journey"]["edits"])]
+		geo += "|" + _ages_key
 	if geo != _geo_key:
 		_otherworld = ow
 		clear()

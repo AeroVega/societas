@@ -77,6 +77,8 @@ struct Influence {
     double start_years = 0.0;
     double fade_years = 1.0e6;   // e-folding time
     double share(double now) const;
+    void save(ByteWriter &w) const;
+    bool load(ByteReader &r);
 };
 
 // A moment of the planet's natural history that the player can look back on.

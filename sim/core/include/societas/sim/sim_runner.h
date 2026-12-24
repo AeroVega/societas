@@ -10,6 +10,7 @@
 #include <thread>
 #include <vector>
 
+#include "societas/sim/ages.h"
 #include "societas/sim/simulation.h"
 #include "societas/sim/planet_water.h"
 #include "societas/sim/region.h"
@@ -142,6 +143,22 @@ struct Snapshot {
     double commit_years = -1.0, oxygen_years = 0.0;
     double pressure_before_bar = 0.0, pressure_after_bar = 0.0;
     std::vector<Milestone> milestones;
+    // The age of life (sim/ages.h): its chapters, kept in Part 2 too, and while
+    // it lasts where the journey stands and what the player's changes would do.
+    std::vector<Chapter> chapters;
+    // The hardship's reach over the display cells, laid out as texture F: the share of
+    // life each keeps (R) and its ice (G), 8 bits each. Null for a world that met none.
+    std::shared_ptr<const std::vector<uint8_t>> texture_survival;
+    uint64_t texture_survival_key = 0;
+    struct AgesView {
+        int stage = -1;  // the completed chapter the world stands at (-1: not in the ages)
+        int edits = 0;
+        bool shaped = false, settling = false, has_checkpoint = false;
+        std::string refusal, note;
+        double green_share = 0.0;
+        std::shared_ptr<const AgesOutlook> outlook;  // null while nothing has changed
+        bool outlook_behind = false;                 // one for the world as it is now is on its way
+    } journey;
     living::Refuge refuge;
     int herd_range = -1;
     int glacial_kind = -1, glacial_from = -1, glacial_to = -1, glacial_shelf = -1;
@@ -523,6 +540,20 @@ private:
     std::atomic<bool> water_busy_{false};
     std::chrono::steady_clock::time_point water_asked_{};  // (sim thread)
     GroundWatch ground_watch_;                          // (sim thread)
+    // What the player's changes to a chapter would do (look_ahead), on a thread of its own.
+    struct OutlookJob {
+        std::vector<uint8_t> world;
+        uint64_t key = 0;
+    };
+    void outlook_loop();
+    void follow_outlook(const std::shared_ptr<Snapshot> &snap);  // under sim_mutex_
+    std::thread outlook_thread_;
+    std::mutex outlook_mutex_;
+    std::condition_variable outlook_wake_;
+    OutlookJob outlook_job_;                            // under outlook_mutex_, as the next four
+    bool outlook_stop_ = false, outlook_busy_ = false;
+    std::shared_ptr<const AgesOutlook> outlook_done_;
+    uint64_t outlook_key_ = 0;
     std::thread thread_;
     std::condition_variable wake_;
     std::mutex wake_mutex_;

@@ -152,11 +152,11 @@ func _enter_part2(tree: SceneTree) -> void:
 	Game.set_setting("attention", 0)
 	_choose_start_by_place()
 	main.begin_age_of_life()
-	while not main.film.playing:
+	while not main.in_ages():
 		await tree.process_frame
-	main.film.skip()
-	main.film._finish()
-	await tree.process_frame
+	main.journey.straight_to_people()
+	while not main.name_dialog.is_open and String(main.state["species"]["name"]) == "":
+		await tree.process_frame
 	if main.name_dialog.is_open:
 		main.name_dialog._edit.text = "Benchfolk"
 		main.name_dialog._pick_mode(NameDialog.SANDBOX)  # every speed, as before the modes

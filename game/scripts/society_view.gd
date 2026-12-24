@@ -61,6 +61,8 @@ var _river_gpu_box := [{}]
 var _river_gpu_serial := 0
 var _river_colour_key := ""
 var _courses: Array = []
+var _courses_task := -1          # the same worked out on a worker, while a flight goes on
+var _courses_box: Array = []
 var _river_state_texture: ImageTexture
 var _river_clock := 0.0
 var _river_base_sphere_key := ""
@@ -366,7 +368,7 @@ func setup(main_node: Node) -> void:
 	add_child(town_activity)
 	town_activity.setup(main, self)
 	scenery = SceneryView.new()
-	add_child(scenery)
+	main.world_root.add_child(scenery)   # the land has its stones and trees before it has people, when this view is hidden
 	scenery.setup(main)
 	add_child(glyphs)
 	glyphs.setup(main, self)
@@ -377,6 +379,7 @@ func clear() -> void:
 	_finish_territory(true)
 	_finish_river_build(true)
 	_finish_river_gpu(true)
+	_finish_courses(true)
 	_settlements.multimesh.instance_count = 0
 	main.region_view.set_river_mask(RiverMask.new())
 	_courses.clear()
@@ -537,9 +540,10 @@ func sync(state: Dictionary) -> void:
 		_overlay.visible = false
 		_sync_planet_rivers()
 		return
-	if main.film and main.film.playing:
+	if main.journey and main.journey.before_people():
 		visible = false
 		_overlay.visible = false
+		_sync_rivers()   # worked out on the way, for when the first people come into view
 		return
 	visible = true
 	apply_view_settings()
@@ -589,6 +593,11 @@ func sync(state: Dictionary) -> void:
 
 
 func _sync_sites_and_farms(state: Dictionary, land_serial: int, river_moves: int) -> void:
+	# A home stands clear of the water as it is drawn, so its site waits for the rivers of this land.
+	if _river_base_sphere_key != "%d|%d|%d" % [river_moves, land_serial, state.get("grid_generation", 0)]:
+		_rivers_pending = true
+		_sites_pending = true
+		return
 	var paused_now: bool = state.get("paused", false)
 	var key := "%d|%d" % [land_serial, river_moves]
 	var now_ms := Time.get_ticks_msec()
@@ -603,14 +612,18 @@ func _sync_sites_and_farms(state: Dictionary, land_serial: int, river_moves: int
 
 
 func sync_farms() -> void:
-	if main.region_view != null:
+	if main.region_view != null and not village_sites.is_empty():   # fields lie round homes that have their site
 		main.region_view.set_farm_layout(main.sim.sync_farm_layout())
 
 
 func _process(delta: float) -> void:
+	_finish_courses(false)
 	if not visible:
 		if not main.state.get("locked", false) and main.state.get("has_planet", false):
 			_frame_planet_rivers(delta)
+		elif main.journey.playing:
+			_finish_river_build(false)
+			_update_river_window()
 		return
 	var t0 := Time.get_ticks_usec()
 	_update_river_window()
@@ -932,11 +945,20 @@ func _sync_planet_rivers() -> void:
 	, false, "planet river geometry")
 
 
+# Whether the rivers drawn, and the valleys they cut, are still those of the land as it was.
+func planet_rivers_behind() -> bool:
+	var water: Dictionary = main.state.get("shaping", {})
+	return not water.get("water_ready", false) or _river_build_task >= 0 or not _river_geometry_key.begins_with(
+		"shaping|%d|%d|%d|" % [main.state.get("planet_serial", 0), main.state.get("grid_generation", 0), water.get("river_geometry_key", 0)])
+
+
 func _frame_planet_rivers(delta: float) -> void:
 	if _river_build_task >= 0:
 		_finish_river_build(false)
 		if _river_build_task < 0:
 			_sync_planet_rivers()  # the land may have changed again meanwhile
+	elif planet_rivers_behind():
+		_sync_planet_rivers()  # asked too soon after the last: a still world sends no other word of it
 	_update_river_window()
 	if main.region_view.low and river_mask.has_global:
 		_sync_river_colour()  # the camera may have come down since the rivers were surveyed
@@ -959,7 +981,7 @@ func _sync_rivers() -> void:
 	var paused_now: bool = main.state.get("paused", false)
 	var now_ms := Time.get_ticks_msec()
 	if sphere_key != _river_geometry_key:
-		var sync_required := paused_now or _river_geometry_key == "" or base_sphere_key != _river_base_sphere_key
+		var sync_required: bool = not main.journey.playing and (paused_now or _river_geometry_key == "" or base_sphere_key != _river_base_sphere_key)
 		if not paused_now and _rivers_ms > 0 and base_sphere_key == _river_base_sphere_key and now_ms - _rivers_ms < 2000:
 			pass
 		elif sync_required:
@@ -1031,10 +1053,10 @@ func _sync_rivers() -> void:
 		_finish_river_gpu(false)
 		return
 	if place_key != _river_place_key and sphere_key == _river_geometry_key:
-		_river_place_key = place_key
-		var lift := RIVER_LIFT_M * exag / (_planet_km() * 1000.0)
-		_courses = main.sim.project_river_courses(
-			river_geometry_serial, river_passage_key, known[0], known[1], exag, lift)
+		_finish_courses(not main.journey.playing)
+		if place_key != _river_place_key:
+			_ask_courses(place_key, known, exag)
+			_finish_courses(not main.journey.playing)
 	_update_river_window()
 	_river_reaches["populated"] = so.river_populated
 	var colour_key := str(so.river_colour_key)
@@ -1043,6 +1065,35 @@ func _sync_rivers() -> void:
 	_river_colour_key = colour_key
 	_river_state_texture = main.sim.sync_river_state_texture(_river_state_texture)
 	main.region_view.set_river_state(_river_state_texture)
+
+
+# Every river's course laid on the land as it is drawn now, about a third of a second of work. The view
+# waits for it, but a flight does not: nothing sails before the people are there.
+func _ask_courses(place_key: String, known: Array, exag: float) -> void:
+	if _courses_task >= 0:
+		return
+	var sim: SimCore = main.sim
+	var geometry := river_geometry_serial
+	var passage := river_passage_key
+	var lift := RIVER_LIFT_M * exag / (_planet_km() * 1000.0)
+	var box := [{}]
+	_courses_box = box
+	_courses_task = WorkerThreadPool.add_task(func():
+		box[0] = {"place_key": place_key, "geometry": geometry,
+			"courses": sim.project_river_courses(geometry, passage, known[0], known[1], exag, lift)}
+	, true, "river courses")
+
+
+func _finish_courses(wait: bool) -> void:
+	if _courses_task < 0 or (not wait and not WorkerThreadPool.is_task_completed(_courses_task)):
+		return
+	WorkerThreadPool.wait_for_task_completion(_courses_task)
+	_courses_task = -1
+	var done: Dictionary = _courses_box[0]
+	_courses_box = []
+	if int(done["geometry"]) == river_geometry_serial:
+		_river_place_key = done["place_key"]
+		_courses = done["courses"]
 
 
 # The channel's width in km for a normal year's flow in km3: hydraulic geometry, about 4.6 times
@@ -1126,7 +1177,7 @@ func _sync_trouble_badges(state: Dictionary) -> void:
 		var icon: String = ["sun", "river", "cold", "people"][clampi(int(problem["kind"]), 0, 3)]
 		var crisis: bool = trouble["stage"] == 2
 		var colour := HUNGER_MARK if crisis else UiTheme.WARN
-		var title := "%s · %s · %s" % [EonFilm._sentence(String(g["place"])),
+		var title := "%s · %s · %s" % [Game.sentence(String(g["place"])),
 			"Hunger" if crisis else "Warning", String(problem["kind_name"]).capitalize()]
 		var lines: Array = [String(problem["cause"]),
 			"Food for %s" % Part2Hud.months(float(g["food_year"]))]
@@ -1242,7 +1293,7 @@ func _update_trouble_clusters() -> void:
 			var ic := String(m.get("icon", "sun"))
 			icon_counts[ic] = int(icon_counts.get(ic, 0)) + 1
 			if sample_places.size() < 3:
-				sample_places.append(EonFilm._sentence(String(m.get("place", ""))))
+				sample_places.append(Game.sentence(String(m.get("place", ""))))
 		if worst_cause == "" and not members.is_empty():
 			worst_cause = String(members[0].get("cause", ""))
 		var top_icon := "sun"
@@ -1814,6 +1865,7 @@ func _placement_key(state: Dictionary) -> String:
 func _exit_tree() -> void:
 	_finish_territory(true)
 	_finish_river_build(true)
+	_finish_courses(true)
 	_finish_river_gpu(true)
 
 
@@ -2144,7 +2196,7 @@ func rename_target(screen: Vector2) -> Dictionary:
 	var sight := _ground_sight_at(screen)
 	if not sight.is_empty():
 		return {"kind": 2 if sight.get("eruption", false) else 3, "id": int(sight["feature"]), "where": sight["direction"],
-			"name": String(sight["name"]), "what": EonFilm._sentence(String(sight["name"]))}
+			"name": String(sight["name"]), "what": Game.sentence(String(sight["name"]))}
 	var dir: Vector3 = main.pick(screen)
 	if dir == Vector3.ZERO:
 		return {}
@@ -2912,7 +2964,7 @@ func _pointed_at(screen: Vector2) -> Dictionary:
 		if place_name != "":
 			# The title says "Paikain, a city of the Tavi" (names hold "the Tavi"); the line its people and roles.
 			lines.append(pop_text + (" · " + roles if roles != "" else ""))
-			lines.append(EonFilm._sentence(String(g.get("place", ""))) + Controls.text(" · {rename}: rename"))
+			lines.append(Game.sentence(String(g.get("place", ""))) + Controls.text(" · {rename}: rename"))
 		else:
 			lines.append("%s of %s · %s" % [kind, people_name, pop_text])
 		if float(g.get("hunger", 0.0)) > 0.1:
@@ -2927,7 +2979,7 @@ func _pointed_at(screen: Vector2) -> Dictionary:
 		lines.append_array(TradeView.village_lines(g, so, main.sim.get_economy(int(g["id"]))))  # sprint 11: what they make and trade
 		return {"site": village_site(g), "group": int(g["id"]), "people": int(g["people"]), "icon": ["forage", "farm", "herd"][clampi(way, 0, 2)],
 			"title": ("%s, %s %s of %s" % [place_name, "an" if kind.to_lower().begins_with("a") else "a", kind.to_lower(), people_name]) if place_name != ""
-				else EonFilm._sentence(String(g.get("place", ""))), "lines": lines}
+				else Game.sentence(String(g.get("place", ""))), "lines": lines}
 	if Game.settings.show_routes:
 		# Sprint 11: a trade route under the pointer.
 		var trade_tip: Dictionary = trade.hover_info(screen, cam, so)
@@ -2956,7 +3008,7 @@ func _pointed_at(screen: Vector2) -> Dictionary:
 		if since >= 0.0:
 			lines.append(("Last erupted %d years ago" if sight.get("eruption", false) else "Last broke %d years ago") % int(since))
 		lines.append(Controls.text("{rename}: rename"))
-		return {"icon": "volcano", "colour": Color(1.0, 0.62, 0.35), "title": EonFilm._sentence(String(sight.get("name", ""))), "lines": lines}
+		return {"icon": "volcano", "colour": Color(1.0, 0.62, 0.35), "title": Game.sentence(String(sight.get("name", ""))), "lines": lines}
 	# Ground the player reshaped (sprint 10).
 	var land_tip := land_info(main.pick(screen))
 	if not land_tip.is_empty():
@@ -2973,7 +3025,7 @@ func _route_info(c: Dictionary, names: Dictionary) -> Dictionary:
 	var war: bool = c.get("war", false)
 	var title: String = "War" if war else ["They have met", "Trade", "Raids"][state_i]
 	var days := maxi(1, int(round(float(c["cost"]))))
-	var lines: Array = ["%s and %s · %d %s apart" % [EonFilm._sentence(a), b, days, "day" if days == 1 else "days"]]
+	var lines: Array = ["%s and %s · %d %s apart" % [Game.sentence(a), b, days, "day" if days == 1 else "days"]]
 	var goods: Array = []
 	if c.get("salt_ab", false):
 		goods.append("salt to " + b)
@@ -3184,9 +3236,9 @@ func _sync_war(state: Dictionary) -> void:
 		elif sb > 1.3 * sa:
 			front = "%s are the stronger on the shared land" % nb
 		var lines: Array = [
-			"%s and %s, since year %d" % [EonFilm._sentence(na), nb, Game.part2_year(float(c["war_since"]))],
+			"%s and %s, since year %d" % [Game.sentence(na), nb, Game.part2_year(float(c["war_since"]))],
 			"Fought over %d districts that feed %s (%d at first)" % [int(c["war_cells"]), Part2Hud.num(c["war_stake"]), int(c["war_cells_start"])],
-			EonFilm._sentence(front),
+			Game.sentence(front),
 			"Dead: %s of %s, %s of %s" % [Part2Hud.num(c["war_deaths_a"]), na, Part2Hud.num(c["war_deaths_b"]), nb],
 		]
 		if int(c["war_left_a"]) + int(c["war_left_b"]) > 0:

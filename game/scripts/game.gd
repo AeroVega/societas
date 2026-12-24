@@ -466,6 +466,10 @@ func list_slots() -> Array:
 
 
 # The age of a planet, as the slot list and the clock show it.
+static func sentence(text: String) -> String:
+	return text.substr(0, 1).to_upper() + text.substr(1) if text != "" else text
+
+
 static func format_age(years: float) -> String:
 	if years >= 1e9:
 		return "%.3f billion years" % (years / 1e9)

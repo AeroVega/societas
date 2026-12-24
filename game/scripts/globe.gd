@@ -101,8 +101,13 @@ var _ad_upload_ms := 0
 var _ad_overlay := -1
 var _c_key := -1              # texture C's key (slopes + annual precip: constant across Part 2 weekly seasons)
 var ad_uploads := 0           # how many times A to D went to the GPU (tests and the benchmark)
-var eon_myr := 0.0            # the planet's age shown (million years): the clock, or the film's
-var film_eon := -1.0          # the eon film's age while it plays; negative follows the clock
+var eon_myr := 0.0            # the planet's age shown (million years): the clock, or the journey's (scripts/life)
+var _hard_age := 0.0
+var _known_shown := true
+var _open_world := false     # nothing is uncharted: worldbuilding's land (region_view.gd)
+var _veil := 1.0             # how far the veil over the unknown has come down
+var _region_look := Vector2.ZERO
+var film_eon := -1.0          # the age the journey through the ages shows; negative follows the clock
 var exaggeration_now := EXAGGERATION  # lower in the close-up view of the homeland
 var _extra: Array[ShaderMaterial] = []  # other surfaces drawn from the same data (the region patch)
 var _img_c: Image             # the latest annual rainfall data, for the ripple
@@ -308,7 +313,7 @@ func add_surface_material(m: ShaderMaterial) -> void:
 	for key in ["overlay", "night_level", "sun_dir", "day_night", "tau_air", "map_light", "flow_time", "season_cos",
 			"current_shimmer", "ocean_level", "radius_m", "exaggeration", "eon_myr", "arrival_per_myr", "region_dir",
 			"region_angle", "region_cut", "region_dim", "region_ring", "lava_sites", "lava_count", "lava_reach",
-			"open_world", "data_marks", "marks_on", "relief_chart", "relief_chart_on",
+			"open_world", "life_grow", "hard_age_shown", "data_marks", "marks_on", "relief_chart", "relief_chart_on",
 			"society_on", "culture_tex_on", "known_on", "lake_on", "tile_cover_on", "air_tex_on"]:
 		var v = _smooth_material.get_shader_parameter(key)
 		if v != null:
@@ -541,7 +546,7 @@ func update_data(sim: RefCounted, state: Dictionary) -> void:
 				m.set_shader_parameter("data_known", _tex_known)
 		else:
 			sim.sync_gpu_texture_known(_tex_known)
-		_set_surface("known_on", 1.0)
+		_set_surface("known_on", 1.0 if _known_shown else 0.0)
 	# Lakes & inland seas (Part 2): RGBAH (surface_m, salinity, log10(area_km2), presence).
 	var lk_key: int = sim.get_texture_lake_key()
 	if lk_key == 0:
@@ -978,7 +983,7 @@ func data_textures() -> Dictionary:
 
 
 # The planet's age shown (million years): life shows where it had arrived by
-# then. The film moves it; otherwise it follows the clock.
+# then. The journey through the ages moves it; otherwise it follows the clock.
 func set_eon_shown(myr: float) -> void:
 	eon_myr = myr
 	_set_surface("eon_myr", myr)
@@ -988,6 +993,37 @@ func set_film_eon(myr: float) -> void:
 	film_eon = myr
 	if myr >= 0.0:
 		set_eon_shown(myr)
+
+
+# The age of life (scripts/life): plants stand only where and as far as they have grown by the age
+# shown, over so many million years (0: all grown, as in Part 2).
+func set_life_growth(myr: float) -> void:
+	_set_surface("life_grow", myr)
+
+
+# How much of the hard age lies over the world (its texture is `hard_age`).
+func set_hard_age(amount: float) -> void:
+	if amount != _hard_age:
+		_hard_age = amount
+		_set_surface("hard_age_shown", amount)
+
+
+# Whether the land the people do not know is veiled. The ages before them have no such veil.
+func set_known_shown(on: bool) -> void:
+	if on and not _known_shown and _known_key != 0:
+		# The world the ages showed closes in to what its first people know of it.
+		_veil = 0.0
+		create_tween().tween_method(func(v: float):
+			_veil = v
+			set_region_view(_region_look.x, _region_look.y), 0.0, 1.0, 0.5 if UiMotion.reduced() else 3.5)
+	_known_shown = on
+	_set_surface("known_on", 1.0 if on and _known_key != 0 else 0.0)
+	set_open_world(_open_world)
+
+
+func set_open_world(on: bool) -> void:
+	_open_world = on
+	_set_surface("open_world", 1.0 if on or not _known_shown else 0.0)
 
 
 # The land the species knows: its centre and reach (radians). `cut` gives
@@ -1008,8 +1044,9 @@ func set_region(direction: Vector3, angle: float, cut: bool, ring: float) -> voi
 # (0 from orbit, 1 low over the land), and how strongly the ring marks the known
 # land (the other way about), from the camera's distance each frame.
 func set_region_view(dim: float, ring: float) -> void:
-	_set_surface("region_dim", dim)
-	_set_surface("region_ring", ring)
+	_region_look = Vector2(dim, ring)
+	_set_surface("region_dim", dim * _veil)
+	_set_surface("region_ring", ring * _veil)
 
 
 func set_tile_cover(img: Image, active: bool) -> void:
@@ -1203,8 +1240,7 @@ func set_selected(cell: int) -> void:
 
 
 # Marks where first life appeared (a unit direction), with a ring of about
-# radius_km; radius_km 0 hides it. The hard world's film rings the places its
-# hardships were found in a warm colour.
+# radius_km; radius_km 0 hides it.
 func set_life_marker(direction: Vector3, radius_km: float, planet_radius_km: float, color := Palette.LIFE_RING) -> void:
 	_set_surface("life_dir", direction.normalized())
 	_set_surface("life_ring", color)

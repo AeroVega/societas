@@ -76,4 +76,4 @@ py -3.12 tools/score.py
 
 The title's piece and the world's are three stems that play together: `ground` (basses, low strings, horns, choir), `hands` (plucks, drums) and `voice` (violins, a solo fiddle, the reed, bells). `soundscape.gd` sets how much of each is heard: hunger thins the hands, and coming close to a village brings them forward. Between pieces one of the original plucked lines plays alone.
 
-The film's parts are written to the times in `formation_film.gd`. If those change, change `the_formation` in `tools/score.py` with them. The film between worldbuilding and the age of life (`eon_film.gd`) is unchanged.
+The film's parts are written to the times in `formation_film.gd`. If those change, change `the_formation` in `tools/score.py` with them. The music of the journey that follows worldbuilding is described in [the age of life](age-of-life.md#sound).

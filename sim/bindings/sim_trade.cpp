@@ -962,7 +962,7 @@ Dictionary SimCore::build_river_geometry(int64_t serial, double planet_km, const
             std::lock_guard<std::mutex> lock(spatial_mu_);
             river_sphere_ = sphere;
             river_mask_ = std::make_shared<RiverMaskMirror>();
-            note_river_change(*river_mask_);
+            note_river_change(river_prints_of(*river_mask_));
         }
         out["gpu"] = prepare_river_gpu_window_from(*sphere, cam_target, planet_km, window_km);
         out["reach_count"] = 0;
@@ -1544,10 +1544,11 @@ Dictionary SimCore::build_river_geometry(int64_t serial, double planet_km, const
                 next_mask->waters.push_back(water);
             }
     }
+    std::vector<uint64_t> prints = river_prints_of(*next_mask);
     {
         std::lock_guard<std::mutex> lock(spatial_mu_);
         river_sphere_ = sphere;
-        note_river_change(*next_mask);
+        note_river_change(std::move(prints));
         river_mask_ = std::move(next_mask);
     }
 

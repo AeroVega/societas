@@ -9,12 +9,16 @@ extends Node
 const GUT := preload("res://assets/audio/gut.wav")
 const REED := preload("res://assets/audio/reed.wav")
 const CLAY := preload("res://assets/audio/clay.wav")
-const BEDS := [preload("res://assets/audio/wind.wav"), preload("res://assets/audio/rain.wav"), preload("res://assets/audio/embers.wav")]
+const BEDS := [preload("res://assets/audio/wind.wav"), preload("res://assets/audio/rain.wav"), preload("res://assets/audio/embers.wav"),
+	preload("res://assets/audio/surf.wav"), preload("res://assets/audio/under.wav")]
 # The opening: a pad under the field of rocks, a swell before each great body and its blow.
 # formation_film.gd says when.
 const NEBULA := preload("res://assets/audio/nebula.wav")
 const SWELL := preload("res://assets/audio/swell.wav")
 const IMPACT := preload("res://assets/audio/impact.wav")
+# The ages of life: through the sea's surface, and the first stone struck.
+const PLUNGE := preload("res://assets/audio/plunge.wav")
+const KNAP := preload("res://assets/audio/knap.wav")
 const SCORE := "res://assets/audio/score/"
 const STEMS := ["ground", "hands", "voice"]
 const FILM := ["film_gather", "film_first", "film_fall", "film_giant", "film_reveal", "film_home"]
@@ -23,6 +27,12 @@ const ANSWERS := ["answer_good", "answer_bad"]
 const BEFORE := ["before_life", "deep_water"]
 const AGES := ["hearth", "long_walk", "deep_water", "long_night"]
 const HARD := "long_night"      # when people go hungry
+# The ages between them (scripts/life). Each chapter has a piece that begins with its low flight
+# and has its great chord so many seconds on, where the chapter's name comes: written to
+# life_passages.gd's times (tools/score.py the_ages). The flights round the planet take turns.
+const CHAPTERS := {0: ["life_world", 0.0], 1: ["life_sea", 8.6], 2: ["life_air", 26.0], 3: ["life_shore", 10.0],
+	4: ["life_roots", 25.0], 5: ["life_hard", 14.6], 6: ["life_home", 31.5]}
+const ROUNDS := ["life_race", "life_rise"]
 const RESTS := [17.0, 24.0, 20.0, 31.0]  # seconds of quiet after a piece
 const SWELL_S := 10.0 # from the swell's start to the blow it leads to
 const ROOT := 62.0 # D4
@@ -40,7 +50,7 @@ var _world: Node
 var _bed: Array[AudioStreamPlayer] = []
 var _notes: Array[AudioStreamPlayer] = []
 var _pitch_gain := {}
-var _target := [0.0, 0.0, 0.0]
+var _target := [0.0, 0.0, 0.0, 0.0, 0.0]
 var _phrase := []
 var _time := 0.0
 var _next_phrase := 0.0
@@ -66,6 +76,7 @@ var _pad_gain := 0.0
 var _cues: Array[AudioStreamPlayer] = []   # the opening's single sounds; meta "gain", and "world_sound" for the blows
 var _cut := 1.0                   # what is left of them after a skip
 var _skipped := false
+var _grown := 0.0                 # how far the ages have come, 0 to 1: the flights gain their voice by it
 
 
 # One piece sounding: its player, how loud it is and where that is going.
@@ -78,6 +89,7 @@ class Deck:
 	var rate := 1.0           # change of level a second
 	var began := 0.0
 	var follows := false      # its end has been seen to
+	var hushed := false       # its voice goes first, so that the next one's is heard alone
 	var weights := [1.0, 1.0, 1.0]
 
 
@@ -137,8 +149,12 @@ func enter(world: Node) -> void:
 # --- The pieces -------------------------------------------------------------------------
 
 func _files(piece: String) -> Array:
-	return [SCORE + piece + ".ogg"] if piece == "mark" or piece in FILM or piece in ANSWERS \
+	return [SCORE + piece + ".ogg"] if piece == "mark" or piece in FILM or piece in ANSWERS or piece in _chapter_pieces() \
 			else STEMS.map(func(stem): return SCORE + piece + "_" + stem + ".ogg")
+
+
+func _chapter_pieces() -> Array:
+	return CHAPTERS.values().map(func(c): return c[0])
 
 
 # Read beside the game, so that starting a piece never stops a frame.
@@ -149,24 +165,24 @@ func _fetch(piece: String) -> void:
 			ResourceLoader.load_threaded_request(file)
 
 
-func _start(piece: String) -> Deck:
+func _start(piece: String, from := 0.0) -> Deck:
 	_fetch(piece)
 	if _sheets[piece] == null:
 		_sheets[piece] = _files(piece).map(func(file): return ResourceLoader.load_threaded_get(file))
 	var deck := Deck.new()
 	deck.piece = piece
-	deck.began = _time
+	deck.began = _time - from
 	deck.streams = AudioStreamSynchronized.new()
 	deck.streams.stream_count = _sheets[piece].size()
 	for i in _sheets[piece].size():
 		deck.streams.set_sync_stream(i, _sheets[piece][i])
 	if _sheets[piece].size() > 1:
-		deck.weights = _balance()
+		deck.weights = _balance(piece)
 	_weigh(deck)
 	deck.player = _player()
 	deck.player.stream = deck.streams
 	deck.player.volume_linear = _room_for(deck) * float(Game.settings.music) / 100.0
-	deck.player.play()
+	deck.player.play(from)
 	_decks.append(deck)
 	return deck
 
@@ -184,7 +200,9 @@ func _sounding(piece: String) -> bool:
 
 
 # How much of each stem the moment asks for.
-func _balance() -> Array:
+func _balance(piece: String) -> Array:
+	if piece in ROUNDS:
+		return [1.0, lerpf(0.55, 1.0, _grown), lerpf(0.0, 1.0, _grown)]
 	if is_instance_valid(Game.stage):
 		return [0.9, 0.85, 0.30] if _choosing else [1.0, 1.0, 1.0]
 	if _hungry:
@@ -203,7 +221,6 @@ func _room_for(deck: Deck) -> float:
 
 func _mix_pieces(delta: float, music: float) -> void:
 	_answered = move_toward(_answered, 0.40 if _time < _answering else 1.0, delta * (1.6 if _time < _answering else 0.35))
-	var asked := _balance()
 	var stage := is_instance_valid(Game.stage)
 	for deck: Deck in _decks.duplicate():
 		# A piece ends with the place it belongs to.
@@ -220,14 +237,18 @@ func _mix_pieces(delta: float, music: float) -> void:
 			continue
 		deck.player.volume_linear = _room_for(deck) * music
 		if deck.streams.stream_count > 1:
+			var asked := _balance(deck.piece)
 			for i in 3:
-				deck.weights[i] = lerpf(deck.weights[i], asked[i], 1.0 - exp(-delta * 0.8))
+				var mute: bool = deck.hushed and i == 2
+				deck.weights[i] = lerpf(deck.weights[i], 0.0 if mute else asked[i], 1.0 - exp(-delta * (6.0 if mute else 0.8)))
 			_weigh(deck)
 		if not deck.follows and _time - deck.began >= float(_lengths.get(deck.piece, 1e9)):
 			deck.follows = true
 			if deck.piece == "field":
 				_start("field")   # its last bar leads to its first, and rings on over it
-			elif deck.piece in BEFORE or deck.piece in AGES:
+			elif deck.piece in ROUNDS:
+				_start(deck.piece)    # still on the way round: again
+			elif deck.piece in BEFORE or deck.piece in AGES or deck.piece in _chapter_pieces():
 				var rest: float = RESTS[_turn % RESTS.size()]
 				_next_piece = _time + rest
 				_next_phrase = _time + rest * 0.38
@@ -251,6 +272,61 @@ func _choose() -> String:
 		piece = from[_turn % from.size()]
 	_played = piece
 	return piece
+
+
+# What is on the screen in the ages of life (scripts/life). "begin": the world is handed over;
+# "round": up, and round the planet; "way": a chapter's low flight begins; "rest": time stands
+# still there, however it was come to; "leave": the view is the player's again.
+func life(cue: String, chapter: Dictionary) -> void:
+	var music := float(Game.settings.music) > 0.0
+	var its: Array = CHAPTERS.get(int(chapter.get("kind", -1)), [])
+	match cue:
+		"begin":
+			for piece in ROUNDS + _chapter_pieces():
+				_fetch(piece)
+			_quiet(3.0)
+		"round":
+			var i := maxi(int(chapter.get("kind", 0)), 0)
+			_grown = clampf(i / 4.0, 0.0, 1.0)
+			_quiet(1.6)
+			_play_cue(SWELL, 0.16, 1.5, false, SWELL_S - 4.6)
+			if music:
+				_start(ROUNDS[(i + 1) % 2])
+		"way":
+			for deck in _decks:
+				deck.hushed = true
+			_quiet(1.3)
+			if music and not its.is_empty():
+				_start(its[0])
+		"rest":
+			# Come to sooner than its music would have it: that goes on from the great chord.
+			if its.is_empty():
+				return
+			var late := func(d): return d.piece == its[0] and d.target > 0.0 and _time - d.began > float(its[1]) - 4.0
+			if not _decks.any(late):
+				_quiet(0.8)
+				if music:
+					_start(its[0], maxf(float(its[1]) - 0.05, 0.0))
+		"leave":
+			for deck in _decks:
+				if deck.piece in ROUNDS:
+					_quiet(1.2)
+			if _next_piece == INF:
+				_next_piece = _time + 20.0
+		"plunge":
+			_play_cue(PLUNGE, 0.62, 1.0, true)
+		"surface":
+			_play_cue(PLUNGE, 0.34, 1.35, true)
+		"knap":
+			_play_cue(KNAP, 0.40, randf_range(0.94, 1.06), true)
+
+
+# What sounds makes way for what comes; nothing else begins by itself.
+func _quiet(seconds: float) -> void:
+	_phrase.clear()
+	_fade(seconds)
+	_next_phrase = INF
+	_next_piece = INF
 
 
 # A moment of the opening, from the title's first frame to the first look at the planet.
@@ -344,7 +420,8 @@ func _process(delta: float) -> void:
 	var music := float(Game.settings.music) / 100.0
 	var ambience := float(Game.settings.ambience) / 100.0
 	var menu: bool = is_instance_valid(_world) and _world.pause_menu.visible
-	_duck = move_toward(_duck, 0.42 if menu else 1.0, delta * 2.4)
+	var held: bool = is_instance_valid(_world) and _world.journey.playing and _world.journey.paused
+	_duck = move_toward(_duck, 0.42 if menu or held else 1.0, delta * 2.4)
 	_mix_opening(delta, music, ambience)
 	_mix_pieces(delta, music)
 	for i in _bed.size():
@@ -426,7 +503,7 @@ func _signal(notes: Array, tone: AudioStream = CLAY, chord := "") -> void:
 
 
 func _listen() -> void:
-	_target = [0.055, 0.0, 0.0]
+	_target = [0.055, 0.0, 0.0, 0.0, 0.0]
 	_hungry = false
 	_near = 0.0
 	if is_instance_valid(Game.stage):
@@ -438,6 +515,9 @@ func _listen() -> void:
 		return
 	var state: Dictionary = _world.state
 	if state.get("busy", true) or not state.get("has_planet", false):
+		return
+	if _world.journey.playing:
+		_target = _world.journey.sounds()
 		return
 	if _planet != state.planet_serial:
 		_planet = state.planet_serial

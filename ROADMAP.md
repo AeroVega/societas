@@ -8,7 +8,7 @@ Remaining work from the [playtest review](docs/reviews/playtest-2026-12-13.md):
 
 - **News and history.** Trends over time beside the ledger's tables, and the Historian as an in-world voice.
 - **Reasons to act.** A calm or stormy sailing season, a land bridge or ford, a harbour silted or deepened, a fertile flood, disease that arises on its own from causes other than herds, and costs that depend on a people's beliefs (Miracles with memory); deeper challenge variety and instruments that sharpen the player's sight.
-- **A genesis worth playing.** Richer eon choices around first landfall and extinction, and a transition film that shows the player the planet they made.
+- **A genesis worth playing.** Complex life and mass extinctions as chapters of the age of life, once the simulation can show their causes.
 - **More capabilities to see.** Writing and records, mills, aqueducts and harbour works; smoke over kilns and forges; boats that change shape with what a people knows.
 
 ## 2. Give players a reason to return
@@ -19,10 +19,10 @@ Remaining work from the [playtest review](docs/reviews/playtest-2026-12-13.md):
 
 ### Prove the opening
 
-- Playtest the handoff from worldbuilding through the eon film and first tool users with people who have not read the design notes.
+- Playtest the handoff from worldbuilding through the age of life to the first tool users with people who have not read the design notes.
 - Make clear what the player is shaping, what becomes fixed at the commit, why life and the first tool users appear where they do, and what the player can do next.
-- Tune the pace and presentation of first life and the eon film from play. Keep the early history engaging for new players and easy to skip for returning players.
-- Playtest the start picker and the hard-world film: whether players understand what a hard start asks of the people and what it pays, whether they can say why their world is hard after the film, and whether an easy start is always the best play. See the [design notes](docs/design-notes.md#owner-decisions-dec-7-2026).
+- Tune the pace and presentation of the age of life from play: whether players take up the tools at a chapter, whether they can say what their change did, and whether it stays engaging the second time and easy to pass for returning players.
+- Playtest the start picker and the hard age: whether players understand what a hard start asks of the people and what it pays, whether they can say why their world is hard once the people are named, and whether an easy start is always the best play. See the [design notes](docs/design-notes.md#owner-decisions-dec-7-2026).
 - Playtest Part 2's band opening: whether players can read why a band moves, caches food, makes camp and finally settles, and whether the first village arrives at a satisfying pace.
 
 ## 3. Extend planetary history
@@ -30,7 +30,6 @@ Remaining work from the [playtest review](docs/reviews/playtest-2026-12-13.md):
 - Let continents drift continuously as geological time runs. Preserve narrow straits, island chains and mountain passes through repeated motion. This is part of a fuller genesis (section 1).
 - Link clouds and volcanic aerosols back to climate when their modeled effects are clear and testable.
 - Let lakes find their own level from the climate: closed basins that settle below their rim, rivers that end in inland seas, and shores that move as the climate changes. The drainage feeds the hardship survey that times the species' arrival, so this reshapes every world's opening and needs its scripted opening scenarios re-authored with it.
-- Give the eon film more milestones when the simulation can show their causes, including complex life, climate shifts and mass extinctions.
 - Develop multicellular life and evolution that respond to changing conditions. Keep scientific facts and deliberate simplifications clear.
 
 ## 4. Deepen societies
@@ -60,7 +59,7 @@ Remaining work from the [playtest review](docs/reviews/playtest-2026-12-13.md):
 
 ## 7. Support open-ended play
 
-- Let players choose their own aspirations without requiring one winner or a single technological endpoint. Keep aspirations player-led. The eon film explains how worldbuilding shaped the starting conditions. Part 2 inherits those conditions without calling back to the player's Part 1 edits.
+- Let players choose their own aspirations without requiring one winner or a single technological endpoint. Keep aspirations player-led. The age of life and the naming of the first people explain how worldbuilding shaped the starting conditions. Part 2 inherits those conditions without calling back to the player's Part 1 edits.
 - Develop rewards and consequences that make interventions matter across long periods, while preserving the rule that the player changes physical conditions rather than placing or commanding people.
 
 ## 8. Complete the presentation and product

@@ -16,18 +16,25 @@
 #   {"overlay": n}  {"sun": degrees west of the view, or null}  {"clean": bool}  {"section": id}
 #   {"shot": "name"}  {"clip": "name", "seconds": s, "fps": n}   PNGs into the out folder
 #   {"film": "name", "fps": n}  {"film": ""}   films the steps between the two
+#   {"times": "name"}  {"times": ""}          writes every frame's length between the two (name.csv), with what the journey showed; prints what took longest
+#   {"setting": {"reduce_motion": true}}      a setting of the game, for this run only
 #   {"tool": "river", "set": {"river_km": 10}}   takes a tool of the hand (world_hand.gd) and sets it; "" puts it down
 #   {"point": [lat, lon]}   {"draw": [[lat, lon]..], "right": bool, "seconds": s}   the pointer resting, and a real drag with the mouse
+#   {"commit_panel": true}                    the way into the age of life, opened
 #   {"key": "undo"}                           an action of scripts/controls.gd
 #   {"note": "text", "read": [lat, lon]}     prints what the simulation says there
 #   {"map": true}                             prints the land as text (4 by 5 degrees a letter), to aim the steps by
 #   {"probe": [x, y]}                         what lies under a point of the view (0 to 1 across and down)
-#   {"commit": true}                          the age of life begins, its film skipped, the first people met
+#   {"backstage": true}                       what the title gets ready while it shows, before anything else
+#   {"commit": true}                          straight through the ages of life to the first people, named
+#   {"life": "begin" | "rest" | "go" | "skip" | "shape" | "restore" | "replay" | "faster" | "straight" | "seek" | "people" | "ahead" | "text"}
+#                                              the journey through the ages (_life below; "chapter", "mode", "limit"; "people" with "shots": the pages of the naming)
 extends RefCounted
 
 var main: Node
 var out := ""
 var _filming := ""
+var _timing := ""
 
 
 static func dir_of(ll: Array) -> Vector3:
@@ -62,7 +69,9 @@ func _frames(n: int) -> void:
 
 
 func _until(ready: Callable, seconds: float) -> bool:
-	var end := Time.get_ticks_msec() + int(seconds * 1000.0)
+	# A film with sound (--write-movie) is written slower than it plays.
+	var slower := 12.0 if OS.has_feature("movie") else 1.0
+	var end := Time.get_ticks_msec() + int(seconds * slower * 1000.0)
 	while not ready.call():
 		if Time.get_ticks_msec() > end:
 			return false
@@ -86,6 +95,87 @@ func _settled() -> bool:
 	if not main.state.get("locked", false) and (shaping.get("water_behind", false) or not shaping.get("water_ready", false)):
 		return false
 	return main.region_view.is_settled() and main.society_view._river_build_task < 0 and main.globe.marks_ready()
+
+
+# The ages of life (scripts/life/life_journey.gd).
+func _life(s: Dictionary) -> bool:
+	var j: LifeJourney = main.journey
+	match String(s["life"]):
+		"begin":
+			main.begin_age_of_life()
+			return await _until(func(): return j.mode != LifeJourney.WAITING and j.at >= 0, 60.0)
+		"rest":
+			# "skip": past the passages on the way, as the player's key does it.
+			var want := int(s.get("chapter", -1))
+			return await _until(func():
+				if s.get("skip", false):
+					j.skip()
+				return j.mode == LifeJourney.REST and j._dip == 0 and (want < 0 or j.at == want), float(s.get("limit", 120.0)))
+		"go":
+			j.go_on()
+		"skip":
+			j.skip()
+		"shape":
+			j.shape()
+			await main.get_tree().create_timer(2.8).timeout
+		"restore":
+			j.restore()
+			await _next_snapshot()
+		"replay":
+			j.replay(int(s.get("chapter", 0)))
+		"faster":
+			j.set_fast(bool(s.get("on", true)))
+		"straight":
+			j.straight_to_people()
+		"seek":
+			# To a moment of the passage under way, to look at one picture of it.
+			if j.mode == LifeJourney.REST and j.at == int(s.get("chapter", j.at)):
+				j.mode = LifeJourney.DOWN
+				j.hud.flying()
+			await _until(func(): return j.mode == LifeJourney.DOWN and j.at == int(s.get("chapter", j.at)), 60.0)
+			# "close": so many seconds into the close view, whatever the way down took.
+			j.t = float(j.passage["close"]) + float(s["close"]) if s.has("close") else float(s["to"])
+			j.paused = bool(s.get("hold", false))
+		"people":
+			return await _name_them(int(s.get("mode", NameDialog.SANDBOX)), float(s.get("limit", 90.0)), bool(s.get("shots", false)))
+		"text":
+			print("tour: %s | %s | %s" % [j.hud._title.text, j.hud._cause.text, j.hud._band_says.text])
+			for i in j.chapters.size():
+				var c: Dictionary = j.planned(i)
+				var at: Vector3 = c["place"]
+				print("tour:   %d.%d  %.0f My  [%.1f, %.1f]  %.3f  %s, %s" % [c["kind"], c["detail"], float(c["years"]) / 1e6,
+					rad_to_deg(asin(at.y)), rad_to_deg(atan2(-at.z, at.x)), c["share"], c["title"], c["where"]])
+		"ahead":
+			# Until what the changes would do is worked out.
+			return await _until(func():
+				var way: Dictionary = main.state.get("journey", {}).get("outlook", {})
+				return int(main.state["journey"]["edits"]) > 0 and way.get("ready", false) and not main.state["journey"].get("outlook_behind", true), 120.0)
+	return true
+
+
+# Leaves every last choice alone, names the first people and starts the mode.
+func _name_them(mode := NameDialog.SANDBOX, limit := 90.0, shots := false) -> bool:
+	var end := Time.get_ticks_msec() + int(limit * 1000.0)
+	while not main.name_dialog.is_open:
+		if main.journey.mode == LifeJourney.ASK:
+			main.journey.leave_alone()
+		if Time.get_ticks_msec() > end:
+			return false
+		await main.get_tree().process_frame
+	await main.get_tree().create_timer(0.4).timeout
+	if shots:
+		await _do({"wait": 1.0, "shot": "naming_who"})
+		main.name_dialog._inheritance()
+		await _do({"wait": 0.5, "shot": "naming_world"})
+		main.name_dialog._who()
+	main.name_dialog._edit.text = "Tourfolk"
+	main.name_dialog._confirm()
+	await main.get_tree().create_timer(0.4).timeout
+	main.name_dialog._pick_mode(mode)
+	if shots:
+		await _do({"wait": 0.5, "shot": "naming_mode"})
+	main.name_dialog._confirm()
+	return await _until(func(): return int(main.state["society"].get("mode", 0)) == mode, 5.0)
 
 
 func _do(s: Dictionary) -> bool:
@@ -195,20 +285,17 @@ func _do(s: Dictionary) -> bool:
 		await _next_snapshot()
 		if not ok:
 			print("tour: ran out of time at ", main.state["time_years"])
+	if s.has("life"):
+		return await _life(s)
+	if s.has("backstage"):
+		main.add_child(Backstage.new())
+		return await _until(Backstage.done, 180.0)
 	if s.has("commit"):
-		main.sim.commit()
-		if not await _until(func(): return main.state.get("locked", false), 60.0):
+		main.begin_age_of_life()
+		if not await _until(func(): return main.in_ages() and main.journey.at >= 0, 60.0):
 			return false
-		await _until(func(): return main.film.playing, 10.0)
-		main.film.skip()
-		main.film._meet_button.pressed.emit()
-		await _until(func(): return main.name_dialog.is_open, 5.0)
-		main.name_dialog._edit.text = "Tourfolk"
-		main.name_dialog._confirm()
-		await main.get_tree().create_timer(0.4).timeout
-		main.name_dialog._pick_mode(NameDialog.SANDBOX)
-		main.name_dialog._confirm()
-		await _until(func(): return int(main.state["society"].get("mode", 0)) == NameDialog.SANDBOX, 5.0)
+		main.journey.straight_to_people()
+		return await _name_them()
 	if s.has("overlay"):
 		main.set_overlay(int(s["overlay"]))
 	if s.has("clean"):
@@ -239,6 +326,8 @@ func _do(s: Dictionary) -> bool:
 		main.set_tool_target(dir_of(s["point"]) if s["point"] != null else Vector3.ZERO)
 	if s.has("draw"):
 		await _draw_with_mouse(s)
+	if s.has("commit_panel"):
+		main.commit_panel.open()
 	if s.has("key"):
 		main.do_action(String(s["key"]))
 		await _next_snapshot()
@@ -258,6 +347,9 @@ func _do(s: Dictionary) -> bool:
 		_map()
 	if s.has("note"):
 		_note(s)
+	if s.has("setting"):
+		for k in s["setting"]:
+			Game.settings[k] = s["setting"][k]
 	if s.has("shot"):
 		await _frames(3)
 		await RenderingServer.frame_post_draw
@@ -266,6 +358,17 @@ func _do(s: Dictionary) -> bool:
 		_filming = String(s["film"])
 		if _filming != "":
 			_clip(_filming, 600.0, float(s.get("fps", 12.0)))
+	if s.has("times"):
+		_timing = String(s["times"])
+		main.profiling = _timing != ""
+		if _timing != "":
+			main.profile.clear()
+			_time_frames(_timing)
+		else:
+			var parts: Array = main.profile.keys()
+			parts.sort_custom(func(a, b): return main.profile[a][1] > main.profile[b][1])
+			for k in parts.slice(0, 14):
+				print("tour: %-24s longest %6.1f ms, %6.0f ms in %d" % [k, main.profile[k][1], main.profile[k][0], main.profile[k][2]])
 	if s.has("clip"):
 		await _clip(String(s["clip"]), float(s.get("seconds", 5.0)), float(s.get("fps", 12.0)))
 	return true
@@ -323,6 +426,36 @@ func _clip(name: String, seconds: float, fps: float) -> void:
 				img.save_jpg(path, 0.92))
 			n += 1
 		await main.get_tree().process_frame
+
+
+func _time_frames(name: String) -> void:
+	var f := FileAccess.open("%s/%s.csv" % [out, name], FileAccess.WRITE)
+	f.store_line("ms,frame_ms,cpu_ms,gpu_ms,mode,chapter,t,dist_km,tiles_waiting,tile_builds,video_mb,process_ms,pipelines")
+	var vp: RID = main.get_viewport().get_viewport_rid()
+	RenderingServer.viewport_set_measure_render_time(vp, true)
+	var last := Time.get_ticks_usec()
+	var began := last
+	while _timing == name:
+		await main.get_tree().process_frame
+		var now := Time.get_ticks_usec()
+		var rv: RegionView = main.region_view
+		f.store_line("%.1f,%.2f,%.2f,%.2f,%d,%d,%.2f,%.2f,%d,%d,%.0f,%.2f,%s" % [(now - began) / 1000.0, (now - last) / 1000.0,
+			RenderingServer.viewport_get_measured_render_time_cpu(vp), RenderingServer.viewport_get_measured_render_time_gpu(vp),
+			main.journey.mode, main.journey.at, main.journey.t, main.rig.dist * float(main.state["params"]["radius_km"]),
+			rv._in_flight.size() + rv._completed.size(), rv.tile_builds, Performance.get_monitor(Performance.RENDER_VIDEO_MEM_USED) / 1048576.0,
+			Performance.get_monitor(Performance.TIME_PROCESS) * 1000.0, _pipelines()])
+		last = now
+	f.close()
+
+
+# How many pipelines the renderer has built so far: canvas/mesh/surface/draw/specialization. Those of
+# "draw" were not ready when they were wanted, and held up the frame.
+func _pipelines() -> String:
+	var n := PackedStringArray()
+	for kind in [Performance.PIPELINE_COMPILATIONS_CANVAS, Performance.PIPELINE_COMPILATIONS_MESH, Performance.PIPELINE_COMPILATIONS_SURFACE,
+			Performance.PIPELINE_COMPILATIONS_DRAW, Performance.PIPELINE_COMPILATIONS_SPECIALIZATION]:
+		n.append(str(int(Performance.get_monitor(kind))))
+	return "/".join(n)
 
 
 func _probe(at: Array) -> void:

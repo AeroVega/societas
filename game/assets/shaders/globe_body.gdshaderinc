@@ -75,7 +75,7 @@ void vertex() {
 #ifndef TRUE_COLOUR_ONLY
 	v_biome = biome_colour(b.r);
 #endif
-	v_life = fetch_f(id);
+	v_life = life_of(id);
 #ifdef TRUE_COLOUR_ONLY
 	v_society = (!deep_sea && society_on > 0.0) ? fetch_g(id) : vec4(1.0, 0.0, 1.0, 0.0);
 	if (!deep_sea && culture_tex_on > 0.0) {
@@ -126,6 +126,7 @@ float edge_wander(vec3 up) {
 
 void fragment() {
 	vec3 up = normalize(sphere_dir);
+	vec3 life_here = life_front(v_life, up);
 #ifndef NO_REGION_CUT
 	if (in_region_cut(up)) discard;
 #endif
@@ -169,7 +170,7 @@ void fragment() {
 		float cam_d_km = length(VERTEX) * radius_m * 0.001;
 		PlanetSurface surf = evaluate_true_colour_surface(
 			up, macro_nw, view_ws, land, elev, elev, v_annual_t, v_rain, ice,
-			v_current, vec2(v_wind_u, v_wind_v), v_air, v_life, v_society, vec2(0.0), 0.0,
+			v_current, vec2(v_wind_u, v_wind_v), v_air, life_here, v_society, vec2(0.0), 0.0,
 			0.0, ground_mix_far(v_ground, ground_on), 0.0, -1
 		);
 		col = regional_colour(surf.albedo, up, macro_nw, land, above, ice, cam_d_km);
@@ -177,8 +178,8 @@ void fragment() {
 		rough = surf.roughness;
 		spec = surf.specular;
 		ao = surf.ao;
-		orbit_look(up, macro_nw, land, above, ice, cam_d_km, col, final_nw, rough, spec);
-		paint_marks(up, land, v_marks, smoothstep(0.02, 0.55, v_life.y) * life_shown(v_life.x, 30.0), ice, cam_d_km,
+		orbit_look(up, macro_nw, land, above, ice, barren(life_here.x), cam_d_km, col, final_nw, rough, spec);
+		paint_marks(up, land, v_marks, smoothstep(0.02, 0.55, life_here.y) * life_shown(life_here.x, 30.0), ice, cam_d_km,
 			col, rough, spec, emit);
 
 		// Lakes, inland seas, and dry salt pans: their edge runs half way between a wet cell and a dry one.

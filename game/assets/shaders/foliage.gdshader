@@ -59,6 +59,12 @@ void vertex() {
 		if (fract(seed * 7.31 + 0.19) > mix(1.0, 0.5, thin)) scale = 0.0;
 	}
 	if (scale > 0.0 && (v_flags & CLEARABLE) != 0 && cell >= 0 && society_on > 0.0 && tree_cleared(v_up, cell, seed)) scale = 0.0;
+	vec3 size = vec3(scale * grow);
+	if (scale > 0.0 && life_grow > 0.0 && cell >= 0) {
+		float grown = stand_grown(fetch_f(cell).x, v_up, cover ? 0.02 + 0.20 * hash11(seed * 53.0) : 0.10 + 0.25 * hash11(seed * 53.0), cover ? 0.22 : 0.45);
+		size *= growing(grown);
+		if (grown <= 0.0) scale = 0.0;
+	}
 	v_kind = vec4(floor(COLOR.r * 15.0 + 0.5), ic.y, COLOR.a, 0.0);
 	v_look = vec3(COLOR.g, 0.0, seed);
 	v_n = v_up;
@@ -83,7 +89,7 @@ void vertex() {
 			VERTEX.xz *= mix(0.88, 1.26, habit) + step(12.5, ic.y) * 0.21;
 			VERTEX.xz += max(VERTEX.y, 0.0) * vec2(habit - 0.5, hash11(habit * 3.6) - 0.5) * 0.135;
 		}
-		VERTEX *= scale * grow;
+		VERTEX *= size;
 		v_n = normalize((MODEL_MATRIX * vec4(NORMAL, 0.0)).xyz);
 	}
 }

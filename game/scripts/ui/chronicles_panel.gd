@@ -90,8 +90,8 @@ func _place(where: String, list: Array) -> void:
 	var id := int(first.get("group", -1))
 	var g: Dictionary = main.sim.get_group(id) if id >= 0 else {}
 	var dir: Vector3 = first["direction"]
-	var head := ShellPage.choice(GameShell.name_of(g) if not g.is_empty() else EonFilm._sentence(where),
-		"%s. %s" % [EonFilm._sentence(String(first["people_name"])), ", ".join(parts)], "",
+	var head := ShellPage.choice(GameShell.name_of(g) if not g.is_empty() else Game.sentence(where),
+		"%s. %s" % [Game.sentence(String(first["people_name"])), ", ".join(parts)], "",
 		func():
 			if g.is_empty():
 				main.ui.shell.look_at_place(dir)
@@ -138,7 +138,7 @@ func _roles(recurring: Array) -> void:
 	for voice in recurring:
 		var cell := int(voice["cell"])
 		var role := int(voice["role"])
-		box.add_child(ShellPage.choice(EonFilm._sentence(String(voice["label"])), "" if voice["active"] else "Fallen quiet", "", func(): watch_voice(cell, role)))
+		box.add_child(ShellPage.choice(Game.sentence(String(voice["label"])), "" if voice["active"] else "Fallen quiet", "", func(): watch_voice(cell, role)))
 
 
 func _one_role(recurring: Array) -> void:
@@ -151,7 +151,7 @@ func _one_role(recurring: Array) -> void:
 		if int(voice["cell"]) != _watch_cell or int(voice["role"]) != _watch_role:
 			continue
 		var box := _box()
-		box.add_child(ShellTheme.label(EonFilm._sentence(String(voice["label"])), ShellTheme.SECTION, ShellTheme.TEXT, ShellTheme.bold()))
+		box.add_child(ShellTheme.label(Game.sentence(String(voice["label"])), ShellTheme.SECTION, ShellTheme.TEXT, ShellTheme.bold()))
 		box.add_child(ShellPage.small("This role is still here." if voice["active"] else "This role has fallen quiet."))
 		var direction: Vector3 = voice["direction"]
 		var go := ShellTheme.button("Go there", func(): main.ui.shell.look_at_place(direction), "QuietButton")

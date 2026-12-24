@@ -311,7 +311,7 @@ func _add_row(id: int) -> void:
 	var alive := _places.has(id)
 	var lit: bool = _fire.active and _fire.bearer == id
 	var risk: bool = alive and g.ration_ahead < 0.90
-	row.tooltip_text = "%s\n%s" % [EonFilm._sentence(g.place), "Estimated ration next season" if alive else "No surviving group"]
+	row.tooltip_text = "%s\n%s" % [Game.sentence(g.place), "Estimated ration next season" if alive else "No surviving group"]
 	var line := HBoxContainer.new()
 	line.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	row.add_child(line)
@@ -336,7 +336,7 @@ func _add_row(id: int) -> void:
 
 
 static func _short(place: String) -> String:
-	return EonFilm._sentence(place.rsplit(" of ", true, 1)[-1])
+	return Game.sentence(place.rsplit(" of ", true, 1)[-1])
 
 
 func select_branch(id: int) -> void:
@@ -382,7 +382,7 @@ func select_branch(id: int) -> void:
 		return
 	var g := _place(id)
 	var f := _fire
-	var desc := "%s   ·   %s people" % [EonFilm._sentence(g.place), Part2Hud.num(g.population)]
+	var desc := "%s   ·   %s people" % [Game.sentence(g.place), Part2Hud.num(g.population)]
 	if _choosing:
 		desc += "\n%s in store. Next season's ration is an estimate." % Part2Hud.months(g.stores_years)
 		_action.text = "Light the flame here"

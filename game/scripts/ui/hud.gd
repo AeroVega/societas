@@ -53,6 +53,7 @@ var _busy_label: Label
 var _busy_back: Button
 var _flash: Label
 var _was_limited := false
+var _limits_aged := false
 var _refusal := ""                # why the last shaping order could not be carried out
 var _flash_until := 0
 var _state: Dictionary = {}
@@ -258,6 +259,7 @@ func _build_sections() -> void:
 		ways.add_child(b)
 	var box: VBoxContainer = _sections[0]
 
+	toolbox.by_age(box, [], ["settings"])
 	_slider(box, "zone", "Habitable zone", 0.0, 1.0, 0.001,
 		func(v): return "%.2f AU" % _zone_from(v),
 		func(v): _queue_param("zone_distance_au", _zone_from(v)))
@@ -569,7 +571,8 @@ func _fill_help() -> void:
 	_help_grid(right, "Tools in the age of life", slots)
 	_help_grid(right, "Tools", rows.get("Tools", []) + rows.get("Game", []))
 	_help_grid(right, "Mouse", Controls.MOUSE)
-	_help_grid(right, "The eon film", [[Controls.key("pause"), "Pause or continue"], [Controls.key("cancel"), "Skip to the species"]])
+	_help_grid(right, "The journey through the ages", [[Controls.key("pause"), "Pause, or go on when time has stopped"],
+		["%s  %s" % [Controls.key("speed_up"), Controls.key("speed_down")], "Faster, and back to its own pace"], [Controls.key("cancel"), "Skip ahead to the next age"]])
 	_note(_help_box, Controls.text("Options > Controls rebinds any key. Press {help} to close."))
 
 
@@ -664,9 +667,9 @@ func _apply_limits(developer: bool) -> void:
 		s.min_value = l.x
 		s.max_value = maxf(l.y, l.x + s.step)
 		s.set_block_signals(false)
-		s.editable = l.y > l.x
-	_sliders["zone"].editable = _lim("zone_distance_au").y > _lim("zone_distance_au").x
-	_locked.disabled = not _limits.get("tidal_lock_free", false)
+		s.editable = l.y > l.x and not main.in_ages()
+	_sliders["zone"].editable = _lim("zone_distance_au").y > _lim("zone_distance_au").x and not main.in_ages()
+	_locked.disabled = not _limits.get("tidal_lock_free", false) or main.in_ages()
 	for c in _ocean_row:
 		c.visible = developer
 	_sliders["zone"].tooltip_text = "Moves the zone, keeping your sunlight and changing the year's length. " + (
@@ -731,8 +734,9 @@ func _on_snapshot(state: Dictionary) -> void:
 		return
 	var p: Dictionary = state["params"]
 	var limits: Dictionary = state.get("limits", DEFAULT_LIMITS)
-	if limits != _limits:
+	if limits != _limits or main.in_ages() != _limits_aged:
 		_limits = limits
+		_limits_aged = main.in_ages()
 		_apply_limits(state.get("developer_mode", false))
 	_sync_slider("zone", _zone_to(p["zone_distance_au"]), "%.2f AU" % p["zone_distance_au"])
 	_sync_slider("ratio", p["orbit_ratio"], "%.2f × zone" % p["orbit_ratio"])
@@ -742,7 +746,7 @@ func _on_snapshot(state: Dictionary) -> void:
 	_sync_slider("radius", p["radius_km"], "%.0f km (%.2f × Earth)" % [p["radius_km"], p["radius_km"] / 6371.0])
 	_sync_slider("ocean", p["ocean_level_m"], "%+.0f m" % p["ocean_level_m"])
 	_locked.set_pressed_no_signal(p["tidally_locked"])
-	_sliders["day"].editable = not p["tidally_locked"] and _day_limits().y > _day_limits().x
+	_sliders["day"].editable = not p["tidally_locked"] and _day_limits().y > _day_limits().x and not main.in_ages()
 
 	var speed_names: PackedStringArray = state.get("speed_names", SimCore.speed_names())
 	var speed_name: String = speed_names[clampi(int(state["speed_index"]), 0, speed_names.size() - 1)]
@@ -796,6 +800,13 @@ func _sync_part(state: Dictionary) -> void:
 		part2.update(state)
 		main.history_panel.refresh()
 		main.chronicles_panel.refresh()
+
+
+# The tools come out in the ages of life, on the page that suits the chapter best. What it leaves
+# open, and why the rest is not, is on the toolbox's pages.
+func on_age_opened(page: String) -> void:
+	_sync_part(_state)
+	toolbox.show_page(page)
 
 
 func on_part2_started() -> void:

@@ -251,6 +251,36 @@ double SimCore::ground_height_m(const Vector3 &direction) const {
     return z + (s.fine ? s.fine->height_m(p) : 0.0);
 }
 
+PackedFloat32Array SimCore::drawn_heights(const PackedVector3Array &directions) const {
+    PackedFloat32Array out;
+    const std::shared_ptr<const core::Snapshot> snap = current_snapshot();
+    const core::Snapshot &s = *snap;
+    if (!s.has_planet || !s.grid || s.elevation.empty()) return out;
+    std::shared_ptr<const RiverMaskMirror> rivers;
+    {
+        std::lock_guard<std::mutex> lock(spatial_mu_);
+        rivers = river_mask_;
+    }
+    const core::DrawnLand land = drawn_land(s, rivers.get());
+    out.resize(directions.size());
+    float *w = out.ptrw();
+    const Vector3 *from = directions.ptr();
+    core::parallel_for(static_cast<int>(directions.size()), core::parallel_threads(), [&](int b, int e) {
+        for (int i = b; i < e; ++i) {
+            w[i] = 0.0f;
+            if (!pointing(from[i])) continue;
+            const core::Vec3 p = core::normalize(to_core(from[i]));
+            int ids[3];
+            double weights[3];
+            core::cell_weights(*s.grid, p, ids, weights);
+            const core::DrawnLand::Ground g = land.at(p, ids, weights);
+            const double above = std::max(g.height_m, g.surface_m) - s.params.ocean_level_m;
+            w[i] = static_cast<float>(g.shore_km > 0.0 ? std::min(g.height_m - s.params.ocean_level_m, 0.0) : std::max(above, 0.0));
+        }
+    }, 64);
+    return out;
+}
+
 // The rivers and standing water at a place in Part 1, and where its rain goes.
 Dictionary SimCore::water_at(const Vector3 &direction) const {
     Dictionary d;
@@ -476,8 +506,8 @@ int32_t SimCore::tile_revision_of(const core::Snapshot &s, const std::shared_ptr
     return static_cast<int32_t>(n);
 }
 
-// Counts the blocks whose channels are not as they were (spatial_mu_ held).
-void SimCore::note_river_change(const RiverMaskMirror &next) {
+// What the channels are, block by block: read before spatial_mu_ is taken, for a whole planet's take a while.
+std::vector<uint64_t> SimCore::river_prints_of(const RiverMaskMirror &next) {
     std::vector<uint64_t> prints(static_cast<size_t>(core::GroundWatch::kBlocks), 0);
     const double margin = 6.0 / std::max(1.0, next.planet_km) * 4.0 / core::kPi;
     for (const auto &s : next.segments) {
@@ -496,6 +526,11 @@ void SimCore::note_river_change(const RiverMaskMirror &next) {
         for (int y = y0; y <= y1; ++y)
             for (int x = x0; x <= x1; ++x) prints[static_cast<size_t>((face * 64 + y) * 64 + x)] += h;  // order does not matter
     }
+    return prints;
+}
+
+// Counts the blocks whose channels are not as they were (spatial_mu_ held).
+void SimCore::note_river_change(std::vector<uint64_t> prints) {
     auto counts = std::make_shared<std::vector<uint32_t>>(river_counts_ ? *river_counts_ : std::vector<uint32_t>(prints.size(), 0));
     ++river_count_;
     bool any = false;

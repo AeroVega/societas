@@ -816,7 +816,7 @@ static func route_info(p: Dictionary, groups: Dictionary, so: Dictionary) -> Dic
 		var c: Dictionary = closed_routes[0]
 		closed = "Closed in year %d: %s" % [Game.part2_year(float(c.get("closed_years", 0.0))), String(c.get("closed_why", ""))]
 		lines.append(closed)
-	var title := "%s ⇄ %s" % [EonFilm._sentence(place_short(a)), place_short(b)]
+	var title := "%s ⇄ %s" % [Game.sentence(place_short(a)), place_short(b)]
 	var good := int(p.get("main_good", -1))
 	return {"icon": "trade", "colour": GOOD_COLOURS[clampi(good, 0, GOOD_COLOURS.size() - 1)] if p["open"] else CLOSED,
 		"title": title, "lines": lines, "closed": closed}
@@ -877,7 +877,7 @@ static func living_lines(g: Dictionary) -> Array:
 	if herd >= 0:
 		parts.append("keeps the " + kind_name(herd))
 	if not parts.is_empty():
-		lines.append(EonFilm._sentence("; ".join(parts)))
+		lines.append(Game.sentence("; ".join(parts)))
 	var bred: PackedFloat32Array = g.get("bred", PackedFloat32Array())
 	for k in [crop, fibre, herd]:
 		if k >= 0 and k < bred.size() and absf(bred[k]) > 0.0:

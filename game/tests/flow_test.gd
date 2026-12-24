@@ -250,7 +250,7 @@ func run(main_node: Node) -> int:
 	return 0 if _failures == 0 else 1
 
 
-# Sprint 5: the commit and its lock list, the eon film's controls, naming
+# Sprint 5: the commit and its lock list, the journey through the ages, naming
 # the species, the homeland's close-up view, paid rain and the first
 # harvest's mana, the history, and the way back to the designed world.
 func _age_of_life() -> void:
@@ -294,10 +294,9 @@ func _age_of_life() -> void:
 	var ids := []
 	for l in preview.get("locks", []):
 		ids.append(l["id"])
-	_check(preview.get("ready", false) and ids.size() == 9, "the commit lists what will lock")
-	_check(["terrain", "size", "star", "orbit", "day", "tilt", "moon", "water", "air"].all(func(id): return ids.has(id)),
-		"the lock list is complete")
-	_check(preview.get("seeds", []).size() >= 4, "and the native film still receives its geography")
+	_check(preview.get("ready", false) and ids.size() == 8, "the commit lists what will lock")
+	_check(["size", "star", "orbit", "day", "tilt", "moon", "water", "air"].all(func(id): return ids.has(id)) and not ids.has("terrain"),
+		"the lock list is complete, and the land is not on it")
 	var tilt: float = main.state["params"]["axial_tilt_deg"]
 	# The start sprint: the way on is the picker, which greys out what fails the floor.
 	main.commit_panel._choose_start()
@@ -327,11 +326,8 @@ func _age_of_life() -> void:
 	var chosen_at: Vector3 = main.start_picker.reading["direction"]
 	var opening_mana: float = main.start_picker.reading["opening_mana"]
 	main.start_picker._confirm()
-	await _wait_for(func(): return main.state.get("locked", false), 30.0)
-	_check(main.state.get("locked", false), "the world is committed")
-	await _wait_for(func(): return main.state.get("saves_done", 0) > 0 and main.has_before_life_save(), 10.0)
-	_check(main.has_before_life_save(), "the world before the commit is saved")
-	_check(main.film.playing and not main.ui.visible, "the eon film plays, without the instruments")
+	await _the_ages(tilt)
+	_check(main.state.get("locked", false) and main.region_view.close, "the journey ends low over the species' homeland")
 	_check(not main.ui.build_head.is_visible_in_tree() and shell.showing() != "build" and main.ui.part2.visible, "the planet's controls give way to Part 2's")
 	_check(not shell._build.visible and not shell._commit.visible and shell._world.visible and shell._powers.visible and shell._gen.visible and shell._record.visible,
 		"Part 2's bar has its own ways in, and none of Part 1's")
@@ -343,52 +339,6 @@ func _age_of_life() -> void:
 	await tree.create_timer(0.4).timeout
 	_check(main.state["params"]["axial_tilt_deg"] == tilt and main.sim.cell_info(cell)["elevation_m"] == height,
 		"locked settings and terrain stay as committed")
-	# The film: pause, continue, skip.
-	await _wait_for(func(): return main.film.beat >= 1, 20.0)
-	main.film.toggle_pause()
-	var t: float = main.film.t
-	await tree.create_timer(0.4).timeout
-	_check(main.film.paused and main.film.t == t, "the film pauses")
-	main.film.toggle_pause()
-	await tree.create_timer(0.3).timeout
-	_check(main.film.t > t, "and continues")
-	_check(main.globe.film_eon >= main.state["eon"]["commit_years"] / 1e6, "the film moves the age the globe shows")
-	_check(main.film._title.text == main.state["eon"]["milestones"][main.film.beat]["title"], "each milestone has its caption")
-	# The hard world's film: the beats follow the simulation's hardships, the span follows Time and is bounded.
-	var eon_state: Dictionary = main.state["eon"]
-	var planned := EonFilm.plan(eon_state)
-	var film_beats: Array = eon_state["film"]["beats"]
-	_check(planned.size() == 5 + film_beats.size() and main.film.beats.size() == planned.size(),
-		"the film has the five milestones and a beat for each dominant hardship the simulation found")
-	_check(main.film.total <= EonFilm.MAX_SECONDS and main.film.total > 0.0 and is_equal_approx(main.film.total, EonFilm.length_of(eon_state)),
-		"and its length is bounded and follows Time")
-	for i in film_beats.size():
-		_check(String(planned[4 + i]["title"]) == String(film_beats[i]["title"]) and planned[4 + i]["hardship"] == int(film_beats[i]["hardship"]),
-			"each hardship beat is the simulation's own reading")
-	_check(eon_state["film"]["dials"].size() == 4 and float(eon_state["film"]["time_years"]) > 0.0, "the film carries the dials and Time")
-	_check(main.film._clock.text.contains("billion years"), "the film shows how far the eons have run")
-	# Jump to the last moments of greening and take a real offer from the core.
-	main.film.t = float(main.film._starts[4]) - 0.2
-	await tree.process_frame
-	await tree.process_frame
-	_check(main.film.paused and main.film._refuge_row.visible, "Life ashore pauses at a viable refuge")
-	if main.film._refuge_row.get_child_count() > 0:
-		main.film._refuge_row.get_child(0).pressed.emit()
-		_check(await _wait_for(func(): return (not main.state.eon.has("refuge") and
-			String(main.state.eon.milestones[3].cause).contains("sheltered")), 10.0),
-			"the simulation records the sheltered lineage")
-		main.film.toggle_pause()
-	main.film.skip()
-	_check(main.film.done and main.region_view.close, "skipping goes to the species' homeland")
-	_check(main.film._summary.visible and main.film._summary_box.get_child_count() >= 9,
-		"the film ends on the dials, each with its story")
-	# The film can be replayed from its own controls, and skipped again.
-	_check(main.film._replay_button.visible and main.film._meet_button.visible, "the film offers Replay and Meet them")
-	main.film.replay()
-	_check(main.film._refuge.is_empty(), "replay cannot shelter a second lineage")
-	_check(main.film.playing and not main.film.done and not main.film._summary.visible and not main.region_view.close,
-		"the film can be replayed")
-	main.film.skip()
 	_check(main.region_view.mesh_vertex_count > 0, "with close-up terrain over the known land")
 	var terrain: RegionView = main.region_view
 	var valid_tiles := not terrain._tiles.is_empty()
@@ -437,11 +387,28 @@ func _age_of_life() -> void:
 	_check(a.get("arrays", [])[Mesh.ARRAY_VERTEX] == b.get("arrays", [])[Mesh.ARRAY_VERTEX] and
 		a.get("arrays", [])[Mesh.ARRAY_CUSTOM0] == b.get("arrays", [])[Mesh.ARRAY_CUSTOM0],
 		"the close-up terrain is the same on every visit")
-	main.film._finish()
-	_check(main.name_dialog.is_open and main.ui.visible, "the film ends with naming the species")
+	_check(main.name_dialog.is_open and main.ui.visible, "the journey ends with naming the species")
 	# Sprint 12 (review F13): open, the naming takes every click, so the HUD behind it can't be used.
 	_check(main.name_dialog.mouse_filter == Control.MOUSE_FILTER_STOP, "and the interface behind it waits for the name")
 	main.name_dialog._edit.text = "Flowfolk"
+	# What the world is like for them is there to be asked for, and so are the ages.
+	var film: Dictionary = main.state["eon"]["film"]
+	main.name_dialog._inheritance()
+	_check(film["dials"].size() == 4 and main.name_dialog._box.get_child_count() >= 1 + 2 * (film["dials"].size() + film["beats"].size()),
+		"the dials are there, each with its story, and so is each hardship the simulation found")
+	main.name_dialog._who()
+	var kept: Array = main.state["eon"]["chapters"].duplicate(true)
+	main.name_dialog._look_back()
+	_check(main.journey.playing and main.journey.replaying and not main.name_dialog.is_open, "the ages can be seen again before they are named")
+	for i in 40:
+		if main.journey.mode == LifeJourney.REST and main.journey._dip == 0:
+			main.journey.go_on()
+		elif main.journey.playing:
+			main.journey.skip()
+		if await _wait_for(func(): return main.name_dialog.is_open, 0.4):
+			break
+	_check(main.name_dialog.is_open and main.name_dialog._edit.text == "Flowfolk" and main.region_view.close, "and lead back to them, their name kept")
+	_check(main.state["eon"]["chapters"] == kept and main.state["society"]["peoples"].size() == 1, "with nothing changed by looking")
 	# Sandbox and Chronicles: the name waits for a choice of how to go on.
 	main.name_dialog._confirm()
 	await tree.create_timer(0.3).timeout
@@ -791,7 +758,6 @@ func _age_of_life() -> void:
 			"the sidebar holds no planet milestone: " + String(m["title"]))
 	_check(not main.history_panel.get_children().any(func(c): return c is Button and (c as Button).text.contains("Replay")),
 		"Part 2's sidebar has no eons replay entry")
-	_check(not main.has_method("replay_film"), "and nothing but the film itself replays the eons")
 	var rec: Array = main.sim.get_record()
 	_check(not rec.is_empty(), "the society's record has entries")
 	main.show_record_chain(int(rec[-1]["id"]))
@@ -1762,7 +1728,10 @@ func _check_far_view() -> void:
 		"far-zoom save and reopen keeps settlements and places chunks populated")
 	# Close up, every model buffer holds small offsets about an anchor exact in float32, never
 	# planet-space positions, which float32 rounds to 0.4 m: the land and what stands on it part.
-	main.rig.frame(homeland, 0.0008, old_heading, deg_to_rad(30.0))
+	# Over a village: its site may be some way from the middle of the homeland.
+	var sites: Array = view.village_sites.values()
+	sites.sort_custom(func(a, b): return homeland.angle_to(a) < homeland.angle_to(b))
+	main.rig.frame(sites[0], 0.0008, old_heading, deg_to_rad(30.0))
 	var anchored_ok := await _wait_for(func(): return _unanchored(view) == "", 30.0)
 	_check(anchored_ok, "close up, places, scenery and terrain draw about anchors near the floating origin (%s)" % _unanchored(view))
 
@@ -1945,6 +1914,175 @@ func _check_river_meanders() -> void:
 		var hit := mask.nearest(sample)
 		aligned = aligned and hit[0] < 0.0 and hit[4] == 7
 	_check(aligned, "river picking and clearance follow the bends between samples")
+
+
+# The journey through the ages (scripts/life): it is the simulation's own chapters, it can be
+# paused, sped up and skipped; at a chapter the world can be shaped with what that age allows, put
+# back, saved and loaded; the first people come at the end of it.
+func _the_ages(tilt: float) -> void:
+	var j: LifeJourney = main.journey
+	await _wait_for(func(): return j.mode == LifeJourney.DOWN, 60.0)
+	await _wait_for(func(): return main.state.get("saves_done", 0) > 0 and main.has_before_life_save(), 10.0)
+	_check(main.has_before_life_save(), "the world before the commit is saved")
+	_check(main.in_ages() and not main.locked() and j.stage_now() == 0 and j.playing and not main.ui.visible, "the age of life begins at the world as it was made, without the instruments")
+	var chapters: Array = main.state["eon"]["chapters"]
+	var kinds: Array = chapters.map(func(c): return int(c["kind"]))
+	_check(kinds.size() >= 6 and kinds[0] == LifePassages.WORLD and kinds[1] == LifePassages.FIRST_LIFE and kinds[-1] == LifePassages.PEOPLE,
+		"its chapters are the simulation's: %s" % str(kinds))
+	j.toggle_pause()
+	var t := j.t
+	await tree.create_timer(0.3).timeout
+	_check(j.paused and j.t == t, "the flight pauses")
+	j.toggle_pause()
+	await tree.create_timer(0.3).timeout
+	_check(j.t > t, "and continues")
+	j.set_fast(true)
+	t = j.t
+	await tree.create_timer(0.5).timeout
+	_check(j.t > t + 0.7, "faster, when asked")
+	j.set_fast(false)
+	_check(main.globe.film_eon >= main.state["eon"]["commit_years"] / 1e6 - 0.01, "the journey moves the age the globe shows")
+	await _to_chapter(1)
+	_check(j.at == 1 and j.stage_now() == 1 and float(main.state["time_years"]) == float(chapters[1]["years"]), "skipping ahead comes to rest at the first life, and the simulation stands there too")
+	_check(j.hud._title.text == chapters[1]["title"] and j.hud._cause.text == chapters[1]["cause"], "which has its name and its cause")
+	_check(j.hud._go.is_visible_in_tree() and j.hud._shape.is_visible_in_tree() and j.hud._straight.is_visible_in_tree(), "and offers to go on, or to shape this age")
+	# Time stands still, whatever is asked of it, and the great settings stay as they were.
+	main.set_paused(false)
+	main.set_speed(100)
+	main.sim.set_params({"axial_tilt_deg": tilt + 10.0})
+	await tree.create_timer(0.5).timeout
+	_check(float(main.state["time_years"]) == float(chapters[1]["years"]) and main.state["params"]["axial_tilt_deg"] == tilt, "time stands still there, and the planet's settings are locked")
+	# The tools of the age.
+	j.shape()
+	await tree.process_frame
+	_check(j.mode == LifeJourney.SHAPE and main.ui.visible and not j.playing and j.hud._band.visible, "shaping brings the instruments back")
+	_check(main.hand.can_use("raise") and main.hand.can_use("river") and not main.hand.can_use("moon") and not main.hand.can_use("push"),
+		"with the tools this age allows, and no others")
+	_check(main.hand.why_not("moon").contains("life"), "and says why: " + main.hand.why_not("moon"))
+	var spot := _quiet_land(chapters)
+	var cell: int = main.sim.cell_at(spot)
+	var before: float = main.sim.cell_info(cell)["elevation_m"]
+	main.sim.brush(0, spot, 400.0, 900.0)
+	await _wait_for(func(): return int(main.state["journey"]["edits"]) > 0, 20.0)
+	_check(main.sim.cell_info(cell)["elevation_m"] > before + 200.0 and main.state["journey"]["can_restore"], "the land rises, and can be put back")
+	_check(await _wait_for(func(): return main.state["journey"].get("outlook", {}).get("ready", false) and not main.state["journey"]["outlook_behind"], 90.0), "what follows from it is worked out")
+	j.restore()
+	await _wait_for(func(): return int(main.state["journey"]["edits"]) == 0 and not main.state.get("busy", false), 30.0)
+	_check(absf(main.sim.cell_info(cell)["elevation_m"] - before) < 0.01 and not main.state["journey"]["can_restore"], "as it was, in one step")
+	main.sim.brush(0, spot, 400.0, 900.0)
+	await _wait_for(func(): return int(main.state["journey"]["edits"]) > 0, 20.0)
+	var raised: float = main.sim.cell_info(cell)["elevation_m"]
+	# Saved and loaded in the middle of it.
+	var saves: int = main.state.get("saves_done", 0)
+	main.save_to_slot("flow_test")
+	await _wait_for(func(): return main.state.get("saves_done", 0) > saves)
+	j.go_on()
+	await _to_chapter(2)
+	var now: Array = main.state["eon"]["chapters"]
+	_check(j.stage_now() == 2 and now[0] == chapters[0] and now[1]["place"] == chapters[1]["place"] and now[1]["years"] == chapters[1]["years"],
+		"and on to the next chapter: what has been lived through stays as it was")
+	_check(main.sim.cell_info(cell)["elevation_m"] > before + 100.0, "and what was changed stays changed")
+	# Straight on from among the tools: the rest is lived through without a stop.
+	j.shape()
+	await tree.process_frame
+	j.straight_to_people()
+	_check(await _wait_for(func(): return main.name_dialog.is_open, 60.0) and main.locked(), "from the tools the way straight to the first people is open")
+	var lived: Array = main.state["eon"]["chapters"]
+	_check(lived.slice(0, 3) == now.slice(0, 3) and main.state["society"]["peoples"].size() == 1, "past every chapter between, with what was lived through kept, and one people at its end")
+	_check(int(main.state["society"]["peoples"][0]["groups"]) == int(main.state["society"]["group_count"]), "whose camps are counted from the first moment")
+	main.load_slot("flow_test")
+	await _wait_for(func(): return main.state.has("journey") and j.stage_now() == 1 and j.mode == LifeJourney.REST, 60.0)
+	_check(j.at == 1 and j.stage_now() == 1 and absf(main.sim.cell_info(cell)["elevation_m"] - raised) < 0.01 and int(main.state["journey"]["edits"]) > 0,
+		"a save made while shaping opens at that chapter, with what was changed")
+	# Put back, the world goes on as if nothing had been done to it (the picker's promise is checked below).
+	j.restore()
+	await _wait_for(func(): return int(main.state["journey"]["edits"]) == 0 and not main.state.get("busy", false), 30.0)
+	_check(absf(main.sim.cell_info(cell)["elevation_m"] - before) < 0.01, "and can still be put back")
+	j.go_on()
+	await _to_chapter(2)
+	_check(main.state["eon"]["chapters"] == chapters, "after which the chapters are the ones first planned")
+	# A look back asks nothing of the simulation.
+	var version: int = main.state["journey"]["stage"]
+	j.replay(1)
+	_check(j.replaying and j.playing, "a chapter can be seen again")
+	await _to_chapter(1)
+	_check(j.at == 1 and main.state["journey"]["stage"] == version and not j.hud._shape.is_visible_in_tree(), "while the world stays where it stands")
+	j.go_on()
+	await _to_chapter(2)
+	j.go_on()
+	await _wait_for(func(): return j.mode == LifeJourney.REST and not j.replaying and j._dip == 0, 20.0)
+	_check(j.at == 2 and not j.replaying and j.hud._shape.is_visible_in_tree(), "and the journey is taken up again")
+	for i in range(3, main.state["eon"]["chapters"].size() - 1):
+		# The first of them as a reader who asked for less motion goes, and from among the tools.
+		var calm: bool = Game.settings.get("reduce_motion", false)
+		Game.settings["reduce_motion"] = calm or i == 3
+		if i == 3:
+			j.shape()
+			await tree.process_frame
+		j.go_on()
+		await _to_chapter(i)
+		_check(j.at == i and j.hud._title.text == j.chapters[i]["title"], "on to %s, by its name" % j.chapters[i]["title"])
+		Game.settings["reduce_motion"] = calm
+	_check(int(j.chapter_now()["kind"]) != LifePassages.PEOPLE and not main.locked(), "every chapter has its rest, up to the last before the people")
+	# The last: watched to its end, where nature's open questions are asked.
+	j.go_on()
+	await _wait_for(func(): return j.mode == LifeJourney.DOWN and j.at == main.state["eon"]["chapters"].size() - 1, 60.0)
+	_check(main.locked() and not main.in_ages(), "the first people are there")
+	j.t = float(j.passage["seconds"]) - 0.1
+	await _wait_for(func(): return j.mode == LifeJourney.ASK or main.name_dialog.is_open, 10.0)
+	var offered: Array = j._offers.map(func(o): return o[0])
+	print("    left open by nature: ", offered)
+	while j.mode == LifeJourney.ASK:
+		if String(j._offers[0][0]) == "refuge":
+			var option: Dictionary = j._offers[0][1]["options"][0]
+			j._settle("", func(): main.sim.choose_refuge(option["kind"]))
+			_check(await _wait_for(func(): return not main.state["eon"].has("refuge") and String(main.state["eon"]["milestones"][3]["cause"]).contains("sheltered"), 10.0),
+				"the simulation records the sheltered lineage")
+		else:
+			j.leave_alone()
+		await tree.process_frame
+	await _wait_for(func(): return main.name_dialog.is_open and main.region_view.close, 20.0)
+	_check(main.state["society"]["peoples"].size() == 1, "once, and one people")
+
+
+# On through whatever lies between, as the player's key does it, to a chapter's rest.
+func _to_chapter(i: int) -> void:
+	var j: LifeJourney = main.journey
+	await _wait_for(func():
+		j.skip()
+		return j.mode == LifeJourney.REST and j._dip == 0 and j.at == i, 120.0)
+	# The way down to it was laid over the land as it is drawn: the eye never comes near the ground.
+	var flight: LifeFlight = j.passage["flight"]
+	var low := INF
+	for k in range(0, flight.samples(), 3):
+		low = minf(low, flight.height_of_eye(main, k))
+	low *= float(main.state["params"]["radius_km"]) * 1000.0
+	_check(j.at == i and low > 40.0, "the flight to chapter %d keeps clear of the land (%.0f m at the least)" % [i, low])
+	if not main.region_view.low or main.rig.dist > 0.002:
+		return
+	# And that is the land that is drawn there, with the valleys its rivers cut.
+	await _wait_for(func(): return main.region_view.is_settled(), 30.0)
+	var f := RegionView.frame_at(main.rig.target)
+	var dirs := PackedVector3Array()
+	for k in 24:
+		var away := (f[1] as Vector3).rotated(f[0], TAU * k / 8.0) * (0.0001 * (1 + k / 8))
+		dirs.append((main.rig.target + away).normalized())
+	var planned := LifeFlight._land(main, dirs)
+	var most := 0.0
+	for k in dirs.size():
+		most = maxf(most, absf((main.rig.surface_at(dirs[k]).length() - 1.0) / main.globe.exaggeration_now - planned[k]))
+	most *= float(main.state["params"]["radius_km"]) * 1000.0
+	_check(most < 4.0, "and it was laid over the land as it is drawn (within %.1f m)" % most)
+
+
+# Land well away from every chapter's place, not high and not by the sea.
+func _quiet_land(chapters: Array) -> Vector3:
+	for c in range(0, int(main.state["cell_count"]), 7):
+		var at: Vector3 = main.sim.cell_center(c)
+		var high: float = main.sim.ground_height_m(at) - float(main.state["params"]["ocean_level_m"])
+		if high > 300.0 and high < 900.0 and chapters.all(func(k): return at.angle_to(k["place"]) > 0.35):
+			return at
+	return Vector3.ZERO
 
 
 # Land above the sea that no people know, for the checks of what the player may explore.

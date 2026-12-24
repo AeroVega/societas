@@ -303,6 +303,12 @@ void vertex() {
 	if (scale > 0.0 && (v_flags & CLEARABLE) != 0 && cell >= 0 && society_on > 0.0) {
 		if (tree_cleared(v_up, cell, v_seed)) scale = 0.0;
 	}
+	vec3 size = vec3(scale * grow);
+	if (scale > 0.0 && life_grow > 0.0 && (kind == 0 || kind == 7) && cell >= 0) {
+		float grown = stand_grown(fetch_f(cell).x, v_up, kind == 7 ? 0.02 + 0.20 * hash11(v_seed * 53.0) : 0.10 + 0.25 * hash11(v_seed * 53.0), kind == 7 ? 0.22 : 0.45);
+		size *= growing(grown);
+		if (grown <= 0.0) scale = 0.0;
+	}
 	v_people = -1;
 	v_own_col = vec3(0.0);
 	v_ice_val = 0.0;
@@ -404,7 +410,7 @@ void vertex() {
 		}
 		// Sprint 14: no scale by the camera's height. A model keeps its size on the land at every
 		// zoom (they grew up to 2.4 times from afar before, so places outgrew the trees and fields).
-		VERTEX *= scale * grow;
+		VERTEX *= size;
 		v_normal_ws = normalize((MODEL_MATRIX * vec4(NORMAL, 0.0)).xyz);
 		v_model_n = NORMAL;
 		v_basis = mat3(normalize(MODEL_MATRIX[0].xyz), normalize(MODEL_MATRIX[1].xyz), normalize(MODEL_MATRIX[2].xyz));

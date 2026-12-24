@@ -141,7 +141,7 @@ func refresh(so: Dictionary, force := false) -> void:
 	elif current == 2:
 		_terms[2].text = "At least %s people for %d seasons. Today there are %s." % [Part2Hud.num(p.target), p.choices[2].goal, Part2Hud.num(so.population)]
 		advice = "Growth needs food. Look for land where a new river course could support more mouths."
-	_report.text = "%s\n%s in store for %s people. %s" % [EonFilm._sentence(str(group.place)), Part2Hud.months(group.stores_years), Part2Hud.num(group.population), advice]
+	_report.text = "%s\n%s in store for %s people. %s" % [Game.sentence(str(group.place)), Part2Hud.months(group.stores_years), Part2Hud.num(group.population), advice]
 
 
 func _refresh_challenges(board: Dictionary) -> void:

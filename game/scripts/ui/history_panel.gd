@@ -3,7 +3,7 @@
 # why, what it did to the people, and what it leads to, with the people before
 # and after. An entry shows what happened; the rest unfolds under it, and what
 # it grew from is a press away. The planet's own timeline (the eons) and its
-# replay belong to the film that ends Part 1. The workspace shows it (the
+# replay belong to the journey through the ages (scripts/life). The workspace shows it (the
 # "record" panel).
 class_name HistoryPanel
 extends VBoxContainer

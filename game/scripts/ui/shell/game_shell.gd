@@ -286,15 +286,14 @@ func sync(state: Dictionary) -> void:
 	if people:
 		_sync_watches(so)
 		_sync_jump(so)
-	elif not _welcomed:
+	elif not _welcomed and not main.in_ages():
 		_welcomed = true
 		open("build", {"section": 0})
 
 
 # Before and after the age of life the bar offers different things to do.
 func _arrive() -> void:
-	for c in [_build, _commit]:
-		c.visible = not people
+	_build.visible = not people
 	for c in [_world, _powers, _gen, _record]:
 		c.visible = people
 	main.ui.layers.set_part(people)
@@ -302,7 +301,7 @@ func _arrive() -> void:
 
 # The first look at a world with people in it, once the film and the choice of a mode are over.
 func welcome() -> void:
-	if people and not _welcomed and not main.name_dialog.is_open and not (main.film and main.film.playing):
+	if people and not _welcomed and not main.name_dialog.is_open and not main.journey.playing:
 		_welcomed = true
 		if _trail.is_empty():
 			open("world", {})
@@ -324,7 +323,11 @@ func reset() -> void:
 
 func _sync_bar(so: Dictionary) -> void:
 	var mode: int = main.play_mode()
-	_mode.text = ["Age of life", "Sandbox", "Chronicles"][clampi(mode, 0, 2)] if people else "Worldbuilding"
+	var ages: bool = main.in_ages()
+	_mode.text = ["Age of life", "Sandbox", "Chronicles"][clampi(mode, 0, 2)] if people else ("The age of life" if ages else "Worldbuilding")
+	# Within an age no time passes: its own band says so, and holds the way on.
+	main.ui.time_row.visible = not ages
+	_commit.visible = not people and not ages
 	var pays: bool = people and not main.free_play()
 	(_mana.get_parent() as Control).visible = pays
 	(_acumen.get_parent() as Control).visible = pays
