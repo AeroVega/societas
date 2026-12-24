@@ -163,6 +163,9 @@ func _make_row(it: Dictionary) -> Control:
 		var dir: Vector3 = it.get("direction", Vector3.ZERO)
 		btn.pressed.connect(func():
 			if dir != Vector3.ZERO:
-				main.show_problem(dir))
+				if it.has("bridge"):
+					main.travel.to_crossing(it["bridge"], "The bridge")
+				else:
+					main.travel.to(dir))
 	btn.tooltip_text = "\n".join(tip_parts)
 	return btn

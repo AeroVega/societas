@@ -94,7 +94,7 @@ func _place(where: String, list: Array) -> void:
 		"%s. %s" % [Game.sentence(String(first["people_name"])), ", ".join(parts)], "",
 		func():
 			if g.is_empty():
-				main.ui.shell.look_at_place(dir)
+				main.travel.to(dir)
 			else:
 				main.ui.shell.open_place(id, true))
 	var sw := ColorRect.new()   # their people's colour on the map
@@ -154,7 +154,7 @@ func _one_role(recurring: Array) -> void:
 		box.add_child(ShellTheme.label(Game.sentence(String(voice["label"])), ShellTheme.SECTION, ShellTheme.TEXT, ShellTheme.bold()))
 		box.add_child(ShellPage.small("This role is still here." if voice["active"] else "This role has fallen quiet."))
 		var direction: Vector3 = voice["direction"]
-		var go := ShellTheme.button("Go there", func(): main.ui.shell.look_at_place(direction), "QuietButton")
+		var go := ShellTheme.button("Go there", func(): main.travel.to(direction), "QuietButton")
 		go.size_flags_horizontal = Control.SIZE_SHRINK_BEGIN
 		box.add_child(go)
 		var changes: Array = voice["changes"]

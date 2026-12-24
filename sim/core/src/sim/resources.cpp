@@ -4,8 +4,10 @@
 // what people do next: they still have to find a bed, reach it, know how to
 // work it and want what it gives, and trade carries what others ask for.
 #include <algorithm>
+#include <cctype>
 #include <cmath>
 #include <map>
+#include <unordered_set>
 
 #include "societas/sim/play.h"
 #include "society_internal.h"
@@ -641,7 +643,20 @@ RouteStory route_story(const Society &s, SocietyWorld &world, int32_t a, int32_t
     const Route *biggest = nullptr;
     for (const Route &r : s.routes) {
         const bool ab = r.from == a && r.to == b, ba = r.from == b && r.to == a;
-        if (!(ab || ba) || !r.open) continue;
+        if (!(ab || ba)) continue;
+        if (r.cargo_sent >= 0.5 && (r.cargo_years > st.load.years || (r.cargo_years == st.load.years && r.cargo_arrived > st.load.arrived)))
+            st.load = {r.id, r.from, r.to, r.good, r.cargo_years, r.cargo_sent, r.cargo_arrived, r.land, r.river, r.sea, r.hops};
+        if (r.open) {
+            if (r.arrived_last + r.arrived >= 1.0) st.status = RouteStory::Status::Active;
+            else if (st.status != RouteStory::Status::Active) st.status = RouteStory::Status::Quiet;
+        } else {
+            if (st.status == RouteStory::Status::None) st.status = RouteStory::Status::Closed;
+            if (r.closed_years > st.closed_years) {
+                st.closed_years = r.closed_years;
+                st.closed_why = r.closed_why;
+            }
+            continue;
+        }
         if (!biggest || r.arrived_last > biggest->arrived_last) biggest = &r;
         const Group &giver = ab ? *ga : *gb, &taker = ab ? *gb : *ga;
         RouteEnd &give_end = ab ? st.a : st.b, &take_end = ab ? st.b : st.a;
@@ -762,10 +777,28 @@ RouteStory route_story(const Society &s, SocietyWorld &world, int32_t a, int32_t
         st.path.push_back(st.b.where);
     }
     // What they said lately, at each end (newest first).
+    // Only what bears on this way: trade itself, or a good that goes along it, and no line twice.
     std::vector<int32_t> heard;  // voices shown already: each end speaks for itself
+    std::unordered_set<std::string> lines_said;
+    std::vector<std::string> carried;
+    for (const Route &r : s.routes)
+        if (r.open && ((r.from == a && r.to == b) || (r.from == b && r.to == a))) carried.push_back(good_name(r.good));
+    if (carried.empty() && st.load.good >= 0) carried.push_back(good_name(st.load.good));
+    auto bears = [&](const Voice &v) {
+        std::string text = v.text;
+        for (char &c : text) c = static_cast<char>(std::tolower(static_cast<unsigned char>(c)));
+        const bool named = std::any_of(carried.begin(), carried.end(), [&](const std::string &good) {
+            for (size_t at = text.find(good); at != std::string::npos; at = text.find(good, at + 1))
+                if ((at == 0 || !std::isalpha(static_cast<unsigned char>(text[at - 1]))) &&
+                    (at + good.size() == text.size() || !std::isalpha(static_cast<unsigned char>(text[at + good.size()]))))
+                    return true;
+            return false;
+        });
+        return (named || v.topic == VoiceTopic::Trade) && lines_said.insert(v.text).second;
+    };
     for (auto it = s.voices.rbegin(); it != s.voices.rend(); ++it) {
         RouteEnd *e = it->group == a ? &st.a : it->group == b ? &st.b : nullptr;
-        if (!e || e->said.size() >= 3) continue;
+        if (!e || e->said.size() >= 3 || !bears(*it)) continue;
         e->said.push_back({it->text, it->speaker, it->years, true, it->where});
         heard.push_back(it->id);
     }
@@ -786,6 +819,7 @@ RouteStory route_story(const Society &s, SocietyWorld &world, int32_t a, int32_t
             return x.first != y.first ? x.first < y.first : x.second->years > y.second->years;
         });
         for (size_t i = 0; i < near.size() && e->said.size() < 2; ++i) {
+            if (!bears(*near[i].second)) continue;
             e->said.push_back({near[i].second->text, near[i].second->speaker, near[i].second->years, false, near[i].second->where});
             heard.push_back(near[i].second->id);
         }

@@ -7,8 +7,10 @@
 # - Boats on a sea crossing: their number follows what the crossing carried
 #   in its last full year. They stand for traffic, not crews or cargoes.
 # - Dots in the good's colour move along a land route, from giver to taker.
-# - A crossing closed by storms, or a route closed by war, stays a while
-#   as a faint dashed line.
+# - A way open with nothing carried in a year is a thin, faint line (quiet). A
+#   crossing closed by storms, or a route closed by war, stays a while as a
+#   broken one, unless the two places trade by another way now. (Peoples who
+#   have only met are joined by dots: SocietyView's contacts.)
 # - The pointer on a line: the goods and how much arrives, the days by land
 #   and by sea, and why it closed if it did. On a village (society_view):
 #   what it makes, and what it gets and gives by trade.
@@ -23,6 +25,9 @@ const SEA := Color(0.80, 0.92, 1.0)
 const SICK_RETURN := 20  # sim living.h kSickReturn: years after which a sickness that died out can strike again
 const CLOSED := Color(0.75, 0.70, 0.66)
 const SHOWN_CLOSED_YEARS := 10.0
+# How a way between two places stands (sim RouteStory::Status), and how its line is drawn.
+const STATUS := ["Active", "Quiet", "Closed", "No trade"]
+const STATUS_WORDS := ["goods came in the last year", "open, but nothing has come in a year", "no goods can go", "no goods have gone between them"]
 const BOAT_BANDS := [780.0, 1800.0, 45.0, 120.0, 140.0]
 const SKIFF_BANDS := [660.0, 1200.0, 40.0, 90.0, 100.0]
 const LANDING_BANDS := [540.0, 1400.0, 35.0, 100.0, 110.0]
@@ -58,6 +63,7 @@ var _wagons_lod1: MultiMeshInstance3D
 var _packs: MultiMeshInstance3D
 var _packs_lod1: MultiMeshInstance3D
 var _packs_bounds := AABB()
+var _walkers: MultiMeshInstance3D  # the people who go with them, seen from close by
 var _packs_sent := false  # set_trade_pack_meshes waits for the sim
 var drive := -1.0                 # sprint 13 captures: the boats' step a frame while paused (-1: follow time)
 var _dots: MultiMeshInstance3D
@@ -86,13 +92,53 @@ var _skiff_bounds: AABB
 var _wagon_bounds: AABB
 
 
-var _lines_mat: StandardMaterial3D
+var _lines_mat: ShaderMaterial
+
+
+static func line_material(priority: int) -> ShaderMaterial:
+	var mat := ShaderMaterial.new()
+	mat.shader = preload("res://assets/shaders/trade_line.gdshader")
+	mat.render_priority = priority
+	return mat
+
+
+# A route lit up: its path as one bright line (the strips the shader reads, as sim_trade.cpp lays them).
+static func lit_line(path: PackedVector3Array, colour: Color, lift: float) -> ArrayMesh:
+	var verts := PackedVector3Array()
+	var sides := PackedVector3Array()
+	var uvs := PackedVector2Array()
+	var styles := PackedVector2Array()
+	var cols := PackedColorArray()
+	var indices := PackedInt32Array()
+	for i in path.size() - 1:
+		var a := path[i] * (1.0 + lift)
+		var b := path[i + 1] * (1.0 + lift)
+		var side := a.cross(b - a).normalized()
+		var base := verts.size()
+		for k in 4:
+			verts.append(a if k < 2 else b)
+			sides.append(side)
+			uvs.append(Vector2(0.0, -1e-4 if k % 2 == 0 else 1e-4))
+			styles.append(Vector2(3.0, 0.0))
+			cols.append(colour)
+		indices.append_array(PackedInt32Array([base, base + 1, base + 2, base + 1, base + 3, base + 2]))
+	var arrays := []
+	arrays.resize(Mesh.ARRAY_MAX)
+	arrays[Mesh.ARRAY_VERTEX] = verts
+	arrays[Mesh.ARRAY_NORMAL] = sides
+	arrays[Mesh.ARRAY_TEX_UV] = uvs
+	arrays[Mesh.ARRAY_TEX_UV2] = styles
+	arrays[Mesh.ARRAY_COLOR] = cols
+	arrays[Mesh.ARRAY_INDEX] = indices
+	var mesh := ArrayMesh.new()
+	mesh.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, arrays)
+	return mesh
 
 
 # One Continuous Zoom: the routes' lines fade in as the camera comes down past the close detail's edge.
 func set_fade(amount: float) -> void:
 	if _lines_mat:
-		_lines_mat.albedo_color = Color(1.0, 1.0, 1.0, amount)
+		_lines_mat.set_shader_parameter("fade", amount)
 
 
 func setup(main_node: Node, society_view: Node) -> void:
@@ -101,13 +147,7 @@ func setup(main_node: Node, society_view: Node) -> void:
 	name = "Trade"
 	_lines = MeshInstance3D.new()
 	_lines.name = "TradeRoutes"
-	var mat := StandardMaterial3D.new()
-	mat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
-	mat.vertex_color_use_as_albedo = true
-	mat.vertex_color_is_srgb = true
-	mat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
-	mat.cull_mode = BaseMaterial3D.CULL_DISABLED
-	mat.render_priority = 2  # after the peoples' land tint
+	var mat := line_material(2)  # after the peoples' land tint
 	_lines.material_override = mat
 	_lines_mat = mat
 	_lines.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
@@ -197,6 +237,10 @@ func setup(main_node: Node, society_view: Node) -> void:
 			node.multimesh.use_custom_data = true
 			node.material_override = SceneryAssets.material(main, 5)
 		_packs_bounds = AssetClearance.lod_bounds(_packs, _packs_lod1)
+		_walkers = _multimesh("TradeWalkers", SceneryAssets.mesh("people/porter_local/LOD0"))
+		_walkers.multimesh.use_colors = false
+		_walkers.multimesh.use_custom_data = true
+		_walkers.material_override = SceneryAssets.material(main, 5)
 	_set_ranges()
 
 
@@ -348,6 +392,7 @@ func clear() -> void:
 		_task_out = {}
 	if main != null and main.sim != null:
 		main.sim.clear_trade_view()
+		_packs_sent = false  # it lets go of their meshes too
 	_clear_line_chunks()
 	_pending_docks = false
 	_pending_cargo = false
@@ -368,7 +413,7 @@ func clear() -> void:
 	if _wagons_lod1 != null:
 		_wagons_lod1.multimesh.instance_count = 0
 		_wagons_lod1.visible = false
-	for node in [_packs, _packs_lod1]:
+	for node in [_packs, _packs_lod1, _walkers]:
 		if node != null:
 			node.multimesh.instance_count = 0
 			node.visible = false
@@ -433,6 +478,7 @@ func sync(state: Dictionary) -> void:
 	if not close:
 		_fetch_serial += 1  # a fetch still out is for the close view: it is dropped
 		main.sim.clear_trade_view()
+		_packs_sent = false  # it lets go of their meshes too
 		_pair_count = 0
 		_clear_line_chunks()
 		_pending_docks = false
@@ -608,7 +654,7 @@ func _process(delta: float) -> void:
 func _move(delta: float) -> void:
 	if not view.visible or _pair_count == 0 or view.zoom_band() == 2:
 		_last_move_phase = -1.0
-		for node in [_boats, _boats_lod1, _wakes, _dots, _skiffs, _skiffs_lod1, _skiff_wakes, _wagons, _wagons_lod1, _packs, _packs_lod1]:
+		for node in [_boats, _boats_lod1, _wakes, _dots, _skiffs, _skiffs_lod1, _skiff_wakes, _wagons, _wagons_lod1, _packs, _packs_lod1, _walkers]:
 			if node != null:
 				node.multimesh.instance_count = 0
 				node.visible = false
@@ -650,7 +696,7 @@ func _move(delta: float) -> void:
 	var known: Array = view._known()
 	if _packs != null and not _packs_sent:
 		# The sim is made after this view's setup: hand it the pack trains' meshes on first use.
-		main.sim.set_trade_pack_meshes(_packs.multimesh, _packs_lod1.multimesh, _packs_bounds)
+		main.sim.set_trade_pack_meshes(_packs.multimesh, _packs_lod1.multimesh, _packs_bounds, _walkers.multimesh)
 		_packs_sent = true
 	# The movers are drawn about the floating origin (exact in float32), where they move smoothly.
 	var anchor: Vector3 = main.rig.world_origin
@@ -662,7 +708,7 @@ func _move(delta: float) -> void:
 		_wagons.multimesh if _wagons != null else null,
 		_wagons_lod1.multimesh if _wagons_lod1 != null else null,
 		_skiffs.multimesh, _skiffs_lod1.multimesh, _skiff_wakes.multimesh, anchor)
-	for node in [_boats, _boats_lod1, _wakes, _dots, _wagons, _wagons_lod1, _skiffs, _skiffs_lod1, _skiff_wakes, _packs, _packs_lod1]:
+	for node in [_boats, _boats_lod1, _wakes, _dots, _wagons, _wagons_lod1, _skiffs, _skiffs_lod1, _skiff_wakes, _packs, _packs_lod1, _walkers]:
 		if node != null:
 			(node as Node3D).position = anchor
 	_boats.visible = counts[0] > 0
@@ -679,6 +725,7 @@ func _move(delta: float) -> void:
 	if _packs != null:
 		_packs.visible = counts.size() > 9 and counts[9] > 0
 		_packs_lod1.visible = counts.size() > 10 and counts[10] > 0
+		_walkers.visible = counts.size() > 11 and counts[11] > 0
 
 
 # --- The pointer ----------------------------------------------------------------------------
@@ -780,15 +827,18 @@ static func route_info(p: Dictionary, groups: Dictionary, so: Dictionary) -> Dic
 			way.append("%s by sea" % _days(sea))
 		if not way.is_empty():
 			lines.append(", ".join(way))
-	var closed := ""
+	var carried := 0.0
+	for r in open_routes:
+		carried += float(r.get("arrived_last", 0.0)) + float(r.get("arrived", 0.0))
+	if not open_routes.is_empty() and carried < 1.0:
+		lines.push_front(STATUS[1] + ": " + STATUS_WORDS[1])
 	if open_routes.is_empty() and not closed_routes.is_empty():
 		var c: Dictionary = closed_routes[0]
-		closed = "Closed in year %d: %s" % [Game.part2_year(float(c.get("closed_years", 0.0))), String(c.get("closed_why", ""))]
-		lines.append(closed)
+		lines.append("Closed in year %d: %s" % [Game.part2_year(float(c.get("closed_years", 0.0))), String(c.get("closed_why", ""))])
 	var title := "%s ⇄ %s" % [Game.sentence(place_short(a)), place_short(b)]
 	var good := int(p.get("main_good", -1))
 	return {"icon": "trade", "colour": GOOD_COLOURS[clampi(good, 0, GOOD_COLOURS.size() - 1)] if p["open"] else CLOSED,
-		"title": title, "lines": lines, "closed": closed}
+		"title": title, "lines": lines}
 
 
 static func _days(d: float) -> String:

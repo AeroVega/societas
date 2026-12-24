@@ -141,8 +141,7 @@ func _add_entry(e: Dictionary) -> void:
 		actions.add_child(b)
 		box.add_child(detail)
 	if e.get("has_place", false):
-		var dir: Vector3 = e["direction"]
-		actions.add_child(ShellTheme.button("Go there", func(): main.ui.shell.look_at_place(dir), "QuietButton"))
+		actions.add_child(ShellTheme.button("See the bridge" if e.has("bridge") else "Go there", func(): main.travel.to_record(e), "QuietButton"))
 	if actions.get_child_count() > 0:
 		box.add_child(actions)
 

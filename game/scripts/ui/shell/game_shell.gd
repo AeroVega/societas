@@ -377,10 +377,7 @@ func show_powers(on: bool) -> void:
 
 func toggle(page: String) -> void:
 	if showing() == page and _workspace.is_visible_in_tree():
-		if _trail.size() > 1:
-			back()
-		else:
-			close()
+		_step_back()
 	else:
 		main.close_open_panel()
 		open(page, {}, "new" if page in HOMES else "push")
@@ -431,7 +428,7 @@ func open(page: String, args: Dictionary, how := "push") -> void:
 			_trail = _trail.slice(0, 1) if String(_trail[0]["page"]) in HOMES and page not in HOMES else []
 		elif how == "replace":
 			_trail.pop_back()
-	_trail.append({"page": page, "args": args, "opened": {}, "scroll": 0, "pose": {}})
+	_trail.append({"page": page, "args": args, "opened": {}, "scroll": 0, "pose": {}, "from": {}})
 	while _trail.size() > TRAIL_MAX:
 		_trail.pop_front()
 	_show_top()
@@ -466,7 +463,29 @@ func _leave_page() -> void:
 	moving = false
 
 
+# The view before the player was taken somewhere from this page: Back puts it back first.
+func keep_view() -> void:
+	if _trail.is_empty() or not (_trail[-1]["from"] as Dictionary).is_empty():
+		return
+	_trail[-1]["from"] = pose()
+	_sync_back()
+
+
+func _view_to_return_to() -> bool:
+	return not _trail.is_empty() and not (_trail[-1]["from"] as Dictionary).is_empty()
+
+
 func back() -> void:
+	if _view_to_return_to():
+		var from: Dictionary = _trail[-1]["from"]
+		_trail[-1]["from"] = {}
+		restore_pose(from)
+		_sync_back()
+		return
+	_step_back()
+
+
+func _step_back() -> void:
 	if _trail.size() <= 1:
 		close()
 		return
@@ -484,6 +503,7 @@ func back() -> void:
 func close() -> void:
 	_leave_page()
 	_trail.clear()
+	main.travel.forget()
 	if _workspace.visible:
 		UiMotion.conceal(_workspace, Vector2(1.0, 0.0), false)
 	_marks.marks = []
@@ -498,7 +518,7 @@ func cancel() -> bool:
 		main.ui.part2._route.stop_follow()
 		refresh_page()
 		return true
-	if _trail.is_empty() or (_trail.size() == 1 and showing() in HOMES):
+	if _trail.is_empty() or (_trail.size() == 1 and showing() in HOMES and not _view_to_return_to()):
 		return false   # home: Esc is the menu's
 	back()
 	return true
@@ -507,6 +527,7 @@ func cancel() -> bool:
 func _show_top() -> void:
 	var top: Dictionary = _trail[-1]
 	_leave_page()
+	main.travel.forget()
 	_page = PAGES[top["page"]].new()
 	_page.opened = top["opened"]
 	_page.setup(self, top["args"])
@@ -562,10 +583,7 @@ func _after_build() -> void:
 	for b in tabs:
 		_tabs.add_child(b)
 	_tabs.visible = not tabs.is_empty()
-	_back.visible = _trail.size() > 1
-	if _trail.size() > 1:
-		_back.text = "‹  " + _title_of(_trail[-2])
-		_back.tooltip_text = "Back to %s, and to where you were looking (Esc)" % _title_of(_trail[-2])
+	_sync_back()
 	for c in _foot_row.get_children():
 		_foot_row.remove_child(c)
 		c.queue_free()
@@ -576,6 +594,16 @@ func _after_build() -> void:
 	(_foot.get_parent() as Control).visible = not feet.is_empty()
 	_marks.marks = _page.marks()
 	_light(_page.lit_path())
+
+
+func _sync_back() -> void:
+	_back.visible = _trail.size() > 1 or _view_to_return_to()
+	if _view_to_return_to():
+		_back.text = "‹  Your earlier view"
+		_back.tooltip_text = "Back to where you were looking before (Esc)"
+	elif _trail.size() > 1:
+		_back.text = "‹  " + _title_of(_trail[-2])
+		_back.tooltip_text = "Back to %s, and to where you were looking (Esc)" % _title_of(_trail[-2])
 
 
 # A step's name for the Back button, read from what it was about.
@@ -619,13 +647,13 @@ func select_place(id: int) -> void:
 
 
 # A route clicked on the map. From one of its ends, it goes on that trail.
-func select_route(a: int, b: int, points: PackedVector3Array, closed := "") -> void:
+func select_route(a: int, b: int, points: PackedVector3Array) -> void:
 	main.close_open_panel()
 	if showing() == "place" and int(_trail[-1]["args"].get("group", -1)) in [a, b]:
 		var here := int(_trail[-1]["args"]["group"])
-		_open_route(here, b if here == a else a, points, false, "push", closed)
+		_open_route(here, b if here == a else a, points, false, "push")
 	else:
-		_open_route(a, b, points, false, "new", closed)
+		_open_route(a, b, points, false, "new")
 
 
 # Open land clicked on the map: what it holds. With the land's page open, it reads the new place.
@@ -644,19 +672,19 @@ func open_place(id: int, fly: bool, push := true) -> void:
 	open("place", {"group": id}, "push" if push else "new")
 	var g: Dictionary = main.sim.get_group(id)
 	if fly and not g.is_empty():
-		look_at_place(main.society_view.village_site(g).normalized())   # where it is drawn, not its district's centre
+		main.travel.to_town(g, false)   # the page before keeps the view
 
 
 func open_route(a: int, b: int, points: PackedVector3Array, frame: bool) -> void:
 	_open_route(a, b, points, frame, "push")
 
 
-func _open_route(a: int, b: int, points: PackedVector3Array, frame: bool, how: String, closed := "") -> void:
+func _open_route(a: int, b: int, points: PackedVector3Array, frame: bool, how: String) -> void:
 	if points.size() < 2:
 		for p in trade_of(a):
 			if int(p["other"]) == b:
 				points = p["path"]
-	open("route", {"a": a, "b": b, "points": points, "closed": closed}, how)
+	open("route", {"a": a, "b": b, "points": points}, how)
 	if frame:
 		_frame_ends(main.sim.get_group(a), main.sim.get_group(b))
 
@@ -668,7 +696,7 @@ func _frame_ends(a: Dictionary, b: Dictionary) -> void:
 	var from: Vector3 = (a["direction"] as Vector3).normalized()
 	var to: Vector3 = (b["direction"] as Vector3).normalized()
 	var clear := maxf(size.x - WIDTH - EDGE, size.x * 0.5) / maxf(size.y, 1.0)   # the map's width beside the workspace, in heights
-	fly_clear((from + to).normalized(), clampf(from.angle_to(to) * 2.0 / clear, 0.018, 0.6))
+	main.travel.over((from + to).normalized(), clampf(from.angle_to(to) * 2.0 / clear, 0.018, 0.6))
 
 
 # From the report: the place where something happened, and what to look for there.
@@ -676,20 +704,17 @@ func visit_change(c: Dictionary) -> void:
 	open("place", {"group": int(c.get("group", -1)), "direction": c.get("direction", Vector3.ZERO),
 		"note": {"title": String(c["title"]), "text": String(c["text"]), "voice": String(c.get("voice", "")), "speaker": String(c.get("speaker", ""))}})
 	var g: Dictionary = main.sim.get_group(int(c.get("group", -1)))
-	look_at_place(c.get("direction", Vector3.ZERO) if g.is_empty() else main.society_view.village_site(g).normalized())
+	if g.is_empty():
+		main.travel.to_land(c.get("direction", Vector3.ZERO), String(c["title"]))
+	else:
+		main.travel.to_town(g, false)
 
 
 # --- The view, kept and put back --------------------------------------------------------------------
 
 func pose() -> Dictionary:
-	var rig: CameraRig = main.rig
-	var at := rig.target
-	var d := rig._target_dist
-	if rig.flying():   # where it is going, not where it is
-		var to: PackedFloat64Array = rig._fly["to"]
-		at = Vector3(to[0], to[1], to[2])
-		d = exp(float(rig._fly["l1"]))
-	return {"at": at, "dist": d, "heading": rig.heading, "tilt": rig.tilt_bias}
+	var rig: CameraRig = main.rig   # where it is going, not where it is
+	return {"at": rig.destination(), "dist": rig.destination_dist(), "heading": rig.heading, "tilt": rig.tilt_bias, "side": rig.side_goal, "held": rig.held}
 
 
 func restore_pose(p: Dictionary) -> void:
@@ -700,7 +725,9 @@ func restore_pose(p: Dictionary) -> void:
 	if (now["at"] as Vector3).angle_to(p["at"]) < 1e-5 and absf(float(now["dist"]) / float(p["dist"]) - 1.0) < 0.01 \
 			and absf(angle_difference(float(now["heading"]), float(p["heading"]))) < 0.01 and absf(float(now["tilt"]) - float(p["tilt"])) < 0.01:
 		return
-	rig.fly_to(p["at"], float(p["dist"]))
+	main.travel.forget()
+	rig.fly_to(p["at"], float(p["dist"]), -1.0, float(p["side"]))
+	rig.held = p["held"]
 	if UiMotion.reduced():
 		rig.heading = p["heading"]
 		rig.tilt_bias = p["tilt"]
@@ -739,17 +766,17 @@ func _ground_key() -> String:
 	return "%.3f|%d|%s" % [main.globe.exaggeration_now, main.region_view.terrain_revision, main.region_view.close]
 
 
-func look_at_place(direction: Vector3) -> void:
-	main.show_problem(direction)
-
-
-# Flies so that a place stands in the middle of the map left clear of the workspace.
-func fly_clear(direction: Vector3, d: float) -> void:
-	var up := direction.normalized()
-	var f: Array = RegionView.frame_at(up)
-	var right: Vector3 = (f[2] as Vector3) * cos(main.rig.heading) - (f[1] as Vector3) * sin(main.rig.heading)
-	var across := 2.0 * d * tan(deg_to_rad(CameraRig.fov_at(d) * 0.5)) * size.x / maxf(size.y, 1.0)
-	main.rig.fly_to((up + right * across * 0.5 * minf(covered() / maxf(size.x, 1.0), 0.5)).normalized(), d)
+# Where the middle of the map left clear is while the workspace covers the right of it: a share of half the
+# width, to the left (CameraRig.side). What stands at the left beside the middle of the screen covers it too.
+func clear_side() -> float:
+	if covered() == 0.0:
+		return 0.0
+	var from := 0.0
+	for c: Control in [main.ui.layers, main.outliner, main.news_feed, main.ui.continent_map]:
+		var at := c.get_global_rect()
+		if c.is_visible_in_tree() and at.position.y < size.y * 0.65 and at.end.y > size.y * 0.35:
+			from = maxf(from, at.end.x)
+	return clampf((covered() - from) / maxf(size.x, 1.0), 0.0, 0.5)
 
 
 # --- Interventions and generations --------------------------------------------------------------------
@@ -972,7 +999,7 @@ func _place() -> void:
 
 # How much of the map's right side is under the workspace.
 func covered() -> float:
-	return WIDTH + EDGE if _workspace.visible else 0.0
+	return WIDTH + EDGE if _workspace.visible and not _workspace.has_meta("ui_motion_closing") else 0.0
 
 
 func _unhandled_input(event: InputEvent) -> void:
@@ -1000,23 +1027,37 @@ class MapMarks extends Control:
 		if main == null or main.rig == null or main.region_view == null:
 			return
 		var face := ShellTheme.bold()
-		for m in marks:
+		var all := marks
+		var come: Dictionary = main.travel.mark
+		if not come.is_empty() and not marks.any(func(m): return m.get("group", -1) == come.get("group", -2)):
+			all = marks + [come]
+		# What is being followed carries its own words: a ring it stands in stays away.
+		var moving := Vector2.INF
+		if come.get("bare", false) and not main.rig.behind(come["at"].call()):
+			moving = main.rig.screen_point(come["at"].call())
+		for m in all:
 			var at := Vector3.ZERO
-			if m.has("group"):
+			if m.has("at"):
+				at = m["at"].call()
+			elif m.has("group"):
 				var g: Dictionary = main.sim.get_group(int(m["group"]))
 				if g.is_empty():
 					continue
 				at = shell.site_of(g)
 			else:
-				at = main.rig.surface_at((m["direction"] as Vector3).normalized())
+				var there: Vector3 = m["where"].call() if m.has("where") else m["direction"]
+				at = main.rig.surface_at(there.normalized())
 			if at == Vector3.ZERO or main.rig.behind(at):
 				continue
 			var p: Vector2 = main.rig.screen_point(at)
 			if not Rect2(Vector2.ZERO, size).grow(40.0).has_point(p):
 				continue
+			if not m.has("bare") and p.distance_to(moving) < 90.0:
+				continue
 			var ring := p - Vector2(0, 8)
-			draw_arc(ring, 25.0, 0.0, TAU, 40, Color(0.05, 0.05, 0.07, 0.75), 5.0, true)
-			draw_arc(ring, 25.0, 0.0, TAU, 40, ShellTheme.ACCENT, 2.5, true)
+			if not m.get("bare", false):
+				draw_arc(ring, 25.0, 0.0, TAU, 40, Color(0.05, 0.05, 0.07, 0.75), 5.0, true)
+				draw_arc(ring, 25.0, 0.0, TAU, 40, ShellTheme.ACCENT, 2.5, true)
 			var words := String(m.get("name", ""))
 			var w := face.get_string_size(words, HORIZONTAL_ALIGNMENT_LEFT, -1, ShellTheme.BODY).x
 			var plate := Rect2(ring + Vector2(-w * 0.5 - 9.0, 14.0), Vector2(w + 18.0, 25.0))

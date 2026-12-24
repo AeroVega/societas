@@ -388,7 +388,8 @@ void SimCore::_bind_methods() {
                                   "turn_margin", "mm_boats0", "mm_boats1", "mm_wakes", "mm_dots", "mm_wagons0",
                                   "mm_wagons1", "mm_skiffs0", "mm_skiffs1", "mm_skiff_wakes", "anchor"),
                          &SimCore::step_trade_traffic, DEFVAL(Vector3()));
-    ClassDB::bind_method(D_METHOD("set_trade_pack_meshes", "mm0", "mm1", "bounds"), &SimCore::set_trade_pack_meshes);
+    ClassDB::bind_method(D_METHOD("set_trade_pack_meshes", "mm0", "mm1", "bounds", "walkers"), &SimCore::set_trade_pack_meshes);
+    ClassDB::bind_method(D_METHOD("trade_way", "route"), &SimCore::trade_way);
     ClassDB::bind_method(D_METHOD("hover_trade_route", "screen", "camera", "projection", "viewport_size",
                                   "near_plane", "px", "ray_origin", "ray_dir", "ray_angle"),
                          &SimCore::hover_trade_route);
@@ -905,6 +906,26 @@ Dictionary SimCore::route_story(int a, int b) {
     d["delivered"] = st.delivered;
     d["cargo_years"] = st.cargo_years;
     d["cargo"] = String::utf8(st.cargo.c_str());
+    d["status"] = static_cast<int>(st.status);
+    d["closed_years"] = st.closed_years;
+    d["closed_why"] = String::utf8(st.closed_why.c_str());
+    if (st.load.route >= 0) {
+        Dictionary l;
+        l["route"] = st.load.route;
+        l["from"] = st.load.from;
+        l["to"] = st.load.to;
+        l["good"] = st.load.good;
+        l["years"] = st.load.years;
+        l["sent"] = st.load.sent;
+        l["arrived"] = st.load.arrived;
+        l["land_days"] = st.load.land_days;
+        l["river_days"] = st.load.river_days;
+        l["sea_days"] = st.load.sea_days;
+        PackedInt32Array hops;
+        for (const int32_t h : st.load.hops) hops.push_back(h);
+        l["hops"] = hops;
+        d["load"] = l;
+    }
     return d;
 }
 
@@ -1915,6 +1936,11 @@ Array SimCore::get_record() const {
         r["open"] = e.open;
         r["people"] = e.people;
         r["cause_record"] = e.cause_record;
+        // A bridge's entry: the river cell it spans, so the way there is to the bridge itself.
+        if (held_->grid)
+            for (const core::Bridge &b : held_->society.bridges)
+                if (b.record == e.id && b.cell >= 0 && b.cell < held_->grid->cell_count())
+                    r["bridge"] = to_godot(held_->grid->center(b.cell));
         out.push_back(r);
     }
     return out;
@@ -1946,6 +1972,11 @@ Array SimCore::get_news_feed() const {
         r["problem"] = it->problem;
         r["group_id"] = it->group_id;
         r["people_id"] = it->people_id;
+        if (it->has_place && held_->grid)   // news of a bridge: the bridge itself, as in get_record
+            for (const core::Bridge &b : held_->society.bridges)
+                if (b.cell >= 0 && b.cell < held_->grid->cell_count() && std::abs(b.years - it->years) < 0.01 &&
+                    core::length(held_->grid->center(b.cell) - it->place) < 1e-9)
+                    r["bridge"] = r["direction"];
         out.push_back(r);
     }
     return out;
