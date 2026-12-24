@@ -2051,6 +2051,13 @@ func _to_chapter(i: int) -> void:
 	await _wait_for(func():
 		j.skip()
 		return j.mode == LifeJourney.REST and j._dip == 0 and j.at == i, 120.0)
+	# The way down to it was laid over the land as it is drawn: the eye never comes near the ground.
+	var flight: LifeFlight = j.passage["flight"]
+	var low := INF
+	for k in range(0, flight.samples(), 3):
+		low = minf(low, flight.height_of_eye(main, k))
+	low *= float(main.state["params"]["radius_km"]) * 1000.0
+	_check(j.at == i and low > 40.0, "the flight to chapter %d keeps clear of the land (%.0f m at the least)" % [i, low])
 
 
 # Land well away from every chapter's place, not high and not by the sea.
