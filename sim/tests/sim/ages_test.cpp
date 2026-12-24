@@ -312,6 +312,29 @@ TEST_CASE("ages: what is shaped stays, and only what is to come changes") {
     CHECK(s->elevation()[s->grid().cell_at(ashore.place)] == high);
 }
 
+TEST_CASE("ages: look_ahead with green_before_hint matches unhinted look_ahead") {
+    const World s = made(small_world(1));
+    go_to(*s, ChapterKind::FirstLife);
+    const double hint = green_share(*s);
+    s->apply(raise(s->eon().chapters.back().place, 600.0, 1200.0));
+    rest(*s);
+    const std::vector<uint8_t> bytes = s->save();
+    const AgesOutlook plain = look_ahead(bytes);
+    const AgesOutlook hinted = look_ahead(bytes, hint);
+    CHECK(hinted.valid == plain.valid);
+    CHECK(hinted.reason == plain.reason);
+    CHECK(hinted.changes == plain.changes);
+    CHECK(hinted.green_before == doctest::Approx(plain.green_before));
+    CHECK(hinted.green_share == doctest::Approx(plain.green_share));
+    REQUIRE(hinted.chapters.size() == plain.chapters.size());
+    for (size_t i = 0; i < plain.chapters.size(); ++i) {
+        CHECK(hinted.chapters[i].kind == plain.chapters[i].kind);
+        CHECK(hinted.chapters[i].years == doctest::Approx(plain.chapters[i].years));
+        CHECK(hinted.chapters[i].title == plain.chapters[i].title);
+        CHECK(hinted.chapters[i].where == plain.chapters[i].where);
+    }
+}
+
 // A band's place and a hardship can hang on a hair, and a world committed at once
 // has a climate still finding its balance: neither is the player's doing.
 TEST_CASE("ages: a touch at the pole does not move what was to come") {

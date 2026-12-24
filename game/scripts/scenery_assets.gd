@@ -146,21 +146,33 @@ static func keys() -> Array:
 # The shared material for a kind of scenery (scenery.gdshader's `kind`),
 # registered with the globe so it reads the same data and light as the land.
 static var _materials := {}
+static var _registered_globe := {}
 static var _palette: ImageTexture
+
+
+static func _ensure_globe_material(main: Node, key: String, m: ShaderMaterial) -> void:
+	if main == null or main.globe == null:
+		return
+	var gid: int = main.globe.get_instance_id()
+	if _registered_globe.get(key, 0) != gid:
+		_registered_globe[key] = gid
+		main.globe.add_surface_material(m)
 
 
 static func material(main: Node, kind: int) -> ShaderMaterial:
 	var key := str(kind)
 	if _materials.has(key) and is_instance_valid(_materials[key]):
-		return _materials[key]
+		var cached: ShaderMaterial = _materials[key]
+		_ensure_globe_material(main, key, cached)
+		return cached
 	if _palette == null:
 		_palette = SceneryPalette.texture()
 	var m := ShaderMaterial.new()
 	m.shader = load("res://assets/shaders/scenery.gdshader")
 	m.set_shader_parameter("palette", _palette)
 	m.set_shader_parameter("kind", kind)
-	main.globe.add_surface_material(m)
 	_materials[key] = m
+	_ensure_globe_material(main, key, m)
 	return m
 
 
@@ -172,7 +184,9 @@ static func plant_material(main: Node, family: String) -> ShaderMaterial:
 	var palm := family == "tree_palm"
 	var key := "leafy cover" if cover else ("leafy palm" if palm else "leafy tree")
 	if _materials.has(key) and is_instance_valid(_materials[key]):
-		return _materials[key]
+		var cached: ShaderMaterial = _materials[key]
+		_ensure_globe_material(main, key, cached)
+		return cached
 	if _palette == null:
 		_palette = SceneryPalette.texture()
 	var m := ShaderMaterial.new()
@@ -182,8 +196,8 @@ static func plant_material(main: Node, family: String) -> ShaderMaterial:
 	m.set_shader_parameter("far_trees", load("res://assets/art/foliage/far.png"))
 	m.set_shader_parameter("cover", cover)
 	m.set_shader_parameter("palm", palm)
-	main.globe.add_surface_material(m)
 	_materials[key] = m
+	_ensure_globe_material(main, key, m)
 	return m
 
 

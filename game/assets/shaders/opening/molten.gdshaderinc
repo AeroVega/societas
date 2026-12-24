@@ -7,7 +7,6 @@ uniform float lava_time = 0.0;
 uniform float melt = 1.0;        // 1 an ocean of magma, 0 dark crust
 uniform vec4 strikes[6];         // where something struck (in the planet's frame), and how wide
 uniform vec4 strike_heat[6];     // x: how hot now, y: how far its wave has run (radians), z: the wave's strength
-uniform mat3 planet_basis = mat3(1.0);  // the planet's frame in the world
 
 varying vec3 v_dir;
 varying vec3 v_world;

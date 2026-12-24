@@ -51,14 +51,6 @@ uniform float land_contours = 1.0;
 uniform float land_patterns = 1.0;
 uniform float society_season = 1.0;    // Part 2 crop & deciduous season, 0..4 (default 1.0 on globe)
 
-// A point's place on the cube-sphere map: distortion-free local km on the dominant cube face.
-vec2 local_km(vec3 up) {
-	vec2 lp;
-	vec3 e0, n0;
-	cube_local_km(up, -1, lp, e0, n0);
-	return lp;
-}
-
 // Three numbers of a whole cell's own (PCG3D, Jarzynski and Olano 2020). hash12 and hash22 come
 // close to repeating every 97 cells, which shows as a pattern over open country.
 vec3 cell_hash(vec2 cell) {
@@ -418,38 +410,6 @@ float sample_triplanar_scalar(sampler2D tex, vec3 p, vec3 w, float scale) {
 	if (w.y > 0.004) { sum += texture(tex, p.xz * scale).r * w.y; wsum += w.y; }
 	if (w.z > 0.004) { sum += texture(tex, p.xy * scale).r * w.z; wsum += w.z; }
 	return sum / max(wsum, 1e-5);
-}
-
-// Multi-channel triplanar sample (RGB: FBM, ridged mountain, fine grain).
-vec3 sample_triplanar_rgb(sampler2D tex, vec3 p, vec3 w, float scale) {
-	vec3 sum = vec3(0.0);
-	float wsum = 0.0;
-	if (w.x > 0.004) { sum += texture(tex, p.yz * scale).rgb * w.x; wsum += w.x; }
-	if (w.y > 0.004) { sum += texture(tex, p.xz * scale).rgb * w.y; wsum += w.y; }
-	if (w.z > 0.004) { sum += texture(tex, p.xy * scale).rgb * w.z; wsum += w.z; }
-	return sum / max(wsum, 1e-5);
-}
-
-// Whiteout triplanar normal blending (Ben Golus) in planet object/world space.
-// Unpacks tangent-space normal maps and blends seamlessly across all 3 axes around `base_n`.
-vec3 sample_triplanar_normal_ws(sampler2D tex, vec3 p, vec3 base_n, vec3 w, float scale, float strength) {
-	vec3 sum = vec3(0.0);
-	if (w.x > 0.004) {
-		vec3 tx = texture(tex, p.yz * scale).xyz * 2.0 - 1.0;
-		tx.xy *= strength;
-		sum += vec3(abs(tx.z) * base_n.x, tx.x + base_n.y, tx.y + base_n.z) * w.x;
-	}
-	if (w.y > 0.004) {
-		vec3 ty = texture(tex, p.xz * scale).xyz * 2.0 - 1.0;
-		ty.xy *= strength;
-		sum += vec3(ty.x + base_n.x, abs(ty.z) * base_n.y, ty.y + base_n.z) * w.y;
-	}
-	if (w.z > 0.004) {
-		vec3 tz = texture(tex, p.xy * scale).xyz * 2.0 - 1.0;
-		tz.xy *= strength;
-		sum += vec3(tz.x + base_n.x, tz.y + base_n.y, abs(tz.z) * base_n.z) * w.z;
-	}
-	return normalize(sum);
 }
 
 // Parallel-fetch 3-octave whiteout triplanar normal blend: issues all active axis

@@ -337,19 +337,22 @@ func cancel_comet() -> void:
 	_melt = {}
 	_craft_key = -1
 	_volcanoes.clear()
+	_first_seen.clear()
+	_events.clear()
+	_lava_ages.clear()
+	_growing = false
+	if _columns != null and _columns.multimesh != null:
+		_columns.multimesh.visible_instance_count = 0
+		_columns.visible = false
 	for part in [_streak, _flash, _body, _curtain]:
 		part.visible = false
 	if main and main.globe:
 		main.globe.set_shock(Vector3.UP, 0.0, 0.0)
+		main.globe.set_lava([])
 
 
 func comet_in_flight() -> bool:
 	return _comet_t >= 0.0 and not _struck
-
-
-# Seconds until a body thrown now would land.
-static func arrive_s(severity: int) -> float:
-	return ARRIVE_S[clampi(severity, 0, 4)]
 
 
 # An icy comet, as the older scripts throw it.
@@ -398,14 +401,17 @@ func launch_impact(target: Vector3, order: Dictionary, plan: Dictionary, on_stri
 
 func advance(delta: float, flow_time: float, sun: Vector3, day_night: float, reduced: bool) -> void:
 	# Columns belong to True colour, like the air shell; data views show the ground.
-	_columns.visible = main.globe.overlay == 0
-	_column_mat.set_shader_parameter("flow_time", flow_time)
-	_column_mat.set_shader_parameter("sun_dir", sun)
-	_column_mat.set_shader_parameter("day_night", day_night)
-	_column_mat.set_shader_parameter("drift", 0.0 if reduced else 1.0)
-	(_body.material_override as ShaderMaterial).set_shader_parameter("sun_dir", sun)
-	_curtain_mat.set_shader_parameter("day", lerpf(1.0, smoothstep(-0.15, 0.2, _comet_target.dot(sun)), day_night))
-	if _growing or absf(main.globe.exaggeration_now - _placed_relief) > 0.5:
+	_columns.visible = main.globe.overlay == 0 and _columns.multimesh.visible_instance_count > 0
+	if _columns.visible:
+		_column_mat.set_shader_parameter("flow_time", flow_time)
+		_column_mat.set_shader_parameter("sun_dir", sun)
+		_column_mat.set_shader_parameter("day_night", day_night)
+		_column_mat.set_shader_parameter("drift", 0.0 if reduced else 1.0)
+	if _body.visible:
+		(_body.material_override as ShaderMaterial).set_shader_parameter("sun_dir", sun)
+	if _curtain.visible:
+		_curtain_mat.set_shader_parameter("day", lerpf(1.0, smoothstep(-0.15, 0.2, _comet_target.dot(sun)), day_night))
+	if _growing or (not _events.is_empty() and absf(main.globe.exaggeration_now - _placed_relief) > 0.5):
 		_place_columns()  # new columns rise over GROW_S
 	if not _melt.is_empty():
 		_set_lava()

@@ -116,7 +116,7 @@ func _choose(cam: Camera3D, taken: Array[Rect2], screen: Rect2, cam_dist: float)
 	var font: Font = ThemeDB.fallback_font
 	var screen_h := screen.size.y
 	var cam_dir: Vector3 = view.main.rig.eye().normalized()
-	var min_dot := 0.25 if cam_dist < 0.25 else 0.0
+	var min_dot := maxf(0.25 if cam_dist < 0.25 else 0.0, 1.0 / (1.0 + cam_dist) - 0.03)
 	if _size_cache.size() > 4096:
 		_size_cache.clear()
 	for c in _cands:
@@ -185,10 +185,16 @@ func _choose(cam: Camera3D, taken: Array[Rect2], screen: Rect2, cam_dist: float)
 			s = {"label": label, "alpha": 0.0}
 			_shown[id] = s
 		var lab: Label = s["label"]
-		lab.text = text
-		lab.add_theme_font_size_override("font_size", size_px)
-		var tone := Color(0.97, 0.94, 0.84).lerp(view.people_colour(int(c["people"])).lightened(0.5), 0.22)
-		lab.add_theme_color_override("font_color", tone)
+		if lab.text != text:
+			lab.text = text
+		if int(s.get("size_px", -1)) != size_px:
+			s["size_px"] = size_px
+			lab.add_theme_font_size_override("font_size", size_px)
+		var people_id: int = int(c["people"])
+		if int(s.get("people", -999999)) != people_id:
+			s["people"] = people_id
+			var tone := Color(0.97, 0.94, 0.84).lerp(view.people_colour(people_id).lightened(0.5), 0.22)
+			lab.add_theme_color_override("font_color", tone)
 		s["anchor"] = c["anchor"]
 		s["offset"] = chosen + Vector2(3.0, 1.5)
 		s["want"] = 1.0

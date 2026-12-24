@@ -28,4 +28,8 @@ godot::Vector3 site_of(const societas::Snapshot &s, const societas::Mark &m, con
 std::vector<godot::Vector3> outlying_sites(const societas::Snapshot &s, int cell, const godot::Vector3 &main_site,
                                            const RiverMaskMirror *water);
 
+// Combined main + outlying site choice sharing a single Survey::spots() scan for the cell.
+void choose_site_and_outlying(const societas::Snapshot &s, const societas::Group &g, const RiverMaskMirror *water,
+                              bool want_outlying, godot::Vector3 &site_out, std::vector<godot::Vector3> &outlying_out);
+
 }  // namespace societas_bindings

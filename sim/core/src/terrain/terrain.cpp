@@ -3,16 +3,13 @@
 #include <algorithm>
 #include <cmath>
 
+#include "societas/util/parallel.h"
+
 #include "societas/util/noise.h"
 
 namespace societas {
 
 namespace {
-
-double smoothstep(double e0, double e1, double x) {
-    const double t = std::clamp((x - e0) / (e1 - e0), 0.0, 1.0);
-    return t * t * (3.0 - 2.0 * t);
-}
 
 // Generator parameters. Kept here so the algorithm reads in one place.
 constexpr double kLandShare = 0.30;           // share of the reference sphere that is land
@@ -81,8 +78,11 @@ double TerrainGenerator::elevation_at(const Vec3 &dir_in) const {
 
 void generate_seeded(const HexGrid &grid, uint64_t seed, std::vector<float> &elevation) {
     const TerrainGenerator gen(seed);
-    elevation.resize(grid.cell_count());
-    for (int c = 0; c < grid.cell_count(); ++c) elevation[c] = static_cast<float>(gen.elevation_at(grid.center(c)));
+    const int n = grid.cell_count();
+    elevation.resize(static_cast<size_t>(n));
+    parallel_for(n, parallel_threads(), [&](int b, int e) {
+        for (int c = b; c < e; ++c) elevation[static_cast<size_t>(c)] = static_cast<float>(gen.elevation_at(grid.center(c)));
+    }, 256);
 }
 
 double Heightmap::sample_m(double latitude, double longitude) const {
@@ -104,9 +104,12 @@ double Heightmap::sample_m(double latitude, double longitude) const {
 }
 
 void sample_template(const HexGrid &grid, const Heightmap &map, std::vector<float> &elevation) {
-    elevation.resize(grid.cell_count());
-    for (int c = 0; c < grid.cell_count(); ++c)
-        elevation[c] = static_cast<float>(map.sample_m(grid.latitude(c), grid.longitude(c)));
+    const int n = grid.cell_count();
+    elevation.resize(static_cast<size_t>(n));
+    parallel_for(n, parallel_threads(), [&](int b, int e) {
+        for (int c = b; c < e; ++c)
+            elevation[static_cast<size_t>(c)] = static_cast<float>(map.sample_m(grid.latitude(c), grid.longitude(c)));
+    }, 256);
 }
 
 double ocean_level_for_share(const HexGrid &grid, const std::vector<float> &elevation, double share) {

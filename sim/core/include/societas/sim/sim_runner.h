@@ -544,6 +544,7 @@ private:
     struct OutlookJob {
         std::vector<uint8_t> world;
         uint64_t key = 0;
+        double green_before = -1.0;
     };
     void outlook_loop();
     void follow_outlook(const std::shared_ptr<Snapshot> &snap);  // under sim_mutex_
@@ -554,6 +555,11 @@ private:
     bool outlook_stop_ = false, outlook_busy_ = false;
     std::shared_ptr<const AgesOutlook> outlook_done_;
     uint64_t outlook_key_ = 0;
+    // Cached green_share at the start of the current Age of Life chapter (before edits),
+    // avoiding a second full Simulation deserialization inside look_ahead().
+    uint64_t chapter_green_planet_ = 0;
+    int32_t chapter_green_stage_ = -1;
+    double chapter_green_before_ = -1.0;
     std::thread thread_;
     std::condition_variable wake_;
     std::mutex wake_mutex_;

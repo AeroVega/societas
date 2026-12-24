@@ -9,7 +9,6 @@ extends Node3D
 
 const EXAGGERATION := 12.0     # relief close up (the globe uses 30 from orbit; CameraRig.exaggeration_at)
 const MIN_DIST := CameraRig.MIN_DIST
-const BLEND_S := 3.2            # the film's last flight, down from orbit
 # Close detail comes on below CLOSE_IN over known land and goes off above
 # CLOSE_OUT (or over unknown land); haze, light and clouds follow distance.
 const CLOSE_IN := 0.16
@@ -233,10 +232,6 @@ func set_tree_density(density: PackedFloat32Array) -> void:
 		m.set_shader_parameter("tree_density", density)
 
 
-func set_deciduous_share(_share: PackedFloat32Array) -> void:
-	pass
-
-
 func set_scenery_handoffs(forest_km: Vector2, boulder_km: Vector2) -> void:
 	for m in [_material, _interior_material, _close_material, _near_material]:
 		m.set_shader_parameter("forest_handoff_km", forest_km)
@@ -402,10 +397,6 @@ func ensure_ready_sync() -> void:
 
 func is_settled() -> bool:
 	return not _waiting and _in_flight.is_empty() and _completed.is_empty()
-
-
-func has_l6_tile(face: int, tx: int, ty: int) -> bool:
-	return _l6_active.has(Vector3i(face, tx, ty))
 
 
 func pop_upgraded_l6() -> Array:
@@ -603,6 +594,13 @@ func _collect_cached_descendants(face: int, level: int, tx: int, ty: int, out: D
 				_collect_cached_descendants(face, cl, ctx, cty, out)
 
 
+var _stream_cam_pos := Vector3.ZERO
+var _stream_target := Vector3.ZERO
+var _stream_dist := -1.0
+var _stream_frustum := []
+var _stream_split := 0.0
+
+
 func _update_streaming(sync_all: bool) -> void:
 	if main == null or not streams() or _streamed_shaping != int(shaping()) or _tile_side_cur <= 0:
 		return
@@ -610,7 +608,9 @@ func _update_streaming(sync_all: bool) -> void:
 		return
 	_frame_tick += 1
 
+	var had_work := not _in_flight.is_empty() or not _completed.is_empty()
 	_poll_tasks(sync_all)
+	var installed_before := tiles_installed
 	_install_completed(100000 if sync_all else (MAX_INSTALLS_PER_FRAME if ahead.is_empty() else AHEAD_INSTALLS))
 	if not _terrain_vis:
 		_build_ahead()
@@ -620,8 +620,21 @@ func _update_streaming(sync_all: bool) -> void:
 	var cam: Camera3D = rig.camera if rig != null else null
 	var cam_pos := rig.eye() if cam != null and cam.is_inside_tree() else rig.target * (1.0 + rig.dist)
 	var frustum := rig.frustum() if cam != null and cam.is_inside_tree() else []
-	var use_frustum := frustum.size() == 6 and not sync_all
 	var split_factor := float(GraphicsQuality.value("tile_split"))
+	# A still view with nothing on its way draws what it drew: the same eye, aim, lens and detail.
+	if not sync_all and not had_work and tiles_installed == installed_before and not _waiting \
+			and _refresh.is_empty() and _refreshed.is_empty() and ahead.is_empty() \
+			and _streamed_shaping == 0 and _drawn_signature != "" \
+			and cam_pos.distance_squared_to(_stream_cam_pos) < 1e-12 \
+			and rig.target.distance_squared_to(_stream_target) < 1e-12 \
+			and absf(rig.dist - _stream_dist) < 1e-7 and frustum == _stream_frustum and split_factor == _stream_split:
+		return
+	_stream_frustum = frustum.duplicate()
+	_stream_split = split_factor
+	_stream_cam_pos = cam_pos
+	_stream_target = rig.target
+	_stream_dist = rig.dist
+	var use_frustum := frustum.size() == 6 and not sync_all
 	var disp_margin := Globe.EXAGGERATION * 0.002 + 0.02
 	var sel: Dictionary = main.sim.select_terrain_tiles(cam_pos, rig.dist, frustum, use_frustum, split_factor, disp_margin)
 
@@ -1042,6 +1055,8 @@ func forget() -> void:
 
 
 func _exit_tree() -> void:
+	if Game.settings_changed.is_connected(_on_settings_changed):
+		Game.settings_changed.disconnect(_on_settings_changed)
 	GroundKind.forget()
 	_wait_all_tasks()
 

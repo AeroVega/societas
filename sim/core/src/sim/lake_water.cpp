@@ -13,11 +13,6 @@ namespace {
 
 constexpr double kClearM = 2.0;  // the bed lies this far under the level, and a dry bank this far over it
 
-double smooth01(double x) {
-    x = std::clamp(x, 0.0, 1.0);
-    return x * x * (3.0 - 2.0 * x);
-}
-
 }  // namespace
 
 double drawn_lake_level(const HexGrid &grid, const std::vector<float> &elevation, const Drainage &drainage,

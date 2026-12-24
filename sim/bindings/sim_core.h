@@ -279,9 +279,6 @@ public:
     // Planetwide sprint: culling many spheres in one call (the view's routes). The indices, in
     // order, of the spheres (centres, radii) that can show within `angle` radians of the ray
     // from `origin` along `direction`.
-    static godot::PackedInt32Array spheres_near_ray(const godot::Vector3 &origin, const godot::Vector3 &direction,
-                                                    double angle, const godot::PackedVector3Array &centres,
-                                                    const godot::PackedFloat32Array &radii);
     // [indices, nearest]: the spheres inside the frustum `planes` as CameraCull.includes tests
     // them (radius plus the eye's distance times `turn_margin`), in order, and how near each
     // comes to `eye` (0 when the eye is inside it).
@@ -371,7 +368,6 @@ public:
     godot::Array get_sea_landings() const;
     // River crossings (sim/crossings.h): where open routes cross a river and every bridge, as the simulation has them.
     godot::Array get_river_crossings() const;
-    godot::PackedFloat32Array harbour_bearings(const godot::Vector3 &site_dir, double planet_km, double max_km) const;
     godot::Array get_trade_road_edges() const;
     godot::Dictionary build_territory_meshes(const godot::Vector3 &center, double radius_km, double exaggeration,
                                              bool detail, double lift, const godot::String &cache_key,
@@ -382,6 +378,8 @@ public:
         const godot::String &place_key, int64_t look_serial, const godot::PackedInt32Array &look_people_ids,
         const godot::PackedColorArray &wall_colours, const godot::PackedColorArray &roof_colours);
     godot::Ref<godot::ImageTexture> sync_farm_layout();
+    bool prepare_farm_layout();
+    godot::Ref<godot::ImageTexture> commit_farm_layout();
     godot::Dictionary sync_land_sites(int64_t land_serial, int64_t river_moves);
     godot::Dictionary get_label_candidates(int64_t cached_key, const godot::Vector3 &known_center,
                                            double known_radius_km, double exaggeration, bool close) const;
@@ -542,8 +540,11 @@ private:
     std::shared_ptr<const societas::PreviewSnapshot> held_preview_;
     GpuTexChannel gpu_a_, gpu_b_, gpu_c_, gpu_d_, gpu_e_, gpu_f_, gpu_g_, gpu_h_, gpu_known_, gpu_lake_;
     GpuTexChannel village_people_tex_, village_food_tex_, river_state_tex_, cluster_look_tex_;
+    mutable std::mutex farm_mu_;
     godot::Ref<godot::ImageTexture> farm_layout_;
     godot::Ref<godot::Image> farm_img_;
+    godot::Ref<godot::Image> pending_farm_img_;
+    uint64_t pending_farm_key_ = 0;
     uint64_t farm_key_ = 0;
     // The ground each main place covers (sync_farm_layout), by cell, kept until the place or its land changes.
     struct BuiltGround {
@@ -600,9 +601,6 @@ private:
     std::unordered_map<uint64_t, std::shared_ptr<const CachedTileHeights>> tile_heights_cache_;
     std::shared_ptr<const ActiveTerrainTiles> active_tiles_;
     // surface_points' rule on core directions: each placed on the land as drawn.
-    std::vector<societas::Vec3> place_on_land(const godot::Vector3 &center, double radius_km,
-                                              std::vector<societas::Vec3> dirs, double exaggeration,
-                                              bool detail) const;
     std::vector<societas::Vec3> place_on_land_snap(const societas::Snapshot &s, const godot::Vector3 &center,
                                                    double radius_km, std::vector<societas::Vec3> dirs,
                                                    double exaggeration, bool detail, bool clamp_sea = true,
@@ -657,9 +655,16 @@ private:
     std::vector<uint32_t> trade_far_buckets_;
 
     // Settlements & village site override caches.
+    struct FarmGeoEntry {
+        godot::Vector3 center;
+        float reach = 0.0f;
+        godot::Vector3 bank_away;
+        uint8_t has_bank = 0;
+    };
     mutable std::mutex settle_mu_;
     std::vector<societas_bindings::PlacedSettlement> placed_settlements_;
     godot::String settle_pos_key_;
+    godot::String settle_pos_base_;  // the part of it a label's placement shares
     std::unordered_map<uint64_t, godot::Vector3> settle_pos_cache_;
     std::unordered_map<int32_t, godot::Vector3> village_site_overrides_;
     std::unordered_map<int32_t, uint64_t> site_keys_;
@@ -676,6 +681,9 @@ private:
     std::vector<int32_t> farm_solid_cells_;
     int64_t farm_solid_serial_ = -1;
     int farm_solid_cells_n_ = -1;
+    uint64_t farm_geo_key_ = 0;
+    std::unordered_map<uint64_t, FarmGeoEntry> farm_geo_cache_;
+    std::vector<float> farm_data_buf_;
 
     // PlacesView layout diff & C++ band index.
     societas_bindings::PlacesDiffState places_diff_;

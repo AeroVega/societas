@@ -42,6 +42,14 @@ inline godot::Color lightened_color(const godot::Color &c, float amount) {
     return godot::Color(c.r + (1.0f - c.r) * amount, c.g + (1.0f - c.g) * amount, c.b + (1.0f - c.b) * amount, c.a);
 }
 
+inline void frame_at(const godot::Vector3 &dir, godot::Vector3 &up, godot::Vector3 &north, godot::Vector3 &east) {
+    up = dir.normalized();
+    north = godot::Vector3(0, 1, 0) - up * up.dot(godot::Vector3(0, 1, 0));
+    if (north.length() < 1e-5f) north = godot::Vector3(0, 0, -1);
+    north.normalize();
+    east = north.cross(up);
+}
+
 // Pre-allocated Variant keys for hot Dictionaries built per snapshot or on demand.
 // Allocated once and leaked cleanly on process exit like TradeKeys in sim_core.cpp.
 struct StateKeys {
@@ -246,7 +254,6 @@ struct RiverMaskMirror {
                              const std::vector<godot::Vector3> &seg_b, const std::vector<godot::Vector2> &seg_half,
                              const std::vector<int32_t> &seg_reach);
 
-    godot::Vector2 local_of(const godot::Vector3 &dir) const;
     godot::Vector3 dir_of(const godot::Vector2 &p) const;
 
     struct NearestDirHit {
@@ -515,6 +522,8 @@ struct TradeViewData {
     std::vector<RoadEdgeEntry> road_edges;
     std::vector<godot::Transform3D> dock_transforms;
     std::vector<godot::Transform3D> cargo_transforms;
+    uint64_t dock_hash = 0;
+    uint64_t cargo_hash = 0;
 };
 
 struct PlacedSettlement {

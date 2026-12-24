@@ -181,6 +181,7 @@ func _on_popup(p: PopupMenu) -> void:
 	await get_tree().process_frame
 	if not is_instance_valid(p) or not p.visible:
 		return
+	p.remove_theme_stylebox_override("panel")
 	var panel := p.get_theme_stylebox("panel")
 	var live: StyleBoxFlat = null
 	var bg := Color.BLACK
@@ -192,6 +193,7 @@ func _on_popup(p: PopupMenu) -> void:
 		if e[0] == p:
 			_popups.erase(e)
 			break
+	p.remove_theme_stylebox_override("hover")
 	var hover := p.get_theme_stylebox("hover")
 	var hover_live: StyleBoxFlat = null
 	var hover_bg := Color.BLACK
@@ -240,8 +242,11 @@ func _process(delta: float) -> void:
 	_sliders = alive
 	alive = []
 	for entry in _popups:
-		var p: PopupMenu = entry[0]
-		if not is_instance_valid(p) or not p.visible:
+		var raw = entry[0]
+		if not is_instance_valid(raw):
+			continue
+		var p: PopupMenu = raw
+		if not p.visible:
 			continue
 		entry[1] = minf(1.0, entry[1] + delta / (0.09 if reduced() else 0.15))
 		var e := 1.0 - pow(1.0 - entry[1], 3.0)

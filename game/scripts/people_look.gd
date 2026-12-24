@@ -105,7 +105,6 @@ var _cluster_arrays := []
 var _cluster_arrays_serial := -1
 var _by_id := {}                    # people id -> {roof, wall, roofing, practice_from, faith, wall_c, roof_c, trim_c, accent_c}
 var _pattern := {}                   # people id -> FIELDS_*
-var _style := {}                     # people id -> roof form * 8 + wall material (the layout's key)
 
 
 func _init(textures := true) -> void:
@@ -142,7 +141,6 @@ func clear() -> void:
 	_cluster_arrays = []
 	_cluster_arrays_serial = -1
 	_by_id.clear()
-	_style.clear()
 	_pattern.clear()
 
 
@@ -202,7 +200,6 @@ func _sync_looks(peoples: Array) -> bool:
 		return false
 	_look_sig = _scratch_looks.duplicate()
 	_by_id.clear()
-	_style.clear()
 	for p in peoples:
 		var look: PackedFloat32Array = p.get("look", PackedFloat32Array())
 		if look.size() < LOOK_FIELDS:
@@ -217,7 +214,6 @@ func _sync_looks(peoples: Array) -> bool:
 			"wall_c": wall_colour(int(look[2]), look[4]), "roof_c": roof_colour(int(look[3]), look[5]),
 			"trim_c": trim_colour(look[5], look[6]), "accent_c": pigment(look[7], 1.05)}
 		_by_id[id] = e
-		_style[id] = clampi(int(e["roof"]), 0, 3) * 8 + clampi(int(e["wall"]), 0, 3)
 	return true
 
 
@@ -292,10 +288,6 @@ static func _opaque(c: Color) -> Color:
 
 # --- What the layout asks ----------------------------------------------------------------
 
-func has_look(people: int) -> bool:
-	return _by_id.has(people)
-
-
 # The roof form (Roof) of a people's buildings; the gable where it has no look.
 func roof_form(people: int) -> int:
 	return int((_by_id.get(people, {}) as Dictionary).get("roof", Roof.GABLE))
@@ -318,19 +310,6 @@ func practice_style(people: int, p: int) -> int:
 # Faith markers (a shrine form, a trim motif) hook in here; always -1 in this sprint.
 func faith(people: int) -> int:
 	return int((_by_id.get(people, {}) as Dictionary).get("faith", -1))
-
-
-# What a village's layout depends on: roof form and wall material (colours go by texture).
-func style_key(people: int) -> int:
-	return int(_style.get(people, -1))
-
-
-# The colour a group's cluster shows from afar: [wall, roof] or empty.
-func cluster_colours(people: int) -> Array:
-	var e: Dictionary = _by_id.get(people, {})
-	if e.is_empty():
-		return []
-	return [e["wall_c"], e["roof_c"]]
 
 
 # --- Trait -> colour -------------------------------------------------------------------

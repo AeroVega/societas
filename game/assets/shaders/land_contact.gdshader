@@ -90,48 +90,52 @@ void fragment() {
 	float shade = 0.0;
 	// Each pixel of a group of four starts a quarter step on from the last; the group shares its result below.
 	ivec2 cell = ivec2(FRAGCOORD.xy) % 2;
-	float grain = (float((cell.x ^ cell.y) * 2 + cell.y) + 0.5) * 0.25;
-	vec3 p_lifted = p + up * (0.06 + 0.68 * pixel_m);
-	for (int i = 0; i < 16; i++) {
-		float t = (float(i) + 0.5 + 0.55 * grain) / 16.0;
-		float reach = 0.09 + t * (5.0 + 18.0 * t);
-		vec3 q = p_lifted + sun * reach;
-		vec4 clip = PROJECTION_MATRIX * vec4(q * inv_m, 1.0);
-		vec2 uv = 0.5 + 0.5 * clip.xy / max(clip.w, 1e-9);
-		if (clip.w <= 0.0 || any(lessThan(uv, vec2(0.0))) || any(greaterThan(uv, vec2(1.0)))) break;
-		vec3 hit = position_m_fast(uv, p_inv);
-		float dz = hit.z - q.z;
-		float blocked = smoothstep(0.04, 0.15 + pixel_m, dz) * (1.0 - smoothstep(0.39 + pixel_m, 0.85 + pixel_m + reach * 0.095, dz));
-		// Reject the same sloping surface at shallow camera angles.
-		blocked *= smoothstep(0.04, 0.22 + pixel_m, dot(hit - p, up));
-		shade = max(shade, blocked * (1.0 - smoothstep(6.0, 23.0, reach)));
-	}
-	// Local horizon around the foot of a trunk or wall, including its unlit side.
 	float cavity = 0.0;
-	float rad_step = min(1.65, 0.19 / pixel_m);
-	vec2 inv_vp = 1.0 / VIEWPORT_SIZE;
-	for (int i = 0; i < 8; i++) {
-		float angle = float(i) * 2.4 + grain;
-		float radius = 1.0 + (float(i) * 1.5 + 0.75) * rad_step;
-		vec2 uv = SCREEN_UV + vec2(cos(angle), sin(angle)) * radius * inv_vp;
-		vec3 offset = position_m_fast(uv, p_inv) - p;
-		float dist = length(offset);
-		cavity += smoothstep(0.30, 0.84, dot(offset, up) / max(0.01, dist)) * (1.0 - smoothstep(1.0, 5.0, dist));
+	if (fade > 0.001) {
+		float grain = (float((cell.x ^ cell.y) * 2 + cell.y) + 0.5) * 0.25;
+		vec3 p_lifted = p + up * (0.06 + 0.68 * pixel_m);
+		for (int i = 0; i < 16; i++) {
+			float t = (float(i) + 0.5 + 0.55 * grain) / 16.0;
+			float reach = 0.09 + t * (5.0 + 18.0 * t);
+			vec3 q = p_lifted + sun * reach;
+			vec4 clip = PROJECTION_MATRIX * vec4(q * inv_m, 1.0);
+			vec2 uv = 0.5 + 0.5 * clip.xy / max(clip.w, 1e-9);
+			if (clip.w <= 0.0 || any(lessThan(uv, vec2(0.0))) || any(greaterThan(uv, vec2(1.0)))) break;
+			vec3 hit = position_m_fast(uv, p_inv);
+			float dz = hit.z - q.z;
+			float blocked = smoothstep(0.04, 0.15 + pixel_m, dz) * (1.0 - smoothstep(0.39 + pixel_m, 0.85 + pixel_m + reach * 0.095, dz));
+			// Reject the same sloping surface at shallow camera angles.
+			blocked *= smoothstep(0.04, 0.22 + pixel_m, dot(hit - p, up));
+			shade = max(shade, blocked * (1.0 - smoothstep(6.0, 23.0, reach)));
+		}
+		// Local horizon around the foot of a trunk or wall, including its unlit side.
+		float rad_step = min(1.65, 0.19 / pixel_m);
+		vec2 inv_vp = 1.0 / VIEWPORT_SIZE;
+		for (int i = 0; i < 8; i++) {
+			float angle = float(i) * 2.4 + grain;
+			float radius = 1.0 + (float(i) * 1.5 + 0.75) * rad_step;
+			vec2 uv = SCREEN_UV + vec2(cos(angle), sin(angle)) * radius * inv_vp;
+			vec3 offset = position_m_fast(uv, p_inv) - p;
+			float dist = length(offset);
+			cavity += smoothstep(0.30, 0.84, dot(offset, up) / max(0.01, dist)) * (1.0 - smoothstep(1.0, 5.0, dist));
+		}
 	}
 	float occlusion = fade * min(0.73, 0.49 * shade + 0.1275 * cavity);
 	vec2 way = vec2(1.0) - 2.0 * vec2(cell);
 	float row = occlusion + 0.5 * way.x * dFdxFine(occlusion);
 	float four_mean = row + 0.5 * way.y * dFdyFine(row);
 	if (fwidth(p.z) < 6.0 * pixel_m + 0.4) occlusion = four_mean;
-	vec4 surface = textureLod(surface_data, SCREEN_UV, 0.0);
-	vec3 n = normalize(surface.xyz * 2.0 - 1.0);
 	vec4 reflected = vec4(0.0);
-	// Only smooth, upward-facing surfaces receive this local reflection.
-	if (surface.a < 0.18 && dot(n, up) > 0.94) {
-		vec3 water_n = normalize(mix(up, n, 0.52));
-		reflected = reflected_scene(p, water_n, up, PROJECTION_MATRIX, p_inv, pixel_m);
-		float grazing = 1.0 - clamp(dot(-normalize(p), water_n), 0.0, 1.0);
-		reflected.a *= fade * (1.0 - smoothstep(0.15, 0.18, surface.a)) * (0.44 + 0.36 * grazing * grazing);
+	if (fade > 0.001) {
+		vec4 surface = textureLod(surface_data, SCREEN_UV, 0.0);
+		vec3 n = normalize(surface.xyz * 2.0 - 1.0);
+		// Only smooth, upward-facing surfaces receive this local reflection.
+		if (surface.a < 0.18 && dot(n, up) > 0.94) {
+			vec3 water_n = normalize(mix(up, n, 0.52));
+			reflected = reflected_scene(p, water_n, up, PROJECTION_MATRIX, p_inv, pixel_m);
+			float grazing = 1.0 - clamp(dot(-normalize(p), water_n), 0.0, 1.0);
+			reflected.a *= fade * (1.0 - smoothstep(0.15, 0.18, surface.a)) * (0.44 + 0.36 * grazing * grazing);
+		}
 	}
 	float mirror = reflected.a * (1.0 - occlusion);
 	float alpha = occlusion + mirror;

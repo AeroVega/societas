@@ -19,6 +19,15 @@ var _birds_on := 0.0
 var _motes_on := 0.0
 
 
+func reset() -> void:
+	_at = Vector3.ZERO
+	_alive = 0.0
+	_damp = 0.0
+	_birds_on = 0.0
+	_motes_on = 0.0
+	visible = false
+
+
 func setup(main_node: Node) -> void:
 	main = main_node
 	name = "SkyLife"

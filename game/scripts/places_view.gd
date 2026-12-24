@@ -77,8 +77,6 @@ const NEAR_FAMILIES := ["hut", "town_house", "quarters", "commons", "granary", "
 	"homestead", "farmyard", "closes", "waterfront", "stalls", "works"]
 const SOLID_STEP_KM := 0.1          # the clearance grid buildings are placed on
 const ROAD_STEP_KM := 1.5           # and the one roads, whose pieces are long, are held against
-const NEAR_EDGE_KM := 60.0
-const ROAD_EDGE_KM := 40.0
 const NEAR_IN := 1.05               # a chunk joins the near buffers inside this many times its LOD0 distance
 const NEAR_OUT := 1.12              # and leaves them beyond this
 const ROAD_HANDOFF_MIN_KM := 195.0
@@ -129,7 +127,6 @@ const PLINTH_NEVER := ["culture/amphitheatre", "culture/ball_court", "culture/da
 	"industry/hide_frames", "industry/solar_array", "industry/salt_works",
 	"farmyard/cart_shed", "farmyard/hay_barn", "farmyard/rick_round", "farmyard/rick_long"]
 const RIGID_RELIEF := 0.35          # what isn't levelled is set into the slope: buried uphill at most this share of its height
-const PLINTH_COVER := 0.7
 
 const INHABITED := 1
 const LEAN := 2
@@ -150,7 +147,6 @@ const CAMP_STORE := 6.2 * PLAN_PER_M
 enum Home { BAND = 1, CAMP = 2, VILLAGE = 3 }
 enum Provision { NONE, GATHERED, FISHED, HERDED, STORED, RECOVERED }
 const GOOD_IMPORT_KEYS := {3: "cargo/salt_import", 4: "cargo/timber_import", 5: "cargo/fiber_import"}
-const GOOD_LOCAL_KEYS := {0: "cargo/grain_local", 2: "cargo/fish_local", 4: "cargo/timber_local"}
 
 const HUTS := [1, 3, 6, 10]
 
@@ -259,6 +255,7 @@ var _village_layouts := {}          # group id -> village layout anchor dictiona
 var _harbour_layouts := {}          # group id -> harbour layout anchor dictionary
 var town_layouts := {}              # merged group id -> complete town + port layout for TownActivityView
 var layouts_serial := 0
+var _farms_sync_needed := false
 
 
 func setup(main_node: Node, society_view: Node) -> void:
@@ -413,11 +410,6 @@ static func _tier_name(item_key: String) -> String:
 	return "building"
 
 
-static func _is_mid_bucket(item_key: String) -> bool:
-	var t := _tier_name(item_key)
-	return t == "prop_mid" or t == "prop_fine" or t == "road"
-
-
 func _exit_tree() -> void:
 	_join_batch()
 
@@ -440,8 +432,11 @@ func clear() -> void:
 	_layout_due = {}
 	main.sim.places_reset_diff()
 	main.sim.reset_place_band_sigs(true)
+	clearance_serial += 1
 	main.sim.sync_solid_clearance(clearance_serial, 6.0 / _planet_km, PackedVector3Array(), PackedVector3Array())
 	main.sim.sync_road_clearance(clearance_serial, 6.0 / _planet_km, PackedVector3Array(), PackedVector3Array())
+	_last_solid_sig = ""
+	_farms_sync_needed = false
 	_chunks.clear()
 	_centres = PackedVector3Array()
 	_radii = PackedFloat32Array()
@@ -480,7 +475,6 @@ func clear() -> void:
 	_structure_solids = null
 	_road_solids = null
 	_solid_dirty = false
-	clearance_serial += 1
 	_village_layouts.clear()
 	_near_slots.clear()
 	_near_focus = Vector3.ZERO
@@ -892,10 +886,6 @@ static func harbour_cart(craft: int, biome: int) -> String:
 	return "vehicles/ox_cart" if craft == 2 else "vehicles/handcart"
 
 
-static func _good_bucket(v: float) -> int:
-	return 0 if v < 4.0 else (1 if v < 25.0 else (2 if v < 120.0 else 3))
-
-
 static func _sum_arr(arr: Variant) -> float:
 	var total := 0.0
 	if arr is PackedFloat64Array or arr is Array:
@@ -1063,8 +1053,11 @@ func _work() -> void:
 				if ssig != _last_solid_sig:
 					_last_solid_sig = ssig
 					clearance_serial += 1
-					view.sync_farms()
+					_farms_sync_needed = true
 			elif was_empty:
+				_farms_sync_needed = true
+			if _farms_sync_needed and (was_empty or main.state.get("paused", false) or _jobs.is_empty()):
+				_farms_sync_needed = false
 				view.sync_farms()
 			harbours = _published.harbours
 			_harbour_layouts = _published.harbour_layouts
@@ -1368,11 +1361,6 @@ static func _build_town_layouts(village_layouts: Dictionary, harbour_layouts: Di
 		if not out.has(gid):
 			out[gid] = harbour_layouts[gid]
 	return out
-
-
-func _rebuild_town_layouts() -> void:
-	town_layouts = _build_town_layouts(_village_layouts, _harbour_layouts)
-	layouts_serial += 1
 
 
 # Sets item.face so model -Z points toward `target_dir`.
@@ -1850,7 +1838,6 @@ const IRON := 9
 const WHEEL := 10
 const ROADS := 11
 const MASONRY := 12
-const TERRACES := 13
 const RUN_M := 8.0                   # one palisade or wall model's length
 
 
@@ -1861,7 +1848,6 @@ const RUN_M := 8.0                   # one palisade or wall model's length
 # Landmarks wait for a village of some size; a purpose with nothing of its age falls back at most one
 # age. Each turns aside from a town's quarters and the structures before it (_clear_spot), then yields
 # to the homes and civic buildings in the clearance pass (_on_land).
-const SIGNATURE_GAP := 2.6          # past the ring of homes: beyond the pens (ring + 1.95 + 0.55 k)
 const CAMP_SIGNATURE_R := 1.6       # past a band's or camp's shelters and its cache
 const SIGNATURE_TURNS := 36         # bearings tried round the place for a structure's spot
 const SIGNATURE_STEPS := 4          # rings tried outward when every bearing is taken

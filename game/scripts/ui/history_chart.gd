@@ -36,21 +36,12 @@ static func format_span(years: float) -> String:
 	if years >= 1e6:
 		return "%.1f million years" % (years / 1e6)
 	if years >= 1e4:
-		return "%s years" % _thousands(years)
+		return "%s years" % Game._thousands(years)
 	if years >= 2.0:
 		return "%.0f years" % years
 	if years >= 2.0 / 12.0:
 		return "%.0f months" % (years * 12.0)
 	return "%.0f days" % (years * 365.25)
-
-
-static func _thousands(v: float) -> String:
-	var s := "%d" % int(round(v))
-	var out := ""
-	while s.length() > 3:
-		out = "," + s.substr(s.length() - 3) + out
-		s = s.substr(0, s.length() - 3)
-	return s + out
 
 
 func _draw() -> void:

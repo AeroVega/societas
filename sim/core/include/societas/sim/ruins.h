@@ -38,7 +38,6 @@ enum Works : uint32_t {
     kLanding = 16,    // a landing or harbour: a river or sea link ended here
     kPalisade = 32,   // a palisade line, or a stone wall (stone-built villages)
 };
-constexpr uint32_t kAllWorks = 63;
 
 struct StageAt {
     Stage stage = kFresh;

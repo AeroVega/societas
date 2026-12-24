@@ -88,14 +88,6 @@ bool includes_frustum(const std::vector<Plane> &planes, const Vector3 &cp, const
     return true;
 }
 
-inline Vector2 closest_point_on_segment_2d(const Vector2 &p, const Vector2 &a, const Vector2 &b) {
-    const Vector2 ab = b - a;
-    const float len2 = ab.length_squared();
-    if (len2 <= 0.0f) return a;
-    const float t = std::clamp((p - a).dot(ab) / len2, 0.0f, 1.0f);
-    return a + ab * t;
-}
-
 inline float dist2_segment_segment_2d(const Vector2 &p1, const Vector2 &q1, const Vector2 &p2, const Vector2 &q2) {
     const Vector2 d1 = q1 - p1;
     const Vector2 d2 = q2 - p2;
@@ -317,14 +309,6 @@ double RiverMaskMirror::plume_at(const Vector3 &dir) const {
         clear *= 1.0 - std::min(here, 1.0);
     }
     return 1.0 - clear;
-}
-
-Vector2 RiverMaskMirror::local_of(const Vector3 &dir) const {
-    const Vector3 d = dir.normalized();
-    const Vector2 t(d.dot(east), d.dot(north));
-    const float s = t.length();
-    if (s < 1e-9f) return Vector2(0, 0);
-    return t * (std::atan2(s, d.dot(up)) * static_cast<float>(planet_km) / s);
 }
 
 Vector3 RiverMaskMirror::dir_of(const Vector2 &p) const {
@@ -1909,7 +1893,7 @@ void SimCore::sync_road_clearance(int64_t serial, double cell_step, const Packed
     road_clearance_ = std::move(next);
 }
 
-constexpr int kTradeLineChunks = 24;
+constexpr int kTradeLineChunks = 96;
 
 inline int trade_chunk_of_dir(const Vector3 &d) {
     const float ax = std::fabs(d.x), ay = std::fabs(d.y), az = std::fabs(d.z);
@@ -1928,7 +1912,9 @@ inline int trade_chunk_of_dir(const Vector3 &d) {
         u = az > 1e-9f ? d.x / az : 0.0f;
         v = az > 1e-9f ? d.y / az : 0.0f;
     }
-    return face * 4 + (u >= 0.0f ? 1 : 0) + (v >= 0.0f ? 2 : 0);
+    const int iu = std::clamp(static_cast<int>((u + 1.0f) * 2.0f), 0, 3);
+    const int iv = std::clamp(static_cast<int>((v + 1.0f) * 2.0f), 0, 3);
+    return face * 16 + iv * 4 + iu;
 }
 
 static Dictionary trade_line_chunks_from_data(const TradeViewData &data, int band, double planet_km,
@@ -2843,15 +2829,28 @@ Dictionary SimCore::prepare_trade_view(double now_years, double shown_closed_yea
         }
     }
 
+    auto hash_xfs = [](const std::vector<Transform3D> &xfs) -> uint64_t {
+        uint64_t h = 0xcbf29ce484222325ull;
+        const size_t n = xfs.size();
+        core::fnv1a(h, &n, sizeof(n));
+        if (n > 0) core::fnv1a(h, xfs.data(), n * sizeof(Transform3D));
+        return h | 1ull;
+    };
+    data->dock_hash = hash_xfs(data->dock_transforms);
+    data->cargo_hash = hash_xfs(data->cargo_transforms);
+
     Dictionary line_chunks = trade_line_chunks_from_data(*data, band, planet_km, prev_chunk_hashes);
     summary["pair_count"] = static_cast<int>(data->pairs.size());
     summary["route_count"] = static_cast<int>(data->routes.size());
     summary["line_chunks"] = line_chunks;
     summary["band"] = band;
+    std::shared_ptr<TradeViewData> discard_retired;
     {
         std::lock_guard<std::mutex> lock(trade_mu_);
         pending_trade_ = std::move(data);
+        discard_retired = std::move(retiring_trade_);
     }
+    // Destroy the previous TradeViewData off the main thread when this worker call returns.
     return summary;
 }
 
@@ -2860,21 +2859,16 @@ Dictionary SimCore::commit_trade_view_step(const Ref<MultiMesh> &mm_landings, co
                                            int step_mask) {
     Dictionary out;
     std::shared_ptr<TradeViewData> active;
+    std::shared_ptr<TradeViewData> prev_retired;
     {
         std::lock_guard<std::mutex> lock(trade_mu_);
         if ((step_mask & 1) != 0) {
+            prev_retired = std::move(retiring_trade_);
             retiring_trade_ = std::move(active_trade_);
             active_trade_ = std::move(pending_trade_);
         }
         active = active_trade_;
     }
-    auto hash_xfs = [](const std::vector<Transform3D> &xfs) -> uint64_t {
-        uint64_t h = 0xcbf29ce484222325ull;
-        const size_t n = xfs.size();
-        core::fnv1a(h, &n, sizeof(n));
-        if (n > 0) core::fnv1a(h, xfs.data(), n * sizeof(Transform3D));
-        return h | 1ull;
-    };
     auto upload_river_xf = [&](const Ref<MultiMesh> &mm, const std::vector<Transform3D> &xfs, int salt) {
         if (mm.is_null() || mm->get_mesh().is_null()) return;
         std::vector<MMInstance> insts(xfs.size());
@@ -2904,8 +2898,8 @@ Dictionary SimCore::commit_trade_view_step(const Ref<MultiMesh> &mm_landings, co
         out["cargo_dirty"] = cargo_dirty && ((step_mask & 4) == 0);
         return out;
     }
-    const uint64_t dh = hash_xfs(active->dock_transforms);
-    const uint64_t ch = hash_xfs(active->cargo_transforms);
+    const uint64_t dh = active->dock_hash;
+    const uint64_t ch = active->cargo_hash;
     const bool docks_dirty = dh != dock_mm_hash_;
     const bool cargo_dirty = ch != cargo_mm_hash_;
     if ((step_mask & 2) != 0 && docks_dirty) {
@@ -2932,6 +2926,8 @@ void SimCore::clear_trade_view() {
         retiring_trade_.reset();
         dock_mm_hash_ = 0;
         cargo_mm_hash_ = 0;
+        pack_mm0_.unref();
+        pack_mm1_.unref();
     }
     std::lock_guard<std::mutex> lock(trade_cache_mu_);
     trade_placed_geo_key_ = String();
@@ -3701,32 +3697,6 @@ Array SimCore::get_sea_landings() const {
             d["goods_mask"] = 0;
             out.push_back(d);
         }
-    }
-    return out;
-}
-
-PackedFloat32Array SimCore::harbour_bearings(const Vector3 &site_dir, double planet_km, double max_km) const {
-    PackedFloat32Array out;
-    std::shared_ptr<TradeViewData> data;
-    {
-        std::lock_guard<std::mutex> lock(trade_mu_);
-        data = active_trade_;
-    }
-    if (!data || data->sea_landings.empty()) return out;
-    const Vector3 c = site_dir.normalized();
-    // RegionView.frame_at
-    const Vector3 up = c;
-    Vector3 n = Vector3(0, 1, 0) - up * up.dot(Vector3(0, 1, 0));
-    if (n.length() < 1e-5f) n = Vector3(0, 0, -1);
-    n.normalize();
-    const Vector3 east = n.cross(up);
-    for (const SeaLandingEntry &e : data->sea_landings) {
-        const Vector3 &d = e.land_dir;
-        if (static_cast<double>(d.angle_to(c)) * planet_km > max_km) continue;
-        const Vector3 to = d - c;
-        const float x = to.dot(east);
-        const float y = to.dot(n);
-        if (std::fabs(x) + std::fabs(y) > 0.0f) out.push_back(std::atan2(y, x));
     }
     return out;
 }

@@ -37,6 +37,8 @@ Vec3 shore_noise_at(const Vec3 &dir, double radius_km, double cell_km);
 // shoreline does not follow the cells' own straight edges.
 void shore_weights(const HexGrid &grid, const GradientNoise &noise, double radius_km, const Vec3 &dir,
                    int cells[3], double weights[3]);
+void shore_weights(const HexGrid &grid, const GradientNoise &noise, double radius_km, double cell_km, const Vec3 &dir,
+                   int cells[3], double weights[3]);
 
 // `cells` and `weights` from shore_weights.
 CoastShore coast_shore(const std::vector<float> &elevation, double sea_m, const GradientNoise &noise,

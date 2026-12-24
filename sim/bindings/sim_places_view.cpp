@@ -30,14 +30,6 @@ inline uint64_t corner_key_10k(const Vector3 &v) {
            (static_cast<uint64_t>(z & 0x1FFFFF) << 42);
 }
 
-inline void frame_at(const Vector3 &dir, Vector3 &up, Vector3 &north, Vector3 &east) {
-    up = dir.normalized();
-    north = Vector3(0, 1, 0) - up * up.dot(Vector3(0, 1, 0));
-    if (north.length() < 1e-5f) north = Vector3(0, 0, -1);
-    north.normalize();
-    east = north.cross(up);
-}
-
 inline Vector3 offset_dir(const Vector3 &c, const Vector3 &north, const Vector3 &east, double x, double y,
                           double place_scale, double planet_km) {
     const double s = place_scale / planet_km;
@@ -603,16 +595,32 @@ Ref<ImageTexture> SimCore::sync_settlements_full(const Ref<MultiMesh> &mm, const
         }
     }
 
-    // 2. Place group directions on land using persistent settle_pos_cache_.
-    String full_key;
-    {
+    // 2. Place group directions on land using persistent per-leaf settle_pos_cache_.
+    // Including the settlement's own active tile leaf key in its cache key means tile
+    // streaming only invalidates the handful of settlements under changed tiles, not all groups.
+    std::shared_ptr<const ActiveTerrainTiles> active_tiles;
+    if (close) {
         std::lock_guard<std::mutex> lock(patch_mutex_);
-        if (active_tiles_ && !active_tiles_->entries.empty()) {
-            full_key = place_key + vformat("|q:%llu", static_cast<unsigned long long>(active_tiles_->revision));
-        } else {
-            full_key = place_key + String("|globe");
-        }
+        if (active_tiles_ && !active_tiles_->entries.empty()) active_tiles = active_tiles_;
     }
+    const String base_key = vformat("%llu|%d|%llu|%lld|%d",
+                                    static_cast<unsigned long long>(s.planet_serial), s.grid_generation,
+                                    static_cast<unsigned long long>(s.terrain_serial),
+                                    static_cast<long long>(std::llround(exaggeration * 10000.0)), close ? 1 : 0);
+    // The caller's key names what else moves the ground: rivers, lakes and land tools.
+    const String full_key = base_key + String("|") + place_key;
+    auto leaf_key = [&](const Vector3 &d) -> uint64_t {
+        if (!active_tiles) return 0ull;
+        int face = 0;
+        double u = 0.0, v = 0.0;
+        core::dir_to_cube_face(core::normalize(to_core(d)), face, u, v);
+        const int32_t eidx = active_tiles->find(face, u, v);
+        if (eidx < 0) return 0ull;
+        const auto &entry = active_tiles->entries[static_cast<size_t>(eidx)];
+        const uint64_t stitch = static_cast<uint64_t>(active_tiles->stitches[static_cast<size_t>(eidx)] & 0xFu);
+        const uint64_t ex_match = entry->exaggeration == exaggeration ? 1ull : 0ull;
+        return (entry->key.pack() << 6) | (ex_match << 5) | (stitch << 1) | 1ull;
+    };
 
     const int cells = s.grid->cell_count();
     std::vector<Vector3> group_dirs(n);
@@ -622,8 +630,9 @@ Ref<ImageTexture> SimCore::sync_settlements_full(const Ref<MultiMesh> &mm, const
     std::vector<core::Vec3> missing_dirs;
     {
         std::lock_guard<std::mutex> slock(settle_mu_);
-        if (full_key != settle_pos_key_) {
+        if (full_key != settle_pos_key_ || settle_pos_cache_.size() > 32768) {
             settle_pos_key_ = full_key;
+            settle_pos_base_ = base_key;
             settle_pos_cache_.clear();
         }
         for (size_t i = 0; i < n; ++i) {
@@ -641,6 +650,8 @@ Ref<ImageTexture> SimCore::sync_settlements_full(const Ref<MultiMesh> &mm, const
             core::fnv1a(gk, &af, 1);
             const uint64_t dh = quantize_dir_hash(d);
             core::fnv1a(gk, &dh, sizeof(dh));
+            const uint64_t lk = leaf_key(d);
+            core::fnv1a(gk, &lk, sizeof(lk));
             cache_keys[i] = gk;
             auto cit = settle_pos_cache_.find(gk);
             if (cit != settle_pos_cache_.end()) {
@@ -689,11 +700,13 @@ int stepped(int n) { return static_cast<int>(std::ceil(std::pow(1.08, std::ceil(
 // Sparse RGBA32F table shared by both terrain passes. The first N floats
 // point to the first texel of a district's record, or zero for untouched
 // land. The shaders fetch actual fields, pasture and crop from texture G.
-// Only the main thread publishes textures. Workers publish immutable mirrors.
-Ref<ImageTexture> SimCore::sync_farm_layout() {
+// prepare_farm_layout() builds the CPU image off the main thread; commit_farm_layout()
+// uploads it on the main thread.
+bool SimCore::prepare_farm_layout() {
+    std::lock_guard<std::mutex> flock(farm_mu_);
     const auto snap = current_snapshot();
     const auto &s = *snap;
-    if (!s.grid) return {};
+    if (!s.grid) return false;
     const auto &grid = *s.grid;
     const int cells = grid.cell_count();
     const float radius = static_cast<float>(s.params.radius_km);
@@ -832,7 +845,12 @@ Ref<ImageTexture> SimCore::sync_farm_layout() {
         auto ground = std::make_shared<TownGround>();  // no wild tree stands here, and a click here is the place's
         ground->boxes.reset(static_cast<int64_t>(key), 2.0 / radius);
         for (const Plot &p : plots) {
-            for (const Vector4 &d : p.built) ground->add(p.group, std::make_shared<const std::vector<AABB>>(1, piece(d)));
+            if (!p.built.empty()) {
+                auto built_boxes = std::make_shared<std::vector<AABB>>();
+                built_boxes->reserve(p.built.size());
+                for (const Vector4 &d : p.built) built_boxes->push_back(piece(d));
+                ground->add(p.group, std::move(built_boxes));
+            }
             if (p.town) ground->add(p.group, p.town->pieces);
         }
         town_ground_key_ = key;
@@ -841,7 +859,11 @@ Ref<ImageTexture> SimCore::sync_farm_layout() {
         ++town_ground_serial_;
     }
     hash(solids ? solids->serial : 0);
-    if (farm_layout_.is_valid() && farm_key_ == key && !rebuilt) return farm_layout_;
+    if (!rebuilt && farm_layout_.is_valid() && farm_key_ == key) {
+        pending_farm_img_.unref();  // prepared for a state since left, and never committed
+        return false;
+    }
+    if (!rebuilt && pending_farm_img_.is_valid() && pending_farm_key_ == key) return true;
 
     // Include secondary sites (quays, ruins, outlying stores). Merge
     // neighbouring reservations so the fragment loop stays local.
@@ -896,15 +918,73 @@ Ref<ImageTexture> SimCore::sync_farm_layout() {
             if (!covered) list.emplace_back(at.x, at.y, at.z, r);
         }
     }
+    // Cache per-(cell, site) static plot geometry (center, neighbor reach, river bank normal)
+    // across solids->serial and growth rebuilds; fill misses in parallel.
+    uint64_t geo_key = core::kFnvOffset;
+    core::fnv1a(geo_key, &s.planet_serial, sizeof(s.planet_serial));
+    core::fnv1a(geo_key, &s.grid_generation, sizeof(s.grid_generation));
+    core::fnv1a(geo_key, &radius, sizeof(radius));
+    const int64_t wser = water ? water->serial : -1;
+    core::fnv1a(geo_key, &wser, sizeof(wser));
+    if (farm_geo_key_ != geo_key) {
+        farm_geo_cache_.clear();
+        farm_geo_key_ = geo_key;
+    }
+    std::vector<uint64_t> plot_gkeys(plots.size());
+    std::vector<size_t> geo_misses;
+    for (size_t pi = 0; pi < plots.size(); ++pi) {
+        uint64_t gk = core::kFnvOffset;
+        core::fnv1a(gk, &plots[pi].cell, sizeof(plots[pi].cell));
+        const uint64_t sh = quantize_dir_hash(plots[pi].site);
+        core::fnv1a(gk, &sh, sizeof(sh));
+        plot_gkeys[pi] = gk;
+        if (farm_geo_cache_.find(gk) == farm_geo_cache_.end()) geo_misses.push_back(pi);
+    }
+    if (!geo_misses.empty()) {
+        std::vector<FarmGeoEntry> computed(geo_misses.size());
+        core::parallel_for(
+            static_cast<int>(geo_misses.size()), core::parallel_threads(),
+            [&](int begin, int end) {
+                for (int mi = begin; mi < end; ++mi) {
+                    const Plot &p = plots[geo_misses[static_cast<size_t>(mi)]];
+                    FarmGeoEntry e;
+                    e.center = to_godot(grid.center(p.cell));
+                    float reach = 1e9f;
+                    for (int j = grid.neighbor_begin(p.cell); j < grid.neighbor_end(p.cell); ++j)
+                        reach = std::min(reach, e.center.distance_to(to_godot(grid.center(grid.neighbor(j)))) * radius * 0.495f);
+                    e.reach = reach;
+                    if (water) {
+                        const auto bank = water->nearest_dir(p.site);
+                        if (bank.dist < 4.0f && !bank.away.is_zero_approx()) {
+                            e.bank_away = bank.away;
+                            e.has_bank = 1;
+                        }
+                    }
+                    computed[static_cast<size_t>(mi)] = e;
+                }
+            },
+            128);
+        for (size_t mi = 0; mi < geo_misses.size(); ++mi) {
+            farm_geo_cache_.emplace(plot_gkeys[geo_misses[mi]], computed[mi]);
+        }
+    }
+
     constexpr int width = 1024;
-    std::vector<float> data(((cells + 3) / 4) * 4, 0);
-    auto write = [&](Vector3 d, float w) { data.insert(data.end(), {d.x, d.y, d.z, w}); };
-    for (const auto &p : plots) {
-        const Vector3 center = to_godot(grid.center(p.cell));
-        // Stay inside the bisector to every neighbour, including pentagons.
-        float reach = 1e9f;
-        for (int j = grid.neighbor_begin(p.cell); j < grid.neighbor_end(p.cell); ++j)
-            reach = std::min(reach, center.distance_to(to_godot(grid.center(grid.neighbor(j)))) * radius * 0.495f);
+    const size_t header_floats = static_cast<size_t>(((cells + 3) / 4) * 4);
+    std::vector<float> &data = farm_data_buf_;
+    data.clear();
+    data.resize(header_floats, 0.0f);
+    auto write = [&](Vector3 d, float w) {
+        data.push_back(d.x);
+        data.push_back(d.y);
+        data.push_back(d.z);
+        data.push_back(w);
+    };
+    for (size_t pi = 0; pi < plots.size(); ++pi) {
+        const auto &p = plots[pi];
+        const FarmGeoEntry &geo = farm_geo_cache_.at(plot_gkeys[pi]);
+        const Vector3 &center = geo.center;
+        const float reach = geo.reach;
         Vector3 up, north, east;
         frame_at(p.site, up, north, east);
         const float phase = (static_cast<uint32_t>(p.cell) * 2654435761u >> 16) * (6.2831853f / 65536);
@@ -916,10 +996,7 @@ Ref<ImageTexture> SimCore::sync_farm_layout() {
             lane = up.cross(toward - p.site).normalized();
             if (!lane.is_zero_approx()) axis = lane;
         }
-        if (water) {
-            const auto bank = water->nearest_dir(p.site);
-            if (bank.dist < 4.0f && !bank.away.is_zero_approx()) axis = bank.away;
-        }
+        if (geo.has_bank) axis = geo.bank_away;
         axis = (axis - up * axis.dot(up)).normalized();
         auto &list = reserves[p.cell];
         data[p.cell] = static_cast<float>(data.size() / 4);
@@ -943,15 +1020,39 @@ Ref<ImageTexture> SimCore::sync_farm_layout() {
         }
     }
     const int rows = static_cast<int>((data.size() + 4 * width - 1) / (4 * width));
-    if (farm_img_.is_null() || farm_img_->get_width() != width || farm_img_->get_height() != rows)
-        farm_img_ = Image::create_empty(width, rows, false, Image::FORMAT_RGBAF);
-    std::memcpy(farm_img_->ptrw(), data.data(), data.size() * sizeof(float));
-    if (farm_layout_.is_null() || farm_layout_->get_height() != rows)
-        farm_layout_ = ImageTexture::create_from_image(farm_img_);
-    else
-        farm_layout_->update(farm_img_);
-    farm_key_ = key;
+    Ref<Image> img = Image::create_empty(width, rows, false, Image::FORMAT_RGBAF);
+    std::memcpy(img->ptrw(), data.data(), data.size() * sizeof(float));
+    pending_farm_img_ = img;
+    pending_farm_key_ = key;
+    return true;
+}
+
+Ref<ImageTexture> SimCore::commit_farm_layout() {
+    Ref<Image> img;
+    uint64_t key = 0;
+    {
+        std::lock_guard<std::mutex> flock(farm_mu_);
+        if (pending_farm_img_.is_valid()) {
+            img = pending_farm_img_;
+            key = pending_farm_key_;
+            pending_farm_img_.unref();
+        }
+    }
+    if (img.is_valid()) {
+        farm_img_ = img;
+        if (farm_layout_.is_null() || farm_layout_->get_height() != farm_img_->get_height() ||
+            farm_layout_->get_width() != farm_img_->get_width())
+            farm_layout_ = ImageTexture::create_from_image(farm_img_);
+        else
+            farm_layout_->update(farm_img_);
+        farm_key_ = key;
+    }
     return farm_layout_;
+}
+
+Ref<ImageTexture> SimCore::sync_farm_layout() {
+    prepare_farm_layout();
+    return commit_farm_layout();
 }
 
 namespace {
@@ -989,29 +1090,46 @@ Dictionary SimCore::sync_land_sites(int64_t land_serial, int64_t river_moves) {
         const auto &marks = snap->society.marks;
         std::unordered_map<uint64_t, Vector3> sites;
         std::vector<std::pair<uint64_t, const core::Mark *>> fresh;
+        bool marks_changed = false;
         {
             std::lock_guard<std::mutex> lock(settle_mu_);
-            for (const core::Mark &m : marks) {
-                if (m.cell < 0 || m.cell >= n_cells) continue;
-                const uint64_t key = mark_site_key(m, land_serial, river_moves);
-                const auto known = mark_sites_.find(key);
-                if (sites.emplace(key, known == mark_sites_.end() ? Vector3() : known->second).second && known == mark_sites_.end())
-                    fresh.emplace_back(key, &m);
+            marks_changed = sites_land_ != land_serial || sites_rivers_ != river_moves || marks.size() != mark_sites_.size();
+            if (!marks_changed) {
+                for (const core::Mark &m : marks) {
+                    if (m.cell < 0 || m.cell >= n_cells) continue;
+                    const uint64_t key = mark_site_key(m, land_serial, river_moves);
+                    if (mark_sites_.find(key) == mark_sites_.end()) {
+                        marks_changed = true;
+                        break;
+                    }
+                }
+            }
+            if (marks_changed) {
+                sites.reserve(marks.size() * 2);
+                for (const core::Mark &m : marks) {
+                    if (m.cell < 0 || m.cell >= n_cells) continue;
+                    const uint64_t key = mark_site_key(m, land_serial, river_moves);
+                    const auto known = mark_sites_.find(key);
+                    if (sites.emplace(key, known == mark_sites_.end() ? Vector3() : known->second).second && known == mark_sites_.end())
+                        fresh.emplace_back(key, &m);
+                }
             }
         }
-        std::vector<Vector3> found(fresh.size());
-        core::parallel_for(
-            static_cast<int>(fresh.size()), core::parallel_threads(),
-            [&](int begin, int end) {
-                for (int i = begin; i < end; ++i)
-                    found[static_cast<size_t>(i)] = site_of(*snap, *fresh[static_cast<size_t>(i)].second, water.get());
-            },
-            4);
-        for (size_t i = 0; i < fresh.size(); ++i) sites[fresh[i].first] = found[i];
-        std::lock_guard<std::mutex> lock(settle_mu_);
-        mark_sites_ = std::move(sites);
-        sites_land_ = land_serial;
-        sites_rivers_ = river_moves;
+        if (marks_changed) {
+            std::vector<Vector3> found(fresh.size());
+            core::parallel_for(
+                static_cast<int>(fresh.size()), core::parallel_threads(),
+                [&](int begin, int end) {
+                    for (int i = begin; i < end; ++i)
+                        found[static_cast<size_t>(i)] = site_of(*snap, *fresh[static_cast<size_t>(i)].second, water.get());
+                },
+                4);
+            for (size_t i = 0; i < fresh.size(); ++i) sites[fresh[i].first] = found[i];
+            std::lock_guard<std::mutex> lock(settle_mu_);
+            mark_sites_ = std::move(sites);
+            sites_land_ = land_serial;
+            sites_rivers_ = river_moves;
+        }
     }
     struct DirtySite {
         size_t group_idx;
@@ -1021,9 +1139,9 @@ Dictionary SimCore::sync_land_sites(int64_t land_serial, int64_t river_moves) {
         std::vector<Vector3> outlying;
     };
     std::vector<DirtySite> dirty;
+    std::vector<int32_t> removed_ids;
     std::unordered_set<int32_t> alive_ids;
     alive_ids.reserve(groups.size() * 2);
-    bool pruned = false;
     {
         std::lock_guard<std::mutex> lock(settle_mu_);
         for (size_t gi = 0; gi < groups.size(); ++gi) {
@@ -1050,14 +1168,14 @@ Dictionary SimCore::sync_land_sites(int64_t land_serial, int64_t river_moves) {
                 if (alive_ids.count(it->first)) {
                     ++it;
                 } else {
+                    removed_ids.push_back(it->first);
                     village_site_overrides_.erase(it->first);
                     outlying_sites_.erase(it->first);
                     it = site_keys_.erase(it);
-                    pruned = true;
                 }
             }
         }
-        if (dirty.empty() && !pruned && land_sites_cache_valid_) return land_sites_cache_;
+        if (dirty.empty() && removed_ids.empty() && land_sites_cache_valid_) return land_sites_cache_;
     }
 
     if (!dirty.empty()) {
@@ -1067,11 +1185,10 @@ Dictionary SimCore::sync_land_sites(int64_t land_serial, int64_t river_moves) {
                 for (int i = begin; i < end; ++i) {
                     DirtySite &d = dirty[static_cast<size_t>(i)];
                     const core::Group &g = groups[d.group_idx];
-                    d.site = choose_site(*snap, g, water.get());
-                    if (!g.survival.mobile()) d.outlying = outlying_sites(*snap, g.cell, d.site, water.get());
+                    choose_site_and_outlying(*snap, g, water.get(), !g.survival.mobile(), d.site, d.outlying);
                 }
             },
-            16);
+            8);
     }
 
     std::lock_guard<std::mutex> lock(settle_mu_);
@@ -1080,15 +1197,22 @@ Dictionary SimCore::sync_land_sites(int64_t land_serial, int64_t river_moves) {
         village_site_overrides_[d.group_id] = d.site;
         outlying_sites_[d.group_id] = std::move(d.outlying);
     }
-    if (!dirty.empty() || pruned) ++village_site_revision_;
-    Dictionary result;
-    for (const auto &g : groups) {
-        if (g.cell < 0 || g.cell >= n_cells) continue;
-        result[g.id] = village_site_overrides_.at(g.id);
+    if (!dirty.empty() || !removed_ids.empty()) ++village_site_revision_;
+    if (land_sites_cache_valid_) {
+        // Callers hold the last one and the place workers read it: change a copy.
+        land_sites_cache_ = land_sites_cache_.duplicate();
+        for (int32_t rid : removed_ids) land_sites_cache_.erase(rid);
+        for (const DirtySite &d : dirty) land_sites_cache_[d.group_id] = d.site;
+    } else {
+        Dictionary result;
+        for (const auto &g : groups) {
+            if (g.cell < 0 || g.cell >= n_cells) continue;
+            result[g.id] = village_site_overrides_.at(g.id);
+        }
+        land_sites_cache_ = result;
+        land_sites_cache_valid_ = true;
     }
-    land_sites_cache_ = result;
-    land_sites_cache_valid_ = true;
-    return result;
+    return land_sites_cache_;
 }
 
 Array SimCore::outlying_places(int group_id) const {
@@ -1224,7 +1348,7 @@ void SimCore::lay_out_places(const PackedInt32Array &group_ids) const {
         }
     }
     core::parallel_for(
-        static_cast<int>(places.size()), static_cast<int>(places.size()),
+        static_cast<int>(places.size()), core::parallel_threads(),
         [&](int begin, int end) {
             for (int i = begin; i < end; ++i) {
                 const Place &p = places[static_cast<size_t>(i)];
@@ -1317,15 +1441,43 @@ int SimCore::land_people_at(const Vector3 &dir) const {
 }
 
 void SimCore::clear_village_sites() {
-    std::lock_guard<std::mutex> lock(settle_mu_);
-    village_site_overrides_.clear();
-    outlying_sites_.clear();
-    site_keys_.clear();
-    place_plans_.clear();
-    built_ground_.clear();
-    farm_layout_.unref();  // the fields of homes that are gone: laid out anew with the next ones
-    land_sites_cache_valid_ = false;
-    ++village_site_revision_;
+    {
+        std::lock_guard<std::mutex> flock(farm_mu_);
+        std::lock_guard<std::mutex> lock(settle_mu_);
+        village_site_overrides_.clear();
+        outlying_sites_.clear();
+        site_keys_.clear();
+        mark_sites_.clear();
+        sites_land_ = -1;
+        sites_rivers_ = -1;
+        place_plans_.clear();
+        built_ground_.clear();
+        placed_settlements_.clear();
+        settle_pos_cache_.clear();
+        settle_pos_key_ = String();
+        settle_pos_base_ = String();
+        farm_roads_cache_.clear();
+        farm_roads_routes_key_ = 0;
+        farm_roads_cells_ = 0;
+        farm_solid_cells_.clear();
+        farm_solid_serial_ = -1;
+        farm_solid_cells_n_ = 0;
+        farm_geo_cache_.clear();
+        farm_geo_key_ = 0;
+        farm_data_buf_.clear();
+        farm_key_ = 0;
+        pending_farm_img_.unref();
+        pending_farm_key_ = 0;
+        town_ground_key_ = 0;
+        farm_layout_.unref();  // the fields of homes that are gone: laid out anew with the next ones
+        farm_img_.unref();
+        land_sites_cache_ = Dictionary();
+        land_sites_cache_valid_ = false;
+        ++village_site_revision_;
+    }
+    std::lock_guard<std::mutex> lock(spatial_mu_);
+    town_ground_.reset();
+    ++town_ground_serial_;
 }
 
 Dictionary SimCore::get_label_candidates(int64_t cached_key, const Vector3 &known_center, double known_radius_km,
@@ -1348,30 +1500,44 @@ Dictionary SimCore::get_label_candidates(int64_t cached_key, const Vector3 &know
     static constexpr double kNameRange[8] = {0.0, 0.0, 0.012, 0.16, 2.8, 12.0, 0.0, 0.0};
     constexpr double kLog10 = 2.302585092994046;
     const int n_cells = s.grid->cell_count();
-    uint64_t tile_rev = 0;
-    {
+    std::shared_ptr<const ActiveTerrainTiles> active_tiles;
+    if (close) {
         std::lock_guard<std::mutex> plock(patch_mutex_);
-        if (close && active_tiles_) tile_rev = active_tiles_->revision;
+        if (active_tiles_ && !active_tiles_->entries.empty()) active_tiles = active_tiles_;
     }
+    auto leaf_key = [&](const Vector3 &d) -> uint64_t {
+        if (!active_tiles) return 0ull;
+        int face = 0;
+        double u = 0.0, v = 0.0;
+        core::dir_to_cube_face(core::normalize(to_core(d)), face, u, v);
+        const int32_t eidx = active_tiles->find(face, u, v);
+        if (eidx < 0) return 0ull;
+        const auto &entry = active_tiles->entries[static_cast<size_t>(eidx)];
+        const uint64_t stitch = static_cast<uint64_t>(active_tiles->stitches[static_cast<size_t>(eidx)] & 0xFu);
+        const uint64_t ex_match = entry->exaggeration == exaggeration ? 1ull : 0ull;
+        return (entry->key.pack() << 6) | (ex_match << 5) | (stitch << 1) | 1ull;
+    };
 
     uint64_t sig = core::kFnvOffset;
     const uint64_t close_flag = close ? 1u : 0u;
     const int64_t exag_q = static_cast<int64_t>(std::llround(exaggeration * 1000.0));
-    core::fnv1a(sig, &s.land_use_key, sizeof(s.land_use_key));
+    core::fnv1a(sig, &s.planet_serial, sizeof(s.planet_serial));
     core::fnv1a(sig, &s.terrain_serial, sizeof(s.terrain_serial));
     core::fnv1a(sig, &s.grid_generation, sizeof(s.grid_generation));
     core::fnv1a(sig, &close_flag, sizeof(close_flag));
     core::fnv1a(sig, &exag_q, sizeof(exag_q));
-    core::fnv1a(sig, &tile_rev, sizeof(tile_rev));
 
     struct Cand {
         int32_t id = 0;
+        int32_t cell = 0;
+        uint8_t above_flood = 0;
         int32_t sym_cell = 0;
         int32_t people = 0;
         double pop = 0.0;
         float pop_norm = 0.0f;
         const std::string *name = nullptr;
         Vector3 dir;
+        uint64_t leaf = 0;
     };
     std::vector<Cand> cands;
     {
@@ -1397,6 +1563,8 @@ Dictionary SimCore::get_label_candidates(int64_t cached_key, const Vector3 &know
 
             Cand c;
             c.id = g.id;
+            c.cell = g.cell;
+            c.above_flood = g.above_flood() ? 1 : 0;
             c.sym_cell = sym_cell;
             c.people = g.people;
             c.pop = g.population;
@@ -1404,11 +1572,13 @@ Dictionary SimCore::get_label_candidates(int64_t cached_key, const Vector3 &know
             c.name = &g.name;
             auto it = village_site_overrides_.find(g.id);
             c.dir = it != village_site_overrides_.end() ? it->second : default_village_dir(*s.grid, g, n_cells);
+            c.leaf = leaf_key(c.dir);
             cands.push_back(c);
 
-            const int64_t pop_q = static_cast<int64_t>(std::llround(c.pop_norm * 1000.0f));
+            const int64_t pop_q = static_cast<int64_t>(std::llround(c.pop_norm * 50.0f));
             const int32_t meta[4] = {g.id, sym_cell, g.people, static_cast<int32_t>(pop_q)};
             core::fnv1a(sig, meta, sizeof(meta));
+            core::fnv1a(sig, &c.leaf, sizeof(c.leaf));
             core::fnv1a(sig, g.name.data(), g.name.size());
         }
     }
@@ -1418,10 +1588,43 @@ Dictionary SimCore::get_label_candidates(int64_t cached_key, const Vector3 &know
         return out;
     }
 
-    std::vector<core::Vec3> dirs(cands.size());
-    for (size_t i = 0; i < cands.size(); ++i) dirs[i] = core::normalize(to_core(cands[i].dir));
-    const std::vector<core::Vec3> placed =
-        place_on_land_snap(s, known_center, known_radius_km, std::move(dirs), exaggeration, close);
+    const String base_key = vformat("%llu|%d|%llu|%lld|%d",
+                                    static_cast<unsigned long long>(s.planet_serial), s.grid_generation,
+                                    static_cast<unsigned long long>(s.terrain_serial),
+                                    static_cast<long long>(std::llround(exaggeration * 10000.0)), close ? 1 : 0);
+    std::vector<Vector3> pts(cands.size());
+    std::vector<size_t> missing_idx;
+    std::vector<core::Vec3> missing_dirs;
+    {
+        std::lock_guard<std::mutex> lock(settle_mu_);
+        const bool can_read = base_key == settle_pos_base_;
+        for (size_t i = 0; i < cands.size(); ++i) {
+            const Cand &c = cands[i];
+            if (can_read) {
+                uint64_t gk = core::kFnvOffset;
+                core::fnv1a(gk, &c.id, sizeof(c.id));
+                core::fnv1a(gk, &c.cell, sizeof(c.cell));
+                core::fnv1a(gk, &c.above_flood, 1);
+                const uint64_t dh = quantize_dir_hash(c.dir);
+                core::fnv1a(gk, &dh, sizeof(dh));
+                core::fnv1a(gk, &c.leaf, sizeof(c.leaf));
+                auto cit = settle_pos_cache_.find(gk);
+                if (cit != settle_pos_cache_.end()) {
+                    pts[i] = cit->second;
+                    continue;
+                }
+            }
+            missing_idx.push_back(i);
+            missing_dirs.push_back(core::normalize(to_core(c.dir)));
+        }
+    }
+    if (!missing_dirs.empty()) {
+        const std::vector<core::Vec3> placed =
+            place_on_land_snap(s, known_center, known_radius_km, std::move(missing_dirs), exaggeration, close);
+        for (size_t m = 0; m < missing_idx.size() && m < placed.size(); ++m) {
+            pts[missing_idx[m]] = to_godot(placed[m]);
+        }
+    }
 
     std::vector<size_t> order(cands.size());
     for (size_t i = 0; i < cands.size(); ++i) order[i] = i;
@@ -1449,7 +1652,7 @@ Dictionary SimCore::get_label_candidates(int64_t cached_key, const Vector3 &know
         names.set(i, String::utf8(c.name->c_str()));
         peoples.set(i, c.people);
         pop_norms.set(i, c.pop_norm);
-        anchors.set(i, oi < placed.size() ? to_godot(placed[oi]) : c.dir);
+        anchors.set(i, oi < pts.size() ? pts[oi] : c.dir);
     }
 
     out["unchanged"] = false;

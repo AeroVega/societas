@@ -62,6 +62,12 @@ public:
         for (int i = 1; i < threads; ++i) workers_.emplace_back([this] { work(); });
     }
 
+    void shutdown() {
+        std::lock_guard<std::mutex> resize_lock(resize_m_);
+        stop();
+        threads_.store(1);
+    }
+
     void run(Job &job) {
         {
             std::lock_guard<std::mutex> lock(m_);
@@ -133,11 +139,18 @@ int default_threads() {
     return std::clamp(static_cast<int>(hw == 0 ? 4 : hw / 2), 2, 16);
 }
 
+std::atomic<bool> g_pool_created{false};
+
 // Never destroyed: in the game the core lives in a DLL, and a static
 // destructor joining threads during the DLL's unload deadlocks on Windows'
-// loader lock (Godot hung at exit). The workers end with the process.
+// loader lock (Godot hung at exit). Call shutdown_parallel() from the
+// GDExtension terminator before FreeLibrary unmaps the DLL.
 Pool &pool() {
-    static Pool *p = new Pool(default_threads());
+    static Pool *p = [] {
+        Pool *created = new Pool(default_threads());
+        g_pool_created.store(true, std::memory_order_release);
+        return created;
+    }();
     return *p;
 }
 
@@ -146,6 +159,10 @@ Pool &pool() {
 int parallel_threads() { return pool().threads(); }
 
 void set_parallel_threads(int threads) { pool().resize(threads); }
+
+void shutdown_parallel() {
+    if (g_pool_created.load(std::memory_order_acquire)) pool().shutdown();
+}
 
 void parallel_for(int n, int chunks, const std::function<void(int, int)> &fn, int min_chunk) {
     if (n <= 0) return;

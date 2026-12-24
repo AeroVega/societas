@@ -76,7 +76,6 @@ constexpr double kQuietYears = 3.0;     // time stops at most once in this many 
 constexpr double kPlentyYears = 25.0;   // a generation without hunger anywhere
 constexpr size_t kMaxRecord = 240;
 constexpr size_t kMaxScores = 400;
-constexpr size_t kMaxEvents = 64;
 }  // namespace society
 
 // --- The player's weather --------------------------------------------------------
@@ -345,7 +344,6 @@ public:
     // derived from this world key on it, so a rebuilt or different world is
     // never mistaken for the one they were made from.
     uint64_t generation() const { return generation_; }
-    uint64_t travel_serial() const { return travel_serial_; }
     uint64_t road_revision() const { return road_revision_; }
     uint64_t pass_serial() const { return pass_serial_; }
     const std::vector<int32_t> &added_roads() const { return added_roads_; }
@@ -415,7 +413,6 @@ public:
     const std::vector<int32_t> &search(const std::vector<int32_t> &sources, double max_cost);
     double searched_cost(int cell) const { return scratch().dist[cell]; }
     int32_t searched_owner(int cell) const { return scratch().owner[cell]; }
-    int32_t searched_from(int cell) const { return scratch().from[cell]; }
     // Simulation Pace: searches on a worker thread. While one of these lives,
     // this thread's searches (and the results read back) use the thread's own
     // scratch space, so many threads can search the world at once; others
@@ -547,7 +544,6 @@ private:
     mutable CellOnce<double> crossing_days_;  // by river cell, for the services set
     std::map<int, double> overburden_;
     uint64_t generation_ = 0;
-    uint64_t travel_serial_ = 0;
     uint64_t road_revision_ = 0;
     uint64_t pass_serial_ = 0;
     std::vector<int32_t> added_roads_;
@@ -1164,8 +1160,6 @@ void refresh_trade_geography(Society &s, SocietyWorld &world, const Species &spe
 
 // The three dials, now.
 ScoreSample score_now(const Society &s, double now_years);
-// The three dials for one people (sprint 7).
-ScoreSample score_people(const Society &s, int32_t people, double now_years);
 // A people by name: "the Tavi", or the species' own name for the first people.
 std::string people_label(const Society &s, const Species &species, int32_t people);
 

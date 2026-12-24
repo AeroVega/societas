@@ -141,7 +141,7 @@ func show_at(s: float, left: float) -> void:
 
 
 func active() -> bool:
-	return cast != NONE and (_want or _shown > 0.0 or _warming())
+	return cast != NONE and (_want or _shown > 0.0 or _warm > 0)
 
 
 func _warming() -> bool:
@@ -413,10 +413,18 @@ func _land(high: Callable, m: Material, wide: float, steps: int, middle := Vecto
 			var a := pts[maxi(j - 1, 0) * n + i]
 			var b := pts[mini(j + 1, steps) * n + i]
 			nrm[j * n + i] = (b - a).cross(r - l).normalized()
+	idx.resize(steps * steps * 6)
+	var p := 0
 	for j in steps:
 		for i in steps:
 			var k := j * n + i
-			idx.append_array([k, k + 1, k + n, k + 1, k + n + 1, k + n])
+			idx[p] = k
+			idx[p + 1] = k + 1
+			idx[p + 2] = k + n
+			idx[p + 3] = k + 1
+			idx[p + 4] = k + n + 1
+			idx[p + 5] = k + n
+			p += 6
 	var arrays := []
 	arrays.resize(Mesh.ARRAY_MAX)
 	arrays[Mesh.ARRAY_VERTEX] = pts

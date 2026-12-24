@@ -10,11 +10,6 @@ namespace societas {
 
 namespace {
 
-double smoothstep(double e0, double e1, double x) {
-    const double t = std::clamp((x - e0) / (e1 - e0), 0.0, 1.0);
-    return t * t * (3.0 - 2.0 * t);
-}
-
 // The chemistry slows in cold water and its long molecules fall apart in hot
 // water: full speed in seas of 15 to 32 C.
 double warmth_of(double sea_c) { return smoothstep(0.0, 15.0, sea_c) * (1.0 - smoothstep(32.0, 60.0, sea_c)); }

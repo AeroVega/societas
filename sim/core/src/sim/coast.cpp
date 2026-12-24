@@ -9,10 +9,6 @@ namespace societas {
 
 namespace {
 
-double smooth01(double x) {
-    x = std::clamp(x, 0.0, 1.0);
-    return x * x * (3.0 - 2.0 * x);
-}
 double mix(double a, double b, double t) { return a + (b - a) * t; }
 // Rises from 0 at an even slope and levels off at 1.
 double eased_out(double x) {
@@ -34,15 +30,19 @@ double cell_spacing_km(const HexGrid &grid, double radius_km) {
 
 Vec3 shore_noise_at(const Vec3 &dir, double radius_km, double cell_km) { return dir * (radius_km / (1.6 * cell_km)); }
 
-void shore_weights(const HexGrid &grid, const GradientNoise &noise, double radius_km, const Vec3 &dir,
+void shore_weights(const HexGrid &grid, const GradientNoise &noise, double radius_km, double cell_km, const Vec3 &dir,
                    int cells[3], double weights[3]) {
-    const double cell_km = cell_spacing_km(grid, radius_km);
     const Vec3 p = shore_noise_at(dir, radius_km, cell_km);
     const Vec3 push{noise.fbm(p * 1.9 + Vec3{2.7, 9.1, 5.3}, 4), noise.fbm(p * 1.9 + Vec3{7.9, 1.2, 0.6}, 4),
                     noise.fbm(p * 1.9 + Vec3{4.1, 6.8, 3.7}, 4)};
     auto bounded = [](double x) { return std::clamp(3.0 * x, -1.0, 1.0); };
     const double reach = 0.6 * coasts::kWarp * cell_km / radius_km;  // each axis: together at most kWarp
     cell_weights(grid, normalize(dir + Vec3{bounded(push.x), bounded(push.y), bounded(push.z)} * reach), cells, weights);
+}
+
+void shore_weights(const HexGrid &grid, const GradientNoise &noise, double radius_km, const Vec3 &dir,
+                   int cells[3], double weights[3]) {
+    shore_weights(grid, noise, radius_km, cell_spacing_km(grid, radius_km), dir, cells, weights);
 }
 
 CoastShore coast_shore(const std::vector<float> &elevation, double sea_m, const GradientNoise &noise,

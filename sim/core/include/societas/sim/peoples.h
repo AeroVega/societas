@@ -62,11 +62,8 @@ constexpr double kPioneerCooldownYears = 30.0;
 constexpr int kPioneersPerYear = 2;
 // Trade.
 constexpr double kMarketKm = 150.0;     // the groups near a route's end trade along it
-constexpr double kFoodRange = 30.0;     // a route this long eats all the food carried on it
-constexpr double kTradeShare = 0.25;    // of the givers' surplus, a season
 constexpr double kKeepYears = 0.6;      // stores they keep back before they give any
 constexpr double kNeedFood = 0.95;      // food for the year ahead below which a people asks for help
-constexpr double kSaltSpoilPerYear = 0.05;  // stores spoil this fast with salt (people::kSpoilPerYear without)
 // Raids.
 constexpr double kRaidHungry = 0.4;     // the raiders' food for the year ahead below this (or hunger already)
 constexpr int kThreatSeasons = 2;       // seasons of it before the warning; a season more, and they raid

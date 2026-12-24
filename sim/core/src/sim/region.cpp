@@ -31,11 +31,6 @@ bool barycentric(const Vec3 &d, const Vec3 &a, const Vec3 &b, const Vec3 &c, dou
     return w[0] >= eps && w[1] >= eps && w[2] >= eps;
 }
 
-double smooth01(double x) {
-    x = std::clamp(x, 0.0, 1.0);
-    return x * x * (3.0 - 2.0 * x);
-}
-
 // The detail field is fixed for the planet: one noise per seed.
 GradientNoise detail_noise(uint64_t seed) { return GradientNoise(hash64(seed ^ 0xDE7A11ull)); }
 
@@ -74,6 +69,16 @@ void cell_weights(const HexGrid &grid, const Vec3 &dir, int cells[3], double wei
 
 double region_height_m(const HexGrid &grid, const std::vector<float> &elevation, uint64_t seed, double planet_radius_km,
                        const Vec3 &dir, double edge, const FineRelief *fine) {
+    if (edge >= 1.0) {
+        int ids[3];
+        double w[3];
+        cell_weights(grid, dir, ids, w);
+        double h = 0.0;
+        for (int i = 0; i < 3; ++i) h += w[i] * elevation[ids[i]];
+        double shaped = 0.0, rough = 1.0;
+        if (fine && fine->at(dir, shaped, rough)) h += shaped;
+        return h;
+    }
     return height_with(detail_noise(seed), grid, elevation, planet_radius_km, dir, edge, fine);
 }
 
@@ -592,7 +597,7 @@ DrawnLand::Shores DrawnLand::shores(const Vec3 &d, const int ids[3], const doubl
     if (out.sea_near || out.lake_near) {
         int near[3];
         double nw[3];
-        shore_weights(grid_, noise_, radius_km_, d, near, nw);
+        shore_weights(grid_, noise_, radius_km_, cell_km_, d, near, nw);
         if (out.sea_near) out.coast = coast_shore(elevation_, sea_m_, noise_, radius_km_, cell_km_, d, near, nw);
         if (out.lake_near) out.lake = lake_shore(*water_, noise_, d, near, nw);
     }

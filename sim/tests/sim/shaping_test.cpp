@@ -250,6 +250,24 @@ TEST_CASE("shaping: a volcano raised at sea grows into an island and goes quiet 
     CHECK(mine().active() == fed);
 }
 
+TEST_CASE("shaping: craft_serial stays steady when nature has nothing to mutate, and advances on change") {
+    Simulation sim;
+    make(sim);
+    sim.apply(Command::set_paused(false));
+    sim.apply(Command::set_speed(kSpeed1YearPerSecond));
+    sim.step();
+    const uint64_t steady = sim.craft_serial();
+    for (int i = 0; i < 10; ++i) sim.step();
+    CHECK(sim.craft_serial() == steady);
+    // An impact creates dust that decays on the next step, advancing craft_serial.
+    const Vec3 at = inland(sim);
+    sim.apply(stone(at, 14.0));
+    const uint64_t after_add = sim.craft_serial();
+    CHECK(after_add > steady);
+    sim.step();
+    CHECK(sim.craft_serial() > after_add);
+}
+
 TEST_CASE("shaping: the plates' own volcanoes build mountains, and older worlds keep theirs as they were") {
     Simulation sim, old;
     make(sim);

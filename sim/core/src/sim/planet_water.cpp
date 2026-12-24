@@ -133,12 +133,30 @@ void GroundWatch::cell_blocks(const HexGrid &grid, std::vector<int32_t> &offsets
     for (const auto &p : part) blocks.insert(blocks.end(), p.begin(), p.end());
 }
 
+void GroundWatch::reset() {
+    seen_.clear();
+    seen_sea_ = 0.0;
+    seen_fine_.reset();
+    seen_lakes_.reset();
+    counts_.reset();
+    seen_terrain_serial_ = 0;
+    seen_tolerance_m_ = 0.0;
+}
+
 void GroundWatch::look(const std::shared_ptr<const HexGrid> &grid, const std::vector<float> &elevation, double sea_m,
-                       const std::shared_ptr<const FineRelief> &fine, const std::shared_ptr<const LakeWater> &lakes, double tolerance_m) {
+                       const std::shared_ptr<const FineRelief> &fine, const std::shared_ptr<const LakeWater> &lakes, double tolerance_m,
+                       uint64_t terrain_serial) {
     const int n = grid->cell_count();
+    const bool same_base = grid == grid_ && seen_.size() == elevation.size() && counts_ &&
+                           std::fabs(sea_m - seen_sea_) <= std::max(0.5, tolerance_m);
+    // The same cell heights as last looked at, to at least as fine a tolerance.
+    const bool same_cells = terrain_serial != 0 && terrain_serial == seen_terrain_serial_ && tolerance_m >= seen_tolerance_m_;
+    if (same_base && same_cells && fine == seen_fine_ && lakes == seen_lakes_) {
+        return;
+    }
     std::vector<uint8_t> hit(kBlocks, 0);
     bool any = false;
-    if (grid != grid_ || seen_.size() != elevation.size() || !counts_ || std::fabs(sea_m - seen_sea_) > std::max(0.5, tolerance_m)) {
+    if (!same_base) {
         if (grid != grid_) cell_blocks(*grid, offsets_, blocks_);
         grid_ = grid;
         std::fill(hit.begin(), hit.end(), uint8_t{1});
@@ -147,8 +165,10 @@ void GroundWatch::look(const std::shared_ptr<const HexGrid> &grid, const std::ve
         seen_sea_ = sea_m;
     } else {
         std::vector<int32_t> moved;
-        for (int c = 0; c < n; ++c)
-            if (std::fabs(elevation[c] - seen_[c]) > tolerance_m) moved.push_back(c);
+        if (!same_cells) {
+            for (int c = 0; c < n; ++c)
+                if (std::fabs(elevation[c] - seen_[c]) > tolerance_m) moved.push_back(c);
+        }
         if (lakes != seen_lakes_) {
             const bool a = seen_lakes_ && !seen_lakes_->empty(), b = lakes && !lakes->empty();
             if (a || b)
@@ -164,6 +184,8 @@ void GroundWatch::look(const std::shared_ptr<const HexGrid> &grid, const std::ve
         }
         any = !moved.empty();
     }
+    seen_terrain_serial_ = terrain_serial;
+    seen_tolerance_m_ = tolerance_m;
     if (fine != seen_fine_) {
         static const FineRelief kNone;
         const double block = (kPi / 2.0) / 64.0;

@@ -282,6 +282,8 @@ func life(cue: String, chapter: Dictionary) -> void:
 	var its: Array = CHAPTERS.get(int(chapter.get("kind", -1)), [])
 	match cue:
 		"begin":
+			_skipped = false
+			_cut = 1.0
 			for piece in ROUNDS + _chapter_pieces():
 				_fetch(piece)
 			_quiet(3.0)
@@ -314,10 +316,16 @@ func life(cue: String, chapter: Dictionary) -> void:
 			if _next_piece == INF:
 				_next_piece = _time + 20.0
 		"plunge":
+			_skipped = false
+			_cut = 1.0
 			_play_cue(PLUNGE, 0.62, 1.0, true)
 		"surface":
+			_skipped = false
+			_cut = 1.0
 			_play_cue(PLUNGE, 0.34, 1.35, true)
 		"knap":
+			_skipped = false
+			_cut = 1.0
 			_play_cue(KNAP, 0.40, randf_range(0.94, 1.06), true)
 
 

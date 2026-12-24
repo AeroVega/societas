@@ -314,7 +314,7 @@ public:
         Climate scratch(base_);
         // A planet pushed too far would run away: the push is eased until it stays a hardship.
         for (int attempt = 0; attempt < 5; ++attempt) {
-            scratch = Climate(base_);
+            if (attempt > 0) scratch = Climate(base_);
             if (!held_.land_wm2.empty()) scratch.set_regional(held_);
             AtmosphereState air = air_;
             air.partial_bar[co2_] = co2_bar;
@@ -806,7 +806,7 @@ void Simulation::capture_base() {
 }
 
 // Back to the base, on the land as it is now.
-void Simulation::restore_base() {
+void Simulation::restore_base(bool refresh) {
     const AgesBase &b = ages_.base;
     time_years_ = b.years;
     time_carry_ = 0.0;
@@ -823,11 +823,13 @@ void Simulation::restore_base() {
     const bool ok = climate->load(r) && climate->load_circulation(r) && r.at_end();
     SOCIETAS_CHECK(ok, "the planet the ages are worked out from loads again");
     climate_ = std::move(climate);
-    refresh_terrain_derived(false);
+    if (refresh) refresh_terrain_derived(false);
     circulation_due_ = b.circulation_due;
     ground_marked_ = true;
-    refresh_regional();
-    read_fate();
+    if (refresh) {
+        refresh_regional();
+        read_fate();
+    }
 }
 
 // What the sky held has long settled, and the player's influences have faded.
@@ -880,7 +882,7 @@ bool Simulation::begin_ages() {
 
 // The world as it stands when a chapter is complete, worked out from the base.
 void Simulation::show_chapter(int index) {
-    restore_base();
+    restore_base(false);
     const Chapter &chapter = eon_.chapters[static_cast<size_t>(index)];
     ages_.stage = index;
     ages_.edits = 0;
@@ -1012,7 +1014,7 @@ void Simulation::under_influence(const std::vector<Influence> &held, EonPlan &pl
 void Simulation::replan_base() {
     const double water = fate_.water_added_m - ages_.water_before_m;
     const LifeState life = life_;
-    restore_base();
+    restore_base(false);
     quiet_sky();
     life_ = life;
     fate_.water_added_m += water;
@@ -1126,13 +1128,15 @@ std::vector<std::string> tell_changes(const std::vector<Chapter> &was, const Age
 
 }  // namespace
 
-AgesOutlook look_ahead(const std::vector<uint8_t> &world) {
+AgesOutlook look_ahead(const std::vector<uint8_t> &world, double green_before_hint) {
     AgesOutlook out;
     Simulation sim;
     std::string error;
     if (!sim.load(world.data(), world.size(), error) || sim.era() != Era::Ages) return out;
     out.green_share = out.green_before = green_share(sim);
-    if (const std::vector<uint8_t> &began = sim.ages().checkpoint; !began.empty()) {
+    if (green_before_hint >= 0.0) {
+        out.green_before = green_before_hint;
+    } else if (const std::vector<uint8_t> &began = sim.ages().checkpoint; !began.empty()) {
         Simulation before;
         if (before.load(began.data(), began.size(), error)) out.green_before = green_share(before);
     }

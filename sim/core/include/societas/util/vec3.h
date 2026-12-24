@@ -1,4 +1,5 @@
 #pragma once
+#include <algorithm>
 #include <cmath>
 
 namespace societas {
@@ -46,6 +47,15 @@ inline Vec3 east_at(const Vec3 &d) {
     const Vec3 e = cross(Vec3{0.0, 0.0, 1.0}, d);
     const double l = length(e);
     return l < 1e-12 ? Vec3{0.0, 1.0, 0.0} : e / l;
+}
+
+inline double smooth01(double x) {
+    x = std::clamp(x, 0.0, 1.0);
+    return x * x * (3.0 - 2.0 * x);
+}
+
+inline double smoothstep(double e0, double e1, double x) {
+    return smooth01((x - e0) / (e1 - e0));
 }
 
 }  // namespace societas

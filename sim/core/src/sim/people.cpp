@@ -15,11 +15,6 @@ double soil_retention(double annual_mm, double height_m) {
 
 namespace {
 
-double smoothstep01(double x) {
-    x = std::clamp(x, 0.0, 1.0);
-    return x * x * (3.0 - 2.0 * x);
-}
-
 bool get_finite(ByteReader &r, double &v) { return r.get(v) && std::isfinite(v); }
 
 }  // namespace
@@ -40,18 +35,18 @@ double way_store_years(Way w) {
 }
 
 double grass_index(double rain_mm, double temp_c) {
-    const double wet = smoothstep01((rain_mm - 120.0) / 230.0);           // thin toward the desert
-    const double trees = 1.0 - 0.7 * smoothstep01((rain_mm - 800.0) / 1000.0);  // forest takes the wet land
+    const double wet = smooth01((rain_mm - 120.0) / 230.0);           // thin toward the desert
+    const double trees = 1.0 - 0.7 * smooth01((rain_mm - 800.0) / 1000.0);  // forest takes the wet land
     // Thin in the cold, not gone: reindeer graze the tundra (sprint 12, decision 5).
-    const double warm = smoothstep01((temp_c + 8.0) / 14.0);
+    const double warm = smooth01((temp_c + 8.0) / 14.0);
     return wet * trees * warm;
 }
 
 double dry_farming(double rain_mm) {
-    return smoothstep01((rain_mm - people::kDryFarmMinMm) / (people::kDryFarmFullMm - people::kDryFarmMinMm));
+    return smooth01((rain_mm - people::kDryFarmMinMm) / (people::kDryFarmFullMm - people::kDryFarmMinMm));
 }
 
-double crop_warmth(double c) { return smoothstep01((c + 4.0) / 18.0) * (1.0 - smoothstep01((c - 28.0) / 8.0)); }
+double crop_warmth(double c) { return smooth01((c + 4.0) / 18.0) * (1.0 - smooth01((c - 28.0) / 8.0)); }
 
 double field_ratio(double normal_mm, double rain_ratio) {
     // Where the normal rain falls short of the grain's need, the crop follows

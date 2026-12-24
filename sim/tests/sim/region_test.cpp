@@ -431,3 +431,23 @@ TEST_CASE("tile vertices stored about the tile's anchor keep the drawn ground on
     // Planet-space float32 parts from the model by its step at the planet's radius (0.38 to 0.76 m).
     CHECK(worst_planet_space > 0.01);
 }
+
+TEST_CASE("region_height_m at edge >= 1.0 matches globe_height_m with and without fine relief") {
+    Simulation sim;
+    planet(sim);
+    const Vec3 peak = normalize(Vec3{0.4, 0.7, 0.5});
+    sim.apply(Command::shaping(CommandType::Sculpt, 0, peak, 40.0, 250.0, 0.0, 0.5));
+    const HexGrid &grid = sim.grid();
+    const double R = sim.params().radius_km;
+    const FineRelief *fine = sim.craft().fine.get();
+    REQUIRE((fine != nullptr && !fine->empty()));
+    for (int i = 0; i < 64; ++i) {
+        const Vec3 d = normalize(peak + Vec3{0.005 * (i % 8 - 4), 0.005 * (i / 8 - 4), 0.002 * (i % 3 - 1)});
+        const double h_no_fine = region_height_m(grid, sim.elevation(), sim.config().seed, R, d, 1.0, nullptr);
+        const double g_no_fine = globe_height_m(grid, sim.elevation(), d, nullptr);
+        CHECK(h_no_fine == doctest::Approx(g_no_fine).epsilon(1e-9));
+        const double h_fine = region_height_m(grid, sim.elevation(), sim.config().seed, R, d, 1.0, fine);
+        const double g_fine = globe_height_m(grid, sim.elevation(), d, fine);
+        CHECK(h_fine == doctest::Approx(g_fine).epsilon(1e-9));
+    }
+}

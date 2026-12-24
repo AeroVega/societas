@@ -65,14 +65,19 @@ const SOCIETY_MIN_MS := 400
 var _society_task := -1
 var _society_bytes := PackedByteArray()
 var _society_view_built := -1
+var _society_task_gen := 0
 var _society_key := ""
 var _society_ms := -100000
 var _society_tex: ImageTexture
 var ledger_book := {}            # the latest rows (SimCore.ledger_book's columns)
 var _ledger_task := -1
 var _ledger_result := {}
+var _ledger_task_gen := 0
 var _ledger_key := ""
 var _ledger_ms := -100000
+var _planet_gen := 0
+var _plate_map_serial := -1
+var _stars: GeometryInstance3D
 signal ledger_changed
 var ledger_panel: LedgerPanel
 var outliner: Outliner
@@ -335,6 +340,18 @@ func _ready() -> void:
 
 
 func _exit_tree() -> void:
+	if Game.settings_changed.is_connected(_on_settings_changed):
+		Game.settings_changed.disconnect(_on_settings_changed)
+	if journey:
+		journey.stop()
+	if _society_task >= 0:
+		WorkerThreadPool.wait_for_task_completion(_society_task)
+		_society_task = -1
+	if _ledger_task >= 0:
+		WorkerThreadPool.wait_for_task_completion(_ledger_task)
+		_ledger_task = -1
+	if Game.soundscape:
+		Game.soundscape.enter(null)
 	if sim:
 		sim.stop()
 
@@ -432,6 +449,7 @@ func _setup_environment() -> void:
 func _add_starfield() -> void:
 	var stars := Primordial.star_field()
 	stars.visible = not Game.forming()
+	_stars = stars
 	add_child(stars)
 
 
@@ -494,14 +512,25 @@ func _forget_planet() -> void:
 	if event_view:
 		event_view.cancel_comet()  # a body in flight belongs to the planet before
 		moon_view.cancel()
+	if sky_life:
+		sky_life.reset()
 	if globe:
 		globe.set_life_marker(Vector3.UP, 0.0, 1.0)
 		globe.set_region(Vector3.UP, 0.0, false, 0.0)
 		if Globe.is_society(globe.overlay):
 			set_overlay(0)  # another planet: its own views, if it has a society
+	_planet_gen += 1
 	ledger_book = {}
 	_ledger_key = ""
 	_society_key = ""
+	_knowledge_key = ""
+	_plate_serial = -1
+	_plate_map_serial = -1
+	plate_info = {}
+	knowledge_info = []
+	craft = {}
+	_opening = ""
+	_follow_pending.clear()
 	_era_seen = -1
 	reset_interaction_state()
 	_interrupt_seen = -1.0
@@ -509,6 +538,12 @@ func _forget_planet() -> void:
 	_overrides_sent = ""
 	if news_feed:
 		news_feed.reset()
+	if ledger_panel and ledger_panel.visible:
+		ledger_panel.close()
+	if commit_panel and commit_panel.visible:
+		commit_panel.close()
+	if start_picker and start_picker.visible:
+		start_picker.close()
 	if society_view:
 		society_view.clear()
 	if journey:
@@ -1074,10 +1109,6 @@ func frame_family(mid: Vector3, radius: float) -> void:
 	ui.shell.fly_clear(mid, clampf(maxf(radius * 3.65, 0.009), CameraRig.MIN_DIST, 0.14))
 
 
-func set_rain_armed(on: bool) -> void:
-	set_tool(0 if on else -1)
-
-
 # A pinned forecast pauses time so the player can inspect both ends of the
 # transfer and change the wind before deciding whether to pay.
 func aim_weather(tool: int, direction: Vector3) -> void:
@@ -1213,11 +1244,6 @@ func tool_preview_text() -> String:
 	return "\n".join(lines)
 
 
-# Sprint 5's name for it.
-func rain_preview_text() -> String:
-	return tool_preview_text()
-
-
 # What moving the river would do (sprint 7), from the core's plan.
 func river_preview_text() -> String:
 	var r: Dictionary = SimCore.society_rules()["river"]
@@ -1343,10 +1369,6 @@ func _cast_weather(dir: Vector3) -> void:
 	set_tool(-1)
 
 
-func _cast_rain(screen_pos: Vector2) -> void:
-	_cast_tool(screen_pos)
-
-
 # For scripted runs (tests, screenshots): aim the armed tool at a place
 # without the pointer; ZERO gives the pointer back.
 func set_tool_target(direction: Vector3) -> void:
@@ -1418,7 +1440,7 @@ func _sync_society() -> void:
 		WorkerThreadPool.wait_for_task_completion(_society_task)
 		_society_task = -1
 		_prof_worker("society_build_worker", _society_worker_us)
-		if _society_bytes.size() == SOCIETY_MAP_SIZE.x * SOCIETY_MAP_SIZE.y * 4 and Globe.is_society(globe.overlay):
+		if _society_task_gen == _planet_gen and _society_bytes.size() == SOCIETY_MAP_SIZE.x * SOCIETY_MAP_SIZE.y * 4 and Globe.is_society(globe.overlay):
 			var tu := Time.get_ticks_usec()
 			var image := Image.create_from_data(SOCIETY_MAP_SIZE.x, SOCIETY_MAP_SIZE.y, false, Image.FORMAT_RGBA8, _society_bytes)
 			if _society_tex == null:
@@ -1439,6 +1461,7 @@ func _sync_society() -> void:
 	_society_key = key
 	_society_ms = now
 	_society_view_built = view
+	_society_task_gen = _planet_gen
 	_society_task = WorkerThreadPool.add_task(_build_society.bind(view), false, "society view")
 
 
@@ -1462,11 +1485,12 @@ func _sync_ledger(force := false) -> void:
 		WorkerThreadPool.wait_for_task_completion(_ledger_task)
 		_ledger_task = -1
 		_prof_worker("ledger_build_worker", _ledger_worker_us)
-		var tu := Time.get_ticks_usec()
-		ledger_book = _ledger_result
+		if _ledger_task_gen == _planet_gen:
+			var tu := Time.get_ticks_usec()
+			ledger_book = _ledger_result
+			ledger_changed.emit()
+			_prof("ledger_apply", tu)
 		_ledger_result = {}
-		ledger_changed.emit()
-		_prof("ledger_apply", tu)
 	if not force and not ledger_wanted():
 		return
 	var so: Dictionary = state.get("society", {})
@@ -1476,6 +1500,7 @@ func _sync_ledger(force := false) -> void:
 		return
 	_ledger_key = key
 	_ledger_ms = now
+	_ledger_task_gen = _planet_gen
 	_ledger_task = WorkerThreadPool.add_task(_build_ledger, false, "ledger")
 
 
@@ -1562,10 +1587,14 @@ func _sync_plates() -> void:
 		_plate_refusal = refusal
 		if refusal != "" and ui:
 			ui.flash(refusal)
-	if serial == _plate_serial:
+	if serial != _plate_serial:
+		_plate_serial = serial
+		plate_info = sim.plate_info()
+		if ui:
+			ui.on_plates_changed()
+	if globe.overlay != Globe.PLATES or serial == _plate_map_serial:
 		return
-	_plate_serial = serial
-	plate_info = sim.plate_info()
+	_plate_map_serial = serial
 	var bytes: PackedByteArray = sim.plate_map(PLATE_MAP_SIZE.x, PLATE_MAP_SIZE.y)
 	if bytes.is_empty():
 		return
@@ -1578,8 +1607,6 @@ func _sync_plates() -> void:
 			var s: Vector3 = p["spin"]
 			spins[id] = Vector4(s.x, s.y, s.z, 0.0)
 	globe.set_plates(ImageTexture.create_from_image(image), spins, float(state.get("params", {}).get("radius_km", 6371.0)))
-	if ui:
-		ui.on_plates_changed()
 
 
 func set_overlay(index: int) -> void:
@@ -1588,6 +1615,8 @@ func set_overlay(index: int) -> void:
 	globe.set_overlay(index)
 	if region_view:
 		region_view.set_overlay(globe.overlay)
+	if index == Globe.PLATES:
+		_sync_plates()
 	if index == Globe.KNOWLEDGE:
 		_sync_knowledge(true)
 	if Globe.is_society(index):
@@ -1649,6 +1678,10 @@ func present_story(kind: String, cell: int) -> void:
 
 
 func quit_to_title() -> void:
+	if journey:
+		journey.stop()
+	if Game.soundscape:
+		Game.soundscape.enter(null)
 	if sim:
 		sim.stop()
 	Game.go_to_title()
@@ -2004,9 +2037,8 @@ func _sync_lighting_and_globals(sun: Vector3, day_night: float) -> void:
 	if air:
 		air.update(sun, day_night, altitude)
 		# By day the lit air hides the stars; by night it draws its own (air.gdshader).
-		var stars := get_node_or_null("Stars") as GeometryInstance3D
-		if stars:
-			stars.transparency = air.mix_on
+		if _stars != null:
+			_stars.transparency = air.mix_on
 		if sky_life:
 			sky_life.update(sun)
 		if falls_view:

@@ -9,7 +9,6 @@ const AUTOSAVE_PREVIOUS_SLOT := "autosave_previous"
 const SAFE_SLOT := "last_safe_point"  # written when the first warning sign of a runaway appears
 const BEFORE_LIFE_SLOT := "before_the_age_of_life"  # the designed world, written just before the commit
 const EMERGENCE_SLOT := "the_first_tool_users"  # the people emerged, written just before Sandbox or Chronicles is chosen
-const QUICKSAVE_SLOT := "quicksave"
 const TITLE_SCENE := "res://scenes/title.tscn"
 const NEW_GAME_SCENE := "res://scenes/new_game.tscn"
 const MAIN_SCENE := "res://scenes/main.tscn"

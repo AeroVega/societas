@@ -240,10 +240,6 @@ static func class_spec(cls: int, rs: float, fine := false) -> Dictionary:
 	}
 
 
-static func band_spec(fam: String, rs: float) -> Dictionary:
-	return class_spec(class_of(fam), rs)
-
-
 func setup(main_node: Node) -> void:
 	main = main_node
 	name = "Scenery"
@@ -381,6 +377,7 @@ func _ensure_fine_mmi(base_key: String, bucket: int) -> String:
 
 
 func clear() -> void:
+	_reap_tasks(true)
 	_sc_on = false
 	_rb = {}
 	_up = {}

@@ -284,12 +284,19 @@ static func caption(node: Control, template: String) -> Control:
 
 
 static func _remember(node: Control, template: String, property: String) -> Control:
+	var kept: Array = []
+	var found := false
 	for t in _tips:
-		if t[0].get_ref() == node and t[2] == property:
+		var ref = t[0].get_ref()
+		if ref == null or not is_instance_valid(ref):
+			continue
+		if ref == node and t[2] == property:
 			t[1] = template
-			node.set(property, text(template))
-			return node
-	_tips.append([weakref(node), template, property])
+			found = true
+		kept.append(t)
+	if not found:
+		kept.append([weakref(node), template, property])
+	_tips = kept
 	node.set(property, text(template))
 	return node
 

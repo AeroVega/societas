@@ -368,6 +368,10 @@ static func _wrapped(l: Label, text: String) -> Label:
 
 # --- Every frame ---------------------------------------------------------------------------------
 
+var _track_sig := ""
+var _band_sig := ""
+
+
 func sync() -> void:
 	if not visible:
 		return
@@ -383,23 +387,38 @@ func sync() -> void:
 	if journey.chapters.is_empty():
 		return
 	var end := journey.end_myr()
-	_age.text = ago(end - float(journey.chapter_now().get("years", 0.0)) / 1e6) if journey.at >= 0 else ""
+	var age_str := ago(end - float(journey.chapter_now().get("years", 0.0)) / 1e6) if journey.at >= 0 else ""
+	if _age.text != age_str:
+		_age.text = age_str
 	if journey.mode != LifeJourney.WAITING:
-		_clock.text = ago(end - journey.myr)
+		var clk_str := ago(end - journey.myr)
+		if _clock.text != clk_str:
+			_clock.text = clk_str
 	_clock.visible = journey.mode in [LifeJourney.ROUND, LifeJourney.DOWN]
 	_pause.text = Controls.text("Continue ({pause})" if journey.paused else "Pause ({pause})")
 	_faster.text = Controls.text("Slower ({speed_down})" if journey.fast else "Faster ({speed_up})")
-	_track.queue_redraw()
+	var track_sig := "%d|%d|%d|%d|%d|%d" % [int(journey.myr * 10.0), journey.at, journey.stage_now(), journey.mode, _hot, hash(journey.chapters)]
+	if track_sig != _track_sig:
+		_track_sig = track_sig
+		_track.queue_redraw()
 
 
 func _sync_band() -> void:
 	var j: Dictionary = main.state.get("journey", {})
 	if j.is_empty():
 		return
+	var out: Dictionary = j.get("outlook", {})
+	var sig := "%d|%d|%d|%s|%s|%d|%d|%s|%s" % [
+		journey.at, int(j.get("edits", 0)), int(j.get("settling", 0)),
+		str(j.get("can_restore", false)), str(j.get("outlook_behind", false)),
+		hash(out), hash(journey.chapter_now()),
+		String(j.get("refusal", "")), str(main.state.get("busy", false))]
+	if sig == _band_sig:
+		return
+	_band_sig = sig
 	var c := journey.chapter_now()
 	_band_title.text = "%s  ·  %s" % [c["title"], ago(journey.end_myr() - float(c["years"]) / 1e6)]
 	_band_back.visible = j.get("can_restore", false)
-	var out: Dictionary = j.get("outlook", {})
 	var words := ""
 	var colour := OpeningLook.IVORY
 	var can := true

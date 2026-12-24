@@ -566,6 +566,21 @@ func _thin(path: PackedVector3Array, most: int) -> PackedVector3Array:
 
 # --- What it is about to do --------------------------------------------------------------
 
+var _impact_plan_key := ""
+var _impact_plan_cache := {}
+
+
+func _cached_impact_plan(at: Vector3) -> Dictionary:
+	var key := "%d|%.3f|%.3f|%.3f|%d|%.1f|%.1f|%.1f" % [
+		int(main.state.get("terrain_serial", 0)), at.x, at.y, at.z,
+		int(values.get("body", 0)), float(values.get("diameter_km", 0.0)),
+		float(values.get("speed_kms", 0.0)), float(values.get("angle_deg", 0.0))]
+	if key != _impact_plan_key:
+		_impact_plan_key = key
+		_impact_plan_cache = main.sim.plan_impact(body_order(at, Vector3.ZERO))
+	return _impact_plan_cache
+
+
 # The rings the tool would reach round a place: [km, how strongly to draw it].
 func rings() -> Array:
 	match gesture(tool):
@@ -584,7 +599,7 @@ func rings() -> Array:
 		"plume", "weld":
 			return [[60.0, 1.0]]
 		"impact":
-			var p: Dictionary = main.sim.plan_impact(body_order(hover, Vector3.ZERO))
+			var p: Dictionary = _cached_impact_plan(hover)
 			return [[float(p.get("crater_km", 0.0)) * 0.5, 1.0], [float(p.get("ejecta_km", 0.0)), 0.3]]
 		"volcano":
 			return [[values["volcano_km"], 1.0], [float(values["volcano_km"]) * 0.25, 0.35]]

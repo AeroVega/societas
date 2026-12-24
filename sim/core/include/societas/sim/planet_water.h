@@ -51,7 +51,9 @@ public:
     // Compares the ground with what each block was last counted for. Changes
     // smaller than `tolerance_m` wait until they add up.
     void look(const std::shared_ptr<const HexGrid> &grid, const std::vector<float> &elevation, double sea_m,
-              const std::shared_ptr<const FineRelief> &fine, const std::shared_ptr<const LakeWater> &lakes, double tolerance_m);
+              const std::shared_ptr<const FineRelief> &fine, const std::shared_ptr<const LakeWater> &lakes, double tolerance_m,
+              uint64_t terrain_serial = 0);
+    void reset();
     const std::shared_ptr<const std::vector<uint32_t>> &counts() const { return counts_; }
 
     // The blocks a cell's height reaches.
@@ -68,6 +70,8 @@ private:
     std::shared_ptr<const LakeWater> seen_lakes_;
     std::shared_ptr<const std::vector<uint32_t>> counts_;
     uint32_t next_ = 0;
+    uint64_t seen_terrain_serial_ = 0;
+    double seen_tolerance_m_ = 0.0;
 };
 
 }  // namespace societas

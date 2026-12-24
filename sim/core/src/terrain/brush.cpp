@@ -16,9 +16,16 @@ BrushFootprint brush_footprint(const HexGrid &grid, double planet_radius_km, con
     const Vec3 center = normalize(center_in);
     const double max_angle = radius_km / planet_radius_km;
     const int start = grid.cell_at(center);
-    std::vector<char> seen(grid.cell_count(), 0);
+    const int n = grid.cell_count();
+    thread_local std::vector<uint32_t> stamp;
+    thread_local uint32_t gen = 0;
+    if (static_cast<int>(stamp.size()) < n) stamp.assign(static_cast<size_t>(n), 0u);
+    if (++gen == 0) {
+        std::fill(stamp.begin(), stamp.end(), 0u);
+        gen = 1;
+    }
     std::vector<int> frontier{start};
-    seen[start] = 1;
+    stamp[start] = gen;
     // Include the center cell even when the brush is smaller than a cell.
     fp.cells.push_back(start);
     fp.distance_km.push_back(angle_between(center, grid.center(start)) * planet_radius_km);
@@ -27,8 +34,8 @@ BrushFootprint brush_footprint(const HexGrid &grid, double planet_radius_km, con
         for (int c : frontier) {
             for (int e = grid.neighbor_begin(c); e < grid.neighbor_end(c); ++e) {
                 const int nb = grid.neighbor(e);
-                if (seen[nb]) continue;
-                seen[nb] = 1;
+                if (stamp[nb] == gen) continue;
+                stamp[nb] = gen;
                 const double ang = angle_between(center, grid.center(nb));
                 if (ang <= max_angle) {
                     fp.cells.push_back(nb);

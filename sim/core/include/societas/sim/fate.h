@@ -105,8 +105,6 @@ namespace acts {
 constexpr double kCometWaterM = 25.0;             // global layer of water per comet
 constexpr double kCometHeatWm2 = 20.0;            // the impact's warm pulse
 constexpr double kCometHeatYears = 20000.0;       // its e-folding time
-constexpr double kCraterRadiusKm = 140.0;
-constexpr double kCraterDepthM = 1500.0;
 constexpr double kVolcanicAgeYears = 3.0e6;
 constexpr double kVolcanicAgeOutgassing = 15.0;   // times Earth's volcanism while it lasts (the Siberian Traps: briefly far more)
 constexpr double kVolcanicWaterMPerMyr = 5.0;     // water vapour outgassed, as a global layer
