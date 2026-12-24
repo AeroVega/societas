@@ -21,7 +21,7 @@ The loop of acting, watching and comparing works, and so do the opening, the pre
 | --- | --- | --- | --- | --- |
 | 0 | [Fix batch](#step-0-fix-batch) | The blue bars are gone; Look closer goes closer; results stop contradicting themselves | Small changes with known causes | **Done** ([#100](https://github.com/AeroVega/societas/pull/100)) |
 | 1 | [Clear Instruments](#sprint-1-clear-instruments) | Visual bugs that can be reproduced from a report | Every later visual sprint uses it | **Done** ([#102](https://github.com/AeroVega/societas/pull/102)) |
-| 2 | [Weather Worth Watching](#sprint-2-weather-worth-watching) | One convincing rain, with the land still visible | The strongest criticism in the report | **Built** ([#PRNUM](https://github.com/AeroVega/societas/pull/PRNUM)); Connie to approve the look and choose the rain sound |
+| 2 | [Weather Worth Watching](#sprint-2-weather-worth-watching) | One convincing rain, with the land still visible | The strongest criticism in the report | **Built** ([#105](https://github.com/AeroVega/societas/pull/105)); Connie to approve the look and choose the rain sound |
 | 3 | [Take Me There](#sprint-3-take-me-there) | Reliable travel to any place, and a journey worth following | The camera affects every other activity | Not started |
 | 4 | [Let Time Run](#sprint-4-let-time-run) | Fewer, explained stops, and a 30-year skip worth earning | Changes pacing, so it needs its own playtest | Not started |
 | 5 | [Acts That Count](#sprint-5-acts-that-count) | Honest results, passes that reshape the land, places with their own names | Builds on settled pacing | Not started |
@@ -138,7 +138,7 @@ About ten minutes, in your year-417 world.
 
 **Goal:** the player can see weather arrive, see whom it reaches, and still read the land.
 
-**Built** in one pull request, [#PRNUM](https://github.com/AeroVega/societas/pull/PRNUM), except the rain audio (2.7), which waits for Connie to choose a sample. The look also waits for Connie's approval.
+**Built** in one pull request, [#105](https://github.com/AeroVega/societas/pull/105), except the rain audio (2.7), which waits for Connie to choose a sample. The look also waits for Connie's approval.
 
 **What caused it,** reproduced with a rain cast over a copy of the year-417 save:
 
