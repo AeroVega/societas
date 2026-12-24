@@ -538,8 +538,8 @@ func _forget_planet() -> void:
 	_overrides_sent = ""
 	if news_feed:
 		news_feed.reset()
-	if ledger_panel and ledger_panel.visible:
-		ledger_panel.close()
+	if ledger_panel and UiMotion.is_shown(ledger_panel):
+		ledger_panel.toggle()
 	if commit_panel and commit_panel.visible:
 		commit_panel.close()
 	if start_picker and start_picker.visible:
@@ -1096,6 +1096,16 @@ func look_at_place(direction: Vector3) -> void:
 	ui.shell.fly_clear(direction, clampf(rig._target_dist, CameraRig.MIN_DIST, 0.05))
 
 
+# Flies down to a settlement until its homes fill the view, and never back out from nearer.
+func look_closer(g: Dictionary) -> void:
+	if g.is_empty():
+		return
+	# Homes spread over about 5.5 m a side for each root of a person (0.7 km out for 22,000 people).
+	var reach_km := 0.0055 * sqrt(maxf(float(g.get("population", 0.0)), 1.0))
+	var near := clampf(reach_km * 5.0, 1.2, 5.0) / maxf(float(state.get("params", {}).get("radius_km", 6371.0)), 1.0)
+	ui.shell.fly_clear(society_view.village_site(g).normalized(), clampf(rig._target_dist, CameraRig.MIN_DIST, near))
+
+
 # Fit both ends of a pinned weather transfer beside the workspace.
 # Keep the compass steady while the player compares winds.
 func frame_weather(source: Vector3, downwind: Vector3) -> void:
@@ -1159,7 +1169,7 @@ func set_tool(tool: int) -> void:
 	wind_turn = 0
 	if tool >= 0 and float(state.get("society", {}).get("mana", 0.0)) < tool_cost(tool):
 		if ui:
-			ui.flash("Not enough mana: %s costs %d" % [tool_name(tool), int(tool_cost(tool))])
+			ui.flash("Not enough mana: %s costs %s" % [tool_name(tool), Part2Hud.mana_price(tool_cost(tool))])
 		tool = -1
 	weather_tool = tool
 	if tool == SHAPE_TOOL:
@@ -1285,7 +1295,7 @@ func _cast_tool(screen_pos: Vector2) -> void:
 			return
 		if not sp.get("affordable", false):
 			if ui:
-				ui.flash("Not enough mana: this stroke costs %d" % int(ceil(float(sp.get("cost", 0.0)))))
+				ui.flash("Not enough mana: this stroke costs %s" % Part2Hud.mana_price(float(sp.get("cost", 0.0))))
 			return
 		sim.shape_land(dir, shape_raise, shape_step, shape_rings())
 		return
@@ -1310,7 +1320,7 @@ func _cast_tool(screen_pos: Vector2) -> void:
 			return
 		if not ep.get("affordable", false):
 			if ui:
-				ui.flash("Not enough mana: easing %s costs %d" % [String(ep.get("name", "it")), int(ep.get("cost", 0.0))])
+				ui.flash("Not enough mana: easing %s costs %s" % [String(ep.get("name", "it")), Part2Hud.mana_price(float(ep.get("cost", 0.0)))])
 			return
 		sim.ease_ground(dir)
 		set_tool(-1)
@@ -1336,7 +1346,7 @@ func _cast_tool(screen_pos: Vector2) -> void:
 			return
 		if not pp.get("affordable", false):
 			if ui:
-				ui.flash("Not enough mana: %s costs %d" % [String(pp.get("name", tool_name(tool))), int(ceil(float(pp.get("cost", 0.0))))])
+				ui.flash("Not enough mana: %s costs %s" % [String(pp.get("name", tool_name(tool))), Part2Hud.mana_price(float(pp.get("cost", 0.0)))])
 			return
 		sim.use_power(tool, dir, spread_plant if tool == SPREAD_TOOL else pass_open)
 		set_tool(-1)

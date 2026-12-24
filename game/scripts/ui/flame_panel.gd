@@ -70,7 +70,7 @@ func setup(game: Node) -> void:
 	add_child(_action)
 	var places := HBoxContainer.new()
 	add_child(places)
-	_visit = UiTheme.button("Visit", func(): main.show_problem(_place(selected).direction))
+	_visit = UiTheme.button("Visit", _visit_selected)
 	places.add_child(_visit)
 	places.add_child(UiTheme.button("All homes", frame))
 	_rain = UiTheme.button("Aim rain", func(): main.aim_weather(0, _rain_site))
@@ -102,6 +102,11 @@ func begin(id: int) -> void:
 	_key = []
 	refresh(so)
 	frame()
+
+
+func _visit_selected() -> void:
+	var g := _place(selected)
+	main.show_problem(main.society_view.village_site(g).normalized() if _places.has(selected) else g.direction)
 
 
 func _place(id: int) -> Dictionary:
@@ -152,7 +157,7 @@ func _process(_delta: float) -> void:
 	_map = _map.duplicate()
 	for i in 2:
 		var v: Dictionary = _result[i]
-		var low := "full rations" if v.place.is_empty() else "low %d%% at %s" % [roundi(v.lowest * 100), _short(v.place)]
+		var low := "full rations" if v.place.is_empty() else "low %d%% at %s" % [roundi(v.lowest * 100), _name(v)]
 		var choice := "Stay" if i == 0 else "Pass"
 		lines.append("%s   %d/%d fed   ·   %s" % [choice, v.fed, v.seasons, low])
 		if v.has("new_site"):
@@ -193,9 +198,9 @@ func _visit_forecast(mark: Dictionary) -> void:
 	# someone inspects a possible future. Keep this label separate.
 	_rain_site = mark.site
 	_rain.text = "Rain there"
-	_rain.tooltip_text = "Preview rain now at the forecast site, %s. You can turn the wind before you spend mana." % _short(mark.place)
+	_rain.tooltip_text = "Preview rain now at the forecast site, %s. You can turn the wind before you spend mana." % _name(mark)
 	_map = _forecast_map.duplicate(true)
-	var detail := "%s   ·   %d%% forecast" % [_short(mark.place), roundi(mark.ration * 100)]
+	var detail := "%s   ·   %d%% forecast" % [_name(mark), roundi(mark.ration * 100)]
 	for p in _map:
 		if p.direction.angle_to(mark.site) < 0.00001 and (p.id == mark.group or p.get("future", false)):
 			p.name = detail
@@ -278,8 +283,8 @@ func refresh(so: Dictionary) -> void:
 		_guide.text = "Choose a community for 25 years. The flame cuts its food needs by a fifth. When new bands leave, you can pass it to them every four seasons."
 	else:
 		var left: int = f.duration - f.elapsed
-		_guide.text = "%d seasons fed   /   Goal %d\n%d/%d homes held fire for a year. Both goals earn %d mana." % [
-			f.fed, f.goal, f.shared, f.share_goal, f.reward]
+		_guide.text = "%s fed   /   Goal %d\n%d/%d homes held fire for a year. Both goals earn %d mana." % [
+			ShellPage.seasons(f.fed), f.goal, f.shared, f.share_goal, f.reward]
 		_guide.text += " Feed a generation for %d Acumen." % so.acumen_reward
 		if not f.active:
 			_guide.text = ("A generation fed." if f.fed >= f.goal and left == 0 else "The watch has ended.") + " " + _guide.text
@@ -311,19 +316,25 @@ func _add_row(id: int) -> void:
 	var alive := _places.has(id)
 	var lit: bool = _fire.active and _fire.bearer == id
 	var risk: bool = alive and g.ration_ahead < 0.90
-	row.tooltip_text = "%s\n%s" % [Game.sentence(g.place), "Estimated ration next season" if alive else "No surviving group"]
+	row.tooltip_text = "%s\n%s" % [_name_and_region(g), "Estimated ration next season" if alive else "No surviving group"]
 	var line := HBoxContainer.new()
 	line.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	row.add_child(line)
 	line.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT, Control.PRESET_MODE_MINSIZE, 6)
 	var name_label := Label.new()
-	name_label.text = ("Fire   " if lit else "") + _short(g.place)
+	name_label.text = ("Fire   " if lit else "") + _name(g)
 	name_label.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	name_label.clip_text = true
 	name_label.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
 	name_label.add_theme_font_size_override("font_size", 14)
 	name_label.add_theme_color_override("font_color", SUN if lit else UiTheme.TEXT)
 	line.add_child(name_label)
+	if String(g.get("name", "")) != "":   # two homes in one valley share its name: their own comes first
+		var region := Label.new()
+		region.text = _short(g.place)
+		region.add_theme_font_size_override("font_size", 12)
+		region.add_theme_color_override("font_color", UiTheme.MUTED)
+		line.add_child(region)
 	var status := "Gone"
 	if alive:
 		status = "%s   ·   %d%% ration" % [Part2Hud.num(g.population), roundi(g.ration_ahead * 100)]
@@ -333,6 +344,17 @@ func _add_row(id: int) -> void:
 	amount.add_theme_color_override("font_color", LOSS if risk else COOL)
 	line.add_child(amount)
 	_rows.add_child(row)
+
+
+# What a home is called: its own name, or its region's where it has none (a band, a home now gone).
+static func _name(g: Dictionary) -> String:
+	var own := String(g.get("name", ""))
+	return own if own != "" else _short(String(g.get("place", "")))
+
+
+static func _name_and_region(g: Dictionary) -> String:
+	var own := String(g.get("name", ""))
+	return "%s, %s" % [own, String(g.place)] if own != "" else Game.sentence(String(g.place))
 
 
 static func _short(place: String) -> String:
@@ -364,7 +386,7 @@ func select_branch(id: int) -> void:
 			continue
 		var g := _place(i)
 		_map.append({"id": i, "parent": -1 if _choosing else _kin[i].parent,
-			"direction": g.direction, "name": _short(g.place), "chosen": i == id,
+			"direction": g.direction, "name": _name(g), "chosen": i == id,
 			"lit": _fire.active and i == _fire.bearer, "lost": not _places.has(i),
 			"risk": _places.has(i) and g.ration_ahead < 0.9})
 	if not _choosing and _fire.get("expected_camp", false) and not _fire.camp and _fire.outcome >= 0:
@@ -382,14 +404,14 @@ func select_branch(id: int) -> void:
 		return
 	var g := _place(id)
 	var f := _fire
-	var desc := "%s   ·   %s people" % [Game.sentence(g.place), Part2Hud.num(g.population)]
+	var desc := "%s   ·   %s" % [_name_and_region(g), Part2Hud.count(g.population, "person", "people")]
 	if _choosing:
 		desc += "\n%s in store. Next season's ration is an estimate." % Part2Hud.months(g.stores_years)
 		_action.text = "Light the flame here"
 	else:
 		var b: Dictionary = _kin[id]
-		var born := "First home" if b.parent < 0 else "From " + _short(_kin[b.parent].place)
-		desc += "\n%s   ·   %d hungry seasons   ·   %d lit" % [born, b.hungry, b.carried]
+		var born := "First home" if b.parent < 0 else "From " + _name(_kin[b.parent])
+		desc += "\n%s   ·   %s   ·   %d lit" % [born, Part2Hud.count(b.hungry, "hungry season"), b.carried]
 		if not f.active:
 			_action.text = "Choose the next generation   ›"
 		elif not _places.has(id):
@@ -399,12 +421,12 @@ func select_branch(id: int) -> void:
 			_action.text = "Holds the flame   ·   20% less food needed"
 			_action.disabled = true
 		elif f.wait > 0:
-			_action.text = "Can pass in %d season%s" % [f.wait, "" if f.wait == 1 else "s"]
+			_action.text = "Can pass in %s" % ShellPage.seasons(f.wait)
 			_action.disabled = true
 		else:
 			var after := mini(100, roundi(g.ration_ahead / f.need * 100))
 			_action.text = "Pass the flame   ·   ~%d%% ration" % after
-			desc += "\n%s loses the fire for at least 4 seasons." % _short(_place(f.bearer).place)
+			desc += "\n%s loses the fire for at least 4 seasons." % _name(_place(f.bearer))
 	_report.text = desc
 	_report.tooltip_text = desc
 

@@ -335,7 +335,7 @@ func _sync_bar(so: Dictionary) -> void:
 	if not people:
 		_commit.disabled = main.state.get("busy", false)
 		return
-	_mana.text = "%s Mana" % Part2Hud.num(floorf(float(so.get("mana", 0.0))))
+	_mana.text = "%s Mana" % Part2Hud.mana_held(float(so.get("mana", 0.0)))
 	(_mana.get_parent() as Control).tooltip_text = main.ui.part2._mana_tip(so)
 	_acumen.text = "%s Acumen" % Part2Hud.num(float(so.get("acumen", 0)))
 	(_acumen.get_parent() as Control).tooltip_text = "Acumen helps people: Great People, rites and projects.\nEarned when a change you made holds, and by challenges."
@@ -644,7 +644,7 @@ func open_place(id: int, fly: bool, push := true) -> void:
 	open("place", {"group": id}, "push" if push else "new")
 	var g: Dictionary = main.sim.get_group(id)
 	if fly and not g.is_empty():
-		look_at_place(g["direction"])
+		look_at_place(main.society_view.village_site(g).normalized())   # where it is drawn, not its district's centre
 
 
 func open_route(a: int, b: int, points: PackedVector3Array, frame: bool) -> void:
@@ -675,7 +675,8 @@ func _frame_ends(a: Dictionary, b: Dictionary) -> void:
 func visit_change(c: Dictionary) -> void:
 	open("place", {"group": int(c.get("group", -1)), "direction": c.get("direction", Vector3.ZERO),
 		"note": {"title": String(c["title"]), "text": String(c["text"]), "voice": String(c.get("voice", "")), "speaker": String(c.get("speaker", ""))}})
-	look_at_place(c.get("direction", Vector3.ZERO))
+	var g: Dictionary = main.sim.get_group(int(c.get("group", -1)))
+	look_at_place(c.get("direction", Vector3.ZERO) if g.is_empty() else main.society_view.village_site(g).normalized())
 
 
 # --- The view, kept and put back --------------------------------------------------------------------
@@ -730,7 +731,7 @@ func _light(path: PackedVector3Array) -> void:
 		var rv: RegionView = main.region_view
 		var laid: PackedVector3Array = main.sim.surface_points(rv.center, rv.radius_km, SocietyView._chaikin(SocietyView._chaikin(path)),
 			main.globe.exaggeration_now, rv.terrain_at(path[path.size() / 2].normalized()))
-		main.society_view.pinned_focus = {"path": laid, "colour": Color(1.0, 0.80, 0.42, 0.95), "width_km": 2.2 if main.region_view.close else 5.0}
+		main.society_view.pinned_focus = {"path": laid, "colour": Color(1.0, 0.80, 0.42, 0.95)}
 	main.society_view.set_focus({})
 
 

@@ -392,7 +392,7 @@ PowerPlan plan_pass(const Society &s, SocietyWorld &world, PowerPlan pv) {
     }
     const double days = world.travel(c);
     if (pv.open && days < powers::kPassMinDays) {
-        pv.reason = "The way here is already easy: " + thousands(days) + " days to cross. A pass matters where it takes " +
+        pv.reason = "The way here is already easy: " + societas::counted(days, "day") + " to cross. A pass matters where it takes " +
                     thousands(powers::kPassMinDays) + " or more.";
         return pv;
     }
@@ -460,7 +460,7 @@ PowerPlan plan_pass(const Society &s, SocietyWorld &world, PowerPlan pv) {
         fx.before = b;
         fx.after = a;
         fx.loses = a < 0.0 || (b >= 0.0 && a > b);
-        auto words = [](double d) { return d < 0.0 ? std::string("no way within 80 days") : thousands(d) + " days"; };
+        auto words = [](double d) { return d < 0.0 ? std::string("no way within 80 days") : societas::counted(d, "day"); };
         fx.note = "The way between " + label(ga) + " and " + label(gb) + ": " + words(b) + " now, " + words(a) + " after.";
         pv.effects.push_back(fx);
         for (const Group *g : {&ga, &gb})
@@ -476,7 +476,7 @@ PowerPlan plan_pass(const Society &s, SocietyWorld &world, PowerPlan pv) {
     pv.name = std::string(pv.open ? "A pass opened at " : "A pass closed at ") + world.place_of(c);
     const double factor = pv.open ? powers::kPassOpen : powers::kPassClosed;
     pv.summary = std::string(pv.open ? "A rockfall cleared: " : "A rockfall brought down: ") + "crossing these " +
-                 thousands(static_cast<double>(pv.cells.size())) + " districts would take " + thousands(cross_now) + " days now, about " +
+                 societas::counted(static_cast<double>(pv.cells.size()), "district") + " would take " + societas::counted(cross_now, "day") + " now, about " +
                  thousands(std::max(0.25, cross_now * factor)) + " after.";
     if (pv.effects.empty())
         pv.summary += pv.open ? " No two villages would find a shorter way yet; whoever comes later will."

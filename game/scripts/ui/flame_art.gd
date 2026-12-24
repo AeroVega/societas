@@ -74,8 +74,8 @@ func _draw() -> void:
 		draw_line(Vector2(57, 72 + turn * 4), Vector2(89, 72 - turn * 4), Color("b47954"), 4, true)
 	paint_flame(self, Vector2(72, 70), 1.18, _t)
 	var font := get_theme_default_font()
-	var title := "One fire" if _choosing else "%d seasons left" % (_f.duration - _f.elapsed)
-	var note := "One generation" if _choosing else "Year %d of 25   ·   %d homes" % [mini(25, 1 + floori(_f.elapsed / 4.0)), _f.branches]
+	var title := "One fire" if _choosing else "%s left" % ShellPage.seasons(_f.duration - _f.elapsed)
+	var note := "One generation" if _choosing else "Year %d of 25   ·   %s" % [mini(25, 1 + floori(_f.elapsed / 4.0)), Part2Hud.count(_f.branches, "home")]
 	if not _choosing and not _f.active:
 		title = "The last ember"
 		if _f.fed >= _f.goal and _f.elapsed == _f.duration and _f.shared >= _f.share_goal:

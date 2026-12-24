@@ -731,7 +731,7 @@ func hover_info(screen: Vector2, cam: Camera3D, so: Dictionary) -> Dictionary:
 		else:
 			tip.lines.append("The trade lens has no cargo record for this route yet.")
 	var lit: Color = SEA if p.get("has_wet", false) and p["open"] else (GOOD_COLOURS[clampi(int(p["main_good"]), 0, GOOD_COLOURS.size() - 1)] if p["open"] else CLOSED)
-	tip["focus"] = {"path": p["points"], "colour": Color(lit.lerp(Color.WHITE, 0.3), 0.95), "width_km": 1.2 if view.zoom_band() == 0 else 2.6}
+	tip["focus"] = {"path": p["points"], "colour": Color(lit.lerp(Color.WHITE, 0.3), 0.95)}
 	return tip
 
 
@@ -860,7 +860,7 @@ static func living_lines(g: Dictionary) -> Array:
 		if not (ills >> k) & 1:
 			continue
 		var years := ago[k - 4] if k - 4 < ago.size() else 0
-		var when := "more than 250 years ago" if years >= 255 else "%d years ago" % years
+		var when := "more than 250 years ago" if years >= 255 else "%s ago" % Part2Hud.count(years, "year")
 		if years == 0:
 			lines.append("The %s's sickness goes round among them: they are seasoned against it" % kind_name(k))
 		elif years < SICK_RETURN:

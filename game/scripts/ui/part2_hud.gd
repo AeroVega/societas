@@ -458,8 +458,8 @@ func _update_acumen(so: Dictionary) -> void:
 			for age in [16, 32, 52, 72, 100, 500, 1000]:
 				if _ages[i] < age and life.age >= age:
 					if age < 72:
-						var unit := "gatherings" if life.calling in [5, 6] else "communities"
-						notice = "%s at %d. Lessons have reached %d %s." % [life.name, age, life.taught, unit]
+						var reached := count(life.taught, "gathering") if life.calling in [5, 6] else count(life.taught, "community", "communities")
+						notice = "%s at %d. Lessons have reached %s." % [life.name, age, reached]
 					elif age == 72:
 						notice = "%s has died. Their birthplace is under Help their people." % life.name
 					else:
@@ -701,6 +701,21 @@ static func num(v) -> String:
 	return ("-" if n < 0 else "") + s + out
 
 
+# A count and its noun, agreeing: "1 home", "1,240 homes". `many` is needed only where "s" won't do.
+static func count(n, one: String, many := "") -> String:
+	return "%s %s" % [num(n), one if int(round(float(n))) == 1 else (many if many != "" else one + "s")]
+
+
+# Mana is held to fractions and spent to a tenth. What is held shows its whole Mana, rounded down, in
+# the bar and wherever a plan says what is left; a price shows exactly what will be taken.
+static func mana_held(v: float) -> String:
+	return num(floorf(v + 1e-6))
+
+
+static func mana_price(v: float) -> String:
+	return num(v) if absf(v - roundf(v)) < 0.05 else "%.1f" % v
+
+
 static func months(food_year: float) -> String:
 	var m := int(round(maxf(food_year, 0.0) * 12.0))
 	if m >= 24:
@@ -736,24 +751,20 @@ func _mana_tip(so: Dictionary) -> String:
 	var next: Array = []
 	for i in triggers.size():
 		if (earned >> i) & 1 == 0:
-			next.append("%s +%s" % [String(triggers[i]["title"]), _mana_text(float(triggers[i]["mana"]) * float(so.get("mana_scale", 1.0)))])
+			next.append("%s +%s" % [String(triggers[i]["title"]), mana_price(float(triggers[i]["mana"]) * float(so.get("mana_scale", 1.0)))])
 	var text := "Mana: earned from moments in their history"
 	# Powers That Grow: a yearly income by how many live and how well, paid at harvest.
 	var income: Dictionary = so.get("income", {})
 	if not income.is_empty():
 		text += ", and each harvest by how well the world is doing"
 		text += "\nThis year: +%s  (the poorest tenth fed %d%% of their need, %d%% of people sure of food)" % [
-			_mana_text(float(income.get("mana", 0.0))), roundi(float(income.get("poorest", 0.0)) * 100.0),
+			mana_price(float(income.get("mana", 0.0))), roundi(float(income.get("poorest", 0.0)) * 100.0),
 			roundi(float(income.get("secure", 0.0)) * 100.0)]
 	if float(so.get("mana_scale", 1.0)) > 1.005:
 		text += " (your start's difficulty pays %.1f times the usual)" % float(so["mana_scale"])
 	if not next.is_empty():
 		text += "\nStill to come: " + ", ".join(next.slice(0, 3))
 	return text
-
-
-func _mana_text(mana: float) -> String:
-	return "%d" % roundi(mana) if absf(mana - roundf(mana)) < 0.05 else "%.1f" % mana
 
 
 # --- Knowledge travels: the card's culture rows -------------------------------------------
@@ -1139,7 +1150,7 @@ func _price(cost: float, sure: bool) -> void:
 		_preview_box.add_child(ShellPage.fact("Costs", "nothing"))
 		return
 	var have := float(main.state.get("society", {}).get("mana", 0.0))
-	var text := "by what it moves" if cost <= 0.0 else ("%.1f Mana" % cost if cost < 10.0 and absf(cost - roundf(cost)) > 0.05 else "%d Mana" % roundi(cost))
+	var text := "by what it moves" if cost <= 0.0 else "%s Mana" % mana_price(cost)
 	if not sure and cost > 0.0:
 		text = "from " + text
 	_preview_box.add_child(ShellPage.fact("Costs", text, ShellTheme.MANA if cost <= have else ShellTheme.LOSS))

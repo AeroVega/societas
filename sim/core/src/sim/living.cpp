@@ -1202,7 +1202,7 @@ void yearly_breeding(Ctx &x) {
             e.title = std::string("The ") + kd.name + ", bred for " + (colder ? "colder" : "hotter") + " land";
             e.text = "At " + where + ", " + who(x, g.people) + (kd.animal ? " keep the " : " grow the ") + kd.name + " where its wild ancestor " +
                      (kd.animal ? "could never live" : "could never grow") + ": generations of choosing what did best have made it " +
-                     thousands(std::fabs(living::shift_of(g, k))) + " degrees " + (colder ? "hardier to cold" : "fonder of heat") + ".";
+                     counted(std::fabs(living::shift_of(g, k)), "degree") + " " + (colder ? "hardier to cold" : "fonder of heat") + ".";
             e.cause = "Kinds grown at the edge of their climate are bred, a little each generation, for the land they are grown on.";
             e.next = "The bred kind travels with their migrants and their trade, and can go on into land beyond.";
             s.add(e);

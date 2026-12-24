@@ -44,7 +44,9 @@ func show_paths(paths: Array) -> void:
 			for j in range(start, mini(start + 8, paths[i].timeline.size())):
 				var mark: Dictionary = paths[i].timeline[j]
 				var tint := FED if mark.fed else HUNGRY
-				var short_name := String(mark.get("place", "")).rsplit(" of ", true, 1)[-1].capitalize()
+				var short_name := String(mark.get("name", ""))
+				if short_name == "":
+					short_name = String(mark.get("place", "")).rsplit(" of ", true, 1)[-1].capitalize()
 				var meal := "%d%% at %s" % [roundi(mark.ration * 100), short_name] if mark.has("site") else "No surviving site"
 				var detail := "%s  ·  Season %d  ·  %s" % [choice, j + 1, meal]
 				if mark.camp:

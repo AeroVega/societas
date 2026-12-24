@@ -157,7 +157,7 @@ void Society::begin_project(int32_t id, int kind, const HexGrid &grid, double no
                  " of food in store.";
     } else if (kind == CensusRoll) {
         survey_districts();
-        e.text = "The first census counts " + std::to_string(census.size()) + " communities. See the latest totals in the ledger.";
+        e.text = "The first census counts " + counted(static_cast<double>(census.size()), "community", "communities") + ". See the latest totals in the ledger.";
     } else if (kind == RiverWatcher) {
         e.has_place = true;
         e.place = grid.center(plan.a);
@@ -196,7 +196,7 @@ void Society::season_projects(SocietyWorld &world, double now, bool harvest, Spe
             if (!broken && it->season_ab + it->season_ba > 0.0) ++p.reading;
             if (!broken && age < truce_seasons) return false;
             log(p, broken ? "The market truce ends early" : "The market truce expires",
-                std::to_string(p.reading) + " seasons saw food reach one side of the market from the other.", host ? host->cell : -1);
+                counted(p.reading, "season") + " saw food reach one side of the market from the other.", host ? host->cell : -1);
             return true;
         }
         if (p.kind == TradeFair && p.reading == 0 && age >= 1) {
@@ -237,7 +237,7 @@ void Society::season_projects(SocietyWorld &world, double now, bool harvest, Spe
                 int districts = 0;
                 for (const auto &g : groups) if (std::binary_search(cells.begin(), cells.end(), g.cell)) ++districts;
                 log(p, reading > 0 ? "River watcher reports high water" : "River watcher reports low water",
-                    std::to_string(districts) + " occupied districts lie downstream on the measured reach.", p.a);
+                    counted(districts, "occupied district lies", "occupied districts lie") + " downstream on the measured reach.", p.a);
             }
             p.reading = reading;
         }

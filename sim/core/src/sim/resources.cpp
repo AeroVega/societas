@@ -49,7 +49,7 @@ std::string forest_words(double f) {
 // A good's word for an amount: "41 timber, half a year of what they use".
 std::string stock_words(const Group &g, int k) {
     const double held = g.econ.stock[static_cast<size_t>(k)];
-    std::string t = thousands(std::round(held)) + (is_food(k) ? " person-years" : " units");
+    std::string t = counted(std::round(held), is_food(k) ? "person-year" : "unit");
     const double use = std::max(0.0, g.econ.last.used[static_cast<size_t>(k)]);
     if (use > 0.5) t += ", " + months_words(held / use) + " of what they use";
     return t;
@@ -282,7 +282,7 @@ ResourcePlan plan_resource(const Society &s, SocietyWorld &world, ResourceKind k
             for (const int32_t c : p.cells) fits += add ? living::fit_at(world, good, c) >= living::kWildFit : 1;
             p.name = std::string(add ? "Bring the wild " : "Take the wild ") + kd.name + (add ? " to " : " from ") + here;
             p.before = wild_here ? std::string("the wild ") + kd.name + " grows here" : std::string("no wild ") + kd.name;
-            p.after = add ? std::string("the wild ") + kd.name + " in " + thousands(fits) + " districts round it"
+            p.after = add ? std::string("the wild ") + kd.name + " in " + counted(fits, "district") + " round it"
                           : std::string("no wild ") + kd.name + " within " + thousands(std::round(resources::kWildRadiusKm)) + " km";
             p.summary = add ? std::string("It grows wild: ") + kd.wild + ". Whether anyone tames it is theirs."
                             : rules.edit_stocks ? "The wild stands go. Whatever people already sow or keep of it stays theirs: "
@@ -361,7 +361,7 @@ ResourcePlan plan_resource(const Society &s, SocietyWorld &world, ResourceKind k
             p.amount = add ? n : -n;
             p.name = std::string(add ? "Give " : "Take ") + thousands(std::round(n)) + " " + good_name(good) + (add ? " to " : " from ") + name_of(*g);
             p.before = stock_words(*g, good);
-            p.after = thousands(std::round(held + p.amount)) + (is_food(good) ? " person-years" : " units");
+            p.after = counted(std::round(held + p.amount), is_food(good) ? "person-year" : "unit");
             p.summary = add ? "It is theirs: they eat it, use it, keep it or sell it as they would their own."
                             : "It is gone from their stores. They make it again, buy it, or go without.";
             break;
@@ -450,7 +450,7 @@ ResourcePlan plan_resource(const Society &s, SocietyWorld &world, ResourceKind k
                 a.people = other->population;
                 a.maybe = true;
                 a.how = std::string("could sell them ") + good_name(k) + " (a trade partner, " +
-                        thousands(std::round(l.land + l.river + l.sea)) + " days away)";
+                        counted(std::round(l.land + l.river + l.sea), "day") + " away)";
                 p.affected.push_back(std::move(a));
             }
         }

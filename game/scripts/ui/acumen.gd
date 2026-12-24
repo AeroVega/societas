@@ -436,8 +436,8 @@ func _audience(so: Dictionary, home: Dictionary, choice: int) -> String:
 	if _is_envoy(choice):
 		return "One neighbouring people can take part." if partners.size() == 1 else "%d neighbouring peoples can take part." % partners.size()
 	if choice not in BIRTHS:
-		return "The rite reaches %d communities today." % reachable
-	return "Today, %d of %d communities in reach could learn." % [ready, reachable]
+		return "The rite reaches %s today." % Part2Hud.count(reachable, "community", "communities")
+	return "Today, %d of %s in reach could learn." % [ready, Part2Hud.count(reachable, "community", "communities")]
 
 
 func _council_choices(so: Dictionary, home: Dictionary) -> void:
@@ -547,7 +547,7 @@ func refresh(so: Dictionary) -> void:
 			_spend.disabled = not charter.available
 			_terms.text = "Choose connected settlements with granaries and secure food." if charter.members.is_empty() else ", ".join(charter.members)
 			if charter.has("remaining"):
-				_terms.text += "\n%d seasons left on this charter." % charter.remaining
+				_terms.text += "\n%s left on this charter." % ShellPage.seasons(charter.remaining)
 		else:
 			_effects.text = "Inspect a trade route to see its last cargo, its intermediate stops, and what was lost on the way."
 			_terms.text = "The lens is ready. Select a route on the map." if so.trade_lens else ""
@@ -605,5 +605,6 @@ func refresh(so: Dictionary) -> void:
 		if life.calling in [PILOT, BRIDGEWRIGHT]:
 			_archive.add_child(UiTheme.note("%s at %s. Active from age 16 to 72." % [NAMES[life.calling], life.place]))
 		else:
-			_archive.add_child(UiTheme.note("%s at %s. %d %s. %d communities show this tradition today." %
-				[NAMES[life.calling], life.place, life.taught, "gatherings" if life.calling in [5, 6] else "communities taught", using_now[life.calling]]))
+			_archive.add_child(UiTheme.note("%s at %s. %s. %s this tradition today." %
+				[NAMES[life.calling], life.place, Part2Hud.count(life.taught, "gathering") if life.calling in [5, 6] else Part2Hud.count(life.taught, "community", "communities") + " taught",
+				Part2Hud.count(using_now[life.calling], "community shows", "communities show")]))

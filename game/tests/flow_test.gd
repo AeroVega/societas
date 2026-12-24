@@ -727,7 +727,9 @@ func _age_of_life() -> void:
 	await _wait_for(func(): return main.state.get("saves_done", 0) > saves0, 10.0)
 	main.ui.hide_interrupt()
 	main.society_view.clear_pins()
+	main.ledger_panel.toggle()
 	main.load_slot(Game.slot_id("Flow test, Part 2"))
+	_check(not UiMotion.is_shown(main.ledger_panel), "loading a world puts the open ledger away")
 	await _wait_for(func(): return main._era_seen == 1 and main.state.get("locked", false), 30.0)
 	await tree.create_timer(0.5).timeout
 	var gauge_after_load: Dictionary = main.state["society"].get("river_gauge", {})
@@ -1608,6 +1610,24 @@ func _check_shell(hud: Part2Hud, g: Dictionary) -> void:
 	shell.back()
 	await _wait_for(func(): return not main.rig.flying(), 8.0)
 	_check(shell.showing() == "place", "Back walks the trail to the place")
+	var home: Dictionary = main.sim.get_group(int(g["id"]))
+	main.rig.frame(home["direction"], 0.02, 0.0)
+	main.look_closer(home)
+	await _wait_for(func(): return not main.rig.flying(), 8.0)
+	var near: float = main.rig.dist
+	_check(near < 0.02 and main.rig.target.normalized().angle_to(main.society_view.village_site(home)) < 0.0005,
+		"Look closer goes down to the town itself")
+	main.look_closer(home)
+	await _wait_for(func(): return not main.rig.flying(), 8.0)
+	_check(main.rig.dist <= near * 1.001, "and never backs away when pressed again")
+	_check(Part2Hud.mana_held(12.7) == "12" and Part2Hud.mana_held(12.7 - 12.0) == "0", "Mana left after a cost reads as the bar will")
+	_check(Part2Hud.count(1, "community", "communities") == "1 community" and Part2Hud.count(2, "season") == "2 seasons",
+		"a count and its noun agree")
+	if int(main.state.society.get("census_season", -1)) < 0:
+		main.ledger_panel.toggle()
+		_check(main.ledger_panel._tabs.is_tab_disabled(5) and main.ledger_panel._tabs.get_tab_tooltip(5).contains("Census roll"),
+			"a closed Ledger tab says what opens it")
+		main.ledger_panel.toggle()
 	shell.close()
 	main.cancel(false)
 	_check(main.pause_menu.is_open, "with nothing open, Esc is the menu")

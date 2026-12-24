@@ -278,6 +278,10 @@ std::string thousands(double v) {
     return (n < 0 ? "-" : "") + s + out;
 }
 
+std::string counted(double n, const std::string &one, const std::string &many) {
+    return thousands(n) + " " + (std::llround(n) == 1 ? one : many.empty() ? one + "s" : many);
+}
+
 std::string years_text(double years) {
     const double y = std::fabs(years);
     if (y >= 1e9) {

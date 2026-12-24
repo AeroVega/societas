@@ -590,7 +590,7 @@ void Board::season(Society &s, SocietyWorld &world, double now) {
             e.cause_record = origin;
             e.title = std::string(kept ? "Challenge kept: " : "Challenge ended: ") + terms.title;
             e.text = active.target + ". " + (kept && active.witness() ? "You were watching when it happened. " :
-                     std::to_string(hits) + " seasons counted. ") +
+                     counted(hits, "season") + " counted. ") +
                      (result == Lost ? "The original conditions ended." :
                       kept ? "The final season counted too." : "The terms of the challenge were missed.");
             if (auto *entry = s.entry(origin)) {

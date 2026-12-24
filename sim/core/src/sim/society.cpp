@@ -643,7 +643,7 @@ void Society::judge_season(bool hungry, double now) {
     e.kind = p.earned_bonus(i) ? RecordKind::Mana : RecordKind::Milestone;
     e.cause_record = p.origin;
     e.title = std::string(kept ? "Promise kept: " : "Promise broken: ") + Promises::names[i];
-    e.text = std::to_string(p.hits(i)) + " seasons met the promise. You needed " +
+    e.text = counted(p.hits(i), "season") + " met the promise. You needed " +
              std::to_string(Promises::goals[i]) + " and a surviving population.";
     char balance[160];
     std::snprintf(balance, sizeof(balance), " Your weather changed food production by %+.2f person-months, including losses downwind.", p.food[i]);
@@ -2875,7 +2875,7 @@ void open_record(Ctx &x, Problem &p, bool hungry) {
     p.record = x.s.add(e).id;
     // The act it traces back to hears of it.
     if (RecordEntry *act = x.s.entry(p.cause_record)) {
-        tell(act->next, " " + sentence(thousands(std::max(1.0, std::round(x.now - act->years)))) + " years later: " +
+        tell(act->next, " " + counted(std::max(1.0, std::round(x.now - act->years)), "year") + " later: " +
                             problem_title(p.kind, p.place) + ".");
         act->updated_years = x.now;
     }

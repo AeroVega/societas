@@ -1377,7 +1377,7 @@ Array SimCore::flame_futures(const PackedByteArray &bytes, int32_t group) {
             path->apply(c);
         }
         double lowest = 1.0;
-        std::string place;
+        std::string place, name;
         Array timeline;
         const int horizon = s.project(core::Society::LongerForecast) ? 2 * core::Flame::horizon : core::Flame::horizon;
         int trial_fed = 0;
@@ -1402,10 +1402,12 @@ Array SimCore::flame_futures(const PackedByteArray &bytes, int32_t group) {
                 season["group"] = leanest->id;
                 season["ration"] = ration;
                 season["place"] = String::utf8(leanest->place.c_str());
+                season["name"] = String::utf8(leanest->name.c_str());
                 season["site"] = to_godot(path->grid().center(leanest->cell));
                 if (ration < lowest) {
                     lowest = ration;
                     place = leanest->place;
+                    name = leanest->name;
                 }
             }
             timeline.push_back(season);
@@ -1417,6 +1419,7 @@ Array SimCore::flame_futures(const PackedByteArray &bytes, int32_t group) {
         result["trial_fed"] = trial_fed;
         result["lowest"] = lowest;
         result["place"] = String::utf8(place.c_str());
+        result["name"] = String::utf8(name.c_str());
         result["branches"] = static_cast<int>(s.flame.branches.size());
         for (const auto &b : s.flame.branches) {
             if (b.born <= start) continue;
@@ -1461,6 +1464,9 @@ Array SimCore::get_branches() const {
         d["born"] = b.born;
         d["population"] = b.population;
         d["place"] = String::utf8(b.place.c_str());
+        // The settlement's own name while it stands; a branch that is gone is remembered by its region.
+        const auto *home = held_->society.group(b.id);
+        d["name"] = home ? String::utf8(home->name.c_str()) : String();
         d["direction"] = to_godot(held_->grid->center(b.cell));
         d["hungry"] = b.hungry;
         d["carried"] = b.carried;

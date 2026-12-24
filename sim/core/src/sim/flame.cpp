@@ -150,10 +150,10 @@ bool Society::finish_flame_season(bool hungry, double now, const Vec3 &home) {
     const bool kept = alive && flame.fed >= Flame::goal;
     e.title = std::string(kept ? "A generation fed at " : "The last ember of ") + first.place;
     e.text = "You began with " + detail::people_words(first.population) + ". " +
-             std::to_string(flame.branches.size() - 1) + " new bands set out. " +
-             std::to_string(alive) + " communities remain with " + detail::people_words(population_now) +
-             " between them. All ate enough in " + std::to_string(flame.fed) +
-             " seasons. The goal was " + std::to_string(Flame::goal) + " and a surviving community.";
+             counted(static_cast<double>(flame.branches.size()) - 1.0, "new band") + " set out. " +
+             counted(alive, "community remains", "communities remain") + " with " + detail::people_words(population_now) +
+             " between them. All ate enough in " + counted(flame.fed, "season") +
+             ". The goal was " + std::to_string(Flame::goal) + " and a surviving community.";
     e.text += " " + std::to_string(flame.shared()) + " carried the flame for a year or more.";
     if (kept) {
         acumen += reward;

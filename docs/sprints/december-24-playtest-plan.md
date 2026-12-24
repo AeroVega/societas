@@ -4,7 +4,7 @@
 
 This plan turns the playtest into one batch of small fixes and seven sprints, worked through one item at a time. Each item has a number and the findings it answers.
 
-Nothing here was reproduced in the running game. "Confirmed in code" means the code does what the report describes. "Likely" and "unknown" causes need a reproduction before anyone fixes them.
+The causes in [Step 0](#step-0-fix-batch) were checked in the running game or in code before they were fixed, as noted there. Nothing else here has been reproduced. "Confirmed in code" means the code does what the report describes. "Likely" and "unknown" causes need a reproduction before anyone fixes them.
 
 ## What the playtest says
 
@@ -19,7 +19,7 @@ The loop of acting, watching and comparing works, and so do the opening, the pre
 
 | Step | Name | What the player gets | Why here | Status |
 | --- | --- | --- | --- | --- |
-| 0 | [Fix batch](#step-0-fix-batch) | The blue bars are gone; Look closer goes closer; results stop contradicting themselves | Small changes with known causes | Not started |
+| 0 | [Fix batch](#step-0-fix-batch) | The blue bars are gone; Look closer goes closer; results stop contradicting themselves | Small changes with known causes | **Done** ([#100](https://github.com/AeroVega/societas/pull/100)) |
 | 1 | [Clear Instruments](#sprint-1-clear-instruments) | Visual bugs that can be reproduced from a report | Every later visual sprint uses it | Not started |
 | 2 | [Weather Worth Watching](#sprint-2-weather-worth-watching) | One convincing rain, with the land still visible | The strongest criticism in the report | Not started |
 | 3 | [Take Me There](#sprint-3-take-me-there) | Reliable travel to any place, and a journey worth following | The camera affects every other activity | Not started |
@@ -59,24 +59,24 @@ Connie decided these on December 24, 2026.
 
 ## Step 0: Fix batch
 
-One pull request. Each cause below is confirmed in code.
+**Done** in one pull request, [#100](https://github.com/AeroVega/societas/pull/100). The causes of 0.1 to 0.8 were reproduced on a copy of Connie's year-417 save; 0.9 and 0.10 were confirmed in code. The fixes were checked in the same save, and the wording in 0.5 and 0.10 by native tests.
 
-| # | Fix | What the code does now | Findings |
-| --- | --- | --- | --- |
-| 0.1 | Remove the blue rain bars | Two rain systems draw at once. `_make_rain` in [region_view.gd](../../game/scripts/region_view.gd) emits flat quads 0.0001 by 0.0035 planet radii: about 0.6 km wide and 22 km long on an Earth-sized world. [air.gdshader](../../game/assets/shaders/air.gdshader) separately draws the fine streaks. Delete the first. | R1, R86, R89, R90 |
-| 0.2 | Calm the farms and leaves at speed | `_sync_season` in [society_view.gd](../../game/scripts/society_view.gd) runs crops and leaves through a full year of colour every simulated year, with no limit at high speed: one cycle a second at 1 year/s, up to 30 at Sandbox's fastest. Ease to a steady yearly look as speed rises. | R56, R58, R65 |
-| 0.3 | Make Look closer go closer | `look_at_place` in [main.gd](../../game/scripts/main.gd) keeps the current height unless the camera is already far out. Give it a close framing distance based on the settlement's size. | R20 |
-| 0.4 | Make Visit aim at the town | `open_place` in [game_shell.gd](../../game/scripts/ui/shell/game_shell.gd) flies to the centre of the district. The town is drawn at its own site (`village_site`), which can be elsewhere in the district. Fly to the site. | R78 |
-| 0.5 | Stop saying "no more" when a good rose | `judge` in [modes.cpp](../../sim/core/src/sim/modes.cpp) prints that for any gain under the 10% goal. Say: "Grain rose 9.96%, just short of the 10% goal: 10,049 a year, from 9,139." | R66, R77, R79 |
-| 0.6 | Tell apart the two Dikims | Carry the flame ([flame_panel.gd](../../game/scripts/ui/flame_panel.gd)) labels groups with the region's name, not the settlement's own, so two groups in one valley match. Use the settlement name, with the region as secondary text. | R37, R38 |
-| 0.7 | Thin the highlighted route | Hovering or following a route draws a second, near-opaque ribbon 1.2 to 4 km wide. Brighten the existing line instead, and thin the river-move preview the same way. | R28, R84 |
-| 0.8 | Name the Census and Atlas requirements | The Ledger disables both tabs without a reason. The Census text, "Acquire a Census roll in Acumen to begin counting", sits inside the tab that cannot be opened. Show each requirement on hover. | R44 |
-| 0.9 | Make Mana agree | The top bar rounds down; the preview's "Left after" rounds to the nearest whole number. With 12.7 Mana and a cost of 12, the preview says 1 is left and the bar says 0. Use one rounding rule. | R17, R35 |
-| 0.10 | Correct singular wording | "1 have learned", "1 communities", "1 person-years" and similar. Use one shared plural helper. | R19, R23 |
+| # | Fix | Status | Cause, as found in the game | What changed | Findings |
+| --- | --- | --- | --- | --- | --- |
+| 0.1 | Remove the blue rain bars | **Done** | Two rain systems drew at once. `_make_rain` in [region_view.gd](../../game/scripts/region_view.gd) emitted flat quads about 0.6 km wide and 22 km long; [air.gdshader](../../game/assets/shaders/air.gdshader) separately draws the fine streaks. | The first system is deleted. The fine streaks remain until item 2.2. | R1, R86, R89, R90 |
+| 0.2 | Calm the farms and leaves at speed | **Done** | `_sync_season` in [society_view.gd](../../game/scripts/society_view.gd) ran crops and leaves through a full year of colour every simulated year, at any speed. | Above 1 season/s, crops, leaves and the resting fields ease to one steady look and hold it. Over farms at 1 year/s, the average change between frames 0.1 s apart fell to about a sixteenth. At 1 season/s and slower the seasons still turn as before. | R56, R58, R65 |
+| 0.3 | Make Look closer go closer | **Done** | `look_at_place` in [main.gd](../../game/scripts/main.gd) kept the current height unless the camera was already far out. It also aimed at the district's centre, so going closer alone would have missed the town. | `look_closer` flies to the town's own site, 1.2 to 5 km away by its population. It never moves back out. | R20 |
+| 0.4 | Make Visit aim at the town | **Done** | `open_place` in [game_shell.gd](../../game/scripts/ui/shell/game_shell.gd) flew to the centre of the district. In the save, towns stood a median 4.6 km from that centre, and up to 15.6 km. | Visit flies to the town's site (`village_site`), also from a watched change and in Carry the flame. | R78 |
+| 0.5 | Stop saying "no more" when a good rose | **Done** | `judge` in [modes.cpp](../../sim/core/src/sim/modes.cpp) printed that for any gain under the 10% goal. | It says what happened: "Grain rose 9.96%, just short of the 10% goal: 10,049 a year, from 9,139." It also says when a good fell or did not change. Results already written in a save keep their old words. | R66, R77, R79 |
+| 0.6 | Tell apart the two Dikims | **Done** | Carry the flame ([flame_panel.gd](../../game/scripts/ui/flame_panel.gd)) labelled groups with the region's name. In the save, 87 of 93 places shared theirs with another. | The settlement's name comes first, with the region beside it. Bands without a name, and homes now gone, still show the region. | R37, R38 |
+| 0.7 | Thin the highlighted route | **Done** | Hovering or following a route drew a second, near-opaque ribbon 1.2 to 4 km wide. | The highlight and the river-move preview are lines a few pixels wide at every height. Hills still hide parts of a line, and ordinary routes keep their width (item 3.5). | R28, R84 |
+| 0.8 | Name the Census and Atlas requirements | **Done** | The Ledger disabled both tabs without a reason. Opened while time was paused, it also showed no rows and left both tabs looking open. | Hovering either tab names what it needs, where to take it on and its cost. The Ledger fills when opened while paused, and loading a save with it open no longer stops partway on an error. | R44 |
+| 0.9 | Make Mana agree | **Done** | The top bar rounded down; the preview's "Left after" rounded to the nearest whole number. | Mana held, or left after a cost, is always rounded down. Prices show tenths when they have them. | R17, R35 |
+| 0.10 | Correct singular wording | **Done** | "1 have learned", "1 communities", "1 person-years" and similar. | One helper on each side builds a count and its noun: `counted` in [eon.cpp](../../sim/core/src/sim/eon.cpp) and `Part2Hud.count` in [part2_hud.gd](../../game/scripts/ui/part2_hud.gd). Use them for new wording. | R19, R23 |
 
-**Done when:** each fix is checked in the game at the place it was reported, and native tests cover the result wording and plurals.
+**Done when:** each fix is checked in the game at the place it was reported, and native tests cover the result wording and plurals. Both are met.
 
-**Photosensitivity.** The season change is a plausible cause of the farm flicker, not a proven one. The concern stays open until item 1.8 can measure flashes.
+**Photosensitivity.** The season change is a plausible cause of the farm flicker, not a proven one, and item 0.2 does not settle it: at 1 season/s the whole year still passes in four seconds. The concern stays open until item 1.8 can measure flashes.
 
 ## Sprint 1: Clear Instruments
 

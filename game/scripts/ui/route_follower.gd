@@ -33,7 +33,7 @@ func toggle_follow() -> void:
 	following = true
 	_follow_i = 0
 	_follow_next_ms = 0
-	main.society_view.set_focus({"path": _points, "colour": Color(1.0, 0.86, 0.55, 0.95), "width_km": 2.4})
+	main.society_view.set_focus({"path": _points, "colour": Color(1.0, 0.86, 0.55, 0.95)})
 
 
 func stop_follow() -> void:
@@ -61,6 +61,6 @@ func step_follow() -> void:
 	if not forward:
 		i = _points.size() - 1 - i
 	main.rig.fly_to(_points[i].normalized(), clampf(main.rig._target_dist, 0.012, 0.03), 1.1)
-	main.society_view.set_focus({"path": _points, "colour": Color(1.0, 0.86, 0.55, 0.95), "width_km": 2.4})
+	main.society_view.set_focus({"path": _points, "colour": Color(1.0, 0.86, 0.55, 0.95)})
 	_follow_i += 1
 	_follow_next_ms = now + 1200

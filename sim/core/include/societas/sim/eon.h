@@ -292,5 +292,7 @@ std::string place_text(const Vec3 &dir);            // "12°N, 40°E"
 std::string bearing_text(const Vec3 &from, const Vec3 &to);  // "east", "north-west"
 std::string years_text(double years);               // "3.9 billion years", "620 million years"
 std::string thousands(double v);                    // "1,240"
+// A count and its noun, agreeing: "1 community", "1,240 communities". `many` is needed only where "s" won't do.
+std::string counted(double n, const std::string &one, const std::string &many = "");
 
 }  // namespace societas

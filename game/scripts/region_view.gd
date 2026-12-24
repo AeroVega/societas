@@ -72,8 +72,6 @@ var _waiting := false
 var _frame_tick := 0
 var _cover_img: Image
 
-var _rain_nodes: Array[CPUParticles3D] = []
-var _rain_shown: Array = []
 var _ground_serial := -1
 var _ground_bound := false
 var _course_serial := -1
@@ -1049,9 +1047,6 @@ func forget() -> void:
 	for tile in _free_nodes:
 		tile.queue_free()
 	_free_nodes.clear()
-	for r in _rain_nodes:
-		r.emitting = false
-		r.visible = false
 
 
 func _exit_tree() -> void:
@@ -1101,8 +1096,6 @@ func _process(_delta: float) -> void:
 	_sync_ground()
 	_update_streaming(false)
 	_sync_view()
-	if close:
-		_sync_rain()
 
 
 func shown() -> bool:
@@ -1256,63 +1249,3 @@ func _set_close(on: bool) -> void:
 	placed_exaggeration = main.globe.exaggeration_now
 	main.society_view.replace()
 	main.society_view.apply_quality()
-	if not on:
-		for r in _rain_nodes:
-			r.emitting = false
-			r.visible = false
-
-
-# --- Rain you can see falling under a paid rain's clouds ---------------------------
-
-func _sync_rain() -> void:
-	var rains: Array = []
-	for e in main.state.get("society", {}).get("events", []):
-		if float(e.get("rain_mm", 0.0)) > 0.0:
-			rains.append(e)
-	while _rain_nodes.size() < rains.size():
-		_rain_nodes.append(_make_rain())
-	for i in _rain_nodes.size():
-		var node := _rain_nodes[i]
-		var on: bool = i < rains.size() and float(rains[i].get("clouds", 0.0)) > 0.05 and not main.state.get("paused", false)
-		node.visible = i < rains.size() and float(rains[i].get("clouds", 0.0)) > 0.05
-		node.emitting = on
-		if i < rains.size():
-			var dir: Vector3 = rains[i]["direction"]
-			var f := frame_at(dir)
-			var basis := Basis(f[2], f[0], -(f[1] as Vector3))
-			node.transform = Transform3D(basis, dir.normalized() * (1.0 + RAIN_TOP))
-
-
-const RAIN_TOP := 0.011
-
-
-func _make_rain() -> CPUParticles3D:
-	var p := CPUParticles3D.new()
-	p.amount = 1200
-	p.lifetime = 1.0
-	p.local_coords = true
-	p.particle_flag_align_y = true
-	p.emission_shape = CPUParticles3D.EMISSION_SHAPE_BOX
-	var planet_km: float = main.state.get("params", {}).get("radius_km", 6371.0)
-	var reach: float = SimCore.society_rules()["rain_radius_km"] / planet_km * 0.7
-	p.emission_box_extents = Vector3(reach, 0.001, reach)
-	p.direction = Vector3(0, -1, 0)
-	p.spread = 3.0
-	p.gravity = Vector3.ZERO
-	p.initial_velocity_min = RAIN_TOP * 0.9
-	p.initial_velocity_max = RAIN_TOP * 1.1
-	var quad := QuadMesh.new()
-	quad.size = Vector2(0.00010, 0.0035)
-	var mat := StandardMaterial3D.new()
-	mat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
-	mat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
-	mat.albedo_color = Color(0.72, 0.80, 0.90, 0.26)
-	mat.cull_mode = BaseMaterial3D.CULL_DISABLED
-	quad.material = mat
-	p.mesh = quad
-	p.emitting = false
-	p.visible = false
-	p.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-	p.custom_aabb = AABB(Vector3(-0.1, -0.1, -0.1), Vector3(0.2, 0.2, 0.2))
-	add_child(p)
-	return p

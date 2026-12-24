@@ -141,7 +141,7 @@ func _take_on() -> void:
 	var free: bool = main.free_play()
 	var box := section("What you can take on")
 	box.add_child(choice("Help a people", "A Great Person, a rite or a project", "" if free else "%d Acumen" % int(so.get("acumen", 0)), part2.toggle_acumen, ShellTheme.ACUMEN))
-	box.add_child(choice("Use a power", "Rain, rivers, land and climate", "" if free else "%s Mana" % Part2Hud.num(floorf(float(so.get("mana", 0.0)))),
+	box.add_child(choice("Use a power", "Rain, rivers, land and climate", "" if free else "%s Mana" % Part2Hud.mana_held(float(so.get("mana", 0.0))),
 		func(): shell.open_panel("powers"), ShellTheme.MANA))
 	if free:
 		box.add_child(choice("Change what the land holds", "Forest, ore, fish, wild kinds and what villages keep. Or click any land", "",

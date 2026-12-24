@@ -494,7 +494,7 @@ TEST_CASE("consequences come due: those who farmed the old bed go hungry, and th
     CHECK(traced->cause.find("moved") != std::string::npos);
     const RecordEntry *act = s.entry(move_record);
     REQUIRE(act != nullptr);
-    CHECK(act->next.find("years later") != std::string::npos);
+    CHECK(act->next.find("year later: ") != std::string::npos);
 }
 
 TEST_CASE("a moved river becomes a story the people it came to tell; nobody in it learns who moved it") {
