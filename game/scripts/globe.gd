@@ -101,13 +101,13 @@ var _ad_upload_ms := 0
 var _ad_overlay := -1
 var _c_key := -1              # texture C's key (slopes + annual precip: constant across Part 2 weekly seasons)
 var ad_uploads := 0           # how many times A to D went to the GPU (tests and the benchmark)
-var eon_myr := 0.0            # the planet's age shown (million years): the clock, or the film's
+var eon_myr := 0.0            # the planet's age shown (million years): the clock, or the journey's (scripts/life)
 var _hard_age := 0.0
 var _known_shown := true
 var _open_world := false     # nothing is uncharted: worldbuilding's land (region_view.gd)
 var _veil := 1.0             # how far the veil over the unknown has come down
 var _region_look := Vector2.ZERO
-var film_eon := -1.0          # the eon film's age while it plays; negative follows the clock
+var film_eon := -1.0          # the age the journey through the ages shows; negative follows the clock
 var exaggeration_now := EXAGGERATION  # lower in the close-up view of the homeland
 var _extra: Array[ShaderMaterial] = []  # other surfaces drawn from the same data (the region patch)
 var _img_c: Image             # the latest annual rainfall data, for the ripple

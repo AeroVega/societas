@@ -590,6 +590,11 @@ func sync(state: Dictionary) -> void:
 
 
 func _sync_sites_and_farms(state: Dictionary, land_serial: int, river_moves: int) -> void:
+	# A home stands clear of the water as it is drawn, so its site waits for the rivers of this land.
+	if _river_base_sphere_key != "%d|%d|%d" % [river_moves, land_serial, state.get("grid_generation", 0)]:
+		_rivers_pending = true
+		_sites_pending = true
+		return
 	var paused_now: bool = state.get("paused", false)
 	var key := "%d|%d" % [land_serial, river_moves]
 	var now_ms := Time.get_ticks_msec()
@@ -604,7 +609,7 @@ func _sync_sites_and_farms(state: Dictionary, land_serial: int, river_moves: int
 
 
 func sync_farms() -> void:
-	if main.region_view != null:
+	if main.region_view != null and not village_sites.is_empty():   # fields lie round homes that have their site
 		main.region_view.set_farm_layout(main.sim.sync_farm_layout())
 
 

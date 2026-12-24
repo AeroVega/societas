@@ -56,6 +56,7 @@ var _view_before := {}       # the player's camera, to go back to after a look b
 var _was_resting := false
 var _said := {}
 var _rest_pose := {}
+var _saved := -1             # the last chapter come to rest at: a new one is kept as the autosave
 var _landed := false         # the camera is on its way to the homeland, and what stands there shows
 var _offers: Array = []      # what nature leaves open before the first camps, still to be asked
 
@@ -131,6 +132,9 @@ func begin() -> void:
 	_rest_pose = LifeFlight.pose_of(main.rig)
 	_enter_view()
 	hud.waiting()
+	LifeStage.fetch()
+	_said = {}
+	_say("begin")
 
 
 # A game opened in the middle of the ages: at rest where it was left.
@@ -140,7 +144,11 @@ func resume() -> void:
 	if chapters.is_empty():
 		return
 	at = stage_now()
+	_saved = at
 	_enter_view()
+	LifeStage.fetch()
+	_said = {}
+	_say("begin")
 	_come_to_rest(false)
 
 
@@ -185,6 +193,7 @@ func _leave_view() -> void:
 	main.region_view.ahead = []
 	stage.dismiss()
 	hud.close()
+	_say("leave")
 	main.rig.release()
 	main.sun_hold = Vector3.ZERO
 	main.globe.set_film_eon(-1.0)
@@ -346,6 +355,7 @@ func _end_replay() -> void:
 	if not _view_before.is_empty():
 		main.rig.frame(_view_before["at"], _view_before["dist"], _view_before["heading"], _view_before["tilt"])
 		main.region_view.sync_now()
+	main.meet_people(true)   # they are still waiting for a name, if this was looked at before it
 
 
 # --- Frame by frame ----------------------------------------------------------------------------
@@ -387,7 +397,7 @@ func direct(delta: float) -> void:
 		stage.advance(step if mode != REST else delta)
 		hud.sight(stage.caption)
 		if stage.cue != "" and Game.soundscape:
-			Game.soundscape.life(stage.cue, chapter_now(), replaying)
+			Game.soundscape.life(stage.cue, chapter_now())
 	hud.sync()
 
 
@@ -413,7 +423,7 @@ func _go_round(from: Dictionary) -> void:
 	if at >= 0 and int(chapter_now()["kind"]) == LifePassages.PRESSURE:
 		_round["hard_from"] = 1.0
 	hud.flying()
-	_say("round_%d" % (at + 1))
+	_say("round", planned(at + 1))
 
 
 # Where the sun stands from the camera now (degrees from the heading, and up), so that a flight
@@ -492,7 +502,6 @@ func _go_down(from: Dictionary) -> void:
 	_landed = false
 	_lay_passage(from)
 	hud.flying()
-	_say("down_%d" % int(chapter_now()["kind"]))
 
 
 func _lay_passage(from := {}) -> void:
@@ -516,7 +525,10 @@ func _step_down(step: float) -> void:
 		elif int(chapter_now()["kind"]) == LifePassages.WORLD and not replaying:
 			# The world as it was made asks for nothing more to be done to it: on.
 			_ask(false)
-			_go_round((passage["flight"] as LifeFlight).pose(float(passage["seconds"])))
+			if UiMotion.reduced():
+				_dip_to("next")
+			else:
+				_go_round((passage["flight"] as LifeFlight).pose(float(passage["seconds"])))
 		else:
 			_rest()
 
@@ -535,6 +547,8 @@ func _show_passage(x: float) -> void:
 		_hard = 0.0
 	_lay_hard(_hard)
 	flight.fly(main.rig, x)
+	if x >= float(passage["way"]):
+		_say("way")
 	if Engine.get_process_frames() % 6 == 0:
 		main.region_view.ahead = AHEAD_S.filter(func(s): return x + s <= flight.seconds + 0.3).map(func(s): return flight.view(main.rig, x + s))
 	var close: float = passage["close"]
@@ -544,8 +558,6 @@ func _show_passage(x: float) -> void:
 	for s in passage.get("sights", []):
 		if x >= s[0]:
 			hud.sight(s[2] if x < s[1] else "")
-	if x >= float(passage["arrive"]):
-		_say("title_%d" % int(chapter_now()["kind"]))
 
 
 func _rest() -> void:
@@ -555,6 +567,10 @@ func _rest() -> void:
 	_rest_pose = (passage["flight"] as LifeFlight).pose(float(passage["seconds"]))
 	hud.resting()
 	_say("rest")
+	# A chapter reached is a place to come back to.
+	if not replaying and stage_now() != _saved and Game.settings.autosave_minutes > 0 and not Game.automated:
+		main.save_moment()
+	_saved = stage_now()
 
 
 # At rest the view goes on turning, slowly: the world has not stopped, only the years.
@@ -571,7 +587,6 @@ func _drift(delta: float) -> void:
 
 
 func _meet_them() -> void:
-	_say("home")
 	_offers = _open_offers()
 	_ask_next()
 
@@ -705,13 +720,15 @@ func _cut() -> bool:
 			_read_chapters()
 			at = chapters.size() - 1
 			myr = end_myr()
+			_said = {}
+			_say("rest")
 			for o in _open_offers():
 				_decline(o[0])
 			_leave_view()
 			main.come_down(true, chapter_now()["place"])
 			main.region_view.sync_now()
 			finished.emit()
-	return main.region_view.is_settled() or true
+	return true
 
 
 # The last picture of the chapter's passage, at once.
@@ -723,6 +740,7 @@ func _come_to_rest(_cutting: bool) -> void:
 	main.rig.frame(place, 1.2, 0.0)
 	mode = DOWN
 	_hard = 0.0
+	_said = {"way": true}
 	_lay_passage()
 	myr = years
 	t = float(passage["seconds"])
@@ -774,9 +792,21 @@ func _lay_hard(amount: float) -> void:
 	main.globe.set_hard_age(amount)
 
 
-func _say(cue: String) -> void:
+# The sound of it (soundscape.gd): each cue once a flight.
+func _say(cue: String, chapter := chapter_now()) -> void:
 	if _said.has(cue):
 		return
 	_said[cue] = true
 	if Game.soundscape:
-		Game.soundscape.life(cue, chapter_now(), replaying)
+		Game.soundscape.life(cue, chapter)
+
+
+# How loud the world itself is from here: [wind, rain, embers, the sea on its shore, the sea from under it].
+func sounds() -> Array:
+	var km := 1.0 / float(main.state["params"]["radius_km"])
+	var low := 1.0 - smoothstep(30.0 * km, 900.0 * km, main.rig.dist)
+	var under := stage.depth()
+	var kind := int(chapter_now().get("kind", -1))
+	var coast := 1.0 - smoothstep(3.0 * km, 45.0 * km, main.rig.dist) if kind in [LifePassages.FIRST_LIFE, LifePassages.OXYGEN, LifePassages.ASHORE] else 0.0
+	var wind := 0.045 + 0.10 * low + (0.09 * low if kind == LifePassages.PRESSURE else 0.0)
+	return [wind * (1.0 - under), 0.0, 0.0, 0.42 * coast * (1.0 - under), 0.60 * under]

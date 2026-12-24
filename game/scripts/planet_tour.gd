@@ -135,7 +135,8 @@ func _life(s: Dictionary) -> bool:
 		"people":
 			return await _name_them(int(s.get("mode", NameDialog.SANDBOX)), float(s.get("limit", 90.0)))
 		"text":
-			print("tour: %s | %s | %s" % [j.hud._title.text, j.hud._cause.text, j.hud._band_says.text])
+			print("tour: %s | %s | %s | %s" % [j.hud._title.text, j.hud._cause.text, j.hud._band_says.text,
+				" ".join(j.chapters.map(func(c): return "%d.%d" % [c["kind"], c["detail"]]))])
 	return true
 
 

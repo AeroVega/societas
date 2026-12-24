@@ -122,7 +122,7 @@ var _planet_gate_version := -1   # snapshots up to this version show the planet 
 var _planet_wanted := 0         # the new-planet or load request the view waits for (SimCore.planet_requested)
 var last_edit_ms := -100000    # the rain ripple captures the globe before an edit
 
-# Part 2 (sprint 5): the commit, the eon film, the homeland's close-up view,
+# Part 2 (sprint 5): the commit, the journey through the ages (scripts/life), the homeland's close-up view,
 # naming the species, the history and the one power of this age, paid rain.
 var region_view: RegionView
 var journey: LifeJourney
@@ -293,7 +293,7 @@ func _ready() -> void:
 	journey.setup(self)
 	add_child(journey)
 	ui_layer.add_child(journey.hud)
-	journey.finished.connect(_on_people_met)
+	journey.finished.connect(meet_people)
 	name_dialog = NameDialog.new()
 	name_dialog.name = "NameDialog"
 	ui_layer.add_child(name_dialog)
@@ -762,14 +762,14 @@ func _offer_mode_after_load() -> void:
 
 
 # The journey ends over the first people's land: their name, and how the player goes on with them.
-func _on_people_met() -> void:
+func meet_people(again := false) -> void:
 	if ui:
 		ui.visible = not interface_hidden
 		ui.on_part2_started()
 	if not region_view.close:
 		come_down(true)
 	if String(state.get("species", {}).get("name", "")) == "":
-		name_dialog.open()
+		name_dialog.open(name_dialog._name if again else "")
 
 
 # Towns and Cities: rename what the pointer is on (a place, a volcano or a fault, else the
@@ -1706,6 +1706,10 @@ func toggle_developer_mode() -> void:
 
 # The autosave keeps the one before it, so a bad moment never costs both.
 func _on_autosave() -> void:
+	save_moment()
+
+
+func save_moment() -> void:
 	if not state.get("has_planet", false) or state.get("busy", false):
 		return
 	DirAccess.make_dir_recursive_absolute(ProjectSettings.globalize_path(Game.save_dir))

@@ -25,8 +25,9 @@ const GROW_MYR := 24.0        # a stand is grown this long after life reaches it
 
 
 # A passage's way down to a chapter: {flight, eon: [[t, million years]..], sun: [[t, azimuth
-# from the heading, height]..], sun_rests: t, arrive: t the title comes, close: t the close view
-# opens or -1, close_to: t it ends or INF}.
+# from the heading, height]..], sun_rests: t, way: t its low flight begins (and its music, which is
+# written to the times that follow: soundscape.gd CHAPTERS), arrive: t the title comes, close: t
+# the close view opens or -1, close_to: t it ends or INF}.
 static func down_to(main: Node, chapter: Dictionary, before: Dictionary, from: Dictionary, shown_myr: float) -> Dictionary:
 	var km := 1.0 / float(main.state["params"]["radius_km"])
 	var place: Vector3 = chapter["place"]
@@ -44,7 +45,7 @@ static func down_to(main: Node, chapter: Dictionary, before: Dictionary, from: D
 		t = clampf(1.2 + far * 3.0, 1.6, 6.0)
 		if far > 0.02:
 			keys.append({"t": t * 0.55, "at": _toward(from["at"], _d(way[0]), 0.55), "dist": maxf(from["dist"], minf(far * 1.1, 1.0)), "tilt": 46.0})
-	var out := {"eon": [[0.0, shown_myr]], "sun": [[0.0, 70.0, 42.0]], "close": -1.0, "close_to": INF}
+	var out := {"eon": [[0.0, shown_myr]], "sun": [[0.0, 70.0, 42.0]], "close": -1.0, "close_to": INF, "way": t if int(chapter["kind"]) != WORLD else 0.0}
 	match int(chapter["kind"]):
 		WORLD:
 			# What it is known by, one after another, and round between them.

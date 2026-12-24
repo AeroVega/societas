@@ -148,6 +148,11 @@ func covers() -> bool:
 	return cast in UNDER and _shown >= 1.0
 
 
+# How far under the sea the view is, 0 to 1.
+func depth() -> float:
+	return _shown if cast in UNDER else 0.0
+
+
 func leave(now := false) -> void:
 	_want = false
 	if now:

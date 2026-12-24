@@ -423,7 +423,7 @@ func _process(_delta: float) -> void:
 func _step() -> void:
 	var rv = main.region_view
 	# In the ages of life the land has its stones from the start, and its plants as they come (globe_common stand_grown).
-	var ages: bool = main.in_ages() or main.journey.before_people()
+	var ages: bool = main.in_ages() or (main.journey != null and main.journey.before_people())
 	if not enabled or not rv.low or main.state.is_empty() or not (ages or (main.locked() and main.society_view.visible)):
 		if visible:
 			visible = false
