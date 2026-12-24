@@ -22,14 +22,10 @@ const STEP := 1.4142135
 const LEVELS := 12                  # up to 2 * 1.41^11 = about 87 km
 const PER_SCREEN := 22.0            # lattice spacings across the screen's height at the target
 const WINDOW := 1.15                # the built window's radius, in camera distances
-const CHUNK := 650                  # nodes classified a frame
-const MAX_NODES := 9000
 const NEAR_RADII := Vector2(0.0075, 0.026)   # about 48 and 165 km on an Earth: the terrain's own trees take over inside
 const FAR_DIST := Vector2(0.30, 0.62)        # the globe takes over (camera distance to the target)
-const RESYNC_MS := 20000            # the biomes follow a changing climate: cell facts are read again this often
 
-# A glyph's size as a multiple of the lattice spacing, its opacity and its halo.
-const SIZE_MUL := [0.95, 1.0, 1.0, 1.15, 1.15, 0.85, 1.2, 0.95, 0.85, 1.05, 1.15, 0.85]
+# A glyph's opacity and halo.
 const OPACITY := [0.9, 0.9, 0.9, 0.88, 0.88, 0.7, 0.72, 0.88, 0.82, 0.88, 0.32, 0.65]
 const HALO := [0.0, 0.0, 0.0, 0.35, 0.35, 0.2, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0]
 const INK := [Vector3(0.06, 0.16, 0.09), Vector3(0.07, 0.17, 0.08), Vector3(0.10, 0.20, 0.08), Vector3(0.25, 0.17, 0.11),
@@ -223,22 +219,6 @@ func _make_material(planet_km: float) -> ShaderMaterial:
 	mat.set_shader_parameter("day_night", _sun[1])
 	mat.set_shader_parameter("night_level", _sun[2])
 	return mat
-
-
-# The tangent plane at a point (north up the screen, as RegionView.frame_at makes it), for distances in km.
-class RegionViewFrame extends RefCounted:
-	var up: Vector3
-	var north: Vector3
-	var east: Vector3
-
-	func _init(at: Vector3) -> void:
-		var f := RegionView.frame_at(at)
-		up = f[0]
-		north = f[1]
-		east = f[2]
-
-	func to_km(dir: Vector3, planet_km: float) -> Vector2:
-		return Vector2(dir.dot(east), dir.dot(north)) * planet_km
 
 
 func layer_counts() -> Array:

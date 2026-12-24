@@ -325,9 +325,9 @@ static func _shallows(main: Node, edge: Vector3, sea: Vector3) -> Vector3:
 
 
 # Life's arrival at a place, million years of the planet's age (INF where it never comes).
-static func arrival(main: Node, at: Vector3) -> float:
+static func arrival(main: Node, at: Vector3, f_tex := PackedByteArray()) -> float:
 	var cell: int = main.sim.cell_at(at)
-	var f: PackedByteArray = main.sim.get_texture_f()
+	var f: PackedByteArray = f_tex if not f_tex.is_empty() else main.sim.get_texture_f()
 	if cell < 0 or cell * 4 + 1 >= f.size():
 		return INF
 	var code := f[cell * 4] * 256 + f[cell * 4 + 1]
@@ -548,6 +548,6 @@ static func _find_run(main: Node, chapter: Dictionary) -> Dictionary:
 			best = {"from": dirs[n * 15], "to": dirs[n * 15 + 14], "arrives": late, "relief_m": hi - lo}
 	if best.is_empty():
 		best = {"from": place.rotated(along, -RUN_KM * 0.5 * km), "to": place.rotated(along, RUN_KM * 0.5 * km),
-			"arrives": minf(arrival(main, place), myr - 25.0), "relief_m": 0.0}
-	best["first"] = minf(arrival(main, a), best["arrives"])
+			"arrives": minf(arrival(main, place, f), myr - 25.0), "relief_m": 0.0}
+	best["first"] = minf(arrival(main, a, f), best["arrives"])
 	return best

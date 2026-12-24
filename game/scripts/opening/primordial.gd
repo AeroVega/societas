@@ -284,41 +284,48 @@ func _make_sky(level: int) -> void:
 	halo.name = "Halo"
 
 
-# The sky's stars: a few thousand faint points on a far sphere, generated (no texture asset). The
+static var _shared_star_mm: MultiMesh
+static var _shared_star_tex: GradientTexture2D
+
+# The sky's stars: a few thousand faint points on a far sphere, generated once (no texture asset). The
 # main scene shows the same ones, so they are already there when it takes over.
 static func star_field() -> MultiMeshInstance3D:
-	var rng := RandomNumberGenerator.new()
-	rng.seed = 20261203
-	var mm := MultiMesh.new()
-	mm.transform_format = MultiMesh.TRANSFORM_3D
-	mm.use_colors = true
-	var quad := QuadMesh.new()
-	quad.size = Vector2(0.17, 0.17)
-	mm.mesh = quad
-	mm.instance_count = 2500
-	for i in mm.instance_count:
-		var d := Vector3(rng.randf_range(-1, 1), rng.randf_range(-1, 1), rng.randf_range(-1, 1)).normalized() * 60.0
-		var t := Transform3D(Basis.looking_at(-d), d)
-		mm.set_instance_transform(i, t)
-		var b := pow(rng.randf(), 3.0) * 0.8 + 0.1
-		mm.set_instance_color(i, Color(b, b, b * 1.1))
+	if _shared_star_mm == null:
+		var rng := RandomNumberGenerator.new()
+		rng.seed = 20261203
+		var mm := MultiMesh.new()
+		mm.transform_format = MultiMesh.TRANSFORM_3D
+		mm.use_colors = true
+		var quad := QuadMesh.new()
+		quad.size = Vector2(0.17, 0.17)
+		mm.mesh = quad
+		mm.instance_count = 2500
+		for i in mm.instance_count:
+			var d := Vector3(rng.randf_range(-1, 1), rng.randf_range(-1, 1), rng.randf_range(-1, 1)).normalized() * 60.0
+			var t := Transform3D(Basis.looking_at(-d), d)
+			mm.set_instance_transform(i, t)
+			var b := pow(rng.randf(), 3.0) * 0.8 + 0.1
+			mm.set_instance_color(i, Color(b, b, b * 1.1))
+		_shared_star_mm = mm
+	if _shared_star_tex == null:
+		var soft := GradientTexture2D.new()   # round, so a near one is a point and not a square
+		soft.width = 32
+		soft.height = 32
+		soft.fill = GradientTexture2D.FILL_RADIAL
+		soft.fill_from = Vector2(0.5, 0.5)
+		soft.fill_to = Vector2(1.0, 0.5)
+		soft.gradient = Gradient.new()
+		soft.gradient.offsets = PackedFloat32Array([0.0, 0.62, 1.0])
+		soft.gradient.colors = PackedColorArray([Color.WHITE, Color.WHITE, Color.BLACK])
+		_shared_star_tex = soft
 	var mat := StandardMaterial3D.new()
 	mat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
 	mat.vertex_color_use_as_albedo = true
 	mat.billboard_mode = BaseMaterial3D.BILLBOARD_ENABLED
 	mat.blend_mode = BaseMaterial3D.BLEND_MODE_ADD
-	var soft := GradientTexture2D.new()   # round, so a near one is a point and not a square
-	soft.width = 32
-	soft.height = 32
-	soft.fill = GradientTexture2D.FILL_RADIAL
-	soft.fill_from = Vector2(0.5, 0.5)
-	soft.fill_to = Vector2(1.0, 0.5)
-	soft.gradient = Gradient.new()
-	soft.gradient.offsets = PackedFloat32Array([0.0, 0.62, 1.0])
-	soft.gradient.colors = PackedColorArray([Color.WHITE, Color.WHITE, Color.BLACK])
-	mat.albedo_texture = soft
+	mat.albedo_texture = _shared_star_tex
 	var stars := MultiMeshInstance3D.new()
-	stars.multimesh = mm
+	stars.multimesh = _shared_star_mm
 	stars.material_override = mat
 	stars.name = "Stars"
 	return stars
@@ -601,14 +608,40 @@ func _process(delta: float) -> void:
 		_lens.transform = Transform3D(_pose.basis * Basis(Vector3(0, 0, 1), sin(drift_time * 0.023) * 0.012 * pace), _pose * sway)
 
 
+var _great_hidden := false
+var _title_pose_cached := Transform3D.IDENTITY
+var _has_title_pose := false
+var _clash_n := -1
+var _clash_at := Vector3.ZERO
+var _clash_way := Vector3.RIGHT
+var _clash_axis := Vector3.FORWARD
+var _clash_size := 0.2
+var _clash_lit := false
+
+
+func _cached_title_pose() -> Transform3D:
+	if not _has_title_pose:
+		_title_pose_cached = title_pose()
+		_has_title_pose = true
+	return _title_pose_cached
+
+
 # In the film the camera flies on between the great rocks; they part to let it through.
 func part_rocks(film_time: float) -> void:
-	var from := title_pose()
+	var shown := film_time < 12.0
+	if not shown:
+		if not _great_hidden:
+			_great_hidden = true
+			for g in _great:
+				g.visible = false
+		return
+	_great_hidden = false
+	var from := _cached_title_pose()
 	for i in _great.size():
 		var at: Vector3 = GREAT[i]["at"]
 		var aside := Vector3(at.x, at.y, 0.0).normalized() * 0.11 * film_time * film_time
 		_great[i].position = from * (at + aside)
-		_great[i].visible = film_time < 12.0
+		_great[i].visible = true
 
 
 static func _ease(x: float) -> float:
@@ -621,14 +654,20 @@ func _clash() -> void:
 	var b: Burst = bursts[3]
 	var n := floori(drift_time / CLASH_EVERY)
 	var t := drift_time - n * CLASH_EVERY
-	var rng := RandomNumberGenerator.new()
-	rng.seed = 9001 + n * 7919
-	var home := title_pose()
-	var depth := rng.randf_range(11.0, 24.0)
-	var k := tan(deg_to_rad(FOV) * 0.5) * depth
-	var at: Vector3 = home * Vector3(rng.randf_range(0.05, 1.45) * k, rng.randf_range(-0.55, 0.20) * k, -depth)
-	var way := Vector3(rng.randfn(), rng.randfn() * 0.5, rng.randfn()).normalized()
-	var size := rng.randf_range(0.16, 0.34)
+	if n != _clash_n:
+		_clash_n = n
+		var rng := RandomNumberGenerator.new()
+		rng.seed = 9001 + n * 7919
+		var home := _cached_title_pose()
+		var depth := rng.randf_range(11.0, 24.0)
+		var k := tan(deg_to_rad(FOV) * 0.5) * depth
+		_clash_at = home * Vector3(rng.randf_range(0.05, 1.45) * k, rng.randf_range(-0.55, 0.20) * k, -depth)
+		_clash_way = Vector3(rng.randfn(), rng.randfn() * 0.5, rng.randfn()).normalized()
+		_clash_axis = _clash_way.cross(Vector3.UP).normalized()
+		_clash_size = rng.randf_range(0.16, 0.34)
+	var at := _clash_at
+	var way := _clash_way
+	var size := _clash_size
 	var meet := 6.0
 	for i in 2:
 		var r: MeshInstance3D = _clash_rocks[i]
@@ -636,14 +675,18 @@ func _clash() -> void:
 		var mine := size * (1.0 if i == 0 else 0.7)
 		var left := meet - t
 		r.visible = left > 0.0
-		r.position = at + way * s * (left * 0.42 + mine * 0.8)
-		var turn := Basis(way.cross(Vector3.UP).normalized(), t * 0.5 * s + n)
-		r.basis = turn.scaled(Vector3.ONE * maxf(mine * smoothstep(0.0, 2.5, t), 0.0001))
+		if r.visible:
+			r.position = at + way * s * (left * 0.42 + mine * 0.8)
+			var turn := Basis(_clash_axis, t * 0.5 * s + n)
+			r.basis = turn.scaled(Vector3.ONE * maxf(mine * smoothstep(0.0, 2.5, t), 0.0001))
 	var age := t - meet
 	if age >= 0.0 and age < CLASH_EVERY - meet:
-		b.aim(at, way.cross(Vector3.UP).normalized(), size * 3.4, 0.9)
+		if not _clash_lit:
+			b.aim(at, _clash_axis, size * 3.4, 0.9)
+			_clash_lit = true
 		b.show_age(age)
 		flash(1, at, exp(-age * 3.0) * 5.0 * size)
-	else:
+	elif _clash_lit:
+		_clash_lit = false
 		b.show_age(-1.0)
 		flash(1, at, 0.0)

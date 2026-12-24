@@ -521,6 +521,11 @@ func _build_help() -> void:
 	_help.visible = false
 
 
+func _exit_tree() -> void:
+	if Game.controls_changed.is_connected(_fill_help):
+		Game.controls_changed.disconnect(_fill_help)
+
+
 # Standard Controls: the help reads the current bindings (scripts/controls.gd),
 # so it lists what the keys do now. Two columns: the keys, then the mouse,
 # the tool slots and the film.

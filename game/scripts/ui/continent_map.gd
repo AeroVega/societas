@@ -15,7 +15,6 @@ extends PanelContainer
 const PX := 200                 # the map's pixels across
 const SPAN_KM := 3000.0         # the land across it
 const SEA := Color(0.16, 0.36, 0.52)
-const SEA_DEEP := Color(0.10, 0.24, 0.40)
 
 var main: Node
 var _rect: TextureRect
@@ -138,7 +137,7 @@ func _rebuild() -> void:
 	var so: Dictionary = main.state.get("society", {})
 	# The picture: when the map is centred elsewhere or the ground reshaped at once (the view
 	# moved), when the peoples' lands change at most every three seconds; drawn by the binding.
-	var key := "%s|%d" % [str(_center), int(so.get("land_serial", 0))]
+	var key := "%d|%s|%d" % [int(main.state.get("planet_serial", 0)), str(_center), int(so.get("land_serial", 0))]
 	var people_key := "%d|%d" % [int(so.get("land_use_key", 0)), int(so.get("group_count", 0))]
 	var moved := key != _key
 	if not moved and (people_key == _land_key or Time.get_ticks_msec() - _tint_ms < 3000):

@@ -17,10 +17,6 @@ struct LandPaint {
 	float snow;
 };
 
-vec3 paint_noise(vec2 gm, vec2 dx, vec2 dy, float period) {
-	return textureGrad(terrain_noise_tex, gm / period, dx / period, dy / period).rgb;
-}
-
 vec3 paint_noise_lod(vec2 gm, float period, float lod) {
 	return textureLod(terrain_noise_tex, gm / period, lod).rgb;
 }

@@ -10,7 +10,7 @@ extends Node
 const FILES := ["res://scenes/main.tscn", "res://scripts/ui/hud.gd", "res://scripts/moon_view.gd", "res://scripts/event_view.gd", "res://scripts/flow_view.gd",
 	"res://assets/textures/surface_albedo.png", "res://assets/textures/surface_normal.png",
 	"res://assets/art/foliage/leaves.png", "res://assets/art/foliage/far.png"]
-const SHADERS := ["globe", "globe_solid", "globe_cells", "globe_true", "globe_true_solid", "clouds", "atmosphere", "horizon_sky", "sun", "moon", "flow_line", "debris", "impact_curtain", "impact_glow",
+const SHADERS := ["globe", "globe_solid", "globe_cells", "globe_true", "horizon_sky", "sun", "moon", "flow_line", "debris", "impact_curtain", "impact_glow",
 	"land_contact", "air", "scenery", "foliage", "settlement_cluster", "far_mark", "trade_route", "cartographic_territory",
 	"cartographic_border", "road", "farmland", "far_road", "map_glyph", "plume", "streak", "waterfall", "fall_mist", "fall_churn", "birds", "motes", "minimap", "hardship_minimap",
 	"life/life_over", "life/life_sea", "life/life_cell", "life/life_drift", "life/life_rock", "life/life_ground", "life/life_plant", "life/life_body"]
@@ -30,6 +30,9 @@ static var _models := false
 static var _undrawn := []      # [mesh, shader, with the main scene's screen effects]
 
 var _booth: SubViewport        # where they are drawn
+var _booth_meshes := {}
+var _booth_mats := {}
+var _booth_effects := -1
 
 
 static func done() -> bool:
@@ -89,16 +92,26 @@ func _draw(it: Array) -> void:
 		_booth.add_child(MeshInstance3D.new())
 		add_child(_booth)
 	var env: Environment = (_booth.get_child(0) as Camera3D).environment
-	GraphicsQuality.apply(_booth, env)
-	if not it[2]:
-		env.ssao_enabled = false
-		env.ssil_enabled = false
-	var m := ShaderMaterial.new()
-	m.shader = load("res://assets/shaders/%s.gdshader" % it[1])
-	_kept.append(m)
+	var want_effects := 1 if it[2] else 0
+	if want_effects != _booth_effects:
+		_booth_effects = want_effects
+		GraphicsQuality.apply(_booth, env)
+		if not it[2]:
+			env.ssao_enabled = false
+			env.ssil_enabled = false
+	var shader_name: String = it[1]
+	var m: ShaderMaterial = _booth_mats.get(shader_name, null)
+	if m == null:
+		m = ShaderMaterial.new()
+		m.shader = load("res://assets/shaders/%s.gdshader" % shader_name)
+		_booth_mats[shader_name] = m
+		_kept.append(m)
 	var shown := _booth.get_child(1) as MeshInstance3D
 	shown.custom_aabb = AABB(-Vector3.ONE, Vector3.ONE * 2.0)
-	shown.mesh = _mesh(it[0])
+	var kind: String = it[0]
+	if not _booth_meshes.has(kind):
+		_booth_meshes[kind] = _mesh(kind)
+	shown.mesh = _booth_meshes[kind]
 	shown.material_override = m
 
 

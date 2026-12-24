@@ -198,9 +198,18 @@ func _ready() -> void:
 	add_child(_horizon_sky)
 
 
-# Generates seamless, mipmapped FastNoiseLite textures once at startup for
+static var _shared_terrain_noise_tex: ImageTexture
+static var _shared_terrain_normal_tex: ImageTexture
+static var _shared_water_normal_tex: ImageTexture
+
+# Generates seamless, mipmapped FastNoiseLite textures once per run for
 # world-space triplanar terrain detail, ridge normals, and dual-layer ocean ripples.
 func _build_procedural_noise_textures() -> void:
+	if _shared_terrain_noise_tex != null and _shared_terrain_normal_tex != null and _shared_water_normal_tex != null:
+		_terrain_noise_tex = _shared_terrain_noise_tex
+		_terrain_normal_tex = _shared_terrain_normal_tex
+		_water_normal_tex = _shared_water_normal_tex
+		return
 	const SZ := 256
 	var fbm_noise := FastNoiseLite.new()
 	fbm_noise.seed = 4091
@@ -267,6 +276,9 @@ func _build_procedural_noise_textures() -> void:
 	water_n.bump_map_to_normal_map(3.0)
 	water_n.generate_mipmaps()
 	_water_normal_tex = ImageTexture.create_from_image(water_n)
+	_shared_terrain_noise_tex = _terrain_noise_tex
+	_shared_terrain_normal_tex = _terrain_normal_tex
+	_shared_water_normal_tex = _water_normal_tex
 
 
 func _bind_procedural_textures(m: ShaderMaterial) -> void:
@@ -333,10 +345,6 @@ func add_surface_material(m: ShaderMaterial) -> void:
 		if _tile_cover_tex != null:
 			m.set_shader_parameter("tile_cover", _tile_cover_tex)
 		m.set_shader_parameter("tex_width", tex["width"])
-
-
-func has_mesh() -> bool:
-	return _grid_generation >= 0
 
 
 # Rebuilds geometry when the grid changes (new planet or new level).
@@ -1248,14 +1256,16 @@ func set_life_marker(direction: Vector3, radius_km: float, planet_radius_km: flo
 	_life_marker_on = radius_km > 0.0
 
 
+var _ripple_active := false
+
 func _process(_delta: float) -> void:
 	_finish_marks()
 	var left := _ripple_until - Time.get_ticks_msec()
-	_set_surface("ripple", clampf(left / 1500.0, 0.0, 1.0) if left > 0 else 0.0)
+	if left > 0:
+		_ripple_active = true
+		_set_surface("ripple", clampf(left / 1500.0, 0.0, 1.0))
+	elif _ripple_active:
+		_ripple_active = false
+		_set_surface("ripple", 0.0)
 	if _life_marker_on:
 		_set_surface("life_pulse", fmod(Time.get_ticks_msec() / 2400.0, 1.0))
-
-
-# Surface radius (in globe units) under a direction, for picking and camera limits.
-func surface_radius() -> float:
-	return 1.0

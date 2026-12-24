@@ -203,9 +203,17 @@ func _leave_view() -> void:
 	main.society_view.sync(main.state)
 
 
+func _exit_tree() -> void:
+	stop()
+
+
 # Another planet, or the end: nothing of the journey stays.
 func stop() -> void:
+	_hard_tex = null
+	_hard_key = 0
 	if mode == IDLE and not hud.visible:
+		if stage != null:
+			stage.dismiss()
 		return
 	_dip = 0
 	_dark = 0.0

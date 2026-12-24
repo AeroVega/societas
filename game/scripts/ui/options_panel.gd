@@ -171,6 +171,8 @@ func _volume(grid: GridContainer, title: String, key: String) -> void:
 
 
 func _exit_tree() -> void:
+	if Game.settings_changed.is_connected(refresh):
+		Game.settings_changed.disconnect(refresh)
 	if not _audio_save.is_stopped():
 		Game.save_settings()
 

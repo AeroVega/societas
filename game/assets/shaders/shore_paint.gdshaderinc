@@ -10,13 +10,6 @@ float surf_distance(float depth_m) {
 	return 1000.0 * pow(max(depth_m, 0.0) / 6.5, 1.18);
 }
 
-// How far the last wave has run up the sand just now, metres of height above the still water.
-float swash_height(vec2 gm, float lod_base) {
-	vec3 n128 = paint_noise_lod(gm + 70.0, 128.0, lod_base - 7.0);
-	float beat = sin(river_flow_time * 0.55 + 9.0 * n128.r + 5.0 * n128.g);
-	return 0.10 + 0.085 * beat;
-}
-
 // `col` and the rest hold the sea as it is seen from far off, and take the close view as `on` says.
 void paint_sea(vec3 up, vec3 view_ws, vec2 gm, vec2 dx, vec2 dy, vec3 east, vec3 north, float depth_m, float silt,
 		float ice, float warm, float stony, float volcanic, vec2 wind, vec4 air, float on,

@@ -22,21 +22,14 @@ const GOOD_COLOURS := [Color(0.97, 0.80, 0.36), Color(0.80, 0.56, 0.38), Color(0
 const SEA := Color(0.80, 0.92, 1.0)
 const SICK_RETURN := 20  # sim living.h kSickReturn: years after which a sickness that died out can strike again
 const CLOSED := Color(0.75, 0.70, 0.66)
-const BOATS_MAX := 48
-const BOATS_ROUTE := 6
-const DOTS_MAX := 80
-const DOTS_ROUTE := 6
 const SHOWN_CLOSED_YEARS := 10.0
-const REST_ALPHA := 0.38           # a line's opacity at rest
-const MODEL_BOAT_M := 14.0         # the sailing hull's length at the model's scale
-const RIVER_BOATS_MAX := 32
 const BOAT_BANDS := [780.0, 1800.0, 45.0, 120.0, 140.0]
 const SKIFF_BANDS := [660.0, 1200.0, 40.0, 90.0, 100.0]
 const LANDING_BANDS := [540.0, 1400.0, 35.0, 100.0, 110.0]
 const WAGON_BANDS := [660.0, 760.0, 40.0, 55.0, 45.0]
 enum TravelMode { LAND, RIVER, SEA }
 
-const TRADE_LINE_CHUNKS := 24
+const TRADE_LINE_CHUNKS := 96
 const TRADE_UPLOAD_US := 1500      # per-frame budget for sliced trade chunk & dock uploads when running
 
 var main: Node
@@ -78,30 +71,6 @@ var _sync_ms := 0
 var _task := -1                  # the fetch on a worker thread (WorkerThreadPool), or -1
 var _task_out: Dictionary = {}   # what it made: written by the task only, read once it is in
 var _fetch_serial := 0           # forget_layout and clear drop a fetch that is out
-var _routes_cache_val: Array = []
-var _routes_cache_key := -999999
-var _pairs_cache_val: Dictionary = {}
-var _pairs_cache_key := -999999
-var routes_cache: Array:
-	get:
-		var k := int(main.state.get("society", {}).get("routes_key", 0)) if main != null else -1
-		if k != _routes_cache_key and main != null and main.sim != null:
-			_routes_cache_key = k
-			_routes_cache_val = main.sim.get_trade_routes(0.0, true)
-		return _routes_cache_val
-	set(v):
-		_routes_cache_val = v
-		_routes_cache_key = int(main.state.get("society", {}).get("routes_key", 0)) if main != null else -1
-var pairs_cache: Dictionary:
-	get:
-		var k := int(main.state.get("society", {}).get("routes_key", 0)) if main != null else -1
-		if k != _pairs_cache_key and main != null and main.sim != null:
-			_pairs_cache_key = k
-			_pairs_cache_val = main.sim.get_trade_view(float(main.state.get("era_years", 0.0)), SHOWN_CLOSED_YEARS).get("pairs", {})
-		return _pairs_cache_val
-	set(v):
-		_pairs_cache_val = v
-		_pairs_cache_key = int(main.state.get("society", {}).get("routes_key", 0)) if main != null else -1
 var _ms := 0
 var _move_ms := 0
 var _move_serial := 0
@@ -373,10 +342,10 @@ func clear() -> void:
 	_move_serial += 1
 	_last_move_phase = -1.0
 	_pair_count = 0
-	_routes_cache_val = []
-	_routes_cache_key = -999999
-	_pairs_cache_val = {}
-	_pairs_cache_key = -999999
+	if _task >= 0:
+		WorkerThreadPool.wait_for_task_completion(_task)
+		_task = -1
+		_task_out = {}
 	if main != null and main.sim != null:
 		main.sim.clear_trade_view()
 	_clear_line_chunks()

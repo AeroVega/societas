@@ -536,23 +536,23 @@ void fragment() {
 	bool faced = (mat == 24 && slot == 3) || (mat == 1 && slot == 8);   // terraces: dressed in field stone, whatever holds them up
 	bool crafted = u_air_on > 0.5 && (built || work) && ((faced && abs(v_model_n.y) < 0.5)
 		|| (built && slot == 3 && mat == 0) || (slot == 7 && mat == 0) || (roof && (mat == 0 || mat == 2 || int(mprop.z) == 3)));
+	vec3 mp_dx = dFdx(model_pos);
+	vec3 mp_dy = dFdy(model_pos);
+	float mp_px = max(length(mp_dx), length(mp_dy));
 	vec3 lean = vec3(0.0);
 	if (crafted) {
-		vec3 qx = dFdx(model_pos);
-		vec3 qy = dFdy(model_pos);
-		vec3 face = cross(qx, qy);
+		vec3 face = cross(mp_dx, mp_dy);
 		face = dot(face, face) > 1e-16 ? normalize(face) : normalize(v_model_n);
 		face *= dot(face, v_model_n) < 0.0 ? -1.0 : 1.0;
-		float m_px = max(length(qx), length(qy));
 		if (roof) {
 			// Fired clay is a brown red, not paint.
 			float clay = smoothstep(2.6, 3.6, col.r / max(col.g, 1e-4));
 			vec3 own = mix(col, vec3(0.500, 0.165, 0.055) * mix(0.85, 1.15, vary), 0.72 * clay * float(slot == 6));
 			if (slot == 4) own = mix(col, vec3(0.150, 0.158, 0.165), 0.75);
-			col = roof_cover(own, model_pos, face, m_px, v_seed, lean);
+			col = roof_cover(own, model_pos, face, mp_px, v_seed, lean);
 		} else {
 			if (faced) col = vec3(0.225, 0.185, 0.140) * mix(0.85, 1.15, vary);
-			col = wall_cover(slot, col, model_pos, face, m_px, v_seed, (v_flags & INHABITED) != 0 && !faced,
+			col = wall_cover(slot, col, model_pos, face, mp_px, v_seed, (v_flags & INHABITED) != 0 && !faced,
 				float(row == 5 || row == 6 || row == 10 || row == 12), lean);
 		}
 	} else if (built && roof && (mat == 0 || int(mprop.z) == 3)) {
@@ -574,9 +574,7 @@ void fragment() {
 	// face is made of. It only modulates the colour above, so the people's colours and every state
 	// below still show; from afar it is not drawn.
 	int detail_layer = model_layer(slot, mat, kind);
-	vec3 mp_dx = dFdx(model_pos);
-	vec3 mp_dy = dFdy(model_pos);
-	float sd_on = detail_layer >= 0 ? sd_fade_model(max(length(mp_dx), length(mp_dy))) : 0.0;
+	float sd_on = detail_layer >= 0 ? sd_fade_model(mp_px) : 0.0;
 	float sd_rough = 0.85;
 	if (crafted && sd_on <= 0.001 && dot(lean, lean) > 0.0) {
 		NORMAL = normalize((VIEW_MATRIX * vec4(v_basis * normalize(normalize(v_model_n) + lean * 0.7), 0.0)).xyz);

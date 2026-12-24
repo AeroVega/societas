@@ -12,7 +12,6 @@ class_name CameraRig
 extends Node3D
 
 const MIN_DIST := 0.000018      # about 115 m from the target on Earth
-const GLOBE_MIN_DIST := 0.05    # the nearest over the globe's own detail (about 320 km on an Earth)
 const MAX_DIST := 5.0           # the whole planet with room around it
 const MIN_NEAR := 0.000011     # Godot rejects frustum planes below its float epsilon
 const FILM_CLEAR := 0.7        # a flight keeps this share of its height over the place looked at above the land under it
@@ -513,6 +512,10 @@ func _apply(delta := -1.0) -> void:
 			near = minf(near, 0.3 * (_dlen(pos) - _clear_r))
 	camera.near = clampf(near, MIN_NEAR, 0.01)
 	camera.far = lerpf(2.5, 100.0, smoothstep(0.0002, 0.015, dist))
+
+
+func _exit_tree() -> void:
+	RenderingServer.global_shader_parameter_set("u_world_origin", Vector3.ZERO)
 
 
 func _set_origin(o: Vector3) -> void:

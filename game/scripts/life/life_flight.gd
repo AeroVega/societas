@@ -227,21 +227,20 @@ func _clear_ground(main: Node) -> void:
 	ground.resize(n)
 	for i in n:
 		ground[i] = here[i] * CameraRig.exaggeration_at(_dist[i])
-	# The eye trails the place it looks at; the ground under both counts.
+	# The eye trails the place it looks at; only query under-eye heights where _dist < 0.12.
 	var under := PackedVector3Array()
-	under.resize(n)
+	var under_idx := PackedInt32Array()
 	for i in n:
-		under[i] = eye_dir(i)
-	var below := _land(main, under)
-	var need := PackedFloat64Array()
-	need.resize(n)
-	for i in n:
-		var rise := ground[i]
 		if _dist[i] < 0.12:
-			var there := below[i] * CameraRig.exaggeration_at(_dist[i])
-			# What the camera's own height above the place does not already clear.
-			rise = maxf(rise, there + CLEAR_SHARE * _dist[i] * sin(_tilt[i]) - _dist[i] * sin(_tilt[i]))
-		need[i] = rise
+			under_idx.append(i)
+			under.append(eye_dir(i))
+	var below := _land(main, under) if not under.is_empty() else PackedFloat64Array()
+	var need := ground.duplicate()
+	for k in under_idx.size():
+		var i := under_idx[k]
+		var there := below[k] * CameraRig.exaggeration_at(_dist[i])
+		# What the camera's own height above the place does not already clear.
+		need[i] = maxf(need[i], there + CLEAR_SHARE * _dist[i] * sin(_tilt[i]) - _dist[i] * sin(_tilt[i]))
 	var reach := int(CLEAR_S * hz)
 	var high := _running_max(need, reach)
 	high = _smoothed(high, CLEAR_S * 1.6)
@@ -387,7 +386,3 @@ func view(rig: CameraRig, t: float) -> Dictionary:
 
 func samples() -> int:
 	return _dist.size()
-
-
-func sample_dist(i: int) -> float:
-	return _dist[i]

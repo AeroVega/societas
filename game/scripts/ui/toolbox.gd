@@ -48,6 +48,11 @@ func setup(main_node: Node, owner_hud: Control) -> void:
 	Game.controls_changed.connect(_forget_cards)
 
 
+func _exit_tree() -> void:
+	if Game.controls_changed.is_connected(_forget_cards):
+		Game.controls_changed.disconnect(_forget_cards)
+
+
 # The page of the workspace that is open ("" when none of these is).
 func open_page() -> String:
 	if hud.shell == null or hud.shell.showing() != "build":

@@ -153,10 +153,6 @@ func forget_layout() -> void:
 	_town_paths.clear()
 
 
-func sync(_state: Dictionary) -> void:
-	pass
-
-
 func _clear_counts() -> void:
 	_candidates.clear()
 	_last_phase = -1.0

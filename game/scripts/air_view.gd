@@ -78,6 +78,10 @@ func hold_still(weather, place := Vector2.ZERO) -> void:
 		mood = weather
 
 
+func _exit_tree() -> void:
+	RenderingServer.global_shader_parameter_set("u_air_on", 0.0)
+
+
 func update(sun: Vector3, day_night: float, altitude: float) -> void:
 	var on := (1.0 - smoothstep(FULL, TOP, altitude)) if (main.globe and main.globe.overlay == 0 and day_night > 0.5
 		and main.region_view and main.region_view._shown) else 0.0

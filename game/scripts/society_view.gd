@@ -76,6 +76,11 @@ var _sites_pending := false
 var _farms_pending := false
 var _sites_farms_ms := 0
 var _sites_farms_key := ""
+var _farm_task := -1
+var _farm_needed := false
+var _farm_ready := false
+var _preview_rp_ref: Dictionary = {}
+var _preview_fast_key := ""
 var _land_tools_dirty := true
 var _land_tools_close := false
 var river_passage_key := 0
@@ -228,6 +233,7 @@ var _sites_key := ""
 # Sprint 9: what the pointer can ask about (filled as each layer is placed),
 # and the pins where time stopped for something.
 var _trouble_badges := {}  # group id -> projected button and its current trouble
+var _unclustered_troubles: Array = []
 var _cluster_badges := []  # News That Scales: regional trouble signs at a distance
 var _cluster_zoom_key := ""
 var _trouble_key := ""
@@ -377,9 +383,12 @@ func setup(main_node: Node) -> void:
 
 func clear() -> void:
 	_finish_territory(true)
+	_finish_farms(true)
 	_finish_river_build(true)
 	_finish_river_gpu(true)
 	_finish_courses(true)
+	_farm_ready = false
+	_farm_needed = false
 	_settlements.multimesh.instance_count = 0
 	main.region_view.set_river_mask(RiverMask.new())
 	_courses.clear()
@@ -433,6 +442,8 @@ func clear() -> void:
 	_marks_fast_key = ""
 	_names_key = ""
 	_preview_key = ""
+	_preview_rp_ref = {}
+	_preview_fast_key = ""
 	_route_lines.clear()
 	_route_serial += 1
 	_clear_names()
@@ -457,10 +468,32 @@ func clear() -> void:
 	if _land_lines:
 		_land_lines.mesh = null
 	_land_key = ""
+	_land_serial_seen = -1
+	_sites_farms_key = ""
+	_sites_farms_ms = 0
 	for d in _deposit_badges:
 		(d["badge"] as Node).queue_free()
 	_deposit_badges.clear()
 	_deposit_key = ""
+	for place in _landmark_labels.values():
+		if place.has("button") and is_instance_valid(place.button):
+			place.button.queue_free()
+		if place.has("mesh") and is_instance_valid(place.mesh):
+			place.mesh.queue_free()
+	_landmark_labels.clear()
+	_preview_rp_ref = {}
+	_preview_fast_key = ""
+	pinned_focus = {}
+	_focus = {}
+	_focus_key = ""
+	if _focus_lines != null:
+		_focus_lines.mesh = null
+	_sight_list.clear()
+	_sight_points = PackedVector3Array()
+	if _place_names != null:
+		_place_names._clear()
+	if glyphs != null:
+		glyphs._drop_all()
 	_mark_list = []
 	_site_list.clear()
 	_site_points.clear()
@@ -511,6 +544,8 @@ func _forget_placement() -> void:
 	_marks_fast_key = ""
 	_names_key = ""
 	_preview_key = ""
+	_preview_rp_ref = {}
+	_preview_fast_key = ""
 	_land_key = ""
 	_drift_key = ""
 	_drift_fast_key = ""
@@ -580,8 +615,6 @@ func sync(state: Dictionary) -> void:
 	_sync_season(state)
 	places.sync(state)
 	_sync_trouble_badges(state)
-	if town_activity:
-		town_activity.sync(state)
 	_sync_land_marks(state)
 	_sync_landmark_labels(state)
 	_sync_ground(state)
@@ -611,9 +644,37 @@ func _sync_sites_and_farms(state: Dictionary, land_serial: int, river_moves: int
 	sync_farms()
 
 
+func _finish_farms(discard: bool) -> void:
+	if _farm_task < 0 or (not discard and not WorkerThreadPool.is_task_completed(_farm_task)):
+		return
+	WorkerThreadPool.wait_for_task_completion(_farm_task)
+	_farm_task = -1
+	if not discard and main.region_view != null and not village_sites.is_empty():
+		var tex: ImageTexture = main.sim.commit_farm_layout()
+		if tex != null:
+			_farm_ready = true
+			main.region_view.set_farm_layout(tex)
+	if not discard and _farm_needed:
+		_farm_needed = false
+		sync_farms()
+
+
 func sync_farms() -> void:
-	if main.region_view != null and not village_sites.is_empty():   # fields lie round homes that have their site
-		main.region_view.set_farm_layout(main.sim.sync_farm_layout())
+	if main.region_view == null or village_sites.is_empty():   # fields lie round homes that have their site
+		return
+	if main.state.get("paused", false) or not _farm_ready:
+		_finish_farms(true)
+		_farm_needed = false
+		var tex: ImageTexture = main.sim.sync_farm_layout()
+		if tex != null:
+			_farm_ready = true
+			main.region_view.set_farm_layout(tex)
+		return
+	if _farm_task >= 0:
+		_farm_needed = true
+		return
+	var sim_ref: SimCore = main.sim
+	_farm_task = WorkerThreadPool.add_task(func(): sim_ref.prepare_farm_layout(), false, "farm layout")
 
 
 func _process(delta: float) -> void:
@@ -655,6 +716,7 @@ func _fade_close_lines() -> void:
 func _frame() -> void:
 	_fade_close_lines()
 	_finish_river_build(false)
+	_finish_farms(false)
 	if main.region_view != null and main.region_view.low and (_rivers_pending or _sites_pending or _farms_pending):
 		if _rivers_pending:
 			_sync_rivers()
@@ -748,14 +810,6 @@ func _build_settlement_mesh() -> ArrayMesh:
 # A village's place as drawn (sprint 14: its models stand on a river's bank, off the water).
 func village_site(g: Dictionary) -> Vector3:
 	return village_sites.get(int(g["id"]), village_direction(g))
-
-
-func refresh_settlements() -> void:
-	_settle_key = ""
-	_settle_base_key = ""
-	_trouble_key = ""
-	if main.state.get("paused", false):
-		_sync_settlements(main.state)
 
 
 func _sync_settlements(state: Dictionary) -> void:
@@ -1139,6 +1193,7 @@ func _clear_trouble_badges() -> void:
 	for badge in _trouble_badges.values():
 		(badge["button"] as Button).queue_free()
 	_trouble_badges.clear()
+	_unclustered_troubles.clear()
 	for c in _cluster_badges:
 		(c["button"] as Button).queue_free()
 	_cluster_badges.clear()
@@ -1162,6 +1217,11 @@ func _sync_trouble_badges(state: Dictionary) -> void:
 			(_trouble_badges[id]["button"] as Button).queue_free()
 			_trouble_badges.erase(id)
 	if troubles.is_empty():
+		_unclustered_troubles.clear()
+		_cluster_zoom_key = ""
+		for c in _cluster_badges:
+			c["active"] = false
+			(c["button"] as Button).visible = false
 		return
 	# Use the shifted village sites PlacesView just placed, including those on a river bank.
 	var dirs := PackedVector3Array()
@@ -1202,8 +1262,11 @@ func _sync_trouble_badges(state: Dictionary) -> void:
 		var glyph: UiIcons.IconView = button.get_meta("icon")
 		if glyph.kind != icon or glyph.colour != colour:
 			glyph.set_kind(icon, colour)
-		button.accessibility_name = title
-		button.accessibility_description = "\n".join(lines)
+		var desc := "\n".join(lines)
+		if button.accessibility_name != title:
+			button.accessibility_name = title
+		if button.accessibility_description != desc:
+			button.accessibility_description = desc
 		var at := anchors[index] if index < anchors.size() else dirs[index]
 		badge["anchor"] = at + at.normalized() * (0.55 / _planet_km() if main.region_view.close else 0.0)
 		badge["dir"] = dirs[index].normalized()
@@ -1241,8 +1304,10 @@ func _update_trouble_clusters() -> void:
 	for b in _trouble_badges.values():
 		b["clustered"] = false
 	for c in _cluster_badges:
+		c["active"] = false
 		(c["button"] as Button).visible = false
 	if close or _trouble_badges.size() < 2:
+		_unclustered_troubles = _trouble_badges.values()
 		return
 	var merge_rad := clampf(dist * 0.14, 0.012, 0.22)
 	var min_dot := cos(merge_rad)
@@ -1342,6 +1407,14 @@ func _update_trouble_clusters() -> void:
 	for j in range(ci, _cluster_badges.size()):
 		_cluster_badges[j]["active"] = false
 		(_cluster_badges[j]["button"] as Button).visible = false
+	_unclustered_troubles.clear()
+	for b in _trouble_badges.values():
+		if bool(b.get("clustered", false)):
+			var btn: Button = b["button"]
+			if btn.visible:
+				btn.visible = false
+		else:
+			_unclustered_troubles.append(b)
 
 
 func apply_view_settings() -> void:
@@ -1864,6 +1937,7 @@ func _placement_key(state: Dictionary) -> String:
 
 func _exit_tree() -> void:
 	_finish_territory(true)
+	_finish_farms(true)
 	_finish_river_build(true)
 	_finish_courses(true)
 	_finish_river_gpu(true)
@@ -1874,8 +1948,11 @@ func _finish_territory(discard: bool) -> void:
 		return
 	WorkerThreadPool.wait_for_task_completion(_territory_task)
 	_territory_task = -1
-	if not discard and _territory_placement == _placement_key(main.state):
-		_apply_territory(_territory_result)
+	if not discard:
+		if _territory_placement == _placement_key(main.state):
+			_apply_territory(_territory_result)
+		else:
+			_territory_key = ""
 	_territory_result = {}
 
 
@@ -1899,9 +1976,9 @@ func _sync_territory(state: Dictionary) -> void:
 	var key := "%s|%d|%d" % [placement, so.get("land_use_key", 0), int(so.peoples.size() > 1)]
 	if key == _territory_key:
 		return
-	# Coalesce changes during a build. A paused view must also get the last update.
+	# Coalesce changes during a build without blocking the main thread while running.
 	if _territory_task >= 0:
-		if not state.paused and _territory_placement == placement and so.peoples.size() > 1:
+		if not state.paused:
 			return
 		_finish_territory(true)
 	_territory_key = key
@@ -2030,18 +2107,6 @@ func _uv_mesh_of(verts: PackedVector3Array, cols: PackedColorArray, uvs: PackedV
 	arrays[Mesh.ARRAY_VERTEX] = verts
 	arrays[Mesh.ARRAY_COLOR] = cols
 	arrays[Mesh.ARRAY_TEX_UV] = uvs
-	var mesh := ArrayMesh.new()
-	mesh.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, arrays)
-	return mesh
-
-
-func _mesh_of(verts: PackedVector3Array, cols: PackedColorArray) -> ArrayMesh:
-	if verts.is_empty():
-		return null
-	var arrays := []
-	arrays.resize(Mesh.ARRAY_MAX)
-	arrays[Mesh.ARRAY_VERTEX] = verts
-	arrays[Mesh.ARRAY_COLOR] = cols
 	var mesh := ArrayMesh.new()
 	mesh.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, arrays)
 	return mesh
@@ -2513,26 +2578,32 @@ func _place_labels() -> void:
 	# Trouble is readable with or without settlement names.
 	# At a distance, nearby troubles merge into regional signs; close up, each place stands alone.
 	_update_trouble_clusters()
+	var horizon_dot := maxf(0.0, 1.0 / (1.0 + maxf(main.rig.dist, 0.0)) - 0.04)
 	for c in _cluster_badges:
 		var button: Button = c["button"]
 		if not bool(c.get("active", false)):
-			button.visible = false
+			if button.visible:
+				button.visible = false
 			continue
 		var anchor: Vector3 = c["anchor"]
-		if anchor.dot(cam_dir) <= 0.0:
-			button.visible = false
+		if anchor.dot(cam_dir) <= horizon_dot:
+			if button.visible:
+				button.visible = false
 			continue
 		var at := _screen_point(cam, anchor)
 		if at.x < -1e8:
-			button.visible = false
+			if button.visible:
+				button.visible = false
 			continue
 		var size: Vector2 = c.get("size", Vector2.ZERO)
 		if size == Vector2.ZERO:
 			size = button.get_combined_minimum_size()
 			c["size"] = size
 		var rect := Rect2(at - Vector2(size.x * 0.5, size.y + 16.0), size)
-		button.visible = screen.intersects(rect)
-		if button.visible:
+		var show_c := screen.intersects(rect)
+		if button.visible != show_c:
+			button.visible = show_c
+		if show_c:
 			for other in taken:
 				if rect.intersects(other.grow(2.0)):
 					rect.position.y = other.position.y - size.y - 3.0
@@ -2540,26 +2611,27 @@ func _place_labels() -> void:
 			if button.size != size:
 				button.size = size
 			taken.append(rect)
-	for badge in _trouble_badges.values():
+	for badge in _unclustered_troubles:
 		var button: Button = badge["button"]
-		if bool(badge.get("clustered", false)):
-			button.visible = false
-			continue
 		var anchor: Vector3 = badge["anchor"]
-		if anchor.dot(cam_dir) <= 0.0:
-			button.visible = false
+		if anchor.dot(cam_dir) <= horizon_dot:
+			if button.visible:
+				button.visible = false
 			continue
 		var at := _screen_point(cam, anchor)
 		if at.x < -1e8:
-			button.visible = false
+			if button.visible:
+				button.visible = false
 			continue
 		var size: Vector2 = badge.get("size", Vector2.ZERO)
 		if size == Vector2.ZERO:
 			size = button.get_combined_minimum_size()
 			badge["size"] = size
 		var rect := Rect2(at - Vector2(size.x * 0.5, size.y + 16.0), size)
-		button.visible = screen.intersects(rect)
-		if button.visible:
+		var show_b := screen.intersects(rect)
+		if button.visible != show_b:
+			button.visible = show_b
+		if show_b:
 			# Lift overlapping badges in screen space so each can be inspected.
 			for other in taken:
 				if rect.intersects(other.grow(2.0)):
@@ -2593,7 +2665,8 @@ func _place_labels() -> void:
 		var bs := b.get_combined_minimum_size()
 		var brect := Rect2(pp - Vector2(bs.x * 0.5, bs.y + 18.0), bs)
 		b.position = brect.position
-		b.size = bs
+		if b.size != bs:
+			b.size = bs
 		taken.append(brect)
 	# Wars, peoples drifting apart and salt laid bare, by their places.
 	for group_list in [_war_badges, _drift, _deposit_badges]:
@@ -2617,7 +2690,8 @@ func _place_labels() -> void:
 		var label: Label = n["label"]
 		var p := _screen_point(cam, n["anchor"])
 		if p.x < -1e8:
-			label.visible = false
+			if label.visible:
+				label.visible = false
 			continue
 		var size := label.get_combined_minimum_size()
 		var rect := Rect2(p - size * 0.5, size)
@@ -2663,8 +2737,8 @@ func _place_labels() -> void:
 
 
 # A point on the planet on the screen, or far off when it is behind the globe or the camera.
-# Planetwide sprint: the pointer's ray, for culling what may show near the pointer (see
-# SimCore.spheres_near_ray): [origin, direction, radians a pixel at most], or [] when no such
+# Planetwide sprint: the pointer's ray, for culling what may show near the pointer:
+# [origin, direction, radians a pixel at most], or [] when no such bound holds
 # bound holds (no camera, or not a perspective one). A pinhole camera's image of directions only
 # spreads them (at least f pixels a radian, more off the axis), so a direction more than px / f
 # from the pointer's ray never shows within px pixels of it.
@@ -2696,12 +2770,20 @@ func _sync_river_preview(state: Dictionary) -> void:
 		return
 	var rp: Dictionary = state.get("river_preview", {})
 	if not rp.get("armed", false) or not rp.get("valid", false):
-		_preview_lines.mesh = null
+		if _preview_lines != null and _preview_lines.mesh != null:
+			_preview_lines.mesh = null
 		_preview_key = ""
+		_preview_rp_ref = {}
+		_preview_fast_key = ""
 		return
+	var close: bool = main.region_view.close
+	var fkey := "%s|%.3f" % [str(close), _exaggeration()]
+	if is_same(rp, _preview_rp_ref) and fkey == _preview_fast_key:
+		return
+	_preview_rp_ref = rp
+	_preview_fast_key = fkey
 	var new_course: PackedVector3Array = rp.get("new_course", PackedVector3Array())
 	var old_course: PackedVector3Array = rp.get("old_course", PackedVector3Array())
-	var close: bool = main.region_view.close
 	var key := "%s|%s|%s|%.3f" % [str(hash(new_course)), str(hash(old_course)), str(close), _exaggeration()]
 	if key == _preview_key:
 		return
