@@ -106,12 +106,35 @@ func setup(main_node: Node) -> void:
 	_terrain.name = "KnownTerrain"
 	_terrain.hide()
 	add_child(_terrain)
+	_stand_in()
 	main.globe.add_surface_material(_material)
 	main.globe.add_surface_material(_interior_material)
 	main.globe.add_surface_material(_close_material)
 	main.globe.add_surface_material(_near_material)
 	_cover_img = Image.create_empty(COVER_W, COVER_H, false, Image.FORMAT_R8)
 	Game.settings_changed.connect(_on_settings_changed)
+
+
+# The graphics driver builds what a surface needs when a tile first wears it, and on a machine that
+# has never run the game that stopped the first way down to the land for up to three seconds at a
+# time. So one triangle, laid out as a tile is, wears each of the land's materials from the
+# start, on no layer a camera sees: the renderer builds for it on its worker threads meanwhile.
+func _stand_in() -> void:
+	var zero := PackedFloat32Array([0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0])
+	var corner := []
+	corner.resize(Mesh.ARRAY_MAX)
+	corner[Mesh.ARRAY_VERTEX] = PackedVector3Array([Vector3.ZERO, Vector3.RIGHT, Vector3.UP])
+	corner[Mesh.ARRAY_NORMAL] = PackedVector3Array([Vector3.BACK, Vector3.BACK, Vector3.BACK])
+	corner[Mesh.ARRAY_CUSTOM0] = zero
+	corner[Mesh.ARRAY_CUSTOM1] = zero
+	corner[Mesh.ARRAY_TEX_UV] = PackedVector2Array([Vector2.ZERO, Vector2.ZERO, Vector2.ZERO])
+	var mesh := _laid_out(corner, PackedInt32Array([0, 1, 2]))
+	for m in [_material, _interior_material, _close_material, _near_material]:
+		var it := MeshInstance3D.new()
+		it.mesh = mesh
+		it.material_override = m
+		it.layers = 0
+		add_child(it)
 
 
 func _terrain_shader() -> Shader:
@@ -542,7 +565,12 @@ func _tile_mesh(entry: Dictionary, stitch_mask: int) -> ArrayMesh:
 	var meshes: Dictionary = entry["meshes"]
 	if meshes.has(stitch_mask):
 		return meshes[stitch_mask]
-	var src: Array = entry["arrays"]
+	var mesh := _laid_out(entry["arrays"], _indices_for(stitch_mask))
+	meshes[stitch_mask] = mesh
+	return mesh
+
+
+static func _laid_out(src: Array, indices: PackedInt32Array) -> ArrayMesh:
 	var data := []
 	data.resize(Mesh.ARRAY_MAX)
 	data[Mesh.ARRAY_VERTEX] = src[Mesh.ARRAY_VERTEX]
@@ -551,12 +579,11 @@ func _tile_mesh(entry: Dictionary, stitch_mask: int) -> ArrayMesh:
 	data[Mesh.ARRAY_CUSTOM1] = src[Mesh.ARRAY_CUSTOM1]
 	# The ground's metres on its cube face, for the close surface detail (surface_detail.gdshaderinc).
 	data[Mesh.ARRAY_TEX_UV] = src[Mesh.ARRAY_TEX_UV]
-	data[Mesh.ARRAY_INDEX] = _indices_for(stitch_mask)
+	data[Mesh.ARRAY_INDEX] = indices
 	var flags := (Mesh.ARRAY_CUSTOM_RGBA_FLOAT << Mesh.ARRAY_FORMAT_CUSTOM0_SHIFT) | \
 		(Mesh.ARRAY_CUSTOM_RGBA_FLOAT << Mesh.ARRAY_FORMAT_CUSTOM1_SHIFT)
 	var mesh := ArrayMesh.new()
 	mesh.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, data, [], {}, flags)
-	meshes[stitch_mask] = mesh
 	return mesh
 
 

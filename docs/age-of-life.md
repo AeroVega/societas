@@ -94,6 +94,8 @@ Skipped, sped up, watched, paused, saved or loaded: a journey nobody edits ends 
 
 **The land greens in the shaders.** Each cell knows when life reached it. The globe, the terrain and every tree compare that with the age shown, so the forest that grows under the flight is the one that will stand there afterwards. While the camera comes down, the terrain and trees along the next five seconds of the flight are built ahead of it (`RegionView.ahead`).
 
+**The first time on a machine** the graphics driver has nothing ready, and the first way down to the land used to stop for up to three seconds, several times. The title compiles the shaders of the ages with the rest (`Backstage.SHADERS`: a new shader belongs in that list). The pipelines are built on worker threads for whatever stands in the scene, seen or not, so a tile of the land stands there from the start (`RegionView._stand_in`) and a close view stands a second before it is first drawn. This only works for the multisampling level in the project's settings, which `GraphicsQuality.apply` therefore sets with the viewport's. To see what a new machine sees, give every shader a no-op it has never had and play `{"backstage": true}` before the journey with `{"times": ...}` round it: the fourth number in the `pipelines` column counts those that were not ready when they were drawn, and should stand still.
+
 **The models** (`game/assets/art/life/`: mounds and cells, first plants, crawlers, grazers, the first people) are made by `game/assets/art/src/early_life.py`.
 
 ```powershell

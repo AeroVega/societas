@@ -12,6 +12,7 @@ enum { NONE, SEA, VENT, BLOOM, SHORE, HERD, CAMP }
 
 const OPEN_S := {SEA: 1.1, VENT: 1.3, BLOOM: 1.0, SHORE: 1.8, HERD: 2.2, CAMP: 2.2}
 const CLOSE_S := 0.9
+const WARM := 3                          # the frames it is drawn out of sight
 const UNDER := [SEA, VENT, BLOOM]       # these cover the whole picture
 const COSMIC := preload("res://assets/textures/cosmic_noise.png")
 const DETAIL := preload("res://assets/textures/asteroid_detail.png")
@@ -123,10 +124,10 @@ func prepare(chapter: Dictionary, passage: Dictionary) -> void:
 		SHORE: _build_shore(chapter)
 		HERD: _build_herd(chapter)
 		CAMP: _build_camp(chapter)
-	# Drawn a few times out of sight, so that nothing has to be compiled when it is wanted.
-	_warm = 3
+	# Drawn a few times out of sight, so that nothing has to be built when it is wanted; but not at
+	# once: what stands there is first built for on the renderer's worker threads.
+	_warm = WARM + 60
 	_step.call(0.0, 0.0)
-	_port.render_target_update_mode = SubViewport.UPDATE_ALWAYS
 
 
 # The scene is `s` seconds in, and closes in `left` seconds.
@@ -140,7 +141,11 @@ func show_at(s: float, left: float) -> void:
 
 
 func active() -> bool:
-	return cast != NONE and (_want or _shown > 0.0 or _warm > 0)
+	return cast != NONE and (_want or _shown > 0.0 or _warming())
+
+
+func _warming() -> bool:
+	return _warm > 0 and _warm <= WARM
 
 
 # Nothing of the planet can be seen behind it.
@@ -199,7 +204,7 @@ func advance(delta: float) -> void:
 		cue = "plunge"
 	elif was >= 1.0 and _shown < 1.0 and cast in UNDER:
 		cue = "surface"
-	if _shown > 0.0 or _warm > 0:
+	if _shown > 0.0 or _warming():
 		_match_view()
 		_step.call(_s, delta)
 	caption = ""
@@ -217,7 +222,7 @@ func _lay_over() -> void:
 		return
 	var seen := _shown > 0.0
 	_picture.visible = seen
-	_port.render_target_update_mode = SubViewport.UPDATE_ALWAYS if seen or _warm > 0 else SubViewport.UPDATE_DISABLED
+	_port.render_target_update_mode = SubViewport.UPDATE_ALWAYS if seen or _warming() else SubViewport.UPDATE_DISABLED
 	_over.set_shader_parameter("shown", _shown if cast in UNDER and not UiMotion.reduced() else smoothstep(0.0, 1.0, _shown))
 	_over.set_shader_parameter("plunge", cast in UNDER and not UiMotion.reduced())
 	_over.set_shader_parameter("clock", _s)
@@ -243,6 +248,7 @@ func _set_up() -> void:
 		_port.handle_input_locally = false
 		_port.gui_disable_input = true
 		_port.positional_shadow_atlas_size = 0
+		_port.render_target_update_mode = SubViewport.UPDATE_DISABLED   # (_lay_over)
 		main.add_child(_port)
 		_env = Environment.new()
 		_env.background_mode = Environment.BG_COLOR

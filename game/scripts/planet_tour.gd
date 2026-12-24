@@ -25,6 +25,7 @@
 #   {"note": "text", "read": [lat, lon]}     prints what the simulation says there
 #   {"map": true}                             prints the land as text (4 by 5 degrees a letter), to aim the steps by
 #   {"probe": [x, y]}                         what lies under a point of the view (0 to 1 across and down)
+#   {"backstage": true}                       what the title gets ready while it shows, before anything else
 #   {"commit": true}                          straight through the ages of life to the first people, named
 #   {"life": "begin" | "rest" | "go" | "skip" | "shape" | "restore" | "replay" | "faster" | "straight" | "seek" | "people" | "ahead" | "text"}
 #                                              the journey through the ages (_life below; "chapter", "mode", "limit"; "people" with "shots": the pages of the naming)
@@ -286,6 +287,9 @@ func _do(s: Dictionary) -> bool:
 			print("tour: ran out of time at ", main.state["time_years"])
 	if s.has("life"):
 		return await _life(s)
+	if s.has("backstage"):
+		main.add_child(Backstage.new())
+		return await _until(Backstage.done, 180.0)
 	if s.has("commit"):
 		main.begin_age_of_life()
 		if not await _until(func(): return main.in_ages() and main.journey.at >= 0, 60.0):
@@ -435,7 +439,7 @@ func _time_frames(name: String) -> void:
 		await main.get_tree().process_frame
 		var now := Time.get_ticks_usec()
 		var rv: RegionView = main.region_view
-		f.store_line("%.1f,%.2f,%.2f,%.2f,%d,%d,%.2f,%.2f,%d,%d,%.0f,%.2f,%d" % [(now - began) / 1000.0, (now - last) / 1000.0,
+		f.store_line("%.1f,%.2f,%.2f,%.2f,%d,%d,%.2f,%.2f,%d,%d,%.0f,%.2f,%s" % [(now - began) / 1000.0, (now - last) / 1000.0,
 			RenderingServer.viewport_get_measured_render_time_cpu(vp), RenderingServer.viewport_get_measured_render_time_gpu(vp),
 			main.journey.mode, main.journey.at, main.journey.t, main.rig.dist * float(main.state["params"]["radius_km"]),
 			rv._in_flight.size() + rv._completed.size(), rv.tile_builds, Performance.get_monitor(Performance.RENDER_VIDEO_MEM_USED) / 1048576.0,
@@ -444,13 +448,14 @@ func _time_frames(name: String) -> void:
 	f.close()
 
 
-# How many pipelines the renderer has built so far, of every kind (a frame that builds one can stall).
-func _pipelines() -> int:
-	var n := 0
+# How many pipelines the renderer has built so far: canvas/mesh/surface/draw/specialization. Those of
+# "draw" were not ready when they were wanted, and held up the frame.
+func _pipelines() -> String:
+	var n := PackedStringArray()
 	for kind in [Performance.PIPELINE_COMPILATIONS_CANVAS, Performance.PIPELINE_COMPILATIONS_MESH, Performance.PIPELINE_COMPILATIONS_SURFACE,
 			Performance.PIPELINE_COMPILATIONS_DRAW, Performance.PIPELINE_COMPILATIONS_SPECIALIZATION]:
-		n += int(Performance.get_monitor(kind))
-	return n
+		n.append(str(int(Performance.get_monitor(kind))))
+	return "/".join(n)
 
 
 func _probe(at: Array) -> void:
