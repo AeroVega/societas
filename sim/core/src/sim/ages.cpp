@@ -583,26 +583,40 @@ void plan_chapters(const Simulation &sim, EonPlan &plan, const std::vector<Chapt
             int hurt = -1, refuge = -1;
             double most = 0.0, held = 0.0;
             const auto alive = [&](int k) { return land.land[k] && h.arrival_myr[k] * 1e6 <= c.years; };
-            for (int k = 0; k < g.cell_count(); ++k) {
-                if (!alive(k)) continue;
-                const double lost = around(k, [&](int m) { return alive(m) ? std::max(0.0f, land.food[m] - t.land.food[m]) : 0.0; });
-                if (lost > most) {
-                    most = lost;
+            const auto lost = [&](int k) {
+                return alive(k) ? around(k, [&](int m) { return alive(m) ? std::max(0.0f, land.food[m] - t.land.food[m]) : 0.0; }) : 0.0;
+            };
+            const auto holds = [&](int k, double most_km) {
+                const double far = km_between(g.center(k), g.center(hurt), radius);
+                if (!alive(k) || t.land.food[k] < 0.05f || far < 250.0 || far > most_km) return 0.0;
+                return t.land.food[k] * std::min(1.0, t.land.food[k] / std::max(0.05, static_cast<double>(land.food[k]))) / (1.0 + far / 4000.0);
+            };
+            // Two far places can lose nearly as much: the ones foreseen stay while they are about the worst, and about the best.
+            const bool same = was && was->detail == c.detail;
+            const double least = ages::kKeepsPlace * sim.ages().drift.hardship;
+            for (int k = 0; k < g.cell_count(); ++k)
+                if (const double here = lost(k); here > most) {
+                    most = here;
                     hurt = k;
                 }
+            if (same && hurt >= 0) {
+                const int then = g.cell_at(was->from);
+                plan.kept.hardship = lost(then) / most;
+                if (plan.kept.hardship >= least) hurt = then;
             }
-            for (int pass = 0; pass < 2 && hurt >= 0 && refuge < 0; ++pass)
-                for (int k = 0; k < g.cell_count(); ++k) {
-                    if (!alive(k) || t.land.food[k] < 0.05f) continue;
-                    const double far = km_between(g.center(k), g.center(hurt), radius);
-                    if (far < 250.0 || (pass == 0 && far > 3500.0)) continue;
-                    const double kept = t.land.food[k] * std::min(1.0, t.land.food[k] / std::max(0.05, static_cast<double>(land.food[k]))) /
-                                        (1.0 + far / 4000.0);
-                    if (kept > held) {
-                        held = kept;
+            for (const double most_km : {3500.0, kPi * radius}) {
+                if (hurt < 0 || refuge >= 0) break;
+                for (int k = 0; k < g.cell_count(); ++k)
+                    if (const double here = holds(k, most_km); here > held) {
+                        held = here;
                         refuge = k;
                     }
-                }
+                if (!same || refuge < 0) continue;
+                const int then = g.cell_at(was->place);
+                const double share = holds(then, most_km) / held;
+                plan.kept.hardship = std::min(plan.kept.hardship, share);
+                if (share >= least) refuge = then;
+            }
             if (hurt < 0) hurt = g.cell_at(h.chapters.back().place);
             if (refuge < 0) refuge = g.cell_at(h.chapters.back().place);
             const auto ground = [&](int k) {
@@ -905,7 +919,7 @@ bool Simulation::close_chapter(std::string &reason) {
     replan_base();
     EonPlan plan = replan();
     const PlacesKept &kept = plan.kept;
-    if (first && plan.valid && !ages_.checkpoint.empty() && std::min({kept.landing, kept.home, kept.roots}) < ages::kKeepsPlace) {
+    if (first && plan.valid && !ages_.checkpoint.empty() && std::min({kept.landing, kept.home, kept.roots, kept.hardship}) < ages::kKeepsPlace) {
         // A world committed while its climate was still finding its balance drifts
         // on by itself. What the untouched chapter would do too is not the player's
         // doing, and does not move what was to come.
@@ -914,7 +928,7 @@ bool Simulation::close_chapter(std::string &reason) {
         if (untouched.load(ages_.checkpoint.data(), ages_.checkpoint.size(), error)) {
             untouched.replan_base();
             const PlacesKept drift = untouched.replan().kept;
-            ages_.drift = {std::min(1.0, drift.landing), std::min(1.0, drift.home), std::min(1.0, drift.roots)};
+            ages_.drift = {std::min(1.0, drift.landing), std::min(1.0, drift.home), std::min(1.0, drift.roots), std::min(1.0, drift.hardship)};
             plan = replan();
             ages_.drift = {};
         }
@@ -1040,6 +1054,8 @@ std::vector<std::string> tell_changes(const std::vector<Chapter> &was, const Age
     else if (hard_now && (!hard || hard->detail != hard_now->detail)) out.push_back("A hardship now lies ahead: \u201c" + hard_now->title + "\u201d.");
     else if (hard && std::fabs(hard->share - hard_now->share) >= 0.05)
         out.push_back("The hardship ahead will cost life " + percent(hard_now->share) + " of its growth, not " + percent(hard->share) + ".");
+    else if (moved(hard, hard_now) > kFarKm)
+        out.push_back("In the hardship ahead, life will find its refuge at " + place_text(hard_now->place) + " instead of " + place_text(hard->place) + ".");
     if (std::fabs(now.green_share - now.green_before) >= 0.004)
         out.push_back(fmt("%.1f", 100.0 * now.green_share) + "% of the land can grow green, " +
                       (now.green_share > now.green_before ? "up" : "down") + " from " + fmt("%.1f", 100.0 * now.green_before) + "%.");

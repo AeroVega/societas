@@ -264,7 +264,7 @@ struct Species {
 // How good each place foreseen is beside the best there is now, when the eons are
 // planned again on land the player has shaped (1 = none better).
 struct PlacesKept {
-    double landing = 1.0, home = 1.0, roots = 1.0;
+    double landing = 1.0, home = 1.0, roots = 1.0, hardship = 1.0;
 };
 struct EonPlan {
     bool valid = false;

@@ -331,8 +331,7 @@ TEST_CASE("ages: a touch at the pole does not move what was to come") {
             for (size_t i = 0; i < was.size(); ++i) {
                 CHECK(ahead.chapters[i].kind == was[i].kind);
                 CHECK(ahead.chapters[i].detail == was[i].detail);
-                if (was[i].kind != ChapterKind::Pressure)
-                    CHECK(angle_between(ahead.chapters[i].place, was[i].place) * s->params().radius_km < 300.0);
+                CHECK(angle_between(ahead.chapters[i].place, was[i].place) * s->params().radius_km < 300.0);
             }
         }
     }
@@ -505,4 +504,66 @@ TEST_CASE("ages: each chapter allows its own tools") {
     s->apply(on);
     s->apply(on);
     CHECK(standing(*s).kind == ChapterKind::Oxygen);
+}
+
+// The saves of versions 51 and 53 were written by the builds of their day (main at 3af730d and at cfa8242).
+World opened(const char *path) {
+    std::ifstream in(path, std::ios::binary);
+    const std::vector<uint8_t> bytes((std::istreambuf_iterator<char>(in)), std::istreambuf_iterator<char>());
+    REQUIRE_MESSAGE(!bytes.empty(), "run the tests from the repository's root");
+    World s = std::make_unique<Simulation>();
+    std::string error;
+    const bool ok = s->load(bytes.data(), bytes.size(), error);
+    INFO(error);
+    REQUIRE(ok);
+    return s;
+}
+
+TEST_CASE("ages: a world saved before them can live through them") {
+    for (const char *path : {"sim/tests/data/near_life_level4.societas", "sim/tests/data/world_v53.societas"}) {
+        CAPTURE(path);
+        const World s = opened(path);
+        REQUIRE(s->era() == Era::Worldbuilding);
+        s->apply(Command::set_paused(true));
+        const World straight = again(*s);
+        straight->apply(Command::of(CommandType::Commit));
+        REQUIRE(straight->era() == Era::Intelligence);
+        s->apply(Command::of(CommandType::BeginAges));
+        REQUIRE(s->in_ages());
+        CHECK(s->eon().chapters.size() >= 6);
+        const World halfway = again(*s);
+        CHECK(halfway->state_hash() == s->state_hash());
+        while (s->in_ages()) s->apply(advance(*s));
+        CHECK(s->era() == Era::Intelligence);
+        CHECK(s->state_hash() == straight->state_hash());
+    }
+}
+
+TEST_CASE("ages: a people saved before them plays on, with no chapters to look back on") {
+    for (const char *path : {"sim/tests/data/settled_v51.societas", "sim/tests/data/people_v53.societas"}) {
+        CAPTURE(path);
+        const World s = opened(path);
+        REQUIRE(s->era() == Era::Intelligence);
+        CHECK(s->eon().milestones.size() == 5);
+        CHECK(s->eon().chapters.empty());
+        CHECK_FALSE(s->in_ages());
+        const size_t groups = s->society().groups.size();
+        CHECK(groups > 0);
+        // The ages are behind them: nothing begins them again.
+        const uint64_t stood = s->state_hash();
+        for (const CommandType c : {CommandType::BeginAges, CommandType::AdvanceAge, CommandType::RestoreAge}) s->apply(Command::of(c));
+        CHECK(s->state_hash() == stood);
+        CHECK(s->society().groups.size() == groups);
+        const World saved = again(*s);
+        CHECK(saved->state_hash() == stood);
+        for (Simulation *w : {s.get(), saved.get()}) {
+            w->apply(Command::set_attention(static_cast<int32_t>(Attention::Never)));
+            w->apply(Command::set_speed(0));
+            w->apply(Command::set_paused(false));
+            rest(*w);
+        }
+        CHECK(s->time_years() > 0.0);
+        CHECK(saved->state_hash() == s->state_hash());
+        CHECK_FALSE(s->society().groups.empty());
+    }
 }
