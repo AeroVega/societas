@@ -298,35 +298,24 @@
   },
   {
    "name": "film_edge",
-   "lat": -35.0,
-   "lon": 41.0,
-   "km": 12,
-   "heading": 170,
-   "tilt": 14,
+   "lat": -34.6,
+   "lon": 40.4,
+   "km": 34,
+   "heading": 186,
+   "tilt": 20,
    "film": 6,
    "to": {
-    "heading": 195
-   }
-  },
-  {
-   "name": "film_region",
-   "group": 8,
-   "km": 17,
-   "heading": 20,
-   "tilt": 38,
-   "film": 6,
-   "to": {
-    "km": 26,
-    "heading": 38
+    "km": 27,
+    "heading": 174
    }
   },
   {
    "name": "film_climb",
    "group": 8,
-   "km": 1.2,
+   "km": 4,
    "heading": 0,
    "tilt": 18,
-   "film": 15,
+   "film": 30,
    "ui": true,
    "to": {
     "km": 700,

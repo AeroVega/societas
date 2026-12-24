@@ -32,7 +32,7 @@ A place is drawn from its plan (`SimCore.town_plan`, `town_plan.h`): streets, pl
 
 - **Where it is drawn:** `air_view.gd` decides what hangs over the place looked at, and `air.gdshader` draws it. A cast or a drought is an area with a middle, a radius and a ragged edge (`u_air_area`, `u_air_look`); its look comes from `AirView.LOOKS`. One area is drawn at a time. `rain_view.gd` draws the falling streaks in the scene, and `region_body.gdshaderinc` wets the ground.
 - **Height:** all of it fades out between the two heights in `AirView.WEATHER_KM`. The globe's cloud shell and texture D's cloud cover never change for a cast. `ui/weather_marks.gd` marks active casts on the map above that.
-- **Pictures:** `tools/settlement-shots.ps1 -Views tools/weather-views.json -Cast "0,-36.6,40.4" -Advance 0.12` casts rain on a year-417 save, lets it build and takes the views. The first number is the weather, 0 to 8.
+- **Pictures:** `tools/settlement-shots.ps1 -Views tools/weather-views.json -Cast "0,-36.6,40.4" -Advance 0.12` casts rain on a year-417 save, lets it build and takes the views. The first number is the weather, 0 to 8. A view with `film` seconds writes a folder of 30 fps pictures, which `tools/encode_clip.py` makes into a clip.
 
 ## Earlier passes
 

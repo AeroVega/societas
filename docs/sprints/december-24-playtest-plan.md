@@ -21,7 +21,7 @@ The loop of acting, watching and comparing works, and so do the opening, the pre
 | --- | --- | --- | --- | --- |
 | 0 | [Fix batch](#step-0-fix-batch) | The blue bars are gone; Look closer goes closer; results stop contradicting themselves | Small changes with known causes | **Done** ([#100](https://github.com/AeroVega/societas/pull/100)) |
 | 1 | [Clear Instruments](#sprint-1-clear-instruments) | Visual bugs that can be reproduced from a report | Every later visual sprint uses it | **Done** ([#102](https://github.com/AeroVega/societas/pull/102)) |
-| 2 | [Weather Worth Watching](#sprint-2-weather-worth-watching) | One convincing rain, with the land still visible | The strongest criticism in the report | **Built** ([#105](https://github.com/AeroVega/societas/pull/105)); Connie to approve the look and choose the rain sound |
+| 2 | [Weather Worth Watching](#sprint-2-weather-worth-watching) | One convincing rain, with the land still visible | The strongest criticism in the report | **Built** ([#105](https://github.com/AeroVega/societas/pull/105)); Connie to approve the look and the rain mix |
 | 3 | [Take Me There](#sprint-3-take-me-there) | Reliable travel to any place, and a journey worth following | The camera affects every other activity | Not started |
 | 4 | [Let Time Run](#sprint-4-let-time-run) | Fewer, explained stops, and a 30-year skip worth earning | Changes pacing, so it needs its own playtest | Not started |
 | 5 | [Acts That Count](#sprint-5-acts-that-count) | Honest results, passes that reshape the land, places with their own names | Builds on settled pacing | Not started |
@@ -138,7 +138,7 @@ About ten minutes, in your year-417 world.
 
 **Goal:** the player can see weather arrive, see whom it reaches, and still read the land.
 
-**Built** in one pull request, [#105](https://github.com/AeroVega/societas/pull/105), except the rain audio (2.7), which waits for Connie to choose a sample. The look also waits for Connie's approval.
+**Built** in one pull request, [#105](https://github.com/AeroVega/societas/pull/105), except the rain audio (2.7), which waits for Connie to approve a mix. The look also waits for Connie's approval.
 
 **What caused it,** reproduced with a rain cast over a copy of the year-417 save:
 
@@ -154,7 +154,7 @@ About ten minutes, in your year-417 world.
 | 2.4 | **Distinct looks** | **Done** | Each of the nine weather powers, the drier or wetter air downwind, and drought has its own cloud, rain, dust, mist and light (`AirView.LOOKS`). | R22 |
 | 2.5 | **A forecast that keeps its context** | **Done** | The clouds thin while a forecast is held, so both ends show their land. Opened for a community, the forecast lists that community first, or says "The rain will not reach Didain." | R21, R72 |
 | 2.6 | **An honest result timeline** | **Done** | "Food production: not counted yet. The first effect can show when the harvest season ends, in 2 months (year 417)." The simulation works out the date: food is counted as a season ends, and farmers' food not in the lean season. | R21 |
-| 2.7 | **New rain audio** | **Waiting for Connie** | Three characters to choose from, each heard by strength (light, steady, heavy, far) and by surface (leaves, fields, water, roofs). `py -3.12 tools/rain_samples.py` writes them to `build/rain-samples`. The game still plays the old loop. | R87 |
+| 2.7 | **New rain audio** | **Waiting for Connie** | Connie heard three characters and liked the rain itself in **a**, the deep power of **b** and the way **c** meets surfaces, and asked for low wind whistling in heavy rain. Mix **d** combines them and waits for approval. Each is heard by strength (light, steady, heavy, far) and by surface (leaves, fields, water, roofs). `py -3.12 tools/rain_samples.py` writes them to `build/rain-samples`. The game still plays the old loop. | R87 |
 
 **Rendering cost:** no clear change, so no optimisation round was used. Milliseconds of GPU time a frame, before and after, from the same storm save (Radeon RX 9070 XT, High, 1920 x 1080):
 
@@ -173,7 +173,8 @@ Other work was running on the computer, and runs of one view differ by up to 12 
 **Done when:** in the saved close and regional views, the target settlement, its river and its warnings stay readable through the whole storm; a slow climb to orbit shows the weather fade without a pop or a line, and none of it from high altitude; and Connie approves the look and the sound.
 
 - **Readable storm:** met in the [saved views](../../tools/weather-views.json). The view from 20 km was also checked at three times in one storm.
-- **The climb:** met in still pictures at nine distances from 20 to 82 km, against the same views with no cast. The storm's difference falls steadily to under 0.1% of full white by 68 km. A moving climb was not recorded.
+- **The climb:** met in still pictures at nine distances from 20 to 82 km, against the same views with no cast. The storm's difference falls steadily to under 0.1% of full white by 68 km. A moving climb from 4 to 700 km was then filmed; the sampled frames show no jump or line.
+- **Found while filming, not fixed:** a fast climb flickers between about 60 and 150 km as bright broken cloud sweeps past. Climbing from 1.2 to 700 km in 15 seconds reaches 4 to 4.5 flashes a second by the flash check, whose limit is 3. It does so with no weather cast too (4.5, against 4.0 in the storm), so it comes from the ordinary cloud. Over 30 seconds from 4 km it passes.
 - **Connie approves:** open, for both look and sound.
 
 **Known limits**
@@ -192,7 +193,7 @@ About ten minutes, in your year-417 world.
 4. **Open a place in a drought,** choose **Send rain**, and aim near it and then far away. The first line should always be about that place.
 5. **Read the result** straight after casting. It should say when to look, not "+0 / -0".
 6. **Try Clear skies, Sea mist and a monsoon.** Say whether you could tell them apart without the label.
-7. **Listen to the six rain samples** and choose **a** (close drops), **b** (soft wash) or **c** (open weather), or a mix, such as a's surfaces with c's strength.
+7. **Listen to mix d**: `d_blend_strength`, `d_blend_surfaces` and `d_blend_heavy_wind`. Approve it, or say what to raise or lower: drops, deep wash, surfaces or whistle.
 
 **Worth telling us:** whether the weather fades out too low or too high, and whether the marker is enough from far away.
 
