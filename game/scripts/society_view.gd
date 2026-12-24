@@ -61,6 +61,8 @@ var _river_gpu_box := [{}]
 var _river_gpu_serial := 0
 var _river_colour_key := ""
 var _courses: Array = []
+var _courses_task := -1          # the same worked out on a worker, while a flight goes on
+var _courses_box: Array = []
 var _river_state_texture: ImageTexture
 var _river_clock := 0.0
 var _river_base_sphere_key := ""
@@ -377,6 +379,7 @@ func clear() -> void:
 	_finish_territory(true)
 	_finish_river_build(true)
 	_finish_river_gpu(true)
+	_finish_courses(true)
 	_settlements.multimesh.instance_count = 0
 	main.region_view.set_river_mask(RiverMask.new())
 	_courses.clear()
@@ -614,6 +617,7 @@ func sync_farms() -> void:
 
 
 func _process(delta: float) -> void:
+	_finish_courses(false)
 	if not visible:
 		if not main.state.get("locked", false) and main.state.get("has_planet", false):
 			_frame_planet_rivers(delta)
@@ -1049,10 +1053,10 @@ func _sync_rivers() -> void:
 		_finish_river_gpu(false)
 		return
 	if place_key != _river_place_key and sphere_key == _river_geometry_key:
-		_river_place_key = place_key
-		var lift := RIVER_LIFT_M * exag / (_planet_km() * 1000.0)
-		_courses = main.sim.project_river_courses(
-			river_geometry_serial, river_passage_key, known[0], known[1], exag, lift)
+		_finish_courses(not main.journey.playing)
+		if place_key != _river_place_key:
+			_ask_courses(place_key, known, exag)
+			_finish_courses(not main.journey.playing)
 	_update_river_window()
 	_river_reaches["populated"] = so.river_populated
 	var colour_key := str(so.river_colour_key)
@@ -1061,6 +1065,35 @@ func _sync_rivers() -> void:
 	_river_colour_key = colour_key
 	_river_state_texture = main.sim.sync_river_state_texture(_river_state_texture)
 	main.region_view.set_river_state(_river_state_texture)
+
+
+# Every river's course laid on the land as it is drawn now, about a third of a second of work. The view
+# waits for it, but a flight does not: nothing sails before the people are there.
+func _ask_courses(place_key: String, known: Array, exag: float) -> void:
+	if _courses_task >= 0:
+		return
+	var sim: SimCore = main.sim
+	var geometry := river_geometry_serial
+	var passage := river_passage_key
+	var lift := RIVER_LIFT_M * exag / (_planet_km() * 1000.0)
+	var box := [{}]
+	_courses_box = box
+	_courses_task = WorkerThreadPool.add_task(func():
+		box[0] = {"place_key": place_key, "geometry": geometry,
+			"courses": sim.project_river_courses(geometry, passage, known[0], known[1], exag, lift)}
+	, true, "river courses")
+
+
+func _finish_courses(wait: bool) -> void:
+	if _courses_task < 0 or (not wait and not WorkerThreadPool.is_task_completed(_courses_task)):
+		return
+	WorkerThreadPool.wait_for_task_completion(_courses_task)
+	_courses_task = -1
+	var done: Dictionary = _courses_box[0]
+	_courses_box = []
+	if int(done["geometry"]) == river_geometry_serial:
+		_river_place_key = done["place_key"]
+		_courses = done["courses"]
 
 
 # The channel's width in km for a normal year's flow in km3: hydraulic geometry, about 4.6 times
@@ -1832,6 +1865,7 @@ func _placement_key(state: Dictionary) -> String:
 func _exit_tree() -> void:
 	_finish_territory(true)
 	_finish_river_build(true)
+	_finish_courses(true)
 	_finish_river_gpu(true)
 
 

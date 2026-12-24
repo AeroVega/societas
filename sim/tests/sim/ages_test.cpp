@@ -3,6 +3,7 @@
 // what the player shapes on the way persists and changes only what is still to
 // come; and a land no people could begin on is refused, never a dead end.
 #include <algorithm>
+#include <chrono>
 #include <cmath>
 #include <cstdlib>
 #include <fstream>
@@ -540,6 +541,38 @@ TEST_CASE("ages: each chapter allows its own tools") {
     s->apply(on);
     s->apply(on);
     CHECK(standing(*s).kind == ChapterKind::Oxygen);
+}
+
+// What each step costs on the game's own grid:
+//   build/sim_tests -tc="ages: what each step costs" -ns
+TEST_CASE("ages: what each step costs" * doctest::skip(true)) {
+    const auto timed = [](const char *what, auto &&run) {
+        const auto began = std::chrono::steady_clock::now();
+        run();
+        std::cout << what << ": " << std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - began).count() << " ms\n";
+    };
+    WorldConfig cfg;
+    cfg.use_presets = true;
+    const World s = made(cfg);
+    rest(*s);
+    const World straight = again(*s);
+    timed("straight commit", [&] { straight->apply(Command::of(CommandType::Commit)); });
+    std::cout << "save after it: " << straight->save().size() << " bytes\n";
+    timed("begin the ages", [&] { s->apply(Command::of(CommandType::BeginAges)); });
+    std::cout << "save in the ages: " << s->save().size() << " bytes\n";
+    while (s->in_ages()) {
+        const World edited = again(*s), rained = again(*s);
+        std::cout << "at " << chapter_id(standing(*s).kind) << "\n";
+        timed("  on", [&] { s->apply(advance(*s)); });
+        if (edited->ages().stage == 0) continue;
+        edited->apply(raise(Vec3{0.0, 1.0, 0.0}, 600.0, 800.0));
+        std::cout << "  save with an edit: " << edited->save().size() << " bytes\n";
+        const std::vector<uint8_t> bytes = edited->save();
+        timed("  look ahead", [&] { look_ahead(bytes); });
+        timed("  on after an edit", [&] { edited->apply(advance(*edited)); });
+        rained->apply(Command::shaping(CommandType::Influence, 2, Vec3{0.0, 1.0, 0.0}, 3000.0, 1.0, 1e6));
+        timed("  on after an influence", [&] { rained->apply(advance(*rained)); });
+    }
 }
 
 // The saves of versions 51 and 53 were written by the builds of their day (main at 3af730d and at cfa8242).

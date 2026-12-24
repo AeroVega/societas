@@ -426,7 +426,7 @@ func _clip(name: String, seconds: float, fps: float) -> void:
 
 func _time_frames(name: String) -> void:
 	var f := FileAccess.open("%s/%s.csv" % [out, name], FileAccess.WRITE)
-	f.store_line("ms,frame_ms,cpu_ms,gpu_ms,mode,chapter,t,dist_km,tiles_waiting,tile_builds,video_mb")
+	f.store_line("ms,frame_ms,cpu_ms,gpu_ms,mode,chapter,t,dist_km,tiles_waiting,tile_builds,video_mb,process_ms,pipelines")
 	var vp: RID = main.get_viewport().get_viewport_rid()
 	RenderingServer.viewport_set_measure_render_time(vp, true)
 	var last := Time.get_ticks_usec()
@@ -435,12 +435,22 @@ func _time_frames(name: String) -> void:
 		await main.get_tree().process_frame
 		var now := Time.get_ticks_usec()
 		var rv: RegionView = main.region_view
-		f.store_line("%.1f,%.2f,%.2f,%.2f,%d,%d,%.2f,%.2f,%d,%d,%.0f" % [(now - began) / 1000.0, (now - last) / 1000.0,
+		f.store_line("%.1f,%.2f,%.2f,%.2f,%d,%d,%.2f,%.2f,%d,%d,%.0f,%.2f,%d" % [(now - began) / 1000.0, (now - last) / 1000.0,
 			RenderingServer.viewport_get_measured_render_time_cpu(vp), RenderingServer.viewport_get_measured_render_time_gpu(vp),
 			main.journey.mode, main.journey.at, main.journey.t, main.rig.dist * float(main.state["params"]["radius_km"]),
-			rv._in_flight.size() + rv._completed.size(), rv.tile_builds, Performance.get_monitor(Performance.RENDER_VIDEO_MEM_USED) / 1048576.0])
+			rv._in_flight.size() + rv._completed.size(), rv.tile_builds, Performance.get_monitor(Performance.RENDER_VIDEO_MEM_USED) / 1048576.0,
+			Performance.get_monitor(Performance.TIME_PROCESS) * 1000.0, _pipelines()])
 		last = now
 	f.close()
+
+
+# How many pipelines the renderer has built so far, of every kind (a frame that builds one can stall).
+func _pipelines() -> int:
+	var n := 0
+	for kind in [Performance.PIPELINE_COMPILATIONS_CANVAS, Performance.PIPELINE_COMPILATIONS_MESH, Performance.PIPELINE_COMPILATIONS_SURFACE,
+			Performance.PIPELINE_COMPILATIONS_DRAW, Performance.PIPELINE_COMPILATIONS_SPECIALIZATION]:
+		n += int(Performance.get_monitor(kind))
+	return n
 
 
 func _probe(at: Array) -> void:
