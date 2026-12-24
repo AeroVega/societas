@@ -10,7 +10,8 @@ uniform vec3 film_other : source_color = vec3(0.24, 0.20, 0.07);
 uniform float film = 0.0;
 uniform float wet = 0.0;
 uniform float snow = 0.0;
-uniform float heat = 0.0;            // the vents: what glows in their throats
+uniform float heat = 0.0;            // the vents: what glows in the cracks under their mouths
+instance uniform float mouth = 2.4;  // how high a vent's mouth is, metres
 uniform vec3 tint : source_color = vec3(1.0);
 
 varying vec3 v_at;
@@ -50,6 +51,11 @@ void fragment() {
 	ALBEDO = under_sea(col, v_at, n);
 	ROUGHNESS = rough;
 	SPECULAR = 0.4;
-	EMISSION = vec3(1.0, 0.22, 0.03) * heat * smoothstep(0.65, 0.2, high) * smoothstep(0.8, 1.6, v_own.y) * 0.5;
+	if (heat > 0.0) {
+		float hot = smoothstep(mouth - 0.75, mouth, v_own.y);
+		float crack = smoothstep(0.20 + 0.16 * hot, 0.05, abs(grain.g - 0.5) * 2.0 + 0.5 * high) * hot;
+		float breath = 0.8 + 0.2 * sin(u_planet_time * 1.7 + v_at.x * 3.0);
+		EMISSION = vec3(1.0, 0.24, 0.035) * heat * (3.0 * crack + 0.55 * pow(hot, 7.0) + 0.05 * hot) * breath;
+	}
 	FOG = sea_fog(length(VERTEX), v_at.y);
 }

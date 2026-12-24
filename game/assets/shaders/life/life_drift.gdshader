@@ -14,12 +14,14 @@ uniform vec3 colour : source_color = vec3(0.8, 0.95, 1.0);
 varying vec4 v_own;
 varying float v_life;
 varying float v_away;
+varying float v_heat;
 
 void vertex() {
 	vec4 own = INSTANCE_CUSTOM;
 	v_own = own;
 	float t = u_planet_time;
 	vec3 at;
+	v_heat = 0.0;
 	float s = large * (0.35 + 1.3 * own.a * own.a);
 	if (kind == 0) {
 		// Out of the living mats in strings: many share a root.
@@ -38,6 +40,7 @@ void vertex() {
 		at.xz += vec2(cos(turn), sin(turn)) * (0.05 + 0.65 * up) * room.x * 0.30 + vec2(0.55, 0.12) * up * up * room.x * 0.5;
 		s = large * (0.22 + 2.5 * up) * (0.7 + 0.6 * own.a);
 		v_life = smoothstep(0.0, 0.05, life) * pow(1.0 - life, 1.4);
+		v_heat = exp(-life * 9.0);
 	} else {
 		float fall = kind == 2 ? -0.10 : (kind == 4 ? 0.0 : -0.012);
 		vec3 q = own.rgb + vec3(0.006, fall / room.y, 0.004) * t;
@@ -68,7 +71,8 @@ void fragment() {
 	} else if (kind == 3) {
 		vec3 n = texture(cosmic, UV * 0.33 + v_own.rg + vec2(0.0, -u_planet_time * 0.02)).rgb;
 		a = smoothstep(1.0, 0.15, r + (n.r - 0.5) * 0.9) * 0.62;
-		col = colour * mix(0.35, 1.6, smoothstep(0.3, 0.8, n.g + q.y * 0.18));
+		col = colour * mix(0.30, 1.9, smoothstep(0.3, 0.8, n.g + q.y * 0.25 - q.x * 0.15));   // lit from above and the left, where the eye's lamp is
+		col += vec3(1.0, 0.28, 0.05) * v_heat * mix(0.2, 0.8, n.g);
 	} else if (kind == 2) {
 		a = smoothstep(1.0, 0.35, r + 0.16 * sin(atan(q.y, q.x) * 3.0 + v_own.a * 20.0)) * (0.30 + 0.70 * abs(sin(u_planet_time * (0.8 + v_own.r) + v_own.g * 30.0)));
 	} else {

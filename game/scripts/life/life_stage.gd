@@ -576,18 +576,25 @@ func _build_vent(_chapter: Dictionary) -> void:
 		return 0.55 * _noise.get_noise_2d(x * 0.22, z * 0.22) + 0.16 * _noise.get_noise_2d(x * 1.1, z * 1.1) - 0.05
 	_land(bed, _ground_mat([4, Color(0.12, 0.105, 0.10)], [5, Color(0.17, 0.10, 0.065)], {"mixed": 0.5, "film": 0.30, "film_colour": Color(0.50, 0.44, 0.34), "tile_m": 1.7}), 40.0, 120)
 	var rock := _mat("life_rock", {"film": 0.62, "film_colour": Color(0.72, 0.66, 0.52), "film_other": Color(0.62, 0.30, 0.10), "heat": 1.0, "detail_m": 0.32})
+	var threads := _mat("life_plant", {"size": 0.34, "wind": 2.2})
+	var tuft := _tuft(22, 0.15)
 	var spires := [[Vector3(0.35, 0, -2.4), "Vent_A", 1.0], [Vector3(-2.3, 0, -4.4), "Vent_B", 1.15], [Vector3(2.9, 0, -5.4), "Vent_B", 1.0], [Vector3(-0.6, 0, -8.0), "Vent_A", 1.35], [Vector3(-4.8, 0, -7.6), "Vent_A", 1.0], [Vector3(1.7, 0, -0.4), "Vent_B", 0.42]]
 	for i in spires.size():
 		var v: Array = spires[i]
 		var p: Vector3 = v[0]
 		p.y = bed.call(p.x, p.z)
-		_stand(model("microbes", v[1]), rock, Transform3D(Basis(Vector3.UP, i * 1.9).scaled(Vector3.ONE * float(v[2])), p))
-		var top := p + Vector3.UP * (2.45 if v[1] == "Vent_A" else 1.6) * float(v[2])
-		_drift(3, 90 if i < 4 else 40, {"room": Vector3(1.0, 3.4, 1.0) * float(v[2]), "middle": top, "large": 0.20 * float(v[2]), "colour": Color(0.10, 0.10, 0.115)})
+		var stood := Transform3D(Basis(Vector3.UP, i * 1.9).scaled(Vector3.ONE * float(v[2])), p)
+		var spire := _stand(model("microbes", v[1]), rock, stood)
+		var tall: float = (2.45 if v[1] == "Vent_A" else 1.6) * float(v[2])
+		spire.set_instance_shader_parameter("mouth", tall)
+		var top := p + Vector3.UP * tall
+		_drift(3, 150 if i < 4 else 60, {"room": Vector3(1.0, 3.8, 1.0) * float(v[2]), "middle": top, "large": 0.19 * float(v[2]), "colour": Color(0.235, 0.25, 0.27)})
+		if i < 3 or i == 5:
+			_strew(tuft, threads, _on_the_warm_side(spire.mesh, stood, tall, 700 if i == 0 else 320), false)
 		if i < 3:
 			var glow := OmniLight3D.new()
 			glow.light_color = Color(1.0, 0.42, 0.14)
-			glow.light_energy = 0.9
+			glow.light_energy = 0.6
 			glow.omni_range = 1.7
 			glow.position = top + Vector3(0, 0.12, 0.16)
 			_root.add_child(glow)
@@ -604,8 +611,8 @@ func _build_vent(_chapter: Dictionary) -> void:
 	_drift(1, 520, {"room": Vector3(12, 6, 12), "large": 0.010, "colour": Color(0.62, 0.78, 0.85)})
 	_set_all("sea", 3.4)
 	_set_all("beams", 0.0)
-	_set_all("water", Color(0.010, 0.030, 0.046))
-	_set_all("murk", 0.15)
+	_set_all("water", Color(0.062, 0.185, 0.250))
+	_set_all("murk", 0.13)
 	_sun.visible = false
 	_env.ambient_light_color = Color(0.10, 0.22, 0.34)
 	_env.ambient_light_energy = 0.55
@@ -619,6 +626,61 @@ func _build_vent(_chapter: Dictionary) -> void:
 		_cam.look_at_from_position(eye, _seen_from(look, when, 12.0))
 		lamp.position = eye + Vector3(-0.9, 0.9, -0.6)
 		sky.position = eye
+
+
+# A tuft of pale threads, `long` metres: what lives on the vents grows like this. Alpha says how far along.
+func _tuft(count: int, long: float) -> ArrayMesh:
+	var pts := PackedVector3Array()
+	var nrm := PackedVector3Array()
+	var col := PackedColorArray()
+	var idx := PackedInt32Array()
+	for k in count:
+		var a := TAU * (k + 0.6 * _rng.randf()) / count
+		var out := Vector3(cos(a), 0, sin(a))
+		var side := Vector3(-out.z, 0, out.x) * 0.0021
+		var far := long * _rng.randf_range(0.45, 1.0)
+		var lean := _rng.randf_range(0.15, 0.95)
+		var curl := _rng.randf_range(-0.35, 0.35)
+		for s in 8:
+			var u := s / 7.0
+			var at := out * (0.02 * _rng.randf() if s == 0 else 0.012 + far * lean * u) + Vector3.UP * far * (u - 0.62 * lean * u * u)
+			at += side.normalized() * far * (curl * u * u + 0.05 * sin(u * 9.0 + k))
+			var first := pts.size()
+			for e in [-1.0, 1.0]:
+				pts.append(at + side * e * (1.0 - 0.75 * u))
+				nrm.append((out * 0.4 + Vector3.UP).normalized())
+				col.append(Color(0.86, 0.84, 0.76, u).lerp(Color(0.97, 0.93, 0.88, u), u))
+			if s > 0:
+				idx.append_array([first - 2, first - 1, first, first - 1, first + 1, first])
+	var arrays := []
+	arrays.resize(Mesh.ARRAY_MAX)
+	arrays[Mesh.ARRAY_VERTEX] = pts
+	arrays[Mesh.ARRAY_NORMAL] = nrm
+	arrays[Mesh.ARRAY_COLOR] = col
+	arrays[Mesh.ARRAY_INDEX] = idx
+	var mesh := ArrayMesh.new()
+	mesh.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, arrays)
+	return mesh
+
+
+# Spots on a vent where the water is warm and not too hot: in patches, under its mouth and above its foot.
+func _on_the_warm_side(mesh: Mesh, stood: Transform3D, tall: float, count: int) -> Array:
+	var arrays := mesh.surface_get_arrays(0)
+	var pts: PackedVector3Array = arrays[Mesh.ARRAY_VERTEX]
+	var nrm: PackedVector3Array = arrays[Mesh.ARRAY_NORMAL]
+	var out := []
+	for tries in count * 12:
+		if out.size() >= count:
+			break
+		var i := _rng.randi() % pts.size()
+		var p := stood * pts[i]
+		var high := (p.y - stood.origin.y) / tall
+		if high < 0.16 or high > 0.80 or _noise.get_noise_3d(p.x * 2.3, p.y * 2.3, p.z * 2.3) < 0.04 + 0.35 * absf(high - 0.48):
+			continue
+		var up := ((stood.basis * nrm[i]).normalized() + Vector3.UP * 0.35).normalized()
+		var side := up.cross(Vector3(0.31, 0.2, 0.93)).normalized().rotated(up, _rng.randf() * TAU)
+		out.append([Transform3D(Basis(side, up, side.cross(up)).scaled(Vector3.ONE * _rng.randf_range(0.55, 1.25)), p), _rng.randf()])
+	return out
 
 
 # --- The first of the land: ribbons, cushions and forking stalks at the water's edge ---------------------------
