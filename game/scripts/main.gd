@@ -170,6 +170,7 @@ var shape_raise := true
 var shape_step := 100.0
 var weather_tool := -1
 var _frame_weather := false
+var weather_for := -1   # the community the armed weather is meant for, whose forecast always shows (-1 none)
 var weather_target := Vector3.ZERO  # a pinned forecast keeps its aim as the camera moves
 var wind_turn := 0  # -1 left, 0 prevailing wind, 1 right
 var chronicles_panel: ChroniclesPanel
@@ -1126,9 +1127,17 @@ func frame_family(mid: Vector3, radius: float) -> void:
 	ui.shell.fly_clear(mid, clampf(maxf(radius * 3.65, 0.009), CameraRig.MIN_DIST, 0.14))
 
 
+# Arms weather to answer one community's trouble: the forecast says what it does for them wherever it is aimed.
+func choose_weather(tool: int, for_group: int) -> void:
+	set_tool(tool)
+	if weather_tool == tool:
+		weather_for = for_group
+		ui.on_rain_changed()
+
+
 # A pinned forecast pauses time so the player can inspect both ends of the
 # transfer and change the wind before deciding whether to pay.
-func aim_weather(tool: int, direction: Vector3) -> void:
+func aim_weather(tool: int, direction: Vector3, for_group := -1) -> void:
 	if not locked() or not is_weather(tool) or direction == Vector3.ZERO:
 		return
 	if weather_tool != tool:
@@ -1136,6 +1145,8 @@ func aim_weather(tool: int, direction: Vector3) -> void:
 	if weather_tool != tool:
 		return
 	set_paused(true)
+	if for_group >= 0:
+		weather_for = for_group
 	weather_target = direction.normalized()
 	_frame_weather = true
 	_preview_tool_sent = -2
@@ -1172,6 +1183,7 @@ func set_tool(tool: int) -> void:
 	if tool >= 0 and not locked():
 		return
 	weather_target = Vector3.ZERO
+	weather_for = -1
 	_frame_weather = false
 	wind_turn = 0
 	if tool >= 0 and float(state.get("society", {}).get("mana", 0.0)) < tool_cost(tool):
@@ -1902,6 +1914,7 @@ func _process(_delta: float) -> void:
 	t2 = _prof("ledger", t2)
 	journey.direct(_delta)
 	t2 = _prof("journey", t2)
+	globe.set_comparing(move_toward(globe._comparing, 1.0 if weather_target != Vector3.ZERO else 0.0, _delta * 1.5))
 	_poll_camera(_delta)
 	_update_sun()
 	_update_cursor()
@@ -2142,7 +2155,8 @@ func _sync_lighting_and_globals(sun: Vector3, day_night: float) -> void:
 				# A low sun shines gold through the air (air_sun in air.gdshaderinc), and its shadows are deep.
 				var low := (1.0 - smoothstep(0.08, 0.62, rig.target.dot(sun))) * air.mix_on
 				sun_light.light_color *= Color(1.0, 1.0, 1.0).lerp(Color(1.03, 0.87, 0.66), low)
-				sun_light.light_energy *= lerpf(1.0, 2.0, low) * lerpf(1.0, 0.30, air.mood.y)   # under a storm the light comes from all round
+				sun_light.light_energy *= lerpf(1.0, 2.0, low) * lerpf(1.0, 0.30, air.gloom()) * (1.0 + 0.10 * air.clear)   # under a storm the light comes from all round
+				sun_light.light_color *= Color.WHITE.lerp(Color(1.10, 1.0, 0.82) if air.warm > 0.0 else Color(0.90, 0.98, 1.10), absf(air.warm) * air.mix_on)
 				sun_light.shadow_opacity = lerpf(sun_light.shadow_opacity, 0.90, air.mix_on)
 	if world_env and world_env.environment:
 		var env := world_env.environment
@@ -2165,7 +2179,7 @@ func _sync_lighting_and_globals(sun: Vector3, day_night: float) -> void:
 		if air and air.visible:
 			# The whole sky lights the shade, not only the blue of it: greens stay green out of the sun.
 			env.ambient_light_color = env.ambient_light_color.lerp(AMBIENT_AIR, air.mix_on)
-			env.ambient_light_energy = lerpf(env.ambient_light_energy, 0.62 * lerpf(0.90, 1.0, smoothstep(0.05, 0.40, rig.target.dot(sun))) + 0.85 * air.mood.y, air.mix_on)
+			env.ambient_light_energy = lerpf(env.ambient_light_energy, 0.62 * lerpf(0.90, 1.0, smoothstep(0.05, 0.40, rig.target.dot(sun))) + 0.85 * air.gloom(), air.mix_on)
 			# Where a pixel is part land, part sky, the space behind the sky would show as a black speck.
 			env.background_color = SPACE.lerp(Color(0.20, 0.27, 0.37), air.mix_on * smoothstep(-0.1, 0.12, rig.target.dot(sun)))
 			env.adjustment_saturation = lerpf(env.adjustment_saturation, 0.88, air.mix_on)

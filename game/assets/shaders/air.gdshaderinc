@@ -6,6 +6,9 @@ global uniform vec3 u_air_e;
 global uniform vec3 u_air_n;
 global uniform vec3 u_air_at;    // x, z: the camera's place over the cloud map (wind included); y: its height over the ground looked at
 global uniform vec4 u_air_mood;  // cloud cover, storm, dust, mist: each 0..1
+// The weather the player sent, or a drought: it has a place and an edge (air_view.gd).
+global uniform vec4 u_air_area;  // its middle from the camera (km along u_air_e and u_air_n), its radius (km), how far it has come, 0..1
+global uniform vec4 u_air_look;  // the cloud within it, the rain within it, rain of no cast's own, and nothing
 global uniform float u_air_on;   // 0 from orbit and in the data overlays
 global uniform sampler2D u_air_map : repeat_enable, filter_linear_mipmap;
 
@@ -28,6 +31,18 @@ float air_cloud_show() {
 }
 float air_cloud_depth() { return mix(1.55, 3.6, u_air_mood.y); }
 
+// How far a place of the cloud map lies within the weather area, 0..1. Its rim is ragged.
+float air_area(vec2 km) {
+	if (u_air_area.w <= 0.0) return 0.0;
+	vec2 off = km - u_air_at.xz - u_air_area.xy;
+	float rag = sin(km.x * 0.085 + 1.7 * sin(km.y * 0.052)) + 0.6 * sin(km.y * 0.143 + 2.1 * sin(km.x * 0.071));
+	return u_air_area.w * (1.0 - smoothstep(0.66, 0.98, length(off) / u_air_area.z + 0.045 * rag));
+}
+
+// The cloud a place has to stand under, and the rain that falls there: showers with gaps between them.
+float air_amount(vec2 km) { return mix(u_air_mood.x, u_air_look.x, air_area(km)); }
+float air_raining(vec2 km) { return max(u_air_look.z, u_air_look.y * air_area(km)); }
+
 // How much cloud stands over a place, 0..1, before the billows cut its edges.
 float air_cover(vec2 km, float lod) {
 	// From high up many repeats of the map are in view at once. Two readings of the banks at angles and
@@ -43,10 +58,30 @@ float air_cover(vec2 km, float lod) {
 // The share of the sun the clouds let through to a point of the air frame.
 float air_sunlit(vec3 p, vec3 sun) {
 	float base = air_shadow_base();
-	if (p.y > base + 0.5 || u_air_mood.x <= 0.01) return 1.0;
+	if (p.y > base + 0.5 || (u_air_mood.x <= 0.01 && u_air_area.w <= 0.0)) return 1.0;
 	vec2 q = p.xz + sun.xz * ((base + 0.3 - p.y) / max(sun.y, 0.12));
 	float c = air_cover(q, 0.0);
-	return 1.0 - smoothstep(0.95 - u_air_mood.x * 0.78, 1.10 - u_air_mood.x * 0.78, c);
+	float amount = air_amount(q) * 0.78;
+	return 1.0 - smoothstep(0.95 - amount, 1.10 - amount, c);
+}
+
+// Rings where drops strike standing water: xy bends its normal, z is how bright a ring's crest is.
+// `m` is metres on the ground.
+vec3 air_rings(vec2 m, float t) {
+	vec3 sum = vec3(0.0);
+	for (int k = 0; k < 2; k++) {
+		vec2 q = m * (k == 0 ? 0.9 : 1.7) + float(k) * 17.3;
+		vec2 id = floor(q);
+		float h = fract(sin(dot(id, vec2(12.9898, 78.233)) + float(k) * 3.1) * 43758.5453);
+		float beat = t * (0.9 + 0.5 * h) + h * 37.0;
+		float h2 = fract(sin(dot(id, vec2(39.346, 11.135)) + floor(beat) * 1.37) * 24634.6345);
+		float age = fract(beat);
+		vec2 off = fract(q) - 0.5 - 0.22 * vec2(h2 - 0.5, fract(h2 * 7.31) - 0.5);
+		float d = length(off);
+		float crest = exp(-pow((d - age * 0.34) / 0.045, 2.0)) * (1.0 - age) * smoothstep(0.0, 0.08, age);
+		sum += vec3(off / max(d, 1e-3) * crest, crest);
+	}
+	return sum;
 }
 
 // The sun's colour through the air at a height (the sine of its elevation).

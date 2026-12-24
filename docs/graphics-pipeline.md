@@ -28,6 +28,12 @@ A place is drawn from its plan (`SimCore.town_plan`, `town_plan.h`): streets, pl
 - **Rebuilding it:** `blender --background --factory-startup --python game/assets/art/src/build.py -- homestead farmyard closes waterfront stalls`, then import the project once (`godot --headless --path game --import`). Fences and walls are kind 1 (built) in `scenery.gdshader`: their stone goes in the stone slot, since the rock slot is drawn as slate roofing there and as weathered rock in kind 3.
 - **Pictures and surveys:** `tools/settlement-shots.ps1` takes the views in `tools/settlement-views.json` of a save, surveys every site, or flies a fixed route and records frame times; `tools/settlement-spread.py` measures the spacing of a survey.
 
+## Weather
+
+- **Where it is drawn:** `air_view.gd` decides what hangs over the place looked at, and `air.gdshader` draws it. A cast or a drought is an area with a middle, a radius and a ragged edge (`u_air_area`, `u_air_look`); its look comes from `AirView.LOOKS`. One area is drawn at a time. `rain_view.gd` draws the falling streaks in the scene, and `region_body.gdshaderinc` wets the ground.
+- **Height:** all of it fades out between the two heights in `AirView.WEATHER_KM`. The globe's cloud shell and texture D's cloud cover never change for a cast. `ui/weather_marks.gd` marks active casts on the map above that.
+- **Pictures:** `tools/settlement-shots.ps1 -Views tools/weather-views.json -Cast "0,-36.6,40.4" -Advance 0.12` casts rain on a year-417 save, lets it build and takes the views. The first number is the weather, 0 to 8.
+
 ## Earlier passes
 
 This document summarizes the four-pass graphics upgrade implemented across the Godot 4.7 Forward+ renderer and C++ GDExtension (`SimCore`).

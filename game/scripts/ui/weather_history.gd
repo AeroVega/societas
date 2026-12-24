@@ -21,6 +21,8 @@ var _trace := {}
 var _has_rows := false
 var _traces: Array = []
 var _group := -1
+var _gain := 0.0
+var _loss := 0.0
 var _latest := -1
 var _season := -1
 var _current := {}
@@ -58,7 +60,7 @@ func setup(game: Node) -> void:
 	_sites.add_child(UiTheme.button("First site", func(): main.show_problem(_then.direction)))
 	_find = UiTheme.button("Find now", func(): main.show_problem(_current.direction))
 	_sites.add_child(_find)
-	_aim = UiTheme.button("Aim rain", func(): main.aim_weather(0, _current.direction))
+	_aim = UiTheme.button("Aim rain", func(): main.aim_weather(0, _current.direction, _group))
 	_sites.add_child(_aim)
 	_aim.tooltip_text = "Preview rain where this group lives today. No mana is spent until you cast."
 	_follow_button = UiTheme.button("Carry the flame here", func(): main.ui.part2.toggle_flame(_group))
@@ -79,6 +81,7 @@ func reset() -> void:
 func refresh(so: Dictionary, force := false) -> void:
 	if not force and _latest == so.last_weather:
 		if _season == so.season:
+			_say_balance()
 			return
 		if not _trace.is_empty() and not _trace.open:
 			_season = so.season
@@ -101,6 +104,30 @@ func refresh(so: Dictionary, force := false) -> void:
 			index = i
 	_picker.select(index)
 	_select(_traces[index], _group if _traces[index].record == _trace.get("record", -1) else -1)
+
+
+# Food is counted as a season ends, and the fields only in the growing seasons: until the first count a cast
+# can change, there is no result to show, only when to look for one.
+func _say_balance() -> void:
+	if _trace.is_empty():
+		return
+	if _has_rows or not _trace.open:
+		_balance.text = "%s   ·   Food production in person-months\n+%.1f gained   /   −%.1f lost" % [
+			"So far" if _trace.open else "Final", _gain, _loss]
+		return
+	var so: Dictionary = main.state.society
+	var first: float = _trace.first_count_years
+	var wait := first - float(main.state.get("era_years", 0.0))
+	if first < 0.0:
+		_balance.text = "Food production\nNo one lives under it or downwind, so there is nothing to count."
+	elif wait <= 0.0:
+		_balance.text = "So far   ·   Food production\nNo measurable change at the first count."
+	else:
+		# The season that ends at the first count, counted from the one in progress.
+		var ahead := roundi((first - float(so.season_start_years)) / maxf(float(so.season_years), 1e-6)) - 1
+		var season: String = Part2Hud.SEASON_NAMES[posmod(int(so.season_of_year) + ahead, 4)]
+		_balance.text = "Food production: not counted yet\nThe first effect can show when the %s ends, in %s (year %d)." % [
+			season if season.ends_with("season") else season + " season", Part2Hud.span(wait), Game.part2_year(first - 1e-6)]
 
 
 static func _net(c: Dictionary) -> float:
@@ -145,15 +172,18 @@ func _select(t: Dictionary, keep: int) -> void:
 		number.add_theme_color_override("font_color", GAIN if net > 0 else LOSS)
 		line.add_child(number)
 		_rows.add_child(b)
-	_balance.text = "%s   ·   Food production in person-months\n+%.1f gained   /   −%.1f lost" % [
-		"So far" if t.open else "Final", gain, loss]
+	_gain = gain
+	_loss = loss
 	_has_rows = not changes.is_empty()
+	_say_balance()
 	_list.visible = _has_rows
 	_sites.visible = _list.visible
 	_follow_button.visible = _has_rows and not main.state.society.flame.active
 	if selected.is_empty():
-		_now.text = "Advance a season to see who felt the change." if t.open else "No measurable change in food production."
+		_now.text = "" if t.open else "No measurable change in food production."
+		_now.visible = _now.text != ""
 		return
+	_now.visible = true
 	if keep == -1:
 		_list.scroll_vertical = 0
 	_follow(selected, false)

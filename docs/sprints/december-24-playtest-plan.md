@@ -21,7 +21,7 @@ The loop of acting, watching and comparing works, and so do the opening, the pre
 | --- | --- | --- | --- | --- |
 | 0 | [Fix batch](#step-0-fix-batch) | The blue bars are gone; Look closer goes closer; results stop contradicting themselves | Small changes with known causes | **Done** ([#100](https://github.com/AeroVega/societas/pull/100)) |
 | 1 | [Clear Instruments](#sprint-1-clear-instruments) | Visual bugs that can be reproduced from a report | Every later visual sprint uses it | **Done** ([#102](https://github.com/AeroVega/societas/pull/102)) |
-| 2 | [Weather Worth Watching](#sprint-2-weather-worth-watching) | One convincing rain, with the land still visible | The strongest criticism in the report | Not started |
+| 2 | [Weather Worth Watching](#sprint-2-weather-worth-watching) | One convincing rain, with the land still visible | The strongest criticism in the report | **Built** ([#PRNUM](https://github.com/AeroVega/societas/pull/PRNUM)); Connie to approve the look and choose the rain sound |
 | 3 | [Take Me There](#sprint-3-take-me-there) | Reliable travel to any place, and a journey worth following | The camera affects every other activity | Not started |
 | 4 | [Let Time Run](#sprint-4-let-time-run) | Fewer, explained stops, and a 30-year skip worth earning | Changes pacing, so it needs its own playtest | Not started |
 | 5 | [Acts That Count](#sprint-5-acts-that-count) | Honest results, passes that reshape the land, places with their own names | Builds on settled pacing | Not started |
@@ -138,24 +138,63 @@ About ten minutes, in your year-417 world.
 
 **Goal:** the player can see weather arrive, see whom it reaches, and still read the land.
 
-**What we know**
+**Built** in one pull request, [#PRNUM](https://github.com/AeroVega/societas/pull/PRNUM), except the rain audio (2.7), which waits for Connie to choose a sample. The look also waits for Connie's approval.
 
-- **The whiteout is likely by design.** Ordinary clouds are thinned near the ground, but [clouds.gdshader](../../game/assets/shaders/clouds.gdshader) returns them to full opacity under a rain the player paid for. The air pass also raises cloud cover to 100% in a storm. From above, both hide the destination.
-- **The rain sound is one loop,** `rain.wav`, whose volume follows distance and cloud.
+**What caused it,** reproduced with a rain cast over a copy of the year-417 save:
 
-| # | Item | Findings |
+- **The whiteout from 180 to 600 km** had two parts. The simulation raised its cloud map to full cover under a cast, and [clouds.gdshader](../../game/assets/shaders/clouds.gdshader) then drew that cloud at full strength near the ground.
+- **The grey wall from 20 to 100 km** came from the air pass. It treated a storm as a mood of the whole view, with haze and rain painted on the screen, so a storm had no edge and no place.
+- **The rain sound is one 9-second loop,** `rain.wav`.
+
+| # | Item | Status | What it does now | Findings |
+| --- | --- | --- | --- | --- |
+| 2.1 | **A clear view of the target** | **Done** | Cloud and shafts open round the middle of the view (where Find now lands), the pointer, and a place whose page is open. Rain clouds have gaps between them, and only the monsoon covers the whole sky. | R21, R85, R90 |
+| 2.2 | **One weather system** | **Done** | A cast has a place and a ragged edge. Close up, streaks fall through the scene ([rain_view.gd](../../game/scripts/rain_view.gd)), ground darkens and shines, pools form, and drops leave bright rings in water and pools. There are no separate splash sprites. From regional height: shafts, broken slate cloud and darker ground. | R1, R22, R86, R88 |
+| 2.3 | **No weather from high altitude** | **Done** | Everything a cast draws fades between 26 and 60 km up (`AirView.WEATHER_KM`), its sound too. The planet's own clouds no longer thicken for a cast. A map marker fades in instead, with the weather's name and the time left. | Decision 4 |
+| 2.4 | **Distinct looks** | **Done** | Each of the nine weather powers, the drier or wetter air downwind, and drought has its own cloud, rain, dust, mist and light (`AirView.LOOKS`). | R22 |
+| 2.5 | **A forecast that keeps its context** | **Done** | The clouds thin while a forecast is held, so both ends show their land. Opened for a community, the forecast lists that community first, or says "The rain will not reach Didain." | R21, R72 |
+| 2.6 | **An honest result timeline** | **Done** | "Food production: not counted yet. The first effect can show when the harvest season ends, in 2 months (year 417)." The simulation works out the date: food is counted as a season ends, and farmers' food not in the lean season. | R21 |
+| 2.7 | **New rain audio** | **Waiting for Connie** | Three characters to choose from, each heard by strength (light, steady, heavy, far) and by surface (leaves, fields, water, roofs). `py -3.12 tools/rain_samples.py` writes them to `build/rain-samples`. The game still plays the old loop. | R87 |
+
+**Rendering cost:** no clear change, so no optimisation round was used. Milliseconds of GPU time a frame, before and after, from the same storm save (Radeon RX 9070 XT, High, 1920 x 1080):
+
+| View | Before | After |
 | --- | --- | --- |
-| 2.1 | **A clear view of the target.** Clouds open around the pointer, a selected place and anything reached by Find now. Set the maximum cover by whether settlements and rivers can still be read. | R21, R85, R90 |
-| 2.2 | **One weather system** that suits each height. Close up: fine streaks tied to the scene rather than the screen, splashes, ripples and wet surfaces. From regional height: slanting shafts at the storm's edge, broken cloud and darker, wetter ground. | R1, R22, R86, R88 |
-| 2.3 | **No weather from high altitude.** Rain, storm cloud and wet ground fade out smoothly as the camera climbs, and are gone from high altitude up to orbit. Set the fade heights from saved views. The planet's ordinary clouds stay, without thickening for a storm. A small map marker can show where a cast is active. | Decision 4 |
-| 2.4 | **Distinct looks** for rain, clear skies, drought and the longer climate powers. | R22 |
-| 2.5 | **A forecast that keeps its context.** The comparison camera shows both ends of the wind transfer with the land visible. When Send rain is opened from a trouble card, always show that community's projected effect, or say that rain will not reach it. | R21, R72 |
-| 2.6 | **An honest result timeline.** After casting, say when the first food effect can appear. "+0 / -0" before then reads "not counted yet". | R21 |
-| 2.7 | **New rain audio,** layered by intensity and distance, varied by surface, without an audible loop. Connie chooses from samples before it is wired in. | R87 |
+| Town from 200 m (two runs each) | 31.9, 29.1 | 21.9, 30.3 |
+| Town from 1 km (four runs each) | 26.8, 21.5, 26.7, 33.1 | 27.1, 31.7, 31.4, 25.3 |
+| Town from 6 km (two runs each) | 14.2, 14.0 | 14.3, 11.6 |
+| Region from 20 km | 14.7 | 10.5 |
+| Region from 45 km | 12.5 | 12.5 |
+| Region from 100 to 600 km | 8.4 to 5.7 | 8.1 to 5.7 |
+| Storm's edge from 30 and 12 km | 11.3, 10.0 | 9.0, 10.2 |
+
+Other work was running on the computer, and runs of one view differ by up to 12 ms, so a small cost close to the ground could be hidden.
 
 **Done when:** in the saved close and regional views, the target settlement, its river and its warnings stay readable through the whole storm; a slow climb to orbit shows the weather fade without a pop or a line, and none of it from high altitude; and Connie approves the look and the sound.
 
-**Risk:** rendering cost. Time the storm views before and after, within the [three-round limit](README.md#shared-direction-for-future-sprints).
+- **Readable storm:** met in the [saved views](../../tools/weather-views.json). The view from 20 km was also checked at three times in one storm.
+- **The climb:** met in still pictures at nine distances from 20 to 82 km, against the same views with no cast. The storm's difference falls steadily to under 0.1% of full white by 68 km. A moving climb was not recorded.
+- **Connie approves:** open, for both look and sound.
+
+**Known limits**
+
+- Only one cast or drought is drawn with an edge at a time: the nearest, with the player's own first.
+- The drought look was checked only through the dry decade, which is nearly the same. The one drought found had rain over it.
+- The opening round the pointer uses the same code as the one round a selected place, but has no saved picture.
+
+### Playtest guide for Connie
+
+About ten minutes, in your year-417 world.
+
+1. **Cast rain** near Taidadin and stay close. Say whether it looks like rain, and whether the ground looks wet.
+2. **Climb slowly** to orbit. The storm should thin and go, and a small marker should take its place.
+3. **Move the pointer** over the storm from about 20 km up, then open a town's page. The cloud should clear round each.
+4. **Open a place in a drought,** choose **Send rain**, and aim near it and then far away. The first line should always be about that place.
+5. **Read the result** straight after casting. It should say when to look, not "+0 / -0".
+6. **Try Clear skies, Sea mist and a monsoon.** Say whether you could tell them apart without the label.
+7. **Listen to the six rain samples** and choose **a** (close drops), **b** (soft wash) or **c** (open weather), or a mix, such as a's surfaces with c's strength.
+
+**Worth telling us:** whether the weather fades out too low or too high, and whether the marker is enough from far away.
 
 ## Sprint 3: Take Me There
 

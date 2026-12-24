@@ -74,7 +74,7 @@ societas/
   docs/                 design notes, architecture, decisions
   tools/                common.ps1 (Godot and SCons lookup), ci.ps1 (standardized CI suite), build, run-demo,
                         smoke-test, benchmark, screenshots, review-kit, export-playtest, check-doc-links (the Markdown link check),
-                        first_rains.gd (the Aru playtest saves), compose.py (the score's instruments), make_templates.py,
+                        first_rains.gd (the Aru playtest saves), compose.py (the score's instruments), rain_samples.py (rain to choose from), make_templates.py,
                         build-launcher and package-release (the launcher and release zip; `launcher/` is the Go program behind `Societas.exe`),
                         encode_clip.py (PNG sequence to MP4), brand_assets.py and set-exe-icon.ps1 (the title's mark and the icon)
   build/                native test output (ignored by git)

@@ -13,6 +13,12 @@
 #
 # The views file is {"shots": [{"name": n, "group": id or "dir": [x, y, z], "km": camera distance,
 # "heading": deg, "tilt": deg above the horizon, "sun": [bearing deg, height deg], "map": true}]}.
+# "lat" and "lon" (deg) name a place too. "ui": true keeps the interface, and "panel" opens one of its readings,
+# "page" the page of the settlement of that name;
+# "clock" holds the drift of the weather at that many seconds. "forecast": tool holds weather over the place (or
+# over the community "for": id, or the first with "trouble": kind) and pictures the comparison as the game frames it.
+# A "trouble" without a forecast is a place like any other.
+# --cast=<weather tool, 0 to 8>,<lat>,<lon> casts weather over a place before the world runs on.
 # "at": "landing" looks at where the first street meets the water; "at": "port" at its harbour, with the heading
 # counted from the way its pier runs. "at": "fall" looks at the foot of the nearest waterfall, or with "sea": true
 # of the nearest stream that leaps into the sea, with the heading counted from facing it. "map" keeps the settlement symbols and the
@@ -47,6 +53,8 @@ func run(main_node: Node, opts: Dictionary) -> int:
 		Game.settings_changed.emit()
 	var save := String(opts.get("save", ""))
 	if not await _load_save(save):
+		return 1
+	if opts.has("cast") and not await _cast(String(opts["cast"])):
 		return 1
 	if opts.has("advance") and not await _advance(float(opts["advance"]), String(opts.get("keep", ""))):
 		return 1
@@ -99,6 +107,29 @@ func _load_save(save: String) -> bool:
 	return true
 
 
+# Casts weather as a player does, "tool,lat,lon": tool as in the core's weather list (0 rain, 1 clear skies ...).
+func _cast(what: String) -> bool:
+	var p := what.split_floats(",")
+	var before := int(main.state.get("society", {}).get("last_weather", -1))
+	var at := _lat_lon(p[1], p[2])
+	match int(p[0]):
+		0: main.sim.rain(at, 0)
+		1: main.sim.clear_skies(at, 0)
+		_: main.sim.climate(int(p[0]), at, 0)
+	for _i in 600:
+		await tree.process_frame
+		if int(main.state.get("society", {}).get("last_weather", -1)) > before:
+			return true
+	printerr("settlement shots: the weather was not cast (mana %.0f)" % float(main.state.society.mana))
+	return false
+
+
+static func _lat_lon(lat: float, lon: float) -> Vector3:
+	var a := deg_to_rad(lat)
+	var o := deg_to_rad(lon)
+	return Vector3(cos(a) * cos(o), sin(a), -cos(a) * sin(o))
+
+
 # Runs the world on, for another season or a later age of the same places.
 func _advance(years: float, keep: String) -> bool:
 	var until := float(main.state.get("era_years", 0.0)) + years
@@ -133,6 +164,9 @@ func _shots(views_path: String, save_name: String, only: String) -> int:
 			if not await _line_shot(v):
 				return 1
 			continue
+		if v.has("forecast"):
+			await _forecast_shot(v)
+			continue
 		var at := _place_of(v)
 		if at == Vector3.ZERO:
 			printerr("settlement shots: no place for ", v["name"])
@@ -161,9 +195,59 @@ func _shots(views_path: String, save_name: String, only: String) -> int:
 			main.sun_hold = _sun_of(at, v.get("sun", SUN))
 		main.rig.frame(at, float(v["km"]) / _planet_km(), heading, deg_to_rad(float(v["tilt"])))
 		await _settle(at)
-		_hide_marks(bool(v.get("map", false)))
+		if v.get("ui", false):
+			main.ui.show()
+			if v.has("panel") and not main.ui.shell.panel_open(v["panel"]):
+				main.ui.part2.toggle_panel(v["panel"])
+			if v.has("page"):
+				for g in main.groups():
+					if String(g.get("name", "")) == v["page"]:
+						main.ui.shell.open_place(int(g["id"]), false)
+				await tree.create_timer(2.5).timeout   # the cloud opens round it
+		else:
+			_hide_marks(bool(v.get("map", false)))
+		main.flow_time = float(v.get("clock", 30.0))
+		main.air.settle()
+		await _settle(at)
 		await _picture(String(v["name"]))
 	return 0
+
+
+# The first community with a trouble of this kind, or -1.
+func _troubled(kind: String) -> int:
+	for p in main.state.society.problems:
+		if String(p["kind_name"]) == kind and int(p["stage"]) in [1, 2]:
+			for g in main.groups():
+				if int(g.get("problem", -1)) == int(p["id"]):
+					return int(g["id"])
+	return -1
+
+
+# Weather opened for a community and held over a place, seen as the game itself frames the comparison.
+func _forecast_shot(v: Dictionary) -> void:
+	var tool := int(v["forecast"])
+	var id := int(v.get("for", -1))
+	if v.has("trouble"):
+		id = _troubled(v["trouble"])
+	if id < 0:
+		printerr("settlement shots: no community for ", v["name"])
+		return
+	var at := _place_of(v)
+	if at == Vector3.ZERO:
+		at = main.sim.get_group(id).get("direction", Vector3.ZERO)
+	main.sun_hold = _sun_of(at, SUN)
+	main.ui.show()
+	main.rig.frame(at, 0.02, 0.0, deg_to_rad(60.0))
+	await _settle(at)
+	main.choose_weather(tool, id)
+	main.aim_weather(tool, at)
+	var until := Time.get_ticks_msec() + 8000
+	while (main._frame_weather or main.rig.flying()) and Time.get_ticks_msec() < until:
+		await tree.process_frame
+	await _settle(main.rig.target)
+	print("SETTLEMENTS forecast for %s, ready=%s" % [str(main.sim.get_group(id).get("name", id)), str(main.forecast_ready(main.state.get("preview", {})))])
+	await _picture(String(v["name"]))
+	main.set_tool(-1)
 
 
 func _picture(name: String) -> void:
@@ -212,11 +296,13 @@ func _planet_km() -> float:
 
 
 func _place_of(v: Dictionary) -> Vector3:
+	if v.has("lat"):
+		return _lat_lon(v["lat"], v["lon"])
 	if v.has("dir"):
 		var d: Array = v["dir"]
 		return Vector3(d[0], d[1], d[2]).normalized()
 	for g in main.groups():
-		if int(g["id"]) == int(v.get("group", -1)):
+		if int(g["id"]) == (_troubled(v["trouble"]) if v.has("trouble") else int(v.get("group", -1))):
 			var site: Vector3 = main.society_view.village_site(g)
 			if v.get("at", "") == "landing" and main.sim.has_method("town_plan"):
 				var plan: Dictionary = main.sim.town_plan(int(g["id"]), -1)

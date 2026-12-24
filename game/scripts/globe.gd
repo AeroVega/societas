@@ -1188,11 +1188,27 @@ func set_exaggeration(x: float) -> void:
 	_update_tile_aabbs()
 
 
+var _near := 0.0
+var _comparing := 0.0
+
+
 # Close to the ground (0 to 1): the clouds thin and gain fine detail.
 func set_near(amount: float) -> void:
-	_cloud_material.set_shader_parameter("near_thin", lerpf(0.82, 0.15, amount))  # sprint 10: thinner, so the land reads
+	_near = amount
+	_thin_clouds()
 	# Sprint 12: the close-up detail noise is the clouds' costliest; the graphics preset scales it.
 	_cloud_material.set_shader_parameter("near_detail", amount * float(GraphicsQuality.value("cloud_detail")))
+
+
+# While a forecast is held (0 to 1) the clouds give way, so both ends of the transfer show their land.
+func set_comparing(amount: float) -> void:
+	if _comparing != amount:
+		_comparing = amount
+		_thin_clouds()
+
+
+func _thin_clouds() -> void:
+	_cloud_material.set_shader_parameter("near_thin", lerpf(0.82, 0.15, _near) * lerpf(1.0, 0.2, _comparing))  # sprint 10: thinner, so the land reads
 
 
 # A small ring at the place the pointer is over on a mini map; ZERO hides it.

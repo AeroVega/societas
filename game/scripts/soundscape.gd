@@ -549,7 +549,7 @@ func _listen() -> void:
 	for e in so.events:
 		if e.rain_mm > 0:
 			var fraction := focus.angle_to(e.direction) * radius / maxf(e.radius_km, 1.0)
-			_target[1] = maxf(_target[1], close * e.clouds * 0.66 * clampf(1.2 - fraction, 0, 1))
+			_target[1] = maxf(_target[1], close * _world.air.weather_on() * e.clouds * 0.66 * clampf(1.2 - fraction, 0, 1))   # heard only from where it is seen
 	var now := {"acumen": so.acumen, "third": fire.get("outcome", -1), "gift": so.bowl.get("record", -1), "bearer": fire.bearer, "origin": fire.origin,
 		"homes": fire.branches, "verdict": fire.verdict, "rain": so.last_weather,
 		"promise": so.promises.current, "finished": so.promises.elapsed == so.promises.duration}

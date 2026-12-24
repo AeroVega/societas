@@ -673,6 +673,10 @@ struct WeatherTrace {
     void credit(const Group &g, bool echo, double months);
 };
 
+// When the food a cast changes is first counted, in era years: food is counted as a season ends, and a
+// farmer's only in the growing seasons. -1 when no one lives under it or downwind, or its events are over.
+double first_food_count(const Society &s, const HexGrid &grid, double planet_radius_km, int32_t record);
+
 // One flame, one generation. A branch keeps its founding site, even
 // when it leaves or vanishes. Group IDs increase in order of founding.
 struct Flame {

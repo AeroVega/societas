@@ -517,9 +517,20 @@ func _age_of_life() -> void:
 	await _wait_for(func(): return main.forecast_ready(main.state.get("preview", {})), 5.0)
 	_check(main.state.preview.turn == 0 and main.state.preview.downwind.angle_to(bent) > 0.01 and
 		main.state.society.mana == mana_before_rain, "resetting the wind moves the far end without spending mana")
+	# Opened for a community, the forecast always says what it does for them.
+	var who: Dictionary = main.groups().front()
+	main.choose_weather(0, int(who.id))
+	main.aim_weather(0, who.direction)
+	await _wait_for(func(): return main.forecast_ready(main.state.get("preview", {})), 5.0)
+	hud.update(main.state, true)
+	_check(hud._forecast_sites.size() > 0 and hud._forecast_sites[0].direction == main.sim.get_group(int(who.id)).direction and main.weather_for == int(who.id),
+		"a forecast opened for a community shows that community first")
 	main.cast_pinned_weather()
 	await _wait_for(func(): return main.state["society"]["events"].size() == 2, 5.0)
 	hud.update(main.state, true)
+	var first_count: float = main.sim.get_weather_traces()[0].first_count_years
+	_check(first_count > float(main.state.era_years) and "not counted yet" in hud._weather._balance.text and not "+0.0" in hud._weather._balance.text,
+		"until the first count, the result says when food can change instead of a zero")
 	_check(hud._weather.is_visible_in_tree() and main.sim.get_weather_traces().size() == 1 and
 		main.weather_target == Vector3.ZERO, "casting opens this weather's history and releases the pin")
 	hud.close_readings()

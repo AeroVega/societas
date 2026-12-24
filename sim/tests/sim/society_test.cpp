@@ -712,6 +712,36 @@ TEST_CASE("Steered weather: one price and one destination from preview through s
     CHECK(other.state_hash() == sim.state_hash());
 }
 
+TEST_CASE("A cast says when its food is first counted, and nothing is counted before") {
+    // In each season in turn: a farmer cast on in the lean season waits for the next growing one.
+    int gathered = 0;
+    for (int wait = 0; wait < 4; ++wait) {
+        Simulation sim;
+        committed(sim);
+        sim.apply(Command::of(CommandType::Promise));   // mana enough for a rain
+        for (int i = 0; i < wait; ++i) sim.apply(Command::of(CommandType::NextSeason));
+        const auto at = sim.grid().center(sim.society().groups.front().cell);
+        sim.apply(Command::rain(at));
+        const auto &s = sim.society();
+        REQUIRE(s.weather_traces.size() == 1);
+        const int32_t record = s.weather_traces.front().record;
+        const double first = first_food_count(s, sim.grid(), sim.params().radius_km, record);
+        const double cast = sim.era_years();
+        REQUIRE(first > cast);
+        CHECK(first <= cast + 2.0 * s.season_years + 1e-9);
+        CHECK(s.weather_traces.front().changes.empty());
+        while (sim.era_years() < first - 1e-6) {
+            CHECK(s.weather_traces.front().changes.empty());
+            sim.apply(Command::of(CommandType::NextSeason));
+            // The promise holds as time passes.
+            CHECK(first_food_count(s, sim.grid(), sim.params().radius_km, record) == doctest::Approx(first));
+        }
+        gathered += s.weather_traces.front().changes.empty() ? 0 : 1;
+    }
+    CHECK(gathered > 0);
+    CHECK(first_food_count(Society{}, HexGrid(2), 6371.0, 1) == -1.0);
+}
+
 TEST_CASE("Weather trace follows a group and remembers its first site") {
     WeatherTrace trace;
     Group g;

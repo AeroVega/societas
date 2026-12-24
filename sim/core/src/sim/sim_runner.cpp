@@ -514,8 +514,8 @@ std::shared_ptr<Snapshot> build_snapshot(const Simulation &sim, uint64_t version
         s->deposits_key = depkey | 1u;
         s->society_derived_key = derived_key;
     }
-    // The player's weather: rain's clouds and its rain on the view's fields
-    // while it falls, clear skies' open sky. The climate's own fields are
+    // The player's weather: its rain on the view's fields while it falls, and
+    // the rain clear skies hold back. The climate's own fields are
     // untouched (the society's weather works on its own copy; decision log).
     struct RainShape {
         WeatherEvent e;
@@ -918,13 +918,12 @@ std::shared_ptr<Snapshot> build_snapshot(const Simulation &sim, uint64_t version
     auto pack = [&](int begin, int end) {
     for (int c = begin; c < end; ++c) {
         // Paid rain over this cell: its share of the peak, and how it shows.
-        double rain_clouds = 0.0, rain_wet = 0.0, rain_mm_yr = 0.0, clear = 0.0;
+        double rain_wet = 0.0, rain_mm_yr = 0.0, clear = 0.0;
         for (const RainShape &r : rain_shapes) {
             const Vec3 &at = s->grid->center(c);
             if (dot(at, normalize(r.e.center)) < r.cos_reach) continue;
             const double fall = event_falloff(r.e, at, s->params.radius_km);
             if (r.e.rain_mm > 0.0) {
-                rain_clouds = std::max(rain_clouds, r.shown * std::min(1.0, 1.6 * fall));
                 rain_wet = std::max(rain_wet, r.ground * fall);
                 rain_mm_yr += r.shown * r.e.rain_mm * fall / std::max(1e-6, r.e.end_years - r.e.start_years);
             } else {
@@ -932,11 +931,8 @@ std::shared_ptr<Snapshot> build_snapshot(const Simulation &sim, uint64_t version
             }
         }
         if (fresh_ad) {
-            if (rain_clouds > 0.0) s->climate.cloud[c] = static_cast<float>(std::max<double>(f.cloud[c], rain_clouds));
-            if (clear > 0.0) {
-                s->climate.cloud[c] = static_cast<float>(f.cloud[c] * (1.0 - clear));
-                rain_mm_yr -= f.precipitation_mm_yr[c] * clear;
-            }
+            // The clouds (texture D) stay the climate's own: a cast's sky is drawn close to the land (air_view.gd).
+            if (clear > 0.0) rain_mm_yr -= f.precipitation_mm_yr[c] * clear;
             uint16_t *a = &s->texture_a[4 * static_cast<size_t>(c)];
             a[0] = float_to_half(s->elevation[c]);
             a[1] = float_to_half(f.temperature_c[c]);
