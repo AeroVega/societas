@@ -1,0 +1,17 @@
+# The native tests that take much longer than the rest, longest first (8 s or more on the
+# reference PC: sim_tests.exe --duration=true). native-tests.ps1 starts each in a part of its
+# own, spread over the shards. One name per line, as in the test; a name that matches no test
+# fails the run.
+every preset combination starts and stays a living planet (corners, axis sweeps)
+the default world spreads the same way from its seed and a save continues exactly
+the land brush stays local: a height bound, the shore, and a cap on the districts changed
+1,000 and 1 million years per second end close to the same state
+piling up volcanic ages boils the oceans away; fewer warn and recover
+the opening remembers a moved river's flood, villages rise above the flood line, and the next floods find them ready
+town flow tracks sea arrivals, imported stocks, storm reserve drawdown, local shift, recovery, and save reload
+no speed produces NaN or negative pressures
+native areas are decided from the planet's climate and its seed
+shaping: an impact leaves a crater, a dark sky that clears, and a story
+modes: both branches from the same emergence save keep their own rules, through a save
+the first warning sign is saved at the tick that shows it, however fast time runs
+the chemistry builds at the odds' pace and first life appears at the best cradle

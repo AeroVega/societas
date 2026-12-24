@@ -1,0 +1,12 @@
+name: Set up SCons
+description: Python 3.12 and SCons, for the jobs that compile.
+runs:
+  using: composite
+  steps:
+    - uses: actions/setup-python@v5
+      with:
+        python-version: "3.12"
+
+    - name: Install SCons
+      shell: pwsh
+      run: python -m pip install --upgrade pip scons

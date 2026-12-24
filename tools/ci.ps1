@@ -7,11 +7,10 @@
 #
 # Usage:
 #   powershell -NoProfile -ExecutionPolicy Bypass -File tools/ci.ps1
-#   tools/ci.ps1 [-NoBuild] [-SkipGodot] [-SkipLauncher] [-SkipChecked] [-OnlyChecked]
-# Sprint 14: GitHub runs the suite as two jobs side by side (-SkipChecked, and
-# -OnlyChecked: the bounds-checked native tests alone), so the slow checked
-# build and run no longer follow the rest. Neither flag: everything, as before.
-param([switch]$NoBuild, [switch]$SkipGodot, [switch]$SkipLauncher, [switch]$SkipChecked, [switch]$OnlyChecked)
+#   tools/ci.ps1 [-NoBuild] [-SkipNative] [-SkipGodot] [-SkipLauncher] [-SkipChecked] [-OnlyChecked]
+# GitHub runs these stages as separate jobs side by side (.github/workflows/ci.yml),
+# calling this script, native-tests.ps1 and smoke-test.ps1. No flags: everything.
+param([switch]$NoBuild, [switch]$SkipNative, [switch]$SkipGodot, [switch]$SkipLauncher, [switch]$SkipChecked, [switch]$OnlyChecked)
 $ErrorActionPreference = "Stop"
 . "$PSScriptRoot\common.ps1"
 
@@ -93,14 +92,14 @@ Invoke-Stage "2. C++ build and native simulation tests" {
         # One SCons run for all the targets wanted: it reads the build files and checks the
         # dependency tree once, and builds the independent targets side by side.
         $targets = @()
-        if (-not $OnlyChecked) { $targets += @("extension", "tests") }
+        if (-not $OnlyChecked -and -not $SkipNative) { $targets += @("extension", "tests") }
         if (-not $SkipChecked) { $targets += "tests_checked" }
         Invoke-SCons -Arguments $targets
     }
 
     Push-Location $root
     try {
-        if (-not $OnlyChecked) {
+        if (-not $OnlyChecked -and -not $SkipNative) {
             Write-Host "Running build/sim_tests.exe in parallel parts..."
             & "$PSScriptRoot\native-tests.ps1"
             if ($LASTEXITCODE -ne 0) { throw "native-tests.ps1 failed with exit code $LASTEXITCODE" }
@@ -110,8 +109,10 @@ Invoke-Stage "2. C++ build and native simulation tests" {
             # Sprint 12 (review section 4): Part 2's society, peoples, motion, land tools, chronicles, trade and saves too.
             # Not the preset sweep, which "*planet*" would take in: it runs in full above, and here
             # it was over half of this run.
-            & (Join-Path $root "build\sim_tests_checked.exe") "-tc=*grid*,*planet*,*orbit*,*atmosphere*,*aerosol*,*terrain*,*drainage*,*hardship*,*memory*,*undo*,*society*,*peoples*,*motion*,*land*,*chronicles*,*war*,*trade*,*save*" "-tce=every preset combination*"
-            if ($LASTEXITCODE -ne 0) { throw "build/sim_tests_checked.exe failed with exit code $LASTEXITCODE" }
+            & "$PSScriptRoot\native-tests.ps1" -Exe "build\sim_tests_checked.exe" `
+                -Include "*grid*,*planet*,*orbit*,*atmosphere*,*aerosol*,*terrain*,*drainage*,*hardship*,*memory*,*undo*,*society*,*peoples*,*motion*,*land*,*chronicles*,*war*,*trade*,*save*" `
+                -Exclude "every preset combination*"
+            if ($LASTEXITCODE -ne 0) { throw "the checked native tests failed with exit code $LASTEXITCODE" }
         }
     } finally {
         Pop-Location
