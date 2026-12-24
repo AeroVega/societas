@@ -22,7 +22,7 @@ The loop of acting, watching and comparing works, and so do the opening, the pre
 | 0 | [Fix batch](#step-0-fix-batch) | The blue bars are gone; Look closer goes closer; results stop contradicting themselves | Small changes with known causes | **Done** ([#100](https://github.com/AeroVega/societas/pull/100)) |
 | 1 | [Clear Instruments](#sprint-1-clear-instruments) | Visual bugs that can be reproduced from a report | Every later visual sprint uses it | **Done** ([#102](https://github.com/AeroVega/societas/pull/102)) |
 | 2 | [Weather Worth Watching](#sprint-2-weather-worth-watching) | One convincing rain, with the land still visible | The strongest criticism in the report | Not started |
-| 3 | [Take Me There](#sprint-3-take-me-there) | Reliable travel to any place, and a journey worth following | The camera affects every other activity | **Done** ([#NNN](https://github.com/AeroVega/societas/pull/NNN)) |
+| 3 | [Take Me There](#sprint-3-take-me-there) | Reliable travel to any place, and a journey worth following | The camera affects every other activity | **Done** ([#106](https://github.com/AeroVega/societas/pull/106)) |
 | 4 | [Let Time Run](#sprint-4-let-time-run) | Fewer, explained stops, and a 30-year skip worth earning | Changes pacing, so it needs its own playtest | Not started |
 | 5 | [Acts That Count](#sprint-5-acts-that-count) | Honest results, passes that reshape the land, places with their own names | Builds on settled pacing | Not started |
 | 6 | [The Land From Playing Height](#sprint-6-the-land-from-playing-height) | Forests, rivers and farms that hold up at regional zoom | Largest rendering job | Not started |
@@ -161,7 +161,7 @@ About ten minutes, in your year-417 world.
 
 **Goal:** any place the game names is one action away, and following a trade route feels like a journey.
 
-**Done** in one pull request, [#NNN](https://github.com/AeroVega/societas/pull/NNN), because every item uses the same camera. The causes were checked first on a copy of Connie's year-417 save, and the results at the same places. Connie has not played it yet: see [what is left for them](#sprint-3-playtest-guide).
+**Done** in one pull request, [#106](https://github.com/AeroVega/societas/pull/106), because every item uses the same camera. The causes were checked first on a copy of Connie's year-417 save, and the results at the same places. Connie has not played it yet: see [what is left for them](#sprint-3-playtest-guide).
 
 | # | Item | Status | Cause, as found in the game | What changed | Findings |
 | --- | --- | --- | --- | --- | --- |
