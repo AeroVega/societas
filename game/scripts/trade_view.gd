@@ -67,6 +67,7 @@ var _walkers: MultiMeshInstance3D  # the people who go with them, seen from clos
 var _packs_sent := false  # set_trade_pack_meshes waits for the sim
 var drive := -1.0                 # sprint 13 captures: the boats' step a frame while paused (-1: follow time)
 var _dots: MultiMeshInstance3D
+var _dots_mat: StandardMaterial3D
 var _key := ""
 var _lines_band := -1
 var _lines_hash := 0
@@ -93,6 +94,9 @@ var _wagon_bounds: AABB
 
 
 var _lines_mat: ShaderMaterial
+var _asked_again := false         # a sync came while a fetch was out
+const WAY_FORMS_S := 10.0         # a new way settles into the others over this (trade_line.gdshader)
+var _forming_until := 0.0
 
 
 static func line_material(priority: int) -> ShaderMaterial:
@@ -139,6 +143,15 @@ static func lit_line(path: PackedVector3Array, colour: Color, lift: float) -> Ar
 func set_fade(amount: float) -> void:
 	if _lines_mat:
 		_lines_mat.set_shader_parameter("fade", amount)
+
+
+func set_lighting(sun: Vector3, day_night: float) -> void:
+	if _lines_mat:
+		_lines_mat.set_shader_parameter("sun_dir", sun)
+		_lines_mat.set_shader_parameter("day_night", day_night)
+	if _dots_mat:
+		var day := smoothstep(-0.1, 0.16, (main.rig.target as Vector3).normalized().dot(sun))
+		_dots_mat.albedo_color = Color.WHITE * lerpf(1.0, lerpf(0.3, 1.0, day), day_night)
 
 
 func setup(main_node: Node, society_view: Node) -> void:
@@ -196,6 +209,7 @@ func setup(main_node: Node, society_view: Node) -> void:
 	dmat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
 	dmat.vertex_color_use_as_albedo = true
 	dot.material = dmat
+	_dots_mat = dmat
 	_dots = _multimesh("GoodsTraffic", dot)
 	_wagons = _multimesh("TradeWagons", _boat_mesh())
 	_wagons_lod1 = _multimesh("TradeWagonsLOD1", _boat_mesh())
@@ -382,6 +396,7 @@ func clear() -> void:
 		WorkerThreadPool.wait_for_task_completion(_task)
 		_task = -1
 		_task_out = {}
+		_asked_again = false
 	if main != null and main.sim != null:
 		main.sim.clear_trade_view()
 		_packs_sent = false  # it lets go of their meshes too
@@ -466,7 +481,9 @@ func sync(state: Dictionary) -> void:
 		if dt < 1500:
 			return
 	if _task >= 0:
-		return  # one fetch at a time: the next sync asks again when it is in
+		_asked_again = true  # one fetch at a time: this one waits until it is in
+		return
+	var same_land := _key.begins_with(base_layout)
 	_sync_ms = Time.get_ticks_msec()
 	_key = key
 	_lines_band = band
@@ -490,8 +507,10 @@ func sync(state: Dictionary) -> void:
 		"lift": 20.0 * exaggeration / (planet_km * 1000.0), "band": band,
 		"land_serial": int(so.get("land_serial", 0)), "grid_generation": int(state.get("grid_generation", 0)),
 		"serial": _fetch_serial, "prev_hashes": _chunk_hashes.duplicate()}
-	if state.get("paused", false):
-		_apply_fetch(_fetch(job))
+	# While paused an edit or a new view shows at once. Two things must not hold up the frame, and come some frames
+	# later: ways that changed on the same land, where an event stops time, and roads to lay past new rivers.
+	if state.get("paused", false) and not same_land and main.sim.roads_laid():
+		_apply_fetch(_fetch(job), true)
 	else:
 		_task = WorkerThreadPool.add_task(func(): _task_out = _fetch(job), false, "trade routes")
 
@@ -540,19 +559,21 @@ func _sync_river_visibility() -> void:
 			node.visible = _pair_count > 0 and node.multimesh.instance_count > 0
 
 
-func _apply_fetch(out: Dictionary) -> void:
+# `whole`: every part of it in this frame, or the lines first and the rest over the next ones.
+func _apply_fetch(out: Dictionary, whole := false) -> void:
+	_forming_until = Time.get_ticks_msec() / 1000.0 + WAY_FORMS_S
 	if int(out.get("serial", -1)) != _fetch_serial:
 		_key = ""  # placed for a layout since forgotten: fetch again
 		return
 	var paused: bool = bool(main.state.get("paused", false))
-	var step_mask := 7 if paused else 1
+	var step_mask := 7 if whole else 1
 	var cinfo: Dictionary = main.sim.commit_trade_view_step(
 		_river_landings.multimesh, _river_landings_lod1.multimesh,
 		_river_transfers.multimesh, _river_transfers_lod1.multimesh, step_mask)
 	_pair_count = int(cinfo.get("pair_count", 0))
 	_pending_docks = bool(cinfo.get("docks_dirty", false))
 	_pending_cargo = bool(cinfo.get("cargo_dirty", false))
-	if paused or _pair_count == 0:
+	if whole or _pair_count == 0:
 		_sync_river_visibility()
 	_move_serial += 1
 	if _pair_count == 0:
@@ -571,7 +592,7 @@ func _apply_fetch(out: Dictionary) -> void:
 	var lc: Dictionary = out.get("line_chunks", {}) if band == int(out.get("band", -1)) \
 		else main.sim.build_trade_line_chunks(band, view._planet_km(), _chunk_hashes)
 	var dirty: Array = lc.get("dirty", [])
-	if paused:
+	if whole:
 		_pending_line_chunks.clear()
 		for entry in dirty:
 			_apply_chunk_entry(entry)
@@ -649,11 +670,19 @@ func _process(delta: float) -> void:
 		var out := _task_out
 		_task_out = {}
 		_apply_fetch(out)
+		if _asked_again:  # no snapshot comes to ask while time stands still
+			_asked_again = false
+			if view.visible:
+				sync(main.state)
 		t0 = main._prof("trade_apply", t0)
 	if _pending_docks or _pending_cargo or not _pending_line_chunks.is_empty():
 		_drain_uploads()
 		t0 = main._prof("trade_apply", t0)
 	_move(delta)
+	# The lines need the clock only while a new way is forming.
+	var now := Time.get_ticks_msec() / 1000.0
+	if now < _forming_until + 0.5:
+		_lines_mat.set_shader_parameter("now_s", minf(now, _forming_until))
 	main._prof("trade_frame", t0)
 
 

@@ -10,6 +10,7 @@
 #include <unordered_set>
 
 #include <godot_cpp/classes/mesh.hpp>
+#include <godot_cpp/classes/time.hpp>
 #include <godot_cpp/core/class_db.hpp>
 #include <godot_cpp/variant/packed_float32_array.hpp>
 #include <godot_cpp/variant/packed_int32_array.hpp>
@@ -22,6 +23,7 @@
 #include "societas/sim/region.h"
 #include "societas/sim/ruins.h"
 #include "societas/util/binary_io.h"
+#include "societas/util/half.h"
 #include "societas/util/parallel.h"
 
 using namespace godot;
@@ -396,6 +398,9 @@ void SimCore::_bind_methods() {
                          &SimCore::hover_trade_route);
     ClassDB::bind_method(D_METHOD("get_sea_landings"), &SimCore::get_sea_landings);
     ClassDB::bind_method(D_METHOD("get_river_crossings"), &SimCore::get_river_crossings);
+    ClassDB::bind_method(D_METHOD("get_crossing_places_key"), &SimCore::get_crossing_places_key);
+    ClassDB::bind_method(D_METHOD("roads_laid"), &SimCore::roads_laid);
+    ClassDB::bind_method(D_METHOD("get_crossing_places", "focus", "reach_km"), &SimCore::get_crossing_places);
     ClassDB::bind_method(D_METHOD("get_trade_road_edges"), &SimCore::get_trade_road_edges);
     ClassDB::bind_method(D_METHOD("build_territory_meshes", "center", "radius_km", "exaggeration", "detail", "lift",
                                   "cache_key", "palette", "outline_width_km"),
@@ -405,8 +410,11 @@ void SimCore::_bind_methods() {
                                   "wall_colours", "roof_colours"),
                          &SimCore::sync_settlements_full);
     ClassDB::bind_method(D_METHOD("sync_farm_layout"), &SimCore::sync_farm_layout);
-    ClassDB::bind_method(D_METHOD("prepare_farm_layout"), &SimCore::prepare_farm_layout);
+    ClassDB::bind_method(D_METHOD("prepare_farm_layout", "ease"), &SimCore::prepare_farm_layout, DEFVAL(false));
     ClassDB::bind_method(D_METHOD("commit_farm_layout"), &SimCore::commit_farm_layout);
+    ClassDB::bind_method(D_METHOD("fields_shown"), &SimCore::fields_shown);
+    ClassDB::bind_method(D_METHOD("clouds_shown"), &SimCore::clouds_shown);
+    ClassDB::bind_method(D_METHOD("snow_shown"), &SimCore::snow_shown);
     ClassDB::bind_method(D_METHOD("sync_land_sites", "land_serial", "river_moves"), &SimCore::sync_land_sites);
     ClassDB::bind_method(D_METHOD("prepare_land_sites", "land_serial", "river_moves"), &SimCore::prepare_land_sites);
     ClassDB::bind_method(D_METHOD("commit_land_sites"), &SimCore::commit_land_sites);
@@ -1700,7 +1708,7 @@ PackedByteArray SimCore::get_texture_h() const { return to_bytes(held_->texture_
 int64_t SimCore::get_texture_h_key() const { return static_cast<int64_t>(held_->texture_h_key); }
 
 void SimCore::upload_gpu_channel(GpuTexChannel &ch, const Ref<ImageTexture> &tex, const void *src, size_t byte_count,
-                                 int w, int h, Image::Format fmt) {
+                                 int w, int h, Image::Format fmt, const std::function<void(uint8_t *)> &edit) {
     if (tex.is_null() || src == nullptr || byte_count == 0 || w <= 0 || h <= 0) return;
     // One persistent Image per channel, written in place: the snapshot's bytes
     // go straight into the image's own buffer, which nothing else holds once
@@ -1714,8 +1722,53 @@ void SimCore::upload_gpu_channel(GpuTexChannel &ch, const Ref<ImageTexture> &tex
         ch.format = fmt;
     }
     if (static_cast<size_t>(ch.image->get_data_size()) < byte_count) return;
-    std::memcpy(ch.image->ptrw(), src, byte_count);
+    uint8_t *to = ch.image->ptrw();
+    std::memcpy(to, src, byte_count);
+    if (edit) edit(to);
     tex->update(ch.image);
+}
+
+namespace {
+constexpr double kCloudsS = 10.0;   // two thirds of the way to a new season's cover in this time
+constexpr double kSnowS = 5.0;      // and to its snow: a week a second still shows each winter
+constexpr float kCloudSteps = 44.0f;  // two covers share one half float, exact to 2048 (clouds.gdshader)
+
+double eased(uint64_t since_ms, double two_thirds_s) {
+    if (since_ms == 0) return 1.0;
+    const double shown = 1.0 - std::exp(-0.001 * static_cast<double>(Time::get_singleton()->get_ticks_msec() - since_ms) / two_thirds_s);
+    return shown > 0.99 ? 1.0 : shown;
+}
+}  // namespace
+
+double SimCore::clouds_shown() const { return eased(seasons_since_ms_, kCloudsS); }
+double SimCore::snow_shown() const { return eased(seasons_since_ms_, kSnowS); }
+
+// Texture D: its cloud cover (the first number) packed with the cover it comes from; and with `ease`, in place of
+// the ice's range over the illustrative year (the last number, unused while the real seasons show), how much more
+// ice there was than texture A gives now (season_ice). So A and D must go up together.
+void SimCore::ease_seasons(uint16_t *texels, const core::Snapshot &s, bool ease) {
+    const size_t cells = s.texture_d.size() / 4;
+    if (s.texture_a.size() != s.texture_d.size()) return;
+    ease = ease && cloud_to_.size() == cells && seasons_grid_ == s.grid_generation;
+    seasons_grid_ = s.grid_generation;
+    const float shown = static_cast<float>(clouds_shown()), settled = static_cast<float>(snow_shown());
+    for (std::vector<float> *v : {&cloud_from_, &cloud_to_, &ice_from_, &ice_to_}) v->resize(cells);
+    core::parallel_for(static_cast<int>(cells), 8, [&](int begin, int end) {
+        for (int c = begin; c < end; ++c) {
+            uint16_t &cover = texels[4 * static_cast<size_t>(c)];
+            const float to = std::clamp(core::half_to_float(cover), 0.0f, 1.0f);
+            float &from = cloud_from_[static_cast<size_t>(c)], &last = cloud_to_[static_cast<size_t>(c)];
+            from = ease ? from + (last - from) * shown : to;
+            last = to;
+            cover = core::float_to_half(std::round(from * kCloudSteps) * (kCloudSteps + 1.0f) + std::round(to * kCloudSteps));
+            const float ice = std::clamp(core::half_to_float(s.texture_a[4 * static_cast<size_t>(c) + 3]), 0.0f, 1.0f);
+            float &ice_from = ice_from_[static_cast<size_t>(c)], &ice_last = ice_to_[static_cast<size_t>(c)];
+            ice_from = ease ? ice_from + (ice_last - ice_from) * settled : ice;
+            ice_last = ice;
+            if (ease) texels[4 * static_cast<size_t>(c) + 3] = core::float_to_half(ice_from - ice);
+        }
+    });
+    seasons_since_ms_ = ease ? Time::get_singleton()->get_ticks_msec() : 0;
 }
 
 void SimCore::sync_gpu_textures(const Ref<ImageTexture> &tex_a, const Ref<ImageTexture> &tex_b,
@@ -1736,7 +1789,9 @@ void SimCore::sync_gpu_textures(const Ref<ImageTexture> &tex_a, const Ref<ImageT
                            Image::FORMAT_RGBAH);
     if ((mask & 8) && !s.texture_d.empty())
         upload_gpu_channel(gpu_d_, tex_d, s.texture_d.data(), s.texture_d.size() * sizeof(uint16_t), w, h,
-                           Image::FORMAT_RGBAH);
+                           Image::FORMAT_RGBAH, [&](uint8_t *to) {
+                               ease_seasons(reinterpret_cast<uint16_t *>(to), s, (mask & 64) != 0);
+                           });
     if ((mask & 16) && !s.texture_e.empty())
         upload_gpu_channel(gpu_e_, tex_e, s.texture_e.data(), s.texture_e.size(), w, h, Image::FORMAT_RGBA8);
     if ((mask & 32) && !s.texture_f.empty())

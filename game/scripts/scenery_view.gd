@@ -57,6 +57,8 @@ const FINE_DENSITY := {
 const COVER_FINE_PER_SAMPLE := 9    # candidate ground-cover places a fine sample
 const BANK_FINE_KEEP := 0.012       # of the bank candidates a fine sample tries, the share kept (about 130 to a km of bank)
 const FINE_CARD_GROW := 1.3         # fine tree cards are drawn this much larger, so a stand's crowns merge into a canopy
+const STAND_KM := 0.32              # how far one stand of a wood runs before its kinds and their height change
+const STAND_STRAYS := 0.3           # the share of a wood's trees that stand among other kinds
 const FINE_CORE := 0.15             # the share of a tree's crown width the fine fit keeps clear round it
 const FAR_TILE := 1 << 12          # in a tile's band bits: it lies far out, its tree cards use the thinned set
 const FAR_TILE_FRAC := 0.8
@@ -207,6 +209,7 @@ var _fsig := ""
 var _frebuild_ms := 0
 var _fitem_meta := {}
 var fine_instances := 0              # fine instances held in the buffers
+var groves := GroveView.new()        # the forest past the fine trees
 var _shadow_casters: Array[MultiMeshInstance3D] = []
 var _shadows_low_alt := true
 
@@ -249,6 +252,8 @@ func setup(main_node: Node) -> void:
 		density[biome] = PLANTS[biome][0]
 	main.region_view.set_tree_density(density)
 	SceneryAssets.load_all()
+	add_child(groves)
+	groves.setup(main, self)
 	var stone_mat := SceneryAssets.material(main, 3)
 	for key in SceneryAssets.keys():
 		var fam: String = key.get_slice("/", 0)
@@ -395,6 +400,7 @@ func clear() -> void:
 		(_mmi[k] as MultiMeshInstance3D).multimesh.instance_count = 0
 		(_mmi[k] as MultiMeshInstance3D).visible = false
 	_clear_fine()
+	groves.clear()
 	instances_drawn = 0
 
 
@@ -510,10 +516,12 @@ func _step() -> void:
 	else:
 		_request()
 	_request_fine()
+	groves.step(_draw_at, _clearance_seen)
 
 
 func apply_quality() -> void:
 	_apply_bands(true)
+	groves.apply_quality()
 	_bands_key = ""
 	_scan_ms = 0
 	_dirty = true
@@ -1036,6 +1044,20 @@ static func _vnoise(x: float, y: float, cell_km: float, salt: int) -> float:
 		lerpf(_hash3(ix, iy + 1, salt), _hash3(ix + 1, iy + 1, salt), tx), ty)
 
 
+# Where in its biome's mix of trees (PLANTS, in order) the stand here lies, 0..1, and how tall it grew.
+static func kind_of_stand(px: float, py: float) -> float:
+	return smoothstep(0.16, 0.84, _vnoise(px, py, STAND_KM, 137))
+
+
+static func growth_of_stand(px: float, py: float) -> float:
+	return lerpf(0.78, 1.22, smoothstep(0.1, 0.9, _vnoise(px, py, STAND_KM * 0.7, 139)))
+
+
+# A tree's own place in the mix: near its stand's, or anywhere for a stray. q and stray are its hashes, 0..1.
+static func in_stand(kind: float, q: float, stray: float) -> float:
+	return q if stray < STAND_STRAYS else clampf(kind + 0.3 * (q - 0.5), 0.0, 1.0)
+
+
 # A hash for a sample of a tile and a purpose (a salt), 0..1.
 static func _hs(key: Vector3i, gx: int, gy: int, salt: int) -> float:
 	var tx := key.x * 65537 + key.y
@@ -1208,6 +1230,10 @@ func _place(job: Dictionary) -> void:
 			lush = 0.7 * float(wetness[cell]) / 255.0 + 0.3 * lush
 		var stand_age := _vnoise(px, py, cell_age, 103)
 		var glade := _vnoise(px, py, cell_glade, 107)
+		# A wood is made of stands: its kinds keep company, and one stand grew taller than the next, so it is not
+		# one mixture from end to end. Every tile asks the same field, so the near and the far trees agree.
+		var stand_kind := kind_of_stand(px, py)
+		var stand_grow := growth_of_stand(px, py)
 		var gk: int = ground[cell] if cell >= 0 and cell < ground.size() else GroundKind.LOAM
 		var interior := gx > 0 and gy > 0 and gx + 1 < steps and gy + 1 < steps
 		var dry_all := interior and wet[idx - 1] == 0 and wet[idx + 1] == 0 and wet[idx - steps] == 0 and wet[idx + steps] == 0
@@ -1265,7 +1291,7 @@ func _place(job: Dictionary) -> void:
 						wt *= lerpf(0.4, 1.9, stand_age)
 					weights.append(wt)
 					total += wt
-				var pick := q2 * total
+				var pick := (in_stand(stand_kind, q2, q3) if biome in FOREST_BIOMES else q2) * total
 				for ei in spec[1].size():
 					var e: Array = spec[1][ei]
 					pick -= float(weights[ei])
@@ -1298,7 +1324,7 @@ func _place(job: Dictionary) -> void:
 								flags |= DECIDUOUS
 							elif sp > 5:
 								flags &= ~DECIDUOUS
-						var grow := lerpf(1.1, 1.7, q3) if (fine and biome in FOREST_BIOMES) else lerpf(0.76, 1.0, q3)
+						var grow := lerpf(1.1, 1.7, q3) * stand_grow if (fine and biome in FOREST_BIOMES) else lerpf(0.76, 1.0, q3)
 						_add(items, "%s/%s" % [fam, variant], where, unit * grow, q3 * TAU, cell, biome, q1 / maxf(density * p_tree, 1e-4), flags)
 						placed = true
 						break

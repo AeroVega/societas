@@ -6,7 +6,7 @@
 uniform sampler2D data_a : filter_nearest, repeat_disable;  // elevation m, temperature C, precipitation mm/yr, ice
 uniform sampler2D data_b : filter_nearest, repeat_disable;  // biome id, wind east, wind north, annual temperature C
 uniform sampler2D data_c : filter_nearest, repeat_disable;  // slope east, slope north (m/km), annual precipitation mm/yr
-uniform sampler2D data_d : filter_nearest, repeat_disable;  // cloud cover, ocean current east, north (m/s), seasonal ice range
+uniform sampler2D data_d : filter_nearest, repeat_disable;  // cloud cover (two, packed: clouds.gdshader), ocean current east, north (m/s), seasonal ice range
 uniform sampler2D data_e : filter_nearest, repeat_disable;  // 8 bits: ash, haze, steam, current heat (fetch_e decodes)
 global uniform float u_weather_on;   // how much of a cast's weather this height shows: 0 from high altitude (air_view.gd)
 uniform sampler2D data_f : filter_nearest, repeat_disable;  // 8 bits: life's arrival (two bytes), its cover, wet ground (fetch_f decodes)
@@ -54,6 +54,7 @@ uniform vec4 life_sea;
 // seasons show).
 uniform float flow_time = 0.0;
 uniform float season_cos = 0.0;
+global uniform float u_snow_behind;    // how much of the last season's snow and ice still lies, 1 to 0
 uniform float current_shimmer = 1.0;
 uniform sampler2D ripple_base : filter_nearest, repeat_disable;  // annual rainfall before the player's last change
 uniform float ripple = 0.0;  // 1 while the ripple shows, fading to 0
@@ -305,9 +306,10 @@ vec2 cursor_ring(vec3 up) {
 
 // Ice and snow at this point of the illustrative year: the annual mean
 // swept by the seasonal range, winter in one hemisphere and summer in the
-// other.
+// other. While the real seasons show, `range` is how much more there was last
+// season, and the snow comes and goes over some seconds (SimCore::ease_seasons).
 float season_ice(float ice, float range, vec3 up) {
-	return clamp(ice + range * season_cos * (up.y >= 0.0 ? 1.0 : -1.0), 0.0, 1.0);
+	return clamp(ice + range * (season_cos * (up.y >= 0.0 ? 1.0 : -1.0) + u_snow_behind), 0.0, 1.0);
 }
 
 // Value noise on the sphere's 3D position, for clouds and current streaks.
@@ -656,6 +658,10 @@ vec3 hardship_colour(float land, vec3 up) {
 // Night lights (Capabilities You Can See): a place's lights at night from texture H's G channel
 // (its people and what it knows how to do; sim_runner.cpp). Lit land shows as points of light, more
 // of them the brighter the place, over a faint glow; bright cities burn whiter.
+// For the globe: each value stands for 28 km of country. From a few hundred kilometres they would lie on the
+// land as great flat blots, and settlement_far.gdshader lights the places themselves.
+const vec2 NIGHT_FIELD_KM = vec2(180.0, 620.0);  // the field comes in over this distance
+
 vec3 night_lights(vec3 up, float lit) {
 	float n = value_noise(up * 1400.0);
 	float points = smoothstep(0.80 - 0.30 * lit, 0.86 - 0.26 * lit, n);

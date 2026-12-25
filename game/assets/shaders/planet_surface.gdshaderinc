@@ -504,9 +504,14 @@ struct PlanetSurface {
 };
 
 // Procedural sky reflection colour for Fresnel ocean reflections, driven by sun
-// elevation, optical depth `tau_air`, and local haze/ash.
+// elevation, optical depth `tau_air`, and local haze/ash. Low down it is the air pass's own sky and clouds,
+// and the one passes into the other as that pass does (AirView.FULL to TOP).
 vec3 sample_ocean_sky(vec3 refl_dir, vec3 up, vec3 sun, float ash, float haze) {
-	if (u_air_on > 0.99) return air_reflected(air_dir(refl_dir), air_dir(sun), u_air_at, 1.0) * exp(-ash * 0.45);
+	vec3 low_sky = vec3(0.0);
+	if (u_air_on > 0.003) {
+		low_sky = air_reflected(air_dir(refl_dir), air_dir(sun), u_air_at, 1.0) * exp(-ash * 0.45);
+		if (u_air_on > 0.997) return low_sky;
+	}
 	float elev = clamp(dot(refl_dir, up), 0.0, 1.0);
 	float sun_h = dot(up, sun);
 	float day = mix(1.0, smoothstep(-0.14, 0.22, sun_h), day_night);
@@ -522,7 +527,13 @@ vec3 sample_ocean_sky(vec3 refl_dir, vec3 up, vec3 sun, float ash, float haze) {
 	vec3 sky = mix(night_sky, day_sky, day);
 	sky = mix(sky, dusk_sky, dusk * 0.65);
 	sky *= exp(-ash * 0.45);
-	return sky;
+	return mix(sky, low_sky, u_air_on);
+}
+
+// How much of the waves' slope shows along a view: toward the horizon only the crests are left in sight,
+// and slopes that lean to and fro there would mirror the sky in upright stripes.
+float wave_seen(vec3 up, vec3 view_ws) {
+	return mix(0.06, 1.0, smoothstep(0.02, 0.32, dot(up, view_ws)));
 }
 
 // Evaluates procedural triplanar terrain and bathymetric water in True colour (overlay == 0).
@@ -960,7 +971,7 @@ PlanetSurface evaluate_true_colour_surface(
 
 		// Animated dual-layer normal-mapped ocean ripples (zoom-adaptive to avoid orbital aliasing).
 		wind_rough = clamp(length(wind) / 14.0, 0.0, 1.0);
-		float ripple_amp = mix(0.24, 0.095, u_zoom_blend) * (0.65 + 0.55 * wind_rough) * (1.0 - sea_ice_amt);
+		float ripple_amp = mix(0.24, 0.095, u_zoom_blend) * (0.65 + 0.55 * wind_rough) * (1.0 - sea_ice_amt) * wave_seen(up, view_ws);
 		float anim_t = u_planet_time * current_shimmer;
 		if (ripple_amp > 0.001 && (!orbit_full || sea_ice_amt > 0.15)) {
 			vec3 east = east_at(up);
@@ -1051,7 +1062,7 @@ PlanetSurface evaluate_close_ocean(
 
 	vec3 n_water = up;
 	float wind_rough = clamp(length(wind) / 14.0, 0.0, 1.0);
-	float ripple_amp = mix(0.24, 0.095, u_zoom_blend) * (0.65 + 0.55 * wind_rough) * (1.0 - sea_ice_amt);
+	float ripple_amp = mix(0.24, 0.095, u_zoom_blend) * (0.65 + 0.55 * wind_rough) * (1.0 - sea_ice_amt) * wave_seen(up, view_ws);
 	float anim_t = u_planet_time * current_shimmer;
 	if (ripple_amp > 0.001) {
 		vec3 east = east_at(up);
@@ -1186,10 +1197,23 @@ void distant_air(vec3 up, vec3 view_ws, float view_dist, float km, float valley,
 			col *= 1.0 - veil * 0.24;
 		}
 	}
-	float aerial = smoothstep(0.055, 0.34, view_dist) * (1.0 - u_zoom_blend) * (1.0 - u_air_on) * 0.35;
+	// Over hundreds of kilometres the air takes the land's own colour and gives its blue: far coasts and
+	// deserts fade toward the sky instead of standing as a hard pale rim.
+	// A camera near the ground looks through the thick of it, so there the horizon is reached sooner.
+	float aloft = smoothstep(0.0015, 0.020, u_camera_altitude);
+	float aerial = (1.0 - exp(-max(view_dist - mix(0.007, 0.028, aloft), 0.0) / mix(0.024, 0.14, aloft))) * smoothstep(0.55, 0.12, dot(up, view_ws))
+		* (1.0 - smoothstep(0.10, 0.75, u_zoom_blend)) * lit * exp(-air.x);
 	if (aerial > 0.001) {
-		vec3 sky_haze = sample_ocean_sky(normalize(-view_ws + up * 0.25), up, sun_dir, air.x, air.y);
-		col = mix(col, sky_haze, aerial * 0.28);
+		float day = smoothstep(-0.06, 0.34, dot(up, sun_dir));
+		col *= 1.0 - 0.94 * aerial;
+		emit += mix(vec3(0.105, 0.175, 0.285), vec3(0.150, 0.160, 0.170), clamp(0.5 * air.y, 0.0, 1.0)) * aerial * day;
+	}
+	// The last of the land and the sea goes into the pale haze that stands along the horizon (air.gdshader).
+	float limb = (1.0 - smoothstep(0.0, 0.13, dot(up, view_ws))) * aloft * u_air_on * lit * exp(-air.x) * (1.0 - 0.8 * u_air_mood.y);
+	if (limb > 0.001) {
+		limb *= limb;
+		col *= 1.0 - 0.8 * limb;
+		emit += vec3(0.090, 0.110, 0.125) * limb * smoothstep(-0.06, 0.34, dot(up, sun_dir));
 	}
 }
 

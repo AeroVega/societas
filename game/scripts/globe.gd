@@ -52,6 +52,7 @@ var _atmo_material: ShaderMaterial
 var _horizon_sky: MeshInstance3D
 var _horizon_material: ShaderMaterial
 var _horizon_alt_ok := true
+var _horizon_aloft := false
 var _air_on := 0.0
 var _clouds := Node3D.new()
 var _cloud_material: ShaderMaterial
@@ -151,6 +152,7 @@ func _ready() -> void:
 	# Clouds share the smooth mesh, on a shell above the surface.
 	_cloud_material = _surface_material("res://assets/shaders/clouds.gdshader")
 	_cloud_material.set_shader_parameter("terrain_noise_tex", _terrain_noise_tex)
+	_cloud_material.set_shader_parameter("passage", Vector2(SHELL_INSIDE, SHELL_WHOLE))
 	_cloud_material.set_shader_parameter("cloud_volume", AirView.volume())
 	_clouds.name = "Clouds"
 	add_child(_clouds)
@@ -289,6 +291,8 @@ func _bind_procedural_textures(m: ShaderMaterial) -> void:
 	m.set_shader_parameter("terrain_noise_tex", _terrain_noise_tex)
 	m.set_shader_parameter("terrain_normal_tex", _terrain_normal_tex)
 	m.set_shader_parameter("water_normal_tex", _water_normal_tex)
+	m.set_shader_parameter("canopy_noise", _terrain_noise_tex)   # (the same two, read with another filter)
+	m.set_shader_parameter("canopy_slope", _terrain_normal_tex)
 
 
 func _surface_material(shader_path: String) -> ShaderMaterial:
@@ -470,6 +474,7 @@ func update_data(sim: RefCounted, state: Dictionary) -> void:
 			m.set_shader_parameter("data_f", _tex_f)
 			m.set_shader_parameter("tex_width", w)
 			m.set_shader_parameter("arrival_per_myr", SimCore.society_rules()["arrival_per_myr"])
+		sim.sync_gpu_textures(_tex_a, _tex_b, _tex_c, _tex_d, _tex_e, _tex_f, 8)   # with its cloud cover packed (clouds.gdshader)
 	else:
 		# Zero-allocation native C++ update into persistent staging Images -> ImageTexture.update().
 		# Texture B's changing channels in True colour are only subtle wind vectors; throttle to 5 Hz while running
@@ -482,6 +487,9 @@ func update_data(sim: RefCounted, state: Dictionary) -> void:
 		var fresh_ad := ad_changed and ad_due
 		var d_due := paused_now or ad_key == 0 or overlay == 5 or overlay == 6 or overlay != _ad_overlay or _d_upload_ms == 0 or now_ms - _d_upload_ms >= (650 if fast_p2 else (350 if int(state.get("era", 0)) != 0 else 200))
 		var fresh_d := ad_changed and d_due
+		if state.get("locked", false):   # D says how the snow in A comes in (season_ice): they go up together
+			fresh_ad = fresh_ad or fresh_d
+			fresh_d = fresh_ad
 		if fresh_ad:
 			_ad_key = ad_key
 			_ad_upload_ms = now_ms
@@ -494,8 +502,11 @@ func update_data(sim: RefCounted, state: Dictionary) -> void:
 			_b_key = ad_key
 			_b_upload_ms = now_ms
 		var mask := (1 if fresh_ad else 0) | (2 if fresh_b else 0) | (4 if fresh_c else 0) | (8 if fresh_d else 0) | (16 if fresh_e else 0) | (32 if fresh_f else 0)
+		if fresh_d and state.get("locked", false):
+			mask |= 64   # the clouds and the snow ease from the last season's to this one's
 		if mask != 0:
 			sim.sync_gpu_textures(_tex_a, _tex_b, _tex_c, _tex_d, _tex_e, _tex_f, mask)
+			_show_seasons()
 		ad_uploads += 1 if fresh_ad else 0
 
 	# Texture G (Part 2): soil water, fields, crops, floods.
@@ -701,28 +712,33 @@ func set_overlay(index: int) -> void:
 	_set_surface("overlay", overlay)
 	# Linear light: 0.03 shows as about a fifth of the day side once on screen.
 	_set_surface("night_level", 0.03 if overlay == 0 else 0.3)
-	if _horizon_sky:
-		_horizon_sky.visible = overlay == 0 and _horizon_alt_ok and _air_on < 0.999
+	_show_horizon()
 	_sync_clouds()
 
 
 # The air pass (air_view.gd) draws the sky and the sun close in; the dome and the far sun give way to it.
 func set_air(on: float) -> void:
 	_air_on = on
-	if _horizon_sky:
-		_horizon_sky.visible = overlay == 0 and _horizon_alt_ok and on < 0.999
+	_show_horizon()
 	if _sun:
 		_sun.visible = show_sun and on < 0.5
 
 
+func _show_horizon() -> void:
+	if _horizon_sky:
+		_horizon_sky.visible = overlay == 0 and _horizon_alt_ok and (_air_on < 0.999 or _horizon_aloft)
+
+
 const HORIZON_SKY_TOP := 0.076   # altitudes in globe radii
+const HORIZON_SKY_LOW := 0.00024 # from here on it also stands behind the air pass, for the pixels along the horizon that are half land, half sky
 const SHELL_INSIDE := 0.0155
+const SHELL_WHOLE := 0.034        # above SHELL_INSIDE the shell gathers, and is whole here (clouds.gdshader)
 
 
 func set_horizon_altitude(alt: float) -> void:
 	_horizon_alt_ok = alt < HORIZON_SKY_TOP
-	if _horizon_sky:
-		_horizon_sky.visible = overlay == 0 and _horizon_alt_ok and _air_on < 0.999
+	_horizon_aloft = alt > HORIZON_SKY_LOW
+	_show_horizon()
 	# The cloud shell sits at r = 1.016 with cull_back: when the camera is
 	# strictly inside it, zero front-facing triangles can render. Hide tile
 	# children rather than _clouds so _clouds.visible stays authoritative.
@@ -1303,9 +1319,25 @@ func set_life_marker(direction: Vector3, radius_km: float, planet_radius_km: flo
 
 
 var _ripple_active := false
+var _clouds_shown := 1.0   # clouds.gdshader's cover_shown as it was last set
+var _snow_behind := 0.0    # and u_snow_behind
+
+
+# How far the sky and the snow have gone over to the season's (SimCore::ease_seasons).
+func _show_seasons() -> void:
+	var clouds: float = _sim.clouds_shown() if _sim != null else 1.0
+	if clouds != _clouds_shown:
+		_clouds_shown = clouds
+		_cloud_material.set_shader_parameter("cover_shown", clouds)
+	var behind: float = 1.0 - _sim.snow_shown() if _sim != null else 0.0
+	if behind != _snow_behind:
+		_snow_behind = behind
+		RenderingServer.global_shader_parameter_set("u_snow_behind", behind)
+
 
 func _process(_delta: float) -> void:
 	_finish_marks()
+	_show_seasons()
 	var left := _ripple_until - Time.get_ticks_msec()
 	if left > 0:
 		_ripple_active = true

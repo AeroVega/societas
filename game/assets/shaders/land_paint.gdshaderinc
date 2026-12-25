@@ -99,6 +99,15 @@ LandPaint land_paint(vec3 up, vec3 base_n, vec2 lp, vec2 gm, vec2 dx, vec2 dy, f
 	vec3 n128 = px < 52.0 ? paint_noise_lod(gm, 128.0, lod_base - 7.0) : vec3(0.5);
 	vec3 n32 = px < 13.0 ? paint_noise_lod(gm + 17.0, 32.0, lod_base - 5.0) : vec3(0.5);
 	vec3 n8 = px < 3.4 ? paint_noise_lod(gm, 8.0, lod_base - 3.0) : vec3(0.5);
+	// Open country keeps its dapple to the horizon. The 128 m and 32 m tiles repeat side by side from a few
+	// kilometres off and then blur to one flat colour, and the ground ended there in a ring; the canopy's pattern,
+	// which keeps its size on the screen, takes the grass, the bare patches and the thickets on from them.
+	Canopy wood = Canopy(vec3(0.5), vec2(0.0));
+	if (km > 0.35) wood = canopy_at(lp, gm, dx, dy);
+	float carry = smoothstep(2.0, 8.0, px);
+	vec3 far_dapple = 0.5 + mix(1.0, 0.55, smoothstep(40.0, 160.0, px)) * (wood.crowns - 0.5);
+	vec3 d128 = mix(n128, far_dapple.brg, carry);
+	vec3 d32 = mix(n32, far_dapple.gbr, carry);
 	float grade = length(cross(base_n, up));
 	vec3 downhill = base_n - up * dot(base_n, up);
 	downhill /= max(length(downhill), 1e-4);
@@ -115,15 +124,15 @@ LandPaint land_paint(vec3 up, vec3 base_n, vec2 lp, vec2 gm, vec2 dx, vec2 dy, f
 	float wild = 1.0 - farm;
 
 	// Grass, from straw to deep green by the rain, sunlit and shaded meadows within it.
-	float lush = smoothstep(260.0, 1000.0, rain + (n2k.r - 0.5) * 420.0 + (n128.r - 0.5) * 160.0);
+	float lush = smoothstep(260.0, 1000.0, rain + (n2k.r - 0.5) * 420.0 + (d128.r - 0.5) * 160.0);
 	lush *= mix(0.55, 1.0, smoothstep(-6.0, 6.0, warm));
-	float patchy = clamp(0.34 * n512.r + 0.30 * n128.r + 0.22 * n32.r + 0.14 * n8.r, 0.0, 1.0);
+	float patchy = clamp(0.34 * n512.r + 0.30 * d128.r + 0.22 * d32.r + 0.14 * n8.r, 0.0, 1.0);
 	float tone = smoothstep(0.33, 0.67, patchy);
 	vec3 green = mix(vec3(0.022, 0.050, 0.012), vec3(0.092, 0.128, 0.028), tone);
 	green = mix(green, green * vec3(0.72, 0.98, 0.80), smoothstep(16.0, 25.0, warm) * smoothstep(900.0, 1800.0, rain));
 	vec3 straw = mix(vec3(0.120, 0.088, 0.042), vec3(0.250, 0.182, 0.088), tone);
 	straw = mix(straw, straw * vec3(0.92, 0.80, 0.78), 1.0 - smoothstep(150.0, 420.0, rain));   // bleached stalks, not hay
-	vec3 grass = mix(straw, green, clamp(lush + (n32.g - 0.5) * 0.35, 0.0, 1.0));
+	vec3 grass = mix(straw, green, clamp(lush + (d32.g - 0.5) * 0.35, 0.0, 1.0));
 	vec3 heath = mix(vec3(0.070, 0.066, 0.036), vec3(0.145, 0.112, 0.062), tone);
 	grass = mix(heath, grass, smoothstep(-9.0, 1.0, warm));
 	vec3 combed = vec3(0.5);
@@ -131,20 +140,20 @@ LandPaint land_paint(vec3 up, vec3 base_n, vec2 lp, vec2 gm, vec2 dx, vec2 dy, f
 		float lod_comb = log2(max(max(length(dx * vec2(1.0, 0.5)), length(dy * vec2(1.0, 0.5))), 1e-4) * 256.0);
 		vec3 c128 = px < 85.0 ? paint_noise_lod(vec2(gm.x, gm.y * 0.5) + 40.0, 128.0, lod_comb - 7.0) : vec3(0.5);
 		vec3 c32 = px < 20.0 ? paint_noise_lod(vec2(gm.x, gm.y * 0.5) + 9.0, 32.0, lod_comb - 5.0) : vec3(0.5);
-		combed = 0.55 * c128 + 0.45 * c32;   // laid over by the wind
+		combed = mix(0.55 * c128 + 0.45 * c32, far_dapple, carry);   // laid over by the wind
 	}
 	if (savanna > 0.01) {
 		// Tall grass gone to gold, green still where the ground dips and holds water, and the fresh growth of old burns.
 		vec3 gold = mix(vec3(0.120, 0.078, 0.024), vec3(0.330, 0.222, 0.076), clamp(tone * 0.7 + 0.5 * (combed.g - 0.3), 0.0, 1.0));
 		gold = mix(gold, vec3(0.205, 0.098, 0.044), 0.55 * smoothstep(0.55, 0.68, n512.g));   // red oat grass
-		float damp = smoothstep(0.50, 0.64, 0.5 * n2k.b + 0.3 * n512.b + 0.2 * n128.b);
+		float damp = smoothstep(0.50, 0.64, 0.5 * n2k.b + 0.3 * n512.b + 0.2 * d128.b);
 		grass = mix(grass, mix(gold, grass * vec3(1.05, 1.12, 0.85), damp), 0.88 * savanna * wild);
 	}
 	if (steppe > 0.01) {
 		// Feather grass in silver waves, green swales between them, whole slopes of flowers.
 		vec3 plume = mix(vec3(0.120, 0.104, 0.042), vec3(0.325, 0.275, 0.140), smoothstep(0.32, 0.68, combed.g * 0.65 + n8.r * 0.35));
 		vec3 swale = mix(vec3(0.034, 0.062, 0.016), vec3(0.125, 0.158, 0.042), tone);
-		vec3 sward = mix(swale, plume, 0.85 * smoothstep(0.42, 0.64, 0.45 * n2k.r + 0.35 * n512.r + 0.20 * n128.g));
+		vec3 sward = mix(swale, plume, 0.85 * smoothstep(0.42, 0.64, 0.45 * n2k.r + 0.35 * n512.r + 0.20 * d128.g));
 		float bloom = smoothstep(0.55, 0.66, 0.5 * n512.b + 0.5 * n128.b) * smoothstep(0.34, 0.60, 0.5 * n8.g + 0.5 * n32.g);
 		float which = n2k.g + 0.5 * (n512.g - 0.5);
 		vec3 petals = which < 0.46 ? vec3(0.225, 0.120, 0.330) : (which < 0.56 ? vec3(0.420, 0.300, 0.050) : vec3(0.400, 0.075, 0.035));
@@ -258,9 +267,9 @@ LandPaint land_paint(vec3 up, vec3 base_n, vec2 lp, vec2 gm, vec2 dx, vec2 dy, f
 	}
 
 	float cover = growth * mix(0.55, 1.0, smoothstep(120.0, 380.0, rain)) * (1.0 - 0.97 * beach) * (1.0 - 0.85 * kinds.k0.w) * (1.0 - 0.35 * kinds.k2.z);
-	cover *= 1.0 - 0.45 * scrub * wild * smoothstep(0.30, 0.60, n128.g);
-	cover *= 1.0 - 0.30 * savanna * wild * smoothstep(0.52, 0.64, 0.5 * n512.r + 0.5 * n32.g);
-	float bare = smoothstep(0.62, 0.36, cover + 0.55 * (n32.b * 0.5 + n128.r * 0.5 - 0.5) + 0.12 * (n8.g - 0.5));
+	cover *= 1.0 - 0.45 * scrub * wild * smoothstep(0.30, 0.60, d128.g);
+	cover *= 1.0 - 0.30 * savanna * wild * smoothstep(0.52, 0.64, 0.5 * n512.r + 0.5 * d32.g);
+	float bare = smoothstep(0.62, 0.36, cover + 0.55 * (d32.b * 0.5 + d128.r * 0.5 - 0.5) + 0.12 * (n8.g - 0.5));
 	grass = mix(grass, dot(grass, vec3(0.3, 0.6, 0.1)) * vec3(0.86, 0.56, 0.37), dry * hot);   // dust on every blade
 	vec3 col = mix(grass, soil, bare);
 	o.grass = 1.0 - bare;
@@ -269,7 +278,7 @@ LandPaint land_paint(vec3 up, vec3 base_n, vec2 lp, vec2 gm, vec2 dx, vec2 dy, f
 	// Low round bushes, too many to stand as models: sage in the cool deserts, rosemary, broom and
 	// lavender on the dry hills, thorn in the savanna.
 	float bushy = max(max(1.25 * scrub, 0.75 * sage * (1.0 - salt)), 0.38 * savanna) * wild * (1.0 - beach);
-	float thicket = smoothstep(mix(0.40, 0.33, scrub), mix(0.62, 0.55, scrub), 0.45 * n128.r + 0.35 * n32.g + 0.20 * n512.b);
+	float thicket = smoothstep(mix(0.40, 0.33, scrub), mix(0.62, 0.55, scrub), 0.45 * d128.r + 0.35 * d32.g + 0.20 * n512.b);
 #ifdef NO_ULTRA_CLOSE
 	col = mix(col, mix(vec3(0.062, 0.072, 0.034), vec3(0.118, 0.122, 0.088), sage), clamp(0.55 * bushy, 0.0, 0.75) * thicket);
 #else
@@ -346,7 +355,13 @@ LandPaint land_paint(vec3 up, vec3 base_n, vec2 lp, vec2 gm, vec2 dx, vec2 dy, f
 		// Gullies: water has cut the face into buttresses, dark between them.
 		float cut = 1.0 - smoothstep(0.0, 0.11, abs(n128.r * 0.62 + n512.b * 0.38 - 0.5));
 		stone *= 1.0 - 0.52 * cut;
-		stone *= 1.0 + 0.45 * worn * (1.0 - alpine);   // bleached by the weather
+		// Bleached by the weather; but from afar a worn hill is half turf, and pale stone alone would burn
+		// white under a low sun among dark woods.
+		float afar = smoothstep(4.0, 26.0, km);
+		stone *= 1.0 + mix(0.45, -0.20, afar) * worn * (1.0 - alpine);
+		stone = mix(stone, mix(dot(stone, vec3(0.3, 0.59, 0.11)) * vec3(1.02, 0.98, 0.86), grass, 0.40 * growth), 0.75 * afar * (1.0 - alpine));
+		float bright = dot(stone, vec3(0.3, 0.59, 0.11));
+		stone *= mix(1.0, 0.150 / max(bright, 0.150) + 0.20 * max(bright - 0.150, 0.0) / max(bright, 0.150), afar * (1.0 - alpine));
 		stone *= mix(1.12, 0.62, smoothstep(0.80, 1.0, at) * riser);   // the overhang's own shade
 		vec3 scree = mix(stone, soil, 0.45) * (0.72 + 0.55 * n8.b);
 		col = mix(col, scree, apron * 0.8);
@@ -367,22 +382,34 @@ LandPaint land_paint(vec3 up, vec3 base_n, vec2 lp, vec2 gm, vec2 dx, vec2 dy, f
 	if (km > 0.35) {
 		float near_gone = smoothstep(0.35, 1.1, km);
 		float open = (1.0 - farm) * (1.0 - rock) * (1.0 - beach) * smoothstep(0.08, 0.5, growth);
-		float clump = 0.46 * n128.r + 0.30 * n32.r + 0.24 * n512.r;
+		float clump = mix(0.46 * n128.r + 0.30 * n32.r + 0.24 * n512.r, 0.5 + 0.8 * (wood.crowns.r - 0.5), smoothstep(4.0, 16.0, px));
 		float need = mix(0.70, 0.27, clamp(1.6 * trees * far_trees + 0.16 * lush + 0.34 * lush * smoothstep(0.10, 0.30, grade) + 0.95 * wet_bank * lush, 0.0, 1.0));   // woods follow the rivers
-		woods = smoothstep(need, need + 0.10, clump) * open * near_gone;
+		// From some 200 km a single wood is a pixel or two, and hard-edged ones would read as camouflage: the
+		// woods thin and thicken there, and the country's own shapes carry the picture.
+		float soft = smoothstep(12.0, 110.0, px);
+		woods = smoothstep(need - 0.12 * soft, need + 0.10 + 0.20 * soft, clump) * open * near_gone;
+		// Glades: a few in every wood, grass with a hard edge of trees, which from afar is only a paler, thinner place.
+		float thin = smoothstep(6.0, 45.0, px);
+		float glade = smoothstep(0.60 - 0.07 * thin, 0.66 + 0.10 * thin, 0.55 * wood.crowns.r + 0.45 * n2k.r) * smoothstep(1.5, 5.0, px) * (1.0 - wet_bank);
+		woods *= 1.0 - mix(0.70, 0.42, thin) * glade * (1.0 - 0.8 * soft);
 		if (woods > 0.002) {
-			vec3 crowns = px < 42.0 ? paint_noise_lod(gm + 5.0, 64.0, lod_base - 6.0) : vec3(0.5);
-			// A canopy is lumps of light on dark: crowns close by, stands and hollows farther off.
-			float lump = mix(crowns.b * 0.55 + n32.b * 0.45, n128.g * 0.62 + n512.g * 0.38, smoothstep(1.2, 6.0, px));
-			lump = smoothstep(0.36, 0.64, lump);
-			vec3 leaf = mix(vec3(0.006, 0.015, 0.004), vec3(0.036, 0.064, 0.012), lump);
-			leaf *= 0.72 + 0.56 * smoothstep(0.35, 0.65, n2k.g);
+			// Crowns catch the light over dark between them; whole stands are darker (spruce) or paler
+			// (broadleaves) than the next; and a line of shade runs where the ground folds under them.
+			// The crowns are finest and lose their contrast first: far off the stands and folds are the wood.
+			float grain = mix(1.0, 0.42, smoothstep(3.0, 40.0, px));
+			float light = 0.5 + 0.9 * grain * (wood.crowns.b - 0.5) + 1.1 * (wood.crowns.r - 0.5) + 0.7 * (n2k.r - 0.5);
+			light = mix(smoothstep(0.18, 0.82, light), 0.5, 0.45 * soft);
+			vec3 leaf = mix(vec3(0.013, 0.027, 0.008), vec3(0.054, 0.077, 0.017), light);
+			leaf *= mix(1.75, 1.0, smoothstep(5.0, 26.0, km));   // near enough to tell a tree, its sunlit side is what shows
+			float spruce = smoothstep(0.42, 0.62, 0.65 * n2k.g + 0.35 * n512.g);
+			leaf *= mix(vec3(1.12, 1.03, 0.88), vec3(0.60, 0.78, 0.82), spruce);
+			leaf *= 1.0 - 0.38 * smoothstep(0.58, 0.82, wood.crowns.g);
+			// From high up a deep layer of blue air lies over the wood, and yellow-green under blue is grey: there the leaf is a truer green.
+			leaf *= mix(vec3(1.0), vec3(0.60, 1.12, 0.52), smoothstep(0.002, 0.013, u_camera_altitude));
 			leaf = mix(leaf, leaf * vec3(0.62, 0.92, 1.05), 1.0 - smoothstep(2.0, 9.0, warm));
 			leaf = mix(leaf, leaf * vec3(1.9, 1.35, 0.95), dry);
-			col = mix(col, leaf, woods * 0.92);
-			vec2 wslope = s128 * 1.3 + s512 * 0.9;
-			if (px < 42.0) wslope += paint_slope_lod(gm + 5.0, 64.0, lod_base - 6.0) * 1.5;
-			lean = wslope * woods;
+			col = mix(col, leaf, woods * 0.94);
+			lean = wood.slope * mix(0.85, 0.50, smoothstep(3.0, 40.0, px)) * woods;
 		}
 	}
 

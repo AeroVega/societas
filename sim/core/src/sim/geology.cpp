@@ -119,7 +119,10 @@ static void remember_find(Ctx &x, const Group &g, int c, int k, bool seen) {
     v.role = VoiceRole::Elder;
     v.topic = VoiceTopic::Trade;
     v.speaker = person_name(x.world.seed(), key_of(x.world.seed(), g.people, c, k));
-    v.text = "We brought " + std::string(good_name(k)) + " home. Now we can " + uses[k - kCopper] + ".";
+    const std::string good = good_name(k);
+    v.text = least_told(s, g.id, {"We brought " + good + " home. Now we can " + uses[k - kCopper] + ".",
+                                  "There was " + good + " in the next place we looked, too. We know the signs now.",
+                                  "The young ones found " + good + " again, and came home singing."}, 0);
     v.truth = e.text;
     e.next = v.text + "   /   " + v.speaker + ", an elder at " + town(g);
     s.add(e);

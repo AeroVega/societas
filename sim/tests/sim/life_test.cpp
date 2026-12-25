@@ -241,6 +241,7 @@ TEST_CASE("saves keep the chemistry") {
     sim.tectonics().save(part2);  // Restless Ground: the plates, after the normals
     sim.climate().save_circulation(part2);  // the winds' shape and the sea, and when they are due
     part2.put<uint64_t>(0);
+    part2.put<int32_t>(sim.config().drainage_rule);  // how its rain finds the sea
     sim.craft().save(part2);  // what the worldbuilder made of the land
     sim.society().save_appendix(part2);
     sim.fate().save(part2);

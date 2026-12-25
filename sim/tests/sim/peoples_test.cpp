@@ -617,7 +617,8 @@ TEST_CASE("on a real world, a moved river takes its new channel, though the land
                 const int t = w.grid().neighbor(e2);
                 if (!d.land[t] || d.flow_km3[t] >= drainage::kRiverKm3) continue;
                 const RiverPlan p = plan_river(wide, sim.society_world_mut(), w.grid().center(t));
-                if (p.valid && p.from == c && !p.channel.empty() && d.receiver[p.channel.front()] == c) {
+                // (and that leaves some of the old bed dry: a move round a single cell leaves none)
+                if (p.valid && p.from == c && !p.channel.empty() && !p.old_course.empty() && d.receiver[p.channel.front()] == c) {
                     plan = p;
                     break;
                 }
@@ -626,6 +627,7 @@ TEST_CASE("on a real world, a moved river takes its new channel, though the land
         if (plan.valid) break;
     }
     REQUIRE(plan.valid);
+    REQUIRE(!plan.old_course.empty());
     const double flow = plan.flow_km3;
     // The drainage with the plan's channel in place (the move itself needs mana this young world lacks).
     const int n = w.grid().cell_count();

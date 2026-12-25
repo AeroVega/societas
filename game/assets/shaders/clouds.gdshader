@@ -19,11 +19,20 @@ uniform float shell = 1.016;       // radius of the shell (globe radii)
 uniform float opacity = 1.0;       // fades the shell out of the data overlays
 uniform float drift = 1.0;         // 0 holds the shapes still (reduced motion)
 uniform float cloud_amount = 1.0;  // 0 hides the clouds (the ash, haze and steam stay)
+uniform float cover_shown = 1.0;   // how far the sky has gone from the last season's cover to this one's (SimCore.clouds_shown)
 // The homeland's close-up view (sprint 5): the weather thins so the land
 // reads (a cast's own weather is drawn low down, by the air pass), and fine detail breaks up the cloud edges
 // a camera close to the ground would otherwise see as soft blobs.
 uniform float near_thin = 1.0;     // cloud opacity close up
 uniform float near_detail = 0.0;   // 0 from orbit, 1 close up
+global uniform float u_camera_altitude;
+
+// The camera climbs through this shell (1.016) on its way to orbit, and its near plane would cut the
+// part right under it in a straight line across the picture (playtest R70). So the shell gathers from
+// nothing over the heights where the clouds near the ground thin out (AirView.FULL to TOP), and what
+// lies close in front of the camera stays clear until the camera is well above.
+uniform vec2 passage = vec2(0.0155, 0.034);   // Globe.SHELL_INSIDE, SHELL_WHOLE
+const vec2 PASSAGE_NEAR = vec2(0.004, 0.060);
 
 varying float v_cloud;
 varying vec2 v_wind;
@@ -34,7 +43,9 @@ void vertex() {
 	int id = int(CUSTOM0.x + 0.5);
 	sphere_dir = normalize(VERTEX);
 	VERTEX = sphere_dir * shell;
-	v_cloud = fetch_d(id).r;
+	float two = fetch_d(id).r;   // two covers in one number (SimCore::ease_seasons)
+	float from = floor(two / 45.0);
+	v_cloud = mix(from, two - 45.0 * from, cover_shown) / 44.0;
 	v_wind = fetch_b(id).gb;
 	v_air = fetch_e(id);
 }
@@ -188,6 +199,8 @@ void fragment() {
 			acc = over(acc, vec3(0.46, 0.43, 0.35) * lit_c, a);
 		}
 		float alpha = clamp(acc.a, 0.0, 1.0) * opacity;
+		float climbed = smoothstep(passage.x, passage.y, u_camera_altitude);
+		alpha *= climbed * mix(smoothstep(PASSAGE_NEAR.x, PASSAGE_NEAR.y, length(VERTEX)), 1.0, climbed * climbed);
 		ALBEDO = acc.a > 1e-4 ? acc.rgb / acc.a : vec3(0.0);
 		ALPHA = alpha;
 	}

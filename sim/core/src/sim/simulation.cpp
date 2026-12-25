@@ -1493,6 +1493,7 @@ std::vector<uint8_t> Simulation::save(const SaveInfo &info) const {
     // Version 53: the winds' shape and the sea, as last solved.
     climate_->save_circulation(w);
     w.put(circulation_due_);
+    w.put<int32_t>(config_.drainage_rule);
     craft_.save(w);
     // Version 54: where the journey through the ages stands.
     if (in_ages()) ages_.save(w);
@@ -1673,6 +1674,12 @@ bool Simulation::load(const uint8_t *data, size_t size, std::string &error) {
         error = "corrupt winds and currents";
         return false;
     }
+    // Worlds from before version 57 keep the rivers their towns stand on.
+    int32_t drainage_rule = drainage::kLowest;
+    if (version >= 57 && (!r.get(drainage_rule) || drainage_rule < drainage::kLowest || drainage_rule > drainage::kLatestRule)) {
+        error = "corrupt rivers";
+        return false;
+    }
     Craft made;
     if (version < 53) {
         made.rules = 0;  // its volcanoes stay as they were
@@ -1713,6 +1720,7 @@ bool Simulation::load(const uint8_t *data, size_t size, std::string &error) {
     cfg.presets = presets;
     cfg.developer_mode = developer_mode != 0;
     cfg.circulation = loaded_climate->circulation();
+    cfg.drainage_rule = drainage_rule;
     config_ = cfg;
     params_ = params.clamped();
     // One sea level in Part 2: the society's, frozen at the commit.
@@ -1877,7 +1885,7 @@ void Simulation::act(int32_t kind, const Vec3 &where) {
             FineClimate fine;
             climate_->downscale(elevation_, params_.ocean_level_m, fine);
             const auto water = build_drainage(*grid_, elevation_, params_.ocean_level_m, fine.annual_temperature_c,
-                                              fine.annual_precipitation_mm, params_.radius_km);
+                                              fine.annual_precipitation_mm, params_.radius_km, {}, config_.drainage_rule);
             erode_land(*grid_, water, fine.annual_temperature_c, elevation_, params_.ocean_level_m, relief().max_height_m);
             crust_follows();
         }
@@ -2199,7 +2207,7 @@ void Simulation::build_society_world() {
     pass_sites_key_.clear();  // (another world, or this one with other water)
     society_view_ = SocietyView{};  // derived from the world being rebuilt
     society_world_.build(grid_, elevation_, society_.sea_level_m, params_.radius_km, config_.seed, normal_temp_,
-                         normal_rain_, species_.origin, society_.diversions, revealed_cells(society_));
+                         normal_rain_, species_.origin, society_.diversions, revealed_cells(society_), config_.drainage_rule);
     // Restless Ground: the ground the frozen plates made (built once per planet state).
     if (!ground_ || ground_serial_ != tectonic_serial_ || ground_grid_ != grid_generation_) {
         ground_ = build_ground_map(*tect_field_, *grid_, &craft_);

@@ -1414,7 +1414,7 @@ uint64_t next_world_generation() {
 void SocietyWorld::build(std::shared_ptr<const HexGrid> grid, const std::vector<float> &elevation, double sea,
                          double radius_km, uint64_t seed, const std::vector<uint16_t> &normal_temp,
                          const std::vector<uint16_t> &normal_rain, const Vec3 &home,
-                         const std::vector<Diversion> &diversions, const std::vector<int32_t> &salt_cells) {
+                         const std::vector<Diversion> &diversions, const std::vector<int32_t> &salt_cells, int drainage_rule) {
     generation_ = next_world_generation();
     grid_ = std::move(grid);
     salt_cells_ = salt_cells;
@@ -1432,7 +1432,7 @@ void SocietyWorld::build(std::shared_ptr<const HexGrid> grid, const std::vector<
         temp_[c] = half_to_float(normal_temp[c]);
         rain_[c] = std::max(0.0f, half_to_float(normal_rain[c]));
     }
-    drainage_ = build_drainage(*grid_, elevation_, sea_, temp_, rain_, radius_km_, diversions);
+    drainage_ = build_drainage(*grid_, elevation_, sea_, temp_, rain_, radius_km_, diversions, drainage_rule);
     springs_.clear();     // Powers That Grow: set again after the build (sync_powers)
     pass_.clear();
     pass_list_.clear();

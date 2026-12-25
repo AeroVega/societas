@@ -9,10 +9,12 @@
 
 #include <godot_cpp/classes/image.hpp>
 #include <godot_cpp/classes/mesh.hpp>
+#include <godot_cpp/classes/time.hpp>
 
 #include "societas/sim/settlements.h"
 #include "societas/sim/region.h"
 #include "societas/sim/river_course.h"
+#include "societas/terrain/road_line.h"
 #include "societas/util/parallel.h"
 
 using namespace godot;
@@ -1931,6 +1933,7 @@ void SimCore::sync_road_clearance(int64_t serial, double cell_step, const Packed
 }
 
 constexpr int kTradeLineChunks = 384;
+constexpr float kLongAgo = -1000.0f;
 
 inline int trade_chunk_of_dir(const Vector3 &d) {
     const float ax = std::fabs(d.x), ay = std::fabs(d.y), az = std::fabs(d.z);
@@ -1954,7 +1957,14 @@ inline int trade_chunk_of_dir(const Vector3 &d) {
     return face * 64 + iv * 8 + iu;
 }
 
-static Dictionary trade_line_chunks_from_data(const TradeViewData &data, int band, double planet_km,
+// `since`: when each stretch of a way was first drawn (seconds of the engine's clock), by its two cells and
+// whether it is at sea; the line fades in over its first seconds (trade_line.gdshader).
+using WaySince = std::unordered_map<uint64_t, float>;
+inline uint64_t way_key(int a, int b, bool sea) {
+    return (uint64_t(sea) << 63) | (uint64_t(std::min(a, b)) << 32) | uint32_t(std::max(a, b));
+}
+
+static Dictionary trade_line_chunks_from_data(const TradeViewData &data, const LaidRoads *laid, const WaySince &since, int band, double planet_km,
                                               const PackedInt64Array &prev_hashes) {
     Dictionary out;
     PackedInt64Array hashes;
@@ -2017,6 +2027,7 @@ static Dictionary trade_line_chunks_from_data(const TradeViewData &data, int ban
         const float half_w = 0.5f * width_km;
         const Color col = p.open ? kGoodColours[std::clamp(p.main_good, 0, 14)] : kClosedColour;
         float along = 0.0f;  // km from the first end, so dashes run on over every stretch
+        float born = kLongAgo;
 
         auto emit_seg = [&](const Vector3 &a, const Vector3 &b, const Color &c, float km0, float km1) {
             ChunkBuf &cb = chunks[static_cast<size_t>(trade_chunk_of_dir(a))];
@@ -2028,7 +2039,7 @@ static Dictionary trade_line_chunks_from_data(const TradeViewData &data, int ban
                 cb.verts.push_back(k < 2 ? a : b);
                 cb.sides.push_back(side);
                 cb.uvs.push_back(Vector2(k < 2 ? km0 : km1, k % 2 == 0 ? -half_w : half_w));
-                cb.styles.push_back(Vector2(style, 0.0f));
+                cb.styles.push_back(Vector2(style, born));
                 cb.cols.push_back(c);
             }
             cb.idx.push_back(base + 0);
@@ -2054,6 +2065,8 @@ static Dictionary trade_line_chunks_from_data(const TradeViewData &data, int ban
             if (mode == 1) continue;  // RIVER
             const bool at_sea = mode == 2;
             if (i % kWaySteps == 0) {
+                const auto seen = since.find(way_key(p.cells[i / kWaySteps], p.cells[i / kWaySteps + 1], at_sea));
+                born = seen != since.end() ? seen->second : kLongAgo;
                 const size_t j = i / kWaySteps;
                 const int a = p.cells[j], b = p.cells[j + 1];
                 const uint64_t key = (uint64_t(std::min(a, b)) << 32) | uint32_t(std::max(a, b));
@@ -2062,6 +2075,22 @@ static Dictionary trade_line_chunks_from_data(const TradeViewData &data, int ban
                 if (!set_ref.insert(key).second) {
                     for (size_t k = i + 1; k < i + kWaySteps && k + 1 < n; ++k)
                         along += p.points[k].distance_to(p.points[k + 1]) * static_cast<float>(planet_km);
+                    i += kWaySteps - 1;
+                    continue;
+                }
+            }
+            if (mode == 0 && laid && i % kWaySteps == 0) {
+                // The way goes with the road, where that turns to keep to a river's bank.
+                const int a = p.cells[i / kWaySteps], b = p.cells[i / kWaySteps + 1];
+                const auto turned = laid->by_edge.find((uint64_t(std::min(a, b)) << 32) | uint32_t(std::max(a, b)));
+                if (turned != laid->by_edge.end()) {
+                    const std::vector<Vector3> &line = laid->roads[turned->second].points;
+                    along = from_km;
+                    for (size_t k = 0; k + 1 < line.size(); ++k) {
+                        const float next = along + line[k].distance_to(line[k + 1]) * static_cast<float>(planet_km);
+                        emit_seg(line[k] * (1.0f + 0.035f * inv_km), line[k + 1] * (1.0f + 0.035f * inv_km), col, along, next);
+                        along = next;
+                    }
                     i += kWaySteps - 1;
                     continue;
                 }
@@ -2901,7 +2930,23 @@ Dictionary SimCore::prepare_trade_view(double now_years, double shown_closed_yea
     data->dock_hash = hash_xfs(data->dock_transforms);
     data->cargo_hash = hash_xfs(data->cargo_transforms);
 
-    Dictionary line_chunks = trade_line_chunks_from_data(*data, band, planet_km, prev_chunk_hashes);
+    WaySince since;
+    {
+        std::lock_guard<std::mutex> lock(trade_mu_);
+        const float now = static_cast<float>(Time::get_singleton()->get_ticks_msec()) * 0.001f;
+        bool known = false;  // none of these was drawn before: another world, or the first of this one
+        for (const TradePairEntry &p : data->pairs) {  // (closed ways too, or one that opens and closes would keep forming)
+            for (size_t i = 0; i + 1 < p.cells.size() && i < p.modes.size(); ++i) {
+                const uint64_t key = way_key(p.cells[i], p.cells[i + 1], p.modes[i] == 2);
+                const auto it = way_since_.find(key);
+                known = known || it != way_since_.end();
+                since.emplace(key, it != way_since_.end() ? it->second : now);
+            }
+        }
+        if (!known) for (auto &kv : since) kv.second = kLongAgo;
+        way_since_ = since;
+    }
+    Dictionary line_chunks = trade_line_chunks_from_data(*data, lay_roads(*data).get(), since, band, planet_km, prev_chunk_hashes);
     summary["pair_count"] = static_cast<int>(data->pairs.size());
     summary["route_count"] = static_cast<int>(data->routes.size());
     summary["line_chunks"] = line_chunks;
@@ -3008,7 +3053,14 @@ Dictionary SimCore::build_trade_line_chunks(int band, double planet_km,
         empty["dirty"] = Array();
         return empty;
     }
-    return trade_line_chunks_from_data(*data, band, planet_km, prev_chunk_hashes);
+    std::shared_ptr<const LaidRoads> laid;  // as they are ready: this may be the main thread
+    WaySince since;
+    {
+        std::lock_guard<std::mutex> lock(trade_mu_);
+        since = way_since_;
+        if (laid_roads_ && laid_roads_->roads_key == data->roads_key) laid = laid_roads_;
+    }
+    return trade_line_chunks_from_data(*data, laid.get(), since, band, planet_km, prev_chunk_hashes);
 }
 
 // TownActivityView supplies terrain-fitted paths and the detail levels in
@@ -3391,6 +3443,31 @@ PackedInt32Array SimCore::step_trade_traffic(
         for (size_t i = 0; i < data->pairs.size(); ++i) trade_cand_pairs_.push_back(static_cast<uint32_t>(i));
     }
 
+    std::shared_ptr<const LaidRoads> laid;
+    {
+        std::lock_guard<std::mutex> lock(trade_mu_);
+        if (laid_roads_ && laid_roads_->roads_key == data->roads_key && laid_roads_->roads.size() == data->road_edges.size()) laid = laid_roads_;
+    }
+    // Where something on a land way is: on the road as it is laid past the rivers, once it is.
+    auto on_road = [&](const TradePairEntry &p, float at) -> std::pair<const std::vector<Vector3> *, float> {
+        const size_t i = std::min(static_cast<size_t>(at) / kWaySteps, p.cells.size() - 2);
+        if (!laid || laid->by_edge.empty()) return {&p.points, at};
+        const uint64_t ek = (static_cast<uint64_t>(std::min(p.cells[i], p.cells[i + 1])) << 32) | static_cast<uint64_t>(std::max(p.cells[i], p.cells[i + 1]));
+        const auto found = laid->by_edge.find(ek);
+        if (found == laid->by_edge.end()) return {&p.points, at};
+        const LaidRoad &road = laid->roads[found->second];
+        float t = std::clamp(at / kWaySteps - static_cast<float>(i), 0.0f, 1.0f);
+        if (data->road_edges[found->second].cell_a != p.cells[i]) t = 1.0f - t;
+        const float s = t * road.until.back();
+        const size_t k = std::clamp<size_t>(std::upper_bound(road.until.begin(), road.until.end(), s) - road.until.begin(), 1, road.until.size() - 1);
+        const float step = std::max(road.until[k] - road.until[k - 1], 1e-6f);
+        return {&road.points, static_cast<float>(k - 1) + std::clamp((s - road.until[k - 1]) / step, 0.0f, 0.999f)};
+    };
+    auto against = [&](const TradePairEntry &p, float at, const std::vector<Vector3> *line) {  // the laid road runs the other way
+        if (line == &p.points) return false;
+        const size_t i = std::min(static_cast<size_t>(at) / kWaySteps, p.cells.size() - 2);
+        return line->front().distance_squared_to(p.points[i * kWaySteps]) > line->back().distance_squared_to(p.points[i * kWaySteps]);
+    };
     for (const uint32_t pi : trade_cand_pairs_) {
         const bool wagons_full = (wagons0.size() + wagons1.size() + packs0.size() + packs1.size()) >= kDotsMax * 2;
         const bool dots_full = !show_dots || static_cast<int>(dots.size()) >= kDotsMax;
@@ -3435,7 +3512,9 @@ PackedInt32Array SimCore::step_trade_traffic(
                 if (k / kWaySteps < static_cast<int>(p.modes.size()) && p.modes[k / kWaySteps] != 0) continue;
                 // Reject distant/off-screen traffic before constructing a basis.
                 // One kilometre covers the wagon's lane offset and lift.
-                const Vector3 point = p.points[k].lerp(p.points[k + 1], at - k);
+                const auto [line, along] = on_road(p, at);
+                const int lk = static_cast<int>(along);
+                const Vector3 point = lk + 1 < static_cast<int>(line->size()) ? (*line)[lk].lerp((*line)[lk + 1], along - lk) : line->back();
                 if (has_cam) {
                     if ((!show_dots || dots.size() >= kDotsMax) &&
                         cam_pos.distance_to(point) * planet_km > wagon_far_max + 1.0) continue;
@@ -3453,7 +3532,7 @@ PackedInt32Array SimCore::step_trade_traffic(
                     continue;
                 }
                 Vector3 local;
-                const Transform3D wt = on_path(p.points, at, wagon_s, !forward, 0.001f / static_cast<float>(planet_km), 0.22f,
+                const Transform3D wt = on_path(*line, along, wagon_s, !forward != against(p, at, line), 0.001f / static_cast<float>(planet_km), 0.22f,
                                                anchor, &local);
                 const float d = has_cam ? cam_pos.distance_to(wt.origin) * static_cast<float>(planet_km) : 0.0f;
                 if (has_cam && !includes_frustum(planes, cam_pos, wt.origin, actor_radius, turn_margin)) continue;
@@ -3804,6 +3883,198 @@ Array SimCore::get_river_crossings() const {
     return out;
 }
 
+// Where the crossings near `focus` stand on the drawn land: a route's crossing is known by its river cell, some
+// 28 km across, and the road drawn along that route meets the drawn river at one point of it. Each entry is
+// get_river_crossings' own with `dir` moved to that point, and:
+//   on_road  whether a drawn road crosses there (false for a bridge whose routes have since gone another way)
+//   a, b     on the road, where it comes to the water and where it leaves it (with on_road)
+//   half_km  half the river's width there (with on_road)
+std::shared_ptr<const LaidRoads> SimCore::lay_roads(const TradeViewData &trade) const {
+    std::lock_guard<std::mutex> laying(laying_mu_);
+    std::shared_ptr<const LaidRoads> ready;
+    {
+        std::lock_guard<std::mutex> lock(trade_mu_);
+        ready = laid_roads_;
+    }
+    std::shared_ptr<const RiverMaskMirror> rivers;
+    std::shared_ptr<const CachedRiverSphere> sphere;
+    {
+        std::lock_guard<std::mutex> lock(spatial_mu_);
+        rivers = river_mask_;
+        sphere = river_sphere_;
+    }
+    uint64_t tiles = 0;
+    {
+        std::lock_guard<std::mutex> lock(patch_mutex_);
+        if (active_tiles_) tiles = active_tiles_->revision;
+    }
+    const std::shared_ptr<const core::Snapshot> snap = current_snapshot();
+    if (!snap || !snap->grid) return nullptr;
+    const bool watered = rivers && !rivers->is_empty();
+    uint64_t key = trade.roads_key;
+    const int64_t serial = rivers ? rivers->serial : 0;
+    core::fnv1a(key, &serial, sizeof(serial));
+    core::fnv1a(key, &tiles, sizeof(tiles));
+    core::fnv1a(key, &trade.exaggeration, sizeof(trade.exaggeration));
+    if (ready && ready->key == key) return ready;
+
+    auto out = std::make_shared<LaidRoads>();
+    out->key = key;
+    out->roads_key = trade.roads_key;
+    out->rivers = serial;
+    const double km = watered ? rivers->planet_km : trade.planet_km;
+    const core::DrawnLand drawn = drawn_land(*snap, nullptr);
+    const core::RoadWater water{[&](const core::Vec3 &d) { return static_cast<double>(rivers->clearance_dir(to_godot(d))); },
+                                [&](const core::Vec3 &d) { return drawn.wet(d); }};
+    // Each road's way, and the ways not laid yet: those are laid side by side, a few milliseconds each.
+    struct Way {
+        std::vector<core::Vec3> points;
+        uint64_t sig = 0xcbf29ce484222325ull;
+    };
+    std::vector<Way> ways(trade.road_edges.size());
+    std::unordered_map<uint64_t, RoadLine> lines;  // the ones still in use, kept for the next change
+    std::vector<std::pair<const Way *, RoadLine *>> fresh;
+    for (size_t r = 0; watered && r < ways.size(); ++r) {
+        if (trade.road_edges[r].points.size() < 2) continue;
+        Way &way = ways[r];
+        core::fnv1a(way.sig, &serial, sizeof(serial));
+        for (const Vector3 &p : trade.road_edges[r].points) {
+            way.points.push_back(core::normalize(to_core(p)));
+            const core::Vec3 &d = way.points.back();
+            const int32_t about[3] = {int32_t(std::lround(d.x * 1e5)), int32_t(std::lround(d.y * 1e5)), int32_t(std::lround(d.z * 1e5))};
+            core::fnv1a(way.sig, about, sizeof(about));
+        }
+        const auto [line, first] = lines.try_emplace(way.sig);
+        if (!first) continue;
+        if (const auto known = road_lines_.find(way.sig); known != road_lines_.end()) line->second = known->second;
+        else fresh.emplace_back(&way, &line->second);  // (a map's entries stay where they are)
+    }
+    core::parallel_for(
+        static_cast<int>(fresh.size()), core::parallel_threads(),
+        [&](int begin, int end) {
+            for (int i = begin; i < end; ++i) {
+                RoadLine &line = *fresh[static_cast<size_t>(i)].second;
+                line.points = core::road_line(fresh[static_cast<size_t>(i)].first->points, km, water);
+                line.over = core::road_over_water(line.points, km, water);
+            }
+        },
+        1);
+    for (size_t r = 0; r < ways.size(); ++r) {
+        const RoadEdgeEntry &e = trade.road_edges[r];
+        LaidRoad road;
+        road.points = e.points;
+        if (!ways[r].points.empty()) {
+            const RoadLine &line = lines.at(ways[r].sig);
+            if (line.points.size() != e.points.size()) {
+                std::vector<Vector3> placed;
+                for (const core::Vec3 &p : place_on_land_snap(*snap, trade.known_center, trade.known_angle, line.points,
+                                                              trade.exaggeration, true))
+                    placed.push_back(to_godot(p));
+                if (placed.size() == line.points.size()) {
+                    road.points = std::move(placed);
+                    out->by_edge[e.edge_key] = static_cast<uint32_t>(out->roads.size());
+                }
+            }
+            for (const core::RoadOverWater &o : line.over) {
+                const auto hit = rivers->nearest_dir(to_godot(o.mid));
+                LaidCrossing c;
+                c.from = to_godot(o.from);
+                c.to = to_godot(o.to);
+                c.mid = to_godot(o.mid);
+                c.half_km = hit.half_km;
+                c.paved = e.paved;
+                if (sphere && hit.reach >= 0 && static_cast<size_t>(hit.reach) < sphere->from_dirs.size()) {
+                    c.cells[0] = static_cast<int32_t>(snap->grid->cell_at(to_core(sphere->from_dirs[hit.reach])));
+                    c.cells[1] = static_cast<int32_t>(snap->grid->cell_at(to_core(sphere->to_dirs[hit.reach])));
+                }
+                out->crossings.push_back(c);
+            }
+        }
+        road.until.push_back(0.0f);
+        for (size_t i = 1; i < road.points.size(); ++i)
+            road.until.push_back(road.until.back() + static_cast<float>(road.points[i].distance_to(road.points[i - 1]) * km));
+        out->roads.push_back(std::move(road));
+    }
+    road_lines_ = std::move(lines);
+    std::lock_guard<std::mutex> lock(trade_mu_);
+    laid_roads_ = out;
+    return out;
+}
+
+bool SimCore::roads_laid() const {
+    int64_t rivers = 0;
+    {
+        std::lock_guard<std::mutex> lock(spatial_mu_);
+        if (river_mask_) rivers = river_mask_->serial;
+    }
+    std::lock_guard<std::mutex> lock(trade_mu_);
+    return laid_roads_ && laid_roads_->rivers == rivers;
+}
+
+int64_t SimCore::get_crossing_places_key() const {
+    uint64_t key = 0xcbf29ce484222325ull;
+    {
+        std::lock_guard<std::mutex> lock(trade_mu_);
+        if (active_trade_) key = active_trade_->roads_key;
+    }
+    {
+        std::lock_guard<std::mutex> lock(spatial_mu_);
+        const int64_t serial = river_mask_ ? river_mask_->serial : 0;
+        core::fnv1a(key, &serial, sizeof(serial));
+    }
+    const Array all = get_river_crossings();
+    for (int64_t i = 0; i < all.size(); ++i) {
+        const Dictionary c = all[i];
+        const int32_t now[3] = {int32_t(c["cell"]), int32_t(c["kind"]), bool(c["busy"]) ? 1 : 0};
+        core::fnv1a(key, now, sizeof(now));
+    }
+    return static_cast<int64_t>(key);
+}
+
+Array SimCore::get_crossing_places(const Vector3 &focus, double reach_km) const {
+    Array out;
+    std::shared_ptr<TradeViewData> trade;
+    {
+        std::lock_guard<std::mutex> lock(trade_mu_);
+        trade = active_trade_;
+    }
+    const std::shared_ptr<const LaidRoads> laid = trade ? lay_roads(*trade) : nullptr;
+    const std::shared_ptr<const core::Snapshot> snap = current_snapshot();
+    const Array all = get_river_crossings();
+    if (!laid || !snap || !snap->grid) return all;
+    const double km = snap->params.radius_km;
+    const Vector3 at = focus.normalized();
+    auto near = [&](const Vector3 &dir, double beyond_km) { return static_cast<double>(dir.angle_to(at)) * km <= reach_km + beyond_km; };
+    std::unordered_map<int32_t, int64_t> by_cell;
+    for (int64_t i = 0; i < all.size(); ++i) by_cell.emplace(int32_t(Dictionary(all[i])["cell"]), i);
+    std::unordered_set<int64_t> placed;
+    for (const LaidCrossing &c : laid->crossings) {
+        for (const int32_t cell : c.cells) {
+            const auto found = by_cell.find(cell);
+            if (found == by_cell.end()) continue;
+            placed.insert(found->second);
+            if (!near(c.mid, 0.0)) break;
+            Dictionary d = Dictionary(all[found->second]).duplicate();
+            d["dir"] = c.mid;
+            d["a"] = c.from;
+            d["b"] = c.to;
+            d["half_km"] = c.half_km;
+            d["paved"] = c.paved;
+            d["on_road"] = true;
+            out.push_back(d);
+            break;
+        }
+    }
+    for (int64_t i = 0; i < all.size(); ++i) {
+        const Dictionary c = all[i];
+        if (placed.count(i) || !near(Vector3(c["dir"]), 0.0)) continue;
+        Dictionary d = c.duplicate();
+        d["on_road"] = false;
+        out.push_back(d);
+    }
+    return out;
+}
+
 Array SimCore::get_sea_landings() const {
     Array out;
     std::shared_ptr<TradeViewData> data;
@@ -3867,15 +4138,17 @@ Array SimCore::get_trade_road_edges() const {
         data = active_trade_;
     }
     if (!data) return out;
+    const std::shared_ptr<const LaidRoads> laid = lay_roads(*data);
     const size_t n = data->road_edges.size();
     out.resize(static_cast<int64_t>(n));
     for (size_t i = 0; i < n; ++i) {
         const RoadEdgeEntry &e = data->road_edges[i];
         Array item;
         item.resize(5);
+        const std::vector<Vector3> &line = laid && laid->roads.size() == n ? laid->roads[i].points : e.points;
         PackedVector3Array points;
-        points.resize(e.points.size());
-        std::memcpy(points.ptrw(), e.points.data(), e.points.size() * sizeof(Vector3));
+        points.resize(line.size());
+        std::memcpy(points.ptrw(), line.data(), line.size() * sizeof(Vector3));
         item[4] = points;
         item[0] = static_cast<int64_t>(e.edge_key);
         item[1] = e.dir_a;

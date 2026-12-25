@@ -95,7 +95,9 @@ class Cell:
         a = np.array(self.img)
         solid = Image.fromarray(((a > 0) * 255).astype(np.uint8))
         from PIL import ImageFilter
-        grown = solid.filter(ImageFilter.MaxFilter(2 * int(halo * 0.5 * self.n) // 2 * 2 + 1))
+        grown = solid
+        for step in halo_steps(2 * int(halo * 0.5 * self.n) // 2 * 2 + 1):
+            grown = grown.filter(ImageFilter.MaxFilter(step))
         g = np.array(grown) > 0
         a = np.where((a == 0) & g, HALO, a)
         n, s = self.size, SS
@@ -104,6 +106,12 @@ class Cell:
             out[:, :, k] = (a == ch).reshape(n, s, n, s).mean(axis=(1, 3))
         out[:, :, 3] = (a > 0).reshape(n, s, n, s).mean(axis=(1, 3))
         return out
+
+
+def halo_steps(width):
+    """The small square filters that together grow a shape as one of this (odd) width does, far sooner."""
+    reach = width // 2
+    return [5] * (reach // 2) + [3] * (reach % 2)
 
 
 def atlas(cells, cols, size, name):
@@ -218,126 +226,225 @@ def settlement_cells(size=256):
 
 # --- land glyphs ---------------------------------------------------------------------------------
 # Cells (see map_glyphs.gd): 0 conifer, 1 broadleaf, 2 palm, 3 peak, 4 snowy peak, 5 hills, 6 dunes,
-# 7 marsh reeds, 8 shrub, 9 acacia, 10 waves, 11 tundra and grass tufts.
-# Channels: ink = the outline (and the waves' crest), paper = the lit side, accent = the shaded side;
-# the shader gives each glyph its own three colours.
+# 7 marsh reeds, 8 shrub, 9 acacia, 10 waves, 11 tundra and grass tufts. The twelve are drawn GLYPH_VARIANTS
+# times over, one block under the other, no two alike: map_glyph.gdshader picks one by the place, so a
+# range or a wood is not one stamp repeated.
+# Drawn as an engraver would on an old map, to sit with the settlement symbols: one thin ink line, a pale
+# wash on the lit side (left), hatching on the shaded side, and no line along the foot, where the land goes on.
+# Channels: ink = the lines, paper = the lit wash, accent = the shaded wash; the shader gives each glyph
+# its own three colours.
+
+GLYPH_VARIANTS = 3
+LINE = 0.052
+
 
 def arc_pts(cx, cy, rx, ry, a0, a1, n=24):
     return [(cx + math.cos(a0 + (a1 - a0) * i / n) * rx, cy + math.sin(a0 + (a1 - a0) * i / n) * ry) for i in range(n + 1)]
 
 
+def rough_line(c, a, b, amount, depth=3):
+    """The way from a to b as a hand draws a slope: broken in halves, each set a little aside."""
+    if depth == 0:
+        return [a, b]
+    m = ((a[0] + b[0]) / 2 + c.rng.uniform(-amount, amount), (a[1] + b[1]) / 2 + c.rng.uniform(-amount, amount) * 0.7)
+    return rough_line(c, a, m, amount * 0.5, depth - 1)[:-1] + rough_line(c, m, b, amount * 0.5, depth - 1)
+
+
+def along(pts, t):
+    """The point a share t along a line of points, by the points' own spacing."""
+    k = t * (len(pts) - 1)
+    i = min(int(k), len(pts) - 2)
+    f = k - i
+    return (pts[i][0] * (1 - f) + pts[i + 1][0] * f, pts[i][1] * (1 - f) + pts[i + 1][1] * f)
+
+
+def mountain(c, x, top, foot, left, right, snow=False, hatches=5):
+    """One summit: a lit face, a shaded face hatched down the slope, and the ridge that parts them."""
+    peak = (x, top)
+    lit = rough_line(c, peak, (x - left, foot), 0.055)
+    dark = rough_line(c, peak, (x + right, foot), 0.055)
+    spur = rough_line(c, peak, (x + right * c.rng.uniform(0.05, 0.22), foot * 0.92 + top * 0.08), 0.07)
+    c.d.polygon([(c.u(px), c.u(py)) for px, py in lit + spur[::-1]], fill=PAPER)
+    c.d.polygon([(c.u(px), c.u(py)) for px, py in dark + spur[::-1]], fill=ACCENT)
+    if snow:
+        line = 0.36 + c.rng.uniform(-0.04, 0.05)
+        edge = [along(lit, line)]
+        for k in range(1, 5):
+            s = k / 5.0
+            a, b = along(lit, line), along(dark, line)
+            edge.append((a[0] * (1 - s) + b[0] * s, a[1] * (1 - s) + b[1] * s + (0.10 if k % 2 else -0.07)))
+        edge.append(along(dark, line))
+        cap = [along(lit, line * i / 6) for i in range(7)] + edge[1:-1] + [along(dark, line * i / 6) for i in range(6, -1, -1)]
+        c.d.polygon([(c.u(px), c.u(py)) for px, py in cap], fill=PAPER)
+    first = 0.46 if snow else 0.20
+    for k in range(hatches):
+        s = first + (0.94 - first) * (k + 0.3 * c.rng.random()) / hatches
+        a = along(dark, s)
+        b = along(spur, min(s + 0.20, 1.0))
+        reach = c.rng.uniform(0.40, 0.62)
+        c.stroke([a, (a[0] * (1 - reach) + b[0] * reach, a[1] * (1 - reach) + b[1] * reach + 0.03)], LINE * 0.66)
+    c.stroke(spur[: max(2, int(len(spur) * 0.72))], LINE * 0.72)
+    c.stroke(lit, LINE)
+    c.stroke(dark, LINE * 1.25)
+
+
+def fir(c, x, foot, tall, wide):
+    """A slim fir: ragged boughs either side of its trunk, the right side in shade."""
+    top = foot - tall
+    tiers = 4
+    lit, dark = [(x, top)], [(x, top)]
+    for k in range(1, tiers + 1):
+        y = top + (tall * 0.88) * k / tiers
+        w = wide * (0.30 + 0.70 * k / tiers) * c.rng.uniform(0.90, 1.08)
+        lit += [(x - w, y), (x - w * 0.46, y - tall * 0.03)]
+        dark += [(x + w, y), (x + w * 0.46, y - tall * 0.03)]
+    lit, dark = lit[:-1], dark[:-1]
+    c.stroke([(x, foot - tall * 0.14), (x, foot)], LINE * 1.2)
+    c.d.polygon([(c.u(px), c.u(py)) for px, py in lit + [(x, lit[-1][1])]], fill=PAPER)
+    c.d.polygon([(c.u(px), c.u(py)) for px, py in dark + [(x, dark[-1][1])]], fill=ACCENT)
+    c.stroke(lit, LINE * 0.8)
+    c.stroke(dark, LINE)
+    c.stroke([lit[-1], (x, lit[-1][1] + 0.025), dark[-1]], LINE * 0.8)
+
+
+def crown(c, x, y, r, foot):
+    """A round-headed tree: a scalloped crown on a short trunk, a few leaf strokes on its shaded side."""
+    c.stroke([(x, y + r * 0.6), (x + c.rng.uniform(-0.02, 0.02), foot)], LINE * 1.3)
+    lobes = c.rng.choice((6, 7, 8))
+    turn = c.rng.uniform(0, math.tau)
+    pts = []
+    for i in range(72):
+        a = math.tau * i / 72
+        w = 1.0 + 0.085 * abs(math.sin(lobes * 0.5 * a + turn)) - 0.04
+        pts.append((x + math.cos(a) * r * w, y + math.sin(a) * r * 0.90 * w))
+    c.d.polygon([(c.u(px), c.u(py)) for px, py in pts], fill=ACCENT)
+    c.blob(x - r * 0.20, y - r * 0.16, r * 0.70, r * 0.66, PAPER, None, 0.0, 0.05)
+    c.stroke(pts + [pts[0]], LINE)
+    for k in range(3):
+        a = 0.05 + 0.50 * k + c.rng.uniform(-0.08, 0.08)
+        c.stroke(arc_pts(x, y, r * 0.66, r * 0.60, a, a + 0.34, 6), LINE * 0.7)
+
+
 def glyph_cells(size=128):
     cells = []
+    for variant in range(GLYPH_VARIANTS):
+        cells += glyph_block(size, variant)
+    return cells
 
-    # 0 Conifer: three tiers of boughs, the right side in shade.
-    c = Cell(size, 30)
-    c.poly([(-0.07, 0.62), (0.07, 0.62), (0.07, 0.92), (-0.07, 0.92)], INK, None, 0.0, 0.004)
-    for top, half, base in ((-0.95, 0.46, -0.30), (-0.58, 0.62, 0.12), (-0.20, 0.80, 0.68)):
-        c.poly([(0.0, top), (-half, base), (half, base)], PAPER, INK, 0.07, 0.01)
-        c.poly([(0.0, top), (half, base), (0.04, base)], ACCENT, None, 0.0, 0.004)
-        c.stroke([(0.0, top), (half, base), (-half, base), (0.0, top)], 0.07)
+
+def glyph_block(size, v):
+    cells = []
+    seed = 100 * v
+
+    # 0 Conifers: a few slim firs of unlike heights.
+    c = Cell(size, 30 + seed)
+    for x, foot, tall, wide in (((-0.42, 0.70, 1.10, 0.27), (0.40, 0.72, 1.24, 0.29), (0.0, 0.90, 1.52, 0.33)),
+                                ((0.34, 0.68, 1.44, 0.31), (-0.26, 0.88, 1.24, 0.31)),
+                                ((-0.44, 0.74, 1.36, 0.29), (0.06, 0.66, 1.02, 0.25), (0.44, 0.90, 1.34, 0.31)))[v]:
+        fir(c, x, foot, tall, wide)
     cells.append(c.finish(0.0))
 
-    # 1 Broadleaf: a round crown of three lobes on a short trunk.
-    c = Cell(size, 31)
-    c.poly([(-0.09, 0.5), (0.09, 0.5), (0.11, 0.92), (-0.11, 0.92)], INK, None, 0.0, 0.004)
-    for cx, cy, r in ((-0.40, 0.02, 0.44), (0.40, 0.04, 0.44), (0.0, -0.40, 0.52), (0.0, 0.18, 0.5)):
-        c.blob(cx, cy, r, r * 0.92, ACCENT, None, 0.0, 0.03)
-    for cx, cy, r in ((-0.40, -0.04, 0.34), (0.02, -0.44, 0.42), (-0.02, 0.1, 0.38)):
-        c.blob(cx, cy, r, r * 0.92, PAPER, None, 0.0, 0.03)
-    for cx, cy, r in ((-0.40, 0.02, 0.44), (0.40, 0.04, 0.44), (0.0, -0.40, 0.52)):
-        pts = c.blob_pts(cx, cy, r, r * 0.92, 0.03)
-        c.stroke_px(pts[len(pts) // 2 - 4: len(pts) - 4] if cx <= 0 else pts[:len(pts) // 2], 0.06)
+    # 1 Broadleaves: two or three round crowns, the near one in front.
+    c = Cell(size, 31 + seed)
+    for x, y, r, foot in (((-0.42, 0.02, 0.36, 0.72), (0.44, -0.04, 0.38, 0.70), (0.0, 0.18, 0.44, 0.90)),
+                          ((0.30, -0.12, 0.48, 0.74), (-0.34, 0.20, 0.42, 0.90)),
+                          ((0.02, -0.26, 0.40, 0.60), (-0.46, 0.14, 0.36, 0.82), (0.42, 0.18, 0.42, 0.90)))[v]:
+        crown(c, x, y, r, foot)
     cells.append(c.finish(0.0))
 
-    # 2 Palm: a leaning trunk and a fan of fronds.
-    c = Cell(size, 32)
-    c.stroke([(-0.05, 0.92), (0.02, 0.4), (0.14, -0.1)], 0.1)
-    for ang in (-2.7, -2.1, -1.5, -0.9, -0.3, 0.3):
-        a = ang
-        tip = (0.14 + math.cos(a) * 0.82, -0.1 + math.sin(a) * 0.55 + 0.18)
-        mid = (0.14 + math.cos(a) * 0.4, -0.1 + math.sin(a) * 0.4 - 0.1)
-        c.poly([(0.14, -0.1), (mid[0] - 0.1 * math.sin(a), mid[1] + 0.1 * math.cos(a)), tip,
-                (mid[0] + 0.1 * math.sin(a), mid[1] - 0.1 * math.cos(a))], PAPER if ang < -1.5 else ACCENT, INK, 0.05, 0.006)
+    # 2 Palms: a leaning trunk and a fan of fronds, or a pair.
+    c = Cell(size, 32 + seed)
+    for x, foot, tall, lean, sc in (((-0.05, 0.92, 1.0, 0.20, 1.0),), ((0.05, 0.92, 1.05, -0.22, 0.95),),
+                                    ((-0.34, 0.80, 0.85, -0.10, 0.70), (0.26, 0.92, 1.15, 0.12, 0.80)))[v]:
+        hx, hy = x + lean, foot - tall
+        c.stroke([(x, foot), (x + lean * 0.35, foot - tall * 0.5), (hx, hy)], LINE * 1.7)
+        for ang in (-2.75, -2.15, -1.5, -0.9, -0.35, 0.25):
+            tip = (hx + math.cos(ang) * 0.70 * sc, hy + math.sin(ang) * 0.42 * sc + 0.24 * sc)
+            mid = (hx + math.cos(ang) * 0.42 * sc, hy + math.sin(ang) * 0.42 * sc - 0.06)
+            wide = 0.085 * sc
+            c.poly([(hx, hy), (mid[0] - wide * math.sin(ang), mid[1] + wide * math.cos(ang)), tip,
+                    (mid[0] + wide * math.sin(ang), mid[1] - wide * math.cos(ang))], PAPER if ang < -1.5 else ACCENT, INK, LINE * 0.8, 0.006)
     cells.append(c.finish(0.0))
 
-    # 3 Peak: a big and a small summit, the right faces in shade.
-    c = Cell(size, 33)
-    c.poly([(-0.95, 0.82), (-0.22, -0.88), (0.24, -0.1), (0.46, -0.4), (0.98, 0.82)], PAPER, INK, 0.075, 0.01)
-    c.poly([(-0.22, -0.88), (0.24, -0.1), (0.46, -0.4), (0.98, 0.82), (0.12, 0.82), (-0.02, 0.2)], ACCENT, None, 0.0, 0.004)
-    c.stroke([(-0.22, -0.88), (-0.02, 0.2), (0.12, 0.82)], 0.05)
-    c.stroke([(0.46, -0.4), (0.52, 0.2), (0.36, 0.82)], 0.04)
-    c.stroke([(-0.95, 0.82), (-0.22, -0.88), (0.24, -0.1), (0.46, -0.4), (0.98, 0.82), (-0.95, 0.82)], 0.075)
-    cells.append(c.finish(0.05))
+    # 3 Peaks, and 4 the same ranges under snow: a main summit with its shoulders.
+    for cell, snow in ((33, False), (34, True)):
+        c = Cell(size, cell + seed)
+        for m in (((0.50, 0.02, 0.70, 0.44, 0.42), (-0.14, -0.52, 0.78, 0.78, 0.70)),
+                  ((-0.52, -0.08, 0.68, 0.40, 0.46), (0.18, -0.46, 0.80, 0.70, 0.74)),
+                  ((-0.42, -0.20, 0.66, 0.50, 0.44), (0.58, 0.08, 0.68, 0.38, 0.36), (0.08, -0.56, 0.78, 0.60, 0.62)))[v]:
+            mountain(c, *m, snow=snow, hatches=5 if m[1] < -0.3 else 3)
+        cells.append(c.finish(0.05))
 
-    # 4 Snowy peak: the same, capped in snow (the lit channel is snow here, the shade channel rock).
-    c = Cell(size, 34)
-    c.poly([(-0.95, 0.82), (-0.22, -0.88), (0.24, -0.1), (0.46, -0.4), (0.98, 0.82)], ACCENT, INK, 0.075, 0.01)
-    c.poly([(-0.22, -0.88), (-0.52, -0.3), (-0.36, -0.14), (-0.24, -0.34), (-0.1, -0.1), (0.04, -0.3), (0.24, -0.1)], PAPER, None, 0.0, 0.004)
-    c.poly([(0.46, -0.4), (0.3, -0.05), (0.42, 0.04), (0.5, -0.12), (0.62, 0.02), (0.7, -0.04)], PAPER, None, 0.0, 0.004)
-    c.stroke([(-0.22, -0.88), (-0.02, 0.2), (0.12, 0.82)], 0.05)
-    c.stroke([(-0.95, 0.82), (-0.22, -0.88), (0.24, -0.1), (0.46, -0.4), (0.98, 0.82), (-0.95, 0.82)], 0.075)
-    cells.append(c.finish(0.05))
-
-    # 5 Hills: two rounded swells with a few strokes of hachure on the shaded sides.
-    c = Cell(size, 35)
-    c.poly(arc_pts(-0.28, 0.7, 0.72, 0.9, math.pi, math.tau) + [(0.44, 0.7)], PAPER, None, 0.0, 0.004)
-    c.poly(arc_pts(0.4, 0.74, 0.58, 0.62, math.pi, math.tau) + [(0.98, 0.74)], ACCENT, None, 0.0, 0.004)
-    c.stroke(arc_pts(-0.28, 0.7, 0.72, 0.9, math.pi, math.tau), 0.075)
-    c.stroke(arc_pts(0.4, 0.74, 0.58, 0.62, math.pi + 0.25, math.tau), 0.07)
-    for k in range(4):
-        x = 0.05 + k * 0.17
-        c.stroke([(x, -0.1 + abs(x - 0.05) * 0.3), (x + 0.06, 0.34)], 0.04)
+    # 5 Hills: rounded swells, hatched on the far side.
+    c = Cell(size, 35 + seed)
+    for cx, foot, rx, ry in (((0.40, 0.66, 0.52, 0.56), (-0.24, 0.74, 0.66, 0.80)), ((-0.40, 0.64, 0.52, 0.52), (0.26, 0.74, 0.66, 0.76)),
+                             ((0.0, 0.70, 0.84, 0.72),))[v]:
+        whole = arc_pts(cx, foot, rx, ry, math.pi, math.tau)
+        c.poly(whole, PAPER, None, 0.0, 0.0)
+        c.poly(arc_pts(cx, foot, rx, ry, math.pi * 1.62, math.tau) + [(cx + rx * 0.30, foot)], ACCENT, None, 0.0, 0.0)
+        for k in range(4):
+            a = math.pi * (1.64 + 0.085 * k)
+            x, y = cx + math.cos(a) * rx, foot + math.sin(a) * ry
+            c.stroke([(x, y), (x - 0.02, y + ry * (0.34 - 0.03 * k))], LINE * 0.66)
+        c.stroke(whole, LINE)
     cells.append(c.finish(0.0))
 
-    # 6 Dunes: three crescents of sand with a dark lee edge.
-    c = Cell(size, 36)
-    for cx, cy, rx, ry in ((-0.2, -0.45, 0.72, 0.34), (0.25, 0.05, 0.78, 0.36), (-0.15, 0.55, 0.72, 0.32)):
+    # 6 Dunes: crescents of sand with a dark lee edge.
+    c = Cell(size, 36 + seed)
+    for cx, cy, rx, ry in (((-0.2, -0.45, 0.72, 0.34), (0.25, 0.05, 0.78, 0.36), (-0.15, 0.55, 0.72, 0.32)),
+                           ((0.2, -0.32, 0.74, 0.36), (-0.2, 0.30, 0.76, 0.36)), ((-0.05, -0.38, 0.62, 0.30), (0.1, 0.24, 0.84, 0.40)))[v]:
         top = arc_pts(cx, cy, rx, ry, math.pi, math.tau)
-        low = arc_pts(cx, cy + 0.03, rx, ry * 0.55, math.tau, math.pi)
-        c.poly(top + low, PAPER, None, 0.0, 0.004)
+        c.poly(top + arc_pts(cx, cy + 0.03, rx, ry * 0.55, math.tau, math.pi), PAPER, None, 0.0, 0.004)
         c.poly(arc_pts(cx, cy, rx, ry, math.pi * 1.55, math.tau) + arc_pts(cx, cy + 0.03, rx, ry * 0.55, math.tau, math.pi * 1.55), ACCENT, None, 0.0, 0.004)
-        c.stroke(top, 0.05)
+        c.stroke(top, LINE * 0.9)
     cells.append(c.finish(0.0))
 
     # 7 Marsh: reeds and a few ripples.
-    c = Cell(size, 37)
+    c = Cell(size, 37 + seed)
     for x, h, lean in ((-0.55, 0.7, -0.12), (-0.28, 1.0, 0.08), (0.0, 1.25, -0.05), (0.3, 0.95, 0.1), (0.58, 0.65, 0.14)):
-        c.poly([(x - 0.07, 0.62), (x + lean, 0.62 - h), (x + 0.07, 0.62)], PAPER if lean < 0 else ACCENT, INK, 0.045, 0.004)
+        x, h = x + c.rng.uniform(-0.05, 0.05), h * c.rng.uniform(0.82, 1.08)
+        c.poly([(x - 0.06, 0.62), (x + lean, 0.62 - h), (x + 0.06, 0.62)], PAPER if lean < 0 else ACCENT, INK, LINE * 0.8, 0.004)
     for y, x0, x1 in ((0.78, -0.9, -0.3), (0.8, 0.25, 0.9), (0.92, -0.4, 0.3)):
-        c.stroke([(x0, y), ((x0 + x1) / 2, y - 0.06), (x1, y)], 0.045)
+        c.stroke([(x0, y), ((x0 + x1) / 2, y - 0.06), (x1, y)], LINE * 0.8)
     cells.append(c.finish(0.0))
 
-    # 8 Shrub: low rounded bushes with a stipple.
-    c = Cell(size, 38)
-    for cx, cy, r in ((-0.38, 0.38, 0.4), (0.38, 0.4, 0.38), (0.0, 0.18, 0.46)):
-        c.blob(cx, cy, r, r * 0.8, ACCENT, INK, 0.06, 0.04)
-        c.blob(cx - r * 0.2, cy - r * 0.2, r * 0.55, r * 0.42, PAPER, None, 0.0, 0.04)
+    # 8 Shrub: low rounded bushes, hatched on the far side.
+    c = Cell(size, 38 + seed)
+    for cx, cy, r in (((-0.40, 0.34, 0.34), (0.40, 0.36, 0.32), (0.0, 0.50, 0.38)), ((0.30, 0.34, 0.38), (-0.30, 0.50, 0.36)),
+                      ((0.0, 0.30, 0.34), (-0.46, 0.50, 0.30), (0.44, 0.52, 0.34)))[v]:
+        c.blob(cx, cy, r, r * 0.78, ACCENT, None, 0.0, 0.05)
+        c.blob(cx - r * 0.22, cy - r * 0.18, r * 0.66, r * 0.50, PAPER, None, 0.0, 0.05)
+        c.stroke(arc_pts(cx, cy, r, r * 0.78, math.pi * 0.86, math.tau * 1.07), LINE)
+        c.stroke(arc_pts(cx, cy, r * 0.62, r * 0.48, 0.0, 0.7, 6), LINE * 0.7)
     cells.append(c.finish(0.0))
 
     # 9 Acacia: a flat-topped crown on a thin trunk (the savanna's tree).
-    c = Cell(size, 39)
-    c.stroke([(0.0, 0.92), (0.03, 0.2), (-0.1, -0.1)], 0.1)
-    c.stroke([(0.03, 0.2), (0.28, -0.12)], 0.07)
-    c.blob(0.0, -0.32, 0.92, 0.3, ACCENT, INK, 0.06, 0.03)
-    c.blob(-0.1, -0.4, 0.66, 0.18, PAPER, None, 0.0, 0.03)
+    c = Cell(size, 39 + seed)
+    for x, foot, top, rx in (((0.0, 0.90, -0.30, 0.82),), ((-0.40, 0.76, -0.02, 0.50), (0.32, 0.92, -0.36, 0.62)), ((0.08, 0.90, -0.20, 0.72),))[v]:
+        fork = foot + (top - foot) * 0.58
+        c.stroke([(x, foot), (x + 0.03, fork), (x - rx * 0.26, top)], LINE * 1.5)
+        c.stroke([(x + 0.03, fork), (x + rx * 0.34, top)], LINE * 1.2)
+        c.blob(x, top, rx, rx * 0.30, ACCENT, INK, LINE, 0.04)
+        c.blob(x - rx * 0.12, top - rx * 0.07, rx * 0.66, rx * 0.16, PAPER, None, 0.0, 0.03)
     cells.append(c.finish(0.0))
 
-    # 10 Waves: two long swells and a short one, each a slow S of a crest.
-    c = Cell(size, 40)
-    for y, x0, w in ((-0.48, -0.9, 1.5), (0.02, -0.5, 1.4), (0.52, -0.85, 0.9)):
+    # 10 Waves: a few swells, each a slow S of a crest.
+    c = Cell(size, 40 + seed)
+    for y, x0, w in (((-0.48, -0.9, 1.5), (0.02, -0.5, 1.4), (0.52, -0.85, 0.9)), ((-0.25, -0.7, 1.4), (0.30, -0.3, 1.1)),
+                     ((-0.40, -0.2, 1.0), (0.05, -0.85, 1.5), (0.50, -0.2, 0.9)))[v]:
         pts = []
         for i in range(31):
             t = i / 30.0
             pts.append((x0 + w * t, y - math.sin(t * math.pi * 1.5) * 0.16 * (1.0 - abs(2.0 * t - 1.0) * 0.35)))
-        c.stroke(pts, 0.05)
+        c.stroke(pts, LINE * 0.95)
     cells.append(c.finish(0.0))
 
-    # 11 Tufts: three small clumps of grass (tundra, grassland).
-    c = Cell(size, 41)
-    for cx, cy, sc in ((-0.5, 0.35, 0.8), (0.1, 0.1, 1.0), (0.58, 0.5, 0.7)):
+    # 11 Tufts: small clumps of grass (tundra, grassland).
+    c = Cell(size, 41 + seed)
+    for cx, cy, sc in (((-0.5, 0.35, 0.8), (0.1, 0.1, 1.0), (0.58, 0.5, 0.7)), ((-0.3, 0.2, 1.0), (0.4, 0.45, 0.8)),
+                       ((-0.55, 0.15, 0.7), (0.0, 0.5, 0.9), (0.5, 0.2, 0.8)))[v]:
         for dx, h in ((-0.2, 0.5), (0.0, 0.75), (0.2, 0.5)):
-            c.stroke([(cx + dx * sc * 0.5, cy + 0.3 * sc), (cx + dx * sc * 1.4, cy + 0.3 * sc - h * sc * 0.8)], 0.06)
+            c.stroke([(cx + dx * sc * 0.5, cy + 0.3 * sc), (cx + dx * sc * 1.4, cy + 0.3 * sc - h * sc * 0.8)], LINE)
     cells.append(c.finish(0.0))
 
     return cells

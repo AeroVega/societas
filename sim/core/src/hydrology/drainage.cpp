@@ -7,6 +7,7 @@
 #include <queue>
 
 #include "societas/util/parallel.h"
+#include "societas/util/rng.h"
 
 namespace societas {
 
@@ -119,7 +120,7 @@ bool is_neighbour(const HexGrid &g, int c, int k) {
 }  // namespace
 
 Drainage build_drainage(const HexGrid &g, const std::vector<float> &elev, double sea, const std::vector<float> &temp_c,
-                        const std::vector<float> &rain, double radius_km, const std::vector<Diversion> &diversions) {
+                        const std::vector<float> &rain, double radius_km, const std::vector<Diversion> &diversions, int rule) {
     Drainage d;
     const int n = g.cell_count();
     if (static_cast<int>(elev.size()) != n || static_cast<int>(temp_c.size()) != n ||
@@ -169,6 +170,31 @@ Drainage build_drainage(const HexGrid &g, const std::vector<float> &elev, double
     // Land never reached (no sea at all) keeps its own height and drains nowhere.
     for (int c = 0; c < n; ++c)
         if (!done[c]) d.filled_m[c] = elev[c];
+
+    // Water gathers into valleys: of the neighbours that lie lower, the one whose drop, times how open it
+    // is, comes out largest. A cell's openness is its own, the same for all its neighbours and all time,
+    // so they agree on it and a river keeps its bed while the land moves little. Always downhill on the
+    // water surface, so never in a circle; what stands in a hollow leaves by its rim as before.
+    if (rule >= drainage::kValleys) {
+        const std::vector<int32_t> lowest(d.receiver);
+        parallel_for(n, 16, [&](int begin, int end) {
+            for (int c = begin; c < end; ++c) {
+                if (!land(c) || lowest[c] < 0 || !land(lowest[c]) || d.filled_m[c] > elev[c]) continue;
+                double best = 0.0;
+                for (int e = g.neighbor_begin(c); e < g.neighbor_end(c); ++e) {
+                    const int k = g.neighbor(e);
+                    const double drop = static_cast<double>(d.filled_m[c]) - d.filled_m[k];
+                    if (!(drop > 0.0)) continue;
+                    const double open = static_cast<double>(hash64(static_cast<uint64_t>(k)) >> 11) * 0x1.0p-53;
+                    const double pull = drop * std::exp(drainage::kValleyPull * (2.0 * open - 1.0));
+                    if (pull > best) {
+                        best = pull;
+                        d.receiver[c] = k;
+                    }
+                }
+            }
+        });
+    }
 
     // Changed courses: each to a neighbour, and never in a circle. A new
     // channel is a chain of diversions whose cells would each drain back

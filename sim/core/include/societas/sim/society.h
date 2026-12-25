@@ -366,7 +366,8 @@ public:
     void build(std::shared_ptr<const HexGrid> grid, const std::vector<float> &elevation, double ocean_level_m,
                double radius_km, uint64_t seed, const std::vector<uint16_t> &normal_temp,
                const std::vector<uint16_t> &normal_rain, const Vec3 &home,
-               const std::vector<Diversion> &diversions = {}, const std::vector<int32_t> &salt_cells = {});
+               const std::vector<Diversion> &diversions = {}, const std::vector<int32_t> &salt_cells = {},
+               int drainage_rule = drainage::kLatestRule);
     // Sprint 12 (review A3): new salt laid bare, on the same ground: the yields
     // start again, the drainage (a whole planet's, about 60 ms at level 8) stays.
     // The same world as build() with these salt cells.

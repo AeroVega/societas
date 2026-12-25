@@ -43,10 +43,23 @@ $log = Join-Path $outDir "$Stage.log"
 $clock = [System.Diagnostics.Stopwatch]::StartNew()
 $p = Start-Process -FilePath (Get-GodotPath) -PassThru -NoNewWindow -ArgumentList $arguments -RedirectStandardOutput $log -RedirectStandardError "$log.err"
 $null = $p.Handle      # keeps the exit code readable
-# A script error leaves Godot open, so every run has a limit.
-if (-not $p.WaitForExit($TimeoutMinutes * 60000)) {
-    $p.Kill()
-    throw "The capture ran past $TimeoutMinutes minutes: see $log"
+# A script error leaves Godot open: one that keeps a script from loading ends the run, and every run has a limit.
+while (-not $p.WaitForExit(1000)) {
+    $broken = Select-String -Path "$log.err" -Pattern "SCRIPT ERROR: (Parse|Compile) Error" | Select-Object -First 1
+    if ($broken) {
+        $p.Kill()
+        throw "A script does not load (new classes need a headless --import first): $($broken.Line)"
+    }
+    # An error in the capture script itself ends its run without closing the game.
+    $stopped = Select-String -Path "$log.err" -Pattern "^\s+at: \w+ \(res://scripts/settlement_shots\.gd:\d+\)" -Context 1, 0 | Select-Object -First 1
+    if ($stopped) {
+        $p.Kill()
+        throw "The capture stopped: $($stopped.Context.PreContext) $($stopped.Line.Trim())"
+    }
+    if ($clock.Elapsed.TotalMinutes -gt $TimeoutMinutes) {
+        $p.Kill()
+        throw "The capture ran past $TimeoutMinutes minutes: see $log"
+    }
 }
 Get-Content $log | Select-String "^(SETTLEMENTS|TIMING|settlement shots|saved|flight)"
 Write-Host "TIMING process ms=$($clock.ElapsedMilliseconds)"

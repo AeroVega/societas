@@ -71,7 +71,7 @@ struct Land {
             th[i] = float_to_half(temp[i]);
             rh[i] = float_to_half(rain[i]);
         }
-        w.build(grid, elev, 0.0, R, 7, th, rh, home, diversions);
+        w.build(grid, elev, 0.0, R, 7, th, rh, home, diversions, {}, drainage::kLowest);  // drawn cell by cell, its rivers too
     }
 };
 

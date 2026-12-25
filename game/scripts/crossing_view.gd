@@ -1,12 +1,15 @@
 # Where a route crosses a river (sprint: river crossings). The simulation decides how a land way
-# crosses (sim/core/include/societas/sim/crossings.h) and `SimCore.get_river_crossings()` hands over
-# each crossing; this view draws exactly those and nothing else:
+# crosses (sim/core/include/societas/sim/crossings.h) and `SimCore.get_crossing_places()` hands over
+# each crossing at the point where the drawn road meets the drawn river, so a road comes to both its
+# ends; this view draws exactly those and nothing else:
 # - a ford (the water is shallow enough to wade): stepping stones across the river;
 # - a ferry (a village on the river keeps boats): a landing on each bank, and a skiff that crosses
 #   back and forth only while the crossing carried goods last season, moored otherwise;
 # - a bridge (a people built one, and the record tells of it): the bridge model over the water;
 # - a raft crossing (no ford, ferry or bridge): the way crosses with no work done on the river,
 #   marked at region range by its colour only.
+# A bridge outlasts the trade that built it: once no route goes that way any more it stands where it
+# was built, at the end of an old track.
 # The river's width comes from the river mask (the same ribbon the player sees), never from a
 # number kept here.
 class_name CrossingView
@@ -22,6 +25,8 @@ const MARK_HIDE := 0.0006     # nearer than this the models speak for themselves
 const STONE_STEP_M := 1.5     # stepping stones across a ford
 const FERRY_SECONDS := 50.0   # one return trip of the ferry, while it carries goods
 const REFRESH_MS := 1500
+const BRIDGE_ABUTMENT_M := 23.0
+const SQUARE_ENOUGH := 1.9    # a road that is over the water for more river widths than this turns to cross it squarely
 
 var main: Node
 var view: Node
@@ -36,12 +41,19 @@ var _ferries: Array = []      # [bank a, bank b, up, moving] for each ferry in r
 var _last_ms := -100000
 var _key := ""
 var _focus := Vector3.ZERO
+var _mark_mat: ShaderMaterial
 var _show_marks := true
 var _dist := 0.0
 # The models are drawn about this anchor (the floating origin when they were built, exact in float32),
 # where float32 holds millimetres; rebuilt about a new one past SceneryView.REANCHOR.
 var _draw_at := Vector3.ZERO
 var _mask_serial := -1
+var _placed: Array = []       # SimCore.get_crossing_places, kept while the camera stays near
+var _placed_key := ""
+var _placed_focus := Vector3.ZERO
+var _placed_km := 0.0
+var _placing := -1            # the worker's task that finds them, and what it found
+var _found: Array = []
 var report: Array = []        # what was last drawn, for captures and checks
 
 
@@ -101,7 +113,8 @@ func _unlimit(node: MultiMeshInstance3D) -> void:
 	node.set_instance_shader_parameter("fade_out", 0.0)
 
 
-# A flat unlit disc lying on the ground, one unit across.
+# A flat mark lying on the ground, one unit across: a dot of its kind's colour in an inked ring, darker by
+# night like the other marks of the map (crossing_mark.gdshader).
 func _mark_mesh() -> ArrayMesh:
 	var verts := PackedVector3Array()
 	var cols := PackedColorArray()
@@ -120,14 +133,16 @@ func _mark_mesh() -> ArrayMesh:
 	arrays[Mesh.ARRAY_COLOR] = cols
 	var mesh := ArrayMesh.new()
 	mesh.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, arrays)
-	var mat := StandardMaterial3D.new()
-	mat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
-	mat.vertex_color_use_as_albedo = true
-	mat.albedo_color = Color.WHITE
-	mat.cull_mode = BaseMaterial3D.CULL_DISABLED
-	mat.no_depth_test = false
-	mesh.surface_set_material(0, mat)
+	_mark_mat = ShaderMaterial.new()
+	_mark_mat.shader = load("res://assets/shaders/crossing_mark.gdshader")
+	_mark_mat.render_priority = -26   # under the towns (society_view.gd): a crossing in a town must not hide its lights
+	mesh.surface_set_material(0, _mark_mat)
 	return mesh
+
+
+func set_lighting(sun: Vector3, day_night: float) -> void:
+	_mark_mat.set_shader_parameter("sun_dir", sun)
+	_mark_mat.set_shader_parameter("day_night", day_night)
 
 
 func set_routes_visible(show: bool) -> void:
@@ -137,6 +152,8 @@ func set_routes_visible(show: bool) -> void:
 
 func clear() -> void:
 	_key = ""
+	_placed_key = ""
+	_placed = []
 	_last_ms = -100000
 	_ferries.clear()
 	report = []
@@ -153,6 +170,11 @@ func _process(_delta: float) -> void:
 	var now := Time.get_ticks_msec()
 	_move_ferries(now)
 	var changed: bool = main.rig.dist < MODEL_DIST and _revision != main.region_view.terrain_revision
+	if _placing >= 0 and WorkerThreadPool.is_task_completed(_placing):
+		WorkerThreadPool.wait_for_task_completion(_placing)
+		_placing = -1
+		_placed = _found
+		changed = true
 	if not changed and now - _last_ms < REFRESH_MS:
 		return
 	_last_ms = now
@@ -170,10 +192,10 @@ func _refresh() -> void:
 	var focus: Vector3 = (main.rig.target as Vector3).normalized()
 	var planet_km: float = view._planet_km()
 	_revision = main.region_view.terrain_revision
-	var crossings: Array = main.sim.get_river_crossings()
+	var mark_km := clampf(dist * planet_km * 2.5, 20.0, MARK_KM)
+	var crossings := _places_near(focus, mark_km, planet_km)
 	var models := []
 	var marks := []
-	var mark_km := clampf(dist * planet_km * 2.5, 20.0, MARK_KM)
 	for c in crossings:
 		var km := (c.dir as Vector3).angle_to(focus) * planet_km
 		if dist <= MODEL_DIST and km <= SHOW_KM:
@@ -183,6 +205,7 @@ func _refresh() -> void:
 	var ids := PackedInt32Array()
 	for c in models + marks:
 		ids.append(int(c.cell) * 8 + int(c.kind) + (4 if bool(c.busy) else 0))
+		ids.append(hash(c.dir))
 	var key := "%s|%d|%d|%d" % [str(hash(ids)), int(log(maxf(dist, 1e-6)) * 3.0), int(view._exaggeration() * 100.0), models.size()]
 	if not models.is_empty():
 		key += "|%d" % _revision
@@ -199,6 +222,29 @@ func _refresh() -> void:
 	_build_marks(marks, planet_km)
 
 
+# The crossings round `focus` on the drawn land, as last found. Where the roads or the rivers have changed, or the
+# camera has gone some way, a worker finds them again (it may have to lay the roads first).
+func _places_near(focus: Vector3, reach_km: float, planet_km: float) -> Array:
+	var key := str(main.sim.get_crossing_places_key())
+	if _placing < 0 and (key != _placed_key or reach_km > _placed_km
+			or focus.angle_to(_placed_focus) * planet_km > _placed_km - reach_km):
+		_placed_key = key
+		_placed_focus = focus
+		_placed_km = reach_km * 1.35
+		_placing = WorkerThreadPool.add_task(_find_places.bind(focus, _placed_km), false, "river crossings")
+	return _placed
+
+
+func _find_places(focus: Vector3, reach_km: float) -> void:
+	_found = main.sim.get_crossing_places(focus, reach_km)
+
+
+func _exit_tree() -> void:
+	if _placing >= 0:
+		WorkerThreadPool.wait_for_task_completion(_placing)
+		_placing = -1
+
+
 func _build_marks(list: Array, planet_km: float) -> void:
 	var known: Array = view._known()
 	var dirs := PackedVector3Array()
@@ -207,7 +253,7 @@ func _build_marks(list: Array, planet_km: float) -> void:
 	var placed: PackedVector3Array = main.sim.surface_points(known[0], known[1], dirs, view._exaggeration(), true) if not dirs.is_empty() else PackedVector3Array()
 	var mm := _marks.multimesh
 	mm.instance_count = list.size()
-	var size := maxf(0.18, _dist * planet_km * 0.012) / planet_km
+	var size := maxf(0.18, _dist * planet_km * 0.0085) / planet_km
 	for i in list.size():
 		var c: Dictionary = list[i]
 		var p: Vector3 = placed[i] * (1.0 + 0.00002)
@@ -273,10 +319,10 @@ func _build_models(list: Array, planet_km: float) -> void:
 		var kind := int(c.kind)
 		var width_m: float = float(span["half_km"]) * 2000.0
 		report.append({"cell": c.cell, "kind": kind, "busy": c.busy, "width_m": width_m, "flow_km3": c.flow_km3,
-			"api_width_m": c.width_m})
+			"api_width_m": c.width_m, "on_road": bool(c.get("on_road", false))})
 		if kind != Kind.RAFT and mid.angle_to(_focus) < nearest:
 			nearest = mid.angle_to(_focus)
-			trail = _approach(span, planet_km)
+			trail = _road_ends(c, span, planet_km) if bool(c.get("on_road", false)) else _old_track(span, planet_km)
 			deck = Vector4.ZERO
 			if kind == Kind.BRIDGE:
 				var clearance := maxf(0.0, (a.lerp(b, 0.5) - mid).dot(mid.normalized()) / unit)
@@ -386,6 +432,17 @@ func _move_ferries(now_ms: int) -> void:
 # the points just past each bank and the river's middle. Empty where the mask has no river here.
 func _span_of(c: Dictionary, planet_km: float) -> Dictionary:
 	var here: Vector3 = c.dir
+	if bool(c.get("on_road", false)):
+		# The road's own way over, where it comes to the river squarely enough.
+		var a: Vector3 = c.a
+		var b: Vector3 = c.b
+		var chord := a.distance_to(b) * planet_km
+		var wide := 2.0 * float(c.half_km)
+		if wide > 0.0 and chord > 1e-4 and chord <= maxf(SQUARE_ENOUGH * wide, wide + 0.03):
+			var along := (b - a).normalized()
+			var past := (BRIDGE_ABUTMENT_M if c.kind == Kind.BRIDGE else 1.0) * SceneryAssets.KM_PER_M / planet_km
+			return {"dirs": [(a - along * past).normalized(), (b + along * past).normalized(), here],
+				"half_km": float(c.half_km), "across": (along - here * along.dot(here)).normalized()}
 	var axis := ((c.far as Vector3) - here)
 	axis = (axis - here * axis.dot(here)).normalized()
 	var hit: Array = main.sim.river_nearest(here)
@@ -405,12 +462,70 @@ func _span_of(c: Dictionary, planet_km: float) -> Dictionary:
 	if across.dot(axis) < 0.0:
 		across = -across
 	half_km = maxf(half_km, float(beside[3]) if int(beside[4]) == int(hit[4]) else half_km)
-	var margin := 23.0 if c.kind == Kind.BRIDGE else 1.0
+	var margin := BRIDGE_ABUTMENT_M if c.kind == Kind.BRIDGE else 1.0
 	var reach := (half_km + margin * SceneryAssets.KM_PER_M) / planet_km
 	return {
 		"dirs": [(middle - across * reach).normalized(), (middle + across * reach).normalized(), middle],
 		"half_km": half_km, "across": across,
 	}
+
+
+# The ground worn at both ends of a crossing: the road's last stretch to the one, and from the other on. Where
+# the road slants over the river and the crossing goes squarely, it turns to meet it.
+func _road_ends(c: Dictionary, span: Dictionary, km: float) -> PackedVector3Array:
+	var ends := [span.dirs[0], span.dirs[1]]
+	var on_road := [c.a, c.b]
+	if (ends[0] as Vector3).distance_squared_to(c.a) + (ends[1] as Vector3).distance_squared_to(c.b) \
+			> (ends[1] as Vector3).distance_squared_to(c.a) + (ends[0] as Vector3).distance_squared_to(c.b):
+		ends.reverse()
+	var way: Vector3 = ((c.b as Vector3) - (c.a as Vector3)).normalized()
+	var path := PackedVector3Array()
+	for e in 2:
+		var back := -way if e == 0 else way
+		var from: Vector3 = on_road[e] + back * (0.13 / km)   # on the road, clear of the bank
+		var lip: Vector3 = ends[e]
+		var out: Vector3 = (lip - (span.dirs[2] as Vector3)).normalized()
+		var leg := PackedVector3Array()
+		for i in 8:
+			var t := i / 7.0
+			var elbow := lip + out * minf(0.05 / km, 0.4 * from.distance_to(lip))
+			leg.append(from.lerp(elbow, t).lerp(elbow.lerp(lip, t), t).normalized())
+		if e == 1:
+			leg.reverse()
+		path.append_array(leg)
+	return path
+
+
+# The track to a bridge no route uses any more: from the nearest settlement if one is close, and on past the
+# far end until the grass has taken it back.
+func _old_track(span: Dictionary, km: float) -> PackedVector3Array:
+	var near := _approach(span, km)
+	var centre: Vector3 = span.dirs[2]
+	var path := PackedVector3Array()
+	var side := 1
+	if not near.is_empty():
+		for i in range(0, 16, 2):
+			path.append(near[i])
+		path[7] = near[15]
+		side = 1 - int((near[15] - centre).dot(span.across) > 0.0)
+	else:
+		path.append_array(_fading(span, 0, km))
+		path.reverse()
+	path.append_array(_fading(span, side, km))
+	return path
+
+
+# Eight points out from one end of a crossing, winding a little, some 700 m.
+func _fading(span: Dictionary, side: int, km: float) -> PackedVector3Array:
+	var lip: Vector3 = span.dirs[side]
+	var out: Vector3 = (lip - (span.dirs[2] as Vector3)).normalized()
+	var beside := lip.cross(out).normalized()
+	var lean := 1.0 if fposmod(lip.x * 7919.0, 1.0) < 0.5 else -1.0
+	var path := PackedVector3Array()
+	for i in 8:
+		var far := 0.1 * i
+		path.append((lip + (out * far + beside * lean * 0.11 * sin(far * 5.0)) / km).normalized())
+	return path
 
 
 # Local wear between a nearby settlement and the nearer end of a real
