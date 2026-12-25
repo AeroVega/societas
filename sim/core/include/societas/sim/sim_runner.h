@@ -285,6 +285,7 @@ struct Snapshot {
     //     flood water on a river's plain. Empty in Part 1; rebuilt when its
     //     key changes (a season, the player's weather, the people).
     std::vector<uint8_t> texture_g;
+    std::vector<int32_t> texture_g_cells;
     uint64_t texture_g_key = 0;
     //   H (8 bits a channel, Part 2 only): zero-allocation per-hex GPU lookup
     //     carrying culture ID (R: 0 unclaimed, 1..254 = people_id % 254 + 1),
@@ -292,6 +293,7 @@ struct Snapshot {
     //     density (B: 0..255), and packed flags (A: bit 0 land_use, bit 1
     //     border, bit 2 contested, bit 3 war frontier).
     std::vector<uint8_t> texture_h;
+    std::vector<int32_t> texture_h_cells;
     uint64_t texture_h_key = 0;
     //   Known (8 bits R8, Part 2 only): 0 = unknown land/sea, 64..255 = known inward ramp.
     std::vector<uint8_t> texture_known;

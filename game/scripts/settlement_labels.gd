@@ -16,7 +16,12 @@ const INK := Color(0.055, 0.04, 0.03, 0.92)
 var view: Node                      # SocietyView
 var overlay: Control
 var _shown := {}                    # group id -> {label, anchor, offset, alpha, want, cell}
-var _cands: Array = []              # [{id, cell, name, anchor, size_px, people}], larger places first
+var _cand_ids := PackedInt32Array()
+var _cand_cells := PackedInt32Array()
+var _cand_names := PackedStringArray()
+var _cand_peoples := PackedInt32Array()
+var _cand_pop_norms := PackedFloat32Array()
+var _cand_anchors := PackedVector3Array()
 var _cands_key_int := 0
 var _cands_guard := ""
 var _size_cache := {}
@@ -53,12 +58,15 @@ func place(cam: Camera3D, taken: Array[Rect2]) -> void:
 			if float(s["want"]) <= 0.0 and float(s["alpha"]) <= 0.0:
 				label.queue_free()
 				_shown.erase(id)
-			else:
+			elif label.visible:
 				label.visible = false
 			continue
-		label.visible = true
+		if not label.visible:
+			label.visible = true
 		label.position = p + (s["offset"] as Vector2)
-		label.modulate.a = float(s["alpha"])
+		var a := float(s["alpha"])
+		if not is_equal_approx(label.modulate.a, a):
+			label.modulate.a = a
 		if float(s["want"]) > 0.0:
 			taken.append(Rect2(label.position, label.size))
 			taken.append(MapSymbols.screen_rect(p, float(s["sym"])))
@@ -68,7 +76,12 @@ func _clear() -> void:
 	for s in _shown.values():
 		(s["label"] as Node).queue_free()
 	_shown.clear()
-	_cands.clear()
+	_cand_ids.clear()
+	_cand_cells.clear()
+	_cand_names.clear()
+	_cand_peoples.clear()
+	_cand_pop_norms.clear()
+	_cand_anchors.clear()
 	_cands_key_int = 0
 	_cands_guard = ""
 	_size_cache.clear()
@@ -80,7 +93,7 @@ func _refresh_candidates() -> void:
 	var main: Node = view.main
 	var guard := "%d|%d|%.3f|%d" % [int(main.state.get("version", -1)), int(main.region_view.close),
 		view._exaggeration(), int(main.region_view.terrain_revision)]
-	if guard == _cands_guard and not _cands.is_empty():
+	if guard == _cands_guard and not _cand_ids.is_empty():
 		return
 	_cands_guard = guard
 	var known: Array = view._known()
@@ -89,24 +102,12 @@ func _refresh_candidates() -> void:
 	if bool(res.get("unchanged", false)):
 		return
 	_cands_key_int = int(res.get("key", 0))
-	var ids: PackedInt32Array = res.get("ids", PackedInt32Array())
-	var cells: PackedInt32Array = res.get("cells", PackedInt32Array())
-	var names: PackedStringArray = res.get("names", PackedStringArray())
-	var peoples: PackedInt32Array = res.get("peoples", PackedInt32Array())
-	var pop_norms: PackedFloat32Array = res.get("pop_norms", PackedFloat32Array())
-	var anchors: PackedVector3Array = res.get("anchors", PackedVector3Array())
-	var list: Array = []
-	list.resize(ids.size())
-	for i in ids.size():
-		list[i] = {
-			"id": ids[i],
-			"cell": cells[i],
-			"name": names[i],
-			"people": peoples[i],
-			"pop_norm": pop_norms[i],
-			"anchor": anchors[i],
-		}
-	_cands = list
+	_cand_ids = res.get("ids", PackedInt32Array())
+	_cand_cells = res.get("cells", PackedInt32Array())
+	_cand_names = res.get("names", PackedStringArray())
+	_cand_peoples = res.get("peoples", PackedInt32Array())
+	_cand_pop_norms = res.get("pop_norms", PackedFloat32Array())
+	_cand_anchors = res.get("anchors", PackedVector3Array())
 
 
 func _choose(cam: Camera3D, taken: Array[Rect2], screen: Rect2, cam_dist: float) -> void:
@@ -117,24 +118,27 @@ func _choose(cam: Camera3D, taken: Array[Rect2], screen: Rect2, cam_dist: float)
 	var screen_h := screen.size.y
 	var cam_dir: Vector3 = view.main.rig.eye().normalized()
 	var min_dot := maxf(0.25 if cam_dist < 0.25 else 0.0, 1.0 / (1.0 + cam_dist) - 0.03)
+	var inner_screen := screen.grow(-4.0)
+	var outer_screen := screen.grow(-2.0)
 	if _size_cache.size() > 4096:
 		_size_cache.clear()
-	for c in _cands:
+	var nc := _cand_ids.size()
+	for ci in nc:
 		if want.size() >= MAX_NAMES:
 			break
-		var cell: int = c["cell"]
+		var cell: int = _cand_cells[ci]
 		if cam_dist > float(MapSymbols.NAME_RANGE[cell]):
 			continue
-		var anchor: Vector3 = c["anchor"]
+		var anchor: Vector3 = _cand_anchors[ci]
 		if anchor.dot(cam_dir) <= min_dot:
 			continue
 		var p: Vector2 = view._screen_point(cam, anchor)
-		if p.x < -1e8 or not screen.grow(-4.0).has_point(p):
+		if p.x < -1e8 or not inner_screen.has_point(p):
 			continue
-		var sym := float(MapSymbols.SIZE[cell]) * screen_h * lerpf(0.9, 1.14, float(c["pop_norm"]))
+		var sym := float(MapSymbols.SIZE[cell]) * screen_h * lerpf(0.9, 1.14, _cand_pop_norms[ci])
 		# The symbol itself keeps its room (it fades into the models close in, the name stays).
 		var sym_rect := MapSymbols.screen_rect(p, sym)
-		var text: String = String(c["name"])
+		var text: String = _cand_names[ci]
 		if cell == 5:
 			text = text.to_upper()
 		var size_px: int = int(MapSymbols.NAME_FONT[cell])
@@ -152,7 +156,7 @@ func _choose(cam: Camera3D, taken: Array[Rect2], screen: Rect2, cam_dist: float)
 		var chosen := Vector2(1e9, 1e9)
 		for off: Vector2 in offsets:
 			var r := Rect2(p + off, ts)
-			if not screen.grow(-2.0).encloses(r):
+			if not outer_screen.encloses(r):
 				continue
 			var clash := false
 			for b in blocked:
@@ -171,7 +175,7 @@ func _choose(cam: Camera3D, taken: Array[Rect2], screen: Rect2, cam_dist: float)
 		blocked.append(sym_rect.grow(1.0))
 		if chosen.x > 1e8:
 			continue
-		var id: int = c["id"]
+		var id: int = _cand_ids[ci]
 		want[id] = true
 		var s: Dictionary = _shown.get(id, {})
 		if s.is_empty():
@@ -190,12 +194,12 @@ func _choose(cam: Camera3D, taken: Array[Rect2], screen: Rect2, cam_dist: float)
 		if int(s.get("size_px", -1)) != size_px:
 			s["size_px"] = size_px
 			lab.add_theme_font_size_override("font_size", size_px)
-		var people_id: int = int(c["people"])
+		var people_id: int = _cand_peoples[ci]
 		if int(s.get("people", -999999)) != people_id:
 			s["people"] = people_id
 			var tone := Color(0.97, 0.94, 0.84).lerp(view.people_colour(people_id).lightened(0.5), 0.22)
 			lab.add_theme_color_override("font_color", tone)
-		s["anchor"] = c["anchor"]
+		s["anchor"] = anchor
 		s["offset"] = chosen + Vector2(3.0, 1.5)
 		s["want"] = 1.0
 		s["cell"] = cell

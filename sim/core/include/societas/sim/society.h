@@ -550,6 +550,8 @@ public:
     std::vector<Landfall> sea_reach(int from, double max_days);
     // Planetwide: a landmass's area in km2 (worked out with the landmasses).
     double landmass_km2(int32_t id) const;
+    // Precomputed natural forest cover per cell (0 for ocean or <= 1e-4), built lazily per generation.
+    const std::vector<float> &forest_cover() const;
     // Powers That Grow (sim/powers.h). Great springs: extra flow at a cell,
     // carried down to the sea, set once after build() (sync_powers); and the
     // share of a dry district's field water their drawn-down wells take.
@@ -572,6 +574,8 @@ private:
     std::vector<float> pass_;                          // per cell, empty: none
     std::vector<std::pair<int32_t, float>> pass_list_;
     mutable std::vector<double> landmass_km2_;
+    mutable std::vector<float> forest_cover_;
+    mutable uint64_t forest_cover_gen_ = 0;
     const CrossingServices *services_ = nullptr;
     mutable CellOnce<double> crossing_days_;  // by river cell, for the services set
     std::map<int, double> overburden_;

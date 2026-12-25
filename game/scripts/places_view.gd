@@ -961,19 +961,31 @@ func _layout(state: Dictionary, focus: Vector3, moved: bool) -> void:
 			ruin_sites.erase(k)
 			ruin_serial += 1
 	var target: Vector3 = main.rig.target
+	var queued := {}
+	for ji in _jobs.size():
+		if _jobs[ji] != null:
+			queued[String(_jobs[ji][0])] = ji
+	var queue_job := func(job: Array) -> void:
+		var sk := String(job[0])
+		if queued.has(sk):
+			_jobs[int(queued[sk])] = job
+		else:
+			queued[sk] = _jobs.size()
+			_jobs.append(job)
 	for i in diff.dirty_groups.size():
 		var gid: int = diff.dirty_groups[i]
-		_jobs.append(["g%d" % gid, diff.dirty_group_sigs[i], "village", gid, target.distance_to(diff.dirty_group_centres[i])])
+		queue_job.call(["g%d" % gid, diff.dirty_group_sigs[i], "village", gid, target.distance_to(diff.dirty_group_centres[i])])
 	for i in diff.dirty_caches.size():
 		var gid: int = diff.dirty_caches[i]
-		_jobs.append(["cache%d" % gid, diff.dirty_cache_sigs[i], "cache", gid, target.distance_to(diff.dirty_cache_centres[i])])
+		queue_job.call(["cache%d" % gid, diff.dirty_cache_sigs[i], "cache", gid, target.distance_to(diff.dirty_cache_centres[i])])
 	for r in diff.dirty_ruins:
-		_jobs.append([r[0], r[1], "ruin", [so.marks[r[2]], r[3], r[4]], target.distance_to(r[4])])
-	_jobs.append_array(near_jobs)
+		queue_job.call([r[0], r[1], "ruin", [so.marks[r[2]], r[3], r[4]], target.distance_to(r[4])])
+	for nj in near_jobs:
+		queue_job.call(nj)
 	if moved or diff.harbours_dirty:
-		_jobs.append(["harbours", diff.harbours_sig, "harbours", null, 0.0])
+		queue_job.call(["harbours", diff.harbours_sig, "harbours", null, 0.0])
 	if moved or diff.roads_dirty:
-		_jobs.append(["roads", diff.roads_sig, "roads", null, 0.0])
+		queue_job.call(["roads", diff.roads_sig, "roads", null, 0.0])
 	if _jobs.is_empty() and not _chunks_dirty:
 		return
 	if geo != _biomes_geo:
@@ -3619,9 +3631,11 @@ func _upload() -> void:
 	var rs := GraphicsQuality.range_scale()
 	var empty_idx := PackedInt32Array()
 	var did_near := false
+	var paused_now: bool = bool(main.state.get("paused", false))
+	var burst := _initial_upload and paused_now
 	var near_done := 0
 	while not _pending.is_empty() and String(_pending[0]).ends_with("LOD0"):
-		if near_done > 0 and not _initial_upload and Time.get_ticks_usec() - t0 >= UPLOAD_US_INIT:
+		if near_done > 0 and not burst and Time.get_ticks_usec() - t0 >= UPLOAD_US_INIT:
 			break
 		var mk_n: String = _pending.pop_front()
 		_pending_set.erase(mk_n)
@@ -3629,11 +3643,14 @@ func _upload() -> void:
 		if _fill(mk_n, _near_by_key.get(kn, empty_idx), rs):
 			did_near = true
 			near_done += 1
+	if did_near and not burst and Time.get_ticks_usec() - t0 >= UPLOAD_US:
+		main._prof("places_upload", t0)
+		return
 	if not _pending_far_roads.is_empty():
 		var far_arr := _pending_far_roads
 		_pending_far_roads = []
 		_rebuild_far_roads(far_arr)
-		if not _initial_upload:
+		if not burst:
 			main._prof("places_upload", t0)
 			return
 	var road_done := 0
@@ -3641,11 +3658,11 @@ func _upload() -> void:
 		var entry: Array = _pending_near_road_buckets.pop_front()
 		_rebuild_near_road_bucket(int(entry[0]), entry[1], String(entry[2]))
 		road_done += 1
-		if not _initial_upload and (road_done >= 4 or Time.get_ticks_usec() - t0 >= UPLOAD_US):
+		if not burst and (road_done >= 2 or Time.get_ticks_usec() - t0 >= UPLOAD_US):
 			main._prof("places_upload", t0)
 			return
 	var budget := UPLOAD_US_INIT if _initial_upload else UPLOAD_US
-	var max_items := 999 if _initial_upload else (0 if did_near else 12)
+	var max_items := 999 if burst else (0 if did_near else 12)
 	var uploaded := 0
 	while not _pending.is_empty() and uploaded < max_items and (uploaded == 0 or Time.get_ticks_usec() - t0 < budget):
 		var mk: String = _pending.pop_front()
@@ -3654,7 +3671,7 @@ func _upload() -> void:
 		var by: Dictionary = _near_by_key if mk.ends_with("LOD0") else _by_key
 		if _fill(mk, by.get(k, empty_idx), rs):
 			uploaded += 1
-	if _pending.is_empty():
+	if _pending.is_empty() and _pending_far_roads.is_empty() and _pending_near_road_buckets.is_empty():
 		_initial_upload = false
 	main._prof("places_upload", t0)
 
@@ -3701,6 +3718,14 @@ func _fill(mk: String, chunk_indices: PackedInt32Array, rs := -1.0) -> bool:
 	if sig == _mk_sig.get(mk, "-"):
 		return false
 	_mk_sig[mk] = sig
+	if sig == _empty_sig:
+		var prev_empty := mm.instance_count
+		if prev_empty != 0:
+			mm.instance_count = 0
+			instances_drawn -= prev_empty
+		if inst.visible:
+			inst.visible = false
+		return prev_empty != 0
 	var bufs: Array = []
 	var offsets := PackedVector3Array()
 	var box := AABB()

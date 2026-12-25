@@ -619,7 +619,10 @@ Ref<ImageTexture> SimCore::sync_settlements_full(const Ref<MultiMesh> &mm, const
         const auto &entry = active_tiles->entries[static_cast<size_t>(eidx)];
         const uint64_t stitch = static_cast<uint64_t>(active_tiles->stitches[static_cast<size_t>(eidx)] & 0xFu);
         const uint64_t ex_match = entry->exaggeration == exaggeration ? 1ull : 0ull;
-        return (entry->key.pack() << 6) | (ex_match << 5) | (stitch << 1) | 1ull;
+        uint64_t lk = (entry->key.pack() << 6) | (ex_match << 5) | (stitch << 1) | 1ull;
+        const uintptr_t ptr_id = reinterpret_cast<uintptr_t>(entry.get());
+        core::fnv1a(lk, &ptr_id, sizeof(ptr_id));
+        return lk;
     };
 
     const int cells = s.grid->cell_count();
@@ -1076,9 +1079,9 @@ int homes_step(double population) {
 
 }  // namespace
 
-Dictionary SimCore::sync_land_sites(int64_t land_serial, int64_t river_moves) {
+bool SimCore::prepare_land_sites(int64_t land_serial, int64_t river_moves) {
     const auto snap = current_snapshot();
-    if (!snap->grid) return Dictionary();
+    if (!snap->grid) return false;
     std::shared_ptr<const RiverMaskMirror> water;
     {
         std::lock_guard<std::mutex> lock(spatial_mu_);
@@ -1175,7 +1178,7 @@ Dictionary SimCore::sync_land_sites(int64_t land_serial, int64_t river_moves) {
                 }
             }
         }
-        if (dirty.empty() && removed_ids.empty() && land_sites_cache_valid_) return land_sites_cache_;
+        if (dirty.empty() && removed_ids.empty() && land_sites_cache_valid_) return false;
     }
 
     if (!dirty.empty()) {
@@ -1196,23 +1199,43 @@ Dictionary SimCore::sync_land_sites(int64_t land_serial, int64_t river_moves) {
         site_keys_[d.group_id] = d.key;
         village_site_overrides_[d.group_id] = d.site;
         outlying_sites_[d.group_id] = std::move(d.outlying);
+        pending_sites_updated_.emplace_back(d.group_id, d.site);
     }
-    if (!dirty.empty() || !removed_ids.empty()) ++village_site_revision_;
-    if (land_sites_cache_valid_) {
-        // Callers hold the last one and the place workers read it: change a copy.
-        land_sites_cache_ = land_sites_cache_.duplicate();
-        for (int32_t rid : removed_ids) land_sites_cache_.erase(rid);
-        for (const DirtySite &d : dirty) land_sites_cache_[d.group_id] = d.site;
-    } else {
+    for (int32_t rid : removed_ids) pending_sites_removed_.push_back(rid);
+    if (!dirty.empty() || !removed_ids.empty()) {
+        ++village_site_revision_;
+        pending_sites_dirty_ = true;
+    }
+    return true;
+}
+
+Dictionary SimCore::commit_land_sites() {
+    std::lock_guard<std::mutex> lock(settle_mu_);
+    if (!land_sites_cache_valid_) {
         Dictionary result;
-        for (const auto &g : groups) {
-            if (g.cell < 0 || g.cell >= n_cells) continue;
-            result[g.id] = village_site_overrides_.at(g.id);
-        }
+        for (const auto &kv : village_site_overrides_) result[kv.first] = kv.second;
         land_sites_cache_ = result;
         land_sites_cache_valid_ = true;
+        pending_sites_dirty_ = false;
+        pending_sites_removed_.clear();
+        pending_sites_updated_.clear();
+        return land_sites_cache_;
+    }
+    if (pending_sites_dirty_) {
+        // Callers hold the last one and the place workers read it: change a copy.
+        land_sites_cache_ = land_sites_cache_.duplicate();
+        for (int32_t rid : pending_sites_removed_) land_sites_cache_.erase(rid);
+        for (const auto &kv : pending_sites_updated_) land_sites_cache_[kv.first] = kv.second;
+        pending_sites_dirty_ = false;
+        pending_sites_removed_.clear();
+        pending_sites_updated_.clear();
     }
     return land_sites_cache_;
+}
+
+Dictionary SimCore::sync_land_sites(int64_t land_serial, int64_t river_moves) {
+    prepare_land_sites(land_serial, river_moves);
+    return commit_land_sites();
 }
 
 Array SimCore::outlying_places(int group_id) const {
@@ -1473,6 +1496,9 @@ void SimCore::clear_village_sites() {
         farm_img_.unref();
         land_sites_cache_ = Dictionary();
         land_sites_cache_valid_ = false;
+        pending_sites_dirty_ = false;
+        pending_sites_removed_.clear();
+        pending_sites_updated_.clear();
         ++village_site_revision_;
     }
     std::lock_guard<std::mutex> lock(spatial_mu_);
@@ -1515,7 +1541,10 @@ Dictionary SimCore::get_label_candidates(int64_t cached_key, const Vector3 &know
         const auto &entry = active_tiles->entries[static_cast<size_t>(eidx)];
         const uint64_t stitch = static_cast<uint64_t>(active_tiles->stitches[static_cast<size_t>(eidx)] & 0xFu);
         const uint64_t ex_match = entry->exaggeration == exaggeration ? 1ull : 0ull;
-        return (entry->key.pack() << 6) | (ex_match << 5) | (stitch << 1) | 1ull;
+        uint64_t lk = (entry->key.pack() << 6) | (ex_match << 5) | (stitch << 1) | 1ull;
+        const uintptr_t ptr_id = reinterpret_cast<uintptr_t>(entry.get());
+        core::fnv1a(lk, &ptr_id, sizeof(ptr_id));
+        return lk;
     };
 
     uint64_t sig = core::kFnvOffset;

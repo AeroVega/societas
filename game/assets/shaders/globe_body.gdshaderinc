@@ -193,12 +193,14 @@ void fragment() {
 		}
 
 		// Erupting provinces: dark basalt + HDR lava fissures that bloom softly at night.
-		vec4 lava = lava_at(up);
-		col = mix(col, vec3(0.06, 0.055, 0.05), lava.w * land);
 		float sun_h = dot(up, sun_dir);
 		float day_f = smoothstep(-0.12, 0.12, sun_h);
 		float night_f = (1.0 - day_f) * day_night;
-		emit += lava.rgb * mix(0.65, 1.35, night_f);
+		if (lava_count > 0) {
+			vec4 lava = lava_at(up);
+			col = mix(col, vec3(0.06, 0.055, 0.05), lava.w * land);
+			emit += lava.rgb * mix(0.65, 1.35, night_f);
+		}
 		if (molten > 0.0) {
 			vec4 melt = molten_at(up);
 			col = mix(col, vec3(0.045, 0.036, 0.032), melt.w);
@@ -211,17 +213,21 @@ void fragment() {
 		distant_air(up, view_ws, length(VERTEX), cam_d_km, 0.0, v_air, pbr_mode, col, emit);
 
 		// Soft warm twilight band along the terminator (tinted by surface luminance so ocean stays deep).
-		vec3 dusk = vec3(0.42, 0.16, 0.04) * (1.0 + 1.8 * v_air.y) * exp(-v_air.x);
-		float dusk_env = day_night * exp(-pow((sun_h + 0.015) / (0.095 + 0.035 * v_air.y), 2.0));
-		emit += dusk * mix(vec3(0.18), col, 0.72) * dusk_env * 0.22;
-
-		// Night-side lights (globe_common's night_lights).
-		if (culture_tex_on > 0.0 && v_culture.z > 0.02 && night_f > 0.05) {
-			emit += night_lights(up, v_culture.z) * land * night_f;
+		if (day_night > 0.0 && sun_h > -0.45 && sun_h < 0.45) {
+			vec3 dusk = vec3(0.42, 0.16, 0.04) * (1.0 + 1.8 * v_air.y) * exp(-v_air.x);
+			float dusk_env = day_night * exp(-pow((sun_h + 0.015) / (0.095 + 0.035 * v_air.y), 2.0));
+			emit += dusk * mix(vec3(0.18), col, 0.72) * dusk_env * 0.22;
 		}
 
-		// Faint starlight silhouette on the night side so continents stay legible.
-		emit += (col * night_level * 0.45 + vec3(0.004, 0.007, 0.016)) * night_f;
+		if (night_f > 0.001) {
+			// Night-side lights (globe_common's night_lights).
+			if (culture_tex_on > 0.0 && v_culture.z > 0.02 && night_f > 0.05) {
+				emit += night_lights(up, v_culture.z) * land * night_f;
+			}
+
+			// Faint starlight silhouette on the night side so continents stay legible.
+			emit += (col * night_level * 0.45 + vec3(0.004, 0.007, 0.016)) * night_f;
+		}
 #ifndef TRUE_COLOUR_ONLY
 	} else {
 		col = overlay_colour(land, elev, v_temp, v_precip, ice, v_wind_u, v_rain, v_biome, up, v_current, v_air);

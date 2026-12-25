@@ -1,8 +1,9 @@
 #include "societas/sim/sim_runner.h"
 
-#include <chrono>
 #include <algorithm>
+#include <chrono>
 #include <cmath>
+#include <cstring>
 #include <ctime>
 #include <filesystem>
 #include <fstream>
@@ -77,8 +78,10 @@ std::shared_ptr<Snapshot> build_snapshot(const Simulation &sim, uint64_t version
         s->texture_f.swap(reuse->texture_f);
         s->texture_f_key = reuse->texture_f_key;  // what the lent buffer holds
         s->texture_g.swap(reuse->texture_g);
+        s->texture_g_cells.swap(reuse->texture_g_cells);
         s->texture_g_key = reuse->texture_g_key;
         s->texture_h.swap(reuse->texture_h);
+        s->texture_h_cells.swap(reuse->texture_h_cells);
         s->texture_h_key = reuse->texture_h_key;
         s->texture_known.swap(reuse->texture_known);
         s->texture_known_key = reuse->texture_known_key;
@@ -274,8 +277,13 @@ std::shared_ptr<Snapshot> build_snapshot(const Simulation &sim, uint64_t version
     }
     if (reuse_derived_match || prev_derived_match) {
         auto copy_derived_scalars = [&](const Snapshot &src) {
-            const SocietyWorld *sw = sim.locked() && sim.society_world().ready() ? &sim.society_world() : nullptr;
-            s->score = src.score_era_years == s->era_years && src.score.detailed ? src.score : score_now(s->society, sw, s->era_years);
+            if (src.score.detailed) {
+                s->score = src.score;
+                s->score.years = s->era_years;
+            } else {
+                const SocietyWorld *sw = sim.locked() && sim.society_world().ready() ? &sim.society_world() : nullptr;
+                s->score = score_now(s->society, sw, s->era_years);
+            }
             s->score_era_years = s->era_years;
             s->land_use_key = src.land_use_key;
             s->routes_key = src.routes_key;
@@ -628,15 +636,23 @@ std::shared_ptr<Snapshot> build_snapshot(const Simulation &sim, uint64_t version
         if (view.key != s->texture_g_key || s->texture_g.size() != texels * 4) {
             if (prev && prev->texture_g_key == view.key && prev->texture_g.size() == texels * 4) {
                 s->texture_g = prev->texture_g;
+                s->texture_g_cells = prev->texture_g_cells;
                 s->texture_g_key = view.key;
             } else {
-                s->texture_g.resize(texels * 4);
-                for (size_t i = 0; i < texels; ++i) {
-                    s->texture_g[4 * i + 0] = 128;
-                    s->texture_g[4 * i + 1] = 0;
-                    s->texture_g[4 * i + 2] = 128;
-                    s->texture_g[4 * i + 3] = 0;
+                constexpr uint8_t kDefaultG[4] = {128, 0, 128, 0};
+                if (s->texture_g.size() == texels * 4 && !s->texture_g_cells.empty()) {
+                    for (int32_t c : s->texture_g_cells) {
+                        if (c >= 0 && static_cast<size_t>(c) < texels)
+                            std::copy_n(kDefaultG, 4, &s->texture_g[4 * static_cast<size_t>(c)]);
+                    }
+                } else {
+                    s->texture_g.resize(texels * 4);
+                    uint32_t *dst32 = reinterpret_cast<uint32_t *>(s->texture_g.data());
+                    uint32_t def32 = 0;
+                    std::memcpy(&def32, kDefaultG, 4);
+                    std::fill_n(dst32, texels, def32);
                 }
+                s->texture_g_cells = view.cells;
                 for (size_t i = 0; i < view.cells.size(); ++i)
                     std::copy_n(&view.rgba[4 * i], 4, &s->texture_g[4 * static_cast<size_t>(view.cells[i])]);
                 s->texture_g_key = view.key;
@@ -644,6 +660,7 @@ std::shared_ptr<Snapshot> build_snapshot(const Simulation &sim, uint64_t version
         }
     } else {
         s->texture_g.clear();
+        s->texture_g_cells.clear();
         s->texture_g_key = 0;
     }
     // Texture H (Part 2): per-hex culture ID, night lights (Capabilities You Can See; this was
@@ -654,6 +671,7 @@ std::shared_ptr<Snapshot> build_snapshot(const Simulation &sim, uint64_t version
         } else if (prev_derived_match && prev->texture_h_key != 0 && prev->texture_h.size() == texels * 4) {
             if (s->texture_h_key != prev->texture_h_key || s->texture_h.size() != texels * 4) {
                 s->texture_h = prev->texture_h;
+                s->texture_h_cells = prev->texture_h_cells;
                 s->texture_h_key = prev->texture_h_key;
             }
         } else {
@@ -701,21 +719,34 @@ std::shared_ptr<Snapshot> build_snapshot(const Simulation &sim, uint64_t version
             h_key = hash64(h_key ^ sim.society_world().generation());  // another planet, or reshaped land
             h_key |= 1u;
             if (h_key != s->texture_h_key || s->texture_h.size() != texels * 4) {
-                s->texture_h.resize(texels * 4);
-                std::fill(s->texture_h.begin(), s->texture_h.end(), static_cast<uint8_t>(0));
+                if (s->texture_h.size() == texels * 4 && !s->texture_h_cells.empty()) {
+                    for (int32_t c : s->texture_h_cells) {
+                        if (c >= 0 && static_cast<size_t>(c) < texels)
+                            std::memset(&s->texture_h[4 * static_cast<size_t>(c)], 0, 4);
+                    }
+                    s->texture_h_cells.clear();
+                } else {
+                    s->texture_h.assign(texels * 4, static_cast<uint8_t>(0));
+                    s->texture_h_cells.clear();
+                }
                 auto encode_id = [](int32_t pid) -> uint8_t {
                     return pid < 0 ? 0 : static_cast<uint8_t>((pid % 254) + 1);
                 };
                 const LandUse &lu = so.land;
+                s->texture_h_cells.reserve(lu.cell.size() + lu.edge_inside.size() + so.groups.size() * 2 + surface.signs.size());
                 for (size_t i = 0; i < lu.cell.size(); ++i) {
                     const int cell = lu.cell[i];
                     if (cell < 0 || cell >= n) continue;
                     uint8_t *px = &s->texture_h[4 * static_cast<size_t>(cell)];
                     px[0] = encode_id(lu.people[i]);
                     px[3] |= static_cast<uint8_t>(1u | (lu.other[i] >= 0 ? 4u : 0u));
+                    s->texture_h_cells.push_back(cell);
                 }
                 for (const int32_t bc : lu.edge_inside) {
-                    if (bc >= 0 && bc < n) s->texture_h[4 * static_cast<size_t>(bc) + 3] |= 2u;
+                    if (bc >= 0 && bc < n) {
+                        s->texture_h[4 * static_cast<size_t>(bc) + 3] |= 2u;
+                        s->texture_h_cells.push_back(bc);
+                    }
                 }
                 auto pack_pair = [](int32_t a, int32_t b) -> uint64_t {
                     if (a > b) std::swap(a, b);
@@ -763,6 +794,7 @@ std::shared_ptr<Snapshot> build_snapshot(const Simulation &sim, uint64_t version
                     const uint8_t val = density(g);
                     if (val > px[2]) px[2] = val;
                     px[3] |= 1u;
+                    s->texture_h_cells.push_back(g.cell);
                     // A town's lights spread over its footprint.
                     const uint8_t lit = lights(g);
                     if (lit > px[1]) px[1] = lit;
@@ -770,16 +802,23 @@ std::shared_ptr<Snapshot> build_snapshot(const Simulation &sim, uint64_t version
                         if (c >= 0 && c < n) {
                             uint8_t &e = s->texture_h[4 * static_cast<size_t>(c) + 1];
                             e = std::max(e, static_cast<uint8_t>(lit * 0.85));
+                            s->texture_h_cells.push_back(c);
                         }
                 }
                 // Only surface weathering crosses to the renderer. Low four bits remain territory flags.
-                for (size_t i = 0; i < surface.signs.size(); ++i)
-                    s->texture_h[4 * static_cast<size_t>(surface.cells[i]) + 3] |= surface.signs[i] << 4;
+                for (size_t i = 0; i < surface.signs.size(); ++i) {
+                    if (surface.signs[i] != 0) {
+                        const int32_t sc = surface.cells[i];
+                        s->texture_h[4 * static_cast<size_t>(sc) + 3] |= surface.signs[i] << 4;
+                        s->texture_h_cells.push_back(sc);
+                    }
+                }
                 s->texture_h_key = h_key;
             }
         }
     } else {
         s->texture_h.clear();
+        s->texture_h_cells.clear();
         s->texture_h_key = 0;
     }
     if (sim.locked() && s->grid) {

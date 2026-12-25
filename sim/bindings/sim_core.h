@@ -387,6 +387,8 @@ public:
     bool prepare_farm_layout();
     godot::Ref<godot::ImageTexture> commit_farm_layout();
     godot::Dictionary sync_land_sites(int64_t land_serial, int64_t river_moves);
+    bool prepare_land_sites(int64_t land_serial, int64_t river_moves);
+    godot::Dictionary commit_land_sites();
     godot::Dictionary get_label_candidates(int64_t cached_key, const godot::Vector3 &known_center,
                                            double known_radius_km, double exaggeration, bool close) const;
     int land_people_at(const godot::Vector3 &dir) const;
@@ -639,7 +641,7 @@ private:
     mutable std::mutex trade_cache_mu_;
     std::shared_ptr<societas_bindings::TradeViewData> pending_trade_;
     std::shared_ptr<societas_bindings::TradeViewData> active_trade_;
-    std::shared_ptr<societas_bindings::TradeViewData> retiring_trade_;
+    std::vector<std::shared_ptr<societas_bindings::TradeViewData>> retired_trades_;
     uint64_t dock_mm_hash_ = 0;
     uint64_t cargo_mm_hash_ = 0;
     godot::String trade_placed_geo_key_;
@@ -681,6 +683,9 @@ private:
     mutable societas_bindings::PlacePlans place_plans_;
     godot::Dictionary land_sites_cache_;
     bool land_sites_cache_valid_ = false;
+    bool pending_sites_dirty_ = false;
+    std::vector<int32_t> pending_sites_removed_;
+    std::vector<std::pair<int32_t, godot::Vector3>> pending_sites_updated_;
     uint64_t farm_roads_routes_key_ = 0;
     int farm_roads_cells_ = -1;
     std::unordered_map<int, int> farm_roads_cache_;

@@ -127,7 +127,7 @@ LandPaint land_paint(vec3 up, vec3 base_n, vec2 lp, vec2 gm, vec2 dx, vec2 dy, f
 	vec3 heath = mix(vec3(0.070, 0.066, 0.036), vec3(0.145, 0.112, 0.062), tone);
 	grass = mix(heath, grass, smoothstep(-9.0, 1.0, warm));
 	vec3 combed = vec3(0.5);
-	if (savanna > 0.01 || steppe > 0.01 || ice > 0.01 || rise > 150.0) {
+	if ((savanna > 0.01 && wild > 0.001) || (steppe > 0.01 && wild > 0.001) || ice > 0.01 || rise > 150.0) {
 		float lod_comb = log2(max(max(length(dx * vec2(1.0, 0.5)), length(dy * vec2(1.0, 0.5))), 1e-4) * 256.0);
 		vec3 c128 = px < 85.0 ? paint_noise_lod(vec2(gm.x, gm.y * 0.5) + 40.0, 128.0, lod_comb - 7.0) : vec3(0.5);
 		vec3 c32 = px < 20.0 ? paint_noise_lod(vec2(gm.x, gm.y * 0.5) + 9.0, 32.0, lod_comb - 5.0) : vec3(0.5);
@@ -190,46 +190,50 @@ LandPaint land_paint(vec3 up, vec3 base_n, vec2 lp, vec2 gm, vec2 dx, vec2 dy, f
 	soil = mix(soil, vec3(0.175, 0.130, 0.085), kinds.k2.y * 0.6);
 	float dry = 1.0 - smoothstep(130.0, 430.0, rain);
 	float hot = smoothstep(4.0, 16.0, warm);
-	vec3 sand = mix(vec3(0.104, 0.072, 0.052), vec3(0.200, 0.140, 0.101), 0.55 * n512.r + 0.45 * n32.r);
-	sand = mix(sand, mix(vec3(0.105, 0.086, 0.068), vec3(0.200, 0.166, 0.132), 0.55 * n512.r + 0.45 * n32.r), 1.0 - hot);
-	float pebbly = smoothstep(0.50, 0.70, 0.55 * n128.g + 0.45 * n512.b);
-	if (dry > 0.005 && pebbly > 0.005) {
-		float n2g = px < 1.2 ? paint_noise_lod(gm + 7.0, 2.0, lod_base - 1.0).r : 0.5;
-		vec3 gravel = mix(vec3(0.080, 0.052, 0.036), vec3(0.250, 0.170, 0.115), n8.b * 0.6 + 0.4 * n2g);
-		sand = mix(sand, gravel, pebbly * 0.75);
-	}
-#ifndef NO_ULTRA_CLOSE
-	// Pans where the last water dried: the mud has shrunk into plates. Stones lie about on the rest.
-	float close = 1.0 - smoothstep(0.16, 0.60, px);
-	if (dry * close > 0.01) {
-		float pan = smoothstep(0.55, 0.66, 0.6 * n512.g + 0.4 * n128.b);
-		if (pan > 0.01) {
-			vec2 plate = mud_plates((gm + 0.9 * n8.rg) / 4.0);
-			vec3 mud = mix(vec3(0.150, 0.098, 0.066), vec3(0.250, 0.172, 0.118), plate.y * 0.5 + 0.5 * n32.g);
-			mud *= mix(0.30, 1.0, smoothstep(0.015, 0.05 + 0.25 * px, plate.x));
-			sand = mix(sand, mud, pan * close);
+	float pebbly = 0.0;
+	float salt = 0.0;
+	if (dry > 0.001) {
+		vec3 sand = mix(vec3(0.104, 0.072, 0.052), vec3(0.200, 0.140, 0.101), 0.55 * n512.r + 0.45 * n32.r);
+		sand = mix(sand, mix(vec3(0.105, 0.086, 0.068), vec3(0.200, 0.166, 0.132), 0.55 * n512.r + 0.45 * n32.r), 1.0 - hot);
+		pebbly = smoothstep(0.50, 0.70, 0.55 * n128.g + 0.45 * n512.b);
+		if (dry > 0.005 && pebbly > 0.005) {
+			float n2g = px < 1.2 ? paint_noise_lod(gm + 7.0, 2.0, lod_base - 1.0).r : 0.5;
+			vec3 gravel = mix(vec3(0.080, 0.052, 0.036), vec3(0.250, 0.170, 0.115), n8.b * 0.6 + 0.4 * n2g);
+			sand = mix(sand, gravel, pebbly * 0.75);
 		}
-		vec2 stone_at = mud_plates(gm / 2.0 + 17.0);
-		float stony = smoothstep(0.40, 0.62, pebbly * 0.6 + n128.g * 0.5) * step(0.45, stone_at.y);
-		sand = mix(sand, mix(vec3(0.060, 0.044, 0.036), vec3(0.330, 0.255, 0.190), fract(stone_at.y * 17.0)), stony * close * smoothstep(0.42, 0.62, stone_at.x));
-	}
+#ifndef NO_ULTRA_CLOSE
+		// Pans where the last water dried: the mud has shrunk into plates. Stones lie about on the rest.
+		float close = 1.0 - smoothstep(0.16, 0.60, px);
+		if (dry * close > 0.01) {
+			float pan = smoothstep(0.55, 0.66, 0.6 * n512.g + 0.4 * n128.b);
+			if (pan > 0.01) {
+				vec2 plate = mud_plates((gm + 0.9 * n8.rg) / 4.0);
+				vec3 mud = mix(vec3(0.150, 0.098, 0.066), vec3(0.250, 0.172, 0.118), plate.y * 0.5 + 0.5 * n32.g);
+				mud *= mix(0.30, 1.0, smoothstep(0.015, 0.05 + 0.25 * px, plate.x));
+				sand = mix(sand, mud, pan * close);
+			}
+			vec2 stone_at = mud_plates(gm / 2.0 + 17.0);
+			float stony = smoothstep(0.40, 0.62, pebbly * 0.6 + n128.g * 0.5) * step(0.45, stone_at.y);
+			sand = mix(sand, mix(vec3(0.060, 0.044, 0.036), vec3(0.330, 0.255, 0.190), fract(stone_at.y * 17.0)), stony * close * smoothstep(0.42, 0.62, stone_at.x));
+		}
 #endif
-	// The hills of the cool deserts are striped: lilac ash, rust, cream, each an old lake's floor.
-	float striped = sage * smoothstep(0.46, 0.58, 0.6 * n2k.g + 0.4 * n512.r) * smoothstep(0.02, 0.09, grade);
-	if (striped > 0.01) {
-		float band = height_m / 13.0 + 1.6 * (n512.g - 0.5) + 0.3 * (n128.r - 0.5);
-		float at_band = fract(band);
-		float no = floor(band);
-		vec3 lower = 0.5 + 0.5 * cos(6.2831853 * (fract(sin(no * 12.9898) * 43758.5453) + vec3(0.02, 0.10, 0.22)));
-		vec3 upper = 0.5 + 0.5 * cos(6.2831853 * (fract(sin((no + 1.0) * 12.9898) * 43758.5453) + vec3(0.02, 0.10, 0.22)));
-		vec3 clay = mix(vec3(0.150, 0.092, 0.082), vec3(0.390, 0.300, 0.245), mix(lower, upper, smoothstep(0.55, 1.0, at_band)));
-		sand = mix(sand, clay * (0.8 + 0.4 * n8.b), 0.85 * striped
-			* (1.0 - smoothstep(0.35, 0.9, max(fwidth(band), px * grade / 13.0))) * (1.0 - smoothstep(16.0, 50.0, px)));  // finer than a pixel they are no band, on level triangles either
+		// The hills of the cool deserts are striped: lilac ash, rust, cream, each an old lake's floor.
+		float striped = sage * smoothstep(0.46, 0.58, 0.6 * n2k.g + 0.4 * n512.r) * smoothstep(0.02, 0.09, grade);
+		if (striped > 0.01) {
+			float band = height_m / 13.0 + 1.6 * (n512.g - 0.5) + 0.3 * (n128.r - 0.5);
+			float at_band = fract(band);
+			float no = floor(band);
+			vec3 lower = 0.5 + 0.5 * cos(6.2831853 * (fract(sin(no * 12.9898) * 43758.5453) + vec3(0.02, 0.10, 0.22)));
+			vec3 upper = 0.5 + 0.5 * cos(6.2831853 * (fract(sin((no + 1.0) * 12.9898) * 43758.5453) + vec3(0.02, 0.10, 0.22)));
+			vec3 clay = mix(vec3(0.150, 0.092, 0.082), vec3(0.390, 0.300, 0.245), mix(lower, upper, smoothstep(0.55, 1.0, at_band)));
+			sand = mix(sand, clay * (0.8 + 0.4 * n8.b), 0.85 * striped
+				* (1.0 - smoothstep(0.35, 0.9, max(fwidth(band), px * grade / 13.0))) * (1.0 - smoothstep(16.0, 50.0, px)));  // finer than a pixel they are no band, on level triangles either
+		}
+		// Salt, where a cool desert's floor lies level.
+		salt = sage * smoothstep(0.62, 0.70, 0.7 * n2k.b + 0.3 * n512.g) * (1.0 - smoothstep(0.02, 0.06, grade));
+		sand = mix(sand, mix(vec3(0.225, 0.220, 0.215), vec3(0.330, 0.325, 0.320), n8.b), 0.85 * salt);
+		soil = mix(soil, sand, dry);
 	}
-	// Salt, where a cool desert's floor lies level.
-	float salt = sage * smoothstep(0.62, 0.70, 0.7 * n2k.b + 0.3 * n512.g) * (1.0 - smoothstep(0.02, 0.06, grade));
-	sand = mix(sand, mix(vec3(0.225, 0.220, 0.215), vec3(0.330, 0.325, 0.320), n8.b), 0.85 * salt);
-	soil = mix(soil, sand, dry);
 	soil = mix(soil, mix(vec3(0.150, 0.058, 0.028), vec3(0.290, 0.128, 0.062), n32.r), 0.85 * savanna);   // laterite
 	soil = mix(soil, mix(vec3(0.215, 0.148, 0.092), vec3(0.415, 0.315, 0.215), 0.5 * n32.r + 0.5 * n8.b), 0.85 * scrub);   // pale stony earth
 
@@ -389,22 +393,24 @@ LandPaint land_paint(vec3 up, vec3 base_n, vec2 lp, vec2 gm, vec2 dx, vec2 dy, f
 	// A dry cold wind leaves little of it: it lies in the lee, in streaks, and the ground shows between.
 	float swept = max(0.62 * tundra, (1.0 - polar) * (1.0 - smoothstep(240.0, 420.0, rain))) * smoothstep(0.38, 0.54, 0.30 * n2k.g + 0.32 * n512.b + 0.22 * combed.r + 0.16 * n32.g);
 	float snow = smoothstep(0.10, 0.55, max(ice, capped) * (1.0 - swept) + 0.22 * (n128.r - 0.5) - mix(0.62, 0.50, alpine) * (1.0 - 0.62 * smoothstep(line + 150.0, line + 650.0, rise)) * smoothstep(0.38, 0.80, crag + 0.5 * (n128.g - 0.5)) * (0.45 + 0.55 * riser) + 0.10 * (n32.r - 0.5));
-	// Held back, or a low sun would burn it white: what shows is the light on it, gold on blue.
-	vec3 drift = mix(vec3(0.135, 0.265, 0.640), vec3(0.235, 0.385, 0.800), smoothstep(0.32, 0.66, combed.g * 0.6 + n128.b * 0.4));
-	drift = mix(drift, drift * vec3(0.66, 0.82, 1.0), smoothstep(0.55, 0.30, n512.g * 0.6 + n32.g * 0.4));
 	float glassy = 0.0;
-	if (polar > 0.01) {
-		// The ice sheet: bare blue ice where the wind polishes it, and crevasses across its slopes.
-		glassy = polar * smoothstep(0.46, 0.74, 0.6 * n2k.b + 0.3 * n512.b + 0.1 * n128.b);
-		drift = mix(drift, mix(vec3(0.030, 0.190, 0.520), vec3(0.085, 0.300, 0.700), n32.r), 0.72 * glassy);
-		float lines = (29.0 * gm.x - 13.0 * gm.y) / 4096.0 * 2.0 + 2.6 * textureLod(terrain_noise_tex, gm / 4096.0, 5.0).r + 0.10 * n128.g + 0.03 * n32.r;
-		float arc = abs(fract(lines) - 0.5);   // long, side by side, no two alike
-		float gape = fract(sin(floor(lines) * 12.9898) * 43758.5453);
-		float torn = polar * smoothstep(0.05, 0.12, grade + 0.10 * (n2k.g - 0.5)) * smoothstep(0.46, 0.58, 0.6 * n512.g + 0.4 * n128.b) * smoothstep(0.35, 0.75, gape);
-		float gash = torn * (1.0 - smoothstep(0.05 * torn, 0.05 * torn + 0.012 + 0.015 * px, arc + 0.03 * n8.r)) * (1.0 - smoothstep(3.0, 9.0, px));
-		drift = mix(drift, vec3(0.012, 0.130, 0.330), 0.9 * gash);
+	if (snow > 0.001) {
+		// Held back, or a low sun would burn it white: what shows is the light on it, gold on blue.
+		vec3 drift = mix(vec3(0.135, 0.265, 0.640), vec3(0.235, 0.385, 0.800), smoothstep(0.32, 0.66, combed.g * 0.6 + n128.b * 0.4));
+		drift = mix(drift, drift * vec3(0.66, 0.82, 1.0), smoothstep(0.55, 0.30, n512.g * 0.6 + n32.g * 0.4));
+		if (polar > 0.01) {
+			// The ice sheet: bare blue ice where the wind polishes it, and crevasses across its slopes.
+			glassy = polar * smoothstep(0.46, 0.74, 0.6 * n2k.b + 0.3 * n512.b + 0.1 * n128.b);
+			drift = mix(drift, mix(vec3(0.030, 0.190, 0.520), vec3(0.085, 0.300, 0.700), n32.r), 0.72 * glassy);
+			float lines = (29.0 * gm.x - 13.0 * gm.y) / 4096.0 * 2.0 + 2.6 * textureLod(terrain_noise_tex, gm / 4096.0, 5.0).r + 0.10 * n128.g + 0.03 * n32.r;
+			float arc = abs(fract(lines) - 0.5);   // long, side by side, no two alike
+			float gape = fract(sin(floor(lines) * 12.9898) * 43758.5453);
+			float torn = polar * smoothstep(0.05, 0.12, grade + 0.10 * (n2k.g - 0.5)) * smoothstep(0.46, 0.58, 0.6 * n512.g + 0.4 * n128.b) * smoothstep(0.35, 0.75, gape);
+			float gash = torn * (1.0 - smoothstep(0.05 * torn, 0.05 * torn + 0.012 + 0.015 * px, arc + 0.03 * n8.r)) * (1.0 - smoothstep(3.0, 9.0, px));
+			drift = mix(drift, vec3(0.012, 0.130, 0.330), 0.9 * gash);
+		}
+		col = mix(col, drift, snow * (1.0 - 0.72 * woods));
 	}
-	col = mix(col, drift, snow * (1.0 - 0.72 * woods));
 	o.grass *= 1.0 - snow;
 	o.snow = snow;
 	pool *= 1.0 - snow * 0.6;
@@ -431,9 +437,13 @@ LandPaint land_paint(vec3 up, vec3 base_n, vec2 lp, vec2 gm, vec2 dx, vec2 dy, f
 	}
 	o.bump = slope * mix(1.0, 0.85, snow) * (1.0 - mix(0.50, 0.78, hot) * dry * (1.0 - hard)) * (1.0 - pool) + lean + domes * (1.0 - snow);
 	float stepped = steep * (1.0 - snow) * (1.0 - smoothstep(0.25, 0.8, aa));
-	vec3 face = normalize(mix(up, downhill, 0.94));
-	vec3 ledge = normalize(mix(base_n, up, 0.55));
-	o.normal_ws = normalize(mix(base_n, mix(ledge, face, riser), stepped * mix(0.55, 0.22, worn)));
+	if (stepped > 0.001) {
+		vec3 face = normalize(mix(up, downhill, 0.94));
+		vec3 ledge = normalize(mix(base_n, up, 0.55));
+		o.normal_ws = normalize(mix(base_n, mix(ledge, face, riser), stepped * mix(0.55, 0.22, worn)));
+	} else {
+		o.normal_ws = base_n;
+	}
 	// A sea of sand: long dunes, a slow windward side and a steep lee, their crests wandering.
 	float sea = dry * hot * wild * smoothstep(0.47, 0.60, 0.65 * n2k.r + 0.35 * n512.b + 0.35 * (kinds.k0.z + kinds.k0.w)) * (1.0 - rock) * (1.0 - beach) * (1.0 - smoothstep(0.10, 0.30, grade));
 	if (sea > 0.01) {

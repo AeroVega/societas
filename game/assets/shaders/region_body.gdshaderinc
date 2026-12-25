@@ -118,7 +118,7 @@ void vertex() {
 		a += w * ai;
 		b += w * bi;
 		c += w * ci;
-		kn += w * fetch_known(id);
+		kn += known_on > 0.0 ? w * fetch_known(id) : 0.0;
 		made += w * fetch_marks(id);
 		slope += w * length(ci.rg);
 #ifndef PLAIN_GROUND
@@ -362,13 +362,16 @@ void fragment() {
 		rough = surf.roughness;
 		spec = surf.specular;
 		ao = surf.ao;
+		vec2 cube_lp = vec2(0.0);
+		vec3 cube_e = vec3(0.0);
+		vec3 cube_n = vec3(0.0);
+		bool cube_ready = false;
 		if (land < 1.0) {
-			vec2 sea_lp;
-			vec3 sea_e, sea_n;
-			cube_local_km(up, tile_face, sea_lp, sea_e, sea_n);
+			cube_local_km(up, tile_face, cube_lp, cube_e, cube_n);
+			cube_ready = true;
 			// (in the sea the lake's number is a river's silt: DrawnLand)
 			float from_river = river.to_lake ? 0.0 : river.open * river.meet;
-			paint_sea(up, view_ws, ground_m, gm_dx, gm_dy, sea_e, sea_n, max(-above, river.depth_m * from_river),
+			paint_sea(up, view_ws, ground_m, gm_dx, gm_dy, cube_e, cube_n, max(-above, river.depth_m * from_river),
 				max(clamp((-v_lake_edge / 14.0 - 1.0) / 0.3, 0.0, 1.0), river.silt * from_river),
 				ice, v_annual_t, clamp(gm.k2.z + gm.k2.x, 0.0, 1.0), clamp(gm.volcanic + gm.k1.w, 0.0, 1.0),
 				vec2(v_wind_u, v_wind_v), v_air, 1.0 - smoothstep(120.0, 700.0, cam_d_km), col, final_nw, rough, spec);
@@ -379,10 +382,11 @@ void fragment() {
 			// What grows: what the simulation counts, and once life has come, the turf the climate feeds.
 			float turf = smoothstep(180.0, 620.0, v_rain) * smoothstep(-9.0, 1.0, v_annual_t);
 			float growth = life_here.x < 1e6 && (open_world <= 0.0 || life_grow > 0.0) ? max(smoothstep(0.02, 0.55, life_here.y) * 0.8, turf) * life_shown(life_here.x, 30.0) : 0.0;
-			vec2 paint_km;
-			vec3 paint_e, paint_n;
-			cube_local_km(up, tile_face, paint_km, paint_e, paint_n);
-			paint = land_paint(up, macro_nw, paint_km, ground_m, gm_dx, gm_dy, (v_elev - ocean_level) * exaggeration, above, v_elev - v_smooth, cam_d_km,
+			if (!cube_ready) {
+				cube_local_km(up, tile_face, cube_lp, cube_e, cube_n);
+				cube_ready = true;
+			}
+			paint = land_paint(up, macro_nw, cube_lp, ground_m, gm_dx, gm_dy, (v_elev - ocean_level) * exaggeration, above, v_elev - v_smooth, cam_d_km,
 				v_rain, v_annual_t, growth, forest.x, forest.y, clamp(worked.g * 1.6, 0.0, 1.0), ice, river.bank, gm);
 			col = mix(col, paint.colour, paint_on);
 			final_nw = normalize(mix(final_nw, paint.normal_ws, paint_on));
@@ -396,13 +400,14 @@ void fragment() {
 		// each lit on its sunward side.
 #ifndef PLAIN_GROUND
 		if (river.bank > 0.001) {
-			vec2 lp;
-			vec3 _e0, _n0;
-			cube_local_km(up, tile_face, lp, _e0, _n0);
+			if (!cube_ready) {
+				cube_local_km(up, tile_face, cube_lp, cube_e, cube_n);
+				cube_ready = true;
+			}
 			// Moist alluvium on the floodplain. Gravel resolves at the water's
 			// edge in metres, so it cannot turn into house-sized white slabs.
-			vec3 grit = ground_noise(lp, 0.036);
-			float cobble = smoothstep(0.53, 0.73, grit.b) * pattern_shown(lp, 0.003);
+			vec3 grit = ground_noise(cube_lp, 0.036);
+			float cobble = smoothstep(0.53, 0.73, grit.b) * pattern_shown(cube_lp, 0.003);
 			vec3 stones = vec3(0.31, 0.26, 0.18) * mix(0.68, 1.12, grit.g);
 			vec3 wet = col * vec3(0.65, 0.71, 0.62);
 			vec3 bank_col = mix(wet * (0.90 + 0.2 * grit.r), stones, cobble * 0.72);
@@ -415,11 +420,12 @@ void fragment() {
 		// Broken bands follow the height contours. Close up, grain separates
 		// from broad washes and the thin outcropping seams resolve.
 		if (v_stain.a > 0.18 && land > 0.0) {
-			vec2 lp;
-			vec3 _e0, _n0;
-			cube_local_km(up, tile_face, lp, _e0, _n0);
+			if (!cube_ready) {
+				cube_local_km(up, tile_face, cube_lp, cube_e, cube_n);
+				cube_ready = true;
+			}
 			vec3 pigment = v_stain.rgb / v_stain.a;
-			vec3 grain = ground_noise_open(lp, 6.0);
+			vec3 grain = ground_noise_open(cube_lp, 6.0);
 			float bed = abs(fract(v_elev / 135.0 + grain.r * 0.42) - 0.5);
 			float seam = 1.0 - smoothstep(0.055, 0.16, bed);
 			float wash = smoothstep(0.48, 0.69, grain.r + grain.b * 0.16);
@@ -429,7 +435,7 @@ void fragment() {
 			if (paint_on > 0.0) {
 				// Close in the mineral shows where it would: through the bare rock, and as small
 				// weathered outcrops in the turf.
-				vec3 speck = ground_noise_open(lp, 0.31);
+				vec3 speck = ground_noise_open(cube_lp, 0.31);
 				float outcrop = 0.16 * smoothstep(0.655, 0.73, 0.62 * speck.r + 0.38 * speck.b) * (0.55 + 0.45 * smoothstep(0.35, 0.6, grain.r));
 				laid = mix(laid, max(paint.rock * (0.22 + 0.40 * seam), outcrop * 0.62), paint_on);
 			}
@@ -593,14 +599,15 @@ void fragment() {
 			spec = mix(spec, 0.082, wet);
 			if (river.meet > 0.0 && !river.to_lake && land > 0.0) {
 				// The sea reaches up into the river's mouth.
-				vec2 sea_lp;
-				vec3 sea_e, sea_n;
-				cube_local_km(up, tile_face, sea_lp, sea_e, sea_n);
+				if (!cube_ready) {
+					cube_local_km(up, tile_face, cube_lp, cube_e, cube_n);
+					cube_ready = true;
+				}
 				vec3 sea = col;
 				vec3 sea_nw = final_nw;
 				float sea_rough = rough;
 				float sea_spec = spec;
-				paint_sea(up, view_ws, ground_m, gm_dx, gm_dy, sea_e, sea_n, river.depth_m, river.silt, ice, v_annual_t,
+				paint_sea(up, view_ws, ground_m, gm_dx, gm_dy, cube_e, cube_n, river.depth_m, river.silt, ice, v_annual_t,
 					clamp(gm.k2.z + gm.k2.x, 0.0, 1.0), clamp(gm.volcanic + gm.k1.w, 0.0, 1.0), vec2(v_wind_u, v_wind_v), v_air,
 					1.0 - smoothstep(120.0, 700.0, cam_d_km), sea, sea_nw, sea_rough, sea_spec);
 				float into = river.meet * river.channel * land * (1.0 - chart);
@@ -683,9 +690,10 @@ void fragment() {
 			}
 #endif
 			if (painted > 0.0) {
-				vec2 lp;
-				vec3 lake_e, lake_n;
-				cube_local_km(up, tile_face, lp, lake_e, lake_n);
+				if (!cube_ready) {
+					cube_local_km(up, tile_face, cube_lp, cube_e, cube_n);
+					cube_ready = true;
+				}
 				LakeLook look;
 				look.colour = col;
 				look.normal_ws = final_nw;
@@ -694,7 +702,7 @@ void fragment() {
 				// A river's last stretch is the lake's water too, as deep in as its own bank is far.
 				float channel = river.to_lake ? river.channel : 0.0;
 				float edge = max(v_lake_edge, mix(v_lake_edge, max(0.05, -0.001 * river.margin_m.x), channel));
-				paint_lake(up, view_ws, ground_m, gm_dx, gm_dy, lake_e, lake_n, edge, lk_best.r - v_elev, lk_best,
+				paint_lake(up, view_ws, ground_m, gm_dx, gm_dy, cube_e, cube_n, edge, lk_best.r - v_elev, lk_best,
 					cam_d_km, ice, v_rain, v_annual_t, vec2(v_wind_u, v_wind_v), v_air, river.to_lake ? river.silt * river.open * river.meet : 0.0,
 					paint_on * mix(1.0, max(river.meet, smoothstep(-0.02, 0.0, v_lake_edge)), channel), look);
 				col = look.colour;
@@ -736,19 +744,25 @@ void fragment() {
 		float night_f = (1.0 - day_f) * day_night;
 		// From afar the twilight is the globe's own (tinted by the surface, so the sea stays deep):
 		// terrain now streams over every continent and its sea, and a flat glow would show as tiles.
-		vec3 dusk = vec3(0.36, 0.14, 0.025) * (1.0 + 2.0 * v_air.y) * exp(-v_air.x);
-		vec3 dusk_near = dusk * day_night * exp(-pow((sun_h + 0.02) / (0.048 + 0.03 * v_air.y), 2.0)) * 0.16;
-		vec3 dusk_globe = vec3(0.42, 0.16, 0.04) * (1.0 + 1.8 * v_air.y) * exp(-v_air.x) * mix(vec3(0.18), col, 0.72)
-			* day_night * exp(-pow((sun_h + 0.015) / (0.095 + 0.035 * v_air.y), 2.0)) * 0.22;
-		emit += mix(dusk_near, dusk_globe, u_zoom_blend);
-		// Night lights (Capabilities You Can See), as the globe draws them (globe_body): from afar,
-		// where the tiles stand in for the globe, and fainter regionally, where the villages' own lamps take over.
-		if (culture_tex_on > 0.0 && v_lights > 0.02 && night_f > 0.05) {
-			emit += night_lights(up, v_lights) * land * night_f * mix(0.35, 1.0, u_zoom_blend) * mix(1.0, smoothstep(25.0, 140.0, cam_d_km), u_air_on);
+		if (day_night > 0.0 && sun_h > -0.45 && sun_h < 0.45) {
+			float air_att = exp(-v_air.x);
+			vec3 dusk_near = vec3(0.36, 0.14, 0.025) * (1.0 + 2.0 * v_air.y) * air_att * day_night
+				* exp(-pow((sun_h + 0.02) / (0.048 + 0.03 * v_air.y), 2.0)) * 0.16;
+			vec3 dusk_globe = vec3(0.42, 0.16, 0.04) * (1.0 + 1.8 * v_air.y) * air_att * mix(vec3(0.18), col, 0.72)
+				* day_night * exp(-pow((sun_h + 0.015) / (0.095 + 0.035 * v_air.y), 2.0)) * 0.22;
+			emit += mix(dusk_near, dusk_globe, u_zoom_blend);
 		}
-		emit += (col * night_level * 0.45 + mix(vec3(0.004, 0.007, 0.016), vec3(0.003, 0.005, 0.009), u_air_on)) * night_f;
-		// Dark water gives back little of the moon.
-		emit += air_moonlight(mix(col, vec3(dot(col, vec3(0.45))), 0.8 * river.wet * river.coverage * land), dot(final_nw, up)) * mix(1.0, 0.45, river.wet * river.coverage * land) * night_f;
+		if (night_f > 0.001) {
+			// Night lights (Capabilities You Can See), as the globe draws them (globe_body): from afar,
+			// where the tiles stand in for the globe, and fainter regionally, where the villages' own lamps take over.
+			if (culture_tex_on > 0.0 && v_lights > 0.02 && night_f > 0.05) {
+				emit += night_lights(up, v_lights) * land * night_f * mix(0.35, 1.0, u_zoom_blend) * mix(1.0, smoothstep(25.0, 140.0, cam_d_km), u_air_on);
+			}
+			emit += (col * night_level * 0.45 + mix(vec3(0.004, 0.007, 0.016), vec3(0.003, 0.005, 0.009), u_air_on)) * night_f;
+			// Dark water gives back little of the moon.
+			float wet_land = river.wet * river.coverage * land;
+			emit += air_moonlight(mix(col, vec3(dot(col, vec3(0.45))), 0.8 * wet_land), dot(final_nw, up)) * mix(1.0, 0.45, wet_land) * night_f;
+		}
 #ifndef TRUE_COLOUR_ONLY
 	} else {
 		col = overlay_colour(land, v_elev, v_temp, v_precip, ice, v_wind_u, v_rain, v_biome, up, v_current, v_air);

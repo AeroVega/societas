@@ -1751,8 +1751,16 @@ void Climate::downscale(const std::vector<float> &elev, double ocean_level, Fine
                     const double up_f = (u * fine_grad_e_[f] + v * fine_grad_n_[f]) * 1e-3;
                     const double oro = std::clamp(1.0 + 6.0 * (up_f - up_c), 0.35, 2.5);
                     const double wet = std::clamp(0.25 + pa_c / 1.2, 0.0, 1.0);
-                    double ice = seasonal_mean_ramp(0.5, 6.0, t, sw) * wet;
-                    if (out.annual_temperature_c[f] < -10.0f) ice = 1.0;
+                    double ice = 1.0;
+                    if (out.annual_temperature_c[f] >= -10.0f) {
+                        const double asw = std::fabs(sw);
+                        if (t - asw >= 0.5)
+                            ice = 0.0;
+                        else if (t + asw <= -5.5)
+                            ice = wet;
+                        else
+                            ice = seasonal_mean_ramp(0.5, 6.0, t, sw) * wet;
+                    }
                     out.cloud[f] = static_cast<float>(cl);
                     out.steam[f] = 0.0f;
                     out.temperature_c[f] = static_cast<float>(t);
@@ -1851,15 +1859,21 @@ void Climate::downscale(const std::vector<float> &elev, double ocean_level, Fine
                 const float yup_f = (yu * fine_grad_e_[f] + yv * fine_grad_n_[f]) * 1e-3f;
                 const float oro_year = std::clamp(1.0f + 6.0f * (yup_f - yup_c), 0.35f, 2.5f);
                 const float wet = std::clamp(0.25f + pa / 1.2f, 0.0f, 1.0f);
-                float ice = static_cast<float>(seasonal_mean_ramp(0.5, 6.0, t, sw)) * wet;
+                float ice = 1.0f;
                 float season = 0.0f;
-                if (ta < -10.0f) {
-                    ice = 1.0f;
-                } else if (annual_) {
+                if (ta >= -10.0f) {
                     const float asw = std::fabs(sw);
-                    const float winter = std::clamp((0.5f - (t - asw)) / 6.0f, 0.0f, 1.0f) * wet;
-                    const float summer = std::clamp((0.5f - (t + asw)) / 6.0f, 0.0f, 1.0f) * wet;
-                    season = 0.5f * (winter - summer);
+                    if (t - asw >= 0.5f)
+                        ice = 0.0f;
+                    else if (t + asw <= -5.5f)
+                        ice = wet;
+                    else
+                        ice = static_cast<float>(seasonal_mean_ramp(0.5, 6.0, t, sw)) * wet;
+                    if (annual_) {
+                        const float winter = std::clamp((0.5f - (t - asw)) / 6.0f, 0.0f, 1.0f) * wet;
+                        const float summer = std::clamp((0.5f - (t + asw)) / 6.0f, 0.0f, 1.0f) * wet;
+                        season = 0.5f * (winter - summer);
+                    }
                 }
                 out.cloud[f] = cl;
                 out.current_east[f] = 0.0f;
