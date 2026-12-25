@@ -46,6 +46,8 @@ Traps that have each cost someone a wasted round of work, for anyone changing or
 - **Voices** added outside `chronicles.cpp` must count against `chronicles::kPerSeason`.
 - **Commands:** a new `CommandType` is refused once the planet is locked unless `Simulation::canonical` excepts it, and it then does nothing, silently.
 - **Threads:** the worker pool in `parallel.cpp` is deliberately never destroyed. Joining its threads while the DLL unloads deadlocked Godot at exit.
+- **Ways:** `SocietyWorld::search` wades across inlets and `trade_search` does not. Compare days only between ways found by the same one.
+- **Directions:** Godot's (x, y, z) is the core's (x, -z, y). A direction copied from a script's output into a native test points somewhere else.
 - **Seeds:** seed 1 stays one people until voyages part it, around year 1250. Use seed 22 for work on several peoples.
 
 ## Comparing two builds
