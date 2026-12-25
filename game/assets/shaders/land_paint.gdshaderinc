@@ -346,7 +346,11 @@ LandPaint land_paint(vec3 up, vec3 base_n, vec2 lp, vec2 gm, vec2 dx, vec2 dy, f
 		// Gullies: water has cut the face into buttresses, dark between them.
 		float cut = 1.0 - smoothstep(0.0, 0.11, abs(n128.r * 0.62 + n512.b * 0.38 - 0.5));
 		stone *= 1.0 - 0.52 * cut;
-		stone *= 1.0 + 0.45 * worn * (1.0 - alpine);   // bleached by the weather
+		// Bleached by the weather; but from afar a worn hill is half turf, and pale stone alone would burn
+		// white under a low sun among dark woods.
+		float afar = smoothstep(4.0, 26.0, km);
+		stone *= 1.0 + mix(0.45, -0.20, afar) * worn * (1.0 - alpine);
+		stone = mix(stone, mix(dot(stone, vec3(0.3, 0.59, 0.11)) * vec3(1.02, 0.98, 0.86), grass, 0.34 * growth), 0.75 * afar * (1.0 - alpine));
 		stone *= mix(1.12, 0.62, smoothstep(0.80, 1.0, at) * riser);   // the overhang's own shade
 		vec3 scree = mix(stone, soil, 0.45) * (0.72 + 0.55 * n8.b);
 		col = mix(col, scree, apron * 0.8);

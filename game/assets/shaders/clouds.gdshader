@@ -24,6 +24,14 @@ uniform float cloud_amount = 1.0;  // 0 hides the clouds (the ash, haze and stea
 // a camera close to the ground would otherwise see as soft blobs.
 uniform float near_thin = 1.0;     // cloud opacity close up
 uniform float near_detail = 0.0;   // 0 from orbit, 1 close up
+global uniform float u_camera_altitude;
+
+// The camera climbs through this shell (1.016) on its way to orbit, and its near plane would cut the
+// part right under it in a straight line across the picture (playtest R70). So the shell gathers from
+// nothing over the heights where the clouds near the ground thin out (AirView.FULL to TOP), and what
+// lies close in front of the camera stays clear until the camera is well above.
+const vec2 PASSAGE = vec2(0.0155, 0.034);
+const vec2 PASSAGE_NEAR = vec2(0.004, 0.060);
 
 varying float v_cloud;
 varying vec2 v_wind;
@@ -188,6 +196,8 @@ void fragment() {
 			acc = over(acc, vec3(0.46, 0.43, 0.35) * lit_c, a);
 		}
 		float alpha = clamp(acc.a, 0.0, 1.0) * opacity;
+		float climbed = smoothstep(PASSAGE.x, PASSAGE.y, u_camera_altitude);
+		alpha *= climbed * mix(smoothstep(PASSAGE_NEAR.x, PASSAGE_NEAR.y, length(VERTEX)), 1.0, climbed * climbed);
 		ALBEDO = acc.a > 1e-4 ? acc.rgb / acc.a : vec3(0.0);
 		ALPHA = alpha;
 	}

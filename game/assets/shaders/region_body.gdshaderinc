@@ -367,6 +367,10 @@ void fragment() {
 		vec3 cube_e = vec3(0.0);
 		vec3 cube_n = vec3(0.0);
 		bool cube_ready = false;
+		// The painted sea ends where the tiles do, in deep water, and the globe's own goes on from there:
+		// far off, the one passes into the other over the shelf's edge, not along the tiles' straight sides.
+		float sea_close = (1.0 - smoothstep(120.0, 700.0, cam_d_km))
+			* (1.0 - smoothstep(25.0, 220.0, -above) * smoothstep(45.0, 170.0, cam_d_km));
 		if (land < 1.0) {
 			cube_local_km(up, tile_face, cube_lp, cube_e, cube_n);
 			cube_ready = true;
@@ -375,7 +379,7 @@ void fragment() {
 			paint_sea(up, view_ws, ground_m, gm_dx, gm_dy, cube_e, cube_n, max(-above, river.depth_m * from_river),
 				max(clamp((-v_lake_edge / 14.0 - 1.0) / 0.3, 0.0, 1.0), river.silt * from_river),
 				ice, v_annual_t, clamp(gm.k2.z + gm.k2.x, 0.0, 1.0), clamp(gm.volcanic + gm.k1.w, 0.0, 1.0),
-				vec2(v_wind_u, v_wind_v), v_air, 1.0 - smoothstep(120.0, 700.0, cam_d_km), col, final_nw, rough, spec);
+				vec2(v_wind_u, v_wind_v), v_air, sea_close, col, final_nw, rough, spec);
 		}
 		float paint_on = painted * land;
 		vec2 pending_bump = vec2(0.0);
@@ -757,7 +761,7 @@ void fragment() {
 			// Night lights (Capabilities You Can See), as the globe draws them (globe_body): from afar,
 			// where the tiles stand in for the globe, and fainter regionally, where the villages' own lamps take over.
 			if (culture_tex_on > 0.0 && v_lights > 0.02 && night_f > 0.05) {
-				emit += night_lights(up, v_lights) * land * night_f * mix(0.35, 1.0, u_zoom_blend) * mix(1.0, smoothstep(25.0, 140.0, cam_d_km), u_air_on);
+				emit += night_lights(up, v_lights, 1.0 - smoothstep(180.0, 620.0, cam_d_km)) * land * night_f * mix(0.35, 1.0, u_zoom_blend) * mix(1.0, smoothstep(25.0, 140.0, cam_d_km), u_air_on);
 			}
 			emit += (col * night_level * 0.45 + mix(vec3(0.004, 0.007, 0.016), vec3(0.003, 0.005, 0.009), u_air_on)) * night_f;
 			// Dark water gives back little of the moon.

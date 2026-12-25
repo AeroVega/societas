@@ -113,8 +113,7 @@ vec4 clouds(vec3 d, float t_scene, float grain, float open, out float far) {
 	vec3 ambient_low = mix(vec3(0.044, 0.056, 0.080), vec3(0.017, 0.022, 0.028), u_air_mood.y) * day + vec3(0.003, 0.005, 0.010);
 	vec3 ambient_top = mix(vec3(0.120, 0.160, 0.225), vec3(0.055, 0.065, 0.078), u_air_mood.y) * day + vec3(0.006, 0.009, 0.018);
 	if (h0 > AIR_ABOVE_KM) {   // the tops, seen from above, would otherwise burn out
-		sun *= 0.62;
-		ambient_top *= 0.8;
+		sun *= 0.95;
 	}
 	bool above_storm = h0 > AIR_ABOVE_KM && u_air_area.w * u_air_look.y > 0.01;
 	vec3 light = vec3(0.0);

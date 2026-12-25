@@ -222,7 +222,7 @@ void fragment() {
 		if (night_f > 0.001) {
 			// Night-side lights (globe_common's night_lights).
 			if (culture_tex_on > 0.0 && v_culture.z > 0.02 && night_f > 0.05) {
-				emit += night_lights(up, v_culture.z) * land * night_f;
+				emit += night_lights(up, v_culture.z, 1.0 - smoothstep(180.0, 620.0, cam_d_km)) * land * night_f;
 			}
 
 			// Faint starlight silhouette on the night side so continents stay legible.
