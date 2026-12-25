@@ -135,6 +135,15 @@ void build_above_flood(Ctx &x, Group &g);
 int year_number(const Ctx &x, double years);
 // A new people takes its parent's stories with it.
 void inherit_stories(Society &s, int32_t from_people, int32_t to_people);
+// Legendary beasts (legends_season.cpp): their season, and what a new people keeps of what its parent held
+// about them. A story of one, in myths.cpp's keeping like any other (-1: the people has stories enough).
+void seasonal_beasts(Ctx &x, bool harvest);
+void inherit_lore(Society &s, int32_t from_people, int32_t to_people);
+struct BeastStory {
+    std::string title, story, effect;
+    double radius_km = 0.0;
+};
+int32_t tell_beast_story(Ctx &x, int32_t people, bool blessed, const Vec3 &place, const BeastStory &story, int32_t record);
 
 // Ruins That Remain (ruins.cpp): the mark a village's ending leaves, taken while it still stands (its
 // material, size, works and land as they are now); the caller sets the record id and the clue.

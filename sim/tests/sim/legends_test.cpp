@@ -1,0 +1,655 @@
+// Legendary beasts (sim/legends.h): that they are rare, that they keep to their homes, that they live and
+// end without anyone's help, and that people know only what people could.
+#include <algorithm>
+#include <cmath>
+#include <cstdio>
+#include <cstdlib>
+#include <memory>
+#include <set>
+#include <string>
+#include <vector>
+
+#include "../../core/src/sim/society_internal.h"
+#include "doctest/doctest.h"
+#include "made_up_land.h"
+#include "societas/sim/sim_runner.h"
+#include "societas/sim/simulation.h"
+#include "societas/util/rng.h"
+
+using namespace societas;
+using legends::Habitats;
+using legends::Population;
+
+namespace {
+
+using World = std::unique_ptr<Simulation>;
+
+World made(uint64_t seed, int level, bool varied) {
+    WorldConfig cfg;
+    cfg.seed = seed;
+    cfg.use_presets = true;
+    cfg.grid_level = level;
+    cfg.climate_level = std::min(level, 4);
+    cfg.presets = PresetChoice::earth_like();
+    if (varied) {
+        // One to three of the player's own choices, any of them.
+        uint64_t st = hash64(seed ^ 0x77A21Eull);
+        const int changes = 1 + static_cast<int>(splitmix64(st) % 3);
+        for (int i = 0; i < changes; ++i) {
+            const int axis = static_cast<int>(splitmix64(st) % kAxisCount);
+            cfg.presets.index[axis] = static_cast<int>(splitmix64(st) % static_cast<uint64_t>(preset_options(axis).size()));
+        }
+    }
+    World s = std::make_unique<Simulation>();
+    std::string error;
+    if (!s->create(cfg, error)) return nullptr;
+    s->apply(Command::of(CommandType::Commit));
+    return s->locked() ? std::move(s) : nullptr;
+}
+
+double number(const char *name, double fallback) {
+    const char *v = std::getenv(name);
+    return v ? std::atof(v) : fallback;
+}
+
+}  // namespace
+
+// How many worlds hold what: LEGENDS_FROM, LEGENDS_COUNT, LEGENDS_LEVEL, LEGENDS_VARIED (run several at once).
+TEST_CASE("legends: survey of many worlds (diagnostic)" * doctest::skip()) {
+    const int from = static_cast<int>(number("LEGENDS_FROM", 1)), count = static_cast<int>(number("LEGENDS_COUNT", 4));
+    const int level = static_cast<int>(number("LEGENDS_LEVEL", 6));
+    const bool varied = number("LEGENDS_VARIED", 0) > 0.0;
+    for (int i = from; i < from + count; ++i) {
+        const World s = made(static_cast<uint64_t>(i), level, varied);
+        if (!s) {
+            std::printf("WORLD %d none\n", i);
+            continue;
+        }
+        SocietyWorld world = s->society_world();
+        const auto &st = s->society().legends;
+        std::printf("WORLD %d at_myr %.0f g %.2f air %.2f homes", i, s->time_years() * 1e-6, st.gravity_g, st.air);
+        for (int k = 0; k < legends::kKinds; ++k) {
+            const auto homes = world.habitats().patches(world, k, legends::rules(k).least_km2 * 0.1);
+            std::printf(" |");
+            for (size_t h = 0; h < homes.size() && h < 6; ++h) std::printf(" %.0f", homes[h].km2 / 1000.0);
+        }
+        std::printf(" | lost");
+        for (const auto &l : st.lineages) std::printf(" %s:%.0f-%.0f", legends::rules(l.kind).id, l.began_myr, l.ended_myr);
+        std::printf(" | living");
+        for (const auto &p : st.populations) std::printf(" %s:%zu:%.0f", legends::rules(p.kind).id, p.beasts.size(), p.age_myr);
+        // The odds themselves: many rolls of this planet's dice.
+        const int rolls = 400;
+        std::array<int, legends::kKinds> alive{}, ever{};
+        int any_alive = 0, any_ever = 0;
+        const auto homes = world.habitats().homes(world);
+        for (int roll = 1; roll <= rolls; ++roll) {
+            legends::State r;
+            legends::live_through_the_ages(r, world, homes, s->eon(), s->climate().coarse(), s->time_years(), st.gravity_g, st.air,
+                                           hash64(static_cast<uint64_t>(roll)));
+            std::set<int> a, e;
+            for (const auto &p : r.populations) a.insert(p.kind);
+            for (const auto &l : r.lineages) e.insert(l.kind);
+            e.insert(a.begin(), a.end());
+            any_alive += !a.empty();
+            any_ever += !e.empty();
+            for (const int k : a) ++alive[static_cast<size_t>(k)];
+            for (const int k : e) ++ever[static_cast<size_t>(k)];
+        }
+        std::printf(" | odds %d %d %d", rolls, any_alive, any_ever);
+        for (int k = 0; k < legends::kKinds; ++k) std::printf(" %d/%d", alive[static_cast<size_t>(k)], ever[static_cast<size_t>(k)]);
+        std::printf("\n");
+        std::fflush(stdout);
+    }
+}
+
+namespace {
+
+Society &mut(Simulation &sim) { return const_cast<Society &>(sim.society()); }
+
+void run_years(Simulation &sim, double years) {
+    const double end = sim.era_years() + years;
+    while (sim.era_years() < end) {
+        if (sim.paused()) sim.apply(Command::set_paused(false));
+        sim.step();
+    }
+}
+
+// The best ground for a kind nearest a place (-1: the planet has none for it).
+int32_t nearest_home(const Simulation &sim, int kind, const Vec3 &to) {
+    SocietyWorld world = sim.society_world();
+    int32_t best = -1;
+    double km = 1e30;
+    for (const auto &p : world.habitats().patches(world, kind, legends::rules(kind).least_km2 * 0.5))
+        for (const int32_t c : p.cells) {
+            const double d = world.distance_km(world.grid().center(c), to);
+            if (d < km && world.habitats().fit(world, kind, c) > 0.6) {
+                km = d;
+                best = c;
+            }
+        }
+    return best;
+}
+
+}  // namespace
+
+// One kind beside a people: LEGENDS_KIND, LEGENDS_SEED, LEGENDS_LEVEL, LEGENDS_YEARS. Prints what each side comes to.
+TEST_CASE("legends: one kind beside a people (diagnostic)" * doctest::skip()) {
+    const int kind = static_cast<int>(number("LEGENDS_KIND", 0));
+    const World s = made(static_cast<uint64_t>(number("LEGENDS_SEED", 3)), static_cast<int>(number("LEGENDS_LEVEL", 7)), false);
+    REQUIRE(s);
+    mut(*s).legends = legends::State{};
+    s->apply(Command::set_attention(static_cast<int32_t>(Attention::Never)));
+    s->apply(Command::playtest(PlaytestAid::Uncapped, true));
+    const int32_t at = nearest_home(*s, kind, s->species().origin);
+    if (at < 0) {
+        std::printf("no home for %s\n", legends::rules(kind).id);
+        return;
+    }
+    s->apply(Command::place_beast(kind, s->society_world().grid().center(at)));
+    s->apply(Command::set_speed(society::kLastSpeedIndex));
+    const auto &st = s->society().legends;
+    std::printf("%s placed %zu, %.0f km from the first people\n", legends::rules(kind).id, st.populations.size(),
+                s->society_world().distance_km(at, s->species().origin_cell));
+    int32_t told = 0;
+    const double years = number("LEGENDS_YEARS", 1200);
+    for (double y = 0; y < years; y += 50.0) {
+        run_years(*s, 50.0);
+        for (const auto &e : s->society().record)
+            if (e.id >= told && (e.kind == RecordKind::Beast || (e.kind == RecordKind::Myth && e.cause.find("Seen") != std::string::npos)))
+                std::printf("  %.0f %s\n      %s | %s | %s | %s\n", e.years, e.title.c_str(), e.text.c_str(), e.cause.c_str(), e.effect.c_str(), e.next.c_str());
+        told = s->society().next_record;
+        if (static_cast<int>(y) % 200 == 0)
+            for (const auto &p : st.populations)
+                std::printf("year %.0f: %zu living (born %d died %d hunted %d lost %d) range %zu cells now/home %.2f strain %.2f shunned %zu groups %zu people %.0f\n",
+                            s->era_years(), p.beasts.size(), p.born, p.died, p.hunted, p.lost, p.range.size(), p.now_km2 / p.home_km2, p.strain,
+                            st.shunned.size(), s->society().groups.size(), s->society().population());
+    }
+    for (const auto &l : st.lore)
+        std::printf("lore people %d stage %d signs %d sightings %d harms %d dead %.0f careful %d %s\n", l.people, static_cast<int>(l.stage), l.signs,
+                    l.sightings, l.harms, l.dead, l.careful, l.name.c_str());
+    for (const auto &m : s->society().myths)
+        if (m.kind == MythKind::Beast) std::printf("myth %s: %s | %s followers %d\n", m.title.c_str(), m.story.c_str(), m.effect.c_str(), m.followers);
+    for (const auto &v : s->society().voices)
+        if (v.topic == VoiceTopic::Beast) std::printf("voice %.0f %s: %s [%s]\n", v.years, v.where.c_str(), v.text.c_str(), v.truth.c_str());
+}
+
+// --- Their homes ------------------------------------------------------------------------------------
+
+namespace {
+
+// The flat, mild continent of the peoples' tests, with a desert down its east side.
+Land with_desert(double from_km = 100.0) {
+    Land l;
+    for (int c = 0; c < l.grid->cell_count(); ++c)
+        if (l.on_land(c) && l.x(c) > from_km) {
+            l.temp[static_cast<size_t>(c)] = 26.0f;
+            l.rain[static_cast<size_t>(c)] = 40.0f;
+        }
+    return l;
+}
+
+// A season for the beasts alone: nothing else of the society moves.
+void beast_years(Society &s, SocietyWorld &w, Species &sp, int years) {
+    for (int i = 0; i < years * people::kSeasons; ++i) {
+        detail::Ctx x{s, w, sp, {}};
+        x.now = s.season_end_years();
+        detail::seasonal_beasts(x, s.season_of_year() == people::kHarvestSeason);
+        ++s.season;
+        s.season_start_years = x.now;
+    }
+}
+
+int heads(const Society &s) {
+    int n = 0;
+    for (const auto &p : s.legends.populations) n += p.living() ? static_cast<int>(p.beasts.size()) : 0;
+    return n;
+}
+
+}  // namespace
+
+TEST_CASE("legends: a home is a climate, a relief and a depth, never a place on the map") {
+    const World s = made(5, 6, false);
+    REQUIRE(s);
+    SocietyWorld w = s->society_world();
+    const Habitats &hab = w.habitats();
+    std::array<int, legends::kKinds> cells{};
+    for (int k = 0; k < legends::kKinds; ++k)
+        for (int c = 0; c < w.grid().cell_count(); ++c) {
+            const double f = hab.fit(w, k, c);
+            CHECK_UNARY(f >= 0.0 && f <= 1.0);
+            if (f < legends::kFit) continue;
+            ++cells[static_cast<size_t>(k)];
+            const double t = w.normal_temp(c), rain = w.normal_rain(c), h = w.height_m(c);
+            bool right = (h <= 0.0) == legends::rules(k).sea;
+            switch (k) {
+                case legends::kFurrowback: right = right && rain < 210.0 && t > 13.0; break;
+                case legends::kTrenchweaver: right = right && h < -2300.0; break;
+                case legends::kFloewinder: right = right && t < 4.0 && t > -9.0; break;  // never warm water
+                case legends::kVeilwing: right = right && t > 20.5 && rain > 1700.0; break;
+                case legends::kMirewallow: right = right && rain > 1000.0 && h < 700.0; break;
+                case legends::kSaltBuckler: right = right && rain < 520.0; break;
+                case legends::kGloamstrider: right = right && h > 60.0 && rain > 500.0; break;
+                case legends::kSkerryback: right = right && t < 19.0; break;
+                default: break;
+            }
+            CHECK_MESSAGE(right, legends::rules(k).id, " at cell ", c, " t ", t, " rain ", rain, " h ", h);
+        }
+    // Each kind keeps to a small part of the planet, and this planet has something for several.
+    int kinds = 0;
+    for (int k = 0; k < legends::kKinds; ++k) {
+        kinds += cells[static_cast<size_t>(k)] > 0;
+        if (k != legends::kTrenchweaver) CHECK(cells[static_cast<size_t>(k)] < w.grid().cell_count() / 10);
+    }
+    CHECK(kinds >= 6);
+}
+
+TEST_CASE("legends: a mild flat land with no desert, forest, salt or ice has no home for any land kind") {
+    Land l;
+    SocietyWorld w;
+    l.world(w);
+    const auto homes = w.habitats().homes(w);
+    for (const int k : {legends::kFurrowback, legends::kVeilwing, legends::kMirewallow, legends::kSaltBuckler, legends::kGloamstrider})
+        CHECK_MESSAGE(homes[static_cast<size_t>(k)].empty(), legends::rules(k).id);
+    CHECK(homes[legends::kFloewinder].empty());  // (a sea at 15 C)
+    Society s;
+    std::string why;
+    CHECK_FALSE(legends::place(s, w, legends::kFurrowback, l.home, 0.0, why));
+    CHECK(why.find("no home") != std::string::npos);
+    CHECK_FALSE(legends::place(s, w, 99, l.home, 0.0, why));
+    CHECK(s.legends.populations.empty());
+}
+
+TEST_CASE("legends: weight costs length under strong gravity, and thick air holds up a wing") {
+    CHECK(legends::body_scale(legends::kSaltBuckler, 1.0, 1.0) == doctest::Approx(1.0));
+    CHECK(legends::body_scale(legends::kSaltBuckler, 1.5, 1.0) < 0.7);
+    CHECK(legends::body_scale(legends::kSkerryback, 1.5, 1.0) == doctest::Approx(1.0));  // the water carries it
+    CHECK(legends::body_scale(legends::kVeilwing, 1.0, 2.0) > 1.2);
+    CHECK(legends::body_scale(legends::kVeilwing, 1.6, 0.4) < legends::kMinBodyScale);
+}
+
+// --- How rare they are --------------------------------------------------------------------------------
+
+TEST_CASE("legends: a planet that suits them seldom has them") {
+    // Fourteen planets, and each one's dice rolled many times over: the odds, not one planet's luck.
+    int rolls = 0, any = 0, ever = 0, suited = 0, suited_empty = 0, natural = 0;
+    std::array<int, legends::kKinds> alive{};
+    for (uint64_t seed = 21; seed < 35; ++seed) {
+        const World s = made(seed, 6, seed % 2 == 0);
+        if (!s) continue;
+        SocietyWorld w = s->society_world();
+        const auto homes = w.habitats().homes(w);
+        natural += !s->society().legends.populations.empty();
+        for (uint64_t roll = 1; roll <= 150; ++roll) {
+            legends::State r;
+            legends::live_through_the_ages(r, w, homes, s->eon(), s->climate().coarse(), s->time_years(), 1.0, 1.0, hash64(roll));
+            std::set<int> kinds;
+            for (const Population &p : r.populations) {
+                kinds.insert(p.kind);
+                CHECK_UNARY(p.beasts.size() > static_cast<size_t>(legends::kLeastBreeders) && p.beasts.size() <= static_cast<size_t>(legends::rules(p.kind).most));
+                CHECK_UNARY(!homes[static_cast<size_t>(p.kind)].empty());
+            }
+            ++rolls;
+            any += !kinds.empty();
+            ever += !kinds.empty() || !r.lineages.empty();
+            for (int k = 0; k < legends::kKinds; ++k) {
+                const bool has = kinds.count(k) > 0;
+                alive[static_cast<size_t>(k)] += has;
+                suited += !homes[static_cast<size_t>(k)].empty();
+                suited_empty += !homes[static_cast<size_t>(k)].empty() && !has;
+            }
+            CHECK(r.lore.empty());
+        }
+    }
+    REQUIRE(rolls > 1500);
+    MESSAGE("living: ", any, " of ", rolls, "; ever: ", ever, "; kinds with a home but none living: ", suited_empty, " of ", suited);
+    CHECK(any > rolls / 50);        // they do happen
+    CHECK(any < rolls / 6);         // most worlds have none
+    CHECK(ever < rolls * 6 / 10);   // and many never had any
+    CHECK(suited_empty > suited * 95 / 100);
+    for (int k = 0; k < legends::kKinds; ++k) CHECK_MESSAGE(alive[static_cast<size_t>(k)] < rolls / 20, legends::rules(k).id);
+    CHECK(natural <= 5);
+}
+
+TEST_CASE("legends: where life came too late, or never, nothing arose") {
+    const World s = made(5, 6, false);
+    REQUIRE(s);
+    SocietyWorld w = s->society_world();
+    const auto homes = w.habitats().homes(w);
+    EonHistory late = s->eon();
+    late.arrival_myr.assign(late.arrival_myr.size(), static_cast<float>(s->time_years() * 1e-6 - 20.0));
+    for (Milestone &m : late.milestones)
+        if (m.kind == MilestoneKind::LifeAshore) m.years = s->time_years() - 2.0e7;
+    EonHistory never = late;
+    never.arrival_myr.assign(never.arrival_myr.size(), static_cast<float>(eon::kNeverMyr));
+    never.milestones.clear();
+    for (uint64_t roll = 0; roll < 60; ++roll) {
+        legends::State r;
+        legends::live_through_the_ages(r, w, homes, late, s->climate().coarse(), s->time_years(), 1.0, 1.0, roll);
+        for (const Population &p : r.populations) CHECK(legends::rules(p.kind).sea);  // (the sea was alive longer)
+        legends::live_through_the_ages(r, w, homes, never, s->climate().coarse(), s->time_years(), 1.0, 1.0, roll);
+        CHECK(r.lived);
+        CHECK(r.quiet());
+        CHECK(r.lineages.empty());
+    }
+}
+
+TEST_CASE("legends: some lineages ended before anyone was there, and nobody knows it") {
+    const World s = made(5, 6, false);
+    REQUIRE(s);
+    SocietyWorld w = s->society_world();
+    const auto homes = w.habitats().homes(w);
+    int gone = 0, bones = 0;
+    for (uint64_t roll = 1; roll <= 200; ++roll) {
+        legends::State r;
+        legends::live_through_the_ages(r, w, homes, s->eon(), s->climate().coarse(), s->time_years(), 1.0, 1.0, hash64(roll));
+        for (const auto &l : r.lineages) {
+            ++gone;
+            CHECK(l.began_myr < l.ended_myr);
+            CHECK(l.ended_myr <= s->time_years() * 1e-6);
+            CHECK(l.end != legends::End::Living);
+        }
+        for (const auto &m : r.remains) {
+            ++bones;
+            CHECK(w.height_m(m.cell) > 0.0);
+            CHECK(m.found_by < 0);
+        }
+        CHECK(r.remains.size() <= r.lineages.size());
+        CHECK(r.lore.empty());
+    }
+    CHECK(gone > 5);
+    CHECK(bones > 0);
+    CHECK(bones < gone);  // most leave nothing
+}
+
+// --- Their lives --------------------------------------------------------------------------------------
+
+TEST_CASE("legends: they keep to their ground, move no faster than they can, and live by themselves for ages") {
+    Land l = with_desert();
+    SocietyWorld w;
+    l.world(w);
+    Species sp = species_at(l);
+    Society s = farming_society(w, sp);
+    std::string why;
+    REQUIRE_MESSAGE(legends::place(s, w, legends::kFurrowback, w.grid().center(l.at(800.0, 0.0)), 0.0, why), why);
+    const auto &r = legends::rules(legends::kFurrowback);
+    std::set<int32_t> visited;
+    for (int year = 0; year < 1500; ++year) {
+        beast_years(s, w, sp, 1);
+        const Population &p = s.legends.populations.front();
+        REQUIRE(p.living());
+        for (const auto &b : p.beasts) {
+            visited.insert(b.cell);
+            CHECK_UNARY(w.habitats().fit(w, legends::kFurrowback, b.cell) >= legends::kFit);
+            CHECK_UNARY(w.distance_km(b.from, b.cell) <= r.roam_km + w.habitats().cell_km() * 1.3);
+        }
+        CHECK_UNARY(p.beasts.size() <= static_cast<size_t>(r.most));
+    }
+    const Population &p = s.legends.populations.front();
+    CHECK(p.born > 30);
+    CHECK(p.died > 30);
+    CHECK(visited.size() > p.range.size() / 3);
+    // Nobody lives there: not a word of it anywhere.
+    CHECK(s.legends.lore.empty());
+    CHECK(s.legends.sightings.empty());
+    CHECK(count(s, RecordKind::Beast) == 0);
+}
+
+TEST_CASE("legends: when their ground is lost they dwindle and end, and nothing brings them back") {
+    Land l = with_desert();
+    SocietyWorld w;
+    l.world(w);
+    Species sp = species_at(l);
+    Society s = farming_society(w, sp);
+    std::string why;
+    REQUIRE(legends::place(s, w, legends::kFurrowback, w.grid().center(l.at(800.0, 0.0)), 0.0, why));
+    beast_years(s, w, sp, 50);
+    REQUIRE(heads(s) > 5);
+    // The rains come to most of the desert: a strip is left, too small for them.
+    for (int c = 0; c < l.grid->cell_count(); ++c)
+        if (l.on_land(c) && l.x(c) < 1550.0) l.rain[static_cast<size_t>(c)] = 500.0f;
+    l.world(w);
+    legends::sync(s, w);
+    const int before = heads(s);
+    beast_years(s, w, sp, 40);
+    CHECK(heads(s) < before);
+    beast_years(s, w, sp, 1500);
+    const Population &p = s.legends.populations.front();
+    CHECK_FALSE(p.living());
+    CHECK(p.beasts.empty());
+    CHECK(p.end == legends::End::Habitat);
+    CHECK(p.ended_years > 50.0);
+    // The desert comes back; they do not.
+    l = with_desert();
+    l.world(w);
+    beast_years(s, w, sp, 500);
+    CHECK(heads(s) == 0);
+    CHECK(s.legends.populations.size() == 1);
+    CHECK(count(s, RecordKind::Beast) == 0);  // it ended as it lived: unknown
+}
+
+TEST_CASE("legends: towns on their ground take it from them") {
+    Land l = with_desert(900.0);
+    SocietyWorld w;
+    l.world(w);
+    Species sp = species_at(l);
+    Society s = farming_society(w, sp);
+    std::string why;
+    REQUIRE(legends::place(s, w, legends::kFurrowback, w.grid().center(l.at(1250.0, 0.0)), 0.0, why));
+    const double wild = s.legends.populations.front().now_km2;
+    for (double x = 1000.0; x <= 1500.0; x += 250.0)
+        for (double y = -500.0; y <= 500.0; y += 250.0) {
+            Group &g = add_group(s, w, l.at(x, y), 3000.0, 1.0);
+            g.rank = static_cast<int32_t>(SettlementLevel::Town);
+            g.survival.home = Home::Village;
+        }
+    beast_years(s, w, sp, 6);
+    CHECK(s.legends.populations.front().now_km2 < 0.75 * wild);
+}
+
+// --- What people come to know ----------------------------------------------------------------------------
+
+TEST_CASE("legends: signs come first, then a story, then a sight of it; and trouble keeps people off that ground") {
+    Land l = with_desert(900.0);
+    SocietyWorld w;
+    l.world(w);
+    Species sp = species_at(l);
+    Society s = farming_society(w, sp);
+    std::string why;
+    REQUIRE(legends::place(s, w, legends::kFurrowback, w.grid().center(l.at(1250.0, 0.0)), 0.0, why));
+    // Four villages along the desert's edge.
+    for (const double y : {-600.0, -200.0, 200.0, 600.0}) add_group(s, w, l.at(930.0, y), 500.0, 1.0).name = "Edge";
+    std::vector<legends::Knowing> stages{legends::Knowing::Nothing};
+    double first_sign = -1.0, first_sight = -1.0;
+    for (int year = 0; year < 1500; ++year) {
+        beast_years(s, w, sp, 1);
+        if (s.legends.lore.empty()) continue;
+        const auto &lore = s.legends.lore.front();
+        if (lore.stage != stages.back()) stages.push_back(lore.stage);
+        if (first_sign < 0.0 && lore.signs > 0) first_sign = s.season_start_years;
+        if (first_sight < 0.0 && lore.stage >= legends::Knowing::Seen) first_sight = s.season_start_years;
+        if (lore.harms > 0 && first_sight >= 0.0) break;
+    }
+    CHECK(stages.size() >= 3);
+    CHECK(first_sign >= 0.0);
+    CHECK(first_sight > first_sign);
+    REQUIRE(!s.legends.lore.empty());
+    const legends::Lore &lore = s.legends.lore.front();
+    REQUIRE(lore.harms > 0);
+    CHECK_FALSE(lore.name.empty());
+    CHECK(count(s, RecordKind::Beast) >= 1);
+    // Local, and in proportion: a few dead, a circle of ground gone round, the villages all still there.
+    CHECK(lore.dead <= 12.0f);
+    CHECK(s.groups.size() == 4);
+    CHECK(s.population() > 1900.0);
+    REQUIRE(!s.legends.shunned.empty());
+    CHECK(s.legends.shunned.size() < 12);
+    CHECK(w.shunned() == s.legends.shunned);
+    const int32_t feared = s.legends.shunned.front().first;
+    CHECK(w.distance_km(feared, lore.harm_cell) <= legends::kShunKm);
+    SocietyWorld calm;
+    l.world(calm);
+    CHECK(w.travel(feared) > 1.3 * calm.travel(feared));
+    // They tell it as a place to keep away from.
+    CHECK(std::any_of(s.myths.begin(), s.myths.end(), [](const Myth &m) { return m.kind == MythKind::Beast && !m.blessed; }));
+    // Nothing they say names what it is.
+    for (const RecordEntry &e : s.record)
+        if (e.kind == RecordKind::Beast)
+            for (const std::string *t : {&e.title, &e.text, &e.cause, &e.effect, &e.next}) {
+                CHECK(t->find("urrowback") == std::string::npos);
+                CHECK(t->find("{at}") == std::string::npos);
+            }
+    // In time, with nobody hurt, they stop going round.
+    s.legends.populations.clear();
+    beast_years(s, w, sp, 70);
+    CHECK(s.legends.shunned.empty());
+    CHECK(w.travel(feared) == doctest::Approx(calm.travel(feared)));
+    // And what nobody has met for generations is only a story.
+    beast_years(s, w, sp, 80);
+    REQUIRE(!s.legends.lore.empty());
+    CHECK(s.legends.lore.front().stage == legends::Knowing::Story);
+}
+
+TEST_CASE("legends: ways by sea and by land go round what is feared, and come back") {
+    Land l;
+    SocietyWorld w;
+    l.world(w);
+    const int from = l.at(-500.0, 0.0), to = l.at(500.0, 0.0);
+    w.trade_search({from}, {1}, 1e9, to);
+    const double days = w.searched_cost(to);
+    std::vector<std::pair<int32_t, float>> feared;
+    for (const int32_t c : w.path_back(to))
+        if (c != from && c != to) feared.emplace_back(c, 1.6f);
+    std::sort(feared.begin(), feared.end());
+    REQUIRE(feared.size() > 3);
+    const uint64_t serial = w.pass_serial();
+    w.set_shunned(feared);
+    CHECK(w.pass_serial() != serial);  // the trade links are worked out again
+    w.trade_search({from}, {1}, 1e9, to);
+    CHECK(w.searched_cost(to) > days);
+    CHECK(w.searched_cost(to) < 1.6 * days);
+    const auto round = w.path_back(to);
+    int through = 0;
+    for (const int32_t c : round) through += std::any_of(feared.begin(), feared.end(), [&](const auto &f) { return f.first == c; });
+    CHECK(through < static_cast<int>(feared.size()));
+    w.set_shunned({});
+    w.trade_search({from}, {1}, 1e9, to);
+    CHECK(w.searched_cost(to) == doctest::Approx(days));
+}
+
+TEST_CASE("legends: a peaceful giant becomes a blessing, and a story reaches those who never saw it") {
+    Land l;
+    for (int c = 0; c < l.grid->cell_count(); ++c)
+        if (l.on_land(c) && l.x(c) > 0.0) {
+            l.temp[static_cast<size_t>(c)] = 26.0f;
+            l.rain[static_cast<size_t>(c)] = 2600.0f;
+        }
+    SocietyWorld w;
+    l.world(w);
+    Species sp = species_at(l);
+    Society s = farming_society(w, sp);
+    std::string why;
+    REQUIRE_MESSAGE(legends::place(s, w, legends::kVeilwing, w.grid().center(l.at(600.0, 0.0)), 0.0, why), why);
+    add_people(s, w.grid().center(l.at(-900.0, 0.0)), "Kesh");
+    for (const double y : {-500.0, 0.0, 500.0}) add_group(s, w, l.at(400.0, y), 400.0, 1.0).name = "Glade";
+    add_group(s, w, l.at(-900.0, 0.0), 400.0, 1.0, s.peoples.back().id).name = "Far";
+    Contact c;
+    c.a = s.peoples.front().id;
+    c.b = s.peoples.back().id;
+    c.group_a = s.groups.front().id;
+    c.group_b = s.groups.back().id;
+    s.contacts.push_back(c);
+    beast_years(s, w, sp, 900);
+    const auto of = [&](int32_t people) -> const legends::Lore * {
+        for (const auto &k : s.legends.lore)
+            if (k.people == people) return &k;
+        return nullptr;
+    };
+    const legends::Lore *near = of(c.a), *far = of(c.b);
+    REQUIRE(near);
+    REQUIRE(far);
+    CHECK(near->sightings > 0);
+    CHECK(near->harms == 0);
+    CHECK(far->sightings == 0);
+    CHECK(far->stage == legends::Knowing::Story);
+    CHECK(far->heard_from == c.a);
+    CHECK(far->name == near->name);
+    CHECK(std::any_of(s.myths.begin(), s.myths.end(), [&](const Myth &m) { return m.kind == MythKind::Beast && m.blessed && m.people == c.a; }));
+    CHECK(s.legends.shunned.empty());
+}
+
+// --- Keeping it --------------------------------------------------------------------------------------------
+
+TEST_CASE("legends: a save goes on exactly as the world it was made from") {
+    World a = made(3, 6, false);
+    REQUIRE(a);
+    a->apply(Command::set_attention(static_cast<int32_t>(Attention::Never)));
+    a->apply(Command::playtest(PlaytestAid::Uncapped, true));
+    a->apply(Command::set_speed(society::kLastSpeedIndex));
+    int placed = 0;
+    for (const int kind : {legends::kFloewinder, legends::kMirewallow, legends::kSkerryback, legends::kGloamstrider}) {
+        const int32_t at = nearest_home(*a, kind, a->species().origin);
+        if (at < 0) continue;
+        a->apply(Command::place_beast(kind, a->society_world().grid().center(at)));
+        ++placed;
+    }
+    REQUIRE(placed >= 2);
+    CHECK(heads(a->society()) > 8);
+    run_years(*a, 60.0);
+    const auto bytes = a->save();
+    World b = std::make_unique<Simulation>();
+    std::string error;
+    REQUIRE_MESSAGE(b->load(bytes.data(), bytes.size(), error), error);
+    CHECK(heads(b->society()) == heads(a->society()));
+    CHECK(b->state_hash() == a->state_hash());
+    a->apply(Command::set_paused(false));
+    b->apply(Command::set_paused(false));
+    for (int i = 0; i < 40; ++i) {
+        a->step();
+        b->step();
+    }
+    CHECK(b->era_years() == a->era_years());
+    CHECK(b->state_hash() == a->state_hash());
+    ByteWriter wa, wb;
+    a->society().legends.save(wa);
+    b->society().legends.save(wb);
+    CHECK(wa.bytes() == wb.bytes());
+}
+
+TEST_CASE("legends: damaged data is refused") {
+    legends::State st;
+    st.lived = true;
+    st.next_population = 1;
+    Population p;
+    p.kind = legends::kVeilwing;
+    p.heart = 4;
+    p.next_beast = 2;
+    p.beasts = {{0, 4, 4, -20.0f}, {1, 5, 4, -30.0f}};
+    p.range = {4, 5, 6};
+    st.populations.push_back(p);
+    st.shunned = {{2, 1.5f}, {3, 1.5f}};
+    ByteWriter w;
+    st.save(w);
+    const auto good = w.bytes();
+    const auto loads = [](const std::vector<uint8_t> &bytes) {
+        ByteReader r(bytes.data(), bytes.size());
+        legends::State t;
+        return t.load(r, 100);
+    };
+    CHECK(loads(good));
+    for (size_t n = 0; n < good.size(); ++n) CHECK_FALSE(loads({good.begin(), good.begin() + static_cast<std::ptrdiff_t>(n)}));
+    const auto broken = [&](auto change) {
+        legends::State t = st;
+        change(t);
+        ByteWriter v;
+        t.save(v);
+        return !loads(v.bytes());
+    };
+    CHECK(broken([](legends::State &t) { t.populations[0].kind = 8; }));
+    CHECK(broken([](legends::State &t) { t.populations[0].beasts[0].cell = 100; }));
+    CHECK(broken([](legends::State &t) { t.populations[0].beasts[1].id = 7; }));
+    CHECK(broken([](legends::State &t) { t.populations[0].beasts.clear(); }));  // living, with nobody left
+    CHECK(broken([](legends::State &t) { t.populations[0].range = {6, 5}; }));
+    CHECK(broken([](legends::State &t) { t.shunned = {{3, 1.5f}, {2, 1.5f}}; }));
+    CHECK(broken([](legends::State &t) { t.shunned[0].second = 0.0f; }));
+    CHECK(broken([](legends::State &t) { t.gravity_g = std::nan(""); }));
+}

@@ -14,6 +14,7 @@
 #include "societas/hydrology/drainage.h"
 #include "societas/sim/eon.h"
 #include "societas/sim/land_tools.h"
+#include "societas/sim/legends.h"
 #include "societas/sim/living.h"
 #include "societas/sim/ledger.h"
 #include "societas/sim/news.h"
@@ -247,9 +248,11 @@ enum class RecordKind : int32_t {
     // Restless Ground.
     Upheaval = 20, // a volcano stirs or erupts, the ground shakes, a summer without warmth
     // Towns and Cities.
-    Settlement = 21  // a place becomes a town or a city, takes in a village, or shrinks
+    Settlement = 21, // a place becomes a town or a city, takes in a village, or shrinks
+    // Legendary beasts (sim/legends.h).
+    Beast = 22       // what people saw, suffered or told of an animal nobody can account for
 };
-constexpr int32_t kLastRecordKind = 21;
+constexpr int32_t kLastRecordKind = 22;
 
 // One entry of the record: what happened, where, when and why, what it did
 // to the people, and what it leads to, with the people before and after.
@@ -563,6 +566,11 @@ public:
     // Passes: a factor on a district's days to cross (1: none).
     void set_passes(const std::vector<std::pair<int32_t, float>> &factors);
     const std::vector<std::pair<int32_t, float>> &passes() const { return pass_list_; }
+    // Legendary beasts: where people keep away, as a factor on the days to cross, land or sea (sorted by
+    // cell; more than 1), and how good each cell is for each kind (worked out once for this ground).
+    void set_shunned(const std::vector<std::pair<int32_t, float>> &factors);
+    const std::vector<std::pair<int32_t, float>> &shunned() const { return shun_list_; }
+    const legends::Habitats &habitats();
     // Sandbox and Chronicles: the resource editor's changes to natural sources
     // (sim/modes.h), by cell, sorted. The yields start again; the drainage stays.
     void set_sources(std::vector<std::pair<int32_t, SourceEdit>> sources);
@@ -574,6 +582,10 @@ private:
     std::vector<std::pair<int32_t, double>> springs_;
     std::vector<float> pass_;                          // per cell, empty: none
     std::vector<std::pair<int32_t, float>> pass_list_;
+    std::vector<float> shun_;                          // per cell, empty: none
+    std::vector<std::pair<int32_t, float>> shun_list_;
+    std::shared_ptr<const legends::Habitats> habitats_;
+    double sail_days(int c) const;                     // a sea or great lake cell under sail
     mutable std::vector<double> landmass_km2_;
     mutable std::vector<float> forest_cover_;
     mutable uint64_t forest_cover_gen_ = 0;
@@ -1011,6 +1023,7 @@ struct Society {
     std::vector<int64_t> land_key;  // not saved: what `land` was worked out from (Simulation Pace: unchanged, it is kept)
     double route_years = -1.0;      // when the routes were last worked out
     std::vector<Myth> myths;
+    legends::State legends;  // Legendary beasts (save version 59)
     int32_t next_myth = 0;
     std::vector<Voice> voices;      // the chronicles: the latest voices, oldest first
     int32_t next_voice = 0;

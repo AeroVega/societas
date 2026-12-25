@@ -507,6 +507,12 @@ RecordEntry &Society::add(RecordEntry e) {
                 const People *p = people_of(at.people);
                 if (p && p->founded_years == at.years) kept.push_back(at.id);
             }
+        // Legendary beasts: the last few dozen entries, so a story told over centuries can be read back.
+        for (size_t i = record.size(), told = 0; i-- > 0 && told < legends::kKeptEntries;)
+            if (record[i].kind == RecordKind::Beast) {
+                kept.push_back(record[i].id);
+                ++told;
+            }
         // The arrival stays; then the oldest finished entry goes.
         for (size_t i = 1; i < record.size(); ++i)
             if (!record[i].open && std::find(kept.begin(), kept.end(), record[i].id) == kept.end()) {
@@ -719,6 +725,7 @@ void Society::save_appendix(ByteWriter &w) const {
     for (const Group &g : groups) w.put(g.town);
     save_play(w);    // version 50: Sandbox or Chronicles, the interventions followed, the jump, the resource edits
     save_charts(w);  // version 55: Sprint 7 detailed annual chart series and per-entity history
+    legends.save(w);  // version 59: legendary beasts, and what people hold about them
 }
 
 void Society::save_charts(ByteWriter &w) const {
@@ -1242,6 +1249,11 @@ bool Society::load_appendix(ByteReader &r, int cells, bool before_people, uint32
         error = "corrupt chart history";
         return false;
     }
+    legends = legends::State{};  // (a world from before version 59 has none: its past is told already)
+    if (version >= 59 && !legends.load(r, cells)) {
+        error = "corrupt legends";
+        return false;
+    }
     first_use_bits_count = road_at_count = static_cast<size_t>(-1);
     return true;
 }
@@ -1436,6 +1448,8 @@ void SocietyWorld::build(std::shared_ptr<const HexGrid> grid, const std::vector<
     springs_.clear();     // Powers That Grow: set again after the build (sync_powers)
     pass_.clear();
     pass_list_.clear();
+    shun_.clear();        // Legendary beasts: set again after the build (legends::sync)
+    shun_list_.clear();
     landmass_km2_.clear();
     land_.reset(n);
     point_.reset(n);
@@ -1839,6 +1853,7 @@ double SocietyWorld::travel(int c) {
         double days = std::max(0.5, travel_parts(c).total());
         if (road(c)) days *= culture::kRoadTravel;
         if (!pass_.empty()) days = std::max(0.25, days * pass_[static_cast<size_t>(c)]);  // Powers That Grow: a pass
+        if (!shun_.empty()) days *= shun_[static_cast<size_t>(c)];                        // Legendary beasts: ground they keep off
         return static_cast<float>(days);
     });
 }
@@ -1928,9 +1943,9 @@ double SocietyWorld::trade_step(int from, int e, bool sail) {
     const int to = grid_->neighbor(e);
     auto days = [&](int c) {
         if (drainage_.lake[c])
-            return (sail && drainage_.large_lake(c)) ? economy::kSailDays : std::numeric_limits<double>::infinity();
+            return (sail && drainage_.large_lake(c)) ? sail_days(c) : std::numeric_limits<double>::infinity();
         if (elevation_[c] > sea_) return travel(c);
-        return sail ? economy::kSailDays : std::numeric_limits<double>::infinity();
+        return sail ? sail_days(c) : std::numeric_limits<double>::infinity();
     };
     return 0.5 * (days(from) + days(to)) * grid_->neighbor_distance(e) * radius_km_ / cell_km_ + crossing_extra(from, to);
 }
@@ -2016,9 +2031,9 @@ const std::vector<int32_t> &SocietyWorld::trade_search(const std::vector<int32_t
     const double inv_scale = 0.5 * radius_km_ / cell_km_;
     auto cell_days = [&](int c, bool sail) -> double {
         if (drainage_.lake[c])
-            return (sail && drainage_.large_lake(c)) ? economy::kSailDays : std::numeric_limits<double>::infinity();
+            return (sail && drainage_.large_lake(c)) ? sail_days(c) : std::numeric_limits<double>::infinity();
         if (elevation_[c] > sea_) return travel(c);
-        return sail ? economy::kSailDays : std::numeric_limits<double>::infinity();
+        return sail ? sail_days(c) : std::numeric_limits<double>::infinity();
     };
     while (!open.empty()) {
         const auto [d, c] = open.top();
@@ -2076,9 +2091,9 @@ void SocietyWorld::trade_search_into(TradeLinkCache &cache, const std::vector<in
     const double inv_scale = 0.5 * radius_km_ / cell_km_;
     auto cell_days = [&](int c, bool sail) -> double {
         if (drainage_.lake[c])
-            return (sail && drainage_.large_lake(c)) ? economy::kSailDays : std::numeric_limits<double>::infinity();
+            return (sail && drainage_.large_lake(c)) ? sail_days(c) : std::numeric_limits<double>::infinity();
         if (elevation_[c] > sea_) return travel(c);
-        return sail ? economy::kSailDays : std::numeric_limits<double>::infinity();
+        return sail ? sail_days(c) : std::numeric_limits<double>::infinity();
     };
     while (!open.empty()) {
         const auto [d, c] = open.top();
@@ -2143,9 +2158,9 @@ void SocietyWorld::trade_search_incremental(TradeLinkCache &cache, const std::ve
     const double inv_scale = 0.5 * radius_km_ / cell_km_;
     auto cell_days = [&](int c, bool sail) -> double {
         if (drainage_.lake[c])
-            return (sail && drainage_.large_lake(c)) ? economy::kSailDays : std::numeric_limits<double>::infinity();
+            return (sail && drainage_.large_lake(c)) ? sail_days(c) : std::numeric_limits<double>::infinity();
         if (elevation_[c] > sea_) return travel(c);
-        return sail ? economy::kSailDays : std::numeric_limits<double>::infinity();
+        return sail ? sail_days(c) : std::numeric_limits<double>::infinity();
     };
     while (!open.empty()) {
         const auto [d, c] = open.top();
@@ -2313,6 +2328,32 @@ void SocietyWorld::set_passes(const std::vector<std::pair<int32_t, float>> &fact
     if (changed) ++pass_serial_;
 }
 
+void SocietyWorld::set_shunned(const std::vector<std::pair<int32_t, float>> &factors) {
+    if (!grid_ || factors == shun_list_) return;
+    const size_t n = static_cast<size_t>(grid_->cell_count());
+    // Only the cells named before or now can differ.
+    for (const auto &list : {shun_list_, factors})
+        for (const auto &[cell, f] : list)
+            if (cell >= 0 && static_cast<size_t>(cell) < n) travel_.forget(static_cast<size_t>(cell));
+    shun_.clear();
+    if (!factors.empty()) {
+        shun_.assign(n, 1.0f);
+        for (const auto &[cell, f] : factors)
+            if (cell >= 0 && static_cast<size_t>(cell) < n && f > 0.0f) shun_[static_cast<size_t>(cell)] = f;
+    }
+    shun_list_ = factors;
+    ++pass_serial_;
+}
+
+double SocietyWorld::sail_days(int c) const {
+    return shun_.empty() ? economy::kSailDays : economy::kSailDays * shun_[static_cast<size_t>(c)];
+}
+
+const legends::Habitats &SocietyWorld::habitats() {
+    if (!habitats_ || habitats_->generation() != generation_) habitats_ = std::make_shared<const legends::Habitats>(*this);
+    return *habitats_;
+}
+
 // Planetwide: out from a port over the open sea, as trade_search() sails it,
 // to every shore within `max_days`.
 std::vector<SocietyWorld::Landfall> SocietyWorld::sea_reach(int from, double max_days) {
@@ -2339,7 +2380,8 @@ std::vector<SocietyWorld::Landfall> SocietyWorld::sea_reach(int from, double max
             const int k = grid_->neighbor(e);
             const bool sea = elevation_[k] <= sea_;
             if (!sea && c == from) continue;  // the port's own coast is not a landfall
-            const double step = (sea ? 1.0 : 0.5) * grid_->neighbor_distance(e) * radius_km_ / voyages::kSailKmPerDay;
+            const double step = (sea ? 1.0 : 0.5) * grid_->neighbor_distance(e) * radius_km_ / voyages::kSailKmPerDay *
+                                (sea && !shun_.empty() ? static_cast<double>(shun_[static_cast<size_t>(k)]) : 1.0);
             const double nd = d + step;
             if (!(nd <= max_days) || nd >= sc.dist[k]) continue;
             if (sc.owner[k] < 0) sc.reached.push_back(k);
@@ -4031,6 +4073,7 @@ void step_season(Ctx &x) {
     seasonal_contact(x);
     seasonal_culture(x);  // knowledge travels: the chief's stores to the hungry
     seasonal_ground(x);  // Restless Ground: eruptions, earthquakes and their signs
+    seasonal_beasts(x, harvest);  // Legendary beasts, in the few worlds that have any
     // The next season begins: the outlook is as of its start.
     s.judge_season(anyone_hungry, to);
     if (s.flame.active()) {

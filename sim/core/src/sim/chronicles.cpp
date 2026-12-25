@@ -43,6 +43,7 @@ const char *voice_topic_name(VoiceTopic t) {
         case VoiceTopic::Myth: return "a story";
         case VoiceTopic::River: return "the river's course";
         case VoiceTopic::Plenty: return "good years";
+        case VoiceTopic::Beast: return "something out there";
     }
     return "the rain";
 }
@@ -341,7 +342,8 @@ std::string say(VoiceTopic t, VoiceRole r, uint64_t key, const Group &g, const s
                         key);
         case VoiceTopic::River:
         case VoiceTopic::Myth:
-        case VoiceTopic::Plenty: break;
+        case VoiceTopic::Plenty:
+        case VoiceTopic::Beast: break;
     }
     return "";
 }
@@ -703,6 +705,20 @@ void seasonal_voices(Ctx &x) {
         c.v.text = m.story;
         c.v.truth = m.effect;
         c.myth = m.id;
+        cands.push_back(std::move(c));
+    }
+
+    // What someone found, saw or heard tell of this season, near an animal nobody can account for (sim/legends.h).
+    for (size_t i = 0; i < s.legends.tellings.size(); ++i) {
+        const legends::Telling &t = s.legends.tellings[i];
+        const Group *g = s.group(t.group);
+        if (!g) continue;
+        Candidate c;
+        c.key = key_of(seed, static_cast<uint64_t>(s.season), static_cast<uint64_t>(g->id), 0xBEA57ull + i);
+        c.priority = t.weight;
+        c.v = base(x, *g, VoiceTopic::Beast, static_cast<VoiceRole>(t.role), c.key);
+        c.v.text = t.text;
+        c.v.truth = t.truth;
         cands.push_back(std::move(c));
     }
 

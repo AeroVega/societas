@@ -774,6 +774,7 @@ void form_people(Ctx &x, const std::vector<int32_t> &cluster, int32_t from_peopl
         s.groups[gi].divergence = 0;
     }
     inherit_stories(s, from_people, np.id);
+    inherit_lore(s, from_people, np.id);
     new_people_culture(x, from_people, np.id);  // knowledge travels: beliefs and words go with them; the chief stays
     const std::string name = "the " + np.name;
     RecordEntry e;

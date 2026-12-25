@@ -101,8 +101,9 @@ enum class PlaytestAid : int32_t {
     Uncapped = 0,   // every speed is open, whatever the mode allows
     NoStops = 1,    // news is still told, but never stops or slows time
     RunToYear = 2,  // run at the fastest speed allowed, and stop on this year exactly
+    Beast = 3,      // a legendary beast of kind `speed_index` lives near `brush.center`, whatever the odds (sim/legends.h)
 };
-constexpr int32_t kLastPlaytestAid = 2;
+constexpr int32_t kLastPlaytestAid = 3;
 
 enum class PlateEdit : int32_t { Push = 0, Split = 1, Weld = 2, Hotspot = 3, Range = 4, Rift = 5 };
 constexpr int32_t kLastPlateEdit = 5;
@@ -225,6 +226,12 @@ struct Command {
         c.act = static_cast<int32_t>(aid);
         c.flag = on;
         c.brush.strength = era_years;
+        return c;
+    }
+    static Command place_beast(int kind, const Vec3 &where) {
+        Command c = playtest(PlaytestAid::Beast, true);
+        c.speed_index = kind;
+        c.brush.center = where;
         return c;
     }
     static Command choose_start(const Vec3 &where) {
