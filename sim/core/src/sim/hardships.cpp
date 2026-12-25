@@ -370,7 +370,8 @@ std::shared_ptr<const HardshipSurvey> survey_hardships(const Simulation &sim) {
         }
     }
     SocietyWorld world;
-    world.build(grid, elevation, sea, radius, sim.config().seed, temp, rain, {0.0, 0.0, 1.0});
+    world.build(grid, elevation, sea, radius, sim.config().seed, temp, rain, {0.0, 0.0, 1.0}, {}, {},
+                sim.config().drainage_rule);
     return std::make_shared<HardshipSurvey>(assess_hardships(world, grid, seasonal, volcanic, orbit.year_years(),
                                                             1.0 - moon_steadiness(sim.fate().moon_mass), &volcanic_feature));
 }

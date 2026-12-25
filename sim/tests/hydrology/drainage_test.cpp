@@ -143,7 +143,8 @@ TEST_CASE("a changed course moves the river, and a course in a circle is refused
     int new_to = -1;
     for (int e = g->neighbor_begin(best); e < g->neighbor_end(best); ++e) {
         const int k = g->neighbor(e);
-        if (k != old_to && before.land[k] && before.receiver[k] != best && before.filled_m[k] <= before.filled_m[best] + 300.0f) {
+        // (not one that runs into the old course: the river would come back to it)
+        if (k != old_to && before.land[k] && before.receiver[k] != best && before.receiver[k] != old_to && before.filled_m[k] <= before.filled_m[best] + 300.0f) {
             new_to = k;
             break;
         }
@@ -164,6 +165,58 @@ TEST_CASE("a changed course moves the river, and a course in a circle is refused
     // A course to a cell that isn't a neighbour is refused too.
     const Drainage far = build_drainage(*g, elev, 0.0, temp, rain, kR, {{best, (best + 5000) % g->cell_count()}});
     CHECK(far.diversions.empty());
+}
+
+TEST_CASE("rivers gather into valleys: far more of them join, and lakes and hollows stay as they were") {
+    const auto g = HexGrid::get(6);
+    auto elev = slope_world(*g);
+    const Vec3 hollow = normalize(Vec3{1.0, 0.0, 0.1});
+    for (int c = 0; c < g->cell_count(); ++c)
+        if (angle_between(g->center(c), hollow) * kR < 350.0) elev[c] -= 260.0f;
+    const std::vector<float> temp(g->cell_count(), 15.0f), rain(g->cell_count(), 900.0f);
+    const Drainage rows = build_drainage(*g, elev, 0.0, temp, rain, kR, {}, drainage::kLowest);
+    const Drainage valleys = build_drainage(*g, elev, 0.0, temp, rain, kR, {}, drainage::kValleys);
+    auto joins = [&](const Drainage &d) {
+        int out = 0;
+        for (int c = 0; c < g->cell_count(); ++c) {
+            if (!d.land[c] || !d.river(c)) continue;
+            int in = 0;
+            for (int j = d.donor_offsets[c]; j < d.donor_offsets[c + 1]; ++j) in += d.river(d.donors[j]);
+            out += in >= 2;
+        }
+        return out;
+    };
+    MESSAGE("places where rivers join: " << joins(rows) << " to " << joins(valleys));
+    CHECK(joins(valleys) > 5 * joins(rows));
+    CHECK(valleys.filled_m == rows.filled_m);
+    CHECK(valleys.runoff_mm == rows.runoff_mm);
+    int wet = 0;
+    for (int c = 0; c < g->cell_count(); ++c) {
+        if (!valleys.land[c]) continue;
+        CHECK(valleys.filled_m[valleys.receiver[c]] <= valleys.filled_m[c]);
+        if (valleys.filled_m[c] > elev[c]) {  // a hollow drains to its rim as before
+            ++wet;
+            CHECK(valleys.receiver[c] == rows.receiver[c]);
+        }
+    }
+    CHECK(wet > 0);
+    CHECK(static_cast<int>(valleys.order.size()) == static_cast<int>(rows.order.size()));  // no water runs in a circle
+}
+
+TEST_CASE("a world keeps the rivers it was made with through a save") {
+    for (const int rule : {drainage::kLowest, drainage::kValleys}) {
+        WorldConfig cfg;
+        cfg.use_presets = true;
+        cfg.grid_level = 5;
+        cfg.climate_level = 3;
+        cfg.drainage_rule = rule;
+        Simulation sim, loaded;
+        std::string error;
+        REQUIRE(sim.create(cfg, error));
+        const auto bytes = sim.save();
+        REQUIRE(loaded.load(bytes.data(), bytes.size(), error));
+        CHECK(loaded.config().drainage_rule == rule);
+    }
 }
 
 TEST_CASE("extra runoff upstream raises the river all the way down") {

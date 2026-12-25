@@ -65,10 +65,10 @@ std::vector<uint16_t> pack_lake_texture(const HexGrid &g, const std::vector<floa
 }
 
 PlanetWater survey_water(const HexGrid &grid, const std::vector<float> &elevation, double sea_m, const std::vector<float> &temp_c,
-                         const std::vector<float> &rain_mm, double radius_km, size_t texels) {
+                         const std::vector<float> &rain_mm, double radius_km, size_t texels, int drainage_rule) {
     const auto t0 = std::chrono::steady_clock::now();
     PlanetWater out;
-    out.drainage = build_drainage(grid, elevation, sea_m, temp_c, rain_mm, radius_km);
+    out.drainage = build_drainage(grid, elevation, sea_m, temp_c, rain_mm, radius_km, {}, drainage_rule);
     auto lakes = std::make_shared<LakeWater>(build_lake_water(grid, elevation, out.drainage, radius_km));
     out.lake_texture = pack_lake_texture(grid, elevation, out.drainage, *lakes, texels);
     out.lakes = std::move(lakes);

@@ -50,7 +50,7 @@ struct Land {
             th[i] = float_to_half(temp[i]);
             rh[i] = float_to_half(rain[i]);
         }
-        w.build(grid, elev, 0.0, R, seed, th, rh, home);
+        w.build(grid, elev, 0.0, R, seed, th, rh, home, {}, {}, drainage::kLowest);  // drawn cell by cell, its river too
     }
 };
 
@@ -656,7 +656,8 @@ TEST_CASE("the opening remembers a moved river's flood, villages rise above the 
     WorldConfig cfg;
     cfg.seed = 1;
     cfg.use_presets = true;
-    cfg.circulation = Climate::kLatitudeBands;  // pinned to a history on the first circulation
+    cfg.circulation = Climate::kLatitudeBands;  // pinned to a history on the first circulation and rivers
+    cfg.drainage_rule = drainage::kLowest;
     std::string error;
     REQUIRE(sim.create(cfg, error));
     sim.apply(Command::of(CommandType::Commit));
