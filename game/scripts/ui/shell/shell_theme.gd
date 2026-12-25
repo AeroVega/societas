@@ -318,7 +318,7 @@ static func dialog(panel: PanelContainer, width: float) -> Array:
 	column.add_child(foot)
 	var fit := func():
 		if panel.is_inside_tree():
-			var room := panel.get_viewport_rect().size.y - 184.0
+			var room := maxf(180.0, panel.get_viewport_rect().size.y - 240.0)
 			scroll.custom_minimum_size.y = minf(middle.get_combined_minimum_size().y, room)
 			panel.reset_size.call_deferred()
 	middle.minimum_size_changed.connect(fit)

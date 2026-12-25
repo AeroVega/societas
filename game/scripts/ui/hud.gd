@@ -517,7 +517,10 @@ func _build_time_bar() -> void:
 func _build_help() -> void:
 	_help_centre = CenterContainer.new()
 	_help_centre.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	_help_centre.offset_top = GameShell.BAR + 12.0
+	_help_centre.offset_bottom = -12.0
 	_help_centre.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_help_centre.z_index = 40
 	add_child(_help_centre)
 	_help = PanelContainer.new()
 	_help_centre.add_child(_help)
@@ -533,7 +536,7 @@ func _build_help() -> void:
 	head.add_child(spacer)
 	_help_search = LineEdit.new()
 	_help_search.placeholder_text = "Search shortcuts (e.g. zoom, rain, ledger, pause…)"
-	_help_search.custom_minimum_size.x = 360
+	_help_search.custom_minimum_size.x = roundf(380.0 * ShellTheme.text_scale)
 	_help_search.clear_button_enabled = true
 	_help_search.text_changed.connect(func(q: String):
 		_help_filter = q.strip_edges().to_lower()
@@ -1280,6 +1283,8 @@ func help_shown() -> bool:
 func toggle_help() -> void:
 	var show := not UiMotion.is_shown(_help)
 	if show:
+		if _help_search != null:
+			_help_search.custom_minimum_size.x = roundf(380.0 * ShellTheme.text_scale)
 		_fill_help()
 	UiMotion.show_if(_help, show)
 	if show and _help_search != null:
