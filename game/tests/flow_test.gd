@@ -626,7 +626,33 @@ func _age_of_life() -> void:
 		_check(not shell.panel_open("river"), "the gauge closes")
 	main.ui.part2.toggle_trends()
 	_check(shell.panel_open("trends") and main.ui.part2._trend_plot.is_visible_in_tree(), "Trends opens an annual chart")
+	_check(main.ui.part2._trend_metric_buttons.size() == 9, "Sprint 7: Charts offers all 9 metrics")
+	main.ui.part2._select_trend_metric(3)
+	_check(main.ui.part2._trend_lowest_box.visible and main.ui.part2._trend_record_box.visible, "Sprint 7: Food reserves chart names lowest-reserve place")
 	main.ui.part2.close_readings()
+	# Sprint 7: text_size setting updates ShellTheme scale and saves cleanly.
+	Game.set_setting("text_size", 1.15)
+	_check(is_equal_approx(ShellTheme.text_scale, 1.15) and ShellTheme.px(ShellTheme.MIN_FONT) >= 17, "Sprint 7: text_size scales UI typography")
+	Game.set_setting("text_size", 1.0)
+	# Sprint 7: F1 help is searchable and puts Camera basics first.
+	main.ui.toggle_help()
+	var help_headings: Array = main.ui._help_list.get_children().map(func(c): return (c.get_child(0) as Label).text if c.get_child_count() > 0 and c.get_child(0) is Label else "")
+	_check(not help_headings.is_empty() and help_headings[0] == "Camera basics", "Sprint 7: F1 puts Camera basics first")
+	main.ui._help_search.text = "ledger"
+	main.ui._help_search.text_changed.emit("ledger")
+	var filtered_labels: Array = main.ui._help_list.find_children("*", "Label", true, false)
+	_check(filtered_labels.any(func(l): return (l as Label).text.to_lower().contains("ledger")), "Sprint 7: F1 search filters shortcuts")
+	main.ui._help_search.text = ""
+	main.ui._help_search.text_changed.emit("")
+	main.ui.toggle_help()
+	# Sprint 7: Chronicles groups identical quotes at a place with a count.
+	var dup_list := [
+		{"text": "Too many mouths.", "years": 20.0, "misleading": false, "resolved": false, "truth": ""},
+		{"text": "Too many mouths.", "years": 15.0, "misleading": false, "resolved": false, "truth": ""},
+		{"text": "Different voice.", "years": 18.0, "misleading": false, "resolved": false, "truth": ""},
+	]
+	var grouped_v: Array = ChroniclesPanel._group_voices(dup_list)
+	_check(grouped_v.size() == 2 and int(grouped_v[0]["count"]) == 2, "Sprint 7: identical quotes at a place group with a count")
 	Game.set_news_override(-1, 0)  # earlier steps cycled some kinds
 	main.ui._attention_button.get_popup().id_pressed.emit(5)
 	await _wait_for(func(): return Game.news_override(5) == 1 and main.state["society"]["attention"] == Game.ATTENTION_SCALED, 5.0)
@@ -711,6 +737,13 @@ func _age_of_life() -> void:
 	await _wait_for(func(): return int(main.ledger_book.get("places", {}).get("count", 0)) > 0, 5.0)
 	var book_places: Dictionary = main.ledger_book.get("places", {})
 	_check(int(book_places.get("count", 0)) == main.groups().size(), "the ledger lists every place")
+	main.ledger_panel.show_tab(4)
+	_check(main.ledger_panel._table.expandable and main.ledger_panel._summary.text.contains("240"), "Sprint 7: Timeline expands inline and states 240-entry capacity")
+	if main.ledger_panel._table.order.size() > 0:
+		var r0 := int(main.ledger_panel._table.order[0])
+		main.ledger_panel._table.toggle_expand(r0)
+		_check(main.ledger_panel._table.expanded.has(r0), "Sprint 7: clicking a Timeline row expands it in place without closing the ledger")
+	main.ledger_panel.show_tab(1)
 	_act("cancel")
 	_check(not UiMotion.is_shown(main.ledger_panel) and not main.pause_menu.is_open, "Esc closes the ledger")
 	if int(book_places.get("count", 0)) > 0:

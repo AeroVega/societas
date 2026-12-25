@@ -49,7 +49,7 @@ func setup(main_node: Node) -> void:
 	mouse_filter = Control.MOUSE_FILTER_STOP
 	_panel = PanelContainer.new()
 	center.add_child(_panel)
-	var parts := ShellTheme.dialog(_panel, 660)
+	var parts := ShellTheme.dialog(_panel, 720)
 	_box = parts[0]
 	_foot = parts[1]
 
@@ -57,7 +57,8 @@ func setup(main_node: Node) -> void:
 func _begin(heading: String) -> void:
 	ShellTheme.empty(_box)
 	ShellTheme.empty(_foot)
-	_box.add_child(ShellTheme.label(heading, ShellTheme.TITLE, ShellTheme.TEXT, ShellTheme.bold()))
+	_box.add_child(ShellTheme.label(heading, ShellTheme.TITLE, ShellTheme.GOLD_TITLE, ShellTheme.display()))
+	_box.add_child(GildedOrnament.divider("arc"))
 	_ok = null
 	_naming = false
 
@@ -179,6 +180,7 @@ func _how() -> void:
 	_foot.add_child(ShellTheme.button("Back", _who))
 	_ok = ShellTheme.button("Choose one to begin", _confirm, "PrimaryButton")
 	_ok.disabled = true
+	_ok.tooltip_text = "Select Sandbox or Chronicles above to enable this button."
 	_foot.add_child(_ok)
 
 
@@ -191,7 +193,7 @@ func _mode_cards() -> void:
 	for m in [SANDBOX, CHRONICLES]:
 		var words := VBoxContainer.new()
 		words.add_theme_constant_override("separation", 8)
-		words.add_child(ShellTheme.label(MODES[m][0], ShellTheme.TITLE - 3, ShellTheme.TEXT, ShellTheme.bold()))
+		words.add_child(ShellTheme.label(MODES[m][0], ShellTheme.TITLE - 3, ShellTheme.GOLD_TITLE, ShellTheme.display()))
 		words.add_child(ShellTheme.label(MODES[m][1], ShellTheme.BODY, ShellTheme.TEXT, ShellTheme.medium()))
 		for line in MODES[m][2]:
 			words.add_child(ShellPage.small(line))
@@ -215,6 +217,7 @@ func _pick_mode(m: int) -> void:
 		card.set_pressed_no_signal(true)
 	if _ok and not _naming:
 		_ok.disabled = false
+		_ok.tooltip_text = ""
 		_ok.text = "Play " + String(MODES[m][0])
 
 

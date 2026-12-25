@@ -103,6 +103,7 @@ func build_water(box: VBoxContainer) -> void:
 		_water_words.text = "%s%.0f m" % ["+" if v > 0.0 else ("−" if v < 0.0 else ""), absf(v)]
 		add.text = "Add this water" if v >= 0.0 else "Take this water away"
 		add.disabled = absf(v) < 1.0
+		add.tooltip_text = "Move the Sea level slider away from 0 m first." if add.disabled else "Digging moves no water. This changes how much the whole planet has, and every coast with it."
 	_water_by.value_changed.connect(words)
 	words.call()
 	by_age(box, [_water_by, add], ["water"])
@@ -273,7 +274,7 @@ func _sync_age(state: Dictionary) -> void:
 
 func _card(box: Control, page: String) -> void:
 	var ground := PanelContainer.new()
-	ground.add_theme_stylebox_override("panel", UiTheme._box(ShellTheme.WELL, Color(1, 1, 1, 0.0), 6, 10))
+	ground.add_theme_stylebox_override("panel", UiTheme._box(ShellTheme.WELL, UiTheme.LINE_FAINT, 5, 10))
 	box.add_child(ground)
 	var inside := VBoxContainer.new()
 	inside.add_theme_constant_override("separation", 5)
@@ -337,8 +338,11 @@ func _fill_card(page: String) -> void:
 		box.add_child(way)
 		_sliders["flip"] = [way, null]
 		_sync_flip()
-	if not keys.is_empty():
-		box.add_child(ShellTheme.label(Controls.text(" · ".join(keys)), ShellTheme.SMALL - 1, Color(ShellTheme.MUTED, 0.8)))
+	if not keys.is_empty() or id != "":
+		if not main.in_ages():
+			keys.append("{undo}: undo")
+		keys.append("{cancel}: put down")
+		box.add_child(ShellTheme.label(Controls.text(" · ".join(keys)), ShellTheme.SMALL, ShellTheme.MUTED))
 
 
 func _forget_cards() -> void:

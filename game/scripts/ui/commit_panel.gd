@@ -59,7 +59,8 @@ func close(restore_pause := true) -> void:
 func _fill() -> void:
 	ShellTheme.empty(_box)
 	ShellTheme.empty(_foot)
-	_box.add_child(ShellTheme.label("Begin the age of life", ShellTheme.TITLE, ShellTheme.TEXT, ShellTheme.bold()))
+	_box.add_child(ShellTheme.label("Begin the age of life", ShellTheme.TITLE, ShellTheme.GOLD_TITLE, ShellTheme.display()))
+	_box.add_child(GildedOrnament.divider("arc"))
 	_box.add_child(ShellPage.para("Billions of years pass, and life takes hold of the world you made. You fly through them, and time stops at each great change: go on, or shape the land for what comes next."))
 	var ready: bool = preview.get("ready", false)
 	if not ready:
@@ -90,10 +91,11 @@ func _fill() -> void:
 	_box.add_child(ShellPage.small("The save “Before the age of life” keeps this world as it is now, so you can come back and begin again."))
 	_foot.add_child(ShellTheme.button("Keep building", func(): close()))
 	var nature := ShellTheme.button("Leave it to nature", _confirm)
-	nature.tooltip_text = "The first people begin where the land suits them best."
+	nature.tooltip_text = "Not ready yet: finish stabilizing the planet's climate and liquid water first." if not ready else "The first people begin where the land suits them best."
 	nature.disabled = not ready
 	_foot.add_child(nature)
 	_begin = ShellTheme.button("Choose where they begin", _choose_start, "PrimaryButton")
+	_begin.tooltip_text = "Not ready yet: finish stabilizing the planet's climate and liquid water first." if not ready else "Pick where the first people begin on the globe."
 	_begin.disabled = not ready
 	_foot.add_child(_begin)
 

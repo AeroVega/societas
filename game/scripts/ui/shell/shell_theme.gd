@@ -1,33 +1,68 @@
 # Whole-game UI: the look of every screen (Game.theme). It extends UiTheme
-# (graphite panels, hairlines, one amber accent) and gives
-# each kind of thing one appearance: amber is the next thing to do and nothing
-# else; headings are the text colour with weight; people's own words are in
-# italics; a gain is green and a loss orange, always with a word beside it.
+# (warm obsidian charcoal panels, gold-leaf borders, warm ivory text) and pairs
+# classical serif headings/titles/tabs (Alegreya) with crisp sans-serif body
+# and tabular data (Alegreya Sans). People's own words stay in serif italics;
+# gains are sage-emerald and losses terracotta-amber, always paired with words.
 class_name ShellTheme
 extends RefCounted
 
-const BODY := 17
-const SMALL := 15
-const SECTION := 18
-const TITLE := 27
-const VOICE := 18
+const MIN_FONT := 15
+const BODY := 18
+const SMALL := 16
+const SECTION := 20
+const TITLE := 28
+const VOICE := 19
 
-const SURFACE := Color(0.063, 0.071, 0.088, 0.965)
-const WELL := Color(1, 1, 1, 0.045)              # a quiet ground behind a group of facts
+const SURFACE := Color(0.056, 0.046, 0.037, 0.965)
+const WELL := Color(0.95, 0.78, 0.44, 0.055)     # quiet warm gilded ground behind fact groups
 const TEXT := UiTheme.TEXT
-const MUTED := Color(0.70, 0.735, 0.785)
+const MUTED := UiTheme.MUTED
 const ACCENT := UiTheme.ACCENT
-const INK := Color(0.10, 0.075, 0.03)            # the text on amber
-const GAIN := Color(0.58, 0.87, 0.66)
-const LOSS := Color(1.0, 0.66, 0.34)
-const MANA := Color(0.80, 0.74, 1.0)
-const ACUMEN := Color(1.0, 0.83, 0.52)
-const SPOKEN := Color(0.86, 0.89, 0.93)
+const GOLD_TITLE := Color(0.99, 0.85, 0.50)      # major panel & dialog titles
+const GOLD_SOFT := Color(0.98, 0.90, 0.74)       # section headings
+const INK := Color(0.09, 0.062, 0.022)           # dark bronze ink on burnished gold
+const GAIN := Color(0.56, 0.85, 0.60)
+const LOSS := Color(0.98, 0.60, 0.34)
+const MANA := Color(0.82, 0.76, 0.98)
+const ACUMEN := Color(0.98, 0.82, 0.46)
+const SPOKEN := Color(0.96, 0.91, 0.80)
 
 const FONTS := "res://assets/fonts/"
 
+static var text_scale := 1.0
 static var _fonts := {}
 static var _theme: Theme
+
+
+static func px(base: int) -> int:
+	return maxi(roundi(float(maxi(base, MIN_FONT)) * text_scale), roundi(float(MIN_FONT) * text_scale))
+
+
+static func set_font_size(control: Control, base: int) -> void:
+	control.set_meta("_base_fs", base)
+	control.add_theme_font_size_override("font_size", px(base))
+
+
+static func refresh_theme() -> void:
+	if _theme == null:
+		return
+	_theme.default_font_size = px(BODY)
+	_theme.set_font_size("font_size", "TooltipLabel", px(SMALL))
+
+
+static func rescale_tree(node: Node) -> void:
+	if node is Control:
+		var c := node as Control
+		if c.has_meta("_base_fs"):
+			c.add_theme_font_size_override("font_size", px(int(c.get_meta("_base_fs"))))
+		elif c.has_theme_font_size_override("font_size") and not c.has_meta("_fixed_fs"):
+			var raw := c.get_theme_font_size("font_size")
+			var base := maxi(roundi(float(raw) / maxf(text_scale, 0.5)), MIN_FONT)
+			c.set_meta("_base_fs", base)
+			c.add_theme_font_size_override("font_size", px(base))
+		c.queue_redraw()
+	for child in node.get_children():
+		rescale_tree(child)
 
 
 # A face with lining figures of one width: numbers line up and stay put as they change.
@@ -38,6 +73,30 @@ static func font(face: String) -> Font:
 		f.opentype_features = {"lnum": 1, "tnum": 1}
 		_fonts[face] = f
 	return _fonts[face]
+
+
+# Classical upright serif (Alegreya variable weight) for titles, headers, and tabs.
+static func _serif_face(key: String, weight: int, spacing := 0) -> Font:
+	if not _fonts.has(key):
+		var f := FontVariation.new()
+		f.base_font = load(FONTS + "Alegreya.ttf")
+		f.variation_opentype = {"wght": weight}
+		f.opentype_features = {"lnum": 1, "tnum": 1}
+		f.spacing_glyph = spacing
+		_fonts[key] = f
+	return _fonts[key]
+
+
+static func display() -> Font:
+	return _serif_face("serif_display", 600, 1)
+
+
+static func heading_font() -> Font:
+	return _serif_face("serif_heading", 580, 0)
+
+
+static func serif() -> Font:
+	return _serif_face("serif_regular", 460, 0)
 
 
 static func regular() -> Font:
@@ -61,71 +120,87 @@ static func theme() -> Theme:
 		return _theme
 	var t := UiTheme.build()
 	t.default_font = regular()
-	t.default_font_size = BODY
-	t.set_stylebox("panel", "PanelContainer", UiTheme._box(SURFACE, Color(1, 1, 1, 0.10), 8, 14))
+	t.default_font_size = px(BODY)
+	t.set_stylebox("panel", "PanelContainer", UiTheme._elevated_box(SURFACE, Color(ACCENT, 0.30), 5, 14, 6))
 	# A panel whose content brings its own margins (the workspace, with its rules edge to edge).
 	t.set_type_variation("BarePanel", "PanelContainer")
-	t.set_stylebox("panel", "BarePanel", UiTheme._box(SURFACE, Color(1, 1, 1, 0.10), 8, 0))
+	t.set_stylebox("panel", "BarePanel", UiTheme._elevated_box(SURFACE, Color(ACCENT, 0.34), 5, 0, 8))
 	# A dialog over the whole game.
 	t.set_type_variation("DialogPanel", "PanelContainer")
-	t.set_stylebox("panel", "DialogPanel", UiTheme._box(Color(SURFACE, 0.985), Color(1, 1, 1, 0.12), 10, 26))
+	t.set_stylebox("panel", "DialogPanel", UiTheme._elevated_box(Color(SURFACE, 0.985), Color(ACCENT, 0.44), 6, 26, 12))
 	# What the pointer says: close to the thing it is about.
 	t.set_type_variation("TipPanel", "PanelContainer")
-	t.set_stylebox("panel", "TipPanel", UiTheme._box(SURFACE, Color(1, 1, 1, 0.14), 6, 10))
-	t.set_icon("unchecked", "CheckBox", _empty_box())
+	t.set_stylebox("panel", "TipPanel", UiTheme._elevated_box(SURFACE, Color(ACCENT, 0.38), 5, 10, 6))
+
+	# Gilded checkbox icons.
+	t.set_icon("unchecked", "CheckBox", GildedOrnament.checkbox_icon(false, false))
+	t.set_icon("checked", "CheckBox", GildedOrnament.checkbox_icon(true, false))
+	t.set_icon("unchecked_disabled", "CheckBox", GildedOrnament.checkbox_icon(false, true))
+	t.set_icon("checked_disabled", "CheckBox", GildedOrnament.checkbox_icon(true, true))
+
 	for c in ["Button", "MenuButton", "OptionButton"]:
 		t.set_font("font", c, medium())
 	t.set_font("font", "PopupMenu", regular())
 	t.set_constant("v_separation", "PopupMenu", 7)
-	t.set_font_size("font_size", "TooltipLabel", SMALL)
-	# The next thing to do: one to a page, at its foot.
+	t.set_font_size("font_size", "TooltipLabel", px(SMALL))
+
+	# The next thing to do: one to a page, burnished gold leaf with dark bronze ink.
 	t.set_type_variation("PrimaryButton", "Button")
-	t.set_stylebox("normal", "PrimaryButton", _filled(ACCENT))
-	t.set_stylebox("hover", "PrimaryButton", _filled(ACCENT.lightened(0.18)))
-	t.set_stylebox("pressed", "PrimaryButton", _filled(ACCENT.darkened(0.12)))
-	t.set_stylebox("hover_pressed", "PrimaryButton", _filled(ACCENT.darkened(0.12)))
-	t.set_stylebox("disabled", "PrimaryButton", _filled(Color(1, 1, 1, 0.07)))
-	t.set_font("font", "PrimaryButton", bold())
+	t.set_stylebox("normal", "PrimaryButton", _filled(ACCENT, UiTheme.GOLD_BRIGHT))
+	t.set_stylebox("hover", "PrimaryButton", _filled(ACCENT.lightened(0.16), Color(1.0, 0.95, 0.76)))
+	t.set_stylebox("pressed", "PrimaryButton", _filled(ACCENT.darkened(0.10), ACCENT))
+	t.set_stylebox("hover_pressed", "PrimaryButton", _filled(ACCENT.darkened(0.10), ACCENT))
+	t.set_stylebox("disabled", "PrimaryButton", _filled(Color(ACCENT, 0.10), Color(ACCENT, 0.16)))
+	t.set_font("font", "PrimaryButton", heading_font())
 	for s in ["font_color", "font_hover_color", "font_pressed_color", "font_hover_pressed_color", "font_focus_color"]:
 		t.set_color(s, "PrimaryButton", INK)
 	t.set_color("font_disabled_color", "PrimaryButton", MUTED)
+
 	# A whole row to press: a place, a partner, a change to make.
 	t.set_type_variation("RowButton", "Button")
-	t.set_stylebox("normal", "RowButton", _row(WELL))
-	t.set_stylebox("hover", "RowButton", _row(Color(1, 1, 1, 0.105)))
-	t.set_stylebox("pressed", "RowButton", _row(Color(ACCENT, 0.20)))
-	t.set_stylebox("hover_pressed", "RowButton", _row(Color(ACCENT, 0.20)))
-	t.set_stylebox("disabled", "RowButton", _row(Color(1, 1, 1, 0.02)))
+	t.set_stylebox("normal", "RowButton", _row(WELL, 10, Color(ACCENT, 0.14)))
+	t.set_stylebox("hover", "RowButton", _row(Color(ACCENT, 0.13), 10, Color(ACCENT, 0.42)))
+	t.set_stylebox("pressed", "RowButton", _row(Color(ACCENT, 0.22), 10, Color(UiTheme.GOLD_BRIGHT, 0.72)))
+	t.set_stylebox("hover_pressed", "RowButton", _row(Color(ACCENT, 0.22), 10, Color(UiTheme.GOLD_BRIGHT, 0.72)))
+	t.set_stylebox("disabled", "RowButton", _row(Color(ACCENT, 0.025), 10, Color(ACCENT, 0.06)))
+
 	# Words that go somewhere: Back, close, a people's name.
 	t.set_type_variation("QuietButton", "Button")
-	t.set_stylebox("normal", "QuietButton", _quiet(Color(1, 1, 1, 0.0)))
-	t.set_stylebox("hover", "QuietButton", _quiet(Color(1, 1, 1, 0.10)))
+	t.set_stylebox("normal", "QuietButton", _quiet(Color(ACCENT, 0.0)))
+	t.set_stylebox("hover", "QuietButton", _quiet(Color(ACCENT, 0.11)))
 	t.set_stylebox("pressed", "QuietButton", _quiet(Color(ACCENT, 0.20)))
 	t.set_stylebox("hover_pressed", "QuietButton", _quiet(Color(ACCENT, 0.20)))
-	t.set_stylebox("disabled", "QuietButton", _quiet(Color(1, 1, 1, 0.0)))
+	t.set_stylebox("disabled", "QuietButton", _quiet(Color(ACCENT, 0.0)))
 	t.set_color("font_color", "QuietButton", MUTED)
-	# One of a few ways to look at the same thing.
+	t.set_color("font_hover_color", "QuietButton", UiTheme.GOLD_BRIGHT)
+	t.set_color("font_pressed_color", "QuietButton", ACCENT)
+
+	# Tabs: classical serif, underlined with bright gold leaf when active.
 	t.set_type_variation("TabButton", "Button")
 	for s in ["normal", "disabled"]:
-		t.set_stylebox(s, "TabButton", _tab(Color(1, 1, 1, 0.0), Color(1, 1, 1, 0.0)))
-	t.set_stylebox("hover", "TabButton", _tab(Color(1, 1, 1, 0.07), Color(1, 1, 1, 0.0)))
+		t.set_stylebox(s, "TabButton", _tab(Color(ACCENT, 0.0), Color(ACCENT, 0.0)))
+	t.set_stylebox("hover", "TabButton", _tab(Color(ACCENT, 0.08), Color(ACCENT, 0.30)))
 	for s in ["pressed", "hover_pressed"]:
-		t.set_stylebox(s, "TabButton", _tab(Color(1, 1, 1, 0.0), ACCENT))
+		t.set_stylebox(s, "TabButton", _tab(Color(ACCENT, 0.10), UiTheme.GOLD_BRIGHT))
+	t.set_font("font", "TabButton", heading_font())
 	t.set_color("font_color", "TabButton", MUTED)
+	t.set_color("font_hover_color", "TabButton", GOLD_SOFT)
 	for s in ["font_pressed_color", "font_hover_pressed_color"]:
-		t.set_color(s, "TabButton", TEXT)
+		t.set_color(s, "TabButton", GOLD_TITLE)
 	for c in ["TabBar", "TabContainer"]:
-		t.set_stylebox("tab_selected", c, _tab(Color(1, 1, 1, 0.0), ACCENT))
-		t.set_stylebox("tab_unselected", c, _tab(Color(1, 1, 1, 0.0), Color(1, 1, 1, 0.0)))
-		t.set_stylebox("tab_hovered", c, _tab(Color(1, 1, 1, 0.07), Color(1, 1, 1, 0.0)))
-		t.set_stylebox("tab_disabled", c, _tab(Color(1, 1, 1, 0.0), Color(1, 1, 1, 0.0)))
-		t.set_color("font_selected_color", c, TEXT)
+		t.set_stylebox("tab_selected", c, _tab(Color(ACCENT, 0.10), UiTheme.GOLD_BRIGHT))
+		t.set_stylebox("tab_unselected", c, _tab(Color(ACCENT, 0.0), Color(ACCENT, 0.0)))
+		t.set_stylebox("tab_hovered", c, _tab(Color(ACCENT, 0.08), Color(ACCENT, 0.30)))
+		t.set_stylebox("tab_disabled", c, _tab(Color(ACCENT, 0.0), Color(ACCENT, 0.0)))
+		t.set_color("font_selected_color", c, GOLD_TITLE)
 		t.set_color("font_unselected_color", c, MUTED)
-		t.set_color("font_hovered_color", c, TEXT)
-		t.set_font("font", c, medium())
-	# Keyboard focus is plain to see on every kind of button.
+		t.set_color("font_hovered_color", c, GOLD_SOFT)
+		t.set_color("font_disabled_color", c, Color(MUTED, 0.40))
+		t.set_font("font", c, heading_font())
+
+	# Keyboard focus: bright gold-leaf ring on every kind of button.
 	for c in ["Button", "PrimaryButton", "RowButton", "QuietButton", "TabButton"]:
-		var ring := UiTheme._box(Color(0, 0, 0, 0), Color(1, 1, 1, 0.9), 6, 6)
+		var ring := UiTheme._box(Color(0, 0, 0, 0), Color(UiTheme.GOLD_BRIGHT, 0.92), 5, 6)
 		ring.draw_center = false
 		ring.set_border_width_all(2)
 		ring.set_expand_margin_all(2)
@@ -134,18 +209,14 @@ static func theme() -> Theme:
 	return t
 
 
-# An unticked box: Godot's own can't be seen on this ground.
-static func _empty_box() -> Texture2D:
-	var im := Image.create_empty(16, 16, false, Image.FORMAT_RGBA8)
-	im.fill_rect(Rect2i(1, 1, 14, 14), Color(MUTED, 0.9))
-	im.fill_rect(Rect2i(2, 2, 12, 12), Color(0, 0, 0, 0))
-	return ImageTexture.create_from_image(im)
-
-
-static func _filled(c: Color) -> StyleBoxFlat:
-	var s := UiTheme._box(c, Color(c, 0.0), 6, 9)
+static func _filled(c: Color, rim := Color(0, 0, 0, 0)) -> StyleBoxFlat:
+	var s := UiTheme._box(c, Color(rim, 0.65 if rim.a > 0.0 else 0.0), 4, 9)
 	s.content_margin_left = 16
 	s.content_margin_right = 16
+	if c.a > 0.5:
+		s.shadow_color = Color(0.95, 0.74, 0.32, 0.16)
+		s.shadow_size = 4
+		s.shadow_offset = Vector2(0, 1)
 	return s
 
 
@@ -153,13 +224,13 @@ static func _tab(ground: Color, line: Color) -> StyleBoxFlat:
 	var s := UiTheme._box(ground, line, 0, 6)
 	s.set_border_width_all(0)
 	s.border_width_bottom = 2
-	s.content_margin_left = 9
-	s.content_margin_right = 9
+	s.content_margin_left = 7
+	s.content_margin_right = 7
 	return s
 
 
-static func _row(c: Color, margin := 10) -> StyleBoxFlat:
-	return UiTheme._box(c, Color(1, 1, 1, 0.0), 6, margin)
+static func _row(c: Color, margin := 10, border := Color(0, 0, 0, 0)) -> StyleBoxFlat:
+	return UiTheme._box(c, border, 4, margin)
 
 
 # Its words line up with the text around it; its ground reaches past them.
@@ -175,7 +246,7 @@ static func _quiet(c: Color) -> StyleBoxFlat:
 static func label(text: String, size := BODY, colour := TEXT, face: Font = null, wrap := true) -> Label:
 	var l := Label.new()
 	l.text = text
-	l.add_theme_font_size_override("font_size", size)
+	set_font_size(l, size)
 	l.add_theme_color_override("font_color", colour)
 	if face != null:
 		l.add_theme_font_override("font", face)
@@ -224,8 +295,9 @@ static func row_button(content: Control, callback: Callable, spoken_name: String
 # buttons at its foot stay in view. Returns [the middle, the foot].
 static func dialog(panel: PanelContainer, width: float) -> Array:
 	panel.theme_type_variation = "DialogPanel"
+	GildedOrnament.decorate(panel, "dialog")
 	var column := VBoxContainer.new()
-	column.add_theme_constant_override("separation", 20)
+	column.add_theme_constant_override("separation", 18)
 	panel.add_child(column)
 	var scroll := ScrollContainer.new()
 	scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED

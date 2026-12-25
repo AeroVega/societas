@@ -48,6 +48,9 @@ var _pause_button: Button
 var _help: PanelContainer
 var _help_centre: CenterContainer
 var _help_box: VBoxContainer
+var _help_search: LineEdit
+var _help_list: VBoxContainer
+var _help_filter := ""
 var _busy: PanelContainer
 var _busy_label: Label
 var _busy_back: Button
@@ -107,7 +110,7 @@ func setup(main_node: Node) -> void:
 	_flash.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
 	_flash.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	_flash.grow_vertical = Control.GROW_DIRECTION_BEGIN
-	_flash.add_theme_stylebox_override("normal", UiTheme._box(ShellTheme.SURFACE, Color(1, 1, 1, 0.16), 6, 10))
+	_flash.add_theme_stylebox_override("normal", UiTheme._elevated_box(ShellTheme.SURFACE, UiTheme.LINE_STRONG, 5, 10, 6))
 	_flash.hide()
 	add_child(_flash)
 	_build_alarm()
@@ -144,8 +147,9 @@ func _panel(anchor: int) -> PanelContainer:
 func _heading(parent: Control, text: String) -> void:
 	var l := Label.new()
 	l.text = text
-	l.add_theme_font_size_override("font_size", ShellTheme.SECTION)
-	l.add_theme_font_override("font", ShellTheme.bold())
+	ShellTheme.set_font_size(l, ShellTheme.SECTION)
+	l.add_theme_font_override("font", ShellTheme.heading_font())
+	l.add_theme_color_override("font_color", ShellTheme.GOLD_SOFT)
 	parent.add_child(l)
 
 
@@ -153,7 +157,7 @@ func _note(parent: Control, text: String) -> Label:
 	var l := Label.new()
 	l.text = text
 	l.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-	l.add_theme_font_size_override("font_size", FONT_SIZE - 2)
+	ShellTheme.set_font_size(l, ShellTheme.SMALL)
 	l.add_theme_color_override("font_color", ShellTheme.MUTED)
 	parent.add_child(l)
 	return l
@@ -180,7 +184,7 @@ func _slider(parent: Control, key: String, title: String, lo: float, hi: float, 
 	row.add_child(name_label)
 	var value_label := Label.new()
 	value_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
-	value_label.add_theme_color_override("font_color", Color(0.75, 0.85, 1.0))
+	value_label.add_theme_color_override("font_color", UiTheme.VALUE)
 	row.add_child(value_label)
 	parent.add_child(row)
 	var s := HSlider.new()
@@ -288,8 +292,8 @@ func _build_sections() -> void:
 		func(v): _queue_param("radius_km", v), true)
 	_readout = Label.new()
 	_readout.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-	_readout.add_theme_font_size_override("font_size", FONT_SIZE - 2)
-	_readout.add_theme_color_override("font_color", UiTheme.MUTED)
+	ShellTheme.set_font_size(_readout, ShellTheme.SMALL)
+	_readout.add_theme_color_override("font_color", ShellTheme.MUTED)
 	box.add_child(_readout)
 	_history = HistoryChart.new()
 	_history.tooltip_text = "Carbon dioxide and temperature over time. At 100,000 years a second or faster, nudge the orbit and watch carbon dioxide answer."
@@ -403,16 +407,19 @@ func _build_alarm() -> void:
 	_alarm.offset_top = 70
 	_alarm.grow_horizontal = Control.GROW_DIRECTION_BOTH
 	var style: StyleBoxFlat = Game.theme.get_stylebox("panel", "PanelContainer").duplicate()
-	style.border_color = Color(UiTheme.WARN, 0.75)
+	style.border_color = Color(UiTheme.WARN, 0.80)
 	_alarm.add_theme_stylebox_override("panel", style)
+	GildedOrnament.decorate(_alarm, "dialog")
 	var col := VBoxContainer.new()
 	col.add_theme_constant_override("separation", 8)
 	_alarm.add_child(col)
 	_alarm_title = Label.new()
 	_alarm_title.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	_alarm_title.add_theme_font_override("font", ShellTheme.display())
 	_alarm_title.add_theme_font_size_override("font_size", 26)
 	_alarm_title.add_theme_color_override("font_color", UiTheme.WARN)
 	col.add_child(_alarm_title)
+	col.add_child(GildedOrnament.divider("rule"))
 	_alarm_text = Label.new()
 	_alarm_text.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	_alarm_text.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
@@ -442,6 +449,7 @@ func on_fate_stage(f: Dictionary, stage: int, first: bool) -> void:
 			else " Warm it: a volcanic age adds carbon dioxide; nudge the orbit in.")
 		_alarm_text.text = "%s%s" % [what, how]
 		_alarm_revert.disabled = not main.has_safe_point()
+		_alarm_revert.tooltip_text = "No safe point was saved before this alarm." if _alarm_revert.disabled else "Load the planet as it was when the first warning sign appeared."
 		UiMotion.reveal(_alarm, Vector2(0.5, 0.0))
 	elif first:
 		flash("Safe point saved")
@@ -513,9 +521,38 @@ func _build_help() -> void:
 	add_child(_help_centre)
 	_help = PanelContainer.new()
 	_help_centre.add_child(_help)
-	var parts := ShellTheme.dialog(_help, 0)
+	var parts := ShellTheme.dialog(_help, 920)
 	_help_box = parts[0]
-	(parts[1] as Control).add_child(ShellTheme.button("Close", toggle_help))
+	var head := HBoxContainer.new()
+	head.add_theme_constant_override("separation", 16)
+	_help_box.add_child(head)
+	var title := ShellTheme.label("Controls", ShellTheme.TITLE, ShellTheme.GOLD_TITLE, ShellTheme.display(), false)
+	head.add_child(title)
+	var spacer := Control.new()
+	spacer.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	head.add_child(spacer)
+	_help_search = LineEdit.new()
+	_help_search.placeholder_text = "Search shortcuts (e.g. zoom, rain, ledger, pause…)"
+	_help_search.custom_minimum_size.x = 360
+	_help_search.clear_button_enabled = true
+	_help_search.text_changed.connect(func(q: String):
+		_help_filter = q.strip_edges().to_lower()
+		_fill_help())
+	head.add_child(_help_search)
+	_help_box.add_child(GildedOrnament.divider("arc"))
+	_help_list = VBoxContainer.new()
+	_help_list.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	_help_list.add_theme_constant_override("separation", 14)
+	_help_box.add_child(_help_list)
+	var foot: Control = parts[1]
+	foot.add_child(ShellTheme.button("Rebind keys (Options > Controls)", func():
+		toggle_help()
+		main.pause_menu.open()
+		main.pause_menu._show_options()
+		for c in main.pause_menu._overlay.get_children():
+			if c is OptionsPanel:
+				(c as OptionsPanel).show_controls()))
+	foot.add_child(ShellTheme.button("Close", toggle_help, "PrimaryButton"))
 	_fill_help()
 	Game.controls_changed.connect(_fill_help)
 	_help.visible = false
@@ -526,24 +563,17 @@ func _exit_tree() -> void:
 		Game.controls_changed.disconnect(_fill_help)
 
 
-# Standard Controls: the help reads the current bindings (scripts/controls.gd),
-# so it lists what the keys do now. Two columns: the keys, then the mouse,
-# the tool slots and the film.
+# Standard Controls: larger, searchable F1 reference with camera basics first,
+# reading the current bindings (scripts/controls.gd) so it never goes stale.
 func _fill_help() -> void:
-	for c in _help_box.get_children():
+	for c in _help_list.get_children():
+		_help_list.remove_child(c)
 		c.queue_free()
-	_heading(_help_box, "Controls")
-	var columns := HBoxContainer.new()
-	columns.add_theme_constant_override("separation", 36)
-	_help_box.add_child(columns)
-	var left := VBoxContainer.new()
-	var right := VBoxContainer.new()
-	columns.add_child(left)
-	columns.add_child(right)
 	var rows := {}
 	for a in Controls.actions():
 		var id: String = a[0]
-		if id.begins_with("tool_") and id.trim_prefix("tool_").is_valid_int() or id.begins_with("map_view_") and id.trim_prefix("map_view_").is_valid_int():
+		if id.begins_with("tool_") and id.trim_prefix("tool_").is_valid_int() or id.begins_with("map_view_") and id.trim_prefix("map_view_").is_valid_int() \
+				or id.begins_with("society_view_") and id.trim_prefix("society_view_").is_valid_int():
 			continue
 		var keys := Controls.keys(id)
 		if keys == "":
@@ -551,61 +581,98 @@ func _fill_help() -> void:
 		if not rows.has(a[1]):
 			rows[a[1]] = []
 		rows[a[1]].append([keys, a[2]])
-	rows["Views and panels"].push_front([Controls.key("map_view_1") + " … " + Controls.key("map_view_%d" % Globe.OVERLAYS.size()), "Map views: " + ", ".join(Globe.OVERLAYS).to_lower()])
-	for group in ["Camera", "Time", "Views and panels"]:
-		_help_grid(left, group, rows.get(group, []))
-	# Before the age of life: a page's tools on the number keys, the pages on Ctrl and a number.
-	var building: Array = [["%s … %s" % [Controls.key("tool_1"), Controls.key("tool_10")], "The tools of the page that is open, in order"]]
+	var views: Array = rows.get("Views and panels", []).duplicate()
+	views.push_front([Controls.key("map_view_1") + " … " + Controls.key("map_view_%d" % Globe.OVERLAYS.size()), "Map views: " + ", ".join(Globe.OVERLAYS).to_lower()])
+	views.push_front([Controls.key("society_view_1") + " … " + Controls.key("society_view_%d" % Globe.SOCIETY_VIEWS.size()), "Society views (age of life): " + ", ".join(Globe.SOCIETY_VIEWS).to_lower()])
+
+	# Camera basics first: mouse and keys together, right at the top.
+	var camera_rows: Array = Controls.MOUSE.duplicate() + rows.get("Camera", [])
+	var building: Array = [["%s … %s" % [Controls.key("tool_1"), Controls.key("tool_10")], "The tools of the open page, in order"]]
 	for i in main.BUILD_TABS.size():
 		var tools: Array = WorldHand.PAGES.get(Toolbox.PAGE_IDS[i], [])
 		building.append([Controls.key("tool_%d" % (Controls.TOOL_BANK + i + 1)), main.BUILD_TABS[i] + (": " + ", ".join(tools.map(WorldHand.title)).to_lower() if not tools.is_empty() else ": orbit, turning and size")])
-	_help_grid(right, "Shaping the planet", building)
 	var slots: Array = []
 	for i in Controls.TOOL_BANK:
 		var k := Controls.key("tool_%d" % (i + 1))
 		if k != "" and main.tool_slot_name(i, true) != "(empty)":
 			slots.append([k, main.tool_slot_name(i, true)])
-	# Powers That Grow: the second bank holds only the age of life's larger powers, listed on one line.
 	var bank: Array = []
 	for i in range(Controls.TOOL_BANK, Controls.TOOL_SLOTS):
 		var k := Controls.key("tool_%d" % (i + 1))
 		if k != "" and main.tool_slot_name(i, true) != "(empty)":
 			bank.append("%s %s" % [k, main.tool_slot_name(i, true).to_lower()])
 	if not bank.is_empty():
-		slots.append(["", ", ".join(bank)])
-	_help_grid(right, "Tools in the age of life", slots)
-	_help_grid(right, "Tools", rows.get("Tools", []) + rows.get("Game", []))
-	_help_grid(right, "Mouse", Controls.MOUSE)
-	_help_grid(right, "The journey through the ages", [[Controls.key("pause"), "Pause, or go on when time has stopped"],
-		["%s  %s" % [Controls.key("speed_up"), Controls.key("speed_down")], "Faster, and back to its own pace"], [Controls.key("cancel"), "Skip ahead to the next age"]])
-	_note(_help_box, Controls.text("Options > Controls rebinds any key. Press {help} to close."))
+		slots.append(["Ctrl+1 …", ", ".join(bank)])
+
+	var in_people: bool = main != null and main.locked()
+	var sections := [
+		["Camera basics", camera_rows],
+		["Time", rows.get("Time", [])],
+		["Views and panels", views],
+		["Tools and game", rows.get("Tools", []) + rows.get("Game", [])],
+		["Powers in the age of life" if in_people else "Shaping the planet", slots if in_people else building],
+		["Shaping the planet" if in_people else "Powers in the age of life", building if in_people else slots],
+		["The journey through the ages", [
+			[Controls.key("pause"), "Pause, or continue when time has stopped"],
+			["%s / %s" % [Controls.key("speed_up"), Controls.key("speed_down")], "Faster (3×), or back to 1×"],
+			[Controls.key("cancel"), "Skip the sequence"],
+		]],
+	]
+	var shown := 0
+	for sec in sections:
+		var title: String = sec[0]
+		var items: Array = sec[1]
+		var kept := []
+		for pair in items:
+			if _help_filter == "" or title.to_lower().contains(_help_filter) or String(pair[0]).to_lower().contains(_help_filter) or String(pair[1]).to_lower().contains(_help_filter):
+				kept.append(pair)
+		if kept.is_empty():
+			continue
+		shown += kept.size()
+		_help_grid(_help_list, title, kept)
+	if shown == 0:
+		_note(_help_list, "No shortcuts match “%s”." % _help_filter)
+	else:
+		_note(_help_list, Controls.text("Options > Controls rebinds any key. Press {help} or {cancel} to close."))
 
 
 func _help_grid(parent: Control, title: String, rows: Array) -> void:
 	if rows.is_empty():
 		return
-	_heading(parent, title)
+	var sec := VBoxContainer.new()
+	sec.add_theme_constant_override("separation", 6)
+	_heading(sec, title)
 	var grid := GridContainer.new()
 	grid.columns = 2
-	grid.add_theme_constant_override("h_separation", 18)
-	grid.add_theme_constant_override("v_separation", 1)
+	grid.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	grid.add_theme_constant_override("h_separation", 20)
+	grid.add_theme_constant_override("v_separation", 6)
+	var pill := UiTheme._box(Color(ShellTheme.ACCENT, 0.09), Color(ShellTheme.ACCENT, 0.30), 4, 4)
+	pill.content_margin_left = 8
+	pill.content_margin_right = 8
 	for pair in rows:
 		var k := Label.new()
 		k.text = pair[0]
-		k.add_theme_color_override("font_color", ShellTheme.MUTED)
-		k.add_theme_font_size_override("font_size", FONT_SIZE - 1)
+		k.add_theme_color_override("font_color", ShellTheme.ACCENT)
+		k.add_theme_font_override("font", ShellTheme.medium())
+		ShellTheme.set_font_size(k, ShellTheme.SMALL)
+		k.add_theme_stylebox_override("normal", pill)
+		k.custom_minimum_size.x = 180
+		k.size_flags_vertical = Control.SIZE_SHRINK_BEGIN
 		grid.add_child(k)
 		var v := Label.new()
 		v.text = pair[1]
-		v.add_theme_font_size_override("font_size", FONT_SIZE - 1)
-		v.custom_minimum_size.x = 300
+		ShellTheme.set_font_size(v, ShellTheme.BODY)
+		v.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 		v.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 		grid.add_child(v)
-	parent.add_child(grid)
+	sec.add_child(grid)
+	parent.add_child(sec)
 
 
 func _build_busy() -> void:
 	_busy = _panel(Control.PRESET_CENTER)
+	GildedOrnament.decorate(_busy, "panel")
 	_busy.grow_horizontal = Control.GROW_DIRECTION_BOTH
 	_busy.grow_vertical = Control.GROW_DIRECTION_BOTH
 	var box := VBoxContainer.new()
@@ -675,6 +742,7 @@ func _apply_limits(developer: bool) -> void:
 		s.editable = l.y > l.x and not main.in_ages()
 	_sliders["zone"].editable = _lim("zone_distance_au").y > _lim("zone_distance_au").x and not main.in_ages()
 	_locked.disabled = not _limits.get("tidal_lock_free", false) or main.in_ages()
+	_locked.tooltip_text = "Locked during the age of life." if main.in_ages() else ("Only editable in Developer mode (Engine ranges) or with a tidally locked day-length preset." if _locked.disabled else "Lock one face of the planet toward its star.")
 	for c in _ocean_row:
 		c.visible = developer
 	_sliders["zone"].tooltip_text = "Moves the zone, keeping your sunlight and changing the year's length. " + (
@@ -1024,10 +1092,13 @@ func on_overlay_changed(index: int) -> void:
 func _knowledge_legend() -> void:
 	var info: Array = main.knowledge_info
 	var pick := OptionButton.new()
-	pick.add_theme_font_size_override("font_size", FONT_SIZE - 2)
+	ShellTheme.set_font_size(pick, ShellTheme.SMALL)
 	for e in info:
 		var places := int(e.get("places", 0))
-		pick.add_item("%s (%s)" % [String(e["name"]), "none yet" if places == 0 else "%d %s" % [places, "place" if places == 1 else "places"]], int(e["id"]))
+		var using_now := int(e.get("using_now", 0))
+		var shown_count := using_now if int(e["id"]) < info.size() - 2 and using_now > 0 else places
+		var tag := "none yet" if shown_count == 0 else ("%d using now" % using_now if int(e["id"]) < info.size() - 2 and using_now > 0 else "%d %s" % [places, "place" if places == 1 else "places"])
+		pick.add_item("%s (%s)" % [String(e["name"]), tag], int(e["id"]))
 		if int(e["id"]) == main.knowledge_shown:
 			pick.select(pick.item_count - 1)
 	pick.item_selected.connect(func(i: int): main.show_knowledge(pick.get_item_id(i)))
@@ -1045,7 +1116,10 @@ func _knowledge_legend() -> void:
 	var y1 := Game.part2_year(last)
 	_legend_note("First: %s, %s, year %d" % [String(shown.get("first_people", "")), String(shown.get("first_place", "")), y0])
 	if int(shown["id"]) < info.size() - 2:  # the capabilities; sailing and bridges are not a village's to use
-		_legend_note("%s it now" % Part2Hud.count(int(shown["using_now"]), "village uses", "villages use"))
+		var now_n := int(shown["using_now"])
+		var ever_n := int(shown.get("places", now_n))
+		var extra := " (%d places ever)" % ever_n if ever_n > now_n else ""
+		_legend_note("%s it now%s" % [Part2Hud.count(now_n, "village uses", "villages use"), extra])
 	var mid := Game.part2_year(0.5 * (first + last))
 	_gradient_legend([float(y0), float(mid), float(y1)], [Color(0.16, 0.20, 0.58), Color(0.20, 0.62, 0.62), Color(0.98, 0.80, 0.30)],
 			"%s it arrived" % Game.part2_year_word())
@@ -1065,7 +1139,7 @@ func _word_legend(items: Array) -> void:
 		row.add_child(sw)
 		var l := Label.new()
 		l.text = it[0]
-		l.add_theme_font_size_override("font_size", FONT_SIZE - 3)
+		ShellTheme.set_font_size(l, ShellTheme.SMALL)
 		row.add_child(l)
 	layers.legend.add_child(row)
 
@@ -1074,7 +1148,7 @@ func _legend_note(text: String) -> void:
 	var l := Label.new()
 	l.text = text
 	l.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-	l.add_theme_font_size_override("font_size", FONT_SIZE - 2)
+	ShellTheme.set_font_size(l, ShellTheme.SMALL)
 	layers.legend.add_child(l)
 
 
@@ -1095,12 +1169,12 @@ func _gradient_legend(stops: Array, colors: Array, unit: String) -> void:
 	for s in stops:
 		var l := Label.new()
 		l.text = "%.0f" % s
-		l.add_theme_font_size_override("font_size", FONT_SIZE - 3)
+		ShellTheme.set_font_size(l, ShellTheme.MIN_FONT)
 		l.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 		labels.add_child(l)
 	var u := Label.new()
 	u.text = unit
-	u.add_theme_font_size_override("font_size", FONT_SIZE - 3)
+	ShellTheme.set_font_size(u, ShellTheme.SMALL)
 	labels.add_child(u)
 	layers.legend.add_child(labels)
 
@@ -1122,7 +1196,7 @@ func _currents_legend() -> void:
 	for word in ["cold current", "drift", "warm current"]:
 		var l := Label.new()
 		l.text = word
-		l.add_theme_font_size_override("font_size", FONT_SIZE - 3)
+		ShellTheme.set_font_size(l, ShellTheme.MIN_FONT)
 		l.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 		l.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER if word == "drift" else (
 			HORIZONTAL_ALIGNMENT_RIGHT if word == "warm current" else HORIZONTAL_ALIGNMENT_LEFT)
@@ -1146,7 +1220,7 @@ func _biome_legend() -> void:
 		row.add_child(sw)
 		var l := Label.new()
 		l.text = names[i]
-		l.add_theme_font_size_override("font_size", FONT_SIZE - 3)
+		ShellTheme.set_font_size(l, ShellTheme.SMALL)
 		row.add_child(l)
 		grid.add_child(row)
 	layers.legend.add_child(grid)
@@ -1192,7 +1266,13 @@ func help_shown() -> bool:
 
 
 func toggle_help() -> void:
-	UiMotion.show_if(_help, not UiMotion.is_shown(_help))
+	var show := not UiMotion.is_shown(_help)
+	if show:
+		_fill_help()
+	UiMotion.show_if(_help, show)
+	if show and _help_search != null:
+		_help_search.grab_focus.call_deferred()
+		_help_search.select_all()
 
 
 func toggle_day_night() -> void:

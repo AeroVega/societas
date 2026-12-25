@@ -237,3 +237,35 @@ TEST_CASE("following places and peoples: no doubles, a cap, saved and loaded") {
     }
     CHECK(full.follows.size() == ledger::kMaxFollows);
 }
+
+TEST_CASE("Sprint 7 charts: detailed annual samples, lowest-reserve place, comparison slices and save roundtrip") {
+    TwoPeoples t;
+    run(t.s, t.w, t.sp, 3.0);
+    REQUIRE(!t.s.scores.empty());
+    const ScoreSample &last = t.s.scores.back();
+    CHECK(last.detailed);
+    CHECK(last.population > 0.0);
+    CHECK(last.poorest_group >= 0);
+    CHECK_FALSE(last.poorest_name.empty());
+    CHECK(last.reserves_avg >= 0.0);
+    CHECK(last.bands + last.villages + last.towns + last.cities == static_cast<int32_t>(t.s.groups.size()));
+    CHECK(last.forest_left >= 0.0);
+    CHECK(last.forest_left <= 1.0);
+    REQUIRE(!t.s.chart_slices.empty());
+    CHECK(t.s.chart_slices.back().peoples.size() >= 1);
+    CHECK(t.s.chart_slices.back().places.size() >= 1);
+
+    ByteWriter wr;
+    t.s.save(wr);
+    Society back;
+    ByteReader rd(wr.bytes().data(), wr.bytes().size());
+    REQUIRE(back.load(rd, t.l.grid->cell_count()));
+    REQUIRE(back.scores.size() == t.s.scores.size());
+    CHECK(back.scores.back().detailed == last.detailed);
+    CHECK(back.scores.back().poorest_group == last.poorest_group);
+    CHECK(back.scores.back().poorest_name == last.poorest_name);
+    CHECK(back.scores.back().food_made == doctest::Approx(last.food_made));
+    CHECK(back.scores.back().food_eaten == doctest::Approx(last.food_eaten));
+    CHECK(back.scores.back().forest_left == doctest::Approx(last.forest_left));
+    CHECK(back.chart_slices.size() == t.s.chart_slices.size());
+}

@@ -25,11 +25,17 @@ var _title: Label
 var _where: Label
 var _cause: Label
 var _track: Control
+var _track_plate: PanelContainer
 var _clock: Label
+var _chapter_label: Label
 var _controls: HBoxContainer
 var _pause: Button
 var _faster: Button
+var _next: Button
 var _skip: Button
+var _jumping: CenterContainer
+var _jumping_status: Label
+var _jumping_bar: ProgressBar
 var _choice: VBoxContainer
 var _open_to: Label
 var _go: Button
@@ -82,39 +88,52 @@ func setup(owner_journey: LifeJourney) -> void:
 		l.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 		_words.add_child(l)
 
+	_track_plate = PanelContainer.new()
+	_track_plate.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_track_plate.add_theme_stylebox_override("panel", UiTheme._box(Color(OpeningLook.CHARCOAL, 0.78), Color(OpeningLook.GOLD, 0.24), 8, 8))
+	add_child(_track_plate)
+	_track_plate.set_anchors_and_offsets_preset(Control.PRESET_CENTER_BOTTOM)
+	_track_plate.offset_left = -300
+	_track_plate.offset_right = 300
+	_track_plate.offset_top = -102
+	_track_plate.offset_bottom = -14
+	var tcol := VBoxContainer.new()
+	tcol.add_theme_constant_override("separation", 2)
+	tcol.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_track_plate.add_child(tcol)
+	var trow := HBoxContainer.new()
+	trow.alignment = BoxContainer.ALIGNMENT_CENTER
+	trow.add_theme_constant_override("separation", 12)
+	trow.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	tcol.add_child(trow)
+	_chapter_label = _line(ShellTheme.SMALL, OpeningLook.GOLD, ShellTheme.medium())
+	trow.add_child(_chapter_label)
+	_clock = _line(ShellTheme.BODY, OpeningLook.IVORY, OpeningLook.serif(ShellTheme.BODY, 0.04, 460))
+	_clock.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	trow.add_child(_clock)
 	_track = Control.new()
-	_track.custom_minimum_size = Vector2(560, 46)
+	_track.custom_minimum_size = Vector2(560, 44)
 	_track.mouse_filter = Control.MOUSE_FILTER_STOP
 	_track.draw.connect(_draw_track)
 	_track.gui_input.connect(_on_track)
 	_track.mouse_exited.connect(func():
 		_hot = -1
 		_track.queue_redraw())
-	add_child(_track)
-	_track.set_anchors_and_offsets_preset(Control.PRESET_CENTER_BOTTOM)
-	_track.offset_left = -280
-	_track.offset_right = 280
-	_track.offset_top = -62
-	_track.offset_bottom = -16
-	_clock = _line(17, OpeningLook.IVORY, OpeningLook.serif(17, 0.04, 450))
-	_clock.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	add_child(_clock)
-	_clock.set_anchors_and_offsets_preset(Control.PRESET_CENTER_BOTTOM)
-	_clock.offset_left = -280
-	_clock.offset_right = 280
-	_clock.offset_top = -92
-	_clock.offset_bottom = -66
+	tcol.add_child(_track)
 
 	_controls = HBoxContainer.new()
-	_controls.add_theme_constant_override("separation", 4)
+	_controls.add_theme_constant_override("separation", 8)
 	_controls.alignment = BoxContainer.ALIGNMENT_END
 	add_child(_controls)
 	_controls.set_anchors_and_offsets_preset(Control.PRESET_BOTTOM_RIGHT, Control.PRESET_MODE_MINSIZE, 24)
 	_controls.grow_horizontal = Control.GROW_DIRECTION_BEGIN
 	_controls.grow_vertical = Control.GROW_DIRECTION_BEGIN
-	_pause = _quiet("Pause ({pause})", func(): journey.toggle_pause(), _controls)
-	_faster = _quiet("Faster ({speed_up})", func(): journey.set_fast(not journey.fast), _controls)
-	_skip = _quiet("Skip ahead ({cancel})", func(): journey.skip(), _controls)
+	_pause = _pill("Pause ({pause})", func(): journey.toggle_pause(), _controls, false)
+	_faster = _pill("Faster · 3× ({speed_up})", func(): journey.set_fast(not journey.fast), _controls, false)
+	_next = _pill("Next chapter", func(): journey.skip(), _controls, false)
+	_next.tooltip_text = "Jump straight to the next milestone in the age of life."
+	_skip = _pill("Skip to first people ({cancel})", func(): journey.skip_all(), _controls, true)
+	_skip.tooltip_text = "End the whole age sequence and go straight to the first people."
 
 	_choice = VBoxContainer.new()
 	_choice.add_theme_constant_override("separation", 10)
@@ -134,10 +153,10 @@ func setup(owner_journey: LifeJourney) -> void:
 	_go = _way("Observe and continue", func(): journey.go_on(), ways, true)
 	_shape = _way("Shape this age", func(): journey.shape(), ways, false)
 	var rest := HBoxContainer.new()
-	rest.add_theme_constant_override("separation", 4)
+	rest.add_theme_constant_override("separation", 8)
 	_choice.add_child(rest)
-	_again = _quiet("See it again", func(): journey.replay(journey.at), rest)
-	_straight = _quiet("Straight to the first people", func(): journey.straight_to_people(), rest)
+	_again = _pill("See it again", func(): journey.replay(journey.at), rest, false)
+	_straight = _pill("Straight to the first people", func(): journey.straight_to_people(), rest, false)
 	_straight.tooltip_text = "Every age between is lived through without stopping, just as it would be if you watched."
 
 	_band = PanelContainer.new()
@@ -180,6 +199,36 @@ func setup(owner_journey: LifeJourney) -> void:
 	_card_box.add_theme_constant_override("separation", 8)
 	_card.add_child(_card_box)
 
+	# Shown cleanly over the dark veil while "Straight to the first people" simulates the remaining ages.
+	_jumping = CenterContainer.new()
+	_jumping.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	_jumping.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_jumping.visible = false
+	add_child(_jumping)
+	var jpanel := PanelContainer.new()
+	jpanel.add_theme_stylebox_override("panel", UiTheme._box(Color(OpeningLook.CHARCOAL, 0.96), Color(OpeningLook.GOLD, 0.35), 10, 26))
+	jpanel.custom_minimum_size.x = 500
+	_jumping.add_child(jpanel)
+	var jcol := VBoxContainer.new()
+	jcol.add_theme_constant_override("separation", 12)
+	jpanel.add_child(jcol)
+	var jtitle := _line(ShellTheme.TITLE - 2, OpeningLook.GOLD, OpeningLook.serif(ShellTheme.TITLE - 2, 0.02, 480))
+	jtitle.text = "Advancing to the first people"
+	jtitle.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	jcol.add_child(jtitle)
+	_jumping_status = _line(ShellTheme.BODY, OpeningLook.IVORY, ShellTheme.regular())
+	_jumping_status.text = "Living through the remaining ages — your planet's history still unfolds in full."
+	_jumping_status.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	_jumping_status.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	jcol.add_child(_jumping_status)
+	_jumping_bar = ProgressBar.new()
+	_jumping_bar.show_percentage = false
+	_jumping_bar.min_value = 0.0
+	_jumping_bar.max_value = 1.0
+	_jumping_bar.custom_minimum_size = Vector2(420, 8)
+	_jumping_bar.add_theme_stylebox_override("fill", UiTheme._box(OpeningLook.GOLD, Color(0, 0, 0, 0), 4, 0))
+	jcol.add_child(_jumping_bar)
+
 
 # Darkness gathered along the foot of the picture, for words to stand on.
 static func _dusk() -> TextureRect:
@@ -206,13 +255,38 @@ static func _line(size: int, colour: Color, face: Font) -> Label:
 	var l := Label.new()
 	l.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	l.add_theme_font_override("font", face)
-	l.add_theme_font_size_override("font_size", size)
+	ShellTheme.set_font_size(l, size)
 	l.add_theme_color_override("font_color", colour)
-	l.add_theme_color_override("font_shadow_color", Color(0, 0, 0, 0.55))
+	l.add_theme_color_override("font_shadow_color", Color(0, 0, 0, 0.72))
 	l.add_theme_constant_override("shadow_offset_x", 0)
 	l.add_theme_constant_override("shadow_offset_y", 1)
-	l.add_theme_constant_override("shadow_outline_size", 5)
+	l.add_theme_constant_override("shadow_outline_size", 6)
 	return l
+
+
+static func _pill(text: String, callback: Callable, into: Control, prominent: bool) -> Button:
+	var b := Button.new()
+	b.text = Controls.text(text)
+	b.set_meta("words", text)
+	b.pressed.connect(callback)
+	b.focus_mode = Control.FOCUS_ALL
+	ShellTheme.set_font_size(b, ShellTheme.BODY)
+	b.add_theme_font_override("font", ShellTheme.bold() if prominent else ShellTheme.medium())
+	b.custom_minimum_size = Vector2(150 if prominent else 0, 42 if prominent else 38)
+	var bg := UiTheme._box(Color(OpeningLook.CHARCOAL, 0.90 if prominent else 0.84),
+		Color(OpeningLook.GOLD, 0.62 if prominent else 0.30), 6, 8)
+	bg.content_margin_left = 16
+	bg.content_margin_right = 16
+	var hov := bg.duplicate()
+	hov.bg_color = Color(OpeningLook.CHARCOAL, 0.98)
+	hov.border_color = OpeningLook.GOLD
+	b.add_theme_stylebox_override("normal", bg)
+	b.add_theme_stylebox_override("hover", hov)
+	b.add_theme_stylebox_override("pressed", hov)
+	b.add_theme_color_override("font_color", OpeningLook.GOLD if prominent else OpeningLook.IVORY)
+	b.add_theme_color_override("font_hover_color", OpeningLook.GOLD)
+	into.add_child(b)
+	return b
 
 
 static func _quiet(text: String, callback: Callable, into: Control) -> Button:
@@ -241,7 +315,8 @@ func open() -> void:
 	_band.visible = false
 	_card.visible = false
 	_choice.visible = false
-	for c: Control in [_track, _clock, _controls]:
+	_jumping.visible = false
+	for c: Control in [_track_plate, _track, _clock, _controls]:
 		c.visible = true
 	modulate.a = 1.0
 
@@ -251,8 +326,24 @@ func close() -> void:
 	_choice.visible = false
 	_band.visible = false
 	_card.visible = false
+	_jumping.visible = false
 	_say_words(false)
 	_words_a = 0.0
+
+
+func going_to_people() -> void:
+	visible = true
+	_say_words(false)
+	_words_a = 0.0
+	_words.visible = false
+	_shade.modulate.a = 0.0
+	_choice.visible = false
+	_track_plate.visible = false
+	_controls.visible = false
+	_band.visible = false
+	_card.visible = false
+	_jumping.visible = true
+	_jumping.move_to_front()
 
 
 func veil(a: float) -> void:
@@ -264,15 +355,20 @@ func waiting() -> void:
 	open()
 	_track.visible = false
 	_controls.visible = false
-	_clock.text = "The ages gather"
+	_chapter_label.text = ""
+	_clock.text = "The ages gather…"
 
 
 func flying() -> void:
 	_say_words(false)
 	if _choice.visible:
 		UiMotion.conceal(_choice, Vector2(1.0, 1.0))
+	_jumping.visible = false
+	_track_plate.visible = true
 	_track.visible = true
 	_controls.visible = true
+	_next.visible = true
+	_skip.text = Controls.text("End replay ({cancel})" if journey.replaying else "Skip to first people ({cancel})")
 	_track.queue_redraw()
 
 
@@ -320,10 +416,12 @@ func open_shaping() -> void:
 	visible = true
 	_say_words(false)
 	_choice.visible = false
+	_track_plate.visible = false
 	_track.visible = false
 	_controls.visible = false
 	_clock.visible = false
 	_card.visible = false
+	_jumping.visible = false
 	UiMotion.reveal(_band, Vector2(0.5, 0.0))
 	_sync_band()
 
@@ -345,6 +443,7 @@ func ask(age: String, title: String, text: String, options: Array, leave: Callab
 		row.add_child(b)
 	_quiet("Leave it alone ({pause})", leave, row)
 	_say_words(false)
+	_track_plate.visible = false
 	_track.visible = false
 	_clock.visible = false
 	_controls.visible = false
@@ -375,12 +474,19 @@ var _band_sig := ""
 func sync() -> void:
 	if not visible:
 		return
+	if _jumping.visible:
+		var total := maxi(journey.chapters.size(), 1)
+		var st := clampi(journey.stage_now() + 1, 1, total)
+		var pulse := 0.08 * (0.5 + 0.5 * sin(Time.get_ticks_msec() * 0.004))
+		_jumping_bar.value = clampf(float(st) / float(total) * 0.88 + pulse, 0.05, 0.98)
+		_jumping_status.text = "Living through the ages (chapter %d of %d) — your planet's history unfolds in full." % [st, total]
+		return
 	var want := 1.0 if _shown_words else 0.0
 	var step := get_process_delta_time() / (0.25 if UiMotion.reduced() else (0.9 if want > _words_a else 0.35))
 	_words_a = move_toward(_words_a, want, step)
 	_words.modulate.a = smoothstep(0.0, 1.0, _words_a)
 	_words.visible = _words_a > 0.0
-	_shade.modulate.a = _words.modulate.a
+	_shade.modulate.a = maxf(_words.modulate.a, 0.38 if _track_plate.visible else 0.0)
 	if journey.mode == LifeJourney.SHAPE:
 		_sync_band()
 		return
@@ -390,13 +496,20 @@ func sync() -> void:
 	var age_str := ago(end - float(journey.chapter_now().get("years", 0.0)) / 1e6) if journey.at >= 0 else ""
 	if _age.text != age_str:
 		_age.text = age_str
+	var ch_idx := clampi(journey.at + 1, 1, journey.chapters.size())
+	_chapter_label.text = "Chapter %d of %d" % [ch_idx, journey.chapters.size()]
 	if journey.mode != LifeJourney.WAITING:
 		var clk_str := ago(end - journey.myr)
+		if journey.paused:
+			clk_str += "  ·  Paused"
+		elif journey.fast:
+			clk_str += "  ·  3×"
 		if _clock.text != clk_str:
 			_clock.text = clk_str
 	_clock.visible = journey.mode in [LifeJourney.ROUND, LifeJourney.DOWN]
 	_pause.text = Controls.text("Continue ({pause})" if journey.paused else "Pause ({pause})")
-	_faster.text = Controls.text("Slower ({speed_down})" if journey.fast else "Faster ({speed_up})")
+	_faster.text = Controls.text("3× · Slower ({speed_down})" if journey.fast else "Faster · 3× ({speed_up})")
+	_faster.add_theme_color_override("font_color", OpeningLook.GOLD if journey.fast else OpeningLook.IVORY)
 	var track_sig := "%d|%d|%d|%d|%d|%d" % [int(journey.myr * 10.0), journey.at, journey.stage_now(), journey.mode, _hot, hash(journey.chapters)]
 	if track_sig != _track_sig:
 		_track_sig = track_sig
@@ -444,6 +557,7 @@ func _sync_band() -> void:
 		_band_says.text = words
 	_band_says.add_theme_color_override("font_color", colour)
 	_band_go.disabled = not can or main.state.get("busy", false)
+	_band_go.tooltip_text = "Waiting for the world to settle or fix the issue shown above before continuing." if _band_go.disabled else "Continue to the next age with these changes."
 
 
 # How long before the first people, in words: their time is where the story is told from.
@@ -481,10 +595,11 @@ func _draw_track() -> void:
 	_track.draw_circle(Vector2(here, y), 2.2, OpeningLook.IVORY)
 	if _hot >= 0 and _hot <= seen:
 		var face := ShellTheme.medium()
+		var fs := ShellTheme.px(ShellTheme.MIN_FONT)
 		var words: String = NAMES[int(journey.chapters[_hot]["kind"])]
-		var w := face.get_string_size(words, HORIZONTAL_ALIGNMENT_LEFT, -1, 15).x
+		var w := face.get_string_size(words, HORIZONTAL_ALIGNMENT_LEFT, -1, fs).x
 		var x := clampf(_track_x(float(journey.chapters[_hot]["years"]) / 1e6) - w * 0.5, 2.0, _track.size.x - w - 2.0)
-		_track.draw_string(face, Vector2(x, y + 24.0), words, HORIZONTAL_ALIGNMENT_LEFT, -1, 15, OpeningLook.IVORY)
+		_track.draw_string(face, Vector2(x, y + 24.0), words, HORIZONTAL_ALIGNMENT_LEFT, -1, fs, OpeningLook.IVORY)
 
 
 # Click a chapter lived through to see it again.

@@ -236,6 +236,8 @@ struct Group {
     // The outlook: food for the year ahead (1 = a year's need) and the coming
     // harvest relative to a normal one, and what is holding it back.
     double food_year = 1.0;
+    double chart_food_made = 0.0;  // derived annual accumulator for per-place charts (reset at year end)
+    double chart_food_eaten = 0.0;
     double ration_ahead = 1.0;    // the ration expected in the season under way (hunger comes season by season)
     double harvest_outlook = 1.0;
     double outlook_dry = 0.0, outlook_flood = 0.0, outlook_cold = 0.0, outlook_crowd = 0.0;

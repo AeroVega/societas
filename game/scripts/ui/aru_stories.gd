@@ -36,7 +36,8 @@ static func available() -> bool:
 
 
 func _ready() -> void:
-	add_theme_stylebox_override("panel", UiTheme._box(Color("15100cfb"), Color("ffd38640"), 7, 12))
+	add_theme_stylebox_override("panel", UiTheme._elevated_box(Color("15100cfb"), Color("ffd38658"), 6, 14, 12))
+	GildedOrnament.decorate(self, "dialog")
 	var col := VBoxContainer.new()
 	col.add_theme_constant_override("separation", 7)
 	add_child(col)
@@ -154,4 +155,4 @@ func _draw_land() -> void:
 		for i in 70:
 			var v := Vector2(w - fmod(i * 11.71, 210), fmod(i * 7.93, 85))
 			_land.draw_line(v, v + Vector2(-3, 8), Color(0.82, 0.94, 1, 0.32), 1, true)
-	_land.draw_string(get_theme_default_font(), Vector2(21, 42), "Stories of the Aru", HORIZONTAL_ALIGNMENT_LEFT, -1, 29, Color("fff1d1"))
+	_land.draw_string(ShellTheme.display(), Vector2(21, 42), "Stories of the Aru", HORIZONTAL_ALIGNMENT_LEFT, -1, 29, ShellTheme.GOLD_TITLE)

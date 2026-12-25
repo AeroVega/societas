@@ -174,6 +174,8 @@ func _actions(near: Dictionary, far: Dictionary) -> void:
 			var b := choice(p[1], p[2] if can else "%s. %s" % [p[2], String(plan.get("text", ""))],
 				"%d Acumen" % int(costs[p[0]]) if int(p[0]) < costs.size() and not main.free_play() else "", func(): main.ui.part2.open_acumen_at(taker, int(p[0])), ShellTheme.ACUMEN)
 			b.disabled = not can
+			if not can:
+				b.tooltip_text = String(plan.get("text", "Requirements not yet met."))
 			into.add_child(b)))
 
 
@@ -234,11 +236,11 @@ class RouteDiagram extends Control:
 		accessibility_name = ". ".join(words)
 
 	func _draw() -> void:
-		var bold := ShellTheme.bold()
+		var bold := ShellTheme.heading_font()
 		var face := ShellTheme.medium()
 		var plain := ShellTheme.regular()
-		draw_string(bold, Vector2(0, 18), near, HORIZONTAL_ALIGNMENT_LEFT, size.x * 0.5, ShellTheme.BODY, ShellTheme.TEXT)
-		draw_string(bold, Vector2(size.x * 0.5, 18), far, HORIZONTAL_ALIGNMENT_RIGHT, size.x * 0.5, ShellTheme.BODY, ShellTheme.TEXT)
+		draw_string(bold, Vector2(0, 18), near, HORIZONTAL_ALIGNMENT_LEFT, size.x * 0.5, ShellTheme.BODY, ShellTheme.GOLD_SOFT)
+		draw_string(bold, Vector2(size.x * 0.5, 18), far, HORIZONTAL_ALIGNMENT_RIGHT, size.x * 0.5, ShellTheme.BODY, ShellTheme.GOLD_SOFT)
 		var most := 1.0
 		for f in flows:
 			most = maxf(most, float(f["amount"]))

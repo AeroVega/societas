@@ -31,17 +31,20 @@ func _ready() -> void:
 	_sheet = MarginContainer.new()
 	add_child(_sheet)
 	var panel := PanelContainer.new()
+	panel.theme_type_variation = "DialogPanel"
+	GildedOrnament.decorate(panel, "dialog")
 	_sheet.add_child(panel)
 	var outer := VBoxContainer.new()
 	outer.add_theme_constant_override("separation", 12)
 	panel.add_child(outer)
 	var title := Label.new()
 	title.text = "New Game"
-	title.add_theme_font_override("font", OpeningLook.serif(34, 0.04, 460))
+	title.add_theme_font_override("font", OpeningLook.serif(34, 0.04, 560))
 	title.add_theme_font_size_override("font_size", 34)
-	title.add_theme_color_override("font_color", OpeningLook.GOLD)
+	title.add_theme_color_override("font_color", ShellTheme.GOLD_TITLE)
 	outer.add_child(title)
-	outer.add_child(UiTheme.note("Every combination below makes a planet with liquid water. Harder choices make it harder for life to take hold later."))
+	outer.add_child(GildedOrnament.divider("arc"))
+	outer.add_child(UiTheme.note("Every combination below makes a planet with liquid water. Harder choices make it harder for life to take hold later. Every new planet starts without a moon — form one with a giant impact under Bodies from the sky."))
 
 	# The start.
 	var start := HBoxContainer.new()
@@ -156,7 +159,7 @@ func _build_axis(parent: VBoxContainer, axis: Dictionary) -> void:
 		var tag := Label.new()
 		tag.text = String(o["difficulty"])
 		tag.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-		tag.add_theme_font_size_override("font_size", UiTheme.FONT_SIZE - 3)
+		ShellTheme.set_font_size(tag, ShellTheme.MIN_FONT)
 		tag.add_theme_color_override("font_color", UiTheme.DIFFICULTY.get(String(o["difficulty"]), UiTheme.MUTED))
 		cell.add_child(tag)
 		row.add_child(cell)

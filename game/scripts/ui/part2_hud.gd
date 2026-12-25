@@ -11,7 +11,7 @@ const HUNGER := Color(0.95, 0.36, 0.28)
 const SEASON_NAMES := ["sowing", "growing", "harvest", "lean season"]
 # What the workspace can hold, and its title there.
 const PANELS := {"powers": "Powers", "power": "The power in hand", "flame": "Carry the flame", "weather": "What the weather did",
-	"acumen": "Help their people", "promises": "Challenges", "river": "River gauge", "trends": "Population and food",
+	"acumen": "Help their people", "promises": "Challenges", "river": "River gauge", "trends": "Charts",
 	"bowl": "The spare bowl", "record": "The record", "voices": "What people say"}
 
 var main: Node
@@ -36,7 +36,24 @@ var _promises := preload("res://scripts/ui/promises.gd").new()
 var _route := preload("res://scripts/ui/route_follower.gd").new()   # follows a route's cargo
 var _trend_plot: Control
 var _trend_value: Label
-var _trend_metric: OptionButton
+var _trend_desc: Label
+var _trend_acts: Label
+var _trend_lowest_box: HBoxContainer
+var _trend_lowest_label: Label
+var _trend_visit: Button
+var _trend_visit_group := -1
+var _trend_visit_dir := Vector3.ZERO
+var _trend_record_box: HBoxContainer
+var _trend_record_label: Label
+var _trend_record_visit: Button
+var _trend_record_group := -1
+var _trend_record_dir := Vector3.ZERO
+var _trend_metric_buttons: Array[Button] = []
+var _trend_metric_idx := 0
+var _trend_compare: OptionButton
+var _trend_compare_items: Array = []   # [{kind, id, label}]
+var _trend_show_acts: CheckBox
+var _trend_history: Dictionary = {}
 var _trend_year := -1
 # The powers, by what they change; TOOL_GROUPS gives each tool's.
 const GROUPS := ["Weather", "Water", "Land", "Climate for a year", "Climate for ten years", "Living things"]
@@ -116,7 +133,7 @@ func _build_powers() -> void:
 	for title in GROUPS:
 		var box := VBoxContainer.new()
 		box.add_theme_constant_override("separation", 6)
-		box.add_child(ShellTheme.label(title, ShellTheme.SECTION, ShellTheme.TEXT, ShellTheme.bold()))
+		box.add_child(ShellTheme.label(title, ShellTheme.SECTION, ShellTheme.GOLD_SOFT, ShellTheme.heading_font()))
 		list.add_child(box)
 		groups.append(box)
 	var rules: Dictionary = SimCore.society_rules()
@@ -222,19 +239,64 @@ func _build_panels() -> void:
 	_route.setup(main)
 	_river_text = ShellPage.para("")
 	_panel("river").add_child(_river_text)
-	var trend := _panel("trends")
-	_trend_metric = OptionButton.new()
-	_trend_metric.add_item("Population")
-	_trend_metric.add_item("Lowest food reserves")
-	_trend_metric.get_popup().set_item_tooltip(1, "Months of food in the least supplied settlement.")
-	_trend_metric.fit_to_longest_item = false
-	_trend_metric.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
-	_trend_metric.item_selected.connect(func(_i: int): _refresh_trend(main.state, true))
-	trend.add_child(_trend_metric)
-	_trend_plot = preload("res://scripts/ui/society_trend.gd").new()
+	var trend := _panel("trends", 10)
+	var pills := HFlowContainer.new()
+	pills.add_theme_constant_override("h_separation", 6)
+	pills.add_theme_constant_override("v_separation", 6)
+	trend.add_child(pills)
+	var trend_script := preload("res://scripts/ui/society_trend.gd")
+	for i in trend_script.METRIC_NAMES.size():
+		var idx := i
+		var b := ShellTheme.button(trend_script.METRIC_NAMES[i], func(): _select_trend_metric(idx), "TabButton")
+		b.toggle_mode = true
+		b.set_pressed_no_signal(i == 0)
+		pills.add_child(b)
+		_trend_metric_buttons.append(b)
+	_trend_desc = ShellPage.small(trend_script.METRIC_DESCRIPTIONS[0])
+	trend.add_child(_trend_desc)
+	var bar := HBoxContainer.new()
+	bar.add_theme_constant_override("separation", 12)
+	trend.add_child(bar)
+	var cmp_lbl := ShellTheme.label("Compare with", ShellTheme.SMALL, ShellTheme.MUTED, null, false)
+	cmp_lbl.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	bar.add_child(cmp_lbl)
+	_trend_compare = OptionButton.new()
+	_trend_compare.add_item("World only")
+	_trend_compare.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	_trend_compare.fit_to_longest_item = false
+	_trend_compare.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
+	_trend_compare.item_selected.connect(_on_trend_compare_selected)
+	bar.add_child(_trend_compare)
+	_trend_show_acts = CheckBox.new()
+	_trend_show_acts.text = "Show your acts"
+	_trend_show_acts.button_pressed = true
+	_trend_show_acts.focus_mode = Control.FOCUS_NONE
+	_trend_show_acts.toggled.connect(func(on: bool): _trend_plot.set_show_acts(on))
+	bar.add_child(_trend_show_acts)
+	_trend_plot = trend_script.new()
+	_trend_plot.point_changed.connect(_on_trend_point)
 	trend.add_child(_trend_plot)
 	_trend_value = ShellPage.para("")
 	trend.add_child(_trend_value)
+	_trend_lowest_box = HBoxContainer.new()
+	_trend_lowest_box.add_theme_constant_override("separation", 10)
+	_trend_lowest_box.visible = false
+	trend.add_child(_trend_lowest_box)
+	_trend_lowest_label = ShellPage.para("", ShellTheme.LOSS)
+	_trend_lowest_box.add_child(_trend_lowest_label)
+	_trend_visit = ShellTheme.button("Visit", func(): _visit_trend_place(_trend_visit_group, _trend_visit_dir))
+	_trend_lowest_box.add_child(_trend_visit)
+	_trend_acts = ShellPage.small("", ShellTheme.ACCENT)
+	_trend_acts.visible = false
+	trend.add_child(_trend_acts)
+	_trend_record_box = HBoxContainer.new()
+	_trend_record_box.add_theme_constant_override("separation", 10)
+	_trend_record_box.visible = false
+	trend.add_child(_trend_record_box)
+	_trend_record_label = ShellPage.small("")
+	_trend_record_box.add_child(_trend_record_label)
+	_trend_record_visit = ShellTheme.button("Visit", func(): _visit_trend_place(_trend_record_group, _trend_record_dir), "QuietButton")
+	_trend_record_box.add_child(_trend_record_visit)
 
 
 # --- The workspace borrows a panel, and gives it back (shell/panel_page.gd) ------------------
@@ -303,7 +365,13 @@ func panel_subtitle(id: String) -> String:
 			return "Newest first. Many voices about one thing mark real trouble"
 		"flame":
 			return "One community and its descendants, for 25 years"
+		"trends":
+			return "Hover for point values, click to pin a year, and compare a people or place with the world"
 	return ""
+
+
+func panel_width(id: String) -> float:
+	return 900.0 if id == "trends" else GameShell.WIDTH
 
 
 func panel_key(id: String) -> Array:
@@ -319,8 +387,13 @@ func panel_footer(id: String) -> Array[Control]:
 		return out
 	out.append(Controls.caption(ShellTheme.button("", func(): main.set_tool(-1)), "Put it away"))
 	if main.weather_target != Vector3.ZERO:
+		var preview: Dictionary = main.state.get("preview", {})
+		var ready: bool = main.forecast_ready(preview)
+		var afford: bool = preview.get("affordable", true)
 		var cast := ShellTheme.button("Cast " + main.tool_name(main.weather_tool).to_lower(), main.cast_pinned_weather, "PrimaryButton")
-		cast.disabled = not main.forecast_ready(main.state.get("preview", {})) or not main.state.get("preview", {}).get("affordable", true)
+		cast.disabled = not ready or not afford
+		if cast.disabled:
+			cast.tooltip_text = "Waiting for the weather forecast to finish." if not ready else "Not enough Mana yet for this cast."
 		out.append(cast)
 	return out
 
@@ -547,21 +620,123 @@ func _refresh_river(state: Dictionary) -> void:
 		_river_text.text += "\nExpected this season · %d%% of usual flow" % roundi(expected * 100.0)
 
 
+func _select_trend_metric(idx: int) -> void:
+	_trend_metric_idx = idx
+	for i in _trend_metric_buttons.size():
+		_trend_metric_buttons[i].set_pressed_no_signal(i == idx)
+	_trend_desc.text = _trend_plot.METRIC_DESCRIPTIONS[idx]
+	_trend_plot.set_metric(idx)
+
+
+func _on_trend_compare_selected(idx: int) -> void:
+	if idx <= 0 or idx - 1 >= _trend_compare_items.size():
+		_trend_plot.set_comparison("", -1, "")
+		return
+	var item: Dictionary = _trend_compare_items[idx - 1]
+	_trend_plot.set_comparison(String(item["kind"]), int(item["id"]), String(item["label"]))
+
+
+func _visit_trend_place(group_id: int, dir: Vector3) -> void:
+	if group_id >= 0 and not main.sim.get_group(group_id).is_empty():
+		main.ui.shell.open_place(group_id, true)
+	elif dir != Vector3.ZERO:
+		main.travel.to(dir)
+
+
+func _on_trend_point(info: Dictionary) -> void:
+	if info.is_empty():
+		_trend_value.text = "Waiting for annual samples."
+		_trend_lowest_box.visible = false
+		_trend_acts.visible = false
+		return
+	var parts := PackedStringArray()
+	for v in info.get("values", []):
+		parts.append("%s: %s" % [String(v["label"]), String(v["text"])])
+	if String(info.get("compare", "")) != "":
+		parts.append(String(info["compare"]))
+	var tag := " (pinned — click chart to unpin)" if info.get("pinned", false) else ("" if info.get("hovering", false) else " (latest)")
+	_trend_value.text = "Year %d%s  ·  %s" % [int(info["year_num"]), tag, "   ·   ".join(parts)]
+	var pname := String(info.get("poorest_name", ""))
+	var pgroup := int(info.get("poorest_group", -1))
+	var show_lowest := _trend_metric_idx in [2, 3] and (pname != "" or info.has("poorest_months"))
+	_trend_lowest_box.visible = show_lowest
+	if show_lowest:
+		var mo := float(info.get("poorest_months", 0.0))
+		if pname != "":
+			_trend_lowest_label.text = "Lowest reserve in year %d: %s (%.1f months)" % [int(info["year_num"]), pname, mo]
+		else:
+			_trend_lowest_label.text = "Lowest reserve in year %d: %.1f months (place name recorded from newer years onward)" % [int(info["year_num"]), mo]
+		var dirs: Dictionary = _trend_history.get("group_directions", {})
+		_trend_visit_group = pgroup
+		_trend_visit_dir = dirs.get(pgroup, Vector3.ZERO)
+		var can_visit: bool = (pgroup >= 0 and not (main.sim.get_group(pgroup) as Dictionary).is_empty()) or _trend_visit_dir != Vector3.ZERO
+		_trend_visit.visible = pname != "" and can_visit
+		_trend_visit.text = "Visit %s" % pname
+	var near_acts: Array = info.get("acts", [])
+	_trend_acts.visible = not near_acts.is_empty()
+	if not near_acts.is_empty():
+		var alines := PackedStringArray()
+		for a in near_acts.slice(0, 3):
+			alines.append("Your act (Year %d): %s" % [Game.part2_year(float(a["years"])), String(a["title"])])
+		_trend_acts.text = "\n".join(alines)
+
+
 func _refresh_trend(state: Dictionary, force := false) -> void:
 	var year := int(state.get("society", {}).get("year_index", 0))
 	if year == _trend_year and not force:
 		return
 	_trend_year = year
 	var history: Dictionary = main.sim.get_scores()
-	var food := _trend_metric.selected == 1
-	_trend_plot.set_history(history, food)
-	var values: PackedFloat64Array = history["poorest" if food else "population"]
-	_trend_value.text = ""
-	if not values.is_empty():
-		var last := values[-1]
-		var value := months(last) if food else "%s people" % num(last)
-		var years: PackedFloat64Array = history["years"]
-		_trend_value.text = "Year %d · %s" % [Game.part2_year(years[-1]), value]
+	_trend_history = history
+	# Rebuild comparison dropdown while keeping the current selection if still alive.
+	var prev_key := ""
+	if _trend_compare.selected > 0 and _trend_compare.selected - 1 < _trend_compare_items.size():
+		var cur: Dictionary = _trend_compare_items[_trend_compare.selected - 1]
+		prev_key = "%s:%d" % [cur["kind"], int(cur["id"])]
+	_trend_compare.clear()
+	_trend_compare.add_item("World only")
+	_trend_compare_items.clear()
+	var pick := 0
+	for p in history.get("people_list", []):
+		var label := "People: %s (%s)" % [chip_name(p), short_number(float(p["population"]))]
+		_trend_compare.add_item(label)
+		_trend_compare_items.append({"kind": "people", "id": int(p["id"]), "label": chip_name(p)})
+		if prev_key == "people:%d" % int(p["id"]):
+			pick = _trend_compare_items.size()
+	for g in history.get("place_list", []):
+		var label := "Place: %s (%s)" % [String(g["name"]), short_number(float(g["population"]))]
+		_trend_compare.add_item(label)
+		_trend_compare_items.append({"kind": "place", "id": int(g["id"]), "label": String(g["name"])})
+		if prev_key == "place:%d" % int(g["id"]):
+			pick = _trend_compare_items.size()
+	_trend_compare.select(pick)
+	if pick == 0:
+		_trend_plot.set_comparison("", -1, "")
+	_trend_plot.set_history(history, _trend_metric_idx)
+	# Highlight the single lowest food-reserve year on record so "when did food fall, and where?" is immediate.
+	var yrs: PackedFloat64Array = history.get("years", PackedFloat64Array())
+	var poorest: PackedFloat64Array = history.get("poorest", PackedFloat64Array())
+	var pnames: PackedStringArray = history.get("poorest_name", PackedStringArray())
+	var pgroups: PackedInt32Array = history.get("poorest_group", PackedInt32Array())
+	if not yrs.is_empty() and poorest.size() == yrs.size():
+		var worst_i := 0
+		for i in range(1, poorest.size()):
+			if poorest[i] < poorest[worst_i]:
+				worst_i = i
+		var wname := String(pnames[worst_i]) if worst_i < pnames.size() else ""
+		var wgrp := int(pgroups[worst_i]) if worst_i < pgroups.size() else -1
+		var wmo := poorest[worst_i] * 12.0
+		_trend_record_label.text = "Lowest reserve on record: Year %d · %.1f months%s" % [
+			Game.part2_year(yrs[worst_i]), wmo, (" at %s" % wname) if wname != "" else ""]
+		var dirs: Dictionary = history.get("group_directions", {})
+		_trend_record_group = wgrp
+		_trend_record_dir = dirs.get(wgrp, Vector3.ZERO)
+		var can_v: bool = (wgrp >= 0 and not (main.sim.get_group(wgrp) as Dictionary).is_empty()) or _trend_record_dir != Vector3.ZERO
+		_trend_record_visit.visible = wname != "" and can_v
+		_trend_record_visit.text = "Visit %s" % wname
+		_trend_record_box.visible = true
+	else:
+		_trend_record_box.visible = false
 
 
 func _build_tip() -> void:
@@ -593,9 +768,16 @@ func update(state: Dictionary, now := false) -> void:
 	var mana: float = so.get("mana", 0.0)
 	var free: bool = main.free_play()
 	for i in _tools.size():
-		_tools[i].disabled = mana < main.tool_cost(i)
+		var cost: float = main.tool_cost(i)
+		_tools[i].disabled = mana < cost
 		_tools[i].set_pressed_no_signal(main.weather_tool == i)
 		_tool_prices[i].text = "" if free else String(_tool_prices[i].get_meta("price"))
+		if _tools[i].disabled:
+			_tools[i].tooltip_text = "Needs at least %s Mana (you have %s)." % [mana_price(cost), mana_held(mana)]
+		elif not _tools[i].has_meta("_base_tip"):
+			_tools[i].set_meta("_base_tip", _tools[i].tooltip_text)
+		else:
+			_tools[i].tooltip_text = String(_tools[i].get_meta("_base_tip"))
 	_hold_power()
 	_update_controls()
 	_update_preview(state)
@@ -656,6 +838,18 @@ func _update_controls() -> void:
 		_pick("The pass", ["Open", "Close"], 0 if main.pass_open else 1, func(i: int): main.set_pass_open(i == 0), ["{tool_flip}", "{tool_flip}"])
 	elif tool == main.SPREAD_TOOL:
 		_pick("What spreads", ["A plant", "A herd"], 0 if main.spread_plant else 1, func(i: int): main.set_spread_plant(i == 0), ["{tool_flip}", "{tool_flip}"])
+	if tool >= 0:
+		var hint := ""
+		if steering:
+			hint = "{tool_less}/{tool_more}: turn wind · {tool_flip}: prevailing · Click: preview · Shift-click: cast at once · {cancel}: put away"
+		elif tool == main.SHAPE_TOOL:
+			hint = "{tool_flip}: raise/lower · {tool_less}/{tool_more} or Ctrl-wheel: depth · Click: shape · {cancel}: put away"
+		elif tool == main.PASS_TOOL or tool == main.SPREAD_TOOL:
+			hint = "{tool_flip}: switch mode · Click map: apply · {cancel}: put away"
+		else:
+			hint = "Click map: choose place · {cancel}: put away"
+		var strip := ShellPage.small(Controls.text(hint))
+		_controls.add_child(strip)
 
 
 # One of a few: a word for what is chosen, then a button for each.
@@ -672,7 +866,10 @@ func _pick(what: String, words: Array, at: int, choose: Callable, tips: Array, s
 		b.set_pressed_no_signal(i == at)
 		b.disabled = i in shut
 		b.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-		Controls.tip(b, tips[i])
+		if b.disabled:
+			b.tooltip_text = "Needs more Mana to turn the wind as well as cast."
+		else:
+			Controls.tip(b, tips[i])
 		row.add_child(b)
 	_controls.add_child(box)
 
@@ -1292,8 +1489,9 @@ func _war_notice() -> void:
 		_notice.gui_input.connect(func(e):
 			if e is InputEventMouseButton and e.pressed:
 				UiMotion.conceal(_notice, Vector2(0.5, 0.0)))
-		var style := UiTheme._box(ShellTheme.SURFACE, Color(1.0, 0.36, 0.28, 0.8), 8, 12)
+		var style := UiTheme._elevated_box(ShellTheme.SURFACE, Color(1.0, 0.40, 0.28, 0.85), 6, 12, 8)
 		_notice.add_theme_stylebox_override("panel", style)
+		GildedOrnament.decorate(_notice, "panel")
 	for ch in _notice.get_children():
 		_notice.remove_child(ch)
 		ch.queue_free()
@@ -1303,8 +1501,9 @@ func _war_notice() -> void:
 	row.add_child(UiIcons.view("war", 30, Color(1.0, 0.30, 0.24)))
 	var title := Label.new()
 	title.text = "War"
+	title.add_theme_font_override("font", ShellTheme.display())
 	title.add_theme_font_size_override("font_size", UiTheme.FONT_SIZE + 9)
-	title.add_theme_color_override("font_color", Color(1.0, 0.55, 0.48))
+	title.add_theme_color_override("font_color", Color(1.0, 0.55, 0.44))
 	row.add_child(title)
 	var names := {}
 	for p in so.get("peoples", []):

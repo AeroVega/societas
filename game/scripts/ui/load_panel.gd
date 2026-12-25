@@ -19,11 +19,13 @@ func _init(title := "Load game", action := "Load") -> void:
 
 func _ready() -> void:
 	theme_type_variation = "DialogPanel"
+	GildedOrnament.decorate(self, "dialog")
 	custom_minimum_size = Vector2(640, 460)
 	var box := VBoxContainer.new()
 	box.add_theme_constant_override("separation", 10)
 	add_child(box)
 	box.add_child(UiTheme.heading(_title, ShellTheme.TITLE))
+	box.add_child(GildedOrnament.divider("arc"))
 	var scroll := ScrollContainer.new()
 	scroll.size_flags_vertical = Control.SIZE_EXPAND_FILL
 	scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED

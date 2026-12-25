@@ -84,12 +84,15 @@ func _draw() -> void:
 
 func _badge(pos: Vector2, word: String, tint: Color, side := -1.0) -> void:
 	var font := get_theme_default_font()
-	var w := font.get_string_size(word, HORIZONTAL_ALIGNMENT_LEFT, -1, 13).x + 18
+	var fs := ShellTheme.px(ShellTheme.MIN_FONT)
+	var h := maxf(26.0, fs + 10.0)
+	var w := font.get_string_size(word, HORIZONTAL_ALIGNMENT_LEFT, -1, fs).x + 20.0
 	var center := pos + Vector2(0, side * 61)
 	draw_line(pos, center, INK, 3)
 	draw_circle(pos, 7, INK, true, -1, true)
 	draw_circle(pos, 4, tint, true, -1, true)
-	var rect := Rect2(center - Vector2(w / 2, 12), Vector2(w, 24))
-	draw_rect(rect, Color(INK, 0.94))
-	draw_rect(rect, Color(tint, 0.7), false, 1)
-	draw_string(font, rect.position + Vector2(9, 17), word, HORIZONTAL_ALIGNMENT_LEFT, -1, 13, tint)
+	var rect := Rect2(center - Vector2(w * 0.5, h * 0.5), Vector2(w, h))
+	draw_rect(rect, Color(INK, 0.95))
+	draw_rect(rect, Color(tint, 0.78), false, 1.5)
+	var ty := rect.position.y + h * 0.5 + (font.get_ascent(fs) - font.get_descent(fs)) * 0.5
+	draw_string(font, Vector2(rect.position.x + 10.0, ty), word, HORIZONTAL_ALIGNMENT_LEFT, -1, fs, tint)

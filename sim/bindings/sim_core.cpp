@@ -1017,10 +1017,14 @@ Array SimCore::knowledge_info() const {
     const int cells = s.grid->cell_count();
     for (int k = 0; k < core::knowledge::kCount; ++k) {
         const std::vector<core::knowledge::Origin> at = core::knowledge::origins(so, k);
+        int64_t using_now = 0;
+        if (k < core::culture::kPractices)
+            for (const auto &g : so.groups) using_now += g.culture.uses(k) ? 1 : 0;
         Dictionary e;
         e["id"] = k;
         e["name"] = String::utf8(core::knowledge::name(k));
-        e["places"] = static_cast<int64_t>(at.size());
+        e["places"] = std::max(static_cast<int64_t>(at.size()), using_now);
+        e["origin_cells"] = static_cast<int64_t>(at.size());
         const auto first = std::min_element(at.begin(), at.end(), [](const auto &a, const auto &b) { return a.years < b.years; });
         if (first != at.end()) {
             e["first_years"] = first->years;
@@ -1032,9 +1036,6 @@ Array SimCore::knowledge_info() const {
             for (const auto &o : at) last = std::max(last, o.years);
             e["latest_years"] = last;
         }
-        int64_t using_now = 0;
-        if (k < core::culture::kPractices)
-            for (const auto &g : so.groups) using_now += g.culture.uses(k) ? 1 : 0;
         e["using_now"] = using_now;
         out.push_back(e);
     }
@@ -1224,9 +1225,21 @@ Dictionary SimCore::ledger_book() const {
         out["routes"] = t;
     }
     {
+        std::unordered_map<int32_t, String> cell_place;
+        for (const core::Group &g : so.groups) {
+            if (g.cell >= 0 && !g.name.empty())
+                cell_place[g.cell] = String::utf8(g.name.c_str());
+            else if (g.cell >= 0 && !g.place.empty() && !cell_place.count(g.cell))
+                cell_place[g.cell] = String::utf8(g.place.c_str());
+        }
+        auto place_at_cell = [&](int32_t c) -> String {
+            if (c < 0 || c >= cells) return String();
+            if (auto it = cell_place.find(c); it != cell_place.end()) return it->second;
+            return String::utf8(core::region_name(s.config.seed, s.grid->center(c), &so.names).c_str());
+        };
         PackedInt32Array practice, places, using_now, peoples;
         PackedFloat64Array first_years, latest_years, latest_people_years;
-        PackedStringArray name, first_people, latest_people, latest_people_new;
+        PackedStringArray name, first_people, first_place, latest_people, latest_place, latest_people_new;
         PackedVector3Array first_dir, latest_dir;
         for (const auto &r : b.knowledge) {
             practice.push_back(r.practice);
@@ -1236,9 +1249,11 @@ Dictionary SimCore::ledger_book() const {
             peoples.push_back(r.peoples);
             first_years.push_back(r.first_years);
             first_people.push_back(r.first_people >= 0 ? label(r.first_people) : String());
+            first_place.push_back(place_at_cell(r.first_cell));
             first_dir.push_back(dir(r.first_cell));
             latest_years.push_back(r.latest_years);
             latest_people.push_back(r.latest_people >= 0 ? label(r.latest_people) : String());
+            latest_place.push_back(place_at_cell(r.latest_cell));
             latest_dir.push_back(dir(r.latest_cell));
             latest_people_new.push_back(r.latest_people_new >= 0 ? label(r.latest_people_new) : String());
             latest_people_years.push_back(r.latest_people_years);
@@ -1252,9 +1267,11 @@ Dictionary SimCore::ledger_book() const {
         t["peoples"] = peoples;
         t["first_years"] = first_years;
         t["first_people"] = first_people;
+        t["first_place"] = first_place;
         t["first_direction"] = first_dir;
         t["latest_years"] = latest_years;
         t["latest_people"] = latest_people;
+        t["latest_place"] = latest_place;
         t["latest_direction"] = latest_dir;
         t["latest_people_new"] = latest_people_new;
         t["latest_people_years"] = latest_people_years;
@@ -2460,17 +2477,180 @@ Dictionary SimCore::get_town_activity() const {
 Dictionary SimCore::get_scores() const {
     Dictionary d;
     const std::shared_ptr<const core::Snapshot> snap = current_snapshot();
+    const core::Society &so = snap->society;
     PackedFloat64Array years, population, poorest, happiness;
-    for (const auto &sc : snap->society.scores) {
+    PackedFloat64Array births, deaths, food_made, food_eaten, reserves_avg, trade, practices_avg, farmed_cells, forest_left;
+    PackedInt32Array detailed, poorest_group, bands, villages, towns, cities, practices_world;
+    PackedStringArray poorest_name;
+    auto push_sample = [&](const core::ScoreSample &sc) {
         years.push_back(sc.years);
         population.push_back(sc.population);
         poorest.push_back(sc.poorest);
         happiness.push_back(sc.happiness);
+        detailed.push_back(sc.detailed ? 1 : 0);
+        poorest_group.push_back(sc.poorest_group);
+        poorest_name.push_back(String::utf8(sc.poorest_name.c_str()));
+        births.push_back(sc.births);
+        deaths.push_back(sc.deaths);
+        food_made.push_back(sc.food_made);
+        food_eaten.push_back(sc.food_eaten);
+        reserves_avg.push_back(sc.reserves_avg);
+        bands.push_back(sc.bands);
+        villages.push_back(sc.villages);
+        towns.push_back(sc.towns);
+        cities.push_back(sc.cities);
+        trade.push_back(sc.trade);
+        practices_world.push_back(sc.practices_world);
+        practices_avg.push_back(sc.practices_avg);
+        farmed_cells.push_back(sc.farmed_cells);
+        forest_left.push_back(sc.forest_left);
+    };
+    for (const auto &sc : so.scores) push_sample(sc);
+    // Always include the live current point if newer or if the last stored sample was pre-v55.
+    if (snap->has_planet && snap->era == core::Era::Intelligence) {
+        const core::ScoreSample &live = snap->score;
+        if (so.scores.empty() || live.years > so.scores.back().years + 0.05 || !so.scores.back().detailed) {
+            push_sample(live);
+        }
     }
     d["years"] = years;
     d["population"] = population;
     d["poorest"] = poorest;
     d["happiness"] = happiness;
+    d["detailed"] = detailed;
+    d["poorest_group"] = poorest_group;
+    d["poorest_name"] = poorest_name;
+    d["births"] = births;
+    d["deaths"] = deaths;
+    d["food_made"] = food_made;
+    d["food_eaten"] = food_eaten;
+    d["reserves_avg"] = reserves_avg;
+    d["bands"] = bands;
+    d["villages"] = villages;
+    d["towns"] = towns;
+    d["cities"] = cities;
+    d["trade"] = trade;
+    d["practices_world"] = practices_world;
+    d["practices_avg"] = practices_avg;
+    d["farmed_cells"] = farmed_cells;
+    d["forest_left"] = forest_left;
+    // Live group positions so clicking a lowest-reserve place visits it.
+    Dictionary group_dirs;
+    const int cells = snap->grid ? snap->grid->cell_count() : 0;
+    for (const core::Group &g : so.groups) {
+        if (g.cell >= 0 && g.cell < cells) group_dirs[g.id] = to_godot(snap->grid->center(g.cell));
+    }
+    d["group_directions"] = group_dirs;
+    // Player acts on the timeline (from the record and watched interventions).
+    Array acts;
+    std::unordered_map<int32_t, bool> seen_rec;
+    for (const core::RecordEntry &e : so.record) {
+        if (e.kind == core::RecordKind::Intervention || e.kind == core::RecordKind::River ||
+            e.kind == core::RecordKind::Ground) {
+            seen_rec[e.id] = true;
+            Dictionary a;
+            a["years"] = e.years;
+            a["title"] = String::utf8(e.title.c_str());
+            a["text"] = String::utf8(e.text.c_str());
+            a["kind"] = static_cast<int32_t>(e.kind);
+            a["has_place"] = e.has_place;
+            a["direction"] = to_godot(e.place);
+            acts.push_back(a);
+        }
+    }
+    for (const auto &w : so.play.watches) {
+        if (w.record >= 0 && seen_rec.count(w.record)) continue;
+        Dictionary a;
+        a["years"] = static_cast<double>(w.season) * so.season_years;
+        a["title"] = String::utf8(w.what.c_str());
+        a["text"] = String::utf8(w.outcome.c_str());
+        a["kind"] = static_cast<int32_t>(core::RecordKind::Intervention);
+        a["has_place"] = w.cell >= 0 && w.cell < cells;
+        a["direction"] = w.cell >= 0 && w.cell < cells ? to_godot(snap->grid->center(w.cell)) : Vector3();
+        acts.push_back(a);
+    }
+    d["acts"] = acts;
+    // Per-people and per-place comparison series (saved slices + live point).
+    std::vector<core::ChartSlice> slices = so.chart_slices;
+    if (snap->has_planet && snap->era == core::Era::Intelligence &&
+        (slices.empty() || snap->era_years > slices.back().years + 0.05)) {
+        slices.push_back(core::chart_slice_now(so, snap->era_years));
+    }
+    struct SeriesBuf {
+        PackedFloat64Array years, population, food_year, food_made, food_eaten, trade, practices;
+    };
+    std::unordered_map<int32_t, SeriesBuf> p_series, g_series;
+    for (const core::ChartSlice &sl : slices) {
+        for (const core::ChartEntity &e : sl.peoples) {
+            auto &b = p_series[e.id];
+            b.years.push_back(sl.years);
+            b.population.push_back(e.population);
+            b.food_year.push_back(e.food_year);
+            b.food_made.push_back(e.food_made);
+            b.food_eaten.push_back(e.food_eaten);
+            b.trade.push_back(e.trade);
+            b.practices.push_back(e.practices);
+        }
+        for (const core::ChartEntity &e : sl.places) {
+            auto &b = g_series[e.id];
+            b.years.push_back(sl.years);
+            b.population.push_back(e.population);
+            b.food_year.push_back(e.food_year);
+            b.food_made.push_back(e.food_made);
+            b.food_eaten.push_back(e.food_eaten);
+            b.trade.push_back(e.trade);
+            b.practices.push_back(e.practices);
+        }
+    }
+    auto pack_map = [](const std::unordered_map<int32_t, SeriesBuf> &m) {
+        Dictionary out;
+        for (const auto &[id, b] : m) {
+            Dictionary s;
+            s["years"] = b.years;
+            s["population"] = b.population;
+            s["food_year"] = b.food_year;
+            s["food_made"] = b.food_made;
+            s["food_eaten"] = b.food_eaten;
+            s["trade"] = b.trade;
+            s["practices"] = b.practices;
+            out[id] = s;
+        }
+        return out;
+    };
+    d["compare_peoples"] = pack_map(p_series);
+    d["compare_places"] = pack_map(g_series);
+    Array people_list, place_list;
+    std::unordered_map<int32_t, double> people_pop;
+    for (const core::Group &g : so.groups) people_pop[g.people] += g.population;
+    std::vector<const core::People *> sorted_peoples;
+    for (const core::People &p : so.peoples)
+        if (people_pop[p.id] > 0.0) sorted_peoples.push_back(&p);
+    std::sort(sorted_peoples.begin(), sorted_peoples.end(),
+              [&](const core::People *a, const core::People *b) { return people_pop[a->id] > people_pop[b->id]; });
+    for (const core::People *p : sorted_peoples) {
+        Dictionary row;
+        row["id"] = p->id;
+        row["name"] = String::utf8(core::people_label(so, snap->species, p->id).c_str());
+        row["population"] = people_pop[p->id];
+        people_list.push_back(row);
+    }
+    std::vector<const core::Group *> sorted_places;
+    sorted_places.reserve(so.groups.size());
+    for (const core::Group &g : so.groups) sorted_places.push_back(&g);
+    std::sort(sorted_places.begin(), sorted_places.end(),
+              [](const core::Group *a, const core::Group *b) { return a->population > b->population; });
+    if (sorted_places.size() > 80) sorted_places.resize(80);
+    for (const core::Group *g : sorted_places) {
+        Dictionary row;
+        row["id"] = g->id;
+        const std::string &nm = !g->name.empty() ? g->name : g->place;
+        row["name"] = String::utf8(nm.c_str());
+        row["population"] = g->population;
+        row["direction"] = g->cell >= 0 && g->cell < cells ? to_godot(snap->grid->center(g->cell)) : Vector3();
+        place_list.push_back(row);
+    }
+    d["people_list"] = people_list;
+    d["place_list"] = place_list;
     return d;
 }
 

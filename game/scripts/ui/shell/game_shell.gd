@@ -111,12 +111,13 @@ func setup(main_node: Node) -> void:
 
 func _build_bar() -> void:
 	_bar = PanelContainer.new()
-	var ground := UiTheme._box(ShellTheme.SURFACE, Color(1, 1, 1, 0.10), 0, 0)
+	var ground := UiTheme._box(ShellTheme.SURFACE, Color(ShellTheme.ACCENT, 0.34), 0, 0)
 	ground.set_border_width_all(0)
 	ground.border_width_bottom = 1
 	ground.content_margin_left = 16
 	ground.content_margin_right = 12
 	_bar.add_theme_stylebox_override("panel", ground)
+	GildedOrnament.decorate(_bar, "bar")
 	_bar.set_anchors_and_offsets_preset(Control.PRESET_TOP_WIDE)
 	_bar.custom_minimum_size.y = BAR
 	add_child(_bar)
@@ -127,7 +128,7 @@ func _build_bar() -> void:
 	_left.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	_left.add_theme_constant_override("separation", 18)
 	row.add_child(_left)
-	_mode = ShellTheme.label("Chronicles", ShellTheme.SECTION, ShellTheme.TEXT, ShellTheme.bold(), false)
+	_mode = ShellTheme.label("Chronicles", ShellTheme.SECTION + 1, ShellTheme.GOLD_TITLE, ShellTheme.display(), false)
 	_left.add_child(_mode)
 	_mana = _purse("mana", ShellTheme.MANA)
 	_acumen = _purse("council", ShellTheme.ACUMEN)
@@ -198,6 +199,7 @@ func _bar_button(icon: String, words: String, callback: Callable, into: Control 
 func _build_workspace() -> void:
 	_workspace = PanelContainer.new()
 	_workspace.theme_type_variation = "BarePanel"
+	GildedOrnament.decorate(_workspace, "workspace")
 	_workspace.set_anchors_and_offsets_preset(Control.PRESET_TOP_RIGHT)
 	_workspace.offset_left = -WIDTH - EDGE
 	_workspace.offset_right = -EDGE
@@ -209,7 +211,7 @@ func _build_workspace() -> void:
 	var column := VBoxContainer.new()
 	column.add_theme_constant_override("separation", 0)
 	_workspace.add_child(column)
-	var head := _margins(20, 12, 12, 12)
+	var head := _margins(20, 12, 12, 8)
 	column.add_child(head)
 	var stack := VBoxContainer.new()
 	stack.add_theme_constant_override("separation", 2)
@@ -222,7 +224,7 @@ func _build_workspace() -> void:
 	stack.add_child(_back)
 	var nav := HBoxContainer.new()
 	stack.add_child(nav)
-	_title = ShellTheme.label("", ShellTheme.TITLE, ShellTheme.TEXT, ShellTheme.bold())
+	_title = ShellTheme.label("", ShellTheme.TITLE, ShellTheme.GOLD_TITLE, ShellTheme.display())
 	_title.add_theme_constant_override("line_spacing", -4)
 	nav.add_child(_title)
 	var shut := UiIcons.button("close", "", close, "", 16.0)
@@ -239,19 +241,19 @@ func _build_workspace() -> void:
 	_tabs = HBoxContainer.new()
 	_tabs.add_theme_constant_override("separation", 2)
 	stack.add_child(_tabs)
-	column.add_child(_rule())
+	column.add_child(GildedOrnament.divider("arc"))
 	_scroll = ScrollContainer.new()
 	_scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
 	_scroll.follow_focus = true
 	column.add_child(_scroll)
-	_body = _margins(20, 16, 20, 20)
+	_body = _margins(20, 14, 20, 20)
 	_body.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	_scroll.add_child(_body)
 	_foot = _margins(20, 12, 20, 14)
 	var foot := VBoxContainer.new()
 	foot.add_theme_constant_override("separation", 0)
 	column.add_child(foot)
-	foot.add_child(_rule())
+	foot.add_child(GildedOrnament.divider("rule"))
 	foot.add_child(_foot)
 	_foot_row = HBoxContainer.new()
 	_foot_row.add_theme_constant_override("separation", 8)
@@ -268,7 +270,7 @@ static func _margins(left: int, top: int, right: int, bottom: int) -> MarginCont
 
 static func _rule() -> ColorRect:
 	var r := ColorRect.new()
-	r.color = Color(1, 1, 1, 0.09)
+	r.color = UiTheme.LINE_FAINT
 	r.custom_minimum_size.y = 1
 	r.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	return r
@@ -988,6 +990,12 @@ func _place() -> void:
 	_marks.visible = _page != null and not ledger
 	var tall := size.y - BAR - EDGE * 2.0
 	if want:
+		var base_w: float = _page.preferred_width()
+		var want_w := minf(maxf(base_w, WIDTH * clampf(ShellTheme.text_scale, 1.0, 1.2)), maxf(WIDTH, width - EDGE * 2.0))
+		if not is_equal_approx(_workspace.custom_minimum_size.x, want_w):
+			_workspace.custom_minimum_size.x = want_w
+			_workspace.offset_left = -want_w - EDGE
+			_workspace.reset_size()
 		var column: Control = _workspace.get_child(0)
 		var rest := column.get_combined_minimum_size().y - _scroll.get_combined_minimum_size().y
 		var h := minf(_body.get_combined_minimum_size().y, maxf(120.0, tall - rest))
@@ -1042,7 +1050,7 @@ func _place() -> void:
 
 # How much of the map's right side is under the workspace.
 func covered() -> float:
-	return WIDTH + EDGE if _workspace.visible and not _workspace.has_meta("ui_motion_closing") else 0.0
+	return (maxf(_workspace.custom_minimum_size.x, _workspace.size.x) + EDGE) if _workspace.visible and not _workspace.has_meta("ui_motion_closing") else 0.0
 
 
 func _unhandled_input(event: InputEvent) -> void:
@@ -1069,7 +1077,7 @@ class MapMarks extends Control:
 	func _draw() -> void:
 		if main == null or main.rig == null or main.region_view == null:
 			return
-		var face := ShellTheme.bold()
+		var face := ShellTheme.heading_font()
 		var all := marks
 		var come: Dictionary = main.travel.mark
 		if not come.is_empty() and not marks.any(func(m): return m.get("group", -1) == come.get("group", -2)):
@@ -1099,10 +1107,10 @@ class MapMarks extends Control:
 				continue
 			var ring := p - Vector2(0, 8)
 			if not m.get("bare", false):
-				draw_arc(ring, 25.0, 0.0, TAU, 40, Color(0.05, 0.05, 0.07, 0.75), 5.0, true)
-				draw_arc(ring, 25.0, 0.0, TAU, 40, ShellTheme.ACCENT, 2.5, true)
+				draw_arc(ring, 25.0, 0.0, TAU, 40, Color(0.04, 0.03, 0.02, 0.78), 5.0, true)
+				draw_arc(ring, 25.0, 0.0, TAU, 40, UiTheme.GOLD_BRIGHT, 2.4, true)
 			var words := String(m.get("name", ""))
 			var w := face.get_string_size(words, HORIZONTAL_ALIGNMENT_LEFT, -1, ShellTheme.BODY).x
-			var plate := Rect2(ring + Vector2(-w * 0.5 - 9.0, 14.0), Vector2(w + 18.0, 25.0))
-			draw_style_box(UiTheme._box(ShellTheme.SURFACE, Color(1, 1, 1, 0.12), 5, 0), plate)
-			draw_string(face, plate.position + Vector2(9.0, 18.0), words, HORIZONTAL_ALIGNMENT_LEFT, -1, ShellTheme.BODY, ShellTheme.TEXT)
+			var plate := Rect2(ring + Vector2(-w * 0.5 - 9.0, 14.0), Vector2(w + 18.0, 26.0))
+			draw_style_box(UiTheme._box(ShellTheme.SURFACE, UiTheme.LINE_STRONG, 4, 0), plate)
+			draw_string(face, plate.position + Vector2(9.0, 18.5), words, HORIZONTAL_ALIGNMENT_LEFT, -1, ShellTheme.BODY, ShellTheme.GOLD_TITLE)

@@ -38,7 +38,7 @@ func setup(game: Node) -> void:
 	_board.add_child(_active_location)
 	for i in 3:
 		var ground := PanelContainer.new()
-		ground.add_theme_stylebox_override("panel", ShellTheme._row(ShellTheme.WELL, 12))
+		ground.add_theme_stylebox_override("panel", ShellTheme._row(ShellTheme.WELL, 12, UiTheme.LINE_FAINT))
 		var card := VBoxContainer.new()
 		ground.add_child(card)
 		card.add_child(UiTheme.heading(""))
@@ -98,6 +98,7 @@ func refresh(so: Dictionary, force := false) -> void:
 		var button := _buttons[i]
 		button.visible = not active or current == i
 		button.disabled = active or v.tried or so.group_count == 0
+		button.tooltip_text = ("Already running this promise." if active else ("Each promise can only be attempted once." if v.tried else ("Needs at least one living community." if so.group_count == 0 else "Click to take on this promise.")))
 		button.text = "Promise: " + str(v.name)
 		_terms[i].visible = button.visible
 		_terms[i].text = "%s for %d of %d seasons." % [TERMS[i], v.goal, p.duration]

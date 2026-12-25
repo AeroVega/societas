@@ -41,6 +41,8 @@ func footer() -> Array[Control]:
 	var near: int = main.travel.nearness_to_land(args["direction"])
 	var closer := ShellTheme.button(Travel.CLOSER[near], func(): main.travel.closer_to_land(args["direction"], title()))
 	closer.disabled = near == 2
+	if closer.disabled:
+		closer.tooltip_text = "Already zoomed down to ground level here."
 	return [closer]
 
 

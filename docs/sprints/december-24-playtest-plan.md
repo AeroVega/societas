@@ -26,7 +26,7 @@ The loop of acting, watching and comparing works, and so do the opening, the pre
 | 4 | [Let Time Run](#sprint-4-let-time-run) | Fewer, explained stops, and a 30-year skip worth earning | Changes pacing, so it needs its own playtest | **Done** ([#104](https://github.com/AeroVega/societas/pull/104)); Connie has yet to confirm the pace |
 | 5 | [Acts That Count](#sprint-5-acts-that-count) | Honest results, passes that reshape the land, places with their own names | Builds on settled pacing | Not started |
 | 6 | [The Land From Playing Height](#sprint-6-the-land-from-playing-height) | Forests, rivers and farms that hold up at regional zoom | Largest rendering job | Not started |
-| 7 | [Read the World](#sprint-7-read-the-world) | Larger text, real charts, a Ledger that explains itself | Independent; can move earlier | Not started |
+| 7 | [Read the World](#sprint-7-read-the-world) | Larger text, real charts, a Ledger that explains itself | Independent; can move earlier | **Done** ([#109](https://github.com/AeroVega/societas/pull/109)); Connie has yet to check readability and charts |
 
 Steps 0 to 3 are firm. Check the order of the rest after the playtests that follow Sprints 2 and 4.
 
@@ -375,17 +375,41 @@ Widen the sounds and give each people its own style, so related peoples sound re
 
 **Goal:** a player can read, search and compare what the game already knows.
 
-| # | Item | Findings |
-| --- | --- | --- |
-| 7.1 | **A text size setting** and a higher minimum size, applied to fine print, legends, transition controls, the first-people recap, F1 and Ledger tables. Check contrast over bright land. | R3, R8 |
-| 7.2 | **Real charts.** Population and food has two plots, and [society_trend.gd](../../game/scripts/ui/society_trend.gd) ignores the pointer. Add larger plots with point values, and name the place that sets the lowest reserve. Proposed set: population, births and deaths, food made and eaten, reserves, settlements by size, trade, practices, land farmed and forest left. Compare one place or people with the world, and mark the player's acts on the timeline. | R42, R43 |
-| 7.3 | **A Ledger that shows full entries.** Expand a Timeline row in place, with a separate button to visit the map. Use the empty space, strengthen sort cues, show the place in Latest place, and make counts agree or explain the difference (Pottery's 7 places and 12 villages). | R46, R47 |
-| 7.4 | **Shortcuts in context:** the few that apply now, near the tool. Make F1 larger and searchable, with camera basics first. | R27 |
-| 7.5 | **Voices that sound like different people.** Group identical quotes with a count, avoid repeats within a place, then write more variants for common troubles. | R23, R41 |
-| 7.6 | **A smoother opening:** a progress sign, a larger Skip that ends the whole sequence, a shown speed for Faster, and no unexplained black during Straight to people. | R8, R12 |
-| 7.7 | **Clearer start sites:** eligible and selected markers that do not rely on green against grey. | R10 |
+**Done** in one pull request, [#109](https://github.com/AeroVega/societas/pull/109). Checked on a copy of Connie's year-417 save and a fresh world at 1920 × 1080, backed by native simulation tests and headless Godot flow tests. Connie has not played it yet: see [the guide below](#sprint-7-playtest-guide).
 
-**Done when:** every screen in the report reads comfortably at 1080p from a normal seat; a player can answer "when did food fall, and where?" from the charts alone; and a disabled control always says how to enable it.
+| # | Item | Status | What changed | Findings |
+| --- | --- | --- | --- | --- |
+| 7.1 | **A text size setting** and higher minimum size | **Done** | Added **Options > Text size** (`Normal 100%`, `Large 115%`, `Larger 130%`), saved in settings (`text_size`) and applied live across the shell, HUD, Ledger, F1, options and opening. Raised minimum font sizes (`MIN_FONT` 15 px, `SMALL` 16 px, `BODY` 18 px, scaled by the setting) across fine print, map and society legends, transition controls, the first-people recap, F1, news, outliner and Ledger tables, with dark scrims and outlines over bright land. | R3, R8 |
+| 7.2 | **Real charts** | **Done** | Rebuilt [society_trend.gd](../../game/scripts/ui/society_trend.gd) and the Charts panel in [part2_hud.gd](../../game/scripts/ui/part2_hud.gd) with nine annual metrics: population, births and deaths, food made and eaten, food reserves (world average and lowest settlement), settlements by size, trade, practices, land farmed and forest left. Added hover crosshairs, click-to-pin point values, player act markers on the timeline, a **Compare with** selector for any living people or place, a **Lowest reserve** readout naming the settlement with a **Visit** button, and a **Lowest reserve on record** bar. Extended annual history and per-entity series in [society.h](../../sim/core/include/societas/sim/society.h), [society.cpp](../../sim/core/src/sim/society.cpp) and [sim_core.cpp](../../sim/bindings/sim_core.cpp) (save version 55, reading v51–54 saves cleanly). | R42, R43 |
+| 7.3 | **A Ledger that shows full entries** | **Done** | Rebuilt [ledger_table.gd](../../game/scripts/ui/ledger_table.gd) and updated [ledger_panel.gd](../../game/scripts/ui/ledger_panel.gd): Timeline rows expand in place to show the full wrapped text, cause and follow-up alongside a **Go to map** button, disclose the 240-entry cap (acts and key milestones stay while older routine events roll off), and search across titles, details, causes and kinds. Columns expand across wide screens, active sort headers show an amber highlight bar and triangle, Knowledge **First** and **Latest place** show the settlement's name, and `knowledge_info()` in [sim_core.cpp](../../sim/bindings/sim_core.cpp) matches the Ledger count (`places >= using_now`, so Pottery reads 94 in both views on the year-417 save). Disabled controls across the HUD, Ledger, toolbox, start picker, promises and pages explain how to enable them on hover. | R44, R46, R47 |
+| 7.4 | **Shortcuts in context** and larger searchable F1 | **Done** | Added compact shortcut hint strips next to active tools in [toolbox.gd](../../game/scripts/ui/toolbox.gd), [part2_hud.gd](../../game/scripts/ui/part2_hud.gd) and [layer_panel.gd](../../game/scripts/ui/shell/layer_panel.gd). Rebuilt F1 in [hud.gd](../../game/scripts/ui/hud.gd) as a 920 px searchable dialog with **Camera basics** first, keycap badges, mode-aware sections and a **Rebind keys (Options > Controls)** button. | R27 |
+| 7.5 | **Voices that sound like different people** | **Done** | Grouped identical quotes at a place with a count and year range in [chronicles_panel.gd](../../game/scripts/ui/chronicles_panel.gd), stopped [place_page.gd](../../game/scripts/ui/shell/place_page.gd) from repeating a place's note quote directly beneath it, and added per-place deduplication plus 4–8 grounded variants for common troubles in [chronicles.cpp](../../sim/core/src/sim/chronicles.cpp). | R23, R41 |
+| 7.6 | **A smoother opening** | **Done** | Added a progress bar, stage/time-left readout and larger high-contrast **Skip** on [formation_film.gd](../../game/scripts/opening/formation_film.gd). In Age of Life ([life_hud.gd](../../game/scripts/life/life_hud.gd), [life_journey.gd](../../game/scripts/life/life_journey.gd)), replaced dim bottom controls with high-contrast pills, added chapter progress (`Chapter X of Y`), showed `3×` on **Faster**, made **Skip to first people** and `Escape` end the whole sequence (keeping **Next chapter** for one chapter), and replaced the unexplained black wait during **Straight to people** with a centered progress card that hides stale chapter controls. Added the moon note on [new_game.gd](../../game/scripts/ui/new_game.gd) explaining that every new planet starts without a moon until formed with a giant impact under **Bodies from the sky**. | R8, R12, R13 |
+| 7.7 | **Clearer start sites** | **Done** | Replaced green-against-grey land shading in [globe_common.gdshaderinc](../../game/assets/shaders/globe_common.gdshaderinc) with bright warm gold for eligible land, dark hatched slate for too-harsh land and a double-contrast selection ring. Added a 2D target reticle, pill status badge, dashed guide to the nearest valid site and a colour swatch legend in [start_picker.gd](../../game/scripts/ui/start_picker.gd). | R10 |
+
+**Done when:**
+
+| Check | Result |
+| --- | --- |
+| Every screen in the report reads comfortably at 1080p from a normal seat | **Checked in 1080p captures; needs Connie.** Verified at 1920 × 1080 across New Game, Start Picker, Charts, Ledger (Knowledge and Timeline), F1 and Voices at Normal (100%) and Large (115%) text sizes. |
+| A player can answer "when did food fall, and where?" from the charts alone | **Met.** Food reserves and Food made and eaten plot the full history with hover/click pinning, name the settlement setting that year's lowest reserve with a **Visit** button, mark the player's acts, and show **Lowest reserve on record** beneath the plot. |
+| A disabled control always says how to enable it | **Met.** Ledger tabs (Census/Atlas), weather powers, water/start buttons, pause/commit/promise actions and place/plan/land/route buttons all explain their requirement on hover when disabled. |
+
+**Known limits:**
+
+- Saves from before version 55 (including the year-417 playtest save) recorded only world population and the lowest settlement reserve per year, without the settlement's name. On those older saves, historical population, lowest reserve and player acts appear across all past years right away, while the new detailed metrics (births and deaths, food made and eaten, settlement sizes, trade, practices, land farmed, forest left, per-entity comparisons and lowest-reserve place names) record from the loaded year onward; an in-chart note says so until more than one detailed year is recorded.
+- Identical quotes already stored inside an older save stay in its history and are grouped with counts in **What people say**; newly generated voices draw from the expanded deduplicated pool.
+
+### Sprint 7 playtest guide
+
+About ten minutes, starting on your year-417 save and then a fresh game.
+
+1. **Try Text size.** Open **Options > Text size**, switch to **Large (115%)** and **Larger (130%)**, and check the top bar, News, Following, F1 and Ledger from your normal seat.
+2. **Read the Charts.** Open **World > Charts**, switch between **Food reserves**, **Food made and eaten** and **Population**, hover across the curve, click a low point to pin it, and press **Visit** on the named lowest-reserve settlement. Try **Compare with** for a people or settlement.
+3. **Check the Ledger.** Open **Knowledge** (confirm Pottery matches the Knowledge map dropdown and **Latest place** names a settlement), then open **Timeline**, click any row to expand it in place, and press **Go to map**.
+4. **Press F1** and search for `zoom`, `rain` or `ledger`. Check that camera basics sit at the top and **Rebind keys** opens Controls.
+5. **Read Voices.** Open **What people say** to see older repeated lines grouped with counts and newer troubles using varied quotes.
+6. **Start a New Game.** Check the moon note on New Game, watch the **Formation film** progress bar and Skip button, pick a start site on the gold-vs-hatched-slate globe, and try **Faster (3×)**, **Skip to first people** and **Straight to people** in the Age of Life.
 
 ## Reproduce first
 
@@ -406,10 +430,10 @@ Item 1.10 looked for these on copies of Connie's saves. The owning item fixes th
 | R18 | Amane's "now: 1" against 2 communities | **Confirmed in code.** Two counts: communities ever taught, and villages using the practice that year. | none needed | 5.9 |
 | R25 | Raised granaries fell from 3 users to 0 | **Confirmed in code, and the save agrees.** A village counts as a user from 25% use, but the Record only says a practice fell out of use, and why, below 12%. Between the two the count drops to 0 without a word. This save never recorded a loss. | none needed | 5.9 |
 | R62 | Isolated bridge near the year-302 event | **Reproduced the look; the event itself has left the Record.** The bridge is real and carries trade. [crossing_view.gd](../../game/scripts/crossing_view.gd) puts it where the river passes nearest its district's centre, and the road is laid without regard to it, so here the road runs past a few hundred metres off. A worn path to it is drawn only when a settlement is within 4 km. | `r62_bridge` | 6.5 |
-| R47 | Searching the Timeline for "Telaya" finds nothing | **Not a fault.** Her name is Teluya, and the search covers titles and text. The Timeline does leave things out without saying so: it holds 240 entries, so in this world ordinary events go back only about 25 years, beside the player's own acts and a few that are kept. | none needed | 7.3 |
+| R47 | Searching the Timeline for "Telaya" finds nothing | **Not a fault.** Her name is Teluya, and the search covers titles and text. The Timeline does leave things out without saying so: it holds 240 entries, so in this world ordinary events go back only about 25 years, beside the player's own acts and a few that are kept. | none needed | 7.3, done |
 | R11 | Lighting bands at a panel's scroll edge | **Partly reproduced.** At the end of a panel's scroll the wheel passes to the map and zooms the camera. No separate bands showed; that zoom passes through the heights of the R70 line. | `r11_wheel` | 3.4, done |
 | R14 | Panel height flicker | **Reproduced, and fixed in Sprint 4.** On each refresh a short panel is one frame at the height its new text would need unwrapped: 137, 515, then 137 pixels. Panels as tall as the window don't show it. | none needed | 4.4 |
-| R13 | Earth-like world without a moon | **By design.** Every new planet starts without a moon, and the player makes one with an impact. The New Game page doesn't say so. | none needed | 7.6 |
+| R13 | Earth-like world without a moon | **By design.** Every new planet starts without a moon, and the player makes one with an impact. The New Game page doesn't say so. | none needed | 7.6, done |
 | R36 | Kamivi practices promise an origin that is not shown | **Confirmed in code and the save.** An origin shows only for a practice learned from another people. The Kamivi worked out all of theirs, and the page doesn't say that. | none needed | 5.9 |
 
 ## Playtests along the way

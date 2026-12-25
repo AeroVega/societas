@@ -37,6 +37,7 @@ var _list: VBoxContainer
 var _planet: GridContainer
 var _people: VBoxContainer       # only once there are people
 var _before: Array[Control] = [] # only before them
+var _hint: Label
 
 
 func setup(main_node: Node) -> void:
@@ -44,12 +45,13 @@ func setup(main_node: Node) -> void:
 	name = "MapLayers"
 	custom_minimum_size.x = WIDTH
 	mouse_filter = Control.MOUSE_FILTER_STOP
+	GildedOrnament.decorate(self, "panel")
 	var column := VBoxContainer.new()
 	column.add_theme_constant_override("separation", 8)
 	add_child(column)
 	var head := HBoxContainer.new()
 	column.add_child(head)
-	_title = ShellTheme.label("", ShellTheme.SECTION, ShellTheme.TEXT, ShellTheme.bold())
+	_title = ShellTheme.label("", ShellTheme.SECTION, ShellTheme.GOLD_TITLE, ShellTheme.heading_font())
 	_title.autowrap_mode = TextServer.AUTOWRAP_OFF
 	head.add_child(_title)
 	_shut = UiIcons.button("close", "", _on_shut, "", 14.0)
@@ -101,6 +103,8 @@ func setup(main_node: Node) -> void:
 	Controls.caption(hide_all, "Hide the whole interface ({toggle_interface})")
 	hide_all.size_flags_horizontal = Control.SIZE_SHRINK_BEGIN
 	_list.add_child(hide_all)
+	_hint = ShellPage.small("")
+	_list.add_child(_hint)
 	set_part(false)
 	on_overlay(0)
 
@@ -143,6 +147,9 @@ func set_part(people: bool) -> void:
 		buttons[i].visible = people or (i >= Globe.HARDSHIPS and i != Globe.KNOWLEDGE)
 	for key in ["show_labels", "show_routes"]:
 		toggles[key].visible = people
+	if _hint != null:
+		Controls.caption(_hint, "Keys: {map_view_next} next layer · {map_view_1} true colour · {society_view_1}–{society_view_9} society views · {toggle_minimaps} layers" if people \
+			else "Keys: {map_view_next} next layer · {map_view_1} true colour · {toggle_minimaps} layers")
 	_sync()
 
 

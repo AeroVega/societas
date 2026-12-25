@@ -19,6 +19,7 @@ var reading: Dictionary = {}
 var _panel: PanelContainer
 var _box: VBoxContainer
 var _foot: HBoxContainer
+var _marker: Control
 var _floor_texture: ImageTexture
 var _previous_overlay := 0
 var _busy := false
@@ -30,12 +31,17 @@ func setup(main_node: Node) -> void:
 	set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	mouse_filter = Control.MOUSE_FILTER_IGNORE
 	visible = false
+	_marker = Control.new()
+	_marker.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	_marker.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_marker.draw.connect(_draw_marker)
+	add_child(_marker)
 	# Where the workspace stands (GameShell), and as wide.
 	_panel = PanelContainer.new()
 	add_child(_panel)
 	var parts := ShellTheme.dialog(_panel, GameShell.WIDTH - 40.0)
 	_panel.theme_type_variation = ""
-	_panel.add_theme_stylebox_override("panel", UiTheme._box(ShellTheme.SURFACE, Color(1, 1, 1, 0.10), 8, 20))
+	_panel.add_theme_stylebox_override("panel", UiTheme._elevated_box(ShellTheme.SURFACE, UiTheme.LINE, 5, 20, 8))
 	_panel.set_anchors_and_offsets_preset(Control.PRESET_TOP_RIGHT)
 	_panel.grow_horizontal = Control.GROW_DIRECTION_BEGIN
 	_panel.offset_right = -GameShell.EDGE
@@ -113,14 +119,80 @@ func _clear() -> void:
 	_box.add_child(ShellTheme.label("Where the story begins", ShellTheme.TITLE, ShellTheme.TEXT, ShellTheme.bold()))
 
 
+func _process(_delta: float) -> void:
+	if is_open and _marker != null:
+		_marker.queue_redraw()
+
+
+func _draw_marker() -> void:
+	if not is_open or reading.is_empty() or main == null or main.rig == null:
+		return
+	var dir: Vector3 = reading.get("direction", Vector3.ZERO)
+	if dir == Vector3.ZERO:
+		return
+	var pt: Vector3 = main.rig.surface_at(dir.normalized())
+	if main.rig.behind(pt):
+		return
+	var pos: Vector2 = main.rig.screen_point(pt)
+	var ok := bool(reading.get("passes", false))
+	var accent := Color(1.0, 0.90, 0.48) if ok else Color(1.0, 0.48, 0.34)
+	var dark := Color(0.04, 0.05, 0.08, 0.94)
+	# If invalid and nearest passing site exists, draw a dashed guide line to it.
+	if not ok and reading.get("has_nearest", false):
+		var ndir: Vector3 = reading.get("nearest_direction", Vector3.ZERO)
+		if ndir != Vector3.ZERO:
+			var npt: Vector3 = main.rig.surface_at(ndir.normalized())
+			if not main.rig.behind(npt):
+				var npos: Vector2 = main.rig.screen_point(npt)
+				_marker.draw_dashed_line(pos, npos, Color(1.0, 0.90, 0.48, 0.85), 2.0, 7.0)
+				_marker.draw_circle(npos, 7.0, dark)
+				_marker.draw_circle(npos, 4.5, Color(1.0, 0.90, 0.48))
+	# High-contrast target reticle on the selected site.
+	_marker.draw_arc(pos, 15.0, 0.0, TAU, 36, dark, 5.0, true)
+	_marker.draw_arc(pos, 15.0, 0.0, TAU, 36, Color.WHITE, 2.5, true)
+	for v: Vector2 in [Vector2(-22, 0), Vector2(22, 0), Vector2(0, -22), Vector2(0, 22)]:
+		var inner: Vector2 = v.normalized() * 10.0
+		_marker.draw_line(pos + inner, pos + v, dark, 4.0, true)
+		_marker.draw_line(pos + inner, pos + v, accent, 2.0, true)
+	_marker.draw_circle(pos, 4.5, dark)
+	_marker.draw_circle(pos, 2.8, accent)
+	# Readable dark pill badge above the reticle.
+	var font := ShellTheme.bold()
+	var fs := ShellTheme.px(ShellTheme.MIN_FONT)
+	var badge := "Selected · Can begin here" if ok else "Selected · Cannot begin here"
+	var tw := font.get_string_size(badge, HORIZONTAL_ALIGNMENT_LEFT, -1, fs).x + 20.0
+	var th := maxf(28.0, fs + 12.0)
+	var rect := Rect2(pos + Vector2(-tw * 0.5, -th - 24.0), Vector2(tw, th))
+	_marker.draw_rect(rect, dark)
+	_marker.draw_rect(rect, accent, false, 1.5)
+	var ty := rect.position.y + th * 0.5 + (font.get_ascent(fs) - font.get_descent(fs)) * 0.5
+	_marker.draw_string(font, Vector2(rect.position.x + 10.0, ty), badge, HORIZONTAL_ALIGNMENT_LEFT, -1, fs, accent)
+
+
 func _fill() -> void:
 	_clear()
-	_box.add_child(ShellPage.small("Click any land on the globe. Green land can begin the story, grey land cannot. If the land changes on the way so that this place no longer can, they begin at the nearest that can."))
+	_box.add_child(ShellPage.small("Click any land on the globe. Bright gold land can begin the story; dark hatched land is too harsh. If the land changes on the way so that this place no longer can, they begin at the nearest that can."))
+	var key := HFlowContainer.new()
+	key.add_theme_constant_override("h_separation", 14)
+	key.add_theme_constant_override("v_separation", 4)
+	for item in [[Color(0.95, 0.80, 0.36), "Can begin here"], [Color(0.14, 0.16, 0.21), "Too harsh (hatched)"], [Color.WHITE, "Selected site"]]:
+		var row := HBoxContainer.new()
+		row.add_theme_constant_override("separation", 6)
+		var sw := ColorRect.new()
+		sw.color = item[0]
+		sw.custom_minimum_size = Vector2(14, 14)
+		sw.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+		row.add_child(sw)
+		row.add_child(ShellTheme.label(item[1], ShellTheme.MIN_FONT, ShellTheme.TEXT, null, false))
+		key.add_child(row)
+	_box.add_child(key)
 	var r := reading
 	_box.add_child(ShellTheme.label("%s, %s" % [ShellPage.sentence(String(r["region"])), String(r["kind"]).to_lower()], ShellTheme.SECTION, ShellTheme.TEXT, ShellTheme.bold()))
 	_foot.add_child(ShellTheme.button("Back", back))
 	var begin := ShellTheme.button("Begin the age of life here", _confirm, "PrimaryButton")
 	begin.disabled = not r["passes"]
+	if begin.disabled:
+		begin.tooltip_text = "Choose a bright gold site with enough fresh water and wild food, or click “Go to the nearest place that can”."
 	_foot.add_child(begin)
 	for b in _foot.get_children():
 		b.size_flags_horizontal = Control.SIZE_EXPAND_FILL
