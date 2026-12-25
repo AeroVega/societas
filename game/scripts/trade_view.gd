@@ -34,13 +34,13 @@ const LANDING_BANDS := [540.0, 1400.0, 35.0, 100.0, 110.0]
 const WAGON_BANDS := [660.0, 760.0, 40.0, 55.0, 45.0]
 enum TravelMode { LAND, RIVER, SEA }
 
-const TRADE_LINE_CHUNKS := 96
+const TRADE_LINE_CHUNKS := 384
 const TRADE_UPLOAD_US := 1500      # per-frame budget for sliced trade chunk & dock uploads when running
 
 var main: Node
 var view: Node            # the society view (its zoom band, ground placing and screen helpers)
 var _lines: MeshInstance3D
-var _line_chunks: Array[MeshInstance3D] = []
+var _line_chunks: Dictionary = {}  # chunk_id -> MeshInstance3D (created lazily on demand)
 var _chunk_hashes := PackedInt64Array()
 var _pending_line_chunks: Array = []
 var _pending_docks := false
@@ -156,14 +156,6 @@ func setup(main_node: Node, society_view: Node) -> void:
 	_chunk_hashes.resize(TRADE_LINE_CHUNKS)
 	_chunk_hashes.fill(0)
 	_line_chunks.clear()
-	for ci in TRADE_LINE_CHUNKS:
-		var ch := MeshInstance3D.new()
-		ch.name = "TradeRoutes_%d" % ci
-		ch.material_override = mat
-		ch.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-		ch.visible = false
-		_lines.add_child(ch)
-		_line_chunks.append(ch)
 	_boats = _multimesh("Boats", _boat_mesh())
 	_boats_lod1 = _multimesh("BoatsLOD1", _boat_mesh())
 	var hull0: Mesh = SceneryAssets.mesh("boats/sailing/LOD0")
@@ -428,9 +420,9 @@ func _clear_line_chunks() -> void:
 	_pending_line_chunks.clear()
 	_chunk_hashes.fill(0)
 	_lines.mesh = null
-	for ch in _line_chunks:
-		ch.mesh = null
-		ch.visible = false
+	for ch in _line_chunks.values():
+		(ch as MeshInstance3D).mesh = null
+		(ch as MeshInstance3D).visible = false
 
 
 func forget_layout() -> void:
@@ -460,7 +452,10 @@ func sync(state: Dictionary) -> void:
 	if key == _key:
 		if band != _lines_band:
 			_lines_band = band
-			_rebuild_lines(band, view._planet_km())
+			if state.get("paused", false):
+				_rebuild_lines(band, view._planet_km())
+			elif _task < 0:
+				_key = ""
 		return
 	# Traffic and overlays refresh at most once every three seconds while
 	# time runs. Blocked skiffs stop immediately and edits refresh the layout.
@@ -512,17 +507,26 @@ func _fetch(job: Dictionary) -> Dictionary:
 
 func _apply_chunk_entry(entry: Array) -> void:
 	var ci: int = int(entry[0])
-	if ci < 0 or ci >= _line_chunks.size():
+	if ci < 0 or ci >= TRADE_LINE_CHUNKS:
 		return
 	var chash: int = int(entry[1])
 	var arrays: Array = entry[2]
 	var box: AABB = entry[3]
-	var node: MeshInstance3D = _line_chunks[ci]
 	_chunk_hashes[ci] = chash
 	if arrays.is_empty():
-		node.mesh = null
-		node.visible = false
+		if _line_chunks.has(ci):
+			var old_node: MeshInstance3D = _line_chunks[ci]
+			old_node.mesh = null
+			old_node.visible = false
 	else:
+		var node: MeshInstance3D = _line_chunks.get(ci)
+		if node == null:
+			node = MeshInstance3D.new()
+			node.name = "TradeRoutes_%d" % ci
+			node.material_override = _lines_mat
+			node.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+			_lines.add_child(node)
+			_line_chunks[ci] = node
 		var mesh := ArrayMesh.new()
 		mesh.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, arrays)
 		node.mesh = mesh
@@ -593,9 +597,11 @@ func _drain_uploads() -> void:
 		_sync_river_visibility()
 		if Time.get_ticks_usec() - t0 >= TRADE_UPLOAD_US:
 			return
-	if not _pending_line_chunks.is_empty():
+	while not _pending_line_chunks.is_empty():
 		var entry: Array = _pending_line_chunks.pop_front()
 		_apply_chunk_entry(entry)
+		if Time.get_ticks_usec() - t0 >= TRADE_UPLOAD_US:
+			return
 
 
 func _rebuild_lines(band: int, planet_km: float) -> void:

@@ -33,6 +33,8 @@ var _influences: VBoxContainer
 var _influence_key := ""
 var _stories: Array[VBoxContainer] = []
 var _story_serial := -1
+var _story_ui_dirty := true
+var _story_ui_sig := ""
 var _aged: Array = []      # [[controls, tools of the ages, Label]]: what a chapter of the age of life may lock, and where it says why
 var _age_key := []
 
@@ -527,8 +529,13 @@ func sync(state: Dictionary) -> void:
 	_sync_age(state)
 	if int(sh.get("craft_serial", -1)) != _story_serial:
 		_story_serial = int(sh.get("craft_serial", -1))
+		main.craft = main.sim.get_craft()
+		_story_ui_dirty = true
+	var page_now := open_page()
+	if _story_ui_dirty and page_now in ["events", "history"]:
+		_story_ui_dirty = false
 		_fill_stories()
-	match open_page():
+	match page_now:
 		"land":
 			var relief: Dictionary = state.get("relief", {})
 			_notes["relief"].text = "Gravity's limits here: peaks %.1f km, basins %.1f km" % [
@@ -606,8 +613,14 @@ func _story_box(box: Control, most: int) -> VBoxContainer:
 
 
 func _fill_stories() -> void:
-	main.craft = main.sim.get_craft()
 	var story: Array = main.craft.get("story", [])
+	var sig := "%d" % story.size()
+	if not story.is_empty():
+		var tail: Dictionary = story[story.size() - 1]
+		sig += "|%d|%s|%.3f" % [int(tail.get("id", -1)), String(tail.get("title", "")), float(tail.get("years", 0.0))]
+	if sig == _story_ui_sig:
+		return
+	_story_ui_sig = sig
 	for box in _stories:
 		ShellTheme.empty(box)
 		if story.is_empty():

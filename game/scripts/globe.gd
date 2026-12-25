@@ -920,20 +920,36 @@ func set_sky_shown(amount: float) -> void:
 	_sync_clouds()
 
 
+var _sun_sent := Vector3.INF
+var _dn_sent := -1.0
+var _season_sent := -999.0
+var _reduced_sent := -1
+var _map_light_sent := Vector3.INF
+
+
 func set_sun(direction: Vector3, day_night: float) -> void:
 	var d := direction.normalized()
-	_set_surface("sun_dir", d)
-	_set_surface("day_night", day_night)
-	_cloud_material.set_shader_parameter("sun_dir", d)
-	_cloud_material.set_shader_parameter("day_night", day_night)
-	_atmo_material.set_shader_parameter("sun_dir", d)
-	_atmo_material.set_shader_parameter("day_night", day_night)
-	if _horizon_material != null:
-		_horizon_material.set_shader_parameter("sun_dir", d)
-		_horizon_material.set_shader_parameter("day_night", day_night)
-	_sun_material.set_shader_parameter("sun_dir", d)
-	sun_dir_shown = d
-	day_night_shown = day_night
+	var sun_changed := d.distance_squared_to(_sun_sent) > 1e-10
+	var dn_changed := absf(day_night - _dn_sent) > 1e-5
+	if not sun_changed and not dn_changed:
+		return
+	if sun_changed:
+		_sun_sent = d
+		_set_surface("sun_dir", d)
+		_cloud_material.set_shader_parameter("sun_dir", d)
+		_atmo_material.set_shader_parameter("sun_dir", d)
+		if _horizon_material != null:
+			_horizon_material.set_shader_parameter("sun_dir", d)
+		_sun_material.set_shader_parameter("sun_dir", d)
+		sun_dir_shown = d
+	if dn_changed:
+		_dn_sent = day_night
+		_set_surface("day_night", day_night)
+		_cloud_material.set_shader_parameter("day_night", day_night)
+		_atmo_material.set_shader_parameter("day_night", day_night)
+		if _horizon_material != null:
+			_horizon_material.set_shader_parameter("day_night", day_night)
+		day_night_shown = day_night
 
 
 # The living planet's motion: flow_time (seconds) carries clouds and current
@@ -941,11 +957,18 @@ func set_sun(direction: Vector3, day_night: float) -> void:
 # reduced motion holds the clouds and streaks still.
 func set_motion(flow_time: float, season: float, reduced: bool) -> void:
 	season_cos = season
+	var season_changed := absf(season - _season_sent) > 1e-5
 	for m in [_smooth_material, _smooth_solid_material, _cells_material, _cloud_material] + _extra:
 		m.set_shader_parameter("flow_time", flow_time)
-		m.set_shader_parameter("season_cos", season)
-	_set_surface("current_shimmer", 0.0 if reduced else 1.0)
-	_cloud_material.set_shader_parameter("drift", 0.0 if reduced else 1.0)
+		if season_changed:
+			m.set_shader_parameter("season_cos", season)
+	if season_changed:
+		_season_sent = season
+	var red_i := 1 if reduced else 0
+	if red_i != _reduced_sent:
+		_reduced_sent = red_i
+		_set_surface("current_shimmer", 0.0 if reduced else 1.0)
+		_cloud_material.set_shader_parameter("drift", 0.0 if reduced else 1.0)
 	_sun_material.set_shader_parameter("pulse", 0.5 + 0.5 * sin(flow_time * 0.7))
 
 
@@ -1219,7 +1242,11 @@ func set_probe(direction: Vector3) -> void:
 
 
 func set_map_light(direction: Vector3) -> void:
-	_set_surface("map_light", direction.normalized())
+	var d := direction.normalized()
+	if d.distance_squared_to(_map_light_sent) <= 1e-10:
+		return
+	_map_light_sent = d
+	_set_surface("map_light", d)
 
 
 var _marks_sent: Array[Vector4] = []

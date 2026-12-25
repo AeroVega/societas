@@ -11,6 +11,10 @@ var _north := Vector2(0.0, -1.0)   # on screen, from the middle of the view
 var _east := Vector2(1.0, 0.0)
 var _shown := 0.0
 var _drawn := Vector3.INF
+var _last_eye := Vector3.INF
+var _last_target := Vector3.INF
+var _last_vp := Vector2.ZERO
+var _has_dir := false
 
 
 func setup(main_node: Node) -> void:
@@ -52,11 +56,20 @@ func directions() -> Array:
 
 func _process(_delta: float) -> void:
 	var t0 := Time.get_ticks_usec()
-	var d := directions()
-	var want := 1.0 if not d.is_empty() else 0.0
-	if not d.is_empty():
-		_north = d[0]
-		_east = d[1]
+	var rig: CameraRig = main.rig if main != null else null
+	var eye := rig.eye() if rig != null else Vector3.ZERO
+	var tgt := rig.target if rig != null else Vector3.ZERO
+	var vp := get_viewport().get_visible_rect().size
+	if eye != _last_eye or tgt != _last_target or vp != _last_vp:
+		_last_eye = eye
+		_last_target = tgt
+		_last_vp = vp
+		var d := directions()
+		_has_dir = not d.is_empty()
+		if _has_dir:
+			_north = d[0]
+			_east = d[1]
+	var want := 1.0 if _has_dir else 0.0
 	var shown := move_toward(_shown, want, 0.1)
 	var key := Vector3(snappedf(_north.angle(), 0.01), snappedf(_east.angle(), 0.01), shown)
 	if key != _drawn:

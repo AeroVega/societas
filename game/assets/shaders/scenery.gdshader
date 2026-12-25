@@ -79,18 +79,18 @@ instance uniform float fade_out = 0.0;
 // terrain's own crown pattern takes over (scenery_view.gd FAR_THIN_KM).
 instance uniform vec2 thin_range = vec2(0.0);
 
-// Fixed materials by index (sRGB), and per material: roughness, metallic, surface pattern, flags.
+// Fixed materials by index (linear, precomputed pow(sRGB, 2.2)), and per material: roughness, metallic, surface pattern, flags.
 // Patterns: 0 none, 1 brick courses, 2 block courses, 3 roof courses, 4 log courses, 5 ribs, 6 cell grid, 7 window grid.
 // Flags: 1 takes paint (a people's wall colour on slot 7), 2 glass (lit from within at night), 4 gleams.
-const vec3 MAT_SRGB[32] = {
-	vec3(0.0), vec3(0.47, 0.36, 0.25), vec3(0.66, 0.58, 0.36), vec3(0.58, 0.42, 0.28),
-	vec3(0.62, 0.28, 0.19), vec3(0.91, 0.88, 0.81), vec3(0.80, 0.74, 0.62), vec3(0.47, 0.33, 0.21),
-	vec3(0.82, 0.92, 0.98), vec3(0.56, 0.59, 0.63), vec3(0.24, 0.34, 0.42), vec3(1.00, 0.77, 0.30),
-	vec3(0.40, 0.66, 0.57), vec3(0.28, 0.30, 0.34), vec3(0.67, 0.66, 0.63), vec3(0.94, 0.93, 0.90),
-	vec3(0.74, 0.35, 0.21), vec3(0.34, 0.41, 0.21), vec3(0.89, 0.85, 0.73), vec3(0.72, 0.67, 0.38),
-	vec3(0.68, 0.13, 0.10), vec3(0.14, 0.43, 0.72), vec3(0.23, 0.56, 0.43), vec3(0.74, 0.46, 0.31),
-	vec3(0.24, 0.23, 0.23), vec3(0.56, 0.31, 0.19), vec3(0.11, 0.11, 0.12), vec3(0.86, 0.82, 0.72),
-	vec3(0.66, 0.45, 0.23), vec3(0.10, 0.14, 0.28), vec3(0.58, 0.14, 0.11), vec3(0.42, 0.30, 0.18)
+const vec3 MAT_LIN[32] = {
+	vec3(0.00000, 0.00000, 0.00000), vec3(0.18994, 0.10565, 0.04737), vec3(0.40086, 0.30168, 0.10565), vec3(0.30168, 0.14830, 0.06078),
+	vec3(0.34935, 0.06078, 0.02590), vec3(0.81263, 0.75485, 0.62902), vec3(0.61207, 0.51560, 0.34935), vec3(0.18994, 0.08724, 0.03228),
+	vec3(0.64623, 0.83240, 0.95653), vec3(0.27926, 0.31324, 0.36187), vec3(0.04330, 0.09317, 0.14830), vec3(1.00000, 0.56270, 0.07074),
+	vec3(0.13321, 0.40086, 0.29035), vec3(0.06078, 0.07074, 0.09317), vec3(0.41435, 0.40086, 0.36187), vec3(0.87273, 0.85244, 0.79311),
+	vec3(0.51560, 0.09930, 0.03228), vec3(0.09317, 0.14065, 0.03228), vec3(0.77385, 0.69939, 0.50039), vec3(0.48544, 0.41435, 0.11899),
+	vec3(0.42807, 0.01124, 0.00631), vec3(0.01323, 0.15618, 0.48544), vec3(0.03943, 0.27926, 0.15618), vec3(0.51560, 0.18116, 0.07603),
+	vec3(0.04330, 0.03943, 0.03943), vec3(0.27926, 0.07603, 0.02590), vec3(0.00778, 0.00778, 0.00942), vec3(0.71762, 0.64623, 0.48544),
+	vec3(0.40086, 0.17261, 0.03943), vec3(0.00631, 0.01323, 0.06078), vec3(0.30168, 0.01323, 0.00778), vec3(0.14830, 0.07074, 0.02299)
 };
 const vec4 MAT_PROP[32] = {
 	vec4(0.88, 0.0, 0.0, 0.0), vec4(0.95, 0.0, 0.0, 0.0), vec4(0.9, 0.0, 0.0, 0.0), vec4(0.6, 0.0, 0.0, 0.0),
@@ -429,7 +429,7 @@ void fragment() {
 	int mflags = int(mprop.w);
 	if (mat > 0) {
 		// A fixed material: its own colour in every biome, its own surface.
-		col = pow(MAT_SRGB[mat], vec3(2.2)) * mix(0.92, 1.07, vary) * material_pattern(int(mprop.z), model_pos);
+		col = MAT_LIN[mat] * mix(0.92, 1.07, vary) * material_pattern(int(mprop.z), model_pos);
 	}
 	int cell = int(round(v_cell));
 
@@ -515,9 +515,9 @@ void fragment() {
 		col = mix(col, col * vec3(0.78, 0.72, 0.66), smoothstep(3.2, 3.6, society_season) * (1.0 - smoothstep(3.8, 3.98, society_season)));
 	}
 	// A crown reads as a rounded volume: darker beneath and low down, lighter on top.
-	vec3 nws0 = normalize(v_normal_ws);
+	vec3 nws = normalize(v_normal_ws);
 	if (crown) {
-		float under = smoothstep(0.55, -0.6, dot(nws0, v_up));
+		float under = smoothstep(0.55, -0.6, dot(nws, v_up));
 		col *= mix(1.03, 0.68, under);
 		col *= mix(vec3(0.64, 0.79, 0.88), vec3(1.18, 1.04, 0.87), smoothstep(0.35, 0.94, v_shade));
 	}
@@ -594,14 +594,14 @@ void fragment() {
 	if (left > 0.0) {
 		float g = dot(col, vec3(0.3, 0.59, 0.11));
 		col = mix(col, vec3(g) * vec3(0.92, 0.94, 0.90), 0.6) * 0.82;
-		float top = smoothstep(0.35, 0.9, dot(normalize(v_normal_ws), v_up));
+		float top = smoothstep(0.35, 0.9, dot(nws, v_up));
 		col = mix(col, texelFetch(palette, ivec2(14, clamp(row, 0, 15)), 0).rgb, top * (0.35 + 0.5 * v_age));
 	}
 	if (kind == 3 && (v_flags & RUIN) != 0) {
 		// Weathering: paler and greyer as the stage runs, a little moss on the tops.
 		float g = dot(col, vec3(0.3, 0.59, 0.11));
 		col = mix(col, vec3(g), 0.2 + 0.25 * v_age) * 0.94;   // never as bright as a lived-in place, even fresh
-		float top = smoothstep(0.35, 0.9, dot(normalize(v_normal_ws), v_up));
+		float top = smoothstep(0.35, 0.9, dot(nws, v_up));
 		if (slot != 14 && slot != 13) col = mix(col, texelFetch(palette, ivec2(14, clamp(row, 0, 15)), 0).rgb, top * 0.3 * v_age);
 		if (slot == 13) {
 			// Char (the scorch a fire leaves): dark ash, not a hole, and it greens over as the years pass.
@@ -615,7 +615,6 @@ void fragment() {
 
 	// Preserve the -1 sentinel for spans without a cell. Truncating -0.5
 	// to zero gave tropical roads the snow cover of district zero.
-	vec3 nws = normalize(v_normal_ws);
 	if (cell >= 0 && v_ice_val > 0.15) {
 		float ice = v_ice_val;
 		float up_d = dot(nws, v_up);
@@ -642,7 +641,9 @@ void fragment() {
 	float night = (1.0 - day) * day_night;
 	vec3 emit = col * v_shade * mix(vec3(0.20, 0.22, 0.26), vec3(0.60, 0.52, 0.44), u_air_on) * day;  // skylight fill, so shaded sides aren't black
 	if (crafted) emit += col * v_shade * vec3(0.46, 0.33, 0.20) * day;   // light thrown back up from the street and the walls opposite
-	emit += (col * night_level * 0.35 + air_moonlight(col, dot(nws, v_up)) * v_shade) * night;
+	if (night > 0.001) {
+		emit += (col * night_level * 0.35 + air_moonlight(col, dot(nws, v_up)) * v_shade) * night;
+	}
 	if (crown) {
 		// Transmitted light softens the backs of the leaf clusters.
 		float backlight = 1.0 - smoothstep(-0.28, 0.52, dot(nws, sun));

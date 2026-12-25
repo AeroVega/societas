@@ -46,6 +46,10 @@ var _curtain_mat: ShaderMaterial
 var _volcanoes: Array = []  # SimCore.get_craft's, read again when it changes
 var _craft_key := -1
 var _placed_relief := 0.0   # the drawn relief the columns were placed on
+var _vent_cache := {}       # key|v|relief_q -> [dir, base, east, lean_per_grow, height, seed]
+var _columns_ms := 0
+var _lava_ms := 0
+var _lava_sent_count := -1
 var _lava_ages: Array = []
 var _melt := {}             # a fresh crater's floor: {direction, reach_km, since_ms, seconds}
 var _first_seen := {}       # event key -> msec the view first showed it (for the rise)
@@ -223,14 +227,15 @@ func sync(state: Dictionary) -> void:
 				var mine_a: bool = int(a["source"]) == 0
 				var mine_b: bool = int(b["source"]) == 0
 				return mine_a if mine_a != mine_b else float(a["radius_km"]) > float(b["radius_km"]))
-	_set_lava()
+	_set_lava(true)
 	_place_columns()
 
 
-func _set_lava() -> void:
+func _set_lava(force := false) -> void:
+	var now := Time.get_ticks_msec()
 	var lava := _lava_ages.duplicate()
 	if not _melt.is_empty():
-		var left := 1.0 - (Time.get_ticks_msec() - int(_melt["since_ms"])) / (float(_melt["seconds"]) * 1000.0)
+		var left := 1.0 - (now - int(_melt["since_ms"])) / (float(_melt["seconds"]) * 1000.0)
 		if left <= 0.0:
 			_melt = {}
 		else:
@@ -239,10 +244,15 @@ func _set_lava() -> void:
 		if lava.size() >= Globe.MAX_LAVA:
 			break
 		lava.append({"direction": v["direction"], "shown": 0.8, "reach_km": float(v["radius_km"]) * (0.45 if int(v["form"]) != 3 else 0.9)})
+	if not force and lava.is_empty() and _lava_sent_count == 0:
+		return
+	_lava_sent_count = lava.size()
+	_lava_ms = now
 	main.globe.set_lava(lava)
 
 
 func _place_columns() -> void:
+	_columns_ms = Time.get_ticks_msec()
 	var mm := _columns.multimesh
 	var radius_km: float = main.state.get("params", {}).get("radius_km", 6371.0)
 	var radius_m := radius_km * 1000.0
@@ -278,6 +288,8 @@ func _place_columns() -> void:
 		items.append({"dir": v["direction"], "shown": 0.85 if mine else 0.34, "key": "volcano%d" % int(v["id"]), "glow": 1.0 if mine else 0.5,
 			"lean": 3.2, "tint": Color(0.17, 0.145, 0.13, size) if mine else Color(0.42, 0.40, 0.38, size * 0.6),
 			"height": ERUPTION_HEIGHT * sqrt(size) * (0.7 if mine else 0.4), "vents": [Vector2.ZERO]})
+	var relief_q := roundi(_placed_relief * 100.0)
+	var alive_vents := {}
 	for item in items:
 		var key: String = item["key"]
 		seen[key] = true
@@ -288,35 +300,58 @@ func _place_columns() -> void:
 		grow = 1.0 - pow(1.0 - grow, 3.0)
 		var centre: Vector3 = (item["dir"] as Vector3).normalized()
 		var vents: Array = item["vents"]
+		var tint: Color = item["tint"]
+		var tint_a := tint.a
+		tint.a *= near
+		var item_shown := float(item["shown"])
+		var item_glow := float(item["glow"])
 		for v in vents.size():
 			if n + PUFFS > MAX_PUFFS:
 				break
-			var vent: Vector2 = vents[v]
-			var dir := _offset(centre, vent.x + hash(key) % 7, vent.y / radius_km)
-			var info: Dictionary = main.sim.cell_info(main.sim.cell_at(dir))
-			var ground := maxf(main.sim.ground_height_m(dir), ocean)
-			var base := dir * (1.0 + _placed_relief * ground / radius_m)
-			var east := Vector3.UP.cross(dir)
-			east = east.normalized() if east.length() > 1e-4 else Vector3.RIGHT
-			var north := dir.cross(east)
-			var wind := Vector2(float(info.get("wind_east_ms", 0.0)), float(info.get("wind_north_ms", 0.0)))
-			var lean := (east * wind.x + north * wind.y) * LEAN_PER_MS * near * float(item["lean"]) * float(item["tint"].a)
-			var height: float = float(item["height"]) * near * (1.0 if v == 0 else 0.7 + 0.1 * v)
+			var vkey := "%s|%d|%d" % [key, v, relief_q]
+			alive_vents[vkey] = true
+			var cached: Array = _vent_cache.get(vkey, [])
+			var dir: Vector3
+			var base: Vector3
+			var east: Vector3
+			var lean: Vector3
+			var height: float
+			var seed: float
+			if cached.is_empty():
+				var vent: Vector2 = vents[v]
+				dir = _offset(centre, vent.x + hash(key) % 7, vent.y / radius_km)
+				var info: Dictionary = main.sim.cell_info(main.sim.cell_at(dir))
+				var ground := maxf(main.sim.ground_height_m(dir), ocean)
+				base = dir * (1.0 + _placed_relief * ground / radius_m)
+				east = Vector3.UP.cross(dir)
+				east = east.normalized() if east.length() > 1e-4 else Vector3.RIGHT
+				var north := dir.cross(east)
+				var wind := Vector2(float(info.get("wind_east_ms", 0.0)), float(info.get("wind_north_ms", 0.0)))
+				lean = (east * wind.x + north * wind.y) * LEAN_PER_MS * near * float(item["lean"]) * tint_a
+				height = float(item["height"]) * near * (1.0 if v == 0 else 0.7 + 0.1 * v)
+				seed = float(v) * 3.1 + float(hash(key) % 97) * 0.37
+				_vent_cache[vkey] = [dir, base, east, lean, height, seed]
+			else:
+				dir = cached[0]
+				base = cached[1]
+				east = cached[2]
+				lean = cached[3]
+				height = cached[4]
+				seed = cached[5]
 			var basis := Basis(lean * grow, dir * height * grow, east)
 			# Linear colours: ash a dark warm grey-brown, a strike's dust and steam paler. The alpha is the puffs' size.
-			var tint: Color = item["tint"]
-			tint.a *= near
-			var seed := float(v) * 3.1 + float(hash(key) % 97) * 0.37
 			for k in PUFFS:
 				mm.set_instance_transform(n, Transform3D(basis, base))
-				mm.set_instance_custom_data(n, Color(float(item["shown"]), seed + k * 0.71, float(k) / (PUFFS - 1),
-					float(item["glow"])))
+				mm.set_instance_custom_data(n, Color(item_shown, seed + k * 0.71, float(k) / (PUFFS - 1), item_glow))
 				mm.set_instance_color(n, tint)
 				n += 1
 	mm.visible_instance_count = n
 	for key in _first_seen.keys():
 		if not seen.has(key):
 			_first_seen.erase(key)
+	for vkey in _vent_cache.keys():
+		if not alive_vents.has(vkey):
+			_vent_cache.erase(vkey)
 
 
 # A direction `angle_rad` away from `centre`, toward the bearing `bearing`.
@@ -338,6 +373,10 @@ func cancel_comet() -> void:
 	_craft_key = -1
 	_volcanoes.clear()
 	_first_seen.clear()
+	_vent_cache.clear()
+	_columns_ms = 0
+	_lava_ms = 0
+	_lava_sent_count = -1
 	_events.clear()
 	_lava_ages.clear()
 	_growing = false
@@ -411,10 +450,12 @@ func advance(delta: float, flow_time: float, sun: Vector3, day_night: float, red
 		(_body.material_override as ShaderMaterial).set_shader_parameter("sun_dir", sun)
 	if _curtain.visible:
 		_curtain_mat.set_shader_parameter("day", lerpf(1.0, smoothstep(-0.15, 0.2, _comet_target.dot(sun)), day_night))
-	if _growing or (not _events.is_empty() and absf(main.globe.exaggeration_now - _placed_relief) > 0.5):
-		_place_columns()  # new columns rise over GROW_S
-	if not _melt.is_empty():
-		_set_lava()
+	var relief_changed: bool = not _events.is_empty() and absf(main.globe.exaggeration_now - _placed_relief) > 0.5
+	var now_ms := Time.get_ticks_msec()
+	if relief_changed or (_growing and now_ms - _columns_ms >= 33):
+		_place_columns()  # new columns rise over GROW_S (30 Hz while growing is smooth and cheap)
+	if not _melt.is_empty() and now_ms - _lava_ms >= 50:
+		_set_lava(true)
 	if _comet_t >= 0.0:
 		_comet_t += delta
 		_animate_comet(_comet_t)

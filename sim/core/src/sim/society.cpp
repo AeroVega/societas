@@ -170,7 +170,14 @@ const ToolRules &tool_rules(WeatherTool tool) {
 }
 
 double event_falloff(const WeatherEvent &e, const Vec3 &at, double planet_radius_km) {
-    const double d = angle_between(normalize(e.center), normalize(at)) * planet_radius_km;
+    const double e2 = dot(e.center, e.center), a2 = dot(at, at);
+    if (e2 <= 0.0 || a2 <= 0.0) return 0.0;
+    const double r_rad = e.radius_km / planet_radius_km;
+    double cos_ang = dot(e.center, at);
+    if (std::fabs(e2 - 1.0) > 1e-12 || std::fabs(a2 - 1.0) > 1e-12) cos_ang /= std::sqrt(e2 * a2);
+    // cos(r) >= 1 - r^2/2 for all r >= 0: reject out-of-range cells with zero trig calls.
+    if (r_rad < kPi && cos_ang <= 1.0 - 0.5 * r_rad * r_rad) return 0.0;
+    const double d = std::acos(std::clamp(cos_ang, -1.0, 1.0)) * planet_radius_km;
     if (d >= e.radius_km) return 0.0;
     const double q = 1.0 - (d / e.radius_km) * (d / e.radius_km);
     return q * q;
@@ -2230,6 +2237,23 @@ double SocietyWorld::landmass_km2(int32_t id) const {
     return static_cast<size_t>(id) < landmass_km2_.size() ? landmass_km2_[static_cast<size_t>(id)] : 0.0;
 }
 
+const std::vector<float> &SocietyWorld::forest_cover() const {
+    if (!grid_) return forest_cover_;
+    const int n = grid_->cell_count();
+    if (forest_cover_gen_ != generation_ || static_cast<int>(forest_cover_.size()) != n) {
+        forest_cover_.assign(static_cast<size_t>(n), 0.0f);
+        parallel_for(n, parallel_threads(), [&](int begin, int end) {
+            for (int c = begin; c < end; ++c) {
+                if (!drainage_.land[static_cast<size_t>(c)]) continue;
+                const double f0 = economy::forest_index(rain_[static_cast<size_t>(c)], temp_[static_cast<size_t>(c)]);
+                if (f0 > 1e-4) forest_cover_[static_cast<size_t>(c)] = static_cast<float>(f0);
+            }
+        }, 4096);
+        forest_cover_gen_ = generation_;
+    }
+    return forest_cover_;
+}
+
 // Powers That Grow: great springs. Their water joins the drainage as extra
 // flow carried down to the sea (route_extra), so a spring in dry country runs
 // as a river; the yields are worked out again with it.
@@ -2402,9 +2426,7 @@ SeasonWeather year_trend(const Group &g) {
 
 // The outlook for a group, as of the start of the season in progress: food
 // for the year ahead and the coming harvest.
-void update_outlook(Ctx &x, Group &g) {
-    Society &s = x.s;
-    SocietyWorld &world = x.world;
+void update_outlook_with(const Society &s, SocietyWorld &world, const std::vector<WeatherEvent> &events, Group &g) {
     const int sy = s.season_of_year();       // the season in progress
     const double start = s.season_start_years;
     const double L = s.season_years;
@@ -2422,7 +2444,7 @@ void update_outlook(Ctx &x, Group &g) {
         const SeasonWeather trend = year_trend(g);
         for (int k = first; k <= people::kHarvestSeason; ++k) {
             const double from = first_start + (k - first) * L, to = from + L;
-            const SeasonWeather w = expected_weather(world, g.cell, from, to, s.events, lean ? nullptr : &trend);
+            const SeasonWeather w = expected_weather(world, g.cell, from, to, events, lean ? nullptr : &trend);
             SeasonFood f = season_food(y, g.way, w);
             culture_shield(g, f);
             expected += cap / 3.0 * f.total * (1.0 - blight_loss(s, g, s.season + (lean ? k + people::kSeasons - sy : k - sy)));
@@ -2443,7 +2465,7 @@ void update_outlook(Ctx &x, Group &g) {
         if (g.first_crop) {
             for (int i = 0; i < eating; ++i) {
                 const double from = start + i * L;
-                gathering += survival_gather(g, y, expected_weather(world, g.cell, from, from + L, s.events), (sy + i) % 4, nullptr, herd);
+                gathering += survival_gather(g, y, expected_weather(world, g.cell, from, from + L, events), (sy + i) % 4, nullptr, herd);
             }
         }
         const double before = g.stores + gathering;
@@ -2452,7 +2474,7 @@ void update_outlook(Ctx &x, Group &g) {
         if (before < n * 0.25 * eating) g.food_year = std::min(g.food_year, before / (n * 0.25 * eating));
         // This season's ration, as they will eat it: stores spread until the
         // harvest (new farmers still gathering live season to season).
-        const SeasonWeather next = expected_weather(world, g.cell, start, start + L, s.events);
+        const SeasonWeather next = expected_weather(world, g.cell, start, start + L, events);
         const double wild_now = g.first_crop ? survival_gather(g, y, next, sy, nullptr, herd) : 0.0;
         const double horizon = g.first_crop ? 1.15 : (sy == people::kHarvestSeason ? 1 : seasons_to_harvest(sy) + 1);
         g.ration_ahead = std::clamp((g.stores + wild_now) / (n * 0.25 * horizon * survival_need(g, y, next, sy)), 0.0, 1.0);
@@ -2463,7 +2485,7 @@ void update_outlook(Ctx &x, Group &g) {
         double gathered = 0.0, now = 0.0, need = 1.0;
         for (int i = 0; i < 4; ++i) {
             const double from = start + i * L, to = from + L;
-            const SeasonWeather w = expected_weather(world, g.cell, from, to, s.events);
+            const SeasonWeather w = expected_weather(world, g.cell, from, to, events);
             const double amount = survival_gather(g, y, w, (sy + i) % 4, nullptr, herd);
             gathered += amount;
             if (i == 0) {
@@ -2483,9 +2505,21 @@ void update_outlook(Ctx &x, Group &g) {
     g.outlook_crowd = std::max(0.0, 1.0 - normal_food(world, g) / n);
 }
 
+void update_outlook(Ctx &x, Group &g) { update_outlook_with(x.s, x.world, x.s.events, g); }
+
 void refresh_outlooks(Ctx &x) {
-    for (Group &g : x.s.groups)
-        if (!g.merged) update_outlook(x, g);  // an aggregate's villages look ahead to no weather
+    const int ng = static_cast<int>(x.s.groups.size());
+    if (ng >= 64) {
+        parallel_for(ng, parallel_threads(), [&](int begin, int end) {
+            for (int i = begin; i < end; ++i) {
+                Group &g = x.s.groups[static_cast<size_t>(i)];
+                if (!g.merged) update_outlook_with(x.s, x.world, x.s.events, g);
+            }
+        }, 32);
+    } else {
+        for (Group &g : x.s.groups)
+            if (!g.merged) update_outlook_with(x.s, x.world, x.s.events, g);  // an aggregate's villages look ahead to no weather
+    }
     Society &s = x.s;
     if (s.gauge_cell < 0 && x.world.ready()) {
         const int home = x.world.grid().cell_at(x.world.home());
@@ -4144,32 +4178,76 @@ void build_society_view(SocietyView &v, const Society &s, SocietyWorld &world, d
         }
     }
     auto byte = [](double x) { return static_cast<uint8_t>(std::lround(std::clamp(x, 0.0, 1.0) * 255.0)); };
-    for (size_t i = 0; i < v.cells.size(); ++i) {
-        const int c = v.cells[i];
-        uint8_t *px = &v.rgba[4 * i];
-        px[0] = 128;
-        px[2] = 128;
-        if (!d.land[c]) continue;
-        const SeasonWeather w = world.season_weather(c, year, season, from, to, s.events);
-        if (new_ground || d.river(c)) {
-            const int sign = world.outcrop(c, w.river).sign;
-            v.signs[i] = sign < 0 ? 0 : sign == economy::kSalt ? 1 : sign - economy::kCopper + 2;
-        }
-        px[0] = byte(w.rain / 2.0);
-        if (d.river(c) || d.lake[c]) {
-            px[3] = byte((w.river - 1.5) / 1.0);
-            const int r = d.receiver[c];
-            if (r < 0) continue;
-            // Skip interior lake-to-lake edges so river ribbons don't draw across flat lake sheets.
-            if (d.lake[c] && d.lake[r] && d.lake_id[c] >= 0 && d.lake_id[c] == d.lake_id[r]) continue;
-            SocietyView::River rv;
-            rv.cell = c;
-            rv.to = r;
-            rv.flow_km3 = d.flow_km3[c];
-            rv.populated = downstream[static_cast<size_t>(c)] != 0 || upstream[static_cast<size_t>(c)] != 0;
-            rv.ratio = static_cast<float>(w.river);
-            rv.passage = river_reach(d, world.elevation(), c, world.distance_km(c, r), w.river).passage;
-            v.rivers.push_back(rv);
+    const int n_view = static_cast<int>(v.cells.size());
+    const int n_threads = std::max(1, parallel_threads());
+    const int chunk = std::max(512, (n_view + n_threads - 1) / n_threads);
+    const int n_chunks = (n_view + chunk - 1) / chunk;
+    if (n_view >= 2048 && n_threads > 1) {
+        std::vector<std::vector<SocietyView::River>> chunk_rivers(static_cast<size_t>(n_chunks));
+        parallel_for(n_chunks, n_threads, [&](int cb, int ce) {
+            for (int ci = cb; ci < ce; ++ci) {
+                auto &out_r = chunk_rivers[static_cast<size_t>(ci)];
+                const int b = ci * chunk;
+                const int e = std::min(n_view, b + chunk);
+                for (int i = b; i < e; ++i) {
+                    const int c = v.cells[static_cast<size_t>(i)];
+                    uint8_t *px = &v.rgba[4 * static_cast<size_t>(i)];
+                    px[0] = 128;
+                    px[2] = 128;
+                    if (!d.land[c]) continue;
+                    const SeasonWeather w = world.season_weather(c, year, season, from, to, s.events);
+                    if (new_ground || d.river(c)) {
+                        const int sign = world.outcrop(c, w.river).sign;
+                        v.signs[static_cast<size_t>(i)] = sign < 0 ? 0 : sign == economy::kSalt ? 1 : sign - economy::kCopper + 2;
+                    }
+                    px[0] = byte(w.rain / 2.0);
+                    if (d.river(c) || d.lake[c]) {
+                        px[3] = byte((w.river - 1.5) / 1.0);
+                        const int r = d.receiver[c];
+                        if (r < 0) continue;
+                        if (d.lake[c] && d.lake[r] && d.lake_id[c] >= 0 && d.lake_id[c] == d.lake_id[r]) continue;
+                        SocietyView::River rv;
+                        rv.cell = c;
+                        rv.to = r;
+                        rv.flow_km3 = d.flow_km3[c];
+                        rv.populated = downstream[static_cast<size_t>(c)] != 0 || upstream[static_cast<size_t>(c)] != 0;
+                        rv.ratio = static_cast<float>(w.river);
+                        rv.passage = river_reach(d, world.elevation(), c, world.distance_km(c, r), w.river).passage;
+                        out_r.push_back(rv);
+                    }
+                }
+            }
+        }, 1);
+        for (auto &tr : chunk_rivers)
+            v.rivers.insert(v.rivers.end(), tr.begin(), tr.end());
+    } else {
+        for (int i = 0; i < n_view; ++i) {
+            const int c = v.cells[static_cast<size_t>(i)];
+            uint8_t *px = &v.rgba[4 * static_cast<size_t>(i)];
+            px[0] = 128;
+            px[2] = 128;
+            if (!d.land[c]) continue;
+            const SeasonWeather w = world.season_weather(c, year, season, from, to, s.events);
+            if (new_ground || d.river(c)) {
+                const int sign = world.outcrop(c, w.river).sign;
+                v.signs[static_cast<size_t>(i)] = sign < 0 ? 0 : sign == economy::kSalt ? 1 : sign - economy::kCopper + 2;
+            }
+            px[0] = byte(w.rain / 2.0);
+            if (d.river(c) || d.lake[c]) {
+                px[3] = byte((w.river - 1.5) / 1.0);
+                const int r = d.receiver[c];
+                if (r < 0) continue;
+                // Skip interior lake-to-lake edges so river ribbons don't draw across flat lake sheets.
+                if (d.lake[c] && d.lake[r] && d.lake_id[c] >= 0 && d.lake_id[c] == d.lake_id[r]) continue;
+                SocietyView::River rv;
+                rv.cell = c;
+                rv.to = r;
+                rv.flow_km3 = d.flow_km3[c];
+                rv.populated = downstream[static_cast<size_t>(c)] != 0 || upstream[static_cast<size_t>(c)] != 0;
+                rv.ratio = static_cast<float>(w.river);
+                rv.passage = river_reach(d, world.elevation(), c, world.distance_km(c, r), w.river).passage;
+                v.rivers.push_back(rv);
+            }
         }
     }
     v.crossings = route_crossings(s, world);
@@ -4279,19 +4357,19 @@ ScoreSample score_now(const Society &s, const SocietyWorld *world, double now) {
             }
         }
         sc.farmed_cells = farmed;
-        double forest_orig = 0.0, forest_rem = 0.0;
+        const std::vector<float> &fcover = world->forest_cover();
+        double forest_orig = 0.0, forest_cleared = 0.0;
         const int n_cells = world->grid().cell_count();
         const int lim = std::min(n_cells, static_cast<int>(s.known.size()));
+        const uint8_t *known_ptr = s.known.data();
+        const float *f_ptr = fcover.data();
         for (int c = 0; c < lim; ++c) {
-            if (!s.known[static_cast<size_t>(c)] || !drain.land[static_cast<size_t>(c)]) continue;
-            const double f0 = economy::forest_index(world->normal_rain(c), world->normal_temp(c));
-            if (f0 <= 1e-4) continue;
-            forest_orig += f0;
-            const auto it = clearance.find(c);
-            const double clr = it != clearance.end() ? it->second : 0.0;
-            forest_rem += f0 * (1.0 - clr);
+            if (known_ptr[c]) forest_orig += static_cast<double>(f_ptr[c]);
         }
-        sc.forest_left = forest_orig > 1e-4 ? std::clamp(forest_rem / forest_orig, 0.0, 1.0) : 1.0;
+        for (const auto &[c, clr] : clearance) {
+            if (c >= 0 && c < lim && known_ptr[c]) forest_cleared += static_cast<double>(f_ptr[c]) * clr;
+        }
+        sc.forest_left = forest_orig > 1e-4 ? std::clamp((forest_orig - forest_cleared) / forest_orig, 0.0, 1.0) : 1.0;
     }
     return sc;
 }
@@ -4780,28 +4858,72 @@ ToolPreview preview_weather(const Society &s0, SocietyWorld &world, const Specie
         pv.valid = false;
         return pv;
     }
-    // Cast it on a copy and compare the outlooks.
-    Society s = s0;
-    s.mana = std::max(s.mana, pv.cost);
-    Species sp = species;
-    if (!cast_weather(s, world, sp, tool, where, now, wind_east, wind_north, turn)) return pv;
-    const WeatherEvent &echo = s.events.back();
+    // Build the event and its downwind echo without deep-copying Society, then evaluate outlooks only on affected groups.
+    WeatherEvent e;
+    e.id = s0.next_event;
+    e.tool = tool;
+    e.center = normalize(where);
+    e.radius_km = r.radius_km;
+    e.start_years = now;
+    e.end_years = now + r.years * (s0.season_years * people::kSeasons);
+    e.rain_mm = r.rain_mm;
+    e.hold_share = r.hold_share;
+    e.warm_c = r.warm_c;
+    WeatherEvent echo = e;
+    echo.id = s0.next_event + 1;
+    echo.parent = e.id;
+    double we = wind_east, wn = wind_north;
+    if (turn) {
+        if (std::hypot(we, wn) < 1e-9) we = 1.0;
+        const double angle = turn * kTurnDegrees * kPi / 180.0;
+        const double east = we;
+        we = east * std::cos(angle) + wn * std::sin(angle);
+        wn = wn * std::cos(angle) - east * std::sin(angle);
+    }
+    echo.center = travel(e.center, we, wn, kEchoDistance * r.radius_km, world.radius_km());
+    echo.hold_share = 0.0;
+    echo.warm_c = 0.0;
+    const int center_cell = world.grid().cell_at(e.center);
+    if (r.rain_mm > 0.0 || r.hold_share < 0.0) {
+        echo.rain_mm = 0.0;
+        echo.hold_share = r.downwind_share;
+    } else {
+        const double held_mm = r.hold_share * world.normal_rain(center_cell) * r.years;
+        echo.rain_mm = r.downwind_share * held_mm;
+    }
+    std::vector<WeatherEvent> evs = s0.events;
+    evs.push_back(e);
+    evs.push_back(echo);
+    const FlowChange &ef_e = world.event_flow(e);
+    const FlowChange &ef_echo = world.event_flow(echo);
+    const bool echoes = echo.rain_mm != 0.0 || echo.hold_share != 0.0 || echo.warm_c != 0.0;
+    const auto &d = world.drainage();
+    const auto &grid = world.grid();
+    const double r_km = world.radius_km();
     pv.downwind = echo.center;
     double exposed = 0.0;
-    for (size_t i = 0; i < s.groups.size() && i < s0.groups.size(); ++i) {
-        const Group &a = s0.groups[i], &b = s.groups[i];
-        const auto &d = world.drainage();
-        if (d.river(a.cell) && d.flow_km3[a.cell] > 0.0 && a.population > exposed) {
-            const double change = world.event_flow(echo).at(a.cell) / d.flow_km3[a.cell];
-            if (std::abs(change) >= 0.001) {
-                pv.river_group = a.id;
-                pv.river_change = change;
-                exposed = a.population;
+    for (size_t i = 0; i < s0.groups.size(); ++i) {
+        const Group &a = s0.groups[i];
+        const bool on_river = d.river(a.cell);
+        double echo_flow = 0.0;
+        if (on_river && d.flow_km3[a.cell] > 0.0) {
+            echo_flow = ef_echo.at(a.cell);
+            if (a.population > exposed) {
+                const double change = echo_flow / d.flow_km3[a.cell];
+                if (std::abs(change) >= 0.001) {
+                    pv.river_group = a.id;
+                    pv.river_change = change;
+                    exposed = a.population;
+                }
             }
         }
-        const bool here = event_falloff(s.events[s.events.size() - 2], world.grid().center(a.cell), world.radius_km()) > 0.0;
-        const bool echoes = echo.rain_mm != 0.0 || echo.hold_share != 0.0 || echo.warm_c != 0.0;
-        const bool there = echoes && event_falloff(echo, world.grid().center(a.cell), world.radius_km()) > 0.0;
+        const Vec3 &at = grid.center(a.cell);
+        const bool here = event_falloff(e, at, r_km) > 0.0;
+        const bool there = echoes && event_falloff(echo, at, r_km) > 0.0;
+        const bool river_hit = on_river && (echo_flow != 0.0 || ef_e.at(a.cell) != 0.0);
+        if (!here && !there && !river_hit) continue;
+        Group b = a;
+        if (!b.merged) update_outlook_with(s0, world, evs, b);
         const bool changed = std::fabs(b.harvest_outlook - a.harvest_outlook) > 0.005 ||
                              std::fabs(b.food_year - a.food_year) > 0.005;
         if (!here && !there && !changed) continue;
@@ -4823,9 +4945,9 @@ ToolPreview preview_weather(const Society &s0, SocietyWorld &world, const Specie
     });
     double gain = 0.0, loss = 0.0;
     for (const auto &fx : pv.effects) {
-        const double d = (fx.food_after - fx.food_before) * fx.people;
-        if (d > 0.0) gain += d;
-        else loss -= d;
+        const double d_food = (fx.food_after - fx.food_before) * fx.people;
+        if (d_food > 0.0) gain += d_food;
+        else loss -= d_food;
     }
     if (pv.effects.empty())
         pv.summary = "No group lives under it or downwind: it would change no one's food.";
@@ -4835,7 +4957,7 @@ ToolPreview preview_weather(const Society &s0, SocietyWorld &world, const Specie
         if (pv.summary.empty()) pv.summary = "Little change to anyone's food";
         pv.summary += ".";
     }
-    world.forget_event(s.events[s.events.size() - 2].id);
+    world.forget_event(e.id);
     world.forget_event(echo.id);
     return pv;
 }

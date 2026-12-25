@@ -1930,7 +1930,7 @@ void SimCore::sync_road_clearance(int64_t serial, double cell_step, const Packed
     road_clearance_ = std::move(next);
 }
 
-constexpr int kTradeLineChunks = 96;
+constexpr int kTradeLineChunks = 384;
 
 inline int trade_chunk_of_dir(const Vector3 &d) {
     const float ax = std::fabs(d.x), ay = std::fabs(d.y), az = std::fabs(d.z);
@@ -1949,9 +1949,9 @@ inline int trade_chunk_of_dir(const Vector3 &d) {
         u = az > 1e-9f ? d.x / az : 0.0f;
         v = az > 1e-9f ? d.y / az : 0.0f;
     }
-    const int iu = std::clamp(static_cast<int>((u + 1.0f) * 2.0f), 0, 3);
-    const int iv = std::clamp(static_cast<int>((v + 1.0f) * 2.0f), 0, 3);
-    return face * 16 + iv * 4 + iu;
+    const int iu = std::clamp(static_cast<int>((u + 1.0f) * 4.0f), 0, 7);
+    const int iv = std::clamp(static_cast<int>((v + 1.0f) * 4.0f), 0, 7);
+    return face * 64 + iv * 8 + iu;
 }
 
 static Dictionary trade_line_chunks_from_data(const TradeViewData &data, int band, double planet_km,
@@ -1996,6 +1996,8 @@ static Dictionary trade_line_chunks_from_data(const TradeViewData &data, int ban
     const double log10 = std::log(10.0);
     std::unordered_set<uint64_t> painted;
     std::unordered_set<uint64_t> painted_sea;
+    std::unordered_set<uint64_t> painted_closed;
+    std::unordered_set<uint64_t> painted_closed_sea;
     // Where two ways share a road, the one with goods on it is the one drawn.
     std::vector<const TradePairEntry *> order;
     order.reserve(data.pairs.size());
@@ -2051,11 +2053,12 @@ static Dictionary trade_line_chunks_from_data(const TradeViewData &data, int ban
             const uint8_t mode = i / kWaySteps < p.modes.size() ? p.modes[i / kWaySteps] : 0;
             if (mode == 1) continue;  // RIVER
             const bool at_sea = mode == 2;
-            if (p.open && i % kWaySteps == 0) {
+            if (i % kWaySteps == 0) {
                 const size_t j = i / kWaySteps;
                 const int a = p.cells[j], b = p.cells[j + 1];
                 const uint64_t key = (uint64_t(std::min(a, b)) << 32) | uint32_t(std::max(a, b));
-                auto &set_ref = at_sea ? painted_sea : painted;
+                auto &set_ref = p.open ? (at_sea ? painted_sea : painted)
+                                       : (at_sea ? painted_closed_sea : painted_closed);
                 if (!set_ref.insert(key).second) {
                     for (size_t k = i + 1; k < i + kWaySteps && k + 1 < n; ++k)
                         along += p.points[k].distance_to(p.points[k + 1]) * static_cast<float>(planet_km);
@@ -2743,10 +2746,10 @@ Dictionary SimCore::prepare_trade_view(double now_years, double shown_closed_yea
 
     // Release any previous retired TradeViewData on this worker thread (never on the main thread).
     {
-        std::shared_ptr<TradeViewData> garbage;
+        std::vector<std::shared_ptr<TradeViewData>> garbage;
         {
             std::lock_guard<std::mutex> lock(trade_mu_);
-            garbage = std::move(retiring_trade_);
+            garbage.swap(retired_trades_);
         }
     }
     // Collect river runs and dock/cargo landings off the main thread!
@@ -2903,13 +2906,13 @@ Dictionary SimCore::prepare_trade_view(double now_years, double shown_closed_yea
     summary["route_count"] = static_cast<int>(data->routes.size());
     summary["line_chunks"] = line_chunks;
     summary["band"] = band;
-    std::shared_ptr<TradeViewData> discard_retired;
+    std::vector<std::shared_ptr<TradeViewData>> discard_retired;
     {
         std::lock_guard<std::mutex> lock(trade_mu_);
         pending_trade_ = std::move(data);
-        discard_retired = std::move(retiring_trade_);
+        discard_retired.swap(retired_trades_);
     }
-    // Destroy the previous TradeViewData off the main thread when this worker call returns.
+    // Destroy previous TradeViewData instances off the main thread when this worker call returns.
     return summary;
 }
 
@@ -2918,12 +2921,10 @@ Dictionary SimCore::commit_trade_view_step(const Ref<MultiMesh> &mm_landings, co
                                            int step_mask) {
     Dictionary out;
     std::shared_ptr<TradeViewData> active;
-    std::shared_ptr<TradeViewData> prev_retired;
     {
         std::lock_guard<std::mutex> lock(trade_mu_);
         if ((step_mask & 1) != 0) {
-            prev_retired = std::move(retiring_trade_);
-            retiring_trade_ = std::move(active_trade_);
+            if (active_trade_) retired_trades_.push_back(std::move(active_trade_));
             active_trade_ = std::move(pending_trade_);
         }
         active = active_trade_;
@@ -2982,7 +2983,7 @@ void SimCore::clear_trade_view() {
         std::lock_guard<std::mutex> lock(trade_mu_);
         pending_trade_.reset();
         active_trade_.reset();
-        retiring_trade_.reset();
+        retired_trades_.clear();
         dock_mm_hash_ = 0;
         cargo_mm_hash_ = 0;
         pack_mm0_.unref();

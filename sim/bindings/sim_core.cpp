@@ -408,6 +408,8 @@ void SimCore::_bind_methods() {
     ClassDB::bind_method(D_METHOD("prepare_farm_layout"), &SimCore::prepare_farm_layout);
     ClassDB::bind_method(D_METHOD("commit_farm_layout"), &SimCore::commit_farm_layout);
     ClassDB::bind_method(D_METHOD("sync_land_sites", "land_serial", "river_moves"), &SimCore::sync_land_sites);
+    ClassDB::bind_method(D_METHOD("prepare_land_sites", "land_serial", "river_moves"), &SimCore::prepare_land_sites);
+    ClassDB::bind_method(D_METHOD("commit_land_sites"), &SimCore::commit_land_sites);
     ClassDB::bind_method(D_METHOD("get_label_candidates", "cached_key", "known_center", "known_radius_km",
                                   "exaggeration", "close"),
                          &SimCore::get_label_candidates);

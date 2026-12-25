@@ -80,6 +80,10 @@ var _sites_farms_key := ""
 var _farm_task := -1
 var _farm_needed := false
 var _farm_ready := false
+var _farm_task_has_sites := false
+var _sites_requeue := false
+var _sites_req_land := 0
+var _sites_req_rivers := 0
 var _preview_rp_ref: Dictionary = {}
 var _preview_fast_key := ""
 var _land_tools_dirty := true
@@ -652,8 +656,25 @@ func _sync_sites_and_farms(state: Dictionary, land_serial: int, river_moves: int
 	_sites_farms_ms = now_ms
 	_sites_pending = false
 	_farms_pending = false
-	village_sites = main.sim.sync_land_sites(land_serial, river_moves)
-	sync_farms()
+	if paused_now or village_sites.is_empty() or not _farm_ready:
+		_finish_farms(true)
+		_farm_needed = false
+		_sites_requeue = false
+		village_sites = main.sim.sync_land_sites(land_serial, river_moves)
+		sync_farms()
+		return
+	if _farm_task >= 0:
+		_sites_requeue = true
+		_sites_req_land = land_serial
+		_sites_req_rivers = river_moves
+		_farm_needed = true
+		return
+	var sim_ref: SimCore = main.sim
+	_farm_task_has_sites = true
+	_farm_task = WorkerThreadPool.add_task(func():
+		sim_ref.prepare_land_sites(land_serial, river_moves)
+		sim_ref.prepare_farm_layout()
+	, false, "land sites and farm layout")
 
 
 func _finish_farms(discard: bool) -> void:
@@ -661,12 +682,27 @@ func _finish_farms(discard: bool) -> void:
 		return
 	WorkerThreadPool.wait_for_task_completion(_farm_task)
 	_farm_task = -1
+	var had_sites := _farm_task_has_sites
+	_farm_task_has_sites = false
+	if not discard and had_sites:
+		village_sites = main.sim.commit_land_sites()
 	if not discard and main.region_view != null and not village_sites.is_empty():
 		var tex: ImageTexture = main.sim.commit_farm_layout()
 		if tex != null:
 			_farm_ready = true
 			main.region_view.set_farm_layout(tex)
-	if not discard and _farm_needed:
+	if not discard and _sites_requeue:
+		_sites_requeue = false
+		_farm_needed = false
+		var sim_ref: SimCore = main.sim
+		var ls := _sites_req_land
+		var rm := _sites_req_rivers
+		_farm_task_has_sites = true
+		_farm_task = WorkerThreadPool.add_task(func():
+			sim_ref.prepare_land_sites(ls, rm)
+			sim_ref.prepare_farm_layout()
+		, false, "land sites and farm layout")
+	elif not discard and _farm_needed:
 		_farm_needed = false
 		sync_farms()
 
@@ -784,8 +820,22 @@ func set_shadow_altitude(altitude: float) -> void:
 		scenery.set_shadow_altitude(altitude)
 
 
+var _lit_sun := Vector3.INF
+var _lit_dn := -1.0
+var _lit_nl := -1.0
+var _lit_mot := -1
+
+
 func set_lighting(sun: Vector3, day_night: float, motion_on: bool) -> void:
 	var night_lvl := 0.03 if main.globe.overlay == 0 else 0.3
+	var mot_i := 1 if motion_on else 0
+	if sun.distance_squared_to(_lit_sun) <= 1e-10 and absf(day_night - _lit_dn) <= 1e-5 \
+			and absf(night_lvl - _lit_nl) <= 1e-5 and mot_i == _lit_mot:
+		return
+	_lit_sun = sun
+	_lit_dn = day_night
+	_lit_nl = night_lvl
+	_lit_mot = mot_i
 	for m in [_settlement_mat, _territory_mat, _outline_mat, _war_mat, _route_mat, _marks_mat]:
 		if m != null:
 			m.set_shader_parameter("sun_dir", sun)
@@ -846,8 +896,12 @@ func _sync_settlements(state: Dictionary) -> void:
 		apply_quality()   # a planet of another size: the symbols' near fades are in planet radii
 	var known := _known()
 	var colours := people_look.cluster_colour_arrays()
+	# Per-leaf tile identity is tracked directly inside SimCore.sync_settlements_full,
+	# so omitting terrain_revision keeps unaffected settlements cached during streaming.
+	var settle_place_key := "%d|%d|%.4f|%s" % [_placement_serial, int(state.get("grid_generation", 0)),
+		_exaggeration(), str(close)]
 	var tex: ImageTexture = main.sim.sync_settlements_full(_settlements.multimesh, _cluster_tex,
-		known[0], known[1], _exaggeration(), close, _placement_key(state), people_look.serial,
+		known[0], known[1], _exaggeration(), close, settle_place_key, people_look.serial,
 		colours[0], colours[1], colours[2])
 	if tex != _cluster_tex:
 		_cluster_tex = tex
@@ -1168,10 +1222,12 @@ func _sync_rivers() -> void:
 		_finish_river_gpu(false)
 		return
 	if place_key != _river_place_key and sphere_key == _river_geometry_key:
-		_finish_courses(not main.journey.playing)
+		var wait_courses: bool = paused_now and not main.journey.playing
+		_finish_courses(wait_courses)
 		if place_key != _river_place_key:
 			_ask_courses(place_key, known, exag)
-			_finish_courses(not main.journey.playing)
+			if wait_courses:
+				_finish_courses(true)
 	_update_river_window()
 	_river_reaches["populated"] = so.river_populated
 	var colour_key := str(so.river_colour_key)
@@ -2704,26 +2760,39 @@ func _place_labels() -> void:
 	for mark in _recurring_marks:
 		var button: Button = mark["button"]
 		var point := _screen_point(cam, mark["anchor"])
-		button.visible = main.region_view.close and point.x > -1e8 and screen.has_point(point)
-		if button.visible:
-			var size := button.get_combined_minimum_size()
-			var rect := Rect2(point - size * 0.5, size)
-			for other in taken:
-				if rect.intersects(other.grow(2.0)):
-					rect.position.y = other.position.y - size.y - 3.0
-			button.visible = screen.intersects(rect)
-			button.position = rect.position
+		var show_m: bool = main.region_view.close and point.x > -1e8 and screen.has_point(point)
+		if not show_m:
 			if button.visible:
-				taken.append(rect)
+				button.visible = false
+			continue
+		var size: Vector2 = mark.get("size", Vector2.ZERO)
+		if size == Vector2.ZERO:
+			size = button.get_combined_minimum_size()
+			mark["size"] = size
+		var rect := Rect2(point - size * 0.5, size)
+		for other in taken:
+			if rect.intersects(other.grow(2.0)):
+				rect.position.y = other.position.y - size.y - 3.0
+		var ok := screen.intersects(rect)
+		if button.visible != ok:
+			button.visible = ok
+		if ok:
+			button.position = rect.position
+			taken.append(rect)
 	# Pins mark other events that stopped time.
 	for pin in _pins:
 		var b: Control = pin["button"]
 		var pp := _screen_point(cam, pin["anchor"])
 		if pp.x < -1e8:
-			b.visible = false
+			if b.visible:
+				b.visible = false
 			continue
-		b.visible = true
-		var bs := b.get_combined_minimum_size()
+		if not b.visible:
+			b.visible = true
+		var bs: Vector2 = pin.get("size", Vector2.ZERO)
+		if bs == Vector2.ZERO:
+			bs = b.get_combined_minimum_size()
+			pin["size"] = bs
 		var brect := Rect2(pp - Vector2(bs.x * 0.5, bs.y + 18.0), bs)
 		b.position = brect.position
 		if b.size != bs:
@@ -2735,10 +2804,15 @@ func _place_labels() -> void:
 			var db: Control = d["badge"]
 			var dp := _screen_point(cam, d["anchor"])
 			if dp.x < -1e8:
-				db.visible = false
+				if db.visible:
+					db.visible = false
 				continue
-			db.visible = true
-			var ds := db.get_combined_minimum_size()
+			if not db.visible:
+				db.visible = true
+			var ds: Vector2 = d.get("size", Vector2.ZERO)
+			if ds == Vector2.ZERO:
+				ds = db.get_combined_minimum_size()
+				d["size"] = ds
 			var drect := Rect2(dp - Vector2(ds.x * 0.5, ds.y + 30.0), ds)
 			db.position = drect.position
 			if db.size != ds:
@@ -2754,12 +2828,16 @@ func _place_labels() -> void:
 			if label.visible:
 				label.visible = false
 			continue
-		var size := label.get_combined_minimum_size()
+		var size: Vector2 = n.get("size", Vector2.ZERO)
+		if size == Vector2.ZERO:
+			size = label.get_combined_minimum_size()
+			n["size"] = size
 		var rect := Rect2(p - size * 0.5, size)
 		var clash := false
 		for r in taken:
 			clash = clash or rect.intersects(r.grow(4.0))
-		label.visible = not clash
+		if label.visible == clash:
+			label.visible = not clash
 		if clash:
 			continue
 		label.position = rect.position

@@ -141,6 +141,8 @@ RiverSurface river_surface(vec2 km, float aa, float above_sea, float land, float
 		float max_r = meta.x + 4.0 * aa + 0.002;
 		if (d2 > max_r * max_r) continue;
 		float drawn = river_drawn_half(meta.x, meta.y, t, aa);
+		float lim = min(best, aa) + drawn;
+		if (lim <= 0.0 || d2 > lim * lim) continue;
 		float d = sqrt(d2) - drawn;
 		if (d < best && d <= aa) {
 			vec2 reach = texelFetch(river_reach_data, river_texel(int(meta.z)), 0).rg;
@@ -240,8 +242,11 @@ RiverSurface river_surface(vec2 km, float aa, float above_sea, float land, float
 		float max_r = 1.45 * meta.x + 5.35 * aa + 0.005 + seg_belt;
 		if (d2 > max_r * max_r) continue;
 		float drawn = river_drawn_half(meta.x, meta.y, t, aa);
+		float max_d = aa + river_bank_width(drawn) + min(belt, drawn * 4.2);
+		float lim = min(best, max_d) + drawn;
+		if (lim <= 0.0 || d2 > lim * lim) continue;
 		float d = sqrt(d2) - drawn;
-		if (d < best && d <= aa + river_bank_width(drawn) + min(belt, drawn * 4.2)) {
+		if (d < best && d <= max_d) {
 			vec2 reach = texelFetch(river_reach_data, river_texel(int(meta.z)), 0).rg;
 			if (reach.y > 0.0) {
 				best = d;

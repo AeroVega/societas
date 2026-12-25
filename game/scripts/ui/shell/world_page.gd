@@ -6,6 +6,12 @@ extends ShellPage
 const TROUBLES := 4
 const PEOPLES := 4
 
+var _live_peoples := {}      # people id -> [meaning_label, end_label]
+var _live_acumen: Label
+var _live_mana: Label
+var _live_challenge: Label
+var _live_flame: Label
+
 
 func title() -> String:
 	return "The world"
@@ -21,8 +27,55 @@ func subtitle() -> String:
 func key() -> Array:
 	var so := society()
 	var j: Dictionary = so.get("jump", {})
-	return [so.get("season", 0), so.get("watches", []).size(), j.get("can", false), j.get("running", false), so.get("acumen", 0),
+	var watches: Array = so.get("watches", [])
+	var watch_sig := []
+	for w in watches:
+		if int(w["state"]) == 0:
+			watch_sig.append([int(w.get("group", -1)), int(w.get("seasons_left", 0))])
+	var war_sig := []
+	for c in so.get("contacts", []):
+		if c.get("current", true) and (c.get("war", false) or int(c.get("threat", 0)) > 0):
+			war_sig.append([int(c["a"]), int(c["b"]), bool(c.get("war", false))])
+	var troubles: Array = so.get("problems", []).filter(func(p): return int(p["stage"]) in [1, 2] and int(p.get("quiet", 0)) == 0)
+	troubles.sort_custom(func(a, b): return [int(a["stage"]), float(a["people"])] > [int(b["stage"]), float(b["people"])])
+	var trouble_sig := [troubles.size()]
+	for p in troubles.slice(0, TROUBLES):
+		trouble_sig.append([int(p["id"]), int(p["stage"]), String(p.get("place", "")), String(p.get("cause", ""))])
+	var top_ids := []
+	var plist := _peoples()
+	for p in plist.slice(0, PEOPLES):
+		top_ids.append([int(p["id"]), String(p.get("name", ""))])
+	return [trouble_sig, war_sig, watch_sig, top_ids, plist.size(),
+		j.get("can", false), j.get("running", false),
 		so.get("challenges", {}).get("active", {}).size(), so.get("promises", {}).get("current", -1), so.get("mode", 0)]
+
+
+func live() -> void:
+	if shell != null and shell._subtitle != null:
+		shell._subtitle.text = subtitle()
+	var so := society()
+	if not _live_peoples.is_empty():
+		for p in so.get("peoples", []):
+			var pid := int(p["id"])
+			if _live_peoples.has(pid):
+				var pair: Array = _live_peoples[pid]
+				var n := int(p.get("groups", 0))
+				var mean_lbl: Label = pair[0]
+				var end_lbl: Label = pair[1]
+				if is_instance_valid(mean_lbl):
+					mean_lbl.text = "%s in %d %s" % [Part2Hud.WAY_WORDS[clampi(int(p["way"]), 0, 4)], n, "place" if n == 1 else "places"]
+				if is_instance_valid(end_lbl):
+					end_lbl.text = Part2Hud.short_number(float(p["population"]))
+	var part2: Part2Hud = main.ui.part2
+	var free: bool = main.free_play()
+	if _live_acumen != null and is_instance_valid(_live_acumen):
+		_live_acumen.text = "" if free else "%d Acumen" % int(so.get("acumen", 0))
+	if _live_mana != null and is_instance_valid(_live_mana):
+		_live_mana.text = "" if free else "%s Mana" % Part2Hud.mana_held(float(so.get("mana", 0.0)))
+	if _live_challenge != null and is_instance_valid(_live_challenge):
+		_live_challenge.text = part2.challenge_line(so)
+	if _live_flame != null and is_instance_valid(_live_flame):
+		_live_flame.text = part2.flame_line(so)
 
 
 func _peoples() -> Array:
@@ -32,6 +85,11 @@ func _peoples() -> Array:
 
 
 func build() -> void:
+	_live_peoples.clear()
+	_live_acumen = null
+	_live_mana = null
+	_live_challenge = null
+	_live_flame = null
 	_needs_help()
 	_set_in_motion()
 	_the_peoples()
@@ -56,7 +114,7 @@ func _needs_help() -> void:
 			box.add_child(para("No one is in trouble that you know of."))
 		return
 	var worst_by_problem := {}
-	for g in main.groups():
+	for g in main.sim.get_trouble_groups():
 		var pid := int(g.get("problem", -1))
 		if pid < 0:
 			continue
@@ -68,7 +126,7 @@ func _needs_help() -> void:
 	if troubles.size() > TROUBLES:
 		box.add_child(more("troubles", "%d more" % (troubles.size() - TROUBLES), func(into: Control):
 			var more_worst := {}
-			for g in main.groups():
+			for g in main.sim.get_trouble_groups():
 				var pid := int(g.get("problem", -1))
 				if pid >= 0:
 					var cur: Dictionary = more_worst.get(pid, {})
@@ -125,11 +183,15 @@ func _people(p: Dictionary) -> Control:
 	var n := int(p["groups"])
 	var b := choice(Part2Hud.people_name(p), "%s in %d %s" % [Part2Hud.WAY_WORDS[clampi(int(p["way"]), 0, 4)], n, "place" if n == 1 else "places"],
 		Part2Hud.short_number(float(p["population"])), func(): shell.open_people(id))
+	var row: Control = b.get_child(0)
+	var words: Control = row.get_child(0)
+	var mean_lbl: Label = words.get_child(1) if words.get_child_count() > 1 else null
+	var end_lbl: Label = row.get_child(1) if row.get_child_count() > 1 else null
+	_live_peoples[id] = [mean_lbl, end_lbl]
 	var sw := ColorRect.new()   # their colour on the map
 	sw.color = SocietyView.people_colour(id)
 	sw.custom_minimum_size = Vector2(6, 0)
 	sw.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	var row: Control = b.get_child(0)
 	row.add_child(sw)
 	row.move_child(sw, 0)
 	return b
@@ -140,15 +202,27 @@ func _take_on() -> void:
 	var so := society()
 	var free: bool = main.free_play()
 	var box := section("What you can take on")
-	box.add_child(choice("Help a people", "A Great Person, a rite or a project", "" if free else "%d Acumen" % int(so.get("acumen", 0)), part2.toggle_acumen, ShellTheme.ACUMEN))
-	box.add_child(choice("Use a power", "Rain, rivers, land and climate", "" if free else "%s Mana" % Part2Hud.mana_held(float(so.get("mana", 0.0))),
-		func(): shell.open_panel("powers"), ShellTheme.MANA))
+	var b_ac := choice("Help a people", "A Great Person, a rite or a project", "" if free else "%d Acumen" % int(so.get("acumen", 0)), part2.toggle_acumen, ShellTheme.ACUMEN)
+	var ac_row: Control = b_ac.get_child(0)
+	_live_acumen = ac_row.get_child(1) as Label if ac_row.get_child_count() > 1 else null
+	box.add_child(b_ac)
+	var b_mn := choice("Use a power", "Rain, rivers, land and climate", "" if free else "%s Mana" % Part2Hud.mana_held(float(so.get("mana", 0.0))),
+		func(): shell.open_panel("powers"), ShellTheme.MANA)
+	var mn_row: Control = b_mn.get_child(0)
+	_live_mana = mn_row.get_child(1) as Label if mn_row.get_child_count() > 1 else null
+	box.add_child(b_mn)
 	if free:
 		box.add_child(choice("Change what the land holds", "Forest, ore, fish, wild kinds and what villages keep. Or click any land", "",
 			func(): shell.open("land", {"group": -1, "direction": main.rig.target})))
 	if not so.get("promises", {}).is_empty() or not so.get("challenges", {}).is_empty():
-		box.add_child(choice("Challenges", part2.challenge_line(so), "", part2.toggle_promises))
-	box.add_child(choice("Carry the flame", part2.flame_line(so), "", func(): part2.toggle_flame()))
+		var b_ch := choice("Challenges", part2.challenge_line(so), "", part2.toggle_promises)
+		var ch_words: Control = b_ch.get_child(0).get_child(0)
+		_live_challenge = ch_words.get_child(1) as Label if ch_words.get_child_count() > 1 else null
+		box.add_child(b_ch)
+	var b_fl := choice("Carry the flame", part2.flame_line(so), "", func(): part2.toggle_flame())
+	var fl_words: Control = b_fl.get_child(0).get_child(0)
+	_live_flame = fl_words.get_child(1) as Label if fl_words.get_child_count() > 1 else null
+	box.add_child(b_fl)
 
 
 func _look_back() -> void:

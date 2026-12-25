@@ -54,6 +54,7 @@ var time_note: TimeNote           # why time stopped, or what it runs to
 var _stop_seen := -1
 var _run_seen := []               # [paused, run_until]: the page says at once that time runs or stands
 var _settling := 0               # frames until a rebuilt page's wrapped text has its height
+var _place_key := []             # cached layout state for _place() so unchanged frames skip Control tree walks
 var _marks: MapMarks
 var _bar: PanelContainer
 var _left: HBoxContainer
@@ -602,6 +603,7 @@ func _after_build() -> void:
 	_page_key = _page.key()
 	_page_ms = Time.get_ticks_msec()
 	_settling = 3
+	_place_key = []
 	_title.text = _page.title()
 	_subtitle.text = _page.subtitle()
 	_subtitle.visible = _subtitle.text != ""
@@ -966,31 +968,52 @@ func _process(_delta: float) -> void:
 func _place() -> void:
 	var part2: Part2Hud = main.ui.part2
 	var width := size.x
+	var height := size.y
+	welcome()
+	var ledger: bool = UiMotion.is_shown(main.ledger_panel)
+	var picking: bool = main.start_picker.is_open or main.commit_panel.is_open
+	var want := _page != null and not ledger and not picking
+	var free_now: bool = main.free_play()
+	var layers: LayerPanel = main.ui.layers
+	var flash: Label = main.ui._flash
+	var base_w: float = _page.preferred_width() if want else 0.0
+	var pkey := [
+		width, height, people, free_now, showing(), powers_shown(), panel_open("record"),
+		layers.is_open, layers.visible, layers.size.x, layers.size.y,
+		main.outliner.visible, main.outliner.size.x, main.outliner.size.y,
+		ledger, picking, want, _workspace.visible, _workspace.has_meta("ui_motion_closing"),
+		_workspace.size.x, _workspace.size.y, base_w, ShellTheme.text_scale, _settling,
+		time_note.visible, time_note.size.y, time_note.position.x,
+		main.ui.continent_map.visible, main.ui.continent_map.offset_top,
+		flash.visible, flash.text, main.weather_target != Vector3.ZERO,
+		part2._alerts.size.x if part2._alerts != null else 0.0,
+		part2._notice.size.x if part2._notice != null else 0.0,
+	]
+	if _settling == 0 and pkey == _place_key:
+		return
+	_place_key = pkey
 	var compact := width < COMPACT
 	for b in [_world, _powers, _record, _layers, _build]:
 		var words: Label = (b.get_child(0) as HBoxContainer).get_child(1)
 		if words.visible == compact:
 			words.visible = not compact
-	main.ui._clock.custom_minimum_size.x = clampf(width * 0.5 - (640.0 if people else 560.0), 190.0, 330.0)
-	_mode.visible = width >= 1400.0 or not people or main.free_play()   # Sandbox has no purses to show
-	_free.visible = people and main.free_play() and width >= 1500.0
-	welcome()
+	var want_clock_w := clampf(width * 0.5 - (640.0 if people else 560.0), 190.0, 330.0)
+	if not is_equal_approx(main.ui._clock.custom_minimum_size.x, want_clock_w):
+		main.ui._clock.custom_minimum_size.x = want_clock_w
+	_mode.visible = width >= 1400.0 or not people or free_now   # Sandbox has no purses to show
+	_free.visible = people and free_now and width >= 1500.0
 	_powers.set_pressed_no_signal(powers_shown())
 	_record.set_pressed_no_signal(panel_open("record"))
 	_world.set_pressed_no_signal(showing() == "world")
 	_build.set_pressed_no_signal(showing() == "build")
-	_layers.set_pressed_no_signal(main.ui.layers.is_open)
+	_layers.set_pressed_no_signal(layers.is_open)
 	# The ledger is as wide as the window: the workspace waits behind it.
-	var ledger: bool = UiMotion.is_shown(main.ledger_panel)
-	var picking: bool = main.start_picker.is_open or main.commit_panel.is_open
-	var want := _page != null and not ledger and not picking
 	if not _workspace.has_meta("ui_motion_closing") and _workspace.visible != want:
 		_workspace.visible = want
 		_workspace.modulate.a = 1.0
 	_marks.visible = _page != null and not ledger
-	var tall := size.y - BAR - EDGE * 2.0
+	var tall := height - BAR - EDGE * 2.0
 	if want:
-		var base_w: float = _page.preferred_width()
 		var want_w := minf(maxf(base_w, WIDTH * clampf(ShellTheme.text_scale, 1.0, 1.2)), maxf(WIDTH, width - EDGE * 2.0))
 		if not is_equal_approx(_workspace.custom_minimum_size.x, want_w):
 			_workspace.custom_minimum_size.x = want_w
@@ -1008,7 +1031,6 @@ func _place() -> void:
 	var side := covered()
 	# What is said over the land stands in the middle of the land that shows.
 	# Beside the left edge's panels where there is room, over them (and they move down) where there is not.
-	var layers: LayerPanel = main.ui.layers
 	var column := 0.0
 	for c in [layers, main.outliner]:
 		if c.visible:
@@ -1024,7 +1046,6 @@ func _place() -> void:
 	compass.offset_left = compass.offset_right - Compass.SIZE
 	compass.offset_top = BAR + EDGE
 	compass.offset_bottom = compass.offset_top + Compass.SIZE
-	var flash: Label = main.ui._flash
 	flash.offset_right = -side - EDGE - 8.0
 	flash.offset_left = flash.offset_right - minf(520.0, width - side - 40.0)
 	flash.offset_bottom = -EDGE - 8.0
@@ -1035,7 +1056,7 @@ func _place() -> void:
 	if main.ui.continent_map.visible:
 		foot = -main.ui.continent_map.offset_top + 8.0
 	layers.position = Vector2(EDGE, top)
-	layers.fit(size.y - top - foot)
+	layers.fit(height - top - foot)
 	var y := top
 	if layers.visible:
 		y += layers.size.y + 8.0
@@ -1045,7 +1066,7 @@ func _place() -> void:
 	main.outliner.crowded = layers.is_open
 	main.news_feed.place(EDGE, -foot)
 	# A held forecast needs the map: its two ends and what lies between.
-	main.news_feed.crowded = y > size.y - foot - 240.0 or ledger or (width < COMPACT and main.weather_target != Vector3.ZERO)
+	main.news_feed.crowded = y > height - foot - 240.0 or ledger or (width < COMPACT and main.weather_target != Vector3.ZERO)
 
 
 # How much of the map's right side is under the workspace.
@@ -1067,12 +1088,16 @@ class MapMarks extends Control:
 	var main: Node
 	var shell: GameShell
 	var marks: Array = []
+	var _had_any := false
 
 	func _init() -> void:
 		mouse_filter = Control.MOUSE_FILTER_IGNORE
 
 	func _process(_delta: float) -> void:
-		queue_redraw()
+		var has_any: bool = not marks.is_empty() or (main != null and main.travel != null and not main.travel.mark.is_empty())
+		if has_any or _had_any:
+			_had_any = has_any
+			queue_redraw()
 
 	func _draw() -> void:
 		if main == null or main.rig == null or main.region_view == null:
