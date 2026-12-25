@@ -25,7 +25,8 @@ func setup(owner_shell: GameShell) -> void:
 	shell = owner_shell
 	main = shell.main
 	visible = false
-	add_theme_stylebox_override("panel", UiTheme._box(ShellTheme.SURFACE, Color(1, 1, 1, 0.12), 8, 6))
+	add_theme_stylebox_override("panel", UiTheme._elevated_box(ShellTheme.SURFACE, UiTheme.LINE_STRONG, 5, 7, 6))
+	GildedOrnament.decorate(self, "card")
 	var row := HBoxContainer.new()
 	row.add_theme_constant_override("separation", 8)
 	add_child(row)

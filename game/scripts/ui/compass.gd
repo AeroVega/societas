@@ -72,19 +72,35 @@ func _draw() -> void:
 	var c := size * 0.5
 	var r := SIZE * 0.5 - 2.0
 	var a := _shown
-	draw_circle(c, r, Color(0.08, 0.09, 0.11, 0.72 * a))
-	draw_arc(c, r, 0.0, TAU, 48, Color(1, 1, 1, 0.25 * a), 1.5, true)
-	# The needle: north red, south pale.
-	var tip := c + _north * (r - 14.0)
-	var tail := c - _north * (r - 14.0)
-	var side := Vector2(-_north.y, _north.x) * 4.0
-	draw_colored_polygon(PackedVector2Array([tip, c + side, c - side]), Color(0.95, 0.36, 0.28, a))
-	draw_colored_polygon(PackedVector2Array([tail, c + side, c - side]), Color(0.85, 0.85, 0.85, 0.8 * a))
-	var font := get_theme_default_font()
+	# Smoked obsidian dial with double concentric burnished-gold astrolabe bezels.
+	draw_circle(c, r, Color(0.052, 0.041, 0.033, 0.84 * a))
+	draw_arc(c, r, 0.0, TAU, 56, Color(UiTheme.ACCENT, 0.72 * a), 1.6, true)
+	draw_arc(c, r - 3.0, 0.0, TAU, 48, Color(UiTheme.GOLD_BRIGHT, 0.28 * a), 1.0, true)
+	# Subtle celestial degree ticks around the inner bezel.
+	for i in 12:
+		var ang := TAU * float(i) / 12.0
+		var dir := Vector2(cos(ang), sin(ang))
+		var inner_r := r - (5.8 if i % 3 == 0 else 4.5)
+		draw_line(c + dir * inner_r, c + dir * (r - 2.6), Color(UiTheme.ACCENT, (0.48 if i % 3 == 0 else 0.25) * a), 1.0, true)
+	# Faceted gilded needle: burnished crimson-gold north spear, antique bronze-ivory south tail.
+	var tip := c + _north * (r - 13.5)
+	var tail := c - _north * (r - 13.5)
+	var side := Vector2(-_north.y, _north.x) * 4.2
+	draw_colored_polygon(PackedVector2Array([tip, c + side, c]), Color(0.95, 0.44, 0.28, a))
+	draw_colored_polygon(PackedVector2Array([tip, c, c - side]), Color(0.76, 0.28, 0.18, a))
+	draw_polyline(PackedVector2Array([tip, c + side, tail, c - side, tip]), Color(UiTheme.GOLD_BRIGHT, 0.42 * a), 0.9, true)
+	draw_colored_polygon(PackedVector2Array([tail, c + side, c]), Color(0.90, 0.83, 0.68, 0.86 * a))
+	draw_colored_polygon(PackedVector2Array([tail, c, c - side]), Color(0.62, 0.54, 0.40, 0.82 * a))
+	# Central gilded orb pivot (echoing the emblem's planetary spheres).
+	draw_circle(c, 3.0, Color(UiTheme.GOLD_DEEP, a), true, -1.0, true)
+	draw_circle(c, 2.2, Color(UiTheme.GOLD_BRIGHT, a), true, -1.0, true)
+	draw_circle(c + Vector2(-0.6, -0.6), 0.8, Color(1.0, 0.97, 0.86, a), true, -1.0, true)
+	# Classical serif cardinal letters.
+	var font := ShellTheme.heading_font()
 	var fs := 12
-	for item in [["N", _north, Color(1.0, 0.55, 0.45)], ["S", -_north, Color(0.9, 0.9, 0.9)], ["E", _east, Color(0.9, 0.9, 0.9)],
-			["W", -_east, Color(0.9, 0.9, 0.9)]]:
-		var at: Vector2 = c + (item[1] as Vector2) * (r - 7.0)
+	for item in [["N", _north, Color(1.0, 0.72, 0.42)], ["S", -_north, UiTheme.TEXT], ["E", _east, UiTheme.TEXT],
+			["W", -_east, UiTheme.TEXT]]:
+		var at: Vector2 = c + (item[1] as Vector2) * (r - 8.0)
 		var text: String = item[0]
 		var w := font.get_string_size(text, HORIZONTAL_ALIGNMENT_LEFT, -1, fs).x
-		draw_string(font, at + Vector2(-w * 0.5, fs * 0.38), text, HORIZONTAL_ALIGNMENT_LEFT, -1, fs, Color(item[2], a))
+		draw_string(font, at + Vector2(-w * 0.5, fs * 0.36), text, HORIZONTAL_ALIGNMENT_LEFT, -1, fs, Color(item[2], a))

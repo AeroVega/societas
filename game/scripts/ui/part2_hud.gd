@@ -133,7 +133,7 @@ func _build_powers() -> void:
 	for title in GROUPS:
 		var box := VBoxContainer.new()
 		box.add_theme_constant_override("separation", 6)
-		box.add_child(ShellTheme.label(title, ShellTheme.SECTION, ShellTheme.TEXT, ShellTheme.bold()))
+		box.add_child(ShellTheme.label(title, ShellTheme.SECTION, ShellTheme.GOLD_SOFT, ShellTheme.heading_font()))
 		list.add_child(box)
 		groups.append(box)
 	var rules: Dictionary = SimCore.society_rules()
@@ -1489,8 +1489,9 @@ func _war_notice() -> void:
 		_notice.gui_input.connect(func(e):
 			if e is InputEventMouseButton and e.pressed:
 				UiMotion.conceal(_notice, Vector2(0.5, 0.0)))
-		var style := UiTheme._box(ShellTheme.SURFACE, Color(1.0, 0.36, 0.28, 0.8), 8, 12)
+		var style := UiTheme._elevated_box(ShellTheme.SURFACE, Color(1.0, 0.40, 0.28, 0.85), 6, 12, 8)
 		_notice.add_theme_stylebox_override("panel", style)
+		GildedOrnament.decorate(_notice, "panel")
 	for ch in _notice.get_children():
 		_notice.remove_child(ch)
 		ch.queue_free()
@@ -1500,8 +1501,9 @@ func _war_notice() -> void:
 	row.add_child(UiIcons.view("war", 30, Color(1.0, 0.30, 0.24)))
 	var title := Label.new()
 	title.text = "War"
+	title.add_theme_font_override("font", ShellTheme.display())
 	title.add_theme_font_size_override("font_size", UiTheme.FONT_SIZE + 9)
-	title.add_theme_color_override("font_color", Color(1.0, 0.55, 0.48))
+	title.add_theme_color_override("font_color", Color(1.0, 0.55, 0.44))
 	row.add_child(title)
 	var names := {}
 	for p in so.get("peoples", []):
