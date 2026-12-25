@@ -21,6 +21,7 @@ Traps that have each cost someone a wasted round of work, for anyone changing or
 - After adding or merging a script with a `class_name`, run Godot once with `--headless --path game --import`, or the class is not found. A new worktree needs this before any windowed run.
 - After rebuilding a model (`.glb`), import it the same way before you take a picture: a game or scene started from the command line goes on showing the old import, without a word.
 - Give Godot the `game` folder as `--path`. With the repository root it opens no project and hangs.
+- A new sound (`.ogg`, `.wav`) needs two runs of `--import` before a script that preloads it compiles: the first one meets the script before the sound.
 - `export-playtest.ps1 -NoBuild` refuses when `tests_checked` was built after the DLL, since it counts object files as sources.
 
 ## Native tests
@@ -34,11 +35,15 @@ Traps that have each cost someone a wasted round of work, for anyone changing or
 ## Godot tests and scripts
 
 - Several Godot test runs can share the machine, but start them about 10 seconds apart: starting together on one `game` folder, they clash over the copy of the DLL. Checks with short waits can still fail on a busy machine, so run the stage alone before suspecting the change.
+- Without a screen a frame lasts a millisecond or less, so what goes wrong between two frames of a real game does not show. Set `Engine.max_fps` for a check of that kind, as the struck stone's in `audio_test.gd` does.
 - A headless window is 64 × 64 px. Layout checks need a fixed reference height.
 - Held keys and drags move the camera by frame time, so on a slow machine a later check can start hundreds of kilometres away. Set `Engine.max_fps = 10` around the section to reproduce it, and send the camera to a known place before a check that depends on where it is.
 - A script run with `--script` cannot name the `Game` autoload, or a class that uses it, when it compiles. Use `root.get_node("Game")`. A script error can hang Godot instead of ending it: give every run a time limit.
+- Building scenes on a worker thread sometimes waits for the renderer, which answers from the main thread. A test that waits for the worker must let frames go by (`is_group_task_completed` in a loop with `await process_frame`); one that blocks the main thread hangs for good.
+- `--write-movie` gives the same film every time, but a scripted run has no sound of its own (`game.gd` leaves the soundscape out when it gets arguments): add `--check-audio` after the `--`, and check with `ffmpeg -af volumedetect` that it is there. It runs three to eight times slower than the clock. A limit in real seconds must allow for that (`planet_tour.gd` does).
 - `society_view.sync` runs only on a new snapshot, so never while paused. After loading a paused save, call it before taking a picture. Developer switches reach a paused core through `main.playtest.sync_core()`.
 - Project a point on the ground with `rig.surface_at(dir)`, not the bare direction, or it lands hundreds of pixels off.
+- A test that waits a fixed number of steps for something the game is allowed to wait for passes until the machine is a little slower. Work its time limit out from the constant the game uses (the look back in `flow_test.gd` and `LifeJourney.GROWN_MS`).
 
 ## Changing the simulation
 
@@ -73,6 +78,8 @@ Traps that have each cost someone a wasted round of work, for anyone changing or
 ## Drawing and first-run stalls
 
 - A player's first run freezes when the graphics driver builds pipelines at first draw. Later runs hide it, because the driver keeps them. To reproduce it, add a random no-op to each shader's `fragment()` in a copy of the game, and watch `Performance.PIPELINE_COMPILATIONS_DRAW`.
+- `PIPELINE_COMPILATIONS_DRAW` at 0 does not prove a smooth first run. A thing first drawn in sunlight with shadows gets pipelines of its own (the last number of the `pipelines` column), and the driver can hold the frame for a second or two while it builds them. Read the frame times too, and draw such a thing once behind the title (`Backstage.SUNLIT`).
+- To find what a long frame first draws, print each `GeometryInstance3D` that has just become visible in the frames before it. It named the waterfalls in one run, after two wrong guesses.
 - `RenderingServer.directional_soft_shadow_filter_set_quality` drops every built pipeline, even for an unchanged value.
 - A material with `ALPHA_ANTIALIASING_EDGE` is drawn after the air pass and ignores haze.
 - In a canvas shader, `COLOR` already holds the texture.
@@ -93,6 +100,17 @@ Traps that have each cost someone a wasted round of work, for anyone changing or
 - Models marked `waterside` bring a flat patch of water (`water()` in `structures_work.py`). It pokes out of a river that falls, and sinking the model drowns the model too. `SceneryAssets._without_water` drops the patch: add a model there when the game sets it on its own water.
 - A flash check counts camera movement as flashing. Let a flight finish before measuring.
 - A dark tint over a black field bands: an 8-bit gradient of near-black colour shows one-level steps as bars on black. Keep such a layer hidden until the field it darkens is lit (`title.gd` does this for the shade).
+- What the snapshot of one planet worked out must not be drawn on the next. After a load, the river beds and lakes of the world before stood in the new land as spikes and pits for a second or two. Compare `Snapshot::planet_serial` before you use a kept result (`SimCore::drop_rivers_of_another_planet`).
+- Look up what grows at a place with `cell_info`, not from a chapter's `habitat`: that one names what the chapter is about, and the land drawn at the spot can be another biome. Volcanoes a player sets in the ages burn out when the age closes, so dark ground must ask for cold ones too (`LifeSetting`, `lava_km`).
+- Transparent things are sorted by the middle of each one, so a sheet of water that reaches the horizon can be drawn over steam that rises from it. Give the water a lower `render_priority` than what stands on it (`LifeScene.mat`).
+- A choice made by a seed alone can give two worlds the same picture. Let what the world is like decide first, and leave the seed what is left (`LifeCasting.PLAYS`, `LifeScene._one_of`).
+- Drawing that is transparent (plumes, foliage edges) gets no haze from the air pass. In thick air a far column then floats in front of the horizon: fade it in its own shader (`plume.gdshader`).
+- Anything the player watches change must follow the frame's `delta`, not `Time.get_ticks_msec()`. A film written frame by frame runs several times slower than the clock, so a change timed by the clock is over in a few of its frames and looks like a fault that is not there (or hides one that is).
+- The sun's own view runs the same vertex shader as the camera's. A vertex moved only to win the depth test must stay where it is there (`PROJECTION_MATRIX[3][3]` is 0 for the camera and 1 for the sun), or it throws a shadow over the ground (`region_body.gdshaderinc`, `tiles_in`).
+- To find flicker in a flight, compare every frame of a 60 fps film with its neighbours, then look at the ones that differ. A grid at two pictures a second shows none of it.
+- `clear()` in a view that places things on workers must not wait for them, or the picture stops. Give each request a number for its lot, and leave out what comes back from an older one (`scenery_view.gd`, `grove_view.gd`).
+- `Mesh.surface_get_arrays` reads the mesh back from the graphics card and stops the main thread, 100 to 400 ms for a wood's groves. Keep what a mesh was made from, or make what is built out of it behind the title (`GroveView.make_next`, `backstage.gd`).
+- While a flight is on its way, `region_view.ahead` says where the camera will be over the next 5 s. Lay out there whatever must be ready on arrival, on a worker, as `_update_river_window` does for the rivers' window. It is empty when nothing flies by itself.
 - `--ui-shot` skips the title's splash. To capture the splash, launch the game with no arguments and grab the screen during the splash.
 
 ## Blender
