@@ -778,7 +778,7 @@ func _frame() -> void:
 	_fade_close_lines()
 	_finish_river_build(false)
 	_finish_farms(false)
-	var shown: float = main.sim.fields_shown()
+	var shown: float = main.sim.fields_shown() if _farm_ready else 1.0   # the opening has people but no world yet
 	if shown != _fields_shown:
 		_fields_shown = shown
 		RenderingServer.global_shader_parameter_set("u_fields_shown", shown)
