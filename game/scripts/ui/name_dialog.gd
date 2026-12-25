@@ -31,7 +31,7 @@ const MODES := {
 	SANDBOX: ["Sandbox", "The world is yours to change", ["Everything is free, and nothing has to be earned", "Raise ranges, sink basins, and give or take what villages hold",
 		"Time runs as fast as 30 years a second"]],
 	CHRONICLES: ["Chronicles", "Follow peoples through their history", ["Mana pays for small changes to the land, Acumen for help to its people", "The game follows each change and shows whether it held",
-		"Time runs at up to a year a second; a change that holds earns 30 years"]],
+		"Time runs at up to a week a second; a change that holds earns 30 years"]],
 }
 
 

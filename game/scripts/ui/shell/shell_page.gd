@@ -64,6 +64,11 @@ func leave() -> void:
 	pass
 
 
+# With every snapshot: numbers that run on in place, without building the page again.
+func live() -> void:
+	pass
+
+
 # --- Reading the world ------------------------------------------------------------------------
 
 func society() -> Dictionary:
@@ -181,6 +186,6 @@ static func deed(plan_name: String, place: String) -> String:
 	if at < 0:
 		return plan_name
 	var words := plan_name.substr(0, at).strip_edges().split(" ")
-	while words.size() > 1 and words[-1] in ["of", "at", "under", "to", "from", "in", "the", "into"]:
+	while words.size() > 1 and words[-1] in ["of", "at", "under", "to", "from", "in", "the", "into", "over"]:
 		words.remove_at(words.size() - 1)
 	return " ".join(words)

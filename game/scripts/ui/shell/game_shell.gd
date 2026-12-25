@@ -26,6 +26,7 @@ const BAR := 56.0
 const WIDTH := 432.0
 const EDGE := 12.0
 const TRAIL_MAX := 16
+const STOP_RESULT := 7            # StopCause (sim/simulation.h)
 const REBUILD_MS := 900          # a page follows running time about once a second
 const COMPACT := 1700.0          # narrower than this, the bar's secondary buttons lose their words
 
@@ -33,7 +34,6 @@ var main: Node
 var active := false               # there is a planet to play with
 var people := false               # the age of life has begun
 var moving := false               # the trail is changing: nothing else may change it
-var waiting_for_watch := false   # time was let run until an intervention shows
 var before_jump := {}            # group id -> measure(), as the last jump began (this session only)
 
 var _trail: Array = []           # [{page, args, opened, scroll, pose}]
@@ -50,6 +50,10 @@ var _lit_key := ""
 var _pairs := {}                 # group id -> its trade partners
 var _pairs_key := []
 
+var time_note: TimeNote           # why time stopped, or what it runs to
+var _stop_seen := -1
+var _run_seen := []               # [paused, run_until]: the page says at once that time runs or stands
+var _settling := 0               # frames until a rebuilt page's wrapped text has its height
 var _marks: MapMarks
 var _bar: PanelContainer
 var _left: HBoxContainer
@@ -91,6 +95,9 @@ func setup(main_node: Node) -> void:
 	main.ui.move_child(_marks, 0)   # on the map: under every panel and tip
 	_build_bar()
 	_build_workspace()
+	time_note = TimeNote.new()
+	add_child(time_note)
+	time_note.setup(self)
 	_middle.add_child(main.ui.time_row)
 	for b in main.ui.bar_end:
 		_end_slot.add_child(b)
@@ -283,9 +290,12 @@ func sync(state: Dictionary) -> void:
 		_arrive()
 	var so: Dictionary = state.get("society", {})
 	_sync_bar(so)
+	time_note.sync(state)
 	if people:
 		_sync_watches(so)
 		_sync_jump(so)
+		if _page != null:
+			_page.live()
 	elif not _welcomed and not main.in_ages():
 		_welcomed = true
 		open("build", {"section": 0})
@@ -310,8 +320,8 @@ func welcome() -> void:
 # Another planet or another save: nothing of this one's trail applies.
 func reset() -> void:
 	_welcomed = false
-	waiting_for_watch = false
 	before_jump = {}
+	_stop_seen = -1
 	_watch_seen = {}
 	_jumps_seen = -1
 	_pairs = {}
@@ -343,22 +353,38 @@ func _sync_bar(so: Dictionary) -> void:
 	var words := "Generations"
 	var ready := false
 	if j.get("running", false):
-		words = "Year %d of %d" % [mini(int(float(main.state.get("era_years", 0.0)) - float(j["from"])) + 1, int(j["years"])), int(j["years"])]
-	elif j.get("can", false):
-		ready = main.mode_rules().get("earned_jump", false)
-		words = "%d years ready" % int(j.get("years", 30)) if ready else "Generations"
+		words = passing_words(main.state)
 	else:
-		var left := -1
-		for w in so.get("watches", []):
-			if int(w["state"]) == 0 and (left < 0 or int(w["seasons_left"]) < left):
-				left = int(w["seasons_left"])
-		if left >= 0:
-			words = "Following, %s left" % ShellPage.seasons(left)
+		# Years held and unspent never hide what is still being followed.
+		ready = j.get("can", false) and main.mode_rules().get("earned_jump", false)
+		var next := soonest(so)
+		var left := "" if next.is_empty() else "%s left" % ShellPage.seasons(int(next["seasons_left"]))
+		if ready:
+			words = "%d years ready" % int(j.get("years", 30)) + ("" if left == "" else "  ·  " + left)
+		elif left != "":
+			words = "Following, " + left
 	_gen.text = words
 	var kind := "PrimaryButton" if ready else ""
 	if String(_gen.theme_type_variation) != kind:
 		_gen.theme_type_variation = kind
 		UiMotion.rewire(_gen)
+
+
+# The followed act that shows next ({}: none). The bar, the page and the line under the play button
+# all count down to this one.
+static func soonest(so: Dictionary) -> Dictionary:
+	var next := {}
+	for w in so.get("watches", []):
+		if int(w["state"]) == 0 and (next.is_empty() or int(w["seasons_left"]) < int(next["seasons_left"])):
+			next = w
+	return next
+
+
+# How far a generation's passing has come: "Year 18 of 30".
+static func passing_words(state: Dictionary) -> String:
+	var j: Dictionary = state["society"]["jump"]
+	var years := int(j["years"])
+	return "Year %d of %d" % [mini(int(float(state.get("era_years", 0.0)) - float(j["from"])) + 1, years), years]
 
 
 func powers_shown() -> bool:
@@ -573,6 +599,7 @@ static func _buttons(from: Node) -> Array:
 func _after_build() -> void:
 	_page_key = _page.key()
 	_page_ms = Time.get_ticks_msec()
+	_settling = 3
 	_title.text = _page.title()
 	_subtitle.text = _page.subtitle()
 	_subtitle.visible = _subtitle.text != ""
@@ -781,11 +808,9 @@ func clear_side() -> float:
 
 # --- Interventions and generations --------------------------------------------------------------------
 
-# Time runs at the speed chosen until something followed is judged.
+# Time runs until something followed is judged, passing over milestones (sim/society.h, RunUntil).
 func wait_for_watch() -> void:
-	waiting_for_watch = true
-	main.set_paused(false)
-	refresh_page()
+	main.sim.run_until(TimeNote.RESULT)
 
 
 func take_jump() -> void:
@@ -798,17 +823,20 @@ func take_jump() -> void:
 
 
 func _sync_watches(so: Dictionary) -> void:
-	var settled := false
 	for w in so.get("watches", []):
 		var k := int(w["record"])
 		var now := int(w["state"])
 		if _watch_seen.has(k) and int(_watch_seen[k]) == 0 and now != 0:
-			settled = true
 			main.ui.flash("“%s” %s." % [String(w["what"]), "held" if now == 1 else "did not hold"])
 		_watch_seen[k] = now
-	if settled and waiting_for_watch:
-		waiting_for_watch = false
-		main.set_paused(true)
+	var run := [main.state.get("paused", false), so.get("run_until", 0)]
+	if run != _run_seen:
+		_run_seen = run
+		refresh_page()
+	var stop: Dictionary = main.state.get("last_stop", {})
+	var judged := int(stop.get("cause", 0)) == STOP_RESULT and int(stop["serial"]) != _stop_seen and _stop_seen >= 0
+	_stop_seen = int(stop.get("serial", 0))
+	if judged:
 		if showing() != "generations":
 			open("generations", {})
 		refresh_page()
@@ -958,15 +986,26 @@ func _place() -> void:
 		var column: Control = _workspace.get_child(0)
 		var rest := column.get_combined_minimum_size().y - _scroll.get_combined_minimum_size().y
 		var h := minf(_body.get_combined_minimum_size().y, maxf(120.0, tall - rest))
-		if not is_equal_approx(h, _scroll.custom_minimum_size.y):
+		# New text is measured unwrapped until it has been laid out: the panel keeps its height meanwhile.
+		_settling = maxi(_settling - 1, 0)
+		if _settling == 0 and not is_equal_approx(h, _scroll.custom_minimum_size.y):
 			_scroll.custom_minimum_size.y = h
 		if _workspace.size.y > _workspace.get_combined_minimum_size().y + 0.5:
 			_workspace.reset_size()
 	var side := covered()
 	# What is said over the land stands in the middle of the land that shows.
-	for c in [part2._alerts, part2._notice]:
-		if c != null:
-			c.position.x = (width - side - c.size.x) * 0.5
+	# Beside the left edge's panels where there is room, over them (and they move down) where there is not.
+	var layers: LayerPanel = main.ui.layers
+	var column := 0.0
+	for c in [layers, main.outliner]:
+		if c.visible:
+			column = maxf(column, EDGE + c.size.x)
+	time_note.place(column + EDGE, width - side - EDGE * 2.0 - Compass.SIZE, BAR + 6.0)
+	var under := time_note.size.y + 2.0 if time_note.visible else 0.0
+	var top := BAR + EDGE + (under if time_note.position.x < column else 0.0)
+	for c in [[part2._alerts, 68.0], [part2._notice, 112.0]]:
+		if c[0] != null:
+			c[0].position = Vector2((width - side - c[0].size.x) * 0.5, c[1] + under)
 	var compass: Control = main.ui.compass
 	compass.offset_right = -side - EDGE
 	compass.offset_left = compass.offset_right - Compass.SIZE
@@ -982,10 +1021,9 @@ func _place() -> void:
 	var foot := EDGE
 	if main.ui.continent_map.visible:
 		foot = -main.ui.continent_map.offset_top + 8.0
-	var layers: LayerPanel = main.ui.layers
-	layers.position = Vector2(EDGE, BAR + EDGE)
-	layers.fit(size.y - BAR - EDGE - foot)
-	var y := BAR + EDGE
+	layers.position = Vector2(EDGE, top)
+	layers.fit(size.y - top - foot)
+	var y := top
 	if layers.visible:
 		y += layers.size.y + 8.0
 	if main.outliner.visible:

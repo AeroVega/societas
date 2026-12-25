@@ -50,7 +50,7 @@ func build() -> void:
 				main.ui.flash("Done. Watch what they make of it.")
 				shell.back.call_deferred()
 				return
-			main.set_paused(true)
+			main.set_paused(true, "your change is made; let time run to see what comes of it")
 			shell.open.call_deferred("generations", {"made": true}, "replace")
 			return
 		if Time.get_ticks_msec() - _sent_ms > 5000:

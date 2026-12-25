@@ -23,7 +23,7 @@ namespace news {
 
 constexpr int kKinds = 16;          // matches InterruptKind 0..15 in society.h
 constexpr size_t kMaxFeed = 60;     // newest items kept in the live feed
-constexpr double kActedYears = 25.0;  // places the player acted on stay priority this long
+constexpr double kActedYears = 25.0;  // news is marked as near an act for this long
 
 enum class FirstScope : int32_t {
     None = 0,
@@ -71,6 +71,7 @@ struct Event {
     FirstScope first = FirstScope::None;
     int32_t subkind = -1;           // ProblemKind for trouble, practice index for culture
     std::string place_name;         // optional place or region label for summaries
+    bool own = false;               // the outcome of an act the player made: it always matters
 };
 
 struct ScoreParts {

@@ -24,7 +24,7 @@ In Part 2, open **Make a promise**. Take one promise now, save it for a crisis, 
 * **Put down roots** asks whether a place can sustain permanent homes. At least one village must stand in four seasons. Different villages can qualify.
 * **Many fires** asks how much growth the land can bear. In eight seasons the population must reach the whole-person target set 2% above its starting level, rounded up.
 
-The current season counts first. Seasons need not be consecutive. Someone must survive the final season. Use **Next season** to finish just one and pause. The gold dots and coral strokes show the results. Open the Record to trace the verdict back to the choice. The promises are private. A band has no idea what you wanted from it.
+The current season counts first. Seasons need not be consecutive. Someone must survive the final season. Use **Next season** to let just one run and stop. The gold dots and coral strokes show the results. Open the Record to trace the verdict back to the choice. The promises are private. A band has no idea what you wanted from it.
 
 ### A scene worth building toward
 
@@ -68,7 +68,7 @@ The storm at Lilada has a prequel. In year eleven two homes have enough to eat t
 
 In Part 2, press **B** to choose one community. The flame reduces that group's food requirement by a fifth. A branch belongs to this watch if it leaves the founding group or any of its new branches during the watch. It keeps its identity if it moves or changes people. The world pauses on each split. Click a settlement label or row and choose **See two futures**. Two isolated copies of the current world play out up to eight seasons, assuming no other intervention. A dashed line shows the first new band in that path. The forecast ends when the watch does, and it cannot tell you whether a place would be founded later.
 
-**Pass the flame** commits it for four seasons, unless the group disappears or the watch ends. **Up to a year** stops for an earlier handoff, split or pause. The main goal is 90 seasons out of 100 in which every branch gets at least 90% of what it needs, with at least one surviving group. If three different branches each carried the flame for four seasons as well, the player earns 12 mana. A verdict in the Record links back to the start. The map stays available until you light a new flame.
+**Pass the flame** commits it for four seasons, unless the group disappears or the watch ends. **Run to the next decision** stops for a handoff, a split or trouble at one of these homes. The main goal is 90 seasons out of 100 in which every branch gets at least 90% of what it needs, with at least one surviving group. If three different branches each carried the flame for four seasons as well, the player earns 12 mana. A verdict in the Record links back to the start. The map stays available until you light a new flame.
 
 I tried leaving the flame in one home throughout the watch. It met the food goal but missed the sharing reward. Moving it to each new branch as soon as possible, then returning it to the first village, missed the food goal by one season. Waiting four more seasons before starting that rotation met both goals. These comparisons start at the lighting of the flame. The playable shortcut begins twelve seasons into that watch, at a split in the possible futures.
 

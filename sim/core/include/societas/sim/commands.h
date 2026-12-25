@@ -46,10 +46,10 @@ enum class CommandType : int32_t {
     // Part 2: ease the restless ground (a volcano or a fault) nearest `brush.center` (sim/upheaval.h).
     EaseGround = 23,
     Promise = 24,  // act selects a five-year promise
-    NextSeason = 25,  // advance to the next seasonal result and pause
+    NextSeason = 25,  // at once to the season's end, and pause: past any speed cap, so refused where there is one (RunUntil::Season)
     LightFlame = 26,  // act: the founding group
     PassFlame = 27,   // act: a living branch of the current line
-    FlameYear = 28,   // up to four seasons, stopping for a decision
+    FlameYear = 28,   // the same for up to four seasons, stopping for a decision
     ThirdPath = 29,   // act: best forecast; text and center: a possible camp
     Inspire = 30,     // act: group, speed_index: calling, rite or envoy mission
     Climate = 31,     // speed_index: WeatherTool, act: wind turn
@@ -90,8 +90,10 @@ enum class CommandType : int32_t {
     RestoreAge = 58,    // this chapter's land as it was before the player changed it
     // Clear Instruments: a playtester's hold on Part 2's clock (Simulation::Playtest); never a player's.
     Playtest = 59,      // the PlaytestAid `act`, on or off by `flag` (RunToYear: the era year in `brush.strength`)
+    // Let Time Run (society.h, RunUntil).
+    RunUntil = 60,      // `act` a RunUntil: time runs until a result, a decision or the season's end, or (0) under ordinary rules again
 };
-constexpr int32_t kLastCommandType = 59;
+constexpr int32_t kLastCommandType = 60;
 constexpr int32_t kFirstShapingCommand = 45;
 constexpr int32_t kLastShapingCommand = 55;
 
@@ -184,6 +186,12 @@ struct Command {
         Command c;
         c.type = CommandType::GenerationJump;
         c.act = start ? 1 : 0;
+        return c;
+    }
+    static Command run_until(int32_t goal) {
+        Command c;
+        c.type = CommandType::RunUntil;
+        c.act = goal;
         return c;
     }
     static Command set_speed(int index) {
