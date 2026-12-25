@@ -26,7 +26,7 @@
 # counted from the way its pier runs. "at": "fall" looks at the foot of the nearest waterfall, or with "sea": true
 # of the nearest stream that leaps into the sea, with the heading counted from facing it. "at": "crossing" looks at the nearest crossing of a "kind"
 # (CrossingView.Kind, a bridge unless it is named), with the heading counted from the way over it; "road": false at one no road
-# goes over any more, "nth": n at the next ones out. "map" keeps the settlement symbols and the
+# goes over any more, "nth": n at the next ones out. "overlay": n shows that map (Globe.OVERLAYS; 9 is Knowledge) with its land glyphs. "map" keeps the settlement symbols and the
 # routes, for the regional views. "view" is a view line copied from the game (scripts/playtest/view_line.gd) in place of
 # the place, the pose and the sun: the picture is then of exactly that view, light and clouds. A view may name its "save" (a file
 # name without its ending): a run takes only its own save's views. Run it with tools/settlement-shots.ps1.
@@ -280,6 +280,7 @@ func _shots(views_path: String, save_name: String, only: String) -> int:
 			var over: Vector3 = (way["b"] as Vector3) - (way["a"] as Vector3) if way.has("a") else (way["far"] as Vector3) - at
 			heading += atan2(over.dot(f[2]), over.dot(f[1]))
 			main.sun_hold = _sun_of(at, v.get("sun", SUN))
+		main.set_overlay(int(v.get("overlay", 0)))
 		main.rig.frame(at, float(v["km"]) / _planet_km(), heading, deg_to_rad(float(v["tilt"])))
 		await _settle(at)
 		if v.get("ui", false):
