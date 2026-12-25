@@ -35,6 +35,10 @@ func subtitle() -> String:
 	return ""
 
 
+func preferred_width() -> float:
+	return GameShell.WIDTH
+
+
 # The buttons at the foot, always in view: the next thing to do last.
 func footer() -> Array[Control]:
 	return []

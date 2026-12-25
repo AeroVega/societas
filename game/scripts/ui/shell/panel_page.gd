@@ -17,6 +17,10 @@ func subtitle() -> String:
 	return main.ui.part2.panel_subtitle(args["panel"])
 
 
+func preferred_width() -> float:
+	return main.ui.part2.panel_width(args["panel"])
+
+
 func key() -> Array:
 	return main.ui.part2.panel_key(args["panel"])
 

@@ -322,6 +322,38 @@ struct ScoreSample {
     double population = 0.0;
     double poorest = 1.0;    // food per person in the worst-fed group at its last harvest (1 = a year's need)
     double happiness = 1.0;  // how secure food has been: the share of the last five years people ate fully
+    // Sprint 7 (Read the World): richer annual chart series (saved in appendix from save version 55).
+    bool detailed = false;
+    int32_t poorest_group = -1;
+    std::string poorest_name;
+    double births = 0.0;
+    double deaths = 0.0;
+    double food_made = 0.0;
+    double food_eaten = 0.0;
+    double reserves_avg = 1.0;  // population-weighted mean food_year (1 = 12 months)
+    int32_t bands = 0, villages = 0, towns = 0, cities = 0;
+    double trade = 0.0;         // total goods arrived along open routes that year
+    int32_t practices_world = 0;
+    double practices_avg = 0.0;
+    double farmed_cells = 0.0;
+    double forest_left = 1.0;   // remaining share (0..1) of natural forest across known land
+};
+
+// Per-people and per-place annual snapshot for comparing one entity against the world.
+struct ChartEntity {
+    int32_t id = -1;
+    float population = 0.0f;
+    float food_year = 1.0f;
+    float food_made = 0.0f;
+    float food_eaten = 0.0f;
+    float trade = 0.0f;
+    float practices = 0.0f;
+};
+
+struct ChartSlice {
+    double years = 0.0;
+    std::vector<ChartEntity> peoples;
+    std::vector<ChartEntity> places;
 };
 
 // --- The world the society lives on (derived, never saved) --------------------------
@@ -835,6 +867,8 @@ struct Society {
     }
     void save_play(ByteWriter &w) const;
     bool load_play(ByteReader &r, int cells);
+    void save_charts(ByteWriter &w) const;
+    bool load_charts(ByteReader &r);
     std::vector<GreatPerson> lives;
     static constexpr int reward = 2;
     static constexpr int options = SettlementAtlas + 1;
@@ -936,6 +970,11 @@ struct Society {
     double last_plenty_years = 0.0; // the last generation-of-plenty award
     double last_again_years = -1e9; // the last award for coming through hard times again
     std::vector<ScoreSample> scores;
+    std::vector<ChartSlice> chart_slices;  // Sprint 7: per-people/per-place annual comparison series (save v55+)
+    double year_births = 0.0;
+    double year_deaths = 0.0;
+    double year_food_made = 0.0;
+    double year_food_eaten = 0.0;
     Attention attention = Attention::Problems;
     RunUntil run_until = RunUntil::None;
     bool news_never_stops = false;  // a playtester's switch (PlaytestAid::NoStops): not saved
@@ -1178,8 +1217,10 @@ struct SocietyView {
 void build_society_view(SocietyView &view, const Society &s, SocietyWorld &world, double now_years);
 void refresh_trade_geography(Society &s, SocietyWorld &world, const Species &species, double now);
 
-// The three dials, now.
+// The three dials, now (plus the richer annual series when world is supplied).
 ScoreSample score_now(const Society &s, double now_years);
+ScoreSample score_now(const Society &s, const SocietyWorld *world, double now_years);
+ChartSlice chart_slice_now(const Society &s, double now_years);
 // A people by name: "the Tavi", or the species' own name for the first people.
 std::string people_label(const Society &s, const Species &species, int32_t people);
 

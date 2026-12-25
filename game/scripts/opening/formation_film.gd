@@ -56,6 +56,9 @@ var _strikes := PackedVector4Array()
 var _heats := PackedVector4Array()
 var _dirs := []                # where each great body strikes, in the field's axes
 var _skip: Button
+var _progress_box: PanelContainer
+var _progress_label: Label
+var _progress_bar: ProgressBar
 var _veil: ColorRect
 var _fade := 0.0               # 0 nothing, above 0 a dip to dark under way
 var _dip := 0                  # 1 going dark, -1 coming back
@@ -87,14 +90,52 @@ func _ready() -> void:
 	_veil.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	root.add_child(_veil)
 	_skip = Button.new()
-	_skip.theme_type_variation = "QuietButton"
 	_skip.text = Controls.text("Skip ({cancel})")
 	_skip.focus_mode = Control.FOCUS_NONE
+	_skip.custom_minimum_size = Vector2(154, 44)
+	ShellTheme.set_font_size(_skip, ShellTheme.BODY)
+	_skip.add_theme_font_override("font", ShellTheme.medium())
+	_skip.add_theme_color_override("font_color", OpeningLook.IVORY)
+	_skip.add_theme_color_override("font_hover_color", OpeningLook.GOLD)
+	var skip_box := UiTheme._box(Color(OpeningLook.CHARCOAL, 0.88), Color(OpeningLook.GOLD, 0.48), 6, 8)
+	skip_box.content_margin_left = 18
+	skip_box.content_margin_right = 18
+	var skip_hover := skip_box.duplicate()
+	skip_hover.bg_color = Color(OpeningLook.CHARCOAL, 0.96)
+	skip_hover.border_color = OpeningLook.GOLD
+	_skip.add_theme_stylebox_override("normal", skip_box)
+	_skip.add_theme_stylebox_override("hover", skip_hover)
+	_skip.add_theme_stylebox_override("pressed", skip_hover)
 	_skip.modulate.a = 0.0
 	_skip.pressed.connect(skip)
 	root.add_child(_skip)
 	_skip.set_anchors_and_offsets_preset(Control.PRESET_BOTTOM_RIGHT, Control.PRESET_MODE_MINSIZE, 28)
-	create_tween().tween_property(_skip, "modulate:a", 0.75, 0.8).set_delay(1.2)
+
+	_progress_box = PanelContainer.new()
+	_progress_box.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_progress_box.add_theme_stylebox_override("panel", UiTheme._box(Color(OpeningLook.CHARCOAL, 0.84), Color(OpeningLook.GOLD, 0.28), 6, 10))
+	var pcol := VBoxContainer.new()
+	pcol.add_theme_constant_override("separation", 6)
+	pcol.custom_minimum_size.x = 300
+	_progress_box.add_child(pcol)
+	_progress_label = Label.new()
+	_progress_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	ShellTheme.set_font_size(_progress_label, ShellTheme.SMALL)
+	_progress_label.add_theme_color_override("font_color", OpeningLook.IVORY)
+	pcol.add_child(_progress_label)
+	_progress_bar = ProgressBar.new()
+	_progress_bar.show_percentage = false
+	_progress_bar.min_value = 0.0
+	_progress_bar.max_value = 1.0
+	_progress_bar.custom_minimum_size = Vector2(280, 6)
+	_progress_bar.add_theme_stylebox_override("fill", UiTheme._box(OpeningLook.GOLD, Color(0, 0, 0, 0), 3, 0))
+	pcol.add_child(_progress_bar)
+	_progress_box.modulate.a = 0.0
+	root.add_child(_progress_box)
+	_progress_box.set_anchors_and_offsets_preset(Control.PRESET_CENTER_BOTTOM, Control.PRESET_MODE_MINSIZE, 28)
+
+	create_tween().tween_property(_skip, "modulate:a", 0.96, 0.7).set_delay(0.8)
+	create_tween().tween_property(_progress_box, "modulate:a", 0.92, 0.7).set_delay(0.8)
 	if reduced or not Game.settings.formation_film:
 		skip()
 
@@ -125,6 +166,9 @@ func skip() -> void:
 		return
 	skipped = true
 	_skip.visible = false
+	if _progress_box != null:
+		_progress_label.text = "Finishing planet setup…"
+		_progress_bar.value = 1.0
 	_say("skip")
 
 
@@ -171,6 +215,20 @@ func _process(delta: float) -> void:
 		push_error("The planet was not made in %d seconds: showing the main scene as it is." % int(GIVE_UP))
 		_finish()
 		return
+	if _progress_box != null and not skipped:
+		var share := clampf(t / END, 0.0, 1.0)
+		_progress_bar.value = share
+		var rem := maxi(ceili(END - t), 1)
+		if t >= HOLD_AT - 0.01 and not ready:
+			_progress_label.text = "Shaping terrain and climate…"
+		elif t < FIRST:
+			_progress_label.text = "Gathering planetesimals  ·  %d s left" % rem
+		elif t < GIANT:
+			_progress_label.text = "Accretion and impacts  ·  %d s left" % rem
+		elif t < BARE_FROM:
+			_progress_label.text = "Molten world  ·  %d s left" % rem
+		else:
+			_progress_label.text = "Cooling crust and sky  ·  %d s left" % rem
 	_show(t)
 	if t >= END and _dip == 0:
 		_finish()

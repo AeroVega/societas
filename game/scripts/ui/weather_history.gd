@@ -166,9 +166,9 @@ func _select(t: Dictionary, keep: int) -> void:
 		name_label.clip_text = true
 		name_label.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
 		name_label.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-		name_label.add_theme_font_size_override("font_size", 13)
+		ShellTheme.set_font_size(name_label, ShellTheme.SMALL)
 		line.add_child(name_label)
-		var number := UiTheme.heading("%+.1f" % net, 14)
+		var number := UiTheme.heading("%+.1f" % net, ShellTheme.SMALL)
 		number.add_theme_color_override("font_color", GAIN if net > 0 else LOSS)
 		line.add_child(number)
 		_rows.add_child(b)
@@ -198,8 +198,12 @@ func _follow(c: Dictionary, jump: bool) -> void:
 		b.set_pressed_no_signal(b.get_meta("group") == _group)
 	_current = main.sim.get_group(_group)
 	_find.disabled = _current.is_empty()
+	_find.tooltip_text = "This group can no longer be traced." if _find.disabled else "Fly to where this group lives now."
 	_follow_button.disabled = _current.is_empty()
-	_aim.disabled = _current.is_empty() or main.state.society.mana < main.tool_cost(0)
+	_follow_button.tooltip_text = "This group can no longer be traced." if _follow_button.disabled else "Carry the flame with this group."
+	var need_rain: float = main.tool_cost(0)
+	_aim.disabled = _current.is_empty() or main.state.society.mana < need_rain
+	_aim.tooltip_text = ("This group can no longer be traced." if _current.is_empty() else ("Needs at least %s Mana to aim rain." % Part2Hud.mana_price(need_rain) if main.state.society.mana < need_rain else "Aim rain at this group."))
 	var words := "When the weather changed, %s lived here." % Part2Hud.num(c.population)
 	if not _current.is_empty():
 		var where := "Still here" if _current.cell == c.cell else "Now at %s" % _current.place
@@ -259,4 +263,4 @@ func _draw_sky() -> void:
 	var dir := (head - path[-2]).normalized()
 	_sky.draw_polyline(PackedVector2Array([head - dir.rotated(0.52) * 8, head, head - dir.rotated(-0.52) * 8]), UiTheme.TEXT, 2, true)
 	_sky.draw_string(font, Vector2(0, 67), ["Turned left", "Prevailing wind", "Turned right"][_trace.turn + 1],
-		HORIZONTAL_ALIGNMENT_CENTER, w, 13, UiTheme.TEXT)
+		HORIZONTAL_ALIGNMENT_CENTER, w, ShellTheme.px(ShellTheme.MIN_FONT), UiTheme.TEXT)

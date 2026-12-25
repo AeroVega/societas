@@ -988,6 +988,12 @@ func _place() -> void:
 	_marks.visible = _page != null and not ledger
 	var tall := size.y - BAR - EDGE * 2.0
 	if want:
+		var base_w: float = _page.preferred_width()
+		var want_w := minf(maxf(base_w, WIDTH * clampf(ShellTheme.text_scale, 1.0, 1.2)), maxf(WIDTH, width - EDGE * 2.0))
+		if not is_equal_approx(_workspace.custom_minimum_size.x, want_w):
+			_workspace.custom_minimum_size.x = want_w
+			_workspace.offset_left = -want_w - EDGE
+			_workspace.reset_size()
 		var column: Control = _workspace.get_child(0)
 		var rest := column.get_combined_minimum_size().y - _scroll.get_combined_minimum_size().y
 		var h := minf(_body.get_combined_minimum_size().y, maxf(120.0, tall - rest))
@@ -1042,7 +1048,7 @@ func _place() -> void:
 
 # How much of the map's right side is under the workspace.
 func covered() -> float:
-	return WIDTH + EDGE if _workspace.visible and not _workspace.has_meta("ui_motion_closing") else 0.0
+	return (_workspace.custom_minimum_size.x + EDGE) if _workspace.visible and not _workspace.has_meta("ui_motion_closing") else 0.0
 
 
 func _unhandled_input(event: InputEvent) -> void:

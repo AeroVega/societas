@@ -139,11 +139,15 @@ func footer() -> Array[Control]:
 	if main.free_play():
 		var go := ShellTheme.button("Making it…" if _sent >= 0 else "Make this change", _do, "PrimaryButton")
 		go.disabled = not can
+		if go.disabled:
+			go.tooltip_text = "Applying this change now." if _sent >= 0 else String(_plan.get("reason", "This change cannot be made here."))
 		out.append(go)
 		return out
 	var words := "Making it…" if _sent >= 0 else ("Spend %s Mana" % Part2Hud.mana_price(float(_plan.get("cost", 0.0))) if _plan.get("affordable", false) else "Not enough Mana")
 	var b := ShellTheme.button(words, _do, "PrimaryButton")
 	b.disabled = not can
+	if b.disabled:
+		b.tooltip_text = "Applying this change now." if _sent >= 0 else ("Wait until you have %s Mana (you earn Mana each year and from milestones)." % Part2Hud.mana_price(float(_plan.get("cost", 0.0))) if not _plan.get("affordable", false) else String(_plan.get("reason", "This change cannot be made here.")))
 	out.append(b)
 	return out
 

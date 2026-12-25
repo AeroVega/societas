@@ -274,7 +274,8 @@ std::shared_ptr<Snapshot> build_snapshot(const Simulation &sim, uint64_t version
     }
     if (reuse_derived_match || prev_derived_match) {
         auto copy_derived_scalars = [&](const Snapshot &src) {
-            s->score = src.score_era_years == s->era_years ? src.score : score_now(s->society, s->era_years);
+            const SocietyWorld *sw = sim.locked() && sim.society_world().ready() ? &sim.society_world() : nullptr;
+            s->score = src.score_era_years == s->era_years && src.score.detailed ? src.score : score_now(s->society, sw, s->era_years);
             s->score_era_years = s->era_years;
             s->land_use_key = src.land_use_key;
             s->routes_key = src.routes_key;
@@ -312,11 +313,11 @@ std::shared_ptr<Snapshot> build_snapshot(const Simulation &sim, uint64_t version
             copy_derived_scalars(*prev);
         }
     } else if (sim.locked()) {
-        s->score = score_now(s->society, s->era_years);
+        const auto &world = sim.society_world();
+        s->score = score_now(s->society, world.ready() ? &world : nullptr, s->era_years);
         s->score_era_years = s->era_years;
         s->rivers = sim.society_view_cached().rivers;
         s->crossings = sim.society_view_cached().crossings;
-        const auto &world = sim.society_world();
         const auto &drain = world.drainage();
         const auto &grid = world.grid();
         s->river_homes.reserve(s->society.groups.size());

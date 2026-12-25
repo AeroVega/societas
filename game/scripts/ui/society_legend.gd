@@ -108,8 +108,8 @@ static func _note(box: VBoxContainer, text: String) -> void:
 	l.text = text
 	l.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	l.custom_minimum_size.x = 300
-	l.add_theme_font_size_override("font_size", UiTheme.FONT_SIZE - 3)
-	l.add_theme_color_override("font_color", UiTheme.MUTED)
+	ShellTheme.set_font_size(l, ShellTheme.SMALL)
+	l.add_theme_color_override("font_color", ShellTheme.MUTED)
 	box.add_child(l)
 
 
@@ -122,7 +122,7 @@ static func _lines(box: VBoxContainer) -> void:
 		row.add_child(LineKey.new(int(k[0])))
 		var l := Label.new()
 		l.text = k[1]
-		l.add_theme_font_size_override("font_size", UiTheme.FONT_SIZE - 3)
+		ShellTheme.set_font_size(l, ShellTheme.SMALL)
 		row.add_child(l)
 		box.add_child(row)
 
@@ -164,7 +164,7 @@ static func _swatches(box: VBoxContainer, items: Array, per_row := 2) -> void:
 		grid.add_child(sw)
 		var l := Label.new()
 		l.text = String(it[0])
-		l.add_theme_font_size_override("font_size", UiTheme.FONT_SIZE - 3)
+		ShellTheme.set_font_size(l, ShellTheme.SMALL)
 		grid.add_child(l)
 	box.add_child(grid)
 
@@ -187,13 +187,13 @@ static func _ramp(box: VBoxContainer, colours: Array, labels: Array, unit: Strin
 	for i in labels.size():
 		var l := Label.new()
 		l.text = String(labels[i])
-		l.add_theme_font_size_override("font_size", UiTheme.FONT_SIZE - 3)
+		ShellTheme.set_font_size(l, ShellTheme.MIN_FONT)
 		l.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 		l.horizontal_alignment = HORIZONTAL_ALIGNMENT_LEFT if i == 0 else (HORIZONTAL_ALIGNMENT_RIGHT if i == labels.size() - 1 else HORIZONTAL_ALIGNMENT_CENTER)
 		row.add_child(l)
 	box.add_child(row)
 	var u := Label.new()
 	u.text = unit
-	u.add_theme_font_size_override("font_size", UiTheme.FONT_SIZE - 3)
-	u.add_theme_color_override("font_color", UiTheme.MUTED)
+	ShellTheme.set_font_size(u, ShellTheme.SMALL)
+	u.add_theme_color_override("font_color", ShellTheme.MUTED)
 	box.add_child(u)

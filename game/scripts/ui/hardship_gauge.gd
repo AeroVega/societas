@@ -34,11 +34,11 @@ func _draw() -> void:
 	var color := UiTheme.MUTED if value < 0.0 else GOOD.lerp(HARD, value if higher_is_harder else 1.0 - value)
 	if not compact:
 		var font := get_theme_default_font()
-		var fs := UiTheme.FONT_SIZE - 2
-		draw_string(font, Vector2(0, 12), title, HORIZONTAL_ALIGNMENT_LEFT, -1, fs, UiTheme.MUTED)
+		var fs := ShellTheme.px(ShellTheme.MIN_FONT)
+		draw_string(font, Vector2(0, fs), title, HORIZONTAL_ALIGNMENT_LEFT, -1, fs, UiTheme.MUTED)
 		var width := font.get_string_size(display, HORIZONTAL_ALIGNMENT_LEFT, -1, fs).x
-		draw_string(font, Vector2(size.x - width, 12), display, HORIZONTAL_ALIGNMENT_LEFT, -1, fs, color)
-	var track := Rect2(1, 1 if compact else 19, size.x - 2, 5)
+		draw_string(font, Vector2(size.x - width, fs), display, HORIZONTAL_ALIGNMENT_LEFT, -1, fs, color)
+	var track := Rect2(1, 1 if compact else 21, size.x - 2, 5)
 	draw_rect(track, Color(1, 1, 1, 0.11))
 	if value >= 0.0:
 		draw_rect(Rect2(track.position, Vector2(track.size.x * value, track.size.y)), color)

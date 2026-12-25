@@ -90,10 +90,11 @@ func _fill() -> void:
 	_box.add_child(ShellPage.small("The save “Before the age of life” keeps this world as it is now, so you can come back and begin again."))
 	_foot.add_child(ShellTheme.button("Keep building", func(): close()))
 	var nature := ShellTheme.button("Leave it to nature", _confirm)
-	nature.tooltip_text = "The first people begin where the land suits them best."
+	nature.tooltip_text = "Not ready yet: finish stabilizing the planet's climate and liquid water first." if not ready else "The first people begin where the land suits them best."
 	nature.disabled = not ready
 	_foot.add_child(nature)
 	_begin = ShellTheme.button("Choose where they begin", _choose_start, "PrimaryButton")
+	_begin.tooltip_text = "Not ready yet: finish stabilizing the planet's climate and liquid water first." if not ready else "Pick where the first people begin on the globe."
 	_begin.disabled = not ready
 	_foot.add_child(_begin)
 

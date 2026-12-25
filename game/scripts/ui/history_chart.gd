@@ -15,7 +15,7 @@ var _temp := PackedFloat64Array()
 
 
 func _ready() -> void:
-	custom_minimum_size = Vector2(0, 92)
+	custom_minimum_size = Vector2(0, 108)
 	tooltip_text = "Orange: carbon dioxide (ppm, log scale). Blue: global mean temperature (°C).\nThe span is the last stretch of simulated time."
 
 
@@ -46,15 +46,15 @@ static func format_span(years: float) -> String:
 
 func _draw() -> void:
 	var font := get_theme_default_font()
-	var fs := 11
-	var plot := Rect2(34, 4, size.x - 72, size.y - 20)
+	var fs := ShellTheme.px(ShellTheme.MIN_FONT)
+	var plot := Rect2(44, 6, size.x - 94, size.y - 26)
 	draw_rect(plot, Color(0, 0, 0, 0.25))
 	for i in 4:
 		var y := plot.position.y + plot.size.y * i / 3.0
 		draw_line(Vector2(plot.position.x, y), Vector2(plot.end.x, y), GRID_COLOR)
 	var n := _time.size()
 	if n < 2:
-		draw_string(font, Vector2(plot.position.x + 6, plot.position.y + 16), "Collecting history...",
+		draw_string(font, Vector2(plot.position.x + 6, plot.position.y + 20), "Collecting history...",
 			HORIZONTAL_ALIGNMENT_LEFT, -1, fs, TEXT_COLOR)
 		return
 	var t0 := _time[0]
@@ -87,9 +87,9 @@ func _draw() -> void:
 	draw_polyline(t_pts, TEMP_COLOR, 1.5, true)
 	draw_polyline(co2_pts, CO2_COLOR, 1.5, true)
 	# Axis labels: CO2 range on the left, temperature range on the right.
-	draw_string(font, Vector2(0, plot.position.y + 10), "%.0f" % exp(lmid + lhalf), HORIZONTAL_ALIGNMENT_LEFT, -1, fs, CO2_COLOR)
+	draw_string(font, Vector2(0, plot.position.y + 13), "%.0f" % exp(lmid + lhalf), HORIZONTAL_ALIGNMENT_LEFT, -1, fs, CO2_COLOR)
 	draw_string(font, Vector2(0, plot.end.y), "%.0f" % exp(lmid - lhalf), HORIZONTAL_ALIGNMENT_LEFT, -1, fs, CO2_COLOR)
-	draw_string(font, Vector2(plot.end.x + 4, plot.position.y + 10), "%.1f°" % (tmid + thalf), HORIZONTAL_ALIGNMENT_LEFT, -1, fs, TEMP_COLOR)
-	draw_string(font, Vector2(plot.end.x + 4, plot.end.y), "%.1f°" % (tmid - thalf), HORIZONTAL_ALIGNMENT_LEFT, -1, fs, TEMP_COLOR)
-	draw_string(font, Vector2(plot.position.x, size.y - 2), "last " + format_span(span), HORIZONTAL_ALIGNMENT_LEFT, -1, fs, TEXT_COLOR)
-	draw_string(font, Vector2(plot.end.x - 150, size.y - 2), "CO₂ ppm   °C", HORIZONTAL_ALIGNMENT_RIGHT, 150, fs, TEXT_COLOR)
+	draw_string(font, Vector2(plot.end.x + 5, plot.position.y + 13), "%.1f°" % (tmid + thalf), HORIZONTAL_ALIGNMENT_LEFT, -1, fs, TEMP_COLOR)
+	draw_string(font, Vector2(plot.end.x + 5, plot.end.y), "%.1f°" % (tmid - thalf), HORIZONTAL_ALIGNMENT_LEFT, -1, fs, TEMP_COLOR)
+	draw_string(font, Vector2(plot.position.x, size.y - 3), "last " + format_span(span), HORIZONTAL_ALIGNMENT_LEFT, -1, fs, TEXT_COLOR)
+	draw_string(font, Vector2(plot.end.x - 160, size.y - 3), "CO₂ ppm   °C", HORIZONTAL_ALIGNMENT_RIGHT, 160, fs, TEXT_COLOR)

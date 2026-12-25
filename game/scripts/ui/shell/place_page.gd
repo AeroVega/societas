@@ -9,6 +9,7 @@ const NEEDS := [["salt_met", 3], ["timber_met", 4], ["fiber_met", 5], ["wool_met
 const MET := 0.97
 
 var _g := {}
+var _note_voice := ""
 
 
 func title() -> String:
@@ -37,6 +38,7 @@ func marks() -> Array:
 
 func build() -> void:
 	_g = main.sim.get_group(int(args.get("group", -1)))
+	_note_voice = ""
 	if args.has("note"):
 		_note(args["note"])
 	if _g.is_empty():
@@ -58,7 +60,8 @@ func _note(note: Dictionary) -> void:
 		box.add_child(para(String(note.get("title", "")), ShellTheme.TEXT))
 	box.add_child(small(String(note.get("text", "")), ShellTheme.SPOKEN))
 	if String(note.get("voice", "")) != "":
-		box.add_child(voice(String(note["voice"]), String(note.get("speaker", ""))))
+		_note_voice = String(note["voice"]).strip_edges()
+		box.add_child(voice(_note_voice, String(note.get("speaker", ""))))
 
 
 func _happening() -> void:
@@ -85,7 +88,7 @@ func _happening() -> void:
 	box.add_child(para("They are hungry now, with food for %s ahead." % ahead if float(_g.get("hunger", 0.0)) > 0.1
 		else "They have food for %s ahead." % ahead))
 	var said := shell.newest_voice(int(_g["id"])) as Dictionary
-	if not said.is_empty():
+	if not said.is_empty() and String(said["text"]).strip_edges() != _note_voice:
 		box.add_child(voice(String(said["text"]), "%s, year %d" % [String(said["speaker"]), Game.part2_year(float(said["years"]))]))
 
 
@@ -105,6 +108,8 @@ func footer() -> Array[Control]:
 	var on: bool = main.follows(1, id)
 	var closer := ShellTheme.button(Travel.CLOSER[main.travel.nearness(_g)], func(): main.travel.closer_to_town(_g))
 	closer.disabled = main.travel.nearness(_g) == 2
+	if closer.disabled:
+		closer.tooltip_text = "Already zoomed down to street level."
 	var out: Array[Control] = [ShellTheme.button("Stop following" if on else "Follow this place", func():
 			main.follow(1, id, not on)
 			shell.refresh_page()),

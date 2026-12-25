@@ -617,17 +617,30 @@ vec3 hardship_colour(float land, vec3 up) {
 	vec2 data = texture(hardship_map, hardship_uv(up)).rg;
 	vec3 land_col = hardship_land(data.r / max(0.01, data.g));
 	if (hardship_layer == 9) {
-		// The start picker's floor (sim/start.h): land a first band could begin on
-		// shows green, richer where a bad year still feeds it; the rest is grey.
+		// Sprint 7 (7.7): high-contrast eligible vs ineligible start land that does not
+		// rely on green against grey: bright warm gold for eligible sites, dark hatched
+		// slate for ineligible land, and a luminous contour along the boundary.
 		float feed = clamp(data.r / max(0.01, data.g), 0.0, 1.0);
-		vec3 good = mix(vec3(0.17, 0.42, 0.38), vec3(0.62, 0.80, 0.42), feed);
-		land_col = mix(vec3(0.17, 0.18, 0.19), good, smoothstep(0.35, 0.65, data.g));
+		float elig = smoothstep(0.35, 0.65, data.g);
+		float u_h = dot(up, normalize(vec3(0.7, 0.2, 0.68))) * 1100.0;
+		float fw_h = fwidth(u_h);
+		float hatch = mix(step(0.72, fract(u_h)), 0.28, smoothstep(0.15, 0.5, fw_h));
+		vec3 bad = mix(vec3(0.14, 0.16, 0.21), vec3(0.08, 0.09, 0.13), hatch);
+		vec3 good = mix(vec3(0.76, 0.56, 0.20), vec3(0.99, 0.89, 0.50), feed);
+		float rim = 1.0 - smoothstep(0.04, 0.22, abs(data.g - 0.5));
+		land_col = mix(bad, good, elig);
+		land_col = mix(land_col, vec3(1.0, 0.96, 0.82), rim * 0.55);
 	}
 	vec3 col = mix(hardship_sea(), land_col, land);
 	if (dot(hardship_focus, hardship_focus) > 0.5) {
 		float arc = length(up - hardship_focus);
-		float ring = 1.0 - smoothstep(0.0015, 0.004, abs(arc - 0.026));
-		col = mix(col, vec3(0.97, 0.98, 0.88), ring);
+		// Bold double-contrast target ring: dark halo + crisp white ring + center dot.
+		float halo = 1.0 - smoothstep(0.0055, 0.0085, abs(arc - 0.028));
+		float ring = 1.0 - smoothstep(0.0022, 0.0046, abs(arc - 0.028));
+		float dot_halo = 1.0 - smoothstep(0.0065, 0.0095, arc);
+		float dot_core = 1.0 - smoothstep(0.0035, 0.0055, arc);
+		col = mix(col, vec3(0.03, 0.04, 0.06), max(halo * 0.88, dot_halo * 0.88));
+		col = mix(col, vec3(1.0, 1.0, 1.0), max(ring, dot_core));
 	}
 	return col;
 }

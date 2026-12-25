@@ -34,6 +34,13 @@ static func theme() -> Theme:
 	return t
 
 
+static func refresh_theme() -> void:
+	if _theme == null:
+		return
+	_theme.default_font_size = ShellTheme.px(ShellTheme.BODY)
+	_theme.set_font_size("font_size", "TooltipLabel", ShellTheme.px(ShellTheme.SMALL))
+
+
 # A line of the title's menu: words alone. The one under the pointer or the keys is gold, with a
 # short stroke of gold before it.
 static func menu_item(text: String, callback: Callable, size: int) -> Button:

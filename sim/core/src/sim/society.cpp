@@ -702,7 +702,102 @@ void Society::save_appendix(ByteWriter &w) const {
     save_projects(w);
     save_atlas(w);
     for (const Group &g : groups) w.put(g.town);
-    save_play(w);  // version 50: Sandbox or Chronicles, the interventions followed, the jump, the resource edits
+    save_play(w);    // version 50: Sandbox or Chronicles, the interventions followed, the jump, the resource edits
+    save_charts(w);  // version 55: Sprint 7 detailed annual chart series and per-entity history
+}
+
+void Society::save_charts(ByteWriter &w) const {
+    w.put(year_births);
+    w.put(year_deaths);
+    w.put(year_food_made);
+    w.put(year_food_eaten);
+    for (const Group &g : groups) {
+        w.put(g.chart_food_made);
+        w.put(g.chart_food_eaten);
+    }
+    w.put<uint32_t>(static_cast<uint32_t>(scores.size()));
+    for (const ScoreSample &s : scores) {
+        w.put<uint8_t>(s.detailed ? 1 : 0);
+        if (!s.detailed) continue;
+        w.put(s.poorest_group);
+        w.put_string(s.poorest_name);
+        w.put(s.births);
+        w.put(s.deaths);
+        w.put(s.food_made);
+        w.put(s.food_eaten);
+        w.put(s.reserves_avg);
+        w.put(s.bands);
+        w.put(s.villages);
+        w.put(s.towns);
+        w.put(s.cities);
+        w.put(s.trade);
+        w.put(s.practices_world);
+        w.put(s.practices_avg);
+        w.put(s.farmed_cells);
+        w.put(s.forest_left);
+    }
+    w.put<uint32_t>(static_cast<uint32_t>(chart_slices.size()));
+    auto put_entity = [&](const ChartEntity &e) {
+        w.put(e.id);
+        w.put(e.population);
+        w.put(e.food_year);
+        w.put(e.food_made);
+        w.put(e.food_eaten);
+        w.put(e.trade);
+        w.put(e.practices);
+    };
+    for (const ChartSlice &sl : chart_slices) {
+        w.put(sl.years);
+        w.put<uint32_t>(static_cast<uint32_t>(sl.peoples.size()));
+        for (const ChartEntity &e : sl.peoples) put_entity(e);
+        w.put<uint32_t>(static_cast<uint32_t>(sl.places.size()));
+        for (const ChartEntity &e : sl.places) put_entity(e);
+    }
+}
+
+bool Society::load_charts(ByteReader &r) {
+    if (!get_finite(r, year_births) || !get_finite(r, year_deaths) ||
+        !get_finite(r, year_food_made) || !get_finite(r, year_food_eaten))
+        return false;
+    for (Group &g : groups) {
+        if (!get_finite(r, g.chart_food_made) || !get_finite(r, g.chart_food_eaten)) return false;
+    }
+    uint32_t n = 0;
+    if (!r.get(n) || n != scores.size()) return false;
+    for (ScoreSample &s : scores) {
+        uint8_t det = 0;
+        if (!r.get(det) || det > 1) return false;
+        s.detailed = det != 0;
+        if (!s.detailed) continue;
+        if (!r.get(s.poorest_group) || !r.get_string(s.poorest_name, 512) ||
+            !get_finite(r, s.births) || !get_finite(r, s.deaths) ||
+            !get_finite(r, s.food_made) || !get_finite(r, s.food_eaten) ||
+            !get_finite(r, s.reserves_avg) ||
+            !r.get(s.bands) || !r.get(s.villages) || !r.get(s.towns) || !r.get(s.cities) ||
+            !get_finite(r, s.trade) || !r.get(s.practices_world) || !get_finite(r, s.practices_avg) ||
+            !get_finite(r, s.farmed_cells) || !get_finite(r, s.forest_left))
+            return false;
+    }
+    if (!r.get(n) || n > society::kMaxScores + 64) return false;
+    chart_slices.resize(n);
+    auto get_finite_f = [&](float &v) { return r.get(v) && std::isfinite(v); };
+    auto get_entity = [&](ChartEntity &e) {
+        return r.get(e.id) && get_finite_f(e.population) && get_finite_f(e.food_year) &&
+               get_finite_f(e.food_made) && get_finite_f(e.food_eaten) &&
+               get_finite_f(e.trade) && get_finite_f(e.practices);
+    };
+    for (ChartSlice &sl : chart_slices) {
+        uint32_t np = 0, ng = 0;
+        if (!get_finite(r, sl.years) || !r.get(np) || np > 4096) return false;
+        sl.peoples.resize(np);
+        for (ChartEntity &e : sl.peoples)
+            if (!get_entity(e)) return false;
+        if (!r.get(ng) || ng > 4096) return false;
+        sl.places.resize(ng);
+        for (ChartEntity &e : sl.places)
+            if (!get_entity(e)) return false;
+    }
+    return true;
 }
 
 // News That Scales (save version 35): overrides, rarity history and the live feed.
@@ -1124,6 +1219,12 @@ bool Society::load_appendix(ByteReader &r, int cells, bool before_people, uint32
     }
     if (!load_play(r, cells)) {
         error = "corrupt play mode";
+        return false;
+    }
+    chart_slices.clear();
+    year_births = year_deaths = year_food_made = year_food_eaten = 0.0;
+    if (version >= 55 && !load_charts(r)) {
+        error = "corrupt chart history";
         return false;
     }
     first_use_bits_count = road_at_count = static_cast<size_t>(-1);
@@ -3672,6 +3773,10 @@ void step_season(Ctx &x) {
         const double ration = std::clamp(g.stores / (need * horizon), 0.0, 1.0);
         const double eaten = need * ration;
         econ_take(g, eaten, true);
+        s.year_food_made += gained;
+        s.year_food_eaten += eaten;
+        g.chart_food_made += gained;
+        g.chart_food_eaten += eaten;
         g.hunger = 1.0 - ration;
         if (s.flame.active()) {
             const int idx = s.flame.index(g.id);
@@ -3721,6 +3826,7 @@ void step_season(Ctx &x) {
             dead = g.population * people::kHungerDeath * (g.hunger - people::kRationMargin) / (1.0 - people::kRationMargin);
             dead = std::min(dead, std::max(0.0, g.population - people::kMinGroup));
             g.population -= dead;
+            s.year_deaths += dead;
             lose_people(s, g, dead, 0.0);
         } else if (g.hunger < 0.02) {
             const double ratio = g.way == Way::Farming ? (g.last_harvest > 0.0 ? g.last_harvest / n : cap / n)
@@ -3731,8 +3837,10 @@ void step_season(Ctx &x) {
             // Sprint 11: food that comes by trade counts as land they have, and
             // short of timber they build, and grow, more slowly.
             const double room = (culture_land(world, g) + g.econ.food_in) / n;
-            g.population += g.population * r * 0.25 * timber_growth_factor(g) * std::clamp((ratio - 1.0) / 0.3, 0.0, 1.0) *
-                            std::clamp((room - people::kPrudentSurplus) / 0.3, 0.0, 1.0);
+            const double born = g.population * r * 0.25 * timber_growth_factor(g) * std::clamp((ratio - 1.0) / 0.3, 0.0, 1.0) *
+                                std::clamp((room - people::kPrudentSurplus) / 0.3, 0.0, 1.0);
+            g.population += born;
+            s.year_births += born;
         }
         if (g.hunger > society::kCrisisHunger) {
             g.econ.hungry_year = true;
@@ -3952,8 +4060,12 @@ void step_season(Ctx &x) {
     x.species.region_km = s.known_km;
     // The year's scores.
     if (sy == people::kSeasons - 1) {
-        s.scores.push_back(score_now(s, to));
+        s.scores.push_back(score_now(s, &world, to));
         if (s.scores.size() > society::kMaxScores) s.scores.erase(s.scores.begin());
+        s.chart_slices.push_back(chart_slice_now(s, to));
+        if (s.chart_slices.size() > society::kMaxScores) s.chart_slices.erase(s.chart_slices.begin());
+        s.year_births = s.year_deaths = s.year_food_made = s.year_food_eaten = 0.0;
+        for (Group &g : s.groups) g.chart_food_made = g.chart_food_eaten = 0.0;
         ledger::remember_year(s, to);
     }
 }
@@ -4083,19 +4195,172 @@ void build_society_view(SocietyView &v, const Society &s, SocietyWorld &world, d
     }
 }
 
-ScoreSample score_now(const Society &s, double now) {
+ScoreSample score_now(const Society &s, double now) { return score_now(s, nullptr, now); }
+
+ScoreSample score_now(const Society &s, const SocietyWorld *world, double now) {
     ScoreSample sc;
     sc.years = now;
     sc.population = s.population();
-    double poorest = 9.0, happy = 0.0, n = 0.0;
+    sc.detailed = true;
+    sc.births = s.year_births;
+    sc.deaths = s.year_deaths;
+    sc.food_made = s.year_food_made;
+    sc.food_eaten = s.year_food_eaten;
+    double poorest = 9.0, happy = 0.0, n = 0.0, res_sum = 0.0;
+    uint32_t world_prac_mask = 0;
+    double prac_sum = 0.0;
+    int32_t settled = 0;
+    const Group *worst = nullptr;
     for (const Group &g : s.groups) {
-        poorest = std::min(poorest, g.food_year);
+        if (g.food_year < poorest) {
+            poorest = g.food_year;
+            worst = &g;
+        }
         happy += g.population * std::min(g.well_seasons, 20) / 20.0;
+        res_sum += g.population * std::clamp(g.food_year, 0.0, 4.0);
         n += g.population;
+        if (g.survival.mobile()) {
+            ++sc.bands;
+        } else if (g.rank >= static_cast<int32_t>(SettlementLevel::City)) {
+            ++sc.cities;
+        } else if (g.rank == static_cast<int32_t>(SettlementLevel::Town)) {
+            ++sc.towns;
+        } else {
+            ++sc.villages;
+        }
+        int32_t gp = 0;
+        for (int p = 0; p < culture::kPractices; ++p)
+            if (g.culture.uses(p)) {
+                world_prac_mask |= (1u << p);
+                ++gp;
+            }
+        if (!g.survival.mobile()) {
+            prac_sum += gp;
+            ++settled;
+        }
     }
     sc.poorest = s.groups.empty() ? 1.0 : std::clamp(poorest, 0.0, 1.5);
+    sc.poorest_group = worst ? worst->id : -1;
+    if (worst) sc.poorest_name = !worst->name.empty() ? worst->name : worst->place;
     sc.happiness = n > 0.0 ? happy / n : 1.0;
+    sc.reserves_avg = n > 0.0 ? res_sum / n : 1.0;
+    int32_t pw = 0;
+    for (int p = 0; p < culture::kPractices; ++p)
+        if ((world_prac_mask >> p) & 1u) ++pw;
+    sc.practices_world = pw;
+    sc.practices_avg = settled > 0 ? prac_sum / settled : 0.0;
+    for (const Route &r : s.routes)
+        if (r.open) sc.trade += std::max(r.arrived_last, r.arrived);
+    if (world && world->ready()) {
+        const auto &drain = world->drainage();
+        double farmed = 0.0;
+        std::unordered_map<int32_t, double> clearance;
+        for (const Group &g : s.groups) {
+            if (g.cell < 0 || g.cell >= world->grid().cell_count()) continue;
+            const LandYield y = world->yield_with_flow(g.cell, drain.flow_km3[static_cast<size_t>(g.cell)]);
+            double fields = 0.0;
+            if (g.way == Way::Farming && y.farm() > 0.0)
+                fields = std::clamp(people::kFarmLabour * g.population / y.farm(), 0.3, 1.0);
+            farmed += fields * g.footprint();
+            const double built = std::clamp((std::log1p(g.population) / std::log1p(50000.0) - 0.62) / 0.33, 0.0, 1.0);
+            const double clr = std::clamp(fields * 0.88 + built * 0.44, 0.0, 0.94);
+            if (clr > 0.0) {
+                clearance[g.cell] = std::max(clearance[g.cell], clr);
+                for (int32_t ec : g.extent) clearance[ec] = std::max(clearance[ec], clr * 0.85);
+            }
+        }
+        sc.farmed_cells = farmed;
+        double forest_orig = 0.0, forest_rem = 0.0;
+        const int n_cells = world->grid().cell_count();
+        const int lim = std::min(n_cells, static_cast<int>(s.known.size()));
+        for (int c = 0; c < lim; ++c) {
+            if (!s.known[static_cast<size_t>(c)] || !drain.land[static_cast<size_t>(c)]) continue;
+            const double f0 = economy::forest_index(world->normal_rain(c), world->normal_temp(c));
+            if (f0 <= 1e-4) continue;
+            forest_orig += f0;
+            const auto it = clearance.find(c);
+            const double clr = it != clearance.end() ? it->second : 0.0;
+            forest_rem += f0 * (1.0 - clr);
+        }
+        sc.forest_left = forest_orig > 1e-4 ? std::clamp(forest_rem / forest_orig, 0.0, 1.0) : 1.0;
+    }
     return sc;
+}
+
+ChartSlice chart_slice_now(const Society &s, double now) {
+    ChartSlice sl;
+    sl.years = now;
+    std::unordered_map<int32_t, double> place_trade;
+    for (const Route &r : s.routes) {
+        if (!r.open) continue;
+        const double amt = std::max(r.arrived_last, r.arrived);
+        place_trade[r.from] += amt;
+        place_trade[r.to] += amt;
+    }
+    std::unordered_map<int32_t, ChartEntity> by_people;
+    std::unordered_map<int32_t, double> people_food_w;
+    std::unordered_map<int32_t, uint32_t> people_prac;
+    std::vector<ChartEntity> all_places;
+    all_places.reserve(s.groups.size());
+    int32_t poorest_id = -1;
+    double poorest_val = 9.0;
+    for (const Group &g : s.groups) {
+        if (g.food_year < poorest_val) {
+            poorest_val = g.food_year;
+            poorest_id = g.id;
+        }
+        int32_t gp = 0;
+        uint32_t pmask = 0;
+        for (int p = 0; p < culture::kPractices; ++p)
+            if (g.culture.uses(p)) {
+                ++gp;
+                pmask |= (1u << p);
+            }
+        const double tr = place_trade.count(g.id) ? place_trade[g.id] : 0.0;
+        ChartEntity pe;
+        pe.id = g.id;
+        pe.population = static_cast<float>(g.population);
+        pe.food_year = static_cast<float>(g.food_year);
+        pe.food_made = static_cast<float>(g.chart_food_made);
+        pe.food_eaten = static_cast<float>(g.chart_food_eaten);
+        pe.trade = static_cast<float>(tr);
+        pe.practices = static_cast<float>(gp);
+        all_places.push_back(pe);
+
+        ChartEntity &pp = by_people[g.people];
+        pp.id = g.people;
+        pp.population += static_cast<float>(g.population);
+        people_food_w[g.people] += g.population * std::clamp(g.food_year, 0.0, 4.0);
+        pp.food_made += static_cast<float>(g.chart_food_made);
+        pp.food_eaten += static_cast<float>(g.chart_food_eaten);
+        pp.trade += static_cast<float>(tr);
+        people_prac[g.people] |= pmask;
+    }
+    sl.peoples.reserve(by_people.size());
+    for (auto &[pid, pp] : by_people) {
+        pp.food_year = pp.population > 0.0f ? static_cast<float>(people_food_w[pid] / pp.population) : 1.0f;
+        int32_t pc = 0;
+        const uint32_t m = people_prac[pid];
+        for (int p = 0; p < culture::kPractices; ++p)
+            if ((m >> p) & 1u) ++pc;
+        pp.practices = static_cast<float>(pc);
+        sl.peoples.push_back(pp);
+    }
+    std::sort(sl.peoples.begin(), sl.peoples.end(), [](const ChartEntity &a, const ChartEntity &b) { return a.id < b.id; });
+    // Keep up to 160 largest places plus any followed places and the lowest-reserve place.
+    constexpr size_t kMaxSlicePlaces = 160;
+    if (all_places.size() > kMaxSlicePlaces) {
+        std::stable_sort(all_places.begin(), all_places.end(), [&](const ChartEntity &a, const ChartEntity &b) {
+            const bool a_keep = a.id == poorest_id || ledger::follows(s, ledger::FollowKind::Place, a.id);
+            const bool b_keep = b.id == poorest_id || ledger::follows(s, ledger::FollowKind::Place, b.id);
+            if (a_keep != b_keep) return a_keep;
+            return a.population > b.population;
+        });
+        all_places.resize(kMaxSlicePlaces);
+    }
+    std::sort(all_places.begin(), all_places.end(), [](const ChartEntity &a, const ChartEntity &b) { return a.id < b.id; });
+    sl.places = std::move(all_places);
+    return sl;
 }
 
 std::string people_label(const Society &s, const Species &species, int32_t people) {
@@ -4217,7 +4482,8 @@ void begin_society(Society &s, SocietyWorld &world, const Species &species, doub
     s.known.clear();
     settle_known_land(s, world);  // planetwide: the land round the first bands
     refresh_outlooks(x);
-    s.scores.push_back(score_now(s, now));
+    s.scores.push_back(score_now(s, &world, now));
+    s.chart_slices.push_back(chart_slice_now(s, now));
     s.challenges.refresh(s, world);
 }
 

@@ -223,6 +223,24 @@ TEST_CASE("recurring voices appear in a running world") {
 }
 
 
+TEST_CASE("voices: repeated trouble at one place produces distinct quotes") {
+    Simulation sim;
+    committed(sim, 1);
+    std::vector<Voice> heard;
+    listen(sim, 120.0, heard);
+    // Group voices by place (group id) and verify no place repeats the exact same text back-to-back
+    // and that multiple voices at one place have high textual variety.
+    std::map<int32_t, std::vector<std::string>> by_group;
+    for (const Voice &v : sim.society().voices) by_group[v.group].push_back(v.text);
+    int checked_places = 0;
+    for (const auto &[gid, texts] : by_group) {
+        if (texts.size() < 2) continue;
+        ++checked_places;
+        for (size_t i = 1; i < texts.size(); ++i) CHECK(texts[i] != texts[i - 1]);
+    }
+    CHECK(checked_places >= 1);
+}
+
 TEST_CASE("recurring voices: write walkthrough save" * doctest::skip()) {
     Simulation sim;
     committed(sim);

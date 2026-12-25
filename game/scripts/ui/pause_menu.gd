@@ -58,7 +58,9 @@ func open() -> void:
 	_was_paused = main.state.get("paused", false)
 	main.set_paused(true)
 	_revert_button.disabled = not main.has_safe_point()
+	_revert_button.tooltip_text = "No safe point saved yet: one is saved automatically when the first warning sign of a runaway appears." if _revert_button.disabled else "Back to when the first warning sign of a runaway appeared (saved then, automatically)."
 	_before_life_button.disabled = not main.has_before_life_save()
+	_before_life_button.tooltip_text = "Available once you begin the age of life (saved automatically before locking the planet)." if _before_life_button.disabled else "Back to your world as it was when you began the age of life (saved then, automatically), to begin again."
 	_show(_menu)
 	# The world dims as the menu settles in front of it.
 	UiMotion.reveal(self, Vector2(0.5, 0.5), false)

@@ -49,6 +49,8 @@ func _draw() -> void:
 	if camera == null or _anchors.size() != _casts.size():
 		return
 	var font := get_theme_default_font()
+	var fs := ShellTheme.px(ShellTheme.MIN_FONT)
+	var h := maxf(26.0, fs + 10.0)
 	var now := float(view.main.state.get("era_years", 0.0))
 	for i in _casts.size():
 		var at := view._screen_point(camera, _anchors[i])
@@ -56,11 +58,13 @@ func _draw() -> void:
 			continue
 		var e: Dictionary = _casts[i]
 		var line := words(e, now)
-		var w := font.get_string_size(line, HORIZONTAL_ALIGNMENT_LEFT, -1, 13).x + 40.0
-		var rect := Rect2(at + Vector2(-w * 0.5, -88.0), Vector2(w, 24.0))
-		draw_line(at, Vector2(at.x, rect.end.y), Color(INK, 0.9 * _on), 3.0)
-		draw_circle(at, 5.0, Color(INK, 0.9 * _on), true, -1, true)
+		var w := font.get_string_size(line, HORIZONTAL_ALIGNMENT_LEFT, -1, fs).x + 42.0
+		var rect := Rect2(at + Vector2(-w * 0.5, -88.0), Vector2(w, h))
+		draw_line(at, Vector2(at.x, rect.end.y), Color(INK, 0.92 * _on), 3.0)
+		draw_circle(at, 5.0, Color(INK, 0.92 * _on), true, -1, true)
 		draw_circle(at, 3.0, Color(UiTheme.TEXT, _on), true, -1, true)
-		draw_rect(rect, Color(INK, 0.9 * _on))
-		UiIcons.draw(self, Part2Hud.TOOL_ICONS[_tool(e)], Rect2(rect.position + Vector2(8, 4), Vector2(16, 16)), Color(UiTheme.TEXT, _on))
-		draw_string(font, rect.position + Vector2(30, 17), line, HORIZONTAL_ALIGNMENT_LEFT, -1, 13, Color(UiTheme.TEXT, _on))
+		draw_rect(rect, Color(INK, 0.94 * _on))
+		draw_rect(rect, Color(1, 1, 1, 0.22 * _on), false, 1.0)
+		UiIcons.draw(self, Part2Hud.TOOL_ICONS[_tool(e)], Rect2(rect.position + Vector2(8, (h - 16.0) * 0.5), Vector2(16, 16)), Color(UiTheme.TEXT, _on))
+		var ty := rect.position.y + h * 0.5 + (font.get_ascent(fs) - font.get_descent(fs)) * 0.5
+		draw_string(font, Vector2(rect.position.x + 30.0, ty), line, HORIZONTAL_ALIGNMENT_LEFT, -1, fs, Color(UiTheme.TEXT, _on))

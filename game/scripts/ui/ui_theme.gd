@@ -5,13 +5,13 @@
 class_name UiTheme
 extends RefCounted
 
-const FONT_SIZE := 17
+const FONT_SIZE := 18
 const BG := Color(0.035, 0.04, 0.05)            # behind the menus
-const PANEL := Color(0.075, 0.085, 0.105, 0.92)
+const PANEL := Color(0.075, 0.085, 0.105, 0.94)
 const PANEL_SOLID := Color(0.075, 0.085, 0.105)
-const LINE := Color(1, 1, 1, 0.08)              # hairline borders
-const TEXT := Color(0.90, 0.91, 0.93)
-const MUTED := Color(0.62, 0.66, 0.72)
+const LINE := Color(1, 1, 1, 0.10)              # hairline borders
+const TEXT := Color(0.92, 0.93, 0.95)
+const MUTED := Color(0.74, 0.77, 0.82)
 const ACCENT := Color(0.96, 0.76, 0.42)          # what is chosen, what to do next
 const VALUE := Color(0.75, 0.85, 1.0)           # live numbers
 const WARN := Color(1.0, 0.62, 0.2)
@@ -88,10 +88,10 @@ static func build() -> Theme:
 
 
 # A heading: the text's own colour, with weight.
-static func heading(text: String, size := FONT_SIZE + 1) -> Label:
+static func heading(text: String, size := FONT_SIZE + 2) -> Label:
 	var l := Label.new()
 	l.text = text
-	l.add_theme_font_size_override("font_size", size)
+	ShellTheme.set_font_size(l, size)
 	l.add_theme_font_override("font", ShellTheme.bold())
 	return l
 
@@ -101,7 +101,7 @@ static func note(text: String) -> Label:
 	var l := Label.new()
 	l.text = text
 	l.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-	l.add_theme_font_size_override("font_size", FONT_SIZE - 2)
+	ShellTheme.set_font_size(l, ShellTheme.SMALL)
 	l.add_theme_color_override("font_color", MUTED)
 	return l
 

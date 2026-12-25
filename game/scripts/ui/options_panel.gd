@@ -13,6 +13,7 @@ var _fullscreen: CheckBox
 var _vsync: CheckBox
 var _scale: HSlider
 var _scale_label: Label
+var _text_size: OptionButton
 var _autosave: OptionButton
 var _developer: CheckBox
 var _reduce_motion: CheckBox
@@ -77,6 +78,13 @@ func _ready() -> void:
 	_scale.value_changed.connect(func(v): _scale_label.text = "%d%%" % int(round(v * 100.0)))
 	_scale.drag_ended.connect(func(_changed): Game.set_setting("ui_scale", _scale.value))
 	_row(grid, "Interface scale", scale_row)
+
+	_text_size = OptionButton.new()
+	for n in Game.TEXT_SIZE_NAMES:
+		_text_size.add_item(n)
+	_text_size.tooltip_text = "Makes text larger across panels, legends, tables, charts and help without scaling the whole screen."
+	_text_size.item_selected.connect(func(i): Game.set_setting("text_size", Game.TEXT_SIZES[i]))
+	_row(grid, "Text size", _text_size)
 
 	_audio_save.one_shot = true
 	_audio_save.wait_time = 0.35
@@ -199,6 +207,12 @@ func refresh() -> void:
 	_vsync.set_pressed_no_signal(s.vsync)
 	_scale.set_value_no_signal(s.ui_scale)
 	_scale_label.text = "%d%%" % int(round(s.ui_scale * 100.0))
+	var ts_val := float(s.get("text_size", 1.0))
+	var ts_idx := 0
+	for i in Game.TEXT_SIZES.size():
+		if absf(Game.TEXT_SIZES[i] - ts_val) < absf(Game.TEXT_SIZES[ts_idx] - ts_val):
+			ts_idx = i
+	_text_size.select(ts_idx)
 	_autosave.select(maxi(0, Game.AUTOSAVE_MINUTES.find(s.autosave_minutes)))
 	_developer.set_pressed_no_signal(s.developer_mode)
 	_reduce_motion.set_pressed_no_signal(s.get("reduce_motion", false))
