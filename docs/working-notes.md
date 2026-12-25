@@ -34,10 +34,11 @@ Traps that have each cost someone a wasted round of work, for anyone changing or
 ## Godot tests and scripts
 
 - Several Godot test runs can share the machine, but start them about 10 seconds apart: starting together on one `game` folder, they clash over the copy of the DLL. Checks with short waits can still fail on a busy machine, so run the stage alone before suspecting the change.
-- A headless window is 64 × 64 px. Layout checks need a fixed reference height.
+- A headless window is 64 × 64 px. Layout checks need a fixed reference height, and small animals are too few pixels tall to be put on the land: set `root.size` first.
 - Held keys and drags move the camera by frame time, so on a slow machine a later check can start hundreds of kilometres away. Set `Engine.max_fps = 10` around the section to reproduce it, and send the camera to a known place before a check that depends on where it is.
 - A script run with `--script` cannot name the `Game` autoload, or a class that uses it, when it compiles. Use `root.get_node("Game")`. A script error can hang Godot instead of ending it: give every run a time limit.
 - `society_view.sync` runs only on a new snapshot, so never while paused. After loading a paused save, call it before taking a picture. Developer switches reach a paused core through `main.playtest.sync_core()`.
+- `rig.frame()` puts the long lens back to normal. Set `rig.lens` after it, not before.
 - Project a point on the ground with `rig.surface_at(dir)`, not the bare direction, or it lands hundreds of pixels off.
 
 ## Changing the simulation
@@ -49,9 +50,12 @@ Traps that have each cost someone a wasted round of work, for anyone changing or
 - **Derived values:** `Group::herd`, `crop` and `fibre` are not saved. Anything read every season must come from saved state, or a loaded world continues differently.
 - **Voices** added outside `chronicles.cpp` must count against `chronicles::kPerSeason`.
 - **Commands:** a new `CommandType` is refused once the planet is locked unless `Simulation::canonical` excepts it, and it then does nothing, silently.
+- **Sites and rivers:** a place's site is chosen against the rivers drawn at that moment and then kept, while a river's width drifts with the climate. A site worked out again later can lie 100 m off. Compare only sites chosen against the same river mask.
 - **Threads:** the worker pool in `parallel.cpp` is deliberately never destroyed. Joining its threads while the DLL unloads deadlocked Godot at exit.
 - **Ways:** `SocietyWorld::search` wades across inlets and `trade_search` does not. Compare days only between ways found by the same one.
 - **Directions:** Godot's (x, y, z) is the core's (x, -z, y). A direction copied from a script's output into a native test points somewhere else.
+- **Species of animals** are saved by their row in `wildlife_species.cpp`: add rows only at the end. `Table` (what each district could carry) is derived, so a change to a species reaches old worlds at once; how many there are is saved.
+- **A test that waits for a story** ("by year 800") moves with any change to food. Look for the event later in the same run before suspecting its cause.
 - **Seeds:** seed 1 stays one people until voyages part it, around year 1250. Use seed 22 for work on several peoples.
 
 ## Comparing two builds
@@ -86,6 +90,9 @@ Traps that have each cost someone a wasted round of work, for anyone changing or
 - `season_cos` follows an illustrative year whenever time runs fast, with people on the land too. Nothing that shows the real season may use it.
 - A flash check counts camera movement as flashing. Let a flight finish before measuring.
 - A dark tint over a black field bands: an 8-bit gradient of near-black colour shows one-level steps as bars on black. Keep such a layer hidden until the field it darkens is lit (`title.gd` does this for the shade).
+- To stand something on the ground, take the close surface only over known land; elsewhere the coarse one is what is drawn. Relief is drawn 12 times its height, so measure a distance to the camera with the drawn radius.
+- `RiverMaskMirror` holds rivers that are not drawn: reaches through a lake, and the end of a reach past its mouth (`NearestDirHit::past`, 1 where nothing of it is left). Waders first stood in dry grass there.
+- Lake ice begins to show at about 0.06 of cover, long before a shader's word for "frozen".
 - `--ui-shot` skips the title's splash. To capture the splash, launch the game with no arguments and grab the screen during the splash.
 
 ## Blender

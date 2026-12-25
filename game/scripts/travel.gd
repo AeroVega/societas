@@ -78,11 +78,12 @@ func to_animals(species: int, near: Vector3, group: int, words: String) -> bool:
 			at = _site(group, g["direction"])
 	else:
 		var places: PackedVector3Array = main.sim.wildlife_near(species, near.normalized(), 400)
+		main.wildlife.begin()
 		for there in places:
 			if main.locked() and not main.sim.knows_place(there):
 				continue
-			var spot: Vector3 = main.sim.wildlife_spot(species, there)
-			if spot != Vector3.ZERO:
+			var spot: Vector3 = main.sim.wildlife_spot(species, there, CameraRig.exaggeration_at(HERD_KM / _planet_km()))
+			if spot != Vector3.ZERO and (not main.locked() or main.sim.knows_place(spot)):
 				at = spot
 				break
 	if at == Vector3.ZERO:

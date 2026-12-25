@@ -34,7 +34,7 @@ func setup(main_node: Node) -> void:
 
 
 # The first time animals can be seen: what each model measures, and an empty instance for each level of detail.
-func _begin() -> bool:
+func begin() -> bool:
 	if not _names.is_empty():
 		return true
 	var book: WildlifeModel = load(DIR + "catalogue.res")
@@ -87,7 +87,7 @@ func update(sun: Vector3) -> void:
 func _update(sun: Vector3, delta: float) -> void:
 	var km: float = main.state.get("params", {}).get("radius_km", 6371.0)
 	var near: bool = main.rig.dist * km < SEEN_KM and main.region_view.low and main.globe.overlay == 0 and not hidden_for_test
-	if not near or not main.state.get("has_planet", false) or not _begin():
+	if not near or not main.state.get("has_planet", false) or not begin():
 		if _on:
 			reset()
 		visible = false

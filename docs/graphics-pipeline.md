@@ -118,6 +118,8 @@ Growths, stones and buildings for planets unlike Earth, shown in place of models
 
 ## Livestock
 
+**Where the planet's animals are counted (every world since save version 60), the pens are drawn empty** and the animals that a place keeps graze beside it, fowl and dogs among the houses, drawn by the wildlife view ([wildlife](wildlife.md)). The baked herds below are still the pens' models, and are drawn only where no animals are counted.
+
 Herds in the pens villages already have, so the count of models never changes: each herd is baked with its enclosure into a variant of the `livestock_pen` family (`game/assets/art/farm/livestock_pen.glb`; built by `herd_pen` in `societas_art.py`, section "Livestock"). The animals are drawn at the figures' diorama scale (`BEAST_SCALE`, 1.3 times life) and posed from the variant's plan, so LOD0 and LOD1 stand the same herd in the same places. A herd's pen is 730 to 1,930 triangles at `LOD0` and 340 to 880 at `LOD1`, against the plain pen's 422 and 182.
 
 - **Earth's herds** (13): `cattle` (rails, the shelter and trough, mixed coats), `zebu` (humped, in a thorn kraal with a calf pen), `buffalo` (water buffalo round a mud wallow, one lying in it), `yak` (tethered on a line behind a low wall of dung cakes), `sheep` (a dry-stone fold), `goats` (a fold with a heap of rock, one goat on top), `horses` (a three-rail corral, hay and a foal), `camels` and `bactrians` (one hump or two, standing at a tether line and couched by stacked saddles), `llamas` (an Andean stone corral, ear tassels), `reindeer` (a ring of leaning poles), `pigs` (wattle, a sty and a wallow, a few geese) and `geese` (a farmyard's run, a coop on legs, a pond).

@@ -51,7 +51,7 @@ Everything here happens once a year, at the harvest (`yearly_wildlife`).
 
 ## Near the camera
 
-`step_wildlife` divides the ground near the camera into tiles and asks the snapshot how many of each species live there. A herd's place, size and animals come from the tile and the planet's seed, so going away and coming back finds the same herds. Large animals are shown at 2.5 times their true density, because a true one would often leave an hour's flight empty.
+`step_wildlife` divides the ground near the camera into tiles and asks the snapshot how many of each species live there. A herd's place, size and animals come from the tile and the planet's seed, so going away and coming back finds the same herds. "Go and see them" uses the same rule (`wildlife_spot`), so the flight ends where a herd stands. Large animals are shown at 2.5 times their true density, because a true one would often leave an hour's flight empty.
 
 Every animal stands on the drawn ground, tilted to it. It keeps off water it cannot stand in, steep slopes and buildings. Rivers past their mouth are on the map but not drawn, so they hold no fish and no waders. Over frozen water nothing swims. Herds feed, rest, walk on, flee what hunts them, and take off if they are birds.
 

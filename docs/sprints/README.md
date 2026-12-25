@@ -14,6 +14,7 @@ Completed sprint reports and capture archives are retired once their behavior li
 
 ## Reports awaiting review
 
+- [Living ecology](living-ecology.md): the planet's animals as populations before, beside and without people, how peoples use, name and breed them, 45 models that move, with films, measurements and an owner playtest guide.
 - [The Age of Life](age-of-life.md): the interactive journey from the finished planet to its first people, with films of three worlds, an edited run, checks, performance and an owner playtest guide.
 - [First Light](first-light.md): the new title, New Game and planet formation film, with clips of each way through, checks and performance.
 - [Building a living planet](living-planet.md): the worldbuilding toolbox before the age of life, terrain shaped at every scale, a sea that follows its coasts, impacts, volcanoes and natural riches, with films, measurements and an owner playtest guide.

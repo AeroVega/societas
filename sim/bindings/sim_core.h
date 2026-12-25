@@ -84,7 +84,8 @@ public:
     void clear_wildlife();
     godot::Array wildlife_shown() const;
     int wildlife_index(const godot::String &species) const;  // -1: no such animal
-    godot::Vector3 wildlife_spot(int species, const godot::Vector3 &direction) const;
+    godot::Vector3 wildlife_ground(int species, const godot::Vector3 &direction) const;
+    godot::Vector3 wildlife_spot(int species, const godot::Vector3 &direction, double exaggeration) const;
     godot::PackedVector3Array wildlife_range(const godot::String &species, int most) const;
     godot::Array wildlife_at(const godot::Vector3 &direction) const;
     int wildlife_kinds() const;

@@ -479,7 +479,7 @@ void SimCore::_bind_methods() {
     ClassDB::bind_method(D_METHOD("clear_wildlife"), &SimCore::clear_wildlife);
     ClassDB::bind_method(D_METHOD("wildlife_shown"), &SimCore::wildlife_shown);
     ClassDB::bind_method(D_METHOD("wildlife_index", "species"), &SimCore::wildlife_index);
-    ClassDB::bind_method(D_METHOD("wildlife_spot", "species", "direction"), &SimCore::wildlife_spot);
+    ClassDB::bind_method(D_METHOD("wildlife_spot", "species", "direction", "exaggeration"), &SimCore::wildlife_spot);
     ClassDB::bind_method(D_METHOD("wildlife_range", "species", "most"), &SimCore::wildlife_range);
     ClassDB::bind_method(D_METHOD("wildlife_near", "species", "direction", "most"), &SimCore::wildlife_near);
     ClassDB::bind_method(D_METHOD("wildlife_kinds"), &SimCore::wildlife_kinds);

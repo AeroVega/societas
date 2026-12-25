@@ -735,6 +735,68 @@ uint64_t herd_key(int species, int face, int size, int i, int j) {
 }
 constexpr uint64_t kKeptKey = 1ull << 63;
 
+// One square of the ground a species is shared out over, on a face of the cube cut into n by n.
+struct Square {
+    int f, i, j, n;
+    core::Vec3 at(double a, double b) const { return core::cube_face_dir(f, ((i + a) / n) * 2.0 - 1.0, ((j + b) / n) * 2.0 - 1.0); }
+    std::array<core::Vec3, 4> corners() const { return {at(0, 0), at(1, 0), at(1, 1), at(0, 1)}; }
+};
+
+int squares_across(const Tiling &t, double R_m) { return std::max(1, static_cast<int>(std::ceil(R_m * core::kPi * 0.5 / t.size_m))); }
+
+// The herd a square may hold. Its throw of the dice comes from the planet and the square alone, so whoever asks
+// finds the same one: the view as it draws them, and the flight that goes to see them.
+struct Cast {
+    uint64_t key = 0;
+    Rng r;                 // after the throw
+    double thrown = 1.0;
+};
+
+Cast cast_of(const core::Snapshot &s, int species, const Square &q) {
+    Cast c;
+    c.key = herd_key(species, q.f, static_cast<int>(wild::species(species).size) % 11, q.i, q.j);
+    c.r = Rng{mix(c.key ^ (static_cast<uint64_t>(s.config.seed) * 0x9E3779B97F4A7C15ull))};
+    c.thrown = c.r.u();
+    return c;
+}
+
+// How likely the square is to hold one, by how many live in its cell. 0 where none do.
+double chance_of(const core::Snapshot &s, int species, const Square &q, int cell, bool of_year) {
+    const wild::Species &sp = wild::species(species);
+    const wild::State &count = s.society.wildlife;
+    const bool on_land = sp.medium == wild::Medium::Land;
+    const auto many = [&](int c) { return on_land ? wild::density_at(count, species, c, of_year) : wild::fullness_at(count, species, c, of_year); };
+    double per_km2 = many(cell);
+    if (per_km2 <= 0.0 && sp.medium == wild::Medium::Sea)   // the beach of a cell of land beside the sea
+        for (int e = s.grid->neighbor_begin(cell); e < s.grid->neighbor_end(cell); ++e) per_km2 = std::max(per_km2, many(s.grid->neighbor(e)));
+    if (per_km2 <= 0.0) return 0.0;
+    if (!on_land) return haunts(sp) * std::sqrt(per_km2);
+    const double R_km = s.params.radius_km;
+    const double side = core::length(q.at(1.0, 0.5) - q.at(0.0, 0.5)) * R_km, deep = core::length(q.at(0.5, 1.0) - q.at(0.5, 0.0)) * R_km;
+    // The greater beasts live so thinly that a true square kilometre is mostly empty: what the
+    // eye is given is two and a half times the count, alike for all of them.
+    const double gain = sp.size & (wild::kMedium | wild::kLarge | wild::kHuge | wild::kFowl) ? 2.5 : 1.0;
+    return std::min(0.92, per_km2 * gain * side * deep / (0.5 * (sp.band_lo + sp.band_hi)));
+}
+
+int number_of(const wild::Species &sp, double chance, Rng &r) {
+    const int number = static_cast<int>(sp.band_lo + (sp.band_hi - sp.band_lo) * r.u() * std::min(1.0, 0.5 + chance));
+    return std::clamp(number, 1, sp.size == wild::kFry ? 110 : sp.bond == wild::Bond::School ? 36 : sp.kg < 0.05 ? 130 : sp.size == wild::kFowl ? 42 : 60);
+}
+
+// A herd of the square, stood where it fits (h.set) or not at all.
+void stand(const WildlifeStep &step, Herd &h, const Cast &c, int model, int species, const Square &q, double chance, int &number, Rng &r) {
+    r = c.r;
+    h.key = c.key;
+    h.model = model;
+    h.species = species;
+    h.rng = c.r;
+    h.chance = static_cast<float>(c.thrown);
+    number = number_of(wild::species(species), chance, r);
+    step.people_herd(h, number);       // (its breadth decides where it fits)
+    h.set = step.place(h, q.corners().data(), tiling_of(wild::species(species)).size_m);
+}
+
 }  // namespace
 
 }  // namespace societas_bindings
@@ -868,7 +930,7 @@ PackedInt32Array SimCore::step_wildlife(double dt, const Vector3 &eye_v, const V
             if (eye_high > see) continue;
             const double flat = std::sqrt(see * see - eye_high * eye_high);
             // Squares of the cube's faces. Near a seam a square belongs to the face its middle is on.
-            const int n = std::max(1, static_cast<int>(std::ceil(g.R_m * core::kPi * 0.5 / t.size_m)));
+            const int n = squares_across(t, g.R_m);
             const core::Vec3 mid = core::normalize(below + (ahead - below) * std::min(1.0, 0.45 * flat / std::max(step.gap(below, ahead), 1.0)));
             int f = 0;
             double u = 0.0, v = 0.0;
@@ -877,46 +939,27 @@ PackedInt32Array SimCore::step_wildlife(double dt, const Vector3 &eye_v, const V
             const int far = static_cast<int>(std::ceil(flat / t.size_m)) + 1;
             for (int i = std::max(0, ci - far); i <= std::min(n - 1, ci + far); ++i)
                 for (int j = std::max(0, cj - far); j <= std::min(n - 1, cj + far); ++j) {
-                    const auto at = [&](double a, double b) { return core::cube_face_dir(f, ((i + a) / n) * 2.0 - 1.0, ((j + b) / n) * 2.0 - 1.0); };
-                    const core::Vec3 centre = at(0.5, 0.5);
+                    const Square q{f, i, j, n};
+                    const core::Vec3 centre = q.at(0.5, 0.5);
                     const double gap = core::length(centre * lifted - eye) * g.R_m;
                     if (gap > see + t.size_m * 0.7) continue;
                     const int cell = s.grid->cell_at(centre);
-                    const bool on_land = sp.medium == wild::Medium::Land;
-                    const auto many = [&](int c) { return on_land ? wild::density_at(count, sp_i, c, of_year) : wild::fullness_at(count, sp_i, c, of_year); };
-                    double per_km2 = many(cell);
-                    if (per_km2 <= 0.0 && sp.medium == wild::Medium::Sea)   // the beach of a cell of land beside the sea
-                        for (int e = s.grid->neighbor_begin(cell); e < s.grid->neighbor_end(cell); ++e)
-                            per_km2 = std::max(per_km2, many(s.grid->neighbor(e)));
-                    if (per_km2 <= 0.0) continue;
-                    if (!on_land && shut(cell)) continue;   // the water is shut
-                    const uint64_t key = herd_key(sp_i, f, static_cast<int>(sp.size) % 11, i, j);
-                    Rng r{mix(key ^ (static_cast<uint64_t>(s.config.seed) * 0x9E3779B97F4A7C15ull))};
-                    const double side = core::length(at(1.0, 0.5) - at(0.0, 0.5)) * g.R_m * 0.001, deep = core::length(at(0.5, 1.0) - at(0.5, 0.0)) * g.R_m * 0.001;
-                    const double band = 0.5 * (sp.band_lo + sp.band_hi);
-                    // The greater beasts live so thinly that a true square kilometre is mostly empty: what the
-                    // eye is given is two and a half times the count, alike for all of them.
-                    const double gain = sp.size & (wild::kMedium | wild::kLarge | wild::kHuge | wild::kFowl) ? 2.5 : 1.0;
-                    const double chance = on_land ? std::min(0.92, per_km2 * gain * side * deep / band) : haunts(sp) * std::sqrt(per_km2), throw_ = r.u();
-                    const auto was = g.herds.find(key);
+                    const double chance = chance_of(s, sp_i, q, cell, of_year);
+                    if (chance <= 0.0) continue;
+                    if (sp.medium != wild::Medium::Land && shut(cell)) continue;   // the water is shut
+                    const Cast c = cast_of(s, sp_i, q);
+                    const auto was = g.herds.find(c.key);
                     const bool stays = was != g.herds.end() && !was->second.leaving;
-                    if (throw_ > chance * (stays ? 1.3 : 1.0)) continue;
-                    here.insert(key);
+                    if (c.thrown > chance * (stays ? 1.3 : 1.0)) continue;
+                    here.insert(c.key);
                     if (was != g.herds.end()) {
                         was->second.leaving = false;
                         if (was->second.set || g.clock < was->second.retry) continue;
                     }
-                    Herd &h = g.herds[key];
-                    h.key = key;
-                    h.model = model;
-                    h.species = sp_i;
-                    h.rng = r;
-                    h.chance = static_cast<float>(throw_);
-                    int number = static_cast<int>(sp.band_lo + (sp.band_hi - sp.band_lo) * r.u() * std::min(1.0, 0.5 + chance));
-                    number = std::clamp(number, 1, sp.size == wild::kFry ? 110 : sp.bond == wild::Bond::School ? 36 : sp.kg < 0.05 ? 130 : sp.size == wild::kFowl ? 42 : 60);
-                    const core::Vec3 corner[4] = {at(0, 0), at(1, 0), at(1, 1), at(0, 1)};
-                    step.people_herd(h, number);       // (its breadth decides where it fits)
-                    h.set = step.place(h, corner, t.size_m);
+                    Herd &h = g.herds[c.key];
+                    int number = 0;
+                    Rng r;
+                    stand(step, h, c, model, sp_i, q, chance, number, r);
                     if (!h.set) {
                         h.retry = g.clock + 3.0 + 4.0 * r.u();
                         h.agents.clear();
@@ -1222,7 +1265,7 @@ PackedVector3Array SimCore::wildlife_near(int species, const Vector3 &direction,
 
 // Where to look for a species about a place: dry land for one of the land, else the nearest water (or shore) it
 // lives by, with the rivers as far as they are drawn. ZERO where there is none within 120 km.
-Vector3 SimCore::wildlife_spot(int species, const Vector3 &direction) const {
+Vector3 SimCore::wildlife_ground(int species, const Vector3 &direction) const {
     const std::shared_ptr<const core::Snapshot> snap = current_snapshot();
     if (species < 0 || species >= wild::kSpecies || !snap->has_planet || !snap->grid) return Vector3();
     const wild::Species &sp = wild::species(species);
@@ -1276,6 +1319,86 @@ Vector3 SimCore::wildlife_spot(int species, const Vector3 &direction) const {
         }
     }
     return best < 1e8 ? to_godot(found) : Vector3();
+}
+
+// The nearest herd to that ground, looked for by the rule that draws them: ZERO if none stands about there.
+// `exaggeration` is the relief's as drawn close up.
+Vector3 SimCore::wildlife_spot(int species, const Vector3 &direction, double exaggeration) const {
+    const Vector3 ground = wildlife_ground(species, direction);
+    if (ground == Vector3() || !wildlife_stage_ || wildlife_stage_->wild_model[species] < 0) return ground;
+    const std::shared_ptr<const core::Snapshot> snap = current_snapshot();
+    const core::Snapshot &s = *snap;
+    if (!s.society.wildlife.born || !s.society.wildlife.table) return Vector3();
+    std::shared_ptr<const RiverMaskMirror> rivers;
+    PackedVector3Array sites;
+    PackedInt32Array site_groups;
+    PackedFloat32Array site_km;
+    {
+        std::lock_guard<std::mutex> lock(spatial_mu_);
+        rivers = river_mask_;
+    }
+    {
+        std::lock_guard<std::mutex> lock(settle_mu_);
+        for (const auto &[id, site] : village_site_overrides_)
+            if (site.distance_to(ground) * s.params.radius_km < 60.0) {
+                sites.push_back(site);
+                site_groups.push_back(id);
+                site_km.push_back(0.3f);
+            }
+    }
+    WildlifeStage &g = *wildlife_stage_;
+    const double was_R = g.R_m, was_exag = g.exag;
+    g.R_m = s.params.radius_km * 1000.0;
+    g.exag = exaggeration;
+    const core::DrawnLand land = drawn_land(s, rivers.get());
+    const auto river = [&](const core::Vec3 &d) {
+        if (!rivers || rivers->is_empty()) return RiverMaskMirror::NearestDirHit{};
+        const RiverMaskMirror::NearestDirHit hit = rivers->nearest_dir(to_godot(d));
+        return hit.past > 0.5f ? RiverMaskMirror::NearestDirHit{} : hit;
+    };
+    const auto spot = [&](const core::Vec3 &d, bool with_rivers) {
+        Spot p;
+        int cells[3];
+        double weights[3];
+        core::cell_weights(*s.grid, d, cells, weights);
+        const core::DrawnLand::Ground at = land.at(d, cells, weights);
+        p.top_m = at.surface_m;
+        p.raw_m = at.height_m;
+        p.ready = true;
+        p.wet = land.wet(d);
+        if (with_rivers) p.river_km = river(d).dist;
+        return p;
+    };
+    const WildlifeStep step{g, spot, river, nullptr, to_vec(ground), to_vec(ground), sites, site_groups, site_km};
+    const Tiling t = tiling_of(wild::species(species));
+    const int n = squares_across(t, g.R_m), far = static_cast<int>(std::min(60000.0 / t.size_m, 80.0));
+    int f = 0;
+    double u = 0.0, v = 0.0;
+    core::dir_to_cube_face(to_vec(ground), f, u, v);
+    const int ci = static_cast<int>((u * 0.5 + 0.5) * n), cj = static_cast<int>((v * 0.5 + 0.5) * n);
+    Vector3 found;
+    int tried = 0;
+    for (int ring = 0; ring <= far && found == Vector3() && tried < 60; ++ring)
+        for (int i = ci - ring; i <= ci + ring && found == Vector3(); ++i)
+            for (int j = cj - ring; j <= cj + ring; j += (i == ci - ring || i == ci + ring || ring == 0) ? 1 : 2 * ring) {
+                if (i < 0 || j < 0 || i >= n || j >= n) continue;
+                const Square q{f, i, j, n};
+                const Cast c = cast_of(s, species, q);
+                if (c.thrown > 0.92) continue;
+                const double chance = chance_of(s, species, q, s.grid->cell_at(q.at(0.5, 0.5)), false);
+                if (c.thrown > chance) continue;
+                Herd h;
+                int number = 0;
+                Rng r;
+                stand(step, h, c, g.wild_model[species], species, q, chance, number, r);
+                ++tried;
+                if (!h.set) continue;
+                found = to_godot(h.home);
+                break;
+            }
+    g.R_m = was_R;
+    g.exag = was_exag;
+    return found;
 }
 
 // What lives at a place, most of it first: [species id, name, animals a km2, share of what the place could hold].

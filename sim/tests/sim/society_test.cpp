@@ -777,6 +777,9 @@ TEST_CASE("Weather trace follows a group and remembers its first site") {
 // (group 2), the dry plain that gains is still Davaikish (8), and the turned
 // storm falls on the river valley of Deilaita (7). Founding by what the land
 // gives (from year 40) moved one of them: the valley that gains is Taivai (9).
+// Food from counted animals (save version 60) changed who lives where once more. In
+// the numbers below, the river is group 5's, group 0 gains a little, and the turned
+// storm falls on group 10. The test's name keeps the places it was written for.
 TEST_CASE("Steered weather: rain at Lilada can spare the river at Paidavai") {
     Simulation sim;
     committed(sim, 1, 6, Climate::kLatitudeBands);  // pinned to a history on the first circulation, with the planet's animals counted

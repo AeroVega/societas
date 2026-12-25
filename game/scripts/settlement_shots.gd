@@ -18,6 +18,7 @@
 # "clock" holds the drift of the weather at that many seconds. "forecast": tool holds weather over the place (or
 # over the community "for": id, or the first with "trouble": kind) and pictures the comparison as the game frames it.
 # "animal": a species' id looks at its nearest herd, and "lens" narrows the view so many times.
+# "cost": seconds, measures frames with the animals and without them instead of taking a picture.
 # "film": seconds and "to": {km, heading, tilt} film a move from the view to that pose, 30 pictures a second.
 # With "auto_tilt" the camera tips as the wheel would tip it.
 # A "trouble" without a forecast is a place like any other.
@@ -331,7 +332,9 @@ func _shots(views_path: String, save_name: String, only: String) -> int:
 			main.rig.frame(at, float(v["km"]) / _planet_km(), heading, deg_to_rad(float(v["tilt"])))
 			main.rig.lens = float(v.get("lens", 1.0))
 			main.rig._lens_goal = main.rig.lens
-		if v.has("film"):
+		if v.has("cost"):
+			await _cost(v)
+		elif v.has("film"):
 			await _film(v, at)
 		elif v.has("lapse"):
 			await _lapse(v)
@@ -363,7 +366,7 @@ func _herd_near(v: Dictionary, about: Vector3) -> Vector3:
 				break
 		var kind: int = main.sim.wildlife_index(v["animal"])
 		if kind >= 0 and not v.has("group"):
-			at = main.sim.wildlife_spot(kind, at)
+			at = main.sim.wildlife_spot(kind, at, CameraRig.exaggeration_at(0.2 / _planet_km()))
 			if at == Vector3.ZERO:
 				continue
 		main.rig.frame(at, (0.2 if small else 0.5 if kg < 200.0 else 1.1) / _planet_km(), 0.0, deg_to_rad(50.0))
@@ -440,6 +443,42 @@ func _film(v: Dictionary, at: Vector3) -> void:
 	main.air.film_step = -1.0
 	main.wildlife.drive = -1.0
 	print("filmed %s, %d pictures" % [v["name"], count])
+
+
+# What the animals in view cost: "cost" seconds with them and without them by turns, four times over, to one line.
+func _cost(v: Dictionary) -> void:
+	var view: RID = main.get_viewport().get_viewport_rid()
+	RenderingServer.viewport_set_measure_render_time(view, true)
+	DisplayServer.window_set_vsync_mode(DisplayServer.VSYNC_DISABLED)
+	var got := {false: [[], [], []], true: [[], [], []]}   # hidden or not: frame, CPU and GPU ms
+	for turn in 8:
+		var hidden := turn % 2 == 1
+		main.wildlife.hidden_for_test = hidden
+		for _i in 90:
+			await tree.process_frame   # herds stand again, and the last turn's frames leave the queue
+		var until := Time.get_ticks_msec() + int(float(v["cost"]) * 1000.0)
+		var last := Time.get_ticks_usec()
+		while Time.get_ticks_msec() < until:
+			await tree.process_frame
+			var now := Time.get_ticks_usec()
+			got[hidden][0].append((now - last) / 1000.0)
+			got[hidden][1].append(RenderingServer.viewport_get_measured_render_time_cpu(view))
+			got[hidden][2].append(RenderingServer.viewport_get_measured_render_time_gpu(view))
+			last = now
+	main.wildlife.hidden_for_test = false
+	for _i in 30:
+		await tree.process_frame
+	var drawn := 0
+	for herd: Dictionary in main.sim.wildlife_shown():
+		drawn += int(herd["count"])
+	for hidden: bool in [false, true]:
+		var cells := PackedStringArray()
+		for k in 3:
+			var ms: Array = got[hidden][k]
+			ms.sort()
+			cells.append("%s %.2f / %.2f / %.2f" % [["frame", "cpu", "gpu"][k], ms[ms.size() / 2], ms[int(ms.size() * 0.95)], ms[int(ms.size() * 0.99)]])
+		print("WILDLIFE cost %s, %s (%d in herds near): median / 95%% / 99%% ms: %s over %d frames" % [
+			v["name"], "without" if hidden else "with", drawn, ", ".join(cells), got[hidden][0].size()])
 
 
 # The first community with a trouble of this kind, or -1.
