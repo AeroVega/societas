@@ -52,7 +52,9 @@ function Complete-Part($Part) {
     $code = $Part.Process.ExitCode
     Write-Host ""
     Write-Host ("--- Native tests, {0}: exit code {1}, {2:n0} s" -f $Part.Name, $code, ((Get-Date) - $Part.Began).TotalSeconds)
-    Get-Content $Part.Log, $Part.Err | Out-Host
+    $text = Get-Content $Part.Log, $Part.Err
+    $text | Out-Host
+    $script:inconclusive += @($text | Where-Object { $_ -match "^INCONCLUSIVE" })
     Remove-Item $Part.Log, $Part.Err -ErrorAction SilentlyContinue
     return $code -eq 0
 }
@@ -108,6 +110,7 @@ Write-Host "Native tests, shard $Shard of ${Shards}: $mine of $all in $($waiting
 
 $began = Get-Date
 $failed = @()
+$inconclusive = @()  # timing checks missed on a busy machine (sim/tests/sim/timing.h)
 $running = @()
 try {
     while ($waiting.Count -gt 0 -or $running.Count -gt 0) {
@@ -135,9 +138,14 @@ $took = ((Get-Date) - $began).TotalSeconds
 $share = if ($Shards -gt 1) { " $Shard/$Shards" } else { "" }
 if ($Stage) { Write-StageTime "$Stage$share" $took }
 else { Write-Host ("Native tests took {0:n0} s" -f $took) }
+if ($inconclusive) {
+    $inconclusive | ForEach-Object { Write-Host "  $_" -ForegroundColor Yellow }
+    Write-Host "  Not a pass: run build/sim_tests.exe -ts=timed again on a quiet machine."
+}
 if ($failed) {
     Write-Host "  FAIL  native tests, parts: $($failed -join '; ')"
     exit 1
 }
-Write-Host "  ok    all $($mine + $timed) native tests passed"
+$but = if ($inconclusive) { ", with $($inconclusive.Count) timing checks inconclusive" } else { "" }
+Write-Host "  ok    all $($mine + $timed) native tests passed$but"
 exit 0

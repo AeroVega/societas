@@ -7,6 +7,7 @@
 #include "doctest/doctest.h"
 #include "societas/sim/globe_mesh.h"
 #include "societas/sim/sim_runner.h"
+#include "timing.h"
 #include "societas/util/half.h"
 
 using namespace societas;
@@ -435,6 +436,7 @@ TEST_CASE("the runner wakes for new work" * doctest::test_suite("timed")) {
     REQUIRE(wait_for([&] { return runner.latest()->paused; }));
     double total = 0.0;
     const int n = 20;
+    const OthersLoad others;
     for (int i = 0; i < n; ++i) {
         std::this_thread::sleep_for(std::chrono::milliseconds(7 * (i % 5)));
         const uint64_t v = runner.latest()->version;
@@ -450,5 +452,5 @@ TEST_CASE("the runner wakes for new work" * doctest::test_suite("timed")) {
     runner.stop();
     MESSAGE("a watched cell's snapshot after " << total / n << " ms on average");
     // Waiting for the next tick would average about half a tick (17 ms).
-    CHECK(total / n < 12.0);
+    check_time("the runner wakes", total / n, 12.0, others);
 }

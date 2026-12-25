@@ -15,6 +15,7 @@
 
 - Follow `docs/development-guide.md` for player-focused development and proportionate verification.
 - `docs/architecture.md` has the code layout and the build, test and CI commands.
+- Read the matching section of `docs/working-notes.md` before building, testing, comparing builds or changing saves, simulation rules or drawing. Add what surprised you there, so that every agent sees it.
 - Read the applicable project instructions and relevant code, contracts, and workflows before changing behavior. Understand current behavior before replacing it.
 - Prefer the smallest complete change. Keep one source of truth, reduce needless layers and state, and preserve useful boundaries and external contracts.
 - Validate untrusted data at system boundaries. Design state-changing operations to recover safely from retries and partial completion.
