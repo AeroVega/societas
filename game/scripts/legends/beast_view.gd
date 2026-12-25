@@ -39,6 +39,7 @@ const ACROSS := 6               # quads across a trail
 const STEP_M := 14.0            # and along it
 
 var main: Node
+var staged := false             # what stands here is set by a script (beast_shots.gd), not asked of the core
 var _animals := {}              # id -> Dictionary
 var _traces := {}               # key -> Dictionary
 var _next_ms := 0
@@ -78,7 +79,7 @@ func update(sun: Vector3) -> void:
 		return
 	var target: Vector3 = main.rig.target
 	var now := Time.get_ticks_msec()
-	if now >= _next_ms or _at.distance_to(target) * _km > 4.0:
+	if not staged and (now >= _next_ms or _at.distance_to(target) * _km > 4.0):
 		_next_ms = now + REFRESH_MS
 		_at = target
 		_gather(target)
@@ -162,13 +163,15 @@ func _anchor(dir: Vector3) -> Dictionary:
 	return {"dir": f[0], "north": f[1], "east": f[2], "radius": r[0]}
 
 
-# The best spot within a few kilometres of where the core puts it: level ground, or water deep enough.
-func _spot(at: Vector3, kind: String, rng: RandomNumberGenerator, ashore := false) -> Vector3:
-	var k: Dictionary = KINDS[kind]
+# The best spot within a few kilometres of where the core puts it: level ground, or water deep enough. For
+# bones ("bones"), dry level ground whatever the animal's own country was.
+func _spot(at: Vector3, kind: String, rng: RandomNumberGenerator) -> Vector3:
+	var k: Dictionary = KINDS.get(kind, {})
+	var ashore := kind == "bones"
 	var f := RegionView.frame_at(at)
 	var best := at
 	var best_score := -1e9
-	var sea: bool = k.has("sea") and not ashore
+	var sea: bool = k.has("sea")
 	for i in 48:
 		var out := (18000.0 if sea or ashore else 2600.0) * pow(float(i) / 47.0, 1.5 if sea or ashore else 0.7)
 		var a := i * 2.39996 + rng.randf() * 0.4
@@ -604,13 +607,18 @@ func _trace(row: Dictionary) -> Dictionary:
 	var kind: String = row.kind
 	var k: Dictionary = KINDS[kind]
 	var bones: bool = row.what == "bones"
-	if bones and _mesh("bones") == null:
+	if bones and kind in ["trenchweaver", "gloamstrider"]:
+		return {}      # a ring in a cliff, a leg in a cave's wall: too small to be seen from here
+	var remains := "salt_buckler" if kind == "salt_buckler" else "bones"      # that one leaves its dome
+	if bones and _mesh(remains) == null:
 		return {}
 	if kind == "gloamstrider" and not bones and _mesh("cave_mouth") == null:
 		return {}
 	var rng := RandomNumberGenerator.new()
 	rng.seed = hash(row.key)
-	var t := _anchor(_spot(row.at, kind, rng, bones and k.has("sea")))
+	var t := _anchor(_spot(row.at, "bones" if bones else kind, rng))
+	if bones and main.sim.ground_height_m(t.dir) < 1.0:
+		return {}
 	t.merge({"kind": kind, "k": k, "own": rng.randf() * 600.0, "show": 0.0, "marks": [], "stamp": _stamp()})
 	t.worn = 0.0 if bones else clampf(0.15 + float(row.years) * 0.85, 0.0, 1.0)
 	t.node = _place(t)
@@ -619,7 +627,7 @@ func _trace(row: Dictionary) -> Dictionary:
 		for e: Dictionary in SimCore.beast_kinds():
 			if e.id == kind:
 				length = e.length_m
-		t.rocks = [[_still(t.node, "bones", length * 0.085), Vector2.ZERO, Vector2.RIGHT.rotated(rng.randf() * TAU), 0.12]]
+		t.rocks = [[_still(t.node, remains, 1.0 if remains == kind else length * 0.085), Vector2.ZERO, Vector2.RIGHT.rotated(rng.randf() * TAU), 1.7 if remains == kind else -0.15]]
 		_lay_rocks(t)
 	elif k.has("track"):
 		t.ribbon = _ribbon_node(t.node, kind, k.track.x)

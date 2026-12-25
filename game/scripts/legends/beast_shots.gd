@@ -113,13 +113,38 @@ func _portrait(kind: String, row: Dictionary, opts: Dictionary) -> bool:
 			await _settle(a.dir)
 			await _picture("%s_night" % kind)
 			main.sun_hold = _sun_of(a.dir, [130.0, 42.0])
-		if opts.has("bare"):          # the same view without them
-			main.beast_view.hide()
-			main.set_meta("no_beasts", true)
-			await _picture("%s_%s_bare" % [kind, shot[0]])
 	if opts.has("film"):
 		await _film_of(kind, a, maxf(float(pose[2]) * length, 115.0) / 1000.0 / km, deg_to_rad(float(pose[3])), deg_to_rad(float(pose[4])))
+	if opts.has("traces"):
+		await _signs_of(kind, a, pose)
 	return true
+
+
+# What is left where it was met once it has gone, and its bones, set down here whatever was met.
+func _signs_of(kind: String, a: Dictionary, pose: Array) -> void:
+	var view: BeastView = main.beast_view
+	view.staged = true
+	view.reset()
+	for what in ["trace", "bones"]:
+		var t := {}
+		for _i in 600:
+			t = view._trace({"kind": kind, "key": "shot-%s-%s" % [kind, what], "at": a.dir, "years": 0.2, "what": what})
+			if not t.is_empty():
+				break
+			await tree.process_frame
+		if t.is_empty():
+			print("BEAST %s: no %s drawn" % [kind, what])
+			continue
+		view._traces[what] = t
+		t.merge({"at": view._path(t, 100.0) if t.k.has("track") and what == "trace" else Vector2.ZERO, "heading": Vector2.UP, "metre": 1.0 / (_planet_km() * 1000.0)}, true)
+		var away := (0.26 if what == "trace" else 0.13) / _planet_km()
+		_look(t, away, deg_to_rad(float(pose[3])), deg_to_rad(35.0))
+		await _settle(t.dir)
+		_look(t, away, deg_to_rad(float(pose[3])), deg_to_rad(35.0))
+		await _picture("%s_%s" % [kind, what])
+		t.node.queue_free()
+		view._traces.erase(what)
+	view.staged = false
 
 
 # At the animal, from an angle off its nose.

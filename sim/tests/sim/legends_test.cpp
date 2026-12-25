@@ -29,7 +29,7 @@ World made(uint64_t seed, int level, bool varied) {
     cfg.seed = seed;
     cfg.use_presets = true;
     cfg.grid_level = level;
-    cfg.climate_level = std::min(level, 4);
+    cfg.climate_level = level < 0 ? -1 : std::min(level, 4);  // (-1: the game's own, for its default planet)
     cfg.presets = PresetChoice::earth_like();
     if (varied) {
         // One to three of the player's own choices, any of them.
@@ -170,6 +170,43 @@ TEST_CASE("legends: one kind beside a people (diagnostic)" * doctest::skip()) {
     for (const auto &m : s->society().myths)
         if (m.kind == MythKind::Beast) std::printf("myth %s: %s | %s followers %d\n", m.title.c_str(), m.story.c_str(), m.effect.c_str(), m.followers);
     for (const auto &v : s->society().voices)
+        if (v.topic == VoiceTopic::Beast) std::printf("voice %.0f %s: %s [%s]\n", v.years, v.where.c_str(), v.text.c_str(), v.truth.c_str());
+}
+
+// What really lives in a saved world, and what its people make of it: LEGENDS_SAVE.
+TEST_CASE("legends: what a save holds (diagnostic)" * doctest::skip()) {
+    const char *path = std::getenv("LEGENDS_SAVE");
+    REQUIRE(path);
+    std::vector<uint8_t> bytes;
+    if (FILE *f = std::fopen(path, "rb")) {
+        uint8_t buf[1 << 16];
+        for (size_t n; (n = std::fread(buf, 1, sizeof(buf), f)) > 0;) bytes.insert(bytes.end(), buf, buf + n);
+        std::fclose(f);
+    }
+    Simulation sim;
+    std::string error;
+    REQUIRE_MESSAGE(sim.load(bytes.data(), bytes.size(), error), error);
+    const Society &s = sim.society();
+    const auto &st = s.legends;
+    std::printf("year %.0f, %.0f people in %zu settlements, %zu cells shunned\n", sim.era_years(), s.population(), s.groups.size(), st.shunned.size());
+    for (const auto &p : st.populations) {
+        double near_km = 1e9;
+        for (const Group &g : s.groups)
+            for (const auto &b : p.beasts) near_km = std::min(near_km, sim.society_world().distance_km(g.cell, b.cell));
+        std::printf("%s: %zu living, peak %d, born %d died %d hunted %d lost %d, home now/first %.2f, lineage %.1f million years, ended %.0f (%s), nearest village %.0f km\n",
+                    legends::rules(p.kind).id, p.beasts.size(), p.peak, p.born, p.died, p.hunted, p.lost, p.now_km2 / p.home_km2, p.age_myr, p.ended_years,
+                    legends::end_name(p.end), near_km);
+    }
+    for (const auto &l : st.lineages) std::printf("before anyone: %s, %.0f to %.0f million years, %s\n", legends::rules(l.kind).id, l.began_myr, l.ended_myr, legends::end_name(l.end));
+    for (const auto &r : st.remains) std::printf("bones: %s, %.1f million years, found by people %d\n", legends::rules(r.kind).id, r.ago_myr, r.found_by);
+    for (const auto &l : st.lore)
+        std::printf("lore people %d population %d stage %d signs %d sightings %d harms %d dead %.0f careful %d since %.0f \"%s\"\n", l.people, l.population,
+                    static_cast<int>(l.stage), l.signs, l.sightings, l.harms, l.dead, l.careful, l.first_years, l.name.c_str());
+    for (const auto &e : s.record)
+        if (e.kind == RecordKind::Beast) std::printf("record %.0f %s\n   %s | %s | %s | %s\n", e.years, e.title.c_str(), e.text.c_str(), e.cause.c_str(), e.effect.c_str(), e.next.c_str());
+    for (const auto &m : s.myths)
+        if (m.kind == MythKind::Beast) std::printf("myth %s: %s | %s followers %d\n", m.title.c_str(), m.story.c_str(), m.effect.c_str(), m.followers);
+    for (const auto &v : s.voices)
         if (v.topic == VoiceTopic::Beast) std::printf("voice %.0f %s: %s [%s]\n", v.years, v.where.c_str(), v.text.c_str(), v.truth.c_str());
 }
 
@@ -427,6 +464,25 @@ TEST_CASE("legends: when their ground is lost they dwindle and end, and nothing 
     CHECK(count(s, RecordKind::Beast) == 0);  // it ended as it lived: unknown
 }
 
+TEST_CASE("legends: a developer's animals still need a country of their own") {
+    Land l = with_desert(300.0);
+    SocietyWorld w;
+    l.world(w);
+    Species sp = species_at(l);
+    Society s = farming_society(w, sp);
+    std::string why;
+    // From the far side of the world: the nearest country that can hold them, and all of them in it.
+    REQUIRE(legends::place(s, w, legends::kFurrowback, w.grid().center(l.at(-1200.0, 0.0)), 0.0, why));
+    REQUIRE(s.legends.populations.size() == 1);
+    const Population &p = s.legends.populations.front();
+    CHECK(p.placed);
+    CHECK(p.beasts.size() >= static_cast<size_t>(legends::kLeastBreeders));
+    for (const auto &b : p.beasts) CHECK(l.x(b.cell) > 300.0);
+    CHECK_FALSE(legends::place(s, w, legends::kVeilwing, w.grid().center(l.at(0.0, 0.0)), 0.0, why));
+    CHECK(why.find("no home") != std::string::npos);
+    CHECK(s.legends.populations.size() == 1);
+}
+
 TEST_CASE("legends: towns on their ground take it from them") {
     Land l = with_desert(900.0);
     SocietyWorld w;
@@ -489,6 +545,25 @@ TEST_CASE("legends: signs come first, then a story, then a sight of it; and trou
     SocietyWorld calm;
     l.world(calm);
     CHECK(w.travel(feared) > 1.3 * calm.travel(feared));
+    // For a season the animal is to be looked for on its own ground, on the village's side of it; then where it went.
+    const auto met = std::find_if(s.legends.sightings.rbegin(), s.legends.sightings.rend(), [](const legends::Sighting &e) {
+        return e.what == legends::Happening::Sign || e.what == legends::Happening::Sighting || e.what == legends::Happening::Harm;
+    });
+    REQUIRE(met != s.legends.sightings.rend());
+    const Population *pop = s.legends.population(met->population);
+    REQUIRE(pop);
+    const double km = w.radius_km();
+    const auto away = [&](const Vec3 &a, const Vec3 &b) { return std::acos(std::clamp(dot(a, b), -1.0, 1.0)) * km; };
+    legends::Beast b;
+    b.id = met->beast;
+    b.cell = met->cell;
+    const legends::Whereabouts soon = legends::whereabouts(s, w.grid(), km, *pop, b, met->years);
+    const legends::Whereabouts late = legends::whereabouts(s, w.grid(), km, *pop, b, met->years + 2.0);
+    const Vec3 village = w.grid().center(s.group(met->group)->cell);
+    CHECK(soon.met);
+    CHECK_FALSE(late.met);
+    CHECK(away(soon.at, village) <= away(late.at, village) + 1.0);
+    CHECK(w.grid().cell_at(late.at) == met->cell);
     // They tell it as a place to keep away from.
     CHECK(std::any_of(s.myths.begin(), s.myths.end(), [](const Myth &m) { return m.kind == MythKind::Beast && !m.blessed; }));
     // Nothing they say names what it is.

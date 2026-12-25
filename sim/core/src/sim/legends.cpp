@@ -35,19 +35,19 @@ constexpr KindRules kRules[kKinds] = {
     // id, name, words, sea, temper, length, mass, gravity, air, lifespan, mature, births,
     //   home, least, range, most, roam, arise, last, head start, notice, sign, sight, harm, harm most, hunted
     {"furrowback", "Furrowback", "the thing under the sand", false, Temper::Dangerous, 34.0, 110.0, 0.55, 0.0, 240.0, 40.0, 0.045,
-     3.0e4, 8.0e5, 2.5e6, 24, 90.0, 5.0e-4, 60.0, 140.0, 80.0, 0.010, 0.0018, 0.0016, 6.0, 0.0},
+     3.0e4, 1.2e6, 2.5e6, 24, 90.0, 1.4e-4, 60.0, 140.0, 80.0, 0.010, 0.0018, 0.0016, 6.0, 0.0},
     {"trenchweaver", "Trenchweaver", "the arms of the deep", true, Temper::Dangerous, 46.0, 95.0, 0.0, 0.0, 160.0, 25.0, 0.065,
      8.0e5, 6.0e7, 2.5e7, 28, 420.0, 1.4e-4, 60.0, 0.0, 260.0, 0.006, 0.0016, 0.0014, 9.0, 0.0},
     {"floewinder", "Floewinder", "the long back in the ice", true, Temper::Defensive, 28.0, 40.0, 0.0, 0.0, 130.0, 18.0, 0.075,
-     7.0e4, 1.8e6, 4.0e6, 26, 300.0, 5.0e-4, 60.0, 60.0, 160.0, 0.012, 0.0030, 0.0012, 4.0, 0.10},
+     7.0e4, 9.0e5, 4.0e6, 26, 300.0, 3.3e-4, 60.0, 60.0, 160.0, 0.012, 0.0030, 0.0012, 4.0, 0.10},
     {"veilwing", "Veilwing", "the leaf that flies", false, Temper::Peaceful, 7.0, 0.16, 0.8, 0.45, 90.0, 12.0, 0.120,
-     3.0e4, 8.0e5, 1.5e6, 30, 120.0, 2.6e-4, 60.0, 180.0, 60.0, 0.004, 0.0028, 0.0, 0.0, 0.05},
+     3.0e4, 8.0e5, 1.5e6, 30, 120.0, 1.7e-4, 60.0, 180.0, 60.0, 0.004, 0.0028, 0.0, 0.0, 0.05},
     {"mirewallow", "Mirewallow", "the old one in the water", false, Temper::Defensive, 13.0, 24.0, 0.7, 0.0, 180.0, 30.0, 0.070,
-     9.0e3, 2.5e5, 5.0e5, 24, 40.0, 4.0e-4, 60.0, 60.0, 45.0, 0.012, 0.0024, 0.0012, 3.0, 0.10},
+     9.0e3, 2.5e5, 5.0e5, 24, 40.0, 2.8e-4, 60.0, 60.0, 45.0, 0.012, 0.0024, 0.0012, 3.0, 0.10},
     {"salt_buckler", "Salt buckler", "the walking hill", false, Temper::Defensive, 9.0, 30.0, 1.0, 0.0, 140.0, 22.0, 0.075,
-     1.6e4, 5.0e5, 6.0e5, 24, 60.0, 7.5e-4, 60.0, 200.0, 70.0, 0.010, 0.0060, 0.0003, 2.0, 0.60},
+     1.6e4, 3.5e5, 6.0e5, 24, 60.0, 6.5e-4, 60.0, 200.0, 70.0, 0.010, 0.0060, 0.0003, 2.0, 0.60},
     {"gloamstrider", "Gloamstrider", "the knocking in the hill", false, Temper::Peaceful, 5.5, 0.45, 0.9, 0.0, 110.0, 16.0, 0.085,
-     1.0e4, 3.0e5, 5.0e5, 28, 12.0, 5.0e-4, 60.0, 120.0, 32.0, 0.010, 0.0010, 0.0, 0.0, 0.0},
+     1.0e4, 3.0e5, 5.0e5, 28, 12.0, 7.0e-4, 60.0, 120.0, 32.0, 0.010, 0.0010, 0.0, 0.0, 0.0},
     {"skerryback", "Skerryback", "the island that dives", true, Temper::Peaceful, 58.0, 2400.0, 0.0, 0.0, 400.0, 60.0, 0.030,
      2.4e5, 4.0e6, 8.0e6, 20, 260.0, 4.6e-4, 60.0, 100.0, 200.0, 0.005, 0.0045, 0.0, 0.0, 0.05},
 };
@@ -165,7 +165,7 @@ double Habitats::fit(SocietyWorld &world, int kind, int cell) const {
             case kTrenchweaver:  // the abyss, whatever the water above it, but not under the ice
                 return ramp(2300.0, 3600.0, -h) * ramp(1.0, 5.0, t);
             case kFloewinder:  // where the sea freezes and opens again, over water deep enough to dive
-                return band(-9.0, -5.0, 1.0, 4.0, t) * ramp(20.0, 80.0, -h) * (shelf_[c] ? 1.0 : 0.3);
+                return band(-10.0, -7.0, 1.5, 4.5, t) * ramp(20.0, 80.0, -h) * (shelf_[c] ? 1.0 : 0.3);
             case kSkerryback:  // cold water that wells up off a coast and feeds the plankton
                 return shelf_[c] ? band(1.0, 4.0, 15.0, 19.0, t) * ramp(0.35, 1.3, cold_[c]) * ramp(40.0, 120.0, -h) : 0.0;
             default: return 0.0;

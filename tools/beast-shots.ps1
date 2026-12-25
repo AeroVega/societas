@@ -1,5 +1,5 @@
 # Pictures (and with -Film a short film) of the legendary beasts where they live (game/scripts/legends/beast_shots.gd).
-#   tools/beast-shots.ps1 -Save <path.societas> [-Out build/beasts] [-Kinds furrowback,veilwing] [-Only high|far|near] [-Film] [-Charted]
+#   tools/beast-shots.ps1 -Save <path.societas> [-Out build/beasts] [-Kinds furrowback,veilwing] [-Only high|far|near] [-Film] [-Charted] [-Traces]
 #                         [-Graphics 0|1|2] [-TimeoutMinutes 10]
 # A kind the world does not have is set down in the nearest country that suits it. The save is only read.
 param(
@@ -9,6 +9,7 @@ param(
     [ValidateSet("", "high", "far", "near", "none")][string]$Only = "",
     [switch]$Film,
     [switch]$Charted,
+    [switch]$Traces,
     [ValidateSet("", "0", "1", "2")][string]$Graphics = "",
     [int]$TimeoutMinutes = 10,
     [switch]$NoGpuLock)
@@ -24,6 +25,7 @@ if ($Only) { $arguments += "--only=$Only" }
 if ($Graphics) { $arguments += "--graphics=$Graphics" }
 if ($Film) { $arguments += "--film" }
 if ($Charted) { $arguments += "--charted" }
+if ($Traces) { $arguments += "--traces" }
 $log = Join-Path $outDir "beasts.log"
 $exitCode = Invoke-WithGpuLock -Label "beast-shots" -NoLock:$NoGpuLock -Body {
     $p = Start-Process -FilePath (Get-GodotPath) -PassThru -NoNewWindow -ArgumentList $arguments -RedirectStandardOutput $log -RedirectStandardError "$log.err"
