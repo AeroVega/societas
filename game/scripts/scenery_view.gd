@@ -57,6 +57,8 @@ const FINE_DENSITY := {
 const COVER_FINE_PER_SAMPLE := 9    # candidate ground-cover places a fine sample
 const BANK_FINE_KEEP := 0.012       # of the bank candidates a fine sample tries, the share kept (about 130 to a km of bank)
 const FINE_CARD_GROW := 1.3         # fine tree cards are drawn this much larger, so a stand's crowns merge into a canopy
+const STAND_KM := 0.32              # how far one stand of a wood runs before its kinds and their height change
+const STAND_STRAYS := 0.3           # the share of a wood's trees that stand among other kinds
 const FINE_CORE := 0.15             # the share of a tree's crown width the fine fit keeps clear round it
 const FAR_TILE := 1 << 12          # in a tile's band bits: it lies far out, its tree cards use the thinned set
 const FAR_TILE_FRAC := 0.8
@@ -1214,6 +1216,10 @@ func _place(job: Dictionary) -> void:
 			lush = 0.7 * float(wetness[cell]) / 255.0 + 0.3 * lush
 		var stand_age := _vnoise(px, py, cell_age, 103)
 		var glade := _vnoise(px, py, cell_glade, 107)
+		# A wood is made of stands: its kinds keep company, and one stand grew taller than the next, so it is not
+		# one mixture from end to end. Every tile asks the same field, so the near and the far trees agree.
+		var stand_kind := smoothstep(0.16, 0.84, _vnoise(px, py, STAND_KM, 137))
+		var stand_grow := lerpf(0.78, 1.22, smoothstep(0.1, 0.9, _vnoise(px, py, STAND_KM * 0.7, 139)))
 		var gk: int = ground[cell] if cell >= 0 and cell < ground.size() else GroundKind.LOAM
 		var interior := gx > 0 and gy > 0 and gx + 1 < steps and gy + 1 < steps
 		var dry_all := interior and wet[idx - 1] == 0 and wet[idx + 1] == 0 and wet[idx - steps] == 0 and wet[idx + steps] == 0
@@ -1271,7 +1277,7 @@ func _place(job: Dictionary) -> void:
 						wt *= lerpf(0.4, 1.9, stand_age)
 					weights.append(wt)
 					total += wt
-				var pick := q2 * total
+				var pick := (q2 if q3 < STAND_STRAYS or not biome in FOREST_BIOMES else clampf(stand_kind + 0.3 * (q2 - 0.5), 0.0, 1.0)) * total
 				for ei in spec[1].size():
 					var e: Array = spec[1][ei]
 					pick -= float(weights[ei])
@@ -1304,7 +1310,7 @@ func _place(job: Dictionary) -> void:
 								flags |= DECIDUOUS
 							elif sp > 5:
 								flags &= ~DECIDUOUS
-						var grow := lerpf(1.1, 1.7, q3) if (fine and biome in FOREST_BIOMES) else lerpf(0.76, 1.0, q3)
+						var grow := lerpf(1.1, 1.7, q3) * stand_grow if (fine and biome in FOREST_BIOMES) else lerpf(0.76, 1.0, q3)
 						_add(items, "%s/%s" % [fam, variant], where, unit * grow, q3 * TAU, cell, biome, q1 / maxf(density * p_tree, 1e-4), flags)
 						placed = true
 						break
