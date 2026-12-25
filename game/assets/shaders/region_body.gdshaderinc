@@ -137,7 +137,7 @@ void vertex() {
 #endif
 #endif
 #ifdef TRUE_COLOUR_ONLY
-		if (ai.r < ocean_level + 50.0 || abs(season_cos) > 0.0001) {
+		if (ai.r < ocean_level + 50.0 || abs(season_cos) + u_snow_behind > 0.0001) {
 			d += w * fetch_d(id);
 		}
 		if (air_tex_on > 0.0) {

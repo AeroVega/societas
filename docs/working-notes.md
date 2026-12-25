@@ -72,11 +72,16 @@ Traps that have each cost someone a wasted round of work, for anyone changing or
 - On wide terrain tiles, the height in `CUSTOM0.w` only places the waterline. Displace from the mesh vertex.
 - Look at a change to the land in a dry world as well as a green one. The year-417 save is forest from coast to coast, and a ring round the camera showed only on seed 1's savanna.
 - Chronicles caps the speed at 1 week/s, silently. A script that asks for more films almost nothing: `settlement_shots.gd`, `_uncap`.
+- The sea reflects `env.background_color`. To colour the empty sky behind the land, use the horizon dome (`Globe._show_horizon`) and leave that colour alone.
 - A lake seen from 260 to 700 km is drawn by `paint_lake`, not `apply_lake_surface`.
 - A jump in a zoom is one frame long, so no still picture shows it. Film the zoom (`"film"` in a views file) and compare each picture with the one before: a change over 1.5 times its neighbours is a jump. That found two that everyone had flown past.
+- When time speeds up, the first snapshot can be most of a year ahead of the last. Ease from what is on the screen, never from the new snapshot.
+- An event that stops time sends a paused snapshot, so "if paused, do it now" also runs in the middle of play and holds up a frame. Keep it for edits and new views (`trade_view.gd`, `sync`).
 - The farmed share of a district reaches the shaders up to 1.5 seconds before the layout of its fields. A rule that paints fields must need both.
-- Texture D's red channel holds two cloud covers, the one it eases from and the one it eases to (`SimCore::pack_clouds`). Read it only through `clouds.gdshader`.
+- Texture D's red channel holds two cloud covers, the one it eases from and the one it eases to (`SimCore::ease_seasons`). Read it only through `clouds.gdshader`, and the ice only through `season_ice`.
 - Look at a change to the picture on Low and Medium as well as High, and from 0.2 to 0.4 planet radii up, where many faults show only there.
+- A pass from the flash check is not "nothing blinks": the rule allows three a second. Read its `swing` column. A snowfield that switched every year at 200 to 700 km showed there as 25% and passed.
+- `season_cos` follows an illustrative year whenever time runs fast, with people on the land too. Nothing that shows the real season may use it.
 - A flash check counts camera movement as flashing. Let a flight finish before measuring.
 - A dark tint over a black field bands: an 8-bit gradient of near-black colour shows one-level steps as bars on black. Keep such a layer hidden until the field it darkens is lit (`title.gd` does this for the shade).
 - `--ui-shot` skips the title's splash. To capture the splash, launch the game with no arguments and grab the screen during the splash.

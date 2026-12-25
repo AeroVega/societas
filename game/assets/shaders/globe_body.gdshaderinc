@@ -41,7 +41,7 @@ void vertex() {
 #ifdef TRUE_COLOUR_ONLY
 	bool deep_sea = a.r < ocean_level - 50.0;
 	vec4 c = a.r < ocean_level - 4000.0 ? vec4(0.0) : fetch_c(id);  // the slope off a steep coast shapes the shoreline
-	vec4 d = (a.r < ocean_level + 50.0 || abs(season_cos) > 0.0001) ? fetch_d(id) : vec4(0.0);
+	vec4 d = (a.r < ocean_level + 50.0 || abs(season_cos) + u_snow_behind > 0.0001) ? fetch_d(id) : vec4(0.0);
 	vec4 lk = deep_sea ? vec4(0.0) : fetch_lake(id);
 	v_air = air_tex_on > 0.0 ? fetch_e(id) : vec4(0.0);
 #else

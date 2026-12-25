@@ -54,6 +54,7 @@ uniform vec4 life_sea;
 // seasons show).
 uniform float flow_time = 0.0;
 uniform float season_cos = 0.0;
+global uniform float u_snow_behind;    // how much of the last season's snow and ice still lies, 1 to 0
 uniform float current_shimmer = 1.0;
 uniform sampler2D ripple_base : filter_nearest, repeat_disable;  // annual rainfall before the player's last change
 uniform float ripple = 0.0;  // 1 while the ripple shows, fading to 0
@@ -305,9 +306,10 @@ vec2 cursor_ring(vec3 up) {
 
 // Ice and snow at this point of the illustrative year: the annual mean
 // swept by the seasonal range, winter in one hemisphere and summer in the
-// other.
+// other. While the real seasons show, `range` is how much more there was last
+// season, and the snow comes and goes over some seconds (SimCore::ease_seasons).
 float season_ice(float ice, float range, vec3 up) {
-	return clamp(ice + range * season_cos * (up.y >= 0.0 ? 1.0 : -1.0), 0.0, 1.0);
+	return clamp(ice + range * (season_cos * (up.y >= 0.0 ? 1.0 : -1.0) + u_snow_behind), 0.0, 1.0);
 }
 
 // Value noise on the sphere's 3D position, for clouds and current streaks.

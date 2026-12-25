@@ -70,6 +70,10 @@ u_fields_shown={
 "type": "float",
 "value": 1.0
 }
+u_snow_behind={
+"type": "float",
+"value": 0.0
+}
 u_air_e={
 "type": "vec3",
 "value": Vector3(1, 0, 0)

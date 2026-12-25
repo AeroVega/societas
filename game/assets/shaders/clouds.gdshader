@@ -43,7 +43,7 @@ void vertex() {
 	int id = int(CUSTOM0.x + 0.5);
 	sphere_dir = normalize(VERTEX);
 	VERTEX = sphere_dir * shell;
-	float two = fetch_d(id).r;   // two covers in one number (SimCore::pack_clouds)
+	float two = fetch_d(id).r;   // two covers in one number (SimCore::ease_seasons)
 	float from = floor(two / 45.0);
 	v_cloud = mix(from, two - 45.0 * from, cover_shown) / 44.0;
 	v_wind = fetch_b(id).gb;

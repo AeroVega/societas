@@ -3921,6 +3921,7 @@ std::shared_ptr<const LaidRoads> SimCore::lay_roads(const TradeViewData &trade) 
     auto out = std::make_shared<LaidRoads>();
     out->key = key;
     out->roads_key = trade.roads_key;
+    out->rivers = serial;
     const double km = watered ? rivers->planet_km : trade.planet_km;
     const core::DrawnLand drawn = drawn_land(*snap, nullptr);
     const core::RoadWater water{[&](const core::Vec3 &d) { return static_cast<double>(rivers->clearance_dir(to_godot(d))); },
@@ -3998,6 +3999,16 @@ std::shared_ptr<const LaidRoads> SimCore::lay_roads(const TradeViewData &trade) 
     std::lock_guard<std::mutex> lock(trade_mu_);
     laid_roads_ = out;
     return out;
+}
+
+bool SimCore::roads_laid() const {
+    int64_t rivers = 0;
+    {
+        std::lock_guard<std::mutex> lock(spatial_mu_);
+        if (river_mask_) rivers = river_mask_->serial;
+    }
+    std::lock_guard<std::mutex> lock(trade_mu_);
+    return laid_roads_ && laid_roads_->rivers == rivers;
 }
 
 int64_t SimCore::get_crossing_places_key() const {

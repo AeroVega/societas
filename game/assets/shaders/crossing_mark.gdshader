@@ -1,5 +1,6 @@
 // Where a route crosses a river, on the map: a dot of the crossing's colour in an inked ring, lying on the ground
-// (crossing_view.gd). It fades out as the whole country comes into view, and darkens at night with the map's
+// (crossing_view.gd). It fades out 30 to 70 km from the camera, where the road going over the river says as much, and
+// darkens at night with the map's
 // other marks.
 shader_type spatial;
 render_mode unshaded, cull_disabled, depth_draw_never, shadows_disabled;
@@ -17,7 +18,7 @@ void vertex() {
 	at = VERTEX.xz * 2.0;
 	dot_colour = COLOR.rgb;
 	vec3 pos = (MODEL_MATRIX * vec4(VERTEX, 1.0)).xyz;
-	shown = 1.0 - smoothstep(0.012, 0.030, length((VIEW_MATRIX * vec4(pos, 1.0)).xyz));
+	shown = 1.0 - smoothstep(0.005, 0.011, length((VIEW_MATRIX * vec4(pos, 1.0)).xyz));
 	dot_colour *= mix(1.0, mix(0.34, 1.0, smoothstep(-0.1, 0.16, dot(normalize(pos + u_world_origin), sun_dir))), day_night);
 }
 

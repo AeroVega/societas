@@ -399,6 +399,7 @@ void SimCore::_bind_methods() {
     ClassDB::bind_method(D_METHOD("get_sea_landings"), &SimCore::get_sea_landings);
     ClassDB::bind_method(D_METHOD("get_river_crossings"), &SimCore::get_river_crossings);
     ClassDB::bind_method(D_METHOD("get_crossing_places_key"), &SimCore::get_crossing_places_key);
+    ClassDB::bind_method(D_METHOD("roads_laid"), &SimCore::roads_laid);
     ClassDB::bind_method(D_METHOD("get_crossing_places", "focus", "reach_km"), &SimCore::get_crossing_places);
     ClassDB::bind_method(D_METHOD("get_trade_road_edges"), &SimCore::get_trade_road_edges);
     ClassDB::bind_method(D_METHOD("build_territory_meshes", "center", "radius_km", "exaggeration", "detail", "lift",
@@ -413,6 +414,7 @@ void SimCore::_bind_methods() {
     ClassDB::bind_method(D_METHOD("commit_farm_layout"), &SimCore::commit_farm_layout);
     ClassDB::bind_method(D_METHOD("fields_shown"), &SimCore::fields_shown);
     ClassDB::bind_method(D_METHOD("clouds_shown"), &SimCore::clouds_shown);
+    ClassDB::bind_method(D_METHOD("snow_shown"), &SimCore::snow_shown);
     ClassDB::bind_method(D_METHOD("sync_land_sites", "land_serial", "river_moves"), &SimCore::sync_land_sites);
     ClassDB::bind_method(D_METHOD("prepare_land_sites", "land_serial", "river_moves"), &SimCore::prepare_land_sites);
     ClassDB::bind_method(D_METHOD("commit_land_sites"), &SimCore::commit_land_sites);
@@ -1728,22 +1730,29 @@ void SimCore::upload_gpu_channel(GpuTexChannel &ch, const Ref<ImageTexture> &tex
 
 namespace {
 constexpr double kCloudsS = 10.0;   // two thirds of the way to a new season's cover in this time
+constexpr double kSnowS = 5.0;      // and to its snow: a week a second still shows each winter
 constexpr float kCloudSteps = 44.0f;  // two covers share one half float, exact to 2048 (clouds.gdshader)
-}  // namespace
 
-double SimCore::clouds_shown() const {
-    if (clouds_since_ms_ == 0) return 1.0;
-    const double since_s = 0.001 * static_cast<double>(Time::get_singleton()->get_ticks_msec() - clouds_since_ms_);
-    const double shown = 1.0 - std::exp(-since_s / kCloudsS);
+double eased(uint64_t since_ms, double two_thirds_s) {
+    if (since_ms == 0) return 1.0;
+    const double shown = 1.0 - std::exp(-0.001 * static_cast<double>(Time::get_singleton()->get_ticks_msec() - since_ms) / two_thirds_s);
     return shown > 0.99 ? 1.0 : shown;
 }
+}  // namespace
 
-// Texture D's cloud cover (its first number), packed with the cover it comes from.
-void SimCore::pack_clouds(uint16_t *texels, size_t cells, bool ease) {
-    ease = ease && cloud_to_.size() == cells;
-    const float shown = static_cast<float>(clouds_shown());
-    cloud_from_.resize(cells);
-    cloud_to_.resize(cells);
+double SimCore::clouds_shown() const { return eased(seasons_since_ms_, kCloudsS); }
+double SimCore::snow_shown() const { return eased(seasons_since_ms_, kSnowS); }
+
+// Texture D: its cloud cover (the first number) packed with the cover it comes from; and with `ease`, in place of
+// the ice's range over the illustrative year (the last number, unused while the real seasons show), how much more
+// ice there was than texture A gives now (season_ice). So A and D must go up together.
+void SimCore::ease_seasons(uint16_t *texels, const core::Snapshot &s, bool ease) {
+    const size_t cells = s.texture_d.size() / 4;
+    if (s.texture_a.size() != s.texture_d.size()) return;
+    ease = ease && cloud_to_.size() == cells && seasons_grid_ == s.grid_generation;
+    seasons_grid_ = s.grid_generation;
+    const float shown = static_cast<float>(clouds_shown()), settled = static_cast<float>(snow_shown());
+    for (std::vector<float> *v : {&cloud_from_, &cloud_to_, &ice_from_, &ice_to_}) v->resize(cells);
     core::parallel_for(static_cast<int>(cells), 8, [&](int begin, int end) {
         for (int c = begin; c < end; ++c) {
             uint16_t &cover = texels[4 * static_cast<size_t>(c)];
@@ -1752,9 +1761,14 @@ void SimCore::pack_clouds(uint16_t *texels, size_t cells, bool ease) {
             from = ease ? from + (last - from) * shown : to;
             last = to;
             cover = core::float_to_half(std::round(from * kCloudSteps) * (kCloudSteps + 1.0f) + std::round(to * kCloudSteps));
+            const float ice = std::clamp(core::half_to_float(s.texture_a[4 * static_cast<size_t>(c) + 3]), 0.0f, 1.0f);
+            float &ice_from = ice_from_[static_cast<size_t>(c)], &ice_last = ice_to_[static_cast<size_t>(c)];
+            ice_from = ease ? ice_from + (ice_last - ice_from) * settled : ice;
+            ice_last = ice;
+            if (ease) texels[4 * static_cast<size_t>(c) + 3] = core::float_to_half(ice_from - ice);
         }
     });
-    clouds_since_ms_ = ease ? Time::get_singleton()->get_ticks_msec() : 0;
+    seasons_since_ms_ = ease ? Time::get_singleton()->get_ticks_msec() : 0;
 }
 
 void SimCore::sync_gpu_textures(const Ref<ImageTexture> &tex_a, const Ref<ImageTexture> &tex_b,
@@ -1776,7 +1790,7 @@ void SimCore::sync_gpu_textures(const Ref<ImageTexture> &tex_a, const Ref<ImageT
     if ((mask & 8) && !s.texture_d.empty())
         upload_gpu_channel(gpu_d_, tex_d, s.texture_d.data(), s.texture_d.size() * sizeof(uint16_t), w, h,
                            Image::FORMAT_RGBAH, [&](uint8_t *to) {
-                               pack_clouds(reinterpret_cast<uint16_t *>(to), s.texture_d.size() / 4, (mask & 64) != 0);
+                               ease_seasons(reinterpret_cast<uint16_t *>(to), s, (mask & 64) != 0);
                            });
     if ((mask & 16) && !s.texture_e.empty())
         upload_gpu_channel(gpu_e_, tex_e, s.texture_e.data(), s.texture_e.size(), w, h, Image::FORMAT_RGBA8);

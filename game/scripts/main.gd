@@ -2074,8 +2074,8 @@ func _update_sun() -> void:
 	if society_view:
 		society_view.set_lighting(sun, day_night, not Game.settings.reduce_motion)
 	# Seasons on the globe: the annual climate's ice range swept by the
-	# illustrative year (in the seasonal mode the range is zero).
-	globe.set_motion(flow_time, _season_cos, Game.settings.reduce_motion)
+	# illustrative year. Once people live there the snow is the real season's, eased (globe.gd, _show_seasons).
+	globe.set_motion(flow_time, 0.0 if state.get("locked", false) else _season_cos, Game.settings.reduce_motion)
 	# Map light for relief shading follows the camera (upper left of the view).
 	# Sprint 10: from whichever camera shows the land, so the close-up view's
 	# relief is lit from the upper left of the screen too.

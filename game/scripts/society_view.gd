@@ -510,7 +510,8 @@ func clear() -> void:
 	_preview_fast_key = ""
 	pinned_focus = {}
 	_season_state = {}
-	_season_calm = 0.0
+	_season_fast = false
+	_season_eased = 1.0
 	_fallow_year = -1
 	_focus = {}
 	_focus_key = ""
@@ -937,9 +938,9 @@ const SEASON_TINT_FROM := 0.1     # above this (a week a second) the year only t
 const SEASON_TINT := 0.42         # this much greener and riper than the steady look
 const SEASON_EASE_S := 1.5
 var _season_state := {}
-var _season_calm := 0.0           # 0 the season as it is, 1 the steady look
-var _season_tint := 0.0           # and how far the year still tints that
-var _season_from := 0.0
+var _season_fast := false         # the steady look, or the season as it is
+var _season_eased := 1.0          # how far the land has gone over to that
+var _season_tint := 0.0           # how far the year still tints the steady look
 var _season_year := -1
 var _fallow_year := -1
 var _season_shown := Vector2(-1.0, -1.0)
@@ -948,7 +949,8 @@ var _season_shown := Vector2(-1.0, -1.0)
 # At a week a second and slower the land shows the season it is. At a season a second a whole year passes in four
 # seconds: bare earth, crop and stubble would sweep over the country in turn, and hide what the years change. The
 # year is then a gentle tint, greener toward spring and riper toward harvest. Faster than SEASONS_SHOWN_TO it would
-# flicker, and the land eases to one steady look. It returns to the season it is once time slows or stops.
+# flicker, and the land eases to one steady look. It returns to the season it is once time slows or stops. Each way it
+# starts from the season on the screen: the first fast snapshot can already be most of a year further on.
 func _sync_season(delta: float) -> void:
 	var state := _season_state
 	if state.is_empty():
@@ -961,18 +963,21 @@ func _sync_season(delta: float) -> void:
 	var fast := speed > SEASON_TINT_FROM
 	var tinted := fast and speed <= (SEASONS_CALM_TO if Game.settings.reduce_flashes else SEASONS_SHOWN_TO)
 	_season_tint = move_toward(_season_tint, SEASON_TINT if tinted else 0.0, delta * SEASON_TINT / SEASON_EASE_S)
-	if fast and _season_calm == 0.0:
-		_season_from = season   # it stops turning here, and eases from here
-	_season_calm = move_toward(_season_calm, 1.0 if fast else 0.0, delta / SEASON_EASE_S)
-	if not fast:
-		_season_from = season
-	var calm := STEADY_SEASON + _season_tint * sin((season - STEADY_SEASON) * TAU / 4.0)
-	season = lerpf(_season_from, calm, smoothstep(0.0, 1.0, _season_calm))
+	if fast != _season_fast:
+		_season_fast = fast
+		_season_eased = 0.0
+	if fast:
+		season = STEADY_SEASON + _season_tint * sin((season - STEADY_SEASON) * TAU / 4.0)
+	var before := smoothstep(0.0, 1.0, _season_eased)
+	_season_eased = move_toward(_season_eased, 1.0, delta / SEASON_EASE_S)
+	if _season_eased < 1.0 and _season_shown.x >= 0.0:
+		var step := (smoothstep(0.0, 1.0, _season_eased) - before) / (1.0 - before)
+		season = fposmod(_season_shown.x + wrapf(season - _season_shown.x, -2.0, 2.0) * step, 4.0)   # the shorter way round the year
 	# The fallow plots change places with the year, and rest where they are while the land is steady.
 	var year := int(so.get("season", 0)) >> 2
 	if year != _season_year:
 		_season_year = year
-		if _season_calm == 0.0 or _fallow_year < 0:
+		if (not fast and _season_eased >= 1.0) or _fallow_year < 0:
 			_fallow_year = year
 	var shown := Vector2(season, _fallow_year)
 	if delta > 0.0 and shown == _season_shown:   # each snapshot sends it anyway, for materials made since

@@ -514,6 +514,8 @@ func _waiting(p: Object, s: Object) -> String:
 		out += "rivers "
 	if not main.region_view.close:   # high over the land its models are away, and nothing works through what waits
 		return out
+	if main.society_view.trade._task >= 0:
+		out += "roads "
 	for pair in [[p, IDLE_PLACES], [s, IDLE_SCENERY]]:
 		for n in pair[1]:
 			var held = pair[0].get(n)

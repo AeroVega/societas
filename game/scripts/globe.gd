@@ -487,6 +487,9 @@ func update_data(sim: RefCounted, state: Dictionary) -> void:
 		var fresh_ad := ad_changed and ad_due
 		var d_due := paused_now or ad_key == 0 or overlay == 5 or overlay == 6 or overlay != _ad_overlay or _d_upload_ms == 0 or now_ms - _d_upload_ms >= (650 if fast_p2 else (350 if int(state.get("era", 0)) != 0 else 200))
 		var fresh_d := ad_changed and d_due
+		if state.get("locked", false):   # D says how the snow in A comes in (season_ice): they go up together
+			fresh_ad = fresh_ad or fresh_d
+			fresh_d = fresh_ad
 		if fresh_ad:
 			_ad_key = ad_key
 			_ad_upload_ms = now_ms
@@ -499,10 +502,11 @@ func update_data(sim: RefCounted, state: Dictionary) -> void:
 			_b_key = ad_key
 			_b_upload_ms = now_ms
 		var mask := (1 if fresh_ad else 0) | (2 if fresh_b else 0) | (4 if fresh_c else 0) | (8 if fresh_d else 0) | (16 if fresh_e else 0) | (32 if fresh_f else 0)
-		if fresh_d and int(state.get("era", 0)) != 0:
-			mask |= 64   # the clouds ease from the last season's cover to this one's
+		if fresh_d and state.get("locked", false):
+			mask |= 64   # the clouds and the snow ease from the last season's to this one's
 		if mask != 0:
 			sim.sync_gpu_textures(_tex_a, _tex_b, _tex_c, _tex_d, _tex_e, _tex_f, mask)
+			_show_seasons()
 		ad_uploads += 1 if fresh_ad else 0
 
 	# Texture G (Part 2): soil water, fields, crops, floods.
@@ -1316,13 +1320,24 @@ func set_life_marker(direction: Vector3, radius_km: float, planet_radius_km: flo
 
 var _ripple_active := false
 var _clouds_shown := 1.0   # clouds.gdshader's cover_shown as it was last set
+var _snow_behind := 0.0    # and u_snow_behind
 
-func _process(_delta: float) -> void:
-	_finish_marks()
+
+# How far the sky and the snow have gone over to the season's (SimCore::ease_seasons).
+func _show_seasons() -> void:
 	var clouds: float = _sim.clouds_shown() if _sim != null else 1.0
 	if clouds != _clouds_shown:
 		_clouds_shown = clouds
 		_cloud_material.set_shader_parameter("cover_shown", clouds)
+	var behind: float = 1.0 - _sim.snow_shown() if _sim != null else 0.0
+	if behind != _snow_behind:
+		_snow_behind = behind
+		RenderingServer.global_shader_parameter_set("u_snow_behind", behind)
+
+
+func _process(_delta: float) -> void:
+	_finish_marks()
+	_show_seasons()
 	var left := _ripple_until - Time.get_ticks_msec()
 	if left > 0:
 		_ripple_active = true

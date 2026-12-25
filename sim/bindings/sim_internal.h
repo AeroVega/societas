@@ -522,6 +522,7 @@ struct LaidCrossing {
 struct LaidRoads {
     uint64_t key = 0;        // the roads, the rivers and the land it was laid for
     uint64_t roads_key = 0;  // TradeViewData's
+    int64_t rivers = 0;      // RiverMaskMirror's serial
     std::vector<LaidRoad> roads;                      // as TradeViewData::road_edges
     std::unordered_map<uint64_t, uint32_t> by_edge;   // RoadEdgeEntry::edge_key, for the roads that were turned
     std::vector<LaidCrossing> crossings;
