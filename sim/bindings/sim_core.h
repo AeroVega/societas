@@ -63,6 +63,9 @@ public:
     godot::Array beast_traces_near(const godot::Vector3 &direction, double within_km) const;
     godot::Array beasts_everywhere() const;   // for developer mode
     void place_beast(const godot::String &kind, const godot::Vector3 &direction);
+    // Circles on the ground where no scenery stands (a cave's mouth in a forest): unit directions and radii.
+    // The view that sets them raises the scenery's clearance count (scenery_view.gd).
+    void keep_clear(const godot::PackedVector3Array &centres, const godot::PackedFloat64Array &radii_km);
     static godot::Array beast_kinds();
     void set_paused(bool paused);
     void set_developer_mode(bool on);
@@ -664,6 +667,7 @@ private:
     std::array<godot::Ref<godot::Image>, 6> chart_faces_;
     std::shared_ptr<const societas::FineRelief> chart_of_;
     std::shared_ptr<const societas_bindings::ClearanceMirror> solid_clearance_;
+    std::shared_ptr<const std::vector<std::pair<godot::Vector3, float>>> kept_clear_;  // (direction, reach on a unit planet)
     std::shared_ptr<const societas_bindings::TownGround> town_ground_;  // the built-up ground of every place
     int town_ground_serial_ = 0;                                         // counts its changes
     std::shared_ptr<const societas_bindings::ClearanceMirror> road_clearance_;

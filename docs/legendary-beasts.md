@@ -1,0 +1,157 @@
+# Legendary beasts
+
+> **This page gives the secret away.** The game never tells a player that these animals exist. If you want to find one yourself first, read the [playtest guide](sprints/legendary-beasts.md#playtest-guide) and stop there.
+
+A planet's evolution may, very rarely, make a giant. There are eight kinds, each tied to one kind of country. Most planets with the right country never have one. Where one does live, it feeds, moves, breeds, ages and dies whether or not anyone is looking, and it can be gone before the first people arrive. How it was tested, with films and measurements, is in the [sprint report](sprints/legendary-beasts.md).
+
+## The bestiary
+
+Lengths are for a planet with Earth's gravity and air. "Home" is the connected good habitat a lineage needs to arise and last. The names are working names for developers. No player ever sees them: each people makes its own.
+
+### Furrowback, of the sand seas
+
+![A furrowback turning over in the dunes](legendary-beasts/furrowback.jpg)
+
+- **Body:** 34 m, 110 t. A wedge of a head, plates the colour of the dunes that shed the grains, oars for limbs, and a row of chimneys on its back that stay clear of the sand to breathe.
+- **Home:** 1.2 million km² of hot, level, all but rainless sand.
+- **Food and role:** it sieves sand for buried roots, seeds and the small things that live on them, and turns the dunes over as it goes.
+- **Why so large:** loose sand carries its weight on every side, a large body holds water and heat through a poor season, and nothing hunts it. One animal needs about 30,000 km².
+- **Moving:** it swims just under the surface and rolls up through it.
+- **People:** dangerous on open sand. They learn to walk out of step and camp on rock.
+- **Life:** 240 years. Grown at 40.
+
+### Trenchweaver, of the deep ocean
+
+![A trenchweaver under the surface at dusk](legendary-beasts/trenchweaver.jpg)
+
+- **Body:** 46 m with its arms, 95 t. A cephalopod with a body like a lantern and eight arms like ribbons, frilled at the edges. It swims hind end first.
+- **Home:** 60 million km² of water deeper than about 2,300 m and never frozen.
+- **Food and role:** it hunts fish and squid that rise at night, and weaves its arms into a net round what it catches.
+- **Why so large:** water carries it, cold deep water slows its body down, and prey is scattered so thinly that a wide net pays.
+- **Moving:** it hangs deep by day and drifts up toward the surface, and toward light.
+- **People:** dangerous to boats over the deep. Crews learn to cross by day, together, with no lamp.
+- **Life:** 160 years.
+
+### Floewinder, of the ice margin
+
+![A floewinder at its breathing hole](legendary-beasts/floewinder.jpg)
+
+- **Body:** 28 m, 40 t. A long swimmer with a seal's coat and whiskers, and a brow of bone that breaks ice from below.
+- **Home:** 900,000 km² of sea that freezes and opens again. Its water averages between −10 and 4.5°C a year. It cannot live in warm seas.
+- **Food and role:** seals and fish at the ice edge. The holes it keeps open are breathing places for others.
+- **Why so large:** heat. A long thick body cools slowly.
+- **Moving:** it swims in slow curves from hole to hole, and surfaces to breathe.
+- **People:** it defends its breathing holes. Ice parties learn to leave the great holes alone.
+- **Life:** 130 years.
+
+### Veilwing, of the rainforest canopy
+
+![A veilwing over the rainforest](legendary-beasts/veilwing.jpg)
+
+- **Body:** 7 m, with a wider span, and only 160 kg. A slight body, four long limbs and one leaf-coloured skin stretched between them all.
+- **Home:** 800,000 km² of old tropical rainforest with more than about 1,700 mm of rain.
+- **Food and role:** fruit from the tallest trees, whose seeds it carries from hill to hill.
+- **Why so large:** large wings glide far for little food. Strong gravity makes it smaller, thick air larger.
+- **Moving:** it climbs, lets go, and crosses a valley without a wingbeat.
+- **People:** peaceful. People who see it tend to settle near and leave the oldest trees standing.
+- **Life:** 90 years.
+
+### Mirewallow, of the remote wetlands
+
+![A mirewallow in the shallows](legendary-beasts/mirewallow.jpg)
+
+- **Body:** 13 m, 24 t. An amphibian that is mostly head, with gills like wet moss and sedge growing on its back.
+- **Home:** 250,000 km² of warm, flat, wet lowland with standing or slow water.
+- **Food and role:** it lies still and swallows fish, birds and drinking animals. Its wallows hold water through dry spells.
+- **Why so large:** water carries it, and a sleeping ambusher needs little food for its size.
+- **Moving:** on land it leaves five-toed tracks. In the water there is only the swell and a cloud of silt.
+- **People:** it turns boats over in still water. They learn to cross where the water runs.
+- **Life:** 180 years.
+
+### Salt buckler, of the salt flats
+
+![A salt buckler on the crust](legendary-beasts/salt_buckler.jpg)
+
+- **Body:** 9 m, 30 t. A dome of fitted plates, white with salt, and a spade of a lip to scrape the crust.
+- **Home:** 350,000 km² of dry, level ground within about 80 km of salt lakes with no outlet.
+- **Food and role:** it crops salt plants and breaks the crust, where new ones take root.
+- **Why so large:** poor food needs a large gut and long digestion, and the shell stores minerals and water.
+- **Moving:** on foot, slowly, a few steps between long stops.
+- **People:** defensive, and the kind most easily hunted, because everyone can see it and it cannot run.
+- **Life:** 140 years. Its shell outlasts it.
+
+### Gloamstrider, of the caves
+
+![A gloamstrider at its cave](legendary-beasts/gloamstrider.jpg)
+
+- **Body:** 5.5 m, 450 kg. White and blind: a small jointed body slung between ten long legs, with two feelers longer still.
+- **Home:** 300,000 km² of limestone hills with rain enough to have carved them.
+- **Food and role:** bat droppings, what streams carry in, and carcasses near the entrance. It comes out at dusk and brings food back into the dark.
+- **Why so large:** real cave animals are small, because caves are poor. This one is a giant only among them, and only because it feeds outside.
+- **Moving:** leg after leg, on floor, wall and roof. It knocks to feel where it is.
+- **People:** peaceful. They learn to knock and wait.
+- **Life:** 110 years.
+
+### Skerryback, of the cold currents
+
+![A skerryback feeding off a coast](legendary-beasts/skerryback.jpg)
+
+- **Body:** 58 m, 2,400 t. A broad, low back crusted with shell and weed, and a mouth like a harbour.
+- **Home:** 4 million km² of cold water welling up within reach of a coast.
+- **Food and role:** plankton, by the tonne. It feeds the birds and fish that follow it and carries a small reef on its back.
+- **Why so large:** the same reasons as the blue whale's: dense food in patches far apart, and water to carry the weight.
+- **Moving:** it lies at the surface like an island, feeds, and dives. The dive takes it off every chart.
+- **People:** peaceful. Fishers learn to follow it for the fish.
+- **Life:** 400 years. Grown at 60.
+
+## What is so, and what people say
+
+The simulation keeps two things apart (`sim/core/include/societas/sim/legends.h`).
+
+**What is so** is the animals themselves: every one has a place, an age and a kind, and moves, breeds and dies season by season. It also holds the lineages that ended before the first people, and bones. The game never shows any of this as a fact. There is no list, no marker, no outline and no notice when one arises or dies out.
+
+**What people hold** is one entry for each people and population: signs, then a story, then a sight, then knowledge. Only this reaches the Chronicle, the voices and the stories. It can be late, wrong, or older than the animal's end.
+
+| Step | What brings it | What the player can notice |
+| --- | --- | --- |
+| Signs | A village within reach of an animal finds tracks, sounds or odd water | A voice. A trace on the ground near that village for a year |
+| A story | Three signs over at least four years | A Chronicle entry, and a name of that people's own |
+| A sight | Someone meets it | An entry marked where the tellers live, and time may stop as it does for other stories. The animal can be found nearby that season |
+| Trouble | A meeting that kills one to nine people, never more than 4% of a village | An entry. That ground or water costs more to cross for up to 60 years, so routes bend round it |
+| Safer ways | Three bad meetings, or four sights | An entry. Losses fall to about a third and the detour shortens |
+| A place in belief | A peaceful kind seen, or a harmful one met | A story that draws settlers, or keeps them away |
+| Told abroad | Contact with a people that has no such story | One entry, the first time only |
+| Forgotten | 120 years without a meeting, for every people that had met it | "Only a story now", whether or not it is still alive |
+| Stranded or found | A sea animal dies near a coast, or people settle by old bones | Food for a season, and bones people explain in their own way |
+
+An encounter is always local. A kind that lives 4,000 km from the nearest village has no effect on anyone.
+
+## How one comes to be
+
+1. **A home.** At the commit, each kind's country is measured from the finished planet: climate, relief, rock, water and depth. Only connected country of the full size counts, and only the six largest homes of each kind.
+2. **A body that works.** Strong gravity shortens every land animal, and thin air shortens the flyer. A kind that would shrink below 55% has no giants there.
+3. **Life and time.** Life must have reached that place, large animals only had the last 600 million years, and each kind's ancestors need a head start.
+4. **A rare event.** For every two million years after that, a seeded draw decides whether a lineage arises. In a full-sized home the chance is between 0.014% and 0.07% per million years, depending on the kind. A larger home gives up to twice that.
+5. **An end.** A lineage lasts some tens of millions of years. A hard age can end it early. Three in ten leave bones.
+6. **The people arrive.** Only a lineage still alive then becomes a population with animals. None arises later, because recorded history is a thousandth of one draw.
+
+A suitable home is therefore common and an animal is rare. The measured odds are in the [sprint report](sprints/legendary-beasts.md#rarity).
+
+**After that they live by themselves.** Each season an animal wanders inside the connected country it can reach. Once a year it may breed, age and die. Fields, towns and harbours take country away from it, and so do floods, eruptions, long droughts and anything the player does to the land. A population that loses its room shrinks. Below three animals there are no more young. When the last one dies, that kind is gone from the world for good.
+
+## Facts, and where they are bent
+
+- The blue whale (30 m) lives on krill. Quetzalcoatlus spanned 10 to 11 m. Prionosuchus, an amphibian, was about 9 m long.
+- Large animals live long, breed slowly and need large ranges, so small populations are easily lost.
+- **Bent:** lineages here last longer than most real ones, every kind is larger than its real models, and cave animals never grow to 5 m on Earth.
+- **Not bent:** no magic, no attacks on villages, no animal that exists for the player's sake.
+
+## Working on them
+
+- **Rules:** one table, `kRules` in `sim/core/src/sim/legends.cpp`. Country for each kind is `Habitats::fit` in the same file. Words and encounters are in `legends_season.cpp`.
+- **Drawing:** `game/scripts/legends/beast_view.gd` asks only for what is near the point looked at (`SimCore.beasts_near`), and only at speeds up to one week a second. Above that, animals are hidden. The shaders are in `game/assets/shaders/legends/`.
+- **Models:** `game/assets/art/src/legendary_beasts.py` builds all eight. Their movement is in `beast_body.gdshaderinc`.
+- **See one now:** F7 for developer mode, then the Playtest panel, **Legendary beasts**. *Put a few near here* sets down a small population in the nearest country that suits the kind, and refuses where there is none. *Go to the next* visits each one alive. Neither changes the odds of any world.
+- **Pictures and films:** `tools/beast-shots.ps1`.
+- **Odds:** the `legends: survey of many worlds` diagnostic in `sim/tests/sim/legends_test.cpp`. After any change to climate, relief or `kRules`, run it with `LEGENDS_LEVEL=-1` over at least 64 seeds.
+- **Room for ordinary animals:** this module holds only the eight giants. Herds, birds and domestication belong elsewhere and share nothing with it except the world's own climate and land.

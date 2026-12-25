@@ -52,6 +52,7 @@ Traps that have each cost someone a wasted round of work, for anyone changing or
 - **Threads:** the worker pool in `parallel.cpp` is deliberately never destroyed. Joining its threads while the DLL unloads deadlocked Godot at exit.
 - **Ways:** `SocietyWorld::search` wades across inlets and `trade_search` does not. Compare days only between ways found by the same one.
 - **Directions:** Godot's (x, y, z) is the core's (x, -z, y). A direction copied from a script's output into a native test points somewhere else.
+- **Odds measured on small test worlds are wrong.** Rainfall, deserts and ice depend on the climate's grid. Legendary beasts tuned on climate level 4 came out six times too common, or almost never, on the game's own planets. Measure anything that depends on how much of a biome there is with `grid_level` and `climate_level` at −1.
 - **Seeds:** seed 1 stays one people until voyages part it, around year 1250. Use seed 22 for work on several peoples.
 
 ## Comparing two builds
@@ -86,6 +87,9 @@ Traps that have each cost someone a wasted round of work, for anyone changing or
 - `season_cos` follows an illustrative year whenever time runs fast, with people on the land too. Nothing that shows the real season may use it.
 - A flash check counts camera movement as flashing. Let a flight finish before measuring.
 - A dark tint over a black field bands: an 8-bit gradient of near-black colour shows one-level steps as bars on black. Keep such a layer hidden until the field it darkens is lit (`title.gd` does this for the shade).
+- A mark drawn flat on the sea or the ground (a wake, a track) loses to the surface's own depth close up. Pull it at least 3 m toward the camera in the vertex shader (`water_mark.gdshader`).
+- A capture taken as soon as the ground has loaded shows no trees: scenery is planted by later tasks. Wait for `scenery._pending` as well (`beast_shots.gd`, `_settle`).
+- The sea and land nobody has charted are washed toward parchment (`region_haze`). A model in that water needs the same wash (`Globe.haze_at`), or it looks pasted on.
 - `--ui-shot` skips the title's splash. To capture the splash, launch the game with no arguments and grab the screen during the splash.
 
 ## Blender

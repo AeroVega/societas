@@ -28,6 +28,7 @@ This is a short map of the current implementation and its durable boundaries. Th
 | Terrain, tectonics and hydrology | `sim/core/include/societas/terrain/`, `tectonics/`, `hydrology/` |
 | Eons, start assessment and hardships | `sim/core/include/societas/sim/eon.h`, `start.h`, `hardships.h` |
 | The age of life, chapter by chapter | `sim/core/include/societas/sim/ages.h`, `game/scripts/life/`; [the age of life](age-of-life.md) |
+| Legendary beasts | `sim/core/include/societas/sim/legends.h`, `sim/bindings/sim_legends.cpp`, `game/scripts/legends/`; [legendary beasts](legendary-beasts.md) |
 | People, economy, culture and records | `sim/core/include/societas/sim/` |
 | Where places are founded, ranks, hamlets | `sim/core/include/societas/sim/settlements.h` (`founding`, `towns`, `outlying`), `sim/core/src/sim/settlements.cpp` |
 | Sites, streets and plots | `sim/bindings/settlement_sites.*` (a site from the drawn land), `sim/core/include/societas/sim/town_plan.h` (the plan), `sim/bindings/place_plans.*` (plans kept for the view), `game/scripts/town_dresser.gd` (what stands on them) |

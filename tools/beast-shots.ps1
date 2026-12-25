@@ -1,15 +1,18 @@
 # Pictures (and with -Film a short film) of the legendary beasts where they live (game/scripts/legends/beast_shots.gd).
-#   tools/beast-shots.ps1 -Save <path.societas> [-Out build/beasts] [-Kinds furrowback,veilwing] [-Only high|far|near] [-Film] [-Charted] [-Traces]
+#   tools/beast-shots.ps1 -Save <path.societas> [-Out build/beasts] [-Kinds furrowback,veilwing] [-Only high|far|near] [-Film] [-Flight] [-Measure] [-Charted] [-Traces] [-Told]
 #                         [-Graphics 0|1|2] [-TimeoutMinutes 10]
-# A kind the world does not have is set down in the nearest country that suits it. The save is only read.
+# -Told takes the Chronicle's last entry about one instead. A kind the world does not have is set down in the nearest country that suits it. The save is only read.
 param(
     [Parameter(Mandatory = $true)][string]$Save,
     [string]$Out = "build/beasts",
     [string]$Kinds = "",
     [ValidateSet("", "high", "far", "near", "none")][string]$Only = "",
     [switch]$Film,
+    [switch]$Flight,
+    [switch]$Measure,
     [switch]$Charted,
     [switch]$Traces,
+    [switch]$Told,
     [ValidateSet("", "0", "1", "2")][string]$Graphics = "",
     [int]$TimeoutMinutes = 10,
     [switch]$NoGpuLock)
@@ -24,8 +27,11 @@ if ($Kinds) { $arguments += "--kinds=$Kinds" }
 if ($Only) { $arguments += "--only=$Only" }
 if ($Graphics) { $arguments += "--graphics=$Graphics" }
 if ($Film) { $arguments += "--film" }
+if ($Flight) { $arguments += "--flight" }
+if ($Measure) { $arguments += "--measure" }
 if ($Charted) { $arguments += "--charted" }
 if ($Traces) { $arguments += "--traces" }
+if ($Told) { $arguments += "--told" }
 $log = Join-Path $outDir "beasts.log"
 $exitCode = Invoke-WithGpuLock -Label "beast-shots" -NoLock:$NoGpuLock -Body {
     $p = Start-Process -FilePath (Get-GodotPath) -PassThru -NoNewWindow -ArgumentList $arguments -RedirectStandardOutput $log -RedirectStandardError "$log.err"

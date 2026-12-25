@@ -110,7 +110,7 @@ Invoke-Stage "2. C++ build and native simulation tests" {
             # Not the preset sweep, which "*planet*" would take in: it runs in full above, and here
             # it was over half of this run.
             & "$PSScriptRoot\native-tests.ps1" -Exe "build\sim_tests_checked.exe" `
-                -Include "*grid*,*planet*,*orbit*,*atmosphere*,*aerosol*,*terrain*,*drainage*,*hardship*,*memory*,*undo*,*society*,*peoples*,*motion*,*land*,*chronicles*,*war*,*trade*,*save*" `
+                -Include "*grid*,*planet*,*orbit*,*atmosphere*,*aerosol*,*terrain*,*drainage*,*hardship*,*memory*,*undo*,*society*,*peoples*,*motion*,*land*,*chronicles*,*war*,*trade*,*save*,legends:*" `
                 -Exclude "every preset combination*" -Stage "checked native tests"
             if ($LASTEXITCODE -ne 0) { throw "the checked native tests failed with exit code $LASTEXITCODE" }
         }

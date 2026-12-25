@@ -2568,17 +2568,27 @@ Dictionary SimCore::scenery_filter_clearances(const AABB &tile_bounds, const Pac
     Dictionary out;
     std::shared_ptr<const ClearanceMirror> solids, roads;
     std::shared_ptr<const TownGround> towns;
+    std::shared_ptr<const std::vector<std::pair<Vector3, float>>> kept;
     {
         std::lock_guard<std::mutex> lock(spatial_mu_);
         solids = solid_clearance_;
         roads = road_clearance_;
         towns = town_ground_;
+        kept = kept_clear_;
     }
     const bool has_box = tile_bounds.size != Vector3();
+    std::vector<std::pair<Vector3, float>> bare;  // those near this tile
+    if (kept && has_box)
+        for (const auto &c : *kept)
+            if (tile_bounds.grow(c.second).has_point(c.first * tile_bounds.get_center().length())) bare.push_back(c);
+    const auto kept_clear = [&](const Vector3 &p) {
+        const Vector3 d = p.normalized();
+        return std::any_of(bare.begin(), bare.end(), [&](const auto &c) { return d.distance_squared_to(c.first) < c.second * c.second; });
+    };
     const bool solid_hit = solids && has_box && solids->overlaps(tile_bounds);
     const bool town_hit = towns && has_box && towns->overlaps(tile_bounds);
     const bool road_hit = roads && has_box && roads->overlaps(tile_bounds);
-    const bool hit = solid_hit || road_hit || town_hit;
+    const bool hit = solid_hit || road_hit || town_hit || !bare.empty();
 
     const int64_t nk = std::min<int64_t>({keys.size(), bound_pos.size(), bound_size.size()});
     Dictionary result_items;
@@ -2604,7 +2614,7 @@ Dictionary SimCore::scenery_filter_clearances(const AABB &tile_bounds, const Pac
                 xf.origin += anchor;  // the clearances are in planet space; the tile's origins about its anchor
                 const AABB box = xf.xform(model);
                 if ((solid_hit && solids->overlaps(box)) || (road_hit && roads->overlaps(box)) ||
-                    (town_hit && towns->overlaps(box)))
+                    (town_hit && towns->overlaps(box)) || (!bare.empty() && kept_clear(xf.origin)))
                     continue;
                 const size_t prev = filtered_buf.size();
                 filtered_buf.resize(prev + 16);

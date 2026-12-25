@@ -11,6 +11,7 @@ const SEEN_KM := 24.0           # the eye higher or farther than this makes out 
 const REFRESH_MS := 400
 const HELD_KM := 16.0           # an animal already found is not moved while the camera is this near
 const MOST := [2, 3, 4]         # animals drawn at once, by graphics preset
+const CLEAR_KM := 0.046         # no trees this near a cave's yard
 const FASTEST := 1.6 / 52.0     # years a second: past this a season goes by too fast for an animal to be seen
 const ORDER := ["furrowback", "trenchweaver", "floewinder", "veilwing", "mirewallow", "salt_buckler", "gloamstrider", "skerryback"]
 # unit: metres to one unit of its model. loop: radius (m) of its round. pace: metres a second. stride: metres.
@@ -40,6 +41,8 @@ const STEP_M := 14.0            # and along it
 
 var main: Node
 var staged := false             # what stands here is set by a script (beast_shots.gd), not asked of the core
+var clear_serial := 0            # counts up when the ground kept free of trees changes (scenery_view.gd)
+var _bare := []                 # that ground: a direction for each
 var _animals := {}              # id -> Dictionary
 var _traces := {}               # key -> Dictionary
 var _next_ms := 0
@@ -62,6 +65,7 @@ func reset() -> void:
 	_animals.clear()
 	_traces.clear()
 	_next_ms = 0
+	_keep_clear()
 
 
 # Called each frame after the air (main.gd).
@@ -116,6 +120,7 @@ func _gather(target: Vector3) -> void:
 		var a := _settle(found[id])
 		if not a.is_empty():
 			_animals[id] = a
+	_keep_clear()
 	var marks := {}
 	for row: Dictionary in main.sim.beast_traces_near(target, LOOK_KM):
 		if row.what == "trace" and _shown_here(row):
@@ -130,6 +135,22 @@ func _gather(target: Vector3) -> void:
 		var t := _trace(marks[key])
 		if not t.is_empty():
 			_traces[key] = t
+
+
+# No trees stand on the rock round a cave's mouth, or in front of it.
+func _keep_clear() -> void:
+	var bare := []
+	for a: Dictionary in _animals.values():
+		if a.has("yard"):
+			bare.append(((a.dir as Vector3) + ((a.east as Vector3) * a.yard.x + (a.north as Vector3) * a.yard.y) * 0.7 * _metre).normalized())
+	if bare == _bare:
+		return
+	_bare = bare
+	var radii := PackedFloat64Array()
+	radii.resize(bare.size())
+	radii.fill(CLEAR_KM)
+	main.sim.keep_clear(PackedVector3Array(bare), radii)
+	clear_serial += 1
 
 
 func _shown_here(row: Dictionary) -> bool:
@@ -563,11 +584,13 @@ func _cave(a: Dictionary, rng: RandomNumberGenerator) -> void:
 	a.door = facing * 4.6
 	a.yard = facing * 19.0
 	a.rocks = [[_still(a.node, "cave_mouth", 1.0), Vector2.ZERO, facing, 0.6]]
-	for i in 4:      # the outcrop it opens in runs on along the slope
-		var side := Vector2(facing.y, -facing.x) * (1.0 if i % 2 == 0 else -1.0)
-		var size := rng.randf_range(0.5, 1.15) * (1.0 if i < 2 else 0.7)
-		a.rocks.append([_still(a.node, "cave_mouth", size), side * (5.5 + 8.0 * float(i / 2) + rng.randf_range(0.0, 3.0)) * (0.5 + 0.6 * size) - facing * rng.randf_range(3.0, 14.0),
-			(-facing).rotated(rng.randf_range(-1.1, 1.1)), rng.randf_range(1.6, 3.4)])
+	# The outcrop it opens in runs on along the slope, lower and lower, farther to one side than the other:
+	# (metres to the side, back from the mouth, size, how deep it sits).
+	var side := Vector2(facing.y, -facing.x) * (1.0 if rng.randf() < 0.5 else -1.0)
+	for r: Array in [[5.5, 1.5, 0.95, 1.8], [10.5, 3.5, 0.75, 2.0], [15.5, 3.0, 0.5, 1.4], [-4.5, 3.5, 0.6, 1.7], [1.5, 6.5, 0.9, 2.6]]:
+		var size: float = r[2] * rng.randf_range(0.85, 1.15)
+		a.rocks.append([_still(a.node, "cave_mouth", size), side * (r[0] + rng.randf_range(-0.8, 0.8)) - facing * (r[1] + rng.randf_range(-0.8, 0.8)),
+			(-facing).rotated(rng.randf_range(-0.8, 0.8)), r[3]])
 	_lay_rocks(a)
 
 

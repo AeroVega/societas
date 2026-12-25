@@ -416,7 +416,9 @@ public:
     // --- Save and load (3.3) -------------------------------------------------
     // Only the current save version is loaded; older saves are refused with a
     // clear message (backwards compatibility is not kept during development).
-    static constexpr uint32_t kSaveVersion = 59;  // (58 is the technology web's)
+    static constexpr uint32_t kSaveVersion = 59;
+    // Test builds of the technology web (PR #117) write 58, with parts this version does not know. Remove once that is merged.
+    static constexpr uint32_t kUnmergedSaveVersion = 58;
     // The oldest version that still loads. 51: places without a site rule keep the ground they stood on.
     static constexpr uint32_t kOldestSaveVersion = 51;
     // `info` supplies the name and date; the time and summary come from the state.

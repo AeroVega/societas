@@ -461,7 +461,7 @@ func _step() -> void:
 	else:
 		_apply_bands(false)
 	_collect()
-	var clearances: int = main.society_view.places.clearance_serial + main.sim.town_ground_serial()   # both only count up
+	var clearances: int = main.society_view.places.clearance_serial + main.sim.town_ground_serial() + main.beast_view.clear_serial   # each only counts up
 	if _clearance_seen != clearances:
 		_clearance_seen = clearances
 		_bands_key = ""

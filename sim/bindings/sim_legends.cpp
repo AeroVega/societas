@@ -109,6 +109,15 @@ void SimCore::place_beast(const String &kind, const Vector3 &direction) {
     if (k >= 0 && pointing(direction)) runner_->push(core::Command::place_beast(k, core::normalize(to_core(direction))));
 }
 
+void SimCore::keep_clear(const PackedVector3Array &centres, const PackedFloat64Array &radii_km) {
+    auto next = std::make_shared<std::vector<std::pair<Vector3, float>>>();
+    const double km = current_snapshot()->params.radius_km;
+    for (int64_t i = 0; i < std::min<int64_t>(centres.size(), radii_km.size()) && km > 0.0; ++i)
+        if (pointing(centres[i])) next->emplace_back(centres[i].normalized(), static_cast<float>(radii_km[i] / km));
+    std::lock_guard<std::mutex> lock(spatial_mu_);
+    kept_clear_ = std::move(next);
+}
+
 // Each kind's name and what it needs, for the developer panel: [{id, name, length_m, sea}].
 Array SimCore::beast_kinds() {
     Array out;

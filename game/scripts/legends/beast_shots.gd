@@ -1,6 +1,6 @@
 # A picture of each legendary beast where it lives: from high over the land, from a few hundred metres and
 # from close by, and a film of it (--film). For the bestiary and to judge the models moving; run by
-#   godot --path game --resolution 1920x1080 -- --beast-shots=<dir> --save=<path> [--kinds=a,b] [--film]
+#   godot --path game --resolution 1920x1080 -- --beast-shots=<dir> --save=<path> [--kinds=a,b] [--film] [--flight] [--measure]
 # Animals the world does not have are set down first (SimCore.place_beast). The save on disk is not written.
 extends "res://scripts/settlement_shots.gd"
 
@@ -9,9 +9,11 @@ extends "res://scripts/settlement_shots.gd"
 const POSES := {
 	"furrowback": [150.0, 0.30, 2.6, 125.0, 24.0], "trenchweaver": [170.0, 0.34, 2.3, 100.0, 30.0], "floewinder": [95.0, 0.33, 4.4, 60.0, 22.0],
 	"veilwing": [26.0, 0.14, 24.0, 70.0, 50.0], "mirewallow": [120.0, 0.25, 8.8, 50.0, 26.0], "salt_buckler": [80.0, 0.20, 12.8, 65.0, 18.0],
-	"gloamstrider": [1.0, 0.0, 21.0, 25.0, 12.0], "skerryback": [420.0, 0.35, 2.7, 62.0, 24.0]}
+	"gloamstrider": [1.0, 0.0, 21.0, 25.0, 30.0], "skerryback": [420.0, 0.35, 2.7, 62.0, 24.0]}
 const FILM_FPS := 15
 const FILM_S := 6.0
+const FLIGHT_S := 9.0
+const ORBIT_KM := 9000.0
 
 
 func run(main_node: Node, opts: Dictionary) -> int:
@@ -31,6 +33,8 @@ func run(main_node: Node, opts: Dictionary) -> int:
 	var win: Window = main.get_window()
 	win.mode = Window.MODE_WINDOWED
 	win.size = Vector2i(WIDTH, HEIGHT)
+	if opts.has("told"):
+		return await _what_is_told()
 	var kinds: PackedStringArray = String(opts.get("kinds", ",".join(BeastView.ORDER))).split(",", false)
 	for kind in kinds:
 		if _living(kind).is_empty():
@@ -50,6 +54,25 @@ func run(main_node: Node, opts: Dictionary) -> int:
 		elif not await _portrait(kind, row, opts):
 			missing += 1
 	return 0 if missing == 0 else 3
+
+
+# The record's last entry about one, traced back to where it began, as a player reads it.
+func _what_is_told() -> int:
+	var last := {}
+	for e: Dictionary in main.sim.get_record():
+		if int(e.kind) == 22:
+			last = e
+	if last.is_empty():
+		print("BEAST nobody here tells of any")
+		return 3
+	main.rig.frame(last.direction, 14.0 / _planet_km(), 0.4)
+	main.sun_hold = _sun_of(last.direction, [130.0, 42.0])
+	await _settle(last.direction)
+	main.history_panel.show_chain(int(last.id))
+	for _i in 60:
+		await tree.process_frame
+	await _picture("told")
+	return 0
 
 
 # Where the sea is mostly frozen, but not to the land: a serpent set down there keeps a hole open.
@@ -109,15 +132,66 @@ func _portrait(kind: String, row: Dictionary, opts: Dictionary) -> bool:
 			main.sun_hold = _sun_of(a.dir, [130.0, -9.0])
 			for _i in 30:
 				await tree.process_frame
-			_look(a, shot[1] / km, shot[2], deg_to_rad(shot[3]))
+			_look(a, shot[1] / km, shot[2], deg_to_rad(48.0))
 			await _settle(a.dir)
 			await _picture("%s_night" % kind)
 			main.sun_hold = _sun_of(a.dir, [130.0, 42.0])
 	if opts.has("film"):
 		await _film_of(kind, a, maxf(float(pose[2]) * length, 115.0) / 1000.0 / km, deg_to_rad(float(pose[3])), deg_to_rad(float(pose[4])))
+	if opts.has("flight"):
+		await _flight_to(kind, a, maxf(float(pose[2]) * length, 115.0) / 1000.0, deg_to_rad(float(pose[3])), deg_to_rad(float(pose[4])))
+	if opts.has("measure"):
+		await _cost_of(kind, a, maxf(float(pose[2]) * length, 115.0) / 1000.0 / km, deg_to_rad(float(pose[3])), deg_to_rad(float(pose[4])))
 	if opts.has("traces"):
 		await _signs_of(kind, a, pose)
 	return true
+
+
+# From orbit down to it, without a stop: what a player who happens on it sees on the way.
+func _flight_to(kind: String, a: Dictionary, near_km: float, off: float, tilt: float) -> void:
+	var folder := dir.path_join("%s_flight" % kind)
+	DirAccess.make_dir_recursive_absolute(folder)
+	var frames := int(FLIGHT_S * FILM_FPS)
+	var id: Variant = main.beast_view._animals.find_key(a)
+	for i in frames + FILM_FPS * 2:
+		var here: Dictionary = main.beast_view._animals.get(id, a)
+		if not is_same(here, a):      # it is drawn anew on the way down: the same one, at the same moment of its day
+			here.own = a.own
+			a = here
+		var part := smoothstep(0.0, 1.0, minf(float(i) / frames, 1.0))
+		var away := ORBIT_KM * pow(near_km / ORBIT_KM, part)
+		_look(a, away / _planet_km(), off, lerpf(deg_to_rad(84.0), tilt, smoothstep(300.0, 1.0, away)))
+		if i == 0:
+			await _settle(a.dir)
+		main.flow_time += 1.0 / FILM_FPS
+		for _k in 6:      # the land has a tenth of a second to load, as in a flight this long in play
+			await tree.process_frame
+		await RenderingServer.frame_post_draw
+		main.get_viewport().get_texture().get_image().save_jpg(folder.path_join("%03d.jpg" % i), 0.92)
+
+
+# Frame times close by with the animals drawn, and with none.
+func _cost_of(kind: String, a: Dictionary, away: float, off: float, tilt: float) -> void:
+	var view: BeastView = main.beast_view
+	_look(a, away, off, tilt)
+	await _settle(a.dir)
+	for shown in [true, false, true, false]:
+		view.staged = not shown
+		if not shown:
+			view.reset()
+		var from := Time.get_ticks_msec()
+		while Time.get_ticks_msec() - from < 2500 or (shown and view.standing().is_empty() and Time.get_ticks_msec() - from < 8000):
+			await tree.process_frame
+		var took := PackedFloat64Array()
+		var last := Time.get_ticks_usec()
+		for _i in 400:
+			await tree.process_frame
+			var now := Time.get_ticks_usec()
+			took.append((now - last) / 1000.0)
+			last = now
+		took.sort()
+		print("BEAST COST %s %s: median %.2f ms, 99th %.2f ms, %d drawn" % [kind, "with" if shown else "without", took[200], took[396], view.standing().size()])
+	view.staged = false
 
 
 # What is left where it was met once it has gone, and its bones, set down here whatever was met.
