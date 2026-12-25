@@ -53,6 +53,7 @@ Traps that have each cost someone a wasted round of work, for anyone changing or
 - **Voices** added outside `chronicles.cpp` must count against `chronicles::kPerSeason`.
 - **Commands:** a new `CommandType` is refused once the planet is locked unless `Simulation::canonical` excepts it, and it then does nothing, silently.
 - **Threads:** the worker pool in `parallel.cpp` is deliberately never destroyed. Joining its threads while the DLL unloads deadlocked Godot at exit.
+- **A rare crash on leaving a world (open):** on GitHub's machine the opening test has twice died with heap corruption (-1073740940, 0xC0000374) while a running world was left for the title: runs 51762972680 (#116) and 51855156998 (#119), 2 of the last 200 or so. Both passed on a rerun. It did not happen here in 16 rounds of save, leave and load on 4 cores each, nor in 3 rounds under Windows' debug heap, so it is probably a race. The cause is not known.
 - **Ways:** `SocietyWorld::search` wades across inlets and `trade_search` does not. Compare days only between ways found by the same one.
 - **Directions:** Godot's (x, y, z) is the core's (x, -z, y). A direction copied from a script's output into a native test points somewhere else.
 - **Odds measured on small test worlds are wrong.** Rainfall, deserts and ice depend on the climate's grid. Legendary beasts tuned on climate level 4 came out six times too common, or almost never, on the game's own planets. Measure anything that depends on how much of a biome there is with `grid_level` and `climate_level` at −1.
