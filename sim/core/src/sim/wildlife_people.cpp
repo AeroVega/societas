@@ -217,6 +217,13 @@ int32_t line_of(State &st, const Group &g, int s) {
     return any;
 }
 
+// Their own people's living line, or -1.
+int32_t own_line(const State &st, int32_t people, int s) {
+    for (size_t i = 0; i < st.lines.size(); ++i)
+        if (st.lines[i].species == s && st.lines[i].people == people && st.lines[i].ended < 0.0f) return static_cast<int32_t>(i);
+    return -1;
+}
+
 int32_t new_line(Ctx &x, const Group &g, int s, int32_t parent) {
     State &st = x.s.wildlife;
     if (st.lines.size() >= 4096) return line_of(st, g, s);
@@ -372,12 +379,14 @@ void keep_year(Ctx &x, Group &g, Folk &f, std::vector<living::Bits> &people_bits
             it->lean = 0.0f;
             bool first = true;
             for (const Lineage &o : st.lines) first = first && o.species != sp;
-            it->line = static_cast<int16_t>(new_line(x, g, sp, -1));
+            // Theirs join the line their people have, if another village of them came to it first.
+            const int32_t own = own_line(st, g.people, sp);
+            it->line = static_cast<int16_t>(own >= 0 ? own : new_line(x, g, sp, -1));
             const std::string name = st.lines[static_cast<size_t>(it->line)].name;
             if (Lore *mine = st.know(g.people, sp)) mine->regard = a.services & kCompany ? Regard::Companion : Regard::Kept;
             if (a.living_kind >= 0) {
                 tame(x, g, a.living_kind, true, &people_bits);  // (it tells of it)
-            } else if (first || minor_ready(st, x.now)) {
+            } else if (own < 0 && (first || minor_ready(st, x.now))) {
                 st.told = static_cast<float>(x.now);
                 write(x, &g, RecordKind::Culture, (first ? "The first kept " : "Another line of ") + std::string(a.plural),
                       "At " + where + ", " + who(x, g.people) + " no longer take " + a.plural + " from the wild: theirs are born among the houses, and they call them " + name + ".",
@@ -461,9 +470,7 @@ void spread_lines(Ctx &x) {
             int32_t line = k.line;
             if (from.people != to.people) {
                 // Another people's: bred to their own taste from here on.
-                line = -1;
-                for (size_t i = 0; i < st.lines.size() && line < 0; ++i)
-                    if (st.lines[i].species == k.species && st.lines[i].people == to.people && st.lines[i].ended < 0.0f) line = static_cast<int32_t>(i);
+                line = own_line(st, to.people, k.species);
                 if (line < 0) {
                     line = new_line(x, to, k.species, k.line);
                     if (minor_ready(st, x.now)) {

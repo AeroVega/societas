@@ -33,7 +33,27 @@ No planet has them all. Each species arises in one place and spreads as far as i
 - **Where the player finds it.** *What lives here* on a land page, *Animals they keep* on a place page, *Animals they know* on a people's page, *The animals* on the world's page. Each animal has a page of its own with "Go and see them", which flies to a herd. No labels were added to the land.
 - **For other work.** `wildlife::services(state, group)` tells the technology web what a place's animals can do, and implies no technology. `wildlife::game_kg_km2` and `fish_kg_km2` tell the legendary beasts how much prey there is.
 
-@@EVIDENCE@@
+## In the game
+
+All of these come from the running game at year 600, on seeds 22 and 1, High preset. The camera's lens is narrowed in most of them, as the wheel does past the lowest height.
+
+![28 of the species where they live](living-ecology/catalogue.jpg)
+
+| Film | What it shows |
+|---|---|
+| [coming-down.mp4](living-ecology/coming-down.mp4) | from 3 km up down to a herd of lyrehorns on open savanna. The herd fades in and stays the same herd all the way: no picture differs from the last by more than 2% over its neighbours |
+| [oxen.mp4](living-ecology/oxen.mp4) | great oxen walking |
+| [snow-deer.mp4](living-ecology/snow-deer.mp4) | snow deer feeding on frozen ground, the unlike landscape |
+| [tuskbearers.mp4](living-ecology/tuskbearers.mp4) | a family of tuskbearers on the move, seed 1 |
+| [geese.mp4](living-ecology/geese.mp4) | marsh geese flying up a river |
+| [arcbacks.mp4](living-ecology/arcbacks.mp4) | arcbacks breaking the surface at sea |
+| [kept-colts.mp4](living-ecology/kept-colts.mp4) | domestic steppe runners in a hedged field in a town |
+
+![Animals people keep](living-ecology/kept.jpg)
+
+![The animals of the world, and the page of one](living-ecology/pages.jpg)
+
+The page on the right was taken before a last mend: two villages of one people that tamed the same animal on their own each began a line of the same name. The second now joins the first.
 
 ## Performance
 
@@ -76,7 +96,7 @@ The two runs of one build differ by as much as the builds do. This branch is slo
 Run on this branch after it took in PR #117:
 
 - **Native tests:** 17 of 17 wildlife tests. The full suite gave 614 of 615. The one failure was the Steered weather expectation in `society_test.cpp`, run from a test program older than its fix; it passes after a rebuild. All native parts pass in CI, the checked build included.
-- **Godot stages:** smoke, opening and flow pass, here and in CI. Before that, flow failed several times: the site check compared places against rivers that had since moved (the check now takes both afresh), Back was pressed too few times, and "Go and see them" sometimes landed where a species lives but no herd stood. The last was a fault in the game, now mended: 20 of 20 species in known land have a herd at the landing point.
+- **Godot stages:** smoke, opening and flow pass, here and in CI. Before that, flow failed several times: the site check compared places against rivers that had since moved (the check now takes both afresh), Back was pressed too few times, and "Go and see them" sometimes landed where a species lives but no herd stood. The last was a fault in the game, now mended, and mended again when filming showed it could still land over frozen water: 20 of 20 species in known land have a herd at the landing point.
 - **Tests that were changed, not only added:** the Steered weather figures, the Flame puzzle's winning seasons and the flood window in `memory_test.cpp`, all because histories moved; and the saved world `near_life_level4.societas`, written again for version 61.
 - **What the wildlife tests cover:** where species live on unlike worlds, a planet with no people over long spans, seasonal migration, hunters and prey, drought and a warmer or colder planet, dying out and coming back, hunting, taming over generations, kinds that never take to it, names passed between peoples, the spread of bred lines, saves, and one long jump against many short steps.
 
@@ -94,7 +114,18 @@ Run on this branch after it took in PR #117:
 - Animals are not shown in the age of life's chapters. That journey belongs to other work under way.
 - In dense forest a large animal can pass through a trunk.
 - The Flame puzzle on seed 1 is tighter: handing the torch on in season 34 still wins, but it is now the only one of 97 seasons tried that does. `main` has four.
-@@UNSEEN@@
+- The smallest birds are true to size, so a flying flock of seed wheelers is a scatter of specks even with the lens narrowed. Geese, waders and cliffwings read well.
+- A narrow lens on dense forest shows treetops: wood harts, wild mast hogs, leafhangers, scrub fowl and brown delvers are there but mostly hidden.
+- "Go and see them" goes only to land people know.
+- Introducing animals to a new land works in the simulation and is tested, but no power of the player's does it yet.
+
+### Not verified by eye
+
+- **Species not seen clearly in the running game:** wood hart, wild mast hog, leafhanger, dappled stalker, brown delver, scrub fowl, sunbasker and silver runner. Only the measured heights of their poses were checked, by script, for sinking and floating.
+- **A hunt.** Hunters stalk and chase in the code. No chase came up in the ten minutes of theirs waited for when filming.
+- **Migration as it happens.** It is tested in the numbers and was not filmed.
+- **Long play by hand.** The game was driven by scripts, not played for hours. Only the High preset on one graphics card was looked at.
+- The great oxen were missing from one early picture. The capture tool had taken it before their model was read from disk; it now waits, and they are there in every picture since.
 
 ## Decisions left for the owner
 

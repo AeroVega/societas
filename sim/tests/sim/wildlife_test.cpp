@@ -545,6 +545,9 @@ TEST_CASE("wildlife: a line of kept animals takes generations, and some kinds ne
     CHECK(line.parent == -1);
     CHECK_FALSE(line.name.empty());
     CHECK(v.s.wildlife.total(line.species) > 0.0);
+    // A people has one line of a kind, however many of its villages came to it on their own.
+    for (const wl::Lineage &l : v.s.wildlife.lines)
+        for (const wl::Lineage &o : v.s.wildlife.lines) CHECK((&l == &o || l.species != o.species || l.people != o.people || l.ended >= 0.0f || o.ended >= 0.0f));
     // What a place keeps works for it, by the services its own kinds have (the technology web asks this).
     bool any = false;
     for (const Group &g : v.s.groups)

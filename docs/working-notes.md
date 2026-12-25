@@ -72,6 +72,7 @@ Traps that have each cost someone a wasted round of work, for anyone changing or
 - The first run after a shader change is slow while pipelines are built. Run it again before comparing. Alternate the two builds: background load moves results by 20 to 30%.
 - For a simulation change meant to keep history identical, write a save at the same year from both builds and compare the bytes.
 - Look at the other sessions' work before timing anything: a render or a benchmark elsewhere on the machine spoils both results. The graphics card also changes its clock between runs by up to 50%, so one run of each build proves nothing.
+- Time simulation speed on one save opened by both builds, the builds by turns (A, B, B, A) in one sitting. Two worlds grown apart have different numbers of places, and timings from different hours once showed a branch 25% faster that was 12% slower.
 - To find what costs time in the simulation, use the "where a saved world" test and `tools/profile-samples.py`. The normal binary is stripped: link a copy without `-s` to get function names, which also resolves a crash address from the Windows event log.
 
 ## Drawing and first-run stalls
