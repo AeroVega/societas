@@ -1253,10 +1253,9 @@ func set_marks(marks: Array) -> void:
 	_set_surface("mark_count", cnt)
 
 
-func set_cursor(direction: Vector3, angle: float, width: float) -> void:
+func set_cursor(direction: Vector3, angle: float) -> void:
 	_set_surface("cursor_dir", direction.normalized())
 	_set_surface("cursor_angle", angle)
-	_set_surface("cursor_width", width)
 
 
 func set_cursor_limited(limited: bool) -> void:

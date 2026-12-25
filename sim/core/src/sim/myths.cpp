@@ -395,8 +395,8 @@ void drawn_by_story(Ctx &x, const Group &g) {
         RecordEntry e;
         e.years = x.now;
         e.kind = RecordKind::Settled;
-        e.title = "Drawn by a story: " + who(x, g.people) + " settle " + g.place;
-        e.text = sentence(people_words(g.population)) + " of " + who(x, g.people) + " settle " + g.place + ".";
+        e.title = "Drawn by a story: " + who(x, g.people) + " settle " + town(g);
+        e.text = sentence(people_words(g.population)) + " of " + who(x, g.people) + " settle " + town_in(g) + ".";
         e.cause = "They tell of " + m.title + ", and chose the land near it over land as good elsewhere.";
         e.cause_record = m.record;
         e.has_place = true;

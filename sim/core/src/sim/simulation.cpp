@@ -1,4 +1,6 @@
 #include "societas/sim/simulation.h"
+
+#include "societas/sim/coast.h"
 #include "societas/sim/settlements.h"
 #include "societas/sim/start.h"
 #include "societas/sim/glaciation.h"
@@ -749,16 +751,7 @@ void Simulation::apply(const Command &raw) {
     const double prior_mana = society_.mana;
     const int prior_acumen = society_.acumen;
     const int32_t prior_record = society_.next_record;
-    const size_t prior_lives = society_.lives.size(), prior_ranges = society_.living.ranges.size(),
-                 prior_edits = society_.play.edits.size();
-    int32_t peace_a = -1, peace_b = -1;  // a peace council's two peoples
-    if (command.type == CommandType::PeaceCouncil && locked()) {
-        const int t = society_.peace_council_target(command.act);
-        if (t >= 0) {
-            peace_a = society_.contacts[static_cast<size_t>(t)].a;
-            peace_b = society_.contacts[static_cast<size_t>(t)].b;
-        }
-    }
+    Watch goal = locked() ? act_goal(command) : Watch{};
     log_.push_back({tick_, command});
     ++craft_serial_;
     if (static_cast<int32_t>(command.type) >= kFirstShapingCommand && static_cast<int32_t>(command.type) <= kLastShapingCommand)
@@ -1101,83 +1094,13 @@ void Simulation::apply(const Command &raw) {
             break;
     }
     if (society_.mana < prior_mana || society_.acumen < prior_acumen) society_.challenges.note_spending();
-    // Sandbox and Chronicles: an act on the world is followed until it shows whether it made
-    // the difference it was made for (modes.h, Aim).
-    Watch aim;
-    bool follows = true;
-    switch (command.type) {
-        case CommandType::Rain:
-        case CommandType::ClearSkies:
-        case CommandType::Climate:
-            aim.aim = Aim::Weather;  // judged against the same seasons without it
-            break;
-        case CommandType::MoveRiver:
-        case CommandType::ShapeLand:
-        case CommandType::EaseGround:
-            aim.aim = Aim::Relief;
-            break;
-        case CommandType::RevealSalt:
-            aim.aim = Aim::Goods;
-            aim.target = economy::kSalt;
-            aim.other = 1;
-            break;
-        case CommandType::Power:
-            if (command.act == powers::kPlagueTool || command.act == powers::kBlightTool) {
-                aim.aim = Aim::Harm;
-            } else if (command.act == powers::kPassTool) {
-                aim.aim = Aim::Trade;
-                aim.other = command.flag ? 1 : 0;
-            } else if (command.act == powers::kSpreadTool && society_.living.ranges.size() > prior_ranges) {
-                aim.aim = Aim::Taken;
-                aim.target = society_.living.ranges.back().kind;
-                aim.reach_km = living::kSpreadRadiusKm;
-            } else {
-                aim.aim = Aim::Relief;  // a great spring
-            }
-            break;
-        case CommandType::Inspire:
-            if (Society::is_birth(command.speed_index) && society_.lives.size() > prior_lives) {
-                aim.aim = Aim::Teach;
-                aim.target = static_cast<int32_t>(society_.lives.size() - 1);
-            } else {
-                aim.aim = Aim::People;
-            }
-            break;
-        case CommandType::PeaceCouncil:
-            aim.aim = Aim::Peace;
-            aim.target = peace_a;
-            aim.other = peace_b;
-            break;
-        case CommandType::EditResource:
-            if (society_.play.edits.size() > prior_edits) {
-                const ResourceEdit &ed = society_.play.edits.back();
-                aim.cells = ed.cells;
-                if (ed.kind == ResourceKind::Deposit && ed.add) {
-                    aim.aim = Aim::Find;
-                    aim.target = ed.good;
-                } else if (ed.kind == ResourceKind::Stock) {
-                    aim.aim = Aim::People;  // what a village holds: does it leave them better off?
-                    aim.cells.clear();
-                } else if (ed.kind == ResourceKind::Wild && ed.add) {
-                    aim.aim = Aim::Taken;
-                    aim.target = ed.good;
-                    aim.reach_km = resources::kWildRadiusKm * (1 + ed.rings) + 100.0;
-                } else {
-                    aim.aim = Aim::Goods;
-                    aim.target = resource_good(ed);
-                    aim.other = ed.add ? 1 : 0;
-                }
-            }
-            break;
-        default:
-            follows = false;
-            break;
-    }
-    if (follows)
+    // Sandbox and Chronicles: an act on the world is followed until it shows whether it met the goal
+    // it was shown with.
+    if (!goal.goal.empty())
         for (int32_t id = prior_record; id < society_.next_record; ++id) {
             const RecordEntry *e = society_.entry(id);
             if (e && e->has_place) {
-                follow_intervention(society_, society_world_, id, std::move(aim), era_years_);
+                follow_intervention(society_, id, std::move(goal));
                 break;
             }
         }
@@ -1844,7 +1767,10 @@ bool Simulation::load(const uint8_t *data, size_t size, std::string &error) {
         const Orbit o = orbit();
         climate_->freeze(species_.emerged_years, drivers(o));
         build_society_world();
-        name_places(society_, config_.seed);
+        name_places(society_, society_world_);
+        // Before version 56 a pass changed the days to cross and nothing the player could see.
+        if (version < 56)
+            for (const Pass &p : society_.passes) cut_pass(p);
         speed_index_ = std::min(speed_index_, max_speed_index());
     }
     bump_eon_serial();
@@ -2270,6 +2196,7 @@ double Simulation::homeland_spring(double now) const {
 }
 
 void Simulation::build_society_world() {
+    pass_sites_key_.clear();  // (another world, or this one with other water)
     society_view_ = SocietyView{};  // derived from the world being rebuilt
     society_world_.build(grid_, elevation_, society_.sea_level_m, params_.radius_km, config_.seed, normal_temp_,
                          normal_rain_, species_.origin, society_.diversions, revealed_cells(society_));
@@ -2293,6 +2220,32 @@ void Simulation::build_society_world() {
     sync_powers(society_, society_world_);  // Powers That Grow: great springs and passes
     living::sync_living(society_, society_world_, era_years_);  // Living Resources: the wild ranges on this world
     settle_known_land(society_, society_world_);  // planetwide: the known land's counts on this world
+}
+
+// What an act would be judged by, from the world as it stands before it (goals.cpp). Previews ask it of
+// the command the player would give, so what they show is what the act is then followed by.
+Watch Simulation::act_goal(const Command &c) {
+    if (!locked() || !society_world_.ready()) return {};
+    const Vec3 &at = c.brush.center;
+    const auto of = [&](const auto &plan) { return plan_goal(plan); };
+    switch (c.type) {
+        case CommandType::Rain: return of(preview_weather(WeatherTool::Rain, at, c.act));
+        case CommandType::ClearSkies: return of(preview_weather(WeatherTool::ClearSkies, at, c.act));
+        case CommandType::Climate: return of(preview_weather(static_cast<WeatherTool>(c.speed_index), at, c.act));
+        case CommandType::MoveRiver: return of(plan_river(normalize(at)));
+        case CommandType::ShapeLand:
+            return of(plan_shape(at, c.brush.kind != BrushKind::Lower, c.brush.strength,
+                                 std::clamp(static_cast<int>(c.brush.radius_km), 0, ground::kBroadRings)));
+        case CommandType::RevealSalt: return of(plan_reveal(at));
+        case CommandType::EaseGround: return of(plan_ease(at));
+        case CommandType::Power: return of(plan_power(c.act, at, c.flag));
+        case CommandType::EditResource:
+            return of(plan_resource(c.act, c.speed_index, c.flag, at, static_cast<int>(c.brush.radius_km), c.brush.strength,
+                                    c.text.empty() ? -1 : std::atoi(c.text.c_str())));
+        case CommandType::Inspire: return goal_of_inspiration(society_, society_world_, c.act, c.speed_index, era_years_);
+        case CommandType::PeaceCouncil: return goal_of_council(society_, society_world_, c.act, era_years_);
+        default: return {};
+    }
 }
 
 EasePlan Simulation::plan_ease(const Vec3 &where) {
@@ -2326,6 +2279,7 @@ void Simulation::use_power(int tool, const Vec3 &where, bool open) {
         society_view_ = SocietyView{};
     } else if (tool == powers::kPassTool) {
         sync_powers(society_, society_world_);
+        cut_pass(society_.passes.back());
         society_view_ = SocietyView{};
         refresh_trade_geography(society_, society_world_, species_, era_years_);
     } else {
@@ -2449,6 +2403,61 @@ const std::vector<int32_t> &Simulation::reveal_candidates() {
         reveal_cells_ = locked() ? societas::reveal_candidates(society_, society_world_, society_.known_km) : std::vector<int32_t>{};
     }
     return reveal_cells_;
+}
+
+const std::vector<PassSite> &Simulation::pass_candidates(const Vec3 &where) {
+    if (!locked() || !society_world_.ready()) {
+        pass_sites_.clear();
+        pass_sites_key_.clear();
+        return pass_sites_;
+    }
+    // Ways change slowly: once a year, and at once with the ground or a pass.
+    const std::string key = std::to_string(society_.season / people::kSeasons) + "|" + std::to_string(land_serial());
+    if (key != pass_sites_key_ || angle_between(where, pass_sites_at_) * params_.radius_km > 0.35 * powers::kPassViewKm) {
+        pass_sites_key_ = key;
+        pass_sites_at_ = where;
+        pass_sites_ = pass_sites(society_, society_world_, where, 8);
+    }
+    return pass_sites_;
+}
+
+void Simulation::cut_pass(const Pass &pass) {
+    // It keeps off the rivers, whose beds are drawn from the ground at their districts, and off people's homes.
+    struct Way {
+        Vec3 a, b;
+    };
+    std::vector<Way> rivers;
+    std::vector<Vec3> homes;
+    const Drainage &drain = society_world_.drainage();
+    const Vec3 at = grid_->center(pass.cell);
+    const double near = 5.0 * cell_spacing_km(*grid_, params_.radius_km);
+    std::vector<int32_t> around{pass.cell};
+    for (size_t i = 0; i < around.size(); ++i)
+        for (int e = grid_->neighbor_begin(around[i]); e < grid_->neighbor_end(around[i]); ++e) {
+            const int32_t k = grid_->neighbor(e);
+            if (angle_between(at, grid_->center(k)) * params_.radius_km < near && std::find(around.begin(), around.end(), k) == around.end())
+                around.push_back(k);
+        }
+    if (drain.built())
+        for (const int32_t c : around)
+            if (drain.river(c) && drain.receiver[c] >= 0) rivers.push_back({grid_->center(c), grid_->center(drain.receiver[c])});
+    for (const Group &g : society_.groups)
+        if (angle_between(at, grid_->center(g.cell)) * params_.radius_km < near) homes.push_back(grid_->center(g.cell));
+    const double R = params_.radius_km;
+    const auto room = [&](const Vec3 &d) {
+        double river_km = 1e9, home_km = 1e9;
+        for (const Way &w : rivers) {
+            const Vec3 step = w.b - w.a;
+            const double t = std::clamp(dot(d - w.a, step) / std::max(dot(step, step), 1e-18), 0.0, 1.0);
+            river_km = std::min(river_km, length(d - (w.a + step * t)) * R);
+        }
+        for (const Vec3 &h : homes) home_km = std::min(home_km, length(d - h) * R);
+        return std::clamp((river_km - 1.2) / 2.8, 0.08, 1.0) * std::clamp((home_km - 4.0) / 5.0, 0.0, 1.0);
+    };
+    auto fine = std::make_shared<FineRelief>(*craft_.fine);
+    shape_pass(*grid_, R, elevation_, *fine, params_.ocean_level_m, config_.seed, relief(), pass, room);
+    craft_.fine = std::move(fine);
+    ++craft_serial_;
 }
 
 RevealPlan Simulation::plan_reveal(const Vec3 &where) {
@@ -2668,6 +2677,7 @@ void Simulation::rename(NameKind kind, int32_t id, const Vec3 &where, const std:
             if (!g || name == g->name) return;
             before = g->name.empty() ? g->place : g->name;
             g->name = name;
+            society_.names.keep(name);
             g->renamed = true;
             entry.people = g->people;
             entry.has_place = true;
@@ -2795,7 +2805,7 @@ void Simulation::update_society() {
         if (req.result >= 0) {
             std::string why = "What you did was judged";
             for (const Watch &w : society_.play.watches)
-                if (w.record == req.result) why = "\"" + w.what + "\" " + (w.held() ? "held" : "did not hold");
+                if (w.record == req.result) why = "\"" + w.what + "\" " + verdict_words(w);
             stopped(StopCause::Result, std::move(why), req.result);
         } else if (society_.interrupt.paused && society_.interrupt.years == society_.season_start_years) {
             stopped(StopCause::News, society_.interrupt.text);

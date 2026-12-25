@@ -1277,6 +1277,11 @@ void SimRunner::set_watched_cell(int cell) {
     wake_.notify_all();
 }
 
+Watch SimRunner::act_goal(const Command &command) {
+    std::lock_guard<std::mutex> lock(sim_mutex_);
+    return has_planet_ ? sim_->act_goal(command) : Watch{};
+}
+
 ResourceSite SimRunner::resource_site(const Vec3 &where, int rings) {
     std::lock_guard<std::mutex> lock(sim_mutex_);
     if (!has_planet_) return ResourceSite{};
@@ -1457,21 +1462,28 @@ PreviewSnapshot SimRunner::compute_preview_locked() {
     }
     PreviewSnapshot pv;
     pv.planet_serial = planet_serial_;
+    // What the act would be judged by, beside what it would do.
+    const auto keep = [&](const auto &plan) {
+        const Watch w = sim_->plan_goal(plan);
+        pv.goal = {w.goal, w.caveat};
+    };
     if (tool >= 0 && has_planet_ && sim_->locked()) {
         pv.preview_tool = tool;
         if (tool == kRiverToolIndex)
-            pv.river_plan = sim_->plan_river(at);
+            keep(pv.river_plan = sim_->plan_river(at));
         else if (tool == ground::kShapeToolIndex)
-            pv.shape_plan = sim_->plan_shape(at, raise, step_m, rings);
+            keep(pv.shape_plan = sim_->plan_shape(at, raise, step_m, rings));
         else if (tool == ground::kRevealToolIndex) {
-            pv.reveal_plan = sim_->plan_reveal(at);
+            keep(pv.reveal_plan = sim_->plan_reveal(at));
             pv.reveal_cells = sim_->reveal_candidates();
         } else if (tool == upheaval::kEaseToolIndex)
-            pv.ease_plan = sim_->plan_ease(at);
-        else if (tool >= powers::kSpringTool)
-            pv.power_plan = sim_->plan_power(tool, at, raise);  // a pass opens with the brush's "raise"
+            keep(pv.ease_plan = sim_->plan_ease(at));
+        else if (tool >= powers::kSpringTool) {
+            keep(pv.power_plan = sim_->plan_power(tool, at, raise));  // a pass opens with the brush's "raise"
+            if (tool == powers::kPassTool && raise) pv.pass_sites = sim_->pass_candidates(at);
+        }
         else if (weather_dock(tool))
-            pv.preview = sim_->preview_weather(static_cast<WeatherTool>(weather_index(tool)), at, turn);
+            keep(pv.preview = sim_->preview_weather(static_cast<WeatherTool>(weather_index(tool)), at, turn));
     }
     return pv;
 }
@@ -1632,10 +1644,14 @@ void SimRunner::follow_water(const std::shared_ptr<Snapshot> &snap, uint64_t cli
     }
     snap->terrain_mask = have->mask;
     snap->terrain_tiles = have->tiles;
-    ground_watch_.look(snap->grid, snap->elevation, snap->params.ocean_level_m, snap->fine, snap->lake_water,
-                       snap->paused ? 0.05 : std::clamp(snap->speed_years_per_second * 2e-5, 0.5, 12.0),
-                       snap->terrain_serial);
-    snap->ground_counts = ground_watch_.counts();
+    watch_ground(*snap, snap->paused ? 0.05 : std::clamp(snap->speed_years_per_second * 2e-5, 0.5, 12.0));
+}
+
+// Counts the ground that changed, so that the view draws those tiles again and no others.
+void SimRunner::watch_ground(Snapshot &snap, double tolerance_m) {
+    ground_watch_.look(snap.grid, snap.elevation, snap.params.ocean_level_m, snap.fine, snap.lake_water, tolerance_m,
+                       snap.terrain_serial);
+    snap.ground_counts = ground_watch_.counts();
 }
 
 void SimRunner::publish(double tick_ms) {
@@ -1691,6 +1707,7 @@ void SimRunner::publish(double tick_ms) {
                 hardship_change_ = {};
             }
             if (!sim_->locked()) follow_water(snap, sim_->climate().annual_serial());
+            else watch_ground(*snap, 0.05);
             follow_outlook(snap);
             snap->publish_ms += ms_since(survey_start);
             if (sim_->locked()) {
@@ -1735,8 +1752,10 @@ void SimRunner::publish(double tick_ms) {
                 snap->shape_plan = pv.shape_plan;
                 snap->reveal_plan = pv.reveal_plan;
                 snap->reveal_cells = pv.reveal_cells;
+                snap->pass_sites = pv.pass_sites;
                 snap->ease_plan = pv.ease_plan;
                 snap->power_plan = pv.power_plan;
+                snap->goal = pv.goal;
                 pv_out = std::make_shared<PreviewSnapshot>(std::move(pv));
             }
             pool_.push_back(snap);

@@ -1120,7 +1120,7 @@ std::string link_closed(Ctx &x, const TradeLink &l, const std::vector<int32_t> *
         // The sailing end must keep its boats.
         const Group *port = a->people == l.sailor ? a : b;
         if (port->econ.timber_met < kUpkeepMet || port->econ.fiber_met < kUpkeepMet)
-            return "short of timber and fiber, the boats at " + port->place + " can't be kept";
+            return "short of timber and fiber, the boats at " + town(*port) + " can't be kept";
         if (x.now < s.storm_until) return "storms close the sea";
         if (storm_year(x.world.seed(), l.port_a >= 0 ? l.port_a : l.path.front(), s.year_index()))
             return "storms close the sea";
@@ -2087,7 +2087,7 @@ void seasonal_trade(Ctx &x) {
         e.kind = RecordKind::Trade;
         e.years = x.now;
         e.title = seeds ? "The seed fleet lands" : "Grain for the displaced";
-        e.text = source->place + " delivered " + mana_text(arrived * 12.0) + " person-months of grain to " + target->place + ".";
+        e.text = town_in(*source) + " delivered " + mana_text(arrived * 12.0) + " person-months of grain to " + town_in(*target) + ".";
         e.cause_record = mission.record;
         e.has_place = true;
         e.place = x.world.grid().center(target->cell);
@@ -2618,7 +2618,7 @@ const Route *main_food_route(const Society &s, int32_t to) {
 
 std::string place_of_group(const Society &s, int32_t id) {
     const Group *g = s.group(id);
-    return g ? g->place : std::string("a village now gone");
+    return g ? town_in(*g) : std::string("a village now gone");
 }
 
 }  // namespace
@@ -2675,8 +2675,8 @@ void build_bridges(Ctx &x) {
         RecordEntry e;
         e.years = x.now;
         e.kind = RecordKind::Trade;
-        e.title = sentence(who(x, builder->people)) + " bridge the river near " + builder->place;
-        e.text = "Near " + builder->place + " " + who(x, builder->people) + " raise a " + (great ? "great " : "") +
+        e.title = sentence(who(x, builder->people)) + " bridge the river near " + town(*builder);
+        e.text = "Near " + town_in(*builder) + " " + who(x, builder->people) + " raise a " + (great ? "great " : "") +
                  "bridge of timber over a river about " + thousands(std::round(crossings::river_width_m(d.flow_km3[cell]))) +
                  " metres wide.";
         e.cause = "Goods worth " + thousands(std::round(-neg_goods)) + " a year had to cross by " + (ferried ? "ferry" : "raft") +
@@ -2698,7 +2698,7 @@ void build_bridges(Ctx &x) {
         ev.group_id = builder->id;
         ev.people_id = builder->people;
         ev.people = builder->population;
-        ev.place_name = builder->place;
+        ev.place_name = town(*builder);
         ev.first = s.bridges.empty() ? news::FirstScope::People : news::FirstScope::None;
         notify_event(x, std::move(ev));
         s.bridges.push_back(b);
@@ -2765,8 +2765,8 @@ void yearly_trade(Ctx &x) {
         RecordEntry e;
         e.years = x.now;
         e.kind = RecordKind::Trade;
-        e.title = sentence(g.place) + " turns to " + good_name(k);
-        e.text = "At " + g.place + " a " + pct(g.econ.craft) + " share of the hands that worked the land now make " +
+        e.title = sentence(town(g)) + " turns to " + good_name(k);
+        e.text = "At " + town_in(g) + " a " + pct(g.econ.craft) + " share of the hands that worked the land now make " +
                  good_name(k) + " for trade" + (food ? ", and eat " + std::string(good_name(food->good)) + " from " + place_of_group(s, food->from) : std::string()) + ".";
         e.cause = std::string(k == kWool ? "Their flocks thrive and give good wool" : "Their land is good for " + std::string(good_name(k))) + " (a hand makes " +
                   thousands(std::round(make_rate(world, g.cell, k, &g))) + " people's year of it, against " +
@@ -2811,7 +2811,7 @@ void yearly_trade(Ctx &x) {
         e.years = x.now;
         e.kind = RecordKind::Trade;
         e.title = sentence(who(x, p.id)) + " sail out of sight of land";
-        e.text = "At " + port->place + " " + who(x, p.id) + " build boats that cross open water, with sails and rope.";
+        e.text = "At " + town_in(*port) + " " + who(x, p.id) + " build boats that cross open water, with sails and rope.";
         e.cause = taught ? "A pilot helped them practise with seaworthy boats, using timber" + from_where(kTimber) +
                               " and fiber" + from_where(kFiber) + "." :
                   "For " + thousands(kBoatYears) + " years they have had timber" + from_where(kTimber) + " and fiber" +
@@ -2831,7 +2831,7 @@ void yearly_trade(Ctx &x) {
         ev.place = e.place;
         ev.group_id = port->id;
         ev.people_id = p.id;
-        ev.place_name = port->place;
+        ev.place_name = town(*port);
         ev.first = sailing <= 1 ? news::FirstScope::World : news::FirstScope::People;
         notify_event(x, std::move(ev));
     }
@@ -2855,8 +2855,8 @@ void yearly_trade(Ctx &x) {
                 e.years = x.now;
                 e.kind = RecordKind::Trade;
                 e.title = "Salt from " + who(x, from->people) + " reaches " + who(x, to->people);
-                e.text = sentence(who(x, from->people)) + " trade salt to " + who(x, to->people) + ", from " + from->place + " to " + to->place + ".";
-                e.cause = "Salt comes from the coast and from salt lakes in dry country; " + to->place + " is far from both.";
+                e.text = sentence(who(x, from->people)) + " trade salt to " + who(x, to->people) + ", from " + town_in(*from) + " to " + town_in(*to) + ".";
+                e.cause = "Salt comes from the coast and from salt lakes in dry country; " + town(*to) + " is far from both.";
                 e.effect = "With salt to cure meat and fish, " + who(x, to->people) + "'s stores keep longer.";
                 e.next = "As long as the way stays open and peaceful, the salt keeps coming.";
                 e.has_place = true;
@@ -2882,15 +2882,15 @@ void yearly_trade(Ctx &x) {
     for (Route &r : s.routes) {
         const Group *to = s.group(r.to);
         if (!to || !r.by_sea() || r.record != -1 || r.arrived_last < 1.0) continue;
-        if (told_lately("Boats carry", to->place, 30.0) >= 0) {
+        if (told_lately("Boats carry", town(*to), 30.0) >= 0) {
             r.record = -2;  // told already, with another cargo or another year's
             continue;
         }
         RecordEntry e;
         e.years = x.now;
         e.kind = RecordKind::Trade;
-        e.title = "Boats carry " + std::string(good_name(r.good)) + " to " + to->place;
-        e.text = "Boats carry " + std::string(good_name(r.good)) + " from " + place_of_group(s, r.from) + " to " + to->place +
+        e.title = "Boats carry " + std::string(good_name(r.good)) + " to " + town(*to);
+        e.text = "Boats carry " + std::string(good_name(r.good)) + " from " + place_of_group(s, r.from) + " to " + town_in(*to) +
                  " across the water: " + counted(std::max(1.0, std::round(r.land + r.river + r.sea)), "day") + ", " + pct(r.delivered) +
                  " of it arriving.";
         // The way round by land, if there is one.
@@ -2913,7 +2913,7 @@ void yearly_trade(Ctx &x) {
             // The village leaned on it: food it ate by trade, or a good that came to it in good part by this route.
             const double leaned = is_food(k) ? to->econ.food_in : r.arrived_last;
             if (is_food(k) ? leaned < 0.05 * to->population : leaned < kBuyShare * std::max(1.0, to->econ.last.used[k])) continue;
-            const int32_t same = told_lately("Storms close the sea to", to->place, 3.0);
+            const int32_t same = told_lately("Storms close the sea to", town(*to), 3.0);
             if (same >= 0) {
                 r.storm_record = same;
                 continue;
@@ -2921,8 +2921,8 @@ void yearly_trade(Ctx &x) {
             RecordEntry e;
             e.years = x.now;
             e.kind = RecordKind::Trade;
-            e.title = "Storms close the sea to " + to->place;
-            e.text = "No boats cross to " + to->place + ": the " + std::string(good_name(k)) + " from " + place_of_group(s, r.from) +
+            e.title = "Storms close the sea to " + town(*to);
+            e.text = "No boats cross to " + town_in(*to) + ": the " + std::string(good_name(k)) + " from " + place_of_group(s, r.from) +
                      " doesn't come.";
             e.cause = is_food(k) ? "Stormy years on the crossing; it brought food for " + people_words(leaned) + " a year."
                                  : "Stormy years on the crossing; it brought " + thousands(std::round(leaned)) + " people's year of " +

@@ -184,14 +184,14 @@ void survival_prepare(Ctx &x, Group &g, const LandYield &y, const SeasonWeather 
     h.provision = Provision::None;
     if (!h.fire && fuel(x, g.cell, y, w) && invest(g, kHearthCost, 0.08)) {
         h.fire = true;
-        record(x, g, RecordKind::Survival, "A hearth at " + g.place,
+        record(x, g, RecordKind::Survival, "A hearth at " + town(g),
                "The band sets stones and tends a fire.", "They have fuel nearby and food enough to spare hands.",
                "The fire reduces the cost of cold seasons. Surplus fish and game can be smoked over it.");
     }
     if (!h.insulated && cold(y, w, sy) > 0.35 && invest(g, kInsulationCost, 0.08)) {
         h.insulated = true;
         record(x, g, RecordKind::Survival, "Shelters banked against the cold",
-               "The band lines hides and packs earth around the shelters at " + g.place + ".",
+               "The band lines hides and packs earth around the shelters at " + town_in(g) + ".",
                "Cold had made it harder to find enough food and stay warm.",
                "The shelter cuts that cost as long as they stay here.");
     }
@@ -210,7 +210,7 @@ void survival_finish(Ctx &x, Group &g, const LandYield &y, const SeasonWeather &
         g.way = Way::Herding;
         g.herd = static_cast<int8_t>(herd_kind);
         record(x, g, RecordKind::Survival, "The band keeps herds",
-               "The band at " + g.place + " feeds itself from the " + living::kind(herd_kind).name + " on the grass.",
+               "The band at " + town_in(g) + " feeds itself from the " + living::kind(herd_kind).name + " on the grass.",
                "Pasture offers more food here than what they gather.", "Animals can travel with the band.");
     }
     if (h.mobile() && water > 0.5 && !g.above_flood()) {
@@ -222,7 +222,7 @@ void survival_finish(Ctx &x, Group &g, const LandYield &y, const SeasonWeather &
         h.home = Home::Camp;
         h.work = kCampWork;
         h.provision = Provision::Stored;
-        record(x, g, RecordKind::Survival, "A seasonal camp at " + g.place,
+        record(x, g, RecordKind::Survival, "A seasonal camp at " + town(g),
                "The band puts food in a raised store and anchors shelters around it.",
                "A surplus fed the people while they built. The ground stayed dry enough to keep supplies.",
                "They can keep more than they can carry, or leave the surplus behind and come back.");
@@ -232,14 +232,14 @@ void survival_finish(Ctx &x, Group &g, const LandYield &y, const SeasonWeather &
         h.preserve = true;
         h.provision = Provision::Stored;
         record(x, g, RecordKind::Survival, "Food smoked for the lean season",
-               "The surplus at " + g.place + " goes from the hearth to storage.",
+               "The surplus at " + town_in(g) + " goes from the hearth to storage.",
                "They kept the fire going when more fish or game came in than the band could eat.",
                "Smoked food keeps longer, including in a cache the band leaves behind.");
     }
     if (sy == 3 && h.home == Home::Camp && !h.wintered && g.hunger < 0.06 && stored > 0.08) {
         h.wintered = true;
         record(x, g, RecordKind::Survival, "The camp weathers the lean season",
-               "The people at " + g.place + " came through the lean season with food left.",
+               "The people at " + town_in(g) + " came through the lean season with food left.",
                "The season's food and the camp's stores covered their needs.", "They can put work into staying here.");
     }
     const double winter = cold(y, SeasonWeather{}, 3);
@@ -252,7 +252,7 @@ void survival_finish(Ctx &x, Group &g, const LandYield &y, const SeasonWeather &
         if (h.work >= kVillageWork) {
             h.home = Home::Village;
             x.s.challenges.witness_event(challenges::Board::Hearth, g.id, g.cell, x.world);
-            const std::string title = "A permanent village at " + g.place;
+            const std::string title = "A permanent village at " + town(g);
             record(x, g, RecordKind::Settled, title,
                    "Durable homes and a larger food store go up around the hearth.",
                    "A lean season proved the site could feed them, and later surpluses paid for foundations and storage.",
@@ -265,7 +265,7 @@ void survival_finish(Ctx &x, Group &g, const LandYield &y, const SeasonWeather &
             ev.group_id = g.id;
             ev.people_id = g.people;
             ev.people = g.population;
-            ev.place_name = g.place;
+            ev.place_name = town(g);
             int villages = 0;
             for (const Group &o : x.s.groups) villages += o.survival.home == Home::Village;
             ev.first = villages <= 1 ? news::FirstScope::World : news::FirstScope::None;
@@ -289,7 +289,7 @@ void survival_finish(Ctx &x, Group &g, const LandYield &y, const SeasonWeather &
         g.first_crop = true;
         g.crop = static_cast<int8_t>(crop);
         const living::Kind &kd = living::kind(crop);
-        record(x, g, RecordKind::Survival, "The first plots at " + g.place,
+        record(x, g, RecordKind::Survival, "The first plots at " + town(g),
                std::string("The people save seed of the ") + kd.name + " and prepare plots for spring.",
                std::string(wild_crop ? "It grows wild here, and " : "They have it from their own people or their neighbours, and ") +
                    "the soil and water can support it; their stores can feed workers before harvest.",
@@ -302,7 +302,7 @@ void survival_harvest(Ctx &x, const Group &g, double grain) {
     x.s.cultivation = true;
     x.s.first_harvest_years = x.now;
     record(x, g, RecordKind::Harvest, "The first harvest",
-           "The ripe crop at " + g.place + " goes into their store.",
+           "The ripe crop at " + town_in(g) + " goes into their store.",
            "The seed they put in the ground had enough water and warmth to ripen.",
            "The crop feeds the people who raised it. Other bands still live on what their own land provides.");
     const Vec3 at = x.world.grid().center(g.cell);
@@ -315,7 +315,7 @@ void survival_harvest(Ctx &x, const Group &g, double grain) {
     ev.group_id = g.id;
     ev.people_id = g.people;
     ev.people = g.population;
-    ev.place_name = g.place;
+    ev.place_name = town(g);
     ev.first = news::FirstScope::World;
     notify_event(x, std::move(ev));
 }
@@ -520,7 +520,7 @@ void survival_moves(Ctx &x) {
             e.kind = RecordKind::Moved;
             e.years = x.now;
             e.title = "The displaced find refuge";
-            e.text = "The band from " + from + " chose a camp near " + host->place + " after about " +
+            e.text = "The band from " + from + " chose a camp near " + town(*host) + " after about " +
                      mana_text(travel) + " days on foot. Its hosts provided " + mana_text(aid * 12.0) +
                      " person-months of grain.";
             e.cause_record = pact->record;

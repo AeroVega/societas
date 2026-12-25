@@ -56,7 +56,7 @@ int Flame::index(int id) const {
 }
 
 void Flame::include(const Group &g, int parent, int born) {
-    branches.push_back({g.id, parent, g.cell, born, g.population, g.place});
+    branches.push_back({g.id, parent, g.cell, born, g.population, detail::town(g)});
 }
 
 bool Society::can_light(int id, bool pass) const {
@@ -77,14 +77,14 @@ void Society::light(int id, bool pass, const Vec3 &at, double now) {
     if (!pass) {
         flame = {};
         flame.include(g, -1, 0);
-        e.title = "The first flame at " + g.place;
+        e.title = "The first flame at " + detail::town(g);
         e.text = "For a generation, follow these people and the new bands they send out. For " + std::to_string(Flame::goal) + " of 100 seasons, "
                  "let every branch eat at least nine tenths of what it needs.";
     } else {
         e.cause_record = flame.origin;
-        e.title = "The flame passes to " + g.place;
+        e.title = "The flame passes to " + detail::town(g);
         const auto *old = group(flame.bearer);
-        if (old) e.text = "Those at " + old->place + " must manage without its warmth. ";
+        if (old) e.text = "Those at " + detail::town_in(*old) + " must manage without its warmth. ";
     }
     if (!e.text.empty() && e.text.back() != ' ') e.text += " ";
     e.text += "The fire cuts one group's need for food by a fifth. It stays with them for at least four seasons.";

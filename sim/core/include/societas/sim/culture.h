@@ -93,6 +93,7 @@ constexpr int32_t kLastPolity = 2;
 const char *polity_name(Polity p);   // "bands", "councils of elders", "a chief"
 
 // Practices.
+constexpr double kFaded = 0.20;           // a people's practice has fallen out of use once no village reaches this
 constexpr double kUsed = 0.25;            // a village uses a practice at this level or more (the record and the map)
 constexpr double kShown = 0.3;            // the map shows it from here
 constexpr double kAdoptPerYear = 0.07;    // use grows this fast toward what fits (about 15 years to full)

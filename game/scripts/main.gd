@@ -1317,6 +1317,7 @@ func _cast_tool(screen_pos: Vector2) -> void:
 				ui.flash("Not enough mana: laying bare salt costs %d" % int(tool_cost(REVEAL_TOOL)))
 			return
 		sim.reveal_salt(dir)
+		_begin_act("The salt is being laid bare…", "The salt lies open here.")
 		set_tool(-1)
 		return
 	if tool == EASE_TOOL:
@@ -1330,6 +1331,7 @@ func _cast_tool(screen_pos: Vector2) -> void:
 				ui.flash("Not enough mana: easing %s costs %s" % [String(ep.get("name", "it")), Part2Hud.mana_price(float(ep.get("cost", 0.0)))])
 			return
 		sim.ease_ground(dir)
+		_begin_act("The ground is settling…", "The ground is eased here.")
 		set_tool(-1)
 		return
 	if tool == RIVER_TOOL:
@@ -1339,6 +1341,7 @@ func _cast_tool(screen_pos: Vector2) -> void:
 				ui.flash("Not here: " + String(rp.get("reason", "")))
 			return
 		sim.move_river(dir)
+		_begin_act("The river is breaking out of its bed…", "The river runs here now, and its old bed is dry.")
 		set_tool(-1)
 		return
 	if is_power(tool):
@@ -1356,9 +1359,46 @@ func _cast_tool(screen_pos: Vector2) -> void:
 				ui.flash("Not enough mana: %s costs %s" % [String(pp.get("name", tool_name(tool))), Part2Hud.mana_price(float(pp.get("cost", 0.0)))])
 			return
 		sim.use_power(tool, dir, spread_plant if tool == SPREAD_TOOL else pass_open)
+		if tool == PASS_TOOL:
+			_begin_act("The rock is being cleared…" if pass_open else "The rock is coming down…",
+				"The pass is open." if pass_open else "The pass is blocked.")
+		elif tool == SPRING_TOOL:
+			_begin_act("The water is coming up…", "The spring runs here now.")
 		set_tool(-1)
 		return
 	_cast_weather(dir)
+
+
+# An act on its way: its words stay up from the click until the simulation has carried it out and the land shows it.
+var _act := {}
+
+
+func _begin_act(under_way: String, landed: String) -> void:
+	_act = {"words": under_way, "landed": landed, "before": _act_mark(), "message": state.get("message", ""), "since": Time.get_ticks_msec()}
+	ui.flash(under_way)
+
+
+# What an act changes at once: the mana it costs, the rivers, the ground.
+func _act_mark() -> Array:
+	var so: Dictionary = state.get("society", {})
+	return [so.get("mana", 0.0), so.get("river_moves_made", 0), so.get("land_serial", 0), so.get("record_count", 0)]
+
+
+func _follow_act() -> void:
+	if _act.is_empty():
+		return
+	var waited: int = Time.get_ticks_msec() - int(_act.since)
+	if waited > 12000 or not locked() or state.get("message", "") != _act.message:   # (a message says why it was refused)
+		_act = {}
+		return
+	if _act_mark() != _act.before:
+		_act.done = true
+	if _act.has("done") and region_view.is_settled() and not society_view.rivers_behind():
+		ui.flash(_act.landed)
+		_act = {}
+	elif waited > int(_act.get("said", 0)) + 1500:
+		_act.said = waited
+		ui.flash(_act.words)
 
 
 func _cast_weather(dir: Vector3) -> void:
@@ -1816,6 +1856,7 @@ func _process(_delta: float) -> void:
 	if rig != null and Time.get_ticks_msec() - _view_sent_ms >= 250:
 		_view_sent_ms = Time.get_ticks_msec()
 		sim.set_view(rig.target, rig.reach())
+	_follow_act()
 	var watch: Dictionary = state.get("society", {}).get("challenges", {}).get("active", {})
 	if watch.get("witness", false) and rig != null and not state.get("busy", false):
 		var cell: int = sim.cell_at(rig.target) if rig.distance <= 0.06 else -1
@@ -1890,7 +1931,7 @@ func _process(_delta: float) -> void:
 		var pv: Dictionary = sim.fetch_preview()
 		_preview_version = int(pv.get("version", _preview_version))
 		if pv.has("preview"):
-			for k in ["preview", "river_preview", "shape_preview", "reveal_preview", "ease_preview", "power_preview"]:
+			for k in ["preview", "river_preview", "shape_preview", "reveal_preview", "ease_preview", "power_preview", "act_goal", "act_caveat"]:
 				state[k] = pv[k]
 			if _frame_weather and region_view.close and forecast_ready(state.get("preview", {})):
 				frame_weather(weather_target, state.preview.downwind)
@@ -2208,7 +2249,7 @@ func _update_cursor() -> void:
 		else:
 			ring_km = float(weather_rule(weather_tool)["radius_km"])
 	if ring_km <= 0.0 or not state.get("has_planet", false):
-		globe.set_cursor(Vector3.UP, 0.0, 0.0)
+		globe.set_cursor(Vector3.UP, 0.0)
 		rain_hover = Vector3.ZERO
 		return
 	var dir := hand.hover if hand.tool != "" else pick(get_viewport().get_mouse_position())
@@ -2229,13 +2270,10 @@ func _update_cursor() -> void:
 		_preview_asked_ms = now_pv
 		sim.set_tool_preview(weather_tool, dir, wind_turn)
 	if dir == Vector3.ZERO:
-		globe.set_cursor(Vector3.UP, 0.0, 0.0)
+		globe.set_cursor(Vector3.UP, 0.0)
 		return
 	var radius_km: float = state.get("params", {}).get("radius_km", 6371.0)
-	var width := 0.0025 * clampf(rig.dist, 0.3, 3.0)
-	if region_view.close:
-		width = 0.0006
-	globe.set_cursor(dir, ring_km / radius_km, width)
+	globe.set_cursor(dir, ring_km / radius_km)
 	# The ring turns amber while a stroke presses against gravity's limit.
 	globe.set_cursor_limited(hand.working() and state.get("stroke_limited", false))
 

@@ -47,7 +47,7 @@ func _run() -> void:
 		match i:
 			0:
 				_check(hud._promises.is_visible_in_tree(), "choose a five-year promise")
-				hud._promises._buttons[0].pressed.emit()
+				hud._promises._promise_cards[0].get_child(1).pressed.emit()
 				until = Time.get_ticks_msec() + 8000
 				while main.state.society.promises.current == -1 and Time.get_ticks_msec() < until:
 					await process_frame

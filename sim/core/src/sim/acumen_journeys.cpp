@@ -68,7 +68,7 @@ Society::ProjectPlan Society::plan_work(int32_t id, int kind) const {
             if (link.a != id && link.b != id) continue;
             const auto *other = group(link.a == id ? link.b : link.a);
             if (link.sea == 0.0 && fed(other) && g.people == other->people && sacred_destination(*this, *other))
-                return {true, other->id, g.cell, "Walk to the sacred site at " + other->place + "."};
+                return {true, other->id, g.cell, "Walk to the sacred site at " + detail::town(*other) + "."};
         }
     }
     if (kind == RefugeCompact && g.stores > 0.75 * g.population && g.econ.stock[economy::kGrain] > 0.0) {
@@ -78,7 +78,7 @@ Society::ProjectPlan Society::plan_work(int32_t id, int kind) const {
             const auto *other = group(link.a == id ? link.b : link.a);
             if (!other || !other->survival.mobile() || !found_refuge(*this, *other) ||
                 (g.people != other->people && !peaceful_contact(*this, g.people, other->people))) continue;
-            return {true, other->id, g.cell, "Offer these displaced households grain and a safe place near " + g.place + "."};
+            return {true, other->id, g.cell, "Offer these displaced households grain and a safe place near " + detail::town(g) + "."};
         }
     }
     if (landmark_kind(kind)) {
@@ -121,15 +121,15 @@ Society::ProjectPlan Society::plan_work(int32_t id, int kind) const {
         switch (kind) {
         case Pilgrimage:
             if (g.people == other->people && sacred_destination(*this, *other))
-                return {true, other->id, g.cell, "Follow the road to the sacred site at " + other->place + "."};
+                return {true, other->id, g.cell, "Follow the road to the sacred site at " + detail::town(*other) + "."};
             break;
         case MarriageAlliance:
             if (c && c->culture.familiar >= 0.3 && fed(other))
-                return {true, other->id, g.cell, "Arrange reciprocal visits and hospitality with " + other->place + "."};
+                return {true, other->id, g.cell, "Arrange reciprocal visits and hospitality with " + detail::town(*other) + "."};
             break;
         case TideCharts:
             if (c && r.by_sea() && p->sail_since >= 0)
-                return {true, other->id, g.cell, "Send pilots on the working passage to " + other->place + "."};
+                return {true, other->id, g.cell, "Send pilots on the working passage to " + detail::town(*other) + "."};
             break;
         case WaterCouncil:
             if (c && r.river > 0 && g.culture.uses(culture::kCanals) && other->culture.uses(culture::kCanals))
@@ -137,11 +137,11 @@ Society::ProjectPlan Society::plan_work(int32_t id, int kind) const {
             break;
         case SeedFleet:
             if (r.from == id && r.by_sea() && r.good == economy::kGrain && g.crop >= 0 && !(other->tamed & (1u << g.crop)))
-                return {true, other->id, g.cell, "Send real seed grain to " + other->place + " if the crop fits its land."};
+                return {true, other->id, g.cell, "Send real seed grain to " + detail::town(*other) + " if the crop fits its land."};
             break;
         case RefugeCompact:
             if (r.from == id && r.good == economy::kGrain && found_refuge(*this, *other))
-                return {true, other->id, g.cell, "Support the displaced households now living at " + other->place + "."};
+                return {true, other->id, g.cell, "Support the displaced households now living at " + detail::town(*other) + "."};
             break;
         }
     }
@@ -189,8 +189,8 @@ bool Society::season_work(AcumenProject &p, SocietyWorld &world, double now, boo
                     reserve_charters.push_back({season + 100, p.record, std::move(members)});
             }
             log(std::string(project_name(p.kind)) + " stands",
-                "The builders at " + host->place + " finished the work with timber from their stores." +
-                (other ? " They share the landmark with " + other->place + "." : ""), p.a);
+                "The builders at " + detail::town_in(*host) + " finished the work with timber from their stores." +
+                (other ? " They share the landmark with " + detail::town_in(*other) + "." : ""), p.a);
         } else if (p.reading == 1 && !inhabited) {
             p.reading = 2;
             log("The ruins of " + std::string(project_name(p.kind)), "The builders have left. The landmark remains.", p.a);
@@ -262,7 +262,7 @@ bool Society::season_work(AcumenProject &p, SocietyWorld &world, double now, boo
             if ((c.a == host->people && c.b == other->people) || (c.b == host->people && c.a == other->people))
                 c.culture.familiar = std::min(1.0, c.culture.familiar + 0.05);
     }
-    log(project_name(p.kind), host->place + " and " + other->place +
+    log(project_name(p.kind), detail::town_in(*host) + " and " + detail::town_in(*other) +
         (p.kind == WaterCouncil ? " drew timber from both stores to tend their canals."
                                : " received a party that carried provisions along their working route."), other->cell);
     return age >= 100;

@@ -1080,6 +1080,7 @@ func _update_preview(state: Dictionary) -> void:
 	key += "|%d" % main.weather_for
 	if pinned:
 		key += "|%d|%d" % [hash(main.weather_target), state.society.season]
+	key += _goal_key(state)
 	if key == _preview_key:
 		return
 	_preview_key = key
@@ -1158,6 +1159,7 @@ func _update_preview(state: Dictionary) -> void:
 					_preview_box.add_child(ShellPage.choice(words, "Visit it before you decide: farther downstream may change too", change, func(): main.show_problem(g.direction), colour))
 				else:
 					_preview_box.add_child(ShellPage.fact(words, change, colour))
+		_add_goal(state)
 		if pinned:
 			var actions := HFlowContainer.new()
 			actions.add_theme_constant_override("h_separation", 6)
@@ -1181,6 +1183,7 @@ func _ease_preview(state: Dictionary) -> void:
 	var hovering: bool = main.rain_hover != Vector3.ZERO and pv.get("armed", false)
 	var key := "ease|%s|%s|%s|%s|%.0f|%s" % [str(hovering), str(pv.get("valid", false)), str(pv.get("summary", "")),
 		str(pv.get("reason", "")), float(pv.get("cost", 0.0)), str(pv.get("affordable", false))]
+	key += _goal_key(state)
 	if key == _preview_key:
 		return
 	_preview_key = key
@@ -1201,6 +1204,7 @@ func _ease_preview(state: Dictionary) -> void:
 		var years := maxf(0.0, float(pv.get("next_years", 0.0)) - float(state.get("era_years", 0.0)))
 		var when := "within a lifetime" if years < 60.0 else ("within a few lifetimes" if years < 250.0 else "far off, but building")
 		_preview_box.add_child(_muted("It would come %s · it costs more the sooner it would come" % when))
+		_add_goal(state)
 		_preview_box.add_child(_muted("Click the land to do it." + ("" if pv.get("affordable", true) else  " Not enough Mana.")))
 
 
@@ -1215,6 +1219,7 @@ func _land_preview(state: Dictionary, tool: int) -> void:
 	var key := "%d|%s|%s|%s|%s|%.1f|%s|%s" % [tool, str(hovering), str(pv.get("valid", false)), str(pv.get("summary", "")),
 		str(pv.get("reason", "")), float(pv.get("cost", 0.0)), str(main.shape_raise), str(main.shape_step)]
 	key += "|%d|%d" % [(pv.get("eligible", PackedVector3Array()) as PackedVector3Array).size(), main.shape_rings()]
+	key += _goal_key(state)
 	if key == _preview_key:
 		return
 	_preview_key = key
@@ -1243,8 +1248,21 @@ func _land_preview(state: Dictionary, tool: int) -> void:
 			var cap := int(SimCore.society_rules()["ground"]["max_cells"])
 			_preview_box.add_child(_muted("Districts reshaped in all: %d of %d · what people do with it is theirs" % [used, cap]
 				+ (" · held at its bound" if pv.get("limited", false) else "")))
+		_add_goal(state)
 		_preview_box.add_child(_muted("Click the land to do it" + (", and again to go further." if shape else ".")
 			+ ("" if pv.get("affordable", true) else  " Not enough Mana.")))
+
+
+# What the armed act would be judged by, under what it would do (the core works both out together).
+func _goal_key(state: Dictionary) -> String:
+	return "|%d" % hash([state.get("act_goal", ""), state.get("act_caveat", "")])
+
+
+func _add_goal(state: Dictionary) -> void:
+	var said := ShellPage.goal(String(state.get("act_goal", "")), String(state.get("act_caveat", "")),
+		main.mode_rules().get("earned_jump", false))
+	if said != null:
+		_preview_box.add_child(said)
 
 
 # Powers That Grow: why the price is what it is. Empty when nobody lives in reach.
@@ -1266,6 +1284,9 @@ func _power_preview(state: Dictionary, tool: int) -> void:
 	var key := "power|%d|%s|%s|%s|%s|%.1f|%s|%s|%d" % [tool, str(hovering), str(valid), str(pv.get("summary", "")),
 		str(pv.get("reason", "")), float(pv.get("cost", 0.0)), str(pv.get("affordable", false)), str(main.pass_open),
 		hash(pv.get("effects", []))] + str(main.spread_plant)
+	var sites: Array = pv.get("sites", []) if tool == main.PASS_TOOL and main.pass_open else []
+	key += "|%d" % hash(sites)
+	key += _goal_key(state)
 	if key == _preview_key:
 		return
 	_preview_key = key
@@ -1312,8 +1333,17 @@ func _power_preview(state: Dictionary, tool: int) -> void:
 		var price := _price_note(pv)
 		if price != "":
 			_preview_box.add_child(_muted(price))
+		_add_goal(state)
 		_preview_box.add_child(_muted("Click the land to do it."
 			+ ("" if pv.get("affordable", true) else  " Not enough Mana.")))
+	# Where one would matter, the best first. It may be opened anywhere high or rough all the same.
+	if tool == main.PASS_TOOL and main.pass_open and pv.get("armed", false):
+		_preview_box.add_child(ShellTheme.label("Where a pass would shorten a way", ShellTheme.BODY, ShellTheme.TEXT, ShellTheme.bold()))
+		if sites.is_empty():
+			_preview_box.add_child(_muted("Nowhere near this view. High ground keeps no two places here apart."))
+		for site in sites.slice(0, 5):
+			_preview_box.add_child(ShellPage.choice("%s – %s" % [site.a, site.b], "Go there", SocietyView.pass_saving(site),
+				func(): main.show_problem(site.direction), ShellTheme.GAIN))
 
 
 # One place a power reaches, in the units its plan gives: people fed for a

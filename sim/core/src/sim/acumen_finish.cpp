@@ -57,7 +57,7 @@ Society::ProjectPlan Society::plan_craft(int32_t id, int kind) const {
                 return p.record == it->id && p.deaths > 0.0;
             });
             if (it->kind == RecordKind::War || lost != problems.end())
-                return {true, g->cell, it->id, "Keep a memorial to " + it->title + " at " + g->place + "."};
+                return {true, g->cell, it->id, "Keep a memorial to " + it->title + " at " + detail::town(*g) + "."};
         }
         return {false, -1, -1, "Requires an ended war or a recorded loss of life."};
     }
@@ -69,11 +69,11 @@ Society::ProjectPlan Society::plan_craft(int32_t id, int kind) const {
             return p.kind == kind && p.site == other->id && p.a == id;
         })) continue;
         if (kind == KeeperOfWeights)
-            return {true, other->id, g->cell, "Teach a common measure with the traders at " + other->place + "."};
+            return {true, other->id, g->cell, "Teach a common measure with the traders at " + detail::town(*other) + "."};
         if (kind == SeedExchange && g->way == Way::Farming && other->way == Way::Farming &&
             g->crop >= 0 && other->crop >= 0 && g->crop != other->crop &&
             !(g->tamed & (1u << other->crop)) && !(other->tamed & (1u << g->crop)))
-            return {true, other->id, g->cell, "At harvest, trade actual planting stocks with " + other->place + "."};
+            return {true, other->id, g->cell, "At harvest, trade actual planting stocks with " + detail::town(*other) + "."};
         if (kind == BridgeAid)
             for (const auto &bridge : bridges)
                 if (std::find(route.path.begin(), route.path.end(), bridge.cell) != route.path.end())
@@ -143,7 +143,7 @@ bool Society::season_craft(AcumenProject &p, SocietyWorld &world, double now, bo
                 v.people = g->people;
                 v.group = g->id;
                 v.place = world.grid().center(p.a);
-                v.where = g->place;
+                v.where = detail::town(*g);
                 v.role = VoiceRole::Elder;
                 v.topic = VoiceTopic::Myth;
                 v.speaker = person_name(world.seed(), detail::key_of(world.seed(), g->id, p.record, age / 20));
@@ -168,7 +168,7 @@ bool Society::season_craft(AcumenProject &p, SocietyWorld &world, double now, bo
             timber(*g, std::max(0.1, g->population / 2400.0))) {
             g->culture.use[culture::kCanals] = std::min(1.0f, g->culture.use[culture::kCanals] + 0.035f);
             p.reading = 1;
-            log("The spring inspection", g->place + " supplied timber and labour to its existing canals.", g->cell);
+            log("The spring inspection", detail::town_in(*g) + " supplied timber and labour to its existing canals.", g->cell);
         }
         return age >= 48;
     }

@@ -102,7 +102,8 @@ const char *rank_name(int rank);
 std::string roles_words(uint32_t roles);
 
 struct Society;
-// Gives every group without a name its own (place_name, in its people's speech).
-void name_places(Society &s, uint64_t seed);
+class SocietyWorld;
+// Gives every group without a name its own (names.cpp, in its people's speech).
+void name_places(Society &s, SocietyWorld &world);
 
 }  // namespace societas

@@ -296,6 +296,18 @@ bool permitted(const Offer &o, const Society &s) {
 
 }  // namespace
 
+std::string standing(const Society &s, const Offer &o) {
+    std::string out;
+    for (const int32_t id : {o.a, o.b}) {
+        const Group *g = s.group(id);
+        if (!g) continue;
+        out += (out.empty() ? "Now: " : " ") + detail::sentence(name(*g)) + " has " + detail::people_words(g->population) + ", ate " +
+               detail::pct(1.0 - g->hunger) + " of its need last season and holds " +
+               detail::months_words(g->population > 0.0 ? g->stores / g->population : 0.0) + " of food.";
+    }
+    return out;
+}
+
 const Terms &Offer::terms() const { return definition(*this).terms; }
 bool Offer::witness() const { return witness_rule(definition(*this).condition); }
 bool Offer::fixed_observation() const {

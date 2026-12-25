@@ -315,7 +315,7 @@ TEST_CASE("resources: goods are edited only in Sandbox; sources in both, Chronic
                 e.kind = static_cast<ResourceKind>(kind);
                 for (int good = -1; good < std::max(economy::kKinds, living::kKinds) && !sourced; ++good) {
                     e.good = good;
-                    sourced = natural_source(e.kind) && resource_good(e) == k &&
+                    sourced = natural_source(e.kind) && resource_good(e.kind, e.good) == k &&
                               (e.kind != ResourceKind::Deposit || economy::is_mineral(good)) &&
                               (e.kind != ResourceKind::Wild || (good >= 0 && good < living::kWildKinds));
                 }
@@ -465,12 +465,12 @@ TEST_CASE("the generation's jump: earned in Chronicles, free in Sandbox, 30 real
         ch.apply(Command::edit_resource(static_cast<int>(ResourceKind::Forest), -1, false, idle_at, 0));
         REQUIRE(ch.society().play.watches.size() == 1);
         CHECK(ch.society().play.watches.front().aim == Aim::Goods);
-        CHECK_FALSE(ch.society().play.watches.front().question.empty());
+        CHECK_FALSE(ch.society().play.watches.front().goal.empty());
         run_years(ch, 2.5);
         {
             const Watch &w = ch.society().play.watches.front();
             INFO("watch state " << int(w.state) << ": " << w.outcome);
-            CHECK(w.state == 2);  // made no difference: did not hold
+            CHECK(w.state == kNoChange);  // made no difference
             CHECK(ch.society().acumen == acumen);
             CHECK_FALSE(ch.society().play.jump_ready());
         }
@@ -480,7 +480,7 @@ TEST_CASE("the generation's jump: earned in Chronicles, free in Sandbox, 30 real
         run_years(ch, 2.5);
         const Watch &w = ch.society().play.watches.back();
         INFO("watch state " << int(w.state) << ": " << w.outcome);
-        REQUIRE(w.state == 1);  // held
+        REQUIRE(w.state == kMet);
         CHECK(ch.society().acumen == acumen + modes::kHeldAcumen);
         CHECK(ch.society().play.jump_ready());
         CHECK(jump_qualification(ch.society()).empty());
@@ -776,7 +776,7 @@ TEST_CASE("interventions judged by what they were for, on a saved world (diagnos
     if (hamlet) sim.apply(Command::edit_resource(static_cast<int>(ResourceKind::Deposit), economy::kCopper, true, hamlet_at, 0));
     for (const Watch &w : sim.society().play.watches)
         std::printf("  following \"%s\" at %s (aim %d, need %d): %s\n", w.what.c_str(), w.place.c_str(), static_cast<int>(w.aim),
-                    w.need ? 1 : 0, w.question.c_str());
+                    w.need ? 1 : 0, w.goal.c_str());
     run_years(sim, 2.25);
     for (const Watch &w : sim.society().play.watches)
         std::printf("  two years on, \"%s\": state %d: %s\n", w.what.c_str(), w.state, w.outcome.c_str());

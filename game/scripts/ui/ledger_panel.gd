@@ -219,7 +219,7 @@ func _set_columns() -> void:
 				{"title": "Rank", "width": 120, "text": func(r): return _rank_word(r), "key": func(r): return float(_t("places").rank[r]) - (10.0 if _t("places").mobile[r] else 0.0)},
 				_num_col("Population", 100, "places", "population", "The people who live there"),
 				_growth_col("places"),
-				{"title": "Food ahead", "width": 110, "right": true, "tip": "Food for the year ahead, in months",
+				{"title": "Food ahead", "width": 110, "right": true, "tip": "Food for the year ahead, in months: their stores and the harvest they expect",
 					"text": func(r): return Part2Hud.months(float(_t("places").food_year[r])), "key": func(r): return float(_t("places").food_year[r]),
 					"colour": func(r): return Part2Hud.HUNGER if float(_t("places").food_year[r]) < 0.5 else UiTheme.TEXT},
 				{"title": "Hunger", "width": 80, "right": true, "tip": "The share of last season's need that went unmet",

@@ -81,9 +81,17 @@ std::string people_words(double n) {
     return thousands(n) + " people";
 }
 
+std::string town(const Group &g) { return g.name.empty() ? g.place : g.name; }
+
+std::string town_in(const Group &g) {
+    if (g.name.empty()) return g.place;
+    const bool on = g.place.rfind("the coast", 0) == 0 || g.place.rfind("the lake shore", 0) == 0 || g.place.find(" plain of ") != std::string::npos;
+    return g.name + (on ? " on " : " in ") + g.place;
+}
+
 std::string months_words(double food_year) {
     const double m = std::max(0.0, food_year) * 12.0;
-    if (m < 0.5) return "no food stored";
+    if (m < 0.5) return "no food";
     if (m >= 11.5) return m >= 23.5 ? thousands(m / 12.0) + " years of food" : "a year of food";
     return thousands(m) + (std::lround(m) == 1 ? " month of food" : " months of food");
 }
@@ -939,7 +947,7 @@ bool Society::load_towns(ByteReader &r, int cells, uint32_t version) {
             if (!r.get(m.site_rule) || m.site_rule < 0 || m.site_rule > towns::kSiteRule || !r.get(m.market) || m.market < -1 ||
                 m.market >= cells || !r.get(m.uphill) || m.uphill < -1 || m.uphill >= cells)
                 return false;
-    if (!names.load(r)) return false;
+    if (!names.load(r, version)) return false;
     for (const auto &[k, v] : names.lives) {
         if (k >= static_cast<int32_t>(lives.size())) return false;
         lives[static_cast<size_t>(k)].name = v;
@@ -1167,7 +1175,7 @@ bool Society::load_appendix(ByteReader &r, int cells, bool before_people, uint32
         error = "corrupt follows";
         return false;
     }
-    if (!load_powers(r, cells)) {
+    if (!load_powers(r, cells, version)) {
         error = "corrupt powers";
         return false;
     }
@@ -1217,7 +1225,7 @@ bool Society::load_appendix(ByteReader &r, int cells, bool before_people, uint32
             return false;
         }
     }
-    if (!load_play(r, cells)) {
+    if (!load_play(r, cells, version)) {
         error = "corrupt play mode";
         return false;
     }
@@ -2719,7 +2727,8 @@ Group &found_group(Ctx &x, Group &from, int cell, double share, double now) {
     g.founded_years = now;
     g.last_split_years = now;
     g.place = world.place_of(cell);
-    g.name = place_name(world.seed(), g.people, g.id);  // Towns and Cities: named by the people who found it
+    g.name = choose_place_name(s, world, g, &from);  // Towns and Cities: named by the people who found it
+    s.names.keep(g.name);
     g.toward = market_next_door(s, world.grid(), cell);
     g.peak = g.population;
     g.well_seasons = from.well_seasons;
@@ -2747,7 +2756,7 @@ void firsts_for(Ctx &x, const Group &g) {
     const Vec3 at = world.grid().center(g.cell);
     if (y.river && g.way == Way::Farming && !(s.earned & kEarnedRiver)) {
         award(x, kEarnedRiver,
-              sentence(who(x.species)) + " farm beside a river at " + g.place +
+              sentence(who(x.species)) + " farm beside a river at " + town_in(g) +
                   ": its floods water their fields whatever the rain does, and sometimes drown them.",
               &at);
     }
@@ -2756,7 +2765,7 @@ void firsts_for(Ctx &x, const Group &g) {
         e.years = x.now;
         e.kind = RecordKind::Settled;
         e.title = "Beyond the homeland";
-        e.text = "A group reaches " + g.place + ", farther than " + who(x.species) + " have ever lived.";
+        e.text = "A group reaches " + town_in(g) + ", farther than " + who(x.species) + " have ever lived.";
         e.has_place = true;
         e.place = at;
         s.add(e);
@@ -3119,7 +3128,7 @@ void update_problems(Ctx &x) {
                 if (m.id != g.flood_myth) continue;
                 RecordEntry *origin = s.entry(m.act_record);
                 if (origin && !origin->open && origin->kind == RecordKind::Problem && origin->updated_years <= m.years) {
-                    tell(origin->effect, " Granaries at " + g.place + " have stood above the flood line since year " +
+                    tell(origin->effect, " Granaries at " + town_in(g) + " have stood above the flood line since year " +
                          thousands(year_number(x, g.above_flood_years)) + ". When the river rose again in year " +
                          thousands(year_number(x, now)) + ", food for " + people_words(g.kept_dry) +
                          " for a year stayed dry.");
@@ -3628,9 +3637,9 @@ void aggregate_harvest(Ctx &x) {
         RecordEntry e;
         e.kind = RecordKind::Survival;
         e.years = x.now;
-        e.title = "Famine in the lands around " + biggest->place;
+        e.title = "Famine in the lands around " + town(*biggest);
         e.text = sentence(people_words(dead)) + " died of hunger this year in the " + thousands(static_cast<double>(members[r].size())) +
-                 (members[r].size() == 1 ? " place" : " places") + " around " + biggest->place + ".";
+                 (members[r].size() == 1 ? " place" : " places") + " around " + town_in(*biggest) + ".";
         e.cause = "Their stores ran out before the land could feed them again, and their neighbours had little to spare.";
         e.has_place = true;
         e.place = world.grid().center(biggest->cell);
@@ -4430,7 +4439,8 @@ void begin_society(Society &s, SocietyWorld &world, const Species &species, doub
         g.founded_years = now;
         g.last_split_years = now;
         g.place = world.place_of(g.cell);
-        g.name = place_name(world.seed(), g.people, g.id);
+        g.name = choose_place_name(s, world, g, nullptr);
+        s.names.keep(g.name);
         s.groups.push_back(g);
     }
     s.start_people = s.population();

@@ -2,6 +2,7 @@
 #include <cstdint>
 #include <map>
 #include <string>
+#include <unordered_set>
 #include <vector>
 
 #include "societas/sim/culture.h"
@@ -9,6 +10,10 @@
 #include "societas/util/vec3.h"
 
 namespace societas {
+
+struct Society;
+struct Group;
+class SocietyWorld;
 
 // Peoples that geography sets apart (sprint 7). The first tool users begin
 // as one people; groups that settle land the others rarely reach (behind
@@ -304,7 +309,6 @@ struct LandUse {
     std::vector<Vec3> edge_a, edge_b;
     std::vector<int32_t> edge_people, edge_inside;
 };
-struct Group;
 class HexGrid;
 LandUse land_use(const std::vector<Group> &groups, const HexGrid &grid, const std::vector<float> &elevation, double sea_m);
 // Sprint 9: the outline of the land two peoples share (what a war between
@@ -315,12 +319,17 @@ struct SharedOutline {
 };
 SharedOutline shared_outline(const LandUse &land, const HexGrid &grid, int32_t a, int32_t b);
 
-// A people's name, from the world's seed: every world has its own sound.
-std::string people_name(uint64_t seed, int32_t id);
+// Names from the world's seed: every world has its own sound.
 // A person's name in the same sound.
 std::string person_name(uint64_t seed, uint64_t key);
 // Towns and Cities: a place's name, given by the people who found it.
-std::string place_name(uint64_t seed, int32_t people, int32_t group);
+// A name for a place `g` as its people would say it (names.cpp): no place living or remembered in this
+// world has it (NameBook::used). Related peoples' places sound related. About one in four is named after
+// what is there: "New Paika" (`parent`, where its founders came from), a ford, a harbour, who led them.
+// The caller keeps it (NameBook::keep).
+std::string choose_place_name(const Society &s, SocietyWorld &world, const Group &g, const Group *parent);
+// And one for a people that has become its own.
+std::string choose_people_name(const Society &s, uint64_t seed, int32_t id);
 // Sprint 11 (playtest): the land is named in regions, in the world's sound:
 // each region is one cell of a coarse grid (level 5, about 220 km across on
 // an Earth-sized planet), so its name depends only on the seed and the place.
@@ -331,11 +340,15 @@ struct NameBook {
     std::map<int32_t, std::string> regions;   // a cell of the kRegionLevel grid
     std::map<int64_t, std::string> features;  // feature_key(kind, feature)
     std::map<int32_t, std::string> lives;     // a Great Person (their place in Society::lives); their given names are not saved
+    // Every name a place of this world has had, as print() reads it: a place that is gone keeps its own.
+    std::unordered_set<uint64_t> used;
+    static uint64_t print(const std::string &name);
+    void keep(const std::string &name) { used.insert(print(name)); }
     static int64_t feature_key(int32_t kind, int32_t feature) {
         return (static_cast<int64_t>(kind) << 32) | static_cast<uint32_t>(feature);
     }
     void save(ByteWriter &w) const;
-    bool load(ByteReader &r);
+    bool load(ByteReader &r, uint32_t version);
 };
 // The region a direction lies in (a cell of the kRegionLevel grid).
 int32_t region_at(const Vec3 &dir);

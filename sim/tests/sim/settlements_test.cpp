@@ -529,7 +529,7 @@ TEST_CASE("a place keeps its name through every change, and names come from the 
     const Group &child = detail::found_group(x, f.at(first), target, 0.3, 50.0);
     const int32_t child_id = child.id;
     CHECK_FALSE(child.name.empty());
-    CHECK(child.name == place_name(f.w.seed(), child.people, child_id));
+    CHECK(f.s.names.used.count(NameBook::print(child.name)) == 1);  // kept, so no later place takes it
     // A group without one is named at the harvest.
     CHECK(f.at(first).name.empty());
     f.at(first).population = 8000.0;
@@ -543,12 +543,56 @@ TEST_CASE("a place keeps its name through every change, and names come from the 
     f.year(1002.0 + towns::kRankMemoryYears);
     CHECK(f.at(first).rank == 0);  // ... and changed back
     CHECK(f.at(first).name == name);
-    // The same inputs give the same name; other places mostly other names.
-    CHECK(place_name(7, 0, 12) == place_name(7, 0, 12));
-    std::map<std::string, int> names;
-    for (int g = 1; g <= 40; ++g) ++names[place_name(7, 0, g)];
-    CHECK(names.size() >= 20);
     // (A larger village is never taken in by a smaller town, so the merged place never takes the taken village's name.)
+}
+
+TEST_CASE("3,000 villages have 3,000 names, and no remembered place's name comes back") {
+    Fix f;
+    const int cell = f.plain();
+    REQUIRE(cell >= 0);
+    const int32_t first = f.place(cell, 2000.0).id;
+    f.at(first).name = "Paika";
+    f.s.names.keep("Tuskona");  // a place that ended long ago
+    const int people = static_cast<int>(f.s.peoples.size());
+    for (int i = 0; i < 8; ++i) {  // eight peoples, each parted from the one before
+        People p;
+        p.id = people + i;
+        p.parent = i == 0 ? 0 : people + i - 1;
+        f.s.peoples.push_back(p);
+    }
+    const int cells = f.w.grid().cell_count();
+    for (int i = 1; i < 3000; ++i) {
+        Group g = f.at(first);
+        g.id = f.s.next_group++;
+        g.name.clear();
+        g.parent = first;
+        g.people = i % (people + 8);
+        do g.cell = static_cast<int32_t>((g.cell + 7919) % cells);
+        while (!f.w.land(g.cell).land);
+        f.s.groups.push_back(g);
+    }
+    name_places(f.s, f.w);
+    std::map<std::string, int> names;
+    int meaning = 0, endings = 0;
+    for (const Group &g : f.s.groups) {
+        CHECK_FALSE(g.name.empty());
+        ++names[g.name];
+        meaning += g.name.find(' ') != std::string::npos;
+        endings += g.name.size() < 3;
+    }
+    CHECK(names.size() == 3000);
+    CHECK(names.count("Tuskona") == 0);
+    CHECK(endings == 0);
+    CHECK(meaning > 300);  // "New Paika", "Oska Ford"
+    CHECK(meaning < 1500);
+    // The same world gives the same names.
+    Society again = f.s;
+    again.names.used.clear();
+    again.names.keep("Tuskona");
+    for (Group &g : again.groups)
+        if (g.id != first) g.name.clear();
+    name_places(again, f.w);
+    for (size_t i = 0; i < again.groups.size(); ++i) CHECK(again.groups[i].name == f.s.groups[i].name);
 }
 
 TEST_CASE("towns and ranks survive a save, and a footprint cell out of range is refused") {
@@ -659,6 +703,7 @@ TEST_CASE("a game's towns survive a save and load, and the player can rename wha
     std::vector<int32_t> around;
     for (int e = grid.neighbor_begin(g.cell); e < grid.neighbor_end(g.cell) && around.size() < 3; ++e) around.push_back(grid.neighbor(e));
     g.name = "Orm";
+    s.names.keep(g.name);
     g.rank = static_cast<int>(SettlementLevel::Town);
     g.best_rank = static_cast<int>(SettlementLevel::City);
     g.roles = towns::kSeat | towns::kCrossing;

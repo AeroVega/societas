@@ -33,6 +33,10 @@ std::string pct(double share);
 std::string sentence(std::string s);
 void tell(std::string &story, const std::string &more);
 std::string people_words(double n);
+// A settlement in words: its own name, for a title; and with the country it stands in, for a sentence
+// ("Taidadin in the river valley of Dikim"), so the map's name and the land's are never two places.
+std::string town(const Group &g);
+std::string town_in(const Group &g);
 std::string months_words(double food_year);
 std::string who(const Species &sp);
 std::string who(const Ctx &x, int32_t people);  // "the Tavi"
@@ -51,6 +55,8 @@ bool get_ids(ByteReader &r, std::vector<int32_t> &v);
 
 // Telling the player.
 void notify_event(Ctx &x, news::Event ev);
+// Whether a way runs through any of some districts.
+bool runs_through(const std::vector<int32_t> &path, const std::vector<int32_t> &cells);
 void notify(Ctx &x, int kind, const std::string &text, bool has_place, const Vec3 &place, int32_t problem);
 void award(Ctx &x, uint32_t bit, const std::string &why, const Vec3 *place);
 std::string mana_text(double mana);
@@ -240,6 +246,10 @@ void raided(Ctx &x, Group &target, int32_t raider, double killed);
 void after_war(Ctx &x, Contact &c);
 
 // Powers That Grow (powers.cpp).
+// Acts followed (goals.cpp): how one came out (Verdict), or 0 while it has not shown; the community it is judged at.
+int judge(Society &s, SocietyWorld &world, Watch &w);
+const Group *community(const Society &s, const Watch &w);
+std::vector<const Group *> groups_at(const Society &s, const SocietyWorld &world, const std::vector<int32_t> &cells);
 void season_play(Ctx &x);  // Sandbox and Chronicles: interventions judged, resource edits told (modes.cpp)
 void season_powers(Ctx &x, bool harvest);  // towns, cities and new lands each season; the income at the harvest; what springs and passes did
 void seasonal_outbreaks(Ctx &x);           // plague and blight: the toll, the spread, the end

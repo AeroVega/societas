@@ -300,6 +300,12 @@ public:
     RevealPlan plan_reveal(const Vec3 &where);
     // Restless Ground: what easing the ground here would do, and the volcanoes
     // and faults the view shows in and near the known land.
+    // What an act would be judged by, before it is made: of a plan already worked out, or of the command.
+    template <class Plan>
+    Watch plan_goal(const Plan &plan) {
+        return locked() && society_world_.ready() ? goal_of(society_, society_world_, plan, era_years_) : Watch{};
+    }
+    Watch act_goal(const Command &command);
     EasePlan plan_ease(const Vec3 &where);
     // Powers That Grow: what a spring, a pass, plague or blight (a dock index) would do here.
     PowerPlan plan_power(int tool, const Vec3 &where, bool open = true);
@@ -314,6 +320,8 @@ public:
     const GroundMap *ground() const { return society_world_.ground(); }
     // Sprint 11: where salt can be laid bare in the known land (cached until the land, the salt or the known land changes).
     const std::vector<int32_t> &reveal_candidates();
+    // Where a pass would bring two places nearer, around `where` (pass_sites, worked out again as the view moves on).
+    const std::vector<PassSite> &pass_candidates(const Vec3 &where);
     // Sprint 11: each group's settlement level (people.h), in the society's group order.
     std::vector<int32_t> settlement_levels();
     // Towns and Cities: each footprint cell beyond a place's own, as (index in the society's group order, cell) pairs.
@@ -321,7 +329,8 @@ public:
     // Each people's look (sim/look.h), in the society's order of peoples; derived, never saved.
     std::vector<PeopleLook> people_looks();
     // Changes whenever the player reshapes the ground (the view rebuilds its close-up terrain).
-    int32_t land_serial() const { return society_.next_land_edit; }
+    // It changes with every act that reshapes the ground in Part 2: the brush, salt, a pass.
+    int32_t land_serial() const { return society_.land_serial(); }
     // The climate's normals kept at the commit, one per display cell (half floats).
     const std::vector<uint16_t> &normal_temperature() const { return normal_temp_; }
     const std::vector<uint16_t> &normal_rain() const { return normal_rain_; }
@@ -405,7 +414,7 @@ public:
     // --- Save and load (3.3) -------------------------------------------------
     // Only the current save version is loaded; older saves are refused with a
     // clear message (backwards compatibility is not kept during development).
-    static constexpr uint32_t kSaveVersion = 55;
+    static constexpr uint32_t kSaveVersion = 56;
     // The oldest version that still loads. 51: places without a site rule keep the ground they stood on.
     static constexpr uint32_t kOldestSaveVersion = 51;
     // `info` supplies the name and date; the time and summary come from the state.
@@ -539,6 +548,10 @@ private:
     double time_years_ = 0.0;
     double time_carry_ = 0.0;
     double era_years_ = 0.0;  // Part 2's clock: planet years since the emergence
+    std::vector<PassSite> pass_sites_;      // pass_candidates' cache, and what it was worked out from
+    Vec3 pass_sites_at_{0.0, 0.0, 1.0};
+    std::string pass_sites_key_;
+    void cut_pass(const Pass &pass);        // draws an opened or closed pass on the land (shape_pass)
     std::vector<int32_t> reveal_cells_;     // sprint 11: reveal_candidates' cache
     std::string reveal_key_;  // sprint 11: time below the clock's resolution, carried tick to tick (slow speeds)
     int speed_index_ = kDefaultSpeedIndex;

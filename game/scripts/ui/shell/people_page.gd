@@ -149,6 +149,10 @@ func _ways() -> void:
 				t += " They call it “%s”%s." % [pr["word"], ", a word of %s" % pr["word_from"] if String(pr.get("word_from", "")) != "" else ""]
 			if String(pr.get("learned_from", "")) != "":
 				t += " Learned from %s." % pr["learned_from"]
+			elif pr["own"]:
+				t += " They worked it out themselves."
+			if float(pr["since"]) >= 0.0:
+				t += " In use since year %d." % Game.part2_year(float(pr["since"]))
 			into.add_child(small(t))))
 
 

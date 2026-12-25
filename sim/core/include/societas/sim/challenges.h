@@ -37,6 +37,9 @@ struct Offer {
     bool load(ByteReader &r, const Society &s, int cells);
 };
 
+// The places an offer is about as they stand now, in words: what its condition would be counted from.
+std::string standing(const Society &s, const Offer &o);
+
 struct Board {
     enum WitnessEvent { Hearth, Lesson, Arrival, Flood, Fair };
     std::vector<Offer> offers;

@@ -66,6 +66,7 @@ var _courses_box: Array = []
 var _river_state_texture: ImageTexture
 var _river_clock := 0.0
 var _river_base_sphere_key := ""
+var _river_generation := -1       # the world whose rivers are drawn (grid_generation)
 var _rivers_ms := 0
 var _river_next_serial := 0
 var _river_build_task := -1
@@ -281,6 +282,7 @@ const ROUTE_REST_ALPHA := 0.30      # a contact's line at rest, a trade's and a 
 const ROUTE_TRADE_ALPHA := 0.50
 const ROUTE_RAID_ALPHA := 0.60
 const FOCUS_COLOUR := Color(1.0, 0.95, 0.80, 0.92)
+const PASS_SITE := Color(0.55, 1.0, 0.62)
 const PREVIEW_PX := 5.0           # and a moved river's new and old courses'
 var _focus := {}                   # route under the pointer, with its path and colour
 var _line_dist := 1.0              # the camera's distance those lines were last laid for (_line_km)
@@ -476,9 +478,10 @@ func clear() -> void:
 	_land_serial_seen = -1
 	_sites_farms_key = ""
 	_sites_farms_ms = 0
-	for d in _deposit_badges:
+	for d in _deposit_badges + _pass_badges:
 		(d["badge"] as Node).queue_free()
 	_deposit_badges.clear()
+	_pass_badges.clear()
 	_deposit_key = ""
 	for place in _landmark_labels.values():
 		if place.has("button") and is_instance_valid(place.button):
@@ -636,7 +639,7 @@ func sync(state: Dictionary) -> void:
 
 func _sync_sites_and_farms(state: Dictionary, land_serial: int, river_moves: int) -> void:
 	# A home stands clear of the water as it is drawn, so its site waits for the rivers of this land.
-	if _river_base_sphere_key != "%d|%d|%d" % [river_moves, land_serial, state.get("grid_generation", 0)]:
+	if _river_base_sphere_key != _base_sphere_key(state.get("society", {})):
 		_rivers_pending = true
 		_sites_pending = true
 		return
@@ -726,6 +729,8 @@ func _frame() -> void:
 	_fade_close_lines()
 	_finish_river_build(false)
 	_finish_farms(false)
+	if rivers_behind() and _river_build_task < 0:
+		_sync_rivers()   # the land changed again while they were worked out: a still world sends no other word of it
 	if main.region_view != null and main.region_view.low and (_rivers_pending or _sites_pending or _farms_pending):
 		if _rivers_pending:
 			_sync_rivers()
@@ -747,7 +752,7 @@ func _frame() -> void:
 	if main.weather_tool == 2 or _preview_key != "":
 		_sync_river_preview(main.state)  # follows the armed tool, snapshot or not (cached by its key)
 	var close_now: bool = main.region_view != null and main.region_view.close
-	if _land_tools_dirty or main.weather_tool == main.SHAPE_TOOL or main.weather_tool == main.REVEAL_TOOL or close_now != _land_tools_close:
+	if _land_tools_dirty or main.weather_tool == main.SHAPE_TOOL or main.weather_tool == main.REVEAL_TOOL or main.weather_tool == main.PASS_TOOL or not _pass_badges.is_empty() or close_now != _land_tools_close:
 		_sync_land_tools(main.state)
 
 
@@ -1066,13 +1071,21 @@ func _frame_planet_rivers(delta: float) -> void:
 		main.region_view.set_river_flow_time(_river_clock)
 
 
+# Whether the rivers drawn are still those of the land before the last change to it.
+func rivers_behind() -> bool:
+	return _river_base_sphere_key != "" and _river_base_sphere_key != _base_sphere_key(main.state.get("society", {}))
+
+
+func _base_sphere_key(so: Dictionary) -> String:
+	return "%d|%d|%d" % [so.get("river_moves_made", 0), so.get("land_serial", 0), main.state.get("grid_generation", 0)]
+
+
 func _sync_rivers() -> void:
 	_finish_river_build(false)
 	_rivers_pending = false
 	var known: Array = _known()
 	var so: Dictionary = main.state.get("society", {})
-	var base_sphere_key := "%d|%d|%d" % [
-		so.get("river_moves_made", 0), so.get("land_serial", 0), main.state.get("grid_generation", 0)]
+	var base_sphere_key := _base_sphere_key(so)
 	var sphere_key := "%s|%d" % [base_sphere_key, so.river_geometry_key]
 	var exag := _exaggeration()
 	var place_key := "%.3f|%s" % [exag, sphere_key]
@@ -1080,7 +1093,9 @@ func _sync_rivers() -> void:
 	var paused_now: bool = main.state.get("paused", false)
 	var now_ms := Time.get_ticks_msec()
 	if sphere_key != _river_geometry_key:
-		var sync_required: bool = not main.journey.playing and (paused_now or _river_geometry_key == "" or base_sphere_key != _river_base_sphere_key)
+		# The first rivers of a world come with it. Changed ones are worked out on a worker, and those drawn stay till then.
+		var generation := int(main.state.get("grid_generation", 0))
+		var sync_required: bool = not main.journey.playing and (_river_geometry_key == "" or generation != _river_generation)
 		if not paused_now and _rivers_ms > 0 and base_sphere_key == _river_base_sphere_key and now_ms - _rivers_ms < 2000:
 			pass
 		elif sync_required:
@@ -1088,6 +1103,7 @@ func _sync_rivers() -> void:
 			_finish_river_gpu(true)
 			_river_geometry_key = sphere_key
 			_river_base_sphere_key = base_sphere_key
+			_river_generation = generation
 			_rivers_ms = now_ms
 			var r: Dictionary = main.sim.get_rivers()
 			_river_reaches = r
@@ -1508,9 +1524,6 @@ func river_reading(state: Dictionary) -> Dictionary:
 func _sync_marks() -> void:
 	var marks: Array = []
 	var planet_km := _planet_km()
-	# The armed tool's centre, inside its ring.
-	if main.weather_tool >= 0 and main.rain_hover != Vector3.ZERO:
-		marks.append({"direction": main.rain_hover, "angle": 6.0 / planet_km, "color": Color(1.0, 1.0, 1.0, 0.9)})  # a tool's own feedback stays plain
 	# Where a weather tool's moved moisture would go.
 	var path: Dictionary = {}
 	if main.is_weather(main.weather_tool):
@@ -1757,9 +1770,9 @@ func _sync_routes(state: Dictionary) -> void:
 		var bed: PackedVector3Array = m.get("dried", PackedVector3Array())
 		if age > 50.0 or bed.size() < 2:
 			continue
-		var cbed := _chaikin(bed)
-		bed_spans.append([age, batch_dirs.size(), cbed.size()])
-		batch_dirs.append_array(cbed)
+		var left: Dictionary = main.sim.dry_bed(bed, float(m["flow_km3"]))
+		bed_spans.append([age, batch_dirs.size(), (left["points"] as PackedVector3Array).size(), float(left["width_km"])])
+		batch_dirs.append_array(left["points"])
 	var all_placed := PackedVector3Array()
 	if not batch_dirs.is_empty():
 		all_placed = main.sim.surface_points(known[0], known[1], batch_dirs, _exaggeration(), close)
@@ -1789,7 +1802,9 @@ func _sync_routes(state: Dictionary) -> void:
 		var placed_bed := all_placed.slice(b0, b0 + cnt)
 		for k in placed_bed.size():
 			placed_bed[k] = placed_bed[k] + placed_bed[k].normalized() * lift * 1.4
-		_uv_ribbon(placed_bed, 3.0 if close else 6.8, Color(0.86, 0.74, 0.52, 0.9 * (1.0 - age / 60.0)), Vector2(3.0, 0.0), verts, cols, uvs, uv2s)
+		# A little wider than its water was: gravel and bare banks.
+		_uv_ribbon(placed_bed, clampf(2.4 * float(entry[3]), 0.3, 1.0) if close else 2.6, Color(0.42, 0.35, 0.25, 0.9 * (1.0 - age / 60.0)),
+			Vector2(3.0, 0.0), verts, cols, uvs, uv2s)
 	if verts.is_empty():
 		_routes.mesh = null
 		_traffic.multimesh.instance_count = 0
@@ -2715,7 +2730,7 @@ func _place_labels() -> void:
 			b.size = bs
 		taken.append(brect)
 	# Wars, peoples drifting apart and salt laid bare, by their places.
-	for group_list in [_war_badges, _drift, _deposit_badges]:
+	for group_list in [_war_badges, _drift, _deposit_badges, _pass_badges]:
 		for d in group_list:
 			var db: Control = d["badge"]
 			var dp := _screen_point(cam, d["anchor"])
@@ -3055,7 +3070,7 @@ func _pointed_at(screen: Vector2) -> Dictionary:
 		var b: Control = pin["button"]
 		if b.is_visible_in_tree() and Rect2(b.position, b.size).has_point(screen):
 			return {"icon": pin["icon"], "colour": pin["colour"], "title": pin["title"], "lines": [pin["text"], "Click: the record"]}
-	for d in _war_badges + _drift + _deposit_badges:
+	for d in _war_badges + _drift + _deposit_badges + _pass_badges:
 		var db: Control = d["badge"]
 		if db.is_visible_in_tree() and Rect2(db.position, db.size).grow(4.0).has_point(screen):
 			return d["info"]
@@ -3390,6 +3405,7 @@ func _breathe_war() -> void:
 var _land_lines: MeshInstance3D
 var _land_key := ""
 var _land_serial_seen := -1
+var _pass_badges: Array = []      # where a pass would bring two places nearer, while that tool is held to open one
 var _deposit_badges: Array = []   # [{badge: Control, anchor: Vector3, info: Dictionary}]
 var _deposit_key := ""
 const RAISED := Color(0.98, 0.80, 0.46)
@@ -3418,6 +3434,9 @@ func _sync_land_tools(state: Dictionary) -> void:
 		key += "|r%s%s" % [str(vp.get("direction", Vector3.ZERO)), str(vp.get("valid", false))]
 	# Sprint 11 (playtest): with the salt tool armed, every place it would accept, marked before one is picked.
 	var hint_on: bool = main.weather_tool == main.REVEAL_TOOL and vp.get("armed", false)
+	var sites: Array = _pass_sites(state)
+	if not sites.is_empty() or not _pass_badges.is_empty():
+		key += "|p%d|%.5f" % [hash(sites), _line_dist]
 	if hint_on:
 		key += "|h%d" % (vp.get("eligible", PackedVector3Array()) as PackedVector3Array).size()
 	_sync_deposits(so, close)
@@ -3430,16 +3449,8 @@ func _sync_land_tools(state: Dictionary) -> void:
 	var verts := PackedVector3Array()
 	var cols := PackedColorArray()
 	var lift := 60.0 * _exaggeration() / (_planet_km() * 1000.0)
-	var outline := func(corners: PackedVector3Array, col: Color, width_km: float) -> void:
-		if corners.size() < 3:
-			return
-		# A tool indicates the affected locality with a soft irregular loop.
-		var centre := Vector3.ZERO
-		for corner in corners:
-			centre += corner
-		centre = centre.normalized()
+	var loop := func(centre: Vector3, span: float, col: Color, width_km: float) -> void:
 		var frame := RegionView.frame_at(centre)
-		var span := centre.angle_to(corners[0]) * 0.84
 		var fine := PackedVector3Array()
 		for k in 40:
 			var a := TAU * k / 40.0
@@ -3450,6 +3461,27 @@ func _sync_land_tools(state: Dictionary) -> void:
 		for i in placed.size():
 			placed[i] = placed[i] + placed[i].normalized() * lift
 		_ribbon(placed, width_km, col, verts, cols, false)
+	var outline := func(corners: PackedVector3Array, col: Color, width_km: float) -> void:
+		if corners.size() < 3:
+			return
+		# A tool indicates the affected locality with a soft irregular loop.
+		var centre := Vector3.ZERO
+		for corner in corners:
+			centre += corner
+		centre = centre.normalized()
+		loop.call(centre, centre.angle_to(corners[0]) * 0.84, col, width_km)
+	for site in sites:
+		# The ridge a pass would open, and the way it would make between two places.
+		loop.call(site["direction"], 17.0 / _planet_km(), PASS_SITE, _line_km(PREVIEW_PX))
+		for end: Vector3 in [site["a_direction"], site["b_direction"]]:
+			var way := PackedVector3Array()
+			for k in 33:
+				way.append((site["direction"] as Vector3).slerp(end, k / 32.0))
+			var laid: PackedVector3Array = main.sim.surface_points(known[0], known[1], way, _exaggeration(), close)
+			for i in laid.size():
+				laid[i] += laid[i].normalized() * lift * 2.0
+			_ribbon(laid, _line_km(PREVIEW_PX * 0.6), Color(PASS_SITE, 0.7), verts, cols, true)
+	_sync_pass_badges(sites, known, close)
 	if shape_on:
 		var corners: Array = sp.get("corners", [])
 		var col: Color = (RAISED if sp.get("raise", true) else LOWERED) if sp.get("valid", false) else HUNGER_MARK
@@ -3471,6 +3503,45 @@ func _sync_land_tools(state: Dictionary) -> void:
 	var mesh := ArrayMesh.new()
 	mesh.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, arrays)
 	_land_lines.mesh = mesh
+
+
+# Where a pass would matter (pass_sites): only while the tool is held to open one.
+func _pass_sites(state: Dictionary) -> Array:
+	var pp: Dictionary = state.get("power_preview", {})
+	if main.weather_tool != main.PASS_TOOL or not main.pass_open or not pp.get("armed", false):
+		return []
+	return pp.get("sites", [])
+
+
+static func pass_saving(site: Dictionary) -> String:
+	var before := float(site["before"])
+	return ("no way → %s" if before < 0.0 else str(roundi(before)) + " → %s") % Part2Hud.count(maxi(1, roundi(float(site["after"]))), "day")
+
+
+func _sync_pass_badges(sites: Array, known: Array, close: bool) -> void:
+	for d in _pass_badges:
+		(d["badge"] as Node).queue_free()
+	_pass_badges.clear()
+	for site in sites:
+		var panel := PanelContainer.new()
+		panel.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		var style := StyleBoxFlat.new()
+		style.bg_color = Color(0.06, 0.06, 0.08, 0.86)
+		style.border_color = Color(PASS_SITE, 0.85)
+		style.set_border_width_all(1)
+		style.set_corner_radius_all(8)
+		style.set_content_margin_all(5)
+		panel.add_theme_stylebox_override("panel", style)
+		var words := Label.new()
+		words.text = "%s – %s\n%s" % [site["a"], site["b"], pass_saving(site)]
+		words.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+		words.add_theme_font_size_override("font_size", 13)
+		panel.add_child(words)
+		_overlay.add_child(panel)
+		var placed: PackedVector3Array = main.sim.surface_points(known[0], known[1], PackedVector3Array([site["direction"]]), _exaggeration(), close)
+		_pass_badges.append({"badge": panel, "anchor": placed[0] if placed.size() > 0 else site["direction"],
+			"info": {"icon": "sculpt", "colour": PASS_SITE, "title": "A pass here would shorten a way",
+				"lines": ["%s and %s: %s" % [site["a"], site["b"], pass_saving(site)]]}})
 
 
 func _sync_deposits(so: Dictionary, close: bool) -> void:

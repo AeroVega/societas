@@ -1,4 +1,4 @@
-# Whole-game UI: what the player changed and whether it held, and the jump of
+# Whole-game UI: what the player changed and how it came out, and the jump of
 # a generation it earns. The simulation judges and jumps (sim/modes.h); this
 # reads `society.watches` and `society.jump`.
 #   args: made (true just after a change was made)
@@ -15,7 +15,7 @@ func title() -> String:
 
 
 func subtitle() -> String:
-	return "What you changed, whether it held, and what that earns" if _earned() else "What you changed, whether it held, and 30 years at a time"
+	return "What you changed, how it came out, and what that earns" if _earned() else "What you changed, how it came out, and 30 years at a time"
 
 
 # Chronicles: a jump is earned. Anywhere else the years may pass at any time.
@@ -89,7 +89,7 @@ func _earner(j: Dictionary) -> String:
 
 
 func _named(w: Dictionary) -> String:
-	return "%s, at %s" % [deed(String(w["what"]), String(main.sim.get_group(int(w["group"])).get("place", ""))), String(w["place"])]
+	return act_at(w, String(main.sim.get_group(int(w["group"])).get("place", "")))
 
 
 func _standing(j: Dictionary) -> void:
@@ -102,15 +102,15 @@ func _standing(j: Dictionary) -> void:
 		else:
 			box.add_child(para(String(j.get("why", ""))))
 		if society().get("watches", []).is_empty():
-			box.add_child(small("Whatever you do at a place is followed here until it shows whether it made the difference it was for."))
+			box.add_child(small("Whatever you do at a place is followed here until it shows whether it met its goal."))
 		return
 	if j.get("can", false):
 		box.add_child(ShellTheme.label("You may let %d years pass" % int(j.get("years", 30)), ShellTheme.SECTION, ShellTheme.ACCENT, ShellTheme.bold()))
-		box.add_child(para("Earned by %s, which held. Take the years now or later. Time stops at the end, and the summary begins with that change." % _earner(j)))
-		box.add_child(small("You can hold one skip at a time. Until you take this one, other changes that hold still earn Acumen, but not a second skip."))
+		box.add_child(para("Earned by %s, which met its goal. Take the years now or later. Time stops at the end, and the summary begins with that change." % _earner(j)))
+		box.add_child(small("You can hold one skip at a time. Until you take this one, other changes that meet their goals still earn Acumen, but not a second skip."))
 		return
 	if _watching():
-		box.add_child(para("When a change holds, you may let 30 years pass, once, whenever you choose."))
+		box.add_child(para("When a change meets its goal, you may let 30 years pass, once, whenever you choose."))
 		if String(j.get("qualification", "")) == "" and String(j.get("why", "")) != "":
 			box.add_child(small(String(j["why"])))
 	else:
@@ -143,8 +143,7 @@ func _watch(w: Dictionary) -> Control:
 	box.add_theme_constant_override("separation", 5)
 	var left := int(w["seasons_left"])
 	var g: Dictionary = main.sim.get_group(int(w["group"]))
-	var row := fact(_named(w), "" if at == 0 else ("Held" if at == 1 else "Did not hold"),
-		ShellTheme.TEXT if at == 0 else (ShellTheme.GAIN if at == 1 else ShellTheme.LOSS))
+	var row := fact(_named(w), "")
 	box.add_child(row)
 	if at == 0:
 		var bar := meter(0.0, ShellTheme.MUTED) if left <= HOLD_SEASONS else null
@@ -157,16 +156,36 @@ func _watch(w: Dictionary) -> Control:
 					(row.get_child(1) as Label).text = "%s left" % seasons(int(now["seasons_left"]))
 					if bar != null:
 						bar.value = 1.0 - int(now["seasons_left"]) / HOLD_SEASONS)
-		box.add_child(small(String(w["question"])))
+		box.add_child(small("The goal: " + String(w["goal"])))
+		if String(w["caveat"]) != "":
+			box.add_child(small(String(w["caveat"]), ShellTheme.ACUMEN))
 	else:
-		box.add_child(para(String(w["outcome"])))
-		box.add_child(small(basis(w)))
+		result(w, box)
 	var id := int(w["group"])
 	if not g.is_empty():
 		var visit := ShellTheme.button("Visit %s" % String(w["place"]), func(): shell.open_place(id, true, true))
 		visit.size_flags_horizontal = Control.SIZE_SHRINK_BEGIN
 		box.add_child(visit)
 	return box
+
+
+# How it came out: the verdict, the numbers it rests on, what lasts whatever the verdict, and when it was judged.
+static func result(w: Dictionary, box: Control) -> void:
+	box.add_child(ShellTheme.label(verdict(w), ShellTheme.BODY, verdict_colour(w), ShellTheme.bold()))
+	box.add_child(para(String(w["outcome"])))
+	if String(w["lasting"]) != "":
+		box.add_child(small("What lasts: " + String(w["lasting"]), ShellTheme.TEXT))
+	box.add_child(small("%s %s" % [judged_when(w), basis(w)]))
+
+
+# "Judged in year 54, 16 years after you acted in year 38."
+static func judged_when(w: Dictionary) -> String:
+	if float(w["judged"]) < 0.0:
+		return ""
+	var acted := Game.part2_year(float(w["began"]))
+	var judged := Game.part2_year(float(w["judged"]))
+	var after := roundi(float(w["judged"]) - float(w["began"]))
+	return "Judged in year %d, %s after you acted in year %d." % [judged, "less than a year" if after < 1 else ("1 year" if after == 1 else "%d years" % after), acted]
 
 
 # What the judgement was made against, in words: only weather has a world without it to compare.

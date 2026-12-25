@@ -452,7 +452,7 @@ Voice base(Ctx &x, const Group &g, VoiceTopic t, VoiceRole r, uint64_t key) {
     v.people = g.people;
     v.group = g.id;
     v.place = x.world.grid().center(g.cell);
-    v.where = g.place;
+    v.where = town(g);
     v.role = r;
     v.topic = t;
     v.speaker = person_name(x.world.seed(), key);

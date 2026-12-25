@@ -191,7 +191,9 @@ struct Snapshot {
     ShapePlan shape_plan;        // sprint 10: what a stroke of the land brush would do, when armed
     RevealPlan reveal_plan;      // sprint 10: whether salt lies here, when that tool is armed
     std::vector<int32_t> reveal_cells;  // sprint 11: where it could, in the known land (that tool armed)
+    std::vector<PassSite> pass_sites;   // where a pass would bring two places nearer (that tool armed, to open one)
     EasePlan ease_plan;          // Restless Ground: what easing the ground here would do (that tool armed)
+    ActGoal goal;                // what the armed tool's act would be judged by
     PowerPlan power_plan;        // Powers That Grow: a spring, a pass, plague or blight (that tool armed)
     std::vector<GroundSight> ground_sights;  // Part 2: the volcanoes and faults the peoples know
     // Restless Ground: the plates and what they make, shared and replaced
@@ -318,7 +320,7 @@ struct Snapshot {
     // `water_behind`, the land has changed since and a new one is on its way.
     std::shared_ptr<const PlanetWater> water;
     bool water_behind = false;
-    // Part 1: which blocks of ground changed (GroundWatch).
+    // Which blocks of ground changed (GroundWatch).
     std::shared_ptr<const std::vector<uint32_t>> ground_counts;
 
     // Explanation of the watched cell (cell < 0 when none), computed on the
@@ -334,6 +336,7 @@ struct Snapshot {
 // Lightweight tool preview payload updated independently of full world snapshots
 // so pointer movement with an armed tool never triggers a full build_snapshot().
 struct PreviewSnapshot {
+    ActGoal goal;
     uint64_t version = 0;
     uint64_t planet_serial = 0;
     int preview_tool = -1;
@@ -342,6 +345,7 @@ struct PreviewSnapshot {
     ShapePlan shape_plan;
     RevealPlan reveal_plan;
     std::vector<int32_t> reveal_cells;
+    std::vector<PassSite> pass_sites;
     EasePlan ease_plan;
     PowerPlan power_plan;
 };
@@ -405,6 +409,8 @@ public:
     // Sprint 10: the land brush's direction and depth for its preview.
     void set_shape_preview(bool raise, double step_m, int rings = 0);
     // Sandbox and Chronicles: the resource editor's place and one edit's plan (synchronous).
+    // What an act would be judged by, before it is given (Simulation::act_goal).
+    Watch act_goal(const Command &command);
     ResourceSite resource_site(const Vec3 &where, int rings);
     RouteStory route_story(int a, int b);
     ResourcePlan plan_resource(int kind, int good, bool add, const Vec3 &where, int rings, double amount, int group);
@@ -532,6 +538,7 @@ private:
     };
     void water_loop();
     void follow_water(const std::shared_ptr<Snapshot> &snap, uint64_t climate_serial);  // publishes the last survey, asks for the next
+    void watch_ground(Snapshot &snap, double tolerance_m);
     static std::shared_ptr<const PlanetWater> survey(const WaterJob &job);
     std::thread water_thread_;
     std::mutex water_mutex_;

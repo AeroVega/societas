@@ -10,7 +10,7 @@ const TIPS := [
 	"Peoples: whose land it is; striped where two peoples share it",
 	"Settlements: every village, town and city by its rank, its colour spreading over the land it draws on",
 	"Trade: the goods carried along each way in a year, coloured by what is carried most",
-	"Food: months of food each place has for the year ahead; hatched where people are hungry now",
+	"Food: months of food each place has for the year ahead, its stores and the harvest it expects; hatched where people are hungry now",
 	"Capabilities: how many of the fourteen capabilities each place uses (the Knowledge layer shows where one spread)",
 	"Beliefs: each people's strongest belief, brighter the more firmly held",
 	"Speech: peoples who still understand each other share a colour; dark lines where speech parts",

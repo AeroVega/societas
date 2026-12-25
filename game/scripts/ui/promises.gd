@@ -25,6 +25,10 @@ var _board_summary := UiTheme.note("")
 var _offer_cards: Array[VBoxContainer] = []
 var _active_location: Button
 var _challenge_state := {}
+# Nothing here starts on its first press: it shows where things stand and what it asks, and then it may be taken on.
+var _offer_open := -1     # the challenge read closely (its id)
+var _promise_open := -1   # and the promise
+var _promise_cards: Array[VBoxContainer] = []
 
 
 func setup(game: Node) -> void:
@@ -46,9 +50,13 @@ func setup(game: Node) -> void:
 		var actions := HBoxContainer.new()
 		actions.add_child(UiTheme.button("Visit", func():
 			main.show_problem(_challenge_state.offers[i].direction)))
-		actions.add_child(UiTheme.button("Take it on", func():
-			main.sim.accept_challenge(_challenge_state.offers[i].id)))
+		actions.add_child(UiTheme.button("Look closer", func(): _look(int(_challenge_state.offers[i].id))))
 		card.add_child(actions)
+		var closer := VBoxContainer.new()
+		closer.add_child(UiTheme.note(""))
+		closer.add_child(ShellTheme.button("Take it on", func():
+			main.sim.accept_challenge(_challenge_state.offers[i].id), "PrimaryButton"))
+		card.add_child(closer)
 		_board.add_child(ground)
 		_offer_cards.append(card)
 	var gap := Control.new()
@@ -60,13 +68,21 @@ func setup(game: Node) -> void:
 	add_child(_art)
 	add_child(_intro)
 	for i in TERMS.size():
-		var button := UiTheme.button("", func(): main.sim.make_promise(i))
+		var button := UiTheme.button("", func(): _consider(i))
 		button.alignment = HORIZONTAL_ALIGNMENT_LEFT
 		_buttons.append(button)
 		add_child(button)
 		var term := UiTheme.note("")
 		_terms.append(term)
 		add_child(term)
+		var card := VBoxContainer.new()
+		card.add_child(UiTheme.note(""))
+		card.add_child(ShellTheme.button("Make this promise", func():
+			_promise_open = -1
+			main.sim.make_promise(i), "PrimaryButton"))
+		card.hide()
+		_promise_cards.append(card)
+		add_child(card)
 	_report.add_theme_color_override("font_color", UiTheme.TEXT)
 	add_child(_report)
 	_find = UiTheme.button("", func(): main.show_problem(_place))
@@ -74,6 +90,45 @@ func setup(game: Node) -> void:
 	var step := UiTheme.button("Next season   ›", func(): main.sim.run_until(TimeNote.SEASON))
 	step.tooltip_text = "Time runs to the end of this season, then stops."
 	add_child(step)
+
+
+# Read one challenge closely, or close it again.
+func _look(id: int) -> void:
+	_offer_open = -1 if _offer_open == id else id
+	_show_offers()
+
+
+func _show_offers() -> void:
+	for i in mini(_offer_cards.size(), _challenge_state.offers.size()):
+		var offer: Dictionary = _challenge_state.offers[i]
+		var on := int(offer.id) == _offer_open
+		var card := _offer_cards[i]
+		(card.get_child(2).get_child(1) as Button).text = "Not now" if on else "Look closer"
+		card.get_child(3).visible = on
+		(card.get_child(3).get_child(0) as Label).text = "%s\nIt is counted from the season you take it on. Missing it costs nothing. While it runs, no other can be taken." % offer.standing
+
+
+func _consider(i: int) -> void:
+	_promise_open = -1 if _promise_open == i else i
+	_show_promise(main.state.society)
+
+
+# Where the promise stands today, before it is made.
+func _show_promise(so: Dictionary) -> void:
+	for i in _promise_cards.size():
+		_promise_cards[i].visible = i == _promise_open and _buttons[i].visible and not _buttons[i].disabled
+	if _promise_open < 0:
+		return
+	var today := ""
+	match _promise_open:
+		0:
+			var short_of: int = main.groups().filter(func(g): return float(g.hunger) > 0.1).size()
+			today = "Today every group eats its ration." if short_of == 0 else "Today %s less than nine tenths of a ration." % Part2Hud.count(short_of, "group eats", "groups eat")
+		1:
+			today = "Today %s." % Part2Hud.count(main.groups().filter(func(g): return int(g.home) == 3).size(), "village stands", "villages stand")
+		2:
+			today = "Today there are %s people. It asks for %s." % [Part2Hud.num(so.population), Part2Hud.num(ceilf(float(so.population) * 1.02))]
+	(_promise_cards[_promise_open].get_child(0) as Label).text = today + " It is counted for the next %s, and can be tried once." % ShellPage.seasons(int(so.promises.duration))
 
 
 func refresh(so: Dictionary, force := false) -> void:
@@ -125,6 +180,7 @@ func refresh(so: Dictionary, force := false) -> void:
 			_intro.text += "  ·  %d Acumen available" % so.acumen
 		if _buttons.any(func(b): return not b.disabled):
 			_intro.text += "\n" + offer
+	_show_promise(so)
 	_report.visible = active and so.group_count > 0
 	_find.visible = _report.visible
 	if not _report.visible:
@@ -173,6 +229,7 @@ func _refresh_challenges(board: Dictionary) -> void:
 		card.get_child(0).text = offer.title
 		card.get_child(1).text = "%s\n%s\n%s. The offer stands for %s." % [
 			offer.target, _challenge_goal(offer), _challenge_reward(offer), ShellPage.seasons(offer.expires)]
+	_show_offers()
 
 
 static func _challenge_goal(offer: Dictionary) -> String:

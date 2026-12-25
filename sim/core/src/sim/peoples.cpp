@@ -8,6 +8,7 @@
 #include <map>
 #include <numeric>
 #include <queue>
+#include <set>
 
 #include "societas/sim/living.h"
 #include "societas/sim/ruins.h"
@@ -230,13 +231,7 @@ std::string make_name(uint64_t seed, uint64_t key, int min_syllables, int max_sy
 
 }  // namespace
 
-std::string people_name(uint64_t seed, int32_t id) { return make_name(seed, 0x9E0000ull + static_cast<uint64_t>(id), 2, 3); }
-
 std::string person_name(uint64_t seed, uint64_t key) { return make_name(seed, 0x7E50000000ull ^ key, 2, 2); }
-
-std::string place_name(uint64_t seed, int32_t people, int32_t group) {
-    return make_name(seed, 0x91ACE00000000ull ^ (static_cast<uint64_t>(people) << 32) ^ static_cast<uint64_t>(group), 2, 3);
-}
 
 int32_t region_at(const Vec3 &dir) { return HexGrid::get(kRegionLevel)->cell_at(normalize(dir)); }
 
@@ -265,9 +260,13 @@ void NameBook::save(ByteWriter &w) const {
         w.put(k);
         w.put_string(v);
     }
+    const std::set<uint64_t> in_order(used.begin(), used.end());  // the same names, the same bytes
+    w.put(static_cast<uint32_t>(in_order.size()));
+    for (const uint64_t k : in_order) w.put(k);
 }
 
-bool NameBook::load(ByteReader &r) {
+bool NameBook::load(ByteReader &r, uint32_t version) {
+    used.clear();
     regions.clear();
     features.clear();
     lives.clear();
@@ -290,6 +289,13 @@ bool NameBook::load(ByteReader &r) {
         int32_t k = 0;
         std::string v;
         if (!r.get(k) || k < 0 || !r.get_string(v, 256) || v.empty() || !lives.emplace(k, v).second) return false;
+    }
+    if (version < 56) return true;  // (name_places keeps those of the places standing)
+    if (!r.get(n) || n > 1u << 24 || n > r.remaining() / sizeof(uint64_t)) return false;
+    for (uint32_t i = 0; i < n; ++i) {
+        uint64_t k = 0;
+        if (!r.get(k)) return false;
+        used.insert(k);
     }
     return true;
 }
@@ -368,16 +374,6 @@ bool salt_near(SocietyWorld &world, int cell) {
     for (int e = g.neighbor_begin(cell); e < g.neighbor_end(cell); ++e)
         if (world.land(g.neighbor(e)).salt) return true;
     return false;
-}
-
-std::string unique_name(const Society &s, uint64_t seed, int32_t id) {
-    for (int salt = 0; salt < 32; ++salt) {
-        const std::string n = people_name(seed, id + salt * 1000);
-        bool taken = false;
-        for (const People &p : s.peoples) taken = taken || p.name == n;
-        if (!taken) return n;
-    }
-    return people_name(seed, id);
 }
 
 // Moves a whole group to new land (a place abandoned after a raid).
@@ -744,7 +740,7 @@ void form_people(Ctx &x, const std::vector<int32_t> &cluster, int32_t from_peopl
     People np;
     np.id = s.next_people++;
     np.parent = from_people;
-    np.name = unique_name(s, world.seed(), np.id);
+    np.name = choose_people_name(s, world.seed(), np.id);
     np.founded_years = x.now;
     np.origin = who(x, from_people);
     Vec3 sum{0.0, 0.0, 0.0};
@@ -830,7 +826,7 @@ void open_contact(Ctx &x, Contact &c) {
     e.years = x.now;
     e.kind = RecordKind::Contact;
     e.title = sentence(na) + " meet " + nb;
-    e.text = "Near " + gb->place + ", " + na + " (" + life_way_name(pa->way) + ") meet " + nb + " (" +
+    e.text = "Near " + town_in(*gb) + ", " + na + " (" + life_way_name(pa->way) + ") meet " + nb + " (" +
              life_way_name(pb->way) + ").";
     const bool split = (pa->parent == pb->id && pa->founded_years == x.now) || (pb->parent == pa->id && pb->founded_years == x.now);
     e.cause = split ? "They were one people, and are neighbours still: the way between them is " + route_words(world, c.path, c.cost) + "."
@@ -853,7 +849,7 @@ void open_contact(Ctx &x, Contact &c) {
     ev.place = e.place;
     ev.people_id = c.a;
     ev.other_people_id = c.b;
-    ev.place_name = gb->place;
+    ev.place_name = town(*gb);
     ev.first = s.contacts.size() <= 1 ? news::FirstScope::World : news::FirstScope::People;
     notify_event(x, std::move(ev));
 }
@@ -1204,9 +1200,9 @@ void raid_check(Ctx &x, Contact &c, std::vector<Group *> &raiders, std::vector<G
         e.years = x.now;
         e.kind = RecordKind::Raid;
         e.title = sentence(who(x, raider)) + " may raid " + who(x, target);
-        e.text = sentence(who(x, raider)) + " at " + hungriest->place + " are going hungry" +
+        e.text = sentence(who(x, raider)) + " at " + town_in(*hungriest) + " are going hungry" +
                  (hungriest->hunger > society::kCrisisHunger ? " this season" : ", with " + months_words(food_r) + " for the year ahead") +
-                 ", while " + who(x, target) + " at " + rich->place + ", " + route_words(world, c.path, c.cost) +
+                 ", while " + who(x, target) + " at " + town_in(*rich) + ", " + route_words(world, c.path, c.cost) +
                  " away, have stores for " + months_words(rich->stores / std::max(1.0, rich->population)) + ".";
         e.cause = "Hunger beside full stores: " + hunger_cause(x, raiders) + ".";
         e.next = "If they are still hungry next season, they will raid. Food in their own fields before then would take away the reason.";
@@ -1224,7 +1220,7 @@ void raid_check(Ctx &x, Contact &c, std::vector<Group *> &raiders, std::vector<G
         ev.people_id = target;
         ev.other_people_id = raider;
         ev.people = rich->population;
-        ev.place_name = rich->place;
+        ev.place_name = town(*rich);
         notify_event(x, std::move(ev));
         return;
     }
@@ -1265,7 +1261,7 @@ void raid_check(Ctx &x, Contact &c, std::vector<Group *> &raiders, std::vector<G
         if (best >= 0) {
             relocate(x, *rich, best);
             ruin.kind = MarkKind::Abandoned;
-            fled = " The survivors abandoned it and fled to " + rich->place + ".";
+            fled = " The survivors abandoned it and fled to " + town_in(*rich) + ".";
         }
     }
     c.last_raid_years = x.now;
@@ -1279,12 +1275,12 @@ void raid_check(Ctx &x, Contact &c, std::vector<Group *> &raiders, std::vector<G
         fresh.kind = RecordKind::Raid;
         e = &fresh;
     }
-    e->title = sentence(who(x, raider)) + " raid " + who(x, target) + " at " + (fled.empty() ? rich->place : std::string("their village"));
+    e->title = sentence(who(x, raider)) + " raid " + who(x, target) + " at " + (fled.empty() ? town(*rich) : std::string("their village"));
     e->text = "Raiders of " + who(x, raider) + ", short of food, came by " + route_words(world, c.path, c.cost) +
               ", and carried off food for " + people_words(taken * peoples::kRaidCarry) + " for a year. " +
               sentence(people_words(killed)) + " died, and the place burned." + fled;
     e->cause = "Hunger beside full stores: " + hunger_cause(x, raiders) + ". " + sentence(who(x, raider)) + " at " +
-               hungriest->place + " had gone short for seasons, with " + months_words(food_r) +
+               town_in(*hungriest) + " had gone short for seasons, with " + months_words(food_r) +
                " for the year ahead, while " + who(x, target) + "'s stores were full a short way off, and the way was open.";
     e->effect = sentence(who(x, target)) + " lost a third of their stores there. Trade between them stops for a generation.";
     e->next = "Hungry neighbours on an open way raid again. Rain on " + who(x, raider) +
@@ -1301,7 +1297,7 @@ void raid_check(Ctx &x, Contact &c, std::vector<Group *> &raiders, std::vector<G
     ruin.clue = "The village of " + old_place + ", raided in year " + thousands(year_number(x, x.now)) + " by " + who(x, raider) +
                 ": " + people_words(killed) + " died, and it burned." +
                 (ruin.kind == MarkKind::Abandoned
-                     ? " With too little food left to stay, its survivors left it empty and fled to " + rich->place + "."
+                     ? " With too little food left to stay, its survivors left it empty and fled to " + town_in(*rich) + "."
                      : std::string(" Its people stayed and rebuilt."));
     ruins::add_mark(s, std::move(ruin));
     news::Event ev;
@@ -1380,9 +1376,9 @@ std::string pressed_words(Ctx &x, const std::vector<Group *> &front) {
         if (g->food_year < war::kPressed && (!short_of || g->food_year < short_of->food_year)) short_of = g;
         if (g->outlook_crowd > war::kCrowded && (!crowded || g->outlook_crowd > crowded->outlook_crowd)) crowded = g;
     }
-    if (hungry) return "at " + hungry->place + " they are going hungry";
-    if (short_of) return "at " + short_of->place + " they have " + months_words(short_of->food_year) + " for the year ahead";
-    if (crowded) return "the land near " + crowded->place + " is full: there is no more land to work";
+    if (hungry) return "at " + town(*hungry) + " they are going hungry";
+    if (short_of) return "at " + town(*short_of) + " they have " + months_words(short_of->food_year) + " for the year ahead";
+    if (crowded) return "the land near " + town(*crowded) + " is full: there is no more land to work";
     return "they are short of land and food";
 }
 
@@ -1506,7 +1502,7 @@ bool leave_front(Ctx &x, const Contact &c, Group &g, const std::vector<Group *> 
     // The village's ruin, taken while it stands: one mark for the burning and, if they leave, the leaving.
     Mark ruin = ruin_mark(x, g, RuinCause::War, true, MarkKind::Burned);
     ruin.record = c.war_record;
-    const std::string where = "The village of " + g.place + ", in the war between " + who(x, c.a) + " and " + who(x, c.b) + ", ";
+    const std::string where = "The village of " + town_in(g) + ", in the war between " + who(x, c.a) + " and " + who(x, c.b) + ", ";
     const std::string year = " in year " + thousands(year_number(x, x.now));
     auto leave = [&]() {
         ruin.kind = MarkKind::Abandoned;

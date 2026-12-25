@@ -57,39 +57,11 @@ std::string stock_words(const Group &g, int k) {
     return t;
 }
 
-// The groups whose land the cells are part of: living on them or beside them.
+// The groups whose land the cells are part of, the largest first.
 std::vector<const Group *> local_groups(const Society &s, const SocietyWorld &world, const std::vector<int32_t> &cells) {
-    std::vector<int32_t> near = cells;
-    const HexGrid &g = world.grid();
-    for (const int32_t c : cells)
-        for (int e = g.neighbor_begin(c); e < g.neighbor_end(c); ++e) near.push_back(g.neighbor(e));
-    std::sort(near.begin(), near.end());
-    near.erase(std::unique(near.begin(), near.end()), near.end());
-    std::vector<const Group *> out;
-    for (const Group &grp : s.groups) {
-        bool on = std::binary_search(near.begin(), near.end(), grp.cell);
-        for (const int32_t c : grp.extent) on = on || std::binary_search(near.begin(), near.end(), c);
-        if (on) out.push_back(&grp);
-    }
+    std::vector<const Group *> out = groups_at(s, world, cells);
     std::sort(out.begin(), out.end(), [](const Group *a, const Group *b) { return a->population > b->population; });
     return out;
-}
-
-int good_for(ResourceKind kind, int good) {
-    switch (kind) {
-        case ResourceKind::Forest: return kTimber;
-        case ResourceKind::Salt: return kSalt;
-        case ResourceKind::Fish: return kFish;
-        case ResourceKind::Deposit: return good;
-        case ResourceKind::Stock: return good;
-        case ResourceKind::Soil: return kGrain;
-        case ResourceKind::Game: return kWild;
-        case ResourceKind::Wild:
-        case ResourceKind::Kept:
-            if (living::is_fibre(good)) return kFiber;
-            return living::is_animal(good) ? kLivestock : kGrain;
-    }
-    return -1;
 }
 
 std::string share_words(double factor) {
@@ -167,7 +139,6 @@ void apply_wild_edits(const Society &s, SocietyWorld &world, std::vector<living:
 
 ResourcePlan plan_resource(const Society &s, SocietyWorld &world, ResourceKind kind, int32_t good, bool add, const Vec3 &where,
                            int rings, double amount, int32_t group_id, double now) {
-    (void)now;
     ResourcePlan p;
     p.kind = kind;
     p.good = good;
@@ -201,7 +172,7 @@ ResourcePlan plan_resource(const Society &s, SocietyWorld &world, ResourceKind k
     }
     auto local = local_groups(s, world, kind == ResourceKind::Stock ? std::vector<int32_t>{p.cell} : p.cells);
     p.group = local.empty() ? -1 : local.front()->id;
-    const int k = good_for(kind, good);
+    const int k = resource_good(kind, good);
 
     auto refuse = [&](std::string why) {
         p.reason = std::move(why);
@@ -464,6 +435,9 @@ ResourcePlan plan_resource(const Society &s, SocietyWorld &world, ResourceKind k
     p.cost = rules.pays ? base_cost(kind) * (kind == ResourceKind::Wild ? 1.0 + p.rings : static_cast<double>(n_cells)) : 0.0;
     p.affordable = s.can_pay(p.cost);
     p.valid = true;
+    const Watch goal = goal_of(s, world, p, now);
+    p.goal = goal.goal;
+    p.caveat = goal.caveat;
     return p;
 }
 

@@ -8,13 +8,6 @@ constexpr int practices[] = {culture::kGranaries, culture::kCanals, culture::kPl
     -1, -1, culture::kPottery, culture::kWeaving, culture::kCopperWork, culture::kBronze, culture::kIronWork,
     culture::kWheel, culture::kRoads, culture::kMasonry, culture::kTerraces, culture::kPalisades};
 constexpr int speaker = 5, oracle = 6, curer = 7;
-std::string calling_work(int i) {
-    if (i == speaker) return "the art of council";
-    if (i == oracle) return "the rites of the river";
-    if (i == Society::pilot) return "open-water seamanship";
-    if (i == Society::bridgewright) return "the building of bridges";
-    return culture::practice_name(Society::calling_practice(i));
-}
 
 bool partner(const Contact &c, int people) {
     return c.a == people || c.b == people;
@@ -33,6 +26,16 @@ std::string given_name(size_t n) {
 int Society::calling_practice(int i) {
     return i >= 0 && i < static_cast<int>(std::size(practices)) ? practices[i] : -1;
 }
+
+std::string Society::calling_work(int i) {
+    if (i == speaker) return "the art of council";
+    if (i == oracle) return "the rites of the river";
+    if (i == pilot) return "open-water seamanship";
+    if (i == bridgewright) return "the building of bridges";
+    return culture::practice_name(calling_practice(i));
+}
+
+std::string Society::next_name(size_t n) { return given_name(n); }
 
 bool Society::charter_candidate(const Group &g) {
     return !g.survival.mobile() && g.culture.uses(culture::kGranaries) && g.food_year >= 0.8;
@@ -124,15 +127,15 @@ void Society::inspire(int id, int choice, const HexGrid &grid, double now) {
     e.place = grid.center(g.cell);
     if (choice == reserve_charter) {
         auto members = charter_members(id);
-        e.title = "A reserve charter at " + g.place;
+        e.title = "A reserve charter at " + detail::town(g);
         e.text = std::to_string(members.size()) + " settlements promise to send spare grain to one another for a generation. "
                  "Each donor keeps at least six months of food.";
         reserve_charters.push_back({season + 100, add(e).id, std::move(members)});
         return;
     } else if (is_birth(choice)) {
-        lives.push_back({id, g.cell, choice, season, given_name(lives.size()), g.place});
+        lives.push_back({id, g.cell, choice, season, given_name(lives.size()), detail::town_in(g)});
         e.title = lives.back().name + " is born";
-        e.text = "At " + g.place + ", a child will grow up to teach " +
+        e.text = "At " + detail::town_in(g) + ", a child will grow up to teach " +
                  calling_work(choice) + ". Their first pupils will be their own neighbours.";
     } else if (choice >= 8) {
         int changed = 0;
@@ -143,14 +146,14 @@ void Society::inspire(int id, int choice, const HexGrid &grid, double now) {
             ++changed;
         }
         e.title = choice == 8 ? "A school of interpreters" : "Old debts forgiven";
-        e.text = "At " + g.place + ", envoys from " + std::to_string(changed) +
+        e.text = "At " + detail::town_in(g) + ", envoys from " + std::to_string(changed) +
                  (choice == 8 ? " neighbouring peoples learn a shared trade language." :
                                 " neighbouring peoples agree to set aside their grievances.");
     } else {
         const int b = rites[choice - 3];
         people_of(g.people)->culture.belief[b] = 1.0f;
         e.title = culture::belief_name(b);
-        e.text = "A vow made at " + g.place + " spreads among their people. " + culture::belief_does(b);
+        e.text = "A vow made at " + detail::town_in(g) + " spreads among their people. " + culture::belief_does(b);
     }
     e.cause = free_play() ? "Your choice (free in Sandbox)." : "You spent " + std::to_string(cost(choice)) + " Acumen.";
     add(e);
@@ -243,7 +246,9 @@ void Society::remember(SocietyWorld &world, double now) {
                 });
             e.text = "Born at " + v.place + ", " + v.name + " taught " + work + " to " +
                      (p < 0 ? counted(v.taught, "gathering") : counted(v.taught, "community", "communities")) +
-                     ". Across the world today, " + counted(static_cast<double>(using_now), "uses", "use") + " the practice.";
+                     " in all. In year " + thousands(std::floor(now) + 1.0) + ", " +
+                     (p < 0 ? counted(static_cast<double>(using_now), "community", "communities") + " kept the tradition."
+                            : counted(static_cast<double>(using_now), "community", "communities") + " used the practice.");
         }
         add(e);
     }

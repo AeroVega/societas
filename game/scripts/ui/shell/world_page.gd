@@ -100,10 +100,10 @@ func _set_in_motion() -> void:
 		return
 	var box := section("What you set in motion")
 	if earned:
-		box.add_child(choice("%d years are yours to let pass" % int(j.get("years", 30)), "A change you made held", "Ready", func(): shell.open("generations", {}), ShellTheme.ACCENT))
+		box.add_child(choice("%d years are yours to let pass" % int(j.get("years", 30)), "A change you made met its goal", "Ready", func(): shell.open("generations", {}), ShellTheme.ACCENT))
 	for w in open_ones.slice(-3):
-		box.add_child(choice("%s, at %s" % [deed(String(w["what"]), String(main.sim.get_group(int(w["group"])).get("place", ""))), String(w["place"])],
-			String(w["question"]), "%s left" % seasons(int(w["seasons_left"])), func(): shell.open("generations", {})))
+		box.add_child(choice(act_at(w, String(main.sim.get_group(int(w["group"])).get("place", ""))),
+			String(w["goal"]), "%s left" % seasons(int(w["seasons_left"])), func(): shell.open("generations", {})))
 
 
 func _the_peoples() -> void:
