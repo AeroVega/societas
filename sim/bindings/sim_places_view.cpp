@@ -3009,6 +3009,7 @@ Dictionary SimCore::build_map_glyphs(int level, const Vector3 &center, double rh
     constexpr double kStep = 1.4142135;
     constexpr double kPerScreen = 22.0;
     constexpr size_t kMaxNodes = 9000;
+    constexpr uint32_t kGlyphVariants = 3;  // as drawn in the atlas (tools/map_atlas.py GLYPH_VARIANTS)
     constexpr float kSizeMul[12] = {0.95f, 1.0f, 1.0f, 1.15f, 1.15f, 0.85f, 1.2f, 0.95f, 0.85f, 1.05f, 1.15f, 0.85f};
     constexpr float kSymSize[8] = {0.0125f, 0.016f, 0.021f, 0.030f, 0.043f, 0.058f, 0.021f, 0.0165f};
     const double pkm = std::max(planet_km, 1.0);
@@ -3099,7 +3100,7 @@ Dictionary SimCore::build_map_glyphs(int level, const Vector3 &center, double rh
     struct GlyphEmit {
         uint8_t keep = 0;
         uint8_t glyph = 0;
-        uint8_t flip = 0;
+        uint8_t variant = 0;
         float height_m = 0.0f;
         float scale = 0.0f;
     };
@@ -3246,7 +3247,7 @@ Dictionary SimCore::build_map_glyphs(int level, const Vector3 &center, double rh
                 GlyphEmit &ge = emits[static_cast<size_t>(i)];
                 ge.keep = 1;
                 ge.glyph = static_cast<uint8_t>(glyph);
-                ge.flip = static_cast<uint8_t>((hh >> 8) & 1u);
+                ge.variant = static_cast<uint8_t>((hh >> 8) % kGlyphVariants);
                 ge.height_m = h;
                 ge.scale = gscale;
             }
@@ -3278,7 +3279,7 @@ Dictionary SimCore::build_map_glyphs(int level, const Vector3 &center, double rh
         o[16] = spacing_r * kSizeMul[ge.glyph] * ge.scale;
         o[17] = static_cast<float>(ge.glyph);
         o[18] = ge.height_m;
-        o[19] = static_cast<float>(ge.flip);
+        o[19] = static_cast<float>(ge.variant);
         ++oi;
     }
 

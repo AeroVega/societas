@@ -1,6 +1,6 @@
-// A hand-inked land glyph for the high views: a tree, a peak, a dune, a reed tuft, a wave.
-// The atlas is game/assets/art/map/land_glyphs.png (tools/map_atlas.py); each glyph cell has
-// its own three colours (the ink, the lit side and the shaded side). The glyphs are camera-facing
+// An engraved land glyph for the high views: a tree, a peak, a dune, a reed tuft, a wave.
+// The atlas is game/assets/art/map/land_glyphs.png (tools/map_atlas.py): VARIANTS drawings of each of the
+// twelve, one block under the other; each has its own three colours (the ink, the lit side and the shaded side). The glyphs are camera-facing
 // billboards of a size in the world (map_glyphs.gd sizes them with the lattice they stand on), standing on
 // the ground the terrain shader draws: the instance holds the point on the unit sphere, its up
 // (COLOR.rgb) and its height above the sea (INSTANCE_CUSTOM.z), and the shader lifts it by the same
@@ -8,6 +8,7 @@
 // the terrain's own trees and stones close in. No world-space terrain code is shared.
 shader_type spatial;
 render_mode unshaded, cull_disabled, depth_draw_never, skip_vertex_transform, shadows_disabled;
+const int VARIANTS = 3;   // as in tools/map_atlas.py
 uniform sampler2D glyph_atlas : filter_linear_mipmap_anisotropic, repeat_disable;
 uniform vec3 pal_ink[12];
 uniform vec3 pal_lit[12];
@@ -35,8 +36,8 @@ void vertex() {
 	int cell = int(INSTANCE_CUSTOM.y + 0.5);
 	cell_id = float(cell);
 	vec2 corner = VERTEX.xz;
-	float flip = INSTANCE_CUSTOM.w > 0.5 ? -1.0 : 1.0;   // half the glyphs mirror, so a stand of trees is not a row of one tree
-	uv = (vec2(float(cell % 4), float(cell / 4)) + vec2(corner.x * flip, corner.y) * 0.5 + 0.5) / vec2(4.0, 3.0);
+	int variant = int(INSTANCE_CUSTOM.w + 0.5);     // a wood is not one tree over and over; never mirrored, so the light stays on the left
+	uv = (vec2(float(cell % 4), float(cell / 4 + 3 * variant)) + corner * 0.5 + 0.5) / vec2(4.0, 3.0 * float(VARIANTS));
 	float half_size = 0.5 * size;
 	// Its foot on the ground, a little toward the eye so the slope in front never cuts it.
 	vp.z += half_size * 0.8;
