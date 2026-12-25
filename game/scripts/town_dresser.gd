@@ -377,11 +377,16 @@ func _barn_kind() -> String:
 	return "farmyard/barn_mud" if biome in PlacesView.ARID_BIOMES or wall == PeopleLook.Wall.MUDBRICK else "farmyard/barn_great"
 
 
-# A pen with the place's herd in it: most keep its main herd (Living Resources: the kind it lives by),
-# the rest another kind it holds, or another of its land's animals of the same kind.
+# A pen. Where the planet's animals are counted the pen itself is empty, whole if the place keeps any and worn if
+# it does not: its beasts are alive, and out grazing by the houses (WildlifeView). Elsewhere the herd is part of the
+# model: most keep the main herd (Living Resources: the kind it lives by), the rest another kind the place holds, or
+# another of its land's animals of the same kind.
 func _pen(j: int, k: int) -> void:
 	var key := "livestock_pen/worn"
-	if not empty:
+	if not empty and pv._ctx.sim.wildlife_info(0).has("total"):
+		if pv._ctx.sim.wildlife_kept(id).any(func(kept: Dictionary) -> bool: return kept["bred"]):
+			key = "livestock_pen/settled"
+	elif not empty:
 		var herd := int(g.get("herd", -2))
 		var others: Array[int] = []
 		for kind in [4, 5, 6]:

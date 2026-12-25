@@ -18,6 +18,7 @@ var _view_sent_ms := -100000
 var sun_light: DirectionalLight3D
 var _land_contact: MeshInstance3D
 var sky_life: SkyLife            # birds by day, fireflies after dark
+var wildlife: WildlifeView       # the animals near the ground
 var falls_view: FallsView        # the water, foam and mist of the waterfalls close by
 var air: AirView                  # the sky, clouds, haze and weather close to the land
 var world_env: WorldEnvironment
@@ -227,6 +228,9 @@ func _ready() -> void:
 	sky_life = SkyLife.new()
 	sky_life.setup(self)
 	world_root.add_child(sky_life)
+	wildlife = WildlifeView.new()
+	wildlife.setup(self)
+	world_root.add_child(wildlife)
 	falls_view = FallsView.new()
 	falls_view.setup(self)
 	world_root.add_child(falls_view)
@@ -524,6 +528,8 @@ func _forget_planet() -> void:
 		moon_view.cancel()
 	if sky_life:
 		sky_life.reset()
+	if wildlife:
+		wildlife.reset()
 	if globe:
 		globe.set_life_marker(Vector3.UP, 0.0, 1.0)
 		globe.set_region(Vector3.UP, 0.0, false, 0.0)
@@ -2111,6 +2117,8 @@ func _sync_lighting_and_globals(sun: Vector3, day_night: float) -> void:
 			_stars.transparency = air.mix_on
 		if sky_life:
 			sky_life.update(sun)
+		if wildlife and region_view and society_view:
+			wildlife.update(sun)
 		if falls_view:
 			falls_view.update(sun)
 

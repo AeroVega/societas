@@ -17,6 +17,7 @@ const PAGES := {
 	"place": preload("res://scripts/ui/shell/place_page.gd"),
 	"route": preload("res://scripts/ui/shell/route_view_page.gd"),
 	"land": preload("res://scripts/ui/shell/land_page.gd"),
+	"animal": preload("res://scripts/ui/shell/animal_page.gd"),
 	"plan": preload("res://scripts/ui/shell/plan_page.gd"),
 	"generations": preload("res://scripts/ui/shell/generations_page.gd"),
 	"report": preload("res://scripts/ui/shell/report_page.gd"),

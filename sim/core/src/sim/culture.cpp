@@ -368,11 +368,15 @@ double cell_land(SocietyWorld &world, const Group &g, int cell) {
     // Living Resources: fields yield as the best crop the village holds does on
     // this land, herds as its best herd (sim/living.h).
     double k = y.for_way(g.way);
+    // Living ecology: the game, the fish, the grass and the crop raiders as they are now (sim/wildlife.h).
+    const double wild = wildlife::wild_food(g, y);
     if (g.way == Way::Farming)
-        k = y.fields * living::field_factor(world, g, cell) + y.floodplain * living::flood_factor(world, g, cell) +
-            people::kGatherAlongside * y.forage;
+        k = (y.fields * living::field_factor(world, g, cell) + y.floodplain * living::flood_factor(world, g, cell)) * g.animals.fields +
+            people::kGatherAlongside * wild;
     else if (g.way == Way::Herding)
-        k = y.herd * living::herd_factor(world, g, cell) + people::kGatherAlongside * y.forage;
+        k = y.herd * living::herd_factor(world, g, cell) * g.animals.pasture + people::kGatherAlongside * wild;
+    else
+        k = wild;
     if (g.way == Way::Farming && k > 0.0) {
         const double fields = y.fields / std::max(1e-9, y.farm());
         k *= 1.0 + (y.river ? kCanalLand * g.culture.use[kCanals] : 0.0) + kPloughLand * g.culture.use[kPlough] * fields +

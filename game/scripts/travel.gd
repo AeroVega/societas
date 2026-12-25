@@ -12,6 +12,7 @@ const DISTRICT_KM := 45.0        # a valley or a hill: its district and what lie
 const BRIDGE_KM := 0.7
 const STREET_KM := 0.32
 const LAND_KM := 2.0
+const HERD_KM := 0.22
 const CLOSER := ["Look closer", "Down to the ground", "On the ground"]   # what the button says, by nearness
 const HIGHEST := 0.05            # going over to a place, no higher than the land's own view (globe radii)
 const FROM_ORBIT := 0.6          # how high a place no one knows yet is seen from
@@ -24,6 +25,7 @@ var mark := {}                   # {direction, name}: the place come to, where t
 var _where := Callable()         # where the place held stands, as the land there is drawn
 var _checked_ms := 0
 var _told := false
+var _herd_at := Vector3.ZERO     # where the animals gone to see were last
 var _near := 0                   # nearness, as the settlement's page last said it
 
 
@@ -64,6 +66,45 @@ func to_crossing(direction: Vector3, words: String) -> void:
 # A stretch of country: the valley an event happened in, a battlefield.
 func to_land(direction: Vector3, words := "", km := DISTRICT_KM) -> void:
 	_go(direction.normalized(), km, {"direction": direction.normalized(), "name": words if words != "" else _country(direction)})
+
+
+# The nearest animals of a kind to `near`, or those a place keeps (`group`), and stays with the herd as it
+# moves. False where there are none in the lands anyone knows.
+func to_animals(species: int, near: Vector3, group: int, words: String) -> bool:
+	var at := Vector3.ZERO
+	if group >= 0:
+		var g: Dictionary = main.sim.get_group(group)
+		if not g.is_empty():
+			at = _site(group, g["direction"])
+	else:
+		var places: PackedVector3Array = main.sim.wildlife_near(species, near.normalized(), 400)
+		for there in places:
+			if main.locked() and not main.sim.knows_place(there):
+				continue
+			var spot: Vector3 = main.sim.wildlife_spot(species, there)
+			if spot != Vector3.ZERO:
+				at = spot
+				break
+	if at == Vector3.ZERO:
+		return false
+	var kg := float(main.sim.wildlife_info(species).get("kg", 100.0))
+	_herd_at = at
+	_go(at, HERD_KM, {"direction": at, "name": words}, _herd.bind(species, group))
+	main.rig.narrow_to(clampf(5.0 / pow(maxf(kg, 0.5), 0.2), 1.5, 5.0))   # an ox fills as much of the view as a hare
+	return true
+
+
+# Where the herd gone to see is now; where it should be until its animals are drawn.
+func _herd(species: int, group: int) -> Vector3:
+	var best := INF
+	var there := _herd_at
+	for h: Dictionary in main.sim.wildlife_shown():
+		var off := (h["direction"] as Vector3).angle_to(_herd_at) * _planet_km()
+		if int(h["index"]) == species and int(h["group"]) == group and off < best and off < 3.0:
+			best = off
+			there = h["direction"]
+	_herd_at = there
+	return there
 
 
 # An entry of the record, or one like it (`kind`, `direction`, and a `bridge` where one was built).

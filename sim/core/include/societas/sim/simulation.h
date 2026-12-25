@@ -416,7 +416,7 @@ public:
     // --- Save and load (3.3) -------------------------------------------------
     // Only the current save version is loaded; older saves are refused with a
     // clear message (backwards compatibility is not kept during development).
-    static constexpr uint32_t kSaveVersion = 57;
+    static constexpr uint32_t kSaveVersion = 60;
     // The oldest version that still loads. 51: places without a site rule keep the ground they stood on.
     static constexpr uint32_t kOldestSaveVersion = 51;
     // `info` supplies the name and date; the time and summary come from the state.
@@ -477,6 +477,7 @@ private:
     void rename(NameKind kind, int32_t id, const Vec3 &where, const std::string &name);
     void update_society();
     void build_society_world();
+    void populate_wildlife(bool from_its_history);  // Living ecology: the animals this planet has (sim/wildlife.h)
     void sources_changed();  // the resource editor's natural sources, set again on the world
     void finish_jump();      // a jump's end: the report, ordinary speed, paused
     void step_part2();

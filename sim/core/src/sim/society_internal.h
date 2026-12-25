@@ -181,6 +181,8 @@ void tame(Ctx &x, Group &g, int k, bool wild, std::vector<uint16_t> *people_bits
 void yearly_sickness(Ctx &x);  // Living Resources: herd sickness rises, passes and kills
 void yearly_breeding(Ctx &x);  // and kinds are bred for the land they are grown on
 void yearly_living(Ctx &x);
+// Living ecology (wildlife_people.cpp): the year of the planet's animals, and of people's dealings with them.
+void yearly_wildlife(Ctx &x);
 
 // Sprint 11 (economy.cpp): goods, trade and seafaring.
 std::array<double, economy::kKinds> food_parts(const LandYield &y, Way way, bool gathering);

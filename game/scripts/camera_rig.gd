@@ -15,6 +15,7 @@ extends Node3D
 
 const MIN_DIST := 0.000018      # about 115 m from the target on Earth
 const MAX_DIST := 5.0           # the whole planet with room around it
+const MAX_LENS := 9.0            # as low as the eye goes, the wheel narrows the view up to so many times: a hare is seen from where an ox was
 const MIN_NEAR := 0.000011     # Godot rejects frustum planes below its float epsilon
 const FILM_CLEAR := 0.7        # a flight keeps this share of its height over the place looked at above the land under it
 const MIN_TILT := deg_to_rad(10.0)
@@ -77,6 +78,8 @@ var held := false               # the view keeps to its target: the wheel zooms 
 var side := 0.0
 var side_goal := 0.0
 
+var lens := 1.0                 # how many times the view is narrowed (1: the distance's own)
+var _lens_goal := 1.0
 var _target_dist := 2.2
 var _t := _dnorm(PackedFloat64Array([0.0, 0.26, 0.97]))
 var _goal := _t                 # where a zoom toward the pointer is taking the target
@@ -200,7 +203,7 @@ func pan(relative: Vector2) -> void:
 	var f := RegionView.frame_at(target)
 	var fwd: Vector3 = (f[1] as Vector3) * cos(heading) + (f[2] as Vector3) * sin(heading)
 	var right: Vector3 = fwd.cross(f[0])
-	var step := minf(dist * PAN_PER_PX, PAN_MAX_PER_PX)
+	var step := minf(dist * PAN_PER_PX, PAN_MAX_PER_PX) / lens
 	var axis_move: Vector3 = -right * relative.x + fwd * relative.y
 	if axis_move.length() < 1e-9:
 		return
@@ -214,7 +217,7 @@ func pan(relative: Vector2) -> void:
 # and (close in) tilts it.
 func orbit(relative: Vector2) -> void:
 	_stop_flight()
-	heading -= relative.x * 0.005
+	heading -= relative.x * 0.005 / sqrt(lens)
 	var w := tilt_weight(dist)
 	if w > 0.02:
 		var want := clampf(tilt_at(dist) + relative.y * 0.004, MIN_TILT, MAX_TILT)
@@ -230,6 +233,14 @@ func zoom(steps: float, toward := Vector3.ZERO) -> void:
 	_stop_flight()
 	var from := _target_dist
 	var lowest := min_dist_at(_vec(_goal))
+	if (steps > 0.0 and from <= lowest * 1.0001) or (steps < 0.0 and _lens_goal > 1.0):
+		_lens_goal = clampf(_lens_goal / pow(ZOOM_STEP, steps), 1.0, MAX_LENS)
+		if toward != Vector3.ZERO and not held and steps > 0.0 and lens < MAX_LENS * 0.98:
+			# What is pointed at comes to the middle as the view narrows.
+			var there := _dnorm(_dvec(toward))
+			if _dangle(_goal, there) < 0.0002:
+				_goal = _dslerp(_goal, there, clampf(1.0 - pow(ZOOM_STEP, steps), 0.0, 1.0))
+		return
 	_target_dist = clampf(_target_dist * pow(HELD_STEP if held else ZOOM_STEP, steps), minf(lowest, from), MAX_DIST)
 	if toward != Vector3.ZERO and not held and _target_dist != from:
 		# The point under the pointer stays under it: the target moves toward
@@ -258,6 +269,8 @@ func set_view(new_yaw: float, new_pitch: float, new_distance: float) -> void:
 func frame(at: Vector3, d: float, new_heading: float, new_tilt := NAN) -> void:
 	_stop_flight()
 	held = false
+	lens = 1.0
+	_lens_goal = 1.0
 	side = 0.0
 	side_goal = 0.0
 	_t = _dclamp_lat(_dnorm(_dvec(at)))
@@ -430,6 +443,14 @@ func _stop_flight() -> void:
 		_goal = _t
 
 
+# Where the flight under way ends, the view narrows so many times (at once, where nothing is in flight).
+func narrow_to(times: float) -> void:
+	if _fly.is_empty():
+		_lens_goal = clampf(times, 1.0, MAX_LENS)
+	else:
+		_fly["lens"] = clampf(times, 1.0, MAX_LENS)
+
+
 # The orbit camera's glide to face a direction at a distance from the centre.
 func focus_on(direction: Vector3, new_distance: float, seconds := -1.0) -> void:
 	fly_to(direction, new_distance - 1.0, seconds)
@@ -464,10 +485,13 @@ func _process(delta: float) -> void:
 		var ld: float = (1.0 - e) * (1.0 - e) * float(_fly["l0"]) + 2.0 * e * (1.0 - e) * float(_fly["lc"]) + e * e * float(_fly["l1"])
 		dist = exp(ld)
 		_target_dist = dist
+		_lens_goal = 1.0
+		lens = lerpf(lens, 1.0, 1.0 - exp(-FOLLOW_RATE * delta))
 		var across := smoothstep(0.0, 1.0, smoothstep(0.0, 1.0, s))
 		_t = _dslerp(_fly["from"], _fly["to"], across)
 		_goal = _t
 		if s >= 1.0:
+			_lens_goal = float(_fly.get("lens", 1.0))
 			_fly = {}
 	else:
 		if not dragging and _velocity.length() > 1.0:
@@ -479,6 +503,9 @@ func _process(delta: float) -> void:
 		var k := 1.0 - exp(-FOLLOW_RATE * delta)
 		# Panning off the detailed land, the camera rises to the globe's own detail.
 		_target_dist = maxf(_target_dist, min_dist_at(target))
+		lens = exp(lerpf(log(lens), log(_lens_goal), k))
+		if absf(lens - _lens_goal) < 0.001:
+			lens = _lens_goal
 		dist = exp(lerpf(log(dist), log(_target_dist), k))
 		if _dangle(_t, _goal) > 1e-12:
 			_t = _dslerp(_t, _goal, k)
@@ -598,6 +625,8 @@ func _apply(delta := -1.0) -> void:
 	var local := Vector3(pos[0] - o.x, pos[1] - o.y, pos[2] - o.z)
 	camera.global_transform = Transform3D(Basis(x, back.cross(x).normalized(), back), local)
 	camera.fov = fov_at(dist) + (float(_driven["wide"]) if film else _leaving("wide"))
+	if lens > 1.0 and not film:
+		camera.fov = rad_to_deg(2.0 * atan(tan(deg_to_rad(camera.fov) * 0.5) / lens))
 	# Shorten the far plane down here to preserve the inverse projection.
 	var near := dist * 0.05
 	if film:
@@ -614,7 +643,7 @@ func _aside() -> float:
 	if side == 0.0 or not _driven.is_empty():
 		return 0.0
 	var size := camera.get_viewport().get_visible_rect().size
-	return side * (1.0 - smoothstep(SIDE_FULL, SIDE_NONE, dist)) * dist * tan(deg_to_rad(fov_at(dist) * 0.5)) * size.x / maxf(size.y, 1.0)
+	return side * (1.0 - smoothstep(SIDE_FULL, SIDE_NONE, dist)) * dist * tan(deg_to_rad(fov_at(dist) * 0.5)) / lens * size.x / maxf(size.y, 1.0)
 
 
 func _exit_tree() -> void:
