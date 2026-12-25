@@ -1,6 +1,6 @@
 # Renders the default seed, templates, overlays and key game screens for review.
-#   tools/review-kit.ps1 [-Out build/review-kit] [-NoBuild]
-param([string]$Out = "build/review-kit", [switch]$NoBuild)
+#   tools/review-kit.ps1 [-Out build/review-kit] [-NoBuild] [-NoGpuLock]
+param([string]$Out = "build/review-kit", [switch]$NoBuild, [switch]$NoGpuLock)
 $ErrorActionPreference = "Stop"
 . "$PSScriptRoot\common.ps1"
 
@@ -15,15 +15,17 @@ $res = @("--resolution", "1600x900")
 function Invoke-Godot([string[]]$GodotArgs) {
     Start-Process -FilePath $godot -Wait -NoNewWindow -ArgumentList $GodotArgs
 }
-# Templates and the default seed.
-Invoke-Godot (@("--path", $game) + $res + @("--", "--kit=$outDir", "--settle=30"))
-# The sprint's screens.
-Invoke-Godot (@("--path", $game) + $res + @("--", "--ui-shot=$outDir/screen_title.png"))
-Invoke-Godot (@("--path", $game, "res://scenes/new_game.tscn") + $res + @("--", "--ui-shot=$outDir/screen_new_game.png"))
-Invoke-Godot (@("--path", $game) + $res + @("--", "--shot=$outDir/screen_geological_time.png", "--speed=9",
-    "--params=orbit_ratio:1.02", "--seconds=6"))
-Invoke-Godot (@("--path", $game) + $res + @("--", "--shot=$outDir/screen_developer_mode.png", "--dev",
-    "--view=25,20,1.9"))
-Invoke-Godot (@("--path", $game) + $res + @("--", "--shot=$outDir/screen_save_menu.png", "--menu=save"))
+Invoke-WithGpuLock -Label "review-kit" -NoLock:$NoGpuLock -Body {
+    # Templates and the default seed.
+    Invoke-Godot (@("--path", $game) + $res + @("--", "--kit=$outDir", "--settle=30"))
+    # The sprint's screens.
+    Invoke-Godot (@("--path", $game) + $res + @("--", "--ui-shot=$outDir/screen_title.png"))
+    Invoke-Godot (@("--path", $game, "res://scenes/new_game.tscn") + $res + @("--", "--ui-shot=$outDir/screen_new_game.png"))
+    Invoke-Godot (@("--path", $game) + $res + @("--", "--shot=$outDir/screen_geological_time.png", "--speed=9",
+        "--params=orbit_ratio:1.02", "--seconds=6"))
+    Invoke-Godot (@("--path", $game) + $res + @("--", "--shot=$outDir/screen_developer_mode.png", "--dev",
+        "--view=25,20,1.9"))
+    Invoke-Godot (@("--path", $game) + $res + @("--", "--shot=$outDir/screen_save_menu.png", "--menu=save"))
+}
 Get-ChildItem $outDir -Include *.png, *.jpg -Recurse | Measure-Object -Property Length -Sum |
     ForEach-Object { Write-Host ("{0} images, {1:N1} MB in {2}" -f $_.Count, ($_.Sum / 1MB), $outDir) }

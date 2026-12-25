@@ -14,7 +14,8 @@ param(
     [double]$Seconds = 3,
     [switch]$Calm,
     [string]$Out = "build/flash",
-    [int]$TimeoutMinutes = 10)
+    [int]$TimeoutMinutes = 10,
+    [switch]$NoGpuLock)
 $ErrorActionPreference = "Stop"
 . "$PSScriptRoot\common.ps1"
 $root = Get-RepoRoot
@@ -28,13 +29,15 @@ if ($Speeds) { $arguments += "--speeds=$Speeds" }
 if ($Scenes) { $arguments += "--scenes=$Scenes" }
 if ($Calm) { $arguments += "--calm" }
 $log = Join-Path $outDir "capture.log"
-$p = Start-Process -FilePath (Get-GodotPath) -PassThru -NoNewWindow -ArgumentList $arguments -RedirectStandardOutput $log -RedirectStandardError "$log.err"
-$null = $p.Handle      # keeps the exit code readable
-if (-not $p.WaitForExit($TimeoutMinutes * 60000)) {
-    $p.Kill()
-    throw "The capture ran past $TimeoutMinutes minutes: see $log"
+Invoke-WithGpuLock -Label "flash-check" -NoLock:$NoGpuLock -Body {
+    $p = Start-Process -FilePath (Get-GodotPath) -PassThru -NoNewWindow -ArgumentList $arguments -RedirectStandardOutput $log -RedirectStandardError "$log.err"
+    $null = $p.Handle      # keeps the exit code readable
+    if (-not $p.WaitForExit($TimeoutMinutes * 60000)) {
+        $p.Kill()
+        throw "The capture ran past $TimeoutMinutes minutes: see $log"
+    }
+    Get-Content "$log.err" | Select-String "SCRIPT ERROR|flash check|cannot" | Select-Object -First 10
+    if ($p.ExitCode -ne 0) { throw "The capture failed: see $log" }
 }
-Get-Content "$log.err" | Select-String "SCRIPT ERROR|flash check|cannot" | Select-Object -First 10
-if ($p.ExitCode -ne 0) { throw "The capture failed: see $log" }
 & py -3.12 (Join-Path $PSScriptRoot "flash_check.py") $outDir --json (Join-Path $outDir "results.json")
 exit $LASTEXITCODE

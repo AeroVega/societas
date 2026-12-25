@@ -6,6 +6,24 @@
 import os
 import subprocess
 
+# Share compiled objects across local git worktrees unless opted out or in CI
+# (CI sets SCONS_CACHE explicitly in .github/workflows/ci.yml).
+if os.environ.get("SCONS_CACHE") == "" or os.environ.get("SOCIETAS_NO_CACHE") == "1":
+    os.environ.pop("SCONS_CACHE", None)
+elif (
+    "SCONS_CACHE" not in os.environ
+    and not os.environ.get("GITHUB_ACTIONS")
+    and not os.environ.get("CI")
+):
+    cache_root = os.environ.get("LOCALAPPDATA") or os.environ.get("XDG_CACHE_HOME") or os.path.join(os.path.expanduser("~"), ".cache")
+    if cache_root:
+        cache_dir = os.path.join(cache_root, "societas", "scons_cache")
+        try:
+            os.makedirs(cache_dir, exist_ok=True)
+            os.environ["SCONS_CACHE"] = cache_dir
+        except OSError:
+            pass
+
 env = SConscript("extern/godot-cpp/SConstruct")
 
 

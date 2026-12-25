@@ -13,6 +13,8 @@ Traps that have each cost someone a wasted round of work, for anyone changing or
 ## Building
 
 - Plain `scons` picks MSVC and fails: pass `platform=windows use_mingw=yes`, or use `tools/build.ps1`.
+- Local builds share `%LOCALAPPDATA%\societas\scons_cache` across worktrees via `SCONS_CACHE` (set `SOCIETAS_NO_CACHE=1` or `SCONS_CACHE=""` to opt out). `Invoke-SCons` and `tools/native-tests.ps1` reduce default parallelism when another build, test or Godot process is active; set `SOCIETAS_JOBS` or pass `-Workers` to override.
+- Local windowed captures and benchmarks (`benchmark.ps1`, `screenshots.ps1`, `settlement-shots.ps1`, `review-kit.ps1`, `flash-check.ps1`) wait on a kernel-managed GPU lock (`Local\SocietasGpuLock`) so concurrent agents do not skew frame timings. Pass `-NoGpuLock` or set `SOCIETAS_NO_GPU_LOCK=1` to bypass.
 - The `tests` target does not rebuild the extension. If Godot says a newly bound function is not found, build the extension as well.
 - Do not pipe a build into `head`: it kills the build and leaves the old DLL in place.
 - A running game or flow test locks `game/bin/*.dll` ("Access is denied"). Check the command line of a Godot process before stopping it: it may be another session's.
