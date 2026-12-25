@@ -404,6 +404,8 @@ LandPaint land_paint(vec3 up, vec3 base_n, vec2 lp, vec2 gm, vec2 dx, vec2 dy, f
 			float spruce = smoothstep(0.42, 0.62, 0.65 * n2k.g + 0.35 * n512.g);
 			leaf *= mix(vec3(1.12, 1.03, 0.88), vec3(0.60, 0.78, 0.82), spruce);
 			leaf *= 1.0 - 0.38 * smoothstep(0.58, 0.82, wood.crowns.g);
+			// From high up a deep layer of blue air lies over the wood, and yellow-green under blue is grey: there the leaf is a truer green.
+			leaf *= mix(vec3(1.0), vec3(0.60, 1.12, 0.52), smoothstep(0.002, 0.013, u_camera_altitude));
 			leaf = mix(leaf, leaf * vec3(0.62, 0.92, 1.05), 1.0 - smoothstep(2.0, 9.0, warm));
 			leaf = mix(leaf, leaf * vec3(1.9, 1.35, 0.95), dry);
 			col = mix(col, leaf, woods * 0.94);

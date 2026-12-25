@@ -536,7 +536,7 @@ void fragment() {
 	}
 	vec3 col = added + through * lit_by;
 	// Looked down on from high up, the whole depth of the air lies blue over the land.
-	float column = open_sky ? 0.0 : 1.0 - exp(-0.095 * smoothstep(3.0, 45.0, u_air_at.y) / max(-d.y, 0.12));
+	float column = open_sky ? 0.0 : 1.0 - exp(-0.060 * smoothstep(3.0, 45.0, u_air_at.y) / max(-d.y, 0.12));
 	col = mix(col, (vec3(0.105, 0.165, 0.260) * day + sun * 0.02) * (1.0 - 0.6 * mood.y), column);
 	through *= 1.0 - column;
 	// A stroke lights the rain and the land round it for an instant.
