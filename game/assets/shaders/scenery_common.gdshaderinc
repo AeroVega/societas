@@ -46,9 +46,11 @@ bool in_painted_field(vec3 up, int c) {
 	float distance_km = length(up - district.xyz) * radius;
 	float reach = district.w;
 	if (distance_km >= reach) return false;
-	float worked = max(fetch_g(c).g, fetch_herds(c));
+	float herds = fetch_herds(c);
+	float worked = max(fetch_g(c).g, herds);
 	if (worked <= 0.0) return false;
 	vec4 site = farm_record(index + 1);
+	if (site.w <= 0.0 && herds <= 0.0) return false;   // as farmland.gdshaderinc
 	vec3 delta = (up - site.xyz) * radius;
 	float d = length(delta);
 	float hold = farm_hold(up, index, site, farm_record(index + 4), d, radius);

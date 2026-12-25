@@ -72,6 +72,7 @@ vec3 farmland(vec3 ground, vec3 up, float px, float altitude, float temp, float 
 	vec4 state = fetch_g_and_herds(id, herds);
 	if (state.g <= 0.0 && herds <= 0.0) return ground;
 	vec4 site = farm_record(slot + 1);
+	if (site.w <= 0.0 && herds <= 0.0) return ground;   // it has begun to farm since the layout was made: its fields come with the next
 	vec4 axis = farm_record(slot + 2);
 	vec4 lane = farm_record(slot + 3);
 	vec3 delta = (up - site.xyz) * radius;

@@ -1,7 +1,7 @@
 // Where a district's fields lie (SimCore::sync_farm_layout): one rule for the ground that paints them
 // (farmland.gdshaderinc) and for the trees that give way to them (scenery_common.gdshaderinc).
 // All distances on the ground are in km. A district's record: [centre, reach of the district],
-// [its main place, how far that place's fields reach, or 0 for a people that roams], [axis, flags],
+// [its main place, how far that place's fields reach, or 0 for herders on the move], [axis, flags],
 // [lane, people], [other places, farthest reserve, the main place's crowded middle, reserves], [the side of
 // the main place's grid or 0, its step], the reserves, the other places with how far their fields reach,
 // then the grid: how far each of its points is from the main place's streets and plots.

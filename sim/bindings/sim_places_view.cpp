@@ -783,6 +783,10 @@ bool SimCore::prepare_farm_layout(bool ease) {
             at.group = g.id;
             if (g.survival.mobile()) {
                 at.built.emplace_back(at.site.x, at.site.y, at.site.z, 0.07f);  // the open ground of a camp
+                // Farmers still on the move break ground round their camp, as the village it becomes will. Only herds
+                // roam a whole district.
+                if (g.way == core::Way::Farming)
+                    at.fields = static_cast<float>(field_reach_km(stepped(static_cast<int>(core::main_place_people(g.population)))));
             } else {
                 const double here = core::main_place_people(g.population);
                 at.homes = stepped(core::home_plots(here));

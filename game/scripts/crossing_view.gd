@@ -135,6 +135,7 @@ func _mark_mesh() -> ArrayMesh:
 	mesh.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, arrays)
 	_mark_mat = ShaderMaterial.new()
 	_mark_mat.shader = load("res://assets/shaders/crossing_mark.gdshader")
+	_mark_mat.render_priority = -26   # under the towns (society_view.gd): a crossing in a town must not hide its lights
 	mesh.surface_set_material(0, _mark_mat)
 	return mesh
 
