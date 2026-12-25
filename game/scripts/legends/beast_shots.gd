@@ -34,11 +34,13 @@ func run(main_node: Node, opts: Dictionary) -> int:
 	var kinds: PackedStringArray = String(opts.get("kinds", ",".join(BeastView.ORDER))).split(",", false)
 	for kind in kinds:
 		if _living(kind).is_empty():
-			main.sim.place_beast(kind, main.rig.target)
+			main.sim.place_beast(kind, _ice_edge() if kind == "floewinder" else main.rig.target)
 	var from := Time.get_ticks_msec()
 	while Time.get_ticks_msec() - from < 8000 and Array(kinds).any(func(k): return _living(k).is_empty()):
 		await tree.process_frame
 	_hide_marks(false)
+	if opts.has("charted"):      # the land and sea as they look once people know them
+		main.globe.set_open_world(true)
 	var missing := 0
 	for kind in kinds:
 		var row := _living(kind)
@@ -48,6 +50,17 @@ func run(main_node: Node, opts: Dictionary) -> int:
 		elif not await _portrait(kind, row, opts):
 			missing += 1
 	return 0 if missing == 0 else 3
+
+
+# Where the sea is mostly frozen, but not to the land: a serpent set down there keeps a hole open.
+func _ice_edge() -> Vector3:
+	for lat in range(-86, 87, 2):
+		for lon in range(0, 360, 6):
+			var at := Vector3(cos(deg_to_rad(lat)) * cos(deg_to_rad(lon)), sin(deg_to_rad(lat)), cos(deg_to_rad(lat)) * sin(deg_to_rad(lon)))
+			var cell: Dictionary = main.sim.cell_info(main.sim.cell_at(at))
+			if float(cell.get("ice", 0.0)) > 0.45 and main.sim.ground_height_m(at) < -100.0 and float(cell.get("annual_temperature_c", -99.0)) > -7.3:
+				return at
+	return main.rig.target
 
 
 func _living(kind: String) -> Dictionary:
@@ -76,7 +89,9 @@ func _portrait(kind: String, row: Dictionary, opts: Dictionary) -> bool:
 		return false
 	a.own += (float(pose[1]) - fposmod((main.flow_time + a.own) / pose[0], 1.0)) * pose[0]
 	main.sun_hold = _sun_of(a.dir, [130.0, 42.0])
-	for _i in 30:
+	for i in 2000:
+		if i >= 30 and a.show >= 1.0:
+			break
 		main.flow_time += 1.0 / 30.0
 		await tree.process_frame
 	var length: float = float(row.length_m)
@@ -90,6 +105,14 @@ func _portrait(kind: String, row: Dictionary, opts: Dictionary) -> bool:
 		await _settle(a.dir)
 		_look(a, shot[1] / km, shot[2], deg_to_rad(shot[3]))
 		await _picture("%s_%s" % [kind, shot[0]])
+		if kind == "gloamstrider" and shot[0] == "near":      # and out in the dark, when it goes about
+			main.sun_hold = _sun_of(a.dir, [130.0, -9.0])
+			for _i in 30:
+				await tree.process_frame
+			_look(a, shot[1] / km, shot[2], deg_to_rad(shot[3]))
+			await _settle(a.dir)
+			await _picture("%s_night" % kind)
+			main.sun_hold = _sun_of(a.dir, [130.0, 42.0])
 		if opts.has("bare"):          # the same view without them
 			main.beast_view.hide()
 			main.set_meta("no_beasts", true)
@@ -118,3 +141,15 @@ func _film_of(kind: String, a: Dictionary, away: float, off: float, tilt: float)
 		await tree.process_frame
 		await RenderingServer.frame_post_draw
 		main.get_viewport().get_texture().get_image().save_jpg(folder.path_join("%03d.jpg" % i), 0.92)
+
+
+# The woods as well: they are planted by tasks begun every third of a second, and drawn a few tiles a frame.
+func _settle(at: Vector3) -> void:
+	await super(at)
+	var s: SceneryView = main.society_view.scenery
+	var from := Time.get_ticks_msec()
+	var quiet := from
+	while Time.get_ticks_msec() - from < 20000 and Time.get_ticks_msec() - quiet < 900:
+		await tree.process_frame
+		if not s._pending.is_empty() or not s.groves._pending.is_empty():
+			quiet = Time.get_ticks_msec()

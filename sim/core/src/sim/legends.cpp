@@ -184,7 +184,7 @@ double Habitats::fit(SocietyWorld &world, int kind, int cell) const {
             const Drainage &d = world.drainage();
             if (d.lake[c] && (d.salt_lake(cell) || d.large_lake(cell))) return 0.0;
             const double wet = d.lake[c] ? 1.0 : ramp(0.4, 6.0, d.flow_km3[c] * 780.0 / cell_km2(world, cell));  // (a coarser cell gathers more water)
-            return wet * ramp(1000.0, 1500.0, rain) * ramp(9.0, 15.0, t) * (1.0 - ramp(1.2, 3.6, world.slope_m_per_km(cell))) *
+            return wet * ramp(1200.0, 1700.0, rain) * ramp(9.0, 15.0, t) * (1.0 - ramp(1.2, 3.6, world.slope_m_per_km(cell))) *
                    (1.0 - ramp(350.0, 700.0, h));
         }
         case kSaltBuckler:  // the crust and the salt plants round a lake with no way out

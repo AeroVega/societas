@@ -21,9 +21,9 @@ const KINDS := {
 	"trenchweaver": {"unit": 46.0 / 3.30, "loop": 40.0, "pace": 0.4, "stride": 20.0, "sea": true, "deep": 160.0, "body": Vector3(2.4, 7.0, 5.0), "murk": 0.085},
 	"floewinder": {"unit": 28.0 / 2.72, "loop": 150.0, "pace": 2.4, "stride": 13.0, "sea": true, "deep": 25.0, "body": Vector3(1.8, 9.0, 1.0), "murk": 0.11},
 	"veilwing": {"unit": 7.0 / 2.10, "loop": 240.0, "pace": 8.0, "stride": 26.0},
-	"mirewallow": {"unit": 13.0 / 2.10, "loop": 90.0, "pace": 0.55, "stride": 3.6, "track": Vector2(4.6, 380.0)},
+	"mirewallow": {"unit": 13.0 / 2.10, "loop": 70.0, "pace": 0.55, "stride": 3.6, "track": Vector2(4.6, 200.0)},
 	"salt_buckler": {"unit": 9.0 / 2.26, "loop": 220.0, "pace": 0.85, "stride": 3.4, "track": Vector2(2.6, 700.0)},
-	"gloamstrider": {"unit": 5.5 / 2.40, "loop": 22.0, "pace": 0.55, "stride": 1.9},
+	"gloamstrider": {"unit": 5.5 / 2.40, "loop": 10.0, "pace": 0.55, "stride": 1.9},
 	"skerryback": {"unit": 58.0 / 2.16, "loop": 420.0, "pace": 1.1, "stride": 46.0, "sea": true, "deep": 45.0, "body": Vector3(10.5, 19.0, 3.0), "murk": 0.060},
 }
 # Where each limb is rooted, in the model's units (assets/art/src/legendary_beasts.py), the right one of each pair.
@@ -177,7 +177,7 @@ func _spot(at: Vector3, kind: String, rng: RandomNumberGenerator, ashore := fals
 		if not sea:
 			var river: Array = main.sim.river_nearest(dir)      # [km, the way off it, its middle, half its width, ..]
 			if kind == "mirewallow" and river[0] < 6.0:
-				dir = ((river[2] as Vector3) + (river[1] as Vector3) * (float(river[3]) + 0.030) / _km).normalized()   # at the water's edge
+				dir = ((river[2] as Vector3) + (river[1] as Vector3) * maxf(float(river[3]) - 0.011, 0.6 * float(river[3])) / _km).normalized()   # at the water's edge
 				score += 6.0
 			elif float(river[0]) < float(river[3]) + 0.15:
 				score -= 20.0
@@ -197,12 +197,25 @@ func _spot(at: Vector3, kind: String, rng: RandomNumberGenerator, ashore := fals
 			var steep := 0.0
 			for j in 3:
 				steep = maxf(steep, absf(h[j] - h[j + 3]) / (2.0 * reach) * RegionView.EXAGGERATION)
-			score -= absf(steep - 0.22) * 20.0 if kind == "gloamstrider" else steep * 25.0
+			if kind == "mirewallow":        # where the trees stand back from the water
+				score += 5.0 * smoothstep(0.62, 0.80, _glade(dir))
+			if kind == "gloamstrider":      # an outcrop on a slope, in the open
+				score += 8.0 * smoothstep(0.70, 0.84, _glade(dir)) - absf(steep - 0.22) * 20.0
+			else:
+				score -= steep * (6.0 if kind == "veilwing" else 25.0)
+			if kind == "veilwing":           # over the thick of the wood
+				score -= 8.0 * smoothstep(0.55, 0.80, _glade(dir))
 			score -= out / 2600.0
 		if score > best_score:
 			best_score = score
 			best = dir
 	return best
+
+
+# How open the wood is here, 0..1: the field the trees are planted by (SceneryView, its fine tiles).
+func _glade(dir: Vector3) -> float:
+	var uv := Globe._cube_face_uv(dir)
+	return SceneryView._vnoise(uv[1] * _km * PI * 0.25, uv[2] * _km * PI * 0.25, 0.45, 107)
 
 
 func _settle(row: Dictionary) -> Dictionary:
@@ -234,6 +247,9 @@ func _settle(row: Dictionary) -> Dictionary:
 		_sea_marks(a, rng)
 	elif kind == "gloamstrider":
 		_cave(a, rng)
+	elif kind == "mirewallow":
+		_bank(a)
+		_pools(a, rng)
 	return a
 
 
@@ -261,6 +277,9 @@ func _hips(kind: String) -> PackedVector3Array:
 func _path(a: Dictionary, walked: float) -> Vector2:
 	var t: float = walked / a.k.loop
 	var o: float = a.own
+	if a.has("bank"):      # up and down the water's edge
+		var out: Vector2 = a.bank
+		return (Vector2(out.y, -out.x) * cos(t) + out * (0.10 * sin(t) + 0.05 * sin(2.0 * t + o))) * float(a.k.loop)
 	return Vector2(cos(t) * (1.0 + 0.20 * sin(2.0 * t + o)), sin(t) * (1.0 + 0.16 * cos(3.0 * t + o))) * float(a.loop if a.has("loop") else a.k.loop)
 
 
@@ -331,6 +350,8 @@ func _live(a: Dictionary, delta: float, frame: float, slow: bool, sun: Vector3) 
 		a.tilt = a.tilt_to
 		if a.has("rocks"):
 			_lay_rocks(a)
+		if a.has("pools"):
+			_lay_pools(a)
 	elif moved > 0.0:
 		_stand(a, at, ahead)
 	var ease_in := 1.0 - exp(-3.0 * frame)
@@ -358,6 +379,8 @@ func _live(a: Dictionary, delta: float, frame: float, slow: bool, sun: Vector3) 
 			mat.set_shader_parameter("cling", Color(0.80, 0.62, 0.42))
 	for r: Array in a.get("rocks", []):
 		_give(r[0].material_override, {"sun_ws": sun, "up_ws": a.dir, "day_night": main.globe.day_night_shown})
+	for p: Array in a.get("pools", []):
+		_give(p[0].material_override, {"shown": a.show, "sun_ws": sun, "up_ws": a.dir, "day_night": main.globe.day_night_shown})
 	if k.has("track"):
 		_trail(a, sun)
 
@@ -393,6 +416,7 @@ func _trail(a: Dictionary, sun: Vector3) -> void:
 	var front: float = a.walked - 0.42 * a.k.unit * a.size
 	if a.get("ribbon") == null:
 		a.ribbon = _ribbon_node(a.node, a.kind, track.x * a.size)
+		a.ribbon.material_override.set_shader_parameter("silt", 1.0 if a.has("bank") else 0.0)
 	if absf(front - float(a.get("front", -1e9))) > STEP_M or a.get("ribbon_stamp", -1) != a.stamp:
 		a.front = front
 		a.ribbon_stamp = a.stamp
@@ -482,8 +506,9 @@ func _sea_marks(a: Dictionary, rng: RandomNumberGenerator) -> void:
 	var body: Vector3 = a.k.body
 	if a.kind == "skerryback":     # what it stirs up feeds a bloom that follows it
 		a.marks.append(_mark(a.node, 2, 1500.0, -29, {"stain": Color(0.12, 0.27, 0.17), "own": a.own}))
-	elif a.kind == "floewinder" and _frozen(a.dir):
-		a.loop = 21.0
+	elif a.kind == "floewinder":
+		if _ice(a.dir) > 0.4:
+			a.loop = 21.0
 		a.marks.append(_mark(a.node, 1, 95.0, -28, {"own": a.own}))
 		_old_holes(a.node, a.marks, rng, 5)
 	a.about = _mark(a.node, 0, 34.0 + 4.5 * maxf(body.y, 12.0), -26, {"body_m": Vector2(body.x, body.y) * a.size, "ahead_m": body.z * a.size, "own": a.own})
@@ -499,8 +524,18 @@ func _old_holes(node: Node3D, marks: Array, rng: RandomNumberGenerator, count: i
 		marks.append(hole)
 
 
-func _frozen(dir: Vector3) -> bool:
-	return float(main.sim.cell_info(main.sim.cell_at(dir)).get("ice", 0.0)) > 0.3
+# How much of the sea is frozen there this season, 0..1, looked up once a second.
+func _ice(dir: Vector3) -> float:
+	return float(main.sim.cell_info(main.sim.cell_at(dir)).get("ice", 0.0))
+
+
+func _ice_shown(a: Dictionary) -> float:
+	if a.kind != "floewinder":
+		return 1.0
+	if Time.get_ticks_msec() > a.get("ice_ms", 0):
+		a.ice_ms = Time.get_ticks_msec() + 1000
+		a.ice = smoothstep(0.30, 0.50, _ice(a.dir))
+	return a.ice
 
 
 func _wet(a: Dictionary, at: Vector2, ahead: Vector2, sun: Vector3) -> void:
@@ -510,7 +545,7 @@ func _wet(a: Dictionary, at: Vector2, ahead: Vector2, sun: Vector3) -> void:
 	var out := smoothstep(0.0, 0.4, (top - a.sink) / top)
 	_give(about.material_override, {"broken": out, "speed": a.k.pace * a.effort, "shown": a.show, "sun_ws": sun, "up_ws": a.dir})
 	for m: MeshInstance3D in a.marks:
-		_give(m.material_override, {"shown": a.show, "sun_ws": sun, "up_ws": a.dir})
+		_give(m.material_override, {"shown": a.show * _ice_shown(a), "sun_ws": sun, "up_ws": a.dir})
 
 
 # Its home in the rock, the mouth turned downhill.
@@ -520,13 +555,13 @@ func _cave(a: Dictionary, rng: RandomNumberGenerator) -> void:
 	var facing := down.normalized() if down.length() > 0.4 else Vector2.RIGHT.rotated(rng.randf() * TAU)
 	a.facing = facing
 	a.door = facing * 4.6
-	a.yard = facing * 30.0
+	a.yard = facing * 19.0
 	a.rocks = [[_still(a.node, "cave_mouth", 1.0), Vector2.ZERO, facing, 0.6]]
 	for i in 4:      # the outcrop it opens in runs on along the slope
 		var side := Vector2(facing.y, -facing.x) * (1.0 if i % 2 == 0 else -1.0)
-		var size := rng.randf_range(0.45, 0.85)
-		a.rocks.append([_still(a.node, "cave_mouth", size), side * (9.5 + 7.0 * float(i / 2)) * (0.6 + 0.5 * size) - facing * rng.randf_range(2.0, 9.0),
-			(-facing).rotated(rng.randf_range(-0.7, 0.7)), 1.4])
+		var size := rng.randf_range(0.5, 1.15) * (1.0 if i < 2 else 0.7)
+		a.rocks.append([_still(a.node, "cave_mouth", size), side * (5.5 + 8.0 * float(i / 2) + rng.randf_range(0.0, 3.0)) * (0.5 + 0.6 * size) - facing * rng.randf_range(3.0, 14.0),
+			(-facing).rotated(rng.randf_range(-1.1, 1.1)), rng.randf_range(1.6, 3.4)])
 	_lay_rocks(a)
 
 
@@ -585,14 +620,53 @@ func _trace(row: Dictionary) -> Dictionary:
 		_lay_rocks(t)
 	elif k.has("track"):
 		t.ribbon = _ribbon_node(t.node, kind, k.track.x)
+		if kind == "mirewallow":
+			_bank(t)
 		_lay_track(t)
+		if kind == "mirewallow":
+			_pools(t, rng)
 	elif kind == "gloamstrider":
 		_cave(t, rng)
-	elif kind == "floewinder" and _frozen(t.dir):
+	elif kind == "floewinder":
 		_old_holes(t.node, t.marks, rng, 4)
 	elif kind == "skerryback":
 		t.marks.append(_mark(t.node, 2, 1300.0, -29, {"stain": Color(0.12, 0.27, 0.17), "own": t.own}))
 	return t
+
+
+# The way off the river it lives by, if it does.
+func _bank(a: Dictionary) -> void:
+	var river: Array = main.sim.river_nearest(a.dir)
+	if float(river[0]) < float(river[3]) + 0.05:
+		var out: Vector3 = river[1]
+		a.bank = Vector2(out.dot(a.east), out.dot(a.north)).normalized()
+
+
+# The pools it lies in, along its round.
+func _pools(a: Dictionary, rng: RandomNumberGenerator) -> void:
+	a.pools = []
+	for i in 3 if a.has("bank") else 4:
+		var node := _ribbon_node(a.node, a.kind, rng.randf_range(12.0, 18.0) if a.has("bank") else rng.randf_range(20.0, 34.0))
+		node.material_override.render_priority = -31      # under its trail
+		a.pools.append([node, (i + rng.randf_range(-0.25, 0.25)) * TAU * float(a.k.loop) / 4.0, rng.randf_range(80.0, 130.0) * (0.6 if a.has("bank") else 1.0), rng.randf() * TAU])
+	_lay_pools(a)
+
+
+func _lay_pools(a: Dictionary) -> void:
+	for p: Array in a.pools:
+		var mat: ShaderMaterial = p[0].material_override
+		var half: float = mat.get_shader_parameter("half_m")
+		var way := Vector2.RIGHT.rotated(p[3])
+		var at := _path(a, p[1])
+		if a.has("bank"):      # just behind the water's edge, lying along it
+			way = Vector2(a.bank.y, -a.bank.x).rotated(0.25 * sin(p[3]))
+			at = way * at.dot(way) + (a.bank as Vector2) * (half + 19.0)
+		var line := PackedVector2Array()
+		var n := int(p[2] / STEP_M)
+		for i in n + 1:
+			line.append(at + way * STEP_M * (i - n * 0.5))
+		(p[0] as MeshInstance3D).mesh = _ribbon(a, line, p[1], half)
+		_give(mat, {"from_m": p[1], "long_m": n * STEP_M, "pool": 1.0, "worn": float(a.get("worn", 0.0))})
 
 
 func _lay_track(t: Dictionary) -> void:
@@ -601,7 +675,7 @@ func _lay_track(t: Dictionary) -> void:
 	for i in int(track.y / STEP_M) + 1:
 		line.append(_path(t, i * STEP_M))
 	(t.ribbon as MeshInstance3D).mesh = _ribbon(t, line, 0.0, track.x)
-	_give(t.ribbon.material_override, {"from_m": 0.0, "long_m": track.y, "worn": t.worn})
+	_give(t.ribbon.material_override, {"from_m": 0.0, "long_m": track.y, "worn": t.worn, "silt": 1.0 if t.has("bank") else 0.0})
 
 
 func _keep(t: Dictionary, frame: float, slow: bool, sun: Vector3) -> void:
@@ -611,15 +685,20 @@ func _keep(t: Dictionary, frame: float, slow: bool, sun: Vector3) -> void:
 		t.stamp = _stamp()
 		if t.has("ribbon"):
 			_lay_track(t)
+			if t.has("pools"):
+				_lay_pools(t)
 		elif t.has("rocks"):
 			_lay_rocks(t)
-	var light := {"shown": t.show, "sun_ws": sun, "up_ws": t.dir}
+	var light := {"shown": t.show, "sun_ws": sun, "up_ws": t.dir, "day_night": main.globe.day_night_shown}
 	if t.has("ribbon"):
 		_give(t.ribbon.material_override, light)
+	for p: Array in t.get("pools", []):
+		_give(p[0].material_override, light)
 	for r: Array in t.get("rocks", []):
 		_give(r[0].material_override, light)
 	for m: MeshInstance3D in t.marks:
 		_give(m.material_override, light)
+		m.material_override.set_shader_parameter("shown", t.show * _ice_shown(t))
 
 
 # --- Loading --------------------------------------------------------------------------------------------

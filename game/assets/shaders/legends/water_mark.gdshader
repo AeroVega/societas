@@ -70,7 +70,7 @@ void fragment() {
 	} else if (mode == 1) {
 		// Slabs it has heaved aside, and the black water between them, skinned over where it has not been lately.
 		float ang = atan(m.y, m.x);
-		float edge = 0.60 + 0.16 * sin(ang * 3.0 + own) + 0.09 * sin(ang * 7.0 + own * 2.3) + 0.10 * (grain(m, 60.0) - 0.5);
+		float edge = 0.66 + 0.07 * sin(ang * 2.0 + own) + 0.05 * sin(ang * 5.0 + own * 2.3) + 0.24 * (grain(m + own, 90.0) - 0.5);
 		float inside = smoothstep(edge + 0.012, edge - 0.012, r);
 		vec2 g = m / 7.5 + own;
 		vec2 id = floor(g);
@@ -85,12 +85,12 @@ void fragment() {
 		}
 		float slab = smoothstep(0.035, 0.07, d2 - d1) * step(0.34 + 0.75 * (1.0 - smoothstep(0.10, edge, r)), who.x + 0.25);
 		vec3 sea = vec3(0.006, 0.022, 0.030);
-		vec3 ice = mix(vec3(0.42, 0.53, 0.58), vec3(0.74, 0.79, 0.81), who.y) * (0.82 + 0.36 * grain(m, 6.0));
+		vec3 ice = mix(vec3(0.23, 0.31, 0.38), vec3(0.42, 0.50, 0.57), who.y) * (0.82 + 0.36 * grain(m, 6.0));
 		col = mix(sea, ice, max(slab, 0.72 * refrozen * (0.6 + 0.4 * grain(m, 12.0))));
 		// The lip where slabs lie on each other.
 		float lip = exp(-sq((r - edge - 0.03) / 0.035)) * smoothstep(0.42, 0.60, grain(m, 8.0));
 		a = max(inside, 0.85 * lip);
-		col = mix(col, vec3(0.80, 0.84, 0.86), lip * (1.0 - inside));
+		col = mix(col, vec3(0.50, 0.57, 0.63), lip * (1.0 - inside));
 		float water_here = inside * (1.0 - slab) * (1.0 - refrozen);
 		ROUGHNESS = mix(0.85, 0.12, water_here);
 		SPECULAR = mix(0.2, 0.5, water_here);

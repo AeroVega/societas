@@ -36,5 +36,5 @@ void fragment() {
 	ROUGHNESS = mix(h.a, 0.9, stuck);
 	SPECULAR = 0.35 * up_yet;
 	BACKLIGHT = col * thin * 0.9 * up_yet;
-	EMISSION = day_night < 0.5 ? col : air_moonlight(col, dot(n_ws, up_ws)) * (1.0 - day);
+	EMISSION = day_night < 0.5 ? col : air_moonlight(col, dot(n_ws, up_ws)) * (kind == 6 ? 2.6 : 1.0) * (1.0 - day);   // a skin with no colour in it shows by the moon
 }
