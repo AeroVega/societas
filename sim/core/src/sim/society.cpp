@@ -732,7 +732,7 @@ void Society::save_appendix(ByteWriter &w) const {
     save_web(w, villages, nations);
     save_annals(w);  // version 59: permanent annals of discovery, spread, lapse and refusal
     save_phase4(w);  // version 60: ore rule, deposit depletion, rare goods and transit livelihood
-    legends.save(w);  // version 61: legendary beasts, and what people hold about them
+    legends.save(w);  // version 62: legendary beasts, and what people hold about them
 }
 
 void Society::save_charts(ByteWriter &w) const {
@@ -1291,8 +1291,8 @@ bool Society::load_appendix(ByteReader &r, int cells, bool before_people, uint32
         error = "corrupt ore and long trade";
         return false;
     }
-    legends = legends::State{};  // (a world from before version 61 has none: its past is told already)
-    if (version >= 61 && !legends.load(r, cells)) {
+    legends = legends::State{};  // (a world from before version 62 has none: its past is told already)
+    if (version >= 62 && !legends.load(r, cells)) {
         error = "corrupt legends";
         return false;
     }

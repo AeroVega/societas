@@ -124,7 +124,7 @@ The simulation keeps two things apart (`sim/core/include/societas/sim/legends.h`
 | Forgotten | 120 years without a meeting, for every people that had met it | "Only a story now", whether or not it is still alive |
 | Stranded or found | A sea animal dies near a coast, or people settle by old bones | Food for a season, and bones people explain in their own way |
 
-An encounter is always local. A kind that lives 4,000 km from the nearest village has no effect on anyone.
+An encounter is always local. A kind that lives thousands of kilometres from the nearest village has no effect on anyone.
 
 ## How one comes to be
 

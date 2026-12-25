@@ -1082,7 +1082,7 @@ struct Society {
     std::vector<int64_t> land_key;  // not saved: what `land` was worked out from (Simulation Pace: unchanged, it is kept)
     double route_years = -1.0;      // when the routes were last worked out
     std::vector<Myth> myths;
-    legends::State legends;  // Legendary beasts (save version 61)
+    legends::State legends;  // Legendary beasts (save version 62)
     int32_t next_myth = 0;
     std::vector<Voice> voices;      // the chronicles: the latest voices, oldest first
     int32_t next_voice = 0;

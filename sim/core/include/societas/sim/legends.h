@@ -205,7 +205,7 @@ struct Telling {
 };
 
 struct State {
-    bool lived = false;             // the eons have been worked out (false in worlds from before version 61)
+    bool lived = false;             // the eons have been worked out (false in worlds from before version 62)
     double gravity_g = 1.0;         // the planet's gravity and air, for the bodies
     double air = 1.0;
     std::vector<Population> populations;

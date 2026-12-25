@@ -1524,6 +1524,10 @@ bool Simulation::read_info(const uint8_t *data, size_t size, SaveInfo &out, std:
         error = "unsupported save version " + std::to_string(out.version);
         return false;
     }
+    if (out.version == kUnmergedSaveVersion) {
+        error = "saved by a test build of Living ecology, which this version cannot read";
+        return false;
+    }
     if (out.version < kOldestSaveVersion) {
         error = "saved by an older version of Societas (save version " + std::to_string(out.version) +
                 "); this version loads save versions " + std::to_string(kOldestSaveVersion) + " to " +
@@ -1549,6 +1553,10 @@ bool Simulation::load(const uint8_t *data, size_t size, std::string &error) {
     }
     if (!r.get(version) || version < 1 || version > kSaveVersion) {
         error = "unsupported save version " + std::to_string(version);
+        return false;
+    }
+    if (version == kUnmergedSaveVersion) {
+        error = "saved by a test build of Living ecology, which this version cannot read";
         return false;
     }
     if (version < kOldestSaveVersion) {

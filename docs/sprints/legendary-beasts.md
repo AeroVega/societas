@@ -2,7 +2,7 @@
 
 > **This page gives the secret away.** To find one yourself first, read only the [playtest guide](#playtest-guide).
 
-**Date:** December 25, 2026. **Source:** `main` at `a984026e`. **Branch:** `t3/legendary-wildlife-simulation`. **Machine:** Ryzen 7 7800X3D, Radeon RX 9070 XT, Windows 11, High preset, 1920 × 1080.
+**Date:** December 25, 2026. **Source:** `main` at `a984026e`, with the technology web (`6fe3d610`) merged in before the final checks. **Branch:** `t3/legendary-wildlife-simulation`. **Machine:** Ryzen 7 7800X3D, Radeon RX 9070 XT, Windows 11, High preset, 1920 × 1080.
 
 A planet can now, very rarely, have made a giant of its own. There are eight kinds, each with one kind of country, its own body and its own way of meeting people. They live, breed and die in the simulation whether or not anyone looks. The game never announces them. A player finds one by looking closely, or hears of one because a village did.
 
@@ -37,6 +37,8 @@ They were recorded at a fixed frame rate. They show what is drawn, not how smoot
 
 ## Rarity
 
+Merging the technology web did not move these numbers: 64 of the planets, measured again, gave exactly the same result.
+
 Measured with the planets a new game really makes (the default climate and grid), not with small test worlds. For each planet the natural history was drawn 400 times over.
 
 | | 128 Earth-like planets, 51,200 histories | 64 planets with one to three presets changed, 25,600 histories |
@@ -68,35 +70,41 @@ Four of those worlds were run to year 1,200 with nothing placed and nothing else
 
 | Seed | Kind | Animals at year 0 to 1,200 | Born, died | Nearest village | What people know |
 | --- | --- | --- | --- | --- | --- |
-| 7 | Gloamstrider | 17 left, 28 at most | 312, 315 | 28 km | Signs from 883, seen in 933, a story abroad in 936 |
-| 30 | Salt buckler | 20 left, 25 at most | 228, 231 | 4,019 km | Nothing |
-| 32 | Gloamstrider | 20 left, 27 at most | 289, 294 | 14,038 km | Nothing |
-| 40 | Floewinder | 14 left, 15 at most | 134, 132 | 265 km | Nothing. An earlier lineage there ended before people |
+| 7 | Gloamstrider | 17 left, 28 at most | 312, 315 | 28 km | Seen in 938, a story abroad in 941, a custom by 972 |
+| 30 | Salt buckler | 16 left, 25 at most | 227, 234 | 3,799 km | Nothing |
+| 32 | Gloamstrider | 20 left, 27 at most | 289, 294 | 14,459 km | Nothing |
+| 40 | Floewinder | 14 left, 15 at most | 134, 132 | 729 km | Nothing. An earlier lineage there ended before people |
 
 Populations hold for centuries by themselves, and three of the four were never discovered.
 
 ## What an encounter does
 
-**In the natural world of seed 7,** the Chronicle holds two entries and nothing else:
+**In the natural world of seed 7,** the Chronicle holds three entries in 1,200 years and nothing else:
 
 ![The Chronicle's entries about the Esen](legendary-beasts/told.jpg)
 
-> **933. Seen near Rahau's Ford: the Esen.** Two who went into a cave near Rahau's Ford after a lost goat say the wall ahead of their torch unfolded, leg after leg, quite white, and went up into the dark without once turning to the light. *There had been signs before: 1 that people remembered.*
+> **938. Seen near Yortaroth: the Esen.** Two who went into a cave near Yortaroth after a lost goat say the wall ahead of their torch unfolded, leg after leg, quite white, and went up into the dark without once turning to the light. *There had been signs before: 1 that people remembered.*
 >
-> **936. A story from the people: the Esen.** Traders bring Soska a story of the Esen, the knocking in the hill. *In Soska they laugh at it, and tell it again.*
+> **941. A story from the people: the Esen.** Traders bring Juskosost a story of the Esen, the knocking in the hill. *In Juskosost they laugh at it, and tell it again.*
+>
+> **972. The people learn the ways of the Esen.** They knock before they go in now, wait for the answer, and leave the inner chambers alone.
 
-**A trenchweaver placed 431 km from the first people** (seed 3, a small world, so that contact happens) and left alone:
+**A trenchweaver placed 431 km from the first people** (seed 3, on a coarser world so that it runs quickly) and left alone:
 
 | Year | What happened |
 | --- | --- |
-| 0 to 950 | 17 to 27 animals live in the deep. No boats go there and nobody knows |
-| 995 | Three odd finds in 19 years become a story in Latha: "arms in the deep water, flat as ribbons" |
-| 997 | A crew out of Yizo's Ford sees them by moonlight |
-| 1016 | Three people lost on the crossing. Boats keep away, and goods go round and take longer |
-| 1048 | Two more lost. Seven in all, with one loss too soon after another to be recorded. "They cross the deep water by day and in company now, and burn no lamp at night." The detour shortens |
-| 1050 | 65 sea districts cost more to cross. The rest of a planet with 942 settlements and 8.5 million people goes on as before |
+| 0 to 870 | 17 to 27 animals live in the deep. Few boats go there and nobody knows |
+| 873 | A crew out of Yival's Hearth sees "pale arms, flat as ribbons and longer than their boat" by moonlight. They call it the Peshka |
+| 875 | Seven people lost on the crossing. Boats keep away, and goods go round and take longer |
+| 881 | Traders carry the story abroad, where people laugh at it |
+| 883 | Sixteen lost in all. "They cross the deep water by day and in company now, and burn no lamp at night." The detour shortens |
+| 883 to 889 | Another people, the Eshkau, meets the same animals and has its own name for them, the Choandash |
+| 901 | One is washed up dead near Sheshev: food for 23 people for a year |
+| 959 to 1097 | One or two people lost about every 40 years. At year 1050, 66 sea districts cost more to cross. The rest of a planet with 2,549 settlements and 30 million people goes on as before |
 
-A mirewallow 2,657 km from the same first people was first met in 1089, when a dugout turned over and one person was lost. A salt buckler 4,755 km away and a furrowback 13,169 km away were never met in 1,100 years.
+**A mirewallow 2,657 km away** was seen in 876 ("took it for a mud bank until it opened its mouth"). It cost three lives in 879 and two in 981, and by 1002 the people had learned to "cross where the water runs now, never where it stands". Their fields and towns had by then taken 30% of its country, and its numbers fell from 16 to 11.
+
+**A salt buckler 4,755 km away** was never met in 1,100 years.
 
 **Belief and fact stay apart.** A people that has not met its animal for 120 years calls it "only a story", while it may still be there. An animal can end with nobody noticing. Bones of a kind that died out before people are explained by whoever finds them ("They take them for the ribs of a buried boat").
 
@@ -126,13 +134,13 @@ Each frame result is the mean of two passes of 400 frames, taken in turn, with t
 
 | Check | Result |
 | --- | --- |
-| Native tests | 602 of 602, in 175 s (usually up to 140 s) with other sessions using the machine |
-| Bounds-checked native tests | 268 of 268. The legend tests now belong to this set (`tools/ci.ps1`) |
-| Legend tests among them | 16: rarity over a batch of worlds, unsuitable worlds, worlds where life came late, extinction before people, staying in their country, decline with their ground, towns taking it, signs before sight, routes going round, blessing and stories abroad, saves going on exactly, damaged data, gravity and air |
-| Script check, smoke, opening, flow | GODOT |
+| Native tests | 620 of 620 on the final code, in 150 s (usually up to 140 s) with other work on the machine |
+| Bounds-checked native tests | 274 of 274 in 60 s (usually up to 55 s). The run before it also passed but printed `SLOW` at 174 s, while another session had the processor full. The legend tests now belong to this set (`tools/ci.ps1`) |
+| Legend tests among them | 15: rarity over a batch of worlds, unsuitable worlds, worlds where life came late, extinction before people, staying in their country, decline with their ground, towns taking it, signs before sight, routes going round, blessing and stories abroad, saves going on exactly, damaged data, gravity and air |
+| Script check, smoke, opening, flow | All pass on the merged code. Opening 55 s (usually up to 45 s). Flow 268 s, 495 checks (usually up to 180 s; 174 s before the merge). Other sessions were using the machine |
 | Repository checks and links | CI |
 
-**Failures on the way:** one flow run failed twice over. The new check itself read a field that does not exist (fixed), and "the paused survey Time is identical after reopening" failed once while four long simulations used the processor. It has passed in every run since.
+**Failures on the way:** one flow run failed twice over. The new check itself read a field that does not exist (fixed), and "the paused survey Time is identical after reopening" failed once while four long simulations used the processor. It has passed in every run since. Some stages ran longer than usual because other sessions were using the machine.
 
 ## Limits
 
@@ -142,7 +150,7 @@ Each frame result is the mean of two passes of 400 frames, taken in turn, with t
 - **The smallest look small.** The camera stops about 115 m away, so a veilwing or a gloamstrider covers a few dozen pixels.
 - **They hide when time runs fast.** Above one week a second they are not drawn, because a season would pass in moments. Pause or slow down to look.
 - **Fishing.** A stranded giant feeds a village and fear sends boats round. Catches themselves do not change.
-- **Save version.** This branch writes version 61. Versions 51 to 60 load.
+- **Save version.** This branch writes version 62. Versions 51 to 60 load. Open PR #118 (Living ecology) writes 61, which this branch refuses in words, so that neither reads the other's worlds wrongly. Whichever is merged second takes in the other's part and removes `kUnmergedSaveVersion`.
 
 ## Playtest guide
 
