@@ -473,6 +473,7 @@ func update_data(sim: RefCounted, state: Dictionary) -> void:
 			m.set_shader_parameter("data_f", _tex_f)
 			m.set_shader_parameter("tex_width", w)
 			m.set_shader_parameter("arrival_per_myr", SimCore.society_rules()["arrival_per_myr"])
+		sim.sync_gpu_textures(_tex_a, _tex_b, _tex_c, _tex_d, _tex_e, _tex_f, 8)   # with its cloud cover packed (clouds.gdshader)
 	else:
 		# Zero-allocation native C++ update into persistent staging Images -> ImageTexture.update().
 		# Texture B's changing channels in True colour are only subtle wind vectors; throttle to 5 Hz while running
@@ -497,6 +498,8 @@ func update_data(sim: RefCounted, state: Dictionary) -> void:
 			_b_key = ad_key
 			_b_upload_ms = now_ms
 		var mask := (1 if fresh_ad else 0) | (2 if fresh_b else 0) | (4 if fresh_c else 0) | (8 if fresh_d else 0) | (16 if fresh_e else 0) | (32 if fresh_f else 0)
+		if fresh_d and int(state.get("era", 0)) != 0:
+			mask |= 64   # the clouds ease from the last season's cover to this one's
 		if mask != 0:
 			sim.sync_gpu_textures(_tex_a, _tex_b, _tex_c, _tex_d, _tex_e, _tex_f, mask)
 		ad_uploads += 1 if fresh_ad else 0
@@ -1307,9 +1310,14 @@ func set_life_marker(direction: Vector3, radius_km: float, planet_radius_km: flo
 
 
 var _ripple_active := false
+var _clouds_shown := 1.0   # clouds.gdshader's cover_shown as it was last set
 
 func _process(_delta: float) -> void:
 	_finish_marks()
+	var clouds: float = _sim.clouds_shown() if _sim != null else 1.0
+	if clouds != _clouds_shown:
+		_clouds_shown = clouds
+		_cloud_material.set_shader_parameter("cover_shown", clouds)
 	var left := _ripple_until - Time.get_ticks_msec()
 	if left > 0:
 		_ripple_active = true

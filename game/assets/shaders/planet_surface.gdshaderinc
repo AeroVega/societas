@@ -504,9 +504,14 @@ struct PlanetSurface {
 };
 
 // Procedural sky reflection colour for Fresnel ocean reflections, driven by sun
-// elevation, optical depth `tau_air`, and local haze/ash.
+// elevation, optical depth `tau_air`, and local haze/ash. Low down it is the air pass's own sky and clouds,
+// and the one passes into the other as that pass does (AirView.FULL to TOP).
 vec3 sample_ocean_sky(vec3 refl_dir, vec3 up, vec3 sun, float ash, float haze) {
-	if (u_air_on > 0.99) return air_reflected(air_dir(refl_dir), air_dir(sun), u_air_at, 1.0) * exp(-ash * 0.45);
+	vec3 low_sky = vec3(0.0);
+	if (u_air_on > 0.003) {
+		low_sky = air_reflected(air_dir(refl_dir), air_dir(sun), u_air_at, 1.0) * exp(-ash * 0.45);
+		if (u_air_on > 0.997) return low_sky;
+	}
 	float elev = clamp(dot(refl_dir, up), 0.0, 1.0);
 	float sun_h = dot(up, sun);
 	float day = mix(1.0, smoothstep(-0.14, 0.22, sun_h), day_night);
@@ -522,7 +527,7 @@ vec3 sample_ocean_sky(vec3 refl_dir, vec3 up, vec3 sun, float ash, float haze) {
 	vec3 sky = mix(night_sky, day_sky, day);
 	sky = mix(sky, dusk_sky, dusk * 0.65);
 	sky *= exp(-ash * 0.45);
-	return sky;
+	return mix(sky, low_sky, u_air_on);
 }
 
 // How much of the waves' slope shows along a view: toward the horizon only the crests are left in sight,

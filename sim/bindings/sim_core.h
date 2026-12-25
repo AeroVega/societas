@@ -1,6 +1,7 @@
 #pragma once
 #include <array>
 #include <atomic>
+#include <functional>
 #include <memory>
 #include <mutex>
 #include <unordered_map>
@@ -378,9 +379,11 @@ public:
     // the last dry places on the road). One that no road goes over now keeps its cell's place, `on_road` false.
     // Lays the roads (lay_roads) if they have changed: ask from a worker. The key changes when the answer does.
     int64_t get_crossing_places_key() const;
-    // How far the fields have come from the bounds they had to the ones they are given (0..1, 1 at rest).
-    double fields_shown() const;
     godot::Array get_crossing_places(const godot::Vector3 &focus, double reach_km) const;
+    // How far the fields have come from the bounds they had to the ones they are given (0..1, 1 at rest), and the
+    // clouds from the cover they had to the season's (clouds.gdshader).
+    double fields_shown() const;
+    double clouds_shown() const;
     godot::Array get_trade_road_edges() const;
     godot::Dictionary build_territory_meshes(const godot::Vector3 &center, double radius_km, double exaggeration,
                                              bool detail, double lift, const godot::String &cache_key,
@@ -530,7 +533,8 @@ private:
     };
     static void upload_gpu_channel(GpuTexChannel &ch, const godot::Ref<godot::ImageTexture> &tex,
                                    const void *src, size_t byte_count, int w, int h,
-                                   godot::Image::Format fmt);
+                                   godot::Image::Format fmt, const std::function<void(uint8_t *)> &edit = {});
+    void pack_clouds(uint16_t *texels, size_t cells, bool ease);
     godot::Dictionary build_state_impl(bool include_bulk) const;
     godot::Dictionary shaping_state(const societas::Snapshot &s) const;
     godot::Dictionary journey_state(const societas::Snapshot &s) const;
@@ -554,6 +558,10 @@ private:
     std::shared_ptr<const societas::Snapshot> held_;
     std::shared_ptr<const societas::PreviewSnapshot> held_preview_;
     GpuTexChannel gpu_a_, gpu_b_, gpu_c_, gpu_d_, gpu_e_, gpu_f_, gpu_g_, gpu_h_, gpu_known_, gpu_lake_;
+    // The cloud over each cell as it was when the last season's came, and that season's: the cover goes from the one
+    // to the other over some seconds, or the whole sky would come and go with the seasons at years a second.
+    std::vector<float> cloud_from_, cloud_to_;
+    uint64_t clouds_since_ms_ = 0;
     GpuTexChannel village_people_tex_, village_food_tex_, river_state_tex_, cluster_look_tex_;
     mutable std::mutex farm_mu_;
     godot::Ref<godot::ImageTexture> farm_layout_;

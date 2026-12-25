@@ -71,6 +71,9 @@ varying vec4 v_misc;      // tree density, herding camps (texture G), slope (m p
 #define v_herds v_misc.y
 varying vec4 v_normal;
 varying vec3 sphere_dir;
+#ifndef NO_REGION_CUT
+uniform float tiles_in = 1.0;   // the tiles dissolve in over the globe's own surface, which paints snow, lakes and fields more plainly
+#endif
 
 #include "res://assets/shaders/farmland.gdshaderinc"
 
@@ -201,6 +204,10 @@ void vertex() {
 	// or the flat sea would be striped with its own shade.
 	if (PROJECTION_MATRIX[3][3] > 0.5 && (h <= ocean_level || CUSTOM1.w > 0.0)) VERTEX -= sphere_dir * (60.0 / radius_m);
 	VERTEX += MODEL_MATRIX[3].xyz;
+#ifndef NO_REGION_CUT
+	// (coming in over the globe's own surface: clear of its hills, and under the clouds)
+	if (tiles_in < 1.0) VERTEX += normalize(CAMERA_POSITION_WORLD - VERTEX) * 0.005;
+#endif
 	MODELVIEW_MATRIX = VIEW_MATRIX;
 	v_elev = raw_h;
 	v_smooth = a.r;
@@ -252,6 +259,7 @@ void fragment() {
 	// Terrain streams over all land whether or not it is known; v_known only washes unknown land.
 #ifndef NO_REGION_CUT
 	if (known_on <= 0.0 && open_world <= 0.0 && angle_to(up, region_dir) >= region_edge(up)) discard;
+	if (tiles_in < 1.0 && fract(52.9829189 * fract(dot(FRAGCOORD.xy, vec2(0.06711056, 0.00583715)))) >= tiles_in) discard;
 #endif
 
 	float above = v_elev - ocean_level;

@@ -6,7 +6,7 @@
 uniform sampler2D data_a : filter_nearest, repeat_disable;  // elevation m, temperature C, precipitation mm/yr, ice
 uniform sampler2D data_b : filter_nearest, repeat_disable;  // biome id, wind east, wind north, annual temperature C
 uniform sampler2D data_c : filter_nearest, repeat_disable;  // slope east, slope north (m/km), annual precipitation mm/yr
-uniform sampler2D data_d : filter_nearest, repeat_disable;  // cloud cover, ocean current east, north (m/s), seasonal ice range
+uniform sampler2D data_d : filter_nearest, repeat_disable;  // cloud cover (two, packed: clouds.gdshader), ocean current east, north (m/s), seasonal ice range
 uniform sampler2D data_e : filter_nearest, repeat_disable;  // 8 bits: ash, haze, steam, current heat (fetch_e decodes)
 global uniform float u_weather_on;   // how much of a cast's weather this height shows: 0 from high altitude (air_view.gd)
 uniform sampler2D data_f : filter_nearest, repeat_disable;  // 8 bits: life's arrival (two bytes), its cover, wet ground (fetch_f decodes)

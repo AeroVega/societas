@@ -10,6 +10,7 @@
 #include <unordered_set>
 
 #include <godot_cpp/classes/mesh.hpp>
+#include <godot_cpp/classes/time.hpp>
 #include <godot_cpp/core/class_db.hpp>
 #include <godot_cpp/variant/packed_float32_array.hpp>
 #include <godot_cpp/variant/packed_int32_array.hpp>
@@ -22,6 +23,7 @@
 #include "societas/sim/region.h"
 #include "societas/sim/ruins.h"
 #include "societas/util/binary_io.h"
+#include "societas/util/half.h"
 #include "societas/util/parallel.h"
 
 using namespace godot;
@@ -410,6 +412,7 @@ void SimCore::_bind_methods() {
     ClassDB::bind_method(D_METHOD("prepare_farm_layout", "ease"), &SimCore::prepare_farm_layout, DEFVAL(false));
     ClassDB::bind_method(D_METHOD("commit_farm_layout"), &SimCore::commit_farm_layout);
     ClassDB::bind_method(D_METHOD("fields_shown"), &SimCore::fields_shown);
+    ClassDB::bind_method(D_METHOD("clouds_shown"), &SimCore::clouds_shown);
     ClassDB::bind_method(D_METHOD("sync_land_sites", "land_serial", "river_moves"), &SimCore::sync_land_sites);
     ClassDB::bind_method(D_METHOD("prepare_land_sites", "land_serial", "river_moves"), &SimCore::prepare_land_sites);
     ClassDB::bind_method(D_METHOD("commit_land_sites"), &SimCore::commit_land_sites);
@@ -1703,7 +1706,7 @@ PackedByteArray SimCore::get_texture_h() const { return to_bytes(held_->texture_
 int64_t SimCore::get_texture_h_key() const { return static_cast<int64_t>(held_->texture_h_key); }
 
 void SimCore::upload_gpu_channel(GpuTexChannel &ch, const Ref<ImageTexture> &tex, const void *src, size_t byte_count,
-                                 int w, int h, Image::Format fmt) {
+                                 int w, int h, Image::Format fmt, const std::function<void(uint8_t *)> &edit) {
     if (tex.is_null() || src == nullptr || byte_count == 0 || w <= 0 || h <= 0) return;
     // One persistent Image per channel, written in place: the snapshot's bytes
     // go straight into the image's own buffer, which nothing else holds once
@@ -1717,8 +1720,41 @@ void SimCore::upload_gpu_channel(GpuTexChannel &ch, const Ref<ImageTexture> &tex
         ch.format = fmt;
     }
     if (static_cast<size_t>(ch.image->get_data_size()) < byte_count) return;
-    std::memcpy(ch.image->ptrw(), src, byte_count);
+    uint8_t *to = ch.image->ptrw();
+    std::memcpy(to, src, byte_count);
+    if (edit) edit(to);
     tex->update(ch.image);
+}
+
+namespace {
+constexpr double kCloudsS = 10.0;   // two thirds of the way to a new season's cover in this time
+constexpr float kCloudSteps = 44.0f;  // two covers share one half float, exact to 2048 (clouds.gdshader)
+}  // namespace
+
+double SimCore::clouds_shown() const {
+    if (clouds_since_ms_ == 0) return 1.0;
+    const double since_s = 0.001 * static_cast<double>(Time::get_singleton()->get_ticks_msec() - clouds_since_ms_);
+    const double shown = 1.0 - std::exp(-since_s / kCloudsS);
+    return shown > 0.99 ? 1.0 : shown;
+}
+
+// Texture D's cloud cover (its first number), packed with the cover it comes from.
+void SimCore::pack_clouds(uint16_t *texels, size_t cells, bool ease) {
+    ease = ease && cloud_to_.size() == cells;
+    const float shown = static_cast<float>(clouds_shown());
+    cloud_from_.resize(cells);
+    cloud_to_.resize(cells);
+    core::parallel_for(static_cast<int>(cells), 8, [&](int begin, int end) {
+        for (int c = begin; c < end; ++c) {
+            uint16_t &cover = texels[4 * static_cast<size_t>(c)];
+            const float to = std::clamp(core::half_to_float(cover), 0.0f, 1.0f);
+            float &from = cloud_from_[static_cast<size_t>(c)], &last = cloud_to_[static_cast<size_t>(c)];
+            from = ease ? from + (last - from) * shown : to;
+            last = to;
+            cover = core::float_to_half(std::round(from * kCloudSteps) * (kCloudSteps + 1.0f) + std::round(to * kCloudSteps));
+        }
+    });
+    clouds_since_ms_ = ease ? Time::get_singleton()->get_ticks_msec() : 0;
 }
 
 void SimCore::sync_gpu_textures(const Ref<ImageTexture> &tex_a, const Ref<ImageTexture> &tex_b,
@@ -1739,7 +1775,9 @@ void SimCore::sync_gpu_textures(const Ref<ImageTexture> &tex_a, const Ref<ImageT
                            Image::FORMAT_RGBAH);
     if ((mask & 8) && !s.texture_d.empty())
         upload_gpu_channel(gpu_d_, tex_d, s.texture_d.data(), s.texture_d.size() * sizeof(uint16_t), w, h,
-                           Image::FORMAT_RGBAH);
+                           Image::FORMAT_RGBAH, [&](uint8_t *to) {
+                               pack_clouds(reinterpret_cast<uint16_t *>(to), s.texture_d.size() / 4, (mask & 64) != 0);
+                           });
     if ((mask & 16) && !s.texture_e.empty())
         upload_gpu_channel(gpu_e_, tex_e, s.texture_e.data(), s.texture_e.size(), w, h, Image::FORMAT_RGBA8);
     if ((mask & 32) && !s.texture_f.empty())

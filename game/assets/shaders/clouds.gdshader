@@ -19,6 +19,7 @@ uniform float shell = 1.016;       // radius of the shell (globe radii)
 uniform float opacity = 1.0;       // fades the shell out of the data overlays
 uniform float drift = 1.0;         // 0 holds the shapes still (reduced motion)
 uniform float cloud_amount = 1.0;  // 0 hides the clouds (the ash, haze and steam stay)
+uniform float cover_shown = 1.0;   // how far the sky has gone from the last season's cover to this one's (SimCore.clouds_shown)
 // The homeland's close-up view (sprint 5): the weather thins so the land
 // reads (a cast's own weather is drawn low down, by the air pass), and fine detail breaks up the cloud edges
 // a camera close to the ground would otherwise see as soft blobs.
@@ -42,7 +43,9 @@ void vertex() {
 	int id = int(CUSTOM0.x + 0.5);
 	sphere_dir = normalize(VERTEX);
 	VERTEX = sphere_dir * shell;
-	v_cloud = fetch_d(id).r;
+	float two = fetch_d(id).r;   // two covers in one number (SimCore::pack_clouds)
+	float from = floor(two / 45.0);
+	v_cloud = mix(from, two - 45.0 * from, cover_shown) / 44.0;
 	v_wind = fetch_b(id).gb;
 	v_air = fetch_e(id);
 }
