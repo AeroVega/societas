@@ -606,6 +606,7 @@ void SimCore::_bind_methods() {
     ClassDB::bind_method(D_METHOD("get_economy", "group"), &SimCore::get_economy);
     ClassDB::bind_method(D_METHOD("get_town_activity"), &SimCore::get_town_activity);
     ClassDB::bind_method(D_METHOD("get_culture", "people"), &SimCore::get_culture);
+    ClassDB::bind_method(D_METHOD("get_place_ways", "group"), &SimCore::get_place_ways);
     ClassDB::bind_method(D_METHOD("get_trade_view", "now_years", "shown_closed_years"), &SimCore::get_trade_view);
     ClassDB::bind_method(D_METHOD("land_samples", "center", "radius_km", "directions", "exaggeration"),
                          &SimCore::land_samples);
@@ -1263,7 +1264,14 @@ Dictionary SimCore::ledger_book() const {
         PackedFloat64Array first_years, latest_years, latest_people_years;
         PackedStringArray name, first_people, first_place, latest_people, latest_place, latest_people_new;
         PackedVector3Array first_dir, latest_dir;
+        // In Chronicles the book names a thing only once some place has used it: its scope grows with
+        // the peoples (docs/technology-web.md). Sandbox shows it all.
+        bool unseen = false;
         for (const auto &r : b.knowledge) {
+            if (so.mode == core::PlayMode::Chronicles && r.places == 0 && r.peoples == 0) {
+                unseen = true;
+                continue;
+            }
             practice.push_back(r.practice);
             name.push_back(String::utf8(core::culture::practice_name(r.practice)));
             places.push_back(r.places);
@@ -1281,7 +1289,8 @@ Dictionary SimCore::ledger_book() const {
             latest_people_years.push_back(r.latest_people_years);
         }
         Dictionary t;
-        t["count"] = static_cast<int64_t>(b.knowledge.size());
+        t["count"] = static_cast<int64_t>(practice.size());
+        t["unseen"] = unseen;
         t["practice"] = practice;
         t["name"] = name;
         t["places"] = places;
@@ -2395,10 +2404,12 @@ Dictionary SimCore::get_culture(int people) const {
     Array practices;
     for (int k = 0; k < core::culture::kPractices; ++k) {
         int using_n = 0, knowing = 0;
+        std::array<int, core::culture::kLastAgainst + 1> against{};  // villages that know it and don't use it, by the reason
         for (const auto &g : so.groups)
             if (g.people == p.id) {
                 using_n += g.culture.uses(k) ? 1 : 0;
                 knowing += g.culture.knows(k) ? 1 : 0;
+                if (g.culture.knows(k) && !g.culture.uses(k)) ++against[std::min<size_t>(g.culture.against[k], against.size() - 1)];
             }
         if (knowing == 0) continue;
         Dictionary pr;
@@ -2408,6 +2419,11 @@ Dictionary SimCore::get_culture(int people) const {
         pr["does"] = String(core::culture::practice_does(k));
         pr["villages"] = using_n;
         pr["knowing"] = knowing;
+        // Why most of those who know it don't use it ("" when they all do, or are only now taking it up).
+        size_t most = static_cast<size_t>(core::culture::Against::Unknown);
+        for (size_t w = 0; w < against.size(); ++w)
+            if (against[w] > against[most]) most = w;
+        pr["why_not"] = String::utf8(core::culture::why_not(k, static_cast<uint8_t>(most)).c_str());
         pr["word"] = String::utf8(pc.word[k].c_str());
         pr["word_from"] = pc.word_from[k] >= 0 && pc.word_from[k] != p.id
                               ? String::utf8(core::people_label(so, sp, pc.word_from[k]).c_str()) : String();
@@ -2444,6 +2460,41 @@ Dictionary SimCore::get_culture(int people) const {
     }
     cu["speech"] = speech;
     return cu;
+}
+
+// What one place does with what it knows (the technology web): the practices it uses, those it knows and
+// doesn't use, with its own reason, and what its trouble is driving it to try. The Chronicles don't name
+// a thing no one there has worked out yet.
+Dictionary SimCore::get_place_ways(int group) const {
+    Dictionary d;
+    const std::shared_ptr<const core::Snapshot> snap = current_snapshot();
+    const core::Snapshot &s = *snap;
+    for (const core::Group &g : s.society.groups) {
+        if (g.id != group || (g.survival.mobile() && g.culture.known == 0)) continue;
+        PackedStringArray uses;
+        Array idle;
+        for (int p = 0; p < core::culture::kPractices; ++p) {
+            if (!g.culture.knows(p)) continue;
+            if (g.culture.uses(p)) {
+                uses.push_back(core::culture::practice_name(p));
+                continue;
+            }
+            Dictionary e;
+            e["name"] = String(core::culture::practice_name(p));
+            const std::string why = core::culture::why_not(p, g.culture);
+            e["why"] = String::utf8(why.empty() ? "They are only now taking it up." : why.c_str());
+            idle.push_back(e);
+        }
+        d["uses"] = uses;
+        d["idle"] = idle;
+        const int t = g.culture.trying;
+        if (t >= 0) {
+            d["trying_for"] = String::utf8(core::culture::pushed_by(t, g.culture.route[static_cast<size_t>(t)]).c_str());
+            if (s.society.mode == core::PlayMode::Sandbox) d["trying"] = String(core::culture::practice_name(t));
+        }
+        break;
+    }
+    return d;
 }
 
 // Sprint 11: one village's goods, last full year: made, used, received, sent; stocks; work given to trade.

@@ -414,7 +414,7 @@ public:
     // --- Save and load (3.3) -------------------------------------------------
     // Only the current save version is loaded; older saves are refused with a
     // clear message (backwards compatibility is not kept during development).
-    static constexpr uint32_t kSaveVersion = 56;
+    static constexpr uint32_t kSaveVersion = 57;
     // The oldest version that still loads. 51: places without a site rule keep the ground they stood on.
     static constexpr uint32_t kOldestSaveVersion = 51;
     // `info` supplies the name and date; the time and summary come from the state.

@@ -249,6 +249,7 @@ public:
     godot::Dictionary get_trade_view(double now_years, double shown_closed_years) const;
     godot::Dictionary get_economy(int group) const;
     godot::Dictionary get_town_activity() const;
+    godot::Dictionary get_place_ways(int group) const;  // what a place knows, uses and is working out, for its page
     godot::Dictionary get_culture(int people) const;  // knowledge travels: on demand, for the people card
     // `lift` raises each point along its own up (globe radii). Coast tests can sample unclamped relief.
     godot::PackedVector3Array surface_points(const godot::Vector3 &center, double radius_km,

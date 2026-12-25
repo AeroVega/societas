@@ -44,12 +44,17 @@ Traps that have each cost someone a wasted round of work, for anyone changing or
 - **The start of history:** the hardship survey reads lakes, rivers and salt, and its difficulty sets when people arrive. A change to `Drainage` or the salt rule therefore gives every seed a different world. Add new hydrology as derived data.
 - **Pinned openings:** several tests in `society_test.cpp` and `memory_test.cpp` follow seed 1's opening exactly, so any change to early food, sowing or founding breaks them in confusing ways. Print each group's way, home, population and stores every season on both builds: the first season that differs names the cause.
 - **Derived values:** `Group::herd`, `crop` and `fibre` are not saved. Anything read every season must come from saved state, or a loaded world continues differently.
+- **The technology web is data:** `sim/core/data/technology.toml`, checked and turned into C++ by `tools/webgen.py` at every build. Keep its entries in the order of `culture::Practice` and add new ones at the end, or old saves read one practice as another. Working a thing out takes generations, so a scenario test must give the village its earlier work (`nearly` in `culture_test.cpp`), not wait 40 years. To compare worlds, compare what regions know *and* use: slower learning alone changes both.
+- **Adding an entry to the web:** put it at the end of the enum and the data. The village and people blocks in a save stay at `kOldPractices`; `save_web` and `load_web` write the rest by id. Entries for people who gather need `roams`, because settled gatherers hardly exist before year 450 and farming feeds about a hundred times more: a push that depends on the share of fish in a farmer's food almost never acts.
+- **Holding a peace in a test:** a year of pressing land disputes is enough to start a war, so set the peace again each season and not each year.
 - **Voices** added outside `chronicles.cpp` must count against `chronicles::kPerSeason`.
 - **Commands:** a new `CommandType` is refused once the planet is locked unless `Simulation::canonical` excepts it, and it then does nothing, silently.
 - **Threads:** the worker pool in `parallel.cpp` is deliberately never destroyed. Joining its threads while the DLL unloads deadlocked Godot at exit.
 - **Ways:** `SocietyWorld::search` wades across inlets and `trade_search` does not. Compare days only between ways found by the same one.
 - **Directions:** Godot's (x, y, z) is the core's (x, -z, y). A direction copied from a script's output into a native test points somewhere else.
-- **Seeds:** seed 1 stays one people until voyages part it, around year 1250. Use seed 22 for work on several peoples.
+- **Seeds:** seed 1 stays one people until voyages part it, around year 1250. Use seed 22 for work on several peoples. Check the count first: on commit `90c1b2e`, run without a player on the default presets, seed 22 was still one people at year 1300 and seed 7 had six by year 900.
+- **The view changes history:** land far from the camera is simplified, and there practices, parting and contact nearly stop. With the view moved to the far side at year 500, seed 7 had one people at year 900 and no village knew roads; with no view set it had six, and 98% did. Compare worlds only with the same view.
+- **Ore lies in hidden blocks:** `outcrop` picks the kind of ore from a hash of 155 km cubes, so the kind changes sharply across a cube's face.
 
 ## Comparing two builds
 
@@ -69,6 +74,7 @@ Traps that have each cost someone a wasted round of work, for anyone changing or
 - Close-up models and terrain are drawn about an anchor. Code that reads their buffers must add the node's position or the chunk's centre.
 - On wide terrain tiles, the height in `CUSTOM0.w` only places the waterline. Displace from the mesh vertex.
 - Look at a change to the picture on Low and Medium as well as High, and from 0.2 to 0.4 planet radii up, where many faults show only there.
+- Models marked `waterside` bring a flat patch of water (`water()` in `structures_work.py`). It pokes out of a river that falls, and sinking the model drowns the model too. `SceneryAssets._without_water` drops the patch: add a model there when the game sets it on its own water.
 - A flash check counts camera movement as flashing. Let a flight finish before measuring.
 - A dark tint over a black field bands: an 8-bit gradient of near-black colour shows one-level steps as bars on black. Keep such a layer hidden until the field it darkens is lit (`title.gd` does this for the shade).
 - `--ui-shot` skips the title's splash. To capture the splash, launch the game with no arguments and grab the screen during the splash.

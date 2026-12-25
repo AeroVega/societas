@@ -719,6 +719,11 @@ void Society::save_appendix(ByteWriter &w) const {
     for (const Group &g : groups) w.put(g.town);
     save_play(w);    // version 50: Sandbox or Chronicles, the interventions followed, the jump, the resource edits
     save_charts(w);  // version 55: Sprint 7 detailed annual chart series and per-entity history
+    std::vector<const GroupCulture *> villages;  // version 57: the technology web: what they are working out, and why not
+    std::vector<const PeopleCulture *> nations;
+    for (const Group &g : groups) villages.push_back(&g.culture);
+    for (const People &p : peoples) nations.push_back(&p.culture);
+    save_web(w, villages, nations);
 }
 
 void Society::save_charts(ByteWriter &w) const {
@@ -1242,6 +1247,16 @@ bool Society::load_appendix(ByteReader &r, int cells, bool before_people, uint32
         error = "corrupt chart history";
         return false;
     }
+    if (version >= 57) {
+        std::vector<GroupCulture *> villages;
+        std::vector<PeopleCulture *> nations;
+        for (Group &g : groups) villages.push_back(&g.culture);
+        for (People &p : peoples) nations.push_back(&p.culture);
+        if (!load_web(r, villages, nations)) {
+            error = "corrupt technology web";
+            return false;
+        }
+    }
     first_use_bits_count = road_at_count = static_cast<size_t>(-1);
     return true;
 }
@@ -1461,6 +1476,7 @@ void SocietyWorld::build(std::shared_ptr<const HexGrid> grid, const std::vector<
         for (int c = begin; c < end; ++c) region_[c] = regions_->cell_at(grid_->center(c));
     });
     landmass_.clear();
+    shore_across_.clear();
     // Worked out now, so the parallel passes only ever read them.
     landmass(0);
     landmass_km2(0);
@@ -2196,6 +2212,24 @@ int32_t SocietyWorld::region_of(int cell) const {
 
 const HexGrid &SocietyWorld::regions() const { return *regions_; }
 
+bool SocietyWorld::shore_across(int cell) const {
+    const int n = grid_->cell_count();
+    if (cell < 0 || cell >= n) return false;
+    if (shore_across_.size() != static_cast<size_t>(n)) shore_across_.assign(n, -1);
+    int8_t &known = shore_across_[cell];
+    if (known < 0) {
+        const int32_t home = landmass(cell);
+        known = 0;
+        const int reach = static_cast<int>(std::ceil(culture::kNearShoreKm / (std::sqrt(4.0 * kPi / n) * radius_km_)));
+        for (const int32_t c : rings(cell, reach))
+            if (landmass(c) >= 0 && landmass(c) != home && distance_km(cell, c) <= culture::kNearShoreKm) {
+                known = 1;
+                break;
+            }
+    }
+    return known == 1;
+}
+
 int32_t SocietyWorld::landmass(int cell) const {
     const int n = grid_->cell_count();
     if (landmass_.size() != static_cast<size_t>(n)) {
@@ -2431,7 +2465,7 @@ void update_outlook_with(const Society &s, SocietyWorld &world, const std::vecto
     const double start = s.season_start_years;
     const double L = s.season_years;
     const double n = std::max(g.population, 1.0);
-    const LandYield &y = world.land(g.cell);
+    const LandYield y = worked_land(world.land(g.cell), g);
     const double herd = living::herd_factor(world, g, g.cell);  // Living Resources
     if (g.way == Way::Farming) {
         // The growing seasons still ahead before the harvest, this one included;
@@ -3534,7 +3568,7 @@ double aggregate_season(Ctx &x, Group &g, int sy, bool harvest) {
     SocietyWorld &world = x.world;
     econ_follow(g);
     econ_begin_season(g);
-    const LandYield &y = world.land(g.cell);
+    const LandYield y = worked_land(world.land(g.cell), g);
     const SeasonWeather normal;  // a season like most
     const double cap = normal_food(world, g);
     if (g.way != Way::Farming || g.first_crop) {
@@ -3743,7 +3777,7 @@ void step_season(Ctx &x) {
         }
         econ_follow(g);  // sprint 11: the food kinds follow whatever changed the store since last season
         econ_begin_season(g);
-        const LandYield &y = world.land(g.cell);
+        const LandYield y = worked_land(world.land(g.cell), g);
         const SeasonWeather w = g.cell == weather_cell[i] ? weather[i] : world.season_weather(g.cell, yi, s.season, from, to, s.events);
         survival_prepare(x, g, y, w, sy);
         SeasonFood f = season_food(y, g.way, w), fn = season_food(y, g.way, w, true);
@@ -3942,7 +3976,7 @@ void step_season(Ctx &x) {
         for (size_t i = 0; i < n_groups; ++i) {
             Group &g = s.groups[i];
             if (g.survival.mobile() || g.hungry_seasons < people::kHungerSeasonsToMove || !can_found(g, people::kMoveShare)) continue;
-            const LandYield &here = world.land(g.cell);
+            const LandYield here = worked_land(world.land(g.cell), g);
             // (An aggregate's villages weigh it as they live: by a normal season.)
             const SeasonWeather w_here = g.merged ? SeasonWeather{} : world.season_weather(g.cell, yi, s.season, from, to, s.events);
             // Living Resources: their land as they live on it now, with the kinds they hold.

@@ -1873,8 +1873,7 @@ Dictionary SimCore::places_diff(const String &geo_key, const Vector3 &focus, dou
                 if (gp->culture.belief[b] >= core::culture::kBeliefHeld) held |= 1u << b;
         const uint32_t polity = gp ? static_cast<uint32_t>(gp->culture.polity) : 0u;
         const uint32_t seat = (gp && gp->culture.polity == core::culture::Polity::Chiefs && gp->culture.seat == g.id) ? 1u : 0u;
-        const uint32_t culture_sig = shown | (static_cast<uint32_t>(g.culture.stone) << 5) | (held << 10) |
-                                     (polity << 14) | (seat << 16);
+        const uint32_t culture_sig[] = {shown, g.culture.stone, held | (polity << 14) | (seat << 16)};
 
         uint64_t gh = geo_h;
         core::fnv1a(gh, &g.id, sizeof(g.id));
@@ -1894,7 +1893,7 @@ Dictionary SimCore::places_diff(const String &geo_key, const Vector3 &focus, dou
         core::fnv1a(gh, &ins_b, 1);
         core::fnv1a(gh, &prov_i, sizeof(prov_i));
         core::fnv1a(gh, &g.survival.cache_cell, sizeof(g.survival.cache_cell));
-        core::fnv1a(gh, &culture_sig, sizeof(culture_sig));
+        core::fnv1a(gh, culture_sig, sizeof(culture_sig));
         core::fnv1a(gh, &res_count, sizeof(res_count));
         core::fnv1a(gh, &g.roles, sizeof(g.roles));
 

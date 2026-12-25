@@ -1,0 +1,438 @@
+# The technology web the game runs: what each thing a village can know needs, what drives people to
+# it, where it is worth doing, and the words the record tells it in. tools/webgen.py checks this file
+# and turns it into build/gen/societas_web.inc at every build; sim/core/src/sim/culture.cpp reads that.
+# The design is docs/technology-web.md. The wider draft it grows from is docs/technology-web/web.toml.
+#
+# The order of the entries is culture::Practice (sim/culture.h): add new ones at the end.
+#
+#   grade   0 to 5: how much working out it takes (`years`, at full push)
+#   carry   how it passes on: "sight", "taught" or "kept" (`hops`)
+#   hands   how much of a village's working life it takes up (culture::craft_room)
+#   works   true for what is built into the place, and stays behind when people move
+#   roams   true for what bands and camps come to as well, not only villages
+#   needs   all of these: an entry, or a means at a level ("heat>=0.25"); "|" separates alternatives
+#   routes  any one is enough: its own `needs`, what pushes people that way, and the words for it
+#   gives   the means it provides to those who use it, 0 to 1
+#   uses    where it is worth doing: the best of these signals, each by its weight
+#   asks    what it takes to do it at all: every one of these signals
+#   lapse   why it went, by the reason: "land", "material", "accord", "hands"
+
+# At full push, on average. The hidden amount each region takes varies round it.
+years = [2, 80, 150, 300, 500, 900]
+
+[hops]   # years for a village to pick it up from a neighbour it trades with
+sight = 12
+taught = 30
+kept = 90
+
+[means]
+heat = "a fire hot enough"
+rolling = "wheels"
+hull = "a hull for open water"
+
+# What the simulation measures of a village, each year. `lack` says which reason it is when it is
+# missing: the land, a material, too few people working together.
+[signals]
+hungry_store = { lack = "land", words = "hungry years, and grain lost in the store" }
+seat_store = { lack = "accord", words = "a seat that gathers a share of every harvest" }
+flooded = { lack = "land", words = "floods over their fields" }
+low_river = { lack = "land", words = "a river that ran low when the fields were thirsty" }
+idle_land = { lack = "land", words = "more land than hands to work it, and oxen near" }
+raided = { lack = "land", words = "raids and war" }
+fish_spoiled = { lack = "land", words = "fish that rotted before it was eaten" }
+food_spoiled = { lack = "land", words = "food that spoiled in baskets and pits" }
+waterside = { lack = "land", words = "good clay by the water" }
+short_of_cloth = { lack = "material", words = "too little cloth and rope" }
+cold = { lack = "land", words = "cold winters" }
+copper_near = { lack = "material", words = "green stone and copper at hand" }
+mixed_ore = { lack = "material", words = "copper ore with a second ore in it" }
+iron_near = { lack = "material", words = "heavy red rock at hand" }
+goods_sent = { lack = "land", words = "loads sent a long way" }
+oxen_farm = { lack = "material", words = "oxen on the farm" }
+busy_way = { lack = "land", words = "goods along the same way every year" }
+seat_far = { lack = "accord", words = "a seat days away that must be obeyed" }
+timber_short = { lack = "land", words = "a great village short of timber" }
+bare_great = { lack = "land", words = "a great village on open ground" }
+hungry_hill = { lack = "land", words = "hungry years on thin hill soil" }
+crowded_hill = { lack = "land", words = "too many people for the hill fields" }
+harvest_swing = { lack = "land", words = "harvests that swing from year to year" }
+river_fields = { lack = "land", words = "fields a river can reach" }
+ploughland = { lack = "land", words = "open fields" }
+threat = { lack = "land", words = "a raid or a war within living memory" }
+fresh_fish = { lack = "land", words = "a living from fish, with little salt" }
+settled_clay = { lack = "land", words = "a settled life, with clay near" }
+fibre = { lack = "land", words = "fibre or wool to spin" }
+copper_supply = { lack = "material", words = "a steady supply of copper" }
+alloy_supply = { lack = "material", words = "a steady supply of copper and a second ore" }
+iron_supply = { lack = "material", words = "a steady supply of iron" }
+open_ground = { lack = "land", words = "open, level ground" }
+great_village = { lack = "land", words = "a village large enough to want stone" }
+hill_fields = { lack = "land", words = "fields on high or steep ground" }
+fish_living = { lack = "land", words = "a living from the water" }
+wild_living = { lack = "land", words = "a living from wild land" }
+hungry_gatherers = { lack = "land", words = "hungry years while they lived from the wild" }
+open_shore = { lack = "land", words = "a shore on open water" }
+shore_near = { lack = "land", words = "land not far across the water" }
+sea_goods = { lack = "land", words = "goods carried by sea" }
+boats = { lack = "material", words = "timber and fibre for boats" }
+seafaring = { lack = "accord", words = "a people who sail out of sight of land" }
+accord = { lack = "accord", words = "many villages working together" }
+some_accord = { lack = "accord", words = "a few villages working together" }
+oxen = { lack = "material", words = "oxen" }
+kiln_fuel = { lack = "material", words = "fuel for the kilns" }
+smelting_fuel = { lack = "material", words = "charcoal or coal to smelt with" }
+digging = { lack = "accord", words = "people who know how to dig and set stone" }
+
+# ---- The first five practices --------------------------------------------------------------------
+
+[[entry]]
+id = "granaries"
+name = "raised granaries"
+short = "granaries"
+does = "Grain kept off the damp ground spoils half as fast, and the stores hold more against a bad year."
+grade = 1
+carry = "sight"
+hands = 0.8
+routes = [
+  { by = "Hungry years with grain rotting in the stores: they learned to keep it off the ground.", push = { hungry_store = 1.0 } },
+  { by = "A share of every harvest went to one seat, and it had to be kept dry.", push = { seat_store = 0.15 } },
+]
+uses = { harvest_swing = 1.0 }
+verb = "build raised granaries"
+works_name = "granaries"
+fits = "they farm land where a bad year is never far"
+lapse = { land = "They no longer farm where the harvest swings: raised stores aren't worth the timber.", hands = "Other work has taken the hands that kept the stores up." }
+
+[[entry]]
+id = "canals"
+name = "canals and flood banks"
+short = "canals"
+does = "Ditches carry the river to more fields, and banks hold back its floods: a flood or a low river costs half as much."
+grade = 2
+carry = "sight"
+hands = 1.4
+works = true
+routes = [
+  { by = "Floods drowned their fields, year after year; enough villages now work together to raise banks and dig.", push = { flooded = 1.0 } },
+  { by = "The river ran low when the fields were thirsty; enough villages now work together to dig.", push = { low_river = 1.0 } },
+]
+uses = { river_fields = 1.0 }
+asks = ["accord"]
+verb = "dig canals and flood banks"
+works_name = "canals"
+fits = "their fields lie by a river"
+lapse = { land = "The villages that dug them left the river or its fields.", accord = "Too few hands work together any more to clear the ditches and mend the banks.", hands = "Other work has taken the hands that cleared the ditches." }
+
+[[entry]]
+id = "plough"
+name = "the plough and draught oxen"
+short = "the plough"
+does = "Oxen pull the plough: one farmer works more land, and heavier soils open to fields."
+grade = 2
+carry = "sight"
+hands = 0.8
+routes = [{ by = "Herders' oxen beside their fields, and more land than hands to work it.", push = { idle_land = 1.0 } }]
+uses = { ploughland = 1.0 }
+asks = ["oxen"]
+verb = "take up the plough"
+works_name = "ploughs"
+fits = "they have fields to plough and oxen within reach"
+lapse = { land = "They no longer have fields to plough.", material = "No oxen near: the herds that drew the plough are gone.", hands = "Other work has taken the hands that kept the oxen." }
+
+[[entry]]
+id = "palisades"
+name = "palisades"
+short = "palisades"
+does = "A wall of stakes around the village: raiders carry off less and kill fewer, and the front holds longer in a war. It takes timber to keep."
+grade = 0
+carry = "sight"
+hands = 0.4
+works = true
+routes = [{ by = "Raiders and war came to their villages.", push = { raided = 0.2 } }]
+uses = { threat = 1.0 }
+verb = "raise palisades"
+works_name = "palisades"
+fits = "raiders and war have come near them too"
+lapse = { land = "No raid or war in 60 years: nobody mends the stakes, and they rot.", hands = "Other work has taken the hands that mended the stakes." }
+
+[[entry]]
+id = "drying"
+name = "drying racks"
+short = "drying racks"
+does = "Fish dried and smoked on racks keeps for months without salt."
+grade = 1
+carry = "sight"
+hands = 0.5
+routes = [{ by = "Fish rotted before the lean season, and they had little salt to keep it.", push = { fish_spoiled = 4.0 } }]
+uses = { fresh_fish = 1.0 }
+verb = "dry their fish on racks"
+works_name = "drying racks"
+fits = "they live on fish and have little salt"
+lapse = { land = "Salt keeps their fish now, or little fish comes in: the racks stand empty.", hands = "Other work has taken the hands that minded the racks." }
+
+# ---- Capabilities You Can See --------------------------------------------------------------------
+
+[[entry]]
+id = "pottery"
+name = "pottery and kilns"
+short = "pottery"
+does = "Pots fired in kilns keep grain and food from damp and vermin: a fifth less of it spoils."
+grade = 1
+carry = "sight"
+hands = 0.8
+routes = [
+  { by = "Grain and food spoiled in baskets and pits: they learned to fire clay hard enough to keep it.", push = { food_spoiled = 2.0 } },
+  { by = "The clay round their cooking fires baked as hard as stone: they learned to make a kiln of it.", push = { waterside = 0.08 } },
+]
+gives = { heat = 0.3 }
+uses = { settled_clay = 1.0 }
+asks = ["kiln_fuel"]
+verb = "fire pots in kilns"
+works_name = "kilns"
+fits = "they live settled, with clay and fuel to hand"
+said = "The pots from the new kiln ring when struck. The grain in them stays dry all winter."
+lapse = { land = "They no longer live settled near good clay.", material = "Their kilns went cold: no fuel to fire them.", hands = "Other work has taken the potters' hands." }
+
+[[entry]]
+id = "weaving"
+name = "the loom"
+short = "weaving"
+does = "On the loom the same fibre gives more cloth and rope: a quarter less of it is needed."
+grade = 2
+carry = "sight"
+hands = 0.8
+routes = [
+  { by = "Short of cloth and rope, they learned to set the threads on a frame.", push = { short_of_cloth = 1.2 } },
+  { by = "In the long cold evenings they learned to set the threads on a frame.", push = { cold = 0.15 } },
+]
+uses = { fibre = 1.0 }
+verb = "weave on looms"
+works_name = "looms"
+fits = "they have fibre or wool to spin"
+said = "My mother's loom makes in a month the cloth we used to twist in a year."
+lapse = { land = "Little fibre or wool comes to the looms any more.", hands = "Other work has taken the weavers' hands." }
+
+[[entry]]
+id = "copper"
+name = "copper working"
+short = "copper"
+does = "Smiths smelt the green stone in a kiln's heat: copper edges cut more timber and turn more soil."
+grade = 3
+carry = "kept"
+hands = 1.0
+needs = ["heat>=0.25"]
+routes = [{ by = "Green stone in a kiln's heat ran as metal: their potters' fires taught them to smelt.", push = { copper_near = 1.0 } }]
+gives = { heat = 0.6 }
+uses = { copper_supply = 1.0 }
+verb = "work copper"
+works_name = "copper smithies"
+fits = "copper comes to them, and their kilns are hot enough"
+said = "We put the green stone in the hottest kiln, and it ran out red. Copper: its edge bites the wood."
+lapse = { material = "No copper comes to their smiths any more.", hands = "Other work has taken the smiths' hands." }
+
+[[entry]]
+id = "bronze"
+name = "bronze"
+short = "bronze"
+does = "Copper alloyed with a second ore makes a harder metal: better tools, and arms that tell in war."
+grade = 3
+carry = "kept"
+hands = 0.6
+needs = ["copper"]
+routes = [{ by = "Copper smelted with a second ore came out harder: their smiths kept the mixture.", push = { mixed_ore = 1.0 } }]
+gives = { heat = 0.6 }
+uses = { alloy_supply = 1.0 }
+verb = "cast bronze"
+works_name = "bronze foundries"
+fits = "their smiths work copper, and a second ore comes to them"
+said = "Mix the ores, and the metal comes out hard as stone and bright as the sun."
+lapse = { material = "The second ore that made their bronze no longer comes.", hands = "Other work has taken the founders' hands." }
+
+[[entry]]
+id = "iron"
+name = "iron working"
+short = "iron"
+does = "Iron smelted with charcoal or coal: iron axes and hoes open forest land to fields, and iron arms tell in war."
+grade = 4
+carry = "taught"
+hands = 1.0
+needs = ["heat>=0.25"]
+routes = [
+  { by = "Smiths who knew copper tried the heavy red rock in a hotter fire until it gave iron.", needs = ["copper"], push = { iron_near = 1.0 } },
+  { by = "The red earth that coloured their pots left a lump of iron in the kiln, and they learned to make it do so again.", needs = ["pottery"], push = { iron_near = 0.7 } },
+]
+gives = { heat = 0.7 }
+uses = { iron_supply = 1.0 }
+asks = ["smelting_fuel", "digging"]
+verb = "smelt iron"
+works_name = "iron smithies"
+fits = "iron and fuel come to them"
+said = "Iron from the red rock: an axe of it fells an oak in a morning."
+lapse = { material = "No iron, or no fuel to smelt it, comes to their smiths any more.", accord = "Nobody is left who knows how to follow a bed underground.", hands = "Other work has taken the smiths' hands." }
+
+[[entry]]
+id = "wheel"
+name = "the wheel and carts"
+short = "the wheel"
+does = "Oxen draw carts: loads carried overland lose a third less on the way between villages that cart them."
+grade = 3
+carry = "sight"
+hands = 0.7
+routes = [
+  { by = "Loads carried far on backs and in sledges: a rolling log taught them the wheel.", push = { goods_sent = 1.0, oxen_farm = 0.05 } },
+  { by = "A potter's turning table, set on its side: it carried a load instead of a pot.", needs = ["pottery"], push = { goods_sent = 0.5 } },
+]
+gives = { rolling = 0.5 }
+uses = { open_ground = 1.0 }
+asks = ["oxen"]
+verb = "build carts"
+works_name = "carts"
+fits = "they have oxen and open ground"
+said = "Two oxen and a cart carry what ten of us could, and it rolls all day."
+lapse = { land = "They no longer have open ground to roll a cart on.", material = "No oxen to draw the carts.", hands = "Other work has taken the cartwrights' hands." }
+
+[[entry]]
+id = "roads"
+name = "roads"
+short = "roads"
+does = "Built roads along the busy ways: travel over the road is nearly twice as fast."
+grade = 2
+carry = "sight"
+hands = 1.0
+works = true
+routes = [
+  { by = "Goods pass along their ways every year on carts, and enough villages work together to build a road.", needs = ["rolling>=0.4"], push = { busy_way = 0.3 } },
+  { by = "The seat was days away and had to be obeyed: they built a road for its messengers' feet.", push = { seat_far = 0.3 } },
+]
+uses = { busy_way = 1.0, seat_far = 0.8 }
+asks = ["accord"]
+verb = "build roads"
+works_name = "roads"
+fits = "goods pass along their ways, and their villages work together"
+said = "We laid stones along the way to the river villages: no more mud to the knees."
+lapse = { land = "Goods no longer pass along their ways: the roads grow over.", accord = "Too few hands work together any more to mend the roads.", hands = "Other work has taken the hands that mended the roads." }
+
+[[entry]]
+id = "masonry"
+name = "masonry"
+short = "masonry"
+does = "Dressed stone and mortar: houses and walls need less timber, and the walls hold better."
+grade = 3
+carry = "taught"
+hands = 1.0
+works = true
+routes = [
+  { by = "A great village short of timber: they learned to cut and set stone.", push = { timber_short = 0.3 } },
+  { by = "On open ground a great village had more stone than trees: they learned to cut and set it.", push = { bare_great = 0.1 } },
+]
+uses = { great_village = 1.0 }
+asks = ["some_accord"]
+verb = "build in dressed stone"
+works_name = "stone works"
+fits = "their village is great and stone is to hand"
+said = "This wall will stand when our grandchildren's grandchildren are old."
+lapse = { land = "Their great villages have shrunk: no one dresses stone any more.", accord = "Too few hands work together any more to raise a stone wall.", hands = "Other work has taken the masons' hands." }
+
+[[entry]]
+id = "terraces"
+name = "terraced fields"
+short = "terraces"
+does = "Stone-walled terraces hold the thin soil of the hills: more fields on high and steep ground."
+grade = 2
+carry = "sight"
+hands = 1.0
+works = true
+routes = [
+  { by = "Hungry years on thin hill soil: they walled the slopes to hold it.", push = { hungry_hill = 0.3 } },
+  { by = "Too many people for the level ground: they walled the slopes and farmed those too.", push = { crowded_hill = 0.4 } },
+]
+uses = { hill_fields = 1.0 }
+verb = "terrace the hills"
+works_name = "terraces"
+fits = "they farm high or steep ground"
+said = "We built the hill into steps, and the rain no longer carries the soil away."
+lapse = { land = "They no longer farm the hills.", hands = "Other work has taken the hands that mended the walls." }
+
+# ---- Living from the wild, and the open sea -------------------------------------------------------
+
+[[entry]]
+id = "weirs"
+name = "fish weirs"
+short = "weirs"
+does = "Fences of stakes and stone turn the tide or the river into a trap: a third more food comes from the water."
+grade = 1
+carry = "sight"
+hands = 0.6
+roams = true
+works = true
+routes = [
+  { by = "Fish were left in the pools when the water fell: they learned to build the pools.", push = { fish_living = 0.12 } },
+  { by = "Hungry years at the water's edge: they stopped chasing the fish and fenced the shallows.", push = { hungry_gatherers = 0.5 } },
+]
+uses = { fish_living = 1.0 }
+verb = "build fish weirs"
+works_name = "fish weirs"
+fits = "much of their food comes from the water"
+said = "We used to follow the fish. Now they come to us, and the fence does the waiting."
+lapse = { land = "Little of their food comes from the water any more: the fences rot where they stand.", hands = "Other work has taken the hands that mended the fences." }
+
+[[entry]]
+id = "tended_wild"
+name = "tended wild land"
+short = "tended land"
+does = "They burn old growth, plant groves and rest the hunting grounds by turns: wild land feeds a quarter more."
+grade = 1
+carry = "sight"
+hands = 0.6
+roams = true
+routes = [
+  { by = "Game came back to ground a fire had cleared: they learned to set the fire themselves.", push = { wild_living = 0.1 } },
+  { by = "A lean year after a greedy one: they learned to rest the hunting grounds by turns.", push = { hungry_gatherers = 0.5 } },
+]
+uses = { wild_living = 1.0 }
+verb = "tend the wild land"
+works_name = "tended groves"
+fits = "they live from what grows and runs wild"
+said = "My grandmother burned this slope so that the deer would come. They still come."
+lapse = { land = "They live from their fields or herds now: the groves grow wild.", hands = "Other work has taken the hands that tended the groves." }
+
+[[entry]]
+id = "outrigger"
+name = "outrigger canoes"
+short = "outriggers"
+does = "A float lashed alongside keeps a canoe upright in open water: less is lost at sea, and voyagers dare cross half as far again."
+grade = 2
+carry = "taught"
+hands = 0.5
+routes = [
+  { by = "Canoes tipped over on the way to a shore they had only guessed at: they lashed a float alongside.", push = { shore_near = 0.2 } },
+  { by = "The fish went farther out and they followed: a float alongside kept the canoe upright.", push = { open_shore = 0.1 } },
+]
+gives = { hull = 0.65 }
+uses = { shore_near = 1.0, sea_goods = 1.0, open_shore = 0.4 }
+asks = ["boats"]
+verb = "sail outrigger canoes"
+works_name = "outriggers"
+fits = "they live by the sea"
+said = "The sea can tip one log. It has not yet learned to tip two."
+lapse = { land = "They no longer live by the sea.", material = "No timber or fibre comes to their boatbuilders.", hands = "Other work has taken the boatbuilders' hands." }
+
+[[entry]]
+id = "star_paths"
+name = "star paths"
+short = "star paths"
+does = "Pilots steer by the stars that rise over each shore: voyagers dare cross as far as if their people had sailed for 500 years more."
+grade = 3
+carry = "taught"
+hands = 0.3
+routes = [
+  { by = "A canoe that could stay out all night came home by the star that stands over the harbour.", needs = ["hull>=0.5"], push = { shore_near = 0.3, open_shore = 0.05 } },
+  { by = "Goods crossed the sea every year, and the pilots learned which star to keep over the bow.", push = { sea_goods = 0.3 } },
+]
+uses = { shore_near = 1.0, sea_goods = 0.8 }
+asks = ["seafaring"]
+verb = "steer by the stars"
+works_name = "star paths"
+fits = "they cross the open sea"
+said = "Each island has its star. Learn the song, and you can find any of them in the dark."
+lapse = { land = "Nobody crosses the sea from there any more: the songs are forgotten.", accord = "Their people no longer sail out of sight of land.", hands = "Other work has taken the pilots." }

@@ -217,6 +217,7 @@ struct TradeLink {
     // Capabilities You Can See: how fully both ends cart their loads (the
     // wheel), 0 to 1. Not saved: worked out from the villages each season.
     float carts = 0.0f;
+    float outriggers = 0.0f;         // and how fully both sail outriggers
     bool common_measure = false;    // working agreement for this season, derived
     bool maintained_approach = false;  // joint bridge crews worked this link
     int32_t port_a = -1, port_b = -1;  // the coast cells where the sea part begins and ends

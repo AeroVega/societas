@@ -774,6 +774,8 @@ TEST_CASE("Weather trace follows a group and remembers its first site") {
 // (group 2), the dry plain that gains is still Davaikish (8), and the turned
 // storm falls on the river valley of Deilaita (7). Founding by what the land
 // gives (from year 40) moved one of them: the valley that gains is Taivai (9).
+// Working things out over generations (the technology web) renumbered two: Taivai
+// is now group 8, and the turned storm falls on the lake shore of Deilaita (11).
 TEST_CASE("Steered weather: rain at Lilada can spare the river at Paidavai") {
     Simulation sim;
     committed(sim, 1, 6, Climate::kLatitudeBands);  // pinned to a history on the first circulation
@@ -803,11 +805,11 @@ TEST_CASE("Steered weather: rain at Lilada can spare the river at Paidavai") {
                 if (c.group == id) return c.local + c.downwind;
             return 0.0;
         };
-        CHECK(impact(9) > 40.0);
+        CHECK(impact(8) > 40.0);
         if (turn == 0) CHECK(impact(2) < -30.0);
         else CHECK(impact(2) == 0.0);
-        if (turn == 1) CHECK(impact(7) < -30.0);
-        else CHECK(impact(7) == 0.0);
+        if (turn == 1) CHECK(impact(11) < -30.0);
+        else CHECK(impact(11) == 0.0);
     }
 }
 
@@ -1008,7 +1010,7 @@ TEST_CASE("Flame: the timing of the handoff changes the next generation") {
     for (int i = 0; i < 30; ++i) sim.apply(Command::of(CommandType::NextSeason));
     sim.apply(torch(0));
     const auto start = sim.save();
-    for (int handoff : {4, 30, 100}) {
+    for (int handoff : {4, 50, 100}) {
         Simulation path;
         std::string error;
         REQUIRE(path.load(start.data(), start.size(), error));
@@ -1029,9 +1031,9 @@ TEST_CASE("Flame: the timing of the handoff changes the next generation") {
             path.apply(Command::of(CommandType::NextSeason));
         }
         CHECK(fire.elapsed == Flame::duration);
-        CHECK(fire.fed == (handoff == 4 ? 84 : handoff == 30 ? 90 : 88));
+        CHECK(fire.fed == (handoff == 4 ? 84 : handoff == 50 ? 90 : 89));
         CHECK(fire.shared() == (handoff == 100 ? 1 : 5));
-        CHECK(s.mana == before + (handoff == 30 ? Flame::reward : 0));
+        CHECK(s.mana == before + (handoff == 50 ? Flame::reward : 0));
         CHECK(s.acumen == (fire.fed >= Flame::goal ? Society::reward : 0));
         CHECK_FALSE(fire.active());
     }
@@ -1045,7 +1047,7 @@ TEST_CASE("Shared fire: a new village returns food to the homeland over a real r
     const auto &s = sim.society();
     const auto &f = s.flame;
     for (int t = 0; t < Flame::duration; ++t) {
-        if (t >= 12 && t >= f.ready) {
+        if (t >= 16 && t >= f.ready) {
             int id = 0;
             for (const auto &b : f.branches)
                 if (b.carried < people::kSeasons) {
@@ -1069,7 +1071,8 @@ TEST_CASE("Shared fire: a new village returns food to the homeland over a real r
     CHECK(copy.state_hash() == sim.state_hash());
     // Capabilities You Can See changed this history: the first gift now comes
     // from Deilaita (group 7) within a few seasons, and more follow. The first
-    // gift is checked as it arrives.
+    // gift is checked as it arrives (so the torch passes in season 16: passed in
+    // season 12, two gifts come in the same season).
     bool first_seen = false;
     for (int i = 0; i < 89; ++i) {
         sim.apply(Command::of(CommandType::NextSeason));

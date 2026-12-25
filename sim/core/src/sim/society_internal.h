@@ -212,6 +212,7 @@ void build_bridges(Ctx &x);  // a people with the labour bridges a river where g
 CrossingServices services_of(const Society &s, SocietyWorld &world);
 
 // Knowledge travels (culture.cpp): practices, language, belief and political organization.
+LandYield worked_land(const LandYield &land, const Group &g);  // the land as its weirs and tended ground make it
 double cell_land(SocietyWorld &world, const Group &g, int cell);
 double culture_land(SocietyWorld &world, const Group &g);  // the land a group works, with its practices
 double culture_labour(const Group &g);                     // a worker's food, relative to way_labour
@@ -226,9 +227,10 @@ double timber_tools(const Group &g);                       // home timber made, 
 double needs_timber(const Group &g);                       // timber needed, relative (masonry)
 double needs_fiber(const Group &g);                        // fibre needed, relative (weaving)
 double weavers(const Group &g);                            // how fully they weave, 0 to 1
-double cart_share(const Society &s, const TradeLink &l);   // how fully both ends of a link cart their loads, 0 to 1
+double both_use(const Society &s, const TradeLink &l, int p);  // how fully both ends of a link use a practice, 0 to 1
+double voyage_reach(const Group &port, double years_at_sea);   // the days under sail its voyagers dare
 void sync_roads(Society &s, SocietyWorld &world);          // the world's road cells follow the society's roads
-const std::vector<uint16_t> &first_use_bits(Society &s, int cells);  // per cell, the capabilities logged there
+const std::vector<uint32_t> &first_use_bits(Society &s, int cells);  // per cell, the capabilities logged there
 void carry_culture(const Group &from, Group &to);          // migrants: habits go, works stay
 void leave_works(Group &g);                                // a village moved
 void new_people_culture(Ctx &x, int32_t from, int32_t to);

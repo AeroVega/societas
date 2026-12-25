@@ -142,6 +142,8 @@ func _ways() -> void:
 	for pr in practices:
 		var used := int(pr["villages"])
 		box.add_child(fact(sentence(String(pr["name"])), "%d %s" % [used, "village" if used == 1 else "villages"] if used > 0 else "known, not used", ShellTheme.TEXT if used > 0 else ShellTheme.MUTED))
+		if used == 0 and String(pr.get("why_not", "")) != "":
+			box.add_child(small(String(pr["why_not"])))
 	box.add_child(more("practices", "what each does and where it came from", func(into: Control):
 		for pr in practices:
 			var t := "%s: %s" % [sentence(String(pr["name"])), String(pr["does"])]
@@ -153,6 +155,9 @@ func _ways() -> void:
 				t += " They worked it out themselves."
 			if float(pr["since"]) >= 0.0:
 				t += " In use since year %d." % Game.part2_year(float(pr["since"]))
+			var idle := int(pr["knowing"]) - int(pr["villages"])
+			if int(pr["villages"]) > 0 and idle > 0 and String(pr.get("why_not", "")) != "":
+				t += " %s. %s" % ["One village knows it and doesn't use it" if idle == 1 else "%d villages know it and don't use it" % idle, pr["why_not"]]
 			into.add_child(small(t))))
 
 

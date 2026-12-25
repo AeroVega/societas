@@ -89,9 +89,30 @@ static func _collect(node: Node, family: String) -> void:
 		var n := String(node.name)
 		var lod := n.get_slice("_", n.get_slice_count("_") - 1)
 		var variant := n.trim_prefix(family + "_").trim_suffix("_" + lod)
-		_meshes["%s/%s/%s" % [family, variant, lod]] = (node as MeshInstance3D).mesh
+		var model := (node as MeshInstance3D).mesh
+		_meshes["%s/%s/%s" % [family, variant, lod]] = _without_water(model) if variant == "fish_weir" else model
 	for c in node.get_children():
 		_collect(c, family)
+
+
+# A model that stands in the game's own water, without the flat patch of water it was made with. The patch
+# would show wherever the river falls away under it.
+static func _without_water(model: Mesh) -> Mesh:
+	var out := ArrayMesh.new()
+	for surf in model.get_surface_count():
+		var arrays := model.surface_get_arrays(surf)
+		var points: PackedVector3Array = arrays[Mesh.ARRAY_VERTEX]
+		var kept := PackedInt32Array()
+		var index: PackedInt32Array = arrays[Mesh.ARRAY_INDEX]
+		for i in range(0, index.size(), 3):
+			if [0, 1, 2].any(func(k): return absf(points[index[i + k]].y) > 0.06):
+				kept.append_array(index.slice(i, i + 3))
+		if kept.is_empty():
+			continue
+		arrays[Mesh.ARRAY_INDEX] = kept
+		out.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, arrays)
+		out.surface_set_material(out.get_surface_count() - 1, model.surface_get_material(surf))
+	return out
 
 
 static func mesh(key: String) -> Mesh:

@@ -538,6 +538,7 @@ public:
     // Planetwide: the landmass a land cell belongs to (cells joined over
     // land, lakes included; -1 for the sea), worked out once per world.
     int32_t landmass(int cell) const;
+    bool shore_across(int cell) const;  // a coast with another landmass near (culture::kNearShoreKm)
     // Planetwide: the sea between a port and new land. From `from` (a land
     // cell on a coast) out over open water to `max_days` under sail: every
     // land cell where a boat can come ashore (a dry cell beside water the
@@ -594,6 +595,7 @@ private:
     std::vector<int32_t> salt_cells_;  // sprint 10: salt laid bare (sorted)
     std::shared_ptr<const HexGrid> regions_;  // planetwide: the coarse grid of regions
     mutable std::vector<int32_t> region_;     // per cell, its region (-2: not yet asked)
+    mutable std::vector<int8_t> shore_across_;  // per cell: -1 not yet looked, else 0 or 1
     mutable std::vector<int32_t> landmass_;   // per cell, its landmass (empty: not yet worked out)
     std::shared_ptr<const GroundMap> ground_;  // Restless Ground
     std::vector<GroundMark> ground_marks_;
@@ -1045,7 +1047,7 @@ struct Society {
     static constexpr size_t kMaxFirstUses = 400000;
     // Derived, not saved: per cell, the capabilities logged there (bit per
     // practice) and whether a road crosses it; rebuilt when the sizes differ.
-    std::vector<uint16_t> first_use_bits;
+    std::vector<uint32_t> first_use_bits;
     std::vector<uint8_t> road_at;
     size_t first_use_bits_count = 0, road_at_count = 0;
     void save_capabilities(ByteWriter &w) const;

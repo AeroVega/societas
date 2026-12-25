@@ -49,6 +49,7 @@ func build() -> void:
 	_owners()
 	_watch()
 	_needs()
+	_ways()
 	_trade()
 	_actions()
 
@@ -132,6 +133,26 @@ func _watch() -> void:
 	var said := String(latest["goal"]) if at == 0 else "%s. %s" % [verdict(latest), latest["outcome"]]
 	section("What you changed here").add_child(choice(deed(String(latest["what"]), String(_g.get("place", ""))),
 		said, end, func(): shell.open("generations", {})))
+
+
+# What they know: what they use, what they leave be and why, and what their trouble drives them to try.
+func _ways() -> void:
+	var w: Dictionary = main.sim.get_place_ways(int(_g["id"]))
+	if w.is_empty():
+		return
+	var uses: PackedStringArray = w["uses"]
+	var idle: Array = w["idle"]
+	var box := section("What they know")
+	if uses.is_empty() and idle.is_empty():
+		box.add_child(para("What every village knows, and no more yet."))
+	elif not uses.is_empty():
+		box.add_child(para("In use: %s." % ", ".join(uses)))
+	if w.has("trying_for"):
+		box.add_child(para("They are close to %s." % w["trying"] if w.has("trying") else "They are trying something new."))
+		box.add_child(small("What drives them: %s." % w["trying_for"]))
+	for e in idle:
+		box.add_child(para("Known, not used: %s" % e["name"], ShellTheme.MUTED))
+		box.add_child(small(String(e["why"])))
 
 
 func _needs() -> void:

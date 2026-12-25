@@ -5,6 +5,7 @@
 #                         (run build/sim_tests afterwards)
 import os
 import subprocess
+import sys
 
 env = SConscript("extern/godot-cpp/SConstruct")
 
@@ -43,6 +44,16 @@ def write_build_info():
 write_build_info()
 
 
+# The technology web's data, checked and written out as tables (sim/core/src/sim/culture_web.h).
+sys.path.insert(0, os.path.join(Dir("#").abspath, "tools"))
+import webgen
+
+wrong = webgen.write()
+if wrong:
+    print("The technology web (sim/core/data/technology.toml) has mistakes:\n  " + "\n  ".join(wrong))
+    Exit(1)
+
+
 def cpp_files(root):
     """All .cpp files under root, recursively (SCons Glob has no '**')."""
     found = []
@@ -53,7 +64,7 @@ def cpp_files(root):
 
 # sim/core is compiled once and shared by the extension and the tests.
 core_env = env.Clone()
-core_env.Append(CPPPATH=["sim/core/include/", "extern/"])
+core_env.Append(CPPPATH=["sim/core/include/", "extern/", "build/gen/"])
 if not env.get("is_msvc", False):
     core_env.Append(CCFLAGS=["-Wall", "-Wextra"])
 core_objects = core_env.Object(cpp_files("sim/core/src"))

@@ -755,7 +755,8 @@ double link_weight(const TradeLink &l, int k, bool salted) {
     const double handling = l.common_measure ? 0.75 : 1.0;
     const double port = ((l.sea > 0.0 ? 2.0 : 0.0) + (l.river > 0.0 ? 1.0 : 0.0)) * c.port;
     const double packing = (l.common_measure ? 0.9 : 1.0) * (l.maintained_approach ? 0.9 : 1.0);
-    return l.land * c.land * (1.0 - culture::kCartLand * l.carts) * packing + l.river * c.river + l.sea * c.sea + port * handling;
+    return l.land * c.land * (1.0 - culture::kCartLand * l.carts) * packing + l.river * c.river +
+           l.sea * c.sea * (1.0 - culture::kOutriggerSea * l.outriggers) + port * handling;
 }
 
 bool has_river_boats(const Group &g) {
@@ -1458,7 +1459,8 @@ void seasonal_trade(Ctx &x) {
     RiverWater water(x, s.season, s.season_start_years, s.season_end_years());
     append_river_links(x, water);
     for (TradeLink &l : s.links) {
-        l.carts = static_cast<float>(cart_share(s, l));
+        l.carts = static_cast<float>(both_use(s, l, culture::kWheel));
+        l.outriggers = l.sea > 0.0 ? static_cast<float>(both_use(s, l, culture::kOutrigger)) : 0.0f;
         l.common_measure = s.common_measure(l.a, l.b);
         l.maintained_approach = l.land > 0.0 && std::any_of(s.projects.begin(), s.projects.end(), [&](const auto &p) {
             return p.kind == Society::BridgeAid && p.reading == 1 &&

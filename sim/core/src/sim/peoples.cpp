@@ -539,8 +539,7 @@ void send_voyagers(Ctx &x) {
             have_taken = true;
         }
         // How far they dare: farther with every generation at sea.
-        const double learned = std::clamp((x.now - nation->sail_since) / voyages::kLearnYears, 0.0, 1.0);
-        const double reach = voyages::kFirstDays + (voyages::kFarDays - voyages::kFirstDays) * learned;
+        const double reach = voyage_reach(g, x.now - nation->sail_since);
         const double need = g.population * voyages::kShare * 1.5;
         const int32_t home_mass = world.landmass(g.cell);
         int best = -1;
@@ -598,7 +597,9 @@ void send_voyagers(Ctx &x) {
                      counted(std::max(1.0, std::round(best_days)), "day") + " under sail, and settle " + v.place + ".";
             e.cause = "Every field near " + from_place + " is worked, and " + who(x, v.people) +
                       " have sailed out of sight of land for " + thousands(std::round(x.now - nation->sail_since)) +
-                      " years: they dare farther with every generation.";
+                      " years: they dare farther with every generation." +
+                      (g.culture.uses(culture::kStarPaths) ? " Their pilots steer by the stars." : "") +
+                      (g.culture.uses(culture::kOutrigger) ? " Their canoes carry a float alongside." : "");
             e.next = "Across the water they will rarely see the rest of " + who(x, v.people) +
                      ". Out of touch and living from new land, they may in time become a people of their own.";
             e.has_place = true;
