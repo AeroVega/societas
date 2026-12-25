@@ -1,8 +1,9 @@
 # Runs all of build/sim_tests.exe, split over several processes. Exits non-zero if any part fails.
 #   powershell -NoProfile -ExecutionPolicy Bypass -File tools/native-tests.ps1 [-Workers n]
-#       [-Shard i -Shards n] [-Exe path] [-Include pattern] [-Exclude pattern]
+#       [-Shard i -Shards n] [-Exe path] [-Include pattern] [-Exclude pattern] [-Stage name]
 # -Shard runs the i-th of n shares of the tests (CI gives each its own runner; together they
 # run every test once). -Include and -Exclude are doctest -tc and -tce test name filters.
+# -Stage names the run in stage-times.json, which holds its usual time (by default the whole suite).
 # The tests named in long-tests.txt each get a part of their own, started first.
 # The tests marked "timed" (TEST_SUITE) check how long work takes, so they run last, on their
 # own: beside the others they would time the machine's load.
@@ -12,7 +13,8 @@ param(
     [int]$Shards = 1,
     [string]$Exe = "build\sim_tests.exe",
     [string]$Include = "",
-    [string]$Exclude = "")
+    [string]$Exclude = "",
+    [string]$Stage = $(if (-not $Include -and -not $Exclude) { "native tests" } else { "" }))
 $ErrorActionPreference = "Stop"
 . "$PSScriptRoot\common.ps1"
 
@@ -129,7 +131,10 @@ try {
 }
 
 Write-Host ""
-Write-Host ("Native tests took {0:n0} s" -f ((Get-Date) - $began).TotalSeconds)
+$took = ((Get-Date) - $began).TotalSeconds
+$share = if ($Shards -gt 1) { " $Shard/$Shards" } else { "" }
+if ($Stage) { Write-StageTime "$Stage$share" $took }
+else { Write-Host ("Native tests took {0:n0} s" -f $took) }
 if ($failed) {
     Write-Host "  FAIL  native tests, parts: $($failed -join '; ')"
     exit 1

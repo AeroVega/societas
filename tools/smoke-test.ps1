@@ -22,51 +22,67 @@ $godot = Get-GodotPath
 $game = Join-Path (Get-RepoRoot) "game"
 Write-Host "Godot: $godot"
 
-# Runs Godot with the arguments, shows its output and returns its exit code,
-# or 99 when the output holds a script error.
-function Invoke-GodotChecked {
-    param([string]$Name, [string[]]$Arguments, [int]$TimeoutSeconds)
+# Runs Godot with the arguments and returns its output and exit code. A script
+# error can stop a test script before it quits: Godot then waits forever. So it is
+# stopped after the time limit, and the exit code is 98.
+function Invoke-Godot {
+    param([string[]]$Arguments, [int]$TimeoutSeconds)
     $log = [System.IO.Path]::GetTempFileName()
     $err = [System.IO.Path]::GetTempFileName()
+    $clock = [System.Diagnostics.Stopwatch]::StartNew()
     try {
         $p = Start-Process -FilePath $godot -ArgumentList $Arguments -NoNewWindow -PassThru `
             -RedirectStandardOutput $log -RedirectStandardError $err
         $null = $p.Handle  # cached now, or ExitCode reads empty after the process ends
-        # A script error can stop a test script before it quits: Godot then
-        # waits forever. Stop it after the time limit and fail.
         $timedOut = -not $p.WaitForExit($TimeoutSeconds * 1000)
         if ($timedOut) { Stop-Process -Id $p.Id -Force -ErrorAction SilentlyContinue; $p.WaitForExit() }
         $text = (Get-Content $log -Raw) + "`n" + (Get-Content $err -Raw)
-        if ($timedOut) {
-            Write-Host $text
-            Write-Host "  FAIL  ${Name}: no exit within $TimeoutSeconds s"
-            return 98
-        }
-        Write-Host $text
-        $bad = $text -split "`n" | Where-Object { $_ -match "SCRIPT ERROR:|Parse Error:" }
-        if ($bad) {
-            $bad | ForEach-Object { Write-Host "  FAIL  ${Name}: $_" }
-            return 99
-        }
-        # On the CI runner Godot has crashed (0xC0000005) while shutting down
-        # after the script printed PASS. The script's verdict stands then; a
-        # crash before PASS still fails.
-        if ($p.ExitCode -eq -1073741819 -and ($text -split "`n" | Where-Object { $_.Trim() -eq "PASS" })) {
-            Write-Host "Note: ${Name} printed PASS, then Godot crashed at shutdown (0xC0000005); counted as passed."
-            return 0
-        }
-        return $p.ExitCode
+        $code = if ($timedOut) { 98 } else { $p.ExitCode }
+        return [pscustomobject]@{ Text = $text; Code = $code; TimedOut = $timedOut; Seconds = $clock.Elapsed.TotalSeconds }
     } finally {
         Remove-Item $log, $err -ErrorAction SilentlyContinue
     }
 }
 
-# "Continue": else PowerShell stops at the first line the import writes to stderr.
-& { $ErrorActionPreference = "Continue"; & $godot --headless --path $game --import 2>&1 | Out-Null }
+# Runs a test, shows its output and returns its exit code, or 99 when the
+# output holds a script error.
+function Invoke-GodotChecked {
+    param([string]$Name, [string[]]$Arguments, [int]$TimeoutSeconds)
+    $run = Invoke-Godot $Arguments $TimeoutSeconds
+    Write-Host $run.Text
+    if ($run.TimedOut) {
+        Write-Host "  FAIL  ${Name}: no exit within $TimeoutSeconds s"
+        return $run.Code
+    }
+    Write-StageTime $Name $run.Seconds
+    $bad = $run.Text -split "`n" | Where-Object { $_ -match "SCRIPT ERROR:|Parse Error:" }
+    if ($bad) {
+        $bad | ForEach-Object { Write-Host "  FAIL  ${Name}: $_" }
+        return 99
+    }
+    # On the CI runner Godot has crashed (0xC0000005) while shutting down
+    # after the script printed PASS. The script's verdict stands then; a
+    # crash before PASS still fails.
+    if ($run.Code -eq -1073741819 -and ($run.Text -split "`n" | Where-Object { $_.Trim() -eq "PASS" })) {
+        Write-Host "Note: ${Name} printed PASS, then Godot crashed at shutdown (0xC0000005); counted as passed."
+        return 0
+    }
+    return $run.Code
+}
+
 # The import only prepares the project; its exit code is not part of the
 # test (on the CI runner it has exited 0xC0000005 after importing). Shown,
-# not checked, and the script ends with its own exit code below.
-if ($LASTEXITCODE -ne 0) { Write-Host "Note: the import exited with $LASTEXITCODE" }
+# not checked, and the script ends with its own exit code below. An import
+# that never ends does fail the run.
+$importLimit = 300
+$import = Invoke-Godot @("--headless", "--path", "`"$game`"", "--import") $importLimit
+if ($import.TimedOut) {
+    Write-Host $import.Text
+    Write-Host "  FAIL  import: no exit within $importLimit s"
+    exit $import.Code
+}
+if ($import.Code -ne 0) { Write-Host "Note: the import exited with $($import.Code)" }
+Write-StageTime "import" $import.Seconds
 $code = Invoke-GodotChecked "script check" @("--headless", "--path", "`"$game`"", "--script", "res://tests/scripts_test.gd") 120
 if ($code -ne 0) { Write-Host "Script check failed ($code)"; exit $code }
 if ($Only -contains "smoke") {

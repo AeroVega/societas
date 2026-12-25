@@ -111,7 +111,7 @@ Invoke-Stage "2. C++ build and native simulation tests" {
             # it was over half of this run.
             & "$PSScriptRoot\native-tests.ps1" -Exe "build\sim_tests_checked.exe" `
                 -Include "*grid*,*planet*,*orbit*,*atmosphere*,*aerosol*,*terrain*,*drainage*,*hardship*,*memory*,*undo*,*society*,*peoples*,*motion*,*land*,*chronicles*,*war*,*trade*,*save*" `
-                -Exclude "every preset combination*"
+                -Exclude "every preset combination*" -Stage "checked native tests"
             if ($LASTEXITCODE -ne 0) { throw "the checked native tests failed with exit code $LASTEXITCODE" }
         }
     } finally {
