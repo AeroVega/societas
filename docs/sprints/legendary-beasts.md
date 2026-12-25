@@ -75,6 +75,8 @@ Four of those worlds were run to year 1,200 with nothing placed and nothing else
 | 32 | Gloamstrider | 20 left, 27 at most | 289, 294 | 14,459 km | Nothing |
 | 40 | Floewinder | 14 left, 15 at most | 134, 132 | 729 km | Nothing. An earlier lineage there ended before people |
 
+Years in these tables count from 0. The game counts from 1, so its record shows them one higher.
+
 Populations hold for centuries by themselves, and three of the four were never discovered.
 
 ## What an encounter does
@@ -83,11 +85,11 @@ Populations hold for centuries by themselves, and three of the four were never d
 
 ![The Chronicle's entries about the Esen](legendary-beasts/told.jpg)
 
-> **938. Seen near Yortaroth: the Esen.** Two who went into a cave near Yortaroth after a lost goat say the wall ahead of their torch unfolded, leg after leg, quite white, and went up into the dark without once turning to the light. *There had been signs before: 1 that people remembered.*
+> **939. Seen near Yortaroth: the Esen.** Two who went into a cave near Yortaroth in the great river's valley of Kauruthau after a lost goat say the wall ahead of their torch unfolded, leg after leg, quite white, and went up into the dark without once turning to the light. *There had been signs before: 1 that people remembered.*
 >
-> **941. A story from the people: the Esen.** Traders bring Juskosost a story of the Esen, the knocking in the hill. *In Juskosost they laugh at it, and tell it again.*
+> **942. A story from the people: the Esen.** Traders bring Juskosost a story of the Esen, the knocking in the hill. *In Juskosost they laugh at it, and tell it again.*
 >
-> **972. The people learn the ways of the Esen.** They knock before they go in now, wait for the answer, and leave the inner chambers alone.
+> **973. The people learn the ways of the Esen.** They knock before they go in now, wait for the answer, and leave the inner chambers alone.
 
 **A trenchweaver placed 431 km from the first people** (seed 3, on a coarser world so that it runs quickly) and left alone:
 
@@ -128,17 +130,17 @@ Populations hold for centuries by themselves, and three of the four were never d
 | Gloamstrider | 4.33 | 4.35 |
 | Skerryback | 2.01 | 1.80 |
 
-Each frame result is the mean of two passes of 400 frames, taken in turn, with the frame limit off. The slowest one frame in a hundred stayed within 1.5 ms of the same view without the animal. Each season result is the best of three runs of ten years, taken in turn. A real world has one kind, not eight. Offscreen animals cost nothing to draw, because the view asks only about the place looked at.
+Each frame result is the mean of two passes of 400 frames, taken in turn, with the frame limit off. The slowest one frame in a hundred stayed within 1.5 ms of the same view without the animal. Each season result is the best of three runs of ten years, taken in turn. A real world has one kind, not eight. All eight kinds were also pictured on the Low and Medium presets, and all are drawn there. Offscreen animals cost nothing to draw, because the view asks only about the place looked at.
 
 ## Checks
 
 | Check | Result |
 | --- | --- |
 | Native tests | 620 of 620 on the final code, in 150 s (usually up to 140 s) with other work on the machine |
-| Bounds-checked native tests | 274 of 274 in 60 s (usually up to 55 s). The run before it also passed but printed `SLOW` at 174 s, while another session had the processor full. The legend tests now belong to this set (`tools/ci.ps1`) |
+| Bounds-checked native tests | 274 of 274 in 56 s (usually up to 55 s). An earlier run also passed but printed `SLOW` at 174 s, while another session had the processor full. The legend tests now belong to this set (`tools/ci.ps1`) |
 | Legend tests among them | 15: rarity over a batch of worlds, unsuitable worlds, worlds where life came late, extinction before people, staying in their country, decline with their ground, towns taking it, signs before sight, routes going round, blessing and stories abroad, saves going on exactly, damaged data, gravity and air |
-| Script check, smoke, opening, flow | All pass on the merged code. Opening 55 s (usually up to 45 s). Flow 268 s, 495 checks (usually up to 180 s; 174 s before the merge). Other sessions were using the machine |
-| Repository checks and links | CI |
+| Script check, smoke, opening, flow | All pass on the final code: smoke 4 s, opening 39 s, flow 182 s with 495 checks (usually up to 10, 45 and 180 s) |
+| Repository checks and links | Pass. The launcher is unchanged and was not tested here |
 
 **Failures on the way:** one flow run failed twice over. The new check itself read a field that does not exist (fixed), and "the paused survey Time is identical after reopening" failed once while four long simulations used the processor. It has passed in every run since. Some stages ran longer than usual because other sessions were using the machine.
 
