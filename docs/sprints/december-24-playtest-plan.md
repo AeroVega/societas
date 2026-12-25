@@ -24,7 +24,7 @@ The loop of acting, watching and comparing works, and so do the opening, the pre
 | 2 | [Weather Worth Watching](#sprint-2-weather-worth-watching) | One convincing rain, with the land still visible | The strongest criticism in the report | **Done** ([#105](https://github.com/AeroVega/societas/pull/105)) |
 | 3 | [Take Me There](#sprint-3-take-me-there) | Reliable travel to any place, and a journey worth following | The camera affects every other activity | **Done** ([#106](https://github.com/AeroVega/societas/pull/106)) |
 | 4 | [Let Time Run](#sprint-4-let-time-run) | Fewer, explained stops, and a 30-year skip worth earning | Changes pacing, so it needs its own playtest | **Done** ([#104](https://github.com/AeroVega/societas/pull/104)); Connie has yet to confirm the pace |
-| 5 | [Acts That Count](#sprint-5-acts-that-count) | Honest results, passes that reshape the land, places with their own names | Builds on settled pacing | **Done** ([#PRNUM](https://github.com/AeroVega/societas/pull/PRNUM)); Connie has yet to play it |
+| 5 | [Acts That Count](#sprint-5-acts-that-count) | Honest results, passes that reshape the land, places with their own names | Builds on settled pacing | **Done** ([#111](https://github.com/AeroVega/societas/pull/111)); Connie has yet to play it |
 | 6 | [The Land From Playing Height](#sprint-6-the-land-from-playing-height) | Forests, rivers and farms that hold up at regional zoom | Largest rendering job | Not started |
 | 7 | [Read the World](#sprint-7-read-the-world) | Larger text, real charts, a Ledger that explains itself | Independent; can move earlier | **Done** ([#109](https://github.com/AeroVega/societas/pull/109)); Connie has yet to check readability and charts |
 
@@ -312,7 +312,7 @@ About half an hour in Chronicles, with developer mode **off** (F7) so that the c
 
 **Goal:** the player can trust what the game says an act did, and see it in the land.
 
-**Done** in one pull request, [#PRNUM](https://github.com/AeroVega/societas/pull/PRNUM). The items share one goal, one save version (56) and one preview, so they could not be checked apart. Checked on a copy of Connie's year-417 save and by native tests. Connie has not played it yet: see [the guide below](#sprint-5-playtest-guide).
+**Done** in one pull request, [#111](https://github.com/AeroVega/societas/pull/111). The items share one goal, one save version (56) and one preview, so they could not be checked apart. Checked on a copy of Connie's year-417 save and by native tests. Connie has not played it yet: see [the guide below](#sprint-5-playtest-guide).
 
 | # | Item | Status | Cause, as found | What it does now | Findings |
 | --- | --- | --- | --- | --- | --- |
