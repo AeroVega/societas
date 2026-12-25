@@ -682,11 +682,16 @@ func _sync_sites_and_farms(state: Dictionary, land_serial: int, river_moves: int
 		_sites_req_rivers = river_moves
 		_farm_needed = true
 		return
+	_start_sites_and_farms(land_serial, river_moves)
+
+
+# (Time runs, so the fields spread to their new bounds little by little: `ease`.)
+func _start_sites_and_farms(land_serial: int, river_moves: int) -> void:
 	var sim_ref: SimCore = main.sim
 	_farm_task_has_sites = true
 	_farm_task = WorkerThreadPool.add_task(func():
 		sim_ref.prepare_land_sites(land_serial, river_moves)
-		sim_ref.prepare_farm_layout()
+		sim_ref.prepare_farm_layout(true)
 	, false, "land sites and farm layout")
 
 
@@ -707,14 +712,7 @@ func _finish_farms(discard: bool) -> void:
 	if not discard and _sites_requeue:
 		_sites_requeue = false
 		_farm_needed = false
-		var sim_ref: SimCore = main.sim
-		var ls := _sites_req_land
-		var rm := _sites_req_rivers
-		_farm_task_has_sites = true
-		_farm_task = WorkerThreadPool.add_task(func():
-			sim_ref.prepare_land_sites(ls, rm)
-			sim_ref.prepare_farm_layout()
-		, false, "land sites and farm layout")
+		_start_sites_and_farms(_sites_req_land, _sites_req_rivers)
 	elif not discard and _farm_needed:
 		_farm_needed = false
 		sync_farms()
