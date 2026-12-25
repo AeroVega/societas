@@ -1,4 +1,4 @@
-// Animals and people of the close views (assets/art/src/early_life.py: colour painted square-rooted;
+// The crawlers of the close views (assets/art/src/early_life.py: colour painted square-rooted;
 // alpha 0 skin, 0.5 hair or hide, 1 horn or stone). `stepping` makes alpha a leg's reach instead: the
 // legs of a millipede, whose rings each step a little after the one in front.
 shader_type spatial;
@@ -6,7 +6,6 @@ shader_type spatial;
 
 uniform bool stepping = false;
 uniform bool shell = false;
-uniform float breath = 0.0;
 instance uniform float phase = 0.0;
 instance uniform float pace = 0.0;
 
@@ -23,9 +22,6 @@ void vertex() {
 		VERTEX.z += COLOR.a * swing * 0.20 * pace;
 		VERTEX.y += COLOR.a * max(-sin(p), 0.0) * 0.22 * pace;
 		v_kind = 1.0;
-	} else if (breath > 0.0) {
-		float chest = exp(-pow((VERTEX.y - breath) * 5.0, 2.0));
-		VERTEX += NORMAL * chest * 0.006 * sin(u_planet_time * 1.7 + phase);
 	}
 	if (shell) v_kind = 1.0;
 	v_at = (MODEL_MATRIX * vec4(VERTEX, 1.0)).xyz;
