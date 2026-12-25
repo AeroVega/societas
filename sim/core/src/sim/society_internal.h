@@ -44,6 +44,9 @@ std::string who(const Ctx &x, int32_t people);  // "the Tavi"
 // Seeded numbers: the same inputs give the same number, everywhere.
 uint64_t key_of(uint64_t seed, uint64_t a, uint64_t b, uint64_t c);
 double unit(uint64_t key);
+// The first of these wordings, from the key on, that nobody at this place has said (in the kept voices);
+// once all have been said, the one said longest ago. So a place never says the same words twice running.
+std::string least_told(const Society &s, int32_t group, const std::vector<std::string> &options, uint64_t key);
 
 // Saves.
 void put_vec(ByteWriter &w, const Vec3 &v);
