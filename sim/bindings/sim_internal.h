@@ -39,6 +39,9 @@ inline societas::Vec3 to_core(const godot::Vector3 &v) {
     return societas::Vec3{v.x, -v.z, v.y};
 }
 
+// Whether a vector from a script says a direction at all.
+inline bool pointing(const godot::Vector3 &v) { return v.is_finite() && v.length_squared() > 1e-12f; }
+
 inline godot::Color lightened_color(const godot::Color &c, float amount) {
     return godot::Color(c.r + (1.0f - c.r) * amount, c.g + (1.0f - c.g) * amount, c.b + (1.0f - c.b) * amount, c.a);
 }

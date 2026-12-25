@@ -58,6 +58,12 @@ public:
     void set_speed(int index);
     void set_earth_units(bool earth);
     void set_playtest(int aid, bool on, double era_years);  // PlaytestAid
+    // The legendary beasts (sim_legends.cpp).
+    godot::Array beasts_near(const godot::Vector3 &direction, double within_km) const;
+    godot::Array beast_traces_near(const godot::Vector3 &direction, double within_km) const;
+    godot::Array beasts_everywhere() const;   // for developer mode
+    void place_beast(const godot::String &kind, const godot::Vector3 &direction);
+    static godot::Array beast_kinds();
     void set_paused(bool paused);
     void set_developer_mode(bool on);
     void begin_stroke();

@@ -21,6 +21,7 @@ var _paused_seen := true
 var _speed_seen := -1
 var _planet_seen := -1
 var _asked_by := ""       # who last asked time to stop
+var _beast := -1                  # the last one gone to (next_beast)
 var _writing := false
 
 
@@ -226,3 +227,23 @@ func report_problem() -> void:
 	DisplayServer.clipboard_set(made["dir"])
 	print("bug bundle ", made["dir"])
 	main.ui.flash("Report saved, and its folder's path copied: %s" % made["dir"])
+
+
+# Sets a few legendary beasts of a kind down in the nearest country that suits them. What to say.
+func place_beast(kind: String) -> String:
+	if not main.locked():
+		return "There are no beasts to put anywhere before the people emerge."
+	note("ask", "place " + kind)
+	main.sim.place_beast(kind, main.rig.target)
+	return "Asked for. \"Go to the next\" finds them, if this planet has any country they can live in."
+
+
+# Goes to the next legendary beast alive. What to say.
+func next_beast() -> String:
+	var all: Array = main.sim.beasts_everywhere()
+	if all.is_empty():
+		return "This world has no legendary beasts now."
+	_beast = (_beast + 1) % all.size()
+	var b: Dictionary = all[_beast]
+	main.rig.fly_to(b.at, 3.0 / float(main.state.get("params", {}).get("radius_km", 6371.0)))
+	return "%s, %d of %d, about %.0f m long" % [String(b.kind).capitalize(), _beast + 1, all.size(), b.length_m]

@@ -265,14 +265,48 @@ std::vector<int32_t> Habitats::reach(SocietyWorld &world, int kind, const std::v
     return out;
 }
 
-Vec3 site(const SocietyWorld &world, const Beast &b, int32_t cell) {
-    const Vec3 at = world.grid().center(cell);
+Vec3 site(const HexGrid &grid, const Beast &b, int32_t cell) {
+    const Vec3 at = grid.center(cell);
     const uint64_t k = key_of(0x5173ull, static_cast<uint64_t>(b.id), static_cast<uint64_t>(cell), 1);
     const double a = 2.0 * 3.14159265358979 * unit(k), r = 0.42 * std::sqrt(unit(k ^ 0x9E37ull));
-    const double step = 1.0746 * std::sqrt(4.0 * 3.14159265358979 / world.grid().cell_count());
+    const double step = 1.0746 * std::sqrt(4.0 * 3.14159265358979 / grid.cell_count());
     const Vec3 up = std::fabs(at.z) < 0.9 ? Vec3{0.0, 0.0, 1.0} : Vec3{1.0, 0.0, 0.0};
     const Vec3 east = normalize(cross(up, at)), north = cross(at, east);
     return normalize(at + east * (std::cos(a) * r * step) + north * (std::sin(a) * r * step));
+}
+
+Vec3 met_at(const Society &s, const HexGrid &grid, double radius_km, const Sighting &e) {
+    if (e.cell < 0 || e.cell >= grid.cell_count()) return {0.0, 0.0, 1.0};
+    Beast b;
+    b.id = e.beast;
+    const Vec3 far = site(grid, b, e.cell);
+    const Group *g = s.group(e.group);
+    const Population *p = s.legends.population(e.population);
+    if (!g || !p) return far;
+    // Out from the village toward the animal's own country: the first of its ground on the way.
+    const Vec3 from = grid.center(g->cell);
+    const double gap = std::acos(std::clamp(dot(from, far), -1.0, 1.0)) * radius_km;
+    for (double km = 4.0; km < gap; km += 2.0) {
+        const Vec3 at = normalize(from * (1.0 - km / gap) + far * (km / gap));
+        const int32_t c = grid.cell_at(at);
+        if (c == e.cell || std::binary_search(p->range.begin(), p->range.end(), c)) return at;
+    }
+    return far;
+}
+
+Whereabouts whereabouts(const Society &s, const HexGrid &grid, double radius_km, const Population &p, const Beast &b, double now_years) {
+    Whereabouts w;
+    for (auto e = s.legends.sightings.rbegin(); e != s.legends.sightings.rend(); ++e) {
+        if (now_years - e->years > 1.1 * s.season_years) break;
+        if (e->population != p.id || e->beast != b.id || e->cell != b.cell) continue;
+        if (e->what != Happening::Sign && e->what != Happening::Sighting && e->what != Happening::Harm) continue;
+        w.at = met_at(s, grid, radius_km, *e);
+        w.met = true;
+        w.group = e->group;
+        return w;
+    }
+    w.at = site(grid, b, b.cell);
+    return w;
 }
 
 // --- A population set down --------------------------------------------------------------------------
@@ -418,15 +452,18 @@ bool place(Society &s, SocietyWorld &world, int kind, const Vec3 &where, double 
     const int32_t at = world.grid().cell_at(normalize(where));
     int32_t best = -1;
     double score = 0.0;
-    for (const int32_t c : world.rings(at, static_cast<int>(std::ceil(1600.0 / hab.cell_km())))) {
-        const double v = hab.fit(world, kind, c) / (1.0 + world.distance_km(at, c) / 300.0);
-        if (v > score && hab.fit(world, kind, c) >= kFit) {
-            score = v;
-            best = c;
+    // Only country with room for a few of them; near enough, or failing that anywhere on the planet.
+    const double room = rules(kind).home_km2 * std::pow(body_scale(kind, st.gravity_g, st.air), 2.25) * (kLeastBreeders + 2.0);
+    for (const Habitats::Patch &p : hab.patches(world, kind, room))
+        for (const int32_t c : p.cells) {
+            const double v = hab.fit(world, kind, c) / (1.0 + world.distance_km(at, c) / 300.0);
+            if (v > score) {
+                score = v;
+                best = c;
+            }
         }
-    }
     if (best < 0) {
-        why = std::string("no home for a ") + rules(kind).id + " within 1,600 km";
+        why = std::string("no home for a ") + rules(kind).id + " on this planet";
         return false;
     }
     Population p = settle(st, world, hab, kind, best, now, key_of(world.seed(), 0xDE7ull, static_cast<uint64_t>(kind), static_cast<uint64_t>(st.next_population)));

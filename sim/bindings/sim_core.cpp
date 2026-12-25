@@ -318,6 +318,11 @@ void SimCore::_bind_methods() {
     ClassDB::bind_method(D_METHOD("set_speed", "index"), &SimCore::set_speed);
     ClassDB::bind_method(D_METHOD("set_earth_units", "earth"), &SimCore::set_earth_units);
     ClassDB::bind_method(D_METHOD("set_playtest", "aid", "on", "era_years"), &SimCore::set_playtest, DEFVAL(0.0));
+    ClassDB::bind_method(D_METHOD("beasts_near", "direction", "within_km"), &SimCore::beasts_near);
+    ClassDB::bind_method(D_METHOD("beast_traces_near", "direction", "within_km"), &SimCore::beast_traces_near);
+    ClassDB::bind_method(D_METHOD("beasts_everywhere"), &SimCore::beasts_everywhere);
+    ClassDB::bind_method(D_METHOD("place_beast", "kind", "direction"), &SimCore::place_beast);
+    ClassDB::bind_static_method("SimCore", D_METHOD("beast_kinds"), &SimCore::beast_kinds);
     ClassDB::bind_method(D_METHOD("set_paused", "paused"), &SimCore::set_paused);
     ClassDB::bind_method(D_METHOD("release_hold"), &SimCore::release_hold);
     ClassDB::bind_method(D_METHOD("set_developer_mode", "on"), &SimCore::set_developer_mode);

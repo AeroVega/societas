@@ -1,0 +1,120 @@
+# A picture of each legendary beast where it lives: from high over the land, from a few hundred metres and
+# from close by, and a film of it (--film). For the bestiary and to judge the models moving; run by
+#   godot --path game --resolution 1920x1080 -- --beast-shots=<dir> --save=<path> [--kinds=a,b] [--film]
+# Animals the world does not have are set down first (SimCore.place_beast). The save on disk is not written.
+extends "res://scripts/settlement_shots.gd"
+
+# What to catch it at: its period and the moment in it (BeastView._live), how far off the close picture stands
+# (body lengths), from which side (degrees from its nose) and how high (degrees).
+const POSES := {
+	"furrowback": [150.0, 0.30, 2.6, 125.0, 24.0], "trenchweaver": [170.0, 0.34, 2.3, 100.0, 30.0], "floewinder": [95.0, 0.33, 4.4, 60.0, 22.0],
+	"veilwing": [26.0, 0.14, 24.0, 70.0, 50.0], "mirewallow": [120.0, 0.25, 8.8, 50.0, 26.0], "salt_buckler": [80.0, 0.20, 12.8, 65.0, 18.0],
+	"gloamstrider": [1.0, 0.0, 21.0, 25.0, 12.0], "skerryback": [420.0, 0.35, 2.7, 62.0, 24.0]}
+const FILM_FPS := 15
+const FILM_S := 6.0
+
+
+func run(main_node: Node, opts: Dictionary) -> int:
+	main = main_node
+	tree = main.get_tree()
+	dir = String(opts["beast-shots"])
+	DirAccess.make_dir_recursive_absolute(dir)
+	DisplayServer.window_set_vsync_mode(DisplayServer.VSYNC_DISABLED)
+	Engine.max_fps = 0
+	main._autosave.stop()
+	if opts.has("graphics"):
+		Game.settings["graphics"] = int(opts["graphics"])
+		Game.settings_changed.emit()
+	if not await _load_save(String(opts.get("save", ""))):
+		return 1
+	main.set_process_input(false)
+	var win: Window = main.get_window()
+	win.mode = Window.MODE_WINDOWED
+	win.size = Vector2i(WIDTH, HEIGHT)
+	var kinds: PackedStringArray = String(opts.get("kinds", ",".join(BeastView.ORDER))).split(",", false)
+	for kind in kinds:
+		if _living(kind).is_empty():
+			main.sim.place_beast(kind, main.rig.target)
+	var from := Time.get_ticks_msec()
+	while Time.get_ticks_msec() - from < 8000 and Array(kinds).any(func(k): return _living(k).is_empty()):
+		await tree.process_frame
+	_hide_marks(false)
+	var missing := 0
+	for kind in kinds:
+		var row := _living(kind)
+		if row.is_empty():
+			print("BEAST %s: no country for it on this planet" % kind)
+			missing += 1
+		elif not await _portrait(kind, row, opts):
+			missing += 1
+	return 0 if missing == 0 else 3
+
+
+func _living(kind: String) -> Dictionary:
+	for b: Dictionary in main.sim.beasts_everywhere():
+		if b.kind == kind and float(b.size) > 0.8:
+			return b
+	return {}
+
+
+func _portrait(kind: String, row: Dictionary, opts: Dictionary) -> bool:
+	var km := _planet_km()
+	var pose: Array = POSES[kind]
+	main.rig.frame(row.at, 6.0 / km, 0.4)
+	main.sun_hold = _sun_of(row.at, [130.0, 42.0])
+	var view: BeastView = main.beast_view
+	var a := {}
+	for _i in 1200:
+		await tree.process_frame
+		for e in view._animals.values():
+			if e.kind == kind:
+				a = e
+		if not a.is_empty():
+			break
+	if a.is_empty():
+		print("BEAST %s: it was never drawn" % kind)
+		return false
+	a.own += (float(pose[1]) - fposmod((main.flow_time + a.own) / pose[0], 1.0)) * pose[0]
+	main.sun_hold = _sun_of(a.dir, [130.0, 42.0])
+	for _i in 30:
+		main.flow_time += 1.0 / 30.0
+		await tree.process_frame
+	var length: float = float(row.length_m)
+	var land: Dictionary = main.sim.cell_info(main.sim.cell_at(a.dir))
+	print("BEAST %s %.0f m, lat lon %s, height %.0f m, %s, %.0f C, %.0f mm, ice %.2f" % [kind, length, str(CameraRig.lat_lon_of(a.dir)), main.sim.ground_height_m(a.dir),
+		land.get("biome_name", land.get("biome", "")), land.get("annual_temperature_c", 0.0), land.get("annual_precipitation_mm", 0.0), land.get("ice", 0.0)])
+	for shot in [["high", 9.0, 0.7, 44.0], ["far", 0.95, deg_to_rad(float(pose[3])), 26.0], ["near", maxf(float(pose[2]) * length, 115.0) / 1000.0, deg_to_rad(float(pose[3])), float(pose[4])]]:
+		if opts.has("only") and shot[0] != opts["only"]:
+			continue
+		_look(a, shot[1] / km, shot[2], deg_to_rad(shot[3]))
+		await _settle(a.dir)
+		_look(a, shot[1] / km, shot[2], deg_to_rad(shot[3]))
+		await _picture("%s_%s" % [kind, shot[0]])
+		if opts.has("bare"):          # the same view without them
+			main.beast_view.hide()
+			main.set_meta("no_beasts", true)
+			await _picture("%s_%s_bare" % [kind, shot[0]])
+	if opts.has("film"):
+		await _film_of(kind, a, maxf(float(pose[2]) * length, 115.0) / 1000.0 / km, deg_to_rad(float(pose[3])), deg_to_rad(float(pose[4])))
+	return true
+
+
+# At the animal, from an angle off its nose.
+func _look(a: Dictionary, away: float, off: float, tilt: float) -> void:
+	var ahead: Vector2 = a.facing if a.has("facing") else a.heading
+	var turned := atan2(ahead.x, ahead.y) + PI + off
+	# The camera looks at the ground: past it, for one in the air.
+	var past: Vector2 = Vector2(sin(turned), cos(turned)) * (float(a.get("over", 0.0)) / tan(tilt))
+	main.rig.frame(((a.dir as Vector3) + ((a.east as Vector3) * (a.at.x + past.x) + (a.north as Vector3) * (a.at.y + past.y)) * float(a.metre)).normalized(), away, turned, tilt)
+
+
+func _film_of(kind: String, a: Dictionary, away: float, off: float, tilt: float) -> void:
+	var folder := dir.path_join(kind)
+	DirAccess.make_dir_recursive_absolute(folder)
+	var start := atan2(a.heading.x, a.heading.y) + PI + off
+	for i in int(FILM_S * FILM_FPS):
+		main.flow_time += 1.0 / FILM_FPS
+		_look(a, away, start + 0.05 * i / FILM_FPS - atan2(a.heading.x, a.heading.y) - PI, tilt)
+		await tree.process_frame
+		await RenderingServer.frame_post_draw
+		main.get_viewport().get_texture().get_image().save_jpg(folder.path_join("%03d.jpg" % i), 0.92)

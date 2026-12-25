@@ -276,7 +276,18 @@ bool place(Society &s, SocietyWorld &world, int kind, const Vec3 &where, double 
 void sync(Society &s, SocietyWorld &world);
 
 // Where in its cell an animal stays (stable, the same for every reader).
-Vec3 site(const SocietyWorld &world, const Beast &b, int32_t cell);
+Vec3 site(const HexGrid &grid, const Beast &b, int32_t cell);
+
+// Where to look for one now: its site, or for the season after a village met it (or found its traces) the
+// near side of its range from there, so that "seen near" a place is true of the picture as well.
+struct Whereabouts {
+    Vec3 at{0.0, 0.0, 1.0};
+    bool met = false;
+    int32_t group = -1;      // who met it
+};
+Whereabouts whereabouts(const Society &s, const HexGrid &grid, double radius_km, const Population &p, const Beast &b, double now_years);
+// And where something told of happened: between the village and the animal, on the animal's ground.
+Vec3 met_at(const Society &s, const HexGrid &grid, double radius_km, const Sighting &e);
 
 }  // namespace legends
 
