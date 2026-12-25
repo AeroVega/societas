@@ -104,6 +104,7 @@ var _routes: MeshInstance3D
 var _preview_lines: MeshInstance3D
 var _family := preload("res://scripts/ui/flame_map.gd").new()
 var _wind_path := preload("res://scripts/ui/wind_path.gd").new()
+var _weather_marks := preload("res://scripts/ui/weather_marks.gd").new()
 var _overlay: Control              # names and voices, laid out on the screen over their places
 var _names: Array = []             # [{label: Label, anchor: Vector3, weight: float}]
 var glyphs := MapGlyphs.new()                  # the land's hand-inked trees, peaks, dunes and waves for the high views
@@ -357,6 +358,8 @@ func setup(main_node: Node) -> void:
 	layer.add_child(_overlay)
 	_overlay.add_child(_wind_path)
 	_wind_path.setup(self)
+	_overlay.add_child(_weather_marks)
+	_weather_marks.setup(self)
 	_overlay.add_child(_family)
 	_family.setup(self)
 	_place_names.setup(self, _overlay)
@@ -1518,6 +1521,7 @@ func _sync_marks() -> void:
 			var col := Color(0.45, 0.70, 1.0, 1.7) if wetter else Color(0.95, 0.62, 0.30, 1.7)  # (alpha above 1: with the fill)
 			marks.append({"direction": pv["downwind"], "angle": float(pv["radius_km"]) / planet_km, "color": col})
 	_wind_path.show_path(path)
+	_weather_marks.sync(_wind_path.visible)
 	_family.show_line(main.ui.part2.fire_sites() if main.ui else [], main.ui.part2.gift_journey() if main.ui else {})
 	main.globe.set_marks(marks)
 

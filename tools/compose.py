@@ -87,18 +87,6 @@ def beds():
     air = band(t, 80, 330)
     save("wind", [slow * (.56 * air + .65 * band(t, 85, 420) + .13 * band(t, 880, 2700) * slow)
                   for _ in range(2)], .112)
-    t = clock(9)
-    rain = []
-    for _ in range(2):
-        a = .6 * band(t, 140, 780) + .25 * band(t, 850, 6000)
-        # Scattered drops on roofs and leaves over the steady hiss.
-        d = clock(.056)
-        for _ in range(810):
-            offset = RNG.integers(t.size)
-            drop = np.exp(-100 * d) * np.sin(TAU * RNG.uniform(450, 2400) * d * (1 + 4 * d))
-            a[(offset + np.arange(d.size)) % t.size] += RNG.uniform(.25, 2.6) * drop
-        rain.append(a)
-    save("rain", rain, .108)
     t = clock(8)
     fire = []
     for _ in range(2):

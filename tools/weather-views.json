@@ -1,0 +1,326 @@
+{
+ "about": "The weather of the December 24 playtest plan's Sprint 2, over the homeland of Connie's year-417 save. Cast a rain at -36.6,40.4 first: tools/settlement-shots.ps1 -Cast 0,-36.6,40.4 -Advance 0.12. `lat` and `lon` are degrees; clock holds the drift of the clouds.",
+ "shots": [
+  {
+   "name": "town_1km",
+   "lat": -36.576,
+   "lon": 40.22,
+   "km": 1.2,
+   "heading": 0,
+   "tilt": 24
+  },
+  {
+   "name": "town_6km",
+   "lat": -36.576,
+   "lon": 40.22,
+   "km": 6,
+   "heading": 0,
+   "tilt": 30
+  },
+  {
+   "name": "region_20km",
+   "lat": -36.576,
+   "lon": 40.22,
+   "km": 20,
+   "heading": 0,
+   "tilt": 40
+  },
+  {
+   "name": "region_45km",
+   "lat": -36.576,
+   "lon": 40.22,
+   "km": 45,
+   "heading": 0,
+   "tilt": 40
+  },
+  {
+   "name": "region_100km",
+   "lat": -36.576,
+   "lon": 40.22,
+   "km": 100,
+   "heading": 0,
+   "tilt": 45
+  },
+  {
+   "name": "region_180km",
+   "lat": -36.576,
+   "lon": 40.22,
+   "km": 180,
+   "heading": 0,
+   "tilt": 55
+  },
+  {
+   "name": "region_300km",
+   "lat": -36.576,
+   "lon": 40.22,
+   "km": 300,
+   "heading": 0,
+   "tilt": 60
+  },
+  {
+   "name": "region_600km",
+   "lat": -36.576,
+   "lon": 40.22,
+   "km": 600,
+   "heading": 0,
+   "tilt": 70
+  },
+  {
+   "name": "orbit",
+   "lat": -36.576,
+   "lon": 40.22,
+   "km": 6000,
+   "heading": 0,
+   "tilt": 88
+  },
+  {
+   "name": "town_200m",
+   "lat": -36.576,
+   "lon": 40.22,
+   "km": 0.22,
+   "heading": 0,
+   "tilt": 20
+  },
+  {
+   "name": "river_3km",
+   "lat": -36.6,
+   "lon": 40.3,
+   "km": 3,
+   "heading": 60,
+   "tilt": 24
+  },
+  {
+   "name": "edge_30km",
+   "lat": -34.6,
+   "lon": 40.4,
+   "km": 30,
+   "heading": 180,
+   "tilt": 20
+  },
+  {
+   "name": "edge_12km",
+   "lat": -35.0,
+   "lon": 41.0,
+   "km": 12,
+   "heading": 180,
+   "tilt": 14
+  },
+  {
+   "name": "mark_300km",
+   "lat": -36.6,
+   "lon": 40.4,
+   "km": 300,
+   "heading": 0,
+   "tilt": 55,
+   "ui": true
+  },
+  {
+   "name": "mark_orbit",
+   "lat": -30,
+   "lon": 36,
+   "km": 9000,
+   "heading": 0,
+   "tilt": 85,
+   "ui": true
+  },
+  {
+   "name": "timeline",
+   "lat": -36.6,
+   "lon": 40.4,
+   "km": 20,
+   "heading": 0,
+   "tilt": 45,
+   "ui": true,
+   "panel": "weather"
+  },
+  {
+   "name": "forecast_drought",
+   "forecast": 0,
+   "trouble": "drought"
+  },
+  {
+   "name": "forecast_missed",
+   "forecast": 0,
+   "trouble": "drought",
+   "lat": -34.2,
+   "lon": 41
+  },
+  {
+   "name": "climb_020km",
+   "lat": -36.6,
+   "lon": 40.4,
+   "km": 20,
+   "heading": 0,
+   "tilt": 60
+  },
+  {
+   "name": "climb_026km",
+   "lat": -36.6,
+   "lon": 40.4,
+   "km": 26,
+   "heading": 0,
+   "tilt": 60
+  },
+  {
+   "name": "climb_032km",
+   "lat": -36.6,
+   "lon": 40.4,
+   "km": 32,
+   "heading": 0,
+   "tilt": 60
+  },
+  {
+   "name": "climb_038km",
+   "lat": -36.6,
+   "lon": 40.4,
+   "km": 38,
+   "heading": 0,
+   "tilt": 60
+  },
+  {
+   "name": "climb_044km",
+   "lat": -36.6,
+   "lon": 40.4,
+   "km": 44,
+   "heading": 0,
+   "tilt": 60
+  },
+  {
+   "name": "climb_050km",
+   "lat": -36.6,
+   "lon": 40.4,
+   "km": 50,
+   "heading": 0,
+   "tilt": 60
+  },
+  {
+   "name": "climb_058km",
+   "lat": -36.6,
+   "lon": 40.4,
+   "km": 58,
+   "heading": 0,
+   "tilt": 60
+  },
+  {
+   "name": "climb_068km",
+   "lat": -36.6,
+   "lon": 40.4,
+   "km": 68,
+   "heading": 0,
+   "tilt": 60
+  },
+  {
+   "name": "climb_082km",
+   "lat": -36.6,
+   "lon": 40.4,
+   "km": 82,
+   "heading": 0,
+   "tilt": 60
+  },
+  {
+   "name": "look_2km",
+   "lat": -36.6,
+   "lon": 40.3,
+   "km": 2,
+   "heading": 60,
+   "tilt": 22
+  },
+  {
+   "name": "look_25km",
+   "lat": -36.6,
+   "lon": 40.3,
+   "km": 25,
+   "heading": 60,
+   "tilt": 45
+  },
+  {
+   "name": "drought_8km",
+   "trouble": "drought",
+   "km": 8,
+   "heading": 30,
+   "tilt": 30
+  },
+  {
+   "name": "page_none",
+   "lat": -36.6,
+   "lon": 40.4,
+   "km": 45,
+   "heading": 0,
+   "tilt": 60,
+   "ui": true
+  },
+  {
+   "name": "page_taidadin",
+   "lat": -36.6,
+   "lon": 40.4,
+   "km": 45,
+   "heading": 0,
+   "tilt": 60,
+   "ui": true,
+   "page": "Taidadin"
+  },
+  {
+   "name": "film_look",
+   "group": 8,
+   "km": 1.1,
+   "heading": 283,
+   "tilt": 15,
+   "film": 3.5,
+   "to": {
+    "heading": 293
+   }
+  },
+  {
+   "name": "film_town",
+   "group": 8,
+   "km": 1.3,
+   "heading": 95,
+   "tilt": 17,
+   "film": 9,
+   "to": {
+    "km": 0.55,
+    "heading": 128,
+    "tilt": 15
+   }
+  },
+  {
+   "name": "film_water",
+   "group": 1,
+   "at": "landing",
+   "km": 0.11,
+   "heading": 258,
+   "tilt": 18,
+   "film": 7,
+   "to": {
+    "km": 0.15,
+    "heading": 284
+   }
+  },
+  {
+   "name": "film_edge",
+   "lat": -34.6,
+   "lon": 40.4,
+   "km": 34,
+   "heading": 186,
+   "tilt": 20,
+   "film": 6,
+   "to": {
+    "km": 27,
+    "heading": 174
+   }
+  },
+  {
+   "name": "film_climb",
+   "group": 8,
+   "km": 4,
+   "heading": 0,
+   "tilt": 18,
+   "film": 30,
+   "ui": true,
+   "to": {
+    "km": 700,
+    "tilt": 72
+   }
+  }
+ ]
+}

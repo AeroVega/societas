@@ -870,9 +870,9 @@ def _bus(job):
     return name, stem, kind, first, (out * MIX[kind]).astype(np.float32)
 
 
-def _write(path: Path, stereo: np.ndarray) -> None:
+def _write(path: Path, stereo: np.ndarray, rate: int = o.RATE) -> None:
     with wave.open(str(path), "wb") as f:
-        f.setparams((2, 2, o.RATE, 0, "NONE", "PCM"))
+        f.setparams((2, 2, rate, 0, "NONE", "PCM"))
         f.writeframes((np.clip(stereo.T, -1, 1) * 32767).round().astype("<i2").tobytes())
 
 
@@ -887,8 +887,18 @@ ENCODE = """
 import aud, sys
 for line in open(sys.argv[-1], encoding="utf-8"):
     a, b = line.rstrip("\\n").split("|")
-    aud.Sound.file(a).write(b, 44100, aud.CHANNELS_STEREO, aud.FORMAT_S16, aud.CONTAINER_OGG, aud.CODEC_VORBIS, 112000, 4096)
+    aud.Sound.file(a).write(b, int(sys.argv[-2]), aud.CHANNELS_STEREO, aud.FORMAT_S16, aud.CONTAINER_OGG, aud.CODEC_VORBIS, 112000, 4096)
 """
+
+
+def encode(pairs: list, rate: int = o.RATE) -> None:
+    """Writes each (wav, ogg) pair's Ogg file."""
+    with tempfile.TemporaryDirectory() as folder:
+        script, files = Path(folder) / "encode.py", Path(folder) / "files.txt"
+        script.write_text(ENCODE, encoding="utf-8")
+        files.write_text("".join(f"{a}|{b}\n" for a, b in pairs), encoding="utf-8")
+        subprocess.run([_blender(), "--background", "--factory-startup", "--python-exit-code", "1", "--python", str(script), "--", str(rate), str(files)],
+                       check=True, stdout=subprocess.DEVNULL)
 
 
 def main() -> None:
@@ -936,13 +946,10 @@ def main() -> None:
                 for stem, x in made[p.name].items():
                     file = p.name if stem == "all" else f"{p.name}_{stem}"
                     _write(Path(folder) / (file + ".wav"), hold(x * gain * fade))
-                    todo.append(f"{Path(folder) / (file + '.wav')}|{OUT / (file + '.ogg')}")
+                    todo.append((Path(folder) / (file + '.wav'), OUT / (file + '.ogg')))
                 if mixes:
                     _write(mixes / (p.name + ".wav"), hold(whole[p.name] * gain * fade))
-        script, files = Path(folder) / "encode.py", Path(folder) / "files.txt"
-        script.write_text(ENCODE, encoding="utf-8")
-        files.write_text("\n".join(todo) + "\n", encoding="utf-8")
-        subprocess.run([_blender(), "--background", "--factory-startup", "--python-exit-code", "1", "--python", str(script), "--", str(files)], check=True, stdout=subprocess.DEVNULL)
+        encode(todo)
     lengths = OUT / "lengths.json"
     known = json.loads(lengths.read_text()) if lengths.exists() else {}
     known.update({p.name: round(p.length, 3) for p in pieces})

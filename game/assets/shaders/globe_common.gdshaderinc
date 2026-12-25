@@ -8,6 +8,7 @@ uniform sampler2D data_b : filter_nearest, repeat_disable;  // biome id, wind ea
 uniform sampler2D data_c : filter_nearest, repeat_disable;  // slope east, slope north (m/km), annual precipitation mm/yr
 uniform sampler2D data_d : filter_nearest, repeat_disable;  // cloud cover, ocean current east, north (m/s), seasonal ice range
 uniform sampler2D data_e : filter_nearest, repeat_disable;  // 8 bits: ash, haze, steam, current heat (fetch_e decodes)
+global uniform float u_weather_on;   // how much of a cast's weather this height shows: 0 from high altitude (air_view.gd)
 uniform sampler2D data_f : filter_nearest, repeat_disable;  // 8 bits: life's arrival (two bytes), its cover, wet ground (fetch_f decodes)
 uniform sampler2D data_g : filter_nearest, repeat_disable;  // 8 bits, Part 2: soil water, fields, crop, flood (fetch_g decodes)
 uniform sampler2D data_h : filter_nearest, repeat_disable;  // 8 bits, Part 2: culture id, night lights, pop density, territory flags
@@ -183,7 +184,7 @@ vec3 fetch_f(int id) {
 	vec4 f = texelFetch(data_f, texel(id), 0);
 	float code = round(f.r * 255.0) * 256.0 + round(f.g * 255.0);
 	if (hard_age_shown > 0.0) f.b *= mix(1.0, texelFetch(hard_age, texel(id), 0).r, hard_age_shown);
-	return vec3(code >= 65535.0 ? 1e7 : code / arrival_per_myr, f.b, f.a);
+	return vec3(code >= 65535.0 ? 1e7 : code / arrival_per_myr, f.b, f.a * u_weather_on);   // no wet ground from high altitude
 }
 
 // Texture G (sprint 6, Part 2): the last season's soil water relative to

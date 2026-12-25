@@ -820,6 +820,16 @@ func _next_alert(kind: String) -> void:
 	main.show_problem(items[i]["direction"])
 
 
+# A stretch of time to come, in words: "3 months", "2 years".
+static func span(years: float) -> String:
+	if years * 12.0 < 1.0:
+		return "less than a month"
+	var m := roundi(years * 12.0)
+	if m < 24:
+		return "%d month%s" % [m, "" if m == 1 else "s"]
+	return "%d years" % roundi(years)
+
+
 # --- The armed tool's preview ---------------------------------------------------------------
 
 func _mark_forecast(g: Dictionary, reading: String, change: float) -> void:
@@ -870,6 +880,7 @@ func _update_preview(state: Dictionary) -> void:
 	key += "|%d|%d|%s|%s|%s" % [hash(pv.get("effects", [])), main.wind_turn, str(turning), str(pinned), str(pv.get("affordable", true))]
 	if not river:
 		key += "|%s|%s" % [pv.get("river_group", -1), pv.get("river_change", 0.0)]
+	key += "|%d" % main.weather_for
 	if pinned:
 		key += "|%d|%d" % [hash(main.weather_target), state.society.season]
 	if key == _preview_key:
@@ -919,9 +930,13 @@ func _update_preview(state: Dictionary) -> void:
 				balance.add_theme_color_override("font_color", UiTheme.WARN if losing > 0 else UiTheme.VALUE)
 				_preview_box.add_child(balance)
 		var shown := 0
+		if not river and main.weather_for >= 0:
+			_promised_row(pv, pinned)
 		for fx in pv.get("effects", []):
 			if shown >= 4:
 				break
+			if not river and int(fx.group) == main.weather_for:
+				continue
 			var row := _effect_row(fx, river)
 			if row == null:
 				continue
@@ -934,7 +949,7 @@ func _update_preview(state: Dictionary) -> void:
 			_preview_box.add_child(row)
 			shown += 1
 		if shown == 0:
-			_preview_box.add_child(_muted("Little change expected in food supplies"))
+			_preview_box.add_child(_muted("Little change expected in food supplies" if river or main.weather_for < 0 else "Little change expected for anyone else"))
 		if not river and pv.get("river_group", -1) >= 0:
 			var g: Dictionary = main.sim.get_group(pv.river_group)
 			if not g.is_empty():
@@ -1161,6 +1176,28 @@ func _price(cost: float, sure: bool) -> void:
 func _named(fx: Dictionary) -> String:
 	var g: Dictionary = main.sim.get_group(int(fx.get("group", -1)))
 	return GameShell.name_of(g) if not g.is_empty() else Game.sentence(String(fx.get("place", "")))
+
+
+# The community this weather was opened for, always first: what it would do for them, or that it misses them.
+func _promised_row(pv: Dictionary, pinned: bool) -> void:
+	var g: Dictionary = main.sim.get_group(main.weather_for)
+	if g.is_empty():
+		return
+	for fx in pv.get("effects", []):
+		if int(fx.group) != main.weather_for:
+			continue
+		var delta := (float(fx.food_after) - float(fx.food_before)) * 12
+		var row := _effect_row(fx, false)
+		_preview_box.add_child(row if row != null else ShellPage.fact(GameShell.name_of(g), "no change in food expected", ShellTheme.MUTED))
+		if pinned:
+			_mark_forecast(g, "food %+.1f mo" % delta if absf(delta) >= 0.12 else "little change", delta)
+		return
+	var what: String = "The rain" if main.weather_rule(main.weather_tool).rain_mm > 0 else "This weather"
+	var line := ShellTheme.label("%s will not reach %s." % [what, GameShell.name_of(g)], ShellTheme.BODY, UiTheme.WARN, ShellTheme.bold())
+	line.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	_preview_box.add_child(line)
+	if pinned:
+		_mark_forecast(g, "not reached", -1.0)
 
 
 func _effect_row(fx: Dictionary, river: bool) -> Control:
