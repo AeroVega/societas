@@ -544,6 +544,9 @@ func _wet(a: Dictionary, at: Vector2, ahead: Vector2, sun: Vector3) -> void:
 	var top: float = {"trenchweaver": 0.175, "floewinder": 0.145, "skerryback": 0.21}[a.kind] * a.k.unit
 	var out := smoothstep(0.0, 0.4, (top - a.sink) / top)
 	_give(about.material_override, {"broken": out, "speed": a.k.pace * a.effort, "shown": a.show, "sun_ws": sun, "up_ws": a.dir})
+	if Time.get_ticks_msec() > a.get("haze_ms", 0):
+		a.haze_ms = Time.get_ticks_msec() + 500
+		_give(a.mat, {"uncharted": main.globe.haze_at(a.dir), "by_land": GraphicsQuality.level() == GraphicsQuality.HIGH and main.region_view.terrain_at(a.dir)})
 	for m: MeshInstance3D in a.marks:
 		_give(m.material_override, {"shown": a.show * _ice_shown(a), "sun_ws": sun, "up_ws": a.dir})
 

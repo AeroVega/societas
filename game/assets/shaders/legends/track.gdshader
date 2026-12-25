@@ -24,7 +24,8 @@ void vertex() {
 	v_along = normalize((MODEL_MATRIX * vec4(TANGENT, 0.0)).xyz);
 	v_across = normalize((MODEL_MATRIX * vec4(cross(NORMAL, TANGENT), 0.0)).xyz);
 	// Clear of the ground it lies on, along the line of sight.
-	VERTEX = (MODELVIEW_MATRIX * vec4(VERTEX, 1.0)).xyz * 0.996;
+	VERTEX = (MODELVIEW_MATRIX * vec4(VERTEX, 1.0)).xyz;
+	VERTEX *= 1.0 - max(0.004, min(1.0 * length(MODELVIEW_MATRIX[1].xyz) / max(length(VERTEX), 1e-9), 0.1));
 	POSITION = PROJECTION_MATRIX * vec4(VERTEX, 1.0);
 	VERTEX = (inverse(MODELVIEW_MATRIX) * vec4(VERTEX, 1.0)).xyz;
 }

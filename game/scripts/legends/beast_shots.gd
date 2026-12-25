@@ -135,6 +135,8 @@ func _film_of(kind: String, a: Dictionary, away: float, off: float, tilt: float)
 	var folder := dir.path_join(kind)
 	DirAccess.make_dir_recursive_absolute(folder)
 	var start := atan2(a.heading.x, a.heading.y) + PI + off
+	_look(a, away, off, tilt)
+	await _settle(a.dir)
 	for i in int(FILM_S * FILM_FPS):
 		main.flow_time += 1.0 / FILM_FPS
 		_look(a, away, start + 0.05 * i / FILM_FPS - atan2(a.heading.x, a.heading.y) - PI, tilt)

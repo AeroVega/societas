@@ -19,7 +19,9 @@ uniform vec3 sun_ws = vec3(0.0, 1.0, 0.0);
 uniform sampler2D noise_tex : hint_default_white, filter_linear_mipmap_anisotropic, repeat_enable;
 
 void vertex() {
-	VERTEX = (MODELVIEW_MATRIX * vec4(VERTEX, 1.0)).xyz * 0.997;
+	// Clear of the sea's own surface, along the line of sight: at least three metres, for its tiles sag and round.
+	VERTEX = (MODELVIEW_MATRIX * vec4(VERTEX, 1.0)).xyz;
+	VERTEX *= 1.0 - max(0.003, min(3.0 * length(MODELVIEW_MATRIX[1].xyz) / max(length(VERTEX), 1e-9), 0.1));
 	POSITION = PROJECTION_MATRIX * vec4(VERTEX, 1.0);
 	VERTEX = (inverse(MODELVIEW_MATRIX) * vec4(VERTEX, 1.0)).xyz;
 }

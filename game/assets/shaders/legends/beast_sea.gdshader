@@ -11,6 +11,8 @@ uniform float sink = 0.0;            // metres its back lies under the water's s
 uniform float murk = 0.10;           // how much a metre of this water hides
 uniform vec3 water : source_color = vec3(0.05, 0.20, 0.24);
 uniform vec3 eye_m = vec3(0.0, 100.0, 0.0);   // the camera in the model's own metres
+uniform float uncharted = 0.0;       // how far the unknown sea is washed out there (region_haze, globe_common.gdshaderinc)
+uniform bool by_land = false;        // over streamed terrain that wash is cooler and darker
 uniform float swell = 0.35;          // metres
 varying float v_slant;               // metres of water along the way the light comes back
 
@@ -49,6 +51,8 @@ void fragment() {
 	// Light gathers and spreads under a moving surface.
 	float net = 1.0 - abs(texture(noise_tex, v_rest.xy * 0.09 + vec2(t * 0.021, t * 0.014)).r + texture(noise_tex, v_rest.yx * 0.13 - vec2(t * 0.016, 0.0)).r - 1.0) * 2.4;
 	vec3 wet = col * left * (0.75 + 0.55 * smoothstep(0.5, 1.0, net)) + water * (1.0 - left) * 0.55;
+	float lum = dot(wet, vec3(0.299, 0.587, 0.114));
+	wet = mix(wet, by_land ? vec3(0.79, 0.86, 0.94) * lum : mix(mix(vec3(lum), vec3(0.93, 0.83, 0.64) * (0.52 + 0.62 * lum), 0.65), vec3(0.80, 0.76, 0.68), 0.15), uncharted);
 	float froth = smoothstep(0.55, 0.15, abs(over)) * smoothstep(0.42, 0.62, texture(noise_tex, v_rest.xy * 0.31 + vec2(t * 0.03, 0.0)).r);
 	float damp = smoothstep(3.0, 0.0, over);
 	col = mix(col * mix(1.0, 0.62, damp), wet, under);
