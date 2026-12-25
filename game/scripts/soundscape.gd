@@ -1,5 +1,5 @@
 # Original score for Societas. The pieces are written and played by tools/score.py, the single
-# instruments and the sounds of the world by tools/compose.py.
+# instruments and the sounds of the world by tools/compose.py, the rain (rain_sound.gd) by tools/rain.py.
 # Music runs on wall time. The simulation supplies cues, never a metronome.
 #
 # A piece is three stems that sound together (ground, hands, voice), so the world can thin or fill
@@ -9,7 +9,7 @@ extends Node
 const GUT := preload("res://assets/audio/gut.wav")
 const REED := preload("res://assets/audio/reed.wav")
 const CLAY := preload("res://assets/audio/clay.wav")
-const BEDS := [preload("res://assets/audio/wind.wav"), preload("res://assets/audio/rain.wav"), preload("res://assets/audio/embers.wav"),
+const BEDS := [preload("res://assets/audio/wind.wav"), preload("res://assets/audio/embers.wav"),
 	preload("res://assets/audio/surf.wav"), preload("res://assets/audio/under.wav")]
 # The opening: a pad under the field of rocks, a swell before each great body and its blow.
 # formation_film.gd says when.
@@ -49,8 +49,9 @@ const LINES := [
 var _world: Node
 var _bed: Array[AudioStreamPlayer] = []
 var _notes: Array[AudioStreamPlayer] = []
+var _rain := RainSound.new()
 var _pitch_gain := {}
-var _target := [0.0, 0.0, 0.0, 0.0, 0.0]
+var _target := [0.0, 0.0, 0.0, 0.0]
 var _phrase := []
 var _time := 0.0
 var _next_phrase := 0.0
@@ -107,6 +108,7 @@ func _ready() -> void:
 		var p := _player()
 		p.stream = clip
 		_bed.append(p)
+	add_child(_rain)
 	for i in MAX_VOICES:
 		_notes.append(_player())
 	_pad = _player()
@@ -129,6 +131,7 @@ func stop_all() -> void:
 		p.stop()
 	for deck in _decks:
 		deck.player.stop()
+	_rain.stop()
 
 
 func enter(world: Node) -> void:
@@ -141,6 +144,7 @@ func enter(world: Node) -> void:
 	if world != null:
 		for piece in BEFORE + AGES + ANSWERS:
 			_fetch(piece)
+		_rain.fetch()
 		_next_piece = _time + 2.0
 	else:
 		_next_piece = _time + 0.6
@@ -444,6 +448,7 @@ func _process(delta: float) -> void:
 				p.volume_db = -80
 		else:
 			p.volume_linear = maxf(0.00001, level)
+	_rain.mix(delta, ambience * _duck)
 	if music <= 0:
 		_phrase.clear()
 		_next_phrase = _time + 0.35
@@ -511,7 +516,8 @@ func _signal(notes: Array, tone: AudioStream = CLAY, chord := "") -> void:
 
 
 func _listen() -> void:
-	_target = [0.055, 0.0, 0.0, 0.0, 0.0]
+	_target = [0.055, 0.0, 0.0, 0.0]
+	_rain.quiet()
 	_hungry = false
 	_near = 0.0
 	if is_instance_valid(Game.stage):
@@ -545,11 +551,8 @@ func _listen() -> void:
 	_hungry = bool(so.get("any_hungry", false))
 	_near = close
 	if close > 0.0:
-		_target[2] = maxf(_target[2], float(_world.sim.soundscape_hearth_presence(focus, radius, bool(fire.active), int(fire.bearer))) * close)
-	for e in so.events:
-		if e.rain_mm > 0:
-			var fraction := focus.angle_to(e.direction) * radius / maxf(e.radius_km, 1.0)
-			_target[1] = maxf(_target[1], close * _world.air.weather_on() * e.clouds * 0.66 * clampf(1.2 - fraction, 0, 1))   # heard only from where it is seen
+		_target[1] = maxf(_target[1], float(_world.sim.soundscape_hearth_presence(focus, radius, bool(fire.active), int(fire.bearer))) * close)
+	_rain.listen(_world)
 	var now := {"acumen": so.acumen, "third": fire.get("outcome", -1), "gift": so.bowl.get("record", -1), "bearer": fire.bearer, "origin": fire.origin,
 		"homes": fire.branches, "verdict": fire.verdict, "rain": so.last_weather,
 		"promise": so.promises.current, "finished": so.promises.elapsed == so.promises.duration}
