@@ -182,6 +182,19 @@ struct Command {
         c.text = group >= 0 ? std::to_string(group) : std::string();
         return c;
     }
+    static Command inspire(int32_t group, int32_t choice) {
+        Command c;
+        c.type = CommandType::Inspire;
+        c.act = group;
+        c.speed_index = choice;
+        return c;
+    }
+    static Command peace_council(int32_t war_record) {
+        Command c;
+        c.type = CommandType::PeaceCouncil;
+        c.act = war_record;
+        return c;
+    }
     static Command generation_jump(bool start) {
         Command c;
         c.type = CommandType::GenerationJump;

@@ -81,6 +81,7 @@ var _wars: Array[Dictionary] = []
 var _target := UiTheme.note("")
 var _effects := UiTheme.note("")
 var _terms := UiTheme.note("")
+var _goal := VBoxContainer.new()      # what it would be judged by, before it is paid for
 var _spend: Button
 var _find: Button
 var _archive := VBoxContainer.new()
@@ -143,10 +144,13 @@ func setup(game: Node) -> void:
 	head.add_child(ShellTheme.button("Choose another", _show_list.bind(true)))
 	_effects.add_theme_color_override("font_color", UiTheme.TEXT)
 	_chosen.add_child(_effects)
-	_council.item_selected.connect(func(_i): _council_terms(main.state.society))
+	_council.item_selected.connect(func(_i):
+		_council_terms(main.state.society)
+		_show_goal())
 	_council.hide()
 	_chosen.add_child(_council)
 	_chosen.add_child(_terms)
+	_chosen.add_child(_goal)
 	_find = UiTheme.button("Find a community", _find_home)
 	_chosen.add_child(_find)
 	_spend = ShellTheme.button("", _apply, "PrimaryButton")
@@ -286,6 +290,17 @@ func _visit() -> void:
 		if (main.region_view.close or (main.locked() and main.sim.knows_place(g.direction))) and map_points.size() > 1:
 			var radius: float = map_points.back().angle
 			main.frame_family(g.direction, minf(radius, 0.06))
+
+
+# The goal, its numbers and what may stand in the way, from the world as it stands (sim/play.h, goal_of).
+func _show_goal() -> void:
+	ShellTheme.empty(_goal)
+	if _spend.disabled:
+		return   # it can't be done here now, and the terms say why
+	var said: Dictionary = main.sim.peace_council_goal(_wars[_council.selected].war_record) if _doing == PEACE_COUNCIL else main.sim.inspire_goal(_group, _doing)
+	var box := ShellPage.goal(String(said["goal"]), String(said["caveat"]), main.mode_rules().get("earned_jump", false))
+	if box != null:
+		_goal.add_child(box)
 
 
 func _apply() -> void:
@@ -513,7 +528,7 @@ func refresh(so: Dictionary) -> void:
 	var g := _current()
 	_target.text = "No community here. Browse for another home."
 	if not g.is_empty():
-		_target.text = "%s\n%s people, %s, %s of food stored" % [GameShell.name_of(g),
+		_target.text = "%s\n%s people, %s, %s of food in their stores" % [GameShell.name_of(g),
 			Part2Hud.num(g.population), "farming" if g.farming else "no fields", Part2Hud.months(g.stores_years)]
 	if i == PEACE_COUNCIL:
 		map_points = []
@@ -578,6 +593,7 @@ func refresh(so: Dictionary) -> void:
 			_terms.text = "A Great Person already lives here." if i in BIRTHS else "This people already holds that belief."
 			if _is_envoy(i):
 				_terms.text = "No peaceful neighbour needs this intervention."
+	_show_goal()
 	var using_now := {}
 	for action in BIRTHS:
 		using_now[action] = 0

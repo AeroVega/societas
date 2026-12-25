@@ -1316,10 +1316,9 @@ void apply_lake_surface(
 // Separated from terrain lighting so rings remain crisp on both day and night sides.
 vec3 apply_surface_indicators(vec3 col, vec3 up, inout vec3 glow_out) {
 	if (cursor_angle > 0.0) {
-		float ang = acos(clamp(dot(up, cursor_dir), -1.0, 1.0));
-		float ring = 1.0 - smoothstep(0.0, cursor_width, abs(ang - cursor_angle));
-		col = mix(col, cursor_color, ring * 0.85);
-		glow_out += cursor_color * ring * 0.45;
+		vec2 ring = cursor_ring(up);
+		col = mix(col * (1.0 - 0.3 * ring.y), cursor_color, ring.x * 0.85);
+		glow_out += cursor_color * ring.x * 0.2;
 	}
 	if (shock_radius > 0.0) {
 		// The blast's front: a thin, broken line of raised dust, uneven as it crosses the land.
@@ -1336,12 +1335,12 @@ vec3 apply_surface_indicators(vec3 col, vec3 up, inout vec3 glow_out) {
 		float breathe = 0.72 + 0.28 * sin(TIME * 3.1);
 		for (int i = 0; i < mark_count; i++) {
 			float ang = acos(clamp(dot(up, marks[i].xyz), -1.0, 1.0));
-			float width = max(marks[i].w * 0.045, 0.0012);
+			float width = max(fwidth(ang) * 2.2, 1e-7);   // a line of a few pixels at every height
 			float ring = 1.0 - smoothstep(0.0, width, abs(ang - marks[i].w));
 			float inside = (1.0 - smoothstep(marks[i].w * 0.85, marks[i].w, ang)) * 0.08;
 			float m_amt = clamp(max(ring * 0.9, inside), 0.0, 1.0) * mark_colors[i].a * breathe;
 			col = mix(col, mark_colors[i].rgb, m_amt);
-			glow_out += mark_colors[i].rgb * ring * mark_colors[i].a * breathe * 0.55;
+			glow_out += mark_colors[i].rgb * ring * mark_colors[i].a * breathe * 0.2;
 		}
 	}
 	if (probe_on > 0.0) {

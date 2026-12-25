@@ -688,9 +688,9 @@ void seasonal_culture(Ctx &x) {
                 RecordEntry e;
                 e.years = x.now;
                 e.kind = RecordKind::Culture;
-                e.title = "The chief's stores feed " + g.place;
-                e.text = "From the stores at " + seat->place + ", the chief of " + who(x, pp.id) + " sends food for " +
-                         people_words(gave * 4.0) + " for a season to " + g.place + ", where they were going short.";
+                e.title = "The chief's stores feed " + town(g);
+                e.text = "From the stores at " + town_in(*seat) + ", the chief of " + who(x, pp.id) + " sends food for " +
+                         people_words(gave * 4.0) + " for a season to " + town_in(g) + ", where they were going short.";
                 e.cause = "Every village within reach gives the chief a share of its harvest; in a lean season, he gives it back.";
                 e.effect = "Hunger is spread across the chief's villages instead of falling on one.";
                 e.has_place = true;
@@ -917,7 +917,7 @@ void tell_practice(Ctx &x, People &pp, int p, const Group &g) {
     e.years = x.now;
     e.kind = RecordKind::Culture;
     e.title = sentence(who(x, pp.id)) + " " + verbs[p];
-    e.text = "At " + g.place + ": " + practice_does(p);
+    e.text = "At " + town_in(g) + ": " + practice_does(p);
     std::string word = "They call it \"" + c.word[p] + "\"";
     if (c.word_from[p] >= 0 && c.word_from[p] != pp.id)
         word += ", " + who(x, c.word_from[p]) + "'s word";
@@ -958,13 +958,13 @@ void tell_practice(Ctx &x, People &pp, int p, const Group &g) {
         v.people = pp.id;
         v.group = g.id;
         v.place = e.place;
-        v.where = g.place;
+        v.where = town(g);
         v.role = VoiceRole::Elder;
         v.topic = VoiceTopic::Trade;
         v.speaker = person_name(x.world.seed(), key_of(x.world.seed(), 0xCA9, static_cast<uint64_t>(g.id), static_cast<uint64_t>(p)));
         v.text = said[p];
         v.truth = e.text;
-        e.next = v.text + "   /   " + v.speaker + ", an elder at " + g.place;
+        e.next = v.text + "   /   " + v.speaker + ", an elder at " + town(g);
         s.voices.push_back(std::move(v));
         if (s.voices.size() > chronicles::kKept) s.voices.erase(s.voices.begin());
     }
@@ -979,7 +979,7 @@ void tell_practice(Ctx &x, People &pp, int p, const Group &g) {
     ev.group_id = g.id;
     ev.people_id = pp.id;
     ev.subkind = p;
-    ev.place_name = g.place;
+    ev.place_name = town(g);
     ev.first = peoples_using <= 1 ? news::FirstScope::World : news::FirstScope::People;
     notify_event(x, std::move(ev));
 }
@@ -994,7 +994,7 @@ void tell_fade(Ctx &x, People &pp, int p, const std::string &why, const Vec3 &wh
     e.kind = RecordKind::Culture;
     e.title = "The " + std::string(what[p]) + " of " + who(x, pp.id) + " fall out of use";
     e.text = "Since year " + thousands(year_number(x, c.practice_since[p])) + " their villages used " + practice_name(p) +
-             "; now hardly any do.";
+             "; now none does to speak of.";
     e.cause = why;
     e.effect = "They still know how: should the need come back, it comes back faster than it came.";
     e.has_place = true;
@@ -1289,7 +1289,7 @@ void yearly_culture(Ctx &x) {
                     continue;
                 }
                 tell_practice(x, pp, p, *best);
-            } else if (c.practice_since[p] >= 0.0 && best->culture.use[p] < 0.12f) {
+            } else if (c.practice_since[p] >= 0.0 && best->culture.use[p] < kFaded) {
                 const size_t bi = static_cast<size_t>(best - s.groups.data());
                 tell_fade(x, pp, p, fade_words(x, *best, p, fit_of(x, *best, p, yr), gate_of(x, *best, p, bi, yr)),
                           world.grid().center(best->cell));
@@ -1333,7 +1333,7 @@ void yearly_culture(Ctx &x) {
             {0.2 * canals + 0.25 * canals, "canals dug together"},
             {0.15 * war_recent + 0.25 * war_recent, "war"},
             {0.1 * trade, "trade with other peoples"},
-            {0.3 * std::clamp((big ? big->population : 0.0) / 2500.0, 0.0, 1.0), "a great village at " + (big ? big->place : std::string("their heart"))},
+            {0.3 * std::clamp((big ? big->population : 0.0) / 2500.0, 0.0, 1.0), "a great village at " + (big ? town_in(*big) : std::string("their heart"))},
         };
         std::sort(why.begin(), why.end(), [](const auto &l, const auto &r) { return l.first > r.first; });
         const Polity was = c.polity;
@@ -1365,8 +1365,8 @@ void yearly_culture(Ctx &x) {
             e.people = pp.id;
             e.cause_record = c.polity_record;
             if (now == Polity::Chiefs) {
-                e.title = sentence(who(x, pp.id)) + " follow a chief at " + (seat ? seat->place : std::string("their heart"));
-                e.text = "One man at " + (seat ? seat->place : std::string("their greatest village")) +
+                e.title = sentence(who(x, pp.id)) + " follow a chief at " + (seat ? town(*seat) : std::string("their heart"));
+                e.text = "One man at " + (seat ? town_in(*seat) : std::string("their greatest village")) +
                          " now decides for the villages around: a great hall stands there.";
                 e.cause = "What their life asks of them: " + reasons + ".";
                 e.effect = "Every village within " + thousands(kSeatReach) + " days gives him a share of its harvest; in lean seasons he gives it to the hungry. "
@@ -1433,7 +1433,7 @@ void yearly_culture(Ctx &x) {
                     e.years = x.now;
                     e.kind = RecordKind::Culture;
                     e.title = "The villages of " + who(x, pp.id) + " refuse the chief's share";
-                    e.text = "Villages that went hungry while they fed the stores at " + seat->place + " keep their harvests.";
+                    e.text = "Villages that went hungry while they fed the stores at " + town_in(*seat) + " keep their harvests.";
                     e.cause = "His share was taken in hungry years, and from villages far from his hall.";
                     e.effect = "The chief's hold weakens: without his share, he cannot feed the hungry or call the hands.";
                     e.has_place = true;

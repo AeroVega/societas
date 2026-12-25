@@ -834,7 +834,7 @@ func _sync_watches(so: Dictionary) -> void:
 		var k := int(w["record"])
 		var now := int(w["state"])
 		if _watch_seen.has(k) and int(_watch_seen[k]) == 0 and now != 0:
-			main.ui.flash("“%s” %s." % [String(w["what"]), "held" if now == 1 else "did not hold"])
+			main.ui.flash("“%s” %s." % [String(w["what"]), String(w["verdict"])])
 		_watch_seen[k] = now
 	var run := [main.state.get("paused", false), so.get("run_until", 0)]
 	if run != _run_seen:

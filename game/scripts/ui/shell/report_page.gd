@@ -62,7 +62,7 @@ func _covers(j: Dictionary, site: Dictionary) -> void:
 		if int(w["record"]) == int(site.get("record", -1)):
 			first = name
 		elif int(w["state"]) != 0 and judged > float(j.get("report_from", 0.0)) and judged <= float(j.get("report_years", 0.0)):
-			var line := "%s %s" % [name, "held" if int(w["state"]) == 1 else "did not hold"]
+			var line := "%s %s" % [name, String(w["verdict"])]
 			others[line] = int(others.get(line, 0)) + 1
 	if first == "" and others.is_empty():
 		return
@@ -80,11 +80,8 @@ func _judged(site: Dictionary) -> void:
 			continue
 		var g: Dictionary = main.sim.get_group(int(w["group"]))
 		var box := section("What your change did")
-		box.add_child(fact("%s, at %s" % [deed(String(w["what"]), String(g.get("place", ""))), String(w["place"])],
-			"Held" if int(w["state"]) == 1 else "Did not hold", ShellTheme.GAIN if int(w["state"]) == 1 else ShellTheme.LOSS))
-		box.add_child(para(String(w["outcome"])))
-		box.add_child(small("Judged two years after you acted. " + preload("res://scripts/ui/shell/generations_page.gd").basis(w)
-			if int(w["aim"]) != 3 and int(w["aim"]) != 4 else preload("res://scripts/ui/shell/generations_page.gd").basis(w)))
+		box.add_child(fact("%s, at %s" % [deed(String(w["what"]), String(g.get("place", ""))), String(w["place"])], ""))
+		preload("res://scripts/ui/shell/generations_page.gd").result(w, box)
 		return
 
 

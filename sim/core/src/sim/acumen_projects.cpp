@@ -86,10 +86,10 @@ Society::ProjectPlan Society::plan_project(int32_t id, int kind) const {
     const auto *host = group(id);
     if (!host || host->population <= 0.0 || host->survival.mobile())
         return {false, -1, -1, "Choose a settled community."};
-    const bool already = std::any_of(projects.begin(), projects.end(), [&](const auto &p) {
-        return p.kind == kind && p.site == id;
-    });
-    if (already) return {false, -1, -1, "This town has already convened one this year."};
+    for (const auto &p : projects)
+        if (p.kind == kind && p.site == id)
+            return {false, -1, -1, kind == TradeFair && p.reading == 0 ? "You have called one here: it gathers next season."
+                                                                       : "This town has held one within the last year."};
     if (kind == HarvestFeast) {
         const double grain = host->population / 48.0;
         const bool ready = host->rank >= static_cast<int>(SettlementLevel::Town) &&
@@ -103,7 +103,7 @@ Society::ProjectPlan Society::plan_project(int32_t id, int kind) const {
             if (c.group_a != id && c.group_b != id) continue;
             if (trading(c, season_start_years) && !market_truce(c.a, c.b)) {
                 const auto *other = group(c.group_a == id ? c.group_b : c.group_a);
-                if (other) return {true, c.a, c.b, "Convene a four-year truce with the traders at " + other->place + "."};
+                if (other) return {true, c.a, c.b, "Convene a four-year truce with the traders at " + detail::town(*other) + "."};
             }
         }
         return {false, -1, -1, "Requires peaceful trade with another people at this market."};
@@ -152,7 +152,7 @@ void Society::begin_project(int32_t id, int kind, const HexGrid &grid, double no
         for (auto &contact : contacts)
             if ((contact.group_a == id || contact.group_b == id) && trading(contact, now))
                 contact.culture.familiar = std::min(1.0, contact.culture.familiar + 0.04);
-        e.text = "The feast at " + host->place + " used " + detail::mana_text(used * 12.0) +
+        e.text = "The feast at " + detail::town_in(*host) + " used " + detail::mana_text(used * 12.0) +
                  " person-months of grain. The town kept " + detail::months_words(host->stores / host->population) +
                  " of food in store.";
     } else if (kind == CensusRoll) {
@@ -207,7 +207,12 @@ void Society::season_projects(SocietyWorld &world, double now, bool harvest, Spe
                 ++cargoes;
                 delivered += r.cargo_arrived;
             }
-            if (cargoes >= 2 && host) {
+            for (Watch &w : play.watches)  // what the fair is judged by (goals.cpp)
+                if (w.record == p.record && w.aim == Aim::Fair) {
+                    w.made = cargoes >= modes::kFairCargoes && host ? cargoes : -1.0;
+                    w.amount = delivered;
+                }
+            if (cargoes >= modes::kFairCargoes && host) {
                 for (const auto &r : routes) {
                     if (r.cargo_years != now || (r.from != p.site && r.to != p.site)) continue;
                     challenges.witness_event(challenges::Board::Fair, p.site, host->cell, world,
@@ -217,7 +222,7 @@ void Society::season_projects(SocietyWorld &world, double now, bool harvest, Spe
                     if ((c.group_a == p.site || c.group_b == p.site) && trading(c, now))
                         c.culture.familiar = std::min(1.0, c.culture.familiar + 0.08);
                 log(p, "The trade fair gathers", std::to_string(cargoes) + " cargoes brought " +
-                    detail::mana_text(delivered) + " units of goods to and from " + host->place + ".", host->cell);
+                    detail::mana_text(delivered) + " units of goods to and from " + detail::town_in(*host) + ".", host->cell);
             } else {
                 // A season without enough real cargo never turns into a paid fair.
                 acumen = std::min(100000000, acumen + cost(TradeFair));

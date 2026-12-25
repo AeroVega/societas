@@ -80,8 +80,9 @@ var _ground_bound := false
 var _course_serial := -1
 var _ground_version := -1
 var _streamed_shaping := -1     # 1: the tiles are Part 1's, 0: Part 2's
-var _revisions := {}            # Part 1: tile key -> how often its ground has changed (SimCore.tile_revisions)
+var _revisions := {}            # tile key -> how often its ground has changed (SimCore.tile_revisions)
 var _revisions_for := []
+var _ground_seen := []          # _ground_now as the drawn tiles were last checked against it
 var _refresh := {}              # tiles being drawn again: key -> true until the last of them is built
 var _refreshed: Array[Dictionary] = []  # and those ready, put in together so neighbours keep one edge
 var _ground_asked_ms := 0
@@ -246,17 +247,14 @@ func set_society_season(season: float, year: int) -> void:
 
 
 func set_river_mask(mask: RiverMask) -> void:
-	# A GPU window recenter keeps its serial. A changed course invalidates
-	# the terrain generation before any of its old jobs can be published.
+	# A GPU window recenter keeps its serial. A changed course is drawn into the tiles it runs
+	# through (_stale), while the rest of the land stands.
 	if mask.serial != _course_serial:
 		_course_serial = mask.serial
 		var chart: Image = (mask.chart if mask.chart != null else main.sim.basin_map()) if mask.has_global else null
 		main.globe._set_surface("basins_on", chart != null)
 		if chart != null:
 			main.globe._set_surface("basins", ImageTexture.create_from_image(chart))
-		if (not _cache.is_empty() or not is_settled()) and not shaping():
-			_invalidate_all()
-			_initialized = side > 0
 	mask.upload_to(_material)
 	mask.upload_to(_interior_material)
 	mask.upload_to(_close_material)
@@ -330,9 +328,7 @@ static func _cube_tile_center_dir(face: int, level: int, tx: int, ty: int) -> Ve
 	return Vector3(core.x, core.z, -core.y)
 
 
-# Part 1 streams the same terrain over the whole planet, once its water has been
-# surveyed. The land changes under the player's hand and with time, so a tile
-# whose ground has changed stays on screen until its new shape is ready.
+# Part 1 streams the same terrain over the whole planet, once its water has been surveyed.
 func shaping() -> bool:
 	return not bool(main.state.get("locked", false))
 
@@ -359,9 +355,9 @@ func sync_planet(state: Dictionary) -> void:
 		_sync_view()
 
 
-# Initializes/refreshes quadtree streaming state for Part 2. Global land edits or
-# preset detail changes invalidate all cached tiles; frontier expansion only
-# invalidates boundary or newly discovered tiles.
+# Initializes/refreshes quadtree streaming state for Part 2. A new planet or preset detail
+# invalidates all cached tiles. Where an act or time changes the land, only those tiles are
+# drawn again, and each stays on screen until its new shape is ready (_stale).
 func build(state: Dictionary) -> bool:
 	var sp: Dictionary = state.get("species", {})
 	if not sp.get("present", false):
@@ -373,14 +369,14 @@ func build(state: Dictionary) -> bool:
 	var want_side := int(GraphicsQuality.value("tile_side"))
 	var gg := int(state.get("grid_generation", -1))
 	var ls := int(state.get("society", {}).get("land_serial", 0))
-	if gg != _grid_generation or ls != _land_serial or want_side != _tile_side_cur or _streamed_shaping != 0:
+	if gg != _grid_generation or want_side != _tile_side_cur or _streamed_shaping != 0:
 		_invalidate_all()
 		_streamed_shaping = 0
 		main.globe.set_open_world(false)
 		_grid_generation = gg
-		_land_serial = ls
 		_tile_side_cur = want_side
 		side = want_side
+	_land_serial = ls
 	if not _initialized:
 		ensure_ready_sync()
 	return true
@@ -397,7 +393,13 @@ func ensure_ready_sync() -> void:
 
 
 func is_settled() -> bool:
-	return not _waiting and _in_flight.is_empty() and _completed.is_empty()
+	return not _waiting and _in_flight.is_empty() and _completed.is_empty() and _refresh.is_empty() and _refreshed.is_empty() \
+		and (shaping() or not _terrain_vis or _ground_seen == _ground_now())
+
+
+# What the ground under the tiles depends on: the land the player or time changed, and the rivers' courses.
+func _ground_now() -> Array:
+	return [int(main.state.get("version", -1)) if shaping() else _land_serial, _course_serial]
 
 
 func pop_upgraded_l6() -> Array:
@@ -433,6 +435,7 @@ func _invalidate_all() -> void:
 	_cache.clear()
 	_revisions.clear()
 	_revisions_for = []
+	_ground_seen = []
 	_refresh.clear()
 	_refreshed.clear()
 	_waiting = false
@@ -509,13 +512,14 @@ func _install_completed(budget: int) -> void:
 		_refreshed.clear()
 
 
-# Part 1: whether a drawn tile shows ground that has changed since it was built.
+# Whether a drawn tile shows ground that has changed since it was built.
 func _stale(entry: Dictionary) -> bool:
 	return int(_revisions.get(int(entry["key"]), 0)) > int(entry["revision"])
 
 
 func _read_revisions(keys: PackedInt64Array) -> void:
-	var now := [int(main.state.get("version", -1)), _course_serial, hash(keys)]
+	_ground_seen = _ground_now()
+	var now := [_ground_seen, hash(keys)]
 	if now == _revisions_for:
 		return
 	_revisions_for = now
@@ -625,7 +629,7 @@ func _update_streaming(sync_all: bool) -> void:
 	# A still view with nothing on its way draws what it drew: the same eye, aim, lens and detail.
 	if not sync_all and not had_work and tiles_installed == installed_before and not _waiting \
 			and _refresh.is_empty() and _refreshed.is_empty() and ahead.is_empty() \
-			and _streamed_shaping == 0 and _drawn_signature != "" \
+			and _streamed_shaping == 0 and _drawn_signature != "" and _ground_seen == _ground_now() \
 			and cam_pos.distance_squared_to(_stream_cam_pos) < 1e-12 \
 			and rig.target.distance_squared_to(_stream_target) < 1e-12 \
 			and absf(rig.dist - _stream_dist) < 1e-7 and frustum == _stream_frustum and split_factor == _stream_split:
@@ -757,18 +761,17 @@ func _update_streaming(sync_all: bool) -> void:
 		for k in cut[0]:
 			drawn_keys[k] = true
 
-	if _streamed_shaping == 1:
-		_read_revisions(PackedInt64Array(drawn_keys.keys()))
-		if missing.is_empty() and _refresh.is_empty() and _refreshed.is_empty():
-			for k in drawn_keys:
-				if _stale(_cache[k]):
-					_refresh[k] = true
-		for k in _refresh:
-			if _in_flight.has(k) or _pending_install(k) or not _cache.has(k):
-				continue
-			var e: Dictionary = _cache[k]
-			missing.append({"key": k, "face": e["face"], "level": e["level"], "tx": e["tx"], "ty": e["ty"],
-				"known_state": e["known_state"], "again": true, "d2": cam_pos.distance_squared_to(e["cdir"])})
+	_read_revisions(PackedInt64Array(drawn_keys.keys()))
+	if missing.is_empty() and _refresh.is_empty() and _refreshed.is_empty():
+		for k in drawn_keys:
+			if _stale(_cache[k]):
+				_refresh[k] = true
+	for k in _refresh:
+		if _in_flight.has(k) or _pending_install(k) or not _cache.has(k):
+			continue
+		var e: Dictionary = _cache[k]
+		missing.append({"key": k, "face": e["face"], "level": e["level"], "tx": e["tx"], "ty": e["ty"],
+			"known_state": e["known_state"], "again": true, "d2": cam_pos.distance_squared_to(e["cdir"])})
 
 	_waiting = not missing.is_empty()
 	# Reserve completed jobs' slots and keys until publication instead of building them again.

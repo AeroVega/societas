@@ -1,5 +1,6 @@
 #pragma once
 #include <cstdint>
+#include <functional>
 #include <string>
 #include <vector>
 
@@ -7,6 +8,10 @@
 #include "societas/util/vec3.h"
 
 namespace societas {
+
+class FineRelief;
+class HexGrid;
+struct ReliefLimits;
 
 class SocietyWorld;
 struct Society;
@@ -84,6 +89,9 @@ constexpr double kPassClosed = 3.0;          // and closed
 constexpr double kPassMinDays = 2.5;         // only where a district is this slow to cross, at least
 constexpr size_t kMaxPasses = 24;
 constexpr double kPassReachKm = 450.0;       // the preview looks for villages this far either side
+constexpr double kPassViewKm = 700.0;        // where one would matter is looked for among the places this near the view
+constexpr size_t kPassPlaces = 40;           // the largest of them, this many
+constexpr double kPassWayDays = 40.0;        // over ways no longer than this
 // Plague and blight.
 constexpr double kPlagueCost = 30.0;
 constexpr double kBlightCost = 20.0;
@@ -143,9 +151,10 @@ struct Pass {
     double years = 0.0;
     int32_t record = -1;
     bool told = false;
+    bool crossed = false;        // opened, and goods have gone through it since
     std::vector<int32_t> cells;  // the district and its ring
     void save(ByteWriter &w) const;
-    bool load(ByteReader &r, int cells);
+    bool load(ByteReader &r, int cells, uint32_t version);
 };
 
 // A plague or a blight, from the place the player struck to every place it reached.
@@ -202,6 +211,34 @@ struct PowerPlan {
     // Living Resources: the kind let spread, and the range it comes from (sim/living.h).
     int32_t kind = -1, source = -1;
 };
+
+// The high or rough country a pass is for, and the districts one at `c` would take in.
+bool pass_ground(SocietyWorld &world, int c);
+std::vector<int32_t> pass_cells(SocietyWorld &world, int c);
+
+// The ways between places that a pass at `cell` would shorten (or a rockfall lengthen) most: their days by
+// land now and after (-1: none within 80 days). At most three.
+struct PassWay {
+    int32_t a = -1, b = -1;      // groups
+    double before = -1.0, after = -1.0;
+};
+std::vector<PassWay> pass_ways(const Society &s, SocietyWorld &world, int cell, const std::vector<int32_t> &cells, bool open);
+
+// Where a pass would bring two places nearer each other, the most worthwhile first: at most `most`,
+// among the larger places around `center`.
+struct PassSite {
+    int32_t cell = -1;
+    int32_t a = -1, b = -1;
+    double before = -1.0, after = -1.0;
+    double worth = 0.0;
+    std::vector<int32_t> cells;
+};
+std::vector<PassSite> pass_sites(const Society &s, SocietyWorld &world, const Vec3 &center, size_t most);
+
+// Cuts an opened pass through the ridge, or brings a slope down into a closed one, in the ground as it is
+// drawn (`fine`); the cells' heights stay. `room` (0 to 1) keeps it off rivers and homes.
+void shape_pass(const HexGrid &grid, double radius_km, const std::vector<float> &elevation, FineRelief &fine, double sea_m,
+                uint64_t seed, const ReliefLimits &limits, const Pass &pass, const std::function<double(const Vec3 &)> &room);
 
 PowerPlan plan_power(const Society &s, SocietyWorld &world, int tool, const Vec3 &where, bool open, double now_years);
 // Pays and records a supported plan; false if it isn't (or no longer is) one.

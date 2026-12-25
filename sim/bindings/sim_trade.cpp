@@ -1542,6 +1542,43 @@ Dictionary SimCore::build_river_geometry(int64_t serial, double planet_km, const
     return out;
 }
 
+// The bed a moved river left behind, down the districts it ran through ("points"), and how wide its water was
+// ("width_km"). It bends as the river did: from the same seeds as build_river_geometry's reaches.
+Dictionary SimCore::dry_bed(const PackedVector3Array &districts, double flow_km3) const {
+    namespace courses = core::courses;
+    Dictionary out;
+    const std::shared_ptr<const core::Snapshot> snap = current_snapshot();
+    const core::Snapshot &s = *snap;
+    PackedVector3Array points;
+    const float width = river_width_km(static_cast<float>(flow_km3));
+    const double pkm = std::max(s.params.radius_km, 1.0), sea = s.params.ocean_level_m;
+    for (int64_t i = 0; s.grid && i + 1 < districts.size(); ++i) {
+        const Vector3 source = districts[i], outlet = districts[i + 1];
+        const Vector3 up = (source + outlet).normalized();
+        Vector3 north = Vector3(0, 1, 0) - up * up.y;
+        if (north.length() < 1e-5f) north = Vector3(0, 0, -1);
+        north.normalize();
+        const Vector3 east = north.cross(up);
+        auto flat = [&](const Vector3 &d) { return local_of_frame(d, up, north, east, pkm); };
+        const Vector2 a = flat(source), b = flat(outlet), forward = (b - a).normalized();
+        const Vector2 enter = i > 0 ? ((a - flat(districts[i - 1])).normalized() + forward).normalized() : forward;
+        const Vector2 leave = i + 2 < districts.size() ? (forward + (flat(districts[i + 2]) - b).normalized()).normalized() : forward;
+        const int32_t cell = s.grid->cell_at(to_core(source)), to = s.grid->cell_at(to_core(outlet));
+        const double here = std::max<double>(s.elevation[static_cast<size_t>(cell)], sea);
+        double rise = 0.0;
+        for (int e = s.grid->neighbor_begin(cell); e < s.grid->neighbor_end(cell); ++e)
+            rise = std::max(rise, std::abs(here - std::max<double>(s.elevation[static_cast<size_t>(s.grid->neighbor(e))], sea)));
+        const double slope = std::max(0.0, here - std::max<double>(s.elevation[static_cast<size_t>(to)], sea)) / std::max(1.0f, a.distance_to(b));
+        const double turn = courses::turning(slope, width * 0.5, std::clamp((rise - 90.0) / 700.0, 0.0, 1.0));
+        const uint32_t seed = static_cast<uint32_t>(cell) * 2654435761u ^ static_cast<uint32_t>(s.config.seed);
+        for (const courses::Point &p : courses::course({a.x, a.y}, {b.x, b.y}, {enter.x, enter.y}, {leave.x, leave.y}, width * 0.5, turn, seed))
+            points.push_back(dir_of_frame(Vector2(static_cast<float>(p.x), static_cast<float>(p.y)), up, north, east, pkm));
+    }
+    out["points"] = points;
+    out["width_km"] = width;
+    return out;
+}
+
 // The waterfalls within `within_km` of a place, nearest first, as the drawn land has them, for the view that
 // draws their water and its mist (game/scripts/falls_view.gd). The lip and the foot are read off the land itself.
 Array SimCore::waterfalls_near(const Vector3 &dir, double within_km) const {

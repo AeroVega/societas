@@ -866,7 +866,7 @@ struct Society {
         if (!free_play()) acumen -= n;
     }
     void save_play(ByteWriter &w) const;
-    bool load_play(ByteReader &r, int cells);
+    bool load_play(ByteReader &r, int cells, uint32_t version);
     void save_charts(ByteWriter &w) const;
     bool load_charts(ByteReader &r);
     std::vector<GreatPerson> lives;
@@ -885,6 +885,8 @@ struct Society {
         return is_birth(i) || i == trade_lens_instrument || i == MarketTruce || i == TradeFair || i == CensusRoll ? 2 : 1;
     }
     static int calling_practice(int i);
+    static std::string calling_work(int i);       // what a Great Person of this calling teaches, in words
+    static std::string next_name(size_t lives);   // the name the next one born will have
     static bool charter_candidate(const Group &g);
     std::vector<int32_t> charter_members(int32_t group) const;
     void save_acumen_works(ByteWriter &w) const;
@@ -1063,8 +1065,9 @@ struct Society {
     std::vector<Outbreak> outbreaks;
     int32_t next_outbreak = 0;
     std::vector<std::pair<int32_t, double>> spared;
+    int32_t land_serial() const { return next_land_edit + (passes.empty() ? 0 : passes.back().record + 1); }
     void save_powers(ByteWriter &w) const;
-    bool load_powers(ByteReader &r, int cells);
+    bool load_powers(ByteReader &r, int cells, uint32_t version);
     // A Ledger for a Growing World (sim/ledger.h): the places and peoples the
     // player follows (saved, version 33), and each year's populations for the
     // ledger's growth columns (derived: a loaded game starts without them).

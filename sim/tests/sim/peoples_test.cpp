@@ -314,12 +314,13 @@ TEST_CASE("salt from the coast reaches an inland people by trade") {
 }
 
 TEST_CASE("peoples' names come from the world's seed, the same every time") {
-    CHECK(people_name(1, 3) == people_name(1, 3));
-    CHECK(people_name(1, 3) != people_name(1, 4));
-    CHECK(people_name(1, 3) != people_name(2, 3));
+    const Society s;
+    CHECK(choose_people_name(s, 1, 3) == choose_people_name(s, 1, 3));
+    CHECK(choose_people_name(s, 1, 3) != choose_people_name(s, 1, 4));
+    CHECK(choose_people_name(s, 1, 3) != choose_people_name(s, 2, 3));
     for (int i = 0; i < 20; ++i) {
-        const std::string n = people_name(42, i);
-        CHECK(n.size() >= 2);
+        const std::string n = choose_people_name(s, 42, i);
+        CHECK(n.size() >= 4);
         CHECK(n[0] >= 'A');
         CHECK(n[0] <= 'Z');
     }

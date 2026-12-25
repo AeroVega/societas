@@ -536,6 +536,8 @@ func sync(state: Dictionary) -> void:
 		"water":
 			_notes["rivers"].text = "%s lakes stand in the rain that falls now. With no tool in hand, click land to see where its water goes." % Part2Hud.num(sh.get("lakes", 0)) if sh.get("water_ready", false) else "Tracing the rivers…"
 			_notes["water"].text = hud._water_text(state)
+			if main.in_ages():
+				_notes["water"].text += " The first change you make in a chapter lets the climate settle, and the lakes and the sea with it. Undo gives back the land, not the readings from before."
 		"climate":
 			_sync_climate(state, sh)
 		"geology":

@@ -120,6 +120,33 @@ static func fact(what: String, value: String, colour := ShellTheme.TEXT) -> HBox
 	return row
 
 
+# What an act would be judged by, said before it is paid for: the goal with its numbers, and what may stand
+# in its way (sim/play.h, goal_of). Null where the act is not judged.
+static func goal(text: String, caveat: String, earns := false) -> VBoxContainer:
+	if text == "" and caveat == "":
+		return null
+	var box := VBoxContainer.new()
+	box.name = "Goal"
+	box.add_theme_constant_override("separation", 5)
+	if text != "":
+		box.add_child(ShellTheme.label("What the game will look for", ShellTheme.BODY, ShellTheme.TEXT, ShellTheme.bold()))
+		box.add_child(para(text))
+	if caveat != "":
+		box.add_child(small(caveat, ShellTheme.ACUMEN))
+	if text != "" and earns:
+		box.add_child(small("Meeting the goal earns 1 Acumen and lets 30 years pass, once, when you choose."))
+	return box
+
+
+# How a followed act came out (Watch::state): its words, "Helped, but fell short of its goal", and its colour.
+static func verdict(w: Dictionary) -> String:
+	return sentence(String(w["verdict"])).trim_suffix(" of its goal")
+
+
+static func verdict_colour(w: Dictionary) -> Color:
+	return {0: ShellTheme.TEXT, 1: ShellTheme.GAIN, 2: ShellTheme.MUTED, 3: ShellTheme.ACUMEN}.get(int(w["state"]), ShellTheme.LOSS)
+
+
 # How full something is: a thin bar under its fact.
 static func meter(share: float, colour: Color) -> ProgressBar:
 	var bar := ProgressBar.new()

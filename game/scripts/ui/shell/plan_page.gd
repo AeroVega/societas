@@ -78,7 +78,7 @@ func build() -> void:
 	if wide > 1:
 		box.add_child(small("%d districts change together." % wide))
 	_touched()
-	_followed()
+	_goal()
 	if not main.free_play():
 		_price()
 
@@ -103,23 +103,11 @@ func _touched() -> void:
 		box.add_child(row)
 
 
-# What earns the jump, said before the Mana is spent (sim/modes.h: kGoodsGain, kGoodsLoss, kFindSeasons).
-func _followed() -> void:
-	var box := section("What the game will look for")
-	var good: String = {0: "timber", 2: "salt", 3: "fish", 6: "grain", 7: "wild food"}.get(int(_plan["kind"]), "")
-	if int(_plan["kind"]) == 4:
-		box.add_child(para("Whether a place near here comes to keep it, within fifteen years." if _plan["add"]
-			else "Whether, in two years, they live on without it."))
-	elif int(_plan["kind"]) == 1 and _plan["add"]:
-		box.add_child(para("Whether anyone finds it, within fifteen years."))
-	elif good == "":
-		box.add_child(para("Whether, in two years, they live on without it."))
-	elif _plan["add"]:
-		box.add_child(para("Whether, in two years, the places there make at least a tenth more %s than they do now." % good))
-	else:
-		box.add_child(para("Whether, in two years, they make at least a quarter less %s and live on without it." % good))
-	if main.mode_rules().get("earned_jump", false):
-		box.add_child(small("If it holds you earn 1 Acumen and may let 30 years pass, once, when you choose. If it doesn't, nothing more is lost."))
+# What it will be judged by, said before the Mana is spent.
+func _goal() -> void:
+	var said := goal(String(_plan.get("goal", "")), String(_plan.get("caveat", "")), main.mode_rules().get("earned_jump", false))
+	if said != null:
+		section("").add_child(said)
 
 
 func _price() -> void:

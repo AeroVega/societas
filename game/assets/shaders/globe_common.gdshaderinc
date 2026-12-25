@@ -101,7 +101,6 @@ uniform float night_level = 0.2;
 uniform vec3 map_light = vec3(0.4, 0.6, 0.7);
 uniform vec3 cursor_dir = vec3(0.0, 1.0, 0.0);
 uniform float cursor_angle = 0.0;   // radians; 0 hides the ring
-uniform float cursor_width = 0.004;
 uniform vec3 cursor_color : source_color = vec3(1.0);  // amber when gravity limits the stroke
 uniform int selected_cell = -1;
 uniform vec3 life_dir = vec3(0.0, 1.0, 0.0);  // where first life appeared
@@ -293,6 +292,15 @@ vec3 with_life(vec3 col, float land, vec3 life, float annual_t, float annual_rai
 // Angle between two unit vectors, precise for small angles.
 float angle_to(vec3 a, vec3 b) {
 	return atan(length(cross(a, b)), dot(a, b));
+}
+
+// The ring round the pointer and the dot at its middle: a few pixels wide at every height (x), on a faint
+// dark edge (y) that keeps them readable over snow and sand.
+vec2 cursor_ring(vec3 up) {
+	float ang = angle_to(up, cursor_dir);
+	float pixel = max(fwidth(ang), 1e-7);
+	float px = min(abs(ang - cursor_angle), max(ang - 2.0 * pixel, 0.0)) / pixel;
+	return vec2(1.0 - smoothstep(0.8, 1.9, px), 1.0 - smoothstep(1.5, 4.0, px));
 }
 
 // Ice and snow at this point of the illustrative year: the annual mean
@@ -1023,9 +1031,8 @@ vec3 lit(vec3 col, vec3 nw, vec3 up, vec2 air) {
 	// The night side keeps a faint blue, so its shapes still read.
 	col += vec3(0.004, 0.007, 0.016) * (1.0 - day);
 	if (cursor_angle > 0.0) {
-		float ang = acos(clamp(dot(up, cursor_dir), -1.0, 1.0));
-		float ring = 1.0 - smoothstep(0.0, cursor_width, abs(ang - cursor_angle));
-		col = mix(col, cursor_color, ring * 0.85);
+		vec2 ring = cursor_ring(up);
+		col = mix(col * (1.0 - 0.3 * ring.y), cursor_color, ring.x * 0.85);
 	}
 	if (shock_radius > 0.0) {
 		// A thin bright leading edge with a soft glow trailing inside it.

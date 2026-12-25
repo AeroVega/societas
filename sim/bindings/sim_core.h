@@ -136,6 +136,9 @@ public:
     void edit_resource(int kind, int good, bool add, const godot::Vector3 &direction, int rings, double amount, int group);
     void generation_jump(bool start);
     godot::Dictionary resource_site(const godot::Vector3 &direction, int rings);
+    // What an Acumen choice would be judged by, before it is paid for: {goal, caveat} (empty: nothing to judge).
+    godot::Dictionary inspire_goal(int group, int choice) const;
+    godot::Dictionary peace_council_goal(int war_record) const;
     godot::Dictionary route_story(int a, int b);
     godot::Dictionary plan_resource(int kind, int good, bool add, const godot::Vector3 &direction, int rings, double amount,
                                     int group);
@@ -321,6 +324,7 @@ public:
                                            double window_km);
     godot::Dictionary survey_rivers() const;
     godot::Array waterfalls_near(const godot::Vector3 &dir, double within_km) const;
+    godot::Dictionary dry_bed(const godot::PackedVector3Array &districts, double flow_km3) const;
     godot::Dictionary prepare_river_gpu_window(const godot::Vector3 &cam_target, double planet_km,
                                                double window_km) const;
     godot::Array project_river_courses(int64_t geo_serial, int64_t passage_serial,
@@ -568,7 +572,6 @@ private:
     struct CachedTileHeights {
         uint64_t seed = 0;
         int grid_generation = -1;
-        uint64_t terrain_serial = 0;
         double planet_radius_km = 0.0;
         societas::TerrainTileKey key{};
         int side = 0;
@@ -597,7 +600,6 @@ private:
     std::atomic<bool> placement_audit_{false};  // scenery_fit_tile records its float32 rounding (playtest audit)
     uint64_t tile_cache_seed_ = 0;
     int tile_cache_grid_gen_ = -1;
-    uint64_t tile_cache_terrain_serial_ = 0;
     double tile_cache_planet_km_ = 0.0;
     uint64_t tile_revision_ = 0;
     std::unordered_map<uint64_t, std::shared_ptr<const CachedTileHeights>> tile_heights_cache_;

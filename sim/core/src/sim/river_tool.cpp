@@ -182,7 +182,7 @@ RiverPlan plan_river(const Society &s, SocietyWorld &world, const Vec3 &where) {
         if (const Group *gr = group_at(c)) {
             RiverPlan::Effect fx;
             fx.group = gr->id;
-            fx.place = gr->place;
+            fx.place = town(*gr);
             fx.people = gr->population;
             fx.before = before.for_way(gr->way);
             fx.after = after.for_way(gr->way);

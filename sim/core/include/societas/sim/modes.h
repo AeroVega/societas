@@ -45,7 +45,9 @@ constexpr int kChroniclesTopSpeed = 4;
 constexpr double kJumpYears = 30.0;
 constexpr int kHoldSeasons = 8;           // two years
 constexpr int kFindSeasons = 60;          // a deposit or a wild kind: fifteen years for someone to find or take it up
-constexpr int kTeachSeasons = 72;         // a Great Person: until they teach at 16, and two years' grace
+constexpr int kPassSeasons = 40;          // a pass: ten years for travellers to take it up
+constexpr int kMaxSeasons = 128;          // the longest any goal waits (a teacher, to the age of 32)
+constexpr int kFairCargoes = 2;           // a trade fair: the cargoes that make one
 constexpr double kHoldShare = 0.5;        // the community keeps at least this share of its people
 // What counts as a difference (see Aim).
 constexpr double kNeedFed = 0.97;         // eating less than this share of their need is want
@@ -163,29 +165,49 @@ struct SourceEdit {
 // --- Interventions followed, and the generation's jump -----------------------------------
 
 // What an intervention was for, and so how the game judges whether it held.
-// Holding means it made the difference it was made for, and that the
-// difference lasted, not only that the community is still there:
+// Every goal is worked out before the act is paid for (goal_of in sim/play.h,
+// goals.cpp), with the numbers as they stand and the numbers it asks, and
+// judged afterwards by the same ones. It is met when the act made the
+// difference it was made for; a difference that shows and falls short of the
+// goal is told as such, and so is none at all. What the act changed for good
+// (Watch::lasting) is told apart from all three:
 // - Weather (rain, clear skies, the climate tools): judged against the same
 //   seasons without it. The game already reckons each village's food with
 //   and without the player's weather (WeatherTrace, credit_events); it holds
 //   if that weather gave the community at least 2% of a year's food more
 //   than they would have had, whether or not they were in want.
-// - Relief (a river, the land, ground eased, a spring): a community in
+// - Relief (the land, ground eased, a spring) and River: a community in
 //   want comes through it fed, with nine in ten of its people; one that was
-//   not in want harvests a sixth more or grows by 6%.
+//   not in want harvests a sixth more or grows by 6%. A river's result tells
+//   the water, the harvest and the people each.
 // - Goods (a forest, salt, fish, ore or stores, added or taken away): the
 //   places there make a tenth more of the good (or a new route carries it);
 //   after a removal, they make a quarter less of it and live on.
 // - Find and Taken (a deposit laid, a wild kind let in): someone finds the
 //   ore, or a place there comes to keep the kind, within fifteen years.
-// - Trade (a pass opened or closed): the community's trade rises (or falls) a tenth.
+// - Pass: goods are carried through it (a tenth more, where some were already)
+//   within ten years; closed, a quarter fewer pass. (Trade is how a pass was
+//   judged before save version 56.)
+// - Fair: two cargoes or more reach it the season it gathers.
 // - Harm (plague, blight): it took hold. It never earns Acumen.
 // - People (Acumen's rites, envoys and works): the community stays fed, at
 //   peace and nine in ten strong, and gains in trade, people, food or a practice.
-// - Teach (a Great Person born): they live to teach, at 16.
+// - Teach (a Great Person born), by what they teach: a practice reaches a
+//   community without it by the time they are 32; a bridgewright's country
+//   builds a bridge, and a pilot's people sail the open sea, within ten years
+//   of their first lessons at 16.
 // - Peace (a peace council): the two peoples stay at peace for two years.
-enum class Aim : uint8_t { Survive = 0, Relief, Goods, Find, Taken, Trade, Harm, People, Teach, Peace, Weather };
-constexpr int32_t kLastAim = 10;
+enum class Aim : uint8_t { Survive = 0, Relief, Goods, Find, Taken, Trade, Harm, People, Teach, Peace, Weather, Pass, River, Fair };
+constexpr int32_t kLastAim = 13;
+
+// How a followed act came out (Watch::state).
+enum Verdict : uint8_t {
+    kFollowed = 0,   // not judged yet
+    kMet = 1,        // met its goal
+    kNoChange = 2,   // nothing it was made for changed enough to measure
+    kFellShort = 3,  // it changed the right way, by less than the goal
+    kMissed = 4,     // it went the other way, or what it was for was lost
+};
 
 // An intervention the player made at a place, followed until it shows whether it held.
 struct Watch {
@@ -195,22 +217,33 @@ struct Watch {
     int64_t season = 0;         // when it was made
     double people = 0.0;        // the community's people then
     std::string place, what;
-    uint8_t state = 0;          // 0 followed, 1 held, 2 did not hold
+    uint8_t state = kFollowed;  // Verdict
     std::string outcome;        // in words, once judged
     double judged_years = -1.0;
     // What it was for (Aim), and the community as it was then.
     Aim aim = Aim::Survive;
     int32_t target = -1;        // Goods, Find: the good; Taken: the living kind; Teach: the life; Peace: one people
-    int32_t other = -1;         // Goods, Trade: 1 added or opened, 0 taken or closed; Peace: the other people
+    int32_t other = -1;         // Goods, Trade, Pass: 1 added or opened, 0 taken or closed; Teach: the calling; Peace: the other people
     int32_t span = modes::kHoldSeasons;  // seasons it has to show
     bool need = false;          // Relief: in want when the player acted
     double years = 0.0;         // when it was made
     double fed = 1.0, harvest = 0.0, made = 0.0, trade = 0.0, reach_km = 0.0;
     double credit = 0.0;        // Weather: person-months of food it gave the community (with less the seasons without it)
     int32_t practices = 0, keepers = 0;
-    std::vector<int32_t> cells; // Goods, Find: the districts changed
-    std::string question;       // what the game is waiting to see, in words
-    bool held() const { return state == 1; }
+    std::vector<int32_t> cells; // Goods, Find, Pass: the districts changed
+    std::string goal;           // what the game is waiting to see, with its numbers
+    // Save version 56.
+    double base = 0.0;          // Pass: goods a year through it then; River: the people its land could feed; Teach: bridges near
+    double amount = 0.0;        // Pass: days it saves the way it changes most; Fair: goods brought; Teach: communities without the practice
+    std::string detail;         // Pass: that way, in words; Teach: what they teach
+    std::string caveat;         // what stands in the way of the goal, and whether it answers the trouble there ("" for nothing)
+    std::string lasting;        // what the act changed for good, whatever came of the goal
+    bool met() const { return state == kMet; }
+};
+
+// What an act would be judged by, in words, for its preview (Watch::goal and caveat; empty: nothing to judge).
+struct ActGoal {
+    std::string goal, caveat;
 };
 
 // One concrete change a jump found, with a place to visit.
@@ -262,7 +295,7 @@ struct ModesState {
     int32_t next_edit = 0;
     bool jump_ready() const { return ready_record >= 0; }
     void save(ByteWriter &w) const;
-    bool load(ByteReader &r, int cells, int32_t next_record);
+    bool load(ByteReader &r, int cells, int32_t next_record, uint32_t version);
 };
 
 }  // namespace societas

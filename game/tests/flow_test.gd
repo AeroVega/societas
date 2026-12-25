@@ -508,6 +508,8 @@ func _age_of_life() -> void:
 	_check(hud._promises.is_visible_in_tree() and shell.panel_open("promises"), "promises open beside the map")
 	var before_gift: float = main.state.society.mana
 	hud._promises._buttons[0].pressed.emit()
+	_check(hud._promises._promise_cards[0].visible and main.state.society.promises.current == -1, "a promise shows where it stands before it is made")
+	hud._promises._promise_cards[0].get_child(1).pressed.emit()
 	await _wait_for(func(): return main.state.society.promises.current == 0, 5.0)
 	hud.update(main.state, true)
 	_check(main.state.society.mana == before_gift + main.state.society.promises.gift and

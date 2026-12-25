@@ -452,7 +452,7 @@ bool can_work_more_land(Ctx &x, const Group &g, const std::vector<int32_t> &take
 void yearly_settlements(Ctx &x) {
     Society &s = x.s;
     SocietyWorld &world = x.world;
-    name_places(s, world.seed());
+    name_places(s, world);
     // Roles and ranks.
     const std::vector<uint32_t> roles = roles_of(x);
     for (size_t i = 0; i < s.groups.size(); ++i) {
@@ -513,10 +513,5 @@ void yearly_settlements(Ctx &x) {
 }
 
 }  // namespace detail
-
-void name_places(Society &s, uint64_t seed) {
-    for (Group &g : s.groups)
-        if (g.name.empty()) g.name = place_name(seed, g.people, g.id);
-}
 
 }  // namespace societas

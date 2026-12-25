@@ -33,6 +33,7 @@ struct ResourcePlan {
     std::string name;            // "Plant forest at the hills of Tavi"
     std::string before, after;   // the place's state, in words
     std::string summary;         // what follows from it, and what doesn't
+    std::string goal, caveat;    // what it would be judged by, and what may stand in the way (goal_of)
     struct Affected {
         int32_t group = -1;
         std::string place;
@@ -131,12 +132,24 @@ RouteStory route_story(const Society &s, SocietyWorld &world, int32_t a, int32_t
 
 // --- Interventions followed ----------------------------------------------------------------
 
-// The player's act told in `record` (with a place): followed until it shows
-// whether it held. `aim` says what it was for (its aim, target, other, cells
-// and reach); the rest of the watch is filled in from the world now.
-void follow_intervention(Society &s, SocietyWorld &world, int32_t record, Watch aim, double now_years);
-// The good an edit is about (timber for a forest, the mineral for a deposit, ...).
-int resource_good(const ResourceEdit &e);
+// What an act would be judged by, worked out from the world as it stands before the act: the goal and
+// its numbers in words (Watch::goal, empty where the act can't be made or isn't followed), and what may
+// stand in its way (Watch::caveat). Previews show it, and the act is then followed by it.
+Watch goal_of(const Society &s, SocietyWorld &world, const ToolPreview &plan, double now_years);
+Watch goal_of(const Society &s, SocietyWorld &world, const RiverPlan &plan, double now_years);
+Watch goal_of(const Society &s, SocietyWorld &world, const ShapePlan &plan, double now_years);
+Watch goal_of(const Society &s, SocietyWorld &world, const EasePlan &plan, double now_years);
+Watch goal_of(const Society &s, SocietyWorld &world, const RevealPlan &plan, double now_years);
+Watch goal_of(const Society &s, SocietyWorld &world, const PowerPlan &plan, double now_years);
+Watch goal_of(const Society &s, SocietyWorld &world, const ResourcePlan &plan, double now_years);
+Watch goal_of_inspiration(const Society &s, SocietyWorld &world, int32_t group, int choice, double now_years);
+Watch goal_of_council(const Society &s, SocietyWorld &world, int32_t war_record, double now_years);
+// The player's act told in `record` (with a place) is followed until it shows how it came out.
+void follow_intervention(Society &s, int32_t record, Watch goal);
+// "met its goal", "helped, but fell short of its goal", ... after the act's name.
+const char *verdict_words(const Watch &w);
+// The good a source or a stock is about (timber for a forest, the mineral for a deposit, ...).
+int resource_good(ResourceKind kind, int good);
 
 // --- The generation's jump -----------------------------------------------------------------
 

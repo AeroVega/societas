@@ -58,10 +58,10 @@ void fragment() {
 		float period = exp2(round(log2(max(length(vec2(dFdx(v_uv.x), dFdy(v_uv.x))) * 9.0, 1e-6))));
 		pattern = smoothstep(0.45, 0.65, abs(fract(v_uv.x / period) - 0.5) * 2.0);
 	} else if (kind > 2.5) {
-		// Dried riverbed: clean cartographic dashes.
-		float dash_freq = mix(24.0, 9.0, u_zoom_blend);
-		float s = sin(v_uv.x * dash_freq);
-		pattern = smoothstep(-0.15, 0.20, s);
+		// A dried riverbed: gravel all the way down it, its edges uneven and without a casing.
+		float bank = 0.72 + 0.14 * sin(v_uv.x * 61.0) + 0.10 * sin(v_uv.x * 149.0 + 2.0);
+		core = 1.0 - smoothstep(bank - 0.35 - fw, bank + fw, d);
+		casing = 0.0;
 	} else if (kind < 1.5) {
 		// Active trade route: subtle traveling golden flow pulse.
 		float flow_freq = mix(14.0, 6.0, u_zoom_blend);

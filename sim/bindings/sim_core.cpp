@@ -356,6 +356,7 @@ void SimCore::_bind_methods() {
                          &SimCore::build_river_geometry);
     ClassDB::bind_method(D_METHOD("survey_rivers"), &SimCore::survey_rivers);
     ClassDB::bind_method(D_METHOD("waterfalls_near", "dir", "within_km"), &SimCore::waterfalls_near);
+    ClassDB::bind_method(D_METHOD("dry_bed", "districts", "flow_km3"), &SimCore::dry_bed);
     ClassDB::bind_method(D_METHOD("prepare_river_gpu_window", "cam_target", "planet_km", "window_km"),
                          &SimCore::prepare_river_gpu_window);
     ClassDB::bind_method(D_METHOD("project_river_courses", "geo_serial", "passage_serial", "known_center",
@@ -550,6 +551,8 @@ void SimCore::_bind_methods() {
     ClassDB::bind_method(D_METHOD("climate", "tool", "direction", "turn"), &SimCore::climate);
     ClassDB::bind_method(D_METHOD("inspire", "group", "choice"), &SimCore::inspire);
     ClassDB::bind_method(D_METHOD("hold_peace_council", "war_record"), &SimCore::hold_peace_council);
+    ClassDB::bind_method(D_METHOD("inspire_goal", "group", "choice"), &SimCore::inspire_goal);
+    ClassDB::bind_method(D_METHOD("peace_council_goal", "war_record"), &SimCore::peace_council_goal);
     ClassDB::bind_method(D_METHOD("accept_challenge", "id"), &SimCore::accept_challenge);
     ClassDB::bind_method(D_METHOD("observe_challenge", "cell"), &SimCore::observe_challenge);
     ClassDB::bind_method(D_METHOD("make_promise", "choice"), &SimCore::make_promise);
@@ -828,6 +831,8 @@ Dictionary resource_plan_to_dict(const core::ResourcePlan &p, const core::HexGri
     d["before"] = String::utf8(p.before.c_str());
     d["after"] = String::utf8(p.after.c_str());
     d["summary"] = String::utf8(p.summary.c_str());
+    d["goal"] = String::utf8(p.goal.c_str());
+    d["caveat"] = String::utf8(p.caveat.c_str());
     PackedVector3Array cells;
     if (grid)
         for (int32_t c : p.cells)
@@ -848,6 +853,13 @@ Dictionary resource_plan_to_dict(const core::ResourcePlan &p, const core::HexGri
     return d;
 }
 
+Dictionary goal_to_dict(const core::Watch &w) {
+    Dictionary d;
+    d["goal"] = String::utf8(w.goal.c_str());
+    d["caveat"] = String::utf8(w.caveat.c_str());
+    return d;
+}
+
 }  // namespace
 
 Dictionary SimCore::plan_resource(int kind, int good, bool add, const Vector3 &direction, int rings, double amount, int group) {
@@ -855,6 +867,14 @@ Dictionary SimCore::plan_resource(int kind, int good, bool add, const Vector3 &d
     const core::ResourcePlan p = runner_->plan_resource(kind, good, add, to_core(direction), rings, amount, group);
     const auto snap = held_;
     return resource_plan_to_dict(p, snap && snap->grid ? snap->grid.get() : nullptr);
+}
+
+Dictionary SimCore::inspire_goal(int group, int choice) const {
+    return goal_to_dict(runner_->act_goal(core::Command::inspire(group, choice)));
+}
+
+Dictionary SimCore::peace_council_goal(int war_record) const {
+    return goal_to_dict(runner_->act_goal(core::Command::peace_council(war_record)));
 }
 
 Dictionary SimCore::route_story(int a, int b) {
@@ -1528,16 +1548,11 @@ void SimCore::climate(int32_t tool, const Vector3 &direction, int turn) {
 }
 
 void SimCore::inspire(int32_t group, int32_t choice) {
-    auto c = core::Command::of(core::CommandType::Inspire);
-    c.act = group;
-    c.speed_index = choice;
-    runner_->push(c);
+    runner_->push(core::Command::inspire(group, choice));
 }
 
 void SimCore::hold_peace_council(int32_t war_record) {
-    auto c = core::Command::of(core::CommandType::PeaceCouncil);
-    c.act = war_record;
-    runner_->push(c);
+    runner_->push(core::Command::peace_council(war_record));
 }
 
 void SimCore::make_promise(int32_t choice) {
@@ -2396,6 +2411,7 @@ Dictionary SimCore::get_culture(int people) const {
                               ? String::utf8(core::people_label(so, sp, pc.word_from[k]).c_str()) : String();
         pr["learned_from"] = pc.learned_from[k] >= 0 && pc.learned_from[k] != p.id
                                  ? String::utf8(core::people_label(so, sp, pc.learned_from[k]).c_str()) : String();
+        pr["own"] = pc.learned_from[k] == p.id;   // they worked it out themselves
         pr["since"] = pc.practice_since[k];
         pr["record"] = pc.practice_record[k];
         practices.push_back(pr);
@@ -3267,6 +3283,8 @@ void SimCore::fill_preview_dicts(Dictionary &d, const core::PreviewSnapshot &pv,
         preview["effects"] = effects;
     }
     d["preview"] = preview;
+    d["act_goal"] = String::utf8(pv.goal.goal.c_str());
+    d["act_caveat"] = String::utf8(pv.goal.caveat.c_str());
     // Sprint 7: what moving a river would do, while that tool is armed.
     Dictionary rp;
     const core::RiverPlan &plan = pv.river_plan;
@@ -3436,6 +3454,22 @@ void SimCore::fill_preview_dicts(Dictionary &d, const core::PreviewSnapshot &pv,
             pfx.push_back(e);
         }
         pp["effects"] = pfx;
+        // Where a pass would bring two places nearer.
+        Array sites;
+        for (const core::PassSite &site : pv.pass_sites) {
+            const core::Group *a = s.society.group(site.a), *b = s.society.group(site.b);
+            if (!a || !b || !s.grid || site.cell >= s.grid->cell_count()) continue;
+            Dictionary e;
+            e["direction"] = to_godot(s.grid->center(site.cell));
+            e["a"] = String::utf8((a->name.empty() ? a->place : a->name).c_str());
+            e["b"] = String::utf8((b->name.empty() ? b->place : b->name).c_str());
+            e["a_direction"] = to_godot(s.grid->center(a->cell));
+            e["b_direction"] = to_godot(s.grid->center(b->cell));
+            e["before"] = site.before;
+            e["after"] = site.after;
+            sites.push_back(e);
+        }
+        pp["sites"] = sites;
         d["power_preview"] = pp;
     }
 }
@@ -4067,6 +4101,7 @@ Dictionary SimCore::build_state_impl(bool include_bulk) const {
         item["condition"] = o.terms().condition;
         item["witness"] = o.witness();
         item["target"] = String::utf8(o.target.c_str());
+        item["standing"] = String::utf8(core::challenges::standing(so, o).c_str());
         item["seasons"] = o.terms().seasons;
         item["goal"] = o.terms().goal;
         item["expires"] = std::max<int64_t>(0, o.expires - so.season);
@@ -4175,7 +4210,11 @@ Dictionary SimCore::build_state_impl(bool include_bulk) const {
             e["state"] = static_cast<int>(w.state);
             e["outcome"] = String::utf8(w.outcome.c_str());
             e["seasons_left"] = static_cast<int64_t>(std::max<int64_t>(0, w.season + w.span - so.season));
-            e["question"] = String::utf8(w.question.c_str());
+            e["goal"] = String::utf8(w.goal.c_str());
+            e["caveat"] = String::utf8(w.caveat.c_str());
+            e["lasting"] = String::utf8(w.lasting.c_str());
+            e["verdict"] = String::utf8(core::verdict_words(w));
+            e["began"] = w.years;
             e["aim"] = static_cast<int>(w.aim);
             e["judged"] = w.judged_years;
             watches.push_back(e);
@@ -4696,7 +4735,7 @@ Dictionary SimCore::build_state_impl(bool include_bulk) const {
         }
         society["land_edits"] = cached_land_edits_;
         society["land_changed"] = cached_land_changed_;
-        society["land_serial"] = so.next_land_edit;
+        society["land_serial"] = so.land_serial();
         uint64_t dpk = s.deposits_key ^ (s.planet_serial * 0x9E3779B97F4A7C15ull) ^
                        (static_cast<uint64_t>(s.grid_generation) << 32);
         dpk |= 1u;
@@ -4840,8 +4879,10 @@ Dictionary SimCore::build_state_impl(bool include_bulk) const {
             fallback.shape_plan = s.shape_plan;
             fallback.reveal_plan = s.reveal_plan;
             fallback.reveal_cells = s.reveal_cells;
+            fallback.pass_sites = s.pass_sites;
             fallback.ease_plan = s.ease_plan;
             fallback.power_plan = s.power_plan;
+            fallback.goal = s.goal;
             fill_preview_dicts(d, fallback, s);
         }
         Array sights;
@@ -5663,7 +5704,6 @@ Dictionary SimCore::build_terrain_tile_arrays(int face, int level, int tx, int t
     auto cached = std::make_shared<CachedTileHeights>();
     cached->seed = s.config.seed;
     cached->grid_generation = s.grid_generation;
-    cached->terrain_serial = s.terrain_serial;
     cached->planet_radius_km = R;
     cached->key = key;
     cached->side = tile.side;
@@ -5747,12 +5787,11 @@ Dictionary SimCore::build_terrain_tile_arrays(int face, int level, int tx, int t
     {
         std::lock_guard<std::mutex> lock(patch_mutex_);
         if (tile_cache_seed_ != s.config.seed || tile_cache_grid_gen_ != s.grid_generation ||
-            // Until the first people the land changes a little at a time: a tile stands until its own ground changes.
-            (tile_cache_terrain_serial_ != s.terrain_serial && s.era == core::Era::Intelligence) || std::fabs(tile_cache_planet_km_ - R) > 1e-6) {
+            // A tile stands until its own ground changes (tile_revisions): what is on screen stays there meanwhile.
+            std::fabs(tile_cache_planet_km_ - R) > 1e-6) {
             tile_heights_cache_.clear();
             tile_cache_seed_ = s.config.seed;
             tile_cache_grid_gen_ = s.grid_generation;
-            tile_cache_terrain_serial_ = s.terrain_serial;
             tile_cache_planet_km_ = R;
         }
         tile_heights_cache_[key.pack()] = std::move(cached);

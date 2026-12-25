@@ -87,6 +87,8 @@ func _happening() -> void:
 	var ahead := Part2Hud.months(float(_g.get("food_year", 1.0)))
 	box.add_child(para("They are hungry now, with food for %s ahead." % ahead if float(_g.get("hunger", 0.0)) > 0.1
 		else "They have food for %s ahead." % ahead))
+	box.add_child(small("%s of it is in their stores now. The rest is what they expect to %s." % [
+		ShellPage.sentence(Part2Hud.months(minf(float(_g["stores_years"]), float(_g.get("food_year", 1.0))))), "harvest" if _g["farming"] else "find"]))
 	var said := shell.newest_voice(int(_g["id"])) as Dictionary
 	if not said.is_empty() and String(said["text"]).strip_edges() != _note_voice:
 		box.add_child(voice(String(said["text"]), "%s, year %d" % [String(said["speaker"]), Game.part2_year(float(said["years"]))]))
@@ -126,10 +128,10 @@ func _watch() -> void:
 	if latest.is_empty():
 		return
 	var at := int(latest["state"])
-	var end := "%s left" % seasons(int(latest["seasons_left"])) if at == 0 else ("Held" if at == 1 else "Did not hold")
+	var end := "%s left" % seasons(int(latest["seasons_left"])) if at == 0 else ""
+	var said := String(latest["goal"]) if at == 0 else "%s. %s" % [verdict(latest), latest["outcome"]]
 	section("What you changed here").add_child(choice(deed(String(latest["what"]), String(_g.get("place", ""))),
-		String(latest["question"] if at == 0 else latest["outcome"]), end,
-		func(): shell.open("generations", {}), ShellTheme.MUTED if at == 0 else (ShellTheme.GAIN if at == 1 else ShellTheme.LOSS)))
+		said, end, func(): shell.open("generations", {})))
 
 
 func _needs() -> void:

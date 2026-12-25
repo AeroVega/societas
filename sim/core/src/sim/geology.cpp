@@ -104,8 +104,8 @@ static void remember_find(Ctx &x, const Group &g, int c, int k, bool seen) {
     e.people = g.people;
     e.has_place = true;
     e.place = x.world.grid().center(c);
-    e.title = sentence(good_name(k)) + " near " + g.place;
-    e.text = sentence(who(x, g.people)) + " found " + good_name(k) + " while working near " + g.place + ".";
+    e.title = sentence(good_name(k)) + " near " + town(g);
+    e.text = sentence(who(x, g.people)) + " found " + good_name(k) + " while working near " + town_in(g) + ".";
     e.cause = seen ? "They followed " + std::string(marks[k - kCopper]) + " and tested what lay beneath."
                    : "Digging reached a layer hidden from sight.";
     e.effect = "They can " + std::string(uses[k - kCopper]) + " and trade the surplus.";
@@ -115,13 +115,13 @@ static void remember_find(Ctx &x, const Group &g, int c, int k, bool seen) {
     v.people = g.people;
     v.group = g.id;
     v.place = e.place;
-    v.where = g.place;
+    v.where = town(g);
     v.role = VoiceRole::Elder;
     v.topic = VoiceTopic::Trade;
     v.speaker = person_name(x.world.seed(), key_of(x.world.seed(), g.people, c, k));
     v.text = "We brought " + std::string(good_name(k)) + " home. Now we can " + uses[k - kCopper] + ".";
     v.truth = e.text;
-    e.next = v.text + "   /   " + v.speaker + ", an elder at " + g.place;
+    e.next = v.text + "   /   " + v.speaker + ", an elder at " + town(g);
     s.add(e);
     s.voices.push_back(std::move(v));
     if (s.voices.size() > chronicles::kKept) s.voices.erase(s.voices.begin());

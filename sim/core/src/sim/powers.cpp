@@ -93,13 +93,18 @@ void Pass::save(ByteWriter &w) const {
     w.put(record);
     w.put<uint8_t>(told ? 1 : 0);
     put_ids(w, cells);
+    w.put<uint8_t>(crossed ? 1 : 0);
 }
 
-bool Pass::load(ByteReader &r, int n) {
-    uint8_t o = 0, t = 0;
+bool Pass::load(ByteReader &r, int n, uint32_t version) {
+    uint8_t o = 0, t = 0, by = 0;
     if (!r.get(cell) || cell < 0 || cell >= n || !r.get(o) || o > 1 || !get_finite(r, years) || !r.get(record) || !r.get(t) ||
         t > 1 || !get_ids(r, cells) || cells.size() > 64)
         return false;
+    // Before version 56 nobody watched for the first goods through: an old pass's are not news.
+    if (version < 56) by = 1;
+    else if (!r.get(by) || by > 1) return false;
+    crossed = by != 0;
     for (const int32_t c : cells)
         if (c < 0 || c >= n) return false;
     open = o != 0;
@@ -168,7 +173,7 @@ void Society::save_powers(ByteWriter &w) const {
     }
 }
 
-bool Society::load_powers(ByteReader &r, int cells) {
+bool Society::load_powers(ByteReader &r, int cells, uint32_t version) {
     uint32_t n = 0;
     if (!get_finite(r, income_year) || income_year < 0.0 || !get_finite(r, income_total) || income_total < 0.0 ||
         !get_ids(r, lands_reached) || lands_reached.size() > 4096)
@@ -182,7 +187,7 @@ bool Society::load_powers(ByteReader &r, int cells) {
     if (!r.get(n) || n > powers::kMaxPasses) return false;
     passes.assign(n, Pass{});
     for (Pass &p : passes)
-        if (!p.load(r, cells)) return false;
+        if (!p.load(r, cells, version)) return false;
     if (!r.get(next_outbreak) || next_outbreak < 0 || !r.get(n) || n > 64) return false;
     outbreaks.assign(n, Outbreak{});
     for (Outbreak &o : outbreaks)
@@ -256,10 +261,6 @@ double link_chance(double days, int hop) { return spread_chance(powers::kSpreadL
 
 // Over a sick place's whole course, the chance a season's chance comes up at least once.
 double over_course(double p, int seasons) { return 1.0 - std::pow(1.0 - std::clamp(p, 0.0, 1.0), seasons); }
-
-bool pass_ground(SocietyWorld &world, int c) {
-    return world.land(c).land && (world.height_m(c) > 600.0 || world.slope_m_per_km(c) > 12.0);
-}
 
 }  // namespace
 
@@ -406,53 +407,14 @@ PowerPlan plan_pass(const Society &s, SocietyWorld &world, PowerPlan pv) {
         pv.reason = "The mountains have given all the passes they will.";
         return pv;
     }
-    pv.cells.push_back(c);
-    for (int e = world.grid().neighbor_begin(c); e < world.grid().neighbor_end(c); ++e) {
-        const int k = world.grid().neighbor(e);
-        if (world.land(k).land && pass_ground(world, k)) pv.cells.push_back(k);
-    }
-    // The villages near it, and their way to the pass now and then.
-    std::vector<const Group *> near;
-    for (const Group &g : s.groups)
-        if (world.distance_km(c, g.cell) < powers::kPassReachKm) near.push_back(&g);
-    std::sort(near.begin(), near.end(), [](const Group *a, const Group *b) { return a->population > b->population; });
-    if (near.size() > 10) near.resize(10);
-    const double inf = std::numeric_limits<double>::infinity();
-    std::vector<double> c0(near.size(), inf), c1(near.size(), inf);
-    world.search({c}, 90.0);
-    for (size_t i = 0; i < near.size(); ++i) c0[i] = world.searched_cost(near[i]->cell);
-    std::vector<std::pair<int32_t, float>> after = before;
-    for (const int32_t k : pv.cells) after.emplace_back(k, static_cast<float>(pv.open ? powers::kPassOpen : powers::kPassClosed));
-    world.set_passes(after);
-    world.search({c}, 90.0);
-    for (size_t i = 0; i < near.size(); ++i) c1[i] = world.searched_cost(near[i]->cell);
-    // The pairs whose way through the pass changes most, then their real way, now and after.
-    struct Pair {
-        size_t a, b;
-        double change;
-    };
-    std::vector<Pair> pairs;
-    for (size_t i = 0; i < near.size(); ++i)
-        for (size_t j = i + 1; j < near.size(); ++j) {
-            if (!std::isfinite(c0[i] + c0[j]) && !std::isfinite(c1[i] + c1[j])) continue;
-            if (near[i]->people == near[j]->people && world.distance_km(near[i]->cell, near[j]->cell) < 60.0) continue;
-            const double t0 = std::isfinite(c0[i] + c0[j]) ? c0[i] + c0[j] : 200.0;
-            const double t1 = std::isfinite(c1[i] + c1[j]) ? c1[i] + c1[j] : 200.0;
-            if (std::fabs(t0 - t1) > 0.5) pairs.push_back({i, j, std::fabs(t0 - t1)});
-        }
-    std::sort(pairs.begin(), pairs.end(), [](const Pair &a, const Pair &b) { return a.change > b.change; });
-    if (pairs.size() > 3) pairs.resize(3);
-    std::vector<double> way_after(pairs.size(), -1.0), way_before(pairs.size(), -1.0);
-    for (size_t i = 0; i < pairs.size(); ++i) way_after[i] = world.land_way(near[pairs[i].a]->cell, near[pairs[i].b]->cell).days;
-    world.set_passes(before);
+    pv.cells = pass_cells(world, c);
     const double cross_now = world.travel(c);
-    for (size_t i = 0; i < pairs.size(); ++i) way_before[i] = world.land_way(near[pairs[i].a]->cell, near[pairs[i].b]->cell).days;
+    const std::vector<PassWay> ways = pass_ways(s, world, c, pv.cells, pv.open);
     double touched = 0.0;
     std::vector<int32_t> counted;
-    for (size_t i = 0; i < pairs.size(); ++i) {
-        const double b = way_before[i], a = way_after[i];
-        if (std::fabs((a < 0 ? 999.0 : a) - (b < 0 ? 999.0 : b)) < 0.5) continue;
-        const Group &ga = *near[pairs[i].a], &gb = *near[pairs[i].b];
+    for (const PassWay &w : ways) {
+        const double b = w.before, a = w.after;
+        const Group &ga = *s.group(w.a), &gb = *s.group(w.b);
         PowerPlan::Effect fx;
         fx.group = ga.id;
         fx.place = label(ga) + " and " + label(gb);
@@ -473,11 +435,12 @@ PowerPlan plan_pass(const Society &s, SocietyWorld &world, PowerPlan pv) {
     pv.base_cost = powers::kPassCost;
     pv.cost = scaled_cost(pv.base_cost, pv.people);
     pv.radius_km = 1.5 * cell_km(world);
-    pv.name = std::string(pv.open ? "A pass opened at " : "A pass closed at ") + world.place_of(c);
+    pv.name = std::string(pv.open ? "Open a pass at " : "Close the pass at ") + world.place_of(c);
     const double factor = pv.open ? powers::kPassOpen : powers::kPassClosed;
-    pv.summary = std::string(pv.open ? "A rockfall cleared: " : "A rockfall brought down: ") + "crossing these " +
-                 societas::counted(static_cast<double>(pv.cells.size()), "district") + " would take " + societas::counted(cross_now, "day") + " now, about " +
-                 thousands(std::max(0.25, cross_now * factor)) + " after.";
+    pv.summary = std::string(pv.open ? "It would clear the rock from " : "It would bring down the rock over ") +
+                 societas::counted(static_cast<double>(pv.cells.size()), "district") + ". Crossing the middle one takes " +
+                 societas::counted(cross_now, "day") + " now and would take about " +
+                 societas::counted(std::max(1.0, cross_now * factor), "day") + " after.";
     if (pv.effects.empty())
         pv.summary += pv.open ? " No two villages would find a shorter way yet; whoever comes later will."
                               : " No village's way runs through it now.";
@@ -709,6 +672,7 @@ bool use_power(Society &s, SocietyWorld &world, const Species &species, const Po
                 if (!fx.note.empty()) tell(rec.text, " " + fx.note);
             rec.next = "In " + thousands(powers::kFollowYears) + " years: who travels through it.";
             rec.open = true;
+            rec.title = std::string(plan.open ? "A pass opened at " : "A pass closed at ") + world.place_of(plan.cell);
             Pass p;
             p.cell = plan.cell;
             p.open = plan.open;
@@ -880,6 +844,38 @@ void season_powers(Ctx &x, bool harvest) {
                 const Vec3 at = world.grid().center(best->cell);
                 award(x, r.bit, sentence(label(*best)) + " has become " + r.what + ": a place others come to.", &at);
             }
+    }
+    // The first goods carried through a pass since it was opened.
+    for (Pass &p : s.passes) {
+        if (!p.open || p.crossed) continue;
+        for (const Route &r : s.routes) {
+            if (!r.open || !(r.cargo_years > p.years) || !(r.cargo_sent > 0.0) || !runs_through(r.path, p.cells)) continue;
+            const Group *from = s.group(r.from), *to = s.group(r.to);
+            if (!from || !to) continue;
+            p.crossed = true;
+            RecordEntry e;
+            e.years = x.now;
+            e.kind = RecordKind::Trade;
+            e.title = "The first goods through the pass at " + world.place_of(p.cell);
+            e.text = "Carriers took " + std::string(economy::good_name(r.good)) + " from " + label(*from) + " to " + label(*to) +
+                     " through the pass you opened" + (x.now - p.years < 1.0 ? " this past year." :
+                     " " + societas::counted(std::floor(x.now - p.years), "year") + " ago.");
+            e.has_place = true;
+            e.place = world.grid().center(p.cell);
+            e.cause_record = p.record;
+            e.people = from->people;
+            s.add(e);
+            news::Event ev;
+            ev.kind = kInterruptContact;
+            ev.text = e.title;
+            ev.has_place = true;
+            ev.place = e.place;
+            ev.group_id = from->id;
+            ev.people_id = from->people;
+            ev.other_people_id = to->people;
+            notify_event(x, std::move(ev));
+            break;
+        }
     }
     if (!harvest) return;
     // New lands: a landmass of continental size reached for the first time.
