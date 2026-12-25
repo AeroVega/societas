@@ -779,6 +779,14 @@ double chance_of(const core::Snapshot &s, int species, const Square &q, int cell
     return std::min(0.92, per_km2 * gain * side * deep / (0.5 * (sp.band_lo + sp.band_hi)));
 }
 
+// Ice over the water, as it is drawn: from cell to cell it thins out, so a frozen neighbour counts too.
+bool iced_over(const core::Snapshot &s, const std::vector<float> &ice_of, int cell) {
+    if (ice_of.size() < static_cast<size_t>(s.grid->cell_count())) return false;
+    float ice = ice_of[static_cast<size_t>(cell)];
+    for (int e = s.grid->neighbor_begin(cell); e < s.grid->neighbor_end(cell); ++e) ice = std::max(ice, 0.4f * ice_of[static_cast<size_t>(s.grid->neighbor(e))]);
+    return ice > 0.06f;
+}
+
 int number_of(const wild::Species &sp, double chance, Rng &r) {
     const int number = static_cast<int>(sp.band_lo + (sp.band_hi - sp.band_lo) * r.u() * std::min(1.0, 0.5 + chance));
     return std::clamp(number, 1, sp.size == wild::kFry ? 110 : sp.bond == wild::Bond::School ? 36 : sp.kg < 0.05 ? 130 : sp.size == wild::kFowl ? 42 : 60);
@@ -912,20 +920,13 @@ PackedInt32Array SimCore::step_wildlife(double dt, const Vector3 &eye_v, const V
         const core::Vec3 ahead = core::normalize(to_vec(target));
         // The land stands this high here, drawn: far above the round planet in the mountains.
         const double lifted = 1.0 + (ground.ready ? ground.top_m * scale : 0.0);
-        // Ice over the water, as it is drawn: from cell to cell it thins out, so a frozen neighbour counts too.
-        const auto shut = [&](int cell) {
-            if (ice_to_.size() < static_cast<size_t>(s.grid->cell_count())) return false;
-            float ice = ice_to_[static_cast<size_t>(cell)];
-            for (int e = s.grid->neighbor_begin(cell); e < s.grid->neighbor_end(cell); ++e) ice = std::max(ice, 0.4f * ice_to_[static_cast<size_t>(s.grid->neighbor(e))]);
-            return ice > 0.06f;
-        };
         for (int sp_i = 0; sp_i < wild::kSpecies; ++sp_i) {
             const int model = g.wild_model[sp_i];
             if (model < 0) continue;
             const wild::Species &sp = wild::species(sp_i);
             const Model &m = g.models[model];
             const Tiling t = tiling_of(sp);
-            const double tall = std::max<double>({m.tall, m.span * 0.35, m.length * 0.35});
+            const double tall = std::max<double>({m.tall, m.span * 0.7, m.length * 0.35});
             const double see = std::min(tall * pixels / kSeenPx * reach, t.range_m * std::max(reach, 1.0));
             if (eye_high > see) continue;
             const double flat = std::sqrt(see * see - eye_high * eye_high);
@@ -946,7 +947,7 @@ PackedInt32Array SimCore::step_wildlife(double dt, const Vector3 &eye_v, const V
                     const int cell = s.grid->cell_at(centre);
                     const double chance = chance_of(s, sp_i, q, cell, of_year);
                     if (chance <= 0.0) continue;
-                    if (sp.medium != wild::Medium::Land && shut(cell)) continue;   // the water is shut
+                    if (sp.medium != wild::Medium::Land && iced_over(s, ice_to_, cell)) continue;
                     const Cast c = cast_of(s, sp_i, q);
                     const auto was = g.herds.find(c.key);
                     const bool stays = was != g.herds.end() && !was->second.leaving;
@@ -1067,7 +1068,7 @@ PackedInt32Array SimCore::step_wildlife(double dt, const Vector3 &eye_v, const V
             const double away = core::length(d * (1.0 + (top + a.alt) / g.R_m) - eye) * g.R_m;
             const double tall = std::max<double>(m.tall, flying ? m.span * 0.35 : m.length * 0.35) * a.size;
             const double px = tall * pixels / std::max(away, 1.0);
-            const double faint = smooth((px - kSeenPx) / kSeenPx);
+            const double faint = smooth((px * (flying ? 2.0 : 1.0) - kSeenPx) / kSeenPx);   // a flock is seen by its wings
             if (faint <= 0.0) continue;
             // The land's lean under it.
             const core::Vec3 east = h.east, north = h.north;
@@ -1385,8 +1386,9 @@ Vector3 SimCore::wildlife_spot(int species, const Vector3 &direction, double exa
                 const Square q{f, i, j, n};
                 const Cast c = cast_of(s, species, q);
                 if (c.thrown > 0.92) continue;
-                const double chance = chance_of(s, species, q, s.grid->cell_at(q.at(0.5, 0.5)), false);
-                if (c.thrown > chance) continue;
+                const int cell = s.grid->cell_at(q.at(0.5, 0.5));
+                const double chance = chance_of(s, species, q, cell, false);
+                if (c.thrown > chance || (wild::species(species).medium != wild::Medium::Land && iced_over(s, ice_to_, cell))) continue;
                 Herd h;
                 int number = 0;
                 Rng r;
