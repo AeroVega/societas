@@ -20,15 +20,14 @@ uniform float opacity = 1.0;       // fades the shell out of the data overlays
 uniform float drift = 1.0;         // 0 holds the shapes still (reduced motion)
 uniform float cloud_amount = 1.0;  // 0 hides the clouds (the ash, haze and steam stay)
 // The homeland's close-up view (sprint 5): the weather thins so the land
-// reads, except under a paid rain, and fine detail breaks up the cloud edges
+// reads (a cast's own weather is drawn low down, by the air pass), and fine detail breaks up the cloud edges
 // a camera close to the ground would otherwise see as soft blobs.
-uniform float near_thin = 1.0;     // cloud opacity outside paid rain, close up
+uniform float near_thin = 1.0;     // cloud opacity close up
 uniform float near_detail = 0.0;   // 0 from orbit, 1 close up
 
 varying float v_cloud;
 varying vec2 v_wind;
 varying vec4 v_air;
-varying float v_rain;
 varying vec3 sphere_dir;
 
 void vertex() {
@@ -38,7 +37,6 @@ void vertex() {
 	v_cloud = fetch_d(id).r;
 	v_wind = fetch_b(id).gb;
 	v_air = fetch_e(id);
-	v_rain = fetch_f(id).z;
 }
 
 vec3 cloud_tri_w(vec3 dir) {
@@ -158,10 +156,7 @@ void fragment() {
 			// Billows are bright toward the sun and blue-grey behind.
 			vec3 shaded = mix(vec3(0.16, 0.19, 0.26), vec3(0.96, 0.92, 0.87), smoothstep(-0.80, 0.75, relief));
 			c *= mix(vec3(1.0), shaded, (1.0 - near_detail) * day_night);
-			// Under a paid rain the cloud is dark and heavy with rain.
-			c *= mix(1.0, 0.62, clamp(v_rain * 1.5, 0.0, 1.0));
-			float thin = mix(near_thin, 1.0, clamp(v_rain * 2.0, 0.0, 1.0));
-			acc = over(acc, c, density * 0.88 * cloud_amount * thin * mix(0.55, 1.0, limb));
+			acc = over(acc, c, density * 0.88 * cloud_amount * near_thin * mix(0.55, 1.0, limb));
 		}
 		// Ash: shreds drifting downwind, dense over the vent. Eruption columns
 		// punch through the weather, so the ash lies over the clouds.

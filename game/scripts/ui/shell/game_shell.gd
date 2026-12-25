@@ -695,6 +695,11 @@ func open_people(id: int) -> void:
 	open("people", {"people": id})
 
 
+# The settlement whose page is open (its group's id), or -1.
+func place_shown() -> int:
+	return int(about().get("group", -1)) if showing() == "place" else -1
+
+
 func open_place(id: int, fly: bool, push := true) -> void:
 	open("place", {"group": id}, "push" if push else "new")
 	var g: Dictionary = main.sim.get_group(id)

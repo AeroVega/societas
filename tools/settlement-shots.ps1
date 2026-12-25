@@ -4,6 +4,7 @@
 #                              [-Game <other checkout>/game] [-TimeoutMinutes 15] [-Advance <years> [-Keep <path>]]
 # -Groups 325,991 also writes the plans of those places with the survey. -Game points at another checkout, for matched pictures of two builds. The survey's sites.json goes to
 # tools/settlement-spread.py. -Advance runs the world on before the capture, and -Keep saves that later world.
+# -Cast "tool,lat,lon" casts weather first (0 rain, 1 clear skies, 4 monsoon ...), for Mana the save must hold.
 # -Graphics 0, 1 or 2 takes the pictures on Low, Medium or High, for this run only.
 param(
     [Parameter(Mandatory = $true)][string]$Save,
@@ -15,6 +16,7 @@ param(
     [string]$Only = "",
     [string]$Game = "",
     [switch]$Film,
+    [string]$Cast = "",
     [double]$Advance = 0,
     [string]$Keep = "",
     [ValidateSet("", "0", "1", "2")][string]$Graphics = "",
@@ -34,6 +36,7 @@ if ($Groups) { $arguments += "--groups=$Groups" }
 if ($Only) { $arguments += "--only=$Only" }
 if ($Graphics) { $arguments += "--graphics=$Graphics" }
 if ($Film) { $arguments += "--film" }
+if ($Cast) { $arguments += "--cast=$Cast" }
 if ($Advance -gt 0) { $arguments += "--advance=$Advance" }
 if ($Keep) { $arguments += "`"--keep=$([System.IO.Path]::GetFullPath([System.IO.Path]::Combine($root, $Keep)))`"" }
 $log = Join-Path $outDir "$Stage.log"

@@ -28,6 +28,49 @@ func _sample(seconds: float) -> Vector2:
 	return Vector2(peak, energy)
 
 
+# The rain's parts are all there and go round; harder rain is louder, only hard rain whistles, and what it
+# falls on and the height it is heard from change which parts sound. Heard with everything else silent.
+func _check_rain() -> void:
+	var Rain = load("res://scripts/rain_sound.gd")   # not by its name: the game it knows is not up when this script is read
+	var fields := [0.0, 1.0, 0.0, 0.0]
+	var light: Dictionary = Rain.layers(0.0, 1.0, fields)
+	var heavy: Dictionary = Rain.layers(1.0, 1.0, fields)
+	_check(heavy.keys().all(func(part): return part in Rain.parts()), "every part the rain asks for has its loop")
+	_check(light["wind"] == 0.0 and Rain.layers(0.45, 1.0, fields)["wind"] == 0.0 and heavy["wind"] == 1.0, "only hard rain brings the wind")
+	_check(heavy["drops_fields_heavy"] > 0.0 and heavy["drops_roofs_heavy"] == 0.0, "the drops sound like what they fall on")
+	var high: Dictionary = Rain.layers(1.0, 20.0, fields)
+	_check(high["wash_heavy"] == 0.0 and high["drops_fields_heavy"] == 0.0 and high["far"] > 0.0, "from high up only the far roar is left")
+	var game := root.get_node("Game")
+	game.settings.music = 0
+	game.settings.ambience = 0
+	await create_timer(0.3).timeout
+	var rain = Rain.new()
+	root.add_child(rain)
+	rain.fetch()
+	for part in Rain.parts():
+		_check(ResourceLoader.load_threaded_get(Rain.FOLDER + part + ".ogg") is AudioStreamOggVorbis, "rain part " + part)
+		ResourceLoader.load_threaded_request(Rain.FOLDER + part + ".ogg")
+	var last := 0.0
+	for strength in [0.0, 0.45, 1.0]:
+		rain.target = Rain.layers(strength, 1.0, fields)
+		for i in 40:
+			await process_frame
+			rain.mix(0.1, 1.0)
+		var heard := await _sample(0.8)
+		_check(heard.x > 0.02 and heard.x < 0.995 and heard.y > last, "rain at strength %.2f sounds, louder than lighter rain" % strength)
+		last = heard.y
+	_check(rain.get_children().all(func(p): return p.stream.loop), "and its parts go round")
+	rain.quiet()
+	for i in 60:
+		rain.mix(0.1, 1.0)
+	_check(rain.get_children().all(func(p): return not p.playing), "when the rain has gone it is silent")
+	rain.target = light
+	rain.mix(0.1, 1.0)
+	rain.mix(0.1, 0.0)
+	_check(rain.get_children().all(func(p): return not p.playing), "with the world's sounds off it is silent")
+	rain.free()
+
+
 func _run() -> void:
 	var game := root.get_node("Game")
 	var sound = game.soundscape
@@ -39,6 +82,7 @@ func _run() -> void:
 	AudioServer.add_bus_effect(0, capture)
 	for p in sound._bed:
 		_check(p.stream.loop_mode == AudioStreamWAV.LOOP_FORWARD, "looping bed " + p.stream.resource_path)
+	await _check_rain()
 	game.settings.music = 0
 	game.settings.ambience = 100
 	var air := await _sample(0.85)

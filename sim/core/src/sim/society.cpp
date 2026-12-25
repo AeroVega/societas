@@ -518,6 +518,27 @@ RecordEntry &Society::add(RecordEntry e) {
     return record.back();
 }
 
+double first_food_count(const Society &s, const HexGrid &grid, double planet_radius_km, int32_t record) {
+    const double L = s.season_years;
+    if (L <= 0.0) return -1.0;
+    double first = -1.0;
+    for (const WeatherEvent &e : s.events) {
+        if (e.record != record) continue;
+        // The season it was cast in, counted back from the one in progress.
+        const int64_t back = std::max<int64_t>(0, static_cast<int64_t>(std::ceil((s.season_start_years - e.start_years) / L - 1e-9)));
+        const int sy = static_cast<int>(((s.season - back) % people::kSeasons + people::kSeasons) % people::kSeasons);
+        const double end = s.season_start_years + (1 - back) * L;
+        for (const Group &g : s.groups) {
+            if (g.population <= 0.0 || event_falloff(e, grid.center(g.cell), planet_radius_km) <= 0.0) continue;
+            const bool waits = g.way == Way::Farming && !g.first_crop && sy > people::kHarvestSeason;
+            const double at = waits ? end + L : end;
+            if (at - L >= e.end_years) continue;   // over before that season began
+            if (first < 0.0 || at < first) first = at;
+        }
+    }
+    return first;
+}
+
 void WeatherTrace::credit(const Group &g, bool echo, double months) {
     auto it = std::find_if(changes.begin(), changes.end(), [&](const Change &c) { return c.group == g.id; });
     if (it == changes.end()) {

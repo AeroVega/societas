@@ -703,6 +703,31 @@ void fragment() {
 				spec = look.spec;
 			}
 		}
+		// Rained on: soil and leaves darken and shine, water gathers in the level places, and close by
+		// each drop leaves a ring in it.
+		float soaked = clamp(v_life.z * 1.5, 0.0, 1.0) * (1.0 - smoothstep(0.1, 0.6, ice)) * day_night;
+		if (soaked > 0.01) {
+			float water_here = max(river.wet * river.coverage, max(1.0 - land, lake_on > 0.0 ? smoothstep(-0.02, 0.02, v_lake_edge) : 0.0));
+			float ground = land * (1.0 - water_here);
+			float level = smoothstep(0.965, 0.998, dot(final_nw, up));
+			float pools = 0.0;
+			if (cam_d_km < 6.0) {
+				vec3 dip = texture(terrain_noise_tex, ground_m / 128.0).rgb;
+				pools = level * smoothstep(0.50, 0.60, dip.r * 0.6 + texture(terrain_noise_tex, ground_m / 16.0).g * 0.4) * (1.0 - smoothstep(2.0, 6.0, cam_d_km));
+			}
+			float shine = soaked * ground;
+			col *= mix(vec3(1.0), vec3(0.60, 0.63, 0.68), shine * mix(0.85, 1.0, pools));
+			rough = mix(rough, mix(0.52, 0.10, pools), shine * 0.8);
+			spec = mix(spec, mix(0.32, 0.60, pools), shine * 0.8);
+			final_nw = normalize(mix(final_nw, up, shine * pools * 0.85));
+			float falling = u_air_mood.y * u_air_on * (1.0 - smoothstep(0.18, 0.55, cam_d_km));
+			if (falling > 0.01) {
+				vec3 rings = air_rings(ground_m, u_planet_time) * falling * max(water_here, shine * mix(0.12, 1.0, pools));
+				vec3 re = east_at(up);
+				final_nw = normalize(final_nw + (re * rings.x + cross(up, re) * rings.y) * 0.30);
+				emit += vec3(0.055, 0.064, 0.072) * rings.z * smoothstep(-0.1, 0.15, dot(up, sun_dir));
+			}
+		}
 		distant_air(up, view_ws, view_dist, cam_d_km, aerial_blend, v_air, pbr_mode, col, emit);
 
 		// Subtle dusk glow & night fill.

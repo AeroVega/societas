@@ -18,6 +18,7 @@ var _step: Button
 var _run: Button
 var _rain: Button
 var _rain_site := Vector3.ZERO
+var _rain_group := -1
 var _visit: Button
 var _record: Button
 var _places := {}
@@ -73,7 +74,7 @@ func setup(game: Node) -> void:
 	_visit = UiTheme.button("Visit", _visit_selected)
 	places.add_child(_visit)
 	places.add_child(UiTheme.button("All homes", frame))
-	_rain = UiTheme.button("Aim rain", func(): main.aim_weather(0, _rain_site))
+	_rain = UiTheme.button("Aim rain", func(): main.aim_weather(0, _rain_site, _rain_group))
 	places.add_child(_rain)
 	_record = UiTheme.button("Record", func(): main.show_record_chain(_fire.origin if _fire.active else _fire.verdict))
 	places.add_child(_record)
@@ -215,6 +216,7 @@ func _visit_forecast(mark: Dictionary) -> void:
 	# The selected destination for a handoff must not change just because
 	# someone inspects a possible future. Keep this label separate.
 	_rain_site = mark.site
+	_rain_group = -1   # they are not there yet
 	_rain.text = "Rain there"
 	_rain.tooltip_text = "Preview rain now at the forecast site, %s. You can turn the wind before you spend mana." % _name(mark)
 	_map = _forecast_map.duplicate(true)
@@ -412,6 +414,7 @@ func select_branch(id: int) -> void:
 			"chosen": false, "lit": false, "lost": false, "risk": false, "future": true})
 	_visit.disabled = id < 0
 	_rain_site = _places[id].direction if _places.has(id) else Vector3.ZERO
+	_rain_group = id if _places.has(id) else -1
 	_rain.text = "Aim rain"
 	_rain.tooltip_text = "Preview rain where the selected community lives now."
 	_rain.disabled = not _places.has(id) or main.state.society.mana < main.tool_cost(0)

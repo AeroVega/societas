@@ -1888,6 +1888,7 @@ Array SimCore::get_weather_traces() const {
         trace["title"] = String::utf8(e->title.c_str());
         trace["years"] = e->years;
         trace["open"] = e->open;
+        trace["first_count_years"] = core::first_food_count(so, *snap->grid, snap->params.radius_km, t.record);
         trace["direction"] = to_godot(e->place);
         trace["downwind"] = to_godot(t.downwind);
         trace["turn"] = t.turn;

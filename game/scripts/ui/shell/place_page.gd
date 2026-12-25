@@ -201,7 +201,7 @@ func _actions() -> void:
 		if int(p["id"]) == int(_g.get("problem", -1)) and int(p["stage"]) in [1, 2] and String(p["kind_name"]) in ["drought", "flood"]:
 			var tool := 0 if String(p["kind_name"]) == "drought" else 1
 			box.add_child(choice("Send rain" if tool == 0 else "Clear the skies", "Choose where on the map" if main.free_play() else "Choose where on the map. Its price grows with the people it touches", "" if main.free_play() else "%s+ Mana" % Part2Hud.mana_price(main.tool_cost(tool)),
-				func(): main.set_tool(tool), ShellTheme.MANA))
+				func(): main.choose_weather(tool, int(_g["id"])), ShellTheme.MANA))
 	var picks := suggestions(site, ec, int(_g.get("problem", -1)) >= 0)
 	for pick in picks.slice(0, 3 if box.get_child_count() < 2 else 2):
 		box.add_child(plan_choice(pick["plan"], pick["why"], site))

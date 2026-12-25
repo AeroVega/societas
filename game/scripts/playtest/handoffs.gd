@@ -30,6 +30,7 @@ static func now(main: Node) -> Array:
 	by_distance.call("Crossing models end", CrossingView.MODEL_DIST, CrossingView.MODEL_DIST)
 	by_height.call("Air pass fades out, sky dome fades in", AirView.FULL, AirView.TOP)
 	by_height.call("Cloud shell shows from outside", Globe.SHELL_INSIDE, Globe.SHELL_INSIDE)
+	_add(out, "Cast weather fades out", "height", AirView.WEATHER_KM.x, AirView.WEATHER_KM.y, up)
 	by_distance.call("World drawn about the planet's centre", CameraRig.ORIGIN_DIST, CameraRig.ORIGIN_OUT)
 	by_height.call("Corner shade off", main.CORNER_SHADE, main.CORNER_SHADE)
 	by_height.call("Land light to orbit light", main.NEAR_LAND.x, main.NEAR_LAND.y)

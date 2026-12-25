@@ -815,7 +815,7 @@ func _say(cue: String, chapter := chapter_now()) -> void:
 		Game.soundscape.life(cue, chapter)
 
 
-# How loud the world itself is from here: [wind, rain, embers, the sea on its shore, the sea from under it].
+# How loud the world itself is from here: [wind, embers, the sea on its shore, the sea from under it].
 func sounds() -> Array:
 	var km := 1.0 / float(main.state["params"]["radius_km"])
 	var low := 1.0 - smoothstep(30.0 * km, 900.0 * km, main.rig.dist)
@@ -823,4 +823,4 @@ func sounds() -> Array:
 	var kind := int(chapter_now().get("kind", -1))
 	var coast := 1.0 - smoothstep(3.0 * km, 45.0 * km, main.rig.dist) if kind in [LifePassages.FIRST_LIFE, LifePassages.OXYGEN, LifePassages.ASHORE] else 0.0
 	var wind := 0.045 + 0.10 * low + (0.09 * low if kind == LifePassages.PRESSURE else 0.0)
-	return [wind * (1.0 - under), 0.0, 0.0, 0.42 * coast * (1.0 - under), 0.60 * under]
+	return [wind * (1.0 - under), 0.0, 0.42 * coast * (1.0 - under), 0.60 * under]
