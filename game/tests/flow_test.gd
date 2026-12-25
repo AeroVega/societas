@@ -1070,6 +1070,11 @@ func _age_of_life() -> void:
 		await _wait_for(func(): return main.state.get("paused", false), 5.0)
 		# One Continuous Zoom: G flies out, and back down; what stands on the land is placed again
 		# for the relief the camera settles at.
+		# From home: the held keys and drags above move the view by the frame time, on a slow machine
+		# as far as half-known land, where the close-up land does not come back on.
+		main.come_down(true, home)
+		await tree.process_frame
+		await tree.process_frame
 		main.toggle_region_view()
 		_check(main.rig.flying(), "G flies out from the land")
 		await _wait_for(func(): return not main.rig.flying(), 6.0)
