@@ -157,7 +157,7 @@ func _look_back() -> void:
 	box.add_child(choice("The record", "What happened, and why", "", main.toggle_history))
 	box.add_child(choice("What people say", "Voices, place by place", "", main.toggle_chronicles))
 	box.add_child(choice("The ledger", "Every people, place and route in figures", "", main.toggle_ledger))
-	box.add_child(choice("Population and food", "Over all their years", "", part2.toggle_trends))
+	box.add_child(choice("Charts", "Population, births, food, reserves, trade, practices and land", "", part2.toggle_trends))
 	if int(society().get("last_weather", -1)) >= 0:
 		box.add_child(choice("What the weather did", "Who gained food by your weather, and who lost", "", part2.toggle_weather))
 	if not society().get("bowl", {}).is_empty():

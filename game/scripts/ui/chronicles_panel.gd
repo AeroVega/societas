@@ -104,22 +104,45 @@ func _place(where: String, list: Array) -> void:
 	head.get_child(0).add_child(sw)
 	head.get_child(0).move_child(sw, 0)
 	box.add_child(head)
+	var grouped := _group_voices(list)
 	var most: int = 8 if _unfolded.get(where, false) else PER_PLACE
-	for v in list.slice(0, most):
-		_say(box, v)
-	if list.size() > most and most == PER_PLACE:
-		var b := ShellTheme.button("%d more here" % (mini(list.size(), 8) - most), func():
+	for entry in grouped.slice(0, most):
+		_say(box, entry["latest"], int(entry["count"]), float(entry["oldest_years"]))
+	if grouped.size() > most and most == PER_PLACE:
+		var b := ShellTheme.button("%d more here" % (mini(grouped.size(), 8) - most), func():
 			_unfolded[where] = true
 			refresh(true), "QuietButton")
 		b.size_flags_horizontal = Control.SIZE_SHRINK_BEGIN
 		box.add_child(b)
 
 
-func _say(box: Control, v: Dictionary) -> void:
+# Groups identical quotations at the same place with a count (keeping newest-first order).
+static func _group_voices(list: Array) -> Array:
+	var out: Array = []
+	var index := {}
+	for v in list:
+		var key := "%s|%s|%s|%s" % [String(v.get("text", "")), str(v.get("misleading", false)), str(v.get("resolved", false)), String(v.get("truth", ""))]
+		if index.has(key):
+			var item: Dictionary = out[int(index[key])]
+			item["count"] = int(item["count"]) + 1
+			item["oldest_years"] = minf(float(item["oldest_years"]), float(v.get("years", 0.0)))
+		else:
+			index[key] = out.size()
+			out.append({"latest": v, "count": 1, "oldest_years": float(v.get("years", 0.0))})
+	return out
+
+
+func _say(box: Control, v: Dictionary, times := 1, oldest_years := -1.0) -> void:
 	var speaker := String(v["speaker"])
 	if v["role"] not in ["the landing", "the granary"]:
 		speaker += ", " + String(v["role"])
-	box.add_child(ShellPage.voice(String(v["text"]), "%s, year %d" % [speaker, Game.part2_year(float(v["years"]))]))
+	var latest_yr := Game.part2_year(float(v["years"]))
+	var who := "%s, year %d" % [speaker, latest_yr]
+	if times > 1:
+		var oldest_yr := Game.part2_year(oldest_years) if oldest_years >= 0.0 else latest_yr
+		var span := "years %d–%d" % [oldest_yr, latest_yr] if oldest_yr < latest_yr else "year %d" % latest_yr
+		who = "Heard %s (%s)  ·  latest: %s, year %d" % [Part2Hud.count(times, "time"), span, speaker, latest_yr]
+	box.add_child(ShellPage.voice(String(v["text"]), who))
 	if v.get("misleading", false) and v.get("resolved", false):
 		box.add_child(ShellPage.small("Later it was clear they were wrong: " + String(v["truth"]), ShellTheme.LOSS))
 

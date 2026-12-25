@@ -16,6 +16,8 @@ const TEMPLATE_DIR := "res://assets/templates/"
 
 const RESOLUTIONS := [Vector2i(1280, 720), Vector2i(1600, 900), Vector2i(1920, 1080), Vector2i(2560, 1440),
 	Vector2i(3840, 2160)]
+const TEXT_SIZES := [1.0, 1.15, 1.3]
+const TEXT_SIZE_NAMES := ["Normal (100%)", "Large (115%)", "Larger (130%)"]
 const AUTOSAVE_MINUTES := [0, 2, 5, 10, 15, 30]  # 0: off
 # The order matches InterruptKind in society.h.
 const PAUSE_EVENTS := [
@@ -43,6 +45,7 @@ var settings := {
 	"fullscreen": false,
 	"vsync": true,
 	"ui_scale": 1.0,
+	"text_size": 1.0,
 	"autosave_minutes": 5,
 	"music": 52,
 	"ambience": 50,
@@ -141,6 +144,8 @@ func _ready() -> void:
 			ui_panel = a.trim_prefix("--ui-panel=")
 		elif a.begins_with("--ui-scale="):
 			settings.ui_scale = clampf(float(a.trim_prefix("--ui-scale=")), 0.75, 1.5)
+		elif a.begins_with("--text-size="):
+			settings.text_size = clampf(float(a.trim_prefix("--text-size=")), 1.0, 1.35)
 		elif a.begins_with("--graphics="):  # sprint 12: a graphics preset for tool runs (0 Low, 1 Medium, 2 High)
 			settings.graphics = clampi(int(a.trim_prefix("--graphics=")), 0, 2)
 	automated = args.size() > 0 and ui_shot == ""
@@ -158,6 +163,7 @@ func _ready() -> void:
 		load_settings()
 		apply_display_settings()
 	apply_ui_scale()
+	apply_text_size()
 	_apply_controls()
 	var playtest := false
 	for arg in args:
@@ -223,6 +229,7 @@ func load_settings() -> void:
 	settings.fullscreen = bool(cfg.get_value("display", "fullscreen", settings.fullscreen))
 	settings.vsync = bool(cfg.get_value("display", "vsync", settings.vsync))
 	settings.ui_scale = clampf(float(cfg.get_value("interface", "ui_scale", settings.ui_scale)), 0.75, 1.5)
+	settings.text_size = clampf(float(cfg.get_value("interface", "text_size", settings.text_size)), 1.0, 1.35)
 	var minutes := int(cfg.get_value("game", "autosave_minutes", settings.autosave_minutes))
 	settings.autosave_minutes = minutes if minutes in AUTOSAVE_MINUTES else 5
 	for key in DEV_SETTINGS:
@@ -262,6 +269,7 @@ func save_settings() -> void:
 	cfg.set_value("display", "fullscreen", settings.fullscreen)
 	cfg.set_value("display", "vsync", settings.vsync)
 	cfg.set_value("interface", "ui_scale", settings.ui_scale)
+	cfg.set_value("interface", "text_size", settings.text_size)
 	cfg.set_value("game", "autosave_minutes", settings.autosave_minutes)
 	for key in ["music", "ambience"]:
 		cfg.set_value("audio", key, settings[key])
@@ -322,6 +330,8 @@ func set_setting(key: String, value) -> void:
 		apply_display_settings()
 	elif key == "ui_scale":
 		apply_ui_scale()
+	elif key == "text_size":
+		apply_text_size()
 	settings_changed.emit()
 
 
@@ -345,6 +355,14 @@ func apply_display_settings() -> void:
 
 func apply_ui_scale() -> void:
 	get_tree().root.content_scale_factor = settings.ui_scale
+
+
+func apply_text_size() -> void:
+	ShellTheme.text_scale = clampf(float(settings.get("text_size", 1.0)), 1.0, 1.35)
+	ShellTheme.refresh_theme()
+	OpeningLook.refresh_theme()
+	if get_tree() and get_tree().root:
+		ShellTheme.rescale_tree(get_tree().root)
 
 
 # --- The title flow ------------------------------------------------------------------

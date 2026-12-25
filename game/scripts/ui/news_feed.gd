@@ -133,7 +133,7 @@ func _make_row(it: Dictionary) -> Control:
 	btn.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	btn.clip_text = true
 	btn.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
-	btn.add_theme_font_size_override("font_size", UiTheme.FONT_SIZE - (1 if is_headline else 2))
+	ShellTheme.set_font_size(btn, ShellTheme.BODY if is_headline else ShellTheme.SMALL)
 
 	var yr := int(floor(float(it.get("years", 0.0)))) + 1
 	var prefix := "★ " if is_followed else ("● " if is_headline else ("▪ " if is_summary else "· "))

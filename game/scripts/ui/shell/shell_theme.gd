@@ -6,28 +6,61 @@
 class_name ShellTheme
 extends RefCounted
 
-const BODY := 17
-const SMALL := 15
-const SECTION := 18
-const TITLE := 27
-const VOICE := 18
+const MIN_FONT := 15
+const BODY := 18
+const SMALL := 16
+const SECTION := 20
+const TITLE := 28
+const VOICE := 19
 
 const SURFACE := Color(0.063, 0.071, 0.088, 0.965)
-const WELL := Color(1, 1, 1, 0.045)              # a quiet ground behind a group of facts
+const WELL := Color(1, 1, 1, 0.05)               # a quiet ground behind a group of facts
 const TEXT := UiTheme.TEXT
-const MUTED := Color(0.70, 0.735, 0.785)
+const MUTED := Color(0.76, 0.79, 0.84)
 const ACCENT := UiTheme.ACCENT
 const INK := Color(0.10, 0.075, 0.03)            # the text on amber
 const GAIN := Color(0.58, 0.87, 0.66)
 const LOSS := Color(1.0, 0.66, 0.34)
 const MANA := Color(0.80, 0.74, 1.0)
 const ACUMEN := Color(1.0, 0.83, 0.52)
-const SPOKEN := Color(0.86, 0.89, 0.93)
+const SPOKEN := Color(0.88, 0.91, 0.95)
 
 const FONTS := "res://assets/fonts/"
 
+static var text_scale := 1.0
 static var _fonts := {}
 static var _theme: Theme
+
+
+static func px(base: int) -> int:
+	return maxi(roundi(float(maxi(base, MIN_FONT)) * text_scale), roundi(float(MIN_FONT) * text_scale))
+
+
+static func set_font_size(control: Control, base: int) -> void:
+	control.set_meta("_base_fs", base)
+	control.add_theme_font_size_override("font_size", px(base))
+
+
+static func refresh_theme() -> void:
+	if _theme == null:
+		return
+	_theme.default_font_size = px(BODY)
+	_theme.set_font_size("font_size", "TooltipLabel", px(SMALL))
+
+
+static func rescale_tree(node: Node) -> void:
+	if node is Control:
+		var c := node as Control
+		if c.has_meta("_base_fs"):
+			c.add_theme_font_size_override("font_size", px(int(c.get_meta("_base_fs"))))
+		elif c.has_theme_font_size_override("font_size") and not c.has_meta("_fixed_fs"):
+			var raw := c.get_theme_font_size("font_size")
+			var base := maxi(roundi(float(raw) / maxf(text_scale, 0.5)), MIN_FONT)
+			c.set_meta("_base_fs", base)
+			c.add_theme_font_size_override("font_size", px(base))
+		c.queue_redraw()
+	for child in node.get_children():
+		rescale_tree(child)
 
 
 # A face with lining figures of one width: numbers line up and stay put as they change.
@@ -61,7 +94,7 @@ static func theme() -> Theme:
 		return _theme
 	var t := UiTheme.build()
 	t.default_font = regular()
-	t.default_font_size = BODY
+	t.default_font_size = px(BODY)
 	t.set_stylebox("panel", "PanelContainer", UiTheme._box(SURFACE, Color(1, 1, 1, 0.10), 8, 14))
 	# A panel whose content brings its own margins (the workspace, with its rules edge to edge).
 	t.set_type_variation("BarePanel", "PanelContainer")
@@ -77,7 +110,7 @@ static func theme() -> Theme:
 		t.set_font("font", c, medium())
 	t.set_font("font", "PopupMenu", regular())
 	t.set_constant("v_separation", "PopupMenu", 7)
-	t.set_font_size("font_size", "TooltipLabel", SMALL)
+	t.set_font_size("font_size", "TooltipLabel", px(SMALL))
 	# The next thing to do: one to a page, at its foot.
 	t.set_type_variation("PrimaryButton", "Button")
 	t.set_stylebox("normal", "PrimaryButton", _filled(ACCENT))
@@ -175,7 +208,7 @@ static func _quiet(c: Color) -> StyleBoxFlat:
 static func label(text: String, size := BODY, colour := TEXT, face: Font = null, wrap := true) -> Label:
 	var l := Label.new()
 	l.text = text
-	l.add_theme_font_size_override("font_size", size)
+	set_font_size(l, size)
 	l.add_theme_color_override("font_color", colour)
 	if face != null:
 		l.add_theme_font_override("font", face)

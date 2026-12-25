@@ -26,6 +26,7 @@ var _table: LedgerTable
 var _summary: Label
 var _search: LineEdit
 var _year: Label
+var _foot: Label
 var _book := {}
 var _record: Array = []
 var _record_key := -1
@@ -57,18 +58,20 @@ func setup(main_node: Node) -> void:
 	head.add_child(UiIcons.view("ledger", 22, UiTheme.ACCENT))
 	var title := Label.new()
 	title.text = "Ledger"
-	title.add_theme_font_size_override("font_size", UiTheme.FONT_SIZE + 5)
+	ShellTheme.set_font_size(title, ShellTheme.TITLE)
+	title.add_theme_font_override("font", ShellTheme.bold())
 	title.add_theme_color_override("font_color", UiTheme.ACCENT)
 	head.add_child(title)
 	_year = Label.new()
-	_year.add_theme_color_override("font_color", UiTheme.MUTED)
+	ShellTheme.set_font_size(_year, ShellTheme.BODY)
+	_year.add_theme_color_override("font_color", ShellTheme.MUTED)
 	head.add_child(_year)
 	var spacer := Control.new()
 	spacer.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	head.add_child(spacer)
 	_search = LineEdit.new()
 	_search.placeholder_text = "Find by name"
-	_search.custom_minimum_size.x = 240
+	_search.custom_minimum_size.x = 280
 	_search.clear_button_enabled = true
 	_search.text_changed.connect(func(t: String): _table.set_filter(t))
 	head.add_child(_search)
@@ -80,6 +83,7 @@ func setup(main_node: Node) -> void:
 	col.add_child(_tabs)
 	_summary = Label.new()
 	_summary.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	ShellTheme.set_font_size(_summary, ShellTheme.BODY)
 	_summary.add_theme_color_override("font_color", UiTheme.VALUE)
 	col.add_child(_summary)
 	_table = LedgerTable.new()
@@ -87,12 +91,13 @@ func setup(main_node: Node) -> void:
 	_table.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	col.add_child(_table)
 	_table.row_pressed.connect(_go)
+	_table.row_visit.connect(_go)
 	_table.row_followed.connect(_toggle_follow)
-	var foot := Label.new()
-	foot.text = "Click a heading to sort, again to reverse. Click a row to go there; the star follows it in the list on the left."
-	foot.add_theme_font_size_override("font_size", UiTheme.FONT_SIZE - 3)
-	foot.add_theme_color_override("font_color", UiTheme.MUTED)
-	col.add_child(foot)
+	_foot = Label.new()
+	_foot.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	ShellTheme.set_font_size(_foot, ShellTheme.SMALL)
+	_foot.add_theme_color_override("font_color", ShellTheme.MUTED)
+	col.add_child(_foot)
 	main.ledger_changed.connect(_on_rows)
 	visible = false
 
@@ -138,6 +143,9 @@ func _on_rows() -> void:
 		_columns_tab = tab
 		_set_columns()
 	_year.text = "Year %d" % Game.part2_year(float(_book.get("year", 0.0)))
+	_search.placeholder_text = "Search titles, details and causes" if tab == 4 else "Find by name"
+	_foot.text = Controls.text("Click a heading to sort. Click a row to expand the full entry in place; use Go to map inside it to visit the place. ({ledger} or {cancel} to close)" if tab == 4 \
+		else "Click a heading to sort, again to reverse. Click a row to go there; the star follows it in the list on the left. ({ledger} or {cancel} to close)")
 	_table.set_rows(_rows())
 	_summary.text = _summary_text()
 
@@ -243,27 +251,39 @@ func _set_columns() -> void:
 				{"title": "Routes", "width": 70, "right": true, "tip": "Separate cargoes between the two", "text": func(r): return str(_t("routes").routes[r]), "key": func(r): return float(_t("routes").routes[r])},
 			], false, 2)
 		3:
-			_table.name_of = func(r): return String(_t("knowledge").name[r])
+			_table.name_of = func(r): return String(_t("knowledge").name[r]) + " " + String(_t("knowledge").get("latest_place", PackedStringArray())[r] if r < _t("knowledge").get("latest_place", PackedStringArray()).size() else "")
 			_table.set_columns([
-				{"title": "Capability", "width": 260, "text": func(r): return Part2Hud.chip_name({"name": _t("knowledge").name[r]}), "key": func(r): return String(_t("knowledge").name[r])},
-				{"title": "First", "width": 200, "tip": "The first place to use it: the year and the people",
-					"text": func(r): return _when_who(float(_t("knowledge").first_years[r]), String(_t("knowledge").first_people[r])), "key": func(r): return _when(float(_t("knowledge").first_years[r]))},
-				{"title": "Places ever", "width": 100, "right": true, "text": func(r): return Part2Hud.num(_t("knowledge").places[r]), "key": func(r): return float(_t("knowledge").places[r])},
-				{"title": "Using now", "width": 100, "right": true, "text": func(r): return Part2Hud.num(_t("knowledge").using_now[r]), "key": func(r): return float(_t("knowledge").using_now[r])},
-				{"title": "Peoples", "width": 80, "right": true, "tip": "Peoples using it now", "text": func(r): return str(_t("knowledge").peoples[r]), "key": func(r): return float(_t("knowledge").peoples[r])},
-				{"title": "Latest place", "width": 200, "tip": "The last place to take it up: the year and the people",
-					"text": func(r): return _when_who(float(_t("knowledge").latest_years[r]), String(_t("knowledge").latest_people[r])), "key": func(r): return _when(float(_t("knowledge").latest_years[r]))},
-				{"title": "Latest people", "width": 230, "tip": "The last people to take it up as their own",
+				{"title": "Capability", "width": 230, "expand": true, "text": func(r): return Part2Hud.chip_name({"name": _t("knowledge").name[r]}), "key": func(r): return String(_t("knowledge").name[r])},
+				{"title": "First", "width": 240, "expand": true, "tip": "The first place to use it: place, year and people",
+					"text": func(r): return _where_when_who(_place_of("first_place", r), float(_t("knowledge").first_years[r]), String(_t("knowledge").first_people[r])), "key": func(r): return _when(float(_t("knowledge").first_years[r]))},
+				{"title": "Places ever", "width": 105, "right": true, "tip": "Distinct places that have ever used this capability", "text": func(r): return Part2Hud.num(_t("knowledge").places[r]), "key": func(r): return float(_t("knowledge").places[r])},
+				{"title": "Using now", "width": 105, "right": true, "tip": "Living settlements using this capability now", "text": func(r): return Part2Hud.num(_t("knowledge").using_now[r]), "key": func(r): return float(_t("knowledge").using_now[r])},
+				{"title": "Peoples", "width": 85, "right": true, "tip": "Peoples using it now", "text": func(r): return str(_t("knowledge").peoples[r]), "key": func(r): return float(_t("knowledge").peoples[r])},
+				{"title": "Latest place", "width": 240, "expand": true, "tip": "The last place to take it up: place, year and people",
+					"text": func(r): return _where_when_who(_place_of("latest_place", r), float(_t("knowledge").latest_years[r]), String(_t("knowledge").latest_people[r])), "key": func(r): return _when(float(_t("knowledge").latest_years[r]))},
+				{"title": "Latest people", "width": 210, "expand": true, "tip": "The last people to take it up as their own",
 					"text": func(r): return _when_who(float(_t("knowledge").latest_people_years[r]), String(_t("knowledge").latest_people_new[r])), "key": func(r): return _when(float(_t("knowledge").latest_people_years[r]))},
 			], false, 5)
 		4:
-			_table.name_of = func(r): return String(_record[r].get("title", "")) + " " + String(_record[r].get("text", ""))
+			_table.name_of = func(r): return "%s %s %s %s %s" % [String(_record[r].get("title", "")), String(_record[r].get("text", "")),
+				String(_record[r].get("cause", "")), String(_record[r].get("next", "")), String(KIND_WORDS.get(int(_record[r].kind), ""))]
+			_table.detail_of = func(r):
+				if r < 0 or r >= _record.size():
+					return {}
+				var e: Dictionary = _record[r]
+				return {
+					"title": String(e.get("title", "")),
+					"text": String(e.get("text", "")),
+					"cause": String(e.get("cause", "")),
+					"next": String(e.get("next", "")),
+					"can_visit": bool(e.get("has_place", false)),
+				}
 			_table.set_columns([
-				{"title": Game.part2_year_word().capitalize(), "width": 80, "right": true, "text": func(r): return str(Game.part2_year(float(_record[r].years))), "key": func(r): return float(_record[r].years)},
-				{"title": "Kind", "width": 110, "text": func(r): return String(KIND_WORDS.get(int(_record[r].kind), "")), "key": func(r): return String(KIND_WORDS.get(int(_record[r].kind), ""))},
-				{"title": "What", "width": 260, "text": func(r): return String(_record[r].title), "key": func(r): return String(_record[r].title)},
-				{"title": "What happened", "width": 900, "text": func(r): return String(_record[r].text), "key": func(r): return String(_record[r].text)},
-			], false, 0)
+				{"title": Game.part2_year_word().capitalize(), "width": 85, "right": true, "text": func(r): return str(Game.part2_year(float(_record[r].years))), "key": func(r): return float(_record[r].years)},
+				{"title": "Kind", "width": 115, "text": func(r): return String(KIND_WORDS.get(int(_record[r].kind), "")), "key": func(r): return String(KIND_WORDS.get(int(_record[r].kind), ""))},
+				{"title": "What", "width": 280, "expand": true, "text": func(r): return String(_record[r].title), "key": func(r): return String(_record[r].title)},
+				{"title": "What happened", "width": 620, "expand": true, "text": func(r): return String(_record[r].text), "key": func(r): return String(_record[r].text)},
+			], false, 0, true)
 		5:
 			_table.name_of = func(r): return String(_census.name[r])
 			_table.set_columns([
@@ -371,10 +391,23 @@ static func _when(years: float) -> float:
 	return years if years >= 0.0 else 1e12  # never: last when earliest first
 
 
+func _place_of(field: String, r: int) -> String:
+	var arr: PackedStringArray = _t("knowledge").get(field, PackedStringArray())
+	return String(arr[r]) if r >= 0 and r < arr.size() else ""
+
+
 static func _when_who(years: float, who: String) -> String:
 	if years < 0.0:
 		return "—"
 	return "%d, %s" % [Game.part2_year(years), Part2Hud.chip_name({"name": who})]
+
+
+static func _where_when_who(place: String, years: float, who: String) -> String:
+	if years < 0.0:
+		return "—"
+	var p := Game.sentence(place.strip_edges())
+	var who_s := Part2Hud.chip_name({"name": who})
+	return "%s (%d, %s)" % [p, Game.part2_year(years), who_s] if p != "" else "%d, %s" % [Game.part2_year(years), who_s]
 
 
 func _summary_text() -> String:
@@ -423,7 +456,14 @@ func _summary_text() -> String:
 			return "Most recently, %s took up %s (%s %d). Click a row to see where it spread." % [Part2Hud.chip_name({"name": k.latest_people_new[latest]}),
 				String(k.name[latest]), Game.part2_year_word(), Game.part2_year(float(k.latest_people_years[latest]))]
 		4:
-			return "%s in the record, newest first." % Part2Hud.count(_record.size(), "entry", "entries")
+			if _record.is_empty():
+				return "No entries in the record yet."
+			var oldest := Game.part2_year(float(_record[-1].years))
+			if _record.size() >= 240:
+				return "%s in the record, newest first (holds up to 240: your acts and key milestones stay, while older routine events roll off; oldest shown: year %d)." % [
+					Part2Hud.count(_record.size(), "entry", "entries"), oldest]
+			return "%s in the record, newest first (holds up to 240 entries; oldest shown: year %d)." % [
+				Part2Hud.count(_record.size(), "entry", "entries"), oldest]
 		5:
 			if _census.get("season", -1) < 0:
 				return _needs("a Census roll", CENSUS_ROLL)

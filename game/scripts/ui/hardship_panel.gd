@@ -86,7 +86,7 @@ func _build_cards() -> void:
 		card.add_child(inset)
 		var title := Label.new()
 		title.text = SHORT[i]
-		title.add_theme_font_size_override("font_size", UiTheme.FONT_SIZE - 3)
+		ShellTheme.set_font_size(title, ShellTheme.MIN_FONT)
 		title.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 		inset.add_child(title)
 		_titles.append(title)
@@ -127,6 +127,7 @@ func reset() -> void:
 		gauge.update_value(-1.0, "—")
 	for card in _cards:
 		card.disabled = true
+		card.tooltip_text = "Waiting for the planet survey to finish."
 		card.set_pressed_no_signal(false)
 	_scale.visible = false
 

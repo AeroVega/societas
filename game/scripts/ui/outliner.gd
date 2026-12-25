@@ -94,7 +94,7 @@ func _build(follows: Array) -> void:
 		name_button.custom_minimum_size.x = 120
 		row.add_child(name_button)
 		var nums := Label.new()
-		nums.add_theme_font_size_override("font_size", UiTheme.FONT_SIZE - 2)
+		ShellTheme.set_font_size(nums, ShellTheme.SMALL)
 		row.add_child(nums)
 		row.add_child(UiIcons.button("close", "Stop following", func(): main.follow(kind, id, false), "", 12.0))
 		var cell := {"kind": kind, "id": id, "swatch": sw, "name": name_button, "nums": nums, "dir": Vector3.ZERO}

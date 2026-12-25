@@ -41,7 +41,7 @@ func _ready() -> void:
 	title.add_theme_font_size_override("font_size", 34)
 	title.add_theme_color_override("font_color", OpeningLook.GOLD)
 	outer.add_child(title)
-	outer.add_child(UiTheme.note("Every combination below makes a planet with liquid water. Harder choices make it harder for life to take hold later."))
+	outer.add_child(UiTheme.note("Every combination below makes a planet with liquid water. Harder choices make it harder for life to take hold later. Every new planet starts without a moon — form one with a giant impact under Bodies from the sky."))
 
 	# The start.
 	var start := HBoxContainer.new()
@@ -156,7 +156,7 @@ func _build_axis(parent: VBoxContainer, axis: Dictionary) -> void:
 		var tag := Label.new()
 		tag.text = String(o["difficulty"])
 		tag.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-		tag.add_theme_font_size_override("font_size", UiTheme.FONT_SIZE - 3)
+		ShellTheme.set_font_size(tag, ShellTheme.MIN_FONT)
 		tag.add_theme_color_override("font_color", UiTheme.DIFFICULTY.get(String(o["difficulty"]), UiTheme.MUTED))
 		cell.add_child(tag)
 		row.add_child(cell)

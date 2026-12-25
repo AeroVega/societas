@@ -347,13 +347,13 @@ func _add_row(id: int) -> void:
 	name_label.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	name_label.clip_text = true
 	name_label.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
-	name_label.add_theme_font_size_override("font_size", 14)
+	ShellTheme.set_font_size(name_label, ShellTheme.SMALL)
 	name_label.add_theme_color_override("font_color", SUN if lit else UiTheme.TEXT)
 	line.add_child(name_label)
 	if String(g.get("name", "")) != "":   # two homes in one valley share its name: their own comes first
 		var region := Label.new()
 		region.text = _short(g.place)
-		region.add_theme_font_size_override("font_size", 12)
+		ShellTheme.set_font_size(region, ShellTheme.MIN_FONT)
 		region.add_theme_color_override("font_color", UiTheme.MUTED)
 		line.add_child(region)
 	var status := "Gone"
@@ -361,7 +361,7 @@ func _add_row(id: int) -> void:
 		status = "%s   ·   %d%% ration" % [Part2Hud.num(g.population), roundi(g.ration_ahead * 100)]
 	if not _choosing and b.carried >= _fire.year:
 		status += "   ◆"
-	var amount := UiTheme.heading(status, 13)
+	var amount := UiTheme.heading(status, ShellTheme.MIN_FONT)
 	amount.add_theme_color_override("font_color", LOSS if risk else COOL)
 	line.add_child(amount)
 	_rows.add_child(row)
@@ -413,12 +413,15 @@ func select_branch(id: int) -> void:
 		_map.append({"id": -4, "parent": -1, "direction": _fire.site, "name": "Unbuilt in those years   ·   " + _short(_fire.place),
 			"chosen": false, "lit": false, "lost": false, "risk": false, "future": true})
 	_visit.disabled = id < 0
+	_visit.tooltip_text = "Select a community above to visit it." if _visit.disabled else "Fly to the selected community."
 	_rain_site = _places[id].direction if _places.has(id) else Vector3.ZERO
 	_rain_group = id if _places.has(id) else -1
 	_rain.text = "Aim rain"
-	_rain.tooltip_text = "Preview rain where the selected community lives now."
-	_rain.disabled = not _places.has(id) or main.state.society.mana < main.tool_cost(0)
+	var need_rain: float = main.tool_cost(0)
+	_rain.disabled = not _places.has(id) or main.state.society.mana < need_rain
+	_rain.tooltip_text = ("This community is no longer there." if not _places.has(id) else ("Needs at least %s Mana to cast rain." % Part2Hud.mana_price(need_rain) if main.state.society.mana < need_rain else "Preview rain where the selected community lives now."))
 	_action.disabled = id < 0
+	_action.tooltip_text = "Select a surviving community first." if id < 0 else ""
 	if id < 0:
 		_report.text = "No community remains."
 		_action.text = "Light the flame"
@@ -438,12 +441,15 @@ func select_branch(id: int) -> void:
 		elif not _places.has(id):
 			_action.text = "This branch is gone"
 			_action.disabled = true
+			_action.tooltip_text = "Choose a surviving branch above to pass the flame."
 		elif id == f.bearer:
 			_action.text = "Holds the flame   ·   20% less food needed"
 			_action.disabled = true
+			_action.tooltip_text = "Select another branch above to pass the flame to it."
 		elif f.wait > 0:
 			_action.text = "Can pass in %s" % ShellPage.seasons(f.wait)
 			_action.disabled = true
+			_action.tooltip_text = "Wait %s before passing the flame again." % ShellPage.seasons(f.wait)
 		else:
 			var after := mini(100, roundi(g.ration_ahead / f.need * 100))
 			_action.text = "Pass the flame   ·   ~%d%% ration" % after

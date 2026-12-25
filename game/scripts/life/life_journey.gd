@@ -251,7 +251,7 @@ func key(event: InputEvent) -> void:
 		if mode == REST:
 			main.pause_menu.open()
 		else:
-			skip()
+			skip_all()
 
 
 func set_fast(on: bool) -> void:
@@ -292,8 +292,19 @@ func straight_to_people() -> void:
 		_put_tools_down()
 	asked_straight = true
 	paused = false
+	hud.going_to_people()
 	_ask(true)
 	_dip_to("people")
+
+
+# Ends the whole sequence: straight to the first people, or out of a replay.
+func skip_all() -> void:
+	if replaying:
+		_end_replay()
+	elif main.state.has("journey"):
+		straight_to_people()
+	else:
+		skip()
 
 
 # Past this passage, to where it comes to rest.
