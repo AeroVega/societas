@@ -89,7 +89,7 @@ func _earner(j: Dictionary) -> String:
 
 
 func _named(w: Dictionary) -> String:
-	return "%s, at %s" % [deed(String(w["what"]), String(main.sim.get_group(int(w["group"])).get("place", ""))), String(w["place"])]
+	return act_at(w, String(main.sim.get_group(int(w["group"])).get("place", "")))
 
 
 func _standing(j: Dictionary) -> void:

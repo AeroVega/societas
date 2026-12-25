@@ -2196,6 +2196,7 @@ double Simulation::homeland_spring(double now) const {
 }
 
 void Simulation::build_society_world() {
+    pass_sites_key_.clear();  // (another world, or this one with other water)
     society_view_ = SocietyView{};  // derived from the world being rebuilt
     society_world_.build(grid_, elevation_, society_.sea_level_m, params_.radius_km, config_.seed, normal_temp_,
                          normal_rain_, species_.origin, society_.diversions, revealed_cells(society_));

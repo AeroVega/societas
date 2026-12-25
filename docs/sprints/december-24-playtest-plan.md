@@ -24,7 +24,7 @@ The loop of acting, watching and comparing works, and so do the opening, the pre
 | 2 | [Weather Worth Watching](#sprint-2-weather-worth-watching) | One convincing rain, with the land still visible | The strongest criticism in the report | **Done** ([#105](https://github.com/AeroVega/societas/pull/105)) |
 | 3 | [Take Me There](#sprint-3-take-me-there) | Reliable travel to any place, and a journey worth following | The camera affects every other activity | **Done** ([#106](https://github.com/AeroVega/societas/pull/106)) |
 | 4 | [Let Time Run](#sprint-4-let-time-run) | Fewer, explained stops, and a 30-year skip worth earning | Changes pacing, so it needs its own playtest | **Done** ([#104](https://github.com/AeroVega/societas/pull/104)); Connie has yet to confirm the pace |
-| 5 | [Acts That Count](#sprint-5-acts-that-count) | Honest results, passes that reshape the land, places with their own names | Builds on settled pacing | Not started |
+| 5 | [Acts That Count](#sprint-5-acts-that-count) | Honest results, passes that reshape the land, places with their own names | Builds on settled pacing | **Done** ([#PRNUM](https://github.com/AeroVega/societas/pull/PRNUM)); Connie has yet to play it |
 | 6 | [The Land From Playing Height](#sprint-6-the-land-from-playing-height) | Forests, rivers and farms that hold up at regional zoom | Largest rendering job | Not started |
 | 7 | [Read the World](#sprint-7-read-the-world) | Larger text, real charts, a Ledger that explains itself | Independent; can move earlier | **Done** ([#109](https://github.com/AeroVega/societas/pull/109)); Connie has yet to check readability and charts |
 
@@ -312,41 +312,82 @@ About half an hour in Chronicles, with developer mode **off** (F7) so that the c
 
 **Goal:** the player can trust what the game says an act did, and see it in the land.
 
-| # | Item | Findings |
+**Done** in one pull request, [#PRNUM](https://github.com/AeroVega/societas/pull/PRNUM). The items share one goal, one save version (56) and one preview, so they could not be checked apart. Checked on a copy of Connie's year-417 save and by native tests. Connie has not played it yet: see [the guide below](#sprint-5-playtest-guide).
+
+| # | Item | Status | Cause, as found | What it does now | Findings |
+| --- | --- | --- | --- | --- | --- |
+| 5.1 | **Outcomes that match the numbers** | **Done** | An act either held or "did not hold". A river that grew a place from 1,880 to 1,970 people was told as "nothing changed", because the goal was 6%. | A judged act met its goal, helped but fell short, or changed nothing that can be measured. A fourth, "did not meet its goal", is kept for a loss, so that a shrinking place is not called unchanged. What lasts whatever the verdict ("The river runs here now") has its own line. | R29, R34, R55 |
+| 5.2 | **Goals that fit the act** | **Done** | Several acts were judged by whether the place stood or traded. | The goals are in [goals.cpp](../../sim/core/src/sim/goals.cpp): see the table below. | R29, R33, R34, R51, R55 |
+| 5.3 | **Baselines and thresholds before spending** | **Done** | The goal was written only after the act was paid for. | Every followed act shows **What the game will look for**, with the numbers now and the numbers it asks, and is then judged by that same goal. The trade fair and the peace council show theirs. A promise takes two steps: the first shows where it stands today. Previews use the future tense. | R13, R33, R34, R55 |
+| 5.4 | **Whether an act addresses the trouble** | **Done** | Nothing linked the act to the place's trouble. | At a place in trouble, the preview says whether what the act adds could cover what is missing or only part of it. It also says when an act cannot meet its goal, such as richer soil where nobody grows grain. | R69 |
+| 5.5 | **An immediate response** | **Done** | A river move threw away every terrain tile and rebuilt them together. The preview ring was opaque white and at least 4 km wide. The old bed was a cream strip 3 km wide. | A line says the change is under way until the land shows it. Only the tiles that changed are drawn again, and the old ones stay on screen until then. The ring is a few pixels wide at every height. The old bed follows the river's own bends as dark gravel, a little wider than its water was. | R28, R29, R55 |
+| 5.6 | **Where a pass matters** | **Done** | Only the point under the pointer was tested. | With the tool in hand, green loops mark where a pass would shorten a way, each with the two places it links and the days before and after. The panel lists them with **Go there**. A remote pass can still be opened, with a plain warning. | R54, decision 3 |
+| 5.7 | **Passes that change the terrain** | **Done** | A pass changed only the days to cross. | Opening cuts a way through the ridge. Closing brings a slope down into it. Both last and are saved, and passes in older saves are cut when they load. The first goods carried through are reported, with what they were and between whom. | R54, decision 3 |
+| 5.8 | **A name of its own for every place** | **Done** | Nothing checked for repeats. | See below. | R37, R38, R40 |
+| 5.9 | **Words that agree across views** | **Done** | See below. | See below. | R16, R18, R24, R25, R36, R49 |
+
+**What each act is judged by (5.2)**
+
+| Act | Goal |
+| --- | --- |
+| Great Person | What the role does: a bridge within reach for a bridgewright, sailing the open sea for a pilot, the lesson reaching a community without it for a teacher |
+| Pass | Goods carried through it within ten years. If none are, the days it saves count as help that fell short |
+| River move | Water, harvest and people, each stated with its own change |
+| Rich soil | More grain, with a warning beforehand where none is grown |
+| Trade fair | Cargoes brought to the fair. If too few come, the Acumen is returned |
+
+**The simulated heights do not change (5.7's risk).** A pass reshapes only the finer ground that is drawn, so the climate, the rivers and the days to cross are worked out exactly as before; a pass keeps its own effect on those days. The cut keeps clear of homes and narrows at rivers. [passes.cpp](../../sim/core/src/sim/passes.cpp) holds this and the search for places, which takes about 65 ms when the tool is taken up in the year-417 world.
+
+**Names (5.8).** Each people has its own style of sounds, close to its parent people's. A name used by any living or remembered place is never given again. Some names have a meaning: "New Paika" for a daughter village, "Paika Ford" on a river. In a test world of 3,000 villages all 3,000 names differ ([names.cpp](../../sim/core/src/sim/names.cpp)). A place that already had a name in an older save keeps it, unless another place had the same one.
+
+**Words (5.9)**
+
+| Finding | Now |
+| --- | --- |
+| R49, the panel says Taidadin and the Record "the river valley of Dikim" | New Record entries name the settlement, and their text adds its valley: "Taidadin in the river valley of Dikim". |
+| R24, food stored and food ahead | A place says both: "They have food for 21 months ahead. 8 months of it is in their stores now. The rest is what they expect to harvest." |
+| R25, "today" in the Record | "In year 110, 3 communities used the practice." The Record also tells that a practice has fallen out of use, and why, below 20% use instead of 12%. |
+| R18, Amane's two counts, and "two years after you acted" | The Record gives both counts: communities taught in all, and those using the practice that year. A result says when it was judged and how long after the act. |
+| R16, lakes and sea after an undo | The Water page says that the first change in a chapter lets the climate settle, and that undo gives back the land and not the readings from before. |
+| R36, where a practice came from | "They worked it out themselves. In use since year 55." |
+
+**Before and after**, the same river move on the year-417 save at 1600 x 900:
+
+| | Before | After |
 | --- | --- | --- |
-| 5.1 | **Three outcomes:** met the goal, helped but fell short, no measurable change. Keep the lasting physical change separate: "The river now runs here. It has not yet improved harvests." | R29, R34, R55 |
-| 5.2 | **Goals that fit the act.** See the table below. | R29, R33, R34, R51, R55 |
-| 5.3 | **Baselines and thresholds before spending,** in every preview, including the trade fair and the challenge rows that start at once. Use the future tense: "A pass opened" should not appear before the click. | R13, R33, R34, R55 |
-| 5.4 | **Whether an act addresses the trouble shown.** At Taidadin, say if more fish is expected to relieve crowding or only add some food. | R69 |
-| 5.5 | **An immediate response to an act.** After a river move, the panel reverted for about three seconds. Show that the change is under way until it lands. | R29 |
-| 5.6 | **Show where a pass matters.** While choosing, highlight ground where a pass would connect people, with the places it would link and the days saved. Remote passes stay possible, with a plain warning. | R54, decision 3 |
-| 5.7 | **Passes that change the terrain.** Today a pass only changes crossing times. Opening one visibly cuts a way through the ridge; closing one visibly blocks it. The change lasts and reads from regional height. Show the first travellers through when the simulation says someone has crossed. | R54, decision 3 |
-| 5.8 | **A name of its own for every place.** See below. | R37, R38, R40 |
-| 5.9 | **Words that agree across views.** Show the settlement with its valley where an event could be read either way. Explain food "stored" and food "ahead". Historical counts say "in year 110", not "today". Passage summaries give the true time between act and judgement. | R18, R24, R25, R49 |
+| Longest stop | 2.4 s | 0.17 to 0.23 s |
+| Terrain tiles left on screen during it | none, with a frame of bare globe | all 261 |
+| Tiles built | 314 | 86 |
+| The panel and Mana follow the click after | about 3 s | 0.3 to 0.6 s |
 
-**Goals for 5.2**
+**Done when:**
 
-| Act | Problem now | Better check |
-| --- | --- | --- |
-| Great Person | Always succeeds if they reach 16, and says they "teach" even when the role does not | What the role does: crossings for a bridgewright (which the Record already credits later, R57), places taught for a teacher |
-| Pass | Fails after two years if nobody lives there | Journeys shortened, or travellers over a longer period |
-| River move | Ignores growth under 6% | Water, harvest and people, each stated |
-| Rich soil | Fails at 0 grain against 0 | Say before spending that nobody here grows grain |
-| Trade fair | Reports population | Cargoes and goods brought to the fair |
+| Check | Result |
+| --- | --- |
+| No result sentence contradicts its numbers | **Met for new results,** by native tests on the reported numbers. A result already written in a save keeps its old words. |
+| Every act shows its goal before spending | **Met.** A native test compares the goal shown with the goal followed. |
+| An opened pass can be found by eye from regional height | **Met** at 90 to 300 km. At 600 km it is faint. |
+| No two living settlements share a name in a 3,000-village test world | **Met,** by a native test. |
 
-**Names for 5.8.** The game already has a procedural generator ([peoples.cpp](../../sim/core/src/sim/peoples.cpp)), but each world uses at most 7 opening consonants, 4 vowels and 3 endings, and nothing checks for repeats. A copy of the generator run for this plan, using one people, gave:
+**Known limits**
 
-| Seed | Places sharing a name, of the first 200 | Of the first 1,000 |
-| --- | --- | --- |
-| 1 | 4 | 139 |
-| 2 | 31 | 487 |
-| 5 | 10 | 110 |
+- Regions, volcanoes and people's own names still come from the old generator and can repeat.
+- Where a river runs through a pass, the cut stops at its banks, so it reads as two cuts facing each other across the valley.
+- On the year-417 save five passes were opened at suggested places and followed for ten years. One carried goods within the year. The other four shortened a way by two to three days, but nobody traded along it.
+- A pass is named after its district, which is often "the river valley of" somewhere, even in high ground.
 
-Widen the sounds and give each people its own style, so related peoples sound related. Reject names already used by a living or remembered place in that world. Add meaningful forms from rivers, hills, founders and parent settlements ("New Paika").
+### Sprint 5 playtest guide
 
-**Done when:** no result sentence contradicts its numbers; every act shows its goal before spending; an opened pass can be found by eye from regional height; and no two living settlements share a name in a 3,000-village test world.
+About twenty minutes on your year-417 save.
 
-**Risk:** cutting a pass into the terrain could disturb rivers, roads and settlements. Settle how far the simulated heights change before building 5.7.
+1. **Move a river.** Read what the game will look for before you click. After the click, say whether the wait is clear and whether anything flashed.
+2. **Take up the pass tool** and look at the coast from about 500 km. Pick a green loop, read the days saved, and open it. Then go up until you can no longer find the cut.
+3. **Close the same pass,** and say whether it looks blocked.
+4. **Read a result.** In Generations, open an act that was judged after today. Say whether the verdict, the numbers and the line on what lasts agree.
+5. **Open a place in trouble,** such as Taidadin, and compare two acts. Say whether the line about its trouble helps you choose.
+6. **Start a new world** and read the names for a while. Say whether they are easy to tell apart, and whether a second people sounds different.
+
+**Worth telling us:** whether a pass now feels worth its Mana; whether "helped, but fell short" feels fair; and any sentence that still disagrees with what you see.
 
 ## Sprint 6: The Land From Playing Height
 
@@ -423,18 +464,18 @@ Item 1.10 looked for these on copies of Connie's saves. The owning item fixes th
 | R80 | Yellow trade line flickers | **Reproduced.** Trade lines are straight strips lying 35 m above their points. Ground that rises between two points hides them, so they break and mend as the view moves. It is not two surfaces at one height. | `r80_trade_line` | 3.5, done |
 | R61 | Double-click flew into forest | **Reproduced the behaviour; the reported click is not known.** A double-click on or near a place's symbol goes to that place, 250 m from its site, whatever was under the pointer. One click landed 9 km away among riverbank trees. A click clear of any place centres correctly. | `r61_double_click` | 3.3, done |
 | R73 | Play button would not stay on | **Reproduced, and answered in Sprint 4.** Every press worked. News stopped time again 10 times in 10 years at 1 year/s, mostly for "A permanent village at..." | none needed | 4.2 |
-| R55 | White cover on pass previews | **Reproduced.** It is the tool's own ring round the pointer: opaque white and at least 4 km wide at every height, on valid ground too. | `r55_pass_ring` | 5.5 |
-| R29 | Blue, white and green flashes when a river moves | **Reproduced.** The move throws away every terrain tile and rebuilds them all at once, which holds the picture still for about 2.3 s. For one frame after it the bare globe shows, sand and turquoise. | `r28_river_move` | 5.5 |
-| R28 | Two white dashes left after a river move | **Reproduced; it is intended.** It marks the dry old bed: a cream strip 3 km wide that fades over 50 years. The width and the hidden parts make it read as dashes. | `r28_river_move` | 5.5 |
-| R16 | Lakes 842 then 834 and sea -9 m then -2 m after undoing a basin | **Reproduced with the same numbers.** In the age of life the first edit of a chapter makes the climate settle. That brings the lakes and sea up to date: a basin one metre deep moves them as far as one of 2 km. Undo gives back the land exactly, but not the readings from before the settling. | none needed | 5.9 |
-| R18 | Amane's "now: 1" against 2 communities | **Confirmed in code.** Two counts: communities ever taught, and villages using the practice that year. | none needed | 5.9 |
-| R25 | Raised granaries fell from 3 users to 0 | **Confirmed in code, and the save agrees.** A village counts as a user from 25% use, but the Record only says a practice fell out of use, and why, below 12%. Between the two the count drops to 0 without a word. This save never recorded a loss. | none needed | 5.9 |
+| R55 | White cover on pass previews | **Reproduced.** It is the tool's own ring round the pointer: opaque white and at least 4 km wide at every height, on valid ground too. | `r55_pass_ring` | 5.5, done |
+| R29 | Blue, white and green flashes when a river moves | **Reproduced.** The move throws away every terrain tile and rebuilds them all at once, which holds the picture still for about 2.3 s. For one frame after it the bare globe shows, sand and turquoise. | `r28_river_move` | 5.5, done |
+| R28 | Two white dashes left after a river move | **Reproduced; it is intended.** It marks the dry old bed: a cream strip 3 km wide that fades over 50 years. The width and the hidden parts make it read as dashes. | `r28_river_move` | 5.5, done |
+| R16 | Lakes 842 then 834 and sea -9 m then -2 m after undoing a basin | **Reproduced with the same numbers.** In the age of life the first edit of a chapter makes the climate settle. That brings the lakes and sea up to date: a basin one metre deep moves them as far as one of 2 km. Undo gives back the land exactly, but not the readings from before the settling. | none needed | 5.9, done |
+| R18 | Amane's "now: 1" against 2 communities | **Confirmed in code.** Two counts: communities ever taught, and villages using the practice that year. | none needed | 5.9, done |
+| R25 | Raised granaries fell from 3 users to 0 | **Confirmed in code, and the save agrees.** A village counts as a user from 25% use, but the Record only says a practice fell out of use, and why, below 12%. Between the two the count drops to 0 without a word. This save never recorded a loss. | none needed | 5.9, done |
 | R62 | Isolated bridge near the year-302 event | **Reproduced the look; the event itself has left the Record.** The bridge is real and carries trade. [crossing_view.gd](../../game/scripts/crossing_view.gd) puts it where the river passes nearest its district's centre, and the road is laid without regard to it, so here the road runs past a few hundred metres off. A worn path to it is drawn only when a settlement is within 4 km. | `r62_bridge` | 6.5 |
 | R47 | Searching the Timeline for "Telaya" finds nothing | **Not a fault.** Her name is Teluya, and the search covers titles and text. The Timeline does leave things out without saying so: it holds 240 entries, so in this world ordinary events go back only about 25 years, beside the player's own acts and a few that are kept. | none needed | 7.3, done |
 | R11 | Lighting bands at a panel's scroll edge | **Partly reproduced.** At the end of a panel's scroll the wheel passes to the map and zooms the camera. No separate bands showed; that zoom passes through the heights of the R70 line. | `r11_wheel` | 3.4, done |
 | R14 | Panel height flicker | **Reproduced, and fixed in Sprint 4.** On each refresh a short panel is one frame at the height its new text would need unwrapped: 137, 515, then 137 pixels. Panels as tall as the window don't show it. | none needed | 4.4 |
 | R13 | Earth-like world without a moon | **By design.** Every new planet starts without a moon, and the player makes one with an impact. The New Game page doesn't say so. | none needed | 7.6, done |
-| R36 | Kamivi practices promise an origin that is not shown | **Confirmed in code and the save.** An origin shows only for a practice learned from another people. The Kamivi worked out all of theirs, and the page doesn't say that. | none needed | 5.9 |
+| R36 | Kamivi practices promise an origin that is not shown | **Confirmed in code and the save.** An origin shows only for a practice learned from another people. The Kamivi worked out all of theirs, and the page doesn't say that. | none needed | 5.9, done |
 
 ## Playtests along the way
 

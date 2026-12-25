@@ -2388,7 +2388,7 @@ Dictionary SimCore::get_culture(int people) const {
     cu["war_lost"] = pc.war_lost;
     String seat_place;
     for (const auto &g : so.groups)
-        if (g.id == pc.seat) seat_place = String::utf8(g.place.c_str());
+        if (g.id == pc.seat) seat_place = String::utf8((g.name.empty() ? g.place : g.name).c_str());
     cu["seat_place"] = seat_place;
     Array practices;
     for (int k = 0; k < core::culture::kPractices; ++k) {

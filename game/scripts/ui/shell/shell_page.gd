@@ -217,6 +217,13 @@ static func deed(plan_name: String, place: String) -> String:
 	if at < 0:
 		return plan_name
 	var words := plan_name.substr(0, at).strip_edges().split(" ")
-	while words.size() > 1 and words[-1] in ["of", "at", "under", "to", "from", "in", "the", "into", "over"]:
+	while words.size() > 1 and words[-1] in ["of", "at", "under", "to", "from", "in", "the", "into", "over", "through"]:
 		words.remove_at(words.size() - 1)
 	return " ".join(words)
+
+
+# A followed act and where it landed, naming the place once: "The river moved, at Pailei".
+static func act_at(w: Dictionary, district: String, quote := false) -> String:
+	var at := String(w["place"])
+	var did := deed(deed(String(w["what"]), district), at)
+	return ("“%s” at %s" if quote else "%s, at %s") % [did, at]

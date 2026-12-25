@@ -85,7 +85,7 @@ std::vector<PassWay> pass_ways(const Society &s, SocietyWorld &world, int cell, 
     const Ways ways(world, near);
     std::vector<double> through(near.size());
     if (open) world.set_passes(after);
-    world.search({cell}, powers::kPassWayDays);
+    world.trade_search({cell}, {0}, powers::kPassWayDays);
     for (size_t i = 0; i < near.size(); ++i) through[i] = world.searched_cost(near[i]->cell);
     if (open) world.set_passes(before);
     struct Pair {
@@ -105,16 +105,18 @@ std::vector<PassWay> pass_ways(const Society &s, SocietyWorld &world, int cell, 
     std::sort(pairs.begin(), pairs.end(), [](const Pair &a, const Pair &b) {
         return a.worth != b.worth ? a.worth > b.worth : (a.a != b.a ? a.a < b.a : a.b < b.b);
     });
-    if (pairs.size() > 3) pairs.resize(3);
-    // Their real ways, now and after.
-    std::vector<PassWay> out;
-    for (const Pair &p : pairs) out.push_back({near[p.a]->id, near[p.b]->id, world.land_way(near[p.a]->cell, near[p.b]->cell).days, -1.0});
+    // Their real ways, now and after: the first three that change.
+    if (pairs.size() > 24) pairs.resize(24);
+    std::vector<PassWay> tried;
+    for (const Pair &p : pairs) tried.push_back({near[p.a]->id, near[p.b]->id, world.land_way(near[p.a]->cell, near[p.b]->cell).days, -1.0});
     world.set_passes(after);
-    for (size_t i = 0; i < pairs.size(); ++i) out[i].after = world.land_way(near[pairs[i].a]->cell, near[pairs[i].b]->cell).days;
+    std::vector<PassWay> out;
+    for (size_t i = 0; i < pairs.size() && out.size() < 3; ++i) {
+        PassWay w = tried[i];
+        w.after = world.land_way(near[pairs[i].a]->cell, near[pairs[i].b]->cell).days;
+        if (std::fabs((w.after < 0.0 ? 999.0 : w.after) - (w.before < 0.0 ? 999.0 : w.before)) >= 0.5) out.push_back(w);
+    }
     world.set_passes(before);
-    out.erase(std::remove_if(out.begin(), out.end(), [](const PassWay &w) {
-        return std::fabs((w.after < 0.0 ? 999.0 : w.after) - (w.before < 0.0 ? 999.0 : w.before)) < 0.5;
-    }), out.end());
     return out;
 }
 

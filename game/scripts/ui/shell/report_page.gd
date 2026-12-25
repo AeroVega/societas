@@ -57,7 +57,7 @@ func _covers(j: Dictionary, site: Dictionary) -> void:
 	var others := {}   # words -> how many times
 	var first := ""
 	for w in society().get("watches", []):
-		var name := "“%s” at %s" % [deed(String(w["what"]), String(main.sim.get_group(int(w["group"])).get("place", ""))), String(w["place"])]
+		var name := act_at(w, String(main.sim.get_group(int(w["group"])).get("place", "")), true)
 		var judged := float(w["judged"])
 		if int(w["record"]) == int(site.get("record", -1)):
 			first = name
@@ -80,7 +80,7 @@ func _judged(site: Dictionary) -> void:
 			continue
 		var g: Dictionary = main.sim.get_group(int(w["group"]))
 		var box := section("What your change did")
-		box.add_child(fact("%s, at %s" % [deed(String(w["what"]), String(g.get("place", ""))), String(w["place"])], ""))
+		box.add_child(fact(act_at(w, String(g.get("place", ""))), ""))
 		preload("res://scripts/ui/shell/generations_page.gd").result(w, box)
 		return
 

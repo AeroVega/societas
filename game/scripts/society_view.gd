@@ -66,6 +66,7 @@ var _courses_box: Array = []
 var _river_state_texture: ImageTexture
 var _river_clock := 0.0
 var _river_base_sphere_key := ""
+var _river_generation := -1       # the world whose rivers are drawn (grid_generation)
 var _rivers_ms := 0
 var _river_next_serial := 0
 var _river_build_task := -1
@@ -477,9 +478,10 @@ func clear() -> void:
 	_land_serial_seen = -1
 	_sites_farms_key = ""
 	_sites_farms_ms = 0
-	for d in _deposit_badges:
+	for d in _deposit_badges + _pass_badges:
 		(d["badge"] as Node).queue_free()
 	_deposit_badges.clear()
+	_pass_badges.clear()
 	_deposit_key = ""
 	for place in _landmark_labels.values():
 		if place.has("button") and is_instance_valid(place.button):
@@ -1092,7 +1094,8 @@ func _sync_rivers() -> void:
 	var now_ms := Time.get_ticks_msec()
 	if sphere_key != _river_geometry_key:
 		# The first rivers of a world come with it. Changed ones are worked out on a worker, and those drawn stay till then.
-		var sync_required: bool = not main.journey.playing and _river_geometry_key == ""
+		var generation := int(main.state.get("grid_generation", 0))
+		var sync_required: bool = not main.journey.playing and (_river_geometry_key == "" or generation != _river_generation)
 		if not paused_now and _rivers_ms > 0 and base_sphere_key == _river_base_sphere_key and now_ms - _rivers_ms < 2000:
 			pass
 		elif sync_required:
@@ -1100,6 +1103,7 @@ func _sync_rivers() -> void:
 			_finish_river_gpu(true)
 			_river_geometry_key = sphere_key
 			_river_base_sphere_key = base_sphere_key
+			_river_generation = generation
 			_rivers_ms = now_ms
 			var r: Dictionary = main.sim.get_rivers()
 			_river_reaches = r
