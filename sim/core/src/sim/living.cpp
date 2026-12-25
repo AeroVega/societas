@@ -491,26 +491,38 @@ double fibre_factor(SocietyWorld &world, const Group &g, int *which) {
     return best;
 }
 
+bool knows_farming(const Group &g) { return g.way == Way::Farming || (g.tamed & kFood) != 0; }
+bool knows_herding(const Group &g) { return g.way == Way::Herding || (g.tamed & kAnimals) != 0; }
+
 double settle_value(const Society &s, SocietyWorld &world, const Group &g, int cell, Way *way) {
     const LandYield &y = world.land(cell);
     Way dummy;
     Way &w = way ? *way : dummy;
     w = Way::Foraging;
-    if (!s.cultivation) return y.forage;
+    const double water = y.forage_water * (1.0 + culture::kWeirFish * g.culture.use[culture::kWeirs]);
+    const double wild = (y.forage - y.forage_water) * (1.0 + culture::kTendedFood * g.culture.use[culture::kTendedWild]);
+    const double forage = g.way == Way::Foraging ? water + wild : y.forage;
+    // Phase 3: farming and herding are local (what this group knows or holds), not a global world flag.
+    const bool can_farm = knows_farming(g);
+    const bool can_herd = knows_herding(g);
+    if (!can_farm && !can_herd) return forage;
     const Bits bits = static_cast<Bits>(g.tamed | wild_at(s, cell));
     const double gather = people::kGatherAlongside * y.forage;
-    const double farm = (bits & kFood) ? y.fields * best_factor(world, bits, cell, 0, &g) + y.floodplain * best_factor(world, bits, cell, 1, &g) + gather : 0.0;
-    const double herd = (bits & kAnimals) ? y.herd * best_factor(world, bits, cell, 2, &g) + gather : 0.0;
-    // As way_for chooses (sim/society.cpp), with the land as their kinds make it.
-    if (farm > 1.2 * y.forage && farm >= herd) {
+    const double farm = can_farm && (bits & kFood)
+                            ? y.fields * best_factor(world, bits, cell, 0, &g) + y.floodplain * best_factor(world, bits, cell, 1, &g) + gather
+                            : 0.0;
+    const double herd = can_herd && (bits & kAnimals) ? y.herd * best_factor(world, bits, cell, 2, &g) + gather : 0.0;
+    // Foragers who thrive on weirs or tended wild land stay with their way unless fields clearly beat it.
+    const double farm_bar = g.way == Way::Foraging && (g.culture.uses(culture::kWeirs) || g.culture.uses(culture::kTendedWild)) ? 1.5 : 1.2;
+    if (farm > farm_bar * forage && farm >= herd) {
         w = Way::Farming;
         return farm;
     }
-    if (herd > 1.2 * y.forage) {
+    if (herd > 1.2 * forage) {
         w = Way::Herding;
         return herd;
     }
-    return y.forage;
+    return forage;
 }
 
 bool draught(SocietyWorld &world, const Group &g) {
@@ -1232,11 +1244,9 @@ void yearly_living(Ctx &x) {
     for (const Group &g : s.groups)
         if (g.people >= 0 && static_cast<size_t>(g.people) < people_bits.size()) people_bits[static_cast<size_t>(g.people)] |= g.tamed;
     // Taming: those who live among a wild kind that fits their land may keep it.
-    // Plants are tended by settled people; animals by anyone.
-    // Simulation Pace, path 3: an aggregate's villages keep the kinds they hold
-    // and take up none until their region is in full again.
+    // Plants are tended by settled people; animals by anyone (on and off screen).
     for (Group &g : s.groups) {
-        if (g.population <= 0.0 || g.merged) continue;
+        if (g.population <= 0.0) continue;
         const living::Bits wild = static_cast<living::Bits>(living::wild_at(s, g.cell) & ~g.tamed);
         if (!wild) continue;
         for (int k = 0; k < living::kKinds; ++k) {
@@ -1271,8 +1281,33 @@ void yearly_living(Ctx &x) {
         }
         const double km = living::cell_km(world);
         const int reach = std::max(1, static_cast<int>(std::ceil(living::kNeighbourKm / km)));
+        // Phase 3: per-region summary for off-screen (merged) crop and herd spread.
+        const HexGrid &regions = world.regions();
+        const size_t nr = static_cast<size_t>(regions.cell_count());
+        std::vector<Held> reg_held;
+        std::vector<int32_t> reg_lm;
+        if (s.aggregates.any) {
+            reg_held.resize(nr);
+            reg_lm.assign(nr, -1);
+            for (const Group &g : s.groups) {
+                if (g.population <= 0.0 || !g.tamed) continue;
+                const int32_t r = world.region_of(g.cell);
+                if (r < 0 || static_cast<size_t>(r) >= nr) continue;
+                Held &h = reg_held[static_cast<size_t>(r)];
+                if (reg_lm[static_cast<size_t>(r)] < 0) reg_lm[static_cast<size_t>(r)] = world.landmass(g.cell);
+                for (int k = 0; k < living::kKinds; ++k) {
+                    if (!((g.tamed >> k) & 1u)) continue;
+                    const int16_t a = g.adapt[static_cast<size_t>(k)];
+                    const size_t i = static_cast<size_t>(k);
+                    if (!((h.bits >> k) & 1u)) h.lo[i] = h.hi[i] = a;
+                    h.lo[i] = std::min(h.lo[i], a);
+                    h.hi[i] = std::max(h.hi[i], a);
+                }
+                h.bits |= g.tamed;
+            }
+        }
         for (Group &g : s.groups) {
-            if (g.population <= 0.0 || g.merged || (g.tamed & living::kAll) == living::kAll) continue;
+            if (g.population <= 0.0 || (g.tamed & living::kAll) == living::kAll) continue;
             living::Bits want = 0;
             for (int k = 0; k < living::kKinds; ++k)
                 if (!((g.tamed >> k) & 1u) && living::fit_reach(world, k, g.cell) >= living::kUseFit) want |= living::bit(k);
@@ -1280,11 +1315,7 @@ void yearly_living(Ctx &x) {
             living::Bits near = 0;
             std::array<double, living::kKinds> best_f{};
             std::array<int16_t, living::kKinds> best_a{};
-            for (const int32_t c : world.rings(g.cell, reach)) {
-                const auto it = held.find(c);
-                if (it == held.end() || !(it->second.bits & want)) continue;
-                if (world.distance_km(g.cell, c) > living::kNeighbourKm) continue;
-                const Held &h = it->second;
+            auto offer = [&](const Held &h) {
                 for (int k = 0; k < living::kKinds; ++k) {
                     if (!(((h.bits & want) >> k) & 1u)) continue;
                     const size_t i = static_cast<size_t>(k);
@@ -1298,6 +1329,24 @@ void yearly_living(Ctx &x) {
                         }
                     }
                 }
+            };
+            if (g.merged && !reg_held.empty()) {
+                const int32_t r = world.region_of(g.cell);
+                if (r >= 0 && static_cast<size_t>(r) < nr) {
+                    if (reg_held[static_cast<size_t>(r)].bits & want) offer(reg_held[static_cast<size_t>(r)]);
+                    const int32_t lm = world.landmass(g.cell);
+                    for (int e = regions.neighbor_begin(r); e < regions.neighbor_end(r); ++e) {
+                        const size_t nb = static_cast<size_t>(regions.neighbor(e));
+                        if ((reg_held[nb].bits & want) && (lm < 0 || reg_lm[nb] == lm)) offer(reg_held[nb]);
+                    }
+                }
+            } else {
+                for (const int32_t c : world.rings(g.cell, reach)) {
+                    const auto it = held.find(c);
+                    if (it == held.end() || !(it->second.bits & want)) continue;
+                    if (world.distance_km(g.cell, c) > living::kNeighbourKm) continue;
+                    offer(it->second);
+                }
             }
             for (int k = 0; k < living::kKinds; ++k) {
                 if (!((near >> k) & 1u)) continue;
@@ -1310,7 +1359,7 @@ void yearly_living(Ctx &x) {
     // Garden plants: a wintered village with field land that no crop it holds
     // or finds wild will grow on comes, in time, to tend what the land has.
     for (Group &g : s.groups) {
-        if (g.population <= 0.0 || g.merged || g.survival.home != Home::Village || ((g.tamed >> living::kGardenPlants) & 1u)) continue;
+        if (g.population <= 0.0 || g.survival.home != Home::Village || ((g.tamed >> living::kGardenPlants) & 1u)) continue;
         const LandYield &y = world.land(g.cell);
         if (y.fields <= 0.0 && y.floodplain <= 0.0) continue;
         const living::Bits plants = static_cast<living::Bits>((g.tamed | living::wild_at(s, g.cell)) & living::kFood);

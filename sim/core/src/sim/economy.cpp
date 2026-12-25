@@ -2711,9 +2711,100 @@ void build_bridges(Ctx &x) {
 void yearly_trade(Ctx &x) {
     Society &s = x.s;
     SocietyWorld &world = x.world;
+    // Phase 3: lightweight per-region supply summary for merged regions so off-screen villages
+    // still receive realistic material, ore, boat and trade signals without per-village routing.
+    std::vector<std::array<uint8_t, kTradeGoods>> reg_has;
+    std::vector<int32_t> reg_villages;
+    std::vector<int32_t> reg_landmass;
+    if (s.aggregates.any) {
+        const size_t nr = static_cast<size_t>(world.regions().cell_count());
+        reg_has.assign(nr, {});
+        reg_villages.assign(nr, 0);
+        reg_landmass.assign(nr, -1);
+        for (const Group &g : s.groups) {
+            if (g.population <= 0.0 || g.survival.mobile()) continue;
+            const int32_t r = world.region_of(g.cell);
+            if (r < 0 || static_cast<size_t>(r) >= nr) continue;
+            const size_t ru = static_cast<size_t>(r);
+            ++reg_villages[ru];
+            if (reg_landmass[ru] < 0) reg_landmass[ru] = world.landmass(g.cell);
+            for (const int k : {kSalt, kTimber, kFiber, kWool})
+                if (makes_well(world, g.cell, k, &g)) reg_has[ru][static_cast<size_t>(k)] = 1;
+            const auto out = world.outcrop(g.cell);
+            if (is_mineral(out.good)) reg_has[ru][static_cast<size_t>(out.good)] = 1;
+        }
+    }
     // The year's accounts close; what they met of their needs sets next year's stores and boats.
     for (Group &g : s.groups) {
-        if (g.merged) {  // an aggregate's village keeps last year's accounts
+        if (g.merged) {
+            // Phase 3: approximate local off-season crafts + regional trade for merged villages
+            // using the same kHomeHands budget and makes_well specialties as watched regions.
+            econ_follow(g);
+            const double n = std::max(g.population, 1.0);
+            const LandYield &y = world.land(g.cell);
+            const int32_t r = world.region_of(g.cell);
+            const HexGrid &regions = world.regions();
+            auto avail = [&](int k) -> int {
+                // 2: specialty/outcrop in this region, 1: in an adjacent same-landmass region, 0: neither.
+                if (r < 0 || static_cast<size_t>(r) >= reg_has.size()) return 0;
+                const size_t ru = static_cast<size_t>(r);
+                if (reg_has[ru][static_cast<size_t>(k)]) return 2;
+                const int32_t lm = world.landmass(g.cell);
+                for (int e = regions.neighbor_begin(r); e < regions.neighbor_end(r); ++e) {
+                    const size_t nb = static_cast<size_t>(regions.neighbor(e));
+                    if (reg_has[nb][static_cast<size_t>(k)] && (lm < 0 || reg_landmass[nb] == lm)) return 1;
+                }
+                return 0;
+            };
+            // Local off-season hands budget (matches econ_crafts' kHomeHands share across the 4 craft goods).
+            const int goods[4] = {kSalt, kTimber, kFiber, kWool};
+            double needs[4] = {kNeedSalt, local_need(g, y, kTimber), local_need(g, y, kFiber), local_need(g, y, kWool)};
+            double rates[4] = {};
+            double want_hands = 0.0;
+            for (int j = 0; j < 4; ++j) {
+                rates[j] = make_rate(world, g.cell, goods[j], &g);
+                if (goods[j] == kTimber)
+                    rates[j] *= (1.0 + 0.10 * mineral_share(g, kCopper) + 0.18 * mineral_share(g, kIron)) * timber_tools(g);
+                if (needs[j] > 0.0 && rates[j] > 0.0) want_hands += needs[j] / rates[j];
+            }
+            const double local_scale = want_hands > 0.0 ? std::min(1.0, kHomeHands / want_hands) : 1.0;
+            auto met_of = [&](int j, double reg_share, double adj_share) {
+                if (needs[j] <= 0.0) return 1.0;
+                double m = rates[j] > 0.0 ? local_scale : 0.0;
+                const int a = avail(goods[j]);
+                if (a == 2) m = std::max(m, reg_share);
+                else if (a == 1) m = std::max(m, adj_share);
+                return std::clamp(m, 0.0, 1.0);
+            };
+            g.econ.salt_met = met_of(0, 0.65, 0.40);
+            g.econ.timber_met = met_of(1, 0.70, 0.45);
+            g.econ.fiber_met = met_of(2, 0.70, 0.45);
+            g.econ.wool_met = met_of(3, 0.65, 0.40);
+            const auto out = world.outcrop(g.cell);
+            for (int k = kCopper; k <= kSulfur; ++k) {
+                const double share = out.good == k ? 1.0 : (avail(k) == 2 ? 0.45 : (avail(k) == 1 ? 0.25 : 0.0));
+                if (share > 0.0) g.econ.year.used[static_cast<size_t>(k)] = n * need_of(k) * share;
+            }
+            if (!g.survival.mobile() && r >= 0 && static_cast<size_t>(r) < reg_villages.size()) {
+                bool linked = reg_villages[static_cast<size_t>(r)] >= 2;
+                if (!linked) {
+                    const int32_t lm = world.landmass(g.cell);
+                    for (int e = regions.neighbor_begin(r); e < regions.neighbor_end(r); ++e) {
+                        const size_t nb = static_cast<size_t>(regions.neighbor(e));
+                        if (reg_villages[nb] > 0 && (lm < 0 || reg_landmass[nb] == lm)) {
+                            linked = true;
+                            break;
+                        }
+                    }
+                }
+                if (linked) {
+                    g.econ.year.out[kGrain] = std::max(g.econ.year.out[kGrain], 0.05 * n);
+                    g.econ.year.in[kGrain] = std::max(g.econ.year.in[kGrain], 0.05 * n);
+                }
+            }
+            g.econ.food_in *= 0.6;
+            g.econ.hungry_year = false;
+            g.econ.last = g.econ.year;
             g.econ.year.clear();
             continue;
         }

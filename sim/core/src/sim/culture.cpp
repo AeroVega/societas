@@ -1655,6 +1655,83 @@ void yearly_culture(Ctx &x) {
         if (b->way == Way::Herding) yr.livestock[ia] = 1;
     }
 
+    // Phase 3: regional connectivity for off-screen (merged) regions and the boundary between
+    // watched and unwatched land, so practices and trade signals develop alike everywhere.
+    struct RegPrac {
+        float use = 0.0f;
+        int32_t people = -1;
+        int32_t cell = -1;
+        int32_t annal = -1;
+        int32_t from = -1;
+    };
+    struct RegInfo {
+        std::array<RegPrac, kPractices> prac{};
+        uint8_t livestock = 0;
+        uint8_t coast = 0;
+        int32_t landmass = -1;
+        int32_t settled = 0;
+        int32_t first_people = -1;
+        uint8_t multi_people = 0;
+    };
+    std::vector<RegInfo> reg_info;
+    if (s.aggregates.any) {
+        const HexGrid &regions = world.regions();
+        const size_t nr = static_cast<size_t>(regions.cell_count());
+        reg_info.resize(nr);
+        for (size_t i = 0; i < s.groups.size(); ++i) {
+            const Group &g = s.groups[i];
+            if (g.population <= 0.0) continue;
+            const int32_t r = world.region_of(g.cell);
+            if (r < 0 || static_cast<size_t>(r) >= nr) continue;
+            RegInfo &ri = reg_info[static_cast<size_t>(r)];
+            if (ri.landmass < 0) ri.landmass = world.landmass(g.cell);
+            if (g.way == Way::Herding || g.econ.year.in[economy::kLivestock] > 0.0) ri.livestock = 1;
+            if (world.land(g.cell).coast) ri.coast = 1;
+            if (!g.survival.mobile()) {
+                ++ri.settled;
+                if (ri.first_people < 0) ri.first_people = g.people;
+                else if (ri.first_people != g.people) ri.multi_people = 1;
+                for (int p = 0; p < kPractices; ++p) {
+                    if (!g.culture.uses(p)) continue;
+                    RegPrac &rp = ri.prac[static_cast<size_t>(p)];
+                    if (g.culture.use[static_cast<size_t>(p)] > rp.use) {
+                        rp.use = g.culture.use[static_cast<size_t>(p)];
+                        rp.people = g.people;
+                        rp.cell = g.cell;
+                        rp.annal = g.culture.annal[static_cast<size_t>(p)];
+                        rp.from = g.culture.from[static_cast<size_t>(p)];
+                    }
+                }
+            }
+        }
+        for (size_t i = 0; i < s.groups.size(); ++i) {
+            const Group &g = s.groups[i];
+            if (!g.merged || g.population <= 0.0) continue;
+            const int32_t r = world.region_of(g.cell);
+            if (r < 0 || static_cast<size_t>(r) >= nr) continue;
+            const RegInfo &ri = reg_info[static_cast<size_t>(r)];
+            const int32_t lm = world.landmass(g.cell);
+            const People *pp = s.people_of(g.people);
+            const bool sails = pp && pp->sail_since >= 0.0;
+            if (ri.livestock) yr.livestock[i] = 1;
+            if (ri.multi_people) yr.border[i] = 1;
+            if (!g.survival.mobile() && ri.settled >= 3) yr.busy[i] = 1;
+            if (!g.survival.mobile() && world.land(g.cell).coast && ri.settled >= 3 && ri.coast) yr.by_sea[i] = 1;
+            for (int e = regions.neighbor_begin(r); e < regions.neighbor_end(r); ++e) {
+                const RegInfo &nb = reg_info[static_cast<size_t>(regions.neighbor(e))];
+                if (nb.settled == 0 && !nb.livestock) continue;
+                const bool same_land = lm >= 0 && nb.landmass == lm;
+                const bool sea_hop = sails && world.land(g.cell).coast && nb.coast;
+                if (!same_land && !sea_hop) continue;
+                if (nb.livestock) yr.livestock[i] = 1;
+                if (nb.multi_people || (nb.first_people >= 0 && nb.first_people != g.people)) yr.border[i] = 1;
+                if (!g.survival.mobile() && same_land && nb.settled > 0 && (nb.first_people == g.people || nb.multi_people))
+                    yr.busy[i] = 1;
+                if (!g.survival.mobile() && sea_hop && nb.settled > 0) yr.by_sea[i] = 1;
+            }
+        }
+    }
+
     // Experience: what this year's trouble taught each village.
     // Before the first village: bands and camps are not villages. They keep the habits they had and
     // their people's beliefs, and come only to what suits a roaming life (the web's `roams`: fish
@@ -1686,17 +1763,54 @@ void yearly_culture(Ctx &x) {
             need = std::min(5.0f, need * static_cast<float>(kNeedDecay) + static_cast<float>(push));
         }
     }
-    // Hearing: a year of a neighbour's practice along an open link.
+    // Hearing: a year of a neighbour's practice along an open link (and across/within merged regions).
     std::map<std::pair<int32_t, int32_t>, double> under;
+    auto under_of = [&](int32_t pa, int32_t pb) {
+        if (pa == pb || pa < 0 || pb < 0) return 1.0;
+        const auto key = std::make_pair(std::min(pa, pb), std::max(pa, pb));
+        auto it = under.find(key);
+        if (it == under.end()) it = under.emplace(key, understanding(s, pa, pb, x.now)).first;
+        return it->second;
+    };
+    auto hear_one = [&](Group &taker, const Able &able, int p, double rate, float giver_use, int32_t giver_people,
+                        int32_t giver_from, int32_t giver_cell, int32_t giver_annal) {
+        // Those who lack what it rests on only learn that it can be done.
+        const double most = can_know(web::kWeb[p], able) ? 1.0 : kHeardMost;
+        const double heard = taker.culture.heard[p];
+        const float next_heard =
+            f01(std::max(heard, std::min(most, heard + rate * giver_use / web::kHopYears[web::kWeb[p].carry])));
+        taker.culture.heard[p] = next_heard;
+        // Remember who they first heard it from while learning or glimpsing (used for stimulus diffusion and hints).
+        if (next_heard > heard && taker.culture.annal[p] < 0 && giver_annal >= 0) taker.culture.annal[p] = giver_annal;
+        if (taker.culture.heard[p] >= 1.0f) {
+            taker.culture.known |= 1u << p;
+            taker.culture.route[p] = kTaught;
+            taker.culture.from[p] = giver_people != taker.people ? giver_people : giver_from;
+            taker.culture.idle_since[p] = static_cast<float>(x.now);
+            const int32_t region = world.region_of(taker.cell);
+            if (!region_has_annal(s, region, p) || !people_has_annal(s, taker.people, p)) {
+                Annal an;
+                an.kind = AnnalKind::Learned;
+                an.practice = static_cast<uint8_t>(p);
+                an.route = kTaught;
+                an.how = static_cast<uint8_t>(LearnWay::Trade);
+                an.cell = taker.cell;
+                an.region = region;
+                an.group = taker.id;
+                an.people = taker.people;
+                an.years = static_cast<float>(x.now);
+                an.from_annal = giver_annal;
+                an.from_cell = giver_cell;
+                const int32_t id = add_annal(s, an);
+                if (id >= 0) taker.culture.annal[p] = id;
+            } else {
+                taker.culture.annal[p] = giver_annal;
+            }
+        }
+    };
     for (const Edge &e : edges) {
         Group &a = s.groups[e.a], &b = s.groups[e.b];
-        double u = 1.0;
-        if (a.people != b.people) {
-            const auto key = std::make_pair(std::min(a.people, b.people), std::max(a.people, b.people));
-            auto it = under.find(key);
-            if (it == under.end()) it = under.emplace(key, understanding(s, a.people, b.people, x.now)).first;
-            u = it->second;
-        }
+        const double u = under_of(a.people, b.people);
         const double rate = (e.traded ? 1.0 : kHearIdle) * (0.3 + 0.7 * u);
         for (int dir = 0; dir < 2; ++dir) {
             const Group &giver = dir == 0 ? a : b;
@@ -1709,40 +1823,51 @@ void yearly_culture(Ctx &x) {
                     able = able_of(taker.culture, static_cast<float>(kUsed));
                     worked_out = true;
                 }
-                // Those who lack what it rests on only learn that it can be done.
-                const double most = can_know(web::kWeb[p], able) ? 1.0 : kHeardMost;
-                const double heard = taker.culture.heard[p];
-                const float next_heard =
-                    f01(std::max(heard, std::min(most, heard + rate * giver.culture.use[p] / web::kHopYears[web::kWeb[p].carry])));
-                taker.culture.heard[p] = next_heard;
-                // Remember who they first heard it from while learning or glimpsing (used for stimulus diffusion and hints).
-                if (next_heard > heard && taker.culture.annal[p] < 0 && giver.culture.annal[p] >= 0)
-                    taker.culture.annal[p] = giver.culture.annal[p];
-                if (taker.culture.heard[p] >= 1.0f) {
-                    taker.culture.known |= 1u << p;
-                    taker.culture.route[p] = kTaught;
-                    taker.culture.from[p] = giver.people != taker.people ? giver.people : giver.culture.from[p];
-                    taker.culture.idle_since[p] = static_cast<float>(x.now);
-                    const int32_t region = world.region_of(taker.cell);
-                    if (!region_has_annal(s, region, p) || !people_has_annal(s, taker.people, p)) {
-                        Annal an;
-                        an.kind = AnnalKind::Learned;
-                        an.practice = static_cast<uint8_t>(p);
-                        an.route = kTaught;
-                        an.how = static_cast<uint8_t>(LearnWay::Trade);
-                        an.cell = taker.cell;
-                        an.region = region;
-                        an.group = taker.id;
-                        an.people = taker.people;
-                        an.years = static_cast<float>(x.now);
-                        an.from_annal = giver.culture.annal[p];
-                        an.from_cell = giver.cell;
-                        const int32_t id = add_annal(s, an);
-                        if (id >= 0) taker.culture.annal[p] = id;
-                    } else {
-                        taker.culture.annal[p] = giver.culture.annal[p];
+                hear_one(taker, able, p, rate, giver.culture.use[p], giver.people, giver.culture.from[p], giver.cell,
+                         giver.culture.annal[p]);
+            }
+        }
+    }
+    if (s.aggregates.any && !reg_info.empty()) {
+        const HexGrid &regions = world.regions();
+        const size_t nr = reg_info.size();
+        for (Group &taker : s.groups) {
+            if (taker.population <= 0.0 || taker.survival.mobile()) continue;
+            const int32_t r = world.region_of(taker.cell);
+            if (r < 0 || static_cast<size_t>(r) >= nr) continue;
+            const bool r_merged = s.aggregates.merged[static_cast<size_t>(r)] != 0;
+            const int32_t lm = world.landmass(taker.cell);
+            const bool coastal = world.land(taker.cell).coast;
+            const People *tpp = s.people_of(taker.people);
+            const bool t_sails = tpp && tpp->sail_since >= 0.0;
+            Able able;
+            bool worked_out = false;
+            auto pull_region = [&](int32_t sr, double base_rate) {
+                const RegInfo &src = reg_info[static_cast<size_t>(sr)];
+                if (src.settled == 0) return;
+                for (int p = 0; p < kPractices; ++p) {
+                    const RegPrac &rp = src.prac[static_cast<size_t>(p)];
+                    if (rp.use < static_cast<float>(kUsed) || taker.culture.knows(p)) continue;
+                    if (!worked_out) {
+                        able = able_of(taker.culture, static_cast<float>(kUsed));
+                        worked_out = true;
                     }
+                    const double u = under_of(taker.people, rp.people);
+                    hear_one(taker, able, p, base_rate * (0.3 + 0.7 * u), rp.use, rp.people, rp.from, rp.cell, rp.annal);
                 }
+            };
+            if (r_merged) pull_region(r, 0.45);
+            for (int e = regions.neighbor_begin(r); e < regions.neighbor_end(r); ++e) {
+                const int32_t nb = regions.neighbor(e);
+                const bool nb_merged = s.aggregates.merged[static_cast<size_t>(nb)] != 0;
+                if (!r_merged && !nb_merged) continue;  // both in full: already handled by s.links
+                const RegInfo &nri = reg_info[static_cast<size_t>(nb)];
+                if (nri.settled == 0) continue;
+                const bool same_land = lm >= 0 && nri.landmass == lm;
+                const People *npp = nri.first_people >= 0 ? s.people_of(nri.first_people) : nullptr;
+                const bool sea_hop = coastal && nri.coast && (t_sails || (npp && npp->sail_since >= 0.0));
+                if (!same_land && !sea_hop) continue;
+                pull_region(nb, 0.22);
             }
         }
     }
@@ -1927,7 +2052,8 @@ void yearly_culture(Ctx &x) {
         double pop = 0.0, farm = 0.0, flooded = 0.0, hungry = 0.0, guest = 0.0, shared = 0.0, works = 0.0, foreign = 0.0;
         int villages = 0;
         Group *big = nullptr;
-        for (Group &g : s.groups) {
+        for (size_t gi = 0; gi < s.groups.size(); ++gi) {
+            Group &g = s.groups[gi];
             if (g.people != pp.id || g.survival.mobile()) continue;  // villages only (bands and camps aren't)
             ++villages;
             pop += g.population;
@@ -1936,6 +2062,12 @@ void yearly_culture(Ctx &x) {
             if (g.way == Way::Farming && y.river && g.harvest_flood > 0.12) flooded += g.population;
             if (g.econ.hungry_year) hungry += g.population;
             works += g.population * g.culture.use[kCanals];
+            // Off-screen villages have no explicit Route records; count their regional grain sharing
+            // and border trade so coordination, polity, accord and roads develop alike off screen.
+            if (g.merged && g.econ.last.in[economy::kGrain] > 0.0) {
+                shared += g.econ.last.in[economy::kGrain];
+                if (yr.border[gi]) foreign += g.econ.last.in[economy::kGrain];
+            }
             if (g.apart_since < 0.0 && (!big || g.population > big->population)) big = &g;
         }
         if (villages == 0 || pop <= 0.0) continue;

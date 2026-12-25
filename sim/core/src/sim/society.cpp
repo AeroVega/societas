@@ -2766,7 +2766,7 @@ bool can_found(const Group &from, double share) {
 // no seasons of weather and shelter to settle through, so it starts out as
 // its parent lives: the same home, way of life, crop and herd, ready to sow.
 // (In a region in full it starts as a band, as every new group does.)
-void settle_in_aggregate(const Society &s, const SocietyWorld &world, const Group &from, Group &n) {
+void settle_in_aggregate(const Society &s, SocietyWorld &world, const Group &from, Group &n) {
     const int32_t r = world.region_of(n.cell);
     if (!s.aggregates.any || r < 0 || static_cast<size_t>(r) >= s.aggregates.merged.size() ||
         !s.aggregates.merged[static_cast<size_t>(r)])
@@ -2777,10 +2777,17 @@ void settle_in_aggregate(const Society &s, const SocietyWorld &world, const Grou
     n.survival.insulated = from.survival.insulated;
     n.survival.preserve = from.survival.preserve;
     n.survival.wintered = true;
-    n.way = from.way;
-    n.first_crop = from.way == Way::Farming;
+    Way chosen = from.way;
+    living::settle_value(s, world, from, n.cell, &chosen);
+    n.way = chosen;
+    n.first_crop = chosen == Way::Farming;
     n.crop = from.crop;
     n.herd = from.herd;
+    // Pay the camp/village building reserve and pioneer-settling delay that watched bands go through.
+    if (n.survival.home == Home::Village) {
+        econ_take(n, n.stores * 0.25, false);
+        n.last_split_years = n.founded_years + 10.0;
+    }
 }
 
 Group &found_group(Ctx &x, Group &from, int cell, double share, double now) {
@@ -3574,26 +3581,37 @@ void credit_events(Ctx &x, Group &g, const SeasonWeather &w, double food_with, d
 // as the full season reckons it, with no weather, crafts or moves; it eats,
 // keeps its stores, grows or goes hungry, as a village in full does. Returns
 // its hunger.
-double aggregate_season(Ctx &x, Group &g, int sy, bool harvest) {
+double aggregate_season(Ctx &x, Group &g, int sy, bool harvest, const SeasonWeather &reg_w) {
     Society &s = x.s;
     SocietyWorld &world = x.world;
     econ_follow(g);
     econ_begin_season(g);
     const LandYield y = worked_land(world.land(g.cell), g);
-    const SeasonWeather normal;  // a season like most
+    if (g.survival.mobile()) survival_prepare(x, g, y, reg_w, sy);
     const double cap = normal_food(world, g);
+    SeasonFood rf = season_food(y, g.way, reg_w);
+    culture_shield(g, rf);
     if (g.way != Way::Farming || g.first_crop) {
         std::array<double, economy::kKinds> parts{};
-        const double gained = survival_gather(g, y, normal, sy, &parts, living::herd_factor(world, g, g.cell));
+        const double gained = survival_gather(g, y, reg_w, sy, &parts, living::herd_factor(world, g, g.cell));
         econ_store(g, parts, gained);
     }
     if (g.way == Way::Farming && sy <= people::kHarvestSeason) {
-        const double planted = cap / 3.0 * (g.first_crop ? 0.65 : 1.0) * season_food(y, g.way, normal).total;
+        // Region-level weather drives both real harvest variance and flood/low-river signals
+        // so off-screen regions grow and learn canals like watched ones.
+        const double planted = cap / 3.0 * (g.first_crop ? 0.65 : 1.0) * (1.0 - blight_loss(s, g, s.season)) * rf.total;
         g.grown += planted;
         econ_grow(g, food_parts(y, g.way, false), planted);
+        g.year_dry += rf.dry / 3.0;
+        g.year_flood += rf.flood / 3.0;
+        g.year_cold += rf.cold / 3.0;
+    }
+    if (reg_w.river > 1.5 && (y.floodplain > 0.0 || y.river) && !g.above_flood()) {
+        const double soaked = g.stores * 0.4 * std::clamp((reg_w.river - 1.5) / 1.5, 0.0, 1.0);
+        econ_take(g, soaked, false);
     }
     const double n = std::max(g.population, 1.0);
-    const double need = n * 0.25 * survival_need(g, y, normal, sy);
+    const double need = n * 0.25 * survival_need(g, y, reg_w, sy);
     const bool seasonal = g.way != Way::Farming || g.first_crop;
     const double horizon = seasonal ? 1.15 : (sy == people::kHarvestSeason ? 1 : seasons_to_harvest(sy) + 1);
     const double ration = std::clamp(g.stores / (need * horizon), 0.0, 1.0);
@@ -3603,10 +3621,17 @@ double aggregate_season(Ctx &x, Group &g, int sy, bool harvest) {
     if (g.way == Way::Farming && harvest) {
         g.last_harvest = g.grown;
         g.last_harvest_ratio = cap > 0.0 ? g.grown / cap : 1.0;
+        g.harvest_dry = g.year_dry;
+        g.harvest_flood = g.year_flood;
+        g.harvest_cold = g.year_cold;
+        const double grain = g.econ.grown[economy::kGrain];
         econ_harvest(g);
+        if (grain > 0.0) survival_harvest(x, g, grain);
         g.grown = g.grown_natural = 0.0;
         g.first_crop = false;
     }
+    if (harvest) g.year_dry = g.year_flood = g.year_cold = 0.0;
+    if (g.survival.mobile() || (sy == 3 && g.way != Way::Farming)) survival_finish(x, g, y, reg_w, sy);
     econ_cap(g, store_cap(g));
     if (harvest || g.way != Way::Farming) g.fed_at_harvest = g.stores / n;
     // Births and deaths, as in full.
@@ -3618,7 +3643,7 @@ double aggregate_season(Ctx &x, Group &g, int sy, bool harvest) {
         const int32_t r = world.region_of(g.cell);
         if (r >= 0 && static_cast<size_t>(r) < s.aggregates.year_dead.size()) s.aggregates.year_dead[static_cast<size_t>(r)] += dead;
     } else if (g.hunger < 0.02) {
-        const double ratio = g.way == Way::Farming ? (g.last_harvest > 0.0 ? g.last_harvest / n : cap / n) : cap / n;
+        const double ratio = g.way == Way::Farming ? (g.last_harvest > 0.0 ? g.last_harvest / n : cap / n) : cap * rf.total / n;
         const double room = (culture_land(world, g) + g.econ.food_in) / n;
         g.population += g.population * way_growth(g.way) * 0.25 * timber_growth_factor(g) * std::clamp((ratio - 1.0) / 0.3, 0.0, 1.0) *
                         std::clamp((room - people::kPrudentSurplus) / 0.3, 0.0, 1.0);
@@ -3779,11 +3804,32 @@ void step_season(Ctx &x) {
             }
         }, 64);
     }
+    // Phase 3: one weather sample per occupied merged region (instead of per village) so off-screen
+    // villages experience the same seasonal winters, floods and droughts without per-village overhead.
+    std::vector<SeasonWeather> reg_weather;
+    if (s.aggregates.any) {
+        const HexGrid &regions = world.regions();
+        const size_t nr = static_cast<size_t>(regions.cell_count());
+        reg_weather.resize(nr);
+        std::vector<int32_t> reg_cell(nr, -1);
+        for (size_t i = 0; i < count; ++i) {
+            if (!s.groups[i].merged) continue;
+            const int32_t r = world.region_of(s.groups[i].cell);
+            if (r >= 0 && static_cast<size_t>(r) < nr && reg_cell[static_cast<size_t>(r)] < 0)
+                reg_cell[static_cast<size_t>(r)] = s.groups[i].cell;
+        }
+        for (size_t r = 0; r < nr; ++r)
+            if (reg_cell[r] >= 0) reg_weather[r] = world.season_weather(reg_cell[r], yi, s.season, from, to, s.events);
+    }
     x.near_rock = &near_rock;
     for (size_t i = 0; i < count; ++i) {
         Group &g = s.groups[i];
         if (g.merged) {
-            if (aggregate_season(x, g, sy, harvest) > society::kCrisisHunger) anyone_hungry = true;
+            const int32_t r = world.region_of(g.cell);
+            const SeasonWeather rw = (!reg_weather.empty() && r >= 0 && static_cast<size_t>(r) < reg_weather.size())
+                                         ? reg_weather[static_cast<size_t>(r)]
+                                         : SeasonWeather{};
+            if (aggregate_season(x, g, sy, harvest, rw) > society::kCrisisHunger) anyone_hungry = true;
             continue;
         }
         econ_follow(g);  // sprint 11: the food kinds follow whatever changed the store since last season

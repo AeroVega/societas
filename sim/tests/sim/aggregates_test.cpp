@@ -196,3 +196,16 @@ TEST_CASE("the land in full follows how far the screen reaches, up to a cap") {
     run(t.s, t.world, t.sp, 0.25);
     CHECK(t.far().merged);
 }
+
+TEST_CASE("a band caught in an aggregate region still settles into a village off screen") {
+    TwoEnds t(120.0, 0.15);
+    Group &far = *t.s.group(t.far_id);
+    far.survival = Survival{};
+    far.survival.home = Home::Band;
+    far.way = Way::Foraging;
+    aggregates::set_view(t.s, t.world, true, t.near_at);
+    run(t.s, t.world, t.sp, 25.0);
+    REQUIRE(t.s.group(t.far_id));
+    CHECK(t.far().merged);
+    CHECK(t.far().survival.home == Home::Village);
+}

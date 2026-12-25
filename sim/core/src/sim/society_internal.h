@@ -106,7 +106,7 @@ Way way_for(const Society &s, const LandYield &y);
 int best_land(Ctx &x, const Group &from, const TakenLand &taken, int reach, double min_people, bool now_weather, uint64_t salt);
 bool can_found(const Group &from, double share);
 Group &found_group(Ctx &x, Group &from, int cell, double share, double now);
-void settle_in_aggregate(const Society &s, const SocietyWorld &world, const Group &from, Group &n);
+void settle_in_aggregate(const Society &s, SocietyWorld &world, const Group &from, Group &n);
 void firsts_for(Ctx &x, const Group &g);
 void update_outlook(Ctx &x, Group &g);
 void refresh_outlooks(Ctx &x);

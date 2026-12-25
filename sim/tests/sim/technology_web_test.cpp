@@ -454,3 +454,130 @@ TEST_CASE("a real world builds annals that survive save and reload identically")
     }
     CHECK(reloaded.state_hash() == sim.state_hash());
 }
+
+TEST_CASE("farming is local: global cultivation does not turn distant foragers into farmers, and thriving weir villages keep their way") {
+    Land l;
+    SocietyWorld w;
+    l.world(w);
+    Species sp = species_at(l);
+    Society s = farming_society(w, sp);  // s.cultivation == true globally
+    const int c = l.at(0.0, 0.0);
+    s.living.ranges.push_back({living::kWarmGrain, c, 400.0f, 0.0f, -1});
+    living::sync_living(s, w, 0.0);
+
+    // An untamed foraging group does not value land as farmland just because s.cultivation is true elsewhere.
+    Group foragers;
+    foragers.id = s.next_group++;
+    foragers.cell = c;
+    foragers.way = Way::Foraging;
+    foragers.tamed = 0;
+    foragers.population = 100.0;
+    Way chosen = Way::Farming;
+    const double val_foragers = living::settle_value(s, w, foragers, c, &chosen);
+    CHECK(chosen == Way::Foraging);
+    CHECK(val_foragers == doctest::Approx(w.land(c).forage));
+
+    // Once they hold a domesticated crop, they do evaluate fields.
+    foragers.tamed = living::bit(living::kWarmGrain);
+    const double val_with_seed = living::settle_value(s, w, foragers, c, &chosen);
+    CHECK(chosen == Way::Farming);
+    CHECK(val_with_seed > val_foragers);
+
+    // A foraging village thriving on weirs (ample wild food, not hungry) stays foraging on good land.
+    int river = -1;
+    for (const int rc : w.rings(l.at(250.0, 0.0), 4))
+        if (river < 0 && w.land(rc).settle && w.land(rc).forage_water > 0.0 && w.land(rc).fields > 0.0) river = rc;
+    REQUIRE(river >= 0);
+    s.living.ranges.push_back({living::kWarmGrain, river, 400.0f, 0.0f, -1});
+    living::sync_living(s, w, 0.0);
+    Group &v = add_group(s, w, river, 30.0, 2.0, 0);
+    v.way = Way::Foraging;
+    v.survival.home = Home::Village;
+    v.survival.wintered = true;
+    v.tamed = 0;  // thrives on wild fish/weirs without already holding a crop
+    v.culture.known |= 1u << kWeirs;
+    v.culture.use[kWeirs] = 1.0f;
+    v.econ.hungry_year = false;
+    const LandYield wy = detail::worked_land(w.land(river), v);
+    REQUIRE(wy.forage >= v.population * 1.5);
+    detail::Ctx x{s, w, sp, {}, 10.0};
+    detail::survival_finish(x, v, wy, SeasonWeather{}, 3);
+    CHECK(v.way == Way::Foraging);
+}
+
+TEST_CASE("watched and unwatched worlds develop alike: off-screen regions learn, spread, part and meet") {
+    Simulation base;
+    WorldConfig cfg;
+    cfg.seed = 7;
+    cfg.use_presets = true;
+    cfg.grid_level = 7;
+    cfg.climate_level = 5;
+    std::string err;
+    REQUIRE(base.create(cfg, err));
+    base.apply(Command::of(CommandType::Commit));
+    base.apply(Command::set_attention(static_cast<int32_t>(Attention::Never)));
+    base.apply(Command::set_speed(society::kLastSpeedIndex));
+    base.apply(Command::set_paused(false));
+    const double t0 = base.era_years();
+    while (base.era_years() - t0 < 400.0) {
+        if (base.paused()) base.apply(Command::set_paused(false));
+        base.step();
+    }
+    const std::vector<uint8_t> snap = base.save();
+
+    Simulation watched, unwatched;
+    REQUIRE(watched.load(snap.data(), snap.size(), err));
+    REQUIRE(unwatched.load(snap.data(), snap.size(), err));
+    // Move unwatched's camera to the exact opposite side of the planet so every inhabited region is merged.
+    const Vec3 antipode = base.species().origin * -1.0;
+    unwatched.set_view(true, antipode, 0.0);
+
+    for (Simulation *sim : {&watched, &unwatched}) {
+        sim->apply(Command::set_paused(false));
+        while (sim->era_years() - t0 < 800.0) {
+            if (sim->paused()) sim->apply(Command::set_paused(false));
+            sim->step();
+        }
+    }
+
+    auto stats = [](const Society &s) {
+        struct S {
+            size_t peoples = 0, contacts = 0, groups = 0, merged = 0, annals = 0;
+            double pop = 0.0, roads_known = 0.0, avg_known = 0.0;
+        } r;
+        r.peoples = s.peoples.size();
+        for (const Contact &c : s.contacts) r.contacts += c.current ? 1 : 0;
+        r.groups = s.groups.size();
+        r.annals = s.annals.size();
+        int settled = 0;
+        for (const Group &g : s.groups) {
+            r.pop += g.population;
+            r.merged += g.merged ? 1 : 0;
+            if (!g.survival.mobile()) {
+                ++settled;
+                if (g.culture.knows(kRoads)) r.roads_known += 1.0;
+                for (int p = 0; p < kPractices; ++p)
+                    if (g.culture.knows(p)) r.avg_known += 1.0;
+            }
+        }
+        if (settled > 0) {
+            r.roads_known /= settled;
+            r.avg_known /= settled;
+        }
+        return r;
+    };
+    const auto ws = stats(watched.society());
+    const auto us = stats(unwatched.society());
+    MESSAGE("watched   y800: peoples=" << ws.peoples << " contacts=" << ws.contacts << " groups=" << ws.groups
+            << " pop=" << ws.pop << " roads=" << ws.roads_known << " avg_known=" << ws.avg_known << " annals=" << ws.annals);
+    MESSAGE("unwatched y800: peoples=" << us.peoples << " contacts=" << us.contacts << " groups=" << us.groups
+            << " merged=" << us.merged << " pop=" << us.pop << " roads=" << us.roads_known << " avg_known=" << us.avg_known
+            << " annals=" << us.annals);
+    CHECK(us.merged > 0);
+    // Before phase 3, unwatched seed 7 had 0% roads, 1 people and 0 contacts; now both learn, part and meet alike.
+    CHECK(us.avg_known >= ws.avg_known * 0.65);
+    CHECK(us.avg_known <= ws.avg_known * 1.45);
+    if (ws.peoples >= 2) CHECK(us.peoples >= 2);
+    if (ws.contacts >= 1) CHECK(us.contacts >= 1);
+    if (ws.roads_known >= 0.3) CHECK(us.roads_known >= 0.10);
+}

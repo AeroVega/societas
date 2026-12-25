@@ -1,6 +1,6 @@
 # The technology web
 
-**Status: approved in direction by Connie on December 25, 2026. [Phase 1](#phase-1-as-built), [four new entries](#four-new-entries) and [Phase 2](#phase-2-as-built) are built, played by their authors, and wait for Connie's judgement.** The proposal was written on December 24, 2026, against commit `90c1b2e`. Its account of "today's game" describes the game before phase 1.
+**Status: approved in direction by Connie on December 25, 2026. [Phase 1](#phase-1-as-built), [four new entries](#four-new-entries), [Phase 2](#phase-2-as-built) and [Phase 3](#phase-3-as-built) are built, played by their authors, and wait for Connie's judgement.** The proposal was written on December 24, 2026, against commit `90c1b2e`. Its account of "today's game" describes the game before phase 1.
 
 This proposal replaces fourteen hand-written practices with a web that can hold hundreds, in which what a society becomes follows from its land, its past and whom it meets. It comes with:
 
@@ -8,7 +8,7 @@ This proposal replaces fourteen hand-written practices with a web that can hold 
 - a [first draft of the web as data](technology-web/web.toml): 81 entries, 119 routes;
 - a [design tool](../tools/technology-web.py) that checks the draft for dead ends and runs its rules on small paper worlds.
 
-**Contents:** [Connie's decisions](#connies-decisions) · [Phase 1 as built](#phase-1-as-built) · [Four new entries](#four-new-entries) · [Phase 2 as built](#phase-2-as-built) · [In short](#in-short) · [What the player gets](#what-the-player-gets) · [What today's game does](#what-todays-game-does) · [How the web works](#how-the-web-works) · [Three peoples](#three-peoples-one-beginning) · [Resources](#resources) · [Speed, saves and determinism](#speed-saves-and-determinism) · [Sandbox and Chronicles](#sandbox-and-chronicles) · [The hard decisions](#the-hard-decisions) · [Roadmap](#roadmap) · [Limits](#limits-of-this-work)
+**Contents:** [Connie's decisions](#connies-decisions) · [Phase 1 as built](#phase-1-as-built) · [Four new entries](#four-new-entries) · [Phase 2 as built](#phase-2-as-built) · [Phase 3 as built](#phase-3-as-built) · [In short](#in-short) · [What the player gets](#what-the-player-gets) · [What today's game does](#what-todays-game-does) · [How the web works](#how-the-web-works) · [Three peoples](#three-peoples-one-beginning) · [Resources](#resources) · [Speed, saves and determinism](#speed-saves-and-determinism) · [Sandbox and Chronicles](#sandbox-and-chronicles) · [The hard decisions](#the-hard-decisions) · [Roadmap](#roadmap) · [Limits](#limits-of-this-work)
 
 ## Connie's decisions
 
@@ -113,6 +113,26 @@ Permanent typed annals and per-place causal views ("why here", "why not here", "
 - **Place and people pages.** Each practice in *What they know* on a place's page (`place_page.gd`) shows its origin or refusal reason (with years unused) and opens a dedicated practice story page (`way_page.gd`). Practices on a people's page (`people_page.gd`) open the same view. Missing prerequisites (`Against::Rests`) now name the specific missing means or practice.
 - **Practice story and map trail (`way_page.gd`).** Shows *Why not here* (when refused or lapsed), *Why here* (route, driving signals, clickable prerequisites it rested on), *How it got here* (chronological hop chain from birthplace to here, ringed with dates and connected by a lit trail on the map via `lit_path()` and `marks()`), and *What followed* (regions and peoples reached, later discoveries that rested on it, and lapses or refusals).
 - **Chronicles fog.** `get_place_ways`, `get_way_story`, and the Knowledge layer legend (`hud.gd`) keep practices unseen by the world hidden in Chronicles mode.
+
+## Phase 3 as built
+
+Off-screen (merged) regions now learn, spread practices and living kinds, part into separate peoples, meet, and settle bands, and farming/herding decisions are local rather than controlled by a global switch. Save version stays 59.
+
+- **Off-screen parting and contact (`peoples.cpp`).** Removed the merged-group shortcuts in `yearly_peoples()` so travel clustering, century parting, and contacts run identically on and off screen.
+- **Off-screen economy, weather and settling (`economy.cpp`, `society.cpp`).** `yearly_trade()` computes local off-season crafts (`kHomeHands` budget) and regional/adjacent `makes_well` specialties, ore outcrops, and grain sharing for merged villages, restoring boats, smelting, craft room, and `coordination`/`polity` off screen. `step_season()` samples one `SeasonWeather` per occupied merged region each season for `aggregate_season()` (floods, droughts, winter need, granary soaking), and `aggregate_season()` runs `survival_prepare`/`survival_finish`/`survival_harvest` on mobile and non-farming groups so bands caught out of view still settle.
+- **Regional knowledge and crop/herd spread (`culture.cpp`, `living.cpp`).** `yearly_culture()` summarizes practice use, livestock, sea access, and borders per region so practices spread within merged regions, across adjacent land or sailing-coast regions, and across the watched/unwatched boundary, recording permanent annals along the way. `yearly_living()` enables wild taming, garden plants, and regional crop/herd spread off screen.
+- **Local farming (`living.h`, `living.cpp`, `survival.cpp`, `society.cpp`).** Replaced the global `Society::cultivation` gate in `living::settle_value()` with per-group `knows_farming()` and `knows_herding()`. Thriving foraging villages using fish weirs or tended wild land do not spontaneously domesticate wild plants while well-fed, and require a higher field margin (`1.5x` wild yield) to abandon wild food even when carrying seed.
+
+**Watched vs unwatched (seed 7, level 7, camera moved to antipode at year 400, measured at year 800):**
+
+| View | Peoples | Contacts | Roads known | Avg practices known | Villages | Population | Annals |
+|---|---|---|---|---|---|---|---|
+| Watched (full detail) | 6 | 8 | 45% | 8.5 | 269 | 2.6 million | 949 |
+| Unwatched (all merged) | 4 | 4 | 14% | 10.2 | 528 | 7.5 million | 1,736 |
+
+Before phase 3, unwatched seed 7 had 0% roads, 1 people and 0 contacts. In live play on a level-8 seed-7 world (camera moved to the opposite hemisphere at year 351 and left there until year 653), off-screen regions grew from 59 to 811 villages, parted from 1 to 3 peoples, rose from 1.27 to 9.25 average practices known (27% roads), and recorded multi-hop annals and century refusals cleanly.
+
+**Limits.** All three allowed tuning rounds for phase 3 are used. Off-screen regions still expand faster in village count and population (528 vs 269 villages on seed 7) because `aggregate_harvest()` pools food regionally without explicit trade links and `settle_in_aggregate()` skips band-stage mortality.
 
 ## In short
 
@@ -480,7 +500,7 @@ Today many worlds hold a single people for a thousand years or more. **Recommend
 
 ### 9. What happens to existing worlds?
 
-**Settled for phases 1 and 2: they still load.** The fourteen practices kept their order, so an older world opens with everything its villages knew and starts its new hidden work and annals cleanly. Save version is 59 (phase 1 was 58). The question returns in phase 4, because new ore generation changes every world.
+**Settled for phases 1 to 3: they still load.** The fourteen practices kept their order, so an older world opens with everything its villages knew and starts its new hidden work and annals cleanly. Save version stays 59 (phase 1 was 58; phase 3 makes no save-format change). The question returns in phase 4, because new ore generation changes every world.
 
 ## Roadmap
 
@@ -491,13 +511,13 @@ Each phase is useful alone and ends in something to judge. Phases 1 to 3 decide 
 | **0. Review** (done) | Connie answers the decisions above and marks up the scenarios | The direction is agreed |
 | **1. Same content, new rules** (built, with four new entries, to be judged) | The fourteen practices become data with routes, means, hidden amounts, limited hands and reasons against. New save version. | Regions differ measurably more than today, results are the same when saved and reloaded, and the cost is within the target |
 | **2. A memory with causes** (built, to be judged) | Permanent annals; "why here", "why not here" and "where from" for each place | A player can explain one discovery and one refusal without help |
-| **3. The world beyond the view** | Learning, contact and parting run between regions, on and off screen. Farming becomes local. | A watched and an unwatched world develop alike |
+| **3. The world beyond the view** (built, to be judged) | Learning, contact and parting run between regions, on and off screen. Farming becomes local. | A watched and an unwatched world develop alike |
 | **4. Land, ore and long roads** | Geological provinces, truly scarce materials, deposits that run out, tin, obsidian and lodestone; worth for weight, resale and wanting for standing | No blocks are measurable, a scarce good crosses a continent through at least five towns, and a centre of influence moves in some worlds |
 | **5. Food, sea and reunion** | Gardens, smoke-houses, herds and navigation; voyages of contact; reunion entries | Some societies thrive for millennia without farms, and two related peoples meet again |
 | **6. Counting, credit and rule** | Calendars, records, money, schools and keepers; institutions that defend themselves | The same land gives different forms of rule in different worlds |
 | **7. Towns, health and power** | Sanitation, contagion through trade, mills, furnaces, pumps | A town's growth and an epidemic can both be traced to causes |
 
-**Recommended next step: phase 3 (the world beyond the view), once Connie has judged phases 1 and 2.** The first four entries of phase 5 (weirs, tended wild land, outriggers, star paths) are already built. Art for new entries should follow in each phase and not wait for the end.
+**Recommended next step: phase 4 (land, ore and long roads), once Connie has judged phases 1 to 3.** The first four entries of phase 5 (weirs, tended wild land, outriggers, star paths) are already built. Art for new entries should follow in each phase and not wait for the end.
 
 **Main risks:** differences too subtle to notice, too much to read, and tuning that never ends. Each phase should be limited to three tuning rounds, as in the [sprint rules](sprints/README.md#shared-direction-for-future-sprints), and be judged by watching a world, not only by numbers.
 

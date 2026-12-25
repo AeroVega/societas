@@ -337,6 +337,8 @@ double fibre_factor(SocietyWorld &world, const Group &g, int *k = nullptr);
 // would take up (way_for): fields and herds as the crops and herds it holds,
 // or finds wild there, would yield; gathering as the land gives.
 // `way` (optional): that way of life.
+bool knows_farming(const Group &g);
+bool knows_herding(const Group &g);
 double settle_value(const Society &s, SocietyWorld &world, const Group &g, int cell, Way *way = nullptr);
 // The crop and the herd a group lives by on its own cell (-1: none).
 int crop_of(SocietyWorld &world, const Group &g);
