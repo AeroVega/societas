@@ -1,6 +1,6 @@
 # The technology web
 
-**Status: approved in direction by Connie on December 25, 2026. [Phase 1](#phase-1-as-built) and [four new entries](#four-new-entries) are built, played by their author, and wait for Connie's judgement.** The proposal was written on December 24, 2026, against commit `90c1b2e`. Its account of "today's game" describes the game before phase 1.
+**Status: approved in direction by Connie on December 25, 2026. [Phase 1](#phase-1-as-built), [four new entries](#four-new-entries) and [Phase 2](#phase-2-as-built) are built, played by their authors, and wait for Connie's judgement.** The proposal was written on December 24, 2026, against commit `90c1b2e`. Its account of "today's game" describes the game before phase 1.
 
 This proposal replaces fourteen hand-written practices with a web that can hold hundreds, in which what a society becomes follows from its land, its past and whom it meets. It comes with:
 
@@ -8,7 +8,7 @@ This proposal replaces fourteen hand-written practices with a web that can hold 
 - a [first draft of the web as data](technology-web/web.toml): 81 entries, 119 routes;
 - a [design tool](../tools/technology-web.py) that checks the draft for dead ends and runs its rules on small paper worlds.
 
-**Contents:** [Connie's decisions](#connies-decisions) · [Phase 1 as built](#phase-1-as-built) · [Four new entries](#four-new-entries) · [In short](#in-short) · [What the player gets](#what-the-player-gets) · [What today's game does](#what-todays-game-does) · [How the web works](#how-the-web-works) · [Three peoples](#three-peoples-one-beginning) · [Resources](#resources) · [Speed, saves and determinism](#speed-saves-and-determinism) · [Sandbox and Chronicles](#sandbox-and-chronicles) · [The hard decisions](#the-hard-decisions) · [Roadmap](#roadmap) · [Limits](#limits-of-this-work)
+**Contents:** [Connie's decisions](#connies-decisions) · [Phase 1 as built](#phase-1-as-built) · [Four new entries](#four-new-entries) · [Phase 2 as built](#phase-2-as-built) · [In short](#in-short) · [What the player gets](#what-the-player-gets) · [What today's game does](#what-todays-game-does) · [How the web works](#how-the-web-works) · [Three peoples](#three-peoples-one-beginning) · [Resources](#resources) · [Speed, saves and determinism](#speed-saves-and-determinism) · [Sandbox and Chronicles](#sandbox-and-chronicles) · [The hard decisions](#the-hard-decisions) · [Roadmap](#roadmap) · [Limits](#limits-of-this-work)
 
 ## Connie's decisions
 
@@ -104,6 +104,15 @@ Fish weirs, tended wild land, outrigger canoes and star paths. The first two are
 The figures in this section and the one above were measured before this work was merged with Sprint 6 (#115), which changes how rivers are drawn on new worlds, so a new world will not repeat them exactly.
 
 **Limits.** No Great Person teaches the four yet. Smoke-houses, gardens and feasts, which would let a weir town last without fields, are not built.
+
+## Phase 2 as built
+
+Permanent typed annals and per-place causal views ("why here", "why not here", "how it got here", "what followed") now run beside the rolling 240-entry record.
+
+- **Permanent annals (`Society::annals`).** Compact typed records (`culture::Annal`, saved by practice string id at save version 59; version 58 and older saves still load). Records firsts in a region or people (`WorkedOut`, `Learned` by trade, war front or Great Person, and `Carried` by migrants), `Lapsed` practices, and century-long refusals (`Refused`, after 100 years known without use). Each `WorkedOut` annal stores its route, top driving signal(s), and earlier prerequisite annals it rested on (`rests`); spread annals link back via `from_annal` and `from_cell`.
+- **Place and people pages.** Each practice in *What they know* on a place's page (`place_page.gd`) shows its origin or refusal reason (with years unused) and opens a dedicated practice story page (`way_page.gd`). Practices on a people's page (`people_page.gd`) open the same view. Missing prerequisites (`Against::Rests`) now name the specific missing means or practice.
+- **Practice story and map trail (`way_page.gd`).** Shows *Why not here* (when refused or lapsed), *Why here* (route, driving signals, clickable prerequisites it rested on), *How it got here* (chronological hop chain from birthplace to here, ringed with dates and connected by a lit trail on the map via `lit_path()` and `marks()`), and *What followed* (regions and peoples reached, later discoveries that rested on it, and lapses or refusals).
+- **Chronicles fog.** `get_place_ways`, `get_way_story`, and the Knowledge layer legend (`hud.gd`) keep practices unseen by the world hidden in Chronicles mode.
 
 ## In short
 
@@ -471,7 +480,7 @@ Today many worlds hold a single people for a thousand years or more. **Recommend
 
 ### 9. What happens to existing worlds?
 
-**Settled for phase 1: they still load.** The fourteen practices kept their order, so an older world opens with everything its villages knew and starts its new hidden work at zero. Save version is 58. The question returns in phase 4, because new ore generation changes every world.
+**Settled for phases 1 and 2: they still load.** The fourteen practices kept their order, so an older world opens with everything its villages knew and starts its new hidden work and annals cleanly. Save version is 59 (phase 1 was 58). The question returns in phase 4, because new ore generation changes every world.
 
 ## Roadmap
 
@@ -481,14 +490,14 @@ Each phase is useful alone and ends in something to judge. Phases 1 to 3 decide 
 |---|---|---|
 | **0. Review** (done) | Connie answers the decisions above and marks up the scenarios | The direction is agreed |
 | **1. Same content, new rules** (built, with four new entries, to be judged) | The fourteen practices become data with routes, means, hidden amounts, limited hands and reasons against. New save version. | Regions differ measurably more than today, results are the same when saved and reloaded, and the cost is within the target |
-| **2. A memory with causes** | Permanent annals; "why here", "why not here" and "where from" for each place | A player can explain one discovery and one refusal without help |
+| **2. A memory with causes** (built, to be judged) | Permanent annals; "why here", "why not here" and "where from" for each place | A player can explain one discovery and one refusal without help |
 | **3. The world beyond the view** | Learning, contact and parting run between regions, on and off screen. Farming becomes local. | A watched and an unwatched world develop alike |
 | **4. Land, ore and long roads** | Geological provinces, truly scarce materials, deposits that run out, tin, obsidian and lodestone; worth for weight, resale and wanting for standing | No blocks are measurable, a scarce good crosses a continent through at least five towns, and a centre of influence moves in some worlds |
 | **5. Food, sea and reunion** | Gardens, smoke-houses, herds and navigation; voyages of contact; reunion entries | Some societies thrive for millennia without farms, and two related peoples meet again |
 | **6. Counting, credit and rule** | Calendars, records, money, schools and keepers; institutions that defend themselves | The same land gives different forms of rule in different worlds |
 | **7. Towns, health and power** | Sanitation, contagion through trade, mills, furnaces, pumps | A town's growth and an epidemic can both be traced to causes |
 
-**Recommended next step: phase 2, once Connie has judged the pace.** The first four entries of phase 5 (weirs, tended wild land, outriggers, star paths) are already built. Art for new entries should follow in each phase and not wait for the end.
+**Recommended next step: phase 3 (the world beyond the view), once Connie has judged phases 1 and 2.** The first four entries of phase 5 (weirs, tended wild land, outriggers, star paths) are already built. Art for new entries should follow in each phase and not wait for the end.
 
 **Main risks:** differences too subtle to notice, too much to read, and tuning that never ends. Each phase should be limited to three tuning rounds, as in the [sprint rules](sprints/README.md#shared-direction-for-future-sprints), and be judged by watching a world, not only by numbers.
 

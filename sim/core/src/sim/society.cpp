@@ -724,6 +724,7 @@ void Society::save_appendix(ByteWriter &w) const {
     for (const Group &g : groups) villages.push_back(&g.culture);
     for (const People &p : peoples) nations.push_back(&p.culture);
     save_web(w, villages, nations);
+    save_annals(w);  // version 59: permanent annals of discovery, spread, lapse and refusal
 }
 
 void Society::save_charts(ByteWriter &w) const {
@@ -1256,6 +1257,15 @@ bool Society::load_appendix(ByteReader &r, int cells, bool before_people, uint32
             error = "corrupt technology web";
             return false;
         }
+    }
+    annals.clear();
+    annal_region_bits.clear();
+    annal_refused_bits.clear();
+    annal_people_bits.clear();
+    annals_indexed = 0;
+    if (version >= 59 && !load_annals(r, cells)) {
+        error = "corrupt annals";
+        return false;
     }
     first_use_bits_count = road_at_count = static_cast<size_t>(-1);
     return true;
@@ -2804,6 +2814,7 @@ Group &found_group(Ctx &x, Group &from, int cell, double share, double now) {
     g.problem = from.problem;
     g.hungry_seasons = from.hungry_seasons;
     carry_culture(from, g);   // knowledge travels: habits go with them, works stay behind
+    carry_annals(s, world, from, g, now);
     g.tamed = from.tamed;     // Living Resources: seed and animals go with them
     g.ills = from.ills;       // and the herd sicknesses they have come through
     g.among = from.among;     // their years among keepers

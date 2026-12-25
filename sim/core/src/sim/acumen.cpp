@@ -194,7 +194,10 @@ void Society::remember(SocietyWorld &world, double now) {
                     continue;
                 }
                 auto &gc = g.culture;
-                if (gc.teach(p, home ? home->people : g.people)) ++pupils;
+                const int32_t from_annal = home ? home->culture.annal[static_cast<size_t>(p)] : -1;
+                if (detail::teach_with_annal(*this, world, g, p, home ? home->people : g.people, v.cell, from_annal, now,
+                                             g.id == v.group))
+                    ++pupils;
                 const auto &land = world.land(g.cell);
                 const bool fits = v.calling == curer ? (land.river || land.coast || land.lake_shore) :
                                   g.way == Way::Farming && (p != culture::kCanals || land.river);

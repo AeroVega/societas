@@ -271,3 +271,186 @@ TEST_CASE("everything a village and a people know of the web's newest things is 
     ByteReader cut(w.bytes().data(), w.bytes().size() - 3);
     CHECK(!load_web(cut, {&g2}, {&c2}));
 }
+
+TEST_CASE("annals permanently record why a discovery happened, what it rested on, how it travelled, and century-long refusals") {
+    Land l;
+    SocietyWorld w;
+    l.world(w);
+    Species sp = species_at(l);
+    Society s = farming_society(w, sp);
+    add_people(s, l.home, "Far");
+    const int c0 = l.at(0.0, 0.0);
+    const int c1 = l.at(-900.0, 0.0);
+    REQUIRE(w.region_of(c0) != w.region_of(c1));
+    add_group(s, w, c0, 600.0, 1.2, 0);
+
+    // 1. Work out pottery at group 0 -> records WorkedOut annal with route & cause signals.
+    s.groups[0].econ.timber_met = 1.0;
+    for (int y = 0; y < 400 && !s.groups[0].culture.knows(kPottery); ++y) {
+        s.groups[0].econ.year.spoiled[economy::kWild] = s.groups[0].population;
+        culture_year(s, w, sp);
+    }
+    REQUIRE(s.groups[0].culture.knows(kPottery));
+    const int32_t pot_aid = s.groups[0].culture.annal[kPottery];
+    REQUIRE(pot_aid >= 0);
+    REQUIRE(static_cast<size_t>(pot_aid) < s.annals.size());
+    const Annal &pot_an = s.annals[static_cast<size_t>(pot_aid)];
+    CHECK(pot_an.kind == AnnalKind::WorkedOut);
+    CHECK(pot_an.practice == kPottery);
+    CHECK(pot_an.cell == c0);
+    CHECK(pot_an.how >= 1);
+    CHECK(std::string(signal_words(pot_an.causes[0])) != "");
+    CHECK(std::string(route_by(kPottery, pot_an.route)) != "");
+
+    // 2. Put pottery into full use, then work out copper -> rests[] points back to pottery's annal!
+    s.groups[0].culture.use[kPottery] = 1.0f;
+    for (int y = 0; y < 900 && !s.groups[0].culture.knows(kCopperWork); ++y) {
+        s.groups[0].econ.timber_met = 1.0;
+        s.groups[0].econ.last.used[economy::kCopper] = s.groups[0].population;
+        culture_year(s, w, sp);
+    }
+    REQUIRE(s.groups[0].culture.knows(kCopperWork));
+    const int32_t cop_aid = s.groups[0].culture.annal[kCopperWork];
+    REQUIRE(cop_aid >= 0);
+    const Annal &cop_an = s.annals[static_cast<size_t>(cop_aid)];
+    CHECK(cop_an.kind == AnnalKind::WorkedOut);
+    CHECK(cop_an.practice == kCopperWork);
+    CHECK((cop_an.rests[0] == pot_aid || cop_an.rests[1] == pot_aid));
+
+    // 3. Trade spread of pottery to group 1 in a different region/people -> records Learned annal chained to pot_aid.
+    add_group(s, w, c1, 600.0, 1.2, 1);
+    Contact ct;
+    ct.a = 0;
+    ct.b = 1;
+    ct.current = true;
+    ct.state = ContactState::Trading;
+    s.contacts.push_back(ct);
+    TradeLink link;
+    link.a = s.groups[0].id;
+    link.b = s.groups[1].id;
+    link.path = {c0, c1};
+    link.land = 4.0;
+    s.links.push_back(link);
+    s.groups[1].econ.timber_met = 0.0;  // lacks kiln fuel -> will refuse pottery once learned!
+    for (int y = 0; y < 200 && !s.groups[1].culture.knows(kPottery); ++y) {
+        s.groups[0].culture.use[kPottery] = 1.0f;
+        culture_year(s, w, sp);
+    }
+    REQUIRE(s.groups[1].culture.knows(kPottery));
+    const int32_t spread_aid = s.groups[1].culture.annal[kPottery];
+    REQUIRE(spread_aid >= 0);
+    REQUIRE(spread_aid != pot_aid);
+    const Annal &spread_an = s.annals[static_cast<size_t>(spread_aid)];
+    CHECK(spread_an.kind == AnnalKind::Learned);
+    CHECK(spread_an.how == static_cast<uint8_t>(LearnWay::Trade));
+    CHECK(spread_an.from_annal == pot_aid);
+    CHECK(spread_an.from_cell == c0);
+    CHECK(spread_an.cell == c1);
+
+    // 4. Group 1 knows pottery without fuel for 100+ years -> records ONE Refused annal for its region.
+    for (int y = 0; y < 110; ++y) {
+        s.groups[1].econ.timber_met = 0.0;
+        culture_year(s, w, sp);
+    }
+    CHECK(!s.groups[1].culture.uses(kPottery));
+    CHECK(s.groups[1].culture.against[kPottery] == static_cast<uint8_t>(Against::Material));
+    int refused_count = 0;
+    for (const Annal &a : s.annals)
+        if (a.kind == AnnalKind::Refused && a.practice == kPottery && a.region == w.region_of(c1)) {
+            ++refused_count;
+            CHECK(a.route == static_cast<uint8_t>(Against::Material));
+            CHECK(a.from_annal == spread_aid);
+        }
+    CHECK(refused_count == 1);
+
+    // 5. Missing prerequisite names the missing means specifically in why_not().
+    GroupCulture missing_heat;
+    missing_heat.known |= 1u << kCopperWork;
+    missing_heat.against[kCopperWork] = static_cast<uint8_t>(Against::Rests);
+    const std::string why_rests = why_not(kCopperWork, missing_heat);
+    CHECK(why_rests.find("a fire hot enough") != std::string::npos);
+
+    // 6. Migrant carry into a third region records Carried annal linked back to pot_aid.
+    const int c2 = l.at(900.0, 0.0);
+    REQUIRE(w.region_of(c2) != w.region_of(c0));
+    REQUIRE(w.region_of(c2) != w.region_of(c1));
+    Group migrant = s.groups[0];
+    migrant.id = s.next_group++;
+    migrant.cell = c2;
+    detail::carry_culture(s.groups[0], migrant);
+    detail::carry_annals(s, w, s.groups[0], migrant, s.season_start_years);
+    const int32_t carried_aid = migrant.culture.annal[kPottery];
+    REQUIRE(carried_aid >= 0);
+    CHECK(s.annals[static_cast<size_t>(carried_aid)].kind == AnnalKind::Carried);
+    CHECK(s.annals[static_cast<size_t>(carried_aid)].from_annal == pot_aid);
+
+    // 7. Great Person teaching records LearnWay::GreatPerson.
+    CHECK(detail::teach_with_annal(s, w, s.groups[1], kGranaries, s.groups[1].people, c1, -1, s.season_start_years, true));
+    const int32_t gp_aid = s.groups[1].culture.annal[kGranaries];
+    REQUIRE(gp_aid >= 0);
+    CHECK(s.annals[static_cast<size_t>(gp_aid)].kind == AnnalKind::Learned);
+    CHECK(s.annals[static_cast<size_t>(gp_aid)].how == static_cast<uint8_t>(LearnWay::GreatPerson));
+
+    // 8. Save/load roundtrip preserves annals and village links, and rejects truncated buffers.
+    ByteWriter wr;
+    s.save_annals(wr);
+    Society s2 = s;
+    s2.annals.clear();
+    for (Group &g : s2.groups) {
+        g.culture.annal.fill(-1);
+        g.culture.idle_since.fill(-1.0f);
+    }
+    ByteReader rd(wr.bytes().data(), wr.bytes().size());
+    REQUIRE(s2.load_annals(rd, l.grid->cell_count()));
+    REQUIRE(s2.annals.size() == s.annals.size());
+    for (size_t i = 0; i < s.annals.size(); ++i) {
+        CHECK(s2.annals[i].kind == s.annals[i].kind);
+        CHECK(s2.annals[i].practice == s.annals[i].practice);
+        CHECK(s2.annals[i].from_annal == s.annals[i].from_annal);
+        CHECK(s2.annals[i].rests == s.annals[i].rests);
+        CHECK(s2.annals[i].causes == s.annals[i].causes);
+    }
+    CHECK(s2.groups[0].culture.annal == s.groups[0].culture.annal);
+    CHECK(s2.groups[1].culture.idle_since == s.groups[1].culture.idle_since);
+    ByteReader short_rd(wr.bytes().data(), wr.bytes().size() - 4);
+    CHECK_FALSE(s2.load_annals(short_rd, l.grid->cell_count()));
+}
+
+TEST_CASE("a real world builds annals that survive save and reload identically") {
+    Simulation sim;
+    WorldConfig cfg;
+    cfg.seed = 7;
+    cfg.use_presets = true;
+    cfg.grid_level = 7;
+    cfg.climate_level = 5;
+    std::string err;
+    REQUIRE(sim.create(cfg, err));
+    sim.apply(Command::of(CommandType::Commit));
+    sim.apply(Command::set_attention(static_cast<int32_t>(Attention::Never)));
+    sim.apply(Command::set_speed(society::kLastSpeedIndex));
+    sim.apply(Command::set_paused(false));
+    const double t0 = sim.era_years();
+    while (sim.era_years() - t0 < 400.0) {
+        if (sim.paused()) sim.apply(Command::set_paused(false));
+        sim.step();
+    }
+    const auto &annals = sim.society().annals;
+    int worked = 0, spread = 0;
+    for (const Annal &a : annals) {
+        worked += a.kind == AnnalKind::WorkedOut;
+        spread += a.kind == AnnalKind::Learned || a.kind == AnnalKind::Carried;
+    }
+    MESSAGE("seed 7 at y400: " << annals.size() << " annals (" << worked << " worked out, " << spread << " spread)");
+    CHECK(worked >= 2);
+    CHECK(spread >= 1);
+    const std::vector<uint8_t> bytes = sim.save();
+    Simulation reloaded;
+    REQUIRE(reloaded.load(bytes.data(), bytes.size(), err));
+    CHECK(reloaded.society().annals.size() == annals.size());
+    CHECK(reloaded.state_hash() == sim.state_hash());
+    for (int k = 0; k < 20; ++k) {
+        sim.step();
+        reloaded.step();
+    }
+    CHECK(reloaded.state_hash() == sim.state_hash());
+}

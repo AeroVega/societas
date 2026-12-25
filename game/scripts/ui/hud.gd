@@ -1093,7 +1093,11 @@ func _knowledge_legend() -> void:
 	var info: Array = main.knowledge_info
 	var pick := OptionButton.new()
 	ShellTheme.set_font_size(pick, ShellTheme.SMALL)
+	var seen_any := false
 	for e in info:
+		if not e.get("seen", true):
+			continue
+		seen_any = true
 		var places := int(e.get("places", 0))
 		var using_now := int(e.get("using_now", 0))
 		var shown_count := using_now if int(e["id"]) < info.size() - 2 and using_now > 0 else places
@@ -1101,12 +1105,20 @@ func _knowledge_legend() -> void:
 		pick.add_item("%s (%s)" % [String(e["name"]), tag], int(e["id"]))
 		if int(e["id"]) == main.knowledge_shown:
 			pick.select(pick.item_count - 1)
+	if not seen_any:
+		_legend_note("No one has discovered any capability yet.")
+		return
 	pick.item_selected.connect(func(i: int): main.show_knowledge(pick.get_item_id(i)))
 	layers.legend.add_child(pick)
 	var shown: Dictionary = {}
 	for e in info:
-		if int(e["id"]) == main.knowledge_shown:
+		if int(e["id"]) == main.knowledge_shown and e.get("seen", true):
 			shown = e
+	if shown.is_empty() and pick.item_count > 0:
+		var first_id := pick.get_item_id(0)
+		for e in info:
+			if int(e["id"]) == first_id:
+				shown = e
 	if not shown.has("first_years"):
 		_legend_note("No one has this yet.")
 		return

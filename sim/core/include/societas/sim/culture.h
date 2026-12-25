@@ -89,6 +89,10 @@ constexpr int kOldPractices = 14;    // and up to here, in the appendix since sa
 const char *practice_name(int p);    // "raised granaries", "canals and flood banks", ...
 const char *practice_short(int p);   // "granaries", "canals", "the plough", "palisades", "drying racks"
 const char *practice_does(int p);    // what it does, in words
+const char *practice_fits(int p);    // why it suits a place, in words
+const char *route_by(int p, uint8_t route);  // what brought a place to it along this route
+const char *signal_words(uint8_t signal);    // one signal's words from technology.toml
+std::string lapse_words(int p, uint8_t against);  // why it fell out of use, in words
 int practice_named(const std::string &id);  // by its name in the web's data ("granaries"), or -1
 // Why a village that knows a thing doesn't use it, in words ("" when it does, or doesn't know it).
 std::string why_not(int p, uint8_t against);
@@ -258,6 +262,44 @@ enum class Against : uint8_t {
 };
 constexpr uint8_t kLastAgainst = 6;
 constexpr uint8_t kTaught = 255;          // GroupCulture::route: they were taught it, or carried it here
+constexpr double kRefusalYears = 100.0;   // known without use this long -> permanent Refused annal
+
+// The Chronicle's permanent memory of how know-how arose, travelled, was
+// refused and faded (docs/technology-web.md, phase 2). Typed data, never
+// prose: words are composed when read, so thousands of entries stay small
+// and never roll off like the 240-entry daily record.
+enum class AnnalKind : uint8_t {
+    WorkedOut = 0,  // worked it out themselves (first in a region or people)
+    Learned = 1,    // learned from another place (trade, war front, or Great Person)
+    Carried = 2,    // carried by migrants into a new region or people
+    Lapsed = 3,     // fell out of use in a people after having been used
+    Refused = 4,    // known in a region for kRefusalYears without being taken up
+};
+constexpr uint8_t kLastAnnalKind = 4;
+
+// How a place learned a practice (Annal::how when kind == AnnalKind::Learned).
+enum class LearnWay : uint8_t {
+    Trade = 0,        // along an open trade link from a neighbour using it
+    War = 1,          // seen on a war front (enemy palisades)
+    GreatPerson = 2,  // taught by a Great Person
+};
+constexpr uint8_t kLastLearnWay = 2;
+
+struct Annal {
+    AnnalKind kind = AnnalKind::WorkedOut;
+    uint8_t practice = 0;         // culture::Practice index (saved by string id table)
+    uint8_t route = kTaught;      // WorkedOut: route index; Lapsed/Refused: Against; Learned/Carried: kTaught
+    uint8_t how = 0;              // Learned: LearnWay; WorkedOut: count of valid cause signals (0..2)
+    int32_t cell = -1;            // where it happened (planet grid cell)
+    int32_t region = -1;          // SocietyWorld::region_of(cell)
+    int32_t group = -1;           // village/band id at the time (-1 if unknown)
+    int32_t people = -1;          // people id at the time
+    float years = 0.0f;           // era year when it happened
+    int32_t from_annal = -1;      // index into Society::annals: where it came from (-1 if independent)
+    int32_t from_cell = -1;       // immediate giver's cell (-1 if none)
+    std::array<int32_t, 2> rests{{-1, -1}};    // earlier annal indices this discovery rested on
+    std::array<uint8_t, 2> causes{{255, 255}}; // WorkedOut: top 1-2 web::Signal indices that drove it
+};
 }  // namespace culture
 
 // A village's culture (saved with the village).
@@ -269,6 +311,8 @@ struct GroupCulture {
     std::array<uint8_t, culture::kPractices> route{};    // the route they came to it by (culture::kTaught: from others)
     std::array<uint8_t, culture::kPractices> against{};  // why they don't use it (culture::Against)
     std::array<int32_t, culture::kPractices> from{}; // the people they learned it from (their own: invented)
+    std::array<int32_t, culture::kPractices> annal{};    // Society::annals index for how they got it (-1: none yet)
+    std::array<float, culture::kPractices> idle_since{}; // era year since which a known practice went unused (-1: in use or unknown)
     int8_t trying = -1;                              // what they are nearest to working out (culture::trying; derived each year, not saved)
     uint32_t known = 0;                              // practices they know (bit per practice)
     uint32_t stone = 0;                              // made of stone, short of timber (bit per practice): an adaptation
@@ -279,6 +323,8 @@ struct GroupCulture {
     double seat_days = -1.0;                         // days from the chief's seat, within its reach (-1: beyond it, or no chief)
     GroupCulture() {
         from.fill(-1);
+        annal.fill(-1);
+        idle_since.fill(-1.0f);
         route.fill(culture::kTaught);
         against.fill(static_cast<uint8_t>(culture::Against::Unknown));
     }

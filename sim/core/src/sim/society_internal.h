@@ -235,6 +235,9 @@ double voyage_reach(const Group &port, double years_at_sea);   // the days under
 void sync_roads(Society &s, SocietyWorld &world);          // the world's road cells follow the society's roads
 const std::vector<uint32_t> &first_use_bits(Society &s, int cells);  // per cell, the capabilities logged there
 void carry_culture(const Group &from, Group &to);          // migrants: habits go, works stay
+void carry_annals(Society &s, const SocietyWorld &world, const Group &from, Group &to, double now);
+bool teach_with_annal(Society &s, const SocietyWorld &world, Group &g, int p, int32_t from_people, int32_t from_cell,
+                      int32_t from_annal, double now, bool always_record = false);
 void leave_works(Group &g);                                // a village moved
 void new_people_culture(Ctx &x, int32_t from, int32_t to);
 void yearly_culture(Ctx &x);

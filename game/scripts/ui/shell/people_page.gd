@@ -141,9 +141,22 @@ func _ways() -> void:
 		return
 	for pr in practices:
 		var used := int(pr["villages"])
-		box.add_child(fact(sentence(String(pr["name"])), "%d %s" % [used, "village" if used == 1 else "villages"] if used > 0 else "known, not used", ShellTheme.TEXT if used > 0 else ShellTheme.MUTED))
+		var sg := int(pr.get("sample_group", -1))
+		var p_idx := int(pr["practice"])
+		var aid := int(pr.get("annal", -1))
+		var sub := ""
 		if used == 0 and String(pr.get("why_not", "")) != "":
-			box.add_child(small(String(pr["why_not"])))
+			sub = String(pr["why_not"])
+		elif String(pr.get("learned_from", "")) != "":
+			sub = "Learned from %s" % pr["learned_from"]
+		elif pr["own"]:
+			sub = "Worked out themselves"
+		if float(pr["since"]) >= 0.0 and used > 0:
+			sub += (", since %s %d" if sub != "" else "Since %s %d") % [Game.part2_year_word(), Game.part2_year(float(pr["since"]))]
+		box.add_child(choice(sentence(String(pr["name"])), sub,
+			"%d %s" % [used, "village" if used == 1 else "villages"] if used > 0 else "not used",
+			func(): shell.open_way(sg, p_idx, aid),
+			ShellTheme.TEXT if used > 0 else ShellTheme.MUTED))
 	box.add_child(more("practices", "what each does and where it came from", func(into: Control):
 		for pr in practices:
 			var t := "%s: %s" % [sentence(String(pr["name"])), String(pr["does"])]
