@@ -432,7 +432,7 @@ func _waiting(p: Object, s: Object) -> String:
 			var held = pair[0].get(n)
 			if held != null and not held.is_empty():
 				out += "%s(%d) " % [n, held.size()]
-	return out + ("scan " if s._sc_on else "") + ("dirty " if s._dirty else "")
+	return out + ("scan " if s._sc_on else "") + ("dirty " if s._dirty else "") + ("" if s.groves.settled() else "groves ")
 
 
 func _small_frame() -> Image:

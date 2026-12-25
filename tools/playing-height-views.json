@@ -1,0 +1,22 @@
+{
+ "about": "Matched views for Sprint 6, The Land From Playing Height (docs/sprints/december-24-playtest-plan.md). The save is Connie's societas_playtest_year_417, not kept in the repository. The play_ views stand at the tilt the game gives each distance. Take them with tools/settlement-shots.ps1, and with -Game <other checkout>/game for the same pictures from another build.",
+ "shots": [
+  {"name": "play_20", "save": "societas_playtest_year_417", "lat": -36.6, "lon": 40.4, "km": 20, "tilt": 18, "heading": 0},
+  {"name": "play_50", "save": "societas_playtest_year_417", "lat": -36.6, "lon": 40.4, "km": 50, "tilt": 18, "heading": 0},
+  {"name": "play_100", "save": "societas_playtest_year_417", "lat": -36.6, "lon": 40.4, "km": 100, "tilt": 19, "heading": 0},
+  {"name": "play_200", "save": "societas_playtest_year_417", "lat": -36.6, "lon": 40.4, "km": 200, "tilt": 24, "heading": 0},
+  {"name": "wood_ring", "save": "societas_playtest_year_417", "view": "societas-view v1 seed=1 year=417 era=416.562153 lat=-36.9283823 lon=39.5569757 km=0.9 heading=0 tilt=18 map=0 sun=-132.5144,11.3501 clock=30", "map": false},
+  {"name": "wood_4", "save": "societas_playtest_year_417", "lat": -36.93, "lon": 39.56, "km": 4, "tilt": 18, "heading": 0},
+  {"name": "wood_12", "save": "societas_playtest_year_417", "lat": -36.93, "lon": 39.56, "km": 12, "tilt": 18, "heading": 0},
+  {"name": "wood_30", "save": "societas_playtest_year_417", "lat": -36.93, "lon": 39.56, "km": 30, "tilt": 24, "heading": 90},
+  {"name": "river_60", "save": "societas_playtest_year_417", "lat": -36.79, "lon": 39.6, "km": 60, "tilt": 50, "heading": 0},
+  {"name": "river_150", "save": "societas_playtest_year_417", "lat": -36.79, "lon": 39.6, "km": 150, "tilt": 55, "heading": 0},
+  {"name": "river_400", "save": "societas_playtest_year_417", "lat": -36.79, "lon": 39.6, "km": 400, "tilt": 65, "heading": 0},
+  {"name": "night_20", "save": "societas_playtest_year_417", "lat": -36.6, "lon": 40.4, "km": 20, "tilt": 18, "heading": 0, "sun": [235, -25]},
+  {"name": "night_100", "save": "societas_playtest_year_417", "lat": -36.6, "lon": 40.4, "km": 100, "tilt": 19, "heading": 0, "sun": [235, -25]},
+  {"name": "climb_130", "save": "societas_playtest_year_417", "lat": -36.6, "lon": 40.4, "km": 130, "tilt": 20, "heading": 0},
+  {"name": "climb_260", "save": "societas_playtest_year_417", "lat": -36.6, "lon": 40.4, "km": 260, "tilt": 27, "heading": 0},
+  {"name": "climb_330", "save": "societas_playtest_year_417", "lat": -36.6, "lon": 40.4, "km": 330, "tilt": 32, "heading": 0},
+  {"name": "climb_700", "save": "societas_playtest_year_417", "lat": -36.6, "lon": 40.4, "km": 700, "tilt": 52, "heading": 0}
+ ]
+}

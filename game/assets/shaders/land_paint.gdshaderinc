@@ -367,22 +367,29 @@ LandPaint land_paint(vec3 up, vec3 base_n, vec2 lp, vec2 gm, vec2 dx, vec2 dy, f
 	if (km > 0.35) {
 		float near_gone = smoothstep(0.35, 1.1, km);
 		float open = (1.0 - farm) * (1.0 - rock) * (1.0 - beach) * smoothstep(0.08, 0.5, growth);
-		float clump = 0.46 * n128.r + 0.30 * n32.r + 0.24 * n512.r;
+		Canopy wood = canopy_at(lp, gm, dx, dy);
+		float clump = mix(0.46 * n128.r + 0.30 * n32.r + 0.24 * n512.r, 0.5 + 0.8 * (wood.crowns.r - 0.5), smoothstep(4.0, 16.0, px));
 		float need = mix(0.70, 0.27, clamp(1.6 * trees * far_trees + 0.16 * lush + 0.34 * lush * smoothstep(0.10, 0.30, grade) + 0.95 * wet_bank * lush, 0.0, 1.0));   // woods follow the rivers
 		woods = smoothstep(need, need + 0.10, clump) * open * near_gone;
+		// Glades: a few in every wood, grass with a hard edge of trees.
+		float glade = smoothstep(0.60, 0.66, 0.55 * wood.crowns.r + 0.45 * n2k.r) * smoothstep(1.5, 5.0, px) * (1.0 - wet_bank);
+		woods *= 1.0 - 0.70 * glade;
 		if (woods > 0.002) {
-			vec3 crowns = px < 42.0 ? paint_noise_lod(gm + 5.0, 64.0, lod_base - 6.0) : vec3(0.5);
-			// A canopy is lumps of light on dark: crowns close by, stands and hollows farther off.
-			float lump = mix(crowns.b * 0.55 + n32.b * 0.45, n128.g * 0.62 + n512.g * 0.38, smoothstep(1.2, 6.0, px));
-			lump = smoothstep(0.36, 0.64, lump);
-			vec3 leaf = mix(vec3(0.006, 0.015, 0.004), vec3(0.036, 0.064, 0.012), lump);
-			leaf *= 0.72 + 0.56 * smoothstep(0.35, 0.65, n2k.g);
+			// Crowns catch the light over dark between them; whole stands are darker (spruce) or paler
+			// (broadleaves) than the next; and a line of shade runs where the ground folds under them.
+			// The crowns are finest and lose their contrast first: far off the stands and folds are the wood.
+			float grain = mix(1.0, 0.42, smoothstep(3.0, 40.0, px));
+			float light = 0.5 + 0.9 * grain * (wood.crowns.b - 0.5) + 1.1 * (wood.crowns.r - 0.5) + 0.7 * (n2k.r - 0.5);
+			light = smoothstep(0.18, 0.82, light);
+			vec3 leaf = mix(vec3(0.013, 0.027, 0.008), vec3(0.054, 0.077, 0.017), light);
+			leaf *= mix(1.75, 1.0, smoothstep(5.0, 26.0, km));   // near enough to tell a tree, its sunlit side is what shows
+			float spruce = smoothstep(0.42, 0.62, 0.65 * n2k.g + 0.35 * n512.g);
+			leaf *= mix(vec3(1.12, 1.03, 0.88), vec3(0.60, 0.78, 0.82), spruce);
+			leaf *= 1.0 - 0.38 * smoothstep(0.58, 0.82, wood.crowns.g);
 			leaf = mix(leaf, leaf * vec3(0.62, 0.92, 1.05), 1.0 - smoothstep(2.0, 9.0, warm));
 			leaf = mix(leaf, leaf * vec3(1.9, 1.35, 0.95), dry);
-			col = mix(col, leaf, woods * 0.92);
-			vec2 wslope = s128 * 1.3 + s512 * 0.9;
-			if (px < 42.0) wslope += paint_slope_lod(gm + 5.0, 64.0, lod_base - 6.0) * 1.5;
-			lean = wslope * woods;
+			col = mix(col, leaf, woods * 0.94);
+			lean = wood.slope * mix(0.85, 0.50, smoothstep(3.0, 40.0, px)) * woods;
 		}
 	}
 

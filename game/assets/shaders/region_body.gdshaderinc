@@ -4,6 +4,7 @@
 #include "res://assets/shaders/globe_common.gdshaderinc"
 #include "res://assets/shaders/planet_surface.gdshaderinc"
 uniform bool aerial_detail = false;
+#include "res://assets/shaders/canopy.gdshaderinc"
 #include "res://assets/shaders/land_paint.gdshaderinc"
 #include "res://assets/shaders/river_water.gdshaderinc"
 #include "res://assets/shaders/surface_detail.gdshaderinc"

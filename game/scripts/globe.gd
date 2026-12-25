@@ -289,6 +289,8 @@ func _bind_procedural_textures(m: ShaderMaterial) -> void:
 	m.set_shader_parameter("terrain_noise_tex", _terrain_noise_tex)
 	m.set_shader_parameter("terrain_normal_tex", _terrain_normal_tex)
 	m.set_shader_parameter("water_normal_tex", _water_normal_tex)
+	m.set_shader_parameter("canopy_noise", _terrain_noise_tex)   # (the same two, read with another filter)
+	m.set_shader_parameter("canopy_slope", _terrain_normal_tex)
 
 
 func _surface_material(shader_path: String) -> ShaderMaterial:

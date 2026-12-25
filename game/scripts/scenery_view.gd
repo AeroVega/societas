@@ -207,6 +207,7 @@ var _fsig := ""
 var _frebuild_ms := 0
 var _fitem_meta := {}
 var fine_instances := 0              # fine instances held in the buffers
+var groves := GroveView.new()        # the forest past the fine trees
 var _shadow_casters: Array[MultiMeshInstance3D] = []
 var _shadows_low_alt := true
 
@@ -249,6 +250,8 @@ func setup(main_node: Node) -> void:
 		density[biome] = PLANTS[biome][0]
 	main.region_view.set_tree_density(density)
 	SceneryAssets.load_all()
+	add_child(groves)
+	groves.setup(main, self)
 	var stone_mat := SceneryAssets.material(main, 3)
 	for key in SceneryAssets.keys():
 		var fam: String = key.get_slice("/", 0)
@@ -395,6 +398,7 @@ func clear() -> void:
 		(_mmi[k] as MultiMeshInstance3D).multimesh.instance_count = 0
 		(_mmi[k] as MultiMeshInstance3D).visible = false
 	_clear_fine()
+	groves.clear()
 	instances_drawn = 0
 
 
@@ -510,10 +514,12 @@ func _step() -> void:
 	else:
 		_request()
 	_request_fine()
+	groves.step(_draw_at, _clearance_seen)
 
 
 func apply_quality() -> void:
 	_apply_bands(true)
+	groves.apply_quality()
 	_bands_key = ""
 	_scan_ms = 0
 	_dirty = true
