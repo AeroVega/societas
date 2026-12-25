@@ -1514,7 +1514,8 @@ void SimRunner::water_loop() {
         lock.unlock();
         auto done = survey(job);
         lock.lock();
-        water_done_ = std::move(done);
+        // A planet asked for meanwhile has its own survey already (follow_water): this one is then too late.
+        if (!water_done_ || water_done_->planet <= done->planet) water_done_ = std::move(done);
         water_busy_.store(false);
         // The view hears of it at once, though time may stand still.
         force_publish_.store(true);
@@ -1601,7 +1602,8 @@ void SimRunner::follow_water(const std::shared_ptr<Snapshot> &snap, uint64_t cli
     const bool behind = !have || have->key != key;
     const bool drifted = have && !snap->paused && climate_serial != 0 && ms_since(water_asked_) > 1200.0;
     const bool rested = snap->paused || !have || ms_since(water_asked_) > 400.0;
-    if (((behind && rested) || drifted) && !water_busy_.load()) {
+    // Without a survey of this planet, one is done here, though the thread may still be busy with the planet before.
+    if (!have || (((behind && rested) || drifted) && !water_busy_.load())) {
         WaterJob job{snap, key, planet_serial_};
         water_asked_ = Clock::now();
         if (running_.load() && have) {

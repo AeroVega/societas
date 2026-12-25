@@ -105,6 +105,43 @@ TEST_CASE("planet water: a survey on its own thread catches up with the land") {
     runner.stop();
 }
 
+TEST_CASE("planet water: another planet is asked for while the last one's survey still runs") {
+    SimRunner runner;
+    runner.start();
+    runner.new_planet(world(7));
+    runner.push(Command::set_paused(true));
+    auto wait = [&](auto ready) {
+        for (int i = 0; i < 15000; ++i) {
+            const auto s = runner.latest();
+            if (s->has_planet && !s->busy && ready(*s)) return s;
+            std::this_thread::sleep_for(std::chrono::milliseconds(1));
+        }
+        return runner.latest();
+    };
+    const auto first = wait([](const Snapshot &s) { return s.water && !s.water_behind; });
+    REQUIRE((first->water != nullptr));
+    const Vec3 at = first->grid->center(inland(*first));
+    for (int round = 0; round < 3; ++round) {
+        CAPTURE(round);
+        std::this_thread::sleep_for(std::chrono::milliseconds(20));
+        runner.push(Command::shaping(CommandType::ShapeArea, 0, at, 330.0, 900.0, 0.0, 0.5));
+        const auto behind = wait([](const Snapshot &s) { return s.water_behind; });
+        CHECK(behind->water_behind);  // the survey of the edit is running
+        // A refused save is answered at once, and its answer counts as another planet's.
+        const uint64_t serial = runner.load({1, 2, 3});
+        const auto after = wait([&](const Snapshot &s) { return s.planet_serial == serial; });
+        CHECK(after->planet_serial == serial);
+        REQUIRE((after->water != nullptr));
+        CHECK(after->water->planet == serial);
+        // The old survey, done late, does not replace the new one.
+        std::this_thread::sleep_for(std::chrono::milliseconds(300));
+        const auto settled = wait([](const Snapshot &s) { return !s.water_behind; });
+        CHECK(settled->water->planet == serial);
+        CHECK((settled->water == after->water));
+    }
+    runner.stop();
+}
+
 TEST_CASE("ground watch: small changes add up, and every block under a change is counted") {
     const auto grid = HexGrid::get(6);
     std::vector<float> z(static_cast<size_t>(grid->cell_count()), 10.0f);

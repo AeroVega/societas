@@ -637,7 +637,8 @@ func _age_of_life() -> void:
 	_check_landscape_view()
 	await _check_far_view()
 	main.set_speed(10)
-	await tree.create_timer(0.3).timeout
+	await _wait_for(func(): return (main.state["speed_index"] == main.max_speed_index()
+		and main.ui._speed_label.text == main.state["speed_names"][main.state["speed_index"]]), 5.0)
 	_check(main.state["speed_index"] <= rules["last_speed_index"] and main.state["speed_names"].size() == rules["speeds"].size(),
 		"Part 2 has its own speeds, a second to 30 years a second")
 	_check(main.ui._speed_label.text == main.state["speed_names"][main.state["speed_index"]], "and the time bar names them")
