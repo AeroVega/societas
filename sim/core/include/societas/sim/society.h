@@ -395,10 +395,15 @@ public:
     double normal_rain(int c) const { return rain_[c]; }
     const LandYield &land(int cell);
     struct Outcrop {
-        int good = -1;  // workable material, including buried beds
-        int sign = -1;  // surface evidence can disagree
+        int good = -1;       // workable material, including buried beds
+        int sign = -1;       // surface evidence can disagree
         double cover = 0.0;
+        double reserve = 0.0; // finite deposit reserve in mineral units (0 = unlimited/legacy)
+        int32_t root = -1;    // deposit root cell (cells of one ore body share a reserve)
+        bool bog = false;     // shallow low-grade bog iron
     };
+    void set_ore_rule(int rule);
+    int ore_rule() const { return ore_rule_; }
     void set_overburden(const Society &s);
     Outcrop outcrop(int cell, double river_ratio = 1.0);
     // What a cell would give with a river of `flow_km3` through it (sprint 7's river tool; not cached).
@@ -539,6 +544,7 @@ public:
     // Planetwide: the landmass a land cell belongs to (cells joined over
     // land, lakes included; -1 for the sea), worked out once per world.
     int32_t landmass(int cell) const;
+    bool shore_across(int cell) const;  // a coast with another landmass near (culture::kNearShoreKm)
     // Planetwide: the sea between a port and new land. From `from` (a land
     // cell on a coast) out over open water to `max_days` under sail: every
     // land cell where a boat can come ashore (a dry cell beside water the
@@ -580,6 +586,49 @@ private:
     const CrossingServices *services_ = nullptr;
     mutable CellOnce<double> crossing_days_;  // by river cell, for the services set
     std::map<int, double> overburden_;
+    int ore_rule_ = 1;  // 0: legacy 155 km cube hash, 1: geological provinces
+    struct OreCell {
+        int8_t good = -1;
+        int8_t sign_kind = -1;
+        uint8_t flags = 0;  // 1: bog iron
+        float grade = 0.0f;
+        float depth_m = 0.0f;
+        float reserve = 0.0f;
+        int32_t root = -1;
+    };
+    struct OreMap {
+        std::vector<OreCell> cells;
+    };
+    struct OreCache {
+        std::mutex mu;
+        std::shared_ptr<const OreMap> map;
+    };
+    struct OreCacheHolder {
+        std::unique_ptr<OreCache> p = std::make_unique<OreCache>();
+        OreCacheHolder() = default;
+        OreCacheHolder(OreCacheHolder &&) noexcept = default;
+        OreCacheHolder &operator=(OreCacheHolder &&) noexcept = default;
+        OreCacheHolder(const OreCacheHolder &o) {
+            std::lock_guard<std::mutex> lk(o.p->mu);
+            p->map = o.p->map;
+        }
+        OreCacheHolder &operator=(const OreCacheHolder &o) {
+            if (this == &o) return *this;
+            std::shared_ptr<const OreMap> copy;
+            {
+                std::lock_guard<std::mutex> lk(o.p->mu);
+                copy = o.p->map;
+            }
+            std::lock_guard<std::mutex> lk(p->mu);
+            p->map = std::move(copy);
+            return *this;
+        }
+        void clear() const {
+            std::lock_guard<std::mutex> lk(p->mu);
+            p->map.reset();
+        }
+    } ore_cache_;
+    std::shared_ptr<const OreMap> ore_map();
     uint64_t generation_ = 0;
     uint64_t road_revision_ = 0;
     uint64_t pass_serial_ = 0;
@@ -595,6 +644,7 @@ private:
     std::vector<int32_t> salt_cells_;  // sprint 10: salt laid bare (sorted)
     std::shared_ptr<const HexGrid> regions_;  // planetwide: the coarse grid of regions
     mutable std::vector<int32_t> region_;     // per cell, its region (-2: not yet asked)
+    mutable std::vector<int8_t> shore_across_;  // per cell: -1 not yet looked, else 0 or 1
     mutable std::vector<int32_t> landmass_;   // per cell, its landmass (empty: not yet worked out)
     std::shared_ptr<const GroundMap> ground_;  // Restless Ground
     std::vector<GroundMark> ground_marks_;
@@ -953,6 +1003,15 @@ struct Society {
     double first_harvest_years = -1.0;
     struct Find { int32_t people, cell, good; };
     std::vector<Find> finds;
+    // Phase 4: cumulative extraction per worked deposit root cell (saved at v60).
+    struct OreDrawn {
+        int32_t cell = -1;
+        int32_t good = -1;
+        float drawn = 0.0f;
+        uint8_t stage = 0;  // 0: fresh, 1: deepening shafts told, 2: exhausted told
+    };
+    std::vector<OreDrawn> ore_drawn;
+    uint8_t ore_rule = 1;   // 0: legacy 155 km cube hash (pre-v60 saves), 1: geological provinces
     std::vector<Group> groups;
     int32_t next_group = 0;
     double known_km = eon::kHomelandRadiusKm;  // the known disc round the homeland (to people::kMaxKnownKm)
@@ -1044,13 +1103,26 @@ struct Society {
     };
     std::vector<FirstUse> first_uses;
     static constexpr size_t kMaxFirstUses = 400000;
+    // The Chronicle's permanent annals (save version 59, docs/technology-web.md phase 2):
+    // typed history of discoveries, spread, lapses and century-long refusals.
+    std::vector<culture::Annal> annals;
+    static constexpr size_t kMaxAnnals = 32768;
     // Derived, not saved: per cell, the capabilities logged there (bit per
     // practice) and whether a road crosses it; rebuilt when the sizes differ.
-    std::vector<uint16_t> first_use_bits;
+    std::vector<uint32_t> first_use_bits;
     std::vector<uint8_t> road_at;
     size_t first_use_bits_count = 0, road_at_count = 0;
+    // Derived, not saved: per region / people, which practices already have an arrival or refusal annal.
+    std::vector<uint32_t> annal_region_bits;
+    std::vector<uint32_t> annal_refused_bits;
+    std::vector<uint32_t> annal_people_bits;
+    size_t annals_indexed = 0;
     void save_capabilities(ByteWriter &w) const;
     bool load_capabilities(ByteReader &r, int cells);
+    void save_annals(ByteWriter &w) const;
+    bool load_annals(ByteReader &r, int cells);
+    void save_phase4(ByteWriter &w) const;
+    bool load_phase4(ByteReader &r, int cells);
     int32_t next_route = 0;
     double storm_until = -1.0;
     double links_years = -1.0;      // when the network was last worked out (-1: never)

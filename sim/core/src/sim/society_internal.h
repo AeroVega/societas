@@ -106,7 +106,7 @@ Way way_for(const Society &s, const LandYield &y);
 int best_land(Ctx &x, const Group &from, const TakenLand &taken, int reach, double min_people, bool now_weather, uint64_t salt);
 bool can_found(const Group &from, double share);
 Group &found_group(Ctx &x, Group &from, int cell, double share, double now);
-void settle_in_aggregate(const Society &s, const SocietyWorld &world, const Group &from, Group &n);
+void settle_in_aggregate(const Society &s, SocietyWorld &world, const Group &from, Group &n);
 void firsts_for(Ctx &x, const Group &g);
 void update_outlook(Ctx &x, Group &g);
 void refresh_outlooks(Ctx &x);
@@ -198,7 +198,17 @@ void econ_cap(Group &g, double cap);
 double econ_cache_food(Group &g, double amount);
 void econ_recover_cache(Group &g);
 double mineral_share(const Group &g, int k);
+// Phase 4: each worked mineral's best nearby deposit (yield factor and root cell for depletion).
+struct WorkedOre {
+    uint32_t mask = 0;
+    std::array<int32_t, economy::kKinds> root{};
+    std::array<double, economy::kKinds> factor{};
+    std::array<double, economy::kKinds> reserve{};
+};
+WorkedOre prospect_ore(Ctx &x, Group &g);
 uint32_t prospect(Ctx &x, Group &g);
+void draw_ore(Ctx &x, const Group &g, int root_cell, int good, double amount, double reserve);
+double ore_yield_factor(const Society &s, const Group &g, const SocietyWorld::Outcrop &rock);
 void econ_crafts(Ctx &x, Group &g);
 void econ_split(Group &from, Group &to, double share);
 double timber_store_factor(const Group &g);
@@ -217,6 +227,7 @@ void build_bridges(Ctx &x);  // a people with the labour bridges a river where g
 CrossingServices services_of(const Society &s, SocietyWorld &world);
 
 // Knowledge travels (culture.cpp): practices, language, belief and political organization.
+LandYield worked_land(const LandYield &land, const Group &g);  // the land as its weirs and tended ground make it
 double cell_land(SocietyWorld &world, const Group &g, int cell);
 double culture_land(SocietyWorld &world, const Group &g);  // the land a group works, with its practices
 double culture_labour(const Group &g);                     // a worker's food, relative to way_labour
@@ -231,10 +242,14 @@ double timber_tools(const Group &g);                       // home timber made, 
 double needs_timber(const Group &g);                       // timber needed, relative (masonry)
 double needs_fiber(const Group &g);                        // fibre needed, relative (weaving)
 double weavers(const Group &g);                            // how fully they weave, 0 to 1
-double cart_share(const Society &s, const TradeLink &l);   // how fully both ends of a link cart their loads, 0 to 1
+double both_use(const Society &s, const TradeLink &l, int p);  // how fully both ends of a link use a practice, 0 to 1
+double voyage_reach(const Group &port, double years_at_sea);   // the days under sail its voyagers dare
 void sync_roads(Society &s, SocietyWorld &world);          // the world's road cells follow the society's roads
-const std::vector<uint16_t> &first_use_bits(Society &s, int cells);  // per cell, the capabilities logged there
+const std::vector<uint32_t> &first_use_bits(Society &s, int cells);  // per cell, the capabilities logged there
 void carry_culture(const Group &from, Group &to);          // migrants: habits go, works stay
+void carry_annals(Society &s, const SocietyWorld &world, const Group &from, Group &to, double now);
+bool teach_with_annal(Society &s, const SocietyWorld &world, Group &g, int p, int32_t from_people, int32_t from_cell,
+                      int32_t from_annal, double now, bool always_record = false);
 void leave_works(Group &g);                                // a village moved
 void new_people_culture(Ctx &x, int32_t from, int32_t to);
 void yearly_culture(Ctx &x);

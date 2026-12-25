@@ -1,6 +1,6 @@
 # Living ecology: wildlife and domestication
 
-**Date:** December 25, 2026. **Source:** `main` at `a984026e` (PR #116). **Branch:** `t3/living-wildlife-ecology`. **Machine:** Radeon RX 9070 XT, Windows 11, High preset. **Save version:** 60.
+**Date:** December 25, 2026. **Source:** `main` at `6fe3d610` (PR #117). **Branch:** `t3/living-wildlife-ecology`. **Machine:** Radeon RX 9070 XT, Windows 11, High preset. **Save version:** 61.
 
 Before this sprint the planet's animals were three herd kinds that spread as numbers, a few birds over the houses, and herds baked into the villages' pens. Now 36 kinds of ordinary animals live on it as populations. They are there before people. They feed, breed, hunt, wander and die out whether or not anyone looks, and people hunt them, fear them, name them and, over generations, breed a few of them. Come down anywhere, and the animals that live there stand on the ground.
 
@@ -28,6 +28,7 @@ No planet has them all. Each species arises in one place and spreads as far as i
 
 - **The numbers decide, the view shows them.** `sim/wildlife.*` keeps how many of each species live in each district of about 110 km, and steps them once a year. The view reads the published snapshot and cannot write to it.
 - **Built on what was there.** The three herds of Living Resources became the wild ranges of cragbuck, great ox and snow deer. Their crops, wool, plough and sickness rules are unchanged.
+- **Not everywhere alike.** By year 600 on seed 22, 153 of 613 places keep no domestic line, 225 keep one, and the 41 largest towns keep five.
 - **People.** Game, fish, worn pasture and raided fields change what a district feeds, so a country rich in game holds a people that never farms. Peoples see, track and name animals in their own words, pass the words on by contact, fear, revere or keep some, and may breed a line over generations. The Chronicle tells the first of each.
 - **Where the player finds it.** *What lives here* on a land page, *Animals they keep* on a place page, *Animals they know* on a people's page, *The animals* on the world's page. Each animal has a page of its own with "Go and see them", which flies to a herd. No labels were added to the land.
 - **For other work.** `wildlife::services(state, group)` tells the technology web what a place's animals can do, and implies no technology. `wildlife::game_kg_km2` and `fish_kg_km2` tell the legendary beasts how much prey there is.
@@ -42,8 +43,8 @@ No planet has them all. Each species arises in one place and spreads as far as i
 
 ## What changes for players
 
-- **Old saves open.** A world from before save version 60 is given animals suited to it. Nothing claims they were seen before.
-- **New worlds hold more people**, because hunted and fished food is now counted: 327,000 against 271,000 on seed 1 and 1.05 to 1.10 million against 739,000 on seed 22 at year 600. Histories of a given seed differ from `main`'s.
+- **Old saves open.** A world from before save version 61 is given animals suited to it. Nothing claims they were seen before.
+- **Histories differ from `main`'s**, because hunted and fished food now follows the animals that are there. At year 600 seed 1 has 185,000 people against 202,000 on `main`, and seed 22 has 1,099,000 against 911,000.
 - **Pens are drawn empty.** The animals a place keeps graze beside it, and fowl and dogs stand among its houses. The herds that used to be part of the pens' models, the otherworldly ones included, are no longer drawn where animals are counted.
 
 ## Known limits
@@ -53,13 +54,13 @@ No planet has them all. Each species arises in one place and spreads as far as i
 - Domestic sickness still covers the three old herds only.
 - Animals are not shown in the age of life's chapters. That journey belongs to other work under way.
 - In dense forest a large animal can pass through a trunk.
-- One people's kept kinds soon reach all of its places.
+- The Flame puzzle on seed 1 is tighter: handing the torch on in season 34 still wins, but it is now the only one of 97 seasons tried that does. `main` has four.
 @@UNSEEN@@
 
 ## Decisions left for the owner
 
 - Are 2.5 times the true number of large animals enough, too many or too few when flying low?
-- More people by year 600 comes from food that was missing before. Should farming give a little less to make up for it?
+- Seed 22 grows about a fifth more people by year 600, because it is rich in game. Is that welcome, or should farming give a little less to make up for it?
 - Two generations at the least to a domestic line: does it read as slow enough?
 
 ## Playtest guide

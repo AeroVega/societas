@@ -539,8 +539,7 @@ void send_voyagers(Ctx &x) {
             have_taken = true;
         }
         // How far they dare: farther with every generation at sea.
-        const double learned = std::clamp((x.now - nation->sail_since) / voyages::kLearnYears, 0.0, 1.0);
-        const double reach = voyages::kFirstDays + (voyages::kFarDays - voyages::kFirstDays) * learned;
+        const double reach = voyage_reach(g, x.now - nation->sail_since);
         const double need = g.population * voyages::kShare * 1.5;
         const int32_t home_mass = world.landmass(g.cell);
         int best = -1;
@@ -598,7 +597,9 @@ void send_voyagers(Ctx &x) {
                      counted(std::max(1.0, std::round(best_days)), "day") + " under sail, and settle " + v.place + ".";
             e.cause = "Every field near " + from_place + " is worked, and " + who(x, v.people) +
                       " have sailed out of sight of land for " + thousands(std::round(x.now - nation->sail_since)) +
-                      " years: they dare farther with every generation.";
+                      " years: they dare farther with every generation." +
+                      (g.culture.uses(culture::kStarPaths) ? " Their pilots steer by the stars." : "") +
+                      (g.culture.uses(culture::kOutrigger) ? " Their canoes carry a float alongside." : "");
             e.next = "Across the water they will rarely see the rest of " + who(x, v.people) +
                      ". Out of touch and living from new land, they may in time become a people of their own.";
             e.has_place = true;
@@ -927,7 +928,6 @@ void yearly_peoples(Ctx &x) {
         std::vector<int32_t> touched;
         using Item = std::pair<double, int32_t>;
         for (int a = begin; a < end; ++a) {
-            if (s.groups[a].merged) continue;  // (see below: an aggregate's villages)
             for (const int32_t t : touched) d[t] = std::numeric_limits<double>::infinity();
             touched.clear();
             std::priority_queue<Item, std::vector<Item>, std::greater<Item>> open;
@@ -953,25 +953,6 @@ void yearly_peoples(Ctx &x) {
     }, 64);
     for (size_t a = 0; a < n; ++a)
         for (const int32_t ga : joins[a]) uf.join(static_cast<int32_t>(a), ga);
-    // Simulation Pace, path 3: an aggregate's villages search for no one (the
-    // searches above are symmetric, so each still joins the villages in full
-    // it touches). Among themselves, a people's villages in the same or
-    // neighbouring aggregate regions stay one people.
-    if (s.aggregates.any) {
-        std::map<std::pair<int32_t, int32_t>, int32_t> first;  // (region, people) -> a village there
-        for (size_t i = 0; i < n; ++i) {
-            if (!s.groups[i].merged) continue;
-            const auto key = std::make_pair(world.region_of(s.groups[i].cell), s.groups[i].people);
-            const auto [it, fresh] = first.emplace(key, static_cast<int32_t>(i));
-            if (!fresh) uf.join(it->second, static_cast<int32_t>(i));
-        }
-        const HexGrid &regions = world.regions();
-        for (const auto &[key, i] : first)
-            for (int e = regions.neighbor_begin(key.first); e < regions.neighbor_end(key.first); ++e) {
-                const auto it = first.find({regions.neighbor(e), key.second});
-                if (it != first.end()) uf.join(i, it->second);
-            }
-    }
 
     // Each people's heart is its biggest cluster; the others are apart, and
     // a cluster apart for a century becomes a people of its own.
@@ -999,8 +980,6 @@ void yearly_peoples(Ctx &x) {
     for (const auto &[root, members] : clusters) practice[root] = practice_of(x, members);
     for (const auto &[root, members] : clusters) {
         const int32_t p = s.groups[members.front()].people;
-        // An aggregate's villages, alone: how apart they are waits for the view.
-        if (std::all_of(members.begin(), members.end(), [&](int32_t gi) { return s.groups[gi].merged; })) continue;
         if (heart[p] == root) {
             for (const int32_t gi : members) {
                 s.groups[gi].apart_since = -1.0;

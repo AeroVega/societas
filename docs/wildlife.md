@@ -33,7 +33,7 @@ A species that reaches zero everywhere is written down as a `Loss` with its caus
 
 **How a world gets its animals** (`assemble`). Each species arises in one place that suits it and spreads as far as it can walk, fly or swim. Lands a sea apart therefore hold different animals. Where a whole way of life is missing from a large land, such as hunters of large prey, some kind that suits it fills the place. Then the planet's own hard age is applied from the age of life's history (`EonHistory::survival`), and some species are lost to it. The herds of Living Resources (hill flock, great grazer, cold-country herd) start from the wild ranges that system placed.
 
-A world saved before version 60 is given animals when it is opened, without a claim that they had been seen before (`State::natural` is false).
+A world saved before version 61 is given animals when it is opened, without a claim that they had been seen before (`State::natural` is false).
 
 ## People and animals
 
@@ -43,6 +43,7 @@ Everything here happens once a year, at the harvest (`yearly_wildlife`).
 - **Knowing.** A people first sees a species, then tracks it, then has a word for it. What feeds, frightens or robs them they learn soonest. The word is theirs. The species underneath has an identity that never depends on it. Words spread to daughter peoples and by contact, and stay in stories after the animals are gone.
 - **Standing.** Game, feared, pest, sacred, kept or companion.
 - **Keeping.** `Keep::bond` grows slowly while a people that knows a species lives beside it, has enough to eat, and has land that feeds it. At 0.35 there are tame ones, taken young from the wild. At 1 there is a domestic line that breeds. It takes from two generations to many, and hunger, moves and bad luck undo it. Species with `docile` 0 can be tamed one by one at most, and never bred.
+- **Who keeps what.** A place needs the hands for each further kind (`hands_for`): a camp has them for one, a hamlet of under 150 people for none, a village of 250 for one, and each doubling adds one. What suits its land best comes first, and kinds that graze share the pasture. A people that leans away from an animal (`leaning_to`) does not take it from its neighbours. The three classic herds go by the rules of `sim/living.h`.
 - **Lines.** Each `Lineage` has a people, a place, a year, a parent line and a name. Lines travel with settlers, neighbours and trade. A line another people takes over becomes their own, with its parent recorded. The wild population is counted apart.
 
 **For the technology web:** `wildlife::services(state, group)` answers what a place's animals can do for it: `kPull`, `kCarry`, `kRide`, `kMilk`, `kWool`, `kGuard`, `kHunt` and so on. No technology is implied by it.

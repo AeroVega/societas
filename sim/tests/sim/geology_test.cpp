@@ -1,8 +1,11 @@
 #include <cstdio>
 #include <fstream>
+#include <set>
+#include <tuple>
 
 #include "doctest/doctest.h"
 #include "made_up_land.h"
+#include "societas/sim/start.h"
 #include "../../core/src/sim/society_internal.h"
 
 using namespace societas;
@@ -15,6 +18,7 @@ TEST_CASE("geology: a worked ridge, its trade and memory survive burial and reop
     l.world(world);
     Species sp = species_at(l);
     Society s = farming_society(world, sp);
+    s.challenges = {};
     s.known_km = 1500;
     int site = -1;
     for (int c : world.rings(l.at(0, 0), 10)) {
@@ -145,4 +149,137 @@ TEST_CASE("geology: signs across generated planets" * doctest::skip(true)) {
         CHECK(hits[k] < signs[k]);
         CHECK(hits[k] < beds[k]);
     }
+}
+
+TEST_CASE("phase 4: geological ore provinces have no 155 km cube blocks and rare materials stay truly scarce") {
+    WorldConfig cfg;
+    cfg.seed = 7;
+    cfg.grid_level = 7;
+    cfg.climate_level = 5;
+    cfg.use_presets = true;
+    Simulation sim;
+    std::string err;
+    REQUIRE_MESSAGE(sim.create(cfg, err), err);
+    sim.apply(Command::of(CommandType::Commit));
+    auto &world = sim.society_world_mut();
+    REQUIRE(world.ready());
+    REQUIRE(world.ore_rule() == 1);
+
+    const HexGrid &grid = world.grid();
+    const int n = grid.cell_count();
+    auto cube_key = [&](int c) {
+        const Vec3 &p = grid.center(c);
+        auto bin = [&](double v) { return static_cast<int64_t>((v + 1.0) * world.radius_km() / 155.0); };
+        return std::tuple<int64_t, int64_t, int64_t>{bin(p.x), bin(p.y), bin(p.z)};
+    };
+
+    std::array<std::set<int32_t>, kKinds> roots;
+    std::vector<int> good_at(static_cast<size_t>(n), -1);
+    for (int c = 0; c < n; ++c) {
+        if (!world.drainage().land[c]) continue;
+        const auto rock = world.outcrop(c);
+        good_at[static_cast<size_t>(c)] = rock.good;
+        if (is_mineral(rock.good) && !rock.bog && rock.root >= 0)
+            roots[static_cast<size_t>(rock.good)].insert(rock.root);
+    }
+
+    // Measure copper/iron neighbor differences inside vs across 155 km cube faces:
+    // before phase 4, cross-cube diff was 46-49% vs 0.2-0.4% inside a cube.
+    int same_pairs = 0, same_diff = 0, cross_pairs = 0, cross_diff = 0;
+    for (int c = 0; c < n; ++c) {
+        const int g1 = good_at[static_cast<size_t>(c)];
+        if (g1 != kCopper && g1 != kIron) continue;
+        const auto k1 = cube_key(c);
+        for (int e = grid.neighbor_begin(c); e < grid.neighbor_end(c); ++e) {
+            const int nb = grid.neighbor(e);
+            if (nb <= c) continue;
+            const int g2 = good_at[static_cast<size_t>(nb)];
+            if (g2 != kCopper && g2 != kIron) continue;
+            if (cube_key(nb) == k1) {
+                ++same_pairs;
+                if (g1 != g2) ++same_diff;
+            } else {
+                ++cross_pairs;
+                if (g1 != g2) ++cross_diff;
+            }
+        }
+    }
+    const double same_rate = same_pairs > 0 ? static_cast<double>(same_diff) / same_pairs : 0.0;
+    const double cross_rate = cross_pairs > 0 ? static_cast<double>(cross_diff) / cross_pairs : 0.0;
+    MESSAGE("cube-face test: same_cube diff=" << same_rate << " (" << same_diff << "/" << same_pairs
+            << ") cross_cube diff=" << cross_rate << " (" << cross_diff << "/" << cross_pairs << ")");
+    CHECK(std::abs(cross_rate - same_rate) < 0.08);
+
+    // Rare materials: truly scarce (0 to 3 distinct deposit clusters on a whole planet).
+    for (const int k : {kTin, kGold, kObsidian, kLodestone}) {
+        MESSAGE("rare " << good_name(k) << " deposit clusters: " << roots[static_cast<size_t>(k)].size());
+        CHECK(roots[static_cast<size_t>(k)].size() <= 3u);
+    }
+    CHECK(roots[kGold].size() >= 1u);
+    CHECK(roots[kCopper].size() >= 3u);
+    CHECK(roots[kIron].size() >= 3u);
+
+    // Start picker reports stone and ore honestly.
+    StartAssessor assessor(world, sim.start_assessor()->survey_ptr());
+    const StartReading rd = assessor.read(sim.species().origin);
+    bool has_ore_row = false;
+    for (const auto &row : rd.begins)
+        if (row.first == "Stone and ore" && !row.second.empty()) has_ore_row = true;
+    CHECK(has_ore_row);
+}
+
+TEST_CASE("phase 4: deposits age, require digging shafts, run dry, and v60 saves round-trip") {
+    Land l;
+    l.band(0, 140, [&](int c) { l.elev[c] = 1760; });
+    SocietyWorld world;
+    l.world(world);
+    Species sp = species_at(l);
+    Society s = farming_society(world, sp);
+    s.challenges = {};
+    s.known_km = 1500;
+    const int site = l.at(0, 0);
+    SocietyWorld::Outcrop bed{kTin, kTin, -10.0, 400.0, site, false};
+    Group &g = add_group(s, world, site, 600, 1);
+    detail::Ctx x{s, world, sp, {}, 10.0};
+
+    CHECK(detail::ore_yield_factor(s, g, bed) == doctest::Approx(1.0));
+    // Surface extraction past 45%: shafts deepen and output drops without digging/masonry.
+    detail::draw_ore(x, g, site, kTin, 220.0, 400.0);
+    CHECK(std::any_of(s.record.begin(), s.record.end(), [](const RecordEntry &e) {
+        return e.title.find("tin shafts deepen") != std::string::npos;
+    }));
+    const double no_shaft = detail::ore_yield_factor(s, g, bed);
+    CHECK(no_shaft < 0.30);
+    g.culture.known |= 1u << culture::kMasonry;
+    g.culture.use[culture::kMasonry] = 1.0f;
+    const double with_shaft = detail::ore_yield_factor(s, g, bed);
+    CHECK(with_shaft > no_shaft * 2.0);
+
+    // Extraction to exhaustion: vein runs dry and output drops to 0.
+    x.now = 25.0;
+    detail::draw_ore(x, g, site, kTin, 190.0, 400.0);
+    CHECK(detail::ore_yield_factor(s, g, bed) == doctest::Approx(0.0));
+    CHECK(std::any_of(s.record.begin(), s.record.end(), [](const RecordEntry &e) {
+        return e.title.find("tin vein") != std::string::npos && e.title.find("runs dry") != std::string::npos;
+    }));
+
+    // Rare goods, transit, and depletion round-trip identically at save v60.
+    g.econ.stock[kTin] = 12.5;
+    g.econ.stock[kObsidian] = 7.25;
+    g.econ.stock[kLodestone] = 3.5;
+    g.econ.transit = 42.0;
+    ByteWriter w;
+    s.save(w);
+    ByteReader r(w.bytes().data(), w.bytes().size());
+    Society copy;
+    REQUIRE(copy.load(r, l.grid->cell_count()));
+    CHECK(r.at_end());
+    CHECK(copy.ore_rule == s.ore_rule);
+    REQUIRE(copy.ore_drawn.size() == s.ore_drawn.size());
+    CHECK(copy.ore_drawn[0].drawn == doctest::Approx(s.ore_drawn[0].drawn));
+    CHECK(copy.ore_drawn[0].stage == 2);
+    CHECK(copy.groups[0].econ.stock[kTin] == doctest::Approx(12.5));
+    CHECK(copy.groups[0].econ.stock[kObsidian] == doctest::Approx(7.25));
+    CHECK(copy.groups[0].econ.stock[kLodestone] == doctest::Approx(3.5));
+    CHECK(copy.groups[0].econ.transit == doctest::Approx(42.0));
 }

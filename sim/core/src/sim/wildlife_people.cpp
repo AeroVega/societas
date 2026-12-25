@@ -260,6 +260,23 @@ bool wild_near(const State &st, int s, int cell) {
     return i >= 0 && st.n[i] >= 12.0f && suits(s, st.table->ground[cell]) > 0.05;
 }
 
+// Some peoples take to a kind of animal and others never do: 0 to 1.
+double leaning_to(uint64_t world_seed, int32_t people, int s) {
+    return unit(key_of(world_seed ^ 0xD0E57ull, static_cast<uint64_t>(people), static_cast<uint64_t>(s), 1));
+}
+constexpr double kNotForUs = 0.2;  // a people that leans less than this takes no such animals from its neighbours
+
+// How many kinds a place has the hands for: a camp one, a hamlet of a few families none, a town of thousands most.
+int hands_for(const Group &g) {
+    if (g.survival.home != Home::Village) return 1;
+    if (g.population < 150.0) return 0;
+    return 1 + static_cast<int>(std::clamp(std::log2(std::max(g.population, 1.0) / 250.0), 0.0, 6.0));
+}
+int bred_kinds(const Folk &f) {
+    return static_cast<int>(std::count_if(f.keeps.begin(), f.keeps.end(), [](const Keep &k) { return k.bond >= 1.0f; }));
+}
+bool on_pasture(const Animal &a) { return a.diet != Diet::Meat && a.size != kFowl && !(a.size == kMedium && a.forest > 0.5 && a.diet == Diet::Mixed); }
+
 // One year of a place's long dealings with the animals it might keep.
 void keep_year(Ctx &x, Group &g, Folk &f, std::vector<living::Bits> &people_bits) {
     Society &s = x.s;
@@ -283,6 +300,8 @@ void keep_year(Ctx &x, Group &g, Folk &f, std::vector<living::Bits> &people_bits
     }
     const bool settled = g.survival.home == Home::Village;
     const double fed = std::clamp(1.0 - 2.5 * g.hunger, 0.0, 1.0);
+    const int hands = hands_for(g);
+    const bool busy = bred_kinds(f) >= hands;
     // Dealings with the wild ones round them.
     for (int sp = 0; sp < kSpecies; ++sp) {
         const Animal &a = species(sp);
@@ -293,11 +312,12 @@ void keep_year(Ctx &x, Group &g, Folk &f, std::vector<living::Bits> &people_bits
         if (it == f.keeps.end() && !near) continue;
         const Lore *l = st.know(g.people, sp);
         const bool known = l && l->heed >= Heed::Tracked;
-        // Some peoples take to a kind of animal and others never do.
-        const double leaning = unit(key_of(seed, static_cast<uint64_t>(g.people), static_cast<uint64_t>(sp), 1));
+        const double leaning = leaning_to(x.world.seed(), g.people, sp);
         double rate = 0.0;
         if (known && near && fed > 0.5) {
-            if (a.docile > 0.0f) {
+            if (a.docile > 0.0f && busy) {
+                // No one to spare for another kind.
+            } else if (a.docile > 0.0f) {
                 const double land = keeps_well(sp, y);
                 // Herds are followed and penned by any who live among them; pigs and fowl come to a village's
                 // leavings; the pack hunters come to a camp's fires. Scarcer game makes a kept herd worth more.
@@ -367,7 +387,20 @@ void keep_year(Ctx &x, Group &g, Folk &f, std::vector<living::Bits> &people_bits
             }
         }
     }
-    // The lines they keep: how full the folds, yards and kennels are.
+    // The lines they keep: how full the folds, yards and kennels are. Those the land suits best come first,
+    // for the pasture and for the hands there are.
+    const std::vector<Keep> all = f.keeps;
+    const auto before = [&](const Keep &k, bool pasture) {
+        const auto worth = [&](const Keep &q) { return keeps_well(q.species, y) + (species(q.species).living_kind >= 0 ? 1.0 : 0.0); };
+        const double mine = worth(k);
+        int n = 0;
+        for (const Keep &q : all) {
+            if (q.species == k.species || q.bond < 1.0f || (pasture && !on_pasture(species(q.species)))) continue;
+            const double w = worth(q);
+            n += w > mine || (w == mine && q.species < k.species);
+        }
+        return n;
+    };
     for (size_t i = 0; i < f.keeps.size();) {
         Keep &k = f.keeps[i];
         const Animal &a = species(k.species);
@@ -376,7 +409,8 @@ void keep_year(Ctx &x, Group &g, Folk &f, std::vector<living::Bits> &people_bits
             continue;
         }
         const double land = keeps_well(k.species, y);
-        const double target = std::min(1.0, 1.25 * land) * (0.35 + 0.65 * fed);
+        const bool given_up = a.living_kind < 0 && before(k, false) >= hands;  // (the herds of sim/living.h go by their own rules)
+        const double target = given_up ? 0.0 : std::min(1.0, 1.25 * land) * (0.35 + 0.65 * fed) / (on_pasture(a) ? 1.0 + before(k, true) : 1.0);
         k.stock += static_cast<float>((target - k.stock) * (target > k.stock ? std::min(0.5, 0.35 * a.growth + 0.02) : 0.12));
         if (g.hunger > 0.3) k.stock *= 0.82f;  // they eat the breeding stock
         const bool failing = k.stock < 0.06f || land < 0.05;
@@ -417,7 +451,8 @@ void spread_lines(Ctx &x) {
             auto it = std::find_if(b->keeps.begin(), b->keeps.end(), [&](const Keep &q) { return q.species == k.species; });
             if (it != b->keeps.end() && it->bond >= 1.0f) continue;
             const double land = keeps_well(k.species, x.world.land(to.cell));
-            if (land < 0.2) continue;
+            if (land < 0.2 || bred_kinds(*b) >= hands_for(to)) continue;
+            if (from.people != to.people && leaning_to(x.world.seed(), to.people, k.species) < kNotForUs) continue;
             if (unit(key_of(seed ^ salt, year, static_cast<uint64_t>(to.id), static_cast<uint64_t>(from.id) * 64 + k.species)) >= chance * land) continue;
             if (it == b->keeps.end()) it = b->keeps.insert(b->keeps.end(), Keep{k.species});
             it->bond = 1.0f;
@@ -451,14 +486,14 @@ void spread_lines(Ctx &x) {
             const auto it = at.find(c);
             if (it == at.end()) continue;
             for (const size_t j : it->second)
-                if (j != i) pass(s.groups[j], g, s.groups[j].people == g.people ? 0.05 : 0.02, 1);
+                if (j != i) pass(s.groups[j], g, s.groups[j].people == g.people ? 0.012 : 0.005, 1);
         }
     }
     for (const TradeLink &l : s.links) {
         Group *a = s.group(l.a), *b = s.group(l.b);
         if (!a || !b) continue;
-        pass(*a, *b, 0.03, 2);
-        pass(*b, *a, 0.03, 2);
+        pass(*a, *b, 0.01, 2);
+        pass(*b, *a, 0.01, 2);
     }
 }
 

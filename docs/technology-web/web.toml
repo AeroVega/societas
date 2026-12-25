@@ -1,0 +1,996 @@
+# The technology web, first draft as data. A design draft: the game does not read this file.
+# Read ../technology-web.md first. Check it with: py -3.12 tools/technology-web.py check
+#
+# An entry is something a place can come to know.
+#   grade   1 to 5: how much working out it takes (see `years`)
+#   carry   how it passes on: "sight" (seen in use), "taught" (needs someone who does it),
+#           "kept" (its holders gain by hiding it), "seed" (travels as a living thing)
+#   needs   everything it cannot be done without
+#   routes  the ways to it: any one is enough. `needs` as above; `push` is what drives people that way,
+#           each a signal the simulation measures and its weight
+#   gives   the means it provides, 0 to 1. Rules and other entries ask for a means, never for one entry
+#   uses    how well it suits a place: signals, the best of them counting most
+#   takes   materials it uses up: without a supply (own or traded) it is known and not practised
+#   does    the numbers in the simulation it moves (words here; the paper model reads `wild`, `field`, `herd`, `reach`)
+# A need is an entry ("kiln"), a means at a level ("heat>=0.5"), a material ("res:tin", "res:tin|res:arsenic")
+# or a living kind ("kind:grazer").
+
+years = [120, 250, 500, 900, 1600]   # at full push, for a grade 1 to 5 entry
+
+[means]
+edge = "cutting tools and weapons"
+heat = "how hot a fire they can hold"
+keep = "food kept from one season to the next"
+hull = "boats fit for open water"
+heading = "knowing the way out of sight of land"
+traction = "animals that pull"
+pack = "animals that carry"
+rolling = "wheels and axles"
+water = "moving and lifting water"
+power = "work done by water, wind or fire"
+count = "reckoning amounts"
+record = "marks that outlast the person who made them"
+calendar = "knowing the day before the sign appears"
+measure = "weights and lengths two strangers accept"
+credit = "a promise that passes for goods"
+relay = "news that outruns a walker"
+school = "teaching beyond the family"
+clean = "keeping waste from water, and the sick apart"
+optics = "glass that bends light"
+
+[signals]
+fish = "food from river, lake and shore"
+rich = "wild food the land gives in a normal year"
+crowd = "people against what their way of life feeds"
+slack = "stores and spare hands: the opposite of a hungry year"
+dry = "seasons when rain falls short"
+flood = "how regular and strong the river's flood is"
+river = "a river that carries water all year"
+coast = "a shore with shelter"
+crossing = "land in sight or known across the water"
+forest = "timber at hand"
+bare = "short of timber"
+upland = "high or steep ground"
+grass = "open grassland"
+field = "land good for crops"
+cold = "hard winters"
+trade = "goods passing through"
+strangers = "dealings with people of other speech"
+town = "many people living close"
+far = "own people living many days away"
+war = "raids and wars remembered"
+sick = "sickness remembered"
+ore = "metal-bearing rock near the surface"
+craft = "hands that live by making things"
+rank = "one seat deciding for the rest"
+league = "places deciding together"
+rite = "shared faith and holy places"
+
+# ---- Living from the wild ------------------------------------------------------------------------
+
+[[entry]]
+id = "weirs"
+name = "fish weirs"
+grade = 1
+carry = "sight"
+routes = [{ by = "watching fish strand as the tide falls", push = { fish = 1.0 } }]
+uses = { fish = 1.0 }
+does = { wild = 0.35 }
+
+[[entry]]
+id = "smoking"
+name = "smoking and drying"
+grade = 1
+carry = "sight"
+routes = [
+  { by = "a run too big to eat", push = { fish = 0.8, slack = 0.3 } },
+  { by = "meat hung in a cold wind", push = { cold = 0.7, rich = 0.3 } },
+]
+gives = { keep = 0.45 }
+uses = { fish = 1.0, cold = 0.7, rich = 0.4 }
+
+[[entry]]
+id = "sea_gardens"
+name = "walled sea gardens and eel channels"
+grade = 2
+carry = "sight"
+needs = ["weirs"]
+routes = [
+  { by = "clearing stones for a better beach", push = { coast = 0.6, crowd = 0.5 } },
+  { by = "opening a channel between two swamps", push = { river = 0.4, fish = 0.6 } },
+]
+uses = { fish = 1.0 }
+does = { wild = 0.5 }
+
+[[entry]]
+id = "tended_wild"
+name = "tended wild land: burning, groves, seasons closed to hunting"
+grade = 1
+carry = "sight"
+routes = [
+  { by = "game returning to burned ground", push = { rich = 0.8, grass = 0.4 } },
+  { by = "a lean year after a greedy one", push = { crowd = 0.6, rich = 0.4 } },
+]
+uses = { rich = 1.0, forest = 0.5 }
+does = { wild = 0.3 }
+
+[[entry]]
+id = "plank_houses"
+name = "great shared houses"
+grade = 2
+carry = "sight"
+needs = ["edge>=0.3", "keep>=0.4"]
+routes = [{ by = "stores that need a roof and a winter to eat them in", push = { forest = 0.5, cold = 0.4, slack = 0.4 } }]
+uses = { forest = 0.7, cold = 0.6 }
+
+[[entry]]
+id = "giving_feasts"
+name = "rank won by giving away"
+grade = 2
+carry = "taught"
+needs = ["keep>=0.4"]
+routes = [{ by = "more in store than a family can eat", push = { slack = 0.9, fish = 0.3 } }]
+uses = { slack = 1.0 }
+gives = { credit = 0.2 }
+
+# ---- Farming, herding and water ------------------------------------------------------------------
+
+[[entry]]
+id = "gardens"
+name = "tended gardens"
+grade = 1
+carry = "sight"
+routes = [
+  { by = "plants sprouting on the midden", push = { crowd = 0.7, field = 0.4 } },
+  { by = "roots replanted at a camp returned to", needs = ["kind:root"], push = { rich = 0.5, crowd = 0.4 } },
+]
+uses = { crowd = 1.0, field = 0.3 }
+does = { field = 0.25 }
+
+[[entry]]
+id = "grain_fields"
+name = "sown grain"
+grade = 2
+carry = "seed"
+needs = ["kind:grain|kind:marshgrain"]
+routes = [
+  { by = "saving the heads that did not shatter", push = { crowd = 0.8, field = 0.4 } },
+  { by = "seed pressed into flood mud", push = { flood = 0.8, crowd = 0.3 } },
+]
+uses = { crowd = 1.0, flood = 0.6 }
+does = { field = 0.6 }
+
+[[entry]]
+id = "grain_wash"
+name = "grain cooked with ash or lime"
+grade = 2
+carry = "taught"
+needs = ["kind:grain", "pots|basketry"]
+routes = [{ by = "hulls that slip off in ashy water", push = { field = 0.6, sick = 0.4 } }]
+uses = { field = 1.0 }
+
+[[entry]]
+id = "granaries"
+name = "raised granaries"
+grade = 1
+carry = "sight"
+needs = ["grain_fields|giving_feasts"]
+routes = [{ by = "grain rotting in pits", push = { dry = 0.5, crowd = 0.5 } }]
+gives = { keep = 0.6 }
+uses = { dry = 0.8, field = 0.7 }
+
+[[entry]]
+id = "herding"
+name = "kept herds"
+grade = 2
+carry = "seed"
+needs = ["kind:flock|kind:grazer|kind:coldherd"]
+routes = [
+  { by = "young animals brought home from the hunt", push = { grass = 0.7, crowd = 0.4 } },
+  { by = "wild herds followed until they were led", push = { cold = 0.5, grass = 0.5 } },
+]
+uses = { grass = 1.0, upland = 0.5, cold = 0.5 }
+does = { herd = 0.6 }
+
+[[entry]]
+id = "milk_and_felt"
+name = "milk, cheese and felt"
+grade = 2
+carry = "taught"
+needs = ["herding"]
+routes = [{ by = "a dry season with live animals and nothing else", push = { dry = 0.6, grass = 0.5 } }]
+gives = { keep = 0.4 }
+uses = { grass = 1.0, cold = 0.4 }
+does = { herd = 0.4 }
+
+[[entry]]
+id = "yoke"
+name = "yoke and harness"
+grade = 2
+carry = "sight"
+needs = ["herding", "kind:grazer"]
+routes = [{ by = "loads dragged by beasts that were kept for milk", push = { field = 0.6, trade = 0.4 } }]
+gives = { traction = 0.7 }
+uses = { field = 0.9, trade = 0.6 }
+does = { field = 0.2 }
+
+[[entry]]
+id = "pack_saddle"
+name = "pack saddle"
+grade = 2
+carry = "sight"
+needs = ["herding", "kind:coldherd|kind:grazer"]
+routes = [{ by = "goods to carry where nothing rolls", push = { trade = 0.6, upland = 0.5, dry = 0.3 } }]
+gives = { pack = 0.6 }
+uses = { upland = 0.9, trade = 0.7, dry = 0.6 }
+does = { reach = 0.2 }
+
+[[entry]]
+id = "ditches"
+name = "canals and flood banks"
+grade = 2
+carry = "sight"
+needs = ["gardens|grain_fields"]
+routes = [
+  { by = "a flood that drowned one field and fed the next", push = { flood = 0.9 } },
+  { by = "a stream led to thirsty ground", push = { dry = 0.7, river = 0.5 } },
+]
+gives = { water = 0.4 }
+uses = { flood = 1.0, river = 0.6 }
+does = { field = 0.35 }
+
+[[entry]]
+id = "plough"
+name = "the plough"
+grade = 3
+carry = "sight"
+needs = ["traction>=0.5", "edge>=0.35"]
+routes = [{ by = "a hoe tied behind an ox", push = { field = 0.8, crowd = 0.5 } }]
+uses = { field = 1.0 }
+does = { field = 0.25 }
+
+[[entry]]
+id = "cisterns"
+name = "cisterns and stepped tanks"
+grade = 2
+carry = "sight"
+routes = [
+  { by = "a hollow in the rock still wet in the dry months", push = { dry = 0.9, upland = 0.2 } },
+  { by = "a town grown past its wells", push = { town = 0.7, dry = 0.4 } },
+]
+gives = { water = 0.45 }
+uses = { dry = 1.0 }
+
+[[entry]]
+id = "fallow"
+name = "fallow and salt-washing"
+grade = 3
+carry = "taught"
+needs = ["ditches"]
+routes = [{ by = "white crusts on the oldest fields", push = { dry = 0.7, crowd = 0.5 } }]
+uses = { dry = 1.0, crowd = 0.6 }
+does = { field = 0.15 }
+
+[[entry]]
+id = "tunnel_wells"
+name = "tunnel wells"
+grade = 3
+carry = "taught"
+needs = ["edge>=0.45"]
+routes = [
+  { by = "a mine that struck water", needs = ["mining"], push = { dry = 0.9 } },
+  { by = "a spring followed back into the hill", push = { dry = 0.7, upland = 0.4 } },
+]
+gives = { water = 0.6 }
+uses = { dry = 1.0 }
+does = { field = 0.25 }
+
+[[entry]]
+id = "raised_fields"
+name = "raised and floating fields"
+grade = 2
+carry = "sight"
+needs = ["gardens"]
+routes = [{ by = "beds piled up out of a marsh", push = { river = 0.6, crowd = 0.6 } }]
+gives = { water = 0.3 }
+uses = { river = 0.8, crowd = 0.7 }
+does = { field = 0.3 }
+
+[[entry]]
+id = "terraces"
+name = "terraced hills"
+grade = 2
+carry = "sight"
+needs = ["gardens|grain_fields"]
+routes = [{ by = "soil caught behind a fallen wall", push = { upland = 0.9, crowd = 0.5 } }]
+uses = { upland = 1.0 }
+does = { field = 0.35 }
+
+# ---- Fire, clay, metal and stone -----------------------------------------------------------------
+
+[[entry]]
+id = "ground_stone"
+name = "ground and polished stone"
+grade = 1
+carry = "sight"
+routes = [{ by = "grinding seed on a hard slab", push = { forest = 0.5, craft = 0.4, field = 0.3 } }]
+gives = { edge = 0.35 }
+uses = { forest = 0.8, craft = 0.8, field = 0.6 }
+
+[[entry]]
+id = "glass_stone"
+name = "blades of volcanic glass"
+grade = 2
+carry = "taught"
+needs = ["res:obsidian"]
+routes = [{ by = "a black stone that breaks sharper than any other", push = { craft = 0.7, trade = 0.6 } }]
+gives = { edge = 0.5 }
+takes = ["res:obsidian"]
+uses = { craft = 0.9, trade = 0.6 }
+
+[[entry]]
+id = "basketry"
+name = "pitched baskets"
+grade = 1
+carry = "sight"
+routes = [{ by = "reeds at every camp", push = { river = 0.4, rich = 0.5, coast = 0.3 } }]
+gives = { keep = 0.2 }
+uses = { rich = 0.8, river = 0.7 }
+
+[[entry]]
+id = "pots"
+name = "fired pots"
+grade = 1
+carry = "sight"
+routes = [
+  { by = "clay lining a cooking pit", push = { fish = 0.5, rich = 0.3 } },
+  { by = "stores spoiling in baskets", push = { crowd = 0.5, field = 0.4 } },
+]
+gives = { heat = 0.25, keep = 0.3 }
+uses = { fish = 0.8, field = 0.9, rich = 0.5 }
+
+[[entry]]
+id = "kiln"
+name = "closed kilns"
+grade = 2
+carry = "taught"
+needs = ["pots"]
+routes = [{ by = "potters chasing a harder ring", push = { craft = 0.8, town = 0.4 } }]
+gives = { heat = 0.55 }
+uses = { craft = 1.0, town = 0.6 }
+
+[[entry]]
+id = "weaving"
+name = "loom weaving"
+grade = 2
+carry = "sight"
+routes = [
+  { by = "plaited reeds, then finer thread", push = { craft = 0.5, slack = 0.5 } },
+  { by = "wool shed on the fences", needs = ["herding"], push = { cold = 0.6, slack = 0.4 } },
+]
+uses = { craft = 0.9, cold = 0.8, trade = 0.6 }
+
+[[entry]]
+id = "palisades"
+name = "palisades and walls"
+grade = 1
+carry = "sight"
+routes = [{ by = "a second raid through the same gap", push = { war = 1.0 } }]
+uses = { war = 1.0 }
+
+[[entry]]
+id = "cold_copper"
+name = "beaten copper"
+grade = 1
+carry = "sight"
+needs = ["res:copper"]
+routes = [{ by = "a red stone that bends instead of breaking", push = { ore = 0.8, craft = 0.4 } }]
+gives = { edge = 0.38 }
+takes = ["res:copper"]
+uses = { ore = 0.9, rite = 0.6, craft = 0.6 }
+
+[[entry]]
+id = "smelting"
+name = "copper smelting"
+grade = 3
+carry = "kept"
+needs = ["res:copper"]
+routes = [
+  { by = "green stone in a potter's kiln", needs = ["heat>=0.5"], push = { ore = 0.7, craft = 0.6 } },
+  { by = "beaten copper softened in a blown fire", needs = ["cold_copper"], push = { ore = 0.6, craft = 0.4 } },
+]
+gives = { edge = 0.52, heat = 0.6 }
+takes = ["res:copper"]
+uses = { craft = 1.0, trade = 0.6, war = 0.5 }
+
+[[entry]]
+id = "mining"
+name = "shafts and props"
+grade = 3
+carry = "taught"
+needs = ["edge>=0.35"]
+routes = [
+  { by = "the bright ore running out at the surface", push = { ore = 0.9 } },
+  { by = "flint and salt followed underground", push = { trade = 0.6, craft = 0.4 } },
+]
+uses = { ore = 1.0 }
+
+[[entry]]
+id = "bronze"
+name = "bronze"
+grade = 3
+carry = "kept"
+needs = ["smelting", "res:copper", "res:tin|res:arsenic"]
+routes = [{ by = "a mixed ore that cast better than the pure one", push = { craft = 0.7, trade = 0.5, war = 0.3 } }]
+gives = { edge = 0.68 }
+takes = ["res:copper", "res:tin|res:arsenic"]
+uses = { war = 0.8, rank = 0.8, craft = 0.8 }
+
+[[entry]]
+id = "bloom_iron"
+name = "bloomery iron"
+grade = 4
+carry = "taught"
+needs = ["res:iron|res:bogiron"]
+routes = [
+  { by = "smiths trying the heavy red stone", needs = ["smelting"], push = { craft = 0.7, forest = 0.5 } },
+  { by = "potters' kilns fluxed with ochre", needs = ["heat>=0.5"], push = { craft = 0.5, forest = 0.5, field = 0.3 } },
+]
+gives = { edge = 0.75, heat = 0.7 }
+takes = ["res:iron|res:bogiron", "fuel"]
+uses = { field = 0.9, forest = 0.8, war = 0.8 }
+does = { field = 0.2 }
+
+[[entry]]
+id = "cast_iron"
+name = "tall furnaces and cast iron"
+grade = 5
+carry = "taught"
+needs = ["bloom_iron", "power>=0.4|kiln"]
+routes = [{ by = "a furnace blown until the iron ran", push = { town = 0.6, craft = 0.6 } }]
+gives = { edge = 0.88, heat = 0.9 }
+takes = ["res:iron|res:bogiron", "fuel"]
+uses = { town = 0.9, field = 0.7 }
+does = { field = 0.15 }
+
+[[entry]]
+id = "coppice"
+name = "coppiced woods"
+grade = 2
+carry = "sight"
+needs = ["heat>=0.5"]
+routes = [{ by = "smiths and potters with no wood left", push = { bare = 0.9, craft = 0.5 } }]
+uses = { bare = 1.0, craft = 0.6 }
+
+[[entry]]
+id = "coal_fire"
+name = "coal fires"
+grade = 3
+carry = "sight"
+needs = ["res:coal"]
+routes = [{ by = "a black stone that burns, when wood is dear", push = { bare = 0.9, cold = 0.4, town = 0.4 } }]
+gives = { heat = 0.65 }
+takes = ["res:coal"]
+uses = { bare = 1.0, cold = 0.6, town = 0.6 }
+
+[[entry]]
+id = "glass"
+name = "blown glass"
+grade = 4
+carry = "kept"
+needs = ["heat>=0.6"]
+routes = [
+  { by = "a glaze that dripped and cooled clear", needs = ["kiln"], push = { craft = 0.8, trade = 0.5 } },
+  { by = "bright slag from a smelter's floor", needs = ["smelting"], push = { craft = 0.7, rank = 0.4 } },
+]
+uses = { craft = 0.8, trade = 0.8, rank = 0.6 }
+
+[[entry]]
+id = "lenses"
+name = "ground lenses"
+grade = 4
+carry = "kept"
+needs = ["glass|res:crystal"]
+routes = [
+  { by = "old scribes who could not see their page", needs = ["record>=0.6"], push = { town = 0.6, craft = 0.6 } },
+  { by = "crystal polished for a shrine", push = { rite = 0.5, craft = 0.6 } },
+]
+gives = { optics = 0.7 }
+uses = { town = 0.9, craft = 0.7 }
+
+[[entry]]
+id = "mortar"
+name = "lime, brick and arches"
+grade = 3
+carry = "taught"
+needs = ["heat>=0.5"]
+routes = [
+  { by = "brick where there is no stone or timber", push = { bare = 0.7, town = 0.6 } },
+  { by = "burned lime spilled in the rain", push = { town = 0.6, rank = 0.5 } },
+]
+uses = { town = 1.0, bare = 0.6 }
+
+[[entry]]
+id = "joined_timber"
+name = "jointed timber halls"
+grade = 3
+carry = "taught"
+needs = ["edge>=0.5"]
+routes = [{ by = "stone walls that fell when the ground shook", push = { forest = 0.8, craft = 0.4 } }]
+uses = { forest = 1.0 }
+
+# ---- Power ---------------------------------------------------------------------------------------
+
+[[entry]]
+id = "water_lift"
+name = "water-lifting wheels and sweeps"
+grade = 3
+carry = "sight"
+needs = ["ditches|tunnel_wells"]
+routes = [{ by = "fields a man's height above the river", push = { river = 0.6, dry = 0.6 } }]
+gives = { water = 0.7 }
+uses = { dry = 0.9, river = 0.6 }
+does = { field = 0.15 }
+
+[[entry]]
+id = "watermill"
+name = "water mills"
+grade = 4
+carry = "sight"
+needs = ["rolling>=0.4", "edge>=0.5"]
+routes = [
+  { by = "a lifting wheel that turned a stone", needs = ["water_lift"], push = { river = 0.9, town = 0.4 } },
+  { by = "too few hands to grind for a town", push = { river = 0.6, town = 0.6 } },
+]
+gives = { power = 0.5 }
+uses = { river = 1.0 }
+
+[[entry]]
+id = "windmill"
+name = "windmills"
+grade = 4
+carry = "sight"
+needs = ["rolling>=0.4", "edge>=0.5"]
+routes = [{ by = "a sail turned on its side, where streams run dry", push = { grass = 0.6, dry = 0.6, coast = 0.4 } }]
+gives = { power = 0.5 }
+uses = { grass = 0.9, dry = 0.8, coast = 0.7 }
+
+[[entry]]
+id = "deep_pump"
+name = "mine pumps"
+grade = 4
+carry = "taught"
+needs = ["mining", "edge>=0.65"]
+routes = [{ by = "a rich vein under water", needs = ["water>=0.5|power>=0.4"], push = { ore = 0.9, trade = 0.4 } }]
+gives = { water = 0.8 }
+uses = { ore = 1.0 }
+
+[[entry]]
+id = "fire_engine"
+name = "engines driven by fire"
+grade = 5
+carry = "taught"
+needs = ["deep_pump", "heat>=0.85", "res:coal"]
+routes = [{ by = "a coal pit too wet to work and fuel lying at its mouth", push = { ore = 0.8, bare = 0.6 } }]
+gives = { power = 0.95 }
+takes = ["res:coal", "res:iron|res:bogiron"]
+uses = { ore = 0.9, town = 0.8 }
+
+# ---- Counting, writing and the sky ---------------------------------------------------------------
+
+[[entry]]
+id = "tallies"
+name = "tallies and tokens"
+grade = 1
+carry = "sight"
+routes = [
+  { by = "whose sheep, whose grain", push = { trade = 0.6, crowd = 0.3, slack = 0.3 } },
+  { by = "gifts that must be answered", needs = ["giving_feasts"], push = { slack = 0.8 } },
+]
+gives = { count = 0.4 }
+uses = { trade = 0.9, slack = 0.7, town = 0.7 }
+
+[[entry]]
+id = "knots"
+name = "knotted records"
+grade = 3
+carry = "taught"
+needs = ["tallies"]
+routes = [{ by = "counts sent by a runner over mountains", push = { upland = 0.7, far = 0.5, rank = 0.4 } }]
+gives = { count = 0.7, record = 0.6 }
+uses = { upland = 0.9, far = 0.8, rank = 0.7 }
+
+[[entry]]
+id = "script"
+name = "writing"
+grade = 4
+carry = "taught"
+needs = ["count>=0.4"]
+routes = [
+  { by = "tokens pressed into the clay that sealed them", needs = ["pots"], push = { town = 0.8, trade = 0.5 } },
+  { by = "signs asked of the dead", push = { rite = 0.7, rank = 0.6 } },
+  { by = "someone else's marks, seen and not understood", needs = ["heard:script"], push = { strangers = 0.9, trade = 0.4 } },
+]
+gives = { record = 0.8 }
+uses = { town = 1.0, rank = 0.8, rite = 0.7, trade = 0.6 }
+
+[[entry]]
+id = "flood_calendar"
+name = "a calendar of the river"
+grade = 2
+carry = "kept"
+routes = [
+  { by = "marks cut each year where the flood stopped", push = { flood = 1.0 } },
+  { by = "a star that rises before the water", push = { flood = 0.7, rite = 0.4 } },
+]
+gives = { calendar = 0.6 }
+uses = { flood = 1.0, field = 0.6 }
+does = { field = 0.1 }
+
+[[entry]]
+id = "season_calendar"
+name = "a calendar of runs, herds and stars"
+grade = 2
+carry = "taught"
+routes = [
+  { by = "the week the salmon come", push = { fish = 0.7, slack = 0.4 } },
+  { by = "standing stones on the horizon", push = { rite = 0.6, cold = 0.4 } },
+]
+gives = { calendar = 0.5 }
+uses = { fish = 0.8, cold = 0.7, rite = 0.7 }
+does = { wild = 0.1 }
+
+[[entry]]
+id = "sky_tables"
+name = "tables of the sky"
+grade = 4
+carry = "kept"
+needs = ["calendar>=0.5", "record>=0.6"]
+routes = [{ by = "generations of nights written down", push = { rite = 0.6, rank = 0.5, town = 0.3 } }]
+gives = { calendar = 0.9, heading = 0.35 }
+uses = { rite = 0.9, town = 0.7, rank = 0.7 }
+
+[[entry]]
+id = "weights"
+name = "common weights"
+grade = 2
+carry = "sight"
+needs = ["count>=0.4"]
+routes = [{ by = "a quarrel over a short measure", push = { trade = 0.8, strangers = 0.5 } }]
+gives = { measure = 0.6 }
+uses = { trade = 1.0 }
+does = { reach = 0.15 }
+
+[[entry]]
+id = "clocks"
+name = "geared clocks and instruments"
+grade = 5
+carry = "taught"
+needs = ["calendar>=0.8", "edge>=0.65", "rolling>=0.4"]
+routes = [{ by = "a machine built to show the sky", push = { town = 0.6, craft = 0.7, rite = 0.3 } }]
+gives = { measure = 0.9, heading = 0.5 }
+uses = { town = 1.0 }
+
+# ---- Ways across land and sea --------------------------------------------------------------------
+
+[[entry]]
+id = "wheel"
+name = "wheel and axle"
+grade = 3
+carry = "sight"
+needs = ["edge>=0.35"]
+routes = [
+  { by = "a potter's turntable", needs = ["pots"], push = { craft = 0.7, town = 0.3 } },
+  { by = "sledges run on rollers", push = { trade = 0.6, grass = 0.5 } },
+]
+gives = { rolling = 0.5 }
+uses = { grass = 0.9, trade = 0.6 }
+
+[[entry]]
+id = "ox_cart"
+name = "ox carts"
+grade = 2
+carry = "sight"
+needs = ["traction>=0.5", "rolling>=0.4"]
+routes = [{ by = "a yoke tied to an axle", push = { trade = 0.7, field = 0.5 } }]
+uses = { grass = 1.0, field = 0.8, trade = 0.6 }
+does = { reach = 0.35 }
+
+[[entry]]
+id = "roads"
+name = "built roads"
+grade = 3
+carry = "sight"
+needs = ["pack>=0.4|rolling>=0.4|runners"]
+routes = [
+  { by = "a way too busy to stay mud", push = { trade = 0.8, league = 0.5 } },
+  { by = "a seat that must be obeyed far off", push = { rank = 0.8, far = 0.5 } },
+]
+uses = { trade = 1.0, rank = 0.8 }
+does = { reach = 0.35 }
+
+[[entry]]
+id = "rope_bridges"
+name = "rope bridges"
+grade = 2
+carry = "sight"
+routes = [{ by = "two banks of one gorge", push = { upland = 0.9, trade = 0.4 } }]
+uses = { upland = 1.0 }
+does = { reach = 0.15 }
+
+[[entry]]
+id = "runners"
+name = "relay runners"
+grade = 2
+carry = "sight"
+routes = [{ by = "orders and warnings carried hand to hand", push = { upland = 0.4, far = 0.7, rank = 0.5 } }]
+gives = { relay = 0.6 }
+uses = { far = 1.0, rank = 0.8 }
+
+[[entry]]
+id = "signals"
+name = "beacons and drums"
+grade = 1
+carry = "sight"
+routes = [
+  { by = "raiders seen from a hill", push = { war = 0.9, upland = 0.3 } },
+  { by = "a voice that carries through forest", push = { forest = 0.6, far = 0.3 } },
+]
+gives = { relay = 0.4 }
+uses = { war = 1.0, forest = 0.6 }
+
+[[entry]]
+id = "dugout"
+name = "dugouts and rafts"
+grade = 1
+carry = "sight"
+routes = [{ by = "a log that carried a child across", push = { river = 0.6, coast = 0.7, fish = 0.4 } }]
+gives = { hull = 0.25 }
+uses = { coast = 1.0, river = 0.8 }
+
+[[entry]]
+id = "outrigger"
+name = "outrigger canoes and claw sails"
+grade = 3
+carry = "taught"
+needs = ["dugout"]
+routes = [{ by = "a capsized canoe and an island in sight", push = { crossing = 0.9, coast = 0.5 } }]
+gives = { hull = 0.65 }
+uses = { crossing = 1.0, coast = 0.6 }
+does = { reach = 0.2 }
+
+[[entry]]
+id = "sewn_planks"
+name = "sewn-plank boats"
+grade = 3
+carry = "taught"
+needs = ["dugout", "edge>=0.35"]
+routes = [{ by = "a dugout built up at the sides for cargo", push = { coast = 0.7, trade = 0.6 } }]
+gives = { hull = 0.6 }
+uses = { coast = 1.0, trade = 0.6 }
+does = { reach = 0.2 }
+
+[[entry]]
+id = "framed_ships"
+name = "framed ships"
+grade = 4
+carry = "taught"
+needs = ["hull>=0.6", "edge>=0.65"]
+routes = [{ by = "cargo that outgrew the stitching", push = { trade = 0.9, coast = 0.5, war = 0.3 } }]
+gives = { hull = 0.9 }
+uses = { coast = 0.9, trade = 0.9 }
+does = { reach = 0.3 }
+
+[[entry]]
+id = "swell_lore"
+name = "reading swell, birds and cloud"
+grade = 2
+carry = "taught"
+needs = ["hull>=0.25"]
+routes = [{ by = "fishers who came home from out of sight", push = { crossing = 0.8, fish = 0.5 } }]
+gives = { heading = 0.4 }
+uses = { crossing = 1.0, coast = 0.6 }
+
+[[entry]]
+id = "star_paths"
+name = "star paths"
+grade = 3
+carry = "taught"
+needs = ["hull>=0.25", "calendar>=0.4|swell_lore"]
+routes = [
+  { by = "which star stands over home", push = { crossing = 0.9, coast = 0.4 } },
+  { by = "the desert crossed by night", push = { dry = 0.5, trade = 0.5 } },
+]
+gives = { heading = 0.6 }
+uses = { crossing = 1.0, coast = 0.7 }
+
+[[entry]]
+id = "lodestone"
+name = "the stone that turns"
+grade = 2
+carry = "sight"
+needs = ["res:lodestone"]
+routes = [
+  { by = "a stone that holds a nail", needs = ["edge>=0.75"], push = { ore = 0.6, craft = 0.6 } },
+  { by = "a diviner's spoon that always faced one way", push = { rite = 0.8, ore = 0.4 } },
+]
+uses = { rite = 0.8, craft = 0.6 }
+
+[[entry]]
+id = "needle"
+name = "the floating needle"
+grade = 3
+carry = "kept"
+needs = ["lodestone", "bloom_iron"]
+routes = [
+  { by = "a pilot who asked the diviner", needs = ["hull>=0.55"], push = { coast = 0.7, trade = 0.6 } },
+  { by = "houses set to face the right way", push = { rite = 0.6, town = 0.4 } },
+]
+gives = { heading = 0.75 }
+uses = { coast = 1.0, trade = 0.6 }
+
+# ---- Money, trust and trade ----------------------------------------------------------------------
+
+[[entry]]
+id = "shell_money"
+name = "shell, salt and cloth money"
+grade = 2
+carry = "sight"
+needs = ["count>=0.3"]
+routes = [{ by = "a thing everyone would take", push = { trade = 0.8, strangers = 0.6 } }]
+gives = { credit = 0.35 }
+uses = { trade = 1.0, strangers = 0.7 }
+does = { reach = 0.1 }
+
+[[entry]]
+id = "coin"
+name = "struck coin"
+grade = 3
+carry = "sight"
+needs = ["measure>=0.5", "smelting", "res:silver|res:gold|res:copper"]
+routes = [
+  { by = "a ruler's mark to save weighing", push = { rank = 0.7, trade = 0.6 } },
+  { by = "soldiers who must be paid far from home", push = { war = 0.8, rank = 0.5 } },
+]
+gives = { credit = 0.55 }
+takes = ["res:silver|res:gold|res:copper"]
+uses = { trade = 0.9, rank = 0.8, town = 0.6 }
+does = { reach = 0.1 }
+
+[[entry]]
+id = "book_credit"
+name = "accounts of debt"
+grade = 3
+carry = "taught"
+needs = ["record>=0.6", "count>=0.4"]
+routes = [{ by = "a store that lends seed and writes it down", push = { town = 0.7, rite = 0.4, trade = 0.4 } }]
+gives = { credit = 0.6 }
+uses = { town = 1.0, trade = 0.8 }
+
+[[entry]]
+id = "letters_of_credit"
+name = "letters of credit"
+grade = 4
+carry = "kept"
+needs = ["credit>=0.55", "record>=0.6", "measure>=0.5"]
+routes = [{ by = "silver too heavy and too tempting to carry", push = { trade = 0.9, strangers = 0.5, war = 0.3 } }]
+gives = { credit = 0.85 }
+uses = { trade = 1.0 }
+does = { reach = 0.2 }
+
+# ---- Living together -----------------------------------------------------------------------------
+
+[[entry]]
+id = "great_council"
+name = "a league of councils"
+grade = 3
+carry = "taught"
+routes = [
+  { by = "a war both sides were too tired to finish", push = { war = 0.9, league = 0.5 } },
+  { by = "one river and many villages", push = { river = 0.5, league = 0.8 } },
+]
+uses = { league = 1.0, war = 0.6 }
+
+[[entry]]
+id = "written_law"
+name = "law set down"
+grade = 3
+carry = "taught"
+needs = ["record>=0.6"]
+routes = [
+  { by = "strangers under one roof who share no custom", push = { town = 0.7, strangers = 0.6 } },
+  { by = "judges nobody trusted", push = { rank = 0.7, league = 0.4 } },
+]
+uses = { town = 1.0, strangers = 0.6 }
+
+[[entry]]
+id = "schools"
+name = "houses of learning"
+grade = 3
+carry = "taught"
+needs = ["record>=0.6"]
+routes = [
+  { by = "keepers who had no children", push = { rite = 0.8, town = 0.4 } },
+  { by = "a seat short of scribes", push = { rank = 0.8, town = 0.5 } },
+]
+gives = { school = 0.6 }
+uses = { town = 1.0, rite = 0.7 }
+
+[[entry]]
+id = "songs"
+name = "memory schools: long recited teaching"
+grade = 2
+carry = "taught"
+routes = [{ by = "words that must not change", push = { rite = 0.8, far = 0.4, slack = 0.3 } }]
+gives = { school = 0.45, record = 0.3 }
+uses = { rite = 1.0, far = 0.6 }
+
+[[entry]]
+id = "printing"
+name = "pressed pages"
+grade = 4
+carry = "sight"
+needs = ["script", "school>=0.4"]
+routes = [
+  { by = "cloth stamps and carved prayers", push = { rite = 0.7, town = 0.6 } },
+  { by = "cast letters", needs = ["smelting"], push = { town = 0.8, craft = 0.5 } },
+]
+gives = { record = 1.0, school = 0.9 }
+uses = { town = 1.0 }
+
+[[entry]]
+id = "pilgrim_road"
+name = "a pilgrim road"
+grade = 2
+carry = "taught"
+routes = [{ by = "a story tied to one far place", push = { rite = 1.0, far = 0.4 } }]
+uses = { rite = 1.0 }
+does = { reach = 0.15 }
+
+# ---- Health --------------------------------------------------------------------------------------
+
+[[entry]]
+id = "clean_springs"
+name = "guarded springs and drains"
+grade = 3
+carry = "sight"
+routes = [
+  { by = "the quarter downstream that always fell ill", push = { sick = 0.8, town = 0.7 } },
+  { by = "a spring nobody may foul, because it is holy", push = { rite = 0.8, dry = 0.4 } },
+]
+gives = { clean = 0.5 }
+uses = { town = 1.0, sick = 0.7 }
+
+[[entry]]
+id = "set_apart"
+name = "the sick and the stranger set apart"
+grade = 2
+carry = "sight"
+routes = [
+  { by = "a ship that brought death twice", push = { sick = 0.8, trade = 0.4 } },
+  { by = "villages that shut their paths and lived", push = { sick = 0.8, far = 0.3 } },
+]
+gives = { clean = 0.4 }
+uses = { sick = 1.0 }
+
+[[entry]]
+id = "healers_garden"
+name = "healers' gardens"
+grade = 2
+carry = "taught"
+routes = [
+  { by = "what the sick animals ate", push = { rich = 0.7, sick = 0.4 } },
+  { by = "remedies traded with the goods", push = { trade = 0.6, strangers = 0.5 } },
+]
+uses = { rich = 0.8, town = 0.7, sick = 0.6 }
+
+[[entry]]
+id = "scratching"
+name = "a mild sickness given on purpose"
+grade = 4
+carry = "taught"
+needs = ["healers_garden"]
+routes = [{ by = "herders who never caught it", needs = ["herding"], push = { sick = 0.9, town = 0.4 } },
+  { by = "the marked ones who nurse the rest", push = { sick = 0.9, strangers = 0.4 } }]
+gives = { clean = 0.6 }
+uses = { sick = 1.0, town = 0.6 }

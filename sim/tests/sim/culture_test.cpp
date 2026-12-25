@@ -179,6 +179,11 @@ void give(Group &g, int p, int32_t people, float use = 1.0f) {
     g.culture.from[p] = people;
 }
 
+// A village some years short of working a thing out: generations of trying are behind it.
+void nearly(Group &g, SocietyWorld &w, int p) {
+    g.culture.work[p] = static_cast<float>(std::max(0.0, hidden_amount(w.seed(), w.region_of(g.cell), p) - 0.02));
+}
+
 void run_years(Society &s, SocietyWorld &w, Species &sp, int years) {
     for (int y = 0; y < years; ++y) run(s, w, sp, 1.0);
 }
@@ -249,9 +254,13 @@ TEST_CASE("farmers beside herders work out the plough; farmers with no herds nea
     const int near = dry_cell(l, w, 300.0, 0.0), far = dry_cell(l, w, -900.0, 0.0);
     const int herd = herding_cell(l, w, 560.0, 0.0);
     REQUIRE((near >= 0 && far >= 0 && herd >= 0));
-    const int32_t farmers = add_group(s, w, near, 500.0, 1.0, 0).id;
+    Group &n = add_group(s, w, near, 500.0, 1.0, 0);
+    nearly(n, w, kPlough);
+    const int32_t farmers = n.id;
     add_group(s, w, herd, 300.0, 0.4, 0);
-    const int32_t lone = add_group(s, w, far, 500.0, 1.0, 1).id;
+    Group &f = add_group(s, w, far, 500.0, 1.0, 1);
+    nearly(f, w, kPlough);
+    const int32_t lone = f.id;
     REQUIRE(s.group(farmers)->way == Way::Farming);
     REQUIRE(s.group(lone)->way == Way::Farming);
     run_years(s, w, sp, 40);
@@ -301,14 +310,27 @@ TEST_CASE("contact carries several practices; each people takes up only what fit
     const int32_t farmers = add_group(s, w, plain, 700.0, 1.0, 2).id;
     REQUIRE(s.group(herders)->way == Way::Herding);
     REQUIRE(s.group(farmers)->way == Way::Farming);
-    run_years(s, w, sp, founding::kPioneerYears);
+    // At peace throughout: this is about what trade teaches, and a war would drive a village off its land.
+    std::string told;  // why the Dry took up granaries, noted when the record tells it (it keeps only the newest entries)
+    auto peaceful_years = [&](int years) {
+        for (int y = 0; y < years; ++y) {
+            for (int q = 0; q < people::kSeasons; ++q) {  // (a year of pressing is enough for a war: war::kPressSeasons)
+                for (Contact &c : s.contacts) c.pressed_a = c.pressed_b = 0;
+                run(s, w, sp, 1.0 / people::kSeasons);
+                for (const Contact &c : s.contacts) REQUIRE(!c.war);
+            }
+            if (const RecordEntry *e = culture_entry(s, "Dry build raised granaries")) told = e->cause;
+        }
+    };
+    peaceful_years(founding::kPioneerYears);
     CHECK(s.group(herders)->way == Way::Herding);
     CHECK(uses_of(s, 1, kCanals) == 0);
-    run_years(s, w, sp, 90 - founding::kPioneerYears);
+    peaceful_years(90 - founding::kPioneerYears);
     INFO("giver uses " << practices_of(*s.group(giver_id)));
     // The herders hear of the plough and of granaries, and take up neither: no fields to plough, little grain to keep.
     CHECK(knows_of(s, 1, kPlough));
-    CHECK(uses_of(s, 1, kPlough) == 0);
+    for (const Group &g : s.groups)
+        if (g.people == 1 && g.way == Way::Herding) CHECK(!g.culture.uses(kPlough));
     // Nor do any who herd dig canals. Those of them who have settled a river's land to farm it since may.
     for (const Group &g : s.groups) {
         if (g.people != 1 || g.culture.use[kCanals] <= 0.0f) continue;
@@ -337,9 +359,7 @@ TEST_CASE("contact carries several practices; each people takes up only what fit
     const People *pg = s.people_of(0);
     CHECK(!pd->culture.word[kPlough].empty());
     CHECK((pd->culture.word_from[kPlough] == 0) == (pd->culture.word[kPlough] == pg->culture.word[kPlough]));
-    const RecordEntry *e = culture_entry(s, "Dry build raised granaries");
-    REQUIRE(e != nullptr);
-    CHECK(e->cause.find("They saw it among") != std::string::npos);
+    CHECK(told.find("They saw it among") != std::string::npos);
 }
 
 TEST_CASE("a closed way carries nothing new; what a village already uses stays") {
@@ -366,8 +386,9 @@ TEST_CASE("a closed way carries nothing new; what a village already uses stays")
     CHECK(s.group(taker)->culture.heard[kGranaries] == heard);
     CHECK(!s.group(taker)->culture.knows(kGranaries));
     // Open again: they hear of granaries, and take them up (their dry land suits them).
+    // Few goods pass between them, so it takes generations.
     s.contacts.front().last_raid_years = -1e9;
-    for (int y = 0; y < 80 && !s.group(taker)->culture.uses(kGranaries); ++y) run_years(s, w, sp, 1);
+    for (int y = 0; y < 250 && !s.group(taker)->culture.uses(kGranaries); ++y) run_years(s, w, sp, 1);
     REQUIRE(s.group(taker)->culture.uses(kGranaries));
     const float used = s.group(taker)->culture.use[kGranaries];
     // Closed again: they keep what they use.

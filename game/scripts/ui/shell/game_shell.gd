@@ -15,6 +15,7 @@ const PAGES := {
 	"people": preload("res://scripts/ui/shell/people_page.gd"),
 	"panel": preload("res://scripts/ui/shell/panel_page.gd"),
 	"place": preload("res://scripts/ui/shell/place_page.gd"),
+	"way": preload("res://scripts/ui/shell/way_page.gd"),
 	"route": preload("res://scripts/ui/shell/route_view_page.gd"),
 	"land": preload("res://scripts/ui/shell/land_page.gd"),
 	"animal": preload("res://scripts/ui/shell/animal_page.gd"),
@@ -662,6 +663,10 @@ func _title_of(step: Dictionary) -> String:
 			return String(Part2Hud.PANELS[a["panel"]])
 		"plan":
 			return String(a["plan"].get("name", ""))
+		"way":
+			var pr: PackedStringArray = SocietyLegend.rules().get("practices", PackedStringArray())
+			var idx := int(a.get("practice", -1))
+			return Game.sentence(String(pr[idx])) if idx >= 0 and idx < pr.size() else "What they know"
 	return "Generations"
 
 
@@ -710,6 +715,10 @@ func open_place(id: int, fly: bool, push := true) -> void:
 	var g: Dictionary = main.sim.get_group(id)
 	if fly and not g.is_empty():
 		main.travel.to_town(g, false)   # the page before keeps the view
+
+
+func open_way(group_id: int, practice: int, annal_id := -1) -> void:
+	open("way", {"group": group_id, "practice": practice, "annal": annal_id})
 
 
 func open_route(a: int, b: int, points: PackedVector3Array, frame: bool) -> void:

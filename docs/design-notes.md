@@ -136,18 +136,18 @@ Earth’s histories can inspire art and examples, but a Western sequence is neit
 
 ### Capabilities
 
-Fourteen capabilities share one rule set (`sim/culture.h`): the first five practices (granaries, canals, the plough, palisades, drying racks) and pottery, weaving, copper working, bronze, iron working, the wheel, roads, masonry and terraces. Each one is:
+Eighteen capabilities share one rule set (`sim/culture.h`), and what each needs, does and says is data (`sim/core/data/technology.toml`). [The technology web](technology-web.md) explains the rules and where they lead. They are the first five practices (granaries, canals, the plough, palisades, drying racks) and pottery, weaving, copper working, bronze, iron working, the wheel, roads, masonry, terraces, fish weirs, tended wild land, outrigger canoes and star paths. Bands and camps can come to weirs and tended land; everything else needs a village. Each one is:
 
-- worked out from a need the simulation measures (spoiled grain, cold, a metal to hand, goods sent out, crowding on high ground);
-- heard along open links;
-- taken up only where it fits the land and its gate allows it (fuel, hands, oxen, ore);
-- dropped when the fit goes.
+- worked out over generations from a need the simulation measures (spoiled grain, cold, a metal to hand, goods sent out, crowding on high ground), by any one of its routes, after an amount of work that is fixed and hidden for each region;
+- learned along open links, in a few years for what can be seen and in generations for what must be taught;
+- taken up only where it is worth doing and the village has what it takes (fuel, oxen, ore, people working together);
+- kept up only while the village has the hands: what suits it least lapses, and it remembers why.
 
-A few rest on others (copper working and iron working on pottery's kilns, bronze on copper working, roads on the wheel). There is no ladder: iron does not need bronze, and a people can have terraces without the wheel.
+A few rest on others (copper working and iron working on a kiln's heat, bronze on copper working). There is no ladder: iron does not need bronze, a chief's far seat can bring roads before carts do, and a people can have terraces without the wheel.
 
 Each capability changes a number the simulation uses, and each shows on the land or the globe. The design keeps both small. An effect is a share of a quantity that already exists (spoilage, timber need, travel cost, muster, wall strength, field area). A signal reuses a model, a material or a texture channel the views already draw.
 
-The Great People callings for practices teach through `GroupCulture::teach(p, people)`. That call brings p and everything it rests on, and the culture's own fit and gate decide where the lesson is put to use. `culture::teachable(p)` lists the fourteen practices. The pilot and bridgewright support the existing sailing and crossing systems.
+The Great People callings for practices teach through `GroupCulture::teach(p, people)`. That call brings p and everything it rests on, and the culture's own fit and gate decide where the lesson is put to use. `culture::teachable(p)` lists the first fourteen; nobody teaches the four newest yet. The pilot and bridgewright support the existing sailing and crossing systems.
 
 ## Steering: nudge toward a living planet
 

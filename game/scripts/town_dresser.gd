@@ -259,6 +259,8 @@ func assign_yards(act: Dictionary) -> void:
 			home_crafts.append([PlacesView.WEAVING, "workshop/loom"])
 		if not home_crafts.is_empty():
 			yard_uses.append(["craft", home_crafts])
+		if used & (1 << PlacesView.TENDED_WILD):
+			yard_uses.append(["craft", [[PlacesView.TENDED_WILD, "farmsteads/acorn_granaries"]]])   # what the groves bear
 		var goods := _goods_made(act)
 		if not goods.is_empty():
 			yard_uses.append(["goods", goods])
@@ -540,12 +542,16 @@ func _landing(at: Vector2, n: int, tier: int) -> bool:
 		var side := (1.0 if k % 2 == 0 else -1.0)
 		var off: float = (2.6 if key == "waterfront/jetty" else 5.5 + 3.0 * (k / 2)) + 5.5 * (k / 2)
 		var out_m := minf((5.0 if key == "waterfront/jetty" else 6.2) * s, wide * 0.5)
-		var boat := PlacesView.odd_boat(PlacesView.harbour_boat("boats/rowing", mini(craft, 1), biome, k, _h(k + n * 8, 701)), pv._ctx.otherworld,
+		var boat := PlacesView.odd_boat(PlacesView.harbour_boat("boats/rowing", mini(craft, 1), biome, k, _h(k + n * 8, 701), used), pv._ctx.otherworld,
 			biome, _h(k + n * 8, 709), _h(k + n * 8, 719))
 		var turn := face if key == "waterfront/jetty" else face + PI * 0.5
 		var b := _float(boat, bank + toward * out_m + along * side * off, turn, float(PlacesView.BOAT_SCALE.get(boat, 0.95)), salt + 2 + k,
 			PlacesView.BOB)
 		b.lift_m = 0.1
+	# The weir stands in the shallows, clear of the boats, where the place has one.
+	if n == 0 and used & (1 << PlacesView.WEIRS):
+		_float("industry/fish_weir", bank + toward * minf(9.0, wide * 0.5) - along * 26.0, face + PI * 0.5,
+			clampf(wide / 14.0, 0.5, 1.0), salt + 20)
 	var hard := bank - toward * 6.5 + along * (13.0 if tier < 2 else 17.0)
 	put("waterfront/boat_hard", hard.x, hard.y, face, 0.9, salt + 10)
 	if _fishes():

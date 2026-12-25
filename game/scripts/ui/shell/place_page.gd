@@ -49,6 +49,7 @@ func build() -> void:
 	_owners()
 	_watch()
 	_needs()
+	_ways()
 	_trade()
 	_animals()
 	_actions()
@@ -133,6 +134,59 @@ func _watch() -> void:
 	var said := String(latest["goal"]) if at == 0 else "%s. %s" % [verdict(latest), latest["outcome"]]
 	section("What you changed here").add_child(choice(deed(String(latest["what"]), String(_g.get("place", ""))),
 		said, end, func(): shell.open("generations", {})))
+
+
+# What they know: what they use, what they leave be and why, and what their trouble drives them to try.
+func _ways() -> void:
+	var gid := int(_g["id"])
+	var w: Dictionary = main.sim.get_place_ways(gid)
+	if w.is_empty():
+		return
+	var used: Array = w.get("used", [])
+	var idle: Array = w.get("idle", [])
+	var hearing: Array = w.get("hearing", [])
+	var box := section("What they know")
+	if used.is_empty() and idle.is_empty() and hearing.is_empty() and not w.has("trying_for"):
+		box.add_child(para("What every village knows, and no more yet."))
+		return
+	for e in used.slice(0, 4):
+		box.add_child(_way_row(gid, e, true))
+	if used.size() > 4:
+		box.add_child(more("used_ways", "%d more in use" % (used.size() - 4), func(into: Control):
+			for e in used.slice(4):
+				into.add_child(_way_row(gid, e, true))))
+	if w.has("trying_for"):
+		box.add_child(para("They are close to %s." % w["trying"] if w.has("trying") else "They are trying something new."))
+		box.add_child(small("What drives them: %s." % w["trying_for"]))
+	for h in hearing.slice(0, 2):
+		var fp := String(h.get("from_place", ""))
+		box.add_child(small("Hearing of %s%s." % [String(h["name"]), " from %s" % fp if fp != "" else ""]))
+	for e in idle.slice(0, 3):
+		box.add_child(_way_row(gid, e, false))
+	if idle.size() > 3:
+		box.add_child(more("idle_ways", "%d more known, not used" % (idle.size() - 3), func(into: Control):
+			for e in idle.slice(3):
+				into.add_child(_way_row(gid, e, false))))
+
+
+func _way_row(gid: int, e: Dictionary, in_use: bool) -> Control:
+	var p := int(e["practice"])
+	var aid := int(e.get("annal", -1))
+	var yw := Game.part2_year_word()
+	var sub := ""
+	if in_use:
+		var how := String(e.get("how", ""))
+		if String(e.get("kind", "")) == "worked_out" and not bool(e.get("here", true)) and String(e.get("place", "")) != "":
+			how = "Worked out nearby at %s" % String(e["place"])
+		var yr := float(e.get("years", -1.0))
+		sub = "%s, %s %d" % [how, yw, Game.part2_year(yr)] if how != "" and yr >= 0.0 else how
+	else:
+		sub = String(e.get("why", ""))
+		var iy := roundi(Game.part2_years(float(e.get("idle_years", 0.0))))
+		if iy >= 10:
+			sub += " Unused for %s." % Part2Hud.count(iy, yw, yw + "s")
+	return choice(sentence(String(e["name"])), sub, "In use" if in_use else "Not used",
+		func(): shell.open_way(gid, p, aid), ShellTheme.GAIN if in_use else ShellTheme.MUTED)
 
 
 func _needs() -> void:
