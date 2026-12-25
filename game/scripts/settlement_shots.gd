@@ -18,6 +18,7 @@
 # "clock" holds the drift of the weather at that many seconds. "forecast": tool holds weather over the place (or
 # over the community "for": id, or the first with "trouble": kind) and pictures the comparison as the game frames it.
 # "film": seconds and "to": {km, heading, tilt} film a move from the view to that pose, 30 pictures a second.
+# With "auto_tilt" the camera tips as the wheel would tip it.
 # A "trouble" without a forecast is a place like any other.
 # "lapse": {"speed": index, "seconds": s, "every": s} lets time run at that speed and keeps a picture every so often,
 # to see what a player sees of the years going by. The world stays later for the views after it, so put it last.
@@ -316,7 +317,8 @@ func _film(v: Dictionary, at: Vector3) -> void:
 		await tree.process_frame
 		var u := smoothstep(0.0, 1.0, i / float(count - 1))
 		var mix := func(key: String) -> float: return lerpf(float(v.get(key, 0.0)), float(to.get(key, 0.0)), u)
-		main.rig.frame(at, exp(lerpf(log(float(v["km"])), log(float(to["km"])), u)) / _planet_km(), deg_to_rad(mix.call("heading")), deg_to_rad(mix.call("tilt")))
+		var dist := exp(lerpf(log(float(v["km"])), log(float(to["km"])), u)) / _planet_km()
+		main.rig.frame(at, dist, deg_to_rad(mix.call("heading")), CameraRig.auto_tilt(dist) if v.get("auto_tilt", false) else deg_to_rad(mix.call("tilt")))
 		main.flow_time += 1.0 / 30.0
 		main.air.film_step = 1.0 / 30.0
 		await RenderingServer.frame_post_draw
