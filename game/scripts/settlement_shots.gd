@@ -24,7 +24,9 @@
 # --cast=<weather tool, 0 to 8>,<lat>,<lon> casts weather over a place before the world runs on.
 # "at": "landing" looks at where the first street meets the water; "at": "port" at its harbour, with the heading
 # counted from the way its pier runs. "at": "fall" looks at the foot of the nearest waterfall, or with "sea": true
-# of the nearest stream that leaps into the sea, with the heading counted from facing it. "map" keeps the settlement symbols and the
+# of the nearest stream that leaps into the sea, with the heading counted from facing it. "at": "crossing" looks at the nearest crossing of a "kind"
+# (CrossingView.Kind, a bridge unless it is named), with the heading counted from the way over it; "road": false at one no road
+# goes over any more, "nth": n at the next ones out. "map" keeps the settlement symbols and the
 # routes, for the regional views. "view" is a view line copied from the game (scripts/playtest/view_line.gd) in place of
 # the place, the pose and the sun: the picture is then of exactly that view, light and clouds. A view may name its "save" (a file
 # name without its ending): a run takes only its own save's views. Run it with tools/settlement-shots.ps1.
@@ -262,6 +264,21 @@ func _shots(views_path: String, save_name: String, only: String) -> int:
 			at = falls[0]["foot"]
 			var f := RegionView.frame_at(at)
 			heading += atan2(-(falls[0]["way"] as Vector3).dot(f[2]), -(falls[0]["way"] as Vector3).dot(f[1]))
+			main.sun_hold = _sun_of(at, v.get("sun", SUN))
+		elif v.get("at", "") == "crossing":
+			main.rig.frame(at, 60.0 / _planet_km(), 0.0, deg_to_rad(40.0))
+			await _settle(at)   # the roads are laid over the drawn rivers, once they are in view
+			var ways: Array = main.sim.get_crossing_places(at, 600.0).filter(func(c: Dictionary) -> bool:
+				return int(c["kind"]) == int(v.get("kind", CrossingView.Kind.BRIDGE)) and bool(c.get("on_road", false)) == bool(v.get("road", true)))
+			ways.sort_custom(func(a: Dictionary, b: Dictionary) -> bool: return at.dot(a["dir"]) > at.dot(b["dir"]))
+			if ways.size() <= int(v.get("nth", 0)):
+				printerr("settlement shots: no crossing for ", v["name"])
+				continue
+			var way: Dictionary = ways[int(v.get("nth", 0))]
+			at = way["dir"]
+			var f := RegionView.frame_at(at)
+			var over: Vector3 = (way["b"] as Vector3) - (way["a"] as Vector3) if way.has("a") else (way["far"] as Vector3) - at
+			heading += atan2(over.dot(f[2]), over.dot(f[1]))
 			main.sun_hold = _sun_of(at, v.get("sun", SUN))
 		main.rig.frame(at, float(v["km"]) / _planet_km(), heading, deg_to_rad(float(v["tilt"])))
 		await _settle(at)

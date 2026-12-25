@@ -1271,8 +1271,6 @@ void apply_lake_surface(
 	vec3 c_shallow = mix(fresh_shallow, salt_shallow, sal);
 	vec3 c_deep = mix(fresh_deep, salt_deep, sal);
 	vec3 wcol = mix(c_deep, c_shallow, shallow_w * 0.78 + 0.22 * deep_w);
-	// Looked down on from high up it has no sky to give back, and would be a hole in the land.
-	wcol += vec3(0.005, 0.032, 0.050) * smoothstep(0.06, 0.40, pixel_km);
 
 	// Animated dual-layer wave normals (stronger on Great Lakes & Inland Seas).
 	vec3 tw = triplanar_weights(up);

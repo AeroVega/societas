@@ -98,6 +98,10 @@ void paint_lake(vec3 up, vec3 view_ws, vec2 gm, vec2 dx, vec2 dy, vec3 east, vec
 	vec3 body = mix(deep, shelf, 0.85 * shallow);
 	body = mix(body, mix(vec3(0.140, 0.120, 0.080), vec3(0.330, 0.320, 0.290), salty), 0.80 * exp(-max(m, 0.0) / mix(7.0, 20.0, salty)));  // the bed through the first water
 	body *= mix(0.86, 1.12, n2k.r);
+	// Looked down on from high up a lake has little sky to give back, and beside the rivers and the pale coast it
+	// would be a black hole in the land: the light in its water shows, and its shallows as a wide paler rim.
+	float above = smoothstep(90.0, 340.0, px) * smoothstep(0.40, 0.80, dot(view_ws, up)) * (1.0 - 0.6 * hot);
+	body = mix(body, mix(vec3(0.010, 0.072, 0.108), vec3(0.018, 0.135, 0.160), exp(-max(m, 0.0) / 2600.0)), 0.85 * above);
 	// What a river brings in hangs in the water off its mouth.
 	float muddy = 0.8 * smoothstep(0.02, 0.95, silt * 1.05 + 0.5 * silt * (n512.b + n128.b - 1.0));
 	body = mix(body, mix(vec3(0.026, 0.062, 0.052), vec3(0.088, 0.076, 0.044), muddy), 0.75 * muddy);
