@@ -423,18 +423,17 @@ One run of each says little about a rule: a world's history changes with any sma
 | Drawn where a road crosses a river | 151, many at a slant | 71, of which 70 are square |
 | Away from any road | 9 | 10, on old ways that no longer carry trade |
 
-**What it costs.** Graphics card time for one frame at 1920 × 1080 on High (RX 9070 XT), on the same save and views, four runs of each build taken in turn:
+**What it costs.** Graphics card time for one frame at 1920 × 1080 on High (RX 9070 XT), on the same save and views, the median of three runs of each build taken in turn:
 
 | View | Before, ms | After, ms | Change | Gemini Neon allowed |
 | --- | --- | --- | --- | --- |
-| 20 km | 12.60 | 13.36 | +0.76 | +1.0 |
-| 40 km | 10.88 | 11.61 | +0.73 | |
-| 50 km | 11.65 | 12.18 | +0.53 | +2.0 |
-| 100 km | 7.55 | 8.04 | +0.49 | +3.5 |
-| 100 km, night | 7.58 | 8.06 | +0.49 | |
-| 200 km | 6.60 | 7.12 | +0.52 | +3.0 |
-| 260 km | 7.45 | 7.97 | +0.52 | |
-| Orbit | 2.93 | 3.02 | +0.09 | |
+| 20 km | 12.47 | 13.40 | +0.93 | +1.0 |
+| 50 km | 11.52 | 12.17 | +0.65 | +2.0 |
+| 100 km | 7.45 | 8.04 | +0.59 | +3.5 |
+| 100 km, night | 7.45 | 8.00 | +0.55 | |
+| 200 km | 6.47 | 7.08 | +0.61 | +3.0 |
+| 260 km | 7.34 | 7.94 | +0.60 | |
+| Orbit | 2.86 | 2.95 | +0.09 | |
 
 With time running at 1 season/s from 40 km, the mean frame went from 7.6 to 8.1 ms and the longest, where an event stops time, from 41 to 43 ms. No feature was cut and no quality setting lowered to get there.
 
