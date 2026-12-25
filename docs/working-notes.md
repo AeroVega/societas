@@ -70,6 +70,8 @@ Traps that have each cost someone a wasted round of work, for anyone changing or
 - On wide terrain tiles, the height in `CUSTOM0.w` only places the waterline. Displace from the mesh vertex.
 - Look at a change to the picture on Low and Medium as well as High, and from 0.2 to 0.4 planet radii up, where many faults show only there.
 - A flash check counts camera movement as flashing. Let a flight finish before measuring.
+- A dark tint over a black field bands: an 8-bit gradient of near-black colour shows one-level steps as bars on black. Keep such a layer hidden until the field it darkens is lit (`title.gd` does this for the shade).
+- `--ui-shot` skips the title's splash. To capture the splash, launch the game with no arguments and grab the screen during the splash.
 
 ## Blender
 

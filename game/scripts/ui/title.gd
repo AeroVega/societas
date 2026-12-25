@@ -139,6 +139,7 @@ func _begin_splash() -> void:
 	_dawn = 0.0
 	_menu.modulate.a = 0.0
 	_version.modulate.a = 0.0
+	_shade.modulate.a = 0.0   # its tint would band on the black field, so it comes in with the light
 	_menu.process_mode = Node.PROCESS_MODE_DISABLED
 	_stage.exposure = 0.0
 	_place_emblem()
@@ -161,7 +162,7 @@ func _open(fade: float) -> void:
 	if fade > 0.0:
 		_stage.exposure = 0.0
 	_light(1.0, fade)
-	for c in [_menu, _version, _emblem]:
+	for c in [_menu, _version, _emblem, _shade]:
 		if fade > 0.0 or c.modulate.a > 0.99:
 			c.modulate.a = 0.0
 		create_tween().tween_property(c, "modulate:a", 1.0, 0.45)
@@ -198,6 +199,7 @@ func _process(delta: float) -> void:
 			_stage.exposure = pow(smoothstep(0.0, 0.95, _dawn), 1.6)
 			_menu.modulate.a = smoothstep(0.72, 1.0, _dawn)
 			_version.modulate.a = _menu.modulate.a
+			_shade.modulate.a = _menu.modulate.a
 			if _dawn >= 1.0:
 				_splash = -1.0
 				_menu.process_mode = Node.PROCESS_MODE_INHERIT
