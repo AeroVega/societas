@@ -50,6 +50,12 @@ while (-not $p.WaitForExit(1000)) {
         $p.Kill()
         throw "A script does not load (new classes need a headless --import first): $($broken.Line)"
     }
+    # An error in the capture script itself ends its run without closing the game.
+    $stopped = Select-String -Path "$log.err" -Pattern "^\s+at: \w+ \(res://scripts/settlement_shots\.gd:\d+\)" -Context 1, 0 | Select-Object -First 1
+    if ($stopped) {
+        $p.Kill()
+        throw "The capture stopped: $($stopped.Context.PreContext) $($stopped.Line.Trim())"
+    }
     if ($clock.Elapsed.TotalMinutes -gt $TimeoutMinutes) {
         $p.Kill()
         throw "The capture ran past $TimeoutMinutes minutes: see $log"

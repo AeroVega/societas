@@ -121,7 +121,14 @@ vec3 farmland(vec3 ground, vec3 up, float px, float altitude, float temp, float 
 		float path = abs(dot(delta, lane.xyz));
 		edge *= mix(smoothstep(0.004, 0.012, path), 1.0, smoothstep(0.12, 0.4, d));
 	}
-	if (suitability < 0.06 || edge <= 0.0) return ground;
+	if (suitability < FARM_CLEARED || edge <= 0.0) return ground;
+	float felled = smoothstep(FARM_CLEARED, mix(FARM_CLEARED, FARM_WORKED, 0.6), suitability) * smoothstep(0.0, 0.12, edge)
+		* smoothstep(320.0, 760.0, rain) * (1.0 - smoothstep(0.55, 0.95, slope * 0.01));
+	if (felled > 0.0) {
+		vec3 rough = mix(vec3(0.105, 0.120, 0.036), vec3(0.168, 0.158, 0.062), smoothstep(0.30, 0.70, 0.5 * fold + 0.5 * pocket));
+		ground = mix(ground, rough * (0.86 + 0.28 * pocket), 0.72 * felled);
+	}
+	if (suitability < FARM_WORKED) return ground;
 	edge *= clearance;
 	if (edge <= 0.0) return ground;
 

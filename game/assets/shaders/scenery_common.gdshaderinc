@@ -60,7 +60,7 @@ bool in_painted_field(vec3 up, int c) {
 	float fold = field_noise_2d(q * 1.08, seed + 4.2);
 	float valley = field_noise_2d(q * vec2(0.145, 0.32), seed + 9.1);
 	vec2 tilth = farm_tilth(site.w <= 0.0, hold, distance_km / reach, d, reach, worked, 0.0, pocket, fold, valley);
-	return tilth.x >= 0.06 && tilth.y > 0.05;
+	return tilth.x >= mix(FARM_CLEARED, FARM_WORKED, 0.35) && tilth.y > 0.05;
 }
 
 // Whether the core's fields or many people have cleared this tree away.

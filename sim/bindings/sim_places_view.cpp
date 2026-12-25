@@ -10,6 +10,7 @@
 #include <unordered_set>
 
 #include <godot_cpp/classes/mesh.hpp>
+#include <godot_cpp/classes/time.hpp>
 
 #include "societas/sim/region.h"
 #include "societas/sim/ruins.h"
@@ -705,7 +706,9 @@ int stepped(int n) { return static_cast<int>(std::ceil(std::pow(1.08, std::ceil(
 // land. The shaders fetch actual fields, pasture and crop from texture G.
 // prepare_farm_layout() builds the CPU image off the main thread; commit_farm_layout()
 // uploads it on the main thread.
-bool SimCore::prepare_farm_layout() {
+// `ease`: time runs, and fields reach their new bounds little by little (shown_reach_); ask again while
+// fields_moving().
+bool SimCore::prepare_farm_layout(bool ease) {
     std::lock_guard<std::mutex> flock(farm_mu_);
     const auto snap = current_snapshot();
     const auto &s = *snap;
@@ -860,6 +863,36 @@ bool SimCore::prepare_farm_layout() {
         std::lock_guard<std::mutex> lock(spatial_mu_);
         town_ground_ = std::move(ground);
         ++town_ground_serial_;
+    }
+    {
+        constexpr double kSpreadS = 1.6;       // two thirds of the way there in this time
+        constexpr float kFirstFields = 0.35f;  // a new place breaks its first ground close round its homes
+        const uint64_t now = Time::get_singleton()->get_ticks_msec();
+        const double since_s = std::min(0.001 * static_cast<double>(now - shown_reach_ms_), 4.0);
+        const float step = ease && shown_reach_ms_ > 0 ? static_cast<float>(1.0 - std::exp(-since_s / kSpreadS)) : 1.0f;
+        shown_reach_ms_ = now;
+        const uint64_t round = ++shown_reach_round_;
+        const bool any = !shown_reach_.empty();
+        bool moving = false;
+        auto show = [&](int group, size_t place, float &km) {
+            const auto [it, fresh] = shown_reach_.try_emplace((static_cast<uint64_t>(static_cast<uint32_t>(group)) << 32) | place);
+            ShownReach &r = it->second;
+            if (!ease) r.km = km;
+            else if (fresh) r.km = any ? kFirstFields * km : km;
+            else r.km += (km - r.km) * step;
+            if (std::fabs(km - r.km) < 0.02f) r.km = km;
+            r.seen = round;
+            moving = moving || r.km != km;
+            km = r.km;
+            hash(km);
+        };
+        for (Plot &p : plots) {
+            if (p.group < 0 || p.fields <= 0.0f) continue;
+            show(p.group, 0, p.fields);
+            for (size_t k = 0; k < p.outlying.size(); ++k) show(p.group, k + 1, p.outlying[k].w);
+        }
+        for (auto it = shown_reach_.begin(); it != shown_reach_.end();) it = it->second.seen == round ? std::next(it) : shown_reach_.erase(it);
+        fields_moving_ = moving;
     }
     hash(solids ? solids->serial : 0);
     if (!rebuilt && farm_layout_.is_valid() && farm_key_ == key) {
@@ -1489,6 +1522,7 @@ void SimCore::clear_village_sites() {
         farm_geo_key_ = 0;
         farm_data_buf_.clear();
         farm_key_ = 0;
+        shown_reach_.clear();
         pending_farm_img_.unref();
         pending_farm_key_ = 0;
         town_ground_key_ = 0;

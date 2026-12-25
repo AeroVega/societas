@@ -62,6 +62,11 @@ float farm_built_gap(vec3 up, int slot, vec3 site, vec3 delta, vec4 counts, floa
 	return gap;
 }
 
+// Round the fields the woods are already felled and the ground is rough grass: land this ready to be worked, and
+// readier, has no trees. Where people spread, the wood draws back first and the plough follows.
+const float FARM_CLEARED = -0.07;
+const float FARM_WORKED = 0.06;
+
 // How readily the ground is worked (x) and how far it is from the margins of the holding (y).
 // `far` is the distance from the middle of the district as a share of its reach, `d` from the main place.
 vec2 farm_tilth(bool roams, float hold, float far, float d, float reach, float worked, float slope,

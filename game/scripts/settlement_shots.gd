@@ -19,6 +19,8 @@
 # over the community "for": id, or the first with "trouble": kind) and pictures the comparison as the game frames it.
 # "film": seconds and "to": {km, heading, tilt} film a move from the view to that pose, 30 pictures a second.
 # A "trouble" without a forecast is a place like any other.
+# "lapse": {"speed": index, "seconds": s, "every": s} lets time run at that speed and keeps a picture every so often,
+# to see what a player sees of the years going by. The world stays later for the views after it, so put it last.
 # --cast=<weather tool, 0 to 8>,<lat>,<lon> casts weather over a place before the world runs on.
 # "at": "landing" looks at where the first street meets the water; "at": "port" at its harbour, with the heading
 # counted from the way its pier runs. "at": "fall" looks at the foot of the nearest waterfall, or with "sea": true
@@ -138,17 +140,68 @@ static func _lat_lon(lat: float, lon: float) -> Vector3:
 	return Vector3(cos(a) * cos(o), sin(a), -cos(a) * sin(o))
 
 
+# Every speed, in Chronicles too, for this run only.
+func _uncap() -> void:
+	Game.settings.developer_mode = true
+	Game.settings.dev_uncapped = true
+	while not main.state["playtest"]["uncapped"]:
+		main.playtest.sync_core()   # (paused, no snapshot comes to tell it)
+		await tree.process_frame
+
+
+# Time running at a speed the player can choose, in real seconds: what grows, spreads and fades has to be judged at
+# the pace it is seen.
+func _lapse(v: Dictionary) -> void:
+	var how: Dictionary = v["lapse"]
+	var out := dir.path_join(String(v["name"]))
+	DirAccess.make_dir_recursive_absolute(out)
+	var from := float(main.state.get("era_years", 0.0))
+	var every := float(how.get("every", 0.25))
+	var pictures: Array[Image] = []
+	var developer: bool = Game.settings.developer_mode
+	await _uncap()
+	main.sim.set_speed(int(how["speed"]))
+	main.set_paused(false)
+	var vp: RID = main.get_viewport().get_viewport_rid()
+	RenderingServer.viewport_set_measure_render_time(vp, true)
+	var start := Time.get_ticks_msec()
+	var frames := 0
+	var gpu := 0.0
+	var draw := 0.0
+	var script := 0.0
+	while true:
+		await tree.process_frame
+		frames += 1
+		gpu += RenderingServer.viewport_get_measured_render_time_gpu(vp)
+		draw += RenderingServer.viewport_get_measured_render_time_cpu(vp) + RenderingServer.get_frame_setup_time_cpu()
+		script += Performance.get_monitor(Performance.TIME_PROCESS) * 1000.0
+		if main.state.get("paused", false):
+			main.set_paused(false)   # an event stopped the clock
+		var gone := (Time.get_ticks_msec() - start) / 1000.0
+		if gone >= pictures.size() * every:
+			await RenderingServer.frame_post_draw
+			var img: Image = main.get_viewport().get_texture().get_image()
+			img.resize(WIDTH / 2, HEIGHT / 2, Image.INTERPOLATE_BILINEAR)
+			pictures.append(img)
+		if gone >= float(how["seconds"]):
+			break
+	main.set_paused(true)
+	Game.settings.developer_mode = developer
+	while not main.state.get("paused", false):
+		await tree.process_frame
+	for i in pictures.size():
+		pictures[i].save_jpg(out.path_join("%04d.jpg" % i), 0.93)
+	print("LAPSE %s: year %.2f to %.2f, %d frames, %d pictures; mean ms: gpu %.2f, process %.2f, draw %.2f" % [v["name"], from,
+		float(main.state.get("era_years", 0.0)), frames, pictures.size(), gpu / frames, script / frames, draw / frames])
+
+
 # Runs the world on, for another season or a later age of the same places.
 func _advance(years: float, keep: String) -> bool:
 	var until := float(main.state.get("era_years", 0.0)) + years
 	var fast := years > 4.0
 	var developer: bool = Game.settings.developer_mode
 	if fast:   # decades at Chronicles' own speed would take most of an hour
-		Game.settings.developer_mode = true
-		Game.settings.dev_uncapped = true
-		while not main.state["playtest"]["uncapped"]:
-			main.playtest.sync_core()   # (paused, no snapshot comes to tell it)
-			await tree.process_frame
+		await _uncap()
 	main.sim.set_speed(main.max_speed_index() if fast else SEASON_SPEED)
 	main.set_paused(false)
 	while float(main.state.get("era_years", 0.0)) < until:
@@ -228,6 +281,8 @@ func _shots(views_path: String, save_name: String, only: String) -> int:
 		await _settle(at)
 		if v.has("film"):
 			await _film(v, at)
+		elif v.has("lapse"):
+			await _lapse(v)
 		else:
 			await _picture(String(v["name"]))
 	return 0
@@ -380,7 +435,7 @@ func _hide_marks(map: bool) -> void:
 		layer.hide()
 	for node in view.get_children():
 		if node is MultiMeshInstance3D or node is MeshInstance3D:
-			node.visible = node.name == "SettlementLights" or map and (node == view._settlements or node == view._routes)
+			node.visible = node.name == "FarTowns" or map and (node == view._settlements or node == view._routes)
 	for node in [view._overlay.get_parent(), view.trade._lines, view.trade._dots]:
 		if node != null:
 			node.visible = false

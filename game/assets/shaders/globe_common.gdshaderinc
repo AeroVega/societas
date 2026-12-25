@@ -657,7 +657,7 @@ vec3 hardship_colour(float land, vec3 up) {
 // (its people and what it knows how to do; sim_runner.cpp). Lit land shows as points of light, more
 // of them the brighter the place, over a faint glow; bright cities burn whiter.
 // For the globe: each value stands for 28 km of country. From a few hundred kilometres they would lie on the
-// land as great flat blots, and settlement_lights.gdshader lights the places themselves.
+// land as great flat blots, and settlement_far.gdshader lights the places themselves.
 const vec2 NIGHT_FIELD_KM = vec2(180.0, 620.0);  // the field comes in over this distance
 
 vec3 night_lights(vec3 up, float lit) {

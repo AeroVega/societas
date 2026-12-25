@@ -94,6 +94,8 @@ var _wagon_bounds: AABB
 
 
 var _lines_mat: ShaderMaterial
+const WAY_FORMS_S := 10.0         # a new way settles into the others over this (trade_line.gdshader)
+var _forming_until := 0.0
 
 
 static func line_material(priority: int) -> ShaderMaterial:
@@ -552,6 +554,7 @@ func _sync_river_visibility() -> void:
 
 
 func _apply_fetch(out: Dictionary) -> void:
+	_forming_until = Time.get_ticks_msec() / 1000.0 + WAY_FORMS_S
 	if int(out.get("serial", -1)) != _fetch_serial:
 		_key = ""  # placed for a layout since forgotten: fetch again
 		return
@@ -665,6 +668,10 @@ func _process(delta: float) -> void:
 		_drain_uploads()
 		t0 = main._prof("trade_apply", t0)
 	_move(delta)
+	# The lines need the clock only while a new way is forming.
+	var now := Time.get_ticks_msec() / 1000.0
+	if now < _forming_until + 0.5:
+		_lines_mat.set_shader_parameter("now_s", minf(now, _forming_until))
 	main._prof("trade_frame", t0)
 
 

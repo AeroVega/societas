@@ -79,6 +79,8 @@ var _sites_farms_ms := 0
 var _sites_farms_key := ""
 var _farm_task := -1
 var _farm_needed := false
+var _farms_moved_ms := 0
+const FARMS_MOVE_MS := 160        # while fields spread, the layout is drawn anew this often
 var _farm_ready := false
 var _farm_task_has_sites := false
 var _sites_requeue := false
@@ -261,7 +263,7 @@ var _outline_mat: ShaderMaterial
 var _war_mat: ShaderMaterial
 var _route_mat: ShaderMaterial
 var _settlement_mat: ShaderMaterial
-var _lights_mat: ShaderMaterial
+var _far_towns_mat: ShaderMaterial
 var _marks_mat: ShaderMaterial
 var trade: TradeView               # sprint 11: goods routes and boats
 var crossings: CrossingView        # where routes cross rivers: fords, ferries and bridges
@@ -315,15 +317,17 @@ func setup(main_node: Node) -> void:
 	_settlements.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	_settlements.custom_aabb = AABB(Vector3(-1.3, -1.3, -1.3), Vector3(2.6, 2.6, 2.6))
 	add_child(_settlements)
-	_lights_mat = ShaderMaterial.new()
-	_lights_mat.shader = load("res://assets/shaders/settlement_lights.gdshader")
-	var lights := MultiMeshInstance3D.new()
-	lights.name = "SettlementLights"
-	lights.multimesh = mm
-	lights.material_override = _lights_mat
-	lights.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-	lights.custom_aabb = _settlements.custom_aabb
-	add_child(lights)
+	_far_towns_mat = ShaderMaterial.new()
+	_far_towns_mat.render_priority = -25   # on the ground: under the air (air_view.gd, -20)
+	_far_towns_mat.shader = load("res://assets/shaders/settlement_far.gdshader")
+	_far_towns_mat.set_shader_parameter("cluster_look", _cluster_tex)
+	var far_towns := MultiMeshInstance3D.new()
+	far_towns.name = "FarTowns"
+	far_towns.multimesh = mm
+	far_towns.material_override = _far_towns_mat
+	far_towns.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	far_towns.custom_aabb = _settlements.custom_aabb
+	add_child(far_towns)
 	# Sprint 7: marks, routes and their traffic, names, voices, the river preview.
 	# Territory readability is now handled by the zoom-adaptive cartographic tint & borders
 	# instead of overlapping opaque halo discs.
@@ -715,12 +719,13 @@ func _finish_farms(discard: bool) -> void:
 	elif not discard and _farm_needed:
 		_farm_needed = false
 		sync_farms()
+	_farms_moved_ms = Time.get_ticks_msec()
 
 
 func sync_farms() -> void:
 	if main.region_view == null or village_sites.is_empty():   # fields lie round homes that have their site
 		return
-	if main.state.get("paused", false) or not _farm_ready:
+	if not _farm_ready or (main.state.get("paused", false) and not main.sim.fields_moving()):   # what is spreading goes on to its end
 		_finish_farms(true)
 		_farm_needed = false
 		var tex: ImageTexture = main.sim.sync_farm_layout()
@@ -732,7 +737,7 @@ func sync_farms() -> void:
 		_farm_needed = true
 		return
 	var sim_ref: SimCore = main.sim
-	_farm_task = WorkerThreadPool.add_task(func(): sim_ref.prepare_farm_layout(), false, "farm layout")
+	_farm_task = WorkerThreadPool.add_task(func(): sim_ref.prepare_farm_layout(true), false, "farm layout")
 
 
 func _process(delta: float) -> void:
@@ -777,6 +782,9 @@ func _frame() -> void:
 	_finish_farms(false)
 	if rivers_behind() and _river_build_task < 0:
 		_sync_rivers()   # the land changed again while they were worked out: a still world sends no other word of it
+	if _farm_task < 0 and main.region_view != null and main.region_view.low and main.sim.fields_moving() \
+			and Time.get_ticks_msec() - _farms_moved_ms >= FARMS_MOVE_MS:
+		sync_farms()
 	if main.region_view != null and main.region_view.low and (_rivers_pending or _sites_pending or _farms_pending):
 		if _rivers_pending:
 			_sync_rivers()
@@ -810,7 +818,7 @@ func apply_quality() -> void:
 	if _settlement_mat != null and not is_equal_approx(pkm, _symbol_km):
 		_symbol_km = pkm
 		MapSymbols.apply(_settlement_mat, pkm)
-		_lights_mat.set_shader_parameter("planet_km", pkm)
+		_far_towns_mat.set_shader_parameter("planet_km", pkm)
 	if _marks_mat != null:
 		_marks_mat.set_shader_parameter("planet_km", pkm)
 		_marks_mat.set_shader_parameter("mark_handoff_km", Vector2(540.0, 700.0) * rs)
@@ -847,7 +855,7 @@ func set_lighting(sun: Vector3, day_night: float, motion_on: bool) -> void:
 	_lit_dn = day_night
 	_lit_nl = night_lvl
 	_lit_mot = mot_i
-	for m in [_settlement_mat, _lights_mat, _territory_mat, _outline_mat, _war_mat, _route_mat, _marks_mat]:
+	for m in [_settlement_mat, _far_towns_mat, _territory_mat, _outline_mat, _war_mat, _route_mat, _marks_mat]:
 		if m != null:
 			m.set_shader_parameter("sun_dir", sun)
 			m.set_shader_parameter("day_night", day_night)
@@ -919,6 +927,7 @@ func _sync_settlements(state: Dictionary) -> void:
 	if tex != _cluster_tex:
 		_cluster_tex = tex
 		_settlement_mat.set_shader_parameter("cluster_look", tex)
+		_far_towns_mat.set_shader_parameter("cluster_look", tex)
 	_lands.multimesh.instance_count = 0
 
 
@@ -927,17 +936,22 @@ func _sync_settlements(state: Dictionary) -> void:
 const SEASONS_SHOWN_TO := 0.5     # years a second: at a season a second each still shows, at a year a second none does
 const SEASONS_CALM_TO := 0.1      # with Reduce flashes: at a week a second a year takes most of a minute, at a season a second four seconds
 const STEADY_SEASON := 1.4        # of 0 to 4: the crop ripening, the trees in full leaf
+const SEASON_TINT_FROM := 0.1     # above this (a week a second) the year only tints the land, between
+const SEASON_TINT := 0.42         # this much greener and riper than the steady look
 const SEASON_EASE_S := 1.5
 var _season_state := {}
 var _season_calm := 0.0           # 0 the season as it is, 1 the steady look
+var _season_tint := 0.0           # and how far the year still tints that
 var _season_from := 0.0
 var _season_year := -1
 var _fallow_year := -1
 var _season_shown := Vector2(-1.0, -1.0)
 
 
-# Faster than SEASONS_SHOWN_TO a whole year of colour would pass every second or less, and flicker: the
-# land then eases to one steady look, ripe and in leaf, and back to the season it is once time slows or stops.
+# At a week a second and slower the land shows the season it is. At a season a second a whole year passes in four
+# seconds: bare earth, crop and stubble would sweep over the country in turn, and hide what the years change. The
+# year is then a gentle tint, greener toward spring and riper toward harvest. Faster than SEASONS_SHOWN_TO it would
+# flicker, and the land eases to one steady look. It returns to the season it is once time slows or stops.
 func _sync_season(delta: float) -> void:
 	var state := _season_state
 	if state.is_empty():
@@ -946,13 +960,17 @@ func _sync_season(delta: float) -> void:
 	var span := float(so.get("season_years", 0.25))
 	var into := clampf((float(state.get("era_years", 0.0)) - float(so.get("season_start_years", 0.0))) / maxf(span, 1e-6), 0.0, 0.999)
 	var season := float(int(so.get("season", 0)) % 4) + into
-	var fast: bool = not state.get("paused", true) and main.speed_years_per_second() > (SEASONS_CALM_TO if Game.settings.reduce_flashes else SEASONS_SHOWN_TO)
+	var speed: float = 0.0 if state.get("paused", true) else main.speed_years_per_second()
+	var fast := speed > SEASON_TINT_FROM
+	var tinted := fast and speed <= (SEASONS_CALM_TO if Game.settings.reduce_flashes else SEASONS_SHOWN_TO)
+	_season_tint = move_toward(_season_tint, SEASON_TINT if tinted else 0.0, delta * SEASON_TINT / SEASON_EASE_S)
 	if fast and _season_calm == 0.0:
 		_season_from = season   # it stops turning here, and eases from here
 	_season_calm = move_toward(_season_calm, 1.0 if fast else 0.0, delta / SEASON_EASE_S)
 	if not fast:
 		_season_from = season
-	season = lerpf(_season_from, STEADY_SEASON, smoothstep(0.0, 1.0, _season_calm))
+	var calm := STEADY_SEASON + _season_tint * sin((season - STEADY_SEASON) * TAU / 4.0)
+	season = lerpf(_season_from, calm, smoothstep(0.0, 1.0, _season_calm))
 	# The fallow plots change places with the year, and rest where they are while the land is steady.
 	var year := int(so.get("season", 0)) >> 2
 	if year != _season_year:

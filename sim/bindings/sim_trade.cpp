@@ -9,6 +9,7 @@
 
 #include <godot_cpp/classes/image.hpp>
 #include <godot_cpp/classes/mesh.hpp>
+#include <godot_cpp/classes/time.hpp>
 
 #include "societas/sim/settlements.h"
 #include "societas/sim/region.h"
@@ -1932,6 +1933,7 @@ void SimCore::sync_road_clearance(int64_t serial, double cell_step, const Packed
 }
 
 constexpr int kTradeLineChunks = 384;
+constexpr float kLongAgo = -1000.0f;
 
 inline int trade_chunk_of_dir(const Vector3 &d) {
     const float ax = std::fabs(d.x), ay = std::fabs(d.y), az = std::fabs(d.z);
@@ -1955,7 +1957,14 @@ inline int trade_chunk_of_dir(const Vector3 &d) {
     return face * 64 + iv * 8 + iu;
 }
 
-static Dictionary trade_line_chunks_from_data(const TradeViewData &data, const LaidRoads *laid, int band, double planet_km,
+// `since`: when each stretch of a way was first drawn (seconds of the engine's clock), by its two cells and
+// whether it is at sea; the line fades in over its first seconds (trade_line.gdshader).
+using WaySince = std::unordered_map<uint64_t, float>;
+inline uint64_t way_key(int a, int b, bool sea) {
+    return (uint64_t(sea) << 63) | (uint64_t(std::min(a, b)) << 32) | uint32_t(std::max(a, b));
+}
+
+static Dictionary trade_line_chunks_from_data(const TradeViewData &data, const LaidRoads *laid, const WaySince &since, int band, double planet_km,
                                               const PackedInt64Array &prev_hashes) {
     Dictionary out;
     PackedInt64Array hashes;
@@ -2018,6 +2027,7 @@ static Dictionary trade_line_chunks_from_data(const TradeViewData &data, const L
         const float half_w = 0.5f * width_km;
         const Color col = p.open ? kGoodColours[std::clamp(p.main_good, 0, 14)] : kClosedColour;
         float along = 0.0f;  // km from the first end, so dashes run on over every stretch
+        float born = kLongAgo;
 
         auto emit_seg = [&](const Vector3 &a, const Vector3 &b, const Color &c, float km0, float km1) {
             ChunkBuf &cb = chunks[static_cast<size_t>(trade_chunk_of_dir(a))];
@@ -2029,7 +2039,7 @@ static Dictionary trade_line_chunks_from_data(const TradeViewData &data, const L
                 cb.verts.push_back(k < 2 ? a : b);
                 cb.sides.push_back(side);
                 cb.uvs.push_back(Vector2(k < 2 ? km0 : km1, k % 2 == 0 ? -half_w : half_w));
-                cb.styles.push_back(Vector2(style, 0.0f));
+                cb.styles.push_back(Vector2(style, born));
                 cb.cols.push_back(c);
             }
             cb.idx.push_back(base + 0);
@@ -2055,6 +2065,8 @@ static Dictionary trade_line_chunks_from_data(const TradeViewData &data, const L
             if (mode == 1) continue;  // RIVER
             const bool at_sea = mode == 2;
             if (i % kWaySteps == 0) {
+                const auto seen = since.find(way_key(p.cells[i / kWaySteps], p.cells[i / kWaySteps + 1], at_sea));
+                born = seen != since.end() ? seen->second : kLongAgo;
                 const size_t j = i / kWaySteps;
                 const int a = p.cells[j], b = p.cells[j + 1];
                 const uint64_t key = (uint64_t(std::min(a, b)) << 32) | uint32_t(std::max(a, b));
@@ -2918,7 +2930,23 @@ Dictionary SimCore::prepare_trade_view(double now_years, double shown_closed_yea
     data->dock_hash = hash_xfs(data->dock_transforms);
     data->cargo_hash = hash_xfs(data->cargo_transforms);
 
-    Dictionary line_chunks = trade_line_chunks_from_data(*data, lay_roads(*data).get(), band, planet_km, prev_chunk_hashes);
+    WaySince since;
+    {
+        std::lock_guard<std::mutex> lock(trade_mu_);
+        const float now = static_cast<float>(Time::get_singleton()->get_ticks_msec()) * 0.001f;
+        bool known = false;  // none of these was drawn before: another world, or the first of this one
+        for (const TradePairEntry &p : data->pairs) {  // (closed ways too, or one that opens and closes would keep forming)
+            for (size_t i = 0; i + 1 < p.cells.size() && i < p.modes.size(); ++i) {
+                const uint64_t key = way_key(p.cells[i], p.cells[i + 1], p.modes[i] == 2);
+                const auto it = way_since_.find(key);
+                known = known || it != way_since_.end();
+                since.emplace(key, it != way_since_.end() ? it->second : now);
+            }
+        }
+        if (!known) for (auto &kv : since) kv.second = kLongAgo;
+        way_since_ = since;
+    }
+    Dictionary line_chunks = trade_line_chunks_from_data(*data, lay_roads(*data).get(), since, band, planet_km, prev_chunk_hashes);
     summary["pair_count"] = static_cast<int>(data->pairs.size());
     summary["route_count"] = static_cast<int>(data->routes.size());
     summary["line_chunks"] = line_chunks;
@@ -3026,11 +3054,13 @@ Dictionary SimCore::build_trade_line_chunks(int band, double planet_km,
         return empty;
     }
     std::shared_ptr<const LaidRoads> laid;  // as they are ready: this may be the main thread
+    WaySince since;
     {
         std::lock_guard<std::mutex> lock(trade_mu_);
+        since = way_since_;
         if (laid_roads_ && laid_roads_->roads_key == data->roads_key) laid = laid_roads_;
     }
-    return trade_line_chunks_from_data(*data, laid.get(), band, planet_km, prev_chunk_hashes);
+    return trade_line_chunks_from_data(*data, laid.get(), since, band, planet_km, prev_chunk_hashes);
 }
 
 // TownActivityView supplies terrain-fitted paths and the detail levels in
