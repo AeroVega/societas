@@ -30,7 +30,7 @@ global uniform float u_camera_altitude;
 // part right under it in a straight line across the picture (playtest R70). So the shell gathers from
 // nothing over the heights where the clouds near the ground thin out (AirView.FULL to TOP), and what
 // lies close in front of the camera stays clear until the camera is well above.
-const vec2 PASSAGE = vec2(0.0155, 0.034);
+uniform vec2 passage = vec2(0.0155, 0.034);   // Globe.SHELL_INSIDE, SHELL_WHOLE
 const vec2 PASSAGE_NEAR = vec2(0.004, 0.060);
 
 varying float v_cloud;
@@ -196,7 +196,7 @@ void fragment() {
 			acc = over(acc, vec3(0.46, 0.43, 0.35) * lit_c, a);
 		}
 		float alpha = clamp(acc.a, 0.0, 1.0) * opacity;
-		float climbed = smoothstep(PASSAGE.x, PASSAGE.y, u_camera_altitude);
+		float climbed = smoothstep(passage.x, passage.y, u_camera_altitude);
 		alpha *= climbed * mix(smoothstep(PASSAGE_NEAR.x, PASSAGE_NEAR.y, length(VERTEX)), 1.0, climbed * climbed);
 		ALBEDO = acc.a > 1e-4 ? acc.rgb / acc.a : vec3(0.0);
 		ALPHA = alpha;

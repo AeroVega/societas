@@ -13,6 +13,7 @@ extends Node3D
 const TILES := 4096                 # grove tiles across a cube face (2.4 km on Earth)
 const LEVEL := 12                   # and the terrain level of that size
 const STEPS := 24                   # groves across a tile (100 m on Earth)
+const KINDS := 3                    # drawings of a biome's grove, each from another part of its mix of trees
 const TREES := 20                   # trees a grove (a bit each beside the biome in a float: no more fit)
 const FROM_KM := 2.9                # they rise as the fine trees' cards shrink away (FINE_PAINTED_SPECS)
 const FROM_BLEND_KM := 0.35
@@ -36,7 +37,9 @@ var _lock := Mutex.new()
 var _tasks: Array = []
 var _wanted: Array = []
 var _assign := {}
-var _nodes := {}                    # "<biome>/<quarter>" -> MultiMeshInstance3D
+var _clearing := -1                 # the task that opens the groves to what was built, and what it does
+var _clearing_job := {}
+var _nodes := {}                    # "grove/<biome>/<kind>/<quarter>" -> MultiMeshInstance3D
 var _material: ShaderMaterial
 var _split := Vector3i(-1, 0, 0)
 var _sig := ""
@@ -54,9 +57,10 @@ func setup(main_node: Node, scenery_view: SceneryView) -> void:
 	name = "Groves"
 	_material = SceneryAssets.grove_material(main)
 	for biome in SceneryView.FOREST_BIOMES:
-		_keys.append("grove/%d" % biome)
-		_pos.append(Vector3.ZERO)
-		_size.append(Vector3(1.0, 30.0, 1.0))
+		for kind in KINDS:
+			_keys.append("grove/%d/%d" % [biome, kind])
+			_pos.append(Vector3.ZERO)
+			_size.append(Vector3(1.0, 30.0, 1.0))
 
 
 func clear() -> void:
@@ -79,24 +83,25 @@ func _exit_tree() -> void:
 
 # Whether every grove in view stands (for captures).
 func settled() -> bool:
-	return _wanted.is_empty() and _pending.is_empty() and _tasks.is_empty()
+	return _wanted.is_empty() and _pending.is_empty() and _tasks.is_empty() and _clearing < 0
 
 
 # A step a frame, from scenery_view while the land has its scenery. `draw_at` is its draw anchor.
 func step(draw_at: Vector3, clearances: int) -> void:
 	_collect()
+	_clear_ground(clearances)
 	var now := Time.get_ticks_msec()
 	if now - _scan_ms >= RESCAN_S * 1000.0:
 		_scan_ms = now
 		_scan()
 	if now - _rebuild_ms >= REBUILD_MS:
 		_rebuild_ms = now
-		_rebuild(draw_at, clearances)
+		_rebuild(draw_at)
 	var n := 0
 	while n < TILES_PER_FRAME and _tasks.size() < MAX_TASKS and not _wanted.is_empty():
 		var key: Vector3i = _wanted.pop_front()[1]
 		if not _pending.has(key):
-			_sample(key)
+			_sample(key, clearances)
 			n += 1
 
 
@@ -157,10 +162,10 @@ static func _centre(key: Vector3i) -> Vector3:
 	return SceneryView._cube_dir(key.x, -1.0 + (float(key.y) + 0.5) * step_uv, -1.0 + (float(key.z) + 0.5) * step_uv)
 
 
-func _sample(key: Vector3i) -> void:
+func _sample(key: Vector3i, clearances: int) -> void:
 	_pending[key] = true
 	var job := {"key": key, "sim": main.sim, "geo": scenery._geo_key, "biomes": scenery._biomes, "planet_km": scenery._planet_km,
-		"exaggeration": main.globe.exaggeration_now, "centre": _centre(key),
+		"exaggeration": main.globe.exaggeration_now, "centre": _centre(key), "cleared": clearances,
 		"mask": main.region_view.ground_stamp(key.x, LEVEL, key.y, key.z),
 		"sea_m": float(main.state.get("params", {}).get("ocean_level_m", 0.0))}
 	_tasks.append(WorkerThreadPool.add_task(_place.bind(job), false, "grove tile"))
@@ -229,10 +234,10 @@ func _place(job: Dictionary) -> void:
 					mask |= 1 << t
 				if mask == 0:
 					continue
-				var item := "grove/%d" % biome
+				var item := "grove/%d/%d" % [biome, int(SceneryView.kind_of_stand(px, py) * (KINDS - 0.001))]
 				var rows: PackedFloat32Array = items.get(item, PackedFloat32Array())
 				var root := o - centre - up * (unit * 1.5)
-				var y := up * unit
+				var y := up * (unit * SceneryView.growth_of_stand(px, py))
 				rows.append_array([x.x, y.x, z.x, root.x, x.y, y.y, z.y, root.y, x.z, y.z, z.z, root.z,
 					float(cells[at]), float(biome + 16 * mask), seed,
 					float(SceneryView.CLEARABLE | (SceneryView.DECIDUOUS if biome in SceneryView.DECIDUOUS_BIOMES else 0))])
@@ -240,12 +245,64 @@ func _place(job: Dictionary) -> void:
 				lo = lo.min(o)
 				hi = hi.max(o)
 	var bounds := AABB(lo, hi - lo).grow(spacing * 1.5 / km) if not items.is_empty() else AABB()
+	var tile := {"items": items, "bounds": bounds, "centre": centre, "mask": job["mask"], "geo": job["geo"], "cleared": job["cleared"]}
+	tile["draw"] = _opened(sim, tile)
 	_lock.lock()
-	_done[key] = {"items": items, "bounds": bounds, "centre": centre, "mask": job["mask"], "geo": job["geo"]}
+	_done[key] = tile
 	_lock.unlock()
 
 
+# On a worker: a tile's groves, less those where something is built.
+func _opened(sim: SimCore, tile: Dictionary) -> Dictionary:
+	if (tile["items"] as Dictionary).is_empty():
+		return {}
+	return sim.scenery_filter_clearances(tile["bounds"], _keys, _pos, _size, tile["items"], tile["centre"])["items"]
+
+
+# While time runs, villages build every few moments. The tiles in view look at their ground again on a
+# worker, all in one go, and only those that did lose or regain a grove are drawn anew.
+func _clear_ground(clearances: int) -> void:
+	if _clearing >= 0:
+		if not WorkerThreadPool.is_task_completed(_clearing):
+			return
+		WorkerThreadPool.wait_for_task_completion(_clearing)
+		_clearing = -1
+		for key in _clearing_job["tiles"]:
+			var tile: Dictionary = _clearing_job["tiles"][key]
+			if not _tiles.has(key) or _tiles[key]["id"] != tile["id"]:
+				continue
+			_tiles[key]["cleared"] = _clearing_job["cleared"]
+			if _groves_in(_clearing_job["draw"][key]) != _groves_in(tile["draw"]):
+				_serial += 1
+				_tiles[key]["draw"] = _clearing_job["draw"][key]
+				_tiles[key]["id"] = _serial
+		_clearing_job = {}
+	var stale := {}
+	for key in _assign:
+		if _tiles.has(key) and _tiles[key]["cleared"] != clearances:
+			stale[key] = _tiles[key].duplicate()
+	if stale.is_empty():
+		return
+	var job := {"tiles": stale, "cleared": clearances, "draw": {}, "sim": main.sim}
+	_clearing_job = job
+	_clearing = WorkerThreadPool.add_task(func():
+		for key in job["tiles"]:
+			job["draw"][key] = _opened(job["sim"], job["tiles"][key])
+	, false, "grove clearings")
+
+
+static func _groves_in(draw: Dictionary) -> int:
+	var n := 0
+	for item in draw:
+		n += (draw[item] as PackedFloat32Array).size()
+	return n
+
+
 func _reap(all: bool) -> void:
+	if all and _clearing >= 0:
+		WorkerThreadPool.wait_for_task_completion(_clearing)
+		_clearing = -1
+		_clearing_job = {}
 	var left: Array = []
 	for id in _tasks:
 		if all or WorkerThreadPool.is_task_completed(id):
@@ -269,11 +326,11 @@ func _collect() -> void:
 			_tiles[key] = done[key]
 
 
-# The tiles in view, joined into a buffer for each biome and quarter of the ground round the camera
+# The tiles in view, joined into a buffer for each kind of grove and quarter of the ground round the camera
 # (the quarters behind the player are culled whole).
-func _rebuild(draw_at: Vector3, clearances: int) -> void:
+func _rebuild(draw_at: Vector3) -> void:
 	var live := []
-	var ids := PackedInt32Array([_split.x, _split.y, _split.z, clearances])
+	var ids := PackedInt32Array([_split.x, _split.y, _split.z])
 	for key in _assign:
 		if _tiles.has(key):
 			live.append(key)
@@ -285,11 +342,6 @@ func _rebuild(draw_at: Vector3, clearances: int) -> void:
 	var bufs := {}
 	for key: Vector3i in live:
 		var tile: Dictionary = _tiles[key]
-		if tile["items"].is_empty():
-			continue
-		if tile.get("cleared", -1) != clearances:
-			tile["cleared"] = clearances
-			tile["draw"] = main.sim.scenery_filter_clearances(tile["bounds"], _keys, _pos, _size, tile["items"], tile["centre"])["items"]
 		var quarter := (1 if key.y >= _split.y else 0) | (2 if key.z >= _split.z else 0)
 		for item in tile["draw"]:
 			var k := "%s/%d" % [item, quarter]
@@ -321,7 +373,7 @@ func _node(k: String) -> MultiMeshInstance3D:
 	var mm := MultiMesh.new()
 	mm.transform_format = MultiMesh.TRANSFORM_3D
 	mm.use_custom_data = true
-	mm.mesh = grove_mesh(int(k.get_slice("/", 1)))
+	mm.mesh = grove_mesh(int(k.get_slice("/", 1)), int(k.get_slice("/", 2)))
 	node.multimesh = mm
 	node.material_override = _material
 	node.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
@@ -365,8 +417,8 @@ static func turned(at: Vector2, seed: float) -> Vector2:
 	return Vector2(at.y, at.x) if turn & 4 else at
 
 
-# A grove: the biome's own mix of trees (SceneryView.PLANTS), a card each.
-static func grove_mesh(biome: int) -> ArrayMesh:
+# A grove: the biome's own mix of trees (SceneryView.PLANTS), a card each, mostly from one stand's part of it.
+static func grove_mesh(biome: int, kind: int) -> ArrayMesh:
 	var plants: Array = SceneryView.PLANTS[biome][1]
 	var total := 0.0
 	for e in plants:
@@ -379,7 +431,7 @@ static func grove_mesh(biome: int) -> ArrayMesh:
 	var index := PackedInt32Array()
 	var stems := grove_stems(biome)
 	for t in TREES:
-		var pick := (t + 0.5) / TREES * total
+		var pick := SceneryView.in_stand((kind + 0.5) / KINDS, (t + 0.5) / TREES, SceneryView._hash3(t, biome, 511)) * total
 		var e: Array = plants[-1]
 		for p in plants:
 			pick -= float(p[2])

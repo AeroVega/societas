@@ -7,6 +7,7 @@
 // then the grid: how far each of its points is from the main place's streets and plots.
 const int FARM_HEAD = 6;
 uniform sampler2D farm_layout : filter_nearest, repeat_disable;
+global uniform float u_fields_shown;   // where the fields stand between the bounds they had and their new ones, 0..1
 
 vec4 farm_record(int i) {
 	return texelFetch(farm_layout, ivec2(i % 1024, i / 1024), 0);
@@ -18,15 +19,21 @@ int farm_index(int c) {
 	return int(m == 0 ? lookup.x : (m == 1 ? lookup.y : (m == 2 ? lookup.z : lookup.w)));
 }
 
+// How far a place's fields reach, km: its two reaches, in tens of metres, share a number (packed_reach).
+float farm_reach(float two) {
+	float from = floor(two / 4096.0);
+	return 0.01 * mix(from, two - 4096.0 * from, u_fields_shown);
+}
+
 // How far `up` lies from the nearest of the district's places, as a share of how far that place's
 // fields reach: the people of a hamlet work the land round the hamlet.
 float farm_hold(vec3 up, int slot, vec4 site, vec4 counts, float d, float radius) {
 	if (site.w <= 0.0) return 0.0;
-	float hold = d / site.w;
+	float hold = d / farm_reach(site.w);
 	int first = slot + FARM_HEAD + int(counts.w);
 	for (int j = 0; j < int(counts.x); j++) {
 		vec4 place = farm_record(first + j);
-		hold = min(hold, length(up - place.xyz) * radius / place.w);
+		hold = min(hold, length(up - place.xyz) * radius / farm_reach(place.w));
 	}
 	return hold;
 }

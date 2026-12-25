@@ -27,6 +27,7 @@
 
 #include "societas/sim/region.h"
 #include "societas/sim/sim_runner.h"
+#include "societas/terrain/road_line.h"
 
 namespace societas_bindings {
 
@@ -504,6 +505,10 @@ struct TradeSpatialBucket {
 
 // The roads as they are laid past the rivers (core road_line.h), and where they go over them. One line for the
 // far roads, the close ones, the wagons and the crossings.
+struct RoadLine {  // one way past the rivers, before it is set on the ground
+    std::vector<societas::Vec3> points;
+    std::vector<societas::RoadOverWater> over;
+};
 struct LaidRoad {
     std::vector<godot::Vector3> points;
     std::vector<float> until;  // km along it to each point

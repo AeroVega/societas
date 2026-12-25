@@ -378,7 +378,8 @@ public:
     // the last dry places on the road). One that no road goes over now keeps its cell's place, `on_road` false.
     // Lays the roads (lay_roads) if they have changed: ask from a worker. The key changes when the answer does.
     int64_t get_crossing_places_key() const;
-    bool fields_moving() const { return fields_moving_; }
+    // How far the fields have come from the bounds they had to the ones they are given (0..1, 1 at rest).
+    double fields_shown() const;
     godot::Array get_crossing_places(const godot::Vector3 &focus, double reach_km) const;
     godot::Array get_trade_road_edges() const;
     godot::Dictionary build_territory_meshes(const godot::Vector3 &center, double radius_km, double exaggeration,
@@ -559,15 +560,15 @@ private:
     godot::Ref<godot::Image> farm_img_;
     godot::Ref<godot::Image> pending_farm_img_;
     uint64_t pending_farm_key_ = 0;
-    // How far each place's fields reach as they are drawn, by group and place: fields spread (and are given up)
-    // over a few seconds of play, so that at years a second the land changes plot by plot and not in leaps.
-    struct ShownReach {
-        float km = 0.0f;
-        uint64_t seen = 0;
+    // How far each place's fields reach, km, by group and place, and from where they set out: fields spread (and
+    // are given up) over a few seconds of play, so that at years a second the land changes plot by plot and not
+    // in leaps. As committed, and as prepared for the next.
+    struct Reach {
+        float from = 0.0f, to = 0.0f;
     };
-    std::unordered_map<uint64_t, ShownReach> shown_reach_;
-    uint64_t shown_reach_round_ = 0, shown_reach_ms_ = 0;
-    std::atomic<bool> fields_moving_{false};
+    std::unordered_map<uint64_t, Reach> reach_, pending_reach_;
+    bool pending_moving_ = false;
+    std::atomic<uint64_t> reach_since_ms_{0};
     uint64_t farm_key_ = 0;
     // The ground each main place covers (sync_farm_layout), by cell, kept until the place or its land changes.
     struct BuiltGround {
@@ -657,7 +658,7 @@ private:
     // takes a millisecond or more). `laid_roads_` alone is what is ready, for the main thread.
     mutable std::mutex laying_mu_;
     mutable std::shared_ptr<const societas_bindings::LaidRoads> laid_roads_;  // under trade_mu_
-    mutable std::unordered_map<uint64_t, std::vector<societas::Vec3>> road_lines_;  // under laying_mu_
+    mutable std::unordered_map<uint64_t, societas_bindings::RoadLine> road_lines_;  // under laying_mu_: by the way each was laid for
     std::unordered_map<uint64_t, float> way_since_;  // under trade_mu_: when each stretch of a way was first drawn, s
     std::shared_ptr<const societas_bindings::LaidRoads> lay_roads(const societas_bindings::TradeViewData &trade) const;
     mutable std::mutex trade_cache_mu_;

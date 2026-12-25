@@ -151,6 +151,7 @@ func _ready() -> void:
 	# Clouds share the smooth mesh, on a shell above the surface.
 	_cloud_material = _surface_material("res://assets/shaders/clouds.gdshader")
 	_cloud_material.set_shader_parameter("terrain_noise_tex", _terrain_noise_tex)
+	_cloud_material.set_shader_parameter("passage", Vector2(SHELL_INSIDE, SHELL_WHOLE))
 	_cloud_material.set_shader_parameter("cloud_volume", AirView.volume())
 	_clouds.name = "Clouds"
 	add_child(_clouds)
@@ -719,6 +720,7 @@ func set_air(on: float) -> void:
 
 const HORIZON_SKY_TOP := 0.076   # altitudes in globe radii
 const SHELL_INSIDE := 0.0155
+const SHELL_WHOLE := 0.034        # above SHELL_INSIDE the shell gathers, and is whole here (clouds.gdshader)
 
 
 func set_horizon_altitude(alt: float) -> void:

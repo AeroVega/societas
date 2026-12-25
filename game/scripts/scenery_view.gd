@@ -1044,6 +1044,20 @@ static func _vnoise(x: float, y: float, cell_km: float, salt: int) -> float:
 		lerpf(_hash3(ix, iy + 1, salt), _hash3(ix + 1, iy + 1, salt), tx), ty)
 
 
+# Where in its biome's mix of trees (PLANTS, in order) the stand here lies, 0..1, and how tall it grew.
+static func kind_of_stand(px: float, py: float) -> float:
+	return smoothstep(0.16, 0.84, _vnoise(px, py, STAND_KM, 137))
+
+
+static func growth_of_stand(px: float, py: float) -> float:
+	return lerpf(0.78, 1.22, smoothstep(0.1, 0.9, _vnoise(px, py, STAND_KM * 0.7, 139)))
+
+
+# A tree's own place in the mix: near its stand's, or anywhere for a stray. q and stray are its hashes, 0..1.
+static func in_stand(kind: float, q: float, stray: float) -> float:
+	return q if stray < STAND_STRAYS else clampf(kind + 0.3 * (q - 0.5), 0.0, 1.0)
+
+
 # A hash for a sample of a tile and a purpose (a salt), 0..1.
 static func _hs(key: Vector3i, gx: int, gy: int, salt: int) -> float:
 	var tx := key.x * 65537 + key.y
@@ -1218,8 +1232,8 @@ func _place(job: Dictionary) -> void:
 		var glade := _vnoise(px, py, cell_glade, 107)
 		# A wood is made of stands: its kinds keep company, and one stand grew taller than the next, so it is not
 		# one mixture from end to end. Every tile asks the same field, so the near and the far trees agree.
-		var stand_kind := smoothstep(0.16, 0.84, _vnoise(px, py, STAND_KM, 137))
-		var stand_grow := lerpf(0.78, 1.22, smoothstep(0.1, 0.9, _vnoise(px, py, STAND_KM * 0.7, 139)))
+		var stand_kind := kind_of_stand(px, py)
+		var stand_grow := growth_of_stand(px, py)
 		var gk: int = ground[cell] if cell >= 0 and cell < ground.size() else GroundKind.LOAM
 		var interior := gx > 0 and gy > 0 and gx + 1 < steps and gy + 1 < steps
 		var dry_all := interior and wet[idx - 1] == 0 and wet[idx + 1] == 0 and wet[idx - steps] == 0 and wet[idx + steps] == 0
@@ -1277,7 +1291,7 @@ func _place(job: Dictionary) -> void:
 						wt *= lerpf(0.4, 1.9, stand_age)
 					weights.append(wt)
 					total += wt
-				var pick := (q2 if q3 < STAND_STRAYS or not biome in FOREST_BIOMES else clampf(stand_kind + 0.3 * (q2 - 0.5), 0.0, 1.0)) * total
+				var pick := (in_stand(stand_kind, q2, q3) if biome in FOREST_BIOMES else q2) * total
 				for ei in spec[1].size():
 					var e: Array = spec[1][ei]
 					pick -= float(weights[ei])

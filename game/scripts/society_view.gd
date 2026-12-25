@@ -79,8 +79,7 @@ var _sites_farms_ms := 0
 var _sites_farms_key := ""
 var _farm_task := -1
 var _farm_needed := false
-var _farms_moved_ms := 0
-const FARMS_MOVE_MS := 160        # while fields spread, the layout is drawn anew this often
+var _fields_shown := -1.0         # u_fields_shown as it was last set
 var _farm_ready := false
 var _farm_task_has_sites := false
 var _sites_requeue := false
@@ -719,13 +718,12 @@ func _finish_farms(discard: bool) -> void:
 	elif not discard and _farm_needed:
 		_farm_needed = false
 		sync_farms()
-	_farms_moved_ms = Time.get_ticks_msec()
 
 
 func sync_farms() -> void:
 	if main.region_view == null or village_sites.is_empty():   # fields lie round homes that have their site
 		return
-	if not _farm_ready or (main.state.get("paused", false) and not main.sim.fields_moving()):   # what is spreading goes on to its end
+	if not _farm_ready or (main.state.get("paused", false) and main.sim.fields_shown() == 1.0):   # what is spreading goes on to its end
 		_finish_farms(true)
 		_farm_needed = false
 		var tex: ImageTexture = main.sim.sync_farm_layout()
@@ -780,11 +778,12 @@ func _frame() -> void:
 	_fade_close_lines()
 	_finish_river_build(false)
 	_finish_farms(false)
+	var shown: float = main.sim.fields_shown()
+	if shown != _fields_shown:
+		_fields_shown = shown
+		RenderingServer.global_shader_parameter_set("u_fields_shown", shown)
 	if rivers_behind() and _river_build_task < 0:
 		_sync_rivers()   # the land changed again while they were worked out: a still world sends no other word of it
-	if _farm_task < 0 and main.region_view != null and main.region_view.low and main.sim.fields_moving() \
-			and Time.get_ticks_msec() - _farms_moved_ms >= FARMS_MOVE_MS:
-		sync_farms()
 	if main.region_view != null and main.region_view.low and (_rivers_pending or _sites_pending or _farms_pending):
 		if _rivers_pending:
 			_sync_rivers()

@@ -3925,35 +3925,56 @@ std::shared_ptr<const LaidRoads> SimCore::lay_roads(const TradeViewData &trade) 
     const core::DrawnLand drawn = drawn_land(*snap, nullptr);
     const core::RoadWater water{[&](const core::Vec3 &d) { return static_cast<double>(rivers->clearance_dir(to_godot(d))); },
                                 [&](const core::Vec3 &d) { return drawn.wet(d); }};
-    std::unordered_map<uint64_t, std::vector<core::Vec3>> lines;  // the ones still in use, kept for the next change
-    for (const RoadEdgeEntry &e : trade.road_edges) {
+    // Each road's way, and the ways not laid yet: those are laid side by side, a few milliseconds each.
+    struct Way {
+        std::vector<core::Vec3> points;
+        uint64_t sig = 0xcbf29ce484222325ull;
+    };
+    std::vector<Way> ways(trade.road_edges.size());
+    std::unordered_map<uint64_t, RoadLine> lines;  // the ones still in use, kept for the next change
+    std::vector<std::pair<const Way *, RoadLine *>> fresh;
+    for (size_t r = 0; watered && r < ways.size(); ++r) {
+        if (trade.road_edges[r].points.size() < 2) continue;
+        Way &way = ways[r];
+        core::fnv1a(way.sig, &serial, sizeof(serial));
+        for (const Vector3 &p : trade.road_edges[r].points) {
+            way.points.push_back(core::normalize(to_core(p)));
+            const core::Vec3 &d = way.points.back();
+            const int32_t about[3] = {int32_t(std::lround(d.x * 1e5)), int32_t(std::lround(d.y * 1e5)), int32_t(std::lround(d.z * 1e5))};
+            core::fnv1a(way.sig, about, sizeof(about));
+        }
+        const auto [line, first] = lines.try_emplace(way.sig);
+        if (!first) continue;
+        if (const auto known = road_lines_.find(way.sig); known != road_lines_.end()) line->second = known->second;
+        else fresh.emplace_back(&way, &line->second);  // (a map's entries stay where they are)
+    }
+    core::parallel_for(
+        static_cast<int>(fresh.size()), core::parallel_threads(),
+        [&](int begin, int end) {
+            for (int i = begin; i < end; ++i) {
+                RoadLine &line = *fresh[static_cast<size_t>(i)].second;
+                line.points = core::road_line(fresh[static_cast<size_t>(i)].first->points, km, water);
+                line.over = core::road_over_water(line.points, km, water);
+            }
+        },
+        1);
+    for (size_t r = 0; r < ways.size(); ++r) {
+        const RoadEdgeEntry &e = trade.road_edges[r];
         LaidRoad road;
         road.points = e.points;
-        if (watered && e.points.size() >= 2) {
-            std::vector<core::Vec3> way;
-            uint64_t sig = 0xcbf29ce484222325ull;
-            core::fnv1a(sig, &serial, sizeof(serial));
-            for (const Vector3 &p : e.points) {
-                way.push_back(core::normalize(to_core(p)));
-                const int32_t about[3] = {int32_t(std::lround(way.back().x * 1e5)), int32_t(std::lround(way.back().y * 1e5)),
-                                          int32_t(std::lround(way.back().z * 1e5))};
-                core::fnv1a(sig, about, sizeof(about));
-            }
-            const auto known = road_lines_.find(sig);
-            std::vector<core::Vec3> line = known != road_lines_.end() ? known->second : core::road_line(way, km, water);
-            if (line.size() != way.size()) {
-                road.points.clear();
-                for (const core::Vec3 &p : place_on_land_snap(*snap, trade.known_center, trade.known_angle, line,
+        if (!ways[r].points.empty()) {
+            const RoadLine &line = lines.at(ways[r].sig);
+            if (line.points.size() != e.points.size()) {
+                std::vector<Vector3> placed;
+                for (const core::Vec3 &p : place_on_land_snap(*snap, trade.known_center, trade.known_angle, line.points,
                                                               trade.exaggeration, true))
-                    road.points.push_back(to_godot(p));
-                if (road.points.size() == line.size()) {
+                    placed.push_back(to_godot(p));
+                if (placed.size() == line.points.size()) {
+                    road.points = std::move(placed);
                     out->by_edge[e.edge_key] = static_cast<uint32_t>(out->roads.size());
-                } else {
-                    road.points = e.points;
-                    line = way;
                 }
             }
-            for (const core::RoadOverWater &o : core::road_over_water(line, km, water)) {
+            for (const core::RoadOverWater &o : line.over) {
                 const auto hit = rivers->nearest_dir(to_godot(o.mid));
                 LaidCrossing c;
                 c.from = to_godot(o.from);
@@ -3967,7 +3988,6 @@ std::shared_ptr<const LaidRoads> SimCore::lay_roads(const TradeViewData &trade) 
                 }
                 out->crossings.push_back(c);
             }
-            lines.emplace(sig, std::move(line));
         }
         road.until.push_back(0.0f);
         for (size_t i = 1; i < road.points.size(); ++i)

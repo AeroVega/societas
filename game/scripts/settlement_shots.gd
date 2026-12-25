@@ -170,13 +170,11 @@ func _lapse(v: Dictionary) -> void:
 	var frames := 0
 	var gpu := 0.0
 	var draw := 0.0
-	var script := 0.0
 	while true:
 		await tree.process_frame
 		frames += 1
 		gpu += RenderingServer.viewport_get_measured_render_time_gpu(vp)
 		draw += RenderingServer.viewport_get_measured_render_time_cpu(vp) + RenderingServer.get_frame_setup_time_cpu()
-		script += Performance.get_monitor(Performance.TIME_PROCESS) * 1000.0
 		if main.state.get("paused", false):
 			main.set_paused(false)   # an event stopped the clock
 		var gone := (Time.get_ticks_msec() - start) / 1000.0
@@ -193,8 +191,8 @@ func _lapse(v: Dictionary) -> void:
 		await tree.process_frame
 	for i in pictures.size():
 		pictures[i].save_jpg(out.path_join("%04d.jpg" % i), 0.93)
-	print("LAPSE %s: year %.2f to %.2f, %d frames, %d pictures; mean ms: gpu %.2f, process %.2f, draw %.2f" % [v["name"], from,
-		float(main.state.get("era_years", 0.0)), frames, pictures.size(), gpu / frames, script / frames, draw / frames])
+	print("LAPSE %s: year %.2f to %.2f, %d frames, %d pictures; mean ms: frame %.2f, gpu %.2f, draw %.2f" % [v["name"], from,
+		float(main.state.get("era_years", 0.0)), frames, pictures.size(), float(how["seconds"]) * 1000.0 / frames, gpu / frames, draw / frames])
 
 
 # Runs the world on, for another season or a later age of the same places.
