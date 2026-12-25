@@ -685,6 +685,12 @@ void pass_on(Ctx &x) {
             l.last_years = static_cast<float>(x.now);
             l.cell = told.cell;
             log(st, x.now, Happening::Story, st.population(told.population), told.kind, -1, *g, g->cell);
+            l.record = told.record;
+            // The record keeps the first time it was told abroad; after that it is simply known.
+            if (std::any_of(st.lore.begin(), st.lore.end(), [&](const Lore &k) {
+                    return k.population == told.population && k.people != other && k.heard_from >= 0;
+                }))
+                continue;
             RecordEntry e = entry_of(x, *g, g->cell);
             e.title = "A story from " + who(x, told.people) + ": " + it(l);
             e.text = "Traders bring " + town_in(*g) + " a story of " + it(l) + ", " + rules(told.kind).words + ", that " + who(x, told.people) + " tell.";
@@ -706,6 +712,8 @@ void forget(Ctx &x) {
         if (l.population < 0 || l.stage < Knowing::Seen || x.now - l.last_years < 2.0 * kForgetYears || !x.s.people_of(l.people)) continue;
         l.stage = Knowing::Story;
         l.careful = false;
+        // While another people still meets it, this is no news.
+        if (std::any_of(st.lore.begin(), st.lore.end(), [&](const Lore &k) { return k.population == l.population && k.stage >= Knowing::Seen; })) continue;
         const Group *g = nullptr;
         for (const Group &k : x.s.groups)
             if (k.people == l.people && (!g || k.population > g->population)) g = &k;

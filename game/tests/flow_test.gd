@@ -1175,6 +1175,7 @@ func _age_of_life() -> void:
 	_check(hud.fire_sites().is_empty(), "closing the watch restores the unobstructed map")
 	await _check_chronicles_branch(hud)
 	await _check_playtest_tools()
+	await _check_beasts()
 	# Back to the designed world, to begin again.
 	# Review B9: nothing armed or held carries over to the loaded world.
 	main.hand.tool = "raise"
@@ -1693,6 +1694,61 @@ func _check_playtest_tools() -> void:
 		main.playtest.sync_core()
 		return int(main.state["max_speed_index"]) == 4, 5.0)
 	_check(int(main.state["max_speed_index"]) == 4 and not main.playtest.panel._box.is_visible_in_tree(), "with developer mode off the cap is back")
+
+
+# A legendary beast set down by the developer's tool (game/scripts/legends): found, watched, passed over at
+# speed, and still there after a save.
+func _check_beasts() -> void:
+	var kept: Dictionary = Game.settings.duplicate(true)
+	var view: BeastView = main.beast_view
+	main.set_paused(true)
+	await _wait_for(func(): return main.state.get("paused", false), 5.0)
+	_check(view.standing().is_empty() and main.sim.beasts_everywhere().is_empty(), "an ordinary world has none")
+	var entries: int = main.sim.get_record().size()
+	for kind in BeastView.ORDER:
+		main.playtest.place_beast(kind)
+	await _wait_for(func(): return not main.sim.beasts_everywhere().is_empty(), 20.0)
+	var alive: Array = main.sim.beasts_everywhere()
+	_check(alive.size() >= 3, "a developer can set some down (%d)" % alive.size())
+	_check(main.sim.get_record().size() == entries, "and the record says nothing of it")
+	_check(main.playtest.next_beast().contains(" m long"), "and go to them")
+	await _wait_for(func(): return not main.rig.flying() and not view.standing().is_empty() and view.standing()[0].show >= 1.0, 60.0)
+	_check(not view.standing().is_empty(), "one is there to be seen, on a paused planet too")
+	if view.standing().is_empty():
+		return
+	var first: Dictionary = view.standing()[0]
+	var gap: float = (first.dir as Vector3).angle_to(main.rig.target.normalized()) * float(main.state.params.radius_km)
+	_check(gap < 25.0, "within a walk of where it was looked for (%.0f km)" % gap)
+	Game.settings.developer_mode = true
+	Game.settings.dev_uncapped = true
+	Game.settings.dev_no_stops = true
+	Game.settings_changed.emit()
+	await _wait_for(func():
+		main.playtest.sync_core()
+		return int(main.state["max_speed_index"]) == 9, 5.0)
+	main.set_speed(9)
+	main.set_paused(false)
+	await _wait_for(func(): return view.standing().all(func(a): return a.show <= 0.0), 10.0)
+	_check(view.standing().all(func(a): return a.show <= 0.0), "seasons that fly by show no animal")
+	main.set_paused(true)
+	await _wait_for(func(): return main.state.get("paused", false) and view.standing().any(func(a): return a.show >= 1.0), 20.0)
+	_check(view.standing().any(func(a): return a.show >= 1.0), "a pause does")
+	var ids := func() -> Array:
+		var out: Array = main.sim.beasts_everywhere().map(func(b): return "%s %s %s" % [b.kind, b.id, b.at])
+		out.sort()
+		return out
+	var before: Array = ids.call()
+	var saves0: int = main.state.get("saves_done", 0)
+	main.save_to_slot("Flow test, beasts")
+	await _wait_for(func(): return main.state.get("saves_done", 0) > saves0, 10.0)
+	main.load_slot(Game.slot_id("Flow test, beasts"))
+	await _wait_for(func(): return main.state.get("locked", false) and not main.state.get("busy", true) and ids.call() == before, 40.0)
+	_check(ids.call() == before, "and a save brings back every one of them, where it was")
+	Game.settings = kept
+	Game.settings_changed.emit()
+	await _wait_for(func():
+		main.playtest.sync_core()
+		return int(main.state["max_speed_index"]) == 4, 5.0)
 
 
 # Whole-game UI: Chronicles is played through the shell. A place, a paid change to its land, its watch,
