@@ -2,6 +2,7 @@
 #include <array>
 #include <cstdint>
 #include <string>
+#include <vector>
 
 #include "societas/util/binary_io.h"
 
@@ -63,8 +64,9 @@ namespace culture {
 // each needs only what the land, its materials and the know-how it rests on
 // give (copper working comes from a kiln's heat, bronze from copper and a
 // second ore, iron from iron and fuel; iron does not need bronze). The first
-// five keep their place in the saved village body; the rest are saved in an
-// appendix (save version 32), so older saves load without them.
+// five keep their place in the saved village body; the next nine are saved in
+// an appendix (save version 32), so older saves load without them. Everything
+// after those is saved under its own name with the web (save version 58).
 enum Practice : int32_t {
     kGranaries = 0, kCanals = 1, kPlough = 2, kPalisades = 3, kDrying = 4,
     kPottery = 5,     // kilns: pots that keep grain and food dry
@@ -76,12 +78,29 @@ enum Practice : int32_t {
     kRoads = 11,      // built roads along the busy ways
     kMasonry = 12,    // dressed stone and mortar
     kTerraces = 13,   // terraced fields on high and steep ground
+    kWeirs = 14,      // fences and traps set across the water
+    kTendedWild = 15, // wild land burned, planted and rested on purpose
+    kOutrigger = 16,  // canoes with a float alongside, for open water
+    kStarPaths = 17,  // steering by the stars that rise over each shore
 };
-constexpr int kPractices = 14;
+constexpr int kPractices = 18;
 constexpr int kFirstPractices = 5;   // the practices saved in the village body since save version 14
+constexpr int kOldPractices = 14;    // and up to here, in the appendix since save version 32
 const char *practice_name(int p);    // "raised granaries", "canals and flood banks", ...
 const char *practice_short(int p);   // "granaries", "canals", "the plough", "palisades", "drying racks"
 const char *practice_does(int p);    // what it does, in words
+const char *practice_fits(int p);    // why it suits a place, in words
+const char *route_by(int p, uint8_t route);  // what brought a place to it along this route
+const char *signal_words(uint8_t signal);    // one signal's words from technology.toml
+std::string lapse_words(int p, uint8_t against);  // why it fell out of use, in words
+int practice_named(const std::string &id);  // by its name in the web's data ("granaries"), or -1
+// Why a village that knows a thing doesn't use it, in words ("" when it does, or doesn't know it).
+std::string why_not(int p, uint8_t against);
+// What a village in trouble tries, in words ("floods over their fields"): what pushes it along a route.
+std::string pushed_by(int p, uint8_t route);
+// How much working out a region takes to come to a practice: 1 on average, different for
+// each region and each practice, and fixed by the seed.
+double hidden_amount(uint64_t seed, int32_t region, int p);
 
 enum Belief : int32_t { kRiverGives = 0, kLeanYears = 1, kGuestRight = 2, kWarDead = 3 };
 constexpr int kBeliefs = 4;
@@ -99,10 +118,28 @@ constexpr double kShown = 0.3;            // the map shows it from here
 constexpr double kAdoptPerYear = 0.07;    // use grows this fast toward what fits (about 15 years to full)
 constexpr double kNeedSpeedsUp = 0.08;    // and this much faster with pressing need
 constexpr double kFadePerYear = 0.025;    // and falls this fast when the reason goes (a generation or two)
-constexpr double kNeedDecay = 0.8;        // experience fades: what is left of it a year later
-constexpr double kInvent = 1.0;           // experience this deep, and a village works it out itself
-constexpr double kHearBase = 0.06;        // a year of a neighbour's practice across an open link
-constexpr double kHearTrade = 0.22;       // more where goods pass along the link
+constexpr double kNeedDecay = 0.8;        // trouble fades: what is left of it a year later
+// How a village comes to know a thing (docs/technology-web.md). The web itself,
+// what each thing needs and what drives people to it, is data: sim/core/data/technology.toml.
+// Trouble pushes a village along every route open to it, and the years add up.
+// It works the thing out when they reach a hidden amount, fixed from the start
+// for each region and each thing: chance sets the date, conditions decide
+// whether it ever comes. More villages in a region don't draw again.
+constexpr int kGammaShape = 3;            // how the hidden amounts spread: 1 on average, seldom near 0
+constexpr double kHeardOf = 0.5;          // heard of this well, people know it can be done
+constexpr double kHeardHelps = 1.8;       // and work it out this much faster
+constexpr double kHeardMost = 0.9;        // as much as hearing teaches those who lack what it rests on
+constexpr double kHearIdle = 0.25;        // a link no goods pass along teaches this share of a trading one
+constexpr double kWorthDoing = 0.2;       // nobody works out what would be worth less than this to them
+// A village has only so many hands. Past that, what suits it least lapses, and
+// is bought in or done without. Towns and trade make room for more.
+constexpr double kRoomSmall = 1.7;        // crafts a village of kRoomPeople keeps up
+constexpr double kRoomPeople = 150.0;
+constexpr double kRoomTenfold = 0.9;      // and this many more for every ten times the people
+constexpr double kRoomTrade = 0.8;        // and this many more for a place that lives by trade
+constexpr double kHabit = 0.5;            // what they already do counts this much more
+constexpr double kPressing = 0.5;         // and so does the trouble they are in now, at its worst
+constexpr double kTrying = 0.4;           // working a thing out shows from this share of the way
 constexpr double kHearWar = 0.25;         // a season on the front: the enemy's works are hard to miss
 constexpr double kCarryHabit = 0.7;       // migrants carry this share of a habit (granaries, plough, drying)
 // The canals' collective work.
@@ -193,30 +230,90 @@ constexpr double kMetalFull = 0.5;        // and fits fully here (a steady suppl
 constexpr double kTerraceFields = 0.3;    // terraces: upland fields this share larger
 constexpr double kUplandFrom = 600.0;     // metres above the sea where terraces start to pay
 constexpr double kSteepFrom = 8.0;        // or a slope of this many metres a kilometre
+// Living from the wild, and the open sea (docs/technology-web.md has the sources):
+// - Fences of stakes and stone set across tide flats and rivers are older than
+//   farming in many places (Denmark, the Pacific Northwest, Australia, Boston's
+//   Back Bay), and fed villages that never sowed.
+// - People burned, planted and rested wild land on purpose (Australia,
+//   California, the Amazon), and it fed more of them than land left alone.
+// - The outrigger let canoes cross open water; Pacific pilots steered by the
+//   stars over each island, and settled an ocean without charts.
+constexpr double kWeirFish = 0.35;        // weirs: food from the water this share more
+constexpr double kTendedFood = 0.25;      // tended wild land: food gathered on it this share more
+constexpr double kOutriggerSea = 0.3;     // outriggers: losses at sea this share lower where both ends sail them
+constexpr double kOutriggerReach = 0.5;   // and a voyage dares this share farther
+constexpr double kStarYears = 500.0;      // star paths: as good as this many more years at sea, for how far they dare
+constexpr double kNearShoreKm = 320.0;    // land this near shows in birds, clouds and drifting wood (voyages::kFirstDays under sail)
 constexpr double kMasonryVillage = 600.0; // masonry pays in a village this large (full at twice)
 // A capability a Great Person could teach. The calling table in acumen.cpp
-// names the five with callings; Challenges and Callings adds the rest: a
-// calling for capability p teaches through GroupCulture::teach (below), which
-// brings what p rests on with it, and puts it to use where culture's own fit
-// and gate allow (see "Capabilities" in docs/design-notes.md).
+// names the callings; a calling for capability p teaches through
+// GroupCulture::teach (below), which brings what p rests on with it, and puts
+// it to use where culture's own fit and hands allow.
 constexpr bool teachable(int p) { return p >= 0 && p < kPractices; }
-// What a capability rests on (bit per practice): a village works it out or
-// takes it up only once it knows these.
-constexpr uint32_t requires_known(int p) {
-    return p == kCopperWork ? 1u << kPottery
-         : p == kBronze     ? 1u << kCopperWork
-         : p == kIronWork   ? 1u << kPottery
-         : p == kRoads      ? 1u << kWheel
-         : 0u;
-}
+// Why a village doesn't use a thing (the strongest reason).
+enum class Against : uint8_t {
+    Land = 0,      // the place or its life has no use for it
+    Material = 1,  // something it takes doesn't come to them
+    Accord = 2,    // too few work together
+    Hands = 3,     // they have better things to do
+    None = 4,      // they use it, or are taking it up
+    Unknown = 5,   // they don't know how
+    Rests = 6,     // it rests on something they don't have
+};
+constexpr uint8_t kLastAgainst = 6;
+constexpr uint8_t kTaught = 255;          // GroupCulture::route: they were taught it, or carried it here
+constexpr double kRefusalYears = 100.0;   // known without use this long -> permanent Refused annal
+
+// The Chronicle's permanent memory of how know-how arose, travelled, was
+// refused and faded (docs/technology-web.md, phase 2). Typed data, never
+// prose: words are composed when read, so thousands of entries stay small
+// and never roll off like the 240-entry daily record.
+enum class AnnalKind : uint8_t {
+    WorkedOut = 0,  // worked it out themselves (first in a region or people)
+    Learned = 1,    // learned from another place (trade, war front, or Great Person)
+    Carried = 2,    // carried by migrants into a new region or people
+    Lapsed = 3,     // fell out of use in a people after having been used
+    Refused = 4,    // known in a region for kRefusalYears without being taken up
+};
+constexpr uint8_t kLastAnnalKind = 4;
+
+// How a place learned a practice (Annal::how when kind == AnnalKind::Learned).
+enum class LearnWay : uint8_t {
+    Trade = 0,        // along an open trade link from a neighbour using it
+    War = 1,          // seen on a war front (enemy palisades)
+    GreatPerson = 2,  // taught by a Great Person
+};
+constexpr uint8_t kLastLearnWay = 2;
+
+struct Annal {
+    AnnalKind kind = AnnalKind::WorkedOut;
+    uint8_t practice = 0;         // culture::Practice index (saved by string id table)
+    uint8_t route = kTaught;      // WorkedOut: route index; Lapsed/Refused: Against; Learned/Carried: kTaught
+    uint8_t how = 0;              // Learned: LearnWay; WorkedOut: count of valid cause signals (0..2)
+    int32_t cell = -1;            // where it happened (planet grid cell)
+    int32_t region = -1;          // SocietyWorld::region_of(cell)
+    int32_t group = -1;           // village/band id at the time (-1 if unknown)
+    int32_t people = -1;          // people id at the time
+    float years = 0.0f;           // era year when it happened
+    int32_t from_annal = -1;      // index into Society::annals: where it came from (-1 if independent)
+    int32_t from_cell = -1;       // immediate giver's cell (-1 if none)
+    std::array<int32_t, 2> rests{{-1, -1}};    // earlier annal indices this discovery rested on
+    std::array<uint8_t, 2> causes{{255, 255}}; // WorkedOut: top 1-2 web::Signal indices that drove it
+};
 }  // namespace culture
 
 // A village's culture (saved with the village).
 struct GroupCulture {
     std::array<float, culture::kPractices> use{};    // how fully they practise each, 0 to 1
     std::array<float, culture::kPractices> heard{};  // how much they have seen of it, 0 to 1 (known at 1)
-    std::array<float, culture::kPractices> need{};   // what their own trouble has taught (invented at 1)
+    std::array<float, culture::kPractices> need{};   // the trouble that pushes them to it (it fades: culture::kNeedDecay)
+    std::array<float, culture::kPractices> work{};   // how far they have worked it out, against their region's hidden amount
+    std::array<uint8_t, culture::kPractices> route{};    // the route they came to it by (culture::kTaught: from others)
+    std::array<uint8_t, culture::kPractices> against{};  // why they don't use it (culture::Against)
     std::array<int32_t, culture::kPractices> from{}; // the people they learned it from (their own: invented)
+    std::array<int32_t, culture::kPractices> annal{};    // Society::annals index for how they got it (-1: none yet)
+    std::array<float, culture::kPractices> idle_since{}; // era year since which a known practice went unused (-1: in use or unknown)
+    int8_t trying = -1;                              // what they are nearest to working out (culture::trying; derived each year, not saved)
     uint32_t known = 0;                              // practices they know (bit per practice)
     uint32_t stone = 0;                              // made of stone, short of timber (bit per practice): an adaptation
     double war_hands = 0.0;                          // the share of their hands at war this season
@@ -224,19 +321,34 @@ struct GroupCulture {
     double tribute = 0.0;                            // food paid to the chief's seat at the last harvest
     double given = 0.0;                              // food the seat sent them this year
     double seat_days = -1.0;                         // days from the chief's seat, within its reach (-1: beyond it, or no chief)
-    GroupCulture() { from.fill(-1); }
+    GroupCulture() {
+        from.fill(-1);
+        annal.fill(-1);
+        idle_since.fill(-1.0f);
+        route.fill(culture::kTaught);
+        against.fill(static_cast<uint8_t>(culture::Against::Unknown));
+    }
     bool knows(int p) const { return (known >> p) & 1u; }
-    // A teacher's lesson: p and all it rests on (culture::requires_known, followed down)
+    // A teacher's lesson: p and all it rests on (the web's needs, followed down)
     // become known, learned from `people`. Returns whether p was new to them.
     bool teach(int p, int32_t people);
     bool uses(int p) const { return use[p] >= culture::kUsed; }
-    // The village body holds the first kFirstPractices; the capabilities after
-    // them are saved in the society's appendix (save version 32).
+    // The village body holds the first kFirstPractices; those up to kOldPractices
+    // are saved in the society's appendix (save version 32), the rest with the web.
     void save(ByteWriter &w) const;
     bool load(ByteReader &r);
     void save_more(ByteWriter &w) const;
     bool load_more(ByteReader &r);
 };
+
+namespace culture {
+// Why this village doesn't use a thing it knows, naming the work that fills its hands.
+std::string why_not(int p, const GroupCulture &g);
+// The thing it is nearest to working out for itself, once that shows (kTrying) and while the
+// trouble that drives it lasts: -1 if none.
+int trying(uint64_t seed, int32_t region, const GroupCulture &g);
+}  // namespace culture
+
 
 // A people's culture (saved with the people).
 struct PeopleCulture {
@@ -272,10 +384,16 @@ struct PeopleCulture {
     }
     void save(ByteWriter &w) const;
     bool load(ByteReader &r);
-    void save_more(ByteWriter &w) const;   // the capabilities after the first five (save version 32)
+    void save_more(ByteWriter &w) const;   // the capabilities up to kOldPractices (save version 32)
     bool load_more(ByteReader &r);
     bool load_practices(ByteReader &r, int from, int to);
 };
+
+// The web's part of every village's culture, and all there is of the things after kOldPractices for
+// villages and peoples (save version 58). Everything goes under its own name, so that the web can
+// grow without breaking a world.
+void save_web(ByteWriter &w, const std::vector<const GroupCulture *> &villages, const std::vector<const PeopleCulture *> &peoples);
+bool load_web(ByteReader &r, const std::vector<GroupCulture *> &villages, const std::vector<PeopleCulture *> &peoples);
 
 // Two peoples' speech and memory of each other (saved with their contact).
 struct ContactCulture {

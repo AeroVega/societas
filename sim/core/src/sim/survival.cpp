@@ -30,7 +30,7 @@ bool Survival::load(ByteReader &r, int cells) {
         return false;
     cache.fill(0);
     for (int k = 0; k < economy::kKinds; ++k) {
-        if (k >= economy::kCopper && k < economy::kWild) continue;
+        if (k >= economy::kCopper && k != economy::kWild) continue;
         if (!detail::get_finite(r, cache[k]) || cache[k] < 0.0 || (!economy::is_food(k) && cache[k] != 0.0))
             return false;
     }
@@ -275,14 +275,20 @@ void survival_finish(Ctx &x, Group &g, const LandYield &y, const SeasonWeather &
 
     // Start sowing after the site can keep enough of one harvest to reach
     // the next one. Villages can also live off fishing, gathering or herds.
+    // Phase 3: a village that thrives on wild land with weirs or tended groves
+    // keeps its way of life unless crowding or hunger pushes it to domesticate,
+    // or (when it already carries seed) fields clearly outproduce its wild food.
     // Living Resources: only a crop they hold, or one that grows wild here, can be sown.
     if (sy != 3 || h.home != Home::Village || g.way == Way::Farming || !h.wintered) return;
+    const bool wild_way = g.way == Way::Foraging && (g.culture.uses(culture::kWeirs) || g.culture.uses(culture::kTendedWild));
+    if (wild_way && !(g.tamed & living::kFood) && !g.econ.hungry_year && y.forage >= n * 1.5) return;
     bool wild_crop = false;
     const int crop = usable_kind(x, g, false, &wild_crop);
     if (crop < 0) return;
     const double grain = y.fields * kind_factor(x.world, g, crop, g.cell, 0) + y.floodplain * kind_factor(x.world, g, crop, g.cell, 1);
     const double herd_food = y.herd * (g.way == Way::Herding ? living::herd_factor(x.world, g, g.cell) : 1.0);
-    if (grain > std::max(n * 1.45, y.forage * 0.7) && grain > herd_food &&
+    const double forage_bar = wild_way ? y.forage * 1.5 : y.forage * 0.7;
+    if (grain > std::max(n * 1.45, forage_bar) && grain > herd_food &&
         y.rain_mm * w.rain + (y.river ? 160.0 : 0.0) >= people::kDryFarmMinMm && invest(g, 0.035, 0.24)) {
         tame(x, g, crop, wild_crop, nullptr);
         g.way = Way::Farming;

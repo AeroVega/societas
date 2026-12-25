@@ -98,6 +98,7 @@ StartAssessor::StartAssessor(const Simulation &sim, std::shared_ptr<const Hardsh
     sim.settled_land_normals(temp, rain);
     owned_->build(grid, sim.elevation(), sea, sim.params().radius_km, sim.config().seed, temp, rain, {0.0, 0.0, 1.0}, {}, {},
                   sim.config().drainage_rule);
+    owned_->set_ore_rule(sim.config().ore_rule);
     // The riches the player placed are there from the start.
     Society endowed;
     endowed.play.edits = endowment_edits(sim.craft(), *grid, sim.elevation(), sea, sim.params().radius_km, 1);
@@ -329,10 +330,43 @@ StartReading StartAssessor::read(const Vec3 &direction) {
                                   : winter > 0.15 ? "Winters are cool: a hearth and some shelter will see them through."
                                                   : "The cold is mild; they need little more than shelter."});
     r.begins.push_back({"Shelter", "Carried shelters; they sleep where the band stops."});
-    // Salt and neighbours come from the area's own hardship readings.
+    // Salt, stone & ore, and neighbours. Tell the player honestly what lies near and what must be traded for.
     r.begins.push_back({"Salt", r.area.readings[kSaltAccess].cause + (r.area.readings[kSaltAccess].place.empty()
                                                                        ? std::string()
                                                                        : " (" + r.area.readings[kSaltAccess].place + ")")});
+    {
+        const double cell_km = 1.0746 * std::sqrt(4.0 * kPi / g.cell_count()) * w.radius_km();
+        const int near_rings = std::max(2, static_cast<int>(std::ceil(220.0 / cell_km)));
+        const int trade_rings = std::max(near_rings + 1, static_cast<int>(std::ceil(650.0 / cell_km)));
+        uint32_t near_ore = 0, trade_ore = 0;
+        for (const int c : w.rings(r.cell, trade_rings)) {
+            if (!w.drainage().land[c]) continue;
+            const auto rock = w.outcrop(c);
+            if (!economy::is_mineral(rock.good)) continue;
+            const double d = w.distance_km(r.cell, c);
+            if (d <= 220.0) near_ore |= 1u << rock.good;
+            else if (d <= 650.0) trade_ore |= 1u << rock.good;
+        }
+        auto list_ores = [](uint32_t mask) {
+            std::vector<std::string> names;
+            for (const int k : {economy::kCopper, economy::kIron, economy::kTin, economy::kCoal, economy::kLead,
+                                economy::kSilver, economy::kGold, economy::kObsidian, economy::kLodestone, economy::kSulfur})
+                if ((mask >> k) & 1u) names.push_back(economy::good_name(k));
+            std::string out;
+            for (size_t i = 0; i < names.size(); ++i)
+                out += (i ? (i + 1 == names.size() ? " and " : ", ") : "") + names[i];
+            return out;
+        };
+        const uint32_t only_trade = trade_ore & ~near_ore;
+        std::string ore_text;
+        if (near_ore) ore_text = "Near the homeland: " + list_ores(near_ore) + ".";
+        else ore_text = "No metal or coal beds lie close to the homeland.";
+        if (!((near_ore >> economy::kCopper) & 1u))
+            ore_text += ((only_trade >> economy::kCopper) & 1u) ? " Copper lies within trading range."
+                                                               : " No copper lies nearby; smiths will have to trade far for it.";
+        if (only_trade) ore_text += " Within wider reach: " + list_ores(only_trade) + ".";
+        r.begins.push_back({"Stone and ore", ore_text});
+    }
     r.begins.push_back({"Neighbours", "None yet: no other people. " + r.area.readings[kIsolation].cause + "."});
     return r;
 }

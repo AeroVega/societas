@@ -50,6 +50,11 @@ void give(Group &g, int p, int32_t people, float use = 1.0f) {
     g.culture.from[p] = people;
 }
 
+// A village some years short of working a thing out: generations of trying are behind it.
+void nearly(Group &g, SocietyWorld &w, int p) {
+    g.culture.work[p] = static_cast<float>(std::max(0.0, hidden_amount(w.seed(), w.region_of(g.cell), p) - 0.02));
+}
+
 // A year's metal to hand: stock for this year, and last year's use, which
 // equips this year's workers (economy.cpp's mineral_share).
 void stock(Group &g, int k, double share = 1.0) {
@@ -76,9 +81,12 @@ TEST_CASE("copper working rests on a kiln's heat: no village knows it before it 
     Species sp = species_at(l);
     Society s = farming_society(w, sp);
     add_people(s, l.home, "Kiln");
-    const int32_t bare = add_group(s, w, dry_cell(l, w, 0.0, 0.0), 600.0, 1.2, 0).id;
+    Group &b = add_group(s, w, dry_cell(l, w, 0.0, 0.0), 600.0, 1.2, 0);
+    nearly(b, w, kCopperWork);
+    const int32_t bare = b.id;
     Group &k = add_group(s, w, dry_cell(l, w, -900.0, 0.0), 600.0, 1.2, 1);
     give(k, kPottery, 1);
+    nearly(k, w, kCopperWork);
     const int32_t potters = k.id;
     bool potters_first = false, ever_without = true;
     for (int y = 0; y < 40; ++y) {
@@ -121,14 +129,17 @@ TEST_CASE("bronze needs a second ore; iron comes without bronze") {
     Group &a = add_group(s, w, dry_cell(l, w, 0.0, 0.0), 600.0, 1.2, 0);
     give(a, kPottery, 0);
     give(a, kCopperWork, 0);
+    nearly(a, w, kBronze);
     const int32_t copper_only = a.id;
     Group &b = add_group(s, w, dry_cell(l, w, -900.0, 0.0), 600.0, 1.2, 1);
     give(b, kPottery, 1);
     give(b, kCopperWork, 1);
+    nearly(b, w, kBronze);
     const int32_t alloy = b.id;
     Group &c = add_group(s, w, dry_cell(l, w, 0.0, 900.0), 600.0, 1.2, 2);
     give(c, kPottery, 2);
     give(c, kPlough, 2);  // they know digging
+    nearly(c, w, kIronWork);
     const int32_t iron = c.id;
     for (int y = 0; y < 50; ++y) {
         if (Group *g = s.group(copper_only)) stock(*g, economy::kCopper);
@@ -456,8 +467,8 @@ TEST_CASE("a teacher's lesson brings what a capability rests on (the callings' h
     CHECK(c.heard[kBronze] == 1.0f);
     GroupCulture d;
     CHECK(d.teach(kRoads, 3));
-    CHECK(d.knows(kWheel));                // roads rest on the wheel
-    CHECK(d.from[kWheel] == 3);
+    CHECK(!d.knows(kWheel));               // a road for feet rests on nothing: one of its two routes needs no wheel
+    CHECK(d.from[kRoads] == 3);
     CHECK_FALSE(d.teach(kRoads, 4));       // known already: not new
     CHECK(d.from[kRoads] == 3);
     GroupCulture e;

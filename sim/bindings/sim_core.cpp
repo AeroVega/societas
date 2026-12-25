@@ -614,6 +614,8 @@ void SimCore::_bind_methods() {
     ClassDB::bind_method(D_METHOD("get_economy", "group"), &SimCore::get_economy);
     ClassDB::bind_method(D_METHOD("get_town_activity"), &SimCore::get_town_activity);
     ClassDB::bind_method(D_METHOD("get_culture", "people"), &SimCore::get_culture);
+    ClassDB::bind_method(D_METHOD("get_place_ways", "group"), &SimCore::get_place_ways);
+    ClassDB::bind_method(D_METHOD("get_way_story", "group", "practice", "annal_id"), &SimCore::get_way_story, DEFVAL(-1));
     ClassDB::bind_method(D_METHOD("get_trade_view", "now_years", "shown_closed_years"), &SimCore::get_trade_view);
     ClassDB::bind_method(D_METHOD("land_samples", "center", "radius_km", "directions", "exaggeration"),
                          &SimCore::land_samples);
@@ -1067,6 +1069,7 @@ Array SimCore::knowledge_info() const {
             e["latest_years"] = last;
         }
         e["using_now"] = using_now;
+        e["seen"] = so.mode != core::PlayMode::Chronicles || !at.empty() || using_now > 0;
         out.push_back(e);
     }
     return out;
@@ -1271,7 +1274,14 @@ Dictionary SimCore::ledger_book() const {
         PackedFloat64Array first_years, latest_years, latest_people_years;
         PackedStringArray name, first_people, first_place, latest_people, latest_place, latest_people_new;
         PackedVector3Array first_dir, latest_dir;
+        // In Chronicles the book names a thing only once some place has used it: its scope grows with
+        // the peoples (docs/technology-web.md). Sandbox shows it all.
+        bool unseen = false;
         for (const auto &r : b.knowledge) {
+            if (so.mode == core::PlayMode::Chronicles && r.places == 0 && r.peoples == 0) {
+                unseen = true;
+                continue;
+            }
             practice.push_back(r.practice);
             name.push_back(String::utf8(core::culture::practice_name(r.practice)));
             places.push_back(r.places);
@@ -1289,7 +1299,8 @@ Dictionary SimCore::ledger_book() const {
             latest_people_years.push_back(r.latest_people_years);
         }
         Dictionary t;
-        t["count"] = static_cast<int64_t>(b.knowledge.size());
+        t["count"] = static_cast<int64_t>(practice.size());
+        t["unseen"] = unseen;
         t["practice"] = practice;
         t["name"] = name;
         t["places"] = places;
@@ -2450,10 +2461,12 @@ Dictionary SimCore::get_culture(int people) const {
     Array practices;
     for (int k = 0; k < core::culture::kPractices; ++k) {
         int using_n = 0, knowing = 0;
+        std::array<int, core::culture::kLastAgainst + 1> against{};  // villages that know it and don't use it, by the reason
         for (const auto &g : so.groups)
             if (g.people == p.id) {
                 using_n += g.culture.uses(k) ? 1 : 0;
                 knowing += g.culture.knows(k) ? 1 : 0;
+                if (g.culture.knows(k) && !g.culture.uses(k)) ++against[std::min<size_t>(g.culture.against[k], against.size() - 1)];
             }
         if (knowing == 0) continue;
         Dictionary pr;
@@ -2463,6 +2476,11 @@ Dictionary SimCore::get_culture(int people) const {
         pr["does"] = String(core::culture::practice_does(k));
         pr["villages"] = using_n;
         pr["knowing"] = knowing;
+        // Why most of those who know it don't use it ("" when they all do, or are only now taking it up).
+        size_t most = static_cast<size_t>(core::culture::Against::Unknown);
+        for (size_t w = 0; w < against.size(); ++w)
+            if (against[w] > against[most]) most = w;
+        pr["why_not"] = String::utf8(core::culture::why_not(k, static_cast<uint8_t>(most)).c_str());
         pr["word"] = String::utf8(pc.word[k].c_str());
         pr["word_from"] = pc.word_from[k] >= 0 && pc.word_from[k] != p.id
                               ? String::utf8(core::people_label(so, sp, pc.word_from[k]).c_str()) : String();
@@ -2471,6 +2489,25 @@ Dictionary SimCore::get_culture(int people) const {
         pr["own"] = pc.learned_from[k] == p.id;   // they worked it out themselves
         pr["since"] = pc.practice_since[k];
         pr["record"] = pc.practice_record[k];
+        int32_t sample_group = -1;
+        float best_use = -1.0f;
+        for (const auto &g : so.groups)
+            if (g.people == p.id && g.culture.knows(k) && g.culture.use[k] > best_use) {
+                best_use = g.culture.use[k];
+                sample_group = g.id;
+            }
+        int32_t people_annal = -1;
+        for (int32_t ai = 0; ai < static_cast<int32_t>(so.annals.size()); ++ai) {
+            const auto &a = so.annals[static_cast<size_t>(ai)];
+            if (a.practice == k && a.people == p.id &&
+                (a.kind == core::culture::AnnalKind::WorkedOut || a.kind == core::culture::AnnalKind::Learned ||
+                 a.kind == core::culture::AnnalKind::Carried)) {
+                people_annal = ai;
+                break;
+            }
+        }
+        pr["sample_group"] = sample_group;
+        pr["annal"] = people_annal;
         practices.push_back(pr);
     }
     cu["practices"] = practices;
@@ -2499,6 +2536,498 @@ Dictionary SimCore::get_culture(int people) const {
     }
     cu["speech"] = speech;
     return cu;
+}
+
+// What one place does with what it knows (the technology web): the practices it uses, those it knows and
+// doesn't use, with its own reason, and what its trouble is driving it to try. The Chronicles don't name
+// a thing no one there has worked out yet.
+namespace {
+
+bool practice_world_known(const core::Society &so, int p) {
+    if (p < 0 || p >= core::culture::kPractices) return false;
+    for (const auto &g : so.groups)
+        if (g.culture.knows(p)) return true;
+    for (const auto &f : so.first_uses)
+        if (f.practice == p) return true;
+    for (const auto &a : so.annals)
+        if (a.practice == p) return true;
+    return false;
+}
+
+String annal_place_name(const core::Snapshot &s, int32_t group_id, int32_t cell) {
+    if (group_id >= 0) {
+        if (const core::Group *g = s.society.group(group_id)) {
+            const std::string &n = g->name.empty() ? g->place : g->name;
+            if (!n.empty()) return String::utf8(n.c_str());
+        }
+    }
+    if (cell >= 0 && s.grid && cell < s.grid->cell_count()) {
+        for (const auto &g : s.society.groups)
+            if (g.cell == cell) {
+                const std::string &n = g.name.empty() ? g.place : g.name;
+                if (!n.empty()) return String::utf8(n.c_str());
+            }
+        return String::utf8(core::region_name(s.config.seed, s.grid->center(cell), &s.society.names).c_str());
+    }
+    return String("an older place");
+}
+
+String annal_kind_str(core::culture::AnnalKind k) {
+    using core::culture::AnnalKind;
+    switch (k) {
+        case AnnalKind::WorkedOut: return "worked_out";
+        case AnnalKind::Learned: return "learned";
+        case AnnalKind::Carried: return "carried";
+        case AnnalKind::Lapsed: return "lapsed";
+        case AnnalKind::Refused: return "refused";
+    }
+    return "unknown";
+}
+
+String annal_how_label(const core::Snapshot &s, const core::culture::Annal &a) {
+    using core::culture::AnnalKind;
+    using core::culture::LearnWay;
+    switch (a.kind) {
+        case AnnalKind::WorkedOut:
+            if (a.from_annal >= 0 && static_cast<size_t>(a.from_annal) < s.society.annals.size()) {
+                const auto &src = s.society.annals[static_cast<size_t>(a.from_annal)];
+                return String("Worked out after hearing of it from ") + annal_place_name(s, src.group, src.cell);
+            }
+            return "Worked out here";
+        case AnnalKind::Learned: {
+            const String from_p = a.from_cell >= 0 ? annal_place_name(s, -1, a.from_cell)
+                                                   : (a.from_annal >= 0 && static_cast<size_t>(a.from_annal) < s.society.annals.size()
+                                                          ? annal_place_name(s, s.society.annals[static_cast<size_t>(a.from_annal)].group,
+                                                                             s.society.annals[static_cast<size_t>(a.from_annal)].cell)
+                                                          : String());
+            if (a.how == static_cast<uint8_t>(LearnWay::War))
+                return from_p.is_empty() ? String("Seen across a war front") : String("Seen in war against ") + from_p;
+            if (a.how == static_cast<uint8_t>(LearnWay::GreatPerson))
+                return from_p.is_empty() ? String("Taught by a Great Person") : String("Taught by a Great Person from ") + from_p;
+            return from_p.is_empty() ? String("Learned along a trade link") : String("Learned by trade from ") + from_p;
+        }
+        case AnnalKind::Carried: {
+            const String from_p = a.from_cell >= 0 ? annal_place_name(s, -1, a.from_cell) : String();
+            return from_p.is_empty() ? String("Carried by migrants") : String("Carried by migrants from ") + from_p;
+        }
+        case AnnalKind::Lapsed: return "Fell out of use";
+        case AnnalKind::Refused: return "Known a century without use";
+    }
+    return "";
+}
+
+void append_arc(PackedVector3Array &path, const Vector3 &a, const Vector3 &b) {
+    if (a.length_squared() < 1e-6f || b.length_squared() < 1e-6f) return;
+    const Vector3 na = a.normalized(), nb = b.normalized();
+    const float angle = na.angle_to(nb);
+    if (angle < 1e-4f) {
+        if (path.is_empty()) path.push_back(na);
+        return;
+    }
+    const int steps = std::clamp(static_cast<int>(std::ceil(angle / 0.04f)), 2, 24);
+    for (int i = path.is_empty() ? 0 : 1; i <= steps; ++i) {
+        const float t = static_cast<float>(i) / static_cast<float>(steps);
+        path.push_back(na.slerp(nb, t).normalized());
+    }
+}
+
+}  // namespace
+
+Dictionary SimCore::get_place_ways(int group) const {
+    Dictionary d;
+    const std::shared_ptr<const core::Snapshot> snap = current_snapshot();
+    const core::Snapshot &s = *snap;
+    const core::Society &so = s.society;
+    const bool fog = so.mode == core::PlayMode::Chronicles;
+    for (const core::Group &g : so.groups) {
+        if (g.id != group || (g.survival.mobile() && g.culture.known == 0)) continue;
+        PackedStringArray uses;
+        Array used;
+        Array idle;
+        Array hearing;
+        for (int p = 0; p < core::culture::kPractices; ++p) {
+            const size_t q = static_cast<size_t>(p);
+            if (!g.culture.knows(p)) {
+                if (g.culture.heard[q] >= static_cast<float>(core::culture::kHeardOf) && (!fog || practice_world_known(so, p))) {
+                    Dictionary h;
+                    h["practice"] = p;
+                    h["name"] = String(core::culture::practice_name(p));
+                    h["share"] = g.culture.heard[q];
+                    const int32_t aid = g.culture.annal[q];
+                    if (aid >= 0 && static_cast<size_t>(aid) < so.annals.size()) {
+                        const auto &a = so.annals[static_cast<size_t>(aid)];
+                        h["from_place"] = annal_place_name(s, a.group, a.cell);
+                    }
+                    hearing.push_back(h);
+                }
+                continue;
+            }
+            const int32_t aid = g.culture.annal[q];
+            Dictionary orig;
+            if (aid >= 0 && static_cast<size_t>(aid) < so.annals.size()) {
+                const auto &a = so.annals[static_cast<size_t>(aid)];
+                orig["annal"] = aid;
+                orig["kind"] = annal_kind_str(a.kind);
+                orig["how"] = annal_how_label(s, a);
+                orig["years"] = a.years;
+                orig["place"] = annal_place_name(s, a.group, a.cell);
+                orig["here"] = a.group == g.id || a.cell == g.cell;
+            } else {
+                orig["annal"] = -1;
+                const bool own = g.culture.from[q] < 0 || g.culture.from[q] == g.people;
+                orig["kind"] = own ? "worked_out" : "learned";
+                orig["how"] = own ? String("Worked out by their people")
+                                  : String("Learned from ") + String::utf8(core::people_label(so, s.species, g.culture.from[q]).c_str());
+                orig["years"] = -1.0;
+                orig["here"] = false;
+            }
+            if (g.culture.uses(p)) {
+                uses.push_back(core::culture::practice_name(p));
+                Dictionary u;
+                u["practice"] = p;
+                u["name"] = String(core::culture::practice_name(p));
+                u["short"] = String(core::culture::practice_short(p));
+                u["use"] = g.culture.use[q];
+                u["annal"] = orig["annal"];
+                u["kind"] = orig["kind"];
+                u["how"] = orig["how"];
+                u["years"] = orig["years"];
+                u["here"] = orig["here"];
+                u["place"] = orig["place"];
+                used.push_back(u);
+                continue;
+            }
+            Dictionary e;
+            e["practice"] = p;
+            e["name"] = String(core::culture::practice_name(p));
+            e["short"] = String(core::culture::practice_short(p));
+            const std::string why = core::culture::why_not(p, g.culture);
+            e["why"] = String::utf8(why.empty() ? "They are only now taking it up." : why.c_str());
+            e["idle_since"] = g.culture.idle_since[q];
+            e["idle_years"] = g.culture.idle_since[q] >= 0.0f ? std::max(0.0, s.era_years - static_cast<double>(g.culture.idle_since[q])) : 0.0;
+            e["annal"] = orig["annal"];
+            e["kind"] = orig["kind"];
+            e["how"] = orig["how"];
+            e["years"] = orig["years"];
+            e["here"] = orig["here"];
+            e["place"] = orig["place"];
+            idle.push_back(e);
+        }
+        d["uses"] = uses;
+        d["used"] = used;
+        d["idle"] = idle;
+        d["hearing"] = hearing;
+        const int t = g.culture.trying;
+        if (t >= 0) {
+            d["trying_for"] = String::utf8(core::culture::pushed_by(t, g.culture.route[static_cast<size_t>(t)]).c_str());
+            if (!fog || practice_world_known(so, t)) d["trying"] = String(core::culture::practice_name(t));
+        }
+        break;
+    }
+    return d;
+}
+
+Dictionary SimCore::get_way_story(int group, int practice, int annal_id) const {
+    Dictionary d;
+    const std::shared_ptr<const core::Snapshot> snap = current_snapshot();
+    const core::Snapshot &s = *snap;
+    const core::Society &so = s.society;
+    if (!s.grid) return d;
+    const int cells = s.grid->cell_count();
+    auto dir_of = [&](int32_t cell) -> Vector3 {
+        return cell >= 0 && cell < cells ? to_godot(s.grid->center(cell)) : Vector3();
+    };
+    const core::Group *g = group >= 0 ? so.group(group) : nullptr;
+    int p = practice;
+    int32_t focus_annal = annal_id;
+    if (focus_annal >= 0 && static_cast<size_t>(focus_annal) < so.annals.size()) {
+        if (p < 0) p = so.annals[static_cast<size_t>(focus_annal)].practice;
+    } else {
+        focus_annal = -1;
+    }
+    if (p < 0 || p >= core::culture::kPractices) return d;
+    if (so.mode == core::PlayMode::Chronicles && !practice_world_known(so, p)) return d;
+
+    if (g && focus_annal < 0) focus_annal = g->culture.annal[static_cast<size_t>(p)];
+    if (focus_annal < 0 && g) {
+        // Fallback for older saves or regions without a direct link: find earliest arrival annal for their people.
+        for (int32_t i = 0; i < static_cast<int32_t>(so.annals.size()); ++i) {
+            const auto &a = so.annals[static_cast<size_t>(i)];
+            if (a.practice == p && a.people == g->people &&
+                (a.kind == core::culture::AnnalKind::WorkedOut || a.kind == core::culture::AnnalKind::Learned ||
+                 a.kind == core::culture::AnnalKind::Carried)) {
+                focus_annal = i;
+                break;
+            }
+        }
+    }
+    const core::culture::Annal *fa =
+        focus_annal >= 0 && static_cast<size_t>(focus_annal) < so.annals.size() ? &so.annals[static_cast<size_t>(focus_annal)] : nullptr;
+    if (!g && !fa) return d;
+
+    const int32_t focus_people = g ? g->people : fa->people;
+    const int32_t focus_cell = g ? g->cell : fa->cell;
+    const core::People *pp = so.people_of(focus_people);
+
+    d["valid"] = true;
+    d["practice"] = p;
+    d["annal"] = focus_annal;
+    d["name"] = String(core::culture::practice_name(p));
+    d["short"] = String(core::culture::practice_short(p));
+    d["does"] = String(core::culture::practice_does(p));
+    d["fits"] = String(core::culture::practice_fits(p));
+    d["group"] = g ? g->id : (fa && so.group(fa->group) ? fa->group : -1);
+    d["place"] = annal_place_name(s, g ? g->id : (fa ? fa->group : -1), focus_cell);
+    d["direction"] = dir_of(focus_cell);
+    d["people"] = focus_people;
+    d["people_name"] = focus_people >= 0 ? String::utf8(core::people_label(so, s.species, focus_people).c_str()) : String();
+    if (pp) {
+        const auto &pc = pp->culture;
+        d["word"] = String::utf8(pc.word[static_cast<size_t>(p)].c_str());
+        d["word_from"] = pc.word_from[static_cast<size_t>(p)] >= 0 && pc.word_from[static_cast<size_t>(p)] != pp->id
+                             ? String::utf8(core::people_label(so, s.species, pc.word_from[static_cast<size_t>(p)]).c_str())
+                             : String();
+    } else {
+        d["word"] = String();
+        d["word_from"] = String();
+    }
+
+    // Status and "why not here" (for a live place).
+    if (g) {
+        const size_t q = static_cast<size_t>(p);
+        d["use"] = g->culture.use[q];
+        const std::string why = core::culture::why_not(p, g->culture);
+        const bool knows = g->culture.knows(p);
+        const bool uses = g->culture.uses(p);
+        const bool taking = knows && !uses && why.empty();
+        d["status"] = uses ? "using" : (taking ? "taking_up" : (knows ? "refused" : "historical"));
+        d["why_not"] = String::utf8(taking ? "They are only now taking it up." : why.c_str());
+        d["idle_since"] = g->culture.idle_since[q];
+        d["idle_years"] = g->culture.idle_since[q] >= 0.0f ? std::max(0.0, s.era_years - static_cast<double>(g->culture.idle_since[q])) : 0.0;
+        bool refused_recorded = false;
+        const int32_t reg = fa ? fa->region : -1;
+        for (const auto &a : so.annals)
+            if (a.kind == core::culture::AnnalKind::Refused && a.practice == p &&
+                (a.group == g->id || a.cell == g->cell || (reg >= 0 && a.region == reg))) {
+                refused_recorded = true;
+                break;
+            }
+        d["refusal_recorded"] = refused_recorded;
+    } else {
+        d["use"] = 0.0;
+        d["status"] = fa->kind == core::culture::AnnalKind::Refused
+                          ? "refused"
+                          : (fa->kind == core::culture::AnnalKind::Lapsed ? "lapsed" : "historical");
+        d["why_not"] = fa->kind == core::culture::AnnalKind::Refused
+                           ? String::utf8(core::culture::why_not(p, fa->route).c_str())
+                           : (fa->kind == core::culture::AnnalKind::Lapsed
+                                  ? String::utf8(core::culture::lapse_words(p, fa->route).c_str())
+                                  : String());
+        d["idle_since"] = -1.0;
+        d["idle_years"] = 0.0;
+        d["refusal_recorded"] = fa->kind == core::culture::AnnalKind::Refused;
+    }
+
+    // Latest lapse for this people (if any).
+    double lapsed_years = -1.0;
+    String lapsed_why;
+    for (int32_t i = static_cast<int32_t>(so.annals.size()) - 1; i >= 0; --i) {
+        const auto &a = so.annals[static_cast<size_t>(i)];
+        if (a.kind == core::culture::AnnalKind::Lapsed && a.practice == p && a.people == focus_people) {
+            lapsed_years = a.years;
+            lapsed_why = String::utf8(core::culture::lapse_words(p, a.route).c_str());
+            break;
+        }
+    }
+    d["lapsed_years"] = lapsed_years;
+    d["lapsed_why"] = lapsed_why;
+
+    // Walk origin chain backwards from focus_annal (or fa->from_annal if fa is Refused/Lapsed).
+    std::vector<int32_t> chain_ids;
+    int32_t cur = focus_annal;
+    if (fa && (fa->kind == core::culture::AnnalKind::Refused || fa->kind == core::culture::AnnalKind::Lapsed) && fa->from_annal >= 0)
+        cur = fa->from_annal;
+    std::set<int32_t> visited;
+    while (cur >= 0 && static_cast<size_t>(cur) < so.annals.size() && chain_ids.size() < 64 && visited.insert(cur).second) {
+        chain_ids.push_back(cur);
+        cur = so.annals[static_cast<size_t>(cur)].from_annal;
+    }
+    std::reverse(chain_ids.begin(), chain_ids.end());
+
+    Array chain;
+    PackedVector3Array path;
+    Vector3 prev_dir;
+    for (const int32_t id : chain_ids) {
+        const auto &a = so.annals[static_cast<size_t>(id)];
+        Dictionary hop;
+        hop["annal"] = id;
+        hop["kind"] = annal_kind_str(a.kind);
+        hop["label"] = annal_how_label(s, a);
+        hop["place"] = annal_place_name(s, a.group, a.cell);
+        hop["people"] = a.people >= 0 ? String::utf8(core::people_label(so, s.species, a.people).c_str()) : String();
+        hop["years"] = a.years;
+        hop["group"] = so.group(a.group) ? a.group : -1;
+        const Vector3 hd = dir_of(a.cell);
+        hop["direction"] = hd;
+        chain.push_back(hop);
+        if (prev_dir.length_squared() > 1e-6f && hd.length_squared() > 1e-6f) append_arc(path, prev_dir, hd);
+        if (hd.length_squared() > 1e-6f) prev_dir = hd;
+    }
+    // If inspecting a live place in the same region whose cell differs from the region's annal cell, end the trail right here.
+    if (g && !chain_ids.empty()) {
+        const auto &last = so.annals[static_cast<size_t>(chain_ids.back())];
+        if (last.cell != g->cell && last.group != g->id) {
+            const Vector3 gd = dir_of(g->cell);
+            Dictionary hop;
+            hop["annal"] = chain_ids.back();
+            hop["kind"] = "local";
+            hop["label"] = String("Reached here from nearby ") + annal_place_name(s, last.group, last.cell);
+            hop["place"] = annal_place_name(s, g->id, g->cell);
+            hop["people"] = focus_people >= 0 ? String::utf8(core::people_label(so, s.species, focus_people).c_str()) : String();
+            hop["years"] = -1.0;
+            hop["group"] = g->id;
+            hop["direction"] = gd;
+            chain.push_back(hop);
+            if (prev_dir.length_squared() > 1e-6f && gd.length_squared() > 1e-6f) append_arc(path, prev_dir, gd);
+        }
+    }
+    d["chain"] = chain;
+    d["path"] = path;
+
+    // "Why here" and birthplace details (from the focus annal and the chain's root WorkedOut annal).
+    const core::culture::Annal *root = !chain_ids.empty() ? &so.annals[static_cast<size_t>(chain_ids.front())] : nullptr;
+    if (fa) {
+        const bool stimulus = fa->kind == core::culture::AnnalKind::WorkedOut && fa->from_annal >= 0;
+        d["here_kind"] = stimulus ? "stimulus" : annal_kind_str(fa->kind);
+        d["here_years"] = fa->years;
+        d["here_how"] = annal_how_label(s, *fa);
+        d["here_at_place"] = g ? (fa->group == g->id || fa->cell == g->cell) : true;
+    } else if (g) {
+        const bool own = g->culture.from[static_cast<size_t>(p)] < 0 || g->culture.from[static_cast<size_t>(p)] == g->people;
+        d["here_kind"] = own ? "worked_out" : "learned";
+        d["here_years"] = pp ? pp->culture.practice_since[static_cast<size_t>(p)] : -1.0;
+        d["here_how"] = own ? String("Worked out by their people")
+                            : String("Learned from ") +
+                                  String::utf8(core::people_label(so, s.species, g->culture.from[static_cast<size_t>(p)]).c_str());
+        d["here_at_place"] = false;
+    }
+
+    const core::culture::Annal *why_src =
+        (fa && fa->kind == core::culture::AnnalKind::WorkedOut)
+            ? fa
+            : (root && root->kind == core::culture::AnnalKind::WorkedOut ? root : nullptr);
+    PackedStringArray causes;
+    Array rests;
+    if (why_src) {
+        d["route_by"] = String::utf8(core::culture::route_by(p, why_src->route));
+        for (int j = 0; j < std::min<int>(2, why_src->how); ++j) {
+            const char *cw = core::culture::signal_words(why_src->causes[static_cast<size_t>(j)]);
+            if (cw && *cw) causes.push_back(String::utf8(cw));
+        }
+        for (int j = 0; j < 2; ++j) {
+            const int32_t rid = why_src->rests[static_cast<size_t>(j)];
+            if (rid < 0 || static_cast<size_t>(rid) >= so.annals.size()) continue;
+            const auto &ra = so.annals[static_cast<size_t>(rid)];
+            if (ra.practice >= core::culture::kPractices) continue;
+            Dictionary r;
+            r["annal"] = rid;
+            r["practice"] = static_cast<int>(ra.practice);
+            r["name"] = String(core::culture::practice_name(ra.practice));
+            r["place"] = annal_place_name(s, ra.group, ra.cell);
+            r["years"] = ra.years;
+            r["years_before"] = std::max(0.0f, why_src->years - ra.years);
+            r["group"] = so.group(ra.group) ? ra.group : -1;
+            rests.push_back(r);
+        }
+        d["origin_place"] = annal_place_name(s, why_src->group, why_src->cell);
+        d["origin_people"] = why_src->people >= 0 ? String::utf8(core::people_label(so, s.species, why_src->people).c_str()) : String();
+        d["origin_years"] = why_src->years;
+        d["origin_group"] = so.group(why_src->group) ? why_src->group : -1;
+        d["origin_direction"] = dir_of(why_src->cell);
+    } else if (g && g->culture.route[static_cast<size_t>(p)] != core::culture::kTaught) {
+        d["route_by"] = String::utf8(core::culture::route_by(p, g->culture.route[static_cast<size_t>(p)]));
+    } else {
+        d["route_by"] = String();
+    }
+    d["causes"] = causes;
+    d["rests"] = rests;
+
+    // "What followed": regions/peoples that trace back to this annal, later discoveries that rested on it, and lapses/refusals.
+    const int32_t anchor = !chain_ids.empty() ? chain_ids.back() : focus_annal;
+    std::set<int32_t> desc_regions, desc_peoples;
+    float latest_desc = anchor >= 0 && static_cast<size_t>(anchor) < so.annals.size() ? so.annals[static_cast<size_t>(anchor)].years : 0.0f;
+    Array children, enabled, lapses;
+    if (anchor >= 0 && static_cast<size_t>(anchor) < so.annals.size()) {
+        const auto &anc = so.annals[static_cast<size_t>(anchor)];
+        // Mark every annal that descends from `anchor` via `from_annal` (indices always point to earlier entries).
+        std::vector<uint8_t> reaches(so.annals.size(), 0);
+        reaches[static_cast<size_t>(anchor)] = 1;
+        for (size_t i = static_cast<size_t>(anchor) + 1; i < so.annals.size(); ++i) {
+            const auto &a = so.annals[i];
+            const bool direct = a.from_annal == anchor;
+            const bool via_chain = a.from_annal >= 0 && static_cast<size_t>(a.from_annal) < i && reaches[static_cast<size_t>(a.from_annal)];
+            if (a.kind == core::culture::AnnalKind::Learned || a.kind == core::culture::AnnalKind::Carried ||
+                a.kind == core::culture::AnnalKind::WorkedOut) {
+                if (via_chain) {
+                    reaches[i] = 1;
+                    if (a.region >= 0 && a.region != anc.region) desc_regions.insert(a.region);
+                    if (a.people >= 0 && a.people != anc.people) desc_peoples.insert(a.people);
+                    latest_desc = std::max(latest_desc, a.years);
+                    if (direct && children.size() < 6) {
+                        Dictionary ch;
+                        ch["annal"] = static_cast<int32_t>(i);
+                        ch["kind"] = annal_kind_str(a.kind);
+                        ch["label"] = annal_how_label(s, a);
+                        ch["place"] = annal_place_name(s, a.group, a.cell);
+                        ch["people"] = a.people >= 0 ? String::utf8(core::people_label(so, s.species, a.people).c_str()) : String();
+                        ch["years"] = a.years;
+                        ch["group"] = so.group(a.group) ? a.group : -1;
+                        ch["direction"] = dir_of(a.cell);
+                        children.push_back(ch);
+                    }
+                }
+                if (a.kind == core::culture::AnnalKind::WorkedOut && (a.rests[0] == anchor || a.rests[1] == anchor) &&
+                    a.practice < core::culture::kPractices && enabled.size() < 6) {
+                    Dictionary en;
+                    en["annal"] = static_cast<int32_t>(i);
+                    en["practice"] = static_cast<int>(a.practice);
+                    en["name"] = String(core::culture::practice_name(a.practice));
+                    en["place"] = annal_place_name(s, a.group, a.cell);
+                    en["people"] = a.people >= 0 ? String::utf8(core::people_label(so, s.species, a.people).c_str()) : String();
+                    en["years"] = a.years;
+                    en["group"] = so.group(a.group) ? a.group : -1;
+                    en["direction"] = dir_of(a.cell);
+                    enabled.push_back(en);
+                }
+            } else if ((a.kind == core::culture::AnnalKind::Lapsed || a.kind == core::culture::AnnalKind::Refused) &&
+                       (a.from_annal == anchor || (a.practice == p && a.people == anc.people && a.years >= anc.years)) &&
+                       lapses.size() < 4) {
+                Dictionary lp;
+                lp["annal"] = static_cast<int32_t>(i);
+                lp["kind"] = annal_kind_str(a.kind);
+                lp["place"] = annal_place_name(s, a.group, a.cell);
+                lp["people"] = a.people >= 0 ? String::utf8(core::people_label(so, s.species, a.people).c_str()) : String();
+                lp["years"] = a.years;
+                lp["why"] = a.kind == core::culture::AnnalKind::Lapsed
+                                ? String::utf8(core::culture::lapse_words(p, a.route).c_str())
+                                : String::utf8(core::culture::why_not(p, a.route).c_str());
+                lp["group"] = so.group(a.group) ? a.group : -1;
+                lp["direction"] = dir_of(a.cell);
+                lapses.push_back(lp);
+            }
+        }
+        d["spread_regions"] = static_cast<int64_t>(desc_regions.size());
+        d["spread_peoples"] = static_cast<int64_t>(desc_peoples.size());
+        d["spread_span"] = std::max(0.0f, latest_desc - anc.years);
+    } else {
+        d["spread_regions"] = 0;
+        d["spread_peoples"] = 0;
+        d["spread_span"] = 0.0;
+    }
+    d["children"] = children;
+    d["enabled"] = enabled;
+    d["lapses"] = lapses;
+    return d;
 }
 
 // Sprint 11: one village's goods, last full year: made, used, received, sent; stocks; work given to trade.
