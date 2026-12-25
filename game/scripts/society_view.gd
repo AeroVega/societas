@@ -46,6 +46,7 @@ const VILLAGE_SHIFT := 0.46
 
 const GPU_RIVER_WINDOW_KM := 1250.0
 const GPU_RIVER_RECENTER_KM := 250.0
+const GPU_RIVER_LOW := 0.06          # a flight's place counts once it is this near the ground (planet radii)
 
 var main: Node
 var _settlements: MultiMeshInstance3D
@@ -1025,18 +1026,25 @@ func _finish_river_gpu(discard: bool) -> void:
 
 func _update_river_window() -> void:
 	_finish_river_gpu(false)
-	if not main.region_view.low or not _has_river_segments or not river_mask.has_global:
+	var ahead: Array = main.region_view.ahead
+	if (not main.region_view.low and ahead.is_empty()) or not _has_river_segments or not river_mask.has_global:
 		return
 	var pkm := _planet_km()
-	var dist_km: float = main.rig.target.angle_to(river_mask.gpu_center) * pkm
-	if dist_km > GPU_RIVER_WINDOW_KM * 0.75:
+	# A flight says where it will be: the rivers there are laid out while it is on its way, and nothing waits for
+	# them. (Coming down far from the last ones stopped the picture for up to a quarter of a second, twice.)
+	var centre: Vector3 = main.rig.target
+	for v: Dictionary in ahead:
+		centre = v["target"]
+		if float(v["dist"]) < GPU_RIVER_LOW:
+			break
+	var dist_km: float = centre.angle_to(river_mask.gpu_center) * pkm
+	if dist_km > GPU_RIVER_WINDOW_KM * 0.75 and ahead.is_empty():
 		_finish_river_gpu(true)
 		river_mask.apply_prepared_gpu_data(main.sim.prepare_river_gpu_window(
 			main.rig.target, pkm, GPU_RIVER_WINDOW_KM))
 		main.region_view.set_river_mask(river_mask)
 	elif _river_gpu_task < 0 and dist_km > GPU_RIVER_RECENTER_KM:
 		var req_serial := _river_gpu_serial
-		var centre: Vector3 = main.rig.target
 		var sim_ref: SimCore = main.sim
 		var result_box := [{}]
 		_river_gpu_box = result_box

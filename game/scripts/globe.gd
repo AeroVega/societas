@@ -846,9 +846,8 @@ func set_show_sun(on: bool) -> void:
 # Haze whitens and thickens the rim, ash browns it, thick air reddens it, and
 # ice makes it brighter and whiter (light bounces between ice and air).
 func set_sky(sky: Dictionary) -> void:
-	var tau: Vector3 = sky.get("tau_air", Vector3(0.131, 0.199, 0.354))
-	_set_surface("tau_air", tau)
-	_cloud_material.set_shader_parameter("tau_air", tau)
+	_tau_air = sky.get("tau_air", Vector3(0.131, 0.199, 0.354))
+	_lay_tau()
 	var haze: float = sky.get("mean_haze", 0.0)
 	var ash: float = sky.get("mean_ash", 0.0)
 	var ice: float = sky.get("ice_share", 0.0)
@@ -879,6 +878,21 @@ func set_sky(sky: Dictionary) -> void:
 	var colour := Color(1.0, 0.93, 0.78) * Color(light.x / peak, light.y / peak, light.z / peak)
 	_sun_material.set_shader_parameter("colour", colour)
 	_sun_material.set_shader_parameter("brightness", clampf(0.35 + 0.65 * light.y, 0.3, 1.0))
+
+
+# The air before there was oxygen in it: a tawny haze, and iron in the sea (the age of life's film; 0 in play).
+func set_early_air(amount: float) -> void:
+	if amount == _early_air:
+		return
+	_early_air = amount
+	RenderingServer.global_shader_parameter_set("u_early_air", amount)
+	_lay_tau()
+
+
+func _lay_tau() -> void:
+	var tau := _tau_air + Vector3(0.05, 0.17, 0.46) * _early_air
+	_set_surface("tau_air", tau)
+	_cloud_material.set_shader_parameter("tau_air", tau)
 
 
 # Where lava glows: each as {direction, shown, reach_km}.
@@ -937,6 +951,8 @@ func set_sky_shown(amount: float) -> void:
 
 
 var _sun_sent := Vector3.INF
+var _tau_air := Vector3(0.131, 0.199, 0.354)
+var _early_air := 0.0
 var _dn_sent := -1.0
 var _season_sent := -999.0
 var _reduced_sent := -1
