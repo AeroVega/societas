@@ -111,6 +111,31 @@ func _run() -> void:
 		_check(heard.x > 0.02 and heard.x < 0.995, "%s sounds" % piece)
 		deck.player.queue_free()
 		await process_frame
+	# A chapter that begins under the sea has a piece for it, and hands over where it comes out.
+	var ashore := {"kind": 3}   # LifePassages.ASHORE, which cannot be named here either
+	var on := func(): return sound._decks.filter(func(d): return d.target > 0.0).map(func(d): return d.piece)
+	sound.life("way", ashore)
+	_check(on.call() == ["life_deep"], "the way ashore begins in the sea")
+	sound.life("ashore", ashore)
+	_check(on.call() == ["life_shore"], "and the shore's piece takes over from it")
+	sound.life("rest", ashore)
+	_check(on.call() == ["life_shore"], "come to the rest too soon, it is the one that goes on")
+	for chapter in sound.CHAPTERS:
+		var its: Array = sound.CHAPTERS[chapter]
+		_check(its[1] < float(sound._lengths[its[0]]), "%s is still playing when its chord comes" % its[0])
+	# All of a struck stone is in its first instant, so it has to be up from the start, not from the next
+	# frame on. Without a screen frames are too short to show the difference: at 30 a second they are not.
+	Engine.max_fps = 30
+	game.settings.music = 0
+	game.settings.ambience = 100
+	await create_timer(0.4).timeout
+	var before := await _sample(0.3)
+	var softest := 1.0
+	for i in 5:
+		sound.life("knap", {"kind": 6})
+		softest = minf(softest, (await _sample(0.3)).x)
+	_check(softest > before.x + 0.15, "the crack of every struck stone is heard")
+	Engine.max_fps = 0
 	AudioServer.remove_bus_effect(0, AudioServer.get_bus_effect_count(0) - 1)
 	game.settings.music = 50
 	game.settings.ambience = 50

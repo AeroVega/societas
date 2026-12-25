@@ -16,8 +16,9 @@ const BEDS := [preload("res://assets/audio/wind.wav"), preload("res://assets/aud
 const NEBULA := preload("res://assets/audio/nebula.wav")
 const SWELL := preload("res://assets/audio/swell.wav")
 const IMPACT := preload("res://assets/audio/impact.wav")
-# The ages of life: through the sea's surface, and the first stone struck.
+# The ages of life: through the sea's surface, what sweeps over the picture, and the first stone struck.
 const PLUNGE := preload("res://assets/audio/plunge.wav")
+const SWEEP := preload("res://assets/audio/sweep.wav")
 const KNAP := preload("res://assets/audio/knap.wav")
 const SCORE := "res://assets/audio/score/"
 const STEMS := ["ground", "hands", "voice"]
@@ -29,9 +30,10 @@ const AGES := ["hearth", "long_walk", "deep_water", "long_night"]
 const HARD := "long_night"      # when people go hungry
 # The ages between them (scripts/life). Each chapter has a piece that begins with its low flight
 # and has its great chord so many seconds on, where the chapter's name comes: written to
-# life_passages.gd's times (tools/score.py the_ages). The flights round the planet take turns.
-const CHAPTERS := {0: ["life_world", 0.0], 1: ["life_sea", 8.6], 2: ["life_air", 26.0], 3: ["life_shore", 10.0],
-	4: ["life_roots", 25.0], 5: ["life_hard", 14.6], 6: ["life_home", 31.5]}
+# life_passages.gd's times (tools/score.py the_ages). A third name is a piece of its own for the way
+# there, until the cue "ashore". The flights round the planet take turns.
+const CHAPTERS := {0: ["life_world", 0.0], 1: ["life_sea", 8.6], 2: ["life_air", 32.5], 3: ["life_shore", 10.0, "life_deep"],
+	4: ["life_roots", 25.0], 5: ["life_hard", 14.6], 6: ["life_home", 40.95]}
 const ROUNDS := ["life_race", "life_rise"]
 const RESTS := [17.0, 24.0, 20.0, 31.0]  # seconds of quiet after a piece
 const SWELL_S := 10.0 # from the swell's start to the blow it leads to
@@ -158,7 +160,7 @@ func _files(piece: String) -> Array:
 
 
 func _chapter_pieces() -> Array:
-	return CHAPTERS.values().map(func(c): return c[0])
+	return CHAPTERS.values().map(func(c): return c[0]) + CHAPTERS.values().filter(func(c): return c.size() > 2).map(func(c): return c[2])
 
 
 # Read beside the game, so that starting a piece never stops a frame.
@@ -303,6 +305,10 @@ func life(cue: String, chapter: Dictionary) -> void:
 				deck.hushed = true
 			_quiet(1.3)
 			if music and not its.is_empty():
+				_start(its[2] if its.size() > 2 else its[0])
+		"ashore":      # out of the sea: the shore's piece takes over
+			_quiet(1.2)
+			if music:
 				_start(its[0])
 		"rest":
 			# Come to sooner than its music would have it: that goes on from the great chord.
@@ -327,10 +333,14 @@ func life(cue: String, chapter: Dictionary) -> void:
 			_skipped = false
 			_cut = 1.0
 			_play_cue(PLUNGE, 0.34, 1.35, true)
+		"sweep":
+			_skipped = false
+			_cut = 1.0
+			_play_cue(SWEEP, 0.42, randf_range(0.92, 1.06), true)
 		"knap":
 			_skipped = false
 			_cut = 1.0
-			_play_cue(KNAP, 0.40, randf_range(0.94, 1.06), true)
+			_play_cue(KNAP, 0.40, randf_range(0.94, 1.06), true, 0.0, true)
 
 
 # What sounds makes way for what comes; nothing else begins by itself.
@@ -387,14 +397,16 @@ func opening(cue: String) -> void:
 		_start("film_" + cue)
 
 
-func _play_cue(sound: AudioStream, gain: float, pitch: float, world_sound := false, from := 0.0) -> void:
+# "struck": heard from its first instant. The others come up over a frame, which would swallow the
+# crack of a stone: all of it is in the first 15 ms.
+func _play_cue(sound: AudioStream, gain: float, pitch: float, world_sound := false, from := 0.0, struck := false) -> void:
 	for p in _cues:
 		if not p.playing:
 			p.stream = sound
 			p.pitch_scale = pitch
 			p.set_meta("gain", gain)
 			p.set_meta("world_sound", world_sound)
-			p.volume_linear = 0.00001
+			p.volume_linear = maxf(0.00001, gain * float(Game.settings.ambience if world_sound else Game.settings.music) / 100.0 * _cut * _duck) if struck else 0.00001
 			p.play(from)
 			return
 
