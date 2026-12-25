@@ -15,6 +15,7 @@ Completed sprint reports and capture archives are retired once their behavior li
 ## Reports awaiting review
 
 - [Legendary beasts and rare wildlife](legendary-beasts.md): eight giants that very few worlds have, how rare they measure, what an encounter does to a society, films, performance and a playtest guide. **It gives the secret away.**
+- [The technology web](../technology-web.md): how knowledge arises, spreads, is refused and is lost. Phase 1 (the fourteen practices on the new rules) and four new entries for life without fields and at sea are built and need Connie's judgement in play, above all of the pace.
 - [The Age of Life](age-of-life.md): the interactive journey from the finished planet to its first people, with films of three worlds, an edited run, checks, performance and an owner playtest guide.
 - [First Light](first-light.md): the new title, New Game and planet formation film, with clips of each way through, checks and performance.
 - [Building a living planet](living-planet.md): the worldbuilding toolbox before the age of life, terrain shaped at every scale, a sea that follows its coasts, impacts, volcanoes and natural riches, with films, measurements and an owner playtest guide.

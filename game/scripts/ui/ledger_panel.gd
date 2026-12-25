@@ -447,10 +447,12 @@ func _summary_text() -> String:
 			for r in int(k.get("count", 0)):
 				if float(k.latest_people_years[r]) >= 0.0 and (latest < 0 or float(k.latest_people_years[r]) > float(k.latest_people_years[latest])):
 					latest = r
+			# Chronicles keeps what nobody has come to yet out of the book.
+			var more := " Others are written here when some place first uses them." if k.get("unseen", false) else ""
 			if latest < 0:
-				return "No people has taken up a capability yet."
+				return "No people has taken up a capability yet." + more
 			return "Most recently, %s took up %s (%s %d). Click a row to see where it spread." % [Part2Hud.chip_name({"name": k.latest_people_new[latest]}),
-				String(k.name[latest]), Game.part2_year_word(), Game.part2_year(float(k.latest_people_years[latest]))]
+				String(k.name[latest]), Game.part2_year_word(), Game.part2_year(float(k.latest_people_years[latest]))] + more
 		4:
 			if _record.is_empty():
 				return "No entries in the record yet."

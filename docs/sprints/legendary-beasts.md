@@ -142,7 +142,7 @@ Each frame result is the mean of two passes of 400 frames, taken in turn, with t
 - **The smallest look small.** The camera stops about 115 m away, so a veilwing or a gloamstrider covers a few dozen pixels.
 - **They hide when time runs fast.** Above one week a second they are not drawn, because a season would pass in moments. Pause or slow down to look.
 - **Fishing.** A stranded giant feeds a village and fear sends boats round. Catches themselves do not change.
-- **Save versions.** This branch writes version 59. Open PR #117 writes 58, which this branch refuses in words. Merge #117 first, then remove `kUnmergedSaveVersion`.
+- **Save version.** This branch writes version 61. Versions 51 to 60 load.
 
 ## Playtest guide
 

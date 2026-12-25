@@ -861,7 +861,9 @@ static func odd_boat(bkey: String, ow: Dictionary, biome: int, s: float, r: floa
 # outriggers where the craft is simple, the plank boats between, and a ship leading a skilled
 # port's boats: a dhow on the dry and savanna coasts, a junk on the tropical forest coasts, a cog
 # elsewhere. `k` is the boat's place in the harbour's row, `r` its hash, 0..1.
-static func harbour_boat(base: String, craft: int, biome: int, k: int, r: float) -> String:
+static func harbour_boat(base: String, craft: int, biome: int, k: int, r: float, used := 0) -> String:
+	if used & (1 << OUTRIGGER) and k % 2 == 0:
+		return "boats/outrigger"   # every other boat where they sail them, whatever the land
 	if craft == 2:
 		if k != 0 or base != "boats/moored":
 			return base
@@ -1850,6 +1852,9 @@ const IRON := 9
 const WHEEL := 10
 const ROADS := 11
 const MASONRY := 12
+const WEIRS := 14
+const TENDED_WILD := 15
+const OUTRIGGER := 16
 const RUN_M := 8.0                   # one palisade or wall model's length
 
 
@@ -2303,7 +2308,7 @@ func _harbour(items: Array, stretches: Array, chunk: Dictionary, id: int, g: Dic
 		var n_boats := clampi(1 + int(log(1.0 + maxf(amount, port_flow)) / log(10.0)), 1, 4)
 		for k in n_boats:
 			var bp := shore_pt + toward * (0.65 + 0.52 * k) + side * (0.78 if k % 2 == 0 else -0.78)
-			var bkey := odd_boat(harbour_boat("boats/moored", craft, biome, k, _hash(id, k + 307)), _ctx.otherworld, biome,
+			var bkey := odd_boat(harbour_boat("boats/moored", craft, biome, k, _hash(id, k + 307), used), _ctx.otherworld, biome,
 				_hash(id, k + 331), _hash(id, k + 353))
 			var b := _item(bkey, c, f, bp.x, bp.y, unit * float(BOAT_SCALE.get(bkey, 1.1)), 0.0, -1, biome, id + k, float(BOB))
 			b.face = _offset(c, f, bp.x + toward.x, bp.y + toward.y)
@@ -2341,7 +2346,8 @@ func _harbour(items: Array, stretches: Array, chunk: Dictionary, id: int, g: Dic
 		# Storm-closed / idle: zero crane, zero bobbing boats, boats drawn ashore tilted & still, empty skids on quay.
 		for k in 2:
 			var bp := shore_pt - toward * (1.05 + 0.35 * k) + side * beach_sign * (0.95 + 0.65 * k)
-			var bkey := odd_boat(harbour_boat("boats/rowing" if k == 0 else "boats/moored", craft, biome, k + 1, _hash(id, k + 307)),
+			var bkey := odd_boat(harbour_boat("boats/rowing" if k == 0 else "boats/moored", craft, biome, k + 1, _hash(id, k + 307),
+				int(g.get("practices", 0))),
 				_ctx.otherworld, biome, _hash(id, k + 331), _hash(id, k + 353))
 			var b := _item(bkey, c, f, bp.x, bp.y, unit, 0.0, -1, biome, id + k, 0.0)
 			b.face = _offset(c, f, bp.x + side.x * beach_sign, bp.y + side.y * beach_sign)

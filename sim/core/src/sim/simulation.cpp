@@ -1524,10 +1524,6 @@ bool Simulation::read_info(const uint8_t *data, size_t size, SaveInfo &out, std:
         error = "unsupported save version " + std::to_string(out.version);
         return false;
     }
-    if (out.version == kUnmergedSaveVersion) {
-        error = "saved by a test build of the technology web, which this version cannot read";
-        return false;
-    }
     if (out.version < kOldestSaveVersion) {
         error = "saved by an older version of Societas (save version " + std::to_string(out.version) +
                 "); this version loads save versions " + std::to_string(kOldestSaveVersion) + " to " +
@@ -1553,10 +1549,6 @@ bool Simulation::load(const uint8_t *data, size_t size, std::string &error) {
     }
     if (!r.get(version) || version < 1 || version > kSaveVersion) {
         error = "unsupported save version " + std::to_string(version);
-        return false;
-    }
-    if (version == kUnmergedSaveVersion) {
-        error = "saved by a test build of the technology web, which this version cannot read";
         return false;
     }
     if (version < kOldestSaveVersion) {
@@ -1697,6 +1689,7 @@ bool Simulation::load(const uint8_t *data, size_t size, std::string &error) {
         error = "corrupt rivers";
         return false;
     }
+    const int32_t ore_rule = version >= 60 ? 1 : 0;
     Craft made;
     if (version < 53) {
         made.rules = 0;  // its volcanoes stay as they were
@@ -1738,6 +1731,7 @@ bool Simulation::load(const uint8_t *data, size_t size, std::string &error) {
     cfg.developer_mode = developer_mode != 0;
     cfg.circulation = loaded_climate->circulation();
     cfg.drainage_rule = drainage_rule;
+    cfg.ore_rule = intelligence ? static_cast<int>(society.ore_rule) : ore_rule;
     config_ = cfg;
     params_ = params.clamped();
     // One sea level in Part 2: the society's, frozen at the commit.
@@ -1785,6 +1779,7 @@ bool Simulation::load(const uint8_t *data, size_t size, std::string &error) {
     tectonics_ = std::move(plates);
     rebuild_tectonics();
     society_world_ = SocietyWorld{};
+    society_world_.set_ore_rule(config_.ore_rule);
     if (locked()) {
         refresh_regional();
         // The frozen climate's seasons, recorded again from the saved base
@@ -2091,6 +2086,7 @@ void Simulation::emerge() {
     // play back from a year recorded now (decision 1).
     climate_->freeze(species_.emerged_years, drivers(o));
     society_ = Society{};
+    society_.ore_rule = static_cast<uint8_t>(std::clamp(config_.ore_rule, 0, 1));
     society_.sea_level_m = params_.ocean_level_m;
     // The natural endowment the player gave the planet: the resource editor's own edits, from before anyone was there.
     society_.play.edits = endowment_edits(craft_, *grid_, elevation_, params_.ocean_level_m, params_.radius_km, society_.play.next_edit);
@@ -2232,6 +2228,7 @@ void Simulation::build_society_world() {
     society_view_ = SocietyView{};  // derived from the world being rebuilt
     society_world_.build(grid_, elevation_, society_.sea_level_m, params_.radius_km, config_.seed, normal_temp_,
                          normal_rain_, species_.origin, society_.diversions, revealed_cells(society_), config_.drainage_rule);
+    society_world_.set_ore_rule(society_.ore_rule);
     // Restless Ground: the ground the frozen plates made (built once per planet state).
     if (!ground_ || ground_serial_ != tectonic_serial_ || ground_grid_ != grid_generation_) {
         ground_ = build_ground_map(*tect_field_, *grid_, &craft_);

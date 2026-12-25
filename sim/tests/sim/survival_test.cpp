@@ -279,7 +279,8 @@ TEST_CASE("a band with every reason to raise palisades learns nothing until it i
     for (int y = 0; y < 5; ++y) year();
     CHECK(s.groups.front().culture.known == 0u);
     CHECK(s.groups.front().culture.use[culture::kPalisades] == 0.0f);
+    CHECK(s.groups.front().culture.work[culture::kPalisades] == 0.0f);
     s.groups.front().survival.home = Home::Village;
-    year();
+    for (int y = 0; y < 10 && !s.groups.front().culture.knows(culture::kPalisades); ++y) year();  // a few years of raids
     CHECK(s.groups.front().culture.knows(culture::kPalisades));
 }

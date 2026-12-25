@@ -35,7 +35,7 @@ Remaining work from the [playtest review](docs/reviews/playtest-2026-12-13.md):
 ## 4. Deepen societies
 
 - Extend the land, river and sea network from district scale toward real crossings: fords, bridges, seasonal lake levels, ice and tidal bars, and roads the people build.
-- Grow the first model of practices, belief, speech and rule into technology, language families and larger polities from experience, geography and contact, without a fixed technology tree. Societies should be able to diverge, borrow, adapt and disappear without following one fixed path.
+- Grow the first model of practices, belief, speech and rule into technology, language families and larger polities from experience, geography and contact, without a fixed technology tree. Societies should be able to diverge, borrow, adapt and disappear without following one fixed path. The [technology web](docs/technology-web.md) sets out how, phase by phase.
 - Model how canals, terraces and fallow rotations change the land and its yields over generations.
 - Judge every Chronicles intervention against the world without it, as weather already is: a second world run off the tick, as the Flame's futures are, whose answer comes back as a command. Make a busy world's 30-year jump faster than its current 4 to 9 seconds.
 - Develop capabilities along multiple viable paths shaped by geography and contact. Use ages to describe what players see, never as a mandatory sequence or a global unlock.

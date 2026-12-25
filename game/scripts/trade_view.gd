@@ -20,7 +20,8 @@ extends Node3D
 
 const GOOD_COLOURS := [Color(0.97, 0.80, 0.36), Color(0.80, 0.56, 0.38), Color(0.56, 0.80, 0.96), Color(0.78, 0.76, 0.86),
 	Color(0.47, 0.72, 0.36), Color(0.78, 0.92, 0.46), Color("bc7751"), Color("a04b32"), Color("efe8c9"),
-	Color("7586a2"), Color("c6d6ec"), Color("ffc451"), Color("494546"), Color("e8dc43"), Color("f2ead8"), Color(0.7, 0.7, 0.7)]
+	Color("7586a2"), Color("c6d6ec"), Color("ffc451"), Color("494546"), Color("e8dc43"), Color("f2ead8"), Color(0.7, 0.7, 0.7),
+	Color("adb6bf"), Color("4a3d5c"), Color("4c688a")]
 const SEA := Color(0.80, 0.92, 1.0)
 const SICK_RETURN := 20  # sim living.h kSickReturn: years after which a sickness that died out can strike again
 const CLOSED := Color(0.75, 0.70, 0.66)
@@ -824,7 +825,7 @@ static func place_short(g: Dictionary) -> String:
 
 
 static func route_info(p: Dictionary, groups: Dictionary, so: Dictionary) -> Dictionary:
-	var goods: PackedStringArray = so.get("goods", PackedStringArray(["grain", "livestock", "fish", "salt", "timber", "fiber", "copper", "iron", "guano", "lead", "silver", "gold", "coal", "sulfur", "wool", "wild food"]))
+	var goods: PackedStringArray = so.get("goods", PackedStringArray(["grain", "livestock", "fish", "salt", "timber", "fiber", "copper", "iron", "guano", "lead", "silver", "gold", "coal", "sulfur", "wool", "wild food", "tin", "obsidian", "lodestone"]))
 	var lines: Array = []
 	var open_routes: Array = []
 	var closed_routes: Array = []
@@ -963,7 +964,7 @@ static func village_lines(g: Dictionary, so: Dictionary, econ: Dictionary = {}) 
 	var ec: Dictionary = econ if not econ.is_empty() else g.get("econ", {})
 	if ec.is_empty():
 		return []
-	var goods: PackedStringArray = so.get("goods", PackedStringArray(["grain", "livestock", "fish", "salt", "timber", "fiber", "copper", "iron", "guano", "lead", "silver", "gold", "coal", "sulfur", "wool", "wild food"]))
+	var goods: PackedStringArray = so.get("goods", PackedStringArray(["grain", "livestock", "fish", "salt", "timber", "fiber", "copper", "iron", "guano", "lead", "silver", "gold", "coal", "sulfur", "wool", "wild food", "tin", "obsidian", "lodestone"]))
 	var made: PackedFloat64Array = ec.get("made", PackedFloat64Array())
 	var got: PackedFloat64Array = ec.get("in", PackedFloat64Array())
 	var sent: PackedFloat64Array = ec.get("out", PackedFloat64Array())
@@ -973,7 +974,9 @@ static func village_lines(g: Dictionary, so: Dictionary, econ: Dictionary = {}) 
 	# What they make most of, a head (trade goods only).
 	var pop := maxf(float(g.get("population", 1.0)), 1.0)
 	var order: Array = []
-	for k in mini(made.size(), goods.size() - 1):
+	for k in mini(made.size(), goods.size()):
+		if k == 15:
+			continue
 		if made[k] > 0.05 * pop:
 			order.append(k)
 	order.sort_custom(func(x, y): return made[x] > made[y])
@@ -984,7 +987,9 @@ static func village_lines(g: Dictionary, so: Dictionary, econ: Dictionary = {}) 
 		lines.append("Makes " + ", ".join(parts))
 	var ins: Array = []
 	var outs: Array = []
-	for k in mini(made.size(), goods.size() - 1):
+	for k in mini(made.size(), goods.size()):
+		if k == 15:
+			continue
 		if got.size() > k and got[k] >= 1.0:
 			# Grain and livestock by the kinds the routes bring.
 			var bits := int(ec.get("grain_in", 0)) if k == 0 else (int(ec.get("livestock_in", 0)) if k == 1 else 0)
