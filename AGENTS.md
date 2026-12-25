@@ -28,6 +28,7 @@
 
 ## Fast feedback
 
+- In a new git worktree, run `tools/setup-worktree.ps1` before the first build. It copies the compiled `godot-cpp` from the main checkout in seconds; compiling it again takes about 9 minutes. T3 Code runs it when it creates a worktree, and running it twice is harmless.
 - While iterating on the simulation, build the tests and run only the affected ones from the repository root: `build/sim_tests.exe -tc="<name pattern>"`. For the whole suite use `tools/native-tests.ps1`, which runs it in parallel parts, not `build/sim_tests.exe` alone.
 - Run the Godot stage that covers the change: `tools/smoke-test.ps1 -Only smoke`, `opening` (title, new game, formation film) or `flow` (the play scene: time, undo, saves). Add `-NoBuild` only when the extension is current.
 - Run work that may take more than a few minutes in the background and wait for its completion notice instead of sleeping. A loop that polls a log must also stop when the process exits or reports failure.
