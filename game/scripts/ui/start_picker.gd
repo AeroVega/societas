@@ -41,7 +41,7 @@ func setup(main_node: Node) -> void:
 	add_child(_panel)
 	var parts := ShellTheme.dialog(_panel, GameShell.WIDTH - 40.0)
 	_panel.theme_type_variation = ""
-	_panel.add_theme_stylebox_override("panel", UiTheme._box(ShellTheme.SURFACE, Color(1, 1, 1, 0.10), 8, 20))
+	_panel.add_theme_stylebox_override("panel", UiTheme._elevated_box(ShellTheme.SURFACE, UiTheme.LINE, 5, 20, 8))
 	_panel.set_anchors_and_offsets_preset(Control.PRESET_TOP_RIGHT)
 	_panel.grow_horizontal = Control.GROW_DIRECTION_BEGIN
 	_panel.offset_right = -GameShell.EDGE

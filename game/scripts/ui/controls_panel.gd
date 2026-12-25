@@ -64,6 +64,7 @@ func _ready() -> void:
 	_edge.tooltip_text = "Move the view when the pointer touches the edge of the screen."
 	_edge.toggled.connect(func(on): Game.set_setting("edge_pan", on))
 	head.add_child(_edge)
+	add_child(GildedOrnament.divider("arc"))
 
 	var bar := HBoxContainer.new()
 	bar.add_theme_constant_override("separation", 12)

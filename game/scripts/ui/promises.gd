@@ -38,7 +38,7 @@ func setup(game: Node) -> void:
 	_board.add_child(_active_location)
 	for i in 3:
 		var ground := PanelContainer.new()
-		ground.add_theme_stylebox_override("panel", ShellTheme._row(ShellTheme.WELL, 12))
+		ground.add_theme_stylebox_override("panel", ShellTheme._row(ShellTheme.WELL, 12, UiTheme.LINE_FAINT))
 		var card := VBoxContainer.new()
 		ground.add_child(card)
 		card.add_child(UiTheme.heading(""))

@@ -42,13 +42,9 @@ func setup(main_node: Node) -> void:
 	offset_right = -12
 	offset_top = 118
 	offset_bottom = -12
-	var bg := StyleBoxFlat.new()
-	bg.bg_color = Color(UiTheme.PANEL_SOLID, 0.97)
-	bg.border_color = UiTheme.LINE
-	bg.set_border_width_all(1)
-	bg.set_corner_radius_all(8)
-	bg.set_content_margin_all(14)
+	var bg := UiTheme._elevated_box(Color(UiTheme.PANEL_SOLID, 0.975), Color(UiTheme.ACCENT, 0.44), 6, 16, 12)
 	add_theme_stylebox_override("panel", bg)
+	GildedOrnament.decorate(self, "dialog")
 	var col := VBoxContainer.new()
 	col.add_theme_constant_override("separation", 8)
 	add_child(col)
@@ -59,8 +55,8 @@ func setup(main_node: Node) -> void:
 	var title := Label.new()
 	title.text = "Ledger"
 	ShellTheme.set_font_size(title, ShellTheme.TITLE)
-	title.add_theme_font_override("font", ShellTheme.bold())
-	title.add_theme_color_override("font_color", UiTheme.ACCENT)
+	title.add_theme_font_override("font", ShellTheme.display())
+	title.add_theme_color_override("font_color", ShellTheme.GOLD_TITLE)
 	head.add_child(title)
 	_year = Label.new()
 	ShellTheme.set_font_size(_year, ShellTheme.BODY)

@@ -174,7 +174,7 @@ func _one_role(recurring: Array) -> void:
 		if int(voice["cell"]) != _watch_cell or int(voice["role"]) != _watch_role:
 			continue
 		var box := _box()
-		box.add_child(ShellTheme.label(Game.sentence(String(voice["label"])), ShellTheme.SECTION, ShellTheme.TEXT, ShellTheme.bold()))
+		box.add_child(ShellTheme.label(Game.sentence(String(voice["label"])), ShellTheme.SECTION, ShellTheme.GOLD_SOFT, ShellTheme.heading_font()))
 		box.add_child(ShellPage.small("This role is still here." if voice["active"] else "This role has fallen quiet."))
 		var direction: Vector3 = voice["direction"]
 		var go := ShellTheme.button("Go there", func(): main.travel.to(direction), "QuietButton")

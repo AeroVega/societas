@@ -295,8 +295,8 @@ func _draw() -> void:
 	var top_pad := 34.0
 	var bottom_pad := 34.0
 	_plot_rect = Rect2(left_pad, top_pad, maxf(size.x - left_pad - right_pad, 60.0), maxf(size.y - top_pad - bottom_pad, 80.0))
-	draw_rect(_plot_rect, Color(0, 0, 0, 0.28))
-	draw_rect(_plot_rect, Color(1, 1, 1, 0.09), false, 1.0)
+	draw_rect(_plot_rect, Color(0.028, 0.022, 0.017, 0.54))
+	draw_rect(_plot_rect, Color(UiTheme.ACCENT, 0.26), false, 1.0)
 
 	# Legend bar at top.
 	var lx := left_pad
@@ -353,7 +353,7 @@ func _draw() -> void:
 	for i in 5:
 		var t := float(i) / 4.0
 		var y := lerpf(_plot_rect.end.y, _plot_rect.position.y, t)
-		draw_line(Vector2(_plot_rect.position.x, y), Vector2(_plot_rect.end.x, y), Color(1, 1, 1, 0.08 if i > 0 else 0.14))
+		draw_line(Vector2(_plot_rect.position.x, y), Vector2(_plot_rect.end.x, y), Color(UiTheme.ACCENT, 0.11 if i > 0 else 0.22))
 		var lbl := _format_val(t * high, unit0)
 		var tw := font.get_string_size(lbl, HORIZONTAL_ALIGNMENT_LEFT, -1, fs).x
 		draw_string(font, Vector2(_plot_rect.position.x - tw - 8.0, y + font.get_ascent(fs) * 0.35), lbl, HORIZONTAL_ALIGNMENT_LEFT, -1, fs, ShellTheme.MUTED)
@@ -365,7 +365,7 @@ func _draw() -> void:
 		var yr := lerpf(y0, y1, t)
 		var x := lerpf(_plot_rect.position.x, _plot_rect.end.x, t)
 		if i > 0 and i < x_ticks - 1:
-			draw_line(Vector2(x, _plot_rect.position.y), Vector2(x, _plot_rect.end.y), Color(1, 1, 1, 0.05))
+			draw_line(Vector2(x, _plot_rect.position.y), Vector2(x, _plot_rect.end.y), Color(UiTheme.ACCENT, 0.07))
 		var lbl := "Yr %d" % Game.part2_year(yr)
 		var tw := font.get_string_size(lbl, HORIZONTAL_ALIGNMENT_LEFT, -1, fs).x
 		var lx_pos := clampf(x - tw * 0.5, _plot_rect.position.x, _plot_rect.end.x - tw)
@@ -435,13 +435,13 @@ func _draw() -> void:
 			if s.get("detail", false) and not _is_detailed(ai):
 				continue
 			var pt := Vector2(ax, y_of.call(_val(s.key, ai) * float(s.scale), high))
-			draw_circle(pt, 5.5, Color(0.05, 0.06, 0.08, 0.95))
+			draw_circle(pt, 5.5, Color(0.052, 0.041, 0.033, 0.95))
 			draw_circle(pt, 4.0, s.colour)
 		if not cmp.is_empty():
 			var cv := _compare_value_near(cmp, yrs[ai])
 			if cv.has("value"):
 				var cpt := Vector2(ax, y_of.call(float(cv.value) * float(cmp.scale), cmp_high))
-				draw_circle(cpt, 5.5, Color(0.05, 0.06, 0.08, 0.95))
+				draw_circle(cpt, 5.5, Color(0.052, 0.041, 0.033, 0.95))
 				draw_circle(cpt, 4.0, COL_COMPARE)
 		# Small year pill at top of crosshair when hovering or pinned.
 		if _hover_idx >= 0 or _pinned_idx >= 0:
@@ -454,8 +454,8 @@ func _draw() -> void:
 				tx = ax + 12.0
 			tx = clampf(tx, _plot_rect.position.x + 2.0, _plot_rect.end.x - tw - 2.0)
 			var pill := Rect2(tx, _plot_rect.position.y + 6.0, tw, fs + 8.0)
-			draw_rect(pill, Color(0.06, 0.07, 0.09, 0.92))
-			draw_rect(pill, Color(COL_A, 0.65), false, 1.0)
+			draw_rect(pill, Color(0.056, 0.046, 0.037, 0.95))
+			draw_rect(pill, Color(UiTheme.ACCENT, 0.70), false, 1.0)
 			draw_string(bold, Vector2(pill.position.x + 7.0, pill.position.y + fs + 1.0), tag, HORIZONTAL_ALIGNMENT_LEFT, -1, fs, ShellTheme.TEXT)
 
 	if valid_years <= 1 and _metric_needs_detail():

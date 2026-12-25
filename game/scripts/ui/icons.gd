@@ -34,10 +34,14 @@ class IconView extends Control:
 		if fill.a > 0.0:
 			draw_circle(r.get_center(), minf(r.size.x, r.size.y) * 0.5, fill)
 			r = r.grow(-minf(r.size.x, r.size.y) * 0.2)
-		UiIcons.draw(self, kind, r, colour)
+		if kind != "":
+			# Subtle engraved umber shadow gives drawn icons a carved gold-leaf presence.
+			var sr := Rect2(r.position + Vector2(0.0, 0.9), r.size)
+			UiIcons.draw(self, kind, sr, Color(0.03, 0.02, 0.01, colour.a * 0.50))
+			UiIcons.draw(self, kind, r, colour)
 
 
-static func view(kind: String, size_px := 18.0, c := Color(0.90, 0.91, 0.93)) -> IconView:
+static func view(kind: String, size_px := 18.0, c := UiTheme.TEXT) -> IconView:
 	return IconView.new(kind, size_px, c)
 
 
@@ -416,19 +420,22 @@ static func draw(ci: CanvasItem, kind: String, rect: Rect2, c: Color) -> void:
 
 
 # Sprint 9: a button that floats over the land on its own needs a solid
-# background to read on bright ground: the panel's colour, the accent when on.
+# background to read on bright ground: smoked obsidian with antique gold trim.
 static func solid(b: Button) -> Button:
 	var base := StyleBoxFlat.new()
 	base.bg_color = UiTheme.PANEL
-	base.border_color = UiTheme.LINE
+	base.border_color = UiTheme.LINE_STRONG
 	base.set_border_width_all(1)
-	base.set_corner_radius_all(8)
+	base.set_corner_radius_all(5)
 	base.set_content_margin_all(6)
+	base.shadow_color = Color(0.0, 0.0, 0.0, 0.36)
+	base.shadow_size = 4
 	var hover: StyleBoxFlat = base.duplicate()
-	hover.bg_color = Color(0.13, 0.14, 0.17, 0.96)
+	hover.bg_color = Color(0.12, 0.095, 0.068, 0.96)
+	hover.border_color = Color(UiTheme.ACCENT, 0.72)
 	var on: StyleBoxFlat = base.duplicate()
-	on.bg_color = Color(0.16, 0.14, 0.10, 0.96)
-	on.border_color = Color(UiTheme.ACCENT, 0.8)
+	on.bg_color = Color(0.18, 0.14, 0.085, 0.97)
+	on.border_color = Color(UiTheme.GOLD_BRIGHT, 0.88)
 	for st in ["normal", "focus", "disabled"]:
 		b.add_theme_stylebox_override(st, base)
 	b.add_theme_stylebox_override("hover", hover)

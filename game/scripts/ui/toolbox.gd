@@ -274,7 +274,7 @@ func _sync_age(state: Dictionary) -> void:
 
 func _card(box: Control, page: String) -> void:
 	var ground := PanelContainer.new()
-	ground.add_theme_stylebox_override("panel", UiTheme._box(ShellTheme.WELL, Color(1, 1, 1, 0.0), 6, 10))
+	ground.add_theme_stylebox_override("panel", UiTheme._box(ShellTheme.WELL, UiTheme.LINE_FAINT, 5, 10))
 	box.add_child(ground)
 	var inside := VBoxContainer.new()
 	inside.add_theme_constant_override("separation", 5)

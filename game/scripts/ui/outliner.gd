@@ -22,6 +22,7 @@ var _toggle: Button
 func setup(main_node: Node) -> void:
 	main = main_node
 	custom_minimum_size.x = WIDTH
+	GildedOrnament.decorate(self, "panel")
 	_box = VBoxContainer.new()
 	_box.add_theme_constant_override("separation", 4)
 	add_child(_box)
@@ -29,7 +30,8 @@ func setup(main_node: Node) -> void:
 	_box.add_child(head)
 	var title := Label.new()
 	title.text = "Following"
-	title.add_theme_font_override("font", ShellTheme.bold())
+	title.add_theme_font_override("font", ShellTheme.heading_font())
+	title.add_theme_color_override("font_color", ShellTheme.GOLD_TITLE)
 	title.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	head.add_child(title)
 	_toggle = UiTheme.button("Hide", func():

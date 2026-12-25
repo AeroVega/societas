@@ -45,12 +45,13 @@ func setup(main_node: Node) -> void:
 	name = "MapLayers"
 	custom_minimum_size.x = WIDTH
 	mouse_filter = Control.MOUSE_FILTER_STOP
+	GildedOrnament.decorate(self, "panel")
 	var column := VBoxContainer.new()
 	column.add_theme_constant_override("separation", 8)
 	add_child(column)
 	var head := HBoxContainer.new()
 	column.add_child(head)
-	_title = ShellTheme.label("", ShellTheme.SECTION, ShellTheme.TEXT, ShellTheme.bold())
+	_title = ShellTheme.label("", ShellTheme.SECTION, ShellTheme.GOLD_TITLE, ShellTheme.heading_font())
 	_title.autowrap_mode = TextServer.AUTOWRAP_OFF
 	head.add_child(_title)
 	_shut = UiIcons.button("close", "", _on_shut, "", 14.0)

@@ -29,11 +29,13 @@ func setup(main_node: Node) -> void:
 	add_child(_overlay)
 	_menu = PanelContainer.new()
 	_menu.theme_type_variation = "DialogPanel"
+	GildedOrnament.decorate(_menu, "dialog")
 	var box := VBoxContainer.new()
 	box.custom_minimum_size = Vector2(320, 0)
 	box.add_theme_constant_override("separation", 10)
 	_menu.add_child(box)
 	box.add_child(UiTheme.heading("Paused", ShellTheme.TITLE))
+	box.add_child(GildedOrnament.divider("arc"))
 	for item in [["Resume", close], ["Save game", _show_save], ["Load game", _show_load],
 			["Revert to last safe point", _revert], ["Back to before the age of life", _before_life],
 			["Options", _show_options], ["Quit to title", main.quit_to_title]]:

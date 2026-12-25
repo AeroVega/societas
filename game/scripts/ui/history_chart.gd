@@ -4,10 +4,10 @@
 # snapshot; this only draws them.
 extends Control
 
-const CO2_COLOR := Color(0.95, 0.72, 0.35)
-const TEMP_COLOR := Color(0.55, 0.78, 1.0)
-const GRID_COLOR := Color(1, 1, 1, 0.08)
-const TEXT_COLOR := Color(0.65, 0.68, 0.74)
+const CO2_COLOR := Color(0.96, 0.76, 0.38)
+const TEMP_COLOR := Color(0.58, 0.80, 0.96)
+const GRID_COLOR := Color(0.88, 0.70, 0.36, 0.13)
+const TEXT_COLOR := Color(0.76, 0.69, 0.57)
 
 var _time := PackedFloat64Array()
 var _co2_ppm := PackedFloat64Array()
@@ -48,7 +48,8 @@ func _draw() -> void:
 	var font := get_theme_default_font()
 	var fs := ShellTheme.px(ShellTheme.MIN_FONT)
 	var plot := Rect2(44, 6, size.x - 94, size.y - 26)
-	draw_rect(plot, Color(0, 0, 0, 0.25))
+	draw_rect(plot, Color(0.028, 0.022, 0.017, 0.56))
+	draw_rect(plot, Color(UiTheme.ACCENT, 0.22), false, 1.0)
 	for i in 4:
 		var y := plot.position.y + plot.size.y * i / 3.0
 		draw_line(Vector2(plot.position.x, y), Vector2(plot.end.x, y), GRID_COLOR)

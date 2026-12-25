@@ -59,7 +59,8 @@ func close(restore_pause := true) -> void:
 func _fill() -> void:
 	ShellTheme.empty(_box)
 	ShellTheme.empty(_foot)
-	_box.add_child(ShellTheme.label("Begin the age of life", ShellTheme.TITLE, ShellTheme.TEXT, ShellTheme.bold()))
+	_box.add_child(ShellTheme.label("Begin the age of life", ShellTheme.TITLE, ShellTheme.GOLD_TITLE, ShellTheme.display()))
+	_box.add_child(GildedOrnament.divider("arc"))
 	_box.add_child(ShellPage.para("Billions of years pass, and life takes hold of the world you made. You fly through them, and time stops at each great change: go on, or shape the land for what comes next."))
 	var ready: bool = preview.get("ready", false)
 	if not ready:

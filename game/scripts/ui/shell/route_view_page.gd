@@ -236,11 +236,11 @@ class RouteDiagram extends Control:
 		accessibility_name = ". ".join(words)
 
 	func _draw() -> void:
-		var bold := ShellTheme.bold()
+		var bold := ShellTheme.heading_font()
 		var face := ShellTheme.medium()
 		var plain := ShellTheme.regular()
-		draw_string(bold, Vector2(0, 18), near, HORIZONTAL_ALIGNMENT_LEFT, size.x * 0.5, ShellTheme.BODY, ShellTheme.TEXT)
-		draw_string(bold, Vector2(size.x * 0.5, 18), far, HORIZONTAL_ALIGNMENT_RIGHT, size.x * 0.5, ShellTheme.BODY, ShellTheme.TEXT)
+		draw_string(bold, Vector2(0, 18), near, HORIZONTAL_ALIGNMENT_LEFT, size.x * 0.5, ShellTheme.BODY, ShellTheme.GOLD_SOFT)
+		draw_string(bold, Vector2(size.x * 0.5, 18), far, HORIZONTAL_ALIGNMENT_RIGHT, size.x * 0.5, ShellTheme.BODY, ShellTheme.GOLD_SOFT)
 		var most := 1.0
 		for f in flows:
 			most = maxf(most, float(f["amount"]))

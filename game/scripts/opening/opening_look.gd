@@ -21,15 +21,15 @@ static func serif(size: int, apart := 0.0, weight := 400) -> Font:
 	return f
 
 
-# The game's theme on warm ground. Only colours change, so every panel keeps its measure.
+# The game's theme on warm ground, slightly translucent over the young star's field.
 static func theme() -> Theme:
 	if _theme != null:
 		return _theme
 	var t: Theme = Game.theme.duplicate(true)
 	for kind in ["PanelContainer", "DialogPanel", "BarePanel"]:
 		var s: StyleBoxFlat = t.get_stylebox("panel", kind)
-		s.bg_color = Color(CHARCOAL, 0.93)
-		s.border_color = Color(GOLD, 0.20)
+		s.bg_color = Color(CHARCOAL, 0.94)
+		s.border_color = Color(GOLD, 0.34 if kind == "DialogPanel" else 0.28)
 	_theme = t
 	return t
 

@@ -110,7 +110,7 @@ func setup(main_node: Node) -> void:
 	_flash.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
 	_flash.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	_flash.grow_vertical = Control.GROW_DIRECTION_BEGIN
-	_flash.add_theme_stylebox_override("normal", UiTheme._box(ShellTheme.SURFACE, Color(1, 1, 1, 0.16), 6, 10))
+	_flash.add_theme_stylebox_override("normal", UiTheme._elevated_box(ShellTheme.SURFACE, UiTheme.LINE_STRONG, 5, 10, 6))
 	_flash.hide()
 	add_child(_flash)
 	_build_alarm()
@@ -147,8 +147,9 @@ func _panel(anchor: int) -> PanelContainer:
 func _heading(parent: Control, text: String) -> void:
 	var l := Label.new()
 	l.text = text
-	l.add_theme_font_size_override("font_size", ShellTheme.SECTION)
-	l.add_theme_font_override("font", ShellTheme.bold())
+	ShellTheme.set_font_size(l, ShellTheme.SECTION)
+	l.add_theme_font_override("font", ShellTheme.heading_font())
+	l.add_theme_color_override("font_color", ShellTheme.GOLD_SOFT)
 	parent.add_child(l)
 
 
@@ -183,7 +184,7 @@ func _slider(parent: Control, key: String, title: String, lo: float, hi: float, 
 	row.add_child(name_label)
 	var value_label := Label.new()
 	value_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
-	value_label.add_theme_color_override("font_color", Color(0.75, 0.85, 1.0))
+	value_label.add_theme_color_override("font_color", UiTheme.VALUE)
 	row.add_child(value_label)
 	parent.add_child(row)
 	var s := HSlider.new()
@@ -406,16 +407,19 @@ func _build_alarm() -> void:
 	_alarm.offset_top = 70
 	_alarm.grow_horizontal = Control.GROW_DIRECTION_BOTH
 	var style: StyleBoxFlat = Game.theme.get_stylebox("panel", "PanelContainer").duplicate()
-	style.border_color = Color(UiTheme.WARN, 0.75)
+	style.border_color = Color(UiTheme.WARN, 0.80)
 	_alarm.add_theme_stylebox_override("panel", style)
+	GildedOrnament.decorate(_alarm, "dialog")
 	var col := VBoxContainer.new()
 	col.add_theme_constant_override("separation", 8)
 	_alarm.add_child(col)
 	_alarm_title = Label.new()
 	_alarm_title.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	_alarm_title.add_theme_font_override("font", ShellTheme.display())
 	_alarm_title.add_theme_font_size_override("font_size", 26)
 	_alarm_title.add_theme_color_override("font_color", UiTheme.WARN)
 	col.add_child(_alarm_title)
+	col.add_child(GildedOrnament.divider("rule"))
 	_alarm_text = Label.new()
 	_alarm_text.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	_alarm_text.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
@@ -522,7 +526,7 @@ func _build_help() -> void:
 	var head := HBoxContainer.new()
 	head.add_theme_constant_override("separation", 16)
 	_help_box.add_child(head)
-	var title := ShellTheme.label("Controls", ShellTheme.TITLE, ShellTheme.TEXT, ShellTheme.bold(), false)
+	var title := ShellTheme.label("Controls", ShellTheme.TITLE, ShellTheme.GOLD_TITLE, ShellTheme.display(), false)
 	head.add_child(title)
 	var spacer := Control.new()
 	spacer.size_flags_horizontal = Control.SIZE_EXPAND_FILL
@@ -535,6 +539,7 @@ func _build_help() -> void:
 		_help_filter = q.strip_edges().to_lower()
 		_fill_help())
 	head.add_child(_help_search)
+	_help_box.add_child(GildedOrnament.divider("arc"))
 	_help_list = VBoxContainer.new()
 	_help_list.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	_help_list.add_theme_constant_override("separation", 14)
@@ -642,7 +647,7 @@ func _help_grid(parent: Control, title: String, rows: Array) -> void:
 	grid.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	grid.add_theme_constant_override("h_separation", 20)
 	grid.add_theme_constant_override("v_separation", 6)
-	var pill := UiTheme._box(Color(1, 1, 1, 0.08), Color(1, 1, 1, 0.16), 4, 4)
+	var pill := UiTheme._box(Color(ShellTheme.ACCENT, 0.09), Color(ShellTheme.ACCENT, 0.30), 4, 4)
 	pill.content_margin_left = 8
 	pill.content_margin_right = 8
 	for pair in rows:
@@ -667,6 +672,7 @@ func _help_grid(parent: Control, title: String, rows: Array) -> void:
 
 func _build_busy() -> void:
 	_busy = _panel(Control.PRESET_CENTER)
+	GildedOrnament.decorate(_busy, "panel")
 	_busy.grow_horizontal = Control.GROW_DIRECTION_BOTH
 	_busy.grow_vertical = Control.GROW_DIRECTION_BOTH
 	var box := VBoxContainer.new()

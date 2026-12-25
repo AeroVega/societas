@@ -345,14 +345,15 @@ func _draw() -> void:
 	_visit_rects.clear()
 	var font := get_theme_default_font()
 	var bold := ShellTheme.bold()
+	var head_font := ShellTheme.heading_font()
 	var fs := ShellTheme.px(ShellTheme.BODY)
 	var fs_head := ShellTheme.px(ShellTheme.SMALL)
 	var rh := _row_h()
 	var hh := _head_h()
 	var w := _table_w()
 
-	# Header background.
-	draw_rect(Rect2(0, 0, w, hh), Color(1, 1, 1, 0.065))
+	# Header background: smoked warm gold wash.
+	draw_rect(Rect2(0, 0, w, hh), Color(UiTheme.ACCENT, 0.08))
 	var x := _x0()
 	for c in columns.size():
 		var col: Dictionary = columns[c]
@@ -361,23 +362,23 @@ func _draw() -> void:
 		var is_hov := c == _hover_col
 		if is_sort:
 			draw_rect(Rect2(x - 4.0, 0, cw, hh), Color(UiTheme.ACCENT, 0.16))
-			draw_rect(Rect2(x - 4.0, hh - 2.5, cw, 2.5), UiTheme.ACCENT)
+			draw_rect(Rect2(x - 4.0, hh - 2.5, cw, 2.5), UiTheme.GOLD_BRIGHT)
 		elif is_hov:
-			draw_rect(Rect2(x - 4.0, 0, cw, hh), Color(1, 1, 1, 0.06))
+			draw_rect(Rect2(x - 4.0, 0, cw, hh), Color(UiTheme.ACCENT, 0.08))
 		var title := String(col.title)
-		var colour := UiTheme.ACCENT if is_sort else (ShellTheme.TEXT if is_hov else ShellTheme.MUTED)
+		var colour := ShellTheme.GOLD_TITLE if is_sort else (ShellTheme.GOLD_SOFT if is_hov else ShellTheme.MUTED)
 		var right: bool = col.get("right", false)
 		var arrow_space := 16.0 if is_sort else 0.0
-		_text(bold, Vector2(x, hh * 0.5), title, cw - arrow_space, fs_head, colour, right)
+		_text(head_font, Vector2(x, hh * 0.5), title, cw - arrow_space, fs_head, colour, right)
 		if is_sort:
-			var tw := bold.get_string_size(title, HORIZONTAL_ALIGNMENT_LEFT, -1, fs_head).x
+			var tw := head_font.get_string_size(title, HORIZONTAL_ALIGNMENT_LEFT, -1, fs_head).x
 			var ax := (x + cw - 12.0) if right else minf(x + tw + 8.0, x + cw - 12.0)
 			var ay := hh * 0.5
 			var tri := PackedVector2Array([Vector2(ax - 4.5, ay - 2.5), Vector2(ax + 4.5, ay - 2.5), Vector2(ax, ay + 3.5)]) if sort_down \
 				else PackedVector2Array([Vector2(ax - 4.5, ay + 3.0), Vector2(ax + 4.5, ay + 3.0), Vector2(ax, ay - 3.0)])
-			draw_colored_polygon(tri, UiTheme.ACCENT)
+			draw_colored_polygon(tri, UiTheme.GOLD_BRIGHT)
 		x += cw
-	draw_line(Vector2(0, hh), Vector2(w, hh), Color(1, 1, 1, 0.14), 1.0)
+	draw_line(Vector2(0, hh), Vector2(w, hh), Color(UiTheme.ACCENT, 0.34), 1.0)
 
 	if order.is_empty():
 		_text(font, Vector2(12, hh + rh), "Nothing here yet." if filter_text == "" else "No match for \"%s\"." % filter_text,
@@ -396,9 +397,9 @@ func _draw() -> void:
 			break
 		var is_exp := expandable and expanded.has(r)
 		if i % 2 == 1:
-			draw_rect(Rect2(0, y, w, rh), Color(1, 1, 1, 0.028))
+			draw_rect(Rect2(0, y, w, rh), Color(UiTheme.ACCENT, 0.032))
 		if i == _hover or is_exp:
-			draw_rect(Rect2(0, y, w, rh), Color(UiTheme.ACCENT, 0.14 if is_exp else 0.10))
+			draw_rect(Rect2(0, y, w, rh), Color(UiTheme.ACCENT, 0.15 if is_exp else 0.10))
 		if follow_star:
 			var on: bool = is_followed.call(r)
 			UiIcons.draw(self, "followed" if on else "follow", Rect2(6, y + (rh - 16.0) * 0.5, 16, 16),
@@ -428,9 +429,9 @@ func _draw() -> void:
 			var lay := _detail_layout(r, w)
 			var dh := float(lay["height"])
 			var card := Rect2(0, y + rh, w, dh)
-			draw_rect(card, Color(0.095, 0.11, 0.14, 0.96))
+			draw_rect(card, Color(0.085, 0.068, 0.052, 0.97))
 			draw_rect(Rect2(4, y + rh + 4, 3, dh - 8), UiTheme.ACCENT)
-			draw_line(Vector2(0, card.end.y - 1.0), Vector2(w, card.end.y - 1.0), Color(1, 1, 1, 0.10))
+			draw_line(Vector2(0, card.end.y - 1.0), Vector2(w, card.end.y - 1.0), UiTheme.LINE_FAINT)
 			var dy := y + rh + 14.0
 			var dx := _x0() + 8.0
 			for blk in lay["blocks"]:

@@ -44,6 +44,7 @@ func setup(main_node: Node) -> void:
 	offset_right = PX + 28
 	offset_bottom = -12
 	mouse_filter = Control.MOUSE_FILTER_STOP
+	GildedOrnament.decorate(self, "panel")
 	tooltip_text = "The land around the view, 3,000 km across: each people's land in its colour, the villages, and where you are looking. Click to look there."
 	_rect = TextureRect.new()
 	_rect.custom_minimum_size = Vector2(PX, PX)
@@ -165,10 +166,13 @@ func _draw_overlay() -> void:
 	var at := view_point()
 	if at != Vector3.ZERO and _center != Vector3.ZERO:
 		var p := to_map(at) * s
-		_overlay.draw_arc(p, 7.0, 0.0, TAU, 24, Color(1, 1, 1, 0.9), 1.6, true)
-	# North is up on this map.
-	var font := get_theme_default_font()
-	_overlay.draw_string(font, Vector2(_overlay.size.x * 0.5 - 4.0, 13.0), "N", HORIZONTAL_ALIGNMENT_LEFT, -1, 11, Color(1, 0.6, 0.5))
+		_overlay.draw_arc(p, 7.5, 0.0, TAU, 28, Color(UiTheme.GOLD_BRIGHT, 0.92), 1.6, true)
+		_overlay.draw_arc(p, 4.5, 0.0, TAU, 20, Color(UiTheme.ACCENT, 0.55), 1.0, true)
+		for dir in [Vector2.UP, Vector2.DOWN, Vector2.LEFT, Vector2.RIGHT]:
+			_overlay.draw_line(p + dir * 7.5, p + dir * 10.5, Color(UiTheme.GOLD_BRIGHT, 0.85), 1.1, true)
+	# North is up on this map: serif N in burnished gold.
+	var font := ShellTheme.heading_font()
+	_overlay.draw_string(font, Vector2(_overlay.size.x * 0.5 - 4.0, 14.0), "N", HORIZONTAL_ALIGNMENT_LEFT, -1, 12, UiTheme.GOLD_BRIGHT)
 
 
 func _on_input(event: InputEvent) -> void:

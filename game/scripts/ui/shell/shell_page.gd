@@ -85,7 +85,7 @@ func section(heading: String) -> VBoxContainer:
 	var box := VBoxContainer.new()
 	box.add_theme_constant_override("separation", 8)
 	if heading != "":
-		box.add_child(ShellTheme.label(heading, ShellTheme.SECTION, ShellTheme.TEXT, ShellTheme.bold()))
+		box.add_child(ShellTheme.label(heading, ShellTheme.SECTION, ShellTheme.GOLD_SOFT, ShellTheme.heading_font()))
 	add_child(box)
 	return box
 
