@@ -26,7 +26,7 @@ The loop of acting, watching and comparing works, and so do the opening, the pre
 | 4 | [Let Time Run](#sprint-4-let-time-run) | Fewer, explained stops, and a 30-year skip worth earning | Changes pacing, so it needs its own playtest | **Done** ([#104](https://github.com/AeroVega/societas/pull/104)); Connie has yet to confirm the pace |
 | 5 | [Acts That Count](#sprint-5-acts-that-count) | Honest results, passes that reshape the land, places with their own names | Builds on settled pacing | Not started |
 | 6 | [The Land From Playing Height](#sprint-6-the-land-from-playing-height) | Forests, rivers and farms that hold up at regional zoom | Largest rendering job | Not started |
-| 7 | [Read the World](#sprint-7-read-the-world) | Larger text, real charts, a Ledger that explains itself | Independent; can move earlier | **Done**; Connie has yet to check readability and charts |
+| 7 | [Read the World](#sprint-7-read-the-world) | Larger text, real charts, a Ledger that explains itself | Independent; can move earlier | **Done** ([#109](https://github.com/AeroVega/societas/pull/109)); Connie has yet to check readability and charts |
 
 Steps 0 to 3 are firm. Check the order of the rest after the playtests that follow Sprints 2 and 4.
 
@@ -375,7 +375,7 @@ Widen the sounds and give each people its own style, so related peoples sound re
 
 **Goal:** a player can read, search and compare what the game already knows.
 
-**Done.** Checked on a copy of Connie's year-417 save and a fresh world at 1920 × 1080, backed by native simulation tests and headless Godot flow tests. Connie has not played it yet: see [the guide below](#sprint-7-playtest-guide).
+**Done** in one pull request, [#109](https://github.com/AeroVega/societas/pull/109). Checked on a copy of Connie's year-417 save and a fresh world at 1920 × 1080, backed by native simulation tests and headless Godot flow tests. Connie has not played it yet: see [the guide below](#sprint-7-playtest-guide).
 
 | # | Item | Status | What changed | Findings |
 | --- | --- | --- | --- | --- |
