@@ -21,13 +21,15 @@ const ORBIT_TILT := 58.0      # low enough to keep the limb and the stars in the
 const PACE := 0.46            # radians of the planet a second in the circling
 const LEAVE := 1.75           # it starts down this far before the place (radians along the way)
 const FOREST := [4, 8, 9, 13, 14]
+const SEA_MYR := 95.0         # how long before the first steps ashore the sea is looked into
 const GROW_MYR := 24.0        # a stand is grown this long after life reaches it (ages::kGreenYears, less a little)
 
 
 # A passage's way down to a chapter: {flight, eon: [[t, million years]..], sun: [[t, azimuth
 # from the heading, height]..], sun_rests: t, way: t its low flight begins (and its music, which is
 # written to the times that follow: soundscape.gd CHAPTERS), arrive: t the title comes, close: t
-# the close view opens or -1, close_to: t it ends or INF}.
+# the close view opens or -1, close_to: t it ends or INF, ends: the place it comes down to, cues:
+# [[t, what the music goes on to]..], early: [[t, how much of the air before oxygen]..]}. The close views' own times are in life_scenes/.
 static func down_to(main: Node, chapter: Dictionary, before: Dictionary, from: Dictionary, shown_myr: float) -> Dictionary:
 	var km := 1.0 / float(main.state["params"]["radius_km"])
 	var place: Vector3 = chapter["place"]
@@ -45,7 +47,7 @@ static func down_to(main: Node, chapter: Dictionary, before: Dictionary, from: D
 		t = clampf(1.2 + far * 3.0, 1.6, 6.0)
 		if far > 0.02:
 			keys.append({"t": t * 0.55, "at": _toward(from["at"], _d(way[0]), 0.55), "dist": maxf(from["dist"], minf(far * 1.1, 1.0)), "tilt": 46.0})
-	var out := {"eon": [[0.0, shown_myr]], "sun": [[0.0, 70.0, 42.0]], "close": -1.0, "close_to": INF, "way": t if int(chapter["kind"]) != WORLD else 0.0}
+	var out := {"eon": [[0.0, shown_myr]], "sun": [[0.0, 70.0, 42.0]], "close": -1.0, "close_to": INF, "way": t if int(chapter["kind"]) != WORLD else 0.0, "ends": way[1]}
 	match int(chapter["kind"]):
 		WORLD:
 			# What it is known by, one after another, and round between them.
@@ -86,33 +88,42 @@ static func down_to(main: Node, chapter: Dictionary, before: Dictionary, from: D
 			out["sun"].append([t, 150.0, 30.0])
 			out["close"] = t + 6.7
 			out["arrive"] = t + 8.6
-			keys.append({"t": t + 17.0, "at": way[1], "dist": 0.5 * km, "tilt": 24.0 if shore else 52.0})
+			# Behind the close view it goes back to where the place is known by its shore.
+			keys.append({"t": t + 13.0, "at": way[0].slerp(way[1], 0.965), "dist": 4.4 * km, "tilt": 15.0 if shore else 22.0})
+			keys.append({"t": t + 24.0, "at": way[0].slerp(way[1], 0.965), "dist": 4.4 * km, "tilt": 15.0 if shore else 22.0})
 		OXYGEN:
 			keys.append({"t": t, "at": way[0], "dist": 120.0 * km, "tilt": 19.0})
 			keys.append({"t": t + 3.6, "at": way[0].slerp(way[1], 0.75), "dist": 22.0 * km, "tilt": 14.0})
 			keys.append({"t": t + 6.6, "at": way[1], "dist": 2.2 * km, "tilt": 16.0})
 			keys.append({"t": t + 8.0, "at": _on(way[1], way[0], way[1], 1.2 * km), "dist": 2.6 * km, "tilt": 15.0})
+			keys.append({"t": t + 24.6, "at": _on(way[1], way[0], way[1], 2.4 * km), "dist": 4.6 * km, "tilt": 15.0})
 			# Up again, until the air itself is seen: the planet's edge with the day coming round it.
-			keys.append({"t": t + 21.0, "at": _on(way[1], way[0], way[1], 60.0 * km), "dist": 160.0 * km, "tilt": 14.0})
-			keys.append({"t": t + 27.0, "at": _on(way[1], way[0], way[1], 700.0 * km), "dist": 0.42, "tilt": 17.0})
-			keys.append({"t": t + 32.0, "at": _on(way[1], way[0], way[1], 1100.0 * km), "dist": 0.58, "tilt": 20.0})
+			keys.append({"t": t + 28.6, "at": _on(way[1], way[0], way[1], 60.0 * km), "dist": 160.0 * km, "tilt": 14.0})
+			keys.append({"t": t + 33.5, "at": _on(way[1], way[0], way[1], 700.0 * km), "dist": 0.42, "tilt": 17.0})
+			keys.append({"t": t + 38.5, "at": _on(way[1], way[0], way[1], 1100.0 * km), "dist": 0.58, "tilt": 20.0})
 			out["eon"].append([t + 6.0, myr])
+			out["early"] = [[t + 25.4, 0.45], [t + 32.5, 0.0]]
 			out["sun"].append([t, 120.0, 30.0])
-			out["sun"].append([t + 19.0, 60.0, 24.0])
-			out["sun"].append([t + 31.0, 24.0, 14.0])
+			out["sun"].append([t + 25.5, 60.0, 24.0])
+			out["sun"].append([t + 37.5, 24.0, 14.0])
 			out["close"] = t + 6.6
-			out["close_to"] = t + 19.4
-			out["arrive"] = t + 26.0
+			out["close_to"] = t + 26.0
+			out["arrive"] = t + 32.5
 		ASHORE:
+			# Down to the water's edge and under it: what the sea has made of life since, and then the way out.
 			keys.append({"t": t, "at": way[0], "dist": 74.0 * km, "tilt": 19.0})
-			keys.append({"t": t + 3.2, "at": way[0].slerp(way[1], 0.66), "dist": 22.0 * km, "tilt": 13.0})
-			keys.append({"t": t + 6.4, "at": way[0].slerp(way[1], 0.965), "dist": 5.0 * km, "tilt": 12.0})
-			keys.append({"t": t + 9.0, "at": way[1], "dist": 0.8 * km, "tilt": 10.0})
-			keys.append({"t": t + 19.0, "at": way[1], "dist": 0.7 * km, "tilt": 9.0})
-			out["eon"].append([t + 6.0, myr])
+			keys.append({"t": t + 2.6, "at": way[0].slerp(way[1], 0.66), "dist": 22.0 * km, "tilt": 13.0})
+			keys.append({"t": t + 4.9, "at": way[0].slerp(way[1], 0.965), "dist": 4.4 * km, "tilt": 12.0})
+			keys.append({"t": t + 7.0, "at": way[1], "dist": 0.8 * km, "tilt": 10.0})
+			keys.append({"t": t + 14.0, "at": way[0].slerp(way[1], 0.965), "dist": 4.4 * km, "tilt": 12.0})
+			keys.append({"t": t + 40.0, "at": way[0].slerp(way[1], 0.965), "dist": 4.4 * km, "tilt": 12.0})
+			out["eon"].append([t + 5.0, maxf(shown_myr, myr - SEA_MYR)])
+			out["eon"].append([t + 16.0, maxf(shown_myr, myr - SEA_MYR * 0.5)])
+			out["eon"].append([t + 24.6, myr])
 			out["sun"].append([t, 112.0, 26.0])
-			out["close"] = t + 7.6
-			out["arrive"] = t + 10.0
+			out["close"] = t + 5.6
+			out["cues"] = [[t + 17.6, "ashore"]]
+			out["arrive"] = t + 27.6
 		ROOTS:
 			var run := _run(main, chapter)
 			var start: Vector3 = run["from"]
@@ -152,7 +163,7 @@ static func down_to(main: Node, chapter: Dictionary, before: Dictionary, from: D
 				keys.append({"t": t + 9.6, "at": way[0].slerp(way[1], 0.90), "dist": 34.0 * km, "tilt": 13.0})
 			keys.append({"t": t + 12.8, "at": way[1], "dist": 2.6 * km, "tilt": 13.0})
 			keys.append({"t": t + 18.0, "at": _on(way[1], way[0], way[1], 1.0 * km), "dist": 0.8 * km, "tilt": 11.0, "look": 34.0})
-			keys.append({"t": t + 21.0, "at": _on(way[1], way[0], way[1], 1.02 * km), "dist": 0.8 * km, "tilt": 11.0, "look": 34.0})
+			keys.append({"t": t + 31.0, "at": _on(way[1], way[0], way[1], 1.02 * km), "dist": 0.8 * km, "tilt": 11.0, "look": 34.0})
 			out["eon"].append([t + 6.0, myr])
 			out["sun"].append([t, 84.0, 24.0])
 			out["close"] = t + 13.6
@@ -162,18 +173,18 @@ static func down_to(main: Node, chapter: Dictionary, before: Dictionary, from: D
 			keys.append({"t": t + 4.0, "at": way[0].slerp(way[1], 0.76), "dist": 30.0 * km, "tilt": 13.0})
 			keys.append({"t": t + 7.6, "at": way[0].slerp(way[1], 0.975), "dist": 4.0 * km, "tilt": 13.0})
 			keys.append({"t": t + 10.4, "at": way[1], "dist": 0.7 * km, "tilt": 12.0})
-			keys.append({"t": t + 21.0, "at": _on(way[1], way[0], way[1], 0.05 * km), "dist": 0.7 * km, "tilt": 11.0})
+			keys.append({"t": t + 30.45, "at": _on(way[1], way[0], way[1], 0.05 * km), "dist": 0.7 * km, "tilt": 11.0})
 			# And out again to the land they will know (main.gd come_down's view).
-			keys.append({"t": t + 24.5, "at": _on(way[1], way[0], way[1], 0.2 * km), "dist": 1.0 * km, "tilt": 15.0})
-			keys.append({"t": t + 32.0, "at": place, "dist": main.LAND_DIST, "tilt": rad_to_deg(CameraRig.auto_tilt(main.LAND_DIST))})
+			keys.append({"t": t + 33.95, "at": _on(way[1], way[0], way[1], 0.2 * km), "dist": 1.0 * km, "tilt": 15.0})
+			keys.append({"t": t + 41.45, "at": place, "dist": main.LAND_DIST, "tilt": rad_to_deg(CameraRig.auto_tilt(main.LAND_DIST))})
 			out["eon"].append([t + 7.0, myr])
 			out["sun"].append([t, 118.0, 30.0])
 			out["sun"].append([t + 8.4, 118.0, 16.0])
-			out["sun"].append([t + 23.0, 118.0, 16.0])
-			out["sun"].append([t + 30.0, 128.0, 42.0])
-			out["sights"] = [[t + 25.0, INF, "The land they will know"]]
+			out["sun"].append([t + 32.45, 118.0, 16.0])
+			out["sun"].append([t + 39.45, 128.0, 42.0])
+			out["sights"] = [[t + 34.45, INF, "The land they will know"]]
 			out["close"] = t + 9.4
-			out["close_to"] = t + 24.0
+			out["close_to"] = t + 33.45
 			out["arrive"] = t + 12.6
 	out["flight"] = LifeFlight.new().lay(main, keys, from)
 	out["seconds"] = float(keys[-1]["t"])

@@ -6,6 +6,7 @@ shader_type spatial;
 
 uniform vec3 tint : source_color = vec3(1.0);
 uniform float winter = 0.0;                 // a thicker, paler coat
+uniform float gaunt = 0.0;                  // how far hunger has drawn the hide in over its ribs
 instance uniform vec4 own = vec4(0.5);      // its own shade, and where it lies in the noise
 
 varying vec3 v_rest;       // x across, y forward, z up
@@ -16,6 +17,11 @@ void vertex() {
 	v_rest = vec3(UV2.x, UV.x, UV.y);
 	v_long = UV2.y;
 	v_out = NORMAL;
+	if (gaunt > 0.0) {
+		float trunk = smoothstep(-0.36, -0.16, UV.x) * smoothstep(0.34, 0.16, UV.x) * smoothstep(0.60, 0.70, UV.y);
+		float under = smoothstep(0.86, 0.68, UV.y);
+		VERTEX -= NORMAL * gaunt * trunk * (0.012 + 0.030 * under * smoothstep(0.10, -0.12, UV.x));
+	}
 }
 
 // Hair lies back along the body and down the legs: streaks, long one way and fine the other.
@@ -41,6 +47,11 @@ void fragment() {
 	float tuft = texture(cosmic, v_rest.yz * vec2(1.3, 1.7) + own.zw).r;
 	col *= mix(1.0, mix(0.62, 1.34, h), hair * (0.75 + 0.25 * v_long));
 	col *= mix(1.0, mix(0.86, 1.12, tuft), hair);
+	if (gaunt > 0.0) {
+		float ribs = smoothstep(-0.20, -0.08, v_rest.y) * smoothstep(0.26, 0.14, v_rest.y) * smoothstep(0.66, 0.74, v_rest.z) * smoothstep(0.93, 0.86, v_rest.z);
+		col *= 1.0 - 0.42 * gaunt * ribs * smoothstep(0.1, 0.9, 0.5 + 0.5 * cos((v_rest.y + 0.25 * (v_rest.z - 0.8)) * 165.0));
+		col = mix(col, vec3(dot(col, vec3(0.35, 0.5, 0.15))) * vec3(1.18, 1.05, 0.86), 0.35 * gaunt);
+	}
 	col *= mix(vec3(1.0), tint * mix(0.84, 1.14, own.x), hair);
 	col = mix(col, mix(col, vec3(dot(col, vec3(0.35, 0.5, 0.15))) * vec3(1.15, 1.10, 1.02), 0.55) * 1.15, winter * hair);
 	// Each lock leans a little its own way.
@@ -53,4 +64,6 @@ void fragment() {
 	SPECULAR = mix(0.28, 0.55, hard);
 	// Light through the thin of the ears and the ends of the hair.
 	BACKLIGHT = col * hair * 0.18;
+	vec3 ray = (INV_VIEW_MATRIX * vec4(VERTEX, 0.0)).xyz;
+	FOG = veil(length(VERTEX), CAMERA_POSITION_WORLD + ray, ray);
 }
