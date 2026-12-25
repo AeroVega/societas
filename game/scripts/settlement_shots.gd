@@ -141,13 +141,22 @@ static func _lat_lon(lat: float, lon: float) -> Vector3:
 # Runs the world on, for another season or a later age of the same places.
 func _advance(years: float, keep: String) -> bool:
 	var until := float(main.state.get("era_years", 0.0)) + years
-	main.sim.set_speed(main.max_speed_index() if years > 4.0 else SEASON_SPEED)
+	var fast := years > 4.0
+	var developer: bool = Game.settings.developer_mode
+	if fast:   # decades at Chronicles' own speed would take most of an hour
+		Game.settings.developer_mode = true
+		Game.settings.dev_uncapped = true
+		while not main.state["playtest"]["uncapped"]:
+			main.playtest.sync_core()   # (paused, no snapshot comes to tell it)
+			await tree.process_frame
+	main.sim.set_speed(main.max_speed_index() if fast else SEASON_SPEED)
 	main.set_paused(false)
 	while float(main.state.get("era_years", 0.0)) < until:
 		await tree.process_frame
 		if main.state.get("paused", false):
 			main.set_paused(false)   # an event stopped the clock
 	main.set_paused(true)
+	Game.settings.developer_mode = developer
 	while not main.state.get("paused", false):
 		await tree.process_frame
 	await tree.create_timer(1.0).timeout

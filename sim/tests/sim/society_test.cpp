@@ -518,7 +518,7 @@ TEST_CASE("Promises: next season lands on exactly one result at any speed") {
         sim.step();
         const auto &s = sim.society();
         REQUIRE(sim.paused());
-        CHECK_FALSE(s.run_to_event);
+        CHECK(s.run_until == RunUntil::None);
         REQUIRE(s.season == first + j);
         fed += s.last_hunger_years < s.season_start_years;
         villages += std::any_of(s.groups.begin(), s.groups.end(), [](const Group &g) { return !g.survival.mobile(); });
@@ -919,6 +919,32 @@ TEST_CASE("Flame: a third path can beat both forecasts but leave a shore empty")
     auto final = rain.save();
     REQUIRE(resumed.load(final.data(), final.size(), error));
     CHECK(resumed.state_hash() == rain.state_hash());
+}
+
+TEST_CASE("Flame: a run to the next decision stops for a new branch, and when the fire can be passed on") {
+    Simulation sim;
+    committed(sim, 1, 6, Climate::kLatitudeBands);  // the same history as the next test
+    const Flame &fire = sim.society().flame;
+    for (int i = 0; i < 30; ++i) sim.apply(Command::of(CommandType::NextSeason));
+    sim.apply(torch(0));
+    // The family goes hungry in the season it splits, which would be the reason given.
+    for (const int kind : {kInterruptCrisis, kInterruptWarning})
+        sim.apply(Command::news_override(kind, static_cast<int32_t>(news::Override::Never)));
+    const auto run = [&] {
+        sim.apply(Command::run_until(static_cast<int32_t>(RunUntil::Decision)));
+        for (int i = 0; i < 20000 && !sim.paused(); ++i) sim.step();
+        REQUIRE(sim.paused());
+        CHECK(sim.last_stop().cause == StopCause::Decision);
+        CHECK(sim.society().run_until == RunUntil::Decision);  // Continue goes on to the next one
+    };
+    run();
+    CHECK(fire.elapsed == 1);
+    CHECK(fire.branches.size() == 2);
+    CHECK(sim.last_stop().why.find("new band") != std::string::npos);
+    run();
+    CHECK(fire.elapsed == fire.ready);
+    CHECK(sim.last_stop().why.find("passed on") != std::string::npos);
+    CHECK(sim.society().can_light(fire.branches[1].id, true));
 }
 
 TEST_CASE("Flame: a new branch stops the year, the fire travels only with kin") {

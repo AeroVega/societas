@@ -65,7 +65,7 @@ func setup(game: Node) -> void:
 	_aim.tooltip_text = "Preview rain where this group lives today. No mana is spent until you cast."
 	_follow_button = UiTheme.button("Carry the flame here", func(): main.ui.part2.toggle_flame(_group))
 	add_child(_follow_button)
-	add_child(UiTheme.button("Next season   ›", func(): main.sim.next_season()))
+	add_child(UiTheme.button("Next season   ›", func(): main.sim.run_until(TimeNote.SEASON)))
 
 
 func reset() -> void:

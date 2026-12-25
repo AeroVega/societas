@@ -71,8 +71,8 @@ func setup(game: Node) -> void:
 	add_child(_report)
 	_find = UiTheme.button("", func(): main.show_problem(_place))
 	add_child(_find)
-	var step := UiTheme.button("Next season   ›", func(): main.sim.next_season())
-	step.tooltip_text = "Finish this season and pause, even at the fastest speed."
+	var step := UiTheme.button("Next season   ›", func(): main.sim.run_until(TimeNote.SEASON))
+	step.tooltip_text = "Time runs to the end of this season, then stops."
 	add_child(step)
 
 

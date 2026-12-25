@@ -38,8 +38,9 @@ constexpr int32_t kLastPlayMode = 2;
 const char *play_mode_name(PlayMode m);  // "Sandbox", "Chronicles", ...
 
 namespace modes {
-// Chronicles' fastest ordinary speed: a year a second (society::kSpeeds index).
-constexpr int kChroniclesTopSpeed = 6;
+// Chronicles' fastest ordinary speed: a week a second (society::kSpeeds index), so that the
+// thirty years an act earns are worth having (owner's decision, December 24, 2026).
+constexpr int kChroniclesTopSpeed = 4;
 // The generation's jump: how far, and how long an intervention must hold to earn it.
 constexpr double kJumpYears = 30.0;
 constexpr int kHoldSeasons = 8;           // two years

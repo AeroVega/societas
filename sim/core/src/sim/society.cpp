@@ -942,7 +942,7 @@ void Society::save_body(ByteWriter &w) const {
         w.put(s.happiness);
     }
     w.put(static_cast<int32_t>(attention));
-    w.put<uint8_t>(run_to_event ? 1 : 0);
+    w.put(static_cast<uint8_t>(run_until));
     interrupt.save(w);
     w.put(sea_level_m);
     w.put<uint32_t>(static_cast<uint32_t>(diversions.size()));
@@ -1169,10 +1169,10 @@ bool Society::load_body(ByteReader &r, int cells) {
         if (!get_finite(r, s.years) || !get_finite(r, s.population) || !get_finite(r, s.poorest) ||
             !get_finite(r, s.happiness))
             return false;
-    if (!r.get(att) || !valid_attention(att) || !r.get(run) || !interrupt.load(r) || !get_finite(r, sea_level_m))
+    if (!r.get(att) || !valid_attention(att) || !r.get(run) || run > kLastRunUntil || !interrupt.load(r) || !get_finite(r, sea_level_m))
         return false;
     attention = static_cast<Attention>(att);
-    run_to_event = run != 0;
+    run_until = static_cast<RunUntil>(run);
     if (!r.get(n) || n > 100000) return false;
     diversions.resize(n);
     for (Diversion &d : diversions)
@@ -3884,11 +3884,23 @@ void step_season(Ctx &x) {
     s.judge_season(anyone_hungry, to);
     if (s.flame.active()) {
         const bool decision = s.finish_flame_season(family_hungry, to, world.grid().center(s.flame.branches.front().cell));
-        if (decision || s.flame.branches.size() != before) {
+        const bool born = s.flame.branches.size() != before;
+        const bool again = s.run_until == RunUntil::Decision && s.flame.elapsed == s.flame.ready &&
+                           std::any_of(s.flame.branches.begin(), s.flame.branches.end(),
+                                       [&](const Flame::Branch &b) { return s.can_light(b.id, true); });
+        // A run to a result passes over new bands; so does the end of a watch whose goal is met.
+        const bool passes_over = s.run_until == RunUntil::Result ||
+                                 (s.run_until == RunUntil::Decision && s.flame.fed >= Flame::goal);
+        if (decision || (!passes_over && (born || again))) {
             x.req.pause = true;
-            s.run_to_event = false;
+            x.req.why = !s.flame.active() ? "The flame's watch has ended"
+                        : decision        ? "The Third Path is settled"
+                        : born            ? "A new band has left the family that carries the flame"
+                                          : "The flame can be passed on again";
+            if (s.run_until == RunUntil::Event) s.run_until = RunUntil::None;
         }
     }
+    if (s.run_until == RunUntil::Decision && !s.flame.active()) s.run_until = RunUntil::None;
     ++s.season;
     s.reserve_charters.erase(std::remove_if(s.reserve_charters.begin(), s.reserve_charters.end(), [&](const auto &charter) {
         return charter.until <= s.season;
@@ -3924,6 +3936,11 @@ void step_season(Ctx &x) {
     s.season_projects(world, to, harvest, &x.species);
     s.challenges.season(s, world, to);
     season_play(x);  // Sandbox and Chronicles: the interventions followed, the resource edits' news
+    if (s.run_until == RunUntil::Season) {
+        x.req.step = !x.req.pause;  // (what else stopped time here gives its own reason)
+        x.req.pause = true;
+        s.run_until = RunUntil::None;
+    }
     // The known land: the disc round the homeland grows to the opening's
     // reach; beyond it, the land round every place a group has lived.
     double far = 0.0;

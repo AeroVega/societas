@@ -7,6 +7,8 @@ extends ShellPage
 const AIM_WEATHER := 10    # the one aim judged against the same seasons without the act
 const HOLD_SEASONS := 8.0
 
+var _counts: Array[Callable] = []   # what counts down on the page, kept in step with the bar
+
 
 func title() -> String:
 	return "Generations"
@@ -23,8 +25,13 @@ func _earned() -> bool:
 
 func key() -> Array:
 	var j: Dictionary = society().get("jump", {})
-	return [society().get("season", 0), j.get("running", false), j.get("can", false), j.get("jumps", 0), society().get("watches", []).size(),
-		main.state.get("paused", false), shell.waiting_for_watch]
+	return [j.get("running", false), j.get("can", false), j.get("jumps", 0), society().get("watches", []).map(func(w): return [w["record"], w["state"], int(w["seasons_left"]) <= HOLD_SEASONS]),
+		main.state.get("paused", false), society().get("run_until", 0), "" if _watching() else String(j.get("qualification", ""))]
+
+
+func live() -> void:
+	for count in _counts:
+		count.call()
 
 
 func marks() -> Array:
@@ -36,6 +43,7 @@ func marks() -> Array:
 
 
 func build() -> void:
+	_counts.clear()
 	var j: Dictionary = society().get("jump", {})
 	if j.get("running", false):
 		_passing(j)
@@ -48,13 +56,40 @@ func build() -> void:
 
 
 func _passing(j: Dictionary) -> void:
-	var from := float(j.get("from", 0.0))
-	var to := float(j.get("to", from + 30.0))
-	var gone := clampf(float(main.state.get("era_years", from)) - from, 0.0, to - from)
 	var box := section("A generation is passing")
-	box.add_child(fact("Year %d of %d" % [mini(int(gone) + 1, int(to - from)), int(to - from)], "Year %d" % Game.part2_year(from + gone)))
-	box.add_child(meter(gone / maxf(0.001, to - from), ShellTheme.ACCENT))
+	var row := fact("", "")
+	var bar := meter(0.0, ShellTheme.ACCENT)
+	box.add_child(row)
+	box.add_child(bar)
+	_count(func():
+		var now: Dictionary = society()["jump"]
+		if not now.get("running", false):
+			return
+		var gone := float(main.state["era_years"]) - float(now["from"])
+		(row.get_child(0) as Label).text = GameShell.passing_words(main.state)
+		(row.get_child(1) as Label).text = "Year %d" % Game.part2_year(float(main.state["era_years"]))
+		bar.value = clampf(gone / maxf(0.001, float(now["to"]) - float(now["from"])), 0.0, 1.0))
 	box.add_child(small("The world runs a year at a time, as it always does. Time stops at the end so you can look at what changed."))
+	if _earned():
+		box.add_child(small("Earned by %s. The summary will begin with it." % _earner(j)))
+
+
+# A number that runs on: set now, and again with every snapshot until the page is built anew.
+func _count(set_it: Callable) -> void:
+	set_it.call()
+	_counts.append(set_it)
+
+
+# The act that earned the years, named as its row below names it.
+func _earner(j: Dictionary) -> String:
+	for w in society().get("watches", []):
+		if int(w["record"]) == int(j.get("by", -1)):
+			return "“%s”" % _named(w)
+	return "“%s”" % String(j["by_what"]) if String(j.get("by_what", "")) != "" else "a change you made that held"
+
+
+func _named(w: Dictionary) -> String:
+	return "%s, at %s" % [deed(String(w["what"]), String(main.sim.get_group(int(w["group"])).get("place", ""))), String(w["place"])]
 
 
 func _standing(j: Dictionary) -> void:
@@ -71,12 +106,10 @@ func _standing(j: Dictionary) -> void:
 		return
 	if j.get("can", false):
 		box.add_child(ShellTheme.label("You may let %d years pass" % int(j.get("years", 30)), ShellTheme.SECTION, ShellTheme.ACCENT, ShellTheme.bold()))
-		box.add_child(para("A change you made held. Take the years now or later. Time stops at the end, and the game shows what is different."))
+		box.add_child(para("Earned by %s, which held. Take the years now or later. Time stops at the end, and the summary begins with that change." % _earner(j)))
+		box.add_child(small("You can hold one skip at a time. Until you take this one, other changes that hold still earn Acumen, but not a second skip."))
 		return
-	var following := false
-	for w in society().get("watches", []):
-		following = following or int(w["state"]) == 0
-	if following:
+	if _watching():
 		box.add_child(para("When a change holds, you may let 30 years pass, once, whenever you choose."))
 		if String(j.get("qualification", "")) == "" and String(j.get("why", "")) != "":
 			box.add_child(small(String(j["why"])))
@@ -110,12 +143,20 @@ func _watch(w: Dictionary) -> Control:
 	box.add_theme_constant_override("separation", 5)
 	var left := int(w["seasons_left"])
 	var g: Dictionary = main.sim.get_group(int(w["group"]))
-	var name := "%s, at %s" % [deed(String(w["what"]), String(g.get("place", ""))), String(w["place"])]
-	box.add_child(fact(name, "%s left" % seasons(left) if at == 0 else ("Held" if at == 1 else "Did not hold"),
-		ShellTheme.TEXT if at == 0 else (ShellTheme.GAIN if at == 1 else ShellTheme.LOSS)))
+	var row := fact(_named(w), "" if at == 0 else ("Held" if at == 1 else "Did not hold"),
+		ShellTheme.TEXT if at == 0 else (ShellTheme.GAIN if at == 1 else ShellTheme.LOSS))
+	box.add_child(row)
 	if at == 0:
-		if left <= HOLD_SEASONS:
-			box.add_child(meter(1.0 - left / HOLD_SEASONS, ShellTheme.MUTED))
+		var bar := meter(0.0, ShellTheme.MUTED) if left <= HOLD_SEASONS else null
+		if bar != null:
+			box.add_child(bar)
+		var record := int(w["record"])
+		_count(func():
+			for now in society().get("watches", []):
+				if int(now["record"]) == record and int(now["state"]) == 0:
+					(row.get_child(1) as Label).text = "%s left" % seasons(int(now["seasons_left"]))
+					if bar != null:
+						bar.value = 1.0 - int(now["seasons_left"]) / HOLD_SEASONS)
 		box.add_child(small(String(w["question"])))
 	else:
 		box.add_child(para(String(w["outcome"])))
@@ -135,7 +176,7 @@ static func basis(w: Dictionary) -> String:
 	return "Compared with the day you acted, not with a world where you did nothing. Other things changed in that time too."
 
 
-func _waits() -> bool:
+func _watching() -> bool:
 	return society().get("watches", []).any(func(w): return int(w["state"]) == 0)
 
 
@@ -146,15 +187,18 @@ func footer() -> Array[Control]:
 		out.append(ShellTheme.button("Stop here", func(): main.stop_generation_jump()))
 		return out
 	if j.get("can", false):
-		if not _earned() and _waits():
-			out.append(ShellTheme.button("Run until it shows", func(): shell.wait_for_watch()))
+		if _watching():
+			out.append(_run_button("Run until it shows", ""))
 		out.append(ShellTheme.button("Let %d years pass" % int(j.get("years", 30)), func(): shell.take_jump(), "PrimaryButton"))
 		return out
-	for w in society().get("watches", []):
-		if int(w["state"]) == 0:
-			if shell.waiting_for_watch and not main.state.get("paused", false):
-				out.append(ShellTheme.button("Pause", func(): main.set_paused(true)))
-			else:
-				out.append(ShellTheme.button("Let time run until it shows", func(): shell.wait_for_watch(), "PrimaryButton"))
-			break
+	if _watching():
+		out.append(_run_button("Let time run until it shows", "PrimaryButton"))
 	return out
+
+
+func _run_button(words: String, kind: String) -> Button:
+	if int(society().get("run_until", 0)) == TimeNote.RESULT and not main.state.get("paused", false):
+		return ShellTheme.button("Pause", func(): main.set_paused(true))
+	var b := ShellTheme.button(words, func(): shell.wait_for_watch(), kind)
+	b.tooltip_text = "Only the next result or a crisis stops time. Milestones wait in the news."
+	return b

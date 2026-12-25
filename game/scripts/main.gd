@@ -188,6 +188,7 @@ var _preview_tool_sent := -2
 var _preview_asked_ms := 0
 var society_view: SocietyView
 var _interrupt_seen := -1.0     # the last interrupt shown
+var pause_why := ""             # why the interface stopped time ("": the player did)
 var _attention_sent := -1
 var _overrides_sent := ""
 var interface_hidden := false
@@ -585,7 +586,7 @@ func set_speed(index: int) -> void:
 			ui.flash("A generation is passing. Pause to stop it where it is.")
 		return
 	if locked() and index > max_speed_index() and play_mode() == MODE_CHRONICLES and ui:
-		ui.flash("Chronicles runs up to a year a second. A longer jump is earned: see Generations.")
+		ui.flash("Chronicles runs at up to %s. A skip of 30 years is earned: see Generations." % state["speed_names"][max_speed_index()])
 	sim.set_speed(clampi(index, 0, max_speed_index()))
 
 
@@ -617,7 +618,7 @@ func _sync_attention() -> void:
 			sim.set_news_override(int(k), int(ov[k]))
 
 
-# What stopped time: a banner with what happened and where.
+# What stopped time: the bar's icon and a pin where it happened (TimeNote has the words).
 func _sync_interrupt() -> void:
 	var it: Dictionary = state.get("society", {}).get("interrupt", {})
 	var years: float = it.get("years", -1.0)
@@ -628,7 +629,12 @@ func _sync_interrupt() -> void:
 		ui.on_interrupt(it)
 
 
-func set_paused(paused: bool) -> void:
+# `why`: for time stopped on the player's behalf, in words they can read beside the play button.
+func set_paused(paused: bool, why := "") -> void:
+	if not paused:
+		pause_why = ""
+	elif not state.get("paused", false):
+		pause_why = why
 	if playtest:
 		playtest.asked_pause(paused)
 	sim.set_paused(paused)
@@ -1126,7 +1132,7 @@ func aim_weather(tool: int, direction: Vector3, for_group := -1) -> void:
 		set_tool(tool)
 	if weather_tool != tool:
 		return
-	set_paused(true)
+	set_paused(true, "you are aiming the weather")
 	if for_group >= 0:
 		weather_for = for_group
 	weather_target = direction.normalized()

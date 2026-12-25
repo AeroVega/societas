@@ -110,7 +110,7 @@ TEST_CASE("news threshold rises with the world so early warnings interrupt and p
     CHECK(news::score(famine, 7500000.0, 1, 35.0).total >= bar_global);
 }
 
-TEST_CASE("followed and player-acted places always report, and per-kind overrides take precedence") {
+TEST_CASE("trouble at a followed place, or one an act is waiting on, always reports, and per-kind overrides take precedence") {
     Simulation sim;
     committed_world(sim);
     Society s = sim.society();
@@ -185,7 +185,8 @@ TEST_CASE("followed and player-acted places always report, and per-kind override
         CHECK(s.news.feed.back().tier == news::Tier::Feed);
     }
 
-    // Unfollow, reset override, add a recent player WeatherEvent at g's place: acted-on place reports.
+    // Unfollow, reset override, add a recent player WeatherEvent at g's place: being near an old act
+    // is marked, but does not stop time. An act there still waiting for its result does.
     ledger::follow(s, ledger::FollowKind::Place, g.id, false);
     s.news.set_override(-1, news::Override::Auto);
     WeatherEvent we;
@@ -196,7 +197,12 @@ TEST_CASE("followed and player-acted places always report, and per-kind override
     we.end_years = 12.0;
     we.parent = -1;
     s.events.push_back(we);
-    {
+    for (const bool waiting : {false, true}) {
+        if (waiting) {
+            Watch w;
+            w.group = g.id;
+            s.play.watches.push_back(w);
+        }
         detail::Ctx ctx{s, sim.society_world_mut(), sp, {}, 15.0};
         news::Event ev;
         ev.kind = kInterruptWarning;
@@ -206,8 +212,12 @@ TEST_CASE("followed and player-acted places always report, and per-kind override
         ev.group_id = g.id;
         ev.people = g.population;
         detail::notify_event(ctx, ev);
-        CHECK(ctx.req.pause);
-        CHECK(s.interrupt.acted);
+        CHECK(ctx.req.pause == waiting);
+        if (waiting) CHECK(s.interrupt.acted);
+        ev.kind = kInterruptSettled;  // a milestone waits in the feed even there
+        detail::Ctx later{s, sim.society_world_mut(), sp, {}, 30.0};
+        detail::notify_event(later, ev);
+        CHECK_FALSE(later.req.pause);
     }
 }
 

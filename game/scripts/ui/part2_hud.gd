@@ -360,7 +360,7 @@ func toggle_bowl() -> void:
 	if main.state.society.bowl.is_empty():
 		return
 	if not main.ui.shell.panel_open("bowl"):
-		main.set_paused(true)
+		main.set_paused(true, "the spare bowl is open")
 	toggle_panel("bowl")
 
 
@@ -479,7 +479,7 @@ func toggle_acumen() -> void:
 		cell = main.selected_cell
 	toggle_panel("acumen")
 	if opening:
-		main.set_paused(true)
+		main.set_paused(true, "Acumen is open")
 		_acumen.begin(cell)
 
 

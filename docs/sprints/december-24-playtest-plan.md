@@ -23,7 +23,7 @@ The loop of acting, watching and comparing works, and so do the opening, the pre
 | 1 | [Clear Instruments](#sprint-1-clear-instruments) | Visual bugs that can be reproduced from a report | Every later visual sprint uses it | **Done** ([#102](https://github.com/AeroVega/societas/pull/102)) |
 | 2 | [Weather Worth Watching](#sprint-2-weather-worth-watching) | One convincing rain, with the land still visible | The strongest criticism in the report | **Done** ([#105](https://github.com/AeroVega/societas/pull/105)) |
 | 3 | [Take Me There](#sprint-3-take-me-there) | Reliable travel to any place, and a journey worth following | The camera affects every other activity | **Done** ([#106](https://github.com/AeroVega/societas/pull/106)) |
-| 4 | [Let Time Run](#sprint-4-let-time-run) | Fewer, explained stops, and a 30-year skip worth earning | Changes pacing, so it needs its own playtest | Not started |
+| 4 | [Let Time Run](#sprint-4-let-time-run) | Fewer, explained stops, and a 30-year skip worth earning | Changes pacing, so it needs its own playtest | **Done** ([#104](https://github.com/AeroVega/societas/pull/104)); Connie has yet to confirm the pace |
 | 5 | [Acts That Count](#sprint-5-acts-that-count) | Honest results, passes that reshape the land, places with their own names | Builds on settled pacing | Not started |
 | 6 | [The Land From Playing Height](#sprint-6-the-land-from-playing-height) | Forests, rivers and farms that hold up at regional zoom | Largest rendering job | Not started |
 | 7 | [Read the World](#sprint-7-read-the-world) | Larger text, real charts, a Ledger that explains itself | Independent; can move earlier | Not started |
@@ -49,7 +49,7 @@ Connie decided these on December 24, 2026.
 
    | Top speed | 2 years (most watches) | 30 years |
    | --- | --- | --- |
-   | 1 year/s (today) | 2 seconds | 30 seconds |
+   | 1 year/s (before Sprint 4) | 2 seconds | 30 seconds |
    | 1 season/s | 8 seconds | 2 minutes |
    | **1 week/s (decided)** | 1 min 44 s | 26 minutes |
 
@@ -243,28 +243,70 @@ About 15 minutes, on the year-417 save.
 
 ## Sprint 4: Let Time Run
 
+**Done** in one pull request, [#104](https://github.com/AeroVega/societas/pull/104), except that Connie has yet to confirm the pace. The items share one clock, one line of words and one countdown, so they could not be checked apart.
+
 **Goal:** time runs until something matters, and the player knows why it stopped.
 
-**Why it keeps stopping.** Confirmed in [news.cpp](../../sim/core/src/sim/news.cpp):
+**Why it kept stopping.** Confirmed in [news.cpp](../../sim/core/src/sim/news.cpp):
 
-- Ordinary news can stop time once every 3 years: once every 3 seconds at 1 year/s.
-- News near a place the player acted on skips that limit for 25 years, within roughly 200 km of many acts. The more the player does, the more often time stops.
-- "Let time run until it shows" removes neither rule.
+- Ordinary news could stop time once every 3 years: once every 3 seconds at 1 year/s.
+- News near a place the player acted on skipped that limit for 25 years, within roughly 200 km of many acts. The more the player did, the more often time stopped.
+- "Let time run until it shows" removed neither rule. Only the interface knew about the wait, so the simulation went on stopping for news. In a first-year world, one click on a two-year watch stopped at 1.76 years for "A permanent village at the river valley of the homeland", before the result.
 
-Slowing time makes the stops rarer per minute, but does not remove them. That matches the test at 1 season/s (R75).
+The first version of this sprint changed only the runs below and left ordinary time and the instant season steps alone. The owner rejected both on December 24, so items 4.7 and 4.8 were added.
 
-| # | Item | Findings |
+| # | Item | Status | What it does now | Findings |
+| --- | --- | --- | --- | --- |
+| 4.1 | **A real "run until it shows"** | **Done** | The simulation knows what it is running to (`RunUntil` in [society.h](../../sim/core/include/societas/sim/society.h)). Only the next watched result or a crisis stops it; milestones wait in the news. A crisis is hunger, war, a raid or an upheaval that strikes a followed place, comes from the player's own act, or is large enough for the bell's setting. Pausing, changing speed and saving keep the run. | R67 |
+| 4.2 | **A visible reason for every stop** | **Done** | A line under the play button says why time stopped, or what it is running to ([time_note.gd](../../game/scripts/ui/shell/time_note.gd)). It offers **Continue** and, after news, **Don't stop for this again**, which the bell undoes. The player's own pause shows no line. | R73, R75 |
+| 4.3 | **A slower Chronicles** | **Done** | `kChroniclesTopSpeed` is 1 week/s. An older save stored at a faster speed opens at 1 week/s. The speed buttons, the mode choice and the messages say so. Developer mode stays uncapped, and Sandbox is unchanged. | R48, R74 |
+| 4.4 | **One countdown** | **Done** | The top bar, the panel and the line below them read the same watch and change together, in watches and passages. The panel no longer rebuilds each season or jumps in height. | R14, R65 |
+| 4.5 | **One clear reward state** | **Done** | The panel names the act that earned the 30 years and says only one skip is held. The top bar reads "30 years ready · 2 seasons left", so a newer watch still shows. The passage summary opens with the act that earned the years and lists the others judged meanwhile. | R15 |
+| 4.6 | **Carry the flame without repeated clicks** | **Done** | **Run to the next decision** stops when a new band leaves, when the flame can be passed on again, when trouble threatens one of the family's homes, or when the watch ends. Once the goal is met the panel says "Goal reached: finish the watch", and the run goes to the end. | R39 |
+| 4.7 | **Ordinary time stops only for what matters** | **Done** | At the bell's default setting, time stops for a crisis that is large, followed or touches something the player is waiting on; for a warning of one at such a place; for an act of the player's that held; and for the first harvest. Milestones wait in the news, even near an old act or among a followed people. The bell can still turn any kind on. | R73, R75 |
+| 4.8 | **No way round the speed limit** | **Done** | **Next season** now lets the season run at the clock's own speed, then stops. **Up to a year** is gone; **Run to the next decision** replaces it. The simulation refuses to pass a season at once in Chronicles, so no button can. | R48 |
+
+**Before and after**, one click on "run until it shows" for a two-year watch in a first-year world at 1920 x 1080. Both builds ran at 1 year/s with the cap off:
+
+| | Before | After |
 | --- | --- | --- |
-| 4.1 | **A real "run until it shows".** Only the watched result or a crisis stops it. Milestones collect in the feed for afterwards. It runs no faster than the ordinary cap (decision 1). | R67 |
-| 4.2 | **A visible reason for every stop** beside the play button, with "Continue" and "Don't stop for this again". | R73, R75 |
-| 4.3 | **A slower Chronicles.** Make 1 week/s the fastest ordinary speed (decision 1) by lowering `kChroniclesTopSpeed` in [modes.h](../../sim/core/include/societas/sim/modes.h). Check older saves, the speed buttons and their messages, and anything that assumes 1 year/s. Ship it with or after 4.1 and 4.6, which let long waits run without repeated clicks. Developer mode stays uncapped. | R48, R74 |
-| 4.4 | **One countdown.** The top bar and panel read the same value and update together, during watches and passages, without the panel changing height. | R14, R65 |
-| 4.5 | **One clear reward state:** which act earned the 30 years, that only one skip is held (decision 2), and which acts the passage summary covers. An unspent reward does not hide a newer watch in the top bar. | R15 |
-| 4.6 | **Carry the flame without repeated clicks.** Add "run to the next decision", under the same speed cap, beside the single steps, and "Goal reached: finish the watch" once the goal is passed. | R39 |
+| What stopped it | A village founding, at 1.76 years | The watched result |
+| Frames in which the bar and the panel disagreed | 75 of 90 | 1 of 108 |
+| Panel height, in pixels | 394, then 1,000 for 3 frames, then 388 | 394, then 388 |
+
+**Ordinary time, before and after**, 30 years at 1 year/s with the bell's default setting:
+
+| | Before | After |
+| --- | --- | --- |
+| A new world, after one act | 3 stops: a permanent village, the first harvest, pottery | 1 stop: the first harvest |
+| The year-417 world, after one act | 4 stops: two of the player's rains that held, terracing, a city | 3 stops: the player's three rains that held |
 
 **Done when:** a two-year watch started with one click ends with one stop, unless a crisis occurs; every stop names its reason; and Connie has replayed a Chronicles session and confirmed the pace.
 
+- **One stop:** met, in the game and in a native test at the real 1 week/s with the bell set to stop for everything.
+- **Every stop names its reason:** met for results, news, the flame, a passage, single steps, a playtest year, and the panels that pause time.
+- **The pace:** waiting for Connie. The guide is below.
+
+**Known limits**
+
+- With several watches open, a run stops at the next result, whichever watch it is. The line names it. In the year-417 save, three older rains show before a new act does.
+- With fewer stops, long stretches may have nothing to do. The pace playtest should look for them.
+- An act that does not hold stops time only in a run; in ordinary time its result waits in Generations.
+- In the game, the flame was carried only by a family that never split, so its run went straight to the end of the watch. A native test covers the stops for a new band and for passing the flame on.
+
 **Risk:** pacing affects balance. At 1 week/s, reaching year 417 takes about 6 hours without skips, and a fifteen-year watch takes 13 minutes. Developer mode removes that wait for agents, not for players, so judge the pace with the cap on and look for long stretches with nothing to do. Change speed first, play it, then adjust rewards.
+
+### Playtest guide for Connie
+
+About half an hour in Chronicles, with developer mode **off** (F7) so that the cap holds.
+
+1. **Make one change and wait.** In a new world, plant a forest or enrich the soil at your people's home, then choose **Let time run until it shows**. It takes under two minutes. Say whether that is a pleasant wait, too long, or empty.
+2. **Read the stops.** Let ordinary time run for ten minutes. Each time it stops, read the line under the play button. Note any stop you did not want, and anything in the news that should have stopped it.
+3. **Hold a skip.** Once a change earns 30 years, don't take them yet. Make another change, and check that the top bar shows both. Then take the years, and read how the summary begins.
+4. **Carry the flame.** Light it and use **Run to the next decision** to go from choice to choice. The whole 25 years takes about 22 minutes at this speed, so stop when you have a view.
+5. **Open your year-417 world.** It should run no faster than 1 week/s.
+
+**Worth telling us:** whether 30 years now feels worth earning; where you had nothing to do; whether ordinary time now stops too often or too rarely; and whether **Next season**, about 13 seconds, is still worth pressing.
 
 ## Sprint 5: Acts That Count
 
@@ -356,7 +398,7 @@ Item 1.10 looked for these on copies of Connie's saves. The owning item fixes th
 | R56, R65 | Farm flicker that remains after Step 0 | **Not reproduced as a flash.** No speed comes near the limit. At 1 season/s the whole year of colour still passes in four seconds; at 1 year/s and faster the seasons already hold still since item 0.2. | `farms_6km`, `farms_60km` | 6.4 |
 | R80 | Yellow trade line flickers | **Reproduced.** Trade lines are straight strips lying 35 m above their points. Ground that rises between two points hides them, so they break and mend as the view moves. It is not two surfaces at one height. | `r80_trade_line` | 3.5, done |
 | R61 | Double-click flew into forest | **Reproduced the behaviour; the reported click is not known.** A double-click on or near a place's symbol goes to that place, 250 m from its site, whatever was under the pointer. One click landed 9 km away among riverbank trees. A click clear of any place centres correctly. | `r61_double_click` | 3.3, done |
-| R73 | Play button would not stay on | **Reproduced.** Every press worked. News stopped time again 10 times in 10 years at 1 year/s, mostly for "A permanent village at..." | none needed | 4.2 |
+| R73 | Play button would not stay on | **Reproduced, and answered in Sprint 4.** Every press worked. News stopped time again 10 times in 10 years at 1 year/s, mostly for "A permanent village at..." | none needed | 4.2 |
 | R55 | White cover on pass previews | **Reproduced.** It is the tool's own ring round the pointer: opaque white and at least 4 km wide at every height, on valid ground too. | `r55_pass_ring` | 5.5 |
 | R29 | Blue, white and green flashes when a river moves | **Reproduced.** The move throws away every terrain tile and rebuilds them all at once, which holds the picture still for about 2.3 s. For one frame after it the bare globe shows, sand and turquoise. | `r28_river_move` | 5.5 |
 | R28 | Two white dashes left after a river move | **Reproduced; it is intended.** It marks the dry old bed: a cream strip 3 km wide that fades over 50 years. The width and the hidden parts make it read as dashes. | `r28_river_move` | 5.5 |
@@ -366,7 +408,7 @@ Item 1.10 looked for these on copies of Connie's saves. The owning item fixes th
 | R62 | Isolated bridge near the year-302 event | **Reproduced the look; the event itself has left the Record.** The bridge is real and carries trade. [crossing_view.gd](../../game/scripts/crossing_view.gd) puts it where the river passes nearest its district's centre, and the road is laid without regard to it, so here the road runs past a few hundred metres off. A worn path to it is drawn only when a settlement is within 4 km. | `r62_bridge` | 6.5 |
 | R47 | Searching the Timeline for "Telaya" finds nothing | **Not a fault.** Her name is Teluya, and the search covers titles and text. The Timeline does leave things out without saying so: it holds 240 entries, so in this world ordinary events go back only about 25 years, beside the player's own acts and a few that are kept. | none needed | 7.3 |
 | R11 | Lighting bands at a panel's scroll edge | **Partly reproduced.** At the end of a panel's scroll the wheel passes to the map and zooms the camera. No separate bands showed; that zoom passes through the heights of the R70 line. | `r11_wheel` | 3.4, done |
-| R14 | Panel height flicker | **Reproduced.** On each refresh a short panel is one frame at the height its new text would need unwrapped: 137, 515, then 137 pixels. Panels as tall as the window don't show it. | none needed | 4.4 |
+| R14 | Panel height flicker | **Reproduced, and fixed in Sprint 4.** On each refresh a short panel is one frame at the height its new text would need unwrapped: 137, 515, then 137 pixels. Panels as tall as the window don't show it. | none needed | 4.4 |
 | R13 | Earth-like world without a moon | **By design.** Every new planet starts without a moon, and the player makes one with an impact. The New Game page doesn't say so. | none needed | 7.6 |
 | R36 | Kamivi practices promise an origin that is not shown | **Confirmed in code and the save.** An origin shows only for a practice learned from another people. The Kamivi worked out all of theirs, and the page doesn't say that. | none needed | 5.9 |
 
