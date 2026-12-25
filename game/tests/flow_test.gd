@@ -1731,8 +1731,10 @@ func _check_beasts() -> void:
 	await _wait_for(func(): return view.standing().all(func(a): return a.show <= 0.0), 10.0)
 	_check(view.standing().all(func(a): return a.show <= 0.0), "seasons that fly by show no animal")
 	main.set_paused(true)
-	await _wait_for(func(): return main.state.get("paused", false) and view.standing().any(func(a): return a.show >= 1.0), 20.0)
-	_check(view.standing().any(func(a): return a.show >= 1.0), "a pause does")
+	await _wait_for(func(): return main.state.get("paused", false), 10.0)
+	main.playtest.next_beast()      # the years that passed have moved them on: how many depends on the machine
+	await _wait_for(func(): return not main.rig.flying() and view.standing().any(func(a): return a.show >= 1.0), 60.0)
+	_check(view.standing().any(func(a): return a.show >= 1.0), "a pause does, where they are now")
 	var ids := func() -> Array:
 		var out: Array = main.sim.beasts_everywhere().map(func(b): return "%s %s %s" % [b.kind, b.id, b.at])
 		out.sort()

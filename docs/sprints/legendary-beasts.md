@@ -142,7 +142,7 @@ Each frame result is the mean of two passes of 400 frames, taken in turn, with t
 | Script check, smoke, opening, flow | All pass on the final code: smoke 4 s, opening 39 s, flow 182 s with 495 checks (usually up to 10, 45 and 180 s) |
 | Repository checks and links | Pass. The launcher is unchanged and was not tested here |
 
-**Failures on the way:** one flow run failed twice over. The new check itself read a field that does not exist (fixed), and "the paused survey Time is identical after reopening" failed once while four long simulations used the processor. It has passed in every run since. Some stages ran longer than usual because other sessions were using the machine.
+**Failures on the way:** one flow run failed twice over. The new check itself read a field that does not exist (fixed), and "the paused survey Time is identical after reopening" failed once while four long simulations used the processor. It has passed in every run since. On GitHub's machine the flow test then failed once at "a pause does": it expected an animal to be where it was before years went by at top speed, and by then it had moved on. The test now goes to where the animal is. With 10 more seconds at top speed the old test fails here too, and the new one passes. The game was right and did not change. Some stages ran longer than usual because other sessions were using the machine.
 
 ## Limits
 
