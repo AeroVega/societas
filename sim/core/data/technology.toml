@@ -434,5 +434,5 @@ asks = ["seafaring"]
 verb = "steer by the stars"
 works_name = "star paths"
 fits = "they cross the open sea"
-said = "Each island has its star. Learn the song, and you can find any of them in the dark."
+said = "Each island has its star. Whoever learns the song can find any of them in the dark."
 lapse = { land = "Nobody crosses the sea from there any more: the songs are forgotten.", accord = "Their people no longer sail out of sight of land.", hands = "Other work has taken the pilots." }

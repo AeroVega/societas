@@ -6,6 +6,7 @@ The file's format is explained at the top of sim/core/data/technology.toml.
 """
 
 import pathlib
+import re
 import sys
 import tomllib
 
@@ -17,6 +18,8 @@ LACK = {"land": "Land", "material": "Material", "accord": "Accord", "hands": "Ha
 ENTRY = {"id", "name", "short", "does", "grade", "carry", "hands", "works", "roams", "needs", "routes", "gives", "uses", "asks",
          "verb", "works_name", "fits", "said", "lapse"}
 MOST = {"needs": 4, "routes": 4, "push": 4, "uses": 4, "asks": 4, "gives": 4, "alternatives": 4}   # culture_web.h
+# Voices never address the player or speak of gods or prayer (chronicles_test.cpp).
+FORBIDDEN_SAID = {"you", "your", "god", "gods", "pray", "prayed", "prayer", "worship", "lord", "spirit", "spirits"}
 
 
 def camel(name):
@@ -75,6 +78,8 @@ def problems(web):
         # Every reason a village could stop for needs its words.
         lacks = {web["signals"][s]["lack"] for s in list(e["uses"]) + e.get("asks", []) if s in web["signals"]} | {"hands"}
         bad += [f"{where}: no words for lapsing for want of {k}" for k in sorted(lacks - set(e["lapse"]))]
+        bad += [f"{where}: `said` uses '{w}' (voices never address anyone or speak of gods)"
+                for w in sorted(set(re.findall(r"[a-z]+", e.get("said", "").lower())) & FORBIDDEN_SAID)]
     for name, s in web["signals"].items():
         if s.get("lack") not in LACK or not s.get("words"):
             bad.append(f"signal {name}: needs `lack` and `words`")
