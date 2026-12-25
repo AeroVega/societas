@@ -222,5 +222,20 @@ static func plant_material(main: Node, family: String) -> ShaderMaterial:
 	return m
 
 
+# The forest's middle distance (grove_view.gd): the far tree cards, a patch of them an instance.
+static func grove_material(main: Node) -> ShaderMaterial:
+	const KEY := "groves"
+	if not _materials.has(KEY) or not is_instance_valid(_materials[KEY]):
+		if _palette == null:
+			_palette = SceneryPalette.texture()
+		var m := ShaderMaterial.new()
+		m.shader = load("res://assets/shaders/grove.gdshader")
+		m.set_shader_parameter("palette", _palette)
+		m.set_shader_parameter("far_trees", load("res://assets/art/foliage/far.png"))
+		_materials[KEY] = m
+	_ensure_globe_material(main, KEY, _materials[KEY])
+	return _materials[KEY]
+
+
 static func all_materials() -> Array:
 	return _materials.values()

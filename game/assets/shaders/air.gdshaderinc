@@ -129,8 +129,9 @@ vec3 air_reflected(vec3 d, vec3 s, vec3 from, float lod) {
 	return mix(col, cloud, cover * exp(-reach / 42.0));
 }
 
-// What the moon and the stars let one see of a surface at night.
+// What the moon and the stars let one see of a surface at night. An eye used to the dark tells little between
+// pale things: chalk and ripe fields are lifted less than dark woods, or they would shine out of the land.
 vec3 air_moonlight(vec3 col, float facing_up) {
 	float grey = dot(col, vec3(0.3, 0.59, 0.11));
-	return mix(vec3(grey), col, 0.28) * vec3(0.205, 0.285, 0.440) * (0.45 + 0.55 * clamp(facing_up, 0.0, 1.0)) * u_air_on;
+	return mix(vec3(grey), col, 0.28) * (1.42 / (1.0 + 3.2 * grey)) * vec3(0.205, 0.285, 0.440) * (0.45 + 0.55 * clamp(facing_up, 0.0, 1.0)) * u_air_on;
 }

@@ -193,6 +193,22 @@ Implemented in `sim/core/include/societas/sim/sim_runner.h`, `sim/core/src/sim/s
 
 The painted ground, leaf-card plants (`game/assets/art/foliage/`), volumetric air (`air_view.gd`) and continuous orbit-to-ground view are the sole surface renderer.
 
+### From playing height
+
+Most play happens 20 to 200 km up, looking along the land. These parts carry the picture from there to the horizon and up to orbit.
+
+- **Forest** in three layers, which share the same stands and glades so that none shows a ring where it gives way to the next. Single trees stand to about 3 km (`scenery_view.gd`). From there to about 10 km stand groves (`grove_view.gd`, `grove.gdshader`): 100 m of wood in one instance, twenty cards, in three kinds for each forest biome. Past them `canopy.gdshaderinc` paints the crowns, stands and glades, and a second copy of the noise takes over as the ground a pixel covers grows, so the pattern keeps its size on the screen. Groves are placed on workers and cleared again on a worker when a village builds.
+- **Stands**: `SceneryView.kind_of_stand` and `growth_of_stand` choose the trees and their height by place, over about 300 m; `STAND_STRAYS` of the trees stand among other kinds.
+- **Clouds**: the globe's cloud shell stands about 102 km up. It gathers from nothing between `Globe.SHELL_INSIDE` and `SHELL_WHOLE` (`clouds.gdshader`), and what lies close to the camera stays clear until the camera is well above, so the near plane never cuts it. Cover eases from one season's to the next over about 10 seconds (`SimCore::ease_seasons`), and snow and ice over about 5, or they would flicker at years a second.
+- **Detailed land**: the tiles dissolve in and out over `RegionView.TILES_IN_S`, at about 3,900 km, over a globe that is not cut until they are whole.
+- **Far air**: `planet_surface.gdshaderinc` takes the land's colour and adds the air's blue with distance. From about 1.5 km up a pale band of air lies along the horizon, and the sky darkens overhead as the camera climbs (`air.gdshader`). The horizon dome (`horizon_sky.gdshader`) stands behind it, for the pixels that are half land and half sky. The tiles' sea passes into the globe's own over the shelf's edge.
+- **Rivers**: a river's line widens on the screen with its water, from about 1 pixel to 5 (`river_water.gdshaderinc`). On new worlds rivers also gather into valleys (`drainage::kValleys`).
+- **Roads and crossings**: `road_line.h` lays each road once, past the rivers: it keeps to a bank and goes over squarely. The far roads, the close ones, the trade lines, the wagons and the crossings (`crossing_view.gd`) all use that line (`SimCore`, `sim_trade.cpp`). A road asks for it only once the game has shown the place.
+- **Towns** from afar are a patch of roofs of their own size by day, and light up at night from their own place and people (`settlement_far.gdshader`). The older 28 km field of light takes over only past `NIGHT_FIELD_KM`.
+- **Time at speed**: at a week a second and slower the land shows the season it is. At a season a second the year only tints it, and faster it holds still (`society_view.gd`, `_sync_season`). Fields reach new bounds over some seconds, with the wood felled ahead of them (`prepare_farm_layout`), and a new road fades in.
+
+`tools/playing-height-views.json` holds the matched views. In a views file, `"at": "crossing"` finds a bridge, ferry or ford, `"overlay"` shows a map layer, and `"lapse"` films time running and prints the mean times.
+
 ### The water's edge
 
 The simulation knows only which 28 km cells are sea, lake or land and which cell each river runs to. `DrawnLand` (`sim/region.h`) turns that into the ground that is seen, and it is the only place that does: the terrain tiles, the town plans and the choice of a town's site all ask it, so nothing is built on ground that is drawn as water. Where the player shaped the land finer than a cell, it takes that ground (`FineRelief`) and blends it into its own over the 16 km at the edge of the shaping, so a shaped shore keeps its height and joins the coast beside it without a step. On tiles whose vertices stand more than 100 m apart, the height that paints the waterline is the distance to the shore on both sides of it; without that a coarse tile draws the coast in stairs. The ground itself is unchanged. All of it is worked out from the snapshot and never saved.

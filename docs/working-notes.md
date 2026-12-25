@@ -13,6 +13,8 @@ Traps that have each cost someone a wasted round of work, for anyone changing or
 ## Building
 
 - Plain `scons` picks MSVC and fails: pass `platform=windows use_mingw=yes`, or use `tools/build.ps1`.
+- Local builds share `%LOCALAPPDATA%\societas\scons_cache` across worktrees via `SCONS_CACHE` (set `SOCIETAS_NO_CACHE=1` or `SCONS_CACHE=""` to opt out). `Invoke-SCons` and `tools/native-tests.ps1` reduce default parallelism when another build, test or Godot process is active; set `SOCIETAS_JOBS` or pass `-Workers` to override.
+- Local windowed captures and benchmarks (`benchmark.ps1`, `screenshots.ps1`, `settlement-shots.ps1`, `review-kit.ps1`, `flash-check.ps1`) wait on a kernel-managed GPU lock (`Local\SocietasGpuLock`) so concurrent agents do not skew frame timings. Pass `-NoGpuLock` or set `SOCIETAS_NO_GPU_LOCK=1` to bypass.
 - The `tests` target does not rebuild the extension. If Godot says a newly bound function is not found, build the extension as well.
 - Do not pipe a build into `head`: it kills the build and leaves the old DLL in place.
 - A running game or flow test locks `game/bin/*.dll` ("Access is denied"). Check the command line of a Godot process before stopping it: it may be another session's.
@@ -42,6 +44,7 @@ Traps that have each cost someone a wasted round of work, for anyone changing or
 
 - **Saves:** raising `kSaveVersion` makes the flow test fail in its first-life checks, because `sim/tests/data/near_life_level4.societas` is refused. Rewrite it with `build/sim_tests.exe -tc="write the near-life fixture" --no-skip`.
 - **The start of history:** the hardship survey reads lakes, rivers and salt, and its difficulty sets when people arrive. A change to `Drainage` or the salt rule therefore gives every seed a different world. Add new hydrology as derived data.
+- **Rivers and old worlds:** towns stand on their rivers, so a new rule for where water runs must not reach an old world. `WorldConfig::drainage_rule` is saved from version 57; older saves keep `drainage::kLowest`. A test that builds a world gets the new rule.
 - **Pinned openings:** several tests in `society_test.cpp` and `memory_test.cpp` follow seed 1's opening exactly, so any change to early food, sowing or founding breaks them in confusing ways. Print each group's way, home, population and stores every season on both builds: the first season that differs names the cause.
 - **Derived values:** `Group::herd`, `crop` and `fibre` are not saved. Anything read every season must come from saved state, or a loaded world continues differently.
 - **The technology web is data:** `sim/core/data/technology.toml`, checked and turned into C++ by `tools/webgen.py` at every build. Keep its entries in the order of `culture::Practice` and add new ones at the end, or old saves read one practice as another. Working a thing out takes generations, so a scenario test must give the village its earlier work (`nearly` in `culture_test.cpp`), not wait 40 years. To compare worlds, compare what regions know *and* use: slower learning alone changes both.
@@ -63,6 +66,7 @@ Traps that have each cost someone a wasted round of work, for anyone changing or
 - The late benchmark segments run on a world aged by the earlier ones. Check a difference there with `tools/benchmark.ps1 -Only <segment>`.
 - The first run after a shader change is slow while pipelines are built. Run it again before comparing. Alternate the two builds: background load moves results by 20 to 30%.
 - For a simulation change meant to keep history identical, write a save at the same year from both builds and compare the bytes.
+- Look at the other sessions' work before timing anything: a render or a benchmark elsewhere on the machine spoils both results. The graphics card also changes its clock between runs by up to 50%, so one run of each build proves nothing.
 - To find what costs time in the simulation, use the "where a saved world" test and `tools/profile-samples.py`. The normal binary is stripped: link a copy without `-s` to get function names, which also resolves a crash address from the Windows event log.
 
 ## Drawing and first-run stalls
@@ -73,7 +77,18 @@ Traps that have each cost someone a wasted round of work, for anyone changing or
 - In a canvas shader, `COLOR` already holds the texture.
 - Close-up models and terrain are drawn about an anchor. Code that reads their buffers must add the node's position or the chunk's centre.
 - On wide terrain tiles, the height in `CUSTOM0.w` only places the waterline. Displace from the mesh vertex.
+- Look at a change to the land in a dry world as well as a green one. The year-417 save is forest from coast to coast, and a ring round the camera showed only on seed 1's savanna.
+- Chronicles caps the speed at 1 week/s, silently. A script that asks for more films almost nothing: `settlement_shots.gd`, `_uncap`.
+- The sea reflects `env.background_color`. To colour the empty sky behind the land, use the horizon dome (`Globe._show_horizon`) and leave that colour alone.
+- A lake seen from 260 to 700 km is drawn by `paint_lake`, not `apply_lake_surface`.
+- A jump in a zoom is one frame long, so no still picture shows it. Film the zoom (`"film"` in a views file) and compare each picture with the one before: a change over 1.5 times its neighbours is a jump. That found two that everyone had flown past.
+- When time speeds up, the first snapshot can be most of a year ahead of the last. Ease from what is on the screen, never from the new snapshot.
+- An event that stops time sends a paused snapshot, so "if paused, do it now" also runs in the middle of play and holds up a frame. Keep it for edits and new views (`trade_view.gd`, `sync`).
+- The farmed share of a district reaches the shaders up to 1.5 seconds before the layout of its fields. A rule that paints fields must need both.
+- Texture D's red channel holds two cloud covers, the one it eases from and the one it eases to (`SimCore::ease_seasons`). Read it only through `clouds.gdshader`, and the ice only through `season_ice`.
 - Look at a change to the picture on Low and Medium as well as High, and from 0.2 to 0.4 planet radii up, where many faults show only there.
+- A pass from the flash check is not "nothing blinks": the rule allows three a second. Read its `swing` column. A snowfield that switched every year at 200 to 700 km showed there as 25% and passed.
+- `season_cos` follows an illustrative year whenever time runs fast, with people on the land too. Nothing that shows the real season may use it.
 - Models marked `waterside` bring a flat patch of water (`water()` in `structures_work.py`). It pokes out of a river that falls, and sinking the model drowns the model too. `SceneryAssets._without_water` drops the patch: add a model there when the game sets it on its own water.
 - A flash check counts camera movement as flashing. Let a flight finish before measuring.
 - A dark tint over a black field bands: an 8-bit gradient of near-black colour shows one-level steps as bars on black. Keep such a layer hidden until the field it darkens is lit (`title.gd` does this for the shade).

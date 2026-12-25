@@ -4,6 +4,7 @@
 #include "res://assets/shaders/globe_common.gdshaderinc"
 #include "res://assets/shaders/planet_surface.gdshaderinc"
 uniform bool aerial_detail = false;
+#include "res://assets/shaders/canopy.gdshaderinc"
 #include "res://assets/shaders/land_paint.gdshaderinc"
 #include "res://assets/shaders/river_water.gdshaderinc"
 #include "res://assets/shaders/surface_detail.gdshaderinc"
@@ -70,6 +71,9 @@ varying vec4 v_misc;      // tree density, herding camps (texture G), slope (m p
 #define v_herds v_misc.y
 varying vec4 v_normal;
 varying vec3 sphere_dir;
+#ifndef NO_REGION_CUT
+uniform float tiles_in = 1.0;   // the tiles dissolve in over the globe's own surface, which paints snow, lakes and fields more plainly
+#endif
 
 #include "res://assets/shaders/farmland.gdshaderinc"
 
@@ -133,7 +137,7 @@ void vertex() {
 #endif
 #endif
 #ifdef TRUE_COLOUR_ONLY
-		if (ai.r < ocean_level + 50.0 || abs(season_cos) > 0.0001) {
+		if (ai.r < ocean_level + 50.0 || abs(season_cos) + u_snow_behind > 0.0001) {
 			d += w * fetch_d(id);
 		}
 		if (air_tex_on > 0.0) {
@@ -200,6 +204,10 @@ void vertex() {
 	// or the flat sea would be striped with its own shade.
 	if (PROJECTION_MATRIX[3][3] > 0.5 && (h <= ocean_level || CUSTOM1.w > 0.0)) VERTEX -= sphere_dir * (60.0 / radius_m);
 	VERTEX += MODEL_MATRIX[3].xyz;
+#ifndef NO_REGION_CUT
+	// (coming in over the globe's own surface: clear of its hills, and under the clouds)
+	if (tiles_in < 1.0) VERTEX += normalize(CAMERA_POSITION_WORLD - VERTEX) * 0.005;
+#endif
 	MODELVIEW_MATRIX = VIEW_MATRIX;
 	v_elev = raw_h;
 	v_smooth = a.r;
@@ -251,6 +259,7 @@ void fragment() {
 	// Terrain streams over all land whether or not it is known; v_known only washes unknown land.
 #ifndef NO_REGION_CUT
 	if (known_on <= 0.0 && open_world <= 0.0 && angle_to(up, region_dir) >= region_edge(up)) discard;
+	if (tiles_in < 1.0 && fract(52.9829189 * fract(dot(FRAGCOORD.xy, vec2(0.06711056, 0.00583715)))) >= tiles_in) discard;
 #endif
 
 	float above = v_elev - ocean_level;
@@ -366,6 +375,10 @@ void fragment() {
 		vec3 cube_e = vec3(0.0);
 		vec3 cube_n = vec3(0.0);
 		bool cube_ready = false;
+		// The painted sea ends where the tiles do, in deep water, and the globe's own goes on from there:
+		// far off, the one passes into the other over the shelf's edge, not along the tiles' straight sides.
+		float sea_close = (1.0 - smoothstep(120.0, 700.0, cam_d_km))
+			* (1.0 - smoothstep(25.0, 220.0, -above) * smoothstep(45.0, 170.0, cam_d_km));
 		if (land < 1.0) {
 			cube_local_km(up, tile_face, cube_lp, cube_e, cube_n);
 			cube_ready = true;
@@ -374,7 +387,7 @@ void fragment() {
 			paint_sea(up, view_ws, ground_m, gm_dx, gm_dy, cube_e, cube_n, max(-above, river.depth_m * from_river),
 				max(clamp((-v_lake_edge / 14.0 - 1.0) / 0.3, 0.0, 1.0), river.silt * from_river),
 				ice, v_annual_t, clamp(gm.k2.z + gm.k2.x, 0.0, 1.0), clamp(gm.volcanic + gm.k1.w, 0.0, 1.0),
-				vec2(v_wind_u, v_wind_v), v_air, 1.0 - smoothstep(120.0, 700.0, cam_d_km), col, final_nw, rough, spec);
+				vec2(v_wind_u, v_wind_v), v_air, sea_close, col, final_nw, rough, spec);
 		}
 		float paint_on = painted * land;
 		vec2 pending_bump = vec2(0.0);
@@ -438,6 +451,7 @@ void fragment() {
 				vec3 speck = ground_noise_open(cube_lp, 0.31);
 				float outcrop = 0.16 * smoothstep(0.655, 0.73, 0.62 * speck.r + 0.38 * speck.b) * (0.55 + 0.45 * smoothstep(0.35, 0.6, grain.r));
 				laid = mix(laid, max(paint.rock * (0.22 + 0.40 * seam), outcrop * 0.62), paint_on);
+				laid *= mix(1.0, 0.22, smoothstep(2.0, 14.0, cam_d_km));   // a tint on the far hills: chalk laid on whole would burn white there
 			}
 			col = mix(col, pigment * (0.7 + 0.5 * grain.b), show * laid);
 		}
@@ -736,6 +750,8 @@ void fragment() {
 				emit += vec3(0.055, 0.064, 0.072) * rings.z * smoothstep(-0.1, 0.15, dot(up, sun_dir));
 			}
 		}
+		// Land not yet known is washed first, so that the air between lies over the wash too.
+		col = region_haze(col, up, v_known, natural_haze);
 		distant_air(up, view_ws, view_dist, cam_d_km, aerial_blend, v_air, pbr_mode, col, emit);
 
 		// Subtle dusk glow & night fill.
@@ -754,9 +770,9 @@ void fragment() {
 		}
 		if (night_f > 0.001) {
 			// Night lights (Capabilities You Can See), as the globe draws them (globe_body): from afar,
-			// where the tiles stand in for the globe, and fainter regionally, where the villages' own lamps take over.
+			// where the tiles stand in for the globe. Nearer, the settlements are lit themselves.
 			if (culture_tex_on > 0.0 && v_lights > 0.02 && night_f > 0.05) {
-				emit += night_lights(up, v_lights) * land * night_f * mix(0.35, 1.0, u_zoom_blend) * mix(1.0, smoothstep(25.0, 140.0, cam_d_km), u_air_on);
+				emit += night_lights(up, v_lights) * land * night_f * smoothstep(NIGHT_FIELD_KM.x, NIGHT_FIELD_KM.y, cam_d_km);
 			}
 			emit += (col * night_level * 0.45 + mix(vec3(0.004, 0.007, 0.016), vec3(0.003, 0.005, 0.009), u_air_on)) * night_f;
 			// Dark water gives back little of the moon.
@@ -765,13 +781,12 @@ void fragment() {
 		}
 #ifndef TRUE_COLOUR_ONLY
 	} else {
-		col = overlay_colour(land, v_elev, v_temp, v_precip, ice, v_wind_u, v_rain, v_biome, up, v_current, v_air);
+		col = region_haze(overlay_colour(land, v_elev, v_temp, v_precip, ice, v_wind_u, v_rain, v_biome, up, v_current, v_air), up, v_known, natural_haze);
 	}
 #else
 	}
 #endif
 
-	col = region_haze(col, up, v_known, natural_haze);
 	col = apply_surface_indicators(col, up, emit);
 
 	if (pbr_mode < 0.999) {

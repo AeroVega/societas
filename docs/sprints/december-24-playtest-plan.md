@@ -25,7 +25,7 @@ The loop of acting, watching and comparing works, and so do the opening, the pre
 | 3 | [Take Me There](#sprint-3-take-me-there) | Reliable travel to any place, and a journey worth following | The camera affects every other activity | **Done** ([#106](https://github.com/AeroVega/societas/pull/106)) |
 | 4 | [Let Time Run](#sprint-4-let-time-run) | Fewer, explained stops, and a 30-year skip worth earning | Changes pacing, so it needs its own playtest | **Done** ([#104](https://github.com/AeroVega/societas/pull/104)); Connie has yet to confirm the pace |
 | 5 | [Acts That Count](#sprint-5-acts-that-count) | Honest results, passes that reshape the land, places with their own names | Builds on settled pacing | **Done** ([#111](https://github.com/AeroVega/societas/pull/111)); Connie has yet to play it |
-| 6 | [The Land From Playing Height](#sprint-6-the-land-from-playing-height) | Forests, rivers and farms that hold up at regional zoom | Largest rendering job | Not started |
+| 6 | [The Land From Playing Height](#sprint-6-the-land-from-playing-height) | Forests, rivers and farms that hold up at regional zoom | Largest rendering job | **Done** ([#115](https://github.com/AeroVega/societas/pull/115)); Connie has yet to play it |
 | 7 | [Read the World](#sprint-7-read-the-world) | Larger text, real charts, a Ledger that explains itself | Independent; can move earlier | **Done** ([#109](https://github.com/AeroVega/societas/pull/109)); Connie has yet to check readability and charts |
 
 Steps 0 to 3 are firm. Check the order of the rest after the playtests that follow Sprints 2 and 4.
@@ -393,24 +393,79 @@ About twenty minutes on your year-417 save.
 
 **Goal:** the regional view, where most of the game is played, looks as cared for as the close view (R50).
 
-**What we know**
+**Done** in one pull request, [#115](https://github.com/AeroVega/societas/pull/115). The items share the same views and one rendering cost, so they could not be judged apart. Checked on a copy of Connie's year-417 save and on new worlds from seeds 1, 4, 7 and 22, with Gemini Neon reviewing the pictures and the frame times. Connie has not played it yet: see [the guide below](#sprint-6-playtest-guide). The same places [before and after](playing-height/before-after.jpg).
 
-- **The forest edge is a distance limit.** On High, tree cards end about 13 km from the camera, with a 4 km fade ([scenery_view.gd](../../game/scripts/scenery_view.gd)). Beyond that, the ground shader paints the forest.
-- **The line across the screen has two likely causes.** The air pass fades out between about 76 and 191 km altitude, and the cloud shell sits at about 102 km, inside that range. This fits a fault at one specific zoom level.
+| # | Item | Status | Cause, as found | What it does now | Findings |
+| --- | --- | --- | --- | --- | --- |
+| 6.1 | **Forests that carry to the horizon** | **Done** | Single trees really end about 3 km from the camera, not 13: from there to 13 km stood about one tree to the square kilometre. The painted forest past them had no height, and its pattern blurred to olive within a few kilometres. From 100 to 260 km the air laid so much grey-blue over the woods that almost no green was left. | Groves, 100 m of forest each, stand from 3 to 10 km. Past them the painted canopy keeps its crowns, dark stands and glades at the same size on the screen out to the horizon. All three layers share the same stands and glades, and the wood stays green from any height. Open country keeps its pattern too; there the old one left a ring about 20 km out. | R2, R50, R64 |
+| 6.2 | **A clean passage through the clouds** | **Done** | As item 1.10 found: the camera's near plane cut the cloud shell in a straight line. A film of the whole zoom, compared picture by picture, showed two more jumps: at 190 km the sea took another reflection, and at 3,900 km the detailed land replaced the globe's surface, each in a single frame. | The shell gathers from nothing as the camera climbs through it, and what lies close to the camera stays clear. The sea of the fine tiles passes into the globe's own over the shelf's edge, without straight sides. The two reflections blend, and the detailed land dissolves in over 0.7 seconds. Far land and sea fade into a pale band of air along the horizon, and the sky darkens overhead on the way up. | R2, R70 |
+| 6.3 | **Rivers with character** | **Done** for new worlds; width only in older ones | **The drainage, not the drawing.** Every 28 km cell sent its water to its lowest neighbour. On ground that smooth, whole rows of cells ran side by side to the sea. | On new worlds rivers gather into valleys, join, and reach the sea together. In every world a river's line widens downstream, from about 1 pixel at its springs to 5 for a great river. | R2, R26 |
+| 6.4 | **Accelerated time as a designed view** | **Done** | At 1 season/s the whole year of colour swept over the land every four seconds. Fields, roads and towns changed in jumps. **Three flickers explain R56 and R65.** From 1 year/s the snow, and at 3 to 30 years/s the cloud, came and went with each season, in a single frame each time. Where a people took up farming, fields covered its whole district for up to 1.5 seconds and vanished. | At 1 season/s the year only tints the land, and at faster speeds it holds still; the land glides over to that look once, from the season on the screen. Cloud eases from one season to the next over about 10 seconds and snow over about 5, so at years a second both hold a steady mean. Fields spread plot by plot with the wood felled ahead of them, along the valleys first, so a farmed district no longer ends in a circle. A new road fades in, and a town grows as a patch of roofs of its own size. | R56, R59, R65 |
+| 6.5 | **Bridges that make sense** | **Done** | See below. | Every crossing with a route stands where its road meets the river, squarely, with the road on both banks and the trees cleared. One whose route has gone keeps a worn track on both sides. | R62, R63 |
+| 6.6 | **Exposure** | **Done** | **Highlights were not clipped.** No picture of coast, peak or town had a burnt-out pixel, at noon or in low sun, in either build. What looked burnt was pale stone and snow drawn at full strength beside dark woods. At night, light came from a map with one value for each 28 km. | Pale rock on far hills is a tint and no longer a white patch. Moonlight lifts dark woods more than chalk. Each town is lit from its own place and size. Lakes from about 60 to 700 km up show some light and no longer read as holes. | R9 |
+| 6.7 | **Less repetition** | **Done** | Every kind of tree was mixed evenly through every wood. The map had one drawing of each icon, in colours of its own. | Trees grow in stands of a kind and a height, about 300 m across, with strays between. The map's trees and mountains are engraved in the brown ink of the settlement symbols, with three drawings of each. | R11, R45 |
 
-| # | Item | Findings |
+**Rivers and older worlds (6.3).** Towns, fields and roads stand on their rivers, so a world keeps the rule it was made with (save version 57). Connie's year-417 save therefore still has its parallel rivers, drawn with the new widths. On new worlds people still settle along the rivers and grow by the same rules; the totals at year 400 are higher on one seed and lower on three:
+
+| Seed | People at year 400, old rule | New rule | Villages, old rule | New rule |
+| --- | --- | --- | --- | --- |
+| 1 | 21,893 | 21,749 | 180 | 132 |
+| 4 | 90,656 | 75,113 | 133 | 92 |
+| 7 | 116,633 | 93,536 | 88 | 86 |
+| 22 | 75,784 | 78,008 | 69 | 110 |
+
+One run of each says little about a rule: a world's history changes with any small difference in its land.
+
+**Why a bridge stood alone (6.5).** A people builds a bridge where at least 400 goods a year cross by raft, or 1,200 by ferry, and a village of 300 or more within about 85 km can do the work. The bridge stays for good, even if trade later takes another way. So the bridge in R62 was real and in use. The picture was wrong: the model stood where the river passes nearest the middle of its district, and the road crossed somewhere else, often several times. Each road is now laid once past the rivers ([road_line.h](../../sim/core/include/societas/terrain/road_line.h)): it keeps to one bank and crosses squarely, and the bridge stands on it.
+
+| Crossings within 540 km of the year-417 save's capital | Before | After |
 | --- | --- | --- |
-| 6.1 | **Forests that carry to the horizon:** a cheap middle layer of canopy between tree cards and painted ground, matched in colour, height and shadow, with no visible ring. Prototype and measure it before the rest of the sprint. | R2, R50, R64 |
-| 6.2 | **A clean passage through the clouds,** with no hard line. | R2, R70 |
-| 6.3 | **Rivers with character:** width that grows clearly downstream, tributaries that join, and less parallel spacing. Check first whether the drainage or only the drawing causes the parallel look. | R2, R26 |
-| 6.4 | **Accelerated time as a designed view.** At high speed, show what changes over years: fields spreading, forest retreating, roads forming, towns growing. Seasons become a gentle tint. | R56, R59, R65 |
-| 6.5 | **Bridges that make sense:** visible approaches, cleared trees and a road or track at both ends. If a bridge has no route, find out why it was built. | R62, R63 |
-| 6.6 | **Exposure:** recover highlights on coasts, peaks and roofs, and lift night terrain enough to read. | R9 |
-| 6.7 | **Less repetition** among trees, and Knowledge map icons for mountains and trees redrawn to match the map's style. | R11, R45 |
+| Drawn where a road crosses a river | 151, many at a slant | 71, of which 70 are square |
+| Away from any road | 9 | 10, on old ways that no longer carry trade |
 
-**Done when:** in matched views at 20, 50, 100 and 200 km, Connie prefers the new view at each height; a slow zoom from orbit to town shows no ring, line or pop; and the flash check passes at every speed the player can choose.
+**What it costs.** Graphics card time for one frame at 1920 × 1080 on High (RX 9070 XT), on the same save and views, the median of three runs of each build taken in turn:
 
-**Risk:** this is likely the most expensive sprint to render. Do not cut features or quality to meet a number without Connie's decision.
+| View | Before, ms | After, ms | Change | Gemini Neon allowed |
+| --- | --- | --- | --- | --- |
+| 20 km | 12.47 | 13.40 | +0.93 | +1.0 |
+| 50 km | 11.52 | 12.17 | +0.65 | +2.0 |
+| 100 km | 7.45 | 8.04 | +0.59 | +3.5 |
+| 100 km, night | 7.45 | 8.00 | +0.55 | |
+| 200 km | 6.47 | 7.08 | +0.61 | +3.0 |
+| 260 km | 7.34 | 7.94 | +0.60 | |
+| Orbit | 2.86 | 2.95 | +0.09 | |
+
+With time running at 1 season/s from 40 km, the mean frame went from 7.6 to 8.1 ms and the longest, where an event stops time, from 41 to 43 ms. No feature was cut and no quality setting lowered to get there.
+
+**Done when:**
+
+| Check | Result |
+| --- | --- |
+| Connie prefers the new view at 20, 50, 100 and 200 km | **Open: Connie's to judge.** Gemini Neon scored the released game 4, 3.5, 3 and 3.5 out of 10 at those heights, and the new view 7.5, 8, 7.5 and 8 at the same places. It found nothing that should hold the release up |
+| A slow zoom from orbit to town shows no ring, line or pop | **Met by day and by night.** Two films from 12,000 to 3 km, 720 and 360 pictures, were compared picture by picture. The two jumps they showed are gone, and none is left |
+| The flash check passes at every speed | **Met.** All ten speeds at 20, 50, 100, 200, 400 and 700 km by day and at 100 km by night: 70 runs, with no flash in any but the sunset at 1 hour/s |
+
+**Known limits**
+
+- Worlds from older saves keep their parallel rivers.
+- Seed 1's homeland is dry open country with few rivers in view, before and after.
+- Between about 10 and 20 km the forest changes from standing groves to painted canopy. The colours and stands match; the height is gone.
+- The bare chalk ridges at 20 km and the soft shading of the hills are what Gemini Neon still marks down most.
+- The southern lights show as upright streaks at the top of the night sky from 20 km. They are drawn on purpose and were there before, but could be softer.
+- The land goes over to the globe's plainer surface at 3,900 km. The change is a dissolve now, but the two still differ in colour, most in the snow.
+
+### Sprint 6 playtest guide
+
+About half an hour. Start on your year-417 save, then make a new world.
+
+1. **Look along the forest** from 20, 50, 100 and 200 km, at the tilt you normally play with. Say at each height whether you prefer the new view, and where it still looks weakest.
+2. **Go from orbit to a town and back,** slowly, once by day and once by night. Stop wherever you see a ring, a line or a jump, and press **F11** there.
+3. **Let time run** at 1 week/s, then with developer mode on (F7) at 1 season/s and 10 years/s, from about 40 km over farmland. Say whether you can see fields, roads and towns change, and whether anything flickers or tires your eyes.
+4. **Find three bridges.** Say whether each looks as if somebody uses it.
+5. **Open the Knowledge map** at several heights. Say whether trees and mountains now belong to the map, and whether you still find the settlements at once.
+6. **Start a new world** and look at its rivers from about 400 km. Say whether they look natural.
+
+**Worth telling us:** whether the game feels slower anywhere, whether the towns are easy to find by day without their symbols, and whether the night is now too bright or still too dark.
 
 ## Sprint 7: Read the World
 
@@ -458,9 +513,9 @@ Item 1.10 looked for these on copies of Connie's saves. The owning item fixes th
 
 | Finding | Report | Cause found | View | Owner |
 | --- | --- | --- | --- | --- |
-| R70 | Horizontal light and dark line at one zoom | **Reproduced.** The cloud shell stands 102 km up, and the camera's near plane, 5% of the viewing distance, cuts it when the camera is just above. At 107 km altitude the shell shows beyond the cut and not before it. The line moves with the near plane, and goes with the shell off or the plane close. | `r70_line` | 6.2 |
-| (new) | Straight edges over the sea at 265 to 420 km | **Found with R70.** They are where the fine terrain tiles end and the globe's own surface, a slightly different blue, begins. | `r70_tile_edge` | 6.2 |
-| R56, R65 | Farm flicker that remains after Step 0 | **Not reproduced as a flash.** No speed comes near the limit. At 1 season/s the whole year of colour still passes in four seconds; at 1 year/s and faster the seasons already hold still since item 0.2. | `farms_6km`, `farms_60km` | 6.4 |
+| R70 | Horizontal light and dark line at one zoom | **Reproduced.** The cloud shell stands 102 km up, and the camera's near plane, 5% of the viewing distance, cuts it when the camera is just above. At 107 km altitude the shell shows beyond the cut and not before it. The line moves with the near plane, and goes with the shell off or the plane close. | `r70_line` | 6.2, done |
+| (new) | Straight edges over the sea at 265 to 420 km | **Found with R70.** They are where the fine terrain tiles end and the globe's own surface, a slightly different blue, begins. | `r70_tile_edge` | 6.2, done |
+| R56, R65 | Farm flicker that remains after Step 0 | **Three causes, found in Sprint 6.** Snow and cloud came and went with every season at years a second, and fields covered a whole district for up to 1.5 seconds where a people took up farming. None of them came near the flash limit, so the check passed them. At 1 season/s the whole year of colour also passed in four seconds; now it only tints the land. | `farms_6km`, `farms_60km` | 6.4, done |
 | R80 | Yellow trade line flickers | **Reproduced.** Trade lines are straight strips lying 35 m above their points. Ground that rises between two points hides them, so they break and mend as the view moves. It is not two surfaces at one height. | `r80_trade_line` | 3.5, done |
 | R61 | Double-click flew into forest | **Reproduced the behaviour; the reported click is not known.** A double-click on or near a place's symbol goes to that place, 250 m from its site, whatever was under the pointer. One click landed 9 km away among riverbank trees. A click clear of any place centres correctly. | `r61_double_click` | 3.3, done |
 | R73 | Play button would not stay on | **Reproduced, and answered in Sprint 4.** Every press worked. News stopped time again 10 times in 10 years at 1 year/s, mostly for "A permanent village at..." | none needed | 4.2 |
@@ -470,7 +525,7 @@ Item 1.10 looked for these on copies of Connie's saves. The owning item fixes th
 | R16 | Lakes 842 then 834 and sea -9 m then -2 m after undoing a basin | **Reproduced with the same numbers.** In the age of life the first edit of a chapter makes the climate settle. That brings the lakes and sea up to date: a basin one metre deep moves them as far as one of 2 km. Undo gives back the land exactly, but not the readings from before the settling. | none needed | 5.9, done |
 | R18 | Amane's "now: 1" against 2 communities | **Confirmed in code.** Two counts: communities ever taught, and villages using the practice that year. | none needed | 5.9, done |
 | R25 | Raised granaries fell from 3 users to 0 | **Confirmed in code, and the save agrees.** A village counts as a user from 25% use, but the Record only says a practice fell out of use, and why, below 12%. Between the two the count drops to 0 without a word. This save never recorded a loss. | none needed | 5.9, done |
-| R62 | Isolated bridge near the year-302 event | **Reproduced the look; the event itself has left the Record.** The bridge is real and carries trade. [crossing_view.gd](../../game/scripts/crossing_view.gd) puts it where the river passes nearest its district's centre, and the road is laid without regard to it, so here the road runs past a few hundred metres off. A worn path to it is drawn only when a settlement is within 4 km. | `r62_bridge` | 6.5 |
+| R62 | Isolated bridge near the year-302 event | **Reproduced the look; the event itself has left the Record.** The bridge is real and carries trade. [crossing_view.gd](../../game/scripts/crossing_view.gd) puts it where the river passes nearest its district's centre, and the road is laid without regard to it, so here the road runs past a few hundred metres off. A worn path to it is drawn only when a settlement is within 4 km. | `r62_bridge` | 6.5, done |
 | R47 | Searching the Timeline for "Telaya" finds nothing | **Not a fault.** Her name is Teluya, and the search covers titles and text. The Timeline does leave things out without saying so: it holds 240 entries, so in this world ordinary events go back only about 25 years, beside the player's own acts and a few that are kept. | none needed | 7.3, done |
 | R11 | Lighting bands at a panel's scroll edge | **Partly reproduced.** At the end of a panel's scroll the wheel passes to the map and zooms the camera. No separate bands showed; that zoom passes through the heights of the R70 line. | `r11_wheel` | 3.4, done |
 | R14 | Panel height flicker | **Reproduced, and fixed in Sprint 4.** On each refresh a short panel is one frame at the height its new text would need unwrapped: 137, 515, then 137 pixels. Panels as tall as the window don't show it. | none needed | 4.4 |

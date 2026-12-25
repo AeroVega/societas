@@ -1,6 +1,7 @@
 #pragma once
 #include <array>
 #include <atomic>
+#include <functional>
 #include <memory>
 #include <mutex>
 #include <unordered_map>
@@ -375,6 +376,19 @@ public:
     godot::Array get_sea_landings() const;
     // River crossings (sim/crossings.h): where open routes cross a river and every bridge, as the simulation has them.
     godot::Array get_river_crossings() const;
+    // The same crossings within `reach_km` of `focus`, each where a drawn road meets the drawn river (`a` and `b`
+    // the last dry places on the road). One that no road goes over now keeps its cell's place, `on_road` false.
+    // Lays the roads (lay_roads) if they have changed: ask from a worker. The key changes when the answer does.
+    int64_t get_crossing_places_key() const;
+    // Whether the roads have been laid past the rivers as they now run. If not, laying them takes a tenth of a second
+    // or more: ask for them from a worker.
+    bool roads_laid() const;
+    godot::Array get_crossing_places(const godot::Vector3 &focus, double reach_km) const;
+    // How far the fields have come from the bounds they had to the ones they are given (0..1, 1 at rest), the clouds
+    // from the cover they had to the season's (clouds.gdshader), and the snow and ice likewise (season_ice).
+    double fields_shown() const;
+    double clouds_shown() const;
+    double snow_shown() const;
     godot::Array get_trade_road_edges() const;
     godot::Dictionary build_territory_meshes(const godot::Vector3 &center, double radius_km, double exaggeration,
                                              bool detail, double lift, const godot::String &cache_key,
@@ -385,7 +399,7 @@ public:
         const godot::String &place_key, int64_t look_serial, const godot::PackedInt32Array &look_people_ids,
         const godot::PackedColorArray &wall_colours, const godot::PackedColorArray &roof_colours);
     godot::Ref<godot::ImageTexture> sync_farm_layout();
-    bool prepare_farm_layout();
+    bool prepare_farm_layout(bool ease = false);
     godot::Ref<godot::ImageTexture> commit_farm_layout();
     godot::Dictionary sync_land_sites(int64_t land_serial, int64_t river_moves);
     bool prepare_land_sites(int64_t land_serial, int64_t river_moves);
@@ -524,7 +538,8 @@ private:
     };
     static void upload_gpu_channel(GpuTexChannel &ch, const godot::Ref<godot::ImageTexture> &tex,
                                    const void *src, size_t byte_count, int w, int h,
-                                   godot::Image::Format fmt);
+                                   godot::Image::Format fmt, const std::function<void(uint8_t *)> &edit = {});
+    void ease_seasons(uint16_t *texels, const societas::Snapshot &s, bool ease);
     godot::Dictionary build_state_impl(bool include_bulk) const;
     godot::Dictionary shaping_state(const societas::Snapshot &s) const;
     godot::Dictionary journey_state(const societas::Snapshot &s) const;
@@ -548,12 +563,27 @@ private:
     std::shared_ptr<const societas::Snapshot> held_;
     std::shared_ptr<const societas::PreviewSnapshot> held_preview_;
     GpuTexChannel gpu_a_, gpu_b_, gpu_c_, gpu_d_, gpu_e_, gpu_f_, gpu_g_, gpu_h_, gpu_known_, gpu_lake_;
+    // The cloud over each cell as it was when the last season's came, and that season's: the cover goes from the one
+    // to the other over some seconds, or the whole sky would come and go with the seasons at years a second. The snow
+    // and ice on it go the same way.
+    std::vector<float> cloud_from_, cloud_to_, ice_from_, ice_to_;
+    uint64_t seasons_since_ms_ = 0;
+    int seasons_grid_ = -1;  // the world they are of
     GpuTexChannel village_people_tex_, village_food_tex_, river_state_tex_, cluster_look_tex_;
     mutable std::mutex farm_mu_;
     godot::Ref<godot::ImageTexture> farm_layout_;
     godot::Ref<godot::Image> farm_img_;
     godot::Ref<godot::Image> pending_farm_img_;
     uint64_t pending_farm_key_ = 0;
+    // How far each place's fields reach, km, by group and place, and from where they set out: fields spread (and
+    // are given up) over a few seconds of play, so that at years a second the land changes plot by plot and not
+    // in leaps. As committed, and as prepared for the next.
+    struct Reach {
+        float from = 0.0f, to = 0.0f;
+    };
+    std::unordered_map<uint64_t, Reach> reach_, pending_reach_;
+    bool pending_moving_ = false;
+    std::atomic<uint64_t> reach_since_ms_{0};
     uint64_t farm_key_ = 0;
     // The ground each main place covers (sync_farm_layout), by cell, kept until the place or its land changes.
     struct BuiltGround {
@@ -639,6 +669,13 @@ private:
 
     // TradeView caches (worker builds pending_trade_, main commits to active_trade_).
     mutable std::mutex trade_mu_;
+    // The roads laid past the rivers: on the first ask after a change, by a worker (a road that a river winds along
+    // takes a millisecond or more). `laid_roads_` alone is what is ready, for the main thread.
+    mutable std::mutex laying_mu_;
+    mutable std::shared_ptr<const societas_bindings::LaidRoads> laid_roads_;  // under trade_mu_
+    mutable std::unordered_map<uint64_t, societas_bindings::RoadLine> road_lines_;  // under laying_mu_: by the way each was laid for
+    std::unordered_map<uint64_t, float> way_since_;  // under trade_mu_: when each stretch of a way was first drawn, s
+    std::shared_ptr<const societas_bindings::LaidRoads> lay_roads(const societas_bindings::TradeViewData &trade) const;
     mutable std::mutex trade_cache_mu_;
     std::shared_ptr<societas_bindings::TradeViewData> pending_trade_;
     std::shared_ptr<societas_bindings::TradeViewData> active_trade_;

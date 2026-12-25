@@ -18,11 +18,16 @@
 # "clock" holds the drift of the weather at that many seconds. "forecast": tool holds weather over the place (or
 # over the community "for": id, or the first with "trouble": kind) and pictures the comparison as the game frames it.
 # "film": seconds and "to": {km, heading, tilt} film a move from the view to that pose, 30 pictures a second.
+# With "auto_tilt" the camera tips as the wheel would tip it.
 # A "trouble" without a forecast is a place like any other.
+# "lapse": {"speed": index, "seconds": s, "every": s} lets time run at that speed and keeps a picture every so often,
+# to see what a player sees of the years going by. The world stays later for the views after it, so put it last.
 # --cast=<weather tool, 0 to 8>,<lat>,<lon> casts weather over a place before the world runs on.
 # "at": "landing" looks at where the first street meets the water; "at": "port" at its harbour, with the heading
 # counted from the way its pier runs. "at": "fall" looks at the foot of the nearest waterfall, or with "sea": true
-# of the nearest stream that leaps into the sea, with the heading counted from facing it. "map" keeps the settlement symbols and the
+# of the nearest stream that leaps into the sea, with the heading counted from facing it. "at": "crossing" looks at the nearest crossing of a "kind"
+# (CrossingView.Kind, a bridge unless it is named), with the heading counted from the way over it; "road": false at one no road
+# goes over any more, "nth": n at the next ones out. "overlay": n shows that map (Globe.OVERLAYS; 9 is Knowledge) with its land glyphs. "map" keeps the settlement symbols and the
 # routes, for the regional views. "view" is a view line copied from the game (scripts/playtest/view_line.gd) in place of
 # the place, the pose and the sun: the picture is then of exactly that view, light and clouds. A view may name its "save" (a file
 # name without its ending): a run takes only its own save's views. Run it with tools/settlement-shots.ps1.
@@ -138,17 +143,80 @@ static func _lat_lon(lat: float, lon: float) -> Vector3:
 	return Vector3(cos(a) * cos(o), sin(a), -cos(a) * sin(o))
 
 
+# Every speed, in Chronicles too, for this run only.
+func _uncap() -> void:
+	Game.settings.developer_mode = true
+	Game.settings.dev_uncapped = true
+	while not main.state["playtest"]["uncapped"]:
+		main.playtest.sync_core()   # (paused, no snapshot comes to tell it)
+		await tree.process_frame
+
+
+# Time running at a speed the player can choose, in real seconds: what grows, spreads and fades has to be judged at
+# the pace it is seen.
+func _lapse(v: Dictionary) -> void:
+	var how: Dictionary = v["lapse"]
+	var out := dir.path_join(String(v["name"]))
+	DirAccess.make_dir_recursive_absolute(out)
+	var from := float(main.state.get("era_years", 0.0))
+	var every := float(how.get("every", 0.25))
+	var pictures: Array[Image] = []
+	var developer: bool = Game.settings.developer_mode
+	await _uncap()
+	main.sim.set_speed(int(how["speed"]))
+	main.set_paused(false)
+	var vp: RID = main.get_viewport().get_viewport_rid()
+	RenderingServer.viewport_set_measure_render_time(vp, true)
+	var start := Time.get_ticks_msec()
+	var frames := 0
+	var gpu := 0.0
+	var draw := 0.0
+	var longest := 0.0
+	var last := 0   # 0: no frame to compare with, as after a picture is taken
+	main.profile = {}
+	main.profiling = true
+	while true:
+		await tree.process_frame
+		frames += 1
+		var now := Time.get_ticks_usec()
+		if last > 0:
+			longest = maxf(longest, (now - last) / 1000.0)
+		last = now
+		gpu += RenderingServer.viewport_get_measured_render_time_gpu(vp)
+		draw += RenderingServer.viewport_get_measured_render_time_cpu(vp) + RenderingServer.get_frame_setup_time_cpu()
+		if main.state.get("paused", false):
+			main.set_paused(false)   # an event stopped the clock
+		var gone := (Time.get_ticks_msec() - start) / 1000.0
+		if gone >= pictures.size() * every:
+			await RenderingServer.frame_post_draw
+			var img: Image = main.get_viewport().get_texture().get_image()
+			img.resize(WIDTH / 2, HEIGHT / 2, Image.INTERPOLATE_BILINEAR)
+			pictures.append(img)
+			last = 0
+		if gone >= float(how["seconds"]):
+			break
+	main.profiling = false
+	main.set_paused(true)
+	Game.settings.developer_mode = developer
+	while not main.state.get("paused", false):
+		await tree.process_frame
+	for i in pictures.size():
+		pictures[i].save_jpg(out.path_join("%04d.jpg" % i), 0.93)
+	print("LAPSE %s: year %.2f to %.2f, %d frames, %d pictures; mean ms: frame %.2f, gpu %.2f, draw %.2f; longest frame %.1f" % [v["name"], from,
+		float(main.state.get("era_years", 0.0)), frames, pictures.size(), float(how["seconds"]) * 1000.0 / frames, gpu / frames, draw / frames, longest])
+	var parts: Array = main.profile.keys()
+	parts.sort_custom(func(a, b): return main.profile[a][1] > main.profile[b][1])
+	for k in parts.slice(0, 6):
+		print("LAPSE   %-24s longest %6.1f ms, %6.0f ms in %d" % [k, main.profile[k][1], main.profile[k][0], main.profile[k][2]])
+
+
 # Runs the world on, for another season or a later age of the same places.
 func _advance(years: float, keep: String) -> bool:
 	var until := float(main.state.get("era_years", 0.0)) + years
 	var fast := years > 4.0
 	var developer: bool = Game.settings.developer_mode
 	if fast:   # decades at Chronicles' own speed would take most of an hour
-		Game.settings.developer_mode = true
-		Game.settings.dev_uncapped = true
-		while not main.state["playtest"]["uncapped"]:
-			main.playtest.sync_core()   # (paused, no snapshot comes to tell it)
-			await tree.process_frame
+		await _uncap()
 	main.sim.set_speed(main.max_speed_index() if fast else SEASON_SPEED)
 	main.set_paused(false)
 	while float(main.state.get("era_years", 0.0)) < until:
@@ -210,6 +278,22 @@ func _shots(views_path: String, save_name: String, only: String) -> int:
 			var f := RegionView.frame_at(at)
 			heading += atan2(-(falls[0]["way"] as Vector3).dot(f[2]), -(falls[0]["way"] as Vector3).dot(f[1]))
 			main.sun_hold = _sun_of(at, v.get("sun", SUN))
+		elif v.get("at", "") == "crossing":
+			main.rig.frame(at, 60.0 / _planet_km(), 0.0, deg_to_rad(40.0))
+			await _settle(at)   # the roads are laid over the drawn rivers, once they are in view
+			var ways: Array = main.sim.get_crossing_places(at, 600.0).filter(func(c: Dictionary) -> bool:
+				return int(c["kind"]) == int(v.get("kind", CrossingView.Kind.BRIDGE)) and bool(c.get("on_road", false)) == bool(v.get("road", true)))
+			ways.sort_custom(func(a: Dictionary, b: Dictionary) -> bool: return at.dot(a["dir"]) > at.dot(b["dir"]))
+			if ways.size() <= int(v.get("nth", 0)):
+				printerr("settlement shots: no crossing for ", v["name"])
+				continue
+			var way: Dictionary = ways[int(v.get("nth", 0))]
+			at = way["dir"]
+			var f := RegionView.frame_at(at)
+			var over: Vector3 = (way["b"] as Vector3) - (way["a"] as Vector3) if way.has("a") else (way["far"] as Vector3) - at
+			heading += atan2(over.dot(f[2]), over.dot(f[1]))
+			main.sun_hold = _sun_of(at, v.get("sun", SUN))
+		main.set_overlay(int(v.get("overlay", 0)))
 		main.rig.frame(at, float(v["km"]) / _planet_km(), heading, deg_to_rad(float(v["tilt"])))
 		await _settle(at)
 		if v.get("ui", false):
@@ -228,6 +312,8 @@ func _shots(views_path: String, save_name: String, only: String) -> int:
 		await _settle(at)
 		if v.has("film"):
 			await _film(v, at)
+		elif v.has("lapse"):
+			await _lapse(v)
 		else:
 			await _picture(String(v["name"]))
 	return 0
@@ -245,7 +331,8 @@ func _film(v: Dictionary, at: Vector3) -> void:
 		await tree.process_frame
 		var u := smoothstep(0.0, 1.0, i / float(count - 1))
 		var mix := func(key: String) -> float: return lerpf(float(v.get(key, 0.0)), float(to.get(key, 0.0)), u)
-		main.rig.frame(at, exp(lerpf(log(float(v["km"])), log(float(to["km"])), u)) / _planet_km(), deg_to_rad(mix.call("heading")), deg_to_rad(mix.call("tilt")))
+		var dist := exp(lerpf(log(float(v["km"])), log(float(to["km"])), u)) / _planet_km()
+		main.rig.frame(at, dist, deg_to_rad(mix.call("heading")), CameraRig.auto_tilt(dist) if v.get("auto_tilt", false) else deg_to_rad(mix.call("tilt")))
 		main.flow_time += 1.0 / 30.0
 		main.air.film_step = 1.0 / 30.0
 		await RenderingServer.frame_post_draw
@@ -380,7 +467,7 @@ func _hide_marks(map: bool) -> void:
 		layer.hide()
 	for node in view.get_children():
 		if node is MultiMeshInstance3D or node is MeshInstance3D:
-			node.visible = map and (node == view._settlements or node == view._routes)
+			node.visible = node.name == "FarTowns" or map and (node == view._settlements or node == view._routes)
 	for node in [view._overlay.get_parent(), view.trade._lines, view.trade._dots]:
 		if node != null:
 			node.visible = false
@@ -422,17 +509,19 @@ func _settle(_at: Vector3) -> void:
 
 
 func _waiting(p: Object, s: Object) -> String:
-	var out := "" if main.region_view.is_settled() or not main.region_view._terrain_vis else "terrain "
+	var out := "" if main.region_view.is_settled() or not main.region_view._terrain.visible else "terrain "
 	if main.society_view.rivers_behind():
 		out += "rivers "
 	if not main.region_view.close:   # high over the land its models are away, and nothing works through what waits
 		return out
+	if main.society_view.trade._task >= 0:
+		out += "roads "
 	for pair in [[p, IDLE_PLACES], [s, IDLE_SCENERY]]:
 		for n in pair[1]:
 			var held = pair[0].get(n)
 			if held != null and not held.is_empty():
 				out += "%s(%d) " % [n, held.size()]
-	return out + ("scan " if s._sc_on else "") + ("dirty " if s._dirty else "")
+	return out + ("scan " if s._sc_on else "") + ("dirty " if s._dirty else "") + ("" if s.groves.settled() else "groves ")
 
 
 func _small_frame() -> Image:

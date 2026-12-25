@@ -8,7 +8,7 @@
 # The tests marked "timed" (TEST_SUITE) check how long work takes, so they run last, on their
 # own: beside the others they would time the machine's load.
 param(
-    [int]$Workers = [Math]::Min([Environment]::ProcessorCount, 12),
+    [int]$Workers = 0,
     [int]$Shard = 1,
     [int]$Shards = 1,
     [string]$Exe = "build\sim_tests.exe",
@@ -21,6 +21,9 @@ $ErrorActionPreference = "Stop"
 $root = Get-RepoRoot
 $exePath = Join-Path $root $Exe
 if ($Shard -lt 1 -or $Shard -gt $Shards) { throw "-Shard must be from 1 to -Shards ($Shards), not $Shard" }
+if ($Workers -le 0) {
+    $Workers = Get-ComputeJobs -IdleCap 12 -IdleFraction 1.0 -BusyFraction 0.375 -Label "test workers"
+}
 $Workers = [Math]::Max($Workers, 1)
 
 # How many tests the filters leave, so that the parts are sure to cover them all.

@@ -22,6 +22,8 @@ static func now(main: Node) -> Array:
 	for pair in [["Trees", SceneryView.CLASS_TREE], ["Rocks", SceneryView.CLASS_ROCK]]:
 		var paint := SceneryView.handoff(pair[1], rs)
 		_add(out, "%s standing: painted into the land" % pair[0], "distance", paint.x, paint.y, off)
+	_add(out, "Single trees to groves", "distance", (GroveView.FROM_KM - GroveView.FROM_BLEND_KM) * rs, (GroveView.FROM_KM + GroveView.FROM_BLEND_KM) * rs, off)
+	_add(out, "Groves sink into the painted wood", "distance", (GroveView.TO_KM - GroveView.FADE_KM) * rs, GroveView.TO_KM * rs, off)
 	_add(out, "Contact shade fades out", "distance", main.CONTACT_KM.x, main.CONTACT_KM.y, off)
 	_add(out, "Birds and fireflies end", "height", SkyLife.SEEN_KM, SkyLife.SEEN_KM, up)
 	by_height.call("Four shadow cascades to two, bounce light off", main.CLOSE_LIGHT, main.CLOSE_LIGHT)
@@ -29,7 +31,7 @@ static func now(main: Node) -> Array:
 	_add(out, "Homes and gardens of the near layer end", "height", PlacesView.NEAR_LAYER_ALT_KM, PlacesView.NEAR_LAYER_ALT_KM, up)
 	by_distance.call("Crossing models end", CrossingView.MODEL_DIST, CrossingView.MODEL_DIST)
 	by_height.call("Air pass fades out, sky dome fades in", AirView.FULL, AirView.TOP)
-	by_height.call("Cloud shell shows from outside", Globe.SHELL_INSIDE, Globe.SHELL_INSIDE)
+	by_height.call("Cloud shell gathers", Globe.SHELL_INSIDE, Globe.SHELL_WHOLE)
 	_add(out, "Cast weather fades out", "height", AirView.WEATHER_KM.x, AirView.WEATHER_KM.y, up)
 	by_distance.call("World drawn about the planet's centre", CameraRig.ORIGIN_DIST, CameraRig.ORIGIN_OUT)
 	by_height.call("Corner shade off", main.CORNER_SHADE, main.CORNER_SHADE)

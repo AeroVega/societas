@@ -36,6 +36,16 @@ constexpr double kSalinityThreshold = 0.5; // salinity >= 0.5 classifies a water
 constexpr double kSaltLakeRainMm = 500.0;  // a lake in country drier than this turns salt, and its shore gives salt
 constexpr double kFuOmega = 2.6;           // the Budyko curve's shape (Fu's parameter; 2.6 is a common global fit)
 constexpr double kFillStepM = 0.01;        // the slope given to filled hollows, so they drain to their rim
+// Which of the lower neighbours takes a cell's water (WorldConfig::drainage_rule, saved with the world).
+//   kLowest: the lowest one. On ground as smooth as these cells are, water then runs down every row of
+//     cells on its own: rivers side by side, one cell apart, that never meet (playtest R26).
+//   kValleys: every cell lies a little open or a little closed to its neighbours' water, as valleys and
+//     spurs below a cell's size would make it, so water from all sides gathers into the open ones and
+//     rivers join. Heights, fills and lakes are the same under both.
+// Worlds from before kValleys keep their rivers: their towns stand on them.
+enum Rule : int { kLowest = 0, kValleys = 1 };
+constexpr int kLatestRule = kValleys;
+constexpr double kValleyPull = 1.0;        // an open cell draws like a drop up to e^this times as high, a closed one as little
 constexpr double kFloodplainMin = 0.03, kFloodplainMax = 0.25;  // share of a river cell that is floodplain
 }  // namespace drainage
 
@@ -163,7 +173,7 @@ double floodplain_share_for(double flow_km3);
 // neighbour, or that would make water run in a circle, are skipped.
 Drainage build_drainage(const HexGrid &grid, const std::vector<float> &elevation, double ocean_level_m,
                         const std::vector<float> &normal_temp_c, const std::vector<float> &normal_rain_mm,
-                        double radius_km, const std::vector<Diversion> &diversions = {});
+                        double radius_km, const std::vector<Diversion> &diversions = {}, int rule = drainage::kLatestRule);
 
 // One erosion pulse. Transport sediment by volume along the existing rivers.
 void erode_land(const HexGrid &grid, const Drainage &d, const std::vector<float> &temperature,

@@ -96,7 +96,8 @@ StartAssessor::StartAssessor(const Simulation &sim, std::shared_ptr<const Hardsh
     const double sea = sim.params().ocean_level_m;
     std::vector<uint16_t> temp, rain;
     sim.settled_land_normals(temp, rain);
-    owned_->build(grid, sim.elevation(), sea, sim.params().radius_km, sim.config().seed, temp, rain, {0.0, 0.0, 1.0});
+    owned_->build(grid, sim.elevation(), sea, sim.params().radius_km, sim.config().seed, temp, rain, {0.0, 0.0, 1.0}, {}, {},
+                  sim.config().drainage_rule);
     // The riches the player placed are there from the start.
     Society endowed;
     endowed.play.edits = endowment_edits(sim.craft(), *grid, sim.elevation(), sea, sim.params().radius_km, 1);

@@ -66,7 +66,7 @@ namespace culture {
 // second ore, iron from iron and fuel; iron does not need bronze). The first
 // five keep their place in the saved village body; the next nine are saved in
 // an appendix (save version 32), so older saves load without them. Everything
-// after those is saved under its own name with the web (save version 57).
+// after those is saved under its own name with the web (save version 58).
 enum Practice : int32_t {
     kGranaries = 0, kCanals = 1, kPlough = 2, kPalisades = 3, kDrying = 4,
     kPottery = 5,     // kilns: pots that keep grain and food dry
@@ -344,7 +344,7 @@ struct PeopleCulture {
 };
 
 // The web's part of every village's culture, and all there is of the things after kOldPractices for
-// villages and peoples (save version 57). Everything goes under its own name, so that the web can
+// villages and peoples (save version 58). Everything goes under its own name, so that the web can
 // grow without breaking a world.
 void save_web(ByteWriter &w, const std::vector<const GroupCulture *> &villages, const std::vector<const PeopleCulture *> &peoples);
 bool load_web(ByteReader &r, const std::vector<GroupCulture *> &villages, const std::vector<PeopleCulture *> &peoples);

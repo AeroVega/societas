@@ -32,7 +32,8 @@ struct PlanetWater {
 
 // `temp_c` and `rain_mm` are annual, per cell of `grid`.
 PlanetWater survey_water(const HexGrid &grid, const std::vector<float> &elevation, double sea_m,
-                         const std::vector<float> &temp_c, const std::vector<float> &rain_mm, double radius_km, size_t texels);
+                         const std::vector<float> &temp_c, const std::vector<float> &rain_mm, double radius_km, size_t texels,
+                         int drainage_rule = drainage::kLatestRule);
 
 // Every river of the land at a normal year's flow, by cell.
 std::vector<SocietyView::River> natural_rivers(const HexGrid &grid, const std::vector<float> &elevation, const Drainage &d,

@@ -101,6 +101,8 @@ Fish weirs, tended wild land, outrigger canoes and star paths. The first two are
 
 **Cost now:** 44.9 ms a simulated year against 43.9 on main (the middle of eight alternating runs from one save made by the older build). Saves are about 4% larger, partly because that world ended with 527 places and not 517.
 
+The figures in this section and the one above were measured before this work was merged with Sprint 6 (#115), which changes how rivers are drawn on new worlds, so a new world will not repeat them exactly.
+
 **Limits.** No Great Person teaches the four yet. Smoke-houses, gardens and feasts, which would let a weir town last without fields, are not built.
 
 ## In short
@@ -469,7 +471,7 @@ Today many worlds hold a single people for a thousand years or more. **Recommend
 
 ### 9. What happens to existing worlds?
 
-**Settled for phase 1: they still load.** The fourteen practices kept their order, so an older world opens with everything its villages knew and starts its new hidden work at zero. Save version is 57. The question returns in phase 4, because new ore generation changes every world.
+**Settled for phase 1: they still load.** The fourteen practices kept their order, so an older world opens with everything its villages knew and starts its new hidden work at zero. Save version is 58. The question returns in phase 4, because new ore generation changes every world.
 
 ## Roadmap
 

@@ -1545,7 +1545,8 @@ std::shared_ptr<const PlanetWater> SimRunner::survey(const WaterJob &job) {
     const Snapshot &s = *job.from;
     const size_t texels = static_cast<size_t>(Snapshot::kTextureWidth) * static_cast<size_t>(s.texture_height);
     auto out = std::make_shared<PlanetWater>(survey_water(*s.grid, s.elevation, s.params.ocean_level_m, s.climate.annual_temperature_c,
-                                                          s.climate.annual_precipitation_mm, s.params.radius_km, texels));
+                                                          s.climate.annual_precipitation_mm, s.params.radius_km, texels,
+                                                          s.config.drainage_rule));
     out->key = job.key;
     out->planet = job.planet;
     out->grid_generation = s.grid_generation;

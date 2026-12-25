@@ -10,6 +10,7 @@
 #include <unordered_set>
 
 #include <godot_cpp/classes/mesh.hpp>
+#include <godot_cpp/classes/time.hpp>
 
 #include "societas/sim/region.h"
 #include "societas/sim/ruins.h"
@@ -705,7 +706,25 @@ int stepped(int n) { return static_cast<int>(std::ceil(std::pow(1.08, std::ceil(
 // land. The shaders fetch actual fields, pasture and crop from texture G.
 // prepare_farm_layout() builds the CPU image off the main thread; commit_farm_layout()
 // uploads it on the main thread.
-bool SimCore::prepare_farm_layout() {
+// `ease`: time runs, and fields reach their new bounds little by little. A reach is stored with the one it
+// comes from (packed_reach), and the shaders go from the one to the other by fields_shown(): the image,
+// some megabytes of it, is sent again only when a place changes.
+namespace {
+// Two reaches in one float, exactly: 12 bits each, in tens of metres (farm_layout.gdshaderinc, farm_reach).
+float packed_reach(float from_km, float to_km) {
+    const auto units = [](float km) { return km <= 0.0f ? 0.0f : std::clamp(std::round(km * 100.0f), 1.0f, 4095.0f); };
+    return units(from_km) * 4096.0f + units(to_km);
+}
+}  // namespace
+
+double SimCore::fields_shown() const {
+    constexpr double kSpreadS = 1.6;  // two thirds of the way there in this time
+    const double since_s = 0.001 * static_cast<double>(Time::get_singleton()->get_ticks_msec() - reach_since_ms_);
+    const double shown = 1.0 - std::exp(-since_s / kSpreadS);
+    return shown > 0.996 ? 1.0 : shown;
+}
+
+bool SimCore::prepare_farm_layout(bool ease) {
     std::lock_guard<std::mutex> flock(farm_mu_);
     const auto snap = current_snapshot();
     const auto &s = *snap;
@@ -764,6 +783,10 @@ bool SimCore::prepare_farm_layout() {
             at.group = g.id;
             if (g.survival.mobile()) {
                 at.built.emplace_back(at.site.x, at.site.y, at.site.z, 0.07f);  // the open ground of a camp
+                // Farmers still on the move break ground round their camp, as the village it becomes will. Only herds
+                // roam a whole district.
+                if (g.way == core::Way::Farming)
+                    at.fields = static_cast<float>(field_reach_km(stepped(static_cast<int>(core::main_place_people(g.population)))));
             } else {
                 const double here = core::main_place_people(g.population);
                 at.homes = stepped(core::home_plots(here));
@@ -867,6 +890,30 @@ bool SimCore::prepare_farm_layout() {
         return false;
     }
     if (!rebuilt && pending_farm_img_.is_valid() && pending_farm_key_ == key) return true;
+    {
+        constexpr float kFirstFields = 0.35f;  // a new place breaks its first ground close round its homes
+        const float shown = static_cast<float>(fields_shown());
+        pending_reach_.clear();
+        bool moving = false;
+        auto reach = [&](int group, size_t place, float &km) {
+            const uint64_t id = (static_cast<uint64_t>(static_cast<uint32_t>(group)) << 32) | place;
+            float from = km;
+            if (ease && !reach_.empty()) {
+                const auto it = reach_.find(id);
+                from = it == reach_.end() ? kFirstFields * km : it->second.from + (it->second.to - it->second.from) * shown;
+                if (std::fabs(km - from) < 0.02f) from = km;
+            }
+            pending_reach_[id] = {from, km};
+            moving = moving || from != km;
+            km = packed_reach(from, km);
+        };
+        for (Plot &p : plots) {
+            if (p.group < 0 || p.fields <= 0.0f) continue;
+            reach(p.group, 0, p.fields);
+            for (size_t k = 0; k < p.outlying.size(); ++k) reach(p.group, k + 1, p.outlying[k].w);
+        }
+        pending_moving_ = moving;
+    }
 
     // Include secondary sites (quays, ruins, outlying stores). Merge
     // neighbouring reservations so the fragment loop stays local.
@@ -1004,7 +1051,7 @@ bool SimCore::prepare_farm_layout() {
         auto &list = reserves[p.cell];
         data[p.cell] = static_cast<float>(data.size() / 4);
         write(center, reach);
-        write(p.site, p.fields);
+        write(p.site, p.fields);  // (packed_reach, and the other places' too)
         write(axis, static_cast<float>(p.flags));
         write(lane, static_cast<float>(p.people));
         float farthest = 0.0f;
@@ -1039,6 +1086,8 @@ Ref<ImageTexture> SimCore::commit_farm_layout() {
             img = pending_farm_img_;
             key = pending_farm_key_;
             pending_farm_img_.unref();
+            reach_.swap(pending_reach_);
+            reach_since_ms_ = pending_moving_ ? Time::get_singleton()->get_ticks_msec() : 0;
         }
     }
     if (img.is_valid()) {
@@ -1489,6 +1538,8 @@ void SimCore::clear_village_sites() {
         farm_geo_key_ = 0;
         farm_data_buf_.clear();
         farm_key_ = 0;
+        reach_.clear();
+        reach_since_ms_ = 0;
         pending_farm_img_.unref();
         pending_farm_key_ = 0;
         town_ground_key_ = 0;
@@ -2108,6 +2159,7 @@ Array SimCore::build_far_road_mesh(double planet_km) {
         trade = active_trade_;
     }
     if (!trade || trade->road_edges.empty()) return out;
+    const std::shared_ptr<const LaidRoads> laid = lay_roads(*trade);
 
     std::shared_ptr<const RiverMaskMirror> rmask;
     std::shared_ptr<const ClearanceMirror> solids;
@@ -2127,25 +2179,39 @@ Array SimCore::build_far_road_mesh(double planet_km) {
     PackedVector2Array uvs;
     PackedColorArray cols;
 
-    for (const RoadEdgeEntry &e : trade->road_edges) {
-        const std::vector<Vector3> &pts = e.points;
+    for (size_t at = 0; at < trade->road_edges.size(); ++at) {
+        const RoadEdgeEntry &e = trade->road_edges[at];
+        const std::vector<Vector3> &pts = laid && laid->roads.size() == trade->road_edges.size() ? laid->roads[at].points : e.points;
         const float hw = e.paved ? paved_half : track_half;
         const Color col(1.0f, 1.0f, 1.0f, e.paved ? 1.0f : 0.0f);
+        auto over_water = [&](const Vector3 &a, const Vector3 &b) {
+            const Vector3 rside = (a + b).cross(b - a).normalized() * hw;
+            const Vector3 corners[4] = {
+                (a - rside).normalized(),
+                (a + rside).normalized(),
+                (b + rside).normalized(),
+                (b - rside).normalized(),
+            };
+            return rmask->covers_footprint_dir(corners, 4, 0.02f);
+        };
+        // A step that meets a river (some 3 km of road) is laid in short lengths, and only the water left out:
+        // the road comes down to both banks.
+        std::vector<std::pair<Vector3, Vector3>> lengths;
         for (size_t s = 0; s + 1 < pts.size(); ++s) {
-            const Vector3 &a = pts[s];
-            const Vector3 &b = pts[s + 1];
+            if (!has_rmask || pts[s].is_equal_approx(pts[s + 1]) || !over_water(pts[s], pts[s + 1])) {
+                lengths.emplace_back(pts[s], pts[s + 1]);
+                continue;
+            }
+            const int shorts = std::clamp(static_cast<int>(std::ceil(pts[s].distance_to(pts[s + 1]) * planet_km / 0.12)), 1, 24);
+            for (int k = 0; k < shorts; ++k) {
+                const Vector3 a = pts[s].lerp(pts[s + 1], static_cast<float>(k) / shorts);
+                const Vector3 b = pts[s].lerp(pts[s + 1], static_cast<float>(k + 1) / shorts);
+                if (!over_water(a, b)) lengths.emplace_back(a, b);
+            }
+        }
+        for (const auto &[a, b] : lengths) {
             const Vector3 mid = (a + b) * 0.5f;
             const Vector3 up = mid.normalized();
-            if (has_rmask && !a.is_equal_approx(b)) {
-                const Vector3 rside = (a + b).cross(b - a).normalized() * hw;
-                const Vector3 corners[4] = {
-                    (a - rside).normalized(),
-                    (a + rside).normalized(),
-                    (b + rside).normalized(),
-                    (b - rside).normalized(),
-                };
-                if (rmask->covers_footprint_dir(corners, 4, 0.02f)) continue;
-            }
             const Vector3 fwd = b - a;
             if (fwd.length_squared() < 1e-16f) continue;
             const Vector3 side = up.cross(fwd).normalized() * hw;
@@ -2959,6 +3025,7 @@ Dictionary SimCore::build_map_glyphs(int level, const Vector3 &center, double rh
     constexpr double kStep = 1.4142135;
     constexpr double kPerScreen = 22.0;
     constexpr size_t kMaxNodes = 9000;
+    constexpr uint32_t kGlyphVariants = 3;  // as drawn in the atlas (tools/map_atlas.py GLYPH_VARIANTS)
     constexpr float kSizeMul[12] = {0.95f, 1.0f, 1.0f, 1.15f, 1.15f, 0.85f, 1.2f, 0.95f, 0.85f, 1.05f, 1.15f, 0.85f};
     constexpr float kSymSize[8] = {0.0125f, 0.016f, 0.021f, 0.030f, 0.043f, 0.058f, 0.021f, 0.0165f};
     const double pkm = std::max(planet_km, 1.0);
@@ -3049,7 +3116,7 @@ Dictionary SimCore::build_map_glyphs(int level, const Vector3 &center, double rh
     struct GlyphEmit {
         uint8_t keep = 0;
         uint8_t glyph = 0;
-        uint8_t flip = 0;
+        uint8_t variant = 0;
         float height_m = 0.0f;
         float scale = 0.0f;
     };
@@ -3196,7 +3263,7 @@ Dictionary SimCore::build_map_glyphs(int level, const Vector3 &center, double rh
                 GlyphEmit &ge = emits[static_cast<size_t>(i)];
                 ge.keep = 1;
                 ge.glyph = static_cast<uint8_t>(glyph);
-                ge.flip = static_cast<uint8_t>((hh >> 8) & 1u);
+                ge.variant = static_cast<uint8_t>((hh >> 8) % kGlyphVariants);
                 ge.height_m = h;
                 ge.scale = gscale;
             }
@@ -3228,7 +3295,7 @@ Dictionary SimCore::build_map_glyphs(int level, const Vector3 &center, double rh
         o[16] = spacing_r * kSizeMul[ge.glyph] * ge.scale;
         o[17] = static_cast<float>(ge.glyph);
         o[18] = ge.height_m;
-        o[19] = static_cast<float>(ge.flip);
+        o[19] = static_cast<float>(ge.variant);
         ++oi;
     }
 

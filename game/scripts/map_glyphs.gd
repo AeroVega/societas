@@ -25,18 +25,20 @@ const WINDOW := 1.15                # the built window's radius, in camera dista
 const NEAR_RADII := Vector2(0.0075, 0.026)   # about 48 and 165 km on an Earth: the terrain's own trees take over inside
 const FAR_DIST := Vector2(0.30, 0.62)        # the globe takes over (camera distance to the target)
 
-# A glyph's opacity and halo.
-const OPACITY := [0.9, 0.9, 0.9, 0.88, 0.88, 0.7, 0.72, 0.88, 0.82, 0.88, 0.32, 0.65]
-const HALO := [0.0, 0.0, 0.0, 0.35, 0.35, 0.2, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0]
-const INK := [Vector3(0.06, 0.16, 0.09), Vector3(0.07, 0.17, 0.08), Vector3(0.10, 0.20, 0.08), Vector3(0.25, 0.17, 0.11),
-	Vector3(0.25, 0.17, 0.11), Vector3(0.30, 0.22, 0.12), Vector3(0.50, 0.34, 0.16), Vector3(0.14, 0.26, 0.14),
-	Vector3(0.20, 0.25, 0.10), Vector3(0.22, 0.18, 0.08), Vector3(0.80, 0.92, 0.98), Vector3(0.30, 0.32, 0.15)]
-const LIT := [Vector3(0.20, 0.42, 0.22), Vector3(0.38, 0.58, 0.24), Vector3(0.52, 0.64, 0.22), Vector3(0.66, 0.57, 0.42),
-	Vector3(0.95, 0.95, 0.93), Vector3(0.52, 0.50, 0.28), Vector3(0.95, 0.84, 0.58), Vector3(0.46, 0.62, 0.30),
-	Vector3(0.58, 0.62, 0.28), Vector3(0.62, 0.62, 0.28), Vector3(0.9, 0.95, 1.0), Vector3(0.62, 0.64, 0.34)]
-const SHADE := [Vector3(0.10, 0.26, 0.15), Vector3(0.20, 0.40, 0.15), Vector3(0.20, 0.46, 0.18), Vector3(0.42, 0.34, 0.27),
-	Vector3(0.50, 0.45, 0.42), Vector3(0.36, 0.34, 0.18), Vector3(0.82, 0.66, 0.40), Vector3(0.28, 0.46, 0.22),
-	Vector3(0.38, 0.46, 0.20), Vector3(0.40, 0.46, 0.20), Vector3(0.9, 0.95, 1.0), Vector3(0.45, 0.50, 0.25)]
+# A glyph's opacity and halo. The settlements' symbols lead, so the land's stay a little fainter.
+const OPACITY := [0.8, 0.8, 0.8, 0.85, 0.88, 0.7, 0.72, 0.8, 0.76, 0.8, 0.32, 0.6]
+const HALO := [0.0, 0.0, 0.0, 0.25, 0.25, 0.15, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0]
+# One ink for all of them, the brown of the settlements' symbols (only the waves are drawn in white), and
+# washes pale enough to belong to the paper the map is drawn on.
+const LAND_INK := Vector3(0.23, 0.17, 0.12)
+const INK := [LAND_INK, LAND_INK, LAND_INK, LAND_INK, LAND_INK, LAND_INK, Vector3(0.46, 0.33, 0.19), LAND_INK,
+	LAND_INK, LAND_INK, Vector3(0.80, 0.92, 0.98), LAND_INK]
+const LIT := [Vector3(0.62, 0.71, 0.52), Vector3(0.71, 0.77, 0.49), Vector3(0.75, 0.79, 0.46), Vector3(0.91, 0.86, 0.74),
+	Vector3(0.98, 0.98, 0.96), Vector3(0.85, 0.82, 0.64), Vector3(0.95, 0.88, 0.70), Vector3(0.76, 0.81, 0.60),
+	Vector3(0.80, 0.80, 0.57), Vector3(0.81, 0.79, 0.53), Vector3(0.9, 0.95, 1.0), Vector3(0.70, 0.70, 0.50)]
+const SHADE := [Vector3(0.38, 0.49, 0.35), Vector3(0.48, 0.57, 0.31), Vector3(0.48, 0.57, 0.30), Vector3(0.69, 0.60, 0.48),
+	Vector3(0.70, 0.67, 0.65), Vector3(0.68, 0.64, 0.44), Vector3(0.82, 0.70, 0.50), Vector3(0.52, 0.61, 0.40),
+	Vector3(0.61, 0.62, 0.39), Vector3(0.61, 0.60, 0.35), Vector3(0.9, 0.95, 1.0), Vector3(0.50, 0.50, 0.30)]
 # The 3D forests' own tree densities by biome (scenery_view.gd PLANTS), as a chance of a glyph.
 const TREES := {4: 1.05, 8: 0.95, 9: 1.2, 13: 0.9, 14: 1.2}
 

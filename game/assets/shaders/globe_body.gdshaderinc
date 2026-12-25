@@ -41,7 +41,7 @@ void vertex() {
 #ifdef TRUE_COLOUR_ONLY
 	bool deep_sea = a.r < ocean_level - 50.0;
 	vec4 c = a.r < ocean_level - 4000.0 ? vec4(0.0) : fetch_c(id);  // the slope off a steep coast shapes the shoreline
-	vec4 d = (a.r < ocean_level + 50.0 || abs(season_cos) > 0.0001) ? fetch_d(id) : vec4(0.0);
+	vec4 d = (a.r < ocean_level + 50.0 || abs(season_cos) + u_snow_behind > 0.0001) ? fetch_d(id) : vec4(0.0);
 	vec4 lk = deep_sea ? vec4(0.0) : fetch_lake(id);
 	v_air = air_tex_on > 0.0 ? fetch_e(id) : vec4(0.0);
 #else
@@ -210,6 +210,8 @@ void fragment() {
 		}
 
 		// The open sea beyond the streamed terrain lies in the same air as the terrain beside it.
+		// Land not yet known is washed first, so that the air between lies over the wash too.
+		col = region_haze(col, up, v_known, 0.0);
 		distant_air(up, view_ws, length(VERTEX), cam_d_km, 0.0, v_air, pbr_mode, col, emit);
 
 		// Soft warm twilight band along the terminator (tinted by surface luminance so ocean stays deep).
@@ -222,7 +224,7 @@ void fragment() {
 		if (night_f > 0.001) {
 			// Night-side lights (globe_common's night_lights).
 			if (culture_tex_on > 0.0 && v_culture.z > 0.02 && night_f > 0.05) {
-				emit += night_lights(up, v_culture.z) * land * night_f;
+				emit += night_lights(up, v_culture.z) * land * night_f * smoothstep(NIGHT_FIELD_KM.x, NIGHT_FIELD_KM.y, cam_d_km);
 			}
 
 			// Faint starlight silhouette on the night side so continents stay legible.
@@ -230,7 +232,7 @@ void fragment() {
 		}
 #ifndef TRUE_COLOUR_ONLY
 	} else {
-		col = overlay_colour(land, elev, v_temp, v_precip, ice, v_wind_u, v_rain, v_biome, up, v_current, v_air);
+		col = region_haze(overlay_colour(land, elev, v_temp, v_precip, ice, v_wind_u, v_rain, v_biome, up, v_current, v_air), up, v_known, 0.0);
 	}
 #else
 	}
@@ -243,8 +245,6 @@ void fragment() {
 	if (overlay != 7 && hardship_delta_amount <= 0.001) col = mix(col, ripple_colour(col, v_rain, v_rain_before), land);
 #endif
 	col = hardship_ripple(col, land, up);
-	// Region haze & frontier contour outside the known land.
-	col = region_haze(col, up, v_known, 0.0);
 	// Tool & problem indicators.
 	col = apply_surface_indicators(col, up, emit);
 

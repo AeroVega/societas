@@ -15,13 +15,16 @@ namespace {
 
 constexpr int kTop = society::kLastSpeedIndex;  // 30 years a second
 
-void committed(Simulation &sim, uint64_t seed = 1, int level = 6, int circulation = Climate::kLatestCirculation) {
+// (A history pinned to the first circulation is from a time when the rivers ran by the first rule too.)
+void committed(Simulation &sim, uint64_t seed = 1, int level = 6, int circulation = Climate::kLatestCirculation,
+               int drainage_rule = drainage::kLatestRule) {
     WorldConfig cfg;
     cfg.seed = seed;
     cfg.use_presets = true;
     cfg.grid_level = level;
     cfg.climate_level = level - 2;
     cfg.circulation = circulation;
+    cfg.drainage_rule = circulation == Climate::kLatitudeBands ? drainage::kLowest : drainage_rule;
     std::string error;
     REQUIRE(sim.create(cfg, error));
     sim.apply(Command::of(CommandType::Commit));
@@ -530,7 +533,7 @@ TEST_CASE("Promises: next season lands on exactly one result at any speed") {
 
 TEST_CASE("Promises: compare a weather intervention with restraint from the same save") {
     Simulation a;
-    committed(a);
+    committed(a, 1, 6, Climate::kLatestCirculation, drainage::kLowest);  // pinned to a history on the first rivers
     a.apply(Command::of(CommandType::Promise));
     const auto start = a.save();
     // Seed 1: calling rain over the first group immediately costs food.

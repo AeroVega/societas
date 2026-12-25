@@ -17,6 +17,7 @@ const NEAR_TOP := 0.5
 const TILES_TO := 0.62          # above this the globe's own surface shows (Part 1: TILES_TO_SHAPING) ...
 const TILES_TO_SHAPING := 0.42
 const TILES_SLACK := 0.08       # ... once the tiles have shown, a little higher
+const TILES_IN_S := 0.7         # the one dissolves into the other over this
 const MAX_IN_FLIGHT := 8
 const MAX_INSTALLS_PER_FRAME := 3
 const AHEAD_IN_FLIGHT := 14       # and while a flight says where it is going (ahead)
@@ -31,6 +32,8 @@ var center := Vector3.UP        # species homeland direction (legacy anchor for 
 var radius_km := 350.0
 var _shown := false
 var _terrain_vis := false
+var _tiles_in := 0.0            # how far the tiles have dissolved in over the globe's own surface, 0..1
+var _tiles_in_ms := 0
 var _initialized := false
 var _dim_sent := -1.0
 var _ring_sent := -1.0
@@ -393,7 +396,7 @@ func ensure_ready_sync() -> void:
 
 
 func is_settled() -> bool:
-	return not _waiting and _in_flight.is_empty() and _completed.is_empty() and _refresh.is_empty() and _refreshed.is_empty() \
+	return _tiles_in == (1.0 if _terrain_vis else 0.0) and not _waiting and _in_flight.is_empty() and _completed.is_empty() and _refresh.is_empty() and _refreshed.is_empty() \
 		and (shaping() or not _terrain_vis or _ground_seen == _ground_now())
 
 
@@ -929,7 +932,7 @@ func _apply_drawn_list(draw_list: Array[Dictionary], sig: String) -> void:
 				node = MeshInstance3D.new()
 				_terrain.add_child(node)
 		var mesh := _tile_mesh(e, smask)
-		var interior_ok: bool = part2_no_cut or bool(e["all_interior"])
+		var interior_ok: bool = _tiles_in >= 1.0 and (part2_no_cut or bool(e["all_interior"]))
 		var cd := cam_pos.distance_to(e["cdir"] as Vector3)
 		var trad := float(e["tile_rad"])
 		var want_mat: ShaderMaterial = _material
@@ -986,7 +989,7 @@ func _apply_drawn_list(draw_list: Array[Dictionary], sig: String) -> void:
 
 	if cover_bytes.size() == COVER_W * COVER_H and _cover_img != null:
 		_cover_img.set_data(COVER_W, COVER_H, false, Image.FORMAT_R8, cover_bytes)
-		main.globe.set_tile_cover(_cover_img, _terrain_vis)
+		main.globe.set_tile_cover(_cover_img, _terrain_vis and _tiles_in >= 1.0)
 
 
 func ground_stamp(face: int, level: int, x: int, y: int) -> int:
@@ -1044,6 +1047,7 @@ func forget() -> void:
 	close = false
 	_shown = false
 	_terrain_vis = false
+	_tiles_in = 0.0
 	_initialized = false
 	_terrain.hide()
 	placed_exaggeration = Globe.EXAGGERATION
@@ -1181,7 +1185,7 @@ func _update_tile_materials() -> void:
 	var n := mini(_tiles.size(), _tile_entries.size())
 	for i in n:
 		var e: Dictionary = _tile_entries[i]
-		var interior_ok: bool = part2_no_cut or bool(e["all_interior"])
+		var interior_ok: bool = _tiles_in >= 1.0 and (part2_no_cut or bool(e["all_interior"]))
 		var want_mat: ShaderMaterial = _material
 		if interior_ok:
 			var cd := cam_pos.distance_to(e["cdir"] as Vector3)
@@ -1208,14 +1212,13 @@ func _sync_view() -> void:
 		_ring_sent = -1.0
 	if want_terrain != _terrain_vis:
 		_terrain_vis = want_terrain
-		_terrain.visible = want_terrain
-		if not want_terrain:
+		if want_terrain:
+			_terrain.visible = true
+		else:
 			_poll_tasks(true)
 			_install_completed(_completed.size())
 			_waiting = false
-			_apply_drawn_list([], "")
-		if _cover_img != null:
-			main.globe.set_tile_cover(_cover_img, want_terrain)
+	_dissolve()
 	# In Part 1 nobody stands on the land: its natural detail shows (low), and nothing the people made (close).
 	var kn := detail_at(rig.target) if rig != null and _streamed_shaping == 0 else 0.0
 	var on_land := kn > (0.15 if close else 0.35)
@@ -1248,6 +1251,26 @@ func _sync_view() -> void:
 			and not rig.flying():
 		placed_exaggeration = exag
 		main.society_view.replace()
+
+
+# The tiles come in over the globe's own surface, and go again, by a dissolve: the two differ too much to swap.
+func _dissolve() -> void:
+	var now := Time.get_ticks_msec()
+	var step := minf(now - _tiles_in_ms, 100.0) * 0.001 / TILES_IN_S
+	_tiles_in_ms = now
+	var to := 1.0 if _terrain_vis else 0.0
+	if _tiles_in == to or (_terrain_vis and _tiles.is_empty()):
+		return
+	var whole := _tiles_in >= 1.0
+	_tiles_in = move_toward(_tiles_in, to, step)
+	_material.set_shader_parameter("tiles_in", _tiles_in)
+	if whole != (_tiles_in >= 1.0):
+		_mat_cam_pos = Vector3.INF   # only _material can dissolve
+		if _cover_img != null:
+			main.globe.set_tile_cover(_cover_img, not whole)
+	if _tiles_in == 0.0:
+		_terrain.visible = false
+		_apply_drawn_list([], "")
 
 
 func _set_close(on: bool) -> void:

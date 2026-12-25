@@ -72,6 +72,7 @@ vec3 farmland(vec3 ground, vec3 up, float px, float altitude, float temp, float 
 	vec4 state = fetch_g_and_herds(id, herds);
 	if (state.g <= 0.0 && herds <= 0.0) return ground;
 	vec4 site = farm_record(slot + 1);
+	if (site.w <= 0.0 && herds <= 0.0) return ground;   // it has begun to farm since the layout was made: its fields come with the next
 	vec4 axis = farm_record(slot + 2);
 	vec4 lane = farm_record(slot + 3);
 	vec3 delta = (up - site.xyz) * radius;
@@ -121,7 +122,16 @@ vec3 farmland(vec3 ground, vec3 up, float px, float altitude, float temp, float 
 		float path = abs(dot(delta, lane.xyz));
 		edge *= mix(smoothstep(0.004, 0.012, path), 1.0, smoothstep(0.12, 0.4, d));
 	}
-	if (suitability < 0.06 || edge <= 0.0) return ground;
+	if (suitability < FARM_CLEARED || edge <= 0.0) return ground;
+	// (a strip ahead of the fields: the ground among them, and a town's own yards, stay as they are)
+	float felled = smoothstep(FARM_CLEARED, mix(FARM_CLEARED, FARM_WORKED, 0.6), suitability) * smoothstep(0.0, 0.12, edge)
+		* (1.0 - smoothstep(FARM_WORKED, FARM_WORKED + 0.12, suitability)) * clearance
+		* smoothstep(320.0, 760.0, rain) * (1.0 - smoothstep(0.55, 0.95, slope * 0.01));
+	if (felled > 0.0) {
+		vec3 rough = mix(vec3(0.105, 0.120, 0.036), vec3(0.168, 0.158, 0.062), smoothstep(0.30, 0.70, 0.5 * fold + 0.5 * pocket));
+		ground = mix(ground, rough * (0.86 + 0.28 * pocket), 0.72 * felled);
+	}
+	if (suitability < FARM_WORKED) return ground;
 	edge *= clearance;
 	if (edge <= 0.0) return ground;
 
@@ -202,8 +212,25 @@ vec3 farmland(vec3 ground, vec3 up, float px, float altitude, float temp, float 
 	vec3 grazed = mix(ground * vec3(0.94, 0.90, 0.84), green, smoothstep(200.0, 520.0, rain));
 	if (pasture) colour = mix(ground, grazed, 0.63 - 0.26 * herds);
 	if (orchard) colour = mix(mix(soil, ground, 0.55), vec3(0.062, 0.090, 0.024), 0.45);
-	vec3 mean = pasture ? mix(ground, grazed, 0.4) : mix(mix(bed, sprout * 0.85, stand_cover), straw * 0.65, cut);
-	colour = mix(colour * (0.77 + 0.38 * variety), mean, distant);
+	colour *= 0.77 + 0.38 * variety;
+	if (distant > 0.0) {
+		// From afar a pixel holds many plots, so it shows their mean and never whichever one it lands on: grain
+		// that ripens and is cut, over half the ground in greens, orchards and rough grass that never do, and
+		// broad shades where one holding's country passes into the next.
+		vec3 mean = mix(ground, grazed, 0.4);
+		if (!pasture) {
+			float all_ripe = smoothstep(0.62, 1.85, season);
+			float all_cut = smoothstep(2.72, 3.05, season);
+			vec3 earth = vec3(0.106, 0.062, 0.035);
+			vec3 leaf = wet ? vec3(0.092, 0.155, 0.025) : vec3(0.112, 0.151, 0.029);
+			float standing = mix(0.35, 1.0, smoothstep(0.0, 1.1, season)) * (0.70 + 0.25 * health);
+			vec3 grain = mix(mix(earth, mix(leaf, straw * 0.80, all_ripe), standing), mix(earth, straw, 0.42), all_cut);
+			vec3 other = mix(mix(earth, leaf, 0.62), ground, 0.30);
+			float grain_share = clamp((wet ? 0.86 : 0.40) + 1.1 * (fold - 0.5) + 0.7 * (pocket - 0.5), 0.10, 0.92);
+			mean = mix(other, grain, grain_share) * (0.80 + 0.40 * valley);
+		}
+		colour = mix(colour, mean, distant);
+	}
 
 	vec2 margins = (0.5 - abs(fract(vec2(along, across)) - 0.5)) * vec2(run, width);
 	colour = mix(colour, ground, 0.06 + 0.10 * variety);

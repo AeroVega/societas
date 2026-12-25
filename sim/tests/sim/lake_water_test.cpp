@@ -141,6 +141,13 @@ TEST_CASE("the drawn ground meets a lake at its waterline and the water lies fla
     CHECK(wet > 100);
     CHECK(dry > 10);
     // Nothing can be placed on the water: its ground reads as under the sea's level.
-    CHECK(DrawnLand(*b.grid, b.elevation, 77, kR, 0.0, {}, &water)
-              .standing_m(b.grid->center(b.lake().cells[b.lake().cells.size() / 2])) < 0.0);
+    // (Out on it, with water on every side: on the shore a cell's middle may lie on the dry bank.)
+    int out_on_it = -1;
+    for (const int32_t c : b.lake().cells) {
+        bool all = true;
+        for (int e = b.grid->neighbor_begin(c); e < b.grid->neighbor_end(c); ++e) all = all && b.drainage.lake[b.grid->neighbor(e)];
+        if (all) out_on_it = c;
+    }
+    REQUIRE(out_on_it >= 0);
+    CHECK(DrawnLand(*b.grid, b.elevation, 77, kR, 0.0, {}, &water).standing_m(b.grid->center(out_on_it)) < 0.0);
 }

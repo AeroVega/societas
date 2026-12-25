@@ -113,8 +113,7 @@ vec4 clouds(vec3 d, float t_scene, float grain, float open, out float far) {
 	vec3 ambient_low = mix(vec3(0.044, 0.056, 0.080), vec3(0.017, 0.022, 0.028), u_air_mood.y) * day + vec3(0.003, 0.005, 0.010);
 	vec3 ambient_top = mix(vec3(0.120, 0.160, 0.225), vec3(0.055, 0.065, 0.078), u_air_mood.y) * day + vec3(0.006, 0.009, 0.018);
 	if (h0 > AIR_ABOVE_KM) {   // the tops, seen from above, would otherwise burn out
-		sun *= 0.62;
-		ambient_top *= 0.8;
+		sun *= 0.95;
 	}
 	bool above_storm = h0 > AIR_ABOVE_KM && u_air_area.w * u_air_look.y > 0.01;
 	vec3 light = vec3(0.0);
@@ -417,6 +416,21 @@ void fragment() {
 	float kept = 1.0;
 	if (open_sky) {
 		behind = air_sky(d, v_sun, tint);
+		// Most of the air lies under a camera that has climbed: the sky draws down to a bright rim along the
+		// horizon, and overhead it goes to the deep blue at the edge of space.
+		float climbed = smoothstep(5.0, 48.0, u_air_at.y);
+		if (climbed > 0.0) {
+			float above_rim = max(d.y + sqrt(2.0 * u_air_at.y / planet_km), 0.0);
+			vec3 rim = air_sky(normalize(vec3(d.x, 0.015, d.z)), v_sun, tint) * 1.30;
+			vec3 deep = vec3(0.0050, 0.0150, 0.0480) * tint * day + vec3(0.0015, 0.0030, 0.0070);
+			behind = mix(behind, mix(deep, rim, exp(-above_rim / mix(0.34, 0.115, climbed))), climbed);
+		}
+		// Seen from above the hills, the haze along the horizon is pale: the sky meets the land in a light band.
+		float hazy = smoothstep(1.5, 7.0, u_air_at.y);
+		if (hazy > 0.0) {
+			float low = max(d.y + sqrt(2.0 * u_air_at.y / planet_km), 0.0);
+			behind += vec3(0.105, 0.115, 0.110) * tint * (day * (1.0 - 0.8 * mood.y) * hazy * exp(-low / 0.050));
+		}
 		// High ice cloud, combed by the wind, catches the light above the weather.
 		if (d.y > 0.01 && u_air_at.y < 8.4) {   // (seen from beneath only)
 			float hi = to_height(u_air_at.y, d.y, 8.5, false);
@@ -528,7 +542,7 @@ void fragment() {
 	}
 	vec3 col = added + through * lit_by;
 	// Looked down on from high up, the whole depth of the air lies blue over the land.
-	float column = open_sky ? 0.0 : 1.0 - exp(-0.095 * smoothstep(3.0, 45.0, u_air_at.y) / max(-d.y, 0.12));
+	float column = open_sky ? 0.0 : 1.0 - exp(-0.060 * smoothstep(3.0, 45.0, u_air_at.y) / max(-d.y, 0.12));
 	col = mix(col, (vec3(0.105, 0.165, 0.260) * day + sun * 0.02) * (1.0 - 0.6 * mood.y), column);
 	through *= 1.0 - column;
 	// A stroke lights the rain and the land round it for an instant.

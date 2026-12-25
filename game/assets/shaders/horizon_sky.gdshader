@@ -8,6 +8,7 @@ render_mode unshaded, blend_mix, cull_front, depth_draw_never, shadows_disabled;
 
 global uniform float u_camera_altitude;
 global uniform float u_zoom_blend;
+global uniform float u_air_on;
 global uniform vec3 u_world_origin;  // planet-space point drawn at the origin (CameraRig.world_origin)
 
 uniform vec3 sun_dir = vec3(1.0, 0.0, 0.0);
@@ -63,6 +64,9 @@ void fragment() {
 	float above = length(eye) - 1.0;
 	float passes = dot(ray_ws, eye) < 0.0 ? length(cross(ray_ws, eye)) - 1.0 : above;
 	alpha *= mix(1.0, exp(-max(passes, 0.0) / 0.0075) * (1.0 - smoothstep(0.016, 0.028, passes)), smoothstep(0.010, 0.024, above));
+	// Behind the air pass it shows only where a pixel is part land, part sky: between that pass's haze and the far sea in colour.
+	alpha *= mix(1.0, smoothstep(0.00024, 0.0011, u_camera_altitude), u_air_on);
+	col = mix(col, vec3(0.19, 0.30, 0.46) * v_scale, u_air_on);
 	if (alpha <= 0.004) discard;
 
 	ALBEDO = col;

@@ -3,6 +3,7 @@
 
 #include <algorithm>
 #include <cmath>
+#include <limits>
 
 #include "society_internal.h"
 
@@ -463,6 +464,22 @@ Voice base(Ctx &x, const Group &g, VoiceTopic t, VoiceRole r, uint64_t key) {
 
 namespace detail {
 
+std::string least_told(const Society &s, int32_t group, const std::vector<std::string> &options, uint64_t key) {
+    size_t best = 0;
+    size_t best_at = std::numeric_limits<size_t>::max();
+    for (size_t k = 0; k < options.size() && best_at > 0; ++k) {
+        const size_t i = static_cast<size_t>((key + k) % options.size());
+        size_t at = 0;  // one past the last voice that said it here; 0 = nobody has
+        for (size_t v = s.voices.size(); v > 0 && at == 0; --v)
+            if (s.voices[v - 1].group == group && s.voices[v - 1].text == options[i]) at = v;
+        if (at < best_at) {
+            best_at = at;
+            best = i;
+        }
+    }
+    return options[best];
+}
+
 void reconcile_recurring_voices(Ctx &x, const std::vector<RecurringVoiceKey> &roles) {
     Society &s = x.s;
     SocietyWorld &world = x.world;
@@ -835,9 +852,7 @@ void seasonal_voices(Ctx &x) {
             "An ordinary season — hard work at the plough, enough on the table, and quiet nights.",
             "Folks complain about the tax of walking to the far plots, which means they have nothing worse to worry over."};
         const auto &pool = full ? calm_full : calm_plain;
-        v.text = pick(pool, key >> 8);
-        for (uint64_t k = 1; k < pool.size() && quote_used(s, g->id, v.text, season_texts); ++k)
-            v.text = pick(pool, (key >> 8) + k);
+        v.text = least_told(s, g->id, pool, key >> 8);
         v.truth = full ? "Their stores were full." : "An ordinary year.";
         v.id = s.next_voice++;
         s.voices.push_back(std::move(v));

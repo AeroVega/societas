@@ -719,7 +719,7 @@ void Society::save_appendix(ByteWriter &w) const {
     for (const Group &g : groups) w.put(g.town);
     save_play(w);    // version 50: Sandbox or Chronicles, the interventions followed, the jump, the resource edits
     save_charts(w);  // version 55: Sprint 7 detailed annual chart series and per-entity history
-    std::vector<const GroupCulture *> villages;  // version 57: the technology web: what they are working out, and why not
+    std::vector<const GroupCulture *> villages;  // version 58: the technology web: what they are working out, and why not
     std::vector<const PeopleCulture *> nations;
     for (const Group &g : groups) villages.push_back(&g.culture);
     for (const People &p : peoples) nations.push_back(&p.culture);
@@ -1247,7 +1247,7 @@ bool Society::load_appendix(ByteReader &r, int cells, bool before_people, uint32
         error = "corrupt chart history";
         return false;
     }
-    if (version >= 57) {
+    if (version >= 58) {
         std::vector<GroupCulture *> villages;
         std::vector<PeopleCulture *> nations;
         for (Group &g : groups) villages.push_back(&g.culture);
@@ -1429,7 +1429,7 @@ uint64_t next_world_generation() {
 void SocietyWorld::build(std::shared_ptr<const HexGrid> grid, const std::vector<float> &elevation, double sea,
                          double radius_km, uint64_t seed, const std::vector<uint16_t> &normal_temp,
                          const std::vector<uint16_t> &normal_rain, const Vec3 &home,
-                         const std::vector<Diversion> &diversions, const std::vector<int32_t> &salt_cells) {
+                         const std::vector<Diversion> &diversions, const std::vector<int32_t> &salt_cells, int drainage_rule) {
     generation_ = next_world_generation();
     grid_ = std::move(grid);
     salt_cells_ = salt_cells;
@@ -1447,7 +1447,7 @@ void SocietyWorld::build(std::shared_ptr<const HexGrid> grid, const std::vector<
         temp_[c] = half_to_float(normal_temp[c]);
         rain_[c] = std::max(0.0f, half_to_float(normal_rain[c]));
     }
-    drainage_ = build_drainage(*grid_, elevation_, sea_, temp_, rain_, radius_km_, diversions);
+    drainage_ = build_drainage(*grid_, elevation_, sea_, temp_, rain_, radius_km_, diversions, drainage_rule);
     springs_.clear();     // Powers That Grow: set again after the build (sync_powers)
     pass_.clear();
     pass_list_.clear();
