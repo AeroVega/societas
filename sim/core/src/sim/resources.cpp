@@ -35,6 +35,9 @@ const char *mineral_sign(int k) {
         case kGold: return "flecks in the river gravel";
         case kCoal: return "a dark seam";
         case kSulfur: return "a yellow crust round the vents";
+        case kTin: return "heavy dark grains in the stream gravel";
+        case kObsidian: return "black glass along the lava flow";
+        case kLodestone: return "heavy black stone that pulls on iron";
         default: return "a stain in the rock";
     }
 }
@@ -197,7 +200,7 @@ ResourcePlan plan_resource(const Society &s, SocietyWorld &world, ResourceKind k
             break;
         }
         case ResourceKind::Deposit: {
-            if (!is_mineral(good)) return refuse("Choose a mineral: copper, iron, guano, lead, silver, gold, coal or sulfur.");
+            if (!is_mineral(good)) return refuse("Choose a mineral: copper, iron, guano, lead, silver, gold, coal, sulfur, tin, obsidian or lodestone.");
             if (!y0.land) return refuse("Point at land: a bed of ore lies under the ground.");
             const SocietyWorld::Outcrop rock = world.outcrop(p.cell);
             if (add && rock.good == good) return refuse(std::string("A workable bed of ") + good_name(good) + " already lies here.");
@@ -544,7 +547,8 @@ ResourceSite resource_site(const Society &s, SocietyWorld &world, const Vec3 &wh
     if (y.land) {
         row(ResourceKind::Forest, -1, "Forest", forest_words(y.forest), y.forest >= 0.15);
         const SocietyWorld::Outcrop rock = world.outcrop(site.cell);
-        for (int k = kCopper; k <= kSulfur; ++k) {
+        for (int k = 0; k < kKinds; ++k) {
+            if (!is_mineral(k)) continue;
             const bool here = rock.good == k;
             std::string state = here ? "a workable bed" : rock.sign == k ? "a stain, but thin" : "none";
             if (here) {

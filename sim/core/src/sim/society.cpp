@@ -725,6 +725,7 @@ void Society::save_appendix(ByteWriter &w) const {
     for (const People &p : peoples) nations.push_back(&p.culture);
     save_web(w, villages, nations);
     save_annals(w);  // version 59: permanent annals of discovery, spread, lapse and refusal
+    save_phase4(w);  // version 60: ore rule, deposit depletion, rare goods and transit livelihood
 }
 
 void Society::save_charts(ByteWriter &w) const {
@@ -1267,6 +1268,22 @@ bool Society::load_appendix(ByteReader &r, int cells, bool before_people, uint32
         error = "corrupt annals";
         return false;
     }
+    ore_drawn.clear();
+    ore_rule = version >= 60 ? 1 : 0;
+    for (Group &g : groups) {
+        g.econ.transit = g.econ.transit_year = 0.0;
+        for (int k = economy::kOldKinds; k < economy::kKinds; ++k) {
+            g.econ.stock[k] = g.econ.grown[k] = 0.0;
+            g.econ.year.made[k] = g.econ.year.used[k] = g.econ.year.spoiled[k] = 0.0;
+            g.econ.year.in[k] = g.econ.year.out[k] = g.econ.year.other[k] = g.econ.year.asked[k] = 0.0;
+            g.econ.last.made[k] = g.econ.last.used[k] = g.econ.last.spoiled[k] = 0.0;
+            g.econ.last.in[k] = g.econ.last.out[k] = g.econ.last.other[k] = g.econ.last.asked[k] = 0.0;
+        }
+    }
+    if (version >= 60 && !load_phase4(r, cells)) {
+        error = "corrupt ore and long trade";
+        return false;
+    }
     first_use_bits_count = road_at_count = static_cast<size_t>(-1);
     return true;
 }
@@ -1445,6 +1462,7 @@ void SocietyWorld::build(std::shared_ptr<const HexGrid> grid, const std::vector<
     salt_cells_ = salt_cells;
     std::sort(salt_cells_.begin(), salt_cells_.end());
     overburden_.clear();
+    ore_cache_.clear();
     elevation_ = elevation;
     sea_ = sea;
     radius_km_ = radius_km;
@@ -1689,6 +1707,7 @@ void SocietyWorld::trim_years() {
 void SocietyWorld::set_ground(std::shared_ptr<const GroundMap> ground, const std::vector<GroundMark> &marks) {
     ground_ = std::move(ground);
     ground_marks_ = marks;
+    ore_cache_.clear();
     generation_ = next_world_generation();
     // The yields read the volcanic soil; the drainage doesn't.
     if (grid_) land_.reset(static_cast<size_t>(grid_->cell_count()));
@@ -2434,13 +2453,14 @@ double crowding(SocietyWorld &world, const Group &g) {
 }
 
 bool stay_and_grow(SocietyWorld &world, const Group &g, double now) {
-    // Established markets can sustain a denser population when trade reliably
-    // covers part of what their fields would otherwise have to supply.
-    if (g.well_seasons < people::kSeasons || g.econ.food_in <= 0.0 ||
-        settlement_level(g, world.land(g.cell), now) < SettlementLevel::Town) return false;
+    // Established markets (and middleman villages on active trade roads) can sustain a denser
+    // population when trade reliably covers part of what their fields would otherwise supply.
+    if (g.well_seasons < people::kSeasons || (g.econ.food_in <= 0.0 && g.econ.transit <= 0.0)) return false;
+    if (g.econ.transit <= 0.0 && settlement_level(g, world.land(g.cell), now) < SettlementLevel::Town) return false;
     const double local = culture_land(world, g);
-    return local + g.econ.food_in > people::kPrudentSurplus * g.population &&
-           way_labour(g.way) * culture_labour(g) * g.population < local + g.econ.food_in;
+    const double trade_room = g.econ.food_in + g.econ.transit;
+    return local + trade_room > people::kPrudentSurplus * g.population &&
+           way_labour(g.way) * culture_labour(g) * g.population < local + trade_room;
 }
 
 constexpr double kForageSeason[people::kSeasons] = {0.275, 0.275, 0.275, 0.175};
@@ -3610,6 +3630,11 @@ double aggregate_season(Ctx &x, Group &g, int sy, bool harvest, const SeasonWeat
         const double soaked = g.stores * 0.4 * std::clamp((reg_w.river - 1.5) / 1.5, 0.0, 1.0);
         econ_take(g, soaked, false);
     }
+    if (g.econ.transit > 0.0) {
+        std::array<double, economy::kKinds> parts{};
+        parts[economy::kGrain] = 1.0;
+        econ_store(g, parts, 0.25 * std::min(g.econ.transit, g.population * 1.45));
+    }
     const double n = std::max(g.population, 1.0);
     const double need = n * 0.25 * survival_need(g, y, reg_w, sy);
     const bool seasonal = g.way != Way::Farming || g.first_crop;
@@ -3643,8 +3668,9 @@ double aggregate_season(Ctx &x, Group &g, int sy, bool harvest, const SeasonWeat
         const int32_t r = world.region_of(g.cell);
         if (r >= 0 && static_cast<size_t>(r) < s.aggregates.year_dead.size()) s.aggregates.year_dead[static_cast<size_t>(r)] += dead;
     } else if (g.hunger < 0.02) {
-        const double ratio = g.way == Way::Farming ? (g.last_harvest > 0.0 ? g.last_harvest / n : cap / n) : cap * rf.total / n;
-        const double room = (culture_land(world, g) + g.econ.food_in) / n;
+        const double ratio = g.way == Way::Farming ? (g.last_harvest > 0.0 ? (g.last_harvest + g.econ.transit) / n : (cap + g.econ.transit) / n)
+                                                   : (cap * rf.total + g.econ.transit) / n;
+        const double room = (culture_land(world, g) + g.econ.food_in + g.econ.transit) / n;
         g.population += g.population * way_growth(g.way) * 0.25 * timber_growth_factor(g) * std::clamp((ratio - 1.0) / 0.3, 0.0, 1.0) *
                         std::clamp((room - people::kPrudentSurplus) / 0.3, 0.0, 1.0);
     }
@@ -3896,6 +3922,11 @@ void step_season(Ctx &x) {
                 econ_take(g, soaked, false);
             }
         }
+        if (g.econ.transit > 0.0) {
+            std::array<double, economy::kKinds> parts{};
+            parts[economy::kGrain] = 1.0;
+            econ_store(g, parts, 0.25 * std::min(g.econ.transit, g.population * 1.45));
+        }
         // Eating: stores spread over the seasons until food comes again.
         const double n = std::max(g.population, 1.0);
         const double need = n * 0.25 * survival_need(g, y, w, sy) * s.flame.need_for(g.id);
@@ -3963,14 +3994,14 @@ void step_season(Ctx &x) {
             s.year_deaths += dead;
             lose_people(s, g, dead, 0.0);
         } else if (g.hunger < 0.02) {
-            const double ratio = g.way == Way::Farming ? (g.last_harvest > 0.0 ? g.last_harvest / n : cap / n)
-                                                       : cap * f.total / n;
+            const double ratio = g.way == Way::Farming ? (g.last_harvest > 0.0 ? (g.last_harvest + g.econ.transit) / n : (cap + g.econ.transit) / n)
+                                                       : (cap * f.total + g.econ.transit) / n;
             const double r = way_growth(g.way);
             // They keep a margin (the preventive check): growth slows as what
             // their land could feed per person falls toward it, and stops there.
             // Sprint 11: food that comes by trade counts as land they have, and
             // short of timber they build, and grow, more slowly.
-            const double room = (culture_land(world, g) + g.econ.food_in) / n;
+            const double room = (culture_land(world, g) + g.econ.food_in + g.econ.transit) / n;
             const double born = g.population * r * 0.25 * timber_growth_factor(g) * std::clamp((ratio - 1.0) / 0.3, 0.0, 1.0) *
                                 std::clamp((room - people::kPrudentSurplus) / 0.3, 0.0, 1.0);
             g.population += born;

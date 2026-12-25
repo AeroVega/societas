@@ -23,7 +23,7 @@ namespace economy {
 
 const char *good_name(int k) {
     static const char *names[kKinds] = {"grain", "livestock", "fish", "salt", "timber", "fiber", "copper", "iron", "guano", "lead", "silver",
-                                        "gold", "coal", "sulfur", "wool", "wild food"};
+                                        "gold", "coal", "sulfur", "wool", "wild food", "tin", "obsidian", "lodestone"};
     return k >= 0 && k < kKinds ? names[k] : "goods";
 }
 
@@ -37,24 +37,33 @@ double need_of(int k) {
         case kGuano: case kCoal: return 0.5;
         case kLead: case kSulfur: return 0.08;
         case kGold: case kSilver: return 0.04;
+        case kTin: return 0.06;
+        case kObsidian: return 0.04;
+        case kLodestone: return 0.02;
         default: return 0.0;
     }
 }
 
 const Carry &carry_of(int k, bool salted) {
     // Losses a day: overland, on a river, at sea; and at each end of a sea crossing.
+    // Phase 4 (worth for weight): rare light goods lose far less per day than bulk grain or timber,
+    // so they cross continents through chains of middleman towns.
     static const Carry grain{1.0 / 30.0, 0.012, 0.006, 0.02};
     static const Carry livestock{0.01, 0.02, 0.08, 0.05};
     static const Carry fish_salted{0.025, 0.01, 0.006, 0.02};
     static const Carry fish_fresh{0.25, 0.2, 0.15, 0.1};
     static const Carry salt{0.006, 0.003, 0.002, 0.01};
+    static const Carry silver{0.0030, 0.0015, 0.0010, 0.006};
+    static const Carry rare{0.0020, 0.0010, 0.0008, 0.005};
     static const Carry timber{0.08, 0.01, 0.008, 0.04};
     static const Carry fiber{0.015, 0.006, 0.004, 0.01};
     switch (k) {
         case kGrain: return grain;
         case kLivestock: return livestock;
         case kFish: return salted ? fish_salted : fish_fresh;
-        case kSilver: case kGold: case kSalt: return salt;
+        case kTin: case kGold: case kObsidian: case kLodestone: return rare;
+        case kSilver: return silver;
+        case kSalt: return salt;
         case kCoal: case kGuano: case kTimber: return timber;
         default: return fiber;
     }
@@ -98,11 +107,11 @@ using namespace economy;
 
 namespace {
 void put_arr(ByteWriter &w, const std::array<double, kKinds> &a) {
-    for (double v : a) w.put(v);
+    for (int i = 0; i < kOldKinds; ++i) w.put(a[i]);
 }
 bool get_arr(ByteReader &r, std::array<double, kKinds> &a) {
     a.fill(0);
-    for (int i = 0; i < kKinds; ++i)
+    for (int i = 0; i < kOldKinds; ++i)
         if (!r.get(a[i]) || !std::isfinite(a[i])) return false;
     return true;
 }
@@ -324,7 +333,7 @@ void Route::save(ByteWriter &w) const {
 }
 
 bool Route::load(ByteReader &r, int cells) {
-    if (!r.get(id) || !r.get(from) || !r.get(to) || !r.get(good) || good < 0 || good >= kTradeGoods ||
+    if (!r.get(id) || !r.get(from) || !r.get(to) || !r.get(good) || !is_traded(good) ||
         !detail::get_ids(r, hops) || !detail::get_ids(r, path) || !detail::get_finite(r, land) ||
         !detail::get_finite(r, river) || !detail::get_finite(r, sea) || !detail::get_finite(r, delivered) ||
         !detail::get_bool(r, open) || !detail::get_finite(r, since) || !detail::get_finite(r, closed_years) ||
@@ -488,7 +497,8 @@ void econ_spoil(Group &g, double years) {
                                  kSpoilFiber,
                                  0, 0, 0.12, 0, 0, 0, 0, 0,
                                  kSpoilWool,
-                                 (kSpoilWild + (kSpoilWildSalted - kSpoilWild) * m) * pottery_spoil(g)};
+                                 (kSpoilWild + (kSpoilWildSalted - kSpoilWild) * m) * pottery_spoil(g),
+                                 0, 0, 0};
     double food = 0.0;
     for (int k = 0; k < kKinds; ++k) {
         const double before = g.econ.stock[k];
@@ -596,16 +606,35 @@ int specialty_of(SocietyWorld &world, int cell, const std::array<double, kKinds>
     return best;
 }
 
-constexpr int kCrafts = kTradeGoods - kSalt;
-
 // Producers can work a bed for export even when they have no local use.
-static double local_need(const Group &g, const LandYield &y, int k) {
+// Phase 4: seats, hierarchical societies, and prosperous towns demand rare goods for standing;
+// demand rises and falls with hierarchy, size, and surplus.
+static double local_need(const Group &g, const LandYield &y, int k, const Society *s = nullptr) {
     if (k == kGuano && g.way != Way::Farming) return 0;
     if (k == kLead && y.forage_water <= 0) return 0;
     if (k == kSulfur && g.way != Way::Farming && g.econ.stock[kGrain] <= 0) return 0;
     if (k == kTimber) return kNeedTimber * (1 - 0.2 * mineral_share(g, kCoal)) * needs_timber(g);
     if (k == kFiber) return kNeedFiber * needs_fiber(g);
     if (k == kWool) return wool_need(g, y);
+    if (k == kTin) {
+        const bool uses_copper = g.culture.knows(culture::kCopperWork) || g.culture.knows(culture::kBronze) ||
+                                 mineral_share(g, kCopper) > 0.05;
+        return need_of(kTin) * (uses_copper ? 1.5 : 0.35);
+    }
+    if (is_standing(k)) {
+        const People *pp = s ? s->people_of(g.people) : nullptr;
+        const bool seat = pp && pp->culture.polity == culture::Polity::Chiefs && pp->culture.seat == g.id;
+        const double hier = pp ? pp->culture.hierarchy : 0.0;
+        const double town = std::clamp((g.population - 250.0) / 1400.0, 0.0, 1.0);
+        double mult = 0.25 + 1.8 * hier + 1.1 * town + (seat ? 2.4 : 0.0);
+        if (k == kObsidian && !g.culture.uses(culture::kIronWork) && !g.culture.uses(culture::kBronze))
+            mult = std::max(mult, 0.85);
+        if (k == kLodestone && (y.coast || (pp && pp->sail_since >= 0.0)))
+            mult += 1.4;
+        if (g.econ.hungry_year && !(k == kObsidian && !g.culture.uses(culture::kIronWork)))
+            mult *= 0.25;
+        return need_of(k) * mult;
+    }
     return need_of(k);
 }
 
@@ -615,19 +644,27 @@ static double local_need(const Group &g, const LandYield &y, int k) {
 void econ_crafts(Ctx &x, Group &g) {
     SocietyWorld &world = x.world;
     const double n = std::max(g.population, 0.0);
-    const uint32_t worked = prospect(x, g);
-    double want_hands[kCrafts] = {}, rate[kCrafts] = {}, need[kCrafts] = {};
+    const WorkedOre wo = prospect_ore(x, g);
+    const uint32_t worked = wo.mask;
+    double want_hands[kCraftCount] = {}, rate[kCraftCount] = {}, need[kCraftCount] = {};
     double total = 0.0;
     const double grove = x.s.active_project(Society::SacredGrove, g.id) ? 0.8 : 1.0;
-    for (int i = 0; i < kCrafts; ++i) {
-        const int k = kSalt + i;
+    for (int i = 0; i < kCraftCount; ++i) {
+        const int k = kCraftGoods[i];
+        const double rare_mult = is_rare(k) ? 2.0 : 1.0;
         rate[i] = !is_mineral(k) ? make_rate(world, g.cell, k, &g) :
-                  (worked & (1u << k)) ? 125 * need_of(k) : 0.0;
-        if (k == kTimber) rate[i] *= (1 + 0.10 * mineral_share(g, kCopper) + 0.18 * mineral_share(g, kIron)) * timber_tools(g) * grove;
-        need[i] = n * local_need(g, world.land(g.cell), k) * 0.25;
-        // Wool they keep by their own want of it (none in a warm land without weavers).
-        const double keep = k == kWool ? local_need(g, world.land(g.cell), k) : need_of(k);
-        const double gap = std::max(0.0, n * keep * (is_mineral(k) ? 2.0 : kKeepGoodsYears) - g.econ.stock[k]);
+                  (worked & (1u << k)) ? 125.0 * rare_mult * need_of(k) * wo.factor[k] : 0.0;
+        if (k == kTimber)
+            rate[i] *= (1 + 0.10 * mineral_share(g, kCopper) + 0.18 * mineral_share(g, kIron) +
+                        0.08 * mineral_share(g, kObsidian)) * timber_tools(g) * grove;
+        need[i] = n * local_need(g, world.land(g.cell), k, &x.s) * 0.25;
+        // Wool and standing goods follow local need; rare mineral exporters also stock up for trade orders.
+        const double keep = (k == kWool || is_standing(k) || k == kTin) ? local_need(g, world.land(g.cell), k, &x.s) : need_of(k);
+        const double export_want = (is_mineral(k) && (worked & (1u << k)))
+                                       ? std::min(n * need_of(k) * (is_rare(k) ? 14.0 : 4.0),
+                                                  0.35 * (g.econ.last.asked[k] + g.econ.year.asked[k]))
+                                       : 0.0;
+        const double gap = std::max(0.0, n * keep * (is_mineral(k) ? 2.0 : kKeepGoodsYears) + export_want - g.econ.stock[k]);
         // What trade brought last year they count on, and make less of themselves;
         // a good that comes by an open route they leave to trade altogether.
         const double coming = 0.25 * g.econ.last.in[k];
@@ -638,21 +675,24 @@ void econ_crafts(Ctx &x, Group &g) {
     // The off-season's hands go first to what comes easiest to them (fewest
     // hands for the need), then to the rest while hands last.
     const double home = n * kHomeHands * 0.25;
-    int order[kCrafts];
-    for (int i = 0; i < kCrafts; ++i) order[i] = i;
-    std::sort(order, order + kCrafts, [&](int p, int q) {
+    int order[kCraftCount];
+    for (int i = 0; i < kCraftCount; ++i) order[i] = i;
+    std::sort(order, order + kCraftCount, [&](int p, int q) {
         const double hp = need[p] > 0.0 && rate[p] > 0.0 ? want_hands[p] / need[p] : 1e18;
         const double hq = need[q] > 0.0 && rate[q] > 0.0 ? want_hands[q] / need[q] : 1e18;
         return hp != hq ? hp < hq : p < q;
     });
     double left = home;
     for (const int i : order) {
+        const int k = kCraftGoods[i];
         const double hands = std::min(left, want_hands[i]);
         left -= hands;
         const double made = hands * rate[i];
-        g.econ.stock[kSalt + i] += made;
-        g.econ.year.made[kSalt + i] += made;
-        g.econ.flow.season_made[kSalt + i] += made;
+        g.econ.stock[k] += made;
+        g.econ.year.made[k] += made;
+        g.econ.flow.season_made[k] += made;
+        if (made > 0.0 && is_mineral(k) && wo.reserve[k] > 0.0)
+            draw_ore(x, g, wo.root[k], k, made, wo.reserve[k]);
     }
     if (g.econ.specialty >= 0) {
         const double spare = std::max(0.0, home - total);
@@ -662,15 +702,16 @@ void econ_crafts(Ctx &x, Group &g) {
         g.econ.year.made[g.econ.specialty] += made;
         g.econ.flow.season_made[g.econ.specialty] += made;
     }
-    for (int i = 0; i < kCrafts; ++i) {
-        const int k = kSalt + i;
+    for (int i = 0; i < kCraftCount; ++i) {
+        const int k = kCraftGoods[i];
         const double before_use = g.econ.stock[k];
         const double used = std::min(before_use, need[i]);
         g.econ.stock[k] = std::max(0.0, before_use - used);
         sync_imported_shrink(g, k, before_use);
         g.econ.year.used[k] += used;
         g.econ.flow.season_used[k] += used;
-        const double most = n * need_of(k) * kMaxGoodsYears;
+        const double cap_mult = (is_rare(k) && ((worked >> k) & 1u)) ? 12.0 : (is_standing(k) ? 4.0 : 1.0);
+        const double most = n * std::max(need_of(k), local_need(g, world.land(g.cell), k, &x.s)) * kMaxGoodsYears * cap_mult;
         if (g.econ.stock[k] > most) {
             const double before_cap = g.econ.stock[k];
             g.econ.year.spoiled[k] += before_cap - most;
@@ -1504,14 +1545,16 @@ void seasonal_trade(Ctx &x) {
         // Food, of any kind: when the year ahead looks short; a village that gives
         // hands to trade counts on trade to keep its store fuller.
         need[i][kWild] = pop * std::max(0.0, peoples::kNeedFood + g.econ.craft - g.food_year);
-        for (int k = kSalt; k < kTradeGoods; ++k) {
-            const double keep_need = k == kWool ? local_need(g, x.world.land(g.cell), k) : need_of(k);  // wool by their own want of it
+        for (int ci = 0; ci < kCraftCount; ++ci) {
+            const int k = kCraftGoods[ci];
+            const double loc = local_need(g, x.world.land(g.cell), k, &s);
+            const double keep_need = (k == kWool || is_standing(k) || k == kTin) ? loc : need_of(k);
             avail[i][k] = std::max(0.0, g.econ.stock[k] - pop * keep_need * kKeepGoodsYears) * kGoodsTradeShare;
             // They look to trade for a good only when their own hands fell short of it last year
             // (or they already leave it to trade): a village that makes what it needs doesn't buy.
             const double met = k == kSalt ? g.econ.salt_met : k == kTimber ? g.econ.timber_met : k == kWool ? g.econ.wool_met : g.econ.fiber_met;
             const bool short_of = is_mineral(k) || met < 0.95 || ((g.econ.buys >> k) & 1u) != 0u;
-            need[i][k] = short_of ? std::max(0.0, pop * local_need(g, x.world.land(g.cell), k) * kKeepGoodsYears - g.econ.stock[k]) * 0.5 : 0.0;
+            need[i][k] = short_of ? std::max(0.0, pop * loc * kKeepGoodsYears - g.econ.stock[k]) * 0.5 : 0.0;
         }
     }
     // Each village's best supplier of each good (fish salted or fresh by the
@@ -1527,12 +1570,12 @@ void seasonal_trade(Ctx &x) {
         std::vector<int32_t> hops;  // group ids, from the supplier
     };
     std::vector<std::array<Option, 4>> food_opts(n);  // grain, livestock, fish salted, fish fresh
-    std::vector<std::array<Option, kCrafts>> goods_opts(n);
+    std::vector<std::array<Option, kCraftCount>> goods_opts(n);
     struct {
         int good;
         bool salted;
-    } searches[4 + kCrafts] = {{kGrain, true}, {kLivestock, true}, {kFish, true}, {kFish, false}};
-    for (int q = 0; q < kCrafts; ++q) searches[4 + q] = {kSalt + q, true};
+    } searches[4 + kCraftCount] = {{kGrain, true}, {kLivestock, true}, {kFish, true}, {kFish, false}};
+    for (int q = 0; q < kCraftCount; ++q) searches[4 + q] = {kCraftGoods[q], true};
     auto path_of = [&](const Best &b, int32_t i, Option &o) {
         size_t len = 1;
         for (int32_t j = i; b.prev[j] >= 0; j = b.prev[j]) ++len;
@@ -1590,7 +1633,7 @@ void seasonal_trade(Ctx &x) {
         Best2 b2;
     };
     std::vector<Search> jobs;
-    for (int q = 0; q < 4 + kCrafts; ++q) {
+    for (int q = 0; q < 4 + kCraftCount; ++q) {
         if (q < 4 && !any_want_food) continue;
         Search job;
         job.q = q;
@@ -1770,7 +1813,7 @@ void seasonal_trade(Ctx &x) {
                 has_choice[i][good] = 1;
             }
         }
-        for (int q = 0; q < kCrafts; ++q) {
+        for (int q = 0; q < kCraftCount; ++q) {
             const int good = searches[q + 4].good;
             Choice c = choose(static_cast<int32_t>(i), good, goods_opts[i][q], q + 4);
             if (c.supplier >= 0) {
@@ -1949,6 +1992,26 @@ void seasonal_trade(Ctx &x) {
             (river_out ? from.econ.flow.season_river_out : from.econ.flow.season_land_out)[a.good] += sent;
             (river_in ? to.econ.flow.season_river_in : to.econ.flow.season_land_in)[a.good] += arrived;
         }
+        // Phase 4 (resale & middleman towns): every town between source and destination on a long
+        // rare-good road buys and resells the cargo along the chain, earning brokerage livelihood
+        // that sustains market towns in poor land while the road lives (and vanishes when it fails).
+        if (r->hops.size() >= 3 && (is_rare(a.good) || a.good == kSilver)) {
+            const double broker_per_unit = 0.14 / std::max(0.02, need_of(a.good));
+            const double raw_gain = arrived * broker_per_unit;
+            for (size_t h = 1; h + 1 < r->hops.size(); ++h) {
+                if (Group *mid = group_of(r->hops[h])) {
+                    const double cap_gain = std::max(35.0, mid->population * 0.45);
+                    mid->econ.transit_year += std::min(raw_gain, cap_gain);
+                }
+            }
+            if (is_rare(a.good)) {
+                for (size_t h = 1; h < r->hops.size(); ++h) {
+                    const Group *ga = group_of(r->hops[h - 1]), *gb = group_of(r->hops[h]);
+                    if (ga && gb && ga->people != gb->people)
+                        if (Contact *c = contact_fast(ga->people, gb->people)) c->last_trade_years = x.now;
+                }
+            }
+        }
         // Between peoples: the contact's counts and story (sprint 7).
         if (from.people != to.people && is_food(a.good)) {
             if (Contact *c = contact_fast(from.people, to.people)) {
@@ -2098,8 +2161,10 @@ void seasonal_trade(Ctx &x) {
     {
         std::vector<Ask> asks;
         for (size_t i = 0; i < n; ++i)
-            for (int k = kSalt; k < kTradeGoods; ++k)
+            for (int ci = 0; ci < kCraftCount; ++ci) {
+                const int k = kCraftGoods[ci];
                 if (has_choice[i][k] && need[i][k] > 1e-6) asks.push_back(Ask{static_cast<int32_t>(i), std::move(chosen[i][k]), k, need[i][k]});
+            }
         fill(asks);
         const std::vector<int8_t> same = same_ways(asks);
         for (size_t j = 0; j < asks.size(); ++j) carry(asks[j], same[j]);
@@ -2109,7 +2174,8 @@ void seasonal_trade(Ctx &x) {
         Group &g = s.groups[i];
         if (g.merged) continue;  // what it leaves to trade is as it was
         g.econ.buys = 0;
-        for (int k = kSalt; k < kTradeGoods; ++k) {
+        for (int ci = 0; ci < kCraftCount; ++ci) {
+            const int k = kCraftGoods[ci];
             auto it = current.find(pack_pair_i32(g.id, k));
             if (it == current.end() || !s.routes[it->second].open) continue;
             const double used = std::max(g.econ.last.used[k], 1e-9);
@@ -2207,7 +2273,8 @@ void seasonal_trade(Ctx &x) {
             if (((g.econ.flow.storm_blocked_goods >> k) & 1u) != 0u && (draw > 1e-6 || (k >= kSalt && met < 0.75)))
                 g.econ.flow.storm_draw_goods |= (1u << k);
         }
-        for (int k = kSalt; k < kTradeGoods; ++k) {
+        for (int ci = 0; ci < kCraftCount; ++ci) {
+            const int k = kCraftGoods[ci];
             const bool had_import = ((g.econ.flow.prev_buys >> k) & 1u) != 0u ||
                                     ((g.econ.flow.storm_blocked_goods >> k) & 1u) != 0u;
             if (had_import && g.econ.flow.season_made[k] > 0.05 * pop * need_of(k) * 0.25)
@@ -2713,7 +2780,7 @@ void yearly_trade(Ctx &x) {
     SocietyWorld &world = x.world;
     // Phase 3: lightweight per-region supply summary for merged regions so off-screen villages
     // still receive realistic material, ore, boat and trade signals without per-village routing.
-    std::vector<std::array<uint8_t, kTradeGoods>> reg_has;
+    std::vector<std::array<uint8_t, kKinds>> reg_has;
     std::vector<int32_t> reg_villages;
     std::vector<int32_t> reg_landmass;
     if (s.aggregates.any) {
@@ -2781,9 +2848,17 @@ void yearly_trade(Ctx &x) {
             g.econ.fiber_met = met_of(2, 0.70, 0.45);
             g.econ.wool_met = met_of(3, 0.65, 0.40);
             const auto out = world.outcrop(g.cell);
-            for (int k = kCopper; k <= kSulfur; ++k) {
-                const double share = out.good == k ? 1.0 : (avail(k) == 2 ? 0.45 : (avail(k) == 1 ? 0.25 : 0.0));
-                if (share > 0.0) g.econ.year.used[static_cast<size_t>(k)] = n * need_of(k) * share;
+            for (int ci = 0; ci < kCraftCount; ++ci) {
+                const int k = kCraftGoods[ci];
+                if (!is_mineral(k)) continue;
+                const double yf = out.good == k ? ore_yield_factor(s, g, out) : 0.0;
+                const double share = yf > 0.0 ? yf : (avail(k) == 2 ? 0.45 : (avail(k) == 1 ? 0.25 : 0.0));
+                if (share > 0.0) {
+                    const double used = n * local_need(g, y, k, &s) * share;
+                    g.econ.year.used[static_cast<size_t>(k)] = used;
+                    if (out.good == k && out.reserve > 0.0)
+                        draw_ore(x, g, out.root >= 0 ? out.root : g.cell, k, used, out.reserve);
+                }
             }
             if (!g.survival.mobile() && r >= 0 && static_cast<size_t>(r) < reg_villages.size()) {
                 bool linked = reg_villages[static_cast<size_t>(r)] >= 2;
@@ -2803,6 +2878,8 @@ void yearly_trade(Ctx &x) {
                 }
             }
             g.econ.food_in *= 0.6;
+            g.econ.transit *= 0.75;
+            g.econ.transit_year = 0.0;
             g.econ.hungry_year = false;
             g.econ.last = g.econ.year;
             g.econ.year.clear();
@@ -2818,6 +2895,8 @@ void yearly_trade(Ctx &x) {
         double food_in = 0.0;
         for (const int k : {kGrain, kLivestock, kFish}) food_in += g.econ.year.in[k];
         g.econ.food_in = 0.6 * g.econ.food_in + 0.4 * food_in;
+        g.econ.transit = 0.65 * g.econ.transit + 0.35 * g.econ.transit_year;
+        g.econ.transit_year = 0.0;
         // Specialization: more hands to their specialty while someone takes it
         // and their food comes; fewer when no one does, or they went hungry.
         g.econ.flow.prev_craft = g.econ.craft;

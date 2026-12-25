@@ -65,6 +65,8 @@ struct WorldConfig {
     int circulation = Climate::kLatestCirculation;
     // How its rain finds the sea (drainage::Rule).
     int drainage_rule = drainage::kLatestRule;
+    // Phase 4: how mineral beds are laid (0 = legacy 155 km cubes for pre-v60 saves, 1 = geological provinces).
+    int ore_rule = 1;
 };
 
 // Seconds of real time per tick and the time speeds, in simulated years per
@@ -416,7 +418,7 @@ public:
     // --- Save and load (3.3) -------------------------------------------------
     // Only the current save version is loaded; older saves are refused with a
     // clear message (backwards compatibility is not kept during development).
-    static constexpr uint32_t kSaveVersion = 59;
+    static constexpr uint32_t kSaveVersion = 60;
     // The oldest version that still loads. 51: places without a site rule keep the ground they stood on.
     static constexpr uint32_t kOldestSaveVersion = 51;
     // `info` supplies the name and date; the time and summary come from the state.

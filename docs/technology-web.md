@@ -1,6 +1,6 @@
 # The technology web
 
-**Status: approved in direction by Connie on December 25, 2026. [Phase 1](#phase-1-as-built), [four new entries](#four-new-entries), [Phase 2](#phase-2-as-built) and [Phase 3](#phase-3-as-built) are built, played by their authors, and wait for Connie's judgement.** The proposal was written on December 24, 2026, against commit `90c1b2e`. Its account of "today's game" describes the game before phase 1.
+**Status: approved in direction by Connie on December 25, 2026. [Phase 1](#phase-1-as-built), [four new entries](#four-new-entries), [Phase 2](#phase-2-as-built), [Phase 3](#phase-3-as-built) and [Phase 4](#phase-4-as-built) are built, played by their authors, and wait for Connie's judgement.** The proposal was written on December 24, 2026, against commit `90c1b2e`. Its account of "today's game" describes the game before phase 1.
 
 This proposal replaces fourteen hand-written practices with a web that can hold hundreds, in which what a society becomes follows from its land, its past and whom it meets. It comes with:
 
@@ -8,7 +8,7 @@ This proposal replaces fourteen hand-written practices with a web that can hold 
 - a [first draft of the web as data](technology-web/web.toml): 81 entries, 119 routes;
 - a [design tool](../tools/technology-web.py) that checks the draft for dead ends and runs its rules on small paper worlds.
 
-**Contents:** [Connie's decisions](#connies-decisions) · [Phase 1 as built](#phase-1-as-built) · [Four new entries](#four-new-entries) · [Phase 2 as built](#phase-2-as-built) · [Phase 3 as built](#phase-3-as-built) · [In short](#in-short) · [What the player gets](#what-the-player-gets) · [What today's game does](#what-todays-game-does) · [How the web works](#how-the-web-works) · [Three peoples](#three-peoples-one-beginning) · [Resources](#resources) · [Speed, saves and determinism](#speed-saves-and-determinism) · [Sandbox and Chronicles](#sandbox-and-chronicles) · [The hard decisions](#the-hard-decisions) · [Roadmap](#roadmap) · [Limits](#limits-of-this-work)
+**Contents:** [Connie's decisions](#connies-decisions) · [Phase 1 as built](#phase-1-as-built) · [Four new entries](#four-new-entries) · [Phase 2 as built](#phase-2-as-built) · [Phase 3 as built](#phase-3-as-built) · [Phase 4 as built](#phase-4-as-built) · [In short](#in-short) · [What the player gets](#what-the-player-gets) · [What today's game does](#what-todays-game-does) · [How the web works](#how-the-web-works) · [Three peoples](#three-peoples-one-beginning) · [Resources](#resources) · [Speed, saves and determinism](#speed-saves-and-determinism) · [Sandbox and Chronicles](#sandbox-and-chronicles) · [The hard decisions](#the-hard-decisions) · [Roadmap](#roadmap) · [Limits](#limits-of-this-work)
 
 ## Connie's decisions
 
@@ -133,6 +133,18 @@ Off-screen (merged) regions now learn, spread practices and living kinds, part i
 Before phase 3, unwatched seed 7 had 0% roads, 1 people and 0 contacts. In live play on a level-8 seed-7 world (camera moved to the opposite hemisphere at year 351 and left there until year 653), off-screen regions grew from 59 to 811 villages, parted from 1 to 3 peoples, rose from 1.27 to 9.25 average practices known (27% roads), and recorded multi-hop annals and century refusals cleanly.
 
 **Limits.** All three allowed tuning rounds for phase 3 are used. Off-screen regions still expand faster in village count and population (528 vs 269 villages on seed 7) because `aggregate_harvest()` pools food regionally without explicit trade links and `settle_in_aggregate()` skips band-stage mortality.
+
+## Phase 4 as built
+
+Geological ore provinces replace the 155 km cube hash on new worlds, rare materials (`tin`, `obsidian`, `lodestone` and `gold`) are truly scarce, deposits age and run dry, and long trade roads carry scarce goods through middleman towns. Save version is 60; v51 to v59 saves still load with `ore_rule = 0` (the legacy cube hash).
+
+- **Geological provinces and bog iron (`geology.cpp`, `society.h`).** New worlds (`WorldConfig::ore_rule = 1`) place deposits from smooth C2 3D value noise weighted by elevation, slope, basins, drainage, volcanism and seismic belts, plus shallow bog iron in wet lowlands. On seed 7, neighbouring cells differ in 1.04% (4/384) of pairs inside a 155 km cube and 1.86% (7/376) across a cube face, removing the 46–49% block seam.
+- **Truly scarce materials (`economy.h`, `geology.cpp`, `culture.cpp`, `resources.cpp`).** Added `tin` (`kTin = 16`), `obsidian` (`kObsidian = 17`) and `lodestone` (`kLodestone = 18`) alongside `gold` as rare planetwide clusters (1–3 clusters per planet at least 2,100 km apart; occasionally 0 for tin, obsidian or lodestone). On seed 7: 2 tin, 3 gold, 1 obsidian and 2 lodestone clusters. `tin` alloys with `copper` for bronze (`MixedOre`, `AlloySupply`), `obsidian` boosts timber and pre-iron labour (+8%), and `lodestone` extends open-sea voyage reach (+20%).
+- **Deposits that age and run out (`geology.cpp`, `economy.cpp`).** Extraction tracks per-deposit draw in `Society::ore_drawn`. Surface ore (0–40%) works at full rate; deeper veins (40–100%) slow down and require shaft/mining capability (masonry, canals, iron or stone), logging `"The <good> shafts deepen"` at 45% and `"The <good> vein ... runs dry"` at 98%, before stopping at exhaustion.
+- **Long trade roads and middleman towns (`economy.cpp`, `society.cpp`, `living.cpp`).** Rare goods carry 15× farther overland than grain (`carry_of`) and earn standing demand (`gold`, `silver`, `obsidian`, `lodestone`) that scales with chiefs' seats, hierarchy and surplus. Intermediate hops on active multi-hop rare/silver routes earn brokerage (`GroupEconomy::transit`) that lets trade towns stay, grow and buy food even in poor land, and spreads herd sickness hop-by-hop along the road. In the transcontinental test, a rare good crossed 9 hops through 7 middleman towns; a barren-pass middleman town (`local_cap = 2.85`) grew from 60 to 120.6 people (`peak_transit = 501.8`), then shrank to 20 people (`transit = 0.0`) within a century after the source failed.
+- **Honest start picker and UI (`start.cpp`, `trade_view.gd`, `palette.gd`, `globe_common.gdshaderinc`).** The start picker's *Stone and ore* line reports nearby ores, missing copper and ores within wider trading reach (650 km). In live Sandbox play on seed 7 (run to year 453), the start picker reported *Near the homeland: iron. Copper lies within trading range. Within wider reach: copper and lead.*, all 11 minerals and 19 goods appeared cleanly in the resource tools, land inspection and globe trade view (202 groups, 277 open routes).
+
+**Limits.** One of three allowed tuning rounds is used. Dedicated ground models for deep shafts and obsidian quarries, and Chronicles fog descriptions for undiscovered ores (*a green stone*, *a stone that always turns to face the same way*), are not built yet.
 
 ## In short
 
@@ -500,7 +512,7 @@ Today many worlds hold a single people for a thousand years or more. **Recommend
 
 ### 9. What happens to existing worlds?
 
-**Settled for phases 1 to 3: they still load.** The fourteen practices kept their order, so an older world opens with everything its villages knew and starts its new hidden work and annals cleanly. Save version stays 59 (phase 1 was 58; phase 3 makes no save-format change). The question returns in phase 4, because new ore generation changes every world.
+**Settled for phases 1 to 4: they still load.** The fourteen practices kept their order, `GroupEconomy` keeps its first `kOldKinds = 16` slots while v60 appends sparse phase-4 goods (`tin`, `obsidian`, `lodestone`), middleman `transit`, `ore_drawn`, and `ore_rule`. Save version is 60 (`kOldestSaveVersion` stays 51); v51 to v59 saves load with `ore_rule = 0` so existing worlds keep their original ore layout, while new worlds use `ore_rule = 1` geological provinces.
 
 ## Roadmap
 
@@ -512,12 +524,12 @@ Each phase is useful alone and ends in something to judge. Phases 1 to 3 decide 
 | **1. Same content, new rules** (built, with four new entries, to be judged) | The fourteen practices become data with routes, means, hidden amounts, limited hands and reasons against. New save version. | Regions differ measurably more than today, results are the same when saved and reloaded, and the cost is within the target |
 | **2. A memory with causes** (built, to be judged) | Permanent annals; "why here", "why not here" and "where from" for each place | A player can explain one discovery and one refusal without help |
 | **3. The world beyond the view** (built, to be judged) | Learning, contact and parting run between regions, on and off screen. Farming becomes local. | A watched and an unwatched world develop alike |
-| **4. Land, ore and long roads** | Geological provinces, truly scarce materials, deposits that run out, tin, obsidian and lodestone; worth for weight, resale and wanting for standing | No blocks are measurable, a scarce good crosses a continent through at least five towns, and a centre of influence moves in some worlds |
+| **4. Land, ore and long roads** (built, to be judged) | Geological provinces, truly scarce materials, deposits that run out, tin, obsidian and lodestone; worth for weight, resale and wanting for standing | No blocks are measurable, a scarce good crosses a continent through at least five towns, and a centre of influence moves in some worlds |
 | **5. Food, sea and reunion** | Gardens, smoke-houses, herds and navigation; voyages of contact; reunion entries | Some societies thrive for millennia without farms, and two related peoples meet again |
 | **6. Counting, credit and rule** | Calendars, records, money, schools and keepers; institutions that defend themselves | The same land gives different forms of rule in different worlds |
 | **7. Towns, health and power** | Sanitation, contagion through trade, mills, furnaces, pumps | A town's growth and an epidemic can both be traced to causes |
 
-**Recommended next step: phase 4 (land, ore and long roads), once Connie has judged phases 1 to 3.** The first four entries of phase 5 (weirs, tended wild land, outriggers, star paths) are already built. Art for new entries should follow in each phase and not wait for the end.
+**Recommended next step: phase 5 (food, sea and reunion), once Connie has judged phases 1 to 4.** The first four entries of phase 5 (weirs, tended wild land, outriggers, star paths) are already built. Art for new entries should follow in each phase and not wait for the end.
 
 **Main risks:** differences too subtle to notice, too much to read, and tuning that never ends. Each phase should be limited to three tuning rounds, as in the [sprint rules](sprints/README.md#shared-direction-for-future-sprints), and be judged by watching a world, not only by numbers.
 

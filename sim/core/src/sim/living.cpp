@@ -1057,14 +1057,34 @@ void yearly_sickness(Ctx &x) {
         }
     }
     // With the herds: a livestock route from a place where its herd's sickness goes round carries it.
+    // Phase 4: long multi-hop rare-good roads also carry contagion hop-by-hop between markets.
     for (const Route &r : s.routes) {
-        if (!r.open || r.good != economy::kLivestock || (r.arrived <= 0.0 && r.arrived_last <= 0.0)) continue;
-        const auto fi = index.find(r.from), ti = index.find(r.to);
-        if (fi == index.end() || ti == index.end()) continue;
-        const int k = s.groups[fi->second].herd;
-        if (k < 0 || !((goes[fi->second] >> k) & 1u) || !((open[ti->second] >> k) & 1u) || already(ti->second, k)) continue;
-        if (unit(key_of(seed ^ 0x11F3ull, year, static_cast<uint64_t>(r.id), static_cast<uint64_t>(k))) < living::kSickLivestock)
-            struck.push_back({ti->second, k, false});
+        if (!r.open || (r.arrived <= 0.0 && r.arrived_last <= 0.0)) continue;
+        if (r.good == economy::kLivestock) {
+            const auto fi = index.find(r.from), ti = index.find(r.to);
+            if (fi == index.end() || ti == index.end()) continue;
+            const int k = s.groups[fi->second].herd;
+            if (k < 0 || !((goes[fi->second] >> k) & 1u) || !((open[ti->second] >> k) & 1u) || already(ti->second, k)) continue;
+            if (unit(key_of(seed ^ 0x11F3ull, year, static_cast<uint64_t>(r.id), static_cast<uint64_t>(k))) < living::kSickLivestock)
+                struck.push_back({ti->second, k, false});
+        } else if (economy::is_rare(r.good) && r.hops.size() >= 3) {
+            for (size_t h = 1; h < r.hops.size(); ++h) {
+                const auto ia = index.find(r.hops[h - 1]), ib = index.find(r.hops[h]);
+                if (ia == index.end() || ib == index.end()) continue;
+                for (int dir = 0; dir < 2; ++dir) {
+                    const size_t fi = dir ? ib->second : ia->second, ti = dir ? ia->second : ib->second;
+                    const living::Bits carried = static_cast<living::Bits>(goes[fi] & open[ti]);
+                    if (!carried) continue;
+                    for (int k = living::kFirstAnimal; k <= living::kColdHerd; ++k) {
+                        if (!((carried >> k) & 1u) || already(ti, k)) continue;
+                        const double u = unit(key_of(seed ^ 0x51C5ull, year,
+                                                     (static_cast<uint64_t>(r.id) << 16) ^ static_cast<uint64_t>(h * 4 + dir),
+                                                     static_cast<uint64_t>(k)));
+                        if (u < living::kSickTrade * 0.5) struck.push_back({ti, k, false});
+                    }
+                }
+            }
+        }
     }
     {
         std::unordered_map<int32_t, living::Bits> sick;

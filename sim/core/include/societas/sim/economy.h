@@ -35,12 +35,20 @@ namespace economy {
 
 // The goods. Wild food (game and wild plants) is part of a village's food
 // store but isn't traded: it is eaten where it is gathered.
-enum Good : int32_t { kGrain = 0, kLivestock = 1, kFish = 2, kSalt = 3, kTimber = 4, kFiber = 5, kCopper, kIron,
-                      kGuano, kLead, kSilver, kGold, kCoal, kSulfur, kWool, kWild };
+enum Good : int32_t { kGrain = 0, kLivestock = 1, kFish = 2, kSalt = 3, kTimber = 4, kFiber = 5, kCopper = 6, kIron = 7,
+                      kGuano = 8, kLead = 9, kSilver = 10, kGold = 11, kCoal = 12, kSulfur = 13, kWool = 14, kWild = 15,
+                      kTin = 16, kObsidian = 17, kLodestone = 18 };
+constexpr int kOldKinds = 16;   // goods stored in the v51-v59 GroupEconomy block (0..15)
 constexpr int kTradeGoods = kWild;
-constexpr int kKinds = kWild + 1;
+constexpr int kKinds = kLodestone + 1;
 constexpr bool is_food(int k) { return k == kGrain || k == kLivestock || k == kFish || k == kWild; }
-constexpr bool is_mineral(int k) { return k >= kCopper && k <= kSulfur; }
+constexpr bool is_traded(int k) { return k >= 0 && k < kKinds && k != kWild; }
+constexpr bool is_mineral(int k) { return (k >= kCopper && k <= kSulfur) || (k >= kTin && k <= kLodestone); }
+constexpr bool is_rare(int k) { return k == kTin || k == kGold || k == kObsidian || k == kLodestone; }
+constexpr bool is_standing(int k) { return k == kGold || k == kSilver || k == kObsidian || k == kLodestone; }
+constexpr int kCraftGoods[] = {kSalt, kTimber, kFiber, kCopper, kIron, kGuano, kLead, kSilver,
+                               kGold, kCoal, kSulfur, kWool, kTin, kObsidian, kLodestone};
+constexpr int kCraftCount = static_cast<int>(sizeof(kCraftGoods) / sizeof(kCraftGoods[0]));
 const char *good_name(int k);
 
 // What people need of the non-food goods, a person a year (in "a person's
@@ -179,6 +187,9 @@ struct GroupEconomy {
     double craft = 0.0;               // share of hands on the specialty, from food work
     int32_t specialty = -1;           // the good their land makes best (-1: none)
     double food_in = 0.0;             // food that came by trade a year, smoothed (person-years)
+    // Phase 4: brokerage livelihood earned by handing multi-hop trade on to the next town (person-years, smoothed).
+    double transit = 0.0;
+    double transit_year = 0.0;
     // Last year's needs met, 0 to 1 (a new people starts without salt, and with the timber and fiber it needs).
     double salt_met = 0.0, timber_met = 1.0, fiber_met = 1.0;
     double wool_met = 0.0;            // version 39: wool, like salt, starts unmet (1 where none is wanted)

@@ -717,7 +717,8 @@ double both_use(const Society &s, const TradeLink &l, int p) {
 double voyage_reach(const Group &port, double years_at_sea) {
     const double learned = std::clamp((years_at_sea + kStarYears * port.culture.use[kStarPaths]) / voyages::kLearnYears, 0.0, 1.0);
     const double days = voyages::kFirstDays + (voyages::kFarDays - voyages::kFirstDays) * learned;
-    return std::min(voyages::kFarDays, days * (1.0 + kOutriggerReach * port.culture.use[kOutrigger]));
+    const double needle = 1.0 + 0.20 * mineral_share(port, economy::kLodestone);
+    return std::min(voyages::kFarDays, days * (1.0 + kOutriggerReach * port.culture.use[kOutrigger]) * needle);
 }
 
 void sync_roads(Society &s, SocietyWorld &world) {
@@ -901,9 +902,10 @@ double culture_land(SocietyWorld &world, const Group &g) {
 }
 
 double culture_labour(const Group &g) {
+    const double obsidian = g.culture.uses(kIronWork) ? 0.0 : 0.08 * mineral_share(g, economy::kObsidian);
     return g.way == Way::Farming ? 1.0 + kPloughLabour * g.culture.use[kPlough] + kCopperLabour * metal(g, kCopperWork) +
-                                       kBronzeLabour * metal(g, kBronze)
-                                 : 1.0;
+                                       kBronzeLabour * metal(g, kBronze) + obsidian
+                                 : 1.0 + obsidian;
 }
 
 double hands_free(const Group &g) { return std::max(0.2, 1.0 - g.econ.craft - g.culture.war_hands); }
@@ -1296,11 +1298,13 @@ double signal(Ctx &x, const Group &g, size_t i, const Year &yr, web::Signal what
         case Signal::ShortOfCloth: return 1.0 - g.econ.fiber_met;
         case Signal::Cold: return y.temp_c < 5.0 ? 1.0 : 0.0;
         case Signal::CopperNear: return share(g, economy::kCopper);
-        case Signal::MixedOre: return std::min(share(g, economy::kCopper), std::max(share(g, economy::kLead), share(g, economy::kSulfur)));
+        case Signal::MixedOre: return std::min(share(g, economy::kCopper),
+                                               std::max({share(g, economy::kTin), share(g, economy::kLead), share(g, economy::kSulfur)}));
         case Signal::IronNear: return share(g, economy::kIron);
         case Signal::GoodsSent: {
             double sent = 0.0;
-            for (int k = 0; k < economy::kTradeGoods; ++k) sent += g.econ.last.out[k];
+            for (int k = 0; k < economy::kKinds; ++k)
+                if (economy::is_traded(k)) sent += g.econ.last.out[k];
             return std::min(0.3, 3.0 * sent / n);
         }
         case Signal::OxenFarm: return farms && yr.livestock[i] ? 1.0 : 0.0;
@@ -1338,7 +1342,8 @@ double signal(Ctx &x, const Group &g, size_t i, const Year &yr, web::Signal what
                               0.0, 1.0);
         case Signal::CopperSupply: return metal_fit(share(g, economy::kCopper));
         case Signal::AlloySupply:
-            return metal_fit(std::min(share(g, economy::kCopper), std::max(share(g, economy::kLead), share(g, economy::kSulfur))));
+            return metal_fit(std::min(share(g, economy::kCopper),
+                                      std::max({share(g, economy::kTin), share(g, economy::kLead), share(g, economy::kSulfur)})));
         case Signal::IronSupply: return metal_fit(share(g, economy::kIron));
         // Carts want open, level ground.
         case Signal::OpenGround:
@@ -1412,8 +1417,9 @@ Worth worth_of(Ctx &x, const Group &g, size_t i, const Year &yr, int p, const Ab
 // How many crafts a village keeps up: more in a town, and where trade brings what it doesn't make.
 double craft_room(const Group &g) {
     const double n = std::max(1.0, g.population);
-    double traded = 0.0;
-    for (int k = 0; k < economy::kTradeGoods; ++k) traded += g.econ.last.out[k] + g.econ.last.in[k];
+    double traded = g.econ.transit;
+    for (int k = 0; k < economy::kKinds; ++k)
+        if (economy::is_traded(k)) traded += g.econ.last.out[k] + g.econ.last.in[k];
     return kRoomSmall + kRoomTenfold * std::max(0.0, std::log10(n / kRoomPeople)) + kRoomTrade * std::min(1.0, 4.0 * traded / n);
 }
 

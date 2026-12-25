@@ -2,6 +2,7 @@
 // people to it is data (sim/core/data/technology.toml); these check how the simulation reads it.
 #include <algorithm>
 #include <cmath>
+#include <fstream>
 #include <set>
 #include <string>
 
@@ -580,4 +581,119 @@ TEST_CASE("watched and unwatched worlds develop alike: off-screen regions learn,
     if (ws.peoples >= 2) CHECK(us.peoples >= 2);
     if (ws.contacts >= 1) CHECK(us.contacts >= 1);
     if (ws.roads_known >= 0.3) CHECK(us.roads_known >= 0.10);
+}
+
+TEST_CASE("phase 4: a scarce good crosses five middleman towns, sustains a poor trade town, and its loss shrinks it") {
+    Land l;
+    // Strip of land across ~1,500 km; middleman town 3 sits in a barren desert pass around x = 0.
+    const double xs[7] = {-750.0, -500.0, -250.0, 0.0, 250.0, 500.0, 750.0};
+    l.band(0.0, 260.0, [&](int c) {
+        l.rain[static_cast<size_t>(c)] = 15.0f;
+        l.elev[static_cast<size_t>(c)] = 1600.0f;
+        l.temp[static_cast<size_t>(c)] = 2.0f;
+    });
+    SocietyWorld w;
+    l.world(w);
+    Species sp = species_at(l);
+    Society s = farming_society(w, sp);
+    s.challenges = {};
+    s.known_km = 2500.0;
+
+    // Put a gold deposit only at town 0 (x = -750 km); town 6 (x = +750 km) is a rich chief's seat far away.
+    const int src_cell = l.at(xs[0], 0.0);
+    w.set_sources({{src_cell, SourceEdit{0.0f, 0.0f, static_cast<int8_t>(economy::kGold), 0, 0.0f, 0.0f}}});
+    s.finds.push_back({0, src_cell, economy::kGold});
+    int32_t mid_id = -1, src_id = -1, dst_id = -1;
+    for (int i = 0; i < 7; ++i) {
+        const int c = l.at(xs[i], 0.0);
+        const double pop = i == 6 ? 1800.0 : (i == 3 ? 60.0 : 500.0);
+        Group &g = add_group(s, w, c, pop, 1.5, 0);
+        g.way = Way::Farming;
+        g.survival.home = Home::Village;
+        g.survival.wintered = true;
+        g.tamed = living::bit(living::kWarmGrain);
+        g.econ.timber_met = 1.0;
+        g.econ.fiber_met = 1.0;
+        if (i == 0) src_id = g.id;
+        if (i == 3) mid_id = g.id;
+        if (i == 6) dst_id = g.id;
+    }
+    const double poor_local_cap = detail::culture_land(w, *s.group(mid_id));
+    MESSAGE("Poor pass local carrying capacity: " << poor_local_cap);
+    CHECK(poor_local_cap < 250.0);
+    // Give town 6 strong standing demand (a chief's seat with high hierarchy) and town 0 abundant gold to export.
+    s.peoples[0].culture.polity = culture::Polity::Chiefs;
+    s.peoples[0].culture.hierarchy = 0.9;
+    s.peoples[0].culture.coordination = 0.8;
+    s.peoples[0].culture.seat = dst_id;
+    s.group(src_id)->econ.stock[economy::kGold] = 1500.0;
+
+    // Run 60 years with the gold road active: verify multi-hop route (>= 5 intermediate towns) and middleman growth!
+    const double poor_start = s.group(mid_id)->population;
+    int max_hops = 0;
+    double peak_transit = 0.0;
+    double poor_peak = poor_start;
+    for (int yr = 0; yr < 60; ++yr) {
+        if (Group *src = s.group(src_id)) src->econ.stock[economy::kGold] = std::max(src->econ.stock[economy::kGold], 1200.0);
+        run(s, w, sp, 1.0);
+        for (const Route &r : s.routes)
+            if (r.open && r.good == economy::kGold && r.from == src_id && r.to == dst_id)
+                max_hops = std::max(max_hops, static_cast<int>(r.hops.size()));
+        if (const Group *mid = s.group(mid_id)) {
+            peak_transit = std::max(peak_transit, mid->econ.transit);
+            poor_peak = std::max(poor_peak, mid->population);
+        }
+    }
+    MESSAGE("Silk Road check: max_hops=" << max_hops << " poor_start=" << poor_start << " poor_peak=" << poor_peak
+            << " peak_transit=" << peak_transit << " mid_cur=" << (s.group(mid_id) ? s.group(mid_id)->population : -1.0));
+    // At least 5 intermediate middleman towns (source + 5 middlemen + seat = 7 hops).
+    CHECK(max_hops >= 7);
+    CHECK(peak_transit > 20.0);
+    CHECK(poor_peak > std::max(poor_start, poor_local_cap) * 1.15);
+
+    // Now the scarce source fails: remove the gold bed and clear stock at town 0.
+    w.set_sources({{src_cell, SourceEdit{0.0f, 0.0f, -2, 0, 0.0f, 0.0f}}});
+    for (Group &g : s.groups) g.econ.stock[economy::kGold] = 0.0;
+    run(s, w, sp, 80.0);
+    const Group *mid_end = s.group(mid_id);
+    REQUIRE(mid_end != nullptr);
+    const double poor_after = mid_end->population;
+    MESSAGE("After source failed (80 yr): poor_after=" << poor_after << " transit=" << mid_end->econ.transit);
+    CHECK(mid_end->econ.transit < peak_transit * 0.25);
+    CHECK(poor_after < poor_peak * 0.85);
+}
+
+TEST_CASE("phase 4: tin alloys with copper for bronze and v53 saves still load with legacy ore") {
+    Land l;
+    SocietyWorld w;
+    l.world(w);
+    Species sp = species_at(l);
+    Society s = farming_society(w, sp);
+    s.challenges = {};
+    Group &g = add_group(s, w, l.at(0.0, 0.0), 800.0, 2.0, 0);
+    g.way = Way::Farming;
+    g.survival.home = Home::Village;
+    g.survival.wintered = true;
+    g.tamed = living::bit(living::kWarmGrain);
+    g.culture.known |= (1u << kPottery) | (1u << kCopperWork);
+    g.culture.use[kPottery] = 1.0f;
+    g.culture.use[kCopperWork] = 1.0f;
+    g.culture.work[kBronze] = 5000.0f;  // nearly worked out
+    g.econ.year.used[economy::kCopper] = g.population * economy::need_of(economy::kCopper);
+    g.econ.last.used[economy::kCopper] = g.econ.year.used[economy::kCopper];
+    g.econ.year.used[economy::kTin] = g.population * economy::need_of(economy::kTin);
+    g.econ.last.used[economy::kTin] = g.econ.year.used[economy::kTin];
+    detail::Ctx x{s, w, sp, {}, 10.0};
+    detail::yearly_culture(x);
+    CHECK(g.culture.knows(kBronze));
+
+    // Legacy v53 save still loads cleanly and keeps ore_rule == 0.
+    std::ifstream in("sim/tests/data/world_v53.societas", std::ios::binary);
+    REQUIRE(in.good());
+    std::vector<uint8_t> bytes((std::istreambuf_iterator<char>(in)), std::istreambuf_iterator<char>());
+    Simulation sim;
+    std::string err;
+    REQUIRE_MESSAGE(sim.load(bytes.data(), bytes.size(), err), err);
+    CHECK(sim.society().ore_rule == 0);
+    CHECK(sim.society_world().ore_rule() == 0);
 }

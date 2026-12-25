@@ -779,6 +779,7 @@ TEST_CASE("Weather trace follows a group and remembers its first site") {
 // gives (from year 40) moved one of them: the valley that gains is Taivai (9).
 // Working things out over generations (the technology web) renumbered two: Taivai
 // is now group 8, and the turned storm falls on the lake shore of Deilaita (11).
+// Geological ore provinces (phase 4) renumbered Deilaita's lake shore to group 13.
 TEST_CASE("Steered weather: rain at Lilada can spare the river at Paidavai") {
     Simulation sim;
     committed(sim, 1, 6, Climate::kLatitudeBands);  // pinned to a history on the first circulation
@@ -811,8 +812,8 @@ TEST_CASE("Steered weather: rain at Lilada can spare the river at Paidavai") {
         CHECK(impact(8) > 40.0);
         if (turn == 0) CHECK(impact(2) < -30.0);
         else CHECK(impact(2) == 0.0);
-        if (turn == 1) CHECK(impact(11) < -30.0);
-        else CHECK(impact(11) == 0.0);
+        if (turn == 1) CHECK(impact(13) < -30.0);
+        else CHECK(impact(13) == 0.0);
     }
 }
 

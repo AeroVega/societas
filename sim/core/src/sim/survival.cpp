@@ -30,7 +30,7 @@ bool Survival::load(ByteReader &r, int cells) {
         return false;
     cache.fill(0);
     for (int k = 0; k < economy::kKinds; ++k) {
-        if (k >= economy::kCopper && k < economy::kWild) continue;
+        if (k >= economy::kCopper && k != economy::kWild) continue;
         if (!detail::get_finite(r, cache[k]) || cache[k] < 0.0 || (!economy::is_food(k) && cache[k] != 0.0))
             return false;
     }

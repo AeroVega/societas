@@ -196,7 +196,17 @@ void econ_cap(Group &g, double cap);
 double econ_cache_food(Group &g, double amount);
 void econ_recover_cache(Group &g);
 double mineral_share(const Group &g, int k);
+// Phase 4: each worked mineral's best nearby deposit (yield factor and root cell for depletion).
+struct WorkedOre {
+    uint32_t mask = 0;
+    std::array<int32_t, economy::kKinds> root{};
+    std::array<double, economy::kKinds> factor{};
+    std::array<double, economy::kKinds> reserve{};
+};
+WorkedOre prospect_ore(Ctx &x, Group &g);
 uint32_t prospect(Ctx &x, Group &g);
+void draw_ore(Ctx &x, const Group &g, int root_cell, int good, double amount, double reserve);
+double ore_yield_factor(const Society &s, const Group &g, const SocietyWorld::Outcrop &rock);
 void econ_crafts(Ctx &x, Group &g);
 void econ_split(Group &from, Group &to, double share);
 double timber_store_factor(const Group &g);
