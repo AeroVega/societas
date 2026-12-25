@@ -261,6 +261,7 @@ var _outline_mat: ShaderMaterial
 var _war_mat: ShaderMaterial
 var _route_mat: ShaderMaterial
 var _settlement_mat: ShaderMaterial
+var _lights_mat: ShaderMaterial
 var _marks_mat: ShaderMaterial
 var trade: TradeView               # sprint 11: goods routes and boats
 var crossings: CrossingView        # where routes cross rivers: fords, ferries and bridges
@@ -314,6 +315,15 @@ func setup(main_node: Node) -> void:
 	_settlements.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	_settlements.custom_aabb = AABB(Vector3(-1.3, -1.3, -1.3), Vector3(2.6, 2.6, 2.6))
 	add_child(_settlements)
+	_lights_mat = ShaderMaterial.new()
+	_lights_mat.shader = load("res://assets/shaders/settlement_lights.gdshader")
+	var lights := MultiMeshInstance3D.new()
+	lights.name = "SettlementLights"
+	lights.multimesh = mm
+	lights.material_override = _lights_mat
+	lights.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	lights.custom_aabb = _settlements.custom_aabb
+	add_child(lights)
 	# Sprint 7: marks, routes and their traffic, names, voices, the river preview.
 	# Territory readability is now handled by the zoom-adaptive cartographic tint & borders
 	# instead of overlapping opaque halo discs.
@@ -800,6 +810,7 @@ func apply_quality() -> void:
 	if _settlement_mat != null and not is_equal_approx(pkm, _symbol_km):
 		_symbol_km = pkm
 		MapSymbols.apply(_settlement_mat, pkm)
+		_lights_mat.set_shader_parameter("planet_km", pkm)
 	if _marks_mat != null:
 		_marks_mat.set_shader_parameter("planet_km", pkm)
 		_marks_mat.set_shader_parameter("mark_handoff_km", Vector2(540.0, 700.0) * rs)
@@ -836,7 +847,7 @@ func set_lighting(sun: Vector3, day_night: float, motion_on: bool) -> void:
 	_lit_dn = day_night
 	_lit_nl = night_lvl
 	_lit_mot = mot_i
-	for m in [_settlement_mat, _territory_mat, _outline_mat, _war_mat, _route_mat, _marks_mat]:
+	for m in [_settlement_mat, _lights_mat, _territory_mat, _outline_mat, _war_mat, _route_mat, _marks_mat]:
 		if m != null:
 			m.set_shader_parameter("sun_dir", sun)
 			m.set_shader_parameter("day_night", day_night)
@@ -845,6 +856,8 @@ func set_lighting(sun: Vector3, day_night: float, motion_on: bool) -> void:
 	if _marks_mat != null:
 		_marks_mat.set_shader_parameter("night_level", night_lvl)
 	glyphs.set_lighting(sun, day_night, night_lvl)
+	crossings.set_lighting(sun, day_night)
+	trade.set_lighting(sun, day_night)
 	if places:
 		places.set_lighting(sun, day_night, night_lvl)
 	if _route_mat != null:

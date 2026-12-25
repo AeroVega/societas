@@ -1194,11 +1194,13 @@ void distant_air(vec3 up, vec3 view_ws, float view_dist, float km, float valley,
 	}
 	// Over hundreds of kilometres the air takes the land's own colour and gives its blue: far coasts and
 	// deserts fade toward the sky instead of standing as a hard pale rim.
-	float aerial = (1.0 - exp(-max(view_dist - 0.028, 0.0) / 0.17)) * smoothstep(0.55, 0.12, dot(up, view_ws))
+	// A camera near the ground looks through the thick of it, so there the horizon is reached sooner.
+	float aloft = smoothstep(0.0015, 0.020, u_camera_altitude);
+	float aerial = (1.0 - exp(-max(view_dist - mix(0.007, 0.028, aloft), 0.0) / mix(0.024, 0.14, aloft))) * smoothstep(0.55, 0.12, dot(up, view_ws))
 		* (1.0 - smoothstep(0.10, 0.75, u_zoom_blend)) * lit * exp(-air.x);
 	if (aerial > 0.001) {
 		float day = smoothstep(-0.06, 0.34, dot(up, sun_dir));
-		col *= 1.0 - 0.72 * aerial;
+		col *= 1.0 - 0.94 * aerial;
 		emit += mix(vec3(0.105, 0.175, 0.285), vec3(0.150, 0.160, 0.170), clamp(0.5 * air.y, 0.0, 1.0)) * aerial * day;
 	}
 }
@@ -1269,6 +1271,8 @@ void apply_lake_surface(
 	vec3 c_shallow = mix(fresh_shallow, salt_shallow, sal);
 	vec3 c_deep = mix(fresh_deep, salt_deep, sal);
 	vec3 wcol = mix(c_deep, c_shallow, shallow_w * 0.78 + 0.22 * deep_w);
+	// Looked down on from high up it has no sky to give back, and would be a hole in the land.
+	wcol += vec3(0.005, 0.032, 0.050) * smoothstep(0.06, 0.40, pixel_km);
 
 	// Animated dual-layer wave normals (stronger on Great Lakes & Inland Seas).
 	vec3 tw = triplanar_weights(up);

@@ -10,6 +10,7 @@
 shader_type spatial;
 render_mode unshaded, cull_disabled, depth_draw_never, skip_vertex_transform, shadows_disabled;
 global uniform float u_planet_time;
+global uniform vec3 u_world_origin;  // planet-space point drawn at the origin (CameraRig.world_origin)
 uniform sampler2D cluster_look : source_color, filter_nearest, repeat_disable;
 uniform sampler2D symbol_atlas : filter_linear_mipmap_anisotropic, repeat_disable;
 uniform vec3 sun_dir;
@@ -58,7 +59,7 @@ void vertex() {
 	// The paper takes the hunger colour (cream when fed, orange when lean, red when hungry) and pulses with the alarm.
 	float warn = smoothstep(0.1, 0.5, alarm);
 	vec3 paper = mix(PAPER, COLOR.rgb, warn * 0.85) * (1.0 + alarm * 0.16 * sin(u_planet_time * 4.0));
-	float day = mix(1.0, smoothstep(-0.1, 0.16, dot(normalize(pos), sun_dir)), day_night);
+	float day = mix(1.0, smoothstep(-0.1, 0.16, dot(normalize(pos + u_world_origin), sun_dir)), day_night);
 	night_mul = mix(0.62 + night_level, 1.0, day);
 	tint = vec4(paper, 1.0);
 }

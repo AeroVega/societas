@@ -2109,6 +2109,7 @@ Array SimCore::build_far_road_mesh(double planet_km) {
         trade = active_trade_;
     }
     if (!trade || trade->road_edges.empty()) return out;
+    const std::shared_ptr<const LaidRoads> laid = lay_roads(*trade);
 
     std::shared_ptr<const RiverMaskMirror> rmask;
     std::shared_ptr<const ClearanceMirror> solids;
@@ -2128,25 +2129,39 @@ Array SimCore::build_far_road_mesh(double planet_km) {
     PackedVector2Array uvs;
     PackedColorArray cols;
 
-    for (const RoadEdgeEntry &e : trade->road_edges) {
-        const std::vector<Vector3> &pts = e.points;
+    for (size_t at = 0; at < trade->road_edges.size(); ++at) {
+        const RoadEdgeEntry &e = trade->road_edges[at];
+        const std::vector<Vector3> &pts = laid && laid->roads.size() == trade->road_edges.size() ? laid->roads[at].points : e.points;
         const float hw = e.paved ? paved_half : track_half;
         const Color col(1.0f, 1.0f, 1.0f, e.paved ? 1.0f : 0.0f);
+        auto over_water = [&](const Vector3 &a, const Vector3 &b) {
+            const Vector3 rside = (a + b).cross(b - a).normalized() * hw;
+            const Vector3 corners[4] = {
+                (a - rside).normalized(),
+                (a + rside).normalized(),
+                (b + rside).normalized(),
+                (b - rside).normalized(),
+            };
+            return rmask->covers_footprint_dir(corners, 4, 0.02f);
+        };
+        // A step that meets a river (some 3 km of road) is laid in short lengths, and only the water left out:
+        // the road comes down to both banks.
+        std::vector<std::pair<Vector3, Vector3>> lengths;
         for (size_t s = 0; s + 1 < pts.size(); ++s) {
-            const Vector3 &a = pts[s];
-            const Vector3 &b = pts[s + 1];
+            if (!has_rmask || pts[s].is_equal_approx(pts[s + 1]) || !over_water(pts[s], pts[s + 1])) {
+                lengths.emplace_back(pts[s], pts[s + 1]);
+                continue;
+            }
+            const int shorts = std::clamp(static_cast<int>(std::ceil(pts[s].distance_to(pts[s + 1]) * planet_km / 0.12)), 1, 24);
+            for (int k = 0; k < shorts; ++k) {
+                const Vector3 a = pts[s].lerp(pts[s + 1], static_cast<float>(k) / shorts);
+                const Vector3 b = pts[s].lerp(pts[s + 1], static_cast<float>(k + 1) / shorts);
+                if (!over_water(a, b)) lengths.emplace_back(a, b);
+            }
+        }
+        for (const auto &[a, b] : lengths) {
             const Vector3 mid = (a + b) * 0.5f;
             const Vector3 up = mid.normalized();
-            if (has_rmask && !a.is_equal_approx(b)) {
-                const Vector3 rside = (a + b).cross(b - a).normalized() * hw;
-                const Vector3 corners[4] = {
-                    (a - rside).normalized(),
-                    (a + rside).normalized(),
-                    (b + rside).normalized(),
-                    (b - rside).normalized(),
-                };
-                if (rmask->covers_footprint_dir(corners, 4, 0.02f)) continue;
-            }
             const Vector3 fwd = b - a;
             if (fwd.length_squared() < 1e-16f) continue;
             const Vector3 side = up.cross(fwd).normalized() * hw;

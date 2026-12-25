@@ -443,6 +443,7 @@ void fragment() {
 				vec3 speck = ground_noise_open(cube_lp, 0.31);
 				float outcrop = 0.16 * smoothstep(0.655, 0.73, 0.62 * speck.r + 0.38 * speck.b) * (0.55 + 0.45 * smoothstep(0.35, 0.6, grain.r));
 				laid = mix(laid, max(paint.rock * (0.22 + 0.40 * seam), outcrop * 0.62), paint_on);
+				laid *= mix(1.0, 0.22, smoothstep(4.0, 26.0, cam_d_km));   // a tint on the far hills: chalk laid on whole would burn white there
 			}
 			col = mix(col, pigment * (0.7 + 0.5 * grain.b), show * laid);
 		}
@@ -741,6 +742,8 @@ void fragment() {
 				emit += vec3(0.055, 0.064, 0.072) * rings.z * smoothstep(-0.1, 0.15, dot(up, sun_dir));
 			}
 		}
+		// Land not yet known is washed first, so that the air between lies over the wash too.
+		col = region_haze(col, up, v_known, natural_haze);
 		distant_air(up, view_ws, view_dist, cam_d_km, aerial_blend, v_air, pbr_mode, col, emit);
 
 		// Subtle dusk glow & night fill.
@@ -759,9 +762,9 @@ void fragment() {
 		}
 		if (night_f > 0.001) {
 			// Night lights (Capabilities You Can See), as the globe draws them (globe_body): from afar,
-			// where the tiles stand in for the globe, and fainter regionally, where the villages' own lamps take over.
+			// where the tiles stand in for the globe. Nearer, the settlements are lit themselves.
 			if (culture_tex_on > 0.0 && v_lights > 0.02 && night_f > 0.05) {
-				emit += night_lights(up, v_lights, 1.0 - smoothstep(180.0, 620.0, cam_d_km)) * land * night_f * mix(0.35, 1.0, u_zoom_blend) * mix(1.0, smoothstep(25.0, 140.0, cam_d_km), u_air_on);
+				emit += night_lights(up, v_lights) * land * night_f * smoothstep(NIGHT_FIELD_KM.x, NIGHT_FIELD_KM.y, cam_d_km);
 			}
 			emit += (col * night_level * 0.45 + mix(vec3(0.004, 0.007, 0.016), vec3(0.003, 0.005, 0.009), u_air_on)) * night_f;
 			// Dark water gives back little of the moon.
@@ -770,13 +773,12 @@ void fragment() {
 		}
 #ifndef TRUE_COLOUR_ONLY
 	} else {
-		col = overlay_colour(land, v_elev, v_temp, v_precip, ice, v_wind_u, v_rain, v_biome, up, v_current, v_air);
+		col = region_haze(overlay_colour(land, v_elev, v_temp, v_precip, ice, v_wind_u, v_rain, v_biome, up, v_current, v_air), up, v_known, natural_haze);
 	}
 #else
 	}
 #endif
 
-	col = region_haze(col, up, v_known, natural_haze);
 	col = apply_surface_indicators(col, up, emit);
 
 	if (pbr_mode < 0.999) {

@@ -67,6 +67,7 @@ var _walkers: MultiMeshInstance3D  # the people who go with them, seen from clos
 var _packs_sent := false  # set_trade_pack_meshes waits for the sim
 var drive := -1.0                 # sprint 13 captures: the boats' step a frame while paused (-1: follow time)
 var _dots: MultiMeshInstance3D
+var _dots_mat: StandardMaterial3D
 var _key := ""
 var _lines_band := -1
 var _lines_hash := 0
@@ -141,6 +142,15 @@ func set_fade(amount: float) -> void:
 		_lines_mat.set_shader_parameter("fade", amount)
 
 
+func set_lighting(sun: Vector3, day_night: float) -> void:
+	if _lines_mat:
+		_lines_mat.set_shader_parameter("sun_dir", sun)
+		_lines_mat.set_shader_parameter("day_night", day_night)
+	if _dots_mat:
+		var day := smoothstep(-0.1, 0.16, (main.rig.target as Vector3).normalized().dot(sun))
+		_dots_mat.albedo_color = Color.WHITE * lerpf(1.0, lerpf(0.3, 1.0, day), day_night)
+
+
 func setup(main_node: Node, society_view: Node) -> void:
 	main = main_node
 	view = society_view
@@ -196,6 +206,7 @@ func setup(main_node: Node, society_view: Node) -> void:
 	dmat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
 	dmat.vertex_color_use_as_albedo = true
 	dot.material = dmat
+	_dots_mat = dmat
 	_dots = _multimesh("GoodsTraffic", dot)
 	_wagons = _multimesh("TradeWagons", _boat_mesh())
 	_wagons_lod1 = _multimesh("TradeWagonsLOD1", _boat_mesh())

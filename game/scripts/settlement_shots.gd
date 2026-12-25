@@ -380,7 +380,7 @@ func _hide_marks(map: bool) -> void:
 		layer.hide()
 	for node in view.get_children():
 		if node is MultiMeshInstance3D or node is MeshInstance3D:
-			node.visible = map and (node == view._settlements or node == view._routes)
+			node.visible = node.name == "SettlementLights" or map and (node == view._settlements or node == view._routes)
 	for node in [view._overlay.get_parent(), view.trade._lines, view.trade._dots]:
 		if node != null:
 			node.visible = false

@@ -396,6 +396,8 @@ void SimCore::_bind_methods() {
                          &SimCore::hover_trade_route);
     ClassDB::bind_method(D_METHOD("get_sea_landings"), &SimCore::get_sea_landings);
     ClassDB::bind_method(D_METHOD("get_river_crossings"), &SimCore::get_river_crossings);
+    ClassDB::bind_method(D_METHOD("get_crossing_places_key"), &SimCore::get_crossing_places_key);
+    ClassDB::bind_method(D_METHOD("get_crossing_places", "focus", "reach_km"), &SimCore::get_crossing_places);
     ClassDB::bind_method(D_METHOD("get_trade_road_edges"), &SimCore::get_trade_road_edges);
     ClassDB::bind_method(D_METHOD("build_territory_meshes", "center", "radius_km", "exaggeration", "detail", "lift",
                                   "cache_key", "palette", "outline_width_km"),

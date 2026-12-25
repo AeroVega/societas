@@ -374,6 +374,11 @@ public:
     godot::Array get_sea_landings() const;
     // River crossings (sim/crossings.h): where open routes cross a river and every bridge, as the simulation has them.
     godot::Array get_river_crossings() const;
+    // The same crossings within `reach_km` of `focus`, each where a drawn road meets the drawn river (`a` and `b`
+    // the last dry places on the road). One that no road goes over now keeps its cell's place, `on_road` false.
+    // Lays the roads (lay_roads) if they have changed: ask from a worker. The key changes when the answer does.
+    int64_t get_crossing_places_key() const;
+    godot::Array get_crossing_places(const godot::Vector3 &focus, double reach_km) const;
     godot::Array get_trade_road_edges() const;
     godot::Dictionary build_territory_meshes(const godot::Vector3 &center, double radius_km, double exaggeration,
                                              bool detail, double lift, const godot::String &cache_key,
@@ -638,6 +643,12 @@ private:
 
     // TradeView caches (worker builds pending_trade_, main commits to active_trade_).
     mutable std::mutex trade_mu_;
+    // The roads laid past the rivers: on the first ask after a change, by a worker (a road that a river winds along
+    // takes a millisecond or more). `laid_roads_` alone is what is ready, for the main thread.
+    mutable std::mutex laying_mu_;
+    mutable std::shared_ptr<const societas_bindings::LaidRoads> laid_roads_;  // under trade_mu_
+    mutable std::unordered_map<uint64_t, std::vector<societas::Vec3>> road_lines_;  // under laying_mu_
+    std::shared_ptr<const societas_bindings::LaidRoads> lay_roads(const societas_bindings::TradeViewData &trade) const;
     mutable std::mutex trade_cache_mu_;
     std::shared_ptr<societas_bindings::TradeViewData> pending_trade_;
     std::shared_ptr<societas_bindings::TradeViewData> active_trade_;

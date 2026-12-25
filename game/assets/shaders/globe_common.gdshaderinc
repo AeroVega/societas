@@ -656,16 +656,13 @@ vec3 hardship_colour(float land, vec3 up) {
 // Night lights (Capabilities You Can See): a place's lights at night from texture H's G channel
 // (its people and what it knows how to do; sim_runner.cpp). Lit land shows as points of light, more
 // of them the brighter the place, over a faint glow; bright cities burn whiter.
-// `near` 0..1: from a few hundred kilometres the clusters a globe shows would lie on the land as great
-// flat blots, so each comes apart into the hearths it stands for.
-vec3 night_lights(vec3 up, float lit, float near) {
+// For the globe: each value stands for 28 km of country. From a few hundred kilometres they would lie on the
+// land as great flat blots, and settlement_lights.gdshader lights the places themselves.
+const vec2 NIGHT_FIELD_KM = vec2(180.0, 620.0);  // the field comes in over this distance
+
+vec3 night_lights(vec3 up, float lit) {
 	float n = value_noise(up * 1400.0);
 	float points = smoothstep(0.80 - 0.30 * lit, 0.86 - 0.26 * lit, n);
-	if (near > 0.0) {
-		float hearths = smoothstep(0.80, 0.93, value_noise(up * 11000.0)) * smoothstep(0.62 - 0.30 * lit, 0.86 - 0.26 * lit, n);
-		points = mix(points, 1.25 * hearths, near);
-		lit *= mix(1.0, 0.82, near);
-	}
 	float glow = pow(lit, 1.4) * (0.10 + 0.90 * points);
 	vec3 tint = mix(vec3(1.15, 0.62, 0.24), vec3(1.25, 0.95, 0.62), smoothstep(0.55, 0.9, lit));
 	return tint * glow * 1.4;

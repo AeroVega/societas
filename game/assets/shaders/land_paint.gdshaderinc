@@ -350,7 +350,9 @@ LandPaint land_paint(vec3 up, vec3 base_n, vec2 lp, vec2 gm, vec2 dx, vec2 dy, f
 		// white under a low sun among dark woods.
 		float afar = smoothstep(4.0, 26.0, km);
 		stone *= 1.0 + mix(0.45, -0.20, afar) * worn * (1.0 - alpine);
-		stone = mix(stone, mix(dot(stone, vec3(0.3, 0.59, 0.11)) * vec3(1.02, 0.98, 0.86), grass, 0.34 * growth), 0.75 * afar * (1.0 - alpine));
+		stone = mix(stone, mix(dot(stone, vec3(0.3, 0.59, 0.11)) * vec3(1.02, 0.98, 0.86), grass, 0.40 * growth), 0.75 * afar * (1.0 - alpine));
+		float bright = dot(stone, vec3(0.3, 0.59, 0.11));
+		stone *= mix(1.0, 0.150 / max(bright, 0.150) + 0.20 * max(bright - 0.150, 0.0) / max(bright, 0.150), afar * (1.0 - alpine));
 		stone *= mix(1.12, 0.62, smoothstep(0.80, 1.0, at) * riser);   // the overhang's own shade
 		vec3 scree = mix(stone, soil, 0.45) * (0.72 + 0.55 * n8.b);
 		col = mix(col, scree, apron * 0.8);
@@ -374,17 +376,20 @@ LandPaint land_paint(vec3 up, vec3 base_n, vec2 lp, vec2 gm, vec2 dx, vec2 dy, f
 		Canopy wood = canopy_at(lp, gm, dx, dy);
 		float clump = mix(0.46 * n128.r + 0.30 * n32.r + 0.24 * n512.r, 0.5 + 0.8 * (wood.crowns.r - 0.5), smoothstep(4.0, 16.0, px));
 		float need = mix(0.70, 0.27, clamp(1.6 * trees * far_trees + 0.16 * lush + 0.34 * lush * smoothstep(0.10, 0.30, grade) + 0.95 * wet_bank * lush, 0.0, 1.0));   // woods follow the rivers
-		woods = smoothstep(need, need + 0.10, clump) * open * near_gone;
+		// From some 200 km a single wood is a pixel or two, and hard-edged ones would read as camouflage: the
+		// woods thin and thicken there, and the country's own shapes carry the picture.
+		float soft = smoothstep(28.0, 150.0, px);
+		woods = smoothstep(need - 0.12 * soft, need + 0.10 + 0.20 * soft, clump) * open * near_gone;
 		// Glades: a few in every wood, grass with a hard edge of trees.
 		float glade = smoothstep(0.60, 0.66, 0.55 * wood.crowns.r + 0.45 * n2k.r) * smoothstep(1.5, 5.0, px) * (1.0 - wet_bank);
-		woods *= 1.0 - 0.70 * glade;
+		woods *= 1.0 - 0.70 * glade * (1.0 - 0.8 * soft);
 		if (woods > 0.002) {
 			// Crowns catch the light over dark between them; whole stands are darker (spruce) or paler
 			// (broadleaves) than the next; and a line of shade runs where the ground folds under them.
 			// The crowns are finest and lose their contrast first: far off the stands and folds are the wood.
 			float grain = mix(1.0, 0.42, smoothstep(3.0, 40.0, px));
 			float light = 0.5 + 0.9 * grain * (wood.crowns.b - 0.5) + 1.1 * (wood.crowns.r - 0.5) + 0.7 * (n2k.r - 0.5);
-			light = smoothstep(0.18, 0.82, light);
+			light = mix(smoothstep(0.18, 0.82, light), 0.5, 0.45 * soft);
 			vec3 leaf = mix(vec3(0.013, 0.027, 0.008), vec3(0.054, 0.077, 0.017), light);
 			leaf *= mix(1.75, 1.0, smoothstep(5.0, 26.0, km));   // near enough to tell a tree, its sunlit side is what shows
 			float spruce = smoothstep(0.42, 0.62, 0.65 * n2k.g + 0.35 * n512.g);

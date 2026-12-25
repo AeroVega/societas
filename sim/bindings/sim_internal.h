@@ -502,6 +502,26 @@ struct TradeSpatialBucket {
     std::vector<uint32_t> pair_indices;
 };
 
+// The roads as they are laid past the rivers (core road_line.h), and where they go over them. One line for the
+// far roads, the close ones, the wagons and the crossings.
+struct LaidRoad {
+    std::vector<godot::Vector3> points;
+    std::vector<float> until;  // km along it to each point
+};
+struct LaidCrossing {
+    godot::Vector3 from, to, mid;
+    float half_km = 0;
+    int32_t cells[2] = {-1, -1};  // where the reach it crosses begins and ends
+    bool paved = false;
+};
+struct LaidRoads {
+    uint64_t key = 0;        // the roads, the rivers and the land it was laid for
+    uint64_t roads_key = 0;  // TradeViewData's
+    std::vector<LaidRoad> roads;                      // as TradeViewData::road_edges
+    std::unordered_map<uint64_t, uint32_t> by_edge;   // RoadEdgeEntry::edge_key, for the roads that were turned
+    std::vector<LaidCrossing> crossings;
+};
+
 struct TradeViewData {
     uint64_t roads_key = 0;
     uint64_t sea_landings_key = 0;

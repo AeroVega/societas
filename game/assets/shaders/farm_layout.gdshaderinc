@@ -66,6 +66,8 @@ float farm_built_gap(vec3 up, int slot, vec3 site, vec3 delta, vec4 counts, floa
 // `far` is the distance from the middle of the district as a share of its reach, `d` from the main place.
 vec2 farm_tilth(bool roams, float hold, float far, float d, float reach, float worked, float slope,
 		float pocket, float fold, float valley) {
+	// The land worked reaches out along the good ground and stops short on the poor: no ring round the town.
+	hold *= clamp(1.0 + 1.5 * (0.5 - valley) + 0.9 * (0.5 - pocket), 0.62, 1.55);
 	float suitability = 0.43 * pocket + 0.21 * fold + 0.44 * worked + 0.48 * valley - 0.04;
 	suitability -= roams ? 0.40 * far + 0.49 * d / reach : 0.62 * hold * hold;
 	suitability -= 0.32 * smoothstep(28.0, 95.0, slope);
