@@ -171,9 +171,17 @@ func _lapse(v: Dictionary) -> void:
 	var frames := 0
 	var gpu := 0.0
 	var draw := 0.0
+	var longest := 0.0
+	var last := 0   # 0: no frame to compare with, as after a picture is taken
+	main.profile = {}
+	main.profiling = true
 	while true:
 		await tree.process_frame
 		frames += 1
+		var now := Time.get_ticks_usec()
+		if last > 0:
+			longest = maxf(longest, (now - last) / 1000.0)
+		last = now
 		gpu += RenderingServer.viewport_get_measured_render_time_gpu(vp)
 		draw += RenderingServer.viewport_get_measured_render_time_cpu(vp) + RenderingServer.get_frame_setup_time_cpu()
 		if main.state.get("paused", false):
@@ -184,16 +192,22 @@ func _lapse(v: Dictionary) -> void:
 			var img: Image = main.get_viewport().get_texture().get_image()
 			img.resize(WIDTH / 2, HEIGHT / 2, Image.INTERPOLATE_BILINEAR)
 			pictures.append(img)
+			last = 0
 		if gone >= float(how["seconds"]):
 			break
+	main.profiling = false
 	main.set_paused(true)
 	Game.settings.developer_mode = developer
 	while not main.state.get("paused", false):
 		await tree.process_frame
 	for i in pictures.size():
 		pictures[i].save_jpg(out.path_join("%04d.jpg" % i), 0.93)
-	print("LAPSE %s: year %.2f to %.2f, %d frames, %d pictures; mean ms: frame %.2f, gpu %.2f, draw %.2f" % [v["name"], from,
-		float(main.state.get("era_years", 0.0)), frames, pictures.size(), float(how["seconds"]) * 1000.0 / frames, gpu / frames, draw / frames])
+	print("LAPSE %s: year %.2f to %.2f, %d frames, %d pictures; mean ms: frame %.2f, gpu %.2f, draw %.2f; longest frame %.1f" % [v["name"], from,
+		float(main.state.get("era_years", 0.0)), frames, pictures.size(), float(how["seconds"]) * 1000.0 / frames, gpu / frames, draw / frames, longest])
+	var parts: Array = main.profile.keys()
+	parts.sort_custom(func(a, b): return main.profile[a][1] > main.profile[b][1])
+	for k in parts.slice(0, 6):
+		print("LAPSE   %-24s longest %6.1f ms, %6.0f ms in %d" % [k, main.profile[k][1], main.profile[k][0], main.profile[k][2]])
 
 
 # Runs the world on, for another season or a later age of the same places.

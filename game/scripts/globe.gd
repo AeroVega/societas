@@ -52,6 +52,7 @@ var _atmo_material: ShaderMaterial
 var _horizon_sky: MeshInstance3D
 var _horizon_material: ShaderMaterial
 var _horizon_alt_ok := true
+var _horizon_aloft := false
 var _air_on := 0.0
 var _clouds := Node3D.new()
 var _cloud_material: ShaderMaterial
@@ -707,29 +708,33 @@ func set_overlay(index: int) -> void:
 	_set_surface("overlay", overlay)
 	# Linear light: 0.03 shows as about a fifth of the day side once on screen.
 	_set_surface("night_level", 0.03 if overlay == 0 else 0.3)
-	if _horizon_sky:
-		_horizon_sky.visible = overlay == 0 and _horizon_alt_ok and _air_on < 0.999
+	_show_horizon()
 	_sync_clouds()
 
 
 # The air pass (air_view.gd) draws the sky and the sun close in; the dome and the far sun give way to it.
 func set_air(on: float) -> void:
 	_air_on = on
-	if _horizon_sky:
-		_horizon_sky.visible = overlay == 0 and _horizon_alt_ok and on < 0.999
+	_show_horizon()
 	if _sun:
 		_sun.visible = show_sun and on < 0.5
 
 
+func _show_horizon() -> void:
+	if _horizon_sky:
+		_horizon_sky.visible = overlay == 0 and _horizon_alt_ok and (_air_on < 0.999 or _horizon_aloft)
+
+
 const HORIZON_SKY_TOP := 0.076   # altitudes in globe radii
+const HORIZON_SKY_LOW := 0.00024 # from here on it also stands behind the air pass, for the pixels along the horizon that are half land, half sky
 const SHELL_INSIDE := 0.0155
 const SHELL_WHOLE := 0.034        # above SHELL_INSIDE the shell gathers, and is whole here (clouds.gdshader)
 
 
 func set_horizon_altitude(alt: float) -> void:
 	_horizon_alt_ok = alt < HORIZON_SKY_TOP
-	if _horizon_sky:
-		_horizon_sky.visible = overlay == 0 and _horizon_alt_ok and _air_on < 0.999
+	_horizon_aloft = alt > HORIZON_SKY_LOW
+	_show_horizon()
 	# The cloud shell sits at r = 1.016 with cull_back: when the camera is
 	# strictly inside it, zero front-facing triangles can render. Hide tile
 	# children rather than _clouds so _clouds.visible stays authoritative.

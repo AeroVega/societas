@@ -1208,6 +1208,13 @@ void distant_air(vec3 up, vec3 view_ws, float view_dist, float km, float valley,
 		col *= 1.0 - 0.94 * aerial;
 		emit += mix(vec3(0.105, 0.175, 0.285), vec3(0.150, 0.160, 0.170), clamp(0.5 * air.y, 0.0, 1.0)) * aerial * day;
 	}
+	// The last of the land and the sea goes into the pale haze that stands along the horizon (air.gdshader).
+	float limb = (1.0 - smoothstep(0.0, 0.13, dot(up, view_ws))) * aloft * u_air_on * lit * exp(-air.x) * (1.0 - 0.8 * u_air_mood.y);
+	if (limb > 0.001) {
+		limb *= limb;
+		col *= 1.0 - 0.8 * limb;
+		emit += vec3(0.090, 0.110, 0.125) * limb * smoothstep(-0.06, 0.34, dot(up, sun_dir));
+	}
 }
 
 // Shared lake, inland sea, and salt-pan shading (globe and close-up region).

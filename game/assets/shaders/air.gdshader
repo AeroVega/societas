@@ -425,6 +425,12 @@ void fragment() {
 			vec3 deep = vec3(0.0050, 0.0150, 0.0480) * tint * day + vec3(0.0015, 0.0030, 0.0070);
 			behind = mix(behind, mix(deep, rim, exp(-above_rim / mix(0.34, 0.115, climbed))), climbed);
 		}
+		// Seen from above the hills, the haze along the horizon is pale: the sky meets the land in a light band.
+		float hazy = smoothstep(1.5, 7.0, u_air_at.y);
+		if (hazy > 0.0) {
+			float low = max(d.y + sqrt(2.0 * u_air_at.y / planet_km), 0.0);
+			behind += vec3(0.105, 0.115, 0.110) * tint * (day * (1.0 - 0.8 * mood.y) * hazy * exp(-low / 0.050));
+		}
 		// High ice cloud, combed by the wind, catches the light above the weather.
 		if (d.y > 0.01 && u_air_at.y < 8.4) {   // (seen from beneath only)
 			float hi = to_height(u_air_at.y, d.y, 8.5, false);

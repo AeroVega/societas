@@ -451,7 +451,7 @@ void fragment() {
 				vec3 speck = ground_noise_open(cube_lp, 0.31);
 				float outcrop = 0.16 * smoothstep(0.655, 0.73, 0.62 * speck.r + 0.38 * speck.b) * (0.55 + 0.45 * smoothstep(0.35, 0.6, grain.r));
 				laid = mix(laid, max(paint.rock * (0.22 + 0.40 * seam), outcrop * 0.62), paint_on);
-				laid *= mix(1.0, 0.22, smoothstep(4.0, 26.0, cam_d_km));   // a tint on the far hills: chalk laid on whole would burn white there
+				laid *= mix(1.0, 0.22, smoothstep(2.0, 14.0, cam_d_km));   // a tint on the far hills: chalk laid on whole would burn white there
 			}
 			col = mix(col, pigment * (0.7 + 0.5 * grain.b), show * laid);
 		}

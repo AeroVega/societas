@@ -17,7 +17,7 @@ void vertex() {
 	at = VERTEX.xz * 2.0;
 	dot_colour = COLOR.rgb;
 	vec3 pos = (MODEL_MATRIX * vec4(VERTEX, 1.0)).xyz;
-	shown = 1.0 - smoothstep(0.018, 0.045, length((VIEW_MATRIX * vec4(pos, 1.0)).xyz));
+	shown = 1.0 - smoothstep(0.012, 0.030, length((VIEW_MATRIX * vec4(pos, 1.0)).xyz));
 	dot_colour *= mix(1.0, mix(0.34, 1.0, smoothstep(-0.1, 0.16, dot(normalize(pos + u_world_origin), sun_dir))), day_night);
 }
 

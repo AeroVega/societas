@@ -79,7 +79,8 @@ const float FARM_WORKED = 0.06;
 vec2 farm_tilth(bool roams, float hold, float far, float d, float reach, float worked, float slope,
 		float pocket, float fold, float valley) {
 	// The land worked reaches out along the good ground and stops short on the poor: no ring round the town.
-	hold *= clamp(1.0 + 1.5 * (0.5 - valley) + 0.9 * (0.5 - pocket), 0.62, 1.55);
+	hold *= clamp(1.0 + 2.6 * (0.5 - valley) + 1.2 * (0.5 - pocket), 0.55, 1.90);
+	far *= 1.0 + 1.4 * clamp(0.62 - 0.7 * valley - 0.3 * pocket, 0.0, 0.5);   // nor at the district's round border
 	float suitability = 0.43 * pocket + 0.21 * fold + 0.44 * worked + 0.48 * valley - 0.04;
 	suitability -= roams ? 0.40 * far + 0.49 * d / reach : 0.62 * hold * hold;
 	suitability -= 0.32 * smoothstep(28.0, 95.0, slope);
