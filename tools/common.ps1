@@ -1,8 +1,10 @@
 # Shared helpers for the tools scripts. Dot-source it:  . "$PSScriptRoot\common.ps1"
 #
-# Get-GodotPath   finds the Godot 4.8 executable (one place for the lookup).
-# Invoke-SCons    runs SCons from the repository root with the MinGW flags.
-# Write-StageTime prints how long a test stage took, and warns when it has grown.
+# Get-GodotPath     finds the Godot 4.8 executable (one place for the lookup).
+# Get-ComputeJobs   picks a local -j / -Workers count that backs off when another build, test or Godot run is active.
+# Invoke-SCons      runs SCons from the repository root with the MinGW flags and contention-aware -j.
+# Invoke-WithGpuLock serializes local windowed Godot captures and benchmarks on a named OS mutex.
+# Write-StageTime   prints how long a test stage took, and warns when it has grown.
 
 $script:RepoRoot = (Resolve-Path (Join-Path $PSScriptRoot "..")).Path
 
@@ -77,16 +79,99 @@ function Write-StageTime {
     else { Write-Host "  SLOW  $text" -ForegroundColor Yellow }
 }
 
+# True when another heavy local build, native test or Godot process is running.
+function Test-LocalComputeBusy {
+    $busy = Get-Process -Name "cc1plus", "g++", "ld", "sim_tests", "sim_tests_checked", "Godot_v*" -ErrorAction SilentlyContinue |
+        Where-Object { $_.Id -ne $PID }
+    return (@($busy).Count -gt 0)
+}
+
+# Picks a job/worker count for SCons or parallel tests. Full count in CI; locally
+# leaves headroom for the host and backs off when another agent's build/test/Godot
+# run is active. SOCIETAS_JOBS overrides when set to a positive integer.
+function Get-ComputeJobs {
+    param(
+        [int]$IdleCap = 0,
+        [double]$IdleFraction = 0.75,
+        [double]$BusyFraction = 0.375,
+        [string]$Label = "jobs")
+    $logical = [Math]::Max([Environment]::ProcessorCount, 1)
+    if ($env:GITHUB_ACTIONS) {
+        if ($IdleCap -gt 0) { return [Math]::Min($logical, $IdleCap) }
+        return $logical
+    }
+    if ($env:SOCIETAS_JOBS -match '^\d+$' -and [int]$env:SOCIETAS_JOBS -gt 0) {
+        return [int]$env:SOCIETAS_JOBS
+    }
+    $idle = [Math]::Max(2, [int][Math]::Ceiling($logical * $IdleFraction))
+    if ($IdleCap -gt 0) { $idle = [Math]::Min($idle, $IdleCap) }
+    if (Test-LocalComputeBusy) {
+        $busy = [Math]::Max(2, [int][Math]::Floor($logical * $BusyFraction))
+        if ($IdleCap -gt 0) { $busy = [Math]::Min($busy, [Math]::Max(2, [int][Math]::Floor($IdleCap / 2))) }
+        $busy = [Math]::Min($busy, $idle)
+        if ($busy -lt $idle) {
+            Write-Host "Note: another build, test or Godot process is active; using $busy $Label (set SOCIETAS_JOBS or pass -Workers to override)."
+        }
+        return $busy
+    }
+    return $idle
+}
+
+# Serializes local GPU-rendered Godot captures and benchmarks on a kernel-managed
+# named mutex so concurrent agents queue cleanly instead of contending on one GPU
+# and corrupting frame timings. Skipped in CI or when -NoLock / SOCIETAS_NO_GPU_LOCK=1.
+function Invoke-WithGpuLock {
+    param(
+        [Parameter(Mandatory = $true)][string]$Label,
+        [Parameter(Mandatory = $true)][scriptblock]$Body,
+        [int]$TimeoutSeconds = 900,
+        [switch]$NoLock)
+    if ($NoLock -or $env:GITHUB_ACTIONS -or $env:SOCIETAS_NO_GPU_LOCK -eq "1") {
+        return (& $Body)
+    }
+    $mutex = New-Object System.Threading.Mutex($false, "Local\SocietasGpuLock")
+    $acquired = $false
+    try {
+        try {
+            $acquired = $mutex.WaitOne(0)
+        } catch [System.Threading.AbandonedMutexException] {
+            Write-Host "Note: recovered local GPU lock after a previous run exited unexpectedly."
+            $acquired = $true
+        }
+        if (-not $acquired) {
+            $waitClock = [System.Diagnostics.Stopwatch]::StartNew()
+            Write-Host "Waiting for another Societas GPU capture or benchmark to finish ($Label)..."
+            try {
+                $acquired = $mutex.WaitOne($TimeoutSeconds * 1000)
+            } catch [System.Threading.AbandonedMutexException] {
+                Write-Host "Note: recovered local GPU lock after a previous run exited unexpectedly."
+                $acquired = $true
+            }
+            if (-not $acquired) {
+                throw "Timed out after $TimeoutSeconds s waiting for the local GPU lock (Local\SocietasGpuLock). Pass -NoGpuLock or set SOCIETAS_NO_GPU_LOCK=1 to bypass."
+            }
+            Write-Host ("Acquired local GPU lock for {0} after {1:n0} s." -f $Label, $waitClock.Elapsed.TotalSeconds)
+        }
+        return (& $Body)
+    } finally {
+        if ($acquired) {
+            try { $mutex.ReleaseMutex() } catch { }
+        }
+        $mutex.Dispose()
+    }
+}
+
 function Invoke-SCons {
-    param([string[]]$Arguments = @())
+    param([string[]]$Arguments = @(), [int]$Jobs = 0)
     Ensure-MinGWOnPath
     $cmd = Get-SConsCommand
     $exe = $cmd[0]
     $rest = @()
     if ($cmd.Length -gt 1) { $rest = $cmd[1..($cmd.Length - 1)] }
+    if ($Jobs -le 0) { $Jobs = Get-ComputeJobs -Label "SCons jobs" }
     Push-Location $script:RepoRoot
     try {
-        & $exe @rest platform=windows use_mingw=yes "-j$([Environment]::ProcessorCount)" @Arguments
+        & $exe @rest platform=windows use_mingw=yes "-j$Jobs" @Arguments
         if ($LASTEXITCODE -ne 0) { throw "SCons failed with exit code $LASTEXITCODE" }
     } finally {
         Pop-Location

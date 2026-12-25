@@ -35,6 +35,9 @@
 - When a test stage prints `SLOW`, it took over 1.5 times its usual time (`tools/stage-times.json`). Rerun it with nothing else running; if it is still slow, fix or report the cause, and do not just raise the number.
 - Run work that may take more than a few minutes in the background and wait for its completion notice instead of sleeping. A loop that polls a log must also stop when the process exits or reports failure.
 - While tuning a picture, capture only the view being changed (`tools/settlement-shots.ps1 -Only <name prefix>`); capture the wider set once the change settles. A launch with a loaded save costs far more than an extra view (about 18 s against 2 s), so put every view you need from a save in one run. Keep the `TIMING` lines in capture output: they show where the time went.
+- Local builds automatically share a persistent `SCONS_CACHE` across worktrees (`%LOCALAPPDATA%\societas\scons_cache`), scale down `-j` and `native-tests.ps1 -Workers` when another build, test or Godot run is active, and serialize windowed captures and benchmarks on a local GPU lock (`Local\SocietasGpuLock`). Let queued runs wait rather than bypassing the lock for measurements.
+- Keep thread context compact and warm: split long sprints at natural boundaries (implementation, visual polish, review) into a fresh thread instead of carrying 200k+ tokens past 300 turns, and avoid leaving a heavy thread idle across a 5-minute prompt-cache TTL while waiting on full captures or benchmarks.
+- Match model tier to the work and spread concurrent load across providers: reserve heavy reasoning models for planning, simulation design and final review, and use lighter models for mechanical edit/test/capture loops so parallel threads do not hit one provider's usage limit together.
 
 ## Verification and handoff
 
