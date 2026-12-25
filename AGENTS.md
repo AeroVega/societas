@@ -15,6 +15,7 @@
 
 - Follow `docs/development-guide.md` for player-focused development and proportionate verification.
 - `docs/architecture.md` has the code layout and the build, test and CI commands.
+- Read the matching section of `docs/working-notes.md` before building, testing, comparing builds or changing saves, simulation rules or drawing. Add what surprised you there, so that every agent sees it.
 - Read the applicable project instructions and relevant code, contracts, and workflows before changing behavior. Understand current behavior before replacing it.
 - Prefer the smallest complete change. Keep one source of truth, reduce needless layers and state, and preserve useful boundaries and external contracts.
 - Validate untrusted data at system boundaries. Design state-changing operations to recover safely from retries and partial completion.
@@ -28,8 +29,10 @@
 
 ## Fast feedback
 
+- In a new git worktree, run `tools/setup-worktree.ps1` before the first build. It copies the compiled `godot-cpp` from the main checkout in seconds; compiling it again takes about 9 minutes. T3 Code runs it when it creates a worktree, and running it twice is harmless.
 - While iterating on the simulation, build the tests and run only the affected ones from the repository root: `build/sim_tests.exe -tc="<name pattern>"`. For the whole suite use `tools/native-tests.ps1`, which runs it in parallel parts, not `build/sim_tests.exe` alone.
 - Run the Godot stage that covers the change: `tools/smoke-test.ps1 -Only smoke`, `opening` (title, new game, formation film) or `flow` (the play scene: time, undo, saves). Add `-NoBuild` only when the extension is current.
+- When a test stage prints `SLOW`, it took over 1.5 times its usual time (`tools/stage-times.json`). Rerun it with nothing else running; if it is still slow, fix or report the cause, and do not just raise the number.
 - Run work that may take more than a few minutes in the background and wait for its completion notice instead of sleeping. A loop that polls a log must also stop when the process exits or reports failure.
 - While tuning a picture, capture only the view being changed (`tools/settlement-shots.ps1 -Only <name prefix>`); capture the wider set once the change settles. A launch with a loaded save costs far more than an extra view (about 18 s against 2 s), so put every view you need from a save in one run. Keep the `TIMING` lines in capture output: they show where the time went.
 

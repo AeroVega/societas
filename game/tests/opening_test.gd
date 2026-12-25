@@ -135,8 +135,8 @@ func _run() -> void:
 	print("Societas opening test")
 	# As a player's run, but with saves and settings of its own.
 	game.automated = false
-	game.save_dir = "user://test_saves/opening_%d/" % Time.get_ticks_usec()
-	game.settings_path = "user://test_opening_settings.cfg"
+	game.save_dir = "user://test_saves/opening_%d/" % OS.get_process_id()
+	game.settings_path = game.save_dir + "settings.cfg"
 	game.settings.autosave_minutes = 0
 	game.settings.reduce_motion = false
 	DirAccess.make_dir_recursive_absolute(ProjectSettings.globalize_path(game.save_dir))

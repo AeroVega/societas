@@ -1,0 +1,76 @@
+# Working notes
+
+Traps that have each cost someone a wasted round of work, for anyone changing or testing the game, whichever tools they use. The commands themselves are in [Architecture](architecture.md#building-and-testing). Add a note when something surprising cost real time and the code cannot show it; correct or delete a note that is no longer true.
+
+## Editing files on Windows
+
+- Python is `py -3.12`. Plain `python` opens the Microsoft Store.
+- The repository uses LF line endings. In Python, open files with `newline=''` for both reading and writing, or every line ending changes. To repair them, replace `\r\n` in binary mode, by file extension: a loop over all changed files once corrupted the binary save fixture.
+- Never read and rewrite a source file through Windows PowerShell. `Get-Content` misreads UTF-8 without a BOM (`°` becomes `Â°`) and `Set-Content -Encoding utf8` adds a BOM.
+- A Python patch in a Git Bash heredoc can turn `\n` inside a string into a real line break and damage non-ASCII text. Use an edit tool, or write the script to a file first.
+- `$TEMP` is shared by every session on the machine. Keep scripts in a folder of your own.
+
+## Building
+
+- Plain `scons` picks MSVC and fails: pass `platform=windows use_mingw=yes`, or use `tools/build.ps1`.
+- The `tests` target does not rebuild the extension. If Godot says a newly bound function is not found, build the extension as well.
+- Do not pipe a build into `head`: it kills the build and leaves the old DLL in place.
+- A running game or flow test locks `game/bin/*.dll` ("Access is denied"). Check the command line of a Godot process before stopping it: it may be another session's.
+- After adding or merging a script with a `class_name`, run Godot once with `--headless --path game --import`, or the class is not found. A new worktree needs this before any windowed run.
+- Give Godot the `game` folder as `--path`. With the repository root it opens no project and hangs.
+- `export-playtest.ps1 -NoBuild` refuses when `tests_checked` was built after the DLL, since it counts object files as sources.
+
+## Native tests
+
+- Run them from the repository root. A running `sim_tests.exe` locks itself; copy it to run it while you build.
+- doctest splits `-tc` at commas, so a test name with a comma matches nothing and still reports success. Use a prefix and `*`, or escape the comma. In `-sf`, use a backslash: `-sf="*\land_test.cpp"`.
+- A failed `REQUIRE` ends the process, so later tests in that part did not run.
+- A timing check over its limit prints `INCONCLUSIVE`, and does not fail, when other programs used over half the processor. That is not a pass: run `build/sim_tests.exe -ts=timed` again on a quiet machine. CI and `SOCIETAS_STRICT_PERF=1` always fail it.
+- To predict CI times, limit the parent shell to four cores (`ProcessorAffinity = 0xF`).
+
+## Godot tests and scripts
+
+- Several Godot test runs can share the machine, but start them about 10 seconds apart: starting together on one `game` folder, they clash over the copy of the DLL. Checks with short waits can still fail on a busy machine, so run the stage alone before suspecting the change.
+- A headless window is 64 × 64 px. Layout checks need a fixed reference height.
+- Held keys and drags move the camera by frame time, so on a slow machine a later check can start hundreds of kilometres away. Set `Engine.max_fps = 10` around the section to reproduce it, and send the camera to a known place before a check that depends on where it is.
+- A script run with `--script` cannot name the `Game` autoload, or a class that uses it, when it compiles. Use `root.get_node("Game")`. A script error can hang Godot instead of ending it: give every run a time limit.
+- `society_view.sync` runs only on a new snapshot, so never while paused. After loading a paused save, call it before taking a picture. Developer switches reach a paused core through `main.playtest.sync_core()`.
+- Project a point on the ground with `rig.surface_at(dir)`, not the bare direction, or it lands hundreds of pixels off.
+
+## Changing the simulation
+
+- **Saves:** raising `kSaveVersion` makes the flow test fail in its first-life checks, because `sim/tests/data/near_life_level4.societas` is refused. Rewrite it with `build/sim_tests.exe -tc="write the near-life fixture" --no-skip`.
+- **The start of history:** the hardship survey reads lakes, rivers and salt, and its difficulty sets when people arrive. A change to `Drainage` or the salt rule therefore gives every seed a different world. Add new hydrology as derived data.
+- **Pinned openings:** several tests in `society_test.cpp` and `memory_test.cpp` follow seed 1's opening exactly, so any change to early food, sowing or founding breaks them in confusing ways. Print each group's way, home, population and stores every season on both builds: the first season that differs names the cause.
+- **Derived values:** `Group::herd`, `crop` and `fibre` are not saved. Anything read every season must come from saved state, or a loaded world continues differently.
+- **Voices** added outside `chronicles.cpp` must count against `chronicles::kPerSeason`.
+- **Commands:** a new `CommandType` is refused once the planet is locked unless `Simulation::canonical` excepts it, and it then does nothing, silently.
+- **Threads:** the worker pool in `parallel.cpp` is deliberately never destroyed. Joining its threads while the DLL unloads deadlocked Godot at exit.
+- **Seeds:** seed 1 stays one people until voyages part it, around year 1250. Use seed 22 for work on several peoples.
+
+## Comparing two builds
+
+- Use a detached worktree of the base commit, load the same paused save in both, and give both the same DLL when only scripts changed.
+- A new planet runs for a moment that depends on the machine before a script can pause it, so two fresh worlds differ. Many apparent regressions were this.
+- The late benchmark segments run on a world aged by the earlier ones. Check a difference there with `tools/benchmark.ps1 -Only <segment>`.
+- The first run after a shader change is slow while pipelines are built. Run it again before comparing. Alternate the two builds: background load moves results by 20 to 30%.
+- For a simulation change meant to keep history identical, write a save at the same year from both builds and compare the bytes.
+- To find what costs time in the simulation, use the "where a saved world" test and `tools/profile-samples.py`. The normal binary is stripped: link a copy without `-s` to get function names, which also resolves a crash address from the Windows event log.
+
+## Drawing and first-run stalls
+
+- A player's first run freezes when the graphics driver builds pipelines at first draw. Later runs hide it, because the driver keeps them. To reproduce it, add a random no-op to each shader's `fragment()` in a copy of the game, and watch `Performance.PIPELINE_COMPILATIONS_DRAW`.
+- `RenderingServer.directional_soft_shadow_filter_set_quality` drops every built pipeline, even for an unchanged value.
+- A material with `ALPHA_ANTIALIASING_EDGE` is drawn after the air pass and ignores haze.
+- In a canvas shader, `COLOR` already holds the texture.
+- Close-up models and terrain are drawn about an anchor. Code that reads their buffers must add the node's position or the chunk's centre.
+- On wide terrain tiles, the height in `CUSTOM0.w` only places the waterline. Displace from the mesh vertex.
+- Look at a change to the picture on Low and Medium as well as High, and from 0.2 to 0.4 planet radii up, where many faults show only there.
+- A flash check counts camera movement as flashing. Let a flight finish before measuring.
+
+## Blender
+
+- `societas_art.build_family()` opens an empty file and so discards whatever is open. In a live Blender session, check for unsaved work and ask first.
+- Exporting over a live connection fails without an active object. Call `build_family(..., export=False)`, then the glTF exporter inside `bpy.context.temp_override(...)`.
+- Do not switch or remove the window's scene from a script: it crashed Blender.
+- Bake textures at most six layers to a call, or the call times out.

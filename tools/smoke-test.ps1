@@ -1,7 +1,9 @@
 # Headless Godot smoke test: imports the project once (which registers the
-# extension), then runs game/tests/smoke_test.gd. Exit code 0 on pass.
+# extension), checks that every script compiles (game/tests/scripts_test.gd),
+# then runs game/tests/smoke_test.gd. Exit code 0 on pass.
 #   tools/smoke-test.ps1 [-NoBuild] [-Only smoke,opening,flow]
 # -Only runs the named tests (CI splits them over runners); the default is all three.
+# The script check always runs first: it takes seconds, the flow test minutes.
 # Then runs game/tests/opening_test.gd, and game/tests/flow_test.gd through the play scene (headless).
 # Sprint 12 (review section 4): each run's output, stderr included, is
 # captured and scanned; a "SCRIPT ERROR:" or "Parse Error:" fails the test even
@@ -20,50 +22,69 @@ $godot = Get-GodotPath
 $game = Join-Path (Get-RepoRoot) "game"
 Write-Host "Godot: $godot"
 
-# Runs Godot with the arguments, shows its output and returns its exit code,
-# or 99 when the output holds a script error.
-function Invoke-GodotChecked {
-    param([string]$Name, [string[]]$Arguments, [int]$TimeoutSeconds = 1800)
+# Runs Godot with the arguments and returns its output and exit code. A script
+# error can stop a test script before it quits: Godot then waits forever. So it is
+# stopped after the time limit, and the exit code is 98.
+function Invoke-Godot {
+    param([string[]]$Arguments, [int]$TimeoutSeconds)
     $log = [System.IO.Path]::GetTempFileName()
     $err = [System.IO.Path]::GetTempFileName()
+    $clock = [System.Diagnostics.Stopwatch]::StartNew()
     try {
         $p = Start-Process -FilePath $godot -ArgumentList $Arguments -NoNewWindow -PassThru `
             -RedirectStandardOutput $log -RedirectStandardError $err
         $null = $p.Handle  # cached now, or ExitCode reads empty after the process ends
-        # A script error can stop a test script before it quits: Godot then
-        # waits forever. Stop it after the time limit and fail.
         $timedOut = -not $p.WaitForExit($TimeoutSeconds * 1000)
         if ($timedOut) { Stop-Process -Id $p.Id -Force -ErrorAction SilentlyContinue; $p.WaitForExit() }
         $text = (Get-Content $log -Raw) + "`n" + (Get-Content $err -Raw)
-        if ($timedOut) {
-            Write-Host $text
-            Write-Host "  FAIL  ${Name}: no exit within $TimeoutSeconds s"
-            return 98
-        }
-        Write-Host $text
-        $bad = $text -split "`n" | Where-Object { $_ -match "SCRIPT ERROR:|Parse Error:" }
-        if ($bad) {
-            $bad | ForEach-Object { Write-Host "  FAIL  ${Name}: $_" }
-            return 99
-        }
-        # On the CI runner Godot has crashed (0xC0000005) while shutting down
-        # after the script printed PASS. The script's verdict stands then; a
-        # crash before PASS still fails.
-        if ($p.ExitCode -eq -1073741819 -and ($text -split "`n" | Where-Object { $_.Trim() -eq "PASS" })) {
-            Write-Host "Note: ${Name} printed PASS, then Godot crashed at shutdown (0xC0000005); counted as passed."
-            return 0
-        }
-        return $p.ExitCode
+        $code = if ($timedOut) { 98 } else { $p.ExitCode }
+        return [pscustomobject]@{ Text = $text; Code = $code; TimedOut = $timedOut; Seconds = $clock.Elapsed.TotalSeconds }
     } finally {
         Remove-Item $log, $err -ErrorAction SilentlyContinue
     }
 }
 
-& $godot --headless --path $game --import 2>&1 | Out-Null
+# Runs a test, shows its output and returns its exit code, or 99 when the
+# output holds a script error.
+function Invoke-GodotChecked {
+    param([string]$Name, [string[]]$Arguments, [int]$TimeoutSeconds)
+    $run = Invoke-Godot $Arguments $TimeoutSeconds
+    Write-Host $run.Text
+    if ($run.TimedOut) {
+        Write-Host "  FAIL  ${Name}: no exit within $TimeoutSeconds s"
+        return $run.Code
+    }
+    Write-StageTime $Name $run.Seconds
+    $bad = $run.Text -split "`n" | Where-Object { $_ -match "SCRIPT ERROR:|Parse Error:" }
+    if ($bad) {
+        $bad | ForEach-Object { Write-Host "  FAIL  ${Name}: $_" }
+        return 99
+    }
+    # On the CI runner Godot has crashed (0xC0000005) while shutting down
+    # after the script printed PASS. The script's verdict stands then; a
+    # crash before PASS still fails.
+    if ($run.Code -eq -1073741819 -and ($run.Text -split "`n" | Where-Object { $_.Trim() -eq "PASS" })) {
+        Write-Host "Note: ${Name} printed PASS, then Godot crashed at shutdown (0xC0000005); counted as passed."
+        return 0
+    }
+    return $run.Code
+}
+
 # The import only prepares the project; its exit code is not part of the
 # test (on the CI runner it has exited 0xC0000005 after importing). Shown,
-# not checked, and the script ends with its own exit code below.
-if ($LASTEXITCODE -ne 0) { Write-Host "Note: the import exited with $LASTEXITCODE" }
+# not checked, and the script ends with its own exit code below. An import
+# that never ends does fail the run.
+$importLimit = 300
+$import = Invoke-Godot @("--headless", "--path", "`"$game`"", "--import") $importLimit
+if ($import.TimedOut) {
+    Write-Host $import.Text
+    Write-Host "  FAIL  import: no exit within $importLimit s"
+    exit $import.Code
+}
+if ($import.Code -ne 0) { Write-Host "Note: the import exited with $($import.Code)" }
+Write-StageTime "import" $import.Seconds
+$code = Invoke-GodotChecked "script check" @("--headless", "--path", "`"$game`"", "--script", "res://tests/scripts_test.gd") 120
+if ($code -ne 0) { Write-Host "Script check failed ($code)"; exit $code }
 if ($Only -contains "smoke") {
     $code = Invoke-GodotChecked "smoke test" @("--headless", "--path", "`"$game`"", "--script", "res://tests/smoke_test.gd") 300
     if ($code -ne 0) { Write-Host "Smoke test failed ($code)"; exit $code }
@@ -75,9 +96,10 @@ if ($Only -contains "opening") {
     if ($code -ne 0) { Write-Host "Opening test failed ($code)"; exit $code }
 }
 # The play scene, scripted: time, undo, save slots, loading, autosave. Uses
-# its own save folder (user://test_saves), never the player's.
+# its own save folder (user://test_saves/flow_<process id>), never the player's.
+# It takes about 5 minutes on the CI runner.
 if ($Only -contains "flow") {
-    $code = Invoke-GodotChecked "flow test" @("--headless", "--path", "`"$game`"", "--", "--flow", "--settle=10")
+    $code = Invoke-GodotChecked "flow test" @("--headless", "--path", "`"$game`"", "--", "--flow", "--settle=10") 900
     if ($code -ne 0) { Write-Host "Flow test failed ($code)"; exit $code }
 }
 Write-Host "Smoke test passed"

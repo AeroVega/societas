@@ -1,8 +1,9 @@
 # Runs all of build/sim_tests.exe, split over several processes. Exits non-zero if any part fails.
 #   powershell -NoProfile -ExecutionPolicy Bypass -File tools/native-tests.ps1 [-Workers n]
-#       [-Shard i -Shards n] [-Exe path] [-Include pattern] [-Exclude pattern]
+#       [-Shard i -Shards n] [-Exe path] [-Include pattern] [-Exclude pattern] [-Stage name]
 # -Shard runs the i-th of n shares of the tests (CI gives each its own runner; together they
 # run every test once). -Include and -Exclude are doctest -tc and -tce test name filters.
+# -Stage names the run in stage-times.json, which holds its usual time (by default the whole suite).
 # The tests named in long-tests.txt each get a part of their own, started first.
 # The tests marked "timed" (TEST_SUITE) check how long work takes, so they run last, on their
 # own: beside the others they would time the machine's load.
@@ -12,7 +13,8 @@ param(
     [int]$Shards = 1,
     [string]$Exe = "build\sim_tests.exe",
     [string]$Include = "",
-    [string]$Exclude = "")
+    [string]$Exclude = "",
+    [string]$Stage = $(if (-not $Include -and -not $Exclude) { "native tests" } else { "" }))
 $ErrorActionPreference = "Stop"
 . "$PSScriptRoot\common.ps1"
 
@@ -50,7 +52,9 @@ function Complete-Part($Part) {
     $code = $Part.Process.ExitCode
     Write-Host ""
     Write-Host ("--- Native tests, {0}: exit code {1}, {2:n0} s" -f $Part.Name, $code, ((Get-Date) - $Part.Began).TotalSeconds)
-    Get-Content $Part.Log, $Part.Err | Out-Host
+    $text = Get-Content $Part.Log, $Part.Err
+    $text | Out-Host
+    $script:inconclusive += @($text | Where-Object { $_ -match "^INCONCLUSIVE" })
     Remove-Item $Part.Log, $Part.Err -ErrorAction SilentlyContinue
     return $code -eq 0
 }
@@ -106,6 +110,7 @@ Write-Host "Native tests, shard $Shard of ${Shards}: $mine of $all in $($waiting
 
 $began = Get-Date
 $failed = @()
+$inconclusive = @()  # timing checks missed on a busy machine (sim/tests/sim/timing.h)
 $running = @()
 try {
     while ($waiting.Count -gt 0 -or $running.Count -gt 0) {
@@ -129,10 +134,18 @@ try {
 }
 
 Write-Host ""
-Write-Host ("Native tests took {0:n0} s" -f ((Get-Date) - $began).TotalSeconds)
+$took = ((Get-Date) - $began).TotalSeconds
+$share = if ($Shards -gt 1) { " $Shard/$Shards" } else { "" }
+if ($Stage) { Write-StageTime "$Stage$share" $took }
+else { Write-Host ("Native tests took {0:n0} s" -f $took) }
+if ($inconclusive) {
+    $inconclusive | ForEach-Object { Write-Host "  $_" -ForegroundColor Yellow }
+    Write-Host "  Not a pass: run build/sim_tests.exe -ts=timed again on a quiet machine."
+}
 if ($failed) {
     Write-Host "  FAIL  native tests, parts: $($failed -join '; ')"
     exit 1
 }
-Write-Host "  ok    all $($mine + $timed) native tests passed"
+$but = if ($inconclusive) { ", with $($inconclusive.Count) timing checks inconclusive" } else { "" }
+Write-Host "  ok    all $($mine + $timed) native tests passed$but"
 exit 0

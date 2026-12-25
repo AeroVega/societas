@@ -2,6 +2,7 @@
 #
 # Get-GodotPath   finds the Godot 4.8 executable (one place for the lookup).
 # Invoke-SCons    runs SCons from the repository root with the MinGW flags.
+# Write-StageTime prints how long a test stage took, and warns when it has grown.
 
 $script:RepoRoot = (Resolve-Path (Join-Path $PSScriptRoot "..")).Path
 
@@ -56,6 +57,24 @@ function Ensure-MinGWOnPath {
             return
         }
     }
+}
+
+# Prints a test stage's time beside its usual one (tools/stage-times.json), and warns
+# when it took over 1.5 times as long: ordinary runs differ by less. Never fails a run,
+# since a busy machine is slow too.
+function Write-StageTime {
+    param([string]$Stage, [double]$Seconds)
+    $where = if ($env:GITHUB_ACTIONS) { "ci" } else { "local" }
+    $usual = (Get-Content (Join-Path $PSScriptRoot "stage-times.json") -Raw | ConvertFrom-Json).$Stage.$where
+    if (-not $usual) {
+        Write-Host ("TIMING {0}: {1:n0} s (no usual time in tools/stage-times.json)" -f $Stage, $Seconds)
+        return
+    }
+    Write-Host ("TIMING {0}: {1:n0} s (usually up to {2} s)" -f $Stage, $Seconds, $usual)
+    if ($Seconds -le 1.5 * $usual) { return }
+    $text = "{0} took {1:n0} s, usually up to {2} s. If the machine was not busy, find what became slower." -f $Stage, $Seconds, $usual
+    if ($env:GITHUB_ACTIONS) { Write-Host "::warning title=Slow test stage::$text" }
+    else { Write-Host "  SLOW  $text" -ForegroundColor Yellow }
 }
 
 function Invoke-SCons {

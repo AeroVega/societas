@@ -9,6 +9,7 @@
 #include "societas/hydrology/drainage.h"
 #include "societas/sim/sim_runner.h"
 #include "societas/util/parallel.h"
+#include "timing.h"
 
 using namespace societas;
 
@@ -108,11 +109,12 @@ TEST_CASE("a large smooth brush stays fast at level 8") {
     s.kind = BrushKind::Smooth;
     s.radius_km = 3000.0;
     s.strength = 0.5;
+    const OthersLoad others;
     auto a = Clock::now();
     apply_brush(*g, 6371.0, e, s);
     const double t = ms(a, Clock::now());
     MESSAGE("3000 km smooth stroke at level 8: " << t << " ms");
-    CHECK(t < 1500.0);
+    check_time("a 3,000 km smooth stroke", t, 1500.0, others);
 }
 
 // The budget (technical design: 33 ms a tick at 30 Hz, a snapshot every second
@@ -123,6 +125,7 @@ TEST_CASE("a large smooth brush stays fast at level 8") {
 namespace {
 struct BudgetRun {
     double tick = 0.0, tick_worst = 0.0, snapshot = 0.0, snapshot_worst = 0.0;
+    OthersLoad others;  // from the first tick on
 };
 
 // `n` ticks; after every second one, a snapshot into the buffers of one the
@@ -134,6 +137,7 @@ BudgetRun time_budget(Simulation &sim, int n, Extra extra) {
     // The runner's own thread count (the worker pool's size).
     const int threads = parallel_threads();
     std::shared_ptr<Snapshot> spare = build_snapshot(sim, 1, threads);
+    r.others = OthersLoad();
     int snaps = 0;
     for (int i = 0; i < n; ++i) {
         auto a = Clock::now();
@@ -186,7 +190,7 @@ TEST_CASE("a 1 million year per second tick fits the 33 ms budget") {
     for (int i = 0; i < 3; ++i) sim.step();  // first annual ticks warm the caches
     const BudgetRun r = time_budget(sim, 40, [] {});
     report("1 My/s", r);
-    CHECK(r.tick + 0.5 * r.snapshot < tick_budget_ms());
+    check_time("1 My/s", r.tick + 0.5 * r.snapshot, tick_budget_ms(), r.others);
 }
 
 namespace {
@@ -223,7 +227,7 @@ TEST_CASE("a 30 years per second tick in the age of life fits the 33 ms budget")
     MESSAGE("Part 2 with " << sim.society().population() << " people in " << sim.society().groups.size() << " places");
     report("Part 2 at 30 years/s", r);
     CHECK(pv.valid);
-    CHECK(r.tick + 0.5 * r.snapshot < tick_budget_ms());
+    check_time("Part 2 at 30 years/s", r.tick + 0.5 * r.snapshot, tick_budget_ms(), r.others);
 }
 
 // Sprint 12: Part 2 at its default speed (a year a second), where the frozen
@@ -238,7 +242,7 @@ TEST_CASE("a year per second tick in the age of life fits the 33 ms budget") {
         (void)sim.preview_weather(WeatherTool::Rain, at);
     });
     report("Part 2 at 1 year/s", r);
-    CHECK(r.tick + 0.5 * r.snapshot < tick_budget_ms());
+    check_time("Part 2 at 1 year/s", r.tick + 0.5 * r.snapshot, tick_budget_ms(), r.others);
 }
 
 // Sprint 12 (review section 4): the whole planet's drainage at level 8, what
@@ -255,6 +259,7 @@ TEST_CASE("the drainage of a level 8 planet") {
     double total = 0.0;
     const int n = 3;
     Drainage d;
+    const OthersLoad others;
     for (int i = 0; i < n; ++i) {
         auto a = Clock::now();
         d = build_drainage(sim.grid(), sim.elevation(), sim.params().ocean_level_m, f.annual_temperature_c,
@@ -263,7 +268,7 @@ TEST_CASE("the drainage of a level 8 planet") {
     }
     MESSAGE("build_drainage at level " << sim.grid().level() << " (" << sim.grid().cell_count()
                                          << " cells): " << total / n << " ms");
-    CHECK(total / n < 2000.0);
+    check_time("build_drainage", total / n, 2000.0, others);
 }
 
 TEST_SUITE_END();

@@ -28,6 +28,15 @@ func _wait_for(cond: Callable, seconds := 30.0) -> bool:
 	return false
 
 
+func _remove_save_folder() -> void:
+	var folder: String = ProjectSettings.globalize_path(Game.save_dir)
+	if not DirAccess.dir_exists_absolute(folder):
+		return
+	for file in DirAccess.get_files_at(folder):
+		DirAccess.remove_absolute(folder.path_join(file))
+	DirAccess.remove_absolute(folder.trim_suffix("/"))
+
+
 func run(main_node: Node) -> int:
 	main = main_node
 	tree = main.get_tree()
@@ -35,12 +44,12 @@ func run(main_node: Node) -> int:
 	_check_asset_clearance()
 	_check_river_meanders()
 	_check_river_widths()
-	# A private save folder and settings file: the player's own are never touched.
-	Game.save_dir = "user://test_saves/"
-	Game.settings_path = "user://test_settings.cfg"
+	# Saves and settings in a folder of this run's own: never the player's, and
+	# never another run's, since every worktree shares user://.
+	Game.save_dir = "user://test_saves/flow_%d/" % OS.get_process_id()
+	Game.settings_path = Game.save_dir + "settings.cfg"
+	_remove_save_folder()  # a stopped run with the same process number may have left one
 	DirAccess.make_dir_recursive_absolute(ProjectSettings.globalize_path(Game.save_dir))
-	for slot in ["flow_test", "sprint_1_save", "hardships", Game.AUTOSAVE_SLOT, Game.AUTOSAVE_PREVIOUS_SLOT]:
-		DirAccess.remove_absolute(Game.slot_absolute_path(slot))
 
 	# The title screen names the build's commit.
 	var sha := String(SimCore.build_info().get("sha", ""))
@@ -243,9 +252,7 @@ func run(main_node: Node) -> int:
 	await _events_on_the_planet()
 	await _age_of_life()
 
-	for slot in ["flow_test", "sprint_1_save", "hardships", Game.AUTOSAVE_SLOT, Game.AUTOSAVE_PREVIOUS_SLOT,
-			Game.BEFORE_LIFE_SLOT]:
-		DirAccess.remove_absolute(Game.slot_absolute_path(slot))
+	_remove_save_folder()
 	print("PASS" if _failures == 0 else "FAILED: %d" % _failures)
 	return 0 if _failures == 0 else 1
 
@@ -667,7 +674,8 @@ func _age_of_life() -> void:
 	_check_landscape_view()
 	await _check_far_view()
 	main.set_speed(10)
-	await tree.create_timer(0.3).timeout
+	await _wait_for(func(): return (main.state["speed_index"] == main.max_speed_index()
+		and main.ui._speed_label.text == main.state["speed_names"][main.state["speed_index"]]), 5.0)
 	_check(main.state["speed_index"] <= rules["last_speed_index"] and main.state["speed_names"].size() == rules["speeds"].size(),
 		"Part 2 has its own speeds, a second to 30 years a second")
 	_check(main.ui._speed_label.text == main.state["speed_names"][main.state["speed_index"]], "and the time bar names them")

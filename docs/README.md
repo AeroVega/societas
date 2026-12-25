@@ -8,6 +8,7 @@ Read these as the project's current sources of truth:
 - [Architecture](architecture.md): repository structure and code conventions.
 - [The age of life](age-of-life.md): the journey from the first world to its first people, what the player may change at each age, and how the simulation and the game share the work.
 - [Development guide](development-guide.md): player-focused development, verification and documentation practices, plus a benchmark-tool follow-up.
+- [Working notes](working-notes.md): traps in editing, building, testing, comparing builds, drawing and Blender that have cost time before.
 - [Graphics pipeline](graphics-pipeline.md): rendering constraints and asset workflow.
 - [Ground kind](ground-kind.md): the decoration-only ground field the terrain and scenery read.
 - [Creative review](creative-direction.md): the player's question, and the promises, Carry the Flame, the Third Path, the Spare Bowl and Acumen, with how to rebuild their playtests.
