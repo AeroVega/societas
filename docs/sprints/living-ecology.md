@@ -35,11 +35,50 @@ No planet has them all. Each species arises in one place and spreads as far as i
 
 @@EVIDENCE@@
 
-@@PERF@@
+## Performance
+
+Matched against `main` at `6fe3d610`: the same saves, the same machine, builds taken by turns. Other work was running on the machine throughout, so differences of a few percent between runs mean nothing. Seed 22 is the crowded world and seed 1 the thin one, both at year 600.
+
+**Simulation speed, the cost of this sprint.** Each figure is the middle of six runs of 60 years from the same `main` save, or of two runs from a new world to year 400.
+
+| | `main`, years/s | this branch, years/s | change |
+|---|---:|---:|---:|
+| Seed 22, years 600 to 660 | 11.9 | 10.5 | -12% |
+| Seed 1, years 600 to 660 | 26.5 | 23.4 | -12% (with 325 places against 283) |
+| Seed 22, new world to year 400 | 123 | 102 | -17% |
+| Seed 1, new world to year 400 | 162 | 120 | -26% |
+
+Timers inside the code put the animals at about 2 ms a year while the world is young and about 4 ms on a mature one, nearly all of it the yearly count over the planet's districts. That is the whole difference on a young world. On a mature one it is about a third of it on seed 22 and most of it on seed 1; the rest is not explained, and may come from the different histories. Earlier unpaired timings had this branch ahead of `main`. They were taken at different times on a busy machine and are withdrawn. One change to the count was tried in the last round (passing over kinds that are not there). It gave identical results and no measurable gain, and was taken out again.
+
+**Loading** a `main` save takes 1.3 to 1.5 s in the core against 1.0 to 1.1 s, because the animals are worked out for it once.
+
+**Flying from high over a town down to the ground and away** (`-Stage flight`, 1920x1080, High, two runs each, milliseconds):
+
+| | median | 95% | 99% | GPU median |
+|---|---:|---:|---:|---:|
+| Seed 22 `main`, first pass | 7.6, 6.7 | 29.1, 26.0 | 54.3, 43.1 | 6.7, 6.0 |
+| Seed 22 this branch, first pass | 7.3, 7.5 | 31.6, 27.7 | 54.1, 49.9 | 6.6, 6.6 |
+| Seed 22 `main`, second pass | 7.7, 5.8 | 24.1, 22.0 | 46.5, 38.7 | 6.8, 5.2 |
+| Seed 22 this branch, second pass | 7.2, 8.4 | 25.0, 26.1 | 48.3, 51.3 | 6.6, 7.6 |
+| Seed 1 `main`, first pass | 6.5, 8.3 | 11.0, 14.0 | 23.4, 29.8 | 5.6, 6.8 |
+| Seed 1 this branch, first pass | 7.1, 9.3 | 12.0, 17.4 | 25.3, 34.8 | 6.2, 8.4 |
+| Seed 1 `main`, second pass | 6.7, 7.4 | 10.9, 11.1 | 22.3, 25.2 | 5.8, 6.6 |
+| Seed 1 this branch, second pass | 6.9, 8.3 | 10.8, 12.1 | 23.1, 29.5 | 6.1, 7.0 |
+
+The two runs of one build differ by as much as the builds do. This branch is slower in more pairs than it is faster, so a small cost, up to about half a millisecond a frame, cannot be ruled out.
+
+**What the animals themselves cost**, shown and hidden by turns in one run, median and 99% in milliseconds: a herd of lyrehorns 5.96 and 6.18 against 5.94 and 6.11; great oxen 5.73 and 6.03 against 5.75 and 5.93; kept steppe runners in a town 21.43 and 21.84 against 21.45 and 22.02. That is under 0.05 ms at the median.
+
+**Memory**, the most in use during those flights: 4.8 to 5.9 GB on this branch, 4.8 to 5.4 GB on `main`. The runs of one build differ by up to 1 GB.
 
 ## Checks
 
-@@CHECKS@@
+Run on this branch after it took in PR #117:
+
+- **Native tests:** 17 of 17 wildlife tests. The full suite gave 614 of 615. The one failure was the Steered weather expectation in `society_test.cpp`, run from a test program older than its fix; it passes after a rebuild. All native parts pass in CI, the checked build included.
+- **Godot stages:** smoke, opening and flow pass, here and in CI. Before that, flow failed several times: the site check compared places against rivers that had since moved (the check now takes both afresh), Back was pressed too few times, and "Go and see them" sometimes landed where a species lives but no herd stood. The last was a fault in the game, now mended: 20 of 20 species in known land have a herd at the landing point.
+- **Tests that were changed, not only added:** the Steered weather figures, the Flame puzzle's winning seasons and the flood window in `memory_test.cpp`, all because histories moved; and the saved world `near_life_level4.societas`, written again for version 61.
+- **What the wildlife tests cover:** where species live on unlike worlds, a planet with no people over long spans, seasonal migration, hunters and prey, drought and a warmer or colder planet, dying out and coming back, hunting, taming over generations, kinds that never take to it, names passed between peoples, the spread of bred lines, saves, and one long jump against many short steps.
 
 ## What changes for players
 

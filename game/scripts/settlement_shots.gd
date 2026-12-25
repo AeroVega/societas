@@ -646,6 +646,8 @@ func _waiting(p: Object, s: Object) -> String:
 	var out := "" if main.region_view.is_settled() or not main.region_view._terrain.visible else "terrain "
 	if main.society_view.rivers_behind():
 		out += "rivers "
+	if not main.wildlife.ready_to_show():
+		out += "animals "
 	if not main.region_view.close:   # high over the land its models are away, and nothing works through what waits
 		return out
 	if main.society_view.trade._task >= 0:
