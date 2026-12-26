@@ -14,6 +14,8 @@
 #   {"wait": seconds}  {"settle": true}      until the water, the terrain and the climate view have caught up
 #   {"hide": "node name"}                      leaves a part of the picture out, to see what draws what
 #   {"overlay": n}  {"sun": degrees west of the view, or null}  {"clean": bool}  {"section": id}
+#   {"weather": "now"|"winds"|"temperature"|"rain"|"sea"|"cyclones"|"fronts"|"thunder"|"off", "period": -1..4, "hold": bool, "difference": bool}
+#                                              the climate and weather preview (ui/weather_preview.gd)
 #   {"shot": "name"}  {"clip": "name", "seconds": s, "fps": n}   PNGs into the out folder
 #   {"film": "name", "fps": n}  {"film": ""}   films the steps between the two
 #   {"times": "name"}  {"times": ""}          writes every frame's length between the two (name.csv), with what the journey showed; prints what took longest
@@ -95,6 +97,8 @@ func _settled() -> bool:
 	if not main.state.get("locked", false) and (shaping.get("water_behind", false) or not shaping.get("water_ready", false)):
 		return false
 	if main.water_preview and main.water_preview.pending():
+		return false
+	if main.weather_preview and main.weather_preview.pending():
 		return false
 	return main.region_view.is_settled() and main.society_view._river_build_task < 0 and main.globe.marks_ready()
 
@@ -218,6 +222,19 @@ func _do(s: Dictionary) -> bool:
 		main.rig.fly_to(dir_of(v), float(v[2]), float(v[3]) if v.size() > 3 else -1.0)
 		if not s.has("clip"):
 			await _until(func(): return not main.rig.flying(), 30.0)
+	if s.has("weather"):
+		var w: WeatherPreview = main.weather_preview
+		w.set_on(String(s["weather"]) != "off")
+		if w.on:
+			var views := {"now": -1, "winds": 0, "temperature": 1, "rain": 2, "sea": 3, "cyclones": 4, "fronts": 5, "thunder": 6}
+			if s.has("hold"):
+				w.hold(bool(s["hold"]))
+			w.show_view(views.get(String(s["weather"]), w.view), int(s.get("period", w.period)))
+			if s.has("difference"):
+				w.set_difference(bool(s["difference"]))
+			# The notes wait for a climate that holds still (weather_preview.gd, STEADY_MS).
+			if not await _until(func(): return not w.pending(), 60.0):
+				return false
 	if s.has("shape"):
 		var order: Dictionary = s.duplicate()
 		order["at"] = dir_of(s["at"]) if s.has("at") else Vector3.UP

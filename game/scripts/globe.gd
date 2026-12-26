@@ -127,6 +127,7 @@ var _sim: RefCounted
 var _life_marker_on := false
 var season_cos := 0.0  # the illustrative season shown, for the mini maps
 var show_clouds := true
+var _forecast_hides_clouds := false
 var _air_shown := 1.0           # set_sky_shown
 var _atmo_strength := 0.6
 var show_sun := true
@@ -345,7 +346,8 @@ func add_surface_material(m: ShaderMaterial) -> void:
 			"current_shimmer", "ocean_level", "radius_m", "exaggeration", "eon_myr", "arrival_per_myr", "region_dir",
 			"region_angle", "region_cut", "region_dim", "region_ring", "lava_sites", "lava_count", "lava_reach",
 			"open_world", "life_grow", "hard_age_shown", "data_marks", "marks_on", "relief_chart", "relief_chart_on",
-			"society_on", "culture_tex_on", "known_on", "lake_on", "tile_cover_on", "air_tex_on"]:
+			"society_on", "culture_tex_on", "known_on", "lake_on", "tile_cover_on", "air_tex_on",
+			"forecast_map", "forecast_ramp", "forecast_style", "forecast_steps", "forecast_sea_only", "forecast_on"]:
 		var v = _smooth_material.get_shader_parameter(key)
 		if v != null:
 			m.set_shader_parameter(key, v)
@@ -852,6 +854,22 @@ func set_hardship_map(texture: Texture2D, where: Vector3, layer: int) -> void:
 	_set_surface("hardship_layer", layer)
 
 
+# The climate and weather preview's picture (scripts/ui/weather_preview.gd); null takes it away. The cloud
+# shell is put by while it shows, unless the view is of the sky as it is.
+func set_forecast(texture: Texture2D, ramp := PackedColorArray(), style := 0, steps := 6.0, sea_only := false, keep_clouds := false) -> void:
+	if texture != null:
+		_set_surface("forecast_map", texture)
+		_set_surface("forecast_ramp", ramp)
+		_set_surface("forecast_style", style)
+		_set_surface("forecast_steps", steps)
+		_set_surface("forecast_sea_only", 1.0 if sea_only else 0.0)
+	_set_surface("forecast_on", 1.0 if texture != null else 0.0)
+	var hide := texture != null and not keep_clouds
+	if hide != _forecast_hides_clouds:
+		_forecast_hides_clouds = hide
+		_sync_clouds()
+
+
 func set_hardship_ripple(texture: Texture2D, where := Vector3.ZERO, change := 0.0, layer := -1) -> void:
 	_set_surface("hardship_delta", texture)
 	_set_surface("hardship_pulse", Vector4(where.x, where.y, where.z, change))
@@ -868,7 +886,7 @@ func set_hardship_ripple_amount(amount: float) -> void:
 # clouds (Shift+C) keeps the ash, haze and steam: they are the events.
 func _sync_clouds() -> void:
 	if _clouds:
-		_clouds.visible = overlay == 0 and not raw_cells
+		_clouds.visible = overlay == 0 and not raw_cells and not _forecast_hides_clouds
 		_cloud_material.set_shader_parameter("cloud_amount", _air_shown if show_clouds else 0.0)
 
 

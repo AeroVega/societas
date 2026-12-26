@@ -155,6 +155,7 @@ void fragment() {
 #else
 	float pbr_mode = day_night * float(overlay == 0);
 #endif
+	pbr_mode *= 1.0 - forecast_on;   // the preview is read as a map: evenly lit
 	vec3 col;
 	vec3 final_nw = macro_nw;
 	float rough = 0.85;
@@ -245,6 +246,7 @@ void fragment() {
 	if (overlay != 7 && hardship_delta_amount <= 0.001) col = mix(col, ripple_colour(col, v_rain, v_rain_before), land);
 #endif
 	col = hardship_ripple(col, land, up);
+	col = forecast_paint(col, land, up);
 	// Tool & problem indicators.
 	col = apply_surface_indicators(col, up, emit);
 

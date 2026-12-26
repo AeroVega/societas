@@ -292,6 +292,7 @@ void fragment() {
 #else
 	float pbr_mode = day_night * float(overlay == 0);
 #endif
+	pbr_mode *= 1.0 - forecast_on;
 
 	vec3 col;
 	vec3 final_nw = macro_nw;
@@ -803,6 +804,7 @@ void fragment() {
 	}
 #endif
 
+	col = forecast_paint(col, land, up);
 	col = apply_surface_indicators(col, up, emit);
 
 	if (pbr_mode < 0.999) {

@@ -510,7 +510,8 @@ func _build_time_bar() -> void:
 	for c in [_skip_button, _attention_button]:   # the age of life's
 		c.visible = false
 	time_row = row
-	bar_end = [Controls.tip(UiIcons.button("help", "", toggle_help), "Help ({help})"),
+	bar_end = [Controls.tip(UiIcons.button("weather", "", func(): main.weather_preview.toggle()), "Climate and weather ({toggle_weather_preview})"),
+		Controls.tip(UiIcons.button("help", "", toggle_help), "Help ({help})"),
 		Controls.tip(UiIcons.button("menu", "", func(): main.pause_menu.open()), "Menu ({cancel}): save, load, options")]
 
 
