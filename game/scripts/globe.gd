@@ -1301,6 +1301,31 @@ var _near := 0.0
 var _comparing := 0.0
 
 
+# The storms the cloud shell draws (weather_view.gd; sky_storms.gdshaderinc), and their lightning.
+func set_storm_tables(rows: Texture2D, index: Texture2D) -> void:
+	_cloud_material.set_shader_parameter("storm_rows", rows)
+	_cloud_material.set_shader_parameter("storm_index", index)
+
+
+func set_storm_count(count: int) -> void:
+	_cloud_material.set_shader_parameter("storm_count", count)
+
+
+func set_strokes(at: PackedVector4Array, size: PackedVector4Array, count: int) -> void:
+	if count > 0:
+		_cloud_material.set_shader_parameter("stroke_at", at)
+		_cloud_material.set_shader_parameter("stroke_size", size)
+	_cloud_material.set_shader_parameter("stroke_count", count)
+
+
+func set_calm_glow(amount: float) -> void:
+	_cloud_material.set_shader_parameter("calm_glow", amount)
+
+
+func set_sky_detail(detail: float) -> void:
+	_cloud_material.set_shader_parameter("sky_detail", detail)
+
+
 # Close to the ground (0 to 1): the clouds thin and gain fine detail.
 func set_near(amount: float) -> void:
 	_near = amount

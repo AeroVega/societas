@@ -22,6 +22,13 @@
 #   {"point": [lat, lon]}   {"draw": [[lat, lon]..], "right": bool, "seconds": s}   the pointer resting, and a real drag with the mouse
 #   {"commit_panel": true}                    the way into the age of life, opened
 #   {"key": "undo"}                           an action of scripts/controls.gd
+#   {"storm": "cyclone" | "front" | "thunder" | "monsoon" | "dust" | "any", "distance": d, "tilt"?, "heading"?, "pick"?: n, "min"?: strength}
+#                                              frames the nth strongest storm of a kind, running time on for one if there is none
+#   {"storms": true}                           prints the storms alive
+#   {"quiet": bool}                            hides every panel and dialog
+#   {"flash": bool}                            holds lightning strokes alight in the storms that have it
+#   {"charted": false}                         lifts the parchment from the land and sea the people do not know
+#   {"gpu": "name", "seconds": s}              prints the picture's mean GPU time over s seconds
 #   {"note": "text", "read": [lat, lon]}     prints what the simulation says there
 #   {"map": true}                             prints the land as text (4 by 5 degrees a letter), to aim the steps by
 #   {"probe": [x, y]}                         what lies under a point of the view (0 to 1 across and down)
@@ -218,6 +225,9 @@ func _do(s: Dictionary) -> bool:
 		main.rig.fly_to(dir_of(v), float(v[2]), float(v[3]) if v.size() > 3 else -1.0)
 		if not s.has("clip"):
 			await _until(func(): return not main.rig.flying(), 30.0)
+	elif s.has("storm"):
+		if not await _storm(s):
+			return false
 	if s.has("shape"):
 		var order: Dictionary = s.duplicate()
 		order["at"] = dir_of(s["at"]) if s.has("at") else Vector3.UP
@@ -357,6 +367,16 @@ func _do(s: Dictionary) -> bool:
 				main.state.get("shaping", {}).get("water_behind"), rv._in_flight.size(), rv._completed.size(), rv._waiting,
 				rv._refresh.size(), rv.tile_builds, main.society_view._river_build_task])
 		await _frames(int(s.get("frames", 20)))
+	if s.has("quiet"):
+		(main.get_node("UI") as CanvasLayer).visible = not bool(s["quiet"])
+	if s.has("flash"):
+		main.weather_view.hold_flash = bool(s["flash"])
+	if s.has("charted"):
+		main.globe.set_known_shown(bool(s["charted"]))
+	if s.has("storms"):
+		_print_storms()
+	if s.has("gpu"):
+		await _gpu(String(s["gpu"]), float(s.get("seconds", 3.0)))
 	if s.has("probe"):
 		_probe(s["probe"])
 	if s.has("map"):
@@ -388,6 +408,79 @@ func _do(s: Dictionary) -> bool:
 	if s.has("clip"):
 		await _clip(String(s["clip"]), float(s.get("seconds", 5.0)), float(s.get("fps", 12.0)))
 	return true
+
+
+const STORM_KINDS := ["cyclone", "front", "thunder", "monsoon", "dust", "called", "cleared"]
+
+
+# The storms of the frame, strongest first: {kind, at, radius (radians), strength, lightning, shape, id}.
+func _storms() -> Array:
+	var frame: Dictionary = main.weather_view.frame
+	var data: PackedFloat32Array = frame["data"]
+	var list := []
+	for i in int(frame["count"]):
+		var k := i * WeatherView.STRIDE
+		list.append({"kind": STORM_KINDS[int(data[k + 4])], "at": Vector3(data[k], data[k + 1], data[k + 2]), "radius": data[k + 3],
+			"strength": data[k + 8], "lightning": data[k + 10], "shape": data[k + 15], "id": frame["ids"][i]})
+	list.sort_custom(func(a, b): return a["strength"] * sqrt(a["radius"]) > b["strength"] * sqrt(b["radius"]))
+	return list
+
+
+func _print_storms() -> void:
+	for w in _storms():
+		var d: Vector3 = w["at"]
+		print("tour: storm %-8s [%.1f, %.1f]  %4.0f km  strength %.2f  lightning %.2f  shape %.2f" % [w["kind"],
+			rad_to_deg(asin(d.y)), rad_to_deg(atan2(-d.z, d.x)), w["radius"] * float(main.state["params"]["radius_km"]),
+			w["strength"], w["lightning"], w["shape"]])
+
+
+func _storm(s: Dictionary) -> bool:
+	var want := String(s["storm"])
+	var found := func() -> Array:
+		var least := float(s.get("min", 0.3))
+		var limit := deg_to_rad(float(s.get("lat", 75.0)))
+		return _storms().filter(func(w): return (want == "any" or w["kind"] == want) and w["strength"] >= least and absf(asin((w["at"] as Vector3).y)) < limit)
+	await _frames(3)
+	var list: Array = found.call()
+	var pick := int(s.get("pick", 0))
+	var tries := 0
+	while list.size() <= pick and tries < 40:
+		# A few days on: the sky changes.
+		await _do({"run_years": 0.02, "seconds": 1.0})
+		await _frames(3)
+		list = found.call()
+		tries += 1
+	if list.size() <= pick:
+		print("tour: no such storm")
+		return false
+	var w: Dictionary = list[pick]
+	var at: Vector3 = w["at"]
+	main.rig.frame(at, float(s.get("distance", 0.5)), deg_to_rad(float(s.get("heading", 0.0))),
+		deg_to_rad(float(s["tilt"])) if s.has("tilt") else NAN)
+	print("tour: framed %s [%.1f, %.1f] strength %.2f radius %.0f km" % [w["kind"], rad_to_deg(asin(at.y)), rad_to_deg(atan2(-at.z, at.x)),
+		w["strength"], w["radius"] * float(main.state["params"]["radius_km"])])
+	return true
+
+
+func _gpu(name: String, seconds: float) -> void:
+	var vp: RID = main.get_viewport().get_viewport_rid()
+	RenderingServer.viewport_set_measure_render_time(vp, true)
+	await _frames(30)
+	var times := PackedFloat64Array()
+	var end := Time.get_ticks_msec() + int(seconds * 1000.0)
+	while Time.get_ticks_msec() < end:
+		await main.get_tree().process_frame
+		times.append(RenderingServer.viewport_get_measured_render_time_gpu(vp))
+	times.sort()
+	print("tour: gpu %-20s median %.3f ms  mean of middle half %.3f ms  (%d frames)" % [name, times[times.size() / 2],
+		_mean(times.slice(times.size() / 4, times.size() * 3 / 4)), times.size()])
+
+
+func _mean(a: PackedFloat64Array) -> float:
+	var sum := 0.0
+	for v in a:
+		sum += v
+	return sum / maxf(a.size(), 1.0)
 
 
 # A drag as the player makes it: press, move, release, through the game's own input.
