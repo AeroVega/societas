@@ -20,9 +20,12 @@ double turning(double slope_m_per_km, double half_km, double rock);
 
 // The course from `a` to `b`, leaving and arriving along `start` and `finish` (unit vectors). `seed` is
 // the reach's own. Where `oxbows` is given, the bends a slow river has cut off are added to it.
+// It runs straight into its end over `straight_in` bend lengths: more where it meets other water, so that
+// two channels do not weave across one another before they join.
 std::vector<Point> course(const Point &a, const Point &b, const Point &start, const Point &finish,
                           double half_km, double turn, uint32_t seed,
-                          std::vector<std::vector<Point>> *oxbows = nullptr);
+                          std::vector<std::vector<Point>> *oxbows = nullptr,
+                          double straight_in = 0.85);
 
 // The length of a course along its bends over the straight distance between its ends.
 double sinuosity(const std::vector<Point> &course);
