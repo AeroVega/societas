@@ -101,7 +101,7 @@ Adult measurements are for a planet with Earth's gravity and air. "Home" is the 
 - **Food and role:** tiny krill-like animals from cool water, by the tonne, which wind into its mouth in rose-gold threads. It feeds the birds and fish that follow it.
 - **Why so large:** the same reasons as the blue whale's: dense food in patches far apart, and water to carry the weight.
 - **Moving:** it lies at the surface like an island, feeds, and dives. The dive takes it off every chart.
-- **People:** passive. Fishers learn to follow it for the fish. Its only danger is its size: it could crush a ship and never know. The simulation does not sink boats yet.
+- **People:** passive. Fishers learn to follow it for the fish. Its only danger is its size: now and then it runs a boat down and never knows. Only villages large enough to keep boats, and goods carried by sea, are at risk. Those it has run down do not hunt for a way round it; they keep a watch for its birds.
 - **Life:** 400 years. Grown at 60.
 
 ## What carries across the land and water
@@ -132,9 +132,9 @@ The simulation keeps two things apart (`sim/core/include/societas/sim/legends.h`
 | Signs | A village within reach of an animal finds tracks, sounds or odd water | A voice. A trace on the ground near that village for a year |
 | A story | Three signs over at least four years | A Chronicle entry, and a name of that people's own |
 | A sight | Someone meets it | An entry marked where the tellers live, and time may stop as it does for other stories. The animal can be found nearby that season |
-| Trouble | A meeting that kills one to nine people, never more than 4% of a village | An entry. That ground or water costs more to cross for up to 60 years, so routes bend round it |
+| Trouble | A meeting that kills one to nine people, never more than 4% of a village. A boat the Beyunga runs down can lose twelve | An entry. That ground or water costs more to cross for up to 60 years, so routes bend round it. A Beyunga's accidents bend no routes |
 | Safer ways | Three bad meetings, or four sights | An entry. Losses fall to about a third and the detour shortens |
-| A place in belief | A peaceful kind seen, or a harmful one met | A story that draws settlers, or keeps them away |
+| A place in belief | A peaceful kind seen by people it has never harmed, or a harmful one met | A story that draws settlers, or keeps them away |
 | Told abroad | Contact with a people that has no such story | One entry, the first time only |
 | Forgotten | 120 years without a meeting, for every people that had met it | "Only a story now", whether or not it is still alive |
 | Stranded or found | A sea animal dies near a coast, or people settle by old bones | Food for a season, and bones people explain in their own way |

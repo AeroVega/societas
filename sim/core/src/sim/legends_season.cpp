@@ -122,8 +122,8 @@ const Words &words(int kind) {
           "Two crews marked a skerry in the same week, a day's sail apart. Neither can find it again."},
          "They say there is an island off {at} that comes up to feed, and that it is bad manners to land on it.",
          "A crew out of {at} tied up beside a low grey island, crusted with shell, to wait out the night. At first light it breathed.",
-         "",
-         "They ship their oars now when the birds gather, and follow it for the fish.",
+         "A boat out of {at} was run down by something as long as a headland. Those picked out of the water say it never slowed, and never seemed to know they were there.",
+         "They keep a watch for the birds now. Where the birds gather they give the island a wide berth, and follow behind it for the fish.",
          "a jaw like the ribs of a ship, in a cliff far above the sea. They take it for one, and ask who sailed so high.",
          "Boats out of {at} struck it while it slept at the surface. It took two days to die."},
     };
@@ -209,6 +209,7 @@ void shun(Ctx &x) {
     for (const Lore &l : st.lore) {
         if (l.harms == 0 || l.harm_cell < 0 || x.now - l.harm_years > kForgetYears || !x.s.people_of(l.people)) continue;
         const KindRules &r = rules(l.kind);
+        if (r.temper == Temper::Peaceful) continue;  // an accident: nobody goes the long way round for one
         const double ease = l.careful ? 0.4 : 1.0;
         const float days = static_cast<float>(1.0 + ((r.sea ? kShunSea : kShunLand) - 1.0) * ease);
         if (std::find(done.begin(), done.end(), std::make_pair(l.harm_cell, days)) != done.end()) continue;
@@ -307,7 +308,7 @@ void meet_sight(Ctx &x, const Population &p, const Beast &b, const Group &g, uin
     } else if (first) {
         tell_first_sight(x, l, g, p, first_anywhere);
     }
-    if (r.temper == Temper::Peaceful) make_myth(x, l, g, true);
+    if (r.temper == Temper::Peaceful && l.harms == 0) make_myth(x, l, g, true);  // no blessing from those it has run down
     if (l.sightings >= 4 && !l.careful) {
         l.careful = true;
         l.stage = Knowing::Known;
@@ -333,6 +334,7 @@ bool meet_harm(Ctx &x, Population &p, const Beast &b, Group &g, uint64_t key, bo
     g.population -= dead;
     lose_people(x.s, g, dead, 0.0);
     const bool first = l.harms == 0;
+    const bool accident = r.temper == Temper::Peaceful;  // it did not mean to, and does not know
     const double since = x.now - l.harm_years;
     ++l.harms;
     l.dead += static_cast<float>(dead);
@@ -345,12 +347,18 @@ bool meet_harm(Ctx &x, Population &p, const Beast &b, Group &g, uint64_t key, bo
         sentence(people_words(dead)) + " did not come home.");
     if (first || since > 15.0) {
         RecordEntry e = entry_of(x, g, b.cell);
-        e.title = first ? sentence(people_words(dead)) + " lost near " + town(g) : sentence(it(l)) + " again, near " + town(g);
+        e.title = accident ? std::string(first ? "A boat run down off " : "Another boat run down off ") + town(g)
+                  : first  ? sentence(people_words(dead)) + " lost near " + town(g)
+                           : sentence(it(l)) + " again, near " + town(g);
         e.text = filled(words(p.kind).harm, town_in(g)) + " " + sentence(people_words(dead)) + (dead == 1.0 ? " was lost." : " were lost.");
-        e.cause = road ? "They were on the way between places, out of sight of any house." : "They had gone farther out than they usually do.";
+        e.cause = accident ? std::string(road ? "Their way crossed the water where it was." : "They were fishing where it was.") + " It never turned."
+                  : road   ? "They were on the way between places, out of sight of any house."
+                           : "They had gone farther out than they usually do.";
         e.cause_record = l.record;
-        e.effect = r.sea ? "Boats keep away from that water. Goods go round, and take longer." : "People keep away from that ground, and go round it.";
-        e.next = "They call what did it " + it(l) + ".";
+        e.effect = accident ? "They sail that water still, for the fish are there."
+                   : r.sea  ? "Boats keep away from that water. Goods go round, and take longer."
+                            : "People keep away from that ground, and go round it.";
+        e.next = accident ? "They call it " + it(l) + ". Nobody thinks it saw them." : "They call what did it " + it(l) + ".";
         l.record = x.s.add(e).id;
         news::Event ev;
         ev.kind = kInterruptMyth;
@@ -363,7 +371,7 @@ bool meet_harm(Ctx &x, Population &p, const Beast &b, Group &g, uint64_t key, bo
         ev.first = first_anywhere ? news::FirstScope::World : first ? news::FirstScope::People : news::FirstScope::None;
         notify_event(x, std::move(ev));
     }
-    if (l.harms >= (r.temper == Temper::Dangerous ? 1 : 2)) make_myth(x, l, g, false);
+    if (!accident && l.harms >= (r.temper == Temper::Dangerous ? 1 : 2)) make_myth(x, l, g, false);
     if (l.harms >= kCarefulAfter && !l.careful) {
         l.careful = true;
         l.stage = Knowing::Known;
@@ -372,7 +380,8 @@ bool meet_harm(Ctx &x, Population &p, const Beast &b, Group &g, uint64_t key, bo
         e.text = words(p.kind).way;
         e.cause = sentence(it(l)) + " has cost them " + people_words(l.dead) + " that they tell of.";
         e.cause_record = l.record;
-        e.effect = "Fewer are lost now, and the ways round that " + std::string(r.sea ? "water" : "ground") + " are shorter.";
+        e.effect = accident ? std::string("Fewer boats are lost to it now.")
+                            : "Fewer are lost now, and the ways round that " + std::string(r.sea ? "water" : "ground") + " are shorter.";
         l.record = x.s.add(e).id;
     }
     return true;
@@ -797,9 +806,12 @@ void seasonal_beasts(Ctx &x, bool harvest) {
                 const uint64_t key = key_of(world.seed(), 0x3EE7ull, (static_cast<uint64_t>(p.id) << 32) | static_cast<uint64_t>(b.id),
                                             (static_cast<uint64_t>(g.id) << 32) ^ season);
                 const double u = unit(key);
-                if (u >= w * (r.sign_chance + r.sight_chance + r.harm_chance)) continue;
+                // What it runs down is a boat: a village without any is in no danger from it.
+                const bool afloat = r.temper != Temper::Peaceful || !r.sea || (!g.survival.mobile() && keeps_boats(g));
+                const double may = afloat ? r.harm_chance : 0.0;
+                if (u >= w * (r.sign_chance + r.sight_chance + may)) continue;
                 const Lore *l = lore_of(st, g.people, p.id);
-                const double harm = r.harm_chance * (l && l->careful ? kCareful : 1.0);
+                const double harm = may * (l && l->careful ? kCareful : 1.0);
                 if (u < w * harm) harmed = meet_harm(x, p, b, g, key, false) || harmed;
                 else if (u < w * (harm + r.sight_chance)) meet_sight(x, p, b, g, key);
                 else meet_sign(x, p, b, g, key);

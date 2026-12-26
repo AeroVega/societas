@@ -81,7 +81,8 @@ struct KindRules {
     double notice_km;
     double sign_chance;      // tracks, sounds, water behaving oddly
     double sight_chance;     // the animal itself
-    double harm_chance;      // a meeting that kills (Dangerous), or hurts those who crowd it (Defensive)
+    double harm_chance;      // a meeting that kills (Dangerous), or hurts those who crowd it (Defensive);
+                             // in a Peaceful kind, an accident: it is too large to notice what it runs down
     double harm_most;        // the most people one such meeting kills
     double hunted;           // how readily people who know it hunt it, 0 to 1
 };

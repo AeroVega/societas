@@ -350,6 +350,10 @@ bool Route::load(ByteReader &r, int cells) {
 
 namespace detail {
 
+bool keeps_boats(const Group &g) {
+    return g.population >= kMinBoatPeople && g.econ.timber_met >= kUpkeepMet && g.econ.fiber_met >= kUpkeepMet;
+}
+
 namespace {
 
 double food_stock(const Group &g) {
@@ -800,10 +804,6 @@ double link_weight(const TradeLink &l, int k, bool salted) {
            l.sea * c.sea * (1.0 - culture::kOutriggerSea * l.outriggers) + port * handling;
 }
 
-bool has_river_boats(const Group &g) {
-    return g.population >= kMinBoatPeople && g.econ.timber_met >= kUpkeepMet && g.econ.fiber_met >= kUpkeepMet;
-}
-
 // Sample each directed drainage edge at most once per network refresh. Land
 // connections stay on the existing settlement graph. A transfer is possible
 // only where an actual land or sea link meets a river link at a settlement.
@@ -868,7 +868,7 @@ void append_river_links(Ctx &x, RiverWater &water) {
             std::any_of(d.donors.begin() + d.donor_offsets[g.cell], d.donors.begin() + d.donor_offsets[g.cell + 1],
                         [&](int c) { return d.river(c) || d.lake[c]; })) {
             cell_groups[g.cell].push_back(gi);
-            if (has_river_boats(g)) boat_groups.push_back(gi);
+            if (keeps_boats(g)) boat_groups.push_back(gi);
         }
     }
     if (cell_groups.size() < 2 || boat_groups.empty()) return;
@@ -1029,7 +1029,7 @@ void append_river_links(Ctx &x, RiverWater &water) {
                 if (u != start_u && node_groups[static_cast<size_t>(u)] != nullptr) {
                     for (const size_t gi : *node_groups[static_cast<size_t>(u)]) {
                         const Group *b = &s.groups[gi];
-                        if (b->id < a.id && has_river_boats(*b)) continue;
+                        if (b->id < a.id && keeps_boats(*b)) continue;
                         if (a.people != b->people) {
                             const int32_t pa = std::min(a.people, b->people), pb = std::max(a.people, b->people);
                             const auto cit = contact_map.find(pack_pair_i32(pa, pb));
@@ -1088,7 +1088,7 @@ CrossingServices services_of(const Society &s, SocietyWorld &world) {
     const HexGrid &grid = world.grid();
     auto can_cross = [&](int c) { return d.land[c] && !d.lake[c] && d.river(c) && d.receiver[c] >= 0; };
     for (const Group &g : s.groups) {
-        if (g.survival.mobile() || !has_river_boats(g)) continue;
+        if (g.survival.mobile() || !keeps_boats(g)) continue;
         int at = can_cross(g.cell) ? g.cell : -1;
         if (at < 0)
             for (int e = grid.neighbor_begin(g.cell); e < grid.neighbor_end(g.cell); ++e) {
@@ -1167,7 +1167,7 @@ std::string link_closed(Ctx &x, const TradeLink &l, const std::vector<int32_t> *
         if (storm_year(x.world.seed(), l.port_a >= 0 ? l.port_a : l.path.front(), s.year_index()))
             return "storms close the sea";
     }
-    if (l.river > 0.0 && !has_river_boats(*a) && !has_river_boats(*b))
+    if (l.river > 0.0 && !keeps_boats(*a) && !keeps_boats(*b))
         return "the river villages can't keep their boats";
     return "";
 }

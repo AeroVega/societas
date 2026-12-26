@@ -696,6 +696,62 @@ TEST_CASE("legends: a peaceful giant becomes a blessing, and a story reaches tho
     CHECK(s.legends.shunned.empty());
 }
 
+TEST_CASE("legends: a beyunga runs boats down by accident, and is not feared for it") {
+    Land l;
+    SocietyWorld w;
+    l.world(w);
+    Species sp = species_at(l);
+    Society s = farming_society(w, sp);
+    // One animal lying off a shore with two villages on it: only the larger one keeps boats.
+    const double reach = legends::rules(legends::kBeyunga).notice_km;
+    int sea = -1;
+    std::vector<int> shore;
+    for (int c = 0; c < l.grid->cell_count() && shore.size() < 2; ++c) {
+        if (l.on_land(c) || angle_between(l.grid->center(c), l.home) * Land::R > 1900.0) continue;
+        sea = c;
+        shore.clear();
+        for (int d = 0; d < l.grid->cell_count(); ++d)
+            if (l.on_land(d) && w.land(d).coast && w.distance_km(c, d) < reach) shore.push_back(d);
+    }
+    REQUIRE(shore.size() >= 2);
+    Population p;
+    p.kind = legends::kBeyunga;
+    legends::Beast b;
+    b.id = 0;
+    b.cell = b.from = sea;
+    b.born_years = -100.0f;
+    p.beasts = {b};
+    s.legends.populations = {p};
+    s.legends.next_population = 1;
+    add_group(s, w, shore[0], 1000.0, 1.0).survival.home = Home::Village;
+    add_group(s, w, shore[1], 100.0, 1.0).survival.home = Home::Village;
+    const int32_t boats = s.groups[0].id, none = s.groups[1].id;
+    double worst = 0.0;
+    for (int season = 0; season < 20000 * people::kSeasons; ++season) {
+        s.groups[0].population = 1000.0;
+        detail::Ctx x{s, w, sp, {}};
+        x.now = s.season_end_years();
+        b.born_years = static_cast<float>(x.now - 100.0);
+        s.legends.populations[0].beasts = {b};  // held off this shore: they wander
+        detail::seasonal_beasts(x, false);
+        worst = std::max(worst, 1000.0 - s.groups[0].population);
+        CHECK(s.groups[1].population == 100.0);
+        ++s.season;
+        s.season_start_years = x.now;
+    }
+    REQUIRE(!s.legends.lore.empty());
+    const legends::Lore &lore = s.legends.lore.front();
+    CHECK(lore.harms > 1);
+    CHECK(worst >= 1.0);
+    CHECK(worst <= legends::rules(legends::kBeyunga).harm_most);
+    for (const legends::Sighting &e : s.legends.sightings)
+        if (e.what == legends::Happening::Harm) CHECK(e.group == boats);
+    CHECK(none != boats);
+    CHECK(s.legends.shunned.empty());
+    CHECK_FALSE(std::any_of(s.myths.begin(), s.myths.end(), [](const Myth &m) { return m.kind == MythKind::Beast && !m.blessed; }));
+    CHECK(std::any_of(s.record.begin(), s.record.end(), [](const RecordEntry &e) { return e.kind == RecordKind::Beast && e.title.find("run down") != std::string::npos; }));
+}
+
 // --- Keeping it --------------------------------------------------------------------------------------------
 
 TEST_CASE("legends: a save goes on exactly as the world it was made from") {

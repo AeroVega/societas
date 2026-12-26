@@ -49,7 +49,7 @@ constexpr KindRules kRules[kKinds] = {
     {"gloamstrider", "Gloamstrider", "the knocking in the hill", false, Temper::Peaceful, 22.0, 0.45, 0.9, 0.0, 110.0, 16.0, 0.085,
      1.0e4, 3.0e5, 5.0e5, 28, 12.0, 7.0e-4, 60.0, 120.0, 32.0, 0.010, 0.0010, 0.0, 0.0, 0.0},
     {"beyunga", "Beyunga", "the island that dives", true, Temper::Peaceful, 232.0, 2400.0, 0.0, 0.0, 400.0, 60.0, 0.030,
-     2.4e5, 4.0e6, 8.0e6, 20, 260.0, 4.6e-4, 60.0, 100.0, 200.0, 0.005, 0.0045, 0.0, 0.0, 0.05},
+     2.4e5, 4.0e6, 8.0e6, 20, 260.0, 4.6e-4, 60.0, 100.0, 200.0, 0.005, 0.0045, 0.0010, 12.0, 0.05},
 };
 
 }  // namespace

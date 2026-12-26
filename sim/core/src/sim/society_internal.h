@@ -171,6 +171,8 @@ void yearly_land(Ctx &x);
 // Restless Ground (upheaval.cpp): the season's eruptions, earthquakes and their signs.
 void seasonal_ground(Ctx &x);
 void lose_people(Society &s, Group &g, double dead, double left);
+// Whether a settlement is large enough and supplied enough to keep boats (economy.cpp).
+bool keeps_boats(const Group &g);
 // Trouble where a stroke turned a river's water away (or toward), traced back to it.
 void trace_land(Ctx &x, Problem &p);
 // After a group is founded where best_land chose: if a story changed the choice, say so.
