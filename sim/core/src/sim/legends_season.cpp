@@ -322,7 +322,7 @@ void meet_sight(Ctx &x, const Population &p, const Beast &b, const Group &g, uin
         tell_first_sight(x, l, g, p, first_anywhere);
     }
     if (r.temper == Temper::Peaceful && l.harms == 0) make_myth(x, l, g, true);  // no blessing from those it has run down
-    else if (p.kind == kVeilwing) make_myth(x, l, g, false);  // one sight of it sends settlers elsewhere
+    else if (p.kind == kScrimador) make_myth(x, l, g, false);  // one sight of it sends settlers elsewhere
     if (l.sightings >= 4 && !l.careful) {
         l.careful = true;
         l.stage = Knowing::Known;
@@ -446,7 +446,7 @@ void strand(Ctx &x, const Population &p, const Beast &b, Group &g) {
     st.remains.push_back({p.kind, g.cell, 0.0f, static_cast<float>(x.now), g.people});
 }
 
-// --- The gloamstrider's hunts ---------------------------------------------------------------------------
+// --- The archnid's hunts ---------------------------------------------------------------------------
 
 // A season's walk overland toward a cell. False, and it stays, where the sea or sheer distance lies between.
 bool follow(Ctx &x, Beast &b, int32_t to) {
@@ -703,7 +703,7 @@ void wander(Ctx &x, const Population &p, Beast &b, const std::vector<Place> &pla
     b.from = b.cell;
     if (p.range.empty()) return;
     // One that has followed people out of its country goes back to its caves.
-    if (p.kind == kGloamstrider && !std::binary_search(p.range.begin(), p.range.end(), b.cell)) {
+    if (p.kind == kArchnid && !std::binary_search(p.range.begin(), p.range.end(), b.cell)) {
         follow(x, b, p.heart);
         return;
     }
@@ -774,7 +774,7 @@ void live_a_year(Ctx &x, Population &p, const std::vector<int32_t> &spoiled) {
     if ((year + p.id) % (r.sea ? 20 : 5) == 0) {
         std::vector<int32_t> from;
         for (const Beast &b : p.beasts)  // (not one that is away after people, or on its way back)
-            if (p.kind != kGloamstrider || (b.prey < 0 && std::binary_search(p.range.begin(), p.range.end(), b.cell))) from.push_back(b.cell);
+            if (p.kind != kArchnid || (b.prey < 0 && std::binary_search(p.range.begin(), p.range.end(), b.cell))) from.push_back(b.cell);
         if (from.empty()) from.push_back(p.heart);
         p.range = hab.reach(world, p.kind, from, r.range_km2, spoiled);
         p.now_km2 = 0.0;
@@ -785,7 +785,7 @@ void live_a_year(Ctx &x, Population &p, const std::vector<int32_t> &spoiled) {
     double bad = 0.0;
     if (!r.sea) {
         const SeasonWeather w = world.season_weather(any.cell, year, x.s.season, x.s.season_start_years, x.now, x.s.events);
-        bad = p.kind == kFurrowback ? std::clamp((w.rain - 3.0) / 3.0, 0.0, 1.0) : std::clamp((0.55 - w.rain) / 0.4, 0.0, 1.0);
+        bad = p.kind == kGonda ? std::clamp((w.rain - 3.0) / 3.0, 0.0, 1.0) : std::clamp((0.55 - w.rain) / 0.4, 0.0, 1.0);
         bad = std::max(bad, std::clamp((-w.warm_c - 1.5) / 2.5, 0.0, 1.0));
     }
     p.strain = static_cast<float>(std::clamp(0.75 * p.strain + 0.25 * bad, 0.0, 1.0));
@@ -1086,7 +1086,7 @@ void seasonal_beasts(Ctx &x, bool harvest) {
             end_line(x, p, -1);
             continue;
         }
-        const bool hunter = p.kind == kGloamstrider;
+        const bool hunter = p.kind == kArchnid;
         // A coarse world's neighbours still meet.
         const double notice = std::max(r.notice_km, 1.6 * world.habitats().cell_km());
         const double close = std::cos(notice / world.radius_km());
@@ -1127,7 +1127,7 @@ void seasonal_beasts(Ctx &x, bool harvest) {
         }
         // Those who travel for trade meet it too, once a year: where a way in use crosses the ground (or
         // water) one of them is in.
-        if (!harvest || p.kind == kGloamstrider || p.kind == kVeilwing) continue;
+        if (!harvest || p.kind == kArchnid || p.kind == kScrimador) continue;
         std::vector<std::pair<int32_t, int32_t>> haunts;  // (cell, beast's index)
         for (size_t i = 0; i < p.beasts.size(); ++i) {
             haunts.emplace_back(p.beasts[i].cell, static_cast<int32_t>(i));
@@ -1158,7 +1158,7 @@ void seasonal_beasts(Ctx &x, bool harvest) {
             else if (u < harm + sight + sign) meet_sign(x, p, b, *g, key);
         }
     }
-    drop_emptied(x.s, world);  // those a gloamstrider has taken to the last
+    drop_emptied(x.s, world);  // those an archnid has taken to the last
     if (harvest) {
         const bool any = std::any_of(st.populations.begin(), st.populations.end(), [](const Population &p) { return p.living(); });
         std::array<std::vector<int32_t>, 2> spoiled;

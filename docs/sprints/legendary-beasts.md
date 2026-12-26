@@ -14,16 +14,16 @@ The bestiary portraits show the current models. The distant views, films and mea
 
 | | |
 | --- | --- |
-| ![Furrowback](../legendary-beasts/furrowback.jpg) | ![Trenchweaver](../legendary-beasts/trenchweaver.jpg) |
-| ![Floewinder](../legendary-beasts/floewinder.jpg) | ![Veilwing](../legendary-beasts/veilwing.jpg) |
+| ![Gonda](../legendary-beasts/gonda.jpg) | ![Ingalomber](../legendary-beasts/ingalomber.jpg) |
+| ![Lacereon](../legendary-beasts/lacereon.jpg) | ![Scrimador](../legendary-beasts/scrimador.jpg) |
 | ![Mirewallow](../legendary-beasts/mirewallow.jpg) | ![Ornadon](../legendary-beasts/ornadon.jpg) |
-| ![Gloamstrider](../legendary-beasts/gloamstrider.jpg) | ![Beyunga](../legendary-beasts/beyunga.jpg) |
+| ![Archnid](../legendary-beasts/archnid.jpg) | ![Beyunga](../legendary-beasts/beyunga.jpg) |
 
 **From farther off,** where a player would first notice something:
 
 | | |
 | --- | --- |
-| ![A furrow across the dunes](legendary-beasts/furrowback_far.jpg) | ![A line of old breathing holes in the sea ice](legendary-beasts/floewinder_far.jpg) |
+| ![A furrow across the dunes](legendary-beasts/gonda_far.jpg) | ![A line of old breathing holes in the sea ice](legendary-beasts/lacereon_far.jpg) |
 | ![An island that is not one](legendary-beasts/beyunga_far.jpg) | ![Rock in a forest clearing](legendary-beasts/cave.jpg) |
 
 **Clips,** without sound:
@@ -31,8 +31,8 @@ The bestiary portraits show the current models. The distant views, films and mea
 | Clip | What it shows |
 | --- | --- |
 | [All eight, moving](legendary-beasts/eight.mp4) | Six seconds of each, where it lives |
-| [From orbit to a cave](legendary-beasts/orbit-to-cave.mp4) | Default seed 7 at year 1,200. The gloamstrider is this world's own: nobody placed it |
-| [From orbit to the ice](legendary-beasts/orbit-to-ice.mp4) | Default seed 40 at year 1,200. The floewinder is this world's own, and nobody there knows of it |
+| [From orbit to a cave](legendary-beasts/orbit-to-cave.mp4) | Default seed 7 at year 1,200. The archnid is this world's own: nobody placed it |
+| [From orbit to the ice](legendary-beasts/orbit-to-ice.mp4) | Default seed 40 at year 1,200. The lacereon is this world's own, and nobody there knows of it |
 | [From orbit to a cold coast](legendary-beasts/orbit-to-coast.mp4) | A beyunga set down by the developer tool |
 
 They were recorded at a fixed frame rate. They show what is drawn, not how smoothly it runs.
@@ -51,20 +51,20 @@ Measured with the planets a new game really makes (the default climate and grid)
 
 | Kind | Planets with a large enough home | Alive when people arrive | Ever lived |
 | --- | --- | --- | --- |
-| Furrowback | 98% | 1.14% | 4.2% |
-| Trenchweaver | 100% | 1.07% | 9.9% |
-| Floewinder | 76% | 1.62% | 14.5% |
-| Veilwing | 98% | 1.14% | 5.7% |
+| Gonda | 98% | 1.14% | 4.2% |
+| Ingalomber | 100% | 1.07% | 9.9% |
+| Lacereon | 76% | 1.62% | 14.5% |
+| Scrimador | 98% | 1.14% | 5.7% |
 | Mirewallow | 84% | 1.06% | 5.4% |
 | Ornadon | 61% | 0.88% | 2.6% |
-| Gloamstrider | 61% | 0.81% | 4.0% |
+| Archnid | 61% | 0.81% | 4.0% |
 | Beyunga | 63% | 0.85% | 8.1% |
 
 So a player starts about twelve worlds for each one that holds a legend, and that world hides it somewhere on a whole planet. Seeing all eight naturally would take about 250 worlds on average. Suitable country alone says almost nothing: averaged over the kinds, 82% of planets have a home, and almost 99% of those homes are empty.
 
-**What the seeds themselves hold** (a spoiler, for testing): of default seeds 1 to 128, these have a living kind: 7 and 32 gloamstrider, 32 ornadon too (its new odds were surveyed to seed 64 only), 40, 84 and 126 floewinder, 83 veilwing, 98 mirewallow, 99 furrowback.
+**What the seeds themselves hold** (a spoiler, for testing): of default seeds 1 to 128, these have a living kind: 7 and 32 archnid, 32 ornadon too (its new odds were surveyed to seed 64 only), 40, 84 and 126 lacereon, 83 scrimador, 98 mirewallow, 99 gonda.
 
-**The first calibration was wrong.** It used small test worlds with a coarse climate. On the game's own planets the furrowback then lived on 5.9% of worlds and the floewinder on 0.08%. The numbers above are after calibrating again on the real planets.
+**The first calibration was wrong.** It used small test worlds with a coarse climate. On the game's own planets the gonda then lived on 5.9% of worlds and the lacereon on 0.08%. The numbers above are after calibrating again on the real planets.
 
 ### Over long times
 
@@ -72,10 +72,10 @@ Four of those worlds were run to year 1,200 with nothing placed and nothing else
 
 | Seed | Kind | Animals at year 0 to 1,200 | Born, died | Nearest village | What people know |
 | --- | --- | --- | --- | --- | --- |
-| 7 | Gloamstrider | 17 left, 28 at most | 312, 315 | 28 km | Seen in 938, a story abroad in 941, a custom by 972 |
+| 7 | Archnid | 17 left, 28 at most | 312, 315 | 28 km | Seen in 938, a story abroad in 941, a custom by 972 |
 | 30 | Salt buckler (before the ornadon rework) | 16 left, 25 at most | 227, 234 | 3,799 km | Nothing |
-| 32 | Gloamstrider | 20 left, 27 at most | 289, 294 | 14,459 km | Nothing |
-| 40 | Floewinder | 14 left, 15 at most | 134, 132 | 729 km | Nothing. An earlier lineage there ended before people |
+| 32 | Archnid | 20 left, 27 at most | 289, 294 | 14,459 km | Nothing |
+| 40 | Lacereon | 14 left, 15 at most | 134, 132 | 729 km | Nothing. An earlier lineage there ended before people |
 
 Years in these tables count from 0. The game counts from 1, so its record shows them one higher.
 
@@ -93,7 +93,7 @@ Populations hold for centuries by themselves, and three of the four were never d
 >
 > **973. The people learn the ways of the Esen.** They knock before they go in now, wait for the answer, and leave the inner chambers alone.
 
-**A trenchweaver placed 431 km from the first people** (seed 3, on a coarser world so that it runs quickly) and left alone:
+**An ingalomber placed 431 km from the first people** (seed 3, on a coarser world so that it runs quickly) and left alone:
 
 | Year | What happened |
 | --- | --- |
@@ -123,13 +123,13 @@ Populations hold for centuries by themselves, and three of the four were never d
 
 | Frame time near one (median, ms) | With | Without |
 | --- | --- | --- |
-| Furrowback | 4.18 | 4.17 |
-| Trenchweaver | 1.94 | 1.83 |
-| Floewinder (since reworked with a long neck) | 3.96 | 3.68 |
-| Veilwing | 12.37 | 12.39 |
+| Gonda | 4.18 | 4.17 |
+| Ingalomber | 1.94 | 1.83 |
+| Lacereon (since reworked with a long neck) | 3.96 | 3.68 |
+| Scrimador | 12.37 | 12.39 |
 | Mirewallow | 12.95 | 12.96 |
 | Salt buckler (since reworked as the ornadon) | 3.77 | 3.76 |
-| Gloamstrider | 4.33 | 4.35 |
+| Archnid | 4.33 | 4.35 |
 | Beyunga (since reworked, with its krill) | 3.44 | 3.16 |
 
 Each frame result is the mean of two passes of 400 frames, taken in turn, with the frame limit off. The slowest one frame in a hundred stayed within 1.5 ms of the same view without the animal. Each season result is the best of three runs of ten years, taken in turn. A real world has one kind, not eight. All eight kinds were also pictured on the Low and Medium presets, and all are drawn there. Offscreen animals cost nothing to draw, because the view asks only about the place looked at.
@@ -151,10 +151,10 @@ Each frame result is the mean of two passes of 400 frames, taken in turn, with t
 - **Nothing new arises in recorded time.** Evolution takes millions of years. A living population can move, shrink or end, but no kind appears after the first people do.
 - **Older saves have none.** A world saved before this change keeps its past as it was. Start a new world.
 - **The ages do not show them.** During the journey through the age of life, giants of that time are not drawn.
-- **The smallest look small.** The camera stops about 115 m away, so a veilwing or a gloamstrider covers a few dozen pixels.
+- **The smallest look small.** The camera stops about 115 m away, so a scrimador or an archnid covers a few dozen pixels.
 - **They hide when time runs fast.** Above one week a second they are not drawn, because a season would pass in moments. Pause or slow down to look.
 - **Fishing.** A stranded giant feeds a village and fear sends boats round. Catches themselves do not change.
-- **Save version.** This branch writes version 63. Versions 51 to 60 and 62 load (62 is this branch before the Gloamstrider's [hunts](../legendary-beasts.md#the-hunt)). Open PR #118 (Living ecology) writes 61, which this branch refuses in words, so that neither reads the other's worlds wrongly. Whichever is merged second takes in the other's part and removes `kUnmergedSaveVersion`.
+- **Save version.** This branch writes version 63. Versions 51 to 60 and 62 load (62 is this branch before the Archnid's [hunts](../legendary-beasts.md#the-hunt)). Open PR #118 (Living ecology) writes 61, which this branch refuses in words, so that neither reads the other's worlds wrongly. Whichever is merged second takes in the other's part and removes `kUnmergedSaveVersion`.
 
 **Later rework: the ornadon.** The salt buckler became the ornadon, a docile browser of the boreal forest with a new model. The measurements below that name the salt buckler were taken before that. The rarity row is from a new 64-seed survey.
 
@@ -168,7 +168,7 @@ Each frame result is the mean of two passes of 400 frames, taken in turn, with t
 2. Press F7 for developer mode and open **Legendary beasts** in the Playtest panel.
 3. Pick a kind, press **Put a few near here**, then **Go to the next**. If the planet has no country for that kind, nothing is placed.
 4. Zoom in all the way, at one week a second or paused. Wait a minute or two: some kinds dive, dig or sit still for a while.
-5. Come back at night for the gloamstrider.
+5. Come back at night for the archnid.
 
 **Worth judging:**
 

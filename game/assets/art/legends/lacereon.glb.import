@@ -4,12 +4,12 @@ importer="scene"
 importer_version=1
 type="PackedScene"
 uid="uid://cjf8p4jevo26o"
-path="res://.godot/imported/floewinder.glb-a365bc68d383f45cc5bb749b2a2afffd.scn"
+path="res://.godot/imported/lacereon.glb-dc97d75f24719cc30e4c19ec299de8d5.scn"
 
 [deps]
 
-source_file="res://assets/art/legends/floewinder.glb"
-dest_files=["res://.godot/imported/floewinder.glb-a365bc68d383f45cc5bb749b2a2afffd.scn"]
+source_file="res://assets/art/legends/lacereon.glb"
+dest_files=["res://.godot/imported/lacereon.glb-dc97d75f24719cc30e4c19ec299de8d5.scn"]
 
 [params]
 

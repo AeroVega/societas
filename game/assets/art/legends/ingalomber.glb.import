@@ -4,12 +4,12 @@ importer="scene"
 importer_version=1
 type="PackedScene"
 uid="uid://dr7vwruatdnkn"
-path="res://.godot/imported/trenchweaver.glb-1a5595e325877d717971522d5ea16da0.scn"
+path="res://.godot/imported/ingalomber.glb-c379adc56a80dfb93c7e35f3e5fd0f05.scn"
 
 [deps]
 
-source_file="res://assets/art/legends/trenchweaver.glb"
-dest_files=["res://.godot/imported/trenchweaver.glb-1a5595e325877d717971522d5ea16da0.scn"]
+source_file="res://assets/art/legends/ingalomber.glb"
+dest_files=["res://.godot/imported/ingalomber.glb-c379adc56a80dfb93c7e35f3e5fd0f05.scn"]
 
 [params]
 

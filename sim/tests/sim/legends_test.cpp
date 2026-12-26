@@ -303,13 +303,13 @@ TEST_CASE("legends: a home is a climate, a relief and a depth, never a place on 
             const double t = w.normal_temp(c), rain = w.normal_rain(c), h = w.height_m(c);
             bool right = (h <= 0.0) == legends::rules(k).sea;
             switch (k) {
-                case legends::kFurrowback: right = right && rain < 210.0 && t > 13.0; break;
-                case legends::kTrenchweaver: right = right && h < -2300.0; break;
-                case legends::kFloewinder: right = right && t > 22.0 && t < 34.0 && h > -260.0; break;  // warm and shallow, never cold
-                case legends::kVeilwing: right = right && t > 20.5 && rain > 1700.0; break;
+                case legends::kGonda: right = right && rain < 210.0 && t > 13.0; break;
+                case legends::kIngalomber: right = right && h < -2300.0; break;
+                case legends::kLacereon: right = right && t > 22.0 && t < 34.0 && h > -260.0; break;  // warm and shallow, never cold
+                case legends::kScrimador: right = right && t > 20.5 && rain > 1700.0; break;
                 case legends::kMirewallow: right = right && rain > 1000.0 && h < 700.0; break;
                 case legends::kOrnadon: right = right && t > -3.0 && t < 3.0 && rain >= 250.0; break;
-                case legends::kGloamstrider: right = right && h > 60.0 && rain > 500.0; break;
+                case legends::kArchnid: right = right && h > 60.0 && rain > 500.0; break;
                 case legends::kBeyunga: right = right && t < 19.0; break;
                 case legends::kRimbore: right = right && t > -10.0 && t < 4.5 && h < -20.0; break;  // where the sea freezes and thaws
                 default: break;
@@ -320,7 +320,7 @@ TEST_CASE("legends: a home is a climate, a relief and a depth, never a place on 
     int kinds = 0;
     for (int k = 0; k < legends::kKinds; ++k) {
         kinds += cells[static_cast<size_t>(k)] > 0;
-        if (k != legends::kTrenchweaver) CHECK(cells[static_cast<size_t>(k)] < w.grid().cell_count() / 10);
+        if (k != legends::kIngalomber) CHECK(cells[static_cast<size_t>(k)] < w.grid().cell_count() / 10);
     }
     CHECK(kinds >= 6);
 }
@@ -330,13 +330,13 @@ TEST_CASE("legends: a mild flat land with no desert, forest or ice has no home f
     SocietyWorld w;
     l.world(w);
     const auto homes = w.habitats().homes(w);
-    for (const int k : {legends::kFurrowback, legends::kVeilwing, legends::kMirewallow, legends::kOrnadon, legends::kGloamstrider})
+    for (const int k : {legends::kGonda, legends::kScrimador, legends::kMirewallow, legends::kOrnadon, legends::kArchnid})
         CHECK_MESSAGE(homes[static_cast<size_t>(k)].empty(), legends::rules(k).id);
-    CHECK(homes[legends::kFloewinder].empty());  // (a sea at 15 C)
+    CHECK(homes[legends::kLacereon].empty());  // (a sea at 15 C)
     CHECK(homes[legends::kRimbore].empty());     // (and too warm to freeze)
     Society s;
     std::string why;
-    CHECK_FALSE(legends::place(s, w, legends::kFurrowback, l.home, 0.0, why));
+    CHECK_FALSE(legends::place(s, w, legends::kGonda, l.home, 0.0, why));
     CHECK(why.find("no home") != std::string::npos);
     CHECK_FALSE(legends::place(s, w, 99, l.home, 0.0, why));
     CHECK(s.legends.populations.empty());
@@ -346,8 +346,8 @@ TEST_CASE("legends: weight costs length under strong gravity, and thick air hold
     CHECK(legends::body_scale(legends::kOrnadon, 1.0, 1.0) == doctest::Approx(1.0));
     CHECK(legends::body_scale(legends::kOrnadon, 1.5, 1.0) < 0.7);
     CHECK(legends::body_scale(legends::kBeyunga, 1.5, 1.0) == doctest::Approx(1.0));  // the water carries it
-    CHECK(legends::body_scale(legends::kVeilwing, 1.0, 2.0) > 1.2);
-    CHECK(legends::body_scale(legends::kVeilwing, 1.6, 0.4) < legends::kMinBodyScale);
+    CHECK(legends::body_scale(legends::kScrimador, 1.0, 2.0) > 1.2);
+    CHECK(legends::body_scale(legends::kScrimador, 1.6, 0.4) < legends::kMinBodyScale);
 }
 
 // --- How rare they are --------------------------------------------------------------------------------
@@ -453,8 +453,8 @@ TEST_CASE("legends: they keep to their ground, move no faster than they can, and
     Species sp = species_at(l);
     Society s = farming_society(w, sp);
     std::string why;
-    REQUIRE_MESSAGE(legends::place(s, w, legends::kFurrowback, w.grid().center(l.at(800.0, 0.0)), 0.0, why), why);
-    const auto &r = legends::rules(legends::kFurrowback);
+    REQUIRE_MESSAGE(legends::place(s, w, legends::kGonda, w.grid().center(l.at(800.0, 0.0)), 0.0, why), why);
+    const auto &r = legends::rules(legends::kGonda);
     std::set<int32_t> visited;
     for (int year = 0; year < 1500; ++year) {
         beast_years(s, w, sp, 1);
@@ -462,7 +462,7 @@ TEST_CASE("legends: they keep to their ground, move no faster than they can, and
         REQUIRE(p.living());
         for (const auto &b : p.beasts) {
             visited.insert(b.cell);
-            CHECK_UNARY(w.habitats().fit(w, legends::kFurrowback, b.cell) >= legends::kFit);
+            CHECK_UNARY(w.habitats().fit(w, legends::kGonda, b.cell) >= legends::kFit);
             CHECK_UNARY(w.distance_km(b.from, b.cell) <= r.roam_km + w.habitats().cell_km() * 1.3);
         }
         CHECK_UNARY(p.beasts.size() <= static_cast<size_t>(r.most));
@@ -484,7 +484,7 @@ TEST_CASE("legends: when their ground is lost they dwindle and end, and nothing 
     Species sp = species_at(l);
     Society s = farming_society(w, sp);
     std::string why;
-    REQUIRE(legends::place(s, w, legends::kFurrowback, w.grid().center(l.at(800.0, 0.0)), 0.0, why));
+    REQUIRE(legends::place(s, w, legends::kGonda, w.grid().center(l.at(800.0, 0.0)), 0.0, why));
     beast_years(s, w, sp, 50);
     REQUIRE(heads(s) > 5);
     // The rains come to most of the desert: a strip is left, too small for them.
@@ -518,13 +518,13 @@ TEST_CASE("legends: a developer's animals still need a country of their own") {
     Society s = farming_society(w, sp);
     std::string why;
     // From the far side of the world: the nearest country that can hold them, and all of them in it.
-    REQUIRE(legends::place(s, w, legends::kFurrowback, w.grid().center(l.at(-1200.0, 0.0)), 0.0, why));
+    REQUIRE(legends::place(s, w, legends::kGonda, w.grid().center(l.at(-1200.0, 0.0)), 0.0, why));
     REQUIRE(s.legends.populations.size() == 1);
     const Population &p = s.legends.populations.front();
     CHECK(p.placed);
     CHECK(p.beasts.size() >= static_cast<size_t>(legends::kLeastBreeders));
     for (const auto &b : p.beasts) CHECK(l.x(b.cell) > 300.0);
-    CHECK_FALSE(legends::place(s, w, legends::kVeilwing, w.grid().center(l.at(0.0, 0.0)), 0.0, why));
+    CHECK_FALSE(legends::place(s, w, legends::kScrimador, w.grid().center(l.at(0.0, 0.0)), 0.0, why));
     CHECK(why.find("no home") != std::string::npos);
     CHECK(s.legends.populations.size() == 1);
 }
@@ -536,7 +536,7 @@ TEST_CASE("legends: towns on their ground take it from them") {
     Species sp = species_at(l);
     Society s = farming_society(w, sp);
     std::string why;
-    REQUIRE(legends::place(s, w, legends::kFurrowback, w.grid().center(l.at(1250.0, 0.0)), 0.0, why));
+    REQUIRE(legends::place(s, w, legends::kGonda, w.grid().center(l.at(1250.0, 0.0)), 0.0, why));
     const double wild = s.legends.populations.front().now_km2;
     for (double x = 1000.0; x <= 1500.0; x += 250.0)
         for (double y = -500.0; y <= 500.0; y += 250.0) {
@@ -557,7 +557,7 @@ TEST_CASE("legends: signs come first, then a story, then a sight of it; and trou
     Species sp = species_at(l);
     Society s = farming_society(w, sp);
     std::string why;
-    REQUIRE(legends::place(s, w, legends::kFurrowback, w.grid().center(l.at(1250.0, 0.0)), 0.0, why));
+    REQUIRE(legends::place(s, w, legends::kGonda, w.grid().center(l.at(1250.0, 0.0)), 0.0, why));
     // Four villages along the desert's edge.
     for (const double y : {-600.0, -200.0, 200.0, 600.0}) add_group(s, w, l.at(930.0, y), 500.0, 1.0).name = "Edge";
     std::vector<legends::Knowing> stages{legends::Knowing::Nothing};
@@ -820,11 +820,11 @@ TEST_CASE("legends: a rimbore ignores people, and turns on those who hunt it") {
     CHECK(turned == 0);
 }
 
-// --- The gloamstrider's hunts ------------------------------------------------------------------------------
+// --- The archnid's hunts ------------------------------------------------------------------------------
 
 namespace {
 
-// Gloamstriders held on a cell of the made-up land, beside whatever people the test puts there.
+// Archnids held on a cell of the made-up land, beside whatever people the test puts there.
 struct Hunt {
     Land l;
     SocietyWorld w;
@@ -838,7 +838,7 @@ struct Hunt {
         s = farming_society(w, sp);
         den = l.at(0.0, 0.0);
         Population p;
-        p.kind = legends::kGloamstrider;
+        p.kind = legends::kArchnid;
         p.range = {den};
         p.heart = den;
         for (int i = 0; i < beasts; ++i) {
@@ -876,7 +876,7 @@ struct Hunt {
 
 }  // namespace
 
-TEST_CASE("legends: a gloamstrider follows the band it finds, and a band with fire kills it") {
+TEST_CASE("legends: an archnid follows the band it finds, and a band with fire kills it") {
     Hunt h;
     h.people_at(0.0, 120.0, true);
     REQUIRE(h.until_found());
@@ -908,7 +908,7 @@ TEST_CASE("legends: a gloamstrider follows the band it finds, and a band with fi
         for (const std::string *t : {&e.title, &e.text, &e.cause, &e.effect, &e.next}) CHECK(t->find("loamstrider") == std::string::npos);
 }
 
-TEST_CASE("legends: a gloamstrider eats a band too few and too cold to stop it, to the last one") {
+TEST_CASE("legends: an archnid eats a band too few and too cold to stop it, to the last one") {
     Hunt h;
     const int32_t band = h.people_at(0.0, 32.0, false).id;
     h.people_at(1500.0, 200.0, true);  // others, far off: these are not the last people there are
@@ -927,7 +927,7 @@ TEST_CASE("legends: a gloamstrider eats a band too few and too cold to stop it, 
     CHECK(h.beast().wounds < wounds);  // and it mends
 }
 
-TEST_CASE("legends: a gloamstrider does not take the last people on the planet") {
+TEST_CASE("legends: an archnid does not take the last people on the planet") {
     Hunt h;
     h.people_at(0.0, 32.0, false);
     REQUIRE(h.until_found());
@@ -943,7 +943,7 @@ TEST_CASE("legends: a gloamstrider does not take the last people on the planet")
     CHECK(h.s.groups[0].population == people::kMinGroup);
 }
 
-TEST_CASE("legends: a gloamstrider cannot follow people over the sea") {
+TEST_CASE("legends: an archnid cannot follow people over the sea") {
     Land land;
     for (int c = 0; c < land.grid->cell_count(); ++c) {
         const double km = angle_between(land.grid->center(c), land.home) * Land::R;
@@ -967,7 +967,7 @@ TEST_CASE("legends: a gloamstrider cannot follow people over the sea") {
     CHECK_FALSE(h.told("comes no more"));
 }
 
-TEST_CASE("legends: one gloamstrider to a band, and none to a town or to more than it can take on") {
+TEST_CASE("legends: one archnid to a band, and none to a town or to more than it can take on") {
     Hunt two(Land(), 2);
     two.people_at(0.0, 300.0, true);
     const auto hunters = [&] {
@@ -1012,7 +1012,7 @@ TEST_CASE("legends: a save goes on exactly as the world it was made from") {
     a->apply(Command::playtest(PlaytestAid::Uncapped, true));
     a->apply(Command::set_speed(society::kLastSpeedIndex));
     int placed = 0;
-    for (const int kind : {legends::kFloewinder, legends::kMirewallow, legends::kBeyunga, legends::kGloamstrider}) {
+    for (const int kind : {legends::kLacereon, legends::kMirewallow, legends::kBeyunga, legends::kArchnid}) {
         const int32_t at = nearest_home(*a, kind, a->species().origin);
         if (at < 0) continue;
         a->apply(Command::place_beast(kind, a->society_world().grid().center(at)));
@@ -1051,7 +1051,7 @@ TEST_CASE("legends: beasts saved before there were hunts still load") {
     st.lived = true;
     st.next_population = 1;
     Population p;
-    p.kind = legends::kGloamstrider;
+    p.kind = legends::kArchnid;
     p.heart = 4;
     p.next_beast = 1;
     p.beasts = {{0, 4, 4, -20.0f}};
@@ -1079,7 +1079,7 @@ TEST_CASE("legends: damaged data is refused") {
     st.lived = true;
     st.next_population = 1;
     Population p;
-    p.kind = legends::kVeilwing;
+    p.kind = legends::kScrimador;
     p.heart = 4;
     p.next_beast = 2;
     p.beasts = {{0, 4, 4, -20.0f}, {1, 5, 4, -30.0f, 7, 0.4f, 3, 9, 1}};

@@ -1,6 +1,6 @@
 # The legendary beasts (docs/legendary-beasts.md; drawn by scripts/legends/beast_view.gd):
 #
-#   blender --background --factory-startup --python game/assets/art/src/legendary_beasts.py [-- furrowback veilwing ...]
+#   blender --background --factory-startup --python game/assets/art/src/legendary_beasts.py [-- gonda scrimador ...]
 #
 # Writes game/assets/art/legends/<kind>.blend and .glb for each kind below, all or those named. With
 # --look=<folder> also a picture of each from the side, the front and above, to judge its shape.
@@ -18,6 +18,7 @@
 #   UV2.y   across a thin part (an arm, a membrane): -1 to 1
 import math
 import os
+import random
 import sys
 
 import bpy
@@ -36,8 +37,8 @@ OUT = os.path.normpath(os.path.join(HERE, "..", "legends"))
 STEP = 0.0075
 
 # True length (metres) of each, and the units it is built in.
-LENGTH = {"furrowback": (136.0, 2.04), "trenchweaver": (184.0, 3.30), "floewinder": (112.0, 2.72), "veilwing": (28.0, 2.10),
-          "mirewallow": (52.0, 2.10), "ornadon": (48.0, 2.72), "gloamstrider": (22.0, 2.40), "beyunga": (232.0, 2.182),
+LENGTH = {"gonda": (136.0, 2.04), "ingalomber": (184.0, 3.30), "lacereon": (112.0, 2.72), "scrimador": (28.0, 2.10),
+          "mirewallow": (52.0, 2.10), "ornadon": (48.0, 2.72), "archnid": (22.0, 2.40), "beyunga": (232.0, 2.182),
           "rimbore": (74.0, 2.12), "cave_mouth": (16.0, 2.0), "bones": (10.0, 2.0)}      # (bones are laid down at the length of whose they were)
 
 
@@ -190,7 +191,7 @@ def cup(w, root, normal, radius, height, base, lip, sides=12, pleated=False):
 
 # --- The nine ---------------------------------------------------------------------------------------------
 
-# The furrowback's hull from tail to lip: (y, half width, height of the middle, half height).
+# The gonda's hull from tail to lip: (y, half width, height of the middle, half height).
 FURROW_HULL = ((-1.06, 0.004, 0.066, 0.004), (-0.92, 0.036, 0.078, 0.034), (-0.72, 0.082, 0.098, 0.074), (-0.45, 0.140, 0.124, 0.122),
                (-0.15, 0.184, 0.146, 0.162), (0.20, 0.205, 0.160, 0.182), (0.55, 0.206, 0.170, 0.186), (0.74, 0.220, 0.180, 0.186), (0.84, 0.251, 0.192, 0.181), (0.92, 0.288, 0.200, 0.176))
 # (the last rows flare it into an oval mouth, half again as wide as it is tall)
@@ -198,13 +199,13 @@ FURROW_HULL = ((-1.06, 0.004, 0.066, 0.004), (-0.92, 0.036, 0.078, 0.034), (-0.7
 FURROW_FINS = ((0.50, 0.37), (0.22, 0.39), (-0.07, 0.36), (-0.35, 0.30))
 
 
-def furrowback():
+def gonda():
     """A swimmer in sand with no eyes: a mouth as wide as itself ringed with teeth, shield plates no spear gets
     through, four pairs of ribbed fins to haul itself along, and a row of horned chimneys to breathe by."""
     hy, hw, hz, hh = np.array(FURROW_HULL).T
     lip = float(hy[-1])
     sand, rust, umber, pale = (0.64, 0.37, 0.15), (0.46, 0.21, 0.072), (0.16, 0.075, 0.032), (0.86, 0.65, 0.38)
-    rng = el.rng_of("furrowback")
+    rng = random.Random(3995030095)  # Fixed sculpt seed.
 
     def around(y, a, out=0.0, lift=0.0):
         """A point on the hull at y, a radians round from the top, `out` proud of it."""
@@ -419,7 +420,7 @@ def furrowback():
     return out
 
 
-def trenchweaver():
+def ingalomber():
     """A lantern of a body that swims hind end first, and eight arms like ribbons, frilled at the edges, that
     it weaves into a net round what it catches."""
     s = Solid((0, -0.22, -0.30), (0.60, 1.06, 0.34), STEP)
@@ -430,7 +431,7 @@ def trenchweaver():
     s.ball((0, 0.13, -0.135), (0.044, 0.085, 0.040), 0.05)           # the funnel
     s.work()
     s.ball((0, 0.05, -0.150), (0.022, 0.060, 0.022), 0.006, cut=True)
-    ob = meshed(s, "trenchweaver")
+    ob = meshed(s, "ingalomber")
     p, n = el.points(ob)
     fin = step(0.17, 0.26, np.abs(p[:, 0])) * step(0.30, 0.45, p[:, 1])
     swell(ob, 0.0035 * fbm(p * 7.0, 4, 3) + fin * 0.006 * noise(p * np.array([3.0, 26.0, 0.0]), 9))
@@ -496,7 +497,7 @@ def trenchweaver():
     return out
 
 
-# The floewinder's middle line from the tail to the nape: (y, z, half width, half height over it, under it).
+# The lacereon's middle line from the tail to the nape: (y, z, half width, half height over it, under it).
 FLOE_LINE = ((-1.420, 0.128, 0.008, 0.008, 0.008), (-1.300, 0.092, 0.022, 0.024, 0.022), (-1.160, 0.045, 0.036, 0.040, 0.036), (-1.000, 0.002, 0.058, 0.060, 0.056),
              (-0.820, 0.072, 0.094, 0.104, 0.090), (-0.660, 0.078, 0.102, 0.112, 0.096), (-0.460, -0.004, 0.108, 0.080, 0.104), (-0.240, 0.055, 0.170, 0.170, 0.142),
              (0.010, 0.096, 0.206, 0.208, 0.168), (0.260, 0.086, 0.212, 0.200, 0.174), (0.480, 0.072, 0.182, 0.166, 0.164), (0.660, 0.150, 0.130, 0.124, 0.138),
@@ -607,10 +608,10 @@ def floe_spine(w, root, up, back, long, wide, shade, blunt=0.75):
     return Vector(root) + up * long * 0.60 + back * long * 0.18
 
 
-def floewinder():
+def lacereon():
     """A long-necked cold-blooded swimmer: a slate hide ringed in cream, a crown of pale horn it uses as a weapon,
     a ragged crest down neck and humped back, four great paddles and two trailing barbels."""
-    rng = el.rng_of("floewinder")
+    rng = random.Random(3854760927)  # Fixed sculpt seed.
     line = spline([(0, y, z, w, a, b) for y, z, w, a, b in FLOE_LINE], 600)
     way = np.gradient(line[:, :3], axis=0)
     way /= np.linalg.norm(way, axis=1, keepdims=True)
@@ -635,7 +636,7 @@ def floewinder():
     s.tube([(0, y, z, w, a, b) for y, z, w, a, b in FLOE_LINE], 0.03, 150)
     for y, z in ((0.480, 0.040), (-0.270, 0.030)):       # the shoulders and haunches the paddles hang from
         s.ball((0.125, y, z), (0.095, 0.115, 0.066), 0.07)
-    ob = meshed(s, "floewinder")
+    ob = meshed(s, "lacereon")
     p, n = el.points(ob)
     swell(ob, 0.0016 * fbm(p * 14.0, 2, 4))
     fewer(ob, 100000)
@@ -786,12 +787,12 @@ def floewinder():
 
 
 def behind(y):
-    """How far along the floewinder's body (behind its neck) a y lies."""
+    """How far along the lacereon's body (behind its neck) a y lies."""
     body = line[:, 1] < 0.55
     return float(np.interp(y, line[body, 1], far[body]))
 
 
-def veilwing():
+def scrimador():
     """A leaf-winged hunter's face on a harmless fruit eater: a horned, hook-beaked head over a ribbed throat
     sac, an armoured back, and one veined skin spread on thorned wooden fingers, with four false eyes."""
     leaf, deep, lit = (0.022, 0.088, 0.007), (0.006, 0.030, 0.005), (0.150, 0.290, 0.016)
@@ -808,7 +809,7 @@ def veilwing():
     s.ball((0.000, 0.388, -0.112), (0.132, 0.148, 0.116), 0.022, (-10, 0, 0))      # the throat sac
     s.work()
     s.ball((0.016, 0.648, -0.018), (0.006, 0.014, 0.005), 0.003, cut=True)         # nostrils
-    ob = meshed(s, "veilwing")
+    ob = meshed(s, "scrimador")
 
     def sac(p):
         return step(1.25, 0.85, np.linalg.norm((p - np.array([0.0, 0.388, -0.112])) / np.array([0.132, 0.148, 0.116]), axis=1)) * step(-0.030, -0.075, p[:, 2])
@@ -1639,7 +1640,7 @@ def ornadon():
     return out
 
 
-def gloamstrider():
+def archnid():
     """The knocking in the hill. Knuckled forefeet, a vaulted sounding chamber and a throat like a bell."""
     # The pleats run right round the abdomen. Cut the mouth back past the eyes so the
     # throat stays dark even when the animal looks up into the light at the cave door.
@@ -1651,7 +1652,7 @@ def gloamstrider():
     s.ball((0.205, 0.641, 0.57), (0.105, 0.16, 0.219), 0.04, (12, 0, 0))
     s.ball((0, 0.641, 0.389), (0.222, 0.182, 0.097), 0.04)
     s.ball((0, 0.845, 0.587), (0.174, 0.341, 0.227), 0.016, (10, 0, 0), cut=True)
-    ob = meshed(s, "gloamstrider")
+    ob = meshed(s, "archnid")
     p, _ = el.points(ob)
 
     def plates(p):
@@ -2409,7 +2410,7 @@ def rimbore():
 
 
 def cave_mouth():
-    """A hole under a ledge of old limestone: where the gloamstrider comes out, and everything else keeps clear."""
+    """A hole under a ledge of old limestone: where the archnid comes out, and everything else keeps clear."""
     s = Solid((0, -1.05, -0.12), (1.10, 1.05, 0.95), 0.0110)
     s.ball((0, -0.28, 0.10), (0.98, 0.72, 0.62), 0.05)
     s.ball((-0.40, -0.02, 0.20), (0.46, 0.46, 0.44), 0.12, (0, 8, 20))
@@ -2479,7 +2480,7 @@ def bones():
     return [ob, ribs]
 
 
-KINDS = {f.__name__: f for f in (furrowback, trenchweaver, floewinder, veilwing, mirewallow, ornadon, gloamstrider, beyunga, rimbore, cave_mouth, bones)}
+KINDS = {f.__name__: f for f in (gonda, ingalomber, lacereon, scrimador, mirewallow, ornadon, archnid, beyunga, rimbore, cave_mouth, bones)}
 
 
 # --- Out ------------------------------------------------------------------------------------------------

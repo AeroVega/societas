@@ -1292,7 +1292,7 @@ bool Society::load_appendix(ByteReader &r, int cells, bool before_people, uint32
         return false;
     }
     legends = legends::State{};  // (a world from before version 62 has none: its past is told already)
-    if (version >= 62 && !legends.load(r, cells, version >= 63)) {  // 63: the gloamstrider's hunts
+    if (version >= 62 && !legends.load(r, cells, version >= 63)) {  // 63: the archnid's hunts
         error = "corrupt legends";
         return false;
     }

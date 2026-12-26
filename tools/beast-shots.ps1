@@ -1,5 +1,5 @@
 # Pictures (and with -Film a short film) of the legendary beasts where they live (game/scripts/legends/beast_shots.gd).
-#   tools/beast-shots.ps1 -Save <path.societas> [-Out build/beasts] [-Kinds furrowback,veilwing] [-Only high|far|near] [-Film] [-Flight] [-Measure] [-Charted] [-Traces] [-Told]
+#   tools/beast-shots.ps1 -Save <path.societas> [-Out build/beasts] [-Kinds gonda,scrimador] [-Only high|far|near] [-Film] [-Flight] [-Measure] [-Charted] [-Traces] [-Told]
 #                         [-Graphics 0|1|2] [-TimeoutMinutes 10]
 # -Told takes the Chronicle's last entry about one instead. A kind the world does not have is set down in the nearest country that suits it. The save is only read.
 param(

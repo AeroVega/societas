@@ -4,12 +4,12 @@ importer="scene"
 importer_version=1
 type="PackedScene"
 uid="uid://dudd7l70ngrlo"
-path="res://.godot/imported/furrowback.glb-a602b236a6d92db81156cf959d5b8d19.scn"
+path="res://.godot/imported/gonda.glb-77c716b892d653bd8750e4220d67a955.scn"
 
 [deps]
 
-source_file="res://assets/art/legends/furrowback.glb"
-dest_files=["res://.godot/imported/furrowback.glb-a602b236a6d92db81156cf959d5b8d19.scn"]
+source_file="res://assets/art/legends/gonda.glb"
+dest_files=["res://.godot/imported/gonda.glb-77c716b892d653bd8750e4220d67a955.scn"]
 
 [params]
 

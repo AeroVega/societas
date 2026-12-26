@@ -39,7 +39,7 @@ void spine_up(inout vec3 p, inout vec3 n, float z0, float off, float slope) {
 	n = vec3(n.x, n.y * c - n.z * s, n.z * c + n.y * s);
 }
 
-// Where the middle of one of the trenchweaver's arms lies off its line at rest: x outward, y along its flat, z up.
+// Where the middle of one of the ingalomber's arms lies off its line at rest: x outward, y along its flat, z up.
 vec3 arm_at(float t, float k, float up_way, float T) {
 	float reach = 0.5 + 0.5 * sin(T * 0.21 + k * 2.4);
 	float outward = 2.0 * ((0.10 + 0.22 * reach) * t * t + 0.085 * t * sin(6.6 * t - T * 0.62 + k * 1.9));

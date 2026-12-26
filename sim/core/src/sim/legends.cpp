@@ -34,19 +34,19 @@ double band(double lo0, double lo1, double hi1, double hi0, double x) { return r
 constexpr KindRules kRules[kKinds] = {
     // id, name, words, sea, temper, length, mass, gravity, air, lifespan, mature, births,
     //   home, least, range, most, roam, arise, last, head start, notice, sign, sight, harm, harm most, hunted
-    {"furrowback", "Furrowback", "the thing under the sand", false, Temper::Dangerous, 136.0, 110.0, 0.55, 0.0, 240.0, 40.0, 0.045,
+    {"gonda", "Gonda", "the thing under the sand", false, Temper::Dangerous, 136.0, 110.0, 0.55, 0.0, 240.0, 40.0, 0.045,
      3.0e4, 1.2e6, 2.5e6, 24, 90.0, 1.4e-4, 60.0, 140.0, 80.0, 0.010, 0.0018, 0.0016, 6.0, 0.0},
-    {"trenchweaver", "Trenchweaver", "the arms of the deep", true, Temper::Dangerous, 184.0, 95.0, 0.0, 0.0, 160.0, 25.0, 0.065,
+    {"ingalomber", "Ingalomber", "the arms of the deep", true, Temper::Dangerous, 184.0, 95.0, 0.0, 0.0, 160.0, 25.0, 0.065,
      8.0e5, 6.0e7, 2.5e7, 28, 420.0, 1.4e-4, 60.0, 0.0, 260.0, 0.006, 0.0016, 0.0014, 9.0, 0.0},
-    {"floewinder", "Floewinder", "the long back in the warm shallows", true, Temper::Defensive, 112.0, 40.0, 0.0, 0.0, 130.0, 18.0, 0.075,
+    {"lacereon", "Lacereon", "the long back in the warm shallows", true, Temper::Defensive, 112.0, 40.0, 0.0, 0.0, 130.0, 18.0, 0.075,
      7.0e4, 9.0e5, 4.0e6, 26, 300.0, 3.3e-4, 60.0, 60.0, 160.0, 0.012, 0.0030, 0.0012, 4.0, 0.10},
-    {"veilwing", "Veilwing", "the leaf that flies", false, Temper::Defensive, 28.0, 0.16, 0.8, 0.45, 90.0, 12.0, 0.120,
+    {"scrimador", "Scrimador", "the leaf that flies", false, Temper::Defensive, 28.0, 0.16, 0.8, 0.45, 90.0, 12.0, 0.120,
      3.0e4, 8.0e5, 1.5e6, 30, 120.0, 1.7e-4, 60.0, 180.0, 60.0, 0.004, 0.0028, 0.0010, 2.0, 0.05},
     {"mirewallow", "Mirewallow", "the old one in the water", false, Temper::Defensive, 52.0, 24.0, 0.7, 0.0, 180.0, 30.0, 0.070,
      9.0e3, 2.5e5, 5.0e5, 24, 40.0, 2.8e-4, 60.0, 60.0, 45.0, 0.012, 0.0024, 0.0012, 3.0, 0.10},
     {"ornadon", "Ornadon", "the walking hill", false, Temper::Peaceful, 48.0, 70.0, 1.0, 0.0, 180.0, 28.0, 0.065,
      3.0e4, 1.2e6, 2.0e6, 24, 60.0, 1.2e-3, 60.0, 200.0, 70.0, 0.010, 0.0060, 0.0, 0.0, 0.10},
-    {"gloamstrider", "Gloamstrider", "the knocking in the hill", false, Temper::Dangerous, 22.0, 0.45, 0.9, 0.0, 110.0, 16.0, 0.085,
+    {"archnid", "Archnid", "the knocking in the hill", false, Temper::Dangerous, 22.0, 0.45, 0.9, 0.0, 110.0, 16.0, 0.085,
      1.0e4, 3.0e5, 5.0e5, 28, 12.0, 7.0e-4, 60.0, 120.0, 32.0, 0.010, 0.0010, 0.050, 12.0, 0.0},
     {"beyunga", "Beyunga", "the island that dives", true, Temper::Peaceful, 232.0, 2400.0, 0.0, 0.0, 400.0, 60.0, 0.030,
      2.4e5, 4.0e6, 8.0e6, 20, 260.0, 4.6e-4, 60.0, 100.0, 200.0, 0.005, 0.0045, 0.0010, 12.0, 0.05},
@@ -160,9 +160,9 @@ double Habitats::fit(SocietyWorld &world, int kind, int cell) const {
     if (rules(kind).sea) {
         if (h > 0.0) return 0.0;
         switch (kind) {
-            case kTrenchweaver:  // the abyss, whatever the water above it, but not under the ice
+            case kIngalomber:  // the abyss, whatever the water above it, but not under the ice
                 return ramp(2300.0, 3600.0, -h) * ramp(1.0, 5.0, t);
-            case kFloewinder:  // warm shallow water on a shelf: it has no gills to dive below about 260 m
+            case kLacereon:  // warm shallow water on a shelf: it has no gills to dive below about 260 m
                 return band(22.0, 25.0, 31.0, 34.0, t) * band(10.0, 40.0, 150.0, 260.0, -h) * (shelf_[c] ? 1.0 : 0.3);
             case kBeyunga:  // cold water that wells up off a coast and feeds the plankton
                 return shelf_[c] ? band(1.0, 4.0, 15.0, 19.0, t) * ramp(0.35, 1.3, cold_[c]) * ramp(40.0, 120.0, -h) : 0.0;
@@ -174,10 +174,10 @@ double Habitats::fit(SocietyWorld &world, int kind, int cell) const {
     }
     if (h <= 0.0 || (world.drainage().lake[c] && kind != kMirewallow)) return 0.0;
     switch (kind) {
-        case kFurrowback:  // loose sand: hot, all but rainless, and level
+        case kGonda:  // loose sand: hot, all but rainless, and level
             return (1.0 - ramp(90.0, 210.0, rain)) * ramp(13.0, 19.0, t) * (1.0 - ramp(4.0, 11.0, world.slope_m_per_km(cell))) *
                    (1.0 - ramp(1300.0, 2200.0, h));
-        case kVeilwing:  // tall evergreen forest that has stood for ages
+        case kScrimador:  // tall evergreen forest that has stood for ages
             return world.land(cell).biome == kBiomeTropicalRainforest
                        ? ramp(1700.0, 2300.0, rain) * ramp(20.5, 23.5, t) * ramp(0.3, 0.55, world.land(cell).forest) * (1.0 - ramp(700.0, 1500.0, h))
                        : 0.0;
@@ -192,7 +192,7 @@ double Habitats::fit(SocietyWorld &world, int kind, int cell) const {
             return world.land(cell).biome == kBiomeBorealForest
                        ? ramp(0.2, 0.45, world.land(cell).forest) * (1.0 - ramp(8.0, 22.0, world.slope_m_per_km(cell))) * (1.0 - ramp(1400.0, 2400.0, h))
                        : 0.0;
-        case kGloamstrider:  // caves: limestone in hills, with rain enough to have carved it and to carry food down
+        case kArchnid:  // caves: limestone in hills, with rain enough to have carved it and to carry food down
             return cave_[c] * ramp(500.0, 900.0, rain) * ramp(1.0, 7.0, t) * band(3.0, 8.0, 45.0, 80.0, world.slope_m_per_km(cell)) *
                    band(60.0, 200.0, 2200.0, 3000.0, h);
         default: return 0.0;

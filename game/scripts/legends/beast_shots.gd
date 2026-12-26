@@ -7,9 +7,9 @@ extends "res://scripts/settlement_shots.gd"
 # What to catch it at: its period and the moment in it (BeastView._live), how far off the close picture stands
 # (body lengths), from which side (degrees from its nose) and how high (degrees).
 const POSES := {
-	"furrowback": [150.0, 0.30, 1.35, 38.0, 17.0], "trenchweaver": [170.0, 0.34, 1.55, 100.0, 30.0], "floewinder": [95.0, 0.33, 1.4, 68.0, 14.0],
-	"veilwing": [26.0, 0.14, 5.8, 70.0, 50.0], "mirewallow": [120.0, 0.25, 2.3, 50.0, 26.0], "ornadon": [100.0, 0.65, 2.3, 76.0, 13.0],
-	"gloamstrider": [1.0, 0.0, 5.2, 19.0, 16.0], "beyunga": [420.0, 0.35, 1.25, 58.0, 27.0], "rimbore": [150.0, 0.66, 1.6, 38.0, 11.0]}
+	"gonda": [150.0, 0.30, 1.35, 38.0, 17.0], "ingalomber": [170.0, 0.34, 1.55, 100.0, 30.0], "lacereon": [95.0, 0.33, 1.4, 68.0, 14.0],
+	"scrimador": [26.0, 0.14, 5.8, 70.0, 50.0], "mirewallow": [120.0, 0.25, 2.3, 50.0, 26.0], "ornadon": [100.0, 0.65, 2.3, 76.0, 13.0],
+	"archnid": [1.0, 0.0, 5.2, 19.0, 16.0], "beyunga": [420.0, 0.35, 1.25, 58.0, 27.0], "rimbore": [150.0, 0.66, 1.6, 38.0, 11.0]}
 const FILM_FPS := 15
 const FILM_S := 6.0
 const FLIGHT_S := 9.0
@@ -41,13 +41,13 @@ func run(main_node: Node, opts: Dictionary) -> int:
 	if opts.has("told"):
 		return await _what_is_told()
 	var kinds: PackedStringArray = String(opts.get("kinds", ",".join(BeastView.ORDER))).split(",", false)
-	if "floewinder" in kinds:
+	if "lacereon" in kinds:
 		_bay_spot = _bay()
 	if "rimbore" in kinds:
 		_ice_spot = _ice_edge()
 	for kind in kinds:
 		if _living(kind).is_empty():
-			main.sim.place_beast(kind, _bay_spot if kind == "floewinder" else _ice_spot if kind == "rimbore" else main.rig.target)
+			main.sim.place_beast(kind, _bay_spot if kind == "lacereon" else _ice_spot if kind == "rimbore" else main.rig.target)
 	var from := Time.get_ticks_msec()
 	while Time.get_ticks_msec() - from < 8000 and Array(kinds).any(func(k): return _living(k).is_empty()):
 		await tree.process_frame
@@ -84,7 +84,7 @@ func _what_is_told() -> int:
 	return 0
 
 
-# A warm bay for the floewinder's picture: water 50 to 160 m deep in the tropics, with land within
+# A warm bay for the lacereon's picture: water 50 to 160 m deep in the tropics, with land within
 # 20 km on some sides and open sea on the others. Also sets which way the land lies (east, north).
 func _bay() -> Vector3:
 	var km := _planet_km()
@@ -244,8 +244,8 @@ func _portrait(kind: String, row: Dictionary, opts: Dictionary) -> bool:
 			break
 		main.flow_time += 1.0 / 30.0
 		await tree.process_frame
-	if kind == "floewinder" or kind == "rimbore":
-		var bay: bool = kind == "floewinder"
+	if kind == "lacereon" or kind == "rimbore":
+		var bay: bool = kind == "lacereon"
 		_move_to(a, _bay_spot if bay else _ice_spot, _bay_land if bay else _ice_land, deg_to_rad(float(pose[3])))
 		a.struck = -1
 		main.sun_hold = _sun_of(a.dir, [130.0, sun_up])
@@ -271,7 +271,7 @@ func _portrait(kind: String, row: Dictionary, opts: Dictionary) -> bool:
 		await _picture("%s_%s" % [kind, shot[0]])
 		if main.rig.driven():
 			main.rig.release(0.0)
-		if kind == "gloamstrider" and shot[0] == "near":      # and out in the dark, when it goes about
+		if kind == "archnid" and shot[0] == "near":      # and out in the dark, when it goes about
 			main.sun_hold = _sun_of(a.dir, [130.0, -9.0])
 			for _i in 30:
 				await tree.process_frame
@@ -280,7 +280,7 @@ func _portrait(kind: String, row: Dictionary, opts: Dictionary) -> bool:
 			await _picture("%s_night" % kind)
 			main.sun_hold = _sun_of(a.dir, [130.0, 42.0])
 	if opts.has("film"):
-		if kind == "gloamstrider":
+		if kind == "archnid":
 			main.sun_hold = _sun_of(a.dir, [130.0, -6.0])
 			await _settle(a.dir)
 		await _film_of(kind, a, maxf(float(pose[2]) * length, 115.0) / 1000.0 / km, deg_to_rad(float(pose[3])), deg_to_rad(float(pose[4])))
@@ -390,16 +390,16 @@ func _film_of(kind: String, a: Dictionary, away: float, off: float, tilt: float)
 	var start := atan2(a.heading.x, a.heading.y) + PI + off
 	_look(a, away, off, tilt)
 	await _settle(a.dir)
-	var seconds := 10.0 if kind == "gloamstrider" else FILM_S      # let the whole echo die away
+	var seconds := 10.0 if kind == "archnid" else FILM_S      # let the whole echo die away
 	for i in int(seconds * FILM_FPS):
 		main.flow_time += 1.0 / FILM_FPS
 		_look(a, away, start + 0.05 * i / FILM_FPS - atan2(a.heading.x, a.heading.y) - PI, tilt)
 		await tree.process_frame
-		if kind == "gloamstrider":      # a call starting on the first frame, without a sound device
+		if kind == "archnid":      # a call starting on the first frame, without a sound device
 			await RenderingServer.frame_pre_draw
 			a.mat.set_shader_parameter("act", float(i) / FILM_FPS)
 		await RenderingServer.frame_post_draw
-		if kind == "gloamstrider":
+		if kind == "archnid":
 			assert(is_equal_approx(a.mat.get_shader_parameter("act"), float(i) / FILM_FPS))
 		main.get_viewport().get_texture().get_image().save_jpg(folder.path_join("%03d.jpg" % i), 0.92)
 

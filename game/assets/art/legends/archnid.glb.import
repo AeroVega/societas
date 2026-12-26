@@ -3,13 +3,13 @@
 importer="scene"
 importer_version=1
 type="PackedScene"
-uid="uid://ctvh2e4dedus8"
-path="res://.godot/imported/veilwing.glb-2ce5e5ada462da8a5b5c0f55a5a9f738.scn"
+uid="uid://c3o3kjhuomfeh"
+path="res://.godot/imported/archnid.glb-17595cfbc3e3839ee2f525afd5a9aa5d.scn"
 
 [deps]
 
-source_file="res://assets/art/legends/veilwing.glb"
-dest_files=["res://.godot/imported/veilwing.glb-2ce5e5ada462da8a5b5c0f55a5a9f738.scn"]
+source_file="res://assets/art/legends/archnid.glb"
+dest_files=["res://.godot/imported/archnid.glb-17595cfbc3e3839ee2f525afd5a9aa5d.scn"]
 
 [params]
 

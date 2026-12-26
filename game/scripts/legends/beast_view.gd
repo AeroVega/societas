@@ -13,7 +13,7 @@ const REFRESH_MS := 400
 const HELD_KM := 16.0           # an animal already found is not moved while the camera is this near
 const MOST := [2, 3, 4]         # animals drawn at once, by graphics preset
 const CAVE_SCALE := 4.0
-const HUNT_OFF_M := 120.0       # how far outside a village a hunting gloamstrider circles
+const HUNT_OFF_M := 120.0       # how far outside a village a hunting archnid circles
 const SNOW_SPILLS := 22         # places round an ornadon's rim that snow pours from
 const SNOW_FLAKES := 260        # to each
 const KRILL_THREADS := 18        # winding in to a beyunga's mouth
@@ -24,18 +24,18 @@ const STRIKE := 0.555           # and how far through it the ice gives
 const STILL := 9                # the shaders' number for what lies still (beast_body.gdshaderinc)
 const ICE := 10                 # ..and for broken ice
 const FASTEST := 1.6 / 52.0     # years a second: past this a season goes by too fast for an animal to be seen
-const ORDER := ["furrowback", "trenchweaver", "floewinder", "veilwing", "mirewallow", "ornadon", "gloamstrider", "beyunga", "rimbore"]
+const ORDER := ["gonda", "ingalomber", "lacereon", "scrimador", "mirewallow", "ornadon", "archnid", "beyunga", "rimbore"]
 # unit: metres to one unit of its model. loop: radius (m) of its round. pace: metres a second. stride: metres.
 # track: half width and length of its trail (m). body: half width and length where the water meets it, and how
 # far ahead of the middle that lies. deep: metres of sea it needs.
 const KINDS := {
-	"furrowback": {"unit": 136.0 / 2.04, "loop": 760.0, "pace": 2.6, "stride": 52.0, "track": Vector2(60.0, 2400.0)},
-	"trenchweaver": {"unit": 184.0 / 3.30, "loop": 160.0, "pace": 0.4, "stride": 80.0, "sea": true, "deep": 160.0, "body": Vector3(9.6, 28.0, 20.0), "murk": 0.085},
-	"floewinder": {"unit": 112.0 / 2.72, "loop": 150.0, "pace": 2.4, "stride": 52.0, "sea": true, "deep": 65.0, "body": Vector3(8.6, 38.0, -6.0), "murk": 0.11},
-	"veilwing": {"unit": 28.0 / 2.10, "loop": 240.0, "pace": 8.0, "stride": 104.0},
+	"gonda": {"unit": 136.0 / 2.04, "loop": 760.0, "pace": 2.6, "stride": 52.0, "track": Vector2(60.0, 2400.0)},
+	"ingalomber": {"unit": 184.0 / 3.30, "loop": 160.0, "pace": 0.4, "stride": 80.0, "sea": true, "deep": 160.0, "body": Vector3(9.6, 28.0, 20.0), "murk": 0.085},
+	"lacereon": {"unit": 112.0 / 2.72, "loop": 150.0, "pace": 2.4, "stride": 52.0, "sea": true, "deep": 65.0, "body": Vector3(8.6, 38.0, -6.0), "murk": 0.11},
+	"scrimador": {"unit": 28.0 / 2.10, "loop": 240.0, "pace": 8.0, "stride": 104.0},
 	"mirewallow": {"unit": 52.0 / 2.10, "loop": 70.0, "pace": 0.55, "stride": 14.4, "track": Vector2(18.4, 200.0)},
 	"ornadon": {"unit": 48.0 / 2.72, "loop": 240.0, "pace": 0.7, "stride": 16.0, "track": Vector2(15.0, 800.0)},
-	"gloamstrider": {"unit": 22.0 / 2.40, "loop": 40.0, "pace": 0.55, "stride": 7.6},
+	"archnid": {"unit": 22.0 / 2.40, "loop": 40.0, "pace": 0.55, "stride": 7.6},
 	"beyunga": {"unit": 232.0 / 2.182, "loop": 420.0, "pace": 1.1, "stride": 184.0, "sea": true, "deep": 120.0, "body": Vector3(24.0, 82.0, 30.0), "murk": 0.022,
 		"absorb": Vector3(0.115, 0.022, 0.017), "gleam": 1.8, "krill": true, "wake": 0.4},
 	# lead: half the width of the open water it keeps along its round, where the sea is frozen
@@ -44,11 +44,11 @@ const KINDS := {
 }
 # Where each limb is rooted, in the model's units (assets/art/src/legendary_beasts.py), the right one of each pair.
 const HIPS := {
-	"furrowback": [Vector3(0.14, 0.50, 0.15), Vector3(0.14, 0.22, 0.15), Vector3(0.12, -0.07, 0.15), Vector3(0.09, -0.35, 0.15)],
-	"floewinder": [Vector3(0.15, 0.50, 0.05), Vector3(0.12, -0.27, 0.035), Vector3(0.004, -1.37, 0.108)],
+	"gonda": [Vector3(0.14, 0.50, 0.15), Vector3(0.14, 0.22, 0.15), Vector3(0.12, -0.07, 0.15), Vector3(0.09, -0.35, 0.15)],
+	"lacereon": [Vector3(0.15, 0.50, 0.05), Vector3(0.12, -0.27, 0.035), Vector3(0.004, -1.37, 0.108)],
 	"mirewallow": [Vector3(0.23, 0.33, 0.12), Vector3(0.17, -0.30, 0.11)],
 	"ornadon": [Vector3(0.27, 0.39, 0.58), Vector3(0.27, -0.52, 0.58)],
-	"gloamstrider": [Vector3(0.26, 0.43, 0.63), Vector3(0.29, 0.26, 0.58), Vector3(0.30, 0.07, 0.56), Vector3(0.29, -0.11, 0.55), Vector3(0.27, -0.26, 0.52), Vector3(0.256, 0.67, 0.521)],
+	"archnid": [Vector3(0.26, 0.43, 0.63), Vector3(0.29, 0.26, 0.58), Vector3(0.30, 0.07, 0.56), Vector3(0.29, -0.11, 0.55), Vector3(0.27, -0.26, 0.52), Vector3(0.256, 0.67, 0.521)],
 	"beyunga": [Vector3(0.17, 0.29, -0.12), Vector3(0.08, -0.39, -0.055)],
 	"rimbore": [Vector3(0.17, 0.43, -0.14), Vector3(0.016, -0.815, 0.0)],
 }
@@ -274,7 +274,7 @@ func _spot(at: Vector3, kind: String, rng: RandomNumberGenerator) -> Vector3:
 			var water: Dictionary = main.sim.water_at(dir)
 			if float(water.get("lake_m", -1e9)) > high + (1.5 if kind == "mirewallow" else -0.5):
 				score -= 30.0
-			var reach := 60.0 * CAVE_SCALE if kind == "gloamstrider" else 170.0
+			var reach := 60.0 * CAVE_SCALE if kind == "archnid" else 170.0
 			var h := PackedFloat64Array()
 			for j in 6:
 				h.append(main.sim.ground_height_m((dir + ((f[2] as Vector3) * cos(j * TAU / 6.0) + (f[1] as Vector3) * sin(j * TAU / 6.0)) * reach * _metre).normalized()))
@@ -283,11 +283,11 @@ func _spot(at: Vector3, kind: String, rng: RandomNumberGenerator) -> Vector3:
 				steep = maxf(steep, absf(h[j] - h[j + 3]) / (2.0 * reach) * RegionView.EXAGGERATION)
 			if kind == "mirewallow":        # where the trees stand back from the water
 				score += 5.0 * smoothstep(0.62, 0.80, _glade(dir))
-			if kind == "gloamstrider":      # an outcrop on a slope, in the open
+			if kind == "archnid":      # an outcrop on a slope, in the open
 				score += 8.0 * smoothstep(0.70, 0.84, _glade(dir)) - absf(steep - 0.22) * 20.0
 			else:
-				score -= steep * (6.0 if kind == "veilwing" else 25.0)
-			if kind == "veilwing":           # over the thick of the wood
+				score -= steep * (6.0 if kind == "scrimador" else 25.0)
+			if kind == "scrimador":           # over the thick of the wood
 				score -= 8.0 * smoothstep(0.55, 0.80, _glade(dir))
 			score -= out / 2600.0
 		if score > best_score:
@@ -305,7 +305,7 @@ func _glade(dir: Vector3) -> float:
 func _settle(row: Dictionary) -> Dictionary:
 	var kind: String = row.kind
 	var mesh := _mesh(kind)
-	if mesh == null or (kind == "gloamstrider" and _mesh("cave_mouth") == null):
+	if mesh == null or (kind == "archnid" and _mesh("cave_mouth") == null):
 		return {}
 	var k: Dictionary = KINDS[kind]
 	var rng := RandomNumberGenerator.new()
@@ -339,7 +339,7 @@ func _settle(row: Dictionary) -> Dictionary:
 		_sea_marks(a, rng)
 	elif hunting:      # in the open, far from its cave: it is only there after dark
 		a.merge({"hunting": true, "door": Vector2.ZERO, "yard": Vector2.ZERO, "facing": Vector2.RIGHT})
-	elif kind == "gloamstrider":
+	elif kind == "archnid":
 		_cave(a, rng)
 	elif kind == "mirewallow":
 		_bank(a)
@@ -481,19 +481,19 @@ func _live(a: Dictionary, delta: float, frame: float, slow: bool, sun: Vector3) 
 	var want := {"effort": 1.0, "act": 0.0, "sink": 0.0}
 	var c := 0.0
 	match a.kind:
-		"furrowback":
+		"gonda":
 			c = fposmod((_clock + a.own) / 150.0, 1.0)
 			want.sink = 0.055 * unit + 0.36 * unit * smoothstep(0.78, 0.84, c) * (1.0 - smoothstep(0.93, 0.99, c))
-		"trenchweaver":
+		"ingalomber":
 			c = fposmod((_clock + a.own) / 170.0, 1.0)
 			var under := smoothstep(0.70, 0.78, c) * (1.0 - smoothstep(0.92, 0.99, c))
 			want = {"effort": 1.0, "act": 1.0 - under, "sink": lerpf(0.075, 1.15, under) * unit}
-		"floewinder":
+		"lacereon":
 			c = fposmod((_clock + a.own) / 95.0, 1.0)
 			var under := smoothstep(0.72, 0.79, c) * (1.0 - smoothstep(0.93, 0.99, c))
 			var up := smoothstep(0.18, 0.26, c) * (1.0 - smoothstep(0.50, 0.58, c))
 			want = {"effort": 1.0 - 0.85 * up, "act": up, "sink": lerpf(0.055, 1.2, under) * unit}
-		"veilwing":
+		"scrimador":
 			c = fposmod((_clock + a.own) / 26.0, 1.0)
 			want.effort = smoothstep(0.0, 0.06, c) * (1.0 - smoothstep(0.26, 0.36, c))
 		"mirewallow":
@@ -503,7 +503,7 @@ func _live(a: Dictionary, delta: float, frame: float, slow: bool, sun: Vector3) 
 			c = fposmod((_clock + a.own) / 100.0, 1.0)
 			var feeding := smoothstep(0.30, 0.40, c) * (1.0 - smoothstep(0.93, 1.0, c))
 			want = {"effort": 1.0 - feeding, "act": feeding, "sink": 0.0}
-		"gloamstrider":
+		"archnid":
 			want.effort = night      # by day it keeps to the dark of the mouth
 			if Game.soundscape and not Game.settings.reduce_motion:
 				want.act = Game.soundscape.call_position(body.get_instance_id())
@@ -521,7 +521,7 @@ func _live(a: Dictionary, delta: float, frame: float, slow: bool, sun: Vector3) 
 	for key in want:
 		a[key] = want[key]
 	var moved: float = k.pace * a.effort * delta * (0.5 + 0.5 * size)
-	if a.kind == "veilwing":
+	if a.kind == "scrimador":
 		moved = k.pace * delta
 		a.gait += delta * 0.42 * a.effort
 	else:
@@ -529,7 +529,7 @@ func _live(a: Dictionary, delta: float, frame: float, slow: bool, sun: Vector3) 
 	a.walked += moved
 	var at := _path(a, a.walked)
 	var ahead := (_path(a, a.walked + 2.0) - at).normalized()
-	if a.kind == "gloamstrider":
+	if a.kind == "archnid":
 		var out := smoothstep(0.0, 1.0, night)
 		at = (a.door as Vector2).lerp(a.yard + at, out)
 		ahead = ((a.facing as Vector2).lerp(ahead, out)).normalized()
@@ -552,7 +552,7 @@ func _live(a: Dictionary, delta: float, frame: float, slow: bool, sun: Vector3) 
 	var up: Vector3 = a.tilt
 	var forward := Vector3(ahead.x, 0.0, -ahead.y)
 	forward = (forward - up * forward.dot(up)).normalized()
-	if a.kind == "veilwing":      # it leans into its turn
+	if a.kind == "scrimador":      # it leans into its turn
 		var turning := ahead.angle_to((_path(a, a.walked + 12.0) - at).normalized())
 		up = up.rotated(forward, clampf(-turning * 7.0, -0.55, 0.55))
 	body.transform = Transform3D(Basis(forward.cross(up).normalized(), up, -forward).scaled_local(Vector3.ONE * size),
@@ -570,10 +570,10 @@ func _live(a: Dictionary, delta: float, frame: float, slow: bool, sun: Vector3) 
 		if a.has("krill"):      # they are left behind when it dives
 			_give(a.krill, {"shown": a.show * (1.0 - smoothstep(0.08 * unit, 0.20 * unit, a.sink)), "sun_ws": sun, "up_ws": a.dir, "day_night": main.globe.day_night_shown})
 	else:
-		mat.set_shader_parameter("low", a.sink if a.kind in ["furrowback", "mirewallow"] else -100.0)
+		mat.set_shader_parameter("low", a.sink if a.kind in ["gonda", "mirewallow"] else -100.0)
 		if a.kind == "mirewallow":
 			mat.set_shader_parameter("cling", Color(0.16, 0.12, 0.075))
-		elif a.kind == "furrowback":
+		elif a.kind == "gonda":
 			mat.set_shader_parameter("cling", Color(0.80, 0.62, 0.42))
 	for r: Array in a.get("rocks", []):
 		_give(r[0].material_override, {"sun_ws": sun, "up_ws": a.dir, "day_night": main.globe.day_night_shown})
@@ -599,7 +599,7 @@ func _stand(a: Dictionary, at: Vector2, ahead: Vector2) -> void:
 	var across := (h[2] - h[3]) / (1.2 * half)
 	var up := Vector3(-(ahead.x * fore + side.x * across), 1.0, ahead.y * fore + side.y * across).normalized()
 	var high := (h[0] + h[1] + h[2] + h[3] + 2.0 * h[4]) / 6.0
-	if a.kind == "veilwing":
+	if a.kind == "scrimador":
 		up = Vector3.UP
 		a.over = 58.0 + 14.0 * sin(_clock * 0.11 + a.own)
 		high = maxf(maxf(h[0], h[1]), h[4]) + a.over
@@ -713,7 +713,7 @@ func _sea_marks(a: Dictionary, rng: RandomNumberGenerator) -> void:
 func _wet(a: Dictionary, at: Vector2, ahead: Vector2, sun: Vector3) -> void:
 	var about: MeshInstance3D = a.about
 	about.transform = Transform3D(Basis(Vector3(ahead.y, 0, ahead.x), Vector3.UP, Vector3(-ahead.x, 0, ahead.y)).scaled_local(Vector3(about.scale.x, 1.0, about.scale.x)), Vector3(at.x, 0.0, -at.y))
-	var top: float = {"trenchweaver": 0.175, "floewinder": 0.25, "beyunga": 0.19, "rimbore": 0.27}[a.kind] * a.k.unit
+	var top: float = {"ingalomber": 0.175, "lacereon": 0.25, "beyunga": 0.19, "rimbore": 0.27}[a.kind] * a.k.unit
 	var reared: float = maxf(a.act, 0.0) * 0.25 * a.k.unit if a.kind == "rimbore" else 0.0
 	var out := smoothstep(0.0, 0.4, (top + reared - a.sink) / top)
 	_give(about.material_override, {"broken": out, "speed": a.k.pace * a.effort, "shown": a.show, "sun_ws": sun, "up_ws": a.dir})
@@ -953,12 +953,12 @@ func _trace(row: Dictionary) -> Dictionary:
 	var kind: String = row.kind
 	var k: Dictionary = KINDS[kind]
 	var bones: bool = row.what == "bones"
-	if bones and kind in ["trenchweaver", "gloamstrider"]:
+	if bones and kind in ["ingalomber", "archnid"]:
 		return {}      # a ring in a cliff, a leg in a cave's wall: too small to be seen from here
 	var remains := "ornadon" if kind == "ornadon" else "bones"      # that one leaves its dome
 	if bones and _mesh(remains) == null:
 		return {}
-	if kind == "gloamstrider" and not bones and _mesh("cave_mouth") == null:
+	if kind == "archnid" and not bones and _mesh("cave_mouth") == null:
 		return {}
 	var rng := RandomNumberGenerator.new()
 	rng.seed = hash(row.key)
@@ -979,7 +979,7 @@ func _trace(row: Dictionary) -> Dictionary:
 		_lay_track(t)
 		if kind == "mirewallow":
 			_pools(t, rng)
-	elif kind == "gloamstrider":
+	elif kind == "archnid":
 		_cave(t, rng)
 	elif kind == "beyunga":
 		t.marks.append(_mark(t.node, 2, 1300.0, -29, {"stain": Color(0.07, 0.27, 0.27), "own": t.own}))

@@ -3,13 +3,13 @@
 importer="scene"
 importer_version=1
 type="PackedScene"
-uid="uid://c3o3kjhuomfeh"
-path="res://.godot/imported/gloamstrider.glb-e011f9ee39396a0eb4c433c51b3c8952.scn"
+uid="uid://ctvh2e4dedus8"
+path="res://.godot/imported/scrimador.glb-e23cfdf42d80709782f03173d5f98f46.scn"
 
 [deps]
 
-source_file="res://assets/art/legends/gloamstrider.glb"
-dest_files=["res://.godot/imported/gloamstrider.glb-e011f9ee39396a0eb4c433c51b3c8952.scn"]
+source_file="res://assets/art/legends/scrimador.glb"
+dest_files=["res://.godot/imported/scrimador.glb-e23cfdf42d80709782f03173d5f98f46.scn"]
 
 [params]
 

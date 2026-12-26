@@ -8,9 +8,9 @@ A planet's evolution may, very rarely, make a giant. There are nine kinds, each 
 
 Adult measurements are for a planet with Earth's gravity and air. "Home" is the connected good habitat a lineage needs to arise and last. The names are working names for developers. No player ever sees them: each people makes its own.
 
-### Furrowback, of the sand seas
+### Gonda, of the sand seas
 
-![A furrowback hauling itself over the dunes](legendary-beasts/furrowback.jpg)
+![A gonda hauling itself over the dunes](legendary-beasts/gonda.jpg)
 
 - **Body:** 136 m. No eyes. A gaping oval mouth ringed with teeth, hard shield plates the colour of the dunes that a spear can hardly get through, four pairs of ribbed fins that it hauls itself along with, and a row of horned chimneys on its back that stay clear of the sand to breathe.
 - **Home:** 1.2 million km² of hot, level, all but rainless sand.
@@ -20,9 +20,9 @@ Adult measurements are for a planet with Earth's gravity and air. "Home" is the 
 - **People:** dangerous on open sand. They learn to walk out of step and camp on rock.
 - **Life:** 240 years. Grown at 40.
 
-### Trenchweaver, of the deep ocean
+### Ingalomber, of the deep ocean
 
-![A trenchweaver under the surface at dusk](legendary-beasts/trenchweaver.jpg)
+![An ingalomber under the surface at dusk](legendary-beasts/ingalomber.jpg)
 
 - **Body:** 184 m with its arms. A cephalopod with a body like a lantern and eight arms like ribbons, frilled at the edges. It swims hind end first.
 - **Home:** 60 million km² of water deeper than about 2,300 m and never frozen.
@@ -32,16 +32,16 @@ Adult measurements are for a planet with Earth's gravity and air. "Home" is the 
 - **People:** dangerous to boats over the deep. Crews learn to cross by day, together, with no lamp.
 - **Life:** 160 years.
 
-### Floewinder, of the warm shallows
+### Lacereon, of the warm shallows
 
-![A floewinder in a tropical bay](legendary-beasts/floewinder.jpg)
+![A lacereon in a tropical bay](legendary-beasts/lacereon.jpg)
 
 - **Body:** 112 m. A long-necked swimmer with four great paddles and a humped back. Its slate hide is ringed in cream, a ragged pale crest runs down its neck and humps, two barbels hang from its jaw, and a crown of horn makes for a useful offensive weapon.
 - **Home:** 900,000 km² of shallow, warm tropical sea. It cannot live in cold or deep seas.
 - **Food and role:** fish and crustaceans on the continental shelves of the oceans. It has no gills to dive deep.
 - **Why so large:** heat. A long thick body retains warmth.
 - **Moving:** it swims in slow curves from bay to bay with its neck stretched ahead. When it surfaces to breathe it raises its head high and looks over its water.
-- **People:** nomadic, since it never calls one bay its forever home, but territorial at the bays it claims for a time. Coastal peoples learn to record its movements and temporarily divert trade away from a bay while the Floewinder occupies it.
+- **People:** nomadic, since it never calls one bay its forever home, but territorial at the bays it claims for a time. Coastal peoples learn to record its movements and temporarily divert trade away from a bay while the Lacereon occupies it.
 - **Life:** 130 years.
 
 ### Rimbore, of the ice margin
@@ -57,9 +57,9 @@ Adult measurements are for a planet with Earth's gravity and air. "Home" is the 
 - **Life:** usually 180 to 250 years, rarely 300. Grown at 35, old after 180. One calf at a time, raised over several years. The old wear their forehead plates down and carry deep scars.
 - **Legend:** one animal may keep the same leads open for centuries. Seals learn its road, birds come back to it and villages grow up beside it. A people can give it a name, count its comings and tell of it long after those who first saw it are dead. It is wholly indifferent.
 
-### Veilwing, of the rainforest canopy
+### Scrimador, of the rainforest canopy
 
-![A veilwing over the rainforest](legendary-beasts/veilwing.jpg)
+![A scrimador over the rainforest](legendary-beasts/scrimador.jpg)
 
 - **Body:** 28 m across the wings. A horned head with amber eyes, a hooked beak and a ribbed throat sac; an armoured, spined back; and one veined, leaf-green skin stretched on thorned, woody fingers, gold at the edge, with four false eyes.
 - **Home:** 800,000 km² of old tropical rainforest with more than about 1,700 mm of rain.
@@ -93,9 +93,9 @@ Adult measurements are for a planet with Earth's gravity and air. "Home" is the 
 - **People:** docile, though its size frightens those who do not know it. People who see it tend to settle near. It cannot run.
 - **Life:** 180 years. Its shell outlasts it.
 
-### Gloamstrider, of the caves
+### Archnid, of the caves
 
-![A gloamstrider at its cave](legendary-beasts/gloamstrider.jpg)
+![An archnid at its cave](legendary-beasts/archnid.jpg)
 
 - **Body:** 22 m across. Ten long spider-like legs in five pairs carry a vaulted abdomen under overlapping plates. The front pair ends in clawed knuckles for striking stone. Eight red eyes sit above a ring of teeth, with two hooked fangs and a pair of curled red feelers below.
 - **Home:** 300,000 km² of limestone hills with rain enough to have carved them.
@@ -107,7 +107,7 @@ Adult measurements are for a planet with Earth's gravity and air. "Home" is the 
 
 #### The hunt
 
-The Gloamstrider has its own rules in the game (`stalk` in `sim/core/src/sim/legends_season.cpp`).
+The Archnid has its own rules in the game (`stalk` in `sim/core/src/sim/legends_season.cpp`).
 
 - **Finding.** It takes the trail of a band or village it comes near. Only one hunts a given group, and one that is badly wounded waits until it has mended.
 - **How many.** It takes on no more than 500 people at once, and never a town or a city. If those it is hunting grow past that, it leaves them.
@@ -136,14 +136,14 @@ The nearest beast can be heard from up to 10 km away. Listen for a few seconds a
 
 | Beast | First call | Second call | Third call | Fourth, quieter call |
 | --- | --- | --- | --- | --- |
-| Furrowback | A dry, rattling bellow through five raised flues, then a snort | Three sharp blasts through the flues, the last a bellow | A low rattle that builds to a long hiss of escaping air | A hollow drone as wind passes over the flues |
-| Trenchweaver | A succession of deep pressure pulses from its siphon | Two bursts of quick, uneven pulses | A flurry of clicks that ends in a hollow pop | Muffled pulses that fade into deep water |
-| Floewinder | A territorial bark that drops into a growl and echoes off the bay walls | Two warning barks, the second drawn out into a snarl | A long hiss that sinks into a wet, rolling growl | A low, rippling throat rumble that fades and returns |
+| Gonda | A dry, rattling bellow through five raised flues, then a snort | Three sharp blasts through the flues, the last a bellow | A low rattle that builds to a long hiss of escaping air | A hollow drone as wind passes over the flues |
+| Ingalomber | A succession of deep pressure pulses from its siphon | Two bursts of quick, uneven pulses | A flurry of clicks that ends in a hollow pop | Muffled pulses that fade into deep water |
+| Lacereon | A territorial bark that drops into a growl and echoes off the bay walls | Two warning barks, the second drawn out into a snarl | A long hiss that sinks into a wet, rolling growl | A low, rippling throat rumble that fades and returns |
 | Rimbore | A long, rising whistle through the blowhole, then a knock on the ice | A rush of air and a softer whistle that bends down into a sigh | A rolling trill and a sharp breath through the blowhole | Two breaths through the ice with a faint whistle between them |
-| Veilwing | A hollow booming call with a wavering high note over it | Two low hoots under a long, high, falling whistle | A string of nasal honks that drop in pitch | A soft, hollow coo that carries across the canopy |
+| Scrimador | A hollow booming call with a wavering high note over it | Two low hoots under a long, high, falling whistle | A string of nasal honks that drop in pitch | A soft, hollow coo that carries across the canopy |
 | Mirewallow | A wet, rolling croak as its throat empties | Two bubbling croaks, the second running on and on | A fast, pulsing croak cut short by a gulp | Soft, bubbling gulps in short, uneven groups |
 | Ornadon | A pair of grinding grunts and the hiss of escaping breath | A long low grunt followed by a shorter, higher one | A soft trumpet that quavers and fades into a rumble | Slow, rumbling snores and long sighs |
-| Gloamstrider | Knuckles on stone, then a low bellow that rolls back from the cave walls | A strike on stone and a rasping roar that catches in its throat | A blow on stone, a shriek and a chattering growl | A light tap on stone and the ticking of plates rubbing together |
+| Archnid | Knuckles on stone, then a low bellow that rolls back from the cave walls | A strike on stone and a rasping roar that catches in its throat | A blow on stone, a shriek and a chattering growl | A light tap on stone and the ticking of plates rubbing together |
 | Beyunga | A great breath and a long, falling moan | A low hum that swells, dips and breaks off in a short murmur | A deep note that rises and hangs in the air | Two low moans that drift apart in pitch |
 
 ## What is so, and what people say
@@ -159,7 +159,7 @@ The simulation keeps two things apart (`sim/core/include/societas/sim/legends.h`
 | Signs | A village within reach of an animal finds tracks, sounds or odd water | A voice. A trace on the ground near that village for a year |
 | A story | Three signs over at least four years | A Chronicle entry, and a name of that people's own |
 | A sight | Someone meets it | An entry marked where the tellers live, and time may stop as it does for other stories. The animal can be found nearby that season |
-| Trouble | A meeting that kills one to twelve people, never more than 4% of a village. The Gloamstrider instead [hunts them](#the-hunt). A boat the Beyunga runs down can lose twelve. A Rimbore does this only by surfacing under a boat, or when it is hunted | An entry. That ground or water costs more to cross for up to 60 years, so routes bend round it. A Beyunga's accidents bend no routes |
+| Trouble | A meeting that kills one to twelve people, never more than 4% of a village. The Archnid instead [hunts them](#the-hunt). A boat the Beyunga runs down can lose twelve. A Rimbore does this only by surfacing under a boat, or when it is hunted | An entry. That ground or water costs more to cross for up to 60 years, so routes bend round it. A Beyunga's accidents bend no routes |
 | Safer ways | Three bad meetings, or four sights | An entry. Losses fall to about a third and the detour shortens |
 | A place in belief | A peaceful kind seen by people it has never harmed, or a harmful one met | A story that draws settlers, or keeps them away |
 | Told abroad | Contact with a people that has no such story | One entry, the first time only |
@@ -185,7 +185,7 @@ A suitable home is therefore common and an animal is rare. The measured odds are
 
 - The blue whale (30 m) lives on krill. Quetzalcoatlus spanned 10 to 11 m. Prionosuchus, an amphibian, was about 9 m long.
 - Large animals live long, breed slowly and need large ranges, so small populations are easily lost.
-- **Bent:** lineages here last longer than most real ones, every kind is larger than its real models, and even the cave animal spans a clearing. These are imagined proportions. The amount of meat a village can use has stayed the same. The Gloamstrider also follows people for months and comes for them night after night. No real animal does this. The Rimbore grazes weed at 74 m; Steller's sea cow, a real grazer of cold seas, was about 8 m.
+- **Bent:** lineages here last longer than most real ones, every kind is larger than its real models, and even the cave animal spans a clearing. These are imagined proportions. The amount of meat a village can use has stayed the same. The Archnid also follows people for months and comes for them night after night. No real animal does this. The Rimbore grazes weed at 74 m; Steller's sea cow, a real grazer of cold seas, was about 8 m.
 - **Not bent:** no magic, and no animal that exists for the player's sake.
 
 ## Working on them

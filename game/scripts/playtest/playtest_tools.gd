@@ -246,4 +246,5 @@ func next_beast() -> String:
 	_beast = (_beast + 1) % all.size()
 	var b: Dictionary = all[_beast]
 	main.rig.fly_to(b.at, 3.0 / float(main.state.get("params", {}).get("radius_km", 6371.0)))
-	return "%s, %d of %d, about %.0f m long" % [String(b.kind).capitalize(), _beast + 1, all.size(), b.length_m]
+	var species: Dictionary = SimCore.beast_kinds()[BeastView.ORDER.find(b.kind)]
+	return "%s, %d of %d, about %.0f m long" % [species.name, _beast + 1, all.size(), b.length_m]
