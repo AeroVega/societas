@@ -503,6 +503,11 @@ struct PlanetSurface {
 	vec3 emission;
 };
 
+// The sea before oxygen: green with iron, which stays dissolved in it as long as there is none.
+vec3 iron_sea(vec3 water) {
+	return mix(water, vec3(0.045, 0.155, 0.095) + water * vec3(0.55, 0.62, 0.30), u_early_air * 0.75);
+}
+
 // Procedural sky reflection colour for Fresnel ocean reflections, driven by sun
 // elevation, optical depth `tau_air`, and local haze/ash. Low down it is the air pass's own sky and clouds,
 // and the one passes into the other as that pass does (AirView.FULL to TOP).
@@ -520,6 +525,8 @@ vec3 sample_ocean_sky(vec3 refl_dir, vec3 up, vec3 sun, float ash, float haze) {
 	vec3 sky_ratio = clamp(tau_air / vec3(0.131, 0.199, 0.354), vec3(0.35), vec3(2.2));
 	vec3 zenith = vec3(0.08, 0.24, 0.52) * mix(vec3(1.0), sky_ratio, 0.35);
 	vec3 horizon = vec3(0.42, 0.62, 0.80) * mix(vec3(1.0), vec3(1.1, 0.95, 0.8), clamp(haze * 0.5, 0.0, 1.0));
+	zenith = mix(zenith, vec3(0.44, 0.28, 0.15), u_early_air);
+	horizon = mix(horizon, vec3(0.74, 0.53, 0.32), u_early_air);
 	vec3 day_sky = mix(horizon, zenith, pow(elev, 0.55));
 	// Warm sunset/sunrise reflection near the terminator.
 	vec3 dusk_sky = mix(vec3(0.92, 0.42, 0.16), vec3(0.28, 0.22, 0.36), pow(elev, 0.65));
@@ -946,6 +953,7 @@ PlanetSurface evaluate_true_colour_surface(
 			n_macro.r = sample_triplanar_scalar(terrain_noise_tex, up, tw, 11.0);
 		}
 		water_col += vec3(0.05, 0.10, 0.09) * shallow_sand * (0.65 + 0.35 * n_meso.r);
+		water_col = iron_sea(water_col);
 
 		// Preserve simulation's ocean currents, productive sea life, and steaming seas.
 		// In full orbit, orbit_look blends water_col at 10% weight and replaces wave normals with swell,
@@ -1050,6 +1058,7 @@ PlanetSurface evaluate_close_ocean(
 	float shallow_sand = exp(-depth_m / 60.0) * (1.0 - sea_ice_amt) * mix(0.65, 0.20, u_zoom_blend);
 	float n_meso_r = (shallow_sand > 0.001 || sea_ice_amt > 0.001) ? sample_triplanar_scalar(terrain_noise_tex, up, tw, 58.0) : 0.5;
 	water_col += vec3(0.05, 0.10, 0.09) * shallow_sand * (0.65 + 0.35 * n_meso_r);
+	water_col = iron_sea(water_col);
 	water_col = current_colour(water_col, up, current);
 	if (life.x < 1e6) {
 		float sea_life = smoothstep(0.1, 0.8, life.y) * life_shown(life.x, 60.0) * (1.0 - sea_ice_amt);
@@ -1158,6 +1167,7 @@ void orbit_look(vec3 up, vec3 macro_nw, float land, float above, float ice, floa
 		float deep = max(-above, 0.0);
 		vec3 sea = mix(vec3(0.0045, 0.0170, 0.0500), vec3(0.0100, 0.0420, 0.0880), exp(-deep / 2200.0));
 		sea = mix(sea, vec3(0.018, 0.150, 0.180), 0.90 * exp(-deep / 260.0));
+		sea = mix(sea, sea * vec3(1.2, 0.95, 0.46) + vec3(0.005, 0.021, 0.014), u_early_air);
 		sea = mix(sea, col, 0.10);
 		float water = on * open * (1.0 - land);
 		col = mix(col, sea, water);
@@ -1206,14 +1216,14 @@ void distant_air(vec3 up, vec3 view_ws, float view_dist, float km, float valley,
 	if (aerial > 0.001) {
 		float day = smoothstep(-0.06, 0.34, dot(up, sun_dir));
 		col *= 1.0 - 0.94 * aerial;
-		emit += mix(vec3(0.105, 0.175, 0.285), vec3(0.150, 0.160, 0.170), clamp(0.5 * air.y, 0.0, 1.0)) * aerial * day;
+		emit += mix(mix(vec3(0.105, 0.175, 0.285), vec3(0.150, 0.160, 0.170), clamp(0.5 * air.y, 0.0, 1.0)), vec3(0.235, 0.155, 0.085), u_early_air) * aerial * day;
 	}
 	// The last of the land and the sea goes into the pale haze that stands along the horizon (air.gdshader).
 	float limb = (1.0 - smoothstep(0.0, 0.13, dot(up, view_ws))) * aloft * u_air_on * lit * exp(-air.x) * (1.0 - 0.8 * u_air_mood.y);
 	if (limb > 0.001) {
 		limb *= limb;
 		col *= 1.0 - 0.8 * limb;
-		emit += vec3(0.090, 0.110, 0.125) * limb * smoothstep(-0.06, 0.34, dot(up, sun_dir));
+		emit += mix(vec3(0.090, 0.110, 0.125), vec3(0.135, 0.092, 0.050), u_early_air) * limb * smoothstep(-0.06, 0.34, dot(up, sun_dir));
 	}
 }
 

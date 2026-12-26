@@ -57,5 +57,5 @@ void fragment() {
 		float breath = 0.8 + 0.2 * sin(u_planet_time * 1.7 + v_at.x * 3.0);
 		EMISSION = vec3(1.0, 0.24, 0.035) * heat * (3.0 * crack + 0.55 * pow(hot, 7.0) + 0.05 * hot) * breath;
 	}
-	FOG = sea_fog(length(VERTEX), v_at.y);
+	FOG = veil(length(VERTEX), v_at, (INV_VIEW_MATRIX * vec4(VERTEX, 0.0)).xyz);
 }

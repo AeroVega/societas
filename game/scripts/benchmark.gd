@@ -152,7 +152,7 @@ func _enter_part2(tree: SceneTree) -> void:
 	Game.set_setting("attention", 0)
 	_choose_start_by_place()
 	main.begin_age_of_life()
-	while not main.in_ages():
+	while not main.in_ages() or main.journey.at < 0:
 		await tree.process_frame
 	main.journey.straight_to_people()
 	while not main.name_dialog.is_open and String(main.state["species"]["name"]) == "":
@@ -254,6 +254,10 @@ func _segment(tree: SceneTree, label: String, speed: int, sculpt: String) -> Dic
 			if best != Vector3.ZERO and best_d > 0.1:
 				fly_stops.append(best)
 	var fly_leg := -1
+	var worst_frames: Array = []
+	var prev_phases := {}
+	var prev_pipe_draw := int(Performance.get_monitor(Performance.PIPELINE_COMPILATIONS_DRAW))
+	var prev_pipe_spec := int(Performance.get_monitor(Performance.PIPELINE_COMPILATIONS_SPECIALIZATION))
 	while true:
 		await tree.process_frame
 		var now := Time.get_ticks_usec()
@@ -263,14 +267,46 @@ func _segment(tree: SceneTree, label: String, speed: int, sculpt: String) -> Dic
 		if t >= WARMUP_SECONDS:
 			if frames.is_empty():
 				main.profile = {}  # the main thread's timings cover the frames measured, not the settling
-			frames.append((now - prev) / 1000.0)
-			_proc_sum += Performance.get_monitor(Performance.TIME_PROCESS) * 1000.0
+				main.profile_frame = {}
+			var fms := (now - prev) / 1000.0
+			frames.append(fms)
+			var pms := Performance.get_monitor(Performance.TIME_PROCESS) * 1000.0
+			var gms := RenderingServer.viewport_get_measured_render_time_gpu(main.get_viewport().get_viewport_rid())
+			var vrcpu := RenderingServer.viewport_get_measured_render_time_cpu(main.get_viewport().get_viewport_rid())
+			var fscpu := RenderingServer.get_frame_setup_time_cpu()
+			var rcms := vrcpu + fscpu
+			_proc_sum += pms
 			_proc_n += 1
 			_draw_sum += Performance.get_monitor(Performance.RENDER_TOTAL_DRAW_CALLS_IN_FRAME)
 			_prim_sum += Performance.get_monitor(Performance.RENDER_TOTAL_PRIMITIVES_IN_FRAME)
-			_gpu_sum += RenderingServer.viewport_get_measured_render_time_gpu(main.get_viewport().get_viewport_rid())
-			_render_cpu_sum += RenderingServer.viewport_get_measured_render_time_cpu(main.get_viewport().get_viewport_rid()) \
-				+ RenderingServer.get_frame_setup_time_cpu()
+			_gpu_sum += gms
+			_render_cpu_sum += rcms
+			if main.profiling:
+				var pd := int(Performance.get_monitor(Performance.PIPELINE_COMPILATIONS_DRAW))
+				var ps := int(Performance.get_monitor(Performance.PIPELINE_COMPILATIONS_SPECIALIZATION))
+				if fms > 8.0 or worst_frames.size() < 8:
+					worst_frames.append({
+						"ms": snappedf(fms, 0.01),
+						"t": snappedf(t, 0.02),
+						"gpu": snappedf(gms, 0.01),
+						"vrcpu": snappedf(vrcpu, 0.01),
+						"fscpu": snappedf(fscpu, 0.01),
+						"rcpu": snappedf(rcms, 0.01),
+						"pipe_d": pd - prev_pipe_draw,
+						"pipe_s": ps - prev_pipe_spec,
+						"phases": main.profile_frame.duplicate(),
+						"prev_phases": prev_phases,
+					})
+					if worst_frames.size() > 24:
+						worst_frames.sort_custom(func(a, b): return float(a["ms"]) > float(b["ms"]))
+						worst_frames.resize(10)
+				prev_pipe_draw = pd
+				prev_pipe_spec = ps
+				prev_phases = main.profile_frame.duplicate()
+				main.profile_frame = {}
+		elif main.profiling:
+			prev_phases = main.profile_frame.duplicate()
+			main.profile_frame = {}
 		prev = now
 		if main.state.get("paused", false) and part2:
 			main.set_paused(false)
@@ -372,6 +408,10 @@ func _segment(tree: SceneTree, label: String, speed: int, sculpt: String) -> Dic
 				"roads": places._far_roads.visible and places._far_roads.mesh != null,
 				"pending_jobs": places._jobs.size(), "pending_uploads": places._pending.size()}
 		r["main_thread"] = prof
+		worst_frames.sort_custom(func(a, b): return float(a["ms"]) > float(b["ms"]))
+		if worst_frames.size() > 10:
+			worst_frames.resize(10)
+		r["worst_frames"] = worst_frames
 		main.profile = {}
 	if part2:
 		r["people"] = int(main.state.get("society", {}).get("population", 0))

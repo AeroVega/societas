@@ -14,9 +14,11 @@
 # The views file is {"shots": [{"name": n, "group": id or "dir": [x, y, z], "km": camera distance,
 # "heading": deg, "tilt": deg above the horizon, "sun": [bearing deg, height deg], "map": true}]}.
 # "lat" and "lon" (deg) name a place too. "ui": true keeps the interface, and "panel" opens one of its readings,
-# "page" the page of the settlement of that name;
+# "page" the page of the settlement of that name, "open" any page of the workspace, with its arguments in "about";
 # "clock" holds the drift of the weather at that many seconds. "forecast": tool holds weather over the place (or
 # over the community "for": id, or the first with "trouble": kind) and pictures the comparison as the game frames it.
+# "animal": a species' id looks at its nearest herd, and "lens" narrows the view so many times.
+# "cost": seconds, measures frames with the animals and without them instead of taking a picture.
 # "film": seconds and "to": {km, heading, tilt} film a move from the view to that pose, 30 pictures a second.
 # With "auto_tilt" the camera tips as the wheel would tip it.
 # A "trouble" without a forecast is a place like any other.
@@ -252,7 +254,7 @@ func _shots(views_path: String, save_name: String, only: String) -> int:
 		if v.has("forecast"):
 			await _forecast_shot(v)
 			continue
-		var at := _place_of(v)
+		var at := _place_of(v) if not v.has("animal") else await _animal_of(v)
 		if at == Vector3.ZERO:
 			printerr("settlement shots: no place for ", v["name"])
 			continue
@@ -296,6 +298,16 @@ func _shots(views_path: String, save_name: String, only: String) -> int:
 		main.set_overlay(int(v.get("overlay", 0)))
 		main.rig.frame(at, float(v["km"]) / _planet_km(), heading, deg_to_rad(float(v["tilt"])))
 		await _settle(at)
+		if v.has("animal"):
+			at = await _herd_near(v, at)
+			if at == Vector3.ZERO:
+				printerr("settlement shots: no animals for ", v["name"])
+				continue
+			main.rig.frame(at, float(v["km"]) / _planet_km(), heading, deg_to_rad(float(v["tilt"])))
+			main.sun_hold = _sun_of(at, v.get("sun", SUN))
+			await _settle(at)
+		main.rig.lens = float(v.get("lens", 1.0))
+		main.rig._lens_goal = main.rig.lens
 		if v.get("ui", false):
 			main.ui.show()
 			if v.has("panel") and not main.ui.shell.panel_open(v["panel"]):
@@ -305,18 +317,97 @@ func _shots(views_path: String, save_name: String, only: String) -> int:
 					if String(g.get("name", "")) == v["page"]:
 						main.ui.shell.open_place(int(g["id"]), false)
 				await tree.create_timer(2.5).timeout   # the cloud opens round it
+			if v.has("open"):
+				var about: Dictionary = v.get("about", {}).duplicate()
+				if about.has("species") and about["species"] is String:
+					about["species"] = main.sim.wildlife_index(about["species"])
+				main.ui.shell.open(v["open"], about)
 		else:
 			_hide_marks(bool(v.get("map", false)))
 		main.flow_time = float(v.get("clock", 30.0))
 		main.air.settle()
 		await _settle(at)
-		if v.has("film"):
+		if v.has("doing"):
+			at = await _herd_doing(v, at)
+			main.rig.frame(at, float(v["km"]) / _planet_km(), heading, deg_to_rad(float(v["tilt"])))
+			main.rig.lens = float(v.get("lens", 1.0))
+			main.rig._lens_goal = main.rig.lens
+		if v.has("cost"):
+			await _cost(v)
+		elif v.has("film"):
 			await _film(v, at)
 		elif v.has("lapse"):
 			await _lapse(v)
 		else:
 			await _picture(String(v["name"]))
 	return 0
+
+
+# Where to look for "animal": id (of sim/core wildlife_species.cpp), "" for whatever lives there: about "place"
+# (lat, lon) if there is one, or where the "nth" most of them live. "kept": id of a place, for the animals it keeps.
+func _animal_of(v: Dictionary) -> Vector3:
+	if v.has("group") or v.has("lat") or v.has("dir"):
+		return _place_of(v)
+	var best: PackedVector3Array = main.sim.wildlife_range(String(v["animal"]), int(v.get("nth", 0)) + 1)
+	return best[int(v.get("nth", 0))] if best.size() > int(v.get("nth", 0)) else Vector3.ZERO
+
+
+# The nearest herd of them, looked for from place to place about there.
+func _herd_near(v: Dictionary, about: Vector3) -> Vector3:
+	var f := RegionView.frame_at(about)
+	var kg: float = main.sim.wildlife_info(main.sim.wildlife_index(v["animal"])).get("kg", 200.0) if v["animal"] != "" else 200.0
+	var small := kg < 15.0
+	for k in 8:
+		var at := about
+		if k > 0:
+			var a := k * 2.4
+			at = (about + ((f[1] as Vector3) * cos(a) + (f[2] as Vector3) * sin(a)) * (0.5 if small else 1.6) * sqrt(k) / _planet_km()).normalized()
+			if v.has("group"):
+				break
+		var kind: int = main.sim.wildlife_index(v["animal"])
+		if kind >= 0 and not v.has("group"):
+			at = main.sim.wildlife_spot(kind, at, CameraRig.exaggeration_at(0.2 / _planet_km()))
+			if at == Vector3.ZERO:
+				continue
+		main.rig.frame(at, (0.2 if small else 0.5 if kg < 200.0 else 1.1) / _planet_km(), 0.0, deg_to_rad(50.0))
+		await _settle(at)
+		main.rig.lens = 4.0 if small else 1.0
+		main.rig._lens_goal = main.rig.lens
+		main.wildlife.drive = 0.1
+		for _i in 40:
+			await tree.process_frame
+		main.wildlife.drive = -1.0
+		var best := _nearest_herd(v, at)
+		if not best.is_empty():
+			print("WILDLIFE %s: %s x%d %s" % [v["name"], best["species"], best["count"], best["doing"]])
+			return best["direction"]
+	return Vector3.ZERO
+
+
+func _nearest_herd(v: Dictionary, at: Vector3) -> Dictionary:
+	var best := {}
+	for herd: Dictionary in main.sim.wildlife_shown():
+		if (v["animal"] == "" or herd["species"] == v["animal"]) and (int(herd["group"]) >= 0) == bool(v.get("kept", false)):
+			if best.is_empty() or (herd["direction"] as Vector3).distance_to(at) < (best["direction"] as Vector3).distance_to(at):
+				best = herd
+	return best
+
+
+# "doing" (moving, resting, fleeing, flying, stalking, chasing): waits, up to ten minutes of theirs, for the herd to do it.
+func _herd_doing(v: Dictionary, at: Vector3) -> Vector3:
+	main.wildlife.drive = 0.1
+	var herd := {}
+	for _i in 6000:
+		await tree.process_frame
+		herd = _nearest_herd(v, at)
+		if herd.is_empty() or herd["doing"] == v["doing"]:
+			break
+	for _i in 10:
+		await tree.process_frame   # they are under way
+	main.wildlife.drive = 0.0
+	herd = _nearest_herd(v, at)
+	print("WILDLIFE %s: %s" % [v["name"], herd.get("doing", "gone")])
+	return herd.get("direction", at)
 
 
 # A move at 30 pictures a second, whatever the computer manages: from the view's own pose to "to", its changed
@@ -332,11 +423,17 @@ func _film(v: Dictionary, at: Vector3) -> void:
 		var u := smoothstep(0.0, 1.0, i / float(count - 1))
 		var mix := func(key: String) -> float: return lerpf(float(v.get(key, 0.0)), float(to.get(key, 0.0)), u)
 		var dist := exp(lerpf(log(float(v["km"])), log(float(to["km"])), u)) / _planet_km()
+		if v.get("follow", false):
+			at = _nearest_herd(v, at).get("direction", at)
 		main.rig.frame(at, dist, deg_to_rad(mix.call("heading")), CameraRig.auto_tilt(dist) if v.get("auto_tilt", false) else deg_to_rad(mix.call("tilt")))
+		main.rig.lens = lerpf(float(v.get("lens", 1.0)), float(to.get("lens", 1.0)), u)
+		main.rig._lens_goal = main.rig.lens
 		main.flow_time += 1.0 / 30.0
 		main.air.film_step = 1.0 / 30.0
+		main.wildlife.drive = 1.0 / 30.0
 		await RenderingServer.frame_post_draw
 		main.air.film_step = 0.0
+		main.wildlife.drive = 0.0
 		var img: Image = main.get_viewport().get_texture().get_image()
 		if img.get_width() != WIDTH or img.get_height() != HEIGHT:
 			img.resize(WIDTH, HEIGHT, Image.INTERPOLATE_LANCZOS)
@@ -344,7 +441,44 @@ func _film(v: Dictionary, at: Vector3) -> void:
 		for _k in 2:
 			await tree.process_frame   # the land goes on loading between two pictures, as it would in play
 	main.air.film_step = -1.0
+	main.wildlife.drive = -1.0
 	print("filmed %s, %d pictures" % [v["name"], count])
+
+
+# What the animals in view cost: "cost" seconds with them and without them by turns, four times over, to one line.
+func _cost(v: Dictionary) -> void:
+	var view: RID = main.get_viewport().get_viewport_rid()
+	RenderingServer.viewport_set_measure_render_time(view, true)
+	DisplayServer.window_set_vsync_mode(DisplayServer.VSYNC_DISABLED)
+	var got := {false: [[], [], []], true: [[], [], []]}   # hidden or not: frame, CPU and GPU ms
+	for turn in 8:
+		var hidden := turn % 2 == 1
+		main.wildlife.hidden_for_test = hidden
+		for _i in 90:
+			await tree.process_frame   # herds stand again, and the last turn's frames leave the queue
+		var until := Time.get_ticks_msec() + int(float(v["cost"]) * 1000.0)
+		var last := Time.get_ticks_usec()
+		while Time.get_ticks_msec() < until:
+			await tree.process_frame
+			var now := Time.get_ticks_usec()
+			got[hidden][0].append((now - last) / 1000.0)
+			got[hidden][1].append(RenderingServer.viewport_get_measured_render_time_cpu(view))
+			got[hidden][2].append(RenderingServer.viewport_get_measured_render_time_gpu(view))
+			last = now
+	main.wildlife.hidden_for_test = false
+	for _i in 30:
+		await tree.process_frame
+	var drawn := 0
+	for herd: Dictionary in main.sim.wildlife_shown():
+		drawn += int(herd["count"])
+	for hidden: bool in [false, true]:
+		var cells := PackedStringArray()
+		for k in 3:
+			var ms: Array = got[hidden][k]
+			ms.sort()
+			cells.append("%s %.2f / %.2f / %.2f" % [["frame", "cpu", "gpu"][k], ms[ms.size() / 2], ms[int(ms.size() * 0.95)], ms[int(ms.size() * 0.99)]])
+		print("WILDLIFE cost %s, %s (%d in herds near): median / 95%% / 99%% ms: %s over %d frames" % [
+			v["name"], "without" if hidden else "with", drawn, ", ".join(cells), got[hidden][0].size()])
 
 
 # The first community with a trouble of this kind, or -1.
@@ -512,6 +646,8 @@ func _waiting(p: Object, s: Object) -> String:
 	var out := "" if main.region_view.is_settled() or not main.region_view._terrain.visible else "terrain "
 	if main.society_view.rivers_behind():
 		out += "rivers "
+	if not main.wildlife.ready_to_show():
+		out += "animals "
 	if not main.region_view.close:   # high over the land its models are away, and nothing works through what waits
 		return out
 	if main.society_view.trade._task >= 0:
@@ -541,6 +677,10 @@ func _diff(a: Image, b: Image) -> float:
 
 
 func _survey() -> void:
+	for g in main.groups():
+		for k: Dictionary in main.sim.wildlife_kept(int(g["id"])):
+			if k["tame"]:
+				print("SETTLEMENTS keeps %d %s pop %.0f: %s bond %.2f stock %.2f %s" % [g["id"], g.get("name", ""), g.get("population", 0.0), k["species"], k["bond"], k["stock"], k["line"]])
 	var sites := []
 	var outlying := []
 	for g in main.groups():

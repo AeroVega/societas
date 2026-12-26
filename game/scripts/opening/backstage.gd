@@ -11,14 +11,17 @@ const FILES := ["res://scenes/main.tscn", "res://scripts/ui/hud.gd", "res://scri
 	"res://assets/textures/surface_albedo.png", "res://assets/textures/surface_normal.png",
 	"res://assets/art/foliage/leaves.png", "res://assets/art/foliage/far.png"]
 const SHADERS := ["globe", "globe_solid", "globe_cells", "globe_true", "horizon_sky", "sun", "moon", "flow_line", "debris", "impact_curtain", "impact_glow",
-	"land_contact", "air", "scenery", "foliage", "settlement_cluster", "far_mark", "trade_route", "trade_line", "cartographic_territory",
+	"land_contact", "air", "scenery", "foliage", "grove", "settlement_cluster", "far_mark", "trade_route", "trade_line", "cartographic_territory",
 	"cartographic_border", "road", "farmland", "far_road", "map_glyph", "plume", "streak", "waterfall", "fall_mist", "fall_churn", "birds", "motes", "minimap", "hardship_minimap",
-	"life/life_over", "life/life_sea", "life/life_cell", "life/life_drift", "life/life_rock", "life/life_ground", "life/life_plant", "life/life_body", "life/life_coat", "life/life_skin"]
+	"life/life_wipe", "life/life_sky", "life/life_sea", "life/life_cell", "life/life_drift", "life/life_rock", "life/life_ground", "life/life_plant", "life/life_body", "life/life_coat", "life/life_skin", "life/life_far", "life/life_leaf", "life/life_water",
+	"life/life_swim", "life/life_jelly", "life/life_ice", "life/life_fire", "wildlife/animal"]
 # What the film brings on after the menu, or shows in a new way: drawn once beforehand, out of sight. The graphics driver
 # builds what it needs for a thing when it is first drawn, and the first time on a machine that
 # stopped the film for up to two seconds under an impact. "ground" is a mesh laid out as the globe's.
 const DRAWN := [["chip", "opening/rock_field"], ["chip", "opening/rock"], ["quad", "opening/sparks"], ["chip", "opening/rock_fragments"], ["quad", "opening/blast"], ["ball", "opening/molten_body"],
 	["ground", "globe_true_solid"], ["ground", "opening/molten_globe"], ["ground", "clouds"], ["ball", "atmosphere"]]
+# Met in the sun, with its shadows: what the driver builds for that is another thing again. The land's own shaders are drawn so too.
+const SUNLIT := [["sheet", "waterfall"], ["sheet", "fall_churn"], ["puffs", "fall_mist"], ["grove", "grove"]]
 const LAND := ["region_true", "region_true_interior", "region_true_close", "region_true_near"]
 const LAND_PLAIN := ["region_plain", "region_plain_interior"]
 
@@ -27,7 +30,7 @@ static var _kept := []          # what has been loaded, for the rest of the run
 static var _todo := []
 static var _begun := false
 static var _models := false
-static var _undrawn := []      # [mesh, shader, with the main scene's screen effects]
+static var _undrawn := []      # [mesh, shader, with the main scene's screen effects, in the sun]
 
 var _booth: SubViewport        # where they are drawn
 var _booth_meshes := {}
@@ -45,13 +48,17 @@ func _ready() -> void:
 	_begun = true
 	for path in FILES:
 		_todo.append(_load.bind(path))
-	for file in (LAND_PLAIN if GraphicsQuality.level() == GraphicsQuality.LOW else LAND) + SHADERS:
+	var land := LAND_PLAIN if GraphicsQuality.level() == GraphicsQuality.LOW else LAND
+	for file in land + SHADERS:
 		var path := "res://assets/shaders/%s.gdshader" % file
 		if ResourceLoader.exists(path):
 			_todo.append(_compile.bind(path))
 	for it in DRAWN:
 		for effects in [false, true]:
-			_undrawn.append([it[0], it[1], effects])
+			_undrawn.append([it[0], it[1], effects, false])
+	for it in land.map(func(file): return ["tile", file]) + SUNLIT:
+		for effects in [false, true]:
+			_undrawn.append([it[0], it[1], effects, true])
 
 
 func _process(_delta: float) -> void:
@@ -61,7 +68,7 @@ func _process(_delta: float) -> void:
 		(_todo.pop_front() as Callable).call()
 	elif not _undrawn.is_empty():
 		_draw(_undrawn.pop_front())
-	elif SceneryAssets.load_next():
+	elif SceneryAssets.load_next() and GroveView.make_next():
 		_models = true
 		if _booth != null:
 			_booth.queue_free()
@@ -90,6 +97,8 @@ func _draw(it: Array) -> void:
 		lens.position.z = 4.0
 		_booth.add_child(lens)
 		_booth.add_child(MeshInstance3D.new())
+		_booth.add_child(DirectionalLight3D.new())
+		_booth.add_child(MultiMeshInstance3D.new())
 		add_child(_booth)
 	var env: Environment = (_booth.get_child(0) as Camera3D).environment
 	var want_effects := 1 if it[2] else 0
@@ -99,6 +108,9 @@ func _draw(it: Array) -> void:
 		if not it[2]:
 			env.ssao_enabled = false
 			env.ssil_enabled = false
+	var sun := _booth.get_child(2) as DirectionalLight3D
+	sun.visible = it[3]
+	sun.shadow_enabled = it[3]
 	var shader_name: String = it[1]
 	var m: ShaderMaterial = _booth_mats.get(shader_name, null)
 	if m == null:
@@ -106,19 +118,26 @@ func _draw(it: Array) -> void:
 		m.shader = load("res://assets/shaders/%s.gdshader" % shader_name)
 		_booth_mats[shader_name] = m
 		_kept.append(m)
-	var shown := _booth.get_child(1) as MeshInstance3D
-	shown.custom_aabb = AABB(-Vector3.ONE, Vector3.ONE * 2.0)
 	var kind: String = it[0]
 	if not _booth_meshes.has(kind):
 		_booth_meshes[kind] = _mesh(kind)
-	shown.mesh = _booth_meshes[kind]
-	shown.material_override = m
+	var one := _booth.get_child(1) as MeshInstance3D
+	var many := _booth.get_child(3) as MultiMeshInstance3D
+	one.mesh = _booth_meshes[kind] as Mesh
+	many.multimesh = _booth_meshes[kind] as MultiMesh
+	for shown: GeometryInstance3D in [one, many]:
+		shown.custom_aabb = AABB(-Vector3.ONE, Vector3.ONE * 2.0)
+		shown.material_override = m
 
 
-static func _mesh(kind: String) -> Mesh:
+static func _mesh(kind: String) -> Resource:   # a Mesh, or a MultiMesh of many
 	match kind:
+		"puffs": return FallsView._puffs(1, 0)
+		"grove": return GroveView.corner()
 		"quad": return QuadMesh.new()
 		"ball": return SphereMesh.new()
+		"sheet": return FallsView._mesh(PackedVector3Array([Vector3.ZERO, Vector3.RIGHT, Vector3.UP]), PackedInt32Array([0, 1, 2]))
+		"tile": return RegionView.corner_mesh()
 		"chip": return Game.stage.rock_mesh("Chip", 2) if Game.stage != null else QuadMesh.new()
 	var arrays := []
 	arrays.resize(Mesh.ARRAY_MAX)

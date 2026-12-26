@@ -11,6 +11,7 @@
 #include "societas/hydrology/drainage.h"
 #include "societas/sim/culture.h"
 #include "societas/sim/economy.h"
+#include "societas/sim/wildlife.h"
 #include "societas/util/binary_io.h"
 #include "societas/util/vec3.h"
 
@@ -318,6 +319,7 @@ struct Group {
     std::array<uint8_t, 3> ill_ago{};
     std::array<int16_t, 10> adapt{};
     int8_t crop = -1, herd = -1;
+    wildlife::Around animals;  // Living ecology: what the wild and kept animals round it make of its food (sim/wildlife.h)
     int8_t fibre = -1;  // the fibre plant a farming place sows (derived each year as crop and herd are; -1 none)
     // Simulation Pace, path 3 (not saved; set each season, sim/aggregates.h):
     // its region lies far from the player's view and is simulated as one.

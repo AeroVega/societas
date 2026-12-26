@@ -763,14 +763,14 @@ TEST_CASE("the opening remembers a moved river's flood, villages rise above the 
     // Generations later: the old sites are still there, the villages still above the flood line,
     // and floods since have found their granaries dry. (With rivers as trade routes, granaries
     // above the flood line keep food dry from about year 620, and the first flood the record tells
-    // of comes by about year 720.)
+    // of comes by about year 720; with the planet's animals counted, by about year 820.)
     auto told_dry = [&]() {
         for (const RecordEntry &e : s.record)
             if (e.kind == RecordKind::Problem && e.effect.find("stayed dry") != std::string::npos) return true;
         return false;
     };
     run_to(680.0, false);
-    for (double years = 700.0; years <= 800.0 && !told_dry(); years += 20.0) run_to(years, false);
+    for (double years = 700.0; years <= 860.0 && !told_dry(); years += 20.0) run_to(years, false);
     const size_t still = flood_sites();
     INFO("sites then " << sites << ", now " << still);
     CHECK(still >= sites);  // more may come from later floods

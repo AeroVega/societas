@@ -21,6 +21,7 @@ Traps that have each cost someone a wasted round of work, for anyone changing or
 - After adding or merging a script with a `class_name`, run Godot once with `--headless --path game --import`, or the class is not found. A new worktree needs this before any windowed run.
 - After rebuilding a model (`.glb`), import it the same way before you take a picture: a game or scene started from the command line goes on showing the old import, without a word.
 - Give Godot the `game` folder as `--path`. With the repository root it opens no project and hangs.
+- A new sound (`.ogg`, `.wav`) needs two runs of `--import` before a script that preloads it compiles: the first one meets the script before the sound.
 - `export-playtest.ps1 -NoBuild` refuses when `tests_checked` was built after the DLL, since it counts object files as sources.
 
 ## Native tests
@@ -34,15 +35,21 @@ Traps that have each cost someone a wasted round of work, for anyone changing or
 ## Godot tests and scripts
 
 - Several Godot test runs can share the machine, but start them about 10 seconds apart: starting together on one `game` folder, they clash over the copy of the DLL. Checks with short waits can still fail on a busy machine, so run the stage alone before suspecting the change.
-- A headless window is 64 × 64 px. Layout checks need a fixed reference height.
+- Without a screen a frame lasts a millisecond or less, so what goes wrong between two frames of a real game does not show. Set `Engine.max_fps` for a check of that kind, as the struck stone's in `audio_test.gd` does.
+- A headless window is 64 × 64 px. Layout checks need a fixed reference height, and small animals are too few pixels tall to be put on the land: set `root.size` first.
 - Held keys and drags move the camera by frame time, so on a slow machine a later check can start hundreds of kilometres away. Set `Engine.max_fps = 10` around the section to reproduce it, and send the camera to a known place before a check that depends on where it is.
 - A script run with `--script` cannot name the `Game` autoload, or a class that uses it, when it compiles. Use `root.get_node("Game")`. A script error can hang Godot instead of ending it: give every run a time limit.
+- Building scenes on a worker thread sometimes waits for the renderer, which answers from the main thread. A test that waits for the worker must let frames go by (`is_group_task_completed` in a loop with `await process_frame`); one that blocks the main thread hangs for good.
+- `--write-movie` gives the same film every time, but a scripted run has no sound of its own (`game.gd` leaves the soundscape out when it gets arguments): add `--check-audio` after the `--`, and check with `ffmpeg -af volumedetect` that it is there. It runs three to eight times slower than the clock. A limit in real seconds must allow for that (`planet_tour.gd` does).
 - `society_view.sync` runs only on a new snapshot, so never while paused. After loading a paused save, call it before taking a picture. Developer switches reach a paused core through `main.playtest.sync_core()`.
+- `rig.frame()` puts the long lens back to normal. Set `rig.lens` after it, not before.
 - Project a point on the ground with `rig.surface_at(dir)`, not the bare direction, or it lands hundreds of pixels off.
+- A test that waits a fixed number of steps for something the game is allowed to wait for passes until the machine is a little slower. Work its time limit out from the constant the game uses (the look back in `flow_test.gd` and `LifeJourney.GROWN_MS`).
 
 ## Changing the simulation
 
-- **Saves:** raising `kSaveVersion` makes the flow test fail in its first-life checks, because `sim/tests/data/near_life_level4.societas` is refused. Rewrite it with `build/sim_tests.exe -tc="write the near-life fixture" --no-skip`.
+- **Saves:** raising `kSaveVersion` makes the flow test fail in its first-life checks, because `sim/tests/data/near_life_level4.societas` is refused. Rewrite it with `build/sim_tests.exe -tc="write the near-life fixture" --no-skip`. A merge that takes in another branch's save version conflicts on this fixture (an LFS pointer, so the conflict is in the pointer's oid): take either side, then rewrite it after the merge.
+- **Two branches, two save versions:** when a merge brings in a version that the branch also bumped, write both parts in version order in `save_appendix` and load them in the same order. A branch that refuses the other version in words must drop that refusal once the other is merged, or its own worlds stop loading there.
 - **The start of history:** the hardship survey reads lakes, rivers and salt, and its difficulty sets when people arrive. A change to `Drainage` or the salt rule therefore gives every seed a different world. Add new hydrology as derived data.
 - **Rivers and old worlds:** towns stand on their rivers, so a new rule for where water runs must not reach an old world. `WorldConfig::drainage_rule` is saved from version 57; older saves keep `drainage::kLowest`. A test that builds a world gets the new rule.
 - **Pinned openings:** several tests in `society_test.cpp` and `memory_test.cpp` follow seed 1's opening exactly, so any change to early food, sowing or founding breaks them in confusing ways. Print each group's way, home, population and stores every season on both builds: the first season that differs names the cause.
@@ -52,6 +59,7 @@ Traps that have each cost someone a wasted round of work, for anyone changing or
 - **Holding a peace in a test:** a year of pressing land disputes is enough to start a war, so set the peace again each season and not each year.
 - **Voices** added outside `chronicles.cpp` must count against `chronicles::kPerSeason`.
 - **Commands:** a new `CommandType` is refused once the planet is locked unless `Simulation::canonical` excepts it, and it then does nothing, silently.
+- **Sites and rivers:** a place's site is chosen against the rivers drawn at that moment and then kept, while a river's width drifts with the climate. A site worked out again later can lie 100 m off. Compare only sites chosen against the same river mask.
 - **Threads:** the worker pool in `parallel.cpp` is deliberately never destroyed. Joining its threads while the DLL unloads deadlocked Godot at exit.
 - **A rare crash on leaving a world (open):** on GitHub's machine the opening test has twice died with heap corruption (-1073740940, 0xC0000374) while a running world was left for the title: runs 51762972680 (#116) and 51855156998 (#119), 2 of the last 200 or so. Both passed on a rerun. It did not happen here in 16 rounds of save, leave and load on 4 cores each, nor in 3 rounds under Windows' debug heap, so it is probably a race. The cause is not known.
 - **Ways:** `SocietyWorld::search` wades across inlets and `trade_search` does not. Compare days only between ways found by the same one.
@@ -59,6 +67,8 @@ Traps that have each cost someone a wasted round of work, for anyone changing or
 - **Odds measured on small test worlds are wrong.** Rainfall, deserts and ice depend on the climate's grid. Legendary beasts tuned on climate level 4 came out six times too common, or almost never, on the game's own planets. Measure anything that depends on how much of a biome there is with `grid_level` and `climate_level` at −1.
 - The yearly sea temperature has two humps: seas under winter ice average below −10 °C and open seas above 2 °C, with little between. A habitat band inside that gap (−2 to 2 °C) gave a beast no home on any of 64 worlds. Print the spread of the field before choosing a band.
 - A beast placed in the nearest country to the first people is usually thousands of kilometres from them, and nothing happens between them for centuries. To watch the Archnid hunt, use `LEGENDS_SEED=13` (or 2, or 16) with `legends: one kind beside a people`.
+- **Species of animals** are saved by their row in `wildlife_species.cpp`: add rows only at the end. `Table` (what each district could carry) is derived, so a change to a species reaches old worlds at once; how many there are is saved.
+- **A test that waits for a story** ("by year 800") moves with any change to food. Look for the event later in the same run before suspecting its cause.
 - **Seeds:** seed 1 stays one people until voyages part it, around year 1250. Use seed 22 for work on several peoples. Check the count first: on commit `90c1b2e`, run without a player on the default presets, seed 22 was still one people at year 1300 and seed 7 had six by year 900.
 - **The view still affects population pace:** phase 3 mended off-screen learning, parting, contact, living kinds, and band settling so unwatched regions develop practices and peoples alike (on seed 7 at year 800, 14% roads and 4 peoples off screen vs 45% and 6 watched, compared to 0% roads and 1 people before). Because `aggregate_harvest` pools food regionally without trade links and `settle_in_aggregate` skips band-stage mortality, unwatched regions still expand faster in population; compare worlds with the same view.
 - **Newly founded farming colonies start as foraging bands (`found_group`):** any rule in `survival_finish` that keeps foraging villages from farming when they use `roams = true` practices (`weirs`, `tended_wild`) must check `!(g.tamed & kFood)` before blocking on `y.forage >= n * 1.5`, or farming splits get trapped as foraging villages during their pioneer years.
@@ -72,11 +82,14 @@ Traps that have each cost someone a wasted round of work, for anyone changing or
 - The first run after a shader change is slow while pipelines are built. Run it again before comparing. Alternate the two builds: background load moves results by 20 to 30%.
 - For a simulation change meant to keep history identical, write a save at the same year from both builds and compare the bytes.
 - Look at the other sessions' work before timing anything: a render or a benchmark elsewhere on the machine spoils both results. The graphics card also changes its clock between runs by up to 50%, so one run of each build proves nothing.
+- Time simulation speed on one save opened by both builds, the builds by turns (A, B, B, A) in one sitting. Two worlds grown apart have different numbers of places, and timings from different hours once showed a branch 25% faster that was 12% slower.
 - To find what costs time in the simulation, use the "where a saved world" test and `tools/profile-samples.py`. The normal binary is stripped: link a copy without `-s` to get function names, which also resolves a crash address from the Windows event log.
 
 ## Drawing and first-run stalls
 
 - A player's first run freezes when the graphics driver builds pipelines at first draw. Later runs hide it, because the driver keeps them. To reproduce it, add a random no-op to each shader's `fragment()` in a copy of the game, and watch `Performance.PIPELINE_COMPILATIONS_DRAW`.
+- `PIPELINE_COMPILATIONS_DRAW` at 0 does not prove a smooth first run. A thing first drawn in sunlight with shadows gets pipelines of its own (the last number of the `pipelines` column), and the driver can hold the frame for a second or two while it builds them. Read the frame times too, and draw such a thing once behind the title (`Backstage.SUNLIT`).
+- To find what a long frame first draws, print each `GeometryInstance3D` that has just become visible in the frames before it. It named the waterfalls in one run, after two wrong guesses.
 - `RenderingServer.directional_soft_shadow_filter_set_quality` drops every built pipeline, even for an unchanged value.
 - A material with `ALPHA_ANTIALIASING_EDGE` is drawn after the air pass and ignores haze.
 - In a canvas shader, `COLOR` already holds the texture.
@@ -107,7 +120,24 @@ Traps that have each cost someone a wasted round of work, for anyone changing or
 - A GDScript lambda gets its own copy of a packed array it captures, so appends inside it are lost. Collect into plain `Array`s and pack at the end (`beast_view.gd`, `_slabs`).
 - The play camera cannot look low over anything close: near the ground it is lifted (33° above the horizon at 115 m), and nothing within about 70 m of it is drawn (`MIN_NEAR`). For a low picture use the film camera, `rig.drive`, stand farther off and narrow the lens (`beast_shots.gd`, `_low`).
 - Snow or ice facing away from a low sun is lit only by the blue sky and draws navy. `beast.gdshader` gives the broken ice (`kind` 10) some light of its own on those faces.
+- To stand something on the ground, take the close surface only over known land; elsewhere the coarse one is what is drawn. Relief is drawn 12 times its height, so measure a distance to the camera with the drawn radius.
+- `RiverMaskMirror` holds rivers that are not drawn: reaches through a lake, and the end of a reach past its mouth (`NearestDirHit::past`, 1 where nothing of it is left). Waders first stood in dry grass there.
+- Lake ice begins to show at about 0.06 of cover, long before a shader's word for "frozen".
+- What the snapshot of one planet worked out must not be drawn on the next. After a load, the river beds and lakes of the world before stood in the new land as spikes and pits for a second or two. Compare `Snapshot::planet_serial` before you use a kept result (`SimCore::drop_rivers_of_another_planet`).
+- Look up what grows at a place with `cell_info`, not from a chapter's `habitat`: that one names what the chapter is about, and the land drawn at the spot can be another biome. Volcanoes a player sets in the ages burn out when the age closes, so dark ground must ask for cold ones too (`LifeSetting`, `lava_km`).
+- Transparent things are sorted by the middle of each one, so a sheet of water that reaches the horizon can be drawn over steam that rises from it. Give the water a lower `render_priority` than what stands on it (`LifeScene.mat`).
+- A choice made by a seed alone can give two worlds the same picture. Let what the world is like decide first, and leave the seed what is left (`LifeCasting.PLAYS`, `LifeScene._one_of`).
+- Drawing that is transparent (plumes, foliage edges) gets no haze from the air pass. In thick air a far column then floats in front of the horizon: fade it in its own shader (`plume.gdshader`).
+- Anything the player watches change must follow the frame's `delta`, not `Time.get_ticks_msec()`. A film written frame by frame runs several times slower than the clock, so a change timed by the clock is over in a few of its frames and looks like a fault that is not there (or hides one that is).
+- The sun's own view runs the same vertex shader as the camera's. A vertex moved only to win the depth test must stay where it is there (`PROJECTION_MATRIX[3][3]` is 0 for the camera and 1 for the sun), or it throws a shadow over the ground (`region_body.gdshaderinc`, `tiles_in`).
+- To find flicker in a flight, compare every frame of a 60 fps film with its neighbours, then look at the ones that differ. A grid at two pictures a second shows none of it.
+- `clear()` in a view that places things on workers must not wait for them, or the picture stops. Give each request a number for its lot, and leave out what comes back from an older one (`scenery_view.gd`, `grove_view.gd`).
+- `Mesh.surface_get_arrays` reads the mesh back from the graphics card and stops the main thread, 100 to 400 ms for a wood's groves. Keep what a mesh was made from, or make what is built out of it behind the title (`GroveView.make_next`, `backstage.gd`).
+- While a flight is on its way, `region_view.ahead` says where the camera will be over the next 5 s. Lay out there whatever must be ready on arrival, on a worker, as `_update_river_window` does for the rivers' window. It is empty when nothing flies by itself.
 - `--ui-shot` skips the title's splash. To capture the splash, launch the game with no arguments and grab the screen during the splash.
+- Calling `ShaderMaterial.set_shader_parameter` with the same `Texture2D` object still triggers Vulkan descriptor-set rebuilds across active surface materials (12–16 ms `fscpu+vrcpu` stalls). Guard texture bindings by object identity (`is_same` or `get_instance_id`), and bucket-quantize dynamic texture heights (`farm_layout`) so `ImageTexture.update()` stays in-place.
+- Reading `MultiMesh.buffer` on Vulkan stalls the GPU pipeline for a synchronous VRAM-to-CPU readback (30+ ms across active scenery nodes). Because `world_root.position = -u_world_origin`, existing nodes keep their exact planet-space `MODEL_MATRIX` across floating-origin crossings while sliced CPU-side rebuilds re-anchor them.
+- Never destroy old `river_sphere_` or `river_mask_` while holding `SimCore::spatial_mu_`: freeing them under the lock stalls `fetch_snapshot()` (`drop_rivers_of_another_planet`) on the main thread for 35–48 ms. Swap them into locals and let them drop after the lock is released.
 
 ## Blender
 

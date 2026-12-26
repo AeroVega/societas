@@ -32,6 +32,9 @@ var _gpu_segs: ImageTexture = null
 var _gpu_origin := Vector2i.ZERO
 var _gpu_cell_km := CELL_KM
 var _gpu_empty := false
+var _bound_grid := {}   # material instance_id -> tex instance_id
+var _bound_segs := {}   # material instance_id -> tex instance_id
+var _bound_on := {}     # material instance_id -> bool
 var gpu_center := Vector3.ZERO
 var has_global := false
 var chart: Image = null         # the rivers as the far view draws them, when a worker has already made it
@@ -303,20 +306,33 @@ func apply_prepared_gpu_data(data: Dictionary) -> void:
 # Uses a tighter cell grid padded to exact shader reach (water + bank + AA)
 # and caches the GPU textures across materials.
 func upload_to(material: ShaderMaterial) -> void:
+	var mid := material.get_instance_id()
 	if has_global:
-		material.set_shader_parameter("rivers_on", not _gpu_empty and _gpu_grid != null)
-		if _gpu_empty or _gpu_grid == null:
+		var on := not _gpu_empty and _gpu_grid != null
+		if _bound_on.get(mid, null) != on:
+			_bound_on[mid] = on
+			material.set_shader_parameter("rivers_on", on)
+		if not on:
 			return
-		material.set_shader_parameter("river_grid", _gpu_grid)
-		material.set_shader_parameter("river_segments", _gpu_segs)
+		var gid := _gpu_grid.get_instance_id()
+		if _bound_grid.get(mid, -1) != gid:
+			_bound_grid[mid] = gid
+			material.set_shader_parameter("river_grid", _gpu_grid)
+		var sid := _gpu_segs.get_instance_id()
+		if _bound_segs.get(mid, -1) != sid:
+			_bound_segs[mid] = sid
+			material.set_shader_parameter("river_segments", _gpu_segs)
 		material.set_shader_parameter("river_grid_origin", _gpu_origin)
 		material.set_shader_parameter("river_cell_km", _gpu_cell_km)
 		material.set_shader_parameter("river_up", _up)
 		material.set_shader_parameter("river_east", _east)
 		material.set_shader_parameter("river_north", _north)
 		return
-	material.set_shader_parameter("rivers_on", not is_empty())
-	if is_empty():
+	var non_empty := not is_empty()
+	if not non_empty:
+		if _bound_on.get(mid, null) != false:
+			_bound_on[mid] = false
+			material.set_shader_parameter("rivers_on", false)
 		return
 	if _gpu_grid == null:
 		var seg_count := _style.size()
@@ -332,11 +348,20 @@ func upload_to(material: ShaderMaterial) -> void:
 			min_y = minf(min_y, minf(_seg[o + 1], _seg[o + 3]) - pad)
 			max_y = maxf(max_y, maxf(_seg[o + 1], _seg[o + 3]) + pad)
 		apply_prepared_gpu_data(_pack_gpu_data(_seg, _style, min_x, min_y, max_x, max_y, _up, _north, _east))
-	if _gpu_empty or _gpu_grid == null:
-		material.set_shader_parameter("rivers_on", false)
+	var ok := not _gpu_empty and _gpu_grid != null
+	if _bound_on.get(mid, null) != ok:
+		_bound_on[mid] = ok
+		material.set_shader_parameter("rivers_on", ok)
+	if not ok:
 		return
-	material.set_shader_parameter("river_grid", _gpu_grid)
-	material.set_shader_parameter("river_segments", _gpu_segs)
+	var gid2 := _gpu_grid.get_instance_id()
+	if _bound_grid.get(mid, -1) != gid2:
+		_bound_grid[mid] = gid2
+		material.set_shader_parameter("river_grid", _gpu_grid)
+	var sid2 := _gpu_segs.get_instance_id()
+	if _bound_segs.get(mid, -1) != sid2:
+		_bound_segs[mid] = sid2
+		material.set_shader_parameter("river_segments", _gpu_segs)
 	material.set_shader_parameter("river_grid_origin", _gpu_origin)
 	material.set_shader_parameter("river_cell_km", _gpu_cell_km)
 	material.set_shader_parameter("river_up", _up)

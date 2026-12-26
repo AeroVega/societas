@@ -504,6 +504,22 @@ int32_t SimCore::tile_revision_of(const core::Snapshot &s, const std::shared_ptr
     return static_cast<int32_t>(n);
 }
 
+// The land is drawn with its rivers' beds and its lakes in it. Until those of a new or loaded planet are worked
+// out it is drawn without: the last planet's would stand in it as spikes and pits.
+void SimCore::drop_rivers_of_another_planet(uint64_t planet) {
+    if (rivers_of_.load(std::memory_order_acquire) == planet) return;
+    std::shared_ptr<const RiverMaskMirror> old_mask;
+    {
+        std::lock_guard<std::mutex> lock(spatial_mu_);
+        if (rivers_of_.load(std::memory_order_relaxed) == planet) return;
+        rivers_of_.store(planet, std::memory_order_release);
+        if (!river_mask_ || river_mask_->is_empty()) return;
+        old_mask = std::move(river_mask_);
+        river_mask_ = std::make_shared<RiverMaskMirror>();
+        note_river_change(river_prints_of(*river_mask_));
+    }
+}
+
 // What the channels are, block by block: read before spatial_mu_ is taken, for a whole planet's take a while.
 std::vector<uint64_t> SimCore::river_prints_of(const RiverMaskMirror &next) {
     std::vector<uint64_t> prints(static_cast<size_t>(core::GroundWatch::kBlocks), 0);

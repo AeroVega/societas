@@ -3,6 +3,7 @@
 #   args: people
 extends ShellPage
 
+const AnimalPage := preload("res://scripts/ui/shell/animal_page.gd")
 const HUNGRY := 0.6
 const MET := 0.95
 
@@ -37,6 +38,7 @@ func build() -> void:
 	_places()
 	_ways()
 	_stories()
+	_animals()
 	var change := ShellTheme.button("Give them another name", _rename, "QuietButton")
 	change.size_flags_horizontal = Control.SIZE_SHRINK_BEGIN
 	add_child(change)
@@ -182,6 +184,36 @@ func _stories() -> void:
 	for m in mine:
 		box.add_child(para(String(m["title"])))
 		box.add_child(small(String(m["effect"])))
+
+
+# The animals they have words for: those that matter to them, and the rest unfolded.
+func _animals() -> void:
+	var named: Array = main.sim.wildlife_lore(int(_p["id"])).filter(func(l): return l["named"])
+	if named.is_empty():
+		return
+	named.sort_custom(func(a, b): return [_weight(a), String(a["word"])] < [_weight(b), String(b["word"])])
+	var box := section("Animals they know")
+	for l in named.slice(0, 4):
+		box.add_child(_animal(l))
+	if named.size() > 4:
+		box.add_child(more("animals", "%d more" % (named.size() - 4), func(into: Control):
+			for l in named.slice(4):
+				into.add_child(_animal(l))))
+
+
+# Kept, sacred and feared come before game and pests; then what is only a memory, and what is only known.
+static func _weight(l: Dictionary) -> int:
+	return 5 if l["gone"] else [6, 3, 2, 4, 1, 0, 0][clampi(int(l["regard"]), 0, 6)]
+
+
+func _animal(l: Dictionary) -> Control:
+	var words := "%s: %s" % [sentence(String(l["plain"])), AnimalPage.standing(l)]
+	var from := int(l["from"])
+	if from >= 0 and not main.ui.part2.find_people(from).is_empty():
+		words += ". A word of %s" % Part2Hud.people_name(main.ui.part2.find_people(from))
+	var i := int(l["index"])
+	return choice(sentence(String(l["word"])), words, "", func():
+		shell.open("animal", {"species": i, "people": int(_p["id"]), "group": -1, "near": _p.get("heart", _p["direction"])}))
 
 
 func _rename() -> void:

@@ -167,6 +167,7 @@ func clear() -> void:
 func _process(_delta: float) -> void:
 	if main == null or not main.state.get("locked", false):
 		return
+	var t0 := Time.get_ticks_usec() if main.profiling else 0
 	var now := Time.get_ticks_msec()
 	_move_ferries(now)
 	var changed: bool = main.rig.dist < MODEL_DIST and _revision != main.region_view.terrain_revision
@@ -176,9 +177,13 @@ func _process(_delta: float) -> void:
 		_placed = _found
 		changed = true
 	if not changed and now - _last_ms < REFRESH_MS:
+		if main.profiling:
+			main._prof("crossing_frame", t0)
 		return
 	_last_ms = now
 	_refresh()
+	if main.profiling:
+		main._prof("crossing_frame", t0)
 
 
 # The crossings the simulation has, drawn where the camera can see them.

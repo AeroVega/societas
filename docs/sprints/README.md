@@ -10,12 +10,14 @@ Completed sprint reports and capture archives are retired once their behavior li
 - [Challenges and callings library](challenges-and-callings-library.md): candidate challenges and outcomes across eras.
 - [Acumen catalogue ideas](acumen-catalogue-ideas.md): callings, rites, institutions, missions, landmarks and instruments.
 - [Simulation pace](simulation-pace.md): why simulation speed falls behind on large worlds and paths for keeping up.
-- [Performance optimization pass](performance-optimization-pass.md): remaining CPU and rendering optimization opportunities.
+- [Performance optimization pass](performance-optimization-pass.md): Rounds 1–3 optimization notes and remaining CPU/rendering opportunities.
 
 ## Reports awaiting review
 
 - [Legendary beasts and rare wildlife](legendary-beasts.md): eight giants that very few worlds have, how rare they measure, what an encounter does to a society, films, performance and a playtest guide. **It gives the secret away.**
-- [The technology web](../technology-web.md): how knowledge arises, spreads, is refused and is lost. Phase 1 (the fourteen practices on the new rules) and four new entries for life without fields and at sea are built and need Connie's judgement in play, above all of the pace.
+- [Living ecology](living-ecology.md): the planet's animals as populations before, beside and without people, how peoples use, name and breed them, 45 models that move, with films, measurements and an owner playtest guide.
+- [The Age of Life, second pass](age-of-life-second-pass.md): close views as full-screen scenes of their own, chosen from each world, with films of four worlds, an edited run, matched pictures against the first pass, checks, performance and an owner playtest guide.
+- [The technology web](../technology-web.md): how knowledge arises, spreads, is refused and is lost. Phases 1–4 (the fourteen practices on the new rules, four new entries for life without fields and at sea, permanent annals and causal views, off-screen evolution, and scarce geological ore provinces with long trade roads; save v60) are built and need Connie's judgement in play, above all of the pace.
 - [The Age of Life](age-of-life.md): the interactive journey from the finished planet to its first people, with films of three worlds, an edited run, checks, performance and an owner playtest guide.
 - [First Light](first-light.md): the new title, New Game and planet formation film, with clips of each way through, checks and performance.
 - [Building a living planet](living-planet.md): the worldbuilding toolbox before the age of life, terrain shaped at every scale, a sea that follows its coasts, impacts, volcanoes and natural riches, with films, measurements and an owner playtest guide.

@@ -46,6 +46,7 @@ const VILLAGE_SHIFT := 0.46
 
 const GPU_RIVER_WINDOW_KM := 1250.0
 const GPU_RIVER_RECENTER_KM := 250.0
+const GPU_RIVER_LOW := 0.06          # a flight's place counts once it is this near the ground (planet radii)
 
 var main: Node
 var _settlements: MultiMeshInstance3D
@@ -294,6 +295,8 @@ var _focus := {}                   # route under the pointer, with its path and 
 var _line_dist := 1.0              # the camera's distance those lines were last laid for (_line_km)
 var _focus_lines: MeshInstance3D
 var _focus_key := ""
+var _pinned_lines: MeshInstance3D
+var _pinned_key := ""
 
 
 func setup(main_node: Node) -> void:
@@ -517,6 +520,9 @@ func clear() -> void:
 	_focus_key = ""
 	if _focus_lines != null:
 		_focus_lines.mesh = null
+	_pinned_key = ""
+	if _pinned_lines != null:
+		_pinned_lines.mesh = null
 	_sight_list.clear()
 	_sight_points = PackedVector3Array()
 	if _place_names != null:
@@ -662,9 +668,13 @@ func _sync_sites_and_farms(state: Dictionary, land_serial: int, river_moves: int
 		_sites_pending = true
 		return
 	var paused_now: bool = state.get("paused", false)
-	var key := "%d|%d" % [land_serial, river_moves]
+	var so_sf: Dictionary = state.get("society", {})
+	var key := "%d|%d|%d|%d|%d" % [land_serial, river_moves, int(so_sf.get("season", 0)),
+		int(so_sf.get("group_count", 0)), places.clearance_serial if places != null else 0]
 	var now_ms := Time.get_ticks_msec()
-	if not paused_now and not _sites_pending and not _farms_pending and key == _sites_farms_key and _sites_farms_ms > 0 and now_ms - _sites_farms_ms < 1500:
+	if not paused_now and not _sites_pending and not _farms_pending and key == _sites_farms_key:
+		return
+	if not paused_now and not _sites_pending and not _farms_pending and _sites_farms_ms > 0 and now_ms - _sites_farms_ms < 1500:
 		return
 	_sites_farms_key = key
 	_sites_farms_ms = now_ms
@@ -706,10 +716,13 @@ func _finish_farms(discard: bool) -> void:
 	if not discard and had_sites:
 		village_sites = main.sim.commit_land_sites()
 	if not discard and main.region_view != null and not village_sites.is_empty():
+		var tf := Time.get_ticks_usec() if main.profiling else 0
 		var tex: ImageTexture = main.sim.commit_farm_layout()
 		if tex != null:
 			_farm_ready = true
 			main.region_view.set_farm_layout(tex)
+		if main.profiling:
+			main._prof("farm_commit", tf)
 	if not discard and _sites_requeue:
 		_sites_requeue = false
 		_farm_needed = false
@@ -1025,18 +1038,25 @@ func _finish_river_gpu(discard: bool) -> void:
 
 func _update_river_window() -> void:
 	_finish_river_gpu(false)
-	if not main.region_view.low or not _has_river_segments or not river_mask.has_global:
+	var ahead: Array = main.region_view.ahead
+	if (not main.region_view.low and ahead.is_empty()) or not _has_river_segments or not river_mask.has_global:
 		return
 	var pkm := _planet_km()
-	var dist_km: float = main.rig.target.angle_to(river_mask.gpu_center) * pkm
-	if dist_km > GPU_RIVER_WINDOW_KM * 0.75:
+	# A flight says where it will be: the rivers there are laid out while it is on its way, and nothing waits for
+	# them. (Coming down far from the last ones stopped the picture for up to a quarter of a second, twice.)
+	var centre: Vector3 = main.rig.target
+	for v: Dictionary in ahead:
+		centre = v["target"]
+		if float(v["dist"]) < GPU_RIVER_LOW:
+			break
+	var dist_km: float = centre.angle_to(river_mask.gpu_center) * pkm
+	if dist_km > GPU_RIVER_WINDOW_KM * 0.75 and ahead.is_empty():
 		_finish_river_gpu(true)
 		river_mask.apply_prepared_gpu_data(main.sim.prepare_river_gpu_window(
 			main.rig.target, pkm, GPU_RIVER_WINDOW_KM))
 		main.region_view.set_river_mask(river_mask)
 	elif _river_gpu_task < 0 and dist_km > GPU_RIVER_RECENTER_KM:
 		var req_serial := _river_gpu_serial
-		var centre: Vector3 = main.rig.target
 		var sim_ref: SimCore = main.sim
 		var result_box := [{}]
 		_river_gpu_box = result_box
@@ -3074,15 +3094,34 @@ func hover_info(screen: Vector2) -> Dictionary:
 var pinned_focus := {}   # whole-game UI: the route the workspace is about, lit while nothing else is
 
 
+func _path_hash(path: PackedVector3Array) -> String:
+	return str(hash(path))
+
+
+func _sync_pinned_path() -> Dictionary:
+	var pinned: Dictionary = {} if (pinned_focus.is_empty() or main.interface_hidden) else pinned_focus
+	var ppath: PackedVector3Array = pinned.get("path", PackedVector3Array())
+	var pcolour: Color = pinned.get("colour", FOCUS_COLOUR)
+	var pkey := "%s|%s|%.3f" % [_path_hash(ppath), pcolour.to_html(), _exaggeration()]
+	if pkey != _pinned_key:
+		_pinned_key = pkey
+		if _pinned_lines == null:
+			_pinned_lines = _line_instance("PinnedFocusLine")
+			_pinned_lines.material_override = TradeView.line_material(3)
+		_pinned_lines.mesh = TradeView.lit_line(ppath, pcolour, 8.0 * _exaggeration() / (_planet_km() * 1000.0)) if ppath.size() >= 2 else null
+	return pinned
+
+
 func set_focus(focus: Dictionary) -> void:
-	if focus.is_empty() and not pinned_focus.is_empty() and not main.interface_hidden:
-		focus = pinned_focus
-	if focus.is_empty() and main.region_view.close and not main.interface_hidden:
+	var pinned := _sync_pinned_path()
+	if focus.is_empty() and pinned.is_empty() and main.region_view.close and not main.interface_hidden:
 		var index := int(_river_indices.get(_selected_river, -1))
 		var inhabited: PackedByteArray = _river_reaches.get("populated", PackedByteArray())
 		if index >= 0 and index < mini(inhabited.size(), _courses.size()) and inhabited[index] != 0:
 			focus = {"path": _courses[index], "colour": Color(0.53, 0.88, 1.0, 0.9)}
-	var key := str(hash(focus.get("path", PackedVector3Array())))
+	if not pinned.is_empty() and not focus.is_empty() and _path_hash(focus.get("path", PackedVector3Array())) == _path_hash(pinned.get("path", PackedVector3Array())):
+		focus = {}
+	var key := _path_hash(focus.get("path", PackedVector3Array()))
 	if key == _focus_key:
 		return
 	_focus_key = key
@@ -3181,10 +3220,11 @@ func _pointed_at(screen: Vector2) -> Dictionary:
 		var b: Control = pin["button"]
 		if b.is_visible_in_tree() and Rect2(b.position, b.size).has_point(screen):
 			return {"icon": pin["icon"], "colour": pin["colour"], "title": pin["title"], "lines": [pin["text"], "Click: the record"]}
-	for d in _war_badges + _drift + _deposit_badges + _pass_badges:
-		var db: Control = d["badge"]
-		if db.is_visible_in_tree() and Rect2(db.position, db.size).grow(4.0).has_point(screen):
-			return d["info"]
+	for badges in [_war_badges, _drift, _deposit_badges, _pass_badges]:
+		for d in badges:
+			var db: Control = d["badge"]
+			if db.is_visible_in_tree() and Rect2(db.position, db.size).grow(4.0).has_point(screen):
+				return d["info"]
 	for v in _voice_labels:
 		var mark: Control = v["label"]
 		if mark.is_visible_in_tree() and Rect2(mark.position, mark.size).grow(4.0).has_point(screen):

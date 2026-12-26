@@ -39,4 +39,6 @@ void fragment() {
 	SPECULAR = 0.32 * skin + 0.18 * hide + 0.30 * hair + mix(0.40 * hard, 0.6, eye);
 	// Some light goes round and through: ears, fingers, the turn of a cheek.
 	BACKLIGHT = col * vec3(0.55, 0.22, 0.14) * skin + col * 0.10 * hide;
+	vec3 ray = (INV_VIEW_MATRIX * vec4(VERTEX, 0.0)).xyz;
+	FOG = veil(length(VERTEX), CAMERA_POSITION_WORLD + ray, ray);
 }

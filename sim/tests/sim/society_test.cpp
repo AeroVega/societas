@@ -780,9 +780,11 @@ TEST_CASE("Weather trace follows a group and remembers its first site") {
 // Working things out over generations (the technology web) renumbered two: Taivai
 // is now group 8, and the turned storm falls on the lake shore of Deilaita (11).
 // Geological ore provinces (phase 4) renumbered Deilaita's lake shore to group 13.
+// Food from counted animals (save version 61) renumbered Deilaita's lake shore to 12,
+// a smaller place, which loses about 20 to the turned storm.
 TEST_CASE("Steered weather: rain at Lilada can spare the river at Paidavai") {
     Simulation sim;
-    committed(sim, 1, 6, Climate::kLatitudeBands);  // pinned to a history on the first circulation
+    committed(sim, 1, 6, Climate::kLatitudeBands);  // pinned to a history on the first circulation, with the planet's animals counted
     for (int i = 0; i < 800; ++i) sim.apply(Command::of(CommandType::NextSeason));
     const auto &groups = sim.society().groups;
     const auto site = std::find_if(groups.begin(), groups.end(), [](const Group &g) { return g.id == 4; });
@@ -812,8 +814,8 @@ TEST_CASE("Steered weather: rain at Lilada can spare the river at Paidavai") {
         CHECK(impact(8) > 40.0);
         if (turn == 0) CHECK(impact(2) < -30.0);
         else CHECK(impact(2) == 0.0);
-        if (turn == 1) CHECK(impact(13) < -30.0);
-        else CHECK(impact(13) == 0.0);
+        if (turn == 1) CHECK(impact(12) < -15.0);
+        else CHECK(impact(12) == 0.0);
     }
 }
 
@@ -1014,7 +1016,7 @@ TEST_CASE("Flame: the timing of the handoff changes the next generation") {
     for (int i = 0; i < 30; ++i) sim.apply(Command::of(CommandType::NextSeason));
     sim.apply(torch(0));
     const auto start = sim.save();
-    for (int handoff : {4, 50, 100}) {
+    for (int handoff : {4, 34, 100}) {
         Simulation path;
         std::string error;
         REQUIRE(path.load(start.data(), start.size(), error));
@@ -1035,9 +1037,9 @@ TEST_CASE("Flame: the timing of the handoff changes the next generation") {
             path.apply(Command::of(CommandType::NextSeason));
         }
         CHECK(fire.elapsed == Flame::duration);
-        CHECK(fire.fed == (handoff == 4 ? 84 : handoff == 50 ? 90 : 89));
+        CHECK(fire.fed == (handoff == 4 ? 84 : handoff == 34 ? 90 : 88));
         CHECK(fire.shared() == (handoff == 100 ? 1 : 5));
-        CHECK(s.mana == before + (handoff == 50 ? Flame::reward : 0));
+        CHECK(s.mana == before + (handoff == 34 ? Flame::reward : 0));
         CHECK(s.acumen == (fire.fed >= Flame::goal ? Society::reward : 0));
         CHECK_FALSE(fire.active());
     }

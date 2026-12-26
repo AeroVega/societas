@@ -1,21 +1,21 @@
 # Headless Godot smoke test: imports the project once (which registers the
 # extension), checks that every script compiles (game/tests/scripts_test.gd),
 # then runs game/tests/smoke_test.gd. Exit code 0 on pass.
-#   tools/smoke-test.ps1 [-NoBuild] [-Only smoke,opening,flow]
-# -Only runs the named tests (CI splits them over runners); the default is all three.
+#   tools/smoke-test.ps1 [-NoBuild] [-Only smoke,opening,audio,flow]
+# -Only runs the named tests (CI splits them over runners); the default is all four.
 # The script check always runs first: it takes seconds, the flow test minutes.
-# Then runs game/tests/opening_test.gd, and game/tests/flow_test.gd through the play scene (headless).
+# Then runs game/tests/opening_test.gd, game/tests/audio_test.gd, and game/tests/flow_test.gd through the play scene (headless).
 # Sprint 12 (review section 4): each run's output, stderr included, is
 # captured and scanned; a "SCRIPT ERROR:" or "Parse Error:" fails the test even
 # when the script's own checks pass.
-param([switch]$NoBuild, [string[]]$Only = @("smoke", "opening", "flow"))
+param([switch]$NoBuild, [string[]]$Only = @("smoke", "opening", "audio", "flow"))
 $ErrorActionPreference = "Stop"
 . "$PSScriptRoot\common.ps1"
 
 # -File passes "smoke,opening" as one string.
 $Only = @($Only -split ",")
-$unknown = @($Only | Where-Object { @("smoke", "opening", "flow") -notcontains $_ })
-if ($unknown) { throw "-Only takes smoke, opening and flow, not $($unknown -join ', ')" }
+$unknown = @($Only | Where-Object { @("smoke", "opening", "audio", "flow") -notcontains $_ })
+if ($unknown) { throw "-Only takes smoke, opening, audio and flow, not $($unknown -join ', ')" }
 
 if (-not $NoBuild) { Invoke-SCons }
 $godot = Get-GodotPath
@@ -94,6 +94,11 @@ if ($Only -contains "smoke") {
 if ($Only -contains "opening") {
     $code = Invoke-GodotChecked "opening test" @("--headless", "--path", "`"$game`"", "--script", "res://tests/opening_test.gd") 400
     if ($code -ne 0) { Write-Host "Opening test failed ($code)"; exit $code }
+}
+# Headless dummy-driver audio check: looping beds, rain layers, wind, score stems, mute and clipping.
+if ($Only -contains "audio") {
+    $code = Invoke-GodotChecked "audio test" @("--headless", "--path", "`"$game`"", "--script", "res://tests/audio_test.gd", "--", "--check-audio") 180
+    if ($code -ne 0) { Write-Host "Audio test failed ($code)"; exit $code }
 }
 # The play scene, scripted: time, undo, save slots, loading, autosave. Uses
 # its own save folder (user://test_saves/flow_<process id>), never the player's.

@@ -93,7 +93,12 @@ var _g_upload_ms := 0
 var _h_upload_ms := 0
 var _b_upload_ms := 0
 var _b_key := -1
+var _c_upload_ms := 0
 var _d_upload_ms := 0
+var _e_upload_ms := 0
+var _f_upload_ms := 0
+var _cloud_ocean_sent := NAN
+var _surface_params := {}
 var _globe_tile_shadows := true
 const G_UPLOAD_MS := 200  # texture G goes up at most five times a second (a season flies by at speed)
 var _f_key := -1
@@ -313,7 +318,17 @@ func _surface_instance(node_name: String, material: ShaderMaterial, parent: Node
 
 
 # Sets a uniform on both surfaces (and any surface added with add_surface_material).
+# Skips unchanged values (especially Texture2D objects) so Vulkan does not rebuild
+# material descriptor sets across ~20 surface and scenery materials on no-op writes.
 func _set_surface(param: String, value) -> void:
+	if _surface_params.has(param):
+		var prev = _surface_params[param]
+		if prev is Object or value is Object:
+			if is_same(prev, value):
+				return
+		elif typeof(prev) == typeof(value) and prev == value:
+			return
+	_surface_params[param] = value
 	_smooth_material.set_shader_parameter(param, value)
 	_smooth_solid_material.set_shader_parameter(param, value)
 	_cells_material.set_shader_parameter(param, value)
@@ -426,31 +441,34 @@ func update_data(sim: RefCounted, state: Dictionary) -> void:
 		return
 	var resized := _tex_a == null or _tex_size != Vector2i(w, h)
 	var e_key: int = sim.get_texture_e_key()
-	var fresh_e := e_key == 0 or e_key != _e_key or _tex_e == null or resized
-	_e_key = e_key
+	var e_changed := e_key == 0 or e_key != _e_key or _tex_e == null or resized
 	var want_air_tex := e_key == 0
 	if want_air_tex != _air_tex_on or resized:
 		_air_tex_on = want_air_tex
 		_set_surface("air_tex_on", 1.0 if want_air_tex else 0.0)
 	var f_key: int = sim.get_texture_f_key()
-	var fresh_f := f_key == 0 or f_key != _f_key or _tex_f == null or resized
-	_f_key = f_key
+	var f_changed := f_key == 0 or f_key != _f_key or _tex_f == null or resized
 	# Sprint 12: A to D only when they changed (the frozen climate between its
 	# weekly seasons, anything paused): 21 MB a snapshot not sent to the GPU.
 	var ad_key: int = sim.get_texture_ad_key()
 	var ad_changed := ad_key == 0 or ad_key != _ad_key or resized
 	var c_key: int = sim.get_texture_c_key()
-	var fresh_c := c_key == 0 or c_key != _c_key or resized
-	_c_key = c_key
+	var c_changed := c_key == 0 or c_key != _c_key or resized
 
 	if resized:
 		var now_r := Time.get_ticks_msec()
-		var fresh_ad := true
 		_ad_key = ad_key
 		_ad_upload_ms = now_r
 		_ad_overlay = overlay
 		_b_key = ad_key
 		_b_upload_ms = now_r
+		_c_key = c_key
+		_c_upload_ms = now_r
+		_d_upload_ms = now_r
+		_e_key = e_key
+		_e_upload_ms = now_r
+		_f_key = f_key
+		_f_upload_ms = now_r
 		var img_a := Image.create_from_data(w, h, false, Image.FORMAT_RGBAH, sim.get_texture_a())
 		var img_b := Image.create_from_data(w, h, false, Image.FORMAT_RGBAH, sim.get_texture_b())
 		var img_c := Image.create_from_data(w, h, false, Image.FORMAT_RGBAH, sim.get_texture_c())
@@ -477,32 +495,56 @@ func update_data(sim: RefCounted, state: Dictionary) -> void:
 		sim.sync_gpu_textures(_tex_a, _tex_b, _tex_c, _tex_d, _tex_e, _tex_f, 8)   # with its cloud cover packed (clouds.gdshader)
 	else:
 		# Zero-allocation native C++ update into persistent staging Images -> ImageTexture.update().
-		# Texture B's changing channels in True colour are only subtle wind vectors; throttle to 5 Hz while running
-		# unless Winds overlay or an active weather event (ad_key == 0) is showing.
+		# While time runs, throttle dynamic rain/ash keys (key == 0) and stagger multi-channel
+		# uploads across snapshots so no single frame uploads 20+ MB at once.
 		var now_ms := Time.get_ticks_msec()
 		var paused_now: bool = state.get("paused", false)
+		var locked_now: bool = state.get("locked", false)
 		var fast_p2: bool = int(state.get("era", 0)) != 0 and overlay == 0 and not paused_now and float(state.get("years_per_second", 0.0)) >= 2.5
-		var ad_interval := 650 if fast_p2 else (350 if int(state.get("era", 0)) != 0 else 100)
-		var ad_due := paused_now or ad_key == 0 or fresh_c or overlay != _ad_overlay or bool(state.get("stroke_limited", false)) or _ad_upload_ms == 0 or now_ms - _ad_upload_ms >= ad_interval
+		var ad_interval := 150 if ad_key == 0 else (650 if fast_p2 else (350 if int(state.get("era", 0)) != 0 else 100))
+		var ad_due := paused_now or overlay != _ad_overlay or bool(state.get("stroke_limited", false)) or _ad_upload_ms == 0 or now_ms - _ad_upload_ms >= ad_interval
 		var fresh_ad := ad_changed and ad_due
-		var d_due := paused_now or ad_key == 0 or overlay == 5 or overlay == 6 or overlay != _ad_overlay or _d_upload_ms == 0 or now_ms - _d_upload_ms >= (650 if fast_p2 else (350 if int(state.get("era", 0)) != 0 else 200))
+		var d_interval := 250 if ad_key == 0 else (650 if fast_p2 else (350 if int(state.get("era", 0)) != 0 else 200))
+		var d_due := paused_now or overlay == 5 or overlay == 6 or overlay != _ad_overlay or _d_upload_ms == 0 or now_ms - _d_upload_ms >= d_interval
 		var fresh_d := ad_changed and d_due
-		if state.get("locked", false):   # D says how the snow in A comes in (season_ice): they go up together
+		if locked_now:   # D says how the snow in A comes in (season_ice): they go up together
 			fresh_ad = fresh_ad or fresh_d
 			fresh_d = fresh_ad
+		# Stagger secondary heavy channels when running so one snapshot does not upload A+B+C+D+E+F together.
+		var heavy := (1 if fresh_ad else 0) + (1 if fresh_d else 0)
+		var c_due := paused_now or _c_upload_ms == 0 or (heavy == 0 and now_ms - _c_upload_ms >= 100)
+		var fresh_c := c_changed and c_due
+		if fresh_c:
+			heavy += 1
+		var b_interval := 250 if ad_key == 0 else (650 if fast_p2 else (350 if int(state.get("era", 0)) != 0 else G_UPLOAD_MS))
+		var b_due := paused_now or overlay == 4 or (heavy == 0 and now_ms - _b_upload_ms >= b_interval)
+		var fresh_b := (fresh_ad or ad_key != _b_key) and b_due
+		if fresh_b:
+			heavy += 1
+		var e_due := paused_now or _e_upload_ms == 0 or (heavy <= 1 and now_ms - _e_upload_ms >= (150 if e_key == 0 else 0))
+		var fresh_e := e_changed and e_due
+		var f_due := paused_now or _f_upload_ms == 0 or (heavy <= 1 and now_ms - _f_upload_ms >= (150 if f_key == 0 else 0))
+		var fresh_f := f_changed and f_due
 		if fresh_ad:
 			_ad_key = ad_key
 			_ad_upload_ms = now_ms
 			_ad_overlay = overlay
 		if fresh_d:
 			_d_upload_ms = now_ms
-		var b_due := paused_now or overlay == 4 or ad_key == 0 or now_ms - _b_upload_ms >= (650 if fast_p2 else (350 if int(state.get("era", 0)) != 0 else G_UPLOAD_MS))
-		var fresh_b := (fresh_ad or ad_key != _b_key) and b_due
+		if fresh_c:
+			_c_key = c_key
+			_c_upload_ms = now_ms
 		if fresh_b:
 			_b_key = ad_key
 			_b_upload_ms = now_ms
+		if fresh_e:
+			_e_key = e_key
+			_e_upload_ms = now_ms
+		if fresh_f:
+			_f_key = f_key
+			_f_upload_ms = now_ms
 		var mask := (1 if fresh_ad else 0) | (2 if fresh_b else 0) | (4 if fresh_c else 0) | (8 if fresh_d else 0) | (16 if fresh_e else 0) | (32 if fresh_f else 0)
-		if fresh_d and state.get("locked", false):
+		if fresh_d and locked_now:
 			mask |= 64   # the clouds and the snow ease from the last season's to this one's
 		if mask != 0:
 			sim.sync_gpu_textures(_tex_a, _tex_b, _tex_c, _tex_d, _tex_e, _tex_f, mask)
@@ -590,11 +632,12 @@ func update_data(sim: RefCounted, state: Dictionary) -> void:
 	_ocean_level_m = ocean
 	_max_elev_m = float(relief.get("max_height_m", 15000.0))
 	_update_tile_aabbs()
-	for m in [_smooth_material, _smooth_solid_material, _cells_material] + _extra:
-		m.set_shader_parameter("ocean_level", ocean)
-		m.set_shader_parameter("radius_m", radius_m)
-		m.set_shader_parameter("exaggeration", exaggeration_now)
-	_cloud_material.set_shader_parameter("ocean_level", ocean)
+	_set_surface("ocean_level", ocean)
+	_set_surface("radius_m", radius_m)
+	_set_surface("exaggeration", exaggeration_now)
+	if _cloud_ocean_sent != ocean:
+		_cloud_ocean_sent = ocean
+		_cloud_material.set_shader_parameter("ocean_level", ocean)
 	if film_eon < 0.0:
 		set_eon_shown(state.get("time_years", 0.0) / 1e6)
 	_sync_marks(sim, state)
@@ -846,9 +889,8 @@ func set_show_sun(on: bool) -> void:
 # Haze whitens and thickens the rim, ash browns it, thick air reddens it, and
 # ice makes it brighter and whiter (light bounces between ice and air).
 func set_sky(sky: Dictionary) -> void:
-	var tau: Vector3 = sky.get("tau_air", Vector3(0.131, 0.199, 0.354))
-	_set_surface("tau_air", tau)
-	_cloud_material.set_shader_parameter("tau_air", tau)
+	_tau_air = sky.get("tau_air", Vector3(0.131, 0.199, 0.354))
+	_lay_tau()
 	var haze: float = sky.get("mean_haze", 0.0)
 	var ash: float = sky.get("mean_ash", 0.0)
 	var ice: float = sky.get("ice_share", 0.0)
@@ -879,6 +921,21 @@ func set_sky(sky: Dictionary) -> void:
 	var colour := Color(1.0, 0.93, 0.78) * Color(light.x / peak, light.y / peak, light.z / peak)
 	_sun_material.set_shader_parameter("colour", colour)
 	_sun_material.set_shader_parameter("brightness", clampf(0.35 + 0.65 * light.y, 0.3, 1.0))
+
+
+# The air before there was oxygen in it: a tawny haze, and iron in the sea (the age of life's film; 0 in play).
+func set_early_air(amount: float) -> void:
+	if amount == _early_air:
+		return
+	_early_air = amount
+	RenderingServer.global_shader_parameter_set("u_early_air", amount)
+	_lay_tau()
+
+
+func _lay_tau() -> void:
+	var tau := _tau_air + Vector3(0.05, 0.17, 0.46) * _early_air
+	_set_surface("tau_air", tau)
+	_cloud_material.set_shader_parameter("tau_air", tau)
 
 
 # Where lava glows: each as {direction, shown, reach_km}.
@@ -937,6 +994,8 @@ func set_sky_shown(amount: float) -> void:
 
 
 var _sun_sent := Vector3.INF
+var _tau_air := Vector3(0.131, 0.199, 0.354)
+var _early_air := 0.0
 var _dn_sent := -1.0
 var _season_sent := -999.0
 var _reduced_sent := -1
@@ -1234,8 +1293,7 @@ func _update_tile_aabbs() -> void:
 # The relief's vertical exaggeration: 30 times from orbit, less close up.
 func set_exaggeration(x: float) -> void:
 	exaggeration_now = x
-	for m in [_smooth_material, _smooth_solid_material, _cells_material] + _extra:
-		m.set_shader_parameter("exaggeration", x)
+	_set_surface("exaggeration", x)
 	_update_tile_aabbs()
 
 

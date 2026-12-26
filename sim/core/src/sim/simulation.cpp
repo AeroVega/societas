@@ -1524,10 +1524,6 @@ bool Simulation::read_info(const uint8_t *data, size_t size, SaveInfo &out, std:
         error = "unsupported save version " + std::to_string(out.version);
         return false;
     }
-    if (out.version == kUnmergedSaveVersion) {
-        error = "saved by a test build of Living ecology, which this version cannot read";
-        return false;
-    }
     if (out.version < kOldestSaveVersion) {
         error = "saved by an older version of Societas (save version " + std::to_string(out.version) +
                 "); this version loads save versions " + std::to_string(kOldestSaveVersion) + " to " +
@@ -1553,10 +1549,6 @@ bool Simulation::load(const uint8_t *data, size_t size, std::string &error) {
     }
     if (!r.get(version) || version < 1 || version > kSaveVersion) {
         error = "unsupported save version " + std::to_string(version);
-        return false;
-    }
-    if (version == kUnmergedSaveVersion) {
-        error = "saved by a test build of Living ecology, which this version cannot read";
         return false;
     }
     if (version < kOldestSaveVersion) {
@@ -1796,6 +1788,7 @@ bool Simulation::load(const uint8_t *data, size_t size, std::string &error) {
         climate_->freeze(species_.emerged_years, drivers(o));
         build_society_world();
         name_places(society_, society_world_);
+        if (version < 61) populate_wildlife(false);  // (its animals were never counted: from here on they are)
         // Before version 56 a pass changed the days to cross and nothing the player could see.
         if (version < 56)
             for (const Pass &p : society_.passes) cut_pass(p);
@@ -2134,6 +2127,7 @@ void Simulation::emerge() {
     // clock starts at zero at the homeland's spring, a year of four seasons.
     era_years_ = 0.0;
     begin_society(society_, society_world_, species_, 0.0, 1.0, 0.0);
+    populate_wildlife(true);
     {
         // Legendary beasts: what the eons made, out of the final planet (stepping through the ages and
         // skipping them give the same).
@@ -2258,6 +2252,24 @@ void Simulation::build_society_world() {
     living::sync_living(society_, society_world_, era_years_);  // Living Resources: the wild ranges on this world
     settle_known_land(society_, society_world_);  // planetwide: the known land's counts on this world
     legends::sync(society_, society_world_);  // where people keep away
+    wildlife::sync(society_.wildlife, society_world_);  // Living ecology: what each district can carry now
+}
+
+void Simulation::populate_wildlife(bool from_its_history) {
+    wildlife::History h;
+    if (!eon_.survival.empty()) {
+        h.survival = &eon_.survival;
+        for (const Chapter &c : eon_.chapters)
+            if (c.kind == ChapterKind::Pressure) h.hardship = c.detail;
+    }
+    h.gravity = physics().gravity_ms2 / 9.81;
+    // The wild herds live where the world already has their ranges.
+    std::vector<int32_t> ranges;
+    for (const living::Range &r : society_.living.ranges)
+        if (living::is_animal(r.kind)) ranges.insert(ranges.end(), {r.kind, r.cell, static_cast<int32_t>(std::lround(r.radius_km))});
+    wildlife::assemble(society_.wildlife, society_world_, h, &ranges);
+    society_.wildlife.natural = from_its_history;
+    wildlife::season(society_.wildlife, society_world_, society_.season_of_year());
 }
 
 // What an act would be judged by, from the world as it stands before it (goals.cpp). Previews ask it of

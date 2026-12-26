@@ -7,10 +7,37 @@ const TROUBLES := 4
 const PEOPLES := 4
 
 var _live_peoples := {}      # people id -> [meaning_label, end_label]
+var _live_watches := {}      # watch record -> end_label
 var _live_acumen: Label
 var _live_mana: Label
 var _live_challenge: Label
 var _live_flame: Label
+var _slot_help: VBoxContainer
+var _slot_motion: VBoxContainer
+var _slot_peoples: VBoxContainer
+var _slot_take_on: VBoxContainer
+var _slot_look_back: VBoxContainer
+var _k_help := []
+var _k_motion := []
+var _k_peoples := []
+var _k_take_on := []
+var _k_look_back := []
+var _wildlife_planet := -1
+var _wildlife_season := -1
+var _has_wildlife := false
+
+
+func _wildlife_ready(so: Dictionary) -> bool:
+	var ps := int(main.state.get("planet_serial", -1))
+	var sn := int(so.get("season", -1))
+	if ps != _wildlife_planet:
+		_wildlife_planet = ps
+		_wildlife_season = -1
+		_has_wildlife = false
+	if not _has_wildlife and sn != _wildlife_season:
+		_wildlife_season = sn
+		_has_wildlife = main.sim.wildlife_kinds() > 0 and main.sim.wildlife_info(0).has("total")
+	return _has_wildlife
 
 
 func title() -> String:
@@ -24,14 +51,14 @@ func subtitle() -> String:
 		Game.part2_year(float(main.state.get("era_years", 0.0)))]
 
 
-func key() -> Array:
+func _section_keys() -> Array:
 	var so := society()
 	var j: Dictionary = so.get("jump", {})
 	var watches: Array = so.get("watches", [])
 	var watch_sig := []
 	for w in watches:
 		if int(w["state"]) == 0:
-			watch_sig.append([int(w.get("group", -1)), int(w.get("seasons_left", 0))])
+			watch_sig.append([int(w.get("record", -1)), int(w.get("group", -1))])
 	var war_sig := []
 	for c in so.get("contacts", []):
 		if c.get("current", true) and (c.get("war", false) or int(c.get("threat", 0)) > 0):
@@ -45,15 +72,31 @@ func key() -> Array:
 	var plist := _peoples()
 	for p in plist.slice(0, PEOPLES):
 		top_ids.append([int(p["id"]), String(p.get("name", ""))])
-	return [trouble_sig, war_sig, watch_sig, top_ids, plist.size(),
-		j.get("can", false), j.get("running", false),
-		so.get("challenges", {}).get("active", {}).size(), so.get("promises", {}).get("current", -1), so.get("mode", 0)]
+	var k_help := [trouble_sig, war_sig]
+	var k_motion := [watch_sig, j.get("can", false), j.get("running", false), main.mode_rules().get("earned_jump", false)]
+	var k_peoples := [top_ids, plist.size(), so.get("peoples", []).is_empty()]
+	var k_take_on := [main.free_play(), not so.get("promises", {}).is_empty() or not so.get("challenges", {}).is_empty(), so.get("mode", 0)]
+	var k_look_back := [int(so.get("last_weather", -1)) >= 0, not so.get("bowl", {}).is_empty(),
+		_wildlife_ready(so)]
+	return [k_help, k_motion, k_peoples, k_take_on, k_look_back]
+
+
+func key() -> Array:
+	return _section_keys()
 
 
 func live() -> void:
 	if shell != null and shell._subtitle != null:
 		shell._subtitle.text = subtitle()
 	var so := society()
+	if not _live_watches.is_empty():
+		for w in so.get("watches", []):
+			if int(w["state"]) == 0:
+				var rec := int(w.get("record", -1))
+				if _live_watches.has(rec):
+					var lbl: Label = _live_watches[rec]
+					if is_instance_valid(lbl):
+						lbl.text = "%s left" % seasons(int(w["seasons_left"]))
 	if not _live_peoples.is_empty():
 		for p in so.get("peoples", []):
 			var pid := int(p["id"])
@@ -84,12 +127,46 @@ func _peoples() -> Array:
 	return out
 
 
+func _make_slot() -> VBoxContainer:
+	var s := VBoxContainer.new()
+	s.add_theme_constant_override("separation", 8)
+	s.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	add_child(s)
+	return s
+
+
+static func _clear_slot(slot: VBoxContainer) -> void:
+	for c in slot.get_children():
+		slot.remove_child(c)
+		c.queue_free()
+
+
+func _slot_section(slot: VBoxContainer, heading: String) -> VBoxContainer:
+	_clear_slot(slot)
+	slot.visible = true
+	if heading != "":
+		slot.add_child(ShellTheme.label(heading, ShellTheme.SECTION, ShellTheme.GOLD_SOFT, ShellTheme.heading_font()))
+	return slot
+
+
 func build() -> void:
 	_live_peoples.clear()
+	_live_watches.clear()
 	_live_acumen = null
 	_live_mana = null
 	_live_challenge = null
 	_live_flame = null
+	_slot_help = _make_slot()
+	_slot_motion = _make_slot()
+	_slot_peoples = _make_slot()
+	_slot_take_on = _make_slot()
+	_slot_look_back = _make_slot()
+	var ks := _section_keys()
+	_k_help = ks[0]
+	_k_motion = ks[1]
+	_k_peoples = ks[2]
+	_k_take_on = ks[3]
+	_k_look_back = ks[4]
 	_needs_help()
 	_set_in_motion()
 	_the_peoples()
@@ -97,10 +174,33 @@ func build() -> void:
 	_look_back()
 
 
+func update_in_place() -> bool:
+	if _slot_help == null:
+		return false
+	var ks := _section_keys()
+	if ks[0] != _k_help:
+		_k_help = ks[0]
+		_needs_help()
+	if ks[1] != _k_motion:
+		_k_motion = ks[1]
+		_set_in_motion()
+	if ks[2] != _k_peoples:
+		_k_peoples = ks[2]
+		_the_peoples()
+	if ks[3] != _k_take_on:
+		_k_take_on = ks[3]
+		_take_on()
+	if ks[4] != _k_look_back:
+		_k_look_back = ks[4]
+		_look_back()
+	live()
+	return true
+
+
 func _needs_help() -> void:
 	var troubles: Array = society().get("problems", []).filter(func(p): return int(p["stage"]) in [1, 2] and int(p.get("quiet", 0)) == 0)
 	troubles.sort_custom(func(a, b): return [int(a["stage"]), float(a["people"])] > [int(b["stage"]), float(b["people"])])
-	var box := section("Who needs help")
+	var box := _slot_section(_slot_help, "Who needs help")
 	for c in society().get("contacts", []):
 		if not c.get("current", true) or not (c.get("war", false) or int(c.get("threat", 0)) > 0):
 			continue
@@ -151,25 +251,34 @@ func _trouble(p: Dictionary, worst := {}) -> Control:
 
 
 func _set_in_motion() -> void:
+	_live_watches.clear()
 	var j: Dictionary = society().get("jump", {})
 	var open_ones: Array = society().get("watches", []).filter(func(w): return int(w["state"]) == 0)
 	var earned: bool = main.mode_rules().get("earned_jump", false) and j.get("can", false)
 	if open_ones.is_empty() and not earned:
+		_clear_slot(_slot_motion)
+		_slot_motion.visible = false
 		return
-	var box := section("What you set in motion")
+	var box := _slot_section(_slot_motion, "What you set in motion")
 	if earned:
 		box.add_child(choice("%d years are yours to let pass" % int(j.get("years", 30)), "A change you made met its goal", "Ready", func(): shell.open("generations", {}), ShellTheme.ACCENT))
 	for w in open_ones.slice(-3):
-		box.add_child(choice(act_at(w, String(main.sim.get_group(int(w["group"])).get("place", ""))),
-			String(w["goal"]), "%s left" % seasons(int(w["seasons_left"])), func(): shell.open("generations", {})))
+		var b := choice(act_at(w, String(main.sim.get_group(int(w["group"])).get("place", ""))),
+			String(w["goal"]), "%s left" % seasons(int(w["seasons_left"])), func(): shell.open("generations", {}))
+		var row: Control = b.get_child(0)
+		if row.get_child_count() > 1:
+			_live_watches[int(w.get("record", -1))] = row.get_child(1) as Label
+		box.add_child(b)
 
 
 func _the_peoples() -> void:
+	_live_peoples.clear()
 	var list := _peoples()
 	if list.is_empty():
-		section("The peoples").add_child(para("No one is left."))
+		var empty_text := "No people have arrived yet." if society().get("peoples", []).is_empty() else "No one is left."
+		_slot_section(_slot_peoples, "The peoples").add_child(para(empty_text))
 		return
-	var box := section("The peoples" if list.size() > 1 else "The people")
+	var box := _slot_section(_slot_peoples, "The peoples" if list.size() > 1 else "The people")
 	for p in list.slice(0, PEOPLES):
 		box.add_child(_people(p))
 	if list.size() > PEOPLES:
@@ -198,10 +307,14 @@ func _people(p: Dictionary) -> Control:
 
 
 func _take_on() -> void:
+	_live_acumen = null
+	_live_mana = null
+	_live_challenge = null
+	_live_flame = null
 	var part2: Part2Hud = main.ui.part2
 	var so := society()
 	var free: bool = main.free_play()
-	var box := section("What you can take on")
+	var box := _slot_section(_slot_take_on, "What you can take on")
 	var b_ac := choice("Help a people", "A Great Person, a rite or a project", "" if free else "%d Acumen" % int(so.get("acumen", 0)), part2.toggle_acumen, ShellTheme.ACUMEN)
 	var ac_row: Control = b_ac.get_child(0)
 	_live_acumen = ac_row.get_child(1) as Label if ac_row.get_child_count() > 1 else null
@@ -227,9 +340,11 @@ func _take_on() -> void:
 
 func _look_back() -> void:
 	var part2: Part2Hud = main.ui.part2
-	var box := section("Look back")
+	var box := _slot_section(_slot_look_back, "Look back")
 	box.add_child(choice("The record", "What happened, and why", "", main.toggle_history))
 	box.add_child(choice("What people say", "Voices, place by place", "", main.toggle_chronicles))
+	if _wildlife_ready(society()):
+		box.add_child(choice("The animals", "What lives on this planet beside its people", "", func(): shell.open("animal", {"species": -1})))
 	box.add_child(choice("The ledger", "Every people, place and route in figures", "", main.toggle_ledger))
 	box.add_child(choice("Charts", "Population, births, food, reserves, trade, practices and land", "", part2.toggle_trends))
 	if int(society().get("last_weather", -1)) >= 0:

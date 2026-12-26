@@ -167,6 +167,7 @@ var _pending := {}              # Vector3i -> true while a worker places it
 var _done := {}                 # results from the workers (under _lock)
 var _lock := Mutex.new()
 var _geo_key := ""
+var _lot := 0                    # counts up with every clear: a tile asked for before it is not drawn after
 var _ages_key := ""             # in the ages of life: the land and climate the plants were placed for
 var _planet_km := 6371.0
 var _biomes := PackedByteArray()  # texture B (half floats: the biome in the first)
@@ -382,7 +383,10 @@ func _ensure_fine_mmi(base_key: String, bucket: int) -> String:
 
 
 func clear() -> void:
-	_reap_tasks(true)
+	# What is still being placed is not waited for (it stopped the picture for up to a quarter of a second
+	# where the land was laid out anew under a moving camera): it belongs to the lot before and is left out.
+	_reap_tasks(false)
+	_lot += 1
 	_sc_on = false
 	_rb = {}
 	_up = {}
@@ -402,6 +406,12 @@ func clear() -> void:
 	_clear_fine()
 	groves.clear()
 	instances_drawn = 0
+
+
+# Nothing is left to place or to draw round the camera. (It never stops looking for more.)
+func settled() -> bool:
+	return not (_dirty or _fdirty) and _wanted.is_empty() and _fwanted.is_empty() and _pending.is_empty() and _tasks.is_empty() \
+		and _uploads.is_empty() and _rb.is_empty() and _up.is_empty() and groves.settled()
 
 
 func _clear_fine() -> void:
@@ -480,8 +490,11 @@ func _step() -> void:
 		_fsig = ""
 		_fdirty = true
 		if big_jump:
-			# Flush existing buffers to the new floating origin immediately so scenery stays locked to u_world_origin.
-			_reanchor_existing_nodes(origin)
+			# world_root.position = -u_world_origin, so existing MultiMeshes keep their exact planet-space
+			# MODEL_MATRIX at their previous mmi.position while sliced rebuild/upload re-anchors from CPU
+			# tile data without stalling Vulkan with a GPU buffer readback.
+			_rebuild_ms = 0
+			_frebuild_ms = 0
 	var cam: Camera3D = main.rig.camera
 	if cam == null:
 		return
@@ -992,7 +1005,7 @@ func _sample(key: Vector3i) -> void:
 	_pending[key] = true
 	var job := {"key": key, "face": face, "ground_mask": _ground_mask(key), "steps": steps, "spacing": spacing,
 		"biomes": _biomes, "planet_km": _planet_km,
-		"patch_km": 0.0, "center": Vector3.UP, "sim": main.sim, "centre": _fine_centre(key) if fine else _tile_centre(key), "geo": _geo_key,
+		"patch_km": 0.0, "center": Vector3.UP, "sim": main.sim, "centre": _fine_centre(key) if fine else _tile_centre(key), "lot": _lot,
 		"fine": fine, "tile_n": tile_n,
 		"rich_cover": fine and _high_foliage(),
 		"ground": _ground_cells(), "wetness": GroundKind.wetness(), "variants": _variants_map(),
@@ -1613,7 +1626,7 @@ func _finish(job: Dictionary, items: Dictionary) -> void:
 		meta.broad, meta.margin_models if job.rich_cover else meta.reeds, items, job.centre)
 	split_species(tile["items"])
 	tile.centre = job.centre
-	tile.geo = job.geo
+	tile.lot = job.lot
 	tile.ground_mask = job.ground_mask
 	tile.fine = job.fine
 	_lock.lock()
@@ -1661,7 +1674,7 @@ func _collect() -> void:
 	for key in done:
 		_pending.erase(key)
 		var t: Dictionary = done[key]
-		if t["geo"] != _geo_key:
+		if t["lot"] != _lot:
 			continue
 		# Keep displaying the latest completed tile even if a sibling or stitch mask changed during sampling;
 		# the next scan will schedule a background refresh without ever leaving a bare hole.
@@ -1747,26 +1760,6 @@ func _rebuild_if_changed() -> void:
 
 # Uploads the changed buffers, joining each one's parts a slice at a time: a long frame lets
 # the GPU slow its clock, and the frames after it pay for that.
-func _reanchor_existing_nodes(new_at: Vector3) -> void:
-	# Shift resident buffers so mmi.position stays exact in float32 around the new floating origin
-	# immediately on ORIGIN_DIST crossings instead of waiting for sliced rebuilds.
-	for dict in [_mmi, _fmmi]:
-		for k in dict:
-			var mmi: MultiMeshInstance3D = dict[k]
-			var mm: MultiMesh = mmi.multimesh
-			if mm == null or mm.instance_count == 0:
-				mmi.position = new_at
-				continue
-			var delta := mmi.position - new_at
-			if delta == Vector3.ZERO:
-				continue
-			mm.buffer = SimCore.offset_instances(mm.buffer, delta)
-			var box := mmi.custom_aabb
-			box.position += delta
-			mmi.custom_aabb = box
-			mmi.position = new_at
-
-
 func _upload() -> void:
 	var ts := Time.get_ticks_usec()
 	while Time.get_ticks_usec() - ts < UPLOAD_US:

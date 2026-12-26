@@ -71,8 +71,28 @@ func build() -> void:
 	_group("On the land", by["land"])
 	_group("Under the ground", by["ore"])
 	_brief("Wild plants and herds", by["wild"])
+	_animals()
 	_brief("What the village holds", by["holds"])
 	_brief("What the village sows and keeps", by["keeps"])
+
+
+# What lives here, the most of it first: to be read and gone to see. The land decides who, and no one sets their number.
+func _animals() -> void:
+	var here: Array = main.sim.wildlife_at(args["direction"])
+	if here.is_empty():
+		return
+	var box := section("What lives here")
+	var row := func(into: Control, a: Dictionary) -> void:
+		var i := int(a["index"])
+		var many := float(a["per_km2"])
+		into.add_child(choice(sentence(String(a["name"])), "", ["Few", "Some", "Many"][0 if a["full"] < 0.15 else 1 if a["full"] < 0.45 else 2] if many > 0.0 else "", func():
+			shell.open("animal", {"species": i, "people": -1, "group": -1, "near": args["direction"]})))
+	for a in here.slice(0, 4):
+		row.call(box, a)
+	if here.size() > 4:
+		box.add_child(more("animals", "%d more" % (here.size() - 4), func(into: Control):
+			for a in here.slice(4):
+				row.call(into, a)))
 
 
 # Who lives on this land, or whose land it is.

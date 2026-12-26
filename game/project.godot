@@ -102,6 +102,10 @@ u_weather_on={
 "type": "float",
 "value": 1.0
 }
+u_early_air={
+"type": "float",
+"value": 0.0
+}
 u_air_on={
 "type": "float",
 "value": 0.0

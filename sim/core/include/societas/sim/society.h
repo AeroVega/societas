@@ -1173,6 +1173,7 @@ struct Society {
     // Living Resources (sim/living.h, save version 36): the wild ranges, the
     // first tamed of each kind, and (in the section) each group's kinds.
     living::State living;
+    wildlife::State wildlife;  // Living ecology: the planet's animals, and people's dealings with them (sim/wildlife.h)
 
     double population() const;
     const People *people_of(int32_t id) const;

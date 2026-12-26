@@ -46,6 +46,7 @@ var _sig := ""
 var _scan_ms := 0
 var _rebuild_ms := 0
 var _serial := 0
+var _lot := 0                       # counts up with every clear: a tile asked for before it is not drawn after
 var _keys := PackedStringArray()
 var _pos := PackedVector3Array()
 var _size := PackedVector3Array()
@@ -55,6 +56,8 @@ func setup(main_node: Node, scenery_view: SceneryView) -> void:
 	main = main_node
 	scenery = scenery_view
 	name = "Groves"
+	while not make_next():
+		pass
 	_material = SceneryAssets.grove_material(main)
 	for biome in SceneryView.FOREST_BIOMES:
 		for kind in KINDS:
@@ -64,10 +67,13 @@ func setup(main_node: Node, scenery_view: SceneryView) -> void:
 
 
 func clear() -> void:
-	_reap(true)
+	_reap(false)   # what is still being placed is not waited for: it belongs to the lot before (scenery_view.gd)
+	_lot += 1
 	_tiles.clear()
 	_pending.clear()
+	_lock.lock()
 	_done.clear()
+	_lock.unlock()
 	_assign.clear()
 	_wanted.clear()
 	_sig = ""
@@ -165,7 +171,7 @@ static func _centre(key: Vector3i) -> Vector3:
 func _sample(key: Vector3i, clearances: int) -> void:
 	_pending[key] = true
 	var job := {"key": key, "sim": main.sim, "geo": scenery._geo_key, "biomes": scenery._biomes, "planet_km": scenery._planet_km,
-		"exaggeration": main.globe.exaggeration_now, "centre": _centre(key), "cleared": clearances,
+		"exaggeration": main.globe.exaggeration_now, "centre": _centre(key), "cleared": clearances, "lot": _lot,
 		"mask": main.region_view.ground_stamp(key.x, LEVEL, key.y, key.z),
 		"sea_m": float(main.state.get("params", {}).get("ocean_level_m", 0.0))}
 	_tasks.append(WorkerThreadPool.add_task(_place.bind(job), false, "grove tile"))
@@ -245,10 +251,11 @@ func _place(job: Dictionary) -> void:
 				lo = lo.min(o)
 				hi = hi.max(o)
 	var bounds := AABB(lo, hi - lo).grow(spacing * 1.5 / km) if not items.is_empty() else AABB()
-	var tile := {"items": items, "bounds": bounds, "centre": centre, "mask": job["mask"], "geo": job["geo"], "cleared": job["cleared"]}
+	var tile := {"items": items, "bounds": bounds, "centre": centre, "mask": job["mask"], "geo": job["geo"], "lot": job["lot"], "cleared": job["cleared"]}
 	tile["draw"] = _opened(sim, tile)
 	_lock.lock()
-	_done[key] = tile
+	if not _done.has(key) or int(_done[key]["lot"]) <= int(job["lot"]):
+		_done[key] = tile
 	_lock.unlock()
 
 
@@ -319,6 +326,8 @@ func _collect() -> void:
 	_done = {}
 	_lock.unlock()
 	for key in done:
+		if done[key]["lot"] != _lot:
+			continue
 		_pending.erase(key)
 		if done[key]["geo"] == scenery._geo_key:
 			_serial += 1
@@ -417,8 +426,51 @@ static func turned(at: Vector2, seed: float) -> Vector2:
 	return Vector2(at.y, at.x) if turn & 4 else at
 
 
+static var _meshes := {}              # Vector2i(biome, kind) -> ArrayMesh, for the rest of the run
+static var _cards := {}               # a tree's card -> {half, top, foot, u_lo, u_hi}
+
+
+# Makes one more grove; true once all are made. They are made before the land is seen: a card is measured by
+# reading it back from the graphics card, which waits for everything that is being drawn. Made where a wood
+# first came into view, a grove stopped the picture for a tenth of a second or two.
+static func make_next() -> bool:
+	for biome in SceneryView.FOREST_BIOMES:
+		for kind in KINDS:
+			if not _meshes.has(Vector2i(biome, kind)):
+				grove_mesh(biome, kind)
+				return false
+	return true
+
+
+static func _card(key: String) -> Dictionary:
+	if _cards.has(key):
+		return _cards[key]
+	var it := {}
+	var card := SceneryAssets.mesh(key)
+	if card != null:
+		var a := card.surface_get_arrays(0)
+		var v: PackedVector3Array = a[Mesh.ARRAY_VERTEX]
+		var uv: PackedVector2Array = a[Mesh.ARRAY_TEX_UV]
+		it = {"half": 0.0, "top": 0.0, "foot": INF, "u_lo": Vector2.INF, "u_hi": -Vector2.INF}
+		for n in v.size():
+			it.half = maxf(it.half, Vector2(v[n].x, v[n].z).length())
+			it.top = maxf(it.top, v[n].y)
+			it.foot = minf(it.foot, v[n].y)
+			it.u_lo = (it.u_lo as Vector2).min(uv[n])
+			it.u_hi = (it.u_hi as Vector2).max(uv[n])
+	_cards[key] = it
+	return it
+
+
 # A grove: the biome's own mix of trees (SceneryView.PLANTS), a card each, mostly from one stand's part of it.
 static func grove_mesh(biome: int, kind: int) -> ArrayMesh:
+	var key := Vector2i(biome, kind)
+	if not _meshes.has(key):
+		_meshes[key] = _make(biome, kind)
+	return _meshes[key]
+
+
+static func _make(biome: int, kind: int) -> ArrayMesh:
 	var plants: Array = SceneryView.PLANTS[biome][1]
 	var total := 0.0
 	for e in plants:
@@ -438,23 +490,14 @@ static func grove_mesh(biome: int, kind: int) -> ArrayMesh:
 			if pick <= 0.0:
 				e = p
 				break
-		var card := SceneryAssets.mesh("%s/%s/CARD" % [e[0], e[1]])
-		if card == null:
+		var card := _card("%s/%s/CARD" % [e[0], e[1]])
+		if card.is_empty():
 			continue
-		var a := card.surface_get_arrays(0)
-		var v: PackedVector3Array = a[Mesh.ARRAY_VERTEX]
-		var uv: PackedVector2Array = a[Mesh.ARRAY_TEX_UV]
-		var half := 0.0
-		var top := 0.0
-		var foot := INF
-		var u_lo := Vector2.INF
-		var u_hi := -Vector2.INF
-		for n in v.size():
-			half = maxf(half, Vector2(v[n].x, v[n].z).length())
-			top = maxf(top, v[n].y)
-			foot = minf(foot, v[n].y)
-			u_lo = u_lo.min(uv[n])
-			u_hi = u_hi.max(uv[n])
+		var half: float = card.half
+		var top: float = card.top
+		var foot: float = card.foot
+		var u_lo: Vector2 = card.u_lo
+		var u_hi: Vector2 = card.u_hi
 		var base := verts.size()
 		var at := stems[(t * 7) % TREES]   # the mix is walked in order: strew it
 		var own := SceneryView._hash3(t, biome, 509)
@@ -467,6 +510,25 @@ static func grove_mesh(biome: int, kind: int) -> ArrayMesh:
 			colours.append(Color(1.0 / 15.0, 1.0, 1.0 if e[0] == "tree_broadleaf" else 0.0, 0.5))
 			stem.append_array([at.x, at.y, own, float((t * 7) % TREES)])
 		index.append_array([base, base + 1, base + 2, base, base + 2, base + 3])
+	return _laid_out(verts, normals, uvs, colours, stem, index)
+
+
+# One corner of a grove, drawn as groves are: the graphics driver meets it behind the title (backstage.gd).
+static func corner() -> MultiMesh:
+	var three := func(v): return [v, v, v]
+	var mm := MultiMesh.new()
+	mm.transform_format = MultiMesh.TRANSFORM_3D
+	mm.use_custom_data = true
+	mm.mesh = _laid_out(PackedVector3Array([Vector3.ZERO, Vector3.RIGHT, Vector3.UP]), PackedVector3Array(three.call(Vector3.UP)),
+		PackedVector2Array(three.call(Vector2.ZERO)), PackedColorArray(three.call(Color.WHITE)), PackedFloat32Array([0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0]),
+		PackedInt32Array([0, 1, 2]))
+	mm.instance_count = 1
+	mm.set_instance_transform(0, Transform3D.IDENTITY)
+	return mm
+
+
+static func _laid_out(verts: PackedVector3Array, normals: PackedVector3Array, uvs: PackedVector2Array, colours: PackedColorArray,
+		stem: PackedFloat32Array, index: PackedInt32Array) -> ArrayMesh:
 	var arrays := []
 	arrays.resize(Mesh.ARRAY_MAX)
 	arrays[Mesh.ARRAY_VERTEX] = verts

@@ -39,5 +39,5 @@ void fragment() {
 	SPECULAR = mix(mix(0.30, 0.15, hair), 0.55, hard);
 	RIM = 0.25 * hair;
 	RIM_TINT = 0.7;
-	FOG = sea_fog(length(VERTEX), v_at.y);
+	FOG = veil(length(VERTEX), v_at, (INV_VIEW_MATRIX * vec4(VERTEX, 0.0)).xyz);
 }

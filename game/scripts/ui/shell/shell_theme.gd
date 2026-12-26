@@ -246,10 +246,12 @@ static func _quiet(c: Color) -> StyleBoxFlat:
 static func label(text: String, size := BODY, colour := TEXT, face: Font = null, wrap := true) -> Label:
 	var l := Label.new()
 	l.text = text
+	l.begin_bulk_theme_override()
 	set_font_size(l, size)
 	l.add_theme_color_override("font_color", colour)
 	if face != null:
 		l.add_theme_font_override("font", face)
+	l.end_bulk_theme_override()
 	if wrap:
 		l.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 		l.size_flags_horizontal = Control.SIZE_EXPAND_FILL
@@ -285,7 +287,9 @@ static func row_button(content: Control, callback: Callable, spoken_name: String
 	b.add_child(content)
 	content.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT, Control.PRESET_MODE_MINSIZE, 10)
 	var fit := func():
-		b.custom_minimum_size.y = content.get_combined_minimum_size().y + 20.0
+		var want := content.get_combined_minimum_size().y + 20.0
+		if not is_equal_approx(b.custom_minimum_size.y, want):
+			b.custom_minimum_size.y = want
 	content.minimum_size_changed.connect(fit)
 	fit.call()
 	return b
@@ -318,7 +322,7 @@ static func dialog(panel: PanelContainer, width: float) -> Array:
 	column.add_child(foot)
 	var fit := func():
 		if panel.is_inside_tree():
-			var room := panel.get_viewport_rect().size.y - 184.0
+			var room := maxf(180.0, panel.get_viewport_rect().size.y - 240.0)
 			scroll.custom_minimum_size.y = minf(middle.get_combined_minimum_size().y, room)
 			panel.reset_size.call_deferred()
 	middle.minimum_size_changed.connect(fit)

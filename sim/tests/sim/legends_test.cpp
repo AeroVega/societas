@@ -1027,11 +1027,6 @@ TEST_CASE("legends: a save goes on exactly as the world it was made from") {
     REQUIRE_MESSAGE(b->load(bytes.data(), bytes.size(), error), error);
     CHECK(heads(b->society()) == heads(a->society()));
     CHECK(b->state_hash() == a->state_hash());
-    // One written by a build this version does not know is refused in words, not misread.
-    auto other = bytes;
-    other[8] = static_cast<uint8_t>(Simulation::kUnmergedSaveVersion);  // (after the eight letters it opens with)
-    CHECK_FALSE(std::make_unique<Simulation>()->load(other.data(), other.size(), error));
-    CHECK(error.find("Living ecology") != std::string::npos);
     a->apply(Command::set_paused(false));
     b->apply(Command::set_paused(false));
     for (int i = 0; i < 40; ++i) {

@@ -31,6 +31,8 @@
 
 namespace societas_bindings {
 
+struct WildlifeStage;  // sim_wildlife.cpp
+
 inline godot::Vector3 to_godot(const societas::Vec3 &v) {
     return godot::Vector3(static_cast<real_t>(v.x), static_cast<real_t>(v.z), static_cast<real_t>(-v.y));
 }
@@ -220,6 +222,7 @@ struct RiverMaskMirror {
         int32_t reach = -1;
         float start_m = 0, end_m = 0;
         int32_t water = -1;  // into `waters`
+        godot::Vector2 past;  // at each end, how far its water has died away past a mouth (CachedRiverSphere::Meeting::beyond)
     };
     // What some segments also do to the land round them, a value at each end (ChannelSample).
     struct Water {
@@ -269,6 +272,7 @@ struct RiverMaskMirror {
         int32_t reach = -1;
         int32_t water = -1;
         float t = 0.0f;  // along the segment
+        float past = 0.0f;  // of its water, how far it has died away past a mouth: at 1 nothing of it is drawn
         float silt_km = 0, built_km = static_cast<float>(-kFar);  // ChannelSample
     };
 

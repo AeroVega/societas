@@ -1155,7 +1155,9 @@ void yearly_sickness(Ctx &x) {
 }
 
 int usable_kind(Ctx &x, const Group &g, bool animal, bool *wild) {
-    const living::Bits bits = static_cast<living::Bits>(g.tamed | living::wild_at(x.s, g.cell));
+    // (Where the planet's animals are counted, a herd takes generations to win: wildlife_people.cpp.)
+    const living::Bits ready = static_cast<living::Bits>(living::wild_at(x.s, g.cell) & (x.s.wildlife.born ? living::kAll & ~living::kAnimals : living::kAll));
+    const living::Bits bits = static_cast<living::Bits>(g.tamed | ready);
     const int k = living::best_kind(x.world, bits, g.cell, animal, &g);
     if (wild) *wild = k >= 0 && !((g.tamed >> k) & 1u);
     return k;
@@ -1272,6 +1274,7 @@ void yearly_living(Ctx &x) {
         for (int k = 0; k < living::kKinds; ++k) {
             if (!((wild >> k) & 1u)) continue;
             if (!living::is_animal(k) && g.survival.home != Home::Village) continue;
+            if (!wildlife::tamed_at_once(s.wildlife, k)) continue;
             if (living::fit_at(world, k, g.cell) < living::kUseFit) continue;
             if (unit(key_of(seed, year, static_cast<uint64_t>(g.id), static_cast<uint64_t>(k))) < living::kTameChance)
                 tame(x, g, k, true, &people_bits);

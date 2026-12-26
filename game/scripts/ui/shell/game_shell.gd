@@ -18,6 +18,7 @@ const PAGES := {
 	"way": preload("res://scripts/ui/shell/way_page.gd"),
 	"route": preload("res://scripts/ui/shell/route_view_page.gd"),
 	"land": preload("res://scripts/ui/shell/land_page.gd"),
+	"animal": preload("res://scripts/ui/shell/animal_page.gd"),
 	"plan": preload("res://scripts/ui/shell/plan_page.gd"),
 	"generations": preload("res://scripts/ui/shell/generations_page.gd"),
 	"report": preload("res://scripts/ui/shell/report_page.gd"),
@@ -41,6 +42,7 @@ var _trail: Array = []           # [{page, args, opened, scroll, pose}]
 var _page: ShellPage
 var _page_key := []
 var _page_ms := 0
+var _page_check_ver := -1
 var _refresh := false
 var _met := false                # a planet has been seen
 var _welcomed := false           # its first page has been shown
@@ -82,6 +84,7 @@ var _scroll: ScrollContainer
 var _body: MarginContainer
 var _foot: MarginContainer
 var _foot_row: HBoxContainer
+var _sync_sig := []
 
 
 func setup(main_node: Node) -> void:
@@ -292,6 +295,11 @@ func sync(state: Dictionary) -> void:
 		people = now
 		reset()
 		_arrive()
+	var sync_sig := [int(state.get("version", -1)), int(state.get("planet_serial", -1)),
+		bool(state.get("paused", false)), bool(state.get("busy", false)), now, main.play_mode(), main.in_ages()]
+	if sync_sig == _sync_sig:
+		return
+	_sync_sig = sync_sig
 	var so: Dictionary = state.get("society", {})
 	_sync_bar(so)
 	time_note.sync(state)
@@ -324,6 +332,7 @@ func welcome() -> void:
 # Another planet or another save: nothing of this one's trail applies.
 func reset() -> void:
 	_welcomed = false
+	_sync_sig = []
 	before_jump = {}
 	_stop_seen = -1
 	_watch_seen = {}
@@ -583,6 +592,9 @@ func _rebuild() -> void:
 	if _page.hosts:   # its content keeps itself current
 		_after_build()
 		return
+	if _page.update_in_place():
+		_after_build()
+		return
 	for c in _page.get_children():
 		_page.remove_child(c)
 		c.queue_free()
@@ -603,26 +615,29 @@ static func _buttons(from: Node) -> Array:
 func _after_build() -> void:
 	_page_key = _page.key()
 	_page_ms = Time.get_ticks_msec()
+	_page_check_ver = int(main.state.get("version", -1))
 	_settling = 3
 	_place_key = []
 	_title.text = _page.title()
 	_subtitle.text = _page.subtitle()
 	_subtitle.visible = _subtitle.text != ""
-	for c in _tabs.get_children():
-		_tabs.remove_child(c)
-		c.queue_free()
 	var tabs := _page.tabs()
-	for b in tabs:
-		_tabs.add_child(b)
+	if _tabs.get_child_count() > 0 or not tabs.is_empty():
+		for c in _tabs.get_children():
+			_tabs.remove_child(c)
+			c.queue_free()
+		for b in tabs:
+			_tabs.add_child(b)
 	_tabs.visible = not tabs.is_empty()
 	_sync_back()
-	for c in _foot_row.get_children():
-		_foot_row.remove_child(c)
-		c.queue_free()
 	var feet := _page.footer()
-	for b in feet:
-		b.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-		_foot_row.add_child(b)
+	if _foot_row.get_child_count() > 0 or not feet.is_empty():
+		for c in _foot_row.get_children():
+			_foot_row.remove_child(c)
+			c.queue_free()
+		for b in feet:
+			b.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+			_foot_row.add_child(b)
 	(_foot.get_parent() as Control).visible = not feet.is_empty()
 	_marks.marks = _page.marks()
 	_light(_page.lit_path())
@@ -964,9 +979,16 @@ func _process(_delta: float) -> void:
 		return
 	var t0 := Time.get_ticks_usec()
 	if _page != null and not Input.is_mouse_button_pressed(MOUSE_BUTTON_LEFT):
-		var due: bool = main.state.get("paused", false) or Time.get_ticks_msec() - _page_ms > REBUILD_MS
-		if _refresh or (due and _page.key() != _page_key):
+		if _refresh:
 			_rebuild()
+		else:
+			var now_ms := Time.get_ticks_msec()
+			var ver := int(main.state.get("version", -1))
+			if (main.state.get("paused", false) and ver != _page_check_ver) or now_ms - _page_ms > REBUILD_MS:
+				_page_ms = now_ms
+				_page_check_ver = ver
+				if _page.key() != _page_key:
+					_rebuild()
 	if _lit.size() >= 2 and _ground_key() != _lit_key and not main.rig.flying():
 		_light(_lit)
 	_place()

@@ -56,7 +56,7 @@ std::string stock_words(const Group &g, int k) {
     const double held = g.econ.stock[static_cast<size_t>(k)];
     std::string t = counted(std::round(held), is_food(k) ? "person-year" : "unit");
     const double use = std::max(0.0, g.econ.last.used[static_cast<size_t>(k)]);
-    if (use > 0.5) t += ", " + months_words(held / use) + " of what they use";
+    if (held >= 0.5 && use > 0.5) t += ", " + duration_words(held / use) + " of what they use";
     return t;
 }
 

@@ -19,10 +19,13 @@ enum { IDLE, WAITING, ROUND, DOWN, REST, SHAPE, ASK }
 
 const FASTER := 3.0
 const DIP := 0.45            # seconds to dark, and back (a skip; reduced motion)
+const STILL_S := 7.0         # with less motion: how long a close view is looked at that the passage leaves behind
+const GROWN_MS := 4500       # the longest the dark waits for what grows on the land it opens on
 const RIVERS_MS := 8000        # the longest it circles for the rivers of the next chapter alone
 const LEAD := 0.86           # how much of the time between two chapters passes going round the planet
 const AHEAD_S := [0.5, 1.2, 2.2, 3.4, 5.0]   # how far ahead the land is built (seconds of the flight)
 const RUSH := 14.0           # how much faster the weather goes by while it circles the planet
+const HOLD := 0.8            # the place itself is seen again this long before the camera lifts from it
 const LAND_SEEN := 0.15      # how close the land is left when the tools come out (globe radii)
 # The page of the toolbox each chapter opens on.
 const FIRST_PAGE := {LifePassages.FIRST_LIFE: "water", LifePassages.OXYGEN: "climate", LifePassages.ASHORE: "water",
@@ -47,10 +50,13 @@ var _asked := -1             # the stage the world was asked to leave
 var _asked_ms := 0
 var _dip := 0                # 1 going dark, -1 coming back
 var _dark := 0.0
-var _cut_to := ""            # what the dark hides: "rest", "people", "shape"
+var _dark_since := 0
+var _grown_s := 0.0          # for how long nothing has been missing from the land behind the dark
+var _cut_to := ""            # what the dark hides: "next", "rest", "still", "people"
 var _sun_az := 70.0
 var _sun_el := 42.0
 var _hard := 0.0             # how much of the hard age is laid over the world
+var _early := 0.0            # and of the air before oxygen
 var _hard_tex: ImageTexture
 var _hard_key := 0
 var _view_before := {}       # the player's camera, to go back to after a look back
@@ -149,7 +155,12 @@ func resume() -> void:
 	LifeStage.fetch()
 	_said = {}
 	_say("begin")
-	_come_to_rest(false)
+	_come_to_rest()
+	_dark = 1.0
+	_dark_since = Time.get_ticks_msec()
+	_grown_s = 0.0
+	_dip = -1   # out of the dark, once what is seen there stands
+	hud.veil(1.0)
 
 
 # Looks at chapters already lived through, from `i` on: the world stays as it is.
@@ -168,7 +179,7 @@ func replay(i := 0) -> void:
 	myr = float(chapters[maxi(i - 1, 0)]["years"]) / 1e6
 	if UiMotion.reduced():
 		at = i
-		_dip_to("rest")
+		_dip_to("still")
 	else:
 		_go_round(LifeFlight.pose_of(main.rig))
 
@@ -198,6 +209,7 @@ func _leave_view() -> void:
 	main.globe.set_film_eon(-1.0)
 	main.globe.set_known_shown(true)
 	_lay_hard(0.0)
+	_lay_early(0.0)
 	if main.locked():
 		main.globe.set_life_growth(0.0)
 	main.society_view.sync(main.state)
@@ -213,12 +225,13 @@ func stop() -> void:
 	_hard_key = 0
 	if mode == IDLE and not hud.visible:
 		if stage != null:
-			stage.dismiss()
+			stage.forget()
 		return
 	_dip = 0
 	_dark = 0.0
 	hud.veil(0.0)
 	_leave_view()
+	stage.forget()
 	replaying = false
 	main.globe.set_life_growth(0.0)
 
@@ -271,13 +284,17 @@ func go_on() -> void:
 		return
 	if at >= chapters.size() - 1:
 		return
-	if UiMotion.reduced() or not int(planned(at + 1).get("kind", -1)) in [LifePassages.PRESSURE, LifePassages.PEOPLE]:
-		_ask(false)
 	if UiMotion.reduced():
+		if stage.covers():
+			_ask(false)   # or in the dark: the land would change before the eye
 		_dip_to("next")
 	else:
+		if not int(planned(at + 1).get("kind", -1)) in [LifePassages.PRESSURE, LifePassages.PEOPLE]:
+			_ask(false)
+		var covered := stage.covers()
 		stage.leave()
 		_go_round(LifeFlight.pose_of(main.rig))
+		t = -HOLD if covered else 0.0
 
 
 func _last_replayed() -> int:
@@ -323,15 +340,25 @@ func skip() -> void:
 func shape() -> void:
 	if mode != REST or replaying or not can_shape():
 		return
+	var wait := HOLD if stage.covers() else 0.0
 	stage.leave()
 	mode = SHAPE
+	_clears()
 	hud.open_shaping()
 	var here: Vector3 = main.rig.target
 	main.rig.release(1.2)
 	main.sun_hold = Vector3.ZERO
-	main.rig.fly_to(here, maxf(LAND_SEEN, main.rig.dist), 2.4)
+	main.rig.fly_to(here, maxf(LAND_SEEN, main.rig.dist), 2.4, 0.0, wait)
 	main.ui.visible = not main.interface_hidden
 	main.ui.on_age_opened(FIRST_PAGE.get(int(chapter_now()["kind"]), "land"))
+
+
+# The world is shaped in clear air.
+func _clears() -> void:
+	if _early > 0.0:
+		create_tween().tween_method(func(v: float):
+			if mode == SHAPE:
+				_lay_early(v), _early, 0.0, 1.6)
 
 
 # The view is the journey's again, from wherever the player left the camera.
@@ -442,10 +469,8 @@ func _go_round(from: Dictionary) -> void:
 	_round = LifePassages.round_to(planned(at + 1), from, main)
 	_round["myr"] = myr
 	_round["hard_from"] = _hard
-	if at >= 0 and int(chapter_now()["kind"]) == LifePassages.PRESSURE:
-		_round["hard_from"] = 1.0
+	_round["early_from"] = _early
 	hud.flying()
-	_say("round", planned(at + 1))
 
 
 # Where the sun stands from the camera now (degrees from the heading, and up), so that a flight
@@ -459,6 +484,8 @@ func _sun_now(pose: Dictionary) -> Vector2:
 
 func _step_round(step: float) -> void:
 	t += step
+	if t >= 0.0:
+		_say("round", planned(at + 1))
 	var flight: LifeFlight = _round["flight"]
 	var leave: float = _round["leave"]
 	if t > float(_round["seconds"]) - 1.0:
@@ -467,7 +494,11 @@ func _step_round(step: float) -> void:
 	var target := minf(lerpf(float(_round["myr"]), float(next.get("years", myr * 1e6)) / 1e6, LEAD), float(_round["until"]))
 	var gone := smoothstep(0.8, leave, t)
 	myr = maxf(myr, lerpf(float(_round["myr"]), target, gone))
-	_hard = float(_round["hard_from"]) * (1.0 - smoothstep(1.4, 5.0, t))
+	if at >= 0 and int(chapter_now()["kind"]) == LifePassages.PRESSURE:
+		# The simulation's world is the hard one until it is asked on: the film's own comes over it on the way up.
+		_hard = maxf(float(_round["hard_from"]), smoothstep(0.1, 1.5, t)) * (1.0 - smoothstep(2.4, 5.6, t))
+	else:
+		_hard = float(_round["hard_from"]) * (1.0 - smoothstep(1.4, 5.0, t))
 	if not next.is_empty() and int(next["kind"]) == LifePassages.PRESSURE:
 		# The hard age comes in while the whole planet is in view, over the world as it was; the
 		# simulation's own takes its place once it is asked for.
@@ -478,10 +509,14 @@ func _step_round(step: float) -> void:
 		leave = maxf(leave, 6.4)
 	elif t > 2.6 and _asked != at:
 		_ask(false)   # the people's land is laid out anew: from up here nobody sees it
-	_light(flight, t, lerpf(_sun_az, 64.0, smoothstep(0.0, 3.0, t)), lerpf(_sun_el, 40.0, smoothstep(0.0, 3.0, t)), INF)
-	flight.fly(main.rig, t)
+	_light(flight, maxf(t, 0.0), lerpf(_sun_az, 64.0, smoothstep(0.0, 3.0, t)), lerpf(_sun_el, 40.0, smoothstep(0.0, 3.0, t)), INF)
+	flight.fly(main.rig, maxf(t, 0.0))
 	main.globe.set_film_eon(myr)
 	_lay_hard(_hard)
+	# (It comes slowly over the world as it was made; after an age was shaped in clear air, at once.)
+	_lay_early(lerpf(float(_round["early_from"]), _early_at(at + 1), smoothstep(0.1, 1.8, t) if at > 0 and _early_at(at) > 0.0 and float(_round["early_from"]) < 0.5 else smoothstep(1.4, 5.6, t)))
+	if at == 0:
+		hud.passing(t > 2.2 and t < leave, "A young sky", "There is no oxygen in the air yet. A thin haze hangs there, and iron greens the sea.")
 	if _refused():
 		_turned_back()
 	elif t >= leave and _arrived() and _dip == 0:
@@ -537,22 +572,24 @@ func _lay_passage(from := {}) -> void:
 
 
 func _step_down(step: float) -> void:
-	t += step
+	t += step if _dip == 0 or not stage.awaited() else 0.0
 	_show_passage(minf(t, float(passage["seconds"])))
 	if _landing() and not _landed:
 		_landed = true
 		main.society_view.sync(main.state)
 	if _dip != 0:
 		return
-	if t >= float(passage["seconds"]):
+	if UiMotion.reduced() and t < float(passage["close_to"]) and t >= _still_ends() - DIP:
+		_dip_to("rest")
+	elif t >= float(passage["seconds"]):
 		if int(chapter_now()["kind"]) == LifePassages.PEOPLE and not replaying:
 			_meet_them()
 		elif int(chapter_now()["kind"]) == LifePassages.WORLD and not replaying:
 			# The world as it was made asks for nothing more to be done to it: on.
-			_ask(false)
 			if UiMotion.reduced():
 				_dip_to("next")
 			else:
+				_ask(false)
 				_go_round((passage["flight"] as LifeFlight).pose(float(passage["seconds"])))
 		else:
 			_rest()
@@ -571,9 +608,13 @@ func _show_passage(x: float) -> void:
 	else:
 		_hard = 0.0
 	_lay_hard(_hard)
+	_lay_early(_keyed(passage["early"], x) if passage.has("early") and x >= float(passage["early"][0][0]) else _early_at(at))
 	flight.fly(main.rig, x)
 	if x >= float(passage["way"]):
 		_say("way")
+	for c in passage.get("cues", []):
+		if x >= c[0] and mode == DOWN and x < float(passage["seconds"]):
+			_say(c[1])
 	if Engine.get_process_frames() % 6 == 0:
 		main.region_view.ahead = AHEAD_S.filter(func(s): return x + s <= flight.seconds + 0.3).map(func(s): return flight.view(main.rig, x + s))
 	var close: float = passage["close"]
@@ -700,7 +741,6 @@ func _decline(id: String) -> void:
 func _dip_to(what: String) -> void:
 	_cut_to = what
 	_dip = 1
-	stage.hold(true)
 
 
 func _run_dip(delta: float) -> void:
@@ -710,18 +750,30 @@ func _run_dip(delta: float) -> void:
 		_dark = minf(_dark + delta / DIP, 1.0)
 		if _dark >= 1.0 and _cut():
 			_dip = -1
-			stage.hold(false)
-	else:
+			_dark_since = Time.get_ticks_msec()
+			_grown_s = 0.0
+	elif not stage.awaited() and (_dark < 1.0 or stage.covers() or _grown(delta)):
 		_dark = maxf(_dark - delta / (DIP * 1.4), 0.0)
 		if _dark <= 0.0:
 			_dip = 0
 	hud.veil(smoothstep(0.0, 1.0, _dark))
 
 
+# What stands on the land the dark opens on is there, or has been waited for long enough. (Asked for a moment
+# running: in the first frames after a cut nothing is missing yet, because nobody has looked.)
+func _grown(delta: float) -> bool:
+	var land: SocietyView = main.society_view
+	var whole: bool = main.region_view.is_settled() and (not main.region_view.low or land.scenery.settled() and not (main.in_ages() and land.planet_rivers_behind()))
+	_grown_s = _grown_s + delta if whole else 0.0
+	return _grown_s > 0.2 or Time.get_ticks_msec() - _dark_since > GROWN_MS
+
+
 # Behind the dark: true once what it was waiting for is there and shown.
 func _cut() -> bool:
 	match _cut_to:
 		"next":
+			if _asked != at:
+				_ask(false)
 			if _refused():
 				_turned_back()
 				return true
@@ -729,13 +781,13 @@ func _cut() -> bool:
 				return false
 			at += 1
 			_read_chapters()
-			if int(chapter_now()["kind"]) == LifePassages.PEOPLE and not replaying:
+			if int(chapter_now()["kind"]) == LifePassages.PEOPLE and not replaying and not UiMotion.reduced():
 				_cut_to = "people"
 				return _cut()
-			_come_to_rest(true)
-		"rest":
+			_come_to_rest(UiMotion.reduced())
+		"rest", "still":
 			_read_chapters()
-			_come_to_rest(true)
+			_come_to_rest(_cut_to == "still")
 		"people":
 			if _refused():
 				_turned_back()
@@ -756,8 +808,14 @@ func _cut() -> bool:
 	return true
 
 
-# The last picture of the chapter's passage, at once.
-func _come_to_rest(_cutting: bool) -> void:
+# When a close view that the passage leaves behind has been looked at.
+func _still_ends() -> float:
+	return float(passage["close_to"]) - LifeStage.CLOSE_S
+
+
+# The last picture of the chapter's passage, at once. `still`: its close view first, if that would be over by then;
+# the dark leads on from it (_step_down).
+func _come_to_rest(still := false) -> void:
 	stage.leave(true)
 	var years := float(chapter_now()["years"]) / 1e6
 	myr = float(chapters[maxi(at - 1, 0)]["years"]) / 1e6
@@ -765,14 +823,24 @@ func _come_to_rest(_cutting: bool) -> void:
 	main.rig.frame(place, 1.2, 0.0)
 	mode = DOWN
 	_hard = 0.0
-	_said = {"way": true}
 	_lay_passage()
 	myr = years
+	if still and float(passage["close_to"]) < INF:
+		_said = {}
+		_landed = false
+		hud.flying()
+		t = _still_ends() - STILL_S
+		_show_passage(t)
+		return
+	_said = {"way": true}
 	t = float(passage["seconds"])
 	_show_passage(t)
 	if int(chapter_now()["kind"]) == LifePassages.WORLD and not replaying:
 		return
-	_rest()
+	if int(chapter_now()["kind"]) == LifePassages.PEOPLE and not replaying:
+		_say("rest")   # their land; they are named from here (_step_down)
+	else:
+		_rest()
 	main.region_view.sync_now()
 
 
@@ -817,6 +885,17 @@ func _lay_hard(amount: float) -> void:
 	main.globe.set_hard_age(amount)
 
 
+# What there is of the air before oxygen on the way down to a chapter: all of it from the first life until
+# the air changes, and none over the world as it was made.
+func _early_at(i: int) -> float:
+	return 1.0 if i >= 0 and i < chapters.size() and int(chapters[i]["kind"]) in [LifePassages.FIRST_LIFE, LifePassages.OXYGEN] else 0.0
+
+
+func _lay_early(amount: float) -> void:
+	_early = amount
+	main.globe.set_early_air(amount)
+
+
 # The sound of it (soundscape.gd): each cue once a flight.
 func _say(cue: String, chapter := chapter_now()) -> void:
 	if _said.has(cue):
@@ -834,4 +913,8 @@ func sounds() -> Array:
 	var kind := int(chapter_now().get("kind", -1))
 	var coast := 1.0 - smoothstep(3.0 * km, 45.0 * km, main.rig.dist) if kind in [LifePassages.FIRST_LIFE, LifePassages.OXYGEN, LifePassages.ASHORE] else 0.0
 	var wind := 0.045 + 0.10 * low + (0.09 * low if kind == LifePassages.PRESSURE else 0.0)
-	return [wind * (1.0 - under), 0.0, 0.42 * coast * (1.0 - under), 0.60 * under]
+	var here := [wind, 0.0, 0.42 * coast, 0.0]
+	var there := stage.hears()
+	for i in here.size():
+		here[i] = lerpf(here[i], there[i], stage.shown())
+	return here

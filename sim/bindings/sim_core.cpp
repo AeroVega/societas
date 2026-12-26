@@ -479,6 +479,20 @@ void SimCore::_bind_methods() {
     ClassDB::bind_method(D_METHOD("plan_impact", "order"), &SimCore::plan_impact);
     ClassDB::bind_method(D_METHOD("volcanic_setting", "direction"), &SimCore::volcanic_setting);
     ClassDB::bind_method(D_METHOD("ground_height_m", "direction"), &SimCore::ground_height_m);
+    ClassDB::bind_method(D_METHOD("set_wildlife_models", "models"), &SimCore::set_wildlife_models);
+    ClassDB::bind_method(D_METHOD("step_wildlife", "dt", "eye", "target", "planes", "pixels", "reach", "most", "anchor", "exaggeration", "sun",
+                                  "of_year", "sites", "site_groups", "site_km"), &SimCore::step_wildlife);
+    ClassDB::bind_method(D_METHOD("clear_wildlife"), &SimCore::clear_wildlife);
+    ClassDB::bind_method(D_METHOD("wildlife_shown"), &SimCore::wildlife_shown);
+    ClassDB::bind_method(D_METHOD("wildlife_index", "species"), &SimCore::wildlife_index);
+    ClassDB::bind_method(D_METHOD("wildlife_spot", "species", "direction", "exaggeration"), &SimCore::wildlife_spot);
+    ClassDB::bind_method(D_METHOD("wildlife_range", "species", "most"), &SimCore::wildlife_range);
+    ClassDB::bind_method(D_METHOD("wildlife_near", "species", "direction", "most"), &SimCore::wildlife_near);
+    ClassDB::bind_method(D_METHOD("wildlife_kinds"), &SimCore::wildlife_kinds);
+    ClassDB::bind_method(D_METHOD("wildlife_at", "direction"), &SimCore::wildlife_at);
+    ClassDB::bind_method(D_METHOD("wildlife_kept", "group"), &SimCore::wildlife_kept);
+    ClassDB::bind_method(D_METHOD("wildlife_lore", "people"), &SimCore::wildlife_lore);
+    ClassDB::bind_method(D_METHOD("wildlife_info", "species"), &SimCore::wildlife_info);
     ClassDB::bind_method(D_METHOD("water_at", "direction"), &SimCore::water_at);
     ClassDB::bind_static_method("SimCore", D_METHOD("shaping_rules"), &SimCore::shaping_rules);
     ClassDB::bind_method(D_METHOD("marks_image"), &SimCore::marks_image);
@@ -3832,10 +3846,21 @@ int64_t SimCore::planet_requested() const { return static_cast<int64_t>(runner_-
 int64_t SimCore::fetch_snapshot() {
     auto next = runner_->latest();
     auto next_pv = runner_->latest_preview();
-    std::lock_guard<std::mutex> lock(held_mu_);
-    held_ = std::move(next);
-    held_preview_ = std::move(next_pv);
-    return static_cast<int64_t>(held_->version);
+    if (next && next->has_planet) drop_rivers_of_another_planet(next->planet_serial);
+    std::shared_ptr<const core::Snapshot> old_held;
+    std::shared_ptr<const core::PreviewSnapshot> old_pv;
+    int64_t ver = 0;
+    {
+        std::lock_guard<std::mutex> lock(held_mu_);
+        old_held = std::move(held_);
+        old_pv = std::move(held_preview_);
+        held_ = std::move(next);
+        held_preview_ = std::move(next_pv);
+        ver = static_cast<int64_t>(held_->version);
+    }
+    if (old_held) runner_->retire(std::move(old_held));
+    if (old_pv) runner_->retire(std::move(old_pv));
+    return ver;
 }
 
 void SimCore::fill_preview_dicts(Dictionary &d, const core::PreviewSnapshot &pv, const core::Snapshot &s) const {
@@ -4069,11 +4094,14 @@ void SimCore::fill_preview_dicts(Dictionary &d, const core::PreviewSnapshot &pv,
 Dictionary SimCore::fetch_preview() {
     auto next_pv = runner_->latest_preview();
     std::shared_ptr<const core::Snapshot> snap;
+    std::shared_ptr<const core::PreviewSnapshot> old_pv;
     {
         std::lock_guard<std::mutex> lock(held_mu_);
+        old_pv = std::move(held_preview_);
         held_preview_ = next_pv;
         snap = held_;
     }
+    if (old_pv) runner_->retire(std::move(old_pv));
     Dictionary d;
     d["version"] = static_cast<int64_t>(next_pv->version);
     if (snap && snap->has_planet && next_pv->planet_serial == snap->planet_serial) {

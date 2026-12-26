@@ -177,7 +177,7 @@ func _pool_mesh() -> ArrayMesh:
 	return _pool
 
 
-func _mesh(verts: PackedVector3Array, index: PackedInt32Array) -> ArrayMesh:
+static func _mesh(verts: PackedVector3Array, index: PackedInt32Array) -> ArrayMesh:
 	var arrays := []
 	arrays.resize(Mesh.ARRAY_MAX)
 	arrays[Mesh.ARRAY_VERTEX] = verts
@@ -191,7 +191,7 @@ func _mesh(verts: PackedVector3Array, index: PackedInt32Array) -> ArrayMesh:
 	return mesh
 
 
-func _puffs(count: int, seed_value: int) -> MultiMesh:
+static func _puffs(count: int, seed_value: int) -> MultiMesh:
 	var rng := RandomNumberGenerator.new()
 	rng.seed = seed_value
 	var mm := MultiMesh.new()

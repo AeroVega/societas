@@ -96,6 +96,13 @@ std::string months_words(double food_year) {
     return thousands(m) + (std::lround(m) == 1 ? " month of food" : " months of food");
 }
 
+std::string duration_words(double years) {
+    const double m = std::max(0.0, years) * 12.0;
+    if (m < 0.5) return "less than a month";
+    if (m >= 11.5) return m >= 23.5 ? thousands(m / 12.0) + " years" : "a year";
+    return thousands(m) + (std::lround(m) == 1 ? " month" : " months");
+}
+
 uint64_t key_of(uint64_t seed, uint64_t a, uint64_t b, uint64_t c) {
     uint64_t k = hash64(seed ^ 0xA0761D6478BD642Full);
     k = hash64(k ^ a * 0x9E3779B97F4A7C15ull);
@@ -732,6 +739,13 @@ void Society::save_appendix(ByteWriter &w) const {
     save_web(w, villages, nations);
     save_annals(w);  // version 59: permanent annals of discovery, spread, lapse and refusal
     save_phase4(w);  // version 60: ore rule, deposit depletion, rare goods and transit livelihood
+    wildlife.save(w);  // version 61: Living ecology
+    for (const Group &g : groups) {
+        w.put(g.animals.game);
+        w.put(g.animals.fishery);
+        w.put(g.animals.pasture);
+        w.put(g.animals.fields);
+    }
     legends.save(w);  // version 62: legendary beasts, and what people hold about them
 }
 
@@ -1290,6 +1304,18 @@ bool Society::load_appendix(ByteReader &r, int cells, bool before_people, uint32
     if (version >= 60 && !load_phase4(r, cells)) {
         error = "corrupt ore and long trade";
         return false;
+    }
+    wildlife = wildlife::State{};
+    if (version >= 61) {
+        const auto fine = [](float v) { return std::isfinite(v) && v >= 0.0f && v <= 4.0f; };
+        bool good = wildlife.load(r, cells, next_people, next_group);
+        for (Group &g : groups)
+            good = good && r.get(g.animals.game) && fine(g.animals.game) && r.get(g.animals.fishery) && fine(g.animals.fishery) &&
+                   r.get(g.animals.pasture) && fine(g.animals.pasture) && r.get(g.animals.fields) && fine(g.animals.fields);
+        if (!good) {
+            error = "corrupt wildlife";
+            return false;
+        }
     }
     legends = legends::State{};  // (a world from before version 62 has none: its past is told already)
     if (version >= 62 && !legends.load(r, cells, version >= 63)) {  // 63: the archnid's hunts
@@ -2801,7 +2827,7 @@ int best_land(Ctx &x, const Group &from, const TakenLand &taken, int reach, doub
         const double distance = world.distance_km(from.cell, c);
         const double travel = clustered ? 1.0 / (1.0 + 0.16 * world.searched_cost(c))
                                         : 1.0 - 0.04 * distance / 28.0;
-        const double plain = k * travel * founding_draw(world, taken, c) * jitter;
+        const double plain = k * travel * founding_draw(world, taken, c) * wildlife::draw(s.wildlife, c) * jitter;
         const double score = plain * story_pull(s, world, from.people, c);
         if (score > best_score) {
             best_score = score;
@@ -3107,7 +3133,7 @@ void describe(Ctx &x, Problem &p) {
             p.target = upstream_of(world, g->cell, km);
         if (!knows_place(x.s, world, p.target)) p.target = world.grid().center(g->cell);
     }
-    if (g) p.place = g->place;
+    if (g) p.place = town(*g);
     p.cause_record = -1;
     trace_river(x, p);  // sprint 7: a moved river's consequences
     if (p.cause_record < 0) trace_land(x, p);  // sprint 10: water the reshaped ground turned
@@ -3341,6 +3367,14 @@ void update_problems(Ctx &x) {
         // (a moved river, sprint 7): the consequences of their own acts are always told.
         // News That Scales: sub-threshold troubles still report into the feed (or interrupt if followed/acted),
         // without changing the problem's stage in the simulation.
+        const auto valley_name = [&]() -> std::string {
+            const Group *lead = nullptr;
+            for (const size_t i : p_groups)
+                if (!lead || s.groups[i].population > lead->population) lead = &s.groups[i];
+            if (lead && !lead->place.empty()) return lead->place;
+            if (world.ready()) return world.place_of(world.grid().cell_at(p.center));
+            return p.place;
+        };
         if (any && p.people < significant && p.cause_record < 0) {
             if (worst >= ProblemStage::Warning && !p.alerted) {
                 news::Event ev;
@@ -3352,7 +3386,7 @@ void update_problems(Ctx &x) {
                 ev.problem = p.id;
                 ev.people = p.people;
                 ev.subkind = static_cast<int32_t>(p.kind);
-                ev.place_name = p.place;
+                ev.place_name = valley_name();
                 if (!p.groups.empty()) ev.group_id = p.groups.front();
                 notify_event(x, std::move(ev));
                 p.alerted = true;
@@ -3374,7 +3408,7 @@ void update_problems(Ctx &x) {
                 ev.problem = p.id;
                 ev.people = p.people;
                 ev.subkind = static_cast<int32_t>(p.kind);
-                ev.place_name = p.place;
+                ev.place_name = valley_name();
                 if (!p.groups.empty()) ev.group_id = p.groups.front();
                 notify_event(x, std::move(ev));
             }
@@ -3416,7 +3450,7 @@ void update_problems(Ctx &x) {
             ev.problem = p.id;
             ev.people = p.people;
             ev.subkind = static_cast<int32_t>(p.kind);
-            ev.place_name = p.place;
+            ev.place_name = valley_name();
             if (!p.groups.empty()) ev.group_id = p.groups.front();
             notify_event(x, std::move(ev));
         }
@@ -4190,6 +4224,7 @@ void step_season(Ctx &x) {
     if (harvest) yearly_trade(x);  // sprint 11: accounts, specialization, seafaring, the network
     if (harvest) yearly_land(x);  // sprint 10: what came of the reshaped ground and the salt laid bare
     if (harvest) yearly_settlements(x);  // Towns and Cities: ranks, and footprints that grow and shrink
+    if (harvest) yearly_wildlife(x);     // Living ecology: the animals' year, hunting, names, and herds in the making
     if (harvest) yearly_living(x);       // Living Resources: wild kinds tamed, and crops and herds carried along trade
     if (harvest) news::summarize_capabilities(s, world, to);  // News That Scales: gather village capability spreads
     seasonal_contact(x);
@@ -4223,6 +4258,7 @@ void step_season(Ctx &x) {
     }), s.reserve_charters.end());
     s.remember(world, to);
     s.season_start_years = to;
+    wildlife::season(s.wildlife, world, s.season_of_year());  // the herds that move with the seasons
     refresh_outlooks(x);
     update_problems(x);
     settle_events(x, harvest);
@@ -4629,7 +4665,9 @@ void begin_society(Society &s, SocietyWorld &world, const Species &species, doub
     // What the player gave the planet before anyone lived on it (sim/craft.h).
     std::vector<ResourceEdit> endowment = std::move(s.play.edits);
     const int32_t next_edit = s.play.next_edit;
+    wildlife::State animals = std::move(s.wildlife);  // the planet had them before it had people
     s = Society{};
+    s.wildlife = std::move(animals);
     s.play.edits = std::move(endowment);
     s.play.next_edit = next_edit;
     s.diversions = diversions;

@@ -19,7 +19,8 @@ const TILES_TO_SHAPING := 0.42
 const TILES_SLACK := 0.08       # ... once the tiles have shown, a little higher
 const TILES_IN_S := 0.7         # the one dissolves into the other over this
 const MAX_IN_FLIGHT := 8
-const MAX_INSTALLS_PER_FRAME := 3
+const MAX_INSTALLS_PER_FRAME := 2
+const FINER_LEVELS := 3          # how much finer the tiles may be that stand in for one that is not built yet
 const AHEAD_IN_FLIGHT := 14       # and while a flight says where it is going (ahead)
 const AHEAD_INSTALLS := 7
 const COVER_W := 384
@@ -33,7 +34,6 @@ var radius_km := 350.0
 var _shown := false
 var _terrain_vis := false
 var _tiles_in := 0.0            # how far the tiles have dissolved in over the globe's own surface, 0..1
-var _tiles_in_ms := 0
 var _initialized := false
 var _dim_sent := -1.0
 var _ring_sent := -1.0
@@ -89,6 +89,9 @@ var _ground_seen := []          # _ground_now as the drawn tiles were last check
 var _refresh := {}              # tiles being drawn again: key -> true until the last of them is built
 var _refreshed: Array[Dictionary] = []  # and those ready, put in together so neighbours keep one edge
 var _ground_asked_ms := 0
+var _farm_layout_bound := {}     # material instance_id -> tex instance_id (avoids redundant Vulkan descriptor rebuilds)
+var _people_look_bound := {}     # material instance_id -> tex instance_id
+var _river_state_bound: ImageTexture = null
 var ahead: Array = []             # where the camera is about to be, soonest first (LifeFlight.view): its tiles are built on the way
 var _coming: Array = []           # those the cache still lacks
 
@@ -124,6 +127,16 @@ func setup(main_node: Node) -> void:
 # time. So one triangle, laid out as a tile is, wears each of the land's materials from the
 # start, on no layer a camera sees: the renderer builds for it on its worker threads meanwhile.
 func _stand_in() -> void:
+	var mesh := corner_mesh()
+	for m in [_material, _interior_material, _close_material, _near_material]:
+		var it := MeshInstance3D.new()
+		it.mesh = mesh
+		it.material_override = m
+		it.layers = 0
+		add_child(it)
+
+
+static func corner_mesh() -> ArrayMesh:
 	var zero := PackedFloat32Array([0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0])
 	var corner := []
 	corner.resize(Mesh.ARRAY_MAX)
@@ -132,13 +145,7 @@ func _stand_in() -> void:
 	corner[Mesh.ARRAY_CUSTOM0] = zero
 	corner[Mesh.ARRAY_CUSTOM1] = zero
 	corner[Mesh.ARRAY_TEX_UV] = PackedVector2Array([Vector2.ZERO, Vector2.ZERO, Vector2.ZERO])
-	var mesh := _laid_out(corner, PackedInt32Array([0, 1, 2]))
-	for m in [_material, _interior_material, _close_material, _near_material]:
-		var it := MeshInstance3D.new()
-		it.mesh = mesh
-		it.material_override = m
-		it.layers = 0
-		add_child(it)
+	return _laid_out(corner, PackedInt32Array([0, 1, 2]))
 
 
 func _terrain_shader() -> Shader:
@@ -219,17 +226,29 @@ func _apply_globe_ground() -> void:
 
 
 func set_farm_layout(tex: Texture2D) -> void:
-	for m in [_material, _interior_material, _close_material, _near_material]:
-		m.set_shader_parameter("farm_layout", tex)
+	var tid: int = tex.get_instance_id() if tex != null else 0
+	for m: ShaderMaterial in [_material, _interior_material, _close_material, _near_material]:
+		var mid: int = m.get_instance_id()
+		if _farm_layout_bound.get(mid, -1) != tid:
+			_farm_layout_bound[mid] = tid
+			m.set_shader_parameter("farm_layout", tex)
 	# Trees read the same layout, so none stand in a painted field.
 	for m in SceneryAssets.all_materials():
-		m.set_shader_parameter("farm_layout", tex)
+		var mat: ShaderMaterial = m
+		var mid: int = mat.get_instance_id()
+		if _farm_layout_bound.get(mid, -1) != tid:
+			_farm_layout_bound[mid] = tid
+			mat.set_shader_parameter("farm_layout", tex)
 
 
 func set_people_look(tex: Texture2D) -> void:
-	for m in [_material, _interior_material, _close_material, _near_material]:
-		m.set_shader_parameter("people_look", tex)
-		m.set_shader_parameter("people_on", 1.0)
+	var tid: int = tex.get_instance_id() if tex != null else 0
+	for m: ShaderMaterial in [_material, _interior_material, _close_material, _near_material]:
+		var mid: int = m.get_instance_id()
+		if _people_look_bound.get(mid, -1) != tid:
+			_people_look_bound[mid] = tid
+			m.set_shader_parameter("people_look", tex)
+			m.set_shader_parameter("people_on", 1.0)
 
 
 func set_tree_density(density: PackedFloat32Array) -> void:
@@ -275,6 +294,9 @@ func set_approach(path: PackedVector3Array, deck := Vector4.ZERO, deck_at := Vec
 
 
 func set_river_state(state: ImageTexture) -> void:
+	if is_same(state, _river_state_bound):
+		return
+	_river_state_bound = state
 	for m in [_material, _interior_material, _close_material, _near_material]:
 		m.set_shader_parameter("river_reach_data", state)
 
@@ -586,6 +608,25 @@ static func _laid_out(src: Array, indices: PackedInt32Array) -> ArrayMesh:
 	return mesh
 
 
+# Whether cached tiles, at most `deep` levels finer, cover this one; if so, `out` gets them.
+func _covered_by_finer(face: int, level: int, tx: int, ty: int, deep: int, out: Dictionary) -> bool:
+	var found := {}
+	for i in 4:
+		var x := tx * 2 + (i & 1)
+		var y := ty * 2 + (i >> 1)
+		var k := tile_key(face, level + 1, x, y)
+		if _cache.has(k):
+			_cache[k]["last_used"] = _frame_tick
+			found[k] = true
+		elif main.sim.tile_terrain_state(face, level + 1, x, y) != 0 \
+				and (deep <= 1 or not _covered_by_finer(face, level + 1, x, y, deep - 1, found)):
+			return false
+	if found.is_empty():
+		return false
+	out.merge(found)
+	return true
+
+
 func _collect_cached_descendants(face: int, level: int, tx: int, ty: int, out: Dictionary) -> void:
 	var cl := level + 1
 	for cy in 2:
@@ -607,12 +648,13 @@ var _stream_target := Vector3.ZERO
 var _stream_dist := -1.0
 var _stream_frustum := []
 var _stream_split := 0.0
+var _stream_ms := 0
 
 
 func _update_streaming(sync_all: bool) -> void:
 	if main == null or not streams() or _streamed_shaping != int(shaping()) or _tile_side_cur <= 0:
 		return
-	if not _terrain_vis and (ahead.is_empty() or sync_all):
+	if not _terrain_vis and (sync_all or (ahead.is_empty() and _in_flight.is_empty() and _completed.is_empty())):
 		return
 	_frame_tick += 1
 
@@ -629,14 +671,26 @@ func _update_streaming(sync_all: bool) -> void:
 	var cam_pos := rig.eye() if cam != null and cam.is_inside_tree() else rig.target * (1.0 + rig.dist)
 	var frustum := rig.frustum() if cam != null and cam.is_inside_tree() else []
 	var split_factor := float(GraphicsQuality.value("tile_split"))
+	var ground_same := _ground_seen == _ground_now()
 	# A still view with nothing on its way draws what it drew: the same eye, aim, lens and detail.
 	if not sync_all and not had_work and tiles_installed == installed_before and not _waiting \
 			and _refresh.is_empty() and _refreshed.is_empty() and ahead.is_empty() \
-			and _streamed_shaping == 0 and _drawn_signature != "" and _ground_seen == _ground_now() \
+			and _streamed_shaping == 0 and _drawn_signature != "" and ground_same \
 			and cam_pos.distance_squared_to(_stream_cam_pos) < 1e-12 \
 			and rig.target.distance_squared_to(_stream_target) < 1e-12 \
 			and absf(rig.dist - _stream_dist) < 1e-7 and frustum == _stream_frustum and split_factor == _stream_split:
 		return
+	var now_ms := Time.get_ticks_msec()
+	var workers_full := _in_flight.size() >= MAX_IN_FLIGHT - _completed.size()
+	var move_lim := maxf(rig.dist * 0.025, 0.00015)
+	if not sync_all and tiles_installed == installed_before and (not _waiting or workers_full) \
+			and _refresh.is_empty() and _refreshed.is_empty() and ahead.is_empty() \
+			and _drawn_signature != "" and ground_same and split_factor == _stream_split \
+			and now_ms - _stream_ms < 33 \
+			and cam_pos.distance_to(_stream_cam_pos) < move_lim \
+			and absf(rig.dist - _stream_dist) < move_lim:
+		return
+	_stream_ms = now_ms
 	_stream_frustum = frustum.duplicate()
 	_stream_split = split_factor
 	_stream_cam_pos = cam_pos
@@ -674,8 +728,8 @@ func _update_streaming(sync_all: bool) -> void:
 			var cdir := _cube_tile_center_dir(f, l, tx, ty)
 			missing.append({"key": k, "face": f, "level": l, "tx": tx, "ty": ty, "known_state": ks, "d2": cam_pos.distance_squared_to(cdir)})
 
-	# Atomic parent fallback: hold back children if any selected descendant of an ancestor isn't cached yet.
-	# While zooming out, keep already-cached finer descendants on screen until the coarser parent builds.
+	# Until a tile is built, the finer ones inside it stand in for it if they cover it (the camera climbs: they were
+	# on screen a moment ago). Otherwise its nearest cached ancestor does, and holds back everything else inside it.
 	var forced_parents := {}
 	var initial_keys := {}
 	for i in sel_count:
@@ -686,6 +740,8 @@ func _update_streaming(sync_all: bool) -> void:
 		var k := tile_key(f, l, tx, ty)
 		if _cache.has(k):
 			initial_keys[k] = true
+		elif _covered_by_finer(f, l, tx, ty, FINER_LEVELS, initial_keys):
+			pass
 		else:
 			var cur_l := l - 1
 			var cur_tx := tx >> 1
@@ -1102,10 +1158,19 @@ static func frame_at(dir: Vector3) -> Array:
 	return [up, north, east]
 
 
-func _process(_delta: float) -> void:
+func _process(delta: float) -> void:
+	if main != null and main.profiling:
+		var t0 := Time.get_ticks_usec()
+		_sync_ground()
+		t0 = main._prof("region_ground", t0)
+		_update_streaming(false)
+		t0 = main._prof("region_stream", t0)
+		_sync_view(delta)
+		main._prof("region_sync_view", t0)
+		return
 	_sync_ground()
 	_update_streaming(false)
-	_sync_view()
+	_sync_view(delta)
 
 
 func shown() -> bool:
@@ -1200,7 +1265,7 @@ func _update_tile_materials() -> void:
 			_tiles[i].material_override = want_mat
 
 
-func _sync_view() -> void:
+func _sync_view(delta := 0.0) -> void:
 	var want: bool = streams() and _streamed_shaping == int(shaping()) and side > 0 and _initialized
 	var rig: CameraRig = main.rig
 	# In Part 1 the globe keeps the stage a little longer: its chart of craters and valleys is finer than the widest tiles.
@@ -1215,10 +1280,11 @@ func _sync_view() -> void:
 		if want_terrain:
 			_terrain.visible = true
 		else:
-			_poll_tasks(true)
-			_install_completed(_completed.size())
+			# Drain already-finished tasks without blocking on in-flight worker builds; remaining jobs
+			# finish and cache cleanly in _update_streaming without stalling the zoom-out frame.
+			_poll_tasks(false)
 			_waiting = false
-	_dissolve()
+	_dissolve(delta)
 	# In Part 1 nobody stands on the land: its natural detail shows (low), and nothing the people made (close).
 	var kn := detail_at(rig.target) if rig != null and _streamed_shaping == 0 else 0.0
 	var on_land := kn > (0.15 if close else 0.35)
@@ -1254,10 +1320,8 @@ func _sync_view() -> void:
 
 
 # The tiles come in over the globe's own surface, and go again, by a dissolve: the two differ too much to swap.
-func _dissolve() -> void:
-	var now := Time.get_ticks_msec()
-	var step := minf(now - _tiles_in_ms, 100.0) * 0.001 / TILES_IN_S
-	_tiles_in_ms = now
+func _dissolve(delta: float) -> void:
+	var step := minf(delta, 0.1) / TILES_IN_S
 	var to := 1.0 if _terrain_vis else 0.0
 	if _tiles_in == to or (_terrain_vis and _tiles.is_empty()):
 		return

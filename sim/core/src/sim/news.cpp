@@ -450,7 +450,14 @@ void notify_event(Ctx &x, news::Event ev) {
             if (const Problem *p = s.problem(ev.problem)) {
                 ev.people = p->people;
                 if (ev.subkind < 0) ev.subkind = static_cast<int32_t>(p->kind);
-                if (ev.place_name.empty()) ev.place_name = p->place;
+                if (ev.place_name.empty()) {
+                    const Group *lead = nullptr;
+                    for (const int32_t id : p->groups)
+                        if (const Group *g = s.group(id); g && (!lead || g->population > lead->population)) lead = g;
+                    if (lead && !lead->place.empty()) ev.place_name = lead->place;
+                    else if (x.world.ready()) ev.place_name = x.world.place_of(x.world.grid().cell_at(p->center));
+                    else ev.place_name = p->place;
+                }
             }
         } else if (ev.group_id >= 0) {
             if (const Group *g = s.group(ev.group_id)) {

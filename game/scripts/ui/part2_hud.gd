@@ -81,6 +81,11 @@ var _last_mouse := Vector2(-1, -1)
 var _tip_version := -1  # the snapshot the tip was last worked out for
 var _tip_view := Transform3D()  # and the camera it was seen from
 var _update_ms := 0
+var _alerts_key := []
+var _preview_ms := 0
+var _preview_mode_key := ""
+var _named_cache := {}
+var _named_cache_key := []
 
 
 func setup(main_node: Node) -> void:
@@ -971,6 +976,11 @@ func _mana_tip(so: Dictionary) -> String:
 
 func _update_alerts(state: Dictionary) -> void:
 	var so: Dictionary = state.get("society", {})
+	var akey := [int(state.get("planet_serial", -1)), int(so.get("problems_key", 0)),
+		int(so.get("contacts_key", 0)), (so.get("peoples", []) as Array).size()]
+	if akey == _alerts_key:
+		return
+	_alerts_key = akey
 	var items := {"warning": [], "hunger": [], "raid": [], "war": []}
 	for p in so.get("problems", []):
 		var stage: int = p["stage"]
@@ -1083,6 +1093,12 @@ func _update_preview(state: Dictionary) -> void:
 	key += _goal_key(state)
 	if key == _preview_key:
 		return
+	var mode_key := "%d|%s|%s|%s|%d|%d" % [tool, str(valid), str(turning), str(pinned), main.wind_turn, main.weather_for]
+	var now_pv := Time.get_ticks_msec()
+	if not pinned and mode_key == _preview_mode_key and not state.get("paused", false) and now_pv - _preview_ms < 200:
+		return
+	_preview_mode_key = mode_key
+	_preview_ms = now_pv
 	_preview_key = key
 	_forecast_sites = []
 	for c in _preview_box.get_children():
@@ -1401,8 +1417,19 @@ func _price(cost: float, sure: bool) -> void:
 # One village the tool would change: its name, then before → after.
 # The town's name, as its page has it; the valley's where no town is known.
 func _named(fx: Dictionary) -> String:
-	var g: Dictionary = main.sim.get_group(int(fx.get("group", -1)))
-	return GameShell.name_of(g) if not g.is_empty() else Game.sentence(String(fx.get("place", "")))
+	var gid := int(fx.get("group", -1))
+	if gid < 0:
+		return Game.sentence(String(fx.get("place", "")))
+	var ck := [int(main.state.get("planet_serial", -1)), int(main.state.get("society", {}).get("season", -1))]
+	if ck != _named_cache_key:
+		_named_cache_key = ck
+		_named_cache.clear()
+	if _named_cache.has(gid):
+		return String(_named_cache[gid])
+	var g: Dictionary = main.sim.get_group(gid)
+	var out := GameShell.name_of(g) if not g.is_empty() else Game.sentence(String(fx.get("place", "")))
+	_named_cache[gid] = out
+	return out
 
 
 # The community this weather was opened for, always first: what it would do for them, or that it misses them.
@@ -1615,6 +1642,13 @@ func _unhandled_input(event: InputEvent) -> void:
 func _process(_delta: float) -> void:
 	if not is_visible_in_tree():
 		return
+	var t0 := Time.get_ticks_usec() if main.profiling else 0
+	_process_body()
+	if main.profiling:
+		main._prof("part2_hud_frame", t0)
+
+
+func _process_body() -> void:
 	_age_notice()
 	if _route.following:   # the eye is on the load, not on what the pointer happens to rest over
 		_set_tip({})

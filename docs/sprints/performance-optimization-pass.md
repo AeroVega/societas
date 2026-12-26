@@ -1,10 +1,15 @@
-# Performance Optimization Pass (Rounds 1–2 & Remaining Opportunities)
+# Performance Optimization Pass (Rounds 1–3 & Remaining Opportunities)
 
 ## Overview and Conditions
 
 - **Branch & Base Commit:** `feature/upgrade-godot-4-8`, starting from `f66360b`.
 - **Goal:** Achieve a 10× speedup across the game without severely compromising visual quality from the player's perspective or dropping features, under the three-round limit in [sprints/README.md](README.md#shared-direction-for-future-sprints).
-- **Status:** Stopped after **Round 2** by user request so the remaining work can resume after the weekly usage reset. **One round (Round 3)** remains under the three-round cap.
+- **Status:** **Round 3 landed in PR `#114` (`fcf70c1f`)**, completing the three-round cap across almost all six targets below (and removing the remaining `_war_badges + _drift + _deposit_badges + _pass_badges` per-hover allocation in `society_view.gd` on branch `t3/review-pr-open-items`). Small unlanded remainder:
+  - `game/scripts/globe.gd`: `fresh_c` still bypasses `ad_interval` during Part 1 sculpting drags.
+  - `sim/bindings/sim_core.cpp`: `get_smooth_tiles()` still slices 40 tiles.
+  - Godot 4.8 experimental texture streaming remains disabled (`docs/graphics-pipeline.md`).
+  - `#114` Round 3 Part 2 (`homeland` / `rain armed`) was captured under concurrent host load and has not yet been re-measured on a quiet host after `#116` added `Local\SocietasGpuLock`.
+  *(Historical Round 1–2 measurements below were captured after Round 2 on `feature/upgrade-godot-4-8`.)*
 - **Test Environment:** Windows, Ryzen 7 7800X3D, Radeon RX 9070 XT, Godot 4.8 Forward+/Vulkan, High quality preset, windowed at 2560×1417, VSync off, profiling enabled.
 - **Artifacts Compared:** `build/opt_baseline_full.json`, `build/opt_r1_full.json`, and `build/opt_r2_full.json` (plus `build/opt_visual_before/world_close` vs `build/opt_visual_r2/world_close` and `build/planetwide_seed1_y1300.societas`).
 
@@ -84,11 +89,13 @@ Measured via `sim/tests/sim/performance_test.cpp` and `sim/tests/sim/save_cost_t
   2. `sim/core/src/sim/economy.cpp`: `append_river_links` regressed Part 2 `30 yr/s` simulation ticks from `3.11 ms` to `36.20 ms` in Round 1; restored to `3.11 ms` in Round 2 via lazy `days_cache_` and `kLinkReach`-bounded multi-source Dijkstra with a `cell` tie-breaker.
 - **Verification Passed on Round 2 State:** SCons main + test builds (`0` warnings), `build\sim_tests.exe` (`446/446` tests, `3,096,246` assertions), `.\tools\smoke-test.ps1 -NoBuild` (`smoke_test.gd` + `flow_test.gd`), `--world-close-shots` (`WORLD_CLOSE PASS` visual parity vs `build/opt_visual_before/world_close`), the 23-segment Godot benchmark (`build/opt_r2_full.json`), and native perf + `save_cost_test` runs.
 
-## Highest-Impact Remaining Opportunities (Ready for Round 3)
+## Round 3 Targets (Landed in #114) and Small Remainder
 
-Profiling of `build/opt_r2_full.json` and code inspection identified six concrete opportunities for Round 3, ordered by expected impact on the remaining 8 Part 2 segments and C++ benchmarks.
+Profiling of `build/opt_r2_full.json` and code inspection identified six concrete opportunities for Round 3, ordered by expected impact on the remaining 8 Part 2 segments and C++ benchmarks. Almost all landed in `#114` (`fcf70c1f`); each item notes its current status.
 
 ### 1. Decouple `passages` from `RiverCoursesCache` to Eliminate the Seasonal ~8.5 ms Main-Thread Stall and GPU Downclocking
+
+**Status (post-#114):** Landed in `#114` (`sim_trade.cpp`, `trade_view.gd`).
 
 - **Locations:** [sim_internal.h](../../sim/bindings/sim_internal.h#L292-L325) (`RiverCoursesCache`), [sim_trade.cpp](../../sim/bindings/sim_trade.cpp#L1246-L1289) (`SimCore::update_river_passages`, `SimCore::sync_river_passages_from_snapshot`), [trade_view.gd](../../game/scripts/trade_view.gd#L402) (`_check_river_passage`, checked before `if not close:` on line 426), [society_view.gd](../../game/scripts/society_view.gd#L567) (`river_passage_key`).
 - **Evidence in `opt_r2_full.json`:** `society_view` main-thread callback cost scales directly with simulation speed even in planet view:
@@ -104,6 +111,8 @@ Profiling of `build/opt_r2_full.json` and code inspection identified six concret
 
 ### 2. Remove Worker-Thread `ArrayMesh` Vulkan Stall and Invalidation Churn in `PlacesView`
 
+**Status (post-#114):** Landed in `#114` (`places_view.gd`).
+
 - **Locations:** [places_view.gd](../../game/scripts/places_view.gd#L767-L799) (`_work`), [places_view.gd](../../game/scripts/places_view.gd#L928-L943) (`_build_batch`), [places_view.gd](../../game/scripts/places_view.gd#L2624-L2649) (`_assign_bands`), [scenery_view.gd](../../game/scripts/scenery_view.gd#L402-L408).
 - **Evidence in `opt_r2_full.json`:** `places_work` averages `0.90–1.20 ms` (`max 9.3 ms`) across 76–144 calls per segment, `places_upload` runs on 65–83% of all homeland frames (`1,530–1,542` / `2,245–2,361` frames at `1 season/s` and `1 yr/s`; `935–953` / `1,124–1,155` frames at `3–30 yr/s`), and `scenery_rebuild` runs on `1,666 / 1,951` frames in close-up.
 - **Root Causes:**
@@ -113,6 +122,8 @@ Profiling of `build/opt_r2_full.json` and code inspection identified six concret
 - **Fix:** Pass raw `road_arrays` in `_published["roads_arrays"]` and construct `_far_roads` `ArrayMesh` on the main thread inside `_work()`; only bump `clearance_serial` when solids actually changed; only set `_initial_upload = true` when populating from an empty `_chunks`; compare chunk-ID signatures in `_assign_bands` before pushing keys onto `_pending`.
 
 ### 3. Throttle Per-Frame MultiMesh Animation Re-Uploads and Trim GDScript Frame Overhead
+
+**Status (post-#114):** Landed in `#114` (`trade_view.gd`, `town_activity_view.gd`, `society_view.gd`, `globe.gd`, `scenery_view.gd`), plus the remaining `_war_badges + _drift + _deposit_badges + _pass_badges` per-hover allocation fixed in `society_view.gd` on branch `t3/review-pr-open-items`.
 
 - **Locations & Measured Cost (`opt_r2_full.json`):**
   - [trade_view.gd](../../game/scripts/trade_view.gd#L538) (`_move` → `trade_frame = 0.46–0.95 ms/frame`, 11 MultiMeshes uploaded every frame at 125–169 FPS)
@@ -127,6 +138,8 @@ Profiling of `build/opt_r2_full.json` and code inspection identified six concret
 
 ### 4. GPU Shadow Culling, Altitude-Gated Micro-Shadows and SSAO, and Part 1 Tile/Upload Tuning
 
+**Status (post-#114):** Mostly landed in `#114` (`main.gd`, `globe.gd`, `places_view.gd`); remaining: `globe.gd` `fresh_c` bypass during Part 1 sculpting drags and `sim_core.cpp` 40-tile smooth slicing.
+
 - **Locations:** [globe.gd](../../game/scripts/globe.gd#L331) (`land.cast_shadow = ON`), [globe.gd](../../game/scripts/globe.gd#L467-L468) (`ad_due`), [main.gd](../../game/scripts/main.gd#L1869-L1917) (`orbit_shadow_fade`, `want_ssao`), [places_view.gd](../../game/scripts/places_view.gd#L2768-L2771) (`LOD0` shadow casting), [sim_core.cpp](../../sim/bindings/sim_core.cpp#L4365-L4390) (`get_smooth_tiles` / `get_cloud_tiles`).
 - **Evidence & Fixes:**
   - **Globe tile shadows:** All 40 globe tiles cast shadows without distance culling, even at orbit altitudes up to `0.65` or when `RegionView` already covers near terrain shadows. Distance-cull globe tile shadows, disable them when `altitude >= 0.42` or covered by `RegionView`, and tighten `orbit_shadow_fade` from `0.48..0.65` to `0.30..0.44` (where directional shadow relief is sub-pixel compared to hillshade).
@@ -136,6 +149,8 @@ Profiling of `build/opt_r2_full.json` and code inspection identified six concret
 
 ### 5. Hoist Per-Instance Texture Fetches Out of `scenery.gdshader` Fragment Stage
 
+**Status (post-#114):** Landed in `#114` (`scenery.gdshader`).
+
 - **Locations:** [scenery.gdshader](../../game/assets/shaders/scenery.gdshader#L43-L73) (`in_painted_field`), [scenery.gdshader](../../game/assets/shaders/scenery.gdshader#L218-L232) (`people_look` fetches), [scenery.gdshader](../../game/assets/shaders/scenery.gdshader#L317-L325) (`fetch_h`), [scenery.gdshader](../../game/assets/shaders/scenery.gdshader#L397-L413) (`season_ice`), [scenery_assets.gd](../../game/scripts/scenery_assets.gd).
 - **Fixes:**
   - `cell` and `v_up` are per-instance constants: hoist `season_ice(fetch_a(cell).a, fetch_d(cell).a, v_up)` (line 398) and the `kind == 3` `fetch_h(cell).a` weathering mark lookup (line 318) from `fragment()` into `vertex()` as `varying flat` values, eliminating two to three 5.2 MB `texelFetch`es per fragment across every tree, building, rock, and ground-cover pixel.
@@ -143,6 +158,8 @@ Profiling of `build/opt_r2_full.json` and code inspection identified six concret
   - Replace the 4× 3D `value_noise` calls (32 hashes per vertex) in `in_painted_field` (lines 63–69) with 2D `terrain_noise_tex` sampling (binding `terrain_noise_tex` on the `kind == 0` plant material).
 
 ### 6. Native C++ Simulation, Snapshot, and Climate Speedups
+
+**Status (post-#114):** Partially landed in `#114` (`climate.cpp` `steam_from_sea` guard + `thread_local CoarseFullCell`, `sim_runner.cpp` sparse `texture_g/h_cells`); late-game society step pace remains tracked in [simulation-pace.md](simulation-pace.md) and [ROADMAP.md](../../ROADMAP.md).
 
 - **Paused / Small-World Snapshot Cost ([sim_runner.cpp](../../sim/core/src/sim/sim_runner.cpp#L42-L260)):** Profile what remains in `4.44 ms` paused snapshots on `planetwide_seed1_y1300.societas` (`save_cost_test`) and why small-world Part 2 `30 yr/s` snapshots rose from `4.56 ms` to `6.84 ms` (check per-snapshot vector copies in `build_snapshot` such as `plates`, `milestones`/`film`/`seeds`, `rivers`/`crossings` when `derived_key` invalidates, and climate summary scans).
 - **Climate Downscale & Spin-Up ([climate.cpp](../../sim/core/src/climate/climate.cpp#L1515-L1640)):** `downscale` (655K cells, 4 threads) still takes `11.32 ms`: guard `steam_from_sea(t)` `std::exp` below its temperature threshold, reuse the `40,962`-element `CoarseFullCell` scratch buffer instead of heap-allocating every call, and evaluate float precision where safe; profile `spin_up` / `step_temperature` / `step_moisture` for deterministic speedups in `create` (`1,891 ms`) and `1 My/s` (`14.55 ms`).

@@ -81,7 +81,7 @@ const NEAR_IN := 1.05               # a chunk joins the near buffers inside this
 const NEAR_OUT := 1.12              # and leaves them beyond this
 const ROAD_HANDOFF_MIN_KM := 195.0
 const ROAD_HANDOFF_MAX_KM := 290.0
-const UPLOAD_US := 1400             # live buffer upload budget a frame (µs)
+const UPLOAD_US := 1200             # live buffer upload budget a frame (µs)
 const UPLOAD_US_INIT := 1500        # initial load buffer upload budget (µs)
 const ROAD_CHUNK_KM := 40.0         # roads are grouped in chunks of about this size
 # Longest shader band ends at 850 km. Leave space for model offsets and
@@ -3369,10 +3369,10 @@ func _process(_delta: float) -> void:
 		_pending_near_road_buckets.clear()
 		main.sim.reset_place_band_sigs(false)
 		if not _chunks.is_empty():
-			_assign_bands(true, big_jump)
-			if big_jump:
-				# Entering or leaving floating-origin mode shifts u_world_origin across the whole planet;
-				# flush all queued MultiMeshes now so none stay stranded at the old origin (cam_d >> lod_far).
+			# world_root.position = -u_world_origin keeps existing nodes exact at their previous anchor
+			# while sliced _upload() re-anchors them smoothly; flush synchronously only while paused.
+			_assign_bands(true, big_jump and paused)
+			if big_jump and paused:
 				_flush_uploads()
 	if not _chunks.is_empty():
 		var t0 := Time.get_ticks_usec()
@@ -3641,7 +3641,7 @@ func _upload() -> void:
 	var burst := _initial_upload and paused_now
 	var near_done := 0
 	while not _pending.is_empty() and String(_pending[0]).ends_with("LOD0"):
-		if near_done > 0 and not burst and Time.get_ticks_usec() - t0 >= UPLOAD_US_INIT:
+		if near_done > 0 and not burst and Time.get_ticks_usec() - t0 >= UPLOAD_US:
 			break
 		var mk_n: String = _pending.pop_front()
 		_pending_set.erase(mk_n)
@@ -3664,7 +3664,7 @@ func _upload() -> void:
 		var entry: Array = _pending_near_road_buckets.pop_front()
 		_rebuild_near_road_bucket(int(entry[0]), entry[1], String(entry[2]))
 		road_done += 1
-		if not burst and (road_done >= 2 or Time.get_ticks_usec() - t0 >= UPLOAD_US):
+		if not burst and (road_done >= 1 or Time.get_ticks_usec() - t0 >= UPLOAD_US):
 			main._prof("places_upload", t0)
 			return
 	var budget := UPLOAD_US_INIT if _initial_upload else UPLOAD_US
