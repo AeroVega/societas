@@ -37,6 +37,8 @@ void fragment() {
 	SPECULAR = 0.35 * up_yet;
 	BACKLIGHT = col * thin * 0.9 * up_yet;
 	EMISSION = day_night < 0.5 ? col : air_moonlight(col, dot(n_ws, up_ws)) * (kind == 6 ? 2.6 : 1.0) * (1.0 - day);
+	// Snow and ice pass light on: a face turned from the sun is pale in its shade, not navy.
+	if (kind == 10) EMISSION += col * 0.22 * day * up_yet * (1.0 - smoothstep(-0.1, 0.45, dot(n_ws, sun_ws)));
 	if (kind == 3) {
 		// Amber eyes that hold the light under the wing's shadow.
 		float eyes = step(COLOR.a, 0.05) * smoothstep(0.80, 0.90, COLOR.r) * (1.0 - smoothstep(0.20, 0.30, COLOR.b));

@@ -3,7 +3,7 @@
 // clock and the strides taken (scripts/legends/beast_view.gd). Everything is worked out in the units and
 // axes each was built in: x to its right, y ahead, z up.
 global uniform float u_planet_time;
-uniform int kind = 0;            // the order of sim/legends.h; 8 what lies still (bones, a cave's mouth)
+uniform int kind = 0;            // the order of sim/legends.h; 9 what lies still (bones, a cave's mouth), 10 broken ice
 uniform float unit = 16.0;       // metres in one of those units
 uniform float gait = 0.0;        // strides taken
 uniform float effort = 1.0;      // 0 at rest, 1 on its way
@@ -188,6 +188,24 @@ void move(inout vec3 p, inout vec3 n, vec2 uv, vec2 uv2) {
 		float w = 0.110 * smoothstep(0.1, -1.0, p.y) * (0.3 + 0.7 * effort);
 		float q = p.y * 1.9 + g;
 		spine_up(p, n, 0.0, w * sin(q), w * 1.9 * cos(q));
+	} else if (kind == 8) {
+		// The two hind flippers drive it, a seal's slow sweep to each side; the broad fore paddles only steer,
+		// and are flung out on to the ice when it rears through it. act: nose up (to 1) or down.
+		float stroke = sin(g);
+		if (limb == 1 || limb == 2) {
+			turn(p, n, hip, Y, -side * hold * (0.085 * sin(T * 0.34 + side * 0.4) * (0.4 + 0.6 * effort) + 0.36 * max(act, 0.0)));
+			turn(p, n, hip, Z, side * hold * (0.07 * sin(T * 0.21) * effort + 0.06 * max(act, 0.0)));
+		} else if (limb == 3 || limb == 4) {
+			// Each opens wide as it pushes and folds as it comes back.
+			float push = 0.5 + 0.5 * cos(g) * side;
+			turn(p, n, hip, Z, hold * effort * (0.20 * cos(g - 0.7) + side * 0.16 * (push - 0.5)));
+			turn(p, n, hip, Y, side * hold * 0.30 * (push - 0.5) * effort);
+		}
+		float w = 0.085 * smoothstep(0.15, -1.0, p.y) * (0.12 + 0.88 * effort);
+		float q = p.y * 2.4 + g;
+		spine_side(p, n, w * sin(q), w * 2.4 * cos(q));
+		p.xz *= 1.0 + 0.012 * sin(T * 0.47) * smoothstep(0.6, 0.2, abs(p.y - 0.1));      // it breathes
+		turn(p, n, vec3(0.0), X, 0.40 * act);
 	}
 }
 
@@ -196,11 +214,12 @@ vec4 hide(vec4 painted, float px, inout vec3 bump) {
 	vec3 col = painted.rgb * painted.rgb;
 	float wet = 1.0 - abs(painted.a - 0.5) * 2.0;
 	vec2 q = kind == 7 || kind == 0 ? v_rest.xz : v_rest.zy;
+	if (kind == 10) q = v_rest.xy + v_rest.z * vec2(0.71, -0.53);      // (ice faces every way: no streaks)
 	float broad = texture(noise_tex, q * 0.055 + v_rest.y * 0.021).r;
 	float fine = texture(noise_tex, q * 0.37 + v_rest.yx * 0.11).r;
 	float near = 1.0 - smoothstep(0.15, 1.2, px);
-	col *= mix(1.0, 0.72 + 0.56 * broad, 0.75);
-	col *= mix(1.0, 0.66 + 0.68 * fine, (kind == 7 ? 0.3 : 0.8) * near);      // (the beyunga is smooth)
+	col *= mix(1.0, 0.72 + 0.56 * broad, kind == 10 ? 0.25 : 0.75);
+	col *= mix(1.0, 0.66 + 0.68 * fine, (kind == 7 ? 0.3 : kind == 10 ? 0.16 : kind == 8 ? 0.45 : 0.8) * near);      // (the beyunga is smooth)
 	bump = vec3(dFdx(fine), dFdy(fine), 0.0) * near;
 	return vec4(col, mix(0.86, 0.42, wet));
 }

@@ -2,7 +2,7 @@
 
 > **This page gives the secret away.** The game never tells a player that these animals exist. If you want to find one yourself first, read the [playtest guide](sprints/legendary-beasts.md#playtest-guide) and stop there.
 
-A planet's evolution may, very rarely, make a giant. There are eight kinds, each tied to one kind of country. Most planets with the right country never have one. Where one does live, it feeds, moves, breeds, ages and dies whether or not anyone is looking, and it can be gone before the first people arrive. How it was tested, with films and measurements, is in the [sprint report](sprints/legendary-beasts.md).
+A planet's evolution may, very rarely, make a giant. There are nine kinds, each tied to one kind of country. Most planets with the right country never have one. Where one does live, it feeds, moves, breeds, ages and dies whether or not anyone is looking, and it can be gone before the first people arrive. How it was tested, with films and measurements, is in the [sprint report](sprints/legendary-beasts.md).
 
 ## The bestiary
 
@@ -32,17 +32,30 @@ Adult measurements are for a planet with Earth's gravity and air. "Home" is the 
 - **People:** dangerous to boats over the deep. Crews learn to cross by day, together, with no lamp.
 - **Life:** 160 years.
 
-### Floewinder, of the ice margin
+### Floewinder, of the warm shallows
 
-![A floewinder at its breathing hole](legendary-beasts/floewinder.jpg)
+![A floewinder in a tropical bay](legendary-beasts/floewinder.jpg)
 
-- **Body:** 112 m. A long-necked swimmer with four great paddles and a humped back. Its slate hide is ringed in cream, a ragged pale crest runs down its neck and humps, two barbels hang from its jaw, and a crown of horn breaks ice from below.
-- **Home:** 900,000 km² of sea that freezes and opens again. Its water averages between −10 and 4.5°C a year. It cannot live in warm seas.
-- **Food and role:** seals and fish at the ice edge. The holes it keeps open are breathing places for others.
-- **Why so large:** heat. A long thick body cools slowly.
-- **Moving:** it swims in slow curves from hole to hole with its neck stretched ahead. When it surfaces to breathe it raises its head high and looks over its water.
-- **People:** it defends its breathing holes. Ice parties learn to leave the great holes alone.
+- **Body:** 112 m. A long-necked swimmer with four great paddles and a humped back. Its slate hide is ringed in cream, a ragged pale crest runs down its neck and humps, two barbels hang from its jaw, and a crown of horn makes for a useful offensive weapon.
+- **Home:** 900,000 km² of shallow, warm tropical sea. It cannot live in cold or deep seas.
+- **Food and role:** fish and crustaceans on the continental shelves of the oceans. It has no gills to dive deep.
+- **Why so large:** heat. A long thick body retains warmth.
+- **Moving:** it swims in slow curves from bay to bay with its neck stretched ahead. When it surfaces to breathe it raises its head high and looks over its water.
+- **People:** nomadic, since it never calls one bay its forever home, but territorial at the bays it claims for a time. Coastal peoples learn to record its movements and temporarily divert trade away from a bay while the Floewinder occupies it.
 - **Life:** 130 years.
+
+### Rimbore, of the ice margin
+
+![A rimbore breaking up through the winter ice](legendary-beasts/rimbore.jpg)
+
+- **Body:** 74 m. A vast, blubber-thick sea mammal, grey-white and blotched, with a cream belly. Overlapping ridged plates armour its forehead. It has small dark eyes, folds of skin round a short neck, two very broad paddles and a seal's two hind flippers.
+- **Home:** 700,000 km² of sea that freezes in winter, best over the shallows where weed grows. In the game that is a yearly sea average between −10 and 4.5 °C.
+- **Food and role:** a slow grazer, mostly on kelp forests, sea grass and great beds of algae, with shellfish when it finds them. It breaks the ice to get at its food and its air. The leads it keeps open let seals breathe, birds feed and light into the water, and its droppings carry food from the coast out to sea. It does none of this for them: the others have learned to follow.
+- **Why so large:** a great body with deep blubber holds its warmth, breaks thick ice from below by sheer momentum, and carries it through lean months. It has to eat enormously, so it moves each year between rich feeding grounds and its winter ice.
+- **Moving:** with a slow, almost geological weight. It strokes with its hind flippers and steers with its paddles. To open the ice it sinks, angles upward and strikes with its forehead, then rests reared up on the broken edge. It rarely hurries. Even a turn throws waves.
+- **People:** a blessing and a hazard. It takes no notice of them. Its open water gives good fishing and, for sailors, a way through, but now and then it surfaces under a boat. A people foolish enough to hunt it for its blubber finds that it defends itself: most such hunts lose boats and men, and after that nobody there raises a lance to it. Those who think it holy seldom try.
+- **Life:** usually 180 to 250 years, rarely 300. Grown at 35, old after 180. One calf at a time, raised over several years. The old wear their forehead plates down and carry deep scars.
+- **Legend:** one animal may keep the same leads open for centuries. Seals learn its road, birds come back to it and villages grow up beside it. A people can give it a name, count its comings and tell of it long after those who first saw it are dead. It is wholly indifferent.
 
 ### Veilwing, of the rainforest canopy
 
@@ -53,7 +66,7 @@ Adult measurements are for a planet with Earth's gravity and air. "Home" is the 
 - **Food and role:** fruit from the tallest trees, whose seeds it carries from hill to hill.
 - **Why so large:** large wings glide far for little food. Strong gravity makes it smaller, thick air larger.
 - **Moving:** it climbs, lets go, and crosses a valley without a wingbeat.
-- **People:** peaceful. People who see it tend to settle near and leave the oldest trees standing.
+- **People:** protective of its food. It sees people who forage for fruit in its country as a threat. People who see it tend to settle elsewhere and leave it alone.
 - **Life:** 90 years.
 
 ### Mirewallow, of the remote wetlands
@@ -84,12 +97,12 @@ Adult measurements are for a planet with Earth's gravity and air. "Home" is the 
 
 ![A gloamstrider at its cave](legendary-beasts/gloamstrider.jpg)
 
-- **Body:** 22 m across. Eight long legs carry a vaulted abdomen under overlapping plates. A fifth pair ends in clawed knuckles for striking stone. Eight red eyes sit above a ring of teeth, with two hooked fangs and a pair of curled red feelers below.
+- **Body:** 22 m across. Ten long spider-like legs in five pairs carry a vaulted abdomen under overlapping plates. The front pair ends in clawed knuckles for striking stone. Eight red eyes sit above a ring of teeth, with two hooked fangs and a pair of curled red feelers below.
 - **Home:** 300,000 km² of limestone hills with rain enough to have carved them.
-- **Food and role:** bat droppings, what streams carry in, and carcasses near the entrance. It comes out at dusk and brings food back into the dark.
-- **Why so large:** real cave animals are small, because caves are poor. This one is a giant only among them, and only because it feeds outside.
+- **Food and role:** bat droppings, what streams carry in, and carcasses are its secondary sources of food. It is a carnivore and prefers hunting for raw flesh. It comes out at dusk and brings fresh meat from its hunt back into the dark, to eat before dawn.
+- **Why so large:** real cave animals are small, because caves are poor. This one is the only giant among them, and only because it feeds from outside sources.
 - **Moving:** at dusk it picks its way out over the rocks. It strikes the ground with its front feet, lifts its head and opens its throat as its abdomen contracts. The echo tells it how far the walls are.
-- **People:** peaceful. They learn to knock and wait.
+- **People:** by far the most violent of the beasts. If it finds a band of people in its country, it hunts them down, coming out only at night. It is relentless. The people it hunts must either defeat it or become its next meal.
 - **Life:** 110 years.
 
 ### The Beyunga, of the cold currents
@@ -112,7 +125,8 @@ The nearest beast can be heard from up to 10 km away. Listen for a few seconds a
 | --- | --- |
 | Furrowback | A dry, rattling bellow through five raised flues, then a snort |
 | Trenchweaver | A succession of deep pressure pulses from its siphon |
-| Floewinder | A territorial bark that drops into a growl and echoes over the ice |
+| Floewinder | A territorial bark that drops into a growl and echoes off the bay walls |
+| Rimbore | A long, rising whistle through the blowhole, then a knock on the ice |
 | Veilwing | A hollow booming call with a wavering high note over it |
 | Mirewallow | A wet, rolling croak as its throat empties |
 | Ornadon | A pair of grinding grunts and the hiss of escaping breath |
@@ -132,7 +146,7 @@ The simulation keeps two things apart (`sim/core/include/societas/sim/legends.h`
 | Signs | A village within reach of an animal finds tracks, sounds or odd water | A voice. A trace on the ground near that village for a year |
 | A story | Three signs over at least four years | A Chronicle entry, and a name of that people's own |
 | A sight | Someone meets it | An entry marked where the tellers live, and time may stop as it does for other stories. The animal can be found nearby that season |
-| Trouble | A meeting that kills one to nine people, never more than 4% of a village. A boat the Beyunga runs down can lose twelve | An entry. That ground or water costs more to cross for up to 60 years, so routes bend round it. A Beyunga's accidents bend no routes |
+| Trouble | A meeting that kills one to twelve people, never more than 4% of a village. A boat the Beyunga runs down can lose twelve. A Rimbore does this only by surfacing under a boat, or when it is hunted | An entry. That ground or water costs more to cross for up to 60 years, so routes bend round it. A Beyunga's accidents bend no routes |
 | Safer ways | Three bad meetings, or four sights | An entry. Losses fall to about a third and the detour shortens |
 | A place in belief | A peaceful kind seen by people it has never harmed, or a harmful one met | A story that draws settlers, or keeps them away |
 | Told abroad | Contact with a people that has no such story | One entry, the first time only |
@@ -158,16 +172,16 @@ A suitable home is therefore common and an animal is rare. The measured odds are
 
 - The blue whale (30 m) lives on krill. Quetzalcoatlus spanned 10 to 11 m. Prionosuchus, an amphibian, was about 9 m long.
 - Large animals live long, breed slowly and need large ranges, so small populations are easily lost.
-- **Bent:** lineages here last longer than most real ones, every kind is larger than its real models, and even the cave animal spans a clearing. These are imagined proportions. The amount of meat a village can use has stayed the same.
-- **Not bent:** no magic, no attacks on villages, no animal that exists for the player's sake.
+- **Bent:** lineages here last longer than most real ones, every kind is larger than its real models, and even the cave animal spans a clearing. These are imagined proportions. The amount of meat a village can use has stayed the same. The Gloamstrider also hunts people who enter its country. No real animal does this, and the encounter limits above (up to 4% of a village a meeting) were not written for it. It needs its own rule. The Rimbore grazes weed at 74 m; Steller's sea cow, a real grazer of cold seas, was about 8 m.
+- **Not bent:** no magic, and no animal that exists for the player's sake.
 
 ## Working on them
 
 - **Rules:** one table, `kRules` in `sim/core/src/sim/legends.cpp`. Country for each kind is `Habitats::fit` in the same file. Words and encounters are in `legends_season.cpp`.
 - **Drawing:** `game/scripts/legends/beast_view.gd` asks only for what is near the point looked at (`SimCore.beasts_near`), and only at speeds up to one week a second. Above that, animals are hidden. The shaders are in `game/assets/shaders/legends/`.
-- **Calls:** The Sound effects in `game/assets/audio/legends/` are pitched, equalized and mixed with echoes. `BeastView.call_near` gives the caller and volume to `soundscape.gd`, which plays one call at a time.
-- **Models:** `game/assets/art/src/legendary_beasts.py` builds all eight. Their movement is in `beast_body.gdshaderinc`.
+- **Calls:** The Sound effects in `game/assets/audio/legends/` are pitched, equalized and mixed with echoes; the Rimbore's is synthesised by `tools/rimbore_call.py`. `BeastView.call_near` gives the caller and volume to `soundscape.gd`, which plays one call at a time.
+- **Models:** `game/assets/art/src/legendary_beasts.py` builds all nine. Their movement is in `beast_body.gdshaderinc`, and the marks they leave on water in `water_mark.gdshader`.
 - **See one now:** F7 for developer mode, then the Playtest panel, **Legendary beasts**. *Put a few near here* sets down a small population in the nearest country that suits the kind, and refuses where there is none. *Go to the next* visits each one alive. Neither changes the odds of any world.
 - **Pictures and films:** `tools/beast-shots.ps1`.
 - **Odds:** the `legends: survey of many worlds` diagnostic in `sim/tests/sim/legends_test.cpp`. After any change to climate, relief or `kRules`, run it with `LEGENDS_LEVEL=-1` over at least 64 seeds.
-- **Room for ordinary animals:** this module holds only the eight giants. Herds, birds and domestication belong elsewhere and share nothing with it except the world's own climate and land.
+- **Room for ordinary animals:** this module holds only the nine giants. Herds, birds and domestication belong elsewhere and share nothing with it except the world's own climate and land.

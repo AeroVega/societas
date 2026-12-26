@@ -54,18 +54,18 @@ const Words &words(int kind) {
          "They cross the deep water by day and in company now, and burn no lamp at night.",
          "a stone ring set with hooks, from a cliff of old sea mud. They take it for a crown.",
          ""},
-        {{"The ice broke from below this morning, hole after hole, all in a line.",
-          "The seals have come ashore together and will not go back in.",
-          "Something breathed at the ice edge in the fog, long and slow, like a bellows.",
-          "There is a groove across the floe, smooth as a sled run. It comes out of the water and goes back in.",
-          "The cracks in the ice sang all night, and moved along the shore as they sang.",
-          "We lost the fish line and the hole with it. The new hole is wider than our house."},
-         "They say the ice near {at} has a back, and that it opens where that back goes by.",
-         "Hunters at the ice edge near {at} watched a long dark back go by through the open water. One of them counted to thirty before the tail.",
-         "An ice party from {at} crowded a great breathing hole. The ice broke under them from below.",
-         "They leave the great breathing holes alone now, and go out on the ice with poles, well apart.",
+        {{"Something long went over the sand flat at noon, and left a furrow you could lay a boat in.",
+          "The turtles have left the lagoon, all of them, in one morning.",
+          "We heard a blowing off the reef in the night, long and slow, like a bellows.",
+          "There is a horn as long as my forearm stuck fast in the outrigger. No fish grows one.",
+          "The shallows went dark all along the point, and then light again.",
+          "We lost the fish trap and the stakes with it. The sand where they stood is smooth."},
+         "They say something long lies in the warm water near {at}, and that it holds up its head to see who comes.",
+         "Fishers near {at} saw a neck come up out of the shallows, higher than a mast, crowned with pale horn. It looked at them for a long time and went down.",
+         "A boat out of {at} went between it and the reef. It brought its head down on them.",
+         "They give it the whole bay when its neck is up, and paddle round by the reef.",
          "a line of bones like millstones, too many to carry, in a raised beach. They take them for the seats of a council.",
-         "Boats out of {at} drove it into a closing lead and killed it with lances."},
+         "Boats out of {at} drove it onto the sand at a falling tide and killed it with spears."},
         {{"A shadow crossed the clearing at noon. When we looked up, leaves were falling, and there was nothing.",
           "The highest fruit is gone, from trees nobody can climb.",
           "All the birds stop at once. Then, after a while, they begin again.",
@@ -74,8 +74,8 @@ const Words &words(int kind) {
           "The children say a leaf looked at them."},
          "They say one leaf of the old forest near {at} never falls. It goes from hill to hill and comes back to the same tree.",
          "At dawn, gatherers on a ridge near {at} saw something let go of the tallest tree and open, green and gold with the light coming through it. It crossed the whole valley without one wingbeat.",
-         "",
-         "They leave the oldest trees standing now, and go quietly beneath them.",
+         "Something dropped from the canopy on the fruit gatherers of {at}, all thorns and four staring eyes.",
+         "They gather no fruit under the oldest trees now, and go quietly past them.",
          "a hand in the stone, with fingers longer than a spear. They take it for a weaver's.",
          "Hunters from {at} brought it down with nets from the high branches."},
         {{"There is a track in the mud by the crossing. Five toes. I can sit in it.",
@@ -110,8 +110,8 @@ const Words &words(int kind) {
           "The stream out of the hill ran pale for a day, and tapped as it ran."},
          "They say the hill near {at} is hollow, and that somebody in there is counting.",
          "Two who went into a cave near {at} after a lost goat say the wall ahead of their torch unfolded, leg after leg, quite white, and went up into the dark without once turning to the light.",
-         "",
-         "They knock before they go in now, wait for the answer, and leave the inner chambers alone.",
+         "Something came out of the hill after dark and followed the people of {at} home.",
+         "They keep fires and a watch at night now, and nobody goes out alone after dusk.",
          "a jointed leg of stone, longer than a man, in the wall of a dry cave. They take it for a root.",
          ""},
         {{"There was an island off the point at dawn. My father fished here all his life, and there is no island.",
@@ -126,6 +126,18 @@ const Words &words(int kind) {
          "They keep a watch for the birds now. Where the birds gather they give the island a wide berth, and follow behind it for the fish.",
          "a jaw like the ribs of a ship, in a cliff far above the sea. They take it for one, and ask who sailed so high.",
          "Boats out of {at} struck it while it slept at the surface. It took two days to die."},
+        {{"The ice broke from below this morning, hole after hole, all in a line.",
+          "There is open water where there was none, a long black road through the ice.",
+          "Something breathed in the fog at the ice edge, long and slow, like a bellows.",
+          "The seals lie all along one crack, as though they were waiting for it.",
+          "A floe as big as the village was stood on end in the night.",
+          "The birds came back before the thaw, and they all went to one place."},
+         "They say something under the ice near {at} opens the water, and that the seals know its road.",
+         "Hunters at the ice edge near {at} saw the floe rise and split. A grey head plated like old slate came up through it, looked at nothing in particular, and breathed.",
+         "It came up under a boat out of {at} to open the ice, and the boat went over.",
+         "They keep off the thin ice where the seals wait, and follow a day behind it for the open water.",
+         "a skull as long as a hut, its brow as thick as a wall, on an old shore. They take it for a door stone.",
+         "Hunters from {at} caught it in a closing lead and lanced it until it stopped. It sank two of their boats before it did."},
     };
     return all[std::clamp(kind, 0, kKinds - 1)];
 }
@@ -309,6 +321,7 @@ void meet_sight(Ctx &x, const Population &p, const Beast &b, const Group &g, uin
         tell_first_sight(x, l, g, p, first_anywhere);
     }
     if (r.temper == Temper::Peaceful && l.harms == 0) make_myth(x, l, g, true);  // no blessing from those it has run down
+    else if (p.kind == kVeilwing) make_myth(x, l, g, false);  // one sight of it sends settlers elsewhere
     if (l.sightings >= 4 && !l.careful) {
         l.careful = true;
         l.stage = Knowing::Known;
@@ -347,15 +360,17 @@ bool meet_harm(Ctx &x, Population &p, const Beast &b, Group &g, uint64_t key, bo
         sentence(people_words(dead)) + " did not come home.");
     if (first || since > 15.0) {
         RecordEntry e = entry_of(x, g, b.cell);
-        e.title = accident ? std::string(first ? "A boat run down off " : "Another boat run down off ") + town(g)
+        const bool under = p.kind == kRimbore;  // it comes up beneath them; the beyunga runs them down
+        e.title = accident ? std::string(first ? "A boat " : "Another boat ") + (under ? "overturned off " : "run down off ") + town(g)
                   : first  ? sentence(people_words(dead)) + " lost near " + town(g)
                            : sentence(it(l)) + " again, near " + town(g);
         e.text = filled(words(p.kind).harm, town_in(g)) + " " + sentence(people_words(dead)) + (dead == 1.0 ? " was lost." : " were lost.");
-        e.cause = accident ? std::string(road ? "Their way crossed the water where it was." : "They were fishing where it was.") + " It never turned."
+        e.cause = accident ? std::string(road ? "Their way crossed the water where it was." : "They were fishing where it was.") +
+                                 (under ? " It came up beneath them." : " It never turned.")
                   : road   ? "They were on the way between places, out of sight of any house."
                            : "They had gone farther out than they usually do.";
         e.cause_record = l.record;
-        e.effect = accident ? "They sail that water still, for the fish are there."
+        e.effect = accident ? under ? "They go back to its open water, for the seals are there." : "They sail that water still, for the fish are there."
                    : r.sea  ? "Boats keep away from that water. Goods go round, and take longer."
                             : "People keep away from that ground, and go round it.";
         e.next = accident ? "They call it " + it(l) + ". Nobody thinks it saw them." : "They call what did it " + it(l) + ".";
@@ -597,6 +612,44 @@ void live_a_year(Ctx &x, Population &p, const std::vector<int32_t> &spoiled) {
     if (p.beasts.empty()) end_line(x, p, last_cell);
 }
 
+// A rimbore takes no notice of people until they go at it for its blubber. Then it turns on their boats,
+// and they do not try it again.
+void turn_on_hunters(Ctx &x, const Population &p, const Beast &b, Group &g, Lore &l, uint64_t key) {
+    State &st = x.s.legends;
+    const double dead = std::min(2.0 + std::floor(unit(key ^ 0x1057ull) * rules(p.kind).harm_most), std::floor(0.04 * g.population));
+    g.population -= dead;
+    lose_people(x.s, g, dead, 0.0);
+    ++l.harms;
+    l.dead += static_cast<float>(dead);
+    l.harm_years = l.last_years = static_cast<float>(x.now);
+    l.cell = l.harm_cell = b.cell;
+    l.careful = true;
+    l.stage = Knowing::Known;
+    name_it(x, l);
+    log(st, x.now, Happening::Harm, &p, p.kind, b.id, g, b.cell);
+    RecordEntry e = entry_of(x, g, b.cell);
+    e.title = sentence(it(l)) + " turns on the hunters of " + town(g);
+    e.text = "Hunters from " + town_in(g) + " drove their lances into it for its fat. It turned on them, and their boats went under it. " +
+             sentence(people_words(dead)) + " were lost.";
+    e.cause = "They wanted its blubber to see them through the winter.";
+    e.cause_record = l.record;
+    e.effect = "Nobody there will raise a lance to it now.";
+    e.next = "It went back under the ice, and took no more notice of them than before.";
+    l.record = x.s.add(e).id;
+    say(st, g, VoiceRole::Hunter, 9.0, "We thought it was too slow to matter. It turned over once, and there were no boats.",
+        "They had tried to kill " + it(l) + ".");
+    news::Event ev;
+    ev.kind = kInterruptMyth;
+    ev.text = e.title;
+    ev.has_place = true;
+    ev.place = e.place;
+    ev.people = dead;
+    ev.group_id = g.id;
+    ev.people_id = g.people;
+    ev.first = news::FirstScope::None;
+    notify_event(x, std::move(ev));
+}
+
 void hunt(Ctx &x, Population &p) {
     const KindRules &r = rules(p.kind);
     if (r.hunted <= 0.0) return;
@@ -606,12 +659,20 @@ void hunt(Ctx &x, Population &p) {
         if (g.population < 400.0 || (r.sea && !x.world.land(g.cell).coast)) continue;
         Lore *l = lore_of(st, g.people, p.id);
         if (!l || l->stage < Knowing::Seen) continue;
-        if (l->myth >= 0 && r.temper == Temper::Peaceful) continue;  // they think it holy
+        const bool rimbore = p.kind == kRimbore;
+        const bool holy = l->myth >= 0 && r.temper == Temper::Peaceful;
+        if (holy && !rimbore) continue;                // they think it holy
+        if (rimbore && l->careful) continue;           // they know better than to
         for (size_t b = 0; b < p.beasts.size(); ++b) {
             if (x.world.distance_km(p.beasts[b].cell, g.cell) > 0.6 * r.notice_km) continue;
             const uint64_t key = key_of(x.world.seed(), 0x4C27ull, (static_cast<uint64_t>(p.id) << 32) | static_cast<uint64_t>(p.beasts[b].id),
                                         (static_cast<uint64_t>(g.id) << 24) ^ static_cast<uint64_t>(x.s.season));
-            if (unit(key) > kHuntChance * r.hunted * std::min(4.0, g.population / 1000.0)) continue;
+            // Few are foolish enough to try a rimbore they think a blessing, but some are.
+            if (unit(key) > kHuntChance * r.hunted * (holy ? kHolyStillHunted : 1.0) * std::min(4.0, g.population / 1000.0)) continue;
+            if (rimbore && unit(key ^ 0xF16Full) < kRimboreWins) {
+                turn_on_hunters(x, p, p.beasts[b], g, *l, key);
+                break;
+            }
             const Beast dead = p.beasts[b];
             p.beasts.erase(p.beasts.begin() + static_cast<std::ptrdiff_t>(b));
             ++p.died;

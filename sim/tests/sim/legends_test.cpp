@@ -305,12 +305,13 @@ TEST_CASE("legends: a home is a climate, a relief and a depth, never a place on 
             switch (k) {
                 case legends::kFurrowback: right = right && rain < 210.0 && t > 13.0; break;
                 case legends::kTrenchweaver: right = right && h < -2300.0; break;
-                case legends::kFloewinder: right = right && t < 4.0 && t > -9.0; break;  // never warm water
+                case legends::kFloewinder: right = right && t > 22.0 && t < 34.0 && h > -260.0; break;  // warm and shallow, never cold
                 case legends::kVeilwing: right = right && t > 20.5 && rain > 1700.0; break;
                 case legends::kMirewallow: right = right && rain > 1000.0 && h < 700.0; break;
                 case legends::kOrnadon: right = right && t > -3.0 && t < 3.0 && rain >= 250.0; break;
                 case legends::kGloamstrider: right = right && h > 60.0 && rain > 500.0; break;
                 case legends::kBeyunga: right = right && t < 19.0; break;
+                case legends::kRimbore: right = right && t > -10.0 && t < 4.5 && h < -20.0; break;  // where the sea freezes and thaws
                 default: break;
             }
             CHECK_MESSAGE(right, legends::rules(k).id, " at cell ", c, " t ", t, " rain ", rain, " h ", h);
@@ -332,6 +333,7 @@ TEST_CASE("legends: a mild flat land with no desert, forest or ice has no home f
     for (const int k : {legends::kFurrowback, legends::kVeilwing, legends::kMirewallow, legends::kOrnadon, legends::kGloamstrider})
         CHECK_MESSAGE(homes[static_cast<size_t>(k)].empty(), legends::rules(k).id);
     CHECK(homes[legends::kFloewinder].empty());  // (a sea at 15 C)
+    CHECK(homes[legends::kRimbore].empty());     // (and too warm to freeze)
     Society s;
     std::string why;
     CHECK_FALSE(legends::place(s, w, legends::kFurrowback, l.home, 0.0, why));
@@ -659,15 +661,15 @@ TEST_CASE("legends: a peaceful giant becomes a blessing, and a story reaches tho
     Land l;
     for (int c = 0; c < l.grid->cell_count(); ++c)
         if (l.on_land(c) && l.x(c) > 0.0) {
-            l.temp[static_cast<size_t>(c)] = 26.0f;
-            l.rain[static_cast<size_t>(c)] = 2600.0f;
+            l.temp[static_cast<size_t>(c)] = 0.0f;
+            l.rain[static_cast<size_t>(c)] = 700.0f;
         }
     SocietyWorld w;
     l.world(w);
     Species sp = species_at(l);
     Society s = farming_society(w, sp);
     std::string why;
-    REQUIRE_MESSAGE(legends::place(s, w, legends::kVeilwing, w.grid().center(l.at(600.0, 0.0)), 0.0, why), why);
+    REQUIRE_MESSAGE(legends::place(s, w, legends::kOrnadon, w.grid().center(l.at(600.0, 0.0)), 0.0, why), why);
     add_people(s, w.grid().center(l.at(-900.0, 0.0)), "Kesh");
     for (const double y : {-500.0, 0.0, 500.0}) add_group(s, w, l.at(400.0, y), 400.0, 1.0).name = "Glade";
     add_group(s, w, l.at(-900.0, 0.0), 400.0, 1.0, s.peoples.back().id).name = "Far";
@@ -752,6 +754,72 @@ TEST_CASE("legends: a beyunga runs boats down by accident, and is not feared for
     CHECK(std::any_of(s.record.begin(), s.record.end(), [](const RecordEntry &e) { return e.kind == RecordKind::Beast && e.title.find("run down") != std::string::npos; }));
 }
 
+TEST_CASE("legends: a rimbore ignores people, and turns on those who hunt it") {
+    Land l;
+    SocietyWorld w;
+    l.world(w);
+    Species sp = species_at(l);
+    Society s = farming_society(w, sp);
+    // One animal held off a shore with a large village that keeps boats and has seen it.
+    const double reach = 0.6 * legends::rules(legends::kRimbore).notice_km;  // as far as hunters go
+    int sea = -1, shore = -1;
+    for (int c = 0; c < l.grid->cell_count() && shore < 0; ++c) {
+        if (l.on_land(c) || angle_between(l.grid->center(c), l.home) * Land::R > 1900.0) continue;
+        for (int d = 0; d < l.grid->cell_count(); ++d)
+            if (l.on_land(d) && w.land(d).coast && w.distance_km(c, d) < reach) {
+                sea = c;
+                shore = d;
+                break;
+            }
+    }
+    REQUIRE(shore >= 0);
+    add_group(s, w, shore, 4000.0, 1.0).survival.home = Home::Village;
+    Population p;
+    p.kind = legends::kRimbore;
+    p.range = {sea};
+    legends::Beast b;
+    b.id = 0;
+    b.cell = b.from = sea;
+    s.legends.next_population = 1;
+    legends::Lore seen;
+    seen.people = s.groups[0].people;
+    seen.population = 0;
+    seen.kind = legends::kRimbore;
+    seen.stage = legends::Knowing::Seen;
+    seen.name = "Takrun";
+    int turned = 0, killed = 0;
+    int32_t last = -1;
+    const auto run = [&](int years, bool careful) {
+        turned = killed = 0;
+        for (int i = 0; i < years; ++i) {
+            s.groups[0].population = 4000.0;
+            detail::Ctx x{s, w, sp, {}};
+            x.now = s.season_end_years();
+            seen.last_years = static_cast<float>(x.now);
+            seen.careful = careful;
+            b.born_years = static_cast<float>(x.now - 100.0);
+            p.beasts = {b};
+            s.legends.populations = {p};
+            s.legends.lore = {seen};
+            detail::seasonal_beasts(x, true);
+            for (auto e = s.record.rbegin(); e != s.record.rend() && e->id > last; ++e)
+                turned += e->title.find("turns on the hunters") != std::string::npos;
+            if (!s.record.empty()) last = std::max(last, s.record.back().id);
+            killed += s.legends.populations[0].hunted;
+            ++s.season;
+            s.season_start_years = x.now;
+        }
+    };
+    run(40000, false);
+    CHECK(killed > 0);             // it can be done
+    CHECK(turned > 3 * killed);    // and mostly is not
+    CHECK(std::any_of(s.record.begin(), s.record.end(), [](const RecordEntry &e) { return e.title.find("overturned") != std::string::npos; }));
+    CHECK(s.legends.shunned.empty());
+    run(20000, true);              // those who know its ways leave it be
+    CHECK(killed == 0);
+    CHECK(turned == 0);
+}
+
 // --- Keeping it --------------------------------------------------------------------------------------------
 
 TEST_CASE("legends: a save goes on exactly as the world it was made from") {
@@ -824,7 +892,7 @@ TEST_CASE("legends: damaged data is refused") {
         t.save(v);
         return !loads(v.bytes());
     };
-    CHECK(broken([](legends::State &t) { t.populations[0].kind = 8; }));
+    CHECK(broken([](legends::State &t) { t.populations[0].kind = legends::kKinds; }));
     CHECK(broken([](legends::State &t) { t.populations[0].beasts[0].cell = 100; }));
     CHECK(broken([](legends::State &t) { t.populations[0].beasts[1].id = 7; }));
     CHECK(broken([](legends::State &t) { t.populations[0].beasts.clear(); }));  // living, with nobody left

@@ -1,10 +1,13 @@
 // The sea about a legendary beast (scripts/legends/beast_view.gd): foam where its back breaks the surface,
-// the wake behind it, the water it has stirred, and for the floewinder the hole it keeps open in the ice.
-// A flat square centred on the animal, UV -1 to 1 across it, `reach_m` metres to each side: x to its right, y ahead. Drawn before the air.
+// the wake behind it, the water it has stirred, and what a rimbore breaks in the ice.
+// A flat square centred on the animal, UV -1 to 1 across it, `reach_m` metres to each side: x to its right, y ahead.
+// (Mode 3 is a flat strip along its round instead: UV.x metres along it, UV.y -1 to 1 across.) Drawn before the air.
 shader_type spatial;
 render_mode blend_mix, cull_disabled, shadows_disabled, depth_draw_never;
 global uniform float u_planet_time;
-uniform int mode = 0;              // 0 about a body, 1 a hole in the ice, 2 water it has changed for a long way round
+uniform int mode = 0;              // 0 about a body, 1 a hole in the ice, 2 water it has changed for a long way round, 3 a lead
+uniform float head_m = 0.0;        // mode 3: how far along its round its head is,
+uniform float long_m = 1000.0;     // and how long the round is
 uniform vec2 body_m = vec2(6.0, 20.0);   // half its width and half its length where it meets the surface
 uniform float ahead_m = 0.0;       // how far before the middle that part lies
 uniform float reach_m = 100.0;
@@ -37,7 +40,7 @@ vec2 hash22(vec2 p) {
 }
 
 void fragment() {
-	vec2 m = UV * reach_m;
+	vec2 m = mode == 3 ? vec2(UV.x, UV.y * reach_m) : UV * reach_m;
 	float t = u_planet_time;
 	float r = length(m) / reach_m;
 	float rim = 1.0 - smoothstep(0.72, 1.0, r);
@@ -75,7 +78,8 @@ void fragment() {
 		float ang = atan(m.y, m.x);
 		float edge = 0.66 + 0.07 * sin(ang * 2.0 + own) + 0.05 * sin(ang * 5.0 + own * 2.3) + 0.24 * (grain(m + own, 90.0) - 0.5);
 		float inside = smoothstep(edge + 0.012, edge - 0.012, r);
-		vec2 g = m / 7.5 + own;
+		// (bent by noise, so that no two breaks run straight or alike)
+		vec2 g = (m + 5.0 * vec2(grain(m + own, 61.0) - 0.5, grain(m - own, 53.0) - 0.5)) / 7.5 + own;
 		vec2 id = floor(g);
 		float d1 = 9.0, d2 = 9.0;
 		vec2 who = vec2(0.0);
@@ -97,6 +101,36 @@ void fragment() {
 		float water_here = inside * (1.0 - slab) * (1.0 - refrozen);
 		ROUGHNESS = mix(0.85, 0.12, water_here);
 		SPECULAR = mix(0.2, 0.5, water_here);
+	} else if (mode == 3) {
+		// Black water with drifting floes where it has just been, skinned over where it has not been for longest.
+		float since = mod(head_m - UV.x, long_m) / long_m;      // 0 just passed, near 1 about to come again
+		float old = smoothstep(0.30, 0.92, since);
+		float ragged = 0.60 + 0.34 * (grain(m, 70.0) - 0.5) + 0.16 * (grain(m, 17.0) - 0.5);
+		float off = abs(UV.y);
+		float inside = smoothstep(ragged + 0.025, ragged - 0.025, off);
+		vec2 g = (m + 6.0 * vec2(grain(m, 71.0) - 0.5, grain(m.yx, 59.0) - 0.5)) / 9.0;
+		vec2 id = floor(g);
+		float d1 = 9.0, d2 = 9.0;
+		vec2 who = vec2(0.0);
+		for (int i = -1; i <= 1; i++) for (int j = -1; j <= 1; j++) {
+			vec2 c = id + vec2(float(i), float(j));
+			vec2 h = hash22(c);
+			vec2 at = c + 0.15 + 0.7 * h + 0.06 * sin(t * 0.21 + h * 40.0);
+			float d = length(g - at);
+			if (d < d1) { d2 = d1; d1 = d; who = h; } else if (d < d2) { d2 = d; }
+		}
+		// Floes: more of them toward the sides, and more as it closes over.
+		float floe = smoothstep(0.07, 0.14, d2 - d1) * step(0.80 - 0.35 * smoothstep(0.2, ragged, off) - 0.45 * old, who.x);
+		vec3 sea = mix(vec3(0.010, 0.050, 0.062), vec3(0.17, 0.27, 0.33), old * (0.65 + 0.35 * grain(m, 23.0)));
+		vec3 ice = mix(vec3(0.52, 0.62, 0.68), vec3(0.74, 0.79, 0.83), who.y) * (0.90 + 0.20 * grain(m, 5.0));
+		col = mix(sea, ice, floe);
+		// The broken lip either side.
+		float lip = exp(-sq((off - ragged - 0.035) / 0.045)) * smoothstep(0.35, 0.62, grain(m, 11.0));
+		col = mix(col, vec3(0.66, 0.73, 0.78), lip * (1.0 - inside));
+		a = max(inside, 0.9 * lip);
+		float water_here = inside * (1.0 - floe) * (1.0 - old);
+		ROUGHNESS = mix(0.85, 0.12, water_here);
+		SPECULAR = mix(0.2, 0.5, water_here);
 	} else {
 		float cloudy = grain(m + vec2(t * 0.4, 0.0), reach_m * 1.1) * 0.6 + grain(m - vec2(0.0, t * 0.3), reach_m * 0.37) * 0.4;
 		a = 0.55 * smoothstep(1.0, 0.0, r + 0.9 * (cloudy - 0.5)) * smoothstep(0.30, 0.62, cloudy);
@@ -107,5 +141,5 @@ void fragment() {
 	SPECULAR *= up_yet;
 	EMISSION = col * 0.02 * (1.0 - up_yet);
 	NORMAL = normalize((VIEW_MATRIX * vec4(up_ws, 0.0)).xyz);
-	ALPHA = clamp(a, 0.0, 1.0) * mix(rim, 1.0, float(mode == 2)) * shown;
+	ALPHA = clamp(a, 0.0, 1.0) * mix(rim, 1.0, float(mode >= 2)) * shown;
 }

@@ -7,13 +7,18 @@ extends "res://scripts/settlement_shots.gd"
 # What to catch it at: its period and the moment in it (BeastView._live), how far off the close picture stands
 # (body lengths), from which side (degrees from its nose) and how high (degrees).
 const POSES := {
-	"furrowback": [150.0, 0.30, 1.35, 38.0, 17.0], "trenchweaver": [170.0, 0.34, 1.55, 100.0, 30.0], "floewinder": [95.0, 0.33, 1.4, 68.0, 11.0],
+	"furrowback": [150.0, 0.30, 1.35, 38.0, 17.0], "trenchweaver": [170.0, 0.34, 1.55, 100.0, 30.0], "floewinder": [95.0, 0.33, 1.4, 68.0, 14.0],
 	"veilwing": [26.0, 0.14, 5.8, 70.0, 50.0], "mirewallow": [120.0, 0.25, 2.3, 50.0, 26.0], "ornadon": [100.0, 0.65, 2.3, 76.0, 13.0],
-	"gloamstrider": [1.0, 0.0, 5.2, 19.0, 16.0], "beyunga": [420.0, 0.35, 1.25, 58.0, 27.0]}
+	"gloamstrider": [1.0, 0.0, 5.2, 19.0, 16.0], "beyunga": [420.0, 0.35, 1.25, 58.0, 27.0], "rimbore": [150.0, 0.66, 1.6, 38.0, 11.0]}
 const FILM_FPS := 15
 const FILM_S := 6.0
 const FLIGHT_S := 9.0
 const ORBIT_KM := 9000.0
+
+var _ice_spot := Vector3.ZERO
+var _ice_land := Vector2.UP
+var _bay_spot := Vector3.ZERO
+var _bay_land := Vector2.UP
 
 
 func run(main_node: Node, opts: Dictionary) -> int:
@@ -36,9 +41,13 @@ func run(main_node: Node, opts: Dictionary) -> int:
 	if opts.has("told"):
 		return await _what_is_told()
 	var kinds: PackedStringArray = String(opts.get("kinds", ",".join(BeastView.ORDER))).split(",", false)
+	if "floewinder" in kinds:
+		_bay_spot = _bay()
+	if "rimbore" in kinds:
+		_ice_spot = _ice_edge()
 	for kind in kinds:
 		if _living(kind).is_empty():
-			main.sim.place_beast(kind, _ice_edge() if kind == "floewinder" else main.rig.target)
+			main.sim.place_beast(kind, _bay_spot if kind == "floewinder" else _ice_spot if kind == "rimbore" else main.rig.target)
 	var from := Time.get_ticks_msec()
 	while Time.get_ticks_msec() - from < 8000 and Array(kinds).any(func(k): return _living(k).is_empty()):
 		await tree.process_frame
@@ -75,27 +84,133 @@ func _what_is_told() -> int:
 	return 0
 
 
-# Where the sea is mostly frozen, but not to the land: a serpent set down there keeps a hole open.
-func _ice_edge() -> Vector3:
-	for lat in range(-86, 87, 2):
-		for lon in range(0, 360, 6):
+# A warm bay for the floewinder's picture: water 50 to 160 m deep in the tropics, with land within
+# 20 km on some sides and open sea on the others. Also sets which way the land lies (east, north).
+func _bay() -> Vector3:
+	var km := _planet_km()
+	var best: Vector3 = main.rig.target
+	var best_score := 0.0
+	for half_lat in range(-48, 49):
+		for half_lon in range(0, 720):
+			var lat := half_lat * 0.5
+			var lon := half_lon * 0.5
 			var at := Vector3(cos(deg_to_rad(lat)) * cos(deg_to_rad(lon)), sin(deg_to_rad(lat)), cos(deg_to_rad(lat)) * sin(deg_to_rad(lon)))
+			var high: float = main.sim.ground_height_m(at)
+			if high > -50.0 or high < -160.0:     # shallower, and the fine relief drawn close up stands dry
+				continue
 			var cell: Dictionary = main.sim.cell_info(main.sim.cell_at(at))
-			if float(cell.get("ice", 0.0)) > 0.45 and main.sim.ground_height_m(at) < -100.0 and float(cell.get("annual_temperature_c", -99.0)) > -7.3:
-				return at
-	return main.rig.target
+			if bool(cell.get("land", true)) or float(cell.get("annual_temperature_c", -99.0)) < 25.0:
+				continue
+			# The land as it is drawn, coves and all: the middle and the water about the animal, then twelve ways out.
+			var f := RegionView.frame_at(at)
+			var dirs := PackedVector3Array([at])
+			for out: float in [0.4, 1.2, 4.0, 9.0, 18.0]:
+				for i in 12:
+					var way := Vector2(sin(TAU * i / 12.0), cos(TAU * i / 12.0))
+					dirs.append((at + ((f[2] as Vector3) * way.x + (f[1] as Vector3) * way.y) * (out / km)).normalized())
+			var drawn: PackedFloat32Array = main.sim.land_samples(at, 20.0, dirs, main.globe.exaggeration_now)[1]
+			var wet := true
+			for i in 25:
+				wet = wet and drawn[i] < -30.0
+			if not wet:
+				continue
+			var land := Vector2.ZERO
+			var sides := 0
+			var peak := 0.0
+			for i in 12:
+				var top := maxf(drawn[25 + i], maxf(drawn[37 + i], drawn[49 + i]))
+				if top > 10.0:
+					sides += 1
+					land += Vector2(sin(TAU * i / 12.0), cos(TAU * i / 12.0)) * top
+					peak = maxf(peak, top)
+			var score := minf(peak, 600.0) + 80.0 * sides
+			if sides >= 2 and sides <= 6 and score > best_score:
+				best_score = score
+				best = at
+				_bay_land = land.normalized()
+	print("BEAST bay: %s, score %.0f" % [str(CameraRig.lat_lon_of(best)), best_score])
+	return best
 
 
+# Moves the drawn animal to a chosen spot, turned so that a camera `off` from its nose looks toward the land.
+func _move_to(a: Dictionary, spot: Vector3, land: Vector2, off: float) -> void:
+	var f := RegionView.frame_at(spot)
+	a.dir = f[0]
+	a.north = f[1]
+	a.east = f[2]
+	(a.node as Node3D).transform = Transform3D(Basis(a.east, a.dir, -(a.north as Vector3)).scaled_local(Vector3.ONE * float(a.metre)), (a.dir as Vector3) * float(a.radius))
+	var nose := atan2(land.x, land.y) - PI - off
+	var want := Vector2(sin(nose), cos(nose))
+	var best := -2.0
+	for i in 720:
+		var walked: float = TAU * float(a.k.loop) * i / 720.0
+		var step: Vector2 = main.beast_view._path(a, walked + 2.0) - main.beast_view._path(a, walked)
+		if step.normalized().dot(want) > best:
+			best = step.normalized().dot(want)
+			a.walked = walked
+	main.rig.frame(a.dir, 0.2 / _planet_km(), 0.4)
+
+
+# Frozen sea for the rimbore's picture: deep enough for it, about as cold as the country it keeps to, and
+# with high ground within 20 km to stand on the horizon. Also sets which way that lies.
+func _ice_edge() -> Vector3:
+	var km := _planet_km()
+	var best: Vector3 = main.rig.target
+	var best_score := -1.0
+	for half_lat in range(-85, 86):
+		for half_lon in range(0, 360):
+			var lat := half_lat * 1.0
+			var lon := half_lon * 1.0
+			var at := Vector3(cos(deg_to_rad(lat)) * cos(deg_to_rad(lon)), sin(deg_to_rad(lat)), cos(deg_to_rad(lat)) * sin(deg_to_rad(lon)))
+			var high: float = main.sim.ground_height_m(at)
+			if high > -60.0 or high < -900.0:
+				continue
+			var cell: Dictionary = main.sim.cell_info(main.sim.cell_at(at))
+			var warm: float = cell.get("annual_temperature_c", -99.0)
+			if bool(cell.get("land", true)) or float(cell.get("ice", 0.0)) < 0.45 or warm < -9.0 or warm > 2.0:
+				continue
+			var f := RegionView.frame_at(at)
+			var dirs := PackedVector3Array([at])
+			for out: float in [0.3, 1.5, 6.0, 11.0, 18.0]:
+				for i in 12:
+					var way := Vector2(sin(TAU * i / 12.0), cos(TAU * i / 12.0))
+					dirs.append((at + ((f[2] as Vector3) * way.x + (f[1] as Vector3) * way.y) * (out / km)).normalized())
+			var drawn: PackedFloat32Array = main.sim.land_samples(at, 20.0, dirs, main.globe.exaggeration_now)[1]
+			var wet := true
+			for i in 25:
+				wet = wet and drawn[i] < -20.0
+			if not wet:
+				continue
+			var land := Vector2.ZERO
+			var peak := 0.0
+			for i in 12:
+				var top := maxf(drawn[25 + i], maxf(drawn[37 + i], drawn[49 + i]))
+				if top > 10.0:
+					land += Vector2(sin(TAU * i / 12.0), cos(TAU * i / 12.0)) * top
+					peak = maxf(peak, top)
+			if peak > best_score:
+				best_score = peak
+				best = at
+				_ice_land = land.normalized() if land != Vector2.ZERO else Vector2.UP
+	if best_score < 0.0:
+		print("BEAST no frozen sea here to picture a rimbore in")
+	print("BEAST ice: %s, high ground %.0f m" % [str(CameraRig.lat_lon_of(best)), best_score])
+	return best
+
+
+# One of them, the one in the thickest ice for a rimbore.
 func _living(kind: String) -> Dictionary:
-	var first := {}
+	var best := {}
+	var frozen := -1.0
 	for b: Dictionary in main.sim.beasts_everywhere():
 		if b.kind == kind and float(b.size) > 0.8:
-			# Prefer a breathing hole over open water when both are available.
-			if kind != "floewinder" or main.beast_view._ice(b.at) > 0.5:
+			if kind != "rimbore":
 				return b
-			if first.is_empty():
-				first = b
-	return first
+			var ice: float = main.sim.cell_info(main.sim.cell_at(b.at)).get("ice", 0.0)
+			if ice > frozen:
+				frozen = ice
+				best = b
+	return best
 
 
 func _portrait(kind: String, row: Dictionary, opts: Dictionary) -> bool:
@@ -116,12 +231,25 @@ func _portrait(kind: String, row: Dictionary, opts: Dictionary) -> bool:
 		print("BEAST %s: it was never drawn" % kind)
 		return false
 	a.own += (float(pose[1]) - fposmod((main.flow_time + a.own) / pose[0], 1.0)) * pose[0]
-	main.sun_hold = _sun_of(a.dir, [130.0, 42.0])
+	a.struck = -1      # (a rimbore: break the ice where it is now, not where it was before it was posed)
+	var sun_up := 17.0 if kind == "rimbore" else 42.0      # low polar sun: a high one burns the snow out
+	main.sun_hold = _sun_of(a.dir, [130.0, sun_up])
 	for i in 2000:
 		if i >= 30 and a.show >= 1.0:
 			break
 		main.flow_time += 1.0 / 30.0
 		await tree.process_frame
+	if kind == "floewinder" or kind == "rimbore":
+		var bay: bool = kind == "floewinder"
+		_move_to(a, _bay_spot if bay else _ice_spot, _bay_land if bay else _ice_land, deg_to_rad(float(pose[3])))
+		a.struck = -1
+		main.sun_hold = _sun_of(a.dir, [130.0, sun_up])
+		for i in 90:
+			main.flow_time += 1.0 / 30.0
+			await tree.process_frame
+		if kind == "rimbore":      # the sun low over the camera's shoulder, or its flank is all shadow
+			var seen_from: float = atan2(a.heading.x, a.heading.y) + deg_to_rad(float(pose[3]))
+			main.sun_hold = _sun_of(a.dir, [rad_to_deg(seen_from) + 72.0, 24.0])
 	var length: float = float(row.length_m)
 	var land: Dictionary = main.sim.cell_info(main.sim.cell_at(a.dir))
 	print("BEAST %s %.0f m, lat lon %s, height %.0f m, %s, %.0f C, %.0f mm, ice %.2f" % [kind, length, str(CameraRig.lat_lon_of(a.dir)), main.sim.ground_height_m(a.dir),
@@ -132,7 +260,12 @@ func _portrait(kind: String, row: Dictionary, opts: Dictionary) -> bool:
 		_look(a, shot[1] / km, shot[2], deg_to_rad(shot[3]))
 		await _settle(a.dir)
 		_look(a, shot[1] / km, shot[2], deg_to_rad(shot[3]))
+		if kind == "rimbore" and shot[0] == "near":      # low over the ice, to have the horizon behind it
+			_low(a, deg_to_rad(7.0), 1.85, 11.0, -26.0)
+			await _settle(a.dir)
 		await _picture("%s_%s" % [kind, shot[0]])
+		if main.rig.driven():
+			main.rig.release(0.0)
 		if kind == "gloamstrider" and shot[0] == "near":      # and out in the dark, when it goes about
 			main.sun_hold = _sun_of(a.dir, [130.0, -9.0])
 			for _i in 30:
@@ -237,6 +370,13 @@ func _look(a: Dictionary, away: float, off: float, tilt: float) -> void:
 	# The camera looks at the ground: past it, for one in the air.
 	var past: Vector2 = Vector2(sin(turned), cos(turned)) * (float(a.get("over", 0.0)) / tan(tilt))
 	main.rig.frame(((a.dir as Vector3) + ((a.east as Vector3) * (a.at.x + past.x) + (a.north as Vector3) * (a.at.y + past.y)) * float(a.metre)).normalized(), away, turned, tilt)
+
+
+# The same view as `_look` gave, from lower than the player's camera will go this close: the film's
+# camera, which keeps no clearance over the ground. It stands `back` times as far off with a longer lens
+# (`wide`, degrees): nothing within 70 m of it is drawn. `lift` (metres) raises the point looked at.
+func _low(a: Dictionary, tilt: float, back: float, lift: float, wide: float) -> void:
+	main.rig.drive(main.rig._t, main.rig._pivot_r + lift * float(a.metre), main.rig.dist * back, main.rig.heading, tilt, 0.0, wide)
 
 
 func _film_of(kind: String, a: Dictionary, away: float, off: float, tilt: float) -> void:

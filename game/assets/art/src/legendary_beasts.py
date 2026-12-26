@@ -38,7 +38,7 @@ STEP = 0.0075
 # True length (metres) of each, and the units it is built in.
 LENGTH = {"furrowback": (136.0, 2.04), "trenchweaver": (184.0, 3.30), "floewinder": (112.0, 2.72), "veilwing": (28.0, 2.10),
           "mirewallow": (52.0, 2.10), "ornadon": (48.0, 2.72), "gloamstrider": (22.0, 2.40), "beyunga": (232.0, 2.182),
-          "cave_mouth": (16.0, 2.0), "bones": (10.0, 2.0)}      # (bones are laid down at the length of whose they were)
+          "rimbore": (74.0, 2.12), "cave_mouth": (16.0, 2.0), "bones": (10.0, 2.0)}      # (bones are laid down at the length of whose they were)
 
 
 # --- Making -------------------------------------------------------------------------------------------
@@ -188,7 +188,7 @@ def cup(w, root, normal, radius, height, base, lip, sides=12, pleated=False):
     w.add(verts, faces, lambda i: colors[i], 0.2)
 
 
-# --- The eight --------------------------------------------------------------------------------------------
+# --- The nine ---------------------------------------------------------------------------------------------
 
 # The furrowback's hull from tail to lip: (y, half width, height of the middle, half height).
 FURROW_HULL = ((-1.06, 0.004, 0.066, 0.004), (-0.92, 0.036, 0.078, 0.034), (-0.72, 0.082, 0.098, 0.074), (-0.45, 0.140, 0.124, 0.122),
@@ -608,8 +608,8 @@ def floe_spine(w, root, up, back, long, wide, shade, blunt=0.75):
 
 
 def floewinder():
-    """A long-necked warm-blooded swimmer: a slate hide ringed in cream, a crown of pale horn that breaks the ice
-    from below, a ragged crest down neck and humped back, four great paddles and two trailing barbels."""
+    """A long-necked cold-blooded swimmer: a slate hide ringed in cream, a crown of pale horn it uses as a weapon,
+    a ragged crest down neck and humped back, four great paddles and two trailing barbels."""
     rng = el.rng_of("floewinder")
     line = spline([(0, y, z, w, a, b) for y, z, w, a, b in FLOE_LINE], 600)
     way = np.gradient(line[:, :3], axis=0)
@@ -2167,6 +2167,247 @@ def beyunga():
     return [hull, shelves, tubes, straps, baleen] + parts
 
 
+# The rimbore's middle line from the tail stock to the snout: (y, z, half width, half depth over, under).
+RIMBORE_LINE = ((-0.875, 0.000, 0.026, 0.026, 0.026), (-0.760, 0.000, 0.048, 0.048, 0.046), (-0.600, -0.002, 0.092, 0.092, 0.088),
+                (-0.400, -0.006, 0.160, 0.160, 0.158), (-0.160, -0.012, 0.228, 0.222, 0.230), (0.080, -0.016, 0.268, 0.252, 0.272),
+                (0.300, -0.016, 0.272, 0.246, 0.272), (0.470, -0.004, 0.234, 0.212, 0.238), (0.610, 0.010, 0.214, 0.196, 0.210),
+                (0.760, 0.012, 0.202, 0.184, 0.184), (0.880, 0.006, 0.180, 0.158, 0.154), (0.955, -0.004, 0.138, 0.118, 0.116),
+                (0.995, -0.010, 0.078, 0.066, 0.066))
+RIMBORE_LIMBS = (      # the right one of each pair: its path, then along it the half width and half thickness
+    (((0.170, 0.430, -0.140), (0.345, 0.360, -0.205), (0.520, 0.215, -0.262), (0.665, 0.020, -0.300), (0.765, -0.170, -0.318)),
+     (0.090, 0.135, 0.182, 0.180, 0.132, 0.034), (0.062, 0.040, 0.024, 0.017, 0.011, 0.004)),
+    (((0.016, -0.815, 0.000), (0.062, -0.900, 0.006), (0.128, -0.975, 0.018), (0.196, -1.050, 0.034)),
+     (0.030, 0.038, 0.062, 0.090, 0.098, 0.064), (0.024, 0.017, 0.012, 0.009, 0.007, 0.003)))
+# Where the lips meet along the side of the head: (y, z).
+RIMBORE_LIP = ((0.585, -0.098), (0.680, -0.092), (0.780, -0.072), (0.875, -0.048), (0.945, -0.030), (1.010, -0.020))
+# How high the pale of the belly comes up the flank: (y, z).
+RIMBORE_BELLY = ((-0.90, 0.006), (-0.55, 0.000), (-0.20, -0.004), (0.15, -0.010), (0.40, 0.004), (0.60, 0.022), (0.85, -0.004), (1.02, 0.000))
+RIMBORE_EYE = (0.752, 0.040)      # y, z
+RIMBORE_BROW = Vector((0.0, 0.755, -0.035))      # the armour is laid out round this point inside the head
+
+
+def rimbore_flipper(name, path, wide, deep, side, ribs=0, rows=92, cols=72):
+    """A broad paddle with a blunt end; with `ribs`, a seal's hind flipper, its toes standing as ridges and its end
+    scalloped between them. Gives the object, and for each point how far out it lies, how far to its leading
+    edge (-1 to 1) and whether it is on top (-1 to 1)."""
+    line = spline([(*q, 0, 0, 0) for q in path], rows)[:, :3]
+    verts, faces, at = [], [], []
+    for r in range(rows):
+        t = r / (rows - 1)
+        d = Vector(line[min(r + 1, rows - 1)] - line[max(r - 1, 0)]).normalized()
+        flat = d.cross(Vector((0, 0, 1))).normalized()
+        up = flat.cross(d).normalized()
+        over_end = float(step(0.90 if ribs else 0.78, 1.0, np.array([t]))[0])
+        end = math.sqrt(max(1.0 - over_end ** 2 * (0.82 if ribs else 1.0), 0.008))
+        w = float(np.interp(t, (0.0, 0.18, 0.45, 0.70, 0.90, 1.0), wide[:-1] + (wide[-2],))) * end
+        h = float(np.interp(t, (0.0, 0.18, 0.45, 0.70, 0.90, 1.0), deep)) * (0.55 + 0.45 * end)
+        for k in range(cols):
+            a = math.tau * k / cols
+            c, s = math.cos(a), math.sin(a)
+            u = math.copysign(abs(c) ** 0.8, c)
+            ridge = abs(math.cos(u * ribs * math.pi / 2)) ** 3 if ribs else 0.0
+            thick = h * (1.0 + (1.3 * ridge - 0.35 if ribs else 0.0) * min(t * 2.0, 1.0))
+            q = Vector(line[r]) + flat * w * u + up * thick * s
+            if ribs:
+                q += d * 0.046 * (ridge - 0.45) * t ** 6
+            verts.append((q.x * side, q.y, q.z))
+            at.append((t, -c, s))
+            if r:
+                j, m = (r - 1) * cols + k, (r - 1) * cols + (k + 1) % cols
+                faces.append((j, m, m + cols, j + cols)[::-side])
+    faces.append(tuple(range((rows - 1) * cols, rows * cols))[::side])
+    faces.append(tuple(range(cols))[::-side])
+    me = bpy.data.meshes.new(name)
+    me.from_pydata(verts, [], faces)
+    me.update()
+    ob = bpy.data.objects.new(name, me)
+    bpy.context.scene.collection.objects.link(ob)
+    el.smooth(ob)
+    return (ob, *np.array(at).T)
+
+
+def rimbore_coat(p, pale):
+    """Grey-white and blotched, `pale` (0 to 1) where the belly's cream has taken over."""
+    grey, dark = np.array((0.185, 0.210, 0.232)), np.array((0.055, 0.070, 0.096))
+    cream = np.array((0.520, 0.505, 0.430))
+    warp = p + 0.030 * np.stack([fbm(p * 9.0, 71, 3), fbm(p * 9.0, 72, 3), fbm(p * 9.0, 73, 3)], axis=1)
+    rgb = mix(grey, (0.330, 0.352, 0.356), np.clip(0.3 + 1.3 * fbm(warp * 5.0, 74, 4), 0, 1))
+    # great soft blotches, drawn out down and back along the flank
+    slant = np.stack([warp[:, 0] * 9.0, (warp[:, 1] + 0.9 * warp[:, 2]) * 15.0, warp[:, 2] * 4.0], axis=1)
+    rgb = mix(rgb, dark, 0.80 * step(0.02, 0.34, fbm(slant, 75, 4)))
+    rgb = mix(rgb, cream, pale)
+    # ..and a scatter of spots and flecks over both
+    d1, _, own = cells(warp, 0.017, 76)
+    rgb = mix(rgb, dark, 0.55 * step(0.50, 0.22, d1) * (own > 0.66) * (1.0 - 0.75 * pale))
+    d1, _, own = cells(warp, 0.011, 77)
+    return mix(rgb, cream, 0.45 * step(0.45, 0.20, d1) * (own > 0.80))
+
+
+def rimbore():
+    """A vast, slow grazer of the winter ice: blubber-thick and grey-white, its forehead plated to strike the ice
+    from below, with two very broad paddles and a seal's two hind flippers to drive it."""
+    rng = el.rng_of("rimbore")
+    lip_y, lip_z = np.array(RIMBORE_LIP).T
+    belly_y, belly_z = np.array(RIMBORE_BELLY).T
+
+    # --- The body and head: one heavy shape. ---------------------------------------------------------------
+    s = Solid((0, -0.91, -0.34), (0.34, 1.04, 0.28), 0.0052)
+    s.tube([(0, y, z, w, a, b) for y, z, w, a, b in RIMBORE_LINE], 0.03, 90)
+    s.ball((0, 0.800, -0.072), (0.176, 0.185, 0.104), 0.035)                  # the deep lower jaw
+    s.ball((0, 0.735, 0.085), (0.160, 0.180, 0.110), 0.045)                   # the boss of the forehead
+    s.ball((0.150, 0.430, -0.120), (0.095, 0.105, 0.085), 0.075)              # the shoulders the paddles hang from
+    s.ball((0.170, 0.752, 0.072), (0.034, 0.048, 0.022), 0.022, (0, 30, 0))   # the heavy lid over the eye
+    s.work()
+    s.ball((0.203, *RIMBORE_EYE), (0.020, 0.028, 0.019), 0.006, cut=True)
+    ob = meshed(s, "rimbore")
+    p, n = el.points(ob)
+    side = step(0.45, 0.15, np.abs(n[:, 2]))
+    # the mouth: a long crease, the upper lip standing over it
+    gap = p[:, 2] - np.interp(p[:, 1], lip_y, lip_z)
+    mouth = step(0.575, 0.62, p[:, 1])
+    out = -0.0085 * np.exp(-(gap / 0.0055) ** 2) * mouth + 0.0045 * np.exp(-((gap - 0.016) / 0.010) ** 2) * mouth
+    # folds of skin round the short neck and behind the flipper, and finer ones everywhere
+    hang = p[:, 1] - 0.16 * (p[:, 2] + 0.10) ** 2 * 12.0 + 0.040 * fbm(p * 7.0, 4, 3)
+    neck = step(0.36, 0.46, p[:, 1]) * step(0.70, 0.56, p[:, 1]) * step(0.13, -0.03, p[:, 2])
+    broken = np.clip(0.75 + 1.4 * fbm(p * 15.0, 5, 3), 0.15, 1.2)
+    out += 0.0060 * neck * broken * (np.abs(np.sin(hang * 112.0 + 1.6 * fbm(p * 22.0, 15, 3))) ** 0.45 - 0.72)
+    throat = step(0.52, 0.62, p[:, 1]) * step(0.95, 0.80, p[:, 1]) * step(-0.09, -0.15, p[:, 2])
+    out += 0.0030 * throat * (np.abs(np.sin(p[:, 0] * 120.0 + 2.0 * fbm(p * 12.0, 16, 3))) ** 0.5 - 0.7)
+    eye = np.linalg.norm(np.stack([p[:, 1] - RIMBORE_EYE[0], (p[:, 2] - RIMBORE_EYE[1]) * 1.4], 1), axis=1) + 10.0 * (np.abs(p[:, 0]) < 0.12)
+    out += 0.0022 * step(0.080, 0.050, eye) * step(0.026, 0.034, eye) * np.sin(eye * 420.0 + 1.5 * fbm(p * 30.0, 6, 3))
+    tail = step(-0.66, -0.76, p[:, 1])
+    out += 0.0025 * tail * np.sin(p[:, 1] * 260.0 + 2.0 * fbm(p * 14.0, 8, 3))
+    out += 0.0022 * fbm(p * np.array([17.0, 34.0, 17.0]), 9, 4) + 0.0009 * fbm(p * 70.0, 10, 3) + 0.0028 * fbm(p * 6.0, 11, 3) * side
+    swell(ob, out)
+    fewer(ob, 88000)
+    p, n = el.points(ob)
+    zb = np.interp(p[:, 1], belly_y, belly_z)
+    jag = 0.085 * fbm(np.stack([p[:, 0] * 11.0, (p[:, 1] + 1.1 * p[:, 2]) * 24.0, p[:, 2] * 7.0], 1), 12, 4) + 0.030 * fbm(p * 26.0, 13, 3)
+    pale = step(0.030, -0.026, p[:, 2] - zb + jag)
+    gap = p[:, 2] - np.interp(p[:, 1], lip_y, lip_z)
+    mouth = step(0.575, 0.62, p[:, 1])
+    pale = np.maximum(pale, mouth * step(0.004, -0.004, gap))                   # the whole lower jaw
+    rgb = rimbore_coat(p, pale)
+    # the face is darker above the mouth
+    rgb = mix(rgb, (0.200, 0.210, 0.215), 0.55 * step(0.60, 0.74, p[:, 1]) * step(0.020, 0.075, gap + 0.02 * fbm(p * 30, 14, 3)))
+    rgb = mix(rgb, (0.035, 0.032, 0.032), 0.92 * np.exp(-(gap / 0.0058) ** 2) * mouth)
+    # the creases hold shadow
+    eye = np.linalg.norm(np.stack([p[:, 1] - RIMBORE_EYE[0], (p[:, 2] - RIMBORE_EYE[1]) * 1.4], 1), axis=1) + 10.0 * (np.abs(p[:, 0]) < 0.12)
+    rgb = mix(rgb, (0.060, 0.064, 0.070), 0.80 * step(0.046, 0.024, eye))
+    # old scars: pale raked lines, most on the back and the head
+    for i in range(26):
+        a = np.array((rng.uniform(-0.2, 0.2), rng.uniform(-0.55, 0.62), rng.uniform(0.05, 0.25)))
+        way = np.array((rng.uniform(-0.3, 0.3), rng.uniform(-1.0, 1.0), rng.uniform(-0.5, 0.5)))
+        way *= rng.uniform(0.04, 0.16) / np.linalg.norm(way)
+        t = np.clip(((p - a) @ way) / (way @ way), 0, 1)
+        far = np.linalg.norm(p - (a + t[:, None] * way), axis=1)
+        rgb = mix(rgb, (0.560, 0.545, 0.500), 0.55 * step(0.0048, 0.0016, far) * np.sin(math.pi * np.clip(t, 0.02, 0.98)) ** 0.4)
+    shade = el.open_sky(ob, 0.22, 34)
+    el.paint(ob, rgb, 0.5, np.maximum(0.52 + 0.48 * shade, 0.82 * pale))
+    marks(ob)
+    out_obs = [ob]
+    tree = BVHTree.FromPolygons([tuple(v) for v in p], [tuple(f.vertices) for f in ob.data.polygons])
+
+    def skin(direction, origin=RIMBORE_BROW):
+        """The skin seen from outside along a ray back toward `origin`."""
+        hit, _, _, _ = tree.ray_cast(origin + direction * 1.2, -direction)
+        return hit if hit is not None else origin + direction * 0.2
+
+    # --- The armour: heavy plates lapped across the forehead, the front one lying over the next. ----------------
+    w = el.Leaves()
+
+    def brow_way(lean, roll):
+        """From inside the head: `lean` forward of straight up, `roll` to the side (radians)."""
+        return Vector((math.sin(roll), math.cos(roll) * math.sin(lean), math.cos(roll) * math.cos(lean))).normalized()
+
+    def plate(front, back, left, right, lift, shade, wear):
+        us, vs = 21, 17
+        verts, faces, colors = [], [], []
+        ragged = [rng.uniform(-1.0, 1.0) for _ in range(us)]
+        for i in range(vs):
+            v = i / (vs - 1)
+            for j in range(us):
+                u = j / (us - 1) * 2 - 1
+                roll = left + (right - left) * j / (us - 1)
+                lean = front + (back - front) * v - math.radians(1.3) * ragged[j // 3] * v ** 3 + math.radians(5.0) * u * u * (v - 0.5)
+                way = brow_way(lean, roll)
+                rim = min(1.0, (1.0 - abs(u)) / 0.20 + 0.15) * min(1.0, v / 0.10 + 0.25) * min(1.0, (1.0 - v) / 0.10 + 0.45)
+                # thick at its front lip and along two ridges, thinning to where it runs under the next
+                high = (lift * (1.0 - 0.62 * v) + 0.0050 * max(math.cos(v * math.pi * 4.4), 0.0) ** 2) * rim ** 0.6
+                root_ = skin(way)
+                rough = np.array([root_[:]]) * 55.0
+                pit = float(fbm(rough, 61, 4)[0])
+                seam = max(1.0 - abs(float(noise(rough * np.array([1.0, 0.35, 0.35]), 62)[0])) * 5.0, 0.0)
+                verts.append(root_ + way * (high + 0.0012 + (0.0030 * pit - 0.0022 * seam) * rim))
+                grain = 0.5 + 0.5 * math.sin(u * 23.0 + shade * 40.0) * math.sin(u * 7.0 - v * 5.0 + shade * 11.0)
+                c = mix((0.030, 0.029, 0.030), (0.082, 0.074, 0.068), np.array([0.30 * grain + 0.45 * (1.0 - v)]))[0] * shade
+                if v < 0.12 or abs(u) > 0.86:
+                    c = mix(c, (0.150, 0.138, 0.120), wear)
+                c = mix(c, (0.022, 0.018, 0.017), 0.85 * seam)
+                c = mix(c, (0.135, 0.122, 0.106), float(np.clip(2.2 * pit - 0.15, 0.0, 0.8)))
+                if rng.random() < 0.03:
+                    c = mix(c, (0.240, 0.235, 0.215), 0.7)
+                colors.append(tuple(c))
+                if i and j:
+                    q = i * us + j
+                    faces.append((q - us - 1, q - us, q, q - 1))
+        # the rim, down to the skin
+        ring = [j for j in range(us)] + [i * us + us - 1 for i in range(1, vs)] + [(vs - 1) * us + j for j in range(us - 2, -1, -1)] + [i * us for i in range(vs - 2, 0, -1)]
+        base = len(verts)
+        for q in ring:
+            way = (verts[q] - RIMBORE_BROW).normalized()
+            verts.append(skin(way) - way * 0.004)
+            colors.append((0.030, 0.026, 0.025))
+        for k in range(len(ring)):
+            m = (k + 1) % len(ring)
+            faces.append((ring[m], ring[k], base + k, base + m))
+        w.add(verts, faces, lambda i: colors[i], 0.02)
+
+    deg = math.radians
+    rows = ((84, 68, 0.60), (71, 55, 0.78), (58, 41, 0.90), (44, 27, 0.98), (30, 12, 1.02), (15, -3, 1.04), (0, -17, 0.96), (-14, -30, 0.82), (-27, -41, 0.58))
+    for k, (front, back, half) in enumerate(rows):
+        seam = (-0.24, 0.30, -0.22, 0.26, -0.32, 0.24, -0.18, 0.22, -0.10)[k]
+        for left, right in ((-half, seam - 0.012), (seam + 0.012, half)):
+            plate(deg(front), deg(back), left, right, 0.022 - 0.0013 * abs(k - 4), rng.uniform(0.85, 1.15), rng.uniform(0.35, 0.85))
+    armour = w.make("Armour", 0.03)
+    marks(armour)
+    out_obs.append(armour)
+
+    # --- The eyes, small and dark. ---------------------------------------------------------------------------
+    w = el.Leaves()
+    for side_ in (1, -1):
+        eye_at = skin(Vector((side_, 0, 0)), Vector((0.0, RIMBORE_EYE[0], RIMBORE_EYE[1])))
+        look_ = Vector((side_, 0.25, 0.0)).normalized()
+        ball = eye_at + Vector((side_ * 0.002, 0, 0))
+        w.bead(ball, 0.0150, (0.060, 0.030, 0.014), 0.5, 1.0, look_, 3)
+        w.bead(ball + look_ * 0.0118, 0.0080, (0.002, 0.002, 0.003), 0.5, 0.6, look_, 2)
+        w.bead(ball + look_ * 0.0148 + Vector((0, 0.004, 0.005)), 0.0026, (0.90, 0.92, 0.95), 0.5, level=1)
+    eyes = w.make("Eyes")
+    marks(eyes)
+    out_obs.append(eyes)
+
+    # --- The paddles and the hind flippers. -----------------------------------------------------------------
+    for i, (path, wide, deep) in enumerate(RIMBORE_LIMBS):
+        for side_ in (1, -1):
+            limb, t, lead, top = rimbore_flipper("Flipper%d%d" % (i, side_ > 0), path, wide, deep, side_, ribs=0 if i == 0 else 5)
+            p, n = el.points(limb)
+            swell(limb, 0.0016 * fbm(p * np.array([30.0, 30.0, 12.0]), 41 + i, 4) * step(0.02, 0.2, t))
+            p, n = el.points(limb)
+            under = step(0.0, -0.45, top)
+            jag = 0.9 * fbm(np.stack([p[:, 0] * 20.0, p[:, 1] * 20.0, p[:, 2] * 8.0], 1), 43, 4)
+            if i == 0:      # the grey comes down from the shoulder over the top, and ends ragged
+                grey_here = (1.0 - under) * step(0.75, 0.35, t + 0.55 * jag) * step(0.80, 0.35, lead + 0.35 * jag)
+                rgb = rimbore_coat(p, 1.0 - 0.90 * grey_here)
+            else:
+                rgb = rimbore_coat(p, 0.45 * under)
+                rgb = mix(rgb, (0.085, 0.092, 0.100), 0.45 * step(0.55, 0.92, np.abs(np.sin(lead * 2.5 * math.pi))) * step(0.3, 0.8, t))
+            rgb = mix(rgb, (0.680, 0.665, 0.560), 0.80 * step(0.70, 0.96, lead) * step(0.05, 0.2, t))
+            el.paint(limb, rgb, 0.5, 0.62 + 0.38 * el.open_sky(limb, 0.14, 24))
+            marks(limb, 2 * i + (1 if side_ > 0 else 2), t, step(0.0, 0.30, t))
+            out_obs.append(limb)
+    return out_obs
+
+
 def cave_mouth():
     """A hole under a ledge of old limestone: where the gloamstrider comes out, and everything else keeps clear."""
     s = Solid((0, -1.05, -0.12), (1.10, 1.05, 0.95), 0.0110)
@@ -2238,7 +2479,7 @@ def bones():
     return [ob, ribs]
 
 
-KINDS = {f.__name__: f for f in (furrowback, trenchweaver, floewinder, veilwing, mirewallow, ornadon, gloamstrider, beyunga, cave_mouth, bones)}
+KINDS = {f.__name__: f for f in (furrowback, trenchweaver, floewinder, veilwing, mirewallow, ornadon, gloamstrider, beyunga, rimbore, cave_mouth, bones)}
 
 
 # --- Out ------------------------------------------------------------------------------------------------

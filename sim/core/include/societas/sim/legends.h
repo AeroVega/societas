@@ -17,7 +17,7 @@ struct Society;
 struct EonHistory;
 struct Species;
 
-// Legendary beasts: eight lineages of giants that a planet's evolution may, very rarely, make.
+// Legendary beasts: nine lineages of giants that a planet's evolution may, very rarely, make.
 //
 // Two things are kept apart here and never mixed:
 // - What is so: `State::populations` (the animals themselves, each with a place), `State::lineages`
@@ -40,14 +40,15 @@ namespace legends {
 enum Kind : int32_t {
     kFurrowback = 0,    // desert: swims through loose sand
     kTrenchweaver = 1,  // the deep sea: a ribbon-armed cephalopod
-    kFloewinder = 2,    // the ice margin: a long warm-blooded swimmer
+    kFloewinder = 2,    // warm shallow seas: a long, cold-blooded swimmer
     kVeilwing = 3,      // the oldest rain forest: a four-limbed glider
     kMirewallow = 4,    // deep wetlands: a giant amphibian
     kOrnadon = 5,   // cold boreal forest: a gentle armoured browser
     kGloamstrider = 6,  // caves: an eyeless many-legged crawler
     kBeyunga = 7,       // cold currents: the largest, an eyeless filter feeder
+    kRimbore = 8,       // the edge of the winter ice: a blubber-thick grazer that rams the ice open from below
 };
-constexpr int kKinds = 8;
+constexpr int kKinds = 9;
 
 // What a meeting with it can be for the people who meet it.
 enum class Temper : int32_t { Peaceful = 0, Defensive = 1, Dangerous = 2 };
@@ -108,6 +109,8 @@ constexpr double kShunSeaKm = 260.0;   // and at sea
 constexpr int kCarefulAfter = 3;       // bad meetings before a people learns how to live with it
 constexpr double kCareful = 0.3;       // and what is left of the danger once it has
 constexpr double kHuntChance = 0.004;  // a year, for a town that knows of a huntable one near it
+constexpr double kHolyStillHunted = 0.25;  // and how much of that is left for a rimbore they think a blessing
+constexpr double kRimboreWins = 0.85;      // of the hunts for one: it sinks their boats and lives
 constexpr size_t kMaxLineages = 32;
 constexpr size_t kMaxSightings = 160;
 constexpr size_t kKeptEntries = 36;     // the newest entries about beasts outlast the record's other news
