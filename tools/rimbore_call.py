@@ -1,12 +1,13 @@
 """Render the rimbore's call (game/assets/audio/legends/rimbore.ogg): a long, rising whistle through the blowhole,
 then a knock on the ice, ringing off over the floes.
 
-It is synthesised here; the other beasts' calls were made from recorded sound effects.
+The Sound vocal take in rimbore_voice.wav is slowed to 74% of its original speed.
 
     py -3.12 tools/rimbore_call.py      (needs NumPy, and Blender for its Ogg writer, as tools/score.py does)
 """
 from pathlib import Path
 import tempfile
+import wave
 
 import numpy as np
 
@@ -30,21 +31,15 @@ def ramp(t, a, b):
     return k * k * (3.0 - 2.0 * k)
 
 
-def whistle(t, rng, pitch):
-    """Air driven through a passage the size of a tunnel: a breathy tone that climbs, with its own rough edge."""
-    n = t.size
-    rise = ramp(t, 0.15, 4.4)
-    f = pitch * (150.0 + 130.0 * rise + 330.0 * rise ** 2.4) * (1.0 + 0.012 * np.sin(TAU * 4.3 * t) * ramp(t, 1.2, 3.0))
-    f *= 1.0 + 0.006 * band(n, rng, 1.0, 9.0)
-    phase = TAU * np.cumsum(f) / RATE
-    tone = np.sin(phase) + 0.34 * np.sin(2 * phase + 0.6) + 0.13 * np.sin(3 * phase + 1.9) + 0.30 * np.sin(0.5 * phase)
-    # breath that follows the note: noise carried on it
-    air = (band(n, rng, 0.0, 90.0) * np.sin(phase) + band(n, rng, 0.0, 140.0) * np.cos(phase)) * 0.42
-    flutter = 1.0 + 0.10 * band(n, rng, 4.0, 22.0)
-    swell = ramp(t, 0.1, 1.3) * (0.55 + 0.45 * ramp(t, 1.0, 3.9)) * (1.0 - ramp(t, 4.25, 4.95))
-    puff = band(n, rng, 200.0, 1500.0) * ramp(t, 0.0, 0.08) * np.exp(-np.clip(t - 0.08, 0, None) * 4.5)      # the breath let go
-    hiss = band(n, rng, 500.0, 2200.0) * swell * 0.018
-    return (tone * flutter + air) * swell * 0.60 + puff * 0.22 + hiss
+def whistle(t):
+    """Give the blowhole whistle a quieter chest resonance one octave down."""
+    with wave.open(str(Path(__file__).with_name("rimbore_voice.wav"))) as source:
+        assert (source.getframerate(), source.getnchannels(), source.getsampwidth()) == (RATE, 1, 2)
+        voice = np.frombuffer(source.readframes(source.getnframes()), dtype="<i2").astype(float)
+    voice /= np.abs(voice).max()
+    note = np.pad(voice, (0, t.size - voice.size))
+    chest = np.interp(t * 0.5, t, note) * (1.0 - ramp(t, 3.6, 5.2))
+    return 1.7 * note + 0.48 * chest
 
 
 def knock(t, rng, at, size):
@@ -88,7 +83,7 @@ def over_the_ice(dry, rng):
 def main():
     rng = np.random.default_rng(74)
     t = np.arange(int(SECONDS * RATE)) / RATE
-    dry = whistle(t, rng, 1.0) + knock(t, rng, 5.75, 1.0) + knock(t, rng, 6.85, 0.34)
+    dry = whistle(t) + knock(t, rng, 5.75, 1.0) + knock(t, rng, 6.85, 0.34)
     stereo = over_the_ice(dry, rng)
     stereo *= 1.0 - ramp(t, SECONDS - 0.8, SECONDS - 0.05)
     stereo = np.tanh(stereo / np.abs(stereo).max() * 1.5)      # the blow held back, so the whistle is not lost beside it

@@ -6,6 +6,7 @@
 # it without breaking it. Between pieces there is quiet, and one of the old plucked lines alone.
 extends Node
 
+const CALL_SUFFIXES := ["", "_2", "_3", "_4"]
 const GUT := preload("res://assets/audio/gut.wav")
 const REED := preload("res://assets/audio/reed.wav")
 const CLAY := preload("res://assets/audio/clay.wav")
@@ -51,7 +52,8 @@ var _bed: Array[AudioStreamPlayer] = []
 var _notes: Array[AudioStreamPlayer] = []
 var _rain := RainSound.new()
 var _call: AudioStreamPlayer
-var _calls := {}                   # kind -> one shot, null while it loads
+var _calls := {}                   # path -> one shot, null while it loads
+var _call_index := {}              # kind -> which recording to play next
 var _caller := 0
 var _next_call := 0.0
 var _call_gain := 0.0
@@ -541,9 +543,12 @@ func _listen_for_call(source: Dictionary) -> void:
 	if source.is_empty() or Game.settings.ambience <= 0:
 		return
 	var kind: String = source.kind
-	var path := "res://assets/audio/legends/%s.ogg" % kind
-	if not _calls.has(kind):
-		_calls[kind] = null
+	if not _call_index.has(kind):
+		_call_index[kind] = randi_range(0, CALL_SUFFIXES.size() - 1)
+	var suffix: String = CALL_SUFFIXES[_call_index[kind]]
+	var path := "res://assets/audio/legends/%s%s.ogg" % [kind, suffix]
+	if not _calls.has(path):
+		_calls[path] = null
 		ResourceLoader.load_threaded_request(path)
 	if _caller != source.id:
 		if _call.playing:
@@ -553,14 +558,15 @@ func _listen_for_call(source: Dictionary) -> void:
 	_call_gain = 0.80 * source.gain
 	if _time < _next_call or _call.playing:
 		return
-	if _calls[kind] == null:
+	if _calls[path] == null:
 		if ResourceLoader.load_threaded_get_status(path) != ResourceLoader.THREAD_LOAD_LOADED:
 			return
-		_calls[kind] = ResourceLoader.load_threaded_get(path)
-	_call.stream = _calls[kind]
+		_calls[path] = ResourceLoader.load_threaded_get(path)
+	_call.stream = _calls[path]
 	_call.pitch_scale = source.pitch * randf_range(0.95, 1.04)
 	_call.volume_linear = _call_gain * float(Game.settings.ambience) / 100.0 * _duck
 	_call.play()
+	_call_index[kind] = (_call_index[kind] + 1) % CALL_SUFFIXES.size()
 	_next_call = _time + randf_range(42.0, 86.0)
 
 

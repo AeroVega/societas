@@ -81,19 +81,26 @@ func _check_calls() -> void:
 		var source := {"id": hash(kind), "kind": kind, "gain": 1.0, "pitch": 1.0}
 		sound._listen_for_call(source)
 		_check(not sound._call.playing, kind + " waits before calling")
-		sound._next_call = 0.0
-		for i in 60:
-			await process_frame
+		var paths: Array[String] = []
+		for take in sound.CALL_SUFFIXES.size():
+			sound._next_call = 0.0
+			for i in 60:
+				await process_frame
+				sound._listen_for_call(source)
+				if sound._call.playing:
+					break
+			var heard := await _sample(1.25)
+			_check(sound._call.playing and not sound._call.stream.loop and heard.x > 0.02 and heard.x < 0.995, kind + " calls once without clipping")
+			_check(sound.call_position(source.id) > 0.0 and sound.call_position(source.id + 1) == 0.0, kind + " animates only the caller")
+			sound._call.stop()
+			_check(sound.call_position(source.id) == 0.0, kind + " stops moving with the call")
 			sound._listen_for_call(source)
-			if sound._call.playing:
-				break
-		var heard := await _sample(1.25)
-		_check(sound._call.playing and not sound._call.stream.loop and heard.x > 0.02 and heard.x < 0.995, kind + " calls once without clipping")
-		_check(sound.call_position(source.id) > 0.0 and sound.call_position(source.id + 1) == 0.0, kind + " animates only the caller")
-		sound._call.stop()
-		_check(sound.call_position(source.id) == 0.0, kind + " stops moving with the call")
-		sound._listen_for_call(source)
-		_check(not sound._call.playing, kind + " leaves quiet after a call")
+			_check(not sound._call.playing, kind + " leaves quiet after a call")
+			if sound._call.stream:
+				var path: String = sound._call.stream.resource_path
+				_check(not paths.has(path), kind + " plays a different recording each time")
+				paths.append(path)
+		_check(paths.size() == sound.CALL_SUFFIXES.size(), kind + " plays every call")
 	sound.set_process(true)
 	game.settings.ambience = 0
 

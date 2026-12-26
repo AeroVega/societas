@@ -132,19 +132,19 @@ A village of a few hundred usually kills it and loses some tens of people. A ban
 
 ## What carries across the land and water
 
-The nearest beast can be heard from up to 10 km away. Listen for a few seconds after a flight ends. A call dies away into a long quiet spell. Young animals sound higher. A beast deep under the surface falls silent, as do all of them when time runs too fast to watch. Pause to listen, or turn down **Ambience** to quiet them.
+The nearest beast can be heard from up to 10 km away. Listen for a few seconds after a flight ends. Each kind cycles through four calls, starting with one chosen at random. A long quiet spell follows each call. Young animals sound higher. A beast deep under the surface falls silent, as do all of them when time runs too fast to watch. Pause to listen, or turn down **Ambience** to quiet them.
 
-| Beast | Sound |
-| --- | --- |
-| Furrowback | A dry, rattling bellow through five raised flues, then a snort |
-| Trenchweaver | A succession of deep pressure pulses from its siphon |
-| Floewinder | A territorial bark that drops into a growl and echoes off the bay walls |
-| Rimbore | A long, rising whistle through the blowhole, then a knock on the ice |
-| Veilwing | A hollow booming call with a wavering high note over it |
-| Mirewallow | A wet, rolling croak as its throat empties |
-| Ornadon | A pair of grinding grunts and the hiss of escaping breath |
-| Gloamstrider | Knuckles on stone, then a low bellow that rolls back from the cave walls |
-| Beyunga | A great breath and a long, falling moan |
+| Beast | First call | Second call | Third call | Fourth, quieter call |
+| --- | --- | --- | --- | --- |
+| Furrowback | A dry, rattling bellow through five raised flues, then a snort | Three sharp blasts through the flues, the last a bellow | A low rattle that builds to a long hiss of escaping air | A hollow drone as wind passes over the flues |
+| Trenchweaver | A succession of deep pressure pulses from its siphon | Two bursts of quick, uneven pulses | A flurry of clicks that ends in a hollow pop | Muffled pulses that fade into deep water |
+| Floewinder | A territorial bark that drops into a growl and echoes off the bay walls | Two warning barks, the second drawn out into a snarl | A long hiss that sinks into a wet, rolling growl | A low, rippling throat rumble that fades and returns |
+| Rimbore | A long, rising whistle through the blowhole, then a knock on the ice | A rush of air and a softer whistle that bends down into a sigh | A rolling trill and a sharp breath through the blowhole | Two breaths through the ice with a faint whistle between them |
+| Veilwing | A hollow booming call with a wavering high note over it | Two low hoots under a long, high, falling whistle | A string of nasal honks that drop in pitch | A soft, hollow coo that carries across the canopy |
+| Mirewallow | A wet, rolling croak as its throat empties | Two bubbling croaks, the second running on and on | A fast, pulsing croak cut short by a gulp | Soft, bubbling gulps in short, uneven groups |
+| Ornadon | A pair of grinding grunts and the hiss of escaping breath | A long low grunt followed by a shorter, higher one | A soft trumpet that quavers and fades into a rumble | Slow, rumbling snores and long sighs |
+| Gloamstrider | Knuckles on stone, then a low bellow that rolls back from the cave walls | A strike on stone and a rasping roar that catches in its throat | A blow on stone, a shriek and a chattering growl | A light tap on stone and the ticking of plates rubbing together |
+| Beyunga | A great breath and a long, falling moan | A low hum that swells, dips and breaks off in a short murmur | A deep note that rises and hangs in the air | Two low moans that drift apart in pitch |
 
 ## What is so, and what people say
 
@@ -192,7 +192,7 @@ A suitable home is therefore common and an animal is rare. The measured odds are
 
 - **Rules:** one table, `kRules` in `sim/core/src/sim/legends.cpp`. Country for each kind is `Habitats::fit` in the same file. Words and encounters are in `legends_season.cpp`.
 - **Drawing:** `game/scripts/legends/beast_view.gd` asks only for what is near the point looked at (`SimCore.beasts_near`), and only at speeds up to one week a second. Above that, animals are hidden. The shaders are in `game/assets/shaders/legends/`.
-- **Calls:** The Sound effects in `game/assets/audio/legends/` are pitched, equalized and mixed with echoes; the Rimbore's is synthesised by `tools/rimbore_call.py`. `BeastView.call_near` gives the caller and volume to `soundscape.gd`, which plays one call at a time.
+- **Calls:** The Sound effects in `game/assets/audio/legends/` are pitched, equalized and mixed with echoes; the Rimbore's rising whistle is mixed with synthesised ice knocks by `tools/rimbore_call.py`. `BeastView.call_near` gives the caller and volume to `soundscape.gd`, which plays one call at a time.
 - **Models:** `game/assets/art/src/legendary_beasts.py` builds all nine. Their movement is in `beast_body.gdshaderinc`, and the marks they leave on water in `water_mark.gdshader`.
 - **See one now:** F7 for developer mode, then the Playtest panel, **Legendary beasts**. *Put a few near here* sets down a small population in the nearest country that suits the kind, and refuses where there is none. *Go to the next* visits each one alive. Neither changes the odds of any world.
 - **Pictures and films:** `tools/beast-shots.ps1`.
