@@ -2,6 +2,7 @@
 
 #include <algorithm>
 #include <cmath>
+#include <cstdlib>
 #include <cstring>
 
 #include "societas/climate/climate.h"
@@ -46,11 +47,78 @@ double cell_area(int cell) {  // share of the sphere
     const double lat0 = (cell / kLon) * kPi / kLat - kPi / 2, lat1 = lat0 + kPi / kLat;
     return (std::sin(lat1) - std::sin(lat0)) / (2.0 * kLon);
 }
-// Draws a cell from weights laid end to end.
-int draw(const std::vector<double> &sum, double u) {
-    if (sum.empty() || sum.back() <= 0.0) return -1;
-    return static_cast<int>(std::upper_bound(sum.begin(), sum.end(), u * sum.back()) - sum.begin());
+double row_lat(int row) { return (row + 0.5) * kPi / kLat - kPi / 2; }
+const std::vector<Vec3> &cell_dirs() {
+    static const std::vector<Vec3> dirs = [] {
+        std::vector<Vec3> d(kCells);
+        for (int c = 0; c < kCells; ++c) d[c] = cell_dir(c);
+        return d;
+    }();
+    return dirs;
 }
+int cell_of(const Vec3 &dir) {
+    const int y = std::clamp(static_cast<int>((std::asin(std::clamp(dir.z, -1.0, 1.0)) + kPi / 2) * kLat / kPi), 0, kLat - 1);
+    const int x = std::clamp(static_cast<int>((std::atan2(dir.y, dir.x) + kPi) * kLon / kTwoPi), 0, kLon - 1);
+    return y * kLon + x;
+}
+// Calls fn(cell, dot) for every cell whose middle lies within `reach` radians of `at`.
+template <class Fn>
+void disc(const Vec3 &at, double reach, const Fn &fn) {
+    const std::vector<Vec3> &dirs = cell_dirs();
+    const double step = kPi / kLat, least = std::cos(reach);
+    const double lat = std::asin(std::clamp(at.z, -1.0, 1.0)), lon = std::atan2(at.y, at.x);
+    const int y0 = std::max(0, static_cast<int>((lat - reach + kPi / 2) / step)),
+              y1 = std::min(kLat - 1, static_cast<int>((lat + reach + kPi / 2) / step));
+    const int x0 = static_cast<int>(std::floor((lon + kPi) / step));
+    for (int y = y0; y <= y1; ++y) {
+        const double cl = std::max(0.05, std::cos(row_lat(y)));
+        const int half = static_cast<int>(reach / cl / step) + 1;
+        const int from = half >= kLon / 2 ? 0 : -half, to = half >= kLon / 2 ? kLon - 1 : half;
+        for (int dx = from; dx <= to; ++dx) {
+            const int c = y * kLon + ((x0 + dx) % kLon + kLon) % kLon;
+            const double d = dot(at, dirs[c]);
+            if (d >= least) fn(c, d);
+        }
+    }
+}
+// A running mean about `half` cells each way, on the sphere: as many kilometres east as north.
+void smooth_cells(float *f, int half, int passes) {
+    if (half <= 0) return;
+    std::vector<float> tmp(kCells);
+    std::vector<double> run;
+    for (int p = 0; p < passes; ++p) {
+        for (int y = 0; y < kLat; ++y) {
+            const int w = std::min(kLon / 2 - 1, static_cast<int>(half / std::max(0.04, std::cos(row_lat(y))) + 0.5));
+            const float *row = f + y * kLon;
+            double sum = 0.0;
+            for (int x = -w; x <= w; ++x) sum += row[(x + kLon) % kLon];
+            for (int x = 0; x < kLon; ++x) {
+                tmp[y * kLon + x] = static_cast<float>(sum / (2 * w + 1));
+                sum += row[(x + w + 1) % kLon] - row[(x - w + kLon) % kLon];
+            }
+        }
+        for (int x = 0; x < kLon; ++x)
+            for (int y = 0; y < kLat; ++y) {
+                double sum = 0.0;
+                for (int k = -half; k <= half; ++k) sum += tmp[std::clamp(y + k, 0, kLat - 1) * kLon + x];
+                f[y * kLon + x] = static_cast<float>(sum / (2 * half + 1));
+            }
+    }
+}
+// The clock year's number for weather_year, which counts in 32 bits: Part 1's clocks and the normals' years lie
+// beyond that, and fold into a range no lived year reaches.
+int32_t year_number(int64_t year) {
+    constexpr int64_t kEdge = 1'000'000'000;
+    if (year > -kEdge && year < kEdge) return static_cast<int32_t>(year);
+    return static_cast<int32_t>(kEdge + ((year % kEdge) + kEdge) % kEdge);
+}
+// Years of their own for the normals, far from any a world lives: they never give away a storm to come.
+constexpr int64_t kAwayYear = 1ll << 34;
+
+// How strong a cyclone's wind is at a share r of its radius, against its strongest; and how far (in radii) a wind
+// of `least` reaches.
+double wind_shape(double r) { return (r < 0.08 ? r / 0.08 : std::pow(0.08 / r, 0.55)) * (1.0 - smooth(0.8, 1.15, r)); }
+double wind_reach(double wind, double least) { return wind < least ? 0.0 : std::min(0.9, 0.08 * std::pow(wind / least, 1.0 / 0.55)); }
 
 }  // namespace
 
@@ -89,7 +157,7 @@ std::shared_ptr<const Regime> Regime::make(const Climate &year, const Orbit &orb
     r->spin_rad_s_ = kTwoPi / (r->day_hours_ * 3600.0);
     const size_t all = static_cast<size_t>(kMonths) * kCells;
     for (std::vector<float> *f : {&r->sea_c, &r->air_c, &r->humid, &r->wind_east, &r->wind_north, &r->rising, &r->rain_mm_day,
-                                  &r->ice, &r->contrast, &r->shear_ms, &r->warmth})
+                                  &r->ice, &r->contrast, &r->shear_ms, &r->jet_east, &r->warmth})
         f->assign(all, 0.0f);
     r->land.assign(kCells, 0.0f);
     r->height_m.assign(kCells, 0.0f);
@@ -109,12 +177,31 @@ std::shared_ptr<const Regime> Regime::make(const Climate &year, const Orbit &orb
     };
     lay(year.land_share().data(), r->land.data());
     lay(year.surface_height().data(), r->height_m.data());
-    std::vector<float> land_c(kCells);
+
+    // How far apart the grid's rows lie, and so how many cells make a stretch of the ground.
+    const double km_row = kPi / kLat * r->radius_km_;
+    const int broad = std::clamp(static_cast<int>(450.0 / km_row + 0.5), 1, 12);
+    std::vector<float> land_broad = r->land;
+    smooth_cells(land_broad.data(), broad, 2);
+    r->land_east_.assign(kCells, 0.0f);
+    r->land_north_.assign(kCells, 0.0f);
+    for (int c = 0; c < kCells; ++c) {
+        const int row = c / kLon, col = c % kLon;
+        const double east = land_broad[row * kLon + (col + 2) % kLon] - land_broad[row * kLon + (col + kLon - 2) % kLon];
+        const double north = land_broad[std::min(row + 2, kLat - 1) * kLon + col] - land_broad[std::max(row - 2, 0) * kLon + col];
+        const double e = east / std::max(0.15, std::cos(row_lat(row))), l = std::hypot(e, north);
+        const double scale = l > 1e-9 ? std::min(1.0, l * 4.0) / l : 0.0;
+        r->land_east_[c] = static_cast<float>(e * scale);
+        r->land_north_[c] = static_cast<float>(north * scale);
+    }
+
+    std::vector<float> land_c(all);
+    std::array<double, kMonths> belt{};
     for (int m = 0; m < kMonths; ++m) {
         const int s = m * Climate::kFrozenSamples / kMonths;
         const size_t base = static_cast<size_t>(m) * kCells;
         lay(year.year_sample(F::SeaTemperature, s), &r->sea_c[base]);
-        lay(year.year_sample(F::LandTemperature, s), land_c.data());
+        lay(year.year_sample(F::LandTemperature, s), &land_c[base]);
         lay(year.year_sample(F::Moisture, s), &r->humid[base]);
         lay(year.year_sample(F::Rain, s), &r->rain_mm_day[base]);
         lay(year.year_sample(F::SeaIce, s), &r->ice[base]);
@@ -122,38 +209,156 @@ std::shared_ptr<const Regime> Regime::make(const Climate &year, const Orbit &orb
         lay(year.year_sample(F::WindNorth, s), &r->wind_north[base]);
         lay(year.year_sample(F::Rising, s), &r->rising[base]);
         for (int c = 0; c < kCells; ++c)
-            r->air_c[base + c] = r->sea_c[base + c] + r->land[c] * (land_c[c] - r->sea_c[base + c]);
-        const double km_lat = kPi / kLat * r->radius_km_;
-        for (int c = 0; c < kCells; ++c) {
-            const int row = c / kLon, col = c % kLon;
-            const Vec3 dir = cell_dir(c);
-            const double km_lon = std::max(0.15, std::hypot(dir.x, dir.y)) * kTwoPi / kLon * r->radius_km_;
-            const auto t = [&](int y, int x) { return r->air_c[base + std::clamp(y, 0, kLat - 1) * kLon + (x + kLon) % kLon]; };
-            // Over three cells each way: a front is broad, a coast's own step is not one.
-            const double gy = (t(row + 3, col) - t(row - 3, col)) / (6.0 * km_lat) * 1000.0;
-            const double gx = (t(row, col + 3) - t(row, col - 3)) / (6.0 * km_lon) * 1000.0;
-            const double contrast = std::hypot(0.5 * gx, gy);
-            r->contrast[base + c] = static_cast<float>(contrast);
-            // The thermal wind: the contrast over the spin, through 10 km of air (bounded near the equator).
-            const double f = std::max(std::fabs(r->coriolis(dir)), 2.5e-5);
-            r->shear_ms[base + c] = static_cast<float>(std::min(70.0, 9.81 / (f * 288.0) * contrast * 1e-6 * 1.0e4 * 0.55));
-            const double sea = 1.0 - r->land[c];
-            r->warmth[base + c] = static_cast<float>(
-                smooth(0.55, 0.95, sea) * smooth(25.8, 29.0, r->sea_c[base + c]) * smooth(0.9e-5, 3.0e-5, std::fabs(r->coriolis(dir))) *
-                (1.0 - smooth(9.0, 24.0, r->shear_ms[base + c])) * (0.35 + 0.65 * smooth(-0.3, 0.6, r->rising[base + c])) *
-                (1.0 - r->ice[base + c]));
+            r->air_c[base + c] = r->sea_c[base + c] + r->land[c] * (land_c[base + c] - r->sea_c[base + c]);
+        // The rising belt: where the air goes up, weighed over the zones of the tropics and their edges.
+        double sum = 0.0, weight = 0.0;
+        for (int y = 0; y < kLat; ++y) {
+            if (std::fabs(row_lat(y)) > 0.79) continue;
+            double up = 0.0;
+            for (int x = 0; x < kLon; ++x) up += r->rising[base + y * kLon + x];
+            const double w = std::pow(std::max(0.0, up / kLon), 2.0) * std::cos(row_lat(y));
+            sum += w * row_lat(y);
+            weight += w;
         }
+        belt[m] = weight > 0.0 && !r->locked_ ? sum / weight : 0.0;
     }
+    for (int m = 0; m < kMonths; ++m) {
+        // As the seas lag the sun, a month and a half.
+        double te = 0.5 * (belt[(m + kMonths - 1) % kMonths] + belt[(m + kMonths - 2) % kMonths]);
+        // On a steeply tilted world the summer's warmest sea lies far beyond that belt, and the storms go with it.
+        double best = -1e9, at_lat = te;
+        for (int y = 0; y < kLat; ++y) {
+            double sum = 0.0;
+            int wet = 0;
+            for (int x = 0; x < kLon; ++x)
+                if (r->land[y * kLon + x] < 0.3f) sum += r->sea_c[static_cast<size_t>(m) * kCells + y * kLon + x], ++wet;
+            if (wet >= kLon / 6 && sum / wet > best) best = sum / wet, at_lat = row_lat(y);
+        }
+        if (!r->locked_) te += smooth(0.42, 0.75, std::fabs(at_lat)) * (0.85 * at_lat - te);
+        r->thermal_equator[m] = te;
+    }
+
+    // The sea a cyclone needs: warm against the planet's own tropical seas, and never cool water.
+    double tropic = 0.0, tropic_area = 0.0;
+    std::vector<float> rain_year(kCells, 0.0f);
+    for (int c = 0; c < kCells; ++c) {
+        for (int m = 0; m < kMonths; ++m) rain_year[c] += r->rain_mm_day[static_cast<size_t>(m) * kCells + c] / kMonths;
+        if (std::fabs(row_lat(c / kLon)) > 0.44 || r->land[c] > 0.1f) continue;
+        for (int m = 0; m < kMonths; ++m) tropic += r->sea_c[static_cast<size_t>(m) * kCells + c] * cell_area(c) / kMonths;
+        tropic_area += cell_area(c);
+    }
+    r->cyclone_sea_c_ = std::max(24.5, tropic_area > 0.0 ? tropic / tropic_area - 1.3 : 25.5);
+
+    // The large-scale air: its contrasts, the wind they drive aloft, and what each place can give birth to.
+    r->env_.assign(all, Env{});
+    r->births_.assign(static_cast<size_t>(kBirths) * all, 0.0f);
+    const double mkm2 = 4.0 * kPi * r->radius_km_ * r->radius_km_ * 1e-6;
+    // How the spin shapes the weather: none of the great whirls on a world that hardly turns, more on a fast one.
+    const double turns = smooth(1.2e-5, 3.5e-5, r->spin_rad_s_);
+    const double fast = std::clamp(std::sqrt(r->spin_rad_s_ / 7.29e-5), 0.3, 1.8);
+    const double cold_edge = r->cyclone_sea_c_;
+    const bool locked = r->locked_;
+    parallel_for(kMonths, kMonths, [&](int m0, int m1) {
+        std::vector<float> broad_air(kCells), broad_sea(kCells);
+        for (int m = m0; m < m1; ++m) {
+            const size_t base = static_cast<size_t>(m) * kCells;
+            std::copy(&r->air_c[base], &r->air_c[base] + kCells, broad_air.begin());
+            smooth_cells(broad_air.data(), broad, 2);
+            std::array<double, kBirths> total{};
+            const double te = r->thermal_equator[m] * kRadToDeg;
+            for (int c = 0; c < kCells; ++c) {
+                const int row = c / kLon, col = c % kLon;
+                const double lat = row_lat(row), lat_deg = lat * kRadToDeg, side = lat >= 0.0 ? 1.0 : -1.0;
+                const double km_lon = std::max(0.15, std::cos(lat)) * kTwoPi / kLon * r->radius_km_;
+                const auto t = [&](int y, int x) { return broad_air[std::clamp(y, 0, kLat - 1) * kLon + (x + kLon) % kLon]; };
+                const double gy = (t(row + 2, col) - t(row - 2, col)) / (4.0 * km_row) * 1000.0;  // K per 1,000 km
+                const double gx = (t(row, col + 2) - t(row, col - 2)) / (4.0 * km_lon) * 1000.0;
+                const double contrast = std::hypot(gx, gy);
+                // The thermal wind: the contrast over the spin, through 9 km of air (bounded near the equator).
+                const double f = r->coriolis(cell_dirs()[c]);
+                const double aloft = 9.81 * 9000.0 / (std::max(std::fabs(f), 6.0e-5) * std::max(200.0, 273.15 + broad_air[c])) * 1e-6;
+                const double jet = std::clamp(-side * gy * aloft, -60.0, 60.0);
+                const double shear = std::min(70.0, contrast * aloft);
+                r->contrast[base + c] = static_cast<float>(contrast);
+                r->jet_east[base + c] = static_cast<float>(jet);
+                r->shear_ms[base + c] = static_cast<float>(shear);
+
+                const double land = r->land[c], sea = 1.0 - land, air = r->air_c[base + c], rain = r->rain_mm_day[base + c],
+                             up = r->rising[base + c], humid = r->humid[base + c], we = r->wind_east[base + c],
+                             wn = r->wind_north[base + c], sst = r->sea_c[base + c];
+                r->env_[base + c] = Env{static_cast<float>(sst), static_cast<float>(shear), static_cast<float>(we),
+                                        static_cast<float>(wn), static_cast<float>(jet), static_cast<float>(humid)};
+
+                std::array<double, kBirths> w{};
+                // Which hemisphere the rising belt is in: its storm season. A world without tilt has none.
+                const double summer = smooth(-7.0, 7.0, side * te);
+                if (!locked) {
+                    const double off = std::fabs(lat_deg - te);
+                    const double warm = smooth(0.55, 0.95, sea) * smooth(cold_edge - 0.4, cold_edge + 2.8, sst) *
+                                        smooth(0.9e-5, 3.0e-5, std::fabs(f)) * (1.0 - smooth(12.0, 30.0, shear)) *
+                                        (0.35 + 0.65 * smooth(-0.6, 0.5, up)) * (1.0 - r->ice[base + c]);
+                    r->warmth[base + c] = static_cast<float>(warm);
+                    w[kCycloneBirth] = warm * (0.04 + 0.96 * summer * summer) * smooth(1.0, 7.0, off) * (1.0 - smooth(19.0, 33.0, off));
+                    // The storm tracks, by latitude, so that a slow world keeps a few broad lows.
+                    const double track = smooth(3.0e-5, 8.0e-5, 1.4584e-4 * std::fabs(std::sin(lat))) * (1.0 - smooth(62.0, 80.0, std::fabs(lat_deg)));
+                    const double feed = track * (0.25 + 0.75 * smooth(2.0, 12.0, humid));
+                    w[kFrontBirth] = feed * smooth(2.0, 9.0, contrast) * (1.0 + 0.5 * sea) * (1.0 - 0.3 * summer);
+                    w[kGreatFrontBirth] = feed * smooth(3.5, 10.0, contrast) * smooth(0.15, 0.7, 1.0 - land_broad[c]) *
+                                          (0.08 + 0.92 * std::pow(1.0 - summer, 2.0));
+                }
+                // Under a locked sun the storms stand where the air rises, round the point below it.
+                const double under = locked ? smooth(0.0, 0.6, up) : 1.0;
+                w[kThunderBirth] = smooth(18.0, 27.0, air) * smooth(1.5, 7.0, rain) * (0.35 + 0.65 * smooth(-0.3, 0.6, up)) *
+                                   (0.6 + 0.8 * land) * under;
+                if (locked) {
+                    w[kMonsoonBirth] = smooth(0.35, 0.8, up) * smooth(1.5, 6.0, rain);
+                } else {
+                    // Warm land beside warm sea, in its wet season, the moist wind blowing on shore.
+                    const double shore = smooth(0.15, 0.4, land_broad[c]) * (1.0 - smooth(0.75, 0.97, land_broad[c]));
+                    const double onshore = we * r->land_east_[c] + wn * r->land_north_[c];
+                    w[kMonsoonBirth] = smooth(0.3, 0.7, land) * shore * smooth(19.0, 26.0, air) * smooth(2.5, 7.0, rain) *
+                                       (0.15 + 0.85 * smooth(1.0, 1.4, rain / std::max(0.1f, rain_year[c]))) *
+                                       (0.2 + 0.8 * smooth(-0.5, 2.0, onshore)) * smooth(8.0, 22.0, humid);
+                }
+                w[kDustBirth] = smooth(0.7, 0.97, land) * (1.0 - smooth(0.3, 1.0, rain)) * smooth(10.0, 24.0, air) *
+                                (0.2 + 0.8 * smooth(2.0, 8.0, std::hypot(we, wn)));
+                for (int b = 0; b < kBirths; ++b) {
+                    total[b] += w[b] * cell_area(c) * mkm2;
+                    r->births_[(static_cast<size_t>(b) * kMonths + m) * kCells + c] = static_cast<float>(total[b]);
+                }
+            }
+            // Births a day from the whole planet's share of good ground (million km2): a little less than in
+            // step with it, so that one world's wide seas do not fill its sky.
+            const auto day = [&](int b, double coef, double power, double most) {
+                r->births_a_day_[b][m] = total[b] > 0.0 ? std::min(most, coef * std::pow(total[b], power)) : 0.0;
+            };
+            day(kCycloneBirth, 0.035 * turns * std::sqrt(fast), 0.75, 1.2);
+            day(kGreatFrontBirth, 0.008 * fast, 0.55, 0.16);
+            day(kFrontBirth, 0.115 * fast, 0.62, 4.5);
+            day(kThunderBirth, 0.55, 0.70, 24.0);
+            day(kMonsoonBirth, 0.10, 0.60, 0.75);
+            day(kDustBirth, 0.14, 0.70, 1.7);
+        }
+    }, 1);
+
     uint64_t key = 0xcbf29ce484222325ull;
     const auto eat = [&](const void *p, size_t n) {
         const auto *b = static_cast<const unsigned char *>(p);
-        for (size_t i = 0; i < n; ++i) key = (key ^ b[i]) * 0x100000001b3ull;
+        for (size_t i = 0; i < n; i += 4) {
+            uint32_t word;
+            std::memcpy(&word, b + i, 4);
+            key = (key ^ word) * 0x100000001b3ull;
+        }
     };
     for (const std::vector<float> *f : {&r->sea_c, &r->air_c, &r->humid, &r->wind_east, &r->wind_north, &r->rain_mm_day, &r->land})
         eat(f->data(), f->size() * sizeof(float));
     eat(&r->seed_, sizeof(r->seed_));
     eat(&r->phase0_, sizeof(r->phase0_));
     eat(&r->day_hours_, sizeof(r->day_hours_));
+    eat(&r->radius_km_, sizeof(r->radius_km_));
+    eat(&r->year_days_, sizeof(r->year_days_));
+    const uint64_t under_sun = r->locked_ ? 1 : 0;
+    eat(&under_sun, sizeof(under_sun));
     r->key_ = key | 1u;
     return r;
 }
@@ -168,179 +373,259 @@ float Regime::at(const std::vector<float> &field, const Spot &s, double years) c
     return s.of(field, static_cast<size_t>(m0) * kCells) * (1.0f - w) + s.of(field, static_cast<size_t>(m1) * kCells) * w;
 }
 
-bool Regime::grow(Storm &s, const Vec3 &birth, uint64_t key, double strength) const {
+Regime::Env Regime::env(const Spot &s, double years) const {
+    double phase = years + phase0_;
+    phase = (phase - std::floor(phase)) * kMonths;
+    const int m0 = static_cast<int>(phase) % kMonths, m1 = (m0 + 1) % kMonths;
+    const float late = static_cast<float>(phase - std::floor(phase));
+    Env out{};
+    for (int k = 0; k < 4; ++k) {
+        const float a = s.weight[k] * (1.0f - late), b = s.weight[k] * late;
+        const Env &p = env_[static_cast<size_t>(m0) * kCells + s.cell[k]], &q = env_[static_cast<size_t>(m1) * kCells + s.cell[k]];
+        out.sea_c += a * p.sea_c + b * q.sea_c;
+        out.shear_ms += a * p.shear_ms + b * q.shear_ms;
+        out.wind_east += a * p.wind_east + b * q.wind_east;
+        out.wind_north += a * p.wind_north + b * q.wind_north;
+        out.jet_east += a * p.jet_east + b * q.jet_east;
+        out.humid += a * p.humid + b * q.humid;
+    }
+    return out;
+}
+
+int Regime::draw_cell(int birth, int month, double u) const {
+    const float *sum = &births_[(static_cast<size_t>(birth) * kMonths + month) * kCells];
+    const float total = sum[kCells - 1];
+    if (!(total > 0.0f)) return -1;
+    const int c = static_cast<int>(std::upper_bound(sum, sum + kCells, static_cast<float>(u) * total) - sum);
+    return std::min(c, kCells - 1);
+}
+
+std::shared_ptr<const WeatherYear> Regime::anomalies(int64_t year) const {
+    std::lock_guard<std::mutex> lock(years_mu_);
+    const auto it = years_.find(year);
+    if (it != years_.end()) return it->second;
+    if (years_.size() > 16) years_.clear();
+    return years_.emplace(year, std::make_shared<const WeatherYear>(weather_year(seed_, year_number(year)))).first->second;
+}
+
+bool Regime::grow(Storm &s, const Vec3 &birth, uint64_t key, bool great) const {
     const double step_years = kStepHours / 24.0 / year_days_, dt = kStepHours * 3600.0;
     const double f0 = std::fabs(coriolis(birth));
     Vec3 at = birth;
     const bool cyclone = s.kind == Kind::Cyclone;
-    const double wander_e = 2.5 * (2.0 * uniform(mix(key, 21)) - 1.0), wander_n = 2.0 * (2.0 * uniform(mix(key, 22)) - 1.0);
+    const double wander_e = 1.8 * (2.0 * uniform(mix(key, 21)) - 1.0), wander_n = 1.2 * (2.0 * uniform(mix(key, 22)) - 1.0);
+    // And a slow weave, so that no track is ruled.
+    const double weave = 1.6 * uniform(mix(key, 27)), weave_h = 48.0 + 96.0 * uniform(mix(key, 28)), weave_at = kTwoPi * uniform(mix(key, 29));
     const double size = 0.75 + 0.5 * uniform(mix(key, 23));
+    const double curve = 0.4 + 1.4 * uniform(mix(key, 26));  // how soon a cyclone swings poleward
+    const double vigour = uniform(mix(key, 25)), span = uniform(mix(key, 24));
     // The size a spinning planet lets a storm be: smaller where it turns fast.
     const double turn = std::clamp(std::sqrt(7.0e-5 / std::max(f0, 1.0e-5)), 0.45, 2.2);
     double radius = 0.0, life_h = 0.0;
     switch (s.kind) {
-        case Kind::Cyclone: radius = 620.0 * size * turn; life_h = 24.0 * 18.0; break;
-        case Kind::Front: radius = 1500.0 * size * turn; life_h = 24.0 * (4.0 + 3.0 * uniform(mix(key, 24))); break;
-        case Kind::Thunder: radius = 260.0 * size; life_h = 14.0 + 22.0 * uniform(mix(key, 24)); break;
-        case Kind::Monsoon: radius = 900.0 * size; life_h = 24.0 * (4.0 + 4.0 * uniform(mix(key, 24))); break;
-        case Kind::Dust: radius = 520.0 * size; life_h = 24.0 * (1.0 + 1.5 * uniform(mix(key, 24))); break;
+        case Kind::Cyclone: radius = 600.0 * size * turn; life_h = 24.0 * (7.0 + 7.0 * span); break;
+        case Kind::Front: radius = (great ? 1750.0 : 1400.0) * size * turn; life_h = 24.0 * (4.0 + (great ? 3.0 : 3.5) * span); break;
+        case Kind::Thunder: radius = 260.0 * size; life_h = 14.0 + 22.0 * span; break;
+        case Kind::Monsoon: radius = 850.0 * size; life_h = 24.0 * (4.0 + 4.0 * span); break;
+        case Kind::Dust: radius = 500.0 * size; life_h = 24.0 * (1.0 + 1.5 * span); break;
     }
     radius = std::min(radius, 0.30 * radius_km_);
-    double wind = cyclone ? 11.0 : 0.0, dying = 1.0;
+    const Spot first = spot(at);
+    // The contrast a front is born on says how hard it can blow.
+    const double fed = s.kind == Kind::Front ? smooth(3.0, 11.0, this->at(contrast, first, s.start_years)) : 0.0;
+    double wind = cyclone ? 12.0 : 0.0, dying = 1.0;
     const int most = static_cast<int>(life_h / kStepHours) + 1;
     s.track.reserve(static_cast<size_t>(most) + 1);
     bool was_sea = false;
     for (int i = 0; i <= most; ++i) {
         const double years = s.start_years + i * step_years;
-        const Spot sp = spot(at);
-        const double sea_c_ = this->at(sea_c, sp, years), shear = this->at(shear_ms, sp, years), land_ = sp.of(land);
-        const double age = static_cast<double>(i) / most;
+        const Spot sp = i == 0 ? first : spot(at);
+        const Env e = env(sp, years);
+        const double land_ = sp.of(land), age = static_cast<double>(i) / most;
         Node n;
         n.at = at;
         n.land = static_cast<float>(land_);
         n.radius_km = static_cast<float>(radius);
         const double hump = smooth(0.0, 0.28, age) * (1.0 - smooth(0.68, 1.0, age));
         if (cyclone) {
-            // The strongest wind this sea can hold up, less what the winds aloft tear away.
-            const double best = std::clamp((sea_c_ - 24.5) * 14.0, 0.0, 88.0) * (1.0 - smooth(8.0, 30.0, shear)) * strength;
-            const double over_land = smooth(0.35, 0.8, land_);
+            // The strongest wind this sea can hold up, less what the winds aloft tear away and dry air starves.
+            const double best = std::clamp((e.sea_c - (cyclone_sea_c_ - 1.5)) * 17.0, 0.0, 84.0) * (1.0 - smooth(12.0, 34.0, e.shear_ms)) *
+                                (0.75 + 0.25 * smooth(12.0, 26.0, e.humid)) * (0.30 + 0.72 * vigour);
+            const double over_land = smooth(0.3, 0.75, land_);
             const double target = best * (1.0 - over_land);
-            const double hours = target > wind ? 52.0 : (over_land > 0.5 ? 13.0 : 34.0);
+            const double hours = target > wind ? 40.0 : (over_land > 0.5 ? 14.0 : 36.0);
             wind += (target - wind) * (1.0 - std::exp(-kStepHours / hours));
-            if (age > 0.75) dying *= 0.86;
+            if (age > 0.78) dying *= 0.90;
             const double w = wind * dying;
-            if (i > 6 && w < 9.0) break;
+            if (i >= 16 && w < 13.0) break;  // four days old and blown out
             n.wind_ms = static_cast<float>(w);
             n.strength = static_cast<float>(smooth(6.0, 48.0, w) * smooth(0.0, 5.0, i));
+            n.radius_km = static_cast<float>(radius * (0.75 + 0.35 * smooth(17.0, 60.0, w)));
             n.rain_mm_h = static_cast<float>(6.0 + 0.55 * w);
             n.top = static_cast<float>(0.7 + 0.3 * n.strength);
             n.lightning = static_cast<float>(0.55 * n.strength);
-            s.peak_ms = std::max(s.peak_ms, n.wind_ms);
         } else {
-            const double wet = std::clamp(this->at(humid, sp, years) / 25.0, 0.0, 1.0);
-            n.strength = static_cast<float>(hump * strength);
+            const double wet = std::clamp(e.humid / 25.0, 0.0, 1.0);
+            const double much = 0.55 + 0.45 * vigour;
+            n.strength = static_cast<float>(hump * much);
             switch (s.kind) {
                 case Kind::Front:
-                    n.wind_ms = static_cast<float>(hump * strength * 27.0);
+                    // A great front blows from 29 m/s; an ordinary one never reaches it.
+                    n.strength = static_cast<float>(hump * (great ? 0.85 + 0.15 * vigour : much));
+                    n.wind_ms = static_cast<float>(hump * (great ? 29.0 + 15.0 * vigour * vigour * (0.4 + 0.6 * fed)
+                                                                 : 12.0 + 14.0 * vigour * (0.4 + 0.6 * fed)));
                     n.rain_mm_h = static_cast<float>(1.0 + 5.0 * wet);
                     n.top = 0.75f;
                     n.lightning = static_cast<float>(0.35 * hump * wet);
                     break;
                 case Kind::Thunder:
-                    n.wind_ms = static_cast<float>(hump * strength * 21.0);
+                    n.wind_ms = static_cast<float>(hump * much * 21.0);
                     n.rain_mm_h = static_cast<float>(8.0 + 22.0 * wet);
                     n.top = 1.0f;
-                    n.lightning = static_cast<float>(hump * strength);
+                    n.lightning = static_cast<float>(hump * much);
                     break;
                 case Kind::Monsoon:
-                    n.wind_ms = static_cast<float>(hump * strength * 13.0);
+                    n.wind_ms = static_cast<float>(hump * much * 13.0);
                     n.rain_mm_h = static_cast<float>(4.0 + 10.0 * wet);
                     n.top = 0.85f;
-                    n.lightning = static_cast<float>(0.5 * hump * strength);
+                    n.lightning = static_cast<float>(0.5 * hump * much);
                     break;
                 default:
-                    n.wind_ms = static_cast<float>(hump * strength * 22.0);
+                    n.wind_ms = static_cast<float>(hump * much * 22.0);
                     n.top = 0.3f;
             }
-            s.peak_ms = std::max(s.peak_ms, n.wind_ms);
         }
         const bool sea = land_ < 0.5;
         if (!sea && was_sea && s.landfall < 0) s.landfall = i;
         was_sea = sea;
         s.track.push_back(n);
-        // The way it goes: with the wind over the depth of the storm, a cyclone also poleward by its own turning.
-        const double we = this->at(wind_east, sp, years), wn = this->at(wind_north, sp, years);
-        const double pole = at.z >= 0.0 ? 1.0 : -1.0;
-        double u = we + wander_e, v = 0.35 * wn + wander_n;
+
+        // The way it goes: with the wind over its own depth, a cyclone also poleward and west by its turning.
+        const double pole = birth.z >= 0.0 ? 1.0 : -1.0;
+        const double high = std::fabs(std::asin(std::clamp(at.z, -1.0, 1.0))) * kRadToDeg;
+        const double sway = weave * std::sin(kTwoPi * i * kStepHours / weave_h + weave_at);
+        double u = e.wind_east + wander_e, v = 0.35 * e.wind_north + wander_n + sway;
         if (cyclone) {
-            u = 0.85 * we + 0.16 * shear + wander_e;
-            v = 0.25 * wn + wander_n + pole * (1.4 + 0.05 * shear);
+            const double aloft = smooth(26.0 - 9.0 * curve, 40.0 - 8.0 * curve, high);  // where it has come far enough for the westerlies to take it
+            u = 0.85 * e.wind_east * (1.0 - 0.6 * aloft) + 0.45 * std::max(-6.0f, e.jet_east) * aloft + 4.0 * aloft - 1.0 + wander_e;
+            v = 0.25 * e.wind_north + wander_n + sway + pole * curve * (1.3 + 3.2 * smooth(9.0, 28.0, high));
         } else if (s.kind == Kind::Front) {
-            u = 0.6 * we + std::min(14.0, 4.0 + 0.30 * shear) + wander_e;
-            v = 0.25 * wn + 0.6 * wander_n + pole * 1.8;
+            u = 0.4 * e.wind_east + std::clamp(4.0 + 0.3 * e.jet_east, 1.0, 15.0) + wander_e;
+            v = 0.2 * e.wind_north + 0.6 * wander_n + sway + pole * (0.6 + 3.0 * age);
+        } else if (s.kind == Kind::Monsoon) {
+            const int c = sp.cell[0];
+            u = 0.4 * e.wind_east + 2.5 * land_east_[c] + wander_e;
+            v = 0.4 * e.wind_north + 2.5 * land_north_[c] + wander_n;
         }
-        if (std::fabs(at.z) > 0.96) v = -pole * std::fabs(v);
+        // Near the pole it is eased round, never turned on the spot.
+        v += smooth(0.90, 0.97, std::fabs(at.z)) * (-pole * std::fabs(v) - v);
         at = moved(at, u * dt * 1e-3, v * dt * 1e-3, radius_km_);
+        // A whirl does not cross the equator: its turning would have to reverse.
+        if (at.z * pole < 0.002 && birth.z * pole > 0.002) at = normalize(Vec3{at.x, at.y, 0.002 * pole});
     }
-    if (s.track.size() < 3) return false;
-    // It is gone by its last node.
-    s.track.back().strength = 0.0f;
-    s.end_years = s.start_years + (static_cast<double>(s.track.size()) - 1.0) * step_years;
+    const int size_ = static_cast<int>(s.track.size());
+    if (size_ < 3) return false;
+    // It comes from nothing and goes to nothing: no pop at either end.
+    const int fade = cyclone ? std::max(2, std::min(8, size_ / 2)) : 1;
+    for (int k = 0; k < size_; ++k) {
+        const float f = static_cast<float>(smooth(0.0, fade, size_ - 1 - k) * (cyclone ? smooth(0.0, 3.0, k) : 1.0));
+        Node &n = s.track[k];
+        n.strength *= f, n.wind_ms *= f, n.lightning *= f;
+        s.peak_ms = std::max(s.peak_ms, n.wind_ms);
+    }
+    s.end_years = s.start_years + (static_cast<double>(size_) - 1.0) * step_years;
     return !cyclone || s.peak_ms >= kGaleMs;
 }
 
 Season Regime::make_season(int64_t index) const {
     Season out;
     out.index = index;
-    const double from = index * 0.25, mid = from + 0.125, days = year_days_ * 0.25;
-    const double phase = mid + phase0_;
-    const size_t base = static_cast<size_t>((phase - std::floor(phase)) * kMonths) % kMonths * kCells;
-    const double mkm2 = 4.0 * kPi * radius_km_ * radius_km_ * 1e-6;
+    const double from = index * 0.25, days = year_days_ * 0.25;
     const uint64_t key = mix(mix(seed_, 401), static_cast<uint64_t>(index));
-    std::vector<double> sum(kCells);
-    const auto add = [&](Kind kind, double most, uint64_t channel, const auto &weight) {
+    // Great storms come from the planet alone: the year's wet and dry do not count them.
+    const auto add = [&](Kind kind, int birth, int most, int first_id, uint64_t channel) {
+        constexpr int kParts = 6;
+        std::array<double, kParts> sum{};
+        std::array<int, kParts> month{};
         double total = 0.0;
-        for (int c = 0; c < kCells; ++c) sum[c] = total += weight(base + c, c) * cell_area(c) * mkm2;
-        const int n = std::min(static_cast<int>(most), count_about(total * days, mix(key, channel), 0.45));
+        for (int p = 0; p < kParts; ++p) {
+            double phase = from + 0.25 * (p + 0.5) / kParts + phase0_;
+            phase -= std::floor(phase);
+            month[p] = static_cast<int>(phase * kMonths + 0.5) % kMonths;
+            sum[p] = total += births_a_day_[birth][month[p]] * days / kParts;
+        }
+        if (total <= 0.0) return;
+        const int n = std::min(most, count_about(total, mix(key, channel), 0.3));
         for (int i = 0; i < n; ++i) {
             const uint64_t k = mix(mix(key, channel + 1), static_cast<uint64_t>(i));
-            const int c = draw(sum, uniform(mix(k, 1)));
-            if (c < 0 || c >= kCells) continue;
+            const double when = uniform(mix(k, 3)) * total;
+            int p = 0;
+            while (p < kParts - 1 && when >= sum[p]) ++p;
+            const int c = draw_cell(birth, month[p], uniform(mix(k, 1)));
+            if (c < 0) continue;
             Storm s;
-            s.id = storm_id(index, static_cast<int>(out.storms.size()));
+            s.id = storm_id(index, first_id + i);
             s.kind = kind;
             s.shape = static_cast<float>(uniform(mix(k, 2)));
-            s.start_years = from + 0.25 * uniform(mix(k, 3));
-            const Vec3 dir = moved(cell_dir(c), (uniform(mix(k, 4)) - 0.5) * 200.0, (uniform(mix(k, 5)) - 0.5) * 200.0, radius_km_);
+            s.start_years = from + 0.25 * (p + uniform(mix(k, 7))) / kParts;
+            const double scatter = kind == Kind::Cyclone ? 600.0 : 200.0;
+            const Vec3 dir = moved(cell_dirs()[c], (uniform(mix(k, 4)) - 0.5) * scatter, (uniform(mix(k, 5)) - 0.5) * scatter, radius_km_);
             s.spin = dir.z >= 0.0 ? 1 : -1;
-            if (grow(s, dir, k, 0.55 + 0.5 * uniform(mix(k, 6)))) out.storms.push_back(std::move(s));
+            if (grow(s, dir, k, kind == Kind::Front)) out.storms.push_back(std::move(s));
         }
     };
-    add(Kind::Cyclone, 60, 10, [&](size_t i, int) { return 0.0125 * warmth[i]; });
+    add(Kind::Cyclone, kCycloneBirth, 900, 0, 10);
+    add(Kind::Front, kGreatFrontBirth, 120, 900, 60);
     return out;
 }
 
-Season Regime::make_batch(int64_t index) const {
+Season Regime::make_batch(int64_t index, unsigned kinds) const {
     Season out;
     out.index = index;
-    const double from = index * kBatchDays / year_days_, mid = from + 0.5 * kBatchDays / year_days_;
-    const double phase = mid + phase0_;
-    const size_t base = static_cast<size_t>((phase - std::floor(phase)) * kMonths) % kMonths * kCells;
-    const double mkm2 = 4.0 * kPi * radius_km_ * radius_km_ * 1e-6;
+    const double from = index * kBatchDays / year_days_, length = kBatchDays / year_days_;
     const uint64_t key = mix(mix(seed_, 402), static_cast<uint64_t>(index));
-    std::vector<double> sum(kCells);
-    const auto add = [&](Kind kind, int most, uint64_t channel, const auto &weight) {
-        double total = 0.0;
-        for (int c = 0; c < kCells; ++c) sum[c] = total += weight(base + c, c) * cell_area(c) * mkm2;
-        const int n = std::min(most, count_about(total * kBatchDays, mix(key, channel), 0.35));
+    const int64_t year = static_cast<int64_t>(std::floor(from + 0.5 * length));
+    const std::shared_ptr<const WeatherYear> weather = anomalies(year);
+    double phase = from + 0.5 * length + phase0_;
+    phase -= std::floor(phase);
+    const int month = static_cast<int>(phase * kMonths + 0.5) % kMonths;
+    // Ordinary weather is how a season's rain arrives: twice as many are drawn as a normal year wants, and each
+    // is kept by how wet the year is where it would be born (dust: by how dry).
+    const auto add = [&](Kind kind, int birth, int most, int first_id, uint64_t channel) {
+        if (!(kinds & (1u << static_cast<int>(kind)))) return;
+        const int n = std::min(most, count_about(2.0 * births_a_day_[birth][month] * kBatchDays, mix(key, channel), 0.25));
         for (int i = 0; i < n; ++i) {
             const uint64_t k = mix(mix(key, channel + 1), static_cast<uint64_t>(i));
-            const int c = draw(sum, uniform(mix(k, 1)));
-            if (c < 0 || c >= kCells) continue;
+            const int c = draw_cell(birth, month, uniform(mix(k, 1)));
+            if (c < 0) continue;
+            const Vec3 dir = moved(cell_dirs()[c], (uniform(mix(k, 4)) - 0.5) * 200.0, (uniform(mix(k, 5)) - 0.5) * 200.0, radius_km_);
+            const double z = anomaly_at(weather->rain_z, weather_point(dir)) * (kind == Kind::Dust ? -1.0 : 1.0);
+            if (2.0 * uniform(mix(k, 8)) >= std::min(2.0, std::exp(0.55 * z - 0.15))) continue;
             Storm s;
-            s.id = ordinary_id(index, static_cast<int>(out.storms.size()));
+            s.id = ordinary_id(index, first_id + i);
             s.kind = kind;
             s.shape = static_cast<float>(uniform(mix(k, 2)));
-            s.start_years = from + uniform(mix(k, 3)) * kBatchDays / year_days_;
-            const Vec3 dir = moved(cell_dir(c), (uniform(mix(k, 4)) - 0.5) * 200.0, (uniform(mix(k, 5)) - 0.5) * 200.0, radius_km_);
+            s.start_years = from + uniform(mix(k, 3)) * length;
             s.spin = kind == Kind::Thunder || kind == Kind::Dust ? 0 : dir.z >= 0.0 ? 1 : -1;
-            if (grow(s, dir, k, 0.5 + 0.5 * uniform(mix(k, 6)))) out.storms.push_back(std::move(s));
+            if (grow(s, dir, k, false)) out.storms.push_back(std::move(s));
         }
     };
-    add(Kind::Front, 40, 20, [&](size_t i, int c) {
-        return 0.012 * smooth(4.0, 11.0, contrast[i]) * smooth(3.0e-5, 8.0e-5, std::fabs(coriolis(cell_dir(c)))) *
-               smooth(2.0, 12.0, humid[i]);
-    });
-    add(Kind::Thunder, 60, 30, [&](size_t i, int) {
-        return 0.030 * smooth(18.0, 27.0, air_c[i]) * smooth(1.5, 7.0, rain_mm_day[i]);
-    });
-    add(Kind::Monsoon, 16, 40, [&](size_t i, int c) {
-        return 0.010 * smooth(0.25, 0.6, land[c]) * smooth(22.0, 28.0, air_c[i]) * smooth(5.0, 10.0, rain_mm_day[i]);
-    });
-    add(Kind::Dust, 12, 50, [&](size_t i, int c) {
-        return 0.006 * smooth(0.8, 1.0, land[c]) * (1.0 - smooth(0.2, 0.7, rain_mm_day[i])) * smooth(12.0, 24.0, air_c[i]);
-    });
+    add(Kind::Front, kFrontBirth, 100, 0, 20);
+    add(Kind::Thunder, kThunderBirth, 260, 100, 30);
+    add(Kind::Monsoon, kMonsoonBirth, 40, 360, 40);
+    add(Kind::Dust, kDustBirth, 100, 400, 50);
     return out;
+}
+
+// Keeps what was asked for most lately: what lies farthest from it goes first.
+template <class Map>
+static void make_room(Map &map, int64_t index, size_t most) {
+    while (map.size() >= most) {
+        auto far = map.begin();
+        for (auto it = map.begin(); it != map.end(); ++it)
+            if (std::llabs(it->first - index) > std::llabs(far->first - index)) far = it;
+        map.erase(far);
+    }
 }
 
 std::shared_ptr<const Season> Regime::season(int64_t index) const {
@@ -351,7 +636,7 @@ std::shared_ptr<const Season> Regime::season(int64_t index) const {
     }
     auto made = std::make_shared<const Season>(make_season(index));
     std::lock_guard<std::mutex> lock(mu_);
-    if (seasons_.size() > 24) seasons_.clear();
+    make_room(seasons_, index, 24);
     return seasons_.emplace(index, std::move(made)).first->second;
 }
 
@@ -361,9 +646,9 @@ std::shared_ptr<const Season> Regime::batch(int64_t index) const {
         const auto it = batches_.find(index);
         if (it != batches_.end()) return it->second;
     }
-    auto made = std::make_shared<const Season>(make_batch(index));
+    auto made = std::make_shared<const Season>(make_batch(index, ~0u));
     std::lock_guard<std::mutex> lock(mu_);
-    if (batches_.size() > 24) batches_.clear();
+    make_room(batches_, index, 24);
     return batches_.emplace(index, std::move(made)).first->second;
 }
 
@@ -383,10 +668,10 @@ void Regime::now(double years, std::vector<Now> &out) const {
         for (const Storm &s : lot.storms)
             if (storms::at(s, years, year_days_, radius_km_, n) && n.strength > 0.004f) out.push_back(n);
     };
-    // A cyclone lives up to 18 days: on a short year that reaches back over more than one season.
+    // A great storm lives kCycloneDays at most: on a short year that reaches back over more than one season.
     const int64_t k = static_cast<int64_t>(std::floor(years * 4.0));
-    const int64_t back = static_cast<int64_t>(std::ceil(18.0 / (year_days_ * 0.25)));
-    for (int64_t i = k - std::min<int64_t>(back, 8); i <= k; ++i) take(*season(i));
+    const int64_t back = std::min<int64_t>(16, static_cast<int64_t>(std::ceil(kCycloneDays / (year_days_ * 0.25))));
+    for (int64_t i = k - back; i <= k; ++i) take(*season(i));
     const int64_t b = static_cast<int64_t>(std::floor(years * year_days_ / kBatchDays));
     for (int64_t i = b - 2; i <= b; ++i) take(*batch(i));
 }
@@ -447,7 +732,7 @@ Local local(const std::vector<Now> &storms, const Vec3 &dir, double radius_km) {
         const double r = far / n.radius_km;
         // Round the middle, strongest just outside the eye, and turned inward.
         double wind = 0.0;
-        if (n.kind == Kind::Cyclone) wind = n.wind_ms * (r < 0.08 ? r / 0.08 : std::pow(0.08 / std::max(r, 0.08), 0.55)) * (1.0 - smooth(0.8, 1.15, r));
+        if (n.kind == Kind::Cyclone) wind = n.wind_ms * wind_shape(r);
         else wind = n.wind_ms * smooth(0.0, 0.25, r) * (1.0 - smooth(0.55, 1.1, r));
         if (l > 1e-12 && n.spin != 0) {
             const Vec3 out_ward = normalize(off - dir * dot(off, dir));
@@ -480,6 +765,22 @@ Local local(const std::vector<Now> &storms, const Vec3 &dir, double radius_km) {
     return out;
 }
 
+void Regime::add_rain(const Storm &s, double from, double to, float *rain) const {
+    if (s.kind != Kind::Cyclone || s.end_years <= from || s.start_years >= to) return;
+    for (size_t i = 0; i < s.track.size(); ++i) {
+        const double t = s.start_years + static_cast<double>(i) * kStepHours / 24.0 / year_days_;
+        if (t < from || t >= to) continue;
+        const Node &n = s.track[i];
+        if (n.strength <= 0.01f) continue;
+        const double reach = 0.75 * n.radius_km / radius_km_;
+        // Round its middle the bands average out: a smooth fall-off from the wall.
+        disc(n.at, reach, [&](int c, double d) {
+            const double r = std::sqrt(std::max(0.0, 2.0 - 2.0 * d)) / reach;
+            if (r < 1.0) rain[c] += static_cast<float>(n.rain_mm_h * n.strength * 0.30 * std::exp(-3.2 * r) * (1.0 - r) * kStepHours);
+        });
+    }
+}
+
 std::shared_ptr<const std::vector<float>> Regime::storm_rain(int64_t index) const {
     {
         std::lock_guard<std::mutex> lock(mu_);
@@ -488,40 +789,15 @@ std::shared_ptr<const std::vector<float>> Regime::storm_rain(int64_t index) cons
     }
     auto rain = std::make_shared<std::vector<float>>();
     const double from = index * 0.25, to = from + 0.25;
-    const int64_t back = std::min<int64_t>(8, static_cast<int64_t>(std::ceil(18.0 / (year_days_ * 0.25))));
-    const double rad_per_cell = kPi / kLat;
-    for (int64_t k = index - back; k <= index; ++k) {
-        const auto lot = season(k);
-        for (const Storm &s : lot->storms) {
+    const int64_t back = std::min<int64_t>(16, static_cast<int64_t>(std::ceil(kCycloneDays / (year_days_ * 0.25))));
+    for (int64_t k = index - back; k <= index; ++k)
+        for (const Storm &s : season(k)->storms) {
             if (s.kind != Kind::Cyclone || s.end_years <= from || s.start_years >= to) continue;
-            for (size_t i = 0; i < s.track.size(); ++i) {
-                const double t = s.start_years + static_cast<double>(i) * kStepHours / 24.0 / year_days_;
-                if (t < from || t >= to) continue;
-                const Node &n = s.track[i];
-                if (n.strength <= 0.01f) continue;
-                if (rain->empty()) rain->assign(kCells, 0.0f);
-                const double reach = 0.75 * n.radius_km / radius_km_;
-                const double lat = std::asin(std::clamp(n.at.z, -1.0, 1.0));
-                const int y0 = std::max(0, static_cast<int>((lat - reach + kPi / 2) / rad_per_cell)),
-                          y1 = std::min(kLat - 1, static_cast<int>((lat + reach + kPi / 2) / rad_per_cell));
-                const double lon = std::atan2(n.at.y, n.at.x);
-                for (int y = y0; y <= y1; ++y) {
-                    const double cl = std::max(0.05, std::cos((y + 0.5) * rad_per_cell - kPi / 2));
-                    const int half = std::min(kLon / 2 - 1, static_cast<int>(reach / cl / rad_per_cell) + 1);
-                    const int x0 = static_cast<int>(std::floor((lon + kPi) / rad_per_cell));
-                    for (int dx = -half; dx <= half; ++dx) {
-                        const int c = y * kLon + ((x0 + dx) % kLon + kLon) % kLon;
-                        const double r = angle_between(n.at, cell_dir(c)) / reach;
-                        if (r >= 1.0) continue;
-                        // Round its middle the bands average out: a smooth fall-off from the wall.
-                        (*rain)[c] += static_cast<float>(n.rain_mm_h * n.strength * 0.30 * std::exp(-3.2 * r) * (1.0 - r) * kStepHours);
-                    }
-                }
-            }
+            if (rain->empty()) rain->assign(kCells, 0.0f);
+            add_rain(s, from, to, rain->data());
         }
-    }
     std::lock_guard<std::mutex> lock(mu_);
-    if (rains_.size() > 24) rains_.clear();
+    make_room(rains_, index, 24);
     return rains_.emplace(index, std::move(rain)).first->second;
 }
 
@@ -531,27 +807,145 @@ const Normals &Regime::normals() const {
 }
 
 Normals Regime::make_normals() const {
-    // Years of their own, far from any the world will live through: the normals never give away a storm to come.
-    constexpr int kYears = 24;
-    constexpr int64_t kAway = 1ll << 40;
     Normals n;
-    n.years = kYears;
+    // A hundred years of cyclones, fewer where a year is long and holds that many the sooner.
+    n.years = std::clamp(static_cast<int>(96.0 * 365.25 / year_days_), 24, 96);
     const size_t all = static_cast<size_t>(kSeasons) * kCells;
     for (std::vector<float> *f : {&n.storm_rain_mm, &n.storm_rain_var, &n.births, &n.passes, &n.severe, &n.fronts, &n.thunder}) f->assign(all, 0.0f);
-    for (int y = 0; y < kYears; ++y)
-        for (int s = 0; s < kSeasons; ++s) {
-            const int64_t index = kAway + 4 * y + s;
-            const size_t base = static_cast<size_t>(s) * kCells;
-            const auto rain = storm_rain(index);
-            if (!rain->empty())
-                for (int c = 0; c < kCells; ++c) {
-                    n.storm_rain_mm[base + c] += (*rain)[c] / kYears;
-                    n.storm_rain_var[base + c] += (*rain)[c] * (*rain)[c] / kYears;
-                }
-            const auto lot = season(index);
-            n.a_year[0] += static_cast<double>(lot->storms.size()) / kYears;
+    constexpr int kChunks = 8;
+    struct Part {
+        std::vector<float> mm, mm2, births, passes, severe, fronts, thunder;
+        std::array<double, kKinds> born{};
+        bool used = false;
+    };
+    const int64_t back = std::min<int64_t>(16, static_cast<int64_t>(std::ceil(kCycloneDays / (year_days_ * 0.25))));
+    // The days a storm's cloud stands over each cell, one node in `every`.
+    const auto shade = [&](const Storm &s, int every, std::vector<float> &to) {
+        for (size_t i = every / 2; i < s.track.size(); i += every) {
+            const Node &node = s.track[i];
+            if (node.strength <= 0.1f) continue;
+            const double t = s.start_years + static_cast<double>(i) * kStepHours / 24.0 / year_days_;
+            const size_t base = static_cast<size_t>(std::floor((t - std::floor(t)) * kSeasons)) % kSeasons * kCells;
+            const float days = static_cast<float>(every * kStepHours / 24.0);
+            disc(node.at, (s.kind == Kind::Thunder ? 1.0 : 0.6) * node.radius_km / radius_km_, [&](int c, double) { to[base + c] += days; });
         }
-    for (size_t i = 0; i < all; ++i) n.storm_rain_var[i] = std::max(0.0f, n.storm_rain_var[i] - n.storm_rain_mm[i] * n.storm_rain_mm[i]);
+    };
+    std::array<Part, kChunks> parts;
+    parallel_for(kChunks, kChunks, [&](int a, int b) {
+        for (int chunk = a; chunk < b; ++chunk) {
+            Part &part = parts[chunk];
+            const int y0 = n.years * chunk / kChunks, y1 = n.years * (chunk + 1) / kChunks;
+            if (y0 == y1) continue;
+            part.used = true;
+            for (std::vector<float> *f : {&part.mm, &part.mm2, &part.births, &part.passes, &part.severe, &part.fronts, &part.thunder})
+                f->assign(all, 0.0f);
+            const int64_t first = 4 * (kAwayYear + y0) - back, last = 4 * (kAwayYear + y1);
+            std::vector<Season> lots;
+            lots.reserve(static_cast<size_t>(last - first));
+            for (int64_t k = first; k < last; ++k) lots.push_back(make_season(k));
+            std::vector<float> rain(kCells);
+            std::vector<uint8_t> hit(kCells);
+            for (int64_t k = first + back; k < last; ++k) {
+                const size_t base = static_cast<size_t>(((k % 4) + 4) % 4) * kCells;
+                const double from = k * 0.25, to = from + 0.25;
+                std::fill(rain.begin(), rain.end(), 0.0f);
+                std::fill(hit.begin(), hit.end(), 0);
+                for (int64_t i = k - back; i <= k; ++i)
+                    for (const Storm &s : lots[static_cast<size_t>(i - first)].storms) {
+                        if (i == k) {
+                            part.born[static_cast<int>(s.kind)] += 1.0;
+                            if (s.kind == Kind::Cyclone) part.births[base + cell_of(s.track[0].at)] += 1.0f;
+                            else shade(s, 4, part.fronts);
+                        }
+                        if (s.kind != Kind::Cyclone || s.end_years <= from || s.start_years >= to) continue;
+                        add_rain(s, from, to, rain.data());
+                        // Where its gales reach, at each node and half way to the next.
+                        for (size_t h = 0; h + 1 < 2 * s.track.size(); ++h) {
+                            const double t = s.start_years + 0.5 * static_cast<double>(h) * kStepHours / 24.0 / year_days_;
+                            if (t < from || t >= to) continue;
+                            const Node &p = s.track[h / 2], &q = s.track[std::min(h / 2 + (h & 1), s.track.size() - 1)];
+                            const double wind = 0.5 * (p.wind_ms + q.wind_ms);
+                            if (wind < kGaleMs) continue;
+                            const double radius = 0.5 * (p.radius_km + q.radius_km) / radius_km_;
+                            const Vec3 at = (h & 1) ? normalize(p.at + q.at) : p.at;
+                            const double gale = wind_reach(wind, kGaleMs) * radius;
+                            const double severe = std::cos(wind_reach(wind, kSevereMs) * radius);
+                            disc(at, gale, [&](int c, double d) { hit[c] |= wind >= kSevereMs && d >= severe ? 3 : 1; });
+                        }
+                    }
+                for (int c = 0; c < kCells; ++c) {
+                    part.mm[base + c] += rain[c];
+                    part.mm2[base + c] += rain[c] * rain[c];
+                    part.passes[base + c] += hit[c] & 1;
+                    part.severe[base + c] += (hit[c] >> 1) & 1;
+                }
+            }
+        }
+    }, 1);
+    for (const Part &p : parts) {
+        if (!p.used) continue;
+        for (size_t i = 0; i < all; ++i) {
+            n.storm_rain_mm[i] += p.mm[i];
+            n.storm_rain_var[i] += p.mm2[i];
+            n.births[i] += p.births[i];
+            n.passes[i] += p.passes[i];
+            n.severe[i] += p.severe[i];
+            n.fronts[i] += p.fronts[i];
+        }
+        for (int k = 0; k < kKinds; ++k) n.a_year[k] += p.born[k] / n.years;
+    }
+    for (size_t i = 0; i < all; ++i) {
+        const float mean = n.storm_rain_mm[i] / n.years;
+        n.storm_rain_var[i] = std::max(0.0f, n.storm_rain_var[i] / n.years - mean * mean);
+        n.storm_rain_mm[i] = mean;
+        n.passes[i] /= n.years;
+        n.severe[i] /= n.years;
+        n.fronts[i] /= n.years;
+    }
+
+    // The ordinary weather: batches spread evenly through four years of their own.
+    const int64_t first = static_cast<int64_t>(std::floor(static_cast<double>(kAwayYear) * year_days_ / kBatchDays));
+    const int64_t spread = static_cast<int64_t>(4.0 * year_days_ / kBatchDays) + 1;
+    const int sampled = static_cast<int>(std::min<int64_t>(spread, 320));
+    std::array<Part, kChunks> small;
+    parallel_for(kChunks, kChunks, [&](int a, int b) {
+        for (int chunk = a; chunk < b; ++chunk) {
+            Part &part = small[chunk];
+            part.fronts.assign(all, 0.0f);
+            part.thunder.assign(all, 0.0f);
+            for (int i = sampled * chunk / kChunks; i < sampled * (chunk + 1) / kChunks; ++i) {
+                const int64_t index = first + spread * i / sampled;
+                for (const Storm &s : make_batch(index, ~0u).storms) {
+                    part.born[static_cast<int>(s.kind)] += 1.0;
+                    if (s.kind == Kind::Front) shade(s, 4, part.fronts);
+                    if (s.kind == Kind::Thunder) shade(s, 2, part.thunder);
+                }
+            }
+        }
+    }, 1);
+    const double scale = static_cast<double>(spread) / sampled / 4.0;  // to one year
+    for (const Part &p : small) {
+        for (size_t i = 0; i < all; ++i) {
+            n.fronts[i] += static_cast<float>(p.fronts[i] * scale);
+            n.thunder[i] += static_cast<float>(p.thunder[i] * scale);
+        }
+        for (int k = 0; k < kKinds; ++k) n.a_year[k] += p.born[k] * scale;
+    }
+
+    const float season_days = static_cast<float>(year_days_ / kSeasons);
+    for (int s = 0; s < kSeasons; ++s) {
+        const size_t base = static_cast<size_t>(s) * kCells;
+        // Smooth enough to read as corridors; the yearly chance is kept, only spread.
+        for (std::vector<float> *f : {&n.storm_rain_mm, &n.storm_rain_var, &n.passes, &n.severe}) smooth_cells(&(*f)[base], 1, 1);
+        for (std::vector<float> *f : {&n.fronts, &n.thunder}) smooth_cells(&(*f)[base], 1, 2);
+        smooth_cells(&n.births[base], 2, 2);
+        for (int c = 0; c < kCells; ++c) {
+            const double mkm2 = cell_area(c) * 4.0 * kPi * radius_km_ * radius_km_ * 1e-6;
+            n.births[base + c] = static_cast<float>(n.births[base + c] / (n.years * 0.25 * mkm2));
+            n.fronts[base + c] = std::min(n.fronts[base + c], season_days);
+            n.thunder[base + c] = std::min(n.thunder[base + c], season_days);
+        }
+    }
     return n;
 }
 
