@@ -382,6 +382,7 @@ RiverMaskMirror::NearestDirHit RiverMaskMirror::nearest_dir(const Vector3 &dir) 
             out.reach = s.reach;
             out.water = s.water;
             out.t = t;
+            out.past = s.past.x + t * (s.past.y - s.past.x);
             Vector3 away = p - q * p.dot(q);
             if (away.length_squared() > 1e-14f) {
                 out.away = away.normalized();
@@ -1514,7 +1515,11 @@ Dictionary SimCore::build_river_geometry(int64_t serial, double planet_km, const
     next_mask->rebuild_global_vecs(serial, sphere->planet_km, sphere->seg_a, sphere->seg_b, sphere->seg_half,
                                    sphere->seg_reach);
     // The water that spreads past a mouth digs no wider a bed.
-    for (const CachedRiverSphere::Meeting &m : sphere->meetings) next_mask->segments[static_cast<size_t>(m.segment)].half_km /= m.spread;
+    for (const CachedRiverSphere::Meeting &m : sphere->meetings) {
+        RiverMaskMirror::Segment &seg = next_mask->segments[static_cast<size_t>(m.segment)];
+        seg.half_km /= m.spread;
+        seg.past = m.beyond;
+    }
     {
         for (const ReachOut &ro : per_reach)
             for (const RiverMaskMirror::Plume &plume : ro.plumes) next_mask->add_plume(plume);

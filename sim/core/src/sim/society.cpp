@@ -733,6 +733,13 @@ void Society::save_appendix(ByteWriter &w) const {
     save_web(w, villages, nations);
     save_annals(w);  // version 59: permanent annals of discovery, spread, lapse and refusal
     save_phase4(w);  // version 60: ore rule, deposit depletion, rare goods and transit livelihood
+    wildlife.save(w);  // version 61: Living ecology
+    for (const Group &g : groups) {
+        w.put(g.animals.game);
+        w.put(g.animals.fishery);
+        w.put(g.animals.pasture);
+        w.put(g.animals.fields);
+    }
 }
 
 void Society::save_charts(ByteWriter &w) const {
@@ -1290,6 +1297,18 @@ bool Society::load_appendix(ByteReader &r, int cells, bool before_people, uint32
     if (version >= 60 && !load_phase4(r, cells)) {
         error = "corrupt ore and long trade";
         return false;
+    }
+    wildlife = wildlife::State{};
+    if (version >= 61) {
+        const auto fine = [](float v) { return std::isfinite(v) && v >= 0.0f && v <= 4.0f; };
+        bool good = wildlife.load(r, cells, next_people, next_group);
+        for (Group &g : groups)
+            good = good && r.get(g.animals.game) && fine(g.animals.game) && r.get(g.animals.fishery) && fine(g.animals.fishery) &&
+                   r.get(g.animals.pasture) && fine(g.animals.pasture) && r.get(g.animals.fields) && fine(g.animals.fields);
+        if (!good) {
+            error = "corrupt wildlife";
+            return false;
+        }
     }
     first_use_bits_count = road_at_count = static_cast<size_t>(-1);
     return true;
@@ -2766,7 +2785,7 @@ int best_land(Ctx &x, const Group &from, const TakenLand &taken, int reach, doub
         const double distance = world.distance_km(from.cell, c);
         const double travel = clustered ? 1.0 / (1.0 + 0.16 * world.searched_cost(c))
                                         : 1.0 - 0.04 * distance / 28.0;
-        const double plain = k * travel * founding_draw(world, taken, c) * jitter;
+        const double plain = k * travel * founding_draw(world, taken, c) * wildlife::draw(s.wildlife, c) * jitter;
         const double score = plain * story_pull(s, world, from.people, c);
         if (score > best_score) {
             best_score = score;
@@ -4163,6 +4182,7 @@ void step_season(Ctx &x) {
     if (harvest) yearly_trade(x);  // sprint 11: accounts, specialization, seafaring, the network
     if (harvest) yearly_land(x);  // sprint 10: what came of the reshaped ground and the salt laid bare
     if (harvest) yearly_settlements(x);  // Towns and Cities: ranks, and footprints that grow and shrink
+    if (harvest) yearly_wildlife(x);     // Living ecology: the animals' year, hunting, names, and herds in the making
     if (harvest) yearly_living(x);       // Living Resources: wild kinds tamed, and crops and herds carried along trade
     if (harvest) news::summarize_capabilities(s, world, to);  // News That Scales: gather village capability spreads
     seasonal_contact(x);
@@ -4195,6 +4215,7 @@ void step_season(Ctx &x) {
     }), s.reserve_charters.end());
     s.remember(world, to);
     s.season_start_years = to;
+    wildlife::season(s.wildlife, world, s.season_of_year());  // the herds that move with the seasons
     refresh_outlooks(x);
     update_problems(x);
     settle_events(x, harvest);
@@ -4601,7 +4622,9 @@ void begin_society(Society &s, SocietyWorld &world, const Species &species, doub
     // What the player gave the planet before anyone lived on it (sim/craft.h).
     std::vector<ResourceEdit> endowment = std::move(s.play.edits);
     const int32_t next_edit = s.play.next_edit;
+    wildlife::State animals = std::move(s.wildlife);  // the planet had them before it had people
     s = Society{};
+    s.wildlife = std::move(animals);
     s.play.edits = std::move(endowment);
     s.play.next_edit = next_edit;
     s.diversions = diversions;

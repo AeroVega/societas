@@ -456,6 +456,8 @@ func _age_of_life() -> void:
 	_check(main.sim.get_land_use() == full_society.land_use, "on-demand land matches the full simulation snapshot")
 	# Rebuild without using the placement cache. Neither a streamed tile
 	# nor the order of groups should shift a home to another district.
+	# (Both times afresh: a river's width drifts with the climate, and a place keeps the site it took before that.)
+	main.sim.clear_village_sites()
 	var sites: Dictionary = main.sim.sync_land_sites(full_society.land_serial, full_society.river_moves_made)
 	main.sim.clear_village_sites()
 	var again: Dictionary = main.sim.sync_land_sites(full_society.land_serial, full_society.river_moves_made)
@@ -1777,6 +1779,7 @@ func _check_shell(hud: Part2Hud, g: Dictionary) -> void:
 		"a double-click centres the very point clicked, from as far as before")
 	main.rig.pan(Vector2(5, 0))
 	_check(not main.rig.held, "and a drag lets go")
+	await _check_animals(shell, home)
 	_check(Part2Hud.mana_held(12.7) == "12" and Part2Hud.mana_held(12.7 - 12.0) == "0", "Mana left after a cost reads as the bar will")
 	_check(Part2Hud.count(1, "community", "communities") == "1 community" and Part2Hud.count(2, "season") == "2 seasons",
 		"a count and its noun agree")
@@ -1789,6 +1792,37 @@ func _check_shell(hud: Part2Hud, g: Dictionary) -> void:
 	main.cancel(false)
 	_check(main.pause_menu.is_open, "with nothing open, Esc is the menu")
 	main.pause_menu.back()
+
+
+# The planet's animals: their page, the way to a herd, and that being looked at changes nothing.
+func _check_animals(shell: GameShell, home: Dictionary) -> void:
+	shell.open("animal", {"species": -1})
+	await tree.process_frame
+	_check(shell.showing() == "animal" and shell._page.get_child_count() >= 2, "a page lists the animals the planet has")
+	var kind := -1
+	for a: Dictionary in main.sim.wildlife_at(home["direction"]):
+		var info: Dictionary = main.sim.wildlife_info(int(a["index"]))
+		if kind < 0 and int(info["medium"]) == 0 and float(info["kg"]) > 20.0:
+			kind = int(a["index"])
+	_check(kind >= 0, "large animals live round the first people")
+	if kind < 0:
+		shell.back()
+		return
+	var counted := float(main.sim.wildlife_info(kind)["total"])
+	shell.open("animal", {"species": kind, "people": -1, "group": -1, "near": home["direction"]})
+	await tree.process_frame
+	_check(shell._title.text.to_lower() == String(main.sim.wildlife_info(kind)["plural"]) and shell._page.footer().size() == 1, "each kind has its own, with a way to go and see it")
+	_check(main.travel.to_animals(kind, home["direction"], -1, "them"), "and there are some to see")
+	await _wait_for(func(): return not main.rig.flying(), 8.0)
+	_check(await _wait_for(func(): return main.sim.wildlife_shown().any(func(h: Dictionary) -> bool: return int(h["index"]) == kind and int(h["count"]) > 0), 15.0),
+		"a herd of them stands there")
+	_check(float(main.sim.wildlife_info(kind)["total"]) == counted, "watching them leaves their number as it was")
+	shell.back()   # to the view before the flight,
+	await _wait_for(func(): return not main.rig.flying(), 8.0)
+	shell.back()   # to the list of animals
+	shell.back()
+	await _wait_for(func(): return not main.rig.flying(), 8.0)
+	_check(shell.showing() == "place", "and Back leaves them for the place")
 
 
 # Time let run until a change shows: the bar, the page and the line under the play button say one thing.

@@ -1779,6 +1779,7 @@ bool Simulation::load(const uint8_t *data, size_t size, std::string &error) {
         climate_->freeze(species_.emerged_years, drivers(o));
         build_society_world();
         name_places(society_, society_world_);
+        if (version < 61) populate_wildlife(false);  // (its animals were never counted: from here on they are)
         // Before version 56 a pass changed the days to cross and nothing the player could see.
         if (version < 56)
             for (const Pass &p : society_.passes) cut_pass(p);
@@ -2117,6 +2118,7 @@ void Simulation::emerge() {
     // clock starts at zero at the homeland's spring, a year of four seasons.
     era_years_ = 0.0;
     begin_society(society_, society_world_, species_, 0.0, 1.0, 0.0);
+    populate_wildlife(true);
     refuge_ = living::find_refuge(society_, society_world_);
     glacial_kind_ = glacial_from_ = glacial_to_ = glacial_shelf_ = -1;
     const auto connections = glacial_connections(*grid_, elevation_, params_.ocean_level_m, 120.0);
@@ -2233,6 +2235,24 @@ void Simulation::build_society_world() {
     sync_powers(society_, society_world_);  // Powers That Grow: great springs and passes
     living::sync_living(society_, society_world_, era_years_);  // Living Resources: the wild ranges on this world
     settle_known_land(society_, society_world_);  // planetwide: the known land's counts on this world
+    wildlife::sync(society_.wildlife, society_world_);  // Living ecology: what each district can carry now
+}
+
+void Simulation::populate_wildlife(bool from_its_history) {
+    wildlife::History h;
+    if (!eon_.survival.empty()) {
+        h.survival = &eon_.survival;
+        for (const Chapter &c : eon_.chapters)
+            if (c.kind == ChapterKind::Pressure) h.hardship = c.detail;
+    }
+    h.gravity = physics().gravity_ms2 / 9.81;
+    // The wild herds live where the world already has their ranges.
+    std::vector<int32_t> ranges;
+    for (const living::Range &r : society_.living.ranges)
+        if (living::is_animal(r.kind)) ranges.insert(ranges.end(), {r.kind, r.cell, static_cast<int32_t>(std::lround(r.radius_km))});
+    wildlife::assemble(society_.wildlife, society_world_, h, &ranges);
+    society_.wildlife.natural = from_its_history;
+    wildlife::season(society_.wildlife, society_world_, society_.season_of_year());
 }
 
 // What an act would be judged by, from the world as it stands before it (goals.cpp). Previews ask it of

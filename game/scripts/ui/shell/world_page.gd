@@ -231,6 +231,8 @@ func _look_back() -> void:
 	var box := section("Look back")
 	box.add_child(choice("The record", "What happened, and why", "", main.toggle_history))
 	box.add_child(choice("What people say", "Voices, place by place", "", main.toggle_chronicles))
+	if main.sim.wildlife_kinds() > 0 and main.sim.wildlife_info(0).has("total"):
+		box.add_child(choice("The animals", "What lives on this planet beside its people", "", func(): shell.open("animal", {"species": -1})))
 	box.add_child(choice("The ledger", "Every people, place and route in figures", "", main.toggle_ledger))
 	box.add_child(choice("Charts", "Population, births, food, reserves, trade, practices and land", "", part2.toggle_trends))
 	if int(society().get("last_weather", -1)) >= 0:

@@ -51,6 +51,7 @@ func build() -> void:
 	_needs()
 	_ways()
 	_trade()
+	_animals()
 	_actions()
 
 
@@ -250,6 +251,22 @@ func _partner(p: Dictionary) -> Control:
 		parts.append(("takes " if not parts.is_empty() else "Takes ") + shell.flow_words(p["out"], 2))
 	return choice(shell.group_name(other), "; ".join(parts), "Route",
 		func(): shell.open_route(int(_g["id"]), other, PackedVector3Array(), true))
+
+
+# The animals they keep, and those they are only beginning to.
+func _animals() -> void:
+	var kept: Array = main.sim.wildlife_kept(int(_g["id"])).filter(func(k): return k["tame"])
+	if kept.is_empty():
+		return
+	kept.sort_custom(func(a, b): return [not a["bred"], -float(a["stock"])] < [not b["bred"], -float(b["stock"])])
+	var box := section("Animals they keep")
+	for k in kept.slice(0, 5):
+		var words := "For " + ", ".join(k["gives"]) if k["bred"] else "Taken young from the wild, and tame. None are born here"
+		if k["bred"] and float(k["lean"]) > 3.0:
+			words = "Failing: this land hardly feeds them"
+		var i := int(k["index"])
+		box.add_child(choice(sentence(String(k["plain"])), words, String(k["line"]) if k["bred"] else "", func():
+			shell.open("animal", {"species": i, "people": int(_g.get("people", -1)), "group": int(_g["id"]) if k["bred"] else -1, "near": _g["direction"]})))
 
 
 func _actions() -> void:

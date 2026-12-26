@@ -151,13 +151,13 @@ double survival_gather(const Group &g, const LandYield &y, const SeasonWeather &
     const double chill = cold(y, w, sy);
     const double high_water = flood(y, w);
     std::array<double, kKinds> food{};
-    food[kWild] = std::max(0.0, y.forage - y.forage_water) * wild_season[sy] * forage_ratio(w.rain) * (1.0 - 0.32 * chill);
+    food[kWild] = std::max(0.0, y.forage - y.forage_water) * g.animals.game * wild_season[sy] * forage_ratio(w.rain) * (1.0 - 0.32 * chill);
     const double open_water = 1.0 - (y.coast ? 0.30 : 0.48) * chill;
-    food[kFish] = y.forage_water * fish_season[sy] * open_water * (1.0 - 0.45 * high_water);
+    food[kFish] = y.forage_water * g.animals.fishery * fish_season[sy] * open_water * (1.0 - 0.45 * high_water);
     if (g.way == Way::Herding) {
         food[kWild] *= people::kGatherAlongside;
         food[kFish] *= people::kGatherAlongside;
-        food[kLivestock] = y.herd * herd * herd_season[sy] * season_food(y, Way::Herding, w).total *
+        food[kLivestock] = y.herd * herd * g.animals.pasture * herd_season[sy] * season_food(y, Way::Herding, w).total *
                            (1.0 - 0.22 * chill);
     }
     const double total = std::accumulate(food.begin(), food.end(), 0.0);

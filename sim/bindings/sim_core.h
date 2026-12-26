@@ -75,6 +75,24 @@ public:
     godot::Dictionary plan_impact(const godot::Dictionary &order) const;
     godot::Dictionary volcanic_setting(const godot::Vector3 &direction) const;
     double ground_height_m(const godot::Vector3 &direction) const;
+    // The animals near the camera (sim_wildlife.cpp), out of the core's numbers and never back into them.
+    void set_wildlife_models(const godot::Array &models);
+    godot::PackedInt32Array step_wildlife(double dt, const godot::Vector3 &eye, const godot::Vector3 &target, const godot::Array &planes,
+                                          double pixels, double reach, int most, const godot::Vector3 &anchor, double exaggeration,
+                                          const godot::Vector3 &sun, bool of_year, const godot::PackedVector3Array &sites,
+                                          const godot::PackedInt32Array &site_groups, const godot::PackedFloat32Array &site_km);
+    void clear_wildlife();
+    godot::Array wildlife_shown() const;
+    int wildlife_index(const godot::String &species) const;  // -1: no such animal
+    godot::Vector3 wildlife_ground(int species, const godot::Vector3 &direction) const;
+    godot::Vector3 wildlife_spot(int species, const godot::Vector3 &direction, double exaggeration) const;
+    godot::PackedVector3Array wildlife_range(const godot::String &species, int most) const;
+    godot::Array wildlife_at(const godot::Vector3 &direction) const;
+    int wildlife_kinds() const;
+    godot::Dictionary wildlife_info(int species) const;
+    godot::PackedVector3Array wildlife_near(int species, const godot::Vector3 &direction, int most) const;
+    godot::Array wildlife_kept(int group) const;    // the animals a place keeps or has tamed
+    godot::Array wildlife_lore(int people) const;   // what a people knows of the animals of its land
     godot::Dictionary water_at(const godot::Vector3 &direction) const;
     static godot::Dictionary shaping_rules();
     godot::Ref<godot::Image> marks_image() const;
@@ -700,6 +718,7 @@ public:
 private:
     societas_bindings::ClearanceMirror trade_occupied_;
     societas_bindings::ClearanceMirror town_occupied_;
+    std::shared_ptr<societas_bindings::WildlifeStage> wildlife_stage_;  // main thread
     std::vector<uint32_t> trade_cand_pairs_;
     std::vector<uint32_t> trade_far_buckets_;
 

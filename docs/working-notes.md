@@ -36,12 +36,13 @@ Traps that have each cost someone a wasted round of work, for anyone changing or
 
 - Several Godot test runs can share the machine, but start them about 10 seconds apart: starting together on one `game` folder, they clash over the copy of the DLL. Checks with short waits can still fail on a busy machine, so run the stage alone before suspecting the change.
 - Without a screen a frame lasts a millisecond or less, so what goes wrong between two frames of a real game does not show. Set `Engine.max_fps` for a check of that kind, as the struck stone's in `audio_test.gd` does.
-- A headless window is 64 × 64 px. Layout checks need a fixed reference height.
+- A headless window is 64 × 64 px. Layout checks need a fixed reference height, and small animals are too few pixels tall to be put on the land: set `root.size` first.
 - Held keys and drags move the camera by frame time, so on a slow machine a later check can start hundreds of kilometres away. Set `Engine.max_fps = 10` around the section to reproduce it, and send the camera to a known place before a check that depends on where it is.
 - A script run with `--script` cannot name the `Game` autoload, or a class that uses it, when it compiles. Use `root.get_node("Game")`. A script error can hang Godot instead of ending it: give every run a time limit.
 - Building scenes on a worker thread sometimes waits for the renderer, which answers from the main thread. A test that waits for the worker must let frames go by (`is_group_task_completed` in a loop with `await process_frame`); one that blocks the main thread hangs for good.
 - `--write-movie` gives the same film every time, but a scripted run has no sound of its own (`game.gd` leaves the soundscape out when it gets arguments): add `--check-audio` after the `--`, and check with `ffmpeg -af volumedetect` that it is there. It runs three to eight times slower than the clock. A limit in real seconds must allow for that (`planet_tour.gd` does).
 - `society_view.sync` runs only on a new snapshot, so never while paused. After loading a paused save, call it before taking a picture. Developer switches reach a paused core through `main.playtest.sync_core()`.
+- `rig.frame()` puts the long lens back to normal. Set `rig.lens` after it, not before.
 - Project a point on the ground with `rig.surface_at(dir)`, not the bare direction, or it lands hundreds of pixels off.
 - A test that waits a fixed number of steps for something the game is allowed to wait for passes until the machine is a little slower. Work its time limit out from the constant the game uses (the look back in `flow_test.gd` and `LifeJourney.GROWN_MS`).
 
@@ -57,9 +58,12 @@ Traps that have each cost someone a wasted round of work, for anyone changing or
 - **Holding a peace in a test:** a year of pressing land disputes is enough to start a war, so set the peace again each season and not each year.
 - **Voices** added outside `chronicles.cpp` must count against `chronicles::kPerSeason`.
 - **Commands:** a new `CommandType` is refused once the planet is locked unless `Simulation::canonical` excepts it, and it then does nothing, silently.
+- **Sites and rivers:** a place's site is chosen against the rivers drawn at that moment and then kept, while a river's width drifts with the climate. A site worked out again later can lie 100 m off. Compare only sites chosen against the same river mask.
 - **Threads:** the worker pool in `parallel.cpp` is deliberately never destroyed. Joining its threads while the DLL unloads deadlocked Godot at exit.
 - **Ways:** `SocietyWorld::search` wades across inlets and `trade_search` does not. Compare days only between ways found by the same one.
 - **Directions:** Godot's (x, y, z) is the core's (x, -z, y). A direction copied from a script's output into a native test points somewhere else.
+- **Species of animals** are saved by their row in `wildlife_species.cpp`: add rows only at the end. `Table` (what each district could carry) is derived, so a change to a species reaches old worlds at once; how many there are is saved.
+- **A test that waits for a story** ("by year 800") moves with any change to food. Look for the event later in the same run before suspecting its cause.
 - **Seeds:** seed 1 stays one people until voyages part it, around year 1250. Use seed 22 for work on several peoples. Check the count first: on commit `90c1b2e`, run without a player on the default presets, seed 22 was still one people at year 1300 and seed 7 had six by year 900.
 - **The view still affects population pace:** phase 3 mended off-screen learning, parting, contact, living kinds, and band settling so unwatched regions develop practices and peoples alike (on seed 7 at year 800, 14% roads and 4 peoples off screen vs 45% and 6 watched, compared to 0% roads and 1 people before). Because `aggregate_harvest` pools food regionally without trade links and `settle_in_aggregate` skips band-stage mortality, unwatched regions still expand faster in population; compare worlds with the same view.
 - **Newly founded farming colonies start as foraging bands (`found_group`):** any rule in `survival_finish` that keeps foraging villages from farming when they use `roams = true` practices (`weirs`, `tended_wild`) must check `!(g.tamed & kFood)` before blocking on `y.forage >= n * 1.5`, or farming splits get trapped as foraging villages during their pioneer years.
@@ -73,6 +77,7 @@ Traps that have each cost someone a wasted round of work, for anyone changing or
 - The first run after a shader change is slow while pipelines are built. Run it again before comparing. Alternate the two builds: background load moves results by 20 to 30%.
 - For a simulation change meant to keep history identical, write a save at the same year from both builds and compare the bytes.
 - Look at the other sessions' work before timing anything: a render or a benchmark elsewhere on the machine spoils both results. The graphics card also changes its clock between runs by up to 50%, so one run of each build proves nothing.
+- Time simulation speed on one save opened by both builds, the builds by turns (A, B, B, A) in one sitting. Two worlds grown apart have different numbers of places, and timings from different hours once showed a branch 25% faster that was 12% slower.
 - To find what costs time in the simulation, use the "where a saved world" test and `tools/profile-samples.py`. The normal binary is stripped: link a copy without `-s` to get function names, which also resolves a crash address from the Windows event log.
 
 ## Drawing and first-run stalls
@@ -100,6 +105,9 @@ Traps that have each cost someone a wasted round of work, for anyone changing or
 - Models marked `waterside` bring a flat patch of water (`water()` in `structures_work.py`). It pokes out of a river that falls, and sinking the model drowns the model too. `SceneryAssets._without_water` drops the patch: add a model there when the game sets it on its own water.
 - A flash check counts camera movement as flashing. Let a flight finish before measuring.
 - A dark tint over a black field bands: an 8-bit gradient of near-black colour shows one-level steps as bars on black. Keep such a layer hidden until the field it darkens is lit (`title.gd` does this for the shade).
+- To stand something on the ground, take the close surface only over known land; elsewhere the coarse one is what is drawn. Relief is drawn 12 times its height, so measure a distance to the camera with the drawn radius.
+- `RiverMaskMirror` holds rivers that are not drawn: reaches through a lake, and the end of a reach past its mouth (`NearestDirHit::past`, 1 where nothing of it is left). Waders first stood in dry grass there.
+- Lake ice begins to show at about 0.06 of cover, long before a shader's word for "frozen".
 - What the snapshot of one planet worked out must not be drawn on the next. After a load, the river beds and lakes of the world before stood in the new land as spikes and pits for a second or two. Compare `Snapshot::planet_serial` before you use a kept result (`SimCore::drop_rivers_of_another_planet`).
 - Look up what grows at a place with `cell_info`, not from a chapter's `habitat`: that one names what the chapter is about, and the land drawn at the spot can be another biome. Volcanoes a player sets in the ages burn out when the age closes, so dark ground must ask for cold ones too (`LifeSetting`, `lava_km`).
 - Transparent things are sorted by the middle of each one, so a sheet of water that reaches the horizon can be drawn over steam that rises from it. Give the water a lower `render_priority` than what stands on it (`LifeScene.mat`).
