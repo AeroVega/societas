@@ -37,7 +37,7 @@ STEP = 0.0075
 
 # True length (metres) of each, and the units it is built in.
 LENGTH = {"furrowback": (136.0, 2.04), "trenchweaver": (184.0, 3.30), "floewinder": (112.0, 2.72), "veilwing": (28.0, 2.10),
-          "mirewallow": (52.0, 2.10), "salt_buckler": (36.0, 2.26), "gloamstrider": (22.0, 2.40), "skerryback": (232.0, 2.16),
+          "mirewallow": (52.0, 2.10), "ornadon": (48.0, 2.72), "gloamstrider": (22.0, 2.40), "skerryback": (232.0, 2.16),
           "cave_mouth": (16.0, 2.0), "bones": (10.0, 2.0)}      # (bones are laid down at the length of whose they were)
 
 
@@ -190,77 +190,233 @@ def cup(w, root, normal, radius, height, base, lip, sides=12, pleated=False):
 
 # --- The eight --------------------------------------------------------------------------------------------
 
+# The furrowback's hull from tail to lip: (y, half width, height of the middle, half height).
+FURROW_HULL = ((-1.06, 0.004, 0.066, 0.004), (-0.92, 0.036, 0.078, 0.034), (-0.72, 0.082, 0.098, 0.074), (-0.45, 0.140, 0.124, 0.122),
+               (-0.15, 0.184, 0.146, 0.162), (0.20, 0.205, 0.160, 0.182), (0.55, 0.206, 0.170, 0.186), (0.74, 0.220, 0.180, 0.186), (0.84, 0.251, 0.192, 0.181), (0.92, 0.288, 0.200, 0.176))
+# (the last rows flare it into an oval mouth, half again as wide as it is tall)
+# Its four pairs of fins: where each is rooted along it, and how long it is.
+FURROW_FINS = ((0.50, 0.37), (0.22, 0.39), (-0.07, 0.36), (-0.35, 0.30))
+
+
 def furrowback():
-    """A swimmer in sand: a wedge of a head, plates that shed the grains, oars, and a row of chimneys on its
-    back that stand clear of the sand to breathe."""
-    s = Solid((0, -1.12, -0.16), (0.62, 1.06, 0.36), STEP)
-    s.tube([(0, 0.97, 0.010, 0.055, 0.016, 0.014), (0, 0.90, 0.022, 0.150, 0.040, 0.030), (0, 0.74, 0.040, 0.215, 0.090, 0.060), (0, 0.50, 0.050, 0.235, 0.135, 0.085),
-            (0, 0.15, 0.052, 0.250, 0.158, 0.095), (0, -0.20, 0.050, 0.225, 0.140, 0.085), (0, -0.55, 0.042, 0.158, 0.100, 0.062), (0, -0.84, 0.030, 0.082, 0.056, 0.036),
-            (0, -1.04, 0.018, 0.026, 0.020, 0.014)][::-1], 0.03, 54)
-    s.ball((0, 0.93, 0.012), (0.185, 0.085, 0.016), 0.05)                      # the lip of the shovel
-    s.ball((0.115, 0.80, 0.075), (0.045, 0.11, 0.030), 0.06, (-10, 0, 14))     # brows over eyes it no longer has
-    s.tube([(0, 0.62, 0.165, 0.030, 0.03, 0.03), (0, 0.30, 0.205, 0.036, 0.03, 0.03), (0, -0.10, 0.190, 0.032, 0.03, 0.03), (0, -0.50, 0.140, 0.022, 0.02, 0.02), (0, -0.86, 0.082, 0.010, 0.010, 0.010)][::-1], 0.08, 30)
-    holes = []
-    for i, y in enumerate((0.46, 0.33, 0.20, 0.07, -0.06)):                    # the chimneys
-        h = 0.052 - 0.006 * abs(i - 1.5)
-        top = 0.222 - 0.02 * abs(y - 0.22) / 0.3 + h
-        s.tube([(0, y, 0.17, 0.040, 0.040, 0.040), (0, y - 0.012, top - 0.01, 0.026, 0.024, 0.024), (0, y - 0.016, top, 0.028, 0.026, 0.026)], 0.03, 10)
-        holes.append((0, y - 0.018, top + 0.004))
-    oars = []
-    for y, long in ((0.56, 0.24), (0.32, 0.30), (0.06, 0.31), (-0.20, 0.28), (-0.44, 0.22)):
-        x0 = 0.205 - max(0.0, -0.05 - y) * 0.16
-        path = [(x0 - 0.03, y, 0.030), (x0 + long * 0.45, y - 0.035, 0.000), (x0 + long, y - 0.115, -0.028)]
-        chain(s, [(*path[0], 0.055, 0.062, 0.042), (*path[1], 0.075, 0.052, 0.022), (*path[2], 0.060, 0.074, 0.011)], 0.045, 7)
-        oars.append(path)
-    s.work()
-    for h in holes:
-        s.ball(h, (0.014, 0.012, 0.030), 0.004, cut=True)
-    ob = meshed(s, "furrowback")
-    p, n = el.points(ob)
-    part, along, hold = limb_marks(p, mirrored(oars), 0.35)
-    edge_x = np.interp(p[:, 1], [-1.04, -0.84, -0.55, -0.2, 0.15, 0.5, 0.74, 0.97], [0.026, 0.082, 0.158, 0.225, 0.25, 0.235, 0.215, 0.10])
-    limb = (np.abs(p[:, 0]) > edge_x * 1.02) & (part > 0) & (p[:, 1] > -0.66)
-    hold = np.where(limb, hold, 0.0)
-    back = step(-0.15, 0.25, n[:, 2]) * (1 - step(0.90, 0.95, p[:, 1])) * np.where(limb, 0.0, 1.0)
-    around = np.arctan2(p[:, 0], np.maximum(p[:, 2] - 0.0, 0.004)) * 0.21
-    h, e, own = scales(1.2 - p[:, 1], around, 0.080, 0.092)
-    ridge = np.abs(p[:, 0]) < 0.034
-    back *= np.where(ridge, 0.35, 1.0)
-    rough = fbm(p * 9.0, 3, 4)
-    swell(ob, back * 0.0150 * h + 0.0030 * rough + 0.0035 * np.where(limb, noise(p * np.array([1.0, 34.0, 1.0]), 8), 0.0))
-    fewer(ob, 82000)
-    p, n = el.points(ob)
-    part, along, hold = limb_marks(p, mirrored(oars), 0.35)
-    limb = (np.abs(p[:, 0]) > np.interp(p[:, 1], [-1.04, -0.84, -0.55, -0.2, 0.15, 0.5, 0.74, 0.97], [0.03, 0.086, 0.165, 0.235, 0.262, 0.246, 0.225, 0.11])) & (part > 0) & (p[:, 1] > -0.66)
-    hold = np.where(limb, hold, 0.0)
-    back = step(-0.15, 0.25, n[:, 2]) * np.where(limb, 0.0, 1.0)
-    around = np.arctan2(p[:, 0], np.maximum(p[:, 2], 0.004)) * 0.21
-    h, e, own = scales(1.2 - p[:, 1], around, 0.080, 0.092)
-    sand, rust, umber, pale = (0.56, 0.40, 0.235), (0.40, 0.205, 0.095), (0.115, 0.068, 0.040), (0.68, 0.56, 0.40)
-    rgb = mix(sand, rust, np.clip(0.25 + 0.75 * own + 0.35 * fbm(p * 4.0, 5, 3), 0, 1))
-    rgb = mix(rgb, umber, back * (1 - e) * 0.8)
-    rgb = mix(rgb, pale, back * step(0.55, 1.0, h) * e * 0.38)                       # worn bright at the free edges
-    rgb = mix(rgb, (0.61, 0.47, 0.33), (1 - back) * 0.75)
-    rgb = mix(rgb, umber, 0.55 * step(0.10, 0.02, np.abs(p[:, 0])) * step(0.17, 0.23, p[:, 2]))   # the chimneys are stained
-    rgb = mix(rgb, (0.30, 0.17, 0.10), 0.6 * hold * step(0.7, 1.0, along))
-    # Dark seams where the web of the oar folds over its supporting rays.
-    grooves = np.cos(135 * p[:, 1] + 42 * np.abs(p[:, 0]))
-    rgb = mix(rgb, umber, 0.65 * hold * step(0.1, 0.95, grooves))
-    rgb *= (0.88 + 0.24 * fbm(p * 15.0, 12, 3))[:, None]
-    el.paint(ob, rgb, np.where(limb, 0.22, 0.05), 0.28 + 0.72 * el.open_sky(ob, 0.22, 36))
-    marks(ob, np.where(limb, part, 0), along, hold)
-    # Raised flues keep the airways open when the shovel pitches down. Worn ridges shed sand aft.
+    """A swimmer in sand with no eyes: a mouth as wide as itself ringed with teeth, shield plates no spear gets
+    through, four pairs of ribbed fins to haul itself along, and a row of horned chimneys to breathe by."""
+    hy, hw, hz, hh = np.array(FURROW_HULL).T
+    lip = float(hy[-1])
+    sand, rust, umber, pale = (0.64, 0.37, 0.15), (0.46, 0.21, 0.072), (0.16, 0.075, 0.032), (0.86, 0.65, 0.38)
+    rng = el.rng_of("furrowback")
+
+    def around(y, a, out=0.0, lift=0.0):
+        """A point on the hull at y, a radians round from the top, `out` proud of it."""
+        w, z, h = np.interp(y, hy, hw), np.interp(y, hy, hz), np.interp(y, hy, hh)
+        return Vector(((w + out) * math.sin(a), y, z + (h + out) * math.cos(a) + lift))
+
+    def tone(base, k):
+        return tuple(mix(base, rust if k < 0 else pale, np.array([abs(k)]))[0])
+
+    out = []
+
+    # The hull under the plates, the lip turned inward, and the throat going back into the dark.
     w = el.Leaves()
-    for i, hole in enumerate(holes):
-        cup(w, hole, (0, -0.26, 1), 0.033, 0.055 + 0.014 * (2 - abs(i - 2)), umber, pale, 20, pleated=True)
-        for side in (-1, 1):
-            _, y, z = hole
-            w.stalk([(side * 0.018, y, z - 0.01), (side * 0.07, y - 0.045, z - 0.035),
-                     (side * 0.15, y - 0.12, z - 0.105)], [0.021, 0.016, 0.004],
-                    lambda t: (0.47 - 0.18 * t, 0.25 - 0.1 * t, 0.10), lambda t: 0.06, 9)
-    vents = w.make("Flues", 0.08)
-    marks(vents)
-    return [ob, vents]
+    sides = 64
+    rings = [(y, 1.0, 0.0, mix(umber, rust, 0.35)) for y in np.linspace(-1.06, lip, 70)]
+    rings += [(lip + 0.016, 0.955, 0.0, rust), (lip + 0.020, 0.885, 0.0, pale), (lip + 0.004, 0.815, 0.0, sand)]
+    for i in range(1, 22):      # the gullet, ribbed ring by ring
+        t = i / 21
+        rings.append((lip - 0.66 * t, 0.815 - 0.55 * t - 0.075 * (i % 2), -0.02 * t,
+                      tuple(mix((0.125, 0.045, 0.022), (0.004, 0.002, 0.002), float(step(0.0, 0.75, t))) * (1.0 - 0.45 * (i % 2)))))
+    verts, faces, colors = [], [], []
+    for r, (y, scale, drop, colour) in enumerate(rings):
+        cy = min(float(y), lip)
+        width, mid, high = np.interp(cy, hy, hw), np.interp(cy, hy, hz), np.interp(cy, hy, hh)
+        for k in range(sides):
+            a = math.tau * k / sides
+            crease = 1.0 - (0.055 * (k % 2) if r > 72 else 0.0)
+            verts.append((width * scale * crease * math.sin(a), float(y), mid + drop + high * scale * crease * math.cos(a)))
+            colors.append(tuple(colour))
+            if r:
+                j, m = (r - 1) * sides + k, (r - 1) * sides + (k + 1) % sides
+                faces.append((j, m, m + sides, j + sides))
+    faces.append(tuple(range(len(verts) - sides, len(verts))))
+    w.add(verts, faces, lambda i: colors[i], 0.05)
+    hull = w.make("Hull")
+    marks(hull)
+    out.append(hull)
+
+    # The armour: rows of thick shields, each lying over the one behind, a keel down it and a pale worn edge.
+    w = el.Leaves()
+
+    def plate(y, a, wide, long, rise, base, point=1.0):
+        """Its root at y and angle a, `wide` radians to each side, reaching `long` back toward the tail."""
+        us, vs = 9, 7
+        verts, faces, colors = [], [], []
+        shade = rng.uniform(-0.75, 0.45)
+        for layer in (1, 0):      # the face, then the underside
+            for i in range(vs):
+                v = i / (vs - 1)
+                for j in range(us):
+                    u = j / (us - 1) * 2 - 1
+                    broad = wide * (1.0 - 0.20 * v ** 3)
+                    back = long * v * (1.0 - 0.42 * point * abs(u) ** 1.7)
+                    keel = 0.0075 * math.exp(-(u / 0.2) ** 2) * math.sin(math.pi * min(v * 0.85 + 0.1, 1.0))
+                    crown = 0.007 * (1.0 - u * u)
+                    high = 0.006 + rise * v ** 1.3 + crown + keel if layer else -0.008 + rise * v ** 1.3 * 0.35
+                    verts.append(around(y - back, a + u * broad, high))
+                    edge = max(float(step(0.66, 0.98, np.array([v]))[0]), float(step(0.74, 1.0, np.array([abs(u)]))[0]))
+                    c = mix(base, umber, 0.40 * (1.0 - float(step(0.0, 0.42, np.array([v]))[0])))
+                    c = mix(c, rust if shade < 0 else pale, abs(shade) * 0.55)
+                    if not layer:
+                        c = mix(c, umber, 0.6)
+                    grain = 0.86 + 0.28 * abs(math.sin(u * 17.0 + shade * 40.0) * math.sin(u * 5.3 + v * 2.0))
+                    c = c * grain
+                    colors.append(tuple(mix(c, pale, 0.8 * edge * layer)))
+            start = len(verts) - us * vs
+            for i in range(1, vs):
+                for j in range(1, us):
+                    q = start + i * us + j
+                    f = (q - us - 1, q - us, q, q - 1)
+                    faces.append(f[::-1] if layer else f)
+        rim = [i * us for i in range(vs)] + [(vs - 1) * us + j for j in range(1, us)] + [i * us + us - 1 for i in range(vs - 2, -1, -1)]
+        for p, q in zip(rim[:-1], rim[1:]):
+            faces.append((q, p, p + us * vs, q + us * vs))
+        w.add(verts, faces, lambda i: colors[i], 0.02)
+
+    y, row = -0.93, 0      # from the tail forward, so each row lies over the last
+    while y < lip - 0.03:
+        girth = float(np.interp(y, hy, hw))
+        long = 0.070 + 0.68 * girth
+        count = 10
+        for k in range(count):
+            a = (k + 0.5 * (row % 2) - count / 2 + 0.25) / count * 4.6
+            plate(y + rng.uniform(-0.008, 0.008), a, 0.285, long * rng.uniform(0.94, 1.06), 0.016 + 0.15 * girth, sand)
+        y += long * 0.50
+        row += 1
+    # The collar: a last ring of hooked plates round the mouth, their points reaching past the lip.
+    for k in range(17):
+        a = math.tau * k / 17
+        plate(lip + 0.002, a, 0.22, 0.17, 0.026, sand, 1.5)
+        # ..and drawn out into a flat, three-edged point that overhangs the mouth and turns in.
+        for off, far, size in ((0.0, 0.092, 1.0), (math.pi / 17, 0.052, 0.62)):
+            at = a + off
+            span = 0.125 * size
+            verts = [around(lip - 0.035, at - span, 0.020), around(lip - 0.035, at, 0.046), around(lip - 0.035, at + span, 0.020), around(lip - 0.035, at, -0.008),
+                     around(lip, at - span * 0.5, 0.010) + Vector((0, far * 0.45, 0)), around(lip, at, 0.028) + Vector((0, far * 0.52, 0)),
+                     around(lip, at + span * 0.5, 0.010) + Vector((0, far * 0.45, 0)), around(lip, at, -0.012) + Vector((0, far * 0.40, 0)),
+                     around(lip, at, -0.040 * size) + Vector((0, far, 0))]
+            faces = [(i, (i + 1) % 4, 4 + (i + 1) % 4, 4 + i) for i in range(4)] + [(4 + i, 4 + (i + 1) % 4, 8) for i in range(4)]
+            colours = [tuple(mix(sand, umber, 0.3))] * 4 + [sand, tuple(mix(sand, pale, 0.7)), sand, rust, pale]
+            w.add(verts, faces, lambda i: colours[i], 0.02)
+    armour = w.make("Armour", 0.035)
+    for f_ in armour.data.polygons:
+        f_.use_smooth = False
+    marks(armour)
+    out.append(armour)
+
+    # Teeth: ring behind ring down the throat, every one hooked inward and back.
+    w = el.Leaves()
+    for ring, (depth, scale, long, count) in enumerate(((-0.004, 0.815, 0.082, 34), (0.070, 0.720, 0.064, 30), (0.150, 0.620, 0.050, 24),
+                                                        (0.240, 0.520, 0.040, 20), (0.340, 0.425, 0.030, 16))):
+        width, mid, high = np.interp(lip, hy, hw), np.interp(lip, hy, hz), np.interp(lip, hy, hh)
+        for k in range(count):
+            a = math.tau * (k + 0.5 * (ring % 2)) / count
+            ray = Vector((width * math.sin(a), 0, high * math.cos(a)))
+            y_ = lip - depth
+            size = long * (1.0 if k % 2 == 0 else 0.68) * rng.uniform(0.88, 1.12)
+            root = Vector((0, y_, mid)) + ray * (scale + 0.02)
+            bend = Vector((0, y_ + size * 0.55, mid)) + ray * (scale - size * 1.9)
+            tip = Vector((0, y_ + size * 0.35, mid)) + ray * (scale - size * 4.3)
+            dim = 1.0 - 0.17 * ring
+            w.stalk([root, bend, tip], [size * 0.24, size * 0.14, 0.0008],
+                    lambda t, d=dim: tuple(mix(rust, (0.90, 0.72, 0.44), min(t * 1.5, 1.0)) * d), lambda t: 0.06, 5)
+    teeth = w.make("Teeth")
+    for f_ in teeth.data.polygons:
+        f_.use_smooth = False
+    marks(teeth)
+    out.append(teeth)
+
+    # Chimneys: stacks of collars that stand clear of the sand, each with a tusk of a horn swept back from it.
+    w = el.Leaves()
+    for i, y in enumerate((0.70, 0.52, 0.34, 0.16, -0.02)):
+        tall = (0.150, 0.166, 0.174, 0.158, 0.138)[i]
+        root = around(y, 0.0, -0.01)
+        up = Vector((0, 0.16, 1.0)).normalized()
+        profile = [(0.098, 0.00), (0.078, 0.16), (0.058, 0.30)]
+        for k in range(4):
+            r = 0.058 - 0.0055 * k
+            profile += [(r * 0.74, 0.34 + 0.155 * k), (r * 1.05, 0.40 + 0.155 * k), (r, 0.46 + 0.155 * k)]
+        profile += [(0.043, 0.99), (0.040, 1.04), (0.025, 1.035), (0.020, 0.80), (0.004, 0.62)]
+        side = up.orthogonal().normalized()
+        other = up.cross(side)
+        n_ = 24
+        verts, faces, colors = [], [], []
+        for level, (r, h) in enumerate(profile):
+            for k in range(n_):
+                a = math.tau * k / n_
+                rough = 1.0 + 0.05 * math.sin(a * 7 + level * 2.3 + i)
+                verts.append(root + (side * math.cos(a) + other * math.sin(a)) * r * 1.16 * rough + up * tall * h)
+                crest = level > 2 and level < len(profile) - 5 and (level - 3) % 3 != 0
+                c = mix(sand, pale, 0.45) if crest else mix(umber, rust, 0.5)
+                if level >= len(profile) - 5:
+                    c = np.array(pale) if level < len(profile) - 3 else np.array((0.012, 0.005, 0.003))
+                colors.append(tuple(c))
+                if level:
+                    j, m = (level - 1) * n_ + k, (level - 1) * n_ + (k + 1) % n_
+                    faces.append((j, m, m + n_, j + n_))
+        faces.append(tuple(range(len(verts) - n_, len(verts))))
+        w.add(verts, faces, lambda q: colors[q], 0.02)
+        for x in (-1, 1):
+            base = root + up * tall * 0.24 + Vector((x * 0.025, 0.005, 0))
+            path = [base,
+                    Vector((x * 0.125, y - 0.075, base.z + 0.022)),
+                    Vector((x * 0.205, y - 0.200, base.z - 0.010)),
+                    Vector((x * 0.245, y - 0.300, base.z - 0.052))]
+            line = spline([(*q, 0, 0, 0) for q in path], 12)[:, :3]
+            w.stalk([Vector(q) for q in line], [max(0.052 * (1 - t) ** 0.85, 0.0008) for t in np.linspace(0, 1, 12)],
+                    lambda t: tuple(mix(mix(umber, rust, 0.7), pale, float(step(0.25, 1.0, np.array([t]))[0]))), lambda t: 0.02, 10)
+    flues = w.make("Flues", 0.09)
+    marks(flues)
+    out.append(flues)
+
+    # Fins: thick ribbed limbs reaching out, down and back, to dig in and haul.
+    for i, (y, long) in enumerate(FURROW_FINS):
+        width = float(np.interp(y, hy, hw))
+        for side in (1, -1):
+            path = [(side * (width - 0.070), y + 0.010, 0.150), (side * (width + long * 0.24), y - long * 0.15, 0.150),
+                    (side * (width + long * 0.56), y - long * 0.44, 0.094), (side * (width + long * 0.82), y - long * 0.82, 0.050),
+                    (side * (width + long * 0.90), y - long * 1.10, 0.032)]
+            rows, cols = 40, 42
+            line = spline([(*q, 0, 0, 0) for q in path], rows)[:, :3]
+            verts, faces, colors, along = [], [], [], []
+            for r in range(rows):
+                t = r / (rows - 1)
+                d = Vector(line[min(r + 1, rows - 1)] - line[max(r - 1, 0)]).normalized()
+                flat = d.cross(Vector((0, 0, 1))).normalized()
+                up = flat.cross(d).normalized()
+                thick = float(np.interp(t, [0.0, 0.18, 0.45, 0.72, 0.90, 1.0], [0.105, 0.092, 0.064, 0.066, 0.052, 0.012]))
+                deep = float(np.interp(t, [0.0, 0.18, 0.45, 0.72, 0.90, 1.0], [0.105, 0.080, 0.050, 0.033, 0.018, 0.005]))
+                for k in range(cols):
+                    a = math.tau * k / cols
+                    ridge = abs(math.sin((a + t * 0.9) * 7.0)) ** 0.5
+                    swelled = 0.86 + 0.20 * ridge
+                    q = Vector(line[r]) + (flat * math.cos(a) * thick + up * math.sin(a) * deep) * swelled
+                    verts.append(q)
+                    along.append(t)
+                    c = mix(umber, mix(rust, sand, 0.55 + 0.45 * math.sin(a * 3.0 + t * 7.0 + i)), ridge ** 1.6)
+                    band = 0.82 + 0.30 * abs(math.sin(t * 31.0 + math.sin(a * 4.0)))
+                    colors.append(tuple(mix(c * band, pale, 0.5 * float(step(0.82, 1.0, np.array([t]))[0]) * ridge)))
+                    if r:
+                        j, m = (r - 1) * cols + k, (r - 1) * cols + (k + 1) % cols
+                        f = (j, m, m + cols, j + cols)
+                        faces.append(f[::-1])
+            faces.append(tuple(range((rows - 1) * cols, rows * cols)))
+            w = el.Leaves()
+            w.add(verts, faces, lambda q: colors[q], 0.22)
+            # (the root is buried under the plates; it turns about FURROW_FINS in BeastView.HIPS)
+            fin = w.make("Fin%d%d" % (i, side > 0), 0.06)
+            t = np.array(along)
+            marks(fin, 2 * i + (1 if side > 0 else 2), t, step(0.0, 0.42, t))
+            out.append(fin)
+    return out
 
 
 def trenchweaver():
@@ -860,78 +1016,301 @@ def mirewallow():
     return [ob, gills, garden]
 
 
-def salt_buckler():
-    """A walking dome of fitted plates, white with the salt it wades in, and a spade of a lip to scrape it."""
-    s = Solid((0, -1.32, -0.02), (0.68, 1.02, 1.14), STEP)
-    s.ball((0, -0.120, 0.560), (0.520, 0.730, 0.480), 0.02)
-    s.work()
-    s.ball((0, -0.120, 0.080), (0.90, 1.20, 0.300), 0.05, cut=True)
-    s.work()
-    s.ball((0, -0.120, 0.420), (0.575, 0.790, 0.075), 0.06)                         # the hem of the shell
-    s.tube([(0, 0.500, 0.480, 0.210, 0.170, 0.170), (0, 0.660, 0.470, 0.165, 0.140, 0.140), (0, 0.780, 0.450, 0.150, 0.130, 0.125), (0, 0.885, 0.390, 0.128, 0.090, 0.095), (0, 0.955, 0.325, 0.135, 0.050, 0.055), (0, 0.985, 0.285, 0.130, 0.030, 0.030)][::-1], 0.05, 30)
-    s.ball((0, 0.760, 0.575), (0.135, 0.135, 0.040), 0.05, (-18, 0, 0))             # a cap of plate on the head
-    s.ball((0.105, 0.830, 0.480), (0.030, 0.036, 0.030), 0.03)
-    s.tube([(0.120, 0.720, 0.400, 0.030, 0.030, 0.030), (0.175, 0.800, 0.300, 0.024, 0.024, 0.024), (0.165, 0.910, 0.235, 0.012, 0.012, 0.012)], 0.02, 16)    # two pegs that turn the crust
-    s.tube([(0, -0.760, 0.430, 0.200, 0.110, 0.110), (0, -0.960, 0.340, 0.185, 0.070, 0.065), (0, -1.150, 0.255, 0.165, 0.042, 0.038), (0, -1.270, 0.210, 0.090, 0.022, 0.020)][::-1], 0.05, 26)
-    fore = [(0.300, 0.330, 0.460), (0.330, 0.350, 0.240), (0.330, 0.365, 0.030)]
-    hind = [(0.310, -0.480, 0.460), (0.345, -0.500, 0.240), (0.345, -0.480, 0.030)]
-    for leg, r in ((fore, 0.108), (hind, 0.124)):
+# The ornadon's shell: a dome over (0, OR_Y, OR_Z), with these half widths across, along and up.
+OR_Y, OR_Z, OR_A, OR_B, OR_C = -0.14, 0.58, 0.62, 0.82, 0.73
+
+
+def ornadon():
+    """A gentle giant of the cold forests: a high dome of ringed, knobbed shields frosted with snow, pillar legs,
+    a long low neck to browse the firs with, a soft muzzle between two curved tusks, a gold blaze round each
+    mild eye and a broad flat tail."""
+    hide, fold, pale = (0.290, 0.195, 0.125), (0.095, 0.060, 0.038), (0.54, 0.41, 0.28)
+    tan, russet, cream, groove = (0.43, 0.260, 0.135), (0.27, 0.090, 0.042), (0.70, 0.55, 0.36), (0.075, 0.038, 0.022)
+    snow, ivory, gold = (0.84, 0.86, 0.90), (0.70, 0.57, 0.37), (0.85, 0.36, 0.010)
+    rng = el.rng_of("ornadon")
+    centre = Vector((0.0, OR_Y, OR_Z))
+
+    def head_at(x, y, z):
+        """Where a point of the head, laid out about (0, 1.04, 0.56), ends up: drawn in close on a short neck."""
+        return (x * 1.14, 0.895 + (y - 1.04) * 0.64, 0.585 + (z - 0.56) * 0.88)
+
+    def egg(at, r):
+        return (*head_at(*at), r[0] * 1.14, r[1] * 0.74, r[2] * 0.95)
+
+    def dome(turn, high, out=0.0):
+        """A point of the shell, `turn` round from ahead, `high` up from its rim (both radians), `out` proud of it."""
+        p = Vector((OR_A * math.cos(high) * math.sin(turn), OR_B * math.cos(high) * math.cos(turn), OR_C * math.sin(high)))
+        n = Vector((p.x / OR_A ** 2, p.y / OR_B ** 2, p.z / OR_C ** 2)).normalized()
+        # The rim lifts over the shoulders, where the neck and forelegs come out.
+        lift = 0.075 * max(math.cos(turn), 0.0) ** 2 * (1.0 - math.sin(high)) ** 2
+        return centre + p + n * out + Vector((0, 0, lift))
+
+    # The body: skin under the shell, pillar legs, the long neck and the head.
+    s = Solid((0, -0.92, -0.02), (0.64, 1.52, 1.02), STEP)
+    s.ball((0, -0.14, 0.640), (0.400, 0.630, 0.240), 0.06)
+    s.tube([(0, 0.360, 0.660, 0.235, 0.205, 0.215), (0, 0.580, 0.655, 0.190, 0.180, 0.200), (0, 0.720, 0.630, 0.152, 0.145, 0.170),
+            (0, 0.830, 0.600, 0.130, 0.124, 0.140)], 0.05, 30)
+    # The head: a broad crown and cheeks running into a short, blunt muzzle.
+    def lump(at, r, k, turn=(0, 0, 0)):
+        e = egg(at, r)
+        s.ball(e[:3], e[3:], k, turn)
+
+    lump((0, 1.040, 0.560), (0.135, 0.155, 0.125), 0.05, (-20, 0, 0))
+    s.tube([egg((0, 1.040, 0.555), (0.130, 0.110, 0.100)), egg((0, 1.170, 0.490), (0.114, 0.100, 0.092)), egg((0, 1.270, 0.420), (0.110, 0.094, 0.078)),
+            egg((0, 1.315, 0.385), (0.096, 0.072, 0.064))], 0.04, 30)
+    lump((0.054, 1.280, 0.385), (0.068, 0.080, 0.064), 0.025)                        # the fat of the upper lip
+    lump((0.096, 1.090, 0.622), (0.042, 0.066, 0.030), 0.03, (-20, 0, 0))            # the brow over the eye
+    lump((0.090, 1.095, 0.478), (0.052, 0.095, 0.054), 0.04, (-26, 0, 0))            # the root of the tusk
+    s.tube([egg((0, 0.985, 0.485), (0.090, 0.050, 0.056)), egg((0, 1.140, 0.392), (0.076, 0.034, 0.042)), egg((0, 1.255, 0.322), (0.060, 0.024, 0.028))], 0.015, 24)
+    fore = [(0.270, 0.390, 0.580), (0.385, 0.440, 0.310), (0.425, 0.475, 0.040)]
+    hind = [(0.270, -0.520, 0.580), (0.370, -0.555, 0.310), (0.400, -0.535, 0.040)]
+    for leg, r in ((fore, 0.160), (hind, 0.166)):
         (x0, y0, z0), (x1, y1, z1), (x2, y2, z2) = leg
-        s.tube([(x2, y2, z2, r * 1.10, r * 1.10, r * 1.10), (x1, y1, z1, r * 0.92, r * 0.95, r * 0.95), (x0, y0, z0, r * 1.25, r * 1.35, r * 1.35)], 0.05, 18)
-        for a in (-42, 0, 42):
+        s.tube([(x2, y2, z2, r * 1.12, r * 1.16, r * 1.16), (x2, y2, z2 + 0.085, r * 0.93, r * 0.95, r * 0.95),
+                (x1, y1, z1, r * 0.94, r * 0.98, r * 0.98), (x0, y0, z0, r * 0.88, r * 1.15, r * 1.15)], 0.05, 30)
+        for a in (-52, -18, 18, 52):
             t = math.radians(a)
-            s.ball((x2 + r * 1.02 * math.sin(t), y2 + r * 1.02 * math.cos(t), 0.032), (0.036, 0.034, 0.040), 0.012)
+            s.ball((x2 + r * 0.98 * math.sin(t), y2 + r * 1.06 * math.cos(t), 0.042), (0.052, 0.060, 0.052), 0.018)
     s.floor(0.0)
-    ob = meshed(s, "salt_buckler")
+    s.work()
+    s.ball(head_at(0.030, 1.352, 0.412), (0.012, 0.012, 0.009), 0.005, cut=True)      # nostrils
+    s.tube([(*head_at(x, y, z), r, t, t) for x, y, z, r, t in ((0.000, 1.385, 0.338, 0.085, 0.006), (0.064, 1.300, 0.336, 0.056, 0.006),
+                                                               (0.104, 1.180, 0.405, 0.032, 0.005), (0.112, 1.085, 0.446, 0.022, 0.003))], 0.006, 24, cut=True)
+    ob = meshed(s, "ornadon")
     legs = mirrored([fore, hind])
 
     def where(p):
-        part, along, hold = limb_marks(p, legs, 0.5)
-        leg = (p[:, 2] < 0.40) & (np.abs(p[:, 0]) > 0.17) & (p[:, 1] < 0.56) & (p[:, 1] > -0.70)
+        part, along, hold = limb_marks(p, legs, 0.45)
+        leg = (p[:, 2] < 0.56) & (np.abs(p[:, 0]) > 0.20) & (p[:, 1] < 0.68) & (p[:, 1] > -0.78)
         return part, along, np.where(leg, hold, 0.0), leg
 
-    def plated(p):
-        # Rings of plates, each row turned half a plate from the last.
-        q = (p - np.array([0, -0.12, 0.30])) / np.array([0.52, 0.73, 0.70])
-        high = np.arctan2(q[:, 2], np.hypot(q[:, 0], q[:, 1]))
-        turn = np.arctan2(q[:, 0], q[:, 1])
-        row = np.floor(high / 0.170)
-        count = np.maximum(np.round(30 * np.cos(np.clip((row + 0.5) * 0.170, 0, 1.45))), 3)
-        c = turn / math.tau * count + 0.5 * (row % 2)
-        u, v = (c - np.floor(c)) * 2 - 1, (high / 0.170 - row) * 2 - 1
-        near = np.maximum(np.maximum(np.abs(u), np.abs(v)), (np.abs(u) + np.abs(v)) * 0.68)
-        own = (np.abs(np.sin(row * 12.9898 + np.floor(c) * 78.233)) * 43758.5453) % 1.0
-        return near, own
+    def wrinkles(p):
+        # Creases ringing the neck and gathering at the knees and ankles, and a cracked hide between.
+        neck = step(0.55, 0.70, p[:, 1]) * step(1.05, 0.90, p[:, 1])
+        rings = np.abs(np.sin((p[:, 1] - 0.45 * p[:, 2]) * 95.0 + 2.5 * noise(p * 9, 4)))
+        knee = np.exp(-((p[:, 2] - 0.31) / 0.075) ** 2) + np.exp(-((p[:, 2] - 0.11) / 0.035) ** 2)
+        knee = knee * step(0.22, 0.30, np.abs(p[:, 0])) * step(0.80, 0.60, p[:, 1])
+        bands = np.abs(np.sin(p[:, 2] * 150.0 + 3.0 * noise(p * 12, 6)))
+        crack = np.minimum(np.abs(noise(p * 22.0, 7)) * 4, 1)
+        return (1 - np.minimum(rings * 2.4, 1)) * neck + (1 - np.minimum(bands * 2.4, 1)) * np.clip(knee, 0, 1), crack
+
     p, n = el.points(ob)
-    shell = step(0.36, 0.43, p[:, 2]) * step(0.60, 0.52, np.hypot(p[:, 0] * 1.35, p[:, 1] + 0.12) / 1.35) * step(0.66, 0.56, p[:, 1]) * step(-0.90, -0.80, p[:, 1])
-    near, own = plated(p)
-    bump = step(1.0, 0.86, near) * (0.70 + 0.30 * (1 - near ** 2)) + 0.35 * step(0.30, 0.10, near)
-    # Growth rings rise within each scute. The oldest are tipped with a knob of horn.
-    bump += 0.24 * np.cos(near * 18) + 1.5 * own * step(0.47, 0.02, near)
-    tail = step(-0.84, -0.92, p[:, 1])
-    th, te, town = scales(-p[:, 1], p[:, 0], 0.070, 0.085, 4)
-    hide = np.minimum(np.abs(noise(p * 17.0, 7)) * 5, 1)
-    swell(ob, shell * 0.021 * (bump - 0.5) + tail * step(-0.1, 0.4, n[:, 2]) * 0.012 * th - (1 - shell) * (1 - tail) * 0.004 * (1 - hide) + 0.002 * fbm(p * 14, 5, 3))
-    fewer(ob, 88000)
+    deep, crack = wrinkles(p)
+    swell(ob, -0.007 * deep - 0.0014 * (1 - crack) + 0.0028 * fbm(p * 9, 5, 3))
+    fewer(ob, 52000)
     p, n = el.points(ob)
     part, along, hold, leg = where(p)
-    shell = step(0.36, 0.43, p[:, 2]) * step(0.60, 0.52, np.hypot(p[:, 0] * 1.35, p[:, 1] + 0.12) / 1.35) * step(0.66, 0.56, p[:, 1]) * step(-0.90, -0.80, p[:, 1])
-    near, own = plated(p)
-    horn, rose, grey, salt = (0.30, 0.215, 0.140), (0.40, 0.215, 0.165), (0.150, 0.125, 0.105), (0.86, 0.84, 0.80)
-    rgb = mix(grey, mix(horn, rose, np.clip(own + 0.4 * fbm(p * 4, 8, 3), 0, 1)), np.maximum(shell, 0.4 * step(-0.86, -0.95, p[:, 1])))
-    rgb = mix(rgb, (0.060, 0.045, 0.036), 0.75 * shell * step(0.86, 0.98, near))
-    # Salt lies where brine dried: in the joints, on what faces up, and in a line where it wades.
-    white = np.clip(1.1 * step(0.15, 0.85, n[:, 2] + 0.55 * fbm(p * 7, 15, 4)) * shell * (0.45 + 0.55 * step(0.75, 0.95, near)) + 0.9 * step(0.26, 0.10, p[:, 2] + 0.05 * fbm(p * 9, 2, 3)) + 0.5 * shell * step(0.1, 0.6, fbm(p * 10, 44, 3)), 0, 1)
-    rgb = mix(rgb, salt, 0.85 * white)
-    rgb = mix(rgb, horn, shell * 0.55 * step(0.35, 0.95, -np.cos(near * 18)))
-    rgb = mix(rgb, salt, shell * step(0.38, 0.08, near))
-    eye = np.linalg.norm(np.abs(p) * np.array([1, 0, 0]) + p * np.array([0, 1, 1]) - np.array([0.130, 0.838, 0.486]), axis=1)
-    rgb = mix(rgb, (0.62, 0.31, 0.035), step(0.044, 0.034, eye))
-    rgb = mix(rgb, (0.010, 0.007, 0.005), step(0.032, 0.024, eye))
-    rgb = mix(rgb, (0.44, 0.38, 0.30), 0.7 * step(0.93, 0.98, p[:, 1]))
-    el.paint(ob, rgb, np.where(shell > 0.5, 0.0, 0.16), 0.30 + 0.70 * el.open_sky(ob, 0.3, 36, True))
-    marks(ob, np.where(leg, part, 0), along, hold)
-    return [ob]
+    deep, crack = wrinkles(p)
+    rgb = mix(hide, pale, np.clip(0.30 + 0.9 * fbm(p * 6, 8, 4), 0, 1) * 0.75)
+    rgb = mix(rgb, fold, np.clip(0.75 * deep + 0.30 * (1 - crack), 0, 0.85))
+    q = np.stack([p[:, 0] / 1.14, 1.04 + (p[:, 1] - 0.895) / 0.64, 0.56 + (p[:, 2] - 0.585) / 0.88], axis=1)     # head_at, undone
+    rgb = mix(rgb, pale, 0.6 * step(1.19, 1.31, q[:, 1]))                           # a paler muzzle
+    rgb = mix(rgb, pale, 0.45 * step(0.13, 0.02, p[:, 2]))
+    side = np.abs(q) * np.array([1, 0, 0]) + q * np.array([0, 1, 1])
+    blaze = np.linalg.norm((side - np.array([0.120, 1.075, 0.582])) * np.array([0.7, 0.85, 1.25]), axis=1) + 0.030 * fbm(p * 38, 19, 3)
+    rgb = mix(rgb, gold, 0.95 * step(0.074, 0.052, blaze) * step(0.050, 0.085, np.abs(q[:, 0])))
+    mouth = step(0.014, 0.004, np.abs(q[:, 2] - (0.338 + (1.33 - q[:, 1]) * 0.45))) * step(1.08, 1.16, q[:, 1])
+    rgb = mix(rgb, fold, 0.8 * mouth)
+    nostril = np.linalg.norm(side - np.array([0.030, 1.350, 0.412]), axis=1)
+    rgb = mix(rgb, (0.020, 0.012, 0.009), step(0.022, 0.011, nostril))
+    frost = step(0.45, 0.90, n[:, 2] + 0.45 * fbm(p * 13, 15, 4)) * step(0.16, 0.34, p[:, 2])
+    rgb = mix(rgb, snow, 0.45 * frost)
+    el.paint(ob, rgb, 0.12, 0.34 + 0.66 * el.open_sky(ob, 0.3, 32, True))
+    head = step(0.52, 0.66, p[:, 1]) * ~leg
+    marks(ob, np.where(leg, part, 0), along, hold, head)
+    out = [ob]
+
+    # The shell: its dark inner skin first, then the shields, each a ringed boss with a knob at its heart.
+    w = el.Leaves()
+    around_n, up_n = 72, 20
+    verts, faces = [], []
+    for i in range(up_n):
+        high = i / (up_n - 1) * math.pi / 2
+        for k in range(around_n):
+            verts.append(dome(math.tau * k / around_n, high, -0.012))
+            if i:
+                a, b = (i - 1) * around_n + k, (i - 1) * around_n + (k + 1) % around_n
+                faces.append((a, a + around_n, b + around_n, b))
+    faces = [f[::-1] for f in faces]
+    w.add(verts, faces, tuple(mix(tan, groove, 0.55)), 0.02)
+    base = len(verts)
+    under = [dome(math.tau * k / around_n, 0.0, -0.014) for k in range(around_n)] + [Vector((0, OR_Y, OR_Z + 0.06))]
+    w.add(under, [(k, (k + 1) % around_n, around_n) for k in range(around_n)], tuple(groove), 0.02)
+
+    # (radius, height, colour) from the edge of one shield to its knob
+    profile = ((1.10, -0.10, "groove"), (1.00, 0.12, "edge"), (0.90, 0.24, "ridge"), (0.76, 0.25, "body"), (0.68, 0.13, "groove"),
+               (0.60, 0.29, "ridge"), (0.47, 0.34, "body"), (0.39, 0.23, "groove"), (0.31, 0.39, "body"), (0.19, 0.55, "body"), (0.09, 0.74, "knob"))
+
+    def shield(turn, high, size, red):
+        mid = dome(turn, high)
+        east = (dome(turn + 0.02, high) - dome(turn - 0.02, high)).normalized()
+        north = (dome(turn, min(high + 0.02, 1.55)) - dome(turn, high - 0.02)).normalized()
+        up = east.cross(north).normalized()
+        if up.dot(mid - centre) < 0:
+            up = -up
+        north = up.cross(east).normalized()
+        bend = 0.5 * (1 / 0.60 + 1 / 0.75)
+        shade = rng.uniform(-0.12, 0.12)
+        body = mix(mix(tan, russet, red), cream if shade > 0 else russet, abs(shade) * 2.0)
+        colour = {"groove": tuple(mix(groove, russet, 0.30)), "edge": tuple(mix(body, groove, 0.30)), "body": tuple(body),
+                  "ridge": tuple(mix(body, cream, 0.62)), "knob": tuple(mix(cream, body, 0.25))}
+        sides = 24
+        verts, faces, colors = [], [], []
+        for level, (r, h, name) in enumerate(profile):
+            for k in range(sides):
+                a = math.tau * k / sides
+                # Six blunt corners, softened toward the knob.
+                corner = 1.0 + 0.075 * r * math.cos(6 * a)
+                x, y = math.cos(a) * size * r * corner, math.sin(a) * size * r * corner
+                drop = bend * (x * x + y * y) * 0.5
+                verts.append(mid + east * x + north * y + up * (h * size * 0.62 - drop + 0.006))
+                grain = 0.90 + 0.20 * abs(math.sin(a * 11.0 + level * 2.1 + shade * 50.0))
+                colors.append(tuple(c * grain for c in colour[name]))
+                if level:
+                    j, m = (level - 1) * sides + k, (level - 1) * sides + (k + 1) % sides
+                    faces.append((j, m, m + sides, j + sides))
+        verts.append(mid + up * (0.90 * size * 0.62 + 0.006))
+        colors.append(tuple(cream))
+        top = len(verts) - 1
+        faces += [(top - sides + k, top - sides + (k + 1) % sides, top) for k in range(sides)]
+        w.add(verts, faces, lambda i: colors[i], 0.02)
+
+    # Rows from the rim to the crown, each turned half a shield from the last, and as many as fit round it.
+    high, row = 0.135, 0
+    while high < 1.36:
+        ring = [dome(math.tau * k / 90, high) for k in range(91)]
+        round_it = sum((b - a).length for a, b in zip(ring[:-1], ring[1:]))
+        size = 0.090 - 0.010 * (high / 1.4)
+        count = max(int(round(round_it / (size * 2.02))), 5)
+        # Spaced by distance along the row, not by angle, so they stay the same size at the ends.
+        gone = np.concatenate([[0.0], np.cumsum([(b - a).length for a, b in zip(ring[:-1], ring[1:])])])
+        for k in range(count):
+            at = (k + 0.5 * (row % 2)) / count * round_it
+            turn = float(np.interp(at, gone, np.linspace(0, math.tau, 91)))
+            red = max(0.0, 1.05 - 1.05 * high) * (0.65 + 0.35 * rng.random())
+            shield(turn, high, size * rng.uniform(0.96, 1.04), red)
+        step_up = (dome(math.pi / 2, high + 0.01) - dome(math.pi / 2, high)).length / 0.01
+        high += size * 1.74 / max(step_up, 0.3)
+        row += 1
+    # The crest, where the rows close: shields along the ridge of the back, no skin between.
+    for turn, high in ((0.0, 1.38), (math.pi, 1.38), (math.pi / 2, 1.43), (-math.pi / 2, 1.43)):
+        shield(turn, high, 0.078, 0.0)
+    shield(0.0, math.pi / 2 - 0.001, 0.100, 0.0)
+    shell = w.make("Shell", 0.07)
+    # Snow settles on whatever faces the sky, deeper on the crown and in the joints.
+    p, n = el.points(shell)
+    col = np.array(w.c)
+    lit = 0.35 + 0.65 * el.open_sky(shell, 0.07, 24)
+    lying = step(0.50, 1.02, n[:, 2] + 0.55 * fbm(p * 9, 41, 4) + 0.75 * (p[:, 2] - 1.08))
+    dust = step(0.20, 0.65, fbm(p * 46, 43, 3) + 0.6 * n[:, 2] - 0.25)
+    col = mix(col, snow, np.clip(0.88 * lying + 0.30 * dust * step(0.0, 0.6, n[:, 2]), 0, 0.93))
+    el.paint(shell, col, 0.02, lit)
+    marks(shell)
+    out.append(shell)
+
+    # The hem: a heavy pale rim of worn plates round the foot of the dome.
+    w = el.Leaves()
+    plates = 34
+    for i in range(plates):
+        a, b = math.tau * i / plates, math.tau * (i + 1) / plates
+        line = [dome(a + (b - a) * t, 0.015, 0.006 + 0.012 * math.sin(math.pi * t)) for t in np.linspace(0.02, 0.98, 9)]
+        drop = [-0.016 - 0.008 * math.sin(math.pi * t) for t in np.linspace(0, 1, 9)]
+        tint = tuple(mix(cream, tan, rng.uniform(0.15, 0.65)))
+        w.stalk([q + Vector((0, 0, d)) for q, d in zip(line, drop)], [0.024 + 0.022 * math.sin(math.pi * t) ** 0.4 for t in np.linspace(0, 1, 9)],
+                lambda t, c=tint: tuple(mix(c, groove, 0.55 if t < 0.06 or t > 0.94 else 0.0)), lambda t: 0.02, 10)
+    # ..and soft drifts of old snow lying on the crown and caught along the hem.
+    for i in range(110):
+        turn = rng.uniform(0, math.tau)
+        crown = i < 60
+        high = math.asin(rng.uniform(0.86, 1.0)) if crown else rng.uniform(0.03, 0.07)
+        at = dome(turn, high, rng.uniform(0.022, 0.034) if crown else 0.040)
+        r = rng.uniform(0.012, 0.030) if crown else rng.uniform(0.010, 0.022)
+        w.bead(at, r, tuple(mix(snow, (0.66, 0.72, 0.82), rng.random() * 0.4)), 0.02, 0.30, (at - centre).normalized(), 2)
+    hem = w.make("Hem", 0.05)
+    marks(hem)
+    out.append(hem)
+
+    # The tail: a broad flat blade, shingled above, carried level.
+    w = el.Leaves()
+    spine = ((-0.86, 0.650, 0.270, 0.150), (-1.02, 0.645, 0.270, 0.110), (-1.20, 0.648, 0.210, 0.072),
+             (-1.38, 0.668, 0.130, 0.044), (-1.52, 0.692, 0.052, 0.022), (-1.58, 0.704, 0.006, 0.004))
+    ty, tz, tw, th = (np.array(c)[::-1] for c in zip(*spine))
+    rows, cols = 60, 48
+    verts, faces, colors, across = [], [], [], []
+    for r in range(rows):
+        y = -0.74 + (-1.58 + 0.74) * r / (rows - 1)
+        wide, z, thick = np.interp(y, ty, tw), np.interp(y, ty, tz), np.interp(y, ty, th)
+        for k in range(cols):
+            a = math.tau * k / cols
+            c_, s_ = math.cos(a), math.sin(a)
+            q = Vector((wide * math.copysign(abs(c_) ** 0.8, c_), y, z + thick * s_ * (1.0 if s_ > 0 else 0.6)))
+            verts.append(q)
+            if r:
+                j, m = (r - 1) * cols + k, (r - 1) * cols + (k + 1) % cols
+                faces.append((j, m, m + cols, j + cols))
+    faces.append(tuple(range((rows - 1) * cols, rows * cols))[::-1])
+    w.add(verts, faces, tuple(tan), 0.02)
+    # Overlapping leaves of horn down it.
+    y = -1.50
+    while y < -0.86:
+        wide = float(np.interp(y, ty, tw))
+        count = max(int(round(wide * 2 / 0.085)), 1)
+        for k in range(count + (0 if count == 1 else 1)):
+            u = 0.0 if count == 1 else (k / count) * 2 - 1
+            x = u * wide * 0.86
+            def on(px, py, lift):
+                ww, z, thick = float(np.interp(py, ty, tw)), float(np.interp(py, ty, tz)), float(np.interp(py, ty, th))
+                return Vector((px, py, z + thick * math.sqrt(max(1 - min(abs(px) / max(ww, 1e-4), 1.0) ** 2.5, 0.0)) + lift))
+            half, long = 0.048, 0.115
+            pts = [on(x - half, y + 0.040, 0.004), on(x, y + 0.062, 0.010), on(x + half, y + 0.040, 0.004),
+                   on(x + half * 0.75, y - long * 0.55, 0.014), on(x, y - long, 0.020), on(x - half * 0.75, y - long * 0.55, 0.014),
+                   on(x, y - long * 0.30, 0.024)]
+            tint = mix(tan, cream, rng.uniform(0.0, 0.55))
+            cols_ = [tuple(mix(tint, groove, 0.35))] * 3 + [tuple(mix(tint, cream, 0.5))] * 3 + [tuple(tint)]
+            w.add(pts, [(i, (i + 1) % 6, 6) for i in range(6)], lambda i: cols_[i], 0.02)
+        y += 0.078
+    tail = w.make("Tail", 0.05)
+    p, n = el.points(tail)
+    col = mix(np.array(w.c), snow, 0.75 * step(0.55, 1.0, n[:, 2] + 0.45 * fbm(p * 12, 51, 4)))
+    el.paint(tail, col, 0.02, 0.45 + 0.55 * el.open_sky(tail, 0.08, 24))
+    marks(tail, 0, 0, 0, -1.0)
+    out.append(tail)
+
+    # Tusks, eyes, lids and toenails.
+    w = el.Leaves()
+    nails = el.Leaves()
+    for side_ in (1, -1):
+        path = [head_at(*q) for q in ((0.096, 1.100, 0.478), (0.130, 1.165, 0.400), (0.152, 1.230, 0.305), (0.158, 1.295, 0.232), (0.148, 1.365, 0.208))]
+        line = spline([(x, y, z, 0, 0, 0) for x, y, z in path], 22)[:, :3]
+        w.stalk([Vector((q[0] * side_, q[1], q[2])) for q in line], [0.036 * (1 - 0.82 * t ** 1.6) for t in np.linspace(0, 1, 22)],
+                lambda t: tuple(mix((0.30, 0.20, 0.11), ivory, min(t * 2.2, 1.0))), lambda t: 0.1, 14)
+        hit = BVHTree.FromObject(ob, bpy.context.evaluated_depsgraph_get()).ray_cast(Vector((side_ * 0.5, head_at(0, 1.110, 0)[1], head_at(0, 0, 0.570)[2])), Vector((-side_, 0, 0)))[0]
+        x = abs(hit.x) if hit else 0.118
+        eye = Vector((side_ * (x - 0.004), head_at(0, 1.110, 0)[1], head_at(0, 0, 0.570)[2]))
+        w.bead(eye, 0.022, (0.012, 0.007, 0.004), 0.5, 0.55, (side_, 0.25, 0.05), 3)
+        w.bead(eye + Vector((side_ * 0.012, 0.007, 0.006)), 0.0042, (0.85, 0.82, 0.75), 0.5, level=2)
+        for lift, r, arc in ((0.019, 0.0085, 1.0), (-0.019, 0.0055, 0.7)):      # heavy, mild lids
+            lid = [eye + Vector((side_ * (0.004 + 0.006 * math.sin(math.pi * t)), 0.030 - 0.060 * t, lift * (0.25 + 0.75 * math.sin(math.pi * t) * arc)))
+                   for t in np.linspace(0, 1, 9)]
+            w.stalk(lid, [r * (0.5 + 0.5 * math.sin(math.pi * t)) for t in np.linspace(0, 1, 9)], lambda t: tuple(mix(hide, fold, 0.45)), lambda t: 0.2, 7)
+    for i, (leg, r) in enumerate(((fore, 0.160), (fore, 0.160), (hind, 0.166), (hind, 0.166))):
+        side_ = 1 if i % 2 == 0 else -1
+        x2, y2, _ = leg[2]
+        nails = el.Leaves()
+        for a in (-52, -18, 18, 52):
+            t = math.radians(a)
+            out_way = Vector((math.sin(t) * side_, math.cos(t), 0))
+            root = Vector((x2 * side_, y2, 0.052)) + Vector((out_way.x * (r * 0.98 + 0.035), out_way.y * (r * 1.06 + 0.035), 0))
+            nails.stalk([root, root + out_way * 0.022 + Vector((0, 0, -0.016)), root + out_way * 0.034 + Vector((0, 0, -0.045))],
+                        [0.030, 0.023, 0.004], lambda t: tuple(mix((0.32, 0.23, 0.15), ivory, t)), lambda t: 0.05, 10)
+        claw = nails.make("Nails%d" % i)
+        q, _ = el.points(claw)
+        marks(claw, (1 if side_ > 0 else 2) + (0 if i < 2 else 2), 1.0, 1.0)
+        out.append(claw)
+    face = w.make("Face")
+    marks(face, 0, 0, 0, 1.0)
+    out.append(face)
+    return out
 
 
 def gloamstrider():
@@ -1267,7 +1646,7 @@ def bones():
     return [ob, ribs]
 
 
-KINDS = {f.__name__: f for f in (furrowback, trenchweaver, floewinder, veilwing, mirewallow, salt_buckler, gloamstrider, skerryback, cave_mouth, bones)}
+KINDS = {f.__name__: f for f in (furrowback, trenchweaver, floewinder, veilwing, mirewallow, ornadon, gloamstrider, skerryback, cave_mouth, bones)}
 
 
 # --- Out ------------------------------------------------------------------------------------------------

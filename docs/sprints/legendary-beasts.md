@@ -16,7 +16,7 @@ The bestiary portraits show the current models. The distant views, films and mea
 | --- | --- |
 | ![Furrowback](../legendary-beasts/furrowback.jpg) | ![Trenchweaver](../legendary-beasts/trenchweaver.jpg) |
 | ![Floewinder](../legendary-beasts/floewinder.jpg) | ![Veilwing](../legendary-beasts/veilwing.jpg) |
-| ![Mirewallow](../legendary-beasts/mirewallow.jpg) | ![Salt buckler](../legendary-beasts/salt_buckler.jpg) |
+| ![Mirewallow](../legendary-beasts/mirewallow.jpg) | ![Ornadon](../legendary-beasts/ornadon.jpg) |
 | ![Gloamstrider](../legendary-beasts/gloamstrider.jpg) | ![Skerryback](../legendary-beasts/skerryback.jpg) |
 
 **From farther off,** where a player would first notice something:
@@ -56,13 +56,13 @@ Measured with the planets a new game really makes (the default climate and grid)
 | Floewinder | 76% | 1.62% | 14.5% |
 | Veilwing | 98% | 1.14% | 5.7% |
 | Mirewallow | 84% | 1.06% | 5.4% |
-| Salt buckler | 74% | 1.03% | 2.9% |
+| Ornadon | 61% | 0.88% | 2.6% |
 | Gloamstrider | 61% | 0.81% | 4.0% |
 | Skerryback | 63% | 0.85% | 8.1% |
 
 So a player starts about twelve worlds for each one that holds a legend, and that world hides it somewhere on a whole planet. Seeing all eight naturally would take about 250 worlds on average. Suitable country alone says almost nothing: averaged over the kinds, 82% of planets have a home, and almost 99% of those homes are empty.
 
-**What the seeds themselves hold** (a spoiler, for testing): of default seeds 1 to 128, ten have a living kind: 7 and 32 gloamstrider, 30 and 58 salt buckler, 40, 84 and 126 floewinder, 83 veilwing, 98 mirewallow, 99 furrowback.
+**What the seeds themselves hold** (a spoiler, for testing): of default seeds 1 to 128, these have a living kind: 7 and 32 gloamstrider, 32 ornadon too (its new odds were surveyed to seed 64 only), 40, 84 and 126 floewinder, 83 veilwing, 98 mirewallow, 99 furrowback.
 
 **The first calibration was wrong.** It used small test worlds with a coarse climate. On the game's own planets the furrowback then lived on 5.9% of worlds and the floewinder on 0.08%. The numbers above are after calibrating again on the real planets.
 
@@ -73,7 +73,7 @@ Four of those worlds were run to year 1,200 with nothing placed and nothing else
 | Seed | Kind | Animals at year 0 to 1,200 | Born, died | Nearest village | What people know |
 | --- | --- | --- | --- | --- | --- |
 | 7 | Gloamstrider | 17 left, 28 at most | 312, 315 | 28 km | Seen in 938, a story abroad in 941, a custom by 972 |
-| 30 | Salt buckler | 16 left, 25 at most | 227, 234 | 3,799 km | Nothing |
+| 30 | Salt buckler (before the ornadon rework) | 16 left, 25 at most | 227, 234 | 3,799 km | Nothing |
 | 32 | Gloamstrider | 20 left, 27 at most | 289, 294 | 14,459 km | Nothing |
 | 40 | Floewinder | 14 left, 15 at most | 134, 132 | 729 km | Nothing. An earlier lineage there ended before people |
 
@@ -108,7 +108,7 @@ Populations hold for centuries by themselves, and three of the four were never d
 
 **A mirewallow 2,657 km away** was seen in 876 ("took it for a mud bank until it opened its mouth"). It cost three lives in 879 and two in 981, and by 1002 the people had learned to "cross where the water runs now, never where it stands". Their fields and towns had by then taken 30% of its country, and its numbers fell from 16 to 11.
 
-**A salt buckler 4,755 km away** was never met in 1,100 years.
+**A salt buckler (now the ornadon, then of the salt flats) 4,755 km away** was never met in 1,100 years.
 
 **Belief and fact stay apart.** A people that has not met its animal for 120 years calls it "only a story", while it may still be there. An animal can end with nobody noticing. Bones of a kind that died out before people are explained by whoever finds them ("They take them for the ribs of a buried boat").
 
@@ -128,7 +128,7 @@ Populations hold for centuries by themselves, and three of the four were never d
 | Floewinder | 2.04 | 1.83 |
 | Veilwing | 12.37 | 12.39 |
 | Mirewallow | 12.95 | 12.96 |
-| Salt buckler | 3.77 | 3.76 |
+| Salt buckler (since reworked as the ornadon) | 3.77 | 3.76 |
 | Gloamstrider | 4.33 | 4.35 |
 | Skerryback | 2.01 | 1.80 |
 
@@ -155,6 +155,8 @@ Each frame result is the mean of two passes of 400 frames, taken in turn, with t
 - **They hide when time runs fast.** Above one week a second they are not drawn, because a season would pass in moments. Pause or slow down to look.
 - **Fishing.** A stranded giant feeds a village and fear sends boats round. Catches themselves do not change.
 - **Save version.** This branch writes version 62. Versions 51 to 60 load. Open PR #118 (Living ecology) writes 61, which this branch refuses in words, so that neither reads the other's worlds wrongly. Whichever is merged second takes in the other's part and removes `kUnmergedSaveVersion`.
+
+**Later rework: the ornadon.** The salt buckler became the ornadon, a docile browser of the boreal forest with a new model. The measurements below that name the salt buckler were taken before that. The rarity row is from a new 64-seed survey.
 
 ## Playtest guide
 

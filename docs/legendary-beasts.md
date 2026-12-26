@@ -10,9 +10,9 @@ Adult measurements are for a planet with Earth's gravity and air. "Home" is the 
 
 ### Furrowback, of the sand seas
 
-![A furrowback turning over in the dunes](legendary-beasts/furrowback.jpg)
+![A furrowback hauling itself over the dunes](legendary-beasts/furrowback.jpg)
 
-- **Body:** 136 m. A wedge of a head, plates the colour of the dunes that shed the grains, oars for limbs, and a row of chimneys on its back that stay clear of the sand to breathe.
+- **Body:** 136 m. No eyes. A gaping oval mouth ringed with teeth, hard shield plates the colour of the dunes that a spear can hardly get through, four pairs of ribbed fins that it hauls itself along with, and a row of horned chimneys on its back that stay clear of the sand to breathe.
 - **Home:** 1.2 million km² of hot, level, all but rainless sand.
 - **Food and role:** it sieves sand for buried roots, seeds and the small things that live on them, and turns the dunes over as it goes.
 - **Why so large:** loose sand carries its weight on every side, a large body holds water and heat through a poor season, and nothing hunts it. One animal needs about 30,000 km².
@@ -68,17 +68,17 @@ Adult measurements are for a planet with Earth's gravity and air. "Home" is the 
 - **People:** it turns boats over in still water. They learn to cross where the water runs.
 - **Life:** 180 years.
 
-### Salt buckler, of the salt flats
+### Ornadon, of the cold forests
 
-![A salt buckler on the crust](legendary-beasts/salt_buckler.jpg)
+![An ornadon browsing in a snowbound forest](legendary-beasts/ornadon.jpg)
 
-- **Body:** 36 m. A dome of fitted plates, white with salt, and a spade of a lip to scrape the crust.
-- **Home:** 350,000 km² of dry, level ground within about 80 km of salt lakes with no outlet.
-- **Food and role:** it crops salt plants and breaks the crust, where new ones take root.
-- **Why so large:** poor food needs a large gut and long digestion, and the shell stores minerals and water.
-- **Moving:** on foot, slowly, a few steps between long stops.
-- **People:** defensive, and the kind most easily hunted, because everyone can see it and it cannot run.
-- **Life:** 140 years. Its shell outlasts it.
+- **Body:** 48 m. A high dome of ringed, knobbed shields frosted with snow, over pillar legs. A short neck, a stubby soft-lipped face between two curved tusks, a gold blaze round each mild eye, and a broad flat tail.
+- **Home:** 1.2 million km² of level, closed boreal forest.
+- **Food and role:** a plant eater. It browses fir and spruce and breaks lanes through the trees that others walk and regrowth fills.
+- **Why so large:** poor winter food needs a large gut and long digestion, and a large body holds its heat.
+- **Moving:** on foot, slowly, with long stops to feed. It leaves deep round holes in the snow.
+- **People:** docile, though its size frightens those who do not know it. People who see it tend to settle near. It cannot run.
+- **Life:** 180 years. Its shell outlasts it.
 
 ### Gloamstrider, of the caves
 
@@ -115,7 +115,7 @@ The nearest beast can be heard from up to 10 km away. Listen for a few seconds a
 | Floewinder | A territorial bark that drops into a growl and echoes over the ice |
 | Veilwing | A hollow booming call with a wavering high note over it |
 | Mirewallow | A wet, rolling croak as its throat empties |
-| Salt buckler | A pair of grinding grunts and the hiss of escaping breath |
+| Ornadon | A pair of grinding grunts and the hiss of escaping breath |
 | Gloamstrider | Knuckles on stone, then a low bellow that rolls back from the cave walls |
 | Skerryback | A great breath and a long, falling moan |
 

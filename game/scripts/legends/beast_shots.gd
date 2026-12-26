@@ -7,8 +7,8 @@ extends "res://scripts/settlement_shots.gd"
 # What to catch it at: its period and the moment in it (BeastView._live), how far off the close picture stands
 # (body lengths), from which side (degrees from its nose) and how high (degrees).
 const POSES := {
-	"furrowback": [150.0, 0.30, 1.45, 125.0, 24.0], "trenchweaver": [170.0, 0.34, 1.55, 100.0, 30.0], "floewinder": [95.0, 0.33, 1.45, 60.0, 22.0],
-	"veilwing": [26.0, 0.14, 5.8, 70.0, 50.0], "mirewallow": [120.0, 0.25, 2.3, 50.0, 26.0], "salt_buckler": [80.0, 0.20, 3.2, 65.0, 18.0],
+	"furrowback": [150.0, 0.30, 1.35, 38.0, 17.0], "trenchweaver": [170.0, 0.34, 1.55, 100.0, 30.0], "floewinder": [95.0, 0.33, 1.45, 60.0, 22.0],
+	"veilwing": [26.0, 0.14, 5.8, 70.0, 50.0], "mirewallow": [120.0, 0.25, 2.3, 50.0, 26.0], "ornadon": [100.0, 0.65, 2.3, 60.0, 9.0],
 	"gloamstrider": [1.0, 0.0, 5.2, 19.0, 16.0], "skerryback": [420.0, 0.35, 1.55, 62.0, 24.0]}
 const FILM_FPS := 15
 const FILM_S := 6.0

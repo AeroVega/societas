@@ -60,7 +60,7 @@ void move(inout vec3 p, inout vec3 n, vec2 uv, vec2 uv2) {
 	const vec3 X = vec3(1.0, 0.0, 0.0), Y = vec3(0.0, 1.0, 0.0), Z = vec3(0.0, 0.0, 1.0);
 	vec3 hip = limb > 0 && limb <= 12 ? hips[limb - 1] : vec3(0.0);
 	if (kind == 0) {
-		if (limb > 0) {      // five pairs of oars, the stroke running from the head back
+		if (limb > 0) {      // four pairs of fins, the stroke running from the head back
 			float ph = g - row * 1.05;
 			turn(p, n, hip, Y, -side * hold * effort * (0.05 + 0.30 * max(cos(ph), 0.0)));
 			turn(p, n, hip, Z, side * hold * effort * 0.52 * sin(ph));
@@ -132,14 +132,15 @@ void move(inout vec3 p, inout vec3 n, vec2 uv, vec2 uv2) {
 	} else if (kind == 5) {
 		if (limb > 0) {
 			float ph = g + (limb == 1 ? 1.5708 : limb == 2 ? 4.7124 : limb == 3 ? 0.0 : 3.1416);
-			turn(p, n, vec3(hip.x, hip.y, 0.46), X, hold * effort * 0.30 * sin(ph));
-			p.z += hold * effort * 0.075 * max(cos(ph), 0.0);
+			turn(p, n, hip, X, hold * effort * 0.23 * sin(ph));
+			p.z += hold * effort * 0.065 * max(cos(ph), 0.0);
 		} else {
-			float neck = smoothstep(0.50, 0.74, p.y);
-			turn(p, n, vec3(0.0, 0.50, 0.50), X, -neck * (0.20 * act + 0.03 * sin(T * 0.6)));
-			turn(p, n, vec3(0.0, 0.50, 0.45), Z, neck * act * 0.20 * sin(T * 0.45));
-			float tail = smoothstep(-0.80, -1.0, p.y);
-			turn(p, n, vec3(0.0, -0.80, 0.42), Z, tail * 0.12 * sin(T * 0.4 + g));
+			// (uv2.y marks the neck and head 1 and the tail -1, so the shell over them holds still)
+			float neck = smoothstep(0.52, 0.76, p.y) * clamp(uv2.y, 0.0, 1.0);
+			turn(p, n, vec3(0.0, 0.52, 0.66), X, -neck * (0.17 * act + 0.025 * sin(T * 0.5)));
+			turn(p, n, vec3(0.0, 0.52, 0.66), Z, neck * act * 0.16 * sin(T * 0.33));
+			float tail = smoothstep(-0.86, -1.20, p.y) * clamp(-uv2.y, 0.0, 1.0);
+			turn(p, n, vec3(0.0, -0.84, 0.65), Z, tail * 0.10 * sin(T * 0.35 + g));
 			p.z += effort * 0.010 * sin(g * 2.0) * smoothstep(0.0, 0.4, p.z);
 			p.x += effort * 0.016 * sin(g) * smoothstep(0.2, 0.6, p.z);
 		}

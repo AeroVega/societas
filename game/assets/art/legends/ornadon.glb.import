@@ -3,13 +3,13 @@
 importer="scene"
 importer_version=1
 type="PackedScene"
-uid="uid://tlhcw26mr0uj"
-path="res://.godot/imported/salt_buckler.glb-3aae3de306e3e2e0f020657a52ac0212.scn"
+uid="uid://d0033xvev5e4g"
+path="res://.godot/imported/ornadon.glb-5857496086dcbcaaff462467b875160f.scn"
 
 [deps]
 
-source_file="res://assets/art/legends/salt_buckler.glb"
-dest_files=["res://.godot/imported/salt_buckler.glb-3aae3de306e3e2e0f020657a52ac0212.scn"]
+source_file="res://assets/art/legends/ornadon.glb"
+dest_files=["res://.godot/imported/ornadon.glb-5857496086dcbcaaff462467b875160f.scn"]
 
 [params]
 

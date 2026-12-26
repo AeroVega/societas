@@ -15,7 +15,7 @@ const MOST := [2, 3, 4]         # animals drawn at once, by graphics preset
 const CAVE_SCALE := 4.0
 const CLEAR_KM := 0.046 * CAVE_SCALE         # no trees this near a cave's yard
 const FASTEST := 1.6 / 52.0     # years a second: past this a season goes by too fast for an animal to be seen
-const ORDER := ["furrowback", "trenchweaver", "floewinder", "veilwing", "mirewallow", "salt_buckler", "gloamstrider", "skerryback"]
+const ORDER := ["furrowback", "trenchweaver", "floewinder", "veilwing", "mirewallow", "ornadon", "gloamstrider", "skerryback"]
 # unit: metres to one unit of its model. loop: radius (m) of its round. pace: metres a second. stride: metres.
 # track: half width and length of its trail (m). body: half width and length where the water meets it, and how
 # far ahead of the middle that lies. deep: metres of sea it needs.
@@ -25,16 +25,16 @@ const KINDS := {
 	"floewinder": {"unit": 112.0 / 2.72, "loop": 150.0, "pace": 2.4, "stride": 52.0, "sea": true, "deep": 65.0, "body": Vector3(7.2, 36.0, 4.0), "murk": 0.11},
 	"veilwing": {"unit": 28.0 / 2.10, "loop": 240.0, "pace": 8.0, "stride": 104.0},
 	"mirewallow": {"unit": 52.0 / 2.10, "loop": 70.0, "pace": 0.55, "stride": 14.4, "track": Vector2(18.4, 200.0)},
-	"salt_buckler": {"unit": 36.0 / 2.26, "loop": 220.0, "pace": 0.85, "stride": 13.6, "track": Vector2(10.4, 700.0)},
+	"ornadon": {"unit": 48.0 / 2.72, "loop": 240.0, "pace": 0.7, "stride": 16.0, "track": Vector2(15.0, 800.0)},
 	"gloamstrider": {"unit": 22.0 / 2.40, "loop": 40.0, "pace": 0.55, "stride": 7.6},
 	"skerryback": {"unit": 232.0 / 2.16, "loop": 420.0, "pace": 1.1, "stride": 184.0, "sea": true, "deep": 120.0, "body": Vector3(42.0, 76.0, 12.0), "murk": 0.060},
 }
 # Where each limb is rooted, in the model's units (assets/art/src/legendary_beasts.py), the right one of each pair.
 const HIPS := {
-	"furrowback": [Vector3(0.175, 0.56, 0.03), Vector3(0.175, 0.32, 0.03), Vector3(0.175, 0.06, 0.03), Vector3(0.151, -0.20, 0.03), Vector3(0.113, -0.44, 0.03)],
+	"furrowback": [Vector3(0.14, 0.50, 0.15), Vector3(0.14, 0.22, 0.15), Vector3(0.12, -0.07, 0.15), Vector3(0.09, -0.35, 0.15)],
 	"floewinder": [Vector3(0.08, 0.78, -0.05), Vector3(0.07, -0.52, -0.04), Vector3(0.01, -1.29, 0.0)],
 	"mirewallow": [Vector3(0.23, 0.33, 0.12), Vector3(0.17, -0.30, 0.11)],
-	"salt_buckler": [Vector3(0.30, 0.33, 0.46), Vector3(0.31, -0.48, 0.46)],
+	"ornadon": [Vector3(0.27, 0.39, 0.58), Vector3(0.27, -0.52, 0.58)],
 	"gloamstrider": [Vector3(0.26, 0.43, 0.63), Vector3(0.29, 0.26, 0.58), Vector3(0.30, 0.07, 0.56), Vector3(0.29, -0.11, 0.55), Vector3(0.27, -0.26, 0.52), Vector3(0.256, 0.67, 0.521)],
 	"skerryback": [Vector3(0.40, 0.42, -0.11), Vector3(0.03, -0.94, -0.012)],
 }
@@ -372,9 +372,9 @@ func _live(a: Dictionary, delta: float, frame: float, slow: bool, sun: Vector3) 
 		"mirewallow":
 			c = fposmod((_clock + a.own) / 120.0, 1.0)
 			want = {"effort": 1.0 - smoothstep(0.42, 0.50, c) * (1.0 - smoothstep(0.92, 1.0, c)), "act": 0.0, "sink": 0.04 * unit + 0.10 * unit * smoothstep(0.50, 0.60, c) * (1.0 - smoothstep(0.88, 0.96, c))}
-		"salt_buckler":
-			c = fposmod((_clock + a.own) / 80.0, 1.0)
-			var feeding := smoothstep(0.40, 0.46, c) * (1.0 - smoothstep(0.93, 1.0, c))
+		"ornadon":
+			c = fposmod((_clock + a.own) / 100.0, 1.0)
+			var feeding := smoothstep(0.30, 0.40, c) * (1.0 - smoothstep(0.93, 1.0, c))
 			want = {"effort": 1.0 - feeding, "act": feeding, "sink": 0.0}
 		"gloamstrider":
 			want.effort = night      # by day it keeps to the dark of the mouth
@@ -668,7 +668,7 @@ func _trace(row: Dictionary) -> Dictionary:
 	var bones: bool = row.what == "bones"
 	if bones and kind in ["trenchweaver", "gloamstrider"]:
 		return {}      # a ring in a cliff, a leg in a cave's wall: too small to be seen from here
-	var remains := "salt_buckler" if kind == "salt_buckler" else "bones"      # that one leaves its dome
+	var remains := "ornadon" if kind == "ornadon" else "bones"      # that one leaves its dome
 	if bones and _mesh(remains) == null:
 		return {}
 	if kind == "gloamstrider" and not bones and _mesh("cave_mouth") == null:
@@ -683,7 +683,7 @@ func _trace(row: Dictionary) -> Dictionary:
 	t.node = _place(t)
 	if bones:
 		var length: float = SimCore.beast_kinds()[ORDER.find(kind)].length_m
-		t.rocks = [[_still(t.node, remains, 1.0 if remains == kind else length * 0.085), Vector2.ZERO, Vector2.RIGHT.rotated(rng.randf() * TAU), 6.8 if remains == kind else -0.15]]
+		t.rocks = [[_still(t.node, remains, 1.0 if remains == kind else length * 0.085), Vector2.ZERO, Vector2.RIGHT.rotated(rng.randf() * TAU), 11.0 if remains == kind else -0.15]]
 		_lay_rocks(t)
 	elif k.has("track"):
 		t.ribbon = _ribbon_node(t.node, kind, k.track.x)

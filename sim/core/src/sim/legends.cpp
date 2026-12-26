@@ -44,8 +44,8 @@ constexpr KindRules kRules[kKinds] = {
      3.0e4, 8.0e5, 1.5e6, 30, 120.0, 1.7e-4, 60.0, 180.0, 60.0, 0.004, 0.0028, 0.0, 0.0, 0.05},
     {"mirewallow", "Mirewallow", "the old one in the water", false, Temper::Defensive, 52.0, 24.0, 0.7, 0.0, 180.0, 30.0, 0.070,
      9.0e3, 2.5e5, 5.0e5, 24, 40.0, 2.8e-4, 60.0, 60.0, 45.0, 0.012, 0.0024, 0.0012, 3.0, 0.10},
-    {"salt_buckler", "Salt buckler", "the walking hill", false, Temper::Defensive, 36.0, 30.0, 1.0, 0.0, 140.0, 22.0, 0.075,
-     1.6e4, 3.5e5, 6.0e5, 24, 60.0, 6.5e-4, 60.0, 200.0, 70.0, 0.010, 0.0060, 0.0003, 2.0, 0.60},
+    {"ornadon", "Ornadon", "the walking hill", false, Temper::Peaceful, 48.0, 70.0, 1.0, 0.0, 180.0, 28.0, 0.065,
+     3.0e4, 1.2e6, 2.0e6, 24, 60.0, 1.2e-3, 60.0, 200.0, 70.0, 0.010, 0.0060, 0.0, 0.0, 0.10},
     {"gloamstrider", "Gloamstrider", "the knocking in the hill", false, Temper::Peaceful, 22.0, 0.45, 0.9, 0.0, 110.0, 16.0, 0.085,
      1.0e4, 3.0e5, 5.0e5, 28, 12.0, 7.0e-4, 60.0, 120.0, 32.0, 0.010, 0.0010, 0.0, 0.0, 0.0},
     {"skerryback", "Skerryback", "the island that dives", true, Temper::Peaceful, 232.0, 2400.0, 0.0, 0.0, 400.0, 60.0, 0.030,
@@ -88,7 +88,6 @@ Habitats::Habitats(SocietyWorld &world) : generation_(world.generation()) {
     cell_km_ = 1.0746 * std::sqrt(4.0 * 3.14159265358979 / n) * world.radius_km();
     cave_.assign(static_cast<size_t>(n), 0.0f);
     cold_.assign(static_cast<size_t>(n), 0.0f);
-    brine_.assign(static_cast<size_t>(n), 0);
     shelf_.assign(static_cast<size_t>(n), 0);
     // Rock that water dissolves lies in belts a few hundred kilometres wide, where old warm seas stood.
     const GradientNoise lime(hash64(world.seed() ^ 0x11335707ull));
@@ -118,7 +117,7 @@ Habitats::Habitats(SocietyWorld &world) : generation_(world.generation()) {
         if (wb <= 0.0) return sum[static_cast<size_t>(a)];
         return sum[static_cast<size_t>(a)] * (1.0 - t) + sum[static_cast<size_t>(b)] * t;
     };
-    std::vector<int32_t> coast, brine;
+    std::vector<int32_t> coast;
     for (int c = 0; c < n; ++c) {
         const bool sea = world.height_m(c) <= 0.0;
         if (sea) {
@@ -129,11 +128,9 @@ Habitats::Habitats(SocietyWorld &world) : generation_(world.generation()) {
                     coast.push_back(c);
                     break;
                 }
-        } else if (world.drainage().salt_lake(c)) {
-            brine.push_back(c);
         }
     }
-    // Rings out from the coasts over the sea, and from the salt lakes over the land.
+    // Rings out from the coasts over the sea.
     const auto spread = [&](std::vector<int32_t> ring, std::vector<uint8_t> &mark, double km, bool over_sea) {
         for (const int32_t c : ring) mark[static_cast<size_t>(c)] = 1;
         for (int r = static_cast<int>(std::ceil(km / cell_km_)); r > 0 && !ring.empty(); --r) {
@@ -149,7 +146,6 @@ Habitats::Habitats(SocietyWorld &world) : generation_(world.generation()) {
         }
     };
     spread(std::move(coast), shelf_, 1300.0, true);
-    spread(std::move(brine), brine_, 80.0, false);
 }
 
 double Habitats::cell_km2(const SocietyWorld &world, int cell) {
@@ -187,8 +183,10 @@ double Habitats::fit(SocietyWorld &world, int kind, int cell) const {
             return wet * ramp(1200.0, 1700.0, rain) * ramp(9.0, 15.0, t) * (1.0 - ramp(1.2, 3.6, world.slope_m_per_km(cell))) *
                    (1.0 - ramp(350.0, 700.0, h));
         }
-        case kSaltBuckler:  // the crust and the salt plants round a lake with no way out
-            return brine_[c] ? band(-6.0, 1.0, 27.0, 33.0, t) * (1.0 - ramp(330.0, 520.0, rain)) * (1.0 - ramp(8.0, 20.0, world.slope_m_per_km(cell))) : 0.0;
+        case kOrnadon:  // the fir and spruce of the cold north and south, on ground it can walk
+            return world.land(cell).biome == kBiomeBorealForest
+                       ? ramp(0.2, 0.45, world.land(cell).forest) * (1.0 - ramp(8.0, 22.0, world.slope_m_per_km(cell))) * (1.0 - ramp(1400.0, 2400.0, h))
+                       : 0.0;
         case kGloamstrider:  // caves: limestone in hills, with rain enough to have carved it and to carry food down
             return cave_[c] * ramp(500.0, 900.0, rain) * ramp(1.0, 7.0, t) * band(3.0, 8.0, 45.0, 80.0, world.slope_m_per_km(cell)) *
                    band(60.0, 200.0, 2200.0, 3000.0, h);

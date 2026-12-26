@@ -308,7 +308,7 @@ TEST_CASE("legends: a home is a climate, a relief and a depth, never a place on 
                 case legends::kFloewinder: right = right && t < 4.0 && t > -9.0; break;  // never warm water
                 case legends::kVeilwing: right = right && t > 20.5 && rain > 1700.0; break;
                 case legends::kMirewallow: right = right && rain > 1000.0 && h < 700.0; break;
-                case legends::kSaltBuckler: right = right && rain < 520.0; break;
+                case legends::kOrnadon: right = right && t > -3.0 && t < 3.0 && rain >= 250.0; break;
                 case legends::kGloamstrider: right = right && h > 60.0 && rain > 500.0; break;
                 case legends::kSkerryback: right = right && t < 19.0; break;
                 default: break;
@@ -324,12 +324,12 @@ TEST_CASE("legends: a home is a climate, a relief and a depth, never a place on 
     CHECK(kinds >= 6);
 }
 
-TEST_CASE("legends: a mild flat land with no desert, forest, salt or ice has no home for any land kind") {
+TEST_CASE("legends: a mild flat land with no desert, forest or ice has no home for any land kind") {
     Land l;
     SocietyWorld w;
     l.world(w);
     const auto homes = w.habitats().homes(w);
-    for (const int k : {legends::kFurrowback, legends::kVeilwing, legends::kMirewallow, legends::kSaltBuckler, legends::kGloamstrider})
+    for (const int k : {legends::kFurrowback, legends::kVeilwing, legends::kMirewallow, legends::kOrnadon, legends::kGloamstrider})
         CHECK_MESSAGE(homes[static_cast<size_t>(k)].empty(), legends::rules(k).id);
     CHECK(homes[legends::kFloewinder].empty());  // (a sea at 15 C)
     Society s;
@@ -341,8 +341,8 @@ TEST_CASE("legends: a mild flat land with no desert, forest, salt or ice has no 
 }
 
 TEST_CASE("legends: weight costs length under strong gravity, and thick air holds up a wing") {
-    CHECK(legends::body_scale(legends::kSaltBuckler, 1.0, 1.0) == doctest::Approx(1.0));
-    CHECK(legends::body_scale(legends::kSaltBuckler, 1.5, 1.0) < 0.7);
+    CHECK(legends::body_scale(legends::kOrnadon, 1.0, 1.0) == doctest::Approx(1.0));
+    CHECK(legends::body_scale(legends::kOrnadon, 1.5, 1.0) < 0.7);
     CHECK(legends::body_scale(legends::kSkerryback, 1.5, 1.0) == doctest::Approx(1.0));  // the water carries it
     CHECK(legends::body_scale(legends::kVeilwing, 1.0, 2.0) > 1.2);
     CHECK(legends::body_scale(legends::kVeilwing, 1.6, 0.4) < legends::kMinBodyScale);

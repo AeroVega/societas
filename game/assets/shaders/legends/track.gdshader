@@ -47,15 +47,15 @@ vec2 pressed(vec2 m) {
 		float lump = grain(m, 90.0) - 0.5 + 0.35 * (grain(m, 31.0) - 0.5);
 		return vec2(2.6 * ridge - 1.5 * trough + 0.5 * ripple + 1.3 * lump * smoothstep(1.0, 0.5, a), 0.55 * trough + 0.10 * ridge);
 	}
-	if (kind == 5) {        // round prints in the crust, two by two, brine standing in them, and a scraped strip between
+	if (kind == 5) {        // deep round holes in the snow or moss, two by two, and a shallow drag between
 		vec2 q = vec2(m.x / stride_m, u * 2.6);
 		float side = step(0.0, q.y);
 		q.x += 0.5 * side;
 		vec2 d = vec2((fract(q.x) - 0.5) * 3.4, abs(q.y) - 1.35);
-		float print = smoothstep(0.62, 0.48, length(d));
-		float rim = exp(-sq((length(d) - 0.70) / 0.14));
-		float scrape = smoothstep(0.9, 0.5, abs(q.y)) * smoothstep(0.52, 0.60, grain(vec2(m.x * 0.25, m.y), 9.0));
-		return vec2(0.16 * rim - 0.22 * print - 0.08 * scrape, max(0.9 * print, 0.5 * scrape));
+		float print = smoothstep(0.80, 0.40, length(d) + 0.5 * (grain(m, 9.0) - 0.5));
+		float rim = exp(-sq((length(d) - 0.80) / 0.16));
+		float drag = smoothstep(0.9, 0.5, abs(q.y)) * smoothstep(0.55, 0.64, grain(vec2(m.x * 0.25, m.y), 9.0));
+		return vec2(0.34 * rim - 0.60 * print - 0.08 * drag, max(0.55 * print, 0.20 * drag));
 	}
 	// A channel pushed through reeds and mud: a wide belly's groove, and feet set out to the sides.
 	float belly = smoothstep(0.42, 0.26, a + 0.10 * (grain(m, 7.0) - 0.5));
@@ -101,7 +101,7 @@ void fragment() {
 		float edge = smoothstep(1.0, 0.72, abs(UV.y));
 		float keep = shown * ends * edge * (1.0 - worn);
 		vec3 bright = kind == 0 ? vec3(0.95, 0.76, 0.50) : vec3(0.80, 0.80, 0.76);
-		vec3 dark = kind == 0 ? vec3(0.16, 0.085, 0.040) : kind == 5 ? vec3(0.13, 0.115, 0.105) : vec3(0.018, 0.022, 0.014);
+		vec3 dark = kind == 0 ? vec3(0.16, 0.085, 0.040) : kind == 5 ? vec3(0.075, 0.095, 0.135) : vec3(0.018, 0.022, 0.014);
 		float stain = at.y * (kind == 0 ? 0.42 : kind == 5 ? 0.70 : 0.86);
 		float light = max(change, 0.0) * (kind == 0 ? 0.75 : 0.6), shade = max(-change, 0.0) * 1.1;
 		float a = clamp(stain + light + shade, 0.0, 0.92);

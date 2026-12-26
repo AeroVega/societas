@@ -43,7 +43,7 @@ enum Kind : int32_t {
     kFloewinder = 2,    // the ice margin: a long warm-blooded swimmer
     kVeilwing = 3,      // the oldest rain forest: a four-limbed glider
     kMirewallow = 4,    // deep wetlands: a giant amphibian
-    kSaltBuckler = 5,   // salt flats: an armoured grazer
+    kOrnadon = 5,   // cold boreal forest: a gentle armoured browser
     kGloamstrider = 6,  // caves: an eyeless many-legged crawler
     kSkerryback = 7,    // cold currents: a filter feeder like a low island
 };
@@ -255,7 +255,6 @@ private:
     double cell_km_ = 28.0;
     std::vector<float> cave_;       // how likely its rock holds large caves, 0 to 1
     std::vector<float> cold_;       // how much colder the sea is than its latitude's (C)
-    std::vector<uint8_t> brine_;    // land within reach of a salt lake
     std::vector<uint8_t> shelf_;    // sea within reach of a coast
 };
 
