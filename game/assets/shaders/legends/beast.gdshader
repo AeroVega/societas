@@ -37,6 +37,11 @@ void fragment() {
 	SPECULAR = 0.35 * up_yet;
 	BACKLIGHT = col * thin * 0.9 * up_yet;
 	EMISSION = day_night < 0.5 ? col : air_moonlight(col, dot(n_ws, up_ws)) * (kind == 6 ? 2.6 : 1.0) * (1.0 - day);
+	if (kind == 3) {
+		// Amber eyes that hold the light under the wing's shadow.
+		float eyes = step(COLOR.a, 0.05) * smoothstep(0.80, 0.90, COLOR.r) * (1.0 - smoothstep(0.20, 0.30, COLOR.b));
+		EMISSION += vec3(0.55, 0.20, 0.004) * eyes;
+	}
 	if (kind == 6) {
 		// The small red eyes catch the light even at the cave entrance.
 		float eyes = smoothstep(0.75, 0.92, COLOR.r) * (1.0 - smoothstep(0.26, 0.45, COLOR.g));

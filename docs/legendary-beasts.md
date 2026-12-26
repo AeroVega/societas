@@ -48,7 +48,7 @@ Adult measurements are for a planet with Earth's gravity and air. "Home" is the 
 
 ![A veilwing over the rainforest](legendary-beasts/veilwing.jpg)
 
-- **Body:** 28 m across the wings. A slight body, four long limbs and one leaf-coloured skin stretched between them all.
+- **Body:** 28 m across the wings. A horned head with amber eyes, a hooked beak and a ribbed throat sac; an armoured, spined back; and one veined, leaf-green skin stretched on thorned, woody fingers, gold at the edge, with four false eyes.
 - **Home:** 800,000 km² of old tropical rainforest with more than about 1,700 mm of rain.
 - **Food and role:** fruit from the tallest trees, whose seeds it carries from hill to hill.
 - **Why so large:** large wings glide far for little food. Strong gravity makes it smaller, thick air larger.

@@ -23,6 +23,7 @@ import sys
 import bpy
 import numpy as np
 from mathutils import Vector
+from mathutils.bvhtree import BVHTree
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, HERE)
@@ -419,88 +420,354 @@ def floewinder():
 
 
 def veilwing():
-    """A leaf-coloured glider: a slight body, four long limbs, and one skin stretched between them all."""
-    s = Solid((0, -0.62, -0.10), (0.30, 0.62, 0.14), 0.0040)
-    s.tube([(0, 0.560, 0.010, 0.010, 0.010, 0.008), (0, 0.510, 0.018, 0.020, 0.019, 0.016), (0, 0.455, 0.024, 0.035, 0.032, 0.026), (0, 0.405, 0.022, 0.034, 0.030, 0.026), (0, 0.345, 0.014, 0.024, 0.024, 0.024),
-            (0, 0.250, 0.006, 0.044, 0.040, 0.038), (0, 0.080, 0.000, 0.054, 0.046, 0.046), (0, -0.140, 0.000, 0.042, 0.038, 0.036), (0, -0.330, 0.000, 0.026, 0.024, 0.022), (0, -0.520, 0.000, 0.010, 0.010, 0.010)][::-1], 0.015, 48)
-    s.ball((0.026, 0.462, 0.036), (0.016, 0.017, 0.016), 0.006)
-    s.tube([(0.020, 0.400, 0.045, 0.012, 0.012, 0.012), (0.034, 0.350, 0.074, 0.010, 0.006, 0.006), (0.040, 0.290, 0.092, 0.003, 0.003, 0.003)], 0.012, 14)     # crests, laid back
-    s.ball((0.052, 0.235, 0.010), (0.034, 0.045, 0.030), 0.03)
-    s.ball((0.038, -0.230, 0.002), (0.030, 0.044, 0.026), 0.03)
+    """A leaf-winged hunter's face on a harmless fruit eater: a horned, hook-beaked head over a ribbed throat
+    sac, an armoured back, and one veined skin spread on thorned wooden fingers, with four false eyes."""
+    leaf, deep, lit = (0.022, 0.088, 0.007), (0.006, 0.030, 0.005), (0.150, 0.290, 0.016)
+    gold, amber, black = (0.66, 0.43, 0.065), (0.93, 0.34, 0.004), (0.003, 0.005, 0.004)
+    bark, barklit, horn = (0.078, 0.048, 0.017), (0.210, 0.142, 0.043), (0.40, 0.31, 0.125)
+    olive, ivory = (0.215, 0.230, 0.052), (0.62, 0.55, 0.34)
+
+    s = Solid((0, -0.96, -0.26), (0.22, 0.72, 0.14), 0.0040)
+    s.tube([(0, -0.920, 0.000, 0.005, 0.005, 0.005), (0, -0.650, 0.000, 0.022, 0.020, 0.018), (0, -0.350, 0.004, 0.044, 0.040, 0.034), (0, 0.000, 0.010, 0.068, 0.060, 0.048),
+            (0, 0.220, 0.016, 0.080, 0.070, 0.056), (0, 0.345, 0.020, 0.056, 0.052, 0.050), (0, 0.425, 0.022, 0.060, 0.050, 0.042), (0, 0.495, 0.016, 0.086, 0.062, 0.040),
+            (0, 0.565, -0.004, 0.056, 0.046, 0.024), (0, 0.630, -0.028, 0.034, 0.030, 0.016), (0, 0.672, -0.052, 0.016, 0.018, 0.012)], 0.016, 60)
+    s.tube([(0, 0.430, -0.040, 0.056, 0.024, 0.030), (0, 0.530, -0.086, 0.043, 0.012, 0.018), (0, 0.612, -0.104, 0.018, 0.008, 0.011)], 0.010, 20)     # the lower jaw, hanging open
+    s.ball((0.070, 0.470, 0.004), (0.028, 0.055, 0.030), 0.016, (0, 0, 24))        # the flare of the cheek
+    s.ball((0.000, 0.388, -0.112), (0.132, 0.148, 0.116), 0.022, (-10, 0, 0))      # the throat sac
+    s.work()
+    s.ball((0.016, 0.648, -0.018), (0.006, 0.014, 0.005), 0.003, cut=True)         # nostrils
     ob = meshed(s, "veilwing")
+
+    def sac(p):
+        return step(1.25, 0.85, np.linalg.norm((p - np.array([0.0, 0.388, -0.112])) / np.array([0.132, 0.148, 0.116]), axis=1)) * step(-0.030, -0.075, p[:, 2])
+
     p, n = el.points(ob)
-    swell(ob, 0.0016 * fbm(p * 22.0, 3, 3))
-    fewer(ob, 16000)
+    lobes = np.abs(np.sin(np.arctan2(p[:, 0], -(p[:, 2] + 0.112) + 0.02) * 6.0)) ** 0.45
+    swell(ob, 0.0016 * fbm(p * 30.0, 3, 3) + sac(p) * (0.011 * lobes - 0.007))
+    fewer(ob, 26000)
     p, n = el.points(ob)
-    leaf, gold, moss, bark = (0.105, 0.230, 0.045), (0.56, 0.44, 0.10), (0.050, 0.110, 0.030), (0.120, 0.075, 0.035)
-    band = step(0.1, 0.6, np.sin(p[:, 1] * 46.0 + 1.6 * fbm(p * 8, 4, 2)))
-    rgb = mix(mix(leaf, moss, band), (0.50, 0.48, 0.26), step(0.2, -0.6, n[:, 2]))
-    rgb = mix(rgb, bark, 0.8 * step(0.055, 0.09, p[:, 2]))
-    eye = np.linalg.norm(np.abs(p) * np.array([1, 0, 0]) + p * np.array([0, 1, 1]) - np.array([0.034, 0.466, 0.040]), axis=1)
-    rgb = mix(rgb, (0.55, 0.28, 0.03), step(0.0155, 0.0135, eye))
-    rgb = mix(rgb, (0.004, 0.004, 0.004), step(0.0095, 0.0075, eye))
-    el.paint(ob, rgb, np.clip(0.42 - 0.4 * step(0.017, 0.013, eye), 0, 1), 0.45 + 0.55 * el.open_sky(ob, 0.10, 32))
+    bag = sac(p)
+    lobes = np.abs(np.sin(np.arctan2(p[:, 0], -(p[:, 2] + 0.112) + 0.02) * 6.0)) ** 0.45
+    d1, d2, own = cells(p, 0.024, 31)
+    seam = step(0.14, 0.03, d2 - d1)
+    rgb = mix(deep, leaf, np.clip(0.35 + 0.65 * own + 0.4 * fbm(p * 9, 4, 3), 0, 1))
+    rgb = mix(rgb, black, 0.55 * seam)
+    rgb = mix(rgb, (0.110, 0.170, 0.030), 0.5 * step(0.5, 0.9, n[:, 2]) * (1 - seam) * step(0.55, 0.8, own))
+    belly = mix(olive, (0.34, 0.29, 0.075), np.clip(0.4 + fbm(p * 14, 6, 3), 0, 1))
+    belly = mix((0.040, 0.055, 0.012), belly, np.clip(lobes, 0, 1))
+    b1, b2, _ = cells(p, 0.034, 33)
+    belly = mix(belly, (0.085, 0.085, 0.018), 0.6 * step(0.07, 0.015, b2 - b1))     # veins under the thin skin
+    rgb = mix(rgb, belly, bag)
+    # The inside of the mouth: dark and wet between the jaws.
+    mouth = step(0.455, 0.50, p[:, 1]) * step(0.635, 0.610, p[:, 1]) * step(-0.020, -0.038, p[:, 2]) * step(-0.090, -0.072, p[:, 2]) * (1 - bag)
+    rgb = mix(rgb, (0.075, 0.008, 0.006), mouth)
+    socket = np.linalg.norm(np.abs(p) * np.array([1, 0, 0]) + p * np.array([0, 1, 1]) - np.array([0.058, 0.552, 0.022]), axis=1)
+    rgb = mix(rgb, black, 0.8 * step(0.030, 0.014, socket))
+    el.paint(ob, rgb, 0.12 + 0.55 * bag + 0.3 * mouth, 0.42 + 0.58 * el.open_sky(ob, 0.09, 32))
     marks(ob)
     out = [ob]
-    # The limbs and the long fingers that spread the skin, and the skin itself (right side, then its mirror).
-    shoulder, elbow, wrist, tip = (0.055, 0.245, 0.012), (0.330, 0.330, 0.050), (0.600, 0.250, 0.062), (1.040, 0.030, 0.030)
-    finger2, finger3 = (0.900, -0.260, 0.020), (0.640, -0.360, 0.016)
-    hip, knee, ankle, toe = (0.040, -0.240, 0.002), (0.200, -0.330, 0.030), (0.330, -0.470, 0.020), (0.430, -0.700, 0.004)
-    tail = (0.0, -1.060, 0.000)
-    rows, cols = 144, 64
+    body = BVHTree.FromPolygons([tuple(v) for v in el.points(ob)[0]], [tuple(f.vertices) for f in ob.data.polygons])
+
+    def top(x, y):
+        hit = body.ray_cast(Vector((abs(x), y, 0.5)), Vector((0, 0, -1)))[0]
+        return hit.z if hit else 0.0
+
+    w = el.Leaves()
+
+    def thorn(path, r, base=bark, end=horn, sides=7, alpha=0.05):
+        line = spline([(*q, 0, 0, 0) for q in path], 9)[:, :3]
+        w.stalk([Vector(q) for q in line], [max(r * (1 - t) ** 0.85, 0.0004) for t in np.linspace(0, 1, 9)],
+                lambda t: tuple(mix(base, end, np.array([step(0.25, 0.95, np.array([t]))[0]]))[0]), lambda t: alpha, sides)
+
     for side in (1, -1):
-        def m(q):
-            return Vector((q[0] * side, q[1], q[2]))
-        # The free edge, from the neck round the wing to the tail.
-        edge = [(0.030, 0.360, 0.016), (0.190, 0.352, 0.044), elbow, (0.480, 0.318, 0.064), wrist, (0.860, 0.180, 0.052), tip, (0.930, -0.110, 0.030), finger2,
-                (0.755, -0.265, 0.026), finger3, (0.520, -0.440, 0.020), toe, (0.250, -0.660, 0.006), (0.130, -0.830, 0.004), tail]
-        rim = spline([(*q, 0, 0, 0) for q in edge], rows)[:, :3]
-        root = spline([(0.030, 0.340, 0.018, 0, 0, 0), (0.048, 0.220, 0.014, 0, 0, 0), (0.046, 0.000, 0.004, 0, 0, 0), (0.026, -0.300, 0.000, 0, 0, 0), (0.008, -0.560, 0.000, 0, 0, 0), (0.003, -1.030, 0.0, 0, 0, 0)], rows)[:, :3]
-        g = np.empty((rows, cols, 3))
-        across, along = np.empty((rows, cols)), np.empty((rows, cols))
-        for i in range(rows):
-            for j in range(cols):
-                t = j / (cols - 1)
-                q = root[i] * (1 - t) + rim[i] * t
-                q = q + np.array([0, 0, 0.050 * math.sin(math.pi * t) * math.sin(math.pi * min(i / (rows - 1) * 1.2, 1.0))])
-                g[i, j] = (q[0] * side, q[1], q[2])
-                across[i, j], along[i, j] = t, i / (rows - 1)
-        skin = sheet("Skin%d" % side, g, cols)
-        q = g.reshape(-1, 3)
-        t, a = across.ravel(), along.ravel()
-        # Veins like a leaf's: a branch from the body to the edge every so often, and a net between them.
-        main_v = np.abs(((a * 13.0 + 0.10 * noise(q * 5, 4)) % 1.0) - 0.5) * 2
-        small = np.abs(((t * 17.0 + main_v * 1.6 + 0.3 * noise(q * 9, 5)) % 1.0) - 0.5) * 2
-        vein = np.maximum(step(0.88, 0.99, main_v), 0.45 * step(0.84, 0.98, small))
-        rgb = mix((0.150, 0.300, 0.040), (0.46, 0.42, 0.075), np.clip(step(0.25, 1.0, t) * 0.8 + 0.35 * fbm(q * 3.0, 8, 3), 0, 1))
-        rgb = mix(rgb, (0.050, 0.085, 0.020), 0.62 * vein)
-        d1, d2, own = cells(q * np.array([1, 1, 0.2]), 0.105, 9)
-        rgb = mix(rgb, (0.30, 0.13, 0.035), 0.55 * step(0.30, 0.16, d1 + 0.3 * own) * step(0.2, 0.5, t))          # blotched like an old leaf
-        rgb = mix(rgb, (0.23, 0.10, 0.030), 0.7 * step(0.94, 1.0, t))
-        # A dark border and concentric false eyes on each wing, like a leaf moth at rest.
-        rgb = mix(rgb, moss, 0.85 * step(0.76, 0.91, t))
-        rgb = mix(rgb, gold, 0.9 * step(0.94, 0.99, t))
-        for x, y, radius in ((0.68, 0.014, 0.145), (0.32, -0.42, 0.087)):
-            d = np.hypot(np.abs(q[:, 0]) - x, (q[:, 1] - y) * 1.25) / radius
-            for edge, colour in ((1.0, bark), (0.84, (0.85, 0.49, 0.065)), (0.59, (0.018, 0.048, 0.036)), (0.30, (0.10, 0.36, 0.22))):
-                rgb = mix(rgb, colour, step(edge + 0.07, edge - 0.07, d))
-        swell(skin, side * vein * 0.004)
-        el.paint(skin, rgb, 0.98 - 0.35 * vein)
-        marks(skin, 1 if side > 0 else 2, t, step(0.0, 0.6, np.abs(q[:, 0])), a * 2 - 1)
-        out.append(skin)
+        def m(q, side=side):
+            return (q[0] * side, q[1], q[2])
+        # Horns swept back from the brow, the cheek and the jaw.
+        for path, r in (([(0.052, 0.515, 0.055), (0.092, 0.455, 0.108), (0.118, 0.355, 0.128)], 0.021),
+                        ([(0.030, 0.478, 0.062), (0.046, 0.420, 0.112), (0.052, 0.335, 0.132)], 0.016),
+                        ([(0.074, 0.488, 0.022), (0.128, 0.438, 0.044), (0.172, 0.348, 0.048)], 0.018),
+                        ([(0.078, 0.462, -0.012), (0.122, 0.420, -0.018), (0.150, 0.352, -0.008)], 0.013),
+                        ([(0.050, 0.455, -0.046), (0.078, 0.412, -0.070), (0.088, 0.350, -0.072)], 0.010)):
+            thorn([m(q) for q in path], r * 1.45, (0.022, 0.055, 0.007), horn, 5)
+        # Teeth, long at the front, down from above and up from below.
+        for i in range(8):
+            y = 0.495 + i * 0.020
+            x = float(np.interp(y, [0.495, 0.565, 0.630, 0.672], [0.060, 0.043, 0.026, 0.012]))
+            z = float(np.interp(y, [0.495, 0.565, 0.630, 0.672], [-0.022, -0.026, -0.042, -0.060]))
+            long = (0.036 if i in (1, 6) else 0.021) * (1.0 - 0.02 * i)
+            thorn([m((x, y, z + 0.004)), m((x * 1.04, y + 0.004, z - long * 0.55)), m((x * 0.94, y - 0.002, z - long))], 0.0062, ivory, (0.80, 0.73, 0.50), 5)
+        for i in range(6):
+            y = 0.505 + i * 0.020
+            x = float(np.interp(y, [0.50, 0.53, 0.612], [0.044, 0.038, 0.017]))
+            z = float(np.interp(y, [0.50, 0.53, 0.612], [-0.064, -0.076, -0.096]))
+            long = 0.026 if i in (0, 4) else 0.016
+            thorn([m((x, y, z - 0.004)), m((x * 1.02, y + 0.002, z + long * 0.6)), m((x * 0.92, y - 0.004, z + long))], 0.0048, ivory, (0.80, 0.73, 0.50), 5)
+        # The eye: a narrow faceted wedge of amber lying flat in the skull, its front corner drawn down.
+        def lie(y, z, lift, side=side):
+            hit = body.ray_cast(Vector((0.5, y, z)), Vector((-1, 0, 0)))[0]
+            return (side * ((hit.x if hit else 0.056) + lift), y, z)
+
+        eye = [(0.588, 0.010), (0.566, 0.028), (0.530, 0.040), (0.548, 0.018)]      # front, top, back, under (y, z)
+        mid = (0.558, 0.024)
+
+        def wedge(grow, rim, crown, colour, alpha, eye=eye, mid=mid, lie=lie):
+            ring = []
+            for k, q in enumerate(eye):
+                nxt = eye[(k + 1) % len(eye)]
+                for at in (q, ((q[0] + nxt[0]) / 2, (q[1] + nxt[1]) / 2)):
+                    ring.append(lie(mid[0] + (at[0] - mid[0]) * grow, mid[1] + (at[1] - mid[1]) * grow, rim))
+            n_ = len(ring)
+            w.add(ring + [lie(*mid, crown)], [(k, (k + 1) % n_, n_) for k in range(n_)], lambda k: colour, alpha)
+
+        wedge(1.34, 0.0015, 0.0030, black, 0.3)
+        wedge(1.00, 0.0042, 0.0085, amber, 0.0)
+        slit = [lie(0.5600, 0.0282, 0.0068), lie(0.5572, 0.0236, 0.0096), lie(0.5545, 0.0182, 0.0068)]
+        w.stalk(slit, [0.0008, 0.0026, 0.0008], lambda t: black, lambda t: 0.3, 6)
+        # A hard lid cut straight across the top of it, lowest toward the beak.
+        lid = [lie(0.606, 0.012, 0.002), lie(0.574, 0.033, 0.012), lie(0.536, 0.047, 0.014), lie(0.500, 0.060, 0.006)]
+        w.stalk(lid, [0.0030, 0.0085, 0.0095, 0.0030], lambda t: (0.012, 0.030, 0.005), lambda t: 0.08, 4)
+    # The hooked tip of the beak, and a spur under the sac.
+    thorn([(0.0, 0.650, -0.034), (0.0, 0.692, -0.062), (0.0, 0.690, -0.118)], 0.017, barklit, (0.10, 0.062, 0.022))
+    thorn([(0.0, 0.600, -0.105), (0.0, 0.632, -0.103), (0.0, 0.645, -0.080)], 0.009, bark, barklit)
+    thorn([(0.0, 0.330, -0.212), (0.0, 0.300, -0.250), (0.0, 0.250, -0.262)], 0.016, (0.10, 0.11, 0.028), horn)
+    # A crest down the middle of the skull.
+    for y, tall in ((0.595, 0.030), (0.550, 0.048), (0.500, 0.062), (0.448, 0.052)):
+        z = top(0.0, y)
+        thorn([(0.0, y, z - 0.008), (0.0, y - 0.022, z + tall * 0.7), (0.0, y - 0.062, z + tall)], 0.012, (0.030, 0.056, 0.014), horn)
+
+    # Keeled scales laid over the snout and brow, each a sharp point aft.
+    for y, x, wide, long, tall in ((0.650, 0.0, 0.017, 0.040, 0.010), (0.622, 0.0, 0.024, 0.052, 0.014), (0.588, 0.0, 0.030, 0.060, 0.018),
+                                   (0.548, 0.0, 0.030, 0.066, 0.022), (0.505, 0.0, 0.038, 0.072, 0.026), (0.600, 0.026, 0.012, 0.050, 0.010),
+                                   (0.572, 0.024, 0.012, 0.055, 0.014), (0.520, 0.034, 0.018, 0.064, 0.016), (0.468, 0.046, 0.022, 0.080, 0.022), (0.455, 0.078, 0.018, 0.075, 0.012)):
+        for side in ((1, -1) if x else (1,)):
+            front = (side * x, y + 0.012, top(x, y + 0.008) + 0.001)
+            left = (side * (x - wide), y - long * 0.40, top(x - wide, y - long * 0.40) + 0.002)
+            right = (side * (x + wide), y - long * 0.40, top(x + wide, y - long * 0.40) + 0.002)
+            ridge = (side * x, y - long * 0.45, top(x, y - long * 0.45) + tall * 0.65)
+            point = (side * x * 1.08, y - long, top(x * 1.08, y - long) + tall)
+            colours = [(0.075, 0.150, 0.018), (0.008, 0.030, 0.005), (0.008, 0.030, 0.005), (0.030, 0.080, 0.009), (0.230, 0.210, 0.050)]
+            w.add([front, left, right, ridge, point], [(0, 1, 3), (0, 3, 2), (1, 4, 3), (3, 4, 2)], lambda k: colours[k], 0.08)
+    face = w.make("Face")
+    for f_ in face.data.polygons:
+        f_.use_smooth = False
+    marks(face)
+    out.append(face)
+    w = el.Leaves()
+
+    # Overlapping pointed plates down the back, each lifted at its point over the next.
+    y = 0.395
+    for i in range(17):
+        long = 0.118 - 0.0036 * i
+        wide = float(np.interp(y, [-0.75, -0.35, 0.0, 0.22, 0.34, 0.40], [0.018, 0.040, 0.066, 0.078, 0.056, 0.052]))
+        us, vs = 9, 7
+        verts, faces, colors = [], [], []
+        for a in range(vs):
+            v = a / (vs - 1)
+            for b in range(us):
+                u = b / (us - 1) * 2 - 1
+                px = u * wide * (1 - 0.55 * v ** 1.6)
+                py = y - long * v * (1.0 - 0.50 * abs(u) ** 1.3)
+                pz = top(px, py) + 0.003 + (0.020 - 0.0006 * i) * v ** 1.4 * (1 - 0.55 * abs(u)) + 0.008 * math.exp(-(u / 0.22) ** 2)
+                verts.append((px, py, pz))
+                edge = float(step(0.55, 1.0, np.array([max(v, abs(u))]))[0])
+                c = mix(deep, (0.075, 0.150, 0.024), np.array([0.3 + 0.55 * v + 0.15 * math.sin(i * 2.3 + u * 4)]))[0]
+                colors.append(tuple(mix(c, (0.20, 0.205, 0.040), np.array([0.8 * edge]))[0]))
+                if a and b:
+                    j = a * us + b
+                    faces.append((j - us - 1, j - us, j, j - 1))
+        w.add(verts, faces, lambda k: colors[k], 0.08)
+        z = top(0.0, y - long * 0.55)
+        thorn([(0.0, y - long * 0.45, z), (0.0, y - long * 0.80, z + 0.036 - 0.0014 * i), (0.0, y - long * 1.12, z + 0.040 - 0.0016 * i)], 0.010 - 0.0003 * i, bark, barklit, 6)
+        y -= long * 0.62
+    armour = w.make("Armour")
+    marks(armour)
+    out.append(armour)
+
+    # The skin (right side, then its mirror): drawn taut between sharp points, sagging between them.
+    elbow, wrist, tip = (0.385, 0.318), (0.700, 0.262), (1.050, 0.010)
+    lead = [(0.040, 0.360), (0.215, 0.292), elbow, (0.545, 0.268), wrist, (0.880, 0.158), tip]
+    points = [tip, (0.815, -0.355), (0.520, -0.545), (0.255, -0.650), (0.004, -0.955)]
+    rim, sharp = [], []
+    for k in range(len(lead) - 1):      # the leading edge, a little hollow between its joints
+        a, b = np.array(lead[k]), np.array(lead[k + 1])
+        for i in range(14):
+            t = i / 14
+            q = a * (1 - t) + b * t
+            rim.append(q - np.array([0.010, 0.022]) * math.sin(math.pi * t))
+    for k in range(len(points) - 1):
+        a, b = np.array(points[k]), np.array(points[k + 1])
+        e = b - a
+        inward = np.array([e[1], -e[0]]) / np.linalg.norm(e)
+        if inward @ (np.array([0.05, -0.1]) - (a + b) / 2) < 0:
+            inward = -inward
+        sharp.append(len(rim))
+        for i in range(40):
+            t = i / 40
+            rim.append(a * (1 - t) + b * t + inward * 0.100 * np.linalg.norm(e) / 0.40 * math.sin(math.pi * t) ** 0.85)
+    rim.append(np.array(points[-1]))
+    rim = np.array(rim)
+    rows, cols = len(rim), 92
+    ry = np.linspace(0.335, -0.940, rows)
+    rx = np.interp(ry, [-0.94, -0.56, -0.30, 0.0, 0.22, 0.335], [0.003, 0.012, 0.028, 0.048, 0.056, 0.032])
+    g = np.empty((rows, cols, 3))
+    for i in range(rows):
+        for j in range(cols):
+            t = j / (cols - 1)
+            x, yy = rx[i] * (1 - t) + rim[i][0] * t, ry[i] * (1 - t) + rim[i][1] * t
+            belly_of = math.sin(math.pi * t) * math.sin(math.pi * min(i / (rows - 1) * 1.1 + 0.05, 1.0))
+            g[i, j] = (x, yy, 0.010 * (1 - t) + 0.052 * belly_of + 0.040 * x * x)
+
+    def skin_at(x, y):
+        d = (g[:, :, 0] - x) ** 2 + (g[:, :, 1] - y) ** 2
+        i, j = np.unravel_index(np.argmin(d), d.shape)
+        return i, j
+
+    def height(x, y):
+        d = (g[:, :, 0] - x) ** 2 + (g[:, :, 1] - y) ** 2
+        near = np.argpartition(d.ravel(), 24)[:24]
+        heft = 1.0 / (d.ravel()[near] + 0.0004)
+        return float((g[:, :, 2].ravel()[near] * heft).sum() / heft.sum())
+
+    # The fingers, thick as branches at the root; then the finer ribs that leave them like a leaf's.
+    fingers = [([(0.050, 0.285), (0.200, 0.262), elbow, (0.545, 0.245), wrist, (0.880, 0.140), tip], 0.027, 0.005),
+               ([(0.045, 0.160), (0.210, 0.140), (0.420, 0.045), (0.610, -0.140), (0.815, -0.355)], 0.019, 0.003),
+               ([(0.035, -0.030), (0.150, -0.100), (0.300, -0.245), (0.420, -0.400), (0.520, -0.545)], 0.017, 0.003),
+               ([(0.026, -0.250), (0.110, -0.350), (0.190, -0.490), (0.255, -0.650)], 0.012, 0.0025),
+               ([wrist, (0.760, 0.110), (0.880, 0.040), (1.050, 0.010)], 0.009, 0.002),
+               ([elbow, (0.520, 0.170), (0.720, 0.095), (0.905, -0.130)], 0.010, 0.0015)]
+    lines = [spline([(*q, 0, 0, 0, 0) for q in path], 34)[:, :2] for path, _, _ in fingers]
+    ribs = []
+    around = np.concatenate([rim, np.stack([rx, ry], axis=1)[::-1]])
+
+    def within(q):
+        inside = False
+        for a, b in zip(around, np.roll(around, -1, axis=0)):
+            if (a[1] > q[1]) != (b[1] > q[1]) and q[0] < a[0] + (q[1] - a[1]) / (b[1] - a[1]) * (b[0] - a[0]):
+                inside = not inside
+        return inside and np.min(np.linalg.norm(rim - q, axis=1)) > 0.022
+
+    for line in lines[:4]:
+        for k, at in enumerate((7, 12, 17, 22, 27)):
+            a = line[at]
+            d = line[at + 2] - line[at - 2]
+            d = d / np.linalg.norm(d)
+            for turn_by in (0.85, -0.85):
+                if (turn_by > 0) != (k % 2 == 0):
+                    continue
+                for sign in (turn_by, -turn_by * 0.9):
+                    c, si = math.cos(sign), math.sin(sign)
+                    v = np.array([d[0] * c - d[1] * si, d[0] * si + d[1] * c])
+                    reach = 0.20 - 0.022 * k
+                    line_ = spline([(*q, 0, 0, 0, 0) for q in (a, a + v * reach * 0.5, a + (v * 0.6 + d * 0.5) * reach)], 10)[:, :2]
+                    stop = next((i for i, q in enumerate(line_) if not within(q)), len(line_))
+                    if stop > 3:
+                        ribs.append(line_[:stop])
+
+    def away(q, paths, widths):
+        best = np.full(len(q), 9.0)
+        for path, (w0, w1) in zip(paths, widths):
+            total = len(path) - 1
+            for k, (a, b) in enumerate(zip(path[:-1], path[1:])):
+                e = b - a
+                t = np.clip(((q - a) @ e) / max(e @ e, 1e-12), 0, 1)
+                d = np.linalg.norm(q - (a + e * t[:, None]), axis=1)
+                wide = w0 + (w1 - w0) * (k + t) / total
+                best = np.minimum(best, d / wide)
+        return best
+
+    flat = g.reshape(-1, 3)
+    a2 = flat[:, :2]
+    t = np.tile(np.linspace(0, 1, cols), rows)
+    main_v = away(a2, lines, [(r0 * 2.6, r1 * 3.0) for _, r0, r1 in fingers])
+    rib_v = away(a2, ribs, [(0.0075, 0.0022)] * len(ribs))
+    d1, d2, own = cells(flat * np.array([1, 1, 0.2]) + 0.012 * fbm(flat * 11, 7, 2)[:, None], 0.044, 9)
+    net = step(0.11, 0.02, d2 - d1)
+    e1, e2, _ = cells(flat * np.array([1, 1, 0.2]) + 0.006 * fbm(flat * 23, 8, 2)[:, None], 0.019, 17)
+    fine = step(0.16, 0.03, e2 - e1)
+    rgb = mix(deep, leaf, np.clip(0.55 + 0.9 * fbm(flat * 4.0, 8, 3) + 0.2 * own, 0, 1))
+    glow = np.clip(step(5.0, 1.0, main_v) * 0.55 + step(0.25, 0.75, t) * step(1.0, 0.8, t) * (0.20 + fbm(flat * 2.6, 19, 3)), 0, 1)
+    rgb = mix(rgb, (0.095, 0.185, 0.020), glow * 0.8)                               # light through the thin places
+    rgb = mix(rgb, lit, 0.42 * fine)
+    rgb = mix(rgb, lit, 0.75 * net)
+    rgb = mix(rgb, (0.230, 0.300, 0.045), 0.85 * step(1.3, 0.6, rib_v))
+    rgb = mix(rgb, black, 0.55 * step(2.2, 1.2, main_v))                            # the fingers' shadow
+    rgb = mix(rgb, deep, 0.8 * step(0.86, 0.955, t))
+    rgb = mix(rgb, gold, step(0.958, 0.985, t))
+    # Four false eyes: a feathered gold ring, a black one, and a sea-green pupil with rays.
+    for x, yy, radius in ((0.690, -0.030, 0.158), (0.300, -0.385, 0.108)):
+        dx, dy = flat[:, 0] - x, flat[:, 1] - yy
+        ang = np.arctan2(dy, dx)
+        hair = np.sin(ang * 61.0 + 3.0 * np.sin(ang * 17.0))
+        d = np.hypot(dx, dy) / radius
+        rgb = mix(rgb, black, 0.75 * step(1.30, 1.02, d + 0.05 * hair))
+        rgb = mix(rgb, mix(gold, (0.95, 0.72, 0.22), np.clip(hair, 0, 1)), step(1.04, 0.97, d + 0.035 * hair))
+        rgb = mix(rgb, black, step(0.72, 0.66, d + 0.025 * hair))
+        iris = mix((0.008, 0.090, 0.066), (0.060, 0.350, 0.200), np.clip(1.3 - d * 2.4 + 0.25 * hair, 0, 1))
+        rgb = mix(rgb, iris, step(0.45, 0.39, d))
+        rgb = mix(rgb, black, step(0.085, 0.055, d))
+
+    def sheet_of(side):
+        h = g.copy()
+        h[:, :, 0] *= side
+        skin = sheet("Skin%d" % side, h, cols)
+        el.paint(skin, rgb, 0.90 - 0.30 * step(1.5, 0.6, rib_v))
+        along = t
+        marks(skin, 1 if side > 0 else 2, along, step(0.0, 0.6, np.abs(flat[:, 0])), np.repeat(np.linspace(-1, 1, rows), cols))
+        return skin
+
+    for side in (1, -1):
+        out.append(sheet_of(side))
         w = el.Leaves()
-        bone = lambda t: tuple(mix(bark, (0.21, 0.20, 0.07), np.array([t]))[0])
-        for path, r0, r1 in (([shoulder, elbow, wrist], 0.021, 0.013), ([wrist, (0.86, 0.186, 0.054), tip], 0.012, 0.003), ([wrist, (0.78, 0.02, 0.052), finger2], 0.010, 0.003),
-                             ([elbow, (0.50, 0.00, 0.066), finger3], 0.010, 0.003), ([hip, knee, ankle], 0.017, 0.010), ([ankle, toe], 0.010, 0.004)):
-            line = spline([(*q, 0, 0, 0) for q in path], 14)[:, :3]
-            w.stalk([m(q) for q in line], np.linspace(r0, r1, 14), bone, lambda t: 0.35, 7)
-        w.stalk([m(q) for q in [(0.0, -0.45, 0.0), (0.0, -0.8, 0.0), tail]], [0.010, 0.006, 0.002], bone, lambda t: 0.35, 6)
-        for (c, r) in ((tip, 0.010), (finger2, 0.007), (toe, 0.009)):
-            w.bead(m(c), r, (0.05, 0.035, 0.02), 0.0)
+
+        def on_skin(x, y, lift, side=side):
+            return (x * side, y, height(x, y) + lift)
+
+        for n_, ((path, r0, r1), line) in enumerate(zip(fingers, lines)):
+            radii = [r0 + (r1 - r0) * (k / 33) ** 0.8 for k in range(34)]
+            radii = [r * (1.0 + 0.22 * max(0.0, math.sin(k * 0.55 + n_)) ** 8) for k, r in enumerate(radii)]      # knots
+            pts = [on_skin(q[0], q[1], radii[k] * 0.55) for k, q in enumerate(line)]
+            w.stalk(pts, radii, lambda s_: tuple(mix(bark, barklit, np.array([0.15 + 0.6 * s_]))[0]), lambda s_: 0.20, 9)
+            # A pale ridge along the top of each, where the light catches.
+            w.stalk([(q[0], q[1], q[2] + radii[k] * 0.78) for k, q in enumerate(pts)], [r * 0.34 for r in radii],
+                    lambda s_: barklit, lambda s_: 0.20, 5)
+        for line in ribs:
+            w.stalk([on_skin(q[0], q[1], 0.003) for q in line], np.linspace(0.0044, 0.0012, len(line)),
+                    lambda s_: (0.115, 0.118, 0.028), lambda s_: 0.35, 5)
+        # The gold hem, and a thorn at each point of it.
+        hem = [(g[i, -1, 0] * side, g[i, -1, 1], g[i, -1, 2]) for i in list(range(0, rows, 3)) + [rows - 1]]
+        w.stalk(hem, [0.0052] * len(hem), lambda s_: (0.42, 0.29, 0.052), lambda s_: 0.55, 6)
+        for q in (tip, points[1], points[2], points[3], wrist, elbow):
+            i, j = skin_at(*q)
+            at = np.array([q[0], q[1], g[i, j, 2] + 0.004])
+            v = np.array([q[0] - 0.12, q[1] + 0.02, 0.0])
+            v /= np.linalg.norm(v)
+            w.bead((at[0] * side, at[1], at[2]), 0.0125, barklit, 0.2)
+            thorn([(at[0] * side, at[1], at[2]), ((at[0] + v[0] * 0.030) * side, at[1] + v[1] * 0.030, at[2] + 0.010),
+                   ((at[0] + v[0] * 0.062) * side, at[1] + v[1] * 0.062, at[2] + 0.004)], 0.011, bark, horn)
+        # Great spurs standing up and forward from the joints of the fingers.
+        for q, path, r in (((0.385, 0.318), ((-0.030, 0.030, 0.050), (-0.085, 0.045, 0.085)), 0.022),
+                           ((0.700, 0.262), ((-0.020, 0.028, 0.035), (-0.062, 0.050, 0.055)), 0.016),
+                           ((0.210, 0.140), ((0.030, 0.020, 0.060), (0.095, 0.035, 0.092)), 0.017),
+                           ((0.150, -0.100), ((0.030, 0.012, 0.048), (0.090, 0.012, 0.070)), 0.014)):
+            i, j = skin_at(*q)
+            a = np.array([q[0], q[1], g[i, j, 2] + 0.008])
+            thorn([((a[0] + d[0]) * side, a[1] + d[1], a[2] + d[2]) for d in ((0, 0, 0), *path)], r, bark, horn)
         bones = w.make("Bones%d" % side)
         q, _ = el.points(bones)
-        marks(bones, 1 if side > 0 else 2, np.clip(np.abs(q[:, 0]) / 1.04, 0, 1), step(0.0, 0.6, np.abs(q[:, 0])))
+        # The bones flutter exactly as the skin under them does.
+        along = np.array([skin_at(abs(x), y)[1] / (cols - 1) for x, y, _ in q])
+        marks(bones, 1 if side > 0 else 2, along, step(0.0, 0.6, np.abs(q[:, 0])))
         out.append(bones)
+    pivot = np.array([0.0, 0.390, 0.010])
+    for part in out:
+        if part.name.startswith(("Skin", "Bones", "Armour")):
+            continue
+        p, _ = el.points(part)
+        head = step(0.330, 0.470, p[:, 1])
+        q = (p - pivot) * (1.0 + np.array([0.46, 0.14, 0.34]) * head[:, None])
+        a = -0.22 * head
+        y_, z_ = q[:, 1] * np.cos(a) - q[:, 2] * np.sin(a), q[:, 1] * np.sin(a) + q[:, 2] * np.cos(a)
+        el.put(part, pivot + np.stack([q[:, 0], y_, z_], axis=1))
     return out
 
 
