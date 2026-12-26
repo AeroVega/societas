@@ -370,8 +370,10 @@ std::shared_ptr<const HardshipSurvey> survey_hardships(const Simulation &sim) {
         }
     }
     SocietyWorld world;
-    world.build(grid, elevation, sea, radius, sim.config().seed, temp, rain, {0.0, 0.0, 1.0}, {}, {},
-                sim.config().drainage_rule);
+    // The courses cut with the River tool name the planet's own cells, so only a survey on that grid follows them.
+    const bool own_grid = grid->level() == sim.grid().level();
+    world.build(grid, elevation, sea, radius, sim.config().seed, temp, rain, {0.0, 0.0, 1.0},
+                own_grid ? with_guides(sim.craft().guides, elevation) : std::vector<Diversion>{}, {});
     return std::make_shared<HardshipSurvey>(assess_hardships(world, grid, seasonal, volcanic, orbit.year_years(),
                                                             1.0 - moon_steadiness(sim.fate().moon_mass), &volcanic_feature));
 }

@@ -998,6 +998,27 @@ Dictionary SimCore::build_river_geometry(int64_t serial, double planet_km, const
         if (prior < 0 || rs.flow > reaches[static_cast<size_t>(prior)].flow) upstream[static_cast<size_t>(rs.to)] = i;
     }
 
+    std::vector<uint8_t> cut;  // cells on a course the player cut: the water keeps to its channel there
+    // The water passes through each district, not through its middle (core::river_node). Every reach
+    // meeting in a district shares the one point. Lakes and the sea keep their centres; the route lookups
+    // keep cells.
+    {
+        const core::LakeWater *still = s.lake_water && !s.lake_water->empty() ? s.lake_water.get() : nullptr;
+        cut = s.craft ? core::cut_cells(s.craft->guides, s.elevation) : std::vector<uint8_t>(static_cast<size_t>(n_cells), 0);
+        auto node = [&](int32_t c) {
+            if (s.elevation[static_cast<size_t>(c)] <= s.society.sea_level_m || core::lake_cell(still, c))
+                return to_godot(s.grid->center(c));
+            const int32_t in = upstream[static_cast<size_t>(c)], out_r = downstream[static_cast<size_t>(c)];
+            return to_godot(core::river_node(*s.grid, s.config.seed, c, in >= 0 ? reaches[static_cast<size_t>(in)].cell : -1,
+                                             out_r >= 0 ? reaches[static_cast<size_t>(out_r)].to : -1, &s.elevation,
+                                             cut[static_cast<size_t>(c)] ? s.fine.get() : nullptr));
+        };
+        for (ReachSpec &rs : reaches) {
+            rs.from_dir = node(rs.cell);
+            rs.to_dir = node(rs.to);
+        }
+    }
+
     // Where each reach's water stands at its two ends, metres above the sea: the land's own height, but
     // never higher than the water that comes to it. Where the way out of a hollow crosses a rise the river
     // has cut down through it, so no river is drawn running uphill. A lake's water stands at its drawn level.
@@ -1197,7 +1218,9 @@ Dictionary SimCore::build_river_geometry(int64_t serial, double planet_km, const
                     fall_t = 0.34 + 0.32 * chance(4);
                 }
                 const double slope = (drop - fall_m) / reach_km;
-                const double turn = courses::turning(slope, half_km, rock);
+                // In a channel cut for it the river has no room to swing.
+                const bool confined = cut[static_cast<size_t>(rs.cell)] && cut[static_cast<size_t>(rs.to)];
+                const double turn = std::min(courses::turning(slope, half_km, rock), confined ? 0.3 : 10.0);
 
                 // A river that brings its silt to open water builds land there: a great slow one a delta of many
                 // arms, a small one a blunt point about its channel. Under a high coast, and where the tide

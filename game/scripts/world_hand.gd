@@ -403,6 +403,8 @@ func release(at: Vector3) -> void:
 			var o := options_of(tool)
 			if _length_km(drawn) < 20.0:
 				_say("Draw its course: press, drag along it, then let go")
+			elif _previewing():
+				main.water_preview.propose(tool, {"tool": PATHS[tool], "path": _thin(drawn, 60), "half_km": values[o[0]], "amount_m": values[o[1]]})
 			elif main.sim.shape_path(PATHS[tool], _thin(drawn, 60), values[o[0]], values[o[1]]):
 				_edited()
 		PULL:
@@ -454,7 +456,11 @@ func _dab(at: Vector3, share: float) -> void:
 func _place(at: Vector3) -> void:
 	if tool in AREAS:
 		var o := options_of(tool)
-		main.sim.shape("area", {"act": AREAS[tool], "at": at, "radius_km": values[o[0]], "strength": values[o[1]], "hardness": values["area_edge"]})
+		var order := {"act": AREAS[tool], "at": at, "radius_km": values[o[0]], "strength": values[o[1]], "hardness": values["area_edge"]}
+		if _previewing():
+			main.water_preview.propose(tool, {"area": order})
+			return
+		main.sim.shape("area", order)
 	elif tool in INFLUENCES:
 		main.sim.shape("influence", {"act": INFLUENCES[tool], "at": at, "radius_km": values["influence_km"],
 			"strength": values["influence"], "level": values["fade"]})
@@ -523,6 +529,11 @@ func set_gas(gas: int, bar: float) -> void:
 	main._guard_safe_point()
 	main.sim.shape("air", {"act": gas, "strength": bar})
 	_edited()
+
+
+# With the water preview open, a path or an area is proposed and forecast before it is made.
+func _previewing() -> bool:
+	return main.water_preview != null and main.water_preview.on
 
 
 func _edited() -> void:

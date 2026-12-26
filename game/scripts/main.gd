@@ -39,6 +39,7 @@ var _dev_sent = null  # the developer-mode value last sent to the core, until a 
 
 # The tools that shape the planet before the age of life, and the one in use.
 var hand: WorldHand
+var water_preview: WaterPreview   # the forecast of the water (ui/water_preview.gd)
 var craft := {}   # SimCore.get_craft: the volcanoes, craters, riches and story (fetched as they change)
 # Light and grade: far (orbit, overlays) as it was, near (the close land) warmer and richer.
 const SUN_COLOUR_FAR := Color(1.0, 0.965, 0.91)
@@ -2702,6 +2703,12 @@ func do_action(id: String) -> void:
 			cancel(false)
 		"map_view_next", "map_view_prev":
 			set_overlay(posmod(globe.overlay + (1 if id == "map_view_next" else -1), Globe.OVERLAYS.size()))
+		"toggle_water_preview":
+			if water_preview:
+				water_preview.toggle()
+		"apply_proposal":
+			if water_preview and not locked():
+				water_preview.apply()
 		"toggle_close_up":
 			toggle_region_view()
 		"focus_home":
@@ -2767,6 +2774,9 @@ func cancel(from_click: bool) -> void:
 		return
 	if hand.working() and not from_click:
 		hand.abort()   # the gesture first, then the tool
+		return
+	if water_preview and not water_preview.proposal.is_empty():
+		water_preview.discard()   # then what was proposed
 		return
 	if hand.tool != "":
 		hand.take("")

@@ -1,3 +1,5 @@
+#include <fstream>
+#include <iterator>
 #include <cmath>
 #include <cstdio>
 #include <cstring>
@@ -261,6 +263,26 @@ TEST_CASE("a save from an older version is refused with a message") {
         CHECK_FALSE(error.empty());
     }
     CHECK(sim.state_hash() == hash);
+}
+
+TEST_CASE("saves from before the land was carved are refused whole, with the reason") {
+    // Saves written by the builds of versions 51 and 53. Their towns stand on rivers this version
+    // would not draw, so they are refused; the world already open is left as it was.
+    std::string error;
+    Simulation sim;
+    REQUIRE(sim.create(small_world(5), error));
+    const uint64_t hash = sim.state_hash();
+    for (const char *path : {"sim/tests/data/settled_v51.societas", "sim/tests/data/world_v53.societas",
+                             "sim/tests/data/people_v53.societas"}) {
+        CAPTURE(path);
+        std::ifstream in(path, std::ios::binary);
+        const std::vector<uint8_t> old((std::istreambuf_iterator<char>(in)), std::istreambuf_iterator<char>());
+        REQUIRE_MESSAGE(!old.empty(), "run the tests from the repository's root");
+        error.clear();
+        CHECK_FALSE(sim.load(old.data(), old.size(), error));
+        CHECK(error.find("older version") != std::string::npos);
+        CHECK(sim.state_hash() == hash);
+    }
 }
 
 TEST_CASE("saves keep the history and the annual climate") {

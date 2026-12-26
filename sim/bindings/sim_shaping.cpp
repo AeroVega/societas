@@ -9,11 +9,13 @@
 #include <mutex>
 
 #include <godot_cpp/classes/mesh.hpp>
+#include <godot_cpp/classes/time.hpp>
 #include <godot_cpp/variant/packed_color_array.hpp>
 
 #include "societas/sim/economy.h"
 #include "societas/sim/flow_lines.h"
 #include "societas/sim/living.h"
+#include "societas/sim/process_preview.h"
 #include "societas/sim/region.h"
 #include "societas/util/half.h"
 #include "societas/util/parallel.h"
@@ -85,6 +87,87 @@ bool SimCore::shape_path(int tool, const PackedVector3Array &points, double half
     if (path.size() < 2 || path.size() > core::shaping::kMaxPathPoints) return false;
     runner_->push(core::Command::shape_path(tool, std::move(path), half_km, amount_m));
     return true;
+}
+
+// The drainage in view, and what a proposed order would make of it. `request`: "centre", "reach_km", and for
+// a forecast either "path" (points, with "tool", "half_km", "amount_m") or "area" (an order as shape("area")
+// takes it). Gives "lines" [{kind, width, points}], "spots" [{kind, at, value}], "notes", "forecast" and
+// "ms"; empty with no planet or no such order.
+Dictionary SimCore::drainage_preview(const Dictionary &request) const {
+    Dictionary out;
+    const std::shared_ptr<const core::Snapshot> snap = current_snapshot();
+    const Vector3 centre = request.get("centre", Vector3());
+    if (!snap || !snap->has_planet || !snap->grid || !pointing(centre)) return out;
+    const core::Snapshot &s = *snap;
+    const uint64_t t0 = Time::get_singleton()->get_ticks_usec();
+    core::ProcessWorld now;
+    now.grid = s.grid;
+    now.elevation = s.elevation;
+    now.temp_c = s.climate.annual_temperature_c;
+    now.rain_mm = s.climate.annual_precipitation_mm;
+    now.fine = s.fine;
+    now.radius_km = s.params.radius_km;
+    now.sea_m = s.params.ocean_level_m;
+    now.seed = s.config.seed;
+    if (s.craft) {
+        now.guides = s.craft->guides;
+        now.next_id = static_cast<uint64_t>(s.craft->next_id);
+    }
+    core::ProcessWorld then;
+    bool forecast = false;
+    std::vector<std::pair<int32_t, int32_t>> course;
+    if (request.has("path")) {
+        const PackedVector3Array points = request["path"];
+        core::PathOrder order;
+        order.tool = static_cast<core::PathTool>(std::clamp(whole(request, "tool", 0), 0, static_cast<int>(core::kLastPathTool)));
+        for (int64_t i = 0; i < points.size(); ++i)
+            if (pointing(points[i])) order.points.push_back(core::normalize(to_core(points[i])));
+        order.half_km = real(request, "half_km", 8.0);
+        order.amount_m = real(request, "amount_m", 250.0);
+        forecast = core::propose(now, &order, nullptr, then, &course);
+        if (!forecast) return out;
+    } else if (request.has("area")) {
+        const Dictionary wanted = request["area"];
+        const Vector3 at = wanted.get("at", Vector3());
+        if (!pointing(at)) return out;
+        core::AreaOrder order;
+        order.tool = static_cast<core::AreaTool>(std::clamp(whole(wanted, "act", 0), 0, static_cast<int>(core::kLastAreaTool)));
+        order.center = core::normalize(to_core(at));
+        order.radius_km = real(wanted, "radius_km", 160.0);
+        order.amount_m = real(wanted, "strength", 600.0);
+        order.hardness = std::clamp(real(wanted, "hardness", 0.5), 0.0, 1.0);
+        forecast = core::propose(now, nullptr, &order, then);
+        if (!forecast) return out;
+    }
+    const core::DrainageProcess drainage;
+    const core::ProcessLayer layer = drainage.show(now, forecast ? &then : nullptr, course, core::normalize(to_core(centre)),
+                                                   std::max(50.0, real(request, "reach_km", 1500.0)));
+    Array lines, spots;
+    for (const core::PreviewLine &line : layer.lines) {
+        PackedVector3Array points;
+        points.resize(static_cast<int64_t>(line.points.size()));
+        for (size_t i = 0; i < line.points.size(); ++i) points.set(static_cast<int64_t>(i), to_godot(line.points[i]));
+        Dictionary d;
+        d["kind"] = static_cast<int>(line.kind);
+        d["width"] = line.width;
+        d["points"] = points;
+        lines.push_back(d);
+    }
+    for (const core::PreviewSpot &spot : layer.spots) {
+        Dictionary d;
+        d["kind"] = static_cast<int>(spot.kind);
+        d["at"] = to_godot(spot.at);
+        d["value"] = spot.value;
+        spots.push_back(d);
+    }
+    PackedStringArray notes;
+    for (const std::string &note : layer.notes) notes.push_back(text(note));
+    out["forecast"] = layer.forecast;
+    out["lines"] = lines;
+    out["spots"] = spots;
+    out["notes"] = notes;
+    out["ms"] = static_cast<double>(Time::get_singleton()->get_ticks_usec() - t0) / 1000.0;
+    return out;
 }
 
 // The state's `shaping`: what the toolbox shows about the world it is shaping.

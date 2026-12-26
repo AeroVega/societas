@@ -27,6 +27,7 @@ var _behind: Label
 var _behind_ms := 0
 var _renew: Array[Control] = []
 var _water_by: HSlider
+var _preview: Button      # the water preview's switch
 var _water_words: Label
 var _air := {}             # gas -> [HSlider, Label, index]
 var _influences: VBoxContainer
@@ -46,6 +47,9 @@ func setup(main_node: Node, owner_hud: Control) -> void:
 	marks = HandMarks.new()
 	hud.add_child(marks)
 	marks.setup(main, hand)
+	main.water_preview = WaterPreview.new()
+	hud.add_child(main.water_preview)
+	main.water_preview.setup(main, hand)
 	hand.changed.connect(_on_hand)
 	Game.controls_changed.connect(_forget_cards)
 
@@ -86,6 +90,9 @@ func build_land(box: VBoxContainer) -> void:
 
 func build_water(box: VBoxContainer) -> void:
 	_tools(box, ["river", "basin", "strait", "bridge", "delta"], "Where water goes")
+	_preview = _act(_row(box), "Water preview", func(): main.water_preview.toggle(), "")
+	_preview.toggle_mode = true
+	Controls.tip(_preview, "Show where the water drains. With it on, a path or an area is forecast before it is made.\nKey: {toggle_water_preview}")
 	_card(box, "water")
 	_notes["rivers"] = _note(box, "")
 	_heading(box, "How much there is")
@@ -541,6 +548,7 @@ func sync(state: Dictionary) -> void:
 			_notes["relief"].text = "Gravity's limits here: peaks %.1f km, basins %.1f km" % [
 				relief.get("max_height_m", 9000.0) / 1000.0, relief.get("max_depth_m", 11000.0) / 1000.0]
 		"water":
+			_preview.set_pressed_no_signal(main.water_preview.on)
 			_notes["rivers"].text = "%s lakes stand in the rain that falls now. With no tool in hand, click land to see where its water goes." % Part2Hud.num(sh.get("lakes", 0)) if sh.get("water_ready", false) else "Tracing the rivers…"
 			_notes["water"].text = hud._water_text(state)
 			if main.in_ages():

@@ -157,7 +157,16 @@ TEST_CASE("a river gauge learns only from a completed high water season") {
     Society quiet = sim.society();
     Species species = sim.species();
     REQUIRE(quiet.gauge_cell >= 0);
-    const int cell = quiet.gauge_cell;
+    // The gauge stands on whatever river is nearest home, which may be too great for one rain to raise;
+    // put it on the smallest river with a floodplain, where one can.
+    const Drainage &d = world.drainage();
+    int cell = -1;
+    for (const int32_t c : d.order)
+        if (d.river(c) && !d.lake[c] && d.basin_km2[c] > 30000.0 && world.land(c).floodplain > 0.0 && world.distance_km(world.grid().cell_at(world.home()), c) < 0.8 * quiet.known_km &&
+            (cell < 0 || d.basin_km2[c] < d.basin_km2[cell]))
+            cell = c;
+    REQUIRE(cell >= 0);
+    quiet.gauge_cell = cell;
     quiet.gauge_first_season = quiet.season;
     refresh_outlooks(quiet, world, species, quiet.season_start_years);
     CHECK(quiet.gauge_expected_flow <= 1.5);
@@ -167,8 +176,8 @@ TEST_CASE("a river gauge learns only from a completed high water season") {
     CHECK_FALSE(improved_quiet.gauge_high_water());
     Society played = quiet;
     played.mana = 100.0;
-    REQUIRE(cast_weather(played, world, species, WeatherTool::Rain, world.grid().center(cell),
-                         played.season_start_years, 0.0, 0.0));
+    const Vec3 basin = normalize(Vec3{d.basin_x[cell], d.basin_y[cell], d.basin_z[cell]});
+    REQUIRE(cast_weather(played, world, species, WeatherTool::Rain, basin, played.season_start_years, 0.0, 0.0));
     Society flood = played;
     CHECK(flood.gauge_expected_flow > 1.5);
     CHECK_FALSE(flood.gauge_improved);

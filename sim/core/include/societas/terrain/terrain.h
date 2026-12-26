@@ -33,7 +33,9 @@ private:
     double spread_ = 1.0;     // its standard deviation
 };
 
-void generate_seeded(const HexGrid &grid, uint64_t seed, std::vector<float> &elevation);
+// The generator's land with its rivers' valleys cut into it (terrain/fluvial.h). `sea_m` is the level the sea
+// will stand at: the valleys are cut down to it.
+void generate_seeded(const HexGrid &grid, uint64_t seed, std::vector<float> &elevation, double sea_m = 0.0);
 
 // Templates: equirectangular 16-bit grayscale heightmaps. Sample value 0 maps
 // to kTemplateMinM and 65535 to kTemplateMaxM, linearly.
@@ -52,7 +54,9 @@ struct Heightmap {
 // Decodes a PNG (any bit depth; 16-bit grayscale recommended). Returns false
 // with a message on malformed input.
 bool decode_heightmap_png(const uint8_t *data, size_t size, Heightmap &out, std::string &error);
-void sample_template(const HexGrid &grid, const Heightmap &map, std::vector<float> &elevation);
+// A real or drawn place: its own shapes stand, and its valleys are cut more gently than an invented world's.
+void sample_template(const HexGrid &grid, const Heightmap &map, std::vector<float> &elevation, uint64_t seed = 1,
+                     double sea_m = 0.0);
 
 // Fraction of the planet's surface above the ocean level.
 double land_fraction(const HexGrid &grid, const std::vector<float> &elevation, double ocean_level_m);

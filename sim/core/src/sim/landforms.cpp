@@ -261,8 +261,28 @@ std::vector<int32_t> path_cells(const HexGrid &grid, const std::vector<Vec3> &dr
     return out;
 }
 
+uint64_t shape_seed(uint64_t world_seed, uint64_t next_id) { return hash64(world_seed ^ (next_id << 20) ^ 0x5CA1Eull); }
+
+bool canonical_path(PathOrder &order, double planet_radius_km) {
+    double km = 0.0;
+    for (Vec3 &p : order.points) {
+        if (!(length(p) >= 1e-9)) return false;
+        p = normalize(p);
+    }
+    for (size_t i = 0; i + 1 < order.points.size(); ++i) km += angle_between(order.points[i], order.points[i + 1]) * planet_radius_km;
+    order.half_km = std::clamp(order.half_km, shaping::kMinPathHalfKm, shaping::kMaxPathHalfKm);
+    order.amount_m = std::clamp(order.amount_m, 10.0, shaping::kMaxStepM);
+    return order.points.size() >= 2 && order.points.size() <= shaping::kMaxPathPoints && km >= 20.0;
+}
+
+void canonical_area(AreaOrder &order) {
+    order.radius_km = std::clamp(order.radius_km, 20.0, 2500.0);
+    order.amount_m = std::clamp(order.amount_m, 10.0, shaping::kMaxStepM);
+}
+
 ReliefEdit shape_path(const HexGrid &grid, double radius, std::vector<float> &elevation, FineRelief &fine,
-                      const PathOrder &order, double sea_m, const ReliefLimits &limits) {
+                      const PathOrder &order, double sea_m, const ReliefLimits &limits,
+                      std::vector<std::pair<int32_t, int32_t>> *course) {
     const PathFrame path(order.points, radius);
     if (path.p.size() < 2) return {};
     const double half = order.half_km, amount = order.amount_m;
@@ -283,9 +303,14 @@ ReliefEdit shape_path(const HexGrid &grid, double radius, std::vector<float> &el
             const int i = reversed ? n - 1 - k : k;
             const double s = static_cast<double>(k) / (n - 1);
             // It deepens from its head, and never climbs.
-            const double want = ground[i] > sea_m ? std::max(ground[i] - amount * smooth(0.0, 0.25, s + 0.06), sea_m - 6.0 - 20.0 * s)
+            // A river's bed keeps above the sea until its mouth: cut below it, the sea would run far up the
+            // course and fill it instead of the river. A valley may be cut low enough to flood.
+            const bool river = order.tool == PathTool::River;
+            const double lowest = river ? sea_m + 6.0 + 12.0 * (1.0 - s) : sea_m - 6.0 - 20.0 * s;
+            const double want = ground[i] > sea_m ? std::max(ground[i] - amount * smooth(0.0, 0.25, s + 0.06), lowest)
                                                   : std::min(ground[i], sea_m - 12.0);
             floor = std::min(want, floor - 0.02 * path.total / n);
+            if (river && ground[i] > sea_m) floor = std::max(floor, sea_m + 3.0);
             line[i] = floor;
         }
     } else if (order.tool == PathTool::Strait) {
@@ -389,6 +414,10 @@ ReliefEdit shape_path(const HexGrid &grid, double radius, std::vector<float> &el
             if (elevation[c] < sea_m + 0.5 * amount) shift.emplace_back(c, static_cast<float>(sea_m + 0.5 * amount - elevation[c]));
     }
     if (!shift.empty()) join(out, shift_cells(grid, radius, elevation, fine, shift, limits));
+    if (course && order.tool == PathTool::River) {
+        course->clear();
+        for (size_t i = 0; i + 1 < cells.size() && elevation[cells[i]] > sea_m; ++i) course->emplace_back(cells[i], cells[i + 1]);
+    }
     return out;
 }
 

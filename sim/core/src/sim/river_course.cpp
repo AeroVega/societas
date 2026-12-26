@@ -116,17 +116,28 @@ std::vector<Point> course(const Point &a, const Point &b, const Point &start, co
     // which is what gives a river's loops their full round shape; the third harmonic leans them
     // downstream. A bend is about eleven times as long as the river is wide.
     const double width = 2.0 * half_km;
-    const double bend_km = std::clamp(11.0 * width, 3.3, 9.0);
+    // No two stretches alike: each has bends of its own size and vigour, and comes and goes between
+    // nearly straight runs and full loops, as rivers do where their banks change.
+    const double bend_km = std::clamp(11.0 * width, 3.3, 9.0) * (0.75 + 0.7 * hashed(seed, 905));
+    const double vigour = 0.55 + 0.75 * hashed(seed, 906);
     const int steps = 28;  // (thinned at the end, so that only the tight turns keep them all)
     // The drift along the valley for each kilometre of channel (the Bessel function J0 of the turn).
     auto onward = [](double w) { return 1.0 - w * w / 4.0 + w * w * w * w / 64.0 - w * w * w * w * w * w / 2304.0; };
     std::vector<double> along{0.0}, aside{0.0}, turns{0.0};
     double phase = kTwoPi * hashed(seed, 904), x = 0.0, y = 0.0;
+    // Each half bend has a size and a length of its own, eased from one to the next, so no two loops repeat.
+    auto own = [&](uint32_t salt, double half_bends) {
+        const double at = std::floor(half_bends), f = smooth01(half_bends - at);
+        return hashed(seed + salt, static_cast<int>(at)) * (1.0 - f) + hashed(seed + salt, static_cast<int>(at) + 1) * f;
+    };
     for (int i = 0; x < span && i < 4000; ++i) {
         const double here = x / bend_km;
-        const double long_bend = bend_km * (0.72 + 0.62 * wave(seed + 17, here * 0.8));
-        double w = turn * (0.62 + 0.55 * wave(seed + 5, here * 0.9 + 0.5));
-        w = std::min(w, 1.95) * smooth01(std::min(x, span - x) / (0.75 * bend_km));
+        const double long_bend = bend_km * (0.55 + 0.9 * own(41, phase / kPi)) * (0.75 + 0.5 * wave(seed + 17, here * 0.8));
+        const double lively = 0.25 + 1.2 * wave(seed + 31, x / (3.6 * bend_km));
+        double w = turn * vigour * lively * (0.4 + 1.1 * own(42, phase / kPi)) * (0.8 + 0.4 * wave(seed + 5, here * 0.9 + 0.5));
+        // Loops round off well short of closing on themselves, which drawn one after another look like a coil.
+        if (w > 1.1) w = 1.1 + 0.5 * std::tanh((w - 1.1) / 0.5);
+        w *= smooth01(std::min(x, span - x) / (0.75 * bend_km));
         const double ds = long_bend / std::max(0.22, onward(w)) / steps;
         phase += kTwoPi / steps;
         const double angle = w * std::sin(phase) + w * w * w * (std::cos(3.0 * phase) / 60.0 - std::sin(3.0 * phase) / 192.0);

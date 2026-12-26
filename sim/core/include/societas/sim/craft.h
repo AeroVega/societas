@@ -5,6 +5,7 @@
 #include <vector>
 
 #include "societas/climate/climate.h"
+#include "societas/hydrology/drainage.h"
 #include "societas/sim/fine_relief.h"
 #include "societas/sim/landforms.h"
 #include "societas/sim/modes.h"
@@ -110,6 +111,9 @@ struct Craft {
     std::vector<Endowment> endowments;
     std::vector<Influence> influences;
     std::vector<StoryEntry> story;
+    // The courses cut with the River tool: each a cell and the neighbour its water takes, followed
+    // wherever that neighbour still lies lower (hydrology/drainage.h, with_guides).
+    std::vector<Diversion> guides;
 
     // Per display cell, 0 to 255; empty while nothing has marked the ground.
     std::vector<uint8_t> lava;    // how much of the cell's ground is lava rock
@@ -122,12 +126,14 @@ struct Craft {
     double dust_wm2 = 0.0;        // sunlight lost to dust, soot and sulfur in the sky (below 0)
     double worn_years = 0.0;      // when weather last wore the small shapes down
 
-    static constexpr size_t kMaxVolcanoes = 400, kMaxScars = 256, kMaxEndowments = 400, kMaxInfluences = 24, kMaxStory = 200;
+    static constexpr size_t kMaxVolcanoes = 400, kMaxScars = 256, kMaxEndowments = 400, kMaxInfluences = 24, kMaxStory = 200, kMaxGuides = 8192;
 
     void save(ByteWriter &w) const;
     bool load(ByteReader &r, size_t cells);
     void hash(uint64_t &h) const;
 
+    // Keeps a cut course: cell to cell, replacing what was cut through any of those cells before.
+    void follow(const std::vector<std::pair<int32_t, int32_t>> &course);
     void tell(StoryKind kind, double years, const Vec3 *at, std::string title, std::string text);
     // The soil weathered lava has made of a cell: 0 none, 1 as rich as volcanic soil gets.
     double lava_soil(size_t cell) const {

@@ -475,6 +475,7 @@ void SimCore::_bind_methods() {
     ClassDB::bind_method(D_METHOD("get_history"), &SimCore::get_history);
     ClassDB::bind_method(D_METHOD("shape", "tool", "order"), &SimCore::shape);
     ClassDB::bind_method(D_METHOD("shape_path", "tool", "points", "half_km", "amount_m"), &SimCore::shape_path);
+    ClassDB::bind_method(D_METHOD("drainage_preview", "request"), &SimCore::drainage_preview);
     ClassDB::bind_method(D_METHOD("get_craft"), &SimCore::get_craft);
     ClassDB::bind_method(D_METHOD("plan_impact", "order"), &SimCore::plan_impact);
     ClassDB::bind_method(D_METHOD("volcanic_setting", "direction"), &SimCore::volcanic_setting);

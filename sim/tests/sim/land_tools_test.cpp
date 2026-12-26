@@ -508,7 +508,7 @@ TEST_CASE("a notch through a ridge brings two peoples within reach: the route th
     s.known_km = 1600.0;
     s.mana = 1e6;
     add_people(s, l.home, "Folk");
-    const int a = l.at(-1450.0, 0.0), b = l.at(1450.0, 0.0);
+    const int a = l.at(-1380.0, 0.0), b = l.at(1380.0, 0.0);
     add_people(s, l.grid->center(b), "Beyond");
     add_group(s, w, a, 1500.0, 1.0, 0);
     add_group(s, w, b, 1500.0, 1.0, 1);

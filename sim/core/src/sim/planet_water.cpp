@@ -5,11 +5,45 @@
 #include <cmath>
 
 #include "societas/sim/fine_relief.h"
+#include "societas/sim/region.h"
 #include "societas/util/binary_io.h"
 #include "societas/util/half.h"
 #include "societas/util/parallel.h"
 
 namespace societas {
+
+std::vector<uint8_t> cut_cells(const std::vector<Diversion> &guides, const std::vector<float> &elevation) {
+    std::vector<uint8_t> out(elevation.size(), 0);
+    for (const Diversion &d : with_guides(guides, elevation)) out[d.cell] = out[d.to] = 1;
+    return out;
+}
+
+Vec3 river_node(const HexGrid &grid, uint64_t world_seed, int cell, int up, int down, const std::vector<float> *elevation,
+                const FineRelief *cut) {
+    const Vec3 at = grid.center(cell);
+    Vec3 p = at;
+    if (up >= 0 && down >= 0) p = normalize(at * 0.5 + grid.center(up) * 0.25 + grid.center(down) * 0.25);
+    const double cell_rad = std::sqrt(4.0 * kPi / grid.cell_count());
+    if (cut && elevation) {
+        // The lowest ground round about, the nearer to the course the better among ground as low.
+        const Vec3 east = east_at(p), north = cross(p, east);
+        Vec3 best = p;
+        double lowest = globe_height_m(grid, *elevation, p, cut);
+        // As far as a cut channel wanders from the cells it was cut through.
+        for (int ring = 1; ring <= 8; ++ring)
+            for (int k = 0; k < 6 * ring; ++k) {
+                const double a = 0.85 * cell_rad * ring / 8.0, t = kTwoPi * k / (6 * ring);
+                const Vec3 q = normalize(p * std::cos(a) + (east * std::cos(t) + north * std::sin(t)) * std::sin(a));
+                const double h = globe_height_m(grid, *elevation, q, cut) + 4.0 * ring;
+                if (h < lowest) lowest = h, best = q;
+            }
+        return best;
+    }
+    const GradientNoise &wind = terrain_noise(world_seed ^ 0x51AE11ull);
+    const Vec3 q = at * (1.0 / (3.2 * cell_rad));
+    const Vec3 aside{wind.at(q), wind.at(q + Vec3{7.3, 1.9, 4.1}), wind.at(q + Vec3{-2.8, 8.2, -5.6})};
+    return normalize(p + (aside - at * dot(aside, at)) * (0.34 * cell_rad));
+}
 
 std::vector<SocietyView::River> natural_rivers(const HexGrid &grid, const std::vector<float> &elevation, const Drainage &d,
                                                double radius_km) {
@@ -65,10 +99,11 @@ std::vector<uint16_t> pack_lake_texture(const HexGrid &g, const std::vector<floa
 }
 
 PlanetWater survey_water(const HexGrid &grid, const std::vector<float> &elevation, double sea_m, const std::vector<float> &temp_c,
-                         const std::vector<float> &rain_mm, double radius_km, size_t texels, int drainage_rule) {
+                         const std::vector<float> &rain_mm, double radius_km, size_t texels,
+                         const std::vector<Diversion> &guides) {
     const auto t0 = std::chrono::steady_clock::now();
     PlanetWater out;
-    out.drainage = build_drainage(grid, elevation, sea_m, temp_c, rain_mm, radius_km, {}, drainage_rule);
+    out.drainage = build_drainage(grid, elevation, sea_m, temp_c, rain_mm, radius_km, with_guides(guides, elevation));
     auto lakes = std::make_shared<LakeWater>(build_lake_water(grid, elevation, out.drainage, radius_km));
     out.lake_texture = pack_lake_texture(grid, elevation, out.drainage, *lakes, texels);
     out.lakes = std::move(lakes);

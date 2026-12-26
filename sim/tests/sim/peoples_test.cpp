@@ -167,7 +167,9 @@ TEST_CASE("groups behind a mountain range become a people of their own; across o
         // They meet across the ridge, the hard way.
         bool met = false;
         for (const Contact &c : s.contacts) met = met || (c.a == 0 && c.b == np.id);
-        CHECK(met == (count(s, RecordKind::Contact) > 0));
+        // The record keeps only its last kMaxRecord entries, so a long history may have let the meeting go.
+        if (s.record.size() < society::kMaxRecord) CHECK(met == (count(s, RecordKind::Contact) > 0));
+        else CHECK((met || count(s, RecordKind::Contact) == 0));
     }
 }
 
@@ -618,7 +620,8 @@ TEST_CASE("on a real world, a moved river takes its new channel, though the land
                 if (!d.land[t] || d.flow_km3[t] >= drainage::kRiverKm3) continue;
                 const RiverPlan p = plan_river(wide, sim.society_world_mut(), w.grid().center(t));
                 // (and that leaves some of the old bed dry: a move round a single cell leaves none)
-                if (p.valid && p.from == c && !p.channel.empty() && !p.old_course.empty() && d.receiver[p.channel.front()] == c) {
+                if (p.valid && p.from == c && !p.channel.empty() && !p.old_course.empty() && d.receiver[p.channel.front()] == c &&
+                    d.flow_km3[p.old_course.front()] >= 0.5 * p.flow_km3) {
                     plan = p;
                     break;
                 }

@@ -1,5 +1,6 @@
 #pragma once
 #include <cstdint>
+#include <utility>
 #include <vector>
 
 #include "societas/grid/hex_grid.h"
@@ -9,7 +10,7 @@ namespace societas {
 // Rivers and lakes (sprint 6): where the rain goes once it has fallen.
 //
 // Rules of thumb, not hydrology (design notes, "Simulation model"): water
-// runs to the lowest neighbour; a hollow fills to the height of its lowest
+// runs downhill to a neighbour; a hollow fills to the height of its lowest
 // rim and spills over it, so every drop on land finds the sea through its
 // lakes. How much of the rain runs off follows the Budyko curve (Fu's form):
 // in a wet, cool land most rain runs off; in a hot, dry one nearly all of it
@@ -35,17 +36,10 @@ constexpr double kLargeLakeKm2 = 25000.0;  // size threshold for Great Lakes, In
 constexpr double kSalinityThreshold = 0.5; // salinity >= 0.5 classifies a water body as salty (SaltLake / InlandSea)
 constexpr double kSaltLakeRainMm = 500.0;  // a lake in country drier than this turns salt, and its shore gives salt
 constexpr double kFuOmega = 2.6;           // the Budyko curve's shape (Fu's parameter; 2.6 is a common global fit)
-constexpr double kFillStepM = 0.01;        // the slope given to filled hollows, so they drain to their rim
-// Which of the lower neighbours takes a cell's water (WorldConfig::drainage_rule, saved with the world).
-//   kLowest: the lowest one. On ground as smooth as these cells are, water then runs down every row of
-//     cells on its own: rivers side by side, one cell apart, that never meet (playtest R26).
-//   kValleys: every cell lies a little open or a little closed to its neighbours' water, as valleys and
-//     spurs below a cell's size would make it, so water from all sides gathers into the open ones and
-//     rivers join. Heights, fills and lakes are the same under both.
-// Worlds from before kValleys keep their rivers: their towns stand on them.
-enum Rule : int { kLowest = 0, kValleys = 1 };
-constexpr int kLatestRule = kValleys;
-constexpr double kValleyPull = 1.0;        // an open cell draws like a drop up to e^this times as high, a closed one as little
+// Which lower neighbour takes a cell's water (hydrology/flood.h, wander): how unevenly the ground below a
+// cell's size draws its neighbours' water, and the draw of that unevenness.
+constexpr double kWander = 1.0;
+constexpr uint64_t kWanderSeed = 0;
 constexpr double kFloodplainMin = 0.03, kFloodplainMax = 0.25;  // share of a river cell that is floodplain
 }  // namespace drainage
 
@@ -99,7 +93,18 @@ double runoff_elasticity(double rain_mm, double pet_mm);
 struct Diversion {
     int32_t cell = -1;
     int32_t to = -1;
+    bool operator==(const Diversion &o) const { return cell == o.cell && to == o.to; }
+    bool operator!=(const Diversion &o) const { return !(*this == o); }
 };
+
+// The diversions drainage is built with: those of the courses the player cut (`guides`) that still run
+// downhill on this land, then `also`, which wins where both name a cell. Water follows a cut course only
+// while it can: raise ground across it and it finds its own way again.
+std::vector<Diversion> with_guides(const std::vector<Diversion> &guides, const std::vector<float> &elevation,
+                                   const std::vector<Diversion> &also = {});
+
+// Puts a newly cut course, cell by cell, among the guides: it replaces what they said of its cells.
+void follow_course(std::vector<Diversion> &guides, const std::vector<std::pair<int32_t, int32_t>> &course);
 
 struct Drainage {
     int cells = 0;
@@ -173,7 +178,7 @@ double floodplain_share_for(double flow_km3);
 // neighbour, or that would make water run in a circle, are skipped.
 Drainage build_drainage(const HexGrid &grid, const std::vector<float> &elevation, double ocean_level_m,
                         const std::vector<float> &normal_temp_c, const std::vector<float> &normal_rain_mm,
-                        double radius_km, const std::vector<Diversion> &diversions = {}, int rule = drainage::kLatestRule);
+                        double radius_km, const std::vector<Diversion> &diversions = {});
 
 // One erosion pulse. Transport sediment by volume along the existing rivers.
 void erode_land(const HexGrid &grid, const Drainage &d, const std::vector<float> &temperature,

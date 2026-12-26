@@ -91,6 +91,11 @@ func _on_snapshot(state: Dictionary) -> void:
 func _process(_delta: float) -> void:
 	if main == null or main.locked() or not main.state.get("has_planet", false):
 		return
+	# Above the water preview's panel while that is open.
+	var tall: float = main.water_preview.panel_height() if main.water_preview != null else 0.0
+	var lift := maxf(0.0, tall - 12.0)
+	label.offset_top = -150.0 - lift
+	label.offset_bottom = -96.0 - lift
 	var now := Time.get_ticks_msec()
 	var input: int = main.last_edit_ms
 	if input != _seen_input:

@@ -1,5 +1,7 @@
 #include "societas/terrain/terrain.h"
 
+#include "societas/terrain/fluvial.h"
+
 #include <algorithm>
 #include <cmath>
 
@@ -76,13 +78,16 @@ double TerrainGenerator::elevation_at(const Vec3 &dir_in) const {
     return shelf + slope + rises + 250.0 * mountains.fbm(dir * 9.0, 3);
 }
 
-void generate_seeded(const HexGrid &grid, uint64_t seed, std::vector<float> &elevation) {
+void generate_seeded(const HexGrid &grid, uint64_t seed, std::vector<float> &elevation, double sea_m) {
     const TerrainGenerator gen(seed);
-    const int n = grid.cell_count();
-    elevation.resize(static_cast<size_t>(n));
-    parallel_for(n, parallel_threads(), [&](int b, int e) {
-        for (int c = b; c < e; ++c) elevation[static_cast<size_t>(c)] = static_cast<float>(gen.elevation_at(grid.center(c)));
-    }, 256);
+    FluvialStyle style;
+    style.sea_m = sea_m;
+    generate_carved(grid, seed, elevation, [&](const HexGrid &g, std::vector<float> &out) {
+        out.resize(static_cast<size_t>(g.cell_count()));
+        parallel_for(g.cell_count(), parallel_threads(), [&](int b, int e) {
+            for (int c = b; c < e; ++c) out[static_cast<size_t>(c)] = static_cast<float>(gen.elevation_at(g.center(c)));
+        }, 256);
+    }, style);
 }
 
 double Heightmap::sample_m(double latitude, double longitude) const {
@@ -103,13 +108,16 @@ double Heightmap::sample_m(double latitude, double longitude) const {
     return kTemplateMinM + v / 65535.0 * (kTemplateMaxM - kTemplateMinM);
 }
 
-void sample_template(const HexGrid &grid, const Heightmap &map, std::vector<float> &elevation) {
-    const int n = grid.cell_count();
-    elevation.resize(static_cast<size_t>(n));
-    parallel_for(n, parallel_threads(), [&](int b, int e) {
-        for (int c = b; c < e; ++c)
-            elevation[static_cast<size_t>(c)] = static_cast<float>(map.sample_m(grid.latitude(c), grid.longitude(c)));
-    }, 256);
+void sample_template(const HexGrid &grid, const Heightmap &map, std::vector<float> &elevation, uint64_t seed, double sea_m) {
+    FluvialStyle style;
+    style.sea_m = sea_m;
+    style.strength = 0.6;
+    generate_carved(grid, seed, elevation, [&](const HexGrid &g, std::vector<float> &out) {
+        out.resize(static_cast<size_t>(g.cell_count()));
+        parallel_for(g.cell_count(), parallel_threads(), [&](int b, int e) {
+            for (int c = b; c < e; ++c) out[static_cast<size_t>(c)] = static_cast<float>(map.sample_m(g.latitude(c), g.longitude(c)));
+        }, 256);
+    }, style);
 }
 
 double ocean_level_for_share(const HexGrid &grid, const std::vector<float> &elevation, double share) {

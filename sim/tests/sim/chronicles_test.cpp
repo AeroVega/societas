@@ -37,16 +37,18 @@ void listen(Simulation &sim, double years, std::vector<Voice> &heard) {
     while (sim.time_years() < end) {
         if (sim.paused()) sim.apply(Command::set_paused(false));
         sim.step();
-        for (const Voice &v : sim.society().voices)
+        for (const Voice &v : sim.society().voices) {
             if (v.id >= next) {
                 heard.push_back(v);
                 next = v.id + 1;
+                continue;
             }
+            // As it stands now (a voice is kept only a while: note it resolved while it is).
+            const auto at = std::lower_bound(heard.begin(), heard.end(), v.id,
+                                             [](const Voice &h, int32_t id) { return h.id < id; });
+            if (at != heard.end() && at->id == v.id) *at = v;
+        }
     }
-    // The latest state of each voice still kept (resolved since).
-    for (Voice &h : heard)
-        for (const Voice &v : sim.society().voices)
-            if (v.id == h.id) h = v;
 }
 
 std::string lower(std::string s) {

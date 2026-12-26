@@ -183,7 +183,7 @@ struct Wild {
             th[i] = float_to_half(land.temp[i]);
             rh[i] = float_to_half(land.rain[i]);
         }
-        world.build(land.grid, land.elev, 0.0, Land::R, seed, th, rh, land.home, {}, {}, drainage::kLowest);
+        world.build(land.grid, land.elev, 0.0, Land::R, seed, th, rh, land.home);
         wl::assemble(st, world, {});
     }
     void shape(double warmer) {

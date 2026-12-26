@@ -9,6 +9,7 @@
 #include "societas/climate/climate.h"
 #include "societas/hydrology/drainage.h"
 #include "societas/sim/simulation.h"
+#include "societas/terrain/terrain.h"
 
 using namespace societas;
 
@@ -167,56 +168,91 @@ TEST_CASE("a changed course moves the river, and a course in a circle is refused
     CHECK(far.diversions.empty());
 }
 
-TEST_CASE("rivers gather into valleys: far more of them join, and lakes and hollows stay as they were") {
-    const auto g = HexGrid::get(6);
-    auto elev = slope_world(*g);
-    const Vec3 hollow = normalize(Vec3{1.0, 0.0, 0.1});
-    for (int c = 0; c < g->cell_count(); ++c)
-        if (angle_between(g->center(c), hollow) * kR < 350.0) elev[c] -= 260.0f;
-    const std::vector<float> temp(g->cell_count(), 15.0f), rain(g->cell_count(), 900.0f);
-    const Drainage rows = build_drainage(*g, elev, 0.0, temp, rain, kR, {}, drainage::kLowest);
-    const Drainage valleys = build_drainage(*g, elev, 0.0, temp, rain, kR, {}, drainage::kValleys);
-    auto joins = [&](const Drainage &d) {
-        int out = 0;
-        for (int c = 0; c < g->cell_count(); ++c) {
-            if (!d.land[c] || !d.river(c)) continue;
-            int in = 0;
-            for (int j = d.donor_offsets[c]; j < d.donor_offsets[c + 1]; ++j) in += d.river(d.donors[j]);
-            out += in >= 2;
-        }
-        return out;
+namespace {
+
+struct Network {
+    double joins = 0.0;     // confluences for each river cell
+    double parallel = 0.0;  // share of river cells with another river running beside them, joined to neither end
+};
+
+Network network(const HexGrid &g, const Drainage &d) {
+    auto river = [&](int c) { return d.land[c] && d.river(c) && !d.lake[c]; };
+    auto down = [&](int c) {
+        std::vector<int> path{c};
+        for (int i = 0; i < 6 && d.receiver[c] >= 0 && river(d.receiver[c]); ++i) path.push_back(c = d.receiver[c]);
+        return path;
     };
-    MESSAGE("places where rivers join: " << joins(rows) << " to " << joins(valleys));
-    CHECK(joins(valleys) > 5 * joins(rows));
-    CHECK(valleys.filled_m == rows.filled_m);
-    CHECK(valleys.runoff_mm == rows.runoff_mm);
-    int wet = 0;
-    for (int c = 0; c < g->cell_count(); ++c) {
-        if (!valleys.land[c]) continue;
-        CHECK(valleys.filled_m[valleys.receiver[c]] <= valleys.filled_m[c]);
-        if (valleys.filled_m[c] > elev[c]) {  // a hollow drains to its rim as before
-            ++wet;
-            CHECK(valleys.receiver[c] == rows.receiver[c]);
-        }
+    auto way = [&](int c) { return normalize(g.center(d.receiver[c]) - g.center(c)); };
+    int rivers = 0, joins = 0, counted = 0, beside = 0;
+    for (int c = 0; c < g.cell_count(); ++c) {
+        if (!river(c)) continue;
+        ++rivers;
+        int in = 0;
+        for (int j = d.donor_offsets[c]; j < d.donor_offsets[c + 1]; ++j) in += river(d.donors[j]);
+        joins += in >= 2;
+        const std::vector<int> mine = down(c);
+        if (mine.size() < 3) continue;
+        ++counted;
+        bool found = false;
+        for (int e = g.neighbor_begin(c); e < g.neighbor_end(c) && !found; ++e)
+            for (int f = g.neighbor_begin(g.neighbor(e)); f < g.neighbor_end(g.neighbor(e)) && !found; ++f) {
+                const int k = g.neighbor(f);
+                if (!river(k) || std::find(mine.begin(), mine.end(), k) != mine.end()) continue;
+                const std::vector<int> other = down(k);
+                if (other.size() < 3 || std::find_first_of(other.begin(), other.end(), mine.begin(), mine.end()) != other.end())
+                    continue;
+                found = dot(way(c), way(k)) > 0.9 && dot(way(mine[2]), way(other[2])) > 0.9;
+            }
+        beside += found;
     }
-    CHECK(wet > 0);
-    CHECK(static_cast<int>(valleys.order.size()) == static_cast<int>(rows.order.size()));  // no water runs in a circle
+    return {static_cast<double>(joins) / std::max(1, rivers), static_cast<double>(beside) / std::max(1, counted)};
 }
 
-TEST_CASE("a world keeps the rivers it was made with through a save") {
-    for (const int rule : {drainage::kLowest, drainage::kValleys}) {
-        WorldConfig cfg;
-        cfg.use_presets = true;
-        cfg.grid_level = 5;
-        cfg.climate_level = 3;
-        cfg.drainage_rule = rule;
-        Simulation sim, loaded;
-        std::string error;
-        REQUIRE(sim.create(cfg, error));
-        const auto bytes = sim.save();
-        REQUIRE(loaded.load(bytes.data(), bytes.size(), error));
-        CHECK(loaded.config().drainage_rule == rule);
+}  // namespace
+
+TEST_CASE("generated land is carved into basins: rivers join, few run side by side, and the ranges stand") {
+    const auto g = HexGrid::get(7);
+    for (const uint64_t seed : {1ull, 22ull}) {
+        const TerrainGenerator generator(seed);
+        std::vector<float> plain(g->cell_count()), carved;
+        for (int c = 0; c < g->cell_count(); ++c) plain[c] = static_cast<float>(generator.elevation_at(g->center(c)));
+        generate_seeded(*g, seed, carved);
+        const std::vector<float> temp(g->cell_count(), 12.0f), rain(g->cell_count(), 900.0f);
+        const Drainage before = build_drainage(*g, plain, 0.0, temp, rain, kR);
+        const Drainage after = build_drainage(*g, carved, 0.0, temp, rain, kR);
+        const Network smooth = network(*g, before), cut = network(*g, after);
+        MESSAGE("seed " << seed << ": joins " << smooth.joins << " to " << cut.joins << ", side by side " << smooth.parallel
+                        << " to " << cut.parallel);
+        CHECK(cut.parallel < 0.6 * smooth.parallel);
+        CHECK(cut.joins > 0.12);
+        // The sea and the coast are untouched, and no ridge rises above the land it was cut from.
+        float high_plain = 0.0f, high = 0.0f;
+        for (int c = 0; c < g->cell_count(); ++c) {
+            CHECK((plain[c] > 0.0f) == (carved[c] > 0.0f));
+            if (!(plain[c] > 0.0f)) CHECK(carved[c] == plain[c]);
+            high_plain = std::max(high_plain, plain[c]);
+            high = std::max(high, carved[c]);
+        }
+        CHECK(high > 0.85f * high_plain);
     }
+}
+
+TEST_CASE("every drop is accounted for: what the mouths and the lakes' air take is what ran off") {
+    const auto g = HexGrid::get(7);
+    std::vector<float> elev;
+    generate_seeded(*g, 7, elev);
+    const std::vector<float> temp(g->cell_count(), 24.0f), rain(g->cell_count(), 500.0f);  // dry enough to end rivers
+    const Drainage d = build_drainage(*g, elev, 0.0, temp, rain, kR);
+    double ran = total_runoff_km3(*g, d), taken = 0.0;
+    for (const int c : d.order) {
+        double in = d.runoff_mm[c] * g->area(c) * kR * kR * 1e-6;
+        for (int j = d.donor_offsets[c]; j < d.donor_offsets[c + 1]; ++j) in += d.flow_km3[d.donors[j]];
+        taken += std::max(0.0, in - d.flow_km3[c]);
+        // Water runs downhill on the water surface, to a neighbour or the sea.
+        CHECK(d.filled_m[d.receiver[c]] <= d.filled_m[c]);
+    }
+    CHECK(mouths_km3(d) + taken == doctest::Approx(ran).epsilon(1e-3));
+    CHECK(static_cast<int>(d.order.size()) == static_cast<int>(std::count(d.land.begin(), d.land.end(), uint8_t{1})));
 }
 
 TEST_CASE("extra runoff upstream raises the river all the way down") {
