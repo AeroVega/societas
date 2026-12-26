@@ -6297,6 +6297,24 @@ Dictionary SimCore::select_terrain_tiles(const Vector3 &cam_pos, double cam_dist
     return out;
 }
 
+static uint16_t float_to_half(float f) {
+    uint32_t bits = 0;
+    std::memcpy(&bits, &f, sizeof(bits));
+    const uint16_t sign = static_cast<uint16_t>((bits >> 16) & 0x8000u);
+    const int exp = static_cast<int>((bits >> 23) & 0xFFu) - 127;
+    uint32_t mant = bits & 0x7FFFFFu;
+    if (exp > 15) return static_cast<uint16_t>(sign | 0x7BFFu);
+    if (exp < -14) {
+        if (exp < -24) return sign;
+        mant |= 0x800000u;
+        const int shift = -14 - exp;
+        const uint32_t half_m = (mant + (1u << (shift + 12))) >> (shift + 13);
+        return static_cast<uint16_t>(sign | half_m);
+    }
+    const uint32_t h = (static_cast<uint32_t>(exp + 15) << 10) + ((mant + 0x1000u) >> 13);
+    return static_cast<uint16_t>(sign | std::min<uint32_t>(h, 0x7BFFu));
+}
+
 Dictionary SimCore::build_terrain_tile_arrays(int face, int level, int tx, int ty, int side, double exaggeration) {
     Dictionary out;
     const std::shared_ptr<const core::Snapshot> snap = current_snapshot();
@@ -6333,31 +6351,101 @@ Dictionary SimCore::build_terrain_tile_arrays(int face, int level, int tx, int t
         const double scale = exaggeration / (R * 1000.0);
         PackedVector3Array vertices, normals;
         PackedFloat32Array custom0, custom1;
+        PackedByteArray custom2;
+        PackedColorArray colors;
         vertices.resize(n);
         normals.resize(n);
         custom0.resize(n * 4);
         custom1.resize(n * 4);
+        custom2.resize(n * 4);
+        colors.resize(n);
         Vector3 *wv = vertices.ptrw();
         Vector3 *wn = normals.ptrw();
         float *wc0 = custom0.ptrw();
         float *wc1 = custom1.ptrw();
+        uint8_t *wc2 = custom2.ptrw();
+        Color *wcol = colors.ptrw();
         // Relative to the anchor, subtracted in doubles: float32 planet space would round the ground to 0.4 m.
         const core::Vec3 anchor = core::terrain_tile_anchor(key);
+        float min_h = 1e30f;
+        float max_h = -1e30f;
         for (int64_t v = 0; v < n; ++v) {
             const size_t uv = static_cast<size_t>(v);
-            const double surf_h = tile.surface_m.empty() ? std::max(static_cast<double>(tile.height_m[uv]), sea)
+            const float hm = tile.height_m[uv];
+            if (hm < min_h) min_h = hm;
+            if (hm > max_h) max_h = hm;
+            const double surf_h = tile.surface_m.empty() ? std::max(static_cast<double>(hm), sea)
                                                          : static_cast<double>(tile.surface_m[uv]);
             wv[v] = to_godot(tile.dirs[uv] * (1.0 + scale * surf_h) - anchor);
             wn[v] = to_godot(tile.normals[uv]);
             wc0[4 * v + 0] = static_cast<float>(tile.cells[3 * uv + 0]);
             wc0[4 * v + 1] = static_cast<float>(tile.cells[3 * uv + 1]);
             wc0[4 * v + 2] = static_cast<float>(tile.cells[3 * uv + 2]);
-            wc0[4 * v + 3] = tile.height_m[uv];
+            wc0[4 * v + 3] = hm;
             wc1[4 * v + 0] = tile.weights[3 * uv + 0];
             wc1[4 * v + 1] = tile.weights[3 * uv + 1];
             wc1[4 * v + 2] = tile.weights[3 * uv + 2];
             wc1[4 * v + 3] = tile.shore_km.empty() ? static_cast<float>(-core::kDryShoreKm) : tile.shore_km[uv];
         }
+        // CDLOD geomorphing deltas: each odd vertex stores the exact offset to its coarse parent
+        // triangle (matching build_tile_indices' (c,r)->(c+1,r+1) quad diagonal), its coarse height
+        // delta in CUSTOM2.w, its coarse unit normal in COLOR.rgb, and its 4-bit edge mask in COLOR.a.
+        float max_err = 0.0f;
+        const int tside = tile.side;
+        const int last = tside - 1;
+        const bool odd_side = (tside & 1) == 1;
+        for (int r = 0; r < tside; ++r) {
+            const int64_t row = static_cast<int64_t>(r) * tside;
+            const int r_edge = (r == 0 ? 4 : 0) | (r == last ? 8 : 0);
+            for (int c = 0; c < tside; ++c) {
+                const int64_t v = row + c;
+                const int edge_bits = (c == 0 ? 1 : 0) | (c == last ? 2 : 0) | r_edge;
+                Vector3 p_c = wv[v];
+                Vector3 n_c = wn[v];
+                float h_c = tile.height_m[static_cast<size_t>(v)];
+                if (odd_side && ((c & 1) != 0 || (r & 1) != 0)) {
+                    int64_t va = v;
+                    int64_t vb = v;
+                    if ((c & 1) != 0 && (r & 1) == 0) {
+                        va = row + (c - 1);
+                        vb = row + (c + 1);
+                    } else if ((c & 1) == 0 && (r & 1) != 0) {
+                        va = static_cast<int64_t>(r - 1) * tside + c;
+                        vb = static_cast<int64_t>(r + 1) * tside + c;
+                    } else {
+                        va = static_cast<int64_t>(r - 1) * tside + (c - 1);
+                        vb = static_cast<int64_t>(r + 1) * tside + (c + 1);
+                    }
+                    p_c = (wv[va] + wv[vb]) * 0.5f;
+                    h_c = 0.5f * (tile.height_m[static_cast<size_t>(va)] + tile.height_m[static_cast<size_t>(vb)]);
+                    const Vector3 n_sum = wn[va] + wn[vb];
+                    const real_t n_len = n_sum.length();
+                    n_c = n_len > 1e-6f ? (n_sum / n_len) : wn[v];
+                    const float err = std::fabs(h_c - tile.height_m[static_cast<size_t>(v)]);
+                    if (err > max_err) max_err = err;
+                }
+                const Vector3 dp = p_c - wv[v];
+                const core::Vec3 dir_f = tile.dirs[static_cast<size_t>(v)];
+                const double dr = static_cast<double>(dp.x) * dir_f.x + static_cast<double>(dp.y) * dir_f.z -
+                                  static_cast<double>(dp.z) * dir_f.y;
+                const uint16_t hx = float_to_half(static_cast<float>(dr * (R * 250.0)));  // radial delta in 4 m units
+                const uint16_t hy = float_to_half(h_c - tile.height_m[static_cast<size_t>(v)]);
+                wc2[4 * v + 0] = static_cast<uint8_t>(hx & 0xFFu);
+                wc2[4 * v + 1] = static_cast<uint8_t>(hx >> 8);
+                wc2[4 * v + 2] = static_cast<uint8_t>(hy & 0xFFu);
+                wc2[4 * v + 3] = static_cast<uint8_t>(hy >> 8);
+                wcol[v] = Color(std::clamp(n_c.x * 0.5f + 0.5f, 0.0f, 1.0f),
+                                std::clamp(n_c.y * 0.5f + 0.5f, 0.0f, 1.0f),
+                                std::clamp(n_c.z * 0.5f + 0.5f, 0.0f, 1.0f),
+                                static_cast<float>(edge_bits) / 15.0f);
+            }
+        }
+        cached->max_morph_err_m = max_err;
+        cached->all_deep_sea = tile.shore_km.empty() && max_h < static_cast<float>(sea - 80.0) && max_err < 1.5f;
+        const bool river_free = !channel ||
+            channel(core::tile_center_dir(key)).bank_km > core::tile_angular_radius(key) * R + 0.5;
+        cached->flat_inland = tile.shore_km.empty() && river_free && min_h > static_cast<float>(sea + 5.0) &&
+                              max_err < 0.05f;
         // Ground texture coordinates: metres on the tile's cube face, as the shaders' cube_local_km
         // measures them, worked out in doubles. Float32 planet space rounds the ground to 0.4 m, too
         // coarse for detail a few millimetres across. Each tile subtracts whole multiples of
@@ -6397,6 +6485,8 @@ Dictionary SimCore::build_terrain_tile_arrays(int face, int level, int tx, int t
         arrays[Mesh::ARRAY_NORMAL] = normals;
         arrays[Mesh::ARRAY_CUSTOM0] = custom0;
         arrays[Mesh::ARRAY_CUSTOM1] = custom1;
+        arrays[Mesh::ARRAY_CUSTOM2] = custom2;
+        arrays[Mesh::ARRAY_COLOR] = colors;
     }
     {
         std::lock_guard<std::mutex> lock(patch_mutex_);
@@ -6483,10 +6573,13 @@ Dictionary SimCore::commit_terrain_tiles(const PackedInt32Array &faces, const Pa
         }
     }
 
-    PackedByteArray stitches;
+    PackedByteArray stitches, finer;
     stitches.resize(n);
+    finer.resize(n);
     uint8_t *sp = stitches.ptrw();
+    uint8_t *fp = finer.ptrw();
     std::memset(sp, 0, static_cast<size_t>(n));
+    std::memset(fp, 0, static_cast<size_t>(n));
     for (int64_t i = 0; i < n; ++i) {
         const core::TerrainTileKey &k = committed_keys[static_cast<size_t>(i)];
         if (k.level <= core::region::kTileMinLevel) continue;
@@ -6495,8 +6588,18 @@ Dictionary SimCore::commit_terrain_tiles(const PackedInt32Array &faces, const Pa
             auto nb = core::tile_neighbor(k, edge);
             while (nb.level > core::region::kTileMinLevel) {
                 nb = {nb.face, nb.level - 1, nb.tx >> 1, nb.ty >> 1};
-                if (next->leaves.count(nb.pack())) {
+                const auto it = next->leaves.find(nb.pack());
+                if (it != next->leaves.end()) {
                     mask |= static_cast<uint8_t>(1u << edge);
+                    const int64_t a_idx = static_cast<int64_t>(source_indices[static_cast<size_t>(it->second)]);
+                    const int d = k.level - nb.level;
+                    for (int ae = 0; ae < 4; ++ae) {
+                        const auto anb = core::tile_neighbor(nb, ae);
+                        if (anb.face == k.face && (k.tx >> d) == anb.tx && (k.ty >> d) == anb.ty) {
+                            fp[a_idx] |= static_cast<uint8_t>(1u << ae);
+                            break;
+                        }
+                    }
                     break;
                 }
             }
@@ -6510,6 +6613,7 @@ Dictionary SimCore::commit_terrain_tiles(const PackedInt32Array &faces, const Pa
     }
 
     out["stitch_masks"] = stitches;
+    out["finer_masks"] = finer;
     out["tile_cover"] = cover;
     out["revision"] = static_cast<int64_t>(next->revision);
     return out;

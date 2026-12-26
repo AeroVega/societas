@@ -5,16 +5,16 @@
 class_name TownActivityView
 extends Node3D
 
-const CART_LOD0_KM := 390.0
-const CART_LOD1_KM := 460.0
-const CART_BLEND0_KM := 25.0
-const CART_BLEND1_KM := 35.0
-const CART_FADE_KM := 30.0
-const PERSON_LOD0_KM := 300.0
-const PERSON_LOD1_KM := 360.0
-const PERSON_BLEND0_KM := 20.0
-const PERSON_BLEND1_KM := 25.0
-const PERSON_FADE_KM := 25.0
+const CART_LOD0_KM := 2.0
+const CART_LOD1_KM := 7.0
+const CART_BLEND0_KM := 0.3
+const CART_BLEND1_KM := 1.0
+const CART_FADE_KM := 1.5
+const PERSON_LOD0_KM := 0.8
+const PERSON_LOD1_KM := 3.0
+const PERSON_BLEND0_KM := 0.15
+const PERSON_BLEND1_KM := 0.45
+const PERSON_FADE_KM := 0.6
 
 var main: Node
 var view: Node
@@ -195,6 +195,10 @@ func _update(delta: float) -> void:
 	var exag: float = view._exaggeration()
 	var planet_km: float = view._planet_km()
 	var rs := GraphicsQuality.range_scale()
+	if main.rig.dist * planet_km > (CART_LOD1_KM + CART_BLEND1_KM + 6.0) * rs:
+		if _last_phase >= 0.0:
+			_clear_counts()
+		return
 	var rk := "%.1f|%.2f" % [planet_km, rs]
 	if rk != _ranges_key:
 		_set_ranges()
@@ -220,7 +224,7 @@ func _update(delta: float) -> void:
 
 	var cp: Vector3 = main.rig.eye()
 	var fwd := cam.global_basis.z
-	var cam_still := cp.distance_to(_last_cam) * planet_km < 13.0 * rs and fwd.dot(_last_forward) > CameraCull.TURN_DOT
+	var cam_still := cp.distance_to(_last_cam) * planet_km < 1.5 * rs and fwd.dot(_last_forward) > CameraCull.TURN_DOT
 	var state_same := _last_serial == places.layouts_serial and _last_rk == rk and _last_geo == geo
 	if not moving and _last_phase == _phase and state_same and cam_still and not _gather_pending:
 		return
@@ -230,7 +234,7 @@ func _update(delta: float) -> void:
 	_step_ms = now_ms
 	var planes: Array[Plane] = main.rig.frustum()
 	var sea: float = 1.0 + float(main.state.params.ocean_level_m) * exag / (planet_km * 1000.0)
-	var cam_moved := _gather_cam == Vector3.ZERO or cp.distance_to(_gather_cam) * planet_km >= 10.0 * rs \
+	var cam_moved := _gather_cam == Vector3.ZERO or cp.distance_to(_gather_cam) * planet_km >= 1.0 * rs \
 			or fwd.dot(_gather_forward) <= CameraCull.TURN_DOT
 	if _gather_pending or _last_phase < 0.0 or _last_serial != places.layouts_serial or rk != _last_rk or geo != _last_geo or cam_moved:
 		_candidate_planes = planes
@@ -258,12 +262,12 @@ func _update(delta: float) -> void:
 func _gather(places: PlacesView, cp: Vector3, planes: Array[Plane], known: Array, exag: float, planet_km: float, rs: float, budgeted := false) -> void:
 	_candidates.clear()
 	_gather_pending = false
-	var cart_cull := (CART_LOD1_KM + CART_BLEND1_KM + 20.0) * rs
-	var cart_lod0_max := (CART_LOD0_KM + CART_BLEND0_KM + 20.0) * rs
-	var cart_lod1_min := maxf(0.0, (CART_LOD0_KM - CART_BLEND0_KM - 20.0) * rs)
-	var person_cull := (PERSON_LOD1_KM + PERSON_BLEND1_KM + 20.0) * rs
-	var person_lod0_max := (PERSON_LOD0_KM + PERSON_BLEND0_KM + 20.0) * rs
-	var person_lod1_min := maxf(0.0, (PERSON_LOD0_KM - PERSON_BLEND0_KM - 20.0) * rs)
+	var cart_cull := (CART_LOD1_KM + CART_BLEND1_KM + 1.5) * rs
+	var cart_lod0_max := (CART_LOD0_KM + CART_BLEND0_KM + 1.5) * rs
+	var cart_lod1_min := maxf(0.0, (CART_LOD0_KM - CART_BLEND0_KM - 1.5) * rs)
+	var person_cull := (PERSON_LOD1_KM + PERSON_BLEND1_KM + 1.5) * rs
+	var person_lod0_max := (PERSON_LOD0_KM + PERSON_BLEND0_KM + 1.5) * rs
+	var person_lod1_min := maxf(0.0, (PERSON_LOD0_KM - PERSON_BLEND0_KM - 1.5) * rs)
 
 	var visible_towns := SimCore.spheres_in_view(planes, cp, CameraCull.TURN_MARGIN, _town_centres, _town_radii)
 	var ranked: Array = []

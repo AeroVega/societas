@@ -633,6 +633,9 @@ private:
         double exaggeration = 0;
         bool has_known = false;
         bool all_interior = false;
+        float max_morph_err_m = 1e9f;
+        bool all_deep_sea = false;
+        bool flat_inland = false;
         std::vector<float> height_m;
         std::vector<float> surface_m, shore_km;  // TerrainTile's: empty where there is no lake
         // The height as drawn at (u, v): the ground, or the water over it. `raw`: the ground's own
