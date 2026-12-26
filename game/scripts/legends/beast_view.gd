@@ -109,14 +109,13 @@ func update(sun: Vector3) -> void:
 func call_near() -> Dictionary:
 	if not visible or _animals.is_empty() or main.rig.flying():
 		return {}
-	# The camera and body share the floating origin. rig.eye() adds the planet origin back.
-	var eye: Vector3 = main.rig.camera.global_position
+	var eye: Vector3 = main.rig.eye()      # in planet space; the body is drawn about the floating origin
 	var nearest := HEARD_KM
 	var caller := {}
 	for a: Dictionary in _animals.values():
 		if a.show < 1.0 or not a.node.visible or a.sink > a.k.unit * 0.25:
 			continue
-		var km := eye.distance_to(a.body.global_position) * _km
+		var km := eye.distance_to(a.body.global_position + main.rig.world_origin) * _km
 		if km < nearest:
 			nearest = km
 			caller = a
