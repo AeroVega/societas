@@ -54,6 +54,7 @@ varying vec4 v_life4;
 #define v_lake_edge v_life4.w
 instance uniform int tile_face = -1;
 instance uniform vec3 tile_anchor;  // planet-space point VERTEX is relative to (RegionView: terrain_tile_anchor)
+instance uniform vec3 tile_morph = vec3(0.0);  // CDLOD geomorph: x=near, y=far, z=4-bit finer-neighbor edge mask
 varying vec4 v_society;
 varying vec4 v_stain;
 #ifndef PLAIN_GROUND
@@ -188,8 +189,22 @@ void vertex() {
 #endif
 	}
 	float h = CUSTOM0.w;
-	float raw_h = h;
 	sphere_dir = normalize(VERTEX + tile_anchor);
+	vec3 morphed_n = NORMAL;
+	if (tile_morph.y > tile_morph.x && (abs(CUSTOM2.x) + abs(CUSTOM2.y) > 0.0)) {
+		int v_edge = int(round(COLOR.a * 15.0));
+		int f_mask = int(round(tile_morph.z));
+		if ((v_edge & f_mask) == 0) {
+			float d_cam = distance(MAIN_CAM_INV_VIEW_MATRIX[3].xyz, VERTEX + MODEL_MATRIX[3].xyz);
+			float morph = clamp((d_cam - tile_morph.x) / (tile_morph.y - tile_morph.x), 0.0, 1.0);
+			if (morph > 0.001) {
+				VERTEX += sphere_dir * (CUSTOM2.x * morph * (4.0 / radius_m));
+				h += CUSTOM2.y * morph;
+				morphed_n = normalize(mix(NORMAL, COLOR.rgb * 2.0 - 1.0, morph));
+			}
+		}
+	}
+	float raw_h = h;
 	v_river_km = rivers_on ? river_local(sphere_dir) : vec2(0.0);
 	// At close range the mesh already has the exact displaced positions, as
 	// offsets from the tile's anchor. Add the anchor less the floating origin
@@ -248,7 +263,7 @@ void vertex() {
 	v_ground2 = g2;
 #endif
 	v_misc = vec4(trees, herds, slope, UV.x);
-	v_normal = vec4(NORMAL, UV.y);
+	v_normal = vec4(morphed_n, UV.y);
 }
 
 varying float aerial_blend;

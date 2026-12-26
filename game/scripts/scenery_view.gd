@@ -44,7 +44,7 @@ const FINE_PER_FRAME := 8           # fine tiles queued a frame (sampled on Work
 const FINE_MAX := 400               # fine tiles held before the farthest are forgotten
 const FINE_REBUILD_S := 0.12        # the fine buffers are rebuilt at most this often
 const FINE_PAINTED_SPECS := [
-	{"bands": [0.32, 1.1, 3.4], "blend": [0.03, 0.15, 0.3], "fade": 0.5, "cards": true},    # trees
+	{"bands": [0.32, 0.72, 3.4], "blend": [0.03, 0.12, 0.3], "fade": 0.5, "cards": true},    # trees
 	{"bands": [0.40, 1.2, 2.8], "blend": [0.06, 0.2, 0.3], "fade": 0.5, "cards": true},     # rocks
 	{"bands": [0.16, 0.60, 0.60], "blend": [0.03, 0.08, 0.08], "fade": 0.12, "cards": false},  # ground cover
 	{"bands": [0.20, 0.60, 0.60], "blend": [0.03, 0.08, 0.08], "fade": 0.12, "cards": false},  # bank stones

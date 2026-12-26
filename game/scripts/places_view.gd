@@ -51,16 +51,16 @@ class_name PlacesView
 extends Node3D
 
 const TIERS := {
-	"landmark":      [ 60.0, 920.0, 10.0, 80.0, 90.0],
-	"building":      [ 45.0, 820.0,  8.0, 75.0, 85.0],
-	"ruin":          [ 45.0, 880.0,  8.0, 80.0, 90.0],
-	"field":         [ 50.0, 840.0,  8.0, 70.0, 80.0],
-	"road":          [ 35.0, 600.0,  6.0, 45.0, 45.0],
-	"boats_harbour": [ 60.0, 960.0, 10.0, 90.0, 90.0],
-	"prop_mid":      [ 30.0, 620.0,  5.0, 40.0, 45.0],
-	"prop_fine":     [ 20.0, 500.0,  4.0, 30.0, 35.0],
+	"landmark":      [ 10.0,  75.0,  2.0, 12.0, 15.0],
+	"building":      [  6.0,  42.0,  1.2,  8.0, 10.0],
+	"ruin":          [  6.0,  42.0,  1.2,  8.0, 10.0],
+	"field":         [  6.0,  42.0,  1.2,  8.0, 10.0],
+	"road":          [ 10.0, 290.0,  2.0, 20.0, 30.0],
+	"boats_harbour": [  6.0,  45.0,  1.2,  8.0, 10.0],
+	"prop_mid":      [  3.0,  20.0,  0.6,  4.0,  5.0],
+	"prop_fine":     [  1.5,  10.0,  0.3,  2.0,  2.5],
 	"near":          [  1.6,  34.0,  0.3,  6.0,  8.0],   # the near layer (TownDresser.lay_near): a roof there is a pixel at 13 km
-	"near_low":      [  0.7,  34.0,  0.15, 6.0,  8.0],   # and what stands no higher than a person: two pixels at 0.6 km
+	"near_low":      [  0.7,  10.0,  0.15, 2.0,  2.5],   # and what stands no higher than a person: two pixels at 0.6 km
 }
 # The near layer: every home, garden and wall of the places within NEAR_LAYER_KM of the ground under the
 # camera, while it is lower than NEAR_LAYER_ALT_KM; kept until NEAR_LAYER_KEEP times that far.
@@ -194,7 +194,8 @@ var _near_road_sigs := PackedStringArray()
 var _empty_sig := ""                # cached signature for empty chunk list
 var _model_bounds := {}             # base model key -> bounds shared by both levels of detail
 var _feet := {}                     # base model key of a building to level -> [its base's footprint (Rect2, x and z), its lowest y]
-var _tier_lod1_nodes := {}          # "prop_fine" | "prop_mid" | "road" -> Array[MultiMeshInstance3D]
+var _tier_lod0_nodes := {}          # tier name -> Array[MultiMeshInstance3D] (LOD0)
+var _tier_lod1_nodes := {}          # tier name -> Array[MultiMeshInstance3D] (LOD1)
 var _shadow_lod0_nodes: Array[MultiMeshInstance3D] = []
 var _shadows_low_alt := true
 var _initial_upload := false
@@ -371,12 +372,15 @@ func _make(key: String, mat: ShaderMaterial, mesh: Mesh = null) -> void:
 		var feet := _footing(mm.mesh)
 		if feet.size() > 0:
 			_feet[base_key] = feet
-	if key.ends_with("LOD1"):
-		var t := _tier_name(key.substr(0, key.length() - 5))
-		if t in ["prop_fine", "prop_mid", "road"]:
-			if not _tier_lod1_nodes.has(t):
-				_tier_lod1_nodes[t] = []
-			(_tier_lod1_nodes[t] as Array).append(inst)
+	var tier_name := _tier_name(base_key)
+	if key.ends_with("LOD0"):
+		if not _tier_lod0_nodes.has(tier_name):
+			_tier_lod0_nodes[tier_name] = []
+		(_tier_lod0_nodes[tier_name] as Array).append(inst)
+	elif key.ends_with("LOD1"):
+		if not _tier_lod1_nodes.has(tier_name):
+			_tier_lod1_nodes[tier_name] = []
+		(_tier_lod1_nodes[tier_name] as Array).append(inst)
 
 
 static func _tier_name(item_key: String) -> String:
@@ -3508,7 +3512,7 @@ func _assign_bands(force: bool, initial := false) -> void:
 	var cp: Vector3 = main.rig.eye()
 	var fwd := cam.global_basis.z
 	var rs := GraphicsQuality.range_scale()
-	var move_thr := maxf(24.0, main.rig.dist * _planet_km * 0.12) * rs
+	var move_thr := clampf(main.rig.dist * _planet_km * 0.12, 1.0, 24.0) * rs
 	if not _near_slots.is_empty():
 		move_thr = clampf((cp.length() - 1.0) * _planet_km * 0.3, NEAR_SCAN_KM * 0.5, NEAR_SCAN_KM * 4.0) * rs
 	if not force and _scan_eye != Vector3.ZERO \
@@ -3520,6 +3524,7 @@ func _assign_bands(force: bool, initial := false) -> void:
 	_scan_forward = fwd
 	_scan_planes = planes
 	var near_road_lim := ROAD_HANDOFF_MAX_KM * rs + 45.0
+	var tier_keys := TIERS.keys()
 	var tier_vals := TIERS.values()
 	var n_tiers := tier_vals.size()
 	var limits := PackedFloat32Array()
@@ -3530,17 +3535,22 @@ func _assign_bands(force: bool, initial := false) -> void:
 	lod0_in_lim.resize(n_tiers)
 	lod0_out_lim.resize(n_tiers)
 	lod1_min_lim.resize(n_tiers)
+	var outer_pad := maxf(move_thr * 1.25, 4.0)
 	for ti in n_tiers:
+		var tname := String(tier_keys[ti])
 		var spec: Array = tier_vals[ti]
 		var d0 := float(spec[0]) * rs
 		var d1 := float(spec[1]) * rs
 		var b0 := float(spec[2]) * rs
 		var b1 := float(spec[3]) * rs
-		limits[ti] = d1 + b1 + 45.0
-		lod0_in_lim[ti] = (d0 + b0) * NEAR_IN + 35.0
-		lod0_out_lim[ti] = (d0 + b0) * NEAR_OUT + 45.0
-		lod1_min_lim[ti] = maxf(0.0, d0 - b0 - 45.0)
-		if String(TIERS.keys()[ti]).begins_with("near"):
+		var split_pad := clampf(move_thr * 1.25, 0.2, minf(d0 * 0.45, 8.0))
+		limits[ti] = d1 + b1 + outer_pad
+		lod0_in_lim[ti] = (d0 + b0) * NEAR_IN + split_pad
+		lod0_out_lim[ti] = (d0 + b0) * NEAR_OUT + split_pad * 1.4
+		lod1_min_lim[ti] = maxf(0.0, d0 - b0 - split_pad * 1.4)
+		if tname == "road":
+			limits[ti] = maxf(limits[ti], near_road_lim)
+		elif tname.begins_with("near"):
 			var pad := move_thr * 1.1   # as far as the camera goes before the chunks are looked at again
 			limits[ti] = d1 + b1 + 5.0 * NEAR_SCAN_KM * rs
 			lod0_in_lim[ti] = d0 + b0 + pad
@@ -3598,32 +3608,36 @@ func _assign_bands(force: bool, initial := false) -> void:
 			_pending = near_batch
 
 
-func _tier_max_km(tier: String, rs: float) -> float:
-	if tier == "prop_fine":
-		return (500.0 + 30.0 + 25.0) * rs
-	if tier == "prop_mid":
-		return (620.0 + 40.0 + 25.0) * rs
-	if tier == "road":
-		return (600.0 + 45.0 + 35.0) * rs
-	return 1e9
+func _tier_max_km(tier: String, rs: float, lod0 := false) -> float:
+	var spec: Array = TIERS.get(tier, [])
+	if spec.is_empty():
+		return 1e9
+	if lod0:
+		return (float(spec[0]) + float(spec[2])) * rs + 12.0
+	return (float(spec[1]) + float(spec[3])) * rs + 24.0
 
 
 func _tier_visible(mk: String, rs: float) -> bool:
-	if not mk.ends_with("LOD1"):
+	var lod0 := mk.ends_with("LOD0")
+	if not lod0 and not mk.ends_with("LOD1"):
 		return true
 	var t := _tier_name(mk.substr(0, mk.length() - 5))
-	if t == "road":
-		return _min_road_d <= _tier_max_km(t, rs)
-	if t == "prop_fine" or t == "prop_mid":
-		return _min_town_d <= _tier_max_km(t, rs)
-	return true
+	var min_d := _min_road_d if t == "road" else _min_town_d
+	return min_d <= _tier_max_km(t, rs, lod0)
 
 
 func _update_tier_visibility(rs: float) -> void:
+	for t in _tier_lod0_nodes:
+		var tier := String(t)
+		var min_d := _min_road_d if tier == "road" else _min_town_d
+		var ok := min_d <= _tier_max_km(tier, rs, true)
+		for inst in _tier_lod0_nodes[t]:
+			var mmi := inst as MultiMeshInstance3D
+			mmi.visible = ok and mmi.multimesh.instance_count > 0
 	for t in _tier_lod1_nodes:
-		var lim := _tier_max_km(String(t), rs)
-		var min_d := _min_road_d if t == "road" else _min_town_d
-		var ok := min_d <= lim
+		var tier := String(t)
+		var min_d := _min_road_d if tier == "road" else _min_town_d
+		var ok := min_d <= _tier_max_km(tier, rs, false)
 		for inst in _tier_lod1_nodes[t]:
 			var mmi := inst as MultiMeshInstance3D
 			mmi.visible = ok and mmi.multimesh.instance_count > 0
