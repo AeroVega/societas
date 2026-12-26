@@ -918,6 +918,14 @@ TEST_CASE("a route's two ends each have a trader speaking of it, from its number
     made.delivered = 50.0 / 60.0;
     made.path = {live[0]->cell, live[1]->cell};
     made.modes = {TravelMode::Land};
+    // Only the made route joins them (the history may already trade between these two).
+    auto &routes = mut(sim).routes;
+    routes.erase(std::remove_if(routes.begin(), routes.end(),
+                                [&](const Route &old) {
+                                    return (old.from == made.from && old.to == made.to) ||
+                                           (old.from == made.to && old.to == made.from);
+                                }),
+                 routes.end());
     mut(sim).routes.push_back(made);
     const Route *r = &mut(sim).routes.back();
     const RouteStory st = sim.route_story(r->from, r->to);

@@ -989,13 +989,36 @@ Dictionary SimCore::build_river_geometry(int64_t serial, double planet_km, const
     sphere->to_dirs.resize(reaches.size());
     std::vector<int32_t> upstream(static_cast<size_t>(n_cells), -1);
     std::vector<int32_t> downstream(static_cast<size_t>(n_cells), -1);
+    std::vector<int32_t> incoming(static_cast<size_t>(n_cells), 0);
     for (int i = 0; i < rcount; ++i) {
         const ReachSpec &rs = reaches[static_cast<size_t>(i)];
         sphere->from_dirs[static_cast<size_t>(i)] = rs.from_dir;
         sphere->to_dirs[static_cast<size_t>(i)] = rs.to_dir;
         downstream[static_cast<size_t>(rs.cell)] = i;
+        ++incoming[static_cast<size_t>(rs.to)];
         const int32_t prior = upstream[static_cast<size_t>(rs.to)];
         if (prior < 0 || rs.flow > reaches[static_cast<size_t>(prior)].flow) upstream[static_cast<size_t>(rs.to)] = i;
+    }
+
+    std::vector<uint8_t> cut;  // cells on a course the player cut: the water keeps to its channel there
+    // The water passes through each district, not through its middle (core::river_node). Every reach
+    // meeting in a district shares the one point. Lakes and the sea keep their centres; the route lookups
+    // keep cells.
+    {
+        const core::LakeWater *still = s.lake_water && !s.lake_water->empty() ? s.lake_water.get() : nullptr;
+        cut = s.craft ? core::cut_cells(s.craft->guides, s.elevation) : std::vector<uint8_t>(static_cast<size_t>(n_cells), 0);
+        auto node = [&](int32_t c) {
+            if (s.elevation[static_cast<size_t>(c)] <= s.society.sea_level_m || core::lake_cell(still, c))
+                return to_godot(s.grid->center(c));
+            const int32_t in = upstream[static_cast<size_t>(c)], out_r = downstream[static_cast<size_t>(c)];
+            return to_godot(core::river_node(*s.grid, s.config.seed, c, in >= 0 ? reaches[static_cast<size_t>(in)].cell : -1,
+                                             out_r >= 0 ? reaches[static_cast<size_t>(out_r)].to : -1, &s.elevation,
+                                             cut[static_cast<size_t>(c)] ? s.fine.get() : nullptr));
+        };
+        for (ReachSpec &rs : reaches) {
+            rs.from_dir = node(rs.cell);
+            rs.to_dir = node(rs.to);
+        }
     }
 
     // Where each reach's water stands at its two ends, metres above the sea: the land's own height, but
@@ -1094,6 +1117,7 @@ Dictionary SimCore::build_river_geometry(int64_t serial, double planet_km, const
                 const Vector2 a = flat(source), b = flat(outlet);
                 const Vector2 forward = (b - a).normalized();
                 Vector2 enter = forward, leave = forward;
+                bool from_below = false;  // the trunk runs back the way this stream came
                 const int32_t prior = upstream[static_cast<size_t>(rs.cell)];
                 const int32_t next_r = downstream[static_cast<size_t>(rs.to)];
                 if (prior >= 0)
@@ -1102,6 +1126,14 @@ Dictionary SimCore::build_river_geometry(int64_t serial, double planet_km, const
                     const int32_t trunk = upstream[static_cast<size_t>(rs.to)];
                     const Vector2 trunk_dir = (b - flat(reaches[static_cast<size_t>(trunk)].from_dir)).normalized();
                     leave = (trunk_dir + (flat(reaches[static_cast<size_t>(next_r)].to_dir) - b).normalized()).normalized();
+                    if (i != trunk) {
+                        // A side stream comes in on its own line, and never at less than a fair angle to the trunk:
+                        // turned to run with it, the two would lie side by side before meeting, and one that
+                        // comes from downstream would hook back and tangle with it.
+                        from_below = forward.dot(leave) < -0.25f;
+                        const float off = leave.angle_to(forward), least = 0.6f;
+                        leave = std::abs(off) < least ? leave.rotated(off < 0.0f ? -least : least) : forward;
+                    }
                 }
                 const uint32_t seed = static_cast<uint32_t>(rs.cell) * 2654435761u ^ static_cast<uint32_t>(s.config.seed);
                 auto chance = [&](uint32_t k) {
@@ -1197,7 +1229,10 @@ Dictionary SimCore::build_river_geometry(int64_t serial, double planet_km, const
                     fall_t = 0.34 + 0.32 * chance(4);
                 }
                 const double slope = (drop - fall_m) / reach_km;
-                const double turn = courses::turning(slope, half_km, rock);
+                // In a channel cut for it the river has no room to swing.
+                const bool confined = cut[static_cast<size_t>(rs.cell)] && cut[static_cast<size_t>(rs.to)];
+                // (one that comes back beside the trunk has no room to swing either)
+                const double turn = std::min(courses::turning(slope, half_km, rock), confined || from_below ? 0.3 : 10.0);
 
                 // A river that brings its silt to open water builds land there: a great slow one a delta of many
                 // arms, a small one a blunt point about its channel. Under a high coast, and where the tide
@@ -1230,7 +1265,8 @@ Dictionary SimCore::build_river_geometry(int64_t serial, double planet_km, const
                 const courses::Point head = point(finish - leave * static_cast<float>(back_km));
                 std::vector<std::vector<courses::Point>> oxbows;
                 const std::vector<courses::Point> line = courses::course(
-                    point(a), head, point(enter), point(leave), half_km, turn, seed, rock < 0.4 && slope < 1.6 ? &oxbows : nullptr);
+                    point(a), head, point(enter), point(leave), half_km, turn, seed, rock < 0.4 && slope < 1.6 ? &oxbows : nullptr,
+                    incoming[static_cast<size_t>(rs.to)] > 1 ? 1.2 : 0.85);  // (calmer into a meeting of waters)
 
                 ReachOut &ro = per_reach[static_cast<size_t>(i)];
                 for (const courses::Point &p : line) ro.course_dirs.push_back(round(p));

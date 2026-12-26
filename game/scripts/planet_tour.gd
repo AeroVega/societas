@@ -94,6 +94,8 @@ func _settled() -> bool:
 	var shaping: Dictionary = main.state.get("shaping", {})
 	if not main.state.get("locked", false) and (shaping.get("water_behind", false) or not shaping.get("water_ready", false)):
 		return false
+	if main.water_preview and main.water_preview.pending():
+		return false
 	return main.region_view.is_settled() and main.society_view._river_build_task < 0 and main.globe.marks_ready()
 
 

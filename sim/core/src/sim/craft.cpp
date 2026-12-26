@@ -110,6 +110,11 @@ void Craft::save(ByteWriter &w) const {
     w.put_array(pale);
     w.put(dust_wm2);
     w.put(worn_years);
+    w.put<uint32_t>(static_cast<uint32_t>(guides.size()));
+    for (const Diversion &g : guides) {
+        w.put(g.cell);
+        w.put(g.to);
+    }
 }
 
 bool Craft::load(ByteReader &r, size_t cells) {
@@ -164,7 +169,14 @@ bool Craft::load(ByteReader &r, size_t cells) {
     if (!r.get_array(lava, cells) || !r.get_array(fresh, cells) || !r.get_array(ejecta, cells) || !r.get_array(pale, cells)) return false;
     auto whole = [&](size_t size) { return size == 0 || size == cells; };
     if (!whole(lava.size()) || lava.size() != fresh.size() || !whole(ejecta.size()) || !whole(pale.size())) return false;
-    return get_num(r, dust_wm2, -400.0, 0.0) && get_num(r, worn_years, -kLong, kLong);
+    if (!get_num(r, dust_wm2, -400.0, 0.0) || !get_num(r, worn_years, -kLong, kLong)) return false;
+    if (!r.get(n) || n > kMaxGuides) return false;
+    guides.resize(n);
+    for (Diversion &g : guides)
+        if (!r.get(g.cell) || !r.get(g.to) || g.cell < 0 || g.to < 0 || static_cast<size_t>(g.cell) >= cells ||
+            static_cast<size_t>(g.to) >= cells)
+            return false;
+    return true;
 }
 
 void Craft::hash(uint64_t &h) const {
@@ -175,6 +187,11 @@ void Craft::hash(uint64_t &h) const {
     light.save(w);
     fnv1a(h, w.bytes().data(), w.bytes().size());
     fine->hash(h);
+}
+
+void Craft::follow(const std::vector<std::pair<int32_t, int32_t>> &course) {
+    follow_course(guides, course);
+    if (guides.size() > kMaxGuides) guides.erase(guides.begin(), guides.end() - static_cast<long>(kMaxGuides));
 }
 
 void Craft::tell(StoryKind kind, double years, const Vec3 *at, std::string title, std::string text) {

@@ -56,8 +56,10 @@ struct PathOrder {
 };
 // The cells a drawn path runs through once its corners are smoothed, each next to the last.
 std::vector<int32_t> path_cells(const HexGrid &grid, const std::vector<Vec3> &points);
+// A river's path also gives the course it cut (`course`): cell by cell, down to the sea.
 ReliefEdit shape_path(const HexGrid &grid, double planet_radius_km, std::vector<float> &elevation, FineRelief &fine,
-                      const PathOrder &order, double sea_m, const ReliefLimits &limits);
+                      const PathOrder &order, double sea_m, const ReliefLimits &limits,
+                      std::vector<std::pair<int32_t, int32_t>> *course = nullptr);
 
 struct AreaOrder {
     AreaTool tool = AreaTool::Basin;
@@ -69,6 +71,12 @@ struct AreaOrder {
 };
 ReliefEdit shape_area(const HexGrid &grid, double planet_radius_km, std::vector<float> &elevation, FineRelief &fine,
                       const AreaOrder &order, double sea_m, const ReliefLimits &limits);
+
+// The seed an order draws its unevenness from: one for the order and for its preview.
+uint64_t shape_seed(uint64_t world_seed, uint64_t next_id);
+// Bounds an order to what the tools allow; false when there is no line to speak of.
+bool canonical_path(PathOrder &order, double planet_radius_km);
+void canonical_area(AreaOrder &order);
 
 // --- Impacts --------------------------------------------------------------------
 

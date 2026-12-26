@@ -4,6 +4,7 @@
 #include <vector>
 
 #include "societas/hydrology/drainage.h"
+#include "societas/sim/fine_relief.h"
 #include "societas/sim/lake_water.h"
 #include "societas/sim/region.h"
 #include "societas/sim/society.h"
@@ -30,10 +31,20 @@ struct PlanetWater {
     double ms = 0.0;
 };
 
-// `temp_c` and `rain_mm` are annual, per cell of `grid`.
+// `temp_c` and `rain_mm` are annual, per cell of `grid`; `guides` the courses cut into the land.
 PlanetWater survey_water(const HexGrid &grid, const std::vector<float> &elevation, double sea_m,
                          const std::vector<float> &temp_c, const std::vector<float> &rain_mm, double radius_km, size_t texels,
-                         int drainage_rule = drainage::kLatestRule);
+                         const std::vector<Diversion> &guides = {});
+
+// Where a river is drawn through `cell`, between `up` (the cell its main stream comes from) and `down`
+// (where it goes), either -1: eased toward the way the water comes and goes, so the grid's sharp turns
+// round off, and moved a little aside, within the cell, so that a long straight run wanders. In a cell the
+// player cut a course through (`cut`, with the land's heights), it takes the floor of the channel instead,
+// which is narrower than the cell and need not run through its middle.
+Vec3 river_node(const HexGrid &grid, uint64_t world_seed, int cell, int up, int down,
+                const std::vector<float> *elevation = nullptr, const FineRelief *cut = nullptr);
+// 1 for each cell on a cut course that water can still follow (`guides`: Craft::guides).
+std::vector<uint8_t> cut_cells(const std::vector<Diversion> &guides, const std::vector<float> &elevation);
 
 // Every river of the land at a normal year's flow, by cell.
 std::vector<SocietyView::River> natural_rivers(const HexGrid &grid, const std::vector<float> &elevation, const Drainage &d,

@@ -25,30 +25,6 @@ LandYield country(double people_km2, bool water) {
     return y;
 }
 
-std::vector<uint8_t> read_file(const char *path) {
-    std::vector<uint8_t> bytes;
-    if (std::FILE *f = std::fopen(path, "rb")) {
-        std::fseek(f, 0, SEEK_END);
-        bytes.resize(static_cast<size_t>(std::ftell(f)));
-        std::fseek(f, 0, SEEK_SET);
-        if (std::fread(bytes.data(), 1, bytes.size(), f) != bytes.size()) bytes.clear();
-        std::fclose(f);
-    }
-    return bytes;
-}
-
-// Every place: who it is, where it stands, what it has been, how many live there and what it is called.
-uint64_t places_print(const Society &s) {
-    uint64_t h = kFnvOffset;
-    for (const Group &g : s.groups) {
-        const int32_t n[4] = {g.id, g.cell, g.best_rank, g.rank};
-        fnv1a(h, n, sizeof(n));
-        fnv1a(h, &g.population, sizeof(g.population));
-        fnv1a(h, g.name.data(), g.name.size());
-    }
-    return h;
-}
-
 }  // namespace
 
 TEST_CASE("founding: watered, easy, good land takes neighbours and thin or hard land keeps them off") {
@@ -135,57 +111,4 @@ TEST_CASE("outlying: a district's people add up over its main place and its haml
         last_places = n;
     }
     CHECK(outlying_places(outlying::kAlone) == 0);
-}
-
-TEST_CASE("a world saved by version 51 opens with every place where it stood") {
-    // sim/tests/data/settled_v51.societas: 900 years of a small planet, saved by the build before version 52
-    // (main at 3af730d). What it held then:
-    constexpr size_t kPlaces = 171, kRecords = 240;
-    constexpr uint64_t kPrint = 0x9b59eafc78f5367ull;
-
-    const std::vector<uint8_t> old = read_file("sim/tests/data/settled_v51.societas");
-    REQUIRE_MESSAGE(!old.empty(), "run the tests from the repository's root");
-    Simulation sim;
-    std::string error;
-    REQUIRE_MESSAGE(sim.load(old.data(), old.size(), error), error);
-    CHECK(sim.society().groups.size() == kPlaces);
-    CHECK(sim.society().record.size() == kRecords);
-    CHECK(places_print(sim.society()) == kPrint);
-    for (const Group &g : sim.society().groups) {
-        CHECK(g.site_rule == 0);          // drawn where it was drawn before
-        CHECK(g.peak >= g.population);
-    }
-
-    // Written again it is a version 52 save of the same world.
-    const std::vector<uint8_t> bytes = sim.save();
-    Simulation again;
-    REQUIRE_MESSAGE(again.load(bytes.data(), bytes.size(), error), error);
-    CHECK(places_print(again.society()) == kPrint);
-    CHECK(again.state_hash() == sim.state_hash());
-
-    // Played on, the settled places stay where they are; what is founded from now on chooses its ground.
-    std::vector<std::pair<int32_t, int32_t>> settled;
-    for (const Group &g : sim.society().groups)
-        if (!g.survival.mobile()) settled.emplace_back(g.id, g.cell);
-    sim.apply(Command::set_attention(static_cast<int32_t>(Attention::Never)));
-    sim.apply(Command::set_speed(society::kLastSpeedIndex));
-    sim.apply(Command::set_paused(false));
-    const double until = sim.time_years() + 40.0;
-    while (sim.time_years() < until) {
-        sim.step();
-        if (sim.paused()) sim.apply(Command::set_paused(false));
-    }
-    int moved = 0, still = 0, founded = 0;
-    for (const Group &g : sim.society().groups) {
-        const auto was = std::find_if(settled.begin(), settled.end(), [&](const auto &p) { return p.first == g.id; });
-        if (was == settled.end()) {
-            founded += g.site_rule == towns::kSiteRule;
-            continue;
-        }
-        moved += was->second != g.cell;
-        still += g.site_rule == 0;
-    }
-    CHECK(moved == 0);
-    CHECK(still > 0);
-    CHECK(founded > 0);
 }

@@ -211,6 +211,7 @@ void Simulation::clear_undo() {
     group_before_.clear();
     group_touched_.assign(elevation_.size(), 0);
     group_fine_ = craft_.fine;
+    group_guides_ = craft_.guides;
     group_label_.clear();
 }
 
@@ -250,7 +251,7 @@ void Simulation::brush(const BrushStroke &stroke) {
 void Simulation::close_stroke() {
     if (!stroke_open_) return;
     stroke_open_ = false;
-    if (group_cells_.empty() && group_fine_ == craft_.fine) return;
+    if (group_cells_.empty() && group_fine_ == craft_.fine && group_guides_ == craft_.guides) return;
     land_changed(0);
     ++hardship_edit_;
     UndoStep step;
@@ -267,6 +268,11 @@ void Simulation::close_stroke() {
     step.fine_before = group_fine_;
     step.fine_after = craft_.fine;
     group_fine_ = craft_.fine;
+    if (group_guides_ != craft_.guides) {
+        step.guides_before = std::make_shared<const std::vector<Diversion>>(group_guides_);
+        step.guides_after = std::make_shared<const std::vector<Diversion>>(craft_.guides);
+        group_guides_ = craft_.guides;
+    }
     step.label = group_label_.empty() ? "the last stroke" : group_label_;
     group_label_.clear();
     push_undo(std::move(step));
@@ -294,6 +300,8 @@ void Simulation::restore(const UndoStep &step, bool forward) {
             craft_.fine = std::move(fine);
         }
         group_fine_ = craft_.fine;
+        if (step.guides_before) craft_.guides = *(forward ? step.guides_after : step.guides_before);
+        group_guides_ = craft_.guides;
         land_changed(0);
         if (!step.plates) crust_follows();
     } else if (!step.plates) {
@@ -370,18 +378,31 @@ bool Simulation::create(const WorldConfig &config, std::string &error) {
                                              : grid_level_for_radius(params.radius_km);
     const auto grid = HexGrid::get(level);
 
+    // Where the sea will stand, from the land before its rivers cut it (they cut down to the sea, never below).
+    auto sea_over = [&](const std::vector<float> &plain, const HexGrid &g) {
+        if (!config.use_presets) return params.ocean_level_m;
+        return ocean_level_for_share(g, plain, ocean_fraction_for(config.presets));
+    };
+    const auto rough = HexGrid::get(std::min(level, 6));
     std::vector<float> elevation;
     switch (config.start_mode) {
         case StartMode::Blank:
             generate_blank(*grid, elevation);
             break;
-        case StartMode::Seeded:
-            generate_seeded(*grid, config.seed, elevation);
+        case StartMode::Seeded: {
+            const TerrainGenerator gen(config.seed);
+            std::vector<float> plain(static_cast<size_t>(rough->cell_count()));
+            for (int c = 0; c < rough->cell_count(); ++c) plain[c] = static_cast<float>(gen.elevation_at(rough->center(c)));
+            generate_seeded(*grid, config.seed, elevation, sea_over(plain, *rough));
             break;
+        }
         case StartMode::Template: {
             Heightmap map;
             if (!decode_heightmap_png(config.template_png.data(), config.template_png.size(), map, error)) return false;
-            sample_template(*grid, map, elevation);
+            std::vector<float> plain(static_cast<size_t>(rough->cell_count()));
+            for (int c = 0; c < rough->cell_count(); ++c)
+                plain[c] = static_cast<float>(map.sample_m(rough->latitude(c), rough->longitude(c)));
+            sample_template(*grid, map, elevation, config.seed, sea_over(plain, *rough));
             break;
         }
         default:
@@ -1005,6 +1026,7 @@ void Simulation::apply(const Command &raw) {
             close_stroke();
             stroke_open_ = true;
             group_fine_ = craft_.fine;
+            group_guides_ = craft_.guides;
             stroke_limited_ = false;
             break;
         case CommandType::EndStroke:
@@ -1502,7 +1524,6 @@ std::vector<uint8_t> Simulation::save(const SaveInfo &info) const {
     // Version 53: the winds' shape and the sea, as last solved.
     climate_->save_circulation(w);
     w.put(circulation_due_);
-    w.put<int32_t>(config_.drainage_rule);
     craft_.save(w);
     // Version 54: where the journey through the ages stands.
     if (in_ages()) ages_.save(w);
@@ -1683,12 +1704,6 @@ bool Simulation::load(const uint8_t *data, size_t size, std::string &error) {
         error = "corrupt winds and currents";
         return false;
     }
-    // Worlds from before version 57 keep the rivers their towns stand on.
-    int32_t drainage_rule = drainage::kLowest;
-    if (version >= 57 && (!r.get(drainage_rule) || drainage_rule < drainage::kLowest || drainage_rule > drainage::kLatestRule)) {
-        error = "corrupt rivers";
-        return false;
-    }
     const int32_t ore_rule = version >= 60 ? 1 : 0;
     Craft made;
     if (version < 53) {
@@ -1730,7 +1745,6 @@ bool Simulation::load(const uint8_t *data, size_t size, std::string &error) {
     cfg.presets = presets;
     cfg.developer_mode = developer_mode != 0;
     cfg.circulation = loaded_climate->circulation();
-    cfg.drainage_rule = drainage_rule;
     cfg.ore_rule = intelligence ? static_cast<int>(society.ore_rule) : ore_rule;
     config_ = cfg;
     params_ = params.clamped();
@@ -1898,7 +1912,8 @@ void Simulation::act(int32_t kind, const Vec3 &where) {
             FineClimate fine;
             climate_->downscale(elevation_, params_.ocean_level_m, fine);
             const auto water = build_drainage(*grid_, elevation_, params_.ocean_level_m, fine.annual_temperature_c,
-                                              fine.annual_precipitation_mm, params_.radius_km, {}, config_.drainage_rule);
+                                              fine.annual_precipitation_mm, params_.radius_km,
+                                              with_guides(craft_.guides, elevation_));
             erode_land(*grid_, water, fine.annual_temperature_c, elevation_, params_.ocean_level_m, relief().max_height_m);
             crust_follows();
         }
@@ -2229,7 +2244,8 @@ void Simulation::build_society_world() {
     pass_sites_key_.clear();  // (another world, or this one with other water)
     society_view_ = SocietyView{};  // derived from the world being rebuilt
     society_world_.build(grid_, elevation_, society_.sea_level_m, params_.radius_km, config_.seed, normal_temp_,
-                         normal_rain_, species_.origin, society_.diversions, revealed_cells(society_), config_.drainage_rule);
+                         normal_rain_, species_.origin, with_guides(craft_.guides, elevation_, society_.diversions),
+                         revealed_cells(society_));
     society_world_.set_ore_rule(society_.ore_rule);
     // Restless Ground: the ground the frozen plates made (built once per planet state).
     if (!ground_ || ground_serial_ != tectonic_serial_ || ground_grid_ != grid_generation_) {

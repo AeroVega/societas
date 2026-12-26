@@ -31,6 +31,7 @@ Remaining work from the [playtest review](docs/reviews/playtest-2026-12-13.md):
 - Link clouds and volcanic aerosols back to climate when their modeled effects are clear and testable.
 - Let lakes find their own level from the climate: closed basins that settle below their rim, rivers that end in inland seas, and shores that move as the climate changes. The drainage feeds the hardship survey that times the species' arrival, so this reshapes every world's opening and needs its scripted opening scenarios re-authored with it.
 - Develop multicellular life and evolution that respond to changing conditions. Keep scientific facts and deliberate simplifications clear.
+- Let the player see what a change to the planet will do before making it, beyond water: rain and rain shadow after raising a range, coasts after the sea moves, soil and living cover after a river is turned.
 
 ## 4. Deepen societies
 

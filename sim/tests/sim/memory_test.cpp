@@ -50,7 +50,7 @@ struct Land {
             th[i] = float_to_half(temp[i]);
             rh[i] = float_to_half(rain[i]);
         }
-        w.build(grid, elev, 0.0, R, seed, th, rh, home, {}, {}, drainage::kLowest);  // drawn cell by cell, its river too
+        w.build(grid, elev, 0.0, R, seed, th, rh, home);
     }
 };
 
@@ -291,7 +291,7 @@ TEST_CASE("an old village site is a ruin of the flood: it keeps what the village
 
 TEST_CASE("not enough cause, no memory: a flood that kills only a few leaves no story, no move and no trace") {
     Flooded f;
-    flood_a_village(f, 0.5, 0.2, 5000.0);  // a flood the people can endure without enough deaths for a story
+    flood_a_village(f, 0.5, 0.002, 5000.0);  // a hamlet: a flood it meets with too few deaths for a story
     const Society &s = f.s;
     bool flooded = false;
     double deaths = 0.0;
@@ -656,8 +656,7 @@ TEST_CASE("the opening remembers a moved river's flood, villages rise above the 
     WorldConfig cfg;
     cfg.seed = 1;
     cfg.use_presets = true;
-    cfg.circulation = Climate::kLatitudeBands;  // pinned to a history on the first circulation and rivers
-    cfg.drainage_rule = drainage::kLowest;
+    cfg.circulation = Climate::kLatitudeBands;  // pinned to a history on the first circulation
     std::string error;
     REQUIRE(sim.create(cfg, error));
     sim.apply(Command::of(CommandType::Commit));
@@ -708,7 +707,27 @@ TEST_CASE("the opening remembers a moved river's flood, villages rise above the 
     }
     MESSAGE(told_before.size() << " flood stories and " << sites_before << " old sites before the move");
     REQUIRE(s.mana >= rivers::kCost);
-    sim.apply(Command::move_river(sim.grid().center(71239)));
+    // The river tool's offer nearest a point 190 km north-east of the homeland that waters land people could use.
+    const Vec3 home = normalize(sim.species().plain);
+    const Vec3 north = normalize(Vec3{0.0, 0.0, 1.0} - home * home.z), east = normalize(cross(north, home));
+    const Vec3 aim = normalize(home + (north + east) * (190.0 / std::sqrt(2.0) / sim.params().radius_km));
+    std::vector<std::pair<double, int>> near;
+    for (int c = 0; c < sim.grid().cell_count(); ++c) {
+        const double km = angle_between(sim.grid().center(c), aim) * sim.params().radius_km;
+        if (km < 400.0) near.push_back({km, c});
+    }
+    std::sort(near.begin(), near.end());
+    int pointed = -1;
+    for (const auto &[km, c] : near) {
+        const RiverPlan plan = sim.plan_river(sim.grid().center(c));
+        if (plan.valid && plan.watered > plan.dried) {
+            pointed = c;
+            break;
+        }
+    }
+    REQUIRE(pointed >= 0);
+    MESSAGE("river moved to cell " << pointed);
+    sim.apply(Command::move_river(sim.grid().center(pointed)));
     REQUIRE(s.river_moves.size() == 1);
     const int32_t moved = s.river_moves.back().record;
     // Sprint 11: with goods and trade the deadly flood comes later (year 446, not before 430). Knowledge

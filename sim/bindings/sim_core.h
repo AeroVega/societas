@@ -80,6 +80,8 @@ public:
     // Reimagine Part One (sim_shaping.cpp): the worldbuilding toolbox's orders and what it reads back.
     bool shape(const godot::String &tool, const godot::Dictionary &order);
     bool shape_path(int tool, const godot::PackedVector3Array &points, double half_km, double amount_m);
+    // The drainage preview (sim/process_preview.h), from the snapshot: may be asked from a worker thread.
+    godot::Dictionary drainage_preview(const godot::Dictionary &request) const;
     godot::Dictionary get_craft() const;
     godot::Dictionary plan_impact(const godot::Dictionary &order) const;
     godot::Dictionary volcanic_setting(const godot::Vector3 &direction) const;

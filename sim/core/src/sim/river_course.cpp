@@ -87,6 +87,41 @@ std::vector<Point> thinned(const std::vector<Point> &line, double error) {
     return out;
 }
 
+// Breaks the line through every neck: where it crosses itself, or comes back to within `near` of itself, the
+// loop between is left behind, as a river does when it cuts through.
+std::vector<Point> cut_necks(std::vector<Point> line, double near) {
+    auto cross = [](const Point &u, const Point &v) { return u.x * v.y - u.y * v.x; };
+    for (bool cut = true; cut;) {
+        cut = false;
+        std::vector<double> gone{0.0};  // the length of line up to each point
+        for (size_t i = 1; i < line.size(); ++i) gone.push_back(gone.back() + length(line[i] - line[i - 1]));
+        for (size_t i = 0; i + 2 < line.size() && !cut; ++i)
+            for (size_t j = line.size() - 1; j > i + 1 && !cut; --j) {
+                const Point between = line[j] - line[i];
+                // (two stretches can only touch where they start closer than they are long: most pairs end here)
+                const double touch = std::max(near, gone[i + 1] - gone[i] + (j + 1 < line.size() ? gone[j + 1] - gone[j] : 0.0));
+                const double far2 = between.x * between.x + between.y * between.y;
+                if (far2 >= touch * touch) continue;
+                const auto from = line.begin() + static_cast<ptrdiff_t>(i) + 1, to = line.begin() + static_cast<ptrdiff_t>(j);
+                if (j + 1 < line.size()) {
+                    const Point d = line[i + 1] - line[i], e = line[j + 1] - line[j];
+                    const double det = cross(d, e), t = cross(between, e) / det, u = cross(between, d) / det;
+                    if (std::abs(det) > 1e-12 && t > 0.0 && t < 1.0 && u > 0.0 && u < 1.0) {
+                        const Point meet = line[i] + d * t;
+                        line.insert(line.erase(from, to + 1), meet);
+                        cut = true;
+                        continue;
+                    }
+                }
+                if (far2 < near * near && gone[j] - gone[i] > 2.5 * near) {
+                    line.erase(from, to);
+                    cut = true;
+                }
+            }
+    }
+    return line;
+}
+
 }  // namespace
 
 double turning(double slope_m_per_km, double half_km, double rock) {
@@ -96,7 +131,8 @@ double turning(double slope_m_per_km, double half_km, double rock) {
 }
 
 std::vector<Point> course(const Point &a, const Point &b, const Point &start, const Point &finish, double half_km,
-                          double turn, uint32_t seed, std::vector<std::vector<Point>> *oxbows) {
+                          double turn, uint32_t seed, std::vector<std::vector<Point>> *oxbows,
+                          double straight_in) {
     std::vector<Point> out{a};
     const double span = length(b - a);
     if (span < 1e-3) {
@@ -116,20 +152,36 @@ std::vector<Point> course(const Point &a, const Point &b, const Point &start, co
     // which is what gives a river's loops their full round shape; the third harmonic leans them
     // downstream. A bend is about eleven times as long as the river is wide.
     const double width = 2.0 * half_km;
-    const double bend_km = std::clamp(11.0 * width, 3.3, 9.0);
+    // No two stretches alike: each has bends of its own size and vigour, and comes and goes between
+    // nearly straight runs and full loops, as rivers do where their banks change.
+    const double bend_km = std::clamp(11.0 * width, 3.3, 9.0) * (0.75 + 0.7 * hashed(seed, 905));
+    const double vigour = 0.55 + 0.75 * hashed(seed, 906);
     const int steps = 28;  // (thinned at the end, so that only the tight turns keep them all)
     // The drift along the valley for each kilometre of channel (the Bessel function J0 of the turn).
     auto onward = [](double w) { return 1.0 - w * w / 4.0 + w * w * w * w / 64.0 - w * w * w * w * w * w / 2304.0; };
     std::vector<double> along{0.0}, aside{0.0}, turns{0.0};
     double phase = kTwoPi * hashed(seed, 904), x = 0.0, y = 0.0;
+    // Each half bend has a size and a length of its own, held where the loop is widest and eased into the
+    // next where the river crosses over, so no two loops repeat.
+    auto own = [&](uint32_t salt, double half_bends) {
+        const double at = std::floor(half_bends - 0.5), f = smooth01(half_bends - 0.5 - at);
+        return hashed(seed + salt, static_cast<int>(at)) * (1.0 - f) + hashed(seed + salt, static_cast<int>(at) + 1) * f;
+    };
     for (int i = 0; x < span && i < 4000; ++i) {
         const double here = x / bend_km;
-        const double long_bend = bend_km * (0.72 + 0.62 * wave(seed + 17, here * 0.8));
-        double w = turn * (0.62 + 0.55 * wave(seed + 5, here * 0.9 + 0.5));
-        w = std::min(w, 1.95) * smooth01(std::min(x, span - x) / (0.75 * bend_km));
+        const double long_bend = bend_km * (0.55 + 0.9 * own(41, phase / kPi)) * (0.75 + 0.5 * wave(seed + 17, here * 0.8));
+        const double lively = 0.25 + 1.2 * wave(seed + 31, x / (3.6 * bend_km));
+        double w = turn * vigour * lively * (0.4 + 1.1 * own(42, phase / kPi)) * (0.8 + 0.4 * wave(seed + 5, here * 0.9 + 0.5));
+        // Loops round off well short of closing on themselves, which drawn one after another look like a coil.
+        w = 2.05 * std::tanh(w / 2.05);
+        // It runs straighter into and out of a meeting of waters, so that two channels do not tangle there.
+        w *= smooth01(std::min(x / 0.85, (span - x) / straight_in) / bend_km);
         const double ds = long_bend / std::max(0.22, onward(w)) / steps;
         phase += kTwoPi / steps;
-        const double angle = w * std::sin(phase) + w * w * w * (std::cos(3.0 * phase) / 60.0 - std::sin(3.0 * phase) / 192.0);
+        // Its banks are not the same all along: a shorter, irregular wander rides on the bends and makes each
+        // lopsided in its own way.
+        const double wander = 1.5 * std::min(w, 1.0) * (wave(seed + 51, x / (0.37 * bend_km)) - 0.5);
+        const double angle = w * std::sin(phase) + w * w * w * (std::cos(3.0 * phase) / 60.0 - std::sin(3.0 * phase) / 192.0) + wander;
         x += std::cos(angle) * ds;
         y += std::sin(angle) * ds;
         along.push_back(x);
@@ -147,13 +199,19 @@ std::vector<Point> course(const Point &a, const Point &b, const Point &start, co
         for (int k = -reach; k <= reach; ++k, ++count) sum += aside[i + k];
         drift[i] = sum / count;
     }
+    // Where the bends die away, as into a meeting of waters, a small unevenness of the banks goes on, so that
+    // no reach is ruled straight. Less of it where the river has little room to move.
+    const double ripple_km = std::max(1.2, 9.0 * width), rough_km = 3.0 * half_km * std::clamp(turn / 0.5, 0.7, 1.0);
     for (size_t i = 1; i + 1 < n; ++i) {
         Point way;
         const double t = std::clamp(along[i] * stretch / span, 0.0, 1.0);
         // The river swings about its valley, but the valley swings with it too.
         const double ends = smooth01(std::min(t, 1.0 - t) * span / (0.75 * bend_km));
         const Point mid = valley(t, way);
-        out.push_back(mid + left_of(way) * ((aside[i] - drift[i]) * ends));
+        const double gone_km = t * span;
+        const double rough = rough_km * (wave(seed + 61, gone_km / ripple_km) - 0.5) *
+                             smooth01(std::min(gone_km, span - gone_km) / ripple_km);
+        out.push_back(mid + left_of(way) * ((aside[i] - drift[i]) * ends + rough));
     }
     out.push_back(b);
 
@@ -180,7 +238,7 @@ std::vector<Point> course(const Point &a, const Point &b, const Point &start, co
             i += 2 * steps;
         }
     }
-    return thinned(out, std::max(0.016, 0.07 * half_km));
+    return cut_necks(thinned(out, std::max(0.016, 0.07 * half_km)), 2.4 * half_km);
 }
 
 double sinuosity(const std::vector<Point> &course) {

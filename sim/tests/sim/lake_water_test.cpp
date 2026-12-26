@@ -145,8 +145,12 @@ TEST_CASE("the drawn ground meets a lake at its waterline and the water lies fla
     int out_on_it = -1;
     for (const int32_t c : b.lake().cells) {
         bool all = true;
-        for (int e = b.grid->neighbor_begin(c); e < b.grid->neighbor_end(c); ++e) all = all && b.drainage.lake[b.grid->neighbor(e)];
-        if (all) out_on_it = c;
+        // Under the drawn level, not only part of the lake's hollow: a lake that evaporates stands lower than its rim.
+        for (int e = b.grid->neighbor_begin(c); e < b.grid->neighbor_end(c); ++e) {
+            const int k = b.grid->neighbor(e);
+            all = all && b.drainage.lake[k] && b.elevation[k] < level;
+        }
+        if (all && (out_on_it < 0 || b.elevation[c] < b.elevation[out_on_it])) out_on_it = c;  // the deepest: no island there
     }
     REQUIRE(out_on_it >= 0);
     CHECK(DrawnLand(*b.grid, b.elevation, 77, kR, 0.0, {}, &water).standing_m(b.grid->center(out_on_it)) < 0.0);

@@ -1670,13 +1670,17 @@ func _check_playtest_tools() -> void:
 	_check(main.globe.raw_cells, "raw cells are a switch of their own")
 	Game.settings.dev_raw_cells = false
 	Game.settings_changed.emit()
-	# A layer taken away comes back as it was.
-	var lines: Node3D = main.society_view.trade._lines.get_child(0)
-	var was: int = lines.layers
+	# A layer taken away comes back as it was, with what hangs under it. Routes are drawn on chunks under one node,
+	# and whether any is built by now depends on when a fetch landed while time ran, so one is stood in for them.
+	var lines: MeshInstance3D = main.society_view.trade._lines
+	var chunk := MeshInstance3D.new()
+	lines.add_child(chunk)
+	var was := [lines.layers, chunk.layers]
 	main.playtest.layers.set_on("trade_lines", false)
-	_check(was != 0 and lines.layers == 0, "a layer can be taken out of the picture")
+	_check(was[0] != 0 and was[1] != 0 and lines.layers == 0 and chunk.layers == 0, "a layer can be taken out of the picture")
 	main.playtest.layers.set_on("trade_lines", true)
-	_check(lines.layers == was, "and put back")
+	_check([lines.layers, chunk.layers] == was, "and put back")
+	chunk.free()
 	# Chronicles without its cap, and years run through without a stop for news.
 	Game.settings.dev_no_stops = true
 	await _wait_for(func():

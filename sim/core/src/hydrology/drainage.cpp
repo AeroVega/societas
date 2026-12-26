@@ -4,10 +4,9 @@
 #include <cmath>
 #include <deque>
 #include <map>
-#include <queue>
 
+#include "societas/hydrology/flood.h"
 #include "societas/util/parallel.h"
-#include "societas/util/rng.h"
 
 namespace societas {
 
@@ -105,12 +104,6 @@ uint64_t Drainage::fingerprint() const {
 
 namespace {
 
-struct Item {
-    double level;
-    int32_t cell;
-    bool operator>(const Item &o) const { return level > o.level || (level == o.level && cell > o.cell); }
-};
-
 bool is_neighbour(const HexGrid &g, int c, int k) {
     for (int e = g.neighbor_begin(c); e < g.neighbor_end(c); ++e)
         if (g.neighbor(e) == k) return true;
@@ -119,8 +112,36 @@ bool is_neighbour(const HexGrid &g, int c, int k) {
 
 }  // namespace
 
+std::vector<Diversion> with_guides(const std::vector<Diversion> &guides, const std::vector<float> &elevation,
+                                   const std::vector<Diversion> &also) {
+    std::vector<Diversion> out;
+    out.reserve(guides.size() + also.size());
+    const size_t n = elevation.size();
+    for (const Diversion &v : guides)
+        if (static_cast<size_t>(v.cell) < n && static_cast<size_t>(v.to) < n && elevation[v.to] < elevation[v.cell])
+            out.push_back(v);
+    out.insert(out.end(), also.begin(), also.end());
+    return out;
+}
+
+void follow_course(std::vector<Diversion> &guides, const std::vector<std::pair<int32_t, int32_t>> &course) {
+    if (course.empty()) return;
+    std::vector<int32_t> cells;
+    for (const auto &[from, to] : course) {
+        cells.push_back(from);
+        cells.push_back(to);
+    }
+    std::sort(cells.begin(), cells.end());
+    // A new course replaces the old guides of every cell it runs through, the last one included, or
+    // the old water could be turned back into it.
+    guides.erase(std::remove_if(guides.begin(), guides.end(),
+                                [&](const Diversion &g) { return std::binary_search(cells.begin(), cells.end(), g.cell); }),
+                 guides.end());
+    for (const auto &[from, to] : course) guides.push_back({from, to});
+}
+
 Drainage build_drainage(const HexGrid &g, const std::vector<float> &elev, double sea, const std::vector<float> &temp_c,
-                        const std::vector<float> &rain, double radius_km, const std::vector<Diversion> &diversions, int rule) {
+                        const std::vector<float> &rain, double radius_km, const std::vector<Diversion> &diversions) {
     Drainage d;
     const int n = g.cell_count();
     if (static_cast<int>(elev.size()) != n || static_cast<int>(temp_c.size()) != n ||
@@ -139,61 +160,15 @@ Drainage build_drainage(const HexGrid &g, const std::vector<float> &elev, double
     for (int c = 0; c < n; ++c) d.land[c] = elev[c] > sea ? 1 : 0;
     auto land = [&](int c) { return d.land[c] != 0; };
 
-    // Priority flood from the coasts inward: each land cell is reached first
-    // from its lowest neighbour, which becomes its receiver; a hollow is
-    // filled to the level it spills at, with a small slope so it drains.
-    std::vector<uint8_t> done(n, 0);
-    std::priority_queue<Item, std::vector<Item>, std::greater<Item>> open;
-    for (int c = 0; c < n; ++c) {
-        if (land(c)) continue;
-        done[c] = 1;
-        d.filled_m[c] = static_cast<float>(sea);
-        for (int e = g.neighbor_begin(c); e < g.neighbor_end(c); ++e)
-            if (land(g.neighbor(e))) {
-                open.push({sea, c});
-                break;
-            }
-    }
-    while (!open.empty()) {
-        const Item it = open.top();
-        open.pop();
-        for (int e = g.neighbor_begin(it.cell); e < g.neighbor_end(it.cell); ++e) {
-            const int k = g.neighbor(e);
-            if (done[k]) continue;
-            done[k] = 1;
-            const double level = std::max<double>(elev[k], it.level + drainage::kFillStepM);
-            d.filled_m[k] = static_cast<float>(level);
-            d.receiver[k] = it.cell;
-            open.push({level, k});
-        }
-    }
-    // Land never reached (no sea at all) keeps its own height and drains nowhere.
-    for (int c = 0; c < n; ++c)
-        if (!done[c]) d.filled_m[c] = elev[c];
-
-    // Water gathers into valleys: of the neighbours that lie lower, the one whose drop, times how open it
-    // is, comes out largest. A cell's openness is its own, the same for all its neighbours and all time,
-    // so they agree on it and a river keeps its bed while the land moves little. Always downhill on the
-    // water surface, so never in a circle; what stands in a hollow leaves by its rim as before.
-    if (rule >= drainage::kValleys) {
-        const std::vector<int32_t> lowest(d.receiver);
-        parallel_for(n, 16, [&](int begin, int end) {
-            for (int c = begin; c < end; ++c) {
-                if (!land(c) || lowest[c] < 0 || !land(lowest[c]) || d.filled_m[c] > elev[c]) continue;
-                double best = 0.0;
-                for (int e = g.neighbor_begin(c); e < g.neighbor_end(c); ++e) {
-                    const int k = g.neighbor(e);
-                    const double drop = static_cast<double>(d.filled_m[c]) - d.filled_m[k];
-                    if (!(drop > 0.0)) continue;
-                    const double open = static_cast<double>(hash64(static_cast<uint64_t>(k)) >> 11) * 0x1.0p-53;
-                    const double pull = drop * std::exp(drainage::kValleyPull * (2.0 * open - 1.0));
-                    if (pull > best) {
-                        best = pull;
-                        d.receiver[c] = k;
-                    }
-                }
-            }
-        });
+    // Priority flood from the coasts inward gives every land cell the level water stands at on it (a hollow
+    // fills to the level it spills at); then each cell's water goes to one of its lower neighbours, the same
+    // way the rivers that carved generated land chose theirs (hydrology/flood.h).
+    {
+        FloodRoute route;
+        flood_route(g, elev, d.land, sea, route);
+        wander(g, elev, route, drainage::kWanderSeed, drainage::kWander);
+        d.filled_m = std::move(route.filled);
+        d.receiver = std::move(route.receiver);
     }
 
     // Changed courses: each to a neighbour, and never in a circle. A new

@@ -212,6 +212,24 @@ TEST_CASE("a river's course joins its ends and winds as its slope and ground let
     CHECK(steep >= 1.0);
 }
 
+TEST_CASE("a river's course never crosses itself, however its ends are bent") {
+    auto side = [](const courses::Point &p, const courses::Point &q, const courses::Point &r) {
+        return (q.x - p.x) * (r.y - p.y) - (q.y - p.y) * (r.x - p.x);
+    };
+    const courses::Point a{0.0, 0.0};
+    int crossings = 0;
+    for (uint32_t seed = 0; seed < 300; ++seed) {
+        const double half = seed % 2 ? 0.15 : 0.04, in = 0.021 * seed, out = -0.047 * seed, span = 8.0 + seed % 40;
+        const auto line = courses::course(a, {span, 0.0}, {std::cos(in), std::sin(in)}, {std::cos(out), std::sin(out)}, half,
+                                          courses::turning(0.05, half, 0.0), seed * 7919u + 3u);
+        for (size_t i = 0; i + 1 < line.size(); ++i)
+            for (size_t j = i + 2; j + 1 < line.size(); ++j)
+                crossings += side(line[i], line[i + 1], line[j]) * side(line[i], line[i + 1], line[j + 1]) < 0 &&
+                             side(line[j], line[j + 1], line[i]) * side(line[j], line[j + 1], line[i + 1]) < 0;
+    }
+    CHECK(crossings == 0);
+}
+
 TEST_CASE("a delta's arms leave the river, spread toward the sea and open at their mouths") {
     const courses::Point forward{1.0, 0.0};
     for (uint32_t seed = 1; seed <= 20; ++seed) {

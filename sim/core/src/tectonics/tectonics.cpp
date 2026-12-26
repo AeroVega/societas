@@ -924,8 +924,10 @@ int apply_uplift(const UpliftMap &u, std::vector<float> &elevation, double sea_m
         const double h = elevation[c];
         const double up = sea_m + u.up_h[c], down = sea_m + u.down_h[c];
         double next = h;
+        // Where a rising and a sinking margin overlap, the rise wins: without that the ground there
+        // would climb and drop by turns for as long as time ran.
         if (h < up) next = std::min(up, h + step);
-        else if (h > down) next = std::max(down, h - step);
+        else if (h > std::max(up, down)) next = std::max(std::max(up, down), h - step);
         next = std::clamp(next, min_m, max_m);
         if (next != h) {
             elevation[c] = static_cast<float>(next);

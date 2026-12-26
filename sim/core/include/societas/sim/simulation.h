@@ -63,8 +63,6 @@ struct WorldConfig {
     bool hold = false;
     // How its winds and seas run (Climate::Circulation).
     int circulation = Climate::kLatestCirculation;
-    // How its rain finds the sea (drainage::Rule).
-    int drainage_rule = drainage::kLatestRule;
     // Phase 4: how mineral beds are laid (0 = legacy 155 km cubes for pre-v60 saves, 1 = geological provinces).
     int ore_rule = 1;
 };
@@ -418,9 +416,10 @@ public:
     // --- Save and load (3.3) -------------------------------------------------
     // Only the current save version is loaded; older saves are refused with a
     // clear message (backwards compatibility is not kept during development).
-    static constexpr uint32_t kSaveVersion = 63;
-    // The oldest version that still loads. 51: places without a site rule keep the ground they stood on.
-    static constexpr uint32_t kOldestSaveVersion = 51;
+    static constexpr uint32_t kSaveVersion = 64;
+    // The oldest version that still loads. 64: land carved by its rivers, and one way water runs over it; an
+    // older world's towns stand on rivers this version would not draw.
+    static constexpr uint32_t kOldestSaveVersion = 64;
     // `info` supplies the name and date; the time and summary come from the state.
     std::vector<uint8_t> save(const SaveInfo &info = SaveInfo{}) const;
     bool load(const uint8_t *data, size_t size, std::string &error);
@@ -522,6 +521,7 @@ private:
         TectonicState plates_before, plates_after;
         // The ground below a cell's size, for a terrain step (tiles are shared, so a copy is small).
         std::shared_ptr<const FineRelief> fine_before, fine_after;
+        std::shared_ptr<const std::vector<Diversion>> guides_before, guides_after;  // set when the step changed them
         // An event that changed the whole world: the saved world before it, and (once undone) after it.
         std::shared_ptr<const std::vector<uint8_t>> world_before, world_after;
         double years = 0.0;
@@ -617,6 +617,7 @@ private:
     std::vector<float> group_before_;
     std::vector<uint8_t> group_touched_;
     std::shared_ptr<const FineRelief> group_fine_;  // the fine relief at the stroke's start
+    std::vector<Diversion> group_guides_;           // and the courses cut before it
     std::string group_label_;
 
     Craft craft_;

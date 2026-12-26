@@ -49,6 +49,8 @@ const _TOOL_OPTIONS := [
 	["undo", "Tools", "Undo (before the age of life)", ["Ctrl+Z"], []],
 	["redo", "Tools", "Redo (before the age of life)", ["Ctrl+Y", "Ctrl+Shift+Z"], []],
 	["cancel", "Tools", "Put the tool down, close a panel, then the menu", ["Escape"], []],
+	["toggle_water_preview", "Tools", "Water preview: where it drains, and what a path or area would do (before the age of life)", ["P"], []],
+	["apply_proposal", "Tools", "Make the change the water preview forecasts", ["Enter", "Kp Enter"], []],
 ]
 const _VIEWS := [
 	["map_view_next", "Views and panels", "Next map view", ["V"], []],

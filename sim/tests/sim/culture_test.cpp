@@ -251,7 +251,7 @@ TEST_CASE("farmers beside herders work out the plough; farmers with no herds nea
     Species sp = species_at(l);
     Society s = farming_society(w, sp);
     add_people(s, l.home, "Far");
-    const int near = dry_cell(l, w, 300.0, 0.0), far = dry_cell(l, w, -900.0, 0.0);
+    const int near = dry_cell(l, w, 300.0, 0.0), far = dry_cell(l, w, -1300.0, 0.0);
     const int herd = herding_cell(l, w, 560.0, 0.0);
     REQUIRE((near >= 0 && far >= 0 && herd >= 0));
     Group &n = add_group(s, w, near, 500.0, 1.0, 0);

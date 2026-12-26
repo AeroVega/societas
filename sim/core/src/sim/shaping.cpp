@@ -68,22 +68,26 @@ bool Simulation::canonical_shaping(Command &c) const {
             break;
         case CommandType::ShapePath: {
             if (c.act < 0 || c.act > kLastPathTool) return false;
-            for (Vec3 &p : c.path) {
-                if (!points_somewhere(p)) return false;
-                p = normalize(p);
-            }
-            double km = 0.0;
-            for (size_t i = 0; i + 1 < c.path.size(); ++i) km += angle_between(c.path[i], c.path[i + 1]) * params_.radius_km;
-            if (c.path.size() < 2 || km < 20.0) return false;
-            radius = std::clamp(radius, shaping::kMinPathHalfKm, shaping::kMaxPathHalfKm);
-            strength = std::clamp(strength, 10.0, shaping::kMaxStepM);
+            PathOrder order;
+            order.points = std::move(c.path);
+            order.half_km = radius;
+            order.amount_m = strength;
+            const bool ok = canonical_path(order, params_.radius_km);
+            c.path = std::move(order.points);
+            radius = order.half_km;
+            strength = order.amount_m;
+            return ok;
+        }
+        case CommandType::ShapeArea: {
+            if (c.act < 0 || c.act > kLastAreaTool) return false;
+            AreaOrder order;
+            order.radius_km = radius;
+            order.amount_m = strength;
+            canonical_area(order);
+            radius = order.radius_km;
+            strength = order.amount_m;
             break;
         }
-        case CommandType::ShapeArea:
-            if (c.act < 0 || c.act > kLastAreaTool) return false;
-            radius = std::clamp(radius, 20.0, 2500.0);
-            strength = std::clamp(strength, 10.0, shaping::kMaxStepM);
-            break;
         case CommandType::Impact:
             if (c.act < 0 || c.act > kLastImpactorKind) return false;
             radius = std::clamp(radius, impact::kMinDiameterKm, impact::kMaxDiameterKm);
@@ -230,6 +234,7 @@ void Simulation::sculpt_dab(const Command &c) {
     if (lone) {
         stroke_limited_ = false;
         group_fine_ = craft_.fine;
+        group_guides_ = craft_.guides;
         stroke_open_ = true;
     }
     const bool broad = dab.radius_km > shaping::kFineSculptKm;
@@ -258,7 +263,7 @@ void Simulation::shape(const Command &c) {
         return;
     }
     close_stroke();
-    const uint64_t seed = hash64(config_.seed ^ (static_cast<uint64_t>(craft_.next_id) << 20) ^ 0x5CA1Eull);
+    const uint64_t seed = shape_seed(config_.seed, static_cast<uint64_t>(craft_.next_id));
     auto fine = std::make_shared<FineRelief>(*craft_.fine);
     auto lists = [&](const std::string &label) {
         UndoStep step;
@@ -283,6 +288,7 @@ void Simulation::shape(const Command &c) {
             stroke_open_ = true;
             stroke_limited_ = false;
             group_fine_ = craft_.fine;
+            group_guides_ = craft_.guides;
             ReliefEdit edit;
             StoryKind kind = StoryKind::Basin;
             std::string title;
@@ -293,7 +299,9 @@ void Simulation::shape(const Command &c) {
                 order.half_km = c.brush.radius_km;
                 order.amount_m = c.brush.strength;
                 order.seed = seed;
-                edit = shape_path(*grid_, params_.radius_km, elevation_, *fine, order, params_.ocean_level_m, relief());
+                std::vector<std::pair<int32_t, int32_t>> course;
+                edit = shape_path(*grid_, params_.radius_km, elevation_, *fine, order, params_.ocean_level_m, relief(), &course);
+                craft_.follow(course);
                 static const char *const names[] = {"the valley", "the ridge", "the river's course", "the strait", "the land bridge"};
                 group_label_ = names[c.act];
                 if (order.tool == PathTool::Strait) { kind = StoryKind::Strait; title = "A strait opened"; }
@@ -316,7 +324,7 @@ void Simulation::shape(const Command &c) {
             ++craft_.next_id;
             stroke_limited_ = edit.limited;
             remember(edit);
-            if (edit.cells.empty() && group_fine_ == craft_.fine)
+            if (edit.cells.empty() && group_fine_ == craft_.fine && group_guides_ == craft_.guides)
                 shaping_refusal_ = "The ground there already has that shape.";
             else if (!title.empty()) {
                 const Vec3 at = c.type == CommandType::ShapePath ? c.path[c.path.size() / 2] : c.brush.center;
