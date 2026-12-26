@@ -147,6 +147,14 @@ struct BeastStory {
 };
 int32_t tell_beast_story(Ctx &x, int32_t people, bool blessed, const Vec3 &place, const BeastStory &story, int32_t record);
 
+// Great storms (storm_lore.cpp): the strikes due up to `until`, the year's memory and good rains, a village
+// founded back from a feared shore, and what a new people keeps.
+void apply_strikes(Ctx &x, double until_years);
+void yearly_storms(Ctx &x);
+void storm_turned(Ctx &x, const Group &g, int32_t shunned);
+void inherit_storm_lore(Society &s, int32_t from_people, int32_t to_people);
+int32_t tell_storm_story(Ctx &x, int32_t people, bool blessed, const Vec3 &place, const BeastStory &story, int32_t record);
+
 // Ruins That Remain (ruins.cpp): the mark a village's ending leaves, taken while it still stands (its
 // material, size, works and land as they are now); the caller sets the record id and the clue.
 Mark ruin_mark(Ctx &x, const Group &g, RuinCause cause, bool burned, MarkKind kind);

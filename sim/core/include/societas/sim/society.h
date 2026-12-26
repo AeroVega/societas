@@ -28,6 +28,7 @@
 #include "societas/sim/powers.h"
 #include "societas/sim/aggregates.h"
 #include "societas/sim/river_tool.h"
+#include "societas/sim/storm_lore.h"
 #include "societas/sim/upheaval.h"
 #include "societas/util/binary_io.h"
 #include "societas/util/cell_once.h"
@@ -251,9 +252,11 @@ enum class RecordKind : int32_t {
     // Towns and Cities.
     Settlement = 21, // a place becomes a town or a city, takes in a village, or shrinks
     // Legendary beasts (sim/legends.h).
-    Beast = 22       // what people saw, suffered or told of an animal nobody can account for
+    Beast = 22,      // what people saw, suffered or told of an animal nobody can account for
+    // Great storms (sim/storm_lore.h).
+    Storm = 23       // a storm that struck, what a people learned of storms, and the rains that filled their stores
 };
-constexpr int32_t kLastRecordKind = 22;
+constexpr int32_t kLastRecordKind = 23;
 
 // One entry of the record: what happened, where, when and why, what it did
 // to the people, and what it leads to, with the people before and after.
@@ -420,7 +423,7 @@ public:
     // The year's weather field (cached per year); with the ground, its cold
     // summers come from the planet's great eruptions (sim/upheaval.h).
     // The storms the planet's climate makes (climate/storms.h), on the era clock; null before they are set.
-    void set_storms(std::shared_ptr<const storms::Regime> regime) { storms_ = std::move(regime); }
+    void set_storms(std::shared_ptr<const storms::Regime> regime);
     const storms::Regime *storms() const { return storms_.get(); }
     const WeatherYear &year(int32_t year_index);
     // Between seasons (one thread, no readers): keep only the latest years' fields.
@@ -594,6 +597,35 @@ private:
     std::vector<float> shun_;                          // per cell, empty: none
     std::vector<std::pair<int32_t, float>> shun_list_;
     std::shared_ptr<const storms::Regime> storms_;
+    // The cyclone rain of the seasons lately asked for (mm a cell; storms::Regime::storm_rain), kept so that
+    // the many threads of a season's pass need no lock. A copied world starts with none.
+    struct StormRain {
+        int64_t index = 0;
+        std::shared_ptr<const std::vector<float>> mm;
+    };
+    struct RainCache {
+        std::mutex mu;
+        std::map<int64_t, std::unique_ptr<StormRain>> by_index;
+        std::atomic<const StormRain *> last{nullptr};
+    };
+    struct RainCacheHolder {
+        std::unique_ptr<RainCache> p = std::make_unique<RainCache>();
+        RainCacheHolder() = default;
+        RainCacheHolder(RainCacheHolder &&) noexcept = default;
+        RainCacheHolder &operator=(RainCacheHolder &&) noexcept = default;
+        RainCacheHolder(const RainCacheHolder &) {}
+        RainCacheHolder &operator=(const RainCacheHolder &) {
+            p = std::make_unique<RainCache>();
+            return *this;
+        }
+        RainCache *operator->() const { return p.get(); }
+    } rains_;
+    const StormRain &storm_rain(int64_t index);
+    CellOnce<storms::Spot> spot_, basin_spot_;  // where a cell, and its river's catchment, sit in the storms' grid
+    // What this season's cyclones move a place's rain by, as a share of its normal season's rain, and the
+    // spread its years keep (docs/weather.md, "One budget of rain"). Where no cyclone is ever expected and none
+    // came: 0, and `cv` untouched.
+    double storm_departure(const storms::Spot &at, int64_t index, double normal_season_mm, double &cv);
     std::shared_ptr<const legends::Habitats> habitats_;
     double sail_days(int c) const;                     // a sea or great lake cell under sail
     mutable std::vector<double> landmass_km2_;
@@ -1087,6 +1119,8 @@ struct Society {
     double route_years = -1.0;      // when the routes were last worked out
     std::vector<Myth> myths;
     legends::State legends;  // Legendary beasts (save version 62)
+    storm_lore::State stormlore;  // Great storms (save version 65): what they did, and what people know of them
+    void save_storms(ByteWriter &w) const { stormlore.save(w); }
     int32_t next_myth = 0;
     std::vector<Voice> voices;      // the chronicles: the latest voices, oldest first
     int32_t next_voice = 0;
