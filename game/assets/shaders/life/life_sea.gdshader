@@ -4,7 +4,6 @@ shader_type spatial;
 render_mode unshaded, cull_front, shadows_disabled;
 #include "res://assets/shaders/life/life_light.gdshaderinc"
 
-uniform vec3 toward_sun = vec3(0.3, 0.8, -0.5);
 uniform vec3 sky : source_color = vec3(0.66, 0.90, 0.95);
 
 varying vec3 v_dir;
@@ -23,9 +22,9 @@ void fragment() {
 		vec3 side = normalize(cross(s, vec3(0.0, 0.0, 1.0)));
 		vec3 over = cross(side, s);
 		vec2 round = vec2(dot(d, side), dot(d, over)) / max(dot(d, s) + 1.15, 0.05);
-		float a = atan(round.y, round.x);
+		vec2 w = round / max(length(round), 1e-4);         // (round the sun without a seam)
 		float t = u_planet_time * 0.10;
-		float shaft = textureLod(cosmic, vec2(a * 0.16 + t * 0.05, t * 0.22), 4.0).r * 0.6 + textureLod(cosmic, vec2(a * 0.37 - t * 0.08, 0.4 + t * 0.16), 3.5).b * 0.4;
+		float shaft = textureLod(cosmic, w * 0.17 + vec2(t * 0.05, t * 0.11), 4.0).r * 0.6 + textureLod(cosmic, w * 0.39 + vec2(0.4 - t * 0.08, t * 0.09), 3.5).b * 0.4;
 		float near_sun = pow(clamp(dot(d, s) * 0.5 + 0.5, 0.0, 1.0), 2.2);
 		col += mix(water * 3.0, sky, 0.35) * smoothstep(0.46, 0.80, shaft) * near_sun * 0.42 * beams;
 		// The surface from below: a rippled window to the sky.

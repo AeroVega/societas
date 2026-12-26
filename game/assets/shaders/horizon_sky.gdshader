@@ -8,6 +8,7 @@ render_mode unshaded, blend_mix, cull_front, depth_draw_never, shadows_disabled;
 
 global uniform float u_camera_altitude;
 global uniform float u_zoom_blend;
+global uniform float u_early_air;  // the air before oxygen (Globe.set_early_air)
 global uniform float u_air_on;
 global uniform vec3 u_world_origin;  // planet-space point drawn at the origin (CameraRig.world_origin)
 
@@ -42,6 +43,8 @@ void vertex() {
 		vec3 air_tint = mix(vec3(1.0), clamp(tint / vec3(0.35, 0.62, 1.0), vec3(0.65), vec3(1.45)), 0.40);
 		vec3 horizon_col = vec3(0.44, 0.64, 0.82) * mix(vec3(1.0), vec3(1.08, 0.96, 0.84), clamp(thickness * 0.5, 0.0, 1.0)) * air_tint;
 		vec3 zenith_col = vec3(0.09, 0.26, 0.54) * air_tint;
+		horizon_col = mix(horizon_col, vec3(0.78, 0.55, 0.33), u_early_air);
+		zenith_col = mix(zenith_col, vec3(0.46, 0.29, 0.16), u_early_air);
 		v_col_horizon = mix(horizon_col, vec3(0.88, 0.42, 0.18), dusk * 0.58) * bright;
 		v_col_zenith = mix(zenith_col, vec3(0.24, 0.20, 0.34), dusk * 0.58) * bright;
 		v_scale = low_alt * day_lit;
@@ -66,7 +69,7 @@ void fragment() {
 	alpha *= mix(1.0, exp(-max(passes, 0.0) / 0.0075) * (1.0 - smoothstep(0.016, 0.028, passes)), smoothstep(0.010, 0.024, above));
 	// Behind the air pass it shows only where a pixel is part land, part sky: between that pass's haze and the far sea in colour.
 	alpha *= mix(1.0, smoothstep(0.00024, 0.0011, u_camera_altitude), u_air_on);
-	col = mix(col, vec3(0.19, 0.30, 0.46) * v_scale, u_air_on);
+	col = mix(col, mix(vec3(0.19, 0.30, 0.46), vec3(0.40, 0.26, 0.14), u_early_air) * v_scale, u_air_on);
 	if (alpha <= 0.004) discard;
 
 	ALBEDO = col;

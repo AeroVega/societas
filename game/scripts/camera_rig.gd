@@ -302,8 +302,8 @@ func frame_lat_lon(lat: float, lon: float, d: float, new_heading: float, new_til
 
 # Flies to look at a direction from a distance: up, across and down again,
 # or a cut with reduced motion. `seconds` < 0 picks a time from the journey. The
-# place ends `to_side` of the middle (see `side`).
-func fly_to(direction: Vector3, to_dist: float, seconds := -1.0, to_side := 0.0) -> void:
+# place ends `to_side` of the middle (see `side`). It sets off after `wait` seconds.
+func fly_to(direction: Vector3, to_dist: float, seconds := -1.0, to_side := 0.0, wait := 0.0) -> void:
 	held = false
 	var to := _clamp_lat(direction.normalized())
 	var d1 := clampf(to_dist, minf(min_dist_at(to), _target_dist), MAX_DIST)
@@ -331,7 +331,7 @@ func fly_to(direction: Vector3, to_dist: float, seconds := -1.0, to_side := 0.0)
 	var l0 := log(d0)
 	var l1 := log(d1)
 	var lp := log(peak)
-	_fly = {"from": _t, "to": _dnorm(_dvec(to)), "l0": l0, "l1": l1, "lc": 2.0 * lp - 0.5 * (l0 + l1), "t": 0.0, "T": seconds}
+	_fly = {"from": _t, "to": _dnorm(_dvec(to)), "l0": l0, "l1": l1, "lc": 2.0 * lp - 0.5 * (l0 + l1), "t": -wait, "T": seconds}
 
 
 func flying() -> bool:

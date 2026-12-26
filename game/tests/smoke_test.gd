@@ -706,14 +706,7 @@ func _check_flight_stability() -> void:
 
 
 func _check_lifecycle_and_async_regressions(sim: RefCounted) -> void:
-	# 1. LifeStage.active() reports true when _warm > 0 and false when _warm == 0 (not comparing int to null).
-	var stage_script: GDScript = load("res://scripts/life/life_stage.gd")
-	var stage = stage_script.new()
-	stage.cast = stage_script.SEA
-	_check(not stage.active(), "LifeStage is inactive when cast is set but not wanting/shown/warming")
-	stage._warm = 1
-	_check(stage.active(), "LifeStage is active while warming")
-	# 2. Soundscape clears skipped mute when Age of Life cues start.
+	# 1. Soundscape clears skipped mute when Age of Life cues start.
 	var snd_script: GDScript = load("res://scripts/soundscape.gd")
 	var snd = snd_script.new()
 	snd._skipped = true
@@ -725,7 +718,7 @@ func _check_lifecycle_and_async_regressions(sim: RefCounted) -> void:
 	snd.life("plunge", {})
 	_check(not snd._skipped and snd._cut >= 0.99, "Soundscape.life(plunge) unmutes after skipping First Light")
 	snd.free()
-	# 3. Async prepare_farm_layout + commit_farm_layout succeeds cleanly.
+	# 2. Async prepare_farm_layout + commit_farm_layout succeeds cleanly.
 	sim.prepare_farm_layout()
 	var tex = sim.commit_farm_layout()
 	_check(tex == null or tex is ImageTexture, "async farm layout prepare/commit returns a valid texture or null")

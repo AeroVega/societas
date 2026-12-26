@@ -205,8 +205,9 @@ void vertex() {
 	if (PROJECTION_MATRIX[3][3] > 0.5 && (h <= ocean_level || CUSTOM1.w > 0.0)) VERTEX -= sphere_dir * (60.0 / radius_m);
 	VERTEX += MODEL_MATRIX[3].xyz;
 #ifndef NO_REGION_CUT
-	// (coming in over the globe's own surface: clear of its hills, and under the clouds)
-	if (tiles_in < 1.0) VERTEX += normalize(CAMERA_POSITION_WORLD - VERTEX) * 0.005;
+	// (coming in over the globe's own surface: clear of its hills, and under the clouds; but not in the sun's own
+	// view, or the raised tiles would shade the land they come in over)
+	if (tiles_in < 1.0 && PROJECTION_MATRIX[3][3] < 0.5) VERTEX += normalize(CAMERA_POSITION_WORLD - VERTEX) * 0.005;
 #endif
 	MODELVIEW_MATRIX = VIEW_MATRIX;
 	v_elev = raw_h;

@@ -52,6 +52,7 @@ void paint_sea(vec3 up, vec3 view_ws, vec2 gm, vec2 dx, vec2 dy, vec3 east, vec3
 	shelf = mix(shelf, vec3(0.012, 0.070, 0.088), cold);
 	vec3 open_sea = mix(vec3(0.0045, 0.030, 0.062), vec3(0.0050, 0.042, 0.092), tropic);
 	vec3 body = mix(shelf, open_sea, 1.0 - exp(-max(depth_m - 3.0, 0.0) / 34.0));
+	body = mix(body, body * vec3(1.2, 1.05, 0.36) + vec3(0.003, 0.020, 0.011), u_early_air);   // (iron_sea)
 	body *= mix(0.82, 1.16, 0.6 * n2k.g + 0.4 * n512.r);
 	vec3 water = bed * through * 0.92 + body * (1.0 - through);
 

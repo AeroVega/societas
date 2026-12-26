@@ -17,6 +17,8 @@ render_mode unshaded, blend_mix, cull_disabled, depth_draw_never, shadows_disabl
 #include "res://assets/shaders/globe_common.gdshaderinc"
 
 global uniform vec3 u_world_origin;  // planet-space point drawn at the origin (CameraRig.world_origin)
+global uniform float u_early_air;    // the air before oxygen (Globe.set_early_air): 0 in play
+global uniform float u_air_on;
 uniform float drift = 1.0;   // 0 holds the billows still (reduced motion)
 uniform float width = 0.016; // a puff's radius at the vent (globe radii)
 
@@ -73,5 +75,6 @@ void fragment() {
 	col += vec3(1.0, 0.42, 0.12) * glow * mix(2.2, 0.8, v_day);
 	col += vec3(0.9, 0.32, 0.08) * v_custom.w * pow(1.0 - t, 2.0) * (1.0 - v_day) * 0.55 * (0.6 + 0.4 * n);
 	ALBEDO = col;
-	ALPHA = clamp(density * 0.9 + glow * 0.4, 0.0, 1.0);
+	// Seen from low down, a far column goes into the haze of the young air as the land under it does.
+	ALPHA = clamp(density * 0.9 + glow * 0.4, 0.0, 1.0) * mix(1.0, exp(-length(VERTEX) * 60.0), u_early_air * u_air_on);
 }

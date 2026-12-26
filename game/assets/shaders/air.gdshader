@@ -422,14 +422,14 @@ void fragment() {
 		if (climbed > 0.0) {
 			float above_rim = max(d.y + sqrt(2.0 * u_air_at.y / planet_km), 0.0);
 			vec3 rim = air_sky(normalize(vec3(d.x, 0.015, d.z)), v_sun, tint) * 1.30;
-			vec3 deep = vec3(0.0050, 0.0150, 0.0480) * tint * day + vec3(0.0015, 0.0030, 0.0070);
+			vec3 deep = mix(vec3(0.0050, 0.0150, 0.0480), vec3(0.0420, 0.0230, 0.0130), u_early_air) * tint * day + vec3(0.0015, 0.0030, 0.0070);
 			behind = mix(behind, mix(deep, rim, exp(-above_rim / mix(0.34, 0.115, climbed))), climbed);
 		}
 		// Seen from above the hills, the haze along the horizon is pale: the sky meets the land in a light band.
 		float hazy = smoothstep(1.5, 7.0, u_air_at.y);
 		if (hazy > 0.0) {
 			float low = max(d.y + sqrt(2.0 * u_air_at.y / planet_km), 0.0);
-			behind += vec3(0.105, 0.115, 0.110) * tint * (day * (1.0 - 0.8 * mood.y) * hazy * exp(-low / 0.050));
+			behind += mix(vec3(0.105, 0.115, 0.110), vec3(0.150, 0.098, 0.050), u_early_air) * tint * (day * (1.0 - 0.8 * mood.y) * hazy * exp(-low / 0.050));
 		}
 		// High ice cloud, combed by the wind, catches the light above the weather.
 		if (d.y > 0.01 && u_air_at.y < 8.4) {   // (seen from beneath only)
@@ -458,13 +458,14 @@ void fragment() {
 	vec3 sun = air_sun(v_sun.y);
 	vec3 glow = air_sky(normalize(vec3(d.x, 0.06, d.z)), v_sun, tint);
 	vec3 cool = mix(vec3(0.165, 0.235, 0.345), vec3(0.075, 0.088, 0.100), mood.y) * day * (1.0 - mood.z * 0.8) + vec3(0.20, 0.130, 0.080) * mood.z * day + vec3(0.004, 0.007, 0.016);
+	cool = mix(cool, vec3(0.300, 0.190, 0.095) * day, u_early_air * 0.85);
 	vec3 cast_light = mix(vec3(1.0), warm > 0.0 ? vec3(1.16, 1.0, 0.78) : vec3(0.88, 0.99, 1.14), abs(warm));
 	sun *= cast_light;
 	glow *= cast_light;
 	cool *= cast_light;
 	float forward = 0.105 * min(phase_hg(mu, 0.74), 9.0) + 0.05;   // shafts of light between the clouds' shadows
 	float haze_k = 0.014 + 0.020 * mood.w + 0.022 * mood.y + 0.035 * mood.z;   // a storm's air stays clear enough to see the next valley
-	haze_k *= 1.0 - 0.65 * clear;
+	haze_k *= (1.0 - 0.65 * clear) * (1.0 + 0.3 * u_early_air);
 	float steam = smoothstep(0.45, 0.85, mood.w);      // the wet woods breathe it out: it climbs their slopes in rags
 	float mist_k = 0.62 * mood.w * (1.0 + 3.5 * steam);
 	float deep = relief_km * (1.0 + 3.5 * steam);
@@ -543,7 +544,7 @@ void fragment() {
 	vec3 col = added + through * lit_by;
 	// Looked down on from high up, the whole depth of the air lies blue over the land.
 	float column = open_sky ? 0.0 : 1.0 - exp(-0.060 * smoothstep(3.0, 45.0, u_air_at.y) / max(-d.y, 0.12));
-	col = mix(col, (vec3(0.105, 0.165, 0.260) * day + sun * 0.02) * (1.0 - 0.6 * mood.y), column);
+	col = mix(col, (mix(vec3(0.105, 0.165, 0.260), vec3(0.230, 0.150, 0.080), u_early_air) * day + sun * 0.02) * (1.0 - 0.6 * mood.y), column);
 	through *= 1.0 - column;
 	// A stroke lights the rain and the land round it for an instant.
 	col += lightning(d, t) + vec3(0.050, 0.058, 0.072) * flash.w * (open_sky ? 0.3 : mix(0.6, 0.3, murk));

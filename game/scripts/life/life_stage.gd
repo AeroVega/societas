@@ -1,72 +1,74 @@
-# The close views of the age of life: what the camera finds when it comes all the way down. A small
-# stage in metres, drawn over the picture of the planet with the same lens, the same tilt and the same
-# sun. On land its ground stands before the real land and the real sky; in the sea the picture goes
-# under. Which of them is played, and where, is the chapter's (sim/ages.h: the kind, the detail, the
-# habitat); the living things themselves are an artist's, not the simulation's: it counts no species.
+# The close views of the age of life: what the camera finds when it comes all the way down. The film is
+# cut, as a documentary's is: something that belongs to the place sweeps over the picture, and behind it
+# stands a scene of its own, with its own camera, light and sky, in a small world measured in metres. The
+# picture is solid from edge to edge. While it covers the screen the planet behind it is not drawn; on the
+# way out the planet comes back behind another sweep, and is where it was left.
 #
-# The models are built by assets/art/src/early_life.py; the shaders are in assets/shaders/life.
+# Which scene is played, and how it is made up, is chosen from what the world is like there (LifeSetting,
+# LifeCasting); the scenes are in life_scenes/. The living things in them are an artist's, not the
+# simulation's: it counts no species. The models are built by assets/art/src/early_life.py and its
+# neighbours; the shaders are in assets/shaders/life.
 class_name LifeStage
 extends RefCounted
 
-enum { NONE, SEA, VENT, BLOOM, SHORE, HERD, CAMP }
+# What sweeps over the picture (life_wipe.gdshader).
+enum { SEA_LINE, WAVE, SNOW, DUST, LEAVES, SMOKE, CALM }
 
-const OPEN_S := {SEA: 1.1, VENT: 1.3, BLOOM: 1.0, SHORE: 1.8, HERD: 2.2, CAMP: 2.2}
-const CLOSE_S := 0.9
-const WARM := 3                          # the frames it is drawn out of sight
-const UNDER := [SEA, VENT, BLOOM]       # these cover the whole picture
-const COSMIC := preload("res://assets/textures/cosmic_noise.png")
-const DETAIL := preload("res://assets/textures/asteroid_detail.png")
-const FAMILIES := ["microbes", "pioneers", "crawlers", "grazers", "maker", "learner", "watcher"]
-# The game's own surfaces (surface_detail.gdshaderinc): the layer, and its colour (surface_layers.json).
-const SOIL := [2, Color(0.36, 0.29, 0.22)]
-const SAND := [3, Color(0.74, 0.67, 0.54)]
-const GRAVEL := [5, Color(0.46, 0.42, 0.37)]
-const MUD := [6, Color(0.35, 0.30, 0.24)]
-const TURF := [0, Color(0.26, 0.34, 0.15)]
-const STRAW := [1, Color(0.56, 0.47, 0.32)]
-const RINGS := 24
+const OPEN_S := {SEA_LINE: 1.15, WAVE: 1.0, SNOW: 1.1, DUST: 1.1, LEAVES: 0.85, SMOKE: 1.2, CALM: 0.8}
+const CLOSE_S := 0.95
+const PASS_S := 1.1                      # a sweep from one of a scene's own shots to the next
+const MATTER := {SEA_LINE: [Color(0.90, 0.97, 0.98), Color(0.20, 0.52, 0.56)], WAVE: [Color(0.93, 0.97, 0.98), Color(0.26, 0.50, 0.54)],
+	SNOW: [Color(0.95, 0.97, 1.0), Color(0.66, 0.73, 0.82)], DUST: [Color(0.84, 0.71, 0.52), Color(0.50, 0.38, 0.25)],
+	LEAVES: [Color(0.20, 0.27, 0.11), Color(0.020, 0.030, 0.014)], SMOKE: [Color(0.55, 0.55, 0.56), Color(0.12, 0.12, 0.13)],
+	CALM: [Color.BLACK, Color.BLACK]}
+const RIVERS_MS := 5000                  # the longest it waits for the land's rivers
+const SETTLE := 60                       # frames a scene stands before it is first drawn, out of sight
+const FAMILIES := ["microbes", "pioneers", "seafloor", "swimmers", "scuttler", "mudwalker", "grazers", "shaggy", "maker", "learner", "watcher", "gatherer", "pointer"]
 
 static var _models := {}                 # "family/Object" -> Mesh
 
 var main: Node
-var cast := NONE
+var scene: LifeScene
+var setting: Dictionary = {}
 var caption := ""                        # what is being looked at, for the line under the title
-var cue := ""                            # a sound asked for this frame ("knap", "plunge", "surface")
+var cue := ""                            # a sound asked for this frame ("knap", "plunge", "surface"..)
 
 var _port: SubViewport
 var _picture: TextureRect
 var _over: ShaderMaterial
-var _root: Node3D
 var _cam: Camera3D
 var _sun: DirectionalLight3D
 var _fill: DirectionalLight3D            # what the open ground and sky throw back on bodies in their own shade
 var _env: Environment
+var _sky: ShaderMaterial
 var _key := 0
+var _steps: Array[Callable] = []         # what is left to do before it can be built: one thing a frame, so that no frame waits
+var _task := -1                          # the scene is being built
+var _since := 0                          # when it was asked for (ms)
+var _stands := false                     # and has been put up
 var _s := 0.0                            # seconds into the scene
 var _left := INF                         # and until it closes
 var _told := false                       # show_at gave the time this frame
 var _want := false
+var _closing := false
 var _shown := 0.0
-var _held := false
-var _step := Callable()                  # the scene's own: what moves, and where the camera stands
-var _says: Array = []                    # [[from, to, words]..]
-var _mats: Array[ShaderMaterial] = []
-var _rng := RandomNumberGenerator.new()
-var _noise := FastNoiseLite.new()
 var _warm := 0
 var _covering := false
-var _struck := -1
+var _pace := 16.0                        # milliseconds a frame takes, of late
+var _drawn_us := 0
+var _rests := false                      # the scene keeps its last picture for this frame
+var _kept := {}                          # chapter -> its setting, as it was when it was lived
 
 
 func setup(m: Node) -> void:
 	main = m
 
 
-# Loads the models ahead of the first scene that needs them, off the main thread.
+# Loads the models and the scenes' scripts ahead of the first that needs them, off the main thread.
 static func fetch() -> void:
-	for f in FAMILIES:
-		if not _models.has(f + "/") and ResourceLoader.load_threaded_get_status(_path(f)) == ResourceLoader.THREAD_LOAD_INVALID_RESOURCE:
-			ResourceLoader.load_threaded_request(_path(f))
+	for path: String in FAMILIES.map(_path) + LifeCasting.scripts():
+		if not ResourceLoader.has_cached(path) and ResourceLoader.load_threaded_get_status(path) == ResourceLoader.THREAD_LOAD_INVALID_RESOURCE:
+			ResourceLoader.load_threaded_request(path)
 
 
 static func _path(family: String) -> String:
@@ -91,54 +93,72 @@ static func model(family: String, object: String) -> Mesh:
 
 # --- What the journey asks for ---------------------------------------------------------------------
 
-# Which scene a chapter's passage comes down to, if any.
-static func cast_of(chapter: Dictionary, passage: Dictionary) -> int:
-	if float(passage.get("close", -1.0)) < 0.0:
-		return NONE
-	match int(chapter["kind"]):
-		LifePassages.FIRST_LIFE:
-			return SEA if int(chapter["detail"]) == 1 else VENT
-		LifePassages.OXYGEN:
-			return BLOOM
-		LifePassages.ASHORE:
-			return SHORE
-		LifePassages.PRESSURE:
-			return HERD
-		LifePassages.PEOPLE:
-			return CAMP
-	return NONE
-
-
 func prepare(chapter: Dictionary, passage: Dictionary) -> void:
-	var next := cast_of(chapter, passage)
-	var key := hash([next, chapter.get("years", 0), chapter.get("place", Vector3.UP)])
-	if key == _key and _root != null:
+	if float(passage.get("close", -1.0)) < 0.0:
+		dismiss()
+		return
+	var key := hash([chapter["kind"], chapter.get("years", 0), chapter.get("place", Vector3.UP), UiMotion.reduced()])
+	if key == _key:
 		return
 	dismiss()
-	cast = next
 	_key = key
-	if cast == NONE:
-		return
-	_rng.seed = key
-	_noise.seed = key & 0x7fffffff
-	_noise.frequency = 1.0
-	_set_up()
-	match cast:
-		SEA: _build_sea(chapter, false)
-		VENT: _build_vent(chapter)
-		BLOOM: _build_sea(chapter, true)
-		SHORE: _build_shore(chapter)
-		HERD: _build_herd(chapter)
-		CAMP: _build_camp(chapter)
-	# Drawn a few times out of sight, so that nothing has to be built when it is wanted; but not at
-	# once: what stands there is first built for on the renderer's worker threads.
-	_warm = WARM + 60
-	_step.call(0.0, 0.0)
+	_since = Time.get_ticks_msec()
+	_steps.append(func():
+		# A chapter seen again is seen in the world it happened in, whatever has been done to the land since.
+		if not _kept.has(key):
+			var at := chapter.duplicate()
+			at["place"] = passage.get("ends", chapter["place"])
+			_kept[key] = LifeSetting.read(main, at)
+		_plan(_kept[key]))
+
+
+# A scene for this setting, now.
+func put_up(what: Dictionary, key := 1) -> void:
+	_key = key
+	_plan(what)
+	_get_on(true)
+
+
+# What it takes to build it beside the game: everything that has to be loaded is, first, and from here.
+func _plan(what: Dictionary) -> void:
+	setting = what
+	_steps.append(func():
+		scene = LifeCasting.scene(setting)
+		if scene == null:
+			dismiss()
+		else:
+			scene.calm = UiMotion.reduced())
+	_steps.append(SceneryAssets.load_all)
+	for file: String in LifeScene.SHADERS:
+		_steps.append(LifeScene.fetch.bind(file))
+	for f: String in FAMILIES:
+		_steps.append(figure.bind(f))
+	_steps.append(_set_up)
+	_steps.append(func(): _task = WorkerThreadPool.add_task(scene.make, true, "LifeStage"))
+
+
+# The place is read once the land lies there with its rivers in it: in the ages a loaded world has none for a moment.
+func _known() -> bool:
+	return not setting.is_empty() or _steps.is_empty() or main.get("society_view") == null or _kept.has(_key) or not main.in_ages() \
+		or not main.society_view.planet_rivers_behind() or Time.get_ticks_msec() - _since > RIVERS_MS
+
+
+# The next of the steps, or all of them. Those that find their work done take no frame of their own.
+func _get_on(all := false) -> void:
+	var from := Time.get_ticks_usec()
+	while not _steps.is_empty() and (all or Time.get_ticks_usec() - from < 1500):
+		(_steps.pop_front() as Callable).call()
+
+
+# Another planet: nothing of the last one's ages is kept.
+func forget() -> void:
+	dismiss()
+	_kept.clear()
 
 
 # The scene is `s` seconds in, and closes in `left` seconds.
 func show_at(s: float, left: float) -> void:
-	if cast == NONE:
+	if _key == 0:
 		return
 	_want = s >= 0.0 and left > 0.0
 	_s = maxf(s, 0.0)
@@ -147,21 +167,34 @@ func show_at(s: float, left: float) -> void:
 
 
 func active() -> bool:
-	return cast != NONE and (_want or _shown > 0.0 or _warm > 0)
+	return _key != 0
 
 
-func _warming() -> bool:
-	return _warm > 0 and _warm <= WARM
+# It is to be seen now, and is still being built.
+func awaited() -> bool:
+	return _want and not _stands
 
 
 # Nothing of the planet can be seen behind it.
 func covers() -> bool:
-	return cast in UNDER and _shown >= 1.0
+	return scene != null and _shown >= 1.0
+
+
+func shown() -> float:
+	return _shown
 
 
 # How far under the sea the view is, 0 to 1.
 func depth() -> float:
-	return _shown if cast in UNDER else 0.0
+	return _shown if scene != null and _stands and bool(scene.shots[scene.shot_at(_s)].get("sea", false)) else 0.0
+
+
+# What is heard there: [wind, embers, the sea on its shore, the sea from under it] (soundscape.gd BEDS).
+func hears() -> Array:
+	if scene == null or not _stands:
+		return [0.0, 0.0, 0.0, 0.0]
+	var plan := scene.shots[scene.shot_at(_s)]
+	return [0.0, 0.0, 0.0, 0.60] if bool(plan.get("sea", false)) else plan.get("hear", scene.hear)
 
 
 func leave(now := false) -> void:
@@ -171,56 +204,108 @@ func leave(now := false) -> void:
 		_lay_over()
 
 
-func hold(on: bool) -> void:
-	_held = on
-
-
 func dismiss() -> void:
 	_want = false
 	_shown = 0.0
+	_closing = false
 	_s = 0.0
+	_left = INF
 	_key = 0
+	setting = {}
+	_warm = 0
 	caption = ""
-	cast = NONE
-	_step = Callable()
-	_says = []
-	_mats.clear()
+	cue = ""
 	_cover(false)
-	if _root != null:
-		_root.queue_free()
-		_root = null
+	_steps.clear()
+	_wait_for_it()
+	if scene != null:
+		if _stands:
+			scene.root.queue_free()
+		else:
+			scene.root.free()
+		scene.shots.clear()
+		scene = null
+	_stands = false
 	if _port != null:
 		_port.render_target_update_mode = SubViewport.UPDATE_DISABLED
 		_picture.visible = false
 
 
+# Until the scene is built. What builds it now and then waits for the renderer, which answers from here.
+func _wait_for_it() -> void:
+	if _task < 0:
+		return
+	while not WorkerThreadPool.is_task_completed(_task):
+		RenderingServer.force_sync()
+		OS.delay_msec(1)
+	WorkerThreadPool.wait_for_task_completion(_task)
+	_task = -1
+
+
+# Built: it can stand in its own world. `now` waits for it.
+func _come_to_stand(now := false) -> bool:
+	if _stands:
+		return true
+	if _task < 0 or not (now or WorkerThreadPool.is_task_completed(_task)):
+		return false
+	_wait_for_it()
+	_port.add_child(scene.root)
+	_stands = true
+	# Each shot is drawn once out of sight, so that nothing has to be made ready when it is cut to; but not at
+	# once: what stands there is first built for on the renderer's worker threads.
+	_warm = scene.shots.size() + SETTLE
+	_play(0.0, 0.0)
+	return true
+
+
 func advance(delta: float) -> void:
 	cue = ""
-	if cast == NONE:
+	if _key == 0 or not _known():
+		return
+	_get_on(_want)
+	if not _come_to_stand(_want):
 		return
 	var was := _shown
-	var open: float = OPEN_S[cast] if not UiMotion.reduced() else 0.5
+	var open: float = OPEN_S[scene.opens]
 	if _told and _want:
 		_shown = clampf(minf(_s / open, _left / CLOSE_S), 0.0, 1.0)
+		_closing = _left < CLOSE_S
 	else:
 		_s += delta
 		_shown = move_toward(_shown, 1.0 if _want else 0.0, maxf(delta, 0.0) / (open if _want else CLOSE_S))
+		_closing = not _want
 	_told = false
-	if was <= 0.0 and _shown > 0.0 and cast in UNDER:
-		cue = "plunge"
-	elif was >= 1.0 and _shown < 1.0 and cast in UNDER:
-		cue = "surface"
-	if _shown > 0.0 or _warming():
-		_match_view()
-		_step.call(_s, delta)
+	if _shown > 0.0:
+		var deep := depth() > 0.0
+		_play(_s, delta)
+		if was <= 0.0:
+			cue = "plunge" if deep else "sweep"
+		elif was >= 1.0 and _shown < 1.0:
+			cue = "surface" if deep else "sweep"
+		elif deep and depth() <= 0.0:
+			cue = "surface"
+		elif cue == "":
+			cue = scene.cue
+	elif _warm > 0 and _warm <= scene.shots.size():
+		_play(float(scene.shots[scene.shots.size() - _warm]["from"]) + 0.6, 0.0)
 	caption = ""
 	if _shown > 0.5:
-		for line in _says:
+		for line in scene.words:
 			if _s >= line[0] and _s < line[1]:
 				caption = line[2]
+	_lay_over()
 	if _warm > 0:
 		_warm -= 1
-	_lay_over()
+	if was > 0.0 and _shown <= 0.0 and not _want:
+		dismiss.call_deferred()   # seen, and gone from the picture: nothing of it is kept
+
+
+func _play(s: float, delta: float) -> void:
+	var size: Vector2i = main.get_window().size
+	if _port.size != size and size.x > 8 and size.y > 8:
+		_port.size = size
+	if scene.play(s, delta, _cam) or scene.relit:
+		_light_up(scene.shots[scene.shot_at(s)])
 
 
 func _lay_over() -> void:
@@ -228,14 +313,37 @@ func _lay_over() -> void:
 		return
 	var seen := _shown > 0.0
 	_picture.visible = seen
-	_port.render_target_update_mode = SubViewport.UPDATE_ALWAYS if seen or _warming() else SubViewport.UPDATE_DISABLED
-	_over.set_shader_parameter("shown", _shown if cast in UNDER and not UiMotion.reduced() else smoothstep(0.0, 1.0, _shown))
-	_over.set_shader_parameter("plunge", cast in UNDER and not UiMotion.reduced())
-	_over.set_shader_parameter("clock", _s)
+	var warming := _warm > 0 and scene != null and _warm <= scene.shots.size()
+	# While something sweeps over the picture both worlds are drawn. Where that is too much for sixty frames a
+	# second, the scene is drawn on every other one: the planet beside it keeps its pace.
+	var now := Time.get_ticks_usec()
+	_pace = lerpf(_pace, (now - _drawn_us) / 1000.0, 0.25) if _drawn_us > 0 and now - _drawn_us < 200000 else 16.0
+	_drawn_us = now
+	_rests = seen and _shown < 1.0 and _pace > 21.0 and not _rests
+	_port.render_target_update_mode = SubViewport.UPDATE_ALWAYS if (seen or warming) and not _rests else SubViewport.UPDATE_DISABLED
+	if seen and scene != null:
+		var kind: int = scene.closes if _closing else scene.opens
+		if scene.calm:
+			kind = CALM
+		_over.set_shader_parameter("passing", -1.0)
+		for turn: Dictionary in scene.turns:
+			var gone := (_s - float(turn["at"])) / PASS_S + 0.5
+			if gone > 0.0 and gone < 1.0 and not scene.calm:
+				kind = turn["kind"]
+				_over.set_shader_parameter("passing", gone)
+		_over.set_shader_parameter("shown", _shown)
+		_over.set_shader_parameter("kind", kind)
+		_over.set_shader_parameter("leaving", _closing)
+		_over.set_shader_parameter("clock", _s)
+		_over.set_shader_parameter("mirrored", scene.mirrored)
+		_over.set_shader_parameter("aspect", float(_port.size.x) / maxf(_port.size.y, 1.0))
+		var tones: Array = scene.matter.get(kind, MATTER[kind])
+		_over.set_shader_parameter("light", tones[0])
+		_over.set_shader_parameter("dark", tones[1])
 	_cover(covers())
 
 
-# While the sea fills the picture the planet behind it need not be drawn.
+# While the scene fills the picture the planet behind it need not be drawn.
 func _cover(on: bool) -> void:
 	if on == _covering:
 		return
@@ -250,36 +358,41 @@ func _set_up() -> void:
 		_port = SubViewport.new()
 		_port.name = "LifeStage"
 		_port.own_world_3d = true
-		_port.transparent_bg = true
+		_port.transparent_bg = false
+		_port.use_debanding = true
 		_port.handle_input_locally = false
 		_port.gui_disable_input = true
 		_port.positional_shadow_atlas_size = 0
 		_port.render_target_update_mode = SubViewport.UPDATE_DISABLED   # (_lay_over)
 		main.add_child(_port)
 		_env = Environment.new()
-		_env.background_mode = Environment.BG_COLOR
-		_env.background_color = Color.BLACK
-		_env.ambient_light_source = Environment.AMBIENT_SOURCE_COLOR
 		_env.tonemap_mode = Environment.TONE_MAPPER_ACES
-		_env.tonemap_exposure = 0.98
 		_env.tonemap_white = 6.0
 		_env.adjustment_enabled = true
 		_env.adjustment_brightness = 1.02
 		_env.adjustment_contrast = 1.05
 		_env.adjustment_saturation = 1.07
+		_sky = ShaderMaterial.new()
+		_sky.shader = load("res://assets/shaders/life/life_sky.gdshader")
+		_sky.set_shader_parameter("cosmic", LifeScene.COSMIC)
+		_env.sky = Sky.new()
+		_env.sky.sky_material = _sky
+		_env.sky.radiance_size = Sky.RADIANCE_SIZE_128
+		_env.sky.process_mode = Sky.PROCESS_MODE_INCREMENTAL
 		var held := WorldEnvironment.new()
 		held.environment = _env
 		_port.add_child(held)
 		_cam = Camera3D.new()
+		_cam.attributes = CameraAttributesPractical.new()
 		_port.add_child(_cam)
 		_sun = DirectionalLight3D.new()
 		_sun.shadow_enabled = true
-		_sun.directional_shadow_mode = DirectionalLight3D.SHADOW_PARALLEL_2_SPLITS
+		_sun.directional_shadow_mode = DirectionalLight3D.SHADOW_PARALLEL_4_SPLITS
 		_sun.shadow_blur = 1.4
 		_port.add_child(_sun)
 		_fill = DirectionalLight3D.new()
+		_fill.sky_mode = DirectionalLight3D.SKY_MODE_LIGHT_ONLY
 		_fill.light_specular = 0.25
-		_fill.rotation = Vector3(-0.30, 0.25, 0.0)
 		_port.add_child(_fill)
 		_picture = TextureRect.new()
 		_picture.name = "Close"
@@ -288,628 +401,75 @@ func _set_up() -> void:
 		_picture.stretch_mode = TextureRect.STRETCH_SCALE
 		_picture.mouse_filter = Control.MOUSE_FILTER_IGNORE
 		_picture.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+		_picture.visible = false
 		_over = ShaderMaterial.new()
-		_over.shader = preload("res://assets/shaders/life/life_over.gdshader")
-		_over.set_shader_parameter("cosmic", COSMIC)
+		_over.shader = load("res://assets/shaders/life/life_wipe.gdshader")
+		_over.set_shader_parameter("cosmic", LifeScene.COSMIC)
 		_picture.material = _over
 		main.journey.hud.add_child(_picture)
 		main.journey.hud.move_child(_picture, 0)
 	var big: Viewport = main.get_viewport()
 	_port.size = Vector2i(big.get_visible_rect().size) if big.get_window() == null else big.get_window().size
 	_port.msaa_3d = big.msaa_3d if big.msaa_3d != Viewport.MSAA_DISABLED else Viewport.MSAA_2X
-	_port.transparent_bg = not cast in UNDER
-	_env.glow_enabled = cast in UNDER
+	_port.scaling_3d_mode = big.scaling_3d_mode
+	_port.scaling_3d_scale = big.scaling_3d_scale
+
+
+# The light and the air of a shot. look: {sky, sun: [direction, colour, energy], fill, ambient: [colour,
+# energy], sky_light, shadow_m, ssao: metres, glow, exposure, near, far}
+func _light_up(plan: Dictionary) -> void:
+	var look: Dictionary = plan["look"]
+	var fine := GraphicsQuality.level() != GraphicsQuality.LOW
+	var open := look.has("sky")
+	_env.background_mode = Environment.BG_SKY if open else Environment.BG_COLOR
+	_env.background_color = Color.BLACK
+	if open:
+		for k in look["sky"]:
+			_sky.set_shader_parameter(k, look["sky"][k])
+	_env.ambient_light_source = Environment.AMBIENT_SOURCE_SKY if open else Environment.AMBIENT_SOURCE_COLOR
+	_env.reflected_light_source = Environment.REFLECTION_SOURCE_SKY if open else Environment.REFLECTION_SOURCE_DISABLED
+	var ambient: Array = look.get("ambient", [Color(0.6, 0.7, 0.8), 1.0])
+	_env.ambient_light_color = ambient[0]
+	_env.ambient_light_energy = look.get("sky_light", 1.0) if open else ambient[1]
+	_env.ambient_light_sky_contribution = 1.0
+	_env.tonemap_exposure = look.get("exposure", 0.98)
+	_env.adjustment_saturation = look.get("saturation", 1.07)
+	_env.adjustment_contrast = look.get("contrast", 1.05)
+	_env.glow_enabled = float(look.get("glow", 0.25)) > 0.0
 	_env.glow_normalized = true
-	_env.glow_intensity = 0.4
-	_env.glow_bloom = 0.05
-	_env.ssao_enabled = GraphicsQuality.level() != GraphicsQuality.LOW and not cast in UNDER
-	_env.ssao_radius = 0.25 if cast != SHORE else 0.03
+	_env.glow_intensity = look.get("glow", 0.25)
+	_env.glow_bloom = 0.04
+	_env.glow_hdr_threshold = 1.1
+	_env.ssao_enabled = fine and float(look.get("ssao", 0.0)) > 0.0
+	_env.ssao_radius = look.get("ssao", 0.3)
 	_env.ssao_intensity = 1.6
-	_root = Node3D.new()
-	_port.add_child(_root)
-	_struck = -1
-	_sun.visible = true
-	_fill.visible = cast in [HERD, CAMP]
-	_sun.directional_shadow_max_distance = {SEA: 16.0, VENT: 10.0, BLOOM: 16.0, SHORE: 2.6, HERD: 34.0, CAMP: 14.0}[cast]
-	_sun.directional_shadow_split_1 = 0.28
-	_sun.shadow_bias = 0.02 if cast != SHORE else 0.004
-	_sun.shadow_normal_bias = 1.0 if cast != SHORE else 0.5
-	_cam.near = 0.05 if cast != SHORE else 0.01
-	_cam.far = 90.0
-
-
-# On land: the planet's own camera tilt and lens, and its sun where the picture has it.
-func _match_view() -> void:
-	var size: Vector2i = main.get_window().size
-	if _port.size != size and size.x > 8:
-		_port.size = size
-	var eye: Camera3D = main.rig.camera
-	var up: Vector3 = main.rig.eye().normalized()
-	var toward := -eye.global_basis.z
-	var level := (toward - up * toward.dot(up)).normalized()
-	var right := level.cross(up)
-	var sun: Vector3 = main.sun_hold if main.sun_hold != Vector3.ZERO else main.globe.sun_dir_shown
-	var s := Vector3(sun.dot(right), sun.dot(up), -sun.dot(level)).normalized()
-	if cast in UNDER:
-		# Daylight comes down steeply through water.
-		s = Vector3(-0.50 if s.x < 0.0 else 0.50, 1.0, 0.18).normalized()
+	var sun: Array = look.get("sun", [])
+	_sun.visible = not sun.is_empty()
+	if _sun.visible:
+		var toward: Vector3 = (sun[0] as Vector3).normalized()
+		_sun.look_at_from_position(Vector3.ZERO, -toward, Vector3.UP if absf(toward.y) < 0.99 else Vector3.BACK)
+		_sun.light_color = sun[1]
+		_sun.light_energy = sun[2]
+		_sun.directional_shadow_max_distance = look.get("shadow_m", 16.0)
+		_sun.directional_shadow_split_1 = 0.08
+		_sun.directional_shadow_split_2 = 0.22
+		_sun.directional_shadow_split_3 = 0.50
+		_sun.directional_shadow_fade_start = 0.9
+		_sun.shadow_bias = 0.02 * clampf(float(look.get("shadow_m", 16.0)) / 16.0, 0.12, 2.0)
+		_sun.shadow_normal_bias = 1.0
+		_sun.light_angular_distance = 0.5
+		_fill.visible = float(look.get("fill", 0.0)) > 0.0
+		if _fill.visible:
+			_fill.light_color = (sun[1] as Color).lerp(Color(0.85, 0.88, 1.0), 0.45)
+			_fill.light_energy = float(look["fill"]) * float(sun[2])
+			_fill.rotation = look.get("fill_from", Vector3(-0.30, 0.25, 0.0))
+		scene.tell(plan["set"], {"toward_sun": toward})
 	else:
-		_cam.fov = eye.fov
-		_cam.rotation = Vector3(asin(clampf(toward.dot(up), -1.0, 1.0)), 0.0, 0.0)
-		var h := maxf(s.y, 0.0) + 0.07
-		_sun.light_color = Color(exp(-0.030 / h), exp(-0.105 / h), exp(-0.265 / h))
-		_sun.light_energy = 2.5 * smoothstep(-0.07, 0.10, s.y)
-		_fill.light_color = _sun.light_color.lerp(Color(0.85, 0.88, 1.0), 0.45)
-		_fill.light_energy = 0.20 * _sun.light_energy
-		_env.ambient_light_color = Color(0.42, 0.55, 0.78).lerp(Color(0.62, 0.50, 0.46), 1.0 - smoothstep(0.1, 0.5, s.y))
-		_env.ambient_light_energy = lerpf(0.60, 0.80, smoothstep(0.0, 0.5, s.y))
-	if absf(s.y) < 0.999:
-		_sun.look_at_from_position(Vector3.ZERO, -s)
-	for m in _mats:
-		m.set_shader_parameter("toward_sun", s)
-
-
-func _mat(shader: String, with := {}) -> ShaderMaterial:
-	var m := ShaderMaterial.new()
-	m.shader = load("res://assets/shaders/life/%s.gdshader" % shader)
-	m.set_shader_parameter("cosmic", COSMIC)
-	m.set_shader_parameter("detail", DETAIL)
-	for k in with:
-		m.set_shader_parameter(k, with[k])
-	_mats.append(m)
-	return m
-
-
-func _set_all(what: String, value: Variant) -> void:
-	for m in _mats:
-		m.set_shader_parameter(what, value)
-
-
-func _stand(mesh: Mesh, m: Material, at: Transform3D, under: Node3D = null) -> MeshInstance3D:
-	var it := MeshInstance3D.new()
-	it.mesh = mesh
-	it.material_override = m
-	it.transform = at
-	(under if under != null else _root).add_child(it)
-	return it
-
-
-# Many of one thing: `spots` is [Transform3D, how late it grows]..
-func _strew(mesh: Mesh, m: Material, spots: Array, shadows := true) -> MultiMeshInstance3D:
-	var mm := MultiMesh.new()
-	mm.transform_format = MultiMesh.TRANSFORM_3D
-	mm.use_custom_data = true
-	mm.mesh = mesh
-	mm.instance_count = spots.size()
-	for i in spots.size():
-		mm.set_instance_transform(i, spots[i][0])
-		mm.set_instance_custom_data(i, Color(spots[i][1], _rng.randf(), _rng.randf(), _rng.randf()))
-	var it := MultiMeshInstance3D.new()
-	it.multimesh = mm
-	it.material_override = m
-	it.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_ON if shadows else GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-	_root.add_child(it)
-	return it
-
-
-func _drift(kind: int, count: int, with: Dictionary) -> ShaderMaterial:
-	var quad := QuadMesh.new()
-	quad.size = Vector2(2, 2)
-	var m := _mat("life_drift", with)
-	m.set_shader_parameter("kind", kind)
-	var spots := []
-	for i in count:
-		spots.append([Transform3D.IDENTITY, _rng.randf()])
-	var it := _strew(quad, m, spots, false)
-	it.custom_aabb = AABB(Vector3(-60, -20, -60), Vector3(120, 60, 120))
-	return m
-
-
-# The ground, from its height at each point (x, z), over a square `wide` metres about `middle`.
-func _land(high: Callable, m: Material, wide: float, steps: int, middle := Vector2.ZERO) -> void:
-	var pts := PackedVector3Array()
-	var nrm := PackedVector3Array()
-	var idx := PackedInt32Array()
-	var n := steps + 1
-	pts.resize(n * n)
-	nrm.resize(n * n)
-	var cell := wide / steps
-	for j in n:
-		for i in n:
-			var x := middle.x + (i - steps * 0.5) * cell
-			var z := middle.y + (j - steps * 0.5) * cell
-			pts[j * n + i] = Vector3(x, high.call(x, z), z)
-	for j in n:
-		for i in n:
-			var l := pts[j * n + maxi(i - 1, 0)]
-			var r := pts[j * n + mini(i + 1, steps)]
-			var a := pts[maxi(j - 1, 0) * n + i]
-			var b := pts[mini(j + 1, steps) * n + i]
-			nrm[j * n + i] = (b - a).cross(r - l).normalized()
-	idx.resize(steps * steps * 6)
-	var p := 0
-	for j in steps:
-		for i in steps:
-			var k := j * n + i
-			idx[p] = k
-			idx[p + 1] = k + 1
-			idx[p + 2] = k + n
-			idx[p + 3] = k + 1
-			idx[p + 4] = k + n + 1
-			idx[p + 5] = k + n
-			p += 6
-	var arrays := []
-	arrays.resize(Mesh.ARRAY_MAX)
-	arrays[Mesh.ARRAY_VERTEX] = pts
-	arrays[Mesh.ARRAY_NORMAL] = nrm
-	arrays[Mesh.ARRAY_INDEX] = idx
-	var mesh := ArrayMesh.new()
-	mesh.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, arrays)
-	_stand(mesh, m, Transform3D.IDENTITY)
-
-
-func _ground_mat(a: Array, b: Array, with := {}) -> ShaderMaterial:
-	var m := _mat("life_ground", {"surface_albedo": Globe.SURFACE_ALBEDO, "surface_normal": Globe.SURFACE_NORMAL,
-		"layer_a": a[0], "layer_b": b[0], "ground_a": a[1], "ground_b": b[1]})
-	for k in with:
-		m.set_shader_parameter(k, with[k])
-	return m
-
-
-func _spot(x: float, z: float, y: float, size: float, tip := 0.0) -> Transform3D:
-	var b := Basis(Vector3.UP, _rng.randf() * TAU)
-	if tip > 0.0:
-		b = Basis(Vector3(_rng.randf_range(-1, 1), 0, _rng.randf_range(-1, 1)).normalized(), _rng.randf() * tip) * b
-	return Transform3D(b.scaled(Vector3.ONE * size), Vector3(x, y, z))
-
-
-# Along [[seconds, Vector3]..], without a corner.
-static func _along(keys: Array, s: float) -> Vector3:
-	var last := keys.size() - 1
-	if s <= keys[0][0]:
-		return keys[0][1]
-	if s >= keys[last][0]:
-		return keys[last][1]
-	var i := 0
-	while s > keys[i + 1][0]:
-		i += 1
-	var a: Array = keys[maxi(i - 1, 0)]
-	var b: Array = keys[i]
-	var c: Array = keys[i + 1]
-	var d: Array = keys[mini(i + 2, last)]
-	var span := float(c[0]) - float(b[0])
-	var u := (s - float(b[0])) / span
-	var m0: Vector3 = Vector3.ZERO if i == 0 else (c[1] - a[1]) * (span / (float(c[0]) - float(a[0])))
-	var m1: Vector3 = Vector3.ZERO if i + 1 == last else (d[1] - b[1]) * (span / (float(d[0]) - float(b[0])))
-	var u2 := u * u
-	var u3 := u2 * u
-	return b[1] * (2.0 * u3 - 3.0 * u2 + 1.0) + m0 * (u3 - 2.0 * u2 + u) + c[1] * (3.0 * u2 - 2.0 * u3) + m1 * (u3 - u2)
-
-
-# A reader who asked for less motion sees each scene from where its camera comes to rest.
-static func _seen_from(keys: Array, s: float, calm: float) -> Vector3:
-	return _along(keys, calm if UiMotion.reduced() else s)
-
-
-# --- The first sea: mounds in the shallows, and the cells that build them -----------------------------------
-
-func _build_sea(_chapter: Dictionary, bloom: bool) -> void:
-	var depth := 5.2 if bloom else 4.2
-	var bed := func(x: float, z: float) -> float:
-		return 0.34 * _noise.get_noise_2d(x * 0.16, z * 0.16) + 0.05 * _noise.get_noise_2d(x * 0.9, z * 0.9)
-	var film := 0.56 if bloom else 0.40
-	_land(bed, _ground_mat(SAND, GRAVEL, {"mixed": 0.40, "ripples": 1.0, "film": film, "film_colour": Color(0.30, 0.37, 0.15), "tile_m": 1.4}), 60.0, 150)
-	var rock := _mat("life_rock", {"film": 0.86 if bloom else 0.66, "film_colour": Color(0.30, 0.41, 0.16), "film_other": Color(0.50, 0.40, 0.17), "tint": Color(1.0, 0.95, 0.85)})
-	var hero := Vector3(0.62, 0.0, -1.6)
-	_stand(model("microbes", "Mound_A"), rock, Transform3D(Basis(Vector3.UP, 0.7).scaled(Vector3.ONE * 1.15), hero + Vector3.UP * (bed.call(hero.x, hero.z) - 0.03)))
-	var set_down: Array[Vector3] = [hero]
-	var tries := 0
-	while set_down.size() < 54 and tries < 900:
-		tries += 1
-		var p := Vector3(_rng.randf_range(-13, 13), 0, _rng.randf_range(-22, 7))
-		var clear := absf(p.x - 0.1) > (0.95 if p.z > -0.9 else 0.3)
-		for q in set_down:
-			clear = clear and p.distance_to(q) > 1.05
-		if not clear:
-			continue
-		set_down.append(p)
-		var size := _rng.randf_range(0.55, 1.5) if p.z < -3.0 else _rng.randf_range(0.5, 1.05)
-		var which: String = ["Mound_A", "Mound_B", "Mound_B", "Mound_C"][_rng.randi() % 4]
-		_stand(model("microbes", which), rock, _spot(p.x, p.z, bed.call(p.x, p.z) - 0.05 * size, size * (1.5 if which == "Mound_C" else 1.0), 0.10))
-	var ball := SphereMesh.new()
-	ball.radius = 70.0
-	ball.height = 140.0
-	ball.radial_segments = 48
-	ball.rings = 24
-	var sky := _stand(ball, _mat("life_sea"), Transform3D.IDENTITY)
-	_drift(1, 420, {"room": Vector3(16, 4.5, 16), "large": 0.012, "colour": Color(0.75, 0.90, 0.80), "share": 0.9})
-	var air := _drift(0, 1300 if bloom else 260, {"room": Vector3(9, depth, 11), "middle": Vector3(0, 0.1, -2.5), "large": 0.026, "share": 0.0})
-	_set_all("sea", depth)
-	_env.ambient_light_color = Color(0.42, 0.72, 0.76)
-	_env.ambient_light_energy = 1.0
-	_sun.light_color = Color(1.0, 0.97, 0.86)
-	_sun.light_energy = 2.7
-	_cam.fov = 52.0
-	if bloom:
-		var rust := _drift(2, 2200, {"room": Vector3(12, depth, 14), "middle": Vector3(0, 0, -3), "large": 0.0075, "colour": Color(0.56, 0.33, 0.16), "share": 0.8})
-		_says = [[0.6, 5.0, "They take light, and give off oxygen"], [5.0, 10.4, "The iron in the sea rusts, and sinks to the bottom"], [10.4, 99.0, "What the sea cannot hold goes into the air"]]
-		var at := [[0.0, Vector3(-1.5, 2.3, 7.0)], [3.0, Vector3(-0.35, 1.05, 3.4)], [6.5, Vector3(0.10, 0.80, 0.5)], [9.0, Vector3(0.05, 1.35, -1.6)], [13.4, Vector3(-0.3, depth - 0.25, -4.6)]]
-		var look := [[0.0, Vector3(0.4, 0.4, -2.0)], [3.0, Vector3(0.5, 0.6, -2.5)], [6.5, Vector3(0.60, 0.80, -2.2)], [9.0, Vector3(0.4, 2.6, -6.0)], [13.4, Vector3(-0.4, depth + 5.0, -8.0)]]
-		_step = func(s: float, _d: float) -> void:
-			var clear := smoothstep(2.5, 9.0, s)
-			_set_all("water", Color(0.285, 0.310, 0.130).lerp(Color(0.070, 0.410, 0.500), clear))
-			_set_all("murk", lerpf(0.170, 0.075, clear))
-			_set_all("beams", lerpf(0.55, 1.15, clear))
-			air.set_shader_parameter("share", 0.10 + 0.90 * smoothstep(0.5, 8.0, s))
-			rust.set_shader_parameter("share", 0.85 * (1.0 - smoothstep(5.5, 11.0, s)))
-			var eye := _seen_from(at, s, 6.5)
-			_cam.look_at_from_position(eye, _seen_from(look, s, 6.5))
-			sky.position = eye
-		return
-	# The closest view of all: cells adrift in their own water, dividing.
-	var far := Vector3(0, 300, 0)
-	var cells := []
-	var skin := _mat("life_cell")
-	var other := _mat("life_cell", {"skin": Color(0.60, 0.86, 0.95), "within": Color(0.03, 0.20, 0.30), "knot": Color(0.85, 0.95, 1.0)})
-	for i in 19:
-		var which: String = ["Cell_Ball", "Cell_Ball", "Cell_Rod", "Cell_Rod", "Cell_Thread"][i % 5]
-		var deep := -2.4 - 0.55 * i
-		var p := Vector3(_rng.randf_range(-0.42, 0.42) * absf(deep) * 1.15, _rng.randf_range(-0.27, 0.27) * absf(deep) * 1.05, deep)
-		if i == 0:
-			p = Vector3(0.25, 0.05, -3.6)
-		var it := _stand(model("microbes", which), skin if i % 3 != 1 else other, Transform3D(Basis.from_euler(Vector3(_rng.randf() * TAU, _rng.randf() * TAU, 0.3)) if i > 0 else Basis.from_euler(Vector3(0.2, 0.15, 0.35)), far + p))
-		var size := _rng.randf_range(0.5, 0.9) if which != "Cell_Thread" else 0.55
-		it.scale = Vector3.ONE * size
-		it.set_instance_shader_parameter("own", _rng.randf())
-		it.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-		cells.append([it, far + p, _rng.randf(), which == "Cell_Ball", it.transform.basis])
-	_drift(1, 160, {"room": Vector3(9, 6, 9), "middle": far + Vector3(0, -3, -5), "large": 0.02, "colour": Color(0.80, 1.0, 0.85)})
-	_says = [[0.6, 6.4, "Mounds built in the shallows, layer on layer, by what lives on them"], [6.4, 21.8, "The builders: each too small to see, and dividing"], [21.8, 1e9, "Mounds built in the shallows, layer on layer, by what lives on them"]]
-	var at := [[0.0, Vector3(-1.9, 2.7, 8.6)], [2.2, Vector3(-0.75, 1.25, 5.2)], [4.8, Vector3(0.10, 0.98, 1.4)], [7.2, Vector3(0.50, 0.99, -0.72)]]
-	var look := [[0.0, Vector3(0.2, 0.3, -1.0)], [2.2, Vector3(0.4, 0.5, -2.0)], [4.8, Vector3(0.62, 0.70, -1.9)], [7.2, Vector3(0.66, 0.74, -1.8)]]
-	var after := [[0.0, Vector3(1.6, 1.5, 4.6)], [26.0, Vector3(-1.0, 1.1, 3.4)], [60.0, Vector3(0.8, 1.7, 4.2)]]
-	_step = func(s: float, _d: float) -> void:
-		# In through the living film, and out again.
-		var small := s >= 6.8 and s < 21.8 and not UiMotion.reduced()
-		var dive := maxf(smoothstep(5.7, 6.8, s) * (1.0 - smoothstep(6.8, 8.0, s)), smoothstep(20.8, 21.8, s) * (1.0 - smoothstep(21.8, 23.2, s))) if not UiMotion.reduced() else 0.0
-		_set_all("water", Color(0.085, 0.390, 0.410).lerp(Color(0.055, 0.170, 0.090), maxf(dive, 0.80 if small else 0.0)))
-		_set_all("murk", lerpf(0.105, 3.5, pow(dive, 3.0)))
-		air.set_shader_parameter("share", 0.5)
-		var eye: Vector3
-		if small:
-			var u := s - 6.8
-			eye = far + Vector3(0.10 * sin(u * 0.20), 0.05 * sin(u * 0.27), 1.6 - 0.105 * u + 1.4 * pow(1.0 - clampf(u / 2.2, 0.0, 1.0), 3.0))
-			_cam.look_at_from_position(eye, eye + Vector3(0.02 * sin(u * 0.3), 0.0, -1.0))
-			_cam.rotation.z = 0.05 * sin(u * 0.13)
-			for c in cells:
-				var it: MeshInstance3D = c[0]
-				var own: float = c[2]
-				it.position = c[1] + Vector3(sin(u * 0.21 + own * 9.0), cos(u * 0.17 + own * 7.0), 0.4 * sin(u * 0.13 + own * 5.0)) * 0.14
-				it.basis = Basis(Vector3(own - 0.5, 0.7, 0.3).normalized(), u * (0.10 + 0.10 * own) * (0.25 if c[1].x == 0.25 else 1.0)) * (c[4] as Basis)
-				if c[3]:
-					var part := smoothstep(0.0, 1.0, clampf((u + own * 9.0 - 2.0) / 9.0, 0.0, 1.0))
-					it.set_instance_shader_parameter("split", lerpf(-0.30, 0.34, part) + 0.02 * sin(u * 2.0 + own * 20.0))
-		else:
-			var late := s >= 21.8
-			eye = _along(after, pingpong(s - 21.8, 60.0)) if late and not UiMotion.reduced() else _seen_from(at, s, 6.0)
-			_cam.look_at_from_position(eye, Vector3(0.5, 0.55, -2.6) if late else _seen_from(look, s, 6.0))
-		sky.position = eye
-	_set_all("sea", depth)
-
-
-# Where the sea has no shallows: life by the hot springs of the deep.
-func _build_vent(_chapter: Dictionary) -> void:
-	var bed := func(x: float, z: float) -> float:
-		return 0.55 * _noise.get_noise_2d(x * 0.22, z * 0.22) + 0.16 * _noise.get_noise_2d(x * 1.1, z * 1.1) - 0.05
-	_land(bed, _ground_mat([4, Color(0.12, 0.105, 0.10)], [5, Color(0.17, 0.10, 0.065)], {"mixed": 0.5, "film": 0.30, "film_colour": Color(0.50, 0.44, 0.34), "tile_m": 1.7}), 40.0, 120)
-	var rock := _mat("life_rock", {"film": 0.62, "film_colour": Color(0.72, 0.66, 0.52), "film_other": Color(0.62, 0.30, 0.10), "heat": 1.0, "detail_m": 0.32})
-	var threads := _mat("life_plant", {"size": 0.34, "wind": 2.2})
-	var tuft := _tuft(22, 0.15)
-	var spires := [[Vector3(0.35, 0, -2.4), "Vent_A", 1.0], [Vector3(-2.3, 0, -4.4), "Vent_B", 1.15], [Vector3(2.9, 0, -5.4), "Vent_B", 1.0], [Vector3(-0.6, 0, -8.0), "Vent_A", 1.35], [Vector3(-4.8, 0, -7.6), "Vent_A", 1.0], [Vector3(1.7, 0, -0.4), "Vent_B", 0.42]]
-	for i in spires.size():
-		var v: Array = spires[i]
-		var p: Vector3 = v[0]
-		p.y = bed.call(p.x, p.z)
-		var stood := Transform3D(Basis(Vector3.UP, i * 1.9).scaled(Vector3.ONE * float(v[2])), p)
-		var spire := _stand(model("microbes", v[1]), rock, stood)
-		var tall: float = (2.45 if v[1] == "Vent_A" else 1.6) * float(v[2])
-		spire.set_instance_shader_parameter("mouth", tall)
-		var top := p + Vector3.UP * tall
-		_drift(3, 150 if i < 4 else 60, {"room": Vector3(1.0, 3.8, 1.0) * float(v[2]), "middle": top, "large": 0.19 * float(v[2]), "colour": Color(0.235, 0.25, 0.27)})
-		if i < 3 or i == 5:
-			_strew(tuft, threads, _on_the_warm_side(spire.mesh, stood, tall, 700 if i == 0 else 320), false)
-		if i < 3:
-			var glow := OmniLight3D.new()
-			glow.light_color = Color(1.0, 0.42, 0.14)
-			glow.light_energy = 0.6
-			glow.omni_range = 1.7
-			glow.position = top + Vector3(0, 0.12, 0.16)
-			_root.add_child(glow)
-	var lamp := OmniLight3D.new()
-	lamp.light_color = Color(0.62, 0.86, 1.0)
-	lamp.light_energy = 5.0
-	lamp.omni_range = 10.0
-	lamp.omni_attenuation = 0.9
-	_root.add_child(lamp)
-	var ball := SphereMesh.new()
-	ball.radius = 70.0
-	ball.height = 140.0
-	var sky := _stand(ball, _mat("life_sea"), Transform3D.IDENTITY)
-	_drift(1, 520, {"room": Vector3(12, 6, 12), "large": 0.010, "colour": Color(0.62, 0.78, 0.85)})
-	_set_all("sea", 3.4)
-	_set_all("beams", 0.0)
-	_set_all("water", Color(0.062, 0.185, 0.250))
-	_set_all("murk", 0.13)
-	_sun.visible = false
-	_env.ambient_light_color = Color(0.10, 0.22, 0.34)
-	_env.ambient_light_energy = 0.55
-	_cam.fov = 48.0
-	_says = [[0.6, 9.0, "No light reaches here. The heat of the rock does"], [9.0, 1e9, "They live on what the hot water carries"]]
-	var at := [[0.0, Vector3(-2.2, 3.7, 5.0)], [4.0, Vector3(-0.9, 1.0, 2.6)], [9.0, Vector3(-0.35, 1.55, 0.3)], [15.0, Vector3(-0.55, 2.35, 0.2)], [34.0, Vector3(1.5, 2.0, 1.2)], [60.0, Vector3(-1.2, 1.6, 1.8)]]
-	var look := [[0.0, Vector3(0.0, 1.2, -3.0)], [4.0, Vector3(0.3, 1.3, -2.6)], [9.0, Vector3(0.38, 1.9, -2.4)], [15.0, Vector3(0.36, 2.5, -2.4)], [34.0, Vector3(0.1, 1.9, -3.0)], [60.0, Vector3(0.2, 1.8, -3.0)]]
-	_step = func(s: float, _d: float) -> void:
-		var when := s if s < 60.0 else 34.0 + pingpong(s - 60.0, 26.0)
-		var eye := _seen_from(at, when, 12.0)
-		_cam.look_at_from_position(eye, _seen_from(look, when, 12.0))
-		lamp.position = eye + Vector3(-0.9, 0.9, -0.6)
-		sky.position = eye
-
-
-# A tuft of pale threads, `long` metres: what lives on the vents grows like this. Alpha says how far along.
-func _tuft(count: int, long: float) -> ArrayMesh:
-	var pts := PackedVector3Array()
-	var nrm := PackedVector3Array()
-	var col := PackedColorArray()
-	var idx := PackedInt32Array()
-	for k in count:
-		var a := TAU * (k + 0.6 * _rng.randf()) / count
-		var out := Vector3(cos(a), 0, sin(a))
-		var side := Vector3(-out.z, 0, out.x) * 0.0021
-		var far := long * _rng.randf_range(0.45, 1.0)
-		var lean := _rng.randf_range(0.15, 0.95)
-		var curl := _rng.randf_range(-0.35, 0.35)
-		for s in 8:
-			var u := s / 7.0
-			var at := out * (0.02 * _rng.randf() if s == 0 else 0.012 + far * lean * u) + Vector3.UP * far * (u - 0.62 * lean * u * u)
-			at += side.normalized() * far * (curl * u * u + 0.05 * sin(u * 9.0 + k))
-			var first := pts.size()
-			for e in [-1.0, 1.0]:
-				pts.append(at + side * e * (1.0 - 0.75 * u))
-				nrm.append((out * 0.4 + Vector3.UP).normalized())
-				col.append(Color(0.86, 0.84, 0.76, u).lerp(Color(0.97, 0.93, 0.88, u), u))
-			if s > 0:
-				idx.append_array([first - 2, first - 1, first, first - 1, first + 1, first])
-	var arrays := []
-	arrays.resize(Mesh.ARRAY_MAX)
-	arrays[Mesh.ARRAY_VERTEX] = pts
-	arrays[Mesh.ARRAY_NORMAL] = nrm
-	arrays[Mesh.ARRAY_COLOR] = col
-	arrays[Mesh.ARRAY_INDEX] = idx
-	var mesh := ArrayMesh.new()
-	mesh.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, arrays)
-	return mesh
-
-
-# Spots on a vent where the water is warm and not too hot: in patches, under its mouth and above its foot.
-func _on_the_warm_side(mesh: Mesh, stood: Transform3D, tall: float, count: int) -> Array:
-	var arrays := mesh.surface_get_arrays(0)
-	var pts: PackedVector3Array = arrays[Mesh.ARRAY_VERTEX]
-	var nrm: PackedVector3Array = arrays[Mesh.ARRAY_NORMAL]
-	var out := []
-	for tries in count * 12:
-		if out.size() >= count:
-			break
-		var i := _rng.randi() % pts.size()
-		var p := stood * pts[i]
-		var high := (p.y - stood.origin.y) / tall
-		if high < 0.16 or high > 0.80 or _noise.get_noise_3d(p.x * 2.3, p.y * 2.3, p.z * 2.3) < 0.04 + 0.35 * absf(high - 0.48):
-			continue
-		var up := ((stood.basis * nrm[i]).normalized() + Vector3.UP * 0.35).normalized()
-		var side := up.cross(Vector3(0.31, 0.2, 0.93)).normalized().rotated(up, _rng.randf() * TAU)
-		out.append([Transform3D(Basis(side, up, side.cross(up)).scaled(Vector3.ONE * _rng.randf_range(0.55, 1.25)), p), _rng.randf()])
-	return out
-
-
-# --- The first of the land: ribbons, cushions and forking stalks at the water's edge ---------------------------
-
-func _build_shore(chapter: Dictionary) -> void:
-	var chill := 1.0 if int(chapter.get("habitat", 0)) in [2, 3, 4] else 0.0    # tundra, taiga: paler, sparser
-	var rise := func(x: float, z: float) -> float:
-		var h := 0.030 * _noise.get_noise_2d(x * 1.5, z * 1.5) + 0.010 * _noise.get_noise_2d(x * 6.0, z * 6.0)
-		h += 0.05 * smoothstep(0.35, 1.1, absf(x + 0.1))
-		return h - 0.42 * pow(maxf(-z - 0.62, 0.0), 1.6)
-	_land(rise, _ground_mat(MUD, GRAVEL, {"mixed": 0.42, "tile_m": 0.55, "patch_m": 0.30, "wet_below": -0.004}), 4.4, 180, Vector2(0, -0.35))
-	var rock := _mat("life_rock", {"detail_m": 0.10, "film": 0.34, "film_colour": Color(0.27, 0.30, 0.17), "film_other": Color(0.42, 0.30, 0.10)})
-	for r in [[-0.36, -0.30, 0.13, "Rock_A"], [0.44, -0.44, 0.17, "Rock_C"], [-0.62, -0.62, 0.20, "Rock_B"], [0.27, 0.02, 0.045, "Rock_B"], [0.72, -0.10, 0.12, "Rock_A"], [-0.20, 0.00, 0.030, "Rock_C"], [0.05, -0.66, 0.09, "Rock_B"], [-0.80, -0.12, 0.11, "Rock_C"]]:
-		_stand(model("pioneers", r[3]), rock, _spot(r[0], r[1], rise.call(r[0], r[1]) - 0.25 * r[2], r[2], 0.3))
-	var green := Color(1, 1, 1) if chill == 0.0 else Color(0.92, 0.90, 0.86)
-	var low := _mat("life_plant", {"size": 0.0, "tint": green})
-	var tall := _mat("life_plant", {"size": 0.085, "tint": green})
-	var spots := {"Ribbon_A": [], "Moss_A": [], "Moss_B": [], "Stalks_A": [], "Stalks_B": []}
-	var many := 0.6 if chill > 0.0 else 1.0
-	for plan in [["Ribbon_A", 34, 0.8, 1.3], ["Moss_A", 16, 0.7, 1.3], ["Moss_B", 26, 0.7, 1.4], ["Stalks_A", 26, 0.75, 1.15], ["Stalks_B", 34, 0.8, 1.3]]:
-		var set_down := 0
-		var tries := 0
-		while set_down < int(plan[1] * many) and tries < 500:
-			tries += 1
-			var x := _rng.randf_range(-1.05, 1.05)
-			var z := _rng.randf_range(-0.80, 0.34)
-			# In drifts, not evenly; and the crossing in front is left open.
-			if _noise.get_noise_2d(x * 2.6 + (7.0 if plan[0].begins_with("Stalks") else 0.0), z * 2.6) < -0.06:
-				continue
-			if absf(z - _crossing(x)) < 0.062 or (z > _crossing(x) and absf(x) < 0.5 and not plan[0].begins_with("Ribbon")):
-				continue
-			spots[plan[0]].append([_spot(x, z, rise.call(x, z) - 0.002, _rng.randf_range(plan[2], plan[3])), clampf(0.5 + 0.5 * _noise.get_noise_2d(x * 1.1, z * 1.1) + _rng.randf_range(-0.3, 0.3), 0.0, 1.0)])
-			set_down += 1
-	for k in spots:
-		_strew(model("pioneers", k), tall if k.begins_with("Stalks") else low, spots[k])
-	_drift(4, 26, {"room": Vector3(1.6, 0.35, 1.2), "middle": Vector3(0, 0.08, -0.5), "large": 0.0016, "colour": Color(1.0, 0.95, 0.8)})
-	var beast := _millipede()
-	_says = [[0.8, 7.0, "The first plants to stand are no taller than a finger"], [7.0, 26.0, "Long after the plants, the first animals follow them out of the water"], [26.0, 1e9, "The first plants to stand are no taller than a finger"]]
-	var at := [[0.0, Vector3(-0.22, 0.62, 1.35)], [3.2, Vector3(-0.06, 0.205, 0.80)], [12.0, Vector3(0.05, 0.165, 0.68)], [30.0, Vector3(-0.07, 0.170, 0.66)], [60.0, Vector3(0.05, 0.185, 0.72)]]
-	_step = func(s: float, _d: float) -> void:
-		var calm := UiMotion.reduced()
-		low.set_shader_parameter("grown", 1.0 if calm else smoothstep(0.8, 5.0, s))
-		tall.set_shader_parameter("grown", 1.0 if calm else clampf((s - 2.2) / 6.0, 0.0, 1.0))
-		_cam.position = _seen_from(at, s if s < 60.0 else 30.0 + pingpong(s - 60.0, 30.0), 30.0)
-		var gone := s - 7.0
-		_crawl(beast, fmod(gone, 46.0) if gone > 0.0 else -1.0, rise)
-
-
-# The line the first animal takes: across the picture, round the stones.
-static func _crossing(x: float) -> float:
-	return 0.115 + 0.030 * sin(x * 7.0) + 0.012 * sin(x * 13.0 + 1.0)
-
-
-const BEAST := 0.0098     # metres to a unit of its model
-const RING_M := 0.0052    # from one ring to the next
-
-func _millipede() -> Array:
-	var body := _mat("life_body", {"shell": true})
-	var legs := _mat("life_body", {"stepping": true})
-	var out := []
-	for i in RINGS + 2:
-		var n := Node3D.new()
-		_root.add_child(n)
-		var which := "Head" if i == 0 else ("Tail" if i == RINGS + 1 else "Ring")
-		_stand(model("crawlers", which), body, Transform3D.IDENTITY, n)
-		var limb := _stand(model("crawlers", "Feelers" if i == 0 else "Legs"), legs, Transform3D.IDENTITY, n) if i <= RINGS else null
-		out.append([n, limb])
-	return out
-
-
-func _crawl(beast: Array, s: float, rise: Callable) -> void:
-	for i in beast.size():
-		var n: Node3D = beast[i][0]
-		var x := 0.48 - 0.044 * s + i * RING_M
-		n.visible = s >= 0.0 and x > -0.86 and x < 0.90
-		if not n.visible:
-			continue
-		var z := _crossing(x)
-		var y: float = rise.call(x, z)
-		var on := Vector3(x - 0.004, rise.call(x - 0.004, _crossing(x - 0.004)), _crossing(x - 0.004)) - Vector3(x, y, z)
-		n.transform = Transform3D(Basis.looking_at(on.normalized(), Vector3.UP).scaled(Vector3.ONE * BEAST * (1.0 - 0.35 * smoothstep(0.75, 1.0, i / float(RINGS + 1)))), Vector3(x, y - 0.0004, z))
-		if beast[i][1] != null:
-			(beast[i][1] as MeshInstance3D).set_instance_shader_parameter("phase", s * 11.0 + i * 0.62)
-			(beast[i][1] as MeshInstance3D).set_instance_shader_parameter("pace", 1.0)
-
-
-# --- A hard age: what still grazes where life held on ------------------------------------------------------------
-
-func _build_herd(chapter: Dictionary) -> void:
-	var cold := int(chapter["detail"]) == 1
-	var dry := int(chapter["detail"]) == 2
-	var rise := func(x: float, z: float) -> float:
-		var h := 0.35 * _noise.get_noise_2d(x * 0.10, z * 0.10) + 0.07 * _noise.get_noise_2d(x * 0.5, z * 0.5)
-		return h - 0.050 * pow(maxf(-z - 9.0, 0.0), 1.7) - 0.02 * pow(maxf(absf(x) - 12.0, 0.0), 1.5)
-	var ground: ShaderMaterial = _ground_mat([0, Color(0.42, 0.42, 0.21)] if dry else TURF, SOIL if not cold else GRAVEL, {"mixed": 0.46 if dry else 0.42, "tile_m": 1.8, "patch_m": 2.2, "snow": 0.42 if cold else 0.0})
-	_land(rise, ground, 52.0, 150, Vector2(0, -8))
-	var blades := _mat("life_plant", {"size": 0.46, "dried": 0.62 if dry else (0.55 if cold else 0.25), "snow": 0.35 if cold else 0.0, "wind": 1.3})
-	var spots := {"Tuft_A": [], "Tuft_B": []}
-	var want := 620 if not cold else 420
-	for i in want * 3:
-		var z := _rng.randf_range(-19.0, 4.6)
-		var x := _rng.randf_range(-0.62, 0.62) * (9.0 - z)
-		if _noise.get_noise_2d(x * 0.35, z * 0.35) < -0.12 or Vector2(x, z - 2.6).length() < 1.6:
-			continue
-		var which := "Tuft_A" if i % 3 != 0 else "Tuft_B"
-		spots[which].append([_spot(x, z, rise.call(x, z), _rng.randf_range(0.65, 1.25)), 0.0])
-		if spots["Tuft_A"].size() + spots["Tuft_B"].size() >= want:
-			break
-	for k in spots:
-		_strew(model("pioneers", k), blades, spots[k], k == "Tuft_A")
-	var rock := _mat("life_rock", {"detail_m": 0.5, "film": 0.35, "film_colour": Color(0.30, 0.31, 0.20), "film_other": Color(0.40, 0.28, 0.11), "snow": 0.55 if cold else 0.0})
-	for r in [[-6.6, -5.5, 0.8, "Rock_A"], [8.8, -11.0, 1.1, "Rock_C"], [2.7, -0.6, 0.30, "Rock_B"], [-2.6, 1.1, 0.26, "Rock_C"], [-9.6, -11.0, 1.2, "Rock_B"]]:
-		_stand(model("pioneers", r[3]), rock, _spot(r[0], r[1], rise.call(r[0], r[1]) - 0.25 * r[2], r[2], 0.2))
-	var coat := _mat("life_coat", {"winter": 0.55 if cold else 0.0})
-	var herd: Array[LifeGrazer] = []
-	for h in [[0.9, -3.6, 6.4, 1.0, 0.0, true], [-2.9, -5.0, 7.5, 0.93, 1.7, false], [2.9, -6.0, 8.5, 0.96, 0.6, false], [-0.7, -7.6, 8.5, 0.94, 2.9, false], [-5.8, -8.2, 10.0, 1.02, 4.1, true], [-0.9, -2.35, 7.6, 0.62, 0.9, false], [4.6, -8.8, 12.5, 0.95, 5.0, false]]:
-		var g := LifeGrazer.new(figure("grazers"), coat, {"x": h[0], "z": h[1], "way": h[2], "size": h[3], "phase": h[4], "horned": h[5], "young": h[3] < 0.8})
-		_root.add_child(g.it)
-		herd.append(g)
-	_drift(4, 40, {"room": Vector3(12, 2.0, 12), "middle": Vector3(0, 0.3, -5), "large": 0.006, "colour": Color(1.0, 0.94, 0.80) if not cold else Color(0.95, 0.97, 1.0)})
-	var held := "Here the winters stay mild enough" if cold else ("Here the rain still comes" if dry else "Here the seasons stay within reach")
-	_says = [[1.0, 1e9, held + ", and what can walk has come"]]
-	var at := [[0.0, Vector3(-1.2, 3.8, 9.5)], [3.6, Vector3(-0.2, 1.62, 3.0)], [24.0, Vector3(0.5, 1.45, 2.3)], [54.0, Vector3(-0.4, 1.55, 2.8)]]
-	_step = func(s: float, d: float) -> void:
-		_cam.position = _seen_from(at, s if s < 54.0 else 24.0 + pingpong(s - 54.0, 30.0), 24.0)
-		for g in herd:
-			g.move(s if not UiMotion.reduced() else maxf(s, 18.0), d, rise)      # (all have come to stand by then)
-
-
-# --- The first tool users -------------------------------------------------------------------------------------------
-
-func _build_camp(chapter: Dictionary) -> void:
-	var habitat := int(chapter.get("habitat", 0))
-	var dry := habitat in [5, 6, 7, 10, 11, 12]
-	var rise := func(x: float, z: float) -> float:
-		var h := 0.10 * _noise.get_noise_2d(x * 0.25, z * 0.25) + 0.022 * _noise.get_noise_2d(x * 1.6, z * 1.6)
-		return h * smoothstep(0.2, 1.6, Vector2(x + 0.5, z).length()) - 0.11 * pow(maxf(-z - 2.9, 0.0), 1.7) - 0.03 * pow(maxf(absf(x) - 5.0, 0.0), 1.5)
-	_land(rise, _ground_mat(STRAW if dry else TURF, SOIL, {"mixed": 0.60, "tile_m": 1.5, "patch_m": 1.1}), 22.0, 150, Vector2(0, -2))
-	var blades := _mat("life_plant", {"size": 0.46, "dried": 0.85 if dry else 0.30, "wind": 1.0})
-	var spots := {"Tuft_A": [], "Tuft_B": [], "Fern_A": []}
-	for i in 900:
-		var z := _rng.randf_range(-6.5, 2.4)
-		var x := _rng.randf_range(-0.66, 0.66) * (5.6 - z)
-		var worn := Vector2(x + 0.55, z - 0.15).length() < 1.35 or Vector2(x - 1.05, z + 1.75).length() < 0.4 or absf(x - 0.2) < 0.5 and z > -0.3
-		if worn or _noise.get_noise_2d(x * 0.55, z * 0.55) < -0.02:
-			continue
-		var which := "Tuft_A" if i % 3 != 0 else "Tuft_B"
-		if not dry and i % 11 == 0:
-			which = "Fern_A"
-		spots[which].append([_spot(x, z, rise.call(x, z), _rng.randf_range(0.55, 1.05)), 0.0])
-	for k in spots:
-		if not spots[k].is_empty():
-			_strew(model("pioneers", k), blades, spots[k])
-	var rock := _mat("life_rock", {"detail_m": 0.35, "film": 0.32, "film_colour": Color(0.30, 0.31, 0.20), "film_other": Color(0.40, 0.28, 0.11)})
-	for r in [[-2.25, -0.95, 0.62, "Rock_A"], [2.6, -1.3, 0.85, "Rock_C"], [-1.30, 0.75, 0.13, "Rock_B"], [-3.4, -2.3, 0.9, "Rock_B"], [0.35, 0.62, 0.075, "Rock_A"], [-0.2, 0.95, 0.06, "Rock_C"], [1.75, 0.8, 0.22, "Rock_B"]]:
-		_stand(model("pioneers", r[3]), rock, _spot(r[0], r[1], rise.call(r[0], r[1]) - 0.25 * r[2], r[2], 0.2))
-	var skin := _mat("life_skin")
-	var stone := _mat("life_rock", {"detail_m": 0.35, "film": 0.10})
-	# One breaks stone, a young one learns it, and one stands at the edge of the rise and looks out over
-	# the land they will name.
-	var maker: LifePeople
-	var people: Array[LifePeople] = []
-	for w in [["maker", -0.66, 0.0, -0.42 + PI], ["learner", -1.66, 0.02, 1.08 + PI], ["watcher", 1.05, -1.75, 1.45]]:
-		var one := LifePeople.new(w[0], figure(w[0]), skin, stone, Vector3(w[1], rise.call(w[1], w[2]), w[2]), w[3])
-		_root.add_child(one.it)
-		people.append(one)
-	maker = people[0]
-	var chips := []
-	for i in 7:
-		var c := _stand(model("maker", "Flake"), stone, Transform3D(Basis.IDENTITY, Vector3(0, -9, 0)))
-		chips.append([c, Vector3.ZERO, Vector3.ZERO, -1.0])
-	_drift(4, 40, {"room": Vector3(6, 0.7, 4), "middle": Vector3(0, 0.15, -1.0), "large": 0.0028, "colour": Color(1.0, 0.86, 0.62)})
-	_says = [[1.0, 1e9, "They break stone to make an edge, and teach it"]]
-	var at := [[0.0, Vector3(1.0, 3.0, 5.6)], [3.6, Vector3(-0.30, 1.22, 3.05)], [14.0, Vector3(-0.48, 1.10, 2.75)], [40.0, Vector3(-0.22, 1.18, 3.0)]]
-	_step = func(s: float, d: float) -> void:
-		# The more the view tips down, the higher and further back it stands, so no head is cut off.
-		var tip := maxf(-_cam.rotation.x - 0.08, 0.0)
-		_cam.position = _seen_from(at, s if s < 40.0 else 14.0 + pingpong(s - 40.0, 26.0), 14.0) + Vector3(0.0, 2.3, 1.6) * tip
-		for one in people:
-			one.move(s)
-		var count := int(LifePeople.lifted(s).y)
-		if count != _struck:
-			if _struck >= 0 and count == _struck + 1:
-				cue = "knap"
-				var from: Vector3 = maker.it.transform * LifePeople.STRUCK
-				for k in 2:
-					var c: Array = chips[(count * 2 + k) % chips.size()]
-					c[1] = from
-					c[2] = Vector3(_rng.randf_range(-0.5, 0.5), _rng.randf_range(0.7, 1.2), _rng.randf_range(0.7, 1.3))
-					c[3] = 0.0
-			_struck = count
-		for c in chips:
-			if c[3] < 0.0:
-				continue
-			c[3] += d
-			var p: Vector3 = c[1] + c[2] * c[3] + Vector3.DOWN * 4.9 * c[3] * c[3]
-			var floor_y: float = rise.call(p.x, p.z) + 0.004
-			if p.y <= floor_y:
-				p.y = floor_y
-				c[1] = p
-				c[2] = Vector3.ZERO
-				(c[0] as Node3D).transform = Transform3D(Basis(Vector3.UP, p.x * 40.0), p)
-				c[3] = -1.0
-			else:
-				(c[0] as Node3D).transform = Transform3D(Basis(Vector3(0.6, 0.3, 0.7).normalized(), c[3] * 19.0), p)
+		_fill.visible = false
+	_cam.near = look.get("near", 0.05)
+	_cam.far = look.get("far", 90.0 if not open else 90000.0)
+	var lens := _cam.attributes as CameraAttributesPractical
+	var soft := plan.has("focus") and fine
+	lens.dof_blur_far_enabled = soft
+	lens.dof_blur_near_enabled = soft
+	lens.dof_blur_amount = look.get("blur", 0.10)

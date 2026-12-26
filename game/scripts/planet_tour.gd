@@ -27,7 +27,7 @@
 #   {"probe": [x, y]}                         what lies under a point of the view (0 to 1 across and down)
 #   {"backstage": true}                       what the title gets ready while it shows, before anything else
 #   {"commit": true}                          straight through the ages of life to the first people, named
-#   {"life": "begin" | "rest" | "go" | "skip" | "shape" | "restore" | "replay" | "faster" | "straight" | "seek" | "people" | "ahead" | "text"}
+#   {"life": "begin" | "rest" | "go" | "skip" | "shape" | "restore" | "replay" | "faster" | "straight" | "seek" | "people" | "ahead" | "text" | "settings"}
 #                                              the journey through the ages (_life below; "chapter", "mode", "limit"; "people" with "shots": the pages of the naming)
 extends RefCounted
 
@@ -145,6 +145,20 @@ func _life(s: Dictionary) -> bool:
 				var at: Vector3 = c["place"]
 				print("tour:   %d.%d  %.0f My  [%.1f, %.1f]  %.3f  %s, %s" % [c["kind"], c["detail"], float(c["years"]) / 1e6,
 					rad_to_deg(asin(at.y)), rad_to_deg(atan2(-at.z, at.x)), c["share"], c["title"], c["where"]])
+		"settings":
+			# What each chapter's close view would be set in, as the world stands now ("out": kept in a file for life_lab.gd).
+			# The one under way, last, as it was read for the film.
+			var kept := []
+			for i in j.chapters.size() + (1 if not j.stage.setting.is_empty() else 0):
+				var set_in: Dictionary = LifeSetting.read(main, j.planned(i)) if i < j.chapters.size() else j.stage.setting
+				kept.append([j.planned(i), set_in])
+				var says := []
+				for k in set_in:
+					if not set_in[k] is Dictionary and not k in ["place", "seed", "detail", "edits", "sky_tint"]:
+						says.append("%s %s" % [k, snappedf(float(set_in[k]), 0.01)])
+				print("tour: setting %d.%d  %s" % [set_in["kind"], set_in["detail"], ", ".join(says)])
+			if s.has("out"):
+				FileAccess.open(String(s["out"]), FileAccess.WRITE).store_buffer(var_to_bytes(kept))
 		"ahead":
 			# Until what the changes would do is worked out.
 			return await _until(func():
@@ -155,7 +169,7 @@ func _life(s: Dictionary) -> bool:
 
 # Leaves every last choice alone, names the first people and starts the mode.
 func _name_them(mode := NameDialog.SANDBOX, limit := 90.0, shots := false) -> bool:
-	var end := Time.get_ticks_msec() + int(limit * 1000.0)
+	var end := Time.get_ticks_msec() + int(limit * (12.0 if OS.has_feature("movie") else 1.0) * 1000.0)   # (_until)
 	while not main.name_dialog.is_open:
 		if main.journey.mode == LifeJourney.ASK:
 			main.journey.leave_alone()
