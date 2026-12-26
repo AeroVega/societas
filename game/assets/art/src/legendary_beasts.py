@@ -1024,7 +1024,7 @@ def ornadon():
     """A gentle giant of the cold forests: a high dome of ringed, knobbed shields frosted with snow, pillar legs,
     a long low neck to browse the firs with, a soft muzzle between two curved tusks, a gold blaze round each
     mild eye and a broad flat tail."""
-    hide, fold, pale = (0.290, 0.195, 0.125), (0.095, 0.060, 0.038), (0.54, 0.41, 0.28)
+    hide, fold, pale = (0.47, 0.385, 0.29), (0.185, 0.140, 0.100), (0.72, 0.63, 0.50)
     tan, russet, cream, groove = (0.43, 0.260, 0.135), (0.27, 0.090, 0.042), (0.70, 0.55, 0.36), (0.075, 0.038, 0.022)
     snow, ivory, gold = (0.84, 0.86, 0.90), (0.70, 0.57, 0.37), (0.85, 0.36, 0.010)
     rng = el.rng_of("ornadon")
@@ -1032,10 +1032,10 @@ def ornadon():
 
     def head_at(x, y, z):
         """Where a point of the head, laid out about (0, 1.04, 0.56), ends up: drawn in close on a short neck."""
-        return (x * 1.14, 0.895 + (y - 1.04) * 0.64, 0.585 + (z - 0.56) * 0.88)
+        return (x * 1.40, 0.935 + (y - 1.04) * 0.79, 0.588 + (z - 0.56) * 1.08)
 
     def egg(at, r):
-        return (*head_at(*at), r[0] * 1.14, r[1] * 0.74, r[2] * 0.95)
+        return (*head_at(*at), r[0] * 1.40, r[1] * 0.91, r[2] * 1.17)
 
     def dome(turn, high, out=0.0):
         """A point of the shell, `turn` round from ahead, `high` up from its rim (both radians), `out` proud of it."""
@@ -1046,10 +1046,10 @@ def ornadon():
         return centre + p + n * out + Vector((0, 0, lift))
 
     # The body: skin under the shell, pillar legs, the long neck and the head.
-    s = Solid((0, -0.92, -0.02), (0.64, 1.52, 1.02), STEP)
+    s = Solid((0, -0.92, -0.02), (0.66, 1.56, 1.06), STEP)
     s.ball((0, -0.14, 0.640), (0.400, 0.630, 0.240), 0.06)
     s.tube([(0, 0.360, 0.660, 0.235, 0.205, 0.215), (0, 0.580, 0.655, 0.190, 0.180, 0.200), (0, 0.720, 0.630, 0.152, 0.145, 0.170),
-            (0, 0.830, 0.600, 0.130, 0.124, 0.140)], 0.05, 30)
+            (0, 0.850, 0.598, 0.152, 0.145, 0.162)], 0.05, 30)
     # The head: a broad crown and cheeks running into a short, blunt muzzle.
     def lump(at, r, k, turn=(0, 0, 0)):
         e = egg(at, r)
@@ -1073,8 +1073,8 @@ def ornadon():
             s.ball((x2 + r * 0.98 * math.sin(t), y2 + r * 1.06 * math.cos(t), 0.042), (0.052, 0.060, 0.052), 0.018)
     s.floor(0.0)
     s.work()
-    s.ball(head_at(0.030, 1.352, 0.412), (0.012, 0.012, 0.009), 0.005, cut=True)      # nostrils
-    s.tube([(*head_at(x, y, z), r, t, t) for x, y, z, r, t in ((0.000, 1.385, 0.338, 0.085, 0.006), (0.064, 1.300, 0.336, 0.056, 0.006),
+    s.ball(head_at(0.030, 1.352, 0.412), (0.015, 0.015, 0.011), 0.005, cut=True)      # nostrils
+    s.tube([(*head_at(x, y, z), r * 1.22, t, t) for x, y, z, r, t in ((0.000, 1.385, 0.338, 0.085, 0.006), (0.064, 1.300, 0.336, 0.056, 0.006),
                                                                (0.104, 1.180, 0.405, 0.032, 0.005), (0.112, 1.085, 0.446, 0.022, 0.003))], 0.006, 24, cut=True)
     ob = meshed(s, "ornadon")
     legs = mirrored([fore, hind])
@@ -1103,7 +1103,7 @@ def ornadon():
     deep, crack = wrinkles(p)
     rgb = mix(hide, pale, np.clip(0.30 + 0.9 * fbm(p * 6, 8, 4), 0, 1) * 0.75)
     rgb = mix(rgb, fold, np.clip(0.75 * deep + 0.30 * (1 - crack), 0, 0.85))
-    q = np.stack([p[:, 0] / 1.14, 1.04 + (p[:, 1] - 0.895) / 0.64, 0.56 + (p[:, 2] - 0.585) / 0.88], axis=1)     # head_at, undone
+    q = np.stack([p[:, 0] / 1.40, 1.04 + (p[:, 1] - 0.935) / 0.79, 0.56 + (p[:, 2] - 0.588) / 1.08], axis=1)     # head_at, undone
     rgb = mix(rgb, pale, 0.6 * step(1.19, 1.31, q[:, 1]))                           # a paler muzzle
     rgb = mix(rgb, pale, 0.45 * step(0.13, 0.02, p[:, 2]))
     side = np.abs(q) * np.array([1, 0, 0]) + q * np.array([0, 1, 1])
@@ -1115,7 +1115,7 @@ def ornadon():
     rgb = mix(rgb, (0.020, 0.012, 0.009), step(0.022, 0.011, nostril))
     frost = step(0.45, 0.90, n[:, 2] + 0.45 * fbm(p * 13, 15, 4)) * step(0.16, 0.34, p[:, 2])
     rgb = mix(rgb, snow, 0.45 * frost)
-    el.paint(ob, rgb, 0.12, 0.34 + 0.66 * el.open_sky(ob, 0.3, 32, True))
+    el.paint(ob, rgb, 0.12, 0.58 + 0.42 * el.open_sky(ob, 0.3, 32, True))
     head = step(0.52, 0.66, p[:, 1]) * ~leg
     marks(ob, np.where(leg, part, 0), along, hold, head)
     out = [ob]
@@ -1141,15 +1141,8 @@ def ornadon():
     profile = ((1.10, -0.10, "groove"), (1.00, 0.12, "edge"), (0.90, 0.24, "ridge"), (0.76, 0.25, "body"), (0.68, 0.13, "groove"),
                (0.60, 0.29, "ridge"), (0.47, 0.34, "body"), (0.39, 0.23, "groove"), (0.31, 0.39, "body"), (0.19, 0.55, "body"), (0.09, 0.74, "knob"))
 
-    def shield(turn, high, size, red):
-        mid = dome(turn, high)
-        east = (dome(turn + 0.02, high) - dome(turn - 0.02, high)).normalized()
-        north = (dome(turn, min(high + 0.02, 1.55)) - dome(turn, high - 0.02)).normalized()
-        up = east.cross(north).normalized()
-        if up.dot(mid - centre) < 0:
-            up = -up
-        north = up.cross(east).normalized()
-        bend = 0.5 * (1 / 0.60 + 1 / 0.75)
+    def boss(w, mid, east, north, up, size, red, bend):
+        """One ringed shield lying flat at `mid`, with a knob at its heart."""
         shade = rng.uniform(-0.12, 0.12)
         body = mix(mix(tan, russet, red), cream if shade > 0 else russet, abs(shade) * 2.0)
         colour = {"groove": tuple(mix(groove, russet, 0.30)), "edge": tuple(mix(body, groove, 0.30)), "body": tuple(body),
@@ -1174,6 +1167,16 @@ def ornadon():
         top = len(verts) - 1
         faces += [(top - sides + k, top - sides + (k + 1) % sides, top) for k in range(sides)]
         w.add(verts, faces, lambda i: colors[i], 0.02)
+
+    def shield(turn, high, size, red):
+        mid = dome(turn, high)
+        east = (dome(turn + 0.02, high) - dome(turn - 0.02, high)).normalized()
+        north = (dome(turn, min(high + 0.02, 1.55)) - dome(turn, high - 0.02)).normalized()
+        up = east.cross(north).normalized()
+        if up.dot(mid - centre) < 0:
+            up = -up
+        north = up.cross(east).normalized()
+        boss(w, mid, east, north, up, size, red, 0.5 * (1 / 0.60 + 1 / 0.75))
 
     # Rows from the rim to the crown, each turned half a shield from the last, and as many as fit round it.
     high, row = 0.135, 0
@@ -1230,49 +1233,79 @@ def ornadon():
     marks(hem)
     out.append(hem)
 
-    # The tail: a broad flat blade, shingled above, carried level.
+    # The tail: a heavy flat blade, thick at the root, armoured like the back it leaves.
     w = el.Leaves()
-    spine = ((-0.86, 0.650, 0.270, 0.150), (-1.02, 0.645, 0.270, 0.110), (-1.20, 0.648, 0.210, 0.072),
-             (-1.38, 0.668, 0.130, 0.044), (-1.52, 0.692, 0.052, 0.022), (-1.58, 0.704, 0.006, 0.004))
+    spine = ((-0.80, 0.650, 0.300, 0.190), (-0.98, 0.645, 0.300, 0.150), (-1.18, 0.648, 0.240, 0.104),
+             (-1.38, 0.668, 0.155, 0.066), (-1.54, 0.694, 0.076, 0.036), (-1.64, 0.712, 0.008, 0.008))
     ty, tz, tw, th = (np.array(c)[::-1] for c in zip(*spine))
+
+    def across_tail(y):
+        return float(np.interp(y, ty, tw)), float(np.interp(y, ty, tz)), float(np.interp(y, ty, th))
+
+    def on(px, y, lift=0.0):
+        """A point on the top of the tail."""
+        wide, z, thick = across_tail(y)
+        return Vector((px, y, z + thick * math.sqrt(max(1 - min(abs(px) / max(wide, 1e-4), 1.0) ** 2.5, 0.0)) + lift))
+
     rows, cols = 60, 48
-    verts, faces, colors, across = [], [], [], []
+    verts, faces = [], []
     for r in range(rows):
-        y = -0.74 + (-1.58 + 0.74) * r / (rows - 1)
-        wide, z, thick = np.interp(y, ty, tw), np.interp(y, ty, tz), np.interp(y, ty, th)
+        y = -0.70 + (-1.64 + 0.70) * r / (rows - 1)
+        wide, z, thick = across_tail(y)
         for k in range(cols):
             a = math.tau * k / cols
             c_, s_ = math.cos(a), math.sin(a)
-            q = Vector((wide * math.copysign(abs(c_) ** 0.8, c_), y, z + thick * s_ * (1.0 if s_ > 0 else 0.6)))
-            verts.append(q)
+            verts.append(Vector((wide * math.copysign(abs(c_) ** 0.8, c_), y, z + thick * s_ * (1.0 if s_ > 0 else 0.6))))
             if r:
                 j, m = (r - 1) * cols + k, (r - 1) * cols + (k + 1) % cols
                 faces.append((j, m, m + cols, j + cols))
     faces.append(tuple(range((rows - 1) * cols, rows * cols))[::-1])
-    w.add(verts, faces, tuple(tan), 0.02)
-    # Overlapping leaves of horn down it.
-    y = -1.50
-    while y < -0.86:
-        wide = float(np.interp(y, ty, tw))
-        count = max(int(round(wide * 2 / 0.085)), 1)
-        for k in range(count + (0 if count == 1 else 1)):
-            u = 0.0 if count == 1 else (k / count) * 2 - 1
-            x = u * wide * 0.86
-            def on(px, py, lift):
-                ww, z, thick = float(np.interp(py, ty, tw)), float(np.interp(py, ty, tz)), float(np.interp(py, ty, th))
-                return Vector((px, py, z + thick * math.sqrt(max(1 - min(abs(px) / max(ww, 1e-4), 1.0) ** 2.5, 0.0)) + lift))
-            half, long = 0.048, 0.115
-            pts = [on(x - half, y + 0.040, 0.004), on(x, y + 0.062, 0.010), on(x + half, y + 0.040, 0.004),
-                   on(x + half * 0.75, y - long * 0.55, 0.014), on(x, y - long, 0.020), on(x - half * 0.75, y - long * 0.55, 0.014),
-                   on(x, y - long * 0.30, 0.024)]
-            tint = mix(tan, cream, rng.uniform(0.0, 0.55))
-            cols_ = [tuple(mix(tint, groove, 0.35))] * 3 + [tuple(mix(tint, cream, 0.5))] * 3 + [tuple(tint)]
-            w.add(pts, [(i, (i + 1) % 6, 6) for i in range(6)], lambda i: cols_[i], 0.02)
-        y += 0.078
-    tail = w.make("Tail", 0.05)
+    w.add(verts, faces, tuple(mix(tan, groove, 0.35)), 0.02)
+    # Rows of thick plates, laid from the tip forward, each with its free edge lifted over the one behind.
+    y, row = -1.54, 0
+    while y < -0.84:
+        wide = across_tail(y)[0]
+        long = 0.085 + 0.20 * wide
+        count = max(int(round(wide * 2 / 0.125)), 1)
+        for k in range(count):
+            x = ((k + 0.5) / count * 2 - 1) * wide * 0.90 + (0.012 if row % 2 else -0.012) * (count > 1)
+            half = wide * 0.98 / count
+            tint = mix(mix(tan, cream, rng.uniform(0.05, 0.50)), russet, rng.uniform(0.0, 0.25))
+            face = [on(x - half, y + 0.035, 0.003), on(x, y + 0.050, 0.006), on(x + half, y + 0.035, 0.003),
+                    on(x + half * 0.92, y - long * 0.55, 0.026), on(x, y - long, 0.036), on(x - half * 0.92, y - long * 0.55, 0.026)]
+            ridge = on(x, y - long * 0.45, 0.044)
+            under = [q - Vector((0, 0, 0.020)) for q in face[3:]]
+            colours = ([tuple(mix(tint, groove, 0.45))] * 3 + [tuple(mix(tint, cream, 0.55))] * 3 + [tuple(tint)]
+                       + [tuple(mix(tint, groove, 0.60))] * 3)
+            sides = [(i, (i + 1) % 6, 6) for i in range(6)] + [(3, 7, 8, 4), (4, 8, 9, 5), (2, 7, 3), (5, 9, 0)]
+            w.add(face + [ridge] + under, sides, lambda i: colours[i], 0.02)
+        y += long * 0.66
+        row += 1
+    # The shell's own shields run on down the middle, smaller and smaller.
+    for y, size in ((-0.93, 0.086), (-1.07, 0.074), (-1.20, 0.062), (-1.31, 0.050), (-1.41, 0.039)):
+        mid = on(0.0, y, 0.030)
+        north = (on(0.0, y + 0.03) - on(0.0, y - 0.03)).normalized()
+        east = Vector((1, 0, 0))
+        boss(w, mid, east, north, east.cross(north).normalized(), size, 0.35, 4.0)
+    # A scalloped rim down both edges, as round the foot of the dome.
+    for side_ in (1, -1):
+        y = -0.82
+        while y > -1.54:
+            step_ = 0.050 + 0.22 * across_tail(y)[0]
+            line = []
+            for t in np.linspace(0.04, 0.96, 7):
+                at = y - step_ * t
+                wide, z, _ = across_tail(at)
+                line.append(Vector((side_ * (wide + 0.006 + 0.012 * math.sin(math.pi * t)), at, z)))
+            thick = 0.010 + 0.075 * across_tail(y)[0]
+            tint = tuple(mix(cream, tan, rng.uniform(0.15, 0.60)))
+            w.stalk(line, [thick * (0.6 + 0.4 * math.sin(math.pi * t) ** 0.4) for t in np.linspace(0, 1, 7)],
+                    lambda t, c=tint: tuple(mix(c, groove, 0.5 if t < 0.1 or t > 0.9 else 0.0)), lambda t: 0.02, 8)
+            y -= step_
+    tail = w.make("Tail", 0.06)
     p, n = el.points(tail)
-    col = mix(np.array(w.c), snow, 0.75 * step(0.55, 1.0, n[:, 2] + 0.45 * fbm(p * 12, 51, 4)))
-    el.paint(tail, col, 0.02, 0.45 + 0.55 * el.open_sky(tail, 0.08, 24))
+    col = mix(np.array(w.c), snow, 0.80 * step(0.55, 1.05, n[:, 2] + 0.55 * fbm(p * 11, 51, 4)))
+    el.paint(tail, col, 0.02, 0.50 + 0.50 * el.open_sky(tail, 0.08, 24))
     marks(tail, 0, 0, 0, -1.0)
     out.append(tail)
 
@@ -1282,15 +1315,15 @@ def ornadon():
     for side_ in (1, -1):
         path = [head_at(*q) for q in ((0.096, 1.100, 0.478), (0.130, 1.165, 0.400), (0.152, 1.230, 0.305), (0.158, 1.295, 0.232), (0.148, 1.365, 0.208))]
         line = spline([(x, y, z, 0, 0, 0) for x, y, z in path], 22)[:, :3]
-        w.stalk([Vector((q[0] * side_, q[1], q[2])) for q in line], [0.036 * (1 - 0.82 * t ** 1.6) for t in np.linspace(0, 1, 22)],
+        w.stalk([Vector((q[0] * side_, q[1], q[2])) for q in line], [0.044 * (1 - 0.82 * t ** 1.6) for t in np.linspace(0, 1, 22)],
                 lambda t: tuple(mix((0.30, 0.20, 0.11), ivory, min(t * 2.2, 1.0))), lambda t: 0.1, 14)
         hit = BVHTree.FromObject(ob, bpy.context.evaluated_depsgraph_get()).ray_cast(Vector((side_ * 0.5, head_at(0, 1.110, 0)[1], head_at(0, 0, 0.570)[2])), Vector((-side_, 0, 0)))[0]
         x = abs(hit.x) if hit else 0.118
         eye = Vector((side_ * (x - 0.004), head_at(0, 1.110, 0)[1], head_at(0, 0, 0.570)[2]))
-        w.bead(eye, 0.022, (0.012, 0.007, 0.004), 0.5, 0.55, (side_, 0.25, 0.05), 3)
-        w.bead(eye + Vector((side_ * 0.012, 0.007, 0.006)), 0.0042, (0.85, 0.82, 0.75), 0.5, level=2)
-        for lift, r, arc in ((0.019, 0.0085, 1.0), (-0.019, 0.0055, 0.7)):      # heavy, mild lids
-            lid = [eye + Vector((side_ * (0.004 + 0.006 * math.sin(math.pi * t)), 0.030 - 0.060 * t, lift * (0.25 + 0.75 * math.sin(math.pi * t) * arc)))
+        w.bead(eye, 0.028, (0.012, 0.007, 0.004), 0.5, 0.55, (side_, 0.25, 0.05), 3)
+        w.bead(eye + Vector((side_ * 0.015, 0.009, 0.008)), 0.0055, (0.85, 0.82, 0.75), 0.5, level=2)
+        for lift, r, arc in ((0.024, 0.0105, 1.0), (-0.024, 0.0070, 0.7)):      # heavy, mild lids
+            lid = [eye + Vector((side_ * (0.004 + 0.006 * math.sin(math.pi * t)), 0.038 - 0.076 * t, lift * (0.25 + 0.75 * math.sin(math.pi * t) * arc)))
                    for t in np.linspace(0, 1, 9)]
             w.stalk(lid, [r * (0.5 + 0.5 * math.sin(math.pi * t)) for t in np.linspace(0, 1, 9)], lambda t: tuple(mix(hide, fold, 0.45)), lambda t: 0.2, 7)
     for i, (leg, r) in enumerate(((fore, 0.160), (fore, 0.160), (hind, 0.166), (hind, 0.166))):

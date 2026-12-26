@@ -13,6 +13,8 @@ const REFRESH_MS := 400
 const HELD_KM := 16.0           # an animal already found is not moved while the camera is this near
 const MOST := [2, 3, 4]         # animals drawn at once, by graphics preset
 const CAVE_SCALE := 4.0
+const SNOW_SPILLS := 22         # places round an ornadon's rim that snow pours from
+const SNOW_FLAKES := 260        # to each
 const CLEAR_KM := 0.046 * CAVE_SCALE         # no trees this near a cave's yard
 const FASTEST := 1.6 / 52.0     # years a second: past this a season goes by too fast for an animal to be seen
 const ORDER := ["furrowback", "trenchweaver", "floewinder", "veilwing", "mirewallow", "ornadon", "gloamstrider", "skerryback"]
@@ -298,6 +300,8 @@ func _settle(row: Dictionary) -> Dictionary:
 	body.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF if a.sea else GeometryInstance3D.SHADOW_CASTING_SETTING_ON
 	node.add_child(body)
 	a.merge({"node": node, "body": body, "mat": mat, "marks": []})
+	if kind == "ornadon":
+		_shed_snow(a, rng)
 	if a.sea:
 		_sea_marks(a, rng)
 	elif kind == "gloamstrider":
@@ -306,6 +310,56 @@ func _settle(row: Dictionary) -> Dictionary:
 		_bank(a)
 		_pools(a, rng)
 	return a
+
+
+# Snow sliding off the ornadon's dome, which is what shows how big it is. The flakes ride with the body and are
+# moved by their shader (snow_fall.gdshader). The dome's rim is that of assets/art/src/legendary_beasts.py.
+func _shed_snow(a: Dictionary, rng: RandomNumberGenerator) -> void:
+	if Game.settings.reduce_motion:
+		return
+	var verts := PackedVector3Array()
+	var colors := PackedColorArray()
+	var corners := PackedVector2Array()
+	var ways := PackedVector2Array()
+	var order := PackedInt32Array()
+	var unit: float = a.k.unit
+	for spill in SNOW_SPILLS:
+		# Round both flanks and the back, clear of the head.
+		var turn := lerpf(0.55, TAU - 0.55, (spill + rng.randf_range(0.2, 0.8)) / SNOW_SPILLS)
+		var moment := rng.randf()
+		var period := rng.randf()
+		for i in SNOW_FLAKES:
+			var at := turn + rng.randf_range(-0.035, 0.035)
+			var lift := 0.075 * pow(maxf(cos(at), 0.0), 2.0)
+			var from := Vector3(0.66 * sin(at), 0.555 + lift, -(-0.14 + 0.86 * cos(at))) * unit
+			var out := Vector2(sin(at) / 0.66, -cos(at) / 0.86).normalized()
+			var colour := Color(moment, period, rng.randf(), rng.randf())
+			var base := verts.size()
+			for corner: Vector2 in [Vector2(-1, -1), Vector2(1, -1), Vector2(1, 1), Vector2(-1, 1)]:
+				verts.append(from)
+				colors.append(colour)
+				corners.append(corner)
+				ways.append(out)
+			order.append_array([base, base + 1, base + 2, base, base + 2, base + 3])
+	var arrays := []
+	arrays.resize(Mesh.ARRAY_MAX)
+	arrays[Mesh.ARRAY_VERTEX] = verts
+	arrays[Mesh.ARRAY_COLOR] = colors
+	arrays[Mesh.ARRAY_TEX_UV] = corners
+	arrays[Mesh.ARRAY_TEX_UV2] = ways
+	arrays[Mesh.ARRAY_INDEX] = order
+	var mesh := ArrayMesh.new()
+	mesh.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, arrays)
+	var flakes := MeshInstance3D.new()
+	flakes.mesh = mesh
+	flakes.custom_aabb = (a.body as MeshInstance3D).mesh.get_aabb().grow(16.0)
+	var mat := ShaderMaterial.new()
+	mat.shader = load("res://assets/shaders/legends/snow_fall.gdshader")
+	_give(mat, {"own": a.own})
+	flakes.material_override = mat
+	flakes.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	(a.body as MeshInstance3D).add_child(flakes)
+	a.snow = mat
 
 
 # An empty node at the anchor, in metres: x east, y up, -z north.
@@ -425,6 +479,8 @@ func _live(a: Dictionary, delta: float, frame: float, slow: bool, sun: Vector3) 
 		Vector3(at.x, a.lift - (0.0 if a.sea else a.sink * size), -at.y))
 	var mat: ShaderMaterial = a.mat
 	_give(mat, {"gait": a.gait, "effort": a.effort, "act": a.act, "shown": a.show, "sun_ws": sun, "up_ws": a.dir, "day_night": main.globe.day_night_shown})
+	if a.has("snow"):
+		_give(a.snow, {"shown": a.show, "sun_ws": sun, "up_ws": a.dir, "day_night": main.globe.day_night_shown})
 	if a.sea:
 		var inside := body.global_transform.affine_inverse() * (main.rig.camera as Camera3D).global_position
 		_give(mat, {"sink": a.sink, "eye_m": inside})

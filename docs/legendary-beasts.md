@@ -72,11 +72,11 @@ Adult measurements are for a planet with Earth's gravity and air. "Home" is the 
 
 ![An ornadon browsing in a snowbound forest](legendary-beasts/ornadon.jpg)
 
-- **Body:** 48 m. A high dome of ringed, knobbed shields frosted with snow, over pillar legs. A short neck, a stubby soft-lipped face between two curved tusks, a gold blaze round each mild eye, and a broad flat tail.
+- **Body:** 48 m. A high dome of ringed, knobbed shields frosted with snow, over pillar legs. A short neck, a big stubby soft-lipped head with two curved tusks, a gold blaze round each mild eye, a pale hide, and a heavy armoured tail.
 - **Home:** 1.2 million km² of level, closed boreal forest.
 - **Food and role:** a plant eater. It browses fir and spruce and breaks lanes through the trees that others walk and regrowth fills.
 - **Why so large:** poor winter food needs a large gut and long digestion, and a large body holds its heat.
-- **Moving:** on foot, slowly, with long stops to feed. It leaves deep round holes in the snow.
+- **Moving:** on foot, slowly, with long stops to feed. It leaves deep round holes in the snow, and snow pours off its shell in falls taller than a house. Reduce motion turns the falls off.
 - **People:** docile, though its size frightens those who do not know it. People who see it tend to settle near. It cannot run.
 - **Life:** 180 years. Its shell outlasts it.
 
