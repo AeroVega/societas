@@ -598,19 +598,23 @@ def osier(m, H, R, lod):
                 LEAF2 if k % 2 else LEAF, 1.0, 0.6, flip=r.random() < 0.5)
 
 
-def cards(m, box, tile, n=2):
-    """The far band: the whole tree on crossed cards."""
+def cards(m, box, tile):
+    """The far band: a single camera-facing normal-mapped impostor quad.
+
+    VERTEX holds (-half..+half, y0..y1, 0) so AABBs and GroveView._card() read the true tree bounds.
+    NORMAL encodes corner signs (sx, sy) and exact vertical aspect t = hy / (hy + half) in a valid unit
+    vector so the vertex shader reconstructs the exact crown centre and projected height at any pitch.
+    """
     x0, y0, z0, x1, y1, z1 = box
     ty, tx = divmod(tile, FAR_ACROSS)
     half = max(-x0, x1, -z0, z1)
-    m_c = (0, (y0 + y1) / 2, 0)
-    for k in range(n):
-        a = k / n * math.pi + 0.4
-        t = np.array([math.cos(a), 0, math.sin(a)]); o = np.array([-t[2], 0, t[0]])
-        q = [-t * half + UP * y0, t * half + UP * y0, t * half + UP * y1, -t * half + UP * y1]
-        uv = [((tx + u) / FAR_ACROSS, (ty + v) / FAR_DOWN) for u, v in ((0, 1), (1, 1), (1, 0), (0, 0))]
-        nn = [norm(np.sign(np.dot(p, t)) * t * 0.9 + UP * (0.15 + 0.6 * (p[1] - y0) / (y1 - y0))) for p in q]
-        m.card(q, uv, nn, LEAF, [1, 1, 1, 1], 0.4, 0.5)
+    hy = max(0.5 * (y1 - y0), 1e-4)
+    nz = min(max(hy / (hy + max(half, 1e-4)), 0.05), 0.95)
+    nr = math.sqrt(max(1.0 - nz * nz, 1e-6)) * 0.70710678
+    q = [(-half, y0, 0.0), (half, y0, 0.0), (half, y1, 0.0), (-half, y1, 0.0)]
+    uv = [((tx + u) / FAR_ACROSS, (ty + v) / FAR_DOWN) for u, v in ((0, 1), (1, 1), (1, 0), (0, 0))]
+    nn = [(-nr, -nr, nz), (nr, -nr, nz), (nr, nr, nz), (-nr, nr, nz)]
+    m.card(q, uv, nn, LEAF, [1, 1, 1, 1], 0.4, 0.5)
 
 
 def spruces(m, H, R, lod):
@@ -651,24 +655,67 @@ def build(key, lod):
 
 # --- Far cards --------------------------------------------------------------------------------
 
-FAR_ACROSS, FAR_DOWN, FAR_W, FAR_H = 8, 4, 256, 512
+FAR_ACROSS, FAR_DOWN, FAR_W, FAR_H = 8, 4, 128, 256
+HIGH_W, HIGH_H, HIGH_PITCH_DEG = 128, 128, 46.0
 PICTURED = ("tree_conifer", "tree_copse", "tree_cypress")   # a spire reads best as its picture from the second band on
 TREES = [k for k in sorted(BOUNDS) if k.startswith("tree_")]
 
 
-def picture(m, box, leaves):
-    """The tree from the side, onto a card as wide as its widest reach: a small z-buffer rasteriser."""
+def _dilate_rgba(rgb, a, fallback):
+    """Bleed valid RGB values into transparent edge pixels so bilinear filtering & mipmaps stay clean."""
+    fill = rgb * a
+    fw = a.copy()
+    for rad in (1, 3, 9):
+        b = np.stack([
+            np.asarray(Image.fromarray((np.clip(c, 0, 1) * 255).astype(np.uint8)).filter(ImageFilter.GaussianBlur(rad))) / 255.0
+            for c in (fill[..., 0], fill[..., 1], fill[..., 2], fw[..., 0])
+        ], -1)
+        miss = 1.0 - np.clip(fw * 4.0, 0.0, 1.0)
+        fill = fill + b[..., :3] * miss
+        fw = fw + b[..., 3:] * miss
+    out = np.where(fw > 1e-3, fill / np.maximum(fw, 1e-3), fallback)
+    return np.clip(out, 0.0, 1.0)
+
+
+def picture(m, box, leaves, pitch_deg=0.0, out_w=FAR_W, out_h=FAR_H):
+    """Render a tree into an impostor albedo/AO tile + view-space normal tile at `pitch_deg` elevation.
+
+    Camera basis around tree centre (0, yc, 0):
+      cam_right = (1, 0, 0)
+      cam_up    = (0, cos(pitch), -sin(pitch))
+      cam_dir   = (0, sin(pitch),  cos(pitch))  (from tree toward viewer)
+    Vertical half-span matches `hy * cos(pitch) + half * sin(pitch)` so the shader's tilted billboard
+    aligns pixel-for-pixel at any elevation with zero clipping for every species.
+    """
     half = max(-box[0], box[3], -box[2], box[5])
-    W, H = FAR_W * 2, FAR_H * 2
-    rgb, a, depth = np.zeros((H, W, 3)), np.zeros((H, W)), np.full((H, W), -1e9)
-    p, n = np.array(m.p), np.array(m.n)
-    xy = np.stack([(p[:, 0] / half * 0.5 + 0.5) * W, (1 - (p[:, 1] - box[1]) / (box[4] - box[1])) * H], -1)
+    yc = 0.5 * (box[1] + box[4])
+    hy = max(0.5 * (box[4] - box[1]), 1e-4)
+    pr = math.radians(pitch_deg)
+    cp, sp = math.cos(pr), math.sin(pr)
+    cam_right = np.array([1.0, 0.0, 0.0])
+    cam_up = np.array([0.0, cp, -sp])
+    cam_dir = np.array([0.0, sp, cp])
+    v_span = hy * cp + half * sp
+    W, H = out_w * 2, out_h * 2
+    rgb = np.zeros((H, W, 3), np.float32)
+    nrm = np.zeros((H, W, 3), np.float32)
+    a = np.zeros((H, W), np.float32)
+    depth = np.full((H, W), -1e9, np.float32)
+    p = np.array(m.p, dtype=np.float32)
+    n = np.array(m.n, dtype=np.float32)
+    p_rel = p - np.array([0.0, yc, 0.0], dtype=np.float32)
+    u_c = p_rel @ cam_right
+    v_c = p_rel @ cam_up
+    z_c = p_rel @ cam_dir
+    xy = np.stack([(u_c / half * 0.5 + 0.5) * W, (0.5 - v_c / v_span * 0.5) * H], -1)
+    # Transform mesh 3D crown normals into the impostor's orthonormal camera basis.
+    n_cam = np.stack([n @ cam_right, n @ cam_up, n @ cam_dir], -1)
     size = leaves.shape[0]
-    light = norm((0.35, 0.75, 0.55))
     for t in range(0, len(m.i), 3):
         k = m.i[t:t + 3]
         q = xy[k]
-        lo = np.maximum(np.floor(q.min(0)).astype(int), 0); hi = np.minimum(np.ceil(q.max(0)).astype(int) + 1, (W, H))
+        lo = np.maximum(np.floor(q.min(0)).astype(int), 0)
+        hi = np.minimum(np.ceil(q.max(0)).astype(int) + 1, (W, H))
         if (hi <= lo).any():
             continue
         X, Y = np.meshgrid(np.arange(lo[0], hi[0]) + 0.5, np.arange(lo[1], hi[1]) + 0.5)
@@ -677,31 +724,77 @@ def picture(m, box, leaves):
             continue
         w0 = ((q[1, 1] - q[2, 1]) * (X - q[2, 0]) + (q[2, 0] - q[1, 0]) * (Y - q[2, 1])) / d
         w1 = ((q[2, 1] - q[0, 1]) * (X - q[2, 0]) + (q[0, 0] - q[2, 0]) * (Y - q[2, 1])) / d
-        w = np.stack([w0, w1, 1 - w0 - w1], -1)
-        z = w @ p[k][:, 2]
+        w = np.stack([w0, w1, 1.0 - w0 - w1], -1)
+        z = w @ z_c[k]
         ok = (w >= -1e-6).all(-1) & (z > depth[lo[1]:hi[1], lo[0]:hi[0]])
-        c = np.array([m.c[j] for j in k])
+        if not ok.any():
+            continue
+        c = np.array([m.c[j] for j in k], dtype=np.float32)
         shade = w @ c[:, 1]
         thin = np.zeros_like(shade)
         if c[0, 3] > 0.75:
-            uv = w @ np.array([m.uv[j] for j in k])
+            uv = w @ np.array([m.uv[j] for j in k], dtype=np.float32)
             ix = np.clip((uv * size).astype(int), 0, size - 1)
             s = leaves[ix[..., 1], ix[..., 0]]
-            ok &= s[..., 3] > 0.4
-            shade = shade * (0.35 + 1.05 * s[..., 0]); thin = s[..., 1]
-        nn = w @ n[k]
-        shade = shade * (0.62 + 0.38 * np.clip(nn @ light, 0, 1))
+            ok &= s[..., 3] > 0.50
+            if not ok.any():
+                continue
+            shade = shade * (0.35 + 1.05 * s[..., 0])
+            thin = s[..., 1]
+        # Direction-neutral crown ambient occlusion + subtle sky-up exposure (no baked side sun).
+        nn_w = w @ n[k]
+        nn_len = np.maximum(np.linalg.norm(nn_w, axis=-1, keepdims=True), 1e-6)
+        nn_w = nn_w / nn_len
+        shade = shade * (0.72 + 0.28 * np.clip(nn_w[..., 1] * 0.5 + 0.5, 0.0, 1.0))
+        # View-space normal for dynamic sun/sky/snow shading in the shader.
+        # Soften straight-down crown normals on foliage so lower broadleaf halves keep rich shaded green
+        # instead of blacking out against the ground (matches double-sided leaf scatter on LOD0).
+        nv = w @ n_cam[k]
+        nv_len = np.maximum(np.linalg.norm(nv, axis=-1, keepdims=True), 1e-6)
+        nv = nv / nv_len
         bark = 1.0 if c[0, 0] * 15 < 0.5 or abs(c[0, 0] * 15 - PALE) < 0.5 else 0.0
+        if bark < 0.5:
+            nv[..., 1] = np.where(nv[..., 1] < 0.0, nv[..., 1] * 0.30, nv[..., 1]) + 0.14
+        nv[..., 2] = np.maximum(nv[..., 2], 0.18)
+        nv = nv / np.maximum(np.linalg.norm(nv, axis=-1, keepdims=True), 1e-6)
         sl = (slice(lo[1], hi[1]), slice(lo[0], hi[0]))
         rgb[sl][ok] = np.stack([shade, thin, np.full_like(shade, bark)], -1)[ok]
-        depth[sl][ok] = z[ok]; a[sl][ok] = 1
-    small = lambda v: v.reshape(FAR_H, 2, FAR_W, 2, -1).mean((1, 3))
+        nrm[sl][ok] = nv[ok]
+        depth[sl][ok] = z[ok]
+        a[sl][ok] = 1.0
+    # Add subtle leaf-clump micro-normal relief from the 2x supersampled leaf brightness (zero runtime cost)
+    # so mid-range broadleaf crowns keep tufted foliage texture instead of reading as smooth domes.
+    lum = rgb[..., 0]
+    gx = np.zeros_like(lum)
+    gy = np.zeros_like(lum)
+    gx[:, 1:-1] = (lum[:, 2:] - lum[:, :-2]) * 0.5
+    gy[1:-1, :] = (lum[:-2, :] - lum[2:, :]) * 0.5   # +y is up in image coords
+    valid_x = np.zeros_like(a)
+    valid_y = np.zeros_like(a)
+    valid_x[:, 1:-1] = a[:, 2:] * a[:, :-2] * a[:, 1:-1]
+    valid_y[1:-1, :] = a[:-2, :] * a[2:, :] * a[1:-1, :]
+    foliage_mask = (1.0 - rgb[..., 2]) * a
+    bump = 1.35 * foliage_mask
+    nrm[..., 0] -= gx * valid_x * bump
+    nrm[..., 1] -= gy * valid_y * bump
+    nrm[..., 2] = np.maximum(nrm[..., 2], 0.14)
+    nrm = nrm / np.maximum(np.linalg.norm(nrm, axis=-1, keepdims=True), 1e-6)
+    small = lambda v: v.reshape(out_h, 2, out_w, 2, -1).mean((1, 3))
     aa = small(a[..., None])
     col = small(rgb * a[..., None]) / np.maximum(aa, 1e-3)
-    mean = (rgb * a[..., None]).sum((0, 1)) / max(a.sum(), 1)
-    col = np.where(aa > 0.02, col, mean)
-    aa[:3] = 0; aa[:, :3] = 0; aa[:, -3:] = 0
-    return np.concatenate([np.clip(col, 0, 1), aa], -1)
+    mean_col = (rgb * a[..., None]).sum((0, 1)) / max(float(a.sum()), 1.0)
+    col = _dilate_rgba(np.where(aa > 0.02, col, 0.0), (aa > 0.02).astype(np.float32), mean_col)
+    n_avg = small(nrm * a[..., None])
+    n_len = np.linalg.norm(n_avg, axis=-1, keepdims=True)
+    n_unit = np.where(n_len > 1e-3, n_avg / np.maximum(n_len, 1e-3), np.array([0.0, 0.35, 0.9367], np.float32))
+    n_enc = _dilate_rgba(np.clip(n_unit * 0.5 + 0.5, 0.0, 1.0), (aa > 0.02).astype(np.float32), np.array([0.5, 0.675, 0.968], np.float32))
+    # Re-normalize after blur dilation so every texel holds a valid unit normal.
+    nv_d = n_enc * 2.0 - 1.0
+    nv_d = nv_d / np.maximum(np.linalg.norm(nv_d, axis=-1, keepdims=True), 1e-4)
+    n_out = np.concatenate([np.clip(nv_d * 0.5 + 0.5, 0.0, 1.0), np.ones_like(aa)], -1)
+    pad = 2 if out_w <= 128 else 3
+    aa[:pad] = 0; aa[-pad:] = 0; aa[:, :pad] = 0; aa[:, -pad:] = 0
+    return np.concatenate([np.clip(col, 0.0, 1.0), aa], -1), n_out
 
 
 # --- Files ------------------------------------------------------------------------------------
@@ -745,23 +838,34 @@ def main():
     leaves = atlas()
     save(leaves, "leaves.png")
     far = np.zeros((FAR_DOWN * FAR_H, FAR_ACROSS * FAR_W, 4), np.float32)
+    far_n = np.zeros((FAR_DOWN * FAR_H, FAR_ACROSS * FAR_W, 4), np.float32)
+    far_high = np.zeros((FAR_DOWN * HIGH_H, FAR_ACROSS * HIGH_W, 4), np.float32)
+    far_high_n = np.zeros((FAR_DOWN * HIGH_H, FAR_ACROSS * HIGH_W, 4), np.float32)
     families = {}
     for key in sorted(BOUNDS):
         fam, var = key.split("/")
         near = build(key, 0)
         if fam in PICTURED:
-            mid = Mesh(0); cards(mid, BOUNDS[key], TREES.index(key), 4)
+            mid = Mesh(0); cards(mid, BOUNDS[key], TREES.index(key))
         else:
             mid = build(key, 1)
         items = [("LOD0", near), ("LOD1", mid)]
         if key in TREES:
             tile = TREES.index(key)
             y, x = divmod(tile, FAR_ACROSS)
-            far[y * FAR_H:(y + 1) * FAR_H, x * FAR_W:(x + 1) * FAR_W] = picture(near, BOUNDS[key], leaves)
+            f_col, f_nrm = picture(near, BOUNDS[key], leaves, 0.0, FAR_W, FAR_H)
+            far[y * FAR_H:(y + 1) * FAR_H, x * FAR_W:(x + 1) * FAR_W] = f_col
+            far_n[y * FAR_H:(y + 1) * FAR_H, x * FAR_W:(x + 1) * FAR_W] = f_nrm
+            h_col, h_nrm = picture(near, BOUNDS[key], leaves, HIGH_PITCH_DEG, HIGH_W, HIGH_H)
+            far_high[y * HIGH_H:(y + 1) * HIGH_H, x * HIGH_W:(x + 1) * HIGH_W] = h_col
+            far_high_n[y * HIGH_H:(y + 1) * HIGH_H, x * HIGH_W:(x + 1) * HIGH_W] = h_nrm
             c = Mesh(0); cards(c, BOUNDS[key], tile); items.append(("CARD", c))
         print("%-24s %s" % (key, "  ".join("%s %d" % (n, len(m.i) // 3) for n, m in items)))
         families.setdefault(fam, []).extend(("%s_%s_%s" % (fam, var, n), m) for n, m in items)
     save(far, "far.png")
+    save(far_n, "far_normal.png")
+    save(far_high, "far_high.png")
+    save(far_high_n, "far_high_normal.png")
     for fam, meshes in families.items():
         if not only or fam in only:
             glb(os.path.join(OUT, fam + ".glb"), meshes)

@@ -189,7 +189,8 @@ static func material(main: Node, kind: int) -> ShaderMaterial:
 	if _palette == null:
 		_palette = SceneryPalette.texture()
 	var m := ShaderMaterial.new()
-	m.shader = load("res://assets/shaders/scenery.gdshader")
+	var solid := kind != 0 and kind != 7
+	m.shader = load("res://assets/shaders/scenery_solid.gdshader" if solid else "res://assets/shaders/scenery.gdshader")
 	m.set_shader_parameter("palette", _palette)
 	m.set_shader_parameter("kind", kind)
 	_materials[key] = m
@@ -215,6 +216,9 @@ static func plant_material(main: Node, family: String) -> ShaderMaterial:
 	m.set_shader_parameter("palette", _palette)
 	m.set_shader_parameter("leaves", load("res://assets/art/foliage/leaves.png"))
 	m.set_shader_parameter("far_trees", load("res://assets/art/foliage/far.png"))
+	m.set_shader_parameter("far_normal", load("res://assets/art/foliage/far_normal.png"))
+	m.set_shader_parameter("far_high", load("res://assets/art/foliage/far_high.png"))
+	m.set_shader_parameter("far_high_normal", load("res://assets/art/foliage/far_high_normal.png"))
 	m.set_shader_parameter("cover", cover)
 	m.set_shader_parameter("palm", palm)
 	_materials[key] = m
@@ -232,6 +236,9 @@ static func grove_material(main: Node) -> ShaderMaterial:
 		m.shader = load("res://assets/shaders/grove.gdshader")
 		m.set_shader_parameter("palette", _palette)
 		m.set_shader_parameter("far_trees", load("res://assets/art/foliage/far.png"))
+		m.set_shader_parameter("far_normal", load("res://assets/art/foliage/far_normal.png"))
+		m.set_shader_parameter("far_high", load("res://assets/art/foliage/far_high.png"))
+		m.set_shader_parameter("far_high_normal", load("res://assets/art/foliage/far_high_normal.png"))
 		_materials[KEY] = m
 	_ensure_globe_material(main, KEY, _materials[KEY])
 	return _materials[KEY]

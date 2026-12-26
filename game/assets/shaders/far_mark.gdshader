@@ -1,6 +1,6 @@
 // Far-range raid/abandoned mark shader for SocietyView (_marks_mm):
 // Full disc visibility from orbit (places_on < 0.5); inside RegionView with
-// PlacesView active (places_on >= 0.5), smoothly fades in over 540-700 km as
+// PlacesView active (places_on >= 0.5), smoothly fades in over 22-42 km as
 // PlacesView 3D ruins/LOD1 fade out.
 shader_type spatial;
 render_mode cull_disabled, depth_draw_never, blend_mix;
@@ -9,7 +9,7 @@ global uniform float u_zoom_blend;
 
 uniform float places_on = 0.0;
 uniform float planet_km = 6371.0;
-uniform vec2 mark_handoff_km = vec2(540.0, 700.0);
+uniform vec2 mark_handoff_km = vec2(22.0, 42.0);
 uniform vec3 sun_dir = vec3(1.0, 0.0, 0.0);
 uniform float day_night = 1.0;
 uniform float night_level = 0.03;

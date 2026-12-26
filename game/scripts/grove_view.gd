@@ -501,11 +501,14 @@ static func _make(biome: int, kind: int) -> ArrayMesh:
 		var base := verts.size()
 		var at := stems[(t * 7) % TREES]   # the mix is walked in order: strew it
 		var own := SceneryView._hash3(t, biome, 509)
+		var hy := maxf(0.5 * (top - foot), 1e-4)
+		var nz := clampf(hy / (hy + maxf(half, 1e-4)), 0.05, 0.95)
+		var nr := sqrt(maxf(1.0 - nz * nz, 1e-6)) * 0.70710678
 		for c in 4:
 			var right := c == 1 or c == 2
 			var high := c >= 2
 			verts.append(Vector3(half if right else -half, top if high else foot, 0.0) * SIZE)
-			normals.append(Vector3(0.75 if right else -0.75, 0.85 if high else 0.25, 0.0))
+			normals.append(Vector3(nr if right else -nr, nr if high else -nr, nz))
 			uvs.append(Vector2(u_hi.x if right else u_lo.x, u_lo.y if high else u_hi.y))
 			colours.append(Color(1.0 / 15.0, 1.0, 1.0 if e[0] == "tree_broadleaf" else 0.0, 0.5))
 			stem.append_array([at.x, at.y, own, float((t * 7) % TREES)])

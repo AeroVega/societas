@@ -832,7 +832,7 @@ func apply_quality() -> void:
 		_far_towns_mat.set_shader_parameter("planet_km", pkm)
 	if _marks_mat != null:
 		_marks_mat.set_shader_parameter("planet_km", pkm)
-		_marks_mat.set_shader_parameter("mark_handoff_km", Vector2(540.0, 700.0) * rs)
+		_marks_mat.set_shader_parameter("mark_handoff_km", Vector2(22.0, 42.0) * rs)
 	if scenery:
 		scenery.apply_quality()
 	if places:

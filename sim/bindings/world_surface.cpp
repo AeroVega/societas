@@ -63,11 +63,30 @@ Array SimCore::surface_cut(const PackedInt64Array &roots, const PackedInt64Array
         if (drawn.insert(k.pack()).second && k.level == kRoot) queue.push_back(k);
     }
     const auto focus = core::normalize(to_core(target));
+    std::unique_lock<std::mutex> cache_lock(patch_mutex_, std::defer_lock);
+    auto should_prune = [&](const SurfaceKey &k) -> bool {
+        if (k.level < 11) return false;
+        if (!cache_lock.owns_lock()) cache_lock.lock();
+        const auto it = tile_heights_cache_.find(k.pack());
+        if (it == tile_heights_cache_.end() || !it->second) return false;
+        const bool deep_sea = it->second->all_deep_sea;
+        const bool flat = k.level >= 13 && it->second->flat_inland;
+        if (!deep_sea && !flat) return false;
+        // Require every same-level neighbor to share the pruning class so 2:1 balance
+        // never caps an adjacent coastline, hill, lake, or river channel below L16.
+        for (int edge = 0; edge < 4; ++edge) {
+            const auto nit = tile_heights_cache_.find(core::tile_neighbor(k, edge).pack());
+            if (nit == tile_heights_cache_.end() || !nit->second) return false;
+            if (deep_sea ? !nit->second->all_deep_sea : !nit->second->flat_inland) return false;
+        }
+        return true;
+    };
     for (size_t i = 0; i < queue.size(); ++i) {
         const SurfaceKey k = queue[i];
         if (k.level >= kFinest) continue;
         const double span = core::kPi * 0.5 / (1 << k.level);
         if (distance > 2.4 * span || core::length(core::tile_center_dir(k) - focus) > 1.55 * span) continue;
+        if (should_prune(k)) continue;
         bool split = drawn.count(k.pack()) != 0;
         for (int j = 0; j < 4; ++j) {
             const SurfaceKey child{k.face, k.level + 1, 2 * k.tx + j % 2, 2 * k.ty + j / 2};

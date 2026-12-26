@@ -11,6 +11,9 @@ global uniform vec3 u_world_origin;
 uniform sampler2D palette : source_color, filter_nearest, repeat_disable;
 uniform sampler2D leaves : filter_linear_mipmap_anisotropic, repeat_disable;
 uniform sampler2D far_trees : filter_linear_mipmap, repeat_disable;
+uniform sampler2D far_normal : filter_linear_mipmap, repeat_disable;
+uniform sampler2D far_high : filter_linear_mipmap, repeat_disable;
+uniform sampler2D far_high_normal : filter_linear_mipmap, repeat_disable;
 uniform bool palm = false;            // palms keep to green
 uniform bool cover = false;           // ground cover (grass, reeds, bushes, flowers), not trees
 uniform float society_season = 1.0;
@@ -30,6 +33,40 @@ varying flat int v_flags;
 varying vec3 v_up;
 varying vec3 v_n;
 varying vec3 v_at;            // the model's own metres, for bark
+varying flat vec3 v_bill_side;
+varying flat vec3 v_bill_up;
+varying flat int v_high;
+
+const float HIGH_PITCH = 0.802851456;   // 46 deg (HIGH_PITCH_DEG in foliage.py)
+
+// Orients a single-quad tree impostor toward `to_eye` and tilts to HIGH_PITCH (46 deg)
+// when viewed from above. Switches side/high texture per tree (by `seed`) over 35..46 deg so
+// the fragment shader always samples one pair (2 taps, never 4) with zero pop across a forest.
+vec3 place_impostor(vec3 root, vec3 up, vec3 to_eye, vec3 v_pos, vec3 v_nrm, vec2 scale_xy, float sway_x, float seed,
+		out vec3 bill_side, out vec3 bill_up, out int use_high) {
+	float sx = v_nrm.x >= 0.0 ? 1.0 : -1.0;
+	float sy = v_nrm.y >= 0.0 ? 1.0 : -1.0;
+	float abs_x = abs(v_pos.x);
+	float half_w = abs_x * scale_xy.x;
+	float t = clamp(v_nrm.z, 0.05, 0.95);
+	float hy_base = abs_x * t / (1.0 - t);
+	float yc = (v_pos.y - sy * hy_base) * scale_xy.y;
+	float hy = hy_base * scale_xy.y;
+	vec3 raw_side = cross(up, to_eye);
+	float sl = length(raw_side);
+	bill_side = sl > 1e-4 ? raw_side / sl
+		: normalize(cross(up, abs(up.y) < 0.9 ? vec3(0.0, 1.0, 0.0) : vec3(1.0, 0.0, 0.0)));
+	vec3 toward = cross(bill_side, up);
+	float view_sin = clamp(dot(to_eye, up), 0.0, 1.0);
+	float switch_sin = mix(0.58, 0.72, hash11(seed * 23.0 + 0.17));
+	use_high = view_sin >= switch_sin ? 1 : 0;
+	float pitch = use_high != 0 ? HIGH_PITCH : 0.0;
+	float cp = cos(pitch);
+	float sp = sin(pitch);
+	bill_up = up * cp - toward * sp;
+	float hy_now = hy * cp + half_w * sp;
+	return root + up * yc + bill_side * (sx * half_w + (sy > 0.0 ? sway_x : 0.0)) + bill_up * (sy * hy_now);
+}
 
 #ifdef GROVE
 uniform float tree_unit = 1.57e-7;     // a metre of a tree, in planet radii
@@ -68,16 +105,17 @@ void vertex() {
 	v_look = vec3(COLOR.g, VERTEX.y, seed);
 	v_at = VERTEX;
 	v_n = v_up;
+	v_bill_side = vec3(1.0, 0.0, 0.0);
+	v_bill_up = v_up;
+	v_high = 0;
 	if (scale <= 0.0) {
 		VERTEX = vec3(0.0);
 	} else {
 		if (cell >= 0) v_kind.w = season_ice(fetch_a(cell).a, fetch_d(cell).a, v_up);
 		vec3 to_eye = normalize(eye - root);
-		vec3 side = normalize(cross(v_up, to_eye));
-		vec3 toward = cross(side, v_up);
 		float size = tree_unit * scale * (0.82 + 0.40 * hash11(seed * 77.0));
-		v_n = normalize(side * NORMAL.x + v_up * NORMAL.y + toward * 0.35);
-		VERTEX = root + (side * VERTEX.x + v_up * VERTEX.y) * size;
+		VERTEX = place_impostor(root, v_up, to_eye, VERTEX, NORMAL, vec2(size), 0.0, seed, v_bill_side, v_bill_up, v_high);
+		v_n = v_up;
 	}
 	MODELVIEW_MATRIX = VIEW_MATRIX;
 }
@@ -103,7 +141,8 @@ void vertex() {
 		if (fract(seed * 7.31 + 0.19) > mix(1.0, 0.5, thin)) scale = 0.0;
 	}
 	if (scale > 0.0 && (v_flags & CLEARABLE) != 0 && cell >= 0 && society_on > 0.0 && tree_cleared(v_up, cell, seed)) scale = 0.0;
-	vec3 size = vec3(scale * grow);
+	float eff_grow = grow > 1.01 ? mix(1.0, grow, smoothstep(near_d, near_d + max(far_d - near_d, 1e-6) * 0.28, cam_d)) : grow;
+	vec3 size = vec3(scale * eff_grow);
 	if (scale > 0.0 && life_grow > 0.0 && cell >= 0) {
 		float grown = stand_grown(fetch_f(cell).x, v_up, cover ? 0.02 + 0.20 * hash11(seed * 53.0) : 0.10 + 0.25 * hash11(seed * 53.0), cover ? 0.22 : 0.45);
 		size *= growing(grown);
@@ -113,6 +152,9 @@ void vertex() {
 	v_look = vec3(COLOR.g, 0.0, seed);
 	v_n = v_up;
 	v_at = VERTEX;
+	v_bill_side = vec3(1.0, 0.0, 0.0);
+	v_bill_up = v_up;
+	v_high = 0;
 	if (scale <= 0.0) {
 		VERTEX = vec3(0.0);
 	} else {
@@ -120,21 +162,37 @@ void vertex() {
 		v_look.y = VERTEX.y;
 		float t = u_planet_time;
 		float ph = seed * 6.283;
-		if ((v_flags & SWAY) != 0) {
-			// The whole crown leans with the gusts that cross the land; its leaves shiver in them.
-			float h = max(VERTEX.y, 0.0);
-			float gust = 0.55 + 0.45 * sin(t * 0.37 + dot(origin, vec3(9.0e4, 7.0e4, 8.0e4)));
-			VERTEX.xz += COLOR.b * gust * (vec2(sin(t * 0.9 + ph), cos(t * 0.71 + ph * 1.3)) * (0.07 + 0.012 * h)
-				+ 0.045 * vec2(sin(t * 3.7 + VERTEX.x * 2.1 + ph), cos(t * 4.3 + VERTEX.z * 2.3)));
-		}
-		if (!cover) {
-			// The same spread and lean as the shape the placement cleared the ground for (scenery.gdshader).
+		bool is_impostor = COLOR.a > 0.25 && COLOR.a <= 0.75;
+		if (is_impostor) {
+			float unit_m = length(MODEL_MATRIX[1].xyz);
 			float habit = hash11(seed * 77.0);
-			VERTEX.xz *= mix(0.88, 1.26, habit) + step(12.5, ic.y) * 0.21;
-			VERTEX.xz += max(VERTEX.y, 0.0) * vec2(habit - 0.5, hash11(habit * 3.6) - 0.5) * 0.135;
+			float spread = cover ? 1.0 : (mix(0.88, 1.26, habit) + step(12.5, ic.y) * 0.21);
+			float sway_x = 0.0;
+			if ((v_flags & SWAY) != 0) {
+				float gust = 0.55 + 0.45 * sin(t * 0.37 + dot(origin, vec3(9.0e4, 7.0e4, 8.0e4)));
+				sway_x = COLOR.b * gust * sin(t * 0.9 + ph) * (0.07 + 0.012 * max(VERTEX.y, 0.0)) * unit_m * size.x;
+			}
+			vec3 to_eye = is_shadow ? normalize(sun_dir) : normalize(MAIN_CAM_INV_VIEW_MATRIX[3].xyz - origin);
+			VERTEX = place_impostor(origin, v_up, to_eye, VERTEX, NORMAL,
+				vec2(unit_m * size.x * spread, unit_m * size.y), sway_x, seed, v_bill_side, v_bill_up, v_high);
+			MODELVIEW_MATRIX = VIEW_MATRIX;
+		} else {
+			if ((v_flags & SWAY) != 0) {
+				// The whole crown leans with the gusts that cross the land; its leaves shiver in them.
+				float h = max(VERTEX.y, 0.0);
+				float gust = 0.55 + 0.45 * sin(t * 0.37 + dot(origin, vec3(9.0e4, 7.0e4, 8.0e4)));
+				VERTEX.xz += COLOR.b * gust * (vec2(sin(t * 0.9 + ph), cos(t * 0.71 + ph * 1.3)) * (0.07 + 0.012 * h)
+					+ 0.045 * vec2(sin(t * 3.7 + VERTEX.x * 2.1 + ph), cos(t * 4.3 + VERTEX.z * 2.3)));
+			}
+			if (!cover) {
+				// The same spread and lean as the shape the placement cleared the ground for (scenery.gdshader).
+				float habit = hash11(seed * 77.0);
+				VERTEX.xz *= mix(0.88, 1.26, habit) + step(12.5, ic.y) * 0.21;
+				VERTEX.xz += max(VERTEX.y, 0.0) * vec2(habit - 0.5, hash11(habit * 3.6) - 0.5) * 0.135;
+			}
+			VERTEX *= size;
+			v_n = normalize((MODEL_MATRIX * vec4(NORMAL, 0.0)).xyz);
 		}
-		VERTEX *= size;
-		v_n = normalize((MODEL_MATRIX * vec4(NORMAL, 0.0)).xyz);
 	}
 }
 #endif
@@ -152,13 +210,23 @@ void fragment() {
 	vec4 leaf = vec4(0.62, 0.0, 0.0, 1.0);
 	bool bark = slot == 0 || slot == 3;
 	float bark_mix = bark ? 1.0 : 0.0;
+	vec3 nws = normalize(v_n);
 	if (v_kind.z > 0.75) {
 		leaf = texture(leaves, UV);
 	} else if (v_kind.z > 0.25) {
-		leaf = texture(far_trees, UV);
+		vec3 tn;
+		if (v_high == 0) {
+			leaf = texture(far_trees, UV);
+			tn = texture(far_normal, UV).rgb * 2.0 - 1.0;
+		} else {
+			leaf = texture(far_high, UV);
+			tn = texture(far_high_normal, UV).rgb * 2.0 - 1.0;
+		}
 		bark_mix = leaf.b;
-		shade *= leaf.r * 1.05;       // the whole tree's light and shade is in the picture
-		leaf = vec4(0.40 + 0.45 * leaf.r, leaf.g * 0.6, 0.0, leaf.a);
+		shade *= leaf.r;       // unlit crown ambient occlusion; real sun/sky lighting uses the normal map below
+		leaf = vec4(0.40 + 0.45 * leaf.r, leaf.g * 0.85, 0.0, leaf.a);
+		vec3 bill_fwd = normalize(cross(v_bill_side, v_bill_up));
+		nws = normalize(v_bill_side * tn.x + v_bill_up * tn.y + bill_fwd * tn.z);
 	}
 	ALPHA = leaf.a;
 	// Cut out, and nothing softer: a material that smooths its cut edge is drawn with the transparent
@@ -211,7 +279,6 @@ void fragment() {
 		col = mix(col, wood * (v_kind.z > 0.25 ? 0.5 + leaf.r : 1.0), bark_mix);
 	}
 
-	vec3 nws = normalize(v_n);
 	// Snow lies on the tops and in the forks.
 	float ice = v_kind.w;
 	if (ice > 0.15) {

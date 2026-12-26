@@ -67,6 +67,7 @@ var _in_flight := {}            # int key -> worker task Dict
 var _completed: Array = []
 var _free_nodes: Array[MeshInstance3D] = []
 var _active_nodes := {}         # int key -> MeshInstance3D
+var _node_morph := {}           # MeshInstance3D instance_id -> last sent tile_morph Vector3
 var _l6_active := {}            # Vector3i(face, tx, ty) -> stitch mask
 var _upgraded_l6: Array = []    # Array[Vector3i]
 var _drawn_signature := ""
@@ -138,14 +139,30 @@ func _stand_in() -> void:
 
 static func corner_mesh() -> ArrayMesh:
 	var zero := PackedFloat32Array([0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0])
+	var zero2 := PackedByteArray()
+	zero2.resize(3 * 4)
 	var corner := []
 	corner.resize(Mesh.ARRAY_MAX)
 	corner[Mesh.ARRAY_VERTEX] = PackedVector3Array([Vector3.ZERO, Vector3.RIGHT, Vector3.UP])
 	corner[Mesh.ARRAY_NORMAL] = PackedVector3Array([Vector3.BACK, Vector3.BACK, Vector3.BACK])
 	corner[Mesh.ARRAY_CUSTOM0] = zero
 	corner[Mesh.ARRAY_CUSTOM1] = zero
+	corner[Mesh.ARRAY_CUSTOM2] = zero2
+	corner[Mesh.ARRAY_COLOR] = PackedColorArray([
+		Color(0.5, 0.5, 1.0, 0.0), Color(0.5, 0.5, 1.0, 0.0), Color(0.5, 0.5, 1.0, 0.0)
+	])
 	corner[Mesh.ARRAY_TEX_UV] = PackedVector2Array([Vector2.ZERO, Vector2.ZERO, Vector2.ZERO])
 	return _laid_out(corner, PackedInt32Array([0, 1, 2]))
+
+
+static func _tile_morph_for(level: int, split_factor: float, finer_mask: int) -> Vector3:
+	if level <= 3:
+		return Vector3.ZERO
+	var span_p := PI * 0.5 / float(1 << (level - 1))
+	if level <= 6:
+		var d_split := split_factor * span_p
+		return Vector3(d_split * 0.68, d_split * 1.02, float(finer_mask))
+	return Vector3(span_p * 1.35, span_p * 2.35, float(finer_mask))
 
 
 func _terrain_shader() -> Shader:
@@ -217,6 +234,15 @@ func _on_settings_changed() -> void:
 		_near_material.shader = near_sh
 	for m in [_material, _interior_material, _close_material, _near_material]:
 		m.set_shader_parameter("aerial_detail", GraphicsQuality.level() == GraphicsQuality.HIGH)
+	var split_factor := float(GraphicsQuality.value("tile_split"))
+	for i in mini(_tiles.size(), _tile_entries.size()):
+		var e: Dictionary = _tile_entries[i]
+		var node := _tiles[i]
+		var morph_vec := _tile_morph_for(int(e["level"]), split_factor, int(e.get("finer_mask", 0)))
+		var nid := node.get_instance_id()
+		if _node_morph.get(nid) != morph_vec:
+			_node_morph[nid] = morph_vec
+			node.set_instance_shader_parameter("tile_morph", morph_vec)
 	_apply_globe_ground()
 
 
@@ -598,11 +624,14 @@ static func _laid_out(src: Array, indices: PackedInt32Array) -> ArrayMesh:
 	data[Mesh.ARRAY_NORMAL] = src[Mesh.ARRAY_NORMAL]
 	data[Mesh.ARRAY_CUSTOM0] = src[Mesh.ARRAY_CUSTOM0]
 	data[Mesh.ARRAY_CUSTOM1] = src[Mesh.ARRAY_CUSTOM1]
+	data[Mesh.ARRAY_CUSTOM2] = src[Mesh.ARRAY_CUSTOM2]
+	data[Mesh.ARRAY_COLOR] = src[Mesh.ARRAY_COLOR]
 	# The ground's metres on its cube face, for the close surface detail (surface_detail.gdshaderinc).
 	data[Mesh.ARRAY_TEX_UV] = src[Mesh.ARRAY_TEX_UV]
 	data[Mesh.ARRAY_INDEX] = indices
 	var flags := (Mesh.ARRAY_CUSTOM_RGBA_FLOAT << Mesh.ARRAY_FORMAT_CUSTOM0_SHIFT) | \
-		(Mesh.ARRAY_CUSTOM_RGBA_FLOAT << Mesh.ARRAY_FORMAT_CUSTOM1_SHIFT)
+		(Mesh.ARRAY_CUSTOM_RGBA_FLOAT << Mesh.ARRAY_FORMAT_CUSTOM1_SHIFT) | \
+		(Mesh.ARRAY_CUSTOM_RG_HALF << Mesh.ARRAY_FORMAT_CUSTOM2_SHIFT)
 	var mesh := ArrayMesh.new()
 	mesh.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, data, [], {}, flags)
 	return mesh
@@ -947,8 +976,10 @@ func _apply_drawn_list(draw_list: Array[Dictionary], sig: String) -> void:
 
 	var commit: Dictionary = main.sim.commit_terrain_tiles(c_faces, c_levels, c_txs, c_tys)
 	var stitches: PackedByteArray = commit.get("stitch_masks", PackedByteArray())
+	var finer_masks: PackedByteArray = commit.get("finer_masks", PackedByteArray())
 	var cover_bytes: PackedByteArray = commit.get("tile_cover", PackedByteArray())
 	terrain_revision = int(commit.get("revision", terrain_revision))
+	var split_factor := float(GraphicsQuality.value("tile_split"))
 
 	var next_nodes := {}
 	var next_tiles: Array[MeshInstance3D] = []
@@ -979,6 +1010,7 @@ func _apply_drawn_list(draw_list: Array[Dictionary], sig: String) -> void:
 		var e: Dictionary = draw_list[i]
 		var k := int(e["key"])
 		var smask := int(stitches[i]) if i < stitches.size() else 0
+		var fmask := int(finer_masks[i]) if i < finer_masks.size() else 0
 		var node: MeshInstance3D = _active_nodes[k] if _active_nodes.has(k) else null
 		var is_new := node == null
 		if is_new:
@@ -1012,6 +1044,12 @@ func _apply_drawn_list(draw_list: Array[Dictionary], sig: String) -> void:
 			var near := Vector3.ZERO.clamp(box.position, box.end).length()
 			var far := box.position.abs().max(box.end.abs()).length()
 			node.extra_cull_margin = maxf(absf(near - 1.0), absf(far - 1.0)) * (Globe.EXAGGERATION / EXAGGERATION - 1.0)
+		e["finer_mask"] = fmask
+		var morph_vec := _tile_morph_for(int(e["level"]), split_factor, fmask)
+		var nid := node.get_instance_id()
+		if _node_morph.get(nid) != morph_vec:
+			_node_morph[nid] = morph_vec
+			node.set_instance_shader_parameter("tile_morph", morph_vec)
 		if node.material_override != want_mat:
 			node.material_override = want_mat
 		if not node.visible:
@@ -1113,6 +1151,7 @@ func forget() -> void:
 	for tile in _free_nodes:
 		tile.queue_free()
 	_free_nodes.clear()
+	_node_morph.clear()
 
 
 func _exit_tree() -> void:
