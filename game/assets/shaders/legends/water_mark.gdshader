@@ -10,6 +10,7 @@ uniform float ahead_m = 0.0;       // how far before the middle that part lies
 uniform float reach_m = 100.0;
 uniform float broken = 0.0;        // how far it stands out of the water, 0..1
 uniform float speed = 1.0;         // metres a second
+uniform float wake = 1.0;          // how strongly its wake's two arms show
 uniform float shown = 1.0;
 uniform float own = 0.0;
 uniform float refrozen = 0.0;
@@ -59,7 +60,7 @@ void fragment() {
 		float arm = exp(-sq((abs(m.x) - open_at) / (1.2 + 0.045 * back))) * step(0.0, back);
 		float fade_back = exp(-back / (reach_m * 0.42));
 		float crest = 0.5 + 0.5 * sin((abs(m.x) * 0.55 + back * 0.32) * 1.1);
-		a += arm * fade_back * smoothstep(0.1, 1.5, speed) * broken * (0.25 + 0.55 * foam * crest);
+		a += arm * fade_back * smoothstep(0.1, 1.5, speed) * broken * (0.25 + 0.55 * foam * crest) * wake;
 		float trail = smoothstep(open_at, open_at * 0.35, abs(m.x)) * step(0.0, back) * fade_back;
 		a += trail * broken * 0.30 * smoothstep(0.3, 1.5, speed) * foam * foam;
 		// Rings that spread from it while it lies still.

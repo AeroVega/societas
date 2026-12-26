@@ -179,9 +179,10 @@ void move(inout vec3 p, inout vec3 n, vec2 uv, vec2 uv2) {
 		}
 		p.z += held * (0.011 * breath + 0.016 * effort * sin(g * 2.0));
 	} else if (kind == 7) {
-		if (limb == 1 || limb == 2) {
-			turn(p, n, hip, Y, -side * hold * (0.26 * sin(T * 0.33) - 0.06));
-			turn(p, n, hip, X, hold * 0.18 * cos(T * 0.33) * effort);
+		if (limb >= 1 && limb <= 4) {      // four long paddles, the hind pair following the fore
+			float ph = T * 0.33 - row * 1.4;
+			turn(p, n, hip, Y, -side * hold * (0.13 * sin(ph) - 0.02));
+			turn(p, n, hip, X, hold * 0.14 * cos(ph) * effort);
 		}
 		if (uv2.y > 0.7) p.xy += vec2(0.010, 0.012) * sin(T * vec2(0.7, 0.55) + p.yx * 5.0);
 		float w = 0.110 * smoothstep(0.1, -1.0, p.y) * (0.3 + 0.7 * effort);
@@ -199,7 +200,7 @@ vec4 hide(vec4 painted, float px, inout vec3 bump) {
 	float fine = texture(noise_tex, q * 0.37 + v_rest.yx * 0.11).r;
 	float near = 1.0 - smoothstep(0.15, 1.2, px);
 	col *= mix(1.0, 0.72 + 0.56 * broad, 0.75);
-	col *= mix(1.0, 0.66 + 0.68 * fine, 0.8 * near);
+	col *= mix(1.0, 0.66 + 0.68 * fine, (kind == 7 ? 0.3 : 0.8) * near);      // (the beyunga is smooth)
 	bump = vec3(dFdx(fine), dFdy(fine), 0.0) * near;
 	return vec4(col, mix(0.86, 0.42, wet));
 }

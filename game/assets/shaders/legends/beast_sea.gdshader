@@ -9,6 +9,8 @@ render_mode cull_disabled, blend_mix, depth_draw_always;
 
 uniform float sink = 0.0;            // metres its back lies under the water's surface (negative: clear of it)
 uniform float murk = 0.10;           // how much a metre of this water hides
+uniform vec3 absorb = vec3(0.34, 0.075, 0.060);   // what a metre of it takes from each colour
+uniform float gleam = 1.0;           // how brightly the light under a moving surface plays on it
 uniform vec3 water : source_color = vec3(0.05, 0.20, 0.24);
 uniform vec3 eye_m = vec3(0.0, 100.0, 0.0);   // the camera in the model's own metres
 uniform float uncharted = 0.0;       // how far the unknown sea is washed out there (region_haze, globe_common.gdshaderinc)
@@ -47,10 +49,12 @@ void fragment() {
 	float over = v_high + swell * 2.0 * lap;                 // the waterline runs up and down it
 	float under = smoothstep(0.10, -0.25, over);
 	float slant = max(v_slant, 0.0);
-	vec3 left = exp(-vec3(0.34, 0.075, 0.060) * slant);
+	vec3 left = exp(-absorb * slant);
 	// Light gathers and spreads under a moving surface.
-	float net = 1.0 - abs(texture(noise_tex, v_rest.xy * 0.09 + vec2(t * 0.021, t * 0.014)).r + texture(noise_tex, v_rest.yx * 0.13 - vec2(t * 0.016, 0.0)).r - 1.0) * 2.4;
-	vec3 wet = col * left * (0.75 + 0.55 * smoothstep(0.5, 1.0, net)) + water * (1.0 - left) * 0.55;
+	float wide = gleam > 1.0 ? 0.28 : 1.0;      // and on a very large one in broader threads
+	float net = 1.0 - abs(texture(noise_tex, v_rest.xy * 0.09 * wide + vec2(t * 0.021, t * 0.014) * wide).r + texture(noise_tex, v_rest.yx * 0.13 * wide - vec2(t * 0.016, 0.0) * wide).r - 1.0) * 2.4;
+	float lifted = step(1.01, gleam);      // a bright one shows the light in threads
+	vec3 wet = col * left * (mix(0.75, 1.0, lifted) + 0.55 * gleam * smoothstep(mix(0.5, 0.68, lifted), 1.0, net)) + water * (1.0 - left) * 0.55;
 	float lum = dot(wet, vec3(0.299, 0.587, 0.114));
 	wet = mix(wet, by_land ? vec3(0.79, 0.86, 0.94) * lum : mix(mix(vec3(lum), vec3(0.93, 0.83, 0.64) * (0.52 + 0.62 * lum), 0.65), vec3(0.80, 0.76, 0.68), 0.15), uncharted);
 	float froth = smoothstep(0.55, 0.15, abs(over)) * smoothstep(0.42, 0.62, texture(noise_tex, v_rest.xy * 0.31 + vec2(t * 0.03, 0.0)).r);

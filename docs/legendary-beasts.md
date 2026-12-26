@@ -92,16 +92,16 @@ Adult measurements are for a planet with Earth's gravity and air. "Home" is the 
 - **People:** peaceful. They learn to knock and wait.
 - **Life:** 110 years.
 
-### Skerryback, of the cold currents
+### The Beyunga, of the cold currents
 
-![A skerryback feeding off a coast](legendary-beasts/skerryback.jpg)
+![A beyunga feeding off a coast](legendary-beasts/beyunga.jpg)
 
-- **Body:** 232 m. A broad, low back crusted with shell and weed, and a mouth like a harbour.
+- **Body:** 232 m from snout to flukes, by far the largest of them. An eyeless, broad-headed swimmer with a ribbed throat, a pale comb in its mouth, four long paddles and a slim tail. A reef of open tubes and shelf-like plates, fringed with straw-gold weed, crusts its head and shoulders.
 - **Home:** 4 million km² of cold water welling up within reach of a coast.
-- **Food and role:** plankton, by the tonne. It feeds the birds and fish that follow it and carries a small reef on its back.
+- **Food and role:** tiny krill-like animals from cool water, by the tonne, which wind into its mouth in rose-gold threads. It feeds the birds and fish that follow it.
 - **Why so large:** the same reasons as the blue whale's: dense food in patches far apart, and water to carry the weight.
 - **Moving:** it lies at the surface like an island, feeds, and dives. The dive takes it off every chart.
-- **People:** peaceful. Fishers learn to follow it for the fish.
+- **People:** passive. Fishers learn to follow it for the fish. Its only danger is its size: it could crush a ship and never know. The simulation does not sink boats yet.
 - **Life:** 400 years. Grown at 60.
 
 ## What carries across the land and water
@@ -117,7 +117,7 @@ The nearest beast can be heard from up to 10 km away. Listen for a few seconds a
 | Mirewallow | A wet, rolling croak as its throat empties |
 | Ornadon | A pair of grinding grunts and the hiss of escaping breath |
 | Gloamstrider | Knuckles on stone, then a low bellow that rolls back from the cave walls |
-| Skerryback | A great breath and a long, falling moan |
+| Beyunga | A great breath and a long, falling moan |
 
 ## What is so, and what people say
 

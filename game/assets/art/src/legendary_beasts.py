@@ -37,7 +37,7 @@ STEP = 0.0075
 
 # True length (metres) of each, and the units it is built in.
 LENGTH = {"furrowback": (136.0, 2.04), "trenchweaver": (184.0, 3.30), "floewinder": (112.0, 2.72), "veilwing": (28.0, 2.10),
-          "mirewallow": (52.0, 2.10), "ornadon": (48.0, 2.72), "gloamstrider": (22.0, 2.40), "skerryback": (232.0, 2.16),
+          "mirewallow": (52.0, 2.10), "ornadon": (48.0, 2.72), "gloamstrider": (22.0, 2.40), "beyunga": (232.0, 2.182),
           "cave_mouth": (16.0, 2.0), "bones": (10.0, 2.0)}      # (bones are laid down at the length of whose they were)
 
 
@@ -1815,90 +1815,356 @@ def gloamstrider():
     return out
 
 
-def skerryback():
-    """An island by accident: broad, slow, crusted with shell and weed, with a mouth like a harbour."""
-    s = Solid((0, -1.14, -0.34), (1.12, 1.06, 0.36), 0.0090)
-    s.tube([(0, 0.985, -0.030, 0.230, 0.040, 0.070), (0, 0.880, -0.020, 0.370, 0.085, 0.130), (0, 0.660, 0.000, 0.455, 0.140, 0.190), (0, 0.360, 0.010, 0.490, 0.185, 0.215), (0, 0.040, 0.010, 0.455, 0.190, 0.205),
-            (0, -0.300, 0.000, 0.330, 0.150, 0.165), (0, -0.620, -0.010, 0.185, 0.095, 0.110), (0, -0.860, -0.012, 0.090, 0.050, 0.055), (0, -0.980, -0.012, 0.050, 0.030, 0.030)][::-1], 0.05, 48)
-    s.ball((0.10, 0.18, 0.150), (0.20, 0.27, 0.075), 0.09)
-    s.ball((0.05, -0.18, 0.130), (0.12, 0.19, 0.065), 0.08)
-    s.ball((0.20, 0.52, 0.110), (0.13, 0.16, 0.060), 0.08)
-    s.ball((0, 0.72, 0.120), (0.055, 0.075, 0.036), 0.04)                           # the blowhole's rim
-    s.ball((0.395, 0.700, -0.020), (0.040, 0.050, 0.040), 0.04)
-    fin = [(0.400, 0.420, -0.110), (0.700, 0.260, -0.170), (1.020, 0.010, -0.190)]
-    fluke = [(0.030, -0.940, -0.012), (0.260, -1.010, -0.012), (0.500, -1.080, -0.006)]
-    chain(s, [(*fin[0], 0.10, 0.150, 0.060), (*fin[1], 0.13, 0.125, 0.030), (*fin[2], 0.080, 0.070, 0.012)], 0.06, 8)
-    chain(s, [(*fluke[0], 0.070, 0.085, 0.030), (*fluke[1], 0.11, 0.075, 0.016), (*fluke[2], 0.07, 0.034, 0.007)], 0.04, 8)
-    s.work()
-    s.tube([(0, 1.060, -0.062, 0.260, 0.012, 0.012), (0, 0.880, -0.060, 0.430, 0.011, 0.011), (0, 0.680, -0.040, 0.520, 0.008, 0.008), (0, 0.560, -0.020, 0.530, 0.006, 0.006)][::-1], 0.010, 18, cut=True)
-    s.ball((0, 0.725, 0.165), (0.016, 0.040, 0.030), 0.006, cut=True)
-    ob = meshed(s, "skerryback")
-    limbs = mirrored([fin, fluke])
+# The Beyunga's hull from snout to the root of the flukes: (y, half width, top, height of its widest part, bottom).
+BEYUNGA_HULL = ((-1.035, 0.004, 0.018, 0.010, 0.002), (-0.975, 0.024, 0.036, 0.010, -0.016), (-0.860, 0.038, 0.046, 0.002, -0.032),
+                (-0.680, 0.060, 0.056, -0.012, -0.056), (-0.480, 0.090, 0.064, -0.025, -0.088), (-0.260, 0.128, 0.080, -0.040, -0.128),
+                (0.000, 0.182, 0.116, -0.045, -0.185), (0.220, 0.226, 0.160, -0.040, -0.218), (0.440, 0.250, 0.188, -0.022, -0.212),
+                (0.660, 0.240, 0.178, 0.000, -0.178), (0.840, 0.194, 0.142, 0.028, -0.128), (0.970, 0.124, 0.108, 0.048, -0.075),
+                (1.032, 0.068, 0.088, 0.056, -0.022), (1.052, 0.038, 0.076, 0.058, 0.010), (1.060, 0.004, 0.062, 0.058, 0.052))
+# Where the lips meet along the side of the head, and how far the mouth stands open under them.
+BEYUNGA_LIP = ((0.40, -0.040), (0.55, -0.014), (0.70, 0.018), (0.86, 0.042), (1.06, 0.058))
+BEYUNGA_GAPE = ((0.50, 0.000), (0.57, 0.006), (0.66, 0.034), (0.80, 0.074), (0.93, 0.084), (1.02, 0.052), (1.06, 0.000))
+# Its two pairs of paddles, the right one of each: its path, then the half width and half thickness along it.
+BEYUNGA_PADDLES = (
+    (((0.150, 0.300, -0.120), (0.330, 0.220, -0.135), (0.525, 0.075, -0.135), (0.700, -0.100, -0.130), (0.805, -0.215, -0.128)),
+     (0.056, 0.078, 0.122, 0.112, 0.008), (0.044, 0.028, 0.017, 0.012, 0.004)),
+    (((0.070, -0.385, -0.055), (0.175, -0.455, -0.062), (0.290, -0.555, -0.062), (0.385, -0.655, -0.058), (0.440, -0.720, -0.056)),
+     (0.028, 0.038, 0.060, 0.055, 0.006), (0.024, 0.016, 0.010, 0.008, 0.003)))
+# The right half of its flukes, the same way.
+BEYUNGA_FLUKE = (((0.000, -0.965, 0.012), (0.085, -1.000, 0.014), (0.180, -1.040, 0.016), (0.255, -1.080, 0.020), (0.305, -1.122, 0.024)),
+                 (0.052, 0.056, 0.043, 0.026, 0.002), (0.020, 0.012, 0.008, 0.005, 0.002))
+# The crust on its head and shoulders: the middle of it, then half its width and half its length.
+BEYUNGA_CRUST = (0.370, 0.200, 0.360)
 
-    def where(p):
-        part, along, hold = limb_marks(p, limbs, 0.35)
-        far = np.abs(p[:, 0]) > np.interp(p[:, 1], [-1.0, -0.86, -0.62, -0.3, 0.04, 0.36, 0.66], [0.04, 0.095, 0.19, 0.335, 0.46, 0.485, 0.47])
-        return part, along, np.where(far, hold, 0.0), far & (part > 0)
 
-    def crusted(p, n):
-        return step(-0.02, 0.09, p[:, 2] + 0.09 * fbm(p * 4.0, 6, 4)) * step(0.1, 0.55, n[:, 2] + 0.25 * fbm(p * 6, 3, 3)) * step(0.98, 0.84, p[:, 1]) * step(-0.75, -0.45, p[:, 1])
-    p, n = el.points(ob)
-    crust = crusted(p, n)
-    d1, d2, own = cells(p, 0.036, 9)
-    e1, e2, own2 = cells(p, 0.090, 10)
-    cone = np.clip(1 - d1 / 0.62, 0, 1) ** 0.7 - 0.8 * step(0.20, 0.06, d1)          # barnacles, open at the top
-    ledge = np.abs(noise(p * np.array([5.0, 5.0, 14.0]), 31))
-    pleat = step(-0.05, -0.13, p[:, 2]) * step(0.2, 0.55, p[:, 1]) * np.sin(p[:, 0] * 150.0)
-    swell(ob, crust * (0.020 * np.maximum(fbm(p * 5.0, 21, 5), -0.2) + 0.012 * cone * (own > 0.35) + 0.018 * step(0.5, 0.2, e1) * (own2 > 0.6) + 0.008 * ledge) + 0.004 * pleat + 0.004 * fbm(p * 6, 2, 4))
-    fewer(ob, 98000)
-    p, n = el.points(ob)
-    part, along, hold, limb = where(p)
-    crust = crusted(p, n)
-    d1, d2, own = cells(p, 0.036, 9)
-    deep, grey, shell, lichen, weed, guano = (0.030, 0.045, 0.052), (0.115, 0.130, 0.128), (0.52, 0.47, 0.38), (0.36, 0.25, 0.075), (0.060, 0.085, 0.026), (0.80, 0.78, 0.72)
-    rgb = mix(grey, deep, np.clip(0.55 + 0.8 * fbm(p * 3.5, 4, 4), 0, 1))
-    rgb = mix(rgb, (0.30, 0.31, 0.29), 0.5 * step(-0.08, -0.2, p[:, 2]) * np.where(limb, 0, 1))
-    rock = mix((0.150, 0.135, 0.112), (0.31, 0.275, 0.215), np.clip(0.5 + 0.9 * fbm(p * 11, 51, 4), 0, 1))
-    rgb = mix(rgb, rock, 0.9 * crust)
-    rgb = mix(rgb, shell, crust * 0.8 * step(0.50, 0.25, d1) * (own > 0.35))
-    rgb = mix(rgb, (0.035, 0.030, 0.026), crust * 0.8 * step(0.16, 0.08, d1) * (own > 0.35))
-    rgb = mix(rgb, weed, 0.85 * step(0.10, 0.02, np.abs(p[:, 2] - 0.045 - 0.04 * fbm(p * 5, 61, 3))) * step(0.0, 0.35, fbm(p * 9, 62, 3) + 0.35) * step(-0.8, -0.5, p[:, 1]) * np.where(limb, 0, 1))
-    rgb = mix(rgb, lichen, 0.65 * crust * step(0.15, 0.45, fbm(p * 6, 71, 4)) * step(0.12, 0.18, p[:, 2]))
-    rgb = mix(rgb, guano, 0.75 * crust * step(0.18, 0.5, fbm(p * 13, 81, 3)) * step(0.17, 0.215, p[:, 2]))
-    comb = step(0.030, 0.006, np.abs(p[:, 2] + 0.060)) * step(0.66, 0.74, p[:, 1])
-    rgb = mix(rgb, (0.36, 0.31, 0.20), 0.6 * comb)
-    eye = np.linalg.norm(np.abs(p) * np.array([1, 0, 0]) + p * np.array([0, 1, 1]) - np.array([0.432, 0.704, -0.016]), axis=1)
-    rgb = mix(rgb, (0.008, 0.008, 0.010), step(0.022, 0.016, eye))
-    el.paint(ob, rgb, np.clip(0.5 - 0.5 * crust, 0, 1), 0.32 + 0.68 * el.open_sky(ob, 0.24, 34))
-    marks(ob, np.where(limb, part, 0), along, hold)
-    # Weed: long straps rooted at the waterline, that spread when it floats.
+def beyunga():
+    """The largest of them: a mild, eyeless giant that strains small shrimp from cold water, with a reef on its
+    head and four paddles each as long as a ship. It does not know what it runs down."""
+    hy, hw, ht, hm, hb = np.array(BEYUNGA_HULL).T
+    lip_y, lip_z = np.array(BEYUNGA_LIP).T
+    gap_y, gap_z = np.array(BEYUNGA_GAPE).T
+    cy, cx, cl = BEYUNGA_CRUST
+    rng = el.rng_of("beyunga")
+    teal, deep, pale_green = np.array((0.050, 0.150, 0.150)), np.array((0.016, 0.055, 0.070)), np.array((0.150, 0.310, 0.250))
+    slate, olive, fleck = np.array((0.120, 0.190, 0.200)), np.array((0.150, 0.170, 0.040)), np.array((0.330, 0.420, 0.360))
+
+    def shape(y):
+        return tuple(float(np.interp(y, hy, c)) for c in (hw, ht, hm, hb))
+
+    def side_x(y, z, power=2.3):
+        w, top, mid, bot = shape(y)
+        high = max((top - mid) if z > mid else (mid - bot), 1e-6)
+        return w * max(1.0 - min(abs(z - mid) / high, 1.0) ** power, 0.0) ** (1.0 / power)
+
+    def crown(x, y):
+        """How high its back stands at (x, y), and whether the crust is there (0 to 1)."""
+        w, top, mid, _ = shape(y)
+        inside = max(1.0 - min(abs(x) / max(w, 1e-6), 1.0) ** 2.3, 0.0) ** (1.0 / 2.3)
+        return mid + (top - mid) * inside
+
+    def crusted(p):
+        q = np.stack([p[:, 0] * 9.0, p[:, 1] * 9.0, np.zeros(len(p))], axis=1)
+        r = np.sqrt((p[:, 0] / cx) ** 2 + ((p[:, 1] - cy) / cl) ** 2) + 0.11 * fbm(q, 5, 3)
+        return step(1.04, 0.90, r) * step(0.02, 0.07, p[:, 2])
+
+    # --- The hull: one loft, its section drawn in along each side where the mouth is. --------------------
+    over, lips, under = 46, 7, 112
+    ys = np.concatenate([np.linspace(-1.035, -0.2, 70), np.linspace(-0.2, 1.0, 215)[1:], np.linspace(1.0, 1.06, 26)[1:]])
+    rings = []
+    for y in ys:
+        w, top, mid, bot = shape(y)
+        z_lip = float(np.interp(y, lip_y, lip_z))
+        gape = float(np.interp(y, gap_y, gap_z))
+        z_lip = min(max(z_lip, bot + 0.004), top - 0.004)
+        z_low = max(z_lip - max(gape, 0.007), bot + 0.002)
+        in_mouth = float(step(0.0, 0.020, np.array([gape]))[0])
+        half = []
+
+        def at(z, scale=1.0):
+            return (side_x(y, z) * scale, z)
+
+        def angle_of(z):
+            high = (top - mid) if z > mid else (mid - bot)
+            s = min(abs(z - mid) / max(high, 1e-6), 1.0) ** (2.3 / 2)
+            return math.asin(s) * (1 if z > mid else -1)
+
+        def round_point(a):
+            c, s = abs(math.cos(a)) ** (2 / 2.3), abs(math.sin(a)) ** (2 / 2.3)
+            return (w * c, mid + s * ((top - mid) if a >= 0 else (bot - mid)))
+
+        # from the top of the back down to the upper lip
+        a_lip = angle_of(z_lip)
+        for i in range(over):
+            half.append(round_point(math.pi / 2 + (a_lip - math.pi / 2) * i / (over - 1)))
+        # in along the palate, down the back of the mouth, out along the floor to the lower lip
+        deep_in = 0.42 * in_mouth
+        for i in range(1, lips + 1):
+            t = i / lips
+            half.append(at(z_lip - 0.08 * gape * t, 1.0 - deep_in * t))
+        for i in range(1, lips + 1):
+            t = i / lips
+            z = z_lip - 0.08 * gape + (z_low - z_lip + 0.16 * gape) * t
+            half.append(at(z, 1.0 - deep_in - 0.05 * in_mouth * math.sin(math.pi * t)))
+        for i in range(1, lips + 1):
+            t = i / lips
+            half.append(at(z_low + 0.08 * gape * (1 - t), 1.0 - deep_in * (1 - t) - 0.035 * in_mouth * t))
+        # the lower lip and round under the belly, ribbed with the throat's long pleats
+        a_low = angle_of(z_low)
+        ahead = float(step(-0.16, 0.16, np.array([y]))[0] * step(1.045, 0.94, np.array([y]))[0])
+        for i in range(1, under + 1):
+            t = i / under
+            x, z = round_point(a_low + (-math.pi / 2 - a_low) * t)
+            fold = abs(math.sin((t * 17.0 + 0.55 * math.sin(y * 2.3)) * math.pi))
+            cut = 1.0 - (0.075 * ahead * float(step(0.015, 0.13, np.array([t]))[0]) * (1.0 - fold ** 0.45))
+            lip_back = 0.965 if i < 3 and in_mouth > 0.5 else 1.0
+            half.append((x * cut * lip_back, mid + (z - mid) * cut if z < mid else z))
+        left = [(-x, z) for x, z in half[-2:0:-1]]
+        rings.append([(x, float(y), z) for x, z in half + left])
+    n = len(rings[0])
+    verts = [v for ring in rings for v in ring]
+    faces = []
+    for r in range(1, len(rings)):
+        for k in range(n):
+            j, m = (r - 1) * n + k, (r - 1) * n + (k + 1) % n
+            faces.append((j, j + n, m + n, m))
+    faces.append(tuple(range(n)))
+    faces.append(tuple(range(len(verts) - n, len(verts)))[::-1])
+    # outward, whichever way round the rings were drawn
+    a, b, c = (np.array([verts[f[i]] for f in faces]) for i in range(3))
+    if np.sum(a * np.cross(b, c)) < 0:
+        faces = [f[::-1] for f in faces]
+    me = bpy.data.meshes.new("beyunga")
+    me.from_pydata(verts, [], faces)
+    me.update()
+    hull = bpy.data.objects.new("beyunga", me)
+    bpy.context.scene.collection.objects.link(hull)
+    el.smooth(hull)
+
+    # --- Paddles and flukes: flat lofts along a path. ---------------------------------------------------
+    def paddle(name, path, wide, thick, side, rows=54, cols=36):
+        line = spline([(*q, 0, 0, 0) for q in path], rows)[:, :3]
+        at_t = np.linspace(0, 1, len(path))
+        verts, faces = [], []
+        for r in range(rows):
+            t = r / (rows - 1)
+            d = Vector(line[min(r + 1, rows - 1)] - line[max(r - 1, 0)]).normalized()
+            flat = d.cross(Vector((0, 0, 1))).normalized()
+            up = flat.cross(d).normalized()
+            end = math.sqrt(max(1.0 - step(0.80, 1.0, np.array([t]))[0] ** 2, 0.004))      # a rounded tip
+            half_w = float(np.interp(t, at_t[:-1], wide[:-1])) * end
+            half_t = float(np.interp(t, at_t, thick)) * end
+            for k in range(cols):
+                a = math.tau * k / cols
+                c, s = math.cos(a), math.sin(a)
+                q = Vector(line[r]) + flat * math.copysign(abs(c) ** 0.85, c) * half_w + up * s * half_t * (1.0 if s > 0 else 0.8)
+                verts.append((q.x * side, q.y, q.z))
+                if r:
+                    j, m = (r - 1) * cols + k, (r - 1) * cols + (k + 1) % cols
+                    faces.append((j, m, m + cols, j + cols))
+        faces.append(tuple(range((rows - 1) * cols, rows * cols)))
+        faces.append(tuple(range(cols))[::-1])
+        a, b, c = (np.array([verts[f[i]] for f in faces]) for i in range(3))
+        mid_point = np.array(verts).mean(0)
+        if np.sum((a - mid_point) * np.cross(b - mid_point, c - mid_point)) < 0:
+            faces = [f[::-1] for f in faces]
+        me = bpy.data.meshes.new(name)
+        me.from_pydata(verts, [], faces)
+        me.update()
+        ob = bpy.data.objects.new(name, me)
+        bpy.context.scene.collection.objects.link(ob)
+        el.smooth(ob)
+        return ob
+
+    limbs, parts = [], []
+    for path, wide, thick in (*BEYUNGA_PADDLES, BEYUNGA_FLUKE):
+        for side in (1, -1):
+            limbs.append([(q[0] * side, q[1], q[2]) for q in path])
+            parts.append(paddle("Paddle%d" % len(parts), path, wide, thick, side))
+
+    # --- Paint. -----------------------------------------------------------------------------------------
+    def skin(p, n):
+        warp = p + 0.035 * fbm(p * 4.0, 41, 3)[:, None]
+        rgb = mix(teal, deep, np.clip(0.45 + 0.75 * fbm(warp * 3.2, 4, 4) + 0.25 * step(0.2, 0.9, n[:, 2]), 0, 1))
+        rgb = mix(rgb, slate, step(0.62, 0.92, p[:, 1]) * step(-0.02, 0.07, p[:, 2]))
+        # olive growth in patches along the back, and pale flecks sown through it
+        patch = step(0.02, 0.45, fbm(warp * np.array([11.0, 6.0, 11.0]), 17, 4)) * step(-0.25, 0.45, n[:, 2])
+        rgb = mix(rgb, olive, 0.80 * patch)
+        d1, _, own = cells(p, 0.018, 23)
+        rgb = mix(rgb, fleck, 0.55 * step(0.42, 0.20, d1) * (own > 0.72) * step(-0.3, 0.4, n[:, 2]))
+        streak = step(0.55, 0.95, 1.0 - np.abs(noise(warp * np.array([34.0, 4.0, 34.0]), 29)) * 2.2)
+        rgb = mix(rgb, pale_green, 0.22 * streak)
+        return mix(rgb, pale_green, 0.55 * step(-0.02, -0.13, p[:, 2]) * step(0.3, -0.5, n[:, 2]) + 0.30 * step(-0.04, -0.15, p[:, 2]))
+
+    p, n = el.points(hull)
+    crust = crusted(p)
+    d1, d2, own = cells(p, 0.052, 9)
+    plate = np.clip((d2 - d1) * 3.0, 0, 1)
+    swell(hull, crust * (0.010 + 0.011 * plate + 0.012 * np.maximum(fbm(p * 11.0, 21, 4), -0.3)) + 0.0014 * fbm(p * 14.0, 2, 3))
+    fewer(hull, 84000)
+    p, n = el.points(hull)
+    crust = crusted(p)
+    d1, d2, own = cells(p, 0.052, 9)
+    plate = np.clip((d2 - d1) * 3.0, 0, 1)
+    rgb = skin(p, n)
+    # the pleats' furrows are dark, their ridges catch the light
+    w_, mid_ = np.interp(p[:, 1], hy, hw), np.interp(p[:, 1], hy, hm)
+    bot_ = np.interp(p[:, 1], hy, hb)
+    low = np.clip((mid_ - p[:, 2]) / np.maximum(mid_ - bot_, 1e-6), 0, 1.0)
+    round_ = np.arctan2(low, np.abs(p[:, 0]) / np.maximum(w_, 1e-6)) / (math.pi / 2)
+    z_low = np.interp(p[:, 1], lip_y, lip_z) - np.interp(p[:, 1], gap_y, gap_z)
+    a_low = np.arcsin(np.clip((z_low - mid_) / np.maximum(np.where(z_low > mid_, 0.12, mid_ - bot_), 1e-6), -1, 1)) / (math.pi / 2)
+    t_ = np.clip((a_low + round_) / np.maximum(a_low + 1.0, 1e-6), 0, 1)
+    fold = np.abs(np.sin((t_ * 17.0 + 0.55 * np.sin(p[:, 1] * 2.3)) * math.pi))
+    pleated = step(-0.16, 0.16, p[:, 1]) * step(1.04, 0.94, p[:, 1]) * step(0.01, 0.10, t_) * step(0.0, -0.03, p[:, 2] - z_low)
+    rgb = mix(rgb, deep * 0.25, 0.92 * pleated * step(0.60, 0.12, fold))
+    rgb = mix(rgb, pale_green * 1.25, 0.70 * pleated * step(0.70, 1.0, fold))
+    # inside the mouth: dusk
+    inside = step(0.0, 0.012, np.interp(p[:, 1], gap_y, gap_z)) * step(0.004, -0.002, p[:, 2] - np.interp(p[:, 1], lip_y, lip_z)) * \
+        step(-0.002, 0.004, p[:, 2] - z_low) * step(0.93, 0.86, np.abs(p[:, 0]) / np.maximum([side_x(y, z) for y, z in zip(p[:, 1], p[:, 2])], 1e-6))
+    rgb = mix(rgb, (0.045, 0.030, 0.026), inside)
+    # the crust: fitted grey-buff stone, green where the sea wets its edge
+    rock = mix((0.085, 0.074, 0.050), (0.215, 0.190, 0.135), np.clip(0.5 + 0.9 * fbm(p * 14, 51, 4) + 0.35 * (own - 0.5), 0, 1))
+    rock = mix(rock, (0.030, 0.025, 0.016), 0.75 * step(0.16, 0.03, d2 - d1))
+    rock = mix(rock, (0.090, 0.105, 0.022), 0.80 * step(0.10, 0.04, p[:, 2] + 0.03 * fbm(p * 8, 52, 3)))
+    rock = mix(rock, (0.330, 0.310, 0.250), 0.55 * step(0.25, 0.6, fbm(p * 19, 53, 3)))
+    rgb = mix(rgb, rock, crust)
+    rim = step(1.30, 1.05, np.sqrt((p[:, 0] / cx) ** 2 + ((p[:, 1] - cy) / cl) ** 2) + 0.2 * fbm(p * 13, 54, 3)) * step(0.03, 0.09, p[:, 2])
+    rgb = mix(rgb, olive * 0.85, 0.65 * rim * (1.0 - crust))
+    el.paint(hull, rgb, np.clip(0.5 - 0.5 * crust, 0, 1), 0.34 + 0.66 * el.open_sky(hull, 0.20, 34))
+    marks(hull)
+
+    paddle_reach = 0.30
+    for i, ob in enumerate(parts):
+        p, n = el.points(ob)
+        rgb = skin(p, n)
+        part, along, hold = limb_marks(p, [limbs[i]], paddle_reach)
+        # a pale worn edge and a tip gone darker
+        wide, thick = ((*BEYUNGA_PADDLES, BEYUNGA_FLUKE))[i // 2][1:]
+        half_w = np.interp(along, np.linspace(0, 1, len(wide)), wide)
+        path = spline([(*q, 0, 0, 0) for q in limbs[i]], 80)[:, :3]
+        off = np.array([np.min(np.linalg.norm(path - q, axis=1)) for q in p])
+        edge = step(0.66, 0.96, off / np.maximum(half_w, 0.012))
+        rgb = mix(rgb, fleck, 0.45 * edge)
+        rgb = mix(rgb, olive, 0.6 * step(0.05, 0.4, fbm(p * 9.0, 67, 4)) * step(0.0, 0.5, n[:, 2]) * (1 - edge))
+        el.paint(ob, rgb, 0.5, 0.80 + 0.20 * np.clip(n[:, 2] + 0.6, 0, 1))
+        marks(ob, i + 1, along, hold)
+
+    # --- The reef it carries. ---------------------------------------------------------------------------
+    p, n = el.points(hull)
+    tree = BVHTree.FromPolygons([tuple(v) for v in p], [tuple(f.vertices) for f in hull.data.polygons])
+
+    def ground(x, y):
+        """The hull's skin straight under (x, y), and which way it faces."""
+        hit, normal, _, _ = tree.ray_cast(Vector((x, y, 1.0)), Vector((0, 0, -1)))
+        return (hit, normal) if hit is not None else (Vector((x, y, crown(x, y))), Vector((0, 0, 1)))
+
+    def place(r, a, wob=0.0):
+        k = 1.0 + wob
+        return (cx * r * k * math.cos(a), cy + cl * r * k * math.sin(a))
+
+    # Plates like shelf fungus, ringed, lapping over one another round its edge and here and there inside it.
     w = el.Leaves()
-    rng = el.rng_of("skerry")
-    rim = [(q, k) for q, k, c in zip(p, n, crust) if 0.0 < q[2] < 0.12 and c > 0.25 and -0.5 < q[1] < 0.72]
-    # Colonies of different ages, with smaller shells bedding into the lee of each large cone.
-    reef = el.Leaves()
-    sites = np.flatnonzero((crust > 0.75) & (p[:, 2] > 0.12) & (p[:, 1] < 0.62))
-    for i in range(94):
-        at = rng.choice(sites)
-        r = rng.uniform(0.010, 0.033)
-        cup(reef, p[at], n[at], r, r * 1.35, rock[at], shell)
-        for j in (-1, 1):
-            near = p[at] + np.array([j * r * 0.68, -r * 0.86, 0])
-            root = np.argmin(np.sum((p - near) ** 2, axis=1))
-            cup(reef, p[root], n[root], r * 0.53, r * 0.82, rock[root], shell, 8)
-    shells = reef.make("Reef", 0.06)
-    marks(shells)
-    for i in range(260):
-        q, k = rim[rng.randrange(len(rim))]
-        out_dir = Vector((k[0], k[1] - 0.35, 0.0))
-        if out_dir.length < 0.05:
+
+    def shelf(x, y, radius, lift, shade):
+        root, normal = ground(x, y)
+        up = (Vector(normal) * 0.5 + Vector((0, 0, 1))).normalized()
+        u = up.orthogonal().normalized()
+        v = up.cross(u)
+        sides, bands = 26, 4
+        verts, faces, colors = [], [], []
+        verts.append(root + up * (lift + radius * 0.16))
+        colors.append((0.130, 0.100, 0.056))
+        turn0 = rng.uniform(0, math.tau)
+        for b in range(1, bands + 1):
+            t = b / bands
+            for k in range(sides):
+                a = math.tau * k / sides
+                scallop = 1.0 + 0.13 * math.sin(a * 5 + turn0) * t + 0.08 * math.sin(a * 8 + turn0 * 2) * t
+                droop = radius * (0.16 * (1 - t * t) + 0.05 * math.sin(a * 5 + turn0) * t)
+                verts.append(root + (u * math.cos(a) + v * math.sin(a)) * radius * t * scallop + up * (lift + droop))
+                band = ((0.170, 0.125, 0.065), (0.300, 0.238, 0.140), (0.115, 0.090, 0.056), (0.370, 0.325, 0.220))[b - 1]
+                colors.append(tuple(np.array(band) * shade))
+        for k in range(sides):
+            faces.append((0, 1 + k, 1 + (k + 1) % sides))
+        for b in range(1, bands):
+            for k in range(sides):
+                i0, i1 = 1 + (b - 1) * sides + k, 1 + (b - 1) * sides + (k + 1) % sides
+                faces.append((i0, i0 + sides, i1 + sides, i1))
+        w.add(verts, faces, lambda i: colors[i], 0.02)
+
+    for i in range(46):
+        a = math.tau * (i + rng.uniform(-0.3, 0.3)) / 46
+        x, y = place(rng.uniform(0.86, 1.02), a)
+        shelf(x, y, rng.uniform(0.030, 0.058), rng.uniform(0.004, 0.020), rng.uniform(0.85, 1.15))
+    for i in range(34):
+        x, y = place(math.sqrt(rng.random()) * 0.80, rng.uniform(0, math.tau))
+        shelf(x, y, rng.uniform(0.016, 0.032), rng.uniform(-0.002, 0.005), rng.uniform(0.80, 1.05))
+    shelves = w.make("Shelves", 0.05)
+    marks(shelves)
+
+    # Open tubes of every age, the old ones tall, with young ones crowding their feet.
+    w = el.Leaves()
+    taken = []
+    tries = 0
+    while len(taken) < 72 and tries < 4000:
+        tries += 1
+        x, y = place(math.sqrt(rng.random()) * 0.83, rng.uniform(0, math.tau))
+        r = rng.uniform(0.008, 0.021) * (1.15 if len(taken) < 24 else 0.80)
+        if any(math.hypot(x - q, y - s) < (r + t) * 1.25 for q, s, t in taken):
             continue
+        taken.append((x, y, r))
+        root, normal = ground(x, y)
+        lean = Vector(normal) * 0.55 + Vector((rng.uniform(-0.15, 0.15), rng.uniform(-0.15, 0.15), 0.8))
+        grey = rng.uniform(0.75, 1.15)
+        cup(w, root, lean, r, r * rng.uniform(1.25, 2.1), tuple(np.array((0.120, 0.108, 0.080)) * grey), (0.34, 0.31, 0.23), 13)
+        for j in range(rng.randrange(0, 3)):
+            a = rng.uniform(0, math.tau)
+            near, nn = ground(x + math.cos(a) * r * 1.35, y + math.sin(a) * r * 1.35)
+            cup(w, near, nn, r * 0.45, r * 0.60, tuple(np.array((0.135, 0.120, 0.088)) * grey), (0.31, 0.28, 0.21), 8)
+    tubes = w.make("Tubes", 0.05)
+    marks(tubes)
+
+    # A fringe of straw-gold weed all round it, streaming back.
+    w = el.Leaves()
+    for i in range(820):
+        a = rng.uniform(0, math.tau)
+        r = 1.08 + rng.gauss(0.0, 0.065)
+        x, y = place(r, a, 0.05 * math.sin(a * 7))
+        root, normal = ground(x, y)
+        if root.z < 0.035 or rng.random() < max(math.sin(a), 0.0) ** 4:      # (bare toward the snout)
+            continue
+        away = Vector((math.cos(a) / cx, math.sin(a) / cl, 0)).normalized()
+        out_dir = away + Vector((0, -0.75, 0))
         tone = rng.random()
-        w.blade(q, out_dir, (k[0] * 0.8, k[1] * 0.8 - 0.3, 0.30), rng.uniform(0.05, 0.15), rng.uniform(0.004, 0.009), rng.uniform(0.9, 1.6),
-                lambda t, j, d=tone: tuple(mix((0.050, 0.062, 0.018), (0.20, 0.125, 0.030), np.array([d]))[0] * (0.8 + 0.5 * t)), lambda t: 0.75, 5, 0.15)
+        w.blade(root - Vector(normal) * 0.004, out_dir, (away.x * 0.55, away.y * 0.45 - 0.55, 0.62), rng.uniform(0.040, 0.105) * (1.0 - 0.3 * max(math.sin(a), 0.0) ** 2), rng.uniform(0.0030, 0.0055),
+                rng.uniform(0.7, 1.4), lambda t, j, d=tone: tuple(mix((0.095, 0.085, 0.012), (0.390, 0.245, 0.028), np.array([d]))[0] * (0.55 + 0.75 * t)),
+                lambda t: 0.6, 5, 0.2)
     straps = w.make("Weed", 0.0)
     marks(straps, 0, 0, 0, 0.9)
-    return [ob, shells, straps]
+
+    # Baleen: a pale comb hanging from the upper lip, all round the front of the head.
+    w = el.Leaves()
+    for side in (-1, 1):
+        y = 0.565
+        while y < 1.052:
+            gape = float(np.interp(y, gap_y, gap_z))
+            z = float(np.interp(y, lip_y, lip_z))
+            x = side_x(y, z) * 0.955 * side
+            long = gape * rng.uniform(0.92, 1.12) + 0.006
+            path = [Vector((x, y, z)), Vector((x * 0.975, y - 0.004, z - long * 0.55)), Vector((x * 0.935, y - 0.012, z - long))]
+            tone = rng.uniform(0.8, 1.15)
+            w.stalk(path, [0.0042, 0.0030, 0.0005], lambda t, k=tone: tuple(mix((0.230, 0.140, 0.045), (0.780, 0.610, 0.310), np.array([min(t * 1.6, 1.0)]))[0] * k),
+                    lambda t: 0.85, 4)
+            y += 0.0052 if y < 0.99 else 0.0030
+    for i in range(1, 14):      # ..and across the very front
+        t = i / 14 * 2 - 1
+        y, z = 1.052 - 0.006 * t * t, 0.056
+        x = 0.046 * t
+        w.stalk([Vector((x, y, z)), Vector((x, y - 0.004, z - 0.018)), Vector((x, y - 0.012, z - 0.032))], [0.0032, 0.0024, 0.0004],
+                lambda t: (0.70, 0.63, 0.44), lambda t: 0.85, 4)
+    baleen = w.make("Baleen")
+    marks(baleen)
+    return [hull, shelves, tubes, straps, baleen] + parts
 
 
 def cave_mouth():
@@ -1972,7 +2238,7 @@ def bones():
     return [ob, ribs]
 
 
-KINDS = {f.__name__: f for f in (furrowback, trenchweaver, floewinder, veilwing, mirewallow, ornadon, gloamstrider, skerryback, cave_mouth, bones)}
+KINDS = {f.__name__: f for f in (furrowback, trenchweaver, floewinder, veilwing, mirewallow, ornadon, gloamstrider, beyunga, cave_mouth, bones)}
 
 
 # --- Out ------------------------------------------------------------------------------------------------

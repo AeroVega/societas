@@ -15,9 +15,11 @@ const MOST := [2, 3, 4]         # animals drawn at once, by graphics preset
 const CAVE_SCALE := 4.0
 const SNOW_SPILLS := 22         # places round an ornadon's rim that snow pours from
 const SNOW_FLAKES := 260        # to each
+const KRILL_THREADS := 18        # winding in to a beyunga's mouth
+const KRILL := 400               # to each
 const CLEAR_KM := 0.046 * CAVE_SCALE         # no trees this near a cave's yard
 const FASTEST := 1.6 / 52.0     # years a second: past this a season goes by too fast for an animal to be seen
-const ORDER := ["furrowback", "trenchweaver", "floewinder", "veilwing", "mirewallow", "ornadon", "gloamstrider", "skerryback"]
+const ORDER := ["furrowback", "trenchweaver", "floewinder", "veilwing", "mirewallow", "ornadon", "gloamstrider", "beyunga"]
 # unit: metres to one unit of its model. loop: radius (m) of its round. pace: metres a second. stride: metres.
 # track: half width and length of its trail (m). body: half width and length where the water meets it, and how
 # far ahead of the middle that lies. deep: metres of sea it needs.
@@ -29,7 +31,8 @@ const KINDS := {
 	"mirewallow": {"unit": 52.0 / 2.10, "loop": 70.0, "pace": 0.55, "stride": 14.4, "track": Vector2(18.4, 200.0)},
 	"ornadon": {"unit": 48.0 / 2.72, "loop": 240.0, "pace": 0.7, "stride": 16.0, "track": Vector2(15.0, 800.0)},
 	"gloamstrider": {"unit": 22.0 / 2.40, "loop": 40.0, "pace": 0.55, "stride": 7.6},
-	"skerryback": {"unit": 232.0 / 2.16, "loop": 420.0, "pace": 1.1, "stride": 184.0, "sea": true, "deep": 120.0, "body": Vector3(42.0, 76.0, 12.0), "murk": 0.060},
+	"beyunga": {"unit": 232.0 / 2.182, "loop": 420.0, "pace": 1.1, "stride": 184.0, "sea": true, "deep": 120.0, "body": Vector3(24.0, 82.0, 30.0), "murk": 0.022,
+		"absorb": Vector3(0.115, 0.022, 0.017), "gleam": 1.8, "krill": true, "wake": 0.4},
 }
 # Where each limb is rooted, in the model's units (assets/art/src/legendary_beasts.py), the right one of each pair.
 const HIPS := {
@@ -38,7 +41,7 @@ const HIPS := {
 	"mirewallow": [Vector3(0.23, 0.33, 0.12), Vector3(0.17, -0.30, 0.11)],
 	"ornadon": [Vector3(0.27, 0.39, 0.58), Vector3(0.27, -0.52, 0.58)],
 	"gloamstrider": [Vector3(0.26, 0.43, 0.63), Vector3(0.29, 0.26, 0.58), Vector3(0.30, 0.07, 0.56), Vector3(0.29, -0.11, 0.55), Vector3(0.27, -0.26, 0.52), Vector3(0.256, 0.67, 0.521)],
-	"skerryback": [Vector3(0.40, 0.42, -0.11), Vector3(0.03, -0.94, -0.012)],
+	"beyunga": [Vector3(0.17, 0.29, -0.12), Vector3(0.08, -0.39, -0.055)],
 }
 const ACROSS := 6               # quads across a trail
 const STEP_M := 14.0            # and along it
@@ -296,12 +299,16 @@ func _settle(row: Dictionary) -> Dictionary:
 	if a.sea:
 		mat.render_priority = -24      # over the sea and its own mark on it, under the air (air_view.gd, -20)
 		_give(mat, {"murk": k.murk})
+		if k.has("absorb"):
+			_give(mat, {"absorb": k.absorb, "gleam": k.gleam})
 	body.material_override = mat
 	body.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF if a.sea else GeometryInstance3D.SHADOW_CASTING_SETTING_ON
 	node.add_child(body)
 	a.merge({"node": node, "body": body, "mat": mat, "marks": []})
 	if kind == "ornadon":
 		_shed_snow(a, rng)
+	if k.has("krill"):
+		_swarm(a, rng)
 	if a.sea:
 		_sea_marks(a, rng)
 	elif kind == "gloamstrider":
@@ -363,6 +370,43 @@ func _shed_snow(a: Dictionary, rng: RandomNumberGenerator) -> void:
 
 
 # An empty node at the anchor, in metres: x east, y up, -z north.
+# The shrimp a beyunga strains from the water, without which nobody would see that it feeds. The threads ride
+# with the body and are moved by their shader (krill.gdshader).
+func _swarm(a: Dictionary, rng: RandomNumberGenerator) -> void:
+	var verts := PackedVector3Array()
+	var colors := PackedColorArray()
+	var corners := PackedVector2Array()
+	var order := PackedInt32Array()
+	for thread in KRILL_THREADS:
+		for i in KRILL:
+			var colour := Color(thread / 32.0, (i + rng.randf()) / KRILL, rng.randf(), rng.randf())
+			var base := verts.size()
+			for corner: Vector2 in [Vector2(-1, -1), Vector2(1, -1), Vector2(1, 1), Vector2(-1, 1)]:
+				verts.append(Vector3.ZERO)
+				colors.append(colour)
+				corners.append(corner)
+			order.append_array([base, base + 1, base + 2, base, base + 2, base + 3])
+	var arrays := []
+	arrays.resize(Mesh.ARRAY_MAX)
+	arrays[Mesh.ARRAY_VERTEX] = verts
+	arrays[Mesh.ARRAY_COLOR] = colors
+	arrays[Mesh.ARRAY_TEX_UV] = corners
+	arrays[Mesh.ARRAY_INDEX] = order
+	var mesh := ArrayMesh.new()
+	mesh.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, arrays)
+	var shrimp := MeshInstance3D.new()
+	shrimp.mesh = mesh
+	shrimp.custom_aabb = AABB(Vector3(-160.0, -20.0, -280.0), Vector3(320.0, 40.0, 320.0))
+	var mat := ShaderMaterial.new()
+	mat.shader = load("res://assets/shaders/legends/krill.gdshader")
+	mat.render_priority = -23      # over the animal, under the air
+	_give(mat, {"own": a.own, "mouth_m": 0.96 * a.k.unit, "moving": 0.0 if Game.settings.reduce_motion else 1.0})
+	shrimp.material_override = mat
+	shrimp.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	(a.body as MeshInstance3D).add_child(shrimp)
+	a.krill = mat
+
+
 func _place(anchor: Dictionary) -> Node3D:
 	var node := Node3D.new()
 	node.transform = Transform3D(Basis(anchor.east, anchor.dir, -(anchor.north as Vector3)).scaled_local(Vector3.ONE * _metre), anchor.dir * float(anchor.radius))
@@ -434,7 +478,7 @@ func _live(a: Dictionary, delta: float, frame: float, slow: bool, sun: Vector3) 
 			want.effort = night      # by day it keeps to the dark of the mouth
 			if Game.soundscape and not Game.settings.reduce_motion:
 				want.act = Game.soundscape.call_position(body.get_instance_id())
-		"skerryback":
+		"beyunga":
 			c = fposmod((_clock + a.own) / 420.0, 1.0)
 			var under := smoothstep(0.80, 0.87, c) * (1.0 - smoothstep(0.93, 0.99, c))
 			want = {"effort": 0.6, "act": 0.0, "sink": lerpf(0.045, 0.85, under) * unit}
@@ -485,6 +529,8 @@ func _live(a: Dictionary, delta: float, frame: float, slow: bool, sun: Vector3) 
 		var inside := body.global_transform.affine_inverse() * (main.rig.camera as Camera3D).global_position
 		_give(mat, {"sink": a.sink, "eye_m": inside})
 		_wet(a, at, ahead, sun)
+		if a.has("krill"):      # they are left behind when it dives
+			_give(a.krill, {"shown": a.show * (1.0 - smoothstep(0.08 * unit, 0.20 * unit, a.sink)), "sun_ws": sun, "up_ws": a.dir, "day_night": main.globe.day_night_shown})
 	else:
 		mat.set_shader_parameter("low", a.sink if a.kind in ["furrowback", "mirewallow"] else -100.0)
 		if a.kind == "mirewallow":
@@ -619,14 +665,14 @@ func _mark(parent: Node3D, mode: int, reach: float, order: int, values := {}) ->
 
 func _sea_marks(a: Dictionary, rng: RandomNumberGenerator) -> void:
 	var body: Vector3 = a.k.body
-	if a.kind == "skerryback":     # what it stirs up feeds a bloom that follows it
-		a.marks.append(_mark(a.node, 2, 1500.0, -29, {"stain": Color(0.12, 0.27, 0.17), "own": a.own}))
+	if a.kind == "beyunga":     # what it stirs up feeds a bloom that follows it
+		a.marks.append(_mark(a.node, 2, 1500.0, -29, {"stain": Color(0.07, 0.27, 0.27), "own": a.own}))
 	elif a.kind == "floewinder":
 		if _ice(a.dir) > 0.4:
 			a.loop = 21.0
 		a.marks.append(_mark(a.node, 1, 170.0, -28, {"own": a.own}))
 		_old_holes(a.node, a.marks, rng, 5)
-	a.about = _mark(a.node, 0, 34.0 + 4.5 * body.y * a.size, -26, {"body_m": Vector2(body.x, body.y) * a.size, "ahead_m": body.z * a.size, "own": a.own})
+	a.about = _mark(a.node, 0, 34.0 + 4.5 * body.y * a.size, -26, {"body_m": Vector2(body.x, body.y) * a.size, "ahead_m": body.z * a.size, "own": a.own, "wake": a.k.get("wake", 1.0)})
 
 
 func _old_holes(node: Node3D, marks: Array, rng: RandomNumberGenerator, count: int) -> void:
@@ -656,7 +702,7 @@ func _ice_shown(a: Dictionary) -> float:
 func _wet(a: Dictionary, at: Vector2, ahead: Vector2, sun: Vector3) -> void:
 	var about: MeshInstance3D = a.about
 	about.transform = Transform3D(Basis(Vector3(ahead.y, 0, ahead.x), Vector3.UP, Vector3(-ahead.x, 0, ahead.y)).scaled_local(Vector3(about.scale.x, 1.0, about.scale.x)), Vector3(at.x, 0.0, -at.y))
-	var top: float = {"trenchweaver": 0.175, "floewinder": 0.25, "skerryback": 0.21}[a.kind] * a.k.unit
+	var top: float = {"trenchweaver": 0.175, "floewinder": 0.25, "beyunga": 0.19}[a.kind] * a.k.unit
 	var out := smoothstep(0.0, 0.4, (top - a.sink) / top)
 	_give(about.material_override, {"broken": out, "speed": a.k.pace * a.effort, "shown": a.show, "sun_ws": sun, "up_ws": a.dir})
 	if Time.get_ticks_msec() > a.get("haze_ms", 0):
@@ -752,8 +798,8 @@ func _trace(row: Dictionary) -> Dictionary:
 		_cave(t, rng)
 	elif kind == "floewinder":
 		_old_holes(t.node, t.marks, rng, 4)
-	elif kind == "skerryback":
-		t.marks.append(_mark(t.node, 2, 1300.0, -29, {"stain": Color(0.12, 0.27, 0.17), "own": t.own}))
+	elif kind == "beyunga":
+		t.marks.append(_mark(t.node, 2, 1300.0, -29, {"stain": Color(0.07, 0.27, 0.27), "own": t.own}))
 	return t
 
 

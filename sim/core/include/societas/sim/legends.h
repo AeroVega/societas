@@ -45,7 +45,7 @@ enum Kind : int32_t {
     kMirewallow = 4,    // deep wetlands: a giant amphibian
     kOrnadon = 5,   // cold boreal forest: a gentle armoured browser
     kGloamstrider = 6,  // caves: an eyeless many-legged crawler
-    kSkerryback = 7,    // cold currents: a filter feeder like a low island
+    kBeyunga = 7,       // cold currents: the largest, an eyeless filter feeder
 };
 constexpr int kKinds = 8;
 

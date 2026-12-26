@@ -48,7 +48,7 @@ constexpr KindRules kRules[kKinds] = {
      3.0e4, 1.2e6, 2.0e6, 24, 60.0, 1.2e-3, 60.0, 200.0, 70.0, 0.010, 0.0060, 0.0, 0.0, 0.10},
     {"gloamstrider", "Gloamstrider", "the knocking in the hill", false, Temper::Peaceful, 22.0, 0.45, 0.9, 0.0, 110.0, 16.0, 0.085,
      1.0e4, 3.0e5, 5.0e5, 28, 12.0, 7.0e-4, 60.0, 120.0, 32.0, 0.010, 0.0010, 0.0, 0.0, 0.0},
-    {"skerryback", "Skerryback", "the island that dives", true, Temper::Peaceful, 232.0, 2400.0, 0.0, 0.0, 400.0, 60.0, 0.030,
+    {"beyunga", "Beyunga", "the island that dives", true, Temper::Peaceful, 232.0, 2400.0, 0.0, 0.0, 400.0, 60.0, 0.030,
      2.4e5, 4.0e6, 8.0e6, 20, 260.0, 4.6e-4, 60.0, 100.0, 200.0, 0.005, 0.0045, 0.0, 0.0, 0.05},
 };
 
@@ -162,7 +162,7 @@ double Habitats::fit(SocietyWorld &world, int kind, int cell) const {
                 return ramp(2300.0, 3600.0, -h) * ramp(1.0, 5.0, t);
             case kFloewinder:  // where the sea freezes and opens again, over water deep enough to dive
                 return band(-10.0, -7.0, 1.5, 4.5, t) * ramp(20.0, 80.0, -h) * (shelf_[c] ? 1.0 : 0.3);
-            case kSkerryback:  // cold water that wells up off a coast and feeds the plankton
+            case kBeyunga:  // cold water that wells up off a coast and feeds the plankton
                 return shelf_[c] ? band(1.0, 4.0, 15.0, 19.0, t) * ramp(0.35, 1.3, cold_[c]) * ramp(40.0, 120.0, -h) : 0.0;
             default: return 0.0;
         }

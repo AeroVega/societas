@@ -4,12 +4,12 @@ importer="scene"
 importer_version=1
 type="PackedScene"
 uid="uid://xb401mrcydbj"
-path="res://.godot/imported/skerryback.glb-272dafda755817d943a64ccb914d92b7.scn"
+path="res://.godot/imported/beyunga.glb-ebbcab5b1e1cb61f3784645335b7e39c.scn"
 
 [deps]
 
-source_file="res://assets/art/legends/skerryback.glb"
-dest_files=["res://.godot/imported/skerryback.glb-272dafda755817d943a64ccb914d92b7.scn"]
+source_file="res://assets/art/legends/beyunga.glb"
+dest_files=["res://.godot/imported/beyunga.glb-ebbcab5b1e1cb61f3784645335b7e39c.scn"]
 
 [params]
 

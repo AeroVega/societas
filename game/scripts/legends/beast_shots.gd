@@ -9,7 +9,7 @@ extends "res://scripts/settlement_shots.gd"
 const POSES := {
 	"furrowback": [150.0, 0.30, 1.35, 38.0, 17.0], "trenchweaver": [170.0, 0.34, 1.55, 100.0, 30.0], "floewinder": [95.0, 0.33, 1.4, 68.0, 11.0],
 	"veilwing": [26.0, 0.14, 5.8, 70.0, 50.0], "mirewallow": [120.0, 0.25, 2.3, 50.0, 26.0], "ornadon": [100.0, 0.65, 2.3, 76.0, 13.0],
-	"gloamstrider": [1.0, 0.0, 5.2, 19.0, 16.0], "skerryback": [420.0, 0.35, 1.55, 62.0, 24.0]}
+	"gloamstrider": [1.0, 0.0, 5.2, 19.0, 16.0], "beyunga": [420.0, 0.35, 1.25, 58.0, 27.0]}
 const FILM_FPS := 15
 const FILM_S := 6.0
 const FLIGHT_S := 9.0

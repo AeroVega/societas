@@ -17,14 +17,14 @@ The bestiary portraits show the current models. The distant views, films and mea
 | ![Furrowback](../legendary-beasts/furrowback.jpg) | ![Trenchweaver](../legendary-beasts/trenchweaver.jpg) |
 | ![Floewinder](../legendary-beasts/floewinder.jpg) | ![Veilwing](../legendary-beasts/veilwing.jpg) |
 | ![Mirewallow](../legendary-beasts/mirewallow.jpg) | ![Ornadon](../legendary-beasts/ornadon.jpg) |
-| ![Gloamstrider](../legendary-beasts/gloamstrider.jpg) | ![Skerryback](../legendary-beasts/skerryback.jpg) |
+| ![Gloamstrider](../legendary-beasts/gloamstrider.jpg) | ![Beyunga](../legendary-beasts/beyunga.jpg) |
 
 **From farther off,** where a player would first notice something:
 
 | | |
 | --- | --- |
 | ![A furrow across the dunes](legendary-beasts/furrowback_far.jpg) | ![A line of old breathing holes in the sea ice](legendary-beasts/floewinder_far.jpg) |
-| ![An island that is not one](legendary-beasts/skerryback_far.jpg) | ![Rock in a forest clearing](legendary-beasts/cave.jpg) |
+| ![An island that is not one](legendary-beasts/beyunga_far.jpg) | ![Rock in a forest clearing](legendary-beasts/cave.jpg) |
 
 **Clips,** without sound:
 
@@ -33,7 +33,7 @@ The bestiary portraits show the current models. The distant views, films and mea
 | [All eight, moving](legendary-beasts/eight.mp4) | Six seconds of each, where it lives |
 | [From orbit to a cave](legendary-beasts/orbit-to-cave.mp4) | Default seed 7 at year 1,200. The gloamstrider is this world's own: nobody placed it |
 | [From orbit to the ice](legendary-beasts/orbit-to-ice.mp4) | Default seed 40 at year 1,200. The floewinder is this world's own, and nobody there knows of it |
-| [From orbit to a cold coast](legendary-beasts/orbit-to-coast.mp4) | A skerryback set down by the developer tool |
+| [From orbit to a cold coast](legendary-beasts/orbit-to-coast.mp4) | A beyunga set down by the developer tool |
 
 They were recorded at a fixed frame rate. They show what is drawn, not how smoothly it runs.
 
@@ -58,7 +58,7 @@ Measured with the planets a new game really makes (the default climate and grid)
 | Mirewallow | 84% | 1.06% | 5.4% |
 | Ornadon | 61% | 0.88% | 2.6% |
 | Gloamstrider | 61% | 0.81% | 4.0% |
-| Skerryback | 63% | 0.85% | 8.1% |
+| Beyunga | 63% | 0.85% | 8.1% |
 
 So a player starts about twelve worlds for each one that holds a legend, and that world hides it somewhere on a whole planet. Seeing all eight naturally would take about 250 worlds on average. Suitable country alone says almost nothing: averaged over the kinds, 82% of planets have a home, and almost 99% of those homes are empty.
 
@@ -119,7 +119,7 @@ Populations hold for centuries by themselves, and three of the four were never d
 | A season of the simulation, 1,906 settlements | 52.4 ms without animals, 53.8 ms with 88 animals of all eight kinds (+2.6%) |
 | The same, 102 settlements | 8.73 ms, 8.92 ms (+2.2%) |
 | A world with no living legend and no bones | One test a season |
-| A frame close to one, with and without it | No measurable difference on land. 0.1 to 0.2 ms more at sea. See below |
+| A frame close to one, with and without it | No measurable difference on land. 0.1 to 0.3 ms more at sea. See below |
 
 | Frame time near one (median, ms) | With | Without |
 | --- | --- | --- |
@@ -130,7 +130,7 @@ Populations hold for centuries by themselves, and three of the four were never d
 | Mirewallow | 12.95 | 12.96 |
 | Salt buckler (since reworked as the ornadon) | 3.77 | 3.76 |
 | Gloamstrider | 4.33 | 4.35 |
-| Skerryback | 2.01 | 1.80 |
+| Beyunga (since reworked, with its krill) | 3.44 | 3.16 |
 
 Each frame result is the mean of two passes of 400 frames, taken in turn, with the frame limit off. The slowest one frame in a hundred stayed within 1.5 ms of the same view without the animal. Each season result is the best of three runs of ten years, taken in turn. A real world has one kind, not eight. All eight kinds were also pictured on the Low and Medium presets, and all are drawn there. Offscreen animals cost nothing to draw, because the view asks only about the place looked at.
 

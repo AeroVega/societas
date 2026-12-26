@@ -310,7 +310,7 @@ TEST_CASE("legends: a home is a climate, a relief and a depth, never a place on 
                 case legends::kMirewallow: right = right && rain > 1000.0 && h < 700.0; break;
                 case legends::kOrnadon: right = right && t > -3.0 && t < 3.0 && rain >= 250.0; break;
                 case legends::kGloamstrider: right = right && h > 60.0 && rain > 500.0; break;
-                case legends::kSkerryback: right = right && t < 19.0; break;
+                case legends::kBeyunga: right = right && t < 19.0; break;
                 default: break;
             }
             CHECK_MESSAGE(right, legends::rules(k).id, " at cell ", c, " t ", t, " rain ", rain, " h ", h);
@@ -343,7 +343,7 @@ TEST_CASE("legends: a mild flat land with no desert, forest or ice has no home f
 TEST_CASE("legends: weight costs length under strong gravity, and thick air holds up a wing") {
     CHECK(legends::body_scale(legends::kOrnadon, 1.0, 1.0) == doctest::Approx(1.0));
     CHECK(legends::body_scale(legends::kOrnadon, 1.5, 1.0) < 0.7);
-    CHECK(legends::body_scale(legends::kSkerryback, 1.5, 1.0) == doctest::Approx(1.0));  // the water carries it
+    CHECK(legends::body_scale(legends::kBeyunga, 1.5, 1.0) == doctest::Approx(1.0));  // the water carries it
     CHECK(legends::body_scale(legends::kVeilwing, 1.0, 2.0) > 1.2);
     CHECK(legends::body_scale(legends::kVeilwing, 1.6, 0.4) < legends::kMinBodyScale);
 }
@@ -705,7 +705,7 @@ TEST_CASE("legends: a save goes on exactly as the world it was made from") {
     a->apply(Command::playtest(PlaytestAid::Uncapped, true));
     a->apply(Command::set_speed(society::kLastSpeedIndex));
     int placed = 0;
-    for (const int kind : {legends::kFloewinder, legends::kMirewallow, legends::kSkerryback, legends::kGloamstrider}) {
+    for (const int kind : {legends::kFloewinder, legends::kMirewallow, legends::kBeyunga, legends::kGloamstrider}) {
         const int32_t at = nearest_home(*a, kind, a->species().origin);
         if (at < 0) continue;
         a->apply(Command::place_beast(kind, a->society_world().grid().center(at)));
