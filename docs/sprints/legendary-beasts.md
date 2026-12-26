@@ -125,7 +125,7 @@ Populations hold for centuries by themselves, and three of the four were never d
 | --- | --- | --- |
 | Furrowback | 4.18 | 4.17 |
 | Trenchweaver | 1.94 | 1.83 |
-| Floewinder | 2.04 | 1.83 |
+| Floewinder (since reworked with a long neck) | 3.96 | 3.68 |
 | Veilwing | 12.37 | 12.39 |
 | Mirewallow | 12.95 | 12.96 |
 | Salt buckler (since reworked as the ornadon) | 3.77 | 3.76 |

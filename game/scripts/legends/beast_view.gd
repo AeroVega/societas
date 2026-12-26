@@ -24,7 +24,7 @@ const ORDER := ["furrowback", "trenchweaver", "floewinder", "veilwing", "mirewal
 const KINDS := {
 	"furrowback": {"unit": 136.0 / 2.04, "loop": 760.0, "pace": 2.6, "stride": 52.0, "track": Vector2(60.0, 2400.0)},
 	"trenchweaver": {"unit": 184.0 / 3.30, "loop": 160.0, "pace": 0.4, "stride": 80.0, "sea": true, "deep": 160.0, "body": Vector3(9.6, 28.0, 20.0), "murk": 0.085},
-	"floewinder": {"unit": 112.0 / 2.72, "loop": 150.0, "pace": 2.4, "stride": 52.0, "sea": true, "deep": 65.0, "body": Vector3(7.2, 36.0, 4.0), "murk": 0.11},
+	"floewinder": {"unit": 112.0 / 2.72, "loop": 150.0, "pace": 2.4, "stride": 52.0, "sea": true, "deep": 65.0, "body": Vector3(8.6, 38.0, -6.0), "murk": 0.11},
 	"veilwing": {"unit": 28.0 / 2.10, "loop": 240.0, "pace": 8.0, "stride": 104.0},
 	"mirewallow": {"unit": 52.0 / 2.10, "loop": 70.0, "pace": 0.55, "stride": 14.4, "track": Vector2(18.4, 200.0)},
 	"ornadon": {"unit": 48.0 / 2.72, "loop": 240.0, "pace": 0.7, "stride": 16.0, "track": Vector2(15.0, 800.0)},
@@ -34,7 +34,7 @@ const KINDS := {
 # Where each limb is rooted, in the model's units (assets/art/src/legendary_beasts.py), the right one of each pair.
 const HIPS := {
 	"furrowback": [Vector3(0.14, 0.50, 0.15), Vector3(0.14, 0.22, 0.15), Vector3(0.12, -0.07, 0.15), Vector3(0.09, -0.35, 0.15)],
-	"floewinder": [Vector3(0.08, 0.78, -0.05), Vector3(0.07, -0.52, -0.04), Vector3(0.01, -1.29, 0.0)],
+	"floewinder": [Vector3(0.15, 0.50, 0.05), Vector3(0.12, -0.27, 0.035), Vector3(0.004, -1.37, 0.108)],
 	"mirewallow": [Vector3(0.23, 0.33, 0.12), Vector3(0.17, -0.30, 0.11)],
 	"ornadon": [Vector3(0.27, 0.39, 0.58), Vector3(0.27, -0.52, 0.58)],
 	"gloamstrider": [Vector3(0.26, 0.43, 0.63), Vector3(0.29, 0.26, 0.58), Vector3(0.30, 0.07, 0.56), Vector3(0.29, -0.11, 0.55), Vector3(0.27, -0.26, 0.52), Vector3(0.256, 0.67, 0.521)],
@@ -656,7 +656,7 @@ func _ice_shown(a: Dictionary) -> float:
 func _wet(a: Dictionary, at: Vector2, ahead: Vector2, sun: Vector3) -> void:
 	var about: MeshInstance3D = a.about
 	about.transform = Transform3D(Basis(Vector3(ahead.y, 0, ahead.x), Vector3.UP, Vector3(-ahead.x, 0, ahead.y)).scaled_local(Vector3(about.scale.x, 1.0, about.scale.x)), Vector3(at.x, 0.0, -at.y))
-	var top: float = {"trenchweaver": 0.175, "floewinder": 0.145, "skerryback": 0.21}[a.kind] * a.k.unit
+	var top: float = {"trenchweaver": 0.175, "floewinder": 0.25, "skerryback": 0.21}[a.kind] * a.k.unit
 	var out := smoothstep(0.0, 0.4, (top - a.sink) / top)
 	_give(about.material_override, {"broken": out, "speed": a.k.pace * a.effort, "shown": a.show, "sun_ws": sun, "up_ws": a.dir})
 	if Time.get_ticks_msec() > a.get("haze_ms", 0):

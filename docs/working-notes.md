@@ -100,6 +100,7 @@ Traps that have each cost someone a wasted round of work, for anyone changing or
 - In a film, `tree.process_frame` runs before the play scene sets its shader parameters. To pose an animal for just that frame, wait for `RenderingServer.frame_pre_draw` and then set the parameter (`beast_shots.gd`, `_film_of`).
 - A capture taken as soon as the ground has loaded shows no trees: scenery is planted by later tasks. Wait for `scenery._pending` as well (`beast_shots.gd`, `_settle`).
 - The sea and land nobody has charted are washed toward parchment (`region_haze`). A model in that water needs the same wash (`Globe.haze_at`), or it looks pasted on.
+- A beast's vertex colours look much darker, and pale ones warmer, in the game than in Blender's Workbench. Judge colour from `tools/beast-shots.ps1`, and do not bake open sky into a thin pale crest. A painted ring needs at least two mesh vertices across it or it breaks up.
 - `--ui-shot` skips the title's splash. To capture the splash, launch the game with no arguments and grab the screen during the splash.
 
 ## Blender

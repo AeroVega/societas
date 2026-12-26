@@ -90,17 +90,21 @@ void move(inout vec3 p, inout vec3 n, vec2 uv, vec2 uv2) {
 		}
 	} else if (kind == 2) {
 		if (limb == 1 || limb == 2) {
-			turn(p, n, hip, Y, -side * hold * (0.22 * sin(g * 0.5) - 0.15));
-			turn(p, n, hip, Z, side * hold * 0.30 * sin(g * 0.5 + 1.2) * effort);
+			turn(p, n, hip, Y, -side * hold * 0.13 * sin(g * 0.5));
+			turn(p, n, hip, Z, side * hold * 0.24 * sin(g * 0.5 + 1.2) * effort);
 		} else if (limb == 3 || limb == 4) {
 			turn(p, n, hip, Y, -side * hold * 0.18 * sin(g * 0.5 + 2.0));
 		}
-		float raised = act * smoothstep(0.45, 1.15, p.y);
-		turn(p, n, vec3(0.0, 0.50, 0.02), X, 0.50 * raised);
-		turn(p, n, vec3(0.0, 0.98, 0.30), X, -0.55 * act * smoothstep(0.95, 1.15, uv2.x < 0.01 ? v_rest.y / unit : 0.0));
-		float w = mix(0.030, 0.150, smoothstep(0.7, -1.2, p.y)) * (0.35 + 0.65 * effort) * (1.0 - 0.8 * raised);
-		float q = p.y * 2.9 + g;
-		spine_up(p, n, 0.0, w * sin(q), w * 2.9 * cos(q));
+		// Its humps rise and fall from the chest back; the neck rides on the chest as one.
+		float neck = uv2.y;      // 0 on the body, to 1 at the head
+		float ride = min(p.y, 0.55);
+		float w = mix(0.022, 0.085, smoothstep(0.7, -1.2, ride)) * (0.35 + 0.65 * effort);
+		float q = ride * 2.9 + g;
+		// Travelling, it leans its neck out ahead; watching, it holds it high and looks over its water.
+		float bend = smoothstep(0.0, 0.6, neck);
+		turn(p, n, vec3(0.0, 0.58, 0.10), X, (-0.34 * (1.0 - act) + 0.035 * sin(T * 0.43)) * bend);
+		turn(p, n, vec3(0.0, 0.66, 0.10), Z, (0.10 + 0.26 * act) * sin(T * 0.23) * smoothstep(0.1, 0.95, neck));
+		spine_up(p, n, 0.0, w * sin(q), w * 2.9 * cos(q) * (1.0 - smoothstep(0.0, 0.35, neck)));
 	} else if (kind == 3) {
 		float h = abs(p.x), s = sign(p.x);
 		float beat = sin(g) * effort;

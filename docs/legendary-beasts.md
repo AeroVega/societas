@@ -36,11 +36,11 @@ Adult measurements are for a planet with Earth's gravity and air. "Home" is the 
 
 ![A floewinder at its breathing hole](legendary-beasts/floewinder.jpg)
 
-- **Body:** 112 m. A long swimmer with a seal's coat and whiskers, and a brow of bone that breaks ice from below.
+- **Body:** 112 m. A long-necked swimmer with four great paddles and a humped back. Its slate hide is ringed in cream, a ragged pale crest runs down its neck and humps, two barbels hang from its jaw, and a crown of horn breaks ice from below.
 - **Home:** 900,000 km² of sea that freezes and opens again. Its water averages between −10 and 4.5°C a year. It cannot live in warm seas.
 - **Food and role:** seals and fish at the ice edge. The holes it keeps open are breathing places for others.
 - **Why so large:** heat. A long thick body cools slowly.
-- **Moving:** it swims in slow curves from hole to hole, and surfaces to breathe.
+- **Moving:** it swims in slow curves from hole to hole with its neck stretched ahead. When it surfaces to breathe it raises its head high and looks over its water.
 - **People:** it defends its breathing holes. Ice parties learn to leave the great holes alone.
 - **Life:** 130 years.
 

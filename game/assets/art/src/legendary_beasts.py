@@ -496,83 +496,299 @@ def trenchweaver():
     return out
 
 
-def floewinder():
-    """A long warm-blooded swimmer: a seal's coat and whiskers, a brow of bone to break the ice from below, a
-    back that never seems to end."""
-    s = Solid((0, -1.46, -0.24), (0.52, 1.46, 0.28), STEP)
-    s.tube([(0, 1.355, 0.040, 0.036, 0.030, 0.030), (0, 1.300, 0.046, 0.066, 0.056, 0.048), (0, 1.215, 0.055, 0.084, 0.080, 0.066), (0, 1.110, 0.050, 0.080, 0.078, 0.074), (0, 0.980, 0.030, 0.082, 0.084, 0.088),
-            (0, 0.780, 0.010, 0.112, 0.116, 0.122), (0, 0.500, 0.000, 0.142, 0.142, 0.146), (0, 0.150, 0.000, 0.146, 0.146, 0.144), (0, -0.250, 0.000, 0.126, 0.130, 0.124),
-            (0, -0.650, 0.000, 0.094, 0.104, 0.096), (0, -1.000, 0.000, 0.058, 0.070, 0.064), (0, -1.220, 0.000, 0.034, 0.040, 0.036), (0, -1.320, 0.000, 0.026, 0.020, 0.020)][::-1], 0.03, 72)
-    s.ball((0, 1.205, 0.122), (0.052, 0.085, 0.030), 0.03, (6, 0, 0))                        # the brow
-    for y, z, r in ((1.262, 0.128, 0.020), (1.215, 0.146, 0.026), (1.165, 0.146, 0.024), (1.118, 0.134, 0.020)):
-        s.ball((0, y, z), (r * 0.9, r, r * 0.75), 0.014)
-        s.ball((0.034, y - 0.012, z - 0.012), (r * 0.7, r * 0.8, r * 0.6), 0.014)
-    s.ball((0.034, 1.340, 0.030), (0.030, 0.034, 0.026), 0.02)                               # the lips the whiskers stand in
-    s.ball((0.066, 1.262, 0.074), (0.016, 0.020, 0.016), 0.012)
-    fore = [(0.080, 0.780, -0.050), (0.200, 0.700, -0.095), (0.330, 0.570, -0.110)]
-    hind = [(0.070, -0.520, -0.040), (0.145, -0.590, -0.066), (0.215, -0.680, -0.072)]
-    fluke = [(0.010, -1.290, 0.000), (0.110, -1.355, 0.000), (0.220, -1.420, 0.004)]
-    chain(s, [(*fore[0], 0.05, 0.070, 0.034), (*fore[1], 0.06, 0.070, 0.016), (*fore[2], 0.050, 0.054, 0.007)], 0.04, 7)
-    chain(s, [(*hind[0], 0.04, 0.050, 0.024), (*hind[1], 0.04, 0.044, 0.012), (*hind[2], 0.034, 0.034, 0.006)], 0.03, 6)
-    chain(s, [(*fluke[0], 0.04, 0.066, 0.018), (*fluke[1], 0.060, 0.056, 0.010), (*fluke[2], 0.050, 0.030, 0.005)], 0.03, 7)
-    s.work()
-    s.tube([(0, 1.372, 0.020, 0.050, 0.004, 0.004), (0, 1.300, 0.010, 0.085, 0.0035, 0.0035), (0, 1.235, 0.012, 0.095, 0.003, 0.003)][::-1], 0.004, 12, cut=True)
-    s.ball((0.018, 1.386, 0.050), (0.008, 0.010, 0.005), 0.003, cut=True)
-    ob = meshed(s, "floewinder")
-    limbs = mirrored([fore, hind, fluke])
+# The floewinder's middle line from the tail to the nape: (y, z, half width, half height over it, under it).
+FLOE_LINE = ((-1.420, 0.128, 0.008, 0.008, 0.008), (-1.300, 0.092, 0.022, 0.024, 0.022), (-1.160, 0.045, 0.036, 0.040, 0.036), (-1.000, 0.002, 0.058, 0.060, 0.056),
+             (-0.820, 0.072, 0.094, 0.104, 0.090), (-0.660, 0.078, 0.102, 0.112, 0.096), (-0.460, -0.004, 0.108, 0.080, 0.104), (-0.240, 0.055, 0.170, 0.170, 0.142),
+             (0.010, 0.096, 0.206, 0.208, 0.168), (0.260, 0.086, 0.212, 0.200, 0.174), (0.480, 0.072, 0.182, 0.166, 0.164), (0.660, 0.150, 0.130, 0.124, 0.138),
+             (0.800, 0.285, 0.112, 0.104, 0.116), (0.855, 0.440, 0.090, 0.084, 0.095), (0.826, 0.592, 0.073, 0.068, 0.078), (0.778, 0.722, 0.062, 0.058, 0.066),
+             (0.792, 0.838, 0.055, 0.052, 0.058), (0.866, 0.908, 0.050, 0.048, 0.052), (0.962, 0.916, 0.048, 0.046, 0.047))
+# Its head, laid out from the nape: (ahead, up, half width, half height over, under), pitched down.
+FLOE_HEAD = ((-0.030, 0.000, 0.046, 0.045, 0.044), (0.042, 0.008, 0.066, 0.058, 0.050), (0.102, 0.000, 0.054, 0.045, 0.044), (0.162, -0.010, 0.040, 0.033, 0.035),
+             (0.208, -0.016, 0.033, 0.028, 0.028), (0.234, -0.019, 0.020, 0.018, 0.018))
+FLOE_NAPE, FLOE_PITCH = (0.0, 0.962, 0.916), math.radians(-27)
+# The flippers and the tail's two blades, the right one of each pair: its path, then along it the half width and half depth.
+FLOE_LIMBS = (
+    (((0.150, 0.500, 0.050), (0.350, 0.490, 0.094), (0.545, 0.380, 0.092), (0.700, 0.205, 0.058), (0.800, 0.010, 0.018)),
+     (0.076, 0.096, 0.138, 0.130, 0.086, 0.008), (0.052, 0.034, 0.021, 0.014, 0.010, 0.003)),
+    (((0.120, -0.270, 0.035), (0.255, -0.345, 0.080), (0.390, -0.485, 0.066), (0.485, -0.670, 0.026)),
+     (0.056, 0.064, 0.090, 0.082, 0.050, 0.006), (0.036, 0.026, 0.016, 0.011, 0.008, 0.003)),
+    (((0.004, -1.370, 0.108), (0.070, -1.435, 0.118), (0.135, -1.505, 0.146), (0.175, -1.600, 0.185)),
+     (0.026, 0.040, 0.044, 0.032, 0.018, 0.003), (0.012, 0.010, 0.007, 0.006, 0.004, 0.002)))
+FLOE_SLATE, FLOE_INK = (0.070, 0.122, 0.170), (0.016, 0.028, 0.048)
+FLOE_CREAM, FLOE_PALE, FLOE_HORN = (0.68, 0.61, 0.45), (0.38, 0.41, 0.38), (0.86, 0.81, 0.66)
 
-    def where(p):
-        part, along, hold = limb_marks(p, limbs, 0.4)
-        far = np.abs(p[:, 0]) > np.interp(p[:, 1], [-1.36, -1.22, -1.0, -0.65, -0.25, 0.5, 0.98], [0.012, 0.036, 0.062, 0.098, 0.13, 0.146, 0.09])
-        return part, along, np.where(far, hold, 0.0), far & (part > 0)
+
+def rosettes(p, n, may, size, rng):
+    """Scalloped pale rings with dark hearts, scattered over where `may`, about `size` in radius at each point.
+    Gives how far each point lies on a ring, and in a heart, 0 to 1."""
+    ring, heart = np.zeros(len(p)), np.zeros(len(p))
+    laid = []
+    for i in rng.sample(list(np.flatnonzero(may)), int(may.sum())):
+        r = float(size[i]) * rng.uniform(0.62, 1.30)
+        if any(np.linalg.norm(p[i] - p[j]) < (r + s) * 1.40 for j, s in laid):
+            continue
+        laid.append((i, r))
+        near = np.flatnonzero((np.abs(p - p[i]) < r * 1.5).all(axis=1))
+        d = p[near] - p[i]
+        d -= np.outer(d @ n[i], n[i])
+        x = np.cross(n[i], (0.31, 0.17, 0.93))
+        x /= np.linalg.norm(x)
+        a = np.arctan2(d @ np.cross(n[i], x), d @ x)
+        lobes = 1.0 + 0.085 * np.sin(a * rng.choice((5, 6, 7)) + rng.uniform(0, 6.3)) + 0.10 * np.sin(a * 2 + rng.uniform(0, 6.3)) + 0.06 * np.sin(a * 3 + rng.uniform(0, 6.3))
+        out = np.linalg.norm(p[near] - p[i], axis=1) / (r * lobes)
+        facing = step(0.1, 0.5, n[near] @ n[i])      # (not through to the far side of a thin part)
+        ring[near] = np.maximum(ring[near], step(1.10, 0.90, out) * step(0.40, 0.62, out) * facing)
+        heart[near] = np.maximum(heart[near], step(0.60, 0.42, out) * facing)
+    return ring, heart
+
+
+def floe_coat(p, n, up, size, rng):
+    """Slate over a pale belly, `up` going from -1 under it to 1 on its back, and ringed."""
+    under = step(-0.24, -0.72, up + 0.22 * fbm(p * 9.0, 7, 4))
+    rgb = mix(FLOE_SLATE, FLOE_INK, np.clip(0.75 * step(0.35, 0.95, up) + 0.7 * fbm(p * 7.0, 14, 4), 0, 0.85))
+    rgb = mix(rgb, (0.140, 0.215, 0.275), np.clip(1.6 * fbm(p * 13.0, 15, 3), 0, 0.6))
+    rgb = mix(rgb, FLOE_PALE, under)
+    ring, heart = rosettes(p, n, up > -0.34, size, rng)
+    rgb = mix(rgb, FLOE_INK, 0.85 * heart)
+    return mix(rgb, mix(FLOE_CREAM, FLOE_PALE, np.clip(0.4 + fbm(p * 30.0, 16, 3), 0, 1)), 0.94 * ring)
+
+
+def floe_limb(name, path, wide, deep, side, rows=88, cols=60):
+    """A paddle: flat, pointed, with its leading edge ahead. Gives the object, and for each point how far out it
+    lies, how far to its leading edge (-1 to 1) and whether it is on top (-1 to 1)."""
+    line = spline([(*q, 0, 0, 0) for q in path], rows)[:, :3]
+    verts, faces, at = [], [], []
+    for r in range(rows):
+        t = r / (rows - 1)
+        d = Vector(line[min(r + 1, rows - 1)] - line[max(r - 1, 0)]).normalized()
+        flat = d.cross(Vector((0, 0, 1))).normalized()
+        up = flat.cross(d).normalized()
+        w = float(np.interp(t, (0.0, 0.18, 0.45, 0.70, 0.90, 1.0), wide))
+        h = float(np.interp(t, (0.0, 0.18, 0.45, 0.70, 0.90, 1.0), deep))
+        for k in range(cols):
+            a = math.tau * k / cols
+            q = Vector(line[r]) + flat * w * math.cos(a) + up * h * math.sin(a)
+            verts.append((q.x * side, q.y, q.z))
+            at.append((t, -math.cos(a), math.sin(a)))
+            if r:
+                j, m = (r - 1) * cols + k, (r - 1) * cols + (k + 1) % cols
+                faces.append((j, m, m + cols, j + cols)[::-side])
+    faces.append(tuple(range((rows - 1) * cols, rows * cols))[::side])
+    me = bpy.data.meshes.new(name)
+    me.from_pydata(verts, [], faces)
+    me.update()
+    ob = bpy.data.objects.new(name, me)
+    bpy.context.scene.collection.objects.link(ob)
+    el.smooth(ob)
+    return (ob, *np.array(at).T)
+
+
+def floe_spine(w, root, up, back, long, wide, shade, blunt=0.75):
+    """A flat ray of the crest, standing along `up` and curving `back`; a lower `blunt` makes a thick horn of it.
+    Gives the points halfway up its trailing and leading edges, for the web to the next one."""
+    up, back = Vector(up).normalized(), Vector(back).normalized()
+    across = up.cross(back).normalized()
+    levels = 7
+    verts, colors = [], []
+    for i in range(levels):
+        t = i / levels
+        c = Vector(root) + up * long * t + back * long * 0.50 * t * t
+        a = wide * (1 - t) ** blunt
+        b = wide * (0.82 if blunt < 0.6 else 0.34) * (1 - t) ** blunt + 0.0008
+        verts += [c - back * a, c + across * b, c + back * a, c - across * b]
+        colour = mix((0.36, 0.35, 0.30), FLOE_HORN, float(step(0.0, 0.42, np.array([t]))[0])) * shade
+        colors += [tuple(colour), tuple(colour * 0.80), tuple(colour), tuple(colour * 0.80)]
+    verts.append(Vector(root) + up * long + back * long * 0.50)
+    colors.append(tuple(mix(FLOE_HORN, (0.92, 0.86, 0.68), 0.6) * shade))
+    faces = [(j + k, j + (k + 1) % 4, j + 4 + (k + 1) % 4, j + 4 + k) for j in range(0, (levels - 1) * 4, 4) for k in range(4)]
+    top = levels * 4
+    faces += [(top - 4 + k, top - 4 + (k + 1) % 4, top) for k in range(4)]
+    w.add(verts, faces, lambda i: colors[i], 0.12)
+    return Vector(root) + up * long * 0.60 + back * long * 0.18
+
+
+def floewinder():
+    """A long-necked warm-blooded swimmer: a slate hide ringed in cream, a crown of pale horn that breaks the ice
+    from below, a ragged crest down neck and humped back, four great paddles and two trailing barbels."""
+    rng = el.rng_of("floewinder")
+    line = spline([(0, y, z, w, a, b) for y, z, w, a, b in FLOE_LINE], 600)
+    way = np.gradient(line[:, :3], axis=0)
+    way /= np.linalg.norm(way, axis=1, keepdims=True)
+    over = np.stack([np.zeros(len(way)), -way[:, 2], way[:, 1]], axis=1)         # square to the line, toward its back
+    far = np.concatenate([[0], np.cumsum(np.linalg.norm(np.diff(line[:, :3], axis=0), axis=1))])
+    chest = far[np.argmax(line[:, 1] > 0.56)]
+
+    def necked(i):
+        """0 on the body to 1 at the nape: what beast_body.gdshaderinc raises and swings."""
+        return np.clip((far[i] - chest) / (far[-1] - chest), 0, 1)
+
+    def on_line(at):
+        return np.argmin(np.abs(far - at))
+
+    def behind(y):
+        """How far along the body, behind the neck, a y lies."""
+        body = line[:, 1] < 0.55
+        return float(np.interp(y, line[body, 1], far[body]))
+
+    # Body and neck.
+    s = Solid((0, -1.46, -0.20), (0.30, 1.04, 1.02), STEP)
+    s.tube([(0, y, z, w, a, b) for y, z, w, a, b in FLOE_LINE], 0.03, 150)
+    for y, z in ((0.480, 0.040), (-0.270, 0.030)):       # the shoulders and haunches the paddles hang from
+        s.ball((0.125, y, z), (0.095, 0.115, 0.066), 0.07)
+    ob = meshed(s, "floewinder")
     p, n = el.points(ob)
-    part, along, hold, limb = where(p)
-    spine = np.exp(-(p[:, 0] / 0.020) ** 2) * step(0.2, 0.8, n[:, 2]) * step(1.05, 0.90, p[:, 1]) * step(-1.25, -1.0, p[:, 1])
-    knob = np.maximum(np.sin(p[:, 1] * 62.0), 0) ** 0.6
-    fold = noise(np.stack([p[:, 0] * 2, p[:, 1] * 30, p[:, 2] * 2], 1), 3) * step(0.75, 1.0, p[:, 1]) * step(1.12, 1.0, p[:, 1])
-    swell(ob, 0.0015 * fbm(p * 8.0, 2, 4) + 0.013 * spine * knob + 0.0025 * fold)
-    fewer(ob, 58000)
+    swell(ob, 0.0016 * fbm(p * 14.0, 2, 4))
+    fewer(ob, 100000)
     p, n = el.points(ob)
-    part, along, hold, limb = where(p)
-    slate, cream, ink = (0.060, 0.078, 0.092), (0.62, 0.58, 0.49), (0.018, 0.022, 0.028)
-    up = p[:, 2] / np.interp(p[:, 1], [-1.3, -0.65, 0.0, 0.8, 1.2], [0.03, 0.1, 0.145, 0.12, 0.1])
-    rgb = mix(cream, slate, step(-0.55, 0.20, up + 0.40 * fbm(p * np.array([4.0, 3.0, 4.0]), 7, 4)))
-    d1, d2, own = cells(p * np.array([1.0, 0.7, 1.0]), 0.075, 21)
-    rgb = mix(rgb, (0.27, 0.29, 0.29), 0.75 * step(0.42, 0.22, d1 + 0.5 * own) * step(-0.3, 0.3, up))
-    rgb = mix(rgb, ink, 0.6 * step(0.10, 0.6, up) * step(0.1, 0.5, fbm(p * 6.0, 14, 3)))
-    # Pale, broken rings in the coat darken to a mask at the eyes.
-    ring = step(0.15, 0.035, np.abs(d1 - 0.37)) * step(0.07, 0.28, d2 - d1)
-    rgb = mix(rgb, cream, 0.68 * ring * step(-0.4, 0.6, up) * step(1.10, 0.94, p[:, 1]))
-    rgb = mix(rgb, ink, step(1.13, 1.24, p[:, 1]) * step(1.36, 1.29, p[:, 1]))
-    scar = np.abs(noise(p @ np.array([[3.0, 0.4, 0.2], [2.2, 1.0, 0.3], [0.5, 0.2, 3.0]]), 40))
-    rgb = mix(rgb, (0.48, 0.44, 0.41), 0.7 * step(0.016, 0.004, scar) * step(0.0, 0.5, up))         # scars of the ice
-    bone = step(0.104, 0.122, p[:, 2]) * step(1.06, 1.10, p[:, 1]) * step(0.085, 0.05, np.abs(p[:, 0]))
-    spine = np.exp(-(p[:, 0] / 0.020) ** 2) * step(0.2, 0.8, n[:, 2]) * step(1.05, 0.90, p[:, 1]) * step(-1.25, -1.0, p[:, 1])
-    knob = np.maximum(np.sin(p[:, 1] * 62.0), 0) ** 0.6
-    rgb = mix(rgb, (0.50, 0.47, 0.40), 0.85 * np.maximum(bone, spine * knob * 0.6))
-    eye = np.linalg.norm(np.abs(p) * np.array([1, 0, 0]) + p * np.array([0, 1, 1]) - np.array([0.076, 1.266, 0.076]), axis=1)
-    rgb = mix(rgb, (0.006, 0.005, 0.005), step(0.020, 0.015, eye))
-    el.paint(ob, rgb, np.clip(0.5 - 0.45 * bone - 0.4 * step(0.02, 0.015, eye), 0, 1), 0.35 + 0.65 * el.open_sky(ob, 0.2, 32))
-    marks(ob, np.where(limb, part, 0), along, hold)
+    near = np.empty(len(p), int)
+    for a in range(0, len(p), 4000):
+        near[a:a + 4000] = np.argmin(((p[a:a + 4000, None, :] - line[None, :, :3]) ** 2).sum(axis=2), axis=1)
+    height = ((p - line[near, :3]) * over[near]).sum(axis=1)
+    up = np.clip(height / np.where(height > 0, line[near, 4], line[near, 5]), -1, 1)
+    nk = necked(near)
+    size = np.interp(p[:, 1], (-1.40, -0.9, -0.2, 0.3, 0.6), (0.014, 0.030, 0.052, 0.055, 0.036))
+    size = np.where(nk > 0.12, 0.030 - 0.012 * nk, size)
+    rgb = floe_coat(p, n, up, size, rng)
+    # The throat is creased across, plate under plate.
+    crease = step(0.55, 0.97, np.sin(far[near] * 210.0 + 1.5 * fbm(p * 12, 19, 2))) * step(-0.45, -0.85, up) * step(0.02, 0.12, nk)
+    rgb = mix(rgb, FLOE_INK, 0.45 * crease)
+    el.paint(ob, rgb, 0.5, 0.40 + 0.60 * el.open_sky(ob, 0.2, 32))
+    marks(ob, 0, 0, 0, nk)
+    out = [ob]
+
+    # The head.
+    ahead = np.array((0.0, math.cos(FLOE_PITCH), math.sin(FLOE_PITCH)))
+    rise = np.array((0.0, -math.sin(FLOE_PITCH), math.cos(FLOE_PITCH)))
+
+    def at(u, v, x=0.0):
+        return Vector(np.array(FLOE_NAPE) + ahead * u + rise * v + np.array((x, 0.0, 0.0)))
+
+    hu, hv, hw, ha, hb = np.array(FLOE_HEAD).T
+
+    def brim(u, x):
+        """How high the top of the head stands at u ahead and x aside."""
+        wide = float(np.interp(u, hu, hw))
+        return float(np.interp(u, hu, hv)) + float(np.interp(u, hu, ha)) * math.sqrt(max(1 - (x / wide) ** 2, 0.05))
+
+    s = Solid((0, 0.90, 0.72), (0.12, 1.24, 1.02), 0.0028)
+    s.tube([(*at(u, v), w, a, b) for u, v, w, a, b in FLOE_HEAD], 0.012, 60)
+    for u, v, x, r, k in ((0.072, 0.040, 0.040, (0.024, 0.036, 0.014), 0.014),      # the brow
+                          (0.030, -0.022, 0.040, (0.026, 0.042, 0.022), 0.016),     # the hinge of the jaw
+                          (0.140, -0.030, 0.014, (0.022, 0.055, 0.014), 0.014),     # the chin
+                          (0.208, 0.004, 0.016, (0.010, 0.013, 0.008), 0.008)):     # the nostrils' rims
+        s.ball(tuple(at(u, v, x)), r, k, (math.degrees(FLOE_PITCH), 0, 0))
+    s.work()
+    s.ball(tuple(at(0.222, 0.006, 0.016)), (0.0046, 0.0070, 0.0040), 0.002, cut=True)
+    s.ball(tuple(at(0.074, 0.016, 0.066)), (0.018, 0.022, 0.017), 0.004, cut=True)     # the socket of the eye
+    head = meshed(s, "Head")
+    p, n = el.points(head)
+    u = (p - np.array(FLOE_NAPE)) @ ahead
+    v = (p - np.array(FLOE_NAPE)) @ rise
+    gape = -0.014 - 0.050 * (u - 0.13) ** 2 - 0.02 * (u - 0.13)
+    lips = step(0.0060, 0.0018, np.abs(v - gape)) * step(0.040, 0.075, u)
+    swell(head, -0.0035 * lips + 0.0009 * fbm(p * 60.0, 3, 3))
+    fewer(head, 22000)
+    p, n = el.points(head)
+    u = (p - np.array(FLOE_NAPE)) @ ahead
+    v = (p - np.array(FLOE_NAPE)) @ rise
+    gape = -0.014 - 0.050 * (u - 0.13) ** 2 - 0.02 * (u - 0.13)
+    d1, d2, own = cells(p, 0.014, 31)
+    rgb = mix(FLOE_SLATE, (0.12, 0.17, 0.19), np.clip(0.35 + 1.2 * fbm(p * 26, 8, 3), 0, 1))
+    rgb = mix(rgb, FLOE_INK, 0.55 * step(0.004, 0.030, v) * step(0.35, 0.05, d2 - d1))      # fitted scales on the crown
+    jaw = step(0.002, -0.006, v - gape)
+    rgb = mix(rgb, FLOE_PALE, np.clip(jaw * 0.9 + 0.7 * step(0.008, 0.001, np.abs(v - gape - 0.008)), 0, 1))
+    rgb = mix(rgb, FLOE_INK, 0.9 * step(0.0046, 0.0016, np.abs(v - gape)) * step(0.040, 0.075, u))
+    around_eye = np.linalg.norm(np.stack([u - 0.074, v - 0.016], 1), axis=1)
+    rgb = mix(rgb, FLOE_INK, 0.85 * step(0.040, 0.022, around_eye) * step(0.025, 0.040, np.abs(p[:, 0])))
+    rgb = mix(rgb, (0.004, 0.004, 0.005), step(0.0075, 0.0040, np.linalg.norm(np.stack([u - 0.222, v - 0.006, np.abs(p[:, 0]) - 0.016], 1), axis=1)))
+    el.paint(head, rgb, 0.5, 0.45 + 0.55 * el.open_sky(head, 0.08, 32))
+    marks(head, 0, 0, 0, 1.0)
+    out.append(head)
+
+    # The paddles and the tail's blades.
+    for i, (path, wide, deep) in enumerate(FLOE_LIMBS):
+        for side in (1, -1):
+            limb, t, lead, top = floe_limb("Paddle%d%d" % (i, side > 0), path, wide, deep, side)
+            p, n = el.points(limb)
+            under = step(0.0, -0.5, top)
+            rgb = floe_coat(p, n, np.where(under > 0.5, -0.9, 0.7), np.full(len(p), (0.040, 0.032, 0.019)[i]), rng)
+            rgb = mix(rgb, FLOE_PALE, np.clip(0.55 * step(0.45, 1.0, t) * np.clip(0.5 + 2.0 * fbm(p * 18, 23, 3), 0, 1), 0, 1))
+            rgb = mix(rgb, mix(FLOE_CREAM, FLOE_PALE, 0.35), 0.90 * step(0.72, 0.94, lead) * step(0.06, 0.22, t))
+            rgb = mix(rgb, FLOE_INK, 0.45 * step(0.6, 0.95, np.sin(lead * 24.0 + t * 9.0)) * step(0.1, -0.9, lead) * step(0.3, 0.8, t))
+            el.paint(limb, rgb, 0.5, 0.55 + 0.45 * el.open_sky(limb, 0.12, 24))
+            marks(limb, 2 * i + (1 if side > 0 else 2), t, step(0.0, 0.34, t))
+            out.append(limb)
+
+    # The crest: rays down the neck, longer on the two humps.
     w = el.Leaves()
-    # The breaker has a serrated keel and two rows of shorter worn teeth.
-    for i in range(10):
-        y = 1.25 - 0.047 * i
-        h = 0.086 * math.exp(-((i - 2) / 4) ** 2)
-        z = 0.113 if i < 4 else 0.087
-        for x in (-0.035, 0, 0.035):
-            tip = z + h * (0.75 if x else 1.2)
-            w.stalk([(x, y, z - 0.04), (x, y, z), (x * 1.25, y - 0.018, tip)],
-                    [0.026, 0.024, 0.007], lambda t: (0.18 + 0.54 * t, 0.16 + 0.49 * t, 0.12 + 0.39 * t), lambda t: 0.12, 9)
-    for side in (-1, 1):
-        for i in range(11):
-            a, b = i / 10, (i * 7 % 11) / 10
-            root = Vector((side * (0.040 + 0.012 * b), 1.352 - 0.018 * a, 0.014 + 0.034 * b))
-            path = [root + Vector((side * 0.17 * t * (0.7 + 0.5 * a), 0.05 * t - 0.12 * t * t, -0.12 * t * t * (0.6 + b))) for t in (0, 0.25, 0.5, 0.75, 1)]
-            w.stalk(path, [0.0016, 0.0013, 0.0010, 0.0007, 0.0003], lambda t: (0.55, 0.52, 0.45), lambda t: 0.1, 4)
-    hair = w.make("Whiskers")
-    marks(hair)
-    return [ob, hair]
+    def crest(start, stop, heights, gap, lean):
+        """Rays along the line from `start` (nearer the head) back to `stop`, both lengths along it."""
+        s_, k, last = start, 0, None
+        while s_ > stop:
+            i = on_line(s_)
+            part = (start - s_) / (start - stop)
+            tall = float(np.interp(part, np.linspace(0, 1, len(heights)), heights)) * (1.0, 0.70, 0.88, 0.62)[k % 4] * rng.uniform(0.9, 1.1)
+            back, out_ = Vector(-way[i]), Vector(over[i])
+            root = Vector(line[i, :3]) + out_ * (float(line[i, 4]) - 0.008) + Vector((rng.uniform(-0.004, 0.004), 0, 0))
+            before = len(w.v)
+            half = floe_spine(w, root, out_ * math.cos(lean) + back * math.sin(lean), back, tall, 0.015 + tall * 0.16, rng.uniform(0.84, 1.08))
+            if last:
+                web = tuple(mix((0.30, 0.31, 0.28), FLOE_HORN, 0.55))
+                w.add([last[0], root - out_ * 0.004, half, last[1]], [(0, 1, 2, 3)], web, 0.45)
+            last = (root - out_ * 0.004, half)
+            neck_of.extend([float(necked(i))] * (len(w.v) - before))
+            s_ -= gap
+            k += 1
+
+    neck_of = []
+    crest(far[-1], chest, (0.072, 0.100, 0.100, 0.082, 0.078), 0.0200, 0.60)
+    crest(behind(0.34), behind(-0.34), (0.070, 0.135, 0.158, 0.118, 0.050), 0.029, 0.90)
+    crest(behind(-0.55), behind(-0.93), (0.050, 0.100, 0.090, 0.040), 0.026, 0.90)
+    # The crown: thick horns of many lengths, longest along the middle.
+    for row, (x, high) in enumerate(((0.0, 1.0), (0.020, 0.90), (-0.020, 0.90), (0.039, 0.70), (-0.039, 0.70), (0.054, 0.46), (-0.054, 0.46))):
+        for k in range(6):
+            u = -0.026 + 0.0205 * k + (0.010 if row % 2 else 0.0)
+            tall = high * (0.060, 0.082, 0.090, 0.076, 0.052, 0.032)[k] * rng.uniform(0.76, 1.22)
+            before = len(w.v)
+            floe_spine(w, at(u, brim(u, x) - 0.012, x), Vector(rise) + Vector((x * 8.0, 0, 0)) - Vector(ahead) * (0.66 - 0.09 * k),
+                       -Vector(ahead), tall, 0.0150 + 0.05 * tall, rng.uniform(0.88, 1.10), 0.36)
+            neck_of.extend([1.0] * (len(w.v) - before))
+    # ..and a short ruff behind the jaw.
+    for side in (1, -1):
+        for k in range(5):
+            before = len(w.v)
+            floe_spine(w, at(-0.004 - 0.004 * k, 0.020 - 0.014 * k, side * 0.050), Vector((side * 0.55, 0, 0)) + Vector(rise) * (0.35 - 0.18 * k) - Vector(ahead),
+                       -Vector(ahead) - Vector(rise) * 0.4, 0.062 - 0.006 * k, 0.010, rng.uniform(0.8, 1.0))
+            neck_of.extend([1.0] * (len(w.v) - before))
+    frill = w.make("Crest")      # (no shade baked in: the rays stay pale)
+    for f_ in frill.data.polygons:
+        f_.use_smooth = False
+    marks(frill, 0, 0, 0, np.array(neck_of))
+    out.append(frill)
+
+    # Eyes, and the two long barbels with two short ones behind.
+    w = el.Leaves()
+    for side in (1, -1):
+        eye = at(0.074, 0.016, side * 0.052)
+        look_ = Vector((side, 0.0, 0.0)) + Vector(ahead) * 0.35
+        w.bead(eye, 0.0150, (0.78, 0.36, 0.015), 0.5, 1.0, look_, 3)
+        w.bead(eye + look_.normalized() * 0.0120, 0.0068, (0.003, 0.002, 0.002), 0.5, 0.6, look_, 2)
+        w.bead(eye + look_.normalized() * 0.0145 + Vector(rise) * 0.006 + Vector(ahead) * 0.004, 0.0026, (0.90, 0.90, 0.85), 0.5, level=1)
+        for u_, x, long, thick in ((0.202, 0.028, 0.250, 0.0068), (0.160, 0.030, 0.115, 0.0046)):
+            root = at(u_, -0.016, side * x)
+            path = [root + Vector((side * long * (0.22 * t + 0.07 * math.sin(t * 4.5)), long * (0.30 * t - 0.55 * t * t + 0.06 * math.sin(t * 6.0)), -long * (0.45 * t + 0.45 * t * t)))
+                    for t in np.linspace(0, 1, 14)]
+            w.stalk(path, [thick * (1 - 0.82 * t) for t in np.linspace(0, 1, 14)], lambda t: tuple(mix((0.40, 0.33, 0.22), (0.82, 0.74, 0.54), t)), lambda t: 0.2, 7)
+    face = w.make("Face")
+    marks(face, 0, 0, 0, 1.0)
+    out.append(face)
+    return out
+
+
+def behind(y):
+    """How far along the floewinder's body (behind its neck) a y lies."""
+    body = line[:, 1] < 0.55
+    return float(np.interp(y, line[body, 1], far[body]))
 
 
 def veilwing():
