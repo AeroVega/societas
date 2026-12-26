@@ -47,7 +47,7 @@ constexpr KindRules kRules[kKinds] = {
     {"ornadon", "Ornadon", "the walking hill", false, Temper::Peaceful, 48.0, 70.0, 1.0, 0.0, 180.0, 28.0, 0.065,
      3.0e4, 1.2e6, 2.0e6, 24, 60.0, 1.2e-3, 60.0, 200.0, 70.0, 0.010, 0.0060, 0.0, 0.0, 0.10},
     {"gloamstrider", "Gloamstrider", "the knocking in the hill", false, Temper::Dangerous, 22.0, 0.45, 0.9, 0.0, 110.0, 16.0, 0.085,
-     1.0e4, 3.0e5, 5.0e5, 28, 12.0, 7.0e-4, 60.0, 120.0, 32.0, 0.010, 0.0010, 0.0030, 12.0, 0.0},
+     1.0e4, 3.0e5, 5.0e5, 28, 12.0, 7.0e-4, 60.0, 120.0, 32.0, 0.010, 0.0010, 0.050, 12.0, 0.0},
     {"beyunga", "Beyunga", "the island that dives", true, Temper::Peaceful, 232.0, 2400.0, 0.0, 0.0, 400.0, 60.0, 0.030,
      2.4e5, 4.0e6, 8.0e6, 20, 260.0, 4.6e-4, 60.0, 100.0, 200.0, 0.005, 0.0045, 0.0010, 12.0, 0.05},
     {"rimbore", "Rimbore", "the one that opens the ice", true, Temper::Peaceful, 74.0, 900.0, 0.0, 0.0, 220.0, 35.0, 0.035,
@@ -299,6 +299,14 @@ Vec3 met_at(const Society &s, const HexGrid &grid, double radius_km, const Sight
 
 Whereabouts whereabouts(const Society &s, const HexGrid &grid, double radius_km, const Population &p, const Beast &b, double now_years) {
     Whereabouts w;
+    // One on a hunt is where its prey is.
+    if (b.prey >= 0 && b.nights > 0 && b.lost == 0)
+        if (const Group *g = s.group(b.prey)) {
+            w.at = grid.center(g->cell);
+            w.met = true;
+            w.group = g->id;
+            return w;
+        }
     for (auto e = s.legends.sightings.rbegin(); e != s.legends.sightings.rend(); ++e) {
         if (now_years - e->years > 1.1 * s.season_years) break;
         if (e->population != p.id || e->beast != b.id || e->cell != b.cell) continue;
@@ -516,6 +524,9 @@ void State::save(ByteWriter &w) const {
             w.put(b.cell);
             w.put(b.from);
             w.put(b.born_years);
+            w.put(b.prey);
+            w.put(b.wounds);
+            for (const int32_t v : {b.nights, b.taken, b.lost}) w.put(v);
         }
         w.put_array(p.range);
     }
@@ -562,7 +573,7 @@ void State::save(ByteWriter &w) const {
     }
 }
 
-bool State::load(ByteReader &r, int cells) {
+bool State::load(ByteReader &r, int cells, bool hunts) {
     *this = State{};
     const auto cell_ok = [cells](int32_t c, bool none = false) { return (none && c == -1) || (c >= 0 && c < cells); };
     const auto finite = [&r](float &v) { return r.get(v) && std::isfinite(v); };
@@ -590,10 +601,15 @@ bool State::load(ByteReader &r, int cells) {
         if (!r.get(flag) || flag > 1 || !count(beasts, 16, 4096)) return false;
         p.placed = flag != 0;
         p.beasts.resize(beasts);
-        for (Beast &b : p.beasts)
+        for (Beast &b : p.beasts) {
             if (!r.get(b.id) || b.id < 0 || b.id >= p.next_beast || !r.get(b.cell) || !cell_ok(b.cell) || !r.get(b.from) || !cell_ok(b.from) ||
                 !finite(b.born_years))
                 return false;
+            if (!hunts) continue;
+            if (!r.get(b.prey) || b.prey < -1 || !finite(b.wounds) || b.wounds < 0.0f || b.wounds > 1.0f) return false;
+            for (int32_t *v : {&b.nights, &b.taken, &b.lost})
+                if (!r.get(*v) || *v < 0) return false;
+        }
         if (!r.get_array(p.range, static_cast<size_t>(cells)) || !std::is_sorted(p.range.begin(), p.range.end()) ||
             !std::all_of(p.range.begin(), p.range.end(), [&](int32_t c) { return cell_ok(c); }) || (p.living() && p.beasts.empty()))
             return false;
@@ -629,7 +645,7 @@ bool State::load(ByteReader &r, int cells) {
     sightings.resize(n);
     for (Sighting &m : sightings) {
         int32_t what = 0;
-        if (!finite_d(m.years) || !r.get(what) || what < 0 || what > static_cast<int32_t>(Happening::Bones)) return false;
+        if (!finite_d(m.years) || !r.get(what) || what < 0 || what > static_cast<int32_t>(Happening::Night)) return false;
         m.what = static_cast<Happening>(what);
         for (int32_t *v : {&m.kind, &m.population, &m.beast, &m.people, &m.group, &m.cell})
             if (!r.get(*v)) return false;

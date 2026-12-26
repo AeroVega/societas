@@ -13,6 +13,7 @@ const REFRESH_MS := 400
 const HELD_KM := 16.0           # an animal already found is not moved while the camera is this near
 const MOST := [2, 3, 4]         # animals drawn at once, by graphics preset
 const CAVE_SCALE := 4.0
+const HUNT_OFF_M := 120.0       # how far outside a village a hunting gloamstrider circles
 const SNOW_SPILLS := 22         # places round an ornadon's rim that snow pours from
 const SNOW_FLAKES := 260        # to each
 const KRILL_THREADS := 18        # winding in to a beyunga's mouth
@@ -139,6 +140,9 @@ func call_near() -> Dictionary:
 func _gather(target: Vector3) -> void:
 	var found := {}
 	var rows: Array = main.sim.beasts_near(target, LOOK_KM)
+	for row: Dictionary in rows:
+		if int(row.prey) >= 0:
+			_at_the_edge_of(row)
 	rows.sort_custom(func(a, b): return target.distance_squared_to(a.at) < target.distance_squared_to(b.at))
 	for row: Dictionary in rows.slice(0, MOST[GraphicsQuality.level()]):
 		found[row.id] = row
@@ -147,7 +151,7 @@ func _gather(target: Vector3) -> void:
 		var held: bool = a.show > 0.05 and target.distance_to(a.dir) * _km < HELD_KM
 		if held:
 			found.erase(id)      # it stays where it was found, though the season has moved it on
-		elif not found.has(id) or (found[id].at as Vector3).distance_to(a.asked) * _km > 0.5:
+		elif not found.has(id) or (found[id].at as Vector3).distance_to(a.asked) * _km > 0.5 or a.has("hunting") != (int(found[id].prey) >= 0):
 			a.node.queue_free()
 			_animals.erase(id)
 		else:
@@ -201,6 +205,19 @@ func _shown_here(row: Dictionary) -> bool:
 		if a.kind == row.kind and (a.asked as Vector3).distance_to(row.at) * _km < 6.0:
 			return true
 	return false
+
+
+# One on a hunt is just outside the houses of the people it is after, on the side it came from.
+func _at_the_edge_of(row: Dictionary) -> void:
+	var g: Dictionary = main.sim.get_group(int(row.prey))
+	if g.is_empty():
+		return
+	var home: Vector3 = main.society_view.village_site(g).normalized()
+	var f := RegionView.frame_at(home)
+	var off: Vector3 = (row.at as Vector3) - home
+	off -= home * off.dot(home)
+	off = off.normalized() if off.length() * _km > 0.05 else f[1]
+	row.at = (home + off * HUNT_OFF_M * _metre).normalized()
 
 
 # --- Where it stands ----------------------------------------------------------------------------------
@@ -293,7 +310,8 @@ func _settle(row: Dictionary) -> Dictionary:
 	var k: Dictionary = KINDS[kind]
 	var rng := RandomNumberGenerator.new()
 	rng.seed = hash(row.id)
-	var a := _anchor(_spot(row.at, kind, rng))
+	var hunting := int(row.prey) >= 0
+	var a := _anchor(row.at if hunting else _spot(row.at, kind, rng))
 	a.merge({"kind": kind, "k": k, "asked": row.at, "size": float(row.size), "show": 0.0, "own": rng.randf() * 600.0,
 		"walked": rng.randf() * TAU * k.loop, "gait": rng.randf(), "effort": 0.0, "act": 0.0, "sink": 0.0, "lift": 0.0, "lift_to": 0.0, "tilt": Vector3.UP, "tilt_to": Vector3.UP, "stamp": -1, "at": Vector2.ZERO, "heading": Vector2.UP, "metre": _metre, "sea": k.has("sea")})
 	a.shape = a.own      # its round keeps its shape, and so does what is laid along it
@@ -319,6 +337,8 @@ func _settle(row: Dictionary) -> Dictionary:
 		_swarm(a, rng)
 	if a.sea:
 		_sea_marks(a, rng)
+	elif hunting:      # in the open, far from its cave: it is only there after dark
+		a.merge({"hunting": true, "door": Vector2.ZERO, "yard": Vector2.ZERO, "facing": Vector2.RIGHT})
 	elif kind == "gloamstrider":
 		_cave(a, rng)
 	elif kind == "mirewallow":
@@ -445,7 +465,9 @@ func _path(a: Dictionary, walked: float) -> Vector2:
 
 
 func _live(a: Dictionary, delta: float, frame: float, slow: bool, sun: Vector3) -> void:
-	a.show = move_toward(a.show, 1.0 if slow else 0.0, frame / 0.8)
+	var night := smoothstep(0.02, -0.08, (a.dir as Vector3).dot(sun))
+	var about := slow and (not a.has("hunting") or night > 0.5)      # a hunter comes only after dark
+	a.show = move_toward(a.show, 1.0 if about else 0.0, frame / 0.8)
 	var eye: Vector3 = main.rig.eye()
 	var body: MeshInstance3D = a.body
 	var near: bool = eye.distance_to(a.dir * a.radius) * _km < SEEN_KM * 1.3
@@ -455,7 +477,6 @@ func _live(a: Dictionary, delta: float, frame: float, slow: bool, sun: Vector3) 
 	var k: Dictionary = a.k
 	var unit: float = k.unit
 	var size: float = a.size
-	var night := smoothstep(0.02, -0.08, (a.dir as Vector3).dot(sun))
 	# What it is at, by its own clock.
 	var want := {"effort": 1.0, "act": 0.0, "sink": 0.0}
 	var c := 0.0

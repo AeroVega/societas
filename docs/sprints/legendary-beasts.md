@@ -154,7 +154,7 @@ Each frame result is the mean of two passes of 400 frames, taken in turn, with t
 - **The smallest look small.** The camera stops about 115 m away, so a veilwing or a gloamstrider covers a few dozen pixels.
 - **They hide when time runs fast.** Above one week a second they are not drawn, because a season would pass in moments. Pause or slow down to look.
 - **Fishing.** A stranded giant feeds a village and fear sends boats round. Catches themselves do not change.
-- **Save version.** This branch writes version 62. Versions 51 to 60 load. Open PR #118 (Living ecology) writes 61, which this branch refuses in words, so that neither reads the other's worlds wrongly. Whichever is merged second takes in the other's part and removes `kUnmergedSaveVersion`.
+- **Save version.** This branch writes version 63. Versions 51 to 60 and 62 load (62 is this branch before the Gloamstrider's [hunts](../legendary-beasts.md#the-hunt)). Open PR #118 (Living ecology) writes 61, which this branch refuses in words, so that neither reads the other's worlds wrongly. Whichever is merged second takes in the other's part and removes `kUnmergedSaveVersion`.
 
 **Later rework: the ornadon.** The salt buckler became the ornadon, a docile browser of the boreal forest with a new model. The measurements below that name the salt buckler were taken before that. The rarity row is from a new 64-seed survey.
 

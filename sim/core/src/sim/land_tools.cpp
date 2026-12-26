@@ -544,14 +544,7 @@ void drowned(Ctx &x, const LandEdit &ed) {
         g.stores = 0.0;
     }
     // The emptied go now, as a village left in a war does, not at the season's end: none stands in the water.
-    const size_t before = s.groups.size();
-    s.groups.erase(std::remove_if(s.groups.begin(), s.groups.end(), [](const Group &g) { return g.population <= 0.0; }),
-                   s.groups.end());
-    if (s.groups.size() != before) {
-        for (Group &g : s.groups)
-            if (g.town >= 0 && !s.group(g.town)) g.town = -1;
-        refresh_land(s, world);
-    }
+    detail::drop_emptied(s, world);
 }
 
 }  // namespace

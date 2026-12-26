@@ -820,6 +820,189 @@ TEST_CASE("legends: a rimbore ignores people, and turns on those who hunt it") {
     CHECK(turned == 0);
 }
 
+// --- The gloamstrider's hunts ------------------------------------------------------------------------------
+
+namespace {
+
+// Gloamstriders held on a cell of the made-up land, beside whatever people the test puts there.
+struct Hunt {
+    Land l;
+    SocietyWorld w;
+    Species sp;
+    Society s;
+    int den = -1;
+
+    explicit Hunt(Land land = Land(), int beasts = 1) : l(std::move(land)) {
+        l.world(w);
+        sp = species_at(l);
+        s = farming_society(w, sp);
+        den = l.at(0.0, 0.0);
+        Population p;
+        p.kind = legends::kGloamstrider;
+        p.range = {den};
+        p.heart = den;
+        for (int i = 0; i < beasts; ++i) {
+            legends::Beast b;
+            b.id = p.next_beast++;
+            b.cell = b.from = den;
+            p.beasts.push_back(b);
+        }
+        s.legends.populations = {p};
+        s.legends.next_population = 1;
+    }
+    Group &people_at(double x_km, double n, bool fire) {
+        Group &g = add_group(s, w, l.at(x_km, 0.0), n, 1.0);
+        g.survival.home = Home::Band;
+        g.survival.fire = fire;
+        return g;
+    }
+    void season() {
+        detail::Ctx x{s, w, sp, {}};
+        x.now = s.season_end_years();
+        detail::seasonal_beasts(x, false);  // (no year's end: nothing is born or dies but by the hunt)
+        ++s.season;
+        s.season_start_years = x.now;
+    }
+    bool alive() const { return !s.legends.populations[0].beasts.empty(); }
+    const legends::Beast &beast() const { return s.legends.populations[0].beasts[0]; }
+    bool until_found() {
+        for (int i = 0; i < 4000 && beast().prey < 0; ++i) season();
+        return beast().prey >= 0;
+    }
+    bool told(const char *words) const {
+        return std::any_of(s.record.begin(), s.record.end(), [&](const RecordEntry &e) { return e.title.find(words) != std::string::npos; });
+    }
+};
+
+}  // namespace
+
+TEST_CASE("legends: a gloamstrider follows the band it finds, and a band with fire kills it") {
+    Hunt h;
+    h.people_at(0.0, 120.0, true);
+    REQUIRE(h.until_found());
+    CHECK(h.beast().prey == h.s.groups[0].id);
+    CHECK(h.s.groups[0].population == 120.0);  // finding them costs nothing yet
+    // They move on; it comes after them.
+    h.s.groups[0].cell = h.l.at(700.0, 0.0);
+    for (int i = 0; i < 3 && h.alive() && h.beast().nights == 0; ++i) h.season();
+    REQUIRE(h.alive());
+    CHECK(h.beast().nights == 1);
+    CHECK(h.w.distance_km(h.beast().cell, h.s.groups[0].cell) <= 1.5 * h.w.habitats().cell_km());
+    CHECK(h.s.groups[0].population < 120.0);
+    float wounds = 0.0f;
+    int seasons = 0;
+    while (h.alive() && h.beast().prey >= 0 && seasons++ < 60) {
+        CHECK(h.beast().wounds >= wounds);  // no rest while it hunts
+        wounds = h.beast().wounds;
+        h.season();
+    }
+    CHECK_FALSE(h.alive());
+    CHECK(seasons > 1);  // it takes more than a night
+    CHECK(h.s.legends.populations[0].hunted == 1);
+    CHECK_FALSE(h.s.legends.populations[0].living());
+    CHECK(h.s.groups[0].population > 50.0);
+    CHECK(h.told("taken in the night"));
+    CHECK(h.told("hunts the people"));
+    CHECK(h.told("kills"));
+    for (const RecordEntry &e : h.s.record)
+        for (const std::string *t : {&e.title, &e.text, &e.cause, &e.effect, &e.next}) CHECK(t->find("loamstrider") == std::string::npos);
+}
+
+TEST_CASE("legends: a gloamstrider eats a band too few and too cold to stop it, to the last one") {
+    Hunt h;
+    const int32_t band = h.people_at(0.0, 32.0, false).id;
+    h.people_at(1500.0, 200.0, true);  // others, far off: these are not the last people there are
+    REQUIRE(h.until_found());
+    REQUIRE(h.beast().prey == band);
+    for (int i = 0; i < 80 && h.s.group(band); ++i) h.season();
+    REQUIRE(h.alive());
+    CHECK_FALSE(h.s.group(band));  // gone, not left standing empty
+    CHECK(h.s.groups.size() == 1);
+    CHECK(h.s.groups[0].population == 200.0);
+    CHECK(h.beast().prey < 0);
+    CHECK(h.told("Nobody is left at"));
+    CHECK(h.beast().wounds > 0.0f);
+    const float wounds = h.beast().wounds;
+    h.season();
+    CHECK(h.beast().wounds < wounds);  // and it mends
+}
+
+TEST_CASE("legends: a gloamstrider does not take the last people on the planet") {
+    Hunt h;
+    h.people_at(0.0, 32.0, false);
+    REQUIRE(h.until_found());
+    for (int i = 0; i < 80 && h.beast().prey >= 0; ++i) h.season();
+    REQUIRE(h.alive());
+    CHECK(h.beast().prey < 0);
+    REQUIRE(h.s.groups.size() == 1);
+    CHECK(h.s.groups[0].population == people::kMinGroup);
+    CHECK(h.told("The few left"));
+    CHECK_FALSE(h.told("Nobody is left at"));
+    for (int i = 0; i < 400; ++i) h.season();
+    CHECK(h.beast().prey < 0);  // there is nobody it may take
+    CHECK(h.s.groups[0].population == people::kMinGroup);
+}
+
+TEST_CASE("legends: a gloamstrider cannot follow people over the sea") {
+    Land land;
+    for (int c = 0; c < land.grid->cell_count(); ++c) {
+        const double km = angle_between(land.grid->center(c), land.home) * Land::R;
+        if (km > 2300.0 && km < 2900.0 && land.x(c) > 1900.0) land.elev[static_cast<size_t>(c)] = 200.0f;  // an island
+    }
+    Hunt h(std::move(land));
+    h.people_at(0.0, 120.0, true);
+    REQUIRE(h.until_found());
+    const int island = h.l.at(2600.0, 0.0);
+    REQUIRE(h.l.on_land(island));
+    h.s.groups[0].cell = island;
+    for (int i = 0; i < legends::kLostSeasons; ++i) {
+        CHECK(h.beast().prey >= 0);
+        h.season();
+        CHECK(h.w.height_m(h.beast().cell) > 0.0);
+    }
+    CHECK(h.beast().prey < 0);
+    CHECK(h.beast().nights == 0);
+    CHECK(h.s.groups[0].population == 120.0);
+    CHECK_FALSE(h.told("taken in the night"));  // they never knew it was after them
+    CHECK_FALSE(h.told("comes no more"));
+}
+
+TEST_CASE("legends: one gloamstrider to a band, and none to a town or to more than it can take on") {
+    Hunt two(Land(), 2);
+    two.people_at(0.0, 300.0, true);
+    const auto hunters = [&] {
+        int n = 0;
+        for (const auto &b : two.s.legends.populations[0].beasts) n += b.prey >= 0;
+        return n;
+    };
+    const auto left_alone = [&](double n, int32_t rank) {
+        two.s.groups[0].population = n;
+        two.s.groups[0].rank = rank;
+        for (int i = 0; i < 2000; ++i) {
+            two.season();
+            if (hunters() > 0) return false;
+        }
+        return true;
+    };
+    CHECK(left_alone(legends::kMostPrey + 1.0, 0));
+    CHECK(left_alone(300.0, static_cast<int32_t>(SettlementLevel::Town)));
+    two.s.groups[0].rank = 0;
+    for (int i = 0; i < 4000 && hunters() == 0; ++i) two.season();
+    REQUIRE(hunters() == 1);
+    // Grown too many for it while it hunts them: it goes.
+    two.s.groups[0].population = legends::kMostPrey + 100.0;
+    two.season();
+    CHECK(hunters() == 0);
+    two.s.groups[0].population = 300.0;
+    for (int i = 0; i < 4000 && two.alive(); ++i) {
+        two.season();
+        if (two.s.groups.empty()) break;
+        two.s.groups[0].population = 300.0;
+        REQUIRE(hunters() <= 1);
+    }
+    CHECK(two.told("kills"));
+}
+
 // --- Keeping it --------------------------------------------------------------------------------------------
 
 TEST_CASE("legends: a save goes on exactly as the world it was made from") {
@@ -863,6 +1046,34 @@ TEST_CASE("legends: a save goes on exactly as the world it was made from") {
     CHECK(wa.bytes() == wb.bytes());
 }
 
+TEST_CASE("legends: beasts saved before there were hunts still load") {
+    legends::State st;
+    st.lived = true;
+    st.next_population = 1;
+    Population p;
+    p.kind = legends::kGloamstrider;
+    p.heart = 4;
+    p.next_beast = 1;
+    p.beasts = {{0, 4, 4, -20.0f}};
+    st.populations.push_back(p);
+    ByteWriter w;
+    st.save(w);
+    // Version 62 wrote an animal as far as the year of its birth: cut the five fields that follow it.
+    auto old = w.bytes();
+    const float born = -20.0f;
+    const auto *mark = reinterpret_cast<const uint8_t *>(&born);
+    const auto at = std::search(old.begin(), old.end(), mark, mark + sizeof(born));
+    REQUIRE(at != old.end());
+    old.erase(at + 4, at + 24);
+    ByteReader r(old.data(), old.size());
+    legends::State t;
+    REQUIRE(t.load(r, 100, false));
+    CHECK(r.remaining() == 0);
+    REQUIRE(t.populations.size() == 1);
+    CHECK(t.populations[0].beasts[0].born_years == born);
+    CHECK(t.populations[0].beasts[0].prey == -1);
+}
+
 TEST_CASE("legends: damaged data is refused") {
     legends::State st;
     st.lived = true;
@@ -871,7 +1082,7 @@ TEST_CASE("legends: damaged data is refused") {
     p.kind = legends::kVeilwing;
     p.heart = 4;
     p.next_beast = 2;
-    p.beasts = {{0, 4, 4, -20.0f}, {1, 5, 4, -30.0f}};
+    p.beasts = {{0, 4, 4, -20.0f}, {1, 5, 4, -30.0f, 7, 0.4f, 3, 9, 1}};
     p.range = {4, 5, 6};
     st.populations.push_back(p);
     st.shunned = {{2, 1.5f}, {3, 1.5f}};
@@ -883,8 +1094,6 @@ TEST_CASE("legends: damaged data is refused") {
         legends::State t;
         return t.load(r, 100);
     };
-    CHECK(loads(good));
-    for (size_t n = 0; n < good.size(); ++n) CHECK_FALSE(loads({good.begin(), good.begin() + static_cast<std::ptrdiff_t>(n)}));
     const auto broken = [&](auto change) {
         legends::State t = st;
         change(t);
@@ -892,6 +1101,22 @@ TEST_CASE("legends: damaged data is refused") {
         t.save(v);
         return !loads(v.bytes());
     };
+    CHECK(loads(good));
+    {
+        ByteReader r(good.data(), good.size());
+        legends::State t;
+        REQUIRE(t.load(r, 100));
+        const legends::Beast &b = t.populations[0].beasts[1];
+        CHECK(b.prey == 7);
+        CHECK(b.wounds == 0.4f);
+        CHECK(b.nights == 3);
+        CHECK(b.taken == 9);
+        CHECK(b.lost == 1);
+    }
+    CHECK(broken([](legends::State &t) { t.populations[0].beasts[0].prey = -2; }));
+    CHECK(broken([](legends::State &t) { t.populations[0].beasts[0].wounds = 2.0f; }));
+    CHECK(broken([](legends::State &t) { t.populations[0].beasts[0].nights = -1; }));
+    for (size_t n = 0; n < good.size(); ++n) CHECK_FALSE(loads({good.begin(), good.begin() + static_cast<std::ptrdiff_t>(n)}));
     CHECK(broken([](legends::State &t) { t.populations[0].kind = legends::kKinds; }));
     CHECK(broken([](legends::State &t) { t.populations[0].beasts[0].cell = 100; }));
     CHECK(broken([](legends::State &t) { t.populations[0].beasts[1].id = 7; }));

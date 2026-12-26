@@ -96,6 +96,7 @@ int32_t market_next_door(const Society &s, const HexGrid &grid, int cell);
 // in reach, easy ground (about 0.6 to 1.6).
 double founding_draw(SocietyWorld &world, const TakenLand &taken, int cell);
 void refresh_land(Society &s, const SocietyWorld &world);   // the land each people works (peoples.cpp), after places come or go
+void drop_emptied(Society &s, SocietyWorld &world);        // the places left with nobody go (peoples.cpp)
 // Planetwide: a group that looked for new land and found none looks again
 // after a quarter of the time since `since` (when it last sent people away,
 // or was founded), people::kLookAgainYears to kLookAgainMaxYears, and a

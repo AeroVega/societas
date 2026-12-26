@@ -203,6 +203,9 @@ func _living(kind: String) -> Dictionary:
 	var best := {}
 	var frozen := -1.0
 	for b: Dictionary in main.sim.beasts_everywhere():
+		if b.kind == kind and int(b.prey) >= 0:
+			return b      # one on a hunt is the one to see
+	for b: Dictionary in main.sim.beasts_everywhere():
 		if b.kind == kind and float(b.size) > 0.8:
 			if kind != "rimbore":
 				return b
@@ -233,6 +236,8 @@ func _portrait(kind: String, row: Dictionary, opts: Dictionary) -> bool:
 	a.own += (float(pose[1]) - fposmod((main.flow_time + a.own) / pose[0], 1.0)) * pose[0]
 	a.struck = -1      # (a rimbore: break the ice where it is now, not where it was before it was posed)
 	var sun_up := 17.0 if kind == "rimbore" else 42.0      # low polar sun: a high one burns the snow out
+	if a.has("hunting"):      # it is only there after dark
+		sun_up = -9.0
 	main.sun_hold = _sun_of(a.dir, [130.0, sun_up])
 	for i in 2000:
 		if i >= 30 and a.show >= 1.0:

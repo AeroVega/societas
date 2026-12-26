@@ -3,6 +3,7 @@
 // the record, the voices and the stories say only what people saw, and what they made of it.
 #include <algorithm>
 #include <cmath>
+#include <unordered_map>
 
 #include "society_internal.h"
 #include "societas/sim/legends.h"
@@ -445,6 +446,225 @@ void strand(Ctx &x, const Population &p, const Beast &b, Group &g) {
     st.remains.push_back({p.kind, g.cell, 0.0f, static_cast<float>(x.now), g.people});
 }
 
+// --- The gloamstrider's hunts ---------------------------------------------------------------------------
+
+// A season's walk overland toward a cell. False, and it stays, where the sea or sheer distance lies between.
+bool follow(Ctx &x, Beast &b, int32_t to) {
+    if (b.cell == to) return true;
+    SocietyWorld &world = x.world;
+    const HexGrid &grid = world.grid();
+    std::vector<int32_t> open{b.cell};
+    std::unordered_map<int32_t, int32_t> came{{b.cell, -1}};
+    for (size_t i = 0; i < open.size(); ++i) {
+        const int32_t c = open[i];
+        for (int e = grid.neighbor_begin(c); e < grid.neighbor_end(c); ++e) {
+            const int32_t k = grid.neighbor(e);
+            if (came.count(k) || world.height_m(k) <= 0.0 || world.distance_km(b.cell, k) > kTrailKm) continue;
+            came.emplace(k, c);
+            if (k != to) {
+                open.push_back(k);
+                continue;
+            }
+            std::vector<int32_t> way;
+            for (int32_t at = to; at != b.cell; at = came.at(at)) way.push_back(at);
+            const size_t steps = static_cast<size_t>(std::max(1.0, std::floor(kHuntKm / world.habitats().cell_km())));
+            b.cell = way[way.size() - std::min(steps, way.size())];
+            return true;
+        }
+    }
+    return false;
+}
+
+void leave_off(Beast &b) {
+    b.prey = -1;
+    b.nights = b.taken = b.lost = 0;
+}
+
+// Whether a band or village is small enough for it to take on: not too many, and not a town and its fires.
+bool can_take_on(const Group &g) { return g.population <= kMostPrey && g.rank < static_cast<int32_t>(SettlementLevel::Town); }
+
+// Whether these are the only people left on the planet.
+bool only_people(const Society &s, const Group &g) {
+    return std::none_of(s.groups.begin(), s.groups.end(), [&](const Group &o) { return o.id != g.id && o.population > 0.0; });
+}
+
+// Whether it takes the trail of people it has found. One hunter to a band or village.
+void take_trail(Ctx &x, Beast &b, const Group &g) {
+    if (b.prey >= 0 || b.wounds >= 0.5f || g.population <= 0.0 || !can_take_on(g)) return;
+    if (only_people(x.s, g) && g.population < people::kMinGroup + 1.0) return;  // (it would have nobody it may take)
+    for (const Population &p : x.s.legends.populations)
+        for (const Beast &other : p.beasts)
+            if (other.prey == g.id) return;
+    b.prey = g.id;
+}
+
+// `stop`: the player is told of it at once (a people's first night, and the first they kill).
+void hunt_entry(Ctx &x, Lore &l, const Group &g, int32_t cell, std::string title, std::string text, std::string cause, std::string effect,
+                std::string next, double dead, bool stop) {
+    RecordEntry e = entry_of(x, g, cell);
+    e.title = std::move(title);
+    e.text = std::move(text);
+    e.cause = std::move(cause);
+    e.effect = std::move(effect);
+    e.next = std::move(next);
+    e.cause_record = l.record;
+    l.record = x.s.add(e).id;
+    if (!stop) return;
+    news::Event ev;
+    ev.kind = kInterruptMyth;
+    ev.text = e.title;
+    ev.has_place = true;
+    ev.place = e.place;
+    ev.people = dead;
+    ev.group_id = g.id;
+    ev.people_id = g.people;
+    ev.first = news::FirstScope::People;
+    notify_event(x, std::move(ev));
+}
+
+// A season of a hunt: it follows its prey, comes for them after dark, and they fight it with what they
+// have. True when they have killed it.
+bool stalk(Ctx &x, Population &p, Beast &b, bool &harmed) {
+    State &st = x.s.legends;
+    const KindRules &r = rules(p.kind);
+    SocietyWorld &world = x.world;
+    Group *g = x.s.group(b.prey);
+    if (!g) {  // there is nobody left to follow
+        leave_off(b);
+        return false;
+    }
+    b.from = b.cell;
+    if (!follow(x, b, g->cell) || world.distance_km(b.cell, g->cell) > 1.5 * world.habitats().cell_km()) {
+        if (++b.lost < kLostSeasons) return false;
+        Lore *l = lore_of(st, g->people, p.id);
+        if (b.nights > 0 && l) {
+            name_it(x, *l);
+            hunt_entry(x, *l, *g, g->cell, sentence(it(*l)) + " comes no more to " + town(*g),
+                       "Nobody has been taken there since. They still build up the fire at dusk, and count heads at dawn.",
+                       "They are somewhere it could not follow.", "Those it did not take sleep again, a little.", "Nobody knows where it went.", 0.0, false);
+        }
+        leave_off(b);
+        return false;
+    }
+    b.lost = 0;
+    if (!can_take_on(*g)) {  // they have grown too many for it
+        Lore *l = lore_of(st, g->people, p.id);
+        if (b.nights > 0 && l) {
+            name_it(x, *l);
+            hunt_entry(x, *l, *g, g->cell, sentence(it(*l)) + " comes no more to " + town(*g),
+                       "There are so many fires there now that nothing comes in among them.", "They have grown too many for it.",
+                       "They sleep without a watch again, some of them.", "Nobody knows where it went.", 0.0, false);
+        }
+        leave_off(b);
+        return false;
+    }
+    // It takes them to the last one. Only the last people on the planet are not wholly taken.
+    const bool last = only_people(x.s, *g);
+    const double room = last ? std::max(0.0, std::floor(g->population - people::kMinGroup)) : g->population;
+    if (room <= 0.0) {
+        leave_off(b);
+        return false;
+    }
+    Lore &l = learn(st, g->people, p.id, p.kind, x.now);
+    const uint64_t key = key_of(world.seed(), 0x9167ull, (static_cast<uint64_t>(p.id) << 32) | static_cast<uint64_t>(b.id),
+                                static_cast<uint64_t>(x.s.season));
+    const bool fire = g->survival.fire || !g->survival.mobile();
+    const double walls = g->survival.mobile() ? 0.0 : g->culture.use[culture::kPalisades];
+    // Fire, walls and a watch keep some of them out of its reach.
+    const double guard = (fire ? 0.2 : 0.0) + 0.3 * walls + (l.careful ? 0.2 : 0.0);
+    const double most = std::min(r.harm_most - 1.0, 0.1 * g->population);
+    double dead = std::min(room, std::max(1.0, std::round((1.0 + unit(key) * most) * (1.0 - guard))));
+    if (!last && g->population - dead < 1.0) dead = g->population;  // (no part of a person is left over)
+    g->population -= dead;
+    const bool none_left = g->population <= 0.0;
+    lose_people(x.s, *g, dead, 0.0);
+    ++b.nights;
+    b.taken += static_cast<int32_t>(dead);
+
+    // And what they do to it: more of them, fire, walls, metal and a watch. The first night takes them unawares.
+    const bool iron = g->culture.uses(culture::kIronWork), bronze = g->culture.uses(culture::kBronze);
+    const double arms = iron ? 1.6 : bronze ? 1.45 : g->culture.uses(culture::kCopperWork) ? 1.25 : 1.0;
+    // A handful can hardly hurt it at all; nobody, not at all.
+    const double numbers = none_left ? 0.0 : std::clamp(std::pow(g->population / 200.0, 0.75), 0.1, 2.0);
+    const double blow = kBlow * numbers * (fire ? 1.3 : 1.0) * (1.0 + 0.5 * walls) * arms * (l.careful ? 1.3 : 1.0) *
+                        (b.nights == 1 ? 0.5 : 1.0) * (0.2 + 1.6 * unit(key ^ 0xF1647ull));
+    const float before = b.wounds;
+    b.wounds = static_cast<float>(std::min(1.0, b.wounds + blow));
+
+    // Each night counts as a meeting. A people hunted before know what it is, and the record tells only how
+    // it ends.
+    ++l.harms;
+    const bool again = l.harms > b.nights;
+    l.dead += static_cast<float>(dead);
+    l.harm_years = l.last_years = static_cast<float>(x.now);
+    l.cell = l.harm_cell = b.cell;
+    l.stage = std::max(l.stage, Knowing::Seen);
+    name_it(x, l);
+    harmed = true;
+    log(st, x.now, Happening::Night, &p, p.kind, b.id, *g, b.cell);
+    const std::string lost_words = sentence(people_words(dead)) + (dead == 1.0 ? " was taken." : " were taken.");
+    if (none_left) {  // there is nobody to tell of it but those who come by
+        const bool all = std::none_of(x.s.groups.begin(), x.s.groups.end(), [&](const Group &o) { return o.people == g->people && o.population > 0.0; });
+        hunt_entry(x, l, *g, b.cell, "Nobody is left at " + town(*g),
+                   "It came night after night until there was nobody left. Those who pass that way find the hearths cold, and long scratches on the stones.",
+                   "It had hunted them, and taken " + people_words(b.taken) + ".",
+                   all ? "They were the last of " + who(x, g->people) + "." : "Nobody lives there now.",
+                   "Nobody who saw it is alive to say what it was.", dead, true);
+        leave_off(b);
+        return false;
+    }
+    if (b.nights == 1 && !again)
+        hunt_entry(x, l, *g, b.cell, sentence(people_words(dead)) + " taken in the night at " + town(*g),
+                   filled(words(p.kind).harm, town_in(*g)) + " " + lost_words, "It has found where they sleep.",
+                   fire ? "They build the fires high and set a watch." : "Nobody there dares to sleep.",
+                   "It comes only after dark. By day there is nothing to find.", dead, true);
+    make_myth(x, l, *g, false);
+    if (b.wounds >= 1.0f) {
+        const std::string how = iron || bronze
+                                    ? "They waited behind their fires with metal in their hands. When it came in they did not run, and by morning it lay "
+                                      "dead among the shelters."
+                                : fire ? "They waited with fire on every side. When it came in they drove it into the flames and speared it until it stopped."
+                                       : "They waited for it in the dark, all of them together, with stones and sharpened poles. By morning it was dead.";
+        hunt_entry(x, l, *g, b.cell, sentence(town(*g)) + " kills " + it(l), how,
+                   "It had come for them after dark, and taken " + people_words(b.taken) + ".",
+                   "Nobody is taken in the night there now. They hung one of its legs where all can see it: it is longer than three people lying end to end.",
+                   "Nobody knows whether there are more in the hill.", 0.0, !again);
+        say(st, *g, VoiceRole::Hunter, 9.5, "It has more eyes than I have fingers on one hand. I counted them when it had stopped looking.",
+            "They had killed " + it(l) + ".");
+        log(st, x.now, Happening::Hunt, &p, p.kind, b.id, *g, b.cell);
+        st.remains.push_back({p.kind, g->cell, 0.0f, static_cast<float>(x.now), g->people});
+        ++p.died;
+        ++p.hunted;
+        return true;
+    }
+    if (b.nights >= 2) {
+        l.careful = true;
+        l.stage = Knowing::Known;
+    }
+    if (b.nights == 2 && !again)
+        hunt_entry(x, l, *g, b.cell, sentence(it(l)) + " hunts the people of " + town(*g), std::string("It came again after dark. ") + words(p.kind).way,
+                   "It has followed them since the first night.", "With a watch set it takes fewer of them, and they hurt it more.",
+                   "It will not stop until they kill it, or it has taken the last of them.", dead, false);
+    static const std::vector<std::string> nights{
+        "We heard the knocking, and then there was a gap where somebody had been sleeping.",
+        "We sit back to back with the sharp sticks across our knees. Nobody closes both eyes.",
+        "It is out there until the sky goes grey. At dawn we count ourselves, and then we count again.",
+        "We moved, and thought it was behind us. Then we heard knocking on the rocks above the new fire.",
+        "Red lights beyond the fire, low down, not blinking. Then fewer of them. It had turned its head."};
+    say(st, *g, VoiceRole::Elder, 9.0,
+        before < 0.5f && b.wounds >= 0.5f ? std::string("We hurt it last night. A spear is gone with it, and there is a wet trail on the stones that stops at daylight.")
+                                          : least_told(x.s, g->id, nights, key >> 11),
+        lost_words);
+    if (last && room - dead < 1.0) {  // the last people there are: it leaves some of them
+        hunt_entry(x, l, *g, b.cell, "The few left of " + town(*g),
+                   "It came until there were very few of them, and then, for no reason they know, it went back into the dark.",
+                   sentence(people_words(b.taken)) + " had been taken, and they could not hurt it enough.",
+                   sentence(people_words(g->population)) + " are left.", "They do not speak of it after sunset.", 0.0, false);
+        leave_off(b);
+    }
+    return false;
+}
+
 // --- Their own lives ------------------------------------------------------------------------------------
 
 struct Place {
@@ -482,6 +702,11 @@ void wander(Ctx &x, const Population &p, Beast &b, const std::vector<Place> &pla
     const HexGrid &grid = world.grid();
     b.from = b.cell;
     if (p.range.empty()) return;
+    // One that has followed people out of its country goes back to its caves.
+    if (p.kind == kGloamstrider && !std::binary_search(p.range.begin(), p.range.end(), b.cell)) {
+        follow(x, b, p.heart);
+        return;
+    }
     const uint64_t year = static_cast<uint64_t>(x.s.year_index());
     const uint64_t key = key_of(world.seed(), 0x30A3ull, (static_cast<uint64_t>(p.id) << 32) | static_cast<uint64_t>(b.id), static_cast<uint64_t>(x.s.season));
     // It rests about one season in three. A year's wandering holds to one direction, more or less.
@@ -548,7 +773,9 @@ void live_a_year(Ctx &x, Population &p, const std::vector<int32_t> &spoiled) {
     // The land they can reach changes slowly; so do the wide seas, more slowly still.
     if ((year + p.id) % (r.sea ? 20 : 5) == 0) {
         std::vector<int32_t> from;
-        for (const Beast &b : p.beasts) from.push_back(b.cell);
+        for (const Beast &b : p.beasts)  // (not one that is away after people, or on its way back)
+            if (p.kind != kGloamstrider || (b.prey < 0 && std::binary_search(p.range.begin(), p.range.end(), b.cell))) from.push_back(b.cell);
+        if (from.empty()) from.push_back(p.heart);
         p.range = hab.reach(world, p.kind, from, r.range_km2, spoiled);
         p.now_km2 = 0.0;
         for (const int32_t c : p.range) p.now_km2 += hab.fit(world, p.kind, c) * Habitats::cell_km2(world, c);
@@ -574,7 +801,7 @@ void live_a_year(Ctx &x, Population &p, const std::vector<int32_t> &spoiled) {
         const double age = x.now - b.born_years, old = age / r.lifespan_years;
         double risk = (0.45 + 4.0 * std::pow(old, 8.0)) / r.lifespan_years + 0.05 * p.strain;
         if (crowd > 1.0) risk += std::min(0.2, 0.12 * (crowd - 1.0));
-        const bool stranded = !std::binary_search(p.range.begin(), p.range.end(), b.cell);
+        const bool stranded = b.prey < 0 && !std::binary_search(p.range.begin(), p.range.end(), b.cell);
         if (stranded) risk += 0.2;
         if (unit(key) < risk) {
             ++p.died;
@@ -596,7 +823,7 @@ void live_a_year(Ctx &x, Population &p, const std::vector<int32_t> &spoiled) {
             continue;
         }
         left.push_back(b);
-        if (n >= static_cast<size_t>(kLeastBreeders) && age >= r.mature_years && old < 0.9 &&
+        if (n >= static_cast<size_t>(kLeastBreeders) && b.prey < 0 && age >= r.mature_years && old < 0.9 &&
             unit(key ^ 0xB12ull) < r.births * std::max(0.0, 1.0 - crowd) * (1.0 - p.strain)) {
             Beast child;
             child.id = p.next_beast++;
@@ -842,7 +1069,24 @@ void seasonal_beasts(Ctx &x, bool harvest) {
             end_line(x, p, p.heart);
             continue;
         }
-        for (Beast &b : p.beasts) wander(x, p, b, places);
+        for (size_t i = 0; i < p.beasts.size();) {
+            Beast &b = p.beasts[i];
+            if (b.prey >= 0) {
+                if (stalk(x, p, b, harmed)) {
+                    p.beasts.erase(p.beasts.begin() + static_cast<std::ptrdiff_t>(i));
+                    continue;
+                }
+            } else {
+                b.wounds = static_cast<float>(std::max(0.0, b.wounds - kMend));
+                wander(x, p, b, places);
+            }
+            ++i;
+        }
+        if (p.beasts.empty()) {  // the last of them died at their hands
+            end_line(x, p, -1);
+            continue;
+        }
+        const bool hunter = p.kind == kGloamstrider;
         // A coarse world's neighbours still meet.
         const double notice = std::max(r.notice_km, 1.6 * world.habitats().cell_km());
         const double close = std::cos(notice / world.radius_km());
@@ -857,11 +1101,11 @@ void seasonal_beasts(Ctx &x, bool harvest) {
         for (size_t i = 0; i < x.s.groups.size(); ++i) {
             Group &g = x.s.groups[i];
             const Vec3 at = grid.center(g.cell);
-            if (dot(mid, at) < far || (r.sea && !world.land(g.cell).coast)) continue;
+            if (g.population <= 0.0 || dot(mid, at) < far || (r.sea && !world.land(g.cell).coast)) continue;
             const double people = std::sqrt(std::clamp(g.population / 300.0, 0.25, 4.0));
-            for (const Beast &b : p.beasts) {
+            for (Beast &b : p.beasts) {
                 const double c = dot(at, grid.center(b.cell));
-                if (c <= close) continue;
+                if (c <= close || b.prey >= 0) continue;  // (one on a hunt has eyes only for its prey)
                 const double near = 1.0 - std::acos(std::min(1.0, c)) * world.radius_km() / notice;
                 const double w = near * near * people;
                 const uint64_t key = key_of(world.seed(), 0x3EE7ull, (static_cast<uint64_t>(p.id) << 32) | static_cast<uint64_t>(b.id),
@@ -872,8 +1116,11 @@ void seasonal_beasts(Ctx &x, bool harvest) {
                 const double may = afloat ? r.harm_chance : 0.0;
                 if (u >= w * (r.sign_chance + r.sight_chance + may)) continue;
                 const Lore *l = lore_of(st, g.people, p.id);
-                const double harm = may * (l && l->careful ? kCareful : 1.0);
-                if (u < w * harm) harmed = meet_harm(x, p, b, g, key, false) || harmed;
+                const double harm = may * (!hunter && l && l->careful ? kCareful : 1.0);  // (a watch does not stop it finding them)
+                if (u < w * harm) {
+                    if (hunter) take_trail(x, b, g);
+                    else harmed = meet_harm(x, p, b, g, key, false) || harmed;
+                }
                 else if (u < w * (harm + r.sight_chance)) meet_sight(x, p, b, g, key);
                 else meet_sign(x, p, b, g, key);
             }
@@ -911,6 +1158,7 @@ void seasonal_beasts(Ctx &x, bool harvest) {
             else if (u < harm + sight + sign) meet_sign(x, p, b, *g, key);
         }
     }
+    drop_emptied(x.s, world);  // those a gloamstrider has taken to the last
     if (harvest) {
         const bool any = std::any_of(st.populations.begin(), st.populations.end(), [](const Population &p) { return p.living(); });
         std::array<std::vector<int32_t>, 2> spoiled;

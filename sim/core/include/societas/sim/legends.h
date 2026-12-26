@@ -44,7 +44,7 @@ enum Kind : int32_t {
     kVeilwing = 3,      // the oldest rain forest: a four-limbed glider
     kMirewallow = 4,    // deep wetlands: a giant amphibian
     kOrnadon = 5,   // cold boreal forest: a gentle armoured browser
-    kGloamstrider = 6,  // caves: an eyeless many-legged crawler
+    kGloamstrider = 6,  // caves: a ten-legged night hunter that follows the people it finds
     kBeyunga = 7,       // cold currents: the largest, an eyeless filter feeder
     kRimbore = 8,       // the edge of the winter ice: a blubber-thick grazer that rams the ice open from below
 };
@@ -83,7 +83,8 @@ struct KindRules {
     double sign_chance;      // tracks, sounds, water behaving oddly
     double sight_chance;     // the animal itself
     double harm_chance;      // a meeting that kills (Dangerous), or hurts those who crowd it (Defensive);
-                             // in a Peaceful kind, an accident: it is too large to notice what it runs down
+                             // in a Peaceful kind, an accident: it is too large to notice what it runs down;
+                             // in the gloamstrider, that it takes up their trail and hunts them
     double harm_most;        // the most people one such meeting kills
     double hunted;           // how readily people who know it hunt it, 0 to 1
 };
@@ -111,6 +112,17 @@ constexpr double kCareful = 0.3;       // and what is left of the danger once it
 constexpr double kHuntChance = 0.004;  // a year, for a town that knows of a huntable one near it
 constexpr double kHolyStillHunted = 0.25;  // and how much of that is left for a rimbore they think a blessing
 constexpr double kRimboreWins = 0.85;      // of the hunts for one: it sinks their boats and lives
+// The gloamstrider's hunts. It takes the trail of one band or village in its country, follows it wherever it
+// goes over land, and comes for it after dark, season after season. The people fight back: each season's fight
+// wounds it, and wounded far enough it dies. It eats them to the last one, unless they are the only people left
+// on the planet: then it leaves people::kMinGroup of them. It takes on no more than kMostPrey at once, and no
+// town. It gives up when it has not been able to reach them for long (it cannot cross the sea).
+constexpr double kHuntKm = 250.0;     // how far it follows in a season
+constexpr double kTrailKm = 1500.0;   // the farthest it looks for a way round to them
+constexpr int kLostSeasons = 8;       // seasons it cannot reach them before it gives them up
+constexpr double kBlow = 0.09;        // a season's wounds from 200 people with no fire, walls, metal or watch (1 kills it)
+constexpr double kMostPrey = 500.0;   // the most people it will take on at once
+constexpr double kMend = 0.1;         // wounds that heal in a season when it is not hunting
 constexpr size_t kMaxLineages = 32;
 constexpr size_t kMaxSightings = 160;
 constexpr size_t kKeptEntries = 36;     // the newest entries about beasts outlast the record's other news
@@ -121,6 +133,12 @@ struct Beast {
     int32_t cell = -1;       // where it is this season
     int32_t from = -1;       // and was last season (the view moves it between the two)
     float born_years = 0.0f; // the era clock: below 0 for those older than history
+    // A gloamstrider's hunt (every other kind leaves these as they are).
+    int32_t prey = -1;       // the group it is hunting (-1: none)
+    float wounds = 0.0f;     // what people have done to it, 0 to 1; at 1 it dies
+    int32_t nights = 0;      // the seasons it has come for its prey after dark
+    int32_t taken = 0;       // and the people it has taken from them
+    int32_t lost = 0;        // seasons in a row it could not reach them
 };
 
 enum class End : int32_t {
@@ -192,7 +210,8 @@ struct Lore {
 };
 
 // Something that happened between people and a beast (or its traces).
-enum class Happening : int32_t { Sign = 0, Story = 1, Sighting = 2, Harm = 3, Stranding = 4, Hunt = 5, Bones = 6 };
+// (Night: a gloamstrider came for them after dark.)
+enum class Happening : int32_t { Sign = 0, Story = 1, Sighting = 2, Harm = 3, Stranding = 4, Hunt = 5, Bones = 6, Night = 7 };
 struct Sighting {
     double years = 0.0;
     Happening what = Happening::Sign;
@@ -226,7 +245,7 @@ struct State {
     bool quiet() const { return populations.empty() && remains.empty(); }
     const Population *population(int32_t id) const;
     void save(ByteWriter &w) const;
-    bool load(ByteReader &r, int cells);
+    bool load(ByteReader &r, int cells, bool hunts = true);  // hunts: written by version 63 or later
 };
 
 // How good each cell is for each kind, from the world as it stands: its climate, relief, water and depth.

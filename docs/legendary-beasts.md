@@ -105,6 +105,19 @@ Adult measurements are for a planet with Earth's gravity and air. "Home" is the 
 - **People:** by far the most violent of the beasts. If it finds a band of people in its country, it hunts them down, coming out only at night. It is relentless. The people it hunts must either defeat it or become its next meal.
 - **Life:** 110 years.
 
+#### The hunt
+
+The Gloamstrider has its own rules in the game (`stalk` in `sim/core/src/sim/legends_season.cpp`).
+
+- **Finding.** It takes the trail of a band or village it comes near. Only one hunts a given group, and one that is badly wounded waits until it has mended.
+- **How many.** It takes on no more than 500 people at once, and never a town or a city. If those it is hunting grow past that, it leaves them.
+- **Tracking.** It follows them wherever they go overland, up to 250 km in a season, far outside its caves' country. It cannot cross the sea. If it cannot reach them for two years, it gives up and goes home.
+- **Night.** Each season it comes after dark and takes people: at most about one in ten, and never more than 12. Fires, palisades and a watch keep some out of its reach. In the game's picture it is there only at night, just outside the houses.
+- **Fighting back.** Every time it comes, they wound it. More people hurt it more, a handful hardly at all, and so do fire, palisades, copper, bronze or iron, and a watch, which they set after the second night. The first night takes them unawares.
+- **The end.** Wounded enough, it dies, and nobody is taken there again by that one. Otherwise it eats them to the last one, and the group is gone; if they were the last of their people, so is that people. The one exception: it never takes the last people on the planet. It leaves 20 of them and goes back into the dark. A wound it survives mends slowly.
+
+A village of a few hundred usually kills it and loses some tens of people. A band of 50 or fewer with no fire is eaten to the last one, as is one of 30 or fewer with fire; a band of 80 with no fire has about an even chance. The record tells of a people's first hunt from its first night to its end; later hunts only by how they end, though an emptied home is always told of.
+
 ### The Beyunga, of the cold currents
 
 ![A beyunga feeding off a coast](legendary-beasts/beyunga.jpg)
@@ -146,7 +159,7 @@ The simulation keeps two things apart (`sim/core/include/societas/sim/legends.h`
 | Signs | A village within reach of an animal finds tracks, sounds or odd water | A voice. A trace on the ground near that village for a year |
 | A story | Three signs over at least four years | A Chronicle entry, and a name of that people's own |
 | A sight | Someone meets it | An entry marked where the tellers live, and time may stop as it does for other stories. The animal can be found nearby that season |
-| Trouble | A meeting that kills one to twelve people, never more than 4% of a village. A boat the Beyunga runs down can lose twelve. A Rimbore does this only by surfacing under a boat, or when it is hunted | An entry. That ground or water costs more to cross for up to 60 years, so routes bend round it. A Beyunga's accidents bend no routes |
+| Trouble | A meeting that kills one to twelve people, never more than 4% of a village. The Gloamstrider instead [hunts them](#the-hunt). A boat the Beyunga runs down can lose twelve. A Rimbore does this only by surfacing under a boat, or when it is hunted | An entry. That ground or water costs more to cross for up to 60 years, so routes bend round it. A Beyunga's accidents bend no routes |
 | Safer ways | Three bad meetings, or four sights | An entry. Losses fall to about a third and the detour shortens |
 | A place in belief | A peaceful kind seen by people it has never harmed, or a harmful one met | A story that draws settlers, or keeps them away |
 | Told abroad | Contact with a people that has no such story | One entry, the first time only |
@@ -172,7 +185,7 @@ A suitable home is therefore common and an animal is rare. The measured odds are
 
 - The blue whale (30 m) lives on krill. Quetzalcoatlus spanned 10 to 11 m. Prionosuchus, an amphibian, was about 9 m long.
 - Large animals live long, breed slowly and need large ranges, so small populations are easily lost.
-- **Bent:** lineages here last longer than most real ones, every kind is larger than its real models, and even the cave animal spans a clearing. These are imagined proportions. The amount of meat a village can use has stayed the same. The Gloamstrider also hunts people who enter its country. No real animal does this, and the encounter limits above (up to 4% of a village a meeting) were not written for it. It needs its own rule. The Rimbore grazes weed at 74 m; Steller's sea cow, a real grazer of cold seas, was about 8 m.
+- **Bent:** lineages here last longer than most real ones, every kind is larger than its real models, and even the cave animal spans a clearing. These are imagined proportions. The amount of meat a village can use has stayed the same. The Gloamstrider also follows people for months and comes for them night after night. No real animal does this. The Rimbore grazes weed at 74 m; Steller's sea cow, a real grazer of cold seas, was about 8 m.
 - **Not bent:** no magic, and no animal that exists for the player's sake.
 
 ## Working on them

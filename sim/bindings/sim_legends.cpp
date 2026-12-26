@@ -29,6 +29,7 @@ Dictionary beast_row(const core::Snapshot &s, const legends::Population &p, cons
     d["length_m"] = r.length_m * p.scale * grown;
     d["size"] = p.scale * grown;
     d["met"] = w.met;
+    d["prey"] = b.prey >= 0 && b.nights > 0 && b.lost == 0 ? b.prey : -1;  // the group a gloamstrider is hunting
     return d;
 }
 
