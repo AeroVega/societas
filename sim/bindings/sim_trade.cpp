@@ -1539,8 +1539,10 @@ Dictionary SimCore::build_river_geometry(int64_t serial, double planet_km, const
     {
         std::lock_guard<std::mutex> lock(spatial_mu_);
         river_sphere_ = sphere;
-        note_river_change(std::move(prints));
-        river_mask_ = std::move(next_mask);
+        if (rivers_of_ == s.planet_serial) {  // not where another planet has come meanwhile
+            note_river_change(std::move(prints));
+            river_mask_ = std::move(next_mask);
+        }
     }
 
     out["gpu"] = prepare_river_gpu_window_from(*sphere, cam_target, sphere->planet_km, window_km);

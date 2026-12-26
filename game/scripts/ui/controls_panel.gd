@@ -72,7 +72,7 @@ func _ready() -> void:
 	_search = LineEdit.new()
 	_search.placeholder_text = "Search actions or keys (zoom, map, F2, Shift)…"
 	_search.clear_button_enabled = true
-	_search.custom_minimum_size.x = 360
+	_search.custom_minimum_size.x = roundf(360.0 * ShellTheme.text_scale)
 	_search.accessibility_name = "Search the controls"
 	_search.text_changed.connect(func(_t): _filter())
 	_search.gui_input.connect(_on_search_input)
@@ -91,7 +91,7 @@ func _ready() -> void:
 
 	var scroll := ScrollContainer.new()
 	scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
-	scroll.custom_minimum_size.y = clampf(view.y - 330.0, 240.0, 800.0)
+	scroll.custom_minimum_size.y = clampf(view.y - 430.0, 160.0, 800.0)
 	add_child(scroll)
 	var cols := HBoxContainer.new()
 	cols.add_theme_constant_override("separation", 28)

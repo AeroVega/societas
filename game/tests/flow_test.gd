@@ -407,7 +407,9 @@ func _age_of_life() -> void:
 	var kept: Array = main.state["eon"]["chapters"].duplicate(true)
 	main.name_dialog._look_back()
 	_check(main.journey.playing and main.journey.replaying and not main.name_dialog.is_open, "the ages can be seen again before they are named")
-	for i in 40:
+	# Going dark and coming back takes about 2 s a chapter, and the dark may wait for its land to be grown.
+	var by: int = Time.get_ticks_msec() + main.journey.chapters.size() * (LifeJourney.GROWN_MS + 2500)
+	while Time.get_ticks_msec() < by:
 		if main.journey.mode == LifeJourney.REST and main.journey._dip == 0:
 			main.journey.go_on()
 		elif main.journey.playing:
@@ -2191,6 +2193,14 @@ func _the_ages(tilt: float) -> void:
 	_check(j.at == 1 and j.stage_now() == 1 and float(main.state["time_years"]) == float(chapters[1]["years"]), "skipping ahead comes to rest at the first life, and the simulation stands there too")
 	_check(j.hud._title.text == chapters[1]["title"] and j.hud._cause.text == chapters[1]["cause"], "which has its name and its cause")
 	_check(j.hud._go.is_visible_in_tree() and j.hud._shape.is_visible_in_tree() and j.hud._straight.is_visible_in_tree(), "and offers to go on, or to shape this age")
+	_check(await _wait_for(func(): return j.stage.covers(), 20.0), "it is seen from close by, in a scene that fills the picture")
+	_cut_is_clean("in the close view")
+	var size: Vector2i = main.get_window().size
+	main.get_window().size = size + Vector2i(160, 90)
+	await _wait_for(func(): return j.stage._port.size == main.get_window().size, 2.0)
+	_check(j.stage._port.size == main.get_window().size and j.stage.covers(), "which goes with the window when that changes")
+	main.get_window().size = size
+	await _close_views()
 	# Time stands still, whatever is asked of it, and the great settings stay as they were.
 	main.set_paused(false)
 	main.set_speed(100)
@@ -2201,6 +2211,8 @@ func _the_ages(tilt: float) -> void:
 	j.shape()
 	await tree.process_frame
 	_check(j.mode == LifeJourney.SHAPE and main.ui.visible and not j.playing and j.hud._band.visible, "shaping brings the instruments back")
+	_check(await _wait_for(func(): return not j.stage.active(), 5.0), "and the planet itself, where the close view was")
+	_cut_is_clean("among the tools")
 	_check(main.hand.can_use("raise") and main.hand.can_use("river") and not main.hand.can_use("moon") and not main.hand.can_use("push"),
 		"with the tools this age allows, and no others")
 	_check(main.hand.why_not("moon").contains("life"), "and says why: " + main.hand.why_not("moon"))
@@ -2222,7 +2234,18 @@ func _the_ages(tilt: float) -> void:
 	main.save_to_slot("flow_test")
 	await _wait_for(func(): return main.state.get("saves_done", 0) > saves)
 	j.go_on()
+	# Skipped from the middle of its close view, which ends before the chapter comes to rest.
+	await _wait_for(func():
+		if j.mode == LifeJourney.ROUND:
+			j.t = maxf(j.t, float(j._round["leave"]))
+		return j.mode == LifeJourney.DOWN and j.at == 2, 60.0)
+	if not UiMotion.reduced():
+		j.t = float(j.passage["close"]) + 3.0
+		_check(await _wait_for(func(): return j.stage.covers(), 20.0), "a close view opens on the way down, too")
+		_cut_is_clean("on the way down")
 	await _to_chapter(2)
+	_check(not j.stage.covers(), "and skipping leaves it for the land it is about")
+	_cut_is_clean("after a skip")
 	var now: Array = main.state["eon"]["chapters"]
 	_check(j.stage_now() == 2 and now[0] == chapters[0] and now[1]["place"] == chapters[1]["place"] and now[1]["years"] == chapters[1]["years"],
 		"and on to the next chapter: what has been lived through stays as it was")
@@ -2239,6 +2262,13 @@ func _the_ages(tilt: float) -> void:
 	await _wait_for(func(): return main.state.has("journey") and j.stage_now() == 1 and j.mode == LifeJourney.REST, 60.0)
 	_check(j.at == 1 and j.stage_now() == 1 and absf(main.sim.cell_info(cell)["elevation_m"] - raised) < 0.01 and int(main.state["journey"]["edits"]) > 0,
 		"a save made while shaping opens at that chapter, with what was changed")
+	await _wait_for(func(): return j.stage.covers(), 20.0)
+	_cut_is_clean("in the close view of a loaded game")
+	main.load_slot("flow_test")
+	await tree.process_frame
+	await _wait_for(func(): return main.state.has("journey") and j.stage_now() == 1 and j.mode == LifeJourney.REST and j.stage.covers(), 60.0)
+	_check(j.stage.covers() and j.mode == LifeJourney.REST, "and can be loaded again from in there")
+	_cut_is_clean("when loaded from a close view")
 	# Put back, the world goes on as if nothing had been done to it (the picker's promise is checked below).
 	j.restore()
 	await _wait_for(func(): return int(main.state["journey"]["edits"]) == 0 and not main.state.get("busy", false), 30.0)
@@ -2252,8 +2282,17 @@ func _the_ages(tilt: float) -> void:
 	_check(j.replaying and j.playing, "a chapter can be seen again")
 	await _to_chapter(1)
 	_check(j.at == 1 and main.state["journey"]["stage"] == version and not j.hud._shape.is_visible_in_tree(), "while the world stays where it stands")
+	_check(await _wait_for(func(): return j.stage.covers(), 20.0), "with its close view")
+	# With less motion too, a close view that is over before the chapter comes to rest is seen: as a still, first.
+	var moves: bool = Game.settings.get("reduce_motion", false)
+	Game.settings["reduce_motion"] = true
 	j.go_on()
+	_check(await _wait_for(func(): return j.at == 2 and j.mode == LifeJourney.DOWN and j._dip == 0 and j.stage.covers(), 20.0)
+		and j.stage.scene.calm, "with less motion the next one's stands still before the eye")
+	j.t = j._still_ends() - LifeJourney.DIP
 	await _to_chapter(2)
+	_check(not j.stage.covers() and j.stage.shown() == 0.0, "and then the chapter comes to rest")
+	Game.settings["reduce_motion"] = moves
 	j.go_on()
 	await _wait_for(func(): return j.mode == LifeJourney.REST and not j.replaying and j._dip == 0, 20.0)
 	_check(j.at == 2 and not j.replaying and j.hud._shape.is_visible_in_tree(), "and the journey is taken up again")
@@ -2267,6 +2306,7 @@ func _the_ages(tilt: float) -> void:
 		j.go_on()
 		await _to_chapter(i)
 		_check(j.at == i and j.hud._title.text == j.chapters[i]["title"], "on to %s, by its name" % j.chapters[i]["title"])
+		_cut_is_clean("at chapter %d%s" % [i, ", with less motion" if UiMotion.reduced() else ""])
 		Game.settings["reduce_motion"] = calm
 	_check(int(j.chapter_now()["kind"]) != LifePassages.PEOPLE and not main.locked(), "every chapter has its rest, up to the last before the people")
 	# The last: watched to its end, where nature's open questions are asked.
@@ -2288,6 +2328,89 @@ func _the_ages(tilt: float) -> void:
 		await tree.process_frame
 	await _wait_for(func(): return main.name_dialog.is_open and main.region_view.close, 20.0)
 	_check(main.state["society"]["peoples"].size() == 1, "once, and one people")
+	_check(not j.stage.active() and main.globe._early_air == 0.0, "nothing of the ages lies over the world that is handed over")
+	_cut_is_clean("in Part Two")
+
+
+# The planet is drawn whenever the close view does not cover it, and there is one stage at the most, which
+# draws nothing when nobody looks at it.
+func _cut_is_clean(when: String) -> void:
+	var stage: LifeStage = main.journey.stage
+	var ports := main.find_children("LifeStage*", "SubViewport", true, false)
+	var pictures := main.find_children("Close*", "TextureRect", true, false).filter(func(p): return p.get_parent() == main.journey.hud)
+	var idle: bool = ports.is_empty() or stage.active() or (ports[0].render_target_update_mode == SubViewport.UPDATE_DISABLED and not pictures[0].visible)
+	_check(main.get_viewport().disable_3d == stage.covers() and ports.size() <= 1 and pictures.size() <= 1 and idle,
+		"the planet is drawn unless a close view covers it: %s" % when)
+
+
+# The close views (scripts/life/life_casting.gd): chosen from what the world is like at the place, one for each
+# kind of place, and built off the main thread, the same each time.
+func _close_views() -> void:
+	var idle := LifeStage.new()
+	idle.show_at(3.0, INF)
+	idle.advance(0.1)
+	idle.leave(true)
+	_check(not idle.active() and not idle.covers() and idle.shown() == 0.0, "a stage nothing was asked of shows nothing")
+	var here := {}
+	for chapter: Dictionary in main.journey.chapters:
+		if int(chapter["kind"]) in [LifePassages.WORLD, LifePassages.ROOTS]:
+			continue
+		here = LifeSetting.read(main, chapter)
+		_check(not LifeCasting.choose(here).is_empty(), "%s has its close view: %s" % [chapter["title"], LifeCasting.choose(here)])
+	_check(LifeSetting.read(main, main.journey.chapters[-1]) == here, "a place reads the same each time")
+	# A place like no other in anything, changed until it is what each play asks for.
+	here.merge({"volcano_km": LifeSetting.NO_WAY, "lava_km": LifeSetting.NO_WAY, "volcanic": 0.0, "coast_km": 60.0, "river_km": 100.0, "top_m": 100.0, "sea_share": 0.4, "temp_c": 22.0, "rain_mm": 1100.0, "rough_m": 1.0,
+		"height_m": 200.0, "biome": 8, "dry": 0.0, "open": 0.0, "wooded": 1.0, "detail": 3}, true)
+	var known := true
+	var reached := true
+	var scenes: Array[LifeScene] = []
+	SceneryAssets.load_all()
+	LifeScene.fetch()
+	for family: String in LifeStage.FAMILIES:
+		LifeStage.figure(family)
+	for kind: int in LifeCasting.PLAYS:
+		for play: Dictionary in LifeCasting.PLAYS[kind]:
+			var there := here.duplicate()
+			there["kind"] = kind
+			for reading: String in play["when"]:
+				known = known and here.has(reading)
+				there[reading] = clampf(float(here.get(reading, 0.0)), float(play["when"][reading][0]), float(play["when"][reading][1]))
+			var got := LifeCasting.choose(there)
+			if got != {"scene": play["scene"], "make": play.get("make", "")}:
+				reached = false
+				print("    asked for ", play, ", got ", got)
+			scenes.append(LifeCasting.scene(there))
+			if scenes.size() == 1:
+				scenes.append(LifeCasting.scene(there))
+	_check(known and reached, "each of the %d plays is chosen by readings a place has, and there is a place for it" % (scenes.size() - 1))
+	var from := Time.get_ticks_msec()
+	# What builds them waits for the renderer now and then, which answers from this thread.
+	var building := WorkerThreadPool.add_group_task(func(i): scenes[i].make(), scenes.size(), -1, true, "close views")
+	await _wait_for(func(): return WorkerThreadPool.is_group_task_completed(building), 60.0)
+	WorkerThreadPool.wait_for_group_task_completion(building)
+	print("    built in %d ms" % (Time.get_ticks_msec() - from))
+	var whole := true
+	for s in scenes:
+		var fine := not s.shots.is_empty() and float(s.shots[0]["from"]) == 0.0 and not s.words.is_empty() \
+			and s.shots.all(func(p): return is_instance_valid(p["set"]) and p["set"].get_child_count() > 0)
+		if not fine:
+			print("    not whole: ", s.part)
+		whole = whole and fine
+	_check(whole, "each is built, has a set and a camera from its first second on, and says what is seen")
+	_check(_laid_out(scenes[0].root) == _laid_out(scenes[1].root), "and one place is built the same twice")
+	for s in scenes:
+		s.shots.clear()
+		s.root.free()
+
+
+# Where everything in a scene stands.
+func _laid_out(n: Node) -> int:
+	var all := [n.get_class(), (n as Node3D).transform if n is Node3D else 0]
+	if n is MultiMeshInstance3D:
+		all.append((n as MultiMeshInstance3D).multimesh.buffer)
+	for c in n.get_children():
+		all.append(_laid_out(c))
+	return hash(all)
 
 
 # On through whatever lies between, as the player's key does it, to a chapter's rest.

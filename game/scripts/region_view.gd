@@ -20,6 +20,7 @@ const TILES_SLACK := 0.08       # ... once the tiles have shown, a little higher
 const TILES_IN_S := 0.7         # the one dissolves into the other over this
 const MAX_IN_FLIGHT := 8
 const MAX_INSTALLS_PER_FRAME := 3
+const FINER_LEVELS := 3          # how much finer the tiles may be that stand in for one that is not built yet
 const AHEAD_IN_FLIGHT := 14       # and while a flight says where it is going (ahead)
 const AHEAD_INSTALLS := 7
 const COVER_W := 384
@@ -33,7 +34,6 @@ var radius_km := 350.0
 var _shown := false
 var _terrain_vis := false
 var _tiles_in := 0.0            # how far the tiles have dissolved in over the globe's own surface, 0..1
-var _tiles_in_ms := 0
 var _initialized := false
 var _dim_sent := -1.0
 var _ring_sent := -1.0
@@ -124,6 +124,16 @@ func setup(main_node: Node) -> void:
 # time. So one triangle, laid out as a tile is, wears each of the land's materials from the
 # start, on no layer a camera sees: the renderer builds for it on its worker threads meanwhile.
 func _stand_in() -> void:
+	var mesh := corner_mesh()
+	for m in [_material, _interior_material, _close_material, _near_material]:
+		var it := MeshInstance3D.new()
+		it.mesh = mesh
+		it.material_override = m
+		it.layers = 0
+		add_child(it)
+
+
+static func corner_mesh() -> ArrayMesh:
 	var zero := PackedFloat32Array([0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0])
 	var corner := []
 	corner.resize(Mesh.ARRAY_MAX)
@@ -132,13 +142,7 @@ func _stand_in() -> void:
 	corner[Mesh.ARRAY_CUSTOM0] = zero
 	corner[Mesh.ARRAY_CUSTOM1] = zero
 	corner[Mesh.ARRAY_TEX_UV] = PackedVector2Array([Vector2.ZERO, Vector2.ZERO, Vector2.ZERO])
-	var mesh := _laid_out(corner, PackedInt32Array([0, 1, 2]))
-	for m in [_material, _interior_material, _close_material, _near_material]:
-		var it := MeshInstance3D.new()
-		it.mesh = mesh
-		it.material_override = m
-		it.layers = 0
-		add_child(it)
+	return _laid_out(corner, PackedInt32Array([0, 1, 2]))
 
 
 func _terrain_shader() -> Shader:
@@ -586,6 +590,25 @@ static func _laid_out(src: Array, indices: PackedInt32Array) -> ArrayMesh:
 	return mesh
 
 
+# Whether cached tiles, at most `deep` levels finer, cover this one; if so, `out` gets them.
+func _covered_by_finer(face: int, level: int, tx: int, ty: int, deep: int, out: Dictionary) -> bool:
+	var found := {}
+	for i in 4:
+		var x := tx * 2 + (i & 1)
+		var y := ty * 2 + (i >> 1)
+		var k := tile_key(face, level + 1, x, y)
+		if _cache.has(k):
+			_cache[k]["last_used"] = _frame_tick
+			found[k] = true
+		elif main.sim.tile_terrain_state(face, level + 1, x, y) != 0 \
+				and (deep <= 1 or not _covered_by_finer(face, level + 1, x, y, deep - 1, found)):
+			return false
+	if found.is_empty():
+		return false
+	out.merge(found)
+	return true
+
+
 func _collect_cached_descendants(face: int, level: int, tx: int, ty: int, out: Dictionary) -> void:
 	var cl := level + 1
 	for cy in 2:
@@ -674,8 +697,8 @@ func _update_streaming(sync_all: bool) -> void:
 			var cdir := _cube_tile_center_dir(f, l, tx, ty)
 			missing.append({"key": k, "face": f, "level": l, "tx": tx, "ty": ty, "known_state": ks, "d2": cam_pos.distance_squared_to(cdir)})
 
-	# Atomic parent fallback: hold back children if any selected descendant of an ancestor isn't cached yet.
-	# While zooming out, keep already-cached finer descendants on screen until the coarser parent builds.
+	# Until a tile is built, the finer ones inside it stand in for it if they cover it (the camera climbs: they were
+	# on screen a moment ago). Otherwise its nearest cached ancestor does, and holds back everything else inside it.
 	var forced_parents := {}
 	var initial_keys := {}
 	for i in sel_count:
@@ -686,6 +709,8 @@ func _update_streaming(sync_all: bool) -> void:
 		var k := tile_key(f, l, tx, ty)
 		if _cache.has(k):
 			initial_keys[k] = true
+		elif _covered_by_finer(f, l, tx, ty, FINER_LEVELS, initial_keys):
+			pass
 		else:
 			var cur_l := l - 1
 			var cur_tx := tx >> 1
@@ -1102,10 +1127,10 @@ static func frame_at(dir: Vector3) -> Array:
 	return [up, north, east]
 
 
-func _process(_delta: float) -> void:
+func _process(delta: float) -> void:
 	_sync_ground()
 	_update_streaming(false)
-	_sync_view()
+	_sync_view(delta)
 
 
 func shown() -> bool:
@@ -1200,7 +1225,7 @@ func _update_tile_materials() -> void:
 			_tiles[i].material_override = want_mat
 
 
-func _sync_view() -> void:
+func _sync_view(delta := 0.0) -> void:
 	var want: bool = streams() and _streamed_shaping == int(shaping()) and side > 0 and _initialized
 	var rig: CameraRig = main.rig
 	# In Part 1 the globe keeps the stage a little longer: its chart of craters and valleys is finer than the widest tiles.
@@ -1218,7 +1243,7 @@ func _sync_view() -> void:
 			_poll_tasks(true)
 			_install_completed(_completed.size())
 			_waiting = false
-	_dissolve()
+	_dissolve(delta)
 	# In Part 1 nobody stands on the land: its natural detail shows (low), and nothing the people made (close).
 	var kn := detail_at(rig.target) if rig != null and _streamed_shaping == 0 else 0.0
 	var on_land := kn > (0.15 if close else 0.35)
@@ -1254,10 +1279,8 @@ func _sync_view() -> void:
 
 
 # The tiles come in over the globe's own surface, and go again, by a dissolve: the two differ too much to swap.
-func _dissolve() -> void:
-	var now := Time.get_ticks_msec()
-	var step := minf(now - _tiles_in_ms, 100.0) * 0.001 / TILES_IN_S
-	_tiles_in_ms = now
+func _dissolve(delta: float) -> void:
+	var step := minf(delta, 0.1) / TILES_IN_S
 	var to := 1.0 if _terrain_vis else 0.0
 	if _tiles_in == to or (_terrain_vis and _tiles.is_empty()):
 		return

@@ -233,6 +233,18 @@ def ages():
         dry[k:] += gain * band(t, 2600, 8000, rng)[:t.size - k] * np.exp(-t[:t.size - k] * 210)
     save("knap", list(room(dry * (1 - np.exp(-t * 2600)))), .05, True)
 
+    # What sweeps over the picture between the planet and a close view: air, from one side to the other.
+    t = clock(2.2)
+    rise = np.exp(-((t - .62) / np.where(t < .62, .30, .52)) ** 2)
+    low, high = band(t, 90, 520, rng), band(t, 600, 3400, rng)
+    grain = .7 + .3 * band(t, 3, 14, rng) / 2
+    sweep = []
+    for side in range(2):
+        across = np.clip((t - .15) / 1.1, 0, 1)
+        gain = np.sqrt(across if side else 1 - across) * .8 + .35
+        sweep.append(rise * gain * grain * (.85 * low + .42 * high * rise + .10 * band(t, 200, 2600, rng)))
+    save("sweep", sweep, .07, True)
+
 
 if __name__ == "__main__":
     instruments()

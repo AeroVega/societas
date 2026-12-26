@@ -536,11 +536,11 @@ void survival_moves(Ctx &x) {
         }
         if (left > 0.0)
             record(x, g, RecordKind::Survival, "A cache left at " + from,
-                   "The band leaves " + months_words(left / g.population) + " of food in the raised store.",
+                   "The band leaves " + months_words(left / g.population) + " in the raised store.",
                    "They could carry only part of their supplies.", "The band can return for it before it spoils.", here);
         record(x, g, RecordKind::Moved, recovered > 0.0 ? "The band returns to its cache" : "The band moves camp",
                "The band leaves " + from + " for " + g.place + ".",
-               recovered > 0.0 ? "The cache still holds " + months_words(recovered / g.population) + " of food." :
+               recovered > 0.0 ? "The cache still holds " + months_words(recovered / g.population) + "." :
                risk > 0.25 ? "High water threatened their camp and the stores they could keep there." :
                cold(land, w, sy) > 0.40 ? "Cold and the coming season's food made the other site safer." :
                "The next season offered more food there, after allowing for travel and what they could carry.",

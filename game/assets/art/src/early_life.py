@@ -573,37 +573,22 @@ def finish(ob, colour, sky_reach):
     return ob
 
 
-def crawlers():
-    """A millipede, in the pieces the stage strings along its path: one ring of the body with its two
-    pairs of legs (alpha 1 at their tips: life_body.gdshader steps them), the head, and the tail."""
-    shell, joint = (0.115, 0.048, 0.022), (0.30, 0.155, 0.060)
-    s = Sculpt().ball((0, 0, 0.62), 0.5, (0.98, 0.52, 0.72)).ball((0, 0.14, 0.64), 0.46, (1.14, 0.34, 0.78))
-    ob = s.skin("Ring", 0.035, 3, 1500)
-    p, n = points(ob)
-    band = step(-0.05, 0.22, p[:, 1])
-    paint(ob, mix(joint, shell, band), 0.0, 0.35 + 0.65 * open_sky(ob, 0.6, 24, True))
-    L = Leaves()
-    for y in (-0.12, 0.13):
-        for sx in (-1, 1):
-            path = [(sx * 0.26, y, 0.44), (sx * 0.52, y, 0.50), (sx * 0.74, y, 0.30), (sx * 0.86, y, 0.0)]
-            L.stalk(path, [0.050, 0.043, 0.033, 0.014], lambda t: (0.36, 0.20, 0.085), lambda t: 0.12 + 0.88 * t, 5)
-    L.make("Legs")
-    s = Sculpt().ball((0, 0, 0.60), 0.46, (0.96, 0.92, 0.78)).ball((0, 0.24, 0.46), 0.26, (1.1, 0.8, 0.8))
-    ob = s.skin("Head", 0.03, 3, 1500)
-    paint(ob, (0.135, 0.055, 0.026), 0.0, 0.35 + 0.65 * open_sky(ob, 0.6, 24, True))
-    L = Leaves()
-    for sx in (-1, 1):
-        L.stalk([(sx * 0.18, 0.34, 0.74), (sx * 0.34, 0.66, 0.92), (sx * 0.40, 1.00, 0.84), (sx * 0.43, 1.22, 0.62)], [0.05, 0.042, 0.036, 0.026],
-                lambda t: (0.30, 0.16, 0.07), lambda t: 0.10 + 0.3 * t, 5)
-    L.make("Feelers")
-    s = Sculpt().ball((0, 0.05, 0.58), 0.42, (0.88, 0.95, 0.70))
-    ob = s.skin("Tail", 0.03, 3, 1000)
-    paint(ob, shell, 0.0, 0.35 + 0.65 * open_sky(ob, 0.6, 24, True))
-
-
 def grazers():
     import early_animals
     early_animals.grazers()
+
+
+def of_sea(what):
+    """What lives in the sea and what first leaves it (early_sea.py)."""
+    def made():
+        import early_sea
+        getattr(early_sea, what)()
+    return made
+
+
+def shaggy():
+    import early_beasts
+    early_beasts.shaggy()
 
 
 # --- The first people ---------------------------------------------------------------------------------------
@@ -618,9 +603,11 @@ def someone(who):
 
 # --- Out ------------------------------------------------------------------------------------------------------
 
-FAMILIES = {"microbes": microbes, "pioneers": pioneers, "crawlers": crawlers, "grazers": grazers,
-            "maker": someone("maker"), "learner": someone("learner"), "watcher": someone("watcher")}
-RIGGED = ("grazers", "maker", "learner", "watcher")
+FAMILIES = {"microbes": microbes, "pioneers": pioneers, "grazers": grazers,
+            "seafloor": of_sea("seafloor"), "swimmers": of_sea("swimmers"), "scuttler": of_sea("scuttler"), "mudwalker": of_sea("mudwalker"), "shaggy": shaggy,
+            "maker": someone("maker"), "learner": someone("learner"), "watcher": someone("watcher"),
+            "gatherer": someone("gatherer"), "pointer": someone("pointer")}
+RIGGED = ("grazers", "shaggy", "maker", "learner", "watcher", "gatherer", "pointer")
 
 
 def build(name):

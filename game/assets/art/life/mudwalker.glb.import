@@ -3,13 +3,13 @@
 importer="scene"
 importer_version=1
 type="PackedScene"
-uid="uid://mgfsy36ffqko"
-path="res://.godot/imported/crawlers.glb-8df67385895c7ddbd83f9c8780be8f20.scn"
+uid="uid://5xwcsxrbh6jp"
+path="res://.godot/imported/mudwalker.glb-397bc3e18febbc0e633a382acccb5e48.scn"
 
 [deps]
 
-source_file="res://assets/art/life/crawlers.glb"
-dest_files=["res://.godot/imported/crawlers.glb-8df67385895c7ddbd83f9c8780be8f20.scn"]
+source_file="res://assets/art/life/mudwalker.glb"
+dest_files=["res://.godot/imported/mudwalker.glb-397bc3e18febbc0e633a382acccb5e48.scn"]
 
 [params]
 

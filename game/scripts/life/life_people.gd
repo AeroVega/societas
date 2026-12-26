@@ -1,5 +1,5 @@
-# One of the first people (life_stage.gd): the maker, the learner or the watcher, moved from the pose
-# they were built in. The maker's is the moment stone meets stone. The models are
+# One of the first people (life_scenes/life_makers.gd): the maker, the learner, the watcher, the gatherer
+# or the pointer, moved from the pose they were built in. The maker's is the moment stone meets stone. The models are
 # assets/art/src/early_people.py's.
 class_name LifePeople
 extends LifeBones
@@ -44,6 +44,8 @@ func move(s: float) -> void:
 		"maker": _strike(s)
 		"learner": _learn(s)
 		"watcher": _watch(s)
+		"gatherer": _gather(s)
+		"pointer": _point(s)
 	_lay()
 
 
@@ -84,3 +86,28 @@ func _watch(s: float) -> void:
 	_bend("Waist", 0.0, 0.02 * over, 0.006 * sin(s * 0.5))
 	_bend("Neck", 0.0, 0.12 * over)
 	_bend("Head", 0.02 * sin(s * 0.31), 0.16 * over)
+
+
+# The stick turned over what lies before her, a stir and a rest; now and then she looks up at the others.
+func _gather(s: float) -> void:
+	var beat := fmod(s + 1.0, 7.4)
+	var stir := smoothstep(0.0, 0.8, beat) * (1.0 - smoothstep(3.6, 4.6, beat))
+	var up := smoothstep(5.0, 5.7, beat) * (1.0 - smoothstep(6.7, 7.4, beat))
+	var round_it := Vector2(sin(s * 2.3), cos(s * 2.3)) * stir
+	_turn["R_Arm"] = Basis.from_euler(Vector3(0.045 * round_it.x, 0.055 * round_it.y, 0.0))
+	_turn["R_Fore"] = Basis.from_euler(Vector3(0.050 * round_it.y, 0.070 * round_it.x, 0.0))
+	_bend("Waist", -0.030 * stir + 0.035 * up, 0.012 * round_it.y)
+	_bend("Neck", 0.16 * up, 0.10 * up)
+	_bend("Head", 0.24 * up + 0.02 * round_it.x, 0.22 * up, 0.03 * sin(s * 0.7))
+
+
+# "There": the arm goes a little way along what it shows, the eyes with it, and then to the other's face.
+func _point(s: float) -> void:
+	var along := sin(s * 0.42)
+	var beat := fmod(s + 2.0, 9.0)
+	var face := smoothstep(5.2, 5.9, beat) * (1.0 - smoothstep(7.6, 8.4, beat))
+	_turn["R_Arm"] = Basis.from_euler(Vector3(0.020 * sin(s * 0.9) - 0.10 * face, 0.10 * along, 0.0))
+	_turn["R_Fore"] = Basis.from_euler(Vector3(-0.16 * face, 0.05 * along, 0.0))
+	_bend("Waist", 0.0, 0.03 * along)
+	_bend("Neck", 0.0, 0.06 * along + 0.22 * face)
+	_bend("Head", 0.02 * sin(s * 0.31), 0.08 * along + 0.42 * face)

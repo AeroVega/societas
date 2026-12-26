@@ -303,7 +303,7 @@ std::string standing(const Society &s, const Offer &o) {
         if (!g) continue;
         out += (out.empty() ? "Now: " : " ") + detail::sentence(name(*g)) + " has " + detail::people_words(g->population) + ", ate " +
                detail::pct(1.0 - g->hunger) + " of its need last season and holds " +
-               detail::months_words(g->population > 0.0 ? g->stores / g->population : 0.0) + " of food.";
+               detail::months_words(g->population > 0.0 ? g->stores / g->population : 0.0) + ".";
     }
     return out;
 }

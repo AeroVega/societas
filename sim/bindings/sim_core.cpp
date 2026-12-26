@@ -3840,6 +3840,7 @@ int64_t SimCore::planet_requested() const { return static_cast<int64_t>(runner_-
 int64_t SimCore::fetch_snapshot() {
     auto next = runner_->latest();
     auto next_pv = runner_->latest_preview();
+    if (next && next->has_planet) drop_rivers_of_another_planet(next->planet_serial);
     std::lock_guard<std::mutex> lock(held_mu_);
     held_ = std::move(next);
     held_preview_ = std::move(next_pv);

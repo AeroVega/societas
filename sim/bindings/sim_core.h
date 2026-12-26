@@ -565,6 +565,7 @@ private:
     static godot::Array chapters_array(const std::vector<societas::Chapter> &chapters);
     static int32_t tile_revision_of(const societas::Snapshot &s, const std::shared_ptr<const std::vector<uint32_t>> &rivers,
                                     const societas::TerrainTileKey &key);
+    void drop_rivers_of_another_planet(uint64_t planet);
     static std::vector<uint64_t> river_prints_of(const societas_bindings::RiverMaskMirror &next);
     void note_river_change(std::vector<uint64_t> prints);
     void fill_preview_dicts(godot::Dictionary &d, const societas::PreviewSnapshot &pv,
@@ -674,6 +675,7 @@ private:
     std::shared_ptr<const std::vector<uint32_t>> river_counts_;
     std::vector<uint64_t> river_prints_;
     uint32_t river_count_ = 0;
+    uint64_t rivers_of_ = 0;  // the planet (Snapshot::planet_serial) river_mask_ belongs to
     // The small relief's pictures for the globe, and the relief they show (main thread).
     std::array<godot::Ref<godot::Image>, 6> chart_faces_;
     std::shared_ptr<const societas::FineRelief> chart_of_;

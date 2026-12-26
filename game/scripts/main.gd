@@ -2786,7 +2786,7 @@ func toggle_interface() -> void:
 	if interface_hidden:
 		if UiMotion.is_shown(ledger_panel):
 			ledger_panel.toggle()
-		society_view.set_focus({})
+	society_view.set_focus({})
 	society_view.apply_view_settings()
 
 
