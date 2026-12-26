@@ -1016,13 +1016,79 @@ def mirewallow():
     return [ob, gills, garden]
 
 
+def pelt(name, ob, rgb, sky, lengths, part, along, hold, across, count, rng, snow):
+    """A coat over a skin: `count` tapered locks rooted on it, each lying down and back from where it grows,
+    coloured from the skin under it and moved with it. `lengths` is how long the hair is at each point of the
+    skin, 0 where it is bare."""
+    p, n = el.points(ob)
+    ob.data.calc_loop_triangles()
+    tri = np.array([t.vertices for t in ob.data.loop_triangles])
+    a, b, c = (p[tri[:, i]] for i in range(3))
+    area = np.linalg.norm(np.cross(b - a, c - a), axis=1) * 0.5
+    long = lengths[tri].mean(axis=1)
+    # Short hair needs more locks to cover the same ground.
+    share = np.where(long > 0.004, area / np.clip(long, 0.03, 0.2), 0.0)
+    draw = np.random.default_rng(rng.randrange(1 << 30))
+    pick = draw.choice(len(tri), count, p=share / share.sum())
+    bary = draw.random((count, 2))
+    bary = np.where((bary.sum(axis=1) > 1)[:, None], 1 - bary, bary)
+    bary = np.concatenate([1 - bary.sum(axis=1, keepdims=True), bary], axis=1)
+    at = lambda v: (v[tri[pick]] * (bary[:, :, None] if v.ndim > 1 else bary)).sum(axis=1)
+    near = tri[pick, bary.argmax(axis=1)]          # (what cannot be blended is taken from the nearest corner)
+    root, out, tone, lit, length = at(p), at(n), at(rgb), at(sky), at(lengths)
+    out /= np.linalg.norm(out, axis=1, keepdims=True)
+    clump = fbm(root * 17.0, 61, 3)
+    length = length * np.clip(1.0 + 0.7 * clump, 0.6, 1.5) * draw.uniform(0.75, 1.25, count)
+
+    down = np.array([0.0, -0.45, -0.90])
+    lie = down - out * (out @ down)[:, None] + np.stack([noise(root * 23.0, 62 + i) for i in range(3)], axis=1) * 0.35
+    lie /= np.maximum(np.linalg.norm(lie, axis=1, keepdims=True), 1e-4)
+    start = root - out * 0.005
+    mid = start + (lie * 0.58 + out * 0.24) * length[:, None]
+    hang = lie * 0.55 + np.array([0.0, -0.08, -0.45]) + out * 0.06
+    tip = mid + hang * (length * 0.62)[:, None]
+    mid[:, 2], tip[:, 2] = np.maximum(mid[:, 2], 0.006), np.maximum(tip[:, 2], 0.004)
+    side = np.cross(out, lie)
+    side /= np.maximum(np.linalg.norm(side, axis=1, keepdims=True), 1e-4)
+    wide = (0.0050 + 0.105 * length)[:, None]
+    # Root, a ridged middle and the point: seven corners, six faces.
+    verts = np.stack([start - side * wide, start + out * wide * 0.5, start + side * wide,
+                      mid - side * wide * 0.7, mid + out * wide * 0.45, mid + side * wide * 0.7, tip], axis=1)
+    shape = ((0, 3, 4, 1), (1, 4, 5, 2), (3, 6, 4), (4, 6, 5))
+    faces = [tuple(i * 7 + k for k in f) for i in range(count) for f in shape]
+
+    shade = np.clip(0.5 + 0.9 * fbm(root * 7.0, 66, 3) + draw.uniform(-0.3, 0.3, count), 0, 1)
+    base = tone * (0.74 + 0.48 * shade)[:, None]
+    end = mix(tone, (0.86, 0.76, 0.58), 0.25 + 0.55 * shade)
+    frost = step(0.35, 0.95, out[:, 2] + 0.5 * fbm(root * 13, 15, 4)) * step(0.16, 0.34, root[:, 2])
+    end = mix(end, snow, 0.75 * frost)
+    base = mix(base, snow, 0.25 * frost)
+    col = np.stack([base, base, base, mix(base, end, 0.55), mix(base, end, 0.55), mix(base, end, 0.55), end], axis=1)
+    col = col * lit[:, None, None]
+
+    me = bpy.data.meshes.new(name)
+    me.from_pydata(verts.reshape(-1, 3).tolist(), [], faces)
+    me.update()
+    fur = bpy.data.objects.new(name, me)
+    bpy.context.scene.collection.objects.link(fur)
+    el.smooth(fur)
+    el.paint(fur, col.reshape(-1, 3), 0.02)
+    # Lit as the hide it grows from is, so the coat shades as one soft body and not as thousands of slivers.
+    soft = out + np.array([0.0, 0.0, 0.15])
+    soft /= np.linalg.norm(soft, axis=1, keepdims=True)
+    me.normals_split_custom_set_from_vertices(np.repeat(soft, 7, axis=0).tolist())
+    each = lambda v: np.repeat(np.asarray(v)[near], 7)
+    marks(fur, each(part), each(along), each(hold), each(across))
+    return fur
+
+
 # The ornadon's shell: a dome over (0, OR_Y, OR_Z), with these half widths across, along and up.
 OR_Y, OR_Z, OR_A, OR_B, OR_C = -0.14, 0.58, 0.62, 0.82, 0.73
 
 
 def ornadon():
-    """A gentle giant of the cold forests: a high dome of ringed, knobbed shields frosted with snow, pillar legs,
-    a long low neck to browse the firs with, a soft muzzle between two curved tusks, a gold blaze round each
+    """A gentle giant of the cold forests: a high dome of ringed, knobbed shields frosted with snow, pillar legs
+    under a thick winter coat, a long low neck to browse the firs with, a soft muzzle between two curved tusks, a gold blaze round each
     mild eye and a broad flat tail."""
     hide, fold, pale = (0.47, 0.385, 0.29), (0.185, 0.140, 0.100), (0.72, 0.63, 0.50)
     tan, russet, cream, groove = (0.43, 0.260, 0.135), (0.27, 0.090, 0.042), (0.70, 0.55, 0.36), (0.075, 0.038, 0.022)
@@ -1084,28 +1150,20 @@ def ornadon():
         leg = (p[:, 2] < 0.56) & (np.abs(p[:, 0]) > 0.20) & (p[:, 1] < 0.68) & (p[:, 1] > -0.78)
         return part, along, np.where(leg, hold, 0.0), leg
 
-    def wrinkles(p):
-        # Creases ringing the neck and gathering at the knees and ankles, and a cracked hide between.
-        neck = step(0.55, 0.70, p[:, 1]) * step(1.05, 0.90, p[:, 1])
-        rings = np.abs(np.sin((p[:, 1] - 0.45 * p[:, 2]) * 95.0 + 2.5 * noise(p * 9, 4)))
-        knee = np.exp(-((p[:, 2] - 0.31) / 0.075) ** 2) + np.exp(-((p[:, 2] - 0.11) / 0.035) ** 2)
-        knee = knee * step(0.22, 0.30, np.abs(p[:, 0])) * step(0.80, 0.60, p[:, 1])
-        bands = np.abs(np.sin(p[:, 2] * 150.0 + 3.0 * noise(p * 12, 6)))
-        crack = np.minimum(np.abs(noise(p * 22.0, 7)) * 4, 1)
-        return (1 - np.minimum(rings * 2.4, 1)) * neck + (1 - np.minimum(bands * 2.4, 1)) * np.clip(knee, 0, 1), crack
-
     p, n = el.points(ob)
-    deep, crack = wrinkles(p)
-    swell(ob, -0.007 * deep - 0.0014 * (1 - crack) + 0.0028 * fbm(p * 9, 5, 3))
-    fewer(ob, 52000)
+    swell(ob, 0.007 * fbm(p * np.array([26.0, 26.0, 9.0]), 5, 3))     # the lie of the hair, in the skin under it
+    fewer(ob, 46000)
     p, n = el.points(ob)
     part, along, hold, leg = where(p)
-    deep, crack = wrinkles(p)
-    rgb = mix(hide, pale, np.clip(0.30 + 0.9 * fbm(p * 6, 8, 4), 0, 1) * 0.75)
-    rgb = mix(rgb, fold, np.clip(0.75 * deep + 0.30 * (1 - crack), 0, 0.85))
     q = np.stack([p[:, 0] / 1.40, 1.04 + (p[:, 1] - 0.935) / 0.79, 0.56 + (p[:, 2] - 0.588) / 1.08], axis=1)     # head_at, undone
+    rgb = mix(hide, pale, np.clip(0.30 + 0.9 * fbm(p * 6, 8, 4), 0, 1) * 0.75)
+    # A darker mane over the neck and a skirt under the belly; the legs browner toward the feet.
+    mane = step(0.42, 0.60, p[:, 1]) * step(1.00, 0.86, p[:, 1]) * ~leg
+    belly = step(0.66, 0.50, p[:, 2]) * step(0.62, 0.46, p[:, 1]) * ~leg
+    rgb = mix(rgb, tan, np.clip(0.65 * np.maximum(mane, belly) + 0.45 * fbm(p * 4, 9, 3), 0, 0.8))
+    rgb = mix(rgb, tan, 0.30 * leg)
+    rgb = mix(rgb, fold, 0.25 * step(0.34, 0.06, p[:, 2]) * leg)
     rgb = mix(rgb, pale, 0.6 * step(1.19, 1.31, q[:, 1]))                           # a paler muzzle
-    rgb = mix(rgb, pale, 0.45 * step(0.13, 0.02, p[:, 2]))
     side = np.abs(q) * np.array([1, 0, 0]) + q * np.array([0, 1, 1])
     blaze = np.linalg.norm((side - np.array([0.120, 1.075, 0.582])) * np.array([0.7, 0.85, 1.25]), axis=1) + 0.030 * fbm(p * 38, 19, 3)
     rgb = mix(rgb, gold, 0.95 * step(0.074, 0.052, blaze) * step(0.050, 0.085, np.abs(q[:, 0])))
@@ -1115,10 +1173,29 @@ def ornadon():
     rgb = mix(rgb, (0.020, 0.012, 0.009), step(0.022, 0.011, nostril))
     frost = step(0.45, 0.90, n[:, 2] + 0.45 * fbm(p * 13, 15, 4)) * step(0.16, 0.34, p[:, 2])
     rgb = mix(rgb, snow, 0.45 * frost)
-    el.paint(ob, rgb, 0.12, 0.58 + 0.42 * el.open_sky(ob, 0.3, 32, True))
+    sky = 0.58 + 0.42 * el.open_sky(ob, 0.3, 32, True)
+    el.paint(ob, rgb, 0.02, sky)
     head = step(0.52, 0.66, p[:, 1]) * ~leg
     marks(ob, np.where(leg, part, 0), along, hold, head)
     out = [ob]
+
+    # The coat. How long it grows: shaggy on the neck, belly and upper legs, short on the face, none on the
+    # lips, nostrils, eyes, tusk roots or soles.
+    face = step(0.92, 1.02, q[:, 1]) * ~leg
+    length = np.where(leg, 0.070 + 0.050 * step(0.20, 0.34, p[:, 2]), 0.085)
+    length = np.where(belly > 0.5, 0.150, length)
+    length = np.where(mane > 0.5, np.where(n[:, 2] < -0.15, 0.165, 0.095), length)
+    length = mix(length[:, None], 0.040, face)[:, 0]
+    length = mix(length[:, None], 0.014, step(1.17, 1.25, q[:, 1]) * ~leg)[:, 0]
+    eye_at = np.array([0.0, head_at(0, 1.110, 0)[1], head_at(0, 0, 0.570)[2]])
+    eyes = np.linalg.norm((p - eye_at) * np.array([0, 1, 1]), axis=1) + np.where(np.abs(p[:, 0]) < 0.10, 1.0, 0.0)
+    length = length * (0.25 + 0.75 * step(0.07, 0.15, eyes)) * (0.35 + 0.65 * step(0.055, 0.085, blaze))      # (the gold shows)
+    bare = (eyes < 0.052) | (mouth > 0.2) | (nostril < 0.030) | (q[:, 1] > 1.315) & ~leg
+    bare |= np.linalg.norm(side - np.array([0.100, 1.110, 0.470]), axis=1) < 0.050
+    bare |= p[:, 2] < 0.040
+    inside = ((p[:, 0] / OR_A) ** 2 + ((p[:, 1] - OR_Y) / OR_B) ** 2 + ((p[:, 2] - OR_Z) / OR_C) ** 2 < 0.93) & (p[:, 2] > OR_Z + 0.03)
+    length = np.where(bare | inside, 0.0, length)
+    out.append(pelt("Coat", ob, rgb, sky, length, np.where(leg, part, 0), along, hold, head, 13000, rng, snow))
 
     # The shell: its dark inner skin first, then the shields, each a ringed boss with a knob at its heart.
     w = el.Leaves()
