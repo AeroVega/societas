@@ -45,7 +45,7 @@ func key() -> Array:
 	var plist := _peoples()
 	for p in plist.slice(0, PEOPLES):
 		top_ids.append([int(p["id"]), String(p.get("name", ""))])
-	return [trouble_sig, war_sig, watch_sig, top_ids, plist.size(),
+	return [trouble_sig, war_sig, watch_sig, top_ids, plist.size(), so.get("peoples", []).is_empty(),
 		j.get("can", false), j.get("running", false),
 		so.get("challenges", {}).get("active", {}).size(), so.get("promises", {}).get("current", -1), so.get("mode", 0)]
 
@@ -167,7 +167,8 @@ func _set_in_motion() -> void:
 func _the_peoples() -> void:
 	var list := _peoples()
 	if list.is_empty():
-		section("The peoples").add_child(para("No one is left."))
+		var empty_text := "No people have arrived yet." if society().get("peoples", []).is_empty() else "No one is left."
+		section("The peoples").add_child(para(empty_text))
 		return
 	var box := section("The peoples" if list.size() > 1 else "The people")
 	for p in list.slice(0, PEOPLES):

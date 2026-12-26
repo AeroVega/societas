@@ -154,7 +154,7 @@ void Society::begin_project(int32_t id, int kind, const HexGrid &grid, double no
                 contact.culture.familiar = std::min(1.0, contact.culture.familiar + 0.04);
         e.text = "The feast at " + detail::town_in(*host) + " used " + detail::mana_text(used * 12.0) +
                  " person-months of grain. The town kept " + detail::months_words(host->stores / host->population) +
-                 " of food in store.";
+                 " in store.";
     } else if (kind == CensusRoll) {
         survey_districts();
         e.text = "The first census counts " + counted(static_cast<double>(census.size()), "community", "communities") + ". See the latest totals in the ledger.";

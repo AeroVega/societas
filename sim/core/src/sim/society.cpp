@@ -96,6 +96,13 @@ std::string months_words(double food_year) {
     return thousands(m) + (std::lround(m) == 1 ? " month of food" : " months of food");
 }
 
+std::string duration_words(double years) {
+    const double m = std::max(0.0, years) * 12.0;
+    if (m < 0.5) return "less than a month";
+    if (m >= 11.5) return m >= 23.5 ? thousands(m / 12.0) + " years" : "a year";
+    return thousands(m) + (std::lround(m) == 1 ? " month" : " months");
+}
+
 uint64_t key_of(uint64_t seed, uint64_t a, uint64_t b, uint64_t c) {
     uint64_t k = hash64(seed ^ 0xA0761D6478BD642Full);
     k = hash64(k ^ a * 0x9E3779B97F4A7C15ull);
@@ -3065,7 +3072,7 @@ void describe(Ctx &x, Problem &p) {
             p.target = upstream_of(world, g->cell, km);
         if (!knows_place(x.s, world, p.target)) p.target = world.grid().center(g->cell);
     }
-    if (g) p.place = g->place;
+    if (g) p.place = town(*g);
     p.cause_record = -1;
     trace_river(x, p);  // sprint 7: a moved river's consequences
     if (p.cause_record < 0) trace_land(x, p);  // sprint 10: water the reshaped ground turned
@@ -3299,6 +3306,14 @@ void update_problems(Ctx &x) {
         // (a moved river, sprint 7): the consequences of their own acts are always told.
         // News That Scales: sub-threshold troubles still report into the feed (or interrupt if followed/acted),
         // without changing the problem's stage in the simulation.
+        const auto valley_name = [&]() -> std::string {
+            const Group *lead = nullptr;
+            for (const size_t i : p_groups)
+                if (!lead || s.groups[i].population > lead->population) lead = &s.groups[i];
+            if (lead && !lead->place.empty()) return lead->place;
+            if (world.ready()) return world.place_of(world.grid().cell_at(p.center));
+            return p.place;
+        };
         if (any && p.people < significant && p.cause_record < 0) {
             if (worst >= ProblemStage::Warning && !p.alerted) {
                 news::Event ev;
@@ -3310,7 +3325,7 @@ void update_problems(Ctx &x) {
                 ev.problem = p.id;
                 ev.people = p.people;
                 ev.subkind = static_cast<int32_t>(p.kind);
-                ev.place_name = p.place;
+                ev.place_name = valley_name();
                 if (!p.groups.empty()) ev.group_id = p.groups.front();
                 notify_event(x, std::move(ev));
                 p.alerted = true;
@@ -3332,7 +3347,7 @@ void update_problems(Ctx &x) {
                 ev.problem = p.id;
                 ev.people = p.people;
                 ev.subkind = static_cast<int32_t>(p.kind);
-                ev.place_name = p.place;
+                ev.place_name = valley_name();
                 if (!p.groups.empty()) ev.group_id = p.groups.front();
                 notify_event(x, std::move(ev));
             }
@@ -3374,7 +3389,7 @@ void update_problems(Ctx &x) {
             ev.problem = p.id;
             ev.people = p.people;
             ev.subkind = static_cast<int32_t>(p.kind);
-            ev.place_name = p.place;
+            ev.place_name = valley_name();
             if (!p.groups.empty()) ev.group_id = p.groups.front();
             notify_event(x, std::move(ev));
         }

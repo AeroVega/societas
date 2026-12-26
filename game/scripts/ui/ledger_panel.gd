@@ -67,7 +67,7 @@ func setup(main_node: Node) -> void:
 	head.add_child(spacer)
 	_search = LineEdit.new()
 	_search.placeholder_text = "Find by name"
-	_search.custom_minimum_size.x = 280
+	_search.custom_minimum_size.x = roundf(280.0 * ShellTheme.text_scale)
 	_search.clear_button_enabled = true
 	_search.text_changed.connect(func(t: String): _table.set_filter(t))
 	head.add_child(_search)
@@ -139,6 +139,7 @@ func _on_rows() -> void:
 		_columns_tab = tab
 		_set_columns()
 	_year.text = "Year %d" % Game.part2_year(float(_book.get("year", 0.0)))
+	_search.custom_minimum_size.x = roundf(280.0 * ShellTheme.text_scale)
 	_search.placeholder_text = "Search titles, details and causes" if tab == 4 else "Find by name"
 	_foot.text = Controls.text("Click a heading to sort. Click a row to expand the full entry in place; use Go to map inside it to visit the place. ({ledger} or {cancel} to close)" if tab == 4 \
 		else "Click a heading to sort, again to reverse. Click a row to go there; the star follows it in the list on the left. ({ledger} or {cancel} to close)")

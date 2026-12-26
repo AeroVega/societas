@@ -165,7 +165,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        tests: ["smoke,opening", "flow"]
+        tests: ["smoke,opening,audio", "flow"]
     steps:
       - uses: actions/checkout@v4
         with:

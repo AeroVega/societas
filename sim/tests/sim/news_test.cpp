@@ -287,6 +287,107 @@ TEST_CASE("news overrides and feed survive saving and loading") {
     CHECK(loaded.society().news.feed.size() == sim.society().news.feed.size());
 }
 
+TEST_CASE("duration and stock words avoid redundant food phrasing") {
+    CHECK(detail::duration_words(0.0) == "less than a month");
+    CHECK(detail::duration_words(1.0 / 12.0) == "1 month");
+    CHECK(detail::duration_words(3.0 / 12.0) == "3 months");
+    CHECK(detail::duration_words(1.0) == "a year");
+    CHECK(detail::duration_words(3.0) == "3 years");
+    CHECK(detail::months_words(3.0 / 12.0) == "3 months of food");
+
+    Simulation sim;
+    committed_world(sim);
+    Society s = sim.society();
+    REQUIRE(!s.groups.empty());
+    Group &g = s.groups.front();
+    g.econ.stock[economy::kSalt] = 15.0;
+    g.econ.last.used[economy::kSalt] = 60.0;
+    g.econ.stock[economy::kGrain] = 30.0;
+    g.econ.last.used[economy::kGrain] = 120.0;
+
+    const Vec3 where = sim.society_world().grid().center(g.cell);
+    const ResourceSite site = resource_site(s, sim.society_world_mut(), where, 0, sim.era_years());
+    REQUIRE(site.valid);
+    bool saw_salt = false, saw_grain = false;
+    for (const ResourceRow &row : site.rows) {
+        if (row.kind != ResourceKind::Stock) continue;
+        CHECK(row.state.find("of food of") == std::string::npos);
+        if (row.good == economy::kSalt) {
+            saw_salt = true;
+            CHECK(row.state.find("3 months of what they use") != std::string::npos);
+        } else if (row.good == economy::kGrain) {
+            saw_grain = true;
+            CHECK(row.state.find("3 months of what they use") != std::string::npos);
+        }
+    }
+    CHECK(saw_salt);
+    CHECK(saw_grain);
+
+    // Zero stock should not append "no food of what they use".
+    g.econ.stock[economy::kSalt] = 0.0;
+    const ResourceSite empty_site = resource_site(s, sim.society_world_mut(), where, 0, sim.era_years());
+    for (const ResourceRow &row : empty_site.rows) {
+        if (row.kind == ResourceKind::Stock && row.good == economy::kSalt)
+            CHECK(row.state.find("of what they use") == std::string::npos);
+    }
+}
+
+TEST_CASE("problem feed summaries keep the valley name when the problem title uses the town name") {
+    Simulation sim;
+    committed_world(sim);
+    Society s = sim.society();
+    Species sp = sim.species();
+    REQUIRE(!s.groups.empty());
+    Group &g = s.groups.front();
+    const std::string valley = "the river valley of Libam";
+    g.name = "Paika";
+    g.place = valley;
+    g.population = 5000.0;
+    Group giant = g;
+    giant.id = s.next_group++;
+    giant.population = 7500000.0;
+    s.groups.push_back(giant);
+    Group &lead = s.groups.front();
+
+    Problem p;
+    p.id = s.next_problem++;
+    p.kind = ProblemKind::Drought;
+    p.stage = ProblemStage::Warning;
+    p.place = lead.name;
+    p.groups = {lead.id};
+    p.center = sim.society_world().grid().center(lead.cell);
+    p.people = 0.0;  // let notify_event infer people and valley name from p->groups
+    s.problems.push_back(p);
+    s.attention = Attention::Problems;
+    s.news.kind_counts[kInterruptWarning] = 10;
+    s.news.last_kind_years[kInterruptWarning] = 19.5;
+
+    detail::Ctx ctx{s, sim.society_world_mut(), sp, {}, 20.0};
+    news::Event ev;
+    ev.kind = kInterruptWarning;
+    ev.text = "A dry year at Paika: test";
+    ev.has_place = true;
+    ev.place = p.center;
+    ev.problem = p.id;
+    detail::notify_event(ctx, std::move(ev));
+
+    REQUIRE(!s.news.feed.empty());
+    CHECK(s.news.feed.back().place_name == valley);
+    CHECK(s.news.feed.back().title == "A dry year at Paika: test");
+    // When merged into a decade summary, it uses the valley name rather than the town name.
+    news::Event ev2;
+    ev2.kind = kInterruptWarning;
+    ev2.text = "A dry year at Paika: test 2";
+    ev2.has_place = true;
+    ev2.place = p.center;
+    ev2.problem = p.id;
+    detail::Ctx ctx2{s, sim.society_world_mut(), sp, {}, 20.5};
+    detail::notify_event(ctx2, std::move(ev2));
+    REQUIRE(s.news.feed.size() == 1);
+    CHECK(s.news.feed.back().summary);
+    CHECK(s.news.feed.back().title.find("in " + valley) != std::string::npos);
+}
+
 TEST_CASE("measure news scaled results and followed village on three saves" * doctest::skip(true)) {
     const std::string root = "C:/Users/conno/projects/societas/build/";
     auto run_century = [&](const char *label, Simulation &sim, bool follow_hungry = false) {

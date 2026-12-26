@@ -38,6 +38,7 @@ std::string people_words(double n);
 std::string town(const Group &g);
 std::string town_in(const Group &g);
 std::string months_words(double food_year);
+std::string duration_words(double years);
 std::string who(const Species &sp);
 std::string who(const Ctx &x, int32_t people);  // "the Tavi"
 

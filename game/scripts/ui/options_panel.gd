@@ -37,11 +37,26 @@ func _ready() -> void:
 	add_child(box)
 	box.add_child(UiTheme.heading("Options", ShellTheme.TITLE))
 	box.add_child(GildedOrnament.divider("arc"))
+	var scroll := ScrollContainer.new()
+	scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
+	scroll.follow_focus = true
 	var grid := GridContainer.new()
 	grid.columns = 2
 	grid.add_theme_constant_override("h_separation", 24)
 	grid.add_theme_constant_override("v_separation", 10)
-	box.add_child(grid)
+	grid.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	scroll.add_child(grid)
+	box.add_child(scroll)
+	var fit_scroll := func():
+		if is_inside_tree():
+			var vp := get_viewport_rect().size
+			var room := maxf(180.0, vp.y - 250.0)
+			scroll.custom_minimum_size.y = minf(grid.get_combined_minimum_size().y, room)
+			scroll.custom_minimum_size.x = minf(grid.get_combined_minimum_size().x + 16.0, maxf(480.0, vp.x - 100.0))
+			reset_size.call_deferred()
+	grid.minimum_size_changed.connect(fit_scroll)
+	visibility_changed.connect(fit_scroll)
+	fit_scroll.call_deferred()
 
 	_resolution = OptionButton.new()
 	for r in Game.RESOLUTIONS:
