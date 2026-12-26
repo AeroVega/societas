@@ -1717,6 +1717,12 @@ func _check_beasts() -> void:
 	if view.standing().is_empty():
 		return
 	var first: Dictionary = view.standing()[0]
+	var away: float = first.node.global_position.distance_to(main.rig.camera.global_position) * main.state.params.radius_km
+	if away < BeastView.HEARD_KM and first.sink < BeastView.KINDS[first.kind].unit * 0.25:
+		_check(not view.call_near().is_empty(), "a nearby animal can be heard from the camera's floating origin")
+	var bounds: Vector3 = first.node.mesh.get_aabb().size
+	var length: float = SimCore.beast_kinds()[BeastView.ORDER.find(first.kind)].length_m
+	_check(absf(maxf(bounds.x, bounds.z) / length - 1.0) < 0.10, "the model matches its reported adult length or span")
 	var gap: float = (first.dir as Vector3).angle_to(main.rig.target.normalized()) * float(main.state.params.radius_km)
 	_check(gap < 25.0, "within a walk of where it was looked for (%.0f km)" % gap)
 	Game.settings.developer_mode = true
@@ -1730,6 +1736,7 @@ func _check_beasts() -> void:
 	main.set_paused(false)
 	await _wait_for(func(): return view.standing().all(func(a): return a.show <= 0.0), 10.0)
 	_check(view.standing().all(func(a): return a.show <= 0.0), "seasons that fly by show no animal")
+	_check(view.call_near().is_empty(), "nor do they sound")
 	main.set_paused(true)
 	await _wait_for(func(): return main.state.get("paused", false), 10.0)
 	main.playtest.next_beast()      # the years that passed have moved them on: how many depends on the machine

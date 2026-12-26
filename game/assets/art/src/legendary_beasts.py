@@ -35,8 +35,8 @@ OUT = os.path.normpath(os.path.join(HERE, "..", "legends"))
 STEP = 0.0075
 
 # True length (metres) of each, and the units it is built in.
-LENGTH = {"furrowback": (34.0, 2.04), "trenchweaver": (46.0, 3.30), "floewinder": (28.0, 2.72), "veilwing": (7.0, 2.10),
-          "mirewallow": (13.0, 2.10), "salt_buckler": (9.0, 2.26), "gloamstrider": (5.5, 2.40), "skerryback": (58.0, 2.16),
+LENGTH = {"furrowback": (136.0, 2.04), "trenchweaver": (184.0, 3.30), "floewinder": (112.0, 2.72), "veilwing": (28.0, 2.10),
+          "mirewallow": (52.0, 2.10), "salt_buckler": (36.0, 2.26), "gloamstrider": (22.0, 2.40), "skerryback": (232.0, 2.16),
           "cave_mouth": (16.0, 2.0), "bones": (10.0, 2.0)}      # (bones are laid down at the length of whose they were)
 
 
@@ -161,6 +161,32 @@ def sheet(name, grid, faces_wide, thick=0.0, seedless=True):
     return ob
 
 
+def cup(w, root, normal, radius, height, base, lip, sides=12, pleated=False):
+    """A hollow rim with a fluted wall, a worn lip, and shadow down inside."""
+    up = Vector(normal).normalized()
+    x = up.orthogonal().normalized()
+    y = up.cross(x)
+    verts, faces, colors = [], [], []
+    profile = [(1.2, -0.3, base), (0.84, 0.75, base)]
+    if pleated:   # the sand swimmer's flues fold back in pleats
+        profile = [(1.72, -0.52, base)]
+        for i in range(4):
+            profile.extend([(1.5 - 0.18 * i, i * 0.21, (0.41, 0.21, 0.075)), (1.1 - 0.13 * i, i * 0.21 + 0.07, base)])
+    profile.extend([(0.89, 1, lip), (0.60, 1, lip), (0.48, 0.55, (0.029, 0.014, 0.016))])
+    for level, (r, h, colour) in enumerate(profile):
+        for i in range(sides):
+            a = math.tau * i / sides
+            radial = x * math.cos(a) + y * math.sin(a)
+            verts.append(Vector(root) + radial * radius * r * (1 - 0.10 * (i % 2)) + up * height * h)
+            colors.append(colour)
+            if level:
+                j = level * sides + i
+                k = level * sides + (i + 1) % sides
+                faces.append((j - sides, k - sides, k, j))
+    faces.append(tuple(range(len(verts) - sides, len(verts))))
+    w.add(verts, faces, lambda i: colors[i], 0.2)
+
+
 # --- The eight --------------------------------------------------------------------------------------------
 
 def furrowback():
@@ -201,7 +227,7 @@ def furrowback():
     back *= np.where(ridge, 0.35, 1.0)
     rough = fbm(p * 9.0, 3, 4)
     swell(ob, back * 0.0150 * h + 0.0030 * rough + 0.0035 * np.where(limb, noise(p * np.array([1.0, 34.0, 1.0]), 8), 0.0))
-    fewer(ob, 46000)
+    fewer(ob, 82000)
     p, n = el.points(ob)
     part, along, hold = limb_marks(p, mirrored(oars), 0.35)
     limb = (np.abs(p[:, 0]) > np.interp(p[:, 1], [-1.04, -0.84, -0.55, -0.2, 0.15, 0.5, 0.74, 0.97], [0.03, 0.086, 0.165, 0.235, 0.262, 0.246, 0.225, 0.11])) & (part > 0) & (p[:, 1] > -0.66)
@@ -216,10 +242,24 @@ def furrowback():
     rgb = mix(rgb, (0.61, 0.47, 0.33), (1 - back) * 0.75)
     rgb = mix(rgb, umber, 0.55 * step(0.10, 0.02, np.abs(p[:, 0])) * step(0.17, 0.23, p[:, 2]))   # the chimneys are stained
     rgb = mix(rgb, (0.30, 0.17, 0.10), 0.6 * hold * step(0.7, 1.0, along))
+    # Dark seams where the web of the oar folds over its supporting rays.
+    grooves = np.cos(135 * p[:, 1] + 42 * np.abs(p[:, 0]))
+    rgb = mix(rgb, umber, 0.65 * hold * step(0.1, 0.95, grooves))
     rgb *= (0.88 + 0.24 * fbm(p * 15.0, 12, 3))[:, None]
     el.paint(ob, rgb, np.where(limb, 0.22, 0.05), 0.28 + 0.72 * el.open_sky(ob, 0.22, 36))
     marks(ob, np.where(limb, part, 0), along, hold)
-    return [ob]
+    # Raised flues keep the airways open when the shovel pitches down. Worn ridges shed sand aft.
+    w = el.Leaves()
+    for i, hole in enumerate(holes):
+        cup(w, hole, (0, -0.26, 1), 0.033, 0.055 + 0.014 * (2 - abs(i - 2)), umber, pale, 20, pleated=True)
+        for side in (-1, 1):
+            _, y, z = hole
+            w.stalk([(side * 0.018, y, z - 0.01), (side * 0.07, y - 0.045, z - 0.035),
+                     (side * 0.15, y - 0.12, z - 0.105)], [0.021, 0.016, 0.004],
+                    lambda t: (0.47 - 0.18 * t, 0.25 - 0.1 * t, 0.10), lambda t: 0.06, 9)
+    vents = w.make("Flues", 0.08)
+    marks(vents)
+    return [ob, vents]
 
 
 def trenchweaver():
@@ -237,13 +277,19 @@ def trenchweaver():
     p, n = el.points(ob)
     fin = step(0.17, 0.26, np.abs(p[:, 0])) * step(0.30, 0.45, p[:, 1])
     swell(ob, 0.0035 * fbm(p * 7.0, 4, 3) + fin * 0.006 * noise(p * np.array([3.0, 26.0, 0.0]), 9))
-    fewer(ob, 17000)
+    fewer(ob, 32000)
     p, n = el.points(ob)
     fin = step(0.17, 0.26, np.abs(p[:, 0])) * step(0.30, 0.45, p[:, 1])
     ivory, rust, violet = (0.60, 0.50, 0.46), (0.30, 0.075, 0.055), (0.16, 0.085, 0.16)
     d1, d2, own = cells(p + 0.01 * fbm(p * 20, 2, 2)[:, None], 0.042, 11)
     spot = step(0.52, 0.30, d1 + 0.35 * own) * step(-0.35, 0.35, n[:, 2] + 0.4 * fbm(p * 5, 6, 3))
     rgb = mix(ivory, violet, np.clip(0.30 + 0.55 * step(-0.2, 0.9, n[:, 2]) + 0.25 * fbm(p * 3.0, 8, 3), 0, 1))
+    # Bands of copper chromatophores sweep from the mantle down the fin rays.
+    ray = np.sin(61 * p[:, 1] + 19 * np.abs(p[:, 0]) + 1.6 * noise(p * 8, 22))
+    mantle = step(0.1, 0.34, p[:, 1]) * step(-0.4, 0.4, n[:, 2])
+    rgb = mix(rgb, (0.42, 0.083, 0.038), mantle * step(-0.25, 0.7, ray) * 0.8)
+    rgb = mix(rgb, (0.018, 0.048, 0.076), 0.75 * fin * step(0.26, 0.38, np.abs(p[:, 0])))
+    rgb = mix(rgb, (0.96, 0.59, 0.23), mantle * step(0.45, 0.24, d1) * (own > 0.3))
     rgb = mix(rgb, rust, 0.75 * spot)
     eye = np.linalg.norm((np.abs(p) * np.array([1, 0, 0]) + p * np.array([0, 1, 1])) - np.array([0.150, 0.005, 0.034]), axis=1)
     rgb = mix(rgb, (0.62, 0.52, 0.26), step(0.050, 0.043, eye))
@@ -257,7 +303,7 @@ def trenchweaver():
         out_dir = np.array([math.cos(a), 0.0, math.sin(a)])
         flat = np.array([-math.sin(a), 0.0, math.cos(a)])
         long = 2.16 if k % 2 == 0 else 1.92
-        rows, cols = 110, 9
+        rows, cols = 165, 13
         g = np.empty((rows, cols, 3))
         across, along = np.empty((rows, cols)), np.empty((rows, cols))
         for i in range(rows):
@@ -280,6 +326,16 @@ def trenchweaver():
         el.paint(arm, rgb, 0.60 + 0.36 * np.abs(u) ** 1.5 - 0.5 * hooks)
         marks(arm, k + 1, t, 1.0, u)
         out.append(arm)
+        # Cups on the inner faces follow the same travelling bend as the ribbon beneath.
+        w = el.Leaves()
+        for i in range(10, rows - 9, 5):
+            for j in (4, 8):
+                r = 0.014 * (1 - 0.46 * i / rows)
+                cup(w, g[i, j], -out_dir, r, r * 1.3, rust, ivory, 8)
+        suckers = w.make("Suckers%d" % k)
+        p, _ = el.points(suckers)
+        marks(suckers, k + 1, (-0.08 - p[:, 1]) / long, 1.0)
+        out.append(suckers)
     return out
 
 
@@ -318,7 +374,7 @@ def floewinder():
     knob = np.maximum(np.sin(p[:, 1] * 62.0), 0) ** 0.6
     fold = noise(np.stack([p[:, 0] * 2, p[:, 1] * 30, p[:, 2] * 2], 1), 3) * step(0.75, 1.0, p[:, 1]) * step(1.12, 1.0, p[:, 1])
     swell(ob, 0.0015 * fbm(p * 8.0, 2, 4) + 0.013 * spine * knob + 0.0025 * fold)
-    fewer(ob, 30000)
+    fewer(ob, 58000)
     p, n = el.points(ob)
     part, along, hold, limb = where(p)
     slate, cream, ink = (0.060, 0.078, 0.092), (0.62, 0.58, 0.49), (0.018, 0.022, 0.028)
@@ -327,6 +383,10 @@ def floewinder():
     d1, d2, own = cells(p * np.array([1.0, 0.7, 1.0]), 0.075, 21)
     rgb = mix(rgb, (0.27, 0.29, 0.29), 0.75 * step(0.42, 0.22, d1 + 0.5 * own) * step(-0.3, 0.3, up))
     rgb = mix(rgb, ink, 0.6 * step(0.10, 0.6, up) * step(0.1, 0.5, fbm(p * 6.0, 14, 3)))
+    # Pale, broken rings in the coat darken to a mask at the eyes.
+    ring = step(0.15, 0.035, np.abs(d1 - 0.37)) * step(0.07, 0.28, d2 - d1)
+    rgb = mix(rgb, cream, 0.68 * ring * step(-0.4, 0.6, up) * step(1.10, 0.94, p[:, 1]))
+    rgb = mix(rgb, ink, step(1.13, 1.24, p[:, 1]) * step(1.36, 1.29, p[:, 1]))
     scar = np.abs(noise(p @ np.array([[3.0, 0.4, 0.2], [2.2, 1.0, 0.3], [0.5, 0.2, 3.0]]), 40))
     rgb = mix(rgb, (0.48, 0.44, 0.41), 0.7 * step(0.016, 0.004, scar) * step(0.0, 0.5, up))         # scars of the ice
     bone = step(0.104, 0.122, p[:, 2]) * step(1.06, 1.10, p[:, 1]) * step(0.085, 0.05, np.abs(p[:, 0]))
@@ -338,6 +398,15 @@ def floewinder():
     el.paint(ob, rgb, np.clip(0.5 - 0.45 * bone - 0.4 * step(0.02, 0.015, eye), 0, 1), 0.35 + 0.65 * el.open_sky(ob, 0.2, 32))
     marks(ob, np.where(limb, part, 0), along, hold)
     w = el.Leaves()
+    # The breaker has a serrated keel and two rows of shorter worn teeth.
+    for i in range(10):
+        y = 1.25 - 0.047 * i
+        h = 0.086 * math.exp(-((i - 2) / 4) ** 2)
+        z = 0.113 if i < 4 else 0.087
+        for x in (-0.035, 0, 0.035):
+            tip = z + h * (0.75 if x else 1.2)
+            w.stalk([(x, y, z - 0.04), (x, y, z), (x * 1.25, y - 0.018, tip)],
+                    [0.026, 0.024, 0.007], lambda t: (0.18 + 0.54 * t, 0.16 + 0.49 * t, 0.12 + 0.39 * t), lambda t: 0.12, 9)
     for side in (-1, 1):
         for i in range(11):
             a, b = i / 10, (i * 7 % 11) / 10
@@ -361,7 +430,7 @@ def veilwing():
     ob = meshed(s, "veilwing")
     p, n = el.points(ob)
     swell(ob, 0.0016 * fbm(p * 22.0, 3, 3))
-    fewer(ob, 9000)
+    fewer(ob, 16000)
     p, n = el.points(ob)
     leaf, gold, moss, bark = (0.105, 0.230, 0.045), (0.56, 0.44, 0.10), (0.050, 0.110, 0.030), (0.120, 0.075, 0.035)
     band = step(0.1, 0.6, np.sin(p[:, 1] * 46.0 + 1.6 * fbm(p * 8, 4, 2)))
@@ -378,24 +447,24 @@ def veilwing():
     finger2, finger3 = (0.900, -0.260, 0.020), (0.640, -0.360, 0.016)
     hip, knee, ankle, toe = (0.040, -0.240, 0.002), (0.200, -0.330, 0.030), (0.330, -0.470, 0.020), (0.430, -0.700, 0.004)
     tail = (0.0, -1.060, 0.000)
+    rows, cols = 144, 64
     for side in (1, -1):
         def m(q):
             return Vector((q[0] * side, q[1], q[2]))
         # The free edge, from the neck round the wing to the tail.
         edge = [(0.030, 0.360, 0.016), (0.190, 0.352, 0.044), elbow, (0.480, 0.318, 0.064), wrist, (0.860, 0.180, 0.052), tip, (0.930, -0.110, 0.030), finger2,
                 (0.755, -0.265, 0.026), finger3, (0.520, -0.440, 0.020), toe, (0.250, -0.660, 0.006), (0.130, -0.830, 0.004), tail]
-        rim = spline([(*q, 0, 0, 0) for q in edge], 96)[:, :3]
-        root = spline([(0.030, 0.340, 0.018, 0, 0, 0), (0.048, 0.220, 0.014, 0, 0, 0), (0.046, 0.000, 0.004, 0, 0, 0), (0.026, -0.300, 0.000, 0, 0, 0), (0.008, -0.560, 0.000, 0, 0, 0), (0.003, -1.030, 0.0, 0, 0, 0)], 96)[:, :3]
-        cols = 22
-        g = np.empty((96, cols, 3))
-        across, along = np.empty((96, cols)), np.empty((96, cols))
-        for i in range(96):
+        rim = spline([(*q, 0, 0, 0) for q in edge], rows)[:, :3]
+        root = spline([(0.030, 0.340, 0.018, 0, 0, 0), (0.048, 0.220, 0.014, 0, 0, 0), (0.046, 0.000, 0.004, 0, 0, 0), (0.026, -0.300, 0.000, 0, 0, 0), (0.008, -0.560, 0.000, 0, 0, 0), (0.003, -1.030, 0.0, 0, 0, 0)], rows)[:, :3]
+        g = np.empty((rows, cols, 3))
+        across, along = np.empty((rows, cols)), np.empty((rows, cols))
+        for i in range(rows):
             for j in range(cols):
                 t = j / (cols - 1)
                 q = root[i] * (1 - t) + rim[i] * t
-                q = q + np.array([0, 0, 0.050 * math.sin(math.pi * t) * math.sin(math.pi * min(i / 95 * 1.2, 1.0))])
+                q = q + np.array([0, 0, 0.050 * math.sin(math.pi * t) * math.sin(math.pi * min(i / (rows - 1) * 1.2, 1.0))])
                 g[i, j] = (q[0] * side, q[1], q[2])
-                across[i, j], along[i, j] = t, i / 95
+                across[i, j], along[i, j] = t, i / (rows - 1)
         skin = sheet("Skin%d" % side, g, cols)
         q = g.reshape(-1, 3)
         t, a = across.ravel(), along.ravel()
@@ -408,6 +477,14 @@ def veilwing():
         d1, d2, own = cells(q * np.array([1, 1, 0.2]), 0.105, 9)
         rgb = mix(rgb, (0.30, 0.13, 0.035), 0.55 * step(0.30, 0.16, d1 + 0.3 * own) * step(0.2, 0.5, t))          # blotched like an old leaf
         rgb = mix(rgb, (0.23, 0.10, 0.030), 0.7 * step(0.94, 1.0, t))
+        # A dark border and concentric false eyes on each wing, like a leaf moth at rest.
+        rgb = mix(rgb, moss, 0.85 * step(0.76, 0.91, t))
+        rgb = mix(rgb, gold, 0.9 * step(0.94, 0.99, t))
+        for x, y, radius in ((0.68, 0.014, 0.145), (0.32, -0.42, 0.087)):
+            d = np.hypot(np.abs(q[:, 0]) - x, (q[:, 1] - y) * 1.25) / radius
+            for edge, colour in ((1.0, bark), (0.84, (0.85, 0.49, 0.065)), (0.59, (0.018, 0.048, 0.036)), (0.30, (0.10, 0.36, 0.22))):
+                rgb = mix(rgb, colour, step(edge + 0.07, edge - 0.07, d))
+        swell(skin, side * vein * 0.004)
         el.paint(skin, rgb, 0.98 - 0.35 * vein)
         marks(skin, 1 if side > 0 else 2, t, step(0.0, 0.6, np.abs(q[:, 0])), a * 2 - 1)
         out.append(skin)
@@ -460,7 +537,7 @@ def mirewallow():
     wart = up * (0.013 * step(0.50, 0.12, d1) * (own > 0.35) + 0.0045 * step(0.5, 0.15, e1))
     crease = np.minimum(np.abs(noise(p * np.array([3.0, 11.0, 5.0]), 12)) * 6, 1)
     swell(ob, wart - 0.0035 * (1 - crease) + 0.006 * fbm(p * 5.0, 9, 3))
-    fewer(ob, 34000)
+    fewer(ob, 64000)
     p, n = el.points(ob)
     part, along, hold, limb = where(p)
     d1, d2, own = cells(p, 0.062, 5)
@@ -485,20 +562,26 @@ def mirewallow():
             way = Vector((side * 0.72, -0.50 - 0.18 * i, 0.34 - 0.20 * i)).normalized()
             long = 0.30 - 0.03 * i
             line = [root + way * (long * t) + Vector((0, -0.05 * t * t, -0.10 * t * t)) for t in np.linspace(0, 1, 9)]
-            red = lambda t: (0.24 + 0.10 * t, 0.045 + 0.03 * t, 0.035)
+            red = lambda t: (0.19 + 0.42 * t, 0.025 + 0.12 * t, 0.030 + 0.045 * t)
             w.stalk(line, np.linspace(0.016, 0.004, 9), red, lambda t: 0.6, 6)
             for k in range(1, 9):
                 for q in range(6):
                     a = q / 6 * math.tau + k
                     out_dir = (Vector((math.cos(a), 0.3 * math.sin(a), math.sin(a))) + way * 0.6).normalized()
                     r = 0.085 * (1.05 - k / 9) + 0.02
+                    # Two ranks of fine filaments along each branch of a gill.
+                    for sign in (-1, 1):
+                        for u in (0.42, 0.68):
+                            base = line[k] + out_dir * r * u
+                            tip = base + sign * way.cross(out_dir) * r * 0.38 + out_dir * 0.018
+                            w.stalk([base, tip], [0.0028, 0.0005], red, lambda t: 0.85, 4)
                     w.stalk([line[k], line[k] + out_dir * r * 0.55, line[k] + out_dir * r + Vector((0, 0, -0.02))], [0.0042, 0.0028, 0.0008], red, lambda t: 0.7 + 0.25 * t, 3)
     gills = w.make("Gills", 0.0)
     marks(gills, 0, 0, 0, 0.6)
     # The garden: sedge and moss rooted in the silt it carries.
     w = el.Leaves()
     tree = [q for q, k in zip(p, n) if k[2] > 0.86 and -0.42 < q[1] < 0.46 and abs(q[0]) < 0.21]
-    for i in range(190):
+    for i in range(320):
         q = tree[rng.randrange(len(tree))]
         tall = rng.uniform(0.05, 0.15) * (1.15 - abs(q[0]) * 2.6)
         a = rng.uniform(0, math.tau)
@@ -556,11 +639,13 @@ def salt_buckler():
     shell = step(0.36, 0.43, p[:, 2]) * step(0.60, 0.52, np.hypot(p[:, 0] * 1.35, p[:, 1] + 0.12) / 1.35) * step(0.66, 0.56, p[:, 1]) * step(-0.90, -0.80, p[:, 1])
     near, own = plated(p)
     bump = step(1.0, 0.86, near) * (0.70 + 0.30 * (1 - near ** 2)) + 0.35 * step(0.30, 0.10, near)
+    # Growth rings rise within each scute. The oldest are tipped with a knob of horn.
+    bump += 0.24 * np.cos(near * 18) + 1.5 * own * step(0.47, 0.02, near)
     tail = step(-0.84, -0.92, p[:, 1])
     th, te, town = scales(-p[:, 1], p[:, 0], 0.070, 0.085, 4)
     hide = np.minimum(np.abs(noise(p * 17.0, 7)) * 5, 1)
     swell(ob, shell * 0.021 * (bump - 0.5) + tail * step(-0.1, 0.4, n[:, 2]) * 0.012 * th - (1 - shell) * (1 - tail) * 0.004 * (1 - hide) + 0.002 * fbm(p * 14, 5, 3))
-    fewer(ob, 38000)
+    fewer(ob, 88000)
     p, n = el.points(ob)
     part, along, hold, leg = where(p)
     shell = step(0.36, 0.43, p[:, 2]) * step(0.60, 0.52, np.hypot(p[:, 0] * 1.35, p[:, 1] + 0.12) / 1.35) * step(0.66, 0.56, p[:, 1]) * step(-0.90, -0.80, p[:, 1])
@@ -571,8 +656,11 @@ def salt_buckler():
     # Salt lies where brine dried: in the joints, on what faces up, and in a line where it wades.
     white = np.clip(1.1 * step(0.15, 0.85, n[:, 2] + 0.55 * fbm(p * 7, 15, 4)) * shell * (0.45 + 0.55 * step(0.75, 0.95, near)) + 0.9 * step(0.26, 0.10, p[:, 2] + 0.05 * fbm(p * 9, 2, 3)) + 0.5 * shell * step(0.1, 0.6, fbm(p * 10, 44, 3)), 0, 1)
     rgb = mix(rgb, salt, 0.85 * white)
+    rgb = mix(rgb, horn, shell * 0.55 * step(0.35, 0.95, -np.cos(near * 18)))
+    rgb = mix(rgb, salt, shell * step(0.38, 0.08, near))
     eye = np.linalg.norm(np.abs(p) * np.array([1, 0, 0]) + p * np.array([0, 1, 1]) - np.array([0.130, 0.838, 0.486]), axis=1)
-    rgb = mix(rgb, (0.010, 0.007, 0.005), step(0.024, 0.019, eye))
+    rgb = mix(rgb, (0.62, 0.31, 0.035), step(0.044, 0.034, eye))
+    rgb = mix(rgb, (0.010, 0.007, 0.005), step(0.032, 0.024, eye))
     rgb = mix(rgb, (0.44, 0.38, 0.30), 0.7 * step(0.93, 0.98, p[:, 1]))
     el.paint(ob, rgb, np.where(shell > 0.5, 0.0, 0.16), 0.30 + 0.70 * el.open_sky(ob, 0.3, 36, True))
     marks(ob, np.where(leg, part, 0), along, hold)
@@ -580,60 +668,178 @@ def salt_buckler():
 
 
 def gloamstrider():
-    """White, blind and careful: a small jointed body slung between ten long legs, and two feelers longer still."""
-    s = Solid((0, -0.62, 0.30), (0.24, 0.62, 0.80), 0.0050)
-    s.tube([(0, 0.440, 0.545, 0.030, 0.026, 0.026), (0, 0.380, 0.555, 0.070, 0.056, 0.052), (0, 0.280, 0.570, 0.088, 0.072, 0.064), (0, 0.195, 0.575, 0.070, 0.056, 0.052), (0, 0.100, 0.580, 0.092, 0.078, 0.066), (0, 0.010, 0.580, 0.074, 0.062, 0.054),
-            (0, -0.085, 0.578, 0.088, 0.076, 0.064), (0, -0.175, 0.572, 0.066, 0.056, 0.050), (0, -0.270, 0.562, 0.072, 0.062, 0.054), (0, -0.370, 0.545, 0.042, 0.038, 0.034), (0, -0.470, 0.520, 0.018, 0.018, 0.016)][::-1], 0.02, 64)
-    s.tube([(0.030, 0.420, 0.520, 0.014, 0.014, 0.014), (0.042, 0.480, 0.480, 0.011, 0.011, 0.011), (0.026, 0.525, 0.440, 0.004, 0.004, 0.004)], 0.012, 12)     # combs at the mouth
-    for y in (0.300, 0.195, 0.090, -0.020, -0.135):
-        s.ball((0.082, y, 0.545), (0.032, 0.030, 0.028), 0.02)
+    """The knocking in the hill. Knuckled forefeet, a vaulted sounding chamber and a throat like a bell."""
+    # The pleats run right round the abdomen. Cut the mouth back past the eyes so the
+    # throat stays dark even when the animal looks up into the light at the cave door.
+    s = Solid((0, -1.26, 0.04), (0.60, 0.98, 1.15), 0.009)
+    s.ball((0, -0.64, 0.57), (0.465, 0.555, 0.47), 0.065, (-10, 0, 0))
+    s.ball((0, 0.035, 0.55), (0.355, 0.495, 0.30), 0.065)
+    s.ball((0, 0.48, 0.635), (0.316, 0.356, 0.365), 0.08)
+    s.ball((0, 0.685, 0.805), (0.248, 0.19, 0.152), 0.05)
+    s.ball((0.205, 0.641, 0.57), (0.105, 0.16, 0.219), 0.04, (12, 0, 0))
+    s.ball((0, 0.641, 0.389), (0.222, 0.182, 0.097), 0.04)
+    s.ball((0, 0.845, 0.587), (0.174, 0.341, 0.227), 0.016, (10, 0, 0), cut=True)
     ob = meshed(s, "gloamstrider")
-    p, n = el.points(ob)
-    plates = np.maximum(np.sin((p[:, 1] + 0.12 * p[:, 0] ** 2) * 66.0), 0) ** 0.5
-    swell(ob, step(-0.1, 0.4, n[:, 2]) * 0.0055 * plates + 0.0022 * fbm(p * 16, 3, 3))
-    fewer(ob, 13000)
-    p, n = el.points(ob)
-    bone, rose, amber = (0.74, 0.69, 0.60), (0.58, 0.33, 0.29), (0.42, 0.28, 0.13)
-    plates = np.maximum(np.sin((p[:, 1] + 0.12 * p[:, 0] ** 2) * 66.0), 0) ** 0.5
-    rgb = mix(rose, bone, np.clip(0.35 + 0.6 * plates + 0.3 * fbm(p * 7, 5, 3), 0, 1))
-    rgb = mix(rgb, amber, 0.6 * step(0.50, 0.42, p[:, 2]) + 0.35 * step(-0.38, -0.46, p[:, 1]))
-    el.paint(ob, rgb, 0.40 + 0.35 * (1 - plates), 0.45 + 0.55 * el.open_sky(ob, 0.12, 32))
+    p, _ = el.points(ob)
+
+    def plates(p):
+        x, y, z = p.T
+        return (0.5 + 0.5 * np.sin(36 * (y + 0.32 * abs(x) - 0.16 * z + 0.03 * np.cos(17 * x)))) ** 0.38
+
+    swell(ob, 0.023 * plates(p) * step(0.46, 0.24, p[:, 1]) + 0.007 * fbm(p * 9, 3, 3))
+    fewer(ob, 39000)
+    p, _ = el.points(ob)
+    x, y, z = p.T
+    soot, slate, steel = (0.026, 0.020, 0.027), (0.108, 0.145, 0.146), (0.34, 0.39, 0.356)
+    horn, rust, ivory = (0.055, 0.033, 0.023), (0.34, 0.071, 0.037), (0.91, 0.72, 0.45)
+    grain = fbm(p * 12, 5, 4)
+    ridge = plates(p) * step(0.51, 0.26, y)
+    rgb = mix(soot, slate, np.clip(0.38 + ridge * 0.66 + grain * 0.65, 0, 1))
+    rgb = mix(rgb, steel, step(0.91, 1.02, ridge + 0.10 * grain) * step(0.44, 0.94, z))
+    rgb = mix(rgb, rust, 0.45 * step(0.5, 0.22, z) * (1 - ridge))
+    throat = step(1.15, 0.98, (x / 0.186) ** 2 + ((z - 0.587 - 0.17 * (y - 0.845)) / 0.24) ** 2)
+    rgb = mix(rgb, mix((0.006, 0.001, 0.003), rust, step(0.59, 0.85, y)), throat * step(0.43, 0.51, y))
+    el.paint(ob, rgb, 0.38 + 0.09 * ridge, 0.38 + 0.62 * el.open_sky(ob, 0.18, 28))
     marks(ob)
     out = [ob]
-    k = 0
-    for i, y in enumerate((0.300, 0.195, 0.090, -0.020, -0.135)):
-        for side in (1, -1):
-            k += 1
-            lean = (0.62, 0.34, 0.04, -0.30, -0.66)[i]
-            hip = Vector((side * 0.095, y, 0.545))
-            knee = Vector((side * (0.44 - 0.05 * abs(lean)), y + lean * 0.50, 0.90 - 0.03 * abs(lean)))
-            shin = Vector((side * (0.80 - 0.13 * abs(lean)), y + lean * 0.95, 0.40))
-            foot = Vector((side * (0.98 - 0.17 * abs(lean)), y + lean * 1.20, 0.0))
-            line = [Vector(q[:3]) for q in spline([(*hip, 0, 0, 0), (*hip.lerp(knee, 0.55), 0, 0, 0), (*knee, 0, 0, 0), (*knee.lerp(shin, 0.5), 0, 0, 0), (*shin, 0, 0, 0), (*foot, 0, 0, 0)], 40)]
-            t = np.linspace(0, 1, 40)
-            radii = 0.0215 * (1 - 0.66 * t) + 0.0075 * np.exp(-((t - 0.36) / 0.022) ** 2) + 0.0070 * np.exp(-((t - 0.70) / 0.020) ** 2) - 0.004 * np.exp(-((t - 0.05) / 0.03) ** 2)
-            radii[-1] = 0.0035
-            w = el.Leaves()
-            w.stalk(line, radii, lambda t: tuple(mix(mix(bone, rose, np.array([math.exp(-((t - 0.36) / 0.05) ** 2) + math.exp(-((t - 0.70) / 0.045) ** 2)]).clip(0, 1) * 0.8), amber, np.array([max(0.0, t - 0.78) * 3.2]))[0]), lambda t: 0.45, 9)
-            for q in range(9):             # stiff hairs that feel for the rock
-                at = 12 + q * 3
-                d = Vector((side * 0.5, math.sin(q * 2.1), math.cos(q * 1.7))).normalized()
-                w.stalk([line[at], line[at] + d * 0.05], [0.0012, 0.0003], lambda t: (0.55, 0.48, 0.36), lambda t: 0.3, 3)
-            leg = w.make("Leg%d" % k, 0.0)
-            q, _ = el.points(leg)
-            _, along, _ = limb_marks(q, [[tuple(v) for v in line[::3] + [line[-1]]]], 0.1)
-            marks(leg, k, along, 1.0)
-            out.append(leg)
+
+    def taper(w, rows, start, end, rings=12, sides=10, ribs=0):
+        curve = spline(rows, rings)
+        radius = np.maximum(curve[:, 3], 0.001)
+        if ribs:
+            radius *= 1 + 0.08 * np.sin(np.linspace(0, math.tau * ribs, rings))
+        w.stalk(curve[:, :3], radius, lambda t: mix(start, end, t), lambda t: 0.45, sides)
+
+    def shell(w, name):
+        # Worn edges and fine striations in the chitin. Keep the eye glints clean.
+        ob = w.make(name)
+        p, _ = el.points(ob)
+        colour = np.asarray(w.c)
+        hard = (colour[:, 0] < 0.45) & (colour[:, 1] > colour[:, 0] * 0.42)
+        grain = fbm(p * (38, 35, 12), 20, 3)
+        swell(ob, hard * (0.006 * grain + 0.003 * fbm(p * 16, 29, 2)))
+        rgb = colour * np.clip(0.87 + 0.74 * grain, 0.32, 1.6)[:, None]
+        rgb = mix(rgb, (0.36, 0.23, 0.136), hard * step(0.36, 0.79, grain) * 0.61)
+        el.paint(ob, rgb, np.where(hard, 0.28 + 0.17 * grain, 0.47), 0.43 + 0.57 * el.open_sky(ob, 0.11, 24))
+        return ob
+
+    def attach(w, name, index, line):
+        limb = shell(w, name)
+        q, _ = el.points(limb)
+        _, along, _ = limb_marks(q, [line], 0.1)
+        marks(limb, index, along, 1.0)
+        out.append(limb)
+
+    w = el.Leaves()
+    # A wet double lip and uneven, interlocking teeth. The upper canines hook
+    # back towards the palate. The outer scythes are separate from the teeth.
+    for i in range(32):
+        a = math.tau * i / 32
+        u, v = math.cos(a), math.sin(a)
+        root = Vector((0.168 * u, 0.756 + 0.049 * v * v + 0.019 * v, 0.578 + 0.211 * v))
+        w.bead(root, 0.031, (0.205, 0.044, 0.027), 0.5, 1.59, (-v, 0, u), 2)
+        length = (0.045 + 0.034 * (i % 2)) * (0.49 + 0.75 * abs(v))
+        if i in (4, 12):
+            length = 0.123
+        tip = root + Vector((-u * length * 0.80, 0.010, -v * length))
+        taper(w, [(*root, 0.024), (*(root.lerp(tip, 0.43) + Vector((0, 0.034, 0))), 0.014),
+                  (*tip, 0.001)], (0.47, 0.245, 0.112), ivory, 7, 8)
+
     for side in (1, -1):
-        k += 1
-        line = [Vector(q[:3]) for q in spline([(side * 0.045, 0.400, 0.575, 0, 0, 0), (side * 0.16, 0.62, 0.80, 0, 0, 0), (side * 0.30, 0.98, 0.78, 0, 0, 0), (side * 0.40, 1.36, 0.42, 0, 0, 0), (side * 0.42, 1.60, 0.10, 0, 0, 0)], 40)]
-        w = el.Leaves()
-        w.stalk(line, np.linspace(0.0115, 0.0018, 40), lambda t: tuple(mix(bone, amber, np.array([t * 0.8]))[0]), lambda t: 0.45, 7)
-        feeler = w.make("Feeler%d" % side, 0.0)
-        q, _ = el.points(feeler)
-        _, along, _ = limb_marks(q, [[tuple(v) for v in line[::3] + [line[-1]]]], 0.1)
-        marks(feeler, k, along, 1.0)
-        out.append(feeler)
+        def at(x, y, z):
+            return Vector((side * x, y, z))
+
+        for x, y, z, r in [(0.060, 0.858, 0.851, 0.032), (0.146, 0.817, 0.86, 0.026),
+                           (0.094, 0.758, 0.928, 0.020), (0.215, 0.759, 0.794, 0.023)]:
+            c = at(x, y, z)
+            d = at(2.2 * x, 1, 0.42).normalized()
+            w.bead(c - 0.36 * r * d, 1.54 * r, slate, 0.37, 0.83, d, 3)
+            w.bead(c + 0.27 * r * d, 1.14 * r, soot, 0.5, 0.80, d, 2)
+            w.bead(c + 0.82 * r * d, 0.69 * r, (1.0, 0.054, 0.008), 0.5, 0.73, d, 3)
+            w.bead(c + 1.29 * r * d, 0.24 * r, soot, 0.48, 1.65, (0, 0, 1), 2)
+            w.bead(c + 1.33 * r * d + Vector((0.25, 0, 0.22)) * r, r * 0.14, ivory, 0.5, level=2)
+        taper(w, [(*at(0.009, 0.849, 0.861), 0.021), (*at(0.138, 0.797, 0.90), 0.043),
+                  (*at(0.235, 0.685, 0.899), 0.046), (*at(0.272, 0.509, 1.015), 0.002)], slate, steel)
+        for j in range(4):
+            taper(w, [(*at(0.171, 0.756, 0.737 - j * 0.064), 0.027),
+                      (*at(0.264, 0.69, 0.742 - j * 0.06), 0.041),
+                      (*at(0.311, 0.55, 0.779 - j * 0.062), 0.024),
+                      (*at(0.30, 0.406, 0.854 - j * 0.062), 0.002)], horn, slate)
+        taper(w, [(*at(0.204, 0.622, 0.634), 0.073), (*at(0.227, 0.745, 0.53), 0.089),
+                  (*at(0.228, 0.842, 0.444), 0.074), (*at(0.20, 0.90, 0.36), 0.054)], slate, horn, 26, 14, 6)
+        taper(w, [(*at(0.223, 0.84, 0.45), 0.069), (*at(0.211, 0.943, 0.311), 0.058),
+                  (*at(0.151, 1.046, 0.18), 0.033), (*at(0.055, 1.104, 0.093), 0.001)], horn, (0.17, 0.118, 0.075), 22, 14)
+        for j in range(6):
+            y = -0.28 - 0.139 * j
+            z = 0.57 + 0.46 * math.sqrt(1 - ((y + 0.64) / 0.56) ** 2) - 0.18 * (y + 0.64)
+            taper(w, [(*at(0.073, y, z - 0.056), 0.065), (*at(0.103, y - 0.036, z + 0.022), 0.049),
+                      (*at(0.162, y - 0.146, z + 0.082), 0.002)], slate, steel)
+
+        palp = el.Leaves()
+        rows = [(0.256, 0.67, 0.521, 0.061), (0.319, 0.81, 0.459, 0.061), (0.333, 0.94, 0.354, 0.041),
+                (0.428, 1.015, 0.271, 0.031), (0.515, 1.061, 0.285, 0.022),
+                (0.564, 1.106, 0.38, 0.014), (0.504, 1.152, 0.45, 0.002)]
+        line = [at(*q[:3]) for q in rows]
+        taper(palp, [(*v, q[3]) for v, q in zip(line, rows)], (0.15, 0.026, 0.018), (0.47, 0.055, 0.018), 92, 12, 21)
+        attach(palp, "Palp%d" % side, 11 if side == 1 else 12, line)
+
+    face = shell(w, "Scythes and crown")
+    marks(face)
+    out.append(face)
+
+    # Knee, lower hinge and tip fan out around the abdomen. The first pair
+    # ends in heavy striking knuckles. The other eight carry the weight.
+    legs = [
+        ((0.26, 0.43, 0.63), (0.65, 0.73, 0.93), (0.83, 1.00, 0.32), (0.79, 1.05, 0.066)),
+        ((0.29, 0.26, 0.58), (0.80, 0.43, 1.12), (1.053, 0.63, 0.46), (1.12, 0.73, 0)),
+        ((0.30, 0.07, 0.56), (0.90, 0.035, 1.20), (1.117, 0.08, 0.45), (1.15, 0.12, 0)),
+        ((0.29, -0.11, 0.55), (0.82, -0.45, 1.14), (1.05, -0.51, 0.42), (1.13, -0.56, 0)),
+        ((0.27, -0.26, 0.52), (0.635, -0.80, 1.02), (0.84, -1.02, 0.38), (0.86, -1.15, 0))]
+    for i, joints in enumerate(legs):
+        for side in (1, -1):
+            w = el.Leaves()
+            line = [Vector((side * x, y, z)) for x, y, z in joints]
+            hip, knee, shin, foot = line
+            bulk = 1.25 if i == 0 else 1.0
+            for a, b, profile in [(hip, knee, [0.069, 0.095, 0.066, 0.049, 0.071]),
+                                  (knee, shin, [0.070, 0.085, 0.064, 0.038, 0.049]),
+                                  (shin, foot, [0.047, 0.057, 0.041, 0.022, 0.002] if i else [0.056, 0.066, 0.054, 0.05, 0.041])]:
+                axis = (b - a).normalized()
+                ridge = axis.cross(Vector((0, 1, 0))).normalized() * side
+                if ridge.z < 0:
+                    ridge = -ridge
+                rows = [(*(a.lerp(b, t) + ridge * (0.024 * math.sin(math.pi * t))), r * bulk)
+                        for t, r in zip((0, 0.19, 0.51, 0.85, 1.0), profile)]
+                taper(w, rows, slate, horn, 22, 16)
+                # Raised tendons where the leg widens above and below the joint.
+                cross = axis.cross(ridge)
+                for sign in (-1, 1):
+                    d = 0.51 * ridge + sign * 0.81 * cross
+                    taper(w, [(*(Vector(q[:3]) + d * q[3]), q[3] * r)
+                              for q, r in zip(rows, (0.10, 0.28, 0.20, 0.025, 0.01))], slate, horn, 12, 6)
+                # Fluted outer keel down the limb, broken at each hinge.
+                taper(w, [(*(Vector(q[:3]) + ridge * (q[3] * 0.89)), max(0.001, q[3] * 0.23))
+                          for q in rows], steel, slate, 15, 7)
+            w.bead(knee, 0.078 * bulk, slate, 0.49, 1.34, knee - hip, 3)
+            w.bead(shin, 0.058 * bulk, horn, 0.38, 1.3, shin - knee, 2)
+            for j in (-1, 1):
+                d = Vector((side * 0.076, j * 0.081, 0.099 if j == 1 else 0.158))
+                taper(w, [(*knee, 0.056 * bulk), (*(knee + d * 0.60), 0.033 * bulk),
+                          (*(knee + d + Vector((side * 0.063, -0.023, -0.013))), 0.002)], slate, (0.20, 0.20, 0.156))
+                base = shin.lerp(knee, 0.17)
+                taper(w, [(*base, 0.037), (*(base + Vector((side * 0.048, j * 0.033, 0.082))), 0.026),
+                          (*(base + Vector((side * 0.080, j * 0.057, 0.20))), 0.002)], horn, slate)
+            if i == 0:
+                w.bead(foot, 0.066, horn, 0.43, 1.68, (1, 0, 0), 3)
+                for j in (-1, 1):
+                    taper(w, [(*foot, 0.051), (*(foot + Vector((j * 0.077, 0.07, 0.028))), 0.039),
+                              (*(foot + Vector((j * 0.146, 0.118, -0.044))), 0.002)], slate, ivory)
+                for j in (-1.5, -0.5, 0.5, 1.5):
+                    knuckle = foot + Vector((0.051 * j, 0.041, 0.007))
+                    taper(w, [(*knuckle, 0.034), (*(knuckle + Vector((0.014 * j, 0.061, 0.012))), 0.022),
+                              (*(knuckle + Vector((0.025 * j, 0.104, -0.073))), 0.002)], horn, ivory)
+            k = 2 * i + (1 if side == 1 else 2)
+            attach(w, "Leg%d" % k, k, line)
     return out
 
 
@@ -672,7 +878,7 @@ def skerryback():
     ledge = np.abs(noise(p * np.array([5.0, 5.0, 14.0]), 31))
     pleat = step(-0.05, -0.13, p[:, 2]) * step(0.2, 0.55, p[:, 1]) * np.sin(p[:, 0] * 150.0)
     swell(ob, crust * (0.020 * np.maximum(fbm(p * 5.0, 21, 5), -0.2) + 0.012 * cone * (own > 0.35) + 0.018 * step(0.5, 0.2, e1) * (own2 > 0.6) + 0.008 * ledge) + 0.004 * pleat + 0.004 * fbm(p * 6, 2, 4))
-    fewer(ob, 60000)
+    fewer(ob, 98000)
     p, n = el.points(ob)
     part, along, hold, limb = where(p)
     crust = crusted(p, n)
@@ -697,7 +903,20 @@ def skerryback():
     w = el.Leaves()
     rng = el.rng_of("skerry")
     rim = [(q, k) for q, k, c in zip(p, n, crust) if 0.0 < q[2] < 0.12 and c > 0.25 and -0.5 < q[1] < 0.72]
-    for i in range(170):
+    # Colonies of different ages, with smaller shells bedding into the lee of each large cone.
+    reef = el.Leaves()
+    sites = np.flatnonzero((crust > 0.75) & (p[:, 2] > 0.12) & (p[:, 1] < 0.62))
+    for i in range(94):
+        at = rng.choice(sites)
+        r = rng.uniform(0.010, 0.033)
+        cup(reef, p[at], n[at], r, r * 1.35, rock[at], shell)
+        for j in (-1, 1):
+            near = p[at] + np.array([j * r * 0.68, -r * 0.86, 0])
+            root = np.argmin(np.sum((p - near) ** 2, axis=1))
+            cup(reef, p[root], n[root], r * 0.53, r * 0.82, rock[root], shell, 8)
+    shells = reef.make("Reef", 0.06)
+    marks(shells)
+    for i in range(260):
         q, k = rim[rng.randrange(len(rim))]
         out_dir = Vector((k[0], k[1] - 0.35, 0.0))
         if out_dir.length < 0.05:
@@ -707,7 +926,7 @@ def skerryback():
                 lambda t, j, d=tone: tuple(mix((0.050, 0.062, 0.018), (0.20, 0.125, 0.030), np.array([d]))[0] * (0.8 + 0.5 * t)), lambda t: 0.75, 5, 0.15)
     straps = w.make("Weed", 0.0)
     marks(straps, 0, 0, 0, 0.9)
-    return [ob, straps]
+    return [ob, shells, straps]
 
 
 def cave_mouth():
@@ -816,7 +1035,7 @@ def look(ob, folder):
 def build(name, folder=None):
     bpy.ops.wm.read_factory_settings(use_empty=True)
     obs = KINDS[name]()
-    ob = el.join(obs, name)
+    ob = el.join(obs, name) if len(obs) > 1 else obs[0]
     metres, units = LENGTH[name]
     p, _ = el.points(ob)
     el.put(ob, p * (metres / units))

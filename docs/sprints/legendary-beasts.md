@@ -10,6 +10,8 @@ The [bestiary](../legendary-beasts.md) has each kind's picture, ecology and reas
 
 ## See them
 
+The bestiary portraits show the current models. The distant views, films and measurements below record the first version, before the animals grew fourfold and gained their calls.
+
 | | |
 | --- | --- |
 | ![Furrowback](../legendary-beasts/furrowback.jpg) | ![Trenchweaver](../legendary-beasts/trenchweaver.jpg) |

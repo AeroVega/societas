@@ -1,31 +1,33 @@
 # The legendary beasts near the camera, and what they leave behind them (docs/legendary-beasts.md). The core
 # says which animals there are and roughly where (SimCore.beasts_near); this finds a spot that suits each
 # within a few kilometres, keeps it on the ground or in the sea there, and gives it something to do. Nothing
-# here is read back by the simulation: an animal not drawn lives on all the same. No label, ring or sound
-# points it out.
+# here is read back by the simulation: an animal not drawn lives on all the same. Its call carries farther
+# than a player can make out its shape.
 class_name BeastView
 extends Node3D
 
 const LOOK_KM := 45.0           # how far from the place looked at animals are asked for
 const SEEN_KM := 24.0           # the eye higher or farther than this makes out neither them nor their traces
+const HEARD_KM := 10.0
 const REFRESH_MS := 400
 const HELD_KM := 16.0           # an animal already found is not moved while the camera is this near
 const MOST := [2, 3, 4]         # animals drawn at once, by graphics preset
-const CLEAR_KM := 0.046         # no trees this near a cave's yard
+const CAVE_SCALE := 4.0
+const CLEAR_KM := 0.046 * CAVE_SCALE         # no trees this near a cave's yard
 const FASTEST := 1.6 / 52.0     # years a second: past this a season goes by too fast for an animal to be seen
 const ORDER := ["furrowback", "trenchweaver", "floewinder", "veilwing", "mirewallow", "salt_buckler", "gloamstrider", "skerryback"]
 # unit: metres to one unit of its model. loop: radius (m) of its round. pace: metres a second. stride: metres.
 # track: half width and length of its trail (m). body: half width and length where the water meets it, and how
 # far ahead of the middle that lies. deep: metres of sea it needs.
 const KINDS := {
-	"furrowback": {"unit": 34.0 / 2.04, "loop": 760.0, "pace": 2.6, "stride": 13.0, "track": Vector2(15.0, 2400.0)},
-	"trenchweaver": {"unit": 46.0 / 3.30, "loop": 40.0, "pace": 0.4, "stride": 20.0, "sea": true, "deep": 160.0, "body": Vector3(2.4, 7.0, 5.0), "murk": 0.085},
-	"floewinder": {"unit": 28.0 / 2.72, "loop": 150.0, "pace": 2.4, "stride": 13.0, "sea": true, "deep": 25.0, "body": Vector3(1.8, 9.0, 1.0), "murk": 0.11},
-	"veilwing": {"unit": 7.0 / 2.10, "loop": 240.0, "pace": 8.0, "stride": 26.0},
-	"mirewallow": {"unit": 13.0 / 2.10, "loop": 70.0, "pace": 0.55, "stride": 3.6, "track": Vector2(4.6, 200.0)},
-	"salt_buckler": {"unit": 9.0 / 2.26, "loop": 220.0, "pace": 0.85, "stride": 3.4, "track": Vector2(2.6, 700.0)},
-	"gloamstrider": {"unit": 5.5 / 2.40, "loop": 10.0, "pace": 0.55, "stride": 1.9},
-	"skerryback": {"unit": 58.0 / 2.16, "loop": 420.0, "pace": 1.1, "stride": 46.0, "sea": true, "deep": 45.0, "body": Vector3(10.5, 19.0, 3.0), "murk": 0.060},
+	"furrowback": {"unit": 136.0 / 2.04, "loop": 760.0, "pace": 2.6, "stride": 52.0, "track": Vector2(60.0, 2400.0)},
+	"trenchweaver": {"unit": 184.0 / 3.30, "loop": 160.0, "pace": 0.4, "stride": 80.0, "sea": true, "deep": 160.0, "body": Vector3(9.6, 28.0, 20.0), "murk": 0.085},
+	"floewinder": {"unit": 112.0 / 2.72, "loop": 150.0, "pace": 2.4, "stride": 52.0, "sea": true, "deep": 65.0, "body": Vector3(7.2, 36.0, 4.0), "murk": 0.11},
+	"veilwing": {"unit": 28.0 / 2.10, "loop": 240.0, "pace": 8.0, "stride": 104.0},
+	"mirewallow": {"unit": 52.0 / 2.10, "loop": 70.0, "pace": 0.55, "stride": 14.4, "track": Vector2(18.4, 200.0)},
+	"salt_buckler": {"unit": 36.0 / 2.26, "loop": 220.0, "pace": 0.85, "stride": 13.6, "track": Vector2(10.4, 700.0)},
+	"gloamstrider": {"unit": 22.0 / 2.40, "loop": 40.0, "pace": 0.55, "stride": 7.6},
+	"skerryback": {"unit": 232.0 / 2.16, "loop": 420.0, "pace": 1.1, "stride": 184.0, "sea": true, "deep": 120.0, "body": Vector3(42.0, 76.0, 12.0), "murk": 0.060},
 }
 # Where each limb is rooted, in the model's units (assets/art/src/legendary_beasts.py), the right one of each pair.
 const HIPS := {
@@ -33,7 +35,7 @@ const HIPS := {
 	"floewinder": [Vector3(0.08, 0.78, -0.05), Vector3(0.07, -0.52, -0.04), Vector3(0.01, -1.29, 0.0)],
 	"mirewallow": [Vector3(0.23, 0.33, 0.12), Vector3(0.17, -0.30, 0.11)],
 	"salt_buckler": [Vector3(0.30, 0.33, 0.46), Vector3(0.31, -0.48, 0.46)],
-	"gloamstrider": [Vector3(0.095, 0.30, 0.545), Vector3(0.095, 0.195, 0.545), Vector3(0.095, 0.09, 0.545), Vector3(0.095, -0.02, 0.545), Vector3(0.095, -0.135, 0.545), Vector3(0.045, 0.40, 0.575)],
+	"gloamstrider": [Vector3(0.26, 0.43, 0.63), Vector3(0.29, 0.26, 0.58), Vector3(0.30, 0.07, 0.56), Vector3(0.29, -0.11, 0.55), Vector3(0.27, -0.26, 0.52), Vector3(0.256, 0.67, 0.521)],
 	"skerryback": [Vector3(0.40, 0.42, -0.11), Vector3(0.03, -0.94, -0.012)],
 }
 const ACROSS := 6               # quads across a trail
@@ -98,6 +100,28 @@ func update(sun: Vector3) -> void:
 		_keep(t, frame, slow, sun)
 
 
+# Soundscape listens from the eye, in planet radii. Only the nearest animal gets the air at a time.
+func call_near() -> Dictionary:
+	if not visible or _animals.is_empty() or main.rig.flying():
+		return {}
+	# The camera and body share the floating origin. rig.eye() adds the planet origin back.
+	var eye: Vector3 = main.rig.camera.global_position
+	var nearest := HEARD_KM
+	var caller := {}
+	for a: Dictionary in _animals.values():
+		if a.show < 1.0 or not a.node.visible or a.sink > a.k.unit * 0.25:
+			continue
+		var km := eye.distance_to(a.body.global_position) * _km
+		if km < nearest:
+			nearest = km
+			caller = a
+	if caller.is_empty():
+		return {}
+	var gain := (1.0 - smoothstep(5.0, HEARD_KM, nearest)) / (1.0 + 0.45 * nearest)
+	return {"id": caller.body.get_instance_id(), "kind": caller.kind, "gain": gain,
+		"pitch": clampf(pow(caller.size, -0.25), 0.86, 1.32)}
+
+
 # --- What there is ------------------------------------------------------------------------------------
 
 func _gather(target: Vector3) -> void:
@@ -137,18 +161,25 @@ func _gather(target: Vector3) -> void:
 			_traces[key] = t
 
 
-# No trees stand on the rock round a cave's mouth, or in front of it.
+# Keep the cave and the paths the heavy animals tread free of trees. Clear the whole round
+# when the animal settles so the trees don't pop in and out as it walks.
 func _keep_clear() -> void:
 	var bare := []
+	var radii := PackedFloat64Array()
 	for a: Dictionary in _animals.values():
 		if a.has("yard"):
 			bare.append(((a.dir as Vector3) + ((a.east as Vector3) * a.yard.x + (a.north as Vector3) * a.yard.y) * 0.7 * _metre).normalized())
+			radii.append(CLEAR_KM)
+		elif a.k.has("track"):
+			var reach := maxf(26.0, 1.3 * a.k.track.x * a.size)
+			var steps := ceili(TAU * a.k.loop / reach)
+			for i in steps:
+				var at := _path(a, TAU * a.k.loop * i / steps)
+				bare.append(((a.dir as Vector3) + (a.east * at.x + a.north * at.y) * _metre).normalized())
+				radii.append(reach / 1000.0)
 	if bare == _bare:
 		return
 	_bare = bare
-	var radii := PackedFloat64Array()
-	radii.resize(bare.size())
-	radii.fill(CLEAR_KM)
 	main.sim.keep_clear(PackedVector3Array(bare), radii)
 	clear_serial += 1
 
@@ -214,7 +245,7 @@ func _spot(at: Vector3, kind: String, rng: RandomNumberGenerator) -> Vector3:
 			var water: Dictionary = main.sim.water_at(dir)
 			if float(water.get("lake_m", -1e9)) > high + (1.5 if kind == "mirewallow" else -0.5):
 				score -= 30.0
-			var reach := 60.0 if kind == "gloamstrider" else 170.0
+			var reach := 60.0 * CAVE_SCALE if kind == "gloamstrider" else 170.0
 			var h := PackedFloat64Array()
 			for j in 6:
 				h.append(main.sim.ground_height_m((dir + ((f[2] as Vector3) * cos(j * TAU / 6.0) + (f[1] as Vector3) * sin(j * TAU / 6.0)) * reach * _metre).normalized()))
@@ -325,7 +356,7 @@ func _live(a: Dictionary, delta: float, frame: float, slow: bool, sun: Vector3) 
 	match a.kind:
 		"furrowback":
 			c = fposmod((_clock + a.own) / 150.0, 1.0)
-			want.sink = 0.055 * unit + 5.5 * smoothstep(0.78, 0.84, c) * (1.0 - smoothstep(0.93, 0.99, c))
+			want.sink = 0.055 * unit + 0.36 * unit * smoothstep(0.78, 0.84, c) * (1.0 - smoothstep(0.93, 0.99, c))
 		"trenchweaver":
 			c = fposmod((_clock + a.own) / 170.0, 1.0)
 			var under := smoothstep(0.70, 0.78, c) * (1.0 - smoothstep(0.92, 0.99, c))
@@ -347,6 +378,8 @@ func _live(a: Dictionary, delta: float, frame: float, slow: bool, sun: Vector3) 
 			want = {"effort": 1.0 - feeding, "act": feeding, "sink": 0.0}
 		"gloamstrider":
 			want.effort = night      # by day it keeps to the dark of the mouth
+			if Game.soundscape and not Game.settings.reduce_motion:
+				want.act = Game.soundscape.call_position(body.get_instance_id())
 		"skerryback":
 			c = fposmod((_clock + a.own) / 420.0, 1.0)
 			var under := smoothstep(0.80, 0.87, c) * (1.0 - smoothstep(0.93, 0.99, c))
@@ -366,6 +399,7 @@ func _live(a: Dictionary, delta: float, frame: float, slow: bool, sun: Vector3) 
 		var out := smoothstep(0.0, 1.0, night)
 		at = (a.door as Vector2).lerp(a.yard + at, out)
 		ahead = ((a.facing as Vector2).lerp(ahead, out)).normalized()
+	var shifted := not at.is_equal_approx(a.at)
 	a.at = at
 	a.heading = ahead
 	if a.stamp != _stamp():
@@ -376,7 +410,7 @@ func _live(a: Dictionary, delta: float, frame: float, slow: bool, sun: Vector3) 
 			_lay_rocks(a)
 		if a.has("pools"):
 			_lay_pools(a)
-	elif moved > 0.0:
+	elif moved > 0.0 or shifted:      # the sun can bring it out even while the clock is stopped
 		_stand(a, at, ahead)
 	var ease_in := 1.0 - exp(-3.0 * frame)
 	a.lift = lerpf(a.lift, a.lift_to, ease_in)
@@ -458,7 +492,8 @@ func _ribbon_node(parent: Node3D, kind: String, half: float) -> MeshInstance3D:
 	var mat := ShaderMaterial.new()
 	mat.shader = load("res://assets/shaders/legends/track.gdshader")
 	mat.render_priority = -30          # before the air, which then hazes it with the land
-	_give(mat, {"kind": ORDER.find(kind), "half_m": half, "noise_tex": main.globe.terrain_noise()})
+	var k: Dictionary = KINDS[kind]
+	_give(mat, {"kind": ORDER.find(kind), "half_m": half, "stride_m": k.stride * half / k.track.x, "noise_tex": main.globe.terrain_noise()})
 	node.material_override = mat
 	node.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	parent.add_child(node)
@@ -533,9 +568,9 @@ func _sea_marks(a: Dictionary, rng: RandomNumberGenerator) -> void:
 	elif a.kind == "floewinder":
 		if _ice(a.dir) > 0.4:
 			a.loop = 21.0
-		a.marks.append(_mark(a.node, 1, 95.0, -28, {"own": a.own}))
+		a.marks.append(_mark(a.node, 1, 170.0, -28, {"own": a.own}))
 		_old_holes(a.node, a.marks, rng, 5)
-	a.about = _mark(a.node, 0, 34.0 + 4.5 * maxf(body.y, 12.0), -26, {"body_m": Vector2(body.x, body.y) * a.size, "ahead_m": body.z * a.size, "own": a.own})
+	a.about = _mark(a.node, 0, 34.0 + 4.5 * body.y * a.size, -26, {"body_m": Vector2(body.x, body.y) * a.size, "ahead_m": body.z * a.size, "own": a.own})
 
 
 func _old_holes(node: Node3D, marks: Array, rng: RandomNumberGenerator, count: int) -> void:
@@ -543,7 +578,7 @@ func _old_holes(node: Node3D, marks: Array, rng: RandomNumberGenerator, count: i
 	for i in count:
 		var out := 260.0 + 310.0 * i * rng.randf_range(0.8, 1.2)
 		way += rng.randf_range(-0.35, 0.35)
-		var hole := _mark(node, 1, rng.randf_range(38.0, 62.0), -28, {"own": rng.randf() * 90.0, "refrozen": clampf(0.35 + 0.15 * i, 0.0, 0.95)})
+		var hole := _mark(node, 1, rng.randf_range(76.0, 110.0), -28, {"own": rng.randf() * 90.0, "refrozen": clampf(0.35 + 0.15 * i, 0.0, 0.95)})
 		hole.position = Vector3(cos(way) * out, 0.0, sin(way) * out)
 		marks.append(hole)
 
@@ -577,19 +612,20 @@ func _wet(a: Dictionary, at: Vector2, ahead: Vector2, sun: Vector3) -> void:
 
 # Its home in the rock, the mouth turned downhill.
 func _cave(a: Dictionary, rng: RandomNumberGenerator) -> void:
-	var h := _heights(a, PackedVector2Array([Vector2(12, 0), Vector2(-12, 0), Vector2(0, 12), Vector2(0, -12)]))
+	var span := 12.0 * CAVE_SCALE
+	var h := _heights(a, PackedVector2Array([Vector2(span, 0), Vector2(-span, 0), Vector2(0, span), Vector2(0, -span)]))
 	var down := Vector2(h[1] - h[0], h[3] - h[2])
 	var facing := down.normalized() if down.length() > 0.4 else Vector2.RIGHT.rotated(rng.randf() * TAU)
 	a.facing = facing
-	a.door = facing * 4.6
-	a.yard = facing * 19.0
-	a.rocks = [[_still(a.node, "cave_mouth", 1.0), Vector2.ZERO, facing, 0.6]]
+	a.door = facing * 7.1 * CAVE_SCALE      # the rear knees clear the overhang
+	a.yard = facing * 19.0 * CAVE_SCALE
+	a.rocks = [[_still(a.node, "cave_mouth", CAVE_SCALE), Vector2.ZERO, facing, 0.6]]
 	# The outcrop it opens in runs on along the slope, lower and lower, farther to one side than the other:
 	# (metres to the side, back from the mouth, size, how deep it sits).
 	var side := Vector2(facing.y, -facing.x) * (1.0 if rng.randf() < 0.5 else -1.0)
 	for r: Array in [[5.5, 1.5, 0.95, 1.8], [10.5, 3.5, 0.75, 2.0], [15.5, 3.0, 0.5, 1.4], [-4.5, 3.5, 0.6, 1.7], [1.5, 6.5, 0.9, 2.6]]:
 		var size: float = r[2] * rng.randf_range(0.85, 1.15)
-		a.rocks.append([_still(a.node, "cave_mouth", size), side * (r[0] + rng.randf_range(-0.8, 0.8)) - facing * (r[1] + rng.randf_range(-0.8, 0.8)),
+		a.rocks.append([_still(a.node, "cave_mouth", size * CAVE_SCALE), CAVE_SCALE * (side * (r[0] + rng.randf_range(-0.8, 0.8)) - facing * (r[1] + rng.randf_range(-0.8, 0.8))),
 			(-facing).rotated(rng.randf_range(-0.8, 0.8)), r[3]])
 	_lay_rocks(a)
 
@@ -646,11 +682,8 @@ func _trace(row: Dictionary) -> Dictionary:
 	t.worn = 0.0 if bones else clampf(0.15 + float(row.years) * 0.85, 0.0, 1.0)
 	t.node = _place(t)
 	if bones:
-		var length: float = 34.0
-		for e: Dictionary in SimCore.beast_kinds():
-			if e.id == kind:
-				length = e.length_m
-		t.rocks = [[_still(t.node, remains, 1.0 if remains == kind else length * 0.085), Vector2.ZERO, Vector2.RIGHT.rotated(rng.randf() * TAU), 1.7 if remains == kind else -0.15]]
+		var length: float = SimCore.beast_kinds()[ORDER.find(kind)].length_m
+		t.rocks = [[_still(t.node, remains, 1.0 if remains == kind else length * 0.085), Vector2.ZERO, Vector2.RIGHT.rotated(rng.randf() * TAU), 6.8 if remains == kind else -0.15]]
 		_lay_rocks(t)
 	elif k.has("track"):
 		t.ribbon = _ribbon_node(t.node, kind, k.track.x)
@@ -680,7 +713,7 @@ func _bank(a: Dictionary) -> void:
 func _pools(a: Dictionary, rng: RandomNumberGenerator) -> void:
 	a.pools = []
 	for i in 3 if a.has("bank") else 4:
-		var node := _ribbon_node(a.node, a.kind, rng.randf_range(12.0, 18.0) if a.has("bank") else rng.randf_range(20.0, 34.0))
+		var node := _ribbon_node(a.node, a.kind, rng.randf_range(24.0, 34.0) if a.has("bank") else rng.randf_range(34.0, 52.0))
 		node.material_override.render_priority = -31      # under its trail
 		a.pools.append([node, (i + rng.randf_range(-0.25, 0.25)) * TAU * float(a.k.loop) / 4.0, rng.randf_range(80.0, 130.0) * (0.6 if a.has("bank") else 1.0), rng.randf() * TAU])
 	_lay_pools(a)

@@ -96,6 +96,8 @@ Traps that have each cost someone a wasted round of work, for anyone changing or
 - A flash check counts camera movement as flashing. Let a flight finish before measuring.
 - A dark tint over a black field bands: an 8-bit gradient of near-black colour shows one-level steps as bars on black. Keep such a layer hidden until the field it darkens is lit (`title.gd` does this for the shade).
 - A mark drawn flat on the sea or the ground (a wake, a track) loses to the surface's own depth close up. Pull it at least 3 m toward the camera in the vertex shader (`water_mark.gdshader`).
+- To measure distance to a drawn animal, compare its `global_position` with `rig.camera.global_position`. Both use the floating origin. `rig.eye()` adds the origin back and belongs with planet coordinates (`BeastView.call_near`).
+- In a film, `tree.process_frame` runs before the play scene sets its shader parameters. To pose an animal for just that frame, wait for `RenderingServer.frame_pre_draw` and then set the parameter (`beast_shots.gd`, `_film_of`).
 - A capture taken as soon as the ground has loaded shows no trees: scenery is planted by later tasks. Wait for `scenery._pending` as well (`beast_shots.gd`, `_settle`).
 - The sea and land nobody has charted are washed toward parchment (`region_haze`). A model in that water needs the same wash (`Globe.haze_at`), or it looks pasted on.
 - `--ui-shot` skips the title's splash. To capture the splash, launch the game with no arguments and grab the screen during the splash.

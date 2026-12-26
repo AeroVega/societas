@@ -36,5 +36,10 @@ void fragment() {
 	ROUGHNESS = mix(h.a, 0.9, stuck);
 	SPECULAR = 0.35 * up_yet;
 	BACKLIGHT = col * thin * 0.9 * up_yet;
-	EMISSION = day_night < 0.5 ? col : air_moonlight(col, dot(n_ws, up_ws)) * (kind == 6 ? 2.6 : 1.0) * (1.0 - day);   // a skin with no colour in it shows by the moon
+	EMISSION = day_night < 0.5 ? col : air_moonlight(col, dot(n_ws, up_ws)) * (kind == 6 ? 2.6 : 1.0) * (1.0 - day);
+	if (kind == 6) {
+		// The small red eyes catch the light even at the cave entrance.
+		float eyes = smoothstep(0.75, 0.92, COLOR.r) * (1.0 - smoothstep(0.26, 0.45, COLOR.g));
+		EMISSION += vec3(0.82, 0.056, 0.008) * eyes;
+	}
 }

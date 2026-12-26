@@ -7,6 +7,7 @@ render_mode blend_mix, unshaded, cull_disabled, shadows_disabled, depth_draw_nev
 global uniform float u_planet_time;
 uniform int kind = 0;              // the order of sim/legends.h
 uniform float half_m = 10.0;       // half its width
+uniform float stride_m = 1.0;      // distance between prints of the same foot
 uniform float from_m = 0.0;         // where it begins
 uniform float long_m = 1000.0;     // and its whole length
 uniform float shown = 1.0;
@@ -47,7 +48,7 @@ vec2 pressed(vec2 m) {
 		return vec2(2.6 * ridge - 1.5 * trough + 0.5 * ripple + 1.3 * lump * smoothstep(1.0, 0.5, a), 0.55 * trough + 0.10 * ridge);
 	}
 	if (kind == 5) {        // round prints in the crust, two by two, brine standing in them, and a scraped strip between
-		vec2 q = vec2(m.x / 3.4, u * half_m);
+		vec2 q = vec2(m.x / stride_m, u * 2.6);
 		float side = step(0.0, q.y);
 		q.x += 0.5 * side;
 		vec2 d = vec2((fract(q.x) - 0.5) * 3.4, abs(q.y) - 1.35);
@@ -58,8 +59,8 @@ vec2 pressed(vec2 m) {
 	}
 	// A channel pushed through reeds and mud: a wide belly's groove, and feet set out to the sides.
 	float belly = smoothstep(0.42, 0.26, a + 0.10 * (grain(m, 7.0) - 0.5));
-	vec2 q = vec2(m.x / 4.2 + 0.5 * step(0.0, u), abs(u) * half_m - 0.62 * half_m);
-	float foot = smoothstep(0.75, 0.45, length(vec2((fract(q.x) - 0.5) * 4.2, q.y)));
+	vec2 q = vec2(m.x / stride_m + 0.5 * step(0.0, u), (abs(u) - 0.62) * 4.6);
+	float foot = smoothstep(0.75, 0.45, length(vec2((fract(q.x) - 0.5) * 3.6, q.y)));
 	float bank = exp(-sq((a - 0.50) / 0.10));
 	return vec2(0.5 * bank - 0.6 * belly - 0.35 * foot, max(belly, 0.8 * foot));
 }

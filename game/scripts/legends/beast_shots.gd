@@ -7,9 +7,9 @@ extends "res://scripts/settlement_shots.gd"
 # What to catch it at: its period and the moment in it (BeastView._live), how far off the close picture stands
 # (body lengths), from which side (degrees from its nose) and how high (degrees).
 const POSES := {
-	"furrowback": [150.0, 0.30, 2.6, 125.0, 24.0], "trenchweaver": [170.0, 0.34, 2.3, 100.0, 30.0], "floewinder": [95.0, 0.33, 4.4, 60.0, 22.0],
-	"veilwing": [26.0, 0.14, 24.0, 70.0, 50.0], "mirewallow": [120.0, 0.25, 8.8, 50.0, 26.0], "salt_buckler": [80.0, 0.20, 12.8, 65.0, 18.0],
-	"gloamstrider": [1.0, 0.0, 21.0, 25.0, 30.0], "skerryback": [420.0, 0.35, 2.7, 62.0, 24.0]}
+	"furrowback": [150.0, 0.30, 1.45, 125.0, 24.0], "trenchweaver": [170.0, 0.34, 1.55, 100.0, 30.0], "floewinder": [95.0, 0.33, 1.45, 60.0, 22.0],
+	"veilwing": [26.0, 0.14, 5.8, 70.0, 50.0], "mirewallow": [120.0, 0.25, 2.3, 50.0, 26.0], "salt_buckler": [80.0, 0.20, 3.2, 65.0, 18.0],
+	"gloamstrider": [1.0, 0.0, 5.2, 19.0, 16.0], "skerryback": [420.0, 0.35, 1.55, 62.0, 24.0]}
 const FILM_FPS := 15
 const FILM_S := 6.0
 const FLIGHT_S := 9.0
@@ -87,10 +87,15 @@ func _ice_edge() -> Vector3:
 
 
 func _living(kind: String) -> Dictionary:
+	var first := {}
 	for b: Dictionary in main.sim.beasts_everywhere():
 		if b.kind == kind and float(b.size) > 0.8:
-			return b
-	return {}
+			# Prefer a breathing hole over open water when both are available.
+			if kind != "floewinder" or main.beast_view._ice(b.at) > 0.5:
+				return b
+			if first.is_empty():
+				first = b
+	return first
 
 
 func _portrait(kind: String, row: Dictionary, opts: Dictionary) -> bool:
@@ -137,7 +142,11 @@ func _portrait(kind: String, row: Dictionary, opts: Dictionary) -> bool:
 			await _picture("%s_night" % kind)
 			main.sun_hold = _sun_of(a.dir, [130.0, 42.0])
 	if opts.has("film"):
+		if kind == "gloamstrider":
+			main.sun_hold = _sun_of(a.dir, [130.0, -6.0])
+			await _settle(a.dir)
 		await _film_of(kind, a, maxf(float(pose[2]) * length, 115.0) / 1000.0 / km, deg_to_rad(float(pose[3])), deg_to_rad(float(pose[4])))
+		main.sun_hold = _sun_of(a.dir, [130.0, 42.0])
 	if opts.has("flight"):
 		await _flight_to(kind, a, maxf(float(pose[2]) * length, 115.0) / 1000.0, deg_to_rad(float(pose[3])), deg_to_rad(float(pose[4])))
 	if opts.has("measure"):
@@ -223,7 +232,7 @@ func _signs_of(kind: String, a: Dictionary, pose: Array) -> void:
 
 # At the animal, from an angle off its nose.
 func _look(a: Dictionary, away: float, off: float, tilt: float) -> void:
-	var ahead: Vector2 = a.facing if a.has("facing") else a.heading
+	var ahead: Vector2 = a.heading if a.has("body") else a.get("facing", a.heading)
 	var turned := atan2(ahead.x, ahead.y) + PI + off
 	# The camera looks at the ground: past it, for one in the air.
 	var past: Vector2 = Vector2(sin(turned), cos(turned)) * (float(a.get("over", 0.0)) / tan(tilt))
@@ -236,11 +245,17 @@ func _film_of(kind: String, a: Dictionary, away: float, off: float, tilt: float)
 	var start := atan2(a.heading.x, a.heading.y) + PI + off
 	_look(a, away, off, tilt)
 	await _settle(a.dir)
-	for i in int(FILM_S * FILM_FPS):
+	var seconds := 10.0 if kind == "gloamstrider" else FILM_S      # let the whole echo die away
+	for i in int(seconds * FILM_FPS):
 		main.flow_time += 1.0 / FILM_FPS
 		_look(a, away, start + 0.05 * i / FILM_FPS - atan2(a.heading.x, a.heading.y) - PI, tilt)
 		await tree.process_frame
+		if kind == "gloamstrider":      # a call starting on the first frame, without a sound device
+			await RenderingServer.frame_pre_draw
+			a.mat.set_shader_parameter("act", float(i) / FILM_FPS)
 		await RenderingServer.frame_post_draw
+		if kind == "gloamstrider":
+			assert(is_equal_approx(a.mat.get_shader_parameter("act"), float(i) / FILM_FPS))
 		main.get_viewport().get_texture().get_image().save_jpg(folder.path_join("%03d.jpg" % i), 0.92)
 
 

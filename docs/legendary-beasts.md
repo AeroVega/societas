@@ -6,13 +6,13 @@ A planet's evolution may, very rarely, make a giant. There are eight kinds, each
 
 ## The bestiary
 
-Lengths are for a planet with Earth's gravity and air. "Home" is the connected good habitat a lineage needs to arise and last. The names are working names for developers. No player ever sees them: each people makes its own.
+Adult measurements are for a planet with Earth's gravity and air. "Home" is the connected good habitat a lineage needs to arise and last. The names are working names for developers. No player ever sees them: each people makes its own.
 
 ### Furrowback, of the sand seas
 
 ![A furrowback turning over in the dunes](legendary-beasts/furrowback.jpg)
 
-- **Body:** 34 m, 110 t. A wedge of a head, plates the colour of the dunes that shed the grains, oars for limbs, and a row of chimneys on its back that stay clear of the sand to breathe.
+- **Body:** 136 m. A wedge of a head, plates the colour of the dunes that shed the grains, oars for limbs, and a row of chimneys on its back that stay clear of the sand to breathe.
 - **Home:** 1.2 million km² of hot, level, all but rainless sand.
 - **Food and role:** it sieves sand for buried roots, seeds and the small things that live on them, and turns the dunes over as it goes.
 - **Why so large:** loose sand carries its weight on every side, a large body holds water and heat through a poor season, and nothing hunts it. One animal needs about 30,000 km².
@@ -24,7 +24,7 @@ Lengths are for a planet with Earth's gravity and air. "Home" is the connected g
 
 ![A trenchweaver under the surface at dusk](legendary-beasts/trenchweaver.jpg)
 
-- **Body:** 46 m with its arms, 95 t. A cephalopod with a body like a lantern and eight arms like ribbons, frilled at the edges. It swims hind end first.
+- **Body:** 184 m with its arms. A cephalopod with a body like a lantern and eight arms like ribbons, frilled at the edges. It swims hind end first.
 - **Home:** 60 million km² of water deeper than about 2,300 m and never frozen.
 - **Food and role:** it hunts fish and squid that rise at night, and weaves its arms into a net round what it catches.
 - **Why so large:** water carries it, cold deep water slows its body down, and prey is scattered so thinly that a wide net pays.
@@ -36,7 +36,7 @@ Lengths are for a planet with Earth's gravity and air. "Home" is the connected g
 
 ![A floewinder at its breathing hole](legendary-beasts/floewinder.jpg)
 
-- **Body:** 28 m, 40 t. A long swimmer with a seal's coat and whiskers, and a brow of bone that breaks ice from below.
+- **Body:** 112 m. A long swimmer with a seal's coat and whiskers, and a brow of bone that breaks ice from below.
 - **Home:** 900,000 km² of sea that freezes and opens again. Its water averages between −10 and 4.5°C a year. It cannot live in warm seas.
 - **Food and role:** seals and fish at the ice edge. The holes it keeps open are breathing places for others.
 - **Why so large:** heat. A long thick body cools slowly.
@@ -48,7 +48,7 @@ Lengths are for a planet with Earth's gravity and air. "Home" is the connected g
 
 ![A veilwing over the rainforest](legendary-beasts/veilwing.jpg)
 
-- **Body:** 7 m, with a wider span, and only 160 kg. A slight body, four long limbs and one leaf-coloured skin stretched between them all.
+- **Body:** 28 m across the wings. A slight body, four long limbs and one leaf-coloured skin stretched between them all.
 - **Home:** 800,000 km² of old tropical rainforest with more than about 1,700 mm of rain.
 - **Food and role:** fruit from the tallest trees, whose seeds it carries from hill to hill.
 - **Why so large:** large wings glide far for little food. Strong gravity makes it smaller, thick air larger.
@@ -60,7 +60,7 @@ Lengths are for a planet with Earth's gravity and air. "Home" is the connected g
 
 ![A mirewallow in the shallows](legendary-beasts/mirewallow.jpg)
 
-- **Body:** 13 m, 24 t. An amphibian that is mostly head, with gills like wet moss and sedge growing on its back.
+- **Body:** 52 m. An amphibian that is mostly head, with gills like wet moss and sedge growing on its back.
 - **Home:** 250,000 km² of warm, flat, wet lowland with standing or slow water.
 - **Food and role:** it lies still and swallows fish, birds and drinking animals. Its wallows hold water through dry spells.
 - **Why so large:** water carries it, and a sleeping ambusher needs little food for its size.
@@ -72,7 +72,7 @@ Lengths are for a planet with Earth's gravity and air. "Home" is the connected g
 
 ![A salt buckler on the crust](legendary-beasts/salt_buckler.jpg)
 
-- **Body:** 9 m, 30 t. A dome of fitted plates, white with salt, and a spade of a lip to scrape the crust.
+- **Body:** 36 m. A dome of fitted plates, white with salt, and a spade of a lip to scrape the crust.
 - **Home:** 350,000 km² of dry, level ground within about 80 km of salt lakes with no outlet.
 - **Food and role:** it crops salt plants and breaks the crust, where new ones take root.
 - **Why so large:** poor food needs a large gut and long digestion, and the shell stores minerals and water.
@@ -84,11 +84,11 @@ Lengths are for a planet with Earth's gravity and air. "Home" is the connected g
 
 ![A gloamstrider at its cave](legendary-beasts/gloamstrider.jpg)
 
-- **Body:** 5.5 m, 450 kg. White and blind: a small jointed body slung between ten long legs, with two feelers longer still.
+- **Body:** 22 m across. Eight long legs carry a vaulted abdomen under overlapping plates. A fifth pair ends in clawed knuckles for striking stone. Eight red eyes sit above a ring of teeth, with two hooked fangs and a pair of curled red feelers below.
 - **Home:** 300,000 km² of limestone hills with rain enough to have carved them.
 - **Food and role:** bat droppings, what streams carry in, and carcasses near the entrance. It comes out at dusk and brings food back into the dark.
 - **Why so large:** real cave animals are small, because caves are poor. This one is a giant only among them, and only because it feeds outside.
-- **Moving:** leg after leg, on floor, wall and roof. It knocks to feel where it is.
+- **Moving:** at dusk it picks its way out over the rocks. It strikes the ground with its front feet, lifts its head and opens its throat as its abdomen contracts. The echo tells it how far the walls are.
 - **People:** peaceful. They learn to knock and wait.
 - **Life:** 110 years.
 
@@ -96,13 +96,28 @@ Lengths are for a planet with Earth's gravity and air. "Home" is the connected g
 
 ![A skerryback feeding off a coast](legendary-beasts/skerryback.jpg)
 
-- **Body:** 58 m, 2,400 t. A broad, low back crusted with shell and weed, and a mouth like a harbour.
+- **Body:** 232 m. A broad, low back crusted with shell and weed, and a mouth like a harbour.
 - **Home:** 4 million km² of cold water welling up within reach of a coast.
 - **Food and role:** plankton, by the tonne. It feeds the birds and fish that follow it and carries a small reef on its back.
 - **Why so large:** the same reasons as the blue whale's: dense food in patches far apart, and water to carry the weight.
 - **Moving:** it lies at the surface like an island, feeds, and dives. The dive takes it off every chart.
 - **People:** peaceful. Fishers learn to follow it for the fish.
 - **Life:** 400 years. Grown at 60.
+
+## What carries across the land and water
+
+The nearest beast can be heard from up to 10 km away. Listen for a few seconds after a flight ends. A call dies away into a long quiet spell. Young animals sound higher. A beast deep under the surface falls silent, as do all of them when time runs too fast to watch. Pause to listen, or turn down **Ambience** to quiet them.
+
+| Beast | Sound |
+| --- | --- |
+| Furrowback | A dry, rattling bellow through five raised flues, then a snort |
+| Trenchweaver | A succession of deep pressure pulses from its siphon |
+| Floewinder | A territorial bark that drops into a growl and echoes over the ice |
+| Veilwing | A hollow booming call with a wavering high note over it |
+| Mirewallow | A wet, rolling croak as its throat empties |
+| Salt buckler | A pair of grinding grunts and the hiss of escaping breath |
+| Gloamstrider | Knuckles on stone, then a low bellow that rolls back from the cave walls |
+| Skerryback | A great breath and a long, falling moan |
 
 ## What is so, and what people say
 
@@ -143,13 +158,14 @@ A suitable home is therefore common and an animal is rare. The measured odds are
 
 - The blue whale (30 m) lives on krill. Quetzalcoatlus spanned 10 to 11 m. Prionosuchus, an amphibian, was about 9 m long.
 - Large animals live long, breed slowly and need large ranges, so small populations are easily lost.
-- **Bent:** lineages here last longer than most real ones, every kind is larger than its real models, and cave animals never grow to 5 m on Earth.
+- **Bent:** lineages here last longer than most real ones, every kind is larger than its real models, and even the cave animal spans a clearing. These are imagined proportions. The amount of meat a village can use has stayed the same.
 - **Not bent:** no magic, no attacks on villages, no animal that exists for the player's sake.
 
 ## Working on them
 
 - **Rules:** one table, `kRules` in `sim/core/src/sim/legends.cpp`. Country for each kind is `Habitats::fit` in the same file. Words and encounters are in `legends_season.cpp`.
 - **Drawing:** `game/scripts/legends/beast_view.gd` asks only for what is near the point looked at (`SimCore.beasts_near`), and only at speeds up to one week a second. Above that, animals are hidden. The shaders are in `game/assets/shaders/legends/`.
+- **Calls:** The Sound effects in `game/assets/audio/legends/` are pitched, equalized and mixed with echoes. `BeastView.call_near` gives the caller and volume to `soundscape.gd`, which plays one call at a time.
 - **Models:** `game/assets/art/src/legendary_beasts.py` builds all eight. Their movement is in `beast_body.gdshaderinc`.
 - **See one now:** F7 for developer mode, then the Playtest panel, **Legendary beasts**. *Put a few near here* sets down a small population in the nearest country that suits the kind, and refuses where there is none. *Go to the next* visits each one alive. Neither changes the odds of any world.
 - **Pictures and films:** `tools/beast-shots.ps1`.

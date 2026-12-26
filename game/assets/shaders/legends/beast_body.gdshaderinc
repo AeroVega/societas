@@ -144,17 +144,35 @@ void move(inout vec3 p, inout vec3 n, vec2 uv, vec2 uv2) {
 			p.x += effort * 0.016 * sin(g) * smoothstep(0.2, 0.6, p.z);
 		}
 	} else if (kind == 6) {
+		// act is playback time. The knuckles strike first, then the throat opens.
+		// The last four seconds are the sound returning from the cave.
+		float call = smoothstep(0.28, 1.8, act) * (1.0 - smoothstep(4.7, 6.1, act));
+		float breath = sin(T * 0.79);
+		float held = 1.0;
 		if (limb > 0 && limb <= 10) {
 			float ph = g + row * 1.25 + (side > 0.0 ? 0.0 : 3.1416);
 			float foot = smoothstep(0.15, 1.0, along);
-			turn(p, n, hip, Z, side * hold * effort * 0.20 * sin(ph) * foot);
-			p.z += effort * 0.13 * max(cos(ph), 0.0) * smoothstep(0.25, 0.9, along);
-		} else if (limb > 10) {
-			turn(p, n, hips[limb - 1], Z, side * 0.30 * sin(T * 0.7 + float(limb) * 2.0) * smoothstep(0.0, 0.5, along));
-			turn(p, n, hips[limb - 1], X, 0.16 * sin(T * 0.93 + float(limb) * 1.3) * smoothstep(0.1, 0.9, along));
+			held -= smoothstep(0.0, 0.5, along);
+			turn(p, n, hip, Z, side * effort * 0.17 * sin(ph) * foot);
+			p.z += effort * 0.105 * max(cos(ph), 0.0) * foot;
+			if (limb <= 2) {
+				float knock = smoothstep(0.0, 0.16, act) * (1.0 - smoothstep(0.16, 0.26, act));
+				turn(p, n, hip, X, 0.17 * knock * foot);
+			}
+		} else {
+			if (limb > 10) {
+				float curl = smoothstep(0.0, 0.92, along);
+				turn(p, n, hip, Z, side * (0.13 * sin(T + side) - 0.22 * call) * curl);
+				turn(p, n, hip, X, (0.13 * cos(T * 0.83 + side) + 0.32 * call) * curl);
+			}
+			float head = smoothstep(0.29, 0.69, p.y);
+			float jaw = head * (1.0 - smoothstep(0.42, 0.68, p.z));
+			turn(p, n, vec3(0.0, 0.49, 0.59), X, jaw * (0.26 - 0.35 * call + 0.038 * breath));
+			turn(p, n, vec3(0.0, 0.26, 0.55), X, head * (0.13 + 0.29 * call + 0.02 * breath));
+			float bellows = (1.0 - smoothstep(-0.54, -0.15, p.y)) * (0.024 * breath - 0.08 * call);
+			p.xz += vec2(p.x, p.z - 0.57) * bellows;
 		}
-		float held = limb == 0 || limb > 10 ? 1.0 : 1.0 - smoothstep(0.0, 0.5, along);
-		p.z += held * (0.012 * sin(T * 0.8) + 0.014 * effort * sin(g * 2.0));
+		p.z += held * (0.011 * breath + 0.016 * effort * sin(g * 2.0));
 	} else if (kind == 7) {
 		if (limb == 1 || limb == 2) {
 			turn(p, n, hip, Y, -side * hold * (0.26 * sin(T * 0.33) - 0.06));
