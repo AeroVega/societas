@@ -199,13 +199,19 @@ std::vector<Point> course(const Point &a, const Point &b, const Point &start, co
         for (int k = -reach; k <= reach; ++k, ++count) sum += aside[i + k];
         drift[i] = sum / count;
     }
+    // Where the bends die away, as into a meeting of waters, a small unevenness of the banks goes on, so that
+    // no reach is ruled straight. Less of it where the river has little room to move.
+    const double ripple_km = std::max(1.2, 9.0 * width), rough_km = 3.0 * half_km * std::clamp(turn / 0.5, 0.7, 1.0);
     for (size_t i = 1; i + 1 < n; ++i) {
         Point way;
         const double t = std::clamp(along[i] * stretch / span, 0.0, 1.0);
         // The river swings about its valley, but the valley swings with it too.
         const double ends = smooth01(std::min(t, 1.0 - t) * span / (0.75 * bend_km));
         const Point mid = valley(t, way);
-        out.push_back(mid + left_of(way) * ((aside[i] - drift[i]) * ends));
+        const double gone_km = t * span;
+        const double rough = rough_km * (wave(seed + 61, gone_km / ripple_km) - 0.5) *
+                             smooth01(std::min(gone_km, span - gone_km) / ripple_km);
+        out.push_back(mid + left_of(way) * ((aside[i] - drift[i]) * ends + rough));
     }
     out.push_back(b);
 
