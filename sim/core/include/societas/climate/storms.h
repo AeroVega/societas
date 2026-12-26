@@ -14,6 +14,7 @@ namespace societas {
 class Climate;
 class Orbit;
 struct PlanetParams;
+struct WeatherYear;
 
 // Storms: the weather systems a planet's climate makes, one by one.
 //
@@ -90,6 +91,9 @@ struct Now {
     float turned = 0.0f;      // how far its bands have come round since its birth (radians, always positive)
     float strength = 0.0f, radius_km = 0.0f, wind_ms = 0.0f, rain_mm_h = 0.0f, top = 0.0f, lightning = 0.0f, land = 0.0f;
 };
+
+// A tropical cyclone lives at most this long, Earth days, and so does any other system (the lookback of now()).
+constexpr double kCycloneDays = 14.0;
 
 // The great storms of a season: every tropical cyclone, and the fronts strong enough to do harm. These, and
 // only these, change what happens to people and to the season's rain. `index`: years * 4, rounded down.
@@ -175,12 +179,17 @@ public:
     std::vector<float> rising;      // 1 rising air, -1 sinking
     std::vector<float> rain_mm_day;
     std::vector<float> ice;         // the sea's ice, 0 to 1
-    std::vector<float> contrast;    // temperature contrast, K per 1,000 km (what fronts feed on)
+    std::vector<float> contrast;    // the large-scale air's temperature contrast, K per 1,000 km (what fronts feed on)
     std::vector<float> shear_ms;    // how much the wind changes with height (what tears a cyclone)
+    std::vector<float> jet_east;    // the wind aloft that this contrast drives, eastward (m/s)
     std::vector<float> warmth;      // 0 to 1: how good a place it is for a tropical cyclone to form
     // Each kCells.
     std::vector<float> land;        // share of land
     std::vector<float> height_m;
+    // The thermal equator (radians) the tropical storms form beside: the rising belt, lagged as the seas lag,
+    // or the summer's warmest sea where a steep tilt carries that far from the equator.
+    std::array<double, kMonths> thermal_equator{};
+    double cyclone_sea_c() const { return cyclone_sea_c_; }  // the sea must be warmer than this to make a cyclone
 
     // Two months blended: a field at a place and a clock time.
     float at(const std::vector<float> &field, const Spot &s, double years) const;
@@ -200,20 +209,41 @@ public:
     const Normals &normals() const;
 
 private:
+    // What a track reads at each step, side by side so one step touches little memory.
+    struct Env {
+        float sea_c, shear_ms, wind_east, wind_north, jet_east, humid;
+    };
+    // The sorts of birth a place can give.
+    enum Birth { kCycloneBirth, kGreatFrontBirth, kFrontBirth, kThunderBirth, kMonsoonBirth, kDustBirth, kBirths };
+    Env env(const Spot &s, double years) const;
+    void lay_births();
+    int draw_cell(int birth, int month, double u) const;
     Season make_season(int64_t index) const;
-    Season make_batch(int64_t index) const;
+    // `kinds`: a bit for each Kind to make (the normals want only some).
+    Season make_batch(int64_t index, unsigned kinds) const;
     Normals make_normals() const;
+    // The year's rain anomalies, as the society reads them.
+    std::shared_ptr<const WeatherYear> anomalies(int64_t year) const;
+    // Adds what one cyclone brings each cell between two clock times (mm).
+    void add_rain(const Storm &s, double from, double to, float *rain) const;
     // Runs a storm from its birth to its end. False when it never came to anything.
-    bool grow(Storm &s, const Vec3 &birth, uint64_t key, double strength) const;
+    bool grow(Storm &s, const Vec3 &birth, uint64_t key, bool great) const;
 
     uint64_t seed_ = 0, key_ = 0;
     double radius_km_ = 6371.0, phase0_ = 0.0, year_days_ = 365.25, day_hours_ = 24.0;
     bool locked_ = false;
     double spin_rad_s_ = 7.292e-5;
+    double cyclone_sea_c_ = 25.5;
+    std::vector<Env> env_;                // kMonths x kCells
+    std::vector<float> land_east_, land_north_;  // the way to more land, kCells
+    std::vector<float> births_;           // kBirths x kMonths x kCells, each month's weights laid end to end
+    std::array<std::array<double, kMonths>, kBirths> births_a_day_{};
 
     mutable std::mutex mu_;
     mutable std::unordered_map<int64_t, std::shared_ptr<const Season>> seasons_, batches_;
     mutable std::unordered_map<int64_t, std::shared_ptr<const std::vector<float>>> rains_;
+    mutable std::mutex years_mu_;
+    mutable std::unordered_map<int64_t, std::shared_ptr<const WeatherYear>> years_;
     mutable std::once_flag normals_once_;
     mutable Normals normals_;
 };
