@@ -97,6 +97,7 @@ int32_t market_next_door(const Society &s, const HexGrid &grid, int cell);
 // in reach, easy ground (about 0.6 to 1.6).
 double founding_draw(SocietyWorld &world, const TakenLand &taken, int cell);
 void refresh_land(Society &s, const SocietyWorld &world);   // the land each people works (peoples.cpp), after places come or go
+void drop_emptied(Society &s, SocietyWorld &world);        // the places left with nobody go (peoples.cpp)
 // Planetwide: a group that looked for new land and found none looks again
 // after a quarter of the time since `since` (when it last sent people away,
 // or was founded), people::kLookAgainYears to kLookAgainMaxYears, and a
@@ -136,6 +137,15 @@ void build_above_flood(Ctx &x, Group &g);
 int year_number(const Ctx &x, double years);
 // A new people takes its parent's stories with it.
 void inherit_stories(Society &s, int32_t from_people, int32_t to_people);
+// Legendary beasts (legends_season.cpp): their season, and what a new people keeps of what its parent held
+// about them. A story of one, in myths.cpp's keeping like any other (-1: the people has stories enough).
+void seasonal_beasts(Ctx &x, bool harvest);
+void inherit_lore(Society &s, int32_t from_people, int32_t to_people);
+struct BeastStory {
+    std::string title, story, effect;
+    double radius_km = 0.0;
+};
+int32_t tell_beast_story(Ctx &x, int32_t people, bool blessed, const Vec3 &place, const BeastStory &story, int32_t record);
 
 // Ruins That Remain (ruins.cpp): the mark a village's ending leaves, taken while it still stands (its
 // material, size, works and land as they are now); the caller sets the record id and the clue.
@@ -163,6 +173,8 @@ void yearly_land(Ctx &x);
 // Restless Ground (upheaval.cpp): the season's eruptions, earthquakes and their signs.
 void seasonal_ground(Ctx &x);
 void lose_people(Society &s, Group &g, double dead, double left);
+// Whether a settlement is large enough and supplied enough to keep boats (economy.cpp).
+bool keeps_boats(const Group &g);
 // Trouble where a stroke turned a river's water away (or toward), traced back to it.
 void trace_land(Ctx &x, Problem &p);
 // After a group is founded where best_land chose: if a story changed the choice, say so.

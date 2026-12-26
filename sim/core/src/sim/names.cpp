@@ -197,6 +197,21 @@ std::string choose_people_name(const Society &s, uint64_t seed, int32_t id) {
     return name;
 }
 
+// What a people calls an animal nobody can account for: a word of their own speech.
+std::string choose_beast_name(const Society &s, uint64_t seed, int32_t people, int32_t population) {
+    const Speech speech = speech_of(s, seed, people);
+    uint64_t st = hash64(seed ^ (0xBEA57000ull + static_cast<uint64_t>(population) * 977u + static_cast<uint64_t>(people)) * 0x9E3779B97F4A7C15ull);
+    std::string name;
+    for (int tries = 0; tries < 400; ++tries) {
+        name = say(speech, splitmix64(st));
+        if (name.size() >= 4 && !s.names.used.count(NameBook::print(name)) &&
+            std::none_of(s.peoples.begin(), s.peoples.end(), [&](const People &p) { return p.name == name; }) &&
+            std::none_of(s.legends.lore.begin(), s.legends.lore.end(), [&](const legends::Lore &l) { return l.name == name; }))
+            break;
+    }
+    return name;
+}
+
 void name_places(Society &s, SocietyWorld &world) {
     for (const Group &g : s.groups)
         if (!g.name.empty()) s.names.used.insert(NameBook::print(g.name));

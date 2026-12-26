@@ -27,8 +27,6 @@ namespace {
 String text(const std::string &s) { return String::utf8(s.c_str()); }
 double real(const Dictionary &d, const char *key, double other) { return d.has(key) ? static_cast<double>(d[key]) : other; }
 int whole(const Dictionary &d, const char *key, int other) { return d.has(key) ? static_cast<int>(d[key]) : other; }
-bool pointing(const Vector3 &v) { return v.is_finite() && v.length_squared() > 1e-12f; }
-
 core::Impactor impactor_from(const Dictionary &d) {
     core::Impactor body;
     body.kind = static_cast<core::ImpactorKind>(std::clamp(whole(d, "kind", 0), 0, static_cast<int>(core::kLastImpactorKind)));

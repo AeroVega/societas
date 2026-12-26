@@ -17,7 +17,7 @@ const TROUBLE_COLOURS := [UiTheme.TEXT, UiTheme.WARN, Color(0.95, 0.36, 0.28), C
 # Record kinds (sim/society.h RecordKind) as the timeline names them.
 const KIND_WORDS := {0: "arrival", 1: "named", 2: "your act", 3: "trouble", 4: "harvest", 5: "mana", 6: "settled", 7: "moved",
 	8: "milestone", 9: "a people", 10: "contact", 11: "trade", 12: "raid", 13: "story", 14: "your act", 15: "war",
-	16: "your act", 17: "salt", 18: "survival", 19: "knowledge", 20: "the ground", 21: "settlement"}
+	16: "your act", 17: "salt", 18: "survival", 19: "knowledge", 20: "the ground", 21: "settlement", 22: "a creature"}
 
 var main: Node
 var tab := 0

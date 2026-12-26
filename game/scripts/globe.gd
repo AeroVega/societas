@@ -1159,6 +1159,18 @@ func set_region_view(dim: float, ring: float) -> void:
 	_set_surface("region_ring", ring * _veil)
 
 
+# How far that haze washes out what lies at a place, 0..1 (region_haze, globe_common.gdshaderinc).
+func haze_at(dir: Vector3) -> float:
+	if _open_world or not _known_shown or _known_key == 0:
+		return 0.0
+	# The surface blends the known from cell to cell: so do a few samples about half a cell away.
+	var f := RegionView.frame_at(dir)
+	var known: float = _sim.known_detail_at(dir)
+	for i in 6:
+		known += _sim.known_detail_at(((f[0] as Vector3) + ((f[2] as Vector3) * cos(i * TAU / 6.0) + (f[1] as Vector3) * sin(i * TAU / 6.0)) * 0.010).normalized())
+	return (1.0 - smoothstep(0.08, 0.48, known / 7.0)) * 0.5 * _region_look.x * _veil
+
+
 func set_tile_cover(img: Image, active: bool) -> void:
 	_tile_cover_on = active and img != null
 	if img != null:

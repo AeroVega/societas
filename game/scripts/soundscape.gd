@@ -6,6 +6,7 @@
 # it without breaking it. Between pieces there is quiet, and one of the old plucked lines alone.
 extends Node
 
+const CALL_SUFFIXES := ["", "_2", "_3", "_4"]
 const GUT := preload("res://assets/audio/gut.wav")
 const REED := preload("res://assets/audio/reed.wav")
 const CLAY := preload("res://assets/audio/clay.wav")
@@ -52,6 +53,12 @@ var _world: Node
 var _bed: Array[AudioStreamPlayer] = []
 var _notes: Array[AudioStreamPlayer] = []
 var _rain := RainSound.new()
+var _call: AudioStreamPlayer
+var _calls := {}                   # path -> one shot, null while it loads
+var _call_index := {}              # kind -> which recording to play next
+var _caller := 0
+var _next_call := 0.0
+var _call_gain := 0.0
 var _pitch_gain := {}
 var _target := [0.0, 0.0, 0.0, 0.0]
 var _phrase := []
@@ -111,6 +118,7 @@ func _ready() -> void:
 		p.stream = clip
 		_bed.append(p)
 	add_child(_rain)
+	_call = _player()
 	for i in MAX_VOICES:
 		_notes.append(_player())
 	_pad = _player()
@@ -129,7 +137,7 @@ func _player() -> AudioStreamPlayer:
 func stop_all() -> void:
 	set_process(false)
 	_phrase.clear()
-	for p in _notes + _bed + _cues + [_pad]:
+	for p in _notes + _bed + _cues + [_pad, _call]:
 		p.stop()
 	for deck in _decks:
 		deck.player.stop()
@@ -137,6 +145,9 @@ func stop_all() -> void:
 
 
 func enter(world: Node) -> void:
+	_call.stop()
+	_caller = 0
+	_call_gain = 0.0
 	_world = world
 	_planet = -1
 	_last.clear()
@@ -461,6 +472,12 @@ func _process(delta: float) -> void:
 		else:
 			p.volume_linear = maxf(0.00001, level)
 	_rain.mix(delta, ambience * _duck)
+	if _call.playing:
+		var level := lerpf(_call.volume_linear, _call_gain * ambience * _duck, 1.0 - exp(-delta * 9.0))
+		if ambience <= 0.0 or (_call_gain == 0.0 and level < 0.001):
+			_call.stop()
+		else:
+			_call.volume_linear = level
 	if music <= 0:
 		_phrase.clear()
 		_next_phrase = _time + 0.35
@@ -527,9 +544,48 @@ func _signal(notes: Array, tone: AudioStream = CLAY, chord := "") -> void:
 		_next_phrase = maxf(_next_phrase, _time + 12)
 
 
+# Seconds into the recording, including any pitch change for the size of this animal.
+func call_position(id: int) -> float:
+	return _call.get_playback_position() if id == _caller and _call.playing else 0.0
+
+
+# A moment to settle before the first call, then long irregular silences. As with rain, a pause
+# to look around still lets the player listen. Nothing here advances the animal's own clock.
+func _listen_for_call(source: Dictionary) -> void:
+	if source.is_empty() or Game.settings.ambience <= 0:
+		return
+	var kind: String = source.kind
+	if not _call_index.has(kind):
+		_call_index[kind] = randi_range(0, CALL_SUFFIXES.size() - 1)
+	var suffix: String = CALL_SUFFIXES[_call_index[kind]]
+	var path := "res://assets/audio/legends/%s%s.ogg" % [kind, suffix]
+	if not _calls.has(path):
+		_calls[path] = null
+		ResourceLoader.load_threaded_request(path)
+	if _caller != source.id:
+		if _call.playing:
+			return
+		_caller = source.id
+		_next_call = _time + randf_range(1.6, 3.8)
+	_call_gain = 0.80 * source.gain
+	if _time < _next_call or _call.playing:
+		return
+	if _calls[path] == null:
+		if ResourceLoader.load_threaded_get_status(path) != ResourceLoader.THREAD_LOAD_LOADED:
+			return
+		_calls[path] = ResourceLoader.load_threaded_get(path)
+	_call.stream = _calls[path]
+	_call.pitch_scale = source.pitch * randf_range(0.95, 1.04)
+	_call.volume_linear = _call_gain * float(Game.settings.ambience) / 100.0 * _duck
+	_call.play()
+	_call_index[kind] = (_call_index[kind] + 1) % CALL_SUFFIXES.size()
+	_next_call = _time + randf_range(42.0, 86.0)
+
+
 func _listen() -> void:
 	_target = [0.055, 0.0, 0.0, 0.0]
 	_rain.quiet()
+	_call_gain = 0.0
 	_hungry = false
 	_near = 0.0
 	if is_instance_valid(Game.stage):
@@ -555,6 +611,8 @@ func _listen() -> void:
 		_last = {"before": true}
 		return
 	var region = _world.region_view
+	if _world.beast_view and not _world.pause_menu.visible:
+		_listen_for_call(_world.beast_view.call_near())
 	var fire: Dictionary = so.flame
 	var focus: Vector3 = _world.rig.target
 	var radius := float(state.params.get("radius_km", 6371.0))

@@ -7,6 +7,7 @@ Read these as the project's current sources of truth:
 - [Technical design](technical-design.md): a short map of current code and durable technical boundaries.
 - [Architecture](architecture.md): repository structure and code conventions.
 - [The age of life](age-of-life.md): the journey from the first world to its first people, what the player may change at each age, and how the simulation and the game share the work.
+- [Legendary beasts](legendary-beasts.md): the nine giants a planet may very rarely have, how one comes to be, and what people make of it. **It gives the secret away.**
 - [The technology web](technology-web.md): how knowledge arises, spreads, is refused and is lost: Connie's decisions, what phase 1 put in the game, the phases to come, a [scenario catalogue](technology-web/scenarios.md) and a wider draft of the web as data.
 - [Development guide](development-guide.md): player-focused development, verification and documentation practices, plus a benchmark-tool follow-up.
 - [Working notes](working-notes.md): traps in editing, building, testing, comparing builds, drawing and Blender that have cost time before.

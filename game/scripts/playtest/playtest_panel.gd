@@ -97,6 +97,7 @@ func setup(main_node: Node, owner_tools: PlaytestTools) -> void:
 		button.focus_mode = Control.FOCUS_NONE
 		view_row.add_child(button)
 	_fold_out("Layers", _build_layers())
+	_fold_out("Legendary beasts", _build_beasts())
 	_handoffs = _lines(null, ShellTheme.MUTED)
 	_fold_out("Changing with distance here", _handoffs)
 	_events = _lines(null, ShellTheme.MUTED)
@@ -155,6 +156,27 @@ func _build_layers() -> Control:
 	back.focus_mode = Control.FOCUS_NONE
 	grid.add_child(back)
 	return grid
+
+
+# Sets one of the legendary beasts down where it could live, near the place looked at, whatever the odds, and
+# goes to those the world holds. Nothing here changes how rarely a world makes its own.
+func _build_beasts() -> Control:
+	var box := VBoxContainer.new()
+	var row := HBoxContainer.new()
+	box.add_child(row)
+	var pick := OptionButton.new()
+	pick.focus_mode = Control.FOCUS_NONE
+	var kinds: Array = SimCore.beast_kinds()
+	for k: Dictionary in kinds:
+		pick.add_item(k.name)
+	row.add_child(pick)
+	for b in [["Put a few near here", func(): main.ui.flash(tools.place_beast(kinds[pick.selected].id)), "In the nearest country that suits it. The world keeps them, and saves them"],
+			["Go to the next", func(): main.ui.flash(tools.next_beast()), "To each of those alive now, one after another"]]:
+		var button := UiTheme.button(b[0], b[1])
+		button.tooltip_text = b[2]
+		button.focus_mode = Control.FOCUS_NONE
+		row.add_child(button)
+	return box
 
 
 func _drag_head(event: InputEvent) -> void:

@@ -127,7 +127,7 @@ void inherit_stories(Society &s, int32_t from, int32_t to) {
 namespace {
 
 const Myth *tell_story(Ctx &x, int32_t people, MythKind kind, bool blessed, const Vec3 &place, const std::string &where,
-                       const std::string &old_where, int32_t act_record) {
+                       const std::string &old_where, int32_t act_record, const BeastStory *beast = nullptr) {
     Society &s = x.s;
     if (!s.people_of(people)) return nullptr;
     int count = 0;
@@ -148,7 +148,7 @@ const Myth *tell_story(Ctx &x, int32_t people, MythKind kind, bool blessed, cons
     m.kind = kind;
     m.blessed = blessed;
     m.place = place;
-    m.radius_km = blessed ? myths::kBlessedKm : myths::kCursedKm;
+    m.radius_km = beast ? beast->radius_km : blessed ? myths::kBlessedKm : myths::kCursedKm;
     switch (kind) {
         case MythKind::Rain:
             m.title = "The rain that came to " + where;
@@ -181,8 +181,13 @@ const Myth *tell_story(Ctx &x, int32_t people, MythKind kind, bool blessed, cons
             m.story = "At " + where + " the river rose over the fields and took the houses, and the people in them. " +
                       sentence(them) + " build above the flood line there now, and will not live on the river's flood ground.";
             break;
+        case MythKind::Beast:
+            m.title = beast->title;
+            m.story = beast->story;
+            break;
     }
-    m.effect = kind == MythKind::Founding ? "They remember " + where + " as the place they began, and new settlements draw toward it."
+    m.effect = beast ? beast->effect
+               : kind == MythKind::Founding ? "They remember " + where + " as the place they began, and new settlements draw toward it."
                : blessed                  ? "They settle near " + where + ", which they think blessed."
                : kind == MythKind::Flood ? "They will not live on the flood ground at " + where +
                                                ": their villages there stand above the flood line, and new ones settle drier land."
@@ -196,7 +201,8 @@ const Myth *tell_story(Ctx &x, int32_t people, MythKind kind, bool blessed, cons
     e.cause = act ? "It grew from: " + act->title + "." : "It grew from what happened there.";
     e.cause_record = act_record;
     e.effect = m.effect;
-    e.next = "Stories travel with a people: a people that splits from " + them + " will tell it too. Nobody in it knows anyone did anything.";
+    e.next = "Stories travel with a people: a people that splits from " + them + " will tell it too." +
+             (beast ? "" : " Nobody in it knows anyone did anything.");
     e.has_place = true;
     e.place = place;
     e.people = people;
@@ -211,6 +217,11 @@ const Myth *tell_story(Ctx &x, int32_t people, MythKind kind, bool blessed, cons
 std::string short_place(SocietyWorld &world, const Vec3 &at) { return world.place_of(world.grid().cell_at(at)); }
 
 }  // namespace
+
+int32_t tell_beast_story(Ctx &x, int32_t people, bool blessed, const Vec3 &place, const BeastStory &story, int32_t record) {
+    const Myth *m = tell_story(x, people, MythKind::Beast, blessed, place, "", "", record, &story);
+    return m ? m->id : -1;
+}
 
 // The start sprint: the first people's story of the place they began in, told
 // when a hard start's first generation comes through a lean time.

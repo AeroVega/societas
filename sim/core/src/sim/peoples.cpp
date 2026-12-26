@@ -775,6 +775,7 @@ void form_people(Ctx &x, const std::vector<int32_t> &cluster, int32_t from_peopl
         s.groups[gi].divergence = 0;
     }
     inherit_stories(s, from_people, np.id);
+    inherit_lore(s, from_people, np.id);
     new_people_culture(x, from_people, np.id);  // knowledge travels: beliefs and words go with them; the chief stays
     const std::string name = "the " + np.name;
     RecordEntry e;
@@ -1637,14 +1638,17 @@ void seasonal_contact(Ctx &x) {
                                                                       : ContactState::Met;
     }
     // Villages left in a war, emptied into their own people's others.
+    drop_emptied(s, x.world);
+}
+
+void drop_emptied(Society &s, SocietyWorld &world) {
     const size_t before = s.groups.size();
     s.groups.erase(std::remove_if(s.groups.begin(), s.groups.end(), [](const Group &g) { return g.population <= 0.0; }),
                    s.groups.end());
-    if (s.groups.size() != before) {
-        for (Group &g : s.groups)
-            if (g.town >= 0 && !s.group(g.town)) g.town = -1;
-        refresh_land(s, x.world);
-    }
+    if (s.groups.size() == before) return;
+    for (Group &g : s.groups)
+        if (g.town >= 0 && !s.group(g.town)) g.town = -1;
+    refresh_land(s, world);
 }
 
 }  // namespace detail

@@ -27,6 +27,7 @@ A place is drawn from its plan (`SimCore.town_plan`, `town_plan.h`): streets, pl
 
 - **Rebuilding it:** `blender --background --factory-startup --python game/assets/art/src/build.py -- homestead farmyard closes waterfront stalls`, then import the project once (`godot --headless --path game --import`). Fences and walls are kind 1 (built) in `scenery.gdshader`: their stone goes in the stone slot, since the rock slot is drawn as slate roofing there and as weathered rock in kind 3.
 - **Pictures and surveys:** `tools/settlement-shots.ps1` takes the views in `tools/settlement-views.json` of a save, surveys every site, or flies a fixed route and records frame times; `tools/settlement-spread.py` measures the spacing of a survey.
+- **Legendary beasts:** `tools/beast-shots.ps1 -Save <save>` sets down the kinds a save lacks and takes each one's picture. `-Film` follows it, `-Flight` comes down to it from orbit, and `-Measure` compares frame times with and without it. The save is not written.
 
 ## Weather
 

@@ -14,6 +14,7 @@ Completed sprint reports and capture archives are retired once their behavior li
 
 ## Reports awaiting review
 
+- [Legendary beasts and rare wildlife](legendary-beasts.md): eight giants that very few worlds have, how rare they measure, what an encounter does to a society, films, performance and a playtest guide. **It gives the secret away.**
 - [Living ecology](living-ecology.md): the planet's animals as populations before, beside and without people, how peoples use, name and breed them, 45 models that move, with films, measurements and an owner playtest guide.
 - [The Age of Life, second pass](age-of-life-second-pass.md): close views as full-screen scenes of their own, chosen from each world, with films of four worlds, an edited run, matched pictures against the first pass, checks, performance and an owner playtest guide.
 - [The technology web](../technology-web.md): how knowledge arises, spreads, is refused and is lost. Phases 1–4 (the fourteen practices on the new rules, four new entries for life without fields and at sea, permanent annals and causal views, off-screen evolution, and scarce geological ore provinces with long trade roads; save v60) are built and need Connie's judgement in play, above all of the pace.

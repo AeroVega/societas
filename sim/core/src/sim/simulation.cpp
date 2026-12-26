@@ -614,6 +614,9 @@ bool Simulation::canonical(Command &c) const {
             if (c.act == static_cast<int32_t>(PlaytestAid::RunToYear) &&
                 (c.flag ? !(c.brush.strength > era_years_) || society_.play.jump.running() : playtest_.run_to_years < 0.0))
                 return false;
+            if (c.act == static_cast<int32_t>(PlaytestAid::Beast) &&
+                (!c.flag || c.speed_index < 0 || c.speed_index >= legends::kKinds || !(length(c.brush.center) >= 1e-9)))
+                return false;
             break;
         case CommandType::Follow:
             // Part 2 only, and only a change (a no-op is not logged).
@@ -1082,6 +1085,12 @@ void Simulation::apply(const Command &raw) {
                     speed_index_ = max_speed_index();
                     paused_ = false;
                     break;
+                case PlaytestAid::Beast: {
+                    std::string why;
+                    legends::place(society_, society_world_, command.speed_index, command.brush.center, era_years_, why);
+                    bump_society_serial();
+                    break;
+                }
             }
             break;
         case CommandType::SetPaused:
@@ -2119,6 +2128,13 @@ void Simulation::emerge() {
     era_years_ = 0.0;
     begin_society(society_, society_world_, species_, 0.0, 1.0, 0.0);
     populate_wildlife(true);
+    {
+        // Legendary beasts: what the eons made, out of the final planet (stepping through the ages and
+        // skipping them give the same).
+        double air = 0.0;
+        for (const double bar : atmosphere_.partial_bar) air += bar;
+        legends::live_through_the_ages(society_.legends, society_world_, society_world_.habitats().homes(society_world_), eon_, climate_->coarse(), time_years_, physics().gravity_ms2 / 9.80665, air);
+    }
     refuge_ = living::find_refuge(society_, society_world_);
     glacial_kind_ = glacial_from_ = glacial_to_ = glacial_shelf_ = -1;
     const auto connections = glacial_connections(*grid_, elevation_, params_.ocean_level_m, 120.0);
@@ -2235,6 +2251,7 @@ void Simulation::build_society_world() {
     sync_powers(society_, society_world_);  // Powers That Grow: great springs and passes
     living::sync_living(society_, society_world_, era_years_);  // Living Resources: the wild ranges on this world
     settle_known_land(society_, society_world_);  // planetwide: the known land's counts on this world
+    legends::sync(society_, society_world_);  // where people keep away
     wildlife::sync(society_.wildlife, society_world_);  // Living ecology: what each district can carry now
 }
 

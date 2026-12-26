@@ -32,9 +32,9 @@ constexpr double kQuietEvery = 6.0;     // in calm times, an elder's memory or a
 
 enum class VoiceTopic : int32_t {
     Dry = 0, LowRiver = 1, Flood = 2, Wet = 3, Cold = 4, Crowded = 5, Hunger = 6, Salt = 7, Trade = 8,
-    RouteFlood = 9, RaidFear = 10, Raided = 11, Myth = 12, River = 13, Plenty = 14
+    RouteFlood = 9, RaidFear = 10, Raided = 11, Myth = 12, River = 13, Plenty = 14, Beast = 15
 };
-constexpr int32_t kLastVoiceTopic = 14;
+constexpr int32_t kLastVoiceTopic = 15;
 enum class VoiceRole : int32_t { Farmer = 0, Herder = 1, Fisher = 2, Hunter = 3, Elder = 4, Trader = 5, Mother = 6, Landing = 7, Granary = 8 };
 constexpr int32_t kLastVoiceRole = 8;
 const char *voice_role_name(VoiceRole r);    // "a farmer"
