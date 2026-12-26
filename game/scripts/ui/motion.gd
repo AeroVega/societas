@@ -86,8 +86,10 @@ func _wire_button(b: Button) -> void:
 		"disabled": b.get_theme_color("font_disabled_color"),
 	}
 	var live: StyleBoxFlat = (states["normal"] as StyleBoxFlat).duplicate()
+	b.begin_bulk_theme_override()
 	for st in ["normal", "hover", "pressed", "hover_pressed", "disabled"]:
 		b.add_theme_stylebox_override(st, live)
+	b.end_bulk_theme_override()
 	b.set_meta("ui_motion", true)
 	var entry := [b, live, states, fonts, 1.0, fonts["normal"], false]
 	_apply_button(entry, 1.0)
@@ -137,12 +139,14 @@ func _apply_button(entry: Array, k: float) -> void:
 		live.border_color = live.border_color.lerp(border, k) if k < 1.0 else border
 	var font: Color = entry[3][state]
 	var now: Color = entry[5]
-	if not _near(now, font) or not entry[6]:
+	if b.text != "" and (not _near(now, font) or not entry[6]):
 		var col := now.lerp(font, k) if k < 1.0 and entry[6] else font
 		if _near(col, font):
 			col = font
+		b.begin_bulk_theme_override()
 		for f in ["font_color", "font_hover_color", "font_pressed_color", "font_hover_pressed_color", "font_focus_color"]:
 			b.add_theme_color_override(f, col)
+		b.end_bulk_theme_override()
 		entry[5] = col
 		entry[6] = true
 	# A held press dips the button; it springs back on release.

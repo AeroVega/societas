@@ -1069,9 +1069,21 @@ bool SimCore::prepare_farm_layout(bool ease) {
             data.resize((data.size() + 3) / 4 * 4);
         }
     }
-    const int rows = static_cast<int>((data.size() + 4 * width - 1) / (4 * width));
+    // Quantize height to 64-row buckets (and keep current height if it still fits within
+    // one bucket) so minor town growth updates farm_layout_ in-place instead of reallocating
+    // a new ImageTexture RID and forcing descriptor-set rebuilds across all materials.
+    int rows = static_cast<int>((data.size() + 4 * width - 1) / (4 * width));
+    rows = std::max(64, ((rows + 63) / 64) * 64);
+    if (farm_layout_.is_valid() && farm_layout_->get_width() == width) {
+        const int cur_h = farm_layout_->get_height();
+        if (cur_h >= rows && cur_h <= rows + 64) rows = cur_h;
+    }
     Ref<Image> img = Image::create_empty(width, rows, false, Image::FORMAT_RGBAF);
-    std::memcpy(img->ptrw(), data.data(), data.size() * sizeof(float));
+    const size_t total_bytes = static_cast<size_t>(width) * static_cast<size_t>(rows) * 4 * sizeof(float);
+    const size_t used_bytes = data.size() * sizeof(float);
+    uint8_t *dst = img->ptrw();
+    std::memcpy(dst, data.data(), used_bytes);
+    if (total_bytes > used_bytes) std::memset(dst + used_bytes, 0, total_bytes - used_bytes);
     pending_farm_img_ = img;
     pending_farm_key_ = key;
     return true;

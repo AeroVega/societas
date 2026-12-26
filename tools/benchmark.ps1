@@ -24,29 +24,30 @@ $game = Join-Path $root "game"
 $outPath = if ([System.IO.Path]::IsPathRooted($Out)) { [System.IO.Path]::GetFullPath($Out) } else { [System.IO.Path]::GetFullPath((Join-Path $root $Out)) }
 New-Item -ItemType Directory -Force (Split-Path $outPath) | Out-Null
 & $godot --headless --path $game --import 2>&1 | Out-Null
-$args = @("--path", "`"$game`"", "--resolution", "2560x1440")
-if (-not $Windowed) { $args += "--fullscreen" }
+$godotArgs = @("--path", "`"$game`"", "--resolution", "2560x1440")
+if (-not $Windowed) { $godotArgs += "--fullscreen" }
 $tempReport = Join-Path (Split-Path $outPath) (".benchmark-{0}.json" -f [guid]::NewGuid())
-$args += @("--", "`"--benchmark=$tempReport`"", "--settle=60")
-if ($Part2Only -or $Part2Save) { $args += "--part2-only" }
-if ($Profile) { $args += "--profile" }
-if ($Only) { $args += "`"--only=$Only`"" }
-if ($StartAt) { $args += "--start-at=$StartAt" }
-if ($SocietyView -ge 0) { $args += "--society-view=$SocietyView" }
-if ($FollowTop) { $args += "--follow-top" }
-if ($SegmentSeconds -gt 0) { $args += "--segment-seconds=$SegmentSeconds" }
+$godotArgs += @("--", "`"--benchmark=$tempReport`"", "--settle=60")
+if ($Part2Only -or $Part2Save) { $godotArgs += "--part2-only" }
+if ($Profile) { $godotArgs += "--profile" }
+if ($Only) { $godotArgs += "`"--only=$Only`"" }
+if ($StartAt) { $godotArgs += "--start-at=$StartAt" }
+if ($SocietyView -ge 0) { $godotArgs += "--society-view=$SocietyView" }
+if ($FollowTop) { $godotArgs += "--follow-top" }
+if ($SegmentSeconds -gt 0) { $godotArgs += "--segment-seconds=$SegmentSeconds" }
 if ($Part2Save) {
     $save = if ([System.IO.Path]::IsPathRooted($Part2Save)) { $Part2Save } else { [System.IO.Path]::GetFullPath((Join-Path $root $Part2Save)) }
-    $args += "`"--part2-save=$save`""
+    $godotArgs += "`"--part2-save=$save`""
 }
+$benchTimeout = $TimeoutSeconds
 $r = Invoke-WithGpuLock -Label "benchmark" -NoLock:$NoGpuLock -Body {
     try {
-        $p = Start-Process -FilePath $godot -ArgumentList $args -PassThru -NoNewWindow
+        $p = Start-Process -FilePath $godot -ArgumentList $godotArgs -PassThru -NoNewWindow
         $null = $p.Handle
-        if (-not $p.WaitForExit($TimeoutSeconds * 1000)) {
+        if (-not $p.WaitForExit($benchTimeout * 1000)) {
             Stop-Process -Id $p.Id -Force -ErrorAction SilentlyContinue
             $p.WaitForExit()
-            throw "benchmark timed out after $TimeoutSeconds seconds; prior report preserved"
+            throw "benchmark timed out after $benchTimeout seconds; prior report preserved"
         }
         if ($p.ExitCode -ne 0) { throw "benchmark exited with code $($p.ExitCode); prior report preserved" }
         if (-not (Test-Path -LiteralPath $tempReport)) { throw "benchmark produced no report; prior report preserved" }

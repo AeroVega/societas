@@ -399,6 +399,10 @@ public:
     std::shared_ptr<const Snapshot> latest() const;
     // The newest lightweight tool preview (never null after construction).
     std::shared_ptr<const PreviewSnapshot> latest_preview() const;
+    // Hands a previously held snapshot or preview back to the sim thread so
+    // heavy buffer destruction never stalls the main/render thread.
+    void retire(std::shared_ptr<const Snapshot> snap);
+    void retire(std::shared_ptr<const PreviewSnapshot> pv);
 
     // The cell whose explanation each snapshot carries (-1 for none). Setting
     // it publishes a fresh snapshot soon, even while paused.
@@ -457,6 +461,7 @@ private:
     PreviewSnapshot compute_preview_locked();  // under sim_mutex_
     void publish_preview();
     void publish(double tick_ms = 0.0);
+    void drain_retired();
     std::shared_ptr<Snapshot> take_spare();  // a published snapshot only the pool still holds
 
     mutable std::mutex sim_mutex_;    // guards sim_ and has_planet_
@@ -480,6 +485,9 @@ private:
     mutable std::mutex preview_snap_mutex_;
     std::shared_ptr<const PreviewSnapshot> latest_preview_;
     uint64_t preview_version_ = 0;
+    std::mutex retire_mutex_;
+    std::vector<std::shared_ptr<const Snapshot>> retired_snapshots_;
+    std::vector<std::shared_ptr<const PreviewSnapshot>> retired_previews_;
     std::vector<std::shared_ptr<Snapshot>> pool_;  // recently published (sim thread only)
     uint64_t version_ = 0;
     std::chrono::steady_clock::time_point last_ad_downscale_wall_{};

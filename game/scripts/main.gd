@@ -1821,6 +1821,7 @@ func save_moment() -> void:
 
 # Where the main thread's time goes, by phase (tool runs with --profile).
 var profile := {}
+var profile_frame := {}
 var profiling := false
 
 
@@ -1841,6 +1842,7 @@ func _prof(key: String, since: int) -> int:
 		var e: Array = profile.get(key, [0.0, 0.0, 0])
 		var ms := (now - since) / 1000.0
 		profile[key] = [e[0] + ms, maxf(e[1], ms), e[2] + 1]
+		profile_frame[key] = float(profile_frame.get(key, 0.0)) + ms
 	return now
 
 

@@ -945,9 +945,13 @@ Dictionary SimCore::build_river_geometry(int64_t serial, double planet_km, const
     sphere->planet_km = std::max(planet_km, 1.0);
 
     if (!s.has_planet || !s.grid) {
+        std::shared_ptr<const CachedRiverSphere> old_sphere;
+        std::shared_ptr<const RiverMaskMirror> old_mask;
         {
             std::lock_guard<std::mutex> lock(spatial_mu_);
+            old_sphere = std::move(river_sphere_);
             river_sphere_ = sphere;
+            old_mask = std::move(river_mask_);
             river_mask_ = std::make_shared<RiverMaskMirror>();
             note_river_change(river_prints_of(*river_mask_));
         }
@@ -1537,11 +1541,17 @@ Dictionary SimCore::build_river_geometry(int64_t serial, double planet_km, const
     }
     std::vector<uint64_t> prints = river_prints_of(*next_mask);
     {
-        std::lock_guard<std::mutex> lock(spatial_mu_);
-        river_sphere_ = sphere;
-        if (rivers_of_ == s.planet_serial) {  // not where another planet has come meanwhile
-            note_river_change(std::move(prints));
-            river_mask_ = std::move(next_mask);
+        std::shared_ptr<const CachedRiverSphere> old_sphere;
+        std::shared_ptr<const RiverMaskMirror> old_mask;
+        {
+            std::lock_guard<std::mutex> lock(spatial_mu_);
+            old_sphere = std::move(river_sphere_);
+            river_sphere_ = sphere;
+            if (rivers_of_.load(std::memory_order_acquire) == s.planet_serial) {  // not where another planet has come meanwhile
+                note_river_change(std::move(prints));
+                old_mask = std::move(river_mask_);
+                river_mask_ = std::move(next_mask);
+            }
         }
     }
 

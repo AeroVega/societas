@@ -490,8 +490,11 @@ func _step() -> void:
 		_fsig = ""
 		_fdirty = true
 		if big_jump:
-			# Flush existing buffers to the new floating origin immediately so scenery stays locked to u_world_origin.
-			_reanchor_existing_nodes(origin)
+			# world_root.position = -u_world_origin, so existing MultiMeshes keep their exact planet-space
+			# MODEL_MATRIX at their previous mmi.position while sliced rebuild/upload re-anchors from CPU
+			# tile data without stalling Vulkan with a GPU buffer readback.
+			_rebuild_ms = 0
+			_frebuild_ms = 0
 	var cam: Camera3D = main.rig.camera
 	if cam == null:
 		return
@@ -1757,26 +1760,6 @@ func _rebuild_if_changed() -> void:
 
 # Uploads the changed buffers, joining each one's parts a slice at a time: a long frame lets
 # the GPU slow its clock, and the frames after it pay for that.
-func _reanchor_existing_nodes(new_at: Vector3) -> void:
-	# Shift resident buffers so mmi.position stays exact in float32 around the new floating origin
-	# immediately on ORIGIN_DIST crossings instead of waiting for sliced rebuilds.
-	for dict in [_mmi, _fmmi]:
-		for k in dict:
-			var mmi: MultiMeshInstance3D = dict[k]
-			var mm: MultiMesh = mmi.multimesh
-			if mm == null or mm.instance_count == 0:
-				mmi.position = new_at
-				continue
-			var delta := mmi.position - new_at
-			if delta == Vector3.ZERO:
-				continue
-			mm.buffer = SimCore.offset_instances(mm.buffer, delta)
-			var box := mmi.custom_aabb
-			box.position += delta
-			mmi.custom_aabb = box
-			mmi.position = new_at
-
-
 func _upload() -> void:
 	var ts := Time.get_ticks_usec()
 	while Time.get_ticks_usec() - ts < UPLOAD_US:

@@ -120,6 +120,9 @@ Traps that have each cost someone a wasted round of work, for anyone changing or
 - `Mesh.surface_get_arrays` reads the mesh back from the graphics card and stops the main thread, 100 to 400 ms for a wood's groves. Keep what a mesh was made from, or make what is built out of it behind the title (`GroveView.make_next`, `backstage.gd`).
 - While a flight is on its way, `region_view.ahead` says where the camera will be over the next 5 s. Lay out there whatever must be ready on arrival, on a worker, as `_update_river_window` does for the rivers' window. It is empty when nothing flies by itself.
 - `--ui-shot` skips the title's splash. To capture the splash, launch the game with no arguments and grab the screen during the splash.
+- Calling `ShaderMaterial.set_shader_parameter` with the same `Texture2D` object still triggers Vulkan descriptor-set rebuilds across active surface materials (12–16 ms `fscpu+vrcpu` stalls). Guard texture bindings by object identity (`is_same` or `get_instance_id`), and bucket-quantize dynamic texture heights (`farm_layout`) so `ImageTexture.update()` stays in-place.
+- Reading `MultiMesh.buffer` on Vulkan stalls the GPU pipeline for a synchronous VRAM-to-CPU readback (30+ ms across active scenery nodes). Because `world_root.position = -u_world_origin`, existing nodes keep their exact planet-space `MODEL_MATRIX` across floating-origin crossings while sliced CPU-side rebuilds re-anchor them.
+- Never destroy old `river_sphere_` or `river_mask_` while holding `SimCore::spatial_mu_`: freeing them under the lock stalls `fetch_snapshot()` (`drop_rivers_of_another_planet`) on the main thread for 35–48 ms. Swap them into locals and let them drop after the lock is released.
 
 ## Blender
 

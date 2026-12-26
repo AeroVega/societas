@@ -668,9 +668,13 @@ func _sync_sites_and_farms(state: Dictionary, land_serial: int, river_moves: int
 		_sites_pending = true
 		return
 	var paused_now: bool = state.get("paused", false)
-	var key := "%d|%d" % [land_serial, river_moves]
+	var so_sf: Dictionary = state.get("society", {})
+	var key := "%d|%d|%d|%d|%d" % [land_serial, river_moves, int(so_sf.get("season", 0)),
+		int(so_sf.get("group_count", 0)), places.clearance_serial if places != null else 0]
 	var now_ms := Time.get_ticks_msec()
-	if not paused_now and not _sites_pending and not _farms_pending and key == _sites_farms_key and _sites_farms_ms > 0 and now_ms - _sites_farms_ms < 1500:
+	if not paused_now and not _sites_pending and not _farms_pending and key == _sites_farms_key:
+		return
+	if not paused_now and not _sites_pending and not _farms_pending and _sites_farms_ms > 0 and now_ms - _sites_farms_ms < 1500:
 		return
 	_sites_farms_key = key
 	_sites_farms_ms = now_ms
@@ -712,10 +716,13 @@ func _finish_farms(discard: bool) -> void:
 	if not discard and had_sites:
 		village_sites = main.sim.commit_land_sites()
 	if not discard and main.region_view != null and not village_sites.is_empty():
+		var tf := Time.get_ticks_usec() if main.profiling else 0
 		var tex: ImageTexture = main.sim.commit_farm_layout()
 		if tex != null:
 			_farm_ready = true
 			main.region_view.set_farm_layout(tex)
+		if main.profiling:
+			main._prof("farm_commit", tf)
 	if not discard and _sites_requeue:
 		_sites_requeue = false
 		_farm_needed = false
