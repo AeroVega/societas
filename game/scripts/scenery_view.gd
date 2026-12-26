@@ -167,6 +167,7 @@ var _pending := {}              # Vector3i -> true while a worker places it
 var _done := {}                 # results from the workers (under _lock)
 var _lock := Mutex.new()
 var _geo_key := ""
+var _lot := 0                    # counts up with every clear: a tile asked for before it is not drawn after
 var _ages_key := ""             # in the ages of life: the land and climate the plants were placed for
 var _planet_km := 6371.0
 var _biomes := PackedByteArray()  # texture B (half floats: the biome in the first)
@@ -382,7 +383,10 @@ func _ensure_fine_mmi(base_key: String, bucket: int) -> String:
 
 
 func clear() -> void:
-	_reap_tasks(true)
+	# What is still being placed is not waited for (it stopped the picture for up to a quarter of a second
+	# where the land was laid out anew under a moving camera): it belongs to the lot before and is left out.
+	_reap_tasks(false)
+	_lot += 1
 	_sc_on = false
 	_rb = {}
 	_up = {}
@@ -402,6 +406,12 @@ func clear() -> void:
 	_clear_fine()
 	groves.clear()
 	instances_drawn = 0
+
+
+# Nothing is left to place or to draw round the camera. (It never stops looking for more.)
+func settled() -> bool:
+	return not (_dirty or _fdirty) and _wanted.is_empty() and _fwanted.is_empty() and _pending.is_empty() and _tasks.is_empty() \
+		and _uploads.is_empty() and _rb.is_empty() and _up.is_empty() and groves.settled()
 
 
 func _clear_fine() -> void:
@@ -992,7 +1002,7 @@ func _sample(key: Vector3i) -> void:
 	_pending[key] = true
 	var job := {"key": key, "face": face, "ground_mask": _ground_mask(key), "steps": steps, "spacing": spacing,
 		"biomes": _biomes, "planet_km": _planet_km,
-		"patch_km": 0.0, "center": Vector3.UP, "sim": main.sim, "centre": _fine_centre(key) if fine else _tile_centre(key), "geo": _geo_key,
+		"patch_km": 0.0, "center": Vector3.UP, "sim": main.sim, "centre": _fine_centre(key) if fine else _tile_centre(key), "lot": _lot,
 		"fine": fine, "tile_n": tile_n,
 		"rich_cover": fine and _high_foliage(),
 		"ground": _ground_cells(), "wetness": GroundKind.wetness(), "variants": _variants_map(),
@@ -1613,7 +1623,7 @@ func _finish(job: Dictionary, items: Dictionary) -> void:
 		meta.broad, meta.margin_models if job.rich_cover else meta.reeds, items, job.centre)
 	split_species(tile["items"])
 	tile.centre = job.centre
-	tile.geo = job.geo
+	tile.lot = job.lot
 	tile.ground_mask = job.ground_mask
 	tile.fine = job.fine
 	_lock.lock()
@@ -1661,7 +1671,7 @@ func _collect() -> void:
 	for key in done:
 		_pending.erase(key)
 		var t: Dictionary = done[key]
-		if t["geo"] != _geo_key:
+		if t["lot"] != _lot:
 			continue
 		# Keep displaying the latest completed tile even if a sibling or stitch mask changed during sampling;
 		# the next scan will schedule a background refresh without ever leaving a bare hole.

@@ -44,5 +44,5 @@ void fragment() {
 	BACKLIGHT = col * vec3(1.1, 1.2, 0.5);
 	ROUGHNESS = 0.55;
 	SPECULAR = 0.35;
-	FOG = sea_fog(length(VERTEX), v_at.y);
+	FOG = veil(length(VERTEX), v_at, (INV_VIEW_MATRIX * vec4(VERTEX, 0.0)).xyz);
 }

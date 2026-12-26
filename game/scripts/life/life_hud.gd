@@ -18,7 +18,8 @@ const OPEN_TO := {
 var journey: LifeJourney
 var main: Node
 var _veil: ColorRect
-var _shade: TextureRect
+var _shade: TextureRect       # behind the words
+var _shade_choice: TextureRect  # and behind the two ways on
 var _words: VBoxContainer
 var _age: Label
 var _title: Label
@@ -68,8 +69,10 @@ func setup(owner_journey: LifeJourney) -> void:
 	_veil.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	_veil.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	add_child(_veil)
-	_shade = _dusk()
+	_shade = _dusk(0.0)
 	add_child(_shade)
+	_shade_choice = _dusk(1.0)
+	add_child(_shade_choice)
 
 	_words = VBoxContainer.new()
 	_words.add_theme_constant_override("separation", 6)
@@ -230,23 +233,28 @@ func setup(owner_journey: LifeJourney) -> void:
 	jcol.add_child(_jumping_bar)
 
 
-# Darkness gathered along the foot of the picture, for words to stand on.
-static func _dusk() -> TextureRect:
+# Darkness gathered in a corner of the picture (0 the left, 1 the right), for words to stand on. The rest of
+# the picture is left alone.
+static func _dusk(side: float) -> TextureRect:
 	var g := Gradient.new()
-	g.offsets = PackedFloat32Array([0.0, 0.5, 1.0])
-	g.colors = PackedColorArray([Color(0.006, 0.008, 0.012, 0.0), Color(0.006, 0.008, 0.012, 0.34), Color(0.006, 0.008, 0.012, 0.80)])
+	g.offsets = PackedFloat32Array([0.0, 0.35, 0.70, 1.0])
+	g.colors = PackedColorArray([0.74, 0.54, 0.17, 0.0].map(func(a: float) -> Color: return Color(0.006, 0.008, 0.012, a)))
 	var tex := GradientTexture2D.new()
 	tex.gradient = g
-	tex.width = 4
+	tex.width = 256
 	tex.height = 256
-	tex.fill_to = Vector2(0.0, 1.0)
+	tex.fill = GradientTexture2D.FILL_RADIAL
+	tex.fill_from = Vector2(side, 1.0)
+	tex.fill_to = Vector2(1.0 - side, 1.0)
 	var r := TextureRect.new()
 	r.texture = tex
 	r.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
 	r.stretch_mode = TextureRect.STRETCH_SCALE
 	r.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	r.set_anchors_preset(Control.PRESET_FULL_RECT)
-	r.anchor_top = 0.52
+	r.anchor_left = 0.42 * side
+	r.anchor_right = 0.58 + 0.42 * side
+	r.anchor_top = 0.46
 	r.modulate.a = 0.0
 	return r
 
@@ -337,6 +345,7 @@ func going_to_people() -> void:
 	_words_a = 0.0
 	_words.visible = false
 	_shade.modulate.a = 0.0
+	_shade_choice.modulate.a = 0.0
 	_choice.visible = false
 	_track_plate.visible = false
 	_controls.visible = false
@@ -380,6 +389,16 @@ func arrived(yes: bool) -> void:
 		_title.text = c["title"]
 		_where.text = Game.sentence(String(c["where"]))
 		_cause.text = c["cause"]
+	_say_words(yes)
+
+
+# Words about the world on the way to a chapter, that belong to none.
+func passing(yes: bool, title: String, says: String) -> void:
+	if yes and not _shown_words:
+		_told = {}
+		_title.text = title
+		_where.text = ""
+		_cause.text = says
 	_say_words(yes)
 
 
@@ -486,7 +505,8 @@ func sync() -> void:
 	_words_a = move_toward(_words_a, want, step)
 	_words.modulate.a = smoothstep(0.0, 1.0, _words_a)
 	_words.visible = _words_a > 0.0
-	_shade.modulate.a = maxf(_words.modulate.a, 0.38 if _track_plate.visible else 0.0)
+	_shade.modulate.a = _words.modulate.a
+	_shade_choice.modulate.a = move_toward(_shade_choice.modulate.a, _choice.modulate.a if _choice.visible else 0.0, step)
 	if journey.mode == LifeJourney.SHAPE:
 		_sync_band()
 		return

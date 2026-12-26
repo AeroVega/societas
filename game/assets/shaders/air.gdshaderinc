@@ -9,6 +9,7 @@ global uniform vec4 u_air_mood;  // cloud cover, storm, dust, mist: each 0..1
 // The weather the player sent, or a drought: it has a place and an edge (air_view.gd).
 global uniform vec4 u_air_area;  // its middle from the camera (km along u_air_e and u_air_n), its radius (km), how far it has come, 0..1
 global uniform vec4 u_air_look;  // the cloud within it, the rain within it, rain of no cast's own, and nothing
+global uniform float u_early_air;  // how much of the air before oxygen there is, 0..1 (Globe.set_early_air): 0 in play
 global uniform float u_air_on;   // 0 from orbit and in the data overlays
 global uniform sampler2D u_air_map : repeat_enable, filter_linear_mipmap;
 
@@ -86,7 +87,7 @@ vec3 air_rings(vec2 m, float t) {
 
 // The sun's colour through the air at a height (the sine of its elevation).
 vec3 air_sun(float h) {
-	return exp(-vec3(0.030, 0.105, 0.265) / (max(h, 0.0) + 0.07)) * smoothstep(-0.07, 0.06, h);
+	return exp(-vec3(0.030, 0.105, 0.265) / (max(h, 0.0) + 0.07)) * smoothstep(-0.07, 0.06, h) * mix(vec3(1.0), vec3(0.98, 0.80, 0.52), u_early_air);
 }
 
 // The sky behind the clouds. `d` looks up from the ground (y up), `s` is toward the sun.
@@ -98,7 +99,9 @@ vec3 air_sky(vec3 d, vec3 s, vec3 tint) {
 	float day = smoothstep(-0.16, 0.12, s.y);
 	vec3 zenith = vec3(0.013, 0.050, 0.150) * tint;
 	vec3 horizon = vec3(0.070, 0.130, 0.220) * mix(vec3(1.0), tint, 0.5);
-	vec3 glow = mix(vec3(0.098, 0.145, 0.225), vec3(0.62, 0.310, 0.105), smoothstep(0.45, 0.97, side));
+	zenith = mix(zenith, vec3(0.180, 0.098, 0.044), u_early_air);
+	horizon = mix(horizon, vec3(0.360, 0.220, 0.105), u_early_air);
+	vec3 glow = mix(mix(vec3(0.098, 0.145, 0.225), vec3(0.260, 0.160, 0.085), u_early_air), vec3(0.62, 0.310, 0.105), smoothstep(0.45, 0.97, side));
 	horizon = mix(horizon, glow, low * (0.08 + 0.80 * side * side * side * side * side));
 	vec3 col = mix(zenith, horizon, exp(-e * mix(4.2, 5.6, side)));
 	// Light scattered forward by haze round the sun.

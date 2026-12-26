@@ -1,6 +1,7 @@
 # One grazer of the hard age (life_stage.gd): its skeleton, posed by hand every frame. It walks in on
 # feet that stay where they are set down, stands, shifts, puts its head down to the grass and lifts it to
-# look; ears and tail have their own small business. The model is assets/art/src/early_animals.py's.
+# look; ears and tail have their own small business. The model is assets/art/src/early_animals.py's, or
+# the shaggy beast of the cold ages (early_beasts.py), which stands on the same bones.
 class_name LifeGrazer
 extends LifeBones
 
@@ -10,6 +11,8 @@ const DUTY := 0.64                    # the share of a stride a foot stands
 const LEAD := 0.04                    # its hind feet are set down this much further forward as it walks
 const STOP := 0.06                    # it stands this much of a stride short, where no foot is left far behind
 # Walking, each hind foot is followed by the fore foot of its side.
+const GRAZE := [-1.50, -0.56, -0.16, 1.15, 0.100]
+const NUZZLE := [-0.62, -0.42, -0.22, 0.52, 0.060]      # with a head that hangs low already
 const LEGS := [["Fore", "_L", 0.25], ["Fore", "_R", 0.75], ["Hind", "_L", 0.0], ["Hind", "_R", 0.5]]
 
 var stop := 0.0            # where it comes to stand (x), on what line (z), from how far
@@ -18,6 +21,9 @@ var way := 9.0
 var size := 1.0
 var phase := 0.0
 var young := false
+var going := 0.0           # metres a second for one that does not stop (LifeGrazer.pass_by)
+var bows := GRAZE          # how it lowers its head: the neck's three bones, the head, and the whole of it
+var heavy := 0.0           # 1 for a beast that rolls as it goes
 
 var _legs := []
 var _down := 0.0
@@ -32,6 +38,9 @@ func _init(scene: PackedScene, coat: Material, plan: Dictionary) -> void:
 	size = plan["size"]
 	phase = plan["phase"]
 	young = plan.get("young", false)
+	going = plan.get("going", 0.0)
+	bows = plan.get("bows", GRAZE)
+	heavy = plan.get("heavy", 0.0)
 	for m: MeshInstance3D in it.find_children("*", "MeshInstance3D", true, false):
 		m.material_override = coat
 		m.set_instance_shader_parameter("own", Color(fposmod(phase * 0.37, 1.0), fposmod(phase * 1.7, 1.0), fposmod(phase * 2.9, 1.0), fposmod(phase * 0.9, 1.0)))
@@ -54,12 +63,14 @@ func _grow(bone: String, by: Vector3) -> void:
 
 # How far it has still to go, `s` seconds in.
 func _left(s: float) -> float:
+	if going > 0.0:
+		return way - s * going
 	return way * pow(1.0 - clampf(s / (way / (SPEED * size) * 1.25), 0.0, 1.0), 1.6)
 
 
 # How briskly it goes with that far to go, 0 to 1.
 func _pace(left: float) -> float:
-	return clampf(1.6 * pow(left / way, 0.375), 0.0, 1.0)
+	return clampf(1.6 * pow(left / way, 0.375), 0.0, 1.0) if going <= 0.0 else 1.0
 
 
 # Where it is on its way with so far to go, on level ground: it heads along its path, and turns a
@@ -94,14 +105,14 @@ func move(s: float, delta: float, rise: Callable) -> void:
 	var side := look * 0.42 * sin(s * 0.33 + phase * 5.0) * smoothstep(0.2, 0.7, absf(sin(s * 0.17 + phase)))
 	var crop := bow * 0.05 * sin(s * 4.6 + phase) * smoothstep(-0.3, 0.2, sin(s * 0.8 + phase * 2.0))
 	_shift = 0.012 * sin(s * 0.31 + phase * 1.3) * (1.0 - pace)
-	var drop := 0.100 * bow
-	_bend("Trunk", slope * 0.8 - 0.020 * bow, 0.02 * pace * sin(step * TAU), 0.018 * pace * sin(step * TAU + 0.5) + _shift * 1.5)
+	var drop: float = bows[4] * bow
+	_bend("Trunk", slope * 0.8 - 0.020 * bow, 0.02 * pace * sin(step * TAU), (0.018 + 0.030 * heavy) * pace * sin(step * TAU + 0.5) + _shift * 1.5)
 	_bend("Hips", 0.012 * pace * sin(step * TAU * 2.0), 0.035 * pace * sin(step * TAU))
 	_bend("Chest", -0.20 * bow, -0.03 * pace * sin(step * TAU))
-	_bend("Neck1", -1.50 * bow - 0.14 * pace + nod, side * 0.30)
-	_bend("Neck2", -0.56 * bow - 0.04 * pace + nod * 0.5, side * 0.30)
-	_bend("Neck3", -0.16 * bow + 0.06 * pace + crop * 0.5, side * 0.25 + 0.10 * bow * sin(s * 0.43 + phase))
-	_bend("Head", 1.15 * bow + 0.10 * pace - nod + crop, side * 0.35, side * 0.12)
+	_bend("Neck1", bows[0] * bow - 0.14 * pace + nod, side * 0.30)
+	_bend("Neck2", bows[1] * bow - 0.04 * pace + nod * 0.5, side * 0.30)
+	_bend("Neck3", bows[2] * bow + 0.06 * pace + crop * 0.5, side * 0.25 + 0.10 * bow * sin(s * 0.43 + phase))
+	_bend("Head", bows[3] * bow + 0.10 * pace - nod + crop, side * 0.35, side * 0.12)
 	_bend("Jaw", -0.07 * (0.5 + 0.5 * sin(s * 7.0 + phase)) * smoothstep(0.1, 0.5, sin(s * 0.5 + phase * 3.0)))
 	for e in [-1.0, 1.0]:
 		var flick := pow(maxf(sin(s * 1.3 + phase * 4.0 + e * 1.9), 0.0), 24.0)

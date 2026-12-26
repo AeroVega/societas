@@ -1203,8 +1203,97 @@ def watcher(bases):
     return finish(fig, dress, suede((0.270, 0.158, 0.082), 31), hairs, (0.150, 0.071, 0.039), [(staff, np.array(L.c), "R_Hand")], seated=False, lips=(0.185, 0.066, 0.056))
 
 
+def pole(fig, side, foot, top, thick, tint, seed=0):
+    """A stick through the hollow of a hand, from its foot to its top."""
+    L = el.Leaves()
+    h = fig.grip(side) - fig.palm[side] * 0.006
+    foot, top = Vector(foot), Vector(top)
+    line = [foot.lerp(top, t) + Vector((0.008 * math.sin(t * 7 + seed), 0.007 * math.sin(t * 5 + 1 + seed), 0)) for t in np.linspace(0, 1, 24)]
+    near = min(line, key=lambda v: (v - h).length)
+    line = [v + (h - near) for v in line]
+    L.stalk(line, [thick * (0.62 + 0.38 * min(1, i / 5)) * (1.05 - 0.25 * i / 23) * (1 + 0.10 * math.sin(i * 1.9)) for i in range(24)],
+            lambda t: Vector(tint) * (0.35 + 0.65 * min(1, t * 7)) * (0.75 + 0.35 * abs(math.sin(t * 31))), lambda t: 1.0, 9)
+    return L.make(fig.name + "Stick", 0.0), np.array(L.c)
+
+
+def gatherer(bases):
+    """She sits on a low stone, bent over what lies before her, with a stick to turn it."""
+    man = co_of(bases["Man"])
+    def tweak(p, e, j):
+        p, e, j = broader(p, e, j, man, 0.85, 1.0, 0.25)
+        return lowered(p, e, 0.44, 0.003), e, j
+    m, p, e, j = shape(bases, 0.9, tweak)
+    fig = Figure("Gatherer", bases["Man"], m, p, None, j)
+    high = 0.255
+
+    def pose(f):
+        f.root = Vector((0, -0.02, high + 0.095)) - f.ends["Hips"][0] + Vector((0, 0, 0.040))
+        f.nod("Hips", x=-6, z=-4)
+        f.nod("Waist", x=-13, z=-3)
+        f.nod("Ribs", x=-12, z=-3)
+        f.nod("Chest", x=-7, z=-2)
+        f.nod("Neck", x=2, z=-2)
+        f.nod("Head", x=-9, z=-5, y=-3)
+        f.knee = {"R_": (0.40, 1.0, 0.65), "L_": (-0.30, 1.0, 0.65)}
+        f.stand("R_", (0.190, 0.330), 0.40)
+        f.stand("L_", (-0.150, 0.385), 0.25)
+        f.nod("R_Collar", z=8)
+        f.nod("L_Collar", z=-6)
+        f.reach("R_", (0.180, 0.520, 0.560), (1.0, -0.5, -0.3), (-0.45, 0.80, -0.30), (-0.55, -0.45, -0.70), curl=(48, 62, 40), thumb=(20, 20, 16))
+        # The other lies over its knee.
+        knee = f.spot("L_Shin")
+        f.reach("L_", knee + Vector((0.060, 0.070, 0.060)), (-0.7, -0.6, -0.3), (0.45, 0.80, -0.40), (0.10, -0.30, -0.95), curl=(16, 20, 14), thumb=(8, 10, 8), gather=5)
+    dressed(fig, bases, pose)
+    fig.eyes = [(bases["Woman_Eye" + s], q, (0.06, 1.0, -0.42)) for s, q in zip("LR", e)]
+    rest = seat("GathererSeat", 0.46, 0.38, high, 0.03)
+    tunic = hide(fig, 1.215, 0.470, 1.010, 1.45, ("L_",), seed=33, ragged=0.050, stiff=6, ease=8, behind=0.10, props=(rest,))
+
+    def hairs(f, p, n, tree):
+        a = scalp(f.man)
+        yield coils("Curls", p, n, np.where(a > 0.2, a, 0), 9000, 0.0034, 0.0210, 27, np.array(HAIR) * 1.05)
+    h = fig.grip("R_")
+    stick = pole(fig, "R_", (h.x - 0.13, h.y + 0.42, 0.03), (h.x + 0.10, h.y - 0.30, h.z + 0.36), 0.0105, (0.185, 0.112, 0.060), 2.0)
+    return finish(fig, tunic, suede((0.300, 0.170, 0.080), 52), hairs, (0.128, 0.060, 0.034), [(*stick, "R_Hand")], puff=0.0150, lips=(0.175, 0.062, 0.052))
+
+
+def pointer(bases):
+    """He stands with a spear and shows another where to look."""
+    man = co_of(bases["Man"])
+    m, p, e, j = shape(bases, 0.0, lambda p, e, j: broader(p, e, j, man, 1.05, 0.95, 0.8))
+    fig = Figure("Pointer", bases["Man"], m, p, None, j)
+
+    def pose(f):
+        f.root = Vector((-0.028, 0.0, -0.016))
+        f.nod("Hips", y=-3, z=-6)
+        f.nod("Waist", y=2.5, x=2)
+        f.nod("Ribs", y=2, x=2, z=-3)
+        f.nod("Chest", y=1, x=1, z=-4)
+        f.nod("Neck", x=-2, z=-7)
+        f.nod("Head", x=1, z=-12)
+        f.knee = {"R_": (0.25, 1.0, 0), "L_": (-0.10, 1.0, 0)}
+        f.stand("L_", (-0.108, -0.040), 0.22)
+        f.stand("R_", (0.140, 0.120), 0.42)
+        f.nod("R_Collar", y=-7, z=8)
+        f.nod("L_Collar", y=3)
+        f.reach("R_", (0.420, 0.560, 1.470), (0.55, -0.3, -1.0), (0.58, 0.80, 0.10), (-0.55, 0.30, -0.78), curl=(62, 78, 48), thumb=(24, 26, 20), gather=4)
+        f.close("R_", "index", (3, 5, 4), 0)
+        f.reach("L_", (-0.260, 0.300, 1.090), (-0.8, -0.7, -0.6), (0.25, 0.75, 0.45), (0.88, -0.10, -0.25), curl=(48, 62, 40), thumb=(20, 20, 16))
+    dressed(fig, bases, pose)
+    fig.eyes = [(bases["Man_Eye" + s], q, (0.06, 1.0, 0.02)) for s, q in zip("LR", e)]
+    skirt = hide(fig, 1.018, 0.500, 1.000, 1.25, seed=61, ragged=0.050)
+
+    def hairs(f, p, n, tree):
+        a = scalp(f.man)
+        yield coils("Curls", p, n, np.where(a > 0.2, a, 0), 7600, 0.0030, 0.0105, 41, HAIR)
+        b = beard(f.man)
+        yield coils("Beard", p, n, np.where(b > 0.4, b, 0), 1500, 0.0024, 0.0044, 43, np.array(HAIR) * 1.2)
+    h = fig.grip("L_")
+    spear = pole(fig, "L_", (h.x - 0.02, h.y + 0.06, 0.0), (h.x + 0.01, h.y - 0.04, 2.08), 0.0125, (0.215, 0.140, 0.076), 4.0)
+    return finish(fig, skirt, suede((0.205, 0.118, 0.066), 71), hairs, (0.146, 0.069, 0.038), [(*spear, "L_Hand")], seated=False, puff=0.0080, bearded=True)
+
+
 def one(who):
-    fig = {"maker": maker, "learner": learner, "watcher": watcher}[who](base())
+    fig = {"maker": maker, "learner": learner, "watcher": watcher, "gatherer": gatherer, "pointer": pointer}[who](base())
     if who == "maker":
         # The chips that fly.
         ob, rgb = stone("Flake", (0.026, 0.017, 0.004), (0, 0, 0), 0.0)
