@@ -19,7 +19,7 @@ const TILES_TO_SHAPING := 0.42
 const TILES_SLACK := 0.08       # ... once the tiles have shown, a little higher
 const TILES_IN_S := 0.7         # the one dissolves into the other over this
 const MAX_IN_FLIGHT := 8
-const MAX_INSTALLS_PER_FRAME := 3
+const MAX_INSTALLS_PER_FRAME := 2
 const FINER_LEVELS := 3          # how much finer the tiles may be that stand in for one that is not built yet
 const AHEAD_IN_FLIGHT := 14       # and while a flight says where it is going (ahead)
 const AHEAD_INSTALLS := 7
@@ -89,6 +89,9 @@ var _ground_seen := []          # _ground_now as the drawn tiles were last check
 var _refresh := {}              # tiles being drawn again: key -> true until the last of them is built
 var _refreshed: Array[Dictionary] = []  # and those ready, put in together so neighbours keep one edge
 var _ground_asked_ms := 0
+var _farm_layout_bound := {}     # material instance_id -> tex instance_id (avoids redundant Vulkan descriptor rebuilds)
+var _people_look_bound := {}     # material instance_id -> tex instance_id
+var _river_state_bound: ImageTexture = null
 var ahead: Array = []             # where the camera is about to be, soonest first (LifeFlight.view): its tiles are built on the way
 var _coming: Array = []           # those the cache still lacks
 
@@ -223,17 +226,29 @@ func _apply_globe_ground() -> void:
 
 
 func set_farm_layout(tex: Texture2D) -> void:
-	for m in [_material, _interior_material, _close_material, _near_material]:
-		m.set_shader_parameter("farm_layout", tex)
+	var tid: int = tex.get_instance_id() if tex != null else 0
+	for m: ShaderMaterial in [_material, _interior_material, _close_material, _near_material]:
+		var mid: int = m.get_instance_id()
+		if _farm_layout_bound.get(mid, -1) != tid:
+			_farm_layout_bound[mid] = tid
+			m.set_shader_parameter("farm_layout", tex)
 	# Trees read the same layout, so none stand in a painted field.
 	for m in SceneryAssets.all_materials():
-		m.set_shader_parameter("farm_layout", tex)
+		var mat: ShaderMaterial = m
+		var mid: int = mat.get_instance_id()
+		if _farm_layout_bound.get(mid, -1) != tid:
+			_farm_layout_bound[mid] = tid
+			mat.set_shader_parameter("farm_layout", tex)
 
 
 func set_people_look(tex: Texture2D) -> void:
-	for m in [_material, _interior_material, _close_material, _near_material]:
-		m.set_shader_parameter("people_look", tex)
-		m.set_shader_parameter("people_on", 1.0)
+	var tid: int = tex.get_instance_id() if tex != null else 0
+	for m: ShaderMaterial in [_material, _interior_material, _close_material, _near_material]:
+		var mid: int = m.get_instance_id()
+		if _people_look_bound.get(mid, -1) != tid:
+			_people_look_bound[mid] = tid
+			m.set_shader_parameter("people_look", tex)
+			m.set_shader_parameter("people_on", 1.0)
 
 
 func set_tree_density(density: PackedFloat32Array) -> void:
@@ -279,6 +294,9 @@ func set_approach(path: PackedVector3Array, deck := Vector4.ZERO, deck_at := Vec
 
 
 func set_river_state(state: ImageTexture) -> void:
+	if is_same(state, _river_state_bound):
+		return
+	_river_state_bound = state
 	for m in [_material, _interior_material, _close_material, _near_material]:
 		m.set_shader_parameter("river_reach_data", state)
 
@@ -630,12 +648,13 @@ var _stream_target := Vector3.ZERO
 var _stream_dist := -1.0
 var _stream_frustum := []
 var _stream_split := 0.0
+var _stream_ms := 0
 
 
 func _update_streaming(sync_all: bool) -> void:
 	if main == null or not streams() or _streamed_shaping != int(shaping()) or _tile_side_cur <= 0:
 		return
-	if not _terrain_vis and (ahead.is_empty() or sync_all):
+	if not _terrain_vis and (sync_all or (ahead.is_empty() and _in_flight.is_empty() and _completed.is_empty())):
 		return
 	_frame_tick += 1
 
@@ -652,14 +671,26 @@ func _update_streaming(sync_all: bool) -> void:
 	var cam_pos := rig.eye() if cam != null and cam.is_inside_tree() else rig.target * (1.0 + rig.dist)
 	var frustum := rig.frustum() if cam != null and cam.is_inside_tree() else []
 	var split_factor := float(GraphicsQuality.value("tile_split"))
+	var ground_same := _ground_seen == _ground_now()
 	# A still view with nothing on its way draws what it drew: the same eye, aim, lens and detail.
 	if not sync_all and not had_work and tiles_installed == installed_before and not _waiting \
 			and _refresh.is_empty() and _refreshed.is_empty() and ahead.is_empty() \
-			and _streamed_shaping == 0 and _drawn_signature != "" and _ground_seen == _ground_now() \
+			and _streamed_shaping == 0 and _drawn_signature != "" and ground_same \
 			and cam_pos.distance_squared_to(_stream_cam_pos) < 1e-12 \
 			and rig.target.distance_squared_to(_stream_target) < 1e-12 \
 			and absf(rig.dist - _stream_dist) < 1e-7 and frustum == _stream_frustum and split_factor == _stream_split:
 		return
+	var now_ms := Time.get_ticks_msec()
+	var workers_full := _in_flight.size() >= MAX_IN_FLIGHT - _completed.size()
+	var move_lim := maxf(rig.dist * 0.025, 0.00015)
+	if not sync_all and tiles_installed == installed_before and (not _waiting or workers_full) \
+			and _refresh.is_empty() and _refreshed.is_empty() and ahead.is_empty() \
+			and _drawn_signature != "" and ground_same and split_factor == _stream_split \
+			and now_ms - _stream_ms < 33 \
+			and cam_pos.distance_to(_stream_cam_pos) < move_lim \
+			and absf(rig.dist - _stream_dist) < move_lim:
+		return
+	_stream_ms = now_ms
 	_stream_frustum = frustum.duplicate()
 	_stream_split = split_factor
 	_stream_cam_pos = cam_pos
@@ -1128,6 +1159,15 @@ static func frame_at(dir: Vector3) -> Array:
 
 
 func _process(delta: float) -> void:
+	if main != null and main.profiling:
+		var t0 := Time.get_ticks_usec()
+		_sync_ground()
+		t0 = main._prof("region_ground", t0)
+		_update_streaming(false)
+		t0 = main._prof("region_stream", t0)
+		_sync_view(delta)
+		main._prof("region_sync_view", t0)
+		return
 	_sync_ground()
 	_update_streaming(false)
 	_sync_view(delta)
@@ -1240,8 +1280,9 @@ func _sync_view(delta := 0.0) -> void:
 		if want_terrain:
 			_terrain.visible = true
 		else:
-			_poll_tasks(true)
-			_install_completed(_completed.size())
+			# Drain already-finished tasks without blocking on in-flight worker builds; remaining jobs
+			# finish and cache cleanly in _update_streaming without stalling the zoom-out frame.
+			_poll_tasks(false)
 			_waiting = false
 	_dissolve(delta)
 	# In Part 1 nobody stands on the land: its natural detail shows (low), and nothing the people made (close).

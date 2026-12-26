@@ -73,6 +73,11 @@ func live() -> void:
 	pass
 
 
+# Optional partial rebuild when key() changes: return true if updated in place without tearing down the whole page.
+func update_in_place() -> bool:
+	return false
+
+
 # --- Reading the world ------------------------------------------------------------------------
 
 func society() -> Dictionary:

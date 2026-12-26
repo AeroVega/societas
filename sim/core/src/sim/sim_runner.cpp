@@ -1103,6 +1103,7 @@ void SimRunner::stop() {
     }
     outlook_wake_.notify_all();
     if (outlook_thread_.joinable()) outlook_thread_.join();
+    drain_retired();
     // A save asked for just before stopping (Save, then Quit) must still land.
     finish_saves();
 }
@@ -1250,6 +1251,28 @@ std::shared_ptr<const Snapshot> SimRunner::latest() const {
 std::shared_ptr<const PreviewSnapshot> SimRunner::latest_preview() const {
     std::lock_guard<std::mutex> lock(preview_snap_mutex_);
     return latest_preview_;
+}
+
+void SimRunner::retire(std::shared_ptr<const Snapshot> snap) {
+    if (!snap) return;
+    std::lock_guard<std::mutex> lock(retire_mutex_);
+    retired_snapshots_.push_back(std::move(snap));
+}
+
+void SimRunner::retire(std::shared_ptr<const PreviewSnapshot> pv) {
+    if (!pv) return;
+    std::lock_guard<std::mutex> lock(retire_mutex_);
+    retired_previews_.push_back(std::move(pv));
+}
+
+void SimRunner::drain_retired() {
+    std::vector<std::shared_ptr<const Snapshot>> snaps;
+    std::vector<std::shared_ptr<const PreviewSnapshot>> pvs;
+    {
+        std::lock_guard<std::mutex> lock(retire_mutex_);
+        snaps.swap(retired_snapshots_);
+        pvs.swap(retired_previews_);
+    }
 }
 
 std::vector<uint8_t> SimRunner::save() {
@@ -1812,8 +1835,12 @@ void SimRunner::publish(double tick_ms) {
     }
     if (pv_out) {
         pv_out->version = ++preview_version_;
-        std::lock_guard<std::mutex> lock(preview_snap_mutex_);
-        latest_preview_ = std::move(pv_out);
+        std::shared_ptr<const PreviewSnapshot> old_pv;
+        {
+            std::lock_guard<std::mutex> lock(preview_snap_mutex_);
+            old_pv = std::move(latest_preview_);
+            latest_preview_ = std::move(pv_out);
+        }
     }
     snap->held = clock_held_.load();
     snap->paused = snap->paused || snap->held;
@@ -1830,8 +1857,12 @@ void SimRunner::publish(double tick_ms) {
     snap->achieved_years_per_second = snap->paused ? -1.0 : pace_.achieved;
     if (has_planet_) last_published_ = snap;
     else last_published_.reset();
-    std::lock_guard<std::mutex> lock(snapshot_mutex_);
-    latest_ = std::move(snap);
+    std::shared_ptr<const Snapshot> old_latest;
+    {
+        std::lock_guard<std::mutex> lock(snapshot_mutex_);
+        old_latest = std::move(latest_);
+        latest_ = std::move(snap);
+    }
 }
 
 // The pace time keeps: the clock's advance over at least a second of wall time.
@@ -1863,6 +1894,7 @@ void SimRunner::loop() {
     double tick_ms = 0.0;
     bool was_busy = false;
     while (running_.load()) {
+        drain_retired();
         // An early wake solely for a tool preview updates only the lightweight
         // PreviewSnapshot without running an extra tick or full build_snapshot().
         if (Clock::now() < next && queued_.load() == 0 && !force_publish_.load() && !busy_.load()) {

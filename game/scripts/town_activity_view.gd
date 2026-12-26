@@ -53,6 +53,7 @@ var _town_ids := []
 var _town_centres := PackedVector3Array()
 var _town_radii := PackedFloat32Array()
 var _candidate_planes: Array[Plane] = []
+var _gather_pending := false
 
 
 func setup(main_node: Node, society_view: Node) -> void:
@@ -139,6 +140,7 @@ func _make_mm(node_name: String, m: Mesh, mat: ShaderMaterial) -> MultiMeshInsta
 func clear() -> void:
 	_cached_serial = -1
 	_cached_geo = ""
+	_gather_pending = false
 	_town_paths.clear()
 	_clear_counts()
 
@@ -150,6 +152,7 @@ func forget_layout() -> void:
 	_last_phase = -1.0
 	_gather_cam = Vector3.ZERO
 	_gather_forward = Vector3.ZERO
+	_gather_pending = false
 	_town_paths.clear()
 
 
@@ -219,17 +222,17 @@ func _update(delta: float) -> void:
 	var fwd := cam.global_basis.z
 	var cam_still := cp.distance_to(_last_cam) * planet_km < 13.0 * rs and fwd.dot(_last_forward) > CameraCull.TURN_DOT
 	var state_same := _last_serial == places.layouts_serial and _last_rk == rk and _last_geo == geo
-	if not moving and _last_phase == _phase and state_same and cam_still:
+	if not moving and _last_phase == _phase and state_same and cam_still and not _gather_pending:
 		return
 	var now_ms := Time.get_ticks_msec()
-	if moving and drive < 0.0 and _last_phase >= 0.0 and state_same and cam_still and now_ms - _step_ms < 33:
+	if moving and drive < 0.0 and _last_phase >= 0.0 and state_same and cam_still and not _gather_pending and now_ms - _step_ms < 33:
 		return
 	_step_ms = now_ms
 	var planes: Array[Plane] = main.rig.frustum()
 	var sea: float = 1.0 + float(main.state.params.ocean_level_m) * exag / (planet_km * 1000.0)
 	var cam_moved := _gather_cam == Vector3.ZERO or cp.distance_to(_gather_cam) * planet_km >= 10.0 * rs \
 			or fwd.dot(_gather_forward) <= CameraCull.TURN_DOT
-	if _last_phase < 0.0 or _last_serial != places.layouts_serial or rk != _last_rk or geo != _last_geo or cam_moved:
+	if _gather_pending or _last_phase < 0.0 or _last_serial != places.layouts_serial or rk != _last_rk or geo != _last_geo or cam_moved:
 		_candidate_planes = planes
 		_last_cam = cp
 		_last_forward = fwd
@@ -238,7 +241,7 @@ func _update(delta: float) -> void:
 		_last_serial = places.layouts_serial
 		_last_rk = rk
 		_last_geo = geo
-		_gather(places, cp, planes, known, exag, planet_km, rs)
+		_gather(places, cp, planes, known, exag, planet_km, rs, drive < 0.0 and not main.state.get("paused", false))
 	_last_phase = _phase
 	# The walkers and carts are drawn about the floating origin (exact in float32): about it the core
 	# moves them smoothly, where in planet space float32 would step them along by 0.4 m.
@@ -252,8 +255,9 @@ func _update(delta: float) -> void:
 
 # The camera selects the towns and their detail levels. Motion along the
 # selected paths and collision checks run together on the native spatial grid.
-func _gather(places: PlacesView, cp: Vector3, planes: Array[Plane], known: Array, exag: float, planet_km: float, rs: float) -> void:
+func _gather(places: PlacesView, cp: Vector3, planes: Array[Plane], known: Array, exag: float, planet_km: float, rs: float, budgeted := false) -> void:
 	_candidates.clear()
+	_gather_pending = false
 	var cart_cull := (CART_LOD1_KM + CART_BLEND1_KM + 20.0) * rs
 	var cart_lod0_max := (CART_LOD0_KM + CART_BLEND0_KM + 20.0) * rs
 	var cart_lod1_min := maxf(0.0, (CART_LOD0_KM - CART_BLEND0_KM - 20.0) * rs)
@@ -271,14 +275,22 @@ func _gather(places: PlacesView, cp: Vector3, planes: Array[Plane], known: Array
 		if town_d > cart_cull:
 			continue
 		ranked.append([town_d, i])
-	if ranked.size() > 24:
+	if ranked.size() > 1:
 		ranked.sort_custom(func(a: Array, b: Array) -> bool: return float(a[0]) < float(b[0]))
+	if ranked.size() > 24:
 		ranked.resize(24)
+	var t_gather := Time.get_ticks_usec()
+	var built_uncached := 0
 	for entry: Array in ranked:
 		var town_d: float = entry[0]
 		var i: int = entry[1]
 		var gid: int = _town_ids[i]
 		var layout: Dictionary = places.town_layouts[gid]
+		if not _town_paths.has(gid):
+			if budgeted and built_uncached > 0 and (built_uncached >= 2 or Time.get_ticks_usec() - t_gather >= 600):
+				_gather_pending = true
+				continue
+			built_uncached += 1
 		var paths: Dictionary = _get_town_paths(gid, layout, known, exag, planet_km)
 		var biome := int(layout.get("biome", 8))
 		var pop := float(layout.get("pop", 0.0))

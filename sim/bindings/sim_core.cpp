@@ -3841,10 +3841,20 @@ int64_t SimCore::fetch_snapshot() {
     auto next = runner_->latest();
     auto next_pv = runner_->latest_preview();
     if (next && next->has_planet) drop_rivers_of_another_planet(next->planet_serial);
-    std::lock_guard<std::mutex> lock(held_mu_);
-    held_ = std::move(next);
-    held_preview_ = std::move(next_pv);
-    return static_cast<int64_t>(held_->version);
+    std::shared_ptr<const core::Snapshot> old_held;
+    std::shared_ptr<const core::PreviewSnapshot> old_pv;
+    int64_t ver = 0;
+    {
+        std::lock_guard<std::mutex> lock(held_mu_);
+        old_held = std::move(held_);
+        old_pv = std::move(held_preview_);
+        held_ = std::move(next);
+        held_preview_ = std::move(next_pv);
+        ver = static_cast<int64_t>(held_->version);
+    }
+    if (old_held) runner_->retire(std::move(old_held));
+    if (old_pv) runner_->retire(std::move(old_pv));
+    return ver;
 }
 
 void SimCore::fill_preview_dicts(Dictionary &d, const core::PreviewSnapshot &pv, const core::Snapshot &s) const {
@@ -4078,11 +4088,14 @@ void SimCore::fill_preview_dicts(Dictionary &d, const core::PreviewSnapshot &pv,
 Dictionary SimCore::fetch_preview() {
     auto next_pv = runner_->latest_preview();
     std::shared_ptr<const core::Snapshot> snap;
+    std::shared_ptr<const core::PreviewSnapshot> old_pv;
     {
         std::lock_guard<std::mutex> lock(held_mu_);
+        old_pv = std::move(held_preview_);
         held_preview_ = next_pv;
         snap = held_;
     }
+    if (old_pv) runner_->retire(std::move(old_pv));
     Dictionary d;
     d["version"] = static_cast<int64_t>(next_pv->version);
     if (snap && snap->has_planet && next_pv->planet_serial == snap->planet_serial) {

@@ -675,7 +675,7 @@ private:
     std::shared_ptr<const std::vector<uint32_t>> river_counts_;
     std::vector<uint64_t> river_prints_;
     uint32_t river_count_ = 0;
-    uint64_t rivers_of_ = 0;  // the planet (Snapshot::planet_serial) river_mask_ belongs to
+    std::atomic<uint64_t> rivers_of_{0};  // the planet (Snapshot::planet_serial) river_mask_ belongs to
     // The small relief's pictures for the globe, and the relief they show (main thread).
     std::array<godot::Ref<godot::Image>, 6> chart_faces_;
     std::shared_ptr<const societas::FineRelief> chart_of_;
