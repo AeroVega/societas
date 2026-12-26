@@ -1,0 +1,30 @@
+# Weather: storms that are really there
+
+How the planet's weather works, for whoever changes it. The climate ([architecture](architecture.md)) is the long-term pattern, which the player shapes. Weather is the living, variable expression of that pattern.
+
+## Three layers
+
+| Layer | Where | What it is |
+| --- | --- | --- |
+| Climate | `climate/climate.h`, `climate/weather.h` | The normal year of every place, and how wet, dry, warm or cold each real year is. |
+| Regime | `storms::Regime` in `climate/storms.h` | What that climate offers to storms, month by month: warm water, moisture, steering winds, the winds aloft, temperature contrasts. |
+| Storms | `storms::Storm` | Each storm: a birth, a track, a strength at every hour, an end. |
+
+**Storms are a pure function of the regime, the seed and the season.** They are never stepped and never saved. So the camera, the graphics settings, the speed of time and a save and load cannot change them. What a storm did to people is history: that is saved.
+
+- *Great storms* (`Regime::season`): every tropical cyclone, and fronts strong enough to do harm. Only these change what happens to people and to the season's rain.
+- *Ordinary weather* (`Regime::batch`): fronts, thunderstorms, monsoon lows, dust. It is how the season's own rain arrives. Only who looks at the sky asks for it.
+
+## One budget of rain
+
+A season's rain at a place is the climate's normal, swung by the year's anomaly. Ordinary systems deliver that rain and add none: there are more of them where the season is wet, fewer in a drought. A tropical cyclone moves the total, by its departure from what cyclones bring the place on average (`Normals::storm_rain_mm`), and the anomaly's spread is narrowed there by the share cyclones account for. The climate's normal stays the mean, and nothing is counted twice.
+
+## One picture of a storm
+
+`game/assets/shaders/storm_shape.gdshaderinc` says how cloud, rain, height and lightning lie inside a storm. The cloud shaders include it, and the simulation compiles the same file (`climate/storm_shape.h`). Change a storm's look there and the rain on the ground follows. Fine texture (noise) belongs to the renderer alone.
+
+`SimCore.weather_frame` gives the view every storm alive; `SimCore.weather_at` reads the same storms at one place. `weather_view.gd` calls the first once a frame and holds the result for everyone. A later volumetric renderer can take the same rows: they hold the height of the cloud top, the rain and the lightning.
+
+## Two clocks
+
+At up to 1.5 storm days a second the sky shows the world's own moment. Faster than that a storm would be over in a blink, so the sky shows a *sample*: real storms of the season now passing, played slowly, and exchanged by a slow cross-fade (`storms::ViewClock`). `weather_frame().live` says which. When time slows or stops, the sky goes back to the world's own moment.

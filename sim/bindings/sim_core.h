@@ -58,6 +58,16 @@ public:
     void set_speed(int index);
     void set_earth_units(bool earth);
     void set_playtest(int aid, bool on, double era_years);  // PlaytestAid
+    // The storms (sim_weather.cpp; climate/storms.h). `weather_frame` moves the sky's clock on by a drawn frame
+    // and gives every storm to draw; `weather_at` reads the same storms at one place, so the ground agrees with
+    // the globe. One storm is WEATHER_STRIDE floats: the direction of its middle and its radius (radians); its
+    // kind, its spin, the pole's side (1 north, -1 south) and how far its bands have turned; strength, top,
+    // lightning and rain (mm an hour); the way it goes (a unit tangent) and its shape; its strongest wind (m/s),
+    // its age (0 to 1), the land under it, and its place in `ids`.
+    static constexpr int kWeatherStride = 20;
+    godot::Dictionary weather_frame(double delta);
+    godot::Dictionary weather_at(const godot::Vector3 &direction) const;
+    godot::Dictionary storm_track(int64_t id) const;
     // The legendary beasts (sim_legends.cpp).
     godot::Array beasts_near(const godot::Vector3 &direction, double within_km) const;
     godot::Array beast_traces_near(const godot::Vector3 &direction, double within_km) const;
@@ -584,6 +594,10 @@ private:
     bool update_river_passages(int64_t passage_serial, const godot::PackedByteArray &passages);
     void fill_settlement_buffer(const societas::Snapshot &s, const std::vector<godot::Vector3> &pts,
                                 double exaggeration, bool close, const godot::Ref<godot::MultiMesh> &mm);
+    societas::storms::ViewClock weather_clock_;
+    std::shared_ptr<const societas::storms::Regime> weather_regime_, weather_before_;
+    std::vector<societas::storms::Now> weather_now_;
+    uint64_t weather_planet_ = 0;
     std::shared_ptr<const societas::Snapshot> current_snapshot() const {
         std::lock_guard<std::mutex> lock(held_mu_);
         return held_;

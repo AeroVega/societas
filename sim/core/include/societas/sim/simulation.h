@@ -10,6 +10,7 @@
 #include "societas/atmosphere/aerosol.h"
 #include "societas/atmosphere/atmosphere.h"
 #include "societas/climate/climate.h"
+#include "societas/climate/storms.h"
 #include "societas/grid/hex_grid.h"
 #include "societas/orbit/orbit.h"
 #include "societas/planet/planet.h"
@@ -161,6 +162,19 @@ public:
     const std::vector<float> &elevation() const { return elevation_; }
     const AtmosphereState &atmosphere() const { return atmosphere_; }
     const Climate &climate() const { return *climate_; }
+    // The storms this climate makes (climate/storms.h). Part 2: made with the frozen year, on the era clock.
+    // Null in Part 1, where the climate is still moving and the runner makes one beside the simulation.
+    const std::shared_ptr<const storms::Regime> &storms() const { return storms_; }
+    // The same for Part 1, on a copy of the climate (recording its year takes a moment: any thread).
+    struct StormJob {
+        std::shared_ptr<Climate> climate;
+        PlanetParams params;
+        ClimateDrivers drivers;  // (its orbit is set by run())
+        double time_years = 0.0;
+        uint64_t seed = 0;
+        std::shared_ptr<const storms::Regime> run();
+    };
+    StormJob storm_job() const;
     // Changes whenever the terrain-derived inputs are recomputed (unique
     // across planets), so views can tell when terrain-bound data changed.
     uint64_t terrain_serial() const { return terrain_serial_; }
@@ -478,6 +492,8 @@ private:
     void rename(NameKind kind, int32_t id, const Vec3 &where, const std::string &name);
     void update_society();
     void build_society_world();
+    void make_storms();  // from the year just frozen
+    std::shared_ptr<const storms::Regime> storms_;
     void populate_wildlife(bool from_its_history);  // Living ecology: the animals this planet has (sim/wildlife.h)
     void sources_changed();  // the resource editor's natural sources, set again on the world
     void finish_jump();      // a jump's end: the report, ordinary speed, paused

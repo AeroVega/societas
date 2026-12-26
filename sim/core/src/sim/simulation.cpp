@@ -1171,6 +1171,32 @@ void Simulation::advance_clock(double dt) {
     }
 }
 
+void Simulation::make_storms() {
+    const Orbit o = orbit();
+    const double turns = species_.emerged_years / o.year_years();
+    storms_ = storms::Regime::make(*climate_, o, effective_params(), config_.seed, turns - std::floor(turns));
+}
+
+Simulation::StormJob Simulation::storm_job() const {
+    StormJob job;
+    const Orbit o = orbit();
+    job.climate = std::make_shared<Climate>(*climate_);
+    job.params = effective_params();
+    job.drivers = drivers(o);
+    job.drivers.orbit = nullptr;
+    job.time_years = time_years_;
+    job.seed = config_.seed;
+    return job;
+}
+
+std::shared_ptr<const storms::Regime> Simulation::StormJob::run() {
+    const Orbit o(params);
+    drivers.orbit = &o;
+    climate->freeze(time_years, drivers);
+    drivers.orbit = nullptr;
+    return storms::Regime::make(*climate, o, params, seed, 0.0);
+}
+
 void Simulation::show_season() {
     if (!climate_->frozen()) return;
     const Orbit o = orbit();
@@ -1800,6 +1826,7 @@ bool Simulation::load(const uint8_t *data, size_t size, std::string &error) {
         // exactly as the commit recorded them.
         const Orbit o = orbit();
         climate_->freeze(species_.emerged_years, drivers(o));
+        make_storms();
         build_society_world();
         name_places(society_, society_world_);
         if (version < 61) populate_wildlife(false);  // (its animals were never counted: from here on they are)
@@ -2101,6 +2128,7 @@ void Simulation::emerge() {
     // The planet freezes here: the climate keeps this state, and its seasons
     // play back from a year recorded now (decision 1).
     climate_->freeze(species_.emerged_years, drivers(o));
+    make_storms();
     society_ = Society{};
     society_.ore_rule = static_cast<uint8_t>(std::clamp(config_.ore_rule, 0, 1));
     society_.sea_level_m = params_.ocean_level_m;
@@ -2264,6 +2292,7 @@ void Simulation::build_society_world() {
         for (const Society::Road &r : society_.roads) roads.push_back(r.cell);
         society_world_.set_roads(roads);
     }
+    society_world_.set_storms(storms_);
     sync_powers(society_, society_world_);  // Powers That Grow: great springs and passes
     living::sync_living(society_, society_world_, era_years_);  // Living Resources: the wild ranges on this world
     settle_known_land(society_, society_world_);  // planetwide: the known land's counts on this world

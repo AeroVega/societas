@@ -318,6 +318,9 @@ void SimCore::_bind_methods() {
     ClassDB::bind_method(D_METHOD("set_speed", "index"), &SimCore::set_speed);
     ClassDB::bind_method(D_METHOD("set_earth_units", "earth"), &SimCore::set_earth_units);
     ClassDB::bind_method(D_METHOD("set_playtest", "aid", "on", "era_years"), &SimCore::set_playtest, DEFVAL(0.0));
+    ClassDB::bind_method(D_METHOD("weather_frame", "delta"), &SimCore::weather_frame);
+    ClassDB::bind_method(D_METHOD("weather_at", "direction"), &SimCore::weather_at);
+    ClassDB::bind_method(D_METHOD("storm_track", "id"), &SimCore::storm_track);
     ClassDB::bind_method(D_METHOD("beasts_near", "direction", "within_km"), &SimCore::beasts_near);
     ClassDB::bind_method(D_METHOD("beast_traces_near", "direction", "within_km"), &SimCore::beast_traces_near);
     ClassDB::bind_method(D_METHOD("beasts_everywhere"), &SimCore::beasts_everywhere);

@@ -310,6 +310,14 @@ public:
     static constexpr int kFrozenSamples = 12;
     void freeze(double t, const ClimateDrivers &drivers);
     bool frozen() const { return !base_.empty(); }
+    // The recorded year itself, for the storms (climate/storms.h): one field at sample k of kFrozenSamples
+    // (phase k / kFrozenSamples of the orbit), a value for each coarse cell. Null before freeze().
+    enum class YearField : int32_t {
+        SeaTemperature = 0, LandTemperature = 1, SeaIce = 2, Snow = 3, Moisture = 4, Rain = 5,
+        WindEast = 15, WindNorth = 16, Rising = 17
+    };
+    const float *year_sample(YearField field, int k) const;
+    const std::vector<float> &surface_height() const { return surface_height_m_; }
     // Shows the frozen climate at `year_phase` (0 to 1 of the orbit, from
     // perihelion), or its annual state. Does nothing when the fields shown
     // would not change.

@@ -21,6 +21,7 @@ var sky_life: SkyLife            # birds by day, fireflies after dark
 var beast_view: BeastView        # the legendary beasts, if the world has any, near the camera
 var wildlife: WildlifeView       # the animals near the ground
 var falls_view: FallsView        # the water, foam and mist of the waterfalls close by
+var weather_view: WeatherView   # the storms alive now, for the clouds, the air and the sounds
 var air: AirView                  # the sky, clouds, haze and weather close to the land
 var world_env: WorldEnvironment
 var ui: Control
@@ -457,6 +458,9 @@ func _setup_environment() -> void:
 	_land_contact.visible = false
 	add_child(_land_contact)
 	GraphicsQuality.apply(get_viewport(), env, sun_light)
+	weather_view = WeatherView.new()
+	weather_view.setup(self)
+	add_child(weather_view)
 	air = AirView.new()
 	air.setup(self)
 	add_child(air)
@@ -2084,6 +2088,7 @@ func _update_sun() -> void:
 	_sync_lighting_and_globals(sun, day_night)
 	moon_view.sun_dir = sun
 	moon_view.advance(delta, not paused, Game.settings.reduce_motion)
+	weather_view.advance(delta)
 	event_view.advance(delta, flow_time, sun, day_night, Game.settings.reduce_motion)
 	flow_view.advance(delta, flow_time, Game.settings.reduce_motion)
 	if society_view:

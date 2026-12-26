@@ -15,6 +15,7 @@
 #include "societas/sim/eon.h"
 #include "societas/sim/land_tools.h"
 #include "societas/sim/legends.h"
+#include "societas/climate/storms.h"
 #include "societas/sim/living.h"
 #include "societas/sim/ledger.h"
 #include "societas/sim/news.h"
@@ -418,6 +419,9 @@ public:
     const NameBook &names() const { return names_; }
     // The year's weather field (cached per year); with the ground, its cold
     // summers come from the planet's great eruptions (sim/upheaval.h).
+    // The storms the planet's climate makes (climate/storms.h), on the era clock; null before they are set.
+    void set_storms(std::shared_ptr<const storms::Regime> regime) { storms_ = std::move(regime); }
+    const storms::Regime *storms() const { return storms_.get(); }
     const WeatherYear &year(int32_t year_index);
     // Between seasons (one thread, no readers): keep only the latest years' fields.
     void trim_years();
@@ -589,6 +593,7 @@ private:
     std::vector<std::pair<int32_t, float>> pass_list_;
     std::vector<float> shun_;                          // per cell, empty: none
     std::vector<std::pair<int32_t, float>> shun_list_;
+    std::shared_ptr<const storms::Regime> storms_;
     std::shared_ptr<const legends::Habitats> habitats_;
     double sail_days(int c) const;                     // a sea or great lake cell under sail
     mutable std::vector<double> landmass_km2_;

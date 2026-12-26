@@ -322,6 +322,10 @@ struct Snapshot {
     // `water_behind`, the land has changed since and a new one is on its way.
     std::shared_ptr<const PlanetWater> water;
     bool water_behind = false;
+    // The storms of this climate (climate/storms.h), and their clock: the planet's own years (`weather_years`)
+    // and how many pass a second (0: paused). Null until the first is made.
+    std::shared_ptr<const storms::Regime> storms;
+    double weather_years = 0.0, weather_rate = 0.0;
     // Which blocks of ground changed (GroundWatch).
     std::shared_ptr<const std::vector<uint32_t>> ground_counts;
 
@@ -546,6 +550,19 @@ private:
         std::shared_ptr<const Snapshot> from;
         uint64_t key = 0, planet = 0;
     };
+    // The storms of a climate still being shaped, made on a thread of their own (Part 1).
+    void storms_loop();
+    void follow_storms(const std::shared_ptr<Snapshot> &snap, uint64_t climate_serial);  // under sim_mutex_
+    std::thread storms_thread_;
+    std::mutex storms_mutex_;
+    std::condition_variable storms_wake_;
+    std::unique_ptr<Simulation::StormJob> storms_job_;   // under storms_mutex_, as the next four
+    uint64_t storms_job_planet_ = 0;
+    bool storms_stop_ = false, storms_busy_ = false;
+    std::shared_ptr<const storms::Regime> storms_done_;
+    uint64_t storms_planet_ = 0;                         // the planet storms_done_ is of
+    uint64_t storms_climate_ = 0;                        // (sim thread) the climate last asked for
+    std::chrono::steady_clock::time_point storms_asked_{};
     void water_loop();
     void follow_water(const std::shared_ptr<Snapshot> &snap, uint64_t climate_serial);  // publishes the last survey, asks for the next
     void watch_ground(Snapshot &snap, double tolerance_m);
