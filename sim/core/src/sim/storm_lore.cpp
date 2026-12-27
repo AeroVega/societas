@@ -620,7 +620,8 @@ void apply(Ctx &x, const storm_lore::Due &due) {
                      (l.tally_villages > 1 ? thousands(l.tally_villages) + " villages of " + them : town(*g)) +
                      (ex.surge > 0.0 ? ", and the sea came over the low shore" : ex.flood ? ", and the river rose behind it" : "") + ".";
         told->effect = sentence(l.tally_dead >= 1.0 ? people_words(l.tally_dead) + " died" : std::string("no one died")) +
-                       (l.tally_lost >= 1.0 ? "; " + food_words(l.tally_lost) + " was lost or spent on rebuilding." : ".");
+                       (l.tally_lost >= 1.0 ? "; " + food_words(l.tally_lost) + " was lost or spent on rebuilding."
+                                             : l.tally_dead >= 1.0 ? "." : ", and little was lost.");
         told->next = ready ? "They rebuild. What they had learned kept many alive."
                            : "They rebuild, with the food they have left. What comes before such a storm will be remembered.";
         told->has_after = true;
