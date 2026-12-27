@@ -29,6 +29,9 @@
 #   {"storm": "cyclone" | "front" | "thunder" | "monsoon" | "dust" | "any", "distance": d, "tilt"?, "heading"?, "pick"?: n, "min"?: strength}
 #                                              frames the nth strongest storm of a kind, running time on for one if there is none
 #   {"storms": true}                           prints the storms alive
+#   {"to_year": y}                             runs time on to that year
+#   {"group": id, "distance": d, "tilt"?, "heading"?}   looks at where a settlement is drawn
+#   {"track": storm id}                        prints a storm's whole track (SimCore.storm_track)
 #   {"sky": "name"}                            prints the weather where the camera looks and what the air pass draws of it
 #   {"quiet": bool}                            hides every panel and dialog
 #   {"frames": "name", "count": n}             every frame drawn, as JPGs: run Godot with --fixed-fps 60 for an exact film
@@ -211,6 +214,23 @@ func _name_them(mode := NameDialog.SANDBOX, limit := 90.0, shots := false) -> bo
 
 
 func _do(s: Dictionary) -> bool:
+	if s.has("to_year"):
+		var more := float(s["to_year"]) - float(main.state["time_years"])
+		return await _do({"run_years": more, "seconds": s.get("seconds", 5.0), "limit": s.get("limit", 120.0)}) if more > 0.0 else true
+	if s.has("group"):
+		var g: Dictionary = main.sim.get_group(int(s["group"]))
+		if g.is_empty():
+			print("tour: no group ", s["group"])
+			return false
+		main.rig.frame(main.society_view.village_site(g), float(s.get("distance", 0.001)), deg_to_rad(float(s.get("heading", 0.0))),
+			deg_to_rad(float(s["tilt"])) if s.has("tilt") else NAN)
+	if s.has("track"):
+		var t: Dictionary = main.sim.storm_track(int(s["track"]))
+		if not t.is_empty():
+			print("tour: track %s from %.4f to %.4f, peak %.0f m/s, landfall node %s" % [t["kind"], t["start_years"], t["end_years"], t["peak_ms"], t["landfall"]])
+			for i in range(0, (t["at"] as PackedVector3Array).size(), 2):
+				var d: Vector3 = t["at"][i]
+				print("tour: node %2d [%.2f, %.2f] strength %.2f wind %.0f" % [i, rad_to_deg(asin(d.y)), rad_to_deg(atan2(-d.z, d.x)), t["strength"][i], t["wind_ms"][i]])
 	if s.has("new"):
 		main.new_planet(s["new"])
 		return await _until(_planet_ready, 90.0)
