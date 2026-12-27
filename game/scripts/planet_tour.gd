@@ -32,6 +32,7 @@
 #   {"to_year": y}                             runs time on to that year
 #   {"group": id, "distance": d, "tilt"?, "heading"?}   looks at where a settlement is drawn
 #   {"track": storm id}                        prints a storm's whole track (SimCore.storm_track)
+#   {"air_now": true}                          the close weather eased in at once (AirView.settle)
 #   {"sky": "name"}                            prints the weather where the camera looks and what the air pass draws of it
 #   {"quiet": bool}                            hides every panel and dialog
 #   {"frames": "name", "count": n}             every frame drawn, as JPGs: run Godot with --fixed-fps 60 for an exact film
@@ -437,6 +438,8 @@ func _do(s: Dictionary) -> bool:
 		main.globe.set_known_shown(bool(s["charted"]))
 	if s.has("storms"):
 		_print_storms()
+	if s.has("air_now"):
+		main.air.settle()   # the weather as it is once eased in
 	if s.has("sky"):
 		_print_sky(String(s["sky"]))
 	if s.has("gpu"):
