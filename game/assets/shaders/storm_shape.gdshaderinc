@@ -72,7 +72,7 @@ float storm_dry_slot(vec2 p, float shape) {
 	float side = 0.78 * ux - 0.62 * uy;
 	float width = 0.07 + 0.05 * h2 + 0.34 * clamp(out_, 0.0, 1.0);
 	float tongue = (1.0 - smoothstep(0.45, 1.20, abs(side) / width)) * smoothstep(0.02, 0.26, out_)
-			* (1.0 - smoothstep(0.55, 0.95, out_));
+			* (1.0 - smoothstep(0.90, 1.30, out_));
 	return tongue * (1.0 - smoothstep(-0.10, -0.01, line));
 }
 
@@ -104,7 +104,7 @@ vec4 storm_front(vec2 p, float turned, float shape, float strength) {
 	float ring = 0.27 + 0.10 * h3 - 0.042 * u;
 	float thick = 0.19 + 0.08 * h1 - 0.024 * u;
 	float head = exp(-((hr - ring) * (hr - ring)) / max(thick * thick, 0.001)) * smoothstep(-0.4, 0.4, u)
-			* (1.0 - smoothstep(2.7 + 1.3 * strength, 3.9 + 1.3 * strength, u));
+			* (1.0 - smoothstep(2.2 + 0.9 * strength, 3.2 + 0.9 * strength, u));
 	// (Cloud over the low itself: a bare ring would leave a round hole there.)
 	head = max(head, 0.80 * (1.0 - smoothstep(0.10, 0.36, hr)));
 	float open = (1.0 - 0.97 * storm_dry_slot(p, shape)) * rim;

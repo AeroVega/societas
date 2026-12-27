@@ -119,7 +119,7 @@ float cloud_at(vec3 pa, vec3 pb, vec3 tw, float w, float cover, float cells, flo
 				textureLod(cloud_volume, (pb + pb.zxy * 0.17 + bend_c) * 6.1 + 0.21, 0.0).g, w);
 		float full = smoothstep(0.30, 0.68, cell);
 		float ring = 1.0 - smoothstep(0.34, 0.62, cell);
-		height += (mix(ring, full, closed) - 0.45) * 0.17 * cells;
+		height += (mix(ring, full, closed) - 0.45) * 0.12 * cells;
 	}
 	float base_h = height + (puff.g - 0.5) * 0.10;
 	if (!want_torn || base_h + 0.035 <= lo_e || base_h - 0.035 >= hi_e) {
@@ -185,7 +185,8 @@ void fragment() {
 	cover += 0.14 * smoothstep(0.55, 0.70, away) * smoothstep(0.04, 0.20, cover);
 	// A front draws the cloud round it into itself.
 	cover = mix(cover, max(cover, 0.52), storm.feed * 0.6);
-	cover = clamp(cover * (1.0 - storm.clear), 0.0, 1.0);
+	// (The cold air behind a front is the poorer for cloud: the dry slot opens into it.)
+	cover = clamp(cover * (1.0 - storm.clear) * (1.0 - 0.30 * storm.cells), 0.0, 1.0);
 	if (cloud_amount > 0.0 && cover > 0.005) {
 		vec3 base = normalize(up + storm.twist) + bend * 0.045;
 		vec3 pa = base - travel * ph.x * 18.0;

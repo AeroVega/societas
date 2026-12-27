@@ -69,7 +69,7 @@ float storm_broad(int kind, vec2 p, float turned, float shape, float radius, flo
 		float hy = p.y - 0.08;
 		float hr = length(vec2(p.x, hy));
 		float a = atan(hy, p.x) + 0.7 * log(max(hr, 0.15));
-		float curl = (1.0 - smoothstep(0.25, 0.55, hr)) * smoothstep(-0.2, 0.05, hy + 0.1);
+		float curl = (1.0 - smoothstep(0.25, 0.55, hr)) * smoothstep(-0.2, 0.05, hy + 0.1) * smoothstep(0.02, 0.16, hr);
 		float alongline = sky_noise(vec3(line * 1.9 + phase * 0.03, p.y * 0.75, seed)).r;
 		float round_low = sky_noise(vec3(cos(a) * 0.40, sin(a) * 0.40, hr * 1.2 + seed)).r;
 		return mix(alongline, round_low, curl);
@@ -270,7 +270,10 @@ Sky storms_at(vec3 up, vec3 toward, vec2 ph, float w, float px, float detail) {
 				float fibre = sky_noise(vec3(pw.x * 1.1 - flow_time * drift * 0.002, (pw.y + 0.3 * pw.x) * 3.0, way.w * 5.0)).r;
 				thin = smoothstep(0.30, 0.75, fibre) * env * present * 0.75;
 			}
-			s.clear = max(s.clear, storm_dry_slot(pw + (mid - 0.47) * 0.10, way.w) * strength * 0.92);
+			// (Dry aloft, with broken low cloud left in it: a clean cut would read as a hole.)
+			float dry = storm_dry_slot(pw + (mid - 0.47) * 0.04 + (vec2(big, big2) - 0.45) * 0.08, way.w) * strength;
+			s.clear = max(s.clear, dry * 0.70);
+			s.cells = max(s.cells, dry);
 			float line = pw.x - (0.26 - 0.6 * pw.y * pw.y);
 			float cold_air = smoothstep(0.10, 0.34, -line) * (1.0 - smoothstep(0.75, 1.15, r)) * smoothstep(0.05, -0.30, p.y);
 			s.cells = max(s.cells, cold_air * present);
