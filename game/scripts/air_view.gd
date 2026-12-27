@@ -460,6 +460,9 @@ func _weather() -> Vector4:
 			cover = lerpf(cover, sim.x, here)
 			storm = lerpf(storm, sim.y, here)
 			_want_fair = lerpf(_want_fair, sim.z, here)
+			if here > 0.5:   # nor is that cast's cloud still drawn over the place
+				_want_area = {}
+				nearest = 0.0
 		var parts := 0.0 if look.has("held") else here * float(look.get("clear", 0.0))
 		storm = maxf(storm * (1.0 - parts), wet * here)
 		_want_fair = lerpf(_want_fair, maxf(look["cloud"], 0.0), here) if look["cloud"] >= 0.0 else _want_fair

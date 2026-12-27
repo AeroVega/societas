@@ -161,6 +161,7 @@ Traps that have each cost someone a wasted round of work, for anyone changing or
 - While time runs, the sun is the world's own and a view's `sun=` is lost: a night view for the flash check must look at a place that is in the night in the save.
 - A tour can only tidally lock a planet in developer mode with the developer engine ranges on (the `developer` step). Without them the parameter is ignored without a word.
 
+- A tour `undo` after time has run did not take back a cast: the cast stays in `society.events`. Capture two casts at one place in separate runs, or read the events before trusting the second.
 - Storms run on `main.weather_view.frame.years` (planet years; in the First Light half it is the era's years). `main.state.time_years` there is Earth's age and stands still, so wait on the storms' clock there (the planet tour's `to_year`).
 - A tour that fails with a missing key from the simulation (`speed_values`) after a merge is running an old extension: rebuild first.
 - A camera tour's `distance` is the view distance in globe radii, not the height: at the automatic tilt 0.0063 is about 12 km up, 0.047 about 155 km, 0.31 about 2,000 km.
