@@ -447,7 +447,7 @@ func _segment(tree: SceneTree, label: String, speed: int, sculpt: String) -> Dic
 					actors += node.multimesh.instance_count
 			r["places"] = {"actor_instances": actors, "models": places.instances_drawn, "chunks": places._chunks.size(),
 				"towns": places.town_layouts.size(), "harbours": places.harbours.size(),
-				"roads": places._far_roads.visible and places._far_roads.mesh != null,
+				"roads": places.has_far_roads(),
 				"pending_jobs": places._jobs.size(), "pending_uploads": places._pending.size()}
 		r["main_thread"] = prof
 		worst_frames.sort_custom(func(a, b): return float(a["ms"]) > float(b["ms"]))

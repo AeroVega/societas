@@ -384,7 +384,21 @@ std::shared_ptr<const SocietyWorld::OreMap> SocietyWorld::ore_map() {
         }
     };
 
+    struct OreCand {
+        int32_t cell;
+        double fit;
+        Vec3 pos;
+    };
+    auto within_km = [&](int32_t c, const Vec3 &pc, int32_t o, const Vec3 &po, double km, double cos_hi, double cos_lo) {
+        const double dp = dot(pc, po);
+        if (dp > cos_hi) return true;
+        if (dp < cos_lo) return false;
+        return distance_km(c, o) < km;
+    };
+
     std::vector<int32_t> all_roots;
+    std::vector<Vec3> all_root_pos;
+    std::vector<OreCand> cands;
     for (const Spec &sp : specs) {
         const double u_cnt = detail::unit(detail::key_of(oseed ^ 0xC071u, static_cast<uint64_t>(sp.good), 0, 1));
         int want = 0;
@@ -399,41 +413,54 @@ std::shared_ptr<const SocietyWorld::OreMap> SocietyWorld::ore_map() {
         if (want <= 0) continue;
 
         const double min_sep = sp.spacing_km * std::min(1.0, world_scale);
-        std::vector<int32_t> chosen;
-        chosen.reserve(static_cast<size_t>(want));
-        for (int b = 0; b < want; ++b) {
-            int32_t best = -1;
-            double best_key = -std::numeric_limits<double>::infinity();
-            for (const int32_t c : land_cells) {
-                const double f = fit_of(sp.good, c);
-                if (f <= 0.0) continue;
+        const double min_ang = min_sep / radius_km_;
+        const double min_cos_hi = min_ang < kPi ? std::cos(std::max(0.0, min_ang - 1e-9)) : -2.0;
+        const double min_cos_lo = min_ang < kPi ? std::cos(std::min(kPi, min_ang + 1e-9)) : -2.0;
+        const bool rare = is_rare(sp.good);
+        const double rare_sep = std::max(60.0, cell_km_ * 2.0);
+        const double rare_ang = rare_sep / radius_km_;
+        const double rare_cos_hi = rare_ang < kPi ? std::cos(std::max(0.0, rare_ang - 1e-9)) : -2.0;
+        const double rare_cos_lo = rare_ang < kPi ? std::cos(std::min(kPi, rare_ang + 1e-9)) : -2.0;
+
+        cands.clear();
+        for (const int32_t c : land_cells) {
+            const double f = fit_of(sp.good, c);
+            if (f <= 0.0) continue;
+            const Vec3 pc = grid_->center(c);
+            if (rare) {
                 bool near = false;
-                for (const int32_t o : chosen)
-                    if (distance_km(c, o) < min_sep) {
+                for (size_t ri = 0; ri < all_roots.size(); ++ri)
+                    if (within_km(c, pc, all_roots[ri], all_root_pos[ri], rare_sep, rare_cos_hi, rare_cos_lo)) {
                         near = true;
                         break;
                     }
                 if (near) continue;
-                // Keep rare deposits from landing right on top of a copper/iron core so small ridges keep both.
-                if (is_rare(sp.good)) {
-                    for (const int32_t o : all_roots)
-                        if (distance_km(c, o) < std::max(60.0, cell_km_ * 2.0)) {
-                            near = true;
-                            break;
-                        }
-                    if (near) continue;
-                }
-                const double v = detail::unit(detail::key_of(oseed ^ (static_cast<uint64_t>(sp.good) << 12),
-                                                             static_cast<uint64_t>(b), static_cast<uint64_t>(c), 7));
-                const double key = std::log(std::max(v, 1e-300)) / f;
+            }
+            cands.push_back({c, f, pc});
+        }
+
+        for (int b = 0; b < want; ++b) {
+            int32_t best = -1;
+            double best_key = -std::numeric_limits<double>::infinity();
+            const uint64_t bseed = oseed ^ (static_cast<uint64_t>(sp.good) << 12);
+            for (const OreCand &cand : cands) {
+                const double v = detail::unit(detail::key_of(bseed, static_cast<uint64_t>(b), static_cast<uint64_t>(cand.cell), 7));
+                const double key = std::log(std::max(v, 1e-300)) / cand.fit;
                 if (key > best_key) {
                     best_key = key;
-                    best = c;
+                    best = cand.cell;
                 }
             }
             if (best < 0) break;
-            chosen.push_back(best);
+            const Vec3 best_pos = grid_->center(best);
             all_roots.push_back(best);
+            all_root_pos.push_back(best_pos);
+            if (b + 1 < want) {
+                cands.erase(std::remove_if(cands.begin(), cands.end(), [&](const OreCand &cand) {
+                                return within_km(cand.cell, cand.pos, best, best_pos, min_sep, min_cos_hi, min_cos_lo);
+                            }),
+                            cands.end());
+            }
 
             const double ur = detail::unit(detail::key_of(oseed ^ 0x4AD1u, static_cast<uint64_t>(sp.good), static_cast<uint64_t>(b), static_cast<uint64_t>(best)));
             const double radius_km = (sp.rad_min_km + (sp.rad_max_km - sp.rad_min_km) * ur) * std::min(1.15, world_scale);

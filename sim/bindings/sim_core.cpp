@@ -471,6 +471,8 @@ void SimCore::_bind_methods() {
                                   "lod0_in_km", "lod0_out_km", "lod1_min_km", "near_road_km", "force", "initial"),
                          &SimCore::assign_place_bands);
     ClassDB::bind_method(D_METHOD("build_far_road_mesh", "planet_km"), &SimCore::build_far_road_mesh);
+    ClassDB::bind_method(D_METHOD("build_far_road_buckets", "planet_km", "bucket_count"),
+                         &SimCore::build_far_road_buckets);
     ClassDB::bind_method(D_METHOD("ruin_placement", "mark_dir", "mark_cell", "rank", "extent", "rot", "toward_dir",
                                   "planet_km", "place_scale", "compute_way", "near_limit", "road_limit",
                                   "known_center", "known_radius_km", "exaggeration"),

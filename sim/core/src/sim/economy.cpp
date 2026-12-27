@@ -1132,7 +1132,6 @@ struct Net {
     std::vector<int32_t> index;  // group id -> index (or -1)
     std::vector<std::vector<std::pair<int32_t, int32_t>>> adj;  // per group index: (neighbour index, link index)
     std::vector<uint8_t> open;   // per link: usable now
-    std::vector<std::string> why;  // per link: why not
 };
 
 }  // namespace
@@ -1178,22 +1177,53 @@ std::string link_closed(Ctx &x, const TradeLink &l, const std::vector<int32_t> *
 
 namespace {
 
-Net build_net(Ctx &x) {
+bool link_is_open_fast(const Ctx &x, const TradeLink &l, const std::vector<int32_t> &index,
+                       const std::unordered_map<uint64_t, Contact *> &contacts,
+                       const std::vector<const People *> &peoples) {
+    const Society &s = x.s;
+    const int32_t ia = (l.a >= 0 && l.a < static_cast<int32_t>(index.size())) ? index[static_cast<size_t>(l.a)] : -1;
+    const int32_t ib = (l.b >= 0 && l.b < static_cast<int32_t>(index.size())) ? index[static_cast<size_t>(l.b)] : -1;
+    if (ia < 0 || ib < 0) return false;
+    const Group &a = s.groups[static_cast<size_t>(ia)];
+    const Group &b = s.groups[static_cast<size_t>(ib)];
+    if (a.survival.mobile() || b.survival.mobile()) return false;
+    if (l.path.empty() || l.path.front() != a.cell || l.path.back() != b.cell) return false;
+    if (a.people != b.people) {
+        const int32_t pa = std::min(a.people, b.people), pb = std::max(a.people, b.people);
+        const auto cit = contacts.find(pack_pair_i32(pa, pb));
+        const Contact *c = cit != contacts.end() ? cit->second : nullptr;
+        if (!c || !c->current || c->war || x.now - c->last_raid_years < peoples::kRaidYears) return false;
+    }
+    if (l.sea > 0.0) {
+        const People *p = (l.sailor >= 0 && l.sailor < static_cast<int32_t>(peoples.size()))
+                              ? peoples[static_cast<size_t>(l.sailor)]
+                              : nullptr;
+        if (!p || p->sail_since < 0.0) return false;
+        const Group &port = a.people == l.sailor ? a : b;
+        if (port.econ.timber_met < kUpkeepMet || port.econ.fiber_met < kUpkeepMet) return false;
+        if (x.now < s.storm_until) return false;
+        if (!s.stormlore.closures.empty() &&
+            (s.stormlore.closed(x.world, l.port_a >= 0 ? l.port_a : l.path.front(), x.now) ||
+             (l.port_b >= 0 && s.stormlore.closed(x.world, l.port_b, x.now))))
+            return false;
+        if (storm_year(x.world.seed(), l.port_a >= 0 ? l.port_a : l.path.front(), s.year_index())) return false;
+    }
+    if (l.river > 0.0 && !keeps_boats(a) && !keeps_boats(b)) return false;
+    return true;
+}
+
+Net build_net(Ctx &x, std::vector<int32_t> index, const std::unordered_map<uint64_t, Contact *> &contacts,
+              const std::vector<const People *> &peoples) {
     Society &s = x.s;
     Net net;
-    int32_t top = 0;
-    for (const Group &g : s.groups) top = std::max(top, g.id);
-    net.index.assign(top + 1, -1);
-    for (size_t i = 0; i < s.groups.size(); ++i) net.index[s.groups[i].id] = static_cast<int32_t>(i);
+    net.index = std::move(index);
     net.adj.assign(s.groups.size(), {});
     net.open.assign(s.links.size(), 0);
-    net.why.assign(s.links.size(), "");
     for (size_t li = 0; li < s.links.size(); ++li) {
         const TradeLink &l = s.links[li];
-        net.why[li] = link_closed(x, l, &net.index);
-        if (!net.why[li].empty()) continue;
+        if (!link_is_open_fast(x, l, net.index, contacts, peoples)) continue;
         net.open[li] = 1;
-        const int32_t ia = l.a <= top ? net.index[l.a] : -1, ib = l.b <= top ? net.index[l.b] : -1;
+        const int32_t ia = net.index[static_cast<size_t>(l.a)], ib = net.index[static_cast<size_t>(l.b)];
         net.adj[ia].emplace_back(ib, static_cast<int32_t>(li));
         net.adj[ib].emplace_back(ia, static_cast<int32_t>(li));
     }
@@ -1503,11 +1533,32 @@ void seasonal_trade(Ctx &x) {
     s.links.erase(std::remove_if(s.links.begin(), s.links.end(), [](const TradeLink &l) { return l.river > 0.0; }), s.links.end());
     RiverWater water(x, s.season, s.season_start_years, s.season_end_years());
     append_river_links(x, water);
+    int32_t top_group_id = 0;
+    for (const Group &g : s.groups) top_group_id = std::max(top_group_id, g.id);
+    std::vector<int32_t> group_index(static_cast<size_t>(top_group_id) + 1, -1);
+    for (size_t i = 0; i < s.groups.size(); ++i) group_index[static_cast<size_t>(s.groups[i].id)] = static_cast<int32_t>(i);
+    bool has_weights = false, has_bridge_aid = false;
+    for (const auto &p : s.projects) {
+        if (p.reading != 1) continue;
+        if (p.kind == Society::KeeperOfWeights) has_weights = true;
+        else if (p.kind == Society::BridgeAid) has_bridge_aid = true;
+    }
     for (TradeLink &l : s.links) {
-        l.carts = static_cast<float>(both_use(s, l, culture::kWheel));
-        l.outriggers = l.sea > 0.0 ? static_cast<float>(both_use(s, l, culture::kOutrigger)) : 0.0f;
-        l.common_measure = s.common_measure(l.a, l.b);
-        l.maintained_approach = l.land > 0.0 && std::any_of(s.projects.begin(), s.projects.end(), [&](const auto &p) {
+        const int32_t ia = (l.a >= 0 && l.a <= top_group_id) ? group_index[static_cast<size_t>(l.a)] : -1;
+        const int32_t ib = (l.b >= 0 && l.b <= top_group_id) ? group_index[static_cast<size_t>(l.b)] : -1;
+        if (ia >= 0 && ib >= 0) {
+            const Group &ga = s.groups[static_cast<size_t>(ia)];
+            const Group &gb = s.groups[static_cast<size_t>(ib)];
+            l.carts = static_cast<float>(std::min(ga.culture.use[culture::kWheel], gb.culture.use[culture::kWheel]));
+            l.outriggers = l.sea > 0.0
+                               ? static_cast<float>(std::min(ga.culture.use[culture::kOutrigger], gb.culture.use[culture::kOutrigger]))
+                               : 0.0f;
+        } else {
+            l.carts = 0.0f;
+            l.outriggers = 0.0f;
+        }
+        l.common_measure = has_weights && s.common_measure(l.a, l.b);
+        l.maintained_approach = has_bridge_aid && l.land > 0.0 && std::any_of(s.projects.begin(), s.projects.end(), [&](const auto &p) {
             return p.kind == Society::BridgeAid && p.reading == 1 &&
                    ((p.site == l.a && p.a == l.b) || (p.site == l.b && p.a == l.a)) &&
                    std::find(l.path.begin(), l.path.end(), p.b) != l.path.end();
@@ -1522,14 +1573,29 @@ void seasonal_trade(Ctx &x) {
             }
         return;
     }
-    Net net = build_net(x);
-    // Planetwide: the links between each pair of villages, found by a search
-    // of this sorted list (in link order within a pair), not a pass over them all.
+    std::unordered_map<uint64_t, Contact *> contact_by_pair;
+    contact_by_pair.reserve(s.contacts.size() * 2 + 1);
+    for (Contact &c : s.contacts) {
+        const int32_t pa = std::min(c.a, c.b), pb = std::max(c.a, c.b);
+        contact_by_pair[pack_pair_i32(pa, pb)] = &c;
+    }
+    int32_t top_people_id = 0;
+    for (const People &p : s.peoples) top_people_id = std::max(top_people_id, p.id);
+    std::vector<const People *> people_by_id(static_cast<size_t>(top_people_id) + 1, nullptr);
+    for (const People &p : s.peoples)
+        if (p.id >= 0) people_by_id[static_cast<size_t>(p.id)] = &p;
+    Net net = build_net(x, std::move(group_index), contact_by_pair, people_by_id);
+    // Planetwide: build the sorted closed-link index lazily — only closed links explain route closure or storm blocks.
     std::vector<std::array<int32_t, 3>> pair_links;  // (a, b, link index), a < b
-    pair_links.reserve(s.links.size());
-    for (size_t li = 0; li < s.links.size(); ++li) pair_links.push_back({s.links[li].a, s.links[li].b, static_cast<int32_t>(li)});
-    std::sort(pair_links.begin(), pair_links.end());
+    bool pair_links_ready = false;
     auto links_between = [&](int32_t u, int32_t v) {
+        if (!pair_links_ready) {
+            pair_links_ready = true;
+            for (size_t li = 0; li < s.links.size(); ++li)
+                if (!net.open[li])
+                    pair_links.push_back({s.links[li].a, s.links[li].b, static_cast<int32_t>(li)});
+            std::sort(pair_links.begin(), pair_links.end());
+        }
         const std::array<int32_t, 3> lo{std::min(u, v), std::max(u, v), std::numeric_limits<int32_t>::min()};
         const std::array<int32_t, 3> hi{std::min(u, v), std::max(u, v), std::numeric_limits<int32_t>::max()};
         return std::make_pair(std::lower_bound(pair_links.begin(), pair_links.end(), lo),
@@ -1862,12 +1928,6 @@ void seasonal_trade(Ctx &x) {
         const int32_t gi = net.index[static_cast<size_t>(id)];
         return gi >= 0 ? &s.groups[static_cast<size_t>(gi)] : nullptr;
     };
-    std::unordered_map<uint64_t, Contact *> contact_by_pair;
-    contact_by_pair.reserve(s.contacts.size() * 2 + 1);
-    for (Contact &c : s.contacts) {
-        const int32_t pa = std::min(c.a, c.b), pb = std::max(c.a, c.b);
-        contact_by_pair[pack_pair_i32(pa, pb)] = &c;
-    }
     auto contact_fast = [&](int32_t pa, int32_t pb) -> Contact * {
         if (pa > pb) std::swap(pa, pb);
         const auto cit = contact_by_pair.find(pack_pair_i32(pa, pb));
@@ -2224,8 +2284,13 @@ void seasonal_trade(Ctx &x) {
         std::string why;
         if (broken) {
             for (size_t h = 0; h + 1 < r.hops.size() && why.empty(); ++h)
-                for (auto [it, end] = links_between(r.hops[h], r.hops[h + 1]); it != end; ++it)
-                    if (!net.why[(*it)[2]].empty()) why = net.why[(*it)[2]];
+                for (auto [it, end] = links_between(r.hops[h], r.hops[h + 1]); it != end; ++it) {
+                    const int32_t li = (*it)[2];
+                    if (!net.open[static_cast<size_t>(li)]) {
+                        const std::string w = link_closed(x, s.links[static_cast<size_t>(li)], &net.index);
+                        if (!w.empty()) why = w;
+                    }
+                }
             if (why.empty()) why = river_changed ? "the river way has changed" : "the way between them is gone";
         }
         if (why.empty()) why = avail[net.index[r.from]][r.good] < 1.0 ? from.place + " has none to spare" : "no longer needed";
@@ -2245,8 +2310,11 @@ void seasonal_trade(Ctx &x) {
             continue;
         bool still_stormy = x.now < s.storm_until;
         for (size_t h = 0; !still_stormy && h + 1 < r.hops.size(); ++h)
-            for (auto [it, end] = links_between(r.hops[h], r.hops[h + 1]); it != end && !still_stormy; ++it)
-                still_stormy = net.why[(*it)[2]] == "storms close the sea";
+            for (auto [it, end] = links_between(r.hops[h], r.hops[h + 1]); it != end && !still_stormy; ++it) {
+                const int32_t li = (*it)[2];
+                if (!net.open[static_cast<size_t>(li)])
+                    still_stormy = link_closed(x, s.links[static_cast<size_t>(li)], &net.index) == "storms close the sea";
+            }
         if (!still_stormy) continue;
         if (Group *to = group_of(r.to)) {
             to->econ.flow.storm_blocked_goods |= (1u << r.good);

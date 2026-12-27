@@ -2212,8 +2212,16 @@ Dictionary SimCore::places_diff(const String &geo_key, const Vector3 &focus, dou
     return out;
 }
 
-Array SimCore::build_far_road_mesh(double planet_km) {
+Array SimCore::build_far_road_buckets(double planet_km, int bucket_count) {
+    const int n_buckets = std::clamp(bucket_count, 1, 64);
     Array out;
+    out.resize(n_buckets);
+    for (int bi = 0; bi < n_buckets; ++bi) {
+        Dictionary empty;
+        empty["sig"] = String("0");
+        empty["arrays"] = Array();
+        out[bi] = empty;
+    }
     std::shared_ptr<TradeViewData> trade;
     {
         std::lock_guard<std::mutex> lock(trade_mu_);
@@ -2236,16 +2244,24 @@ Array SimCore::build_far_road_mesh(double planet_km) {
     const float block_lift = 0.75f / static_cast<float>(planet_km);
     constexpr float kLiftR = 0.000080f;
 
-    PackedVector3Array verts, norms;
-    PackedVector2Array uvs;
-    PackedColorArray cols;
-    PackedInt32Array indices;
+    struct Bucket {
+        std::vector<Vector3> verts;
+        std::vector<Vector3> norms;
+        std::vector<Vector2> uvs;
+        std::vector<Color> cols;
+        std::vector<int32_t> indices;
+        AABB box;
+        bool has_box = false;
+        uint64_t hash = core::kFnvOffset;
+    };
+    std::vector<Bucket> buckets(static_cast<size_t>(n_buckets));
 
     for (size_t at = 0; at < trade->road_edges.size(); ++at) {
         const RoadEdgeEntry &e = trade->road_edges[at];
         const std::vector<Vector3> &pts = laid && laid->roads.size() == trade->road_edges.size() ? laid->roads[at].points : e.points;
         const float hw = e.paved ? paved_half : track_half;
         const Color col(1.0f, 1.0f, 1.0f, e.paved ? 1.0f : 0.0f);
+        const uint8_t paved_byte = e.paved ? 1u : 0u;
         auto over_water = [&](const Vector3 &a, const Vector3 &b) {
             const Vector3 rside = (a + b).cross(b - a).normalized() * hw;
             const Vector3 corners[4] = {
@@ -2291,42 +2307,90 @@ Array SimCore::build_far_road_mesh(double planet_km) {
                 const AABB raised(road_box.position + up * block_lift, road_box.size);
                 if (solids->overlaps(road_box.merge(raised))) continue;
             }
+            const uint32_t ix = static_cast<uint32_t>(static_cast<int32_t>(std::floor((mid.x + 2.0f) * 80.0f)));
+            const uint32_t iy = static_cast<uint32_t>(static_cast<int32_t>(std::floor((mid.y + 2.0f) * 80.0f)));
+            const uint32_t iz = static_cast<uint32_t>(static_cast<int32_t>(std::floor((mid.z + 2.0f) * 80.0f)));
+            const int bi = n_buckets == 1
+                               ? 0
+                               : static_cast<int>((ix * 73856093u ^ iy * 19349663u ^ iz * 83492791u) %
+                                                  static_cast<uint32_t>(n_buckets));
+            Bucket &bk = buckets[static_cast<size_t>(bi)];
             // Share the diagonal within each ribbon quad. Keep separate ends
             // across segments because the normals and UVs change there.
-            const int32_t base_v = static_cast<int32_t>(verts.size());
-            const int64_t base_i = indices.size();
-            indices.resize(base_i + 6);
-            int32_t *wi = indices.ptrw() + base_i;
-            wi[0] = base_v; wi[1] = base_v + 1; wi[2] = base_v + 2;
-            wi[3] = base_v + 1; wi[4] = base_v + 3; wi[5] = base_v + 2;
-            verts.resize(base_v + 4);
-            norms.resize(base_v + 4);
-            uvs.resize(base_v + 4);
-            cols.resize(base_v + 4);
-            Vector3 *wv = verts.ptrw() + base_v;
-            Vector3 *wn = norms.ptrw() + base_v;
-            Vector2 *wu = uvs.ptrw() + base_v;
-            Color *wc = cols.ptrw() + base_v;
-            wv[0] = a0; wv[1] = a1; wv[2] = b0;
-            wv[3] = b1;
+            const int32_t base_v = static_cast<int32_t>(bk.verts.size());
+            bk.indices.push_back(base_v);
+            bk.indices.push_back(base_v + 1);
+            bk.indices.push_back(base_v + 2);
+            bk.indices.push_back(base_v + 1);
+            bk.indices.push_back(base_v + 3);
+            bk.indices.push_back(base_v + 2);
+            bk.verts.push_back(a0);
+            bk.verts.push_back(a1);
+            bk.verts.push_back(b0);
+            bk.verts.push_back(b1);
             for (int v = 0; v < 4; ++v) {
-                wn[v] = up;
-                wc[v] = col;
+                bk.norms.push_back(up);
+                bk.cols.push_back(col);
             }
-            wu[0] = Vector2(-1.0f, 0.0f);
-            wu[1] = Vector2(1.0f, 0.0f);
-            wu[2] = Vector2(-1.0f, 1.0f);
-            wu[3] = Vector2(1.0f, 1.0f);
+            bk.uvs.push_back(Vector2(-1.0f, 0.0f));
+            bk.uvs.push_back(Vector2(1.0f, 0.0f));
+            bk.uvs.push_back(Vector2(-1.0f, 1.0f));
+            bk.uvs.push_back(Vector2(1.0f, 1.0f));
+            if (!bk.has_box) {
+                bk.box = AABB(a0, Vector3());
+                bk.has_box = true;
+            } else {
+                bk.box.expand_to(a0);
+            }
+            bk.box.expand_to(a1);
+            bk.box.expand_to(b0);
+            bk.box.expand_to(b1);
+            const Vector3 quad[4] = {a0, a1, b0, b1};
+            core::fnv1a(bk.hash, quad, sizeof(quad));
+            core::fnv1a(bk.hash, &paved_byte, 1);
         }
     }
-    if (verts.is_empty()) return out;
-    out.resize(Mesh::ARRAY_MAX);
-    out[Mesh::ARRAY_VERTEX] = verts;
-    out[Mesh::ARRAY_NORMAL] = norms;
-    out[Mesh::ARRAY_TEX_UV] = uvs;
-    out[Mesh::ARRAY_COLOR] = cols;
-    out[Mesh::ARRAY_INDEX] = indices;
+
+    for (int bi = 0; bi < n_buckets; ++bi) {
+        const Bucket &bk = buckets[static_cast<size_t>(bi)];
+        if (bk.verts.empty()) continue;
+        const int64_t nv = static_cast<int64_t>(bk.verts.size());
+        const int64_t ni = static_cast<int64_t>(bk.indices.size());
+        PackedVector3Array verts, norms;
+        PackedVector2Array uvs;
+        PackedColorArray cols;
+        PackedInt32Array indices;
+        verts.resize(nv);
+        norms.resize(nv);
+        uvs.resize(nv);
+        cols.resize(nv);
+        indices.resize(ni);
+        std::memcpy(verts.ptrw(), bk.verts.data(), static_cast<size_t>(nv) * sizeof(Vector3));
+        std::memcpy(norms.ptrw(), bk.norms.data(), static_cast<size_t>(nv) * sizeof(Vector3));
+        std::memcpy(uvs.ptrw(), bk.uvs.data(), static_cast<size_t>(nv) * sizeof(Vector2));
+        std::memcpy(cols.ptrw(), bk.cols.data(), static_cast<size_t>(nv) * sizeof(Color));
+        std::memcpy(indices.ptrw(), bk.indices.data(), static_cast<size_t>(ni) * sizeof(int32_t));
+        Array mesh_arrays;
+        mesh_arrays.resize(Mesh::ARRAY_MAX);
+        mesh_arrays[Mesh::ARRAY_VERTEX] = verts;
+        mesh_arrays[Mesh::ARRAY_NORMAL] = norms;
+        mesh_arrays[Mesh::ARRAY_TEX_UV] = uvs;
+        mesh_arrays[Mesh::ARRAY_COLOR] = cols;
+        mesh_arrays[Mesh::ARRAY_INDEX] = indices;
+        Dictionary entry;
+        entry["sig"] = String::num_uint64(bk.hash) + ":" + String::num_int64(nv);
+        entry["arrays"] = mesh_arrays;
+        entry["aabb"] = bk.box.grow(0.005f);
+        out[bi] = entry;
+    }
     return out;
+}
+
+Array SimCore::build_far_road_mesh(double planet_km) {
+    const Array buckets = build_far_road_buckets(planet_km, 1);
+    if (buckets.is_empty()) return Array();
+    const Dictionary first = buckets[0];
+    return first.get("arrays", Array());
 }
 
 Dictionary SimCore::ruin_placement(const Vector3 &mark_dir, int mark_cell, int rank, double extent, double rot,

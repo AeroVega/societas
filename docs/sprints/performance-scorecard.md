@@ -1,6 +1,6 @@
 # Societas performance scorecard
 
-**Latest results** are in [first descent and river images](performance-scorecard/descent.md), following [region synchronization](performance-scorecard/region.md), [interrupting individual town plans](performance-scorecard/planner.md), [interruptible settlements](performance-scorecard/interrupt.md) and the [seven-scenario review](performance-scorecard/followup.md). The original measurements below remain the historical reference.
+**Latest results** are in [follow-up after Living weather](performance-scorecard/followup-living.md), following [first descent and river images](performance-scorecard/descent.md), [region synchronization](performance-scorecard/region.md), [interrupting individual town plans](performance-scorecard/planner.md), [interruptible settlements](performance-scorecard/interrupt.md) and the [seven-scenario review](performance-scorecard/followup.md). The original measurements below remain the historical reference.
 
 ## Decision
 

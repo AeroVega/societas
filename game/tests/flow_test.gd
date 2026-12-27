@@ -1193,6 +1193,7 @@ func _age_of_life() -> void:
 		var places: PlacesView = main.society_view.places
 		_check(places._task < 0 and places._jobs.is_empty() and places._published.is_empty()
 			and places._chunks.is_empty() and places._new_ruins.is_empty() and places.ruin_sites.is_empty()
+			and places._pending_far_road_buckets.is_empty() and not places.has_far_roads()
 			and not main.sim.place_layout_cancelled(),
 			"leaving the land discards partial layouts and leaves the next batch runnable")
 		main.toggle_region_view()
@@ -2049,8 +2050,19 @@ func _check_far_view() -> void:
 	main.rig.frame(old_target, 0.085, old_heading, deg_to_rad(18.0))
 	for _i in 4:
 		await tree.process_frame
-	_check(view.scenery._mmi.has("boulders/rounded/CARD") and view.places._far_roads != null,
-		"far-view boulder CARD meshes and FarRoads node are active")
+	_check(view.scenery._mmi.has("boulders/rounded/CARD") and view.places._far_roads != null
+		and view.places._far_road_buckets.size() == PlacesView.FAR_ROAD_BUCKETS,
+		"far-view boulder CARD meshes and bucketed FarRoads node are active")
+	var mono_roads: Array = main.sim.build_far_road_mesh(float(main.state.params.radius_km))
+	var buck_roads: Array = main.sim.build_far_road_buckets(float(main.state.params.radius_km), PlacesView.FAR_ROAD_BUCKETS)
+	var mono_verts := (mono_roads[Mesh.ARRAY_VERTEX] as PackedVector3Array).size() if mono_roads.size() == Mesh.ARRAY_MAX else 0
+	var buck_verts := 0
+	for b in buck_roads:
+		var arr: Array = (b as Dictionary).get("arrays", [])
+		if arr.size() == Mesh.ARRAY_MAX:
+			buck_verts += (arr[Mesh.ARRAY_VERTEX] as PackedVector3Array).size()
+	_check(buck_roads.size() == PlacesView.FAR_ROAD_BUCKETS and buck_verts == mono_verts,
+		"far-road spatial buckets preserve the exact road vertex count")
 
 	var expected := [0.65, 0.85, 1.0]
 	var prev_far := 0.0

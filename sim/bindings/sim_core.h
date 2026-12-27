@@ -517,6 +517,7 @@ public:
                                          const godot::PackedFloat32Array &lod1_min_km,
                                          double near_road_km, bool force, bool initial);
     godot::Array build_far_road_mesh(double planet_km);
+    godot::Array build_far_road_buckets(double planet_km, int bucket_count);
     godot::Dictionary ruin_placement(const godot::Vector3 &mark_dir, int mark_cell, int rank, double extent,
                                      double rot, const godot::Vector3 &toward_dir, double planet_km,
                                      double place_scale, bool compute_way, double near_limit, double road_limit,
