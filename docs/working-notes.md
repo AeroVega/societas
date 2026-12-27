@@ -156,7 +156,8 @@ Traps that have each cost someone a wasted round of work, for anyone changing or
 - While time runs, the sun is the world's own and a view's `sun=` is lost: a night view for the flash check must look at a place that is in the night in the save.
 - A tour can only tidally lock a planet in developer mode with the developer engine ranges on (the `developer` step). Without them the parameter is ignored without a word.
 
-- Storms run on `main.weather_view.frame.years` (planet years; in the First Light half it is the era's years). `main.state.time_years` there is Earth's age and stands still, so a tour that waits on it never ends. The planet tour's `to_year` watches the storms' clock; `run_years` does not work in Part 2.
+- Storms run on `main.weather_view.frame.years` (planet years; in the First Light half it is the era's years). `main.state.time_years` there is Earth's age and stands still, so wait on the storms' clock there (the planet tour's `to_year`).
+- A tour that fails with a missing key from the simulation (`speed_values`) after a merge is running an old extension: rebuild first.
 - A camera tour's `distance` is the view distance in globe radii, not the height: at the automatic tilt 0.0063 is about 12 km up, 0.047 about 155 km, 0.31 about 2,000 km.
 - To judge a change of height for jumps, film a `fly` and compare the whole picture's mean brightness frame by frame. Several fades that each look gentle can add up inside the few kilometres the flight crosses fastest, so give them long ramps in the logarithm of the height.
 - GPU times from the tour mean nothing with vsync on: pass `--disable-vsync`.

@@ -38,8 +38,9 @@ func _init() -> void:
 
 
 # `east`, `up`: the air frame. `rain`: how hard, 0..1. `light`: what the drops catch. `lean`: the way the
-# wind carries them along the air frame's x and z, for each unit they fall.
-func update(rig: CameraRig, km: float, east: Vector3, up: Vector3, rain: float, light: Color, delta: float, lean := LEAN) -> void:
+# wind carries them along the air frame's x and z, for each unit they fall. `gale`: how hard it blows, 0..1:
+# the streaks grow long and come in gusts.
+func update(rig: CameraRig, km: float, east: Vector3, up: Vector3, rain: float, light: Color, delta: float, lean := LEAN, gale := 0.0) -> void:
 	var north := up.cross(east)
 	_carry(rig, km, east, up, north)
 	_fallen += delta * FALL_BOXES_S
@@ -74,7 +75,9 @@ func update(rig: CameraRig, km: float, east: Vector3, up: Vector3, rain: float, 
 		mat.set_shader_parameter("falls", _fallen)
 		mat.set_shader_parameter("lean", Vector3(lean.x, 0.0, -lean.y))
 		mat.set_shader_parameter("carried", Vector3(_carried.x, 0.0, -_carried.y))
-		mat.set_shader_parameter("shown", on * sqrt(share) * 0.30)
+		mat.set_shader_parameter("shown", smoothstep(0.05, 0.40, on) * sqrt(share) * 0.34)
+		mat.set_shader_parameter("hard", on)
+		mat.set_shader_parameter("gale", gale)
 		mat.set_shader_parameter("tint", light)
 
 

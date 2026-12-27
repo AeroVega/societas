@@ -64,13 +64,16 @@ vec4 air_storm(vec2 km) {
 vec4 air_storm(vec2 km) { return vec4(0.0); }
 #endif
 
+// How far the camera has risen over the rain clouds, 0..1.
+float air_overhead() { return smoothstep(3.5, 6.5, u_air_at.y); }
+
 // The cloud a place has to stand under, and the rain that falls there: showers with gaps between them.
 float air_amount(vec2 km) {
 	float own = u_air_mood.x;
 #ifdef AIR_FIELD
 	if (field_at.w > 0.0) {
 		vec4 s = air_storm(km);
-		own = mix(own, max(field_fair * (1.0 - s.a), s.r * field_deck), field_at.w);
+		own = mix(own, max(field_fair * (1.0 - s.a), s.r * field_deck * (1.0 - air_overhead())), field_at.w);
 	}
 #endif
 	return mix(own, u_air_look.x, air_area(km));

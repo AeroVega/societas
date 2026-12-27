@@ -23,8 +23,11 @@ const WIND_MOST := 3.0          # and no more than this many times as fast
 const HARDEST_MM_H := 20.0      # this much rain an hour and more is drawn and heard as the hardest
 const FIELD_PX := 96           # the picture of the storms round the view
 const FIELD_HALF_KM := Vector2(150.0, 700.0)   # how far it reaches from its middle, the least and the most
-const SHELL_GIVES_KM := Vector2(7.0, 26.0)   # over these heights the cloud shell gives way to the air pass's clouds
+const SHELL_GIVES_KM := Vector2(13.0, 30.0)   # over these heights the cloud shell gives way to the air pass's clouds
 const SHELL_KM := Vector2(3.5, 102.0)          # how high over the ground the cloud shell comes down with the camera
+const FALL_MS := 8.0              # how fast a raindrop falls: the wind against it says how far it slants
+const LEAN_MOST := 2.14           # 65 degrees from the upright
+const GALE_MS := Vector2(11.0, 24.0)   # over these winds rain turns into a gale: gusts, spray and torn cloud
 const SHELL_PER_KM := 0.15      # its height for each kilometre of the camera's
 const STEPS := [[14, 6], [22, 7], [32, 8]]   # cloud and haze steps by graphics preset
 
@@ -308,8 +311,11 @@ func update(sun: Vector3, day_night: float, altitude: float) -> void:
 	_open_up(eye, seen)
 	var day := smoothstep(-0.14, 0.12, main.rig.target.dot(sun)) if day_night > 0.5 else 1.0
 	var lean := _lean()
-	_mat.set_shader_parameter("rain_lean", lean * 1.8)
-	rain.update(main.rig, km, _east, _up, 0.0 if _no_rain else smoothstep(0.12, 0.9, mood.y) * on, Color(0.52, 0.58, 0.65) * lerpf(0.16, 1.0, day), delta if moving else 0.0, lean)
+	var gale := smoothstep(GALE_MS.x, GALE_MS.y, wind_ms()) * smoothstep(0.2, 0.6, mood.y)
+	_mat.set_shader_parameter("rain_lean", lean * 0.8)
+	_mat.set_shader_parameter("gale", 0.0 if _no_rain else gale)
+	_mat.set_shader_parameter("gale_way", lean.normalized() if lean != Vector2.ZERO else Vector2(1.0, 0.0))
+	rain.update(main.rig, km, _east, _up, 0.0 if _no_rain else mood.y * on, Color(0.52, 0.58, 0.65) * lerpf(0.30, 1.0, day), delta if moving else 0.0, lean, gale)
 	_mat.set_shader_parameter("warm", warm)
 	_mat.set_shader_parameter("clear", clear)
 	_mat.set_shader_parameter("sun_ws", sun)
@@ -338,8 +344,13 @@ func _frame_north() -> Vector3:
 # The wind in the air frame's x and z, as how far the rain leans for each unit it falls.
 func _lean() -> Vector2:
 	var way: Vector3 = _frame_east() * _wind.x + _frame_north() * _wind.y
-	var flat := Vector2(way.dot(_east), way.dot(_up.cross(_east))) / (WIND_KM_S * WIND_MOST)
-	return flat.limit_length(1.0) * 0.36
+	var flat := Vector2(way.dot(_east), way.dot(_up.cross(_east))) * (WIND_MS / WIND_KM_S / FALL_MS)
+	return flat.limit_length(LEAN_MOST)
+
+
+# The wind where the camera looks, as shown, in m/s (held between 3 and 30).
+func wind_ms() -> float:
+	return _wind.length() / WIND_KM_S * WIND_MS
 
 
 # The cloud shell hands over to this pass as the camera comes down: it sinks toward the clouds' own
@@ -360,7 +371,8 @@ func _draw_field(km: float, seen: float, moving: bool) -> float:
 	var target: Vector3 = main.rig.target
 	var flat := target - _up * target.dot(_up)
 	var looked := Vector2(flat.dot(_east), flat.dot(_up.cross(_east))) * km
-	var half := clampf(maxf(_height * 5.0, looked.length() * 2.0), FIELD_HALF_KM.x, FIELD_HALF_KM.y)
+	# (from above, the deck reaches far toward the horizon)
+	var half := clampf(maxf(_height * maxf(5.0, 30.0 * smoothstep(3.0, 8.0, _height)), looked.length() * 2.0), FIELD_HALF_KM.x, FIELD_HALF_KM.y)
 	var middle := looked * 0.6
 	_mat.set_shader_parameter("field_at", Vector4(middle.x, middle.y, half, show))
 	_mat.set_shader_parameter("field_deck", 1.0 - shell_share())
