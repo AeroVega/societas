@@ -97,9 +97,10 @@ float cloud_fine_tex(vec3 p, vec3 tw) {
 // middles). Exact bounds let clear sky and solid interiors skip fine taps.
 float cloud_at(vec3 pa, vec3 pb, vec3 tw, float w, float cover, float cells, float closed, bool want_torn, out float height) {
 	float edge = 0.775 - cover * 0.42;
-	float lo_e = edge - 0.08;
-	float hi_e = edge + 0.20;
-	const vec3 STREAKED = vec3(1.0, 2.3, 1.0);
+	float lo_e = edge - 0.05;
+	float hi_e = edge + 0.15;
+	// (Drawn out east and west, but never so far that the lumps turn to hair.)
+	const vec3 STREAKED = vec3(1.0, 1.6, 1.0);
 	float streaks = mix(cloud_tex(pa * STREAKED * 3.3, tw), cloud_tex(pb * STREAKED * 3.3, tw), w);
 	float clumps = mix(cloud_tex(pa * 8.0, tw), cloud_tex(pb * 8.0, tw), w);
 	// The long fields count for most, so fair-weather cloud comes in lines and banks with clear sea between.
@@ -118,7 +119,7 @@ float cloud_at(vec3 pa, vec3 pb, vec3 tw, float w, float cover, float cells, flo
 				textureLod(cloud_volume, (pb + pb.zxy * 0.17 + bend_c) * 6.1 + 0.21, 0.0).g, w);
 		float full = smoothstep(0.30, 0.68, cell);
 		float ring = 1.0 - smoothstep(0.34, 0.62, cell);
-		height += (mix(ring, full, closed) - 0.45) * 0.10 * cells;
+		height += (mix(ring, full, closed) - 0.45) * 0.17 * cells;
 	}
 	float base_h = height + (puff.g - 0.5) * 0.10;
 	if (!want_torn || base_h + 0.035 <= lo_e || base_h - 0.035 >= hi_e) {
@@ -154,11 +155,11 @@ void fragment() {
 	toward /= max(length(toward), 0.25);
 	float low_sun = 1.0 / clamp(sun_h + 0.10, 0.10, 1.0);
 
-	Sky storm = Sky(0.0, 0.0, 0.0, 0.0, 0.0, 0.5, 0.0, 0.0, 0.0, 0.0, 0.0, vec3(0.0), 0.0, 0.5);
+	Sky storm = Sky(0.0, 0.0, 0.0, 0.0, 0.0, 0.5, 0.0, 0.0, 0.0, 0.0, 0.0, vec3(0.0), 0.0, 0.5, 0.0, 0.0, 0.0);
 	if (cloud_amount > 0.0) {
 		vec2 sph = flow_phases(34.0);
 		float sw = abs(1.0 - 2.0 * sph.x);
-		storm = storms_at(up, toward * 0.0035 * min(low_sun, 4.0), sph * drift, mix(0.0, sw, drift), length(fwidth(up)), sky_detail);
+		storm = storms_at(up, toward * 0.0017 * min(low_sun, 3.5), sph * drift, mix(0.0, sw, drift), length(fwidth(up)), sky_detail);
 	}
 
 	// Compute cloud density first with exact hierarchical bounds so clear sky
@@ -176,20 +177,30 @@ void fragment() {
 	vec3 bend = vec3(eddy_a.r - 0.4, eddy_b.r - 0.4, eddy_a.r - eddy_b.r);
 	float gathered = smoothstep(0.18, 0.62, eddy_a.r);
 	cover *= (0.55 + 0.75 * gathered) * (1.0 - 0.3 * (1.0 - smoothstep(0.08, 0.30, cover)));
-	cover = clamp(cover * (1.0 - storm.clear) , 0.0, 1.0);
+	// The belts of the sky, on top of what the climate holds: clusters of towers along the warm middle, clearer
+	// subtropics and a busy track of weather beyond them.
+	float away = abs(up.y);
+	cover = pow(cover, 0.72) * (1.0 - 0.30 * smoothstep(0.20, 0.32, away) * (1.0 - smoothstep(0.45, 0.60, away)));
+	cover += 0.34 * (1.0 - smoothstep(0.08, 0.24, away)) * smoothstep(0.40, 0.60, eddy_b.g) * smoothstep(0.02, 0.15, cover);
+	cover += 0.14 * smoothstep(0.55, 0.70, away) * smoothstep(0.04, 0.20, cover);
+	// A front draws the cloud round it into itself.
+	cover = mix(cover, max(cover, 0.52), storm.feed * 0.6);
+	cover = clamp(cover * (1.0 - storm.clear), 0.0, 1.0);
 	if (cloud_amount > 0.0 && cover > 0.005) {
-		vec3 base = normalize(up + storm.twist) + bend * 0.13;
+		vec3 base = normalize(up + storm.twist) + bend * 0.045;
 		vec3 pa = base - travel * ph.x * 18.0;
 		vec3 pb = base - travel * ph.y * 18.0 + vec3(0.37, 0.11, 0.53);
 		float cells = v_cold_sea * far_view * step(0.7, sky_detail) * smoothstep(0.38, 0.62, eddy_b.r) * smoothstep(0.40, 0.62, eddy_a.g);
 		float closed = smoothstep(0.35, 0.65, eddy_b.r);
+		// Behind a cold front the sky breaks into cells.
+		cells = max(cells, storm.cells * far_view * step(0.7, sky_detail));
 		density = cloud_at(pa, pb, tw, w, cover, cells, closed, sky_detail > 0.6, height);
 		if (far_view > 0.0 && day_night > 0.01) {
 			float beside;
-			float step_on = 0.006 * min(low_sun, 3.0);
+			float step_on = 0.0022 * min(low_sun, 3.0);
 			float shadow = cloud_at(pa + toward * step_on, pb + toward * step_on, tw, w, cover, cells, closed, false, beside);
-			relief = clamp((height - beside) * 19.0, -1.0, 1.0) * far_view * day_night;
-			cast_on = shadow * (1.0 - density) * 0.45;
+			relief = clamp((height - beside) * 36.0, -1.0, 1.0) * far_view * day_night;
+			cast_on = shadow * (1.0 - density) * 0.32;
 		}
 	}
 
@@ -197,7 +208,7 @@ void fragment() {
 	float storm_cloud = storm.cloud;
 	float tall = storm.top;
 	float cast_storm = storm.shade * smoothstep(0.02, 0.35, storm.shade_top - tall * storm_cloud) * (1.0 - storm.dust);
-	cast_on = max(cast_on * (1.0 - storm_cloud), cast_storm * 0.62 * (1.0 - storm_cloud * 0.7));
+	cast_on = max(cast_on * (1.0 - storm_cloud), cast_storm * 0.34 * (1.0 - storm_cloud * 0.7));
 	cast_on *= far_view * day_night * smoothstep(-0.04, 0.16, sun_h) * cloud_amount;
 
 	bool nothing = density <= 0.0 && storm_cloud <= 0.0 && storm.thin <= 0.002 && storm.dust <= 0.0 && cast_on <= 0.002
@@ -236,14 +247,14 @@ void fragment() {
 		// Clouds: cover sets how much of the noise becomes cloud.
 		if (density > 0.0) {
 			// Thicker cloud is a little greyer underneath.
-			vec3 c = vec3(0.95, 0.965, 0.99) * mix(1.0, 0.84, smoothstep(0.6, 1.0, density) * cover) * lit_c;
-			// Billows are bright toward the sun and blue-grey behind.
-			vec3 shaded = mix(vec3(0.16, 0.19, 0.26), vec3(0.96, 0.92, 0.87), smoothstep(-0.80, 0.75, relief));
+			vec3 c = vec3(0.96, 0.965, 0.975) * mix(0.90, 1.0, smoothstep(0.35, 1.0, density)) * lit_c;
+			// Billows are bright toward the sun and blue-grey behind: the storms' own light.
+			vec3 shaded = mix(vec3(0.56, 0.63, 0.77), vec3(1.04, 1.01, 0.97), smoothstep(-0.9, 0.6, relief));
 			c *= mix(vec3(1.0), shaded, far_view * day_night);
 			c += vec3(0.017, 0.024, 0.042) * night * density * day_night;
 			// Under a storm's shadow.
-			c *= 1.0 - 0.4 * cast_storm * day;
-			acc = over(acc, c, density * 0.86 * cloud_amount * near_thin * mix(0.55, 1.0, limb));
+			c *= 1.0 - 0.25 * cast_storm * day;
+			acc = over(acc, c, density * 0.93 * cloud_amount * near_thin * mix(0.55, 1.0, limb));
 		}
 		if (cloud_amount > 0.0) {
 			// The storms stay plainer than the fair-weather cloud when it thins close up, so that they read.
@@ -255,15 +266,15 @@ void fragment() {
 			}
 			// The storms' thick cloud: whiter the higher it stands, shaded on the side away from the sun.
 			if (storm_cloud > 0.0) {
-				float slope = clamp((tall - storm.shade_top) * 3.2, -1.0, 1.0) * far_view * day_night;
+				float slope = clamp((tall - storm.shade_top) * 5.0, -1.0, 1.0) * far_view * day_night;
 				float hollow = smoothstep(0.55, 0.05, tall);
-				vec3 c = mix(vec3(0.80, 0.83, 0.90), vec3(1.0, 0.995, 0.985), smoothstep(0.15, 0.95, tall));
-				c *= 1.0 - 0.10 * hollow;
-				c *= mix(vec3(0.42, 0.50, 0.66), vec3(1.07, 1.03, 0.98), smoothstep(-0.9, 0.55, slope));
-				// The cells of rising air, bright toward the sun and blue-grey behind.
+				vec3 c = mix(vec3(0.80, 0.83, 0.90), vec3(0.97, 0.968, 0.962), smoothstep(0.15, 0.95, tall));
+				c *= 1.0 - 0.08 * hollow;
+				c *= mix(vec3(0.62, 0.69, 0.83), vec3(1.05, 1.025, 0.99), smoothstep(-0.9, 0.55, slope));
+				// The lumps, bright toward the sun and blue-grey behind, darker in the troughs between.
 				float bumps = clamp(storm.bump, -1.0, 1.0) * far_view * day_night;
-				c *= mix(vec3(1.0), bumps > 0.0 ? vec3(1.10, 1.08, 1.05) : vec3(0.60, 0.67, 0.80), abs(bumps));
-				c *= 0.92 + 0.16 * storm.lump;
+				c *= mix(vec3(1.0), bumps > 0.0 ? vec3(1.11, 1.09, 1.05) : vec3(0.64, 0.71, 0.84), abs(bumps));
+				c *= clamp(0.87 + (storm.lump - 0.52) * 0.75, 0.70, 1.05);
 				c *= lit_c;
 				// By night thick cloud is a dim blue-grey, and the eye a dark hole in it.
 				c += vec3(0.045, 0.062, 0.104) * night * day_night * (0.25 + 0.75 * tall) * (0.45 + 0.55 * storm.deep) * (0.75 + 0.5 * storm.lump);
@@ -317,9 +328,10 @@ void fragment() {
 			float add_a = (1.0 - exp(-1.15 * glow * billows * shine)) * 0.92 * cloud_amount;
 			acc = over(acc, bolt_c * (0.8 + 0.3 * glow), add_a);
 		}
-		if (calm_glow > 0.0 && storm.power > 0.3 && night > 0.0) {
-			float g = smoothstep(0.3, 0.8, storm.power) * smoothstep(0.12, 0.7, storm.bolt) * night * calm_glow;
-			acc = over(acc, vec3(0.34, 0.44, 0.74) * (0.7 + 0.6 * storm.lump), g * 0.42);
+		if (calm_glow > 0.0 && storm.charge > 0.0 && night > 0.0) {
+			// It follows the cloud's own cover, so it has no edges of its own.
+			float g = storm.charge * smoothstep(0.15, 1.0, storm_cloud) * (0.45 + 0.55 * tall) * night * calm_glow;
+			acc = over(acc, vec3(0.34, 0.44, 0.74) * (0.75 + 0.5 * clamp(storm.lump, 0.0, 1.0)), g * 0.36);
 		}
 		float alpha = clamp(acc.a, 0.0, 1.0) * opacity;
 		float climbed = smoothstep(passage.x, passage.y, u_camera_altitude);
