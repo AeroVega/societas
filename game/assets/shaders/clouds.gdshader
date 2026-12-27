@@ -217,7 +217,8 @@ void fragment() {
 			float reach = clamp(px * 6.0, 0.0005, 0.0022);
 			float step_on = reach * min(low_sun, 3.0);
 			float shadow = cloud_at(pa + toward * step_on, pb + toward * step_on, tw, w, cover, cells, closed, false, fine_lit, beside);
-			relief = clamp((height - beside) * 36.0 * pow(0.0022 / reach, 0.6), -1.0, 1.0) * day_night * (1.0 - 0.7 * min(cells, 1.0));  // (lit hard, cells read as squiggles)
+			relief = (height - beside) * 36.0 * pow(0.0022 / reach, 0.6);
+			relief *= inversesqrt(1.0 + relief * relief) * day_night * (1.0 - 0.7 * min(cells, 1.0));  // (lit hard, cells read as squiggles)
 			cast_on = shadow * (1.0 - density) * 0.32;
 		}
 	}
@@ -300,8 +301,9 @@ void fragment() {
 				// The lumps, bright toward the sun and blue-grey behind, darker in the troughs between.
 				// (From far off the small lumps would only speckle: their light comes up as the eye comes down.)
 				float near_lumps = 1.0 - smoothstep(0.00022, 0.00060, px);
-				float bumps = clamp(storm.bump * mix(0.65, 1.10, near_lumps), -1.0, 1.0) * day_night;
-				c *= mix(vec3(1.0), bumps > 0.0 ? vec3(1.10, 1.08, 1.05) : mix(vec3(0.66, 0.72, 0.85), vec3(0.54, 0.62, 0.79), near_lumps), abs(bumps));
+				float bumps = storm.bump * mix(0.75, 1.20, near_lumps);
+				bumps *= day_night / sqrt(1.0 + bumps * bumps);  // (A hard limit leaves flat patches that look like holes.)
+				c *= mix(vec3(1.0), bumps > 0.0 ? vec3(1.10, 1.08, 1.05) : mix(vec3(0.62, 0.66, 0.74), vec3(0.50, 0.55, 0.65), near_lumps), abs(bumps));
 				c *= clamp(mix(0.88, 0.83, near_lumps) + (storm.lump - 0.52) * mix(0.60, 1.30, near_lumps), 0.58, 1.05);
 				c *= lit_c;
 				// By night thick cloud is a dim blue-grey, and the eye a dark hole in it.

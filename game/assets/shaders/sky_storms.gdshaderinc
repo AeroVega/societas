@@ -82,6 +82,7 @@ float storm_broad(int kind, vec2 p, float turned, float shape, float radius, flo
 // (radians), so that grain finer than it is left out.
 Sky storms_at(vec3 up, vec3 toward, vec2 ph, float w, float px, float detail) {
 	Sky s = Sky(0.0, 0.0, 0.0, 0.0, 0.0, 0.5, 0.0, 0.0, 0.0, 0.0, 0.0, vec3(0.0), 0.0, 0.5, 0.0, 0.0, 0.0);
+	float held = 0.0;         // a sky the player holds clear opens the storms over it too
 	if (storm_count == 0) return s;
 	float lon = atan(-up.z, up.x);
 	float lat = asin(clamp(up.y, -1.0, 1.0));
@@ -123,7 +124,7 @@ Sky storms_at(vec3 up, vec3 toward, vec2 ph, float w, float px, float detail) {
 		sunward = storm_frame(sunward.x, sunward.y, turn.y, pole);
 		head = storm_frame(head.x, head.y, turn.y, pole);
 		if (kind == 6) {
-			s.clear = max(s.clear, storm_clears(kind, p, strength));
+			held = max(held, storm_clears(kind, p, strength));
 			continue;
 		}
 		if (kind == 0) {
@@ -376,6 +377,16 @@ Sky storms_at(vec3 up, vec3 toward, vec2 ph, float w, float px, float detail) {
 			s.power = force.z;
 		}
 		s.charge = max(s.charge, smoothstep(0.3, 0.8, force.z) * present);
+	}
+	if (held > 0.0) {
+		float left = 1.0 - held;
+		s.clear = max(s.clear, held);
+		s.cloud *= left;
+		s.thin *= left;
+		s.dust *= left;
+		s.shade *= left;
+		s.bolt *= left;
+		s.charge *= left;
 	}
 	return s;
 }

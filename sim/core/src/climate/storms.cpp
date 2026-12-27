@@ -711,6 +711,7 @@ bool at(const Storm &s, double years, double year_days, double radius_km, Now &o
 Local local(const std::vector<Now> &storms, const Vec3 &dir, double radius_km) {
     Local out;
     double most = 0.0;
+    float held = 0.0f;  // a sky the player holds clear opens the storms over it too, as the picture does
     for (const Now &n : storms) {
         const double far = angle_between(n.at, dir) * radius_km;
         if (far >= n.radius_km * 1.15) continue;
@@ -745,7 +746,10 @@ Local local(const std::vector<Now> &storms, const Vec3 &dir, double radius_km) {
             out.wind_east += static_cast<float>(wind * dot(n.heading, east));
             out.wind_north += static_cast<float>(wind * dot(n.heading, north));
         }
-        if (static_cast<int>(n.kind) == kCleared) continue;
+        if (static_cast<int>(n.kind) == kCleared) {
+            held = std::max(held, shape::storm_clears(kCleared, p, n.strength));
+            continue;
+        }
         if (n.kind == Kind::Dust) {
             out.dust = std::max(out.dust, v.x * n.strength);
         } else {
@@ -762,6 +766,7 @@ Local local(const std::vector<Now> &storms, const Vec3 &dir, double radius_km) {
             out.inside = static_cast<float>(std::clamp(1.0 - r, 0.0, 1.0));
         }
     }
+    for (float *v : {&out.cloud, &out.rain_mm_h, &out.lightning, &out.dust}) *v *= 1.0f - held;
     return out;
 }
 
