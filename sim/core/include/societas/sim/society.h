@@ -413,6 +413,13 @@ public:
     int ore_rule() const { return ore_rule_; }
     void set_overburden(const Society &s);
     Outcrop outcrop(int cell, double river_ratio = 1.0);
+    // Hold one immutable ore map for the parallel pass, between edits.
+    // Only the river cover varies with this season's flow.
+    auto outcrop_reader() {
+        return [this, map = ore_rule_ == 1 ? ore_map() : nullptr](int cell, double flow) {
+            return read_outcrop(cell, flow, map.get());
+        };
+    }
     // What a cell would give with a river of `flow_km3` through it (sprint 7's river tool; not cached).
     LandYield yield_with_flow(int cell, double flow_km3) const;
     double distance_km(int a, int b) const;
@@ -680,6 +687,7 @@ private:
         }
     } ore_cache_;
     std::shared_ptr<const OreMap> ore_map();
+    Outcrop read_outcrop(int cell, double river_ratio, const OreMap *map);
     uint64_t generation_ = 0;
     uint64_t road_revision_ = 0;
     uint64_t pass_serial_ = 0;

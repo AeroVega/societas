@@ -42,19 +42,41 @@ TEST_CASE("cost of a saved world (diagnostic)" * doctest::skip()) {
     Simulation sim;
     std::string error;
     REQUIRE(sim.load(bytes.data(), bytes.size(), error));
+    REQUIRE(sim.locked());
+    // Reproduce the old camera-dependent workload separately from the full
+    // simulation. Both use the same seed, saved state, commands and elapsed years.
+    if (const char *view = std::getenv("SOCIETAS_COST_VIEW")) {
+        const std::string mode(view);
+        REQUIRE((mode == "home" || mode == "away" || mode == "orbit"));
+        const Vec3 home = sim.society_world().home();
+        sim.set_diagnostic_aggregate_view(mode == "away" ? home * -1.0 : home, mode == "orbit" ? 1.0 : 0.0);
+    }
     sim.apply(Command::set_attention(static_cast<int32_t>(Attention::Never)));
     sim.apply(Command::set_speed(society::kLastSpeedIndex));
     sim.apply(Command::set_paused(false));
-    const double t0 = sim.time_years();
+    const double t0 = sim.era_years();
     std::printf("loaded: %zu groups, %.0f people\n", sim.society().groups.size(), sim.society().population());
     const auto a = std::chrono::steady_clock::now();
-    while (sim.time_years() - t0 < years) {
+    while (sim.era_years() - t0 < years) {
         sim.step();
         if (sim.paused()) sim.apply(Command::set_paused(false));
     }
     const double s = std::chrono::duration<double>(std::chrono::steady_clock::now() - a).count();
+    const double elapsed = sim.era_years() - t0;
+    const auto &soc = sim.society();
+    const auto merged = std::count_if(soc.groups.begin(), soc.groups.end(), [](const Group &g) { return g.merged; });
+    std::printf("COST years=%.9f ms=%.4f groups=%zu people=%.6f merged=%zu records=%zu annals=%zu state=%llu\n",
+                elapsed, s * 1000.0, soc.groups.size(), soc.population(), static_cast<size_t>(merged), soc.record.size(),
+                soc.annals.size(), static_cast<unsigned long long>(sim.state_hash()));
+    if (const char *out = std::getenv("SOCIETAS_COST_OUT")) {
+        const auto end = sim.save();
+        std::ofstream file(out, std::ios::binary);
+        file.write(reinterpret_cast<const char *>(end.data()), static_cast<std::streamsize>(end.size()));
+        file.close();
+        REQUIRE(file.good());
+    }
     std::printf("ran %.0f years in %.1f s: %.2f simulated years a second, %.0f ms a year; now %zu groups, %.0f people\n", years, s,
-                years / s, 1000.0 * s / years, sim.society().groups.size(), sim.society().population());
+                elapsed / s, 1000.0 * s / elapsed, sim.society().groups.size(), sim.society().population());
 }
 
 #ifdef _WIN32
@@ -146,6 +168,8 @@ TEST_CASE("where a saved world's years go (diagnostic)" * doctest::skip()) {
     const std::vector<uint8_t> bytes((std::istreambuf_iterator<char>(in)), std::istreambuf_iterator<char>());
     REQUIRE(!bytes.empty());
     const double years = std::getenv("SOCIETAS_YEARS") ? std::atof(std::getenv("SOCIETAS_YEARS")) : 20.0;
+    // Only the stack-sampled simulation below can opt into historical aggregates.
+    // The runner always measures the current game, with every region in full.
     // SOCIETAS_VIEW: "home" (the homeland) or "lat,lon" in degrees: the camera's view, so
     // regions far from it are aggregates (sim/aggregates.h). Unset: every region in full.
     const char *view_text = std::getenv("SOCIETAS_VIEW");
@@ -169,12 +193,6 @@ TEST_CASE("where a saved world's years go (diagnostic)" * doctest::skip()) {
         runner.push(Command::set_attention(static_cast<int32_t>(Attention::Never)));
         runner.push(Command::set_speed(society::kLastSpeedIndex));
         runner.push(Command::set_paused(false));
-        if (view_text) {
-            Simulation probe;
-            std::string probe_error;
-            REQUIRE(probe.load(bytes.data(), bytes.size(), probe_error));
-            runner.set_view(true, view_of(probe), reach_km / probe.society_world().radius_km());
-        }
         runner.run_ticks_now(0);
         double total = 0.0, publish = 0.0;
         const int n = 10;
@@ -192,7 +210,7 @@ TEST_CASE("where a saved world's years go (diagnostic)" * doctest::skip()) {
     sim.apply(Command::set_attention(static_cast<int32_t>(Attention::Never)));
     sim.apply(Command::set_speed(society::kLastSpeedIndex));
     sim.apply(Command::set_paused(false));
-    if (view_text) sim.set_view(true, view_of(sim), reach_km / sim.society_world().radius_km());
+    if (view_text) sim.set_diagnostic_aggregate_view(view_of(sim), reach_km / sim.society_world().radius_km());
     const double t0 = sim.era_years();
     const auto start = std::chrono::steady_clock::now();
     StackSampler sampler;

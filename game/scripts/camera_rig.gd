@@ -709,8 +709,7 @@ func ray_origin(screen_pos: Vector2) -> Vector3:
 
 # How far the screen reaches over the ground from the point looked at
 # (radians): the farthest of its corners and edges' middles on the globe, or
-# the horizon where one looks past it. The simulation keeps the land this far
-# from the view in full (Simulation Pace, sim/aggregates.h).
+# the horizon where one looks past it.
 func reach() -> float:
 	if camera == null:
 		return 0.0

@@ -1140,6 +1140,48 @@ int homes_step(double population) {
 
 }  // namespace
 
+static uint64_t land_site_key(const core::Group &g, int64_t land_serial, int64_t river_moves) {
+    const int uphill = g.above_flood() ? g.uphill : -1;
+    uint64_t key = core::kFnvOffset;
+    core::fnv1a(key, &g.cell, sizeof(g.cell));
+    core::fnv1a(key, &uphill, sizeof(uphill));
+    core::fnv1a(key, &land_serial, sizeof(land_serial));
+    core::fnv1a(key, &river_moves, sizeof(river_moves));
+    core::fnv1a(key, &g.site_rule, sizeof(g.site_rule));
+    core::fnv1a(key, &g.toward, sizeof(g.toward));
+    const uint8_t settled = g.survival.mobile() ? 0 : 1;  // a camp that settles gets its outlying places
+    core::fnv1a(key, &settled, 1);
+    return key;
+}
+
+void SimCore::prefetch_land_sites() {
+    const auto snap = current_snapshot();
+    if (!snap || !snap->grid) return;
+    std::shared_ptr<const RiverMaskMirror> water;
+    {
+        std::lock_guard<std::mutex> lock(spatial_mu_);
+        water = river_mask_;
+    }
+    if (!water) return;
+    const auto &groups = snap->society.groups;
+    const auto land = snap->society.land_serial();
+    std::vector<SiteChoice> choices(groups.size());
+    core::parallel_for(static_cast<int>(groups.size()), core::parallel_threads(), [&](int begin, int end) {
+        for (int i = begin; i < end; ++i) {
+            const auto &g = groups[i];
+            if (g.cell < 0 || g.cell >= snap->grid->cell_count()) continue;
+            choices[i].group_id = g.id;
+            choices[i].key = land_site_key(g, land, snap->society.next_river_move);
+            choose_site_and_outlying(*snap, g, water.get(), !g.survival.mobile(), choices[i].site, choices[i].outlying);
+        }
+    }, 8);
+    std::lock_guard<std::mutex> lock(settle_mu_);
+    prefetched_sites_ = std::move(choices);
+    prefetched_planet_ = snap->planet_serial;
+    prefetched_grid_ = snap->grid_generation;
+    prefetched_water_ = water;
+}
+
 bool SimCore::prepare_land_sites(int64_t land_serial, int64_t river_moves) {
     const auto snap = current_snapshot();
     if (!snap->grid) return false;
@@ -1202,26 +1244,24 @@ bool SimCore::prepare_land_sites(int64_t land_serial, int64_t river_moves) {
         Vector3 site;
         std::vector<Vector3> outlying;
     };
+    std::vector<SiteChoice> choices;
     std::vector<DirtySite> dirty;
     std::vector<int32_t> removed_ids;
     std::unordered_set<int32_t> alive_ids;
     alive_ids.reserve(groups.size() * 2);
     {
         std::lock_guard<std::mutex> lock(settle_mu_);
+        // Paused worlds still publish snapshots. Reuse only the same planet,
+        // grid and river mirror, then validate each group with the normal key.
+        choices.swap(prefetched_sites_);
+        if (!water || prefetched_planet_ != snap->planet_serial || prefetched_grid_ != snap->grid_generation ||
+            prefetched_water_.lock() != water)
+            choices.clear();
         for (size_t gi = 0; gi < groups.size(); ++gi) {
             const auto &g = groups[gi];
             if (g.cell < 0 || g.cell >= n_cells) continue;
             alive_ids.insert(g.id);
-            const int uphill = g.above_flood() ? g.uphill : -1;
-            uint64_t key = core::kFnvOffset;
-            core::fnv1a(key, &g.cell, sizeof(g.cell));
-            core::fnv1a(key, &uphill, sizeof(uphill));
-            core::fnv1a(key, &land_serial, sizeof(land_serial));
-            core::fnv1a(key, &river_moves, sizeof(river_moves));
-            core::fnv1a(key, &g.site_rule, sizeof(g.site_rule));
-            core::fnv1a(key, &g.toward, sizeof(g.toward));
-            const uint8_t settled = g.survival.mobile() ? 0 : 1;  // a camp that settles gets its outlying places
-            core::fnv1a(key, &settled, 1);
+            const uint64_t key = land_site_key(g, land_serial, river_moves);
             auto kit = site_keys_.find(g.id);
             if (kit == site_keys_.end() || kit->second != key) {
                 dirty.push_back(DirtySite{gi, g.id, key, Vector3(), {}});
@@ -1248,6 +1288,14 @@ bool SimCore::prepare_land_sites(int64_t land_serial, int64_t river_moves) {
             [&](int begin, int end) {
                 for (int i = begin; i < end; ++i) {
                     DirtySite &d = dirty[static_cast<size_t>(i)];
+                    if (d.group_idx < choices.size()) {
+                        auto &choice = choices[d.group_idx];
+                        if (choice.group_id == d.group_id && choice.key == d.key) {
+                            d.site = choice.site;
+                            d.outlying = std::move(choice.outlying);
+                            continue;
+                        }
+                    }
                     const core::Group &g = groups[d.group_idx];
                     choose_site_and_outlying(*snap, g, water.get(), !g.survival.mobile(), d.site, d.outlying);
                 }
@@ -1436,7 +1484,7 @@ void SimCore::lay_out_places(const PackedInt32Array &group_ids) const {
         [&](int begin, int end) {
             for (int i = begin; i < end; ++i) {
                 const Place &p = places[static_cast<size_t>(i)];
-                place_plans_.get(*snap, p.cell, -1, p.site, water.get(), p.ground, p.homes);
+                place_plans_.get(*snap, p.cell, -1, p.site, water.get(), p.ground, p.homes, &place_layout_cancelled_);
             }
         },
         1);
@@ -1531,6 +1579,7 @@ void SimCore::clear_village_sites() {
         village_site_overrides_.clear();
         outlying_sites_.clear();
         site_keys_.clear();
+        prefetched_sites_.clear();
         mark_sites_.clear();
         sites_land_ = -1;
         sites_rivers_ = -1;
@@ -2190,6 +2239,7 @@ Array SimCore::build_far_road_mesh(double planet_km) {
     PackedVector3Array verts, norms;
     PackedVector2Array uvs;
     PackedColorArray cols;
+    PackedInt32Array indices;
 
     for (size_t at = 0; at < trade->road_edges.size(); ++at) {
         const RoadEdgeEntry &e = trade->road_edges[at];
@@ -2241,27 +2291,32 @@ Array SimCore::build_far_road_mesh(double planet_km) {
                 const AABB raised(road_box.position + up * block_lift, road_box.size);
                 if (solids->overlaps(road_box.merge(raised))) continue;
             }
-            const int64_t base_v = verts.size();
-            verts.resize(base_v + 6);
-            norms.resize(base_v + 6);
-            uvs.resize(base_v + 6);
-            cols.resize(base_v + 6);
+            // Share the diagonal within each ribbon quad. Keep separate ends
+            // across segments because the normals and UVs change there.
+            const int32_t base_v = static_cast<int32_t>(verts.size());
+            const int64_t base_i = indices.size();
+            indices.resize(base_i + 6);
+            int32_t *wi = indices.ptrw() + base_i;
+            wi[0] = base_v; wi[1] = base_v + 1; wi[2] = base_v + 2;
+            wi[3] = base_v + 1; wi[4] = base_v + 3; wi[5] = base_v + 2;
+            verts.resize(base_v + 4);
+            norms.resize(base_v + 4);
+            uvs.resize(base_v + 4);
+            cols.resize(base_v + 4);
             Vector3 *wv = verts.ptrw() + base_v;
             Vector3 *wn = norms.ptrw() + base_v;
             Vector2 *wu = uvs.ptrw() + base_v;
             Color *wc = cols.ptrw() + base_v;
             wv[0] = a0; wv[1] = a1; wv[2] = b0;
-            wv[3] = a1; wv[4] = b1; wv[5] = b0;
-            for (int v = 0; v < 6; ++v) {
+            wv[3] = b1;
+            for (int v = 0; v < 4; ++v) {
                 wn[v] = up;
                 wc[v] = col;
             }
             wu[0] = Vector2(-1.0f, 0.0f);
             wu[1] = Vector2(1.0f, 0.0f);
             wu[2] = Vector2(-1.0f, 1.0f);
-            wu[3] = Vector2(1.0f, 0.0f);
-            wu[4] = Vector2(1.0f, 1.0f);
-            wu[5] = Vector2(-1.0f, 1.0f);
+            wu[3] = Vector2(1.0f, 1.0f);
         }
     }
     if (verts.is_empty()) return out;
@@ -2270,6 +2325,7 @@ Array SimCore::build_far_road_mesh(double planet_km) {
     out[Mesh::ARRAY_NORMAL] = norms;
     out[Mesh::ARRAY_TEX_UV] = uvs;
     out[Mesh::ARRAY_COLOR] = cols;
+    out[Mesh::ARRAY_INDEX] = indices;
     return out;
 }
 
@@ -2351,7 +2407,11 @@ Dictionary SimCore::ruin_placement(const Vector3 &mark_dir, int mark_cell, int r
         const auto key = site_keys.find(lt.group->id);
         if (out_km > kRuinTownKm || key == site_keys.end()) continue;
         const int homes = homes_step(lt.group->population);
-        const auto plan = place_plans_.get(s, lt.group->cell, -1, lt.dir, rmask.get(), key->second, homes);
+        // A ruin may be the first request for this neighbour's full footprint.
+        // It belongs to the same discardable layout as the village prefetch.
+        const auto plan = place_plans_.get(s, lt.group->cell, -1, lt.dir, rmask.get(), key->second, homes,
+                                            &place_layout_cancelled_);
+        if (!plan) return {};
         const std::vector<Vector3> discs = footprint(*plan, homes);
         Vector3 up, north, east;
         frame_at(lt.dir, up, north, east);
@@ -2372,6 +2432,7 @@ Dictionary SimCore::ruin_placement(const Vector3 &mark_dir, int mark_cell, int r
             b = std::atan2(static_cast<double>(from_toward.dot(north)), static_cast<double>(from_toward.dot(east)));
         }
         while (out_km < kRuinTownKm && built(at)) {
+            if (place_layout_cancelled()) return {};
             out_km += 0.02;
             at = dry_site(offset_dir(lt.dir, north, east, std::cos(b) * out_km, std::sin(b) * out_km, 1.0, planet_km));
         }

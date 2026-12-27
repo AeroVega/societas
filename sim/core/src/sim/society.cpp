@@ -3981,13 +3981,16 @@ void step_season(Ctx &x) {
             for (int i = begin; i < end; ++i)
                 if (!s.groups[i].merged) weather[i] = world.season_weather(weather_cell[i], yi, s.season, from, to, s.events);
         }, 32);
-        parallel_for(static_cast<int>(near_rock.size()), 64, [&](int begin, int end) {
-            for (int j = begin; j < end; ++j) {
-                const int c = near_rock[j].first;
-                const double flow = world.drainage().river(c) ? world.season_weather(c, yi, s.season, from, to, s.events).river : 1.0;
-                near_rock[j].second = world.outcrop(c, flow);
-            }
-        }, 64);
+        if (!near_rock.empty()) {
+            const auto read_rock = world.outcrop_reader();
+            parallel_for(static_cast<int>(near_rock.size()), 64, [&](int begin, int end) {
+                for (int j = begin; j < end; ++j) {
+                    const int c = near_rock[j].first;
+                    const double flow = world.drainage().river(c) ? world.season_weather(c, yi, s.season, from, to, s.events).river : 1.0;
+                    near_rock[j].second = read_rock(c, flow);
+                }
+            }, 64);
+        }
     }
     // Phase 3: one weather sample per occupied merged region (instead of per village) so off-screen
     // villages experience the same seasonal winters, floods and droughts without per-village overhead.

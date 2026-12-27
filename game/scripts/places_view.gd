@@ -210,7 +210,8 @@ var _upgraded_l6_set := {}
 var _road_solids: AssetClearance
 var _solid_dirty := false
 var _last_solid_sig := ""
-var _ranges_key := ""
+var _range_radius := -1.0
+var _range_quality := -1
 var _scan_ms := 0
 var _scan_eye := Vector3.ZERO
 var _scan_forward := Vector3.ZERO
@@ -225,6 +226,7 @@ var _near_roads_sig := ""
 var _slots := {}                    # completed chunks by slot
 var _jobs: Array = []               # slots to lay out again: [slot, sig, kind, data, distance, ...]
 var _task := -1
+var _release_task := -1
 var _built := 0
 var _publish_at := 0
 var _published_ms := 0
@@ -354,6 +356,7 @@ func _make(key: String, mat: ShaderMaterial, mesh: Mesh = null) -> void:
 	inst.custom_aabb = AABB(Vector3(-1.3, -1.3, -1.3), Vector3(2.6, 2.6, 2.6))
 	add_child(inst)
 	_mmi[key] = inst
+	_range_quality = -1
 	var base_key := key.substr(0, key.length() - 5)
 	var bounds := mm.mesh.get_aabb()
 	if _model_bounds.has(base_key):
@@ -415,22 +418,54 @@ static func _tier_name(item_key: String) -> String:
 
 
 func _exit_tree() -> void:
-	_join_batch()
+	_join_batch(true)
+	_join_release()
 
 
-func _join_batch() -> void:
+func _join_release() -> void:
+	if _release_task >= 0:
+		WorkerThreadPool.wait_for_task_completion(_release_task)
+		_release_task = -1
+
+
+static func _release_layout(retired: Array) -> void:
+	retired.clear()
+
+
+# Only clear and teardown discard every partial result. Normal publication
+# always consumes a complete batch. Join before resetting the native mirrors.
+func _interrupted() -> bool:
+	return _ctx.sim.place_layout_cancelled()
+
+
+func _join_batch(discard := false) -> void:
 	if _task >= 0:
+		if discard:
+			# One latched signal reaches both the script and parallel native plans.
+			main.sim.set_place_layout_cancelled(true)
 		WorkerThreadPool.wait_for_task_completion(_task)
+		if discard:
+			main.sim.set_place_layout_cancelled(false)
 		_task = -1
 
 
 func clear() -> void:
-	_join_batch()
-	_new_chunks.clear()
+	var started := Time.get_ticks_usec()
+	_join_batch(true)
+	main._prof("places_join", started)
+	# Retain the outgoing CPU buffers until all live references below have
+	# been reset. Releasing the last references can take a whole frame.
+	# Keep at most one retired layout and never pass scene or GPU objects.
+	var retired := []
+	if not _slots.is_empty() or not _jobs.is_empty():
+		_join_release()
+		retired = [_slots, _solids, _structure_solids, _road_solids, _village_layouts,
+			_jobs, _ctx.get("activity"), _new_chunks, _published]
+	_new_chunks = {}
 	_new_ruins.clear()
 	_ports.clear()
 	_port_layouts.clear()
-	_published.clear()
+	_published = {}
 	_chunks_dirty = false
 	_focus = Vector3.ZERO
 	_layout_due = {}
@@ -447,8 +482,8 @@ func clear() -> void:
 	_tier_masks = PackedInt32Array()
 	_scan_eye = Vector3.ZERO
 	_scan_forward = Vector3.ZERO
-	_slots.clear()
-	_jobs.clear()
+	_slots = {}
+	_jobs = []
 	_ctx = {}
 	_due = {}
 	_near.clear()
@@ -479,18 +514,21 @@ func clear() -> void:
 	_structure_solids = null
 	_road_solids = null
 	_solid_dirty = false
-	_village_layouts.clear()
+	_village_layouts = {}
 	_near_slots.clear()
 	_near_focus = Vector3.ZERO
 	_town_ways.clear()
 	_harbour_layouts.clear()
 	town_layouts.clear()
 	layouts_serial += 1
+	if not retired.is_empty():
+		_release_task = WorkerThreadPool.add_task(_release_layout.bind(retired), false, "release old place layout")
 	for k in _mmi:
 		var inst := _mmi[k] as MultiMeshInstance3D
 		inst.multimesh.instance_count = 0
 		inst.visible = false
 	instances_drawn = 0
+	main._prof("places_clear", started)
 
 
 func forget_layout() -> void:
@@ -1105,13 +1143,18 @@ func _prepare_jobs() -> void:
 		if j[2] in ["village", "cache", "near"]:
 			ids.append(j[3])
 	var groups := {}
+	if _interrupted():
+		return
 	for entry in _ctx.sim.get_groups_for_layout(ids):
 		groups[entry.group.id] = entry.group
 		_ctx.activity[entry.group.id] = entry.activity
 	for j in _jobs:
 		if j[2] in ["village", "cache", "near"]:
 			j[3] = groups.get(j[3], {})
-	_ctx["road_edges"] = _ctx.sim.get_trade_road_edges()
+	# The roads job fetches its own edges. Don't materialize the network
+	# for every layout, especially those discarded during a flight.
+	if _interrupted():
+		return
 	var sea_ports := {}
 	for landing in _ctx.sim.get_sea_landings():
 		sea_ports[landing.group_id] = true
@@ -1138,6 +1181,8 @@ func _lay_out_ahead() -> void:
 
 
 func _build_batch() -> void:
+	if _interrupted():
+		return
 	if _ctx.prepare:
 		_ctx.prepare = false
 		_prepare_jobs()
@@ -1145,10 +1190,14 @@ func _build_batch() -> void:
 	_built = 0
 	_laid_out = 0
 	while _built < _jobs.size() and Time.get_ticks_usec() - t0 < BATCH_US:
+		if _interrupted():
+			return
 		var j: Array = _jobs[_built]
 		var slot: String = j[0]
 		if j[2] == "village" and _built >= _laid_out:
 			_lay_out_ahead()
+			if _interrupted():
+				return
 		if _solids == null:
 			_solids = AssetClearance.new(SOLID_STEP_KM / _planet_km)
 		if _structure_solids == null:
@@ -1202,17 +1251,23 @@ func _build_batch() -> void:
 				_ports.clear()
 				_port_layouts.clear()
 				_harbours(items, stretches, biomes, unit, list)
+				if _interrupted():
+					return
 				var split := _filter_harbour_items(items, slot)
 				items = split[0]
 				_place(split[1])
 			"ruin":
 				_ruin(j[3][0], j[3][1], j[3][2], items, biomes, unit, list)
+				if _interrupted():
+					return
 				items = _on_land(items, slot)
 			"roads":
 				# The roads are laid in pieces across frames.
 				if not _roads_part(j, t0, BATCH_US):
 					break
 				list = j[7]
+		if _interrupted():
+			return
 		_jobs[_built] = null # release the job and its group data on this worker
 		_built += 1
 		_place(items)
@@ -1221,6 +1276,8 @@ func _build_batch() -> void:
 		_chunks_dirty = true
 		if j[2] == "near":
 			_publish_at = mini(_publish_at, _published_ms + NEAR_PUBLISH_MS)   # what the camera looks at doesn't wait for the rest
+	if _interrupted():
+		return
 	if not _new_chunks.is_empty():
 		_slots.merge(_new_chunks, true)
 		_new_chunks.clear()
@@ -1249,6 +1306,8 @@ func _build_batch() -> void:
 	var road_tbit := 1 << TIERS.keys().find("road")
 	var kbuf: Array[int] = []
 	for ci in nc:
+		if ci % 128 == 0 and _interrupted():
+			return
 		var ch: Dictionary = chunks[ci]
 		var bounds: AABB = ch.bounds
 		centres[ci] = bounds.get_center()
@@ -1277,12 +1336,16 @@ func _build_batch() -> void:
 		"harbours": harbours_copy, "harbour_layouts": harbour_layouts_copy, "town_layouts": merged_town_layouts,
 		"solid_dirty": _solid_dirty}
 	if _solid_dirty and _solids != null:
+		if _interrupted():
+			return
 		# The near layer stands on its places' own ground (SimCore::sync_farm_layout), which nothing else is put on.
 		var boxes := _solids.export_boxes("n")
 		_ctx.sim.sync_solid_clearance(clearance_serial + 1, 0.5 / _planet_km, boxes[0], boxes[1])
 		_published["solid_boxes"] = boxes
 		_solid_dirty = false
 	if _far_roads_dirty:
+		if _interrupted():
+			return
 		_far_roads_dirty = false
 		var boxes := _road_solids.export_boxes()
 		_ctx.sim.sync_road_clearance(clearance_serial + 1, 6.0 / _planet_km, boxes[0], boxes[1])
@@ -2039,6 +2102,8 @@ func _ruin(m: Dictionary, rank: int, stood: Vector3, items: Array, biomes: Packe
 	var placement: Dictionary = _ctx.sim.ruin_placement(stood, cell, rank, extent, rot,
 		m.get("toward_direction", Vector3.ZERO), _planet_km, PLACE_SCALE, (int(m.get("works", 0)) & WORK_ROAD) != 0,
 		RUIN_NEAR_UNITS, RUIN_ROAD_UNITS, known[0], known[1], _ctx.exag)
+	if _interrupted():
+		return
 	var at: Vector3 = placement.at
 	var f := RegionView.frame_at(at)
 	var biome := SceneryView._biome(biomes, cell)
@@ -2165,6 +2230,8 @@ func _harbours(items: Array, stretches: Array, biomes: PackedByteArray, unit: fl
 	const STEEP_M := 26.0  # drawn metres the ground may climb in the first 90 m from a harbour's water
 	var known: Array = _ctx.known
 	for key in landings:
+		if _interrupted():
+			return
 		var e: Dictionary = landings[key]
 		var g: Dictionary = by_id.get(e.group_id, {})
 		var start: Vector3 = _site_of(g) if not g.is_empty() else e.land
@@ -2931,6 +2998,8 @@ func _roads_part(job: Array, t0: int, budget: int) -> bool:
 	var unit := SceneryAssets.KM_PER_M / _planet_km
 	var i: int = job[6]
 	while i < n_edges:
+		if i % 64 == 0 and _interrupted():
+			return false
 		if Time.get_ticks_usec() - t0 >= budget:
 			job[6] = i
 			return false
@@ -2972,6 +3041,8 @@ func _roads_part(job: Array, t0: int, budget: int) -> bool:
 	_far_roads_dirty = true
 	_solid_dirty = true
 	for bk in buckets:
+		if _interrupted():
+			return false
 		var bucket: Array = buckets[bk]
 		var chunk := _chunk((bucket[0] as Vector3).normalized(), {}, true)
 		chunk["bounds"] = (bucket[2] as AABB).grow(2.0 / _planet_km)
@@ -3331,8 +3402,7 @@ func _process(_delta: float) -> void:
 		main.sim.sync_village_food_texture(_food_tex)
 		if _task < 0:
 			_planet_km = _due.params.radius_km
-		if "%.1f|%.2f" % [_planet_km, GraphicsQuality.range_scale()] != _ranges_key:
-			_set_ranges()
+		_set_ranges()
 		_layout_due = _due
 		_due = {}
 	for l6 in main.region_view.pop_upgraded_l6():
@@ -3791,8 +3861,14 @@ func set_shadow_altitude(altitude: float) -> void:
 
 # Each node's distance band in world units (lod_near, lod_far, foliage_blend, fade_out).
 func _set_ranges() -> void:
+	# Camera band changes still reassign visible chunks. Only a new radius
+	# or preset changes the model ranges. Altitude updates casters separately.
+	var quality := GraphicsQuality.level()
+	if _planet_km == _range_radius and quality == _range_quality:
+		return
+	_range_radius = _planet_km
+	_range_quality = quality
 	var rs := GraphicsQuality.range_scale()
-	_ranges_key = "%.1f|%.2f" % [_planet_km, rs]
 	_shadow_lod0_nodes.clear()
 	for mk in _mmi:
 		var key := String(mk)

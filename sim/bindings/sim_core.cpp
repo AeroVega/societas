@@ -431,6 +431,7 @@ void SimCore::_bind_methods() {
     ClassDB::bind_method(D_METHOD("clouds_shown"), &SimCore::clouds_shown);
     ClassDB::bind_method(D_METHOD("snow_shown"), &SimCore::snow_shown);
     ClassDB::bind_method(D_METHOD("sync_land_sites", "land_serial", "river_moves"), &SimCore::sync_land_sites);
+    ClassDB::bind_method(D_METHOD("prefetch_land_sites"), &SimCore::prefetch_land_sites);
     ClassDB::bind_method(D_METHOD("prepare_land_sites", "land_serial", "river_moves"), &SimCore::prepare_land_sites);
     ClassDB::bind_method(D_METHOD("commit_land_sites"), &SimCore::commit_land_sites);
     ClassDB::bind_method(D_METHOD("get_label_candidates", "cached_key", "known_center", "known_radius_km",
@@ -440,6 +441,8 @@ void SimCore::_bind_methods() {
     ClassDB::bind_method(D_METHOD("clear_village_sites"), &SimCore::clear_village_sites);
     ClassDB::bind_method(D_METHOD("outlying_places", "group_id"), &SimCore::outlying_places);
     ClassDB::bind_method(D_METHOD("town_plan", "group_id", "k"), &SimCore::town_plan);
+    ClassDB::bind_method(D_METHOD("set_place_layout_cancelled", "stop"), &SimCore::set_place_layout_cancelled);
+    ClassDB::bind_method(D_METHOD("place_layout_cancelled"), &SimCore::place_layout_cancelled);
     ClassDB::bind_method(D_METHOD("lay_out_places", "group_ids"), &SimCore::lay_out_places);
     ClassDB::bind_method(D_METHOD("near_places", "focus", "range_km"), &SimCore::near_places);
     ClassDB::bind_method(D_METHOD("place_on_ground", "dir"), &SimCore::place_on_ground);
@@ -570,7 +573,6 @@ void SimCore::_bind_methods() {
     ClassDB::bind_method(D_METHOD("run_to_event"), &SimCore::run_to_event);
     ClassDB::bind_method(D_METHOD("run_until", "goal"), &SimCore::run_until);
     ClassDB::bind_method(D_METHOD("set_tool_preview", "tool", "direction", "turn"), &SimCore::set_tool_preview, DEFVAL(0));
-    ClassDB::bind_method(D_METHOD("set_view", "direction", "reach"), &SimCore::set_view, DEFVAL(0.0));
     ClassDB::bind_method(D_METHOD("move_river", "direction"), &SimCore::move_river);
     ClassDB::bind_method(D_METHOD("shape_land", "direction", "raise", "step_m", "rings"), &SimCore::shape_land, DEFVAL(0));
     ClassDB::bind_method(D_METHOD("choose_mode", "mode"), &SimCore::choose_mode);
@@ -830,10 +832,6 @@ void SimCore::run_to_event() { runner_->push(core::Command::of(core::CommandType
 void SimCore::run_until(int goal) { runner_->push(core::Command::run_until(goal)); }
 void SimCore::set_tool_preview(int tool, const Vector3 &direction, int turn) {
     runner_->set_preview(tool, direction.length() > 1e-9 ? core::normalize(to_core(direction)) : core::Vec3{0.0, 0.0, 1.0}, turn);
-}
-
-void SimCore::set_view(const Vector3 &direction, double reach) {
-    if (direction.length() > 1e-9) runner_->set_view(true, core::normalize(to_core(direction)), reach);
 }
 
 void SimCore::move_river(const Vector3 &direction) {

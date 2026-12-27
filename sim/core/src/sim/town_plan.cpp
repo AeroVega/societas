@@ -71,9 +71,10 @@ public:
     Planner(const TownSite &site, const TownGround &ground, int homes)
         : site_(site), ground_(ground), want_(std::clamp(homes, 0, kMostPlots)) {}
 
-    TownPlan run() {
+    TownPlan run(const std::atomic<bool> *cancel) {
         begin();
         while (!tips_.empty() && homes_older_than(tips_.top().turn()) < want_) {
+            if (cancel && cancel->load(std::memory_order_relaxed)) return {};
             Tip t = tips_.top();
             tips_.pop();
             if (t.fill) fill(t);
@@ -505,7 +506,9 @@ float TownPlan::age_of(int homes_built) const {
     return homes[std::min(homes.size(), static_cast<size_t>(homes_built)) - 1].age;
 }
 
-TownPlan plan_town(const TownSite &site, const TownGround &ground, int homes) { return Planner(site, ground, homes).run(); }
+TownPlan plan_town(const TownSite &site, const TownGround &ground, int homes, const std::atomic<bool> *cancel) {
+    return Planner(site, ground, homes).run(cancel);
+}
 
 int home_plots(double people) {
     if (people <= 0.0) return 0;

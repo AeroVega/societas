@@ -561,7 +561,7 @@ TEST_CASE("a generation's jump on a saved world, timed (diagnostic)" * doctest::
     std::printf("%s: loads as %s, year %.0f, %zu villages\n", path, play_mode_name(sim.play_mode()), sim.era_years(),
                 sim.society().groups.size());
     sim.apply(Command::set_attention(static_cast<int32_t>(Attention::Never)));
-    if (std::getenv("SOCIETAS_VIEW")) sim.set_view(true, sim.species().origin, 1000.0 / sim.params().radius_km);
+    if (std::getenv("SOCIETAS_VIEW")) sim.set_diagnostic_aggregate_view(sim.species().origin, 1000.0 / sim.params().radius_km);
     sim.apply(Command::choose_mode(static_cast<int32_t>(PlayMode::Sandbox)));
     const double from = sim.era_years();
     const size_t villages = sim.society().groups.size();

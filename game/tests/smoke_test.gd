@@ -173,12 +173,50 @@ func _initialize() -> void:
 	_check_otherworlds(state)
 	_check_flight_stability()
 	_check_lifecycle_and_async_regressions(sim)
+	_check_observation()
 	if _failures == 0:
 		print("PASS")
 		quit(0)
 	else:
 		print("FAILED: ", _failures)
 		quit(1)
+
+
+func _check_observation() -> void:
+	var sim: RefCounted = ClassDB.instantiate("SimCore")
+	sim.new_planet({"seed": 7, "start_mode": "seeded", "presets": {}, "grid_level": 6, "climate_level": 5})
+	sim.run_ticks_now(0)
+	sim.commit()
+	sim.run_ticks_now(0)
+	sim.fetch_snapshot()
+	var start: Dictionary = sim.get_state()
+	_check(start.get("locked", false), "a seeded society for the observation check")
+	if not start.get("locked", false):
+		return
+	var home: Vector3 = start.species.direction
+	var world: PackedByteArray = sim.save_bytes()
+	var reference := PackedByteArray()
+	for target in [Vector3.ZERO, home, -home]:
+		sim.load_bytes(world)
+		sim.run_ticks_now(0)
+		sim.fetch_snapshot()
+		sim.set_attention(0)
+		sim.set_speed(9)
+		sim.set_paused(false)
+		sim.set_watched_cell(-1 if target == Vector3.ZERO else sim.cell_at(target))
+		# Exercise the old camera bridge as well if it is ever reintroduced.
+		if sim.has_method("set_view"):
+			sim.call("set_view", home if target == Vector3.ZERO else target, 1.0 if target == Vector3.ZERO else 0.0)
+		sim.run_ticks_now(12)
+		sim.fetch_snapshot()
+		var end: Dictionary = sim.get_state()
+		_check(end.get("message", "error") == "" and end.era_years > start.era_years, "time advanced after reload")
+		var result: PackedByteArray = sim.save_bytes()
+		if reference.is_empty():
+			reference = result
+			_check(reference.size() > 1000, "a populated save for observation comparisons")
+		else:
+			_check(result == reference, "identical world and history from orbit, home and far away")
 
 
 func _collect_resources(dir_path: String, out: PackedStringArray) -> void:

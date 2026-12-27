@@ -53,9 +53,12 @@ const PART2_SEGMENTS := [
 	# once a segment, the camera following its goal as it follows the wheel.
 	["Part 2, 1 year/s, zoom from orbit to the land and back", 1.0, "zoom"],
 	["Part 2, 1 year/s, planetwide flight", 1.0, "fly"],
+	["Part 2, 1 year/s, village streets", 1.0, "street"],
 ]
 
 var main: Node
+var _street := Vector3.ZERO
+var _stops: Array[Vector3] = []
 
 
 func run(main_node: Node, out_path: String) -> void:
@@ -69,12 +72,15 @@ func run(main_node: Node, out_path: String) -> void:
 	var results := []
 	var t_start := Time.get_ticks_usec()
 	var part1 := not OS.get_cmdline_user_args().has("--part2-only")
+	var late := ""
 	var only := ""  # --only=<text> picks segments in either part by label
 	for a in OS.get_cmdline_user_args():
 		if a.begins_with("--segment-seconds="):
 			segment_seconds = clampf(float(a.trim_prefix("--segment-seconds=")), 3.0, 60.0)
 		elif a.begins_with("--only="):
 			only = a.trim_prefix("--only=")
+		elif a.begins_with("--part2-save="):
+			late = a.trim_prefix("--part2-save=")
 	for seg in (SEGMENTS if part1 else []):
 		if only != "" and not String(seg[0]).contains(only):
 			continue
@@ -86,15 +92,19 @@ func run(main_node: Node, out_path: String) -> void:
 		results.append(await _segment(tree, seg[0], seg[1] if seg[1] is int else main.part2_speed(seg[1]), seg[2]))
 	var part2_segments := PART2_SEGMENTS.filter(func(seg): return only == "" or String(seg[0]).contains(only))
 	if not part2_segments.is_empty():
-		var late := ""
-		for a in OS.get_cmdline_user_args():
-			if a.begins_with("--part2-save="):
-				late = a.trim_prefix("--part2-save=")
 		if late != "":
 			await _load_part2(tree, late)
 		else:
 			await _enter_part2(tree)
 		_reading_tools()
+		# Pick the route on the loaded world, before different machines can advance
+		# different numbers of years at top speed.
+		if part2_segments.any(func(seg): return seg[2] in ["fly", "street"]):
+			var groups: Array = main.groups()
+			if not groups.is_empty():
+				var biggest: Dictionary = groups.reduce(func(a, b): return a if a.population >= b.population else b)
+				_street = main.society_view.village_site(biggest)
+			_stops = _flight_stops(main.state.species.direction, groups)
 		for seg in part2_segments:
 			results.append(await _segment(tree, seg[0], seg[1] if seg[1] is int else main.part2_speed(seg[1]), seg[2]))
 	main.set_tool(-1)
@@ -104,6 +114,8 @@ func run(main_node: Node, out_path: String) -> void:
 		r.erase("frames_ms")
 	var report := {
 		"date": Time.get_datetime_string_from_system(),
+		"build": SimCore.build_info(),
+		"part2_sha256": FileAccess.get_sha256(late) if late != "" else null,
 		"cpu": OS.get_processor_name(),
 		"cpu_threads": OS.get_processor_count(),
 		"gpu": RenderingServer.get_video_adapter_name(),
@@ -113,6 +125,11 @@ func run(main_node: Node, out_path: String) -> void:
 		"viewport": "%dx%d" % [main.get_viewport().get_visible_rect().size.x, main.get_viewport().get_visible_rect().size.y],
 		"window_mode": DisplayServer.window_get_mode(),
 		"vsync": "disabled",
+		"profile": main.profiling,
+		"dismiss_naming": OS.get_cmdline_user_args().has("--dismiss-naming"),
+		"street": str(_street),
+		"flight_stops": str(_stops),
+		"warmup_seconds": WARMUP_SECONDS,
 		"grid_level": main.state.get("grid_level", -1),
 		"cells": main.state.get("cell_count", -1),
 		"climate_level": main.state.get("climate_level", -1),
@@ -196,10 +213,31 @@ func _load_part2(tree: SceneTree, path: String) -> void:
 			sites += 1
 	main.travel.over(at)
 	await tree.create_timer(2.0).timeout
+	# Supplementary unobstructed play check. Keep the original saved-world
+	# path intact so historical scorecards remain reproducible.
+	if OS.get_cmdline_user_args().has("--dismiss-naming") and main.name_dialog.is_open:
+		main.name_dialog._close()
 	print("part 2 benchmark world (from %s): %d people in %d groups, %d peoples, %d old village sites, year %d" % [
 		path, int(main.state["society"]["population"]), main.state["society"]["group_count"],
 		main.state["society"]["peoples"].size(), sites,
 		int(main.state["era_years"]) + 1])
+
+
+func _flight_stops(home: Vector3, groups: Array) -> Array[Vector3]:
+	var stops: Array[Vector3] = [home]
+	for _k in 2:
+		var best := Vector3.ZERO
+		var best_d := -1.0
+		for g in groups:
+			var d := 1e9
+			for stop in stops:
+				d = minf(d, stop.angle_to(g.direction))
+			if d > best_d:
+				best_d = d
+				best = g.direction
+		if best != Vector3.ZERO and best_d > 0.1:
+			stops.append(best)
+	return stops
 
 
 var _proc_sum := 0.0
@@ -221,6 +259,7 @@ func _segment(tree: SceneTree, label: String, speed: int, sculpt: String) -> Dic
 	var last_version := -1
 	var start := Time.get_ticks_usec()
 	var prev := start
+	var first_interval_ms := -1.0
 	var overlay := 0
 	var last_overlay_switch := 0.0
 	var last_stroke := 0.0
@@ -229,7 +268,8 @@ func _segment(tree: SceneTree, label: String, speed: int, sculpt: String) -> Dic
 	var undos := 0
 	var last_event := -100.0
 	var events := 0
-	var part2 := sculpt in ["homeland", "orbit", "tool", "river", "close", "regional", "zoom", "fly"]
+	var part2 := sculpt in ["homeland", "orbit", "tool", "river", "close", "regional", "zoom", "fly", "street"]
+	var first_year := float(main.state.get("era_years", 0.0))
 	if part2:
 		if sculpt == "orbit" and main.region_view.close:
 			main.toggle_region_view()
@@ -237,22 +277,7 @@ func _segment(tree: SceneTree, label: String, speed: int, sculpt: String) -> Dic
 			main.come_down(true, main.region_view.center)
 		main.set_tool(0 if sculpt == "tool" else (main.RIVER_TOOL if sculpt == "river" else -1))
 	var home: Vector3 = main.state.get("species", {}).get("direction", Vector3.UP)
-	var fly_stops: Array[Vector3] = [home]
-	if sculpt == "fly":
-		var all_groups: Array = main.groups()
-		for _k in 2:
-			var best := Vector3.ZERO
-			var best_d := -1.0
-			for g in all_groups:
-				var gd: Vector3 = g["direction"]
-				var md := 1e9
-				for stp in fly_stops:
-					md = minf(md, stp.angle_to(gd))
-				if md > best_d:
-					best_d = md
-					best = gd
-			if best != Vector3.ZERO and best_d > 0.1:
-				fly_stops.append(best)
+	var fly_stops := _stops
 	var fly_leg := -1
 	var worst_frames: Array = []
 	var prev_phases := {}
@@ -261,6 +286,9 @@ func _segment(tree: SceneTree, label: String, speed: int, sculpt: String) -> Dic
 	while true:
 		await tree.process_frame
 		var now := Time.get_ticks_usec()
+		# Keep the transition visible even if it finishes inside the warmup.
+		if first_interval_ms < 0.0:
+			first_interval_ms = (now - start) / 1000.0
 		var t := (now - start) / 1e6
 		if t >= segment_seconds:
 			break
@@ -310,7 +338,9 @@ func _segment(tree: SceneTree, label: String, speed: int, sculpt: String) -> Dic
 		prev = now
 		if main.state.get("paused", false) and part2:
 			main.set_paused(false)
-		if sculpt in ["homeland", "tool", "river"]:
+		if sculpt == "street":
+			main.rig.frame(_street if _street != Vector3.ZERO else home, 0.32 / float(main.state.params.radius_km), t * TAU / 30.0, deg_to_rad(16.0))
+		elif sculpt in ["homeland", "tool", "river"]:
 			# Around the homeland, low over the land, coming closer and going higher.
 			main.rig.frame(home, 0.07 + 0.035 * sin(t * 0.4), t * TAU / 20.0, deg_to_rad(32.0 + 12.0 * sin(t * 0.5)))
 			if sculpt in ["tool", "river"]:
@@ -381,6 +411,7 @@ func _segment(tree: SceneTree, label: String, speed: int, sculpt: String) -> Dic
 			publish.append(tm["publish_ms"])
 			terrain.append(tm["terrain_ms"])
 	var r := _stats(frames)
+	r["first_interval_ms"] = first_interval_ms
 	r["label"] = label
 	r["speed_index"] = speed
 	r["sim_tick_ms_avg"] = _avg(tick)
@@ -398,6 +429,17 @@ func _segment(tree: SceneTree, label: String, speed: int, sculpt: String) -> Dic
 			var e: Array = main.profile[k]
 			prof[k] = {"avg_ms": e[0] / maxi(e[2], 1), "max_ms": e[1], "calls": e[2]}
 		if part2:
+			# Count only completed CPU staging images. Never read a worker's live box.
+			var view: SocietyView = main.society_view
+			if view._river_gpu_task < 0:
+				var held_bytes := 0
+				if not view._river_gpu_box.is_empty():
+					var data: Dictionary = view._river_gpu_box[0].get("data", {})
+					for key in ["grid_img", "segs_img"]:
+						var img: Image = data.get(key)
+						if img != null:
+							held_bytes += img.get_data_size()
+				r["river_staging_bytes"] = held_bytes
 			var places: PlacesView = main.society_view.places
 			var actors := 0
 			for node in main.society_view.town_activity.get_children():
@@ -414,6 +456,13 @@ func _segment(tree: SceneTree, label: String, speed: int, sculpt: String) -> Dic
 		r["worst_frames"] = worst_frames
 		main.profile = {}
 	if part2:
+		r["terrain_requested"] = main.region_view._terrain_vis
+		r["terrain_visible"] = main.region_view._terrain.is_visible_in_tree()
+		r["terrain_tiles"] = main.region_view._tiles.size()
+		r["naming_dialog"] = main.name_dialog.is_open
+		r["start_year"] = first_year
+		r["end_year"] = float(main.state.era_years)
+		r["years_per_second"] = (r.end_year - first_year) / ((Time.get_ticks_usec() - start) / 1e6)
 		r["people"] = int(main.state.get("society", {}).get("population", 0))
 		r["groups"] = main.state.get("society", {}).get("group_count", 0)
 		main.set_tool_target(Vector3.ZERO)
@@ -426,6 +475,8 @@ func _segment(tree: SceneTree, label: String, speed: int, sculpt: String) -> Dic
 	r["render_cpu_ms"] = _render_cpu_sum / maxf(1.0, _proc_n)
 	r["static_memory_mb"] = Performance.get_monitor(Performance.MEMORY_STATIC) / (1024.0 * 1024.0)
 	r["peak_memory_mb"] = Performance.get_monitor(Performance.MEMORY_STATIC_MAX) / (1024.0 * 1024.0)
+	var video := Performance.get_monitor(Performance.RENDER_VIDEO_MEM_USED)
+	r["video_memory_mb"] = video / 1048576.0 if video > 0.0 else null
 	_gpu_sum = 0.0
 	_render_cpu_sum = 0.0
 	_proc_sum = 0.0
@@ -466,12 +517,23 @@ func _stats(frames: PackedFloat64Array) -> Dictionary:
 	var worst_sum := 0.0
 	for i in worst:
 		worst_sum += sorted[n - 1 - i]
+	var hitches := {}
+	for limit in [33, 50, 100]:
+		var durations := []
+		for ms in frames:
+			if ms > limit:
+				durations.append(ms)
+		hitches[str(limit)] = {"count": durations.size(), "total_ms": durations.reduce(func(a, b): return a + b, 0.0),
+				"durations_ms": durations}
 	return {
 		"frames": n,
+		"measured_ms": total,
+		"hitches": hitches,
 		"avg_fps": 1000.0 * n / total,
 		"low_1pct_fps": 1000.0 * worst / worst_sum,
 		"avg_frame_ms": total / n,
 		"p50_frame_ms": sorted[int(0.5 * (n - 1))],
+		"p95_frame_ms": sorted[int(0.95 * (n - 1))],
 		"p99_frame_ms": sorted[int(0.99 * (n - 1))],
 		"max_frame_ms": sorted[n - 1],
 		"frames_over_16_7ms": frames.size() - _count_below(sorted, 16.7),
