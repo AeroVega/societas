@@ -5556,6 +5556,12 @@ Dictionary SimCore::build_state_impl(bool include_bulk) const {
     else
         for (const char *n : core::kSpeedNames) speed_names.push_back(n);
     d["speed_names"] = speed_names;
+    PackedFloat64Array speed_values;  // years a second, by the same index
+    if (s.era == core::Era::Intelligence)
+        for (double v : core::society::kSpeeds) speed_values.push_back(v);
+    else
+        for (double v : core::kSpeeds) speed_values.push_back(v);
+    d["speed_values"] = speed_values;
     d["speed_years_per_second"] = s.speed_years_per_second;
     d["achieved_years_per_second"] = s.achieved_years_per_second;  // the pace time really keeps (-1: not known)
 
