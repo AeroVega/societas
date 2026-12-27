@@ -258,7 +258,7 @@ func update(sun: Vector3, day_night: float, altitude: float) -> void:
 		_plain = mood
 		_own_rain = mood.y
 		_fair = mood.x
-		_bolts = 0.0
+		_bolts = mood.y if mood.y > 0.45 else 0.0   # a held storm thunders, for the flash check
 		_area_on = 0.0
 	else:
 		mood = mood.lerp(_want, ease)
