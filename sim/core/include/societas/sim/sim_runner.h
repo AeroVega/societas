@@ -411,9 +411,6 @@ public:
     // The cell whose explanation each snapshot carries (-1 for none). Setting
     // it publishes a fresh snapshot soon, even while paused.
     void set_watched_cell(int cell);
-    // Simulation Pace, path 3: the point the camera looks at (sim/aggregates.h);
-    // off: every region in full. Applied before the next tick.
-    void set_view(bool on, const Vec3 &where, double reach_rad = 0.0);
     // A weather tool to preview at a place in each snapshot (tool -1: none).
     void set_preview(int tool, const Vec3 &where, int turn = 0);
     // Sprint 10: the land brush's direction and depth for its preview.
@@ -538,10 +535,6 @@ private:
     int preview_tool_ = -1;
     int preview_turn_ = 0;
     Vec3 preview_at_{0.0, 0.0, 1.0};
-    bool view_on_ = false;  // under preview_mutex_
-    Vec3 view_at_{0.0, 0.0, 1.0};
-    double view_reach_ = 0.0;  // radians
-    void apply_view();  // under sim_mutex_
     bool preview_raise_ = true;
     double preview_step_m_ = ground::kDefaultStepM;
     int preview_rings_ = 0;

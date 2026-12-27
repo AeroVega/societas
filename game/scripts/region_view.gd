@@ -165,36 +165,38 @@ static func _tile_morph_for(level: int, split_factor: float, finer_mask: int) ->
 	return Vector3(span_p * 1.35, span_p * 2.35, float(finer_mask))
 
 
+# Keep both map and true-colour resources alive. With load(), changing maps
+# released the last reference and the renderer rebuilt the same shaders on return.
 func _terrain_shader() -> Shader:
 	if GraphicsQuality.level() == GraphicsQuality.LOW:
-		return load("res://assets/shaders/region_plain.gdshader")
+		return preload("res://assets/shaders/region_plain.gdshader")
 	if _overlay == 0:
-		return load("res://assets/shaders/region_true.gdshader")
-	return load("res://assets/shaders/region.gdshader")
+		return preload("res://assets/shaders/region_true.gdshader")
+	return preload("res://assets/shaders/region.gdshader")
 
 
 func _interior_terrain_shader() -> Shader:
 	if GraphicsQuality.level() == GraphicsQuality.LOW:
-		return load("res://assets/shaders/region_plain_interior.gdshader")
+		return preload("res://assets/shaders/region_plain_interior.gdshader")
 	if _overlay == 0:
-		return load("res://assets/shaders/region_true_interior.gdshader")
-	return load("res://assets/shaders/region_interior.gdshader")
+		return preload("res://assets/shaders/region_true_interior.gdshader")
+	return preload("res://assets/shaders/region_interior.gdshader")
 
 
 func _close_terrain_shader() -> Shader:
 	if GraphicsQuality.level() == GraphicsQuality.LOW:
-		return load("res://assets/shaders/region_plain_interior.gdshader")
+		return preload("res://assets/shaders/region_plain_interior.gdshader")
 	if _overlay == 0:
-		return load("res://assets/shaders/region_true_close.gdshader")
-	return load("res://assets/shaders/region_interior.gdshader")
+		return preload("res://assets/shaders/region_true_close.gdshader")
+	return preload("res://assets/shaders/region_interior.gdshader")
 
 
 func _near_terrain_shader() -> Shader:
 	if GraphicsQuality.level() == GraphicsQuality.LOW:
-		return load("res://assets/shaders/region_plain_interior.gdshader")
+		return preload("res://assets/shaders/region_plain_interior.gdshader")
 	if _overlay == 0:
-		return load("res://assets/shaders/region_true_near.gdshader")
-	return load("res://assets/shaders/region_interior.gdshader")
+		return preload("res://assets/shaders/region_true_near.gdshader")
+	return preload("res://assets/shaders/region_interior.gdshader")
 
 
 func set_overlay(index: int) -> void:
@@ -1371,7 +1373,9 @@ func _dissolve(delta: float) -> void:
 		_mat_cam_pos = Vector3.INF   # only _material can dissolve
 		if _cover_img != null:
 			main.globe.set_tile_cover(_cover_img, not whole)
-	if _tiles_in == 0.0:
+	# Camera snaps can sync twice before the first positive delta. Zero at
+	# the start of a fade-in must not hide the entire branch until orbit.
+	if _tiles_in == 0.0 and not _terrain_vis:
 		_terrain.visible = false
 		_apply_drawn_list([], "")
 

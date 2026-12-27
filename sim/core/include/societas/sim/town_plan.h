@@ -1,4 +1,5 @@
 #pragma once
+#include <atomic>
 #include <cstdint>
 #include <vector>
 
@@ -96,7 +97,9 @@ struct TownPlan {
 
 // Lays out at least `homes` home plots, if the ground has room for them (never more than kMostPlots).
 // A larger `homes` gives the same plan with more of it.
-TownPlan plan_town(const TownSite &site, const TownGround &ground, int homes);
+// A cancelled presentation request returns an empty plan. Keep the flag set
+// until the caller has discarded the result and joined all its workers.
+TownPlan plan_town(const TownSite &site, const TownGround &ground, int homes, const std::atomic<bool> *cancel = nullptr);
 
 // The home plots the people of one place live on: a household each in a hamlet or a village, and more
 // to a roof as a town grows dense.

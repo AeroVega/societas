@@ -58,7 +58,7 @@ var river_mask := RiverMask.new()   # sprint 14: where the drawn rivers run, for
 var _mask_serial := 0
 var river_geometry_serial := 0
 var _river_gpu_task := -1
-var _river_gpu_box := [{}]
+var _river_gpu_box: Array = []
 var _river_gpu_serial := 0
 var _river_colour_key := ""
 var _courses: Array = []
@@ -78,6 +78,7 @@ var _sites_pending := false
 var _farms_pending := false
 var _sites_farms_ms := 0
 var _sites_farms_key := ""
+var _site_prefetch := -1
 var _farm_task := -1
 var _farm_needed := false
 var _fields_shown := -1.0         # u_fields_shown as it was last set
@@ -409,6 +410,7 @@ func setup(main_node: Node) -> void:
 
 
 func clear() -> void:
+	_join_site_prefetch()
 	_finish_territory(true)
 	_finish_farms(true)
 	_finish_river_build(true)
@@ -631,6 +633,11 @@ func sync(state: Dictionary) -> void:
 	_land_tools_dirty = true
 	if not low_now:
 		_sync_rivers()
+		# A paused world in orbit can survey the ground before the first descent.
+		# Leave the displayed sites and the farm texture alone until normal sync.
+		if _site_prefetch < 0 and not _farm_ready and village_sites.is_empty() and state.paused \
+				and not main.journey.playing and _river_base_sphere_key == _base_sphere_key(state.society):
+			_site_prefetch = WorkerThreadPool.add_task(main.sim.prefetch_land_sites, false, "survey settlement sites")
 		_sites_pending = true
 		_farms_pending = true
 		var so_r: Dictionary = state.get("society", {})
@@ -661,7 +668,14 @@ func sync(state: Dictionary) -> void:
 	_sync_land_tools(state)
 
 
+func _join_site_prefetch() -> void:
+	if _site_prefetch >= 0:
+		WorkerThreadPool.wait_for_task_completion(_site_prefetch)
+		_site_prefetch = -1
+
+
 func _sync_sites_and_farms(state: Dictionary, land_serial: int, river_moves: int) -> void:
+	_join_site_prefetch()
 	# A home stands clear of the water as it is drawn, so its site waits for the rivers of this land.
 	if _river_base_sphere_key != _base_sphere_key(state.get("society", {})):
 		_rivers_pending = true
@@ -1031,6 +1045,9 @@ func _finish_river_gpu(discard: bool) -> void:
 	WorkerThreadPool.wait_for_task_completion(_river_gpu_task)
 	_river_gpu_task = -1
 	var box: Dictionary = _river_gpu_box[0] if not _river_gpu_box.is_empty() else {}
+	# The local keeps the images alive through upload. Release the worker's
+	# references on every join, including stale and discarded windows.
+	_river_gpu_box = []
 	if not discard and not box.is_empty() and int(box.get("serial", -1)) == _river_gpu_serial:
 		river_mask.apply_prepared_gpu_data(box["data"])
 		main.region_view.set_river_mask(river_mask)
@@ -1039,18 +1056,27 @@ func _finish_river_gpu(discard: bool) -> void:
 func _update_river_window() -> void:
 	_finish_river_gpu(false)
 	var ahead: Array = main.region_view.ahead
-	if (not main.region_view.low and ahead.is_empty()) or not _has_river_segments or not river_mask.has_global:
+	if not _has_river_segments or not river_mask.has_global:
+		return
+	# Ordinary camera flights have no cinematic lookahead. Prepare the landing
+	# window while high, once the target is inside its normal coverage margin.
+	var landing: bool = not main.region_view.low and ahead.is_empty()
+	if landing and (not main.rig.flying() or main.rig.destination_dist() >= RegionView.CLOSE_IN):
 		return
 	var pkm := _planet_km()
 	# A flight says where it will be: the rivers there are laid out while it is on its way, and nothing waits for
 	# them. (Coming down far from the last ones stopped the picture for up to a quarter of a second, twice.)
 	var centre: Vector3 = main.rig.target
+	if landing:
+		centre = main.rig.destination()
+		if centre.angle_to(main.rig.target) * pkm > GPU_RIVER_WINDOW_KM * 0.75:
+			return
 	for v: Dictionary in ahead:
 		centre = v["target"]
 		if float(v["dist"]) < GPU_RIVER_LOW:
 			break
 	var dist_km: float = centre.angle_to(river_mask.gpu_center) * pkm
-	if dist_km > GPU_RIVER_WINDOW_KM * 0.75 and ahead.is_empty():
+	if dist_km > GPU_RIVER_WINDOW_KM * 0.75 and ahead.is_empty() and not landing:
 		_finish_river_gpu(true)
 		river_mask.apply_prepared_gpu_data(main.sim.prepare_river_gpu_window(
 			main.rig.target, pkm, GPU_RIVER_WINDOW_KM))
@@ -2106,6 +2132,7 @@ func _placement_key(state: Dictionary) -> String:
 
 
 func _exit_tree() -> void:
+	_join_site_prefetch()
 	_finish_territory(true)
 	_finish_farms(true)
 	_finish_river_build(true)

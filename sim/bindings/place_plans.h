@@ -1,4 +1,5 @@
 #pragma once
+#include <atomic>
 #include <memory>
 #include <mutex>
 #include <unordered_map>
@@ -27,7 +28,8 @@ public:
     // The plan of the k-th outlying place of a district, or its main place (k = -1), for at least `homes`
     // homes. `ground` names the state of the land and its water.
     std::shared_ptr<const PlacePlan> get(const societas::Snapshot &s, int cell, int k, const godot::Vector3 &site,
-                                         const RiverMaskMirror *water, uint64_t ground, int homes);
+                                         const RiverMaskMirror *water, uint64_t ground, int homes,
+                                         const std::atomic<bool> *cancel = nullptr);
     // The same plan if it has been laid out already, or nothing.
     std::shared_ptr<const PlacePlan> peek(const societas::Snapshot &s, int cell, int k, const godot::Vector3 &site,
                                           uint64_t ground, int homes) const;

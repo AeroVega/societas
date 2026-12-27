@@ -531,7 +531,7 @@ TEST_CASE("watched and unwatched worlds develop alike: off-screen regions learn,
     REQUIRE(unwatched.load(snap.data(), snap.size(), err));
     // Move unwatched's camera to the exact opposite side of the planet so every inhabited region is merged.
     const Vec3 antipode = base.species().origin * -1.0;
-    unwatched.set_view(true, antipode, 0.0);
+    unwatched.set_diagnostic_aggregate_view(antipode, 0.0);
 
     for (Simulation *sim : {&watched, &unwatched}) {
         sim->apply(Command::set_paused(false));

@@ -50,7 +50,10 @@ func _ready() -> void:
 	for path in FILES:
 		_todo.append(_load.bind(path))
 	var land := LAND_PLAIN if GraphicsQuality.level() == GraphicsQuality.LOW else LAND
-	for file in land + SHADERS:
+	# The first map change also needs the two overlay variants. Prepare them
+	# one per frame like the globe variants, without extra draws in the film.
+	var maps := [] if GraphicsQuality.level() == GraphicsQuality.LOW else ["region", "region_interior"]
+	for file in land + maps + SHADERS:
 		var path := "res://assets/shaders/%s.gdshader" % file
 		if ResourceLoader.exists(path):
 			_todo.append(_compile.bind(path))

@@ -1,0 +1,7 @@
+{"shots": [
+  {"name": "zoom", "group": -1, "km": 6500, "tilt": 80, "heading": 60, "auto_tilt": true, "film": 6, "to": {"km": 0.32}},
+  {"name": "region", "group": -1, "km": 420, "tilt": 55, "heading": 60},
+  {"name": "valley", "group": -1, "km": 12, "tilt": 38, "heading": 60},
+  {"name": "streets", "group": -1, "km": 0.32, "tilt": 16, "heading": 60},
+  {"name": "wildlife", "animal": "greatox", "km": 0.09, "lens": 4, "tilt": 14, "heading": 35}
+]}

@@ -1289,27 +1289,6 @@ std::vector<uint8_t> SimRunner::save() {
     return sim_->save();
 }
 
-void SimRunner::set_view(bool on, const Vec3 &where, double reach_rad) {
-    std::lock_guard<std::mutex> lock(preview_mutex_);
-    view_on_ = on;
-    view_at_ = normalize(where);
-    view_reach_ = reach_rad;
-}
-
-void SimRunner::apply_view() {
-    bool on = false;
-    Vec3 at;
-    double reach = 0.0;
-    {
-        std::lock_guard<std::mutex> lock(preview_mutex_);
-        on = view_on_;
-        at = view_at_;
-        reach = view_reach_;
-    }
-    // Every tick: a new planet or a loaded game starts with no view of its own.
-    if (has_planet_) sim_->set_view(on, at, reach);
-}
-
 void SimRunner::set_preview(int tool, const Vec3 &where, int turn) {
     {
         std::lock_guard<std::mutex> lock(preview_mutex_);
@@ -1562,7 +1541,6 @@ void SimRunner::publish_preview() {
     auto pv = std::make_shared<PreviewSnapshot>();
     {
         std::lock_guard<std::mutex> lock(sim_mutex_);
-        apply_view();
         *pv = compute_preview_locked();
     }
     pv->version = ++preview_version_;
@@ -1964,10 +1942,6 @@ void SimRunner::loop() {
         }
         if (busy_.load() && !was_busy) publish();  // let the view show progress
         was_busy = busy_.load();
-        {
-            std::lock_guard<std::mutex> lock(sim_mutex_);
-            apply_view();  // before the player's commands, so a tool near the view finds its region in full
-        }
         bool changed = handle_queue();
         bool time_runs = false, settles = false;
         uint64_t tick = 0;
@@ -2015,7 +1989,6 @@ void SimRunner::run_ticks_now(int n) {
     for (int i = 0; i < std::max(n, 1); ++i) {
         {
             std::lock_guard<std::mutex> lock(sim_mutex_);
-            if (i == 0) apply_view();
             if (has_planet_ && !clock_held_.load() && i < n) sim_->step();
         }
         watch_fate();

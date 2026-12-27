@@ -155,7 +155,9 @@ std::shared_ptr<const PlacePlan> PlacePlans::peek(const core::Snapshot &s, int c
 }
 
 std::shared_ptr<const PlacePlan> PlacePlans::get(const core::Snapshot &s, int cell, int k, const Vector3 &site,
-                                                 const RiverMaskMirror *water, uint64_t ground, int homes) {
+                                                 const RiverMaskMirror *water, uint64_t ground, int homes,
+                                                 const std::atomic<bool> *cancel) {
+    if (cancel && cancel->load(std::memory_order_relaxed)) return {};
     if (auto known = peek(s, cell, k, site, ground, homes)) return known;
     const int64_t id = static_cast<int64_t>(cell) * 64 + k + 1;
     const uint64_t key = key_of(s, site, ground);
@@ -166,7 +168,9 @@ std::shared_ptr<const PlacePlan> PlacePlans::get(const core::Snapshot &s, int ce
     made->site.seed = s.config.seed;
     made->site.id = static_cast<int32_t>(id);
     made->site.front = land.front(made->site.to_water_x, made->site.to_water_y);
-    made->plan = core::plan_town(made->site, land, made->asked);
+    made->plan = core::plan_town(made->site, land, made->asked, cancel);
+    // Never install a partial plan or replace a complete entry on cancellation.
+    if (cancel && cancel->load(std::memory_order_relaxed)) return {};
     std::lock_guard<std::mutex> lock(mu_);
     Entry &e = entries_[id];
     // Another thread may have laid out a larger one meanwhile.

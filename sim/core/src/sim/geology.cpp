@@ -489,6 +489,10 @@ std::shared_ptr<const SocietyWorld::OreMap> SocietyWorld::ore_map() {
 // Bedrock follows the pre-stroke relief. A cut can uncover a bed but cannot
 // change its grade. River gravel and the thickness of cover follow today's water.
 SocietyWorld::Outcrop SocietyWorld::outcrop(int c, double river_ratio) {
+    return read_outcrop(c, river_ratio, nullptr);
+}
+
+SocietyWorld::Outcrop SocietyWorld::read_outcrop(int c, double river_ratio, const OreMap *map) {
     if (!drainage_.land[c]) return {};
     // Sandbox and Chronicles: a bed the player laid (close under the surface,
     // its stain showing) or took away. Finding it is still the people's work.
@@ -513,8 +517,8 @@ SocietyWorld::Outcrop SocietyWorld::outcrop(int c, double river_ratio) {
     const double slope = relief / cell_km_;
 
     if (ore_rule_ == 1) {
-        const auto map = ore_map();
-        const OreCell &oc = map->cells[static_cast<size_t>(c)];
+        const size_t index = static_cast<size_t>(c);
+        const OreCell oc = map ? map->cells[index] : ore_map()->cells[index];
         if (oc.sign_kind < 0 && oc.good < 0) {
             if (y.salt && !y.coast && y.rain_mm < 500) return {kSalt, kSalt, 0.0, 0.0, c, false};
             if (std::binary_search(salt_cells_.begin(), salt_cells_.end(), c)) return {-1, kSalt, 0.0, 0.0, c, false};

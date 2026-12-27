@@ -30,9 +30,9 @@ Wall-clock tests can fail because of machine load as well as a real slowdown. Re
 
 Choose checks that can expose likely regressions and fit the change. Use focused checks during development and broader checks when warranted. Avoid repeating long builds, full suites or visual captures without a distinct reason. Report unavailable, interrupted or inconclusive checks and their limits.
 
-## Improve benchmark failure handling
+## Benchmark evidence
 
-The benchmark runner's preliminary Godot import has no timeout. Some past runs wrote complete reports before a shutdown crash; the runner currently rejects those runs and discards their temporary reports. Future work should bound the import and preserve such evidence separately with the crash clearly identified, without counting the run as successful or overwriting a previous valid report. Validate both failure and success paths when changing the runner.
+Use the [performance scorecard](sprints/performance-scorecard.md) for matched comparisons. The runner limits import to four minutes. A shutdown crash invalidates a run even if Godot wrote its report. Inspect the quarantined `.json.failed` file and adjacent stderr log separately. Only a successful run can replace the requested report.
 
 ## Keep history distinguishable from current direction
 

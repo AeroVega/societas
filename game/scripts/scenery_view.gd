@@ -533,7 +533,9 @@ func _step() -> void:
 
 
 func apply_quality() -> void:
-	_apply_bands(true)
+	# Close-view transitions also call this. Keep the rescan, but reuse
+	# the existing distance bands when the preset and radius still match.
+	_apply_bands(false)
 	groves.apply_quality()
 	_bands_key = ""
 	_scan_ms = 0

@@ -389,6 +389,14 @@ func _age_of_life() -> void:
 	_check(terrain._tiles.size() >= 1 and valid_tiles and terrain.mesh_vertex_count == terrain._tiles.size() * terrain.side * terrain.side,
 		"streamed quadtree terrain tiles cover the known land with stitched grids")
 	_check_terrain_anchors(terrain)
+	# Reproduce a synchronous camera snap with tiles ready before the first frame.
+	var previous_fade := terrain._tiles_in
+	terrain._tiles_in = 0.0
+	terrain.sync_now()
+	_check(terrain._terrain_vis and terrain._terrain.visible and not terrain._tiles.is_empty(),
+		"a zero-time camera sync keeps the incoming terrain visible")
+	terrain._tiles_in = previous_fade
+	terrain._material.set_shader_parameter("tiles_in", previous_fade)
 	var unknown_dir := _unknown_land_dir()
 	_check(unknown_dir != Vector3.ZERO and not main.sim.knows_place(unknown_dir) and terrain.detail_at(unknown_dir) == 0.0,
 		"unknown land across the globe is not known: no places, routes or tools")
@@ -499,6 +507,11 @@ func _age_of_life() -> void:
 	main.sim.clear_village_sites()
 	var again: Dictionary = main.sim.sync_land_sites(full_society.land_serial, full_society.river_moves_made)
 	_check(sites == again and sites.size() == full_society.groups.size(), "land sites reproduce from the same world")
+	main.sim.clear_village_sites()
+	main.sim.prefetch_land_sites()
+	_check(main.sim.commit_land_sites().is_empty(), "surveying ahead leaves current land sites unpublished")
+	var surveyed: Dictionary = main.sim.sync_land_sites(full_society.land_serial, full_society.river_moves_made)
+	_check(surveyed == sites, "prefetched settlement sites match a fresh survey")
 	var farm_texture: ImageTexture = main.sim.sync_farm_layout()
 	var records := farm_texture.get_image().get_data().to_float32_array()
 	for group in full_society.groups:
@@ -1177,6 +1190,11 @@ func _age_of_life() -> void:
 			await tree.process_frame
 		_check(not main.region_view.close and main.society_view._settle_key.begins_with("false|%.3f|" % Globe.EXAGGERATION),
 			"flying out while paused places the villages for the globe")
+		var places: PlacesView = main.society_view.places
+		_check(places._task < 0 and places._jobs.is_empty() and places._published.is_empty()
+			and places._chunks.is_empty() and places._new_ruins.is_empty() and places.ruin_sites.is_empty()
+			and not main.sim.place_layout_cancelled(),
+			"leaving the land discards partial layouts and leaves the next batch runnable")
 		main.toggle_region_view()
 		await _wait_for(func(): return not main.rig.flying(), 6.0)
 		for _i in 3:

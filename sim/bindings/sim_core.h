@@ -454,6 +454,7 @@ public:
     bool prepare_farm_layout(bool ease = false);
     godot::Ref<godot::ImageTexture> commit_farm_layout();
     godot::Dictionary sync_land_sites(int64_t land_serial, int64_t river_moves);
+    void prefetch_land_sites();
     bool prepare_land_sites(int64_t land_serial, int64_t river_moves);
     godot::Dictionary commit_land_sites();
     godot::Dictionary get_label_candidates(int64_t cached_key, const godot::Vector3 &known_center,
@@ -469,6 +470,8 @@ public:
     // of them lived in. Empty for a band or a camp. Any thread.
     godot::Dictionary town_plan(int group_id, int k) const;
     // Lays out the main places of these groups side by side, for the town_plan calls that follow.
+    void set_place_layout_cancelled(bool stop) { place_layout_cancelled_.store(stop, std::memory_order_relaxed); }
+    bool place_layout_cancelled() const { return place_layout_cancelled_.load(std::memory_order_relaxed); }
     void lay_out_places(const godot::PackedInt32Array &group_ids) const;
     // The places within `range_km` of `focus` as last laid out by places_diff, nearest first: [group ids,
     // their k as in town_plan, signatures of all their homes and yards depend on, directions].
@@ -560,9 +563,6 @@ public:
     // Synchronous queries (wait for the current tick).
     godot::Dictionary explain(int cell);
     void set_watched_cell(int cell);
-    // Simulation Pace, path 3: the point the camera looks at, and how far over the ground the
-    // screen reaches from it (radians); regions far beyond are simulated as aggregates.
-    void set_view(const godot::Vector3 &direction, double reach = 0.0);
     godot::Dictionary get_watched_explanation() const;
     godot::PackedByteArray save_bytes();
     // Where the planet is saved at the first warning sign of a runaway (SimRunner::keep_safe_point).
@@ -780,10 +780,22 @@ private:
     std::unordered_map<uint64_t, godot::Vector3> settle_pos_cache_;
     std::unordered_map<int32_t, godot::Vector3> village_site_overrides_;
     std::unordered_map<int32_t, uint64_t> site_keys_;
+    // Private until the ordinary site sync consumes the exact same inputs.
+    struct SiteChoice {
+        int32_t group_id = -1;
+        uint64_t key = 0;
+        godot::Vector3 site;
+        std::vector<godot::Vector3> outlying;
+    };
+    std::vector<SiteChoice> prefetched_sites_;
+    uint64_t prefetched_planet_ = 0;
+    int prefetched_grid_ = -1;
+    std::weak_ptr<const societas_bindings::RiverMaskMirror> prefetched_water_;
     std::unordered_map<int32_t, std::vector<godot::Vector3>> outlying_sites_;  // group id -> its district's other sites
     std::unordered_map<uint64_t, godot::Vector3> mark_sites_;  // where the places that ended stood, by mark_site_key
     int64_t sites_land_ = 0, sites_rivers_ = 0;                // the land the sites were last read from
     uint64_t village_site_revision_ = 0;
+    std::atomic<bool> place_layout_cancelled_{false};
     mutable societas_bindings::PlacePlans place_plans_;
     godot::Dictionary land_sites_cache_;
     bool land_sites_cache_valid_ = false;

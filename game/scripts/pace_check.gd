@@ -5,7 +5,7 @@
 # see how many simulated years a second a large world gets in the real game,
 # with the view drawing. --home looks at the homeland, --zoom sets the camera's
 # distance from the ground (otherwise the save's own view), and each line shows how far the screen
-# reaches: the land that far from the view is simulated in full (sim/aggregates.h).
+# reaches. All regions now use the same rules at every camera distance.
 # Nothing is written to the player's settings or saves.
 extends RefCounted
 

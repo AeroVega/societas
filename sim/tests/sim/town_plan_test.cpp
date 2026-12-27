@@ -53,6 +53,29 @@ double nearest_street(const TownPlan &p, double x, double y) {
 
 }  // namespace
 
+TEST_CASE("an interrupted town plan discards the work and a fresh request lays out the same homes") {
+    std::atomic<bool> stop{false};
+    MadeGround ground;
+    int samples = 0;
+    ground.height = [&](double, double) {
+        if (++samples == 200) stop.store(true);
+        return 20.0;
+    };
+    const TownSite site = inland_site(9);
+    const TownPlan discarded = plan_town(site, ground, 700, &stop);
+    REQUIRE(stop.load());
+    CHECK(discarded.homes.empty());
+    CHECK(discarded.streets.empty());
+    const int interrupted_samples = samples;
+    stop.store(false);
+    const TownPlan resumed = plan_town(site, ground, 700, &stop);
+    const TownPlan expected = plan_town(site, MadeGround{}, 700);
+    CHECK(samples - interrupted_samples > interrupted_samples);
+    REQUIRE(!expected.homes.empty());
+    REQUIRE(resumed.homes.size() == expected.homes.size());
+    CHECK(std::equal(expected.homes.begin(), expected.homes.end(), resumed.homes.begin(), same));
+}
+
 TEST_CASE("a town plan only adds to itself as a place grows") {
     for (const MadeGround &g : {riverside(), hillside(), MadeGround{}})
         for (int id : {3, 40, 511}) {
