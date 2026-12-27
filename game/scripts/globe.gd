@@ -398,7 +398,7 @@ func sync_grid(sim: RefCounted, state: Dictionary) -> bool:
 		var creach := SimCore.tile_reach(carrays[Mesh.ARRAY_VERTEX], cbox.get_center(), false)
 		var cloud := _surface_instance("Cloud%d" % ci, _cloud_material, _clouds)
 		cloud.mesh = ctile
-		cloud.custom_aabb = cbox.grow(0.017) # shell radius 1.016
+		cloud.custom_aabb = cbox.grow(0.060) # shell radius 1.016, and lifted over mountains
 		cloud.visible = not _clouds_inside
 		_cloud_tiles.append({"node": cloud, "dir": creach["dir"], "ang": creach["ang"], "horizon_culled": false})
 		ci += 1
@@ -639,6 +639,8 @@ func update_data(sim: RefCounted, state: Dictionary) -> void:
 	if _cloud_ocean_sent != ocean:
 		_cloud_ocean_sent = ocean
 		_cloud_material.set_shader_parameter("ocean_level", ocean)
+		_cloud_material.set_shader_parameter("radius_m", radius_m)
+		_cloud_material.set_shader_parameter("exaggeration", exaggeration_now)
 	if film_eon < 0.0:
 		set_eon_shown(state.get("time_years", 0.0) / 1e6)
 	_sync_marks(sim, state)
@@ -1326,6 +1328,7 @@ func _update_tile_aabbs() -> void:
 func set_exaggeration(x: float) -> void:
 	exaggeration_now = x
 	_set_surface("exaggeration", x)
+	_cloud_material.set_shader_parameter("exaggeration", x)  # the shell is lifted over the relief
 	_update_tile_aabbs()
 
 
@@ -1374,7 +1377,9 @@ func set_comparing(amount: float) -> void:
 
 
 func _thin_clouds() -> void:
-	_cloud_material.set_shader_parameter("near_thin", lerpf(0.82, 0.15, _near) * lerpf(1.0, 0.2, _comparing))  # sprint 10: thinner, so the land reads
+	# Sprint 10: thinner close up, so the land reads. From higher up the shader lets the cloud be solid.
+	_cloud_material.set_shader_parameter("near_thin", lerpf(0.82, 0.15, _near))
+	_cloud_material.set_shader_parameter("held_thin", lerpf(1.0, 0.2, _comparing))
 
 
 # A small ring at the place the pointer is over on a mini map; ZERO hides it.

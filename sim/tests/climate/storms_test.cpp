@@ -483,6 +483,30 @@ TEST_CASE("storms: the normals are the chances that other years bear out") {
     }
 }
 
+TEST_CASE("storms: a sky held clear parts the storm over it, and only there") {
+    storms::Now storm;
+    storm.kind = Kind::Cyclone;
+    storm.at = normalize(Vec3{1.0, 0.0, 0.3});
+    storm.strength = 1.0f, storm.radius_km = 1000.0f, storm.wind_ms = 50.0f, storm.rain_mm_h = 30.0f, storm.top = 1.0f, storm.lightning = 0.5f;
+    storms::Now held;
+    held.kind = static_cast<Kind>(storms::kCleared);
+    held.spin = 0;
+    held.at = normalize(storm.at + Vec3{0.0, 0.025, 0.0});  // in the thick of it, beside the eye
+    held.strength = 1.0f, held.radius_km = 100.0f;
+    const Vec3 away = normalize(storm.at - Vec3{0.0, 0.025, 0.0});
+    const storms::Local before = storms::local({storm}, held.at, 6371.0), before_away = storms::local({storm}, away, 6371.0);
+    REQUIRE(before.rain_mm_h > 1.0f);
+    for (const auto &sky : {std::vector<storms::Now>{storm, held}, std::vector<storms::Now>{held, storm}}) {
+        const storms::Local under = storms::local(sky, held.at, 6371.0), beside = storms::local(sky, away, 6371.0);
+        CHECK(under.rain_mm_h == 0.0f);
+        CHECK(under.cloud == 0.0f);
+        CHECK(under.lightning == 0.0f);
+        CHECK(under.wind_east == before.wind_east);  // the wind still blows
+        CHECK(beside.rain_mm_h == before_away.rain_mm_h);
+        CHECK(beside.cloud == before_away.cloud);
+    }
+}
+
 TEST_CASE("storms: the sky's clock is the world's when time is slow and a sample when it is fast") {
     storms::ViewClock clock;
     const double days = 365.25, frame = 1.0 / 60.0;

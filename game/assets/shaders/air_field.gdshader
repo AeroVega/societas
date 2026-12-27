@@ -67,11 +67,11 @@ void fragment() {
 	float w = abs(1.0 - 2.0 * ph.x);
 	Sky s = storms_at(up, vec3(0.0), ph * drift, mix(0.0, w, drift), 2.0 * half_km / 128.0 / planet_km, detail);
 	vec2 rc = rain_and_clearing(up);
-	float kept = 1.0 - rc.y;
+	float kept = 1.0 - rc.y;    // a sky held clear: storms_at has taken its share from the cloud already
 	// The rain lies under the cloud: none where the grain has torn it open.
-	float rain = rc.x * smoothstep(0.05, 0.45, s.cloud);
+	float rain = rc.x * smoothstep(0.05, 0.45, s.cloud / max(kept, 0.05)) * kept;
 	// Faded out at its rim, so that nothing smears on past it.
 	vec2 rim = smoothstep(vec2(1.0), vec2(0.85), abs(UV * 2.0 - 1.0));
 	float inside = rim.x * rim.y;
-	COLOR = vec4(s.cloud * kept, rain / AIR_RAIN_MM * kept, 0.0, s.clear) * inside;
+	COLOR = vec4(s.cloud, rain / AIR_RAIN_MM, 0.0, s.clear) * inside;
 }

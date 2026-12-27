@@ -38,7 +38,7 @@ const WEATHER_KM := Vector2(26.0, 60.0)
 # land's own), its rain, dust, mist, and how much warmer or colder its light is.
 const LOOKS := [
 	{"cloud": 0.80, "rain": 0.85},                       # rain: showers with gaps between them
-	{"cloud": 0.0, "warm": 0.35, "clear": 1.0},          # clear skies: not a cloud
+	{"cloud": -1.0, "warm": 0.35, "clear": 1.0, "held": true},  # clear skies: the storms' tables part the cloud and rain
 	{"cloud": 0.18, "mist": 0.45, "warm": 0.8},          # early thaw: a low gold light, and the ground steams
 	{"cloud": 0.45, "mist": 1.0, "warm": -0.35},         # sea mist: banks in the low ground, no storm
 	{"cloud": 0.97, "rain": 1.0, "warm": 0.1},           # monsoon: a whole dark sky of it
@@ -452,9 +452,11 @@ func _weather() -> Vector4:
 		if look["cloud"] >= 0.0:
 			cover = lerpf(cover, look["cloud"], here)
 		var wet: float = look.get("rain", 0.0)
-		storm = maxf(storm * (1.0 - here * float(look.get("clear", 0.0))), wet * here)
+		# A sky held clear is already out of the simulation's storm (storms::local): not twice.
+		var parts := 0.0 if look.has("held") else here * float(look.get("clear", 0.0))
+		storm = maxf(storm * (1.0 - parts), wet * here)
 		_want_fair = lerpf(_want_fair, maxf(look["cloud"], 0.0), here) if look["cloud"] >= 0.0 else _want_fair
-		_want_own *= 1.0 - here * float(look.get("clear", 0.0))
+		_want_own *= 1.0 - parts
 		dust = lerpf(dust, maxf(dust, float(look.get("dust", 0.0))), here)
 		mist = lerpf(mist, float(look["mist"]), here) if look.has("mist") else mist * (1.0 - 0.6 * here * float(look.get("clear", 0.0)))
 		_want_warm = lerpf(_want_warm, float(look.get("warm", 0.0)), here)
