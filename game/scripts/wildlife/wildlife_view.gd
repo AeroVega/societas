@@ -170,6 +170,7 @@ func _take() -> void:
 		var c: Color = info.pat_col
 		mat.set_shader_parameter("pat_col", Vector3(c.r, c.g, c.b))
 		mat.set_shader_parameter("pat_scale", info.pat_scale)
+		mat.set_shader_parameter("cover", info.get("cover", 0))
 		mat.set_shader_parameter("in_water", 1.0 if info.body == "fish" and not info.warm else 0.0)
 		main.globe.add_surface_material(mat)
 		for lod in LODS:

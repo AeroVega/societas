@@ -4,7 +4,9 @@
 extends SceneTree
 
 const MODEL := preload("res://scripts/wildlife/wildlife_model.gd")
-const CUSTOM := (Mesh.ARRAY_CUSTOM_RGBA8_UNORM << Mesh.ARRAY_FORMAT_CUSTOM0_SHIFT) | (Mesh.ARRAY_CUSTOM_RGBA8_UNORM << Mesh.ARRAY_FORMAT_CUSTOM1_SHIFT)
+const CUSTOM := (Mesh.ARRAY_CUSTOM_RGBA8_UNORM << Mesh.ARRAY_FORMAT_CUSTOM0_SHIFT) | (Mesh.ARRAY_CUSTOM_RGBA8_UNORM << Mesh.ARRAY_FORMAT_CUSTOM1_SHIFT) \
+	| (Mesh.ARRAY_CUSTOM_RGBA8_UNORM << Mesh.ARRAY_FORMAT_CUSTOM2_SHIFT)
+const COVERS := {"fur": 0, "feather": 1, "scale": 2, "hide": 3}      # as animal.gdshader counts them
 
 
 func _initialize() -> void:
@@ -44,6 +46,9 @@ func _convert(path: String) -> Dictionary:
 		arrays[Mesh.ARRAY_TEX_UV] = _part(raw, at, level.uv).to_vector2_array()
 		arrays[Mesh.ARRAY_CUSTOM0] = _part(raw, at, level.bone)
 		arrays[Mesh.ARRAY_CUSTOM1] = _part(raw, at, level.weight)
+		arrays[Mesh.ARRAY_CUSTOM2] = _part(raw, at, level.lie)
+		if level.has("wrap"):
+			arrays[Mesh.ARRAY_TEX_UV2] = _part(raw, at, level.wrap).to_vector2_array()
 		arrays[Mesh.ARRAY_INDEX] = _part(raw, at, level.index).to_int32_array()
 		var mesh := ArrayMesh.new()
 		mesh.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, arrays, [], {}, CUSTOM)
@@ -63,6 +68,12 @@ func _convert(path: String) -> Dictionary:
 	model.info = {"name": head.name, "tall": float(head.high[1]), "back": float(head.tall), "long": float(head.long), "bones": bones, "clips": clips,
 		"pattern": int(head.pattern), "pat_col": Color(c[0], c[1], c[2]), "pat_scale": float(head.pat_scale), "body": head.body,
 		"span": float(head.get("span", 0.0)), "belly": float(head.get("belly", 0.0)), "sideways": bool(head.get("sideways", false)), "warm": bool(head.get("warm", false))}
+	model.info["cover"] = COVERS[head.get("cover", "fur")]
+	if head.has("head"):          # the middle of its head and how long it is, for a portrait
+		model.info["head"] = Vector3(head.head[0], head.head[2], -head.head[1])
+		model.info["head_long"] = float(head.head_long)
+	if head.has("eye"):
+		model.info["eye"] = Vector3(head.eye[0], head.eye[2], -head.eye[1])
 	var out := "res://assets/art/wildlife/%s.res" % head.name
 	var err := ResourceSaver.save(model, out, ResourceSaver.FLAG_COMPRESS)
 	if err != OK:

@@ -18,6 +18,7 @@ $jobs = for ($w = 0; $w -lt $Workers; $w++) {
     $part = @(for ($i = $w; $i -lt $names.Count; $i += $Workers) { $names[$i] })
     if ($part) { Start-Process -FilePath $Blender -ArgumentList (@("--background", "--factory-startup", "--python-exit-code", "1", "--python", "`"$script`"", "--") + $part) -NoNewWindow -PassThru }
 }
-foreach ($j in $jobs) { $null = $j.Handle; $j.WaitForExit(); if ($j.ExitCode -ne 0) { throw "Blender failed ($($j.ExitCode))." } }
+foreach ($j in $jobs) { $null = $j.Handle }      # keeps each exit code readable, however soon it ends
+foreach ($j in $jobs) { $j.WaitForExit(); if ($j.ExitCode -ne 0) { throw "Blender failed ($($j.ExitCode))." } }
 & (Get-GodotPath) --headless --path (Join-Path $root "game") --script (Join-Path $PSScriptRoot "wildlife_assets.gd")
 if ($LASTEXITCODE -ne 0) { throw "Storing the models failed." }

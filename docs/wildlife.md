@@ -12,7 +12,7 @@ The planet's ordinary animals are part of the simulation. They are there before 
 | Animals near the camera | `sim/bindings/sim_wildlife.cpp` | Which herds stand where, how they walk, feed, flee, fly and swim, and what the renderer draws |
 | View | `game/scripts/wildlife/`, `game/assets/shaders/wildlife/animal.gdshader` | Loading models, one multimesh for each model and level of detail |
 | Pages | `game/scripts/ui/shell/animal_page.gd`, and sections of the place, people, land and world pages | What the player can read, and "Go and see them" |
-| Models | `game/assets/art/src/wildlife.py`, `game/assets/art/wildlife/*.res` | The Blender source and the built models with their baked movement |
+| Models | `game/assets/art/src/wildlife.py`, `wildlife_heads.py`, `wildlife_sculpt.py`, `game/assets/art/wildlife/*.res` | The Blender source (the species, the heads of the four-legged ones, and the tools they are sculpted with) and the 45 built models, 36 wild and 9 kept, with their baked movement |
 
 **One rule holds it together: the numbers decide, and the view only shows them.** `step_wildlife` reads the published snapshot and never writes to it. Nothing about the camera, the zoom or the frame rate can change a population.
 
@@ -60,8 +60,29 @@ Movement is baked: each model stores the pose of every vertex for each frame of 
 
 **The long lens.** At the lowest height the wheel goes on to narrow the view, up to nine times, so that a hare can be watched from as far off as an ox (`CameraRig.lens`).
 
+## The models
+
+`wildlife.py` draws each kind of body once (`quadruped`, `bird`, `swimmer`, `crawler`, and a frog and a crab of their own) and a species gives its measures, colours and what is its own. A four-legged one starts from a plan in `PLANS`: the outline of its trunk, and its feet. `more=` adds folds and lumps to its shape, `marks=` paints its markings, `tufts=` says where long hair grows (`fluff=` for a bird's loose feathers).
+
+Its head is one of the skulls in `HEADS` in `wildlife_heads.py`, named by `face_of=`: the outline of the face and the lower jaw from the side and from above, where the eye sits and which way it looks, how far its lids open, the shape of the pupil, and the kind of nose. The eyeball, the lids, the lashes, the whiskers and the bare end of the nose are shells of their own. `seat` sets the nose on the finished snout, so a longer or deeper muzzle needs no other change. The grid the solid is worked out on is closer about the head than over the body.
+
+The body is one smooth solid, thinned to three levels of detail. Hooves, claws, bills, horns, ears, plates and long feathers are shells of their own with split normals, so they keep hard edges. Normals and hollows are read from the solid before it is thinned.
+
+What a point carries, and what `animal.gdshader` does with it:
+
+| Channel | Holds | Used for |
+| --- | --- | --- |
+| Colour | The paint, square-rooted, darker in the hollows | Colour |
+| Colour alpha | 0 bare skin or scales, 0.5 hair or feather, 0.8 horn, hoof, claw, bill or shell, 1 eyes and noses | Roughness: hair 0.86, horn 0.38, noses 0.2, eyes 0.12 |
+| UV | How strongly the species' pattern shows, and how long the hair is (for scales and feathers, how plainly they show) | Markings and relief |
+| UV2 | Rows of scales or feathers, along and round the body | Relief |
+| Custom 2 | Which way the hair lies, and how much open sky the point sees | Fur streaks, and shade between the legs and under the belly |
+
+`cover` in a model's information says which relief it wears close to: fur, feathers, scales or a thick hide. Relief fades out with distance.
+
 ## Changing it
 
+- **A model's look.** Change `wildlife.py`, run `tools/wildlife-assets.ps1 -Only <names> -Workers 8`, then `tools/wildlife-studio.ps1 -Only <names>`. The studio photographs each animal with the game's shader from the side, from ahead, the head close up, walking or gliding, and twice in black silhouette, in `build/wildlife-studio/`. `-Lod 1` and `-Pose walk:0.25` show other levels of detail and movements, `-Far 2` stands back from a pose that leaves the frame, and `-View head` shows only the head: from the side, from ahead, in silhouette and close to the eye. Look at the moving poses after changing a shape: a finger near another limb is easily pulled along by the wrong bone. All 45 take about 10 s once Godot has started. Check the final colours in the game as well.
 - **A new species** is a row at the end of the table, a model in `wildlife.py` and a run of `tools/wildlife-assets.ps1`. Species are saved by their place in the table, so rows are only ever added at the end.
 - **Tuning.** `build/sim_tests.exe -tc="diagnostic: wildlife*" --no-skip` prints each species on several worlds over 300 years, and a whole history with its stories. `SOCIETAS_SEEDS` and `SOCIETAS_YEARS` choose which.
 - **Pictures.** In a views file for `tools/settlement-shots.ps1`, `"animal": "lyrehorn"` finds the nearest herd, `"kept": true` with `"group"` a village's own animals, `"doing": "flying"` waits until they fly, `"follow": true` keeps a film on them and `"lens"` narrows the view.
