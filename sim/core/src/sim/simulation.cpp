@@ -1177,6 +1177,16 @@ void Simulation::make_storms() {
     storms_ = storms::Regime::make(*climate_, o, effective_params(), config_.seed, turns - std::floor(turns));
 }
 
+void Simulation::remake_storms() {
+    // The year recorded again from the base on the ground as it is now, as a load does, apart from the
+    // climate the world runs on.
+    const Orbit o = orbit();
+    Climate year(*climate_);
+    year.freeze(species_.emerged_years, drivers(o));
+    const double turns = species_.emerged_years / o.year_years();
+    storms_ = storms::Regime::make(year, o, effective_params(), config_.seed, turns - std::floor(turns));
+}
+
 Simulation::StormJob Simulation::storm_job() const {
     StormJob job;
     const Orbit o = orbit();
@@ -2582,6 +2592,7 @@ void Simulation::shape_land(const Vec3 &where, bool raise, double step_m, int ri
     land_changed(kGradual);
     settle();
     reshape_rain(slopes, oro_before);
+    remake_storms();  // the storms now strike people, so a world that went on and one loaded must have the same
     build_society_world();  // the drainage, the yields and the travel costs on the new ground
     refresh_trade_geography(society_, society_world_, species_, era_years_);
     societas::land_shaped(society_, society_world_, species_, era_years_, &flow_before);

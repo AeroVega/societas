@@ -940,6 +940,9 @@ Normals Regime::make_normals() const {
         for (std::vector<float> *f : {&n.fronts, &n.thunder}) smooth_cells(&(*f)[base], 1, 2);
         smooth_cells(&n.births[base], 2, 2);
         for (int c = 0; c < kCells; ++c) {
+            // The running sums of the smoothing can end a hair below nothing.
+            for (std::vector<float> *f : {&n.storm_rain_mm, &n.storm_rain_var, &n.passes, &n.severe, &n.births, &n.fronts, &n.thunder})
+                (*f)[base + c] = std::max(0.0f, (*f)[base + c]);
             const double mkm2 = cell_area(c) * 4.0 * kPi * radius_km_ * radius_km_ * 1e-6;
             n.births[base + c] = static_cast<float>(n.births[base + c] / (n.years * 0.25 * mkm2));
             n.fronts[base + c] = std::min(n.fronts[base + c], season_days);

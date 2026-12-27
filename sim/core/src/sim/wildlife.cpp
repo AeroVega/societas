@@ -1,6 +1,7 @@
 // The planet's animals as populations (sim/wildlife.h): what each district could carry, how the
 // numbers change in a year, and how a world came to have the animals it has.
 #include "societas/sim/wildlife.h"
+#include "societas/sim/storm_lore.h"
 
 #include <algorithm>
 #include <cmath>
@@ -241,6 +242,7 @@ std::shared_ptr<const Table> build_table(SocietyWorld &world, const State &st) {
             const double lat = dg.latitude(d);
             q.swing_c = static_cast<float>(15.0 * std::sin(lat) * (world.home().z < 0.0 ? -1.0 : 1.0));
             q.weather = weather_point(dg.center(d));
+            q.storm = storms::spot(dg.center(d));
             q.pool = pool_grid->cell_at(dg.center(d));
             for (int s = 0; s < kSpecies; ++s) caps[d][s] = cap[s] >= 1.0 ? static_cast<float>(cap[s]) : 0.0f;
         }
@@ -353,6 +355,13 @@ void step(State &st, SocietyWorld &world, int32_t year_index, double years, cons
     const WeatherYear *wy = weather ? &world.year(year_index) : nullptr;
     const bool people = pressure.size() == static_cast<size_t>(m);
     static const Pressure kNone;
+    // Where cyclones go, the year's rain moves by what they brought against what they usually do, once
+    // (docs/weather.md, "One budget of rain").
+    const storms::Regime *regime = weather ? world.storms() : nullptr;
+    std::array<std::shared_ptr<const std::vector<float>>, storms::kSeasons> came;
+    if (regime)
+        for (int k = 0; k < storms::kSeasons; ++k) came[static_cast<size_t>(k)] = regime->storm_rain(static_cast<int64_t>(year_index) * 4 + k);
+    const storms::Normals *usual = regime ? &regime->normals() : nullptr;
     std::array<double, kSpecies> grow{}, leave{};
     for (int s = 0; s < kSpecies; ++s) {
         grow[s] = std::exp(species(s).growth * years);
@@ -383,7 +392,28 @@ void step(State &st, SocietyWorld &world, int32_t year_index, double years, cons
             const Pressure &p = people ? pressure[d] : kNone;
             double rain = p.rain, chill = 0.0;
             if (wy) {
-                rain *= rain_factor(anomaly_at(wy->rain_z, q.weather), 0.8 * rain_variability(q.rain_mm));
+                double cv = rain_variability(q.rain_mm), departure = 0.0;
+                if (usual) {
+                    double mm = 0.0, var = 0.0;
+                    bool any = false;
+                    for (int k = 0; k < storms::kSeasons; ++k) {
+                        const size_t base = static_cast<size_t>(k) * storms::kCells;
+                        const double expected = q.storm.of(usual->storm_rain_mm, base);
+                        const std::vector<float> *f = came[static_cast<size_t>(k)].get();
+                        const double got = f && !f->empty() ? q.storm.of(*f) : 0.0;
+                        const double v = q.storm.of(usual->storm_rain_var, base);
+                        any = any || expected >= storm_lore::kTraceRainMm || got >= storm_lore::kTraceRainMm;
+                        mm += got - expected;
+                        var += v;
+                    }
+                    if (any) {
+                        const double annual = std::max(1.0, static_cast<double>(q.rain_mm));
+                        cv = std::sqrt(std::max(0.25 * cv * cv, cv * cv - var / (annual * annual)));
+                        departure = mm / annual;
+                    }
+                }
+                const double natural = rain_factor(anomaly_at(wy->rain_z, q.weather), 0.8 * cv);
+                rain *= departure != 0.0 ? std::max(0.0, natural + departure) : natural;
                 chill = wy->cold_c + (q.swing_c * (world.home().z < 0.0 ? -1.0 : 1.0) >= 0.0 ? wy->cold_north_c : wy->cold_south_c);
             }
             // A year's food against a normal one: dry country follows the rain, wet country barely.
