@@ -1,0 +1,18 @@
+[
+  {"load":"<out>/kudau.societas"}, {"quiet":true}, {"charted":false}, {"pause":true},
+  {"setting":{"graphics":2,"show_clouds":true}}, {"wait":1}, {"view":[-12,-130,3.2],"sun":42}, {"wait":2,"shot":"ref"},
+  {"setting":{"show_clouds":true,"graphics":2}},
+  {"view":[-12,-130,3.2],"sun":42}, {"wait":1}, {"times":"disc"}, {"wait":3}, {"times":""},
+  {"view":[-16.8,-137.1,0.38,40,20],"sun":42}, {"wait":1}, {"times":"regional"}, {"wait":3}, {"times":""},
+  {"view":[-16.8,-137.1,0.095,25,15],"sun":42}, {"wait":1}, {"times":"wall"}, {"wait":3}, {"times":""},
+  {"view":[23,118,0.52,65],"sun":42}, {"wait":1}, {"times":"fair"}, {"wait":3}, {"times":""},
+  {"view":[70,60,2.8],"sun":42}, {"wait":1}, {"times":"polar"}, {"wait":3}, {"times":""},
+  {"view":[-12,-130,3.2],"sun":42}, {"wait":1}, {"times":"descent"}, {"fly":[-16.8,-137.1,0.00028,5]}, {"wait":0.6}, {"times":""},
+  {"setting":{"show_clouds":false,"graphics":2}},
+  {"view":[-12,-130,3.2],"sun":42}, {"wait":1}, {"times":"discOff"}, {"wait":3}, {"times":""},
+  {"view":[-16.8,-137.1,0.38,40,20],"sun":42}, {"wait":1}, {"times":"regionalOff"}, {"wait":3}, {"times":""},
+  {"view":[-16.8,-137.1,0.095,25,15],"sun":42}, {"wait":1}, {"times":"wallOff"}, {"wait":3}, {"times":""},
+  {"view":[23,118,0.52,65],"sun":42}, {"wait":1}, {"times":"fairOff"}, {"wait":3}, {"times":""},
+  {"view":[70,60,2.8],"sun":42}, {"wait":1}, {"times":"polarOff"}, {"wait":3}, {"times":""},
+  {"view":[-12,-130,3.2],"sun":42}, {"wait":1}, {"times":"descentOff"}, {"fly":[-16.8,-137.1,0.00028,5]}, {"wait":0.6}, {"times":""}
+]

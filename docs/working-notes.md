@@ -99,6 +99,8 @@ Traps that have each cost someone a wasted round of work, for anyone changing or
 
 ## Drawing and first-run stalls
 
+- Keep the raster mesh above exaggerated relief even when drawing much lower clouds. At seed 7, year 26.489, a 9 km mesh cut triangular gaps in the storm over water at distance 0.36, tilt 90. Project the view ray back to the weather radius in the fragment shader. Check the core as well as the full disc with [Kudau's views](../tools/kudau-views.json).
+
 - In the year-950 follow-up, a nominal 1.2 ms upload budget still admitted a single 29 ms far-road mesh. Profile individual operations. On a close-view exit, separate the worker join from releasing the old layout. The same zoom can end before or after the village arrives, so compare the last moving frames and a settled still.
 - The isolated year-950 flight consistently counted a long first frame with empty phase counters. Keep that hitch, and use the continuous route to assess play. Profile `places_join` inside `places_clear` inside `region_sync_view`. Resolving group dictionaries in windows of 48 improved average FPS but produced two 196–305 ms joins. See [interruptible settlements](sprints/performance-scorecard/interrupt.md).
 - Ruin placement can build a whole neighbouring town plan just to locate its outermost plots. Both that path and parallel prefetch must see the same cancellation flag until the worker joins. A cancelled plan must never enter the cache. See [town plan measurements](sprints/performance-scorecard/planner.md).
