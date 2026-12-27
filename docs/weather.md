@@ -41,6 +41,20 @@ At up to 1.5 storm days a second the sky shows the world's own moment. Faster th
 
 The summaries are made on a worker thread (`SimCore.forecast_layer`), only while the layer is open. The picture is 180 x 90, drawn smooth by `forecast_map.gdshaderinc`.
 
+## Close to the land
+
+The weather at the ground is the storm seen from orbit. Nothing near the ground invents weather.
+
+- **The shell comes down with the camera** (`AirView._hand_over`, `Globe.set_shell_handover`). `clouds.gdshader` draws the storms from orbit all the way to about 30 km up. Its radius sinks from 1.016 toward the clouds' own height, `0.15` of the camera's height and at least 3.5 km over the ground, so that a cloud stays where it was as the camera nears it. Between 30 and 13 km it fades out (`SHELL_GIVES_KM`) while the air pass's clouds take the same storms over. The camera is never inside the shell. Lowered, it would hide a settlement, so it opens round the place looked at, the pointer and the selection (`Globe.set_shell_opening`).
+- **The field** (`air_field.gdshader`): a 96 x 96 picture of the storms round the view, drawn every frame from the same rows and the same grain as the shell (`storms_at`). The air pass reads it once a sample, for where thick cloud, rain and cleared sky lie, so that a storm has a place and an edge. It holds no dust.
+- **The mood** (`AirView.mood`) is what the storm does where the camera looks: rain from `WeatherView.at` through `AirView.rain_strength` (about 5 mm an hour is steady, 20 and more the hardest), and cloud, dust, wind and lightning from the same call. Between storms the climate's fair cover and mist stay.
+- **Seen from above** (`storm_deck` in `air.gdshader`): from about 4 km up, a storm is a soft, lumpy cloud deck lit by the sun, laid where the field has thick cloud, open round the place looked at, over ground darkened by its rain. The rain curtains are only for an eye under or beside the rain, looking along; marched from above they showed as stripes.
+- **A gale** (`AirView.GALE_MS`): drops slant by the wind against their fall (8 m/s), up to 65 degrees, run long and in gusts, with torn low cloud overhead and spray over the land.
+- **Casts** are drawn by `AirView.LOOKS` near the ground and by the shell from high up. A cast's own area takes the storm's place in the field (`u_air_look.w`), and its rain is left out of the field, so it is never drawn twice. A cleared sky opens the natural storms under it: the simulation (`storms::local`) and the sky shader (`storms_at`) each do it once, and the air pass takes their result.
+- **Wind** is the climate's plus the storm's: it carries the air pass's clouds and leans the rain.
+
+At fast speeds `WeatherView` turns a cyclone's bands more slowly than the simulation. The shell and the field use what is drawn; the mood and the rain sound read the simulation's storm, and can differ from the picture at those speeds.
+
 ## What storms do
 
 `sim/storm_lore.h` turns great storms into consequences, and those are saved.

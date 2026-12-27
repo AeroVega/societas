@@ -10,6 +10,7 @@
 shader_type spatial;
 render_mode unshaded, blend_premul_alpha, fog_disabled, cull_disabled, depth_draw_never, depth_test_disabled, shadows_disabled;
 
+#define AIR_FIELD
 #include "res://assets/shaders/air.gdshaderinc"
 
 global uniform float u_planet_time;
@@ -31,6 +32,10 @@ uniform float warm = 0.0;              // a cast that warms the land gilds the l
 uniform float clear = 0.0;             // air washed of its haze
 uniform vec4 clearing[3];             // where the weather opens for the player: a way from the camera, and the angle it reaches
 uniform vec3 clearing_on = vec3(0.0); // how far each has opened
+uniform float field_rain = 0.0;       // the hardest rain of the storms round the view, 0..1
+uniform float gale = 0.0;             // how hard it blows where the camera looks, 0..1
+uniform vec2 gale_way = vec2(1.0, 0.0);   // and toward where, along the air frame's x and z
+uniform vec2 rain_lean = vec2(0.62, 0.20);   // how far the wind carries the rain for each unit it falls
 
 varying flat vec3 v_sun;
 
@@ -86,7 +91,7 @@ float cloud_density(vec3 p, float h01, bool fine, float coarse, float open) {
 // The clouds along a ray: their light (premultiplied) and, in w, their cover. `far` gets their mean distance.
 vec4 clouds(vec3 d, float t_scene, float grain, float open, out float far) {
 	far = 60.0;
-	if ((u_air_mood.x <= 0.01 && u_air_area.w <= 0.0) || air_cloud_show() <= 0.003) return vec4(0.0);
+	if ((u_air_mood.x <= 0.01 && u_air_area.w <= 0.0 && !air_has_storms()) || air_cloud_show() <= 0.003) return vec4(0.0);
 	float h0 = u_air_at.y;
 	float base = air_cloud_base();
 	float depth = air_cloud_depth();
@@ -105,13 +110,17 @@ vec4 clouds(vec3 d, float t_scene, float grain, float open, out float far) {
 	t1 = min(min(t1, t_scene), 110.0);
 	if (t0 >= t1) return vec4(0.0);
 	float span = min(t1 - t0, depth * 7.0);
-	float dt = span / float(cloud_steps);
+	int steps = h0 > 10.0 ? cloud_steps * 3 / 4 : cloud_steps;
+	float dt = span / float(steps);
 	float mu = dot(d, v_sun);
 	float phase = mix(phase_hg(mu, -0.18), min(phase_hg(mu, 0.55), 2.4), 0.5);
-	vec3 sun = air_sun(v_sun.y) * mix(0.92, 0.30, u_air_mood.y);
+	// From above the cloud its tops stand in the sun, whatever falls from under it.
+	float aloft = smoothstep(log(2.5), log(26.0), log(max(h0, 0.01)));
+	float gloom = u_air_mood.y * (1.0 - aloft);
+	vec3 sun = air_sun(v_sun.y) * mix(0.92, 0.30, gloom);
 	float day = smoothstep(-0.14, 0.12, v_sun.y);
-	vec3 ambient_low = mix(vec3(0.044, 0.056, 0.080), vec3(0.017, 0.022, 0.028), u_air_mood.y) * day + vec3(0.003, 0.005, 0.010);
-	vec3 ambient_top = mix(vec3(0.120, 0.160, 0.225), vec3(0.055, 0.065, 0.078), u_air_mood.y) * day + vec3(0.006, 0.009, 0.018);
+	vec3 ambient_low = mix(vec3(0.044, 0.056, 0.080), vec3(0.017, 0.022, 0.028), gloom) * day + vec3(0.003, 0.005, 0.010);
+	vec3 ambient_top = mix(vec3(0.120, 0.160, 0.225), vec3(0.055, 0.065, 0.078), gloom) * day + vec3(0.006, 0.009, 0.018);
 	if (h0 > AIR_ABOVE_KM) {   // the tops, seen from above, would otherwise burn out
 		sun *= 0.95;
 	}
@@ -125,7 +134,7 @@ vec4 clouds(vec3 d, float t_scene, float grain, float open, out float far) {
 	float t = t0 + dt_far * grain;
 	bool inside = false;
 	int empty = 0;
-	for (int i = 0; i < cloud_steps && t < t0 + span; i++) {
+	for (int i = 0; i < steps && t < t0 + span; i++) {
 		vec3 p = vec3(u_air_at.x + d.x * t, h0 + t * d.y + t * t * (1.0 - d.y * d.y) / (2.0 * planet_km), u_air_at.z + d.z * t);
 		float h01 = clamp((p.y - base) / depth, 0.0, 1.0);
 		float coarse = smoothstep(9.0, 38.0, t);
@@ -168,8 +177,9 @@ vec4 clouds(vec3 d, float t_scene, float grain, float open, out float far) {
 			float beam = exp(-tau) * phase + 0.34 * exp(-tau * 0.30) + 0.08 * exp(-tau * 0.09);
 			beam *= 1.0 - 0.60 * exp(-dens * 4.0) * (1.0 - max(mu, 0.0));
 			vec3 lit = sun * beam + mix(ambient_low, ambient_top, h01 * h01 * 0.7 + 0.3 * h01);
-			if (above_storm) lit *= mix(vec3(1.0), vec3(0.40, 0.44, 0.51), clamp(air_raining(p.xz) / max(u_weather_on, 0.05), 0.0, 1.0) * (1.0 - 0.35 * h01));   // slate where it rains, its tops still catching the sun
-			if (flash.w > 0.0) {
+				lit += vec3(0.028, 0.042, 0.070) * ((1.0 - day) * u_air_mood.y * (0.15 + 1.7 * exp(-toward * 5.0)));
+			if (above_storm) lit *= mix(vec3(1.0), vec3(0.40, 0.44, 0.51), clamp(air_raining(p.xz) / max(u_weather_on, 0.05), 0.0, 1.0) * (1.0 - 0.35 * h01) * (1.0 - 0.8 * aloft));   // slate where it rains, its tops still catching the sun
+				if (flash.w > 0.0) {
 				vec2 off = p.xz - u_air_at.xz - flash.xy;
 				lit += vec3(0.75, 0.82, 1.0) * flash.w * exp(-dot(off, off) / 9.0) * 3.0;
 			}
@@ -275,29 +285,97 @@ vec4 dust_wall(vec3 d, float t_scene, float grain) {
 	return vec4(light, 1.0 - through);
 }
 
+// A rain cloud seen from above: a soft, lumpy deck lit by the sun, lying where the storms' picture has
+// thick cloud. `d` looks down on it. Premultiplied light and cover.
+vec4 storm_deck(vec3 d, float t_scene, float day, float open) {
+	float over_it = air_overhead() * field_deck;
+	if (over_it <= 0.0 || field_at.w <= 0.0 || d.y > -0.004) return vec4(0.0);
+	float t = to_height(u_air_at.y, d.y, 2.6, true);
+	if (t > t_scene) return vec4(0.0);
+	vec3 p = u_air_at + d * t;
+	// Three sizes of lump, each turned against the others and on a long wander, so no grid shows.
+	const mat2 TURN = mat2(vec2(0.80, 0.60), vec2(-0.60, 0.80));
+	float big = textureLod(cloud_volume, vec3(p.x / 71.0, 0.37, p.z / 71.0), 0.0).r;
+	// The lumps stand at different heights: meet the ray again where this one does.
+	t = min(to_height(u_air_at.y, d.y, 2.0 + 1.8 * big, true), t_scene);
+	p = u_air_at + d * t;
+	vec4 s = air_storm(p.xz);
+	if (s.r <= 0.02) return vec4(0.0);
+	// Lumps fade to their mean before they are too small to draw.
+	float near = 1.0 - smoothstep(150.0, 450.0, t * t / max(u_air_at.y, 4.0));
+	float middle = 1.0 - smoothstep(700.0, 2200.0, t * t / max(u_air_at.y, 4.0));
+	vec2 wander = vec2(big - 0.5, textureLod(cloud_volume, vec3(p.z / 53.0, 0.83, p.x / 53.0), 0.0).r - 0.5) * 2.5;
+	vec3 q = vec3((TURN * p.xz + wander) / 13.7, 0.61 + u_planet_time * 0.0004);
+	q = q.xzy;
+	float mid = mix(0.5, textureLod(cloud_volume, q, 0.0).r, middle);
+	vec2 small = TURN * (TURN * p.xz + wander * 1.7) / 4.3;
+	float fine = mix(0.5, textureLod(cloud_volume, vec3(small.x, 0.19, small.y), 0.0).r, near);
+	float lumps = big * 0.35 + mid * 0.45 + fine * 0.20;
+	vec2 way = TURN * v_sun.xz * 0.11;
+	float there = mix(0.5, textureLod(cloud_volume, q + vec3(way.x, 0.0, way.y), 0.0).r, middle);
+	float lit = clamp(0.55 + 2.0 * (mid - there) + 0.8 * (fine - 0.5), 0.0, 1.0);
+	float cover = smoothstep(0.02, 0.60, s.r * 1.25 + (lumps - 0.5) * 1.6 - 0.18);
+	vec3 c = air_sun(v_sun.y) * (0.16 + 0.42 * lit) + mix(vec3(0.055, 0.075, 0.110), vec3(0.150, 0.185, 0.250), lumps) * day + vec3(0.018, 0.025, 0.042) * (0.5 + 1.4 * lit) * (1.0 - day);
+	c *= mix(vec3(1.0), vec3(0.36, 0.41, 0.50), smoothstep(0.10, 0.90, s.g) * (1.0 - 0.35 * lit));   // slate where it rains hard
+	if (flash.w > 0.0) {
+		vec2 off = d.xz * t - flash.xy;
+		c += vec3(0.55, 0.62, 0.80) * flash.w * exp(-dot(off, off) / 30.0);
+	}
+	float ragged = smoothstep(0.0, 0.95, open + (mid - 0.5) * 1.6 * open + (fine - 0.5) * 0.6 * open);
+	float a = cover * 0.95 * over_it * (1.0 - 0.93 * ragged);
+	return vec4(c * a, a);
+}
+
+// Torn low cloud driven before a gale, and the spray it lifts off the land. Premultiplied.
+vec4 driven(vec3 d, float t_scene, float day, float open) {
+	float blows = gale * (1.0 - smoothstep(2.0, 4.0, u_air_at.y));
+	if (blows <= 0.02) return vec4(0.0);
+	vec3 light = vec3(0.0);
+	float through = 1.0;
+	// (along the wind, and across it)
+	mat2 turn = mat2(vec2(gale_way.x, -gale_way.y), vec2(gale_way.y, gale_way.x));
+	float high = 1.15;
+	float under = 1.0 - smoothstep(0.65, 1.05, u_air_at.y);
+	if (under > 0.0 && d.y > 0.0) {
+		float t = to_height(u_air_at.y, d.y, high, false);
+		if (t < min(t_scene, 40.0)) {
+			vec2 q = turn * (u_air_at.xz + d.xz * t);
+			q.x -= u_planet_time * 0.11;
+			float lod = log2(1.0 + t * 0.25);
+			float torn = textureLod(u_air_map, q / vec2(11.0, 3.2), lod + 0.4).b * 0.65 + textureLod(u_air_map, q / vec2(3.5, 1.3) + 0.4, lod + 1.0).b * 0.35;
+			float a = smoothstep(0.50, 0.70, torn) * blows * under * 0.75 * exp(-t / 16.0) * smoothstep(0.02, 0.12, d.y);
+			light += a * (vec3(0.130, 0.150, 0.176) * day + vec3(0.010, 0.016, 0.029));
+			through *= 1.0 - a;
+		}
+	}
+	float low = 1.0 - smoothstep(0.8, 2.0, u_air_at.y);
+	if (low > 0.0 && t_scene < 30.0) {
+		vec2 q = turn * (u_air_at.xz + d.xz * t_scene);
+		float lod = log2(1.0 + t_scene * 1.3) * 0.6 + 0.4;
+		float streak = textureLod(u_air_map, vec2(q.x / 9.0 - u_planet_time * 0.016, q.y / 0.55), lod).b * 0.6
+			+ textureLod(u_air_map, vec2(q.x / 3.5 - u_planet_time * 0.03, q.y / 0.22), lod + 0.5).b * 0.4;
+		float gust = smoothstep(0.45, 0.70, textureLod(u_air_map, vec2(q.x / 7.0 - u_planet_time * 0.02, q.y / 4.0), 1.0).b);
+		float a = smoothstep(0.52, 0.78, streak) * gust * blows * low * 0.22 * smoothstep(0.1, 0.8, t_scene) * exp(-t_scene / 10.0) * (1.0 - 0.8 * open);
+		light += through * a * (vec3(0.150, 0.170, 0.195) * day + vec3(0.008, 0.012, 0.020));
+		through *= 1.0 - a;
+	}
+	return vec4(light, 1.0 - through);
+}
+
 // Rain let down from the storm's thickest cloud in separate shafts, slanting with the wind: dark
 // against the pale edge of the sky, pale against the dark land. Each shaft is met on one of a few
-// curtains round the camera, nearest first, so its edges stay sharp; its foot fades into the ground.
-const vec2 RAIN_LEAN = vec2(0.62, 0.20);   // how far the wind carries it for each unit it falls
-vec4 rain_shafts(vec3 d, float t_scene, float day, float open) {
+// curtains round the camera, nearest first. They are for an eye under or beside the rain, looking
+// along: from above, or down into it, the march would slice them into stripes.
+vec4 rain_shafts(vec3 d, float t_scene, float day, float open, float grain) {
 	vec3 light = vec3(0.0);
 	float through = 1.0;
 	float level = max(length(d.xz), 0.05);
 	float base = air_cloud_base();
-	// From under the cloud the curtains stand round the camera; from above they start where the rays reach the cloud.
-	float r = 1.9;
-	float grow = 1.19;
-	float high = smoothstep(5.5, 12.0, u_air_at.y);
-	if (high > 0.0 && d.y < -0.02) {
-		float in_t = to_height(u_air_at.y, d.y, base + 1.2, true);
-		float out_t = min(to_height(u_air_at.y, d.y, 0.0, true), t_scene);
-		if (in_t >= out_t) return vec4(0.0);
-		r = max(r, in_t * level);
-		grow = max(pow(max(out_t * level / r, 1.0), 1.0 / 17.0), 1.0001);
-	}
-	float each = mix(0.50, 0.24, high);
-	float most = mix(1.0, 0.55, high);   // from above, however long the way through it, the land shows
-	for (int i = 0; i < 18; i++) {
+	float seen = (1.0 - smoothstep(2.0, 4.0, u_air_at.y)) * (1.0 - smoothstep(0.06, 0.26, -d.y));
+	if (seen <= 0.0) return vec4(0.0);
+	const float GROW = 1.31;
+	float r = 1.9 * (1.0 + (grain - 0.5) * (GROW - 1.0));   // neighbours meet the curtains at different reaches, so no edge is sharp
+	for (int i = 0; i < 12; i++) {
 		float t = r / level;
 		if (t > t_scene) break;
 		float h = u_air_at.y + d.y * t + t * t / (2.0 * planet_km);
@@ -305,29 +383,31 @@ vec4 rain_shafts(vec3 d, float t_scene, float day, float open) {
 			vec2 at = u_air_at.xz + d.xz * t;
 			float wet = air_raining(at);
 			if (wet > 0.01) {
-				vec2 q = at + RAIN_LEAN * h;
-				float cell = textureLod(u_air_map, q / 24.0 + 0.13, 3.0).b * 0.75 + textureLod(u_air_map, q / 9.0 + 0.57, 3.0).b * 0.25;
-				float body = smoothstep(0.50, 0.64, cell);
-				// Broad falls within each shaft, and finer threads within those where they are near enough to see.
-				float comb = textureLod(u_air_map, q / 9.0 + 0.2, 2.4 + 0.14 * float(i)).b;
-				float thread = textureLod(u_air_map, q / 3.1 + 0.6, 1.6 + 0.24 * float(i)).b;
-				float fall = smoothstep(0.30, 0.66, comb * 0.60 + thread * 0.40);
-				float hang = 1.0 - smoothstep(base - 0.1, base + 0.5, h);
-				float a = wet * body * hang * (0.22 + 1.0 * fall) * max(smoothstep(1.6, 4.2, r), high);
-				a *= each * smoothstep(0.0, mix(0.30, 0.02, high) * t, t_scene - t) * (1.0 - 0.85 * open);
-				vec3 c = mix(vec3(0.066, 0.077, 0.088), vec3(0.036, 0.043, 0.052), smoothstep(0.0, base * 0.45, h)) * (0.86 + 0.28 * fall) * mix(1.0, 1.9, high) * day + vec3(0.002, 0.003, 0.005);
-				if (flash.w > 0.0) {
-					vec2 off = d.xz * t - flash.xy;
-					c += vec3(0.16, 0.18, 0.23) * flash.w * exp(-dot(off, off) / 14.0);
+				vec2 q = at + rain_lean * h;
+				// (the billows' own noise: the cloud map's coarse levels would show as blocks)
+				float cell = textureLod(cloud_volume, vec3(q.x / 14.0, 0.23, q.y / 14.0), 0.0).r * 0.7 + textureLod(cloud_volume, vec3(q.x / 5.5, 0.71, q.y / 5.5), 0.0).r * 0.3;
+				float body = smoothstep(0.40, 0.70, cell);
+				if (body > 0.0) {
+					// Broad falls within each shaft, and finer threads within those where they are near enough to see.
+					float comb = textureLod(u_air_map, q / 9.0 + 0.2, 2.3 + 0.16 * float(i)).b;
+					float thread = textureLod(u_air_map, q / 3.1 + 0.6, 1.7 + 0.24 * float(i)).b;
+					float fall = smoothstep(0.30, 0.66, comb * 0.60 + thread * 0.40);
+					float hang = 1.0 - smoothstep(base - 0.6, base + 0.5, h);
+					float a = wet * body * hang * (0.30 + 0.85 * fall) * smoothstep(2.6, 8.0, r) * exp(-r / 34.0);
+					a *= 0.66 * seen * smoothstep(0.0, 0.34 * t, t_scene - t) * (1.0 - 0.85 * open);
+					vec3 c = mix(vec3(0.066, 0.077, 0.088), vec3(0.036, 0.043, 0.052), smoothstep(0.0, base * 0.45, h)) * (0.86 + 0.28 * fall) * day + vec3(0.009, 0.015, 0.028) * (0.4 + 1.2 * fall) * (1.0 - day);
+					if (flash.w > 0.0) {
+						vec2 off = d.xz * t - flash.xy;
+						c += vec3(0.16, 0.18, 0.23) * flash.w * exp(-dot(off, off) / 14.0);
+					}
+					light += through * a * c;
+					through *= 1.0 - a;
 				}
-				light += through * a * c;
-				through *= 1.0 - a;
 			}
 		}
-		r *= grow;
+		r *= GROW;
 	}
-	float a = 1.0 - through;
-	return a > most ? vec4(light * most / a, most) : vec4(light, a);
+	return vec4(light, 1.0 - through);
 }
 
 float star_hash(vec3 p) {
@@ -446,11 +526,15 @@ void fragment() {
 	} else {
 		vec3 p = u_air_at + d * t;
 		// From up in the air the far shadows are too small and too many to tell apart: they are their mean there.
-		float sunlit = mix(air_sunlit(p, v_sun), 0.8, smoothstep(1.0, 3.0, u_air_at.y) * smoothstep(3.0, 14.0, t));
+		float mean = smoothstep(1.0, 3.0, u_air_at.y) * smoothstep(3.0, 14.0, t);
+		float sunlit = mean < 1.0 ? mix(air_sunlit(p, v_sun), 0.8, mean) : 0.8;
 		float shade = (1.0 - sunlit) * mix(0.38, 0.30, mood.y) + mood.y * 0.04;
 		kept = 1.0 - clamp(shade, 0.0, 0.8) * day * smoothstep(0.02, 0.20, v_sun.y);
 		// From above, the wet country under the rain lies darker than the dry beside it.
-		kept *= 1.0 - 0.26 * smoothstep(4.0, 9.0, u_air_at.y) * air_raining(p.xz) * (1.0 - 0.5 * open);
+		kept *= 1.0 - 0.42 * air_overhead() * air_raining(p.xz) * (1.0 - 0.3 * open);
+		// The light is less under a storm's cloud wherever it stands, not only where it is looked at.
+		float over_it = air_storm(p.xz).r;
+		kept *= 1.0 - 0.30 * over_it * over_it * (1.0 - u_air_mood.y) * (1.0 - 0.5 * open) * day;
 	}
 
 	// March the haze and the mist to whatever comes first.
@@ -486,7 +570,7 @@ void fragment() {
 			vec3 p = u_air_at + d * at;
 			float height = p.y + at * at / (2.0 * planet_km);
 			// From high above, the few steps would draw the clouds' shadows through the haze as stripes.
-			float open = mix(air_sunlit(p, v_sun), 0.85, smoothstep(1.5, 4.0, u_air_at.y));
+			float open = u_air_at.y < 4.0 ? mix(air_sunlit(p, v_sun), 0.85, smoothstep(1.5, 4.0, u_air_at.y)) : 0.85;
 			float haze = haze_k * exp(-max(height, 0.0) / 2.6);
 			float mist = 0.0;
 			if (mist_k > 0.0 && height < mist_ceil) {
@@ -504,11 +588,19 @@ void fragment() {
 		}
 	}
 
-	if (max(u_air_look.z, u_air_look.y * u_air_area.w) > 0.05) {
-		vec4 rain = rain_shafts(d, min(t, mix(1e6, cloud_t, step(0.9, cloud.a))), day, open);
+	if (max(max(u_air_look.z, u_air_look.y * u_air_area.w), field_rain) > 0.05 && u_air_at.y < 4.0) {
+		vec4 rain = rain_shafts(d, min(t, mix(1e6, cloud_t, step(0.9, cloud.a))), day, open, grain);
 		added = rain.rgb + added * (1.0 - rain.a);
 		through *= 1.0 - rain.a;
 	}
+
+	vec4 deck = storm_deck(d, t, day, open);
+	added = deck.rgb + added * (1.0 - deck.a);
+	through *= 1.0 - deck.a;
+
+	vec4 blown = driven(d, t, day, open);
+	added = blown.rgb + added * (1.0 - blown.a);
+	through *= 1.0 - blown.a;
 
 	if (!open_sky && mood.z > 0.02) {
 		// Sand blown along the ground in long snaking streaks.
@@ -536,8 +628,12 @@ void fragment() {
 		// The land keeps its shape through it: the nearest valleys are clear and the farthest never quite go.
 		murk = mood.y * (open_sky ? 1.0 - exp(-max(min(cloud_t, 60.0) - 2.5, 0.0) / 11.0) : 0.72 * (1.0 - exp(-max(t - 4.0, 0.0) / 24.0)));
 		murk *= 1.0 - 0.7 * open * (open_sky ? 0.0 : 1.0);
-		murk *= 1.0 - smoothstep(4.0, 9.0, u_air_at.y);
+		murk *= 1.0 - smoothstep(log(2.0), log(8.0), log(max(u_air_at.y, 0.01)));
 		vec3 grey = vec3(0.058, 0.069, 0.079) * day + vec3(0.003, 0.005, 0.008);
+		if (open_sky) {
+			murk *= 1.0 - 0.70 * (1.0 - day);          // the cloud's shapes stay readable at night
+			grey += vec3(0.012, 0.018, 0.030) * (1.0 - day);
+		}
 		lit_by = mix(lit_by, grey, murk);
 		pass_through *= 1.0 - murk;
 	}
@@ -547,7 +643,14 @@ void fragment() {
 	col = mix(col, (mix(vec3(0.105, 0.165, 0.260), vec3(0.230, 0.150, 0.080), u_early_air) * day + sun * 0.02) * (1.0 - 0.6 * mood.y), column);
 	through *= 1.0 - column;
 	// A stroke lights the rain and the land round it for an instant.
-	col += lightning(d, t) + vec3(0.050, 0.058, 0.072) * flash.w * (open_sky ? 0.3 : mix(0.6, 0.3, murk));
+	// (Only the air and the land that way: a stroke never lights the whole picture.)
+	vec3 struck = normalize(vec3(flash.x, air_cloud_base() * 0.5 - u_air_at.y, flash.y) + vec3(0.0, 1e-4, 0.0));
+	col += lightning(d, t) + vec3(0.050, 0.058, 0.072) * flash.w * (open_sky ? 0.3 : mix(0.6, 0.3, murk)) * smoothstep(0.55, 0.97, dot(d, struck));
+	// A storm sky at night is dim blue-grey, never black: the cloud's foot keeps its shapes.
+	if (open_sky && mood.y > 0.02 && day < 1.0) {
+		float belly = textureLod(cloud_volume, vec3(d.x, d.y * 3.5, d.z) * 0.85 + vec3(u_planet_time * 0.001, 0.0, 0.0), 0.0).r;
+		col += vec3(0.004, 0.008, 0.017) * (0.25 + 1.9 * smoothstep(0.34, 0.70, belly)) * mood.y * (1.0 - day) * (1.0 - smoothstep(3.0, 6.0, u_air_at.y));
+	}
 	vec4 shared = vec4(col, through * pass_through);
 	vec2 way = vec2(1.0) - 2.0 * vec2(cell);
 	vec4 beside = shared + way.x * dFdxFine(shared);

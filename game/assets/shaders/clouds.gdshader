@@ -38,12 +38,15 @@ uniform float near_detail = 0.0;   // 0 from orbit, 1 close up
 uniform float calm_glow = 0.0;     // Reduce flashes: a steady faint light deep in the strong storms at night, in place of strokes
 global uniform float u_camera_altitude;
 
-// The camera climbs through this shell (1.016) on its way to orbit, and its near plane would cut the
-// part right under it in a straight line across the picture (playtest R70). So the shell gathers from
-// nothing over the heights where the clouds near the ground thin out (AirView.FULL to TOP), and what
-// lies close in front of the camera stays clear until the camera is well above.
-uniform vec2 passage = vec2(0.0155, 0.034);   // Globe.SHELL_INSIDE, SHELL_WHOLE
-const vec2 PASSAGE_NEAR = vec2(0.004, 0.060);
+// The shell is the sky from above all the way down: as the camera descends it sinks toward the clouds'
+// own height (`shell`) and then gives way to the air pass, which draws the same storms over the land
+// (air_view.gd, Globe.set_shell_handover).
+uniform float shell_share = 1.0;
+uniform float shell_fair = 1.0;   // how much of the ordinary cloud the shell draws: the air pass has it close down
+// Close down, the shell opens round what the player looks at, as the air pass's clouds do
+// (AirView._open_up): ways from the camera in the world, the reach of each, and how far it has opened.
+uniform vec4 shell_ways[3];
+uniform vec3 shell_opened = vec3(0.0);
 
 #include "res://assets/shaders/sky_storms.gdshaderinc"
 
@@ -56,12 +59,13 @@ varying vec3 sphere_dir;
 void vertex() {
 	int id = int(CUSTOM0.x + 0.5);
 	sphere_dir = normalize(VERTEX);
-	// Relief is drawn many times too high from orbit and would stick out through the shell: it is lifted over
-	// what comes near it (a smoothed height: this vertex and a few round it, through the mesh's own spacing), and
-	// comes back down as the camera does.
+	// Relief is drawn many times too high and would stick out through the shell: it is lifted over what comes
+	// near it (a smoothed height: this vertex and a few round it, through the mesh's own spacing). Close down it
+	// clears the ground by less, and is never lifted to the camera, which would hide it from above.
 	vec4 ground = fetch_a(id);
 	float stands = max(ground.r - ocean_level, 0.0) * exaggeration / radius_m;
-	float raised = max(stands + 0.006 - (shell - 1.0), 0.0) * smoothstep(0.075, 0.22, u_camera_altitude);
+	float margin = mix(0.0025, 0.006, smoothstep(0.075, 0.22, u_camera_altitude));
+	float raised = min(max(stands + margin - (shell - 1.0), 0.0), max(u_camera_altitude * 0.8 - (shell - 1.0), 0.0));
 	VERTEX = sphere_dir * (shell + raised);
 	float two = fetch_d(id).r;   // two covers in one number (SimCore::ease_seasons)
 	float from = floor(two / 45.0);
@@ -200,7 +204,7 @@ void fragment() {
 	// A front draws the cloud round it into itself.
 	cover = mix(cover, max(cover, 0.52), storm.feed * 0.6);
 	// (The cold air behind a front is the poorer for cloud: the dry slot opens into it.)
-	cover = clamp(cover * (1.0 - storm.clear) * (1.0 - 0.30 * storm.cells), 0.0, 1.0);
+	cover = clamp(cover * (1.0 - storm.clear) * (1.0 - 0.30 * storm.cells), 0.0, 1.0) * shell_fair;
 	if (cloud_amount > 0.0 && cover > 0.005) {
 		vec3 base = normalize(up + storm.twist) + bend * 0.045;
 		vec3 pa = base - travel * ph.x * 18.0;
@@ -373,8 +377,15 @@ void fragment() {
 			alpha = 1.0 - pow(max(1.0 - alpha, 0.0), 1.0 + 3.0 * glint);
 		}
 		alpha *= opacity;
-		float climbed = smoothstep(passage.x, passage.y, u_camera_altitude);
-		alpha *= climbed * mix(smoothstep(PASSAGE_NEAR.x, PASSAGE_NEAR.y, length(VERTEX)), 1.0, climbed * climbed);
+		alpha *= shell_share;
+		if (shell_opened.x + shell_opened.y + shell_opened.z > 0.0) {
+			vec3 way = normalize((INV_VIEW_MATRIX * vec4(VERTEX, 1.0)).xyz - CAMERA_POSITION_WORLD);
+			float opened = 0.0;
+			for (int i = 0; i < 3; i++) {
+				opened = max(opened, shell_opened[i] * (1.0 - smoothstep(0.05, 1.15, length(way - shell_ways[i].xyz) / max(shell_ways[i].w, 1e-3))));
+			}
+			alpha *= 1.0 - 0.75 * opened;
+		}
 		ALBEDO = acc.a > 1e-4 ? acc.rgb / acc.a : vec3(0.0);
 		ALPHA = alpha;
 	}

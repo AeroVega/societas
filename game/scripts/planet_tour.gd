@@ -29,6 +29,13 @@
 #   {"storm": "cyclone" | "front" | "thunder" | "monsoon" | "dust" | "any", "distance": d, "tilt"?, "heading"?, "pick"?: n, "min"?: strength}
 #                                              frames the nth strongest storm of a kind, running time on for one if there is none
 #   {"storms": true}                           prints the storms alive
+#   {"to_year": y}                             runs time on to that year of the storms' clock (the planet's own years)
+#   {"group": id, "distance": d, "tilt"?, "heading"?}   looks at where a settlement is drawn
+#   {"track": storm id}                        prints a storm's whole track (SimCore.storm_track)
+#   {"air_now": true}                          the close weather eased in at once (AirView.settle)
+#   {"wettest": [lat, lon], "reach": degrees, "distance": d}   turns the view to the hardest rain round a place
+#   {"cast": weather tool, "at": [lat, lon]}    casts weather as the player does (0 rain, 1 clear skies ...); needs the Mana
+#   {"sky": "name"}                            prints the weather where the camera looks and what the air pass draws of it
 #   {"quiet": bool}                            hides every panel and dialog
 #   {"frames": "name", "count": n}             every frame drawn, as JPGs: run Godot with --fixed-fps 60 for an exact film
 #                                              ("descend": [lat, lon, from, to, tilt] comes down over a place meanwhile)
@@ -211,6 +218,42 @@ func _name_them(mode := NameDialog.SANDBOX, limit := 90.0, shots := false) -> bo
 
 
 func _do(s: Dictionary) -> bool:
+	if s.has("to_year"):
+		# Watched on the storms' own clock (the planet's years): in Part 2 time_years stands still.
+		var target := float(s["to_year"])
+		var clock := func() -> float: return float(main.weather_view.frame.get("years", 0.0))
+		var more: float = target - clock.call()
+		if more <= 0.0:
+			return true
+		var part_two: bool = not (main.state.get("society", {}) as Dictionary).is_empty()
+		var speeds: PackedFloat64Array = SimCore.society_rules()["speeds"] if part_two else SimCore.speed_values()
+		# The slowest that gets there in a few seconds: slow speeds show the world's own moment.
+		var best := speeds.size() - 1
+		for i in speeds.size():
+			if speeds[i] >= more / float(s.get("seconds", 20.0)):
+				best = i
+				break
+		main.set_speed(best)
+		main.set_paused(false)
+		var ok := await _until(func(): return clock.call() >= target, float(s.get("limit", 60.0)))
+		main.set_paused(true)
+		await _next_snapshot()
+		print("tour: at year %.4f (asked %.4f, speed %d = %.5f years a second)%s" % [clock.call(), target, best, speeds[best], "" if ok else " ran out of time"])
+		return ok
+	if s.has("group"):
+		var g: Dictionary = main.sim.get_group(int(s["group"]))
+		if g.is_empty():
+			print("tour: no group ", s["group"])
+			return false
+		main.rig.frame(main.society_view.village_site(g), float(s.get("distance", 0.001)), deg_to_rad(float(s.get("heading", 0.0))),
+			deg_to_rad(float(s["tilt"])) if s.has("tilt") else NAN)
+	if s.has("track"):
+		var t: Dictionary = main.sim.storm_track(int(s["track"]))
+		if not t.is_empty():
+			print("tour: track %s from %.4f to %.4f, peak %.0f m/s, landfall node %s" % [t["kind"], t["start_years"], t["end_years"], t["peak_ms"], t["landfall"]])
+			for i in range(0, (t["at"] as PackedVector3Array).size(), 2):
+				var d: Vector3 = t["at"][i]
+				print("tour: node %2d [%.2f, %.2f] strength %.2f wind %.0f" % [i, rad_to_deg(asin(d.y)), rad_to_deg(atan2(-d.z, d.x)), t["strength"][i], t["wind_ms"][i]])
 	if s.has("new"):
 		main.new_planet(s["new"])
 		return await _until(_planet_ready, 90.0)
@@ -315,6 +358,15 @@ func _do(s: Dictionary) -> bool:
 	elif s.has("act"):
 		main.sim.act(int(s["act"]), dir_of(s["at"]))
 		await _next_snapshot()
+	elif s.has("cast"):
+		var tool := int(s["cast"])
+		var before := int(main.state.get("society", {}).get("last_weather", -1))
+		match tool:
+			0: main.sim.rain(dir_of(s["at"]), 0)
+			1: main.sim.clear_skies(dir_of(s["at"]), 0)
+			_: main.sim.climate(tool, dir_of(s["at"]), 0)
+		if not await _until(func(): return int(main.state.get("society", {}).get("last_weather", -1)) > before, 10.0):
+			print("tour: the weather was not cast (mana %.0f)" % float(main.state.get("society", {}).get("mana", 0.0)))
 	elif s.has("moon"):
 		main.make_moon(dir_of(s["at"]), float(s["moon"][0]) * 0.0123, float(s["moon"][1]))
 	if s.has("params"):
@@ -417,6 +469,24 @@ func _do(s: Dictionary) -> bool:
 		main.globe.set_known_shown(bool(s["charted"]))
 	if s.has("storms"):
 		_print_storms()
+	if s.has("air_now"):
+		main.air.settle()   # the weather as it is once eased in
+	if s.has("wettest"):
+		var best := [float(s["wettest"][0]), float(s["wettest"][1])]
+		var most := -1.0
+		var reach := float(s.get("reach", 8.0))
+		for i in 33:
+			for j in 33:
+				var ll := [float(s["wettest"][0]) + reach * (i - 16) / 16.0, float(s["wettest"][1]) + reach * (j - 16) / 16.0]
+				var rain := float(main.weather_view.at(dir_of(ll)).get("rain_mm_h", 0.0))
+				if rain > most:
+					most = rain
+					best = ll
+		print("tour: wettest %.2f %.2f, %.1f mm/h" % [best[0], best[1], most])
+		if not await _do({"view": [best[0], best[1], float(s.get("distance", 0.0063))]}):
+			return false
+	if s.has("sky"):
+		_print_sky(String(s["sky"]))
 	if s.has("gpu"):
 		await _gpu(String(s["gpu"]), float(s.get("seconds", 3.0)))
 	if s.has("probe"):
@@ -500,6 +570,18 @@ func _print_storms() -> void:
 			w["strength"], w["wind"], w["age"], w["lightning"], w["shape"], w["id"]])
 
 
+func _print_sky(name: String) -> void:
+	var air: AirView = main.air
+	var sky: Dictionary = main.weather_view.at(main.rig.target)
+	var km := float(main.state["params"]["radius_km"])
+	var up: Vector3 = main.rig.target.normalized()
+	print("tour: at year %.4f  [%.2f, %.2f]" % [float(main.weather_view.frame.get("years", 0.0)), rad_to_deg(asin(up.y)), rad_to_deg(atan2(-up.z, up.x))])
+	print("tour: sky %-14s height %7.1f km  storm %d %-8s cloud %.2f clear %.2f rain %5.1f mm/h wind %5.1f %5.1f lightning %.2f | mood cover %.2f storm %.2f dust %.2f mist %.2f  shell %.2f weather %.2f" % [name,
+		(main.rig.eye().length() - main.rig._pivot_shown) * km, int(sky.get("storm", 0)), sky.get("kind", ""), sky.get("cloud", 0.0), sky.get("clear", 0.0),
+		sky.get("rain_mm_h", 0.0), sky.get("wind_east", 0.0), sky.get("wind_north", 0.0), sky.get("lightning", 0.0),
+		air.mood.x, air.mood.y, air.mood.z, air.mood.w, air.shell_share(), air.weather_on()])
+
+
 func _storm(s: Dictionary) -> bool:
 	var want := String(s["storm"])
 	var found := func() -> Array:
@@ -535,12 +617,19 @@ func _storm(s: Dictionary) -> bool:
 func _gpu(name: String, seconds: float) -> void:
 	var vp: RID = main.get_viewport().get_viewport_rid()
 	RenderingServer.viewport_set_measure_render_time(vp, true)
+	# And the air pass's picture of the storms, which draws in a viewport of its own.
+	var field: SubViewport = main.air.get("_field")
+	if field != null:
+		RenderingServer.viewport_set_measure_render_time(field.get_viewport_rid(), true)
 	await _frames(30)
 	var times := PackedFloat64Array()
 	var end := Time.get_ticks_msec() + int(seconds * 1000.0)
 	while Time.get_ticks_msec() < end:
 		await main.get_tree().process_frame
-		times.append(RenderingServer.viewport_get_measured_render_time_gpu(vp))
+		var all := RenderingServer.viewport_get_measured_render_time_gpu(vp)
+		if field != null and field.render_target_update_mode != SubViewport.UPDATE_DISABLED:
+			all += RenderingServer.viewport_get_measured_render_time_gpu(field.get_viewport_rid())
+		times.append(all)
 	times.sort()
 	print("tour: gpu %-20s median %.3f ms  mean of middle half %.3f ms  (%d frames)" % [name, times[times.size() / 2],
 		_mean(times.slice(times.size() / 4, times.size() * 3 / 4)), times.size()])
