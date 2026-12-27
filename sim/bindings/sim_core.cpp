@@ -321,6 +321,12 @@ void SimCore::_bind_methods() {
     ClassDB::bind_method(D_METHOD("weather_frame", "delta"), &SimCore::weather_frame);
     ClassDB::bind_method(D_METHOD("weather_at", "direction"), &SimCore::weather_at);
     ClassDB::bind_method(D_METHOD("storm_track", "id"), &SimCore::storm_track);
+    ClassDB::bind_method(D_METHOD("forecast_key"), &SimCore::forecast_key);
+    ClassDB::bind_method(D_METHOD("forecast_layer", "request"), &SimCore::forecast_layer);
+    ClassDB::bind_method(D_METHOD("forecast_words", "direction", "view", "period", "difference"), &SimCore::forecast_words);
+    ClassDB::bind_method(D_METHOD("forecast_storms"), &SimCore::forecast_storms);
+    ClassDB::bind_method(D_METHOD("forecast_hold", "hold"), &SimCore::forecast_hold);
+    ClassDB::bind_method(D_METHOD("forecast_forget"), &SimCore::forecast_forget);
     ClassDB::bind_method(D_METHOD("beasts_near", "direction", "within_km"), &SimCore::beasts_near);
     ClassDB::bind_method(D_METHOD("beast_traces_near", "direction", "within_km"), &SimCore::beast_traces_near);
     ClassDB::bind_method(D_METHOD("beasts_everywhere"), &SimCore::beasts_everywhere);

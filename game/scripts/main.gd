@@ -41,6 +41,7 @@ var _dev_sent = null  # the developer-mode value last sent to the core, until a 
 # The tools that shape the planet before the age of life, and the one in use.
 var hand: WorldHand
 var water_preview: WaterPreview   # the forecast of the water (ui/water_preview.gd)
+var weather_preview: WeatherPreview   # the climate and weather preview (ui/weather_preview.gd)
 var craft := {}   # SimCore.get_craft: the volcanoes, craters, riches and story (fetched as they change)
 # Light and grade: far (orbit, overlays) as it was, near (the close land) warmer and richer.
 const SUN_COLOUR_FAR := Color(1.0, 0.965, 0.91)
@@ -2711,6 +2712,12 @@ func do_action(id: String) -> void:
 		"toggle_water_preview":
 			if water_preview:
 				water_preview.toggle()
+		"toggle_weather_preview":
+			if weather_preview:
+				weather_preview.toggle()
+		"weather_view_next", "weather_view_prev":
+			if weather_preview and weather_preview.on:
+				weather_preview.step_view(1 if id == "weather_view_next" else -1)
 		"apply_proposal":
 			if water_preview and not locked():
 				water_preview.apply()
@@ -2785,6 +2792,9 @@ func cancel(from_click: bool) -> void:
 		return
 	if hand.tool != "":
 		hand.take("")
+		return
+	if weather_preview and weather_preview.on and not from_click:
+		weather_preview.set_on(false)
 		return
 	if from_click or close_open_panel() or (ui and ui.shell.cancel()):
 		return

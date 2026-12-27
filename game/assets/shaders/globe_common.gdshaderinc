@@ -617,6 +617,7 @@ vec3 rain_color(float p) {
 }
 
 #include "res://assets/shaders/hardship_map.gdshaderinc"
+#include "res://assets/shaders/forecast_map.gdshaderinc"
 
 vec2 hardship_uv(vec3 up) {
 	return vec2(0.5 + atan(-up.z, up.x) / 6.2831853,

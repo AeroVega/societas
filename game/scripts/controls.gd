@@ -50,6 +50,9 @@ const _TOOL_OPTIONS := [
 	["redo", "Tools", "Redo (before the age of life)", ["Ctrl+Y", "Ctrl+Shift+Z"], []],
 	["cancel", "Tools", "Put the tool down, close a panel, then the menu", ["Escape"], []],
 	["toggle_water_preview", "Tools", "Water preview: where it drains, and what a path or area would do (before the age of life)", ["P"], []],
+	["toggle_weather_preview", "Views and panels", "Climate and weather: what is normal, what is happening, and what your changes did", ["T"], []],
+	["weather_view_next", "Views and panels", "Climate and weather: next view", ["Period"], []],
+	["weather_view_prev", "Views and panels", "Climate and weather: previous view", ["Comma"], []],
 	["apply_proposal", "Tools", "Make the change the water preview forecasts", ["Enter", "Kp Enter"], []],
 ]
 const _VIEWS := [
