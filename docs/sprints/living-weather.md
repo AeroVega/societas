@@ -99,7 +99,14 @@ That is level on the younger world and about 5% slower on the old one. Two earli
 
 ## Checks
 
-@@CHECKS@@
+Run on the final code unless it says otherwise:
+
+- **Native tests:** all 678 pass (169 s, against a usual 140 s).
+- **Godot stages:** smoke, opening, audio and flow pass. Audio reports `SLOW`: 68 s against a usual 25 s. It took the same 68 s before this sprint began.
+- **Local CI, checked build** (`tools/ci.ps1 -OnlyChecked`): passes, 292 tests.
+- **Flashes**, seed 22 at year 400, four views at four speeds, with and without Reduce flashes: 32 of 32 pass. The worst is 1.0 flash a second, 2.5 with Reduce flashes on; the limit is 3. Lightning measures 2.5, and 2.0 with Reduce flashes. The two films at 60 frames a second measure 2.5 (track) and 3.0 (descent). These were run before the last two commits, which change words in the Record and no drawing.
+- **The same storm by any road:** saved and loaded in the middle of Kudau, and reached by another route with another camera, it has the same wind, the same rain and the same entry in the Record. Tests cover one long jump against many short steps, and many threads asking at once.
+- **Tests that were changed, not only added:** the flood story in `memory_test.cpp` runs with storms off, the Steered weather figures in `society_test.cpp` are pinned again because histories moved, and the saved world `near_life_level4.societas` is written again for the new version.
 
 ## What changes for players
 
