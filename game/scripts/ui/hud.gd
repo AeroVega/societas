@@ -45,6 +45,12 @@ var _pace_behind := false  # the label shows the pace kept, not the speed chosen
 const PACE_BEHIND_COLOUR := Color(1.0, 0.72, 0.3)
 var _history_ms := 0
 var _pause_button: Button
+var _slower_button: Button
+var _faster_button: Button
+var _jump_button: MenuButton
+var _jump_stop_button: Button
+var _jump_menu_earned := false
+var _jump_menu_built := false
 var _help: PanelContainer
 var _help_centre: CenterContainer
 var _help_box: VBoxContainer
@@ -461,7 +467,8 @@ func _build_time_bar() -> void:
 	_pause_button = UiIcons.button("pause", "", func(): main.toggle_pause())
 	Controls.tip(_pause_button, "Pause or resume ({pause})")
 	row.add_child(_pause_button)
-	row.add_child(Controls.tip(UiIcons.button("slower", "", func(): main.set_speed(maxi(_state.get("speed_index", 3) - 1, 0))), "Slower ({speed_down})"))
+	_slower_button = UiIcons.button("slower", "", func(): main.set_speed(maxi(_state.get("speed_index", 3) - 1, 0)))
+	row.add_child(Controls.tip(_slower_button, "Slower ({speed_down})"))
 	_speed_label = Label.new()
 	_speed_label.custom_minimum_size = Vector2(110, 0)
 	_speed_label.clip_text = true
@@ -469,7 +476,29 @@ func _build_time_bar() -> void:
 	_speed_label.size_flags_vertical = Control.SIZE_SHRINK_CENTER
 	_speed_label.mouse_filter = Control.MOUSE_FILTER_PASS  # its tip explains a pace that falls behind
 	row.add_child(_speed_label)
-	row.add_child(Controls.tip(UiIcons.button("faster", "", func(): main.set_speed(int(_state.get("speed_index", 3)) + 1)), "Faster ({speed_up})"))
+	_faster_button = UiIcons.button("faster", "", func(): main.set_speed(int(_state.get("speed_index", 3)) + 1))
+	row.add_child(Controls.tip(_faster_button, "Faster ({speed_up})"))
+	# Part 2: Time Jump is the explicit way to fast-forward decades at full simulation speed.
+	_jump_button = MenuButton.new()
+	_jump_button.flat = false
+	_jump_button.focus_mode = Control.FOCUS_NONE
+	_jump_button.text = "Jump"
+	_jump_button.accessibility_name = "Time Jump"
+	_jump_button.custom_minimum_size = Vector2(0, 32)
+	_jump_button.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	_jump_button.tooltip_text = "Jump forward in time: the full simulation runs ahead and pauses with a summary"
+	_jump_button.get_popup().id_pressed.connect(func(id: int):
+		if id > 0:
+			shell.take_jump(float(id))
+		else:
+			shell.open("generations", {}, "new"))
+	row.add_child(_jump_button)
+	_jump_stop_button = ShellTheme.button("Stop jump", func(): main.stop_generation_jump(), "PrimaryButton")
+	_jump_stop_button.focus_mode = Control.FOCUS_NONE
+	_jump_stop_button.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	_jump_stop_button.tooltip_text = "Stop the Time Jump at the current year and see what changed"
+	_jump_stop_button.visible = false
+	row.add_child(_jump_stop_button)
 	# Part 2: fast-forward and choose when time pauses.
 	_skip_button = UiIcons.button("skip", "", func(): main.run_to_event())
 	Controls.tip(_skip_button, "Fast-forward to the next event allowed by the bell settings ({run_to_event})")
@@ -507,7 +536,7 @@ func _build_time_bar() -> void:
 	stopped_slot.size_flags_vertical = Control.SIZE_SHRINK_CENTER
 	stopped_slot.add_child(_stopped_icon)
 	row.add_child(stopped_slot)
-	for c in [_skip_button, _attention_button]:   # the age of life's
+	for c in [_jump_button, _jump_stop_button, _skip_button, _attention_button]:   # the age of life's
 		c.visible = false
 	time_row = row
 	bar_end = [Controls.tip(UiIcons.button("weather", "", func(): main.weather_preview.toggle()), "Climate and weather ({toggle_weather_preview})"),
@@ -833,6 +862,7 @@ func _on_snapshot(state: Dictionary) -> void:
 	_show_pace(speed_name, float(state.get("speed_years_per_second", 0.0)),
 		float(state.get("achieved_years_per_second", -1.0)), bool(state.get("paused", false)))
 	(_pause_button.get_meta("icon") as UiIcons.IconView).set_kind("play" if state["paused"] else "pause")
+	_sync_jump_controls(state)
 	_clock.text = _clock_text(state)
 	_readout.text = _readout_text(state)
 	toolbox.sync(state)
@@ -871,6 +901,9 @@ func _sync_part(state: Dictionary) -> void:
 		part2.visible = is_locked
 		_skip_button.visible = is_locked
 		_attention_button.visible = is_locked
+		if not is_locked:
+			_jump_button.visible = false
+			_jump_stop_button.visible = false
 		on_overlay_changed(_legend_overlay)
 	shell.sync(state)
 	if is_locked:
@@ -1321,6 +1354,57 @@ func _show_pace(speed_name: String, wanted: float, achieved: float, paused: bool
 	_speed_label.add_theme_color_override("font_color", PACE_BEHIND_COLOUR)
 	_speed_label.tooltip_text = "Set to %s. The world is too busy to keep that pace: time is running at %s years a second." % [
 		speed_name, _pace_text(achieved)]
+
+
+# Lightweight per-frame progress while a Time Jump runs (no heavy snapshot rebuilds).
+func on_jump_progress(state: Dictionary) -> void:
+	_state = state
+	_clock.text = _clock_text(state)
+	_sync_jump_controls(state)
+	shell.on_jump_progress(state)
+
+
+func _sync_jump_controls(state: Dictionary) -> void:
+	var is_locked: bool = state.get("locked", false)
+	var j: Dictionary = state.get("society", {}).get("jump", {})
+	var is_jumping: bool = is_locked and bool(j.get("running", false))
+	_slower_button.disabled = is_jumping
+	_faster_button.disabled = is_jumping
+	_skip_button.disabled = is_jumping
+	if not is_locked:
+		_jump_button.visible = false
+		_jump_stop_button.visible = false
+		return
+	var earned: bool = bool(main.mode_rules().get("earned_jump", false))
+	var can: bool = bool(j.get("can", false))
+	if is_jumping:
+		_jump_button.visible = false
+		_jump_stop_button.visible = true
+		_speed_label.text = "Time Jump"
+		_speed_label.add_theme_color_override("font_color", ShellTheme.ACCENT)
+		var rate := float(j.get("years_per_second", 0.0))
+		_speed_label.tooltip_text = ("Jumping ahead at %.1f years a second. Click Stop jump or press Space to pause here." % rate) if rate > 0.05 \
+			else "Jumping ahead at full simulation speed. Click Stop jump or press Space to pause here."
+		return
+	_jump_stop_button.visible = false
+	if not _jump_menu_built or _jump_menu_earned != earned:
+		_jump_menu_built = true
+		_jump_menu_earned = earned
+		var pop := _jump_button.get_popup()
+		pop.clear()
+		if earned:
+			pop.add_item("Jump 30 years (earned)", 30)
+		else:
+			pop.add_item("Jump 10 years", 10)
+			pop.add_item("Jump 30 years (a generation)", 30)
+			pop.add_item("Jump 100 years", 100)
+		pop.add_separator()
+		pop.add_item("Open Generations…", 0)
+	_jump_button.visible = (not earned) or can
+	_jump_button.disabled = not can
+	_jump_button.text = "Jump 30y" if earned else "Jump"
+	_jump_button.tooltip_text = "Jump forward 10, 30 or 100 years at full simulation speed. Time pauses at the end with a summary." if not earned and can \
+		else ("Take your earned 30-year jump" if earned and can else String(j.get("why", "Time Jump is unavailable right now")))
 
 
 static func _pace_text(years: float) -> String:

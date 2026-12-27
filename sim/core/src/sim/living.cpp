@@ -13,6 +13,7 @@
 #include "societas/sim/powers.h"
 #include "societas/sim/society.h"
 #include "societas/sim/play.h"
+#include "societas/util/parallel.h"
 #include "society_internal.h"
 
 namespace societas {
@@ -921,45 +922,66 @@ void reckon_sickness(Ctx &x) {
         if (a != b) up[std::max(a, b)] = std::min(a, b);
     };
     std::vector<living::Bits> met(n, 0);  // keepers' herds each place lived among, these years
-    for (size_t i = 0; i < n; ++i) met[i] = s.groups[i].tamed & living::kAnimals;
-    std::unordered_map<int32_t, size_t> index;
-    for (size_t i = 0; i < n; ++i) index[s.groups[i].id] = i;
+    int32_t top_id = 0;
+    for (size_t i = 0; i < n; ++i) {
+        met[i] = s.groups[i].tamed & living::kAnimals;
+        top_id = std::max(top_id, s.groups[i].id);
+    }
+    std::vector<int32_t> index(static_cast<size_t>(top_id) + 1, -1);
+    for (size_t i = 0; i < n; ++i) index[static_cast<size_t>(s.groups[i].id)] = static_cast<int32_t>(i);
     for (const TradeLink &l : s.links) {
-        const auto ia = index.find(l.a), ib = index.find(l.b);
-        if (ia == index.end() || ib == index.end()) continue;
-        join(ia->second, ib->second);
-        met[ia->second] |= s.groups[ib->second].tamed & living::kAnimals;
-        met[ib->second] |= s.groups[ia->second].tamed & living::kAnimals;
+        if (l.a < 0 || l.a > top_id || l.b < 0 || l.b > top_id) continue;
+        const int32_t ia = index[static_cast<size_t>(l.a)], ib = index[static_cast<size_t>(l.b)];
+        if (ia < 0 || ib < 0) continue;
+        join(static_cast<size_t>(ia), static_cast<size_t>(ib));
+        met[static_cast<size_t>(ia)] |= s.groups[static_cast<size_t>(ib)].tamed & living::kAnimals;
+        met[static_cast<size_t>(ib)] |= s.groups[static_cast<size_t>(ia)].tamed & living::kAnimals;
     }
     // Neighbours: within kNeighbourKm each place meets the keepers' herds; bands
     // and camps are joined to every place near them, and places on one cell to each other.
     const GroupsByCell by_cell(s);
+    const HexGrid &grid = world.grid();
+    const int n_cells = grid.cell_count();
     const double km = living::cell_km(world);
     const int reach = std::max(1, static_cast<int>(std::ceil(living::kNeighbourKm / km)));
+    const double nb_ang = living::kNeighbourKm / world.radius_km();
+    const double nb_cos_hi = nb_ang < kPi ? std::cos(std::max(0.0, nb_ang - 1e-9)) : -2.0;
+    const double nb_cos_lo = nb_ang < kPi ? std::cos(std::min(kPi, nb_ang + 1e-9)) : -2.0;
+    std::vector<int32_t> cell_begin(static_cast<size_t>(n_cells), -1);
     std::vector<int32_t> cells;
-    for (const auto &[c, i] : by_cell.at)
-        if (cells.empty() || cells.back() != c) cells.push_back(c);
+    for (size_t idx = 0; idx < by_cell.at.size(); ++idx) {
+        const int32_t c = by_cell.at[idx].first;
+        if (c >= 0 && c < n_cells && cell_begin[static_cast<size_t>(c)] < 0) {
+            cell_begin[static_cast<size_t>(c)] = static_cast<int32_t>(idx);
+            cells.push_back(c);
+        }
+    }
     for (const int32_t c : cells) {
-        const auto lo = std::lower_bound(by_cell.at.begin(), by_cell.at.end(), std::make_pair(c, int32_t{-1}));
-        auto hi = lo;
+        const size_t lo_idx = static_cast<size_t>(cell_begin[static_cast<size_t>(c)]);
         living::Bits here = 0;
         bool roaming = false;
-        for (; hi != by_cell.at.end() && hi->first == c; ++hi) {
-            const Group &g = s.groups[static_cast<size_t>(hi->second)];
+        const size_t first_g = static_cast<size_t>(by_cell.at[lo_idx].second);
+        for (size_t hi_idx = lo_idx; hi_idx < by_cell.at.size() && by_cell.at[hi_idx].first == c; ++hi_idx) {
+            const Group &g = s.groups[static_cast<size_t>(by_cell.at[hi_idx].second)];
             if (g.population <= 0.0) continue;
             here |= g.tamed & living::kAnimals;
             roaming = roaming || g.survival.mobile();
-            if (hi != lo) join(static_cast<size_t>(lo->second), static_cast<size_t>(hi->second));
+            if (hi_idx != lo_idx) join(first_g, static_cast<size_t>(by_cell.at[hi_idx].second));
         }
         if (!here && !roaming) continue;  // nothing to give the places near, and joined to them only by links
+        const Vec3 pc = grid.center(c);
         for (const int32_t c2 : world.rings(c, reach)) {
-            if (c2 == c || world.distance_km(c, c2) > living::kNeighbourKm) continue;
-            for (auto it = std::lower_bound(by_cell.at.begin(), by_cell.at.end(), std::make_pair(c2, int32_t{-1}));
-                 it != by_cell.at.end() && it->first == c2; ++it) {
-                const size_t j = static_cast<size_t>(it->second);
+            if (c2 == c || c2 < 0 || c2 >= n_cells) continue;
+            const int32_t b2 = cell_begin[static_cast<size_t>(c2)];
+            if (b2 < 0) continue;
+            const double dp = dot(pc, grid.center(c2));
+            if (dp < nb_cos_lo) continue;
+            if (dp <= nb_cos_hi && world.distance_km(c, c2) > living::kNeighbourKm) continue;
+            for (size_t it_idx = static_cast<size_t>(b2); it_idx < by_cell.at.size() && by_cell.at[it_idx].first == c2; ++it_idx) {
+                const size_t j = static_cast<size_t>(by_cell.at[it_idx].second);
                 if (s.groups[j].population <= 0.0) continue;
                 met[j] |= here;
-                if (roaming || s.groups[j].survival.mobile()) join(static_cast<size_t>(lo->second), j);
+                if (roaming || s.groups[j].survival.mobile()) join(first_g, j);
             }
         }
     }
@@ -1288,10 +1310,19 @@ void yearly_living(Ctx &x) {
             living::Bits bits = 0;
             std::array<int16_t, living::kKinds> lo{}, hi{};  // the coldest and hottest strain of each kind here
         };
-        std::unordered_map<int32_t, Held> held;
+        const HexGrid &grid = world.grid();
+        const int n_cells = grid.cell_count();
+        std::vector<int32_t> held_slot(static_cast<size_t>(n_cells), -1);
+        std::vector<Held> held_list;
+        held_list.reserve(s.groups.size());
         for (const Group &g : s.groups) {
-            if (g.population <= 0.0 || !g.tamed) continue;
-            Held &h = held[g.cell];
+            if (g.population <= 0.0 || !g.tamed || g.cell < 0 || g.cell >= n_cells) continue;
+            int32_t &slot = held_slot[static_cast<size_t>(g.cell)];
+            if (slot < 0) {
+                slot = static_cast<int32_t>(held_list.size());
+                held_list.emplace_back();
+            }
+            Held &h = held_list[static_cast<size_t>(slot)];
             for (int k = 0; k < living::kKinds; ++k) {
                 if (!((g.tamed >> k) & 1u)) continue;
                 const int16_t a = g.adapt[static_cast<size_t>(k)];
@@ -1304,6 +1335,9 @@ void yearly_living(Ctx &x) {
         }
         const double km = living::cell_km(world);
         const int reach = std::max(1, static_cast<int>(std::ceil(living::kNeighbourKm / km)));
+        const double nb_ang = living::kNeighbourKm / world.radius_km();
+        const double nb_cos_hi = nb_ang < kPi ? std::cos(std::max(0.0, nb_ang - 1e-9)) : -2.0;
+        const double nb_cos_lo = nb_ang < kPi ? std::cos(std::min(kPi, nb_ang + 1e-9)) : -2.0;
         // Phase 3: per-region summary for off-screen (merged) crop and herd spread.
         const HexGrid &regions = world.regions();
         const size_t nr = static_cast<size_t>(regions.cell_count());
@@ -1329,31 +1363,75 @@ void yearly_living(Ctx &x) {
                 h.bits |= g.tamed;
             }
         }
-        for (Group &g : s.groups) {
-            if (g.population <= 0.0 || (g.tamed & living::kAll) == living::kAll) continue;
-            living::Bits want = 0;
-            for (int k = 0; k < living::kKinds; ++k)
-                if (!((g.tamed >> k) & 1u) && living::fit_reach(world, k, g.cell) >= living::kUseFit) want |= living::bit(k);
-            if (!want) continue;
+        struct SpreadPick {
             living::Bits near = 0;
             std::array<double, living::kKinds> best_f{};
             std::array<int16_t, living::kKinds> best_a{};
-            auto offer = [&](const Held &h) {
+        };
+        const size_t n_groups = s.groups.size();
+        std::vector<SpreadPick> picks(n_groups);
+        auto scan_group = [&](size_t gi, std::vector<int32_t> &ring_buf) {
+            const Group &g = s.groups[gi];
+            if (g.population <= 0.0 || (g.tamed & living::kAll) == living::kAll) return;
+            if (g.merged && !reg_held.empty()) return;  // merged groups handled sequentially below
+            living::Bits want = 0;
+            for (int k = 0; k < living::kKinds; ++k)
+                if (!((g.tamed >> k) & 1u) && living::fit_reach(world, k, g.cell) >= living::kUseFit) want |= living::bit(k);
+            if (!want) return;
+            SpreadPick &pick = picks[gi];
+            const Vec3 pg = grid.center(g.cell);
+            world.rings_into(g.cell, reach, ring_buf);
+            for (const int32_t c : ring_buf) {
+                const int32_t slot = held_slot[static_cast<size_t>(c)];
+                if (slot < 0) continue;
+                const Held &h = held_list[static_cast<size_t>(slot)];
+                if (!(h.bits & want)) continue;
+                const double dp = dot(pg, grid.center(c));
+                if (dp < nb_cos_lo) continue;
+                if (dp <= nb_cos_hi && world.distance_km(g.cell, c) > living::kNeighbourKm) continue;
                 for (int k = 0; k < living::kKinds; ++k) {
                     if (!(((h.bits & want) >> k) & 1u)) continue;
                     const size_t i = static_cast<size_t>(k);
                     for (const int16_t a : {h.lo[i], h.hi[i]}) {
                         const double sh = living::strain_shift(a);
                         const double f = sh == 0.0 ? living::fit_at(world, k, g.cell) : living::fit_shifted(world, k, g.cell, sh);
-                        if (f >= living::kUseFit && f > best_f[i]) {
-                            best_f[i] = f;
-                            best_a[i] = a;
-                            near |= living::bit(k);
+                        if (f >= living::kUseFit && f > pick.best_f[i]) {
+                            pick.best_f[i] = f;
+                            pick.best_a[i] = a;
+                            pick.near |= living::bit(k);
                         }
                     }
                 }
-            };
+            }
+        };
+        parallel_for(static_cast<int>(n_groups), 16, [&](int begin, int end) {
+            std::vector<int32_t> ring_buf;
+            for (int gi = begin; gi < end; ++gi) scan_group(static_cast<size_t>(gi), ring_buf);
+        }, 32);
+        for (size_t gi = 0; gi < n_groups; ++gi) {
+            Group &g = s.groups[gi];
+            if (g.population <= 0.0 || (g.tamed & living::kAll) == living::kAll) continue;
+            SpreadPick &pick = picks[gi];
             if (g.merged && !reg_held.empty()) {
+                living::Bits want = 0;
+                for (int k = 0; k < living::kKinds; ++k)
+                    if (!((g.tamed >> k) & 1u) && living::fit_reach(world, k, g.cell) >= living::kUseFit) want |= living::bit(k);
+                if (!want) continue;
+                auto offer = [&](const Held &h) {
+                    for (int k = 0; k < living::kKinds; ++k) {
+                        if (!(((h.bits & want) >> k) & 1u)) continue;
+                        const size_t i = static_cast<size_t>(k);
+                        for (const int16_t a : {h.lo[i], h.hi[i]}) {
+                            const double sh = living::strain_shift(a);
+                            const double f = sh == 0.0 ? living::fit_at(world, k, g.cell) : living::fit_shifted(world, k, g.cell, sh);
+                            if (f >= living::kUseFit && f > pick.best_f[i]) {
+                                pick.best_f[i] = f;
+                                pick.best_a[i] = a;
+                                pick.near |= living::bit(k);
+                            }
+                        }
+                    }
+                };
                 const int32_t r = world.region_of(g.cell);
                 if (r >= 0 && static_cast<size_t>(r) < nr) {
                     if (reg_held[static_cast<size_t>(r)].bits & want) offer(reg_held[static_cast<size_t>(r)]);
@@ -1363,19 +1441,13 @@ void yearly_living(Ctx &x) {
                         if ((reg_held[nb].bits & want) && (lm < 0 || reg_lm[nb] == lm)) offer(reg_held[nb]);
                     }
                 }
-            } else {
-                for (const int32_t c : world.rings(g.cell, reach)) {
-                    const auto it = held.find(c);
-                    if (it == held.end() || !(it->second.bits & want)) continue;
-                    if (world.distance_km(g.cell, c) > living::kNeighbourKm) continue;
-                    offer(it->second);
-                }
             }
+            if (!pick.near) continue;
             for (int k = 0; k < living::kKinds; ++k) {
-                if (!((near >> k) & 1u)) continue;
-                const double f = best_f[static_cast<size_t>(k)];
+                if (!((pick.near >> k) & 1u)) continue;
+                const double f = pick.best_f[static_cast<size_t>(k)];
                 if (unit(key_of(seed ^ 0x3B9Full, year, static_cast<uint64_t>(g.id), static_cast<uint64_t>(k))) < living::kNeighbourSpread * f)
-                    tame(x, g, k, false, &people_bits, best_a[static_cast<size_t>(k)]);
+                    tame(x, g, k, false, &people_bits, pick.best_a[static_cast<size_t>(k)]);
             }
         }
     }
@@ -1392,8 +1464,17 @@ void yearly_living(Ctx &x) {
             tame(x, g, living::kGardenPlants, true, &people_bits);
     }
     // Along trade: a kind one end holds and the other's land takes.
+    int32_t top_gid = 0;
+    for (const Group &g : s.groups) top_gid = std::max(top_gid, g.id);
+    std::vector<int32_t> group_idx(static_cast<size_t>(top_gid) + 1, -1);
+    for (size_t i = 0; i < s.groups.size(); ++i) group_idx[static_cast<size_t>(s.groups[i].id)] = static_cast<int32_t>(i);
+    auto group_fast = [&](int32_t id) -> Group * {
+        if (id < 0 || id > top_gid) return nullptr;
+        const int32_t gi = group_idx[static_cast<size_t>(id)];
+        return gi >= 0 ? &s.groups[static_cast<size_t>(gi)] : nullptr;
+    };
     for (const TradeLink &l : s.links) {
-        Group *a = s.group(l.a), *b = s.group(l.b);
+        Group *a = group_fast(l.a), *b = group_fast(l.b);
         if (!a || !b) continue;
         for (int dir = 0; dir < 2; ++dir) {
             const Group &from = dir ? *b : *a;
@@ -1415,8 +1496,8 @@ void yearly_living(Ctx &x) {
     // livestock route breeding stock of its herd, to the taker.
     for (const Route &r : s.routes) {
         if (!r.open || (r.good != economy::kGrain && r.good != economy::kLivestock) || (r.arrived <= 0.0 && r.arrived_last <= 0.0)) continue;
-        const Group *from = s.group(r.from);
-        Group *to = s.group(r.to);
+        const Group *from = group_fast(r.from);
+        Group *to = group_fast(r.to);
         const int k = living::goods_kind(s, r.good, r.from);
         if (!from || !to || k < 0 || to->merged || to->population <= 0.0 || ((to->tamed >> k) & 1u)) continue;
         const double f = living::fit_shifted(world, k, to->cell, living::shift_of(*from, k));

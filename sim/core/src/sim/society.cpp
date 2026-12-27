@@ -1916,35 +1916,44 @@ const FlowChange &SocietyWorld::event_flow(const WeatherEvent &e) {
     return event_flow_->by_id.emplace(e.id, std::move(flow)).first->second;  // (another thread's equal answer may be there first)
 }
 
-std::vector<int32_t> SocietyWorld::rings(int cell, int reach) const {
+void SocietyWorld::rings_into(int cell, int reach, std::vector<int32_t> &out) const {
     // Planetwide: a stamp per cell marks the cells this call has seen, so
     // each call costs only the cells it reaches (no set, nothing to clear).
     // Each thread keeps its own stamps, so calls may run side by side.
     thread_local std::vector<uint32_t> seen_;
     thread_local uint32_t seen_stamp_ = 0;
-    if (seen_.size() != static_cast<size_t>(grid_->cell_count())) {
-        seen_.assign(grid_->cell_count(), 0);
+    const int n_cells = grid_->cell_count();
+    if (static_cast<int>(seen_.size()) != n_cells) {
+        seen_.assign(static_cast<size_t>(n_cells), 0);
         seen_stamp_ = 0;
     }
     if (++seen_stamp_ == 0) {
         std::fill(seen_.begin(), seen_.end(), 0);
         seen_stamp_ = 1;
     }
-    std::vector<int32_t> out{cell};
-    seen_[cell] = seen_stamp_;
+    out.clear();
+    const size_t cap = static_cast<size_t>(1 + 3 * std::max(0, reach) * (std::max(0, reach) + 1));
+    if (out.capacity() < cap) out.reserve(cap);
+    out.push_back(cell);
+    seen_[static_cast<size_t>(cell)] = seen_stamp_;
     size_t ring_begin = 0;
     for (int r = 0; r < reach; ++r) {
         const size_t ring_end = out.size();
         for (size_t i = ring_begin; i < ring_end; ++i)
             for (int e = grid_->neighbor_begin(out[i]); e < grid_->neighbor_end(out[i]); ++e) {
                 const int k = grid_->neighbor(e);
-                if (seen_[k] != seen_stamp_) {
-                    seen_[k] = seen_stamp_;
+                if (seen_[static_cast<size_t>(k)] != seen_stamp_) {
+                    seen_[static_cast<size_t>(k)] = seen_stamp_;
                     out.push_back(k);
                 }
             }
         ring_begin = ring_end;
     }
+}
+
+std::vector<int32_t> SocietyWorld::rings(int cell, int reach) const {
+    std::vector<int32_t> out;
+    rings_into(cell, reach, out);
     return out;
 }
 
@@ -2043,37 +2052,122 @@ const std::vector<int32_t> &SocietyWorld::search(const std::vector<int32_t> &sou
     }
     sc.reached.clear();
     using Item = std::pair<double, int32_t>;
-    std::priority_queue<Item, std::vector<Item>, std::greater<Item>> open;
+    thread_local std::vector<Item> heap_buf;
+    heap_buf.clear();
+    auto cmp = std::greater<Item>{};
+    const int n_cells = grid_->cell_count();
     for (size_t i = 0; i < sources.size(); ++i) {
         const int32_t c = sources[i];
-        if (c < 0 || c >= grid_->cell_count() || sc.dist[c] == 0.0) continue;
+        if (c < 0 || c >= n_cells || sc.dist[c] == 0.0) continue;
         if (sc.owner[c] < 0) sc.reached.push_back(c);
         sc.dist[c] = 0.0;
         sc.owner[c] = static_cast<int32_t>(i);
         sc.from[c] = -1;
-        open.emplace(0.0, c);
+        heap_buf.emplace_back(0.0, c);
+        std::push_heap(heap_buf.begin(), heap_buf.end(), cmp);
     }
-    while (!open.empty()) {
-        const auto [d, c] = open.top();
-        open.pop();
+    while (!heap_buf.empty()) {
+        const auto [d, c] = heap_buf.front();
+        std::pop_heap(heap_buf.begin(), heap_buf.end(), cmp);
+        heap_buf.pop_back();
         if (d > sc.dist[c]) continue;
+        const double tc = travel(c);
+        const int32_t oc = sc.owner[c];
         for (int e = grid_->neighbor_begin(c); e < grid_->neighbor_end(c); ++e) {
             const int k = grid_->neighbor(e);
-            const double nd = d + step_cost(c, e);
+            const double nd = d + 0.5 * (tc + travel(k)) * grid_->neighbor_distance(e) * radius_km_ / cell_km_;
             if (nd > max_cost || nd >= sc.dist[k]) continue;
             if (sc.owner[k] < 0) sc.reached.push_back(k);
             sc.dist[k] = nd;
-            sc.owner[k] = sc.owner[c];
+            sc.owner[k] = oc;
             sc.from[k] = c;
-            open.emplace(nd, k);
+            heap_buf.emplace_back(nd, k);
+            std::push_heap(heap_buf.begin(), heap_buf.end(), cmp);
         }
     }
     return sc.reached;
 }
 
+void SocietyWorld::ensure_edge_cross_mask() const {
+    const int n = grid_ ? grid_->cell_count() : 0;
+    if (edge_cross_gen_ == generation_ && static_cast<int>(edge_cross_mask_.size()) == n) return;
+    edge_cross_mask_.assign(static_cast<size_t>(n), 0);
+    if (!grid_ || n == 0) {
+        edge_cross_gen_ = generation_;
+        return;
+    }
+    const HexGrid &grid = *grid_;
+    const Drainage &d = drainage_;
+    // Collect bank-2 neighbor bitmask for each river cell once.
+    // Pass 1: mark (r -> v) with code 1; Pass 2: mark (v -> r) with code 2 (matching river_crossing_cell precedence).
+    struct RiverBank2 {
+        int32_t cell;
+        uint8_t mask;
+    };
+    std::vector<RiverBank2> banks;
+    banks.reserve(static_cast<size_t>(n) / 16 + 64);
+    for (int r = 0; r < n; ++r) {
+        if (!d.land[r] || d.lake[r] || !d.river(r)) continue;
+        const int to = d.receiver[r];
+        if (to < 0) continue;
+        int main_donor = -1;
+        for (int i = d.donor_offsets[r]; i < d.donor_offsets[r + 1]; ++i) {
+            const int from = d.donors[i];
+            if (!d.river(from)) continue;
+            if (main_donor < 0 || d.flow_km3[from] > d.flow_km3[main_donor] ||
+                (d.flow_km3[from] == d.flow_km3[main_donor] && from < main_donor))
+                main_donor = from;
+        }
+        if (main_donor < 0) continue;
+        const int nc = grid.neighbor_count(r), begin = grid.neighbor_begin(r);
+        int at_main = -1, at_to = -1;
+        for (int i = 0; i < nc; ++i) {
+            const int k = grid.neighbor(begin + i);
+            if (k == main_donor) at_main = i;
+            if (k == to) at_to = i;
+        }
+        if (at_main < 0 || at_to < 0) continue;
+        const int span = (at_to - at_main + nc) % nc;
+        uint8_t b2 = 0;
+        for (int i = 0; i < nc; ++i) {
+            if (i == at_main || i == at_to) continue;
+            if ((i - at_main + nc) % nc >= span) {
+                const int nb = grid.neighbor(begin + i);
+                if (nb >= 0 && nb < d.cells && d.land[nb]) b2 |= static_cast<uint8_t>(1u << i);
+            }
+        }
+        if (b2 != 0) {
+            banks.push_back({r, b2});
+            uint16_t m = edge_cross_mask_[static_cast<size_t>(r)];
+            for (int i = 0; i < nc; ++i)
+                if (b2 & (1u << i)) m = static_cast<uint16_t>((m & ~(3u << (2 * i))) | (1u << (2 * i)));
+            edge_cross_mask_[static_cast<size_t>(r)] = m;
+        }
+    }
+    for (const RiverBank2 &rb : banks) {
+        const int r = rb.cell;
+        const int nc = grid.neighbor_count(r), begin = grid.neighbor_begin(r);
+        for (int i = 0; i < nc; ++i) {
+            if (!(rb.mask & (1u << i))) continue;
+            const int u = grid.neighbor(begin + i);
+            const int u_begin = grid.neighbor_begin(u), u_nc = grid.neighbor_count(u);
+            for (int j = 0; j < u_nc; ++j) {
+                if (grid.neighbor(u_begin + j) == r) {
+                    uint16_t m = edge_cross_mask_[static_cast<size_t>(u)];
+                    m = static_cast<uint16_t>((m & ~(3u << (2 * j))) | (2u << (2 * j)));
+                    edge_cross_mask_[static_cast<size_t>(u)] = m;
+                    break;
+                }
+            }
+        }
+    }
+    edge_cross_gen_ = generation_;
+}
+
 // Sprint 11: the same search for goods: the sea closed to sources that don't
 // sail, a short run under sail to those that do.
 double SocietyWorld::trade_step(int from, int e, bool sail) {
+    ensure_edge_cross_mask();
     const int to = grid_->neighbor(e);
     auto days = [&](int c) {
         if (drainage_.lake[c])
@@ -2081,7 +2175,9 @@ double SocietyWorld::trade_step(int from, int e, bool sail) {
         if (elevation_[c] > sea_) return travel(c);
         return sail ? sail_days(c) : std::numeric_limits<double>::infinity();
     };
-    return 0.5 * (days(from) + days(to)) * grid_->neighbor_distance(e) * radius_km_ / cell_km_ + crossing_extra(from, to);
+    const int slot = e - grid_->neighbor_begin(from);
+    return 0.5 * (days(from) + days(to)) * grid_->neighbor_distance(e) * radius_km_ / cell_km_ +
+           crossing_extra_edge(from, slot, to);
 }
 
 // River crossings: a ford where the river is shallow and narrow enough to wade, a bridge or a ferry
@@ -2127,13 +2223,35 @@ double SocietyWorld::crossing_extra(int from, int to) const {
 
 std::vector<RiverCrossing> SocietyWorld::crossings_along(const std::vector<int32_t> &path, const std::vector<TravelMode> &modes,
                                                          const CrossingServices *services) const {
+    ensure_edge_cross_mask();
     std::vector<RiverCrossing> out;
+    const HexGrid &grid = *grid_;
+    const int n_cells = grid.cell_count();
     for (size_t i = 0; i + 1 < path.size(); ++i) {
         if (i >= modes.size() || modes[i] != TravelMode::Land) continue;
-        const int cell = river_crossing_cell(drainage_, *grid_, path[i], path[i + 1]);
+        const int u = path[i], v = path[i + 1];
+        int cell = -1;
+        if (u >= 0 && u < n_cells) {
+            const uint16_t cmask = edge_cross_mask_[static_cast<size_t>(u)];
+            if (cmask == 0u) continue;
+            const int eb = grid.neighbor_begin(u), ee = grid.neighbor_end(u);
+            bool found_edge = false;
+            for (int e = eb; e < ee; ++e) {
+                if (grid.neighbor(e) == v) {
+                    found_edge = true;
+                    const uint32_t code = (cmask >> (2 * (e - eb))) & 3u;
+                    if (code == 1u) cell = u;
+                    else if (code == 2u) cell = v;
+                    break;
+                }
+            }
+            if (!found_edge) cell = river_crossing_cell(drainage_, grid, u, v);
+        } else {
+            cell = river_crossing_cell(drainage_, grid, u, v);
+        }
         if (cell < 0 || (!out.empty() && out.back().cell == cell)) continue;
         RiverCrossing c;
-        c.at = static_cast<int32_t>(cell == path[i] ? i : i + 1);
+        c.at = static_cast<int32_t>(cell == u ? i : i + 1);
         c.cell = cell;
         c.kind = crossing_kind(cell, services);
         c.days = crossing_days(cell, c.kind);
@@ -2144,6 +2262,7 @@ std::vector<RiverCrossing> SocietyWorld::crossings_along(const std::vector<int32
 
 const std::vector<int32_t> &SocietyWorld::trade_search(const std::vector<int32_t> &sources, const std::vector<uint8_t> &sails,
                                                        double max_cost, int stop_at) {
+    ensure_edge_cross_mask();
     SearchScratch &sc = scratch();
     for (const int32_t c : sc.reached) {
         sc.dist[c] = std::numeric_limits<double>::infinity();
@@ -2152,7 +2271,9 @@ const std::vector<int32_t> &SocietyWorld::trade_search(const std::vector<int32_t
     }
     sc.reached.clear();
     using Item = std::pair<double, int32_t>;
-    std::priority_queue<Item, std::vector<Item>, std::greater<Item>> open;
+    thread_local std::vector<Item> heap_buf;
+    heap_buf.clear();
+    auto cmp = std::greater<Item>{};
     for (size_t i = 0; i < sources.size(); ++i) {
         const int32_t c = sources[i];
         if (c < 0 || c >= grid_->cell_count() || sc.dist[c] == 0.0) continue;
@@ -2160,7 +2281,8 @@ const std::vector<int32_t> &SocietyWorld::trade_search(const std::vector<int32_t
         sc.dist[c] = 0.0;
         sc.owner[c] = static_cast<int32_t>(i);
         sc.from[c] = -1;
-        open.emplace(0.0, c);
+        heap_buf.emplace_back(0.0, c);
+        std::push_heap(heap_buf.begin(), heap_buf.end(), cmp);
     }
     const double inv_scale = 0.5 * radius_km_ / cell_km_;
     auto cell_days = [&](int c, bool sail) -> double {
@@ -2169,28 +2291,31 @@ const std::vector<int32_t> &SocietyWorld::trade_search(const std::vector<int32_t
         if (elevation_[c] > sea_) return travel(c);
         return sail ? sail_days(c) : std::numeric_limits<double>::infinity();
     };
-    while (!open.empty()) {
-        const auto [d, c] = open.top();
-        open.pop();
+    while (!heap_buf.empty()) {
+        const auto [d, c] = heap_buf.front();
+        std::pop_heap(heap_buf.begin(), heap_buf.end(), cmp);
+        heap_buf.pop_back();
         if (d > sc.dist[c]) continue;
         if (c == stop_at) break;  // its days are final once it leaves the queue
         const bool sail = sc.owner[c] >= 0 && sc.owner[c] < static_cast<int32_t>(sails.size()) && sails[sc.owner[c]] != 0;
         const double dc = cell_days(c, sail);
         if (!std::isfinite(dc)) continue;
-        const bool rc = drainage_.river(c);
-        for (int e = grid_->neighbor_begin(c); e < grid_->neighbor_end(c); ++e) {
+        const int eb = grid_->neighbor_begin(c), ee = grid_->neighbor_end(c);
+        const uint16_t cmask = edge_cross_mask_[static_cast<size_t>(c)];
+        for (int e = eb; e < ee; ++e) {
             const int k = grid_->neighbor(e);
             const double dk = cell_days(k, sail);
             if (!std::isfinite(dk)) continue;
             double step = (dc + dk) * grid_->neighbor_distance(e) * inv_scale;
-            if (rc || drainage_.river(k)) step += crossing_extra(c, k);
+            if (cmask != 0u) step += crossing_extra_edge(c, e - eb, k);
             const double nd = d + step;
             if (!(nd <= max_cost) || nd >= sc.dist[k]) continue;
             if (sc.owner[k] < 0) sc.reached.push_back(k);
             sc.dist[k] = nd;
             sc.owner[k] = sc.owner[c];
             sc.from[k] = c;
-            open.emplace(nd, k);
+            heap_buf.emplace_back(nd, k);
+            std::push_heap(heap_buf.begin(), heap_buf.end(), cmp);
         }
     }
     return sc.reached;
@@ -2198,6 +2323,7 @@ const std::vector<int32_t> &SocietyWorld::trade_search(const std::vector<int32_t
 
 void SocietyWorld::trade_search_into(TradeLinkCache &cache, const std::vector<int32_t> &sources,
                                      const std::vector<uint8_t> &sails, double max_cost) {
+    ensure_edge_cross_mask();
     const int n = grid_->cell_count();
     if (cache.dist.size() != static_cast<size_t>(n)) {
         cache.dist.assign(static_cast<size_t>(n), std::numeric_limits<double>::infinity());
@@ -2212,7 +2338,9 @@ void SocietyWorld::trade_search_into(TradeLinkCache &cache, const std::vector<in
     }
     cache.reached.clear();
     using Item = std::pair<double, int32_t>;
-    std::priority_queue<Item, std::vector<Item>, std::greater<Item>> open;
+    thread_local std::vector<Item> heap_buf;
+    heap_buf.clear();
+    auto cmp = std::greater<Item>{};
     for (size_t i = 0; i < sources.size(); ++i) {
         const int32_t c = sources[i];
         if (c < 0 || c >= n || cache.dist[static_cast<size_t>(c)] == 0.0) continue;
@@ -2220,7 +2348,8 @@ void SocietyWorld::trade_search_into(TradeLinkCache &cache, const std::vector<in
         cache.dist[static_cast<size_t>(c)] = 0.0;
         cache.owner[static_cast<size_t>(c)] = static_cast<int32_t>(i);
         cache.from[static_cast<size_t>(c)] = -1;
-        open.emplace(0.0, c);
+        heap_buf.emplace_back(0.0, c);
+        std::push_heap(heap_buf.begin(), heap_buf.end(), cmp);
     }
     const double inv_scale = 0.5 * radius_km_ / cell_km_;
     auto cell_days = [&](int c, bool sail) -> double {
@@ -2229,28 +2358,31 @@ void SocietyWorld::trade_search_into(TradeLinkCache &cache, const std::vector<in
         if (elevation_[c] > sea_) return travel(c);
         return sail ? sail_days(c) : std::numeric_limits<double>::infinity();
     };
-    while (!open.empty()) {
-        const auto [d, c] = open.top();
-        open.pop();
+    while (!heap_buf.empty()) {
+        const auto [d, c] = heap_buf.front();
+        std::pop_heap(heap_buf.begin(), heap_buf.end(), cmp);
+        heap_buf.pop_back();
         if (d > cache.dist[static_cast<size_t>(c)]) continue;
         const int32_t oc = cache.owner[static_cast<size_t>(c)];
         const bool sail = oc >= 0 && static_cast<size_t>(oc) < sails.size() && sails[static_cast<size_t>(oc)] != 0;
         const double dc = cell_days(c, sail);
         if (!std::isfinite(dc)) continue;
-        const bool rc = drainage_.river(c);
-        for (int e = grid_->neighbor_begin(c); e < grid_->neighbor_end(c); ++e) {
+        const int eb = grid_->neighbor_begin(c), ee = grid_->neighbor_end(c);
+        const uint16_t cmask = edge_cross_mask_[static_cast<size_t>(c)];
+        for (int e = eb; e < ee; ++e) {
             const int k = grid_->neighbor(e);
             const double dk = cell_days(k, sail);
             if (!std::isfinite(dk)) continue;
             double step = (dc + dk) * grid_->neighbor_distance(e) * inv_scale;
-            if (rc || drainage_.river(k)) step += crossing_extra(c, k);
+            if (cmask != 0u) step += crossing_extra_edge(c, e - eb, k);
             const double nd = d + step;
             if (!(nd <= max_cost) || nd >= cache.dist[static_cast<size_t>(k)]) continue;
             if (cache.owner[static_cast<size_t>(k)] < 0) cache.reached.push_back(k);
             cache.dist[static_cast<size_t>(k)] = nd;
             cache.owner[static_cast<size_t>(k)] = oc;
             cache.from[static_cast<size_t>(k)] = c;
-            open.emplace(nd, k);
+            heap_buf.emplace_back(nd, k);
+            std::push_heap(heap_buf.begin(), heap_buf.end(), cmp);
         }
     }
 }
@@ -2260,8 +2392,11 @@ void SocietyWorld::trade_search_incremental(TradeLinkCache &cache, const std::ve
                                             const std::vector<int32_t> &sources, const std::vector<uint8_t> &sails,
                                             double max_cost, std::vector<int32_t> &dirty_cells,
                                             std::vector<uint8_t> &affected_owners) {
+    ensure_edge_cross_mask();
     using Item = std::pair<double, int32_t>;
-    std::priority_queue<Item, std::vector<Item>, std::greater<Item>> open;
+    thread_local std::vector<Item> heap_buf;
+    heap_buf.clear();
+    auto cmp = std::greater<Item>{};
     const int n = grid_->cell_count();
     for (const int32_t i : new_indices) {
         const int32_t c = sources[static_cast<size_t>(i)];
@@ -2275,14 +2410,16 @@ void SocietyWorld::trade_search_incremental(TradeLinkCache &cache, const std::ve
         cache.owner[static_cast<size_t>(c)] = i;
         cache.from[static_cast<size_t>(c)] = -1;
         dirty_cells.push_back(c);
-        open.emplace(0.0, c);
+        heap_buf.emplace_back(0.0, c);
+        std::push_heap(heap_buf.begin(), heap_buf.end(), cmp);
     }
     auto seed_reached = [&](int32_t c) {
         if (c < 0 || c >= n) return;
         const int32_t oc = cache.owner[static_cast<size_t>(c)];
         if (oc < 0) return;
         if (static_cast<size_t>(oc) < affected_owners.size()) affected_owners[static_cast<size_t>(oc)] = 1;
-        open.emplace(cache.dist[static_cast<size_t>(c)], c);
+        heap_buf.emplace_back(cache.dist[static_cast<size_t>(c)], c);
+        std::push_heap(heap_buf.begin(), heap_buf.end(), cmp);
     };
     for (const int32_t c : cheaper_cells) {
         if (c < 0 || c >= n) continue;
@@ -2296,21 +2433,23 @@ void SocietyWorld::trade_search_incremental(TradeLinkCache &cache, const std::ve
         if (elevation_[c] > sea_) return travel(c);
         return sail ? sail_days(c) : std::numeric_limits<double>::infinity();
     };
-    while (!open.empty()) {
-        const auto [d, c] = open.top();
-        open.pop();
+    while (!heap_buf.empty()) {
+        const auto [d, c] = heap_buf.front();
+        std::pop_heap(heap_buf.begin(), heap_buf.end(), cmp);
+        heap_buf.pop_back();
         if (d > cache.dist[static_cast<size_t>(c)]) continue;
         const int32_t oc = cache.owner[static_cast<size_t>(c)];
         const bool sail = oc >= 0 && static_cast<size_t>(oc) < sails.size() && sails[static_cast<size_t>(oc)] != 0;
         const double dc = cell_days(c, sail);
         if (!std::isfinite(dc)) continue;
-        const bool rc = drainage_.river(c);
-        for (int e = grid_->neighbor_begin(c); e < grid_->neighbor_end(c); ++e) {
+        const int eb = grid_->neighbor_begin(c), ee = grid_->neighbor_end(c);
+        const uint16_t cmask = edge_cross_mask_[static_cast<size_t>(c)];
+        for (int e = eb; e < ee; ++e) {
             const int k = grid_->neighbor(e);
             const double dk = cell_days(k, sail);
             if (!std::isfinite(dk)) continue;
             double step = (dc + dk) * grid_->neighbor_distance(e) * inv_scale;
-            if (rc || drainage_.river(k)) step += crossing_extra(c, k);
+            if (cmask != 0u) step += crossing_extra_edge(c, e - eb, k);
             const double nd = d + step;
             if (!(nd <= max_cost) || nd >= cache.dist[static_cast<size_t>(k)]) continue;
             const int32_t prev_owner = cache.owner[static_cast<size_t>(k)];
@@ -2325,7 +2464,8 @@ void SocietyWorld::trade_search_incremental(TradeLinkCache &cache, const std::ve
             cache.owner[static_cast<size_t>(k)] = oc;
             cache.from[static_cast<size_t>(k)] = c;
             dirty_cells.push_back(k);
-            open.emplace(nd, k);
+            heap_buf.emplace_back(nd, k);
+            std::push_heap(heap_buf.begin(), heap_buf.end(), cmp);
         }
     }
 }
@@ -3967,16 +4107,22 @@ void step_season(Ctx &x) {
     std::vector<int32_t> weather_cell(count);
     std::vector<SeasonWeather> weather(count);
     std::vector<std::pair<int32_t, SocietyWorld::Outcrop>> near_rock;
+    std::vector<int32_t> near_rock_idx(static_cast<size_t>(world.grid().cell_count()), -1);
     {
         const HexGrid &grid = world.grid();
+        near_rock.reserve(count * 3);
         for (size_t i = 0; i < count; ++i) {
             const int c = weather_cell[i] = s.groups[i].cell;
             if (s.groups[i].merged) continue;  // an aggregate's village reads neither
-            for (int e = grid.neighbor_begin(c); e < grid.neighbor_end(c); ++e) near_rock.emplace_back(grid.neighbor(e), SocietyWorld::Outcrop{});
+            for (int e = grid.neighbor_begin(c); e < grid.neighbor_end(c); ++e) {
+                const int nb = grid.neighbor(e);
+                int32_t &slot = near_rock_idx[static_cast<size_t>(nb)];
+                if (slot < 0) {
+                    slot = static_cast<int32_t>(near_rock.size());
+                    near_rock.emplace_back(nb, SocietyWorld::Outcrop{});
+                }
+            }
         }
-        std::sort(near_rock.begin(), near_rock.end(), [](const auto &a, const auto &b) { return a.first < b.first; });
-        near_rock.erase(std::unique(near_rock.begin(), near_rock.end(), [](const auto &a, const auto &b) { return a.first == b.first; }),
-                        near_rock.end());
         parallel_for(static_cast<int>(count), 64, [&](int begin, int end) {
             for (int i = begin; i < end; ++i)
                 if (!s.groups[i].merged) weather[i] = world.season_weather(weather_cell[i], yi, s.season, from, to, s.events);
@@ -4010,6 +4156,7 @@ void step_season(Ctx &x) {
             if (reg_cell[r] >= 0) reg_weather[r] = world.season_weather(reg_cell[r], yi, s.season, from, to, s.events);
     }
     x.near_rock = &near_rock;
+    x.near_rock_idx = &near_rock_idx;
     for (size_t i = 0; i < count; ++i) {
         Group &g = s.groups[i];
         if (g.merged) {
@@ -4183,6 +4330,7 @@ void step_season(Ctx &x) {
         g.ate_recent = 0.75 * g.ate_recent + 0.25 * ration;
     }
     x.near_rock = nullptr;
+    x.near_rock_idx = nullptr;
     if (harvest) aggregate_harvest(x);
     if (anyone_hungry) s.last_hunger_years = to;
     seasonal_outbreaks(x);  // Powers That Grow: plague and blight take their toll and spread

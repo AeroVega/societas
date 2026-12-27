@@ -452,6 +452,7 @@ public:
     void forget_event(int32_t id);
     // Cells within reach of a cell, nearest rings first.
     std::vector<int32_t> rings(int cell, int reach) const;
+    void rings_into(int cell, int reach, std::vector<int32_t> &out) const;
     // Sprint 7: how slow a cell is to cross, in days on easy ground (cached),
     // and what makes it so.
     double travel(int cell);
@@ -546,6 +547,7 @@ public:
         services_ = services;
         crossing_days_.reset(grid_ ? static_cast<size_t>(grid_->cell_count()) : 0);
     }
+    void warm_edge_cross_mask() const { ensure_edge_cross_mask(); }
     // How a river can be crossed at a river cell, and the days it takes.
     CrossingKind crossing_kind(int cell, const CrossingServices *services) const;
     double crossing_days(int cell, CrossingKind kind) const;
@@ -643,6 +645,17 @@ private:
     mutable uint64_t forest_cover_gen_ = 0;
     const CrossingServices *services_ = nullptr;
     mutable CellOnce<double> crossing_days_;  // by river cell, for the services set
+    // Cached river-crossing side per directed edge (2 bits per neighbor slot: 0=none, 1=source, 2=dest).
+    // Depends only on drainage_ and grid_, built lazily once per world generation.
+    mutable std::vector<uint16_t> edge_cross_mask_;
+    mutable uint64_t edge_cross_gen_ = 0;
+    void ensure_edge_cross_mask() const;
+    inline double crossing_extra_edge(int from, int slot, int to) const {
+        const uint32_t code = (static_cast<uint32_t>(edge_cross_mask_[static_cast<size_t>(from)]) >> (2 * slot)) & 3u;
+        if (code == 0u) return 0.0;
+        const int cell = code == 2u ? to : from;
+        return crossing_days_.get(static_cast<size_t>(cell), [&] { return crossing_days(cell, crossing_kind(cell, services_)); });
+    }
     std::map<int, double> overburden_;
     int ore_rule_ = 1;  // 0: legacy 155 km cube hash, 1: geological provinces
     struct OreCell {
@@ -660,6 +673,7 @@ private:
     struct OreCache {
         std::mutex mu;
         std::shared_ptr<const OreMap> map;
+        std::atomic<const OreMap *> fast{nullptr};
     };
     struct OreCacheHolder {
         std::unique_ptr<OreCache> p = std::make_unique<OreCache>();
@@ -669,6 +683,7 @@ private:
         OreCacheHolder(const OreCacheHolder &o) {
             std::lock_guard<std::mutex> lk(o.p->mu);
             p->map = o.p->map;
+            p->fast.store(p->map.get(), std::memory_order_release);
         }
         OreCacheHolder &operator=(const OreCacheHolder &o) {
             if (this == &o) return *this;
@@ -679,14 +694,17 @@ private:
             }
             std::lock_guard<std::mutex> lk(p->mu);
             p->map = std::move(copy);
+            p->fast.store(p->map.get(), std::memory_order_release);
             return *this;
         }
         void clear() const {
             std::lock_guard<std::mutex> lk(p->mu);
+            p->fast.store(nullptr, std::memory_order_release);
             p->map.reset();
         }
     } ore_cache_;
     std::shared_ptr<const OreMap> ore_map();
+    const OreMap *ore_map_ptr();
     Outcrop read_outcrop(int cell, double river_ratio, const OreMap *map);
     uint64_t generation_ = 0;
     uint64_t road_revision_ = 0;

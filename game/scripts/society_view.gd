@@ -79,6 +79,7 @@ var _farms_pending := false
 var _sites_farms_ms := 0
 var _sites_farms_key := ""
 var _site_prefetch := -1
+var _site_prefetch_key := ""
 var _farm_task := -1
 var _farm_needed := false
 var _fields_shown := -1.0         # u_fields_shown as it was last set
@@ -438,6 +439,7 @@ func clear() -> void:
 	_farms_pending = false
 	_sites_farms_ms = 0
 	_sites_farms_key = ""
+	_site_prefetch_key = ""
 	_land_tools_dirty = true
 	_river_place_key = ""
 	_has_river_segments = false
@@ -633,11 +635,15 @@ func sync(state: Dictionary) -> void:
 	_land_tools_dirty = true
 	if not low_now:
 		_sync_rivers()
-		# A paused world in orbit can survey the ground before the first descent.
-		# Leave the displayed sites and the farm texture alone until normal sync.
-		if _site_prefetch < 0 and not _farm_ready and village_sites.is_empty() and state.paused \
-				and not main.journey.playing and _river_base_sphere_key == _base_sphere_key(state.society):
-			_site_prefetch = WorkerThreadPool.add_task(main.sim.prefetch_land_sites, false, "survey settlement sites")
+		# A paused world in orbit can survey the ground and close-view river
+		# courses before the first descent. Leave displayed sites and farm
+		# textures alone until normal sync.
+		if state.paused and not main.journey.playing and _river_base_sphere_key == _base_sphere_key(state.society):
+			if _site_prefetch < 0 and _site_prefetch_key != _river_geometry_key and not _farm_ready and village_sites.is_empty():
+				_site_prefetch_key = _river_geometry_key
+				_site_prefetch = WorkerThreadPool.add_task(main.sim.prefetch_land_sites, false, "survey settlement sites")
+			elif _site_prefetch < 0:
+				_prefetch_close_courses(state)
 		_sites_pending = true
 		_farms_pending = true
 		var so_r: Dictionary = state.get("society", {})
@@ -804,6 +810,10 @@ func _frame() -> void:
 	_fade_close_lines()
 	_finish_river_build(false)
 	_finish_farms(false)
+	if _site_prefetch >= 0 and WorkerThreadPool.is_task_completed(_site_prefetch):
+		_join_site_prefetch()
+		if main.region_view != null and not main.region_view.low and main.state.get("paused", false) and not main.journey.playing:
+			_prefetch_close_courses(main.state)
 	var shown: float = main.sim.fields_shown() if _farm_ready else 1.0   # the opening has people but no world yet
 	if shown != _fields_shown:
 		_fields_shown = shown
@@ -1317,20 +1327,34 @@ func _sync_rivers() -> void:
 	main.region_view.set_river_state(_river_state_texture)
 
 
+func _prefetch_close_courses(state: Dictionary) -> void:
+	if _courses_task >= 0 or _river_geometry_key == "":
+		return
+	var so: Dictionary = state.get("society", {})
+	var sphere_key := "%s|%d" % [_base_sphere_key(so), so.river_geometry_key]
+	if sphere_key != _river_geometry_key:
+		return
+	var close_place_key := "%.3f|%s" % [RegionView.EXAGGERATION, sphere_key]
+	if close_place_key == _river_place_key:
+		return
+	var close_passage_key := hash([close_place_key, so.river_passage_key])
+	_ask_courses(close_place_key, _known(), RegionView.EXAGGERATION, close_passage_key)
+
+
 # Every river's course laid on the land as it is drawn now, about a third of a second of work. The view
 # waits for it, but a flight does not: nothing sails before the people are there.
-func _ask_courses(place_key: String, known: Array, exag: float) -> void:
+func _ask_courses(place_key: String, known: Array, exag: float, passage := -1) -> void:
 	if _courses_task >= 0:
 		return
 	var sim: SimCore = main.sim
 	var geometry := river_geometry_serial
-	var passage := river_passage_key
+	var use_passage := river_passage_key if passage < 0 else passage
 	var lift := RIVER_LIFT_M * exag / (_planet_km() * 1000.0)
 	var box := [{}]
 	_courses_box = box
 	_courses_task = WorkerThreadPool.add_task(func():
 		box[0] = {"place_key": place_key, "geometry": geometry,
-			"courses": sim.project_river_courses(geometry, passage, known[0], known[1], exag, lift)}
+			"courses": sim.project_river_courses(geometry, use_passage, known[0], known[1], exag, lift)}
 	, true, "river courses")
 
 

@@ -739,6 +739,7 @@ func _update_streaming(sync_all: bool) -> void:
 	var sel_count := faces.size()
 
 	var missing: Array = []
+	var sync_jobs: Array = []
 	for i in sel_count:
 		var f := faces[i]
 		var l := levels[i]
@@ -750,14 +751,12 @@ func _update_streaming(sync_all: bool) -> void:
 			_cache[k]["last_used"] = _frame_tick
 			continue
 		if sync_all:
-			var res: Dictionary = main.sim.build_terrain_tile_arrays(f, l, tx, ty, _tile_side_cur, EXAGGERATION)
-			var job := {"key": k, "face": f, "level": l, "tx": tx, "ty": ty, "known_state": ks, "side": _tile_side_cur}
-			_cache[k] = _make_cache_entry(job, res)
-			tile_builds += 1
-			tiles_installed += 1
+			sync_jobs.append({"key": k, "face": f, "level": l, "tx": tx, "ty": ty, "known_state": ks, "side": _tile_side_cur, "result_box": [{}]})
 		elif not _in_flight.has(k):
 			var cdir := _cube_tile_center_dir(f, l, tx, ty)
 			missing.append({"key": k, "face": f, "level": l, "tx": tx, "ty": ty, "known_state": ks, "d2": cam_pos.distance_squared_to(cdir)})
+	if sync_all and not sync_jobs.is_empty():
+		_build_tiles_sync(sync_jobs)
 
 	# Until a tile is built, the finer ones inside it stand in for it if they cover it (the camera climbs: they were
 	# on screen a moment ago). Otherwise its nearest cached ancestor does, and holds back everything else inside it.
@@ -827,6 +826,7 @@ func _update_streaming(sync_all: bool) -> void:
 	if rig.dist < 0.065:
 		var cut: Array = main.sim.surface_cut(PackedInt64Array(drawn_keys.keys()), PackedInt64Array(_cache.keys()), rig.target, rig.dist)
 		var wanted: PackedInt64Array = cut[1]
+		var cut_jobs: Array = []
 		for k in wanted:
 			if _cache.has(k):
 				_cache[k]["last_used"] = _frame_tick
@@ -837,14 +837,14 @@ func _update_streaming(sync_all: bool) -> void:
 				var ty := key_ty(k)
 				var job := {"key": k, "face": f, "level": l, "tx": tx, "ty": ty, "known_state": 2, "side": _tile_side_cur}
 				if sync_all:
-					var res: Dictionary = main.sim.build_terrain_tile_arrays(f, l, tx, ty, _tile_side_cur, EXAGGERATION)
-					_cache[k] = _make_cache_entry(job, res)
-					tile_builds += 1
-					tiles_installed += 1
+					job["result_box"] = [{}]
+					cut_jobs.append(job)
 				else:
 					# Finish shallow sibling sets first. Keep room for new base tiles.
 					job.d2 = 0.00025 * (l - 6) + rig.target.distance_squared_to(_cube_tile_center_dir(f, l, tx, ty))
 					missing.append(job)
+		if sync_all and not cut_jobs.is_empty():
+			_build_tiles_sync(cut_jobs)
 		if sync_all and not wanted.is_empty():
 			cut = main.sim.surface_cut(PackedInt64Array(drawn_keys.keys()), PackedInt64Array(_cache.keys()), rig.target, rig.dist)
 		drawn_keys.clear()
@@ -890,6 +890,32 @@ func _update_streaming(sync_all: bool) -> void:
 		_apply_drawn_list(draw_list, sig)
 
 	_evict_lru(drawn_keys)
+
+
+func _build_tiles_sync(jobs: Array) -> void:
+	if jobs.is_empty():
+		return
+	var sim_ref: SimCore = main.sim
+	var build_side := _tile_side_cur
+	if jobs.size() == 1:
+		var j: Dictionary = jobs[0]
+		var res: Dictionary = sim_ref.build_terrain_tile_arrays(
+			int(j["face"]), int(j["level"]), int(j["tx"]), int(j["ty"]), build_side, EXAGGERATION)
+		_cache[int(j["key"])] = _make_cache_entry(j, res)
+		tile_builds += 1
+		tiles_installed += 1
+		return
+	var gid := WorkerThreadPool.add_group_task(func(idx: int) -> void:
+		var j: Dictionary = jobs[idx]
+		(j["result_box"] as Array)[0] = sim_ref.build_terrain_tile_arrays(
+			int(j["face"]), int(j["level"]), int(j["tx"]), int(j["ty"]), build_side, EXAGGERATION)
+	, jobs.size(), -1, true, "sync terrain tiles")
+	WorkerThreadPool.wait_for_group_task_completion(gid)
+	for j in jobs:
+		var res: Dictionary = (j["result_box"] as Array)[0]
+		_cache[int(j["key"])] = _make_cache_entry(j, res)
+		tile_builds += 1
+		tiles_installed += 1
 
 
 func _start_tile(m: Dictionary) -> void:

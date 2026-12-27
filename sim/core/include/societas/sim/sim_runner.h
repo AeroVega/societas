@@ -403,6 +403,21 @@ public:
     std::shared_ptr<const Snapshot> latest() const;
     // The newest lightweight tool preview (never null after construction).
     std::shared_ptr<const PreviewSnapshot> latest_preview() const;
+    // Lightweight live progress while a Time Jump runs without publishing
+    // intermediate heavy snapshots. Cheap to read every frame.
+    struct JumpProgress {
+        uint64_t serial = 0;
+        uint64_t planet_serial = 0;
+        bool running = false;
+        double era_years = 0.0;
+        double from_years = -1.0;
+        double to_years = -1.0;
+        double population = 0.0;
+        int32_t group_count = 0;
+        double years_per_second = 0.0;
+        double elapsed_seconds = 0.0;
+    };
+    JumpProgress jump_progress() const;
     // Hands a previously held snapshot or preview back to the sim thread so
     // heavy buffer destruction never stalls the main/render thread.
     void retire(std::shared_ptr<const Snapshot> snap);
@@ -462,6 +477,7 @@ private:
     PreviewSnapshot compute_preview_locked();  // under sim_mutex_
     void publish_preview();
     void publish(double tick_ms = 0.0);
+    void update_jump_progress_locked();  // under sim_mutex_
     void drain_retired();
     std::shared_ptr<Snapshot> take_spare();  // a published snapshot only the pool still holds
 
@@ -486,6 +502,12 @@ private:
     mutable std::mutex preview_snap_mutex_;
     std::shared_ptr<const PreviewSnapshot> latest_preview_;
     uint64_t preview_version_ = 0;
+    mutable std::mutex jump_mutex_;
+    JumpProgress jump_progress_;
+    std::chrono::steady_clock::time_point jump_wall_start_{};
+    double jump_start_era_ = 0.0;
+    bool jump_wall_active_ = false;
+    bool jump_first_published_ = false;
     std::mutex retire_mutex_;
     std::vector<std::shared_ptr<const Snapshot>> retired_snapshots_;
     std::vector<std::shared_ptr<const PreviewSnapshot>> retired_previews_;

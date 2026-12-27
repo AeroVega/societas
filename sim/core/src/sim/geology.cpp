@@ -205,7 +205,9 @@ void SocietyWorld::set_ore_rule(int rule) {
 
 void SocietyWorld::set_overburden(const Society &s) {
     const auto changes = land_changes(s);
-    overburden_ = {changes.begin(), changes.end()};
+    std::map<int, double> next(changes.begin(), changes.end());
+    if (next == overburden_) return;
+    overburden_ = std::move(next);
     ore_cache_.clear();
 }
 
@@ -221,7 +223,10 @@ std::shared_ptr<const SocietyWorld::OreMap> SocietyWorld::ore_map() {
     built->cells.assign(static_cast<size_t>(n), OreCell{});
     if (n <= 0 || ore_rule_ == 0) {
         std::lock_guard<std::mutex> lk(ore_cache_.p->mu);
-        if (!ore_cache_.p->map) ore_cache_.p->map = built;
+        if (!ore_cache_.p->map) {
+            ore_cache_.p->map = built;
+            ore_cache_.p->fast.store(ore_cache_.p->map.get(), std::memory_order_release);
+        }
         return ore_cache_.p->map;
     }
 
@@ -384,7 +389,21 @@ std::shared_ptr<const SocietyWorld::OreMap> SocietyWorld::ore_map() {
         }
     };
 
+    struct OreCand {
+        int32_t cell;
+        double fit;
+        Vec3 pos;
+    };
+    auto within_km = [&](int32_t c, const Vec3 &pc, int32_t o, const Vec3 &po, double km, double cos_hi, double cos_lo) {
+        const double dp = dot(pc, po);
+        if (dp > cos_hi) return true;
+        if (dp < cos_lo) return false;
+        return distance_km(c, o) < km;
+    };
+
     std::vector<int32_t> all_roots;
+    std::vector<Vec3> all_root_pos;
+    std::vector<OreCand> cands;
     for (const Spec &sp : specs) {
         const double u_cnt = detail::unit(detail::key_of(oseed ^ 0xC071u, static_cast<uint64_t>(sp.good), 0, 1));
         int want = 0;
@@ -399,41 +418,54 @@ std::shared_ptr<const SocietyWorld::OreMap> SocietyWorld::ore_map() {
         if (want <= 0) continue;
 
         const double min_sep = sp.spacing_km * std::min(1.0, world_scale);
-        std::vector<int32_t> chosen;
-        chosen.reserve(static_cast<size_t>(want));
-        for (int b = 0; b < want; ++b) {
-            int32_t best = -1;
-            double best_key = -std::numeric_limits<double>::infinity();
-            for (const int32_t c : land_cells) {
-                const double f = fit_of(sp.good, c);
-                if (f <= 0.0) continue;
+        const double min_ang = min_sep / radius_km_;
+        const double min_cos_hi = min_ang < kPi ? std::cos(std::max(0.0, min_ang - 1e-9)) : -2.0;
+        const double min_cos_lo = min_ang < kPi ? std::cos(std::min(kPi, min_ang + 1e-9)) : -2.0;
+        const bool rare = is_rare(sp.good);
+        const double rare_sep = std::max(60.0, cell_km_ * 2.0);
+        const double rare_ang = rare_sep / radius_km_;
+        const double rare_cos_hi = rare_ang < kPi ? std::cos(std::max(0.0, rare_ang - 1e-9)) : -2.0;
+        const double rare_cos_lo = rare_ang < kPi ? std::cos(std::min(kPi, rare_ang + 1e-9)) : -2.0;
+
+        cands.clear();
+        for (const int32_t c : land_cells) {
+            const double f = fit_of(sp.good, c);
+            if (f <= 0.0) continue;
+            const Vec3 pc = grid_->center(c);
+            if (rare) {
                 bool near = false;
-                for (const int32_t o : chosen)
-                    if (distance_km(c, o) < min_sep) {
+                for (size_t ri = 0; ri < all_roots.size(); ++ri)
+                    if (within_km(c, pc, all_roots[ri], all_root_pos[ri], rare_sep, rare_cos_hi, rare_cos_lo)) {
                         near = true;
                         break;
                     }
                 if (near) continue;
-                // Keep rare deposits from landing right on top of a copper/iron core so small ridges keep both.
-                if (is_rare(sp.good)) {
-                    for (const int32_t o : all_roots)
-                        if (distance_km(c, o) < std::max(60.0, cell_km_ * 2.0)) {
-                            near = true;
-                            break;
-                        }
-                    if (near) continue;
-                }
-                const double v = detail::unit(detail::key_of(oseed ^ (static_cast<uint64_t>(sp.good) << 12),
-                                                             static_cast<uint64_t>(b), static_cast<uint64_t>(c), 7));
-                const double key = std::log(std::max(v, 1e-300)) / f;
+            }
+            cands.push_back({c, f, pc});
+        }
+
+        for (int b = 0; b < want; ++b) {
+            int32_t best = -1;
+            double best_key = -std::numeric_limits<double>::infinity();
+            const uint64_t bseed = oseed ^ (static_cast<uint64_t>(sp.good) << 12);
+            for (const OreCand &cand : cands) {
+                const double v = detail::unit(detail::key_of(bseed, static_cast<uint64_t>(b), static_cast<uint64_t>(cand.cell), 7));
+                const double key = std::log(std::max(v, 1e-300)) / cand.fit;
                 if (key > best_key) {
                     best_key = key;
-                    best = c;
+                    best = cand.cell;
                 }
             }
             if (best < 0) break;
-            chosen.push_back(best);
+            const Vec3 best_pos = grid_->center(best);
             all_roots.push_back(best);
+            all_root_pos.push_back(best_pos);
+            if (b + 1 < want) {
+                cands.erase(std::remove_if(cands.begin(), cands.end(), [&](const OreCand &cand) {
+                                return within_km(cand.cell, cand.pos, best, best_pos, min_sep, min_cos_hi, min_cos_lo);
+                            }),
+                            cands.end());
+            }
 
             const double ur = detail::unit(detail::key_of(oseed ^ 0x4AD1u, static_cast<uint64_t>(sp.good), static_cast<uint64_t>(b), static_cast<uint64_t>(best)));
             const double radius_km = (sp.rad_min_km + (sp.rad_max_km - sp.rad_min_km) * ur) * std::min(1.15, world_scale);
@@ -482,8 +514,16 @@ std::shared_ptr<const SocietyWorld::OreMap> SocietyWorld::ore_map() {
     }
 
     std::lock_guard<std::mutex> lk(ore_cache_.p->mu);
-    if (!ore_cache_.p->map) ore_cache_.p->map = std::move(built);
+    if (!ore_cache_.p->map) {
+        ore_cache_.p->map = std::move(built);
+        ore_cache_.p->fast.store(ore_cache_.p->map.get(), std::memory_order_release);
+    }
     return ore_cache_.p->map;
+}
+
+const SocietyWorld::OreMap *SocietyWorld::ore_map_ptr() {
+    if (const OreMap *p = ore_cache_.p->fast.load(std::memory_order_acquire)) return p;
+    return ore_map().get();
 }
 
 // Bedrock follows the pre-stroke relief. A cut can uncover a bed but cannot
@@ -496,14 +536,49 @@ SocietyWorld::Outcrop SocietyWorld::read_outcrop(int c, double river_ratio, cons
     if (!drainage_.land[c]) return {};
     // Sandbox and Chronicles: a bed the player laid (close under the surface,
     // its stain showing) or took away. Finding it is still the people's work.
-    if (const SourceEdit *edit = source(c); edit && edit->mineral != -1) {
-        if (edit->mineral < 0) return {};
-        return {edit->mineral, edit->mineral, -12.0, 20000.0, c, false};
+    if (!sources_.empty()) {
+        if (const SourceEdit *edit = source(c); edit && edit->mineral != -1) {
+            if (edit->mineral < 0) return {};
+            return {edit->mineral, edit->mineral, -12.0, 20000.0, c, false};
+        }
     }
+    const bool has_overburden = !overburden_.empty();
     auto change = [&](int i) {
+        if (!has_overburden) return 0.0;
         auto it = overburden_.find(i);
         return it == overburden_.end() ? 0.0 : it->second;
     };
+    auto has_salt_cell = [&](int i) {
+        return !salt_cells_.empty() && std::binary_search(salt_cells_.begin(), salt_cells_.end(), i);
+    };
+
+    if (ore_rule_ == 1) {
+        const size_t index = static_cast<size_t>(c);
+        const OreCell oc = (map ? map : ore_map_ptr())->cells[index];
+        const auto &y = land(c);
+        if (oc.sign_kind < 0 && oc.good < 0) {
+            if (y.salt && !y.coast && y.rain_mm < 500) return {kSalt, kSalt, 0.0, 0.0, c, false};
+            if (has_salt_cell(c)) return {-1, kSalt, 0.0, 0.0, c, false};
+            return {};
+        }
+        double cut = 0.0;
+        if (y.river) {
+            const double h = elevation_[c] - sea_ - change(c);
+            double relief = 0.0;
+            for (int e = grid_->neighbor_begin(c); e < grid_->neighbor_end(c); ++e) {
+                const int nb = grid_->neighbor(e);
+                const double z = elevation_[nb] - sea_ - change(nb);
+                relief = std::max(relief, std::abs(z - h));
+            }
+            const double slope = relief / cell_km_;
+            cut = (slope > 3.0 ? 48.0 : -20.0) * std::clamp(river_ratio, 0.0, 3.0);
+        }
+        const double cover = change(c) + static_cast<double>(oc.depth_m) - cut;
+        int sign = (oc.sign_kind >= 0 && cover <= 0.0) ? static_cast<int>(oc.sign_kind) : -1;
+        if (has_salt_cell(c)) sign = kSalt;
+        return {static_cast<int>(oc.good), sign, cover, static_cast<double>(oc.reserve), oc.root, (oc.flags & 1u) != 0u};
+    }
+
     auto height = [&](int i) { return elevation_[i] - sea_ - change(i); };
     const double h = height(c);
     double relief = 0, high = h, low = h;
@@ -515,21 +590,6 @@ SocietyWorld::Outcrop SocietyWorld::read_outcrop(int c, double river_ratio, cons
     }
     const auto &y = land(c);
     const double slope = relief / cell_km_;
-
-    if (ore_rule_ == 1) {
-        const size_t index = static_cast<size_t>(c);
-        const OreCell oc = map ? map->cells[index] : ore_map()->cells[index];
-        if (oc.sign_kind < 0 && oc.good < 0) {
-            if (y.salt && !y.coast && y.rain_mm < 500) return {kSalt, kSalt, 0.0, 0.0, c, false};
-            if (std::binary_search(salt_cells_.begin(), salt_cells_.end(), c)) return {-1, kSalt, 0.0, 0.0, c, false};
-            return {};
-        }
-        const double cut = y.river ? (slope > 3.0 ? 48.0 : -20.0) * std::clamp(river_ratio, 0.0, 3.0) : 0.0;
-        const double cover = change(c) + static_cast<double>(oc.depth_m) - cut;
-        int sign = (oc.sign_kind >= 0 && cover <= 0.0) ? static_cast<int>(oc.sign_kind) : -1;
-        if (std::binary_search(salt_cells_.begin(), salt_cells_.end(), c)) sign = kSalt;
-        return {static_cast<int>(oc.good), sign, cover, static_cast<double>(oc.reserve), oc.root, (oc.flags & 1u) != 0u};
-    }
 
     // Legacy ore_rule == 0 (pre-v60 saves): keep the original 155 km cube hash so old worlds keep their beds.
     const double vent = ground_ && !ground_->volcanic.empty() ? ground_->volcanic[c] : 0;
@@ -586,17 +646,70 @@ double ore_yield_factor(const Society &s, const Group &g, const SocietyWorld::Ou
     return bog_cap * std::min(1.0, 0.25 + 1.15 * remain);
 }
 
+inline uint64_t pack_ore_key(int32_t cell, int32_t good) {
+    return (static_cast<uint64_t>(static_cast<uint32_t>(cell)) << 32) | static_cast<uint32_t>(good);
+}
+
+static void sync_ore_drawn_index(Ctx &x) {
+    const auto &od = x.s.ore_drawn;
+    if (x.ore_drawn_indexed > od.size()) {
+        x.ore_drawn_index.clear();
+        x.ore_drawn_indexed = 0;
+    }
+    if (x.ore_drawn_indexed < od.size()) {
+        if (x.ore_drawn_index.bucket_count() < od.size() * 2 + 8) x.ore_drawn_index.reserve(od.size() * 2 + 16);
+        for (size_t i = x.ore_drawn_indexed; i < od.size(); ++i)
+            x.ore_drawn_index.emplace(pack_ore_key(od[i].cell, od[i].good), i);
+        x.ore_drawn_indexed = od.size();
+    }
+}
+
+static void sync_finds_index(Ctx &x) {
+    const auto &finds = x.s.finds;
+    if (x.finds_indexed > finds.size()) {
+        x.finds_set.clear();
+        x.finds_indexed = 0;
+    }
+    if (x.finds_indexed < finds.size()) {
+        if (x.finds_set.bucket_count() < finds.size() * 2 + 8) x.finds_set.reserve(finds.size() * 2 + 16);
+        for (size_t i = x.finds_indexed; i < finds.size(); ++i)
+            x.finds_set.insert(FindKey{finds[i].people, finds[i].cell, finds[i].good});
+        x.finds_indexed = finds.size();
+    }
+}
+
+static double ore_yield_factor_indexed(Ctx &x, const Group &g, const SocietyWorld::Outcrop &rock) {
+    if (!is_mineral(rock.good)) return 0.0;
+    if (rock.reserve <= 0.0) return 1.0;  // legacy unlimited bed
+    sync_ore_drawn_index(x);
+    double drawn = 0.0;
+    const int32_t root = rock.root >= 0 ? rock.root : g.cell;
+    const auto it = x.ore_drawn_index.find(pack_ore_key(root, rock.good));
+    if (it != x.ore_drawn_index.end()) drawn = static_cast<double>(x.s.ore_drawn[it->second].drawn);
+    const double used = drawn / rock.reserve;
+    if (used >= 1.0) return 0.0;
+    const double bog_cap = rock.bog ? 0.55 : 1.0;
+    if (used < 0.40) return bog_cap;
+    const bool shafts = g.culture.uses(culture::kMasonry) || g.culture.uses(culture::kCanals) ||
+                        g.culture.uses(culture::kIronWork) || g.culture.stone != 0;
+    const double remain = std::clamp((1.0 - used) / 0.60, 0.0, 1.0);
+    if (!shafts) return bog_cap * 0.28 * remain;
+    return bog_cap * std::min(1.0, 0.25 + 1.15 * remain);
+}
+
 void draw_ore(Ctx &x, const Group &g, int root_cell, int good, double amount, double reserve) {
     if (root_cell < 0 || !is_mineral(good) || !(amount > 0.0) || !(reserve > 0.0)) return;
     Society &s = x.s;
+    sync_ore_drawn_index(x);
     Society::OreDrawn *entry = nullptr;
-    for (Society::OreDrawn &d : s.ore_drawn)
-        if (d.cell == root_cell && d.good == good) {
-            entry = &d;
-            break;
-        }
-    if (!entry) {
+    const uint64_t key = pack_ore_key(root_cell, good);
+    if (const auto it = x.ore_drawn_index.find(key); it != x.ore_drawn_index.end()) {
+        entry = &s.ore_drawn[it->second];
+    } else {
+        const size_t idx = s.ore_drawn.size();
         s.ore_drawn.push_back({root_cell, good, 0.0f, 0});
+        x.ore_drawn_index.emplace(key, idx);
+        x.ore_drawn_indexed = s.ore_drawn.size();
         entry = &s.ore_drawn.back();
     }
     entry->drawn += static_cast<float>(amount);
@@ -634,6 +747,10 @@ void draw_ore(Ctx &x, const Group &g, int root_cell, int good, double amount, do
 static void remember_find(Ctx &x, const Group &g, int c, int k, bool seen) {
     auto &s = x.s;
     s.finds.push_back({g.people, c, k});
+    if (x.finds_indexed + 1 == s.finds.size()) {
+        x.finds_set.insert(FindKey{g.people, c, k});
+        x.finds_indexed = s.finds.size();
+    }
     RecordEntry e;
     e.kind = RecordKind::Culture;
     e.years = x.now;
@@ -679,10 +796,15 @@ WorkedOre prospect_ore(Ctx &x, Group &g) {
         if (!knows_cell(x.s, world, c)) return;
         const auto rock = [&] {
             if (c != g.cell && x.near_rock) {
-                const auto &near = *x.near_rock;
-                const auto it = std::lower_bound(near.begin(), near.end(), c,
-                                                 [](const auto &p, int32_t cell) { return p.first < cell; });
-                if (it != near.end() && it->first == c) return it->second;
+                if (x.near_rock_idx && c >= 0 && static_cast<size_t>(c) < x.near_rock_idx->size()) {
+                    const int32_t slot = (*x.near_rock_idx)[static_cast<size_t>(c)];
+                    if (slot >= 0) return (*x.near_rock)[static_cast<size_t>(slot)].second;
+                } else {
+                    const auto &near = *x.near_rock;
+                    const auto it = std::lower_bound(near.begin(), near.end(), c,
+                                                     [](const auto &p, int32_t cell) { return p.first < cell; });
+                    if (it != near.end() && it->first == c) return it->second;
+                }
             }
             double flow = 1;
             if (world.drainage().river(c))
@@ -695,10 +817,8 @@ WorkedOre prospect_ore(Ctx &x, Group &g) {
         if (!is_mineral(k)) return;
         const double cover = rock.cover;
         if (cover > (digging ? 55 : 12)) return;
-        const auto &finds = x.s.finds;
-        const bool known = std::any_of(finds.begin(), finds.end(), [&](const Society::Find &f) {
-            return f.people == g.people && f.cell == c && f.good == k;
-        });
+        sync_finds_index(x);
+        const bool known = x.finds_set.find(FindKey{g.people, c, k}) != x.finds_set.end();
         if (!known) {
             double chance = (digging ? 0.014 : 0.003) + (stone ? 0.012 : 0) + (contact ? 0.008 : 0);
             if (cover > 0) chance *= 0.3;
@@ -707,7 +827,7 @@ WorkedOre prospect_ore(Ctx &x, Group &g) {
             if (unit(key_of(world.seed() ^ g.id, x.s.season, c, k)) >= chance) return;
             remember_find(x, g, c, k, rock.sign == k);
         }
-        const double yf = ore_yield_factor(x.s, g, rock);
+        const double yf = ore_yield_factor_indexed(x, g, rock);
         if (yf <= 0.0) return;
         out.mask |= 1u << k;
         if (yf > out.factor[k]) {

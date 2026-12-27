@@ -471,6 +471,8 @@ void SimCore::_bind_methods() {
                                   "lod0_in_km", "lod0_out_km", "lod1_min_km", "near_road_km", "force", "initial"),
                          &SimCore::assign_place_bands);
     ClassDB::bind_method(D_METHOD("build_far_road_mesh", "planet_km"), &SimCore::build_far_road_mesh);
+    ClassDB::bind_method(D_METHOD("build_far_road_buckets", "planet_km", "bucket_count"),
+                         &SimCore::build_far_road_buckets);
     ClassDB::bind_method(D_METHOD("ruin_placement", "mark_dir", "mark_cell", "rank", "extent", "rot", "toward_dir",
                                   "planet_km", "place_scale", "compute_way", "near_limit", "road_limit",
                                   "known_center", "known_radius_km", "exaggeration"),
@@ -578,7 +580,8 @@ void SimCore::_bind_methods() {
     ClassDB::bind_method(D_METHOD("choose_mode", "mode"), &SimCore::choose_mode);
     ClassDB::bind_method(D_METHOD("edit_resource", "kind", "good", "add", "direction", "rings", "amount", "group"),
                          &SimCore::edit_resource);
-    ClassDB::bind_method(D_METHOD("generation_jump", "start"), &SimCore::generation_jump);
+    ClassDB::bind_method(D_METHOD("generation_jump", "start", "years"), &SimCore::generation_jump, DEFVAL(0.0));
+    ClassDB::bind_method(D_METHOD("jump_progress"), &SimCore::jump_progress);
     ClassDB::bind_method(D_METHOD("resource_site", "direction", "rings"), &SimCore::resource_site);
     ClassDB::bind_method(D_METHOD("route_story", "a", "b"), &SimCore::route_story);
     ClassDB::bind_method(D_METHOD("plan_resource", "kind", "good", "add", "direction", "rings", "amount", "group"),
@@ -849,7 +852,24 @@ void SimCore::edit_resource(int kind, int good, bool add, const Vector3 &directi
     runner_->push(core::Command::edit_resource(kind, good, add, core::normalize(to_core(direction)), rings, amount, group));
 }
 
-void SimCore::generation_jump(bool start) { runner_->push(core::Command::generation_jump(start)); }
+void SimCore::generation_jump(bool start, double years) { runner_->push(core::Command::generation_jump(start, years)); }
+
+Dictionary SimCore::jump_progress() const {
+    const core::SimRunner::JumpProgress p = runner_->jump_progress();
+    Dictionary d;
+    d["serial"] = static_cast<int64_t>(p.serial);
+    d["planet_serial"] = static_cast<int64_t>(p.planet_serial);
+    d["running"] = p.running;
+    d["era_years"] = p.era_years;
+    d["from"] = p.from_years;
+    d["to"] = p.to_years;
+    d["years"] = p.running ? (p.to_years - p.from_years) : core::modes::kJumpYears;
+    d["population"] = p.population;
+    d["group_count"] = p.group_count;
+    d["years_per_second"] = p.years_per_second;
+    d["elapsed_seconds"] = p.elapsed_seconds;
+    return d;
+}
 
 namespace {
 
@@ -1481,6 +1501,7 @@ Array SimCore::flame_futures(const PackedByteArray &bytes, int32_t group) {
         auto path = std::make_unique<core::Simulation>();
         std::string error;
         if (!path->load(bytes.ptr(), bytes.size(), error)) return {};
+        path->apply(core::Command::playtest(core::PlaytestAid::Uncapped, true));
         const auto &s = path->society();
         if (!path->locked() || !s.can_light(group, true)) return {};
         const int start = s.flame.elapsed, fed = s.flame.fed;
@@ -3807,7 +3828,10 @@ Dictionary SimCore::society_rules() {
     modes["sandbox"] = static_cast<int>(core::PlayMode::Sandbox);
     modes["chronicles"] = static_cast<int>(core::PlayMode::Chronicles);
     modes["chronicles_top_speed"] = core::modes::kChroniclesTopSpeed;
+    modes["sandbox_top_speed"] = core::modes::kSandboxTopSpeed;
     modes["jump_years"] = core::modes::kJumpYears;
+    modes["min_jump_years"] = core::modes::kMinJumpYears;
+    modes["max_jump_years"] = core::modes::kMaxJumpYears;
     modes["hold_seasons"] = core::modes::kHoldSeasons;
     modes["held_acumen"] = core::modes::kHeldAcumen;
     modes["max_rings"] = core::resources::kMaxRings;
@@ -4865,7 +4889,7 @@ Dictionary SimCore::build_state_impl(bool include_bulk) const {
         jump["running"] = j.running();
         jump["from"] = j.from_years;
         jump["to"] = j.to_years;
-        jump["years"] = core::modes::kJumpYears;
+        jump["years"] = j.running() ? (j.to_years - j.from_years) : core::modes::kJumpYears;
         jump["jumps"] = so.play.jumps;
         jump["report_from"] = j.report_from;
         jump["report_years"] = j.report_years;

@@ -74,6 +74,7 @@ func run(main_node: Node, out_path: String) -> void:
 	var part1 := not OS.get_cmdline_user_args().has("--part2-only")
 	var late := ""
 	var only := ""  # --only=<text> picks segments in either part by label
+	var jump_bench := 0.0  # --jump-bench=<years> benchmarks an in-game Time Jump on --part2-save
 	for a in OS.get_cmdline_user_args():
 		if a.begins_with("--segment-seconds="):
 			segment_seconds = clampf(float(a.trim_prefix("--segment-seconds=")), 3.0, 60.0)
@@ -81,6 +82,19 @@ func run(main_node: Node, out_path: String) -> void:
 			only = a.trim_prefix("--only=")
 		elif a.begins_with("--part2-save="):
 			late = a.trim_prefix("--part2-save=")
+		elif a.begins_with("--jump-bench="):
+			jump_bench = maxf(1.0, float(a.trim_prefix("--jump-bench=")))
+	if jump_bench > 0.0:
+		if late != "":
+			await _load_part2(tree, late)
+		else:
+			await _enter_part2(tree)
+		var jump_report := await _run_jump_bench(tree, jump_bench, late)
+		var jf := FileAccess.open(out_path, FileAccess.WRITE)
+		jf.store_string(JSON.stringify(jump_report, "  "))
+		jf.close()
+		print(JSON.stringify(jump_report, "  "))
+		return
 	for seg in (SEGMENTS if part1 else []):
 		if only != "" and not String(seg[0]).contains(only):
 			continue
@@ -182,12 +196,12 @@ func _enter_part2(tree: SceneTree) -> void:
 	while not main.state.get("locked", false):
 		await tree.process_frame
 	main.sim.rain(main.state["species"]["plain_direction"])
-	main.set_speed(main.part2_speed(30.0))
-	main.set_paused(false)
 	while main.state.get("era_years", 0.0) < 200.0 or (main.state["society"]["peoples"].size() < 3 and main.state.get("era_years", 0.0) < 900.0):
-		await tree.process_frame
-		if main.state.get("paused", false):
-			main.set_paused(false)
+		main.take_generation_jump(100.0)
+		while not main.jumping():
+			await tree.process_frame
+		while main.jumping():
+			await tree.process_frame
 	main.come_down(true)
 	print("part 2 benchmark world: %d people in %d groups, %d peoples, %d contacts, known land %d km" % [
 		int(main.state["society"]["population"]), main.state["society"]["group_count"], main.state["society"]["peoples"].size(),
@@ -221,6 +235,68 @@ func _load_part2(tree: SceneTree, path: String) -> void:
 		path, int(main.state["society"]["population"]), main.state["society"]["group_count"],
 		main.state["society"]["peoples"].size(), sites,
 		int(main.state["era_years"]) + 1])
+
+
+# Measures a full in-game Time Jump on the loaded Part 2 world: wall-clock
+# duration from click to final report snapshot, plus frame pacing throughout
+# the jump and the settle frame at completion.
+func _run_jump_bench(tree: SceneTree, years: float, late: String) -> Dictionary:
+	if main.name_dialog.is_open:
+		main.name_dialog._close()
+	if main.play_mode() == 0:
+		main.sim.choose_mode(NameDialog.SANDBOX)
+		while main.play_mode() != NameDialog.SANDBOX:
+			await tree.process_frame
+	main.come_down(true, main.region_view.center)
+	main.set_paused(true)
+	for _i in 30:
+		await tree.process_frame
+	var from_era := float(main.state.get("era_years", 0.0))
+	var start_ver := int(main.state.get("version", 0))
+	var start_jumps := int(main.state.get("society", {}).get("jump", {}).get("jumps", 0))
+	main.ui.shell.open("generations", {}, "new")
+	await tree.process_frame
+	var frames := PackedFloat64Array()
+	var t_start := Time.get_ticks_usec()
+	var prev := t_start
+	main.ui.shell.take_jump(years)
+	var saw_jumping := false
+	while true:
+		await tree.process_frame
+		var now := Time.get_ticks_usec()
+		frames.append((now - prev) / 1000.0)
+		prev = now
+		if main.jumping():
+			saw_jumping = true
+		var j: Dictionary = main.state.get("society", {}).get("jump", {})
+		if int(j.get("jumps", 0)) > start_jumps and not bool(j.get("running", false)) and bool(main.state.get("paused", false)):
+			break
+		if (now - t_start) / 1e6 > 180.0:
+			break
+	# Include 3 post-jump frames so the completion snapshot upload and report build are measured.
+	for _i in 3:
+		await tree.process_frame
+		var now := Time.get_ticks_usec()
+		frames.append((now - prev) / 1000.0)
+		prev = now
+	var wall_s := (Time.get_ticks_usec() - t_start) / 1e6
+	var stats := _stats(frames)
+	var end_era := float(main.state.get("era_years", 0.0))
+	return {
+		"date": Time.get_datetime_string_from_system(),
+		"save": late,
+		"part2_sha256": FileAccess.get_sha256(late) if late != "" else null,
+		"requested_years": years,
+		"elapsed_years": snappedf(end_era - from_era, 0.001),
+		"wall_seconds": snappedf(wall_s, 0.001),
+		"years_per_second": snappedf((end_era - from_era) / maxf(wall_s, 1e-6), 0.01),
+		"snapshots_published": int(main.state.get("version", 0)) - start_ver,
+		"saw_jumping": saw_jumping,
+		"groups": int(main.state.get("society", {}).get("group_count", 0)),
+		"population": int(round(float(main.state.get("society", {}).get("population", 0.0)))),
+		"report_changes": main.state.get("society", {}).get("jump", {}).get("report", []).size(),
+		"frames": stats,
+	}
 
 
 func _flight_stops(home: Vector3, groups: Array) -> Array[Vector3]:
@@ -447,7 +523,7 @@ func _segment(tree: SceneTree, label: String, speed: int, sculpt: String) -> Dic
 					actors += node.multimesh.instance_count
 			r["places"] = {"actor_instances": actors, "models": places.instances_drawn, "chunks": places._chunks.size(),
 				"towns": places.town_layouts.size(), "harbours": places.harbours.size(),
-				"roads": places._far_roads.visible and places._far_roads.mesh != null,
+				"roads": places.has_far_roads(),
 				"pending_jobs": places._jobs.size(), "pending_uploads": places._pending.size()}
 		r["main_thread"] = prof
 		worst_frames.sort_custom(func(a, b): return float(a["ms"]) > float(b["ms"]))

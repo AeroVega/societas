@@ -5,12 +5,31 @@
 #include <array>
 #include <cstdint>
 #include <string>
+#include <unordered_map>
+#include <unordered_set>
 #include <vector>
 
 #include "societas/sim/society.h"
 #include "societas/util/binary_io.h"
 
 namespace societas::detail {
+
+struct FindKey {
+    int32_t people = -1;
+    int32_t cell = -1;
+    int32_t good = -1;
+    bool operator==(const FindKey &o) const { return people == o.people && cell == o.cell && good == o.good; }
+};
+
+struct FindKeyHash {
+    size_t operator()(const FindKey &k) const noexcept {
+        uint64_t h = (static_cast<uint64_t>(static_cast<uint32_t>(k.people)) << 32) | static_cast<uint32_t>(k.cell);
+        h ^= static_cast<uint64_t>(static_cast<uint32_t>(k.good)) * 0x9E3779B97F4A7C15ull;
+        h = (h ^ (h >> 30)) * 0xbf58476d1ce4e5b9ull;
+        h = (h ^ (h >> 27)) * 0x94d049bb133111ebull;
+        return static_cast<size_t>(h ^ (h >> 31));
+    }
+};
 
 struct Ctx {
     Society &s;
@@ -26,6 +45,12 @@ struct Ctx {
     // cell beside a group shows with this season's river (prospect()'s view
     // of a neighbouring cell), by cell, sorted (worked out side by side first).
     const std::vector<std::pair<int32_t, SocietyWorld::Outcrop>> *near_rock = nullptr;
+    const std::vector<int32_t> *near_rock_idx = nullptr;
+    // Lazy incremental indices for Society::finds and Society::ore_drawn (valid for this Ctx).
+    size_t finds_indexed = 0;
+    std::unordered_set<FindKey, FindKeyHash> finds_set;
+    size_t ore_drawn_indexed = 0;
+    std::unordered_map<uint64_t, size_t> ore_drawn_index;
 };
 
 // Words.
@@ -76,14 +101,35 @@ bool stay_and_grow(SocietyWorld &world, const Group &g, double now);
 // The land already lived on or worked, and whether settlers may found beside it (settlements.cpp, the
 // rules in sim/settlements.h, namespace founding).
 struct TakenLand {
-    std::vector<int32_t> cells;    // every place's cell and the cells of its footprint, sorted
-    std::vector<int32_t> markets;  // the cells of the places ranked town or more, sorted
-    bool established = false;      // the people sow and are past their first generations here (founding::kPioneerYears)
-    bool holds(int cell) const { return std::binary_search(cells.begin(), cells.end(), cell); }
-    void take(int cell) { cells.insert(std::upper_bound(cells.begin(), cells.end(), cell), cell); }  // a place was founded there
+    std::vector<int32_t> cells;        // every place's cell and the cells of its footprint, sorted
+    std::vector<int32_t> markets;      // the cells of the places ranked town or more, sorted
+    std::vector<uint16_t> counts;      // per-cell occupancy count for O(1) holds()
+    std::vector<uint8_t> market_mask;  // per-cell market flag for O(1) has_market()
+    bool established = false;          // the people sow and are past their first generations here (founding::kPioneerYears)
+    bool holds(int cell) const {
+        if (!counts.empty())
+            return cell >= 0 && static_cast<size_t>(cell) < counts.size() && counts[static_cast<size_t>(cell)] != 0;
+        return std::binary_search(cells.begin(), cells.end(), cell);
+    }
+    bool has_market(int cell) const {
+        if (!market_mask.empty())
+            return cell >= 0 && static_cast<size_t>(cell) < market_mask.size() && market_mask[static_cast<size_t>(cell)] != 0;
+        return std::binary_search(markets.begin(), markets.end(), cell);
+    }
+    void take(int cell) {  // a place was founded there
+        cells.insert(std::upper_bound(cells.begin(), cells.end(), cell), cell);
+        if (cell >= 0 && !counts.empty()) {
+            if (static_cast<size_t>(cell) >= counts.size()) counts.resize(static_cast<size_t>(cell) + 1, 0);
+            ++counts[static_cast<size_t>(cell)];
+        }
+    }
     void release(int cell) {  // the band there moved on
         const auto it = std::lower_bound(cells.begin(), cells.end(), cell);
-        if (it != cells.end() && *it == cell) cells.erase(it);
+        if (it != cells.end() && *it == cell) {
+            cells.erase(it);
+            if (cell >= 0 && static_cast<size_t>(cell) < counts.size() && counts[static_cast<size_t>(cell)] > 0)
+                --counts[static_cast<size_t>(cell)];
+        }
     }
 };
 TakenLand taken_land(const Society &s);

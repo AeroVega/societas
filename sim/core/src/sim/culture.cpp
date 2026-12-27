@@ -6,6 +6,8 @@
 #include <cmath>
 #include <map>
 #include <set>
+#include <unordered_map>
+#include <unordered_set>
 #include <vector>
 
 #include "societas/sim/eon.h"
@@ -1259,15 +1261,24 @@ void seasonal_culture(Ctx &x) {
 
 namespace {
 
+inline uint64_t pack_pair_i32(int32_t a, int32_t b) {
+    return (static_cast<uint64_t>(static_cast<uint32_t>(a)) << 32) | static_cast<uint32_t>(b);
+}
+
 struct Year {
     std::vector<int32_t> at;          // group id -> index
-    std::set<std::pair<int32_t, int32_t>> traded;  // group id pairs goods passed between this year
-    std::set<std::pair<int32_t, int32_t>> peoples_traded;
+    std::unordered_set<uint64_t> traded;          // group id pairs goods passed between this year
+    std::unordered_set<uint64_t> peoples_traded;
     std::vector<uint8_t> livestock;   // per group index: oxen within reach
-    std::map<int32_t, double> threat; // per people: how near the last raid or war (0 to 1)
+    std::unordered_map<int32_t, double> threat;   // per people: how near the last raid or war (0 to 1)
     std::vector<uint8_t> border;      // per group index: linked to a village of another people
     std::vector<uint8_t> busy;        // per group index: goods passed overland along one of its links this year
     std::vector<uint8_t> by_sea;      // and by sea
+};
+
+struct SignalCache {
+    uint64_t ready = 0;
+    std::array<double, 64> val{};
 };
 
 double share(const Group &g, int k) { return mineral_share(g, k); }
@@ -1386,6 +1397,19 @@ double signal(Ctx &x, const Group &g, size_t i, const Year &yr, web::Signal what
     return 0.0;
 }
 
+inline double signal_cached(Ctx &x, const Group &g, size_t i, const Year &yr, web::Signal what, SignalCache &sc) {
+    const unsigned idx = static_cast<unsigned>(what);
+    if (idx < 64u) {
+        const uint64_t bit = 1ull << idx;
+        if (sc.ready & bit) return sc.val[idx];
+        const double v = signal(x, g, i, yr, what);
+        sc.val[idx] = v;
+        sc.ready |= bit;
+        return v;
+    }
+    return signal(x, g, i, yr, what);
+}
+
 // What a thing would be worth to a village if it had the hands, 0 to 1, and what stands in its way most.
 struct Worth {
     double fit = 0.0;    // how well it suits the place
@@ -1393,16 +1417,16 @@ struct Worth {
     Against against = Against::None;
 };
 
-Worth worth_of(Ctx &x, const Group &g, size_t i, const Year &yr, int p, const Able &able) {
+Worth worth_of(Ctx &x, const Group &g, size_t i, const Year &yr, int p, const Able &able, SignalCache &sc) {
     const web::Entry &e = web::kWeb[p];
     Worth w;
     Against lack = web::kSignalInfo[e.uses[0].what].lack;
     for (int k = 0; k < e.uses_n; ++k)
-        w.fit = std::max(w.fit, e.uses[k].weight * signal(x, g, i, yr, static_cast<web::Signal>(e.uses[k].what)));
+        w.fit = std::max(w.fit, e.uses[k].weight * signal_cached(x, g, i, yr, static_cast<web::Signal>(e.uses[k].what), sc));
     double least = 1.0;
     Against asks = Against::None;
     for (int k = 0; k < e.asks_n; ++k) {
-        const double v = signal(x, g, i, yr, static_cast<web::Signal>(e.asks[k]));
+        const double v = signal_cached(x, g, i, yr, static_cast<web::Signal>(e.asks[k]), sc);
         if (v < least) {
             least = v;
             asks = web::kSignalInfo[e.asks[k]].lack;
@@ -1625,13 +1649,16 @@ void yearly_culture(Ctx &x) {
         return &s.groups[static_cast<size_t>(yr.at[id])];
     };
     // Goods that passed along the links this year.
+    yr.traded.reserve(s.routes.size() * 2 + 16);
+    yr.peoples_traded.reserve(s.contacts.size() * 2 + 8);
+    yr.threat.reserve(s.peoples.size() * 2 + 8);
     for (const Route &r : s.routes) {
         if (!r.open || r.arrived <= 0.0) continue;
         for (size_t k = 1; k < r.hops.size(); ++k)
-            yr.traded.insert({std::min(r.hops[k - 1], r.hops[k]), std::max(r.hops[k - 1], r.hops[k])});
+            yr.traded.insert(pack_pair_i32(std::min(r.hops[k - 1], r.hops[k]), std::max(r.hops[k - 1], r.hops[k])));
         const Group *a = group_at(r.from), *b = group_at(r.to);
         if (a && b && a->people != b->people)
-            yr.peoples_traded.insert({std::min(a->people, b->people), std::max(a->people, b->people)});
+            yr.peoples_traded.insert(pack_pair_i32(std::min(a->people, b->people), std::max(a->people, b->people)));
     }
     // Who is threatened: the last raid or war each people lived through.
     for (const Contact &c : s.contacts) {
@@ -1646,6 +1673,7 @@ void yearly_culture(Ctx &x) {
         const TradeLink *link;
     };
     std::vector<Edge> edges;
+    edges.reserve(s.links.size());
     yr.livestock.assign(s.groups.size(), 0);
     yr.border.assign(s.groups.size(), 0);
     yr.busy.assign(s.groups.size(), 0);
@@ -1658,7 +1686,7 @@ void yearly_culture(Ctx &x) {
         const size_t ia = static_cast<size_t>(a - s.groups.data()), ib = static_cast<size_t>(b - s.groups.data());
         if (a->people != b->people) yr.border[ia] = yr.border[ib] = 1;  // open or closed: the border is there
         if (!link_closed(x, l, &yr.at).empty()) continue;
-        edges.push_back({ia, ib, yr.traded.count({std::min(l.a, l.b), std::max(l.a, l.b)}) > 0, &l});
+        edges.push_back({ia, ib, yr.traded.find(pack_pair_i32(std::min(l.a, l.b), std::max(l.a, l.b))) != yr.traded.end(), &l});
         if (edges.back().traded && l.land > 0.0 && a->people == b->people) yr.busy[ia] = yr.busy[ib] = 1;
         if (edges.back().traded && l.sea > 0.0) yr.by_sea[ia] = yr.by_sea[ib] = 1;
         if (a->way == Way::Herding) yr.livestock[ib] = 1;
@@ -1750,6 +1778,7 @@ void yearly_culture(Ctx &x) {
     for (size_t i = 0; i < s.groups.size(); ++i) {
         Group &g = s.groups[i];
         GroupCulture &gc = g.culture;
+        SignalCache sc;
         // Every route that is open to them, and what pushes them along it this year.
         const Able able = able_of(gc, static_cast<float>(kUsed));
         for (int p = 0; p < kPractices; ++p) {
@@ -1762,7 +1791,7 @@ void yearly_culture(Ctx &x) {
                     if (!all_met(r.needs, r.needs_n, able)) continue;
                     double here = 0.0;
                     for (int j = 0; j < r.push_n; ++j)
-                        here += r.push[j].weight * signal(x, g, i, yr, static_cast<web::Signal>(r.push[j].what));
+                        here += r.push[j].weight * signal_cached(x, g, i, yr, static_cast<web::Signal>(r.push[j].what), sc);
                     push += here;
                     if (here > best) {
                         best = here;
@@ -1774,10 +1803,11 @@ void yearly_culture(Ctx &x) {
         }
     }
     // Hearing: a year of a neighbour's practice along an open link (and across/within merged regions).
-    std::map<std::pair<int32_t, int32_t>, double> under;
+    std::unordered_map<uint64_t, double> under;
+    under.reserve(s.contacts.size() * 2 + 8);
     auto under_of = [&](int32_t pa, int32_t pb) {
         if (pa == pb || pa < 0 || pb < 0) return 1.0;
-        const auto key = std::make_pair(std::min(pa, pb), std::max(pa, pb));
+        const uint64_t key = pack_pair_i32(std::min(pa, pb), std::max(pa, pb));
         auto it = under.find(key);
         if (it == under.end()) it = under.emplace(key, understanding(s, pa, pb, x.now)).first;
         return it->second;
@@ -1887,6 +1917,7 @@ void yearly_culture(Ctx &x) {
         GroupCulture &gc = g.culture;
         const LandYield &y = world.land(g.cell);
         const Able able = able_of(gc, static_cast<float>(kUsed));
+        SignalCache sc;
         std::array<Worth, kPractices> worth;
         std::array<double, kPractices> target{};
         std::array<int, kPractices> order{};
@@ -1894,7 +1925,7 @@ void yearly_culture(Ctx &x) {
             const size_t q = static_cast<size_t>(p);
             order[q] = p;
             if (!open_to(g, p)) continue;
-            worth[q] = worth_of(x, g, i, yr, p, able);
+            worth[q] = worth_of(x, g, i, yr, p, able, sc);
             if (gc.knows(p)) continue;
             // Years of trouble and trying add up, faster once they know it can be done.
             if (worth[q].fit > kWorthDoing && worth[q].against != Against::Rests) {
@@ -1906,6 +1937,8 @@ void yearly_culture(Ctx &x) {
                     const uint8_t chosen_route = gc.route[q] < e.routes_n ? gc.route[q] : 0;
                     const int32_t heard_from = untold ? -1 : gc.annal[q];
                     gc.known |= 1u << p;
+                    if (p == kCanals || p == kPlough || p == kMasonry)
+                        sc.ready &= ~(1ull << static_cast<unsigned>(web::Signal::Digging));
                     gc.from[q] = g.people;
                     gc.heard[q] = 1.0f;
                     gc.idle_since[q] = static_cast<float>(x.now);
@@ -1928,7 +1961,7 @@ void yearly_culture(Ctx &x) {
                         const web::Route &rt = e.routes[chosen_route];
                         std::array<std::pair<double, uint8_t>, 4> scored{};
                         for (int j = 0; j < rt.push_n; ++j) {
-                            const double sv = signal(x, g, i, yr, static_cast<web::Signal>(rt.push[j].what));
+                            const double sv = signal_cached(x, g, i, yr, static_cast<web::Signal>(rt.push[j].what), sc);
                             scored[static_cast<size_t>(j)] = {rt.push[j].weight * (sv > 0.0 ? sv + 1.0 : 0.001),
                                                               static_cast<uint8_t>(rt.push[j].what)};
                         }
@@ -1947,12 +1980,15 @@ void yearly_culture(Ctx &x) {
         }
         // Their hands go first to what suits them best; what they already do, and what would ease the trouble they are in,
         // has the better of it.
-        std::stable_sort(order.begin(), order.end(), [&](int a, int b) {
-            auto score = [&](int p) {
-                const size_t q = static_cast<size_t>(p);
-                return worth[q].full + kHabit * gc.use[q] + (worth[q].full > 0.0 ? kPressing * std::min(1.0, static_cast<double>(gc.need[q])) : 0.0);
-            };
-            return score(a) > score(b);
+        std::array<double, kPractices> scores{};
+        for (int p = 0; p < kPractices; ++p) {
+            const size_t q = static_cast<size_t>(p);
+            scores[q] = worth[q].full + kHabit * gc.use[q] +
+                        (worth[q].full > 0.0 ? kPressing * std::min(1.0, static_cast<double>(gc.need[q])) : 0.0);
+        }
+        std::sort(order.begin(), order.end(), [&](int a, int b) {
+            const double sa = scores[static_cast<size_t>(a)], sb = scores[static_cast<size_t>(b)];
+            return sa != sb ? sa > sb : a < b;
         });
         gc.trying = static_cast<int8_t>(trying(world.seed(), world.region_of(g.cell), gc));
         double room = craft_room(g);
@@ -2271,7 +2307,7 @@ void yearly_culture(Ctx &x) {
     for (Contact &ct : s.contacts) {
         People *pa = s.people_of(ct.a), *pb = s.people_of(ct.b);
         if (!pa || !pb) continue;
-        const bool traded = ct.current && !ct.war && yr.peoples_traded.count({ct.a, ct.b}) > 0;
+        const bool traded = ct.current && !ct.war && yr.peoples_traded.find(pack_pair_i32(ct.a, ct.b)) != yr.peoples_traded.end();
         ContactCulture &cc = ct.culture;
         cc.familiar = std::clamp(cc.familiar + (traded ? kFamiliarPerYear : ct.current && !ct.war ? 0.0 : -kFamiliarFade), 0.0, 1.0);
         cc.grudge_a *= 0.98;

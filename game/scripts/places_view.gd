@@ -186,8 +186,11 @@ var _by_key := {}                   # "family/variant" -> PackedInt32Array of vi
 var _near_by_key := {}              # and the near chunk indices (for LOD0 buffers)
 var _pending: Array = []            # mesh keys still to upload after a layout
 var _pending_set := {}              # O(1) membership for _pending
+const FAR_ROAD_BUCKETS := 32
 const NEAR_ROAD_BUCKETS := 16
-var _pending_far_roads: Array = []  # deferred ArrayMesh arrays for _far_roads (avoids stacking uploads)
+var _pending_far_road_buckets: Array = []   # queued [bucket_idx, arrays, sig, aabb] for sliced far-road uploads
+var _far_road_buckets: Array[MeshInstance3D] = []
+var _far_road_sigs := PackedStringArray()
 var _pending_near_road_buckets: Array = []  # queued [bucket_idx, PackedInt32Array, sig] for sliced near-road rebuilds
 var _near_road_buckets: Array[MeshInstance3D] = []
 var _near_road_sigs := PackedStringArray()
@@ -313,8 +316,20 @@ func setup(main_node: Node, society_view: Node) -> void:
 	_far_roads.material_override = _far_road_mat
 	_far_roads.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	_far_roads.custom_aabb = AABB(Vector3(-1.3, -1.3, -1.3), Vector3(2.6, 2.6, 2.6))
-	_far_roads.visible = false
+	_far_roads.visible = true
 	add_child(_far_roads)
+	_far_road_sigs.resize(FAR_ROAD_BUCKETS)
+	_far_road_sigs.fill("")
+	_far_road_buckets.clear()
+	for bi in FAR_ROAD_BUCKETS:
+		var fnode := MeshInstance3D.new()
+		fnode.name = "FarRoads_%d" % bi
+		fnode.material_override = _far_road_mat
+		fnode.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		fnode.custom_aabb = AABB(Vector3(-1.3, -1.3, -1.3), Vector3(2.6, 2.6, 2.6))
+		fnode.visible = false
+		_far_roads.add_child(fnode)
+		_far_road_buckets.append(fnode)
 	_near_road_mat = ShaderMaterial.new()
 	_near_road_mat.shader = load("res://assets/shaders/road.gdshader")
 	_near_road_mat.render_priority = -24
@@ -449,6 +464,15 @@ func _join_batch(discard := false) -> void:
 		_task = -1
 
 
+func _retire_on_worker(items: Array) -> void:
+	if items.is_empty():
+		return
+	if _release_task >= 0:
+		WorkerThreadPool.wait_for_task_completion(_release_task)
+		_release_task = -1
+	_release_task = WorkerThreadPool.add_task(_release_layout.bind(items), false, "release old place layout")
+
+
 func clear() -> void:
 	var started := Time.get_ticks_usec()
 	_join_batch(true)
@@ -492,14 +516,15 @@ func clear() -> void:
 	_near_by_key.clear()
 	_pending.clear()
 	_pending_set.clear()
-	_pending_far_roads.clear()
+	_pending_far_road_buckets.clear()
 	_pending_near_road_buckets.clear()
 	_initial_upload = false
 	_biomes_geo = ""
 	_far_roads_dirty = false
-	if _far_roads != null:
-		_far_roads.mesh = null
-		_far_roads.visible = false
+	for fnode in _far_road_buckets:
+		fnode.mesh = null
+		fnode.visible = false
+	_far_road_sigs.fill("")
 	for bnode in _near_road_buckets:
 		bnode.mesh = null
 		bnode.visible = false
@@ -1097,15 +1122,16 @@ func _work() -> void:
 			ruin_serial += 1
 		if not _published.is_empty():
 			var was_empty := _chunks.is_empty()
-			_chunks = _published.chunks
-			_centres = _published.centres
-			_radii = _published.radii
-			_tier_masks = _published.tier_masks
-			main.sim.sync_place_chunk_index(_key_tier_bits, _published.chunk_ids, _centres, _radii,
-				_tier_masks, _published.flags, _published.chunk_key_starts, _published.chunk_keys)
-			if _published.has("solid_boxes"):
-				var sb: Array = _published.solid_boxes
-				var ssig := "%d:%d:%d" % [(sb[0] as PackedVector3Array).size(), hash(sb[0]), hash(sb[1])]
+			var old_pub := _published
+			var retired: Array = [_chunks, old_pub, harbours, _harbour_layouts, town_layouts]
+			_chunks = old_pub.chunks
+			_centres = old_pub.centres
+			_radii = old_pub.radii
+			_tier_masks = old_pub.tier_masks
+			main.sim.sync_place_chunk_index(_key_tier_bits, old_pub.chunk_ids, _centres, _radii,
+				_tier_masks, old_pub.flags, old_pub.chunk_key_starts, old_pub.chunk_keys)
+			if old_pub.has("solid_sig"):
+				var ssig: String = old_pub.solid_sig
 				if ssig != _last_solid_sig:
 					_last_solid_sig = ssig
 					clearance_serial += 1
@@ -1115,18 +1141,15 @@ func _work() -> void:
 			if _farms_sync_needed and (was_empty or main.state.get("paused", false) or _jobs.is_empty()):
 				_farms_sync_needed = false
 				view.sync_farms()
-			harbours = _published.harbours
-			_harbour_layouts = _published.harbour_layouts
-			town_layouts = _published.town_layouts
+			harbours = old_pub.harbours
+			_harbour_layouts = old_pub.harbour_layouts
+			town_layouts = old_pub.town_layouts
 			layouts_serial += 1
-			if _published.has("roads_arrays"):
-				if was_empty or main.state.get("paused", false):
-					_pending_far_roads.clear()
-					_rebuild_far_roads(_published.roads_arrays)
-				else:
-					_pending_far_roads = _published.roads_arrays
+			if old_pub.has("far_road_buckets"):
+				_queue_far_roads(old_pub.far_road_buckets, bool(main.state.get("paused", false)))
 			_assign_bands(true, was_empty)
 			_published = {}
+			_retire_on_worker(retired)
 			_published_ms = Time.get_ticks_msec()
 			var fast_pub: bool = not main.state.get("paused", false) and main.speed_years_per_second() >= 2.5
 			_publish_at = Time.get_ticks_msec() + (6500 if fast_pub else PUBLISH_MS)
@@ -1341,7 +1364,7 @@ func _build_batch() -> void:
 		# The near layer stands on its places' own ground (SimCore::sync_farm_layout), which nothing else is put on.
 		var boxes := _solids.export_boxes("n")
 		_ctx.sim.sync_solid_clearance(clearance_serial + 1, 0.5 / _planet_km, boxes[0], boxes[1])
-		_published["solid_boxes"] = boxes
+		_published["solid_sig"] = "%d:%d:%d" % [(boxes[0] as PackedVector3Array).size(), hash(boxes[0]), hash(boxes[1])]
 		_solid_dirty = false
 	if _far_roads_dirty:
 		if _interrupted():
@@ -1349,7 +1372,7 @@ func _build_batch() -> void:
 		_far_roads_dirty = false
 		var boxes := _road_solids.export_boxes()
 		_ctx.sim.sync_road_clearance(clearance_serial + 1, 6.0 / _planet_km, boxes[0], boxes[1])
-		_published["roads_arrays"] = _ctx.sim.build_far_road_mesh(_planet_km)
+		_published["far_road_buckets"] = _ctx.sim.build_far_road_buckets(_planet_km, FAR_ROAD_BUCKETS)
 
 
 # A chunk: what it holds, where (its distance picks its band), and a serial that names it.
@@ -3455,7 +3478,7 @@ func _process(_delta: float) -> void:
 			_scan_ms = now
 			_assign_bands(false)
 		main._prof("places", t0)
-	if not _pending.is_empty() or not _pending_far_roads.is_empty() or not _pending_near_road_buckets.is_empty():
+	if not _pending.is_empty() or not _pending_far_road_buckets.is_empty() or not _pending_near_road_buckets.is_empty():
 		_upload()
 
 
@@ -3562,15 +3585,45 @@ func _queue_near_roads(road_indices: PackedInt32Array, immediate: bool) -> void:
 			_pending_near_road_buckets.append([bi, arr, sig])
 
 
-func _rebuild_far_roads(arrays: Array) -> void:
+func has_far_roads() -> bool:
+	for fnode in _far_road_buckets:
+		if fnode.visible and fnode.mesh != null:
+			return true
+	return false
+
+
+func _rebuild_far_road_bucket(bi: int, arrays: Array, sig: String, box: AABB) -> void:
+	if bi < 0 or bi >= _far_road_buckets.size():
+		return
+	if sig == _far_road_sigs[bi]:
+		return
+	_far_road_sigs[bi] = sig
+	var node: MeshInstance3D = _far_road_buckets[bi]
 	if arrays.is_empty():
-		_far_roads.mesh = null
-		_far_roads.visible = false
+		node.mesh = null
+		node.visible = false
 		return
 	var mesh := ArrayMesh.new()
 	mesh.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, arrays)
-	_far_roads.mesh = mesh
-	_far_roads.visible = true
+	node.mesh = mesh
+	node.custom_aabb = box
+	node.visible = true
+
+
+func _queue_far_roads(buckets: Array, immediate: bool) -> void:
+	_pending_far_road_buckets.clear()
+	var n := mini(buckets.size(), _far_road_buckets.size())
+	for bi in n:
+		var entry: Dictionary = buckets[bi]
+		var sig := String(entry.get("sig", "0"))
+		if sig == _far_road_sigs[bi]:
+			continue
+		var arrays: Array = entry.get("arrays", [])
+		var box: AABB = entry.get("aabb", AABB(Vector3(-1.3, -1.3, -1.3), Vector3(2.6, 2.6, 2.6)))
+		if immediate:
+			_rebuild_far_road_bucket(bi, arrays, sig, box)
+		else:
+			_pending_far_road_buckets.append([bi, arrays, sig, box])
 
 
 # Keep layout and bounds in memory. Frustum culling, tier hysteresis, bucket grouping,
@@ -3736,11 +3789,14 @@ func _upload() -> void:
 	if did_near and not burst and Time.get_ticks_usec() - t0 >= UPLOAD_US:
 		main._prof("places_upload", t0)
 		return
-	if not _pending_far_roads.is_empty():
-		var far_arr := _pending_far_roads
-		_pending_far_roads = []
-		_rebuild_far_roads(far_arr)
-		if not burst:
+	var far_done := 0
+	while not _pending_far_road_buckets.is_empty():
+		var fentry: Array = _pending_far_road_buckets.pop_front()
+		var far_arr: Array = fentry[1]
+		_rebuild_far_road_bucket(int(fentry[0]), far_arr, String(fentry[2]), fentry[3])
+		if not far_arr.is_empty():
+			far_done += 1
+		if not burst and (far_done >= 1 or Time.get_ticks_usec() - t0 >= UPLOAD_US):
 			main._prof("places_upload", t0)
 			return
 	var road_done := 0
@@ -3761,7 +3817,7 @@ func _upload() -> void:
 		var by: Dictionary = _near_by_key if mk.ends_with("LOD0") else _by_key
 		if _fill(mk, by.get(k, empty_idx), rs):
 			uploaded += 1
-	if _pending.is_empty() and _pending_far_roads.is_empty() and _pending_near_road_buckets.is_empty():
+	if _pending.is_empty() and _pending_far_road_buckets.is_empty() and _pending_near_road_buckets.is_empty():
 		_initial_upload = false
 	main._prof("places_upload", t0)
 
@@ -3769,10 +3825,9 @@ func _upload() -> void:
 func _flush_uploads() -> void:
 	var rs := GraphicsQuality.range_scale()
 	var empty_idx := PackedInt32Array()
-	if not _pending_far_roads.is_empty():
-		var far_arr := _pending_far_roads
-		_pending_far_roads = []
-		_rebuild_far_roads(far_arr)
+	while not _pending_far_road_buckets.is_empty():
+		var fentry: Array = _pending_far_road_buckets.pop_front()
+		_rebuild_far_road_bucket(int(fentry[0]), fentry[1], String(fentry[2]), fentry[3])
 	while not _pending_near_road_buckets.is_empty():
 		var entry: Array = _pending_near_road_buckets.pop_front()
 		_rebuild_near_road_bucket(int(entry[0]), entry[1], String(entry[2]))

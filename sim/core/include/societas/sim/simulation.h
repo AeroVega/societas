@@ -353,7 +353,8 @@ public:
     // so views know when life's spread or the rain must be redrawn.
     uint64_t eon_serial() const { return eon_serial_; }
     uint64_t society_serial() const { return society_serial_; }
-    // Part 2's fastest speed: Chronicles stops at modes::kChroniclesTopSpeed, except during an earned jump.
+    // Part 2's fastest live speed: Sandbox caps at modes::kSandboxTopSpeed (1 year/s),
+    // Chronicles at modes::kChroniclesTopSpeed (1 week/s), except during a Time Jump or playtest override.
     int max_speed_index() const {
         if (!locked()) return kSpeedCount - 1;
         if (society_.play.jump.running() || playtest_.uncapped) return society::kLastSpeedIndex;

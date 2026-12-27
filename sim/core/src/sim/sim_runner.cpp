@@ -1326,6 +1326,44 @@ void SimRunner::set_watched_cell(int cell) {
     wake_.notify_all();
 }
 
+SimRunner::JumpProgress SimRunner::jump_progress() const {
+    std::lock_guard<std::mutex> lock(jump_mutex_);
+    return jump_progress_;
+}
+
+void SimRunner::update_jump_progress_locked() {
+    JumpProgress p;
+    p.planet_serial = planet_serial_;
+    if (has_planet_ && sim_ && sim_->locked() && sim_->jumping()) {
+        const Jump &j = sim_->society().play.jump;
+        const auto now = Clock::now();
+        if (!jump_wall_active_) {
+            jump_wall_active_ = true;
+            jump_wall_start_ = now;
+            jump_start_era_ = sim_->era_years();
+        }
+        p.running = true;
+        p.era_years = sim_->era_years();
+        p.from_years = j.from_years;
+        p.to_years = j.to_years;
+        p.population = sim_->society().population();
+        p.group_count = static_cast<int32_t>(sim_->society().groups.size());
+        p.elapsed_seconds = std::chrono::duration<double>(now - jump_wall_start_).count();
+        const double done = std::max(0.0, p.era_years - jump_start_era_);
+        p.years_per_second = p.elapsed_seconds >= 0.05 ? done / p.elapsed_seconds : 0.0;
+    } else {
+        jump_wall_active_ = false;
+        if (has_planet_ && sim_ && sim_->locked()) {
+            p.era_years = sim_->era_years();
+            p.population = sim_->society().population();
+            p.group_count = static_cast<int32_t>(sim_->society().groups.size());
+        }
+    }
+    std::lock_guard<std::mutex> lock(jump_mutex_);
+    p.serial = jump_progress_.serial + 1;
+    jump_progress_ = p;
+}
+
 Watch SimRunner::act_goal(const Command &command) {
     std::lock_guard<std::mutex> lock(sim_mutex_);
     return has_planet_ ? sim_->act_goal(command) : Watch{};
@@ -1454,12 +1492,15 @@ bool SimRunner::handle_queue() {
                 fate_stage_ = static_cast<int>(sim_->fate_reading().stage);
                 safe_point_ = false;
                 last_message_.clear();
+                jump_first_published_ = false;
+                jump_wall_active_ = false;
             } else {
                 last_message_ = error;
             }
             // Answered either way: a failed load leaves the planet before,
             // and the view may trust it again.
             planet_serial_ = req.serial;
+            update_jump_progress_locked();
         }
         changed = true;
     }
@@ -1944,11 +1985,13 @@ void SimRunner::loop() {
         was_busy = busy_.load();
         bool changed = handle_queue();
         bool time_runs = false, settles = false;
+        bool jumping_now = false, just_started_jump = false;
         uint64_t tick = 0;
         {
             std::lock_guard<std::mutex> lock(sim_mutex_);
             if (has_planet_ && !clock_held_.load()) {
                 const bool was_running = !sim_->paused();
+                const bool was_jumping = sim_->jumping();
                 // A chapter's climate settles though its clock stands: shown every other step.
                 settles = sim_->age_settling() && sim_->ages().settling % kPublishInterval == 0;
                 const bool settling = sim_->age_settling();
@@ -1958,6 +2001,15 @@ void SimRunner::loop() {
                 if (settling && !sim_->age_settling()) changed = true;
                 time_runs = !sim_->paused();
                 tick = sim_->tick();
+                jumping_now = sim_->jumping();
+                if (was_jumping && !jumping_now) changed = true;
+                if (jumping_now && !jump_first_published_) {
+                    just_started_jump = true;
+                    jump_first_published_ = true;
+                    changed = true;
+                }
+                if (!jumping_now) jump_first_published_ = false;
+                if (was_jumping || jumping_now || jump_wall_active_) update_jump_progress_locked();
                 measure_pace(time_runs);
                 // The simulation stopped time itself (Part 2's attention): the
                 // view must see the pause, though no command asked for it.
@@ -1966,10 +2018,19 @@ void SimRunner::loop() {
         }
         watch_fate();
         if (force_publish_.exchange(false)) changed = true;
-        if (changed || settles || (time_runs && tick % kPublishInterval == 0)) {
+        // During an active Time Jump, skip intermediate heavy snapshots and the
+        // 30 Hz wall-clock sleep so the simulation runs at full CPU speed while
+        // the view reads lightweight jump_progress() every frame without hitches.
+        // The first jump tick still publishes once and yields one frame so the
+        // UI transitions cleanly into the jumping state.
+        if (changed || (!jumping_now && (settles || (time_runs && tick % kPublishInterval == 0)))) {
             publish(tick_ms);
-        } else if (preview_dirty_.exchange(false)) {
+        } else if (!jumping_now && preview_dirty_.exchange(false)) {
             publish_preview();
+        }
+        if (jumping_now && !just_started_jump) {
+            next = Clock::now();
+            continue;
         }
         next += period;
         const auto now = Clock::now();

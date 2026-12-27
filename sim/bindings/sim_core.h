@@ -186,7 +186,8 @@ public:
     // Sandbox and Chronicles (sim/modes.h, sim/play.h).
     void choose_mode(int mode);
     void edit_resource(int kind, int good, bool add, const godot::Vector3 &direction, int rings, double amount, int group);
-    void generation_jump(bool start);
+    void generation_jump(bool start, double years = 0.0);
+    godot::Dictionary jump_progress() const;
     godot::Dictionary resource_site(const godot::Vector3 &direction, int rings);
     // What an Acumen choice would be judged by, before it is paid for: {goal, caveat} (empty: nothing to judge).
     godot::Dictionary inspire_goal(int group, int choice) const;
@@ -517,6 +518,7 @@ public:
                                          const godot::PackedFloat32Array &lod1_min_km,
                                          double near_road_km, bool force, bool initial);
     godot::Array build_far_road_mesh(double planet_km);
+    godot::Array build_far_road_buckets(double planet_km, int bucket_count);
     godot::Dictionary ruin_placement(const godot::Vector3 &mark_dir, int mark_cell, int rank, double extent,
                                      double rot, const godot::Vector3 &toward_dir, double planet_km,
                                      double place_scale, bool compute_way, double near_limit, double road_limit,

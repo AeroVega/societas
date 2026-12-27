@@ -620,6 +620,14 @@ bool Simulation::canonical(Command &c) const {
         case CommandType::GenerationJump:
             if (!locked() || (c.act != 0 && c.act != 1)) return false;
             if (c.act == 0 ? !society_.play.jump.running() : (!can_jump(society_) || society_.flame.active())) return false;
+            if (c.act == 1) {
+                if (!std::isfinite(c.brush.strength) || c.brush.strength < 0.0) return false;
+                if (c.brush.strength > 0.0) {
+                    c.brush.strength = society_.rules().earned_jump
+                                           ? modes::kJumpYears
+                                           : std::clamp(std::round(c.brush.strength), modes::kMinJumpYears, modes::kMaxJumpYears);
+                }
+            }
             break;
         case CommandType::SetAttention:
             if (!valid_attention(c.act)) c.act = std::clamp<int32_t>(c.act, 0, kLastAttention);
@@ -962,7 +970,10 @@ void Simulation::apply(const Command &raw) {
         }
         case CommandType::GenerationJump:
             if (command.act == 1) {
-                begin_jump(society_, society_world_, era_years_, modes::kJumpYears);
+                const double years = (society_.rules().earned_jump || command.brush.strength <= 0.0)
+                                         ? modes::kJumpYears
+                                         : std::clamp(command.brush.strength, modes::kMinJumpYears, modes::kMaxJumpYears);
+                begin_jump(society_, society_world_, era_years_, years);
                 society_.run_until = RunUntil::None;
                 speed_index_ = society::kLastSpeedIndex;
                 paused_ = false;

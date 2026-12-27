@@ -876,13 +876,37 @@ void yearly_peoples(Ctx &x) {
 
     // How far each group lives from its people's homeland, in days.
     std::vector<uint8_t> near_home(n, 0);
-    for (const People &p : s.peoples) {
-        bool any = false;
-        for (const Group &g : s.groups) any = any || g.people == p.id;
-        if (!any) continue;
-        world.search({grid.cell_at(p.home)}, peoples::kHomeReach);
-        for (size_t i = 0; i < n; ++i)
-            if (s.groups[i].people == p.id && world.searched_cost(s.groups[i].cell) <= peoples::kHomeReach) near_home[i] = 1;
+    {
+        std::unordered_map<int32_t, std::vector<size_t>> groups_by_people;
+        groups_by_people.reserve(s.peoples.size() * 2 + 8);
+        for (size_t i = 0; i < n; ++i) groups_by_people[s.groups[i].people].push_back(i);
+        struct HomeJob {
+            int32_t home_cell;
+            const std::vector<size_t> *groups;
+        };
+        std::vector<HomeJob> home_jobs;
+        home_jobs.reserve(s.peoples.size());
+        for (const People &p : s.peoples) {
+            const auto it = groups_by_people.find(p.id);
+            if (it != groups_by_people.end() && !it->second.empty())
+                home_jobs.push_back({grid.cell_at(p.home), &it->second});
+        }
+        if (home_jobs.size() > 1) {
+            parallel_for(static_cast<int>(home_jobs.size()), static_cast<int>(home_jobs.size()), [&](int begin, int end) {
+                SocietyWorld::ThreadSearch ts(world);
+                for (int j = begin; j < end; ++j) {
+                    const HomeJob &job = home_jobs[static_cast<size_t>(j)];
+                    world.search({job.home_cell}, peoples::kHomeReach);
+                    for (const size_t gi : *job.groups)
+                        if (world.searched_cost(s.groups[gi].cell) <= peoples::kHomeReach) near_home[gi] = 1;
+                }
+            }, 1);
+        } else if (home_jobs.size() == 1) {
+            const HomeJob &job = home_jobs[0];
+            world.search({job.home_cell}, peoples::kHomeReach);
+            for (const size_t gi : *job.groups)
+                if (world.searched_cost(s.groups[gi].cell) <= peoples::kHomeReach) near_home[gi] = 1;
+        }
     }
 
     // One search from every group: where their reaches meet, the cheapest
@@ -891,7 +915,8 @@ void yearly_peoples(Ctx &x) {
     sources.reserve(n);
     for (const Group &g : s.groups) sources.push_back(g.cell);
     const std::vector<int32_t> &reached = world.search(sources, peoples::kContactCost);
-    std::map<std::pair<int32_t, int32_t>, Link> best;
+    std::unordered_map<uint64_t, Link> best;
+    best.reserve(n * 8 + 16);
     for (const int32_t c : reached) {
         const int32_t oc = world.searched_owner(c);
         for (int e = grid.neighbor_begin(c); e < grid.neighbor_end(c); ++e) {
@@ -900,61 +925,130 @@ void yearly_peoples(Ctx &x) {
             if (ok < 0 || ok <= oc) continue;  // each meeting once, from the lower owner's side
             const double cost = world.searched_cost(c) + world.step_cost(c, e) + world.searched_cost(k);
             if (cost > peoples::kContactCost) continue;
-            auto it = best.find({oc, ok});
-            if (it == best.end() || cost < it->second.cost) best[{oc, ok}] = Link{oc, ok, cost, c, k};
+            const uint64_t key = (static_cast<uint64_t>(static_cast<uint32_t>(oc)) << 32) | static_cast<uint32_t>(ok);
+            auto [it, inserted] = best.emplace(key, Link{oc, ok, cost, c, k});
+            if (!inserted && cost < it->second.cost) it->second = Link{oc, ok, cost, c, k};
         }
     }
     std::vector<Link> links;
     links.reserve(best.size());
     for (const auto &[key, l] : best) links.push_back(l);
+    std::sort(links.begin(), links.end(), [](const Link &u, const Link &v) {
+        return u.a != v.a ? u.a < v.a : u.b < v.b;
+    });
     // Each link's way on the land (later searches overwrite the one they come from).
     std::vector<std::vector<int32_t>> link_paths;
     link_paths.reserve(links.size());
     for (const Link &l : links) link_paths.push_back(link_path(world, l));
-    std::vector<std::vector<std::pair<int32_t, double>>> adj(n);
-    for (const Link &l : links) {
-        adj[l.a].emplace_back(l.b, l.cost);
-        adj[l.b].emplace_back(l.a, l.cost);
-    }
+    std::vector<int32_t> group_people(n);
+    for (size_t i = 0; i < n; ++i) group_people[i] = s.groups[i].people;
 
     // Each people's groups stay one people while a chain of short routes
     // links them (through any group's land).
     UnionFind uf(n);
-    // Planetwide: a search from every group, side by side on the worker
-    // threads (each resets only the groups it reached); the groups each one
-    // joins are joined after, in order. A set's root is always its lowest
-    // index, so the peoples come out the same however the work was split.
-    std::vector<std::vector<int32_t>> joins(n);
-    parallel_for(static_cast<int>(n), 16, [&](int begin, int end) {
-        std::vector<double> d(n, std::numeric_limits<double>::infinity());
-        std::vector<int32_t> touched;
-        using Item = std::pair<double, int32_t>;
-        for (int a = begin; a < end; ++a) {
-            for (const int32_t t : touched) d[t] = std::numeric_limits<double>::infinity();
-            touched.clear();
-            std::priority_queue<Item, std::vector<Item>, std::greater<Item>> open;
-            d[a] = 0.0;
-            touched.push_back(a);
-            open.emplace(0.0, a);
-            while (!open.empty()) {
-                const auto [da, ga] = open.top();
-                open.pop();
-                if (da > d[ga]) continue;
-                // One people while a chain of short routes links them, however
-                // long the chain (sprint 9: distance alone no longer parts them).
-                if (s.groups[ga].people == s.groups[a].people) joins[a].push_back(ga);
-                for (const auto &[gb, w] : adj[ga]) {
-                    const double nd = da + w;
-                    if (nd > peoples::kTouchCost || nd >= d[gb]) continue;
-                    if (std::isinf(d[gb])) touched.push_back(gb);
-                    d[gb] = nd;
-                    open.emplace(nd, gb);
+    // Direct same-people links within kTouchCost immediately join their endpoints;
+    // any people whose groups already form one component need no cross-people Dijkstra.
+    for (const Link &l : links)
+        if (l.cost <= peoples::kTouchCost && group_people[static_cast<size_t>(l.a)] == group_people[static_cast<size_t>(l.b)])
+            uf.join(l.a, l.b);
+    std::unordered_map<int32_t, int32_t> first_root;
+    first_root.reserve(s.peoples.size() * 2 + 8);
+    std::unordered_set<int32_t> split_peoples;
+    for (size_t i = 0; i < n; ++i) {
+        const int32_t p = group_people[i];
+        const int32_t root = uf.find(static_cast<int32_t>(i));
+        auto [it, inserted] = first_root.emplace(p, root);
+        if (!inserted && it->second != root) split_peoples.insert(p);
+    }
+    if (!split_peoples.empty()) {
+        struct AdjEdge {
+            int32_t to;
+            double cost;
+        };
+        std::vector<int32_t> adj_off(n + 1, 0);
+        for (const Link &l : links) {
+            ++adj_off[static_cast<size_t>(l.a) + 1];
+            ++adj_off[static_cast<size_t>(l.b) + 1];
+        }
+        for (size_t i = 0; i < n; ++i) adj_off[i + 1] += adj_off[i];
+        std::vector<AdjEdge> adj_edges(static_cast<size_t>(adj_off[n]));
+        std::vector<int32_t> adj_cur = adj_off;
+        for (const Link &l : links) {
+            adj_edges[static_cast<size_t>(adj_cur[static_cast<size_t>(l.a)]++)] = {l.b, l.cost};
+            adj_edges[static_cast<size_t>(adj_cur[static_cast<size_t>(l.b)]++)] = {l.a, l.cost};
+        }
+        // Only boundary vertices of split peoples (those with a <= kTouchCost edge leaving their
+        // own people) can begin a cross-people shortest path of cost <= kTouchCost to another
+        // component of the same people.
+        std::vector<int32_t> sources_to_run;
+        sources_to_run.reserve(n);
+        for (size_t i = 0; i < n; ++i) {
+            const int32_t pi = group_people[i];
+            if (split_peoples.find(pi) == split_peoples.end()) continue;
+            const int32_t eb = adj_off[i], ee = adj_off[i + 1];
+            bool boundary = false;
+            for (int32_t ei = eb; ei < ee; ++ei) {
+                const AdjEdge &edge = adj_edges[static_cast<size_t>(ei)];
+                if (edge.cost <= peoples::kTouchCost && group_people[static_cast<size_t>(edge.to)] != pi) {
+                    boundary = true;
+                    break;
                 }
             }
+            if (boundary) sources_to_run.push_back(static_cast<int32_t>(i));
         }
-    }, 64);
-    for (size_t a = 0; a < n; ++a)
-        for (const int32_t ga : joins[a]) uf.join(static_cast<int32_t>(a), ga);
+        // Planetwide: a search from every group of a split people, side by side on the worker
+        // threads; the groups each one joins are joined after, in order. A set's root is always
+        // its lowest index, so the peoples come out the same however the work was split.
+        std::vector<std::vector<int32_t>> joins(sources_to_run.size());
+        parallel_for(static_cast<int>(sources_to_run.size()), 16, [&](int begin, int end) {
+            std::vector<double> d(n, 0.0);
+            std::vector<uint32_t> stamp(n, 0);
+            uint32_t cur_stamp = 0;
+            using Item = std::pair<double, int32_t>;
+            std::vector<Item> open;
+            open.reserve(128);
+            auto cmp = std::greater<Item>{};
+            for (int si = begin; si < end; ++si) {
+                const int32_t a = sources_to_run[static_cast<size_t>(si)];
+                const int32_t pa = group_people[static_cast<size_t>(a)];
+                if (++cur_stamp == 0) {
+                    std::fill(stamp.begin(), stamp.end(), 0);
+                    cur_stamp = 1;
+                }
+                open.clear();
+                stamp[static_cast<size_t>(a)] = cur_stamp;
+                d[static_cast<size_t>(a)] = 0.0;
+                open.emplace_back(0.0, a);
+                while (!open.empty()) {
+                    const auto [da, ga] = open.front();
+                    std::pop_heap(open.begin(), open.end(), cmp);
+                    open.pop_back();
+                    if (da > d[static_cast<size_t>(ga)]) continue;
+                    // One people while a chain of short routes links them, however
+                    // long the chain (sprint 9: distance alone no longer parts them).
+                    if (group_people[static_cast<size_t>(ga)] == pa && ga != a)
+                        joins[static_cast<size_t>(si)].push_back(ga);
+                    const int32_t eb = adj_off[static_cast<size_t>(ga)];
+                    const int32_t ee = adj_off[static_cast<size_t>(ga) + 1];
+                    for (int32_t ei = eb; ei < ee; ++ei) {
+                        const AdjEdge &edge = adj_edges[static_cast<size_t>(ei)];
+                        const double nd = da + edge.cost;
+                        if (nd > peoples::kTouchCost) continue;
+                        const size_t gb = static_cast<size_t>(edge.to);
+                        if (stamp[gb] == cur_stamp && nd >= d[gb]) continue;
+                        stamp[gb] = cur_stamp;
+                        d[gb] = nd;
+                        open.emplace_back(nd, edge.to);
+                        std::push_heap(open.begin(), open.end(), cmp);
+                    }
+                }
+            }
+        }, 32);
+        for (size_t si = 0; si < sources_to_run.size(); ++si) {
+            const int32_t a = sources_to_run[si];
+            for (const int32_t ga : joins[si]) uf.join(a, ga);
+        }
+    }
 
     // Each people's heart is its biggest cluster; the others are apart, and
     // a cluster apart for a century becomes a people of its own.
@@ -1746,10 +1840,28 @@ LandUse land_use(const std::vector<Group> &groups, const HexGrid &grid, const st
         for (size_t k = 2; k < users.size(); ++k) out.more.push_back(users[k].second);
     }
     out.more_begin.push_back(static_cast<int32_t>(out.more.size()));
+    thread_local std::vector<uint32_t> lu_stamp;
+    thread_local std::vector<int32_t> lu_idx;
+    thread_local uint32_t lu_cur = 0;
+    const size_t n_grid = static_cast<size_t>(grid.cell_count());
+    if (lu_stamp.size() != n_grid) {
+        lu_stamp.assign(n_grid, 0);
+        lu_idx.assign(n_grid, -1);
+        lu_cur = 0;
+    }
+    if (++lu_cur == 0) {
+        std::fill(lu_stamp.begin(), lu_stamp.end(), 0);
+        lu_cur = 1;
+    }
+    for (size_t i = 0; i < out.cell.size(); ++i) {
+        const size_t c = static_cast<size_t>(out.cell[i]);
+        lu_stamp[c] = lu_cur;
+        lu_idx[c] = static_cast<int32_t>(i);
+    }
     auto uses = [&](int cell, int32_t p) {
-        const auto it = std::lower_bound(out.cell.begin(), out.cell.end(), cell);
-        if (it == out.cell.end() || *it != cell) return false;
-        return out.uses_at(static_cast<size_t>(it - out.cell.begin()), p);
+        const size_t c = static_cast<size_t>(cell);
+        if (c >= n_grid || lu_stamp[c] != lu_cur) return false;
+        return out.uses_at(static_cast<size_t>(lu_idx[c]), p);
     };
     // The outline: each edge of a used cell where the land beyond isn't that people's.
     for (size_t i = 0; i < out.cell.size(); ++i) {

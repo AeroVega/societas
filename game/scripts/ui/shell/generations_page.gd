@@ -15,7 +15,7 @@ func title() -> String:
 
 
 func subtitle() -> String:
-	return "What you changed, how it came out, and what that earns" if _earned() else "What you changed, how it came out, and 30 years at a time"
+	return "What you changed, how it came out, and what that earns" if _earned() else "What you changed, how it came out, and Time Jump"
 
 
 # Chronicles: a jump is earned. Anywhere else the years may pass at any time.
@@ -56,11 +56,13 @@ func build() -> void:
 
 
 func _passing(j: Dictionary) -> void:
-	var box := section("A generation is passing")
+	var box := section("A generation is passing" if _earned() else "Time is jumping forward")
 	var row := fact("", "")
 	var bar := meter(0.0, ShellTheme.ACCENT)
+	var pace := small("")
 	box.add_child(row)
 	box.add_child(bar)
+	box.add_child(pace)
 	_count(func():
 		var now: Dictionary = society()["jump"]
 		if not now.get("running", false):
@@ -68,8 +70,11 @@ func _passing(j: Dictionary) -> void:
 		var gone := float(main.state["era_years"]) - float(now["from"])
 		(row.get_child(0) as Label).text = GameShell.passing_words(main.state)
 		(row.get_child(1) as Label).text = "Year %d" % Game.part2_year(float(main.state["era_years"]))
-		bar.value = clampf(gone / maxf(0.001, float(now["to"]) - float(now["from"])), 0.0, 1.0))
-	box.add_child(small("The world runs a year at a time, as it always does. Time stops at the end so you can look at what changed."))
+		bar.value = clampf(gone / maxf(0.001, float(now["to"]) - float(now["from"])), 0.0, 1.0)
+		var rate := float(now.get("years_per_second", 0.0))
+		var pop := Part2Hud.num(float(society().get("population", 0.0)))
+		pace.text = ("%s people  ·  %.1f years/s" % [pop, rate]) if rate > 0.05 else ("%s people" % pop))
+	box.add_child(small("The full simulation runs ahead a year at a time without pausing for news. Time stops at the end so you can look at what changed."))
 	if _earned():
 		box.add_child(small("Earned by %s. The summary will begin with it." % _earner(j)))
 
@@ -98,7 +103,7 @@ func _standing(j: Dictionary) -> void:
 		box.add_child(ShellTheme.label("Done. The game now follows what comes of it.", ShellTheme.BODY, ShellTheme.GAIN, ShellTheme.bold()))
 	if not _earned():
 		if j.get("can", false):
-			box.add_child(para("Let %d years pass whenever you like. Time stops at the end, and the game shows what is different." % int(j.get("years", 30))))
+			box.add_child(para("Live time runs at up to 1 year a second. Jump forward 10, 30 or 100 years whenever you like: time stops at the end, and the game shows what is different."))
 		else:
 			box.add_child(para(String(j.get("why", ""))))
 		if society().get("watches", []).is_empty():
@@ -206,9 +211,14 @@ func footer() -> Array[Control]:
 		out.append(ShellTheme.button("Stop here", func(): main.stop_generation_jump()))
 		return out
 	if j.get("can", false):
-		if _watching():
-			out.append(_run_button("Run until it shows", ""))
-		out.append(ShellTheme.button("Let %d years pass" % int(j.get("years", 30)), func(): shell.take_jump(), "PrimaryButton"))
+		if _earned():
+			if _watching():
+				out.append(_run_button("Run until it shows", ""))
+			out.append(ShellTheme.button("Let %d years pass" % int(j.get("years", 30)), func(): shell.take_jump(), "PrimaryButton"))
+		else:
+			out.append(ShellTheme.button("10 years", func(): shell.take_jump(10.0)))
+			out.append(ShellTheme.button("30 years", func(): shell.take_jump(30.0), "PrimaryButton"))
+			out.append(ShellTheme.button("100 years", func(): shell.take_jump(100.0)))
 		return out
 	if _watching():
 		out.append(_run_button("Let time run until it shows", "PrimaryButton"))

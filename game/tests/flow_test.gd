@@ -1193,6 +1193,7 @@ func _age_of_life() -> void:
 		var places: PlacesView = main.society_view.places
 		_check(places._task < 0 and places._jobs.is_empty() and places._published.is_empty()
 			and places._chunks.is_empty() and places._new_ruins.is_empty() and places.ruin_sites.is_empty()
+			and places._pending_far_road_buckets.is_empty() and not places.has_far_roads()
 			and not main.sim.place_layout_cancelled(),
 			"leaving the land discards partial layouts and leaves the next batch runnable")
 		main.toggle_region_view()
@@ -1631,6 +1632,11 @@ func _check_modes(hud: Part2Hud) -> void:
 	hud.close_readings()
 	main.set_paused(true)
 	await _wait_for(func(): return main.state.get("paused", false), 5.0)
+	main.set_speed(9)
+	await tree.create_timer(0.25).timeout
+	_check(int(main.state["max_speed_index"]) == 6 and int(main.state["speed_index"]) <= 6 and main.state["speed_names"][6] == "1 year/s",
+		"Sandbox caps live continuous speed at 1 year/s")
+	_check(main.ui._jump_button.visible and not main.ui._jump_button.disabled, "Sandbox shows the Time Jump control in the time bar")
 	var j: Dictionary = main.state.society.jump
 	_check(j.get("can", false), "Sandbox can let a generation pass at once")
 	var from := float(main.state.era_years)
@@ -1638,12 +1644,14 @@ func _check_modes(hud: Part2Hud) -> void:
 	main.take_generation_jump()
 	await _wait_for(func(): return main.jumping(), 5.0)
 	_check(main.jumping(), "the jump begins")
+	_check(main.ui._jump_stop_button.visible and not main.ui._jump_button.visible, "the time bar shows Stop jump while jumping")
 	main.set_speed(3)  # refused: the jump keeps the clock
 	await _wait_for(func(): return not main.jumping(), 240.0)
 	await _wait_for(func(): return main.state.get("paused", false), 5.0)
 	_check(not main.jumping() and main.state.get("paused", false) and absf(float(main.state.era_years) - from - 30.0) < 0.01,
 		"thirty years pass, and time stops at their end (%.2f years)" % (float(main.state.era_years) - from))
 	_check(int(main.state.speed_index) == int(SimCore.society_rules()["default_speed"]), "back at ordinary speed")
+	_check(main.ui._jump_button.visible and not main.ui._jump_stop_button.visible, "the Time Jump control returns after the jump")
 	hud.update(main.state, true)
 	await _wait_for(func(): return shell.showing() == "report", 5.0)
 	_check(shell.showing() == "report" and shell._page.is_visible_in_tree(), "the report of what changed is shown")
@@ -2049,8 +2057,19 @@ func _check_far_view() -> void:
 	main.rig.frame(old_target, 0.085, old_heading, deg_to_rad(18.0))
 	for _i in 4:
 		await tree.process_frame
-	_check(view.scenery._mmi.has("boulders/rounded/CARD") and view.places._far_roads != null,
-		"far-view boulder CARD meshes and FarRoads node are active")
+	_check(view.scenery._mmi.has("boulders/rounded/CARD") and view.places._far_roads != null
+		and view.places._far_road_buckets.size() == PlacesView.FAR_ROAD_BUCKETS,
+		"far-view boulder CARD meshes and bucketed FarRoads node are active")
+	var mono_roads: Array = main.sim.build_far_road_mesh(float(main.state.params.radius_km))
+	var buck_roads: Array = main.sim.build_far_road_buckets(float(main.state.params.radius_km), PlacesView.FAR_ROAD_BUCKETS)
+	var mono_verts := (mono_roads[Mesh.ARRAY_VERTEX] as PackedVector3Array).size() if mono_roads.size() == Mesh.ARRAY_MAX else 0
+	var buck_verts := 0
+	for b in buck_roads:
+		var arr: Array = (b as Dictionary).get("arrays", [])
+		if arr.size() == Mesh.ARRAY_MAX:
+			buck_verts += (arr[Mesh.ARRAY_VERTEX] as PackedVector3Array).size()
+	_check(buck_roads.size() == PlacesView.FAR_ROAD_BUCKETS and buck_verts == mono_verts,
+		"far-road spatial buckets preserve the exact road vertex count")
 
 	var expected := [0.65, 0.85, 1.0]
 	var prev_far := 0.0

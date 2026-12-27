@@ -28,6 +28,7 @@ ModeRules mode_rules(PlayMode m) {
     switch (m) {
         case PlayMode::Sandbox:
             r.pays = false;
+            r.top_speed = modes::kSandboxTopSpeed;
             r.broad_land = true;
             r.edit_stocks = true;
             r.chosen = true;
@@ -547,8 +548,11 @@ void begin_jump(Society &s, SocietyWorld &world, double now, double years) {
     RecordEntry e;
     e.years = now;
     e.kind = RecordKind::Milestone;
-    e.title = "A generation passes";
-    e.text = "You let " + thousands(std::round(years)) + " years go by without a word from you.";
+    const double whole = std::round(std::max(1.0, years));
+    e.title = std::fabs(whole - modes::kJumpYears) < 1.0
+                  ? "A generation passes"
+                  : (whole == 1.0 ? "A year passes" : thousands(whole) + " years pass");
+    e.text = "You let " + thousands(whole) + (whole == 1.0 ? " year" : " years") + " go by without a word from you.";
     if (const RecordEntry *by = s.entry(j.watch_record)) {
         e.cause = "Earned when \"" + by->title + "\" met its goal.";
         e.cause_record = by->id;
@@ -563,6 +567,11 @@ void end_jump(Society &s, SocietyWorld &world, double now) {
     Jump &j = s.play.jump;
     if (!j.running()) return;
     const JumpBefore &b = j.before;
+    const double span = std::max(0.0, now - j.from_years);
+    const double whole_span = std::round(span);
+    const std::string ago = std::fabs(span - modes::kJumpYears) < 1.0
+                                ? "a generation ago"
+                                : (whole_span == 1.0 ? "a year ago" : thousands(whole_span) + " years ago");
     std::vector<JumpChange> found;
     auto place_of_group = [&](const Group &g) { return world.grid().center(g.cell); };
     auto with_voice = [&](JumpChange &c) {
@@ -691,7 +700,7 @@ void end_jump(Society &s, SocietyWorld &world, double now) {
             c.kind = kChangeShrank;
             const int lvl = level_of(*shrank, world, now);
             c.title = sentence(name_of(*shrank)) + " is a " + level_word(lvl) + " now";
-            c.text = sentence(name_of(*shrank)) + " was a " + level_word(shrank_from) + " a generation ago; " +
+            c.text = sentence(name_of(*shrank)) + " was a " + level_word(shrank_from) + " " + ago + "; " +
                      people_words(shrank->population) + " remain.";
             c.has_place = true;
             c.place = place_of_group(*shrank);
@@ -729,7 +738,7 @@ void end_jump(Society &s, SocietyWorld &world, double now) {
             JumpChange c;
             c.kind = kChangePractice;
             c.title = sentence(culture::practice_name(best_p)) + " spread";
-            c.text = sentence(culture::practice_name(best_p)) + ": " + counted(now_use - best_gain, "place") + " a generation ago, " +
+            c.text = sentence(culture::practice_name(best_p)) + ": " + counted(now_use - best_gain, "place") + " " + ago + ", " +
                      thousands(now_use) + " now.";
             if (adopter) {
                 c.text += " " + sentence(name_of(*adopter)) + " took them up.";
@@ -751,7 +760,7 @@ void end_jump(Society &s, SocietyWorld &world, double now) {
             JumpChange c;
             c.kind = kChangeFounded;
             c.title = sentence(name_of(*newest)) + " was founded";
-            c.text = sentence(name_of(*newest)) + " did not exist a generation ago. It has " + people_words(newest->population) + ".";
+            c.text = sentence(name_of(*newest)) + " did not exist " + ago + ". It has " + people_words(newest->population) + ".";
             c.has_place = true;
             c.place = place_of_group(*newest);
             c.group = newest->id;
@@ -765,7 +774,7 @@ void end_jump(Society &s, SocietyWorld &world, double now) {
             JumpChange c;
             c.kind = kChangeLeft;
             c.title = sentence(left->name) + " is empty";
-            c.text = people_words(left->population) + " lived at " + left->name + " a generation ago. No one does now.";
+            c.text = people_words(left->population) + " lived at " + left->name + " " + ago + ". No one does now.";
             for (const RecordEntry &e : s.record)
                 if (e.id >= b.next_record && (e.kind == RecordKind::Moved || e.kind == RecordKind::Settlement) &&
                     e.title.find(left->name) != std::string::npos) {
