@@ -430,7 +430,8 @@ public:
     // --- Save and load (3.3) -------------------------------------------------
     // Only the current save version is loaded; older saves are refused with a
     // clear message (backwards compatibility is not kept during development).
-    static constexpr uint32_t kSaveVersion = 64;
+    // 65: great storms' memory (sim/storm_lore.h).
+    static constexpr uint32_t kSaveVersion = 65;
     // The oldest version that still loads. 64: land carved by its rivers, and one way water runs over it; an
     // older world's towns stand on rivers this version would not draw.
     static constexpr uint32_t kOldestSaveVersion = 64;
@@ -493,6 +494,7 @@ private:
     void update_society();
     void build_society_world();
     void make_storms();  // from the year just frozen
+    void remake_storms();  // after the ground changed in Part 2
     std::shared_ptr<const storms::Regime> storms_;
     void populate_wildlife(bool from_its_history);  // Living ecology: the animals this planet has (sim/wildlife.h)
     void sources_changed();  // the resource editor's natural sources, set again on the world

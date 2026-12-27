@@ -50,6 +50,7 @@ const KIND_COLOURS := {2: Color(0.55, 0.78, 1.0), 3: Color(1.0, 0.68, 0.30), 5: 
 	19: Color(0.62, 0.90, 0.66),  # knowledge travels: what a people took up, believes and how it decides
 	20: Color(1.0, 0.55, 0.30),  # Restless Ground: a volcano stirs or erupts, the ground shakes
 	22: Color(0.60, 0.82, 0.78),  # something out there: stories of it, sightings, losses, bones
+	23: Color(0.56, 0.72, 0.92),  # great storms: what they did, what was learned of them, good rains
 	21: Color(0.86, 0.74, 0.50)}  # Towns and Cities: a place grows, ranks up or shrinks
 
 

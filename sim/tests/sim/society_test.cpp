@@ -768,21 +768,21 @@ TEST_CASE("Weather trace follows a group and remembers its first site") {
 }
 
 // Seed 1 after 300 years (pinned to the history, which changes whenever the rules do): straight rain over
-// group 30 floods the river group 10 lives on; turned right it spares that river and costs group 15 instead.
+// group 45 floods the river group 2 lives on; turned right it spares that river and costs group 16 instead.
 TEST_CASE("Steered weather: turning a storm can spare a river at another group's cost") {
     Simulation sim;
     committed(sim, 1, 6, Climate::kLatitudeBands);  // pinned to a history on the first circulation, with the planet's animals counted
     for (int i = 0; i < 1200; ++i) sim.apply(Command::of(CommandType::NextSeason));
     const auto &groups = sim.society().groups;
-    const auto site = std::find_if(groups.begin(), groups.end(), [](const Group &g) { return g.id == 30; });
+    const auto site = std::find_if(groups.begin(), groups.end(), [](const Group &g) { return g.id == 45; });
     REQUIRE(site != groups.end());
     const auto at = sim.grid().center(site->cell);
     const auto start = sim.save();
     const auto before = sim.state_hash();
     const auto typical = sim.preview_weather(WeatherTool::Rain, at);
-    CHECK(typical.river_group == 10);
+    CHECK(typical.river_group == 2);
     CHECK(typical.river_change < -0.03);
-    CHECK(sim.preview_weather(WeatherTool::Rain, at, 1).river_group != 10);
+    CHECK(sim.preview_weather(WeatherTool::Rain, at, 1).river_group != 2);
     CHECK(sim.state_hash() == before);
     for (int turn : {-1, 0, 1}) {
         Simulation branch;
@@ -797,11 +797,11 @@ TEST_CASE("Steered weather: turning a storm can spare a river at another group's
                 if (c.group == id) return c.local + c.downwind;
             return 0.0;
         };
-        CHECK(impact(2) > 40.0);
-        if (turn == 0) CHECK(impact(10) < -30.0);
-        else CHECK(impact(10) == 0.0);
-        if (turn == 1) CHECK(impact(15) < -15.0);
-        else CHECK(impact(15) == 0.0);
+        CHECK(impact(15) > 40.0);
+        if (turn == 0) CHECK(impact(2) < -30.0);
+        else CHECK(impact(2) == 0.0);
+        if (turn == 1) CHECK(impact(16) < -15.0);
+        else CHECK(impact(16) == 0.0);
     }
 }
 

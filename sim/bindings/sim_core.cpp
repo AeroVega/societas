@@ -5317,6 +5317,23 @@ Dictionary SimCore::build_state_impl(bool include_bulk) const {
     society["marks_key"] = static_cast<int64_t>(s.marks_key);
     society["myths"] = cached_myths_;
     society["river_moves"] = moves;
+    // Great storms (sim/storm_lore.h): the latest strikes, newest last, each with the record entry that tells it.
+    Array storm_strikes;
+    for (const auto &k : so.stormlore.recent) {
+        Dictionary x;
+        x["storm"] = static_cast<int64_t>(k.storm);
+        x["group"] = k.group;
+        x["people"] = k.people;
+        x["direction"] = to_godot(s.grid->center(k.cell));
+        x["years"] = k.years;
+        x["wind_ms"] = k.wind_ms;
+        x["dead"] = k.dead;
+        x["stores_lost"] = k.lost;
+        x["crop_share"] = k.crop;
+        x["record"] = k.record;
+        storm_strikes.push_back(x);
+    }
+    society["storm_strikes"] = storm_strikes;
     // Sprint 10: the ground reshaped (each stroke, and each district's
     // change with its outline) and salt laid bare.
     {

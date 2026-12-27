@@ -53,3 +53,15 @@ The weather at the ground is the storm seen from orbit. Nothing near the ground 
 - **Wind** is the climate's plus the storm's: it carries the air pass's clouds and leans the rain.
 
 At fast speeds `WeatherView` turns a cyclone's bands more slowly than the simulation. The shell and the field use what is drawn; the mood and the rain sound read the simulation's storm, and can differ from the picture at those speeds.
+
+## What storms do
+
+`sim/storm_lore.h` turns great storms into consequences, and those are saved.
+
+- **A strike** is applied once, at the hour the storm's strongest wind passes a village, whatever the length of a tick and whether anyone watches. It takes roofs, standing crops, stores, fishing and boat traffic; lives only in the greatest storms. What it takes depends on the wind there, the shore or floodplain, and what the village has built.
+- **Good weather counts too.** A cyclone's rain above what the place usually gets from cyclones waters the crop; rains that end dry years are told in the record.
+- **Wildlife** feels the year's cyclone rain and wind in its yearly step.
+- **What people learn.** A people struck often enough learns the storms' season and signs (fewer die, less is spoiled), and later builds on higher ground with heavier walls. Neighbours who trade learn from it. New villages keep off shores where a strike is remembered. Knowledge and fear halve over generations without a storm.
+- **The record** (`RecordKind::Storm`) says where a storm came from, in which season of that place, what it cost and what it led to, each entry linked to the one before. The worst storm gets a name in the people's own language, and can become a story (`MythKind::Storm`).
+
+To follow one storm from the sky to the record, run the skipped test `storms: find one to follow` (`sim/tests/sim/storm_lore_test.cpp`): it lists the storms that reached a world's record, and writes that world as it was four days before one of them formed.
