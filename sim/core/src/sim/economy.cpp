@@ -613,7 +613,7 @@ int specialty_of(SocietyWorld &world, int cell, const std::array<double, kKinds>
 // Producers can work a bed for export even when they have no local use.
 // Phase 4: seats, hierarchical societies, and prosperous towns demand rare goods for standing;
 // demand rises and falls with hierarchy, size, and surplus.
-static double local_need(const Group &g, const LandYield &y, int k, const Society *s = nullptr) {
+static double local_need_with_people(const Group &g, const LandYield &y, int k, const People *pp) {
     if (k == kGuano && g.way != Way::Farming) return 0;
     if (k == kLead && y.forage_water <= 0) return 0;
     if (k == kSulfur && g.way != Way::Farming && g.econ.stock[kGrain] <= 0) return 0;
@@ -626,7 +626,6 @@ static double local_need(const Group &g, const LandYield &y, int k, const Societ
         return need_of(kTin) * (uses_copper ? 1.5 : 0.35);
     }
     if (is_standing(k)) {
-        const People *pp = s ? s->people_of(g.people) : nullptr;
         const bool seat = pp && pp->culture.polity == culture::Polity::Chiefs && pp->culture.seat == g.id;
         const double hier = pp ? pp->culture.hierarchy : 0.0;
         const double town = std::clamp((g.population - 250.0) / 1400.0, 0.0, 1.0);
@@ -642,6 +641,10 @@ static double local_need(const Group &g, const LandYield &y, int k, const Societ
     return need_of(k);
 }
 
+static double local_need(const Group &g, const LandYield &y, int k, const Society *s = nullptr) {
+    return local_need_with_people(g, y, k, (s && is_standing(k)) ? s->people_of(g.people) : nullptr);
+}
+
 // A season of crafts and quarrying: made in the off-season for their own
 // needs (and their specialty with any hands to spare), more by the hands
 // taken from food work for the specialty; then used, and spoiled.
@@ -650,7 +653,10 @@ void econ_crafts(Ctx &x, Group &g) {
     const double n = std::max(g.population, 0.0);
     const WorkedOre wo = prospect_ore(x, g);
     const uint32_t worked = wo.mask;
-    double want_hands[kCraftCount] = {}, rate[kCraftCount] = {}, need[kCraftCount] = {};
+    const LandYield &y = world.land(g.cell);
+    const People *pp = x.s.people_of(g.people);
+    double want_hands[kCraftCount] = {}, rate[kCraftCount] = {}, need[kCraftCount] = {}, loc[kCraftCount] = {};
+    double sort_key[kCraftCount] = {};
     double total = 0.0;
     const double grove = x.s.active_project(Society::SacredGrove, g.id) ? 0.8 : 1.0;
     for (int i = 0; i < kCraftCount; ++i) {
@@ -661,9 +667,10 @@ void econ_crafts(Ctx &x, Group &g) {
         if (k == kTimber)
             rate[i] *= (1 + 0.10 * mineral_share(g, kCopper) + 0.18 * mineral_share(g, kIron) +
                         0.08 * mineral_share(g, kObsidian)) * timber_tools(g) * grove;
-        need[i] = n * local_need(g, world.land(g.cell), k, &x.s) * 0.25;
+        loc[i] = local_need_with_people(g, y, k, pp);
+        need[i] = n * loc[i] * 0.25;
         // Wool and standing goods follow local need; rare mineral exporters also stock up for trade orders.
-        const double keep = (k == kWool || is_standing(k) || k == kTin) ? local_need(g, world.land(g.cell), k, &x.s) : need_of(k);
+        const double keep = (k == kWool || is_standing(k) || k == kTin) ? loc[i] : need_of(k);
         const double export_want = (is_mineral(k) && (worked & (1u << k)))
                                        ? std::min(n * need_of(k) * (is_rare(k) ? 14.0 : 4.0),
                                                   0.35 * (g.econ.last.asked[k] + g.econ.year.asked[k]))
@@ -674,6 +681,7 @@ void econ_crafts(Ctx &x, Group &g) {
         const double coming = 0.25 * g.econ.last.in[k];
         const double want = (g.econ.buys >> k) & 1u ? 0.0 : std::max(0.0, need[i] + (is_mineral(k) ? 0.5 : 0.25) * gap - coming);
         want_hands[i] = rate[i] > 0.0 ? want / rate[i] : 0.0;
+        sort_key[i] = need[i] > 0.0 && rate[i] > 0.0 ? want_hands[i] / need[i] : 1e18;
         total += want_hands[i];
     }
     // The off-season's hands go first to what comes easiest to them (fewest
@@ -682,9 +690,7 @@ void econ_crafts(Ctx &x, Group &g) {
     int order[kCraftCount];
     for (int i = 0; i < kCraftCount; ++i) order[i] = i;
     std::sort(order, order + kCraftCount, [&](int p, int q) {
-        const double hp = need[p] > 0.0 && rate[p] > 0.0 ? want_hands[p] / need[p] : 1e18;
-        const double hq = need[q] > 0.0 && rate[q] > 0.0 ? want_hands[q] / need[q] : 1e18;
-        return hp != hq ? hp < hq : p < q;
+        return sort_key[p] != sort_key[q] ? sort_key[p] < sort_key[q] : p < q;
     });
     double left = home;
     for (const int i : order) {
@@ -715,7 +721,7 @@ void econ_crafts(Ctx &x, Group &g) {
         g.econ.year.used[k] += used;
         g.econ.flow.season_used[k] += used;
         const double cap_mult = (is_rare(k) && ((worked >> k) & 1u)) ? 12.0 : (is_standing(k) ? 4.0 : 1.0);
-        const double most = n * std::max(need_of(k), local_need(g, world.land(g.cell), k, &x.s)) * kMaxGoodsYears * cap_mult;
+        const double most = n * std::max(need_of(k), loc[i]) * kMaxGoodsYears * cap_mult;
         if (g.econ.stock[k] > most) {
             const double before_cap = g.econ.stock[k];
             g.econ.year.spoiled[k] += before_cap - most;
@@ -812,14 +818,27 @@ public:
     RiverWater(Ctx &x, int64_t season, double from, double to)
         : x_(x), season_(season), from_(from), to_(to),
           known_cos_(std::cos(std::min(kPi, x.s.known_km / x.world.radius_km()))),
-          cell_km_(std::sqrt(4.0 * kPi / x.world.grid().cell_count()) * x.world.radius_km()) {}
+          cell_km_(std::sqrt(4.0 * kPi / x.world.grid().cell_count()) * x.world.radius_km()) {
+        const size_t n = static_cast<size_t>(x.world.grid().cell_count());
+        if (stamp_vec().size() != n) {
+            stamp_vec().assign(n, 0);
+            val_vec().assign(n, 0.0);
+            stamp_cur() = 0;
+        }
+        if (++stamp_cur() == 0) {
+            std::fill(stamp_vec().begin(), stamp_vec().end(), 0);
+            stamp_cur() = 1;
+        }
+        stamp_ = stamp_cur();
+    }
 
     double days(int c) {
         const Drainage &d = x_.world.drainage();
         const int to = d.receiver[c];
         if (to < 0 || !d.land[to] || (!d.river(c) && !(d.lake[c] && d.lake[to]))) return 0.0;
-        const auto it = days_cache_.find(c);
-        if (it != days_cache_.end()) return it->second;
+        auto &st = stamp_vec();
+        auto &vl = val_vec();
+        if (st[static_cast<size_t>(c)] == stamp_) return vl[static_cast<size_t>(c)];
         const HexGrid &grid = x_.world.grid();
         double cost = 0.0;
         auto known = [&](int k) {
@@ -833,24 +852,54 @@ public:
             const RiverReach reach = river_reach(d, x_.world.elevation(), c, length, ratio);
             if (reach.navigable()) cost = (0.30 + 0.14 * std::abs(reach.slope_m_per_km)) * length / cell_km_;
         }
-        days_cache_.emplace(c, cost);
+        st[static_cast<size_t>(c)] = stamp_;
+        vl[static_cast<size_t>(c)] = cost;
         return cost;
     }
 
 private:
+    static std::vector<uint32_t> &stamp_vec() {
+        thread_local std::vector<uint32_t> v;
+        return v;
+    }
+    static std::vector<double> &val_vec() {
+        thread_local std::vector<double> v;
+        return v;
+    }
+    static uint32_t &stamp_cur() {
+        thread_local uint32_t s = 0;
+        return s;
+    }
     Ctx &x_;
     int64_t season_;
     double from_, to_, known_cos_, cell_km_;
-    std::unordered_map<int32_t, double> days_cache_;
+    uint32_t stamp_ = 0;
 };
 
 void append_river_links(Ctx &x, RiverWater &water) {
     Society &s = x.s;
     const Drainage &d = x.world.drainage();
     const HexGrid &grid = x.world.grid();
+    const size_t n_cells = static_cast<size_t>(grid.cell_count());
 
-    std::unordered_map<int32_t, std::vector<size_t>> cell_groups;
-    cell_groups.reserve(s.groups.size() + 8);
+    thread_local std::vector<uint32_t> cg_stamp;
+    thread_local std::vector<int32_t> cg_slot;
+    thread_local uint32_t cg_cur = 0;
+    if (cg_stamp.size() != n_cells) {
+        cg_stamp.assign(n_cells, 0);
+        cg_slot.assign(n_cells, -1);
+        cg_cur = 0;
+    }
+    if (++cg_cur == 0) {
+        std::fill(cg_stamp.begin(), cg_stamp.end(), 0);
+        cg_cur = 1;
+    }
+
+    // Compact flat storage for groups on river/lake cells (preserves ascending gi order).
+    std::vector<int32_t> cg_count;
+    cg_count.reserve(s.groups.size() + 8);
+    std::vector<std::pair<int32_t, size_t>> cg_raw;
+    cg_raw.reserve(s.groups.size());
     std::vector<size_t> boat_groups;
     boat_groups.reserve(s.groups.size());
 
@@ -867,11 +916,24 @@ void append_river_links(Ctx &x, RiverWater &water) {
         if (d.river(g.cell) || d.lake[g.cell] || near_lake ||
             std::any_of(d.donors.begin() + d.donor_offsets[g.cell], d.donors.begin() + d.donor_offsets[g.cell + 1],
                         [&](int c) { return d.river(c) || d.lake[c]; })) {
-            cell_groups[g.cell].push_back(gi);
+            const size_t gc = static_cast<size_t>(g.cell);
+            if (cg_stamp[gc] != cg_cur) {
+                cg_stamp[gc] = cg_cur;
+                cg_slot[gc] = static_cast<int32_t>(cg_count.size());
+                cg_count.push_back(0);
+            }
+            const int32_t slot = cg_slot[gc];
+            ++cg_count[static_cast<size_t>(slot)];
+            cg_raw.emplace_back(slot, gi);
             if (keeps_boats(g)) boat_groups.push_back(gi);
         }
     }
-    if (cell_groups.size() < 2 || boat_groups.empty()) return;
+    if (cg_count.size() < 2 || boat_groups.empty()) return;
+    std::vector<int32_t> cg_off(cg_count.size() + 1, 0);
+    for (size_t i = 0; i < cg_count.size(); ++i) cg_off[i + 1] = cg_off[i] + cg_count[i];
+    std::vector<size_t> cg_groups(static_cast<size_t>(cg_off.back()));
+    std::vector<int32_t> cg_cur_pos = cg_off;
+    for (const auto &[slot, gi] : cg_raw) cg_groups[static_cast<size_t>(cg_cur_pos[static_cast<size_t>(slot)]++)] = gi;
 
     // Build a compact graph covering only river/lake cells within kLinkReach of boat_groups.
     // Multi-source Dijkstra evaluates water.days() serially (season_weather updates caches lazily)
@@ -879,6 +941,10 @@ void append_river_links(Ctx &x, RiverWater &water) {
     struct CompactEdge {
         int32_t to;
         double step;
+    };
+    struct AdjFixed {
+        CompactEdge e[8];
+        uint8_t n = 0;
     };
     struct DiscoverItem {
         double dist;
@@ -888,30 +954,48 @@ void append_river_links(Ctx &x, RiverWater &water) {
             return dist != o.dist ? dist > o.dist : cell > o.cell;
         }
     };
-    std::unordered_map<int32_t, int32_t> node_of;
-    node_of.reserve(boat_groups.size() * 8 + 16);
+    thread_local std::vector<uint32_t> no_stamp;
+    thread_local std::vector<int32_t> no_idx;
+    thread_local uint32_t no_cur = 0;
+    if (no_stamp.size() != n_cells) {
+        no_stamp.assign(n_cells, 0);
+        no_idx.assign(n_cells, -1);
+        no_cur = 0;
+    }
+    if (++no_cur == 0) {
+        std::fill(no_stamp.begin(), no_stamp.end(), 0);
+        no_cur = 1;
+    }
     std::vector<int32_t> node_cell;
     node_cell.reserve(boat_groups.size() * 8 + 16);
     std::vector<double> min_dist;
     min_dist.reserve(boat_groups.size() * 8 + 16);
-    std::vector<std::vector<CompactEdge>> temp_adj;
+    std::vector<AdjFixed> temp_adj;
     temp_adj.reserve(boat_groups.size() * 8 + 16);
-    std::priority_queue<DiscoverItem, std::vector<DiscoverItem>, std::greater<DiscoverItem>> disc_heap;
+    std::vector<DiscoverItem> disc_heap;
+    disc_heap.reserve(boat_groups.size() * 4 + 64);
+    auto disc_cmp = std::greater<DiscoverItem>{};
 
     for (const size_t bi : boat_groups) {
         const int32_t c = s.groups[bi].cell;
-        if (node_of.emplace(c, static_cast<int32_t>(node_cell.size())).second) {
+        const size_t cs = static_cast<size_t>(c);
+        if (no_stamp[cs] != no_cur) {
             const int32_t u = static_cast<int32_t>(node_cell.size());
+            no_stamp[cs] = no_cur;
+            no_idx[cs] = u;
             node_cell.push_back(c);
             min_dist.push_back(0.0);
             temp_adj.emplace_back();
-            disc_heap.push(DiscoverItem{0.0, c, u});
+            disc_heap.push_back(DiscoverItem{0.0, c, u});
+            std::push_heap(disc_heap.begin(), disc_heap.end(), disc_cmp);
         }
     }
 
+    const double cell_km = std::sqrt(4.0 * kPi / grid.cell_count()) * x.world.radius_km();
     while (!disc_heap.empty()) {
-        const DiscoverItem top = disc_heap.top();
-        disc_heap.pop();
+        const DiscoverItem top = disc_heap.front();
+        std::pop_heap(disc_heap.begin(), disc_heap.end(), disc_cmp);
+        disc_heap.pop_back();
         const double dist_u = top.dist;
         const int32_t cell = top.cell;
         const int32_t u = top.u;
@@ -925,28 +1009,34 @@ void append_river_links(Ctx &x, RiverWater &water) {
             if (source >= 0) {
                 step = water.days(source);
             } else if ((d.lake[cell] && d.lake[to] && d.lake_id[cell] >= 0 && d.lake_id[cell] == d.lake_id[to]) ||
-                       (d.lake[cell] && !d.lake[to] && cell_groups.count(to)) ||
-                       (!d.lake[cell] && d.lake[to] && cell_groups.count(cell))) {
+                       (d.lake[cell] && !d.lake[to] && cg_stamp[static_cast<size_t>(to)] == cg_cur) ||
+                       (!d.lake[cell] && d.lake[to] && cg_stamp[static_cast<size_t>(cell)] == cg_cur)) {
                 // Direct crossing between neighboring cells of the same lake (or a
                 // lakeside settlement stepping onto/off the lake) bridges river inlets,
                 // outlets, and opposite-shore settlements without following the
                 // priority-flood receiver tree.
-                const double cell_km = std::sqrt(4.0 * kPi / grid.cell_count()) * x.world.radius_km();
                 step = 0.30 * x.world.distance_km(cell, to) / cell_km;
             }
             if (step <= 0.0 || dist_u + step > kLinkReach) continue;
-            auto [it, inserted] = node_of.emplace(to, static_cast<int32_t>(node_cell.size()));
-            if (inserted) {
+            const size_t ts = static_cast<size_t>(to);
+            int32_t to_u;
+            if (no_stamp[ts] != no_cur) {
+                to_u = static_cast<int32_t>(node_cell.size());
+                no_stamp[ts] = no_cur;
+                no_idx[ts] = to_u;
                 node_cell.push_back(to);
                 min_dist.push_back(std::numeric_limits<double>::infinity());
                 temp_adj.emplace_back();
+            } else {
+                to_u = no_idx[ts];
             }
-            const int32_t to_u = it->second;
-            temp_adj[static_cast<size_t>(u)].push_back(CompactEdge{to_u, step});
+            AdjFixed &af = temp_adj[static_cast<size_t>(u)];
+            if (af.n < 8) af.e[af.n++] = CompactEdge{to_u, step};
             const double nd = dist_u + step;
             if (nd < min_dist[static_cast<size_t>(to_u)]) {
                 min_dist[static_cast<size_t>(to_u)] = nd;
-                disc_heap.push(DiscoverItem{nd, to, to_u});
+                disc_heap.push_back(DiscoverItem{nd, to, to_u});
+                std::push_heap(disc_heap.begin(), disc_heap.end(), disc_cmp);
             }
         }
     }
@@ -957,25 +1047,25 @@ void append_river_links(Ctx &x, RiverWater &water) {
     std::vector<int32_t> adj_offsets(static_cast<size_t>(n_nodes) + 1, 0);
     size_t total_edges = 0;
     for (int u = 0; u < n_nodes; ++u) {
-        total_edges += temp_adj[static_cast<size_t>(u)].size();
+        total_edges += temp_adj[static_cast<size_t>(u)].n;
         adj_offsets[static_cast<size_t>(u) + 1] = static_cast<int32_t>(total_edges);
     }
     std::vector<CompactEdge> adj_edges;
     adj_edges.reserve(total_edges);
     for (int u = 0; u < n_nodes; ++u) {
-        adj_edges.insert(adj_edges.end(), temp_adj[static_cast<size_t>(u)].begin(),
-                         temp_adj[static_cast<size_t>(u)].end());
+        const AdjFixed &af = temp_adj[static_cast<size_t>(u)];
+        for (uint8_t k = 0; k < af.n; ++k) adj_edges.push_back(af.e[k]);
     }
 
-    std::vector<const std::vector<size_t> *> node_groups(static_cast<size_t>(n_nodes), nullptr);
+    std::vector<int32_t> node_cg_slot(static_cast<size_t>(n_nodes), -1);
     for (int u = 0; u < n_nodes; ++u) {
-        const auto git = cell_groups.find(node_cell[static_cast<size_t>(u)]);
-        if (git != cell_groups.end()) node_groups[static_cast<size_t>(u)] = &git->second;
+        const size_t nc = static_cast<size_t>(node_cell[static_cast<size_t>(u)]);
+        if (cg_stamp[nc] == cg_cur) node_cg_slot[static_cast<size_t>(u)] = cg_slot[nc];
     }
 
     std::vector<int32_t> boat_nodes(boat_groups.size());
     for (size_t bi = 0; bi < boat_groups.size(); ++bi) {
-        boat_nodes[bi] = node_of.at(s.groups[boat_groups[bi]].cell);
+        boat_nodes[bi] = no_idx[static_cast<size_t>(s.groups[boat_groups[bi]].cell)];
     }
 
     std::unordered_map<uint64_t, const Contact *> contact_map;
@@ -1026,9 +1116,12 @@ void append_river_links(Ctx &x, RiverWater &water) {
                 const double cost = top.cost;
                 const int32_t u = top.u;
                 if (cost > dist[static_cast<size_t>(u)]) continue;
-                if (u != start_u && node_groups[static_cast<size_t>(u)] != nullptr) {
-                    for (const size_t gi : *node_groups[static_cast<size_t>(u)]) {
-                        const Group *b = &s.groups[gi];
+                const int32_t cslot = node_cg_slot[static_cast<size_t>(u)];
+                if (u != start_u && cslot >= 0) {
+                    const int32_t gb = cg_off[static_cast<size_t>(cslot)];
+                    const int32_t ge = cg_off[static_cast<size_t>(cslot) + 1];
+                    for (int32_t kgi = gb; kgi < ge; ++kgi) {
+                        const Group *b = &s.groups[cg_groups[static_cast<size_t>(kgi)]];
                         if (b->id < a.id && keeps_boats(*b)) continue;
                         if (a.people != b->people) {
                             const int32_t pa = std::min(a.people, b->people), pb = std::max(a.people, b->people);
@@ -1129,10 +1222,29 @@ bool path_passable(Ctx &x, const Route &r, RiverWater &water) {
 }
 
 struct Net {
-    std::vector<int32_t> index;  // group id -> index (or -1)
-    std::vector<std::vector<std::pair<int32_t, int32_t>>> adj;  // per group index: (neighbour index, link index)
-    std::vector<uint8_t> open;   // per link: usable now
+    struct Edge {
+        int32_t to = -1;
+        int32_t li = -1;
+        double land = 0.0, river = 0.0, sea = 0.0;
+        float carts = 0.0f, outriggers = 0.0f;
+        uint8_t flags = 0;  // 1: common_measure, 2: maintained_approach
+    };
+    size_t n_nodes = 0;
+    std::vector<int32_t> index;    // group id -> index (or -1)
+    std::vector<int32_t> adj_off;  // CSR offsets (n_nodes + 1)
+    std::vector<Edge> adj_edges;   // compact contiguous edges
+    std::vector<uint8_t> open;     // per link: usable now
 };
+
+inline double edge_weight(const Net::Edge &e, const Carry &c) {
+    const bool cm = (e.flags & 1u) != 0u;
+    const bool ma = (e.flags & 2u) != 0u;
+    const double handling = cm ? 0.75 : 1.0;
+    const double port = ((e.sea > 0.0 ? 2.0 : 0.0) + (e.river > 0.0 ? 1.0 : 0.0)) * c.port;
+    const double packing = (cm ? 0.9 : 1.0) * (ma ? 0.9 : 1.0);
+    return e.land * c.land * (1.0 - culture::kCartLand * e.carts) * packing + e.river * c.river +
+           e.sea * c.sea * (1.0 - culture::kOutriggerSea * e.outriggers) + port * handling;
+}
 
 }  // namespace
 
@@ -1216,16 +1328,30 @@ Net build_net(Ctx &x, std::vector<int32_t> index, const std::unordered_map<uint6
               const std::vector<const People *> &peoples) {
     Society &s = x.s;
     Net net;
+    net.n_nodes = s.groups.size();
     net.index = std::move(index);
-    net.adj.assign(s.groups.size(), {});
+    net.adj_off.assign(net.n_nodes + 1, 0);
     net.open.assign(s.links.size(), 0);
     for (size_t li = 0; li < s.links.size(); ++li) {
         const TradeLink &l = s.links[li];
         if (!link_is_open_fast(x, l, net.index, contacts, peoples)) continue;
         net.open[li] = 1;
         const int32_t ia = net.index[static_cast<size_t>(l.a)], ib = net.index[static_cast<size_t>(l.b)];
-        net.adj[ia].emplace_back(ib, static_cast<int32_t>(li));
-        net.adj[ib].emplace_back(ia, static_cast<int32_t>(li));
+        ++net.adj_off[static_cast<size_t>(ia) + 1];
+        ++net.adj_off[static_cast<size_t>(ib) + 1];
+    }
+    for (size_t i = 0; i < net.n_nodes; ++i) net.adj_off[i + 1] += net.adj_off[i];
+    net.adj_edges.resize(static_cast<size_t>(net.adj_off[net.n_nodes]));
+    std::vector<int32_t> cur = net.adj_off;
+    for (size_t li = 0; li < s.links.size(); ++li) {
+        if (!net.open[li]) continue;
+        const TradeLink &l = s.links[li];
+        const int32_t ia = net.index[static_cast<size_t>(l.a)], ib = net.index[static_cast<size_t>(l.b)];
+        const uint8_t flags = static_cast<uint8_t>((l.common_measure ? 1u : 0u) | (l.maintained_approach ? 2u : 0u));
+        net.adj_edges[static_cast<size_t>(cur[static_cast<size_t>(ia)]++)] =
+            Net::Edge{ib, static_cast<int32_t>(li), l.land, l.river, l.sea, l.carts, l.outriggers, flags};
+        net.adj_edges[static_cast<size_t>(cur[static_cast<size_t>(ib)]++)] =
+            Net::Edge{ia, static_cast<int32_t>(li), l.land, l.river, l.sea, l.carts, l.outriggers, flags};
     }
     return net;
 }
@@ -1242,32 +1368,43 @@ struct Best2 {
 
 // From every supplier at once, the cheapest way (least lost) to every village.
 Best nearest(const Ctx &x, const Net &net, const std::vector<uint8_t> &supplier, int k, bool salted) {
-    const size_t n = net.adj.size();
+    (void)x;
+    const size_t n = net.n_nodes;
+    const Carry &c = carry_of(k, salted);
     Best b;
     b.dist.assign(n, std::numeric_limits<double>::infinity());
     b.owner.assign(n, -1);
     b.prev.assign(n, -1);
     b.via.assign(n, -1);
     using Item = std::pair<double, int32_t>;
-    std::priority_queue<Item, std::vector<Item>, std::greater<Item>> open;
+    thread_local std::vector<Item> open;
+    open.clear();
+    if (open.capacity() < n) open.reserve(n);
+    auto cmp = std::greater<Item>{};
     for (size_t i = 0; i < n; ++i)
         if (supplier[i]) {
             b.dist[i] = 0.0;
             b.owner[i] = static_cast<int32_t>(i);
-            open.emplace(0.0, static_cast<int32_t>(i));
+            open.emplace_back(0.0, static_cast<int32_t>(i));
+            std::push_heap(open.begin(), open.end(), cmp);
         }
     while (!open.empty()) {
-        const auto [d, i] = open.top();
-        open.pop();
+        const auto [d, i] = open.front();
+        std::pop_heap(open.begin(), open.end(), cmp);
+        open.pop_back();
         if (d > b.dist[i]) continue;
-        for (const auto &[j, li] : net.adj[i]) {
-            const double nd = d + link_weight(x.s.links[li], k, salted);
-            if (nd >= 1.0 - kMinDelivered || nd >= b.dist[j]) continue;
-            b.dist[j] = nd;
-            b.owner[j] = b.owner[i];
-            b.prev[j] = i;
-            b.via[j] = li;
-            open.emplace(nd, j);
+        const int32_t eb = net.adj_off[static_cast<size_t>(i)];
+        const int32_t ee = net.adj_off[static_cast<size_t>(i) + 1];
+        for (int32_t ei = eb; ei < ee; ++ei) {
+            const Net::Edge &edge = net.adj_edges[static_cast<size_t>(ei)];
+            const double nd = d + edge_weight(edge, c);
+            if (nd >= 1.0 - kMinDelivered || nd >= b.dist[edge.to]) continue;
+            b.dist[edge.to] = nd;
+            b.owner[edge.to] = b.owner[i];
+            b.prev[edge.to] = i;
+            b.via[edge.to] = edge.li;
+            open.emplace_back(nd, edge.to);
+            std::push_heap(open.begin(), open.end(), cmp);
         }
     }
     return b;
@@ -1276,7 +1413,8 @@ Best nearest(const Ctx &x, const Net &net, const std::vector<uint8_t> &supplier,
 // Single multi-source Dijkstra keeping the two cheapest paths from distinct peoples at each node,
 // answering "nearest supplier of another people" for every people in one pass.
 Best2 nearest_other_people(const Ctx &x, const Net &net, const std::vector<uint8_t> &supplier, int k, bool salted) {
-    const size_t n = net.adj.size();
+    const size_t n = net.n_nodes;
+    const Carry &c = carry_of(k, salted);
     const double inf = std::numeric_limits<double>::infinity();
     Best2 b;
     b.dist.assign(n, {inf, inf});
@@ -1294,16 +1432,21 @@ Best2 nearest_other_people(const Ctx &x, const Net &net, const std::vector<uint8
             return owner > o.owner;
         }
     };
-    std::priority_queue<Heap2, std::vector<Heap2>, std::greater<Heap2>> open;
+    thread_local std::vector<Heap2> open;
+    open.clear();
+    if (open.capacity() < n * 2) open.reserve(n * 2);
+    auto cmp = std::greater<Heap2>{};
     for (size_t i = 0; i < n; ++i)
         if (supplier[i]) {
             b.dist[i][0] = 0.0;
             b.owner[i][0] = static_cast<int32_t>(i);
-            open.push(Heap2{0.0, static_cast<int32_t>(i), static_cast<int32_t>(i)});
+            open.push_back(Heap2{0.0, static_cast<int32_t>(i), static_cast<int32_t>(i)});
+            std::push_heap(open.begin(), open.end(), cmp);
         }
     while (!open.empty()) {
-        const Heap2 top = open.top();
-        open.pop();
+        const Heap2 top = open.front();
+        std::pop_heap(open.begin(), open.end(), cmp);
+        open.pop_back();
         const double d = top.d;
         const int32_t i = top.node;
         const int32_t own = top.owner;
@@ -1312,8 +1455,13 @@ Best2 nearest_other_people(const Ctx &x, const Net &net, const std::vector<uint8
         else if (b.owner[i][1] == own && b.dist[i][1] == d) slot = 1;
         if (slot < 0) continue;
         const int32_t col = x.s.groups[own].people;
-        for (const auto &[j, li] : net.adj[i]) {
-            const double nd = d + link_weight(x.s.links[li], k, salted);
+        const int32_t eb = net.adj_off[static_cast<size_t>(i)];
+        const int32_t ee = net.adj_off[static_cast<size_t>(i) + 1];
+        for (int32_t ei = eb; ei < ee; ++ei) {
+            const Net::Edge &edge = net.adj_edges[static_cast<size_t>(ei)];
+            const int32_t j = edge.to;
+            const int32_t li = edge.li;
+            const double nd = d + edge_weight(edge, c);
             if (nd >= 1.0 - kMinDelivered) continue;
             if (b.owner[j][0] >= 0 && x.s.groups[b.owner[j][0]].people == col) {
                 if (nd < b.dist[j][0]) {
@@ -1322,7 +1470,8 @@ Best2 nearest_other_people(const Ctx &x, const Net &net, const std::vector<uint8
                     b.prev[j][0] = i;
                     b.prev_slot[j][0] = slot;
                     b.via[j][0] = li;
-                    open.push(Heap2{nd, j, own});
+                    open.push_back(Heap2{nd, j, own});
+                    std::push_heap(open.begin(), open.end(), cmp);
                 }
             } else if (nd < b.dist[j][0]) {
                 b.dist[j][1] = b.dist[j][0];
@@ -1335,14 +1484,16 @@ Best2 nearest_other_people(const Ctx &x, const Net &net, const std::vector<uint8
                 b.prev[j][0] = i;
                 b.prev_slot[j][0] = slot;
                 b.via[j][0] = li;
-                open.push(Heap2{nd, j, own});
+                open.push_back(Heap2{nd, j, own});
+                std::push_heap(open.begin(), open.end(), cmp);
             } else if (nd < b.dist[j][1]) {
                 b.dist[j][1] = nd;
                 b.owner[j][1] = own;
                 b.prev[j][1] = i;
                 b.prev_slot[j][1] = slot;
                 b.via[j][1] = li;
-                open.push(Heap2{nd, j, own});
+                open.push_back(Heap2{nd, j, own});
+                std::push_heap(open.begin(), open.end(), cmp);
             }
         }
     }
@@ -1351,6 +1502,8 @@ Best2 nearest_other_people(const Ctx &x, const Net &net, const std::vector<uint8
 
 // A route's way through the network now, as the links between its hops (empty if one is closed or gone).
 std::vector<int32_t> hop_links(const Ctx &x, const Net &net, const std::vector<int32_t> &hops, int good, bool salted) {
+    (void)x;
+    const Carry &c = carry_of(good, salted);
     std::vector<int32_t> out;
     out.reserve(hops.size());
     for (size_t h = 0; h + 1 < hops.size(); ++h) {
@@ -1361,11 +1514,14 @@ std::vector<int32_t> hop_links(const Ctx &x, const Net &net, const std::vector<i
         if (ia < 0 || ib < 0) return {};
         int32_t found = -1;
         double cost = std::numeric_limits<double>::infinity();
-        for (const auto &[j, li] : net.adj[ia]) {
-            if (j != ib) continue;
-            const double weight = link_weight(x.s.links[li], good, salted);
+        const int32_t eb = net.adj_off[static_cast<size_t>(ia)];
+        const int32_t ee = net.adj_off[static_cast<size_t>(ia) + 1];
+        for (int32_t ei = eb; ei < ee; ++ei) {
+            const Net::Edge &edge = net.adj_edges[static_cast<size_t>(ei)];
+            if (edge.to != ib) continue;
+            const double weight = edge_weight(edge, c);
             if (weight >= cost) continue;
-            found = li;
+            found = edge.li;
             cost = weight;
         }
         if (found < 0) return {};
@@ -1373,6 +1529,156 @@ std::vector<int32_t> hop_links(const Ctx &x, const Net &net, const std::vector<i
     }
     return out;
 }
+
+// Zero-allocation loss calculation along hops (forward or reversed), matching hop_links + route_loss.
+bool hop_links_loss(const Net &net, const std::vector<int32_t> &hops, bool reversed, int good, bool salted, double &out_loss) {
+    const Carry &c = carry_of(good, salted);
+    double total = 0.0;
+    const size_t m = hops.size();
+    for (size_t h = 0; h + 1 < m; ++h) {
+        const int32_t a = reversed ? hops[m - 1 - h] : hops[h];
+        const int32_t b = reversed ? hops[m - 2 - h] : hops[h + 1];
+        if (a < 0 || b < 0 || a >= static_cast<int32_t>(net.index.size()) || b >= static_cast<int32_t>(net.index.size()))
+            return false;
+        const int32_t ia = net.index[static_cast<size_t>(a)], ib = net.index[static_cast<size_t>(b)];
+        if (ia < 0 || ib < 0) return false;
+        int32_t found = -1;
+        double cost = std::numeric_limits<double>::infinity();
+        const int32_t eb = net.adj_off[static_cast<size_t>(ia)];
+        const int32_t ee = net.adj_off[static_cast<size_t>(ia) + 1];
+        for (int32_t ei = eb; ei < ee; ++ei) {
+            const Net::Edge &edge = net.adj_edges[static_cast<size_t>(ei)];
+            if (edge.to != ib) continue;
+            const double weight = edge_weight(edge, c);
+            if (weight >= cost) continue;
+            found = edge.li;
+            cost = weight;
+        }
+        if (found < 0) return false;
+        total += cost;
+    }
+    out_loss = total;
+    return true;
+}
+
+// Zero-allocation check matching hop_links + follows_links for open-route closure checks.
+// Returns 0 if intact, 1 if a hop link is missing/closed, 2 if river way changed.
+uint8_t check_route_broken(const Ctx &x, const Net &net, const Route &r, bool salted) {
+    const Carry &c = carry_of(r.good, salted);
+    const bool check_river = r.river > 0.0 && (r.carried_bits & 1u) == 0u;
+    size_t offset = 0;
+    bool river_same = true;
+    for (size_t h = 0; h + 1 < r.hops.size(); ++h) {
+        const int32_t a = r.hops[h], b = r.hops[h + 1];
+        if (a < 0 || b < 0 || a >= static_cast<int32_t>(net.index.size()) || b >= static_cast<int32_t>(net.index.size()))
+            return 1;
+        const int32_t ia = net.index[a], ib = net.index[b];
+        if (ia < 0 || ib < 0) return 1;
+        int32_t found = -1;
+        double cost = std::numeric_limits<double>::infinity();
+        const int32_t eb = net.adj_off[static_cast<size_t>(ia)];
+        const int32_t ee = net.adj_off[static_cast<size_t>(ia) + 1];
+        for (int32_t ei = eb; ei < ee; ++ei) {
+            const Net::Edge &edge = net.adj_edges[static_cast<size_t>(ei)];
+            if (edge.to != ib) continue;
+            const double weight = edge_weight(edge, c);
+            if (weight >= cost) continue;
+            found = edge.li;
+            cost = weight;
+        }
+        if (found < 0) return 1;
+        if (check_river && river_same) {
+            const TradeLink &l = x.s.links[static_cast<size_t>(found)];
+            if (offset + l.path.size() > r.path.size() || offset + l.modes.size() > r.modes.size()) {
+                river_same = false;
+            } else {
+                const auto path_at = r.path.begin() + static_cast<ptrdiff_t>(offset);
+                const auto mode_at = r.modes.begin() + static_cast<ptrdiff_t>(offset);
+                if (l.a == a) {
+                    if (!std::equal(l.path.begin(), l.path.end(), path_at) ||
+                        !std::equal(l.modes.begin(), l.modes.end(), mode_at))
+                        river_same = false;
+                } else if (!std::equal(l.path.rbegin(), l.path.rend(), path_at) ||
+                           !std::equal(l.modes.rbegin(), l.modes.rend(), mode_at)) {
+                    river_same = false;
+                }
+                offset += l.modes.size();
+            }
+        }
+    }
+    if (check_river && (!river_same || offset != r.modes.size())) return 2;
+    return 0;
+}
+
+// Flat open-addressed hash table for (from, to, good) -> route index (zero per-node allocations).
+class RouteIndex {
+public:
+    struct Slot {
+        RouteKey key;
+        size_t val = 0;
+        uint32_t stamp = 0;
+    };
+
+    void reset(size_t expected) {
+        size_t want = 64;
+        while (want < expected * 2 + 16) want <<= 1;
+        if (slots_.size() < want) {
+            slots_.assign(want, Slot{});
+            cur_stamp_ = 1;
+        } else if (++cur_stamp_ == 0) {
+            for (Slot &sl : slots_) sl.stamp = 0;
+            cur_stamp_ = 1;
+        }
+        mask_ = slots_.size() - 1;
+        count_ = 0;
+    }
+
+    size_t find(const RouteKey &k) const {
+        size_t idx = RouteKeyHash{}(k) & mask_;
+        while (slots_[idx].stamp == cur_stamp_) {
+            if (slots_[idx].key == k) return slots_[idx].val;
+            idx = (idx + 1) & mask_;
+        }
+        return kNotFound;
+    }
+
+    void insert_or_assign(const RouteKey &k, size_t val) {
+        if ((count_ + 1) * 10 >= slots_.size() * 6) grow();
+        size_t idx = RouteKeyHash{}(k) & mask_;
+        while (slots_[idx].stamp == cur_stamp_) {
+            if (slots_[idx].key == k) {
+                slots_[idx].val = val;
+                return;
+            }
+            idx = (idx + 1) & mask_;
+        }
+        slots_[idx] = Slot{k, val, cur_stamp_};
+        ++count_;
+    }
+
+    static constexpr size_t kNotFound = ~size_t{0};
+
+private:
+    void grow() {
+        const size_t new_cap = slots_.empty() ? 64 : slots_.size() * 2;
+        std::vector<Slot> next(new_cap);
+        const size_t nmask = new_cap - 1;
+        for (const Slot &sl : slots_) {
+            if (sl.stamp != cur_stamp_) continue;
+            size_t idx = RouteKeyHash{}(sl.key) & nmask;
+            while (next[idx].stamp == 1) idx = (idx + 1) & nmask;
+            next[idx] = Slot{sl.key, sl.val, 1};
+        }
+        slots_ = std::move(next);
+        mask_ = nmask;
+        cur_stamp_ = 1;
+    }
+
+    std::vector<Slot> slots_;
+    size_t mask_ = 0;
+    size_t count_ = 0;
+    uint32_t cur_stamp_ = 0;
+};
 
 // The cells of a way through the network, from the first hop to the last.
 void lay_route(const Ctx &x, Route &r, const std::vector<int32_t> &links) {
@@ -1631,56 +1937,62 @@ void seasonal_trade(Ctx &x) {
     // supplier's salt). Salt, timber and fiber go to whoever needs them. Food
     // goes as trade, not alms: from a village they already send goods to, or,
     // as sprint 7 had it, from another people in a lean year.
-    struct Option {
+    // Lightweight POD candidate: hops and links are materialized only for asks
+    // that actually carry cargo, eliminating tens of thousands of per-season
+    // vector allocations.
+    enum class CandKind : uint8_t { None = 0, CraftJob = 1, FoodJob = 2, Partner = 3, Gift = 4, KeepRoute = 5 };
+    struct Cand {
         int32_t supplier = -1;
+        int32_t aux = -1;
         double loss = 1.0;
+        int16_t src = -1;
+        int8_t slot = 0;
+        CandKind kind = CandKind::None;
         bool salted = true;
-        std::vector<int32_t> links;
         bool gift = false;
-        std::vector<int32_t> hops;  // group ids, from the supplier
     };
-    std::vector<std::array<Option, 4>> food_opts(n);  // grain, livestock, fish salted, fish fresh
-    std::vector<std::array<Option, kCraftCount>> goods_opts(n);
+    std::vector<std::array<Cand, 4>> food_opts(n);  // grain, livestock, fish salted, fish fresh
+    std::vector<std::array<Cand, kCraftCount>> goods_opts(n);
     struct {
         int good;
         bool salted;
     } searches[4 + kCraftCount] = {{kGrain, true}, {kLivestock, true}, {kFish, true}, {kFish, false}};
     for (int q = 0; q < kCraftCount; ++q) searches[4 + q] = {kCraftGoods[q], true};
-    auto path_of = [&](const Best &b, int32_t i, Option &o) {
+    auto path_of_vecs = [&](const Best &b, int32_t i, std::vector<int32_t> &hops, std::vector<int32_t> &links) {
         size_t len = 1;
         for (int32_t j = i; b.prev[j] >= 0; j = b.prev[j]) ++len;
-        std::vector<int32_t> hops_idx;
-        hops_idx.reserve(len);
-        hops_idx.push_back(i);
-        o.links.clear();
-        o.links.reserve(len - 1);
+        hops.resize(len);
+        links.resize(len - 1);
+        size_t p = len - 1;
+        hops[p] = s.groups[static_cast<size_t>(i)].id;
         for (int32_t j = i; b.prev[j] >= 0; j = b.prev[j]) {
-            o.links.push_back(b.via[j]);
-            hops_idx.push_back(b.prev[j]);
+            --p;
+            links[p] = b.via[j];
+            hops[p] = s.groups[static_cast<size_t>(b.prev[j])].id;
         }
-        std::reverse(o.links.begin(), o.links.end());
-        std::reverse(hops_idx.begin(), hops_idx.end());
-        o.hops.clear();
-        o.hops.reserve(hops_idx.size());
-        for (const int32_t h : hops_idx) o.hops.push_back(s.groups[h].id);
     };
-    auto path_of2 = [&](const Best2 &b, int32_t i, int slot, Option &o) {
-        std::vector<int32_t> hops_idx{i};
-        o.links.clear();
+    auto path_of2_vecs = [&](const Best2 &b, int32_t i, int slot, std::vector<int32_t> &hops, std::vector<int32_t> &links) {
+        size_t len = 1;
+        for (int32_t j = i, cs = slot; cs >= 0 && b.prev[j][cs] >= 0;) {
+            const int32_t nj = b.prev[j][cs];
+            cs = b.prev_slot[j][cs];
+            j = nj;
+            ++len;
+        }
+        hops.resize(len);
+        links.resize(len - 1);
+        size_t p = len - 1;
+        hops[p] = s.groups[static_cast<size_t>(i)].id;
         int32_t j = i;
         int cur_slot = slot;
         while (cur_slot >= 0 && b.prev[j][cur_slot] >= 0) {
-            o.links.push_back(b.via[j][cur_slot]);
+            --p;
+            links[p] = b.via[j][cur_slot];
             const int32_t next_j = b.prev[j][cur_slot];
             cur_slot = b.prev_slot[j][cur_slot];
-            hops_idx.push_back(next_j);
+            hops[p] = s.groups[static_cast<size_t>(next_j)].id;
             j = next_j;
         }
-        std::reverse(o.links.begin(), o.links.end());
-        std::reverse(hops_idx.begin(), hops_idx.end());
-        o.hops.clear();
-        o.hops.reserve(hops_idx.size());
-        for (const int32_t h : hops_idx) o.hops.push_back(s.groups[h].id);
     };
     auto supplies = [&](size_t i, int q) {
         const int k = searches[q].good;
@@ -1725,7 +2037,8 @@ void seasonal_trade(Ctx &x) {
     // Each village's answers, in the order asked: villages side by side, each writing only its own.
     parallel_for(static_cast<int>(n), 16, [&](int begin, int end) {
         for (size_t i = static_cast<size_t>(begin); i < static_cast<size_t>(end); ++i)
-            for (const Search &job : jobs) {
+            for (size_t ji = 0; ji < jobs.size(); ++ji) {
+                const Search &job = jobs[ji];
                 const int q = job.q;
                 if (job.is_food) {
                     if (need[i][kWild] <= 1e-6) continue;
@@ -1733,57 +2046,78 @@ void seasonal_trade(Ctx &x) {
                     const int32_t p = s.groups[i].people;
                     const int slot = (b2.owner[i][0] >= 0 && s.groups[b2.owner[i][0]].people != p) ? 0 : 1;
                     if (b2.owner[i][slot] < 0) continue;
-                    Option o;
-                    o.supplier = b2.owner[i][slot];
-                    o.loss = b2.dist[i][slot];
-                    o.salted = searches[q].salted;
-                    path_of2(b2, static_cast<int32_t>(i), slot, o);
-                    food_opts[i][q] = std::move(o);
+                    food_opts[i][q] = Cand{b2.owner[i][slot], -1, b2.dist[i][slot], static_cast<int16_t>(ji),
+                                           static_cast<int8_t>(slot), CandKind::FoodJob, searches[q].salted, false};
                     continue;
                 }
                 const Best &b = job.b;
                 if (b.owner[i] < 0 || b.owner[i] == static_cast<int32_t>(i) || need[i][searches[q].good] <= 1e-6)
                     continue;
-                Option o;
-                o.supplier = b.owner[i];
-                o.loss = b.dist[i];
-                path_of(b, static_cast<int32_t>(i), o);
-                goods_opts[i][q - 4] = std::move(o);
+                goods_opts[i][q - 4] = Cand{b.owner[i], -1, b.dist[i], static_cast<int16_t>(ji),
+                                            0, CandKind::CraftJob, true, false};
             }
     }, 64);
     // Food from a trading partner: a village this one sent goods to in the last two years.
-    std::vector<std::vector<int32_t>> partners(n);  // supplier indices
-    std::unordered_map<uint64_t, const std::vector<int32_t> *> sent_by;  // (from index, to index) -> its hops
-    sent_by.reserve(s.routes.size() + 1);
+    // Flat CSR keeps first-seen partner order and latest hops pointer without per-group vectors or hash maps.
+    struct PartnerEdge {
+        int32_t j = -1;
+        const std::vector<int32_t> *hops = nullptr;
+    };
+    std::vector<int32_t> partner_off(n + 1, 0);
     for (const Route &r : s.routes) {
         if (r.total <= 0.0 || (!r.open && x.now - r.closed_years > 2.0)) continue;
         if (r.from >= static_cast<int32_t>(net.index.size()) || r.to >= static_cast<int32_t>(net.index.size())) continue;
         const int32_t i = net.index[r.from], j = net.index[r.to];
         if (i < 0 || j < 0) continue;
-        if (std::find(partners[i].begin(), partners[i].end(), j) == partners[i].end()) partners[i].push_back(j);
-        sent_by[pack_pair_i32(i, j)] = &r.hops;
+        ++partner_off[static_cast<size_t>(i) + 1];
+    }
+    for (size_t i = 0; i < n; ++i) partner_off[i + 1] += partner_off[i];
+    std::vector<PartnerEdge> partner_edges(static_cast<size_t>(partner_off[n]));
+    {
+        std::vector<int32_t> pcur = partner_off;
+        for (const Route &r : s.routes) {
+            if (r.total <= 0.0 || (!r.open && x.now - r.closed_years > 2.0)) continue;
+            if (r.from >= static_cast<int32_t>(net.index.size()) || r.to >= static_cast<int32_t>(net.index.size())) continue;
+            const int32_t i = net.index[r.from], j = net.index[r.to];
+            if (i < 0 || j < 0) continue;
+            partner_edges[static_cast<size_t>(pcur[static_cast<size_t>(i)]++)] = PartnerEdge{j, &r.hops};
+        }
+    }
+    std::vector<int32_t> partner_end(n, 0);
+    for (size_t i = 0; i < n; ++i) {
+        const int32_t b = partner_off[i], e = partner_off[i + 1];
+        int32_t out = b;
+        for (int32_t k = b; k < e; ++k) {
+            const PartnerEdge pe = partner_edges[static_cast<size_t>(k)];
+            int32_t found = -1;
+            for (int32_t m = b; m < out; ++m) {
+                if (partner_edges[static_cast<size_t>(m)].j == pe.j) {
+                    found = m;
+                    break;
+                }
+            }
+            if (found >= 0) {
+                partner_edges[static_cast<size_t>(found)].hops = pe.hops;
+            } else {
+                partner_edges[static_cast<size_t>(out++)] = pe;
+            }
+        }
+        partner_end[i] = out;
     }
     // Each village reads the network and the routes and writes only its own options: side by side.
     parallel_for(static_cast<int>(n), 16, [&](int begin, int end) {
     for (size_t i = static_cast<size_t>(begin); i < static_cast<size_t>(end); ++i) {
         if (need[i][kWild] <= 1e-6) continue;
-        for (const int32_t j : partners[i]) {
-            // The way back along the route they send by.
-            const std::vector<int32_t> &sent_hops = *sent_by.find(pack_pair_i32(static_cast<int32_t>(i), j))->second;
-            const std::vector<int32_t> hops(sent_hops.rbegin(), sent_hops.rend());
+        const int32_t pb = partner_off[i], pe = partner_end[i];
+        for (int32_t pi = pb; pi < pe; ++pi) {
+            const int32_t j = partner_edges[static_cast<size_t>(pi)].j;
+            const std::vector<int32_t> &sent_hops = *partner_edges[static_cast<size_t>(pi)].hops;
             for (int q = 0; q < 4; ++q) {
                 if (!supplies(static_cast<size_t>(j), q)) continue;
-                const std::vector<int32_t> links = hop_links(x, net, hops, searches[q].good, searches[q].salted);
-                if (links.empty() && hops.size() > 1) continue;
-                const double loss = route_loss(x, links, searches[q].good, searches[q].salted);
+                double loss = 0.0;
+                if (!hop_links_loss(net, sent_hops, true, searches[q].good, searches[q].salted, loss)) continue;
                 if (loss >= 1.0 - kMinDelivered || loss >= food_opts[i][q].loss) continue;
-                Option o;
-                o.supplier = j;
-                o.loss = loss;
-                o.salted = searches[q].salted;
-                o.links = links;
-                o.hops = hops;
-                food_opts[i][q] = std::move(o);
+                food_opts[i][q] = Cand{j, pi, loss, -1, 0, CandKind::Partner, searches[q].salted, false};
             }
         }
     }
@@ -1791,13 +2125,14 @@ void seasonal_trade(Ctx &x) {
     // Where no ordinary offer reaches a former keeper of the flame, try
     // other keepers. Same freight, weather, reserves and capacity as trade.
     // One multi-source search per commodity, independent of family size.
+    std::array<std::optional<Best>, 4> gift_best;
     if (s.shared_fire.active(s.season)) {
         std::vector<size_t> donors, receivers;
         for (size_t i = 0; i < n; ++i) {
             if (!s.shared_fire.member(s.groups[i].id) || s.groups[i].survival.mobile()) continue;
             if (need[i][kWild] <= 1e-6) donors.push_back(i);
             else if (std::none_of(food_opts[i].begin(), food_opts[i].end(),
-                                 [](const Option &o) { return o.supplier >= 0; })) receivers.push_back(i);
+                                 [](const Cand &o) { return o.supplier >= 0; })) receivers.push_back(i);
         }
         if (!receivers.empty() && !donors.empty()) {
             for (int q = 0; q < 4; ++q) {
@@ -1807,87 +2142,93 @@ void seasonal_trade(Ctx &x) {
                     if (supplies(i, q)) any = sup[i] = 1;
                 if (!any) continue;
                 const auto &search = searches[q];
-                const Best b = nearest(x, net, sup, search.good, search.salted);
+                gift_best[q] = nearest(x, net, sup, search.good, search.salted);
+                const Best &b = *gift_best[q];
                 for (auto i : receivers) {
                     if (b.owner[i] < 0 || s.groups[i].people != s.groups[b.owner[i]].people) continue;
-                    Option &o = food_opts[i][q];
-                    o.supplier = b.owner[i];
-                    o.loss = b.dist[i];
-                    o.salted = search.salted;
-                    o.gift = true;
-                    path_of(b, static_cast<int32_t>(i), o);
+                    food_opts[i][q] = Cand{b.owner[i], -1, b.dist[i], static_cast<int16_t>(q),
+                                           0, CandKind::Gift, search.salted, true};
                 }
             }
         }
     }
     // The route a village already takes a good by: kept while it still works,
     // is still allowed, and isn't much worse than the best now.
-    std::unordered_map<uint64_t, size_t> current;  // (to, good) -> route index
-    current.reserve(s.routes.size() + 1);
-    for (size_t ri = 0; ri < s.routes.size(); ++ri)
-        if (s.routes[ri].open) current[pack_pair_i32(s.routes[ri].to, s.routes[ri].good)] = ri;
-    using Choice = Option;
-    // Consumes `o` (the options are not read again after the choice).
-    auto choose = [&](int32_t i, int good, Option &o, int q) -> Choice {
-        (void)q;
+    std::vector<int32_t> current(n * static_cast<size_t>(kKinds), -1);  // (to_idx * kKinds + good) -> route index
+    for (size_t ri = 0; ri < s.routes.size(); ++ri) {
+        if (!s.routes[ri].open) continue;
+        const int32_t to_id = s.routes[ri].to;
+        const int32_t ti = (to_id >= 0 && to_id < static_cast<int32_t>(net.index.size())) ? net.index[static_cast<size_t>(to_id)] : -1;
+        if (ti >= 0) current[static_cast<size_t>(ti) * static_cast<size_t>(kKinds) + static_cast<size_t>(s.routes[ri].good)] = static_cast<int32_t>(ri);
+    }
+    auto has_partner = [&](int32_t i, int32_t si) {
+        const int32_t pb = partner_off[static_cast<size_t>(i)], pe = partner_end[static_cast<size_t>(i)];
+        for (int32_t pi = pb; pi < pe; ++pi)
+            if (partner_edges[static_cast<size_t>(pi)].j == si) return true;
+        return false;
+    };
+    auto choose = [&](int32_t i, int good, const Cand &o) -> Cand {
         const Group &g = s.groups[i];
-        auto it = current.find(pack_pair_i32(g.id, good));
-        if (it != current.end()) {
-            Route &r = s.routes[it->second];
+        const int32_t cur_ri = current[static_cast<size_t>(i) * static_cast<size_t>(kKinds) + static_cast<size_t>(good)];
+        if (cur_ri >= 0) {
+            const Route &r = s.routes[static_cast<size_t>(cur_ri)];
             const int32_t si = r.from < static_cast<int32_t>(net.index.size()) ? net.index[r.from] : -1;
-            const bool allowed = si >= 0 && (!is_food(good) || s.groups[si].people != g.people ||
-                                             std::find(partners[i].begin(), partners[i].end(), si) != partners[i].end());
+            const bool allowed = si >= 0 && (!is_food(good) || s.groups[si].people != g.people || has_partner(i, si));
             const bool salted = si >= 0 && s.groups[si].econ.salt_met >= 0.5;
-            std::vector<int32_t> links = hop_links(x, net, r.hops, good, salted);
-            const double loss = links.empty() ? 1.0 : route_loss(x, links, good, salted);
-            if (allowed && avail[si][good] >= 1.0 && !links.empty() && loss < 1.0 - kMinDelivered &&
-                (o.supplier < 0 || loss <= o.loss + kSwitchMargin)) {
-                Choice c;
-                c.supplier = si;
-                c.loss = loss;
-                c.salted = salted;
-                c.links = std::move(links);
-                c.hops = r.hops;
-                return c;
+            if (allowed && avail[si][good] >= 1.0 && r.hops.size() >= 2) {
+                double loss = 1.0;
+                if (hop_links_loss(net, r.hops, false, good, salted, loss) &&
+                    loss < 1.0 - kMinDelivered &&
+                    (o.supplier < 0 || loss <= o.loss + kSwitchMargin)) {
+                    return Cand{si, cur_ri, loss, -1, 0, CandKind::KeepRoute, salted, false};
+                }
             }
         }
-        return std::move(o);
+        return o;
     };
     // Requests, filled supplier by supplier in proportion; food in up to three
     // passes (the least lost first), the other goods in one.
     struct Ask {
         int32_t to = -1;
-        Choice c;
+        Cand c;
         int good = 0;
         double want = 0.0;  // to arrive
     };
+    struct ResolvedAsk {
+        std::vector<int32_t> hops;
+        std::vector<int32_t> links;
+        int8_t same_way = -1;
+    };
     std::vector<double> food_left(n);
     for (size_t i = 0; i < n; ++i) food_left[i] = need[i][kWild];
-    std::vector<std::array<Choice, kKinds>> chosen(n);
+    std::vector<std::array<Cand, kKinds>> chosen(n);
     std::vector<std::array<uint8_t, kKinds>> has_choice(n);
     // Planetwide: each village's choice reads the network and the routes and
     // writes only its own slot, so the villages choose side by side.
     parallel_for(static_cast<int>(n), 16, [&](int begin, int end) {
     for (size_t i = static_cast<size_t>(begin); i < static_cast<size_t>(end); ++i) {
-        for (int q = 0; q < 4; ++q) {
-            const int good = q < 3 ? searches[q].good : kFish;
-            if (q == 3 && has_choice[i][kFish]) {
-                // Fresh fish only if it beats salted fish.
-                Choice c = choose(static_cast<int32_t>(i), kFish, food_opts[i][3], 3);
-                if (c.supplier >= 0 && c.loss < chosen[i][kFish].loss) chosen[i][kFish] = std::move(c);
-                continue;
-            }
-            Choice c = choose(static_cast<int32_t>(i), good, food_opts[i][q], q);
-            if (c.supplier >= 0) {
-                chosen[i][good] = std::move(c);
-                has_choice[i][good] = 1;
+        if (need[i][kWild] > 1e-6) {
+            for (int q = 0; q < 4; ++q) {
+                const int good = q < 3 ? searches[q].good : kFish;
+                if (q == 3 && has_choice[i][kFish]) {
+                    // Fresh fish only if it beats salted fish.
+                    const Cand c = choose(static_cast<int32_t>(i), kFish, food_opts[i][3]);
+                    if (c.supplier >= 0 && c.loss < chosen[i][kFish].loss) chosen[i][kFish] = c;
+                    continue;
+                }
+                const Cand c = choose(static_cast<int32_t>(i), good, food_opts[i][q]);
+                if (c.supplier >= 0) {
+                    chosen[i][good] = c;
+                    has_choice[i][good] = 1;
+                }
             }
         }
         for (int q = 0; q < kCraftCount; ++q) {
             const int good = searches[q + 4].good;
-            Choice c = choose(static_cast<int32_t>(i), good, goods_opts[i][q], q + 4);
+            if (need[i][good] <= 1e-6) continue;
+            const Cand c = choose(static_cast<int32_t>(i), good, goods_opts[i][q]);
             if (c.supplier >= 0) {
-                chosen[i][good] = std::move(c);
+                chosen[i][good] = c;
                 has_choice[i][good] = 1;
             }
         }
@@ -1919,10 +2260,10 @@ void seasonal_trade(Ctx &x) {
             if (!has_choice[i][k] && need[i][k] > 1e-6 && b.owner[i] >= 0 && b.owner[i] != static_cast<int32_t>(i))
                 s.groups[b.owner[i]].econ.year.asked[k] += need[i][k] / std::max(1e-9, 1.0 - b.dist[i]);
     }
-    std::unordered_map<RouteKey, size_t, RouteKeyHash> by_key;  // (from, to, good) -> route index
-    by_key.reserve(s.routes.size() * 2 + 16);
+    thread_local RouteIndex by_key;  // (from, to, good) -> route index
+    by_key.reset(s.routes.size());
     for (size_t ri = 0; ri < s.routes.size(); ++ri)
-        by_key[RouteKey{s.routes[ri].from, s.routes[ri].to, s.routes[ri].good}] = ri;
+        by_key.insert_or_assign(RouteKey{s.routes[ri].from, s.routes[ri].to, s.routes[ri].good}, ri);
     auto group_of = [&](int32_t id) -> Group * {
         if (id < 0 || id >= static_cast<int32_t>(net.index.size())) return nullptr;
         const int32_t gi = net.index[static_cast<size_t>(id)];
@@ -1935,53 +2276,61 @@ void seasonal_trade(Ctx &x) {
     };
     std::vector<std::array<double, kKinds>> got(n);  // arrived, per village and good
     const GroupsByCell by_cell(s);  // no group moves while goods are carried
+    std::vector<double> asked_buf(n * static_cast<size_t>(kKinds), 0.0);
+    std::vector<size_t> asked_touched;
+    asked_touched.reserve(n * 2);
     auto fill = [&](std::vector<Ask> &asks) {
-        std::unordered_map<uint64_t, double> asked;  // (supplier, good) -> sent wanted
-        asked.reserve(asks.size() + 16);
-        for (const Ask &a : asks)
-            asked[pack_pair_i32(a.c.supplier, a.good)] += a.want / std::max(1e-9, 1.0 - a.c.loss);
+        asked_touched.clear();
+        for (const Ask &a : asks) {
+            const size_t slot = static_cast<size_t>(a.c.supplier) * static_cast<size_t>(kKinds) + static_cast<size_t>(a.good);
+            if (asked_buf[slot] == 0.0) asked_touched.push_back(slot);
+            asked_buf[slot] += a.want / std::max(1e-9, 1.0 - a.c.loss);
+        }
         for (Ask &a : asks) {
+            const size_t slot = static_cast<size_t>(a.c.supplier) * static_cast<size_t>(kKinds) + static_cast<size_t>(a.good);
             const double wanted = a.want / std::max(1e-9, 1.0 - a.c.loss);
-            const double total = asked[pack_pair_i32(a.c.supplier, a.good)];
+            const double total = asked_buf[slot];
             const double ratio = total > 0.0 ? std::min(1.0, avail[a.c.supplier][a.good] / total) : 0.0;
             a.want = wanted * ratio;  // now: what is sent
         }
-        for (const auto &[kbits, total] : asked) {
-            const int32_t supplier = static_cast<int32_t>(kbits >> 32);
-            const int32_t good = static_cast<int32_t>(static_cast<uint32_t>(kbits));
-            Group &g = s.groups[static_cast<size_t>(supplier)];
+        for (const size_t slot : asked_touched) {
+            const double total = asked_buf[slot];
+            asked_buf[slot] = 0.0;
+            const size_t supplier = slot / static_cast<size_t>(kKinds);
+            const size_t good = slot % static_cast<size_t>(kKinds);
+            Group &g = s.groups[supplier];
             g.econ.year.asked[good] += total;
-            avail[static_cast<size_t>(supplier)][good] =
-                std::max(0.0, avail[static_cast<size_t>(supplier)][good] - total);
+            avail[supplier][good] = std::max(0.0, avail[supplier][good] - total);
         }
     };
     // `same_way`: whether the route already runs the way asked (-1: find out here).
-    auto carry = [&](const Ask &a, int8_t same_way = -1) {
-        if (a.want <= 1e-9) return;
-        Group &from = s.groups[a.c.supplier];
-        Group &to = s.groups[a.to];
-        const double sent = std::min(a.want, from.econ.stock[a.good]);
+    auto carry_resolved = [&](int32_t to_idx, int32_t supplier_idx, int good, double want, double loss, bool gift,
+                              const std::vector<int32_t> &hops, const std::vector<int32_t> &links, int8_t same_way = -1) {
+        if (want <= 1e-9) return;
+        Group &from = s.groups[supplier_idx];
+        Group &to = s.groups[to_idx];
+        const double sent = std::min(want, from.econ.stock[good]);
         if (sent <= 1e-9) return;
-        const double arrived = sent * (1.0 - a.c.loss);
-        const double from_before = from.econ.stock[a.good];
-        from.econ.stock[a.good] -= sent;
-        sync_imported_shrink(from, a.good, from_before);
-        from.econ.year.out[a.good] += sent;
-        to.econ.stock[a.good] += arrived;
-        to.econ.flow.imported_stock[a.good] =
-            std::min(to.econ.stock[a.good], to.econ.flow.imported_stock[a.good] + arrived);
-        to.econ.year.in[a.good] += arrived;
-        if (is_food(a.good)) {
+        const double arrived = sent * (1.0 - loss);
+        const double from_before = from.econ.stock[good];
+        from.econ.stock[good] -= sent;
+        sync_imported_shrink(from, good, from_before);
+        from.econ.year.out[good] += sent;
+        to.econ.stock[good] += arrived;
+        to.econ.flow.imported_stock[good] =
+            std::min(to.econ.stock[good], to.econ.flow.imported_stock[good] + arrived);
+        to.econ.year.in[good] += arrived;
+        if (is_food(good)) {
             from.stores = std::max(0.0, from.stores - sent);
             to.stores += arrived;
         }
-        got[a.to][a.good] += arrived;
+        got[to_idx][good] += arrived;
         // The route.
         Route *r = nullptr;
-        if (auto f = by_key.find(RouteKey{from.id, to.id, a.good}); f != by_key.end()) r = &s.routes[f->second];
-        auto it = current.find(pack_pair_i32(to.id, a.good));
-        if (it != current.end() && &s.routes[it->second] != r) {
-            Route &old = s.routes[it->second];
+        if (const size_t ri = by_key.find(RouteKey{from.id, to.id, good}); ri != RouteIndex::kNotFound) r = &s.routes[ri];
+        const size_t cur_slot = static_cast<size_t>(to_idx) * static_cast<size_t>(kKinds) + static_cast<size_t>(good);
+        if (current[cur_slot] >= 0 && &s.routes[static_cast<size_t>(current[cur_slot])] != r) {
+            Route &old = s.routes[static_cast<size_t>(current[cur_slot])];
             if (old.open) {
                 old.open = false;
                 old.closed_years = x.now;
@@ -1995,16 +2344,16 @@ void seasonal_trade(Ctx &x) {
                 }();
                 old.closed_why = !why.empty() ? why : "a nearer or surer supplier: " + from.place;
             }
-            current.erase(it);
+            current[cur_slot] = -1;
         }
         if (!r) {
-            by_key[RouteKey{from.id, to.id, a.good}] = s.routes.size();
+            by_key.insert_or_assign(RouteKey{from.id, to.id, good}, s.routes.size());
             s.routes.push_back(Route{});
             r = &s.routes.back();
             r->id = s.next_route++;
             r->from = from.id;
             r->to = to.id;
-            r->good = a.good;
+            r->good = good;
             r->since = x.now;
         }
         if (!r->open) {
@@ -2013,19 +2362,19 @@ void seasonal_trade(Ctx &x) {
             r->closed_years = -1.0;
             r->closed_why.clear();
         }
-        if (same_way >= 0 ? same_way != 0 : (r->hops == a.c.hops && follows_links(x, *r, a.c.links))) {
+        if (same_way >= 0 ? same_way != 0 : (r->hops == hops && follows_links(x, *r, links))) {
             // Planetwide: the same way as last season; only the days along it may have changed.
             r->land = r->river = r->sea = 0.0;
-            for (const int32_t li : a.c.links) {
+            for (const int32_t li : links) {
                 r->land += s.links[li].land;
                 r->river += s.links[li].river;
                 r->sea += s.links[li].sea;
             }
         } else {
-            r->hops = a.c.hops;
-            lay_route(x, *r, a.c.links);
+            r->hops = hops;
+            lay_route(x, *r, links);
         }
-        r->delivered = 1.0 - a.c.loss;
+        r->delivered = 1.0 - loss;
         const bool first_ship = r->by_sea() && s.challenges.watches_first_ship(to.id) &&
             std::none_of(s.routes.begin(), s.routes.end(), [&](const Route &other) {
                 return other.to == to.id && other.by_sea() && other.total > 0.0;
@@ -2037,30 +2386,30 @@ void seasonal_trade(Ctx &x) {
         r->cargo_sent = sent;
         r->cargo_arrived = arrived;
         r->carried_bits |= 1u;
-        current[pack_pair_i32(to.id, a.good)] = static_cast<size_t>(r - s.routes.data());
-        if (a.c.gift) remember_gift(x, from, to, *r, sent, arrived);
+        current[cur_slot] = static_cast<int32_t>(r - s.routes.data());
+        if (gift) remember_gift(x, from, to, *r, sent, arrived);
         if (r->by_sea()) {
             s.challenges.witness_event(challenges::Board::Arrival, to.id, to.cell, x.world, from.id, first_ship);
-            from.econ.flow.season_sea_out[a.good] += sent;
-            to.econ.flow.season_sea_in[a.good] += arrived;
+            from.econ.flow.season_sea_out[good] += sent;
+            to.econ.flow.season_sea_in[good] += arrived;
             int32_t embark_cell = -1, land_cell = -1;
             route_port_cells_with_drainage(*r, x.world.elevation(), x.world.sea(), embark_cell, land_cell, &x.world.drainage());
             const int32_t ep = resolve_port_group(s, x.world.grid(), embark_cell, from.id, &by_cell);
             const int32_t lp = resolve_port_group(s, x.world.grid(), land_cell, to.id, &by_cell);
-            if (Group *ge = group_of(ep)) ge->econ.flow.port_sea_out[a.good] += sent;
-            if (Group *gl = group_of(lp)) gl->econ.flow.port_sea_in[a.good] += arrived;
+            if (Group *ge = group_of(ep)) ge->econ.flow.port_sea_out[good] += sent;
+            if (Group *gl = group_of(lp)) gl->econ.flow.port_sea_in[good] += arrived;
         } else {
             // Over land and by river: what left by the first edge, what arrived by the last.
             const bool river_out = !r->modes.empty() && r->modes.front() == TravelMode::River;
             const bool river_in = !r->modes.empty() && r->modes.back() == TravelMode::River;
-            (river_out ? from.econ.flow.season_river_out : from.econ.flow.season_land_out)[a.good] += sent;
-            (river_in ? to.econ.flow.season_river_in : to.econ.flow.season_land_in)[a.good] += arrived;
+            (river_out ? from.econ.flow.season_river_out : from.econ.flow.season_land_out)[good] += sent;
+            (river_in ? to.econ.flow.season_river_in : to.econ.flow.season_land_in)[good] += arrived;
         }
         // Phase 4 (resale & middleman towns): every town between source and destination on a long
         // rare-good road buys and resells the cargo along the chain, earning brokerage livelihood
         // that sustains market towns in poor land while the road lives (and vanishes when it fails).
-        if (r->hops.size() >= 3 && (is_rare(a.good) || a.good == kSilver)) {
-            const double broker_per_unit = 0.14 / std::max(0.02, need_of(a.good));
+        if (r->hops.size() >= 3 && (is_rare(good) || good == kSilver)) {
+            const double broker_per_unit = 0.14 / std::max(0.02, need_of(good));
             const double raw_gain = arrived * broker_per_unit;
             for (size_t h = 1; h + 1 < r->hops.size(); ++h) {
                 if (Group *mid = group_of(r->hops[h])) {
@@ -2068,7 +2417,7 @@ void seasonal_trade(Ctx &x) {
                     mid->econ.transit_year += std::min(raw_gain, cap_gain);
                 }
             }
-            if (is_rare(a.good)) {
+            if (is_rare(good)) {
                 for (size_t h = 1; h < r->hops.size(); ++h) {
                     const Group *ga = group_of(r->hops[h - 1]), *gb = group_of(r->hops[h]);
                     if (ga && gb && ga->people != gb->people)
@@ -2077,15 +2426,15 @@ void seasonal_trade(Ctx &x) {
             }
         }
         // Between peoples: the contact's counts and story (sprint 7).
-        if (from.people != to.people && is_food(a.good)) {
+        if (from.people != to.people && is_food(good)) {
             if (Contact *c = contact_fast(from.people, to.people)) {
                 const bool ab = from.people == c->a;
                 (ab ? c->food_ab : c->food_ba) += arrived;
                 (ab ? c->season_ab : c->season_ba) += arrived;
                 c->food_total += arrived;
                 if (arrived >= 1.0) c->last_trade_years = x.now;
-                const double short_share = need[a.to][kWild] / std::max(1.0, to.population);
-                if (short_share >= 0.05 && arrived >= 0.25 * need[a.to][kWild]) ++c->lean_years_carried;
+                const double short_share = need[to_idx][kWild] / std::max(1.0, to.population);
+                if (short_share >= 0.05 && arrived >= 0.25 * need[to_idx][kWild]) ++c->lean_years_carried;
                 tell_people_trade(x, *c, from.people, to.people, arrived, to, *r);
             }
         } else if (from.people != to.people) {
@@ -2093,43 +2442,96 @@ void seasonal_trade(Ctx &x) {
                 if (arrived >= 1.0) c->last_trade_years = x.now;
         }
     };
-    // Simulation Pace: whether each ask's route already runs the way asked,
-    // side by side (reads only). Asks of one batch go to different routes (one
-    // per village and good), and carrying one changes no other's way.
-    auto same_ways = [&](const std::vector<Ask> &asks) {
-        std::vector<int8_t> out(asks.size(), -1);
+    // Food: the least lost kind first, the rest of the need from the next.
+    // Snapshot hops for any winning Partner choices before Pass 0 can grow or update s.routes.
+    std::vector<std::vector<int32_t>> partner_saved_hops;
+    for (size_t i = 0; i < n; ++i) {
+        if (food_left[i] <= 1e-6) continue;
+        for (const int k : {kGrain, kLivestock, kFish}) {
+            if (has_choice[i][k] && chosen[i][k].kind == CandKind::Partner) {
+                const std::vector<int32_t> &sh = *partner_edges[static_cast<size_t>(chosen[i][k].aux)].hops;
+                chosen[i][k].aux = static_cast<int32_t>(partner_saved_hops.size());
+                partner_saved_hops.emplace_back(sh.rbegin(), sh.rend());
+            }
+        }
+    }
+    // Simulation Pace: materialize hops/links and check whether each ask's route
+    // already runs the way asked, side by side (reads only), only for asks that
+    // actually carry cargo.
+    auto resolve_asks = [&](const std::vector<Ask> &asks) {
+        std::vector<ResolvedAsk> out(asks.size());
+        const RouteIndex &by_key_ref = by_key;
         parallel_for(static_cast<int>(asks.size()), 16, [&](int begin, int end) {
             for (int j = begin; j < end; ++j) {
                 const Ask &a = asks[j];
                 if (a.want <= 1e-9) continue;
-                const auto f = by_key.find(RouteKey{s.groups[a.c.supplier].id, s.groups[a.to].id, a.good});
-                if (f == by_key.end()) continue;
-                const Route &r = s.routes[f->second];
-                out[j] = r.hops == a.c.hops && follows_links(x, r, a.c.links) ? 1 : 0;
+                ResolvedAsk &res = out[static_cast<size_t>(j)];
+                const size_t existing_ri = by_key_ref.find(RouteKey{s.groups[a.c.supplier].id, s.groups[a.to].id, a.good});
+                switch (a.c.kind) {
+                    case CandKind::CraftJob:
+                        path_of_vecs(jobs[static_cast<size_t>(a.c.src)].b, a.to, res.hops, res.links);
+                        break;
+                    case CandKind::FoodJob:
+                        path_of2_vecs(jobs[static_cast<size_t>(a.c.src)].b2, a.to, a.c.slot, res.hops, res.links);
+                        break;
+                    case CandKind::Gift:
+                        path_of_vecs(*gift_best[static_cast<size_t>(a.c.src)], a.to, res.hops, res.links);
+                        break;
+                    case CandKind::Partner: {
+                        res.hops = partner_saved_hops[static_cast<size_t>(a.c.aux)];
+                        res.links = hop_links(x, net, res.hops, a.good, a.c.salted);
+                        break;
+                    }
+                    case CandKind::KeepRoute: {
+                        const Route &kr = s.routes[static_cast<size_t>(a.c.aux)];
+                        res.links = hop_links(x, net, kr.hops, a.good, a.c.salted);
+                        if (existing_ri == static_cast<size_t>(a.c.aux)) {
+                            const bool same = follows_links(x, kr, res.links);
+                            res.same_way = same ? 1 : 0;
+                            if (!same) res.hops = kr.hops;
+                            continue;
+                        }
+                        res.hops = kr.hops;
+                        break;
+                    }
+                    case CandKind::None:
+                        continue;
+                }
+                if (existing_ri != RouteIndex::kNotFound) {
+                    const Route &r = s.routes[existing_ri];
+                    res.same_way = (r.hops == res.hops && follows_links(x, r, res.links)) ? 1 : 0;
+                }
             }
         }, 64);
         return out;
     };
-    // Food: the least lost kind first, the rest of the need from the next.
     for (int pass = 0; pass < 3; ++pass) {
         std::vector<Ask> asks;
         for (size_t i = 0; i < n; ++i) {
             if (food_left[i] <= 1e-6) continue;
-            std::vector<int> kinds;
+            int kinds[3];
+            int nk = 0;
             for (const int k : {kGrain, kLivestock, kFish})
-                if (has_choice[i][k]) kinds.push_back(k);
-            std::stable_sort(kinds.begin(), kinds.end(), [&](int p, int q) { return chosen[i][p].loss < chosen[i][q].loss; });
-            if (pass >= static_cast<int>(kinds.size())) continue;
+                if (has_choice[i][k]) kinds[nk++] = k;
+            if (pass >= nk) continue;
+            // Stable sort up to 3 elements by loss (exact match to std::stable_sort).
+            if (nk >= 2 && chosen[i][kinds[1]].loss < chosen[i][kinds[0]].loss) std::swap(kinds[0], kinds[1]);
+            if (nk == 3) {
+                if (chosen[i][kinds[2]].loss < chosen[i][kinds[1]].loss) std::swap(kinds[1], kinds[2]);
+                if (chosen[i][kinds[1]].loss < chosen[i][kinds[0]].loss) std::swap(kinds[0], kinds[1]);
+            }
             const int k = kinds[pass];
-            asks.push_back(Ask{static_cast<int32_t>(i), std::move(chosen[i][k]), k, food_left[i]});  // later passes read only its loss
+            asks.push_back(Ask{static_cast<int32_t>(i), chosen[i][k], k, food_left[i]});
         }
         if (asks.empty()) break;
         fill(asks);
-        const std::vector<int8_t> same = same_ways(asks);
+        const std::vector<ResolvedAsk> resolved = resolve_asks(asks);
         for (size_t j = 0; j < asks.size(); ++j) {
             const Ask &a = asks[j];
+            if (a.want <= 1e-9) continue;
             const double before = got[a.to][a.good];
-            carry(a, same[j]);
+            carry_resolved(a.to, a.c.supplier, a.good, a.want, a.c.loss, a.c.gift,
+                           resolved[j].hops, resolved[j].links, resolved[j].same_way);
             food_left[a.to] = std::max(0.0, food_left[a.to] - (got[a.to][a.good] - before));
         }
     }
@@ -2140,7 +2542,9 @@ void seasonal_trade(Ctx &x) {
             if (id >= static_cast<int32_t>(net.index.size())) continue;
             const int32_t to = net.index[id];
             if (to < 0 || s.groups[to].survival.mobile() || food_left[to] <= 1e-6) continue;
-            Ask best;
+            int32_t best_from = -1;
+            double best_loss = 1.0, best_want = 0.0;
+            std::vector<int32_t> best_hops, best_links;
             double delivered = 0.0;
             for (int32_t from_id : charter.members) {
                 if (from_id == id || from_id >= static_cast<int32_t>(net.index.size())) continue;
@@ -2150,27 +2554,29 @@ void seasonal_trade(Ctx &x) {
                 if (g.people != s.groups[to].people || g.survival.mobile() || !g.culture.uses(culture::kGranaries)) continue;
                 const double spare = std::min(g.econ.stock[kGrain], g.stores - 0.5 * g.population);
                 if (spare <= 1e-6) continue;
-                Choice option;
-                option.supplier = from;
-                option.hops = {from_id, id};
-                option.links = hop_links(x, net, option.hops, kGrain, true);
-                if (option.links.empty()) continue;
-                option.loss = route_loss(x, option.links, kGrain, true);
-                if (option.loss >= 1.0 - kMinDelivered) continue;
-                const double credit = std::min(food_left[to], spare * (1.0 - option.loss));
+                std::vector<int32_t> hops = {from_id, id};
+                std::vector<int32_t> links = hop_links(x, net, hops, kGrain, true);
+                if (links.empty()) continue;
+                const double loss = route_loss(x, links, kGrain, true);
+                if (loss >= 1.0 - kMinDelivered) continue;
+                const double credit = std::min(food_left[to], spare * (1.0 - loss));
                 if (credit <= delivered) continue;
                 delivered = credit;
-                best = {to, std::move(option), kGrain, credit / (1.0 - option.loss)};
+                best_from = from;
+                best_loss = loss;
+                best_want = credit / (1.0 - loss);
+                best_hops = std::move(hops);
+                best_links = std::move(links);
             }
             if (delivered <= 1e-6) continue;
-            carry(best);
+            carry_resolved(to, best_from, kGrain, best_want, best_loss, false, best_hops, best_links);
             food_left[to] -= delivered;
             RecordEntry e;
             e.kind = RecordKind::Trade;
             e.years = x.now;
             e.cause_record = charter.record;
             e.title = "Grain from the reserve";
-            e.text = s.groups[best.c.supplier].place + " sent " +
+            e.text = s.groups[best_from].place + " sent " +
                      thousands(std::round(delivered * 12.0)) + " person-months of grain after travel losses to " +
                      s.groups[to].place + ".";
             e.has_place = true;
@@ -2190,23 +2596,22 @@ void seasonal_trade(Ctx &x) {
             return r.from == source->id && r.to == target->id && r.good == kGrain && r.open && (!seeds || r.by_sea());
         });
         if (former == s.routes.end()) continue;
-        Choice option;
-        option.supplier = net.index[source->id];
-        option.hops = former->hops;
-        option.links = hop_links(x, net, option.hops, kGrain, true);
-        if (option.links.empty()) continue;
-        if (seeds && std::none_of(option.links.begin(), option.links.end(),
+        const int32_t supplier = net.index[source->id];
+        const std::vector<int32_t> hops = former->hops;
+        const std::vector<int32_t> links = hop_links(x, net, hops, kGrain, true);
+        if (links.empty()) continue;
+        if (seeds && std::none_of(links.begin(), links.end(),
             [&](int link) { return s.links[link].sea > 0.0; })) continue;
-        option.loss = route_loss(x, option.links, kGrain, true);
-        if (option.loss >= 1.0 - kMinDelivered) continue;
+        const double loss = route_loss(x, links, kGrain, true);
+        if (loss >= 1.0 - kMinDelivered) continue;
         const int receiver = net.index[target->id];
         const double spare = std::min(source->econ.stock[kGrain], source->stores - 0.75 * source->population);
         const double wanted = seeds ? std::max(1.0, target->population / 120.0) : food_left[receiver];
-        const double sent = std::min(spare, wanted / (1.0 - option.loss));
+        const double sent = std::min(spare, wanted / (1.0 - loss));
         if (sent <= 1e-6) continue;
-        if (seeds && sent * (1.0 - option.loss) < wanted - 1e-6) continue;
+        if (seeds && sent * (1.0 - loss) < wanted - 1e-6) continue;
         const double before = got[receiver][kGrain];
-        carry({receiver, std::move(option), kGrain, sent});
+        carry_resolved(receiver, supplier, kGrain, sent, loss, false, hops, links);
         const double arrived = got[receiver][kGrain] - before;
         if (arrived <= 1e-6) continue;
         food_left[receiver] = std::max(0.0, food_left[receiver] - arrived);
@@ -2224,14 +2629,19 @@ void seasonal_trade(Ctx &x) {
     }
     {
         std::vector<Ask> asks;
+        asks.reserve(n * 2);
         for (size_t i = 0; i < n; ++i)
             for (int ci = 0; ci < kCraftCount; ++ci) {
                 const int k = kCraftGoods[ci];
-                if (has_choice[i][k] && need[i][k] > 1e-6) asks.push_back(Ask{static_cast<int32_t>(i), std::move(chosen[i][k]), k, need[i][k]});
+                if (has_choice[i][k] && need[i][k] > 1e-6) asks.push_back(Ask{static_cast<int32_t>(i), chosen[i][k], k, need[i][k]});
             }
         fill(asks);
-        const std::vector<int8_t> same = same_ways(asks);
-        for (size_t j = 0; j < asks.size(); ++j) carry(asks[j], same[j]);
+        const std::vector<ResolvedAsk> resolved = resolve_asks(asks);
+        for (size_t j = 0; j < asks.size(); ++j) {
+            if (asks[j].want <= 1e-9) continue;
+            carry_resolved(asks[j].to, asks[j].c.supplier, asks[j].good, asks[j].want, asks[j].c.loss, asks[j].c.gift,
+                           resolved[j].hops, resolved[j].links, resolved[j].same_way);
+        }
     }
     // What each village now leaves to trade: a good an open route brings a good share of.
     for (size_t i = 0; i < n; ++i) {
@@ -2240,8 +2650,8 @@ void seasonal_trade(Ctx &x) {
         g.econ.buys = 0;
         for (int ci = 0; ci < kCraftCount; ++ci) {
             const int k = kCraftGoods[ci];
-            auto it = current.find(pack_pair_i32(g.id, k));
-            if (it == current.end() || !s.routes[it->second].open) continue;
+            const int32_t cur_ri = current[i * static_cast<size_t>(kKinds) + static_cast<size_t>(k)];
+            if (cur_ri < 0 || !s.routes[static_cast<size_t>(cur_ri)].open) continue;
             const double used = std::max(g.econ.last.used[k], 1e-9);
             if (g.econ.last.in[k] + g.econ.year.in[k] >= kBuyShare * used && got[i][k] > 0.0) g.econ.buys |= 1u << k;
         }
@@ -2251,15 +2661,14 @@ void seasonal_trade(Ctx &x) {
         return r.from >= static_cast<int32_t>(net.index.size()) || r.to >= static_cast<int32_t>(net.index.size()) ||
                net.index[r.from] < 0 || net.index[r.to] < 0;
     };
-    // Planetwide: each open route's way now, worked out side by side (reads only).
-    std::vector<std::vector<int32_t>> ways(s.routes.size());
-    std::vector<uint8_t> follows(s.routes.size(), 1);
+    // Planetwide: check each open route's way side by side without allocating per-route link vectors.
+    std::vector<uint8_t> broken_kind(s.routes.size(), 0);
     parallel_for(static_cast<int>(s.routes.size()), 16, [&](int begin, int end) {
         for (int ri = begin; ri < end; ++ri) {
             const Route &r = s.routes[ri];
             if (!r.open || gone(r) || frozen(r)) continue;
-            ways[ri] = hop_links(x, net, r.hops, r.good, s.groups[net.index[r.from]].econ.salt_met >= 0.5);
-            if (r.river > 0.0 && (r.carried_bits & 1u) == 0u) follows[ri] = follows_links(x, r, ways[ri]) ? 1 : 0;
+            broken_kind[static_cast<size_t>(ri)] =
+                check_route_broken(x, net, r, s.groups[net.index[r.from]].econ.salt_met >= 0.5);
         }
     }, 256);
     for (size_t ri = 0; ri < s.routes.size(); ++ri) {
@@ -2275,9 +2684,10 @@ void seasonal_trade(Ctx &x) {
         // A way that closed (storms, war, a village gone) closes its routes at once; a route that
         // carried nothing for a year closes too.
         const Group &from = s.groups[net.index[r.from]];
-        const std::vector<int32_t> &links = ways[ri];
-        const bool river_changed = r.river > 0.0 && (r.carried_bits & 1u) == 0u && !follows[ri];
-        const bool broken = links.size() + 1 != r.hops.size() || river_changed;
+        const uint8_t bk = broken_kind[ri];
+        const bool river_changed = r.river > 0.0 && (r.carried_bits & 1u) == 0u &&
+                                   (bk == 2 || (bk == 1 && !r.modes.empty()));
+        const bool broken = bk != 0;
         if (!broken && ((r.carried_bits & 0xFu) != 0u || x.now - r.since < 1.0)) continue;
         r.open = false;
         r.closed_years = x.now;
@@ -2405,7 +2815,6 @@ void append_surface_links(Ctx &x, const std::vector<int32_t> &sources, const std
         cache.road_cursor == added_roads.size() && cache.services_hash == services_hash &&
         cache.source_cells == sources && cache.source_ids == source_ids &&
         (!sea_only || (cache.sails == sails && cache.source_peoples == source_peoples))) {
-        s.links.insert(s.links.end(), cache.links.begin(), cache.links.end());
         return;
     }
 
@@ -2539,7 +2948,6 @@ void append_surface_links(Ctx &x, const std::vector<int32_t> &sources, const std
         cache.owner_cells.resize(sources.size());
         if (new_indices.empty() && cheaper_cells.empty()) {
             // Only inactive/mobile/merged groups were appended; links are identical.
-            s.links.insert(s.links.end(), cache.links.begin(), cache.links.end());
             return;
         }
         std::vector<int32_t> dirty_cells;
@@ -2651,7 +3059,6 @@ void append_surface_links(Ctx &x, const std::vector<int32_t> &sources, const std
         }
         cache.link_keys = std::move(merged_keys);
         cache.links = std::move(merged_links);
-        s.links.insert(s.links.end(), cache.links.begin(), cache.links.end());
         return;
     }
 
@@ -2714,7 +3121,6 @@ void append_surface_links(Ctx &x, const std::vector<int32_t> &sources, const std
         }
     }
     cache.valid = true;
-    s.links.insert(s.links.end(), cache.links.begin(), cache.links.end());
 }
 
 }  // namespace
@@ -2741,10 +3147,29 @@ void build_links(Ctx &x) {
     const CrossingServices services = services_of(s, x.world);
     const uint64_t services_hash = hash_crossing_services(services);
     x.world.set_crossing_services(&services);
-    append_surface_links(x, sources, source_ids, source_peoples, std::vector<uint8_t>(sources.size(), 0), services,
-                         services_hash, false);
-    if (std::any_of(sails.begin(), sails.end(), [](uint8_t sail) { return sail != 0; }))
-        append_surface_links(x, sources, source_ids, source_peoples, sails, services, services_hash, true);
+    x.world.warm_edge_cross_mask();
+    const bool any_sails = std::any_of(sails.begin(), sails.end(), [](uint8_t sail) { return sail != 0; });
+    const std::vector<uint8_t> no_sails(sources.size(), 0);
+    if (any_sails && parallel_threads() > 1) {
+        parallel_for(2, 2, [&](int begin, int end) {
+            for (int layer = begin; layer < end; ++layer) {
+                if (layer == 0)
+                    append_surface_links(x, sources, source_ids, source_peoples, no_sails, services, services_hash, false);
+                else
+                    append_surface_links(x, sources, source_ids, source_peoples, sails, services, services_hash, true);
+            }
+        }, 1);
+    } else {
+        append_surface_links(x, sources, source_ids, source_peoples, no_sails, services, services_hash, false);
+        if (any_sails)
+            append_surface_links(x, sources, source_ids, source_peoples, sails, services, services_hash, true);
+    }
+    const auto &land_links = x.world.trade_link_cache(0).links;
+    s.links.insert(s.links.end(), land_links.begin(), land_links.end());
+    if (any_sails) {
+        const auto &sea_links = x.world.trade_link_cache(1).links;
+        s.links.insert(s.links.end(), sea_links.begin(), sea_links.end());
+    }
     x.world.set_crossing_services(nullptr);
 }
 

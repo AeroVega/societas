@@ -13,6 +13,7 @@
 #include "societas/sim/powers.h"
 #include "societas/sim/society.h"
 #include "societas/sim/play.h"
+#include "societas/util/parallel.h"
 #include "society_internal.h"
 
 namespace societas {
@@ -1362,31 +1363,75 @@ void yearly_living(Ctx &x) {
                 h.bits |= g.tamed;
             }
         }
-        for (Group &g : s.groups) {
-            if (g.population <= 0.0 || (g.tamed & living::kAll) == living::kAll) continue;
-            living::Bits want = 0;
-            for (int k = 0; k < living::kKinds; ++k)
-                if (!((g.tamed >> k) & 1u) && living::fit_reach(world, k, g.cell) >= living::kUseFit) want |= living::bit(k);
-            if (!want) continue;
+        struct SpreadPick {
             living::Bits near = 0;
             std::array<double, living::kKinds> best_f{};
             std::array<int16_t, living::kKinds> best_a{};
-            auto offer = [&](const Held &h) {
+        };
+        const size_t n_groups = s.groups.size();
+        std::vector<SpreadPick> picks(n_groups);
+        auto scan_group = [&](size_t gi, std::vector<int32_t> &ring_buf) {
+            const Group &g = s.groups[gi];
+            if (g.population <= 0.0 || (g.tamed & living::kAll) == living::kAll) return;
+            if (g.merged && !reg_held.empty()) return;  // merged groups handled sequentially below
+            living::Bits want = 0;
+            for (int k = 0; k < living::kKinds; ++k)
+                if (!((g.tamed >> k) & 1u) && living::fit_reach(world, k, g.cell) >= living::kUseFit) want |= living::bit(k);
+            if (!want) return;
+            SpreadPick &pick = picks[gi];
+            const Vec3 pg = grid.center(g.cell);
+            world.rings_into(g.cell, reach, ring_buf);
+            for (const int32_t c : ring_buf) {
+                const int32_t slot = held_slot[static_cast<size_t>(c)];
+                if (slot < 0) continue;
+                const Held &h = held_list[static_cast<size_t>(slot)];
+                if (!(h.bits & want)) continue;
+                const double dp = dot(pg, grid.center(c));
+                if (dp < nb_cos_lo) continue;
+                if (dp <= nb_cos_hi && world.distance_km(g.cell, c) > living::kNeighbourKm) continue;
                 for (int k = 0; k < living::kKinds; ++k) {
                     if (!(((h.bits & want) >> k) & 1u)) continue;
                     const size_t i = static_cast<size_t>(k);
                     for (const int16_t a : {h.lo[i], h.hi[i]}) {
                         const double sh = living::strain_shift(a);
                         const double f = sh == 0.0 ? living::fit_at(world, k, g.cell) : living::fit_shifted(world, k, g.cell, sh);
-                        if (f >= living::kUseFit && f > best_f[i]) {
-                            best_f[i] = f;
-                            best_a[i] = a;
-                            near |= living::bit(k);
+                        if (f >= living::kUseFit && f > pick.best_f[i]) {
+                            pick.best_f[i] = f;
+                            pick.best_a[i] = a;
+                            pick.near |= living::bit(k);
                         }
                     }
                 }
-            };
+            }
+        };
+        parallel_for(static_cast<int>(n_groups), 16, [&](int begin, int end) {
+            std::vector<int32_t> ring_buf;
+            for (int gi = begin; gi < end; ++gi) scan_group(static_cast<size_t>(gi), ring_buf);
+        }, 32);
+        for (size_t gi = 0; gi < n_groups; ++gi) {
+            Group &g = s.groups[gi];
+            if (g.population <= 0.0 || (g.tamed & living::kAll) == living::kAll) continue;
+            SpreadPick &pick = picks[gi];
             if (g.merged && !reg_held.empty()) {
+                living::Bits want = 0;
+                for (int k = 0; k < living::kKinds; ++k)
+                    if (!((g.tamed >> k) & 1u) && living::fit_reach(world, k, g.cell) >= living::kUseFit) want |= living::bit(k);
+                if (!want) continue;
+                auto offer = [&](const Held &h) {
+                    for (int k = 0; k < living::kKinds; ++k) {
+                        if (!(((h.bits & want) >> k) & 1u)) continue;
+                        const size_t i = static_cast<size_t>(k);
+                        for (const int16_t a : {h.lo[i], h.hi[i]}) {
+                            const double sh = living::strain_shift(a);
+                            const double f = sh == 0.0 ? living::fit_at(world, k, g.cell) : living::fit_shifted(world, k, g.cell, sh);
+                            if (f >= living::kUseFit && f > pick.best_f[i]) {
+                                pick.best_f[i] = f;
+                                pick.best_a[i] = a;
+                                pick.near |= living::bit(k);
+                            }
+                        }
+                    }
+                };
                 const int32_t r = world.region_of(g.cell);
                 if (r >= 0 && static_cast<size_t>(r) < nr) {
                     if (reg_held[static_cast<size_t>(r)].bits & want) offer(reg_held[static_cast<size_t>(r)]);
@@ -1396,24 +1441,13 @@ void yearly_living(Ctx &x) {
                         if ((reg_held[nb].bits & want) && (lm < 0 || reg_lm[nb] == lm)) offer(reg_held[nb]);
                     }
                 }
-            } else {
-                const Vec3 pg = grid.center(g.cell);
-                for (const int32_t c : world.rings(g.cell, reach)) {
-                    const int32_t slot = held_slot[static_cast<size_t>(c)];
-                    if (slot < 0) continue;
-                    const Held &h = held_list[static_cast<size_t>(slot)];
-                    if (!(h.bits & want)) continue;
-                    const double dp = dot(pg, grid.center(c));
-                    if (dp < nb_cos_lo) continue;
-                    if (dp <= nb_cos_hi && world.distance_km(g.cell, c) > living::kNeighbourKm) continue;
-                    offer(h);
-                }
             }
+            if (!pick.near) continue;
             for (int k = 0; k < living::kKinds; ++k) {
-                if (!((near >> k) & 1u)) continue;
-                const double f = best_f[static_cast<size_t>(k)];
+                if (!((pick.near >> k) & 1u)) continue;
+                const double f = pick.best_f[static_cast<size_t>(k)];
                 if (unit(key_of(seed ^ 0x3B9Full, year, static_cast<uint64_t>(g.id), static_cast<uint64_t>(k))) < living::kNeighbourSpread * f)
-                    tame(x, g, k, false, &people_bits, best_a[static_cast<size_t>(k)]);
+                    tame(x, g, k, false, &people_bits, pick.best_a[static_cast<size_t>(k)]);
             }
         }
     }

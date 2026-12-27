@@ -8,6 +8,7 @@
 #include "societas/sim/living.h"
 #include "societas/sim/simulation.h"
 #include "societas/sim/wildlife.h"
+#include "societas/util/parallel.h"
 #include "society_internal.h"
 
 namespace societas {
@@ -149,6 +150,18 @@ std::vector<Pressure> pressure_of(Ctx &x) {
     const State &st = s.wildlife;
     const Table &t = *st.table;
     std::vector<Pressure> p(t.district.size());
+    int32_t top_people_id = 0;
+    for (const Lore &l : st.lore)
+        if (l.regard == Regard::Sacred) top_people_id = std::max(top_people_id, l.people);
+    std::vector<std::array<uint8_t, 2>> sacred_by_people(static_cast<size_t>(top_people_id) + 1, {0, 0});
+    for (const Lore &l : st.lore) {
+        if (l.regard != Regard::Sacred || l.people < 0) continue;
+        auto &sp = sacred_by_people[static_cast<size_t>(l.people)];
+        const uint8_t mark = static_cast<uint8_t>(l.species + 1);
+        if (sp[0] == mark || sp[1] == mark) continue;
+        if (!sp[0]) sp[0] = mark;
+        else if (!sp[1]) sp[1] = mark;
+    }
     for (const Group &g : s.groups) {
         if (g.population <= 0.0 || g.cell < 0) continue;
         const int d = t.parent[g.cell];
@@ -163,14 +176,14 @@ std::vector<Pressure> pressure_of(Ctx &x) {
         p[d].farmed += static_cast<float>(g.population * fields / land);
         const double grazing = g.way == Way::Herding ? 0.12 : (g.tamed & (living::bit(living::kHillFlock) | living::bit(living::kGreatGrazer) | living::bit(living::kColdHerd))) ? 0.012 : 0.0;
         p[d].grazed += static_cast<float>(g.population * grazing / land);
-        if (g.people >= 0 && !p[d].spare[1])
-            for (auto l = std::lower_bound(st.lore.begin(), st.lore.end(), g.people, [](const Lore &a, int32_t id) { return a.people < id; });
-                 l != st.lore.end() && l->people == g.people; ++l) {
-                if (l->regard != Regard::Sacred) continue;
-                const uint8_t mark = static_cast<uint8_t>(l->species + 1);
+        if (g.people >= 0 && g.people <= top_people_id && !p[d].spare[1]) {
+            const auto &sp = sacred_by_people[static_cast<size_t>(g.people)];
+            for (const uint8_t mark : sp) {
+                if (!mark) break;
                 if (p[d].spare[0] == mark || p[d].spare[1] == mark) continue;
                 (p[d].spare[0] ? p[d].spare[1] : p[d].spare[0]) = mark;
             }
+        }
     }
     for (Pressure &q : p) {
         q.farmed = std::min(q.farmed, 0.92f);
@@ -518,17 +531,94 @@ void spread_lines(Ctx &x) {
         }
     };
     const int reach = std::max(1, static_cast<int>(std::ceil(living::kNeighbourKm / (std::sqrt(4.0 * kPi / x.world.grid().cell_count()) * x.world.radius_km()))));
-    std::vector<uint8_t> near_carrier(static_cast<size_t>(n_cells), 0);
-    for (const int32_t cc : carrier_cells)
-        for (const int32_t c : x.world.rings(cc, reach)) near_carrier[static_cast<size_t>(c)] = 1;
-    for (size_t i = 0; i < s.groups.size(); ++i) {
-        Group &g = s.groups[i];
-        if (g.population <= 0.0 || g.cell < 0 || g.cell >= n_cells || !near_carrier[static_cast<size_t>(g.cell)]) continue;
-        for (const int32_t c : x.world.rings(g.cell, reach)) {
-            const int32_t slot = cell_slot[static_cast<size_t>(c)];
-            if (slot < 0) continue;
-            for (const size_t j : at_lists[static_cast<size_t>(slot)])
-                if (j != i) pass(j, i, s.groups[j].people == g.people ? 0.012 : 0.005, 1);
+    std::vector<uint8_t> near_carrier;
+    if (carrier_cells.size() * 4 < s.groups.size()) {
+        near_carrier.assign(static_cast<size_t>(n_cells), 0);
+        std::vector<int32_t> ring_buf;
+        for (const int32_t cc : carrier_cells) {
+            x.world.rings_into(cc, reach, ring_buf);
+            for (const int32_t c : ring_buf) near_carrier[static_cast<size_t>(c)] = 1;
+        }
+    }
+    struct SpreadHit {
+        size_t from_i;
+        uint8_t species;
+        int16_t line;
+    };
+    const size_t ng = s.groups.size();
+    std::vector<std::vector<SpreadHit>> hits(ng);
+    parallel_for(static_cast<int>(ng), 16, [&](int begin, int end) {
+        std::vector<int32_t> ring_buf;
+        for (size_t i = static_cast<size_t>(begin); i < static_cast<size_t>(end); ++i) {
+            const Group &g = s.groups[i];
+            if (g.population <= 0.0 || g.cell < 0 || g.cell >= n_cells) continue;
+            if (!near_carrier.empty() && !near_carrier[static_cast<size_t>(g.cell)]) continue;
+            if (g.id < 0 || g.id > top_id) continue;
+            const int32_t fb = folk_idx[static_cast<size_t>(g.id)];
+            if (fb < 0) continue;
+            const Folk &b = st.folk[static_cast<size_t>(fb)];
+            if (bred_kinds(b) >= hands_for(g)) continue;
+            const LandYield &yg = x.world.land(g.cell);
+            x.world.rings_into(g.cell, reach, ring_buf);
+            for (const int32_t c : ring_buf) {
+                const int32_t slot = cell_slot[static_cast<size_t>(c)];
+                if (slot < 0) continue;
+                for (const size_t j : at_lists[static_cast<size_t>(slot)]) {
+                    if (j == i) continue;
+                    const Group &from = s.groups[j];
+                    const int32_t fa = folk_idx[static_cast<size_t>(from.id)];
+                    if (fa < 0) continue;
+                    const double chance = from.people == g.people ? 0.012 : 0.005;
+                    const Folk &a = st.folk[static_cast<size_t>(fa)];
+                    for (const Keep &k : a.keeps) {
+                        if (!carried(k)) continue;
+                        const Animal &sp = species(k.species);
+                        const bool yard = sp.diet != Diet::Meat && sp.size != kLarge;
+                        if (yard && g.survival.home != Home::Village) continue;
+                        auto it = std::find_if(b.keeps.begin(), b.keeps.end(), [&](const Keep &q) { return q.species == k.species; });
+                        if (it != b.keeps.end() && it->bond >= 1.0f) continue;
+                        const double land = keeps_well(k.species, yg);
+                        if (land < 0.2) continue;
+                        if (from.people != g.people && leaning_to(x.world.seed(), g.people, k.species) < kNotForUs) continue;
+                        if (unit(key_of(seed ^ 1ull, year, static_cast<uint64_t>(g.id), static_cast<uint64_t>(from.id) * 64 + k.species)) >= chance * land)
+                            continue;
+                        hits[i].push_back({j, k.species, k.line});
+                    }
+                }
+            }
+        }
+    }, 32);
+    for (size_t i = 0; i < ng; ++i) {
+        if (hits[i].empty()) continue;
+        Group &to = s.groups[i];
+        const int32_t fb = folk_idx[static_cast<size_t>(to.id)];
+        if (fb < 0) continue;
+        Folk &b = st.folk[static_cast<size_t>(fb)];
+        for (const SpreadHit &h : hits[i]) {
+            if (bred_kinds(b) >= hands_for(to)) break;
+            auto it = std::find_if(b.keeps.begin(), b.keeps.end(), [&](const Keep &q) { return q.species == h.species; });
+            if (it != b.keeps.end() && it->bond >= 1.0f) continue;
+            if (it == b.keeps.end()) it = b.keeps.insert(b.keeps.end(), Keep{h.species});
+            it->bond = 1.0f;
+            it->stock = 0.15f;
+            it->lean = 0.0f;
+            const Group &from = s.groups[h.from_i];
+            int32_t line = h.line;
+            if (from.people != to.people) {
+                line = own_line(st, to.people, h.species);
+                if (line < 0) {
+                    line = new_line(x, to, h.species, h.line);
+                    if (minor_ready(st, x.now)) {
+                        const Animal &sp = species(h.species);
+                        st.told = static_cast<float>(x.now);
+                        write(x, &to, RecordKind::Culture, sentence(who(x, to.people)) + " keep " + sp.plural,
+                              "They came to " + (to.name.empty() ? to.place : to.name) + " from " + who(x, from.people) + ", whose people bred them first. Here they are called " +
+                                  st.lines[static_cast<size_t>(line)].name + ".",
+                              "Their neighbours kept them, and this land can feed them.", "They give " + gives(h.species) + ".", false);
+                    }
+                }
+            }
+            it->line = static_cast<int16_t>(line);
         }
     }
     for (const TradeLink &l : s.links) {

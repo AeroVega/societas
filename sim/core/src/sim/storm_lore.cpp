@@ -3,9 +3,11 @@
 
 #include <algorithm>
 #include <cmath>
+#include <unordered_map>
 
 #include "society_internal.h"
 #include "societas/sim/eon.h"
+#include "societas/util/parallel.h"
 
 namespace societas {
 
@@ -156,15 +158,21 @@ std::vector<Due> strikes_between(const Society &s, const SocietyWorld &world, do
         Vec3 at;
         double cos_reach;
     };
-    std::vector<Cap> caps;
+    struct ActiveStorm {
+        const storms::Storm *st;
+        std::vector<Cap> caps;
+    };
+    std::vector<storms::SeasonRef> lots;
+    std::vector<ActiveStorm> active;
     const int64_t first = static_cast<int64_t>(std::floor(from * 4.0));
     const int64_t back = std::min<int64_t>(8, static_cast<int64_t>(std::ceil(storms::kCycloneDays / (year_days * 0.25))));
     const int64_t last = static_cast<int64_t>(std::ceil(to * 4.0)) - 1;
     for (int64_t index = first - back; index <= last; ++index) {
-        const auto lot = regime->season(index);
+        auto lot = regime->season(index);
+        bool keep = false;
         for (const storms::Storm &st : lot->storms) {
             if (st.peak_ms < kHarmMs || st.end_years <= from || st.start_years >= to) continue;
-            caps.clear();
+            std::vector<Cap> caps;
             for (size_t i = 0; i + 1 < st.track.size(); i += kStretch) {
                 const size_t end = std::min(i + kStretch, st.track.size() - 1);
                 Vec3 c{0.0, 0.0, 0.0};
@@ -183,14 +191,49 @@ std::vector<Due> strikes_between(const Society &s, const SocietyWorld &world, do
                 reach += (share * wide + 30.0) / radius_km;
                 if (angle_between(c, middle) <= reach + spread) caps.push_back({c, std::cos(std::min(reach, kPi))});
             }
-            if (caps.empty()) continue;
-            for (size_t i = 0; i < at.size(); ++i) {
-                if (std::none_of(caps.begin(), caps.end(), [&](const Cap &c) { return dot(at[i], c.at) >= c.cos_reach; })) continue;
-                const Passing p = passing(st, at[i], year_days, radius_km);
-                if (p.wind_ms <= 0.0f || p.years < from || p.years >= to) continue;
-                out.push_back(Due{p.years, st.id, s.groups[i].id, p.wind_ms, p.from, p.from_sea});
+            if (!caps.empty()) {
+                keep = true;
+                active.push_back({&st, std::move(caps)});
             }
         }
+        if (keep) lots.push_back(std::move(lot));
+    }
+    if (active.empty()) return out;
+    const size_t n_groups = at.size();
+    const int chunks = (n_groups >= 64 && parallel_threads() > 1) ? std::min(16, parallel_threads() * 2) : 1;
+    if (chunks <= 1) {
+        for (const ActiveStorm &as : active) {
+            for (size_t i = 0; i < n_groups; ++i) {
+                if (std::none_of(as.caps.begin(), as.caps.end(), [&](const Cap &c) { return dot(at[i], c.at) >= c.cos_reach; }))
+                    continue;
+                const Passing p = passing(*as.st, at[i], year_days, radius_km);
+                if (p.wind_ms <= 0.0f || p.years < from || p.years >= to) continue;
+                out.push_back(Due{p.years, as.st->id, s.groups[i].id, p.wind_ms, p.from, p.from_sea});
+            }
+        }
+    } else {
+        std::vector<std::vector<Due>> local(static_cast<size_t>(chunks));
+        parallel_for(chunks, chunks, [&](int cb, int ce) {
+            for (int ci = cb; ci < ce; ++ci) {
+                const size_t begin = static_cast<size_t>(ci) * n_groups / static_cast<size_t>(chunks);
+                const size_t end = static_cast<size_t>(ci + 1) * n_groups / static_cast<size_t>(chunks);
+                auto &dst = local[static_cast<size_t>(ci)];
+                for (const ActiveStorm &as : active) {
+                    for (size_t i = begin; i < end; ++i) {
+                        const Vec3 &pos = at[i];
+                        if (std::none_of(as.caps.begin(), as.caps.end(), [&](const Cap &c) { return dot(pos, c.at) >= c.cos_reach; }))
+                            continue;
+                        const Passing p = passing(*as.st, pos, year_days, radius_km);
+                        if (p.wind_ms <= 0.0f || p.years < from || p.years >= to) continue;
+                        dst.push_back(Due{p.years, as.st->id, s.groups[i].id, p.wind_ms, p.from, p.from_sea});
+                    }
+                }
+            }
+        }, 1);
+        size_t total = 0;
+        for (const auto &v : local) total += v.size();
+        out.reserve(total);
+        for (auto &v : local) out.insert(out.end(), v.begin(), v.end());
     }
     std::sort(out.begin(), out.end(), [](const Due &a, const Due &b) {
         return a.years != b.years ? a.years < b.years : a.storm != b.storm ? a.storm < b.storm : a.group < b.group;
@@ -383,13 +426,6 @@ void storm_voice(Ctx &x, const Group &g, const std::string &text, const std::str
     if (s.voices.size() > chronicles::kKept) s.voices.erase(s.voices.begin());
 }
 
-double population_of(const Society &s, int32_t people) {
-    double n = 0.0;
-    for (const Group &g : s.groups)
-        if (g.people == people) n += g.population;
-    return n;
-}
-
 bool can_build(const Society &s, int32_t people) {
     if (const People *p = s.people_of(people))
         if (p->culture.polity != culture::Polity::Bands) return true;
@@ -457,11 +493,42 @@ void built_entry(Ctx &x, Lore &l, const Group *g) {
     l.built_record = s.add(e).id;
 }
 
+struct ApplyCache {
+    std::vector<int32_t> group_idx;
+    std::unordered_map<int32_t, size_t> hits_idx;
+    std::unordered_map<int32_t, double> people_pop;
+    std::unordered_map<int32_t, std::string> people_who;
+    explicit ApplyCache(const Ctx &x) {
+        const Society &s = x.s;
+        int32_t max_gid = -1;
+        for (const Group &g : s.groups) max_gid = std::max(max_gid, g.id);
+        if (max_gid >= 0) {
+            group_idx.assign(static_cast<size_t>(max_gid) + 1, -1);
+            for (size_t i = 0; i < s.groups.size(); ++i)
+                if (s.groups[i].id >= 0) group_idx[static_cast<size_t>(s.groups[i].id)] = static_cast<int32_t>(i);
+        }
+        hits_idx.reserve(s.stormlore.hits.size() * 2 + 16);
+        for (size_t i = 0; i < s.stormlore.hits.size(); ++i) hits_idx[s.stormlore.hits[i].group] = i;
+        people_pop.reserve(s.peoples.size() * 2 + 8);
+        for (const Group &g : s.groups) people_pop[g.people] += g.population;
+    }
+    Group *group_of(Society &s, int32_t id) const {
+        if (id < 0 || id >= static_cast<int32_t>(group_idx.size())) return nullptr;
+        const int32_t gi = group_idx[static_cast<size_t>(id)];
+        return gi >= 0 ? &s.groups[static_cast<size_t>(gi)] : nullptr;
+    }
+    const std::string &who_fast(const Ctx &x, int32_t people) {
+        auto [it, inserted] = people_who.emplace(people, std::string());
+        if (inserted) it->second = who(x, people);
+        return it->second;
+    }
+};
+
 // One storm at one village.
-void apply(Ctx &x, const storm_lore::Due &due) {
+void apply(Ctx &x, const storm_lore::Due &due, ApplyCache &cache) {
     Society &s = x.s;
     SocietyWorld &world = x.world;
-    Group *g = s.group(due.group);
+    Group *g = cache.group_of(s, due.group);
     if (!g || g->founded_years > due.years || g->population <= 0.0) return;
     const storm_lore::Exposure ex = storm_lore::exposure_of(s, world, *g);
     Lore &l = lore_for(s, g->people);
@@ -500,15 +567,18 @@ void apply(Ctx &x, const storm_lore::Due &due) {
         g->population -= dead;
         s.year_deaths += dead;
         lose_people(s, *g, dead, 0.0);
+        cache.people_pop[g->people] -= dead;
     }
     if (d.severity > 0.1) g->culture.need[culture::kGranaries] += static_cast<float>(0.2 * d.severity);
     if (d.severity > 0.2) g->culture.need[culture::kMasonry] += static_cast<float>(0.2 * d.severity);
 
     if (d.crop > 0.0 || d.catch_ > 0.0) {
         storm_lore::Hit *h = nullptr;
-        for (storm_lore::Hit &k : s.stormlore.hits)
-            if (k.group == g->id) h = &k;
-        if (!h) {
+        const auto hit = cache.hits_idx.find(g->id);
+        if (hit != cache.hits_idx.end()) {
+            h = &s.stormlore.hits[hit->second];
+        } else {
+            cache.hits_idx[g->id] = s.stormlore.hits.size();
             s.stormlore.hits.push_back({g->id, 0.0f, 0.0f});
             h = &s.stormlore.hits.back();
         }
@@ -574,9 +644,7 @@ void apply(Ctx &x, const storm_lore::Due &due) {
     if (s.stormlore.recent.size() > storm_lore::kMaxRecent) s.stormlore.recent.erase(s.stormlore.recent.begin());
 
     // The record: a storm is one entry for a people, however many of its villages it reached.
-    const std::string them = who(x, g->people);
     const Vec3 at = world.grid().center(g->cell);
-    const double all = population_of(s, g->people);
     RecordEntry *told = l.tally_record >= 0 ? s.entry(l.tally_record) : nullptr;
     if (!told && l.tally_record < 0) {
         // Measured against the villages it reached, not the whole people, so a great people's storms are told too.
@@ -588,6 +656,7 @@ void apply(Ctx &x, const storm_lore::Due &due) {
         const bool due_one = since >= (ready ? storm_lore::kReadyStoryYears : storm_lore::kStoryYears) ||
                              (since >= 6.0 && (l.tally_dead >= std::max(20.0, 0.03 * l.tally_people) || (worst && l.tally_severity >= 0.3)));
         if ((deadly || ruinous || first_great) && due_one) {
+            const std::string &them = cache.who_fast(x, g->people);
             RecordEntry e;
             e.years = due.years;
             e.kind = RecordKind::Storm;
@@ -621,6 +690,7 @@ void apply(Ctx &x, const storm_lore::Due &due) {
         }
     }
     if (told) {
+        const std::string &them = cache.who_fast(x, g->people);
         const bool ready = l.tally_know >= storm_lore::kLearnedKnow && l.learned_record >= 0;
         told->text = std::string(ready ? "The signs were seen in time. " : "") + "The wind " +
                      (l.tally_severity >= 0.6 ? "tore down houses and trees" : "stripped roofs and flattened the fields") + " in " +
@@ -637,7 +707,7 @@ void apply(Ctx &x, const storm_lore::Due &due) {
         // Food ahead in the villages it reached, as it stood and less what the storm took.
         double ahead = 0.0, fed = 0.0;
         for (const storm_lore::Strike &k : s.stormlore.recent) {
-            const Group *v = k.storm == due.storm && k.people == g->people ? s.group(k.group) : nullptr;
+            const Group *v = k.storm == due.storm && k.people == g->people ? cache.group_of(s, k.group) : nullptr;
             if (!v) continue;
             ahead += static_cast<double>(v->food_year) * v->population;
             fed += v->population;
@@ -646,6 +716,7 @@ void apply(Ctx &x, const storm_lore::Due &due) {
         told->after_food_year = std::max(0.0, told->before_food_year - l.tally_lost / std::max(1.0, static_cast<double>(l.tally_people)));
         told->updated_years = due.years;
         // Time stops only for the exceptional.
+        const double all = cache.people_pop[g->people];
         if (!l.tally_told && l.tally_dead >= std::max(25.0, 0.03 * all)) {
             l.tally_told = true;
             news::Event ev;
@@ -670,6 +741,7 @@ void apply(Ctx &x, const storm_lore::Due &due) {
     // The storm that took the village.
     // (Deaths are rare now: a handful from one village, or one as the sea comes right over it, is a night to tell.)
     if (dead >= std::max(4.0, 0.015 * n) || (ex.surge > 0.0 && d.severity >= 0.7 && dead >= 1.0)) {
+        const std::string &them = cache.who_fast(x, g->people);
         BeastStory story;
         story.title = "The night the sea took " + town(*g);
         story.story = "At " + town(*g) + " the wind rose in the night and the sea came over the houses. By morning there was little left, and " +
@@ -708,11 +780,20 @@ void apply_strikes(Ctx &x, double until) {
         st.due_next_group = s.next_group;
     }
     const double was = x.now, done = st.done_years;
+    bool any = false;
+    for (const storm_lore::Due &due : st.due) {
+        if (due.years <= done) continue;
+        if (due.years > until) break;
+        any = true;
+        break;
+    }
+    if (!any) return;
+    ApplyCache cache(x);
     for (const storm_lore::Due &due : st.due) {
         if (due.years <= done) continue;
         if (due.years > until) break;
         x.now = due.years;
-        apply(x, due);
+        apply(x, due, cache);
         st.done_years = due.years;
     }
     x.now = was;

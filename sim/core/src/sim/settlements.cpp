@@ -380,9 +380,24 @@ TakenLand taken_land(const Society &s) {
     TakenLand t;
     t.cells = group_cells(s);
     t.established = s.cultivation && s.season >= founding::kPioneerYears * people::kSeasons;
+    int32_t max_cell = -1;
+    if (!t.cells.empty()) max_cell = t.cells.back();
     for (const Group &g : s.groups)
-        if (g.rank >= static_cast<int>(SettlementLevel::Town) && g.population > 0.0) t.markets.push_back(g.cell);
+        if (g.rank >= static_cast<int>(SettlementLevel::Town) && g.population > 0.0) {
+            t.markets.push_back(g.cell);
+            max_cell = std::max(max_cell, g.cell);
+        }
     std::sort(t.markets.begin(), t.markets.end());
+    if (max_cell >= 0) {
+        t.counts.assign(static_cast<size_t>(max_cell) + 1, 0);
+        for (const int32_t c : t.cells)
+            if (c >= 0) ++t.counts[static_cast<size_t>(c)];
+        if (!t.markets.empty()) {
+            t.market_mask.assign(static_cast<size_t>(max_cell) + 1, 0);
+            for (const int32_t c : t.markets)
+                if (c >= 0) t.market_mask[static_cast<size_t>(c)] = 1;
+        }
+    }
     return t;
 }
 
@@ -395,7 +410,7 @@ bool open_to_settlers(SocietyWorld &world, const TakenLand &taken, int cell) {
         const int c = grid.neighbor(e);
         if (!taken.holds(c)) continue;
         ++neighbours;
-        by_market = by_market || std::binary_search(taken.markets.begin(), taken.markets.end(), c);
+        by_market = by_market || taken.has_market(c);
     }
     const int room = elbow_room(world.land(cell), world.travel(cell), taken.established, by_market);
     if (neighbours > std::max(room, 0)) return false;
@@ -432,7 +447,7 @@ double founding_draw(SocietyWorld &world, const TakenLand &taken, int cell) {
     if (world.road(cell)) draw *= kRoadDraw;
     if (taken.markets.empty() || days >= kHardDays) return draw;
     const HexGrid &grid = world.grid();
-    const auto market = [&](int c) { return std::binary_search(taken.markets.begin(), taken.markets.end(), c); };
+    const auto market = [&](int c) { return taken.has_market(c); };
     bool near = false;
     for (int e = grid.neighbor_begin(cell); e < grid.neighbor_end(cell); ++e) {
         const int c = grid.neighbor(e);

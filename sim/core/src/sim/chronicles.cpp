@@ -3,10 +3,13 @@
 
 #include <algorithm>
 #include <cmath>
+#include <deque>
 #include <initializer_list>
 #include <limits>
 #include <optional>
 #include <string_view>
+#include <unordered_map>
+#include <unordered_set>
 
 #include "society_internal.h"
 
@@ -400,32 +403,76 @@ std::string neighbour_of(Ctx &x, int32_t people) {
     return "";
 }
 
-bool spoke_lately(const Society &s, int32_t group, VoiceTopic t, double now, double years) {
-    for (auto it = s.voices.rbegin(); it != s.voices.rend() && now - it->years < years; ++it)
-        if (it->group == group && it->topic == t) return true;
-    return false;
-}
+struct VoiceIndex {
+    std::unordered_map<int32_t, std::vector<size_t>> by_group;
+    explicit VoiceIndex(const Society &s) {
+        by_group.reserve(s.voices.size() + 8);
+        for (size_t i = 0; i < s.voices.size(); ++i) by_group[s.voices[i].group].push_back(i);
+    }
+    bool spoke_lately(const Society &s, int32_t group, VoiceTopic t, double now, double years) const {
+        const auto it = by_group.find(group);
+        if (it == by_group.end()) return false;
+        const auto &list = it->second;
+        for (auto ri = list.rbegin(); ri != list.rend(); ++ri) {
+            const Voice &v = s.voices[*ri];
+            if (now - v.years >= years) break;
+            if (v.topic == t) return true;
+        }
+        return false;
+    }
+    bool group_used_text(const Society &s, int32_t group, std::string_view text) const {
+        const auto it = by_group.find(group);
+        if (it == by_group.end()) return false;
+        for (const size_t idx : it->second)
+            if (s.voices[idx].text == text) return true;
+        return false;
+    }
+};
+
+struct FastSvHash {
+    size_t operator()(std::string_view sv) const noexcept {
+        const size_t len = sv.size();
+        uint64_t h = static_cast<uint64_t>(len) * 0x9E3779B97F4A7C15ull;
+        if (len > 0) {
+            auto load8 = [&](size_t off) {
+                uint64_t v = 0;
+                const size_t take = std::min<size_t>(8, len - off);
+                for (size_t i = 0; i < take; ++i)
+                    v |= static_cast<uint64_t>(static_cast<uint8_t>(sv[off + i])) << (8 * i);
+                return v;
+            };
+            h ^= load8(0) * 0xbf58476d1ce4e5b9ull;
+            if (len > 8) h ^= load8(len / 2) * 0x94d049bb133111ebull;
+            if (len > 16) h ^= load8(len - 8) * 0x517cc1b727220a95ull;
+        }
+        h ^= h >> 30;
+        h *= 0xbf58476d1ce4e5b9ull;
+        return static_cast<size_t>(h ^ (h >> 31));
+    }
+};
+
+using SeasonTextSet = std::unordered_set<std::string_view, FastSvHash>;
 
 // True if this exact quote was already spoken at this group (in the kept voices)
 // or by another candidate already chosen this season.
-bool quote_used(const Society &s, int32_t group, std::string_view text, const std::vector<std::string> &season_texts) {
-    for (const std::string &st : season_texts)
-        if (st == text) return true;
-    for (auto it = s.voices.rbegin(); it != s.voices.rend(); ++it)
-        if (it->group == group && it->text == text) return true;
-    return false;
+bool quote_used(const Society &s, const VoiceIndex &vidx, int32_t group, std::string_view text,
+                const SeasonTextSet &season_text_set) {
+    if (season_text_set.find(text) != season_text_set.end()) return true;
+    return vidx.group_used_text(s, group, text);
 }
 
-std::string pick_fresh_text(const Society &s, VoiceTopic t, VoiceRole &r, uint64_t key, const Group &g,
-                            const std::string &neighbours, int season, const std::vector<std::string> &season_texts) {
+std::string pick_fresh_text(const Society &s, const VoiceIndex &vidx, VoiceTopic t, VoiceRole &r, uint64_t key, const Group &g,
+                            const std::string &neighbours, int season,
+                            const SeasonTextSet &season_text_set) {
     const VoiceRole base_role = r;
     // Search while the line options are alive. Allocate only the line we keep.
     const auto find_fresh = [&](VoiceRole role, uint64_t attempts, bool allow_first_empty) {
         return select_line(t, role, g, neighbours, season, [&](std::initializer_list<std::string_view> lines)
                                -> std::optional<std::string> {
-            for (uint64_t k = 0; k < attempts; ++k) {
+            const uint64_t limit = std::min<uint64_t>(attempts, static_cast<uint64_t>(lines.size()));
+            for (uint64_t k = 0; k < limit; ++k) {
                 const std::string_view line = lines.begin()[(key + k) % lines.size()];
-                if ((!line.empty() || (allow_first_empty && k == 0)) && !quote_used(s, g.id, line, season_texts))
+                if ((!line.empty() || (allow_first_empty && k == 0)) && !quote_used(s, vidx, g.id, line, season_text_set))
                     return std::string(line);
             }
             return std::nullopt;
@@ -545,13 +592,30 @@ void seasonal_voices(Ctx &x) {
     const uint64_t seed = world.seed();
     const double repeat = chronicles::kRepeatYears;
     std::vector<Candidate> cands;
-    std::vector<std::string> season_texts;
+    std::deque<std::string> season_texts;
+    SeasonTextSet season_text_set;
+    season_text_set.reserve(256);
+    const VoiceIndex vidx(s);
+    auto spoke_lately = [&](const Society &so, int32_t group, VoiceTopic t, double now, double years) {
+        return vidx.spoke_lately(so, group, t, now, years);
+    };
+    std::unordered_map<int32_t, const Problem *> problem_by_id;
+    problem_by_id.reserve(s.problems.size() * 2 + 8);
+    for (const Problem &p : s.problems) problem_by_id[p.id] = &p;
+    std::unordered_map<int32_t, std::string> neighbour_cache;
+    neighbour_cache.reserve(s.peoples.size() + 8);
+    auto neighbour_fast = [&](int32_t people) -> const std::string & {
+        auto [it, inserted] = neighbour_cache.emplace(people, std::string());
+        if (inserted) it->second = neighbour_of(x, people);
+        return it->second;
+    };
 
     // Troubles: each group in one speaks of it, as it sees it.
     // (Simulation Pace, path 3: no voice comes from an aggregate's villages.)
     for (const Group &g : s.groups) {
-        if (g.merged) continue;
-        const Problem *p = s.problem(g.problem);
+        if (g.merged || g.problem < 0) continue;
+        const auto pit = problem_by_id.find(g.problem);
+        const Problem *p = pit != problem_by_id.end() ? pit->second : nullptr;
         if (!p || p->stage == ProblemStage::Over) continue;
         const VoiceTopic t = topic_of(world, *p, g);
         const bool signs = p->stage == ProblemStage::Signs;
@@ -565,12 +629,13 @@ void seasonal_voices(Ctx &x) {
         Candidate c;
         c.key = key;
         c.priority = (1.0 + static_cast<double>(p->stage)) * (1.0 + std::log10(std::max(10.0, g.population)));
-        c.neighbours = neighbour_of(x, g.people);
+        c.neighbours = neighbour_fast(g.people);
         const int season = s.season_of_year();
-        const std::string fresh = pick_fresh_text(s, t, r, key >> 8, g, c.neighbours, season, season_texts);
+        const std::string fresh = pick_fresh_text(s, vidx, t, r, key >> 8, g, c.neighbours, season, season_text_set);
         c.v = base(x, g, t, r, key);
         c.v.text = fresh;
         season_texts.push_back(fresh);
+        season_text_set.insert(season_texts.back());
         c.v.truth = p->cause;
         c.v.problem = p->id;
         c.can_mislead = true;
@@ -683,13 +748,22 @@ void seasonal_voices(Ctx &x) {
         }
     }
     // Stories: an elder near the place a story is about tells it now and then.
+    const double inv_radius = 1.0 / world.radius_km();
+    const HexGrid &grid = world.grid();
     for (const Myth &m : s.myths) {
         if (x.now - m.told_years < 12.0) continue;
+        const double limit_km = m.radius_km + 150.0;
+        const double limit_rad = limit_km * inv_radius;
+        const double cos_lo = std::cos(std::min(kPi, limit_rad + 1e-9));
         const Group *g = nullptr;
-        for (const Group &gg : s.groups)
-            if (gg.people == m.people && world.distance_km(m.place, world.grid().center(gg.cell)) <= m.radius_km + 150.0 &&
-                (!g || gg.population > g->population))
-                g = &gg;
+        for (const Group &gg : s.groups) {
+            if (gg.people != m.people) continue;
+            if (g && gg.population <= g->population) continue;
+            const Vec3 &pos = grid.center(gg.cell);
+            const double dp = dot(m.place, pos);
+            if (dp < cos_lo) continue;
+            if (world.distance_km(m.place, pos) <= limit_km) g = &gg;
+        }
         if (!g || spoke_lately(s, g->id, VoiceTopic::Myth, x.now, 6.0)) continue;
         const uint64_t key = key_of(seed, static_cast<uint64_t>(s.season), static_cast<uint64_t>(m.id), 0x3717ull);
         Candidate c;

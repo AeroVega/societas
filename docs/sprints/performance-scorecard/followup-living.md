@@ -60,13 +60,38 @@ Full planetwide simulation at 10–30 years/s is CPU-bound on late-game worlds (
 - **Fast-jump execution (`SimRunner`):** While `sim_->jumping()` is active (after publishing the initial jump-start snapshot so the UI enters jumping state cleanly), `SimRunner::loop()` skips intermediate heavy `build_snapshot()` calls and the 30 Hz wall-clock sleep, stepping year-by-year back-to-back while updating a lightweight `JumpProgress` struct after every year. `SimCore::jump_progress()` lets the UI animate the clock, progress bar, population, and live throughput at full frame rate with zero GPU texture or 3D scene churn mid-jump, then publishes one full snapshot when the jump finishes or is stopped early.
 - **Explicit time-bar UX:** Added a `Jump` dropdown (`10 / 30 / 100 years` in Sandbox; earned `30 years` in Chronicles) and `Stop jump` control directly in the top time bar alongside the live speed controls, plus multi-duration jump buttons and live throughput readout on the Generations page.
 
-### In-game 30-year Time Jump measurements (`--jump-bench=30`, 2560 × 1440, close view)
+### In-game 30-year and 100-year Time Jump measurements (`--jump-bench`, 2560 × 1440, close view)
 
-| World (30-year jump) | Wall time | Effective pace | Snapshots published | Avg / p95 / p99 frame ms | >33 ms hitches (count / ms) |
-|---|---:|---:|---:|---:|---:|
-| `seed1_y550` (397 settlements, 517k pop) | 1.26 s | 23.90 yrs/s | 2 | 6.71 / 7.24 / 25.13 ms | 1 / 148 ms (final settle) |
-| `seed1_y950` (1,794 settlements, 6.96M pop) | 4.51 s | 6.66 yrs/s | 2 | 6.22 / 6.80 / 8.90 ms | 2 / 198 ms (start + final settle) |
-| `seed1_y1300` (2,361 settlements, 14.39M pop) | 5.88 s | 5.11 yrs/s | 2 | 6.23 / 6.43 / 8.37 ms | 2 / 322 ms (start + final settle) |
+A second bit-exact late-game native optimization pass targeted the top sampled hotspots across `seed1_y1300`:
+- **`seasonal_trade`, `append_river_links`, `build_links`, `econ_crafts` (`economy.cpp`, `society.cpp`):** flat CSR `Net` adjacency and `partners`, zero-allocation POD `Cand` candidates (materializing `hops`/`links` in parallel only for cargo-carrying asks), open-addressed `RouteIndex`, `thread_local` Dijkstra heaps, fixed-capacity river adjacency, parallel land + sea `append_surface_links`, cached `edge_cross_mask_` (used by `trade_step`, `trade_search*`, and `crossings_along`), and cached `local_need` / sort keys in `econ_crafts`.
+- **Geology & prospecting (`geology.cpp`, `society.cpp`, `society_internal.h`):** skip `ore_cache_.clear()` in `set_overburden` when `overburden_` is unchanged, lock-free `OreCache::fast` atomic pointer (`ore_map_ptr()`), `ore_rule == 1` fast path in `read_outcrop`, O(1) `near_rock_idx` cell lookup, and incremental per-`Ctx` hash indices for `s.finds` and `s.ore_drawn`.
+- **Peoples, settlements, wildlife, living, culture, storms, and voices (`peoples.cpp`, `settlements.cpp`, `wildlife_people.cpp`, `living.cpp`, `culture.cpp`, `storm_lore.cpp`, `chronicles.cpp`):** parallel `near_home` searches via `ThreadSearch`, direct same-people pre-union + boundary-vertex-only cross-people Dijkstras in `yearly_peoples`, O(1) `TakenLand` occupancy/market bitmasks, parallel neighbour spread in `yearly_living` and `spread_lines` with deterministic sequential apply, `SignalCache` + `unordered_set<uint64_t>` + pre-scored `std::sort` in `yearly_culture`, parallel `strikes_between` + `ApplyCache` in `storm_lore.cpp`, and bounded probe loops + fast `string_view` hashing in `pick_fresh_text`.
+
+All three worlds kept **100% byte-identical saves and state hashes** (`seed1_y550`, `seed1_y950`, `seed1_y1300`) against `c26213c2` and `5de501f5`.
+
+#### Native equal-work full simulation (+15 years, single-process `scorecard.py native`)
+
+| World (+15 years) | `c26213c2` (`main`) | `5de501f5` (before late-game pass) | Final | Δ vs `5de501f5` | Δ vs `main` | Save bytes |
+|---|---:|---:|---:|---:|---:|---|
+| `seed1_y550` full (347 → 373 groups) | 74.58 ms/yr | 37.74 ms/yr | **32.07 ms/yr** (`31.2 yrs/s`) | −15.0% | −57.0% | Identical |
+| `seed1_y950` full (1,751 → 1,770 groups) | 168.74 ms/yr | 130.07 ms/yr | **78.79 ms/yr** (`12.7 yrs/s`) | −39.4% | −53.3% | Identical |
+| `seed1_y1300` full (2,323 → 2,337 groups) | 215.48 ms/yr | 167.75 ms/yr | **101.56 ms/yr** (`9.85 yrs/s`) | −39.5% | −52.9% | Identical |
+
+#### In-game 30-year Time Jump (`--jump-bench=30`, 2560 × 1440, close view)
+
+| World (30-year jump) | `5de501f5` | Final | Δ | Effective pace | Snaps | Avg / p95 / p99 frame ms | Save SHA-256 |
+|---|---:|---:|---:|---:|---:|---:|---|
+| `seed1_y550` (397 groups) | 1.25 s | **1.06 s** | −15.2% | 28.20 yrs/s | 2 | 6.78 / 7.19 / 19.80 ms | Identical |
+| `seed1_y950` (1,794 groups) | 4.51 s | **3.14 s** | −30.2% | 9.54 yrs/s | 2 | 6.36 / 7.91 / 15.12 ms | Identical |
+| `seed1_y1300` (2,361 groups) | 5.88 s | **4.11 s** | −30.1% | 7.30 yrs/s | 2 | 6.52 / 6.57 / 9.26 ms | Identical |
+
+#### In-game 100-year Time Jump (`--jump-bench=100`, 2560 × 1440, close view)
+
+| World (100-year jump) | Wall time | Effective pace | End settlements / pop | Snaps | Avg / p95 / p99 frame ms | >33 ms hitches (start + final settle) |
+|---|---:|---:|---:|---:|---:|---:|
+| `seed1_y550` | **3.53 s** | 28.33 yrs/s | 649 / 1.05M | 2 | 5.96 / 6.14 / 11.51 ms | 1 / 246 ms |
+| `seed1_y950` | **8.96 s** | 11.15 yrs/s | 1,926 / 8.63M | 2 | 6.03 / 6.53 / 7.56 ms | 2 / 191 ms |
+| `seed1_y1300` | **12.05 s** | 8.30 yrs/s | 2,520 / 14.80M | 2 | 6.16 / 6.58 / 7.70 ms | 2 / 273 ms |
 
 ## Visual check and limits
 
@@ -74,5 +99,5 @@ Matched captures (`region`, `valley`, `streets`, `wildlife` at village 83 on `se
 
 Remaining bottlenecks for any future pass:
 - `places_layout` (`places_diff`) and `trade_frame` / `scenery_fine_rebuild` still account for occasional 33–45 ms frames in late-game close-up and streets; village streets LOD0 `places_upload` still peaks around 11.6 ms on a single dense MultiMesh rebuild.
-- Late-game full-simulation throughput during Time Jump (~6.7 yrs/s at y950, ~5.1 yrs/s at y1300) is spread across `seasonal_trade` (`nearest` / `append_river_links` / `unordered_map` churn), `yearly_wildlife`, `yearly_trade`, `yearly_peoples`, and `build_links`.
+- Late-game full simulation is now near ~100 ms/yr at year 1300 (~9.85 yrs/s native, ~7.3–8.3 yrs/s in-game Time Jump including start/settle rebuilds); remaining cost is widely distributed across `seasonal_trade`, `yearly_wildlife`, `survival_moves`, `yearly_trade`, and `seasonal_voices` with no single dominant hotspot left.
 - Existing inherited shutdown leak diagnostics remain unchanged.
