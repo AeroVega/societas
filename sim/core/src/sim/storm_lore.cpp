@@ -332,7 +332,12 @@ using storm_lore::Stage;
 
 const char *const kSeasonWords[4] = {"in spring", "in summer", "in autumn", "in winter"};
 
-int season_of(double years) { return static_cast<int>(((static_cast<int64_t>(std::floor(years * 4.0)) % 4) + 4) % 4); }
+// The season at a place. The era's clock starts in the homeland's spring (Simulation::homeland_spring);
+// across the equator the same months are the other half of the year.
+int season_of(double years, const Vec3 &at, const Vec3 &home) {
+    const int64_t q = static_cast<int64_t>(std::floor(years * 4.0)) + ((at.z >= 0.0) != (home.z >= 0.0) ? 2 : 0);
+    return static_cast<int>(((q % 4) + 4) % 4);
+}
 
 // The point of the compass a tangent at `at` points to.
 std::string compass(const Vec3 &at, const Vec3 &way) {
@@ -469,7 +474,7 @@ void apply(Ctx &x, const storm_lore::Due &due) {
         l.tally_record = -1;
         l.tally_told = false;
         ++l.struck;
-        ++l.season[season_of(due.years)];
+        ++l.season[season_of(due.years, world.grid().center(g->cell), world.home())];
     }
     // What they knew when it came: the same for every village it reaches.
     const storm_lore::Damage d = storm_lore::damage(due.wind_ms, ex, l.tally_know);
@@ -596,7 +601,7 @@ void apply(Ctx &x, const storm_lore::Due &due) {
             e.cause_record = ready ? (l.built_record >= 0 ? l.built_record : l.learned_record)
                                    : l.worst_record >= 0 ? l.worst_record : l.learned_record;
             e.cause = std::string("It came ") + (due.from_sea ? "up out of the sea" : "overland") +
-                      (length(due.from) > 0.5 ? " from the " + compass(at, due.from) : std::string()) + ", " + kSeasonWords[season_of(due.years)] + ".";
+                      (length(due.from) > 0.5 ? " from the " + compass(at, due.from) : std::string()) + ", " + kSeasonWords[season_of(due.years, at, world.home())] + ".";
             if (l.struck > 1 && l.worst_years > 0.0 && l.worst_years < due.years - 0.25)  // (not this storm itself)
                 e.cause += " They had known such storms before: the worst in year " + thousands(std::floor(l.worst_years) + 1) + ".";
             e.has_place = true;

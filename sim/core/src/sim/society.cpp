@@ -3735,11 +3735,6 @@ void credit_events(Ctx &x, Group &g, const SeasonWeather &w, double food_with, d
 
 // --- One season ---
 
-// Simulation Pace, path 3 (sim/aggregates.h): a season of a village whose
-// region is an aggregate. It lives on what its land gives in a normal season,
-// as the full season reckons it, with no weather, crafts or moves; it eats,
-// keeps its stores, grows or goes hungry, as a village in full does. Returns
-// its hunger.
 // What a great storm this season took from what a village grows, and from what it gathers.
 double storm_crop(const Society &s, const Group &g) {
     if (s.stormlore.hits.empty()) return 0.0;
@@ -3759,6 +3754,11 @@ double storm_catch(const Society &s, const Group &g, std::array<double, economy:
     return gained * std::max(0.0, left);
 }
 
+// Simulation Pace, path 3 (sim/aggregates.h): a season of a village whose
+// region is an aggregate. It lives on what its land gives in a normal season,
+// as the full season reckons it, with no weather, crafts or moves; it eats,
+// keeps its stores, grows or goes hungry, as a village in full does. Returns
+// its hunger.
 double aggregate_season(Ctx &x, Group &g, int sy, bool harvest, const SeasonWeather &reg_w) {
     Society &s = x.s;
     SocietyWorld &world = x.world;
