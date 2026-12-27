@@ -90,6 +90,12 @@ func at(direction: Vector3) -> Dictionary:
 	return main.sim.weather_at(direction) if main.sim != null else {}
 
 
+# The storm tables as the cloud shell has them: [rows, index, how many storms]. For the air pass's own
+# picture of them (air_view.gd).
+func tables() -> Array:
+	return [_rows, _index, maxi(_count, 0)]
+
+
 # Hands the frame's storms to the cloud shell.
 func _show(delta: float) -> void:
 	var globe: Globe = main.globe

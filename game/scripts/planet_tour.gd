@@ -29,6 +29,7 @@
 #   {"storm": "cyclone" | "front" | "thunder" | "monsoon" | "dust" | "any", "distance": d, "tilt"?, "heading"?, "pick"?: n, "min"?: strength}
 #                                              frames the nth strongest storm of a kind, running time on for one if there is none
 #   {"storms": true}                           prints the storms alive
+#   {"sky": "name"}                            prints the weather where the camera looks and what the air pass draws of it
 #   {"quiet": bool}                            hides every panel and dialog
 #   {"frames": "name", "count": n}             every frame drawn, as JPGs: run Godot with --fixed-fps 60 for an exact film
 #   {"developer": true}                        developer mode, for params outside the tuning band (a tidally locked world)
@@ -416,6 +417,8 @@ func _do(s: Dictionary) -> bool:
 		main.globe.set_known_shown(bool(s["charted"]))
 	if s.has("storms"):
 		_print_storms()
+	if s.has("sky"):
+		_print_sky(String(s["sky"]))
 	if s.has("gpu"):
 		await _gpu(String(s["gpu"]), float(s.get("seconds", 3.0)))
 	if s.has("probe"):
@@ -493,6 +496,16 @@ func _print_storms() -> void:
 		print("tour: storm %-8s [%.1f, %.1f]  %4.0f km  strength %.2f  lightning %.2f  shape %.2f" % [w["kind"],
 			rad_to_deg(asin(d.y)), rad_to_deg(atan2(-d.z, d.x)), w["radius"] * float(main.state["params"]["radius_km"]),
 			w["strength"], w["lightning"], w["shape"]])
+
+
+func _print_sky(name: String) -> void:
+	var air: AirView = main.air
+	var sky: Dictionary = main.weather_view.at(main.rig.target)
+	var km := float(main.state["params"]["radius_km"])
+	print("tour: sky %-14s height %7.1f km  storm %d %-8s cloud %.2f clear %.2f rain %5.1f mm/h wind %5.1f %5.1f lightning %.2f | mood cover %.2f storm %.2f dust %.2f mist %.2f  shell %.2f weather %.2f" % [name,
+		(main.rig.eye().length() - main.rig._pivot_shown) * km, int(sky.get("storm", 0)), sky.get("kind", ""), sky.get("cloud", 0.0), sky.get("clear", 0.0),
+		sky.get("rain_mm_h", 0.0), sky.get("wind_east", 0.0), sky.get("wind_north", 0.0), sky.get("lightning", 0.0),
+		air.mood.x, air.mood.y, air.mood.z, air.mood.w, air.shell_share(), air.weather_on()])
 
 
 func _storm(s: Dictionary) -> bool:

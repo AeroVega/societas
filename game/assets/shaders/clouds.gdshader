@@ -33,12 +33,10 @@ uniform float near_detail = 0.0;   // 0 from orbit, 1 close up
 uniform float calm_glow = 0.0;     // Reduce flashes: a steady faint light deep in the strong storms at night, in place of strokes
 global uniform float u_camera_altitude;
 
-// The camera climbs through this shell (1.016) on its way to orbit, and its near plane would cut the
-// part right under it in a straight line across the picture (playtest R70). So the shell gathers from
-// nothing over the heights where the clouds near the ground thin out (AirView.FULL to TOP), and what
-// lies close in front of the camera stays clear until the camera is well above.
-uniform vec2 passage = vec2(0.0155, 0.034);   // Globe.SHELL_INSIDE, SHELL_WHOLE
-const vec2 PASSAGE_NEAR = vec2(0.004, 0.060);
+// The shell is the sky from above all the way down: as the camera descends it sinks toward the clouds'
+// own height (`shell`) and then gives way to the air pass, which draws the same storms over the land
+// (air_view.gd, Globe.set_shell_handover).
+uniform float shell_share = 1.0;
 
 #include "res://assets/shaders/sky_storms.gdshaderinc"
 
@@ -247,7 +245,7 @@ void fragment() {
 		}
 		if (cloud_amount > 0.0) {
 			// The storms stay plainer than the fair-weather cloud when it thins close up, so that they read.
-			float storm_near = mix(1.0, near_thin, 0.4);
+			float storm_near = mix(1.0, near_thin, 0.25);
 			// Dust: a tan wall low over the ground.
 			if (storm.dust > 0.0) {
 				vec3 tan_c = mix(vec3(0.34, 0.18, 0.08), vec3(0.80, 0.57, 0.33), storm.dust_tone);
@@ -322,8 +320,7 @@ void fragment() {
 			acc = over(acc, vec3(0.34, 0.44, 0.74) * (0.7 + 0.6 * storm.lump), g * 0.42);
 		}
 		float alpha = clamp(acc.a, 0.0, 1.0) * opacity;
-		float climbed = smoothstep(passage.x, passage.y, u_camera_altitude);
-		alpha *= climbed * mix(smoothstep(PASSAGE_NEAR.x, PASSAGE_NEAR.y, length(VERTEX)), 1.0, climbed * climbed);
+		alpha *= shell_share;
 		ALBEDO = acc.a > 1e-4 ? acc.rgb / acc.a : vec3(0.0);
 		ALPHA = alpha;
 	}

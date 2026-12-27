@@ -40,9 +40,50 @@ float air_area(vec2 km) {
 	return u_air_area.w * (1.0 - smoothstep(0.66, 0.98, length(off) / u_air_area.z + 0.045 * rag));
 }
 
+// The storms where they lie, for the pass that has their picture (air.gdshader; air_field.gdshader).
+#ifdef AIR_FIELD
+const float AIR_RAIN_MM = 30.0;     // air_field.gdshader's
+uniform sampler2D air_field : filter_linear, repeat_disable;
+uniform vec4 field_at = vec4(0.0, 0.0, 200.0, 0.0);   // its middle (km from the camera), how far it reaches, how much it shows
+uniform vec2 field_gain = vec2(1.0);                  // cloud and rain (the playtest layer switches)
+uniform float field_fair = 0.4;                       // the land's own cover between storms
+uniform float field_deck = 1.0;                       // how much of the storms' cloud is this pass's to draw (the rest is the shell's)
+// AirView.rain_strength.
+float air_rain_curve(float mm) { return pow(clamp(mm / 20.0, 0.0, 1.0), 0.6); }
+// r: thick cloud, g: rain as it is drawn, a: how far the ordinary cloud is kept away. A cast's
+// own area is drawn in its place (u_air_look.w).
+vec4 air_storm(vec2 km) {
+	if (field_at.w <= 0.0) return vec4(0.0);
+	vec2 uv = (km - u_air_at.xz - field_at.xy) / field_at.z * 0.5 + 0.5;
+	vec4 s = textureLod(air_field, uv, 0.0);
+	s.g = air_rain_curve(s.g * AIR_RAIN_MM);
+	s.rg *= field_gain;
+	return s * field_at.w * (1.0 - u_air_look.w * air_area(km));
+}
+#else
+vec4 air_storm(vec2 km) { return vec4(0.0); }
+#endif
+
 // The cloud a place has to stand under, and the rain that falls there: showers with gaps between them.
-float air_amount(vec2 km) { return mix(u_air_mood.x, u_air_look.x, air_area(km)); }
-float air_raining(vec2 km) { return max(u_air_look.z, u_air_look.y * air_area(km)); }
+float air_amount(vec2 km) {
+	float own = u_air_mood.x;
+#ifdef AIR_FIELD
+	if (field_at.w > 0.0) {
+		vec4 s = air_storm(km);
+		own = mix(own, max(field_fair * (1.0 - s.a), s.r * field_deck), field_at.w);
+	}
+#endif
+	return mix(own, u_air_look.x, air_area(km));
+}
+float air_raining(vec2 km) { return max(max(u_air_look.z, u_air_look.y * air_area(km)), air_storm(km).g); }
+
+bool air_has_storms() {
+#ifdef AIR_FIELD
+	return field_at.w > 0.0;
+#else
+	return false;
+#endif
+}
 
 // How much cloud stands over a place, 0..1, before the billows cut its edges.
 float air_cover(vec2 km, float lod) {
@@ -59,7 +100,7 @@ float air_cover(vec2 km, float lod) {
 // The share of the sun the clouds let through to a point of the air frame.
 float air_sunlit(vec3 p, vec3 sun) {
 	float base = air_shadow_base();
-	if (p.y > base + 0.5 || (u_air_mood.x <= 0.01 && u_air_area.w <= 0.0)) return 1.0;
+	if (p.y > base + 0.5 || (u_air_mood.x <= 0.01 && u_air_area.w <= 0.0 && !air_has_storms())) return 1.0;
 	vec2 q = p.xz + sun.xz * ((base + 0.3 - p.y) / max(sun.y, 0.12));
 	float c = air_cover(q, 0.0);
 	float amount = air_amount(q) * 0.78;

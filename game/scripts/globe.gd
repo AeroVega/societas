@@ -158,7 +158,6 @@ func _ready() -> void:
 	# Clouds share the smooth mesh, on a shell above the surface.
 	_cloud_material = _surface_material("res://assets/shaders/clouds.gdshader")
 	_cloud_material.set_shader_parameter("terrain_noise_tex", _terrain_noise_tex)
-	_cloud_material.set_shader_parameter("passage", Vector2(SHELL_INSIDE, SHELL_WHOLE))
 	_cloud_material.set_shader_parameter("cloud_volume", AirView.volume())
 	_clouds.name = "Clouds"
 	add_child(_clouds)
@@ -776,22 +775,30 @@ func _show_horizon() -> void:
 
 const HORIZON_SKY_TOP := 0.076   # altitudes in globe radii
 const HORIZON_SKY_LOW := 0.00024 # from here on it also stands behind the air pass, for the pixels along the horizon that are half land, half sky
-const SHELL_INSIDE := 0.0155
-const SHELL_WHOLE := 0.034        # above SHELL_INSIDE the shell gathers, and is whole here (clouds.gdshader)
+const SHELL_RADIUS := 1.016       # where the cloud shell hangs from orbit (clouds.gdshader)
+
+
+# The cloud shell hands over to the air pass (air_view.gd): how much of it shows, at what radius, and how
+# far out the camera is. It is left undrawn when none of it shows or the camera is under it.
+func set_shell_handover(share: float, radius: float, camera: float) -> void:
+	_cloud_material.set_shader_parameter("shell", radius)
+	_cloud_material.set_shader_parameter("shell_share", share)
+	var inside := share <= 0.002 or camera <= radius
+	if inside != _clouds_inside:
+		_clouds_inside = inside
+		for entry in _cloud_tiles:
+			(entry["node"] as MeshInstance3D).visible = not inside and not bool(entry["horizon_culled"])
+
+
+# The climate and weather preview shows one of its maps in place of the sky.
+func showing_map() -> bool:
+	return _forecast_hides_clouds
 
 
 func set_horizon_altitude(alt: float) -> void:
 	_horizon_alt_ok = alt < HORIZON_SKY_TOP
 	_horizon_aloft = alt > HORIZON_SKY_LOW
 	_show_horizon()
-	# The cloud shell sits at r = 1.016 with cull_back: when the camera is
-	# strictly inside it, zero front-facing triangles can render. Hide tile
-	# children rather than _clouds so _clouds.visible stays authoritative.
-	var inside := alt < SHELL_INSIDE
-	if inside != _clouds_inside:
-		_clouds_inside = inside
-		for entry in _cloud_tiles:
-			(entry["node"] as MeshInstance3D).visible = not inside and not bool(entry["horizon_culled"])
 
 
 # Hides globe surface and cloud tiles strictly behind the planetary horizon.

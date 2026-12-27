@@ -14,6 +14,7 @@ var _boxes: Array[MultiMeshInstance3D] = []
 var _at := PackedFloat64Array([0.0, 0.0, 0.0])      # the camera over the land (km), east, up, north
 var _eye := PackedFloat64Array()
 var _fallen := 0.0
+var _carried := Vector2.ZERO          # how far the wind has taken the drops, in boxes
 var _count := 0
 
 
@@ -36,11 +37,13 @@ func _init() -> void:
 	visible = false
 
 
-# `east`, `up`: the air frame. `rain`: how hard, 0..1. `light`: what the drops catch.
-func update(rig: CameraRig, km: float, east: Vector3, up: Vector3, rain: float, light: Color, delta: float) -> void:
+# `east`, `up`: the air frame. `rain`: how hard, 0..1. `light`: what the drops catch. `lean`: the way the
+# wind carries them along the air frame's x and z, for each unit they fall.
+func update(rig: CameraRig, km: float, east: Vector3, up: Vector3, rain: float, light: Color, delta: float, lean := LEAN) -> void:
 	var north := up.cross(east)
 	_carry(rig, km, east, up, north)
 	_fallen += delta * FALL_BOXES_S
+	_carried += lean * delta * FALL_BOXES_S    # added up, so that a turn of the wind does not jump the drops
 	var height := (rig.eye().length() - rig._pivot_shown) * km
 	var on := rain * (1.0 - smoothstep(TOP_KM.x, TOP_KM.y, height))
 	visible = on > 0.01
@@ -69,7 +72,8 @@ func update(rig: CameraRig, km: float, east: Vector3, up: Vector3, rain: float, 
 		mat.set_shader_parameter("ahead", ahead)
 		mat.set_shader_parameter("box_km", side)
 		mat.set_shader_parameter("falls", _fallen)
-		mat.set_shader_parameter("lean", Vector3(LEAN.x, 0.0, -LEAN.y))
+		mat.set_shader_parameter("lean", Vector3(lean.x, 0.0, -lean.y))
+		mat.set_shader_parameter("carried", Vector3(_carried.x, 0.0, -_carried.y))
 		mat.set_shader_parameter("shown", on * sqrt(share) * 0.30)
 		mat.set_shader_parameter("tint", light)
 

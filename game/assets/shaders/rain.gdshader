@@ -11,6 +11,7 @@ uniform float box_km = 1.0;
 uniform float shown = 0.0;         // how much of this box shows
 uniform float falls = 0.0;         // how far the drops have fallen, in boxes
 uniform vec3 lean = vec3(0.0);     // the way the wind carries them for each unit they fall
+uniform vec3 carried = vec3(0.0);  // and how far it has taken them, in boxes
 uniform vec3 tint : source_color = vec3(0.6);
 
 varying float v_a;
@@ -21,7 +22,7 @@ void vertex() {
 	float id = float(INSTANCE_ID);
 	vec3 seed = vec3(hash(id + 0.3), hash(id + 71.7), hash(id + 193.1));
 	float quick = 0.85 + 0.3 * hash(id + 311.9);
-	vec3 at = fract(seed - shift + vec3(lean.x, -1.0, lean.z) * falls * quick) - 0.5;
+	vec3 at = fract(seed - shift + (vec3(0.0, -falls, 0.0) + carried) * quick) - 0.5;
 	vec3 dir = normalize(vec3(-lean.x, 1.0, -lean.z));
 	vec3 rim = smoothstep(vec3(0.5), vec3(0.40), abs(at));
 	at += ahead;
