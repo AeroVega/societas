@@ -17,89 +17,112 @@ float storm_hash(float n) {
 	return fract(sin(n * 12.9898 + 4.137) * 43758.5453);
 }
 
-// A warm-core storm: a clear eye once it is strong, the wall, a lopsided shield of high cloud, one long feeder
-// band and shorter ones between, broken along their length.
+// A warm-core storm: a small ragged eye once it is strong, the wall, a lopsided shield of high cloud, a long
+// feeder band and shorter ones, broken along their length. `shape` sets how tightly it winds, how wide its
+// shield is and which side it leans to.
 vec4 storm_cyclone(vec2 p, float turned, float shape, float strength) {
 	float r = length(p);
 	if (r >= 1.0) return vec4(0.0, 0.0, 0.0, 0.0);
 	float th = atan(p.y, p.x);
 	float rim = 1.0 - smoothstep(0.66, 1.0, r);
-	float eye_r = 0.050 + 0.026 * shape;
-	float eye = smoothstep(0.48, 0.68, strength) * (1.0 - smoothstep(eye_r * 0.7, eye_r * 1.3, r));
+	float h1 = storm_hash(shape * 31.0 + 1.0);
+	float h2 = storm_hash(shape * 53.0 + 2.0);
+	float h3 = storm_hash(shape * 71.0 + 3.0);
+	float eye_r = 0.030 + 0.016 * shape;
+	float ragged_r = r * (1.0 + 0.13 * sin(th * 3.0 + shape * 19.0 - turned) + 0.08 * sin(th * 5.0 + shape * 43.0));
+	float eye = smoothstep(0.48, 0.68, strength) * (1.0 - smoothstep(eye_r * 0.72, eye_r * 1.28, ragged_r));
 	float heavy = shape * 17.0 - turned * 0.2;          // the side the storm leans to
 	float lop = 0.5 + 0.5 * cos(th - heavy);
 	// Bands wind inward the way the storm turns.
-	float wind = th + (1.7 + 1.0 * shape) * log(max(r, 0.02)) - turned;
-	float dx = p.x - 0.07 * cos(heavy);
-	float dy = p.y - 0.07 * sin(heavy);
+	float wind = th + (1.4 + 1.5 * h1) * log(max(r, 0.02)) - turned;
+	float lean = 0.03 + 0.13 * h3 * (1.25 - strength);
+	float dx = p.x - lean * cos(heavy);
+	float dy = p.y - lean * sin(heavy);
 	float off = sqrt(dx * dx + dy * dy) + 0.055 * sin(wind * 2.0 + shape * 6.28) + 0.03 * sin(wind * 5.0 + 2.0);
-	float shield = 1.0 - smoothstep(0.12 + 0.11 * strength, 0.30 + 0.16 * strength, off);
+	float broad = 0.70 + 0.65 * h2;
+	float shield = 1.0 - smoothstep((0.11 + 0.11 * strength) * broad, (0.28 + 0.17 * strength) * broad, off);
 	float feeder = 0.5 + 0.5 * cos(wind + shape * 6.28);
+	float second = 0.5 + 0.5 * cos(2.0 * wind + 9.0 * h3);
 	float fine = 0.5 + 0.5 * cos(3.0 * wind + 1.7 + 3.0 * shape);
 	float torn = 0.5 + 0.5 * sin(13.0 * r + 2.0 * th + shape * 41.0);
-	float bands = smoothstep(0.44, 0.84, 0.58 * feeder + 0.30 * fine + 0.12 * torn + 0.10 * lop)
-			* smoothstep(0.09, 0.26, r) * rim;
-	float wall = smoothstep(eye_r * 0.8, eye_r * 1.3, r) * (1.0 - smoothstep(0.13, 0.22, r));
+	float bands = smoothstep(0.42, 0.86, mix(0.62 * feeder, 0.55 * second, h2 * 0.8) + 0.26 * fine + 0.12 * torn + 0.10 * lop)
+			* smoothstep(0.08, 0.24, r) * rim;
+	float wall = smoothstep(eye_r * 0.8, eye_r * 1.4, r) * (1.0 - smoothstep(0.11, 0.21, r));
 	float core = max(shield, wall * smoothstep(0.3, 0.7, strength));
-	float cloud = max(core, bands * (0.50 + 0.45 * strength)) * (1.0 - eye);
+	float cloud = max(core, bands * (0.45 + 0.50 * strength)) * (1.0 - eye);
 	float rain = max(wall, max(0.45 * shield, 0.70 * bands)) * (1.0 - eye);
 	float top = max(core * (0.85 + 0.15 * wall), 0.55 * bands) * (1.0 - eye);
 	float bolts = max(0.55 * wall, bands * smoothstep(0.25, 0.6, r));
 	return vec4(cloud, rain, top, bolts);
 }
 
-// A low of the middle latitudes, the comma seen from above: a head hooked round the low's middle, a broad
-// shield ahead of the warm front, a long cold front that trails toward the equator, and a slot of dry air
-// drawn in behind it.
+// The dry air drawn in behind a middle-latitude low: nothing but clear sky there.
+float storm_dry_slot(vec2 p, float shape) {
+	float h1 = storm_hash(shape * 31.0 + 1.0);
+	float h2 = storm_hash(shape * 53.0 + 2.0);
+	float line = p.x - (0.20 + 0.12 * h2 - (0.35 + 0.50 * h1) * p.y * p.y);
+	float sx = (p.x + 0.06) / (0.21 + 0.09 * h2);
+	float sy = (p.y + 0.21 - 0.35 * p.x) / (0.22 + 0.06 * h1);
+	return (1.0 - smoothstep(0.45, 1.25, sx * sx + sy * sy)) * (1.0 - smoothstep(-0.10, -0.02, line));
+}
+
+// A low of the middle latitudes, the comma seen from above: a thick head curled round the low's middle, a broad
+// layered shield ahead of the warm front, a cold front band trailing toward the equator with a sharp rear edge
+// and a loose leading one, and the dry slot behind it.
 vec4 storm_front(vec2 p, float turned, float shape, float strength) {
 	float r = length(p);
 	if (r >= 1.0) return vec4(0.0, 0.0, 0.0, 0.0);
-	float rim = 1.0 - smoothstep(0.66, 1.0, r);
-	float bend = 0.50 + 0.32 * shape;
-	float line = p.x - (0.28 - bend * p.y * p.y);          // ahead of the cold front above 0
-	float along = 1.0 - smoothstep(-0.02, 0.18, p.y);
-	float wide = 0.075 + 0.05 * clamp(1.0 + p.y * 1.6, 0.0, 1.0) * smoothstep(-0.9, -0.1, p.y);
-	float cold = exp(-(line * line) / (wide * wide)) * along;
-	float ahead = (1.0 - smoothstep(0.05, 0.34, line)) * smoothstep(0.0, 0.08, line) * along * 0.35;
-	float warm_y = p.y - (0.07 - 0.28 * (p.x - 0.28));     // poleward of the warm front above 0
-	float warm = smoothstep(-0.07, 0.07, warm_y) * (1.0 - smoothstep(0.20, 0.55, warm_y)) * smoothstep(-0.05, 0.28, p.x);
-	// The head: a band that leaves the warm front, goes over the low and curls down behind it.
-	float hy = p.y - 0.07;
+	float rim = 1.0 - smoothstep(0.72, 1.0, r);
+	float h1 = storm_hash(shape * 31.0 + 1.0);
+	float h2 = storm_hash(shape * 53.0 + 2.0);
+	float h3 = storm_hash(shape * 71.0 + 3.0);
+	float line = p.x - (0.20 + 0.12 * h2 - (0.35 + 0.50 * h1) * p.y * p.y);      // ahead of the cold front above 0
+	float along = 1.0 - smoothstep(-0.02, 0.22, p.y);
+	float wide = (0.095 + 0.055 * h2) * (0.60 + 0.55 * smoothstep(-0.9, -0.1, p.y));
+	float cold = smoothstep(-wide * 0.75, -wide * 0.35, line) * (1.0 - smoothstep(wide * 0.3, wide * 1.8, line))
+			* along * smoothstep(-0.98, -0.70 + 0.25 * h3, p.y);
+	// The shield: the warm air sliding up ahead of the low, thinning toward the east.
+	float wx = (p.x - 0.24) / (0.46 + 0.16 * h1);
+	float wy = (p.y - 0.17 - 0.08 * h3 + 0.20 * (p.x - 0.24)) / (0.30 + 0.14 * h2);
+	float behind = (1.0 - smoothstep(-wide, 0.0, line)) * (1.0 - smoothstep(0.02, 0.22, p.y));
+	float shield = (1.0 - smoothstep(0.55, 1.35, wx * wx + wy * wy)) * (1.0 - behind);
+	// The head: leaves the shield, goes over the low and curls down behind it.
+	float hy = p.y - 0.08;
 	float hr = sqrt(p.x * p.x + hy * hy);
 	float u = atan(hy, p.x) - 0.1;
 	if (u < -1.2) u += 6.2832;
-	float ring = 0.34 - 0.050 * u;
-	float thick = 0.17 - 0.022 * u;
-	float head = exp(-((hr - ring) * (hr - ring)) / max(thick * thick, 0.001)) * smoothstep(-0.4, 0.5, u)
-			* (1.0 - smoothstep(3.3, 4.6, u));
-	float sx = (p.x + 0.04) / 0.24;
-	float sy = (p.y + 0.22) / 0.24;
-	float dry = exp(-(sx * sx + sy * sy)) * (1.0 - smoothstep(-wide * 1.2, -wide * 0.2, line));
-	float open = (1.0 - 0.92 * dry) * rim;
-	float cloud = max(max(cold, ahead), max(warm * 0.9, head)) * open;
-	float rain = max(max(cold, 0.45 * ahead), max(warm * 0.50, head * 0.55)) * open;
-	float top = max(cold * 0.95, max(warm * 0.65, head * 0.8)) * open;
+	float ring = 0.27 + 0.10 * h3 - 0.042 * u;
+	float thick = 0.19 + 0.08 * h1 - 0.024 * u;
+	float head = exp(-((hr - ring) * (hr - ring)) / max(thick * thick, 0.001)) * smoothstep(-0.4, 0.4, u)
+			* (1.0 - smoothstep(2.7 + 1.3 * strength, 3.9 + 1.3 * strength, u));
+	float open = (1.0 - 0.97 * storm_dry_slot(p, shape)) * rim;
+	float cloud = max(max(cold, shield * 0.92), head) * open;
+	float rain = max(cold, max(shield * 0.50, head * 0.55)) * open;
+	float top = max(cold * 0.92, max(shield * 0.66, head * 0.88)) * open;
 	return vec4(cloud, rain, top, cold * open * smoothstep(0.55, 0.9, strength));
 }
 
-// Thunderstorms standing together: a few towers under one spreading anvil.
+// Thunderstorms standing together: round towers of different sizes, their anvils run into one another.
 vec4 storm_thunder(vec2 p, float turned, float shape, float strength) {
 	float r = length(p);
 	if (r >= 1.0) return vec4(0.0, 0.0, 0.0, 0.0);
 	float towers = 0.0;
+	float anvil = 0.0;
 	for (int i = 0; i < 5; i++) {
 		float k = float(i) + shape * 37.0;
 		float a = storm_hash(k) * 6.2832;
-		float far = 0.12 + 0.44 * storm_hash(k + 11.0);
-		float wide = 0.11 + 0.15 * storm_hash(k + 23.0);
-		float dx = p.x - far * cos(a) * 1.25;
-		float dy = p.y - far * sin(a) * 0.80;
-		towers = max(towers, exp(-(dx * dx + dy * dy) / (wide * wide)));
+		float far = 0.06 + 0.38 * storm_hash(k + 11.0);
+		float size = storm_hash(k + 23.0);
+		float wide = 0.13 + 0.22 * size * size;
+		float dx = p.x - far * cos(a);
+		float dy = p.y - far * sin(a);
+		float d = sqrt(dx * dx + dy * dy) / wide;
+		towers = max(towers, (1.0 - smoothstep(0.45, 1.05, d)) * (0.75 + 0.25 * size));
+		anvil = max(anvil, 1.0 - smoothstep(0.95, 1.75, d));
 	}
-	float th = atan(p.y, p.x);
-	float anvil = 1.0 - smoothstep(0.30, 0.92, r + 0.13 * sin(th * 3.0 + shape * 20.0) + 0.07 * sin(th * 5.0 + shape * 51.0));
-	float cloud = max(0.80 * anvil, towers);
-	return vec4(cloud, max(smoothstep(0.35, 0.85, towers), 0.15 * anvil), max(towers, 0.70 * anvil), smoothstep(0.40, 0.90, towers));
+	anvil = anvil * (1.0 - smoothstep(0.75, 1.0, r));
+	float cloud = max(0.78 * anvil, towers);
+	return vec4(cloud, max(smoothstep(0.35, 0.85, towers), 0.15 * anvil), max(towers, 0.68 * anvil), smoothstep(0.40, 0.90, towers));
 }
 
 // A broad rain low: thick cloud in great patches.
@@ -136,11 +159,7 @@ vec4 storm_shape(int kind, vec2 p, float turned, float shape, float strength) {
 float storm_clears(int kind, vec2 p, float strength) {
 	float r = length(p);
 	if (kind == 0) return (1.0 - smoothstep(0.30, 1.05, r)) * strength;
-	if (kind == 1) {
-		float sx = (p.x + 0.04) / 0.30;
-		float sy = (p.y + 0.22) / 0.30;
-		return max(exp(-(sx * sx + sy * sy)), 0.6 * (1.0 - smoothstep(0.35, 0.95, r))) * strength;
-	}
+	if (kind == 1) return storm_dry_slot(p, 0.5) * strength;    // (the sky shader draws each storm's own slot)
 	if (kind == 5) return (1.0 - smoothstep(0.60, 1.0, r)) * strength * 0.5;
 	if (kind == 6) return (1.0 - smoothstep(0.70, 1.0, r)) * strength;
 	return 0.0;
