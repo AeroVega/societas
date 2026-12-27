@@ -634,6 +634,16 @@ void apply(Ctx &x, const storm_lore::Due &due) {
         told->has_after = true;
         told->after_people = std::max(0.0, static_cast<double>(l.tally_people - l.tally_dead));
         told->before_people = l.tally_people;
+        // Food ahead in the villages it reached, as it stood and less what the storm took.
+        double ahead = 0.0, fed = 0.0;
+        for (const storm_lore::Strike &k : s.stormlore.recent) {
+            const Group *v = k.storm == due.storm && k.people == g->people ? s.group(k.group) : nullptr;
+            if (!v) continue;
+            ahead += static_cast<double>(v->food_year) * v->population;
+            fed += v->population;
+        }
+        told->before_food_year = fed > 0.0 ? ahead / fed : 0.0;
+        told->after_food_year = std::max(0.0, told->before_food_year - l.tally_lost / std::max(1.0, static_cast<double>(l.tally_people)));
         told->updated_years = due.years;
         // Time stops only for the exceptional.
         if (!l.tally_told && l.tally_dead >= std::max(25.0, 0.03 * all)) {
@@ -654,7 +664,7 @@ void apply(Ctx &x, const storm_lore::Due &due) {
         l.worst_wind = due.wind_ms;
         l.worst_years = due.years;
     }
-    // Later entries link back to the worst that was told.
+    // The worst that was told.
     if (l.tally_record >= 0 && (worst || l.worst_record < 0) && l.tally_severity >= 0.15) l.worst_record = l.tally_record;
 
     // The storm that took the village.

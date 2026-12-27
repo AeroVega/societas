@@ -284,6 +284,10 @@ TEST_CASE("storms: a coast that is struck again and again writes it down, and th
         CHECK_FALSE(e.text.empty());
         CHECK_FALSE(e.cause.empty());
         CHECK_FALSE(e.effect.empty());
+        if (e.has_after) {  // (a storm's entry once said "food for 0 months" of villages with full stores)
+            CHECK(e.before_food_year > 0.0);
+            CHECK(e.after_food_year <= e.before_food_year);
+        }
         std::printf("year %.0f: %s\n  %s\n  Because: %s\n  Effect: %s\n  Next: %s\n", std::floor(e.years) + 1, e.title.c_str(), e.text.c_str(),
                     e.cause.c_str(), e.effect.c_str(), e.next.c_str());
     }
