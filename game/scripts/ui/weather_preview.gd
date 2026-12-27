@@ -29,6 +29,7 @@ const LESS_MORE := ["1f5fa8", "7fb2d9", "a9a39a", "f0b366", "b4531a"]
 const MORE_LESS := ["b4531a", "f0b366", "a9a39a", "7fb2d9", "1f5fa8"]   # rain: more is blue
 
 const SETTLE_MS := 250          # no more than four workings out a second
+const REST := 3.0               # after a new climate, rest this many times what it took to work out
 const STEADY_MS := 4500         # how long the climate must hold still before the notes speak
 const SEASON_HOLD_MS := 8000    # how long "this season" holds, however fast the years go by
 const UNDER := Color(0.02, 0.04, 0.08, 0.62)
@@ -49,6 +50,8 @@ var _task := -1
 var _box := [{}]
 var _task_asked := []
 var _asked_ms := 0
+var _done_ms := -100000         # when a new climate was last worked out, and what it took
+var _took_ms := 0.0
 var _key_ms := 0                # when the climate last moved
 var _seen_key := 0
 var _planet := -1
@@ -193,9 +196,25 @@ func set_on(value: bool) -> void:
 	queue_redraw()
 
 
-# Whether what is drawn is not yet what was asked about (tools and tests).
+# Whether what is drawn is not yet what was asked about (tools and tests). While time runs the climate moves on
+# every other second, and a slow computer may take longer than that to work it out: a picture of a moment ago
+# is then the answer. Standing still, it must be of this very climate.
 func pending() -> bool:
-	return on and view != NOW and (_task >= 0 or not _ribbon_arrays.is_empty() or _layer.is_empty() or _layer_asked != _request_key())
+	if not on or view == NOW:
+		return false
+	if not _ribbon_arrays.is_empty() or _layer.is_empty():
+		return true
+	var want := _request_key()
+	return _layer_asked != want and (main.state.get("paused", false) or not _only_climate_moved(want))
+
+
+# Whether the picture drawn is the one wanted but for the climate having moved on.
+func _only_climate_moved(want: Array) -> bool:
+	if _layer_asked.size() != want.size() or _layer_asked[1] == want[1]:
+		return false
+	var then := _layer_asked.duplicate()
+	then[1] = want[1]
+	return then == want
 
 
 func show_view(to: int, at_period := -2) -> void:
@@ -283,7 +302,8 @@ func _process(_delta: float) -> void:
 # Another planet forgets what was held; a change made by hand holds the climate before it, once.
 func _follow_world() -> void:
 	var planet: int = main.state.get("planet_serial", 0)
-	var edit: Array = [main.state.get("undo_count", 0), main.state.get("redo_count", 0), main.state.get("params", {})]
+	# (Not the parameters: the sea's level drifts by itself, as ice and water come and go.)
+	var edit: Array = [main.state.get("undo_count", 0), main.state.get("redo_count", 0), main.last_edit_ms]
 	if planet != _planet:
 		_planet = planet
 		_finish_task()
@@ -310,6 +330,8 @@ func _ask() -> void:
 		var got: Dictionary = _box[0]
 		if not got.is_empty() and _task_asked[0] == main.state.get("planet_serial", 0):
 			if got["key"] != _seen_key:
+				_done_ms = Time.get_ticks_msec()
+				_took_ms = got["ms"]
 				if _seen_key != 0 and float(got["moved"]) > 1.0:
 					_key_ms = Time.get_ticks_msec()
 				_seen_key = got["key"]
@@ -321,6 +343,8 @@ func _ask() -> void:
 		return
 	if key[1] == 0:
 		return   # no storms yet
+	if _only_climate_moved(key) and Time.get_ticks_msec() - _done_ms < REST * _took_ms:
+		return
 	_asked_ms = Time.get_ticks_msec()
 	_task_asked = key
 	var request := {"view": maxi(key[2], 0), "period": key[3], "difference": key[4]}

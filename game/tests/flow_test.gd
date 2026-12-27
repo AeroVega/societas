@@ -273,7 +273,12 @@ func _weather_preview() -> void:
 		var drawn := await _wait_for(func(): return not w.pending() and (view == WeatherPreview.NOW or not w._layer.is_empty()), 60.0)
 		_check(drawn and w._panel.visible, "view %d is worked out and drawn" % view)
 	_check(main.sim.forecast_words(Vector3(0.6, 0.4, 0.7).normalized(), 2, WeatherPreview.YEAR, false) != "", "and the pointer reads a place")
+	# Time runs: the sea drifts and the climate moves on without anyone's hand.
 	var key: int = main.sim.forecast_key()
+	var sea: float = main.state["params"]["ocean_level_m"]
+	_check(await _wait_for(func(): return main.state["params"]["ocean_level_m"] != sea and main.sim.forecast_key() != key, 60.0), "the climate moves on by itself")
+	_check(not w._held, "and holds nothing to compare")
+	key = main.sim.forecast_key()
 	main.set_params({"axial_tilt_deg": 0.0})
 	await _wait_for(func(): return w._held and main.sim.forecast_key() != key and not w.pending(), 60.0)
 	_check(w._held, "the first change holds the climate from before it")
