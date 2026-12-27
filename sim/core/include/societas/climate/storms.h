@@ -101,6 +101,21 @@ struct Season {
     int64_t index = 0;
     std::vector<Storm> storms;
 };
+// A season or a batch lent by the regime's cache. The cache may let go of it at any moment, on any thread, so it
+// must be held by name while it is read: `for (s : regime.season(k)->storms)` reads freed memory, and does not compile.
+class SeasonRef {
+public:
+    SeasonRef(std::shared_ptr<const Season> held) : held_(std::move(held)) {}
+    const Season *operator->() const & { return held_.get(); }
+    const Season &operator*() const & { return *held_; }
+    const Season *operator->() const && = delete;
+    const Season &operator*() const && = delete;
+    const std::shared_ptr<const Season> &shared() const & { return held_; }
+    const std::shared_ptr<const Season> &shared() const && = delete;
+
+private:
+    std::shared_ptr<const Season> held_;
+};
 // The ordinary weather born in a stretch of kBatchDays: fronts, thunderstorms, monsoon lows, dust. It is how the
 // season's own rain arrives and changes nothing by itself, so only who looks at the sky asks for it.
 constexpr double kBatchDays = 5.0;
@@ -195,9 +210,9 @@ public:
     float at(const std::vector<float> &field, const Spot &s, double years) const;
 
     // The season's great storms. Pure; kept while recently used.
-    std::shared_ptr<const Season> season(int64_t index) const;
+    SeasonRef season(int64_t index) const;
     // The ordinary weather born in batch `index` (clock days / kBatchDays, rounded down).
-    std::shared_ptr<const Season> batch(int64_t index) const;
+    SeasonRef batch(int64_t index) const;
     // Every storm of both sorts alive at a clock time (they may outlive the season they were born in).
     void now(double years, std::vector<Now> &out) const;
     // The storm of an id, or null (its season or batch is worked out again if need be).

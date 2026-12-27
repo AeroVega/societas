@@ -22,6 +22,9 @@ using storms::Kind;
 
 namespace {
 
+// A lot's storms, copied: the regime's cache may let go of the lot while a loop reads it.
+std::vector<storms::Storm> list(const storms::SeasonRef &lot) { return lot->storms; }
+
 using Edit = void (*)(PlanetParams &);
 
 struct World {
@@ -96,7 +99,7 @@ Count count(const storms::Regime &r, int years) {
     Count c;
     c.years = years;
     for (int64_t k = 0; k < 4 * years; ++k)
-        for (const storms::Storm &s : r.season(k)->storms) {
+        for (const storms::Storm &s : list(r.season(k))) {
             if (s.kind == Kind::Front) {
                 ++c.great;
                 continue;
@@ -159,10 +162,10 @@ TEST_CASE("storms: the same planet makes the same storms, in any order and on an
             for (int k = 7 - t; k >= 0; k -= 4) (void)b->season(k), (void)b->batch(k * 9), (void)b->storm_rain(k);
         });
     for (std::thread &t : askers) t.join();
-    const auto same = [](const storms::Season &x, const storms::Season &y) {
-        REQUIRE(x.storms.size() == y.storms.size());
-        for (size_t i = 0; i < x.storms.size(); ++i) {
-            const storms::Storm &p = x.storms[i], &q = y.storms[i];
+    const auto same = [](const storms::SeasonRef &x, const storms::SeasonRef &y) {
+        REQUIRE(x->storms.size() == y->storms.size());
+        for (size_t i = 0; i < x->storms.size(); ++i) {
+            const storms::Storm &p = x->storms[i], &q = y->storms[i];
             REQUIRE(p.id == q.id);
             REQUIRE(p.track.size() == q.track.size());
             CHECK(p.start_years == q.start_years);
@@ -171,15 +174,15 @@ TEST_CASE("storms: the same planet makes the same storms, in any order and on an
         }
     };
     for (int k = 0; k < 8; ++k) {
-        same(*a->season(k), *b->season(k));
-        same(*a->batch(k * 9), *b->batch(k * 9));
+        same(a->season(k), b->season(k));
+        same(a->batch(k * 9), b->batch(k * 9));
         CHECK(*a->storm_rain(k) == *b->storm_rain(k));
-        for (const storms::Storm &s : a->season(k)->storms) {
+        for (const storms::Storm &s : list(a->season(k))) {
             const auto found = b->find(s.id);
             REQUIRE(static_cast<bool>(found));
             CHECK(found->start_years == s.start_years);
         }
-        for (const storms::Storm &s : a->batch(k * 9)->storms) REQUIRE(static_cast<bool>(b->find(s.id)));
+        for (const storms::Storm &s : list(a->batch(k * 9))) REQUIRE(static_cast<bool>(b->find(s.id)));
     }
     // Part 1's clocks run to billions of years: the year's weather still answers.
     std::vector<storms::Now> x, y;
@@ -191,15 +194,15 @@ TEST_CASE("storms: the same planet makes the same storms, in any order and on an
 
 TEST_CASE("storms: whirls turn by their hemisphere, thunderstorms and dust do not") {
     const auto r = regime_of(1);
-    const auto check = [](const storms::Season &lot) {
-        for (const storms::Storm &s : lot.storms) {
+    const auto check = [](const storms::SeasonRef &lot) {
+        for (const storms::Storm &s : lot->storms) {
             const bool whirl = s.kind == Kind::Cyclone || s.kind == Kind::Front || s.kind == Kind::Monsoon;
             CHECK(s.spin == (!whirl ? 0 : s.track[0].at.z >= 0.0 ? 1 : -1));
             // None crosses the equator, where its turning would have to reverse.
             if (whirl && std::fabs(s.track[0].at.z) > 0.01) CHECK(s.track[0].at.z * s.track.back().at.z > 0.0);
         }
     };
-    for (int k = 0; k < 8; ++k) check(*r->season(k)), check(*r->batch(k * 11));
+    for (int k = 0; k < 8; ++k) check(r->season(k)), check(r->batch(k * 11));
 }
 
 TEST_CASE("storms: an Earth-like world has a storm season in each hemisphere") {
@@ -230,7 +233,7 @@ TEST_CASE("storms: an Earth-like world has a storm season in each hemisphere") {
         // The great fronts are a handful a season, mostly the winter's, and blow harder than any ordinary one.
         int great[2] = {};  // [winter, summer] of their hemisphere
         for (int64_t k = 0; k < 40; ++k) {
-            for (const storms::Storm &s : r->season(k)->storms)
+            for (const storms::Storm &s : list(r->season(k)))
                 if (s.kind == Kind::Front) {
                     CHECK(s.peak_ms > 28.0f);
                     if ((k & 1) == 0) ++great[((k & 3) == 0) != (s.track[0].at.z >= 0.0)];
@@ -241,7 +244,7 @@ TEST_CASE("storms: an Earth-like world has a storm season in each hemisphere") {
         CHECK(great[0] <= 240);
         int ordinary[2] = {};
         for (int64_t k = 0; k < 73 * 4; ++k)
-            for (const storms::Storm &s : r->batch(k)->storms)
+            for (const storms::Storm &s : list(r->batch(k)))
                 if (s.kind == Kind::Front) {
                     CHECK(s.peak_ms < 28.0f);
                     const int quarter = static_cast<int>(std::floor(s.start_years * 4.0)) & 3;
@@ -255,7 +258,7 @@ TEST_CASE("storms: cyclones gather over warm sea, die on land, run west and swin
     const auto r = regime_of(1);
     int grew = 0, young = 0, ashore = 0, weakened = 0, west = 0, turned = 0, far = 0, poleward = 0, n = 0;
     for (int64_t k = 0; k < 60; ++k)
-        for (const storms::Storm &s : r->season(k)->storms) {
+        for (const storms::Storm &s : list(r->season(k))) {
             if (s.kind != Kind::Cyclone) continue;
             ++n;
             const auto &t = s.track;
@@ -321,7 +324,7 @@ TEST_CASE("storms: a locked world keeps its storms under the sun") {
     std::vector<Vec3> at;
     int thunder = 0, lows = 0, fronts = 0;
     for (int64_t k = 0; k < 40; ++k)
-        for (const storms::Storm &s : r->batch(k)->storms) {
+        for (const storms::Storm &s : list(r->batch(k))) {
             thunder += s.kind == Kind::Thunder;
             lows += s.kind == Kind::Monsoon;
             fronts += s.kind == Kind::Front;
@@ -368,7 +371,7 @@ TEST_CASE("storms: wet years bring more ordinary weather than droughts, and drou
     int wet[2] = {}, dry[2] = {};  // [rain's systems, dust]
     WeatherYear year;
     for (int64_t k = 0; k < 73 * 20; ++k)
-        for (const storms::Storm &s : r->batch(k)->storms) {
+        for (const storms::Storm &s : list(r->batch(k))) {
             const int32_t y = static_cast<int32_t>(std::floor(s.start_years));
             if (y != year.year) year = weather_year(r->seed(), y);
             const double z = anomaly_at(year.rain_z, weather_point(s.track[0].at));
@@ -435,7 +438,7 @@ TEST_CASE("storms: the normals are the chances that other years bear out") {
     for (int64_t k = 0; k < 4 * kYears; ++k) {
         std::fill(hit.begin(), hit.end(), 0);
         for (int64_t i = k - 1; i <= k; ++i)
-            for (const storms::Storm &s : r->season(4000 + i)->storms) {
+            for (const storms::Storm &s : list(r->season(4000 + i))) {
                 if (s.kind != Kind::Cyclone) continue;
                 born += i == k;
                 for (double t = std::max(s.start_years, (4000 + k) * 0.25); t < std::min(s.end_years, (4001 + k) * 0.25); t += 0.125 / r->year_days()) {
@@ -470,9 +473,9 @@ TEST_CASE("storms: the normals are the chances that other years bear out") {
     // The ordinary weather and the great fronts.
     double sorts[storms::kKinds] = {};
     for (int64_t k = 0; k < 73 * 8; ++k)
-        for (const storms::Storm &s : r->batch(20000 + k)->storms) sorts[static_cast<int>(s.kind)] += 1.0 / 8;
+        for (const storms::Storm &s : list(r->batch(20000 + k))) sorts[static_cast<int>(s.kind)] += 1.0 / 8;
     for (int64_t k = 0; k < 4 * 8; ++k)
-        for (const storms::Storm &s : r->season(8000 + k)->storms)
+        for (const storms::Storm &s : list(r->season(8000 + k)))
             if (s.kind == Kind::Front) sorts[1] += 1.0 / 8;
     for (int kind = 1; kind < storms::kKinds; ++kind) CHECK(n.a_year[kind] == doctest::Approx(sorts[kind]).epsilon(0.2));
     for (const std::vector<float> *f : {&n.births, &n.passes, &n.severe, &n.fronts, &n.thunder})
@@ -480,6 +483,28 @@ TEST_CASE("storms: the normals are the chances that other years bear out") {
     for (size_t i = 0; i < n.passes.size(); ++i) {
         CHECK_MESSAGE(n.passes[i] <= 1.0f, i);
         CHECK_MESSAGE(n.severe[i] <= n.passes[i] + 1e-4f, i);
+    }
+}
+
+TEST_CASE("storms: many threads may ask one planet for its rains while its cache turns over") {
+    const auto once = regime_of(1), shared = regime_of(1, nullptr, true);
+    const int kSeasonsAsked = 96;  // four times what the cache keeps, so it lets go of seasons all the while
+    std::vector<double> alone(kSeasonsAsked, 0.0);
+    for (int k = 0; k < kSeasonsAsked; ++k)
+        for (const float mm : *once->storm_rain(k)) alone[static_cast<size_t>(k)] += mm;
+    for (int round = 0; round < 6; ++round) {
+        std::vector<double> together(kSeasonsAsked, 0.0);
+        std::vector<std::thread> threads;
+        for (int t = 0; t < 6; ++t)
+            threads.emplace_back([&, t] {
+                for (int k = t; k < kSeasonsAsked; k += 6) {
+                    const auto rain = shared->storm_rain(k);
+                    for (const float mm : *rain) together[static_cast<size_t>(k)] += mm;
+                    shared->season(kSeasonsAsked - k);
+                }
+            });
+        for (std::thread &t : threads) t.join();
+        CHECK(together == alone);
     }
 }
 
@@ -672,7 +697,7 @@ TEST_CASE("storms: write maps (diagnostic)" * doctest::skip()) {
             std::fprintf(f, "\n");
         };
         for (int64_t k = 0; k < 4; ++k)
-            for (const storms::Storm &s : r->season(k)->storms) track(s, "great");
+            for (const storms::Storm &s : list(r->season(k))) track(s, "great");
         // Every system alive at one moment, late in the northern summer.
         std::vector<storms::Now> now;
         r->now(0.68, now);
