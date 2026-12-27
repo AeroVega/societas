@@ -41,27 +41,29 @@ vec3 forecast_paint(vec3 col, float land, vec3 up) {
 	vec3 base = mix(col, vec3(grey), 0.55);
 	float alpha = 0.70;
 	if (forecast_style == 1) alpha = 0.80 * smoothstep(0.03, 0.24, v);
-	else if (forecast_style == 2) alpha = 0.85 * smoothstep(0.03, 0.22, abs(v - 0.5) * 2.0);
+	// No change is a plain grey, so that it does not read as a band of its own.
+	else if (forecast_style == 2) alpha = mix(0.55, 0.85, smoothstep(0.03, 0.22, abs(v - 0.5) * 2.0));
 	float shown = forecast_sea_only > 0.0 ? 1.0 - land : 1.0;
 	vec3 tone = forecast_colour(v) * (0.82 + 0.5 * smoothstep(0.0, 0.45, grey));
 	vec3 out_col = mix(base, tone, alpha * shown);
 	// Contour lines, a pixel wide, where the values step.
 	float x = v * forecast_steps;
 	float line = 1.0 - smoothstep(0.6, 1.5, abs(x - floor(x + 0.5)) / max(fwidth(x), 1e-5));
-	float away = forecast_style == 2 ? step(0.5, abs(x - forecast_steps * 0.5)) : step(0.5, x);
+	// No line at either end: where the values sit flat against one, the whole patch would darken.
+	float away = (forecast_style == 2 ? step(0.5, abs(x - forecast_steps * 0.5)) : 1.0) * step(0.5, x) * step(x, forecast_steps - 0.5);
 	out_col = mix(out_col, out_col * 0.45, line * away * 0.8 * shown);
 	// Stripes (an exposed coast, a rain shadow) and dots (where cyclones are born), about as wide on screen at any height.
 	float mark = data.g;
 	float pixel = max(length(fwidth(up)), 1e-6);
-	float freq = exp2(floor(log2(1.0 / (pixel * 9.0))));
+	float freq = exp2(floor(log2(1.0 / (pixel * 5.0))));
 	if (mark > 0.55) {
 		float s = dot(up, vec3(0.83, 0.41, 0.38)) * freq;
 		float stripe = 1.0 - smoothstep(0.18, 0.30, abs(fract(s) - 0.5));
-		out_col = mix(out_col, vec3(0.06, 0.04, 0.02), stripe * 0.75);
-		out_col = mix(out_col, vec3(1.0, 0.97, 0.90), (1.0 - smoothstep(0.55, 0.75, mark)) * 0.8);
+		out_col = mix(out_col, vec3(0.06, 0.04, 0.02), stripe * 0.6);
+		out_col = mix(out_col, vec3(1.0, 0.97, 0.90), (1.0 - smoothstep(0.55, 0.75, mark)) * 0.45);
 	} else if (mark < -0.45) {
-		vec3 cell = fract(up * freq * 0.8) - 0.5;
-		float dot_on = 1.0 - smoothstep(0.20, 0.30, length(cell));
+		vec3 cell = fract(up * freq * 0.5) - 0.5;
+		float dot_on = 1.0 - smoothstep(0.13, 0.21, length(cell));
 		out_col = mix(out_col, vec3(1.0, 0.98, 0.92), dot_on * 0.85);
 	}
 	// The coast stays drawn under any colour.

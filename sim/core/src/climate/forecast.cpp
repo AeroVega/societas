@@ -104,6 +104,24 @@ std::string once_in(double chance) {
 
 }  // namespace
 
+std::string why_no_cyclones(const Summary &s) {
+    if (s.cyclones_year >= 0.5) return "";
+    const std::string none = "No tropical cyclones form here: ";
+    if (s.locked) return none + "a planet that keeps one face to its star turns too slowly to wind a storm up.";
+    if (s.day_hours > 48.0) return none + "the day lasts " + number(s.day_hours) + " hours, too slow a spin to wind a storm up.";
+    double warmest = -100.0, sea = 0.0;
+    for (int c = 0; c < kCells; ++c) {
+        if (s.land[c] > 0.5f) continue;
+        sea += cell_weight(c);
+        for (int q = 0; q < kSeasons; ++q) warmest = std::max(warmest, static_cast<double>(s.sea_c[base_of(q) + c]));
+    }
+    double whole = 0.0;
+    for (int c = 0; c < kCells; ++c) whole += cell_weight(c);
+    if (sea < 0.08 * whole) return none + "there is too little sea to feed one.";
+    if (warmest < s.cyclone_sea_c) return none + "no sea is warm enough (" + number(s.cyclone_sea_c, 1) + " \xC2\xB0""C here).";
+    return none + "the warm seas lie where the winds aloft tear storms apart, or where the spin cannot wind them up.";
+}
+
 std::string period_name(const Summary &s, int period) {
     if (period >= kYear) return "Year";
     static const char *quarter[4] = {"N winter \xC2\xB7 S summer", "N spring \xC2\xB7 S autumn", "N summer \xC2\xB7 S winter",
@@ -120,6 +138,7 @@ Summary summarize(const storms::Regime &regime) {
     s.year_days = regime.year_days();
     s.day_hours = regime.day_hours();
     s.locked = regime.locked();
+    s.cyclone_sea_c = regime.cyclone_sea_c();
     s.land = regime.land;
     s.height_m = regime.height_m;
     const size_t all = static_cast<size_t>(kPeriods) * kCells;
@@ -268,7 +287,11 @@ std::vector<std::string> notes(const Summary &before, const Summary &after, int 
         }
         found.push_back({3.0 + std::fabs(now - was) / std::max(1.0, was), text});
     }
-    if (slower || faster) {
+    if (before.locked != after.locked) {
+        found.push_back({2.5, after.locked ? "The planet now keeps one face to its star: one side is always day, and the winds "
+                                             "run from it to the night side."
+                                           : "The planet turns under its star again, so day and night pass over every place."});
+    } else if (slower || faster) {
         std::string text = "The day lasts " + number(after.day_hours) + " hours, was " + number(before.day_hours) + ". ";
         text += slower ? "A slower spin bends the winds less, so the wind belts are fewer and broader."
                        : "A faster spin bends the winds more, so the wind belts are more and narrower.";
@@ -394,12 +417,15 @@ std::string words_at(const Summary &s, View view, int period, const Vec3 &dir, c
             if (sp.of(s.land) > 0.6) return "Land. Point at the sea for its warmth.";
             const double t = sp.of(s.sea_c, base);
             std::string out = "The sea is " + number(t, 1) + " \xC2\xB0""C" + (period == kYear ? " on average." : " " + when + ".");
-            if (t >= 26.5) out += " Warm enough to feed cyclones.";
+            if (s.cyclones_year >= 0.5 && t >= s.cyclone_sea_c) out += " Warm enough to feed cyclones.";
             if (before) out += " " + change_of(t, sp.of(before->sea_c, base), 1, " \xC2\xB0""C", "warmer", "cooler");
             return out;
         }
         case View::Cyclones: {
-            if (!s.has_passes) return before && before->has_passes ? "Cyclones no longer reach any place." : "No cyclone passes are counted on this planet.";
+            if (!s.has_passes) {
+                const std::string why = why_no_cyclones(s);
+                return why.empty() ? "No cyclone passes are counted on this planet." : why;
+            }
             const double p = sp.of(s.passes, base);
             std::string out;
             if (p < 0.02) out = "Cyclones rarely or never reach here.";
@@ -417,7 +443,7 @@ std::string words_at(const Summary &s, View view, int period, const Vec3 &dir, c
                 if (severe >= 0.02) out += " Great storms: " + once_in(severe) + ".";
                 if (exposed_coast(s, cell)) out += " This coast is exposed.";
             }
-            if (s.has_births && sp.of(s.births, base) > 0.05) out += " Cyclones are born here.";
+            if (s.has_births && sp.of(s.births, base) > 0.6) out += " Cyclones are born here.";
             if (before) {
                 const double was = sp.of(before->passes, base);
                 if (std::fabs(was - p) >= 0.03) out += was < 0.02 ? " Before, they rarely or never came." : " Before: " + once_in(was) + ".";
@@ -459,8 +485,8 @@ std::vector<float> picture(const Summary &s, View view, int period, const Summar
             field = &s.passes, then = before ? &before->passes : nullptr, low = 0.0f, high = 1.0f, spread = 0.4f;
             legend.root = !before;
             break;
-        case View::Fronts: field = &s.fronts, then = before ? &before->fronts : nullptr, low = 0.0f, high = season ? 40.0f : 120.0f, spread = season ? 12.0f : 36.0f; break;
-        case View::Thunder: field = &s.thunder, then = before ? &before->thunder : nullptr, low = 0.0f, high = season ? 40.0f : 120.0f, spread = season ? 12.0f : 36.0f; break;
+        case View::Fronts: field = &s.fronts, then = before ? &before->fronts : nullptr, low = 0.0f, high = season ? 28.0f : 80.0f, spread = season ? 8.0f : 24.0f; break;
+        case View::Thunder: field = &s.thunder, then = before ? &before->thunder : nullptr, low = 0.0f, high = season ? 8.0f : 20.0f, spread = season ? 3.0f : 8.0f; break;
     }
     legend.low = before ? -spread : low;
     legend.high = before ? spread : high;
@@ -498,7 +524,7 @@ std::vector<float> picture(const Summary &s, View view, int period, const Summar
         }
         if (!before && view == View::Cyclones) {
             if (s.has_passes && s.passes[base + c] > 0.05f && exposed_coast(s, c)) mark = 1.0f;
-            else if (s.has_births && s.births[base + c] > 0.05f) mark = 0.5f;
+            else if (s.has_births && s.births[base + c] > 0.6f) mark = -1.0f;
         }
         out[2 * c] = value[c];
         out[2 * c + 1] = mark;

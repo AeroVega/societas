@@ -1,5 +1,6 @@
 // The climate and weather preview (climate/forecast.h): what it says of a changed planet, and that asking
 // changes nothing.
+#include <algorithm>
 #include <cmath>
 #include <cstdio>
 #include <memory>
@@ -123,6 +124,11 @@ TEST_CASE("forecast: empty storm normals read as none") {
     const Summary s = plain();
     const Vec3 at{1.0, 0.0, 0.0};
     CHECK(words_at(s, View::Cyclones, kYear, at, nullptr) == "No cyclone passes are counted on this planet.");
+    Summary still = s;
+    still.cyclones_year = 0.0;
+    still.locked = true;
+    CHECK(words_at(still, View::Cyclones, kYear, at, nullptr).find("keeps one face to its star") != std::string::npos);
+    CHECK(why_no_cyclones(s).empty());
     CHECK(words_at(s, View::Fronts, kYear, at, nullptr) == "No front days are counted.");
     CHECK(words_at(s, View::Thunder, kYear, at, nullptr) == "No thunderstorm days are counted.");
 }
@@ -159,10 +165,13 @@ TEST_CASE("forecast: asking changes nothing, and a slower spin shows") {
         Legend legend;
         const auto cells = picture(a, static_cast<View>(v), kYear, nullptr, legend);
         CHECK(cells.size() == static_cast<size_t>(storms::kCells) * 2);
-        for (const float f : cells) {
-            CHECK(f >= 0.0f);
-            CHECK(f <= 1.0f);
+        bool values = true, marks = true;
+        for (size_t i = 0; i + 1 < cells.size(); i += 2) {
+            values = values && cells[i] >= 0.0f && cells[i] <= 1.0f;
+            marks = marks && cells[i + 1] >= -1.0f && cells[i + 1] <= 1.0f;
         }
+        CHECK(values);
+        CHECK(marks);
         CHECK(!words_at(a, static_cast<View>(v), 2, storms::cell_dir(9000), nullptr).empty());
     }
     CHECK(!streams(a, kYear).empty());
@@ -182,4 +191,32 @@ TEST_CASE("forecast: asking changes nothing, and a slower spin shows") {
     std::printf("forecast notes, 24 h to 60 h: %s\n", all_of(n).c_str());
     CHECK(b.day_hours > a.day_hours * 2.0);
     CHECK(says(n, "was 24"));
+}
+
+TEST_CASE("forecast: what the fields hold (diagnostic)" * doctest::skip()) {
+    for (const uint64_t seed : {1, 22}) {
+        WorldConfig cfg;
+        cfg.seed = seed;
+        cfg.use_presets = true;
+        cfg.grid_level = 6;
+        cfg.climate_level = 4;
+        cfg.presets = PresetChoice::earth_like();
+        Simulation sim;
+        std::string error;
+        REQUIRE(sim.create(cfg, error));
+        const Summary s = summarize(*sim.storm_job().run());
+        const auto spread = [&](const char *name, const std::vector<float> &f, int period) {
+            std::vector<float> v(f.begin() + period * storms::kCells, f.begin() + (period + 1) * storms::kCells);
+            std::sort(v.begin(), v.end());
+            std::printf("  %s p%d: 50%% %.3f 90%% %.3f 99%% %.3f max %.3f\n", name, period, v[v.size() / 2], v[v.size() * 9 / 10], v[v.size() * 99 / 100], v.back());
+        };
+        std::printf("seed %llu cyclones %.1f births %d passes %d fronts %d thunder %d\n", static_cast<unsigned long long>(seed), s.cyclones_year,
+                    s.has_births, s.has_passes, s.has_fronts, s.has_thunder);
+        for (const int p : {0, 4}) {
+            spread("passes", s.passes, p);
+            spread("births", s.births, p);
+            spread("fronts", s.fronts, p);
+            spread("thunder", s.thunder, p);
+        }
+    }
 }

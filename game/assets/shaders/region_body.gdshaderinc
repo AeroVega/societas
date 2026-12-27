@@ -831,7 +831,7 @@ void fragment() {
 	ALBEDO = col * pbr_mode;
 	ROUGHNESS = rough;
 	METALLIC = 0.0;
-	SPECULAR = spec;
+	SPECULAR = spec * (1.0 - forecast_on);
 	AO = ao;
 	EMISSION = emit;
 }
@@ -840,7 +840,8 @@ void light() {
 	vec3 glint = vec3(0.0);
 	apply_planet_directional_light(
 		normalize(sphere_dir), v_air.xy, NORMAL, VIEW, LIGHT, LIGHT_COLOR, ATTENUATION,
-		ROUGHNESS, SPECULAR_AMOUNT, DIFFUSE_LIGHT, glint
+		ROUGHNESS, SPECULAR_AMOUNT * (1.0 - forecast_on), DIFFUSE_LIGHT,   // no sun glint on a map
+		glint
 	);
 	// Rough terrain scatters grazing highlights across the canopy. Keep
 	// the broad reflection from washing out the slopes facing the sun.

@@ -28,3 +28,13 @@ A season's rain at a place is the climate's normal, swung by the year's anomaly.
 ## Two clocks
 
 At up to 1.5 storm days a second the sky shows the world's own moment. Faster than that a storm would be over in a blink, so the sky shows a *sample*: real storms of the season now passing, played slowly, and exchanged by a slow cross-fade (`storms::ViewClock`). `weather_frame().live` says which. When time slows or stops, the sky goes back to the world's own moment.
+
+## The preview
+
+`T` (or the storm icon in the bar, or the button on the Water and Climate pages) opens **Climate and weather** (`ui/weather_preview.gd`). `,` and `.` step through its views; `Esc` closes it. It only reads.
+
+- **Now**: the storms in the sky with where they have been (solid) and a widening cone of where one like each may go. The cone comes from the regime's steering winds (`forecast::cone`), never from the storm's own later nodes.
+- **Winds, Temperature, Rain, Sea warmth, Storm seasons**: what is normal for this climate, by season or for the year, from the regime and `Normals`. Storm seasons shows the chance that cyclone gales reach a place, and days under fronts and thunderstorms.
+- **Compare**: hold the present climate, or make a change while the layer is open and it holds the one before. The notes (`forecast::notes`) speak once the climate holds still; the pointer reads any place in words (`forecast::words_at`).
+
+The summaries are made on a worker thread (`SimCore.forecast_layer`), only while the layer is open. The picture is 180 x 90, drawn smooth by `forecast_map.gdshaderinc`.

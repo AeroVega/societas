@@ -132,6 +132,7 @@ Dictionary SimCore::forecast_layer(const Dictionary &request) {
     out["season_names"] = season_names;
     out["year_days"] = now->year_days;
     out["cyclones_year"] = now->cyclones_year;
+    out["why_none"] = words(forecast::why_no_cyclones(*now));
     out["empty"] = (view == forecast::View::Cyclones && !now->has_passes) || (view == forecast::View::Fronts && !now->has_fronts) ||
                    (view == forecast::View::Thunder && !now->has_thunder);
     PackedStringArray notes;

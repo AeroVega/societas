@@ -1019,6 +1019,7 @@ func _place() -> void:
 		flash.visible, flash.text, main.weather_target != Vector3.ZERO,
 		part2._alerts.size.x if part2._alerts != null else 0.0,
 		part2._notice.size.x if part2._notice != null else 0.0,
+		roundf(main.weather_preview.foot_of_panel()) if main.weather_preview != null else 0.0,
 	]
 	if _settling == 0 and pkey == _place_key:
 		return
@@ -1094,9 +1095,11 @@ func _place() -> void:
 	if main.outliner.visible:
 		main.outliner.position = Vector2(EDGE, y)
 		y += main.outliner.size.y + 8.0
-	main.outliner.crowded = layers.is_open
+	main.outliner.crowded = layers.is_open or (main.weather_preview != null and main.weather_preview.on)
 	main.news_feed.place(EDGE, -foot)
 	# A held forecast needs the map: its two ends and what lies between.
+	if main.weather_preview != null:
+		y = maxf(y, main.weather_preview.foot_of_panel())   # the climate and weather preview stands here too
 	main.news_feed.crowded = y > height - foot - 240.0 or ledger or (width < COMPACT and main.weather_target != Vector3.ZERO)
 
 

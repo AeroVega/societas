@@ -61,10 +61,13 @@ var _storms_ms := 0
 var _view3 := Transform3D()
 var _ribbons: MeshInstance3D
 var _ribbon_key := ""
+var _ribbon_arrays: Array = []   # waiting to be made into the mesh
 var _mouse := Vector2.INF
 var _words_ms := 0
 
 var _panel: PanelContainer
+var _scroll: ScrollContainer
+var _box_column: VBoxContainer
 var _tabs: Array[Button] = []
 var _storm_row: Control
 var _storm_tabs: Array[Button] = []
@@ -99,17 +102,25 @@ class LegendBar extends Control:
 		custom_minimum_size.y = 14.0 + ShellTheme.medium().get_height(int((ShellTheme.SMALL - 3) * ShellTheme.text_scale)) + 4.0
 		queue_redraw()
 
+	func _colour_at(x: float) -> Color:
+		var k := minf(x * (ramp.size() - 1), ramp.size() - 1.001)
+		var c := ramp[int(k)].lerp(ramp[int(k) + 1], k - int(k))
+		if sparse and x < 0.12:
+			c.a = x / 0.12
+		return c
+
 	func _draw() -> void:
 		if ramp.size() < 2:
 			return
-		var steps := 60
+		# Quads that share their edges: where it fades, an overlap or a gap would show as teeth.
+		var steps := 50
 		for i in steps:
-			var x := float(i) / steps
-			var k := minf(x * (ramp.size() - 1), ramp.size() - 1.001)
-			var c := ramp[int(k)].lerp(ramp[int(k) + 1], k - int(k))
-			if sparse and x < 0.12:
-				c.a = x / 0.12
-			draw_rect(Rect2(x * size.x, 0.0, size.x / steps + 1.0, 12.0), c)
+			var x0 := float(i) / steps * size.x
+			var x1 := float(i + 1) / steps * size.x
+			var c0 := _colour_at(float(i) / steps)
+			var c1 := _colour_at(float(i + 1) / steps)
+			draw_polygon(PackedVector2Array([Vector2(x0, 0), Vector2(x1, 0), Vector2(x1, 12), Vector2(x0, 12)]),
+				PackedColorArray([c0, c1, c1, c0]))
 		draw_rect(Rect2(0, 0, size.x, 12), ShellTheme.MUTED * Color(1, 1, 1, 0.5), false, 1.0)
 		var face := ShellTheme.medium()
 		var pt := int((ShellTheme.SMALL - 3) * ShellTheme.text_scale)
@@ -173,6 +184,7 @@ func set_on(value: bool) -> void:
 		_ribbons.visible = false
 		_ribbons.mesh = null
 		_ribbon_key = ""
+		_ribbon_arrays = []
 		_pointer.visible = false
 		_panel.visible = false
 		_storms = []
@@ -182,7 +194,7 @@ func set_on(value: bool) -> void:
 
 # Whether what is drawn is not yet what was asked about (tools and tests).
 func pending() -> bool:
-	return on and view != NOW and (_task >= 0 or _layer.is_empty() or _layer_asked != _request_key())
+	return on and view != NOW and (_task >= 0 or not _ribbon_arrays.is_empty() or _layer.is_empty() or _layer_asked != _request_key())
 
 
 func show_view(to: int, at_period := -2) -> void:
@@ -246,6 +258,7 @@ func _process(_delta: float) -> void:
 		set_on(false)
 		return
 	_follow_world()
+	_make_ribbons()
 	_ask()
 	_follow_picture()
 	_panel.visible = main.ui.visible
@@ -353,15 +366,24 @@ func _apply_picture() -> void:
 	if arrays.is_empty() or changed:
 		_ribbons.visible = false
 		_ribbon_key = ""
+		_ribbon_arrays = []
 	elif mesh_key != _ribbon_key:
 		_ribbon_key = mesh_key
-		var mesh := ArrayMesh.new()
-		mesh.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, arrays)
-		_ribbons.mesh = mesh
-		_ribbons.visible = true
-		var m: ShaderMaterial = _ribbons.material_override
-		m.set_shader_parameter("shown", 1.0 if v == WINDS else 0.8)
-		m.set_shader_parameter("sea", false)
+		_ribbon_arrays = arrays
+
+
+# The wind's lines, a frame after their picture, so that no frame carries both.
+func _make_ribbons() -> void:
+	if _ribbon_arrays.is_empty():
+		return
+	var mesh := ArrayMesh.new()
+	mesh.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, _ribbon_arrays)
+	_ribbon_arrays = []
+	_ribbons.mesh = mesh
+	_ribbons.visible = view != NOW
+	var m: ShaderMaterial = _ribbons.material_override
+	m.set_shader_parameter("shown", 1.0 if _shown_view() == WINDS else 0.8)
+	m.set_shader_parameter("sea", false)
 
 
 # --- Now: the storms in the sky ----------------------------------------------------------
@@ -371,7 +393,7 @@ static func storm_name(kind: String, wind_ms: float) -> String:
 		"cyclone":
 			return "Great cyclone" if wind_ms >= 50.0 else ("Tropical cyclone" if wind_ms >= 33.0 else "Tropical storm")
 		"front":
-			return "Strong front" if wind_ms >= 20.0 else "Storm front"
+			return "Strong front" if wind_ms >= 20.0 else ("Storm front" if wind_ms >= 12.0 else "Front")
 		"thunder":
 			return "Thunderstorms"
 		"monsoon":
@@ -391,7 +413,8 @@ static func compass(at: Vector3, way: Vector3) -> String:
 
 
 func _on_screen(direction: Vector3) -> Vector2:
-	var p: Vector3 = main.rig.surface_at(direction)
+	# A little above sea level: asking the ground's height at every point of every cone costs milliseconds.
+	var p := direction * 1.002
 	var eye: Vector3 = main.rig.eye()
 	if (eye - p).dot(p) <= 0.0 or main.rig.behind(p):
 		return Vector2.INF
@@ -432,12 +455,20 @@ func _draw_cone(storm: Dictionary) -> void:
 			continue
 		var fill := Color(AHEAD, lerpf(0.30, 0.08, float(i) / maxf(mid.size() - 1, 1)))
 		for tri: PackedVector2Array in [PackedVector2Array([quad[0], quad[1], quad[2]]), PackedVector2Array([quad[0], quad[2], quad[3]])]:
-			if absf((tri[1] - tri[0]).cross(tri[2] - tri[0])) > 1.0:
-				draw_colored_polygon(tri, fill)
+			draw_primitive(tri, PackedColorArray([fill, fill, fill]), PackedVector2Array())
+	# The edges dashed, all of them in one call: a call a dash costs milliseconds with a sky full of storms.
+	var dashes := PackedVector2Array()
 	for edge: PackedVector3Array in [left, right]:
 		for run: PackedVector2Array in _runs(edge):
 			for i in run.size() - 1:
-				draw_dashed_line(run[i], run[i + 1], Color(AHEAD, 0.8), 1.2, 5.0, true, true)
+				var long := run[i].distance_to(run[i + 1])
+				var at := 0.0
+				while at < long:
+					dashes.append(run[i].lerp(run[i + 1], at / long))
+					dashes.append(run[i].lerp(run[i + 1], minf(at + 5.0, long) / long))
+					at += 9.0
+	if not dashes.is_empty():
+		draw_multiline(dashes, Color(AHEAD, 0.8), 1.2, true)
 	var end := _runs(PackedVector3Array([left[left.size() - 1], mid[mid.size() - 1], right[right.size() - 1]]))
 	for run: PackedVector2Array in end:
 		if run.size() > 1:
@@ -561,7 +592,9 @@ func _follow_pointer() -> void:
 		_pointer.reset_size()
 	_pointer.visible = true
 	var at := mouse + Vector2(18, 20)
-	at.x = minf(at.x, size.x - _pointer.size.x - 8.0)
+	var right: float = size.x - main.ui.shell.covered() - 8.0   # not under the workspace
+	if at.x + _pointer.size.x > right:
+		at.x = mouse.x - _pointer.size.x - 14.0
 	if at.y + _pointer.size.y > size.y - 8.0:
 		at.y = mouse.y - _pointer.size.y - 14.0
 	_pointer.position = at
@@ -583,10 +616,16 @@ func _build_panel() -> void:
 	_panel.mouse_filter = Control.MOUSE_FILTER_STOP
 	_panel.visible = false
 	add_child(_panel)
+	# On a short window the panel stops above the small map and its own rows scroll.
+	_scroll = ScrollContainer.new()
+	_scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
+	_panel.add_child(_scroll)
 	var box := VBoxContainer.new()
 	box.add_theme_constant_override("separation", 6)
 	box.custom_minimum_size.x = 340.0 * ShellTheme.text_scale
-	_panel.add_child(box)
+	box.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	_scroll.add_child(box)
+	_box_column = box
 
 	var head := HBoxContainer.new()
 	box.add_child(head)
@@ -671,7 +710,7 @@ func _ticks(v: int, changed: bool) -> Array:
 	if changed:
 		values = [low, low * 0.5, 0.0, high * 0.5, high]
 	elif v == CYCLONES:
-		values = [0.05, 0.1, 0.33, 0.66, 1.0]
+		values = [0.05, 0.2, 0.5, 1.0]
 	elif v == RAIN:
 		values = [0.0, high / 12.0, high / 3.0, high * 2.0 / 3.0, high]
 	elif v == TEMPERATURE:
@@ -776,8 +815,12 @@ func _sync_panel() -> void:
 	var empty := ""
 	if ready and _layer.get("empty", false) and not changed:
 		empty = "None counted on this planet for %s." % ["cyclones", "fronts", "thunderstorms"][v - CYCLONES]
-	if ready and v == CYCLONES and not changed:
-		empty += " Cyclones a year: %d." % roundi(_layer.get("cyclones_year", 0.0))
+	if ready and v == CYCLONES:
+		var why: String = _layer.get("why_none", "")
+		if why != "":
+			empty = why
+		elif not changed:
+			empty += " Cyclones a year: %d." % roundi(_layer.get("cyclones_year", 0.0))
 	_empty.visible = empty != ""
 	_empty.text = empty.strip_edges()
 
@@ -811,7 +854,25 @@ func _sync_notes() -> void:
 			var l := ShellTheme.label(note, ShellTheme.SMALL - 1, ShellTheme.TEXT)
 			l.custom_minimum_size.x = 330.0 * ShellTheme.text_scale
 			_notes.add_child(l)
-		_panel.reset_size()
 	_notes.modulate.a = 1.0 if steady else 0.55
+	_place_panel()
+
+
+# At the left edge, under the top bar and above the small map; beside the list of layers when that is open.
+func _place_panel() -> void:
+	var top := GameShell.BAR + 12.0
+	var foot := 12.0
+	if main.ui.continent_map.visible:
+		foot = -main.ui.continent_map.offset_top + 8.0
+	var frame := _panel.get_theme_stylebox("panel").get_minimum_size().y
+	var room := maxf(120.0, size.y - top - foot - frame)
+	var need := _box_column.get_combined_minimum_size().y
+	_scroll.custom_minimum_size = Vector2(_box_column.custom_minimum_size.x + (12.0 if need > room else 0.0), minf(need, room))
 	_panel.reset_size()
-	_panel.position = Vector2(12.0, GameShell.BAR + 12.0)
+	var layers: Control = main.ui.layers
+	_panel.position = Vector2(12.0 + (layers.size.x + 8.0 if layers.visible else 0.0), top)
+
+
+# Where the panel ends, for the news to know whether there is room under it.
+func foot_of_panel() -> float:
+	return _panel.position.y + _panel.size.y if on and _panel.visible else 0.0

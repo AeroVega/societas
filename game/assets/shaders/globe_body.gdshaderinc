@@ -269,7 +269,7 @@ void fragment() {
 	ALBEDO = col * pbr_mode;
 	ROUGHNESS = rough;
 	METALLIC = 0.0;
-	SPECULAR = spec;
+	SPECULAR = spec * (1.0 - forecast_on);
 	AO = ao;
 	EMISSION = emit;
 }
@@ -277,6 +277,7 @@ void fragment() {
 void light() {
 	apply_planet_directional_light(
 		normalize(sphere_dir), v_air.xy, NORMAL, VIEW, LIGHT, LIGHT_COLOR, ATTENUATION,
-		ROUGHNESS, SPECULAR_AMOUNT, DIFFUSE_LIGHT, SPECULAR_LIGHT
+		ROUGHNESS, SPECULAR_AMOUNT * (1.0 - forecast_on), DIFFUSE_LIGHT,   // no sun glint on a map
+		SPECULAR_LIGHT
 	);
 }

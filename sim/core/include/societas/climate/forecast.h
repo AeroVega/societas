@@ -31,6 +31,7 @@ struct Summary {
     uint64_t key = 0, seed = 0;
     double radius_km = 6371.0, phase0 = 0.0, year_days = 365.25, day_hours = 24.0;
     bool locked = false;
+    double cyclone_sea_c = 25.5;  // the sea must be warmer than this to make a cyclone on this planet
     std::vector<float> wind_east, wind_north;  // m/s
     std::vector<float> air_c, sea_c;
     std::vector<float> rain_mm;                // the total of the period
@@ -54,6 +55,9 @@ Summary summarize(const storms::Regime &regime);
 // climate standing still.
 double change(const Summary &a, const Summary &b);
 
+// Why no tropical cyclone forms here, in one sentence; empty when some do.
+std::string why_no_cyclones(const Summary &s);
+
 // The names of the four seasons of a clock year on this planet, and the period's name.
 std::string period_name(const Summary &s, int period);
 
@@ -74,7 +78,7 @@ std::vector<std::string> notes(const Summary &before, const Summary &after, int 
 std::string words_at(const Summary &s, View view, int period, const Vec3 &dir, const Summary *before);
 
 // The picture of a view, storms::kLon x storms::kLat (row 0 at the south pole): two floats a cell, the
-// value from 0 to 1 and a mark (0 none, 0.5 a place cyclones are born, 1 an exposed coast; for Rain 1 is a
+// value from 0 to 1 and a mark (0 none, -1 a place cyclones are born, 1 an exposed coast; for Rain 1 is a
 // rain shadow). With `before`, the value is the change from it, 0.5 none.
 struct Legend {
     float low = 0.0f, high = 1.0f;  // what 0 and 1 stand for
