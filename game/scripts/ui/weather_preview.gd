@@ -34,6 +34,7 @@ const SEASON_HOLD_MS := 8000    # how long "this season" holds, however fast the
 const UNDER := Color(0.02, 0.04, 0.08, 0.62)
 const PAST := Color(1.0, 0.95, 0.82, 0.95)
 const AHEAD := Color(1.0, 0.83, 0.42, 1.0)
+const MAY_GO := Color(0.13, 0.25, 0.55)   # the cone's own blue: a warm fill over white cloud read as bare land
 
 var main: Node
 var on := false
@@ -446,14 +447,21 @@ func _draw_cone(storm: Dictionary) -> void:
 	for i in mid.size():
 		var forward: Vector3 = (mid[mini(i + 1, mid.size() - 1)] - mid[maxi(i - 1, 0)]).normalized()
 		var side := mid[i].cross(forward).normalized()
-		var wide: float = half[i] / radius
-		left.append((mid[i] + side * wide).normalized())
-		right.append((mid[i] - side * wide).normalized())
+		var wide: float = half[i] / radius if i > 0 else 0.0   # (from the storm itself)
+		var a := (mid[i] + side * wide).normalized()
+		var b := (mid[i] - side * wide).normalized()
+		# Where the way bends sharply the inner edge would run backward and fold: it waits instead.
+		if i > 0 and (a - left[i - 1]).dot(forward) < 0.0:
+			a = left[i - 1]
+		if i > 0 and (b - right[i - 1]).dot(forward) < 0.0:
+			b = right[i - 1]
+		left.append(a)
+		right.append(b)
 	for i in mid.size() - 1:
 		var quad := [_on_screen(left[i]), _on_screen(left[i + 1]), _on_screen(right[i + 1]), _on_screen(right[i])]
 		if quad.has(Vector2.INF):
 			continue
-		var fill := Color(AHEAD, lerpf(0.30, 0.08, float(i) / maxf(mid.size() - 1, 1)))
+		var fill := Color(MAY_GO, lerpf(0.42, 0.16, float(i) / maxf(mid.size() - 1, 1)))
 		for tri: PackedVector2Array in [PackedVector2Array([quad[0], quad[1], quad[2]]), PackedVector2Array([quad[0], quad[2], quad[3]])]:
 			draw_primitive(tri, PackedColorArray([fill, fill, fill]), PackedVector2Array())
 	# The edges dashed, all of them in one call: a call a dash costs milliseconds with a sky full of storms.
@@ -468,11 +476,13 @@ func _draw_cone(storm: Dictionary) -> void:
 					dashes.append(run[i].lerp(run[i + 1], minf(at + 5.0, long) / long))
 					at += 9.0
 	if not dashes.is_empty():
-		draw_multiline(dashes, Color(AHEAD, 0.8), 1.2, true)
+		draw_multiline(dashes, UNDER, 3.4, true)
+		draw_multiline(dashes, AHEAD, 1.5, true)
 	var end := _runs(PackedVector3Array([left[left.size() - 1], mid[mid.size() - 1], right[right.size() - 1]]))
 	for run: PackedVector2Array in end:
 		if run.size() > 1:
-			draw_polyline(run, Color(AHEAD, 0.8), 1.2, true)
+			draw_polyline(run, UNDER, 3.4, true)
+			draw_polyline(run, AHEAD, 1.5, true)
 
 
 func _glyph(at: Vector2, kind: String, r: float) -> void:

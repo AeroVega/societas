@@ -458,6 +458,8 @@ func _do(s: Dictionary) -> bool:
 				rv._refresh.size(), rv.tile_builds, main.society_view._river_build_task])
 		await _frames(int(s.get("frames", 20)))
 	if s.has("record"):
+		if main.name_dialog.is_open:
+			main.name_dialog._close()
 		var words := String(s["record"])
 		var entries: Array = main.sim.get_record().filter(func(e): return (String(e["title"]) + " " + String(e["text"])).contains(words))
 		if entries.is_empty():

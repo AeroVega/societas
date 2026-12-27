@@ -63,6 +63,6 @@ At fast speeds `WeatherView` turns a cyclone's bands more slowly than the simula
 - **Good weather counts too.** A cyclone's rain above what the place usually gets from cyclones waters the crop; rains that end dry years are told in the record.
 - **Wildlife** feels the year's cyclone rain and wind in its yearly step.
 - **What people learn.** A people struck often enough learns the storms' season and signs (fewer die, less is spoiled), and later builds on higher ground with heavier walls. Neighbours who trade learn from it. New villages keep off shores where a strike is remembered. Knowledge and fear halve over generations without a storm.
-- **The record** (`RecordKind::Storm`) says where a storm came from, in which season of that place, what it cost and what it led to, each entry linked to the one before. The worst storm gets a name in the people's own language, and can become a story (`MythKind::Storm`).
+- **The record** (`RecordKind::Storm`) says where a storm came from, in which season of that place, what it cost and what it led to, and, when the people were ready for it, the entry it traces back to is the one that says what they had learned. The worst storm gets a name in the people's own language, and can become a story (`MythKind::Storm`).
 
 To follow one storm from the sky to the record, run the skipped test `storms: find one to follow` (`sim/tests/sim/storm_lore_test.cpp`): it lists the storms that reached a world's record, and writes that world as it was four days before one of them formed.
