@@ -2200,6 +2200,7 @@ func _sync_lighting_and_globals(sun: Vector3, day_night: float) -> void:
 			# A Richer Landscape: close to the land the sun is warmer and the shadow fill cooler and the
 			# colour grade richer (the owner's renders); from orbit and in the overlays it is as before.
 			sun_light.light_energy = lerpf(2.05, 2.4, near_land)
+			sun_light.light_specular = 1.0
 			sun_light.light_color = SUN_COLOUR_FAR.lerp(SUN_COLOUR_NEAR, near_land) * Color(
 				lerpf(1.0, sky_light.x / peak, 0.45),
 				lerpf(1.0, sky_light.y / peak, 0.45),
@@ -2210,6 +2211,7 @@ func _sync_lighting_and_globals(sun: Vector3, day_night: float) -> void:
 				var low := (1.0 - smoothstep(0.08, 0.62, rig.target.dot(sun))) * air.mix_on
 				sun_light.light_color *= Color(1.0, 1.0, 1.0).lerp(Color(1.03, 0.87, 0.66), low)
 				sun_light.light_energy *= lerpf(1.0, 2.0, low) * lerpf(1.0, 0.30, air.gloom()) * (1.0 + 0.10 * air.clear)   # under a storm the light comes from all round
+				sun_light.light_specular = 1.0 - 0.94 * smoothstep(0.1, 0.8, air.gloom())   # and no sun glints on a river under it
 				sun_light.light_color *= Color.WHITE.lerp(Color(1.10, 1.0, 0.82) if air.warm > 0.0 else Color(0.90, 0.98, 1.10), absf(air.warm) * air.mix_on)
 				sun_light.shadow_opacity = lerpf(sun_light.shadow_opacity, 0.90, air.mix_on)
 	if world_env and world_env.environment:

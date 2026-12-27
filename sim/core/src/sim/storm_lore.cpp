@@ -598,8 +598,8 @@ void apply(Ctx &x, const storm_lore::Due &due) {
             } else {
                 e.title = (ready ? "A great storm finds " + them + " ready at " : "A great storm strikes ") + town(*g);
             }
-            e.cause_record = ready ? (l.built_record >= 0 ? l.built_record : l.learned_record)
-                                   : l.worst_record >= 0 ? l.worst_record : l.learned_record;
+            // Being ready grew from what they had learned; a storm grows from no earlier one.
+            e.cause_record = !ready ? -1 : l.built_record >= 0 ? l.built_record : l.learned_record;
             e.cause = std::string("It came ") + (due.from_sea ? "up out of the sea" : "overland") +
                       (length(due.from) > 0.5 ? " from the " + compass(at, due.from) : std::string()) + ", " + kSeasonWords[season_of(due.years, at, world.home())] + ".";
             if (l.struck > 1 && l.worst_years > 0.0 && l.worst_years < due.years - 0.25)  // (not this storm itself)

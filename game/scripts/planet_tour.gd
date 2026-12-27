@@ -36,6 +36,7 @@
 #   {"wettest": [lat, lon], "reach": degrees, "distance": d}   turns the view to the hardest rain round a place
 #   {"cast": weather tool, "at": [lat, lon]}    casts weather as the player does (0 rain, 1 clear skies ...); needs the Mana
 #   {"sky": "name"}                            prints the weather where the camera looks and what the air pass draws of it
+#   {"record": "words"}                        opens the Record at the oldest entry whose title or text has these words
 #   {"quiet": bool}                            hides every panel and dialog
 #   {"frames": "name", "count": n}             every frame drawn, as JPGs: run Godot with --fixed-fps 60 for an exact film
 #                                              ("descend": [lat, lon, from, to, tilt] comes down over a place meanwhile)
@@ -456,6 +457,14 @@ func _do(s: Dictionary) -> bool:
 				main.state.get("shaping", {}).get("water_behind"), rv._in_flight.size(), rv._completed.size(), rv._waiting,
 				rv._refresh.size(), rv.tile_builds, main.society_view._river_build_task])
 		await _frames(int(s.get("frames", 20)))
+	if s.has("record"):
+		var words := String(s["record"])
+		var entries: Array = main.sim.get_record().filter(func(e): return (String(e["title"]) + " " + String(e["text"])).contains(words))
+		if entries.is_empty():
+			print("tour: no entry has the words ", words)
+			return false
+		main.show_record_chain(int(entries[0]["id"]))
+		print("tour: record %d, year %.2f: %s. %s" % [entries[0]["id"], entries[0]["years"], entries[0]["title"], entries[0]["text"]])
 	if s.has("quiet"):
 		(main.get_node("UI") as CanvasLayer).visible = not bool(s["quiet"])
 	if s.has("developer"):
@@ -532,14 +541,24 @@ func _do(s: Dictionary) -> bool:
 	if s.has("frames"):
 		var folder := "%s/%s" % [out, s["frames"]]
 		DirAccess.make_dir_recursive_absolute(folder)
+		var began := Time.get_ticks_msec()
+		var kept: Array[Image] = []   # "keep": held until the end, so that saving does not slow a film of running time
 		for i in int(s.get("count", 600)):
-			if s.has("descend"):   # [lat, lon, from, to, tilt]: straight down over a place while filming
+			if s.has("descend"):   # [lat, lon, from, to, tilt]: straight down over a place while filming ("group": over a settlement)
 				var v: Array = s["descend"]
+				var over: Vector3 = main.society_view.village_site(main.sim.get_group(int(s["group"]))) if s.has("group") else dir_of(v)
 				var t := smoothstep(0.0, 1.0, float(i) / maxf(float(s.get("count", 600)) - 1.0, 1.0))
-				main.rig.frame(dir_of(v), exp(lerpf(log(float(v[2])), log(float(v[3])), t)), 0.0, deg_to_rad(float(v[4])))
+				main.rig.frame(over, exp(lerpf(log(float(v[2])), log(float(v[3])), t)), 0.0, deg_to_rad(float(v[4])))
 			await RenderingServer.frame_post_draw
-			main.get_viewport().get_texture().get_image().save_jpg("%s/%04d.jpg" % [folder, i], 0.93)
+			var picture: Image = main.get_viewport().get_texture().get_image()
+			if s.get("keep", false):
+				kept.append(picture)
+			else:
+				picture.save_jpg("%s/%04d.jpg" % [folder, i], 0.93)
 			await main.get_tree().process_frame
+		print("tour: %s, %.1f frames a second" % [s["frames"], float(s.get("count", 600)) * 1000.0 / maxf(Time.get_ticks_msec() - began, 1.0)])
+		for i in kept.size():
+			kept[i].save_jpg("%s/%04d.jpg" % [folder, i], 0.93)
 	if s.has("clip"):
 		await _clip(String(s["clip"]), float(s.get("seconds", 5.0)), float(s.get("fps", 12.0)))
 	return true

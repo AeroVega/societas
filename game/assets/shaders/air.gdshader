@@ -316,7 +316,10 @@ vec4 storm_deck(vec3 d, float t_scene, float day, float open) {
 	float lit = clamp(0.55 + 2.0 * (mid - there) + 0.8 * (fine - 0.5), 0.0, 1.0);
 	float cover = smoothstep(0.02, 0.60, s.r * 1.25 + (lumps - 0.5) * 1.6 - 0.18);
 	vec3 c = air_sun(v_sun.y) * (0.16 + 0.42 * lit) + mix(vec3(0.055, 0.075, 0.110), vec3(0.150, 0.185, 0.250), lumps) * day + vec3(0.018, 0.025, 0.042) * (0.5 + 1.4 * lit) * (1.0 - day);
-	c *= mix(vec3(1.0), vec3(0.36, 0.41, 0.50), smoothstep(0.10, 0.90, s.g) * (1.0 - 0.35 * lit));   // slate where it rains hard
+	// Slate where it rains hard; from well above, its sunlit tops, as bright as the cloud shell they take over from.
+	float above = smoothstep(5.0, 17.0, u_air_at.y);
+	c *= mix(vec3(1.0), vec3(0.36, 0.41, 0.50), smoothstep(0.10, 0.90, s.g) * (1.0 - 0.35 * lit) * (1.0 - 0.85 * above));
+	c += air_sun(v_sun.y) * 0.20 * above;
 	if (flash.w > 0.0) {
 		vec2 off = d.xz * t - flash.xy;
 		c += vec3(0.55, 0.62, 0.80) * flash.w * exp(-dot(off, off) / 30.0);

@@ -143,9 +143,11 @@ Sky storms_at(vec3 up, vec3 toward, vec2 ph, float w, float px, float detail) {
 		vec2 q = vec2(p.x * co + p.y * si, p.y * co - p.x * si) * radius;
 		vec2 sq = vec2(sunward.x * co + sunward.y * si, sunward.y * co - sunward.x * si) * radius;
 		float z = way.w * 5.0 + flow_time * drift * (kind == 2 ? 0.004 : 0.0012);
-		float big = sky_noise(slant(q * 9.0 + 0.4, z * 0.7)).r;
-		float big2 = sky_noise(slant(q.yx * 9.0 + 0.8, z * 0.5)).r;
 		vec2 mid = sky_noise(slant(q * 23.0 + 0.3, z)).rg;
+		// (The broad ones bent by the finer: the noise is made on a lattice, whose straight sides showed in them.)
+		vec2 bow = (mid - vec2(0.45, 0.5)) * 0.10;
+		float big = sky_noise(slant(q * 9.0 + 0.4 + bow, z * 0.7)).r;
+		float big2 = sky_noise(slant(q.yx * 9.0 + 0.8 - bow, z * 0.5)).r;
 		vec2 crook = q + vec2(big - 0.45, big2 - 0.45) * 0.007;
 		float cells_wide = detail * (1.0 - smoothstep(0.0009, 0.0028, px));
 		float lumpy = 0.5;
@@ -228,7 +230,7 @@ Sky storms_at(vec3 up, vec3 toward, vec2 ph, float w, float px, float detail) {
 			d = f.x * (1.05 + 0.65 * (broad - 0.5)) + (lumpy - 0.55) * 0.60 * solid + (big - 0.45) * 0.35 * solid;
 			// Young: a lopsided cluster of clumps with no arms yet. Dying: torn, and open on one side.
 			float side_of = atan(p.y, p.x) - way.w * 41.0;
-			d += young * ((mid.g - 0.5) * 0.8 + (big - 0.47) * 1.7) * smoothstep(0.0, 0.1, f.x);
+			d += young * ((mid.g - 0.5) * 1.1 + (mid.r - 0.45) * 0.7 + (big - 0.47) * 0.5 + (big2 - 0.47) * 0.5) * smoothstep(0.0, 0.1, f.x);
 			d -= young * (0.9 * smoothstep(0.18, 0.46, r - 0.14 * cos(side_of)) + 0.2 * (0.5 - 0.5 * cos(side_of)));
 			// (A cluster of towers off the middle, on the side it will grow from.)
 			vec2 off_side = p - 0.13 * vec2(cos(way.w * 41.0), sin(way.w * 41.0));

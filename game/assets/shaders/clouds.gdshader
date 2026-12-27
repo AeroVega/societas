@@ -374,7 +374,7 @@ void fragment() {
 		if (alpha > 0.0) {
 			vec3 eye_at = (inverse(MODEL_MATRIX) * INV_VIEW_MATRIX * vec4(VIEW, 0.0)).xyz;
 			float glint = pow(max(dot(up, normalize(sun_dir + normalize(eye_at))), 0.0), 40.0) * day * thin_by;
-			alpha = 1.0 - pow(max(1.0 - alpha, 0.0), 1.0 + 3.0 * glint);
+			alpha = 1.0 - pow(max(1.0 - alpha, 0.0), 1.0 + 9.0 * glint);
 		}
 		alpha *= opacity;
 		alpha *= shell_share;
