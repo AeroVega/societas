@@ -19,6 +19,11 @@ const MOVED := 0.025        # and how far it moves before they are
 # outflow, the front's trailing moisture), by kind.
 const REACH: Array[float] = [1.6, 1.6, 1.25, 1.25, 1.2, 1.2, 1.05]
 
+# Turning. A cyclone's bands come round once in two days of its own time: at a day a second that is filaments
+# sweeping past four times a second, which flashes. The sky turns them no faster than this; at the slower
+# speeds they stand exactly where the simulation has them.
+const MAX_TURN := 0.8       # radians a second
+
 # Lightning.
 const STROKES := 24         # alight at once (sky_storms.gdshaderinc)
 const RATE := 1.5           # strokes a second in a storm with the most lightning
@@ -40,6 +45,8 @@ var _index_image: Image
 var _index: ImageTexture
 var _index_bytes := PackedByteArray()
 var _sent := PackedFloat32Array()    # the rows last uploaded
+var _given := PackedFloat32Array()   # the frame's rows they were made from
+var _turns := {}            # storm id -> Vector2: how far its bands were said to have turned, and how far they are drawn
 var _indexed_ids := PackedInt64Array()
 var _indexed := PackedFloat32Array() # the rows the index was drawn from
 var _count := -1
@@ -73,7 +80,7 @@ func advance(delta: float) -> void:
 	if main.sim == null:
 		return
 	frame = main.sim.weather_frame(delta)
-	_show()
+	_show(delta)
 	_lightning(delta)
 
 
@@ -84,7 +91,7 @@ func at(direction: Vector3) -> Dictionary:
 
 
 # Hands the frame's storms to the cloud shell.
-func _show() -> void:
+func _show(delta: float) -> void:
 	var globe: Globe = main.globe
 	var detail := float(GraphicsQuality.value("cloud_detail"))
 	var first := _count < 0
@@ -95,7 +102,9 @@ func _show() -> void:
 		globe.set_sky_detail(detail)
 	var count := mini(int(frame["count"]), ROWS)
 	var data: PackedFloat32Array = frame["data"]
-	if count != _count or data != _sent:
+	if count != _count or data != _given:
+		_given = data
+		data = _turned_gently(data, count, delta)
 		_sent = data
 		var bytes := data.to_byte_array()
 		bytes.resize(ROWS * STRIDE * 4)
@@ -106,6 +115,31 @@ func _show() -> void:
 		if count != _count:
 			_count = count
 			globe.set_storm_count(count)
+
+
+# The rows with the bands' turning held to MAX_TURN.
+func _turned_gently(data: PackedFloat32Array, count: int, delta: float) -> PackedFloat32Array:
+	var out := data.duplicate()
+	var ids: PackedInt64Array = frame["ids"]
+	var most := MAX_TURN * delta
+	var still: bool = main.state.get("paused", false)
+	for i in count:
+		var true_turn := data[i * STRIDE + 7]
+		var had: Vector2 = _turns.get(ids[i], Vector2(true_turn, true_turn))
+		var step := true_turn - had.x
+		var shown := had.y
+		if still:
+			# A jump made while time stands (a picture, a load) is shown as it is.
+			shown = true_turn if step != 0.0 else shown
+		elif absf(step) > most:
+			shown += clampf(step, -most, most)
+		else:
+			shown += clampf(wrapf(true_turn - shown, -PI, PI), -most, most)
+		_turns[ids[i]] = Vector2(true_turn, shown)
+		out[i * STRIDE + 7] = shown
+	if _turns.size() > ROWS * 2:
+		_turns.clear()
+	return out
 
 
 func _index_stale(data: PackedFloat32Array, count: int) -> bool:
@@ -266,8 +300,8 @@ func _stroke_in(data: PackedFloat32Array, k: int, rng: RandomNumberGenerator) ->
 	var angle := p.length() * data[k + 3]
 	if off.length() > 1e-6:
 		at = at * cos(angle) + off.normalized() * sin(angle)
-	return {"at": at.normalized(), "born": _clock, "radius": rng.randf_range(0.0036, 0.0080), "seed": rng.randf(),
-		"peak": rng.randf_range(0.65, 1.25)}
+	return {"at": at.normalized(), "born": _clock, "radius": rng.randf_range(0.0055, 0.011), "seed": rng.randf(),
+		"peak": rng.randf_range(0.55, 1.1)}
 
 
 static func _hash(n: float) -> float:
