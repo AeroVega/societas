@@ -168,6 +168,8 @@ Traps that have each cost someone a wasted round of work, for anyone changing or
 - GPU times from the tour mean nothing with vsync on: pass `--disable-vsync`.
 - `tools/settlement-shots.ps1` draws the ground of some saves (seed 1 year 60, seed 22 year 400) as flat streaked blue-grey. It did so before the weather work too.
 
+- The headless smoke test compiles no shaders. After changing a shader or a shared `.gdshaderinc` (the storm include is used by `clouds.gdshader` and `air_field.gdshader`), run a windowed capture and search its error output for `SHADER ERROR`: a uniform one user lacks breaks only that one, and the picture still comes out.
+
 ## Blender
 
 - `societas_art.build_family()` opens an empty file and so discards whatever is open. In a live Blender session, check for unsaved work and ask first.

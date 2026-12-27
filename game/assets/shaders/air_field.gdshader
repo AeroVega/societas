@@ -9,6 +9,7 @@ render_mode blend_disabled, unshaded;
 uniform sampler3D cloud_volume : repeat_enable, filter_linear;
 uniform float flow_time = 0.0;
 uniform float drift = 1.0;
+uniform float radius_m = 6371000.0;    // the planet's, for the eye's width (sky_storms.gdshaderinc)
 #include "res://assets/shaders/sky_storms.gdshaderinc"
 
 uniform vec3 up_ws = vec3(0.0, 1.0, 0.0);    // the place under the camera

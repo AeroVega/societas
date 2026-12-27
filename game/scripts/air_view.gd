@@ -392,6 +392,7 @@ func _draw_field(km: float, seen: float, moving: bool) -> float:
 	_field_mat.set_shader_parameter("middle", middle)
 	_field_mat.set_shader_parameter("half_km", half)
 	_field_mat.set_shader_parameter("planet_km", km)
+	_field_mat.set_shader_parameter("radius_m", km * 1000.0)
 	return show
 
 
