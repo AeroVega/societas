@@ -105,7 +105,7 @@ Sky storms_at(vec3 up, vec3 toward, vec2 ph, float w, float px, float detail) {
 		vec4 force = texelFetch(storm_rows, ivec2(2, row), 0);    // strength, top, lightning, rain
 		vec4 way = texelFetch(storm_rows, ivec2(3, row), 0);      // the way it goes, its shape
 		float strength = force.x;
-		float present = smoothstep(0.0, 0.45, strength);
+		float present = smoothstep(0.0, kind == 0 ? 0.28 : 0.45, strength);
 		if (present <= 0.0) continue;
 		float age = texelFetch(storm_rows, ivec2(4, row), 0).y;   // 0 at its birth, 1 at its end
 		vec3 east = normalize(vec3(at.z, 0.0, -at.x) + vec3(1e-6, 0.0, 0.0));
@@ -187,14 +187,19 @@ Sky storms_at(vec3 up, vec3 toward, vec2 ph, float w, float px, float detail) {
 		broad = (broad - 0.5) * (1.0 + 0.55 * (1.0 - abs(2.0 * w - 1.0))) + 0.5;
 
 		// The shape's edge is pushed about by noise of one width every way, and never folded.
-		float young = 1.0 - smoothstep(0.08, 0.32, age);
+		float young = 1.0 - smoothstep(0.07, 0.30, age);
 		float dying = smoothstep(0.62, 0.95, age);
 		float ragged = 1.0 + 0.7 * (1.0 - strength) + 0.6 * dying;
 		if (kind == 0) ragged *= 0.22 + 0.78 * smoothstep(0.04, 0.30, r);
 		float reach = (kind == 2 ? 0.45 : kind == 4 ? 0.5 : 1.0) * ragged * min(1.0, 0.11 / radius);
 		vec2 push = vec2(big - 0.45, big2 - 0.45) * 0.085 * reach + vec2(mid.r - 0.45, mid.g - 0.5) * 0.018 * reach * fine;
 		vec2 pw = p + push;
-		vec4 f = storm_shape(kind, pw, turn.w, way.w, strength);
+		// A cyclone's eye is drawn here: 25 to 50 km across whatever the storm's size, and only in a hurricane
+		// (winds of 33 m/s and more).
+		float wind = texelFetch(storm_rows, ivec2(4, row), 0).x;
+		float eye_r = (12.5 + 12.5 * way.w) * 1000.0 / (radius_m * radius);
+		float gate = smoothstep(31.0, 37.0, wind);
+		vec4 f = kind == 0 ? storm_cyclone_body(pw, turn.w, way.w, strength, eye_r) : storm_shape(kind, pw, turn.w, way.w, strength);
 
 		if (kind == 4) {
 			// A wall of dust: thick along its leading edge, rolling, with a shadow behind it from the sun.
@@ -220,14 +225,19 @@ Sky storms_at(vec3 up, vec3 toward, vec2 ph, float w, float px, float detail) {
 		if (kind == 0) {
 			float core = smoothstep(0.50, 0.90, f.z) * (1.0 - smoothstep(0.22, 0.44, r)) * (1.0 - 0.7 * dying);
 			d = f.x * (1.05 + 0.65 * (broad - 0.5)) + (lumpy - 0.55) * 0.60 * solid + (big - 0.45) * 0.35 * solid;
-			d += young * (mid.g - 0.5) * 0.7 * solid;
-			d -= dying * 0.55 * smoothstep(0.40, 0.62, big2);
-			d = mix(smoothstep(0.14, 0.80, d), 1.0, core) * smoothstep(0.01, 0.10, f.x);
+			// Young: a lopsided cluster of clumps with no arms yet. Dying: torn, and open on one side.
+			float side_of = atan(p.y, p.x) - way.w * 41.0;
+			d += young * ((mid.g - 0.5) * 0.8 + (big - 0.47) * 1.7) * smoothstep(0.0, 0.1, f.x);
+			d -= young * (0.9 * smoothstep(0.18, 0.46, r - 0.14 * cos(side_of)) + 0.2 * (0.5 - 0.5 * cos(side_of)));
+			// (A cluster of towers off the middle, on the side it will grow from.)
+			vec2 off_side = p - 0.13 * vec2(cos(way.w * 41.0), sin(way.w * 41.0));
+			d += young * 0.75 * (1.0 - smoothstep(0.08, 0.32, length(off_side + vec2(big - 0.45, big2 - 0.45) * 0.5)));
+			d -= dying * (0.55 * smoothstep(0.40, 0.62, big2) + 0.9 * smoothstep(0.10, 0.85, cos(side_of + 2.0 * r + 0.8 * (big - 0.5)))
+					* smoothstep(0.01, 0.12, r));
+			d = mix(smoothstep(0.14, 0.80, d), 1.0, core * (1.0 - 0.8 * young)) * smoothstep(0.01, 0.10, f.x);
 			high = f.z * (0.74 + 0.28 * broad + 0.24 * lumpy) + over_top * 0.12 * core;
 			// Broad spiral swells in the overcast, and the wall that stands round the eye. (Their own step toward
 			// the sun, in the storm's radii: the shadow's step is too short to see them on a great storm.)
-			float eye_r = 0.022 + 0.012 * way.w;
-			float gate = smoothstep(0.48, 0.68, strength);
 			vec2 sd = sunward / max(length(sunward), 1e-5);
 			vec2 ps = p + sd * 0.035;
 			float rs = length(ps);
@@ -238,16 +248,13 @@ Sky storms_at(vec3 up, vec3 toward, vec2 ph, float w, float px, float detail) {
 			float on_r = length(p + push + sd * 0.012);
 			float wall_h = smoothstep(eye_r * 0.8, eye_r * 2.0, here_r) * (1.0 - 0.6 * smoothstep(0.07, 0.18, here_r));
 			float wall_on = smoothstep(eye_r * 0.8, eye_r * 2.0, on_r) * (1.0 - 0.6 * smoothstep(0.07, 0.18, on_r));
-			relief = bumpy * (0.85 - 0.45 * core) + (swell - swell_on) * 0.45 * swells + (wall_h - wall_on) * 1.3 * gate;
+			relief = bumpy * (1.15 - 0.20 * core) + (swell - swell_on) * 0.45 * swells + (wall_h - wall_on) * 1.3 * gate;
 			high += 0.24 * wall_h * gate * (1.0 - smoothstep(0.07, 0.17, here_r));
 			// The troughs between the bands lie darker.
 			lump = mix(lumpy, 0.52 + 0.24 * swell + (lumpy - 0.5) * 0.5 + 0.25 * over_top, swells);
 			// A smooth veil of high cloud under the lumps, so that the edge is not all dots.
-			thin = smoothstep(0.02, 0.55, f.x) * 0.42 * strength * (1.0 - d);
-			// Broken low cloud on the sea inside the eye.
-			float in_eye = gate * (1.0 - smoothstep(eye_r * 0.9, eye_r * 1.25, here_r));
-			d = max(d, in_eye * smoothstep(0.50, 0.78, mid.g + 0.4 * (lumpy - 0.5)) * 0.50);
-			high = mix(high, 0.2, in_eye);
+			thin = smoothstep(0.02, 0.55, f.x) * 0.42 * strength * (1.0 - d) * (1.0 - 0.7 * dying) * (1.0 - 0.8 * young)
+					* (0.25 + 0.95 * smoothstep(0.30, 0.68, mid.g * 0.55 + big * 0.45 + 0.4 * (lumpy - 0.5)));
 			// Streaming outflow at the top, turning the other way.
 			float th = atan(p.y, p.x);
 			float u = th - 1.1 * log(max(r, 0.05)) + turn.w * 0.3;
@@ -257,9 +264,32 @@ Sky storms_at(vec3 up, vec3 toward, vec2 ph, float w, float px, float detail) {
 				float side = 0.55 + 0.45 * cos(th - way.w * 23.0);
 				thin = max(thin, smoothstep(0.36, 0.84, wisp + 0.2 * (mid.r - 0.45)) * out_of * side * strength * (0.2 + smoothstep(0.3, 0.7, big)) * 0.55);
 			}
+			// The eye: a circle bent by two or three slow waves, the wall falling into it over a quarter of its
+			// width, bright where it faces the sun and blue-grey where it faces away, and a faint low swirl on
+			// the sea inside.
+			float er = length(p);
+			float eth = atan(p.y, p.x);
+			float bent = er * (1.0 + 0.05 * sin(eth + way.w * 11.0) + 0.08 * sin(2.0 * eth + way.w * 19.0 - turn.w)
+					+ 0.04 * sin(3.0 * eth + way.w * 29.0));
+			float in_eye = gate * (1.0 - smoothstep(eye_r * 0.72, eye_r * 1.22, bent));
+			float wall_face = gate * smoothstep(eye_r * 0.75, eye_r * 1.15, bent) * (1.0 - smoothstep(eye_r * 1.6, eye_r * 3.4, bent));
+			float facing = -dot(p / max(er, 1e-5), sd);
+			relief = mix(relief, facing * 1.1 - 0.1, wall_face);
+			lump = mix(lump, 0.56, wall_face * 0.7);
+			if (in_eye > 0.0) {
+				float swirl = 0.5 + 0.5 * sin(2.0 * eth + 5.0 * bent / eye_r - turn.w * 2.0);
+				d = mix(d, 0.22 + 0.12 * swirl * smoothstep(0.0, 0.6, bent / eye_r), in_eye);
+				high = mix(high, 0.16, in_eye);
+				lump = mix(lump, 0.45, in_eye);
+				relief = mix(relief, 0.0, in_eye);
+				thin *= 1.0 - in_eye;
+			}
 		} else if (kind == 1) {
 			d = f.x * (1.02 + 0.75 * (broad - 0.5)) + (lumpy - 0.55) * 0.70 * solid + (big - 0.45) * 0.30 * solid;
 			d = smoothstep(0.10, 0.76, d) * smoothstep(0.01, 0.12, f.x);
+			// The cold front's tail comes apart into separate clouds.
+			float tail = smoothstep(-0.30, -0.80, p.y);
+			d *= 1.0 - tail * smoothstep(0.62, 0.42, lumpy * 0.6 + mid.g * 0.5 + (big - 0.45) * 0.6);
 			high = f.z * (0.78 + 0.45 * broad) + over_top * 0.10 * f.x;
 			relief = bumpy * 0.65 + (big - big2) * 0.5 * solid;
 			lump = lumpy * 0.6 + broad * 0.4;
@@ -272,14 +302,25 @@ Sky storms_at(vec3 up, vec3 toward, vec2 ph, float w, float px, float detail) {
 			}
 			// (Dry aloft, with broken low cloud left in it: a clean cut would read as a hole.)
 			float dry = storm_dry_slot(pw + (mid - 0.47) * 0.04 + (vec2(big, big2) - 0.45) * 0.08, way.w) * strength;
-			s.clear = max(s.clear, dry * 0.55);
-			// A thin torn veil lies across it, so that the sea only dims through.
-			thin = max(thin, dry * (0.22 + 0.55 * smoothstep(0.35, 0.70, mid.g * 0.6 + big * 0.5)));
+			// (A thin torn veil lies across its inner end, so that it is no hole; its far end is clear air.)
+			float inner = 1.0 - smoothstep(0.18, 0.55, -0.62 * (pw.x + 0.02) - 0.78 * (pw.y + 0.04));
+			dry *= 1.0 - smoothstep(1.05, 1.45, r);    // (inside what the patches' lists reach)
+			s.clear = max(s.clear, dry * (0.62 + 0.16 * big2));
+			thin = max(thin, dry * inner * (0.14 + 0.45 * smoothstep(0.35, 0.70, mid.g * 0.6 + big * 0.5)));
 			s.cells = max(s.cells, dry);
+			// Its far end widens out into the clear air behind the front, so that the ordinary sky never walls it in.
+			float out_to = -0.62 * (pw.x + 0.02) - 0.78 * (pw.y + 0.04);
+			float aside = abs(0.78 * (pw.x + 0.02) - 0.62 * (pw.y + 0.04)) / (0.14 + 0.55 * clamp(out_to, 0.0, 1.4));
+			float mouth = (1.0 - smoothstep(0.55, 1.35, aside)) * smoothstep(0.30, 0.75, out_to) * (1.0 - smoothstep(1.20, 1.60, r));
+			s.clear = max(s.clear, mouth * (0.55 + 0.6 * big2) * strength);
 			float line = pw.x - (0.26 - 0.6 * pw.y * pw.y);
 			float cold_air = smoothstep(0.10, 0.34, -line) * (1.0 - smoothstep(0.75, 1.15, r)) * smoothstep(0.05, -0.30, p.y);
 			s.cells = max(s.cells, cold_air * present);
-			s.feed = max(s.feed, (1.0 - smoothstep(0.55, 1.35, r)) * smoothstep(-0.30, 0.0, line) * present);
+			s.feed = max(s.feed, (1.0 - smoothstep(0.55, 1.35, r)) * smoothstep(-0.30, 0.0, line) * smoothstep(-0.20, 0.10, p.y) * present);
+			// (Clear air just ahead of the band, so that the comma reads against it.)
+			float ahead_of = smoothstep(0.14, 0.26, line) * (1.0 - smoothstep(0.42, 0.62, line)) * smoothstep(0.05, -0.20, p.y)
+					* (1.0 - smoothstep(0.70, 1.30, r + 0.5 * (big - 0.45)));
+			s.clear = max(s.clear, ahead_of * (0.45 + 0.4 * big) * present);
 		} else if (kind == 2) {
 			// Round towers with crisp cauliflower tops on the side the weather comes from, and a smooth anvil
 			// streaming off the other way.
@@ -316,7 +357,7 @@ Sky storms_at(vec3 up, vec3 toward, vec2 ph, float w, float px, float detail) {
 		}
 
 		// The same shape a step toward the sun, for the light on its sides and the shadow it throws.
-		vec4 beside = storm_shape(kind, pw + sunward, turn.w, way.w, strength);
+		vec4 beside = kind == 0 ? storm_cyclone_body(pw + sunward, turn.w, way.w, strength, eye_r) : storm_shape(kind, pw + sunward, turn.w, way.w, strength);
 		float side_high = beside.z * (high / max(f.z, 0.05));
 		side_high = mix(beside.z, side_high, 0.35);
 

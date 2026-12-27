@@ -20,7 +20,8 @@ float storm_hash(float n) {
 // A warm-core storm: a small ragged eye once it is strong, the wall, a lopsided shield of high cloud, a long
 // feeder band and shorter ones, broken along their length. `shape` sets how tightly it winds, how wide its
 // shield is and which side it leans to.
-vec4 storm_cyclone(vec2 p, float turned, float shape, float strength) {
+// (Without its eye: the sky draws the eye itself, at its true width, which these radii do not tell it.)
+vec4 storm_cyclone_body(vec2 p, float turned, float shape, float strength, float eye_r) {
 	float r = length(p);
 	if (r >= 1.0) return vec4(0.0, 0.0, 0.0, 0.0);
 	float th = atan(p.y, p.x);
@@ -28,9 +29,6 @@ vec4 storm_cyclone(vec2 p, float turned, float shape, float strength) {
 	float h1 = storm_hash(shape * 31.0 + 1.0);
 	float h2 = storm_hash(shape * 53.0 + 2.0);
 	float h3 = storm_hash(shape * 71.0 + 3.0);
-	float eye_r = 0.022 + 0.012 * shape;
-	float ragged_r = r * (1.0 + 0.08 * sin(th * 2.0 + shape * 19.0 - turned) + 0.05 * sin(th * 5.0 + shape * 43.0));
-	float eye = smoothstep(0.48, 0.68, strength) * (1.0 - smoothstep(eye_r * 0.72, eye_r * 1.28, ragged_r));
 	float heavy = shape * 17.0 - turned * 0.2;          // the side the storm leans to
 	float lop = 0.5 + 0.5 * cos(th - heavy);
 	// Bands wind inward the way the storm turns.
@@ -53,11 +51,21 @@ vec4 storm_cyclone(vec2 p, float turned, float shape, float strength) {
 	bands *= 1.0 - (0.45 + 0.40 * h3) * (0.5 + 0.5 * cos(th + 2.5 * r - shape * 29.0 + turned * 0.15));
 	float wall = smoothstep(eye_r * 0.8, eye_r * 1.4, r) * (1.0 - smoothstep(0.11, 0.21, r));
 	float core = max(shield, wall * smoothstep(0.3, 0.7, strength));
-	float cloud = max(core, bands * (0.45 + 0.50 * strength)) * (1.0 - eye);
-	float rain = max(wall, max(0.45 * shield, 0.70 * bands)) * (1.0 - eye);
-	float top = max(core * (0.85 + 0.15 * wall), 0.55 * bands) * (1.0 - eye);
+	float cloud = max(core, bands * (0.45 + 0.50 * strength));
+	float rain = max(wall, max(0.45 * shield, 0.70 * bands));
+	float top = max(core * (0.85 + 0.15 * wall), 0.55 * bands);
 	float bolts = max(0.55 * wall, bands * smoothstep(0.25, 0.6, r));
 	return vec4(cloud, rain, top, bolts);
+}
+
+vec4 storm_cyclone(vec2 p, float turned, float shape, float strength) {
+	float r = length(p);
+	float th = atan(p.y, p.x);
+	float eye_r = 0.022 + 0.012 * shape;
+	float ragged_r = r * (1.0 + 0.08 * sin(th * 2.0 + shape * 19.0 - turned) + 0.05 * sin(th * 5.0 + shape * 43.0));
+	float eye = smoothstep(0.48, 0.68, strength) * (1.0 - smoothstep(eye_r * 0.72, eye_r * 1.28, ragged_r));
+	vec4 f = storm_cyclone_body(p, turned, shape, strength, eye_r);
+	return vec4(f.x * (1.0 - eye), f.y * (1.0 - eye), f.z * (1.0 - eye), f.w);
 }
 
 // The dry air drawn in behind a middle-latitude low: a tongue reaching in from behind the cold front toward the
@@ -72,7 +80,7 @@ float storm_dry_slot(vec2 p, float shape) {
 	float side = 0.78 * ux - 0.62 * uy;
 	float width = 0.07 + 0.05 * h2 + 0.34 * clamp(out_, 0.0, 1.0);
 	float tongue = (1.0 - smoothstep(0.45, 1.20, abs(side) / width)) * smoothstep(0.02, 0.26, out_)
-			* (1.0 - smoothstep(0.90, 1.30, out_));
+			* (1.0 - smoothstep(0.95, 1.40, out_));
 	return tongue * (1.0 - smoothstep(-0.10, -0.01, line));
 }
 
@@ -88,9 +96,9 @@ vec4 storm_front(vec2 p, float turned, float shape, float strength) {
 	float h3 = storm_hash(shape * 71.0 + 3.0);
 	float line = p.x - (0.20 + 0.12 * h2 - (0.35 + 0.50 * h1) * p.y * p.y);      // ahead of the cold front above 0
 	float along = 1.0 - smoothstep(-0.02, 0.22, p.y);
-	float wide = (0.115 + 0.065 * h2) * (0.60 + 0.55 * smoothstep(-0.9, -0.1, p.y));
+	float wide = (0.115 + 0.065 * h2) * (0.28 + 0.87 * smoothstep(-0.95, -0.15, p.y));
 	float cold = smoothstep(-wide * 0.75, -wide * 0.35, line) * (1.0 - smoothstep(wide * 0.3, wide * 1.8, line))
-			* along * smoothstep(-0.98, -0.70 + 0.25 * h3, p.y);
+			* along * smoothstep(-0.99, -0.52 + 0.20 * h3, p.y);
 	// The shield: the warm air sliding up ahead of the low, thinning toward the east.
 	float wx = (p.x - 0.24) / (0.46 + 0.16 * h1);
 	float wy = (p.y - 0.17 - 0.08 * h3 + 0.20 * (p.x - 0.24)) / (0.30 + 0.14 * h2);

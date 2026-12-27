@@ -481,7 +481,7 @@ func _storms() -> Array:
 	for i in int(frame["count"]):
 		var k := i * WeatherView.STRIDE
 		list.append({"kind": STORM_KINDS[int(data[k + 4])], "at": Vector3(data[k], data[k + 1], data[k + 2]), "radius": data[k + 3],
-			"strength": data[k + 8], "lightning": data[k + 10], "shape": data[k + 15], "id": frame["ids"][i]})
+			"strength": data[k + 8], "lightning": data[k + 10], "shape": data[k + 15], "wind": data[k + 16], "age": data[k + 17], "id": frame["ids"][i]})
 	list.sort_custom(func(a, b): return a["strength"] * sqrt(a["radius"]) > b["strength"] * sqrt(b["radius"]))
 	return list
 
@@ -490,9 +490,9 @@ func _print_storms() -> void:
 	print("tour: the planet is %stidally locked" % ("" if main.state.get("params", {}).get("tidally_locked", false) else "not "))
 	for w in _storms():
 		var d: Vector3 = w["at"]
-		print("tour: storm %-8s [%.1f, %.1f]  %4.0f km  strength %.2f  lightning %.2f  shape %.2f" % [w["kind"],
+		print("tour: storm %-8s [%.1f, %.1f]  %4.0f km  strength %.2f  wind %2.0f  age %.2f  lightning %.2f  shape %.2f  id %d" % [w["kind"],
 			rad_to_deg(asin(d.y)), rad_to_deg(atan2(-d.z, d.x)), w["radius"] * float(main.state["params"]["radius_km"]),
-			w["strength"], w["lightning"], w["shape"]])
+			w["strength"], w["wind"], w["age"], w["lightning"], w["shape"], w["id"]])
 
 
 func _storm(s: Dictionary) -> bool:
@@ -501,6 +501,9 @@ func _storm(s: Dictionary) -> bool:
 		var least := float(s.get("min", 0.3))
 		var limit := deg_to_rad(float(s.get("lat", 75.0)))
 		return _storms().filter(func(w): return (want == "any" or w["kind"] == want) and w["strength"] >= least and absf(asin((w["at"] as Vector3).y)) < limit)
+	if s.has("id"):   # one storm, by its number: run on until it is there
+		found = func() -> Array:
+			return _storms().filter(func(w): return w["id"] == int(s["id"]))
 	await _frames(3)
 	var list: Array = found.call()
 	var pick := int(s.get("pick", 0))
@@ -518,8 +521,9 @@ func _storm(s: Dictionary) -> bool:
 	var at: Vector3 = w["at"]
 	main.rig.frame(at, float(s.get("distance", 0.5)), deg_to_rad(float(s.get("heading", 0.0))),
 		deg_to_rad(float(s["tilt"])) if s.has("tilt") else NAN)
-	print("tour: framed %s [%.1f, %.1f] strength %.2f radius %.0f km" % [w["kind"], rad_to_deg(asin(at.y)), rad_to_deg(atan2(-at.z, at.x)),
-		w["strength"], w["radius"] * float(main.state["params"]["radius_km"])])
+	print("tour: framed %s [%.1f, %.1f] strength %.2f wind %.0f age %.2f radius %.0f km at year %.5f" % [w["kind"], rad_to_deg(asin(at.y)),
+		rad_to_deg(atan2(-at.z, at.x)), w["strength"], w["wind"], w["age"], w["radius"] * float(main.state["params"]["radius_km"]),
+		float(main.state["time_years"])])
 	return true
 
 
