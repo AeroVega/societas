@@ -152,6 +152,10 @@ Traps that have each cost someone a wasted round of work, for anyone changing or
 - `Mesh.ARRAY_CUSTOM_RG_HALF` requires a `PackedByteArray` of raw IEEE-754 half-floats (4 bytes/vertex), not a `PackedFloat32Array`; passing floats makes `ArrayMesh.add_surface_from_arrays()` fail with `ERR_INVALID_PARAMETER`. Keep terrain tile custom attributes compact (`RG_HALF` + `COLOR` = +8 B/vert instead of +20 B/vert) and cache per-node `set_instance_shader_parameter("tile_morph", ...)` in `RegionView` so tile-set changes do not dirty every active `MeshInstance3D`.
 - **Fine volume noise repeats in a small region:** sampling `cloud_volume` at high frequency shows a lattice. Sample it slantwise (`slant()` in `sky_storms.gdshaderinc`) and warp the place first.
 - **A loop over a borrowed temporary:** `for (x : cache.get(k)->list)` lets go of the shared pointer before the body runs (C++17), so another thread's eviction frees the list under the loop. It crashed the game once in two runs at 30 years a second. `storms::SeasonRef` refuses to compile that way; do the same for any new cache. To name the function of a crash offset from the Windows event log, link the extension again without `-s` and use `addr2line`.
+- **What a map draws over the planet must not look like land.** A sandy, translucent forecast cone read as a storm cut off in a straight line. It is blue with an outline now.
+- **Flash checks and the world they look at:** `flash-check.ps1 -Scenes lightning` on another save than the default needs that save's own views, for seed 22 at year 400 `-Views tools/storm-flash-views.json -Only under_storm`. Otherwise it watches a place without a storm.
+- **Fast flights fail the flash check without any weather.** The game's three-second flight from orbit to the ground measures about 9 flashes a second on `main` too. Film a descent over 24 s or more, and compare with `main` before blaming a shader.
+- A tour's `sun` stays until a `"sun": null` step, and its `clean` step also hides the markers of the climate and weather layer.
 - **Two lists of speeds:** `SimCore.speed_values()` holds Part 1's. In Part 2 the same index means another speed, so a tour's `run_years` there ran at an hour a second, hit its 120 s limit each time and held the GPU lock for minutes. Read `state["speed_values"]`, which follows the part being played.
 - **Cloud that looks like brushed hair** came from noise drawn out across the bands and from domain warps steep enough to fold it. Build cloud from cells of one width every way, stretch only the broad arrangement (3:1 at most), and keep a warp's amplitude times its frequency times about 5 under 0.3.
 - A step toward the sun measured on the ground is too short to light features measured in a storm's radii on a great storm: the eye wall and swells use their own step.
@@ -160,7 +164,6 @@ Traps that have each cost someone a wasted round of work, for anyone changing or
 - A shape that reaches past a storm's radius (`storm_dry_slot`) must end inside `REACH` in `weather_view.gd`, or the patch lists cut it off in straight lines.
 - While time runs, the sun is the world's own and a view's `sun=` is lost: a night view for the flash check must look at a place that is in the night in the save.
 - A tour can only tidally lock a planet in developer mode with the developer engine ranges on (the `developer` step). Without them the parameter is ignored without a word.
-
 - A tour `undo` after time has run did not take back a cast: the cast stays in `society.events`. Capture two casts at one place in separate runs, or read the events before trusting the second.
 - Storms run on `main.weather_view.frame.years` (planet years; in the First Light half it is the era's years). `main.state.time_years` there is Earth's age and stands still, so wait on the storms' clock there (the planet tour's `to_year`).
 - A tour that fails with a missing key from the simulation (`speed_values`) after a merge is running an old extension: rebuild first.
@@ -168,7 +171,6 @@ Traps that have each cost someone a wasted round of work, for anyone changing or
 - To judge a change of height for jumps, film a `fly` and compare the whole picture's mean brightness frame by frame. Several fades that each look gentle can add up inside the few kilometres the flight crosses fastest, so give them long ramps in the logarithm of the height.
 - GPU times from the tour mean nothing with vsync on: pass `--disable-vsync`.
 - `tools/settlement-shots.ps1` draws the ground of some saves (seed 1 year 60, seed 22 year 400) as flat streaked blue-grey. It did so before the weather work too.
-
 - The headless smoke test compiles no shaders. After changing a shader or a shared `.gdshaderinc` (the storm include is used by `clouds.gdshader` and `air_field.gdshader`), run a windowed capture and search its error output for `SHADER ERROR`: a uniform one user lacks breaks only that one, and the picture still comes out.
 
 ## Blender

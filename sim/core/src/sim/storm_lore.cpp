@@ -632,7 +632,7 @@ void apply(Ctx &x, const storm_lore::Due &due) {
         told->next = ready ? "They rebuild. What they had learned kept many alive."
                            : "They rebuild, with the food they have left. What comes before such a storm will be remembered.";
         told->has_after = true;
-        told->after_people = std::max(0.0, static_cast<double>(l.tally_people - l.tally_dead));
+        told->after_people = std::max(0.0, std::round(l.tally_people) - (l.tally_dead >= 1.0 ? std::round(l.tally_dead) : 0.0));  // (whole people, to agree with the words)
         told->before_people = l.tally_people;
         // Food ahead in the villages it reached, as it stood and less what the storm took.
         double ahead = 0.0, fed = 0.0;
