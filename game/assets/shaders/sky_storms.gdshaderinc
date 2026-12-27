@@ -272,7 +272,9 @@ Sky storms_at(vec3 up, vec3 toward, vec2 ph, float w, float px, float detail) {
 			}
 			// (Dry aloft, with broken low cloud left in it: a clean cut would read as a hole.)
 			float dry = storm_dry_slot(pw + (mid - 0.47) * 0.04 + (vec2(big, big2) - 0.45) * 0.08, way.w) * strength;
-			s.clear = max(s.clear, dry * 0.70);
+			s.clear = max(s.clear, dry * 0.55);
+			// A thin torn veil lies across it, so that the sea only dims through.
+			thin = max(thin, dry * (0.22 + 0.55 * smoothstep(0.35, 0.70, mid.g * 0.6 + big * 0.5)));
 			s.cells = max(s.cells, dry);
 			float line = pw.x - (0.26 - 0.6 * pw.y * pw.y);
 			float cold_air = smoothstep(0.10, 0.34, -line) * (1.0 - smoothstep(0.75, 1.15, r)) * smoothstep(0.05, -0.30, p.y);
