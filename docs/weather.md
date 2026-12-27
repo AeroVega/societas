@@ -40,3 +40,15 @@ At up to 1.5 storm days a second the sky shows the world's own moment. Faster th
 - **Compare**: hold the present climate, or make a change while the layer is open and it holds the one before. The notes (`forecast::notes`) speak once the climate holds still; the pointer reads any place in words (`forecast::words_at`).
 
 The summaries are made on a worker thread (`SimCore.forecast_layer`), only while the layer is open. The picture is 180 x 90, drawn smooth by `forecast_map.gdshaderinc`.
+
+## What storms do
+
+`sim/storm_lore.h` turns great storms into consequences, and those are saved.
+
+- **A strike** is applied once, at the hour the storm's strongest wind passes a village, whatever the length of a tick and whether anyone watches. It takes roofs, standing crops, stores, fishing and boat traffic; lives only in the greatest storms. What it takes depends on the wind there, the shore or floodplain, and what the village has built.
+- **Good weather counts too.** A cyclone's rain above what the place usually gets from cyclones waters the crop; rains that end dry years are told in the record.
+- **Wildlife** feels the year's cyclone rain and wind in its yearly step.
+- **What people learn.** A people struck often enough learns the storms' season and signs (fewer die, less is spoiled), and later builds on higher ground with heavier walls. Neighbours who trade learn from it. New villages keep off shores where a strike is remembered. Knowledge and fear halve over generations without a storm.
+- **The record** (`RecordKind::Storm`) says where a storm came from, in which season of that place, what it cost and what it led to, each entry linked to the one before. The worst storm gets a name in the people's own language, and can become a story (`MythKind::Storm`).
+
+To follow one storm from the sky to the record, run the skipped test `storms: find one to follow` (`sim/tests/sim/storm_lore_test.cpp`): it lists the storms that reached a world's record, and writes that world as it was four days before one of them formed.
