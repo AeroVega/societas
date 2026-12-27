@@ -31,6 +31,7 @@
 #   {"storms": true}                           prints the storms alive
 #   {"quiet": bool}                            hides every panel and dialog
 #   {"frames": "name", "count": n}             every frame drawn, as JPGs: run Godot with --fixed-fps 60 for an exact film
+#                                              ("descend": [lat, lon, from, to, tilt] comes down over a place meanwhile)
 #   {"developer": true}                        developer mode, for params outside the tuning band (a tidally locked world)
 #   {"flash": bool}                            holds lightning strokes alight in the storms that have it
 #   {"charted": false}                         lifts the parchment from the land and sea the people do not know
@@ -231,7 +232,7 @@ func _do(s: Dictionary) -> bool:
 	elif s.has("fly"):
 		var v: Array = s["fly"]
 		main.rig.fly_to(dir_of(v), float(v[2]), float(v[3]) if v.size() > 3 else -1.0)
-		if not s.has("clip"):
+		if not s.has("clip") and not s.has("frames"):
 			await _until(func(): return not main.rig.flying(), 30.0)
 	elif s.has("storm"):
 		if not await _storm(s):
@@ -308,7 +309,7 @@ func _do(s: Dictionary) -> bool:
 			print("tour: refused: ", main.state["plate_refusal"])
 	elif s.has("throw"):
 		main.throw_impactor(dir_of(s["at"]), s["throw"])
-		if not s.has("clip"):
+		if not s.has("clip") and not s.has("frames"):
 			await _until(func(): return not main.event_view.comet_in_flight(), 10.0)
 			await _next_snapshot()
 	elif s.has("act"):
@@ -462,6 +463,10 @@ func _do(s: Dictionary) -> bool:
 		var folder := "%s/%s" % [out, s["frames"]]
 		DirAccess.make_dir_recursive_absolute(folder)
 		for i in int(s.get("count", 600)):
+			if s.has("descend"):   # [lat, lon, from, to, tilt]: straight down over a place while filming
+				var v: Array = s["descend"]
+				var t := smoothstep(0.0, 1.0, float(i) / maxf(float(s.get("count", 600)) - 1.0, 1.0))
+				main.rig.frame(dir_of(v), exp(lerpf(log(float(v[2])), log(float(v[3])), t)), 0.0, deg_to_rad(float(v[4])))
 			await RenderingServer.frame_post_draw
 			main.get_viewport().get_texture().get_image().save_jpg("%s/%04d.jpg" % [folder, i], 0.93)
 			await main.get_tree().process_frame
