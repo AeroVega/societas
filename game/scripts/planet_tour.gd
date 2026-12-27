@@ -31,6 +31,7 @@
 #   {"storms": true}                           prints the storms alive
 #   {"quiet": bool}                            hides every panel and dialog
 #   {"frames": "name", "count": n}             every frame drawn, as JPGs: run Godot with --fixed-fps 60 for an exact film
+#                                              ("descend": [lat, lon, from, to, tilt] comes down over a place meanwhile)
 #   {"developer": true}                        developer mode, for params outside the tuning band (a tidally locked world)
 #   {"flash": bool}                            holds lightning strokes alight in the storms that have it
 #   {"charted": false}                         lifts the parchment from the land and sea the people do not know
@@ -231,7 +232,7 @@ func _do(s: Dictionary) -> bool:
 	elif s.has("fly"):
 		var v: Array = s["fly"]
 		main.rig.fly_to(dir_of(v), float(v[2]), float(v[3]) if v.size() > 3 else -1.0)
-		if not s.has("clip"):
+		if not s.has("clip") and not s.has("frames"):
 			await _until(func(): return not main.rig.flying(), 30.0)
 	elif s.has("storm"):
 		if not await _storm(s):
@@ -308,7 +309,7 @@ func _do(s: Dictionary) -> bool:
 			print("tour: refused: ", main.state["plate_refusal"])
 	elif s.has("throw"):
 		main.throw_impactor(dir_of(s["at"]), s["throw"])
-		if not s.has("clip"):
+		if not s.has("clip") and not s.has("frames"):
 			await _until(func(): return not main.event_view.comet_in_flight(), 10.0)
 			await _next_snapshot()
 	elif s.has("act"):
@@ -462,6 +463,10 @@ func _do(s: Dictionary) -> bool:
 		var folder := "%s/%s" % [out, s["frames"]]
 		DirAccess.make_dir_recursive_absolute(folder)
 		for i in int(s.get("count", 600)):
+			if s.has("descend"):   # [lat, lon, from, to, tilt]: straight down over a place while filming
+				var v: Array = s["descend"]
+				var t := smoothstep(0.0, 1.0, float(i) / maxf(float(s.get("count", 600)) - 1.0, 1.0))
+				main.rig.frame(dir_of(v), exp(lerpf(log(float(v[2])), log(float(v[3])), t)), 0.0, deg_to_rad(float(v[4])))
 			await RenderingServer.frame_post_draw
 			main.get_viewport().get_texture().get_image().save_jpg("%s/%04d.jpg" % [folder, i], 0.93)
 			await main.get_tree().process_frame
@@ -481,7 +486,7 @@ func _storms() -> Array:
 	for i in int(frame["count"]):
 		var k := i * WeatherView.STRIDE
 		list.append({"kind": STORM_KINDS[int(data[k + 4])], "at": Vector3(data[k], data[k + 1], data[k + 2]), "radius": data[k + 3],
-			"strength": data[k + 8], "lightning": data[k + 10], "shape": data[k + 15], "id": frame["ids"][i]})
+			"strength": data[k + 8], "lightning": data[k + 10], "shape": data[k + 15], "wind": data[k + 16], "age": data[k + 17], "id": frame["ids"][i]})
 	list.sort_custom(func(a, b): return a["strength"] * sqrt(a["radius"]) > b["strength"] * sqrt(b["radius"]))
 	return list
 
@@ -490,9 +495,9 @@ func _print_storms() -> void:
 	print("tour: the planet is %stidally locked" % ("" if main.state.get("params", {}).get("tidally_locked", false) else "not "))
 	for w in _storms():
 		var d: Vector3 = w["at"]
-		print("tour: storm %-8s [%.1f, %.1f]  %4.0f km  strength %.2f  lightning %.2f  shape %.2f" % [w["kind"],
+		print("tour: storm %-8s [%.1f, %.1f]  %4.0f km  strength %.2f  wind %2.0f  age %.2f  lightning %.2f  shape %.2f  id %d" % [w["kind"],
 			rad_to_deg(asin(d.y)), rad_to_deg(atan2(-d.z, d.x)), w["radius"] * float(main.state["params"]["radius_km"]),
-			w["strength"], w["lightning"], w["shape"]])
+			w["strength"], w["wind"], w["age"], w["lightning"], w["shape"], w["id"]])
 
 
 func _storm(s: Dictionary) -> bool:
@@ -501,6 +506,9 @@ func _storm(s: Dictionary) -> bool:
 		var least := float(s.get("min", 0.3))
 		var limit := deg_to_rad(float(s.get("lat", 75.0)))
 		return _storms().filter(func(w): return (want == "any" or w["kind"] == want) and w["strength"] >= least and absf(asin((w["at"] as Vector3).y)) < limit)
+	if s.has("id"):   # one storm, by its number: run on until it is there
+		found = func() -> Array:
+			return _storms().filter(func(w): return w["id"] == int(s["id"]))
 	await _frames(3)
 	var list: Array = found.call()
 	var pick := int(s.get("pick", 0))
@@ -518,8 +526,9 @@ func _storm(s: Dictionary) -> bool:
 	var at: Vector3 = w["at"]
 	main.rig.frame(at, float(s.get("distance", 0.5)), deg_to_rad(float(s.get("heading", 0.0))),
 		deg_to_rad(float(s["tilt"])) if s.has("tilt") else NAN)
-	print("tour: framed %s [%.1f, %.1f] strength %.2f radius %.0f km" % [w["kind"], rad_to_deg(asin(at.y)), rad_to_deg(atan2(-at.z, at.x)),
-		w["strength"], w["radius"] * float(main.state["params"]["radius_km"])])
+	print("tour: framed %s [%.1f, %.1f] strength %.2f wind %.0f age %.2f radius %.0f km at year %.5f" % [w["kind"], rad_to_deg(asin(at.y)),
+		rad_to_deg(atan2(-at.z, at.x)), w["strength"], w["wind"], w["age"], w["radius"] * float(main.state["params"]["radius_km"]),
+		float(main.state["time_years"])])
 	return true
 
 
