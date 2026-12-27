@@ -335,7 +335,7 @@ func _do(s: Dictionary) -> bool:
 		var until := float(main.state["time_years"]) + float(s["run_years"])
 		# At the speed that takes a few seconds, unless the step says which.
 		if not s.has("speed"):
-			var speeds: PackedFloat64Array = SimCore.speed_values()
+			var speeds: PackedFloat64Array = main.state["speed_values"]  # (Part 2 has its own)
 			var best := 0
 			for i in speeds.size():
 				if speeds[i] <= float(s["run_years"]) / float(s.get("seconds", 5.0)) * 1.5:
@@ -507,7 +507,7 @@ func _storm(s: Dictionary) -> bool:
 	var tries := 0
 	while list.size() <= pick and tries < 40:
 		# A few days on: the sky changes.
-		await _do({"run_years": 0.02, "seconds": 1.0})
+		await _do({"run_years": 0.02, "seconds": 1.0, "limit": 15.0})
 		await _frames(3)
 		list = found.call()
 		tries += 1
