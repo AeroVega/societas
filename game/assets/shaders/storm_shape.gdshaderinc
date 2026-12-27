@@ -24,22 +24,22 @@ vec4 storm_cyclone(vec2 p, float turned, float shape, float strength) {
 	if (r >= 1.0) return vec4(0.0, 0.0, 0.0, 0.0);
 	float th = atan(p.y, p.x);
 	float rim = 1.0 - smoothstep(0.66, 1.0, r);
-	float eye_r = 0.034 + 0.022 * shape;
-	float eye = smoothstep(0.55, 0.85, strength) * (1.0 - smoothstep(eye_r * 0.7, eye_r * 1.3, r));
+	float eye_r = 0.050 + 0.026 * shape;
+	float eye = smoothstep(0.48, 0.68, strength) * (1.0 - smoothstep(eye_r * 0.7, eye_r * 1.3, r));
 	float heavy = shape * 17.0 - turned * 0.2;          // the side the storm leans to
 	float lop = 0.5 + 0.5 * cos(th - heavy);
 	// Bands wind inward the way the storm turns.
-	float wind = th + (2.6 + 1.3 * shape) * log(max(r, 0.02)) - turned;
+	float wind = th + (1.7 + 1.0 * shape) * log(max(r, 0.02)) - turned;
 	float dx = p.x - 0.07 * cos(heavy);
 	float dy = p.y - 0.07 * sin(heavy);
 	float off = sqrt(dx * dx + dy * dy) + 0.055 * sin(wind * 2.0 + shape * 6.28) + 0.03 * sin(wind * 5.0 + 2.0);
-	float shield = 1.0 - smoothstep(0.13 + 0.14 * strength, 0.34 + 0.17 * strength, off);
+	float shield = 1.0 - smoothstep(0.12 + 0.11 * strength, 0.30 + 0.16 * strength, off);
 	float feeder = 0.5 + 0.5 * cos(wind + shape * 6.28);
 	float fine = 0.5 + 0.5 * cos(3.0 * wind + 1.7 + 3.0 * shape);
 	float torn = 0.5 + 0.5 * sin(13.0 * r + 2.0 * th + shape * 41.0);
-	float bands = smoothstep(0.48, 0.92, 0.58 * feeder + 0.30 * fine + 0.12 * torn + 0.10 * lop)
+	float bands = smoothstep(0.44, 0.84, 0.58 * feeder + 0.30 * fine + 0.12 * torn + 0.10 * lop)
 			* smoothstep(0.09, 0.26, r) * rim;
-	float wall = smoothstep(eye_r * 0.9, eye_r * 1.6, r) * (1.0 - smoothstep(0.10, 0.19, r));
+	float wall = smoothstep(eye_r * 0.8, eye_r * 1.3, r) * (1.0 - smoothstep(0.13, 0.22, r));
 	float core = max(shield, wall * smoothstep(0.3, 0.7, strength));
 	float cloud = max(core, bands * (0.50 + 0.45 * strength)) * (1.0 - eye);
 	float rain = max(wall, max(0.45 * shield, 0.70 * bands)) * (1.0 - eye);
