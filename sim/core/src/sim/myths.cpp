@@ -62,9 +62,11 @@ double story_pull(const Society &s, SocietyWorld &world, int32_t people, int cel
         if (world.distance_km(m.place, world.grid().center(cell)) > m.radius_km) continue;
         // A flood story keeps them off the flood ground only (sprint 8; sprint 7 kept them out of the whole valley).
         if (m.kind == MythKind::Flood && !flood_ground(world, cell)) continue;
+        // A storm that took a village keeps them off the low shore, not the country behind it.
+        if (m.kind == MythKind::Storm && !m.blessed && !world.land(cell).coast) continue;
         pull *= m.blessed ? myths::kBlessedPull : myths::kCursedPull;
     }
-    return pull;
+    return pull * storm_lore::shun(s, world, people, cell);
 }
 
 namespace {
@@ -182,6 +184,7 @@ const Myth *tell_story(Ctx &x, int32_t people, MythKind kind, bool blessed, cons
                       sentence(them) + " build above the flood line there now, and will not live on the river's flood ground.";
             break;
         case MythKind::Beast:
+        case MythKind::Storm:
             m.title = beast->title;
             m.story = beast->story;
             break;
@@ -220,6 +223,11 @@ std::string short_place(SocietyWorld &world, const Vec3 &at) { return world.plac
 
 int32_t tell_beast_story(Ctx &x, int32_t people, bool blessed, const Vec3 &place, const BeastStory &story, int32_t record) {
     const Myth *m = tell_story(x, people, MythKind::Beast, blessed, place, "", "", record, &story);
+    return m ? m->id : -1;
+}
+
+int32_t tell_storm_story(Ctx &x, int32_t people, bool blessed, const Vec3 &place, const BeastStory &story, int32_t record) {
+    const Myth *m = tell_story(x, people, MythKind::Storm, blessed, place, "", "", record, &story);
     return m ? m->id : -1;
 }
 
@@ -395,7 +403,10 @@ void story_turned(Ctx &x, const Group &g) {
     const bool drawn = x.story_chosen == g.cell;
     x.story_chosen = x.story_shunned = -1;
     if (drawn) drawn_by_story(x, g);
-    if (shunned >= 0) avoided_by_story(x, g.people, shunned);
+    if (shunned >= 0) {
+        avoided_by_story(x, g.people, shunned);
+        storm_turned(x, g, shunned);
+    }
 }
 
 void drawn_by_story(Ctx &x, const Group &g) {

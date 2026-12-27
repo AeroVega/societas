@@ -522,7 +522,7 @@ void send_voyagers(Ctx &x) {
     const int64_t year = static_cast<int64_t>(std::floor(x.now));
     for (size_t i = 0; i < n_groups && sent < voyages::kPerYear; ++i) {
         Group &g = s.groups[i];
-        if (g.survival.mobile() || x.now < g.voyage_look_years) continue;
+        if (g.survival.mobile() || x.now < g.voyage_look_years || s.stormlore.closed(world, g.cell, x.now)) continue;
         const People *nation = s.people_of(g.people);
         if (!nation || nation->sail_since < 0.0) continue;
         // A port with boats kept, crowded, that did not just send people off.
@@ -776,6 +776,7 @@ void form_people(Ctx &x, const std::vector<int32_t> &cluster, int32_t from_peopl
     }
     inherit_stories(s, from_people, np.id);
     inherit_lore(s, from_people, np.id);
+    inherit_storm_lore(s, from_people, np.id);
     new_people_culture(x, from_people, np.id);  // knowledge travels: beliefs and words go with them; the chief stays
     const std::string name = "the " + np.name;
     RecordEntry e;
