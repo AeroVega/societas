@@ -611,7 +611,9 @@ void apply(Ctx &x, const storm_lore::Due &due) {
             l.tally_record = s.add(e).id;
             l.story_years = due.years;
             told = s.entry(l.tally_record);
-            s.stormlore.recent.back().record = l.tally_record;
+            // Every village this storm has reached so far belongs to the entry, not the last one only.
+            for (storm_lore::Strike &k : s.stormlore.recent)
+                if (k.storm == due.storm && k.people == g->people) k.record = l.tally_record;
             storm_voice(x, *g,
                         dead >= 1.0 ? "The wind took the roof first, then the sea came into the house. We have not found all of ours."
                                     : "The wind took the roofs and laid the grain flat. We are all here. That is what I count.",

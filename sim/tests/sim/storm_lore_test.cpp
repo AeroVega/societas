@@ -436,3 +436,47 @@ TEST_CASE("storms: find one to follow" * doctest::skip(true)) {
     std::fclose(f);
     std::printf("wrote %s at year %.4f\n", path.c_str(), sim.era_years());
 }
+
+// What that storm did, measured: the world build/worlds/storm_<seed>.societas run on twice, with its storms and
+// without them. STORM_SEEDS=7 STORM_ID=107526 build/sim_tests "-tc=storms: what one storm did*" --no-skip
+TEST_CASE("storms: what one storm did (diagnostic)" * doctest::skip(true)) {
+    const char *seed = std::getenv("STORM_SEEDS");
+    const char *id_env = std::getenv("STORM_ID");
+    REQUIRE(seed != nullptr);
+    REQUIRE(id_env != nullptr);
+    const uint64_t wanted = std::strtoull(id_env, nullptr, 10);
+    std::FILE *f = std::fopen(("build/worlds/storm_" + std::string(seed) + ".societas").c_str(), "rb");
+    REQUIRE(f != nullptr);
+    std::vector<uint8_t> bytes;
+    uint8_t part[65536];
+    for (size_t n = 0; (n = std::fread(part, 1, sizeof part, f)) > 0;) bytes.insert(bytes.end(), part, part + n);
+    std::fclose(f);
+    for (const bool storms_on : {true, false}) {
+        Simulation sim;
+        std::string error;
+        REQUIRE(sim.load(bytes.data(), bytes.size(), error));
+        sim.apply(Command::set_attention(static_cast<int32_t>(Attention::Never)));
+        if (!storms_on) const_cast<SocietyWorld &>(sim.society_world()).set_storms(nullptr);
+        const double from = sim.era_years();
+        std::vector<storm_lore::Strike> seen;
+        for (const double after : {0.0, 0.1, 0.5, 1.0, 2.0, 5.0}) {
+            sim.apply(Command::set_speed(society::kSeasonSpeed));
+            while (sim.era_years() < from + after) {
+                if (sim.paused()) sim.apply(Command::set_paused(false));
+                sim.step();
+                for (const storm_lore::Strike &k : sim.society().stormlore.recent)
+                    if (k.storm == wanted && std::none_of(seen.begin(), seen.end(), [&](const auto &o) { return o.group == k.group; })) seen.push_back(k);
+            }
+            const Society &s = sim.society();
+            double store = 0.0;
+            for (const Group &g : s.groups) store += g.stores;
+            std::printf("%s year %.2f: %.0f people in %zu places, stores %.0f\n", storms_on ? "with   " : "without", sim.era_years(), s.population(), s.groups.size(), store);
+        }
+        for (const storm_lore::Strike &k : seen)
+            std::printf("  struck: group %d at year %.4f, wind %.0f m/s, dead %.1f, stores lost %.1f, crop lost %.0f%%, record %d\n", k.group, k.years, k.wind_ms, k.dead, k.lost,
+                        100.0 * k.crop, k.record);
+        for (const RecordEntry &e : sim.society().record)
+            if (e.years >= from && e.kind == RecordKind::Storm) std::printf("  record: [%.3f] %s | %s | %s | %s | %s\n", e.years, e.title.c_str(), e.text.c_str(), e.cause.c_str(), e.effect.c_str(), e.next.c_str());
+        std::fflush(stdout);
+    }
+}
