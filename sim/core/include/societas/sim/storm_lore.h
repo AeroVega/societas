@@ -26,14 +26,22 @@ struct Group;
 // lasts a few generations without a storm to renew it.
 namespace storm_lore {
 constexpr double kHarmMs = storms::kGaleMs;  // winds below this do no harm
+constexpr double kTraceRainMm = 0.01;        // less cyclone rain than this in a season is none
 constexpr double kGreatMs = 60.0;            // the worst: losses grow no further
+// Material loss starts well above a gale and rises steeply: most storms take little, and a young village in storm
+// country can still grow (the growth table, "storms: grow the worlds"). Fewer die, and only in the greatest.
+constexpr double kLossMs = 30.0;
+constexpr double kDeadlyMs = 38.0;
 constexpr double kKnowHalfYears = 90.0;      // knowledge halves in this long without storms
 constexpr double kFearHalfYears = 60.0;      // and the fear of an exposed shore in this long
 constexpr double kLearnedKnow = 0.35;        // they know its season and signs
 constexpr double kBuiltKnow = 0.65;          // and build for it, if their ways let them
+constexpr int kLearnedStorms = 6;            // not before they have seen this many
+constexpr double kBuildYears = 40.0;         // and building follows learning by a generation and more
 constexpr double kShunKm = 200.0;            // new villages keep off low coasts this near a remembered strike
 constexpr double kShunPull = 0.65;           // and by this much, at the most fear
 constexpr double kStoryYears = 18.0;         // a people's storm entries come at least this far apart, save the worst
+constexpr double kReadyStoryYears = 45.0;    // and this far where the storm found them ready, which is less to tell
 constexpr double kGoodRainYears = 25.0;      // a region's good rains are told at most once a generation
 constexpr size_t kMaxRecent = 48;            // strikes kept for the view
 constexpr size_t kMaxScars = 12;             // exposed shores a people remembers

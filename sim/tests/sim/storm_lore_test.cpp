@@ -116,8 +116,8 @@ TEST_CASE("storms: a season's rain keeps the climate's mean, and nothing changes
         for (int k = 0; k < storms::kSeasons; ++k)
             expected += sp.of(n.storm_rain_mm, static_cast<size_t>(k) * storms::kCells) +
                         sp.of(n.storm_rain_var, static_cast<size_t>(k) * storms::kCells);
-        const bool in = expected > 0.0 && with.land(c).rain_mm > 200.0 && corridor < 24;
-        if (!in && (expected > 0.0 || outside >= 200 || with.drainage().river(c))) continue;
+        const bool in = expected > 1.0 && with.land(c).rain_mm > 200.0 && corridor < 24;
+        if (!in && (expected >= storm_lore::kTraceRainMm || outside >= 200 || with.drainage().river(c))) continue;
         (in ? corridor : outside) += 1;
         for (int k = 0; k < (in ? 240 : 8); ++k) {
             const double from = k * 0.25, to = from + 0.25;
@@ -126,7 +126,7 @@ TEST_CASE("storms: a season's rain keeps the climate's mean, and nothing changes
             if (in) {
                 sum_with += a.rain;
                 sum_without += b.rain;
-            } else if (sp.of(*with.storms()->storm_rain(k).get(), 0) <= 0.0f) {
+            } else if (sp.of(*with.storms()->storm_rain(k)) < storm_lore::kTraceRainMm) {
                 CHECK(a.rain == b.rain);  // bit for bit
                 CHECK(a.river == b.river);
             }
@@ -361,6 +361,8 @@ TEST_CASE("storms: grow the worlds with and without" * doctest::skip(true)) {
                     }
             }
             (void)last_storm;
+            for (const Myth &m : sim.society().myths)
+                if (m.kind == MythKind::Storm) std::printf("  [story, year %.0f] %s | %s | %s\n", std::floor(m.years) + 1, m.title.c_str(), m.story.c_str(), m.effect.c_str());
             const double secs = std::chrono::duration<double>(std::chrono::steady_clock::now() - t0).count();
             const Society &s = sim.society();
             std::printf("TABLE seed %llu %s: people %.0f, places %zu, peoples %zu, deaths %.0f, entries %d (storm %d), strikes %d, "

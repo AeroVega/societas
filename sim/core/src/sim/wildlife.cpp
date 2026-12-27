@@ -1,6 +1,7 @@
 // The planet's animals as populations (sim/wildlife.h): what each district could carry, how the
 // numbers change in a year, and how a world came to have the animals it has.
 #include "societas/sim/wildlife.h"
+#include "societas/sim/storm_lore.h"
 
 #include <algorithm>
 #include <cmath>
@@ -401,7 +402,7 @@ void step(State &st, SocietyWorld &world, int32_t year_index, double years, cons
                         const std::vector<float> *f = came[static_cast<size_t>(k)].get();
                         const double got = f && !f->empty() ? q.storm.of(*f) : 0.0;
                         const double v = q.storm.of(usual->storm_rain_var, base);
-                        any = any || expected > 0.0 || v > 0.0 || got > 0.0;
+                        any = any || expected >= storm_lore::kTraceRainMm || got >= storm_lore::kTraceRainMm;
                         mm += got - expected;
                         var += v;
                     }

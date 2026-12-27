@@ -2,6 +2,7 @@
 #include "societas/sim/challenges.h"
 #include <array>
 #include <cstdint>
+#include <future>
 #include <map>
 #include <memory>
 #include <mutex>
@@ -607,6 +608,8 @@ private:
         std::mutex mu;
         std::map<int64_t, std::unique_ptr<StormRain>> by_index;
         std::atomic<const StormRain *> last{nullptr};
+        std::future<void> ahead;  // the next season's storms and rain, being worked out on another thread
+        int64_t ahead_index = 0;
     };
     struct RainCacheHolder {
         std::unique_ptr<RainCache> p = std::make_unique<RainCache>();

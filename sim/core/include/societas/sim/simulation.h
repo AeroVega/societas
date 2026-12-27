@@ -494,6 +494,7 @@ private:
     void update_society();
     void build_society_world();
     void make_storms();  // from the year just frozen
+    void remake_storms();  // after the ground changed in Part 2
     std::shared_ptr<const storms::Regime> storms_;
     void populate_wildlife(bool from_its_history);  // Living ecology: the animals this planet has (sim/wildlife.h)
     void sources_changed();  // the resource editor's natural sources, set again on the world

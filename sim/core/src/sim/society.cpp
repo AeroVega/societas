@@ -1757,7 +1757,14 @@ const SocietyWorld::StormRain &SocietyWorld::storm_rain(int64_t index) {
     if (const StormRain *last = rains_->last.load(std::memory_order_acquire); last && last->index == index) return *last;
     std::lock_guard<std::mutex> lock(rains_->mu);
     std::unique_ptr<StormRain> &slot = rains_->by_index[index];
-    if (!slot) slot = std::make_unique<StormRain>(StormRain{index, storms_->storm_rain(index)});
+    if (!slot) {
+        if (rains_->ahead.valid() && rains_->ahead_index == index) rains_->ahead.get();
+        slot = std::make_unique<StormRain>(StormRain{index, storms_->storm_rain(index)});
+        // A season's storms and their rain are a millisecond or two of pure work: have the next ready, so
+        // that running time does not wait for it.
+        rains_->ahead_index = index + 1;
+        rains_->ahead = std::async(std::launch::async, [regime = storms_, next = index + 1] { regime->storm_rain(next); });
+    }
     rains_->last.store(slot.get(), std::memory_order_release);
     return *slot;
 }
@@ -1768,7 +1775,8 @@ double SocietyWorld::storm_departure(const storms::Spot &at, int64_t index, doub
     const double usual = at.of(n.storm_rain_mm, base), var = at.of(n.storm_rain_var, base);
     const std::vector<float> *now = storm_rain(index).mm.get();
     const double came = now && !now->empty() ? at.of(*now) : 0.0;
-    if (usual <= 0.0 && var <= 0.0 && came <= 0.0) return 0.0;
+    // (The normals' averaging can leave a millionth of a millimetre, of either sign, where no cyclone goes.)
+    if (usual < storm_lore::kTraceRainMm && came < storm_lore::kTraceRainMm) return 0.0;
     const double cv_storm = std::sqrt(std::max(0.0, var)) / normal_season_mm;
     cv = std::sqrt(std::max(0.25 * cv * cv, cv * cv - cv_storm * cv_storm));
     return (came - usual) / normal_season_mm;

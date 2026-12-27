@@ -19,12 +19,6 @@ double smooth(double a, double b, double x) {
     return t * t * (3.0 - 2.0 * t);
 }
 
-constexpr int kRows = 90, kCols = 180;  // the buckets villages are sought in: 2 degrees
-constexpr double kStep = kPi / kRows;
-
-int row_of(double lat) { return std::clamp(static_cast<int>((lat + kPi / 2) / kStep), 0, kRows - 1); }
-int col_of(double lon) { return std::clamp(static_cast<int>((lon + kPi) / kStep), 0, kCols - 1); }
-
 }  // namespace
 
 double wind_at(storms::Kind kind, double wind_ms, double radius_km, double km) {
@@ -74,16 +68,17 @@ Damage damage(double wind_ms, const Exposure &e, double know) {
     Damage d;
     const double q = std::clamp((wind_ms - kHarmMs) / (kGreatMs - kHarmMs), 0.0, 1.0);
     d.severity = std::pow(q, 1.4);
-    const double v = d.severity, k = std::clamp(know, 0.0, 1.0), surge = std::clamp(e.surge, 0.0, 1.0);
+    const double harm = std::pow(std::clamp((wind_ms - kLossMs) / (kGreatMs - kLossMs), 0.0, 1.0), 1.8);
+    const double v = harm, k = std::clamp(know, 0.0, 1.0), surge = std::clamp(e.surge, 0.0, 1.0);
     const double flood = e.flood ? 1.0 : 0.0;
-    d.crop = std::min(0.7, v * (0.4 + 0.25 * surge + 0.2 * flood) * (1.0 - 0.3 * k) * (e.terraces ? 0.85 : 1.0) *
+    d.crop = std::min(0.35, v * (0.2 + 0.12 * surge + 0.1 * flood) * (1.0 - 0.3 * k) * (e.terraces ? 0.85 : 1.0) *
                                (e.flood && e.canals ? 0.85 : 1.0));
-    d.stores = std::min(0.5, v * (0.08 + 0.22 * surge + 0.22 * flood) * (1.0 - 0.5 * k) * (e.granaries ? 0.5 : 1.0) *
+    d.stores = std::min(0.25, v * (0.04 + 0.11 * surge + 0.11 * flood) * (1.0 - 0.5 * k) * (e.granaries ? 0.5 : 1.0) *
                                  (e.pottery ? 0.85 : 1.0) * (e.built ? 0.75 : 1.0));
-    d.homes = 0.1 * std::pow(v, 1.5) * (1.0 + surge) * (e.masonry ? 0.55 : 1.0) * (e.built ? 0.6 : 1.0) * (1.0 - 0.35 * k);
-    d.catch_ = e.boats ? std::min(0.8, 1.6 * v) * (1.0 - 0.5 * k) * (e.harbour ? 0.7 : 1.0) : 0.0;
-    const double great = std::clamp((wind_ms - 30.0) / 30.0, 0.0, 1.0);
-    d.deaths = std::min(0.08, 0.025 * std::pow(great, 1.5) * (1.0 + 2.5 * surge + flood) * (1.0 - 0.65 * k) *
+    d.homes = 0.05 * std::pow(v, 1.5) * (1.0 + surge) * (e.masonry ? 0.55 : 1.0) * (e.built ? 0.6 : 1.0) * (1.0 - 0.35 * k);
+    d.catch_ = e.boats ? std::min(0.4, 0.3 * v) * (1.0 - 0.5 * k) * (e.harbour ? 0.7 : 1.0) : 0.0;
+    const double great = std::clamp((wind_ms - kDeadlyMs) / (kGreatMs - kDeadlyMs), 0.0, 1.0);
+    d.deaths = std::min(0.08, 0.012 * std::pow(great, 1.5) * (1.0 + 2.5 * surge + flood) * (1.0 - 0.65 * k) *
                                   (e.watch ? 0.7 : 1.0) * (e.built ? 0.75 : 1.0) * (e.polity >= 2 ? 0.85 : e.polity == 1 ? 0.92 : 1.0));
     return d;
 }
@@ -143,59 +138,57 @@ std::vector<Due> strikes_between(const Society &s, const SocietyWorld &world, do
     const storms::Regime *regime = world.storms();
     if (!regime || s.groups.empty() || !(to > from)) return out;
     const HexGrid &grid = world.grid();
-    // The villages by where they lie.
-    std::vector<std::pair<int32_t, int32_t>> places;  // (bucket, index in groups), sorted
-    places.reserve(s.groups.size());
-    for (size_t i = 0; i < s.groups.size(); ++i) {
-        const Vec3 p = grid.center(s.groups[i].cell);
-        places.emplace_back(row_of(std::asin(std::clamp(p.z, -1.0, 1.0))) * kCols + col_of(std::atan2(p.y, p.x)), static_cast<int32_t>(i));
-    }
-    std::sort(places.begin(), places.end());
-    std::vector<uint32_t> seen(s.groups.size(), 0u);
-    std::vector<int32_t> near;
-    uint32_t stamp = 0;
+    // Nearly every storm passes nowhere near anyone, so this runs each season over caps: one round all the
+    // villages, and one round each short stretch of a track that holds its harmful winds.
     const double radius_km = world.radius_km(), year_days = regime->year_days();
+    std::vector<Vec3> at;
+    at.reserve(s.groups.size());
+    Vec3 sum{0.0, 0.0, 0.0};
+    for (const Group &g : s.groups) {
+        at.push_back(grid.center(g.cell));
+        sum = sum + at.back();
+    }
+    const Vec3 middle = length(sum) > 1e-9 ? normalize(sum) : at.front();
+    double spread = 0.0;
+    for (const Vec3 &p : at) spread = std::max(spread, angle_between(middle, p));
+    constexpr size_t kStretch = 8;  // track steps a cap holds
+    struct Cap {
+        Vec3 at;
+        double cos_reach;
+    };
+    std::vector<Cap> caps;
     const int64_t first = static_cast<int64_t>(std::floor(from * 4.0));
-    const int64_t back = std::min<int64_t>(8, static_cast<int64_t>(std::ceil(18.0 / (year_days * 0.25))));
+    const int64_t back = std::min<int64_t>(8, static_cast<int64_t>(std::ceil(storms::kCycloneDays / (year_days * 0.25))));
     const int64_t last = static_cast<int64_t>(std::ceil(to * 4.0)) - 1;
     for (int64_t index = first - back; index <= last; ++index) {
         const auto lot = regime->season(index);
         for (const storms::Storm &st : lot->storms) {
             if (st.peak_ms < kHarmMs || st.end_years <= from || st.start_years >= to) continue;
-            ++stamp;
-            near.clear();
-            for (size_t i = 0; i < st.track.size(); ++i) {
-                const storms::Node &n = st.track[i];
-                if (n.wind_ms < kHarmMs) continue;
-                // How far its harmful winds go from here, and on to the next node.
-                const double share = st.kind == storms::Kind::Cyclone ? std::min(1.15, 0.08 * std::pow(n.wind_ms / kHarmMs, 1.0 / 0.55)) : 1.1;
-                double far = share * n.radius_km;
-                if (i + 1 < st.track.size()) {
-                    const storms::Node &m = st.track[i + 1];
-                    far = std::max(far, share * m.radius_km) + angle_between(n.at, m.at) * radius_km;
+            caps.clear();
+            for (size_t i = 0; i + 1 < st.track.size(); i += kStretch) {
+                const size_t end = std::min(i + kStretch, st.track.size() - 1);
+                Vec3 c{0.0, 0.0, 0.0};
+                double wind = 0.0, wide = 0.0;
+                for (size_t k = i; k <= end; ++k) {
+                    c = c + st.track[k].at;
+                    wind = std::max(wind, static_cast<double>(st.track[k].wind_ms));
+                    wide = std::max(wide, static_cast<double>(st.track[k].radius_km));
                 }
-                const double reach = (far + 30.0) / radius_km;
-                const double lat = std::asin(std::clamp(n.at.z, -1.0, 1.0)), lon = std::atan2(n.at.y, n.at.x);
-                for (int row = row_of(lat - reach); row <= row_of(lat + reach); ++row) {
-                    const double cl = std::max(0.03, std::cos(std::min(std::fabs((row + 0.5) * kStep - kPi / 2) + kStep / 2, kPi / 2)));
-                    const int half = std::min(kCols / 2 - 1, static_cast<int>(reach / cl / kStep) + 1);
-                    const int x0 = col_of(lon);
-                    for (int dx = -half; dx <= half; ++dx) {
-                        const int bucket = row * kCols + ((x0 + dx) % kCols + kCols) % kCols;
-                        for (auto it = std::lower_bound(places.begin(), places.end(), std::make_pair(bucket, 0));
-                             it != places.end() && it->first == bucket; ++it)
-                            if (seen[static_cast<size_t>(it->second)] != stamp) {
-                                seen[static_cast<size_t>(it->second)] = stamp;
-                                near.push_back(it->second);
-                            }
-                    }
-                }
+                if (wind < kHarmMs) continue;
+                c = normalize(c);
+                double reach = 0.0;
+                for (size_t k = i; k <= end; ++k) reach = std::max(reach, angle_between(c, st.track[k].at));
+                // How far its harmful winds go from the track.
+                const double share = st.kind == storms::Kind::Cyclone ? std::min(1.15, 0.08 * std::pow(wind / kHarmMs, 1.0 / 0.55)) : 1.15;
+                reach += (share * wide + 30.0) / radius_km;
+                if (angle_between(c, middle) <= reach + spread) caps.push_back({c, std::cos(std::min(reach, kPi))});
             }
-            for (const int32_t i : near) {
-                const Group &g = s.groups[static_cast<size_t>(i)];
-                const Passing p = passing(st, grid.center(g.cell), year_days, radius_km);
+            if (caps.empty()) continue;
+            for (size_t i = 0; i < at.size(); ++i) {
+                if (std::none_of(caps.begin(), caps.end(), [&](const Cap &c) { return dot(at[i], c.at) >= c.cos_reach; })) continue;
+                const Passing p = passing(st, at[i], year_days, radius_km);
                 if (p.wind_ms <= 0.0f || p.years < from || p.years >= to) continue;
-                out.push_back(Due{p.years, st.id, g.id, p.wind_ms, p.from, p.from_sea});
+                out.push_back(Due{p.years, st.id, s.groups[i].id, p.wind_ms, p.from, p.from_sea});
             }
         }
     }
@@ -491,7 +484,6 @@ void apply(Ctx &x, const storm_lore::Due &due) {
     const double soaked = g->stores * d.stores;
     const double rebuild = std::min(std::max(0.0, g->stores - soaked), d.homes * n);
     if (soaked + rebuild > 0.0) econ_take(*g, soaked + rebuild, false);
-    g->survival.work *= 1.0 - 0.5 * d.severity;
     // A low coast gathers what the sea throws up.
     if (ex.surge > 0.0 && d.severity > 0.02) {
         const double drift = 0.02 * d.severity * n;
@@ -557,8 +549,8 @@ void apply(Ctx &x, const storm_lore::Due &due) {
 
     // What they learn from it.
     const double organised = (ex.polity >= 2 ? 1.3 : ex.polity == 1 ? 1.15 : 1.0) * (ex.watch ? 1.2 : 1.0);
-    double gain = first ? 0.01 : 0.0;
-    if (d.severity > l.tally_severity) gain += 0.2 * (d.severity - l.tally_severity);
+    double gain = first ? 0.006 : 0.0;
+    if (d.severity > l.tally_severity) gain += 0.1 * (d.severity - l.tally_severity);
     l.know = static_cast<float>(std::min(1.0, l.known_at(due.years) + organised * gain));
     l.know_years = due.years;
     l.stage = std::max(l.stage, static_cast<int32_t>(Stage::Feared));
@@ -587,14 +579,14 @@ void apply(Ctx &x, const storm_lore::Due &due) {
         const bool ruinous = l.tally_severity >= 0.3 && l.tally_lost >= 0.06 * l.tally_people;
         const bool first_great = l.worst_record < 0 && l.tally_severity >= 0.15;
         const double since = due.years - l.story_years;
-        const bool due_one = since >= storm_lore::kStoryYears ||
+        const bool ready = l.tally_know >= storm_lore::kLearnedKnow && l.tally_severity >= 0.25 && l.learned_record >= 0;
+        const bool due_one = since >= (ready ? storm_lore::kReadyStoryYears : storm_lore::kStoryYears) ||
                              (since >= 6.0 && (l.tally_dead >= std::max(20.0, 0.03 * l.tally_people) || (worst && l.tally_severity >= 0.3)));
         if ((deadly || ruinous || first_great) && due_one) {
             RecordEntry e;
             e.years = due.years;
             e.kind = RecordKind::Storm;
             e.people = g->people;
-            const bool ready = l.tally_know >= storm_lore::kLearnedKnow && l.tally_severity >= 0.25 && l.learned_record >= 0;
             if (worst && l.tally_severity >= 0.3) {
                 l.worst_name = person_name(world.seed(), key_of(world.seed(), due.storm, static_cast<uint64_t>(g->people), 0x57A3ull));
                 e.title = l.worst_name + ", the great storm that struck " + town(*g);
@@ -658,7 +650,8 @@ void apply(Ctx &x, const storm_lore::Due &due) {
     if (l.tally_record >= 0 && (worst || l.worst_record < 0) && l.tally_severity >= 0.15) l.worst_record = l.tally_record;
 
     // The storm that took the village.
-    if (dead >= std::max(8.0, 0.05 * n) || (ex.surge > 0.0 && d.severity >= 0.7 && dead >= 4.0)) {
+    // (Deaths are rare now: a handful from one village, or one as the sea comes right over it, is a night to tell.)
+    if (dead >= std::max(4.0, 0.015 * n) || (ex.surge > 0.0 && d.severity >= 0.7 && dead >= 1.0)) {
         BeastStory story;
         story.title = "The night the sea took " + town(*g);
         story.story = "At " + town(*g) + " the wind rose in the night and the sea came over the houses. By morning there was little left, and " +
@@ -675,7 +668,7 @@ void apply(Ctx &x, const storm_lore::Due &due) {
     }
 
     // Stages of knowing.
-    if (l.stage < static_cast<int32_t>(Stage::Learned) && l.know >= storm_lore::kLearnedKnow && l.struck >= 3 && l.worst_wind >= 28.0f) {
+    if (l.stage < static_cast<int32_t>(Stage::Learned) && l.know >= storm_lore::kLearnedKnow && l.struck >= storm_lore::kLearnedStorms && l.worst_wind >= 28.0f) {
         l.stage = static_cast<int32_t>(Stage::Learned);
         learned_entry(x, l, g, -1);
     }
@@ -755,7 +748,8 @@ void yearly_storms(Ctx &x) {
     for (Lore &l : st.lore) {
         const double has = l.known_at(now);
         if (l.stage >= static_cast<int32_t>(Stage::Learned) && has < 0.15) l.stage = static_cast<int32_t>(Stage::Feared);
-        if (l.stage == static_cast<int32_t>(Stage::Learned) && has >= storm_lore::kBuiltKnow && can_build(s, l.people)) {
+        if (l.stage == static_cast<int32_t>(Stage::Learned) && has >= storm_lore::kBuiltKnow && now - l.learned_years >= storm_lore::kBuildYears &&
+            can_build(s, l.people)) {
             l.stage = static_cast<int32_t>(Stage::Built);
             const Group *lead = nullptr;
             for (const Group &g : s.groups)
