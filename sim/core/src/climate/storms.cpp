@@ -628,7 +628,7 @@ static void make_room(Map &map, int64_t index, size_t most) {
     }
 }
 
-std::shared_ptr<const Season> Regime::season(int64_t index) const {
+SeasonRef Regime::season(int64_t index) const {
     {
         std::lock_guard<std::mutex> lock(mu_);
         const auto it = seasons_.find(index);
@@ -640,7 +640,7 @@ std::shared_ptr<const Season> Regime::season(int64_t index) const {
     return seasons_.emplace(index, std::move(made)).first->second;
 }
 
-std::shared_ptr<const Season> Regime::batch(int64_t index) const {
+SeasonRef Regime::batch(int64_t index) const {
     {
         std::lock_guard<std::mutex> lock(mu_);
         const auto it = batches_.find(index);
@@ -657,23 +657,23 @@ std::shared_ptr<const Storm> Regime::find(uint64_t id) const {
     const uint64_t bare = id & ~kOrdinaryBit;
     const auto lot = small ? batch(static_cast<int64_t>(bare / 512)) : season(static_cast<int64_t>(bare / 1024));
     for (const Storm &s : lot->storms)
-        if (s.id == id) return std::shared_ptr<const Storm>(lot, &s);
+        if (s.id == id) return std::shared_ptr<const Storm>(lot.shared(), &s);
     return nullptr;
 }
 
 void Regime::now(double years, std::vector<Now> &out) const {
     out.clear();
     Now n;
-    const auto take = [&](const Season &lot) {
-        for (const Storm &s : lot.storms)
+    const auto take = [&](const SeasonRef &lot) {
+        for (const Storm &s : lot->storms)
             if (storms::at(s, years, year_days_, radius_km_, n) && n.strength > 0.004f) out.push_back(n);
     };
     // A great storm lives kCycloneDays at most: on a short year that reaches back over more than one season.
     const int64_t k = static_cast<int64_t>(std::floor(years * 4.0));
     const int64_t back = std::min<int64_t>(16, static_cast<int64_t>(std::ceil(kCycloneDays / (year_days_ * 0.25))));
-    for (int64_t i = k - back; i <= k; ++i) take(*season(i));
+    for (int64_t i = k - back; i <= k; ++i) take(season(i));
     const int64_t b = static_cast<int64_t>(std::floor(years * year_days_ / kBatchDays));
-    for (int64_t i = b - 2; i <= b; ++i) take(*batch(i));
+    for (int64_t i = b - 2; i <= b; ++i) take(batch(i));
 }
 
 bool at(const Storm &s, double years, double year_days, double radius_km, Now &out) {
@@ -795,12 +795,14 @@ std::shared_ptr<const std::vector<float>> Regime::storm_rain(int64_t index) cons
     auto rain = std::make_shared<std::vector<float>>();
     const double from = index * 0.25, to = from + 0.25;
     const int64_t back = std::min<int64_t>(16, static_cast<int64_t>(std::ceil(kCycloneDays / (year_days_ * 0.25))));
-    for (int64_t k = index - back; k <= index; ++k)
-        for (const Storm &s : season(k)->storms) {
+    for (int64_t k = index - back; k <= index; ++k) {
+        const auto lot = season(k);
+        for (const Storm &s : lot->storms) {
             if (s.kind != Kind::Cyclone || s.end_years <= from || s.start_years >= to) continue;
             if (rain->empty()) rain->assign(kCells, 0.0f);
             add_rain(s, from, to, rain->data());
         }
+    }
     std::lock_guard<std::mutex> lock(mu_);
     make_room(rains_, index, 24);
     return rains_.emplace(index, std::move(rain)).first->second;

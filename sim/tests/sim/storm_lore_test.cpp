@@ -17,6 +17,9 @@ using namespace societas;
 
 namespace {
 
+// A lot's storms, copied: the regime's cache may let go of the lot while a loop reads it.
+std::vector<storms::Storm> list(const storms::SeasonRef &lot) { return lot->storms; }
+
 void commit_world(Simulation &sim, uint64_t seed, int grid = 7, int climate = 5) {
     WorldConfig cfg;
     cfg.seed = seed;
@@ -388,7 +391,7 @@ TEST_CASE("storms: find one to follow" * doctest::skip(true)) {
     commit_world(sim, seed, -1, -1);
     const storms::Regime &regime = *sim.storms();
     const auto storm_of = [&](uint64_t id) {
-        for (const storms::Storm &st : regime.season(static_cast<int64_t>(id / 1024))->storms)
+        for (const storms::Storm &st : list(regime.season(static_cast<int64_t>(id / 1024))))
             if (st.id == id) return st;
         return storms::Storm{};
     };
