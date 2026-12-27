@@ -5,6 +5,7 @@
 #include <chrono>
 #include <cmath>
 #include <cstdio>
+#include <cstdlib>
 #include <string>
 #include <vector>
 
@@ -372,4 +373,63 @@ TEST_CASE("storms: grow the worlds with and without" * doctest::skip(true)) {
             std::fflush(stdout);
         }
     }
+}
+
+// Finds a storm to follow from the sky to the record, and writes the world as it was just before it formed.
+// STORM_SEEDS=1 STORM_YEARS=400 build/sim_tests "-tc=storms: find one to follow*" --no-skip lists the storms that
+// reached the record. With STORM_ID=<id> it grows the same world again and writes build/worlds/storm_<seed>.societas.
+TEST_CASE("storms: find one to follow" * doctest::skip(true)) {
+    const char *only = std::getenv("STORM_SEEDS");
+    const uint64_t seed = only ? std::strtoull(only, nullptr, 10) : 1;
+    const char *until_env = std::getenv("STORM_YEARS");
+    const char *id_env = std::getenv("STORM_ID");
+    const uint64_t wanted = id_env ? std::strtoull(id_env, nullptr, 10) : 0;
+    Simulation sim;
+    commit_world(sim, seed, -1, -1);
+    const storms::Regime &regime = *sim.storms();
+    const auto storm_of = [&](uint64_t id) {
+        for (const storms::Storm &st : regime.season(static_cast<int64_t>(id / 1024))->storms)
+            if (st.id == id) return st;
+        return storms::Storm{};
+    };
+    double until = until_env ? std::atof(until_env) : 400.0;
+    // Four days before it forms.
+    if (wanted) until = storm_of(wanted).start_years - 4.0 / regime.year_days();
+    int last_record = -1;
+    while (sim.era_years() < until) {
+        if (sim.paused()) sim.apply(Command::set_paused(false));
+        const double left = until - sim.era_years();
+        sim.apply(Command::set_speed(left > 5.0 ? society::kLastSpeedIndex : left > 0.05 ? society::kSeasonSpeed : 3));
+        sim.step();
+        if (wanted) continue;
+        const Society &s = sim.society();
+        for (const RecordEntry &e : s.record) {
+            if (e.id <= last_record) continue;
+            last_record = e.id;
+            if (e.kind != RecordKind::Storm) continue;
+            uint64_t id = 0;
+            float wind = 0.0f, dead = 0.0f;
+            int villages = 0, group = -1;
+            for (const storm_lore::Strike &k : s.stormlore.recent)
+                if (k.record == e.id) id = k.storm, group = k.group;
+            for (const storm_lore::Strike &k : s.stormlore.recent)
+                if (id && k.storm == id) ++villages, wind = std::max(wind, k.wind_ms), dead += k.dead;
+            std::printf("[%.3f] %s | %s | %s\n", e.years, e.title.c_str(), e.text.c_str(), e.cause.c_str());
+            if (!id) continue;
+            const storms::Storm st = storm_of(id);
+            const Group *g = s.group(group);
+            std::printf("    %s %llu: start %.4f end %.4f, peak %.0f m/s, landfall node %d of %zu, %d villages, wind there %.0f, dead %.1f, group %d of %.0f people\n",
+                        storms::kind_name(st.kind), static_cast<unsigned long long>(id), st.start_years, st.end_years, st.peak_ms, st.landfall, st.track.size(), villages, wind, dead,
+                        group, g ? g->population : 0.0);
+            std::fflush(stdout);
+        }
+    }
+    if (!wanted) return;
+    const std::string path = "build/worlds/storm_" + std::to_string(seed) + ".societas";
+    const std::vector<uint8_t> bytes = sim.save();
+    std::FILE *f = std::fopen(path.c_str(), "wb");
+    REQUIRE(f != nullptr);
+    std::fwrite(bytes.data(), 1, bytes.size(), f);
+    std::fclose(f);
+    std::printf("wrote %s at year %.4f\n", path.c_str(), sim.era_years());
 }
