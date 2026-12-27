@@ -29,7 +29,7 @@
 #   {"storm": "cyclone" | "front" | "thunder" | "monsoon" | "dust" | "any", "distance": d, "tilt"?, "heading"?, "pick"?: n, "min"?: strength}
 #                                              frames the nth strongest storm of a kind, running time on for one if there is none
 #   {"storms": true}                           prints the storms alive
-#   {"to_year": y}                             runs time on to that year
+#   {"to_year": y}                             runs time on to that year of the storms' clock (the planet's own years)
 #   {"group": id, "distance": d, "tilt"?, "heading"?}   looks at where a settlement is drawn
 #   {"track": storm id}                        prints a storm's whole track (SimCore.storm_track)
 #   {"air_now": true}                          the close weather eased in at once (AirView.settle)
@@ -216,8 +216,27 @@ func _name_them(mode := NameDialog.SANDBOX, limit := 90.0, shots := false) -> bo
 
 func _do(s: Dictionary) -> bool:
 	if s.has("to_year"):
-		var more := float(s["to_year"]) - float(main.state["time_years"])
-		return await _do({"run_years": more, "seconds": s.get("seconds", 5.0), "limit": s.get("limit", 120.0)}) if more > 0.0 else true
+		# Watched on the storms' own clock (the planet's years): in Part 2 time_years stands still.
+		var target := float(s["to_year"])
+		var clock := func() -> float: return float(main.weather_view.frame.get("years", 0.0))
+		var more: float = target - clock.call()
+		if more <= 0.0:
+			return true
+		var part_two: bool = not (main.state.get("society", {}) as Dictionary).is_empty()
+		var speeds: PackedFloat64Array = SimCore.society_rules()["speeds"] if part_two else SimCore.speed_values()
+		# The slowest that gets there in a few seconds: slow speeds show the world's own moment.
+		var best := speeds.size() - 1
+		for i in speeds.size():
+			if speeds[i] >= more / float(s.get("seconds", 20.0)):
+				best = i
+				break
+		main.set_speed(best)
+		main.set_paused(false)
+		var ok := await _until(func(): return clock.call() >= target, float(s.get("limit", 60.0)))
+		main.set_paused(true)
+		await _next_snapshot()
+		print("tour: at year %.4f (asked %.4f, speed %d = %.5f years a second)%s" % [clock.call(), target, best, speeds[best], "" if ok else " ran out of time"])
+		return ok
 	if s.has("group"):
 		var g: Dictionary = main.sim.get_group(int(s["group"]))
 		if g.is_empty():
@@ -525,6 +544,8 @@ func _print_sky(name: String) -> void:
 	var air: AirView = main.air
 	var sky: Dictionary = main.weather_view.at(main.rig.target)
 	var km := float(main.state["params"]["radius_km"])
+	var up: Vector3 = main.rig.target.normalized()
+	print("tour: at year %.4f  [%.2f, %.2f]" % [float(main.weather_view.frame.get("years", 0.0)), rad_to_deg(asin(up.y)), rad_to_deg(atan2(-up.z, up.x))])
 	print("tour: sky %-14s height %7.1f km  storm %d %-8s cloud %.2f clear %.2f rain %5.1f mm/h wind %5.1f %5.1f lightning %.2f | mood cover %.2f storm %.2f dust %.2f mist %.2f  shell %.2f weather %.2f" % [name,
 		(main.rig.eye().length() - main.rig._pivot_shown) * km, int(sky.get("storm", 0)), sky.get("kind", ""), sky.get("cloud", 0.0), sky.get("clear", 0.0),
 		sky.get("rain_mm_h", 0.0), sky.get("wind_east", 0.0), sky.get("wind_north", 0.0), sky.get("lightning", 0.0),
@@ -562,12 +583,19 @@ func _storm(s: Dictionary) -> bool:
 func _gpu(name: String, seconds: float) -> void:
 	var vp: RID = main.get_viewport().get_viewport_rid()
 	RenderingServer.viewport_set_measure_render_time(vp, true)
+	# And the air pass's picture of the storms, which draws in a viewport of its own.
+	var field: SubViewport = main.air.get("_field")
+	if field != null:
+		RenderingServer.viewport_set_measure_render_time(field.get_viewport_rid(), true)
 	await _frames(30)
 	var times := PackedFloat64Array()
 	var end := Time.get_ticks_msec() + int(seconds * 1000.0)
 	while Time.get_ticks_msec() < end:
 		await main.get_tree().process_frame
-		times.append(RenderingServer.viewport_get_measured_render_time_gpu(vp))
+		var all := RenderingServer.viewport_get_measured_render_time_gpu(vp)
+		if field != null and field.render_target_update_mode != SubViewport.UPDATE_DISABLED:
+			all += RenderingServer.viewport_get_measured_render_time_gpu(field.get_viewport_rid())
+		times.append(all)
 	times.sort()
 	print("tour: gpu %-20s median %.3f ms  mean of middle half %.3f ms  (%d frames)" % [name, times[times.size() / 2],
 		_mean(times.slice(times.size() / 4, times.size() * 3 / 4)), times.size()])

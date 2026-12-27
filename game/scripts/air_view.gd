@@ -291,7 +291,7 @@ func update(sun: Vector3, day_night: float, altitude: float) -> void:
 	var field := _draw_field(km, seen, moving)
 	var under := 1.0 - shell_share()    # the share of the clouds that are this pass's own
 	# Seen from well above, a storm's tops are in the sun: its gloom belongs to what lies under it.
-	var gloomy := 1.0 - 0.8 * smoothstep(3.5, 8.5, height)
+	var gloomy := 1.0 - 0.8 * smoothstep(log(2.5), log(18.0), log(maxf(height, 0.01)))
 	RenderingServer.global_shader_parameter_set("u_air_mood", Vector4(0.0 if _no_clouds else air.x * (1.0 - over), 0.0 if _no_rain else mood.y * seen * gloomy, air.z, air.w))
 	_mat.set_shader_parameter("field_fair", 0.0 if _no_clouds else _fair * (1.0 - over))
 	var look: Dictionary = _area.get("look", PLAIN)
@@ -349,7 +349,8 @@ func _lean() -> Vector2:
 func _hand_over(eye: Vector3, ground: float, km: float) -> void:
 	var height := clampf(_height * SHELL_PER_KM, SHELL_KM.x, SHELL_KM.y)
 	var radius := minf(maxf(ground, 1.0) + height / km, Globe.SHELL_RADIUS)
-	main.globe.set_shell_handover(shell_share(), radius, eye.length())
+	var fair := 1.0 - (1.0 - smoothstep(log(30.0), log(110.0), log(maxf(_height, 0.01)))) * mix_on
+	main.globe.set_shell_handover(shell_share(), radius, eye.length(), fair)
 
 
 # The storms round the view, drawn for the air pass to read. Returns how much of it shows.
@@ -365,7 +366,7 @@ func _draw_field(km: float, seen: float, moving: bool) -> float:
 	_mat.set_shader_parameter("field_at", Vector4(middle.x, middle.y, half, show))
 	_mat.set_shader_parameter("field_deck", 1.0 - shell_share())
 	_mat.set_shader_parameter("field_gain", Vector2(0.0 if _no_clouds else 1.0, 0.0 if _no_rain else 1.0))
-	_mat.set_shader_parameter("field_rain", 0.0 if _no_rain else _near_rain * show)
+	_mat.set_shader_parameter("field_rain", 0.0 if _no_rain else _near_rain * show * (1.0 - smoothstep(0.5, 0.9, shell_share())))   # (under a whole shell no curtain shows)
 	if show <= 0.0:
 		return 0.0
 	_field_mat.set_shader_parameter("storm_rows", tables[0])
@@ -495,6 +496,7 @@ func _open_up(eye: Vector3, seen: float) -> void:
 	weather *= smoothstep(4.0, 9.0, _height)      # from under the cloud nothing stands before the land
 	if weather <= 0.01:
 		_mat.set_shader_parameter("clearing_on", Vector3.ZERO)
+		main.globe.set_shell_opening(PackedVector4Array(), Vector3.ZERO)
 		return
 	var places := [main.rig.target * main.rig._pivot_shown, Vector3.ZERO, Vector3.ZERO]
 	if main._pointer_on_map() and main.is_inside_tree() and main.ui.visible:
@@ -503,6 +505,7 @@ func _open_up(eye: Vector3, seen: float) -> void:
 	var reach := [0.30, 0.13, 0.16]        # in radians of the view: a fair part of it round the middle, less round the pointer
 	var ways := PackedVector4Array()
 	var on := Vector3.ZERO
+	var world := PackedVector4Array()
 	var rate := 1.0 - exp(-get_process_delta_time() * 5.0)
 	for i in 3:
 		var there: bool = places[i] != Vector3.ZERO
@@ -512,9 +515,12 @@ func _open_up(eye: Vector3, seen: float) -> void:
 		var d := (_open_at[i] as Vector3) - eye
 		var w := d.normalized()
 		ways.append(Vector4(w.dot(_east), w.dot(_up), w.dot(_up.cross(_east)), reach[i]))
+		world.append(Vector4(w.x, w.y, w.z, reach[i]))
 		on[i] = _open[i] * weather * (0.85 if i == 0 else 1.0)
 	_mat.set_shader_parameter("clearing", ways)
 	_mat.set_shader_parameter("clearing_on", on)
+	# From high up a storm is looked at, not through.
+	main.globe.set_shell_opening(world, on * Vector3(1.0, 0.45, 1.0) * (1.0 - smoothstep(30.0, 80.0, _height)))   # (softly round the pointer: a hole in a white deck shows)
 
 
 # Where the settlement whose page is open stands, looked up again now and then: it may move.

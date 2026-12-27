@@ -780,14 +780,21 @@ const SHELL_RADIUS := 1.016       # where the cloud shell hangs from orbit (clou
 
 # The cloud shell hands over to the air pass (air_view.gd): how much of it shows, at what radius, and how
 # far out the camera is. It is left undrawn when none of it shows or the camera is under it.
-func set_shell_handover(share: float, radius: float, camera: float) -> void:
+func set_shell_handover(share: float, radius: float, camera: float, fair: float) -> void:
 	_cloud_material.set_shader_parameter("shell", radius)
 	_cloud_material.set_shader_parameter("shell_share", share)
+	_cloud_material.set_shader_parameter("shell_fair", fair)
 	var inside := share <= 0.002 or camera <= radius
 	if inside != _clouds_inside:
 		_clouds_inside = inside
 		for entry in _cloud_tiles:
 			(entry["node"] as MeshInstance3D).visible = not inside and not bool(entry["horizon_culled"])
+
+
+func set_shell_opening(ways: PackedVector4Array, on: Vector3) -> void:
+	if on != Vector3.ZERO:
+		_cloud_material.set_shader_parameter("shell_ways", ways)
+	_cloud_material.set_shader_parameter("shell_opened", on)
 
 
 # The climate and weather preview shows one of its maps in place of the sky.

@@ -37,6 +37,11 @@ global uniform float u_camera_altitude;
 // own height (`shell`) and then gives way to the air pass, which draws the same storms over the land
 // (air_view.gd, Globe.set_shell_handover).
 uniform float shell_share = 1.0;
+uniform float shell_fair = 1.0;   // how much of the ordinary cloud the shell draws: the air pass has it close down
+// Close down, the shell opens round what the player looks at, as the air pass's clouds do
+// (AirView._open_up): ways from the camera in the world, the reach of each, and how far it has opened.
+uniform vec4 shell_ways[3];
+uniform vec3 shell_opened = vec3(0.0);
 
 #include "res://assets/shaders/sky_storms.gdshaderinc"
 
@@ -174,7 +179,7 @@ void fragment() {
 	vec3 bend = vec3(eddy_a.r - 0.4, eddy_b.r - 0.4, eddy_a.r - eddy_b.r);
 	float gathered = smoothstep(0.18, 0.62, eddy_a.r);
 	cover *= (0.55 + 0.75 * gathered) * (1.0 - 0.3 * (1.0 - smoothstep(0.08, 0.30, cover)));
-	cover = clamp(cover * (1.0 - storm.clear) , 0.0, 1.0);
+	cover = clamp(cover * (1.0 - storm.clear) , 0.0, 1.0) * shell_fair;
 	if (cloud_amount > 0.0 && cover > 0.005) {
 		vec3 base = normalize(up + storm.twist) + bend * 0.13;
 		vec3 pa = base - travel * ph.x * 18.0;
@@ -321,6 +326,14 @@ void fragment() {
 		}
 		float alpha = clamp(acc.a, 0.0, 1.0) * opacity;
 		alpha *= shell_share;
+		if (shell_opened.x + shell_opened.y + shell_opened.z > 0.0) {
+			vec3 way = normalize((INV_VIEW_MATRIX * vec4(VERTEX, 1.0)).xyz - CAMERA_POSITION_WORLD);
+			float opened = 0.0;
+			for (int i = 0; i < 3; i++) {
+				opened = max(opened, shell_opened[i] * (1.0 - smoothstep(0.05, 1.15, length(way - shell_ways[i].xyz) / max(shell_ways[i].w, 1e-3))));
+			}
+			alpha *= 1.0 - 0.75 * opened;
+		}
 		ALBEDO = acc.a > 1e-4 ? acc.rgb / acc.a : vec3(0.0);
 		ALPHA = alpha;
 	}

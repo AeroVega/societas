@@ -112,7 +112,7 @@ vec4 clouds(vec3 d, float t_scene, float grain, float open, out float far) {
 	float mu = dot(d, v_sun);
 	float phase = mix(phase_hg(mu, -0.18), min(phase_hg(mu, 0.55), 2.4), 0.5);
 	// From above the cloud its tops stand in the sun, whatever falls from under it.
-	float aloft = smoothstep(3.5, 8.0, h0);
+	float aloft = smoothstep(log(2.5), log(16.0), log(max(h0, 0.01)));
 	float gloom = u_air_mood.y * (1.0 - aloft);
 	vec3 sun = air_sun(v_sun.y) * mix(0.92, 0.30, gloom);
 	float day = smoothstep(-0.14, 0.12, v_sun.y);
@@ -525,7 +525,7 @@ void fragment() {
 
 	// The way down through a storm's deck: between the clouds seen from above and those overhead the
 	// camera is within them, a ragged grey that the ground shows dimly through.
-	float within = smoothstep(2.6, 4.8, u_air_at.y) * (1.0 - smoothstep(6.0, 11.0, u_air_at.y));
+	float within = smoothstep(2.0, 5.0, u_air_at.y) * (1.0 - smoothstep(6.0, 17.0, u_air_at.y));
 	if (within > 0.0) {
 		within *= air_storm(u_air_at.xz).r;
 		if (within > 0.01) {
@@ -533,7 +533,7 @@ void fragment() {
 			float rags = textureLod(cloud_volume, q, 0.0).r * 0.7 + textureLod(cloud_volume, q * 3.1, 0.0).g * 0.3;
 			float veil = within * (0.30 + 0.75 * smoothstep(0.30, 0.75, rags)) * (1.0 - 0.75 * open);
 			veil = clamp(veil * (0.55 + 0.45 * smoothstep(1.0, 20.0, min(t, 40.0))), 0.0, 0.88);
-			vec3 grey = mix(vec3(0.060, 0.070, 0.085), vec3(0.31, 0.34, 0.38), smoothstep(3.4, 9.0, u_air_at.y)) * (0.8 + 0.4 * rags) * day + vec3(0.003, 0.005, 0.009);
+			vec3 grey = mix(vec3(0.060, 0.070, 0.085), vec3(0.31, 0.34, 0.38), smoothstep(2.5, 16.0, u_air_at.y)) * (0.8 + 0.4 * rags) * day + vec3(0.003, 0.005, 0.009);
 			added = added * (1.0 - veil) + grey * veil;
 			through *= 1.0 - veil;
 		}
