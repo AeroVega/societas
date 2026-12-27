@@ -33,6 +33,8 @@
 #   {"group": id, "distance": d, "tilt"?, "heading"?}   looks at where a settlement is drawn
 #   {"track": storm id}                        prints a storm's whole track (SimCore.storm_track)
 #   {"air_now": true}                          the close weather eased in at once (AirView.settle)
+#   {"wettest": [lat, lon], "reach": degrees, "distance": d}   turns the view to the hardest rain round a place
+#   {"cast": weather tool, "at": [lat, lon]}    casts weather as the player does (0 rain, 1 clear skies ...); needs the Mana
 #   {"sky": "name"}                            prints the weather where the camera looks and what the air pass draws of it
 #   {"quiet": bool}                            hides every panel and dialog
 #   {"frames": "name", "count": n}             every frame drawn, as JPGs: run Godot with --fixed-fps 60 for an exact film
@@ -355,6 +357,15 @@ func _do(s: Dictionary) -> bool:
 	elif s.has("act"):
 		main.sim.act(int(s["act"]), dir_of(s["at"]))
 		await _next_snapshot()
+	elif s.has("cast"):
+		var tool := int(s["cast"])
+		var before := int(main.state.get("society", {}).get("last_weather", -1))
+		match tool:
+			0: main.sim.rain(dir_of(s["at"]), 0)
+			1: main.sim.clear_skies(dir_of(s["at"]), 0)
+			_: main.sim.climate(tool, dir_of(s["at"]), 0)
+		if not await _until(func(): return int(main.state.get("society", {}).get("last_weather", -1)) > before, 10.0):
+			print("tour: the weather was not cast (mana %.0f)" % float(main.state.get("society", {}).get("mana", 0.0)))
 	elif s.has("moon"):
 		main.make_moon(dir_of(s["at"]), float(s["moon"][0]) * 0.0123, float(s["moon"][1]))
 	if s.has("params"):
@@ -459,6 +470,20 @@ func _do(s: Dictionary) -> bool:
 		_print_storms()
 	if s.has("air_now"):
 		main.air.settle()   # the weather as it is once eased in
+	if s.has("wettest"):
+		var best := [float(s["wettest"][0]), float(s["wettest"][1])]
+		var most := -1.0
+		var reach := float(s.get("reach", 8.0))
+		for i in 33:
+			for j in 33:
+				var ll := [float(s["wettest"][0]) + reach * (i - 16) / 16.0, float(s["wettest"][1]) + reach * (j - 16) / 16.0]
+				var rain := float(main.weather_view.at(dir_of(ll)).get("rain_mm_h", 0.0))
+				if rain > most:
+					most = rain
+					best = ll
+		print("tour: wettest %.2f %.2f, %.1f mm/h" % [best[0], best[1], most])
+		if not await _do({"view": [best[0], best[1], float(s.get("distance", 0.0063))]}):
+			return false
 	if s.has("sky"):
 		_print_sky(String(s["sky"]))
 	if s.has("gpu"):

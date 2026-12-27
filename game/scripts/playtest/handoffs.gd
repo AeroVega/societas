@@ -31,7 +31,7 @@ static func now(main: Node) -> Array:
 	_add(out, "Homes and gardens of the near layer end", "height", PlacesView.NEAR_LAYER_ALT_KM, PlacesView.NEAR_LAYER_ALT_KM, up)
 	by_distance.call("Crossing models end", CrossingView.MODEL_DIST, CrossingView.MODEL_DIST)
 	by_height.call("Air pass fades out, sky dome fades in", AirView.FULL, AirView.TOP)
-	_add(out, "Cloud shell gives way to the air pass", "height", AirView.WEATHER_KM.x, AirView.WEATHER_KM.y, up)
+	_add(out, "Cloud shell gives way to the air pass", "height", AirView.SHELL_GIVES_KM.x, AirView.SHELL_GIVES_KM.y, up)
 	_add(out, "Cast weather fades out", "height", AirView.WEATHER_KM.x, AirView.WEATHER_KM.y, up)
 	by_distance.call("World drawn about the planet's centre", CameraRig.ORIGIN_DIST, CameraRig.ORIGIN_OUT)
 	by_height.call("Corner shade off", main.CORNER_SHADE, main.CORNER_SHADE)

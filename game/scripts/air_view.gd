@@ -21,7 +21,7 @@ const WIND_KM_S := 0.011        # how fast the clouds cross the land in a fresh 
 const WIND_MS := 10.0           # that wind, m/s
 const WIND_MOST := 3.0          # and no more than this many times as fast
 const HARDEST_MM_H := 20.0      # this much rain an hour and more is drawn and heard as the hardest
-const FIELD_PX := 128           # the picture of the storms round the view
+const FIELD_PX := 96           # the picture of the storms round the view
 const FIELD_HALF_KM := Vector2(150.0, 700.0)   # how far it reaches from its middle, the least and the most
 const SHELL_GIVES_KM := Vector2(7.0, 26.0)   # over these heights the cloud shell gives way to the air pass's clouds
 const SHELL_KM := Vector2(3.5, 102.0)          # how high over the ground the cloud shell comes down with the camera
@@ -98,7 +98,6 @@ var _fair := 0.4                            # the land's cover between storms
 var _want_fair := 0.4
 var _bolts := 0.0                           # how much lightning the storm looked at has
 var _want_bolts := 0.0
-var _fallen := Vector2.ZERO                 # how far the wind has carried the falling drops, in boxes
 
 
 func setup(main_node: Node) -> void:

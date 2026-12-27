@@ -28,7 +28,7 @@ const float AIR_ABOVE_KM = 5.5;
 float air_shadow_base() { return mix(1.75, 1.0, u_air_mood.y); }
 float air_cloud_base() { return air_shadow_base() + (u_air_at.y < AIR_ABOVE_KM ? 0.9 * max(u_air_at.y, 0.0) : 0.0); }
 float air_cloud_show() {
-	return u_air_at.y < AIR_ABOVE_KM ? 1.0 - smoothstep(3.4, AIR_ABOVE_KM, u_air_at.y) : 0.62 * smoothstep(AIR_ABOVE_KM, 10.0, u_air_at.y);
+	return u_air_at.y < AIR_ABOVE_KM ? 1.0 - smoothstep(3.4, AIR_ABOVE_KM, u_air_at.y) : 0.62 * smoothstep(AIR_ABOVE_KM, 15.0, u_air_at.y);
 }
 float air_cloud_depth() { return mix(1.55, 3.6, u_air_mood.y); }
 

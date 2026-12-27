@@ -156,6 +156,12 @@ Traps that have each cost someone a wasted round of work, for anyone changing or
 - While time runs, the sun is the world's own and a view's `sun=` is lost: a night view for the flash check must look at a place that is in the night in the save.
 - A tour can only tidally lock a planet in developer mode with the developer engine ranges on (the `developer` step). Without them the parameter is ignored without a word.
 
+- Storms run on `main.weather_view.frame.years` (planet years; in the First Light half it is the era's years). `main.state.time_years` there is Earth's age and stands still, so a tour that waits on it never ends. The planet tour's `to_year` watches the storms' clock; `run_years` does not work in Part 2.
+- A camera tour's `distance` is the view distance in globe radii, not the height: at the automatic tilt 0.0063 is about 12 km up, 0.047 about 155 km, 0.31 about 2,000 km.
+- To judge a change of height for jumps, film a `fly` and compare the whole picture's mean brightness frame by frame. Several fades that each look gentle can add up inside the few kilometres the flight crosses fastest, so give them long ramps in the logarithm of the height.
+- GPU times from the tour mean nothing with vsync on: pass `--disable-vsync`.
+- `tools/settlement-shots.ps1` draws the ground of some saves (seed 1 year 60, seed 22 year 400) as flat streaked blue-grey. It did so before the weather work too.
+
 ## Blender
 
 - `societas_art.build_family()` opens an empty file and so discards whatever is open. In a live Blender session, check for unsaved work and ask first.
