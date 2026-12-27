@@ -59,12 +59,13 @@ varying vec3 sphere_dir;
 void vertex() {
 	int id = int(CUSTOM0.x + 0.5);
 	sphere_dir = normalize(VERTEX);
-	// Relief is drawn many times too high from orbit and would stick out through the shell: it is lifted over
-	// what comes near it (a smoothed height: this vertex and a few round it, through the mesh's own spacing), and
-	// comes back down as the camera does.
+	// Relief is drawn many times too high and would stick out through the shell: it is lifted over what comes
+	// near it (a smoothed height: this vertex and a few round it, through the mesh's own spacing). Close down it
+	// clears the ground by less, and is never lifted to the camera, which would hide it from above.
 	vec4 ground = fetch_a(id);
 	float stands = max(ground.r - ocean_level, 0.0) * exaggeration / radius_m;
-	float raised = max(stands + 0.006 - (shell - 1.0), 0.0) * smoothstep(0.075, 0.22, u_camera_altitude);
+	float margin = mix(0.0025, 0.006, smoothstep(0.075, 0.22, u_camera_altitude));
+	float raised = min(max(stands + margin - (shell - 1.0), 0.0), max(u_camera_altitude * 0.8 - (shell - 1.0), 0.0));
 	VERTEX = sphere_dir * (shell + raised);
 	float two = fetch_d(id).r;   // two covers in one number (SimCore::ease_seasons)
 	float from = floor(two / 45.0);
