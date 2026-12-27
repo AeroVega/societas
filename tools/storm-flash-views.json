@@ -1,0 +1,7 @@
+{
+  "about": "Lightning seen from orbit at night, for tools/flash-check.ps1 -Views tools/storm-flash-views.json -Save <a seed-22 world> -Speeds \"1,3\". While time runs the sun is the world's own, so the places looked at are ones at night in the save.",
+  "shots": [
+    {"name": "night_thunder", "view": "societas-view v1 seed=22 lat=0.9 lon=137.8 km=1800 heading=0 tilt=90 map=0 sun=-40,0 clock=30"},
+    {"name": "night_disc", "view": "societas-view v1 seed=22 lat=6 lon=140 km=18000 heading=0 tilt=90 map=0 sun=-40,0 clock=30"}
+  ]
+}

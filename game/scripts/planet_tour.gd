@@ -26,6 +26,8 @@
 #                                              frames the nth strongest storm of a kind, running time on for one if there is none
 #   {"storms": true}                           prints the storms alive
 #   {"quiet": bool}                            hides every panel and dialog
+#   {"frames": "name", "count": n}             every frame drawn, as JPGs: run Godot with --fixed-fps 60 for an exact film
+#   {"developer": true}                        developer mode, for params outside the tuning band (a tidally locked world)
 #   {"flash": bool}                            holds lightning strokes alight in the storms that have it
 #   {"charted": false}                         lifts the parchment from the land and sea the people do not know
 #   {"gpu": "name", "seconds": s}              prints the picture's mean GPU time over s seconds
@@ -369,6 +371,11 @@ func _do(s: Dictionary) -> bool:
 		await _frames(int(s.get("frames", 20)))
 	if s.has("quiet"):
 		(main.get_node("UI") as CanvasLayer).visible = not bool(s["quiet"])
+	if s.has("developer"):
+		Game.settings.developer_mode = true   # (this run only: never written)
+		Game.settings.dev_engine_ranges = bool(s["developer"])
+		main._sync_developer_mode()
+		await _next_snapshot()
 	if s.has("flash"):
 		main.weather_view.hold_flash = bool(s["flash"])
 	if s.has("charted"):
@@ -386,6 +393,8 @@ func _do(s: Dictionary) -> bool:
 	if s.has("setting"):
 		for k in s["setting"]:
 			Game.settings[k] = s["setting"][k]
+		if s["setting"].has("graphics"):
+			main._on_settings_changed()
 	if s.has("shot"):
 		await _frames(3)
 		await RenderingServer.frame_post_draw
@@ -405,6 +414,13 @@ func _do(s: Dictionary) -> bool:
 			parts.sort_custom(func(a, b): return main.profile[a][1] > main.profile[b][1])
 			for k in parts.slice(0, 14):
 				print("tour: %-24s longest %6.1f ms, %6.0f ms in %d" % [k, main.profile[k][1], main.profile[k][0], main.profile[k][2]])
+	if s.has("frames"):
+		var folder := "%s/%s" % [out, s["frames"]]
+		DirAccess.make_dir_recursive_absolute(folder)
+		for i in int(s.get("count", 600)):
+			await RenderingServer.frame_post_draw
+			main.get_viewport().get_texture().get_image().save_jpg("%s/%04d.jpg" % [folder, i], 0.93)
+			await main.get_tree().process_frame
 	if s.has("clip"):
 		await _clip(String(s["clip"]), float(s.get("seconds", 5.0)), float(s.get("fps", 12.0)))
 	return true
@@ -427,6 +443,7 @@ func _storms() -> Array:
 
 
 func _print_storms() -> void:
+	print("tour: the planet is %stidally locked" % ("" if main.state.get("params", {}).get("tidally_locked", false) else "not "))
 	for w in _storms():
 		var d: Vector3 = w["at"]
 		print("tour: storm %-8s [%.1f, %.1f]  %4.0f km  strength %.2f  lightning %.2f  shape %.2f" % [w["kind"],
