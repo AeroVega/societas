@@ -446,6 +446,7 @@ func _weather() -> Vector4:
 	_want_clear = 0.0
 	_want_area = {}
 	var nearest := 0.0
+	var sim := Vector3(cover, storm, _want_fair)   # the sky before any cast
 	for a in _areas():
 		var look: Dictionary = a["look"]
 		var far := place.angle_to(a["dir"]) * float(main.state.params.radius_km) / float(a["radius_km"])
@@ -453,7 +454,12 @@ func _weather() -> Vector4:
 		if look["cloud"] >= 0.0:
 			cover = lerpf(cover, look["cloud"], here)
 		var wet: float = look.get("rain", 0.0)
-		# A sky held clear is already out of the simulation's storm (storms::local): not twice.
+		# A sky held clear is already out of the simulation's storm (storms::local): not twice. It does undo
+		# what a cast made before it has laid over that sky.
+		if look.has("held"):
+			cover = lerpf(cover, sim.x, here)
+			storm = lerpf(storm, sim.y, here)
+			_want_fair = lerpf(_want_fair, sim.z, here)
 		var parts := 0.0 if look.has("held") else here * float(look.get("clear", 0.0))
 		storm = maxf(storm * (1.0 - parts), wet * here)
 		_want_fair = lerpf(_want_fair, maxf(look["cloud"], 0.0), here) if look["cloud"] >= 0.0 else _want_fair
