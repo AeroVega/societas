@@ -69,6 +69,8 @@ func set_on(value: bool) -> void:
 	if value and (main.locked() or not main.state.get("has_planet", false)):
 		return
 	on = value
+	if on and main.weather_preview != null:
+		main.weather_preview.set_on(false)
 	proposal = {}
 	_forget()
 	queue_redraw()

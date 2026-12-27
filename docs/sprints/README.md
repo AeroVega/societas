@@ -14,6 +14,7 @@ Completed sprint reports and capture archives are retired once their behavior li
 
 ## Reports awaiting review
 
+- [Living weather](living-weather.md): each planet's own storms, one sky from orbit to the village, storms as history, and a layer that shows what is normal and what a change will do. One storm is followed from the open sea to the Record, with films, measurements and an owner playtest guide.
 - [Legendary beasts and rare wildlife](legendary-beasts.md): eight giants that very few worlds have, how rare they measure, what an encounter does to a society, films, performance and a playtest guide. **It gives the secret away.**
 - [Living ecology](living-ecology.md): the planet's animals as populations before, beside and without people, how peoples use, name and breed them, 45 models that move, with films, measurements and an owner playtest guide.
 - [The Age of Life, second pass](age-of-life-second-pass.md): close views as full-screen scenes of their own, chosen from each world, with films of four worlds, an edited run, matched pictures against the first pass, checks, performance and an owner playtest guide.

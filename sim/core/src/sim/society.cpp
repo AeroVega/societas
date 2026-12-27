@@ -747,6 +747,7 @@ void Society::save_appendix(ByteWriter &w) const {
         w.put(g.animals.fields);
     }
     legends.save(w);  // version 62: legendary beasts, and what people hold about them
+    save_storms(w);   // version 65: great storms, what they did and what people know of them
 }
 
 void Society::save_charts(ByteWriter &w) const {
@@ -1322,6 +1323,11 @@ bool Society::load_appendix(ByteReader &r, int cells, bool before_people, uint32
         error = "corrupt legends";
         return false;
     }
+    stormlore = storm_lore::State{};  // (a world from before version 65 remembers none)
+    if (version >= 65 && !stormlore.load(r, cells)) {
+        error = "corrupt storm memory";
+        return false;
+    }
     first_use_bits_count = road_at_count = static_cast<size_t>(-1);
     return true;
 }
@@ -1523,6 +1529,8 @@ void SocietyWorld::build(std::shared_ptr<const HexGrid> grid, const std::vector<
     land_.reset(n);
     point_.reset(n);
     basin_point_.reset(n);
+    spot_.reset(n);
+    basin_spot_.reset(n);
     clear_years();
     event_flow_->by_id.clear();
     travel_.reset(n);
@@ -1560,6 +1568,8 @@ void SocietyWorld::set_salt(const std::vector<int32_t> &salt_cells) {
     land_.reset(n);
     point_.reset(n);
     basin_point_.reset(n);
+    spot_.reset(n);
+    basin_spot_.reset(n);
     clear_years();
     event_flow_->by_id.clear();
     travel_.reset(n);
@@ -1735,7 +1745,48 @@ void SocietyWorld::clear_years() {
     years_->by_index.clear();
 }
 
+void SocietyWorld::set_storms(std::shared_ptr<const storms::Regime> regime) {
+    storms_ = std::move(regime);
+    rains_->last.store(nullptr, std::memory_order_relaxed);
+    rains_->by_index.clear();
+    // The normals take a fifth of a second, once a regime: now, at the commit or the load, not in a tick.
+    if (storms_) storms_->normals();
+}
+
+const SocietyWorld::StormRain &SocietyWorld::storm_rain(int64_t index) {
+    if (const StormRain *last = rains_->last.load(std::memory_order_acquire); last && last->index == index) return *last;
+    std::lock_guard<std::mutex> lock(rains_->mu);
+    std::unique_ptr<StormRain> &slot = rains_->by_index[index];
+    if (!slot) {
+        if (rains_->ahead.valid() && rains_->ahead_index == index) rains_->ahead.get();
+        slot = std::make_unique<StormRain>(StormRain{index, storms_->storm_rain(index)});
+        // A season's storms and their rain are a millisecond or two of pure work: have the next ready, so
+        // that running time does not wait for it.
+        rains_->ahead_index = index + 1;
+        rains_->ahead = std::async(std::launch::async, [regime = storms_, next = index + 1] { regime->storm_rain(next); });
+    }
+    rains_->last.store(slot.get(), std::memory_order_release);
+    return *slot;
+}
+
+double SocietyWorld::storm_departure(const storms::Spot &at, int64_t index, double normal_season_mm, double &cv) {
+    const storms::Normals &n = storms_->normals();
+    const size_t base = static_cast<size_t>(((index % storms::kSeasons) + storms::kSeasons) % storms::kSeasons) * storms::kCells;
+    const double usual = at.of(n.storm_rain_mm, base), var = at.of(n.storm_rain_var, base);
+    const std::vector<float> *now = storm_rain(index).mm.get();
+    const double came = now && !now->empty() ? at.of(*now) : 0.0;
+    // (The normals' averaging can leave a millionth of a millimetre, of either sign, where no cyclone goes.)
+    if (usual < storm_lore::kTraceRainMm && came < storm_lore::kTraceRainMm) return 0.0;
+    const double cv_storm = std::sqrt(std::max(0.0, var)) / normal_season_mm;
+    cv = std::sqrt(std::max(0.25 * cv * cv, cv * cv - cv_storm * cv_storm));
+    return (came - usual) / normal_season_mm;
+}
+
 void SocietyWorld::trim_years() {
+    if (rains_->by_index.size() > 6) {
+        rains_->last.store(nullptr, std::memory_order_relaxed);
+        rains_->by_index.clear();
+    }
     if (years_->by_index.size() <= 4) return;
     const WeatherYear *last = years_->last.load(std::memory_order_relaxed);
     for (auto it = years_->by_index.begin(); it != years_->by_index.end() && years_->by_index.size() > 1;) {
@@ -1780,19 +1831,31 @@ SeasonWeather SocietyWorld::season_weather(int c, int32_t year_index, int64_t se
     }
     if (!normal) {
     const WeatherYear &yr = year(year_index);
-    // Rain: the year's field and the season's own swing, by the place's spread.
-    const double cv = rain_variability(y.rain_mm);
+    // Rain: the year's field and the season's own swing, by the place's spread; and where cyclones go, this
+    // season's against what they usually bring (the clock's season, from its midpoint).
+    double cv = rain_variability(y.rain_mm);
+    const int64_t storm_season = static_cast<int64_t>(std::floor((from + to) * 2.0));
+    double departure = 0.0;
+    if (storms_)
+        departure = storm_departure(spot_.get(static_cast<size_t>(c), [&] { return storms::spot(grid_->center(c)); }), storm_season,
+                                    std::max(1.0, y.rain_mm * 0.25), cv);
     const double z = anomaly_at(yr.rain_z, point(c));
     w.rain_natural = rain_factor(z, cv) * rain_factor(season_z(seed_, c, season), cv * weather::kSeasonSpread);
+    if (departure != 0.0) w.rain_natural = std::max(0.0, w.rain_natural + departure);
     w.warm_natural_c = anomaly_at(yr.warm_z, point(c)) * warmth_spread_c(grid_->latitude(c)) - yr.cold_c -
                        (grid_->center(c).z >= 0.0 ? yr.cold_north_c : yr.cold_south_c);
     // The river follows its whole catchment's rain, amplified by runoff.
     if (drainage_.river(c)) {
-        const double basin_cv = rain_variability(drainage_.basin_rain_mm[c]);
+        double basin_cv = rain_variability(drainage_.basin_rain_mm[c]);
         const double shrink = drainage_.weather_scale(c);
+        double basin_departure = 0.0;
+        if (storms_)
+            basin_departure = storm_departure(basin_spot_.get(static_cast<size_t>(c), [&] { return storms::spot(drainage_.basin_dir(c)); }),
+                                              storm_season, std::max(1.0, drainage_.basin_rain_mm[c] * 0.25), basin_cv);
         const double zb = anomaly_at(yr.rain_z, basin_point(c)) * shrink;
         const double zs = season_z(seed_, c + 0x40000000, season) * shrink;
-        const double fb = rain_factor(zb, basin_cv) * rain_factor(zs, basin_cv * weather::kSeasonSpread);
+        double fb = rain_factor(zb, basin_cv) * rain_factor(zs, basin_cv * weather::kSeasonSpread);
+        if (basin_departure != 0.0) fb = std::max(0.0, fb + basin_departure * shrink);
         w.river_natural = drainage_.relative_flow(c, fb);
     }
     }
@@ -3672,6 +3735,25 @@ void credit_events(Ctx &x, Group &g, const SeasonWeather &w, double food_with, d
 
 // --- One season ---
 
+// What a great storm this season took from what a village grows, and from what it gathers.
+double storm_crop(const Society &s, const Group &g) {
+    if (s.stormlore.hits.empty()) return 0.0;
+    const storm_lore::Hit *h = s.stormlore.hit_of(g.id);
+    return h ? h->crop : 0.0;
+}
+
+double storm_catch(const Society &s, const Group &g, std::array<double, economy::kKinds> &parts, double gained) {
+    if (s.stormlore.hits.empty()) return gained;
+    const storm_lore::Hit *h = s.stormlore.hit_of(g.id);
+    if (!h || h->catch_ <= 0.0f || parts[economy::kFish] <= 0.0) return gained;
+    const double lost = h->catch_ * parts[economy::kFish];
+    parts[economy::kFish] *= 1.0 - h->catch_;
+    const double left = 1.0 - lost;
+    if (left > 1e-9)
+        for (double &p : parts) p /= left;
+    return gained * std::max(0.0, left);
+}
+
 // Simulation Pace, path 3 (sim/aggregates.h): a season of a village whose
 // region is an aggregate. It lives on what its land gives in a normal season,
 // as the full season reckons it, with no weather, crafts or moves; it eats,
@@ -3689,13 +3771,14 @@ double aggregate_season(Ctx &x, Group &g, int sy, bool harvest, const SeasonWeat
     culture_shield(g, rf);
     if (g.way != Way::Farming || g.first_crop) {
         std::array<double, economy::kKinds> parts{};
-        const double gained = survival_gather(g, y, reg_w, sy, &parts, living::herd_factor(world, g, g.cell));
+        double gained = survival_gather(g, y, reg_w, sy, &parts, living::herd_factor(world, g, g.cell));
+        gained = storm_catch(s, g, parts, gained);
         econ_store(g, parts, gained);
     }
     if (g.way == Way::Farming && sy <= people::kHarvestSeason) {
         // Region-level weather drives both real harvest variance and flood/low-river signals
         // so off-screen regions grow and learn canals like watched ones.
-        const double planted = cap / 3.0 * (g.first_crop ? 0.65 : 1.0) * (1.0 - blight_loss(s, g, s.season)) * rf.total;
+        const double planted = cap / 3.0 * (g.first_crop ? 0.65 : 1.0) * (1.0 - blight_loss(s, g, s.season)) * (1.0 - storm_crop(s, g)) * rf.total;
         g.grown += planted;
         econ_grow(g, food_parts(y, g.way, false), planted);
         g.year_dry += rf.dry / 3.0;
@@ -3962,6 +4045,7 @@ void step_season(Ctx &x) {
                                         w.warm_natural_c, w.warm_natural_c};
             const double herd = living::herd_factor(world, g, g.cell);  // Living Resources: what its herds make of the grass
             gained = survival_gather(g, y, w, sy, &parts, herd);
+            gained = storm_catch(s, g, parts, gained);  // boats and nets a great storm broke
             gained_natural = survival_gather(g, y, natural, sy, nullptr, herd);
             const double nets = 1 + 0.15 * parts[economy::kFish] * mineral_share(g, economy::kLead);
             gained *= nets;
@@ -3975,7 +4059,8 @@ void step_season(Ctx &x) {
             if (sy <= people::kHarvestSeason) {
                 // Powers That Grow: a blight takes its share of the crop.
                 const double planted = cap / 3.0 * (g.first_crop ? 0.65 : 1.0) *
-                                       (1 + 0.08 * mineral_share(g, economy::kGuano)) * (1.0 - blight_loss(s, g, s.season));
+                                       (1 + 0.08 * mineral_share(g, economy::kGuano)) * (1.0 - blight_loss(s, g, s.season)) *
+                                       (1.0 - storm_crop(s, g));
                 gained += planted * f.total;
                 gained_natural += planted * fn.total;
                 g.grown += planted * f.total;
@@ -4226,12 +4311,14 @@ void step_season(Ctx &x) {
     if (harvest) yearly_settlements(x);  // Towns and Cities: ranks, and footprints that grow and shrink
     if (harvest) yearly_wildlife(x);     // Living ecology: the animals' year, hunting, names, and herds in the making
     if (harvest) yearly_living(x);       // Living Resources: wild kinds tamed, and crops and herds carried along trade
+    if (harvest) yearly_storms(x);       // Great storms: what is remembered, what spreads, and the good rains
     if (harvest) news::summarize_capabilities(s, world, to);  // News That Scales: gather village capability spreads
     seasonal_contact(x);
     seasonal_culture(x);  // knowledge travels: the chief's stores to the hungry
     seasonal_ground(x);  // Restless Ground: eruptions, earthquakes and their signs
     seasonal_beasts(x, harvest);  // Legendary beasts, in the few worlds that have any
     // The next season begins: the outlook is as of its start.
+    s.stormlore.hits.clear();  // (this season's)
     s.judge_season(anyone_hungry, to);
     if (s.flame.active()) {
         const bool decision = s.finish_flame_season(family_hungry, to, world.grid().center(s.flame.branches.front().cell));
@@ -4672,6 +4759,7 @@ void begin_society(Society &s, SocietyWorld &world, const Species &species, doub
     s.play.next_edit = next_edit;
     s.diversions = diversions;
     s.sea_level_m = sea;
+    s.stormlore.done_years = now;  // no storm that has passed already
     s.mana = society::kStartMana;
     // Where the story begins: a start the player chose scales what history
     // pays by its difficulty and opens with a larger store of mana.
@@ -4782,7 +4870,11 @@ ClockRequest advance_society(Society &s, SocietyWorld &world, Species &species, 
     Ctx x{s, world, species, {}, now};
     if (!world.ready()) return x.req;
     int guard = 0;
-    while (now >= s.season_end_years() && guard++ < 512) {
+    for (;;) {
+        // Great storms strike in their own hour, between the season's steps.
+        apply_strikes(x, std::min(now, s.season_end_years()));
+        if (now < s.season_end_years() || guard++ >= 512) break;
+        x.now = now;
         step_season(x);
         // Stop on the season that asked for a pause; the rest follow when time runs again.
         if (x.req.pause) break;

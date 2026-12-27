@@ -660,6 +660,11 @@ TEST_CASE("the opening remembers a moved river's flood, villages rise above the 
     std::string error;
     REQUIRE(sim.create(cfg, error));
     sim.apply(Command::of(CommandType::Commit));
+    // Without great storms: this follows one history to a flood that finds granaries dry. With them the history
+    // parts early and no village that tells a flood story is flooded again (checked to year 1300). What storms do
+    // is tested in storm_lore_test.cpp.
+    auto no_storms = [&] { const_cast<SocietyWorld &>(sim.society_world()).set_storms(nullptr); };
+    no_storms();
     // Give the opening's groups enough history to test remembered flood ground.
     Society &opening = const_cast<Society &>(sim.society());
     for (Group &g : opening.groups) g.well_seasons = 20;
@@ -728,6 +733,7 @@ TEST_CASE("the opening remembers a moved river's flood, villages rise above the 
     REQUIRE(pointed >= 0);
     MESSAGE("river moved to cell " << pointed);
     sim.apply(Command::move_river(sim.grid().center(pointed)));
+    no_storms();  // (the new course builds the world again)
     REQUIRE(s.river_moves.size() == 1);
     const int32_t moved = s.river_moves.back().record;
     // Sprint 11: with goods and trade the deadly flood comes later (year 446, not before 430). Knowledge

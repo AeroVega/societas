@@ -1164,6 +1164,10 @@ std::string link_closed(Ctx &x, const TradeLink &l, const std::vector<int32_t> *
         if (port->econ.timber_met < kUpkeepMet || port->econ.fiber_met < kUpkeepMet)
             return "short of timber and fiber, the boats at " + town(*port) + " can't be kept";
         if (x.now < s.storm_until) return "storms close the sea";
+        if (!s.stormlore.closures.empty() &&
+            (s.stormlore.closed(x.world, l.port_a >= 0 ? l.port_a : l.path.front(), x.now) ||
+             (l.port_b >= 0 && s.stormlore.closed(x.world, l.port_b, x.now))))
+            return "storms close the sea";
         if (storm_year(x.world.seed(), l.port_a >= 0 ? l.port_a : l.path.front(), s.year_index()))
             return "storms close the sea";
     }

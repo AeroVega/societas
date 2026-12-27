@@ -153,6 +153,12 @@ static func draw(ci: CanvasItem, kind: String, rect: Rect2, c: Color) -> void:
 			ci.draw_set_transform(_p(r, 0.5, 0.5), 0.0, Vector2(0.45, 1.0))
 			ci.draw_arc(Vector2.ZERO, 0.36 * s, 0.0, TAU, 32, c, w * 0.8, true)
 			ci.draw_set_transform(Vector2.ZERO, 0.0, Vector2.ONE)
+		"weather":   # a turning storm: an eye and two arms
+			_arc(ci, r, 0.5, 0.5, 0.11, 0.0, TAU, c, w)
+			_arc(ci, r, 0.5, 0.5, 0.25, PI * 0.85, PI * 1.95, c, w)
+			_arc(ci, r, 0.5, 0.5, 0.25, -PI * 0.15, PI * 0.95, c, w)
+			_line(ci, r, [[0.27, 0.62], [0.14, 0.72]], c, w)
+			_line(ci, r, [[0.73, 0.38], [0.86, 0.28]], c, w)
 		"rain":
 			_arc(ci, r, 0.38, 0.42, 0.14, PI * 0.9, PI * 1.9, c, w)
 			_arc(ci, r, 0.6, 0.38, 0.17, PI * 1.15, PI * 2.1, c, w)

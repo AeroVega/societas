@@ -249,12 +249,43 @@ func run(main_node: Node) -> int:
 	Game.settings.autosave_minutes = old_minutes
 	DirAccess.remove_absolute(ProjectSettings.globalize_path(Game.settings_path))
 
+	await _weather_preview()
 	await _events_on_the_planet()
 	await _age_of_life()
 
 	_remove_save_folder()
 	print("PASS" if _failures == 0 else "FAILED: %d" % _failures)
 	return 0 if _failures == 0 else 1
+
+
+# The climate and weather preview: it opens, draws every view, holds a climate, tells what a change did and
+# closes, in Part 1.
+func _weather_preview() -> void:
+	main.new_planet(Game.default_config())
+	await _wait_for(func(): return main.state.get("has_planet", false) and not main.state.get("busy", true))
+	var w: WeatherPreview = main.weather_preview
+	main.water_preview.set_on(true)
+	w.set_on(true)
+	_check(w.on and not main.water_preview.on, "the climate preview opens, and puts the water preview away")
+	for view in [WeatherPreview.NOW, WeatherPreview.WINDS, WeatherPreview.TEMPERATURE, WeatherPreview.RAIN, WeatherPreview.SEA,
+			WeatherPreview.CYCLONES, WeatherPreview.FRONTS, WeatherPreview.THUNDER]:
+		w.show_view(view, WeatherPreview.YEAR)
+		var drawn := await _wait_for(func(): return not w.pending() and (view == WeatherPreview.NOW or not w._layer.is_empty()), 60.0)
+		_check(drawn and w._panel.visible, "view %d is worked out and drawn" % view)
+	_check(main.sim.forecast_words(Vector3(0.6, 0.4, 0.7).normalized(), 2, WeatherPreview.YEAR, false) != "", "and the pointer reads a place")
+	# Time runs: the sea drifts and the climate moves on without anyone's hand.
+	var key: int = main.sim.forecast_key()
+	var sea: float = main.state["params"]["ocean_level_m"]
+	_check(await _wait_for(func(): return main.state["params"]["ocean_level_m"] != sea and main.sim.forecast_key() != key, 60.0), "the climate moves on by itself")
+	_check(not w._held, "and holds nothing to compare")
+	key = main.sim.forecast_key()
+	main.set_params({"axial_tilt_deg": 0.0})
+	await _wait_for(func(): return w._held and main.sim.forecast_key() != key and not w.pending(), 60.0)
+	_check(w._held, "the first change holds the climate from before it")
+	w.set_difference(true)
+	_check(await _wait_for(func(): return not w.pending() and w._layer.get("difference", false), 60.0), "the difference is drawn")
+	w.set_on(false)
+	_check(not w.on and not w._panel.visible and float(main.globe._surface_params.get("forecast_on", 0.0)) == 0.0, "and it closes, leaving the globe as it was")
 
 
 # Sprint 5: the commit and its lock list, the journey through the ages, naming
@@ -425,6 +456,12 @@ func _age_of_life() -> void:
 	_check(not main.name_dialog._naming and main.name_dialog._ok.disabled, "which is the next step, with nothing chosen for the player")
 	main.name_dialog._pick_mode(NameDialog.SANDBOX)
 	main.name_dialog._confirm()
+	await _wait_for(func(): return not main.name_dialog.is_open, 20.0)
+	main.weather_preview.set_on(true)
+	main.weather_preview.show_view(WeatherPreview.RAIN, WeatherPreview.YEAR)
+	_check(await _wait_for(func(): return not main.weather_preview.pending() and not main.weather_preview._layer.is_empty(), 60.0),
+		"the climate preview draws in the age of life too")
+	main.weather_preview.set_on(false)
 	await _wait_for(func(): return main.state["species"]["name"] == "Flowfolk", 5.0)
 	_check(main.state["species"]["name"] == "Flowfolk", "the species takes its name")
 	await _wait_for(func(): return int(main.state["society"].get("mode", 0)) == NameDialog.SANDBOX, 5.0)

@@ -127,6 +127,7 @@ var _sim: RefCounted
 var _life_marker_on := false
 var season_cos := 0.0  # the illustrative season shown, for the mini maps
 var show_clouds := true
+var _forecast_hides_clouds := false
 var _air_shown := 1.0           # set_sky_shown
 var _atmo_strength := 0.6
 var show_sun := true
@@ -157,7 +158,6 @@ func _ready() -> void:
 	# Clouds share the smooth mesh, on a shell above the surface.
 	_cloud_material = _surface_material("res://assets/shaders/clouds.gdshader")
 	_cloud_material.set_shader_parameter("terrain_noise_tex", _terrain_noise_tex)
-	_cloud_material.set_shader_parameter("passage", Vector2(SHELL_INSIDE, SHELL_WHOLE))
 	_cloud_material.set_shader_parameter("cloud_volume", AirView.volume())
 	_clouds.name = "Clouds"
 	add_child(_clouds)
@@ -345,7 +345,8 @@ func add_surface_material(m: ShaderMaterial) -> void:
 			"current_shimmer", "ocean_level", "radius_m", "exaggeration", "eon_myr", "arrival_per_myr", "region_dir",
 			"region_angle", "region_cut", "region_dim", "region_ring", "lava_sites", "lava_count", "lava_reach",
 			"open_world", "life_grow", "hard_age_shown", "data_marks", "marks_on", "relief_chart", "relief_chart_on",
-			"society_on", "culture_tex_on", "known_on", "lake_on", "tile_cover_on", "air_tex_on"]:
+			"society_on", "culture_tex_on", "known_on", "lake_on", "tile_cover_on", "air_tex_on",
+			"forecast_map", "forecast_ramp", "forecast_style", "forecast_steps", "forecast_sea_only", "forecast_on"]:
 		var v = _smooth_material.get_shader_parameter(key)
 		if v != null:
 			m.set_shader_parameter(key, v)
@@ -397,7 +398,7 @@ func sync_grid(sim: RefCounted, state: Dictionary) -> bool:
 		var creach := SimCore.tile_reach(carrays[Mesh.ARRAY_VERTEX], cbox.get_center(), false)
 		var cloud := _surface_instance("Cloud%d" % ci, _cloud_material, _clouds)
 		cloud.mesh = ctile
-		cloud.custom_aabb = cbox.grow(0.017) # shell radius 1.016
+		cloud.custom_aabb = cbox.grow(0.060) # shell radius 1.016, and lifted over mountains
 		cloud.visible = not _clouds_inside
 		_cloud_tiles.append({"node": cloud, "dir": creach["dir"], "ang": creach["ang"], "horizon_culled": false})
 		ci += 1
@@ -638,6 +639,8 @@ func update_data(sim: RefCounted, state: Dictionary) -> void:
 	if _cloud_ocean_sent != ocean:
 		_cloud_ocean_sent = ocean
 		_cloud_material.set_shader_parameter("ocean_level", ocean)
+		_cloud_material.set_shader_parameter("radius_m", radius_m)
+		_cloud_material.set_shader_parameter("exaggeration", exaggeration_now)
 	if film_eon < 0.0:
 		set_eon_shown(state.get("time_years", 0.0) / 1e6)
 	_sync_marks(sim, state)
@@ -774,22 +777,37 @@ func _show_horizon() -> void:
 
 const HORIZON_SKY_TOP := 0.076   # altitudes in globe radii
 const HORIZON_SKY_LOW := 0.00024 # from here on it also stands behind the air pass, for the pixels along the horizon that are half land, half sky
-const SHELL_INSIDE := 0.0155
-const SHELL_WHOLE := 0.034        # above SHELL_INSIDE the shell gathers, and is whole here (clouds.gdshader)
+const SHELL_RADIUS := 1.016       # where the cloud shell hangs from orbit (clouds.gdshader)
+
+
+# The cloud shell hands over to the air pass (air_view.gd): how much of it shows, at what radius, and how
+# far out the camera is. It is left undrawn when none of it shows or the camera is under it.
+func set_shell_handover(share: float, radius: float, camera: float, fair: float) -> void:
+	_cloud_material.set_shader_parameter("shell", radius)
+	_cloud_material.set_shader_parameter("shell_share", share)
+	_cloud_material.set_shader_parameter("shell_fair", fair)
+	var inside := share <= 0.002 or camera <= radius
+	if inside != _clouds_inside:
+		_clouds_inside = inside
+		for entry in _cloud_tiles:
+			(entry["node"] as MeshInstance3D).visible = not inside and not bool(entry["horizon_culled"])
+
+
+func set_shell_opening(ways: PackedVector4Array, on: Vector3) -> void:
+	if on != Vector3.ZERO:
+		_cloud_material.set_shader_parameter("shell_ways", ways)
+	_cloud_material.set_shader_parameter("shell_opened", on)
+
+
+# The climate and weather preview shows one of its maps in place of the sky.
+func showing_map() -> bool:
+	return _forecast_hides_clouds
 
 
 func set_horizon_altitude(alt: float) -> void:
 	_horizon_alt_ok = alt < HORIZON_SKY_TOP
 	_horizon_aloft = alt > HORIZON_SKY_LOW
 	_show_horizon()
-	# The cloud shell sits at r = 1.016 with cull_back: when the camera is
-	# strictly inside it, zero front-facing triangles can render. Hide tile
-	# children rather than _clouds so _clouds.visible stays authoritative.
-	var inside := alt < SHELL_INSIDE
-	if inside != _clouds_inside:
-		_clouds_inside = inside
-		for entry in _cloud_tiles:
-			(entry["node"] as MeshInstance3D).visible = not inside and not bool(entry["horizon_culled"])
 
 
 # Hides globe surface and cloud tiles strictly behind the planetary horizon.
@@ -852,6 +870,22 @@ func set_hardship_map(texture: Texture2D, where: Vector3, layer: int) -> void:
 	_set_surface("hardship_layer", layer)
 
 
+# The climate and weather preview's picture (scripts/ui/weather_preview.gd); null takes it away. The cloud
+# shell is put by while it shows, unless the view is of the sky as it is.
+func set_forecast(texture: Texture2D, ramp := PackedColorArray(), style := 0, steps := 6.0, sea_only := false, keep_clouds := false) -> void:
+	if texture != null:
+		_set_surface("forecast_map", texture)
+		_set_surface("forecast_ramp", ramp)
+		_set_surface("forecast_style", style)
+		_set_surface("forecast_steps", steps)
+		_set_surface("forecast_sea_only", 1.0 if sea_only else 0.0)
+	_set_surface("forecast_on", 1.0 if texture != null else 0.0)
+	var hide := texture != null and not keep_clouds
+	if hide != _forecast_hides_clouds:
+		_forecast_hides_clouds = hide
+		_sync_clouds()
+
+
 func set_hardship_ripple(texture: Texture2D, where := Vector3.ZERO, change := 0.0, layer := -1) -> void:
 	_set_surface("hardship_delta", texture)
 	_set_surface("hardship_pulse", Vector4(where.x, where.y, where.z, change))
@@ -868,7 +902,7 @@ func set_hardship_ripple_amount(amount: float) -> void:
 # clouds (Shift+C) keeps the ash, haze and steam: they are the events.
 func _sync_clouds() -> void:
 	if _clouds:
-		_clouds.visible = overlay == 0 and not raw_cells
+		_clouds.visible = overlay == 0 and not raw_cells and not _forecast_hides_clouds
 		_cloud_material.set_shader_parameter("cloud_amount", _air_shown if show_clouds else 0.0)
 
 
@@ -1294,11 +1328,37 @@ func _update_tile_aabbs() -> void:
 func set_exaggeration(x: float) -> void:
 	exaggeration_now = x
 	_set_surface("exaggeration", x)
+	_cloud_material.set_shader_parameter("exaggeration", x)  # the shell is lifted over the relief
 	_update_tile_aabbs()
 
 
 var _near := 0.0
 var _comparing := 0.0
+
+
+# The storms the cloud shell draws (weather_view.gd; sky_storms.gdshaderinc), and their lightning.
+func set_storm_tables(rows: Texture2D, index: Texture2D) -> void:
+	_cloud_material.set_shader_parameter("storm_rows", rows)
+	_cloud_material.set_shader_parameter("storm_index", index)
+
+
+func set_storm_count(count: int) -> void:
+	_cloud_material.set_shader_parameter("storm_count", count)
+
+
+func set_strokes(at: PackedVector4Array, size: PackedVector4Array, count: int) -> void:
+	if count > 0:
+		_cloud_material.set_shader_parameter("stroke_at", at)
+		_cloud_material.set_shader_parameter("stroke_size", size)
+	_cloud_material.set_shader_parameter("stroke_count", count)
+
+
+func set_calm_glow(amount: float) -> void:
+	_cloud_material.set_shader_parameter("calm_glow", amount)
+
+
+func set_sky_detail(detail: float) -> void:
+	_cloud_material.set_shader_parameter("sky_detail", detail)
 
 
 # Close to the ground (0 to 1): the clouds thin and gain fine detail.
@@ -1317,7 +1377,9 @@ func set_comparing(amount: float) -> void:
 
 
 func _thin_clouds() -> void:
-	_cloud_material.set_shader_parameter("near_thin", lerpf(0.82, 0.15, _near) * lerpf(1.0, 0.2, _comparing))  # sprint 10: thinner, so the land reads
+	# Sprint 10: thinner close up, so the land reads. From higher up the shader lets the cloud be solid.
+	_cloud_material.set_shader_parameter("near_thin", lerpf(0.82, 0.15, _near))
+	_cloud_material.set_shader_parameter("held_thin", lerpf(1.0, 0.2, _comparing))
 
 
 # A small ring at the place the pointer is over on a mini map; ZERO hides it.

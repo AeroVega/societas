@@ -318,6 +318,15 @@ void SimCore::_bind_methods() {
     ClassDB::bind_method(D_METHOD("set_speed", "index"), &SimCore::set_speed);
     ClassDB::bind_method(D_METHOD("set_earth_units", "earth"), &SimCore::set_earth_units);
     ClassDB::bind_method(D_METHOD("set_playtest", "aid", "on", "era_years"), &SimCore::set_playtest, DEFVAL(0.0));
+    ClassDB::bind_method(D_METHOD("weather_frame", "delta"), &SimCore::weather_frame);
+    ClassDB::bind_method(D_METHOD("weather_at", "direction"), &SimCore::weather_at);
+    ClassDB::bind_method(D_METHOD("storm_track", "id"), &SimCore::storm_track);
+    ClassDB::bind_method(D_METHOD("forecast_key"), &SimCore::forecast_key);
+    ClassDB::bind_method(D_METHOD("forecast_layer", "request"), &SimCore::forecast_layer);
+    ClassDB::bind_method(D_METHOD("forecast_words", "direction", "view", "period", "difference"), &SimCore::forecast_words);
+    ClassDB::bind_method(D_METHOD("forecast_storms"), &SimCore::forecast_storms);
+    ClassDB::bind_method(D_METHOD("forecast_hold", "hold"), &SimCore::forecast_hold);
+    ClassDB::bind_method(D_METHOD("forecast_forget"), &SimCore::forecast_forget);
     ClassDB::bind_method(D_METHOD("beasts_near", "direction", "within_km"), &SimCore::beasts_near);
     ClassDB::bind_method(D_METHOD("beast_traces_near", "direction", "within_km"), &SimCore::beast_traces_near);
     ClassDB::bind_method(D_METHOD("beasts_everywhere"), &SimCore::beasts_everywhere);
@@ -5308,6 +5317,23 @@ Dictionary SimCore::build_state_impl(bool include_bulk) const {
     society["marks_key"] = static_cast<int64_t>(s.marks_key);
     society["myths"] = cached_myths_;
     society["river_moves"] = moves;
+    // Great storms (sim/storm_lore.h): the latest strikes, newest last, each with the record entry that tells it.
+    Array storm_strikes;
+    for (const auto &k : so.stormlore.recent) {
+        Dictionary x;
+        x["storm"] = static_cast<int64_t>(k.storm);
+        x["group"] = k.group;
+        x["people"] = k.people;
+        x["direction"] = to_godot(s.grid->center(k.cell));
+        x["years"] = k.years;
+        x["wind_ms"] = k.wind_ms;
+        x["dead"] = k.dead;
+        x["stores_lost"] = k.lost;
+        x["crop_share"] = k.crop;
+        x["record"] = k.record;
+        storm_strikes.push_back(x);
+    }
+    society["storm_strikes"] = storm_strikes;
     // Sprint 10: the ground reshaped (each stroke, and each district's
     // change with its outline) and salt laid bare.
     {
@@ -5530,6 +5556,12 @@ Dictionary SimCore::build_state_impl(bool include_bulk) const {
     else
         for (const char *n : core::kSpeedNames) speed_names.push_back(n);
     d["speed_names"] = speed_names;
+    PackedFloat64Array speed_values;  // years a second, by the same index
+    if (s.era == core::Era::Intelligence)
+        for (double v : core::society::kSpeeds) speed_values.push_back(v);
+    else
+        for (double v : core::kSpeeds) speed_values.push_back(v);
+    d["speed_values"] = speed_values;
     d["speed_years_per_second"] = s.speed_years_per_second;
     d["achieved_years_per_second"] = s.achieved_years_per_second;  // the pace time really keeps (-1: not known)
 

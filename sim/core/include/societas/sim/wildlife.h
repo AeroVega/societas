@@ -5,6 +5,7 @@
 #include <string>
 #include <vector>
 
+#include "societas/climate/storms.h"
 #include "societas/climate/weather.h"
 #include "societas/grid/hex_grid.h"
 #include "societas/util/binary_io.h"
@@ -132,6 +133,7 @@ struct Table {
         float temp_c = 0.0f, rain_mm = 0.0f, swing_c = 0.0f;  // swing: how much warmer midsummer is than the year
         float game_ref = 0.0f, fish_ref = 0.0f; // kg of game and of fish land and water like this usually carry
         WeatherPoint weather;
+        storms::Spot storm{};                   // where it sits in the storms' grid
         int32_t pool = 0;                       // migrants move about within a pool of districts
     };
     std::vector<District> district;

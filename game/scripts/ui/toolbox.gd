@@ -50,6 +50,9 @@ func setup(main_node: Node, owner_hud: Control) -> void:
 	main.water_preview = WaterPreview.new()
 	hud.add_child(main.water_preview)
 	main.water_preview.setup(main, hand)
+	main.weather_preview = WeatherPreview.new()
+	hud.add_child(main.weather_preview)
+	main.weather_preview.setup(main)
 	hand.changed.connect(_on_hand)
 	Game.controls_changed.connect(_forget_cards)
 
@@ -88,11 +91,19 @@ func build_land(box: VBoxContainer) -> void:
 	_notes["relief"] = _note(box, "")
 
 
+# The climate and weather preview's switch, where a page shapes what it shows.
+func weather_button(box: VBoxContainer) -> void:
+	var b := _act(_row(box), "Climate and weather", func(): main.weather_preview.toggle(), "")
+	b.focus_mode = Control.FOCUS_NONE
+	Controls.tip(b, "What the weather is normally like, what it is doing now, and what your changes did to it.\nKey: {toggle_weather_preview}")
+
+
 func build_water(box: VBoxContainer) -> void:
 	_tools(box, ["river", "basin", "strait", "bridge", "delta"], "Where water goes")
 	_preview = _act(_row(box), "Water preview", func(): main.water_preview.toggle(), "")
 	_preview.toggle_mode = true
 	Controls.tip(_preview, "Show where the water drains. With it on, a path or an area is forecast before it is made.\nKey: {toggle_water_preview}")
+	weather_button(box)
 	_card(box, "water")
 	_notes["rivers"] = _note(box, "")
 	_heading(box, "How much there is")
@@ -124,6 +135,7 @@ func build_climate(box: VBoxContainer) -> void:
 	_tools(box, ["warmer", "cooler", "wetter", "drier", "lift"], "Push a region for a time")
 	_tools(box, ["paler", "darker", "natural"], "Colour its ground")
 	_card(box, "climate")
+	weather_button(box)
 	_influences = VBoxContainer.new()
 	_influences.add_theme_constant_override("separation", 2)
 	box.add_child(_influences)

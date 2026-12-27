@@ -1,0 +1,15 @@
+[
+ {"new": {"seed": 22, "start_mode": "seeded", "presets": {}}}, {"quiet": true}, {"charted": false},
+ {"speed": 3}, {"wait": 8}, {"speed": 1}, {"wait": 12}, {"pause": true}, {"wait": 2}, {"settle": true}, {"storms": true},
+ {"view": [20, -20, 3.2], "sun": 30}, {"wait": 1.5}, {"shot": "disc_day"}, {"gpu": "disc_day", "seconds": 3},
+ {"view": [20, -20, 3.2], "sun": 95}, {"wait": 1.2}, {"shot": "disc_half"},
+ {"flash": true}, {"view": [10, 100, 3.2], "sun": 180}, {"wait": 1.5}, {"shot": "disc_night_flash"}, {"flash": false},
+ {"storm": "cyclone", "distance": 0.47, "sun": 30}, {"wait": 1.5}, {"shot": "cyclone_3000km"},
+ {"storm": "cyclone", "distance": 0.19, "sun": 40}, {"wait": 1.2}, {"shot": "cyclone_1200km"},
+ {"storm": "cyclone", "distance": 0.078, "sun": 40}, {"wait": 1.2}, {"shot": "cyclone_500km"},
+ {"storm": "cyclone", "distance": 0.04, "tilt": 40, "sun": 40}, {"wait": 1.2}, {"shot": "climb_250km"},
+ {"storm": "front", "distance": 1.3, "sun": 30}, {"wait": 1.2}, {"shot": "front"},
+ {"storm": "thunder", "distance": 0.22, "sun": 35}, {"wait": 1.2}, {"shot": "thunder"},
+ {"flash": true}, {"storm": "thunder", "distance": 0.3, "sun": 180}, {"wait": 1.5}, {"shot": "thunder_night_flash"}, {"flash": false},
+ {"setting": {"reduce_flashes": true}}, {"storm": "cyclone", "distance": 0.45, "sun": 180}, {"wait": 1.5}, {"shot": "cyclone_night_calm"}
+]

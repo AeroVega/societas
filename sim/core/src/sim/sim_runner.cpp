@@ -1082,6 +1082,8 @@ void SimRunner::start() {
     if (running_.exchange(true)) return;
     water_stop_ = false;
     water_thread_ = std::thread([this] { water_loop(); });
+    storms_stop_ = false;
+    storms_thread_ = std::thread([this] { storms_loop(); });
     outlook_stop_ = false;
     outlook_thread_ = std::thread([this] { outlook_loop(); });
     thread_ = std::thread([this] { loop(); });
@@ -1097,6 +1099,12 @@ void SimRunner::stop() {
     }
     water_wake_.notify_all();
     if (water_thread_.joinable()) water_thread_.join();
+    {
+        std::lock_guard<std::mutex> lock(storms_mutex_);
+        storms_stop_ = true;
+    }
+    storms_wake_.notify_all();
+    if (storms_thread_.joinable()) storms_thread_.join();
     {
         std::lock_guard<std::mutex> lock(outlook_mutex_);
         outlook_stop_ = true;
@@ -1576,6 +1584,54 @@ std::shared_ptr<const PlanetWater> SimRunner::survey(const WaterJob &job) {
     return out;
 }
 
+// --- The storms of a climate still being shaped --------------------------------------
+
+void SimRunner::storms_loop() {
+    std::unique_lock<std::mutex> lock(storms_mutex_);
+    for (;;) {
+        storms_wake_.wait(lock, [this] { return storms_stop_ || storms_job_; });
+        if (storms_stop_) return;
+        const std::unique_ptr<Simulation::StormJob> job = std::move(storms_job_);
+        const uint64_t planet = storms_job_planet_;
+        lock.unlock();
+        std::shared_ptr<const storms::Regime> done = job->run();
+        lock.lock();
+        storms_done_ = std::move(done);
+        storms_planet_ = planet;
+        storms_busy_ = false;
+        force_publish_.store(true);
+        {
+            std::lock_guard<std::mutex> wake(wake_mutex_);
+        }
+        wake_.notify_all();
+    }
+}
+
+void SimRunner::follow_storms(const std::shared_ptr<Snapshot> &snap, uint64_t climate_serial) {
+    const double year = std::max(1e-9, sim_->year_earth_years());
+    snap->weather_years = sim_->locked() ? sim_->era_years() : sim_->time_years() / year;
+    snap->weather_rate = snap->paused ? 0.0 : sim_->speed_years_per_second() / (sim_->locked() ? 1.0 : year);
+    if (sim_->locked()) {
+        snap->storms = sim_->storms();
+        return;
+    }
+    std::lock_guard<std::mutex> lock(storms_mutex_);
+    snap->storms = storms_planet_ == planet_serial_ ? storms_done_ : nullptr;
+    // A new planet's at once; after that when the climate has moved on, no more than every other second, and
+    // not in the middle of a stroke.
+    uint64_t key = kFnvOffset;
+    const uint64_t of[3] = {climate_serial, planet_serial_, snap->terrain_serial};
+    fnv1a(key, of, sizeof(of));
+    if (storms_busy_ || key == storms_climate_ || !running_.load()) return;
+    if (snap->storms && (sim_->shaping() || ms_since(storms_asked_) < 2000.0)) return;
+    storms_climate_ = key;
+    storms_asked_ = Clock::now();
+    storms_busy_ = true;
+    storms_job_planet_ = planet_serial_;
+    storms_job_ = std::make_unique<Simulation::StormJob>(sim_->storm_job());
+    storms_wake_.notify_all();
+}
+
 void SimRunner::water_loop() {
     std::unique_lock<std::mutex> lock(water_mutex_);
     for (;;) {
@@ -1771,6 +1827,7 @@ void SimRunner::publish(double tick_ms) {
             }
             if (!sim_->locked()) follow_water(snap, sim_->climate().annual_serial());
             else watch_ground(*snap, 0.05);
+            follow_storms(snap, sim_->climate().annual_serial());
             follow_outlook(snap);
             snap->publish_ms += ms_since(survey_start);
             if (sim_->locked()) {

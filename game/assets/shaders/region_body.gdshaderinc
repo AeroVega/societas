@@ -292,6 +292,7 @@ void fragment() {
 #else
 	float pbr_mode = day_night * float(overlay == 0);
 #endif
+	pbr_mode *= 1.0 - forecast_on;
 
 	vec3 col;
 	vec3 final_nw = macro_nw;
@@ -803,6 +804,7 @@ void fragment() {
 	}
 #endif
 
+	col = forecast_paint(col, land, up);
 	col = apply_surface_indicators(col, up, emit);
 
 	if (pbr_mode < 0.999) {
@@ -829,7 +831,7 @@ void fragment() {
 	ALBEDO = col * pbr_mode;
 	ROUGHNESS = rough;
 	METALLIC = 0.0;
-	SPECULAR = spec;
+	SPECULAR = spec * (1.0 - forecast_on);
 	AO = ao;
 	EMISSION = emit;
 }
@@ -838,7 +840,8 @@ void light() {
 	vec3 glint = vec3(0.0);
 	apply_planet_directional_light(
 		normalize(sphere_dir), v_air.xy, NORMAL, VIEW, LIGHT, LIGHT_COLOR, ATTENUATION,
-		ROUGHNESS, SPECULAR_AMOUNT, DIFFUSE_LIGHT, glint
+		ROUGHNESS, SPECULAR_AMOUNT * (1.0 - forecast_on), DIFFUSE_LIGHT,   // no sun glint on a map
+		glint
 	);
 	// Rough terrain scatters grazing highlights across the canopy. Keep
 	// the broad reflection from washing out the slopes facing the sun.

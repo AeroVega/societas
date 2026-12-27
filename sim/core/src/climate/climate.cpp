@@ -2193,6 +2193,13 @@ constexpr int kSeasonalFields = 0 SOCIETAS_CLIMATE_SEASONAL(X);
 constexpr int kShownSteps = 48;
 }  // namespace
 
+const float *Climate::year_sample(YearField field, int k) const {
+    if (season_.empty()) return nullptr;
+    const size_t n = static_cast<size_t>(coarse().cell_count());
+    // The enum names places in SOCIETAS_CLIMATE_SEASONAL.
+    return &season_[(static_cast<size_t>(k) * kSeasonalFields + static_cast<size_t>(field)) * n];
+}
+
 const std::vector<float> &Climate::year_wind(bool east) const {
     if (frozen()) return east ? base_wind_u_ : base_wind_v_;
     const std::vector<float> &shaped = east ? year_wind_u_ : year_wind_v_;
