@@ -165,7 +165,7 @@ func _build_bar() -> void:
 	_powers.toggle_mode = true
 	_gen = ShellTheme.button("Generations", func(): toggle("generations"))
 	_gen.size_flags_vertical = Control.SIZE_SHRINK_CENTER
-	_gen.tooltip_text = "What you changed, whether it held, and a jump of 30 years"
+	_gen.tooltip_text = "What you changed, whether it held, and Time Jump"
 	_right.add_child(_gen)
 	_record = _bar_button("record", "Record", func(): main.toggle_history())
 	Controls.tip(_record, "The record ({record}): what happened, and why")
@@ -393,11 +393,22 @@ static func soonest(so: Dictionary) -> Dictionary:
 	return next
 
 
-# How far a generation's passing has come: "Year 18 of 30".
+# How far a Time Jump has come: "Year 18 of 30".
 static func passing_words(state: Dictionary) -> String:
 	var j: Dictionary = state["society"]["jump"]
-	var years := int(j["years"])
-	return "Year %d of %d" % [mini(int(float(state.get("era_years", 0.0)) - float(j["from"])) + 1, years), years]
+	var years := maxi(1, roundi(float(j.get("years", 30.0))))
+	var gone := float(state.get("era_years", 0.0)) - float(j.get("from", 0.0))
+	return "Year %d of %d" % [clampi(int(gone) + 1, 1, years), years]
+
+
+func on_jump_progress(state: Dictionary) -> void:
+	if not active or not people:
+		return
+	var j: Dictionary = state.get("society", {}).get("jump", {})
+	if j.get("running", false):
+		_gen.text = passing_words(state)
+		if _page != null:
+			_page.live()
 
 
 func powers_shown() -> bool:
@@ -846,13 +857,13 @@ func wait_for_watch() -> void:
 	main.sim.run_until(TimeNote.RESULT)
 
 
-func take_jump() -> void:
+func take_jump(years := 0.0) -> void:
 	before_jump = {}
 	for w in main.state.get("society", {}).get("watches", []):
 		var id := int(w["group"])
 		if id >= 0 and not before_jump.has(id):
 			before_jump[id] = measure(id)
-	main.take_generation_jump()
+	main.take_generation_jump(years)
 
 
 func _sync_watches(so: Dictionary) -> void:

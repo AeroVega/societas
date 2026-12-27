@@ -106,10 +106,14 @@ TEST_CASE("modes: both branches from the same emergence save keep their own rule
         CHECK(c.play_mode() == PlayMode::Unchosen);
     }
 
-    SUBCASE("speeds: Sandbox runs at every speed, Chronicles at ordinary ones") {
+    SUBCASE("speeds: Sandbox caps at 1 year/s, Chronicles at 1 week/s") {
         sb.apply(Command::set_speed(society::kLastSpeedIndex));
         ch.apply(Command::set_speed(society::kLastSpeedIndex));
-        CHECK(sb.speed_index() == society::kLastSpeedIndex);
+        CHECK(sb.max_speed_index() == modes::kSandboxTopSpeed);
+        CHECK(sb.speed_index() == modes::kSandboxTopSpeed);
+        CHECK(std::string(society::kSpeedNames[sb.speed_index()]) == "1 year/s");
+        sb.apply(Command::of(CommandType::RunToEvent));
+        CHECK(sb.speed_index() == modes::kSandboxTopSpeed);
         CHECK(ch.speed_index() == modes::kChroniclesTopSpeed);
         ch.apply(Command::of(CommandType::RunToEvent));
         CHECK(ch.speed_index() == modes::kChroniclesTopSpeed);
@@ -489,7 +493,7 @@ TEST_CASE("the generation's jump: earned in Chronicles, free in Sandbox, 30 real
         CHECK(ch.society().play.jump_ready());
         ch.apply(Command::set_speed(modes::kChroniclesTopSpeed));
         const double from = ch.era_years();
-        ch.apply(Command::generation_jump(true));
+        ch.apply(Command::generation_jump(true, 100.0));  // Chronicles always jumps 30 years
         REQUIRE(ch.jumping());
         CHECK_FALSE(ch.society().play.jump_ready());  // spent
         ch.apply(Command::set_paused(true));          // the clock is the jump's
@@ -521,21 +525,36 @@ TEST_CASE("the generation's jump: earned in Chronicles, free in Sandbox, 30 real
         CHECK(again.state_hash() == ch.state_hash());
     }
 
-    SUBCASE("Sandbox: no gate, and it can be stopped") {
+    SUBCASE("Sandbox: no gate, custom lengths, and it can be stopped") {
         Simulation sb;
         reopen(bytes, sb);
         sb.apply(Command::choose_mode(static_cast<int32_t>(PlayMode::Sandbox)));
         CHECK(can_jump(sb.society()));
         const double from = sb.era_years();
-        sb.apply(Command::generation_jump(true));
+        sb.apply(Command::generation_jump(true, 10.0));
+        REQUIRE(sb.jumping());
+        int ticks = 0;
+        while (sb.jumping() && ticks < 100) {
+            sb.step();
+            ++ticks;
+        }
+        CHECK_FALSE(sb.jumping());
+        CHECK(sb.era_years() == doctest::Approx(from + 10.0));
+        CHECK(sb.paused());
+        CHECK(sb.speed_index() == modes::kSandboxTopSpeed);
+        CHECK(sb.society().play.jumps == 1);
+        CHECK(sb.society().play.jump.report_years - sb.society().play.jump.report_from == doctest::Approx(10.0));
+        // A second jump can be stopped early and replays the same from the log.
+        const double from2 = sb.era_years();
+        sb.apply(Command::generation_jump(true, 30.0));
         REQUIRE(sb.jumping());
         for (int i = 0; i < 3; ++i) sb.step();  // a tick is a year at the top speed: three years
         sb.apply(Command::generation_jump(false));
         CHECK_FALSE(sb.jumping());
-        CHECK(sb.era_years() > from + 1.0);
-        CHECK(sb.era_years() < from + modes::kJumpYears);
+        CHECK(sb.era_years() > from2 + 1.0);
+        CHECK(sb.era_years() < from2 + modes::kJumpYears);
         CHECK(sb.paused());
-        CHECK(sb.society().play.jumps == 1);
+        CHECK(sb.society().play.jumps == 2);
         // A jump taken and stopped replays the same from the log.
         Simulation again;
         reopen(sb.save(), again);

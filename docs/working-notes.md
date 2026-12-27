@@ -116,6 +116,7 @@ Traps that have each cost someone a wasted round of work, for anyone changing or
 - Close-up models and terrain are drawn about an anchor. Code that reads their buffers must add the node's position or the chunk's centre.
 - On wide terrain tiles, the height in `CUSTOM0.w` only places the waterline. Displace from the mesh vertex.
 - Look at a change to the land in a dry world as well as a green one. The year-417 save is forest from coast to coast, and a ring round the camera showed only on seed 1's savanna.
+- Sandbox caps live continuous speed at `1 year/s` (`modes::kSandboxTopSpeed = 6`), and Chronicles caps at `1 week/s` (`modes::kChroniclesTopSpeed = 4`). Faster forward progress uses Time Jump (`GenerationJump`, `1..100` years in Sandbox, `30` years earned in Chronicles). During a Time Jump, `SimRunner::loop()` skips intermediate heavy `build_snapshot()` calls and the 30 Hz sleep and publishes lightweight progress via `SimRunner::jump_progress()` / `SimCore::jump_progress()`, publishing one full snapshot on start and one on completion/stop.
 - Chronicles caps the speed at 1 week/s, silently. A script that asks for more films almost nothing: `settlement_shots.gd`, `_uncap`.
 - The sea reflects `env.background_color`. To colour the empty sky behind the land, use the horizon dome (`Globe._show_horizon`) and leave that colour alone.
 - A lake seen from 260 to 700 km is drawn by `paint_lake`, not `apply_lake_surface`.

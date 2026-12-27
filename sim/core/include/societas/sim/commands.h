@@ -196,10 +196,11 @@ struct Command {
         c.act = war_record;
         return c;
     }
-    static Command generation_jump(bool start) {
+    static Command generation_jump(bool start, double years = 0.0) {
         Command c;
         c.type = CommandType::GenerationJump;
         c.act = start ? 1 : 0;
+        c.brush.strength = years;
         return c;
     }
     static Command run_until(int32_t goal) {

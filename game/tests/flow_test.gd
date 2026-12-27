@@ -1632,6 +1632,11 @@ func _check_modes(hud: Part2Hud) -> void:
 	hud.close_readings()
 	main.set_paused(true)
 	await _wait_for(func(): return main.state.get("paused", false), 5.0)
+	main.set_speed(9)
+	await tree.create_timer(0.25).timeout
+	_check(int(main.state["max_speed_index"]) == 6 and int(main.state["speed_index"]) <= 6 and main.state["speed_names"][6] == "1 year/s",
+		"Sandbox caps live continuous speed at 1 year/s")
+	_check(main.ui._jump_button.visible and not main.ui._jump_button.disabled, "Sandbox shows the Time Jump control in the time bar")
 	var j: Dictionary = main.state.society.jump
 	_check(j.get("can", false), "Sandbox can let a generation pass at once")
 	var from := float(main.state.era_years)
@@ -1639,12 +1644,14 @@ func _check_modes(hud: Part2Hud) -> void:
 	main.take_generation_jump()
 	await _wait_for(func(): return main.jumping(), 5.0)
 	_check(main.jumping(), "the jump begins")
+	_check(main.ui._jump_stop_button.visible and not main.ui._jump_button.visible, "the time bar shows Stop jump while jumping")
 	main.set_speed(3)  # refused: the jump keeps the clock
 	await _wait_for(func(): return not main.jumping(), 240.0)
 	await _wait_for(func(): return main.state.get("paused", false), 5.0)
 	_check(not main.jumping() and main.state.get("paused", false) and absf(float(main.state.era_years) - from - 30.0) < 0.01,
 		"thirty years pass, and time stops at their end (%.2f years)" % (float(main.state.era_years) - from))
 	_check(int(main.state.speed_index) == int(SimCore.society_rules()["default_speed"]), "back at ordinary speed")
+	_check(main.ui._jump_button.visible and not main.ui._jump_stop_button.visible, "the Time Jump control returns after the jump")
 	hud.update(main.state, true)
 	await _wait_for(func(): return shell.showing() == "report", 5.0)
 	_check(shell.showing() == "report" and shell._page.is_visible_in_tree(), "the report of what changed is shown")

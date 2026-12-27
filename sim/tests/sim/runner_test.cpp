@@ -454,3 +454,60 @@ TEST_CASE("the runner wakes for new work" * doctest::test_suite("timed")) {
     // Waiting for the next tick would average about half a tick (17 ms).
     check_time("the runner wakes", total / n, 12.0, others);
 }
+
+TEST_CASE("the runner executes a Time Jump without intermediate snapshot churn and matches direct stepping") {
+    Simulation direct;
+    WorldConfig cfg;
+    cfg.seed = 3;
+    cfg.use_presets = true;
+    cfg.grid_level = 6;
+    cfg.climate_level = 4;
+    std::string error;
+    REQUIRE(direct.create(cfg, error));
+    direct.apply(Command::of(CommandType::Commit));
+    REQUIRE(direct.locked());
+    direct.apply(Command::name_species("Tavi"));
+    direct.apply(Command::choose_mode(static_cast<int32_t>(PlayMode::Sandbox)));
+    direct.apply(Command::set_paused(true));
+    const std::vector<uint8_t> start_bytes = direct.save();
+    const double from = direct.era_years();
+
+    // Direct reference: 10-year Time Jump.
+    direct.apply(Command::generation_jump(true, 10.0));
+    REQUIRE(direct.jumping());
+    while (direct.jumping()) direct.step();
+    REQUIRE(direct.era_years() == doctest::Approx(from + 10.0));
+
+    // Runner: same 10-year jump on the background sim thread.
+    SimRunner runner;
+    runner.start();
+    const uint64_t serial = runner.load(start_bytes);
+    REQUIRE(wait_for([&] { return runner.latest()->planet_serial == serial && !runner.latest()->busy; }, 60000));
+    const uint64_t v0 = runner.latest()->version;
+    runner.push(Command::generation_jump(true, 10.0));
+    REQUIRE(wait_for([&] {
+        const auto snap = runner.latest();
+        return snap->version > v0 && snap->society.play.jumps == 1 && !snap->society.play.jump.running() && snap->paused;
+    }, 60000));
+    const auto done = runner.latest();
+    CHECK(done->era_years == doctest::Approx(from + 10.0));
+    // Fast jump publishes only start + finish snapshots (not one every 2 ticks across 10 years).
+    CHECK(done->version - v0 <= 3);
+    CHECK_FALSE(runner.jump_progress().running);
+    const std::vector<uint8_t> runner_bytes = runner.save();
+    runner.stop();
+
+    Simulation loaded;
+    REQUIRE(loaded.load(runner_bytes.data(), runner_bytes.size(), error));
+    CHECK(loaded.era_years() == direct.era_years());
+    CHECK(loaded.society().population() == direct.society().population());
+    REQUIRE(loaded.society().groups.size() == direct.society().groups.size());
+    for (size_t i = 0; i < loaded.society().groups.size(); ++i) {
+        CHECK(loaded.society().groups[i].id == direct.society().groups[i].id);
+        CHECK(loaded.society().groups[i].cell == direct.society().groups[i].cell);
+        CHECK(loaded.society().groups[i].population == direct.society().groups[i].population);
+    }
+    CHECK(loaded.society().routes.size() == direct.society().routes.size());
+    CHECK(loaded.society().record.size() == direct.society().record.size());
+    CHECK(loaded.society().play.jump.report.size() == direct.society().play.jump.report.size());
+}

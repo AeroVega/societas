@@ -197,6 +197,7 @@ var _attention_sent := -1
 var _overrides_sent := ""
 var interface_hidden := false
 var _era_seen := -1            # the era last seen for this planet; -1 until its first snapshot
+var _jump_progress_serial := -1
 
 
 func _ready() -> void:
@@ -559,6 +560,7 @@ func _forget_planet() -> void:
 	_opening = ""
 	_follow_pending.clear()
 	_era_seen = -1
+	_jump_progress_serial = -1
 	reset_interaction_state()
 	_interrupt_seen = -1.0
 	_attention_sent = -1
@@ -602,8 +604,11 @@ func set_speed(index: int) -> void:
 		if ui:
 			ui.flash("A generation is passing. Pause to stop it where it is.")
 		return
-	if locked() and index > max_speed_index() and play_mode() == MODE_CHRONICLES and ui:
-		ui.flash("Chronicles runs at up to %s. A skip of 30 years is earned: see Generations." % state["speed_names"][max_speed_index()])
+	if locked() and index > max_speed_index() and ui:
+		if play_mode() == MODE_CHRONICLES:
+			ui.flash("Chronicles runs at up to %s. A skip of 30 years is earned: see Generations." % state["speed_names"][max_speed_index()])
+		elif play_mode() == MODE_SANDBOX:
+			ui.flash("Sandbox runs at up to %s. Use Time Jump to move decades forward." % state["speed_names"][max_speed_index()])
 	sim.set_speed(clampi(index, 0, max_speed_index()))
 
 
@@ -1093,14 +1098,14 @@ func jumping() -> bool:
 	return bool(state.get("society", {}).get("jump", {}).get("running", false))
 
 
-func take_generation_jump() -> void:
+func take_generation_jump(years := 0.0) -> void:
 	var j: Dictionary = state.get("society", {}).get("jump", {})
 	if not j.get("can", false):
 		if ui:
 			ui.flash(String(j.get("why", "")) if String(j.get("why", "")) != "" else String(j.get("qualification", "")))
 		return
 	set_tool(-1)
-	sim.generation_jump(true)
+	sim.generation_jump(true, years)
 
 
 func stop_generation_jump() -> void:
@@ -1953,8 +1958,23 @@ func _process(_delta: float) -> void:
 				_frame_weather = false
 			_ui_pending = true
 	var t2 := Time.get_ticks_usec()
-	_sync_society()
-	_sync_ledger()
+	if jumping() and not _ui_pending:
+		var jp: Dictionary = sim.jump_progress()
+		if jp.get("running", false) and int(jp.get("planet_serial", -1)) == int(state.get("planet_serial", -2)) \
+				and int(jp.get("serial", -1)) != _jump_progress_serial:
+			_jump_progress_serial = int(jp["serial"])
+			state["era_years"] = float(jp["era_years"])
+			var so: Dictionary = state.get("society", {})
+			so["population"] = float(jp["population"])
+			so["group_count"] = int(jp["group_count"])
+			var j: Dictionary = so.get("jump", {})
+			j["years_per_second"] = float(jp["years_per_second"])
+			j["elapsed_seconds"] = float(jp["elapsed_seconds"])
+			if ui:
+				ui.on_jump_progress(state)
+	else:
+		_sync_society()
+		_sync_ledger()
 	t2 = _prof("ledger", t2)
 	journey.direct(_delta)
 	t2 = _prof("journey", t2)

@@ -52,11 +52,27 @@ One candidate y950 run (233.4 ms/yr) and one control y1300 run (341.2 ms/yr) ove
   - Regional: worst 65.5 → **42.8 ms**, >33 ms 3 / 175 ms → **1 / 43 ms**, >50 ms 2 / 118 ms → **0 / 0 ms**.
   - Village streets: worst 49.5 → **42.1 ms**, >33 ms 8 / 290 ms → **2 / 77 ms**.
 
+## Sandbox live speed cap and fast Time Jump
+
+Full planetwide simulation at 10–30 years/s is CPU-bound on late-game worlds (~5–7 years/s at year 950–1300). Instead of compromising simulation fidelity, Sandbox live continuous speed is now capped at `1 year/s` (`modes::kSandboxTopSpeed = 6`, matching `society::kDefaultSpeed`), and **Time Jump** (`GenerationJump`) is the explicit way to fast-forward decades:
+
+- **Core & rules:** `modes::kSandboxTopSpeed = 6` (`1 year/s`), `modes::kMinJumpYears = 1.0`, `modes::kMaxJumpYears = 100.0`. `Command::generation_jump(bool start, double years = 0.0)` accepts custom durations in Sandbox (default `30` years; Chronicles stays strictly locked to its earned `30`-year generation jump). `PlayMode::Unchosen` and developer `PlaytestAid::Uncapped` keep the full speed table for pre-mode saves, tests, and diagnostics.
+- **Fast-jump execution (`SimRunner`):** While `sim_->jumping()` is active (after publishing the initial jump-start snapshot so the UI enters jumping state cleanly), `SimRunner::loop()` skips intermediate heavy `build_snapshot()` calls and the 30 Hz wall-clock sleep, stepping year-by-year back-to-back while updating a lightweight `JumpProgress` struct after every year. `SimCore::jump_progress()` lets the UI animate the clock, progress bar, population, and live throughput at full frame rate with zero GPU texture or 3D scene churn mid-jump, then publishes one full snapshot when the jump finishes or is stopped early.
+- **Explicit time-bar UX:** Added a `Jump` dropdown (`10 / 30 / 100 years` in Sandbox; earned `30 years` in Chronicles) and `Stop jump` control directly in the top time bar alongside the live speed controls, plus multi-duration jump buttons and live throughput readout on the Generations page.
+
+### In-game 30-year Time Jump measurements (`--jump-bench=30`, 2560 × 1440, close view)
+
+| World (30-year jump) | Wall time | Effective pace | Snapshots published | Avg / p95 / p99 frame ms | >33 ms hitches (count / ms) |
+|---|---:|---:|---:|---:|---:|
+| `seed1_y550` (397 settlements, 517k pop) | 1.26 s | 23.90 yrs/s | 2 | 6.71 / 7.24 / 25.13 ms | 1 / 148 ms (final settle) |
+| `seed1_y950` (1,794 settlements, 6.96M pop) | 4.51 s | 6.66 yrs/s | 2 | 6.22 / 6.80 / 8.90 ms | 2 / 198 ms (start + final settle) |
+| `seed1_y1300` (2,361 settlements, 14.39M pop) | 5.88 s | 5.11 yrs/s | 2 | 6.23 / 6.43 / 8.37 ms | 2 / 322 ms (start + final settle) |
+
 ## Visual check and limits
 
 Matched captures (`region`, `valley`, `streets`, `wildlife` at village 83 on `seed1_y950.societas`) confirmed identical far-road coverage, river meanders, fields, riverbank vegetation, and village density between control and candidate.
 
 Remaining bottlenecks for any future pass:
 - `places_layout` (`places_diff`) and `trade_frame` / `scenery_fine_rebuild` still account for occasional 33–45 ms frames in late-game close-up and streets; village streets LOD0 `places_upload` still peaks around 11.6 ms on a single dense MultiMesh rebuild.
-- Top-speed `30 years/s` remains CPU-bound in full simulation (~5.3 years/s at year ~1100 vs 30 target); remaining native CPU time is spread across `seasonal_trade` (`nearest` / `append_river_links` / `unordered_map` churn), `yearly_wildlife`, `yearly_trade`, `yearly_peoples`, and `build_links`.
+- Late-game full-simulation throughput during Time Jump (~6.7 yrs/s at y950, ~5.1 yrs/s at y1300) is spread across `seasonal_trade` (`nearest` / `append_river_links` / `unordered_map` churn), `yearly_wildlife`, `yearly_trade`, `yearly_peoples`, and `build_links`.
 - Existing inherited shutdown leak diagnostics remain unchanged.

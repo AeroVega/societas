@@ -7,8 +7,10 @@
 //
 // - Sandbox continues that freedom. Every intervention Chronicles has, the
 //   broad land brush and direct edits of what villages hold, with no Mana,
-//   no Acumen and no earned gates, at every speed. The people still answer
-//   through the simulation: a free tool doesn't decide what they do with it.
+//   no Acumen and no earned gates. Live time runs at up to a year a second;
+//   Time Jump moves decades forward explicitly whenever the player chooses.
+//   The people still answer through the simulation: a free tool doesn't
+//   decide what they do with it.
 // - Chronicles is about the people. Mana pays for precise changes to the
 //   physical world (a forest planted, a deposit added or taken away), Acumen
 //   for what people can do together (a bridgewright, a shared granary,
@@ -41,8 +43,14 @@ namespace modes {
 // Chronicles' fastest ordinary speed: a week a second (society::kSpeeds index), so that the
 // thirty years an act earns are worth having (owner's decision, December 24, 2026).
 constexpr int kChroniclesTopSpeed = 4;
-// The generation's jump: how far, and how long an intervention must hold to earn it.
+// Sandbox's fastest live continuous speed: a year a second (society::kDefaultSpeed).
+// Faster forward progress uses the explicit Time Jump mechanic.
+constexpr int kSandboxTopSpeed = 6;
+// The generation's jump: default length (Chronicles' earned jump), Sandbox's allowed range,
+// and how long an intervention must hold to earn it in Chronicles.
 constexpr double kJumpYears = 30.0;
+constexpr double kMinJumpYears = 1.0;
+constexpr double kMaxJumpYears = 100.0;
 constexpr int kHoldSeasons = 8;           // two years
 constexpr int kFindSeasons = 60;          // a deposit or a wild kind: fifteen years for someone to find or take it up
 constexpr int kPassSeasons = 40;          // a pass: ten years for travellers to take it up

@@ -142,9 +142,9 @@ TEST_CASE("run until: Sandbox keeps a faster speed the player chose") {
     Simulation sim;
     begin(sim, PlayMode::Sandbox);
     act(sim);
-    sim.apply(Command::set_speed(society::kLastSpeedIndex));
+    sim.apply(Command::set_speed(modes::kSandboxTopSpeed));
     sim.apply(Command::run_until(kResult));
-    CHECK(sim.speed_index() == society::kLastSpeedIndex);
+    CHECK(sim.speed_index() == modes::kSandboxTopSpeed);
 }
 
 TEST_CASE("run until: only a crisis that matters stops a run; near an old act is not enough") {
