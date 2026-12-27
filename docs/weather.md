@@ -23,6 +23,8 @@ A season's rain at a place is the climate's normal, swung by the year's anomaly.
 
 `game/assets/shaders/storm_shape.gdshaderinc` says how cloud, rain, height and lightning lie inside a storm. The cloud shaders include it, and the simulation compiles the same file (`climate/storm_shape.h`). Change a storm's look there and the rain on the ground follows. Fine texture (noise) belongs to the renderer alone.
 
+From orbit, `clouds.gdshader` draws the storms through `sky_storms.gdshaderinc`: `weather_view.gd` uploads the rows as a float texture and a coarse index of up to 8 storms a patch, and places the lightning. Fast time turns the drawn bands more slowly than the rows say, so that they do not flicker. `tools/storm-views.json` is a tour of the pictures and `tools/storm-flash-views.json` the views for the flash check.
+
 `SimCore.weather_frame` gives the view every storm alive; `SimCore.weather_at` reads the same storms at one place. `weather_view.gd` calls the first once a frame and holds the result for everyone. A later volumetric renderer can take the same rows: they hold the height of the cloud top, the rain and the lightning.
 
 ## Two clocks
