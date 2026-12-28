@@ -15,6 +15,7 @@ Completed sprint reports and capture archives are retired once their behavior li
 
 ## Reports awaiting review
 
+- [A decision that can be trusted](a-decision-that-can-be-trusted.md): Sprint 1 of the December 27 plan. One place's situation, prices, forecast, steady buttons and receipt, honest rain advice and voices, with an owner playtest guide.
 - [Volumetric clouds](volumetric-clouds.md) follows Kudau from orbit through its eyewall, compares all three graphics presets and measures the cost against current main.
 - [Living weather](living-weather.md): each planet's own storms, one sky from orbit to the village, storms as history, and a layer that shows what is normal and what a change will do. One storm is followed from the open sea to the Record, with films, measurements and an owner playtest guide.
 - [Performance scorecard](performance-scorecard.md) covers repeated frame and simulation measurements, observation independence and matched captures.

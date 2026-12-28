@@ -185,13 +185,15 @@ public:
     void shape_land(const godot::Vector3 &direction, bool raise, double step_m, int rings = 0);
     // Sandbox and Chronicles (sim/modes.h, sim/play.h).
     void choose_mode(int mode);
-    void edit_resource(int kind, int good, bool add, const godot::Vector3 &direction, int rings, double amount, int group);
+    void edit_resource(int kind, int good, bool add, const godot::Vector3 &direction, int rings, double amount, int group,
+                       double quoted_cost = -1.0, int quoted_edits = -1);
     void generation_jump(bool start, double years = 0.0);
     godot::Dictionary jump_progress() const;
     godot::Dictionary resource_site(const godot::Vector3 &direction, int rings);
     // What an Acumen choice would be judged by, before it is paid for: {goal, caveat} (empty: nothing to judge).
     godot::Dictionary inspire_goal(int group, int choice) const;
     godot::Dictionary peace_council_goal(int war_record) const;
+    godot::Dictionary food_advice(int group);
     godot::Dictionary route_story(int a, int b);
     godot::Dictionary plan_resource(int kind, int good, bool add, const godot::Vector3 &direction, int rings, double amount,
                                     int group);

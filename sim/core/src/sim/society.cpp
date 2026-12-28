@@ -1705,6 +1705,13 @@ void SocietyWorld::set_sources(std::vector<std::pair<int32_t, SourceEdit>> sourc
     land_.reset(static_cast<size_t>(grid_->cell_count()));
 }
 
+std::vector<std::pair<int32_t, SourceEdit>> SocietyWorld::swap_sources(std::vector<std::pair<int32_t, SourceEdit>> sources,
+                                                                      const std::vector<int32_t> &cells) {
+    sources_.swap(sources);
+    for (const int32_t c : cells) land_.forget(static_cast<size_t>(c));
+    return sources;
+}
+
 const SourceEdit *SocietyWorld::source(int cell) const {
     if (sources_.empty()) return nullptr;
     const auto it = std::lower_bound(sources_.begin(), sources_.end(), cell,
@@ -5036,6 +5043,19 @@ ClockRequest advance_society(Society &s, SocietyWorld &world, Species &species, 
 void refresh_outlooks(Society &s, SocietyWorld &world, const Species &species, double now) {
     Ctx x{s, world, const_cast<Species &>(species), {}, now};
     refresh_outlooks(x);
+}
+
+FoodOutlook food_outlook(const Society &s, SocietyWorld &world, const Group &g) {
+    Group look = g;
+    update_outlook_with(s, world, s.events, look);
+    return {look.food_year, culture_land(world, look)};
+}
+
+std::string food_when(const Society &s, const Group &g) {
+    if (g.way != Way::Farming) return "from this season";
+    const int sy = s.season_of_year();
+    if (sy == people::kHarvestSeason) return "from this harvest";
+    return "from the next harvest, in " + counted(seasons_to_harvest(sy), "season");
 }
 
 ToolReach tool_reach(PlayerTool tool) {

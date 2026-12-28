@@ -30,6 +30,7 @@ const EDGE := 12.0
 const TRAIL_MAX := 16
 const STOP_RESULT := 7            # StopCause (sim/simulation.h)
 const REBUILD_MS := 900          # a page follows running time about once a second
+const GUARD_MS := 400            # a press this soon after another button came under the pointer was meant for the last one
 const COMPACT := 1700.0          # narrower than this, the bar's secondary buttons lose their words
 
 var main: Node
@@ -57,6 +58,12 @@ var time_note: TimeNote           # why time stopped, or what it runs to
 var _stop_seen := -1
 var _run_seen := []               # [paused, run_until]: the page says at once that time runs or stands
 var _settling := 0               # frames until a rebuilt page's wrapped text has its height
+var _fit := true                 # the workspace may take the height its page needs (else it holds, and the foot stays put)
+var _fit_key := []
+var _stage: Variant = null
+var _under := ""                 # what the pointer was on as the page changed under it
+var _guard_until := 0            # until then, a press meant for that goes nowhere
+var _guarding := false
 var _place_key := []             # cached layout state for _place() so unchanged frames skip Control tree walks
 var _marks: MapMarks
 var _bar: PanelContainer
@@ -576,7 +583,9 @@ func cancel() -> bool:
 
 func _show_top() -> void:
 	var top: Dictionary = _trail[-1]
+	_mind_pointer()
 	_leave_page()
+	_fit = true
 	main.travel.forget()
 	_page = PAGES[top["page"]].new()
 	_page.opened = top["opened"]
@@ -593,6 +602,53 @@ func refresh_page() -> void:
 	_refresh = true
 
 
+# The page asks for the height it needs now, as when the player unfolds a part of it.
+func refit() -> void:
+	_fit = true
+	_settling = 3
+	_place_key = []
+
+
+# What stands under the pointer in the workspace: a button by its words, without the numbers that run on.
+func _pointed() -> String:
+	var at := get_global_mouse_position()
+	if not _workspace.is_visible_in_tree() or not _workspace.get_global_rect().has_point(at):
+		return ""
+	if _back.is_visible_in_tree() and _back.get_global_rect().has_point(at):
+		return "back"   # it goes back whatever page it names
+	for b: BaseButton in _buttons(_workspace):
+		if not b.is_visible_in_tree() or not b.get_global_rect().has_point(at) \
+				or (_scroll.is_ancestor_of(b) and not _scroll.get_global_rect().has_point(at)):
+			continue
+		var words := b.accessibility_name.get_slice(". ", 0) if b.accessibility_name != "" else (b as Button).text if b is Button else ""
+		var bare := ""
+		for c in words:
+			if not c in "0123456789.,":
+				bare += c
+		return bare if bare != "" else "?"
+	return ""
+
+
+# The page is about to change: a press already on its way must not land on what takes the place of its button.
+func _mind_pointer() -> void:
+	if not _guarding:
+		_under = _pointed()
+		_guarding = _workspace.is_visible_in_tree() and _workspace.get_global_rect().has_point(get_global_mouse_position())
+	if _guarding:
+		_guard_until = Time.get_ticks_msec() + GUARD_MS
+
+
+func _input(event: InputEvent) -> void:
+	var press := event as InputEventMouseButton
+	if press != null and press.pressed and press.button_index == MOUSE_BUTTON_LEFT and guarded() \
+			and _workspace.get_global_rect().has_point(press.position):
+		get_viewport().set_input_as_handled()
+
+
+func guarded() -> bool:
+	return Time.get_ticks_msec() < _guard_until and _workspace.is_visible_in_tree()
+
+
 # The same page again from the world as it is now, keeping where the player was in it.
 func _rebuild() -> void:
 	_refresh = false
@@ -603,6 +659,7 @@ func _rebuild() -> void:
 	if _page.hosts:   # its content keeps itself current
 		_after_build()
 		return
+	_mind_pointer()
 	if _page.update_in_place():
 		_after_build()
 		return
@@ -628,6 +685,9 @@ func _after_build() -> void:
 	_page_ms = Time.get_ticks_msec()
 	_page_check_ver = int(main.state.get("version", -1))
 	_settling = 3
+	if _page.hosts or _page.stage() != _stage:
+		_fit = true
+	_stage = _page.stage()
 	_place_key = []
 	_title.text = _page.title()
 	_subtitle.text = _page.subtitle()
@@ -650,6 +710,8 @@ func _after_build() -> void:
 			b.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 			_foot_row.add_child(b)
 	(_foot.get_parent() as Control).visible = not feet.is_empty()
+	if feet.is_empty():   # nothing at the foot to keep in its place
+		_fit = true
 	_marks.marks = _page.marks()
 	_light(_page.lit_path())
 
@@ -1067,8 +1129,21 @@ func _place() -> void:
 		var h := minf(_body.get_combined_minimum_size().y, maxf(120.0, tall - rest))
 		# New text is measured unwrapped until it has been laid out: the panel keeps its height meanwhile.
 		_settling = maxi(_settling - 1, 0)
-		if _settling == 0 and not is_equal_approx(h, _scroll.custom_minimum_size.y):
-			_scroll.custom_minimum_size.y = h
+		# With buttons at its foot a page then holds that height: what it adds or drops scrolls above them.
+		var fit_key := [height, want_w, ShellTheme.text_scale]
+		if fit_key != _fit_key:
+			_fit_key = fit_key
+			_fit = true
+		if _settling == 0:
+			if not _fit:
+				h = minf(_scroll.custom_minimum_size.y, maxf(120.0, tall - rest))
+			if not is_equal_approx(h, _scroll.custom_minimum_size.y):
+				_scroll.custom_minimum_size.y = h
+			if _foot.is_visible_in_tree():
+				_fit = false
+			if _guarding:
+				_guarding = false
+				_guard_until = 0 if _pointed() == _under else Time.get_ticks_msec() + GUARD_MS
 		if _workspace.size.y > _workspace.get_combined_minimum_size().y + 0.5:
 			_workspace.reset_size()
 	var side := covered()

@@ -9,6 +9,7 @@ var shell: Control     # GameShell
 var main: Node
 var args := {}
 var opened := {}
+var into: Control      # where section() puts what it makes (null: the page itself)
 var hosts := false     # it shows a tool that keeps itself current, and gives it back on leaving
 
 
@@ -47,6 +48,11 @@ func footer() -> Array[Control]:
 # Ways to look at the same subject, under its title.
 func tabs() -> Array[Control]:
 	return []
+
+
+# What the page is doing: while this stays the same and it has buttons at its foot, they stay where they are.
+func stage() -> Variant:
+	return null
 
 
 # Built again when this changes.
@@ -91,7 +97,7 @@ func section(heading: String) -> VBoxContainer:
 	box.add_theme_constant_override("separation", 8)
 	if heading != "":
 		box.add_child(ShellTheme.label(heading, ShellTheme.SECTION, ShellTheme.GOLD_SOFT, ShellTheme.heading_font()))
-	add_child(box)
+	(into if into != null else self).add_child(box)
 	return box
 
 
@@ -201,11 +207,29 @@ func more(id: String, words: String, fill: Callable) -> Control:
 			fill.call(inner)
 	b.pressed.connect(func():
 		opened[id] = not opened.get(id, false)
-		show_it.call())
+		show_it.call()
+		shell.refit())   # the player asked for more room
 	box.add_child(b)
 	box.add_child(inner)
 	show_it.call()
 	return box
+
+
+# A part of the page kept folded until it is asked for: `make` builds it with section(), as it would the page.
+func folded(id: String, words: String, make: Callable) -> void:
+	add_child(more(id, words, func(inner: Control):
+		into = inner
+		make.call()
+		into = null))
+
+
+# A change to the land as it was made: what changed, and what was paid. From the world's own record, so it
+# reads the same when the page is opened again or the game is loaded.
+static func receipt(w: Dictionary) -> String:
+	if String(w.get("change", "")) == "":
+		return ""
+	var paid := float(w.get("paid", 0.0))
+	return String(w["change"]) + "." + (" You paid %s Mana." % Part2Hud.mana_price(paid) if paid > 0.0 else "")
 
 
 static func seasons(n: int) -> String:

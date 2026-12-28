@@ -16,6 +16,7 @@ var _buttons: Array[Button] = []
 var _terms: Array[Label] = []
 var _report := UiTheme.note("")
 var _find: Button
+var _next := VBoxContainer.new()     # what would help there now, by the simulation's own forecasts
 var _place := Vector3.ZERO
 var _history := {}
 var _last_season := -1
@@ -87,6 +88,8 @@ func setup(game: Node) -> void:
 	add_child(_report)
 	_find = UiTheme.button("", func(): main.show_problem(_place))
 	add_child(_find)
+	_next.add_theme_constant_override("separation", 6)
+	add_child(_next)
 	var step := UiTheme.button("Next season   ›", func(): main.sim.run_until(TimeNote.SEASON))
 	step.tooltip_text = "Time runs to the end of this season, then stops."
 	add_child(step)
@@ -183,6 +186,7 @@ func refresh(so: Dictionary, force := false) -> void:
 	_show_promise(so)
 	_report.visible = active and so.group_count > 0
 	_find.visible = _report.visible
+	ShellTheme.empty(_next)
 	if not _report.visible:
 		return
 	var group: Dictionary = main.groups()[0]
@@ -191,14 +195,37 @@ func refresh(so: Dictionary, force := false) -> void:
 			group = g
 	_place = group.direction
 	_find.text = "Find the lowest food reserves"
-	var advice := "Preview rain here. Check who loses water downwind before you spend."
+	var advice := ""
 	if current == 1:
 		_find.text = ["", "Find a band", "Find a camp", "Find a village"][group.home]
 		advice = "Watch for a hearth and a food cache. Reliable food and shelter let a camp become a village."
 	elif current == 2:
 		_terms[2].text = "At least %s people for %d seasons. Today there are %s." % [Part2Hud.num(p.target), p.choices[2].goal, Part2Hud.num(so.population)]
 		advice = "Growth needs food. Look for land where a new river course could support more mouths."
-	_report.text = "%s\n%s in store for %s people. %s" % [Game.sentence(str(group.place)), Part2Hud.months(group.stores_years), Part2Hud.num(group.population), advice]
+	else:
+		_advise(group)
+		return
+	_report.text = "%s\n%s in store for %s people. %s" % [GameShell.name_of(group), Part2Hud.months(group.stores_years), Part2Hud.num(group.population), advice]
+
+
+# The lowest reserves, and what would add to them: rain only where its own forecast says so (SimCore.food_advice).
+func _advise(group: Dictionary) -> void:
+	var a: Dictionary = main.sim.food_advice(int(group.id))
+	if not a.get("valid", false):
+		_report.text = "%s\n%s in store for %s people." % [GameShell.name_of(group), Part2Hud.months(group.stores_years), Part2Hud.num(group.population)]
+		return
+	_report.text = "%s, %s people. The lowest reserves of all.\n%s" % [GameShell.name_of(group), Part2Hud.num(group.population), a.say]
+	if a.rain_helps:
+		_next.add_child(ShellPage.choice("Preview rain here", "See who loses water downwind before you spend" if a.rain_affordable else "Not enough Mana yet",
+			"" if main.free_play() else "%s Mana" % Part2Hud.mana_price(float(a.rain_cost)), func(): main.choose_weather(0, int(group.id)),
+			ShellTheme.MANA if a.rain_affordable else ShellTheme.LOSS))
+	elif a.has("other"):
+		var plan: Dictionary = a.other
+		var site := {"direction": group.direction, "place": String(group.place)}
+		_next.add_child(ShellPage.choice(ShellPage.deed(String(plan["name"]), String(group.place)), load("res://scripts/ui/shell/place_page.gd").expected(plan),
+			"" if main.free_play() else "%s Mana" % Part2Hud.mana_price(float(plan["cost"])), func():
+				main.ui.shell.open("plan", {"plan": plan, "direction": site["direction"], "group": int(group.id), "place": site["place"]}),
+			ShellTheme.MANA if plan["affordable"] else ShellTheme.LOSS))
 
 
 func _refresh_challenges(board: Dictionary) -> void:

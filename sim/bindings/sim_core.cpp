@@ -578,8 +578,10 @@ void SimCore::_bind_methods() {
     ClassDB::bind_method(D_METHOD("move_river", "direction"), &SimCore::move_river);
     ClassDB::bind_method(D_METHOD("shape_land", "direction", "raise", "step_m", "rings"), &SimCore::shape_land, DEFVAL(0));
     ClassDB::bind_method(D_METHOD("choose_mode", "mode"), &SimCore::choose_mode);
-    ClassDB::bind_method(D_METHOD("edit_resource", "kind", "good", "add", "direction", "rings", "amount", "group"),
-                         &SimCore::edit_resource);
+    ClassDB::bind_method(D_METHOD("edit_resource", "kind", "good", "add", "direction", "rings", "amount", "group", "quoted_cost",
+                                  "quoted_edits"),
+                         &SimCore::edit_resource, DEFVAL(-1.0), DEFVAL(-1));
+    ClassDB::bind_method(D_METHOD("food_advice", "group"), &SimCore::food_advice);
     ClassDB::bind_method(D_METHOD("generation_jump", "start", "years"), &SimCore::generation_jump, DEFVAL(0.0));
     ClassDB::bind_method(D_METHOD("jump_progress"), &SimCore::jump_progress);
     ClassDB::bind_method(D_METHOD("resource_site", "direction", "rings"), &SimCore::resource_site);
@@ -847,9 +849,11 @@ void SimCore::shape_land(const Vector3 &direction, bool raise, double step_m, in
 
 void SimCore::choose_mode(int mode) { runner_->push(core::Command::choose_mode(mode)); }
 
-void SimCore::edit_resource(int kind, int good, bool add, const Vector3 &direction, int rings, double amount, int group) {
+void SimCore::edit_resource(int kind, int good, bool add, const Vector3 &direction, int rings, double amount, int group,
+                            double quoted_cost, int quoted_edits) {
     if (!direction.is_finite() || direction.length_squared() == 0.0) return;
-    runner_->push(core::Command::edit_resource(kind, good, add, core::normalize(to_core(direction)), rings, amount, group));
+    runner_->push(core::Command::edit_resource(kind, good, add, core::normalize(to_core(direction)), rings, amount, group,
+                                               quoted_cost, quoted_edits));
 }
 
 void SimCore::generation_jump(bool start, double years) { runner_->push(core::Command::generation_jump(start, years)); }
@@ -893,6 +897,17 @@ Dictionary resource_plan_to_dict(const core::ResourcePlan &p, const core::HexGri
     d["summary"] = String::utf8(p.summary.c_str());
     d["goal"] = String::utf8(p.goal.c_str());
     d["caveat"] = String::utf8(p.caveat.c_str());
+    d["has_food"] = p.has_food;
+    if (p.has_food) {
+        d["food_group"] = p.food_group;
+        d["food_before"] = p.food_before;
+        d["food_after"] = p.food_after;
+        d["feeds_before"] = p.feeds_before;
+        d["feeds_after"] = p.feeds_after;
+        d["hands"] = p.hands;
+        d["when"] = String::utf8(p.when.c_str());
+        d["forecast"] = String::utf8(p.forecast.c_str());
+    }
     PackedVector3Array cells;
     if (grid)
         for (int32_t c : p.cells)
@@ -927,6 +942,25 @@ Dictionary SimCore::plan_resource(int kind, int good, bool add, const Vector3 &d
     const core::ResourcePlan p = runner_->plan_resource(kind, good, add, to_core(direction), rings, amount, group);
     const auto snap = held_;
     return resource_plan_to_dict(p, snap && snap->grid ? snap->grid.get() : nullptr);
+}
+
+Dictionary SimCore::food_advice(int group) {
+    const core::FoodAdvice a = runner_->food_advice(group);
+    Dictionary d;
+    d["valid"] = a.valid;
+    if (!a.valid) return d;
+    d["group"] = a.group;
+    d["place"] = String::utf8(a.place.c_str());
+    d["people"] = a.people;
+    d["stored"] = a.stored;
+    d["ahead"] = a.ahead;
+    d["rain_gain"] = a.rain_gain;
+    d["rain_cost"] = a.rain_cost;
+    d["rain_affordable"] = a.rain_affordable;
+    d["rain_helps"] = a.rain_helps;
+    d["say"] = String::utf8(a.say.c_str());
+    if (a.has_other) d["other"] = resource_plan_to_dict(a.other, nullptr);
+    return d;
 }
 
 Dictionary SimCore::inspire_goal(int group, int choice) const {
@@ -4511,6 +4545,11 @@ Dictionary SimCore::build_state_impl(bool include_bulk) const {
     stop["why"] = String::utf8(s.last_stop.why.c_str());
     stop["record"] = s.last_stop.record;
     d["last_stop"] = stop;
+    Dictionary reply;
+    reply["serial"] = static_cast<int64_t>(s.edit_reply.serial);
+    reply["made"] = s.edit_reply.made;
+    reply["why"] = String::utf8(s.edit_reply.why.c_str());
+    d["edit_reply"] = reply;
     d["earth_units"] = s.earth_units;
     d["speed_years_per_second"] = s.speed_years_per_second;  // sprint 11: scripts compare speeds by what they are
     std::lock_guard<std::mutex> state_cache_lock(state_cache_mu_);
@@ -4869,6 +4908,12 @@ Dictionary SimCore::build_state_impl(bool include_bulk) const {
             e["began"] = w.years;
             e["aim"] = static_cast<int>(w.aim);
             e["judged"] = w.judged_years;
+            // A change to the land: what was paid for it and what it changed, as kept with the world.
+            for (const core::ResourceEdit &edit : so.play.edits)
+                if (edit.record == w.record) {
+                    e["paid"] = edit.cost;
+                    e["change"] = String::utf8(core::edit_change(so, edit).c_str());
+                }
             watches.push_back(e);
         }
         society["watches"] = watches;

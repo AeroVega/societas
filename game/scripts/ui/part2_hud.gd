@@ -590,8 +590,11 @@ func open_acumen_at(group: int, choice: int) -> void:
 	if g.is_empty():
 		return
 	main.ui.shell.open_panel("acumen")
-	_acumen.begin(int(g.cell))
-	_acumen.select_choice(choice)
+	_acumen.begin(int(g.cell), group)
+	if choice >= 0:
+		_acumen.select_choice(choice)
+	else:
+		_acumen.show_all()   # everything there is, each with its price
 
 
 func toggle_promises() -> void:
@@ -1164,6 +1167,8 @@ func _update_preview(state: Dictionary) -> void:
 			shown += 1
 		if shown == 0:
 			_preview_box.add_child(_muted("Little change expected in food supplies" if river or main.weather_for < 0 else "Little change expected for anyone else"))
+		if not river:
+			_total_row(pv)
 		if not river and pv.get("river_group", -1) >= 0:
 			var g: Dictionary = main.sim.get_group(pv.river_group)
 			if not g.is_empty():
@@ -1452,6 +1457,33 @@ func _promised_row(pv: Dictionary, pinned: bool) -> void:
 	_preview_box.add_child(line)
 	if pinned:
 		_mark_forecast(g, "not reached", -1.0)
+
+
+# The same forecast counted as the report will count it: over everyone it reaches, not for each person. Less
+# than 0.1 month each is "little change", and across a thousand people it is still a hundred person-months.
+func _total_row(pv: Dictionary) -> void:
+	var gained := 0.0
+	var lost := 0.0
+	var people := 0.0
+	for fx in pv.get("effects", []):
+		var total := (float(fx.food_after) - float(fx.food_before)) * 12.0 * float(fx.people)
+		gained += maxf(total, 0.0)
+		lost += maxf(-total, 0.0)
+		people += float(fx.people)
+	if gained + lost >= 1.0:
+		_preview_box.add_child(_muted("In all, about +%s and −%s person-months of food across the %s people it reaches. Its report counts in these, as the harvests come in." % [
+			num(gained), num(lost), num(people)]))
+	if main.state.society.get("events", []).any(func(e): return e.get("player", false) and float(e.get("end_years", 0.0)) > float(main.state.get("era_years", 0.0)) and _overlaps(e, pv)):
+		_preview_box.add_child(_muted("Weather you called before is still at work here. This is what the new weather adds to it; where the two overlap, their reports share the result."))
+
+
+# Whether weather already called reaches where this would fall, or its downwind side.
+func _overlaps(e: Dictionary, pv: Dictionary) -> bool:
+	var at: Vector3 = e.get("direction", Vector3.ZERO)
+	if at == Vector3.ZERO:
+		return false
+	var reach := (float(e.get("radius_km", 0.0)) + float(pv.get("radius_km", 0.0))) / maxf(1.0, float(main.state.get("params", {}).get("radius_km", 6371.0)))
+	return at.angle_to(pv.direction) < reach or at.angle_to(pv.downwind) < reach
 
 
 func _effect_row(fx: Dictionary, river: bool) -> Control:

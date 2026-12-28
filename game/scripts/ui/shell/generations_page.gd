@@ -1,7 +1,7 @@
 # Whole-game UI: what the player changed and how it came out, and the jump of
 # a generation it earns. The simulation judges and jumps (sim/modes.h); this
 # reads `society.watches` and `society.jump`.
-#   args: made (true just after a change was made)
+#   args: made (true just after a change was made), record (that change's)
 extends ShellPage
 
 const AIM_WEATHER := 10    # the one aim judged against the same seasons without the act
@@ -27,6 +27,10 @@ func key() -> Array:
 	var j: Dictionary = society().get("jump", {})
 	return [j.get("running", false), j.get("can", false), j.get("jumps", 0), society().get("watches", []).map(func(w): return [w["record"], w["state"], int(w["seasons_left"]) <= HOLD_SEASONS]),
 		main.state.get("paused", false), society().get("run_until", 0), "" if _watching() else String(j.get("qualification", ""))]
+
+
+func stage() -> Variant:
+	return society().get("jump", {}).get("running", false)
 
 
 func live() -> void:
@@ -99,8 +103,8 @@ func _named(w: Dictionary) -> String:
 
 func _standing(j: Dictionary) -> void:
 	var box := section("")
-	if args.get("made", false) and not j.get("can", false):
-		box.add_child(ShellTheme.label("Done. The game now follows what comes of it.", ShellTheme.BODY, ShellTheme.GAIN, ShellTheme.bold()))
+	if args.get("made", false):
+		_done(box)
 	if not _earned():
 		if j.get("can", false):
 			box.add_child(para("Live time runs at up to 1 year a second. Jump forward 10, 30 or 100 years whenever you like: time stops at the end, and the game shows what is different."))
@@ -120,6 +124,19 @@ func _standing(j: Dictionary) -> void:
 			box.add_child(small(String(j["why"])))
 	else:
 		box.add_child(para(String(j.get("qualification", "")) if String(j.get("qualification", "")) != "" else String(j.get("why", ""))))
+
+
+# What was just done, in one place: the change, what it cost and what is left.
+func _done(box: Control) -> void:
+	for w in society().get("watches", []):
+		if int(w["record"]) != int(args.get("record", -1)) or receipt(w) == "":
+			continue
+		box.add_child(ShellTheme.label("Done: %s." % _named(w), ShellTheme.BODY, ShellTheme.GAIN, ShellTheme.bold()))
+		var said := para("")
+		box.add_child(said)
+		_count(func(): said.text = receipt(w) + ("" if main.free_play() else " You have %s Mana now." % Part2Hud.mana_held(float(society().get("mana", 0.0)))))
+		return
+	box.add_child(ShellTheme.label("Done. The game now follows what comes of it.", ShellTheme.BODY, ShellTheme.GAIN, ShellTheme.bold()))
 
 
 func _followed() -> void:
@@ -150,6 +167,8 @@ func _watch(w: Dictionary) -> Control:
 	var g: Dictionary = main.sim.get_group(int(w["group"]))
 	var row := fact(_named(w), "")
 	box.add_child(row)
+	if receipt(w) != "":
+		box.add_child(small(receipt(w), ShellTheme.TEXT))
 	if at == 0:
 		var bar := meter(0.0, ShellTheme.MUTED) if left <= HOLD_SEASONS else null
 		if bar != null:

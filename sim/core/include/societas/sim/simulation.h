@@ -117,6 +117,13 @@ struct ClockStop {
     int32_t record = -1;  // Result: the act's entry in the record
 };
 
+// What became of the last edit to the land the player gave: made, or why not. Neither saved nor hashed.
+struct EditReply {
+    uint64_t serial = 0;  // counts the answers of this world
+    bool made = false;
+    std::string why;      // in words, when it was refused
+};
+
 // A playtester's hold on Part 2's clock. Tools' settings, not the world's: neither saved nor hashed.
 struct Playtest {
     bool uncapped = false;
@@ -328,6 +335,8 @@ public:
     ResourceSite resource_site(const Vec3 &where, int rings = 0);
     ResourcePlan plan_resource(int kind, int good, bool add, const Vec3 &where, int rings = 0, double amount = 0.0,
                                int group = -1);
+    // How a player could add to a group's food: rain or a change to the land, by the previews' own forecasts.
+    FoodAdvice food_advice(int group);
     RouteStory route_story(int a, int b);
     PlayMode play_mode() const { return society_.mode; }
     bool jumping() const { return society_.play.jump.running(); }
@@ -362,6 +371,7 @@ public:
     }
     const Playtest &playtest() const { return playtest_; }
     const ClockStop &last_stop() const { return last_stop_; }
+    const EditReply &edit_reply() const { return edit_reply_; }
     // The prevailing wind at a place now (m/s, east and north), from the climate.
     void wind_at(const Vec3 &where, double &east, double &north) const;
 
@@ -582,6 +592,7 @@ private:
     bool paused_ = false;
     Playtest playtest_;
     ClockStop last_stop_;
+    EditReply edit_reply_;
     void stopped(StopCause cause, std::string why = {}, int32_t record = -1);
     double atmosphere_last_ = 0.0;
     bool terrain_dirty_ = true;

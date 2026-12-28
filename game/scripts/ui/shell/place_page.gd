@@ -1,5 +1,6 @@
-# Whole-game UI: a place and its people. What is happening there, what they
-# need and from whom they get it, and what the player can do about it.
+# Whole-game UI: a place and its people. What is happening there, what the
+# player changed, what they can do about it and at what price; then what the
+# place needs, and folded below, how it lives.
 #   args: group (id, -1: only the note), note (optional: what the player came
 #   to see, {title, text, voice, speaker, before}), direction
 extends ShellPage
@@ -27,7 +28,8 @@ func subtitle() -> String:
 
 
 func key() -> Array:
-	return [main.follows(1, int(args.get("group", -1))), society().get("season", 0), society().get("resource_edits", 0), society().get("watches", []).size()]
+	return [main.follows(1, int(args.get("group", -1))), society().get("season", 0), society().get("resource_edits", 0), society().get("watches", []).size(),
+		floori(float(society().get("mana", 0.0))), society().get("acumen", 0)]
 
 
 func marks() -> Array:
@@ -46,13 +48,13 @@ func build() -> void:
 			add_child(para("No one lives here now."))
 		return
 	_happening()
-	_owners()
 	_watch()
-	_needs()
-	_ways()
-	_trade()
-	_animals()
 	_actions()
+	_needs()
+	_owners()
+	folded("ways", "what they know", _ways)
+	folded("trade_all", "who they trade with", _trade)
+	folded("kept", "the animals they keep", _animals)
 
 
 # What the report sent the player here to see.
@@ -86,14 +88,35 @@ func _happening() -> void:
 			box.add_child(para(sentence(String(trouble["cause"]))))
 		if String(trouble.get("advice", "")) != "":
 			box.add_child(small(sentence(String(trouble["advice"]))))
-	var ahead := Part2Hud.months(float(_g.get("food_year", 1.0)))
-	box.add_child(para("They are hungry now, with food for %s ahead." % ahead if float(_g.get("hunger", 0.0)) > 0.1
-		else "They have food for %s ahead." % ahead))
-	box.add_child(small("%s of it is in their stores now. The rest is what they expect to %s." % [
-		ShellPage.sentence(Part2Hud.months(minf(float(_g["stores_years"]), float(_g.get("food_year", 1.0))))), "harvest" if _g["farming"] else "find"]))
+	var held := float(_g["stores_years"])
+	var ahead := float(_g.get("food_year", 1.0))
+	if float(_g.get("hunger", 0.0)) > 0.1:
+		box.add_child(para("They are going hungry.", ShellTheme.LOSS))
+	# What they hold and what they expect are two measures: said apart, each by its own name.
+	var enough := "Their food should last the year" if ahead >= 1.0 else "They are short of food for the year"
+	box.add_child(para("%s: %s in store, and with what they expect to %s, enough for %s." % [
+		enough, Part2Hud.months(held), "harvest" if _g["farming"] else "find", Part2Hud.months(ahead)]))
+	if _lately() != "":
+		box.add_child(small(_lately()))
 	var said := shell.newest_voice(int(_g["id"])) as Dictionary
 	if not said.is_empty() and String(said["text"]).strip_edges() != _note_voice:
 		box.add_child(voice(String(said["text"]), "%s, year %d" % [String(said["speaker"]), Game.part2_year(float(said["years"]))]))
+
+
+# What the last seasons brought them.
+func _lately() -> String:
+	var parts := PackedStringArray()
+	var hungry := int(_g.get("hungry_seasons", 0))
+	if hungry > 0:
+		parts.append("They have eaten less than they need for %s." % seasons(hungry))
+	elif int(society().get("season", 0)) > 0 and float(_g.get("food", 1.0)) >= 0.97:
+		parts.append("They ate all they needed last season.")
+	if _g["farming"] and not _g.get("first_crop", false) and float(_g.get("last_harvest_ratio", 0.0)) > 0.0:
+		parts.append("Their last harvest was %d%% of normal." % roundi(float(_g["last_harvest_ratio"]) * 100.0))
+	var rain := float(_g.get("season_rain", 1.0))
+	if rain < 0.8 or rain > 1.25:
+		parts.append("This season's rain is %d%% of normal." % roundi(rain * 100.0))
+	return " ".join(parts)
 
 
 # Whose place it is.
@@ -132,6 +155,8 @@ func _watch() -> void:
 	var at := int(latest["state"])
 	var end := "%s left" % seasons(int(latest["seasons_left"])) if at == 0 else ""
 	var said := String(latest["goal"]) if at == 0 else "%s. %s" % [verdict(latest), latest["outcome"]]
+	if receipt(latest) != "":
+		said = receipt(latest) + " " + said
 	section("What you changed here").add_child(choice(deed(String(latest["what"]), String(_g.get("place", ""))),
 		said, end, func(): shell.open("generations", {})))
 
@@ -274,25 +299,50 @@ func _actions() -> void:
 	var dir: Vector3 = _g["direction"]
 	var site: Dictionary = main.sim.resource_site(dir, 0)
 	var ec: Dictionary = main.sim.get_economy(int(_g["id"]))
+	var weather := 0
 	# Weather answers a drought or a flood sooner than any change to the land.
 	for p in society().get("problems", []):
 		if int(p["id"]) == int(_g.get("problem", -1)) and int(p["stage"]) in [1, 2] and String(p["kind_name"]) in ["drought", "flood"]:
 			var tool := 0 if String(p["kind_name"]) == "drought" else 1
+			weather += 1
 			box.add_child(choice("Send rain" if tool == 0 else "Clear the skies", "Choose where on the map" if main.free_play() else "Choose where on the map. Its price grows with the people it touches", "" if main.free_play() else "%s+ Mana" % Part2Hud.mana_price(main.tool_cost(tool)),
 				func(): main.choose_weather(tool, int(_g["id"])), ShellTheme.MANA))
+	# A camp beside a larger one has its own forecast, not its neighbour's.
+	if int(site.get("group", -1)) != int(_g["id"]):
+		for r in site.get("rows", []):
+			if r["add"].get("has_food", false):
+				r["add"] = main.sim.plan_resource(int(r["kind"]), int(r["good"]), true, dir, 0, 0.0, int(_g["id"]))
+	if not main.free_play():
+		box.add_child(small("You have %s Mana and %d Acumen." % [Part2Hud.mana_held(float(society().get("mana", 0.0))), int(society().get("acumen", 0))]))
 	var picks := suggestions(site, ec, int(_g.get("problem", -1)) >= 0)
-	for pick in picks.slice(0, 3 if box.get_child_count() < 2 else 2):
-		box.add_child(plan_choice(pick["plan"], pick["why"], site))
+	picks = picks.slice(0, 3 if weather == 0 else 2)
+	# What can be done now comes before what must wait.
+	for can in [true, false]:
+		for pick in picks.filter(func(p): return bool(p["plan"].get("affordable", false)) == can):
+			box.add_child(plan_choice(pick["plan"], pick["why"], site))
 	box.add_child(choice("Any other change to this land", "Forest, ore, salt, fish, soil and wild kinds, given or taken away", "",
 		func(): shell.open("land", {"group": int(_g["id"]), "direction": dir})))
-	box.add_child(choice("Help its people", "A Great Person born here, a rite or a project", "" if main.free_play() else "%d Acumen" % int(society().get("acumen", 0)),
-		func(): main.ui.part2.open_acumen_at(int(_g["id"]), 0), ShellTheme.ACUMEN))
+	box.add_child(choice("Help its people", "A Great Person born here, a rite or a project. " + ("Choose one to see what it does" if main.free_play() else "Each has its own price"),
+		"" if main.free_play() else acumen_from(society()),
+		func(): main.ui.part2.open_acumen_at(int(_g["id"]), -1), ShellTheme.ACUMEN if int(society().get("acumen", 0)) >= cheapest(society()) else ShellTheme.LOSS))
+
+
+# The least any choice costs: what the way in may say as a price (the player's balance is not one).
+static func cheapest(so: Dictionary) -> int:
+	var least := int(so.get("peace_council_cost", 1))
+	for c in so.get("costs", []):
+		least = mini(least, int(c))
+	return least
+
+
+static func acumen_from(so: Dictionary) -> String:
+	return "From %d Acumen" % cheapest(so)
 
 
 func plan_choice(plan: Dictionary, why: String, site: Dictionary) -> Control:
 	var cost := float(plan.get("cost", 0.0))
 	var can: bool = plan.get("affordable", false)
-	var b := choice(deed(String(plan["name"]), String(site.get("place", ""))), why if can else why + ". Not enough Mana yet",
+	var b := choice(deed(String(plan["name"]), String(site.get("place", ""))), why if can else why.trim_suffix(".") + ". Not enough Mana yet",
 		"" if main.free_play() else "%s Mana" % Part2Hud.mana_price(cost), func(): shell.open("plan", {"plan": plan, "direction": site["direction"], "group": int(args.get("group", -1)), "place": String(site.get("place", ""))}),
 		ShellTheme.MANA if can else ShellTheme.LOSS)
 	return b
@@ -325,11 +375,28 @@ static func suggestions(site: Dictionary, ec: Dictionary, troubled: bool) -> Arr
 				continue
 		var touched: Array = plan.get("affected", [])
 		var why := sentence(String(touched[0]["how"])) if not touched.is_empty() else ""
+		if plan.get("has_food", false):   # the forecast knows better than the kind of change does
+			why = expected(plan)
+			weight += 4.0 * (float(plan["food_after"]) - float(plan["food_before"]))
+			if plan.get("hands", false):
+				weight *= 0.5
+			elif float(plan["food_after"]) - float(plan["food_before"]) < 0.01:
+				weight *= 0.1   # it would do nothing for them: anything else says more
 		if need != "":
 			why = need if why == "" else "%s. %s" % [need, why]
 		out.append({"plan": plan, "why": why, "weight": weight})
 	out.sort_custom(func(x, y): return x["weight"] > y["weight"])
 	return out
+
+
+# A change's effect on their food, in a line: how much, when, or why not yet.
+static func expected(plan: Dictionary) -> String:
+	var months := (float(plan["food_after"]) - float(plan["food_before"])) * 12.0
+	if months >= 0.25:
+		return "About %.1f months more food each, %s" % [months, String(plan["when"])]
+	if plan.get("hands", false):
+		return "Room to grow: the land would feed %s people, not %s. No more food soon" % [Part2Hud.num(plan["feeds_after"]), Part2Hud.num(plan["feeds_before"])]
+	return "Little change to their food"
 
 
 static func _lack(ec: Dictionary, k: String, good: String) -> String:
