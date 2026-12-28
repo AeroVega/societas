@@ -32,6 +32,12 @@ These are working concepts, not final art specifications or implementation commi
 
 All nine should look markedly different from ordinary neighboring terrain *and* from one another. Draw inspiration from remarkable natural landscapes, planetary geology and imaginative game biomes without copying a recognizable fictional setting. Distinct silhouettes, materials, color, movement, sound and scale matter more than high saturation alone.
 
+## Endemic wildlife (confirmed addition)
+
+Each legendary biome should support distinctive animal species that evolve to exploit its unusual conditions. Give each its own original visual identities, scale, behavior, diet, shelter, life cycle, ecological role and environmental limits. Their adaptations should tell the player why they belong in that place, rather than simply recoloring ordinary animals. For example, a prospective Lantern Marsh species might perceive or use bioluminescence, while animals in Glasswood might exploit unusual canopy food or mineral-rich soils. These examples are exploratory, not final creature designs.
+
+Do not populate legendary biomes with generic wildlife by default. Ordinary species may enter only where their habitat and ecological needs fit, especially at transitional boundaries. Endemic species are separate from the two-to-three legendary giant species guarantee: a rare biome may contain multiple distinctive ordinary-scale organisms. Their populations, survival, migration, extinction and any cultural meaning should arise from the same ecological simulation as other wildlife. If conditions disappear, endemic life may decline or vanish. Final creature rosters, asset work and mechanics are deferred until after PR #133.
+
 ## Future sprint boundary
 
 Once PR #133 is merged and the owner authorizes the sprint, inspect the revised landform, tectonic, hydrology, climate, ecology and presentation systems. Establish an initial catalogue and simulation rules that can be extended without adding nine disconnected rendering hacks. Design the regions to be visible and geographically coherent across zoom scales. Consider effects on flora, wildlife, settlement patterns, resources and how societies remember a place; avoid inventing a bonus or penalty for every region just because it is rare.
