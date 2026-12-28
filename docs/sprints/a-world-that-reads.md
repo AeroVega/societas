@@ -153,6 +153,8 @@ The held-out world was not used to find or tune the fix. It was in the reviewed 
 
 ## The land drawn anew (December 28)
 
+*The first ten rounds. [Five more](#new-land-and-five-more-rounds-december-28-later) followed, with new land.*
+
 Connie asked for a council score of 9 from all three reviewers in at most ten rounds, and opened the way the land is made to change. All ten rounds were used. **The target was not reached: the last scores are 6.5, 6 and 6.5, up from 5.5, 5 and 6.5 in the first round of this council.**
 
 | Delegate | 1 | 2 | 3 | 4 | 5 | 6 | 7 | 8 | 9 | 10 |
@@ -204,9 +206,43 @@ The scores stood still from round 5 on while the pictures went on changing. More
 - Not measured: how long the planet's chart takes to redraw while plates move, and motion while zooming.
 - The first run after a shader change has stalls of up to a second in flight. They were gone in the second run. One cold benchmark run stood still and was ended after eight minutes; seven later runs did not (see the working notes).
 
+## New land and five more rounds (December 28, later)
+
+Connie accepted the frame cost, allowed the simulated world to change, and asked for five more council rounds toward 9. All five were used. **9 was not reached: the last scores are 6, 6 and 7.** The best round was 12, with 6.5, 7 and 7.
+
+| Delegate | 11 | 12 | 13 | 14 | 15 |
+| --- | --- | --- | --- | --- | --- |
+| Claude Haiku 5.5 (high) | 6 | 6.5 | 6 | 6 | 6 |
+| Gemini Helium (medium) | 6.5 | 7 | 6.5 | 6 | 6 |
+| GPT-6 Luna (high) | 7 | 7 | 6.5 | 6.5 | 7 |
+
+In round 15 Luna gave beauty alone 7.5. The suite has 41 views. Its worlds were made again with the new generator and moved to places like the old ones, so these scores are not strictly comparable with rounds 1 to 10. The playtest world was kept as it was.
+
+[Six views after round 15](world-read/terrain-round-15.jpg).
+
+### What changed
+
+- **New worlds have new land.** `TerrainGenerator` now moves plates about before it raises the ground: old worn belts, young high ones, rifts, shelves and island arcs. **A seed gives a different planet than before.** Saves store their heights, so a saved world keeps its land.
+- **The tools.** Drawn rivers, valleys, ridges and bridges sway about the line and vary in width. Raised and sunk areas have a broken outline. Crater rims are uneven, and a river's bed always falls.
+- **The drawing.** Rare tablelands. Sea ice that comes apart into floes. A smooth white pack from orbit instead of a mottled one. Snow that ends along the relief. Deeper ground colours and stronger folds in the low views, which used to wash out. Salt pans with sharp shores. No sheen of silver on lakes from high up.
+
+### What the new land does to a history
+
+- The home of seed 1, the default planet, was dry and hard, and is now wet and mild. At the game's own resolution its people were in 24 places by year 150 and 97 by year 300. Now they are in 3 and 25. Seed 3, in 43 by year 300, is the nearest of the three seeds tried to what the default planet used to be.
+- Over 16 seeds at a coarser resolution nothing moved as a whole: 9 had at most ten places after 300 years before, 10 have now.
+- One rain at home used to be enough to earn the river gauge on 5 of 9 seeds. Now it is on 1 of 9. Not explained.
+- The Flame's puzzle (pass it on too early or too late and the family misses its goal) needs a hungry home. Those are rare on either land: 2 of 20 seeds before, and about a dozen of 204 now.
+
+### Still open
+
+- Reviewers still name thin rivers of even width, lakes that look cut out, straight edits in the old playtest world, plain polar caps, and valley patterns that repeat in the low views.
+- Scores have moved by no more than about a point since round 5, up and down. I would not expect more rounds of the same kind to reach 9.
+
+@@CHECKS@@
+
 ## Connie’s playtest
 
-For the new land: fly from orbit to the ground over mountains, a coast and the ice, and watch the hand-over between 340 and 130 km. Raise land from the sea, cut a strait and dig a basin, and judge whether the brushes feel right. Then judge the frame rate close up.
+For the new land: start a new world on the default seed and on seed 3, and judge the continents and whether the home is a place worth playing. Then fly from orbit to the ground over mountains, a coast and the ice, and watch the hand-over between 340 and 130 km. Raise land from the sea, cut a strait and dig a basin, and judge whether the brushes feel right. Then judge the frame rate close up.
 
 1. Compare the ridge and trough with the fresh sea. Follow the shelf to the lake and mountains. Look for angular patches, glare and sudden changes during zoom.
 2. Toggle clouds from orbit to the horizon. Pause at an impact for ten seconds. Turn N off in worldbuilding, enter Chronicles and toggle N again.

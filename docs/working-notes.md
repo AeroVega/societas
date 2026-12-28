@@ -211,6 +211,10 @@ Traps that have each cost someone a wasted round of work, for anyone changing or
 - A stroke and the cells under it must be read at the same strayed place (`DrawnLand::strayed`). Read apart, a smooth cliff turns into teeth.
 - A pixel half land and half frozen sea drew a white line round every frozen shore. The snow now runs over it.
 - The worn sheet laid narrower than about 20 km shows its hills in rows. Vary the stretch it is read from with noise, and damp the peaks.
+- `kShaderPadKm` (`sim_trade.cpp`) and `SHADER_PAD_KM` (`river_mask.gd`) must be the same number, and wide enough for `RIVER_LINE_KM` with its banks.
+- **A change to `TerrainGenerator`, `carved.cpp` or the tools' shapes moves every history** the tests are pinned to (about 20 tests in December). Some abort at a `REQUIRE` and print no `ERROR` line, and hide the tests after them in the same part: search the log for `failed: stopping` too. To pin one again, sweep seeds with a skipped test case that prints the property, eight or more processes at once. The Flame tests need a hungry home: seed 106 has one, and most seeds do not.
+- Before calling such a failure a moved history, run the same sweep on the old code. That is how the rarer river gauge was found (`docs/sprints/a-world-that-reads.md`).
+- A tint with fine noise all over the ice reads as cloud from orbit, and a tint by height in even steps reads as contour lines.
 - The first run after a change to a shader stalls for up to a second at a time in the flight and village benchmark segments. Run it again before you believe it.
 - One cold benchmark run stood still for eight minutes after `planet_ready`, before the age of life. It did not happen again in seven more runs, cold ones among them. Not explained: `_enter_part2` in `benchmark.gd` waits without a limit, and would wait for ever if a time jump began and ended within one long frame.
 
