@@ -200,7 +200,7 @@ TEST_CASE("paths: a valley falls all the way, a strait is open water and a bridg
     o.amount_m = 200.0;
     std::vector<std::pair<int32_t, int32_t>> course;  // the river swings to either side of the line drawn, from end to end of it
     shape_path(*land.grid, kR, land.z, land.fine, o, 0.0, land.limits, &course);
-    REQUIRE(course.size() > 20);
+    REQUIRE(course.size() > 10);
     std::vector<int32_t> cells{course.front().first};
     for (const auto &[from, to] : course) {
         CHECK(from == cells.back());

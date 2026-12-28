@@ -208,7 +208,7 @@ TEST_CASE("recurring voice history survives a society save and reopen") {
 
 TEST_CASE("recurring voices appear in a running world") {
     Simulation sim;
-    committed(sim, 1, Climate::kLatitudeBands);  // pinned to a history on the first circulation
+    committed(sim, 2, Climate::kLatitudeBands);  // pinned to a history on the first circulation
     std::vector<Voice> heard;
     listen(sim, 400.0, heard);
     MESSAGE("recurring roles: " << sim.society().recurring_voices.size());

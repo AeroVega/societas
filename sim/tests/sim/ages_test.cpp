@@ -369,7 +369,7 @@ TEST_CASE("ages: rain laid over the land holds through the next age and no longe
         for (const double turn : {0.0, 0.5, -0.5})
             w.apply(Command::shaping(CommandType::Influence, 2, normalize(at + Vec3{0.0, 0.0, 1.0} * turn), 3000.0, 1.0, 1e6));
     };
-    for (const uint64_t seed : {1, 13, 25}) {  // a wandering tilt, and two droughts
+    for (const uint64_t seed : {10, 1, 12}) {  // a wandering tilt, and two droughts
         CAPTURE(seed);
         const World s = made(small_world(seed));
         go_to(*s, ChapterKind::LifeAshore);

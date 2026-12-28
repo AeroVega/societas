@@ -88,7 +88,7 @@ TEST_CASE("geology: a worked ridge, its trade and memory survive burial and reop
 
 TEST_CASE("geology: save round-trips goods and keeps wild food separate") {
     WorldConfig cfg;
-    cfg.seed = 1;
+    cfg.seed = 2;  // (the first people of seed 1 live beside copper)
     cfg.grid_level = 4;
     cfg.climate_level = 3;
     cfg.use_presets = true;

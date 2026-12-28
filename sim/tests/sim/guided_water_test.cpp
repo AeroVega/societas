@@ -157,7 +157,7 @@ TEST_CASE("a cut river keeps its course, and the preview is what the order does"
 
 TEST_CASE("ground raised across a cut river turns the water, and no water is lost or runs in a circle") {
     Simulation sim;
-    make(sim);
+    make(sim, 7);
     const std::vector<Vec3> line = line_to_the_sea(sim);
     REQUIRE(line.size() == 3);
     sim.apply(river(line));

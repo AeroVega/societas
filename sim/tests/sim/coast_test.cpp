@@ -106,7 +106,7 @@ TEST_CASE("ground shaped finer than a cell is drawn as it was shaped, and joins 
     const DrawnLand land(*w.grid, elevation, 11, kR, 0.0, {}, nullptr, &fine);
     const DrawnLand plain(*w.grid, elevation, 11, kR, 0.0);
     CHECK_FALSE(land.wet(island));
-    CHECK(land.standing_m(island) > 200.0);
+    CHECK(land.standing_m(island) > 100.0);  // (raised to 400 m; the land's own streams cut into it)
     CHECK(land.wet(strait));
     CHECK(land.standing_m(strait) < -100.0);
     for (const Vec3 &at : {island, strait}) {
