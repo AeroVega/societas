@@ -749,6 +749,8 @@ static func is_society(index: int) -> bool:
 
 
 func set_overlay(index: int) -> void:
+	if index != overlay:
+		_set_surface("society_map_view", -1)
 	overlay = clampi(index, 0, SOCIETY + SOCIETY_VIEWS.size() - 1)
 	var want_smooth := _sh_smooth_true if overlay == 0 else _sh_smooth_full
 	if _smooth_material.shader != want_smooth:
@@ -759,6 +761,8 @@ func set_overlay(index: int) -> void:
 	_set_surface("overlay", overlay)
 	# Linear light: 0.03 shows as about a fifth of the day side once on screen.
 	_set_surface("night_level", 0.03 if overlay == 0 else 0.3)
+	if _horizon_material:
+		_horizon_material.set_shader_parameter("day_night", day_night_shown if overlay == 0 else 0.0)
 	_show_horizon()
 	_sync_clouds()
 
@@ -773,7 +777,8 @@ func set_air(on: float) -> void:
 
 func _show_horizon() -> void:
 	if _horizon_sky:
-		_horizon_sky.visible = overlay == 0 and _horizon_alt_ok and (_air_on < 0.999 or _horizon_aloft)
+		# Maps have even light and no air pass. Keep the dome behind the land.
+		_horizon_sky.visible = _horizon_alt_ok and (overlay != 0 or _air_on < 0.999 or _horizon_aloft)
 
 
 const HORIZON_SKY_TOP := 0.076   # altitudes in globe radii
@@ -855,6 +860,7 @@ func set_knowledge(texture: Texture2D, first_years: float, now_years: float, ste
 func set_society(texture: Texture2D, view: int) -> void:
 	_set_surface("society_map", texture)
 	_set_surface("society_map_soft", texture)
+	_set_surface("society_map_view", view)
 	for m in [_smooth_material, _smooth_solid_material, _cells_material] + _extra:
 		Palette.apply_society(m, view)
 
@@ -1051,7 +1057,7 @@ func set_sun(direction: Vector3, day_night: float) -> void:
 		_set_surface("day_night", day_night)
 		_cloud_material.set_shader_parameter("day_night", day_night)
 		_atmo_material.set_shader_parameter("day_night", day_night)
-		if _horizon_material != null:
+		if _horizon_material != null and overlay == 0:
 			_horizon_material.set_shader_parameter("day_night", day_night)
 		day_night_shown = day_night
 

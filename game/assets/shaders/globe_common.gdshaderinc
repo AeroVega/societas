@@ -77,6 +77,7 @@ uniform int overlay = 0;            // 0 true colour, 1 temperature, 2 rainfall,
 // its colours from Palette.SOCIETY (apply_society) and the peoples' colours.
 uniform sampler2D society_map : filter_nearest, repeat_enable;
 uniform sampler2D society_map_soft : filter_linear, repeat_enable;
+uniform int society_map_view = -1;  // the view encoded by the uploaded bytes
 uniform vec4 society_ramp[5];
 uniform vec4 society_kinds[16];
 uniform vec4 people_colors[12];
@@ -730,6 +731,11 @@ vec3 people_colour_of(float code) {
 }
 
 vec3 society_colour(float land, vec3 up) {
+	int view = overlay - 10;
+	vec3 col = mix(hardship_sea(), vec3(0.27, 0.28, 0.29), land);
+	// While the worker builds this layer, use the same neutral ground as
+	// unmapped cells. Another layer's bytes have a different meaning.
+	if (society_map_view != view) return col;
 	vec2 uv = hardship_uv(up);
 	// The picture's pixels (about 20 km) would show as squares close up: the sharp lookup
 	// wanders by up to a pixel with smooth noise, so edges between kinds follow wavy lines.
@@ -738,10 +744,8 @@ vec3 society_colour(float land, vec3 up) {
 	vec2 warp = vec2(value_noise(q), value_noise(q + vec3(7.3, 1.9, 4.7))) - 0.5;
 	vec4 px = texture(society_map, uv + warp * texel * 1.8);
 	vec4 soft = texture(society_map_soft, uv);
-	vec3 col = mix(hardship_sea(), vec3(0.27, 0.28, 0.29), land);
 	if (px.a < 0.5) return col;
 	vec3 k = society_land.rgb;
-	int view = overlay - 10;
 	if (view == 0) {
 		// Population: people per cell, log scale.
 		if (soft.r > 0.01) k = society_ramp_at(soft.r);

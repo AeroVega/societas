@@ -814,11 +814,14 @@ func _age_of_life() -> void:
 		_check(main.followed().is_empty(), "unfollowed, it leaves the list")
 	_act("society_view_1")
 	_check(main.globe.overlay == Globe.SOCIETY, "Alt+1 shows the population view")
+	_check(main.globe._surface_params.get("society_map_view") == -1, "the map waits for its own data")
 	await _wait_for(func(): return main._society_task < 0 and main._society_tex != null, 10.0)
 	_check(main._society_tex != null and main._society_tex.get_width() == main.SOCIETY_MAP_SIZE.x, "and its picture is built off the main thread")
+	_check(main.globe._surface_params.get("society_map_view") == 0, "the uploaded picture is for population")
 	# Living Resources: the tenth view, on Alt+0, shows where the wild ancestors grow.
 	_act("society_view_10")
 	_check(main.globe.overlay == Globe.SOCIETY + 9, "Alt+0 shows the crops and herds view")
+	_check(main.globe._surface_params.get("society_map_view") == -1, "crops never read the previous population picture")
 	var crops: PackedByteArray = main.sim.society_map(9, 64, 32)
 	var wild_px := 0
 	for i in range(0, crops.size(), 4):
