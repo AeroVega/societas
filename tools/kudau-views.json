@@ -1,0 +1,16 @@
+[
+  {"load":"<out>/storm_7.societas"},
+  {"setting":{"graphics":2,"show_clouds":true}}, {"quiet":true}, {"charted":false}, {"pause":true}, {"track":107526},
+  {"to_year":26.477}, {"pause":true}, {"to_year":26.489}, {"pause":true}, {"wait":1}, {"save":"<out>/kudau.societas"},
+  {"view":[-12,-130,3.2],"sun":42}, {"wait":1.5,"shot":"disc"},
+  {"view":[-12,-130,3.2],"sun":95}, {"wait":0.5,"shot":"half"},
+  {"storm":"cyclone","id":107526,"distance":0.74,"tilt":90,"heading":15,"sun":45}, {"wait":1,"shot":"orbit"},
+  {"storm":"cyclone","id":107526,"distance":0.36,"tilt":90,"heading":15,"sun":48}, {"wait":1,"shot":"core"},
+  {"storm":"cyclone","id":107526,"distance":0.205,"tilt":27,"heading":15,"sun":60}, {"wait":1,"shot":"slant"},
+  {"storm":"cyclone","id":107526,"distance":0.071,"tilt":35,"heading":15,"sun":57}, {"wait":1,"shot":"eye"},
+  {"storm":"cyclone","id":107526,"distance":0.37,"tilt":54,"heading":15,"sun":79}, {"wait":1,"shot":"dusk"},
+  {"setting":{"reduce_flashes":true}}, {"flash":true}, {"sun":140}, {"wait":1,"shot":"calm"}, {"flash":false},
+  {"view":[-16.8,-137.1,0.39,48],"sun":52}, {"wait":1,"shot":"high"},
+  {"setting":{"graphics":1}}, {"wait":1,"shot":"medium"},
+  {"setting":{"graphics":0}}, {"wait":1,"shot":"low"}
+]

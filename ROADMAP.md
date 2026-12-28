@@ -60,6 +60,7 @@ Remaining work from the [playtest review](docs/reviews/playtest-2026-12-13.md):
 
 ## 7. Support open-ended play
 
+- Add a photography and cinematic mode with a free camera, hidden gameplay UI and a frozen world. Allow stills to trade frame rate for more cloud samples, higher resolution, finer lighting and softer shadows beyond High. Pausing the simulation frees CPU time. The GPU still has to draw each frame.
 - Let players choose their own aspirations without requiring one winner or a single technological endpoint. Keep aspirations player-led. The age of life and the naming of the first people explain how worldbuilding shaped the starting conditions. Part 2 inherits those conditions without calling back to the player's Part 1 edits.
 - Develop rewards and consequences that make interventions matter across long periods, while preserving the rule that the player changes physical conditions rather than placing or commanding people.
 

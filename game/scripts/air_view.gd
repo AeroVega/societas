@@ -8,8 +8,7 @@
 # from a small picture of the storm tables (air_field.gdshader), so a storm keeps its place and its edge.
 # A cast has a place too: its weather is drawn over the land it reaches, with an edge (LOOKS), in place of
 # the storm it is in the tables, and a drought dries the air over its own.
-# The cloud opens round the pointer, the place looked at and the place whose page is open, and none
-# of a cast shows from high altitude (WEATHER_KM); weather_marks.gd marks it on the map there.
+# Readability comes from thinning the whole deck during descent.
 # Nothing reads any of it back.
 class_name AirView
 extends MeshInstance3D
@@ -89,9 +88,6 @@ var _want_own := 0.0
 var _area := {}                             # the cast or drought drawn: key, dir, radius_km, look, on
 var _want_area := {}
 var _area_on := 0.0
-var _page := [-1, 0, Vector3.ZERO]
-var _open := [0.0, 0.0, 0.0]                # how far the weather has opened round the view's middle, the pointer, the page's place
-var _open_at := [Vector3.ZERO, Vector3.ZERO, Vector3.ZERO]
 var _field: SubViewport
 var _field_mat: ShaderMaterial
 var _wind := Vector2(-1.0, 0.0)             # the wind over the land looked at (east, north), km of cloud a second
@@ -308,7 +304,6 @@ func update(sun: Vector3, day_night: float, altitude: float) -> void:
 	RenderingServer.global_shader_parameter_set("u_air_look", Vector4(maxf(cloudy, 0.0), 0.0 if _no_rain else float(look.get("rain", 0.0)),
 		0.0 if _no_rain or field > 0.0 else _own_rain * seen,
 		maxf(float(look.get("clear", 0.0)), 1.0 if look.has("rain") else 0.0)))
-	_open_up(eye, seen)
 	var day := smoothstep(-0.14, 0.12, main.rig.target.dot(sun)) if day_night > 0.5 else 1.0
 	var lean := _lean()
 	var gale := smoothstep(GALE_MS.x, GALE_MS.y, wind_ms()) * smoothstep(0.2, 0.6, mood.y)
@@ -511,50 +506,6 @@ func _areas() -> Array:
 			out.append({"key": "drought %d" % int(p["id"]), "dir": p["direction"], "radius_km": maxf(float(p["radius_km"]) * 1.4, 60.0), "look": DROUGHT,
 				"on": 1.0 if int(p["stage"]) == 2 else 0.7, "first": 0.3})
 	return out
-
-
-# The cloud opens round what the player looks at, so a storm never hides the place it falls on.
-func _open_up(eye: Vector3, seen: float) -> void:
-	var weather := maxf(_area_on * float(_area.get("look", {}).get("rain", 0.0) > 0.0), maxf(_own_rain, _near_rain)) * seen
-	weather *= smoothstep(4.0, 9.0, _height)      # from under the cloud nothing stands before the land
-	if weather <= 0.01:
-		_mat.set_shader_parameter("clearing_on", Vector3.ZERO)
-		main.globe.set_shell_opening(PackedVector4Array(), Vector3.ZERO)
-		return
-	var places := [main.rig.target * main.rig._pivot_shown, Vector3.ZERO, Vector3.ZERO]
-	if main._pointer_on_map() and main.is_inside_tree() and main.ui.visible:
-		places[1] = main.pick(main.get_viewport().get_mouse_position())
-	places[2] = main.weather_target if main.weather_target != Vector3.ZERO else _page_place()
-	var reach := [0.30, 0.13, 0.16]        # in radians of the view: a fair part of it round the middle, less round the pointer
-	var ways := PackedVector4Array()
-	var on := Vector3.ZERO
-	var world := PackedVector4Array()
-	var rate := 1.0 - exp(-get_process_delta_time() * 5.0)
-	for i in 3:
-		var there: bool = places[i] != Vector3.ZERO
-		if there:
-			_open_at[i] = places[i] if _open[i] < 0.02 or i != 1 else (_open_at[i] as Vector3).lerp(places[i], rate)
-		_open[i] = lerpf(_open[i], 1.0 if there else 0.0, rate if i > 0 else 1.0)
-		var d := (_open_at[i] as Vector3) - eye
-		var w := d.normalized()
-		ways.append(Vector4(w.dot(_east), w.dot(_up), w.dot(_up.cross(_east)), reach[i]))
-		world.append(Vector4(w.x, w.y, w.z, reach[i]))
-		on[i] = _open[i] * weather * (0.85 if i == 0 else 1.0)
-	_mat.set_shader_parameter("clearing", ways)
-	_mat.set_shader_parameter("clearing_on", on)
-	# From high up a storm is looked at, not through.
-	main.globe.set_shell_opening(world, on * Vector3(1.0, 0.45, 1.0) * (1.0 - smoothstep(30.0, 80.0, _height)))   # (softly round the pointer: a hole in a white deck shows)
-
-
-# Where the settlement whose page is open stands, looked up again now and then: it may move.
-func _page_place() -> Vector3:
-	var id: int = main.ui.shell.place_shown() if main.ui.visible else -1
-	if id < 0:
-		_page = [-1, 0, Vector3.ZERO]
-	elif _page[0] != id or Time.get_ticks_msec() - int(_page[1]) > 1000:
-		var g: Dictionary = main.sim.get_group(id)
-		_page = [id, Time.get_ticks_msec(), Vector3.ZERO if g.is_empty() else main.society_view.village_site(g)]
-	return _page[2]
 
 
 # The lights in the winter sky: every clear night toward the poles, and now and then a faint one far

@@ -43,22 +43,17 @@ global uniform float u_camera_altitude;
 // (air_view.gd, Globe.set_shell_handover).
 uniform float shell_share = 1.0;
 uniform float shell_fair = 1.0;   // how much of the ordinary cloud the shell draws: the air pass has it close down
-// Close down, the shell opens round what the player looks at, as the air pass's clouds do
-// (AirView._open_up): ways from the camera in the world, the reach of each, and how far it has opened.
-uniform vec4 shell_ways[3];
-uniform vec3 shell_opened = vec3(0.0);
-
 #include "res://assets/shaders/sky_storms.gdshaderinc"
+#include "res://assets/shaders/cloud_body.gdshaderinc"
 
 varying float v_cloud;
 varying vec2 v_wind;
 varying vec4 v_air;
 varying float v_cold_sea;
-varying vec3 sphere_dir;
+varying vec3 shell_point;
 
 void vertex() {
 	int id = int(CUSTOM0.x + 0.5);
-	sphere_dir = normalize(VERTEX);
 	// Relief is drawn many times too high and would stick out through the shell: it is lifted over what comes
 	// near it (a smoothed height: this vertex and a few round it, through the mesh's own spacing). Close down it
 	// clears the ground by less, and is never lifted to the camera, which would hide it from above.
@@ -66,7 +61,8 @@ void vertex() {
 	float stands = max(ground.r - ocean_level, 0.0) * exaggeration / radius_m;
 	float margin = mix(0.0025, 0.006, smoothstep(0.075, 0.22, u_camera_altitude));
 	float raised = min(max(stands + margin - (shell - 1.0), 0.0), max(u_camera_altitude * 0.8 - (shell - 1.0), 0.0));
-	VERTEX = sphere_dir * (shell + raised);
+	VERTEX = normalize(VERTEX) * (shell + raised);
+	shell_point = VERTEX;
 	float two = fetch_d(id).r;   // two covers in one number (SimCore::ease_seasons)
 	float from = floor(two / 45.0);
 	v_cloud = mix(from, two - 45.0 * from, cover_shown) / 44.0;
@@ -151,7 +147,14 @@ vec4 over(vec4 acc, vec3 c, float a) {
 }
 
 void fragment() {
-	vec3 up = normalize(sphere_dir);
+	// The raster mesh clears the exaggerated terrain. Re-intersect the
+	// view ray with the weather itself so moving that mesh cannot move an eye.
+	vec3 ray = normalize(transpose(mat3(MODEL_MATRIX)) * mat3(INV_VIEW_MATRIX) * VIEW);
+	float middle = min(shell, 1.0 + (max(ocean_level, 0.0) * exaggeration + 9000.0) / radius_m);
+	float along = dot(shell_point, ray);
+	float gap = dot(shell_point, shell_point) - middle * middle;
+	float chord = sqrt(max(along * along - gap, 0.0));
+	vec3 up = normalize(shell_point - ray * (gap / max(along + chord, 0.001)));
 	vec3 east = east_at(up);
 	vec3 north = cross(up, east);
 	vec3 wind = east * v_wind.x + north * v_wind.y;
@@ -171,12 +174,12 @@ void fragment() {
 	toward /= max(length(toward), 0.25);
 	float low_sun = 1.0 / clamp(sun_h + 0.10, 0.10, 1.0);
 
-	Sky storm = Sky(0.0, 0.0, 0.0, 0.0, 0.0, 0.5, 0.0, 0.0, 0.0, 0.0, 0.0, vec3(0.0), 0.0, 0.5, 0.0, 0.0, 0.0);
+	Sky storm = empty_sky();
 	if (cloud_amount > 0.0) {
 		vec2 sph = flow_phases(34.0);
 		float sw = abs(1.0 - 2.0 * sph.x);
-		storm = storms_at(up, toward * clamp(length(fwidth(up)) * 6.0, 0.0006, 0.0017) * min(low_sun, 3.5), sph * drift,
-				mix(0.0, sw, drift), length(fwidth(up)), sky_detail);
+		storm = storms_at(up, toward * 9000.0 / radius_m * min(low_sun, 3.5), sph * drift,
+				mix(0.0, sw, drift), length(fwidth(up)), sky_detail, true);
 	}
 
 	// Compute cloud density first with exact hierarchical bounds so clear sky
@@ -218,7 +221,7 @@ void fragment() {
 		if (density > 0.0 || day_night > 0.01) {
 			float beside;
 			// (The step toward the sun follows the pixel, so that finer lumps are lit close up.)
-			float reach = clamp(px * 6.0, 0.0005, 0.0022);
+			float reach = clamp(px * 6.0, 0.00065, 0.0022);
 			float step_on = reach * min(low_sun, 3.0);
 			float shadow = cloud_at(pa + toward * step_on, pb + toward * step_on, tw, w, cover, cells, closed, false, fine_lit, beside);
 			relief = (height - beside) * 36.0 * pow(0.0022 / reach, 0.6);
@@ -256,7 +259,8 @@ void fragment() {
 		light *= mix(vec3(1.0), vec3(1.16, 0.86, 0.66), evening);
 		vec3 lit_c = mix(vec3(0.012, 0.016, 0.03), light, day);
 		float night = 1.0 - day;
-		float limb = clamp(dot(NORMAL, VIEW), 0.0, 1.0);
+		float limb = clamp(dot(up, ray), 0.0, 1.0);
+		float detail = smoothstep(0.50, 1.0, sky_detail);
 		// How solid the cloud is from this height, and how much more of it lies along a slanting look: cover
 		// rises toward the limb, and only the last sliver of the rim fades, so that no hard edge shows.
 		float thin_by = mix(near_thin, 1.0, smoothstep(THIN_FULL, THIN_NONE, u_camera_altitude)) * held_thin;
@@ -283,43 +287,38 @@ void fragment() {
 			c += vec3(0.017, 0.024, 0.042) * night * density * day_night;
 			// Under a storm's shadow.
 			c *= 1.0 - 0.25 * cast_storm * day;
-			float a = min(density * 0.93 + 0.07 * smoothstep(0.75, 0.97, density), 1.0);
-			a = 1.0 - pow(1.0 - a, slant_path);
+			float a = 1.0 - pow(1.0 - density, slant_path);
+			if (detail > 0.0 && storm_cloud < 0.95) {
+				vec3 body = cloud_body(up, ray, density, 0.10 + 0.24 * stands, px, vec4(0.0), 0.0, detail);
+				c *= mix(1.0, clamp(0.90 + 0.77 * body.z, 0.48, 1.22), 1.0 - smoothstep(0.60, 0.95, storm_cloud));
+				a = mix(a, body.x, 0.65 * (1.0 - smoothstep(0.6, 0.95, storm_cloud)));
+			}
 			acc = over(acc, c, a * cloud_amount * thin_by * rim_fade);
 		}
 		if (cloud_amount > 0.0) {
 			// The storms stay plainer than the fair-weather cloud when it thins close up, so that they read.
 			float storm_near = mix(1.0, thin_by, 0.4);
+			storm_near *= mix(0.46, 1.0, smoothstep(25000.0, 120000.0, u_camera_altitude * radius_m));
 			// Dust: a tan wall low over the ground.
 			if (storm.dust > 0.0) {
 				vec3 tan_c = mix(vec3(0.34, 0.18, 0.08), vec3(0.80, 0.57, 0.33), storm.dust_tone);
-				acc = over(acc, tan_c * mix(vec3(0.012, 0.014, 0.022), light, day), storm.dust * 0.96 * cloud_amount * storm_near);
+				acc = over(acc, tan_c * mix(vec3(0.012, 0.014, 0.022), light, day), storm.dust * 0.96 * cloud_amount * storm_near * rim_fade);
 			}
 			// The storms' thick cloud: whiter the higher it stands, shaded on the side away from the sun.
 			if (storm_cloud > 0.0) {
-				float slope = clamp((tall - storm.shade_top) * 5.0, -1.0, 1.0) * day_night;
-				float hollow = smoothstep(0.55, 0.05, tall);
-				vec3 c = mix(vec3(0.80, 0.83, 0.90), vec3(0.97, 0.968, 0.962), smoothstep(0.15, 0.95, tall));
-				c *= 1.0 - 0.08 * hollow;
-				c *= mix(vec3(0.62, 0.69, 0.83), vec3(1.05, 1.025, 0.99), smoothstep(-0.9, 0.55, slope));
-				// The lumps, bright toward the sun and blue-grey behind, darker in the troughs between.
-				// (From far off the small lumps would only speckle: their light comes up as the eye comes down.)
-				float near_lumps = 1.0 - smoothstep(0.00022, 0.00060, px);
-				float bumps = storm.bump * mix(0.75, 1.20, near_lumps);
-				bumps *= day_night / sqrt(1.0 + bumps * bumps);  // (A hard limit leaves flat patches that look like holes.)
-				c *= mix(vec3(1.0), bumps > 0.0 ? vec3(1.10, 1.08, 1.05) : mix(vec3(0.62, 0.66, 0.74), vec3(0.50, 0.55, 0.65), near_lumps), abs(bumps));
-				c *= clamp(mix(0.88, 0.83, near_lumps) + (storm.lump - 0.52) * mix(0.60, 1.30, near_lumps), 0.58, 1.05);
-				c *= lit_c;
-				// By night thick cloud is a dim blue-grey, and the eye a dark hole in it.
-				c += vec3(0.045, 0.062, 0.104) * night * day_night * (0.25 + 0.75 * tall) * (0.45 + 0.55 * storm.deep) * (0.75 + 0.5 * storm.lump);
-				float a = min(storm_cloud * mix(mix(0.86, 0.99, storm.deep), 1.02, smoothstep(0.80, 0.97, storm_cloud)), 1.0);
-				a = 1.0 - pow(1.0 - a, slant_path);
-				acc = over(acc, c, a * cloud_amount * storm_near * rim_fade);
+				vec3 body = cloud_body(up, ray, storm_cloud, clamp(tall, 0.0, 1.0),
+						px, storm.origin, storm.open_eye, detail);
+				float slope = clamp((tall - storm.shade_top) * 1.1 + storm.bump * 0.52, -1.0, 1.0);
+				float light_on = 0.17 + 0.57 * body.y + 0.64 * body.z + 0.50 * (storm.lump - 0.5);
+				light_on += slope * 0.38 * day_night;
+				vec3 c = mix(vec3(0.115, 0.17, 0.27), vec3(1.09, 1.07, 1.035), smoothstep(-0.08, 1.12, light_on)) * lit_c;
+				c += vec3(0.045, 0.062, 0.104) * night * day_night * (0.25 + 0.75 * body.y) * (0.45 + 0.55 * storm.deep);
+				acc = over(acc, c, body.x * cloud_amount * storm_near * rim_fade);
 			}
 			// High cirrus: thin, the sea shows through.
 			if (storm.thin > 0.002) {
 				vec3 c = vec3(0.90, 0.93, 0.99) * lit_c + vec3(0.018, 0.026, 0.046) * night * day_night;
-				acc = over(acc, c, storm.thin * 0.60 * cloud_amount * storm_near);
+				acc = over(acc, c, storm.thin * 0.75 * cloud_amount * storm_near * rim_fade);
 			}
 		}
 		// Ash: shreds drifting downwind, dense over the vent. Eruption columns
@@ -372,20 +371,11 @@ void fragment() {
 		// The sea's glint is far brighter than white: where it lies, what cloud there is counts for more, so
 		// that thin cloud lets it through dimmed and no white ball stands on top of the clouds.
 		if (alpha > 0.0) {
-			vec3 eye_at = (inverse(MODEL_MATRIX) * INV_VIEW_MATRIX * vec4(VIEW, 0.0)).xyz;
-			float glint = pow(max(dot(up, normalize(sun_dir + normalize(eye_at))), 0.0), 40.0) * day * thin_by;
+			float glint = pow(max(dot(up, normalize(sun_dir + ray + vec3(1e-6))), 0.0), 40.0) * day * thin_by;
 			alpha = 1.0 - pow(max(1.0 - alpha, 0.0), 1.0 + 9.0 * glint);
 		}
 		alpha *= opacity;
-		alpha *= shell_share;
-		if (shell_opened.x + shell_opened.y + shell_opened.z > 0.0) {
-			vec3 way = normalize((INV_VIEW_MATRIX * vec4(VERTEX, 1.0)).xyz - CAMERA_POSITION_WORLD);
-			float opened = 0.0;
-			for (int i = 0; i < 3; i++) {
-				opened = max(opened, shell_opened[i] * (1.0 - smoothstep(0.05, 1.15, length(way - shell_ways[i].xyz) / max(shell_ways[i].w, 1e-3))));
-			}
-			alpha *= 1.0 - 0.75 * opened;
-		}
+		alpha *= shell_share * smoothstep(0.0, 0.055, chord);
 		ALBEDO = acc.a > 1e-4 ? acc.rgb / acc.a : vec3(0.0);
 		ALPHA = alpha;
 	}

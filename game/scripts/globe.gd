@@ -629,6 +629,7 @@ func update_data(sim: RefCounted, state: Dictionary) -> void:
 	var radius_m: float = params.get("radius_km", 6371.0) * 1000.0
 	var ocean: float = params.get("ocean_level_m", 0.0)
 	var relief: Dictionary = state.get("relief", {})
+	var radius_changed := _radius_m != radius_m
 	_radius_m = maxf(radius_m, 1000.0)
 	_ocean_level_m = ocean
 	_max_elev_m = float(relief.get("max_height_m", 15000.0))
@@ -636,7 +637,7 @@ func update_data(sim: RefCounted, state: Dictionary) -> void:
 	_set_surface("ocean_level", ocean)
 	_set_surface("radius_m", radius_m)
 	_set_surface("exaggeration", exaggeration_now)
-	if _cloud_ocean_sent != ocean:
+	if _cloud_ocean_sent != ocean or radius_changed:
 		_cloud_ocean_sent = ocean
 		_cloud_material.set_shader_parameter("ocean_level", ocean)
 		_cloud_material.set_shader_parameter("radius_m", radius_m)
@@ -791,12 +792,6 @@ func set_shell_handover(share: float, radius: float, camera: float, fair: float)
 		_clouds_inside = inside
 		for entry in _cloud_tiles:
 			(entry["node"] as MeshInstance3D).visible = not inside and not bool(entry["horizon_culled"])
-
-
-func set_shell_opening(ways: PackedVector4Array, on: Vector3) -> void:
-	if on != Vector3.ZERO:
-		_cloud_material.set_shader_parameter("shell_ways", ways)
-	_cloud_material.set_shader_parameter("shell_opened", on)
 
 
 # The climate and weather preview shows one of its maps in place of the sky.

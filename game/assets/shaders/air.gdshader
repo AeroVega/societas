@@ -30,8 +30,6 @@ uniform float aurora = 0.0;           // how strongly the northern (or southern)
 
 uniform float warm = 0.0;              // a cast that warms the land gilds the light, one that cools it pales it
 uniform float clear = 0.0;             // air washed of its haze
-uniform vec4 clearing[3];             // where the weather opens for the player: a way from the camera, and the angle it reaches
-uniform vec3 clearing_on = vec3(0.0); // how far each has opened
 uniform float field_rain = 0.0;       // the hardest rain of the storms round the view, 0..1
 uniform float gale = 0.0;             // how hard it blows where the camera looks, 0..1
 uniform vec2 gale_way = vec2(1.0, 0.0);   // and toward where, along the air frame's x and z
@@ -56,16 +54,6 @@ float to_height(float h0, float dy, float h, bool from_above) {
 	float disc = dy * dy - 4.0 * a * c;
 	if (disc <= 0.0) return 1e6;
 	return from_above ? 2.0 * c / max(-dy + sqrt(disc), 1e-6) : -2.0 * c / max(dy + sqrt(disc), 1e-6);
-}
-
-// How far the weather opens along a ray: round the pointer, the place looked at and the place selected.
-float opened(vec3 d) {
-	float open = 0.0;
-	for (int i = 0; i < 3; i++) {
-		if (clearing_on[i] <= 0.0) continue;
-		open = max(open, clearing_on[i] * (1.0 - smoothstep(0.35, 1.0, length(d - clearing[i].xyz) / clearing[i].w)));
-	}
-	return open;
 }
 
 // `coarse` 0..1 leaves out what is too small to see at a distance.
@@ -486,7 +474,8 @@ void fragment() {
 	vec4 mood = u_air_mood;
 
 	float cloud_t;
-	float open = opened(d);
+	// Thin the whole deck as we come down. Do not cut a window round the cursor.
+	float open = 0.50 * smoothstep(4.0, 10.0, u_air_at.y) * smoothstep(0.03, 0.38, -d.y);
 	vec4 cloud = clouds(d, t, grain, open, cloud_t);
 	vec4 wall = dust_wall(d, t, grain);
 	if (wall.a > 0.0) {

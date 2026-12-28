@@ -38,8 +38,15 @@ struct Sky {
 	float lump;       // and its height, 0 to 1
 	float feed;       // where a system gathers the ordinary cloud to itself
 	float cells;      // cold air behind a front: the ordinary cloud breaks into cells and streets
+	vec4 origin;      // dominant storm's direction and eye radius in km
+	float open_eye;   // how far the wall has opened
 	float charge;     // a strong lightning storm's, smooth: the steady glow with Reduce flashes on
 };
+
+Sky empty_sky() {
+	return Sky(0.0, 0.0, 0.0, 0.0, 0.0, 0.5, 0.0, 0.0, 0.0, 0.0, 0.0, vec3(0.0), 0.0, 0.5, 0.0, 0.0,
+			vec4(0.0), 0.0, 0.0);
+}
 
 // Smooth billows (r) and cells (g) from the clouds' volume.
 vec2 sky_noise(vec3 p) {
@@ -80,8 +87,8 @@ float storm_broad(int kind, vec2 p, float turned, float shape, float radius, flo
 // Every storm that reaches `up`. `toward`: a short step toward the sun along the surface (radians, a tangent
 // vector), for heights and shadows. `ph`, `w`: the two drifting copies and their blend. `px`: a pixel's size
 // (radians), so that grain finer than it is left out.
-Sky storms_at(vec3 up, vec3 toward, vec2 ph, float w, float px, float detail) {
-	Sky s = Sky(0.0, 0.0, 0.0, 0.0, 0.0, 0.5, 0.0, 0.0, 0.0, 0.0, 0.0, vec3(0.0), 0.0, 0.5, 0.0, 0.0, 0.0);
+Sky storms_at(vec3 up, vec3 toward, vec2 ph, float w, float px, float detail, bool volume) {
+	Sky s = empty_sky();
 	float held = 0.0;         // a sky the player holds clear opens the storms over it too
 	if (storm_count == 0) return s;
 	float lon = atan(-up.z, up.x);
@@ -197,10 +204,10 @@ Sky storms_at(vec3 up, vec3 toward, vec2 ph, float w, float px, float detail) {
 		float reach = (kind == 2 ? 0.45 : kind == 4 ? 0.5 : 1.0) * ragged * min(1.0, 0.11 / radius);
 		vec2 push = vec2(big - 0.45, big2 - 0.45) * 0.085 * reach + vec2(mid.r - 0.45, mid.g - 0.5) * 0.018 * reach * fine;
 		vec2 pw = p + push;
-		// A cyclone's eye is drawn here: 25 to 50 km across whatever the storm's size, and only in a hurricane
-		// (winds of 33 m/s and more).
+		// The eye opens gradually around hurricane strength. Its reference diameter is 25 to 50 km.
 		float wind = texelFetch(storm_rows, ivec2(4, row), 0).x;
-		float eye_r = (12.5 + 12.5 * way.w) * 1000.0 / (radius_m * radius);
+		float eye_km = 12.5 + 12.5 * way.w;
+		float eye_r = eye_km * 1000.0 / (radius_m * radius);
 		float gate = smoothstep(31.0, 37.0, wind);
 		vec4 f = kind == 0 ? storm_cyclone_body(pw, turn.w, way.w, strength, eye_r) : storm_shape(kind, pw, turn.w, way.w, strength);
 
@@ -224,6 +231,7 @@ Sky storms_at(vec3 up, vec3 toward, vec2 ph, float w, float px, float detail) {
 		float thin = 0.0;
 		float relief = bumpy;
 		float lump = lumpy;
+		float eye_open = 0.0;
 		float solid = smoothstep(0.0, 0.25, f.x);
 		if (kind == 0) {
 			float core = smoothstep(0.50, 0.90, f.z) * (1.0 - smoothstep(0.22, 0.44, r)) * (1.0 - 0.7 * dying);
@@ -244,9 +252,17 @@ Sky storms_at(vec3 up, vec3 toward, vec2 ph, float w, float px, float detail) {
 			vec2 sd = sunward / max(length(sunward), 1e-5);
 			vec2 ps = p + sd * 0.035;
 			float rs = length(ps);
-			float swell = sin(3.0 * (atan(p.y, p.x) + 2.0 * log(max(r, 0.05)) - turn.w) + 3.5 * big);
-			float swell_on = sin(3.0 * (atan(ps.y, ps.x) + 2.0 * log(max(rs, 0.05)) - turn.w) + 3.5 * big);
-			float swells = smoothstep(0.06, 0.16, r) * (1.0 - smoothstep(0.35, 0.65, r));
+			float tight = 1.4 + 1.5 * storm_hash(way.w * 31.0 + 1.0);
+			float phase = 3.5 * big + 1.6 * (big2 - 0.45) + 0.9 * (mid.r - 0.45);
+			float swell = sin(3.0 * (atan(p.y, p.x) + tight * log(max(r, 0.03)) - turn.w) + phase);
+			float swell_on = sin(3.0 * (atan(ps.y, ps.x) + tight * log(max(rs, 0.03)) - turn.w) + phase);
+			float swells = smoothstep(0.04, 0.12, r) * (1.0 - smoothstep(0.35, 0.65, r))
+					* (1.0 - young) * (1.0 - dying) * strength;
+			swells *= 0.50 + 0.50 * smoothstep(0.21, 0.57, broad + 0.30 * cos(side_of + r * 4.0));
+			// Embedded convection rises in broken arcs along the rainbands.
+			float trough = smoothstep(-0.55, 0.94, -swell + 1.2 * (0.5 - broad));
+			high *= 1.0 - swells * (0.10 + 0.36 * trough);
+			d *= 1.0 - swells * trough * (0.14 + 0.46 * smoothstep(0.16, 0.44, r));
 			float here_r = length(p + push);
 			float on_r = length(p + push + sd * 0.012);
 			float wall_h = smoothstep(eye_r * 0.8, eye_r * 2.0, here_r) * (1.0 - 0.6 * smoothstep(0.07, 0.18, here_r));
@@ -254,7 +270,7 @@ Sky storms_at(vec3 up, vec3 toward, vec2 ph, float w, float px, float detail) {
 			relief = bumpy * (1.15 - 0.20 * core) + (swell - swell_on) * 0.45 * swells + (wall_h - wall_on) * 1.3 * gate;
 			high += 0.24 * wall_h * gate * (1.0 - smoothstep(0.07, 0.17, here_r));
 			// The troughs between the bands lie darker.
-			lump = mix(lumpy, 0.52 + 0.24 * swell + (lumpy - 0.5) * 0.5 + 0.25 * over_top, swells);
+			lump = mix(lumpy, 0.53 + 0.17 * swell + (lumpy - 0.5) * 0.75 + 0.25 * over_top, swells);
 			// A smooth veil of high cloud under the lumps, so that the edge is not all dots.
 			thin = smoothstep(0.02, 0.55, f.x) * 0.42 * strength * (1.0 - d) * (1.0 - 0.7 * dying) * (1.0 - 0.8 * young)
 					* (0.25 + 0.95 * smoothstep(0.30, 0.68, mid.g * 0.55 + big * 0.45 + 0.4 * (lumpy - 0.5)));
@@ -262,10 +278,10 @@ Sky storms_at(vec3 up, vec3 toward, vec2 ph, float w, float px, float detail) {
 			float th = atan(p.y, p.x);
 			float u = th - 1.1 * log(max(r, 0.05)) + turn.w * 0.3;
 			float out_of = smoothstep(0.28, 0.55, r) * (1.0 - smoothstep(0.75, 1.35, r));
-			if (out_of > 0.0 && detail > 0.6) {
+			if (out_of > 0.0) {
 				float wisp = sky_noise(vec3(cos(u) * 0.75, sin(u) * 0.75, r * 0.9 - flow_time * drift * 0.002 + way.w * 3.0)).r;
 				float side = 0.55 + 0.45 * cos(th - way.w * 23.0);
-				thin = max(thin, smoothstep(0.36, 0.84, wisp + 0.2 * (mid.r - 0.45)) * out_of * side * strength * (0.2 + smoothstep(0.3, 0.7, big)) * 0.55);
+				thin = max(thin, smoothstep(0.36, 0.84, wisp + 0.2 * (mid.r - 0.45)) * out_of * side * strength * (0.42 + smoothstep(0.3, 0.7, big)) * 0.70);
 			}
 			// The eye: a circle bent by two or three slow waves, the wall falling into it over a quarter of its
 			// width, bright where it faces the sun and blue-grey where it faces away, and a faint low swirl on
@@ -279,7 +295,10 @@ Sky storms_at(vec3 up, vec3 toward, vec2 ph, float w, float px, float detail) {
 			float facing = -dot(p / max(er, 1e-5), sd);
 			relief = mix(relief, facing * 1.1 - 0.1, wall_face);
 			lump = mix(lump, 0.56, wall_face * 0.7);
-			if (in_eye > 0.0) {
+			if (volume) {
+				eye_open = gate * (1.0 - smoothstep(0.24, 0.40, r));
+				thin *= 1.0 - in_eye;
+			} else if (in_eye > 0.0) {
 				float swirl = 0.5 + 0.5 * sin(2.0 * eth + 5.0 * bent / eye_r - turn.w * 2.0);
 				d = mix(d, 0.22 + 0.12 * swirl * smoothstep(0.0, 0.6, bent / eye_r), in_eye);
 				high = mix(high, 0.16, in_eye);
@@ -355,6 +374,8 @@ Sky storms_at(vec3 up, vec3 toward, vec2 ph, float w, float px, float detail) {
 		d *= present;
 		thin *= present;
 		if (d >= s.cloud) {
+			s.origin = vec4(at, eye_km);
+			s.open_eye = eye_open;
 			s.lump = lump;
 			s.bump = relief * d;
 		}
@@ -364,14 +385,14 @@ Sky storms_at(vec3 up, vec3 toward, vec2 ph, float w, float px, float detail) {
 		float side_high = beside.z * (high / max(f.z, 0.05));
 		side_high = mix(beside.z, side_high, 0.35);
 
-		s.top = max(s.top, high * present * smoothstep(0.0, 0.35, d));
+		s.top = max(s.top, high * force.y * present * smoothstep(0.0, 0.35, d));
 		s.cloud = max(s.cloud, d);
 		s.deep = max(s.deep, smoothstep(0.55, 1.0, d) * f.z * present);
 		s.thin = max(s.thin, thin);
 		float thrown = smoothstep(0.12, 0.85, beside.x + (lumpy - 0.5) * 0.3) * present;
 		if (thrown > s.shade) {
 			s.shade = thrown;
-			s.shade_top = side_high * present;
+			s.shade_top = side_high * force.y * present;
 		}
 		float here = f.w * smoothstep(0.05, 0.3, f.x);
 		if (force.z * here > s.power * s.bolt) {

@@ -2080,6 +2080,12 @@ func _check_far_view() -> void:
 		await tree.process_frame
 		await tree.process_frame
 		var handoff: Vector2 = rv._material.get_shader_parameter("forest_handoff_km")
+		var sky: ShaderMaterial = main.globe._cloud_material
+		var tables: Array = main.weather_view.tables()
+		_check(is_equal_approx(float(sky.get_shader_parameter("sky_detail")), float(GraphicsQuality.value("cloud_detail")))
+			and sky.get_shader_parameter("storm_rows") == tables[0] and sky.get_shader_parameter("storm_index") == tables[1]
+			and sky.get_shader_parameter("storm_count") == tables[2],
+			"preset %s draws its cloud detail from the live weather tables" % GraphicsQuality.NAMES[q])
 		_check(absf(GraphicsQuality.range_scale() - float(expected[q])) < 0.001,
 			"preset %s sets scenery_range=%.2f" % [GraphicsQuality.NAMES[q], float(expected[q])])
 		_check(handoff.y > prev_far, "preset %s increases forest handoff range (%.1f km)" % [GraphicsQuality.NAMES[q], handoff.y])

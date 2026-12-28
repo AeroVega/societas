@@ -66,7 +66,7 @@ void fragment() {
 	float t = flow_time / 34.0;    // clouds.gdshader's two drifting copies
 	vec2 ph = vec2(fract(t), fract(t + 0.5));
 	float w = abs(1.0 - 2.0 * ph.x);
-	Sky s = storms_at(up, vec3(0.0), ph * drift, mix(0.0, w, drift), 2.0 * half_km / 128.0 / planet_km, detail);
+	Sky s = storms_at(up, vec3(0.0), ph * drift, mix(0.0, w, drift), 2.0 * half_km / 128.0 / planet_km, detail, false);
 	vec2 rc = rain_and_clearing(up);
 	float kept = 1.0 - rc.y;    // a sky held clear: storms_at has taken its share from the cloud already
 	// The rain lies under the cloud: none where the grain has torn it open.
