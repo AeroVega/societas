@@ -348,6 +348,8 @@ public:
     const std::vector<PassSite> &pass_candidates(const Vec3 &where);
     // Sprint 11: each group's settlement level (people.h), in the society's group order.
     std::vector<int32_t> settlement_levels();
+    // Ordinary annual food production without player weather (person-years), in the society's group order.
+    std::vector<float> ordinary_foods();
     // Towns and Cities: each footprint cell beyond a place's own, as (index in the society's group order, cell) pairs.
     std::vector<int32_t> settlement_footprints() const;
     // Each people's look (sim/look.h), in the society's order of peoples; derived, never saved.

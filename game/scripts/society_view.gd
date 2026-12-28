@@ -379,9 +379,9 @@ func setup(main_node: Node) -> void:
 	_overlay = Control.new()
 	_overlay.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	_overlay.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	layer.add_child(_overlay)
-	_overlay.add_child(_wind_path)
+	layer.add_child(_wind_path)
 	_wind_path.setup(self)
+	layer.add_child(_overlay)
 	_overlay.add_child(_weather_marks)
 	_weather_marks.setup(self)
 	_overlay.add_child(_family)
@@ -1693,7 +1693,8 @@ func _sync_marks() -> void:
 			var col := Color(0.45, 0.70, 1.0, 1.7) if wetter else Color(0.95, 0.62, 0.30, 1.7)  # (alpha above 1: with the fill)
 			marks.append({"direction": pv["downwind"], "angle": float(pv["radius_km"]) / planet_km, "color": col})
 	_wind_path.show_path(path)
-	_weather_marks.sync(_wind_path.visible)
+	var landing_kind := String(_wind_path.landing_state().get("kind", ""))
+	_weather_marks.sync((not path.is_empty() and _wind_path.visible) or landing_kind in ["rain", "clear_skies"])
 	_family.show_line(main.ui.part2.fire_sites() if main.ui else [], main.ui.part2.gift_journey() if main.ui else {})
 	main.globe.set_marks(marks)
 

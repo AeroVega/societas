@@ -355,6 +355,7 @@ void SimCore::_bind_methods() {
     ClassDB::bind_method(D_METHOD("get_frame_state"), &SimCore::get_frame_state);
     ClassDB::bind_method(D_METHOD("get_groups"), &SimCore::get_groups);
     ClassDB::bind_method(D_METHOD("get_group", "id"), &SimCore::get_group);
+    ClassDB::bind_method(D_METHOD("get_group_exposure", "id"), &SimCore::get_group_exposure);
     ClassDB::bind_method(D_METHOD("get_trouble_groups"), &SimCore::get_trouble_groups);
     ClassDB::bind_method(D_METHOD("get_drifting_groups"), &SimCore::get_drifting_groups);
     ClassDB::bind_method(D_METHOD("get_land_use"), &SimCore::get_land_use);
@@ -4220,6 +4221,41 @@ Dictionary SimCore::get_group(int id) const {
     return {};
 }
 
+Dictionary SimCore::get_group_exposure(int id) const {
+    const std::shared_ptr<const core::Snapshot> snap = current_snapshot();
+    const core::Snapshot &s = *snap;
+    if (!s.has_planet) return {};
+    const core::Society &so = s.society;
+    for (size_t i = 0; i < so.groups.size(); ++i) {
+        if (so.groups[i].id != id) continue;
+        const core::Group &g = so.groups[i];
+        const double ord = i < s.ordinary_foods.size() ? static_cast<double>(s.ordinary_foods[i])
+                                                       : g.population * std::max(0.0, 1.0 - g.outlook_crowd);
+        const core::FoodExposure exp = core::food_exposure(so, g, ord, s.era_years);
+        Dictionary rx;
+        rx["ordinary_food"] = exp.ordinary_food;
+        rx["trade_food"] = exp.trade_food;
+        rx["ordinary_total"] = exp.ordinary_total;
+        rx["weather_local_months"] = exp.weather_local_months;
+        rx["weather_downwind_months"] = exp.weather_downwind_months;
+        rx["ordinary_gap"] = exp.ordinary_gap;
+        rx["cushion_years"] = exp.cushion_years;
+        rx["rain_ends_years"] = exp.rain_ends_years;
+        rx["rain_supported"] = exp.rain_supported;
+        rx["exposed"] = exp.exposed;
+        rx["downwind_harmed"] = exp.downwind_harmed;
+        rx["downwind_loss_months"] = exp.downwind_loss_months;
+        if (const core::Group *dw = exp.downwind_harmed >= 0 ? so.group(exp.downwind_harmed) : nullptr) {
+            const std::string &dn = dw->name.empty() ? dw->place : dw->name;
+            rx["downwind_harmed_name"] = String::utf8(dn.c_str());
+        } else {
+            rx["downwind_harmed_name"] = String();
+        }
+        return rx;
+    }
+    return {};
+}
+
 Array SimCore::get_trouble_groups() const {
     Array out;
     const std::shared_ptr<const core::Snapshot> snap = current_snapshot();
@@ -5348,6 +5384,7 @@ Dictionary SimCore::build_state_impl(bool include_bulk) const {
     }
     for (const auto &m : so.river_moves) {
         Dictionary e;
+        e["id"] = m.id;
         e["years"] = m.years;
         e["from"] = m.from >= 0 && m.from < cells ? to_godot(s.grid->center(m.from)) : Vector3();
         e["target"] = m.target >= 0 && m.target < cells ? to_godot(s.grid->center(m.target)) : Vector3();
@@ -5357,6 +5394,11 @@ Dictionary SimCore::build_state_impl(bool include_bulk) const {
         for (const int32_t c : m.dried)
             if (c >= 0 && c < cells) dried.push_back(to_godot(s.grid->center(c)));
         e["dried"] = dried;
+        PackedVector3Array watered;  // the new course, from the break through the redirected channel
+        if (m.from >= 0 && m.from < cells) watered.push_back(to_godot(s.grid->center(m.from)));
+        for (const int32_t c : m.watered)
+            if (c >= 0 && c < cells) watered.push_back(to_godot(s.grid->center(c)));
+        e["watered"] = watered;
         moves.push_back(e);
     }
     {
@@ -5430,6 +5472,16 @@ Dictionary SimCore::build_state_impl(bool include_bulk) const {
                 x["route_record"] = e.route_record;
                 x["settle_record"] = e.settle_record;
                 x["route_before"] = e.route_before;
+                PackedVector3Array edit_cells, water_lost, water_gained;
+                for (const int32_t c : e.cells)
+                    if (c >= 0 && c < cells) edit_cells.push_back(to_godot(s.grid->center(c)));
+                for (const int32_t c : e.water_lost)
+                    if (c >= 0 && c < cells) water_lost.push_back(to_godot(s.grid->center(c)));
+                for (const int32_t c : e.water_gained)
+                    if (c >= 0 && c < cells) water_gained.push_back(to_godot(s.grid->center(c)));
+                x["cells"] = edit_cells;
+                x["water_lost"] = water_lost;
+                x["water_gained"] = water_gained;
                 edits.push_back(x);
             }
             Array changed;

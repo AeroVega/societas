@@ -29,7 +29,7 @@ func subtitle() -> String:
 
 func key() -> Array:
 	return [main.follows(1, int(args.get("group", -1))), society().get("season", 0), society().get("resource_edits", 0), society().get("watches", []).size(),
-		floori(float(society().get("mana", 0.0))), society().get("acumen", 0)]
+		floori(float(society().get("mana", 0.0))), society().get("acumen", 0), main.state.get("paused", false), society().get("run_until", 0)]
 
 
 func marks() -> Array:
@@ -96,6 +96,21 @@ func _happening() -> void:
 	var enough := "Their food should last the year" if ahead >= 1.0 else "They are short of food for the year"
 	box.add_child(para("%s: %s in store, and with what they expect to %s, enough for %s." % [
 		enough, Part2Hud.months(held), "harvest" if _g["farming"] else "find", Part2Hud.months(ahead)]))
+	var rx: Dictionary = main.sim.get_group_exposure(int(_g["id"]))
+	if rx.get("exposed", false):
+		var ord_total := float(rx.get("ordinary_total", 0.0))
+		var cushion := float(rx.get("cushion_years", 0.0))
+		var cushion_text := "Their stores can cushion about %s of ordinary harvests before rations tighten." % Part2Hud.span(cushion) if cushion >= 0.25 else "Their stores have little cushion left if an ordinary harvest falls short."
+		box.add_child(para("Without extra rain, ordinary production and trade feed about %s of their %s people. %s" % [
+			Part2Hud.num(ord_total), Part2Hud.num(float(_g["population"])), cushion_text], ShellTheme.ACCENT))
+		var dw_name := String(rx.get("downwind_harmed_name", ""))
+		var dw_loss := float(rx.get("downwind_loss_months", 0.0))
+		if dw_name != "" and dw_loss < -1.0:
+			box.add_child(small("Downwind, %s lost about %s person-months of food from the drier air." % [
+				Game.sentence(dw_name), Part2Hud.num(-dw_loss)], ShellTheme.LOSS))
+	elif float(rx.get("weather_downwind_months", 0.0)) < -1.0:
+		box.add_child(small("Drier air downwind of recent rain cost them about %s person-months of food." % [
+			Part2Hud.num(-float(rx["weather_downwind_months"]))], ShellTheme.LOSS))
 	if _lately() != "":
 		box.add_child(small(_lately()))
 	var said := shell.newest_voice(int(_g["id"])) as Dictionary
@@ -157,8 +172,22 @@ func _watch() -> void:
 	var said := String(latest["goal"]) if at == 0 else "%s. %s" % [verdict(latest), latest["outcome"]]
 	if receipt(latest) != "":
 		said = receipt(latest) + " " + said
-	section("What you changed here").add_child(choice(deed(String(latest["what"]), String(_g.get("place", ""))),
+	var box := section("What you changed here")
+	box.add_child(choice(deed(String(latest["what"]), String(_g.get("place", ""))),
 		said, end, func(): shell.open("generations", {})))
+	if at == 0:
+		var row := HBoxContainer.new()
+		row.add_theme_constant_override("separation", 6)
+		var running: bool = int(society().get("run_until", 0)) == TimeNote.RESULT and not main.state.get("paused", false)
+		row.add_child(ShellTheme.button("Next season   ›", func(): main.sim.run_until(TimeNote.SEASON)))
+		var run_btn := ShellTheme.button("Pause" if running else "Run until it shows", func():
+			if running:
+				main.set_paused(true)
+			else:
+				shell.wait_for_watch())
+		run_btn.tooltip_text = "Pass quiet seasons until this change is judged or a crisis draws attention back."
+		row.add_child(run_btn)
+		box.add_child(row)
 
 
 # What they know: what they use, what they leave be and why, and what their trouble drives them to try.

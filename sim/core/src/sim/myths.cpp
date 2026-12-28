@@ -213,7 +213,13 @@ const Myth *tell_story(Ctx &x, int32_t people, MythKind kind, bool blessed, cons
     m.act_record = act_record;
     s.myths.push_back(m);
     award(x, kEarnedMyth, "A story is told: " + m.title + ". Stories are history remembered.", &m.place);
-    notify(x, kInterruptMyth, e.title, true, place, -1);
+    news::Event ev;
+    ev.kind = kInterruptMyth;
+    ev.text = e.title;
+    ev.has_place = true;
+    ev.place = place;
+    ev.people_id = people;
+    notify_event(x, std::move(ev));
     return &s.myths.back();
 }
 
@@ -241,20 +247,84 @@ void founding_story(Ctx &x) {
 }
 
 void weather_story(Ctx &x, const WeatherEvent &e, const RecordEntry &act) {
-    // An answer to a warning that kept hunger away (or ended it), for many of the people it reached.
-    if (act.problem < 0 || e.helped < myths::kMinFood) return;
-    const Problem *p = x.s.problem(act.problem);
-    if (p && p->stage == ProblemStage::Crisis) return;
+    Society &s = x.s;
     double reached = 0.0;
-    const Group *lead = nullptr;
+    Group *lead = nullptr;
     for (const int32_t id : e.helped_groups)
-        if (const Group *g = x.s.group(id)) {
+        if (Group *g = s.group(id)) {
             reached += g->population;
             if (!lead || g->population > lead->population) lead = g;
         }
-    if (!lead || e.helped < myths::kMinShare * reached) return;
-    tell_story(x, lead->people, e.rain_mm > 0.0 ? MythKind::Rain : MythKind::ClearSkies, true, e.center,
-               short_place(x.world, e.center), "", act.id);
+    if (!lead) return;
+    const bool wet = e.rain_mm > 0.0 || e.hold_share < 0.0;
+    const std::string where = short_place(x.world, e.center);
+
+    // Repeated wet rescues become stories of unusually wet years, even without a single
+    // dramatic crisis rescue, and deepen an existing rain story into a memory of wet years.
+    if (wet && e.helped >= 0.5 * myths::kMinFood) {
+        int wet_casts = 0;
+        for (const RecordEntry &rec : s.record) {
+            if (rec.kind != RecordKind::Intervention || !rec.has_place) continue;
+            if (x.now - rec.years > 30.0) continue;
+            if (x.world.distance_km(rec.place, e.center) > myths::kNearKm) continue;
+            if (rec.title.rfind("Rain", 0) == 0 || rec.title.rfind("Monsoon", 0) == 0 ||
+                rec.title.rfind("A wet decade", 0) == 0 || rec.title.rfind("Sea mist", 0) == 0)
+                ++wet_casts;
+        }
+        if (wet_casts >= 2) {
+            // Encourage storage habits as the community learns to keep the wet years' bounty.
+            lead->culture.need[culture::kGranaries] = std::min(100.0f, lead->culture.need[culture::kGranaries] + 0.35f);
+            for (Myth &m : s.myths) {
+                if (m.people != lead->people || m.kind != MythKind::Rain) continue;
+                if (x.world.distance_km(m.place, e.center) >= myths::kNearKm) continue;
+                if (m.title.rfind("The wet years", 0) != 0) {
+                    const std::string them = who(x, lead->people);
+                    m.title = "The wet years of " + where;
+                    m.story = "Season after season the clouds lingered over " + where +
+                              " and filled the granaries beyond memory. The old ones still speak of the wet years, and say that valley favours " +
+                              them + ".";
+                    RecordEntry re;
+                    re.years = x.now;
+                    re.kind = RecordKind::Myth;
+                    re.title = "A story retold by " + them + ": " + m.title;
+                    re.text = m.story;
+                    re.cause = "Repeated wet harvests turned an earlier memory into a story of the wet years.";
+                    re.cause_record = act.id;
+                    re.effect = m.effect;
+                    re.next = "Nobody in the valley knows anyone sent the rain: they remember the skies and the harvests.";
+                    re.has_place = true;
+                    re.place = m.place;
+                    re.people = lead->people;
+                    s.add(re);
+                }
+                return;
+            }
+            if (const Myth *created = tell_story(x, lead->people, MythKind::Rain, true, e.center, where, "", act.id)) {
+                for (Myth &m : s.myths) {
+                    if (m.id != created->id) continue;
+                    const std::string them = who(x, lead->people);
+                    m.title = "The wet years of " + where;
+                    m.story = "Season after season the clouds lingered over " + where +
+                              " and filled the granaries beyond memory. The old ones still speak of the wet years, and say that valley favours " +
+                              them + ".";
+                    if (RecordEntry *re = s.entry(m.record)) {
+                        re->title = "A story " + them + " tell: " + m.title;
+                        re->text = m.story;
+                    }
+                    break;
+                }
+            }
+            return;
+        }
+    }
+
+    // An answer to a warning that kept hunger away (or ended it), for many of the people it reached.
+    if (act.problem < 0 || e.helped < myths::kMinFood) return;
+    const Problem *p = s.problem(act.problem);
+    if (p && p->stage == ProblemStage::Crisis) return;
+    if (e.helped < myths::kMinShare * reached) return;
+    tell_story(x, lead->people, wet ? MythKind::Rain : MythKind::ClearSkies, true, e.center,
+               where, "", act.id);
 }
 
 namespace {
@@ -344,30 +414,46 @@ void move_above_flood(Ctx &x, const Myth &m, const Problem &p) {
 }  // namespace
 
 void flood_story(Ctx &x, const Problem &p) {
-    // A flood that killed, that nobody answered.
-    if (p.kind != ProblemKind::Flood || p.deaths < myths::kFloodDeaths) return;
+    if (p.kind != ProblemKind::Flood) return;
     for (const RecordEntry &e : x.s.record)
         if ((e.kind == RecordKind::Intervention || e.kind == RecordKind::River) && e.problem == p.id) return;
-    const Group *lead = nullptr;
+    Group *lead = nullptr;
     for (const int32_t id : p.groups)
-        if (const Group *g = x.s.group(id))
+        if (Group *g = x.s.group(id))
             if (!lead || g->population > lead->population) lead = g;
     if (!lead) return;
+    const Vec3 at = x.world.grid().center(lead->cell);
+    // Repeated floods on the same flood ground teach survivors to move above the flood line
+    // and build canals even when each single flood killed fewer than kFloodDeaths.
+    int recent_floods = p.returns;
+    for (const RecordEntry &e : x.s.record) {
+        if (e.id == p.record || e.kind != RecordKind::Problem || !e.has_place) continue;
+        if (x.now - e.years > 30.0) continue;
+        if (e.title.rfind("The river floods", 0) != 0) continue;
+        if (x.world.distance_km(e.place, at) <= 45.0) ++recent_floods;
+    }
+    const bool deadly = p.deaths >= myths::kFloodDeaths;
+    const bool repeated = p.record >= 0 && recent_floods >= 1 && (p.deaths >= 4.0 || p.left >= 10.0);
+    if (!deadly && !repeated) return;
     // Sprint 8: the story is about the hardest-hit village's valley (its title names it), not the
     // middle of every place the flood touched.
-    const Myth *m = tell_story(x, lead->people, MythKind::Flood, false, x.world.grid().center(lead->cell), lead->place, "",
-                               p.record);
+    const Myth *m = tell_story(x, lead->people, MythKind::Flood, false, at, lead->place, "", p.record);
     if (!m) {
         // Already told: a flood that came back and ended again, or another flood on the same flood
         // ground. The villages it reached that still live on that flood ground move now.
         for (const Myth &old : x.s.myths)
             if (old.people == lead->people && old.kind == MythKind::Flood &&
                 ((old.act_record == p.record && p.record >= 0) ||
-                 x.world.distance_km(old.place, x.world.grid().center(lead->cell)) < myths::kNearKm))
+                 x.world.distance_km(old.place, at) < myths::kNearKm))
                 m = &old;
     }
     if (m) {
         const Myth told = *m;  // move_above_flood adds marks and entries, not myths; a copy all the same
+        if (repeated) {
+            for (const int32_t id : p.groups)
+                if (Group *g = x.s.group(id))
+                    g->culture.need[culture::kCanals] = std::min(100.0f, g->culture.need[culture::kCanals] + 0.5f);
+        }
         move_above_flood(x, told, p);
     }
 }

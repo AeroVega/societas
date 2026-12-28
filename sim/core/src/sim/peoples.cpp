@@ -395,7 +395,7 @@ void send_pioneers(Ctx &x) {
     const size_t n_groups = s.groups.size();
     TakenLand taken = taken_land(s);  // kept as pioneers settle
     const auto may_send = [&](const Group &g) {
-        return !(g.survival.mobile() || x.now < g.pioneer_look_years || crowding(world, g) < people::kSplitCrowding ||
+        return !(g.survival.mobile() || x.now < g.pioneer_look_years || crowding(s, world, g) < people::kSplitCrowding ||
                  x.now - g.last_pioneer_years < peoples::kPioneerCooldownYears ||
                  x.now - g.last_split_years < 1.0 || !can_found(g, peoples::kPioneerShare) || stay_and_grow(world, g, x.now));
     };
@@ -527,7 +527,7 @@ void send_voyagers(Ctx &x) {
         if (!nation || nation->sail_since < 0.0) continue;
         // A port with boats kept, crowded, that did not just send people off.
         if (!world.land(g.cell).coast || g.population < economy::kMinBoatPeople || g.econ.timber_met < economy::kBoatMet ||
-            g.econ.fiber_met < economy::kBoatMet || crowding(world, g) < people::kSplitCrowding ||
+            g.econ.fiber_met < economy::kBoatMet || crowding(s, world, g) < people::kSplitCrowding ||
             x.now - g.last_split_years < 1.0 || g.population * voyages::kShare < voyages::kMinVoyagers ||
             !can_found(g, voyages::kShare) || stay_and_grow(world, g, x.now))
             continue;

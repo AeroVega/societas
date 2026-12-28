@@ -1169,6 +1169,13 @@ func _update_preview(state: Dictionary) -> void:
 			_preview_box.add_child(_muted("Little change expected in food supplies" if river or main.weather_for < 0 else "Little change expected for anyone else"))
 		if not river:
 			_total_row(pv)
+			var dw_losers := PackedStringArray()
+			for fx in pv.get("effects", []):
+				if fx.get("downwind", false) and float(fx.food_after) - float(fx.food_before) < -0.005:
+					dw_losers.append(_named(fx))
+			if not dw_losers.is_empty():
+				var who := ", ".join(dw_losers.slice(0, 2))
+				_preview_box.add_child(_muted("Downwind cost falls on %s. Turning the wind left or right may spare them." % who))
 		if not river and pv.get("river_group", -1) >= 0:
 			var g: Dictionary = main.sim.get_group(pv.river_group)
 			if not g.is_empty():

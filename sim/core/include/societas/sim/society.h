@@ -845,6 +845,28 @@ struct WeatherTrace {
 // farmer's only in the growing seasons. -1 when no one lives under it or downwind, or its events are over.
 double first_food_count(const Society &s, const HexGrid &grid, double planet_radius_km, int32_t record);
 
+// How a community's current mouths compare with its ordinary production and
+// trade when weather-added food (WeatherTrace / credit_events) stops. Derived
+// from saved state; never adds a dependency meter or cast penalty.
+struct FoodExposure {
+    double ordinary_food = 0.0;            // annual production in normal weather without player weather (person-years)
+    double trade_food = 0.0;               // smoothed annual food arriving by trade and transit (person-years)
+    double ordinary_total = 0.0;           // ordinary_food + trade_food
+    double weather_local_months = 0.0;     // recent signed local weather-added food (person-months)
+    double weather_downwind_months = 0.0;  // recent signed downwind weather impact (person-months)
+    double stores_years = 0.0;             // current reserves per person (years)
+    double ordinary_gap = 0.0;             // max(0, population - ordinary_total)
+    double cushion_years = 0.0;            // ordinary years reserves cushion before falling to 9 months/person
+    double rain_ends_years = -1.0;         // when active wet player weather touching this group ends (-1 if none)
+    int32_t downwind_harmed = -1;          // downwind neighbor with largest recent weather loss (-1 if none)
+    double downwind_loss_months = 0.0;     // signed person-months lost by that neighbor (< 0 when harmed)
+    bool rain_supported = false;           // recent weather added meaningful food here
+    bool exposed = false;                  // rain_supported && ordinary_total < population
+};
+double ordinary_food(SocietyWorld &world, const Group &g);
+FoodExposure food_exposure(const Society &s, const Group &g, double ordinary_food, double now_years);
+FoodExposure food_exposure(const Society &s, SocietyWorld &world, const Group &g, double now_years);
+
 // One flame, one generation. A branch keeps its founding site, even
 // when it leaves or vanishes. Group IDs increase in order of founding.
 struct Flame {

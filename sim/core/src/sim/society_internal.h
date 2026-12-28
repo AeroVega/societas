@@ -97,6 +97,7 @@ void founding_story(Ctx &x);
 // The people on the land.
 double normal_food(SocietyWorld &world, const Group &g);
 double crowding(SocietyWorld &world, const Group &g);
+double crowding(const Society &s, SocietyWorld &world, const Group &g);
 bool stay_and_grow(SocietyWorld &world, const Group &g, double now);
 // The land already lived on or worked, and whether settlers may found beside it (settlements.cpp, the
 // rules in sim/settlements.h, namespace founding).

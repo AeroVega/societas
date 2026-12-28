@@ -368,6 +368,7 @@ public:
     godot::Dictionary get_frame_state() const;
     godot::Array get_groups() const;
     godot::Dictionary get_group(int id) const;
+    godot::Dictionary get_group_exposure(int id) const;
     godot::Array get_trouble_groups() const;
     godot::Array get_drifting_groups() const;
     godot::Dictionary get_land_use() const;

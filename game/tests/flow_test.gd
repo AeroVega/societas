@@ -613,6 +613,52 @@ func _age_of_life() -> void:
 		"the bar says Sandbox, and counts no mana")
 	_check(main.state["society"]["events"].size() == 2 and not main.state["society"]["events"][1]["player"],
 		"and moves moisture downwind")
+	var exp_who: Dictionary = main.sim.get_group_exposure(int(who.id))
+	_check(exp_who.has("ordinary_food") and exp_who.has("exposed") and not bool(exp_who["exposed"]),
+		"exposure reading reports ordinary capacity cleanly without a false alarm")
+	# Physical feedback across powers while paused, with the interface hidden and reduced motion enabled.
+	var prev_hidden: bool = main.interface_hidden
+	var prev_reduced: bool = Game.settings.reduce_motion
+	main.interface_hidden = true
+	main.ui.visible = false
+	main.society_view.apply_view_settings()
+	Game.set_setting("reduce_motion", true)
+	# Clear skies: light breaking through cleared clouds while paused, UI hidden, reduced motion on.
+	main.sim.clear_skies(who.direction, 0)
+	await _wait_for(func(): return wind.landing_state().kind == "clear_skies", 5.0)
+	var cs_state: Dictionary = wind.landing_state()
+	_check(main.state.paused and cs_state.active and cs_state.visible and cs_state.reduced and cs_state.age_s < 1.0,
+		"clear skies gives immediate feedback while paused with UI hidden and reduced motion")
+	_check(await _wait_for(func(): return not wind.landing_state().active, 3.0),
+		"clear skies feedback finishes within a second")
+	# Land raise & lower: ground lifting / water retreating, and water entering a lowered basin.
+	main.sim.shape_land(who.direction, true, 120.0, 0)
+	await _wait_for(func(): return wind.landing_state().kind == "land_raise", 5.0)
+	var raise_state: Dictionary = wind.landing_state()
+	_check(main.state.paused and raise_state.active and raise_state.visible and raise_state.reduced,
+		"raising land shows immediate uplift feedback while paused with UI hidden")
+	_check(await _wait_for(func(): return not wind.landing_state().active, 3.0),
+		"raising land feedback clears within a second")
+	main.sim.shape_land(who.direction, false, 120.0, 0)
+	await _wait_for(func(): return wind.landing_state().kind == "land_lower", 5.0)
+	var lower_state: Dictionary = wind.landing_state()
+	_check(main.state.paused and lower_state.active and lower_state.visible,
+		"lowering land shows immediate basin-entry feedback while paused with UI hidden")
+	_check(await _wait_for(func(): return not wind.landing_state().active, 3.0),
+		"lowering land feedback clears within a second")
+	# Great Person birthplace stir: brief stir at birthplace while paused (no unearned teaching signs).
+	main.sim.inspire(int(who.id), 0)
+	await _wait_for(func(): return wind.landing_state().kind == "great_person", 5.0)
+	var gp_state: Dictionary = wind.landing_state()
+	_check(main.state.paused and gp_state.active and gp_state.visible,
+		"birth of a Great Person stirs at their birthplace while paused with UI hidden")
+	_check(await _wait_for(func(): return not wind.landing_state().active, 3.0),
+		"birthplace stir clears within a second")
+	# Restore UI and motion settings before continuing the walkthrough.
+	Game.set_setting("reduce_motion", prev_reduced)
+	main.interface_hidden = prev_hidden
+	main.ui.visible = not prev_hidden
+	main.society_view.apply_view_settings()
 	main.set_speed(main.part2_speed(1.0))
 	main.set_paused(false)
 	await _wait_for(func(): return main.state["society"]["events"].size() >= 1 and main.state["society"]["events"][0]["clouds"] > 0.5, 10.0)
