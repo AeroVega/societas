@@ -330,6 +330,13 @@ float value_noise(vec3 p) {
 			mix(hash13(i + vec3(0, 1, 1)), hash13(i + vec3(1, 1, 1)), f.x), f.y), f.z);
 }
 
+// The shore and the edge of the ice run straight from cell to cell, which from afar draws the grid's
+// teeth. This wanders them to either side by up to about half a cell (-1 to 1).
+float edge_wander(vec3 up) {
+	vec3 q = up * plate_radius_km;
+	return (value_noise(q / 62.0) + 0.55 * value_noise(q / 27.0 + 5.3) + 0.25 * value_noise(q / 12.0 + 2.1)) * (2.0 / 1.8) - 1.0;
+}
+
 // How grown a stand is at the age shown: 1 outside the age of life. `wait`, how long after life's
 // arrival it starts, and `span`, how long it takes, are shares of life_grow: with the raggedness
 // (0.2 at most) they add up to no more than 1, so that long after the arrival everything stands.

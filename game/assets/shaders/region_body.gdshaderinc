@@ -71,7 +71,8 @@ varying vec4 v_misc;      // tree density, herding camps (texture G), slope (m p
 #define v_tree_density v_misc.x
 #define v_herds v_misc.y
 varying vec4 v_normal;
-varying vec3 sphere_dir;
+varying vec4 v_sphere;     // the place, and in w the ice of its sea: the sea cells' alone, at this season
+#define sphere_dir v_sphere.xyz
 #ifndef NO_REGION_CUT
 uniform float tiles_in = 1.0;   // the tiles dissolve in over the globe's own surface, which paints snow, lakes and fields more plainly
 #endif
@@ -108,6 +109,7 @@ void vertex() {
 	v_districts = CUSTOM0.xyz;
 	vec4 made = vec4(0.0);
 	float pop_d = 0.0, lit = 0.0, herds = 0.0, trees = 0.0, slope = 0.0, kn = 0.0;
+	vec3 sea_cells = vec3(0.0);  // weight, and weighted ice and its yearly range
 	vec4 g0 = vec4(0.0), g1 = vec4(0.0), g2 = vec4(0.0);
 	for (int i = 0; i < 3; i++) {
 		int id = int(CUSTOM0[i] + 0.5);
@@ -122,6 +124,11 @@ void vertex() {
 #endif
 		a += w * ai;
 		b += w * bi;
+		// Blending all three cells would lay the land's snow on the water as sea ice, its edge
+		// saw-toothed along the cells.
+		if (ai.r <= ocean_level) {
+			sea_cells += w * vec3(1.0, ai.a, fetch_d(id).a);
+		}
 		c += w * ci;
 		kn += known_on > 0.0 ? w * fetch_known(id) : 0.0;
 		made += w * fetch_marks(id);
@@ -190,6 +197,8 @@ void vertex() {
 	}
 	float h = CUSTOM0.w;
 	sphere_dir = normalize(VERTEX + tile_anchor);
+	vec2 sea_ice = sea_cells.x > 0.0 ? sea_cells.yz / sea_cells.x : vec2(a.a, d.a);
+	v_sphere.w = season_ice(sea_ice.x, sea_ice.y, sphere_dir);
 	vec3 morphed_n = NORMAL;
 	if (tile_morph.y > tile_morph.x && (abs(CUSTOM2.x) + abs(CUSTOM2.y) > 0.0)) {
 		int v_edge = int(round(COLOR.a * 15.0));
@@ -281,6 +290,14 @@ void fragment() {
 	float above = v_elev - ocean_level;
 	float land = clamp(above / max(fwidth(above), 1e-3) + 0.5, 0.0, 1.0);
 	float ice = season_ice(v_ice, v_season, up);
+	if (land < 1.0) {
+		// The sea's ice, its edge broken as the globe breaks it.
+		float sea_ice = v_sphere.w;
+		if (sea_ice > 0.02 && sea_ice < 0.98) {
+			sea_ice = smoothstep(0.32, 0.68, sea_ice + 0.42 * edge_wander(up) * (1.0 - pow(abs(2.0 * sea_ice - 1.0), 4.0)));
+		}
+		ice = mix(sea_ice, ice, land);
+	}
 	// Detailed alpine peaks hold snow where the coarser cell mean would not (6.5 K/km lapse rate).
 	float peak_t = v_annual_t - 6.5e-3 * max(v_elev - v_smooth, 0.0);
 	ice = max(ice, land * smoothstep(0.0, -6.0, peak_t));

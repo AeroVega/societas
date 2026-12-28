@@ -100,6 +100,57 @@ Same DLL, copies, views, High, 1920 × 1080 requested in game, vsync disabled, p
 
 Boot / planet ready / exit stages in ms were 5201 / 2662 / 24074 on main and 5754 / 3018 / 25063 here. Elapsed times were 31.94 and 33.84 s. The largest median increase was 0.17 ms. One pair on a shared machine cannot establish a small regression, speedup or live smoothness. This check preceded the separate map transition fix. The paused 24-frame cloud sample showed no motion. The running village sample changed light on resuming the world clock. Readback and JPEG capture rates are not gameplay rates.
 
+## Terrain realism council (December 28)
+
+Connie could not tell the earlier before and after terrain pictures apart, so this pass looked at terrain on a fixed suite of edited worlds. Three reviewers saw only screenshots, under shuffled names, with no earlier scores or claims. 9/10 meant no major distracting implausibility anywhere in the set.
+
+| Delegate (medium reasoning) | Round 1 | Round 2 |
+| --- | --- | --- |
+| Claude Haiku 5.5 | 5/10 | 5/10 |
+| GPT-6 Luna | 5.5/10 | 5/10 |
+| Gemini Helium | 4/10 | 5/10 |
+
+The target was not reached. The third round was not run: what is left needs a decision on scope, and scoring the same pictures again would show nothing new. A one-point move between two single reviews is within their noise, so these scores do not show that the set got better.
+
+**Fixed: sea ice with teeth along the cells.** The close-up shader blended each sea pixel's ice from all three surrounding cells. Land snow spilled onto the water, and its edge followed the cell lattice. The sea's ice now comes from the sea cells alone, with the same broken edge as the globe (`region_body.gdshaderinc`). The hexagonal zigzag in the southern crater and the scalloped strait banks are gone, and the stepped cut in the sculpted world has an irregular shore. [Before (left) and after](world-read/terrain-sea-ice.jpg). Reviewers still called the cut's new shore sawtooth: it is now ragged at mesh scale.
+
+**Open: narrow water saws at a distance.** The sculpted 14 km valley is a smooth channel up close and a row of teeth at 0.18 planet radii ([at 0.18, 0.09, 0.045 and 0.02 radii](world-read/terrain-channel-zoom.jpg)). The terrain is sampled once a vertex, and at that distance the channel is about as wide as the vertex spacing. The same may explain some angular lake and coast edges; that was not tested. Fixing it means finer tiles (frame and build time) or a shoreline drawn for each pixel from its own field (terrain mesh and shader work).
+
+**Other findings, unchanged.**
+
+- Contour lines and polygonal pack ice are deliberate painting. Reviewers read both as artifacts.
+- The grey columns seen from orbit are strike or vent plumes.
+- Flat pale patches appear to be frozen lakes. Not verified one by one.
+- The near-vertical coast with parallel rivers in the playtest save is in the elevation: samples across the thin ridge read -2454, +132 and -491 m. It is not a shader artifact.
+- Straight channels and thin ridges in the edited worlds follow the strokes that made them.
+
+An earlier attempt smoothed the shaped ground in `DrawnLand`. It barely changed the pictures, because the zigzag was the sea ice, and was reverted.
+
+### Suite
+
+Saves are copies or new worlds in the untracked `build/terrain/`. High, 1600 × 900, clouds and moon off, paused, uncharted, sun 40° up. Views are latitude, longitude, range in radii, tilt. Edits are tour steps; brush sizes are radius or width in km and height in metres.
+
+| World | Edits | Views |
+| --- | --- | --- |
+| A, seed 1, unedited | none | [25,0,2.6,90], [25,5,.18,60], [25,5,.008,40], [35,-15,.18,60], [35,-15,.008,40], [0,-60,.18,90] |
+| B, sculpt | raise (-5,-110)→(0,-100)→(5,-92) r500 m1500; lower (46,-131)→(42,-122)→(40,-112) r250 m500; valley (28,5)→(34,0)→(40,-8)→(42,-16) 14 km 700 m | [15,-60,2.6,90], [0,-100,.3,60], [0,-100,.008,40], [34,0,.18,60], [43,-122,.18,60] |
+| C, plates | plate 4 (40,-5)→(10,10) rate 50; plate 0 (20,30)→(25,5); run 20 My (overshoot varies; keep the save) | [25,10,2.6,90], [25,3,.18,60], [25,3,.008,40], [22,18,.18,60] |
+| D, impacts | kind 0 at (50,-110) 12 km, 20 km/s, 60°; at (-60,-110) 75 km, 22 km/s, 55° | [0,-110,2.6,90], [50,-110,.12,60], [50,-110,.012,40], [-60,-110,.25,60] |
+| E, water | basin (55,-115) r160 900; river (55,-100)→(50,-112)→(46,-124)→(40,-136) 8/250; delta (39.5,-136) r80 25; strait (68,-90)→(52,-95)→(36,-98) 45/400; bridge (28,-12)→(22,-30)→(10,-42) 45/220 | [40,-80,2.6,90], [52,-114,.14,60], [55,-115,.012,40], [42,-130,.1,60], [52,-95,.2,60], [20,-28,.25,60] |
+| H, held out, seed 7 | plateau (60,-155) r400 2500; ridge (70,-140)→(62,-125)→(52,-118) 30/1800; basin (68,-165) r200 900; kind 1 at (55,-150) 3 km, 20, 45; river (60,-155)→(56,-140)→(50,-128) 8/250 | [60,-140,2.6,90], [60,-155,.18,60], [60,-150,.008,40], [62,-126,.18,60] |
+| P, copy of `before_the_age_of_life` | none | [0,0,2.6,90], [0,-13.53,.19,65], [0,-13.53,.012,40], [-3,-21,.05,40], [-8.167,-38.5,.08,60] |
+
+The held-out world was not used to find or tune the fix. It was in the reviewed set in both rounds.
+
+### Checks
+
+- Script check, smoke, opening and flow passed. Flow took 212 s against a usual 180 s.
+- Audio passed in 68 s against a usual 25 s, the same on this branch with and without the fix.
+- GPU time at three regional views (D south, E strait, A mountains), two alternating runs each: medians 4.6–5.1 ms both with and without the fix.
+- First-use map stall, export and motion during zoom were not measured with the fix. No simulation code or save format changed.
+
+**Playtest.** Lower a valley below sea level in a cold place, or load a world with sea ice. Zoom from 0.3 radii to the ground and watch the ice edge and the water's banks. Decide whether toothed narrow water at a distance is worth finer terrain or a per-pixel shoreline, and whether contour lines and pack-ice polygons should stay.
+
 ## Connie’s playtest
 
 1. Compare the ridge and trough with the fresh sea. Follow the shelf to the lake and mountains. Look for angular patches, glare and sudden changes during zoom.
