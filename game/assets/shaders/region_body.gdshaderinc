@@ -294,6 +294,7 @@ void fragment() {
 	float above = v_elev - ocean_level;
 	float land = clamp(above / max(fwidth(above), 1e-3) + 0.5, 0.0, 1.0);
 	float ice = season_ice(v_ice, v_season, up);
+	float season_pack = max(v_sphere.w, 0.0);
 	if (land < 1.0) {
 		// The sea's ice, its edge broken as the globe breaks it.
 		float sea_ice = v_sphere.w;
@@ -357,7 +358,7 @@ void fragment() {
 		float view_dist = length(VERTEX);
 		float cam_d_km = view_dist * radius_m * 0.001;
 		float valley = aerial_detail ? 1.0 - smoothstep(38.0, 105.0, cam_d_km) : 0.0;
-		float river_aa = clamp(length(fwidth(up)) * (radius_m * 0.001) * 0.5, 0.0002, 1.0);   // half a pixel, km
+		float river_aa = clamp(sqrt(length(dFdx(up)) * length(dFdy(up))) * (radius_m * 0.001) * 0.60, 0.0002, 1.0);   // half a pixel, km
 		if (rivers_on && above > -50.0 && cam_d_km < 980.0) {
 			river = river_surface(v_river_km, river_aa, above, land, v_misc.z, valley);
 		}
@@ -487,7 +488,7 @@ void fragment() {
 			float kinds = clamp(dot(gm.k0 + gm.k1 + gm.k2, vec4(1.0)), 0.0, 1.0);
 			paint_far_land(up, relief, v_annual_t, v_rain, snow_lies, growth, forest.x,
 				vec4(ground_colour(gm, v_annual_t, v_rain, smoothstep(120.0, 2200.0, v_rain), vec3(0.5)), kinds), ground, snow, ground_rough, lie);
-			ground = far_rivers(ground, up, relief, snow, cam_d_km);
+			ground = far_rivers(ground, up, relief, snow, cam_d_km, 900.0);
 			drawn = mix(drawn, chart_w, smoothstep(0.5, 0.9, min(ice, snow)));   // (snow runs on from the shore over the ice: no line between them)
 			col = mix(col, ground, drawn);
 			final_nw = normalize(mix(final_nw, normalize(macro_nw - 0.012 * lie), drawn));
@@ -512,16 +513,18 @@ void fragment() {
 			float damp = drawn * smoothstep(6.0, 26.0, cam_d_km) * exp(-beside * beside / mix(5.0, 1.6, smoothstep(0.15, 0.5, river_aa))) * (1.0 - smoothstep(0.35, 0.75, river_aa)) * (1.0 - smoothstep(0.2, 0.6, ice))
 				* smoothstep(0.1, 0.9, river.margin_m.y * 0.001 / max(river_aa, 1e-5)) * river_seen(river.margin_m.y * 0.001, max(river_aa, 1e-5));
 			vec3 floor_col = mix(col * vec3(0.66, 0.72, 0.62), vec3(dot(col, vec3(0.33))) * vec3(0.62, 0.78, 0.44), 0.45);
-			floor_col = mix(floor_col, col * vec3(1.42, 1.26, 1.00), smoothstep(450.0, 1200.0, v_rain));   // in green country open meadow and sand
-			col = mix(col, floor_col, 0.75 * damp);
+			// in green country woods line the water, with open meadow and sand between them
+			floor_col = mix(floor_col, mix(vec3(0.026, 0.044, 0.018), col * vec3(1.28, 1.16, 0.92), smoothstep(0.02, 0.34, soft_value(up * radius_m * 0.001 / 7.0 + 12.0) + 0.6 * soft_value(up * radius_m * 0.001 / 2.4 + 32.0))), smoothstep(450.0, 1000.0, v_rain));
+			float greens = life_here.x < 1e6 ? smoothstep(0.02, 0.35, life_here.y) * life_shown(life_here.x, 30.0) : 0.0;   // before life the floor is only wet earth
+			col = mix(col, mix(col * vec3(0.62, 0.60, 0.60), floor_col, greens), 0.75 * damp);
 			// Nearer, the plain it floods: meadow and silt with trees along the water, as wide as the river is great.
 			vec3 here = up * radius_m * 0.001;
 			float plain_km = (0.7 + 7.0 * river.margin_m.y * 0.001) * clamp(1.0 + 1.3 * soft_noise(here / 5.3 + 6.0).x, 0.3, 2.2);
 			float off_km = max(river.margin_m.x * 0.001, 0.0) / plain_km;
 			float flooded = drawn * smoothstep(6.0, 26.0, cam_d_km) * smoothstep(0.45, 0.14, river_aa) * exp(-off_km * off_km) * (1.0 - smoothstep(0.2, 0.6, ice)) * (1.0 - smoothstep(16.0, 50.0, relief.steep));
 			if (flooded > 0.01) {
-				float trees = smoothstep(-0.05, 0.25, soft_noise(here / 1.5 + 2.0).x + 0.6 * soft_noise(here / 0.5).x) * smoothstep(250.0, 700.0, v_rain);
-				vec3 meadow = mix(col * vec3(1.18, 1.10, 0.92), vec3(0.120, 0.128, 0.052), 0.45 * smoothstep(250.0, 700.0, v_rain));
+				float trees = greens * smoothstep(-0.05, 0.25, soft_noise(here / 1.5 + 2.0).x + 0.6 * soft_noise(here / 0.5).x) * smoothstep(250.0, 700.0, v_rain);
+				vec3 meadow = mix(col * vec3(1.18, 1.10, 0.92), vec3(0.120, 0.128, 0.052), 0.45 * greens * smoothstep(250.0, 700.0, v_rain));
 				col = mix(col, mix(meadow, vec3(0.036, 0.056, 0.024), 0.75 * trees), 0.70 * flooded);
 			}
 			river.bank *= 1.0 - smoothstep(6.0, 26.0, cam_d_km);
@@ -596,7 +599,7 @@ void fragment() {
 		// Wrapped at 4096 m by the terrain builder. Derive the footprint
 		// before branching so both banks and water have valid mip levels.
 		if (river.coverage > 0.0) {
-			float chart = smoothstep(240.0, 980.0, cam_d_km);
+			float chart = smoothstep(860.0, 980.0, cam_d_km);
 			vec3 water = river.colour;
 			vec3 water_n = up;
 			float exposed = 0.0;
@@ -722,9 +725,11 @@ void fragment() {
 			}
 			// From high up a thread of dark water in the colours of its valley, not a line drawn over them.
 			float thread = smoothstep(12.0, 42.0, cam_d_km);
-			water = mix(water, mix(mix(vec3(0.020, 0.046, 0.052), col * vec3(0.55, 0.62, 0.60), 0.55), col * vec3(0.74, 0.82, 0.90), frozen), thread);
+			vec3 run = mix(vec3(0.022, 0.094, 0.132), vec3(0.092, 0.108, 0.084), 0.55 * smoothstep(0.0, 0.40, soft_value(up * radius_m * 0.001 / 160.0 + 5.0)));   // clear here, brown with silt there
+			water = mix(water, mix(mix(run, col * vec3(0.55, 0.68, 0.70), 0.24), col * vec3(0.74, 0.82, 0.90), frozen), thread);
 			// (on the sea's side of the shore the sea's own painter has drawn it)
 			float over = river.coverage * (1.0 - (1.0 - land) * (river.to_lake ? 0.0 : river.meet));
+			if (drawn > 0.0) over *= 1.0 - drawn * thread * max(1.0 - land, smoothstep(-0.6, 0.6, relief.lake_km));   // (a lake or a bay it runs through hides it)
 			col = mix(col, water, over * (1.0 - chart));
 			float wet = over * river.wet * (1.0 - exposed) * (1.0 - 0.8 * thread);
 			pending_bump *= (1.0 - wet);
@@ -800,7 +805,7 @@ void fragment() {
 			vec3 was_col = col, was_nw = final_nw;
 			vec2 was = vec2(rough, spec);
 			col = regional_colour(col, up, macro_nw, own, water_elev - ocean_level, ice, cam_d_km);
-			orbit_look(up, macro_nw, own, water_elev - ocean_level, ice, barren(life_here.x), cam_d_km, col, final_nw, rough, spec);
+			orbit_look(up, macro_nw, own, water_elev - ocean_level, ice, season_pack, v_annual_t, barren(life_here.x), cam_d_km, col, final_nw, rough, spec);
 			col = mix(col, was_col, drawn);
 			final_nw = normalize(mix(final_nw, was_nw, drawn));
 			rough = mix(rough, was.x, drawn);

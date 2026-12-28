@@ -14,7 +14,7 @@ extends RefCounted
 
 const CELL_KM := 12.0
 const SHADER_CELL_KM := 2.5   # tighter shader lookup grid (bounded <= 1024 texels per side)
-const SHADER_PAD_KM := 1.6    # room for the cartographic minimum width of a river seen from far out
+const SHADER_PAD_KM := 2.4    # room for the cartographic minimum width of a river seen from far out
 const REACH_KM := 4.0         # farther than this from a bank, the answer is FAR
 const FAR := 1.0e9
 const DATA_WIDTH := 512

@@ -129,6 +129,7 @@ void fragment() {
 	float elev = v_elev;
 	float ice = season_ice(v_ice, v_season, up);
 	float snow_lies = ice;
+	float pack_raw = ice;
 	if (ice > 0.02 && ice < 0.98) ice = smoothstep(0.32, 0.68, ice + (0.36 * edge_wander(up) + 0.55 * relief_noise(up * radius_m * 0.001 / 380.0).x) * (1.0 - pow(abs(2.0 * ice - 1.0), 4.0)));
 	bool charted = relief_chart_on > 0.0;   // (off only until the planet's chart is drawn)
 	Relief relief;
@@ -177,7 +178,7 @@ void fragment() {
 		rough = surf.roughness;
 		spec = surf.specular;
 		ao = surf.ao;
-		orbit_look(up, macro_nw, own, above, ice, barren(life_here.x), cam_d_km, col, final_nw, rough, spec);
+		orbit_look(up, macro_nw, own, above, ice, pack_raw, v_annual_t, barren(life_here.x), cam_d_km, col, final_nw, rough, spec);
 		if (drawn > 0.0) {
 			vec3 ground, lie;
 			float snow, ground_rough;
@@ -186,7 +187,7 @@ void fragment() {
 			paint_far_land(up, relief, v_annual_t, v_rain, snow_lies, grown, grown * smoothstep(700.0, 1500.0, v_rain),
 				vec4(v_ground.rgb, ground_on), ground, snow, ground_rough, lie);
 			ground = with_society(ground, 1.0 - snow, v_society);
-			ground = far_rivers(ground, up, relief, snow, cam_d_km);
+			ground = far_rivers(ground, up, relief, snow, cam_d_km, 240.0);
 			drawn = mix(drawn, 1.0, smoothstep(0.5, 0.9, min(ice, snow)));   // (snow runs on from the shore over the ice: no line between them)
 			col = mix(col, ground, drawn);
 			final_nw = normalize(mix(final_nw, normalize(macro_nw - 0.012 * lie), drawn));

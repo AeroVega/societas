@@ -60,7 +60,9 @@ void fragment() {
 	// Cauliflower lobes: a disc with a crisp, billowing edge.
 	float lobes = fbm(vec3(q * 2.4, v_custom.y * 3.1 - rise * 1.4), 3);
 	float shape = (1.0 - r * r) * 0.95 + (lobes - 0.5) * 1.1;
-	float density = smoothstep(0.04, 0.42, shape) * v_custom.x;
+	// It thins as it spreads: ragged and seen through at the top.
+	shape -= 0.55 * t * t * (1.0 - n) + 0.20 * t * r;
+	float density = smoothstep(0.04, mix(0.42, 0.85, t), shape) * v_custom.x * mix(1.0, 0.62, t * t);
 	// Light it as a ball of smoke: a normal from the disc and its lobes, lit
 	// by the sun, so sunlit tops are bright and the far side dark.
 	vec3 nrm = normalize(vec3(q + 0.6 * vec2(lobes - 0.5, n - 0.5), sqrt(max(1.0 - r * r, 0.0)) + 0.15));

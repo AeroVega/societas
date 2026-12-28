@@ -741,7 +741,7 @@ Dictionary prepare_river_gpu_window_from(const CachedRiverSphere &sphere, const 
                                          double window_km) {
     constexpr float kShaderCellKm = 2.5f;
     constexpr float kCellKm = 12.0f;
-    constexpr float kShaderPadKm = 1.6f;
+    constexpr float kShaderPadKm = 2.4f;
     constexpr int kDataWidth = 512;
 
     Dictionary out;

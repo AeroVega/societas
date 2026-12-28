@@ -44,7 +44,7 @@ struct RiverSurface {
 // is widened to a cartographic line about 2 px across, so the map still reads
 // from far out; the quadrature sum hands over to the true width as the camera
 // descends, with no step.
-const float RIVER_LINE_KM = 0.9;   // the grid lists a reach in the cells this far round it (kShaderPadKm), with its banks
+const float RIVER_LINE_KM = 1.4;   // the grid lists a reach in the cells this far round it (kShaderPadKm), with its banks
 float river_drawn_half(float widest, float radius_change, float t, float aa) {
 	// The bounds use the larger endpoint. The signed change runs downstream.
 	float true_half = widest - max(radius_change, 0.0) + t * radius_change;
@@ -56,7 +56,7 @@ float river_drawn_half(float widest, float radius_change, float t, float aa) {
 
 // From hundreds of kilometres up only the great ones show, and the rest fade: thinned instead, they broke into dashes.
 float river_seen(float drawn_half, float aa) {
-	return mix(1.0, smoothstep(0.75, 1.7, drawn_half / aa), smoothstep(0.08, 0.34, aa));
+	return mix(1.0, smoothstep(0.65, 1.5, drawn_half / aa), smoothstep(0.08, 0.34, aa));
 }
 
 // The wet, stony band either side of the water: a few metres on a stream, a

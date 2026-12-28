@@ -16,17 +16,18 @@ vec3 regional_colour(vec3 colour, vec3 up, vec3 normal_ws, float land, float abo
 		float ink = textureLod(basins, uv, clamp(log2(km / 3700.0), 0.0, 3.5)).r;
 		ground = mix(ground, vec3(0.017, 0.135, 0.17), smoothstep(0.06, 0.75, ink) * smoothstep(240.0, 980.0, km));
 	}
-	vec3 water = mix(colour * vec3(0.65, 0.78, 0.91), vec3(0.026, 0.27, 0.32), coast * 0.66);
+	vec3 water = mix(colour * vec3(0.65, 0.78, 0.91), vec3(0.022, 0.165, 0.190), coast * 0.66);
 	return mix(colour, mix(water, ground, land), high * (1.0 - smoothstep(0.2, 0.9, ice)));
 }
 
 // The great rivers from high up: a dark thread in a band of damp ground.
-vec3 far_rivers(vec3 ground, vec3 up, Relief r, float snow, float km) {
+// (`from_km`: how high the eye must be; lower down the streamed ground draws each river itself)
+vec3 far_rivers(vec3 ground, vec3 up, Relief r, float snow, float km, float from_km) {
 	if (!basins_on) return ground;
 	vec2 uv = vec2(0.5 + atan(up.z, up.x) / (2.0 * PI), 0.5 - asin(clamp(up.y, -1.0, 1.0)) / PI);
-	float ink = textureLod(basins, uv, 0.0).r * smoothstep(900.0, 1500.0, km) * (1.0 - snow);
+	float ink = textureLod(basins, uv, 0.0).r * smoothstep(from_km, 1.7 * from_km, km) * (1.0 - snow);
 	ground = mix(ground, ground * vec3(0.70, 0.78, 0.68), 0.45 * smoothstep(0.05, 0.6, ink));
-	return mix(ground, vec3(0.040, 0.085, 0.095), 0.70 * smoothstep(0.66, 0.95, ink));
+	return mix(ground, vec3(0.034, 0.088, 0.108), 0.70 * smoothstep(0.66, 0.95, ink));
 }
 
 // Shared spatial-shader surface synthesis for the planetary globe (globe.gdshader)
@@ -947,7 +948,7 @@ PlanetSurface evaluate_true_colour_surface(
 		// Beer-Lambert depth absorption: rich turquoise shelf -> pelagic cerulean -> deep navy.
 		float shallow_w = exp(-depth_m / 240.0);
 		float shelf_w = exp(-depth_m / 1550.0);
-		vec3 col_shallow = vec3(0.075, 0.40, 0.48);
+		vec3 col_shallow = vec3(0.030, 0.190, 0.225);
 		vec3 col_pelagic = vec3(0.028, 0.17, 0.34);
 		vec3 col_abyss = vec3(0.010, 0.042, 0.13);
 		water_col = mix(col_abyss, col_pelagic, shelf_w);
@@ -961,7 +962,7 @@ PlanetSurface evaluate_true_colour_surface(
 		if (land <= 0.001 && air.b > 0.001) {
 			n_macro.r = sample_triplanar_scalar(terrain_noise_tex, up, tw, 11.0);
 		}
-		water_col += vec3(0.05, 0.10, 0.09) * shallow_sand * (0.65 + 0.35 * n_meso.r);
+		water_col += vec3(0.045, 0.062, 0.042) * shallow_sand * (0.65 + 0.35 * n_meso.r);
 		water_col = iron_sea(water_col);
 
 		// Preserve simulation's ocean currents, productive sea life, and steaming seas.
@@ -1050,11 +1051,11 @@ PlanetSurface evaluate_close_ocean(
 	float shallow_w = exp(-depth_m / 240.0);
 	float shelf_w = exp(-depth_m / 1550.0);
 	vec3 water_col = mix(vec3(0.010, 0.042, 0.13), vec3(0.028, 0.17, 0.34), shelf_w);
-	water_col = mix(water_col, vec3(0.075, 0.40, 0.48), shallow_w * 0.82);
+	water_col = mix(water_col, vec3(0.030, 0.190, 0.225), shallow_w * 0.82);
 
 	float shallow_sand = exp(-depth_m / 60.0) * (1.0 - sea_ice_amt) * mix(0.65, 0.20, u_zoom_blend);
 	float n_meso_r = (shallow_sand > 0.001 || sea_ice_amt > 0.001) ? sample_triplanar_scalar(terrain_noise_tex, up, tw, 58.0) : 0.5;
-	water_col += vec3(0.05, 0.10, 0.09) * shallow_sand * (0.65 + 0.35 * n_meso_r);
+	water_col += vec3(0.045, 0.062, 0.042) * shallow_sand * (0.65 + 0.35 * n_meso_r);
 	water_col = iron_sea(water_col);
 	water_col = current_colour(water_col, up, current);
 	if (life.x < 1e6) {
@@ -1104,7 +1105,7 @@ PlanetSurface evaluate_close_ocean(
 
 // The planet from high up, as a photograph would have it: mountains stand in their own shade, woods
 // are deep and mottled, deserts tan, and the sea is navy with a bright shelf along the coasts.
-void orbit_look(vec3 up, vec3 macro_nw, float land, float above, float ice, float bare, float km,
+void orbit_look(vec3 up, vec3 macro_nw, float land, float above, float ice, float pack_raw, float annual_t, float bare, float km,
 		inout vec3 col, inout vec3 nw, inout float rough, inout float spec) {
 	float on = smoothstep(260.0, 1300.0, km) * (1.0 - u_air_on);
 	if (on <= 0.003) return;
@@ -1149,10 +1150,14 @@ void orbit_look(vec3 up, vec3 macro_nw, float land, float above, float ice, floa
 	if (land < 0.999) {
 		float deep = max(-above, 0.0);
 		vec3 sea = mix(vec3(0.0045, 0.0170, 0.0500), vec3(0.0100, 0.0420, 0.0880), exp(-(deep + 1600.0) / 5200.0));
-		sea = mix(sea, vec3(0.018, 0.150, 0.180), 0.90 * exp(-deep / 260.0));
+		// Banks of pale sand and dark weed under the shallows.
+		vec3 q = up * radius_m * 0.001;
+		float bank = soft_value(q / 67.0 + 3.0) + 0.6 * soft_value(q / 23.0 + 8.0) + 0.35 * soft_value(q / 9.0 + 5.0);
+		sea = mix(sea, mix(vec3(0.010, 0.074, 0.106), vec3(0.028, 0.128, 0.140), smoothstep(-0.60, 0.70, bank)), 0.90 * exp(-deep / 230.0));
+		sea = mix(sea, vec3(0.092, 0.150, 0.118), 0.55 * exp(-deep / 26.0) * smoothstep(-0.10, 0.55, bank));   // sand just under the surface
 		sea = mix(sea, sea * vec3(1.2, 0.95, 0.46) + vec3(0.005, 0.021, 0.014), u_early_air);
 		sea = mix(sea, col, 0.10);
-		float water = on * open * (1.0 - land);
+		float water = on * (1.0 - land);   // (the ice comes over it)
 		col = mix(col, sea, water);
 		rough = mix(rough, 0.24, water);
 		spec = mix(spec, 0.16, water);
@@ -1161,8 +1166,8 @@ void orbit_look(vec3 up, vec3 macro_nw, float land, float above, float ice, floa
 		rough = mix(rough, mix(0.27, 0.40, smoothstep(2000.0, 7000.0, km)), water);
 		vec3 swell = sample_triplanar_normals_3(water_normal_tex, up, up, tw, 40.0, chop, km < 5000.0, 130.0, chop, false, 300.0, 0.0);
 		nw = normalize(mix(nw, swell, water));
-		if (ice > 0.001) {
-			vec4 sheet = pack_ice(up * radius_m * 0.001, ice, max(length(fwidth(up)) * radius_m * 0.0006, 1e-4));
+		if (pack_raw > 0.001) {
+			vec4 sheet = pack_ice(up * radius_m * 0.001, pack_raw, max(length(fwidth(up)) * radius_m * 0.0006, 1e-4), annual_t);
 			float pack = on * sheet.a * (1.0 - land);
 			col = mix(col, sheet.rgb, pack);
 			nw = normalize(mix(nw, normalize(up - ice_bump(up * radius_m * 0.001, max(length(fwidth(up)) * radius_m * 0.0006, 1e-4))), pack));
@@ -1235,9 +1240,13 @@ void apply_lake_surface(
 		float grain = sample_triplanar_scalar(terrain_noise_tex, up, tw, mix(180.0, 28.0, u_zoom_blend));
 		vec3 alkali = mix(vec3(0.68, 0.67, 0.62), vec3(0.84, 0.82, 0.76), smoothstep(0.25, 0.78, grain)) * vec3(0.52, 0.47, 0.40);
 		vec3 q = up * radius_m * 0.001;
-		float frayed = shore_km + 3.2 * soft_noise(q / 17.0).x + 1.6 * soft_noise(q / 6.0 + 3.0).x;
-		float pan_cov = smoothstep(-3.0, 9.0, frayed) * land * far_vis * (1.0 - smoothstep(0.35, 0.85, ice));
-		col = mix(col, alkali, pan_cov * 0.80);
+		float frayed = shore_km + 8.0 * soft_noise(q / 17.0).x + 4.0 * soft_noise(q / 6.0 + 3.0).x + 2.0 * soft_noise(q / 2.2 + 8.0).x;
+		// (close to, its shore is as sharp as can be seen, and fingers of dry mud run out into it)
+		frayed += smoothstep(1.4, 0.5, pixel_km) * (1.6 * soft_noise(q / 0.9 + 18.0).x + 0.8 * soft_noise(q / 0.35 + 28.0).x);
+		float brim = mix(0.8, 6.0, smoothstep(0.2, 1.6, pixel_km));
+		float pan_cov = smoothstep(3.0 - brim, 3.0 + brim, frayed) * land * far_vis * (1.0 - smoothstep(0.35, 0.85, ice));
+		alkali = mix(alkali, col * 1.25, 0.45 * smoothstep(-0.1, 0.4, soft_value(q / 9.0 + 41.0) + 0.6 * soft_value(q / 3.1 + 4.0)));
+		col = mix(col, alkali, pan_cov * mix(0.40, 0.52, smoothstep(0.3, 1.6, pixel_km)));
 		rough = mix(rough, 0.78, pan_cov * 0.7);
 		spec = mix(spec, 0.22, pan_cov * 0.5);
 		return;
@@ -1265,6 +1274,11 @@ void apply_lake_surface(
 
 	float dpos = max(min(depth_m, 60.0 * shore_km), 0.0);
 	float lake_ice = clamp(ice, 0.0, 1.0);
+	if (lake_ice > 0.01 && lake_ice < 0.99) {   // it freezes from the shore inward
+		vec3 q = up * radius_m * 0.001;
+		float out_km = 26.0 * lake_ice - 6.0 + 7.0 * soft_noise(q / 23.0 + 5.0).x + 4.0 * soft_noise(q / 8.0 + 15.0).x + 2.0 * soft_noise(q / 2.9 + 25.0).x;
+		lake_ice = smoothstep(-0.8 - pixel_km, 0.8 + pixel_km, out_km - shore_km);
+	}
 
 	// Beer-Lambert depth tint: a lake is as dark as its depth, and the sky does the rest.
 	float shallow_w = exp(-dpos / 55.0);
@@ -1278,7 +1292,7 @@ void apply_lake_surface(
 	vec3 wcol = mix(c_deep, c_shallow, shallow_w * 0.78 + 0.22 * deep_w);
 	// From high up the light in the water shows, and its shallows as a paler rim, as wide as the lake allows.
 	float shelf = max(shore_km, 0.0) / clamp(1.0 + 1.6 * soft_noise(up * radius_m * 0.001 / 21.0 + 3.0).x, 0.35, 2.2);   // wide shallows on one side, a steep bank on another
-	wcol = mix(wcol, mix(mix(vec3(0.005, 0.030, 0.056), vec3(0.014, 0.088, 0.112), exp(-shelf / 3.6)), vec3(0.074, 0.168, 0.150), 0.85 * exp(-shelf / 1.5)), 0.80 * smoothstep(0.03, 0.30, pixel_km));
+	wcol = mix(wcol, mix(mix(vec3(0.005, 0.030, 0.056), vec3(0.014, 0.088, 0.112), exp(-shelf / 3.6)), vec3(0.074, 0.168, 0.150), 0.38 * exp(-shelf / 1.5)), 0.80 * smoothstep(0.03, 0.30, pixel_km));
 
 	// Animated dual-layer wave normals (stronger on Great Lakes & Inland Seas).
 	vec3 tw = triplanar_weights(up);
@@ -1305,6 +1319,7 @@ void apply_lake_surface(
 		float fresnel = 0.02 + 0.98 * (omv2 * omv2 * omv);
 		vec3 refl_dir = reflect(-view_ws, n_lake);
 		vec3 sky_refl = sample_ocean_sky(refl_dir, up, sun_dir, air.x, air.y);
+		sky_refl /= 1.0 + 1.1 * dot(sky_refl, vec3(0.3, 0.59, 0.11));   // (or the sun's image turns the whole lake to silver)
 		wcol = mix(wcol, sky_refl, clamp(fresnel * 0.48, 0.0, 0.56) * (1.0 - lake_ice));
 	}
 
@@ -1314,13 +1329,13 @@ void apply_lake_surface(
 	if (foam_zoom > 0.01 && dpos < 32.0) {
 		float sn = clamp(dpos / 32.0, 0.0, 1.0);
 		float fn = sample_triplanar_scalar(terrain_noise_tex, up + vec3(anim_t * 0.00015), tw, mix(520.0, 140.0, u_zoom_blend));
-		foam = (1.0 - smoothstep(0.0, 0.25, sn)) * smoothstep(0.38, 0.78, fn) * foam_zoom * (1.0 - lake_ice);
+		foam = (1.0 - smoothstep(0.0, 0.25, sn)) * smoothstep(0.38, 0.78, fn) * foam_zoom * (1.0 - lake_ice) * (1.0 - smoothstep(0.008, 0.030, pixel_km));
 		wcol = mix(wcol, vec3(0.88, 0.93, 0.95), foam * 0.8);
 	}
 
 	// Seasonal ice cover over frozen lakes.
 	if (lake_ice > 0.001) {
-		vec4 sheet = pack_ice(up * radius_m * 0.001, 1.0, pixel_km);
+		vec4 sheet = pack_ice(up * radius_m * 0.001, 1.0, pixel_km, -30.0);
 		// Snow drifts out from the shores: only the heart of a wide lake is swept to the ice.
 		vec3 lying = mix(sheet.rgb, vec3(0.325, 0.372, 0.420), 0.35);
 		float swept = (1.0 - 0.75 * smoothstep(0.25, 0.9, pixel_km)) * smoothstep(-2.0, 16.0, shore_km + 5.0 * soft_noise(up * radius_m * 0.001 / 17.0).x);
@@ -1330,9 +1345,9 @@ void apply_lake_surface(
 
 	col = mix(col, wcol, water_cov);
 	final_nw = normalize(mix(final_nw, n_lake, water_cov));
-	float w_rough = mix(0.08 + 0.09 * wind_rough * size_w + 0.24 * (1.0 - calm), 0.52, max(foam * 0.7, lake_ice));
+	float w_rough = mix(0.08 + 0.09 * wind_rough * size_w + 0.78 * (1.0 - calm), 0.52, max(foam * 0.7, lake_ice));
 	rough = clamp(mix(rough, w_rough, water_cov), 0.06, 0.96);
-	float w_spec = mix(0.88, 0.36, max(foam * 0.6, lake_ice));
+	float w_spec = mix(mix(0.0, 0.88, max(calm - 0.10, 0.0) / 0.90), 0.36, max(foam * 0.6, lake_ice));   // (or from high up the sun would turn it to a silver plate)
 	spec = mix(spec, w_spec, water_cov);
 }
 

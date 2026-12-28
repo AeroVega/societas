@@ -131,6 +131,16 @@ void lay_sheet(const WornLand &w, const Vec3 &up, const Vec3 &q, double wide_km,
     slope = slope * lift;
 }
 
+// The land's hard beds (terrain_relief.gdshaderinc has the same): m between two, and how much of that the cliff takes.
+constexpr double kBedM = 230.0, kCliff = 0.16;
+
+// How far the ground here stands in steps.
+double tableland(const Vec3 &q, double height_m, double lean, double inland) {
+    Vec3 d;
+    const double where = noise_and_slope(q / 780.0 + Vec3{52.6, 52.6, 52.6}, d) + 0.5 * noise_and_slope(q / 260.0 + Vec3{9.9, 9.9, 9.9}, d);
+    return 0.92 * inland * ease(0.02, 0.24, where) * ease(70.0, 190.0, height_m) * ease(5.0, 15.0, lean) * (1.0 - ease(16.0, 32.0, lean));
+}
+
 }  // namespace
 
 bool WornLand::use(const uint8_t *bytes, size_t size) {
@@ -177,7 +187,7 @@ Carved carve_land(const Vec3 &q, Vec3 slope, double height_m, double inland_km, 
         const Vec3 bent = q + Vec3{noise_and_slope(shifted(540.0, 5.2), d), noise_and_slope(shifted(540.0, 21.7), d), noise_and_slope(shifted(540.0, 33.9), d)} * 60.0;
         const double pick = 2.6 * noise_and_slope(shifted(1500.0, 40.3), d);
         const double lean = length(slope - up * dot(slope, up));
-        const double tops = raised * (1.0 - 0.55 * ease(45.0, 130.0, lean)) * (0.60 + 0.40 * inland) * (62.0 + 0.140 * tall) * (0.42 + 0.66 * ease(0.6, 11.0, lean)) *
+        const double tops = raised * (1.0 - 0.55 * ease(45.0, 130.0, lean)) * (0.60 + 0.40 * inland) * (62.0 + 0.140 * tall) * (0.27 + 0.83 * ease(0.8, 15.0, lean)) *
                             (0.34 + 1.10 * ease(-0.36, 0.46, calm));
         double wide, fine, r_wide, r_fine;
         Vec3 s;
@@ -187,10 +197,17 @@ Carved carve_land(const Vec3 &q, Vec3 slope, double height_m, double inland_km, 
         slope = slope - up * dot(slope, up);
         // The same country again a tenth as wide, on the slopes above all.
         const double steep = length(slope);
-        const double spurs = tops * 0.095 * (0.60 + 0.60 * ease(4.0, 45.0, steep)) + raised * std::min(0.24 * tall, 24.0) * ease(1.0, 34.0, steep) * (0.35 + 0.95 * ease(-0.38, 0.42, noise_and_slope(shifted(210.0, 27.4), d)));
-        lay_sheet(*g_worn, up, q, 61.0, 7.0 + pick, fine, s, r_fine);
+        const double spurs = tops * 0.125 * (0.60 + 0.60 * ease(4.0, 45.0, steep)) + raised * std::min(0.24 * tall, 24.0) * ease(1.0, 34.0, steep) * (0.35 + 0.95 * ease(-0.38, 0.42, noise_and_slope(shifted(210.0, 27.4), d)));
+        lay_sheet(*g_worn, up, q, 96.0, 7.0 + pick, fine, s, r_fine);
         h += spurs * fine;
         out.ridge = std::clamp(r_wide + 0.40 * r_fine, -1.0, 1.0) * ease(10.0, 140.0, tops);
+    }
+    // Tablelands: beds of hard rock hold the ground in steps, a cliff at the edge of each.
+    const double steps = tableland(q, height_m + h, length(slope - up * dot(slope, up)), inland);
+    if (steps > 0.0) {
+        const double at = (height_m + h + 150.0 * noise_and_slope(shifted(105.0, 71.3), d)) / kBedM, bed = std::floor(at), f = at - bed;
+        const double hard = ease(0.62, 0.90, lattice_hash(static_cast<int64_t>(bed), 5, 71).x) * ease(-0.12, 0.30, noise_and_slope(shifted(44.0, 13.7), d));
+        h += steps * hard * kBedM * (ease(0.5 - kCliff, 0.5 + kCliff, f) - f);
     }
     // Low ground is not cut deeper than it stands, nor does it carry peaks.
     const double most = h > 0.0 ? 30.0 + 1.6 * height_m : 0.85 * height_m;

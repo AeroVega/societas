@@ -11,6 +11,8 @@ struct Relief {
 	vec3 fine;        // the part of it too small for the streamed ground's triangles
 	float wash;       // the same of the smallest shapes alone
 	float rill;       // and of those only seen from close to
+	float cliff;      // how far on the edge of a hard bed
+	float tread;      // on the level between two: above 0 the upper side of a cliff, below 0 its foot
 	float ridge;      // -1 on a valley's floor to 1 on a crest
 	float steep;      // m per km
 	float shore_km;   // above 0 in the sea
@@ -19,6 +21,7 @@ struct Relief {
 	float pan;
 	float strength;   // how rough the ground was made (FineRelief)
 	float px_km;
+	float quiet;      // 1 where level ground lies smooth: blown sand, gravel and old lake floors, with no streams to see
 };
 
 uvec3 relief_mix(uvec3 v) {
@@ -223,7 +226,7 @@ Relief terrain_relief(vec3 up, float mesh_km) {
 	r.depth_m = max(g.b, 0.0);
 	if (g.g > 0.0) {   // banks, shelves and channels of the sea's floor, broader than any cell's edge
 		vec3 sway = q + 45.0 * vec3(soft_noise(q / 260.0 + 2.2).x, soft_noise(q / 260.0 + 12.9).x, soft_noise(q / 260.0 + 27.1).x);
-		r.depth_m *= clamp(1.0 + 0.75 * soft_value(sway / 210.0 + 6.1) + 0.42 * soft_value(sway / 74.0 + 1.7) + 0.20 * soft_value(sway / 27.0 + 8.8) * smoothstep(9.0, 3.0, r.px_km), 0.30, 1.9);
+		r.depth_m *= clamp(1.0 + 0.55 * soft_value(sway / 210.0 + 6.1) + 0.26 * soft_value(sway / 74.0 + 1.7) + 0.12 * soft_value(sway / 27.0 + 8.8) * smoothstep(9.0, 3.0, r.px_km), 0.30, 1.9);
 	}
 	r.lake_km = lake_on > 0.0 ? (w.x - 0.5) * 28.0 : -14.0;
 	r.pan = w.y;
@@ -232,11 +235,13 @@ Relief terrain_relief(vec3 up, float mesh_km) {
 	float shore = g.g;
 	float wander = 0.0;
 	if (abs(shore) < 40.0 || abs(r.lake_km) < 13.5) {
-		float lam = 31.0;
-		for (int o = 0; o < 6; ++o) {
+		float lam = 74.0;
+		float torn = 0.45 + 1.15 * smoothstep(-0.30, 0.34, relief_noise(q / 430.0 + 18.5).x);
+		for (int o = 0; o < 7; ++o) {
 			float shown = smoothstep(1.3, 2.6, lam / r.px_km);
 			if (shown <= 0.0) break;
-			wander += shown * 0.30 * lam * relief_noise(q / lam + float(o) * 7.3).x;
+			float here = o == 0 ? 0.18 : 0.10 + 0.46 * smoothstep(-0.26, 0.30, soft_value(q / (4.3 * lam) + 3.1 * float(o)));   // long smooth strands between the broken stretches
+			wander += shown * here * torn * lam * relief_noise(q / lam + float(o) * 7.3).x;
 			lam *= 0.46;
 		}
 	}
@@ -257,7 +262,7 @@ Relief terrain_relief(vec3 up, float mesh_km) {
 	float pick = 2.6 * relief_noise(q / 1500.0 + 40.3).x;
 	vec3 qx = dFdx(q), qy = dFdy(q);
 	// (a face that is steep already is shape enough)
-	float tops = raised * mix(1.0, 0.45, smoothstep(45.0, 130.0, length(slope))) * mix(0.60, 1.0, inland) * (62.0 + 0.140 * tall) * (0.42 + 0.66 * smoothstep(0.6, 11.0, length(slope)))
+	float tops = raised * mix(1.0, 0.45, smoothstep(45.0, 130.0, length(slope))) * mix(0.60, 1.0, inland) * (62.0 + 0.140 * tall) * (0.27 + 0.83 * smoothstep(0.8, 15.0, length(slope)))
 			* (0.34 + 1.10 * smoothstep(-0.36, 0.46, calm));
 	vec3 more, tiny, small = vec3(0.0);
 	vec2 wide = lay_sheet(c, bent, qx, qy, 640.0, pick, mesh_km, more, tiny);
@@ -266,12 +271,13 @@ Relief terrain_relief(vec3 up, float mesh_km) {
 	slope += tops * more;
 	small += tops * tiny;
 	slope -= c * dot(slope, c);
-	float spurs = tops * 0.095 * (0.60 + 0.60 * smoothstep(4.0, 45.0, length(slope))) + raised * min(0.24 * tall, 24.0) * smoothstep(1.0, 34.0, length(slope))
+	r.quiet = smoothstep(0.02, 0.34, 0.10 + soft_value(q / 190.0 + 83.0) + 0.55 * soft_value(q / 61.0 + 29.0)) * smoothstep(26.0, 9.0, length(slope));
+	float spurs = tops * 0.125 * (0.60 + 0.60 * smoothstep(4.0, 45.0, length(slope))) + raised * min(0.24 * tall, 24.0) * smoothstep(1.0, 34.0, length(slope))
 			* (0.35 + 0.95 * smoothstep(-0.38, 0.42, relief_noise(q / 210.0 + 27.4).x));
-	vec2 close = lay_sheet(c, q, qx, qy, 61.0, 7.0 + pick, mesh_km, more, tiny);
+	vec2 close = lay_sheet(c, q, qx, qy, 96.0, 7.0 + pick, mesh_km, more, tiny);
 	more *= 1.0 - 0.42 * smoothstep(0.30, 0.95, close.y);
 	h += spurs * close.x;
-	r.wash = close.y;
+	r.wash = close.y * (1.0 - 0.9 * r.quiet);
 	slope += spurs * more;
 	small += spurs * tiny;
 	slope -= c * dot(slope, c);
@@ -279,17 +285,41 @@ Relief terrain_relief(vec3 up, float mesh_km) {
 	r.rill = 0.0;
 	float at_hand = smoothstep(0.42, 0.14, r.px_km);
 	if (at_hand > 0.0) {
-		float lively = 0.10 + 1.15 * smoothstep(-0.30, 0.42, soft_value(q / 37.0 + 61.0) + 0.6 * soft_value(q / 13.0 + 21.0));
-		float rills = at_hand * raised * lively * (5.0 + 0.17 * spurs) * mix(1.0, 0.55, smoothstep(60.0, 150.0, length(slope)));
-		vec2 grain = lay_sheet(c, q, qx, qy, 23.0, 19.0 + 7.0 * soft_noise(q / 34.0 + 5.9).x, mesh_km, more, tiny);   // (another stretch every few km, or its hills would stand in rows)
+		float lively = 0.05 + 1.10 * smoothstep(-0.05, 0.50, soft_value(q / 53.0 + 61.0) + 0.5 * soft_value(q / 17.0 + 21.0));
+		float rills = at_hand * raised * lively * (6.0 + 0.24 * spurs) * mix(1.0, 0.55, smoothstep(60.0, 150.0, length(slope)));
+		vec2 grain = lay_sheet(c, q, qx, qy, 31.0, 19.0 + 7.0 * soft_noise(q / 34.0 + 5.9).x, mesh_km, more, tiny);   // (another stretch every few km, or its hills would stand in rows)
 		more *= 1.0 / (1.0 + 0.9 * length(more));   // (no lone peaks)
+		rills *= 1.0 - 0.85 * r.quiet;
+		rills *= 0.30 + 0.70 * smoothstep(-0.75, 0.05, close.y);   // (the beds are filled and level)
 		slope += rills * more;
 		small += rills * more;   // (all of it is finer than the streamed ground)
 		slope -= c * dot(slope, c);
-		r.rill = at_hand * grain.y;
+		r.rill = at_hand * grain.y * min(lively, 1.0) * (1.0 - 0.85 * r.quiet);
 	}
 	small -= c * dot(small, c);
-	r.ridge = clamp(wide.y + 0.40 * close.y, -1.0, 1.0) * smoothstep(10.0, 140.0, tops);
+	// Tablelands: beds of hard rock hold the ground in steps, a cliff at the edge of each.
+	const float bed_m = 230.0, cliff = 0.16;
+	r.cliff = 0.0;
+	r.tread = 0.0;
+	float lean = length(slope);
+	float mesas = 0.92 * inland * smoothstep(0.02, 0.24, relief_noise(q / 780.0 + 52.6).x + 0.5 * relief_noise(q / 260.0 + 9.9).x) * smoothstep(70.0, 190.0, h) * smoothstep(5.0, 15.0, lean) * (1.0 - smoothstep(16.0, 32.0, lean));
+	if (mesas > 0.0) {
+		float at = (h + 150.0 * relief_noise(q / 105.0 + 71.3).x) / bed_m;
+		float f = fract(at);
+		mesas *= smoothstep(0.62, 0.90, relief_hash(ivec3(int(floor(at)), 5, 71)).x) * smoothstep(-0.12, 0.30, relief_noise(q / 44.0 + 13.7).x);   // not every bed is hard, nor all along
+		float t = clamp((f - 0.5 + cliff) / (2.0 * cliff), 0.0, 1.0);
+		float wide_km = 2.0 * cliff * bed_m / max(lean, 1.0);
+		float seen = smoothstep(1.2, 4.0, wide_km / r.px_km);
+		float gain = mesas * mix(0.0, 6.0 * t * (1.0 - t) / (2.0 * cliff) - 1.0, seen);
+		h += mesas * bed_m * (t * t * (3.0 - 2.0 * t) - f);
+		small = small * (1.0 + gain) + slope * gain * (1.0 - smoothstep(1.0, 4.0, wide_km / max(mesh_km, 1e-3)));
+		slope *= 1.0 + gain;
+		r.cliff = mesas * seen * 4.0 * t * (1.0 - t);
+		r.tread = mesas * (1.0 - 4.0 * t * (1.0 - t)) * (f > 0.5 ? 1.0 : -1.0);
+	}
+	// (on level ground the streams are too shallow to shade, but what grows and what is laid down still follows them)
+	float traced = 0.20 + 0.60 * smoothstep(-0.30, 0.30, soft_value(q / 330.0 + 63.0) + 0.5 * soft_value(q / 120.0 + 33.0));
+	r.ridge = clamp(wide.y + 0.40 * close.y, -1.0, 1.0) * mix(traced * (1.0 - 0.8 * r.quiet), 1.0, smoothstep(10.0, 140.0, tops));
 	// Low ground is not cut deeper than it stands, nor does it carry peaks.
 	float add = h - g.r;
 	float most = max(add > 0.0 ? 30.0 + 1.6 * g.r : 0.85 * g.r, 1.0);
@@ -329,11 +359,11 @@ float relief_smooth_rock(vec3 q, float lam, float shift) {
 }
 
 // Pools standing on level ground: how much of the pixel is water (x) and how near its brim (y).
-vec2 still_pools(vec3 q, float px_km) {
+vec3 still_pools(vec3 q, float px_km, float low) {
 	vec3 bent = q + 3.2 * vec3(soft_noise(q / 9.0).x, soft_noise(q / 9.0 + 9.1).x, soft_noise(q / 9.0 + 17.7).x);
-	float n = soft_value(bent / 7.6 + 3.3) + 0.55 * soft_value(bent / 2.7 + 8.4) * smoothstep(1.4, 0.6, px_km) + 0.20 * soft_value(bent / 0.9 + 1.4) * smoothstep(0.4, 0.15, px_km);
+	float n = soft_value(bent / 7.6 + 3.3) + 0.50 * soft_value(q / 29.0 + 73.0) + 0.55 * soft_value(bent / 2.7 + 8.4) * smoothstep(1.4, 0.6, px_km) + 0.20 * soft_value(bent / 0.9 + 1.4) * smoothstep(0.4, 0.15, px_km) + low;
 	float soft = 0.03 + 0.14 * smoothstep(0.15, 1.6, px_km);
-	return vec2(smoothstep(0.40 - soft, 0.40 + soft, n), smoothstep(0.14, 0.42, n));
+	return vec3(smoothstep(0.40 - soft, 0.40 + soft, n), smoothstep(0.14, 0.42, n), n);
 }
 
 // Light and dark of wind-packed snow, in long broken tongues (-1 to 1).
@@ -367,7 +397,7 @@ vec4 carved_snow(vec3 q, float px_km) {
 		float shown = smoothstep(0.55, 0.16, px_km * (o == 0 ? 0.35 : 0.8));
 		if (shown <= 0.0) continue;
 		vec3 p3 = q + 0.05 * wide * vec3(soft_noise(q / (0.4 * wide)).x, soft_noise(q / (0.4 * wide) + 9.1).x, soft_noise(q / (0.4 * wide) + 17.7).x);
-		p3 -= along * dot(p3, along) * 0.62;
+		p3 -= along * dot(p3, along) * 0.45;
 		float lod = max(log2(px_km * WORN_SIDE / wide) + 0.7, 0.0);
 		for (int i = 0; i < 3; ++i) {
 			if (share[i] <= 0.0) continue;
@@ -376,10 +406,10 @@ vec4 carved_snow(vec3 q, float px_km) {
 			vec3 d = vec3(0.0);
 			d[u] = s.y;
 			d[v] = s.z;
-			d -= along * dot(d, along) * 0.62;
+			d -= along * dot(d, along) * 0.45;
 			d /= wide;
 			d /= 1.0 + 0.9 * length(d);
-			sum += share[i] * shown * vec4(d * (o == 0 ? 13.0 : 7.0), s.w * (o == 0 ? 0.6 : 0.5));
+			sum += share[i] * shown * vec4(d * (o == 0 ? 8.0 : 3.5), s.w * (o == 0 ? 0.6 : 0.35));
 		}
 	}
 	return sum;
@@ -402,7 +432,7 @@ vec2 floes(vec3 q, float wide_km) {
 
 // The frozen sea and frozen lakes from high up: old ice and new in broad drifts, and at its margin loose
 // floes. The share of it in a (`ice`: how far the sea is frozen).
-vec4 pack_ice(vec3 q, float ice, float px_km) {
+vec4 pack_ice(vec3 q, float ice, float px_km, float annual_t) {
 	vec3 bent = q + 34.0 * vec3(soft_noise(q / 140.0).x, soft_noise(q / 140.0 + 9.1).x, soft_noise(q / 140.0 + 17.7).x);
 	float drift = 0.7 * soft_value(bent / 330.0 + 4.0) + 0.5 * soft_value(bent / 95.0 + 2.0);
 	float lam = 34.0;
@@ -418,15 +448,31 @@ vec4 pack_ice(vec3 q, float ice, float px_km) {
 		lam *= 0.40;
 	}
 	float orbit = smoothstep(1.5, 7.0, px_km);
-	drift = mix(drift, 0.20 + 0.95 * soft_value(bent / 760.0 + 9.0) + 0.55 * drift, orbit);   // (from orbit broad fields, no mottling)
+	drift = mix(drift, 0.45 + 0.75 * soft_value(bent / 1100.0 + 9.0), orbit);   // (from orbit broad fields, no mottling)
 	vec3 sheet = mix(vec3(0.200, 0.272, 0.345), vec3(0.320, 0.368, 0.418), smoothstep(-0.75, 0.50, drift));
+	// Toward its margin the ice is young, thin and grey, and the sea shows through it.
+	float young = clamp(1.1 - 0.9 * ice + 0.55 * broken, 0.0, 1.0) + 0.55 * smoothstep(-24.0, -8.0, annual_t + 9.0 * soft_value(bent / 520.0 + 27.0) + 4.0 * broken);
+	young = mix(young, smoothstep(0.98, 0.70, ice + 0.10 * soft_value(bent / 260.0 + 27.0)), orbit);   // (from orbit only at the margin: patches all over it would be a cloud)
+	sheet = mix(sheet, vec3(0.075, 0.135, 0.190), orbit * 0.80 * clamp(young, 0.0, 1.0));
 	// Long leads, where the wind and the current pull the pack apart.
 	if (orbit > 0.0) {
+		// The pack turns slowly about the pole, and old ice and young are drawn out in it in long curving bands.
+		vec3 shoved = q + 95.0 * vec3(soft_noise(q / 420.0 + 5.0).x, soft_noise(q / 420.0 + 16.0).x, soft_noise(q / 420.0 + 27.0).x) + 0.5 * (bent - q);
+		const vec3 hub = vec3(0.157, 0.098, 0.983);
+		vec3 s = normalize(shoved);
+		float off_km = radius_m * 0.001 * acos(clamp(abs(dot(s, hub)), 0.0, 1.0));
+		vec3 about = normalize(s - hub * dot(s, hub) + 1e-5);
+		vec3 drawn = about * 0.24 * off_km + hub * off_km;   // (a cone: long round the hub, short across)
+		float flow = 0.62 * soft_noise(drawn / 210.0 + 47.0).x + 0.50 * soft_noise(drawn / 88.0 + 67.0).x + 0.36 * soft_noise(drawn / 41.0 + 87.0).x * smoothstep(16.0, 8.0, px_km);
+		flow *= 1.6;
+		float loose = smoothstep(-0.15, 0.30, soft_value(q / 700.0 + 71.0));
+		sheet *= 1.0 + orbit * 0.09 * flow;
+		sheet = mix(sheet, vec3(0.130, 0.215, 0.290), 0.22 * orbit * smoothstep(0.25, 0.60, -flow) * loose);
 		vec3 torn = bent + 60.0 * vec3(soft_noise(q / 330.0 + 3.0).x, soft_noise(q / 330.0 + 14.0).x, soft_noise(q / 330.0 + 25.0).x);
 		float thin = 0.010 + 0.0016 * px_km;
 		float a = (1.0 - smoothstep(0.0, thin, abs(soft_noise(torn / 640.0 + 2.0).x))) * smoothstep(-0.10, 0.25, soft_noise(q / 410.0 + 19.0).x);
 		float b = (1.0 - smoothstep(0.0, 1.6 * thin, abs(soft_noise(torn / 270.0 + 8.0).x))) * smoothstep(0.05, 0.35, soft_noise(q / 360.0 + 37.0).x);
-		sheet = mix(sheet, vec3(0.105, 0.190, 0.270), 0.34 * orbit * max(a, 0.5 * b));
+		sheet = mix(sheet, vec3(0.105, 0.190, 0.270), 0.42 * orbit * max(a, 0.5 * b));
 	}
 	if (px_km < 1.4) {
 		float close = smoothstep(1.4, 0.5, px_km);
@@ -444,8 +490,26 @@ vec4 pack_ice(vec3 q, float ice, float px_km) {
 		sheet = mix(sheet, vec3(0.395, 0.425, 0.455), 0.50 * close * ridge * shows);
 		sheet = mix(sheet, vec3(0.060, 0.150, 0.225), 0.55 * close * lead * broke);
 	}
-	float edge = ice - 0.5 + mix(0.85, 1.35, orbit) * broken * smoothstep(0.0, 0.25, ice) * smoothstep(1.0, 0.8, ice);
-	return vec4(sheet, smoothstep(-0.05 - 0.10 * orbit, 0.05 + 0.30 * orbit, edge));
+	broken = mix(broken, 0.75 * soft_value(bent / 300.0 + 6.0) + 0.40 * soft_value(bent / 110.0 + 16.0) + 0.16 * soft_value(bent / 45.0 + 26.0), orbit);
+	float edge = ice - mix(0.5, 0.58, orbit) + mix(mix(0.85, 0.50, smoothstep(0.06, 0.4, px_km)), 1.0, orbit) * broken * smoothstep(0.0, 0.25, ice) * smoothstep(1.0, 0.8, ice);
+	// (thin ice and slush at the edge: the water shows through)
+	float high = smoothstep(0.06, 0.4, px_km);
+	// Toward open water the sheet comes apart into floes, fewer and smaller the farther out.
+	float apart = high * smoothstep(5.0, 2.0, px_km) * smoothstep(0.98, 0.80, ice);
+	float whole = smoothstep(-0.05 - 0.13 * high, 0.05 + 0.10 * high - 0.02 * orbit, edge);
+	if (apart > 0.01 && ice > 0.01) {
+		float close = clamp(1.7 * ice - 0.35 + 0.55 * soft_value(bent / 150.0 + 33.0) + 0.30 * soft_value(bent / 47.0 + 3.0), 0.0, 1.0);
+		vec3 rag = q + 3.0 * vec3(soft_noise(q / 9.0 + 2.0).x, soft_noise(q / 9.0 + 12.0).x, soft_noise(q / 9.0 + 22.0).x);
+		vec2 big = floes(rag, 30.0);
+		vec2 little = floes(rag + 500.0, 11.0);
+		float rim = 0.6 * px_km + 0.15;
+		float there = step(big.y, 1.25 * close - 0.10) * smoothstep(-rim, rim, big.x - 5.5 * (1.0 - close));
+		there = max(there, step(little.y, 1.05 * close) * smoothstep(-rim, rim, little.x - 2.2 * (1.0 - close)));
+		whole = mix(whole, max(there, smoothstep(0.86, 0.98, close)), apart);
+		sheet *= 1.0 + 0.10 * apart * (big.y - 0.5);
+	}
+	sheet = mix(sheet, vec3(0.120, 0.215, 0.285), 0.6 * high * (1.0 - orbit) * smoothstep(0.30, 0.0, edge) * (1.0 - apart));
+	return vec4(sheet, whole);
 }
 
 // The slope of the wind's work on ice and old snow, close to: long low drifts, and ridges where the sheet was
@@ -459,7 +523,7 @@ vec3 ice_bump(vec3 q, float px_km) {
 	if (high > 0.0) {
 		for (int o = 0; o < 3; ++o) {
 			float wide = o == 0 ? 900.0 : o == 1 ? 390.0 : 165.0;
-			bump += high * (o == 0 ? 0.050 : 0.034) * soft_noise(bent / wide + 31.0 + 5.0 * float(o)).yzw;
+			bump += high * (o == 0 ? 0.085 : 0.060) * soft_noise(bent / wide + 31.0 + 5.0 * float(o)).yzw;
 		}
 	}
 	float blown = smoothstep(-0.35, 0.45, soft_value(q / 190.0 + 51.0));
@@ -467,10 +531,11 @@ vec3 ice_bump(vec3 q, float px_km) {
 	for (int o = 0; o < 7; ++o) {
 		float shown = smoothstep(1.6, 4.5, 0.6 * lam / px_km);
 		if (shown <= 0.0) break;
-		const float lies = 0.62;
+		shown *= 1.0 - 0.85 * smoothstep(1.5, 6.0, px_km);   // (from orbit small swells are only mottling)
+		const float lies = 0.16;
 		vec3 p = bent - along * dot(bent, along) * lies;
 		vec3 g = soft_noise(p / lam + 3.0 + float(o) * 7.0).yzw;
-		bump += shown * mix(1.0, 0.22, smoothstep(0.2, 0.7, px_km)) * tall * (0.25 + 0.75 * blown) * (g - along * dot(g, along) * lies);
+		bump += shown * mix(0.42, 0.22, smoothstep(0.2, 0.7, px_km)) * tall * (0.25 + 0.75 * blown) * (g - along * dot(g, along) * lies);
 		lam *= 0.46;
 		tall *= 0.96;
 	}
@@ -531,11 +596,14 @@ void paint_far_land(vec3 up, Relief r, float annual_t, float annual_rain, float 
 	float cold = smoothstep(4.0, -14.0, annual_t);
 	float wet = smoothstep(250.0, 1500.0, annual_rain);
 	rock = mix(rock, vec3(dot(rock, vec3(0.33))) * vec3(0.98, 0.99, 1.04), 0.45 * cold);
-	rock *= mix(1.0, 0.80, wet);
+	// Rain weathers rock to dark umber and rust; where none falls it stays pale.
+	rock = mix(rock, dot(rock, vec3(0.33)) * vec3(1.10, 0.82, 0.62), 0.45 * wet);
+	rock *= mix(1.08, 0.66, wet);
 	// Its beds, by height, where the slopes cut across them.
 	float bed = h / 210.0 + 1.6 * n_near + 0.8 * n_mid;
-	float beds = (sin(6.2831853 * bed) * 0.6 + sin(6.2831853 * bed * 0.43 + 1.1) * 0.4) * smoothstep(150.0, 60.0, r.steep);
-	rock *= 1.0 + 0.17 * smoothstep(-0.1, 0.35, n_near + 0.6 * n_mid) * beds * steep * (1.0 - 0.6 * cold);
+	// (unevenly thick, and each lost and found again along the slope: even ones would be contour lines)
+	float beds = 1.7 * soft_value(vec3(bed * 0.83, 4.1, 9.7)) * smoothstep(-0.12, 0.30, soft_value(q / 27.0 + 15.0) + 0.5 * n_mid) * smoothstep(150.0, 60.0, r.steep);
+	rock *= 1.0 + 0.10 * smoothstep(-0.1, 0.35, n_near + 0.6 * n_mid) * beds * steep * (1.0 - 0.6 * cold);
 	// A wall close to is broken rock: buttresses, ledges and falls, as large up the face as along it.
 	float close = smoothstep(0.50, 0.12, r.px_km) * smoothstep(26.0, 75.0, r.steep);
 	float crags = 0.0;
@@ -559,8 +627,8 @@ void paint_far_land(vec3 up, Relief r, float annual_t, float annual_rain, float 
 	}
 
 	// What the streams carried down lies pale on the valley floors and in the basins.
-	vec3 silt = mix(vec3(0.330, 0.250, 0.158), rock * 1.5, 0.50);
-	silt = mix(silt, vec3(0.175, 0.140, 0.098), 0.6 * wet);
+	vec3 silt = mix(vec3(0.285, 0.208, 0.126), rock * 1.45, 0.60);
+	silt = mix(silt, vec3(0.128, 0.098, 0.066), 0.75 * wet);
 	float laid = 0.7 * low * (1.0 - 0.75 * steep);
 	float plain = (1.0 - smoothstep(2.0, 13.0, r.steep)) * smoothstep(1500.0, 200.0, h);
 	col = mix(rock, silt, clamp(0.72 * laid * (1.0 - 0.6 * plain) + 0.38 * plain, 0.0, 0.85));
@@ -570,15 +638,29 @@ void paint_far_land(vec3 up, Relief r, float annual_t, float annual_rain, float 
 	// Bare ribs of rock stand out of the scree with a hard edge.
 	float rib = smoothstep(0.30, 0.62, steep * (0.62 + 0.38 * crest) + 0.10 * n_fine);
 	col = mix(col, mix(rock * vec3(0.62, 0.60, 0.62), rock * vec3(1.10, 1.02, 0.94), 0.5 + 0.5 * beds), 0.70 * rib * mix(1.0, 0.45, smoothstep(0.4, 1.6, r.px_km)));
+	// The hard beds stand out dark and red over pale rubble; on the levels between lies the soft rock's own earth.
+	col = mix(col, mix(vec3(0.150, 0.070, 0.040), rock * vec3(0.55, 0.48, 0.46), 0.45), 0.50 * smoothstep(0.25, 0.95, r.cliff));
+	col = mix(col, mix(rock, silt, 0.25) * vec3(1.06, 0.88, 0.76), 0.45 * max(r.tread, 0.0));
+	col = mix(col, silt * 1.10, 0.35 * max(-r.tread, 0.0));
 	col *= 1.0 + 0.10 * n_near + 0.10 * n_fine;
 	// Dry washes over the plains: pale sand in their beds, darker stone on the low swells between.
 	float washed = plain * smoothstep(4.0, 0.8, r.px_km);
-	col = mix(col, silt * 1.12, 0.42 * washed * smoothstep(-0.15, -0.75, r.wash));
-	col *= 1.0 + washed * (0.22 * smoothstep(0.7, -0.3, r.wash) - 0.14);
+	washed *= smoothstep(-0.10, 0.34, n_near + 0.5 * n_mid);   // some country is laced with them, some has none
+	col = mix(col, silt * 1.08, 0.30 * washed * smoothstep(-0.15, -0.75, r.wash));
+	col *= 1.0 + washed * (0.16 * smoothstep(0.7, -0.3, r.wash) - 0.14);
+
+	// Where no stream runs the wind has its way: long pale and dark streaks, and sheets of gravel.
+	if (r.quiet > 0.01 && r.px_km < 3.0) {
+		float blown = blown_tone(q / 2.4, r.px_km / 2.4) * smoothstep(3.0, 1.0, r.px_km);
+		col *= 1.0 + r.quiet * (1.0 - plants) * (0.17 * blown + 0.16 * n_fine);
+		col = mix(col, silt * 1.05, 0.22 * r.quiet * (1.0 - plants) * smoothstep(-0.05, 0.25, n_near + 0.5 * blown + 0.8 * n_fine));
+		float gravel = smoothstep(-0.10, 0.34, 0.45 * n_near + 0.55 * n_fine + 0.45 * blown + 0.16 * r.wash);
+		col = mix(col, rock * vec3(0.66, 0.60, 0.60), 0.40 * r.quiet * (1.0 - plants) * gravel);
+	}
 
 	// Close to, stones lie on the knolls and fine earth in the hollows.
 	col *= 1.0 + 0.16 * r.rill * (1.0 - plants);
-	col = mix(col, silt * 1.05, 0.30 * smoothstep(-0.2, -0.8, r.rill) * (1.0 - steep));
+	col = mix(col, silt * 1.05, 0.12 * smoothstep(-0.2, -0.8, r.rill) * (1.0 - steep));
 
 	// One field of patches, down to the smallest that can be seen, for the edges of woods and of snow.
 	float broken = 0.0, seen = 0.0;
@@ -595,9 +677,22 @@ void paint_far_land(vec3 up, Relief r, float annual_t, float annual_rain, float 
 	}
 
 	// Level dry ground is a patchwork: dark stone pavement, pale silt, and rust where the rock is near.
-	float bald = plain * smoothstep(14.0, 3.0, r.px_km);
-	col = mix(col, rock * vec3(1.02, 0.94, 0.90), 0.68 * bald * smoothstep(0.02, 0.32, broken + 0.5 * n_near));
-	col = mix(col, silt * vec3(1.18, 1.14, 1.10), 0.55 * bald * smoothstep(-0.08, -0.42, broken + 0.5 * n_mid));
+	// Under it lie the old beds, folded and planed off level: bands of dark and pale and red that swing across the country.
+	float laid_bare = (1.0 - 0.65 * steep) * smoothstep(1.5, 9.0, r.steep + 5.0 * n_near) * smoothstep(0.04, 0.34, n_mid - 0.35 * n_wide + 0.4 * broken) * (1.0 - 0.45 * wet);
+	if (laid_bare > 0.01) {
+		// (they run on across the country, one beside the next, and never close into rings)
+		vec3 fold = q + 105.0 * vec3(soft_noise(q / 390.0 + 6.0).x, soft_noise(q / 390.0 + 16.0).x, soft_noise(q / 390.0 + 26.0).x);
+		float lie_at = dot(fold, vec3(0.52, -0.61, 0.60)) / 76.0 + 0.45 * smoothstep(3.0, 1.0, r.px_km) * soft_value(fold / 31.0 + 74.0) + 0.16 * broken + h / 4200.0;
+		float grey = soft_value(vec3(lie_at * 1.9, 3.3, 8.7)) + 0.55 * soft_value(vec3(lie_at * 5.3, 13.3, 2.7)) * smoothstep(9.0, 3.0, r.px_km);
+		grey += 0.75 * smoothstep(1.2, 0.35, r.px_km) * soft_value(vec3(lie_at * 21.0, 23.3, 5.7));   // close to, bed by bed
+		float red = soft_value(vec3(lie_at * 1.3 + 40.0, 9.1, 1.7));
+		vec3 band = mix(rock * vec3(0.52, 0.47, 0.46), silt * vec3(1.16, 1.12, 1.06), smoothstep(-0.30, 0.34, grey));
+		band = mix(band, vec3(0.200, 0.078, 0.038), 0.60 * smoothstep(0.10, 0.38, red));
+		col = mix(col, band, 0.46 * laid_bare);
+	}
+	float bald = plain * smoothstep(14.0, 3.0, r.px_km) * (1.0 - 0.8 * laid_bare);
+	col = mix(col, rock * vec3(0.84, 0.74, 0.70), 0.42 * bald * smoothstep(0.02, 0.40, 0.6 * broken + 0.5 * n_near + 0.6 * r.ridge));
+	col = mix(col, silt * vec3(1.18, 1.14, 1.10), 0.42 * bald * smoothstep(-0.08, -0.50, 0.6 * broken + 0.5 * n_mid + 0.6 * r.ridge));
 
 	// A lake in dry country has shrunk: pale mud and salt where it stood, wide on the flat side, gone on the steep.
 	float shrunk = smoothstep(620.0, 260.0, annual_rain) * smoothstep(-11.0, -1.0, r.lake_km + 9.0 * broken + 5.0 * n_near) * step(r.lake_km, 0.5) * (1.0 - smoothstep(6.0, 26.0, r.steep)) * (1.0 - smoothstep(0.05, 0.3, ice));
@@ -605,7 +700,7 @@ void paint_far_land(vec3 up, Relief r, float annual_t, float annual_rain, float 
 
 	// Sand seas, where it is dry and level: orange dunes over grey flats.
 	float sandy = smoothstep(330.0, 130.0, annual_rain) * smoothstep(-6.0, 4.0, annual_t) * (1.0 - smoothstep(4.0, 15.0, r.steep)) * smoothstep(1900.0, 900.0, h)
-			* smoothstep(-0.12, 0.40, soft_value(q / 620.0 + 23.4) + 0.35 * n_mid + 0.30 * n_near + 0.30 * n_fine) * smoothstep(3.0, 14.0, -r.shore_km)
+			* smoothstep(-0.05, 0.32, soft_value(q / 620.0 + 23.4) + 0.35 * n_mid + 0.30 * n_near + 0.12 * n_fine + 0.24 * broken) * smoothstep(3.0, 14.0, -r.shore_km)
 			* (1.0 - smoothstep(0.05, 0.3, ice));
 	if (sandy > 0.01) {
 		vec4 dunes = r.px_km < 3.0 ? dune_sea(q, normalize(q), r.px_km) : vec4(0.0);
@@ -613,7 +708,7 @@ void paint_far_land(vec3 up, Relief r, float annual_t, float annual_rain, float 
 		sand *= 1.0 + 0.10 * n_near;
 		sand = mix(sand, mix(sand, vec3(0.300, 0.245, 0.178), 0.65), smoothstep(0.1, -0.7, dunes.a));
 		sand *= 1.0 + 0.16 * dunes.a;
-		sand = mix(sand, vec3(0.395, 0.290, 0.180), 0.45 * smoothstep(-0.1, 0.7, blown_tone(q / 4.0, r.px_km / 4.0)) * smoothstep(0.2, 0.8, r.px_km));   // from high up, long pale streaks
+		sand = mix(sand, vec3(0.395, 0.290, 0.180), 0.28 * smoothstep(-0.1, 0.7, blown_tone(q / 4.0, r.px_km / 4.0)) * smoothstep(0.2, 0.8, r.px_km));   // from high up, long pale streaks
 		col = mix(col, sand, 0.88 * sandy);
 		lie += sandy * dunes.rgb;
 	}
@@ -624,7 +719,7 @@ void paint_far_land(vec3 up, Relief r, float annual_t, float annual_rain, float 
 		float cover = plants * (1.0 + 0.25 * low - 0.45 * crest * steep) + 0.16 * (n_near + n_fine) * smoothstep(0.05, 0.4, plants);
 		cover *= smoothstep(-13.0, -2.0, local_t) * (1.0 - 0.72 * smoothstep(20.0, 58.0, r.steep + 14.0 * n_near));
 		vec3 green = vegetation_colour(local_t, annual_rain * (1.0 + 0.30 * low));
-		green = mix(green, dot(green, vec3(0.3, 0.6, 0.1)) * vec3(1.02, 1.0, 0.60), 0.28) * 0.52;   // leaves seen from far off are dull and deep
+		green = mix(green, dot(green, vec3(0.3, 0.6, 0.1)) * vec3(1.02, 1.0, 0.62), 0.36) * 0.52;   // leaves seen from far off are dull and deep
 		// Woods keep to the damp folds and the cooler sides, meadow and heath to the open backs between them; their
 		// edges are drawn as finely as can be seen, with groves outside and clearings within.
 		float patches = 0.34 * n_near + 0.42 * n_mid + 0.58 * broken;
@@ -632,7 +727,7 @@ void paint_far_land(vec3 up, Relief r, float annual_t, float annual_rain, float 
 		float sharp = mix(0.30, 0.13, seen);
 		float wooded = smoothstep(-sharp, sharp, bias + patches);
 		float stand = smoothstep(-0.32, 0.36, patches + 0.16 * low - 0.10 * crest + 0.35 * n_wide);
-		vec3 meadow = green * mix(vec3(1.30, 1.30, 0.95), vec3(2.05, 1.58, 1.00), smoothstep(-0.40, 0.45, 0.8 * n_wide + 0.6 * n_mid + 0.5 * n_near + 0.3 * n_fine));
+		vec3 meadow = green * mix(vec3(1.06, 1.12, 0.95), vec3(1.58, 1.26, 0.98), smoothstep(-0.40, 0.45, 0.8 * n_wide + 0.6 * n_mid + 0.5 * n_near + 0.3 * n_fine));
 		// Leaf woods in the warm wet lands, dark needles in the cold ones.
 		vec3 wood = mix(mix(vec3(0.052, 0.066, 0.034), vec3(0.021, 0.034, 0.021), stand), mix(vec3(0.062, 0.104, 0.030), vec3(0.030, 0.062, 0.021), stand), smoothstep(3.0, 15.0, local_t));
 		wood = mix(wood, green * mix(1.35, 0.8, stand), 0.25);
@@ -646,9 +741,9 @@ void paint_far_land(vec3 up, Relief r, float annual_t, float annual_rain, float 
 		if (near_green > 0.0) {
 			float grain = soft_value(q / 0.83 + 3.0) + 0.7 * soft_value(q / 0.31 + 9.0) * smoothstep(0.16, 0.07, r.px_km);
 			float grove = 0.9 * soft_value(q / 2.9 + 41.0) + 0.45 * grain + 0.35 * soft_value(q / 9.0 + 47.0) - 0.16 * r.rill - 0.24 * r.wash - 0.5 * n_near;
-			green = mix(green, wood, 0.62 * near_green * smoothstep(0.16, 0.44, grove + 0.25 * wooded) * smoothstep(300.0, 700.0, annual_rain));
+			green = mix(green, wood, 0.88 * near_green * smoothstep(0.14, 0.34, grove + 0.25 * wooded) * smoothstep(300.0, 700.0, annual_rain));
 			green = mix(green, meadow, 0.45 * near_green * smoothstep(0.38, 0.66, wooded - 0.45 - grove));
-			green *= 1.0 + near_green * (0.12 * r.rill + 0.24 * grain);
+			green *= 1.0 + near_green * (0.26 * r.rill + 0.20 * r.wash + 0.24 * grain);
 		}
 		cover -= (1.0 - wooded) * 0.42 * (1.0 - 0.9 * smoothstep(450.0, 1300.0, annual_rain)) * smoothstep(0.05, 0.40, -patches - 0.12) * smoothstep(6.0, 1.0, r.px_km);   // bare earth and rock among the grass
 		cover -= 0.55 * rib * (1.0 - 0.5 * wooded);
@@ -660,7 +755,7 @@ void paint_far_land(vec3 up, Relief r, float annual_t, float annual_rain, float 
 	if (plants > 0.05 && plain > 0.05 && r.px_km < 0.42) {
 		float wetland = plain * smoothstep(620.0, 1100.0, annual_rain) * (1.0 - smoothstep(0.05, 0.3, ice)) * smoothstep(0.02, 0.34, soft_value(q / 74.0 + 71.0) + 0.30 * n_fine) * smoothstep(0.42, 0.20, r.px_km);
 		if (wetland > 0.01) {
-			vec2 pool = still_pools(q, r.px_km);
+			vec3 pool = still_pools(q, r.px_km, 0.0);
 			col = mix(col, vec3(0.060, 0.082, 0.040), 0.35 * wetland);
 			col = mix(col, vec3(0.092, 0.098, 0.045), 0.75 * wetland * pool.y);   // reeds and sedge round each
 			col = mix(col, vec3(0.012, 0.040, 0.048), 0.72 * wetland * pool.x);
@@ -671,28 +766,32 @@ void paint_far_land(vec3 up, Relief r, float annual_t, float annual_rain, float 
 	// A narrow strand.
 	float off = -r.shore_km;
 	float strand = (1.0 - smoothstep(0.0, max(2.6, 1.4 * r.px_km), off)) * (1.0 - steep) * (1.0 - smoothstep(0.1, 0.5, ice));
-	col = mix(col, vec3(0.36, 0.29, 0.19), 0.45 * strand);
+	col = mix(col, vec3(0.33, 0.27, 0.18), 0.24 * strand * smoothstep(-0.12, 0.30, soft_value(q / 41.0 + 17.0) + 0.5 * soft_value(q / 13.0 + 37.0)));
 
 	// Snow lies where it is cold enough: first on the heights and in the high hollows, last in the valleys,
 	// and slides off what is too steep to hold it.
 	// (between a white coast and the open sea the cells' own values pass through half: that is no thaw)
-	ice = clamp(ice / mix(0.20, 1.0, smoothstep(3.0, -22.0, r.shore_km)), 0.0, 1.0);
+	ice = clamp(ice / mix(0.20, 1.0, smoothstep(3.0, -34.0, r.shore_km + 16.0 * n_near)), 0.0, 1.0);
+	ice = max(ice, max(smoothstep(-60.0, -16.0, r.shore_km), smoothstep(-13.0, -7.0, r.lake_km)) * smoothstep(0.01, 0.12, ice + 0.12 * smoothstep(-7.0, -13.0, annual_t)) * smoothstep(-2.0, -8.0, annual_t + 5.0 * broken));   // (snow lies down to the water's edge)
+	// Little falls on the coldest deserts: the wind keeps their open ground bare, and the snow in its lee.
+	ice *= 1.0 - 0.52 * smoothstep(420.0, 120.0, annual_rain + 260.0 * (n_mid + 0.7 * n_wide)) * smoothstep(0.30, -0.35, mix(1.0, 0.35, smoothstep(2.0, 6.0, r.px_km)) * (0.7 * broken + 0.5 * n_near) - 0.95 * r.ridge + 1.1 * smoothstep(2.0, 6.0, r.px_km) * (n_mid + 0.6 * n_wide));
 	float relief_m = r.height_m - r.broad_m;
 	float shade = clamp(-r.slope.y * sign(up.y) / 26.0, -1.0, 1.0);   // the side away from the sun keeps it longest
 	float fall = ice + 0.42 * (4.0 * ice * (1.0 - ice)) * clamp(relief_m / 620.0 - 0.30 + 0.05 * r.ridge + 0.34 * shade + 0.36 * n_near + 0.75 * broken, -1.4, 1.4);
 	float blur = smoothstep(0.05, 1.3, r.px_km);
 	fall = max(fall, smoothstep(-1.0, -9.0, annual_t - 6.5e-3 * (mix(1.0, 0.28, blur) * relief_m + 420.0 * n_near + 260.0 * mix(1.0, 0.5, blur) * broken)) * smoothstep(900.0, 2600.0, mix(h, max(r.broad_m, 0.0) + 0.25 * relief_m + 500.0 * n_near, blur)) * smoothstep(-0.5, 0.7, relief_m / mix(1500.0, 4000.0, blur) + 0.30 * shade + 0.60 * n_near + mix(0.45, 0.25, blur) * broken));
 	// (from far off a slope is a pixel or two, and hard-edged snow on it would be a pattern of worms)
-	fall = mix(fall, ice + 0.34 * (4.0 * ice * (1.0 - ice)) * (clamp(relief_m / 1300.0, -1.0, 1.0) + 0.45 * shade - 0.36 + 0.45 * n_near + 1.3 * n_mid + 0.5 * broken + 0.4 * r.ridge), 0.75 * blur);
-	snow = smoothstep(0.38 - 0.10 * blur, 0.60 + 0.14 * blur, fall);
-	float bare_rock = smoothstep(34.0, 88.0, r.steep) * mix(0.45 + 0.55 * smoothstep(0.35, -0.2, r.ridge + 0.6 * n_fine), 0.80 + 0.35 * n_fine, blur);
+	fall = mix(fall, ice + 0.42 * (4.0 * ice * (1.0 - ice)) * (clamp(relief_m / 650.0, -1.2, 1.2) + 0.55 * shade - 0.25 + 0.55 * n_near + 0.8 * n_mid + 1.1 * broken - 0.75 * r.ridge), 0.75 * blur);
+	float far_off = smoothstep(0.7, 3.5, r.px_km);
+	snow = smoothstep(0.38 - 0.10 * far_off, 0.62 + 0.12 * far_off, fall);
+	float bare_rock = smoothstep(mix(34.0, 16.0, blur), mix(88.0, 52.0, blur), r.steep) * mix(0.45 + 0.55 * smoothstep(0.35, -0.2, r.ridge + 0.6 * n_fine), 0.80 + 0.35 * n_fine, blur);
 	snow *= 1.0 - 0.88 * bare_rock;
 	snow *= 1.0 - 0.60 * smoothstep(-0.05, 0.45, crags);   // it lies in the clefts
 	float level = snow * (1.0 - smoothstep(6.0, 30.0, r.steep));
 	if (level > 0.01) lie += level * ice_bump(q, r.px_km) * 55.0;
-	lie -= snow * mix(0.45, mix(0.62, 0.20, smoothstep(0.2, 0.7, r.px_km)), level) * r.fine;   // it fills the small creases
+	lie -= snow * mix(0.25, mix(0.62, 0.20, smoothstep(0.2, 0.7, r.px_km)), level) * r.fine;   // it fills the small creases
 	// Old snow and wind-polished ice are blue, new snow white; the hollows are the bluest.
-	vec3 white = mix(vec3(0.150, 0.215, 0.315), vec3(0.350, 0.385, 0.425), smoothstep(-1.1, 0.7, mix(0.35, 0.70, smoothstep(0.3, 2.0, r.px_km)) * r.ridge + 0.40 * n_near + 0.32 * n_mid + 0.25 * r.wash * smoothstep(0.2, 0.6, r.px_km)));
+	vec3 white = mix(vec3(0.150, 0.215, 0.315), vec3(0.350, 0.385, 0.425), smoothstep(-0.95, 0.85, mix(0.35, 0.70, smoothstep(0.3, 2.0, r.px_km)) * r.ridge + 0.44 * n_near + 0.42 * n_mid + 0.25 * n_wide + 0.08 * r.wash * smoothstep(0.2, 0.6, r.px_km)));
 	white = mix(white, vec3(0.135, 0.250, 0.355), 0.55 * smoothstep(0.10, 0.45, b) * smoothstep(-6.0, -16.0, annual_t));
 	// Where the wind sweeps the old ice clean it lies bare and blue.
 	float swept = smoothstep(0.10, 0.10 + mix(0.60, 0.40, seen), broken + 0.55 * n_mid + 0.35 * n_near - 0.12) * smoothstep(-5.0, -13.0, annual_t);
@@ -702,18 +801,24 @@ void paint_far_land(vec3 up, Relief r, float annual_t, float annual_rain, float 
 		float near_ice = smoothstep(2.4, 0.9, r.px_km);
 		float tone = blown_tone(q, r.px_km);
 		vec4 drifts = carved_snow(q, r.px_km);
-		white *= 1.0 + near_ice * level * (0.08 * tone + 0.15 * drifts.a);
+		white *= 1.0 + near_ice * level * (0.02 * tone + 0.10 * drifts.a + 0.06 * r.wash + 0.04 * r.rill);
 		white = mix(white, vec3(0.150, 0.245, 0.335), 0.55 * near_ice * level * smoothstep(-0.25, -0.75, drifts.a) * smoothstep(0.0, 0.3, soft_value(q / 61.0 + 91.0) + 0.3 * n_near));   // old blue ice in the scoured troughs
-		float thaw = near_ice * level * smoothstep(-24.0, -9.0, annual_t) * smoothstep(-0.10, 0.22, soft_value(q / 105.0 + 81.0) + 0.25 * n_near);
+		float thaw = near_ice * level * smoothstep(-24.0, -9.0, annual_t) * smoothstep(0.06, 0.36, soft_value(q / 105.0 + 81.0) + 0.45 * n_near);
 		if (thaw > 0.01) {
-			vec2 pool = still_pools(q + 911.0, r.px_km);
+			vec3 pool = still_pools(q + 911.0, r.px_km, -0.10 - 0.42 * r.wash - 0.55 * (1.0 - thaw / max(near_ice * level, 0.05)));
 			pool.x *= smoothstep(0.75, 0.28, r.px_km);   // (from high up only the blue round them is seen)
-			float rillets = smoothstep(-0.62, -0.95, r.wash) * smoothstep(0.7, 0.25, r.px_km);
+			float rillets = smoothstep(-0.70, -0.98, r.wash) * smoothstep(0.7, 0.25, r.px_km) * smoothstep(0.0, 0.34, soft_value(q / 27.0 + 55.0));
 			white = mix(white, vec3(0.150, 0.262, 0.345), 0.55 * thaw * smoothstep(0.75, 0.28, r.px_km) * max(pool.y, 0.8 * smoothstep(-0.25, -0.85, r.wash)));
-			white = mix(white, mix(vec3(0.030, 0.205, 0.300), vec3(0.012, 0.110, 0.205), pool.x * pool.x), 0.90 * thaw * max(pool.x, rillets));
+			white = mix(white, mix(vec3(0.046, 0.215, 0.290), vec3(0.008, 0.078, 0.150), smoothstep(0.35, 0.95, pool.x) * smoothstep(0.42, 0.85, pool.z)), 0.88 * max(smoothstep(0.0, 0.10, thaw) * pool.x, thaw * rillets));
 			lie = mix(lie, r.slope, 0.8 * thaw * pool.x);
 		}
 	}
+	// In the low views the light is strong: bare ground is deeper there, and its gentle folds stand out, or it would be one pale sheet.
+	float low_look = smoothstep(0.60, 0.16, r.px_km) * (1.0 - snow);
+	vec3 deeper = col * mix(vec3(0.62, 0.57, 0.52), vec3(1.0), 0.75 * smoothstep(0.02, 0.4, plants));
+	float traced = mix(0.30, 1.0, smoothstep(5.0, 24.0, r.steep));   // (on the flats the runnels are faint, or they would be cracks)
+	col = mix(col, deeper * (1.0 + traced * (0.22 * r.wash + 0.14 * r.rill)), max(low_look, 0.42 * smoothstep(9.0, 2.5, r.px_km) * (1.0 - snow)));
+	lie += low_look * mix(0.55, 0.95, traced) * (1.0 - smoothstep(20.0, 70.0, r.steep)) * r.fine;
 	col = mix(col, white, snow);
 
 	// The sky reaches a valley's floor less than a crest.
