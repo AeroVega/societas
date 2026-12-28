@@ -38,6 +38,19 @@ Each legendary biome should support distinctive animal species that evolve to ex
 
 Do not use ordinary wildlife as native resident species in legendary biomes. Ordinary animals may wander into compatible transitional margins and edges, but the biome's core should be inhabited by its own endemic wildlife, not a normal regional roster. Endemic species are separate from the two-to-three legendary giant species guarantee: a rare biome may contain multiple distinctive ordinary-scale organisms. Their populations, survival, migration, extinction and any cultural meaning should arise from the same ecological simulation as other wildlife. If conditions disappear, endemic life may decline or vanish. Final creature rosters, asset work and mechanics are deferred until after PR #133.
 
+## Economy, culture and a world's memory (confirmed direction)
+
+Legendary places should shape the lives and identity of nearby peoples, not provide automatic numerical bonuses or universal beliefs. Let societies discover places and learn their uses through actual encounters, local resources, practices, trade and historical events. Different societies may value the same place differently: as a sacred refuge, a livelihood, a source of prestige or a place to exploit. Local names and traditions should arise from experience, not developer names or a global discovery checklist.
+
+Candidate examples to develop after PR #133:
+
+- **Glasswood:** unusual sustainable materials might support distinctive crafts, architecture and trade; overharvesting threatens the forest and its inhabitants.
+- **Lantern Marsh:** nighttime fishing, festivals and taboos might develop around the luminous ecosystem and its seasonal changes.
+- **Singing Hollows:** resonant stone formations might inspire music, sacred gatherings and pilgrimage routes.
+- **Mirror Basin:** seasonal salt harvests could shape trade routes, settlement patterns and movements with the water.
+
+Treat these as possibilities, not predetermined outcomes. A society may never discover a region or develop its potential uses. Trade, migration, beliefs, conservation, extraction and ecological damage should track actual simulated conditions and knowledge. Conflicting cultural and economic interests can give the player reasons to act without a mandated quest or win condition. A vanished region can remain in local stories and records if people actually knew it. Preserve the geography-driven economy, existing player-agency boundary and historical truth.
+
 ## Future sprint boundary
 
 Once PR #133 is merged and the owner authorizes the sprint, inspect the revised landform, tectonic, hydrology, climate, ecology and presentation systems. Establish an initial catalogue and simulation rules that can be extended without adding nine disconnected rendering hacks. Design the regions to be visible and geographically coherent across zoom scales. Consider effects on flora, wildlife, settlement patterns, resources and how societies remember a place; avoid inventing a bonus or penalty for every region just because it is rare.
