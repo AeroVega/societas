@@ -1665,6 +1665,7 @@ func _check_chronicles_branch(hud: Part2Hud) -> void:
 	await _wait_for(func(): return main.name_dialog.is_open, 20.0)
 	_check(main.name_dialog.is_open and String(main.state["species"]["name"]) == "",
 		"the emergence save asks for the name and the mode again")
+	main.ui.day_night_enabled = false
 	main.name_dialog._edit.text = "Chronfolk"
 	main.name_dialog._confirm()
 	main.name_dialog._pick_mode(NameDialog.CHRONICLES)
@@ -1672,6 +1673,12 @@ func _check_chronicles_branch(hud: Part2Hud) -> void:
 	await _wait_for(func(): return int(main.state["society"].get("mode", 0)) == NameDialog.CHRONICLES, 5.0)
 	_check(int(main.state["society"].get("mode", 0)) == NameDialog.CHRONICLES and main.state["species"]["name"] == "Chronfolk",
 		"and the same world goes on as Chronicles")
+	_check(main.ui.day_night_enabled and main.globe.day_night_shown > 0.5, "Chronicles starts with shaded terrain")
+	main.do_action("toggle_day_night")
+	await tree.process_frame
+	await tree.process_frame
+	_check(not main.ui.day_night_enabled and main.globe.day_night_shown < 0.5, "the player can still turn shading off")
+	main.do_action("toggle_day_night")
 	main.set_speed(9)
 	await _wait_for(func(): return int(main.state.get("max_speed_index", 9)) == 4, 5.0)
 	await tree.create_timer(0.3).timeout
