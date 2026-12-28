@@ -26,6 +26,7 @@ Traps that have each cost someone a wasted round of work, for anyone changing or
 
 ## Native tests
 
+- A change to a food or labour rule moves every seed history. Tests pinned to one (the steered weather, Promises and shared fire tests) fail by losing a group id or a sign, not by crashing: search the new history for the group or turn that matches before rewriting a check, and say in the test what no longer holds.
 - Run them from the repository root. A running `sim_tests.exe` locks itself; copy it to run it while you build.
 - doctest splits `-tc` at commas, so a test name with a comma matches nothing and still reports success. Use a prefix and `*`, or escape the comma. In `-sf`, use a backslash: `-sf="*\land_test.cpp"`.
 - A failed `REQUIRE` ends the process, so later tests in that part did not run.

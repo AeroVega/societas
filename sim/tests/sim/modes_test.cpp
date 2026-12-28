@@ -1316,3 +1316,24 @@ TEST_CASE("rain is suggested only where its own forecast adds food, and anything
     CHECK(rain + other + none > 0);
     CHECK(other + none > 0);
 }
+
+// Richer land lets the hands gather more (people::kLandHandShare): a fish change adds food to a forager
+// village whose hands are the limit, where before it added none.
+TEST_CASE("a fish change adds food to a forager village whose hands are the limit") {
+    Simulation base;
+    committed(base, 1);
+    base.apply(Command::choose_mode(static_cast<int32_t>(PlayMode::Chronicles)));
+    run_years(base, 40.0);
+    const std::vector<uint8_t> bytes = base.save();
+    const int gid = biggest(base).id;
+    Simulation sim;
+    reopen(bytes, sim);
+    mut(sim).mana = 100.0;
+    mut(sim).group(gid)->way = Way::Foraging;
+    const ResourcePlan p = sim.plan_resource(static_cast<int>(ResourceKind::Fish), -1, true, at_home(sim, gid), 0, 0.0, gid);
+    REQUIRE(p.valid);
+    REQUIRE(p.has_food);
+    CAPTURE(p.food_before);
+    CAPTURE(p.food_after);
+    CHECK(p.food_after > p.food_before * 1.02);
+}

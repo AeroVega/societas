@@ -36,6 +36,8 @@ Lower on the place page, the place afterwards, one unaffordable choice, the rain
 
 ## What the evidence says about the game
 
+**Update, same day:** gatherers now keep a share of a richer land's food beyond their hands' day (`people::kLandHandShare`, 0.07). In the seed-1 probes a fish change adds about 10% to a forager village (5–20%), and every village's food moves with it. The figures below describe the rule before that change.
+
 **Richer land hardly helps a young village.** At Ollauto the fish change moves expected food from 21.3 to 21.5 months for 8 Mana, though the land could then feed 465 people instead of 318. They already gather all that 150 people can. In "The first tool users" (3 places) and "The Varathi" (28 places), every place is limited this way, and neither rain nor any of the fish, game and soil changes passes the threshold for a suggestion. At Thothotur, 75 people in the opening save, rain adds nothing.
 
 The pages now say this. It also means the first affordable choices in a new world have little to show in the near term, which is a design question for Connie rather than a fault in the page.
