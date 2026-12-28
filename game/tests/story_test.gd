@@ -27,7 +27,9 @@ func _run() -> void:
 		print("FAIL  Story files missing. Run tools/export-playtest.ps1 first.")
 		quit(1)
 		return
-	for i in 4:
+	# Reopen First Rains from the same start for the two different promises.
+	var checked_bread := false
+	for i in [0, 0, 1, 2, 3]:
 		current_scene._first.pressed.emit()
 		await process_frame
 		var book = current_scene._overlay.get_child(-1)
@@ -47,7 +49,8 @@ func _run() -> void:
 		match i:
 			0:
 				_check(hud._promises.is_visible_in_tree(), "choose a five-year promise")
-				hud._promises._promise_cards[0].get_child(1).pressed.emit()
+				var bread := not checked_bread
+				hud._promises._promise_cards[0 if bread else 2].get_child(1).pressed.emit()
 				until = Time.get_ticks_msec() + 8000
 				while main.state.society.promises.current == -1 and Time.get_ticks_msec() < until:
 					await process_frame
@@ -55,7 +58,15 @@ func _run() -> void:
 					main.sim.next_season()
 					while main.state.society.promises.elapsed <= season and Time.get_ticks_msec() < until:
 						await process_frame
-				_check(main.state.society.acumen == 2, "keeping Bread for all earns a birth")
+				if bread:
+					checked_bread = true
+					hud._promises.refresh(main.state.society, true)
+					_check(main.state.society.promises.choices[0].kept and main.state.society.acumen == 0 and
+						"No Acumen" in hud._promises._intro.text, "Bread kept without a rescue earns no Acumen")
+					main.quit_to_title()
+					await scene_changed
+					continue
+				_check(main.state.society.acumen == 2, "keeping Many fires earns a birth")
 				hud.toggle_acumen()
 				await process_frame
 				var panel = hud._acumen

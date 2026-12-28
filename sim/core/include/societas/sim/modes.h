@@ -181,9 +181,9 @@ struct SourceEdit {
 // (Watch::lasting) is told apart from all three:
 // - Weather (rain, clear skies, the climate tools): judged against the same
 //   seasons without it. The game already reckons each village's food with
-//   and without the player's weather (WeatherTrace, credit_events); it holds
-//   if that weather gave the community at least 2% of a year's food more
-//   than they would have had, whether or not they were in want.
+//   and without the player's weather (WeatherTrace, credit_events). At
+//   settlement the target must gain at least 2% of a year's food and the
+//   balance over all communities, including downwind, must be positive.
 // - Relief (the land, ground eased, a spring) and River: a community in
 //   want comes through it fed, with nine in ten of its people; one that was
 //   not in want harvests a sixth more or grows by 6%. A river's result tells
@@ -233,7 +233,7 @@ struct Watch {
     int32_t target = -1;        // Goods, Find: the good; Taken: the living kind; Teach: the life; Peace: one people
     int32_t other = -1;         // Goods, Trade, Pass: 1 added or opened, 0 taken or closed; Teach: the calling; Peace: the other people
     int32_t span = modes::kHoldSeasons;  // seasons it has to show
-    bool need = false;          // Relief: in want when the player acted
+    bool need = false;          // Relief: in want. Weather: food warning or crisis before the cast.
     double years = 0.0;         // when it was made
     double fed = 1.0, harvest = 0.0, made = 0.0, trade = 0.0, reach_km = 0.0;
     double credit = 0.0;        // Weather: person-months of food it gave the community (with less the seasons without it)

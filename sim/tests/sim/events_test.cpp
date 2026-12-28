@@ -282,6 +282,26 @@ TEST_CASE("events timings" * doctest::skip(true)) {
     MESSAGE("aerosol step: " << ms(t0) / 10 << " ms");
 }
 
+TEST_CASE("a pinned rain shows both skies before any water has fallen") {
+    WeatherEvent rain;
+    rain.start_years = 10.0;
+    rain.end_years = 10.5;
+    rain.rain_mm = 240.0;
+    WeatherEvent echo = rain;
+    echo.parent = rain.id;
+    echo.rain_mm = 0.0;
+    echo.hold_share = 0.2;
+    for (const auto &e : {rain, echo}) {
+        const double speed = 7.0 / 365.25;
+        CHECK(event_shown(e, 9.99, speed) == 0.0);
+        CHECK(event_shown(e, 10.0, speed) > 0.0);
+        CHECK(event_shown(e, 10.0, speed) < event_shown(e, 10.1, speed));
+        CHECK(event_ground_shown(e, 10.0, speed) == 0.0);
+        CHECK(event_share(e, 9.75, 10.0) == 0.0);
+        CHECK(event_shown(e, 10.55, speed) == 0.0);
+    }
+}
+
 // Owner decision, Dec 7, 2026: nothing the view animates may freeze at a slow
 // speed. A weather event's clouds and ground tint fade in a few seconds of
 // play at the slow speeds instead of over 0.04 and 0.12 planet years, and at

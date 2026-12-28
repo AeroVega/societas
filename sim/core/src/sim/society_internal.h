@@ -212,7 +212,7 @@ void seasonal_contact(Ctx &x);
 void send_pioneers(Ctx &x);
 void send_voyagers(Ctx &x);  // planetwide: across the open sea to new land
 // Sprint 7 (chronicles.cpp): a few voices a season.
-void seasonal_voices(Ctx &x);
+void seasonal_voices(Ctx &x, const std::vector<int32_t> &first_weather = {});
 void reconcile_recurring_voices(Ctx &x, const std::vector<RecurringVoiceKey> &roles);
 // Sprint 7 (river_tool.cpp): trouble on a moved river's old or new course, traced back to the move.
 void trace_river(Ctx &x, Problem &p);

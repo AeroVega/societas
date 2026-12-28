@@ -87,6 +87,62 @@ TEST_CASE("an act is followed by the very goal its preview showed") {
     CHECK(followed >= 4);
 }
 
+TEST_CASE("Weather verdict waits for settlement and counts the entire footprint") {
+    Land l;
+    SocietyWorld world;
+    l.world(world);
+    Species sp = species_at(l);
+    Society s = farming_society(world, sp);
+    Watch w;
+    w.aim = Aim::Weather;
+    w.group = add_group(s, world, 0, 100, 1).id;
+    w.people = 100;
+    w.credit = 24;  // exactly two percent of a year's food
+    w.record = 12;
+    s.events.resize(2);
+    auto &local = s.events[0];
+    auto &echo = s.events[1];
+    local.record = echo.record = w.record;
+    local.helped = 2.0;  // event totals are person-years
+    s.season = w.span + 1;
+    CHECK(detail::judge(s, world, w) == kFollowed);
+    local.settled = echo.settled = true;
+    s.season = 2;
+    echo.harmed = 3.0;
+    CHECK(detail::judge(s, world, w) == kMissed);
+    CHECK(has(w.outcome, "downwind"));
+    echo.harmed = 2.0;
+    CHECK(detail::judge(s, world, w) == kMissed);
+    echo.harmed = 1.0;
+    CHECK(detail::judge(s, world, w) == kMet);
+    w.credit = 23.0;
+    CHECK(detail::judge(s, world, w) == kFellShort);
+}
+
+TEST_CASE("Weather voices give the two places with the largest opposite changes the floor") {
+    Land l;
+    SocietyWorld world;
+    l.world(world);
+    Species sp = species_at(l);
+    Society s = farming_society(world, sp);
+    for (int i = 0; i < 4; ++i) add_group(s, world, i, 100, 1);
+    auto &trace = s.weather_traces.emplace_back();
+    trace.record = 41;
+    trace.credit(s.groups[0], false, 10);
+    trace.credit(s.groups[0], true, -9);
+    trace.credit(s.groups[1], false, 6);
+    trace.credit(s.groups[2], true, -4);
+    trace.credit(s.groups[3], true, -1);
+    detail::Ctx ctx{s, world, sp, {}, s.season_end_years()};
+    detail::seasonal_voices(ctx, {trace.record});
+    REQUIRE(s.voices.size() == 2);
+    CHECK(s.voices[0].group == s.groups[1].id);
+    CHECK(has(s.voices[0].truth, "increased"));
+    CHECK(s.voices[1].group == s.groups[2].id);
+    CHECK(has(s.voices[1].truth, "downwind"));
+    CHECK(has(s.voices[1].truth, "reduced"));
+}
+
 TEST_CASE("a result's words agree with its numbers: met, short of the goal, no change, or missed") {
     Land l;
     SocietyWorld w;
