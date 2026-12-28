@@ -879,21 +879,35 @@ func _on_named(species_name: String) -> void:
 		ui.flash(Controls.text("{pause} lets time run"))
 
 
-# G and the view button (One Continuous Zoom): there is no mode to switch, so
-# this flies: out to see the planet when low over the land, else down to it.
+# G: out to see the whole planet from over the land, and from out there back to the view it left. Where the
+# planet was turned meanwhile, down to the land now in the middle. Pressed on the way, it turns round.
 func toggle_region_view() -> void:
 	if not locked():
 		return
-	if region_view.low:
+	if rig.destination_dist() < RegionView.NEAR_TOP:
+		if not (rig.flying() and not _planet_from.is_empty()):   # turned round on the way down: the view it was going back to
+			_planet_from = ui.shell.pose()
+			_planet_from["planet"] = int(state.get("planet_serial", -1))
+		travel.forget()
 		rig.fly_to(rig.target, PLANET_DIST)
-	else:
-		come_down(false)
+		ui.flash(Controls.text("The whole planet. {toggle_close_up} goes back to the view you left."))
+		return
+	var from := _planet_from
+	_planet_from = {}
+	if not from.is_empty() and int(from["planet"]) == int(state.get("planet_serial", -1)) and rig.destination().angle_to(from["at"]) < 0.02:
+		_planet_from = from
+		ui.shell.restore_pose(from)
+		ui.flash("Back to the view you left")
+	elif come_down(false):
+		ui.flash("Down to the land" if rig.destination().angle_to(rig.target) < 0.02 else "Down to the nearest land your people know")
 
 
 # Sandbox and Chronicles (sim/modes.h PlayMode).
 const MODE_SANDBOX := 1
 const MODE_CHRONICLES := 2
 
+
+var _planet_from := {}       # the view G left for the planet (GameShell.pose), and which planet
 
 const PLANET_DIST := 0.75   # the planet view G flies out to (globe radii above the ground)
 const LAND_DIST := 0.075    # the view of the land a flight comes down to
@@ -2740,6 +2754,8 @@ func do_action(id: String) -> void:
 				water_preview.apply()
 		"toggle_close_up":
 			toggle_region_view()
+		"arrive":
+			rig.arrive()
 		"focus_home":
 			focus_home()
 		"quicksave":

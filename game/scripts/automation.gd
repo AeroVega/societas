@@ -35,6 +35,7 @@
 #   --tour=<steps.json> --out=<dir>  a scripted play-through of the worldbuilding tools (scripts/planet_tour.gd)
 #   --settlement-shots=<dir> --save=<path> [--stage=shots|survey|water|flight] [--views=<json>]  settlement captures (scripts/settlement_shots.gd)
 #   --flash-check=<dir> --save=<path> --views=<json>  capture frames at every speed for the flash check (scripts/playtest/flash_check.gd)
+#   --journey-probe=<dir> --save=<path> [--towns=6] [--only=visits,streets,back,g] [--film]  flies visits and measures every frame (scripts/playtest/journey_probe.gd); add --fixed-fps 60
 #   --beast-shots=<dir> --save=<path> [--kinds=a,b] [--film] [--graphics=<0..2>]  a picture of each legendary beast where it lives (scripts/legends/beast_shots.gd)
 #   --flow                     run the scripted play-scene walkthrough (tests/flow_test.gd), exit 0 on pass
 #   --kit=<dir>                render the template review kit (scripts/review_kit.gd), then quit
@@ -101,6 +102,9 @@ func _process(_delta: float) -> void:
 		return
 	elif opts.has("flash-check"):
 		get_tree().quit(await load("res://scripts/playtest/flash_check.gd").new().run(main, opts))
+		return
+	elif opts.has("journey-probe"):
+		get_tree().quit(await load("res://scripts/playtest/journey_probe.gd").new().run(main, opts))
 		return
 	elif opts.has("flow"):
 		var flow = load("res://tests/flow_test.gd")

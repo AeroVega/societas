@@ -142,5 +142,6 @@ func _change(c: Dictionary) -> Control:
 
 func _visit(c: Dictionary, name: String) -> Button:
 	var b := ShellTheme.button("Visit %s" % name, func(): shell.visit_change(c))
+	b.tooltip_text = "Flies there. Back (Esc) returns to this page and to the view you have now."
 	b.size_flags_horizontal = Control.SIZE_SHRINK_BEGIN
 	return b

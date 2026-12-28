@@ -42,7 +42,10 @@ static func down_to(main: Node, chapter: Dictionary, before: Dictionary, from: D
 	var t := 0.0
 	if high:
 		t = clampf(1.5 + far * 1.15, 2.4, 5.2)
-		keys.append({"t": t * 0.62, "at": _toward(from["at"], _d(way[0]), 0.66), "dist": 0.42, "tilt": 44.0})
+		var over := _toward(from["at"], _d(way[0]), 0.66)
+		if not int(chapter["kind"]) in [WORLD, ROOTS]:
+			over = _behind(over, way[0], way[1], far)   # (the forest's way in stays as it is)
+		keys.append({"t": t * 0.62, "at": over, "dist": 0.42, "tilt": 44.0})
 	else:
 		t = clampf(1.2 + far * 3.0, 1.6, 6.0)
 		if far > 0.02:
@@ -64,7 +67,7 @@ static func down_to(main: Node, chapter: Dictionary, before: Dictionary, from: D
 				var b: Vector3 = seen[i]["at"]
 				var leg := was.angle_to(a)
 				var takes := clampf(1.5 + leg * 1.2, 2.6, 5.0)
-				keys.append({"t": t + takes * 0.55, "at": _toward(_d(was), _d(a), 0.6), "dist": clampf(leg * 0.8, 0.10, 0.62) if i > 0 else minf(high_was, 0.5), "tilt": 44.0})
+				keys.append({"t": t + takes * 0.55, "at": _behind(_toward(_d(was), _d(a), 0.6), a, b, leg), "dist": clampf(leg * 0.8, 0.10, 0.62) if i > 0 else minf(high_was, 0.5), "tilt": 44.0})
 				t += takes
 				var rise: Array = seen[i].get("high", [230.0, 150.0, 165.0])
 				keys.append({"t": t, "at": a, "dist": rise[0] * km, "tilt": 23.0})
@@ -186,7 +189,7 @@ static func down_to(main: Node, chapter: Dictionary, before: Dictionary, from: D
 			out["close"] = t + 9.4
 			out["close_to"] = t + 33.45
 			out["arrive"] = t + 12.6
-	out["flight"] = LifeFlight.new().lay(main, keys, from)
+	out["flight"] = LifeFlight.new().lay(main, keys, from, LifeFlight.HZ, false, float(out["way"]) if int(chapter["kind"]) == ROOTS else INF)
 	out["seconds"] = float(keys[-1]["t"])
 	out["sun_rests"] = float(out["arrive"]) - 1.0 if int(chapter["kind"]) != OXYGEN else INF
 	return out
@@ -226,7 +229,7 @@ static func round_to(next: Dictionary, from: Dictionary, main: Node) -> Dictiona
 	if not next.is_empty() and int(next["kind"]) == ROOTS:
 		var run := _run(main, next)
 		until = minf(run["first"] - 2.0, run["arrives"] - 8.0)
-	var flight := LifeFlight.new().lay(main, keys, from, 15.0)
+	var flight := LifeFlight.new().lay(main, keys, from, 15.0, true)
 	return {"flight": flight, "until": until, "leave": lift + maxf((total - 0.62 - LEAVE) / PACE, 0.6), "turn": TAU / PACE, "seconds": t}
 
 
@@ -246,6 +249,12 @@ static func _on(at: Vector3, a: Vector3, b: Vector3, far: float) -> Vector3:
 	if axis.length() < 1e-9:
 		axis = at.cross(Vector3.UP)
 	return at.rotated(axis.normalized(), far)
+
+
+# A point on the way in to `a`, moved round behind it as seen from `b`: the camera then comes over `a` already
+# going the way it will go on, and does not run past it and turn on the spot.
+static func _behind(over: PackedFloat64Array, a: Vector3, b: Vector3, far: float) -> PackedFloat64Array:
+	return _d(_on(CameraRig._vec(over).slerp(a, 0.35).normalized(), b, a, clampf(far * 0.3, minf(0.08, far), 0.5)))
 
 
 # The approach: where the low flight begins and where it ends. The chapter says over what ground;

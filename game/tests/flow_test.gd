@@ -1918,6 +1918,8 @@ func _check_shell(hud: Part2Hud, g: Dictionary) -> void:
 	shell.back()
 	await _wait_for(func(): return not main.rig.flying(), 8.0)
 	_check(shell.showing() == "place" and absf(main.rig.dist - 0.02) < 0.001, "and Back puts the view from before it back, on the same page")
+	await load("res://tests/journey_checks.gd").new().run(self, main, home)
+	main.rig.frame(home["direction"], 0.02, 0.0)
 	var middle: Vector2 = main.get_viewport().get_visible_rect().size * Vector2(0.4, 0.6)
 	var spot: Vector3 = main.pick(middle)
 	main._focus_at(middle)
