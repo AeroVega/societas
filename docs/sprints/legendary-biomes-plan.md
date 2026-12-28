@@ -51,6 +51,12 @@ Candidate examples to develop after PR #133:
 
 Treat these as possibilities, not predetermined outcomes. A society may never discover a region or develop its potential uses. Trade, migration, beliefs, conservation, extraction and ecological damage should track actual simulated conditions and knowledge. Conflicting cultural and economic interests can give the player reasons to act without a mandated quest or win condition. A vanished region can remain in local stories and records if people actually knew it. Preserve the geography-driven economy, existing player-agency boundary and historical truth.
 
+## Technology web integration (confirmed direction)
+
+Extend the existing [technology web](../technology-web.md) with optional, interconnected discoveries driven by actual contact with legendary biomes, their endemic organisms and unusual materials. Geographic opportunity, need, experimentation, existing knowledge, material access and infrastructure should determine whether people discover or adopt a practice. Model possible pathways, not mandatory unlocks: a specialized material might inspire a new craft, an endemic animal might suggest a technique, or an unusual acoustic landscape might lead to new instruments or knowledge of sound. Adaptations may be useful outside the originating biome; other peoples can learn through travel, contact, exchange or migration without necessarily having the original resources. Distinguish knowing a practice from being able or willing to use it locally.
+
+No legendary biome should automatically grant an exclusive technology tree, confer guaranteed superiority, or prevent a world without that particular biome from developing through other viable pathways. The implementation sprint should add concrete scenarios to the technology-web catalogue alongside its ecology and economy work, and test divergent outcomes and transmission. This integration remains deferred until PR #133 merges and the owner authorizes implementation.
+
 ## Future sprint boundary
 
 Once PR #133 is merged and the owner authorizes the sprint, inspect the revised landform, tectonic, hydrology, climate, ecology and presentation systems. Establish an initial catalogue and simulation rules that can be extended without adding nine disconnected rendering hacks. Design the regions to be visible and geographically coherent across zoom scales. Consider effects on flora, wildlife, settlement patterns, resources and how societies remember a place; avoid inventing a bonus or penalty for every region just because it is rare.
