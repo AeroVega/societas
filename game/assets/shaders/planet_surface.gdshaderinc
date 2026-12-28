@@ -956,19 +956,7 @@ PlanetSurface evaluate_true_colour_surface(
 		water_col = iron_sea(water_col);
 
 		// Preserve simulation's ocean currents, productive sea life, and steaming seas.
-		// In full orbit, orbit_look blends water_col at 10% weight and replaces wave normals with swell,
-		// so skip the expensive dual 3D value_noise current shimmer and ocean wave normal taps there.
-		if (!orbit_full || sea_ice_amt > 0.15) {
-			water_col = current_colour(water_col, up, current);
-		} else {
-			float speed = length(current);
-			if (speed >= 0.005) {
-				float poleward = current.y * (up.y >= 0.0 ? 1.0 : -1.0);
-				float warmth = clamp(poleward / 0.6, -1.0, 1.0);
-				vec3 tint = warmth > 0.0 ? vec3(0.10, 0.55, 0.62) : vec3(0.06, 0.18, 0.42);
-				water_col = mix(water_col, mix(water_col, tint, 0.85), abs(warmth) * 0.35);
-			}
-		}
+		water_col = current_colour(water_col, up, current);
 		if (life.x < 1e6) {
 			float sea_life = smoothstep(0.1, 0.8, life.y) * life_shown(life.x, 60.0) * (1.0 - sea_ice_amt);
 			water_col = mix(water_col, life_sea.rgb, sea_life * 0.40);
@@ -1456,6 +1444,9 @@ void apply_planet_directional_light(
 		float omh2 = omh * omh;
 		float F = F0 + (1.0 - F0) * (omh2 * omh2 * omh);
 		float spec = (D * G * F) / max(4.0 * ndotv * ndotl, 0.001);
-		specular_out += light_col * trans * spec * ndotl * atten * term * pbr_mode * 0.72;
+		// Roll off only bright reflections, before bloom spreads a white
+		// patch over the shelf. Preserve the colour and ripple contrast.
+		vec3 glint = light_col * trans * spec * ndotl * atten * term * pbr_mode * 0.72;
+		specular_out += glint / (1.0 + max(glint.r, max(glint.g, glint.b)) * 0.65);
 	}
 }

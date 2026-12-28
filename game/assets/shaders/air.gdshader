@@ -79,7 +79,7 @@ float cloud_density(vec3 p, float h01, bool fine, float coarse, float open) {
 // The clouds along a ray: their light (premultiplied) and, in w, their cover. `far` gets their mean distance.
 vec4 clouds(vec3 d, float t_scene, float grain, float open, out float far) {
 	far = 60.0;
-	if ((u_air_mood.x <= 0.01 && u_air_area.w <= 0.0 && !air_has_storms()) || air_cloud_show() <= 0.003) return vec4(0.0);
+	if (!air_has_clouds() || air_cloud_show() <= 0.003) return vec4(0.0);
 	float h0 = u_air_at.y;
 	float base = air_cloud_base();
 	float depth = air_cloud_depth();

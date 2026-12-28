@@ -188,7 +188,10 @@ vec3 farmland(vec3 ground, vec3 up, float px, float altitude, float temp, float 
 	float health = smoothstep(0.18, 0.95, state.b);
 	vec3 soil = mix(vec3(0.074, 0.043, 0.025), vec3(0.138, 0.080, 0.044), pick);
 	vec3 green = wet ? mix(vec3(0.062, 0.132, 0.020), vec3(0.122, 0.178, 0.030), variety) : mix(vec3(0.074, 0.126, 0.022), vec3(0.150, 0.176, 0.036), variety);
-	vec3 straw = tuber ? vec3(0.170, 0.175, 0.050) : (millet ? vec3(0.350, 0.150, 0.055) : vec3(0.560, 0.345, 0.095));
+	// Keep ripe grain distinct from the soil without outshining the village.
+	// The holding's tint stays put through harvest and averages out at distance.
+	vec3 grain_tint = mix(vec3(0.300, 0.176, 0.068), vec3(0.455, 0.327, 0.130), mix(pick, 0.5, distant));
+	vec3 straw = tuber ? vec3(0.170, 0.175, 0.050) : (millet ? vec3(0.350, 0.150, 0.055) : grain_tint);
 	if (greens) {
 		ripe = 0.0;
 		growth = 0.42 + 0.36 * variety;

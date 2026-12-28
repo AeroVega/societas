@@ -370,14 +370,19 @@ void fragment() {
 		surf.specular = 0.2;
 		surf.ao = 1.0;
 		surf.emission = vec3(0.0);
+		// Wide tiles adjust the height beside the shore to place the waterline.
+		// For distant water colour use the cell bathymetry instead. Keep the
+		// local bed for surf, and the original land mask at every distance.
+		float water_elev = mix(v_elev, min(v_smooth, ocean_level),
+			(1.0 - land) * smoothstep(120.0, 700.0, cam_d_km));
 #ifdef CLOSE_PAINTED_ONLY
 		if (land < 1.0) surf = evaluate_close_ocean(
-			up, view_ws, land, v_elev, ice, v_current, vec2(v_wind_u, v_wind_v),
+			up, view_ws, land, water_elev, ice, v_current, vec2(v_wind_u, v_wind_v),
 			v_air, life_here, river.wet * river.coverage
 		);
 #else
 		if (painted < 1.0 || land < 1.0) surf = evaluate_true_colour_surface(
-			up, macro_nw, view_ws, land, v_elev, v_smooth, v_annual_t, v_rain, ice,
+			up, macro_nw, view_ws, land, water_elev, v_smooth, v_annual_t, v_rain, ice,
 			v_current, vec2(v_wind_u, v_wind_v), v_air, life_here, worked,
 			forest, river.wet * river.coverage, boulder_gate,
 			gm, (painted < 1.0 && cam_d_km > 600.0) ? 0.0 : detail, tile_face
@@ -395,7 +400,7 @@ void fragment() {
 		// The painted sea ends where the tiles do, in deep water, and the globe's own goes on from there:
 		// far off, the one passes into the other over the shelf's edge, not along the tiles' straight sides.
 		float sea_close = (1.0 - smoothstep(120.0, 700.0, cam_d_km))
-			* (1.0 - smoothstep(25.0, 220.0, -above) * smoothstep(45.0, 170.0, cam_d_km));
+			* (1.0 - smoothstep(25.0, 220.0, ocean_level - water_elev) * smoothstep(45.0, 170.0, cam_d_km));
 		if (land < 1.0) {
 			cube_local_km(up, tile_face, cube_lp, cube_e, cube_n);
 			cube_ready = true;
@@ -692,8 +697,8 @@ void fragment() {
 			final_nw = normalize((INV_VIEW_MATRIX * vec4(bent, 0.0)).xyz);
 		}
 
-		col = regional_colour(col, up, macro_nw, land, above, ice, cam_d_km);
-		orbit_look(up, macro_nw, land, above, ice, barren(life_here.x), cam_d_km, col, final_nw, rough, spec);
+		col = regional_colour(col, up, macro_nw, land, water_elev - ocean_level, ice, cam_d_km);
+		orbit_look(up, macro_nw, land, water_elev - ocean_level, ice, barren(life_here.x), cam_d_km, col, final_nw, rough, spec);
 #if defined(TRUE_COLOUR_ONLY) || defined(PLAIN_GROUND)
 		paint_marks(up, land * (1.0 - river.wet * river.coverage), v_marks,
 			max(surf.cover.x, smoothstep(0.02, 0.55, life_here.y) * life_shown(life_here.x, 30.0)), ice, cam_d_km, col, rough, spec, emit);

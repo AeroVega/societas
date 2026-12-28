@@ -588,7 +588,9 @@ vec2 flow_phases(float cycle_time) {
 // Ocean currents in True colour: a faint tint of warm water running poleward
 // and cold water equatorward. The flow itself is drawn as lines (flow_view.gd).
 vec3 current_colour(vec3 sea, vec3 up, vec2 current) {
-	float poleward = current.y * (up.y >= 0.0 ? 1.0 : -1.0);
+	// Poleward changes sign at the equator. Fade the tint through neutral
+	// over the nearest degree instead of drawing a line across the ocean.
+	float poleward = current.y * clamp(up.y / 0.01745, -1.0, 1.0);
 	float warmth = clamp(poleward / 0.6, -1.0, 1.0);
 	vec3 tint = warmth > 0.0 ? vec3(0.10, 0.55, 0.62) : vec3(0.06, 0.18, 0.42);
 	return mix(sea, mix(sea, tint, 0.85), abs(warmth) * 0.35);
