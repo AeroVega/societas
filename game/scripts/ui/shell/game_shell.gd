@@ -660,8 +660,9 @@ func _sync_back() -> void:
 		_back.text = "‹  Your earlier view"
 		_back.tooltip_text = "Back to where you were looking before (Esc)"
 	elif _trail.size() > 1:
-		_back.text = "‹  " + _title_of(_trail[-2])
-		_back.tooltip_text = "Back to %s, and to where you were looking (Esc)" % _title_of(_trail[-2])
+		var moved := not _same_view(_trail[-2]["pose"])
+		_back.text = "‹  " + _title_of(_trail[-2]) + (", and your view there" if moved else "")
+		_back.tooltip_text = "Back to %s%s (Esc)" % [_title_of(_trail[-2]), ", and to where you were looking" if moved else ""]
 
 
 # A step's name for the Back button, read from what it was about.
@@ -785,29 +786,28 @@ func visit_change(c: Dictionary) -> void:
 
 func pose() -> Dictionary:
 	var rig: CameraRig = main.rig   # where it is going, not where it is
-	return {"at": rig.destination(), "dist": rig.destination_dist(), "heading": rig.heading, "tilt": rig.tilt_bias, "side": rig.side_goal, "held": rig.held}
+	return {"at": rig.destination(), "dist": rig.destination_dist(), "heading": rig.destination_heading(), "tilt": rig.destination_tilt(), "side": rig.side_goal, "held": rig.held}
+
+
+# Whether the view is, or is on its way to, one that was kept.
+func _same_view(p: Dictionary) -> bool:
+	if p.is_empty():
+		return true
+	var now := pose()
+	return (now["at"] as Vector3).angle_to(p["at"]) < 1e-5 and absf(float(now["dist"]) / float(p["dist"]) - 1.0) < 0.01 \
+		and absf(angle_difference(float(now["heading"]), float(p["heading"]))) < 0.01 and absf(float(now["tilt"]) - float(p["tilt"])) < 0.01
 
 
 func restore_pose(p: Dictionary) -> void:
 	if p.is_empty():
 		return
-	var rig: CameraRig = main.rig
-	var now := pose()
-	if (now["at"] as Vector3).angle_to(p["at"]) < 1e-5 and absf(float(now["dist"]) / float(p["dist"]) - 1.0) < 0.01 \
-			and absf(angle_difference(float(now["heading"]), float(p["heading"]))) < 0.01 and absf(float(now["tilt"]) - float(p["tilt"])) < 0.01:
+	if _same_view(p):
 		return
+	var rig: CameraRig = main.rig
 	main.travel.forget()
 	rig.fly_to(p["at"], float(p["dist"]), -1.0, float(p["side"]))
 	rig.held = p["held"]
-	if UiMotion.reduced():
-		rig.heading = p["heading"]
-		rig.tilt_bias = p["tilt"]
-		return
-	var h0 := rig.heading
-	var t0 := rig.tilt_bias
-	create_tween().set_trans(Tween.TRANS_SINE).set_ease(Tween.EASE_IN_OUT).tween_method(func(s: float):
-		rig.heading = lerp_angle(h0, float(p["heading"]), s)
-		rig.tilt_bias = lerpf(t0, float(p["tilt"]), s), 0.0, 1.0, 0.8)
+	rig.turn_to(float(p["heading"]), float(p["tilt"]))   # part of the flight: whatever breaks it off ends the turning too
 
 
 # A way through the land, lit until the page leaves it. Its points lie on the

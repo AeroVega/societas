@@ -120,7 +120,7 @@ Skipped, sped up, watched, paused, saved or loaded: a journey nobody edits ends 
 | --- | --- |
 | `life_journey.gd` | The director: which chapter, which of its modes (waiting, circling, coming down, at rest, shaping, asking), the player's requests. It reads `state.journey` and `state.eon.chapters` and never runs ahead of them |
 | `life_passages.gd` | Where the camera goes at each kind of chapter, how fast the years pass on the way, and the light |
-| `life_flight.gd` | A flight as a smooth course over the drawn land, laid out before it is flown: speed, heading, lean, and clearance of the ground ahead |
+| `life_flight.gd` | A flight as a smooth course over the drawn land, laid out before it is flown: speed, heading (one smooth curve; the forest keeps its own, `keep_from`), lean, and clearance of the ground ahead |
 | `life_stage.gd` | Shows the close views: prepares the next one beside the game, sweeps it in and out, and says when the planet need not be drawn |
 | `life_setting.gd` | Reads what the world is like at a place: climate, coast, rivers, volcanoes, the shape of the land to the horizon. Plain data |
 | `life_casting.gd` | Chooses a scene and its make-up from those readings (`PLAYS`), and works out the place's sun, air and sea |

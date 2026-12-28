@@ -110,10 +110,10 @@ func footer() -> Array[Control]:
 		return []
 	var id := int(_g["id"])
 	var on: bool = main.follows(1, id)
-	var closer := ShellTheme.button(Travel.CLOSER[main.travel.nearness(_g)], func(): main.travel.closer_to_town(_g))
-	closer.disabled = main.travel.nearness(_g) == 2
-	if closer.disabled:
-		closer.tooltip_text = "Already zoomed down to street level."
+	var says: Dictionary = main.travel.closer_to_town_says(_g)
+	var closer := ShellTheme.button(says["text"], func(): main.travel.closer_to_town(_g))
+	closer.disabled = says["off"]
+	closer.tooltip_text = says["tip"]
 	var out: Array[Control] = [ShellTheme.button("Stop following" if on else "Follow this place", func():
 			main.follow(1, id, not on)
 			shell.refresh_page()),

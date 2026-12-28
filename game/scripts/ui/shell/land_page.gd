@@ -38,11 +38,10 @@ func marks() -> Array:
 func footer() -> Array[Control]:
 	if int(args["group"]) >= 0:
 		return []
-	var near: int = main.travel.nearness_to_land(args["direction"])
-	var closer := ShellTheme.button(Travel.CLOSER[near], func(): main.travel.closer_to_land(args["direction"], title()))
-	closer.disabled = near == 2
-	if closer.disabled:
-		closer.tooltip_text = "Already zoomed down to ground level here."
+	var says: Dictionary = main.travel.closer_to_land_says(args["direction"])
+	var closer := ShellTheme.button(says["text"], func(): main.travel.closer_to_land(args["direction"], title()))
+	closer.disabled = says["off"]
+	closer.tooltip_text = says["tip"]
 	return [closer]
 
 

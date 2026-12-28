@@ -13,7 +13,7 @@ const BRIDGE_KM := 0.7
 const STREET_KM := 0.32
 const LAND_KM := 2.0
 const HERD_KM := 0.22
-const CLOSER := ["Look closer", "Down to the ground", "On the ground"]   # what the button says, by nearness
+const LONG_S := 1.8             # a flight this long says how to skip the rest of it
 const HIGHEST := 0.05            # going over to a place, no higher than the land's own view (globe radii)
 const FROM_ORBIT := 0.6          # how high a place no one knows yet is seen from
 # Events of the land itself, which its valley shows (sim RecordKind): the player's own acts, a river moved, ground reshaped, salt laid
@@ -26,7 +26,8 @@ var _where := Callable()         # where the place held stands, as the land ther
 var _checked_ms := 0
 var _told := false
 var _herd_at := Vector3.ZERO     # where the animals gone to see were last
-var _near := 0                   # nearness, as the settlement's page last said it
+var _near := ""                  # what the button that goes closer last said
+var _told_skip := false
 
 
 func setup(main_node: Node) -> void:
@@ -177,6 +178,32 @@ func nearness_to_land(direction: Vector3) -> int:
 	return _nearness(direction.normalized(), LAND_KM)
 
 
+# What the button that goes closer says, and whether there is any closer for it to go: {text, off, tip}.
+# "At" is said only of a view that has come to rest there.
+func closer_to_town_says(g: Dictionary) -> Dictionary:
+	return _closer_says(nearness(g), _homes_km(g) if not g.is_empty() else LAND_KM, "street level", "its homes")
+
+
+func closer_to_land_says(direction: Vector3) -> Dictionary:
+	return _closer_says(nearness_to_land(direction), LAND_KM, "ground level", "the land here")
+
+
+func _closer_says(near: int, first_km: float, level: String, what: String) -> Dictionary:
+	if near == 0:
+		return {"text": "Look closer", "off": false, "tip": "Flies to %s from the middle, where %s fill the view." % [_far(first_km), what] if what != "the land here"
+			else "Flies to %s from the land here." % _far(first_km)}
+	if near == 1:
+		return {"text": "Down to " + level, "off": false, "tip": "Flies down to %s away." % _far(STREET_KM)}
+	if main.rig.flying():
+		return {"text": "Going down...", "off": true, "tip": Controls.text("On the way to %s. {arrive} arrives at once." % level)}
+	return {"text": "At " + level, "off": true,
+		"tip": "The view is %s away. The wheel goes on closer, to %s." % [_far(maxf(_going_km(), CameraRig.MIN_DIST * _planet_km())), _far(CameraRig.MIN_DIST * _planet_km())]}
+
+
+static func _far(km: float) -> String:
+	return "%d m" % (roundi(km * 100.0) * 10) if km < 1.0 else "%s km" % String.num(km, 1).trim_suffix(".0")
+
+
 func _nearness(there: Vector3, first_km: float) -> int:
 	if not at_place(there) or _going_km() > first_km * 1.15:
 		return 0
@@ -226,15 +253,30 @@ func _go(there: Vector3, km: float, what: Dictionary, where := Callable(), keep_
 	var d := km / _planet_km()
 	if main.locked() and not what.is_empty() and not (main.region_view.build(main.state) and main.sim.knows_place(there)):
 		d = maxf(d, FROM_ORBIT)   # no one the player knows has been there
-	if never_out and at_place(there):
+	if never_out and main.rig.destination().angle_to(there) < d:
 		d = minf(d, main.rig.destination_dist())
-	main.rig.fly_to(there, clampf(d, CameraRig.MIN_DIST, CameraRig.MAX_DIST), seconds, shell.clear_side())
+	var rig: CameraRig = main.rig
+	d = clampf(d, CameraRig.MIN_DIST, CameraRig.MAX_DIST)
+	if rig.flying() and rig.held and rig.destination().angle_to(there) * _planet_km() < 0.02 and absf(rig.destination_dist() / d - 1.0) < 0.02:
+		rig.arrive()   # asked for the same place again on the way there: enough of the flight
+	else:
+		rig.fly_to(there, d, seconds, shell.clear_side())
+		shell._sync_back()   # Back now returns a view as well
 	main.rig.held = true
 	_where = where
 	_checked_ms = 0
 	if not _told and not what.is_empty():
 		_told = true
 		main.ui.flash("The wheel stays with %s now. Drag the land to let go." % (what["name"] if what["name"] != "" else "this place"))
+	elif rig.flying() and rig.flight_seconds() > LONG_S:
+		tell_skip()
+
+
+# Once: how the rest of a long flight is skipped.
+func tell_skip() -> void:
+	if not _told_skip:
+		_told_skip = true
+		main.ui.flash(Controls.text("{arrive} skips the rest of a flight"))
 
 
 func forget() -> void:
@@ -254,7 +296,7 @@ func _process(_delta: float) -> void:
 	_checked_ms = Time.get_ticks_msec()
 	if shell.showing() in ["place", "land"]:
 		var id := int(shell.about().get("group", -1))
-		var near := nearness(main.sim.get_group(id)) if id >= 0 else nearness_to_land(shell.about()["direction"])
+		var near := String((closer_to_town_says(main.sim.get_group(id)) if id >= 0 else closer_to_land_says(shell.about()["direction"]))["text"])
 		if near != _near:
 			_near = near
 			shell.refresh_page()
