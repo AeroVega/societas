@@ -1169,3 +1169,171 @@ TEST_CASE("the shore crossed on a saved world (diagnostic)" * doctest::skip()) {
     REQUIRE(back.load(saved.data(), saved.size(), error));
     CHECK(back.save() == saved);
 }
+
+// Sprint "A decision that can be trusted": what a preview says is what is paid, made and kept.
+namespace {
+
+const ResourceKind kFoodKinds[] = {ResourceKind::Fish, ResourceKind::Game, ResourceKind::Soil};
+
+Vec3 at_home(Simulation &sim, int group) { return sim.grid().center(sim.society().group(group)->cell); }
+
+}  // namespace
+
+TEST_CASE("an edit's food forecast is what the village can expect once it is made, and asking changes nothing") {
+    int counted = 0, moved = 0;
+    for (const double years : {0.3, 40.0}) {
+        Simulation base;
+        committed(base, 1);
+        base.apply(Command::choose_mode(static_cast<int32_t>(PlayMode::Chronicles)));
+        run_years(base, years);
+        const std::vector<uint8_t> bytes = base.save();
+        const int gid = biggest(base).id;
+        // As they are, with more land than hands to work it; and so many that the land is what limits them.
+        for (const bool crowded : {false, true})
+        for (const ResourceKind kind : kFoodKinds)
+            for (const bool add : {true, false}) {
+                Simulation sim;
+                reopen(bytes, sim);
+                mut(sim).mana = 100.0;
+                if (crowded) {
+                    Group *many = mut(sim).group(gid);
+                    many->population = 3.0 * food_outlook(sim.society(), land_of(sim), *many).feeds;
+                    if (!(many->population > 0.0)) continue;
+                }
+                const Vec3 at = at_home(sim, gid);
+                const uint64_t before = sim.state_hash();
+                const ResourcePlan p = sim.plan_resource(static_cast<int>(kind), -1, add, at, 0, 0.0, gid);
+                CHECK(sim.state_hash() == before);
+                if (!p.valid) continue;
+                REQUIRE(p.has_food);
+                const Group *g = sim.society().group(p.food_group);
+                CAPTURE(p.forecast);
+                if (!crowded) CHECK(p.food_before == doctest::Approx(g->food_year));
+                // Asked again, the land is as it was.
+                CHECK(sim.plan_resource(static_cast<int>(kind), -1, add, at, 0, 0.0, gid).food_after == p.food_after);
+                sim.apply(Command::edit_resource(static_cast<int>(kind), -1, add, at, 0, 0.0, gid, p.cost, 0));
+                CAPTURE(sim.edit_reply().why);
+                REQUIRE(sim.edit_reply().made);
+                CHECK(sim.society().group(p.food_group)->food_year == doctest::Approx(p.food_after));
+                CHECK(sim.society().mana == doctest::Approx(100.0 - p.cost));
+                ++counted;
+                moved += std::fabs(p.food_after - p.food_before) > 0.01 ? 1 : 0;
+                if (add) CHECK(p.food_after >= p.food_before - 1e-9);
+            }
+    }
+    CHECK(counted >= 6);
+    CHECK(moved >= 1);
+}
+
+TEST_CASE("an edit is charged once, at the price shown, or refused with the reason") {
+    Simulation sim;
+    committed(sim, 1);
+    sim.apply(Command::choose_mode(static_cast<int32_t>(PlayMode::Chronicles)));
+    run_years(sim, 0.3);
+    const int gid = biggest(sim).id;
+    const Vec3 at = at_home(sim, gid);
+    const int kind = static_cast<int>(ResourceKind::Game);
+    const ResourcePlan p = sim.plan_resource(kind, -1, true, at, 0, 0.0, gid);
+    REQUIRE(p.valid);
+    // In their first year nothing has been counted yet: that is not the same as making none.
+    CHECK(p.goal.find("No whole year has been counted") != std::string::npos);
+    CHECK(p.caveat.find("Counting starts from nothing") != std::string::npos);
+    const auto refused = [&](const Command &c, const char *why) {
+        const uint64_t before = sim.state_hash();
+        const size_t log = sim.command_log().size();
+        sim.apply(c);
+        CHECK_FALSE(sim.edit_reply().made);
+        CAPTURE(sim.edit_reply().why);
+        CHECK(sim.edit_reply().why.find(why) != std::string::npos);
+        CHECK(sim.state_hash() == before);
+        CHECK(sim.command_log().size() == log);
+    };
+    const Command quoted = Command::edit_resource(kind, -1, true, at, 0, 0.0, gid, p.cost, 0);
+    mut(sim).mana = p.cost - 1.0;
+    refused(quoted, "and you have");
+    mut(sim).mana = 4.0 * p.cost;
+    refused(Command::edit_resource(kind, -1, true, at, 0, 0.0, gid, p.cost - 1.0, 0), "price changed");
+    sim.apply(quoted);
+    REQUIRE(sim.edit_reply().made);
+    CHECK(sim.society().play.edits.size() == 1);
+    CHECK(sim.society().mana == doctest::Approx(3.0 * p.cost));
+    refused(quoted, "already done");  // the same press, delivered twice
+    // Looked at again, a second step is a new decision.
+    sim.apply(Command::edit_resource(kind, -1, true, at, 0, 0.0, gid, p.cost, 1));
+    CHECK(sim.edit_reply().made);
+    CHECK(sim.society().mana == doctest::Approx(2.0 * p.cost));
+
+    // The receipt: what it changed, what it cost and what they could expect then, through a save.
+    Simulation again;
+    reopen(sim.save(), again);
+    const Society &s = again.society();
+    REQUIRE(s.play.edits.size() == 2);
+    const ResourceEdit &first = s.play.edits.front();
+    CHECK(first.cost == doctest::Approx(p.cost));
+    std::string change = p.before + " → " + p.after;
+    change[0] = static_cast<char>(std::toupper(static_cast<unsigned char>(change[0])));
+    CHECK(edit_change(s, first) == change);
+    CHECK(s.mana == doctest::Approx(2.0 * p.cost));
+    const auto rec = std::find_if(s.record.begin(), s.record.end(), [&](const RecordEntry &e) { return e.id == first.record; });
+    REQUIRE(rec != s.record.end());
+    CHECK(rec->before_food_year == doctest::Approx(p.food_before));
+}
+
+TEST_CASE("rain is suggested only where its own forecast adds food, and anything else suggested does too") {
+    int rain = 0, other = 0, none = 0;
+    for (const uint64_t seed : {1, 3}) {
+        Simulation sim;
+        committed(sim, seed);
+        sim.apply(Command::choose_mode(static_cast<int32_t>(PlayMode::Chronicles)));
+        for (const double years : {0.3, 30.0, 60.0}) {
+            run_years(sim, years);
+            for (const Group &g : sim.society().groups) {
+                if (g.merged) continue;
+                const uint64_t before = sim.state_hash();
+                const FoodAdvice a = sim.food_advice(g.id);
+                CHECK(sim.state_hash() == before);
+                REQUIRE(a.valid);
+                CAPTURE(a.say);
+                CHECK(a.ahead == doctest::Approx(g.food_year));
+                CHECK_FALSE(a.say.empty());
+                double gain = 0.0;
+                const ToolPreview pv = sim.preview_weather(WeatherTool::Rain, sim.grid().center(g.cell));
+                for (const auto &fx : pv.effects)
+                    if (fx.group == g.id) gain = fx.food_after - fx.food_before;
+                CHECK(a.rain_helps == (gain >= modes::kWeatherGain));
+                CHECK((a.say.find("Rain here would add about") != std::string::npos) == a.rain_helps);
+                if (a.has_other) {
+                    CHECK(a.other.valid);
+                    CHECK(a.other.food_after - a.other.food_before >= modes::kWeatherGain);
+                }
+                rain += a.rain_helps;
+                other += a.has_other;
+                none += !a.rain_helps && !a.has_other;
+            }
+        }
+    }
+    MESSAGE("rain helps " << rain << ", another change " << other << ", neither " << none);
+    CHECK(rain + other + none > 0);
+    CHECK(other + none > 0);
+}
+
+// Richer land lets the hands gather more (people::kLandHandShare): a fish change adds food to a forager
+// village whose hands are the limit, where before it added none.
+TEST_CASE("a fish change adds food to a forager village whose hands are the limit") {
+    Simulation base;
+    committed(base, 1);
+    base.apply(Command::choose_mode(static_cast<int32_t>(PlayMode::Chronicles)));
+    run_years(base, 40.0);
+    const std::vector<uint8_t> bytes = base.save();
+    const int gid = biggest(base).id;
+    Simulation sim;
+    reopen(bytes, sim);
+    mut(sim).mana = 100.0;
+    mut(sim).group(gid)->way = Way::Foraging;
+    const ResourcePlan p = sim.plan_resource(static_cast<int>(ResourceKind::Fish), -1, true, at_home(sim, gid), 0, 0.0, gid);
+    REQUIRE(p.valid);
+    REQUIRE(p.has_food);
+    CAPTURE(p.food_before);
+    CAPTURE(p.food_after);
+    CHECK(p.food_after > p.food_before * 1.02);
+}

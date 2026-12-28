@@ -12,8 +12,13 @@ extends RefCounted
 
 const HZ := 30.0             # samples a second (a flight high round the planet does with fewer)
 const TURN_S := 0.45         # how softly the heading follows the way (seconds, the width of the smoothing)
-const LEAN := 0.55           # the roll for each radian a second of turning
-const LEAN_MAX := 0.24
+const EASE_S := 0.55         # how gently a turn begins and ends (seconds): the heading is one smooth curve
+const FOLLOW_LOW := 0.02     # the view faces the way it goes below this distance (globe radii) ...
+const FOLLOW_HIGH := 0.12    # ... and above this one it is free: it turns there toward the next low stretch
+const LEAN := 0.22           # the roll for each radian a second of turning
+const LEAN_MAX := 0.08
+const KEPT_LEAN := 0.55      # the same over a stretch kept as it was first flown (`keep_from`)
+const KEPT_LEAN_MAX := 0.24
 const CLEAR_S := 1.1         # the land is cleared this long before and after it is under the eye
 const CLEAR_SHARE := 0.30    # and by this share of the camera's own distance
 
@@ -30,7 +35,9 @@ var _stand := PackedFloat64Array()     # the radius the point looked at stands a
 # A key: {"t": seconds, "at": Vector3 or PackedFloat64Array, "dist": radii, "tilt": degrees,
 # "look": degrees to the right of the way it goes (0)}.
 # `from` is the pose it starts from ({at, dist, heading, tilt, roll, way: radians a second in 3D}).
-func lay(main: Node, keys: Array, from: Dictionary, rate := HZ) -> LifeFlight:
+# `leaves`: it rises from a place and need not face its way at once. From `keep_from` seconds on, the
+# heading and the lean are those the flight had before turns were eased (the forest's, which stays as it is).
+func lay(main: Node, keys: Array, from: Dictionary, rate := HZ, leaves := false, keep_from := INF) -> LifeFlight:
 	hz = rate
 	seconds = float(keys[-1]["t"])
 	var n := maxi(int(ceil(seconds * hz)) + 1, 2)
@@ -79,7 +86,7 @@ func lay(main: Node, keys: Array, from: Dictionary, rate := HZ) -> LifeFlight:
 		_dist[i] = clampf(exp(_hermite(ld[k], ld[k + 1], ld_m[k] * span, ld_m[k + 1] * span, u)), CameraRig.MIN_DIST, CameraRig.MAX_DIST)
 		_tilt[i] = clampf(_hermite(tl[k], tl[k + 1], tl_m[k] * span, tl_m[k + 1] * span, u), 0.02, PI * 0.5)
 		look[i] = _hermite(looks[k], looks[k + 1], lk_m[k] * span, lk_m[k + 1] * span, u)
-	_head(from, look)
+	_head(from, look, leaves, keep_from)
 	_clear_ground(main)
 	return self
 
@@ -138,9 +145,132 @@ static func _tangents(ts: PackedFloat64Array, points: Array, way0: PackedFloat64
 	return out
 
 
-# The heading: along the way it goes, turned by the look; softened, and joined to the heading the
-# camera had. The lean follows how fast it turns, and only as far as it looks ahead, not down.
-func _head(from: Dictionary, look: PackedFloat64Array) -> void:
+# The heading: one smooth curve from the heading (and the turning) the camera had, facing the way it goes
+# wherever it flies low, turned by the look. In between, high up, it takes the short way round to the next
+# low stretch instead of following every bend. The lean follows how fast it turns, and only as far as it
+# looks ahead, not down.
+func _head(from: Dictionary, look: PackedFloat64Array, leaves: bool, keep_from: float) -> void:
+	var n := _dist.size()
+	var kept := []
+	var keep := mini(int(ceil(keep_from * hz)), n) if keep_from < INF else n
+	if keep < n:
+		_head_along(from, look)
+		kept = [_heading.duplicate(), _roll.duplicate()]
+	# North itself turns under a camera that crosses the meridians: that is not the view turning.
+	var north := PackedFloat64Array()
+	north.resize(n)
+	for i in range(1, n):
+		var a := i * 3
+		var across := wrapf(atan2(_at[a], _at[a + 2]) - atan2(_at[a - 3], _at[a - 1]), -PI, PI)
+		north[i] = north[i - 1] + _at[a + 1] * across
+	var want := PackedFloat64Array()
+	var weigh := PackedFloat64Array()
+	want.resize(n)
+	weigh.resize(n)
+	var h0: float = from.get("heading", 0.0)
+	var last := h0 - look[0]
+	for i in n:
+		var t := float(i) / hz
+		var w := 0.3 * smoothstep(2.5, 6.0, t) if leaves else 1.0 - smoothstep(FOLLOW_LOW, FOLLOW_HIGH, _dist[i])
+		if i >= keep:
+			last += wrapf(float(kept[0][i]) - look[i] - north[i] - last, -PI, PI)
+			w = 1000.0
+		elif w > 0.0:
+			var way := _way_at(i)
+			if way < INF:
+				last += wrapf(way - north[i] - last, -PI, PI)
+		want[i] = last
+		weigh[i] = w
+	want[0] = h0 - look[0]
+	want[1] = want[0] + float(from.get("turning", 0.0)) / hz
+	weigh[0] = 1e7
+	weigh[1] = 1e7
+	var curve := _eased(want, weigh, pow(EASE_S * hz, 4.0))
+	var lean := PackedFloat64Array()
+	lean.resize(n)
+	for i in n:
+		var a := maxi(i - 1, 0)
+		var b := mini(i + 1, n - 1)
+		_heading[i] = curve[i] + north[i] + look[i]
+		lean[i] = clampf((curve[b] + look[b] - curve[a] - look[a]) * hz / float(b - a) * LEAN, -LEAN_MAX, LEAN_MAX) * pow(cos(_tilt[i]), 1.5)
+	lean = _smoothed(lean, 0.5)
+	var roll0: float = from.get("roll", 0.0)
+	for i in n:
+		_roll[i] = lean[i] * smoothstep(0.0, 0.8, seconds - float(i) / hz) + (roll0 - lean[0]) * (1.0 - smoothstep(0.0, 1.2, float(i) / hz))
+	if keep < n:
+		var whole := roundf((float(kept[0][keep]) - _heading[keep]) / TAU) * TAU
+		for i in n:
+			if i >= keep:
+				_heading[i] = kept[0][i]
+				_roll[i] = kept[1][i]
+			else:
+				_heading[i] += whole
+				_roll[i] = lerpf(_roll[i], kept[1][i], smoothstep(keep_from - 1.2, keep_from, float(i) / hz))
+
+
+# The heading of the way at a sample; INF where it hovers and has none.
+func _way_at(i: int) -> float:
+	var n := _dist.size()
+	var a := maxi(i - 1, 0) * 3
+	var b := mini(i + 1, n - 1) * 3
+	var p := PackedFloat64Array([_at[i * 3], _at[i * 3 + 1], _at[i * 3 + 2]])
+	var v := PackedFloat64Array([_at[b] - _at[a], _at[b + 1] - _at[a + 1], _at[b + 2] - _at[a + 2]])
+	if CameraRig._dlen(v) <= maxf(_dist[i] * 0.0008, 1e-11):
+		return INF
+	var flat := maxf(sqrt(p[0] * p[0] + p[2] * p[2]), 1e-9)
+	var east := (v[0] * p[2] - v[2] * p[0]) / flat
+	return atan2(east, (v[1] - p[1] * CameraRig._ddot(v, p)) / flat)
+
+
+# The smoothest curve near `want`, each sample pulling by its weight: least of the sum of
+# weigh (x - want)^2 + stiff (its bend)^2. Five diagonals, solved in one pass down and one up.
+static func _eased(want: PackedFloat64Array, weigh: PackedFloat64Array, stiff: float) -> PackedFloat64Array:
+	var n := want.size()
+	if n < 5:
+		return want
+	var d := PackedFloat64Array()
+	var e := PackedFloat64Array()
+	var f := PackedFloat64Array()
+	for a: PackedFloat64Array in [d, e, f]:
+		a.resize(n)
+	for i in n:
+		d[i] = weigh[i]
+	for i in n - 2:
+		d[i] += stiff
+		d[i + 1] += 4.0 * stiff
+		d[i + 2] += stiff
+		e[i] -= 2.0 * stiff
+		e[i + 1] -= 2.0 * stiff
+		f[i] += stiff
+	var x := PackedFloat64Array()
+	x.resize(n)
+	var l1 := PackedFloat64Array()
+	var l2 := PackedFloat64Array()
+	l1.resize(n)
+	l2.resize(n)
+	for i in n:
+		var ee := e[i]
+		x[i] = weigh[i] * want[i]
+		if i > 0:
+			d[i] -= l1[i - 1] * l1[i - 1] * d[i - 1]
+			ee -= l1[i - 1] * l2[i - 1] * d[i - 1]
+			x[i] -= l1[i - 1] * x[i - 1]
+		if i > 1:
+			d[i] -= l2[i - 2] * l2[i - 2] * d[i - 2]
+			x[i] -= l2[i - 2] * x[i - 2]
+		l1[i] = ee / d[i]
+		l2[i] = f[i] / d[i]
+	for i in range(n - 1, -1, -1):
+		x[i] /= d[i]
+		if i + 1 < n:
+			x[i] -= l1[i] * x[i + 1]
+		if i + 2 < n:
+			x[i] -= l2[i] * x[i + 2]
+	return x
+
+
+# The heading as flights first had it: along the way, softened, and joined to the heading the camera had.
+func _head_along(from: Dictionary, look: PackedFloat64Array) -> void:
 	var n := _dist.size()
 	var raw := PackedFloat64Array()
 	raw.resize(n)
@@ -188,7 +318,7 @@ func _head(from: Dictionary, look: PackedFloat64Array) -> void:
 	lean.resize(n)
 	for i in n:
 		var turn := (_heading[mini(i + 3, n - 1)] - _heading[maxi(i - 3, 0)]) * hz / float(mini(i + 3, n - 1) - maxi(i - 3, 0))
-		lean[i] = clampf(turn * LEAN, -LEAN_MAX, LEAN_MAX) * pow(cos(_tilt[i]), 1.5)
+		lean[i] = clampf(turn * KEPT_LEAN, -KEPT_LEAN_MAX, KEPT_LEAN_MAX) * pow(cos(_tilt[i]), 1.5)
 	lean = _smoothed(lean, 0.5)
 	var roll0: float = from.get("roll", 0.0)
 	for i in n:
@@ -340,6 +470,7 @@ func pose(t: float) -> Dictionary:
 	return {
 		"at": place(t), "dist": dist_at(t), "heading": heading_at(t), "tilt": tilt_at(t), "roll": _mix(_roll, i, 0.0),
 		"way": PackedFloat64Array([(_at[j * 3] - _at[i * 3]) * hz, (_at[j * 3 + 1] - _at[i * 3 + 1]) * hz, (_at[j * 3 + 2] - _at[i * 3 + 2]) * hz]),
+		"turning": wrapf(_heading[j] - _heading[i] - _at[i * 3 + 1] * wrapf(atan2(_at[j * 3], _at[j * 3 + 2]) - atan2(_at[i * 3], _at[i * 3 + 2]), -PI, PI), -PI, PI) * hz,
 		"ld_rate": (log(_dist[j]) - log(_dist[i])) * hz, "tilt_rate": (_tilt[j] - _tilt[i]) * hz,
 	}
 

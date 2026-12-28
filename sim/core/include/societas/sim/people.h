@@ -50,6 +50,7 @@ constexpr double kForageDensity = 0.25;     // foragers per km2 on the richest l
 constexpr double kWaterDensity = 0.2;       // more beside a river, lake or coast
 constexpr double kFieldDensity = 12.0;      // rain-fed fields on the best land
 constexpr double kFloodplainDensity = 40.0; // on a river's floodplain, watered by its floods
+constexpr double kLandHandShare = 0.07;     // richer land stretches a gatherer's day: this share of its food beyond the hands' day is gathered
 constexpr double kGatherAlongside = 0.3;    // farmers still gather this share of the land's wild food
 constexpr double kGrainNeedMm = 500.0;      // a year's rain early cereals need for a full crop
 constexpr double kFarmLabour = 1.3;         // a farmer grows food for this many people in a normal year

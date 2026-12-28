@@ -12,6 +12,8 @@ namespace societas {
 
 // "6 mana" in a game that pays, "free in Sandbox" in one that doesn't.
 std::string paid_words(const Society &s, double cost);
+// "21.3 months": a store or a forecast in years of need, close enough to see a small change.
+std::string months_text(double years);
 
 // --- The resource editor -----------------------------------------------------------------
 
@@ -34,6 +36,16 @@ struct ResourcePlan {
     std::string before, after;   // the place's state, in words
     std::string summary;         // what follows from it, and what doesn't
     std::string goal, caveat;    // what it would be judged by, and what may stand in the way (goal_of)
+    // Fish, soil and game: the food a village can expect in the year ahead without the edit and with it
+    // (years of its need), the people its land could feed, and when it begins to count. The village is
+    // the one asked about, where it works this land, else `group`.
+    bool has_food = false;
+    int32_t food_group = -1;
+    double food_before = 0.0, food_after = 0.0;
+    double feeds_before = 0.0, feeds_after = 0.0;
+    bool hands = false;          // the land could give more, but they have no hands to gather it yet
+    std::string when;
+    std::string forecast;        // all of it, in words
     struct Affected {
         int32_t group = -1;
         std::string place;
@@ -73,6 +85,32 @@ ResourcePlan plan_resource(const Society &s, SocietyWorld &world, ResourceKind k
 // Pays (by the mode) and makes a supported edit, and records it. The world's
 // sources must then be set again (source_edits) and the wild kinds synced.
 bool edit_resource(Society &s, SocietyWorld &world, const ResourcePlan &plan, double now_years);
+
+// What the player was shown when they gave an edit: its price, and how many edits had been made. An
+// edit given twice, or whose price has changed since, is refused rather than charged unseen.
+struct ResourceQuote {
+    double cost = -1.0;          // -1: none given (scripts, tests and logs from before quotes)
+    int32_t edits = -1;
+};
+// Why a planned edit can't be made as it was shown, in words for the player; empty when it can.
+std::string refuse_edit(const Society &s, const ResourcePlan &plan, const ResourceQuote &quote);
+// "Ordinary fishing → rich fishing (200%)": what an edit changed, from its record. Empty if that is gone.
+std::string edit_change(const Society &s, const ResourceEdit &edit);
+
+// Which way a player could add to a group's food, by the same forecasts their previews show.
+struct FoodAdvice {
+    bool valid = false;
+    int32_t group = -1;
+    std::string place;
+    double people = 0.0;
+    double stored = 0.0, ahead = 0.0;  // years of their need: held now, and expected in the year ahead
+    double rain_gain = 0.0;            // what rain here would add to `ahead`
+    double rain_cost = 0.0;
+    bool rain_affordable = false, rain_helps = false;
+    bool has_other = false;            // a change to the land that adds more than the least worth having
+    ResourcePlan other;
+    std::string say;                   // the state, what limits them, and the next step, in words
+};
 // The natural sources as the edits leave them, by cell.
 std::vector<std::pair<int32_t, SourceEdit>> source_edits(const Society &s);
 // Living Resources' wild mask with the editor's wild kinds added and taken away (sync_living).

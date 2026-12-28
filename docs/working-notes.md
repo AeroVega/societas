@@ -26,6 +26,7 @@ Traps that have each cost someone a wasted round of work, for anyone changing or
 
 ## Native tests
 
+- A change to a food or labour rule moves every seed history. Tests pinned to one (the steered weather, Promises and shared fire tests) fail by losing a group id or a sign, not by crashing: search the new history for the group or turn that matches before rewriting a check, and say in the test what no longer holds.
 - Run them from the repository root. A running `sim_tests.exe` locks itself; copy it to run it while you build.
 - doctest splits `-tc` at commas, so a test name with a comma matches nothing and still reports success. Use a prefix and `*`, or escape the comma. In `-sf`, use a backslash: `-sf="*\land_test.cpp"`.
 - A failed `REQUIRE` ends the process, so later tests in that part did not run.
@@ -36,18 +37,25 @@ Traps that have each cost someone a wasted round of work, for anyone changing or
 
 - Several Godot test runs can share the machine, but start them about 10 seconds apart: starting together on one `game` folder, they clash over the copy of the DLL. Checks with short waits can still fail on a busy machine, so run the stage alone before suspecting the change.
 - Without a screen a frame lasts a millisecond or less, so what goes wrong between two frames of a real game does not show. Set `Engine.max_fps` for a check of that kind, as the struck stone's in `audio_test.gd` does.
+- A page of the shell with buttons at its foot keeps its height while it changes (`_fit` in `game_shell.gd`): call `shell.refit()` when the player asks for more room. For 400 ms after another button comes under the pointer, a mouse press there is dropped (`guarded()`), so a test that clicks by position must wait.
+- In a flow test, go back with `shell._step_back()`, not by restoring the view, or the page trail is left behind and later checks fail. After `load_bytes`, call `run_ticks_now(1)` before reading a snapshot.
 - A headless window is 64 × 64 px. Layout checks need a fixed reference height, and small animals are too few pixels tall to be put on the land: set `root.size` first.
 - Held keys and drags move the camera by frame time, so on a slow machine a later check can start hundreds of kilometres away. Set `Engine.max_fps = 10` around the section to reproduce it, and send the camera to a known place before a check that depends on where it is.
 - A script run with `--script` cannot name the `Game` autoload, or a class that uses it, when it compiles. Use `root.get_node("Game")`. A script error can hang Godot instead of ending it: give every run a time limit.
 - Building scenes on a worker thread sometimes waits for the renderer, which answers from the main thread. A test that waits for the worker must let frames go by (`is_group_task_completed` in a loop with `await process_frame`); one that blocks the main thread hangs for good.
 - `--write-movie` gives the same film every time, but a scripted run has no sound of its own (`game.gd` leaves the soundscape out when it gets arguments): add `--check-audio` after the `--`, and check with `ffmpeg -af volumedetect` that it is there. It runs three to eight times slower than the clock. A limit in real seconds must allow for that (`planet_tour.gd` does).
 - `society_view.sync` runs only on a new snapshot, so never while paused. After loading a paused save, call it before taking a picture. Developer switches reach a paused core through `main.playtest.sync_core()`.
+- The near plane starts at least 70 m from the eye (`CameraRig.MIN_NEAR`), so an eye 14 m above a hill still cuts it open. Judge clearance by the near edge, not the eye: `--journey-probe=<dir> --save=<path>` measures both on every frame of a visit, headless, in under a minute.
 - `rig.frame()` puts the long lens back to normal. Set `rig.lens` after it, not before.
 - Project a point on the ground with `rig.surface_at(dir)`, not the bare direction, or it lands hundreds of pixels off.
 - A test that waits a fixed number of steps for something the game is allowed to wait for passes until the machine is a little slower. Work its time limit out from the constant the game uses (the look back in `flow_test.gd` and `LifeJourney.GROWN_MS`).
 
 ## Changing the simulation
 
+- **Young villages are short of hands, not land:** on the December 27 saves, richer fish, soil or game raises what the land could feed by half and the food people expect by almost nothing, because they already gather all they can. Judge a change to the land with `ResourcePlan::food_after` (a forecast by the simulation's own code), not by the land's richness, and use a crowded village in a test that needs a gain.
+- **A trial change to the land** goes through `SocietyWorld::swap_sources` and must be swapped back with the same cells, which also clears what was derived from them.
+- **`EditResource` text** is "group", or "group;price;edits made" when a player was quoted a price. `Simulation::canonical` limits its length and refuses longer text silently. The answer is in the snapshot's `edit_reply`, which is not saved.
+- **A voice line** says what its speakers have: check new lines against `chronicles::voice_fits` (no harvests for gatherers, no "years ago" in year 1), and give each pool at least one line that always fits.
 - **Saves:** raising `kSaveVersion` makes the flow test fail in its first-life checks, because `sim/tests/data/near_life_level4.societas` is refused. Rewrite it with `build/sim_tests.exe -tc="write the near-life fixture" --no-skip`. A merge that takes in another branch's save version conflicts on this fixture (an LFS pointer, so the conflict is in the pointer's oid): take either side, then rewrite it after the merge.
 - **Two branches, two save versions:** when a merge brings in a version that the branch also bumped, write both parts in version order in `save_appendix` and load them in the same order. A branch that refuses the other version in words must drop that refusal once the other is merged, or its own worlds stop loading there.
 - **The start of history:** the hardship survey reads lakes, rivers and salt, and its difficulty sets when people arrive. A change to `Drainage` or the salt rule therefore gives every seed a different world. Add new hydrology as derived data.

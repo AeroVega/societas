@@ -30,6 +30,8 @@ These are proposed slices, not deadlines. Reorder if a reproduced camera or rend
 
 ## Sprint 1: A decision that can be trusted
 
+**Status, December 27, 2026:** built and checked by machine; the owner and uncoached-player playtests are still to come. See the [report](a-decision-that-can-be-trusted.md).
+
 **Goal:** at one settlement, a player can answer: what is happening, what can I do, what will it cost, when might it matter, and what actually happened?
 
 - Use Ollauto's fish action as the first vertical slice. Give the place a short, plain-language current situation and recent change; show a relevant action, exact cost, available balance, affordability, expected effect and timing. Keep fuller detail available. This is a proposed presentation to test, not a commitment to a new UI layer.

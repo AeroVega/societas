@@ -18,6 +18,13 @@ const MAX_DIST := 5.0           # the whole planet with room around it
 const MAX_LENS := 9.0            # as low as the eye goes, the wheel narrows the view up to so many times: a hare is seen from where an ox was
 const MIN_NEAR := 0.000011     # Godot rejects frustum planes below its float epsilon
 const FILM_CLEAR := 0.7        # a flight keeps this share of its height over the place looked at above the land under it
+const WAY_STEPS := 240          # a flight's way over the ground is laid out in so many steps
+const CARRY_S := 0.8           # a flight set off in the middle of another takes so long to lose the pace it had
+const HOP := 0.1               # a held place found this many distances away is flown to, not slid to
+const LOW_DIST := 0.03         # below this distance the land may stand in the way
+const SIGHT_CLEAR := 0.045     # the line of sight to a place held passes over the land by this share of the distance
+const SIGHT_RISE := 20.0       # how fast the view tilts up over a hill in that line, and down again after it (1/s)
+const SIGHT_FALL := 2.5
 const MIN_TILT := deg_to_rad(10.0)
 const MAX_TILT := deg_to_rad(90.0)
 # The tilt the distance gives: LOW_TILT near the ground, rising to straight
@@ -92,8 +99,9 @@ var _fly := {}                  # a flight in progress (fly_to)
 var _pivot := Vector3.ZERO      # the point looked at on the ground (float32 copy, for picking)
 var _pivot_key := ""
 var _near_grade := 0.0
-var _clear_key := ""
 var _clear_r := 0.0
+var _lift := 0.0                # how far the eye is raised to keep the land out of the picture (eased on the way down)
+var _sight_tilt := 0.0          # the least tilt that sees a held place over the land before it, as shown (eased)
 var _exaggeration_sent := -1.0
 var _driven := {}               # the pose a film gives this frame (drive); empty: the player's camera
 var _left := {}                 # what a film's last pose had beyond the player's camera, eased away
@@ -115,7 +123,7 @@ var target_distance: float:
 # The tilt above the horizon now (radians; 90 degrees looks straight down).
 var tilt: float:
 	get:
-		return float(_driven["tilt"]) if not _driven.is_empty() else clampf(tilt_at(dist) + _leaving("tilt"), 0.0, PI)
+		return float(_driven["tilt"]) if not _driven.is_empty() else clampf(maxf(tilt_at(dist), _sight_tilt) + _leaving("tilt"), 0.0, PI)
 
 
 func setup(main_node: Node) -> void:
@@ -199,6 +207,8 @@ func end_drag() -> void:
 # Moves the point looked at over the ground, by a drag of `relative` pixels.
 func pan(relative: Vector2) -> void:
 	_stop_flight()
+	if held and _sight_tilt > tilt_at(dist):   # let go, the view stays as it is
+		_tilt_to(_sight_tilt)
 	held = false
 	var f := RegionView.frame_at(target)
 	var fwd: Vector3 = (f[1] as Vector3) * cos(heading) + (f[2] as Vector3) * sin(heading)
@@ -218,10 +228,14 @@ func pan(relative: Vector2) -> void:
 func orbit(relative: Vector2) -> void:
 	_stop_flight()
 	heading -= relative.x * 0.005 / sqrt(lens)
+	_tilt_to(maxf(tilt_at(dist), _sight_tilt) + relative.y * 0.004)
+
+
+# The player's own tilt, so that the view stands at `want` here.
+func _tilt_to(want: float) -> void:
 	var w := tilt_weight(dist)
 	if w > 0.02:
-		var want := clampf(tilt_at(dist) + relative.y * 0.004, MIN_TILT, MAX_TILT)
-		tilt_bias = (want - auto_tilt(dist)) / w
+		tilt_bias = (clampf(want, MIN_TILT, MAX_TILT) - auto_tilt(dist)) / w
 
 
 # The wheel: closer (positive steps) or further, toward the point at `toward`
@@ -282,6 +296,8 @@ func frame(at: Vector3, d: float, new_heading: float, new_tilt := NAN) -> void:
 		var w := tilt_weight(dist)
 		tilt_bias = (clampf(new_tilt, MIN_TILT, MAX_TILT) - auto_tilt(dist)) / w if w > 0.02 else 0.0
 	_velocity = Vector2.ZERO
+	_lift = 0.0
+	_sight_tilt = 0.0
 	_apply()
 	# A cut: what the distance decides (the close detail, the haze) follows at once.
 	if main and main.region_view:
@@ -318,6 +334,7 @@ func frame_lat_lon(lat: float, lon: float, d: float, new_heading: float, new_til
 # place ends `to_side` of the middle (see `side`). It sets off after `wait` seconds.
 func fly_to(direction: Vector3, to_dist: float, seconds := -1.0, to_side := 0.0, wait := 0.0) -> void:
 	held = false
+	var pace := _pace()
 	var to := _clamp_lat(direction.normalized())
 	var d1 := clampf(to_dist, minf(min_dist_at(to), _target_dist), MAX_DIST)
 	if main and main.playtest:
@@ -344,16 +361,113 @@ func fly_to(direction: Vector3, to_dist: float, seconds := -1.0, to_side := 0.0,
 	var l0 := log(d0)
 	var l1 := log(d1)
 	var lp := log(peak)
-	_fly = {"from": _t, "to": _dnorm(_dvec(to)), "l0": l0, "l1": l1, "lc": 2.0 * lp - 0.5 * (l0 + l1), "t": -wait, "T": seconds}
+	var there := _dnorm(_dvec(to))
+	_fly = {"from": _t, "to": there, "goal": there, "l0": l0, "l1": l1, "lc": 2.0 * lp - 0.5 * (l0 + l1), "t": -wait, "T": seconds}
+	_fly["way"] = _lay_way(_fly)
+	if wait <= 0.0:
+		_fly.merge(pace)
+
+
+# How much of the way over the ground lies behind at each step of a flight. The ground passes at a pace set
+# by the height: most of the way is made while the camera is high, and it comes down over the place itself.
+# (Shared out by time alone, a flight begun high and near its end went the last kilometres among the hills.)
+static func _lay_way(fly: Dictionary) -> PackedFloat64Array:
+	var out := PackedFloat64Array([0.0])
+	var sum := 0.0
+	for i in WAY_STEPS:
+		var s := (i + 0.5) / WAY_STEPS
+		sum += exp(_log_dist(fly, smoothstep(0.0, 1.0, s))) * s * (1.0 - s)
+		out.append(sum)
+	for i in out.size():
+		out[i] /= sum
+	return out
+
+
+# Distance on a curve in log space that rises to the peak and comes down.
+static func _log_dist(fly: Dictionary, e: float) -> float:
+	return (1.0 - e) * (1.0 - e) * float(fly["l0"]) + 2.0 * e * (1.0 - e) * float(fly["lc"]) + e * e * float(fly["l1"])
+
+
+# Where a flight has the view at `t`: the point looked at and the distance's logarithm.
+static func _along(fly: Dictionary, t: float) -> Array:
+	var s := clampf(t / float(fly["T"]), 0.0, 1.0)
+	var way: PackedFloat64Array = fly["way"]
+	var x := s * WAY_STEPS
+	var i := mini(int(x), WAY_STEPS - 1)
+	var at := _dslerp(fly["from"], fly["to"], lerpf(way[i], way[i + 1], x - i))
+	var ld := _log_dist(fly, smoothstep(0.0, 1.0, s))
+	if fly.has("axis"):   # what is left of the pace it set off with
+		var b := minf(CARRY_S, float(fly["T"]) * 0.6)
+		var g := t * pow(1.0 - t / b, 3.0) if t > 0.0 and t < b else 0.0
+		at = _drotate(at, fly["axis"], float(fly["turning"]) * g)
+		ld += float(fly["zooming"]) * g
+	return [at, ld]
+
+
+# How a flight under way is moving: over the ground (an axis and radians a second) and in distance
+# (its logarithm, a second). Another set off now takes it over, so the view neither stops nor jumps.
+func _pace() -> Dictionary:
+	if _fly.is_empty() or float(_fly["t"]) <= 0.0:
+		return {}
+	var t := float(_fly["t"])
+	var a := _along(_fly, maxf(t - 0.02, 0.0))
+	var b := _along(_fly, t)
+	var dt := t - maxf(t - 0.02, 0.0)
+	var axis := _dcross(a[0], b[0])
+	if dt <= 0.0:
+		return {}
+	return {"axis": _dnorm(axis), "turning": _dlen(axis) / dt, "zooming": (float(b[1]) - float(a[1])) / dt}
+
+
+# The flight under way (or none) also turns the view to a heading and gives it the player's tilt. Broken off,
+# it leaves both where they are.
+func turn_to(new_heading: float, bias: float) -> void:
+	if _fly.is_empty():
+		heading = new_heading
+		tilt_bias = bias
+		return
+	_fly["h0"] = heading
+	_fly["h1"] = new_heading
+	_fly["b0"] = tilt_bias
+	_fly["b1"] = bias
+
+
+# Where the view faces once it has arrived, and the player's tilt there.
+func destination_heading() -> float:
+	return float(_fly.get("h1", heading))
+
+
+func destination_tilt() -> float:
+	return float(_fly.get("b1", tilt_bias))
+
+
+# The rest of a flight at once.
+func arrive() -> void:
+	if _fly.is_empty():
+		return
+	_fly.erase("axis")
+	_fly["to"] = _fly["goal"]
+	_fly["t"] = _fly["T"]
+	side = side_goal
+	_lift = 0.0
+	_sight_tilt = 0.0
+	_process(0.0)
+	_apply()
+	if main and main.region_view:
+		main.region_view.sync_now()
 
 
 func flying() -> bool:
 	return not _fly.is_empty()
 
 
+func flight_seconds() -> float:
+	return float(_fly["T"]) if flying() else 0.0
+
+
 # Where the view is going, or is: the unit direction looked at, and from how far.
 func destination() -> Vector3:
-	return _vec(_fly["to"]) if flying() else _vec(_goal)
+	return _vec(_fly["goal"]) if flying() else _vec(_goal)
 
 
 func destination_dist() -> float:
@@ -385,7 +499,12 @@ func standing_from(origin: Vector3) -> Vector3:
 func recentre(direction: Vector3) -> void:
 	var to := _dclamp_lat(_dnorm(_dvec(direction)))
 	if flying():
-		_fly["to"] = to
+		_fly["goal"] = to
+	elif _dangle(_goal, to) > dist * HOP:
+		var narrowed := _lens_goal
+		fly_to(_vec(to), _target_dist, -1.0, side_goal)
+		held = true
+		narrow_to(narrowed)
 	else:
 		_goal = to
 
@@ -402,6 +521,7 @@ func drive(at: PackedFloat64Array, pivot_r: float, d: float, new_heading: float,
 	side_goal = 0.0
 	_velocity = Vector2.ZERO
 	_left = {}
+	_sight_tilt = 0.0
 	_t = at
 	_goal = _t
 	dist = d
@@ -479,20 +599,29 @@ func _process(delta: float) -> void:
 	if not _fly.is_empty():
 		_fly["t"] = float(_fly["t"]) + delta
 		var s := clampf(float(_fly["t"]) / float(_fly["T"]), 0.0, 1.0)
-		var e := smoothstep(0.0, 1.0, s)
-		# Distance on a curve in log space that rises to the peak and comes down;
-		# the ground moves most while the camera is high.
-		var ld: float = (1.0 - e) * (1.0 - e) * float(_fly["l0"]) + 2.0 * e * (1.0 - e) * float(_fly["lc"]) + e * e * float(_fly["l1"])
-		dist = exp(ld)
+		# The place turned out to stand elsewhere: the way bends there, no faster than the height allows.
+		var off := _dangle(_fly["to"], _fly["goal"])
+		if off > 1e-12:
+			_fly["to"] = _dslerp(_fly["to"], _fly["goal"], minf(1.0 - exp(-FOLLOW_RATE * delta), 2.0 * dist * delta / off))
+		var now := _along(_fly, float(_fly["t"]))
+		dist = clampf(exp(float(now[1])), MIN_DIST, MAX_DIST)
 		_target_dist = dist
 		_lens_goal = 1.0
 		lens = lerpf(lens, 1.0, 1.0 - exp(-FOLLOW_RATE * delta))
-		var across := smoothstep(0.0, 1.0, smoothstep(0.0, 1.0, s))
-		_t = _dslerp(_fly["from"], _fly["to"], across)
+		_t = now[0]
 		_goal = _t
+		if _fly.has("h1"):
+			var turned := smoothstep(0.0, 1.0, s)
+			heading = lerp_angle(float(_fly["h0"]), float(_fly["h1"]), turned)
+			tilt_bias = lerpf(float(_fly["b0"]), float(_fly["b1"]), turned)
 		if s >= 1.0:
+			var goal: PackedFloat64Array = _fly["goal"]
+			var kept := held
 			_lens_goal = float(_fly.get("lens", 1.0))
 			_fly = {}
+			if _dangle(_t, goal) > 1e-12:
+				recentre(_vec(goal))
+				held = kept
 	else:
 		if not dragging and _velocity.length() > 1.0:
 			var v := _velocity
@@ -589,24 +718,30 @@ func _apply(delta := -1.0) -> void:
 	_pivot_shown = _pivot_r if _pivot_shown < 0.0 else lerpf(_pivot_shown, _pivot_r, settle)
 	var pivot := _dscale(_t, _pivot_shown)
 	_pivot = _vec(pivot)
+	if not film:
+		_see_over(pivot, up, fwd, delta)
 	var t := tilt
 	var back := up * sin(t) - fwd * cos(t)
 	var aside := fwd.cross(up) * _aside()
 	var pos := PackedFloat64Array([pivot[0] + back.x * dist + aside.x, pivot[1] + back.y * dist + aside.y, pivot[2] + back.z * dist + aside.z])
-	# Never inside a hill: close to the ground, keep above the land under the camera.
-	if main and dist < 0.03:
-		var under := _vec(_dnorm(pos))
-		var key := "%s|%s" % [str(under.snapped(Vector3.ONE * 1e-6)), _pivot_key]
-		if key != _clear_key:
-			_clear_key = key
-			_clear_r = surface_at(under).length()
+	if film and main and dist < LOW_DIST:
+		_clear_r = surface_at(_vec(_dnorm(pos))).length()
 		_clear_shown = _clear_r if _clear_shown < 0.0 or _clear_r > _clear_shown else lerpf(_clear_shown, _clear_r, settle)
-		var lowest := _clear_shown + (MIN_DIST * 0.12 if not film else maxf(MIN_DIST * 0.12, FILM_CLEAR * dist * sin(t)))
+		var lowest := _clear_shown + maxf(MIN_DIST * 0.12, FILM_CLEAR * dist * sin(t))
 		if _dlen(pos) < lowest:
 			pos = _dscale(_dnorm(pos), lowest)
 			back = Vector3(pos[0] - pivot[0] - aside.x, pos[1] - pivot[1] - aside.y, pos[2] - pivot[2] - aside.z).normalized()
 	else:
 		_clear_shown = -1.0
+	if not film and main and dist < LOW_DIST:
+		# Never inside a hill, nor a hill inside the picture's near edge.
+		var need := _lift_needed(pos, pivot, aside, up, fwd)
+		_lift = need if need > _lift else lerpf(_lift, need, settle)
+		if _lift > 0.0:
+			pos = _dscale(_dnorm(pos), _dlen(pos) + _lift)
+			back = Vector3(pos[0] - pivot[0] - aside.x, pos[1] - pivot[1] - aside.y, pos[2] - pivot[2] - aside.z).normalized()
+	else:
+		_lift = 0.0
 	# Close in, the world is drawn about a point near the ground looked at.
 	var o := Vector3.ZERO
 	if main and (dist < ORIGIN_DIST or (world_origin != Vector3.ZERO and dist < ORIGIN_OUT)):
@@ -636,6 +771,67 @@ func _apply(delta := -1.0) -> void:
 			near = minf(near, 0.3 * (_dlen(pos) - _clear_r))
 	camera.near = clampf(near, MIN_NEAR, 0.01)
 	camera.far = lerpf(2.5, 100.0, smoothstep(0.0002, 0.015, dist))
+
+
+# On its way to a place, or holding one, the view tilts up as far as it must to see that place over the
+# land that stands before it.
+func _see_over(pivot: PackedFloat64Array, up: Vector3, fwd: Vector3, delta: float) -> void:
+	var need := 0.0
+	if main and held and dist < LOW_DIST:
+		var t := tilt_at(dist)
+		var flat := dist * cos(t)
+		var dirs := PackedVector3Array()
+		var at := _vec(pivot)
+		var foot := fwd.cross(up) * _aside() - fwd * flat   # under the eye, which stands aside for an open panel
+		for i in 16:
+			dirs.append((at + foot * (0.2 + 0.8 * i / 15.0)).normalized())
+		var land := _surface_at_all(dirs)
+		for p in land:
+			var from := p - at
+			var off := -from.dot(fwd)
+			if off > 0.0:
+				need = maxf(need, atan2(from.dot(up) + SIGHT_CLEAR * dist, off))
+		need = minf(need, MAX_TILT) if need > t else 0.0
+	if delta < 0.0:
+		_sight_tilt = need
+		return
+	var own := tilt_at(dist)
+	var shown := maxf(_sight_tilt, own)
+	var goal := maxf(need, own)
+	shown = lerpf(shown, goal, 1.0 - exp(-(SIGHT_RISE if goal > shown else SIGHT_FALL) * delta))
+	_sight_tilt = shown if shown > own + 1e-5 else 0.0
+
+
+# How far the eye must rise so that neither it nor the lower edge of the near plane is in the land.
+func _lift_needed(pos: PackedFloat64Array, pivot: PackedFloat64Array, aside: Vector3, up: Vector3, fwd: Vector3) -> float:
+	var near := clampf(dist * 0.05, MIN_NEAR, 0.01)
+	var size := camera.get_viewport().get_visible_rect().size
+	var high := near * tan(deg_to_rad(fov_at(dist) * 0.5)) / lens
+	var wide := high * size.x / maxf(size.y, 1.0)
+	var right := fwd.cross(up)
+	var from := _dlen(pos)
+	var lift := 0.0
+	for round_ in 3:   # raised, it looks down more steeply: the edge comes lower again
+		var eye := _dscale(_dnorm(pos), from + lift)
+		var back := Vector3(eye[0] - pivot[0] - aside.x, eye[1] - pivot[1] - aside.y, eye[2] - pivot[2] - aside.z).normalized()
+		var over := back.cross(right).normalized()
+		if over.dot(up) < 0.0:
+			over = -over
+		var edge := -back * near - over * high
+		var points := PackedVector3Array([Vector3.ZERO, edge, edge - right * wide, edge + right * wide])
+		var dirs := PackedVector3Array()
+		for p in points:
+			dirs.append(_vec(_dnorm(PackedFloat64Array([eye[0] + p.x, eye[1] + p.y, eye[2] + p.z]))))
+		var land := _surface_at_all(dirs)
+		var short := 0.0
+		for i in points.size():
+			var p := points[i]
+			var clear := MIN_DIST * 0.12 if i == 0 else 3e-7
+			short = maxf(short, land[i].length() + clear - _dlen(PackedFloat64Array([eye[0] + p.x, eye[1] + p.y, eye[2] + p.z])))
+		if short <= 0.0:
+			break
+		lift += short * 1.25
+	return lift
 
 
 # How far the camera stands to the right of its target, so the target stands left of the middle (globe radii).

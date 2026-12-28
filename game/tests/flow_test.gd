@@ -1878,11 +1878,26 @@ func _check_shell(hud: Part2Hud, g: Dictionary) -> void:
 	shell.open("plan", {"plan": plan, "direction": g["direction"], "group": int(g["id"])})
 	main.set_paused(false)
 	await _wait_for(func(): return not main.state["paused"], 5.0)
+	var offered: Dictionary = shell._page._plan.duplicate(true)
+	var foot := shell._foot_row.get_global_rect().position
+	_check(float(offered["cost"]) == float(plan["cost"]) and shell._page.footer()[-1].text == "Spend %s Mana" % Part2Hud.mana_price(float(plan["cost"])),
+		"the button names the price the plan gives")
 	shell._page._do()
 	shell._page._do()  # pressed twice
+	var frozen := true
+	var steady := true
+	var waited := Time.get_ticks_msec()
+	while shell.showing() == "plan" and Time.get_ticks_msec() - waited < 6000:
+		frozen = frozen and shell._page._plan["before"] == offered["before"] and shell._page._plan["after"] == offered["after"] \
+			and shell._page._plan["cost"] == offered["cost"]
+		steady = steady and shell._foot_row.get_global_rect().position.is_equal_approx(foot)
+		await tree.process_frame
+	_check(frozen, "while it is being made, the page keeps what was agreed to")
+	_check(steady, "and its buttons stay where they were")
 	await _wait_for(func(): return shell.showing() == "generations" and main.state["paused"], 6.0)
 	_check(shell.showing() == "generations" and int(main.state.society.get("resource_edits", 0)) == edits + 1
 		and absf(mana - float(plan["cost"]) - float(main.state.society.mana)) < 0.01, "confirming twice makes one change, paid once, and shows its watch")
+	await _check_receipt(shell, g, offered)
 	await _check_run_until(shell)
 	main.rig.frame(-stood, 0.5, 0.0)
 	main.toggle_history()
@@ -1913,6 +1928,8 @@ func _check_shell(hud: Part2Hud, g: Dictionary) -> void:
 	shell.back()
 	await _wait_for(func(): return not main.rig.flying(), 8.0)
 	_check(shell.showing() == "place" and absf(main.rig.dist - 0.02) < 0.001, "and Back puts the view from before it back, on the same page")
+	await load("res://tests/journey_checks.gd").new().run(self, main, home)
+	main.rig.frame(home["direction"], 0.02, 0.0)
 	var middle: Vector2 = main.get_viewport().get_visible_rect().size * Vector2(0.4, 0.6)
 	var spot: Vector3 = main.pick(middle)
 	main._focus_at(middle)
@@ -1934,6 +1951,91 @@ func _check_shell(hud: Part2Hud, g: Dictionary) -> void:
 	main.cancel(false)
 	_check(main.pause_menu.is_open, "with nothing open, Esc is the menu")
 	main.pause_menu.back()
+
+
+func _said(from: Node) -> String:
+	var all := PackedStringArray()
+	for l in from.find_children("*", "Label", true, false):
+		if not l.is_queued_for_deletion():
+			all.append((l as Label).text)
+	return "\n".join(all)
+
+
+# What an act did, cost and left is on view, is the world's own record of it, and outlives a save.
+func _check_receipt(shell: GameShell, g: Dictionary, made: Dictionary) -> void:
+	await tree.process_frame
+	var words := _said(shell._page)
+	var paid := "You paid %s Mana." % Part2Hud.mana_price(float(made["cost"]))
+	var change := "%s → %s" % [Game.sentence(String(made["before"])), String(made["after"])]
+	_check(words.contains(change) and words.contains(paid), "the result says what changed and what was paid")
+	_check(words.contains("You have %s Mana now." % Part2Hud.mana_held(float(main.state.society.mana))), "and what is left")
+	var again = ClassDB.instantiate("SimCore")
+	again.load_bytes(main.sim.save_bytes())
+	again.run_ticks_now(1)
+	again.fetch_snapshot()
+	var kept: Array = again.get_state()["society"]["watches"].filter(func(w): return String(w.get("change", "")) == change and is_equal_approx(float(w["paid"]), float(made["cost"])))
+	_check(kept.size() == 1, "and a save keeps it")
+	_check(absf(float(again.get_state()["society"]["mana"]) - float(main.state.society.mana)) < 0.01, "with the balance")
+	# A price that isn't the one the core asks is refused, with the reason, and nothing is spent.
+	var mana := float(main.state.society.mana)
+	var edits := int(main.state.society["resource_edits"])
+	var asked := int(main.state["edit_reply"]["serial"])
+	main.sim.edit_resource(int(made["kind"]), int(made["good"]), bool(made["add"]), g["direction"], 0, 0.0, int(g["id"]), 0.5, edits)
+	await _wait_for(func(): return int(main.state["edit_reply"]["serial"]) > asked, 5.0)
+	_check(not main.state["edit_reply"]["made"] and String(main.state["edit_reply"]["why"]) != "" and int(main.state.society["resource_edits"]) == edits
+		and absf(float(main.state.society.mana) - mana) < 0.01, "a change at another price than its own is refused, and says why")
+	# What can't be paid for says so before it is pressed.
+	var dear := {}
+	for r in main.sim.resource_site(g["direction"], 0).get("rows", []):
+		if r["add"].get("valid", false) and not r["add"].get("affordable", true):
+			dear = r["add"]
+	if dear.is_empty():
+		print("(no change here costs more than the player has: the unaffordable plan is not checked)")
+	else:
+		shell.open("plan", {"plan": dear, "direction": g["direction"], "group": int(g["id"])})
+		var last: Button = shell._foot_row.get_child(shell._foot_row.get_child_count() - 1)
+		_check(last.disabled and last.text == "Not enough Mana" and _said(shell._page).contains("Still needed"), "a change that can't be paid for says what is missing")
+		shell._page._do()
+		_check(shell._page._sent < 0, "and can't be sent")
+		shell._step_back()   # Back itself first returns the view a visit left
+	# The place's own page: its buttons hold still while it changes, and a press doesn't land on what slid under it.
+	shell.open("place", {"group": int(g["id"])})
+	await tree.create_timer(0.3).timeout
+	var foot := shell._foot_row.get_global_rect().position
+	var tall := ColorRect.new()
+	tall.custom_minimum_size.y = 300.0
+	shell._page.add_child(tall)
+	shell._place_key = []
+	await tree.create_timer(0.2).timeout
+	_check(shell._foot_row.get_global_rect().position.is_equal_approx(foot), "a page that grows leaves its buttons in place")
+	var follow: Button = shell._foot_row.get_child(0)
+	var before: bool = main.follows(1, int(g["id"]))
+	shell._guard_until = Time.get_ticks_msec() + 300
+	_press(follow.get_global_rect().get_center())
+	await tree.process_frame
+	_check(main.follows(1, int(g["id"])) == before, "a press meant for what was there before is let go")
+	_check(_said(shell._page).contains("in store") and _said(shell._page).contains(paid), "the place says how its food stands and what was changed there")
+	shell._step_back()   # Back itself first returns the view a visit left
+	main.ui.part2.open_acumen_at(int(g["id"]), -1)
+	await tree.process_frame
+	var help = main.ui.part2._acumen
+	var so: Dictionary = main.state.society
+	_check(help._list.visible and _said(help._list).contains("You have %d Acumen." % so.acumen), "helping people opens on what can be done, and what the player has")
+	help.select_choice(0)
+	_check(help._money.text == "Costs %d Acumen. You have %d." % [so.costs[0], so.acumen] and (int(so.acumen) >= int(so.costs[0]) or (help._spend.disabled and help._spend.text == "Not enough Acumen")),
+		"and each choice says its price against that before it can be confirmed")
+	shell._step_back()   # Back itself first returns the view a visit left
+	await tree.process_frame
+
+
+func _press(at: Vector2) -> void:
+	for down in [true, false]:
+		var press := InputEventMouseButton.new()
+		press.button_index = MOUSE_BUTTON_LEFT
+		press.pressed = down
+		press.position = at
+		press.global_position = at
+		main.get_viewport().push_input(press)
 
 
 # The planet's animals: their page, the way to a herd, and that being looked at changes nothing.

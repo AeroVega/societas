@@ -175,6 +175,43 @@ std::string pick(std::initializer_list<std::string_view> options, uint64_t key) 
     return std::string(options.begin()[key % options.size()]);
 }
 
+}  // namespace
+
+bool voice_fits(VoiceTopic t, std::string_view line, const Group &g, double now_years) {
+    // Does a word starting with any of these stems stand in the line?
+    const auto speaks_of = [&](std::initializer_list<std::string_view> stems) {
+        for (const std::string_view stem : stems)
+            for (size_t at = line.find(stem); at != std::string_view::npos; at = line.find(stem, at + 1)) {
+                const char before = at > 0 ? line[at - 1] : ' ';
+                if (!std::isalpha(static_cast<unsigned char>(before))) return true;
+            }
+        return false;
+    };
+    const bool farms = g.way == Way::Farming;
+    const bool herds = g.way == Way::Herding || (g.tamed & living::kAnimals) != 0;
+    // Trade and raids are about the other side's food too: only what they call their own must be theirs.
+    if (t == VoiceTopic::Trade || t == VoiceTopic::RaidFear || t == VoiceTopic::Raided) {
+        if (!farms && speaks_of({"harvest", "our granar", "our grain", "our field", "The granaries"})) return false;
+        if (!herds && speaks_of({"our cattle", "our herd", "our flock"})) return false;
+    } else {
+        if (!farms && speaks_of({"field", "harvest", "sow", "Sow", "plough", "furrow", "grain", "granar", "sheaf", "sheaves", "barley",
+                                 "seed", "crop", "ditch", "thresh", "husk", "fallow", "strips", "plots", "loaves", "loaf", "bread",
+                                 "chaff", "headland"}))
+            return false;
+        if (!herds && speaks_of({"cattle", "calves", "ewes", "lamb", "ox ", "goats", "herds", "flock", "pasture", "slaughter", "hay "}))
+            return false;
+    }
+    // A band on the move has no village, houses or jars to speak of.
+    if (g.survival.mobile() && speaks_of({"village", "town", "house", "roof", "loft", "street", "doorway", "jar", "granar"})) return false;
+    // What they say they have seen must have had the time to happen.
+    if (now_years < 2.0 && speaks_of({"in a row", "last year", "Last year", "years ago", "Every year", "every year", "year after year"}))
+        return false;
+    if (g.well_seasons < 2 * people::kSeasons && speaks_of({"in a row"})) return false;
+    return true;
+}
+
+namespace {
+
 // What a person says about a trouble, as they see it (true to its cause).
 template <typename Select>
 auto select_line(VoiceTopic t, VoiceRole r, const Group &g, const std::string &neighbours, int season, Select select) {
@@ -195,6 +232,12 @@ auto select_line(VoiceTopic t, VoiceRole r, const Group &g, const std::string &n
                                 "We followed tracks two valleys over and found only dry salt pans.",
                                 "The stream pools are warm and shallow. We set traps all week for two hares.",
                                 "No dew on the leaves at dawn. Even the berries withered on the branch."});
+            if (g.way != Way::Farming)
+                return select({"The roots are hard as stone, and the berries dried on the branch. The children ask, and we have nothing to give.",
+                                "We dig in the stream bed for water, and share it out by the mouthful.",
+                                "I have walked this country all my life, and I have not seen the springs like this.",
+                                "We go out before dawn and come back at dusk, and one small basket feeds us all.",
+                                "Half of us eat once a day and pretend it is enough."});
             if (hungry || r == VoiceRole::Mother)
                 return select({"The jars are empty and the harvest is far off. The children ask and we have nothing to give.",
                                 "We have started on the seed grain. If the rain does not come, there is nothing to sow.",
@@ -235,6 +278,12 @@ auto select_line(VoiceTopic t, VoiceRole r, const Group &g, const std::string &n
                             "Our irrigation ditches sit a full pace above the waterline. We carry buckets by hand and lose the race.",
                             "No fresh silt reached the lower terraces this spring. The barley is stunted and tough."});
         case VoiceTopic::Flood:
+            if (g.way != Way::Farming)
+                return select({"We carried what we could to the high ground. The rest is under the river.",
+                                "The water came through the camp before dawn. We saved the children and the fire.",
+                                "We have slept three nights on the ridge under wet hides, watching brown water where we slept before.",
+                                "The banks where we gather are under the river, and the fish have gone where no one can reach them.",
+                                "The water is too muddy to drink and too fast to cross."});
             if (r == VoiceRole::Mother || hungry)
                 return select({"We carried what we could to the high ground. The rest is under the river.",
                                 "Water crept through the doorway before dawn. We saved the children and one sack of meal.",
@@ -247,6 +296,12 @@ auto select_line(VoiceTopic t, VoiceRole r, const Group &g, const std::string &n
                             "The water is too muddy to drink and too fast to cross. Even the ferryman pulled his boat inland.",
                             "What the current did not tear out, the standing water is drowning."});
         case VoiceTopic::Wet:
+            if (g.way != Way::Farming)
+                return select({"It rains and rains. Nothing we gather will dry, and what does not dry rots.",
+                                "Every track is knee-deep mire. We come back with less than we went out for.",
+                                "The fire smokes and the hides never dry. The little ones cough all night.",
+                                "Weeks of grey drizzle, and the animals keep to the thick cover.",
+                                "The low ground is a pond. What grew there has drowned."});
             return select({"It rains and rains. The fields are mud and the seed rots in it.",
                             "Too much rain: the furrows are ponds, and the grain is yellow at the root.",
                             "The sheaves are black with mildew before we can dry them. Nothing dries in this air.",
@@ -254,6 +309,12 @@ auto select_line(VoiceTopic t, VoiceRole r, const Group &g, const std::string &n
                             "Every track out of the village is knee-deep mire, and the grain lodged flat in the squalls.",
                             "Weeks of grey drizzle and no sun to fill the ears. Half the crop is soft and sour."});
         case VoiceTopic::Cold:
+            if (g.way != Way::Farming)
+                return select({"The summer never came. The berries are still green, and the nights are cold already.",
+                                "Ice on the pools in midsummer. What we gather in the warm months is not there.",
+                                "The hills kept their white caps right through the warm months.",
+                                "We burn next winter's wood already, just to sleep.",
+                                "The cold came down off the ridge and never left. The young animals did not live."});
             return select({"Frost in the growing months. The grain will not ripen before the winter.",
                             "The summer never came. The ears are still green, and the nights are cold already.",
                             "Ice crusted the water troughs in midsummer. Half the young shoots turned black overnight.",
@@ -261,6 +322,11 @@ auto select_line(VoiceTopic t, VoiceRole r, const Group &g, const std::string &n
                             "The hills kept their white caps right through the warm months. Even the hay stayed short.",
                             "Cold winds off the ridge never let up. We burned next winter's kindling just to keep the hearth going."});
         case VoiceTopic::Crowded:
+            if (g.way != Way::Farming && (r == VoiceRole::Mother || r == VoiceRole::Elder))
+                return select({"Too many mouths around one fire. We come back with the same baskets, and they empty sooner.",
+                                "When I was young we walked half a day for all we could carry. Now the near ground is picked bare.",
+                                "There are more of us than this land can easily carry. The young ones talk of new country.",
+                                "Someone has already been to every good place by the time we reach it."});
             if (r == VoiceRole::Mother)
                 return select({"Too many mouths. The stores never fill any more, even in a good year.",
                                 "Every year another hearth goes up on the common, and the loaves on our table get smaller.",
@@ -288,6 +354,12 @@ auto select_line(VoiceTopic t, VoiceRole r, const Group &g, const std::string &n
                             "People are farming rocky ground my grandfather wouldn't graze goats on.",
                             "Even the good years feel tight now. One lean season and half the street will leave."});
         case VoiceTopic::Hunger:
+            if (g.way != Way::Farming)
+                return select({"The children are thin, and there is nothing left to dig.",
+                                "I have seen hunger before. This is worse.",
+                                "We boiled bark and roots. After that we boiled hides.",
+                                "The old ones skip their share so the young can keep standing. It cannot go on much longer.",
+                                "Every morning we wake lighter and weaker."});
             return select({"The children are thin. We have eaten the seed grain.",
                             "I have seen hunger before. This is worse.",
                             "We boiled bark and roots after the last sack gave out. Half the houses have no smoke at dusk.",
@@ -335,8 +407,11 @@ auto select_line(VoiceTopic t, VoiceRole r, const Group &g, const std::string &n
     return select({""});
 }
 
-std::string say(VoiceTopic t, VoiceRole r, uint64_t key, const Group &g, const std::string &neighbours, int season = 1) {
-    return select_line(t, r, g, neighbours, season, [key](std::initializer_list<std::string_view> lines) {
+std::string say(VoiceTopic t, VoiceRole r, uint64_t key, const Group &g, const std::string &neighbours, double now_years, int season = 1) {
+    return select_line(t, r, g, neighbours, season, [&](std::initializer_list<std::string_view> lines) {
+        for (uint64_t k = 0; k < lines.size(); ++k)
+            if (const std::string_view line = lines.begin()[(key + k) % lines.size()]; voice_fits(t, line, g, now_years))
+                return std::string(line);
         return pick(lines, key);
     });
 }
@@ -462,7 +537,7 @@ bool quote_used(const Society &s, const VoiceIndex &vidx, int32_t group, std::st
 }
 
 std::string pick_fresh_text(const Society &s, const VoiceIndex &vidx, VoiceTopic t, VoiceRole &r, uint64_t key, const Group &g,
-                            const std::string &neighbours, int season,
+                            const std::string &neighbours, int season, double now_years,
                             const SeasonTextSet &season_text_set) {
     const VoiceRole base_role = r;
     // Search while the line options are alive. Allocate only the line we keep.
@@ -472,7 +547,8 @@ std::string pick_fresh_text(const Society &s, const VoiceIndex &vidx, VoiceTopic
             const uint64_t limit = std::min<uint64_t>(attempts, static_cast<uint64_t>(lines.size()));
             for (uint64_t k = 0; k < limit; ++k) {
                 const std::string_view line = lines.begin()[(key + k) % lines.size()];
-                if ((!line.empty() || (allow_first_empty && k == 0)) && !quote_used(s, vidx, g.id, line, season_text_set))
+                if ((!line.empty() || (allow_first_empty && k == 0)) && voice_fits(t, line, g, now_years) &&
+                    !quote_used(s, vidx, g.id, line, season_text_set))
                     return std::string(line);
             }
             return std::nullopt;
@@ -487,7 +563,7 @@ std::string pick_fresh_text(const Society &s, const VoiceIndex &vidx, VoiceTopic
             return std::move(*fresh);
         }
     }
-    return say(t, r, key, g, neighbours, season);
+    return say(t, r, key, g, neighbours, now_years, season);
 }
 
 Voice base(Ctx &x, const Group &g, VoiceTopic t, VoiceRole r, uint64_t key) {
@@ -631,7 +707,7 @@ void seasonal_voices(Ctx &x) {
         c.priority = (1.0 + static_cast<double>(p->stage)) * (1.0 + std::log10(std::max(10.0, g.population)));
         c.neighbours = neighbour_fast(g.people);
         const int season = s.season_of_year();
-        const std::string fresh = pick_fresh_text(s, vidx, t, r, key >> 8, g, c.neighbours, season, season_text_set);
+        const std::string fresh = pick_fresh_text(s, vidx, t, r, key >> 8, g, c.neighbours, season, x.now, season_text_set);
         c.v = base(x, g, t, r, key);
         c.v.text = fresh;
         season_texts.push_back(fresh);
@@ -649,7 +725,7 @@ void seasonal_voices(Ctx &x) {
         c.key = key;
         c.priority = 9.0;
         c.v = base(x, g, VoiceTopic::Raided, unit(key) < 0.5 ? VoiceRole::Elder : VoiceRole::Mother, key);
-        c.v.text = say(VoiceTopic::Raided, c.v.role, key >> 8, g, who(x, g.raided_by));
+        c.v.text = say(VoiceTopic::Raided, c.v.role, key >> 8, g, who(x, g.raided_by), x.now);
         c.v.truth = "Raiders from " + who(x, g.raided_by) + " took their stores.";
         cands.push_back(std::move(c));
     }
@@ -669,7 +745,7 @@ void seasonal_voices(Ctx &x) {
                 c.key = key;
                 c.priority = 8.0;
                 c.v = base(x, *g, VoiceTopic::RaidFear, raiders_side ? role_for(world, *g) : VoiceRole::Elder, key);
-                c.v.text = say(VoiceTopic::RaidFear, c.v.role, key >> 8, *g, who(x, raiders_side ? target : raider));
+                c.v.text = say(VoiceTopic::RaidFear, c.v.role, key >> 8, *g, who(x, raiders_side ? target : raider), x.now);
                 c.v.truth = sentence(who(x, raider)) + " were going hungry beside " + who(x, target) + "'s full stores.";
                 cands.push_back(std::move(c));
             }
@@ -685,7 +761,7 @@ void seasonal_voices(Ctx &x) {
                 c.key = key;
                 c.priority = 4.0;
                 c.v = base(x, *g, VoiceTopic::Trade, VoiceRole::Trader, key);
-                c.v.text = say(VoiceTopic::Trade, VoiceRole::Trader, key >> 8, *g, who(x, g == gb ? ct.a : ct.b));
+                c.v.text = say(VoiceTopic::Trade, VoiceRole::Trader, key >> 8, *g, who(x, g == gb ? ct.a : ct.b), x.now);
                 c.v.truth = "Food came along the way from " + who(x, g == gb ? ct.a : ct.b) + ".";
                 cands.push_back(std::move(c));
             }
@@ -701,7 +777,7 @@ void seasonal_voices(Ctx &x) {
                 c.key = key;
                 c.priority = 5.0;
                 c.v = base(x, *ga, VoiceTopic::RouteFlood, VoiceRole::Trader, key);
-                c.v.text = say(VoiceTopic::RouteFlood, VoiceRole::Trader, key >> 8, *ga, who(x, ct.b));
+                c.v.text = say(VoiceTopic::RouteFlood, VoiceRole::Trader, key >> 8, *ga, who(x, ct.b), x.now);
                 c.v.truth = "A river on the way to " + who(x, ct.b) + " was in flood, at " + pct(w.river) + " of its usual flow.";
                 cands.push_back(std::move(c));
                 break;
@@ -720,7 +796,7 @@ void seasonal_voices(Ctx &x) {
         c.key = key;
         c.priority = 1.5;
         c.v = base(x, *g, VoiceTopic::Salt, role_for(world, *g) == VoiceRole::Farmer ? VoiceRole::Mother : role_for(world, *g), key);
-        c.v.text = say(VoiceTopic::Salt, c.v.role, key >> 8, *g, "");
+        c.v.text = say(VoiceTopic::Salt, c.v.role, key >> 8, *g, "", x.now);
         c.v.truth = sentence(who(x, p.id)) + " have no salt of their own, and none reaches them by trade.";
         c.can_mislead = true;
         cands.push_back(std::move(c));
@@ -737,13 +813,20 @@ void seasonal_voices(Ctx &x) {
             c.key = key;
             c.priority = 6.0;
             c.v = base(x, g, VoiceTopic::River, g.way == Way::Farming ? VoiceRole::Farmer : VoiceRole::Elder, key);
-            c.v.text = dried ? pick({"The river left us. The old bed is stones and cracked mud, and the low fields are dust.",
+            if (g.way != Way::Farming)
+                c.v.text = dried ? pick({"The river left us. The old bed is stones and cracked mud.",
+                                         "One flood season the river went away and did not come back. We dig for water now."},
+                                        key >> 8)
+                                 : pick({"The river came to us. The dry ground drinks, and everything is green.",
+                                         "It was dry ground here when I was young. Now we fish it."},
+                                        key >> 8);
+            else c.v.text = dried ? pick({"The river left us. The old bed is stones and cracked mud, and the low fields are dust.",
                                      "One flood season the river went away and did not come back. We dig wells now."},
                                     key >> 8)
                              : pick({"The river came to us. The dry ground drinks, and the low fields are green.",
                                      "My father grazed goats where the river runs now. We sow its flood plain."},
                                     key >> 8);
-            c.v.truth = dried ? "The river was moved away from their fields." : "The river was moved to their land.";
+            c.v.truth = dried ? "The river was moved away from their land." : "The river was moved to their land.";
             cands.push_back(std::move(c));
         }
     }
@@ -920,24 +1003,54 @@ void seasonal_voices(Ctx &x) {
         const Group *g = calm;
         const uint64_t key = key_of(seed, static_cast<uint64_t>(s.season), static_cast<uint64_t>(g->id), 0xCA1Bull);
         Voice v = base(x, *g, VoiceTopic::Plenty, VoiceRole::Elder, key);
+        // What they expect to eat in the year ahead, and what they have put by, are two things: only
+        // those who hold it speak of full stores.
         const bool full = g->food_year >= 1.2;
-        const std::vector<std::string> calm_full = {
-            "Good years. The granaries are full and the children are fat. It never lasts.",
-            "My grandmother said the harvests were never this good. We will see.",
-            "Every loft in the village smells of fresh grain and dried fruit. People have time to mend roofs.",
-            "The traders stay an extra day to feast. Nobody remembers a quieter winter.",
-            "Two full harvests in a row and the cattle came fat off the hills. Long may it hold.",
-            "Even the youngest families have a spare jar set aside this year."};
-        const std::vector<std::string> calm_plain = {
-            "Nothing to spare and nothing missing. A year like any other.",
-            "They say the land was emptier when my grandmother was young. Now every valley has its smoke.",
-            "We sowed on time, reaped on time, and mended the weir before the rains.",
-            "The river kept to its banks and the frost stayed away until the sheaves were in.",
-            "An ordinary season — hard work at the plough, enough on the table, and quiet nights.",
-            "Folks complain about the tax of walking to the far plots, which means they have nothing worse to worry over."};
-        const auto &pool = full ? calm_full : calm_plain;
-        v.text = least_told(s, g->id, pool, key >> 8);
-        v.truth = full ? "Their stores were full." : "An ordinary year.";
+        const bool stored = full && g->stores >= 0.5 * g->population;
+        std::vector<std::string> pool;
+        if (g->way == Way::Farming && stored)
+            pool = {"Good years. The granaries are full and the children are fat. It never lasts.",
+                    "My grandmother said the harvests were never this good. We will see.",
+                    "Every loft in the village smells of fresh grain and dried fruit. People have time to mend roofs.",
+                    "The traders stay an extra day to feast. Nobody remembers a quieter winter.",
+                    "Two full harvests in a row and the cattle came fat off the hills. Long may it hold.",
+                    "Even the youngest families have a spare jar set aside this year."};
+        else if (g->way == Way::Farming)
+            pool = {"Nothing to spare and nothing missing. A year like any other.",
+                    "They say the land was emptier when my grandmother was young. Now every valley has its smoke.",
+                    "We sowed on time, reaped on time, and mended the weir before the rains.",
+                    "The river kept to its banks and the frost stayed away until the sheaves were in.",
+                    "An ordinary season — hard work at the plough, enough on the table, and quiet nights.",
+                    "Folks complain about the tax of walking to the far plots, which means they have nothing worse to worry over."};
+        else if (g->way == Way::Herding && full)
+            pool = {"The animals are fat and the milk is thick. It never lasts.",
+                    "The young ones are all on their feet, and the grass is still green behind us.",
+                    "There is grass enough that two families can share a hill and nobody argues.",
+                    "My grandmother moved twice as often for half the milk. We will see how long it holds."};
+        else if (g->way == Way::Herding)
+            pool = {"Nothing to spare and nothing missing. We follow the grass.",
+                    "An ordinary season: long days behind the animals, enough in the pot, and quiet nights.",
+                    "We lost a few animals and a few were born. It comes out even.",
+                    "The young ones complain about the walk to water. They have nothing worse to complain about."};
+        else if (full)
+            pool = {"There is more here than we can gather. Nobody goes to sleep hungry.",
+                    "The children are fat on this country. It never lasts, but it is good while it does.",
+                    "We go out in the morning and come back early with enough for every fire.",
+                    "My grandmother walked farther than this for less. We will see how long it holds.",
+                    "People have time to sit, to mend, and to argue about nothing."};
+        else
+            pool = {"Nothing to spare and nothing missing. We gather, we eat, we sleep.",
+                    "We know which slopes give and which do not. That is enough for now.",
+                    "Some days the snares are empty and some days they are not. It comes out even.",
+                    "The young ones complain about the walk to water. They have nothing worse to complain about.",
+                    "An ordinary season: long walks, enough on the fire, and quiet nights."};
+        std::vector<std::string> fitting;
+        for (const std::string &line : pool)
+            if (voice_fits(VoiceTopic::Plenty, line, *g, x.now)) fitting.push_back(line);
+        if (fitting.empty()) fitting.push_back("Nothing to spare and nothing missing. A season like any other.");
+        v.text = least_told(s, g->id, fitting, key >> 8);
+        v.truth = "They held " + months_words(g->stores / std::max(1.0, g->population)) + " in store then, and could expect " +
+                  months_words(g->food_year) + " in the year ahead" + (stored ? ": their stores were full." : ".");
         v.id = s.next_voice++;
         s.voices.push_back(std::move(v));
     }

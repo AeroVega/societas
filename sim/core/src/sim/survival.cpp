@@ -165,8 +165,9 @@ double survival_gather(const Group &g, const LandYield &y, const SeasonWeather &
         for (int k = 0; k < kKinds; ++k) (*parts)[k] = food[k] / total;
     const double labour = (g.way == Way::Farming ? 1.25 : way_labour(g.way)) * g.population * (1.0 - g.econ.craft);
     // Less food fits in a day's work when part of it goes to keeping warm or off the water.
-    return std::min(total, labour * (0.25 + (sy == 3 ? -0.035 : 0.02)) /
-                               (survival_need(g, y, w, sy) + 0.14 * high_water));
+    const double hands = labour * (0.25 + (sy == 3 ? -0.035 : 0.02)) / (survival_need(g, y, w, sy) + 0.14 * high_water);
+    // Richer land lets each hand gather more: a share of what the land offers beyond the hands' day counts.
+    return std::min(total, hands + people::kLandHandShare * std::max(0.0, total - hands));
 }
 
 void survival_prepare(Ctx &x, Group &g, const LandYield &y, const SeasonWeather &w, int sy) {

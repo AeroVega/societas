@@ -219,6 +219,7 @@ std::shared_ptr<Snapshot> build_snapshot(const Simulation &sim, uint64_t version
     s->max_speed_index = sim.max_speed_index();
     s->playtest = sim.playtest();
     s->last_stop = sim.last_stop();
+    s->edit_reply = sim.edit_reply();
     s->speed_years_per_second = sim.speed_years_per_second();
     s->earth_units = sim.earth_units();
     s->commit_years = sim.eon().commit_years;
@@ -1429,6 +1430,12 @@ ResourceSite SimRunner::resource_site(const Vec3 &where, int rings) {
     std::lock_guard<std::mutex> lock(sim_mutex_);
     if (!has_planet_) return ResourceSite{};
     return sim_->resource_site(where, rings);
+}
+
+FoodAdvice SimRunner::food_advice(int group) {
+    std::lock_guard<std::mutex> lock(sim_mutex_);
+    if (!has_planet_) return FoodAdvice{};
+    return sim_->food_advice(group);
 }
 
 RouteStory SimRunner::route_story(int a, int b) {

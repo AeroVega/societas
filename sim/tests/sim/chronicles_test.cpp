@@ -258,3 +258,49 @@ TEST_CASE("recurring voices: write walkthrough save" * doctest::skip()) {
     REQUIRE(file.good());
     MESSAGE("seed 1, year 400, cell " << it->key.cell << ", " << it->label);
 }
+
+TEST_CASE("voices fit the way their speakers live, and remember nothing that hasn't had time to happen") {
+    // The December 27 playtest: a band of foragers in its first year spoke of two harvests and cattle.
+    Group band;
+    band.way = Way::Foraging;
+    band.tamed = 0;
+    band.survival.home = Home::Camp;
+    band.well_seasons = 3;
+    const char *harvests = "Two full harvests in a row and the cattle came fat off the hills. Long may it hold.";
+    CHECK_FALSE(voice_fits(VoiceTopic::Plenty, harvests, band, 1.0));
+    CHECK_FALSE(voice_fits(VoiceTopic::Hunger, "The children are thin. We have eaten the seed grain.", band, 50.0));
+    CHECK(voice_fits(VoiceTopic::Plenty, "There is more here than we can gather. Nobody goes to sleep hungry.", band, 1.0));
+    Group village = band;
+    village.way = Way::Farming;
+    village.tamed = living::kFoodAndHerds;
+    village.survival.home = Home::Village;
+    CHECK_FALSE(voice_fits(VoiceTopic::Plenty, harvests, village, 1.0));
+    village.well_seasons = 12;
+    CHECK(voice_fits(VoiceTopic::Plenty, harvests, village, 30.0));
+    village.tamed = living::kFood;
+    CHECK_FALSE(voice_fits(VoiceTopic::Plenty, harvests, village, 30.0));
+
+    // And in running worlds, from the first season on.
+    int foraging = 0;
+    for (const uint64_t seed : {1, 3}) {
+        Simulation sim;
+        committed(sim, seed);
+        int32_t next = 0;
+        while (sim.era_years() < 60.0) {
+            if (sim.paused()) sim.apply(Command::set_paused(false));
+            sim.step();
+            for (const Voice &v : sim.society().voices) {
+                if (v.id < next) continue;
+                next = v.id + 1;
+                const Group *g = sim.society().group(v.group);
+                // Stories, finds and first practices have their own words (myths, legends, culture).
+                if (!g || v.misleading || v.topic == VoiceTopic::Myth || v.topic == VoiceTopic::Beast) continue;
+                foraging += g->way == Way::Foraging;
+                if (v.topic != VoiceTopic::Plenty) continue;
+                CAPTURE(v.text);
+                CHECK(voice_fits(v.topic, v.text, *g, v.years));
+            }
+        }
+    }
+    CHECK(foraging > 0);
+}
