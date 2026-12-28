@@ -189,6 +189,7 @@ Traps that have each cost someone a wasted round of work, for anyone changing or
 - A camera tour's `distance` is the view distance in globe radii, not the height: at the automatic tilt 0.0063 is about 12 km up, 0.047 about 155 km, 0.31 about 2,000 km.
 - To judge a change of height for jumps, film a `fly` and compare the whole picture's mean brightness frame by frame. Several fades that each look gentle can add up inside the few kilometres the flight crosses fastest, so give them long ramps in the logarithm of the height.
 - GPU times from the tour mean nothing with vsync on: pass `--disable-vsync`.
+- In a planet tour, a `setting` step for `show_clouds` alone changes the settings dictionary but leaves the globe as it was. Include the current `graphics` value in the same step to apply it. Check the PNG dimensions too. The tool settings can maximize the window despite the launch resolution.
 - `tools/settlement-shots.ps1` draws the ground of some saves (seed 1 year 60, seed 22 year 400) as flat streaked blue-grey. It did so before the weather work too.
 - The headless smoke test compiles no shaders. After changing a shader or a shared `.gdshaderinc` (the storm include is used by `clouds.gdshader` and `air_field.gdshader`), run a windowed capture and search its error output for `SHADER ERROR`: a uniform one user lacks breaks only that one, and the picture still comes out.
 
