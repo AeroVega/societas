@@ -1,0 +1,39 @@
+# Legendary biomes: rare places worth discovering
+
+**Owner direction, December 28, 2026. Planning only.** Wait until [PR #133, A world that reads](https://github.com/AeroVega/societas/pull/133), has merged before starting implementation. Reassess the resulting terrain and world-generation architecture then; no simulation, rendering, or creature-spawn changes are part of this document.
+
+## The player promise
+
+A planet should feel recognizably natural but worth exploring. Stretch real-world biology and geology into extraordinary, internally consistent places, even on Earth-like planets. Keep the ordinary biomes abundant enough that a legendary biome truly stands out. The player should discover it by exploring the world, not by following a quest marker, notification, rarity counter, or collection checklist. A glimpse from orbit, a strange coastline, or a landscape observed up close can invite further travel. A region should be worth visiting in its own right, not merely a source of bonus resources.
+
+## Planet-level rarity (confirmed direction)
+
+- On a habitable planet, guarantee the eventual emergence of **two or three legendary biome regions** selected from the initial catalogue of nine. Rarity is within each planet, not across playthroughs: most of the surface is ordinary, and the player may never find the extraordinary regions.
+- Apply the same philosophy to the existing [nine legendary beasts](../legendary-beasts.md): guarantee the emergence of **two or three distinct legendary species** per habitable planet, rather than most suitable planets having none. This is an intended change to the existing rarity rule, not a statement about the current implementation.
+- Guarantee emergence, not perpetual survival or discovery. Changing climate, geology, ecology or player interventions may alter a biome and may erase a beast lineage before any people encounter it. Do not forcibly respawn one just to maintain a count.
+- Require an unusual conjunction of suitable conditions for each region or lineage. Choose and reconcile viable locations through world formation and evolution; don't scatter randomly painted exotic patches or place organisms in impossible habitat. Exact qualification thresholds, how to reconcile the target with extreme player-built worlds, extent and selection weights are implementation/design questions to resolve after PR #133.
+- Keep the guarantee internal. No map labels, special location pins, global count, or initial announcement that reveals what is out there. Local observable evidence and people's own names, stories and knowledge can arise naturally.
+
+## Initial catalogue of nine
+
+These are working concepts, not final art specifications or implementation commitments. Treat the formation conditions as plausible hypotheses to investigate; retain scientific grounding while allowing imaginative extrapolation.
+
+| Working name | Distinctive appearance | Rare conditions and ecological character to explore |
+| --- | --- | --- |
+| Glasswood | Pale, partly translucent, silica-rich woody plants in an otherworldly forest | Volcanic silica-rich soils, stable moisture and a specialized lineage that deposits mineral structures; treat translucence as an artistic/biological extrapolation, not ordinary glass trunks. |
+| Lantern Marsh | A wetland whose shallow water, vegetation and organisms glow at night | Persistent warm, slow-moving water, stable nutrients and an evolved bioluminescent community; the glow is biological and especially apparent at night. |
+| Crimson Expanse | Deep-red dunes and sculpted mineral towers | An arid basin, rich iron-bearing sediment, long weathering and persistent winds; hardy desert life and rare water sources remain part of the landscape. |
+| Prism Reefs | Iridescent, vividly colored reef colonies in clear shallow seas | Warm, sunlit, stable tropical shelves and an exceptional reef-building lineage; color comes from structure and living organisms. |
+| Skyroot Forest | Colossal rainforest trees and interwoven living root bridges spanning streams and gullies | Sustained heavy rainfall, sheltered terrain, old-growth continuity and specialized tree/root evolution; rich vertical habitat. |
+| Singing Hollows | Wind-carved stone arches, hollows and resonant canyon walls | Suitable erodible rock, long-lived dry winds and unusually resonant cavities; use natural acoustic effects rather than supernatural sounds. |
+| Frozen Bloom | Glacial surfaces streaked with vivid cold-adapted life | Persistent ice, seasonal light, meltwater and specialized cold-tolerant microorganisms; color and extent respond to season and climate. |
+| Emerald Caldera | Exceptionally lush, isolated green basin within volcanic walls | An old protected caldera, fertile deposits, reliable water and a mild local microclimate that permits an isolated ecosystem. |
+| Mirror Basin | Vast, shallow reflective mineral lake that floods seasonally | An unusually flat closed basin, mineral accumulation, seasonal inflow and evaporation; seasonal wetlands or salt-adapted life along its edges. |
+
+All nine should look markedly different from ordinary neighboring terrain *and* from one another. Draw inspiration from remarkable natural landscapes, planetary geology and imaginative game biomes without copying a recognizable fictional setting. Distinct silhouettes, materials, color, movement, sound and scale matter more than high saturation alone.
+
+## Future sprint boundary
+
+Once PR #133 is merged and the owner authorizes the sprint, inspect the revised landform, tectonic, hydrology, climate, ecology and presentation systems. Establish an initial catalogue and simulation rules that can be extended without adding nine disconnected rendering hacks. Design the regions to be visible and geographically coherent across zoom scales. Consider effects on flora, wildlife, settlement patterns, resources and how societies remember a place; avoid inventing a bonus or penalty for every region just because it is rare.
+
+Before expanding, demonstrate a small representative slice with reproducible seeded worlds, near and distant views, normal neighboring biomes, and a world-building history that explains the region's existence. Validate the planet-level emergence distribution separately from habitat suitability, persistence and discovery; keep player freedom, ordinary world variety, performance and existing simulation truth. The owner will judge whether exploring the result is fun. Do not start this work now.
