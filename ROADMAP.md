@@ -35,6 +35,8 @@ Remaining work from the [playtest review](docs/reviews/playtest-2026-12-13.md):
 
 ## 4. Deepen societies
 
+- Let sustained help change where people settle and how many the land can support. Make the consequences of withdrawing that help visible in migration, local memory and the fortunes of neighbors. See [When the rain stops](docs/sprints/when-the-rain-stops.md).
+
 - Extend the land, river and sea network from district scale toward real crossings: fords, bridges, seasonal lake levels, ice and tidal bars, and roads the people build.
 - Grow the first model of practices, belief, speech and rule into technology, language families and larger polities from experience, geography and contact, without a fixed technology tree. Societies should be able to diverge, borrow, adapt and disappear without following one fixed path. The [technology web](docs/technology-web.md) sets out how, phase by phase.
 - Model how canals, terraces and fallow rotations change the land and its yields over generations.
