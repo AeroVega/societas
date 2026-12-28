@@ -15,13 +15,13 @@ Completed sprint reports and capture archives are retired once their behavior li
 
 ## Reports awaiting review
 
-- [A reliable journey](a-reliable-journey.md): visits that can be broken off, a camera that stays out of the hills, labels that say where the view is, `G` and Back that return the view, and calmer flights in the ages, with measurements, films and an owner playtest list.
 - [Volumetric clouds](volumetric-clouds.md) follows Kudau from orbit through its eyewall, compares all three graphics presets and measures the cost against current main.
 - [Living weather](living-weather.md): each planet's own storms, one sky from orbit to the village, storms as history, and a layer that shows what is normal and what a change will do. One storm is followed from the open sea to the Record, with films, measurements and an owner playtest guide.
 - [Performance scorecard](performance-scorecard.md) covers repeated frame and simulation measurements, observation independence and matched captures.
 
 - [Legendary beasts and rare wildlife](legendary-beasts.md): eight giants that very few worlds have, how rare they measure, what an encounter does to a society, films, performance and a playtest guide. **It gives the secret away.**
 - [Living ecology](living-ecology.md): the planet's animals as populations before, beside and without people, how peoples use, name and breed them, 45 models that move, with films, measurements and an owner playtest guide.
+- [A reliable journey](a-reliable-journey.md): visits that can be broken off, a camera that stays out of the hills, labels that say where the view is, `G` and Back that return the view, and calmer flights in the ages, with measurements, films and an owner playtest list.
 - [The Age of Life, second pass](age-of-life-second-pass.md): close views as full-screen scenes of their own, chosen from each world, with films of four worlds, an edited run, matched pictures against the first pass, checks, performance and an owner playtest guide.
 - [The technology web](../technology-web.md): how knowledge arises, spreads, is refused and is lost. Phases 1–4 (the fourteen practices on the new rules, four new entries for life without fields and at sea, permanent annals and causal views, off-screen evolution, and scarce geological ore provinces with long trade roads; save v60) are built and need Connie's judgement in play, above all of the pace.
 - [The Age of Life](age-of-life.md): the interactive journey from the finished planet to its first people, with films of three worlds, an edited run, checks, performance and an owner playtest guide.
