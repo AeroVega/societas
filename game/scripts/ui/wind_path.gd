@@ -5,11 +5,17 @@ extends Control
 const RAIN := Color("8ad9ff")
 const DRY := Color("ffc07a")
 const INK := Color("101b29")
+const LANDING_MS := 950
+const ARRIVAL := 0.52   # fraction of the sweep before the dry end answers
 var view: SocietyView
 var _path := {}
 var _anchors := PackedVector3Array()
 var _exaggeration := -1.0
 var _close := false
+var _planet := -1
+var _record := -1
+var _landing := {}
+var _landed_ms := 0
 
 
 func setup(society: SocietyView) -> void:
@@ -19,7 +25,30 @@ func setup(society: SocietyView) -> void:
 	hide()
 
 
+# The forecast pulls back above the clouds. When Rain is accepted, follow
+# the actual wind once, even while paused. Loading a history isn't a cast.
+func _follow_rain() -> void:
+	var state: Dictionary = view.main.state
+	var planet := int(state.get("planet_serial", -1))
+	var record := int(state.get("society", {}).get("last_weather", -1))
+	if planet != _planet or record != _record:
+		_landing = {}
+		if planet == _planet and record > _record:
+			var traces: Array = view.main.sim.get_weather_traces()
+			if not traces.is_empty() and traces.back().record == record and traces.back().tool == 0:
+				var rain: Dictionary = traces.back()
+				_landing = {"source": rain.direction, "end": rain.downwind, "sites": [], "rain": true}
+				_landed_ms = Time.get_ticks_msec()
+		_planet = planet
+		_record = record
+	if not _landing.is_empty() and (view.main.weather_tool >= 0 or Time.get_ticks_msec() - _landed_ms >= LANDING_MS):
+		_landing = {}
+
+
 func show_path(data: Dictionary) -> void:
+	_follow_rain()
+	if not _landing.is_empty():
+		data = _landing
 	visible = not data.is_empty()
 	if not visible:
 		return
@@ -46,6 +75,9 @@ func _draw() -> void:
 	var points := PackedVector2Array()
 	for at in _anchors:
 		points.append(view._screen_point(camera, at))
+	if not _landing.is_empty():
+		_draw_rain(points, float(Time.get_ticks_msec() - _landed_ms) / LANDING_MS)
+		return
 	var wet: bool = _path.rain
 	var reduced := UiMotion.reduced()
 	var phase := 0.0 if reduced else fmod(Time.get_ticks_msec() / 2300.0, 1.0)
@@ -80,6 +112,40 @@ func _draw() -> void:
 		var offset := 1.6 if occupied.has_point(pos) else 1.0
 		_badge(pos, site.label, site.tint, offset)
 		occupied = Rect2(pos - Vector2(230, 30), Vector2(460, 60))
+
+
+func _draw_rain(points: PackedVector2Array, t: float) -> void:
+	var still := UiMotion.reduced()
+	var front := 16.0 if still else t * 16.0 / ARRIVAL
+	for i in 16:
+		var a := points[i]
+		var b := points[i + 1]
+		if a.x < -1e8 or b.x < -1e8 or a.distance_to(b) > size.x:
+			continue
+		var alpha := 1.0 - smoothstep(0.5, 1.0, t) if still else 1.0 - smoothstep(0.0, 7.0, front - i)
+		if front <= i or alpha <= 0.0:
+			continue
+		var tip := a.lerp(b, minf(front - i, 1.0))
+		var tint := RAIN.lerp(DRY, i / 15.0)
+		draw_line(a, tip, Color(INK, alpha), 8.0, true)
+		draw_line(a, tip, Color(tint, alpha), 4.0, true)
+		if not still and front <= i + 1:
+			draw_circle(tip, 8.0, INK, true, -1, true)
+			draw_circle(tip, 5.5, tint, true, -1, true)
+	_ripple(points[0], "rain", RAIN, t if still else t / 0.78, still)
+	_ripple(points[16], "sun", DRY, t if still else (t - ARRIVAL) / (1.0 - ARRIVAL), still)
+
+
+func _ripple(at: Vector2, icon: String, tint: Color, age: float, still: bool) -> void:
+	if age < 0.0 or age >= 1.0 or not Rect2(Vector2.ZERO, size).grow(50).has_point(at):
+		return
+	var radius := 24.0 if still else lerpf(19.0, 48.0, 1.0 - (1.0 - age) ** 2)
+	var alpha := 1.0 - smoothstep(0.35, 1.0, age)
+	draw_circle(at, radius, Color(tint, 0.18 * alpha), true, -1, true)
+	draw_circle(at, radius, Color(INK, alpha), false, 5, true)
+	draw_circle(at, radius, Color(tint, alpha), false, 2.5, true)
+	draw_circle(at, 18.0, Color(INK, alpha), true, -1, true)
+	UiIcons.draw(self, icon, Rect2(at - Vector2(12, 12), Vector2(24, 24)), Color(tint, alpha))
 
 
 func _badge(pos: Vector2, word: String, tint: Color, side := -1.0) -> void:

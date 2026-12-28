@@ -588,8 +588,17 @@ func _age_of_life() -> void:
 	hud.update(main.state, true)
 	_check(hud._forecast_sites.size() > 0 and hud._forecast_sites[0].direction == main.sim.get_group(int(who.id)).direction and main.weather_for == int(who.id),
 		"a forecast opened for a community shows that community first")
+	var wind = main.society_view._wind_path
+	var cast_ms := Time.get_ticks_msec()
+	_check(wind._landing.is_empty(), "aiming rain leaves the sky alone")
 	main.cast_pinned_weather()
 	await _wait_for(func(): return main.state["society"]["events"].size() == 2, 5.0)
+	var pair: Array = main.state.society.events
+	_check(main.state.paused and pair.size() == 2 and pair[0].clouds > 0.0 and pair[0].wet == 0.0 and
+		wind.visible and wind._landing.get("source") == pair[0].direction and wind._landing.get("end") == pair[1].direction,
+		"rain answers on both ends while paused, before the ground gets wet (%d ms)" % (wind._landed_ms - cast_ms))
+	_check(await _wait_for(func(): return not wind.visible, 3.0) and main.state.paused,
+		"the rain sweep clears without advancing time")
 	hud.update(main.state, true)
 	var first_count: float = main.sim.get_weather_traces()[0].first_count_years
 	_check(first_count > float(main.state.era_years) and "not counted yet" in hud._weather._balance.text and not "+0.0" in hud._weather._balance.text,

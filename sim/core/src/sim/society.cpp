@@ -201,7 +201,10 @@ double event_shown(const WeatherEvent &e, double now, double speed_years_per_s) 
     const double ramp = std::min(0.04, kEventRampSeconds * std::max(speed_years_per_s, 0.0));
     if (ramp <= 0.0) return now >= e.start_years && now <= e.end_years ? 1.0 : 0.0;
     if (now < e.start_years || now > e.end_years + ramp) return 0.0;
-    return std::min(smooth01((now - e.start_years) / ramp), 1.0 - smooth01((now - e.end_years) / ramp));
+    // Pinning a forecast pauses the world. Let the first shower and its dry
+    // echo show even then. Wet ground and food still need time to pass.
+    const double onset = e.tool == WeatherTool::Rain ? 0.4 : 0.0;
+    return std::min(std::max(onset, smooth01((now - e.start_years) / ramp)), 1.0 - smooth01((now - e.end_years) / ramp));
 }
 
 double event_ground_shown(const WeatherEvent &e, double now, double speed_years_per_s) {
@@ -467,7 +470,7 @@ RecordEntry &Society::add(RecordEntry e) {
         for (const Outbreak &o : outbreaks) kept.push_back(o.record);
         for (const living::Range &r : living.ranges)  // Living Resources: the kinds the player let spread
             if (!r.native()) kept.push_back(r.record);
-        if (promises.active()) kept.push_back(promises.origin);
+        if (promises.active() || promises.current == 0) kept.push_back(promises.origin);
         if (challenges.origin >= 0) kept.push_back(challenges.origin);
         for (const auto &charter : reserve_charters) kept.push_back(charter.record);
         for (const auto &project : projects) {
@@ -672,7 +675,18 @@ void Society::begin_promise(int i, double now) {
              (i == 0 ? std::string("keep every group at or above nine tenths rations for eighteen.") :
               i == 1 ? std::string("sustain at least one village for four.") :
                        "reach " + thousands(p.target) + " people for eight.");
+    if (i == 0)
+        e.text += " For Acumen, also meet a weather goal for a community facing a food warning or crisis before the promise ends.";
     p.origin = add(e).id;
+}
+
+// Bread starts without a place. Its protected record links to the first rescue
+// even after the cast has left both the recent traces and the watch list.
+const RecordEntry *Society::bread_rescue() const {
+    if (promises.current == 0)
+        for (const auto &e : record)
+            if (e.id == promises.origin && e.has_place) return &e;
+    return nullptr;
 }
 
 void Society::judge_season(bool hungry, double now) {
@@ -697,7 +711,9 @@ void Society::judge_season(bool hungry, double now) {
     char balance[160];
     std::snprintf(balance, sizeof(balance), " Your weather changed food production by %+.2f person-months, including losses downwind.", p.food[i]);
     e.text += balance;
-    if (kept) {
+    if (kept && i == 0 && !bread_rescue()) {
+        e.text += " No Acumen earned. No weather goal was met for a community facing a food warning or crisis during the promise.";
+    } else if (kept) {
         acumen += reward;
         e.text += " You earned " + std::to_string(reward) + " Acumen.";
     }
@@ -3772,7 +3788,14 @@ void settle_events(Ctx &x, bool harvest) {
             bool farmers = false;
             for (const int32_t id : e.helped_groups)
                 if (const Group *g = s.group(id)) farmers = farmers || g->way == Way::Farming;
-            if (farmers && now - e.end_years < 1.0) continue;
+            if (farmers && now - e.end_years < 1.0) {
+                // season_of_year() already names the coming season.
+                const int left = (people::kHarvestSeason - s.season_of_year() + people::kSeasons) % people::kSeasons + 1;
+                for (Watch &w : s.play.watches)
+                    if (w.record == e.record && w.state == kFollowed)
+                        w.span = static_cast<int32_t>(s.season - w.season) + left;
+                continue;
+            }
         }
         e.settled = true;
         double echo_harm = 0.0, echo_help = 0.0;
@@ -3820,7 +3843,13 @@ void settle_events(Ctx &x, bool harvest) {
         r->after_people = people_n;
         r->after_food_year = w > 0.0 ? food / w : 0.0;
     }
-    // Events whose effects are told and whose traces have faded go.
+}
+
+void retire_events(Ctx &x) {
+    Society &s = x.s;
+    const double now = x.now;
+    // A delayed harvest can settle a cast and retire it on the same turn.
+    // Keep both halves available until the watch has read their totals.
     const size_t before = s.events.size();
     std::vector<int32_t> gone;
     s.events.erase(std::remove_if(s.events.begin(), s.events.end(),
@@ -3860,6 +3889,10 @@ void credit_events(Ctx &x, Group &g, const SeasonWeather &w, double food_with, d
     if (total <= 0.0) return;
     for (auto &[e, d] : parts) {
         const double share = delta * std::fabs(d) / total;
+        // The watch can outlive the six most recent traces.
+        for (Watch &watch : s.play.watches)
+            if (watch.aim == Aim::Weather && watch.state == kFollowed && watch.record == e->record && watch.group == g.id)
+                watch.credit += share * 12.0;
         for (auto &trace : s.weather_traces) {
             if (trace.record != e->record) continue;
             trace.credit(g, !e->player(), share * 12.0);
@@ -4100,6 +4133,9 @@ void step_season(Ctx &x) {
         if (s.gauge_last_flow > 1.5) s.gauge_improved = true;
     }
     const bool harvest = sy == people::kHarvestSeason;
+    std::vector<int32_t> first_weather;
+    for (const auto &t : s.weather_traces)
+        if (t.changes.empty()) first_weather.push_back(t.record);
     bool anyone_hungry = false, family_hungry = false;
     const size_t before = s.flame.branches.size();
     // New groups are appended while groups are being read: no reallocation.
@@ -4477,7 +4513,6 @@ void step_season(Ctx &x) {
     seasonal_beasts(x, harvest);  // Legendary beasts, in the few worlds that have any
     // The next season begins: the outlook is as of its start.
     s.stormlore.hits.clear();  // (this season's)
-    s.judge_season(anyone_hungry, to);
     if (s.flame.active()) {
         const bool decision = s.finish_flame_season(family_hungry, to, world.grid().center(s.flame.branches.front().cell));
         const bool born = s.flame.branches.size() != before;
@@ -4507,7 +4542,7 @@ void step_season(Ctx &x) {
     refresh_outlooks(x);
     update_problems(x);
     settle_events(x, harvest);
-    seasonal_voices(x);  // sprint 7: the chronicles
+    seasonal_voices(x, first_weather);
     start_report(x);     // the start sprint: how a hard start's first generation went
 
     // Population marks.
@@ -4533,6 +4568,8 @@ void step_season(Ctx &x) {
     s.season_projects(world, to, harvest, &x.species);
     s.challenges.season(s, world, to);
     season_play(x);  // Sandbox and Chronicles: the interventions followed, the resource edits' news
+    s.judge_season(anyone_hungry, to);  // include weather that settled on the last season
+    retire_events(x);
     if (s.run_until == RunUntil::Season) {
         x.req.step = !x.req.pause;  // (what else stopped time here gives its own reason)
         x.req.pause = true;

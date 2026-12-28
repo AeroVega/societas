@@ -267,10 +267,10 @@ func _ready() -> void:
 	sim.start()
 	var start := Game.take_pending()
 	if start.has("story"):
-		_opening = start.story
 		sim.load_bytes(start.bytes)
 		sim.set_attention(int(Game.settings.attention))
 		_forget_planet()
+		_opening = start.story
 	elif start.has("load"):
 		load_slot(String(start["load"]))
 	else:
