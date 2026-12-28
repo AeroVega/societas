@@ -238,7 +238,20 @@ In round 15 Luna gave beauty alone 7.5. The suite has 41 views. Its worlds were 
 - Reviewers still name thin rivers of even width, lakes that look cut out, straight edits in the old playtest world, plain polar caps, and valley patterns that repeat in the low views.
 - Scores have moved by no more than about a point since round 5, up and down. I would not expect more rounds of the same kind to reach 9.
 
-@@CHECKS@@
+### Cost and checks
+
+Median GPU-bound frame times in milliseconds, same card and settings as above. The worlds differ now, so before and after do not show the same land.
+
+| View | Before this branch | After round 10 | After round 15 |
+| --- | ---: | ---: | ---: |
+| Close-up | 6.9 | 13.4 | 14.7 |
+| Planet from orbit | 3.2 | 5.9 | 6.7 |
+| Regional | 6.2 | 8.5 | 9.0 |
+
+- All 690 native tests pass, in 173 s against a usual 140 s. About 20 of them named a village, a season or a count on the old land and were pinned to new seeds. Four claims changed. A group may live beyond 1,500 km from home as long as its people know the land there. An island raised to 400 m need only stand 100 m clear of the sea. Two storms cost the same to within half a percent. The Third Path's bad weather is now a storm over the family's own village.
+- Smoke, opening, audio and flow pass. Audio took 68 s against a usual 25 s, twice. Nothing here touches sound and the test makes no world, but it was not timed on main. Flow took 229 s against 180 s.
+- Flow found a real fault: a flight in the Age of Life passed 13 m over a summit. Smoothing took the top off lone sharp peaks. Such flights are now lifted (48 m there). The least heights of the other flights did not change.
+- Low was looked at in six views. The old playtest save loads and keeps its land. Medium was not looked at, and no weaker card was measured.
 
 ## Connie’s playtest
 
