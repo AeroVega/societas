@@ -171,7 +171,8 @@ struct Command {
         return c;
     }
     static Command edit_resource(int32_t kind, int32_t good, bool add, const Vec3 &where, int32_t rings = 0,
-                                 double amount = 0.0, int32_t group = -1) {
+                                 double amount = 0.0, int32_t group = -1, double quoted_cost = -1.0,
+                                 int32_t quoted_edits = -1) {
         Command c;
         c.type = CommandType::EditResource;
         c.act = kind;
@@ -181,6 +182,9 @@ struct Command {
         c.brush.radius_km = rings;
         c.brush.strength = amount;
         c.text = group >= 0 ? std::to_string(group) : std::string();
+        // What the player was shown (ResourceQuote in sim/play.h): "group;price;edits made".
+        if (quoted_cost >= 0.0)
+            c.text = std::to_string(group) + ";" + std::to_string(quoted_cost) + ";" + std::to_string(quoted_edits);
         return c;
     }
     static Command inspire(int32_t group, int32_t choice) {

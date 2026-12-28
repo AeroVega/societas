@@ -170,7 +170,10 @@ func _detail(e: Dictionary) -> Control:
 
 
 static func _people_then(when: String, e: Dictionary, key: String) -> String:
-	var text := "%s: %s people, food for %s ahead" % [when, Part2Hud.num(e[key + "_people"]), Part2Hud.months(float(e[key + "_food_year"]))]
+	var text := "%s: %s people" % [when, Part2Hud.num(e[key + "_people"])]
+	# Entries for changes to the land kept no food before December 27, 2026: an exact nothing there is unknown, not hunger.
+	if float(e[key + "_food_year"]) != 0.0:
+		text += ", expecting food to last %s" % Part2Hud.months(float(e[key + "_food_year"]))
 	if float(e.get(key + "_harvest", 0.0)) > 0.0:
 		text += ", the harvest at %d%% of normal" % roundi(float(e[key + "_harvest"]) * 100.0)
 	return text + "."

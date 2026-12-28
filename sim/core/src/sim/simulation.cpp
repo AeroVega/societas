@@ -612,7 +612,7 @@ bool Simulation::canonical(Command &c) const {
         case CommandType::EditResource:
             if (!locked() || !society_world_.ready() || c.act < 0 || c.act > kLastResourceKind ||
                 !(length(c.brush.center) >= 1e-9) || c.brush.radius_km < 0.0 || c.brush.radius_km > resources::kMaxRings ||
-                c.text.size() > 12)
+                c.text.size() > 48)  // "group" or "group;price;edits made"
                 return false;
             c.brush.center = normalize(c.brush.center);
             c.brush.radius_km = std::floor(c.brush.radius_km);
@@ -955,13 +955,22 @@ void Simulation::apply(const Command &raw) {
             break;
         case CommandType::EditResource: {
             int group = -1;
+            ResourceQuote quote;
             if (!command.text.empty()) group = std::atoi(command.text.c_str());
+            if (const size_t a = command.text.find(';'), b = command.text.rfind(';'); a != std::string::npos && b > a) {
+                quote.cost = std::strtod(command.text.c_str() + a + 1, nullptr);
+                quote.edits = std::atoi(command.text.c_str() + b + 1);
+            }
             const ResourcePlan plan = societas::plan_resource(
                 society_, society_world_, static_cast<ResourceKind>(command.act), command.speed_index, command.flag,
                 command.brush.center, static_cast<int>(command.brush.radius_km), command.brush.strength, group, era_years_);
             // The rules hold where the edit is made, whatever the interface offered: an edit the
             // mode refuses, or one not paid for, changes nothing and is not kept in the log.
-            if (!plan.valid || !plan.affordable || !societas::edit_resource(society_, society_world_, plan, era_years_)) {
+            ++edit_reply_.serial;
+            edit_reply_.why = refuse_edit(society_, plan, quote);
+            edit_reply_.made = edit_reply_.why.empty() && societas::edit_resource(society_, society_world_, plan, era_years_);
+            if (!edit_reply_.made) {
+                if (edit_reply_.why.empty()) edit_reply_.why = "The change was not made. Nothing was spent.";
                 log_.pop_back();
                 return;
             }
@@ -1285,6 +1294,58 @@ void Simulation::sources_changed() {
     refresh_outlooks(society_, society_world_, species_, era_years_);
     society_view_ = SocietyView{};
     bump_eon_serial();
+}
+
+FoodAdvice Simulation::food_advice(int group) {
+    FoodAdvice a;
+    if (!locked() || !society_world_.ready()) return a;
+    const Group *g = society_.group(group);
+    if (!g || g->merged || !(g->population > 0.0)) return a;
+    a.valid = true;
+    a.group = g->id;
+    a.place = g->name.empty() ? g->place : g->name;
+    a.people = g->population;
+    a.stored = g->stores / g->population;
+    const FoodOutlook look = food_outlook(society_, society_world_, *g);
+    a.ahead = look.food_year;
+    const Vec3 at = society_world_.grid().center(g->cell);
+    const ToolPreview rain = preview_weather(WeatherTool::Rain, at);
+    if (rain.valid) {
+        a.rain_cost = rain.cost;
+        a.rain_affordable = rain.affordable;
+        for (const ToolPreview::Effect &fx : rain.effects)
+            if (fx.group == g->id) a.rain_gain = fx.food_after - fx.food_before;
+        // The least that counts as weather having helped (sim/modes.h) is the least worth suggesting.
+        a.rain_helps = a.rain_gain >= modes::kWeatherGain;
+    }
+    for (const ResourceKind kind : {ResourceKind::Fish, ResourceKind::Game, ResourceKind::Soil}) {
+        ResourcePlan p = societas::plan_resource(society_, society_world_, kind, -1, true, at, 0, 0.0, g->id, era_years_);
+        if (!p.valid || !p.has_food || p.food_group != g->id) continue;
+        const double gain = p.food_after - p.food_before;
+        if (gain < modes::kWeatherGain) continue;
+        const double best = a.other.food_after - a.other.food_before;
+        // One they can pay for first, then the one that adds most.
+        if (!a.has_other || (p.affordable != a.other.affordable ? p.affordable : gain > best)) {
+            a.has_other = true;
+            a.other = std::move(p);
+        }
+    }
+    a.say = "They hold food for " + months_text(a.stored) + " and can expect enough in the year ahead to last " + months_text(a.ahead);
+    a.say += a.ahead >= 1.0 ? ", so they are not short. " : ", less than the year they need. ";
+    if (a.rain_helps) {
+        a.say += "Rain here would add about " + months_text(a.rain_gain) + " for each of them. Its preview shows who loses water downwind.";
+        return a;
+    }
+    a.say += a.rain_gain <= -0.01 ? "Rain here would cost them about " + months_text(-a.rain_gain) + " of food. " : "Rain here would add little. ";
+    if (a.has_other)
+        a.say += "This would add more: " + a.other.name + ", about " + months_text(a.other.food_after - a.other.food_before) + ", " +
+                 a.other.when + ".";
+    else if (look.feeds > 1.1 * a.people)
+        a.say += "Their land could feed about " + thousands(std::round(look.feeds)) + " people and they are " +
+                 thousands(std::round(a.people)) + ": what limits them is hands, so richer land adds little until they grow.";
+    else
+        a.say += "No change to the land here adds much food in the year ahead either.";
+    return a;
 }
 
 RouteStory Simulation::route_story(int a, int b) {

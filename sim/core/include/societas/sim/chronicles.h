@@ -1,6 +1,7 @@
 #pragma once
 #include <cstdint>
 #include <string>
+#include <string_view>
 #include <vector>
 
 #include "societas/util/binary_io.h"
@@ -53,6 +54,10 @@ struct RecurringVoiceKey {
 };
 struct Society;
 std::vector<RecurringVoiceKey> recurring_voice_roles(const Society &society);
+// Whether a line can be said by someone of this group: no fields without farming, no herds without animals,
+// no village from a band on the move, and nothing remembered from before it could have happened.
+struct Group;
+bool voice_fits(VoiceTopic topic, std::string_view line, const Group &group, double now_years);
 
 struct Voice {
     int32_t id = 0;

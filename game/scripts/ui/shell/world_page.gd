@@ -112,9 +112,9 @@ func live() -> void:
 	var part2: Part2Hud = main.ui.part2
 	var free: bool = main.free_play()
 	if _live_acumen != null and is_instance_valid(_live_acumen):
-		_live_acumen.text = "" if free else "%d Acumen" % int(so.get("acumen", 0))
+		_live_acumen.text = "" if free else "You have %d" % int(so.get("acumen", 0))
 	if _live_mana != null and is_instance_valid(_live_mana):
-		_live_mana.text = "" if free else "%s Mana" % Part2Hud.mana_held(float(so.get("mana", 0.0)))
+		_live_mana.text = "" if free else "You have %s" % Part2Hud.mana_held(float(so.get("mana", 0.0)))
 	if _live_challenge != null and is_instance_valid(_live_challenge):
 		_live_challenge.text = part2.challenge_line(so)
 	if _live_flame != null and is_instance_valid(_live_flame):
@@ -315,11 +315,11 @@ func _take_on() -> void:
 	var so := society()
 	var free: bool = main.free_play()
 	var box := _slot_section(_slot_take_on, "What you can take on")
-	var b_ac := choice("Help a people", "A Great Person, a rite or a project", "" if free else "%d Acumen" % int(so.get("acumen", 0)), part2.toggle_acumen, ShellTheme.ACUMEN)
+	var b_ac := choice("Help a people", "A Great Person, a rite or a project", "" if free else "You have %d" % int(so.get("acumen", 0)), part2.toggle_acumen, ShellTheme.ACUMEN)
 	var ac_row: Control = b_ac.get_child(0)
 	_live_acumen = ac_row.get_child(1) as Label if ac_row.get_child_count() > 1 else null
 	box.add_child(b_ac)
-	var b_mn := choice("Use a power", "Rain, rivers, land and climate", "" if free else "%s Mana" % Part2Hud.mana_held(float(so.get("mana", 0.0))),
+	var b_mn := choice("Use a power", "Rain, rivers, land and climate", "" if free else "You have %s" % Part2Hud.mana_held(float(so.get("mana", 0.0))),
 		func(): shell.open_panel("powers"), ShellTheme.MANA)
 	var mn_row: Control = b_mn.get_child(0)
 	_live_mana = mn_row.get_child(1) as Label if mn_row.get_child_count() > 1 else null

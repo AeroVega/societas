@@ -82,7 +82,11 @@ var _target := UiTheme.note("")
 var _effects := UiTheme.note("")
 var _terms := UiTheme.note("")
 var _goal := VBoxContainer.new()      # what it would be judged by, before it is paid for
+var _money := ShellTheme.label("", ShellTheme.BODY, ShellTheme.ACUMEN, ShellTheme.medium())   # its price against what the player has
 var _spend: Button
+var _list_key := []
+var _sent_ms := -1                    # when a choice was given, until the snapshot shows it paid
+var _sent_from := 0
 var _find: Button
 var _archive := VBoxContainer.new()
 var _key := []
@@ -153,6 +157,7 @@ func setup(game: Node) -> void:
 	_chosen.add_child(_goal)
 	_find = UiTheme.button("Find a community", _find_home)
 	_chosen.add_child(_find)
+	_chosen.add_child(_money)
 	_spend = ShellTheme.button("", _apply, "PrimaryButton")
 	_chosen.add_child(_spend)
 	_list.add_theme_constant_override("separation", 6)
@@ -171,6 +176,9 @@ func _show_list(on: bool) -> void:
 		return
 	ShellTheme.empty(_list)
 	var so: Dictionary = main.state.society
+	_list_key = [so.acumen, _group]
+	if _pays(so):
+		_list.add_child(ShellTheme.label("You have %d Acumen." % so.acumen, ShellTheme.BODY, ShellTheme.ACUMEN, ShellTheme.bold()))
 	for kind in KINDS:
 		var gap := Control.new()
 		gap.custom_minimum_size.y = 6
@@ -179,12 +187,23 @@ func _show_list(on: bool) -> void:
 		for i in kind[1]:
 			var price := "" if not _pays(so) else "%d Acumen" % _price_of(so, i)
 			var ready := _can(so, i)
-			var b := ShellPage.choice("Peace council" if i == PEACE_COUNCIL else NAMES[i], _line(so, i), price, select_choice.bind(i),
-				ShellTheme.ACUMEN if ready else ShellTheme.MUTED)
+			var short := _short(so, i)
+			var b := ShellPage.choice("Peace council" if i == PEACE_COUNCIL else NAMES[i],
+				_line(so, i) + (". Not enough Acumen yet" if short else "" if ready else ". Not for this place now"), price, select_choice.bind(i),
+				ShellTheme.LOSS if short else ShellTheme.ACUMEN if ready else ShellTheme.MUTED)
 			b.name = "Choice%d" % i
-			if not ready:
+			if not ready and not short:
 				b.tooltip_text = "Not at this place now. Choose it to see why."
 			_list.add_child(b)
+
+
+func show_all() -> void:
+	_show_list(true)
+
+
+# The player can't pay for it, whatever else may stand in its way.
+static func _short(so: Dictionary, i: int) -> bool:
+	return _pays(so) and int(so.acumen) < _price_of(so, i) and not (i == TRADE_LENS and so.trade_lens)
 
 
 static func _price_of(so: Dictionary, i: int) -> int:
@@ -225,12 +244,12 @@ static func _line(so: Dictionary, i: int) -> String:
 	return text.get_slice(". ", 0).trim_suffix(".")
 
 
-func begin(cell: int) -> void:
+func begin(cell: int, id := -1) -> void:   # `id`: which of those living there, where there are more
 	_show_list(false)
 	_key.clear()
 	var so: Dictionary = main.state.society
 	for g in main.groups():
-		if g.cell == cell:
+		if g.id == id or (id < 0 and g.cell == cell):
 			_group = g.id
 			break
 	if _current().is_empty() and not main.groups().is_empty():
@@ -304,6 +323,10 @@ func _show_goal() -> void:
 
 
 func _apply() -> void:
+	if _sent_ms >= 0 or _short(main.state.society, _doing):
+		return
+	_sent_ms = Time.get_ticks_msec()
+	_sent_from = int(main.state.society.acumen)
 	if _doing == PEACE_COUNCIL:
 		if _council.selected < 0:
 			return
@@ -316,6 +339,31 @@ func _apply() -> void:
 		main.sim.inspire(_group, _doing)
 	_spend.disabled = true
 	_key.clear()
+
+
+# What it costs against what they have, on every choice, before the button; and once it is given, what was paid.
+func _show_money(so: Dictionary) -> void:
+	var i := _doing
+	_money.visible = _pays(so)
+	var price := _price_of(so, i)
+	var short := _short(so, i)
+	_money.text = "Costs %d Acumen. You have %d." % [price, so.acumen]
+	_money.add_theme_color_override("font_color", ShellTheme.LOSS if short else ShellTheme.ACUMEN)
+	if short:
+		_spend.disabled = true
+		_spend.text = "Not enough Acumen"
+		_terms.text = "A change you made that meets its goal earns 1 Acumen, a promise kept earns %d, and some challenges pay it too." % so.acumen_reward
+	if _sent_ms >= 0:
+		var paid := _sent_from - int(so.acumen)
+		if paid > 0:
+			main.ui.flash("Done. You paid %d Acumen and have %d left." % [paid, so.acumen])
+			_sent_ms = -1
+		elif Time.get_ticks_msec() - _sent_ms > (2000 if _pays(so) else 400):
+			_sent_ms = -1
+		else:
+			_spend.disabled = true
+			_spend.text = "Doing it…"
+			_key.clear()
 
 
 # Show the reach under current conditions. Migration, new villages and changes of
@@ -515,8 +563,10 @@ static func _price(so: Dictionary, n: int) -> String:
 
 func refresh(so: Dictionary) -> void:
 	var i := _doing
-	if _list.visible:
-		return   # choosing: the list stays put
+	if _list.visible:   # choosing: the list stays put, until what they can pay for changes
+		if _list_key != [so.acumen, _group]:
+			_show_list(true)
+		return
 	var key := [so.season, so.acumen, _group, i, so.lives.map(func(l): return l.name)]   # a rename shows at once
 	if key == _key:
 		return
@@ -593,6 +643,7 @@ func refresh(so: Dictionary) -> void:
 			_terms.text = "A Great Person already lives here." if i in BIRTHS else "This people already holds that belief."
 			if _is_envoy(i):
 				_terms.text = "No peaceful neighbour needs this intervention."
+	_show_money(so)
 	_show_goal()
 	var using_now := {}
 	for action in BIRTHS:

@@ -598,6 +598,10 @@ public:
     void set_sources(std::vector<std::pair<int32_t, SourceEdit>> sources);
     const SourceEdit *source(int cell) const;
     const std::vector<std::pair<int32_t, SourceEdit>> &sources() const { return sources_; }
+    // Puts other sources under `cells` for a look ahead, and returns those that were there. Whoever
+    // looks puts them back: nothing else may read the land meanwhile, and no cache is told.
+    std::vector<std::pair<int32_t, SourceEdit>> swap_sources(std::vector<std::pair<int32_t, SourceEdit>> sources,
+                                                             const std::vector<int32_t> &cells);
 
 private:
     std::vector<std::pair<int32_t, SourceEdit>> sources_;
@@ -1349,6 +1353,14 @@ struct ToolPreview {
     };
     std::vector<Effect> effects;
 };
+// How much food a group can expect in the year ahead with the land as it is now, in years of its need
+// (Group::food_year, as refresh_outlooks would set it), and how many people its land could feed.
+struct FoodOutlook {
+    double food_year = 0.0, feeds = 0.0;
+};
+FoodOutlook food_outlook(const Society &s, SocietyWorld &world, const Group &g);
+// When a change to a group's land starts to count in that food, in words.
+std::string food_when(const Society &s, const Group &g);
 ToolPreview preview_weather(const Society &s, SocietyWorld &world, const Species &species, WeatherTool tool,
                             const Vec3 &where, double now_years, double wind_east, double wind_north, int turn = 0);
 

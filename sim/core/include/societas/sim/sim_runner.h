@@ -135,6 +135,7 @@ struct Snapshot {
     int max_speed_index = kSpeedCount - 1;
     Playtest playtest;    // a playtester's hold on the clock, and what last stopped it
     ClockStop last_stop;
+    EditReply edit_reply;
     double speed_years_per_second = 1.0 / 12.0;
     // The pace time actually keeps, in the same years a second, measured over
     // the last second or so of running time (-1: not known yet, or paused). A
@@ -434,6 +435,7 @@ public:
     // What an act would be judged by, before it is given (Simulation::act_goal).
     Watch act_goal(const Command &command);
     ResourceSite resource_site(const Vec3 &where, int rings);
+    FoodAdvice food_advice(int group);
     RouteStory route_story(int a, int b);
     ResourcePlan plan_resource(int kind, int good, bool add, const Vec3 &where, int rings, double amount, int group);
 

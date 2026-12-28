@@ -23,6 +23,7 @@ var _traces: Array = []
 var _group := -1
 var _gain := 0.0
 var _loss := 0.0
+var _people := 0.0
 var _latest := -1
 var _season := -1
 var _current := {}
@@ -114,6 +115,8 @@ func _say_balance() -> void:
 	if _has_rows or not _trace.open:
 		_balance.text = "%s   ·   Food production in person-months\n+%.1f gained   /   −%.1f lost" % [
 			"So far" if _trace.open else "Final", _gain, _loss]
+		if _people >= 1.0:   # the preview speaks of each person: the same result in its measure
+			_balance.text += "\nAbout %+.2f months of food each for the %s people it changed" % [(_gain - _loss) / _people, Part2Hud.num(_people)]
 		return
 	var so: Dictionary = main.state.society
 	var first: float = _trace.first_count_years
@@ -143,6 +146,7 @@ func _select(t: Dictionary, keep: int) -> void:
 		row.queue_free()
 	var gain := 0.0
 	var loss := 0.0
+	_people = 0.0
 	var selected := {}
 	var changes: Array = t.changes
 	changes.sort_custom(func(a, b): return absf(_net(a)) > absf(_net(b)))
@@ -150,6 +154,7 @@ func _select(t: Dictionary, keep: int) -> void:
 		var net := _net(c)
 		gain += maxf(0.0, net)
 		loss += maxf(0.0, -net)
+		_people += float(c.population)
 		if selected.is_empty() or c.group == keep:
 			selected = c
 		var b := UiTheme.button("", func(): _follow(c, true), true)

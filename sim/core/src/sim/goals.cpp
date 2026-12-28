@@ -172,6 +172,15 @@ std::string growth_goal(const Watch &w) {
 }
 
 // A sentence that says what the game will look for, with the numbers as they stand and the numbers it asks.
+// Nothing at all is on the books for a place's last whole year: it has not lived one yet.
+bool uncounted(const Society &s, const Watch &w) {
+    const Group *g = s.group(w.group);
+    if (w.made >= 0.5 || !g) return false;
+    for (const double made : g->econ.last.made)
+        if (made > 0.0) return false;
+    return true;
+}
+
 std::string goal_words(const Society &s, const Watch &w) {
     const std::string &at = w.place;
     switch (w.aim) {
@@ -189,7 +198,8 @@ std::string goal_words(const Society &s, const Watch &w) {
         case Aim::Goods:
             if (w.other == 1)
                 return "Within two years, the places there make at least " + at_least(goods_goal(w.made)) + " " + good_word(w.target) +
-                       " a year. They make " + (w.made < 0.5 ? "none" : whole(w.made)) + " now.";
+                       " a year. " + (uncounted(s, w) ? "No whole year has been counted there yet."
+                                                    : "They make " + (w.made < 0.5 ? std::string("none") : whole(w.made)) + " now.");
             return "Within two years, the places there make at most " + whole(modes::kGoodsLoss * w.made) + " " + good_word(w.target) +
                    " a year and live on without it. They make " + (w.made < 0.5 ? "none" : whole(w.made)) + " now.";
         case Aim::Find: return "Someone finds the " + good_word(w.target) + " within fifteen years. No one knows of it now.";
@@ -276,6 +286,8 @@ Watch finish(const Society &s, SocietyWorld &world, Watch w, const Answer &a, do
     if (w.aim == Aim::Goods) {
         w.made = made_near(s, world, w.cells, w.target);
         if (groups_at(s, world, w.cells).empty()) w.caveat = "No one lives on or beside this land, so no one can use it yet.";
+        else if (w.other == 1 && economy::is_food(w.target) && uncounted(s, w))
+            w.caveat = "Counting starts from nothing, so meeting this goal will not show that the change added to their food.";
     }
     if (w.aim == Aim::Taken) w.keepers = keepers_near(s, world, w.cell, w.reach_km, w.target);
     if (!g && w.caveat.empty() && (w.aim == Aim::Relief || w.aim == Aim::River || w.aim == Aim::Weather))

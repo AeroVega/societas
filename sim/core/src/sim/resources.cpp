@@ -91,6 +91,58 @@ double base_cost(ResourceKind k) {
     }
 }
 
+// One edit on top of what the edits before it made of a district.
+void add_edit(SourceEdit &x, ResourceKind kind, int32_t good, bool add, double amount) {
+    switch (kind) {
+        case ResourceKind::Forest: x.forest = static_cast<float>(std::clamp(x.forest + amount, -1.0, 1.0)); break;
+        case ResourceKind::Fish: x.fish = static_cast<float>(std::clamp(x.fish + amount, -1.0, resources::kMaxFish - 1.0)); break;
+        case ResourceKind::Deposit: x.mineral = static_cast<int8_t>(add ? good : -2); break;
+        case ResourceKind::Salt: x.salt = static_cast<int8_t>(add ? 1 : -1); break;
+        case ResourceKind::Soil:
+            x.soil = static_cast<float>(std::clamp(x.soil + amount, resources::kMinSoil, resources::kMaxSoil));
+            break;
+        case ResourceKind::Game:
+            x.game = static_cast<float>(std::clamp(x.game + amount, resources::kMinGame, resources::kMaxGame));
+            break;
+        default: break;
+    }
+}
+
+// The food a village on the plan's land can expect, as the land is and as the edit would make it.
+void look_ahead(const Society &s, SocietyWorld &world, ResourcePlan &p, const Group *g) {
+    if (p.kind != ResourceKind::Fish && p.kind != ResourceKind::Soil && p.kind != ResourceKind::Game) return;
+    if (!g || g->merged || !(g->population > 0.0)) return;
+    const FoodOutlook now = food_outlook(s, world, *g);
+    std::vector<std::pair<int32_t, SourceEdit>> trial = world.sources();
+    for (const int32_t c : p.cells) {
+        const auto it = std::lower_bound(trial.begin(), trial.end(), c, [](const auto &e, int32_t cell) { return e.first < cell; });
+        const auto at = it != trial.end() && it->first == c ? it : trial.insert(it, {c, SourceEdit{}});
+        add_edit(at->second, p.kind, p.good, p.add, p.amount);
+    }
+    std::vector<std::pair<int32_t, SourceEdit>> kept = world.swap_sources(std::move(trial), p.cells);
+    const FoodOutlook then = food_outlook(s, world, *g);
+    world.swap_sources(std::move(kept), p.cells);
+
+    p.has_food = true;
+    p.food_group = g->id;
+    p.food_before = now.food_year;
+    p.food_after = then.food_year;
+    p.feeds_before = now.feeds;
+    p.feeds_after = then.feeds;
+    p.when = food_when(s, *g);
+    const double change = then.food_year - now.food_year;
+    const bool more = then.feeds > 1.01 * now.feeds, less = then.feeds < 0.99 * now.feeds;
+    p.hands = p.add && more && change < modes::kWeatherGain;
+    p.forecast = sentence(name_of(*g)) + " can expect enough food in the year ahead to last " + months_text(now.food_year);
+    if (std::fabs(change) >= 0.01) p.forecast += "; with this, " + months_text(then.food_year) + ", " + p.when + ".";
+    else p.forecast += ". This would hardly change it.";
+    const std::string land = "The land could feed about " + thousands(std::round(now.feeds)) + " people now and " +
+                             thousands(std::round(then.feeds)) + " after";
+    if (p.hands) p.forecast += " They already bring in about all their hands can. " + land + ", so it counts as they grow in number.";
+    else if (more || less) p.forecast += " " + land + ".";
+    else if (std::fabs(change) < 0.01) p.forecast += " Little of their food comes from this.";
+}
+
 // The edits' sum at a cell for one kind (what the world reads now).
 const SourceEdit *edit_at(const SocietyWorld &world, int cell) { return world.source(cell); }
 
@@ -101,29 +153,7 @@ std::vector<std::pair<int32_t, SourceEdit>> source_edits(const Society &s) {
     for (const ResourceEdit &e : s.play.edits) {
         if (!natural_source(e.kind) || e.kind == ResourceKind::Wild) continue;
         for (const int32_t c : e.cells) {
-            SourceEdit &x = by[c];
-            switch (e.kind) {
-                case ResourceKind::Forest:
-                    x.forest = static_cast<float>(std::clamp(x.forest + e.amount, -1.0, 1.0));
-                    break;
-                case ResourceKind::Fish:
-                    x.fish = static_cast<float>(std::clamp(x.fish + e.amount, -1.0, resources::kMaxFish - 1.0));
-                    break;
-                case ResourceKind::Deposit:
-                    x.mineral = static_cast<int8_t>(e.add ? e.good : -2);
-                    break;
-                case ResourceKind::Salt:
-                    x.salt = static_cast<int8_t>(e.add ? 1 : -1);
-                    break;
-                case ResourceKind::Soil:
-                    x.soil = static_cast<float>(std::clamp(x.soil + e.amount, resources::kMinSoil, resources::kMaxSoil));
-                    break;
-                case ResourceKind::Game:
-                    x.game = static_cast<float>(std::clamp(x.game + e.amount, resources::kMinGame, resources::kMaxGame));
-                    break;
-                default:
-                    break;
-            }
+            add_edit(by[c], e.kind, e.good, e.add, e.amount);
         }
     }
     return {by.begin(), by.end()};
@@ -441,7 +471,39 @@ ResourcePlan plan_resource(const Society &s, SocietyWorld &world, ResourceKind k
     const Watch goal = goal_of(s, world, p, now);
     p.goal = goal.goal;
     p.caveat = goal.caveat;
+    // The village asked about, where it works this land; else the one the edit touches most.
+    const auto asked = std::find_if(local.begin(), local.end(), [&](const Group *g) { return g->id == group_id; });
+    look_ahead(s, world, p, asked != local.end() ? *asked : s.group(p.group));
     return p;
+}
+
+std::string refuse_edit(const Society &s, const ResourcePlan &plan, const ResourceQuote &quote) {
+    if (!plan.valid) return plan.reason.empty() ? "This can't be done here." : plan.reason;
+    if (s.play.edits.size() >= modes::kMaxEdits) return "The land has been changed as many times as the game can keep.";
+    if (quote.edits >= 0)
+        for (size_t i = static_cast<size_t>(quote.edits); i < s.play.edits.size(); ++i) {
+            const ResourceEdit &e = s.play.edits[i];
+            if (e.cell == plan.cell && e.kind == plan.kind && e.good == plan.good && e.add == plan.add)
+                return "This was already done. It was not done or paid for twice.";
+        }
+    if (quote.cost >= 0.0 && std::fabs(quote.cost - plan.cost) > 0.005)
+        return "The price changed to " + mana_text(plan.cost) + " Mana since you looked. Nothing was spent.";
+    if (!plan.affordable) return "It costs " + mana_text(plan.cost) + " Mana and you have " + mana_text(s.mana) + ". Nothing was spent.";
+    return {};
+}
+
+std::string months_text(double years) {
+    char buf[32];
+    std::snprintf(buf, sizeof(buf), "%.1f", 12.0 * std::max(0.0, years));
+    std::string text = buf;
+    if (text.compare(text.size() - 2, 2, ".0") == 0) text.resize(text.size() - 2);
+    return text + (text == "1" ? " month" : " months");
+}
+
+std::string edit_change(const Society &s, const ResourceEdit &edit) {
+    for (auto it = s.record.rbegin(); it != s.record.rend(); ++it)
+        if (it->id == edit.record) return it->text.substr(0, it->text.find(". "));  // "before → after. summary"
+    return {};
 }
 
 bool edit_resource(Society &s, SocietyWorld &world, const ResourcePlan &plan, double now) {
@@ -499,6 +561,8 @@ bool edit_resource(Society &s, SocietyWorld &world, const ResourcePlan &plan, do
     if (g) {
         rec.has_before = true;
         rec.before_people = g->population;
+        rec.before_food_year = g->food_year;
+        rec.before_harvest = g->harvest_outlook;
         rec.people = g->people;
     }
     std::string who;

@@ -6,10 +6,15 @@
 extends ShellPage
 
 const STOCK := 5
+const WAIT_MS := 5000
 
 var _plan := {}
 var _sent := -1          # the edits counted when it was sent
 var _sent_ms := 0
+var _asked := 0          # the core's answers counted then (state.edit_reply)
+var _edits := 0          # the edits counted, and the Mana held, when this was planned
+var _have := 0.0
+var _trouble := ""       # why the last try was not made
 
 
 func title() -> String:
@@ -34,7 +39,19 @@ func _amount(p: Dictionary) -> float:
 
 
 func key() -> Array:
-	return [society().get("season", 0), society().get("resource_edits", 0), _sent >= 0 and Time.get_ticks_msec() - _sent_ms > 5000]
+	return [society().get("season", 0), society().get("resource_edits", 0), floori(float(society().get("mana", 0.0))), _sent >= 0 and Time.get_ticks_msec() - _sent_ms > WAIT_MS]
+
+
+# The answer is in the snapshot: say so now, with the balance it changed, not at the page's next turn.
+func live() -> void:
+	if _sent >= 0 and (int(society().get("resource_edits", 0)) > _sent or _refusal() != ""):
+		shell.refresh_page()
+
+
+# Why the edit that was sent was not made ("": no such answer).
+func _refusal() -> String:
+	var reply: Dictionary = main.state.get("edit_reply", {})
+	return String(reply.get("why", "")) if int(reply.get("serial", 0)) > _asked and not reply.get("made", false) else ""
 
 
 func marks() -> Array:
@@ -42,23 +59,26 @@ func marks() -> Array:
 
 
 func build() -> void:
-	var edits := int(society().get("resource_edits", 0))
 	if _sent >= 0:
-		if edits > _sent:
-			_sent = -1
-			if main.free_play():   # one change after another: back to the land
-				main.ui.flash("Done. Watch what they make of it.")
-				shell.back.call_deferred()
-				return
-			main.set_paused(true, "your change is made; let time run to see what comes of it")
-			shell.open.call_deferred("generations", {"made": true}, "replace")
+		if int(society().get("resource_edits", 0)) > _sent:
+			_made()
 			return
-		if Time.get_ticks_msec() - _sent_ms > 5000:
+		if _refusal() != "":
 			_sent = -1
-			main.ui.flash("The change was not made.")
-	# Planned again each time: the price and who it touches stay current.
-	var p: Dictionary = args["plan"]
-	_plan = main.sim.plan_resource(int(p["kind"]), int(p["good"]), bool(p["add"]), args["direction"], int(args.get("rings", 0)), _amount(p), int(p.get("group", -1)))
+			_trouble = _refusal()
+		elif Time.get_ticks_msec() - _sent_ms > WAIT_MS:
+			_sent = -1
+			_trouble = "No answer came back. If the change was made after all, it stands under Generations, and asking again will not pay twice."
+	# Planned again each time, so the price and who it touches stay current; but once it is sent, what the
+	# player agreed to stays on view until the answer comes.
+	if _sent < 0:
+		var p: Dictionary = args["plan"]
+		var asked := int(p.get("group", -1)) if int(p["kind"]) == STOCK or int(args["group"]) < 0 else int(args["group"])
+		_plan = main.sim.plan_resource(int(p["kind"]), int(p["good"]), bool(p["add"]), args["direction"], int(args.get("rings", 0)), _amount(p), asked)
+		_edits = int(society().get("resource_edits", 0))
+		_have = float(society().get("mana", 0.0))
+	if _trouble != "":
+		add_child(para(_trouble, ShellTheme.LOSS))
 	if not _plan.get("valid", false):
 		add_child(para(String(_plan.get("reason", "This can't be done here now.")), ShellTheme.LOSS))
 		return
@@ -77,10 +97,41 @@ func build() -> void:
 	var wide: int = (_plan.get("cells", PackedVector3Array()) as PackedVector3Array).size()
 	if wide > 1:
 		box.add_child(small("%d districts change together." % wide))
-	_touched()
-	_goal()
 	if not main.free_play():
 		_price()
+	_expected()
+	_touched()
+	_goal()
+
+
+# It is made: the result, what was paid and what is left, all from the snapshot that has them.
+func _made() -> void:
+	_sent = -1
+	if main.free_play():   # one change after another: back to the land
+		main.ui.flash("Done: %s, now %s." % [String(_plan["before"]), String(_plan["after"])])
+		shell.back.call_deferred()
+		return
+	main.set_paused(true, "your change is made; let time run to see what comes of it")
+	var record := -1
+	for w in society().get("watches", []):
+		if String(w.get("change", "")) != "":
+			record = maxi(record, int(w["record"]))
+	shell.open.call_deferred("generations", {"made": true, "record": record}, "replace")
+
+
+# What it is expected to do for their food, and when (SimCore.plan_resource: the simulation's own forecast).
+func _expected() -> void:
+	if not _plan.get("has_food", false):
+		return
+	var box := section("What to expect")
+	var months := (float(_plan["food_after"]) - float(_plan["food_before"])) * 12.0
+	var words := "No more food soon" if bool(_plan["add"]) else "Little food lost soon"
+	var colour := ShellTheme.MUTED
+	if absf(months) >= 0.25:
+		words = "%.1f months %s food each, %s" % [absf(months), "more" if months > 0.0 else "less", String(_plan["when"])]
+		colour = ShellTheme.GAIN if months > 0.0 else ShellTheme.LOSS
+	box.add_child(ShellTheme.label(words, ShellTheme.BODY, colour, ShellTheme.bold()))
+	box.add_child(small(String(_plan["forecast"])))
 
 
 func _touched() -> void:
@@ -112,13 +163,13 @@ func _goal() -> void:
 
 func _price() -> void:
 	var cost := float(_plan.get("cost", 0.0))
-	var have := float(society().get("mana", 0.0))
 	var box := section("What it costs")
 	box.add_child(fact("This change", "%s Mana" % Part2Hud.mana_price(cost), ShellTheme.MANA))
+	box.add_child(fact("You have", "%s Mana" % Part2Hud.mana_held(_have)))
 	if _plan.get("affordable", false):
-		box.add_child(fact("Left after", "%s Mana" % Part2Hud.mana_held(have - cost)))
+		box.add_child(fact("Left after", "%s Mana" % Part2Hud.mana_held(_have - cost)))
 	else:
-		box.add_child(fact("You have", "%s Mana" % Part2Hud.mana_held(have), ShellTheme.LOSS))
+		box.add_child(fact("Still needed", "%s Mana" % Part2Hud.mana_price(ceilf((cost - _have) * 10.0) / 10.0), ShellTheme.LOSS))
 
 
 func footer() -> Array[Control]:
@@ -143,7 +194,10 @@ func footer() -> Array[Control]:
 func _do() -> void:
 	if _sent >= 0 or not _plan.get("valid", false) or not _plan.get("affordable", false):
 		return
-	_sent = int(society().get("resource_edits", 0))
+	_sent = _edits
 	_sent_ms = Time.get_ticks_msec()
-	main.sim.edit_resource(int(_plan["kind"]), int(_plan["good"]), bool(_plan["add"]), args["direction"], int(args.get("rings", 0)), _amount(_plan), int(_plan.get("group", -1)))
+	_asked = int(main.state.get("edit_reply", {}).get("serial", 0))
+	_trouble = ""
+	main.sim.edit_resource(int(_plan["kind"]), int(_plan["good"]), bool(_plan["add"]), args["direction"], int(args.get("rings", 0)), _amount(_plan), int(_plan.get("group", -1)),
+		float(_plan["cost"]), _edits)
 	shell.refresh_page()
