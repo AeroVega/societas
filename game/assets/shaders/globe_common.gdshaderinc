@@ -516,6 +516,7 @@ void cube_local_km(vec3 up_godot, int forced_face, out vec2 lp, out vec3 e0, out
 }
 
 #include "res://assets/shaders/ground_marks.gdshaderinc"
+#include "res://assets/shaders/terrain_relief.gdshaderinc"
 
 // The edge of the known region (radians from its centre): fallback before data_known is bound.
 float region_edge(vec3 up) {

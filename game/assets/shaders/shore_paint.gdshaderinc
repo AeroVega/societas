@@ -121,19 +121,27 @@ void paint_sea(vec3 up, vec3 view_ws, vec2 gm, vec2 dx, vec2 dy, vec3 east, vec3
 	// In the cold the sea freezes: floes under blown snow, grey ice swept bare between them, ridges where
 	// they have been driven together, and a crack along the land where the tide lifts the sheet.
 	float frozen = smoothstep(0.22, 0.60, ice + 0.30 * (n512.b - 0.5));
+	if (px > 6.0 && ice > 0.0) frozen = mix(frozen, pack_ice(up * radius_m * 0.001, clamp(1.3 * ice, 0.0, 1.0), px * 0.001).a, smoothstep(6.0, 25.0, px));
 	if (frozen > 0.0) {
+		vec3 ice_nw = up;
 		float drift = smoothstep(0.36, 0.62, 0.45 * n512.r + 0.35 * n128.b + 0.20 * n32.r);
+		drift = mix(drift, 0.86 + 0.5 * (n2k.g - 0.5), smoothstep(6.0, 45.0, px));   // from higher up it is all blown over
 		vec3 bare = mix(vec3(0.045, 0.150, 0.300), vec3(0.095, 0.245, 0.450), n128.g);
 		vec3 sheet = mix(bare, mix(vec3(0.205, 0.340, 0.700), vec3(0.265, 0.415, 0.800), 0.6 * n32.g + 0.4 * n8.b), drift);
 		// Where the slow noises cross their middle runs a line that never ends: ridges by one, cracks by the other.
-		float ridge = (1.0 - smoothstep(0.004, 0.018 + 0.0010 * px, abs(n512.g - 0.5 + 0.05 * (n32.b - 0.5)))) * smoothstep(0.42, 0.56, n128.r);
+		float ridge = (1.0 - smoothstep(0.004, 0.018 + 0.0010 * px, abs(n512.g - 0.5 + 0.05 * (n32.b - 0.5)))) * smoothstep(0.42, 0.56, n128.r) * (1.0 - smoothstep(12.0, 40.0, px));
 		float lead = 1.0 - smoothstep(0.003, 0.010 + 0.0008 * px, abs(0.7 * n2k.b + 0.3 * n512.b - 0.5 + 0.02 * (n128.r - 0.5)));
 		sheet = mix(sheet, vec3(0.330, 0.490, 0.860), 0.75 * ridge);
-		sheet = mix(sheet, vec3(0.012, 0.060, 0.120), 0.80 * lead * (1.0 - 0.5 * smoothstep(0.75, 1.0, ice)));
+		sheet = mix(sheet, vec3(0.012, 0.060, 0.120), 0.80 * lead * (1.0 - smoothstep(12.0, 40.0, px)) * (1.0 - 0.5 * smoothstep(0.75, 1.0, ice)));
 		float hinge = (1.0 - smoothstep(0.10, 0.34, abs(depth_m - 0.55 - 0.7 * (n32.r - 0.5)))) * (1.0 - smoothstep(4.0, 20.0, px));
 		sheet = mix(sheet, vec3(0.040, 0.150, 0.310), 0.60 * hinge);
+		if (px > 6.0) {
+			vec3 q = up * radius_m * 0.001;
+			sheet = mix(sheet, pack_ice(q, 1.0, px * 0.001).rgb, smoothstep(6.0, 25.0, px));
+			ice_nw = normalize(up - smoothstep(6.0, 25.0, px) * ice_bump(q, px * 0.001));
+		}
 		water = mix(water, sheet, frozen);
-		wave = normalize(mix(wave, normalize(up + (east * (n32.r - 0.5) + north * (n32.b - 0.5)) * 0.10 * drift), frozen));
+		wave = normalize(mix(wave, normalize(ice_nw + (east * (n32.r - 0.5) + north * (n32.b - 0.5)) * 0.10 * drift), frozen));
 		slick = mix(slick, mix(0.34, 0.78, drift), frozen);
 		shine = mix(shine, 0.16, frozen);
 	}

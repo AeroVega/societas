@@ -1086,13 +1086,11 @@ Dictionary SimCore::build_river_geometry(int64_t serial, double planet_km, const
     const core::GradientNoise noise = core::terrain_noise(s.config.seed);
     const double cell_km = core::cell_spacing_km(*s.grid, R);
     auto shore_at = [&](const Vector3 &dir, bool sea_shore) {
-        int ids[3];
-        double w[3];
         const core::Vec3 d = core::normalize(to_core(dir));
-        core::shore_weights(*s.grid, noise, R, d, ids, w);
+        const core::CellBlend near = core::shore_cells(*s.grid, noise, R, cell_km, d);
         core::CoastShore shore;
-        if (sea_shore) shore = core::coast_shore(s.elevation, sea, noise, R, cell_km, d, ids, w);
-        else shore.shore_km = core::lake_shore(*lakes, noise, d, ids, w).shore_km;
+        if (sea_shore) shore = core::coast_shore(s.elevation, sea, noise, R, cell_km, d, near);
+        else shore.shore_km = core::lake_shore(*lakes, noise, d, near).shore_km;
         return shore;
     };
     core::parallel_for(
@@ -1790,10 +1788,7 @@ Dictionary SimCore::survey_rivers() const {
             for (int k = 0; k < 10; ++k) {
                 const double mid = 0.5 * (dry + wet);
                 at = core::normalize(s.grid->center(c) * (1.0 - mid) + s.grid->center(n) * mid);
-                int ids[3];
-                double w[3];
-                core::shore_weights(*s.grid, noise, R, at, ids, w);
-                shore = core::coast_shore(s.elevation, sea, noise, R, cell_km, at, ids, w);
+                shore = core::coast_shore(s.elevation, sea, noise, R, cell_km, at, core::shore_cells(*s.grid, noise, R, cell_km, at));
                 (shore.shore_km > 0.0 ? wet : dry) = mid;
             }
             const double high = core::cliff_height_m(shore, noise, R, at);

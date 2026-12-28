@@ -50,8 +50,13 @@ float river_drawn_half(float widest, float radius_change, float t, float aa) {
 	float true_half = widest - max(radius_change, 0.0) + t * radius_change;
 	// The line weighs more for a bigger river (about 1 px for a stream, 5 px for a great river), so
 	// a river seen from high up grows from its springs to its mouth as it does on the ground.
-	float line = min(aa * (0.95 + 1.35 * clamp(log2(true_half / 0.015), 0.0, 3.0)), RIVER_LINE_KM);
+	float line = min(aa * (0.55 + 0.80 * clamp(log2(true_half / 0.022), 0.0, 3.0)), RIVER_LINE_KM);
 	return sqrt(true_half * true_half + line * line);
+}
+
+// From hundreds of kilometres up only the great ones show, and the rest fade: thinned instead, they broke into dashes.
+float river_seen(float drawn_half, float aa) {
+	return mix(1.0, smoothstep(0.75, 1.7, drawn_half / aa), smoothstep(0.08, 0.34, aa));
 }
 
 // The wet, stony band either side of the water: a few metres on a stream, a
@@ -165,7 +170,7 @@ RiverSurface river_surface(vec2 km, float aa, float above_sea, float land, float
 	float stream = river_stream_km(best_bounds, vec4(0.0, win_style.x, win_style.y, win_style.z), best_t).x;
 	float kind = state.y;
 	float coast = smoothstep(-6.0, -1.0, above_sea);   // a river runs on into the shallows at its mouth
-	river.coverage = (1.0 - smoothstep(-aa, aa, best)) * coast;
+	river.coverage = (1.0 - smoothstep(-aa, aa, best)) * coast * river_seen(width, aa);
 	river_meeting(win_style, best_t, km, best, width, aa, river);
 	float bank = clamp(1.0 + best / width, 0.0, 1.0);
 	river.coverage *= mix(1.0 - smoothstep(0.26, 1.0, bank), 1.0, land);
@@ -243,7 +248,7 @@ RiverSurface river_surface(vec2 km, float aa, float above_sea, float land, float
 		float max_r = 1.45 * meta.x + 8.4 * aa + 0.005 + seg_belt;
 		if (d2 > max_r * max_r) continue;
 		float drawn = river_drawn_half(meta.x, meta.y, t, aa);
-		float max_d = aa + river_bank_width(drawn) + min(belt, drawn * 4.2);
+		float max_d = aa + river_bank_width(drawn) + min(belt, drawn * 4.2) + 3.6 * smoothstep(0.004, 0.02, aa) * aa;
 		float lim = min(best, max_d) + drawn;
 		if (lim <= 0.0 || d2 > lim * lim) continue;
 		float d = sqrt(d2) - drawn;
@@ -272,7 +277,7 @@ RiverSurface river_surface(vec2 km, float aa, float above_sea, float land, float
 	float coast = smoothstep(-6.0, -1.0, above_sea);   // a river runs on into the shallows at its mouth
 	river.margin_m = vec2(best, width) * 1000.0;
 	float bank_w = river_bank_width(width);
-	river.bank = (1.0 - smoothstep(bank_w * 0.6, bank_w, best)) * coast * land;
+	river.bank = (1.0 - smoothstep(bank_w * 0.6, bank_w, best)) * coast * land * river_seen(width, aa);
 	if (belt > 0.0) {
 		// The channel and the strip of wet ground stay at their true widths.
 		// A broken gallery of trees can spread farther out onto the floodplain.
@@ -294,7 +299,7 @@ RiverSurface river_surface(vec2 km, float aa, float above_sea, float land, float
 	float narrow = 1.0 - smoothstep(0.03, 0.15, aa / max(width, 1e-4));
 	float wave_detail = (1.0 - smoothstep(0.004, 0.012, aa)) * narrow;
 	float fine_detail = (1.0 - smoothstep(0.0015, 0.005, aa)) * narrow;
-	river.coverage = (1.0 - smoothstep(-aa, aa, best)) * coast;
+	river.coverage = (1.0 - smoothstep(-aa, aa, best)) * coast * river_seen(width, aa);
 	river_meeting(win_style, best_t, km, best, width, aa, river);
 	float bank = clamp(1.0 + best / width, 0.0, 1.0);
 	river.coverage *= mix(1.0 - smoothstep(0.26, 1.0, bank), 1.0, land);

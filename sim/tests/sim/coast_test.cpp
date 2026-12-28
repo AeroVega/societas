@@ -174,10 +174,7 @@ TEST_CASE("high ground meets the sea in cliffs in some places and beaches in oth
             const int k = w.grid->neighbor(e);
             if (w.elevation[c] <= 0.0f || w.elevation[k] > 0.0f) continue;
             const Vec3 d = normalize(w.grid->center(c) + w.grid->center(k));
-            int ids[3];
-            double weights[3];
-            shore_weights(*w.grid, noise, kR, d, ids, weights);
-            const CoastShore shore = coast_shore(w.elevation, 0.0, noise, kR, cell_km, d, ids, weights);
+            const CoastShore shore = coast_shore(w.elevation, 0.0, noise, kR, cell_km, d, shore_cells(*w.grid, noise, kR, cell_km, d));
             const double high = cliff_height_m(shore, noise, kR, d);
             CHECK(high >= 0.0);
             CHECK(high < 60.0);

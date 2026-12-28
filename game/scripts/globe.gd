@@ -72,7 +72,10 @@ var _tex_known: ImageTexture  # Part 2: per-hex known-land inward ramp (0 unknow
 var _tex_lake: ImageTexture   # Part 2: per-hex lake surface (m), salinity, log10(area_km2), presence
 var _lake_key := 0
 var _tex_marks: ImageTexture        # lava, ejecta and the ground's own colour (_sync_marks)
-var _relief_chart: Texture2DArray   # the small relief, a cube face a layer
+var _relief_chart: Texture2DArray   # the planet's broad ground, a cube face a layer
+static var _paint_noise: ImageTexture3D  # the painter's smooth noise (SimCore.paint_noise_slices)
+static var _worn_land: ImageTexture  # the sheet of worn country laid over it (SimCore.worn_land_image)
+var _relief_waters: Texture2DArray  # and its lakes
 var _marks_planet := -1
 var _marks_key := -1
 var _marks_ms := -100000
@@ -344,7 +347,7 @@ func add_surface_material(m: ShaderMaterial) -> void:
 	for key in ["overlay", "night_level", "sun_dir", "day_night", "tau_air", "map_light", "flow_time", "season_cos",
 			"current_shimmer", "ocean_level", "radius_m", "exaggeration", "eon_myr", "arrival_per_myr", "region_dir",
 			"region_angle", "region_cut", "region_dim", "region_ring", "lava_sites", "lava_count", "lava_reach",
-			"open_world", "life_grow", "hard_age_shown", "data_marks", "marks_on", "relief_chart", "relief_chart_on",
+			"open_world", "life_grow", "hard_age_shown", "data_marks", "marks_on", "relief_chart", "relief_waters", "worn_land", "paint_noise", "relief_chart_on",
 			"society_on", "culture_tex_on", "known_on", "lake_on", "tile_cover_on", "air_tex_on",
 			"forecast_map", "forecast_ramp", "forecast_style", "forecast_steps", "forecast_sea_only", "forecast_on"]:
 		var v = _smooth_material.get_shader_parameter(key)
@@ -670,7 +673,7 @@ func _sync_marks(sim: RefCounted, state: Dictionary) -> void:
 	if not state.get("paused", false) and now - _marks_ms < 200:
 		return
 	var key := int(state.get("shaping", {}).get("craft_serial", 0))
-	var terrain := int(state.get("terrain_serial", 0))
+	var terrain := hash([int(state.get("terrain_serial", 0)), int(sim.get_texture_lake_key())])
 	var marks := key != _marks_key
 	var chart := terrain != _chart_key
 	if not marks and not chart:
@@ -707,14 +710,30 @@ func _finish_marks() -> void:
 		if _relief_chart != null:
 			for f in faces:
 				_relief_chart.update_layer(f["image"], int(f["face"]))
+				_relief_waters.update_layer(f["water"], int(f["face"]))
 		elif faces.size() == 6:
 			var layers: Array[Image] = []
+			var waters: Array[Image] = []
 			for f in faces:
 				layers.append(f["image"])
+				waters.append(f["water"])
 			_relief_chart = Texture2DArray.new()
 			_relief_chart.create_from_images(layers)
+			_relief_waters = Texture2DArray.new()
+			_relief_waters.create_from_images(waters)
 			_set_surface("relief_chart", _relief_chart)
-			_set_surface("relief_chart_on", 1.0)
+			_set_surface("relief_waters", _relief_waters)
+			if _worn_land == null:
+				var worn: Image = _marks_from[0].worn_land_image()
+				if worn != null:
+					_worn_land = ImageTexture.create_from_image(worn)
+			if _paint_noise == null:
+				var slices := SimCore.paint_noise_slices()
+				_paint_noise = ImageTexture3D.new()
+				_paint_noise.create(Image.FORMAT_RGBAH, slices[0].get_width(), slices[0].get_height(), slices.size(), false, slices)
+			_set_surface("paint_noise", _paint_noise)
+			_set_surface("worn_land", _worn_land)
+			_set_surface("relief_chart_on", 0.0 if _worn_land == null else 1.0)
 		else:
 			_marks_from[0].forget_relief_chart()  # a new array needs all six
 			_chart_key = -1

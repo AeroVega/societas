@@ -5,6 +5,7 @@
 
 #include "societas/grid/hex_grid.h"
 #include "societas/hydrology/drainage.h"
+#include "societas/sim/coast.h"
 #include "societas/util/noise.h"
 #include "societas/util/vec3.h"
 
@@ -59,10 +60,8 @@ LakeWater build_lake_water(const HexGrid &grid, const std::vector<float> &elevat
 double drawn_lake_level(const HexGrid &grid, const std::vector<float> &elevation, const Drainage &drainage,
                         const WaterBody &body);
 
-// The water at a direction, given its three cells and their weights
-// (cell_weights) and the planet's detail noise. Cheap where there is no lake.
-LakeShore lake_shore(const LakeWater &water, const GradientNoise &noise, const Vec3 &dir, const int ids[3],
-                     const double weights[3]);
+// The water at a direction, given its cells (shore_cells) and the planet's detail noise. Cheap where there is no lake.
+LakeShore lake_shore(const LakeWater &water, const GradientNoise &noise, const Vec3 &dir, const CellBlend &at);
 
 // The ground shaped to the water: a bed under it, a low shore beside it, and
 // the land's own height `ground` beyond. `smooth` is the ground without its
