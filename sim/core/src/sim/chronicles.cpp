@@ -142,6 +142,7 @@ struct Candidate {
     uint64_t key = 0;
     Voice v;
     bool can_mislead = false;
+    bool weather_reply = false;
     std::string neighbours;  // for misleading words that blame them
     int32_t myth = -1;       // a story being told
 };
@@ -662,12 +663,53 @@ void reconcile_recurring_voices(Ctx &x, const std::vector<RecurringVoiceKey> &ro
 
 }
 
-void seasonal_voices(Ctx &x) {
+void seasonal_voices(Ctx &x, const std::vector<int32_t> &first_weather) {
     Society &s = x.s;
     SocietyWorld &world = x.world;
     const uint64_t seed = world.seed();
     const double repeat = chronicles::kRepeatYears;
     std::vector<Candidate> cands;
+    // Only traces empty at the start of this season can speak for the first time.
+    // Rank communities by their own balance, even where the two footprints overlap.
+    for (const WeatherTrace &t : s.weather_traces) {
+        if (std::find(first_weather.begin(), first_weather.end(), t.record) == first_weather.end()) continue;
+        const WeatherTrace::Change *gain = nullptr, *loss = nullptr;
+        for (const auto &change : t.changes) {
+            const Group *g = s.group(change.group);
+            if (!g || g->merged) continue;
+            const double months = change.local + change.downwind;
+            if (months > (gain ? gain->local + gain->downwind : 1e-9)) gain = &change;
+            if (months < (loss ? loss->local + loss->downwind : -1e-9)) loss = &change;
+        }
+        for (const auto *change : {gain, loss}) {
+            if (!change) continue;
+            const Group &g = *s.group(change->group);
+            const auto &rules = tool_rules(t.tool);
+            const bool echo = std::fabs(change->downwind) > std::fabs(change->local);
+            const bool temperature = rules.rain_mm == 0.0 && rules.hold_share == 0.0;
+            const bool wet = (rules.rain_mm > 0.0 || rules.hold_share < 0.0) != echo;
+            const bool helped = change == gain;
+            const auto topic = temperature ? (rules.warm_c < 0 ? VoiceTopic::Cold : VoiceTopic::Plenty)
+                                           : (wet ? VoiceTopic::Wet : VoiceTopic::Dry);
+            Candidate c;
+            c.key = key_of(seed, s.season, g.id, t.record);
+            c.priority = 100.0 + std::fabs(change->local + change->downwind);
+            c.weather_reply = true;
+            c.v = base(x, g, topic, role_for(world, g), c.key);
+            if (temperature)
+                c.v.text = helped ? "What a welcome turn in the air. We bring more food home."
+                                  : "The air turned and now we bring less home. How long will this last?";
+            else if (wet)
+                c.v.text = helped ? "What a gift that rain was. We have more to eat."
+                                  : "Enough rain! It has left us less to eat.";
+            else
+                c.v.text = helped ? "At last the rain let up. We can bring more food home."
+                                  : "Where did our rain go? We bring less home to our children.";
+            c.v.truth = std::string(rules.name) + (helped ? " increased" : " reduced") +
+                        " food production here" + (echo ? ", downwind of your cast." : ".");
+            cands.push_back(std::move(c));
+        }
+    }
     std::deque<std::string> season_texts;
     SeasonTextSet season_text_set;
     season_text_set.reserve(256);
@@ -936,7 +978,7 @@ void seasonal_voices(Ctx &x) {
                                      c.v.topic == VoiceTopic::Trade || c.v.topic == VoiceTopic::RouteFlood;
             role = {g->cell, river_topic ? RecurringRole::RiverLanding : RecurringRole::Granary};
             const bool stores_topic = c.v.topic == VoiceTopic::Dry || c.v.topic == VoiceTopic::Hunger;
-            has_role = (river_topic || stores_topic) && std::binary_search(roles.begin(), roles.end(), role);
+            has_role = !c.weather_reply && (river_topic || stores_topic) && std::binary_search(roles.begin(), roles.end(), role);
         }
         if (has_role) {
             auto it = std::find_if(s.recurring_voices.begin(), s.recurring_voices.end(),

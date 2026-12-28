@@ -900,18 +900,21 @@ TEST_CASE("weather is judged against the same seasons without it") {
     INFO("state " << int(w.state) << ", credit " << w.credit << ": " << w.outcome);
     REQUIRE(w.state != 0);
     // The watch reads the trace's own reckoning (food with the weather, less without it).
-    double traced = 0.0;
+    double traced = 0.0, net = 0.0;
     bool found = false;
     for (const WeatherTrace &t : sim.society().weather_traces)
         if (t.record == record)
-            for (const WeatherTrace::Change &c : t.changes)
+            for (const WeatherTrace::Change &c : t.changes) {
+                net += c.local + c.downwind;
                 if (c.group == w.group) {
                     traced = c.local + c.downwind;
                     found = true;
                 }
+            }
     if (found) CHECK(w.credit == doctest::Approx(traced));
     const bool gave = w.credit / (std::max(1.0, w.people) * 12.0) >= modes::kWeatherGain;
-    CHECK((w.state == 1) == gave);
+    CHECK(w.met() == (gave && net > 1e-9));
+    CHECK(w.judged_years - w.years < 2.0);
     CHECK(w.outcome.find("without it") != std::string::npos);
 }
 

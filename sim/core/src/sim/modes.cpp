@@ -363,13 +363,6 @@ void season_play(Ctx &x) {
     SocietyWorld &world = x.world;
     for (Watch &w : s.play.watches) {
         if (w.state != 0) continue;
-        // Weather: the food it gave, against the same seasons without it, as the trace reckons it
-        // (copied each season: the oldest traces make way for new casts).
-        if (w.aim == Aim::Weather)
-            for (const WeatherTrace &t : s.weather_traces)
-                if (t.record == w.record)
-                    for (const WeatherTrace::Change &c : t.changes)
-                        if (c.group == w.group) w.credit = c.local + c.downwind;
         const int state = judge(s, world, w);
         if (state == 0) continue;
         const bool met = state == kMet;
@@ -384,6 +377,16 @@ void season_play(Ctx &x) {
         e.cause_record = w.record;
         e.has_place = true;
         e.place = world.grid().center(g ? g->cell : std::max(0, w.cell));
+        const auto &p = s.promises;
+        if (met && w.aim == Aim::Weather && w.need && p.active() && p.current == 0 && w.record > p.origin) {
+            if (auto *pledge = s.entry(p.origin); pledge && !pledge->has_place) {
+                pledge->has_place = true;
+                pledge->place = e.place;
+                pledge->updated_years = x.now;
+                pledge->effect = "Your weather helped " + w.place + " through a food shortage.";
+                e.text += " This counts toward Bread for all.";
+            }
+        }
         if (met && s.mode == PlayMode::Chronicles) {
             // A plague or a blight can earn a generation's passing, never Acumen.
             if (w.aim != Aim::Harm) {

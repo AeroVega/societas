@@ -127,11 +127,17 @@ func _show_promise(so: Dictionary) -> void:
 		0:
 			var short_of: int = main.groups().filter(func(g): return float(g.hunger) > 0.1).size()
 			today = "Today every group eats its ration." if short_of == 0 else "Today %s less than nine tenths of a ration." % Part2Hud.count(short_of, "group eats", "groups eat")
+			var at_risk: int = main.groups().filter(_food_warning).size()
+			today += " %s a food warning or crisis." % Part2Hud.count(at_risk, "community faces", "communities face")
 		1:
 			today = "Today %s." % Part2Hud.count(main.groups().filter(func(g): return int(g.home) == 3).size(), "village stands", "villages stand")
 		2:
 			today = "Today there are %s people. It asks for %s." % [Part2Hud.num(so.population), Part2Hud.num(ceilf(float(so.population) * 1.02))]
 	(_promise_cards[_promise_open].get_child(0) as Label).text = today + " It is counted for the next %s, and can be tried once." % ShellPage.seasons(int(so.promises.duration))
+
+
+func _food_warning(group: Dictionary) -> bool:
+	return int(group.trouble_stage) in [1, 2]  # Warning or Crisis
 
 
 func refresh(so: Dictionary, force := false) -> void:
@@ -148,7 +154,7 @@ func refresh(so: Dictionary, force := false) -> void:
 	_art.queue_redraw()
 	var active: bool = current >= 0 and p.elapsed < p.duration
 	var offer := "One attempt each. Take %d mana now. Earn %d more if you keep your word and your weather adds a month of food for one person after losses." % [p.gift, p.gift]
-	_intro.text = "Keep your word for %d Acumen. " % so.acumen_reward + offer
+	_intro.text = "Each promise offers %d Acumen. " % so.acumen_reward + offer
 	if active:
 		_intro.text = "%s left   ·   Gold dots count. Slashes missed." % ShellPage.seasons(p.duration - p.elapsed)
 	for i in _buttons.size():
@@ -160,6 +166,8 @@ func refresh(so: Dictionary, force := false) -> void:
 		button.text = "Promise: " + str(v.name)
 		_terms[i].visible = button.visible
 		_terms[i].text = "%s for %d of %d seasons." % [TERMS[i], v.goal, p.duration]
+		if i == 0 and (not v.tried or active):
+			_terms[i].text += " For Acumen, target a food warning or crisis with weather. Cast and meet the goal within these 20 seasons."
 		if v.tried:
 			var status := "Kept" if v.kept else "Broken"
 			if active:
@@ -174,12 +182,19 @@ func refresh(so: Dictionary, force := false) -> void:
 			_intro.text = "Goal reached. Keep them alive for %s." % Part2Hud.count(p.duration - p.elapsed, "more season")
 		elif v.goal - v.hits > p.duration - p.elapsed:
 			_intro.text = "Too many seasons missed. The people still need you."
-		_intro.text += "\nKeep it for %d Acumen." % so.acumen_reward
+		if current == 0 and p.bread_rescue.is_empty():
+			_intro.text += "\nA rescue is still needed for %d Acumen." % so.acumen_reward
+		else:
+			if current == 0:
+				_intro.text += "\n" + str(p.bread_rescue)
+			_intro.text += "\nKeep it for %d Acumen." % so.acumen_reward
 		_intro.text += "\nWeather %+.2f person-months   /   Need +1 for the %d mana bonus." % [v.food, p.gift]
 	if not active and current >= 0:
 		var last: Dictionary = p.choices[current]
 		_intro.text = "%s   ·   %s" % [last.name, "+%d mana earned" % p.gift if last.bonus else "No weather bonus"]
-		if last.kept:
+		if current == 0 and last.kept and p.bread_rescue.is_empty():
+			_intro.text += "  ·  Kept without a rescue. No Acumen earned."
+		elif last.kept:
 			_intro.text += "  ·  %d Acumen available" % so.acumen
 		if _buttons.any(func(b): return not b.disabled):
 			_intro.text += "\n" + offer
@@ -189,8 +204,15 @@ func refresh(so: Dictionary, force := false) -> void:
 	ShellTheme.empty(_next)
 	if not _report.visible:
 		return
-	var group: Dictionary = main.groups()[0]
-	for g in main.groups():
+	var candidates: Array = main.groups()
+	var rescue := false
+	if current == 0 and p.bread_rescue.is_empty():
+		var at_risk := candidates.filter(_food_warning)
+		if not at_risk.is_empty():
+			candidates = at_risk
+			rescue = true
+	var group: Dictionary = candidates[0]
+	for g in candidates:
 		if (current == 1 and g.home > group.home) or (current != 1 and g.stores_years < group.stores_years):
 			group = g
 	_place = group.direction
@@ -203,18 +225,21 @@ func refresh(so: Dictionary, force := false) -> void:
 		_terms[2].text = "At least %s people for %d seasons. Today there are %s." % [Part2Hud.num(p.target), p.choices[2].goal, Part2Hud.num(so.population)]
 		advice = "Growth needs food. Look for land where a new river course could support more mouths."
 	else:
-		_advise(group)
+		if rescue:
+			_find.text = "Find a community at risk"
+		_advise(group, rescue)
 		return
 	_report.text = "%s\n%s in store for %s people. %s" % [GameShell.name_of(group), Part2Hud.months(group.stores_years), Part2Hud.num(group.population), advice]
 
 
 # The lowest reserves, and what would add to them: rain only where its own forecast says so (SimCore.food_advice).
-func _advise(group: Dictionary) -> void:
+func _advise(group: Dictionary, rescue: bool) -> void:
 	var a: Dictionary = main.sim.food_advice(int(group.id))
 	if not a.get("valid", false):
 		_report.text = "%s\n%s in store for %s people." % [GameShell.name_of(group), Part2Hud.months(group.stores_years), Part2Hud.num(group.population)]
 		return
-	_report.text = "%s, %s people. The lowest reserves of all.\n%s" % [GameShell.name_of(group), Part2Hud.num(group.population), a.say]
+	var standing := "Food at risk." if rescue else "The lowest reserves of all."
+	_report.text = "%s, %s people. %s\n%s" % [GameShell.name_of(group), Part2Hud.num(group.population), standing, a.say]
 	if a.rain_helps:
 		_next.add_child(ShellPage.choice("Preview rain here", "See who loses water downwind before you spend" if a.rain_affordable else "Not enough Mana yet",
 			"" if main.free_play() else "%s Mana" % Part2Hud.mana_price(float(a.rain_cost)), func(): main.choose_weather(0, int(group.id)),

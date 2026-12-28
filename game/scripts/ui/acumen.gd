@@ -352,7 +352,7 @@ func _show_money(so: Dictionary) -> void:
 	if short:
 		_spend.disabled = true
 		_spend.text = "Not enough Acumen"
-		_terms.text = "A change you made that meets its goal earns 1 Acumen, a promise kept earns %d, and some challenges pay it too." % so.acumen_reward
+		_terms.text = "Meeting an intervention goal earns 1 Acumen. A promise can earn %d. Bread for all also requires a weather rescue." % so.acumen_reward
 	if _sent_ms >= 0:
 		var paid := _sent_from - int(so.acumen)
 		if paid > 0:
@@ -638,7 +638,7 @@ func refresh(so: Dictionary) -> void:
 			_effects.text += "\nAt 16 they teach at home, at 32 across their people, at 52 within 600 km of their birthplace. The map shows today's homes."
 		_spend.text = "%s  (%s)" % ["Begin a life" if i in BIRTHS else "Send envoys" if _is_envoy(i) else "Hold rite", _price(so, so.costs[i])]
 		_spend.disabled = g.is_empty() or not (int(g.inspire) & (1 << i))
-		_terms.text = "Some challenges pay Acumen. Keep a promise or feed a generation for +%d. Beat both Third Path forecasts for +1." % so.acumen_reward
+		_terms.text = "A promise or feeding a generation can earn %d Acumen. Bread for all also requires a weather rescue. Beat both Third Path forecasts for +1." % so.acumen_reward
 		if so.acumen >= _cost(so, i) and _spend.disabled and not g.is_empty():
 			_terms.text = "A Great Person already lives here." if i in BIRTHS else "This people already holds that belief."
 			if _is_envoy(i):

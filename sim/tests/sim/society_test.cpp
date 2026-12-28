@@ -364,7 +364,8 @@ TEST_CASE("Promises: each gift is unique and every season counts") {
     for (int j = 0; j < 21; ++j) s.judge_season(j < 2, j);
     CHECK(s.promises.seasons[0] == 0xffffc);
     CHECK(s.promises.kept == 1);
-    CHECK(s.acumen == Society::reward);
+    CHECK(s.acumen == 0);
+    CHECK(s.record.back().text.find("No Acumen") != std::string::npos);
     CHECK(s.mana == Promises::gift);  // no weather contribution
     CHECK(s.record.back().cause_record == s.record.front().id);
     s.begin_promise(0, 21);
@@ -376,7 +377,7 @@ TEST_CASE("Promises: each gift is unique and every season counts") {
     }
     CHECK(s.promises.hits(1) == 3);
     CHECK(s.promises.kept == 1);
-    CHECK(s.acumen == Society::reward);
+    CHECK(s.acumen == 0);
     s.begin_promise(2, 42);
     CHECK(s.promises.target == 102);
     s.promises.food[2] = 1.0;
@@ -385,14 +386,16 @@ TEST_CASE("Promises: each gift is unique and every season counts") {
         s.judge_season(false, 43 + j);
     }
     CHECK(s.promises.kept == 5);
-    CHECK(s.acumen == 2 * Society::reward);
+    CHECK(s.acumen == Society::reward);
     CHECK(s.mana == 4 * Promises::gift);
 }
 
 TEST_CASE("Acumen: a promise funds a lifetime across real seasons") {
     Simulation sim, copy;
     committed(sim);
-    sim.apply(Command::of(CommandType::Promise));
+    auto promise = Command::of(CommandType::Promise);
+    promise.act = 2;  // Many fires
+    sim.apply(promise);
     run_years(sim, 6);
     const auto &s = sim.society();
     REQUIRE(s.acumen == 2);
@@ -551,11 +554,76 @@ TEST_CASE("Promises: compare a weather intervention with restraint from the same
         CHECK(p.elapsed == Promises::duration);
         CHECK(p.kept == 1);
         CHECK(p.earned_bonus(0) == (delay >= 0));
+        if (delay < 0) CHECK(b.society().acumen == 0);
         if (delay < 0) CHECK(p.food[0] == 0.0);
         if (delay == 0) CHECK(p.food[0] > 0.0);
         if (delay == 12) CHECK(p.food[0] >= 1.0);
         std::printf("Rain after %d seasons (-1 for none): %+.3f person-months, %d good seasons, bonus %d\n",
                     delay, p.food[0], p.hits(0), p.earned_bonus(0));
+    }
+}
+
+TEST_CASE("Promises: Bread rewards a real weather gain only for a group already in trouble") {
+    Simulation start;
+    committed(start);
+    start.apply(Command::of(CommandType::Promise));
+    const auto initial = start.save();
+    for (bool need : {false, true}) {
+        CAPTURE(need);
+        Simulation sim, copy;
+        std::string error;
+        REQUIRE_MESSAGE(sim.load(initial.data(), initial.size(), error), error);
+        auto &s = const_cast<Society &>(sim.society());
+        Group &g = s.groups.at(2);
+        g.hunger = need ? 0.25 : 0.0;
+        g.food_year = g.ration_ahead = 1.0;
+        sim.apply(Command::rain(sim.grid().center(g.cell)));
+        REQUIRE(s.play.watches.size() == 1);
+        CHECK(s.play.watches.front().need == need);
+        sim.apply(Command::of(CommandType::NextSeason));
+        REQUIRE(s.play.watches.front().state == kFollowed);
+        const auto replies = [](const Society &so) {
+            return std::count_if(so.voices.begin(), so.voices.end(), [](const Voice &v) {
+                return v.truth.find("Rain increased food production") != std::string::npos;
+            });
+        };
+        REQUIRE(replies(s) == 1);
+        const auto first = sim.save();
+        REQUIRE_MESSAGE(copy.load(first.data(), first.size(), error), error);
+        copy.apply(Command::of(CommandType::NextSeason));
+        CHECK(replies(copy.society()) == 1);
+        sim.apply(Command::of(CommandType::NextSeason));
+        CHECK(sim.state_hash() == copy.state_hash());
+        const auto &w = s.play.watches.front();
+        INFO(w.outcome << " credit " << w.credit << " people " << w.people);
+        REQUIRE(w.met());
+        CHECK((s.bread_rescue() != nullptr) == need);
+        const auto mid = sim.save();
+        REQUIRE_MESSAGE(copy.load(mid.data(), mid.size(), error), error);
+        for (int i = 2; i < Promises::duration; ++i) copy.apply(Command::of(CommandType::NextSeason));
+        CHECK(copy.society().promises.earned_bonus(0));
+        CHECK(copy.society().acumen == (need ? Society::reward : 0));
+    }
+}
+
+TEST_CASE("Promises: a rescue settling on season twenty counts but earlier casts do not") {
+    for (bool before : {false, true}) {
+        CAPTURE(before);
+        Simulation sim;
+        committed(sim);
+        auto &s = const_cast<Society &>(sim.society());
+        s.mana = 100;
+        auto &g = s.groups.at(2);
+        g.hunger = 0.25;
+        if (!before) sim.apply(Command::of(CommandType::Promise));
+        sim.apply(Command::rain(sim.grid().center(g.cell)));
+        if (before) sim.apply(Command::of(CommandType::Promise));
+        // Leave exactly the two seasons the cast needs to settle.
+        for (int i = 0; i < 18; ++i) s.judge_season(false, sim.era_years());
+        for (int i = 0; i < 2; ++i) sim.apply(Command::of(CommandType::NextSeason));
+        REQUIRE(s.play.watches.front().met());
+        CHECK(s.promises.kept == 1);
+        CHECK(s.acumen == (before ? 0 : Society::reward));
     }
 }
 

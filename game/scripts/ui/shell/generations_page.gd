@@ -170,7 +170,7 @@ func _watch(w: Dictionary) -> Control:
 	if receipt(w) != "":
 		box.add_child(small(receipt(w), ShellTheme.TEXT))
 	if at == 0:
-		var bar := meter(0.0, ShellTheme.MUTED) if left <= HOLD_SEASONS else null
+		var bar := meter(0.0, ShellTheme.MUTED) if left <= HOLD_SEASONS and int(w.aim) != AIM_WEATHER else null
 		if bar != null:
 			box.add_child(bar)
 		var record := int(w["record"])
@@ -208,7 +208,7 @@ static func judged_when(w: Dictionary) -> String:
 		return ""
 	var acted := Game.part2_year(float(w["began"]))
 	var judged := Game.part2_year(float(w["judged"]))
-	var after := roundi(float(w["judged"]) - float(w["began"]))
+	var after := floori(float(w["judged"]) - float(w["began"]) + 0.000001)
 	return "Judged in year %d, %s after you acted in year %d." % [judged, "less than a year" if after < 1 else ("1 year" if after == 1 else "%d years" % after), acted]
 
 

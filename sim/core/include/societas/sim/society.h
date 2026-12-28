@@ -1063,6 +1063,7 @@ struct Society {
     bool load_traces(ByteReader &r, int cells);
     void begin_promise(int i, double now);
     void judge_season(bool hungry, double now);
+    const RecordEntry *bread_rescue() const;
     // A single local river gauge. A completed high-water season earns the
     // improved reading; inspection itself never changes this state.
     int32_t gauge_cell = -1;

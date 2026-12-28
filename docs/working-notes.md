@@ -35,6 +35,8 @@ Traps that have each cost someone a wasted round of work, for anyone changing or
 
 ## Godot tests and scripts
 
+- Set a story's `_opening` after `_forget_planet()` in `main.gd`. The reset clears that field. Setting it earlier lets the world load without opening the requested panel and leaves the invalid-story check waiting for a return to the title.
+
 - Several Godot test runs can share the machine, but start them about 10 seconds apart: starting together on one `game` folder, they clash over the copy of the DLL. Checks with short waits can still fail on a busy machine, so run the stage alone before suspecting the change.
 - Without a screen a frame lasts a millisecond or less, so what goes wrong between two frames of a real game does not show. Set `Engine.max_fps` for a check of that kind, as the struck stone's in `audio_test.gd` does.
 - A page of the shell with buttons at its foot keeps its height while it changes (`_fit` in `game_shell.gd`): call `shell.refit()` when the player asks for more room. For 400 ms after another button comes under the pointer, a mouse press there is dropped (`guarded()`), so a test that clicks by position must wait.
@@ -51,6 +53,8 @@ Traps that have each cost someone a wasted round of work, for anyone changing or
 - A test that waits a fixed number of steps for something the game is allowed to wait for passes until the machine is a little slower. Work its time limit out from the constant the game uses (the look back in `flow_test.gd` and `LifeJourney.GROWN_MS`).
 
 ## Changing the simulation
+
+- A cast can settle and retire in the same season when it waits for harvest. Read both event totals before retirement, then judge Bread for all so a rescue on season 20 counts. The six recent weather traces can turn over before a long cast ends. The watch keeps its target's credit and the promise's founding record keeps the first rescue site.
 
 - **Young villages are short of hands, not land:** on the December 27 saves, richer fish, soil or game raises what the land could feed by half and the food people expect by almost nothing, because they already gather all they can. Judge a change to the land with `ResourcePlan::food_after` (a forecast by the simulation's own code), not by the land's richness, and use a crowded village in a test that needs a gain.
 - **A trial change to the land** goes through `SocietyWorld::swap_sources` and must be swapped back with the same cells, which also clears what was derived from them.
@@ -106,6 +110,8 @@ Traps that have each cost someone a wasted round of work, for anyone changing or
 - To find what costs time in the simulation, use the "where a saved world" test and `tools/profile-samples.py`. The normal binary is stripped: link a copy without `-s` to get function names, which also resolves a crash address from the Windows event log.
 
 ## Drawing and first-run stalls
+
+- A pinned Rain forecast pauses the world. Check the cast before resuming, both above the map and below 26 km. `AirView.WEATHER_KM` fades the local weather out by 60 km, so the map can show the wind sweep while the shower is visible only close up. The tour's `sky` step reports both the storm and the share drawn at that height.
 
 - Keep the raster mesh above exaggerated relief even when drawing much lower clouds. At seed 7, year 26.489, a 9 km mesh cut triangular gaps in the storm over water at distance 0.36, tilt 90. Project the view ray back to the weather radius in the fragment shader. Check the core as well as the full disc with [Kudau's views](../tools/kudau-views.json).
 

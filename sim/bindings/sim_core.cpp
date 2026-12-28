@@ -4778,6 +4778,8 @@ Dictionary SimCore::build_state_impl(bool include_bulk) const {
     vows["duration"] = p.duration;
     vows["gift"] = p.gift;
     vows["target"] = p.target;
+    const auto *rescue = so.bread_rescue();
+    vows["bread_rescue"] = rescue ? String::utf8(rescue->effect.c_str()) : String();
     Array choices;
     for (int i = 0; i < 3; ++i) {
         Dictionary v;

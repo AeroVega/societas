@@ -185,9 +185,8 @@ std::string goal_words(const Society &s, const Watch &w) {
     const std::string &at = w.place;
     switch (w.aim) {
         case Aim::Weather:
-            return "Within two years, the weather has given " + at + " at least " +
-                   counted(std::ceil(modes::kWeatherGain * std::max(1.0, w.people)), "person-year") + " of food (" + pct(modes::kWeatherGain) +
-                   " of a year's need) more than the same seasons would have without it.";
+            return "When the weather and any harvest settle, " + at + " must gain at least " + pct(modes::kWeatherGain) +
+                   " of a year's food compared with the same seasons without it. Food must rise overall, including downwind.";
         case Aim::Relief:
         case Aim::River:
             if (w.group < 0) return "Someone comes to live by it, and gains by it, within two years.";
@@ -258,6 +257,7 @@ Watch finish(const Society &s, SocietyWorld &world, Watch w, const Answer &a, do
     w.season = s.season;
     w.years = now;
     switch (w.aim) {
+        case Aim::Weather: break;  // the cast sets its own duration
         case Aim::Find:
         case Aim::Taken: w.span = modes::kFindSeasons; break;
         case Aim::Pass: w.span = modes::kPassSeasons; break;
@@ -279,6 +279,11 @@ Watch finish(const Society &s, SocietyWorld &world, Watch w, const Answer &a, do
         w.trade = g->trade_avg;
         w.practices = practices_of(*g);
         w.need = in_want(*g);
+        if (w.aim == Aim::Weather) {
+            // The cast refreshes the outlook, so take the warning from before it.
+            const auto stage = group_trouble_stage(*g);
+            w.need = stage == ProblemStage::Warning || stage == ProblemStage::Crisis;
+        }
         if (w.aim == Aim::River) w.base = culture_land(world, *g);
     } else {
         w.place = world.place_of(w.cell);
@@ -359,6 +364,8 @@ Watch goal_of(const Society &s, SocietyWorld &world, const ToolPreview &plan, do
     if (!plan.valid || !world.ready()) return {};
     Watch w;
     w.aim = Aim::Weather;
+    const double elapsed = (now - s.season_start_years) / s.season_years;
+    w.span = std::max(1, static_cast<int>(std::ceil(elapsed + tool_rules(plan.tool).years * people::kSeasons - 1e-9)));
     w.cell = world.grid().cell_at(plan.center);
     Answer a;
     switch (plan.tool) {
@@ -649,6 +656,34 @@ int judge(Society &s, SocietyWorld &world, Watch &w) {
     const std::string after = years + " after";
     // The goals that don't wait for a community, or can be met early.
     switch (w.aim) {
+        case Aim::Weather: {
+            double net = 0.0;
+            bool found = false;
+            for (const WeatherEvent &e : s.events) {
+                if (e.record != w.record) continue;
+                if (!e.settled) return kFollowed;
+                found = true;
+                net += (e.helped - e.harmed) * 12.0;
+            }
+            // In older saves the events may have faded while the watch was still waiting.
+            if (!found)
+                for (const WeatherTrace &t : s.weather_traces)
+                    if (t.record == w.record)
+                        for (const auto &c : t.changes) net += c.local + c.downwind;
+            const Group *target = s.group(w.group);
+            if (!target || target->population < modes::kHoldShare * w.people)
+                return out(w.group < 0 ? kNoChange : kMissed, w.group < 0 ? "No community was in reach when you acted."
+                           : w.place + " lost too many people before the weather settled.");
+            const double part = w.credit / (std::max(1.0, w.people) * 12.0);
+            const std::string comparison = "Against the same seasons without it, " + w.place;
+            if (std::fabs(w.credit) < 1e-9) return out(kNoChange, comparison + " saw no change in food.");
+            const std::string local = comparison + (part > 0 ? " gained " : " lost ") + short_pct(std::fabs(part)) +
+                                      " of a year's food. ";
+            if (part < 0) return out(kMissed, local);
+            if (part < modes::kWeatherGain) return out(kFellShort, local + "They needed " + pct(modes::kWeatherGain) + ".");
+            if (net <= 1e-9) return out(kMissed, local + "Losses elsewhere, including downwind, wiped out the gain.");
+            return out(kMet, local + "Even counting losses downwind, there was more food overall.");
+        }
         case Aim::Find:
             for (const Society::Find &f : s.finds)
                 if (f.good == w.target && std::find(w.cells.begin(), w.cells.end(), f.cell) != w.cells.end())
@@ -787,20 +822,6 @@ int judge(Society &s, SocietyWorld &world, Watch &w) {
     if (share < modes::kHoldShare)
         return out(kMissed, sentence(at) + " shrank to " + people_words(g->population) + " from " + people_words(w.people) + " within two years.");
     switch (w.aim) {
-        case Aim::Weather: {
-            const double year = std::max(1.0, w.people) * 12.0;  // a year's food for them, in person-months
-            const double part = w.credit / year;
-            const std::string gave = counted(std::round(std::fabs(w.credit) / 12.0), "person-year") + " of food (" +
-                                     (std::fabs(part) < 0.1 ? short_pct(std::fabs(part)) : pct(std::fabs(part))) + " of a year's need)";
-            if (part >= modes::kWeatherGain)
-                return out(kMet, "Against the same seasons without it, the weather gave " + at + " " + gave +
-                                     (w.need ? "; they came through eating " + pct(g->ate_recent) + " of their need." : "."));
-            if (std::fabs(w.credit) < 6.0)  // under half a person-year
-                return out(kNoChange, "Against the same seasons without it, the weather gave " + at + " no more food and no less.");
-            if (w.credit < 0.0) return out(kMissed, "Against the same seasons without it, the weather cost " + at + " " + gave + ".");
-            return out(kFellShort, "Against the same seasons without it, the weather gave " + at + " " + gave + ", short of the " +
-                                       pct(modes::kWeatherGain) + " goal.");
-        }
         case Aim::Relief:
         case Aim::River: {
             const std::string harvest = w.harvest < 1.0 && g->last_harvest < 1.0

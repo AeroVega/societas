@@ -20,7 +20,7 @@ Three places where the connection breaks today:
 
 In Part 2, open **Make a promise**. Take one promise now, save it for a crisis, or leave it alone. Each pays ten mana at the start. To earn ten more, keep your word and add at least one person-month of food production with rain or clear skies, after subtracting production lost elsewhere. The simulation compares each affected group’s production to the same season without those weather effects. This measures production, not food eaten or lost from stores. Each can be taken once in that world. A broken promise stays in the record. There is no game over.
 
-* **Bread for all** asks whether the worst-fed group matters more than total growth. In 18 of 20 seasons every group must get at least 90% of its ration.
+* **Bread for all** asks whether the worst-fed group matters more than total growth. In 18 of 20 seasons every group must get at least 90% of its ration. To earn Acumen, also meet a weather goal for a community facing a food warning or crisis when you act. Both the cast and its verdict must fall within the promise. The mana bonus still depends on total food gained.
 * **Put down roots** asks whether a place can sustain permanent homes. At least one village must stand in four seasons. Different villages can qualify.
 * **Many fires** asks how much growth the land can bear. In eight seasons the population must reach the whole-person target set 2% above its starting level, rounded up.
 
