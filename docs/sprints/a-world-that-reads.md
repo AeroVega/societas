@@ -2,7 +2,7 @@
 
 December 27, 2026 · Draft for Connie · Windows on Laconia · main `4999bd70` (#127)
 
-The island chain and a deep straight trough are in the edited ground. A second, horizontal line across the ocean came from the lighting-independent tint of currents. The two need different fixes. This branch changes presentation only. It keeps the simulated elevation, currents, weather, crops and activity, the camera, cloud quality levels and the save format.
+The island chain and a deep straight trough are in the edited ground. A second, horizontal line across the ocean came from the lighting-independent tint of currents. The two need different fixes. This branch changes presentation only; [the land drawn anew](#the-land-drawn-anew-december-28) came later and is the larger part. It keeps the simulated elevation, currents, weather, crops and activity, the camera, cloud quality levels and the save format.
 
 ## What the player sees
 
@@ -100,7 +100,7 @@ Same DLL, copies, views, High, 1920 × 1080 requested in game, vsync disabled, p
 
 Boot / planet ready / exit stages in ms were 5201 / 2662 / 24074 on main and 5754 / 3018 / 25063 here. Elapsed times were 31.94 and 33.84 s. The largest median increase was 0.17 ms. One pair on a shared machine cannot establish a small regression, speedup or live smoothness. This check preceded the separate map transition fix. The paused 24-frame cloud sample showed no motion. The running village sample changed light on resuming the world clock. Readback and JPEG capture rates are not gameplay rates.
 
-## Terrain realism council (December 28)
+## Terrain realism council (December 28, earlier)
 
 Connie could not tell the earlier before and after terrain pictures apart, so this pass looked at terrain on a fixed suite of edited worlds. Three reviewers saw only screenshots, under shuffled names, with no earlier scores or claims. 9/10 meant no major distracting implausibility anywhere in the set.
 
@@ -151,7 +151,62 @@ The held-out world was not used to find or tune the fix. It was in the reviewed 
 
 **Playtest.** Lower a valley below sea level in a cold place, or load a world with sea ice. Zoom from 0.3 radii to the ground and watch the ice edge and the water's banks. Decide whether toothed narrow water at a distance is worth finer terrain or a per-pixel shoreline, and whether contour lines and pack-ice polygons should stay.
 
+## The land drawn anew (December 28)
+
+Connie asked for a council score of 9 from all three reviewers in at most ten rounds, and opened the way the land is made to change. All ten rounds were used. **The target was not reached: the last scores are 6.5, 6 and 6.5, up from 5.5, 5 and 6.5 in the first round of this council.**
+
+| Delegate | 1 | 2 | 3 | 4 | 5 | 6 | 7 | 8 | 9 | 10 |
+| --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
+| Claude Haiku 5.5 (high) | 5.5 | 6 | 6.5 | 6 | 6 | 5.5 | 6 | 6 | 6.5 | 6.5 |
+| Gemini Helium (medium) | 5 | 5.5 | 6 | 6 | 6.5 | 6.5 | 6.5 | 6.5 | 7 | 6 |
+| GPT-6 Luna (high) | 6.5 | 6.5 | 6.5 | 6.5 | 6.5 | 6.5 | 6.5 | 6.5 | 6.5 | 6.5 |
+
+Each reviewer saw only 40 screenshots of the fixed suite, under shuffled names, with worlds picked for their faults. Helium went from 7 to 6 on nearly the same pictures, so a step of a point is noise. Luna scored beauty alone at 7.5 in round 10. Two views of open sea were left out of the suite early on, and six views of a green, living world (L) came in. This set is therefore not the earlier council's, and its scores are not comparable with the 5/10 above.
+
+[Before (left) and after, the same places](world-read/terrain-redesign.jpg).
+
+### What changed
+
+- **Shape.** Land above about 130 km is no longer drawn from the 28 km cells with noise on top. Each pixel takes the broad ground from a chart of the whole planet (`SimCore::relief_chart`) and lays over it country worn by simulated rain and rivers (`tools/worn_land.cpp`). The sheet is laid 640, 61 and, near by, 23 km wide, so valleys join larger valleys at every scale. The streamed ground is carved by the same rule (`sim/core/src/sim/carved.cpp`). Calm country and wild country take turns.
+- **Coasts and lakes** go on down to the pixel. Narrow water no longer saws at a distance, which was the open question of the last council. Lakes stand in their land and not on pedestals.
+- **Strokes** keep their form, and lose their straight edges: land raised from the sea has beaches and coves, straits bend.
+- **Paint.** Rock provinces, washes and silt on the plains, dunes, woods in the damp folds, floodplains along rivers, snow that lies on slopes and slides from walls, drifts, leads and floes in the sea ice, banks and channels on the sea floor. Contour lines and ice in polygons all over are gone.
+- **Only the drawing changes.** Simulated heights, history and saves are as they were. No save version was raised.
+
+### What it costs
+
+Radeon RX 9070 XT, 2560 × 1440, High, eight seconds a view, two runs of each build by turns. Median GPU-bound frame times in milliseconds:
+
+| View | Before | After |
+| --- | ---: | ---: |
+| Close-up (about 115 km) | 6.9, 7.0 | 13.9, 12.8 |
+| Planet from orbit | 3.2, 3.2 | 5.9, 5.9 |
+| Regional | 6.2, 6.2 | 8.5 (one run) |
+
+That is about 125 to 70 frames a second close up. A weaker card pays more, and Low now draws the same shapes as High: its look was checked, its speed was not. At street level the cost was not visible beyond the noise. The chart and sheets take about 225 MB more video memory. Moving four slow noises of the shape into a second chart would save about 1.4 ms more close up. That was measured, not built.
+
+### Still open
+
+- Straight player edits in the saved playtest world: a rectangular slot, an island in a straight line, a spit. The heights are stored so, and the drawing cannot hide it all.
+- Flat green lowlands and mottled plains are dull. Mountain ranges look too much alike.
+- Polar caps are bare from orbit, and their edge still follows the climate's cells.
+- Some lakes look cut out, and rivers are thin lines at regional height.
+- The grey column seen from orbit and the orange glow are game effects. Reviewers keep reading both as faults.
+
+The scores stood still from round 5 on while the pictures went on changing. More paint is unlikely to bring 9. What is left is in the world itself: rivers with real width and valleys in the elevation, a climate that varies within its cells, and mountain belts of different build.
+
+### Checks
+
+- All 685 native tests passed, in 171 s against a usual 140 s. Smoke, opening, audio and flow passed, and so did the hygiene check.
+- The opening test takes 49 s with this change and 41 s without. Flow took 249 s alone, against 212 s before main's new journey checks were merged in; how much of that is this change was not separated.
+- After round 10 three things changed: cheaper noise for tints, no white line round frozen seas, and an unused lookup in the ground's height removed. All 40 pictures were taken again. In the worst of them 1.4% of the pixels moved by more than 16 of 255.
+- Low was looked at in six views. Medium was not.
+- Not measured: how long the planet's chart takes to redraw while plates move, and motion while zooming.
+- The first run after a shader change has stalls of up to a second in flight. They were gone in the second run. One cold benchmark run stood still and was ended after eight minutes; seven later runs did not (see the working notes).
+
 ## Connie’s playtest
+
+For the new land: fly from orbit to the ground over mountains, a coast and the ice, and watch the hand-over between 340 and 130 km. Raise land from the sea, cut a strait and dig a basin, and judge whether the brushes feel right. Then judge the frame rate close up.
 
 1. Compare the ridge and trough with the fresh sea. Follow the shelf to the lake and mountains. Look for angular patches, glare and sudden changes during zoom.
 2. Toggle clouds from orbit to the horizon. Pause at an impact for ten seconds. Turn N off in worldbuilding, enter Chronicles and toggle N again.
