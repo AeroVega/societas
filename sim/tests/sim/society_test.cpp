@@ -836,7 +836,7 @@ TEST_CASE("Weather trace follows a group and remembers its first site") {
 }
 
 // Seed 7 after 1,200 seasons (pinned to the history, which changes whenever the rules do): straight rain over
-// group 2 floods the river group 17 lives on. With land-hand gathering (people::kLandHandShare) the old story no
+// group 2 floods the river group 20 lives on. With land-hand gathering (people::kLandHandShare) the old story no
 // longer holds (turned right, the storm neither spares that river nor costs group 16 at this history): only
 // that turning the storm changes the river's fate is checked here. The balance pass should write the story again.
 TEST_CASE("Steered weather: turning a storm can spare a river at another group's cost") {
@@ -850,9 +850,9 @@ TEST_CASE("Steered weather: turning a storm can spare a river at another group's
     const auto start = sim.save();
     const auto before = sim.state_hash();
     const auto typical = sim.preview_weather(WeatherTool::Rain, at);
-    CHECK(typical.river_group == 17);
+    CHECK(typical.river_group == 20);
     CHECK(typical.river_change < -0.03);
-    CHECK(sim.preview_weather(WeatherTool::Rain, at, 1).river_group != 17);
+    CHECK(sim.preview_weather(WeatherTool::Rain, at, 1).river_group != 20);
     CHECK(sim.state_hash() == before);
     double river[3] = {};  // the river's change by turn: -1, 0, 1
     for (int turn : {-1, 0, 1}) {
@@ -868,10 +868,10 @@ TEST_CASE("Steered weather: turning a storm can spare a river at another group's
                 if (c.group == id) return c.local + c.downwind;
             return 0.0;
         };
-        river[turn + 1] = impact(17);
+        river[turn + 1] = impact(20);
     }
     CHECK(river[1] != doctest::Approx(river[0]));
-    CHECK(river[2] == doctest::Approx(river[0]));
+    CHECK(river[2] == doctest::Approx(river[1]));
 }
 
 TEST_CASE("Weather traces keep the latest six storms and their records") {

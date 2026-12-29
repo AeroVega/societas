@@ -190,7 +190,7 @@ func home(i: int) -> PlacesView.Item:
 	if hv == key:
 		hv = PlacesView.era_home(key, era, styles, way, PlacesView._hash(pid if pid >= 0 else id, 613 + k % 3), _h(k, 601))
 	if hv == key:
-		hv = PlacesView.local_home(key, craft, biome, wall, short_of_timber, way, _h(k, 389))
+		hv = PlacesView.local_home(key, craft, biome, wall, short_of_timber, way, _h(k, 389), used)
 	if hv == key:
 		hv = PlacesView.home_variant(key, craft, tier, biome, (about & BY_WATER) != 0, _h(k, 211))
 	if hv != key:
@@ -259,6 +259,10 @@ func assign_yards(act: Dictionary) -> void:
 			home_crafts.append([PlacesView.WEAVING, "workshop/loom"])
 		if not home_crafts.is_empty():
 			yard_uses.append(["craft", home_crafts])
+		if used & (1 << PlacesView.SMOKE_HOUSES):
+			yard_uses.append(["craft", [[PlacesView.SMOKE_HOUSES, "industry/fish_smokehouse"]]])   # the lean season's food
+		if used & (1 << PlacesView.GARDENS):
+			yard_uses.append(["garden", 0])   # beds beside a living from water, wild land or herds
 		if used & (1 << PlacesView.TENDED_WILD):
 			yard_uses.append(["craft", [[PlacesView.TENDED_WILD, "farmsteads/acorn_granaries"]]])   # what the groves bear
 		var goods := _goods_made(act)
@@ -328,6 +332,8 @@ func lay_yards() -> void:
 				_barn(j, int(yard_uses[j][1]))
 			"pen":
 				_pen(j, int(yard_uses[j][1]))
+			"garden":
+				_beds(j, int(yards[j * STRIDE + 5]))
 			"craft":
 				_crafts(j, yard_uses[j][1])
 			"goods":
@@ -821,13 +827,18 @@ func _spare_yards(plants: Array) -> void:
 		if r < 0.22 and int(g.get("tamed", 0)) != 0 and not empty:
 			_pen(j, 8 + k)
 		elif r < 0.62 and farming:
-			for q in 6:
-				_put_in(yards, j, "commons/garden" if _h(k, 193 + q) < 0.2 else ("closes/beans" if _h(k, 193 + q) < 0.45 else "closes/beds"),
-					-7.6 + 7.6 * (q % 3), -5.6 + 10.0 * (q / 3), 0.0, 1.05, 13000 + k * 8 + q)
-			_fence(yards, j, 12.0, 11.5, true)
+			_beds(j, k)
 		else:
 			for q in 6:
 				_tree(plants, _at(yards, j, -7.5 + 7.5 * (q % 3) + 1.5 * (_h(k, 200 + q) - 0.5), -5.0 + 9.0 * (q / 3)), 17000 + k * 8 + q, 0.45, 0.62)
+
+
+# Kitchen beds and a garden patch, fenced.
+func _beds(j: int, k: int) -> void:
+	for q in 6:
+		_put_in(yards, j, "commons/garden" if _h(k, 193 + q) < 0.2 else ("closes/beans" if _h(k, 193 + q) < 0.45 else "closes/beds"),
+			-7.6 + 7.6 * (q % 3), -5.6 + 10.0 * (q / 3), 0.0, 1.05, 13000 + k * 8 + q)
+	_fence(yards, j, 12.0, 11.5, true)
 
 
 func _spare_compounds(plants: Array) -> void:
