@@ -508,9 +508,9 @@ std::shared_ptr<Snapshot> build_snapshot(const Simulation &sim, uint64_t version
         const size_t n_contacts = so.contacts.size();
         fnv1a(ckey, &n_contacts, sizeof(n_contacts));
         for (const auto &c : so.contacts) {
-            const int64_t cv[10] = {c.a, c.b, static_cast<int64_t>(c.state), c.current ? 1 : 0, c.war ? 1 : 0,
+            const int64_t cv[12] = {c.a, c.b, static_cast<int64_t>(c.state), c.current ? 1 : 0, c.war ? 1 : 0,
                                     c.war_cells, c.war_seasons, c.raids, static_cast<int64_t>(c.path.size()),
-                                    Society::envoy_options(c)};
+                                    Society::envoy_options(c), c.sea ? 1 : 0, c.reunions};
             fnv1a(ckey, cv, sizeof(cv));
             const double cd[8] = {c.carried_last, c.food_ab, c.food_ba, c.food_total, c.salt_ab, c.salt_ba,
                                   c.war_deaths_a, c.war_deaths_b};

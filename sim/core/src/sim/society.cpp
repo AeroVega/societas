@@ -764,6 +764,11 @@ void Society::save_appendix(ByteWriter &w) const {
     }
     legends.save(w);  // version 62: legendary beasts, and what people hold about them
     save_storms(w);   // version 65: great storms, what they did and what people know of them
+    for (const Contact &c : contacts) {  // version 66: meetings over the sea, and reunions
+        w.put<uint8_t>(c.sea ? 1 : 0);
+        w.put(c.seen_years);
+        w.put(c.reunions);
+    }
     wonders.save(w);  // version 67: legendary biomes
 }
 
@@ -1344,6 +1349,18 @@ bool Society::load_appendix(ByteReader &r, int cells, bool before_people, uint32
     if (version >= 65 && !stormlore.load(r, cells)) {
         error = "corrupt storm memory";
         return false;
+    }
+    // Version 66: how each two peoples reach each other. Older worlds knew only land ways, seen as long as they held.
+    for (Contact &c : contacts) {
+        c.sea = false;
+        c.seen_years = c.current ? season_start_years : c.met_years;
+        c.reunions = 0;
+        uint8_t sea = 0;
+        if (version >= 66 && (!r.get(sea) || sea > 1 || !get_finite(r, c.seen_years) || !r.get(c.reunions) || c.reunions < 0)) {
+            error = "corrupt meetings";
+            return false;
+        }
+        c.sea = sea != 0;
     }
     wonders = wonders::State{};  // (a world from before version 67 has none: its past is told already)
     if (version >= 67 && !wonders.load(r, cells, next_people)) {
@@ -2739,7 +2756,7 @@ double store_cap(const Group &g) {
     // Before the first village: a band's or camp's capacity is what it carries and caches
     // (survival_capacity); knowledge travels: granaries add room (granary_room is 1 for them).
     const double timber = g.survival.mobile() ? 1.0 : timber_store_factor(g);
-    return g.population * survival_capacity(g) * timber * granary_room(g);
+    return g.population * survival_capacity(g) * timber * granary_room(g) * larder_room(g);
 }
 
 // What a group's people can raise in a normal year: their labour or their
@@ -2747,7 +2764,8 @@ double store_cap(const Group &g) {
 double normal_food(SocietyWorld &world, const Group &g) {
     // Knowledge travels: practices change the land they can work and what a
     // worker grows; hands at war don't work it.
-    return std::min(way_labour(g.way) * culture_labour(g) * g.population * hands_free(g), culture_land(world, g));
+    const double saved = g.way == Way::Farming ? farm_saving(g) : 1.0;
+    return std::min(way_labour(g.way) * culture_labour(g) * saved * g.population * hands_free(g), culture_land(world, g));
 }
 
 // The share of their land a group works: past about 0.85 it is crowded.

@@ -38,6 +38,27 @@ TEST_CASE("cell count is 10 n^2 + 2 with exactly 12 pentagons") {
     CHECK(HexGrid::cell_count_for_level(8) == 655362);
 }
 
+TEST_CASE("chart walks agree with cell_at across faces, corners and ties") {
+    for (int level : {0, 3, 6}) {
+        const auto grid = HexGrid::get(level);
+        int previous = -1;
+        Rng rng(41);
+        for (int i = 0; i < 2000; ++i) {
+            const Vec3 d = random_direction(rng);
+            const int c = grid->cell_at(d);
+            CHECK(grid->cell_near(d, previous) == c);
+            const int e = grid->neighbor_begin(c) + i % grid->neighbor_count(c);
+            const int n = grid->neighbor(e);
+            CHECK(grid->cell_near(d, n) == c);
+            for (Vec3 edge : {grid->center(c) + grid->center(n), grid->corner(grid->cell_corner(e))}) {
+                CHECK(grid->cell_near(edge, c) == grid->cell_at(edge));
+                CHECK(grid->cell_near(edge, n) == grid->cell_at(edge));
+            }
+            previous = c;
+        }
+    }
+}
+
 TEST_CASE("neighbors are symmetric, distinct and not self") {
     const auto grid = HexGrid::get(5);
     for (int c = 0; c < grid->cell_count(); ++c) {

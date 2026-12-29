@@ -735,14 +735,15 @@ static func signature_purposes(g: Dictionary, era: int) -> Array:
 # of the homes keeps the village's own kind, so a village mixes them. `wall` is the people's wall
 # (PeopleLook.Wall), `short_of_timber` the village's own (its "stone"), `way` its LifeWay
 # (0 foragers, 2 herders), `r` the home's own hash, 0..1.
-static func local_home(vkey: String, craft: int, biome: int, wall: int, short_of_timber: bool, way: int, r: float) -> String:
+static func local_home(vkey: String, craft: int, biome: int, wall: int, short_of_timber: bool, way: int, r: float, used := 0) -> String:
 	var hut := vkey == "hut/settled"
 	var house := vkey == "town_house/timber" or vkey == "town_house/cottage" or vkey == "commons/lodge"
 	if not hut and not house:
 		return vkey
 	if hut:
-		if way == 2 and biome in [5, 7] and r < 0.8:
-			return "hut/yurt"            # felt on the steppe
+		# Felt on the steppe, and wherever herders who felt their wool live outside the tropics.
+		if way == 2 and (biome in [5, 7] or (used & (1 << MILK_FELT) and biome not in TROPICAL_BIOMES)) and r < 0.8:
+			return "hut/yurt"
 		if (way == 0 or way == 2) and biome in [3, 4] and r < 0.75:
 			return "hut/hide_tent"       # hide in the north, for hunters and reindeer herders
 		if way == 0 and biome == 7 and r < 0.6:
@@ -929,14 +930,12 @@ static func odd_boat(bkey: String, ow: Dictionary, biome: int, s: float, r: floa
 # port's boats: a dhow on the dry and savanna coasts, a junk on the tropical forest coasts, a cog
 # elsewhere. `k` is the boat's place in the harbour's row, `r` its hash, 0..1.
 static func harbour_boat(base: String, craft: int, biome: int, k: int, r: float, used := 0) -> String:
+	if used & (1 << PLANK_SHIPS) and k == 0 and base == "boats/moored":
+		return ship(biome)         # a plank-built ship leads a sea harbour's boats, whatever their craft
 	if used & (1 << OUTRIGGER) and k % 2 == 0:
 		return "boats/outrigger"   # every other boat where they sail them, whatever the land
 	if craft == 2:
-		if k != 0 or base != "boats/moored":
-			return base
-		if biome in ARID_BIOMES or biome == 12:
-			return "boats/dhow"
-		return "boats/junk" if biome in [13, 14] else "boats/cog"
+		return ship(biome) if k == 0 and base == "boats/moored" else base
 	var local := 0.8 if craft == 0 else 0.45
 	if biome in [3, 4] and r < local:
 		return "boats/kayak"
@@ -945,6 +944,14 @@ static func harbour_boat(base: String, craft: int, biome: int, k: int, r: float,
 	if biome in ARID_BIOMES and r < local:
 		return "boats/reed"
 	return "boats/dugout" if craft == 0 else base
+
+
+# The ship of a coast: a dhow on the dry and savanna coasts, a junk on the tropical forest coasts, a cog
+# elsewhere.
+static func ship(biome: int) -> String:
+	if biome in ARID_BIOMES or biome == 12:
+		return "boats/dhow"
+	return "boats/junk" if biome in [13, 14] else "boats/cog"
 
 
 # The cart on a harbour's quay: a travois (a sledge in the cold) where the craft is simple, an ox
@@ -1945,6 +1952,10 @@ const MASONRY := 12
 const WEIRS := 14
 const TENDED_WILD := 15
 const OUTRIGGER := 16
+const SMOKE_HOUSES := 18
+const GARDENS := 19
+const MILK_FELT := 20
+const PLANK_SHIPS := 21
 const RUN_M := 8.0                   # one palisade or wall model's length
 
 

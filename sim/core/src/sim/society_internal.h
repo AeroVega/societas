@@ -295,7 +295,11 @@ void build_bridges(Ctx &x);  // a people with the labour bridges a river where g
 CrossingServices services_of(const Society &s, SocietyWorld &world);
 
 // Knowledge travels (culture.cpp): practices, language, belief and political organization.
-LandYield worked_land(const LandYield &land, const Group &g);  // the land as its weirs and tended ground make it
+LandYield worked_land(const LandYield &land, const Group &g);  // the land as its weirs, groves, gardens and milking make it
+double garden_food(const LandYield &land, const Group &g);     // what a place without fields grows in its beds
+double larder_spoil(const Group &g);                           // smoked meat, fish and game spoiling, relative
+double larder_room(const Group &g);                            // the stores' room for a place without fields, relative
+double felt_warmth(const Group &g);                            // cold kept out by felt
 double cell_land(SocietyWorld &world, const Group &g, int cell);
 double culture_land(SocietyWorld &world, const Group &g);  // the land a group works, with its practices
 double culture_labour(const Group &g);                     // a worker's food, relative to way_labour

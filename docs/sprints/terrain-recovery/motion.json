@@ -1,0 +1,13 @@
+[
+  {"setting": {"graphics": 2, "show_clouds": false, "show_moon": false}},
+  {"load": "<out>/base1.societas"},
+  {"pause": true},
+  {"quiet": true},
+  {"charted": false},
+  {"settle": true},
+  {"view": [27, -18, 2.6, 65]},
+  {"sun": 0, "sun_up": 40, "near": true},
+  {"settle": true},
+  {"wait": 1},
+  {"frames": "descent", "count": 300, "descend": [27, -18, 2.6, 0.003, 65]}
+]

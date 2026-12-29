@@ -379,6 +379,7 @@ func _age_of_life() -> void:
 		"locked settings and terrain stay as committed")
 	_check(main.region_view.mesh_vertex_count > 0, "with close-up terrain over the known land")
 	var terrain: RegionView = main.region_view
+	await _wait_for(func(): return terrain.is_settled() and main.society_view._river_build_task < 0, 15.0)
 	var valid_tiles := not terrain._tiles.is_empty()
 	var max_tris := 2 * (terrain.side - 1) * (terrain.side - 1)
 	var min_tris := max_tris - 2 * (terrain.side - 1)
@@ -2252,7 +2253,12 @@ func _check_far_view() -> void:
 	# Close up, every model buffer holds small offsets about an anchor exact in float32, never
 	# planet-space positions, which float32 rounds to 0.4 m: the land and what stands on it part.
 	# Over a village: its site may be some way from the middle of the homeland.
-	var sites: Array = view.village_sites.values()
+	var sites: Array = []
+	for g in main.groups():
+		if int(g.get("home", 0)) >= PlacesView.Home.VILLAGE and view.village_sites.has(int(g["id"])):
+			sites.append(view.village_sites[int(g["id"])])
+	if sites.is_empty():
+		sites = view.village_sites.values()
 	sites.sort_custom(func(a, b): return homeland.angle_to(a) < homeland.angle_to(b))
 	main.rig.frame(sites[0], 0.0008, old_heading, deg_to_rad(30.0))
 	var anchored_ok := await _wait_for(func(): return _unanchored(view) == "", 30.0)
@@ -2366,10 +2372,21 @@ func _check_terrain_anchors(terrain: RegionView) -> void:
 		xforms.append_array(PackedFloat32Array([1e-7, 0, 0, v.x, 0, 1e-7, 0, v.y, 0, 0, 1e-7, v.z, 0, 0, 0, 0]))
 	var gaps: PackedFloat64Array = main.sim.ground_gaps(xforms, offsets, anchors, PackedVector3Array([Vector3.ZERO]), RegionView.EXAGGERATION)
 	var on_ground := not offsets.is_empty() and gaps.size() == offsets.size() * 2
+	var worst_drawn := 0.0
+	var worst_diff := 0.0
 	for j in range(0, gaps.size(), 2):
 		# The finest tiles (about 150 km) keep their vertices to millimetres; coarser ones stand far off.
 		var close_tile := finest[j / 2] == 1
-		on_ground = on_ground and absf(gaps[j + 1]) < 0.001 and (not close_tile or absf(gaps[j] - gaps[j + 1]) < 0.01)
+		var ad := absf(gaps[j + 1])
+		var df := absf(gaps[j] - gaps[j + 1])
+		if is_nan(ad) or ad > worst_drawn:
+			worst_drawn = ad
+		if close_tile and (is_nan(df) or df > worst_diff):
+			worst_diff = df
+		on_ground = on_ground and ad < 0.001 and (not close_tile or df < 0.01)
+	if not (at_anchor and on_ground):
+		print("    terrain anchor failure: at_anchor=%s tiles=%d settled=%s worst_drawn=%s worst_l6_diff=%s" % [
+			at_anchor, terrain._tiles.size(), terrain.is_settled(), worst_drawn, worst_diff])
 	_check(at_anchor and on_ground, "each tile is drawn at its anchor; a point on its vertex is on the drawn ground to the millimetre, and on a finest tile on the modelled ground to the centimetre")
 	var rig := CameraRig.new()
 	rig.tilt_bias = -PI

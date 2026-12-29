@@ -138,7 +138,8 @@ double survival_need(const Group &g, const LandYield &y, const SeasonWeather &w,
     const Survival &h = g.survival;
     // Wool clothes keep out more of the cold (economy.h, kWoolWarmth).
     const double protection = (h.home == Home::Village ? 0.60 : h.insulated ? 0.44 : 0.12) + (h.fire ? 0.23 : 0.0) +
-                              economy::kWoolWarmth * g.econ.wool_met * (g.econ.year.used[economy::kWool] + g.econ.last.used[economy::kWool] > 0.0 ? 1.0 : 0.0);
+                              economy::kWoolWarmth * g.econ.wool_met * (g.econ.year.used[economy::kWool] + g.econ.last.used[economy::kWool] > 0.0 ? 1.0 : 0.0) +
+                              felt_warmth(g);
     return 1.0 + 0.32 * cold(y, w, sy) * (1.0 - protection);
 }
 
@@ -281,14 +282,18 @@ void survival_finish(Ctx &x, Group &g, const LandYield &y, const SeasonWeather &
     // or (when it already carries seed) fields clearly outproduce its wild food.
     // Living Resources: only a crop they hold, or one that grows wild here, can be sown.
     if (sy != 3 || h.home != Home::Village || g.way == Way::Farming || !h.wintered) return;
-    const bool wild_way = g.way == Way::Foraging && (g.culture.uses(culture::kWeirs) || g.culture.uses(culture::kTendedWild));
-    if (wild_way && !(g.tamed & living::kFood) && !g.econ.hungry_year && y.forage >= n * 1.5) return;
+    const bool wild_way = g.way == Way::Foraging && (g.culture.uses(culture::kWeirs) || g.culture.uses(culture::kTendedWild) ||
+                                                     g.culture.uses(culture::kGardens) || g.culture.uses(culture::kSmokeHouses));
+    const double forage = y.forage + garden_food(y, g);
+    if (wild_way && !(g.tamed & living::kFood) && !g.econ.hungry_year && forage >= n * 1.5) return;
     bool wild_crop = false;
     const int crop = usable_kind(x, g, false, &wild_crop);
     if (crop < 0) return;
     const double grain = y.fields * kind_factor(x.world, g, crop, g.cell, 0) + y.floodplain * kind_factor(x.world, g, crop, g.cell, 1);
-    const double herd_food = y.herd * (g.way == Way::Herding ? living::herd_factor(x.world, g, g.cell) : 1.0);
-    const double forage_bar = wild_way ? y.forage * 1.5 : y.forage * 0.7;
+    const double herd_food = y.herd * (g.way == Way::Herding ? living::herd_factor(x.world, g, g.cell) *
+                                                                    (1.0 + culture::kMilk * g.culture.use[culture::kMilkFelt])
+                                                              : 1.0);
+    const double forage_bar = wild_way ? forage * 1.5 : y.forage * 0.7;
     if (grain > std::max(n * 1.45, forage_bar) && grain > herd_food &&
         y.rain_mm * w.rain + (y.river ? 160.0 : 0.0) >= people::kDryFarmMinMm && invest(g, 0.035, 0.24)) {
         tame(x, g, crop, wild_crop, nullptr);

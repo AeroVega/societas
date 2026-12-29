@@ -440,8 +440,9 @@ public:
     // --- Save and load (3.3) -------------------------------------------------
     // Only the current save version is loaded; older saves are refused with a
     // clear message (backwards compatibility is not kept during development).
-    // 65: great storms' memory (sim/storm_lore.h). 67: legendary biomes (sim/wonders.h; 66 is left to the food,
-    // sea and reunion branch, written at the same time).
+    // 65: great storms' memory (sim/storm_lore.h).
+    // 66: meetings over the sea and reunions; four new practices are saved with the web by name.
+    // 67: legendary biomes (sim/wonders.h).
     static constexpr uint32_t kSaveVersion = 67;
     // The oldest version that still loads. 64: land carved by its rivers, and one way water runs over it; an
     // older world's towns stand on rivers this version would not draw.

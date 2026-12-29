@@ -30,9 +30,9 @@ double cell_spacing_km(const HexGrid &grid, double radius_km) {
 
 Vec3 shore_noise_at(const Vec3 &dir, double radius_km, double cell_km) { return dir * (radius_km / (1.6 * cell_km)); }
 
-CellBlend blend_cells(const HexGrid &grid, double cell_rad, const Vec3 &dir) {
+CellBlend blend_cells(const HexGrid &grid, double cell_rad, const Vec3 &dir, int previous, bool need_off) {
     CellBlend out;
-    const int p = grid.cell_at(dir);
+    const int p = grid.cell_near_unit(dir, previous);
     const double per = 1.0 / (CellBlend::kReach * CellBlend::kReach * cell_rad * cell_rad);
     double sum = 0.0;
     auto add = [&](int c) {
@@ -40,8 +40,9 @@ CellBlend blend_cells(const HexGrid &grid, double cell_rad, const Vec3 &dir) {
         const double t = 1.0 - dot(off, off) * per;
         if (t <= 0.0) return;
         out.cells[out.n] = c;
-        out.weights[out.n++] = t * t * t;
-        sum += t * t * t;
+        const double w = t * t * t;
+        out.weights[out.n++] = w;
+        sum += w;
     };
     add(p);
     if (out.n == 0) {  // (a grid far coarser than its mean here)
@@ -51,11 +52,11 @@ CellBlend blend_cells(const HexGrid &grid, double cell_rad, const Vec3 &dir) {
     for (int e = grid.neighbor_begin(p); e < grid.neighbor_end(p); ++e) add(grid.neighbor(e));
     for (int i = 0; i < out.n; ++i) out.weights[i] /= sum;
     out.own = p;
-    out.off = length(dir - grid.center(p)) / cell_rad;
+    if (need_off) out.off = length(dir - grid.center(p)) / cell_rad;
     return out;
 }
 
-CellBlend shore_cells(const HexGrid &grid, const GradientNoise &noise, double radius_km, double cell_km, const Vec3 &dir) {
+CellBlend shore_cells(const HexGrid &grid, const GradientNoise &noise, double radius_km, double cell_km, const Vec3 &dir, int previous) {
     const Vec3 p = shore_noise_at(dir, radius_km, cell_km);
     // Long bends first, then arms and bights within them, each kind of place with its own share of either.
     const Vec3 broad{noise.fbm(p * 0.62 + Vec3{2.7, 9.1, 5.3}, 2), noise.fbm(p * 0.62 + Vec3{7.9, 1.2, 0.6}, 2),
@@ -65,8 +66,8 @@ CellBlend shore_cells(const HexGrid &grid, const GradientNoise &noise, double ra
                                          noise.fbm(q + Vec3{3.1, 5.8, 9.7}, 4)};
     const double long_as = 2.4 * length(push);
     const double reach = coasts::kWarp * cell_km / radius_km * 2.4 / std::max(1.0, long_as);  // together at most kWarp
-    CellBlend out = blend_cells(grid, cell_km / radius_km, normalize(dir + push * reach));
-    out.own = grid.cell_at(dir);
+    CellBlend out = blend_cells(grid, cell_km / radius_km, normalize(dir + push * reach), previous, false);
+    out.own = grid.cell_near_unit(dir, previous);
     out.off = length(dir - grid.center(out.own)) * radius_km / cell_km;
     return out;
 }

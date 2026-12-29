@@ -211,7 +211,7 @@ void broad_ground(vec3 c, vec3 up_godot, out vec4 ground, out vec2 water, out ve
 }
 
 // `mesh_km`: the smallest shapes the triangles here can carry (0 on the globe, which carries none).
-Relief terrain_relief(vec3 up, float mesh_km) {
+Relief terrain_relief(vec3 up, float mesh_km, float tile_land) {
 	Relief r;
 	vec3 c = normalize(vec3(up.x, -up.z, up.y));
 	float r_km = radius_m * 0.001;
@@ -230,6 +230,25 @@ Relief terrain_relief(vec3 up, float mesh_km) {
 	}
 	r.lake_km = lake_on > 0.0 ? (w.x - 0.5) * 28.0 : -14.0;
 	r.pan = w.y;
+
+	vec3 qx = dFdx(q), qy = dFdy(q);
+	// Beyond the shore fade, a pixel of open sea with no underlying land
+	// has no carved slope or painted ground. Keep its full seabed detail.
+	// A partly covered pixel or a tile still blending in land needs both.
+	if (tile_land == 0.0 && g.g >= max(58.0, 0.5 * r.px_km) && g.r == 0.0 && dot(slope, slope) == 0.0) {
+		r.shore_km = g.g;
+		r.height_m = 0.0;
+		r.slope = vec3(0.0);
+		r.fine = vec3(0.0);
+		r.steep = 0.0;
+		r.wash = 0.0;
+		r.rill = 0.0;
+		r.cliff = 0.0;
+		r.tread = 0.0;
+		r.ridge = 0.0;
+		r.quiet = 0.0;
+		return r;
+	}
 
 	// The shore: its bays and heads go on down to the pixel.
 	float shore = g.g;
@@ -261,7 +280,6 @@ Relief terrain_relief(vec3 up, float mesh_km) {
 	float calm = relief_noise(q / 1150.0 + 14.8).x;
 	vec3 bent = q + 60.0 * vec3(relief_noise(q / 540.0 + 5.2).x, relief_noise(q / 540.0 + 21.7).x, relief_noise(q / 540.0 + 33.9).x);
 	float pick = 2.6 * relief_noise(q / 1500.0 + 40.3).x;
-	vec3 qx = dFdx(q), qy = dFdy(q);
 	// (a face that is steep already is shape enough)
 	float tops = raised * mix(1.0, 0.45, smoothstep(45.0, 130.0, length(slope))) * mix(0.60, 1.0, inland) * (62.0 + 0.140 * tall) * (0.27 + 0.83 * smoothstep(0.8, 15.0, length(slope)))
 			* (0.34 + 1.10 * smoothstep(-0.36, 0.46, calm));
@@ -303,7 +321,10 @@ Relief terrain_relief(vec3 up, float mesh_km) {
 	r.cliff = 0.0;
 	r.tread = 0.0;
 	float lean = length(slope);
-	float mesas = 0.92 * inland * smoothstep(0.02, 0.24, relief_noise(q / 780.0 + 52.6).x + 0.5 * relief_noise(q / 260.0 + 9.9).x) * smoothstep(70.0, 190.0, h) * smoothstep(5.0, 15.0, lean) * (1.0 - smoothstep(16.0, 32.0, lean));
+	float mesas = 0.0;
+	if (inland > 0.0 && h > 70.0 && lean > 5.0 && lean < 32.0) {
+		mesas = 0.92 * inland * smoothstep(0.02, 0.24, relief_noise(q / 780.0 + 52.6).x + 0.5 * relief_noise(q / 260.0 + 9.9).x) * smoothstep(70.0, 190.0, h) * smoothstep(5.0, 15.0, lean) * (1.0 - smoothstep(16.0, 32.0, lean));
+	}
 	if (mesas > 0.0) {
 		float at = (h + 150.0 * relief_noise(q / 105.0 + 71.3).x) / bed_m;
 		float f = fract(at);

@@ -319,7 +319,7 @@ void fragment() {
 	Relief relief;
 	float drawn = 0.0;   // land painted from the chart
 	if (chart_w > 0.0) {
-		relief = terrain_relief(up, 0.016 * eye_km);
+		relief = terrain_relief(up, 0.016 * eye_km, land);
 		float there = relief_land(relief);
 		if (shape_w < 1.0) {   // the streamed ground's own height, where the two are near enough the same
 			relief.height_m = mix(above, relief.height_m, shape_w);
