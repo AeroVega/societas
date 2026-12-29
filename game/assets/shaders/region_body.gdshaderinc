@@ -10,6 +10,8 @@ uniform bool aerial_detail = false;
 #include "res://assets/shaders/surface_detail.gdshaderinc"
 #include "res://assets/shaders/lake_paint.gdshaderinc"
 #include "res://assets/shaders/shore_paint.gdshaderinc"
+#define WONDER_NEAR
+#include "res://assets/shaders/wonders.gdshaderinc"
 
 uniform float tree_density[16];
 uniform float mesh_exaggeration;
@@ -574,6 +576,7 @@ void fragment() {
 				laid = mix(laid, max(paint.rock * (0.22 + 0.40 * seam), outcrop * 0.62), paint_on);
 				laid *= mix(1.0, 0.22, smoothstep(2.0, 14.0, cam_d_km));   // a tint on the far hills: chalk laid on whole would burn white there
 			}
+			laid *= mix(1.0, 0.22, drawn);   // (so too on land drawn from the chart)
 			col = mix(col, pigment * (0.7 + 0.5 * grain.b), show * laid);
 		}
 		float pixel_km = max(0.0001, length(fwidth(up)) * radius_m * 0.0005);
@@ -859,6 +862,16 @@ void fragment() {
 				rough = look.rough;
 				spec = look.spec;
 			}
+		}
+		if (wonder_count > 0) {      // (a river and a lake keep their own water)
+			float open_land = land * (1.0 - river.coverage) * (lake_on > 0.0 ? 1.0 - smoothstep(-0.02, 0.02, v_lake_edge) : 1.0) * (1.0 - clamp(worked.g * 1.6, 0.0, 1.0));
+			WonderLook look = WonderLook(col, final_nw, rough, spec, vec3(0.0));
+			paint_wonder(up, view_ws, ground_m, max(length(gm_dx), length(gm_dy)), grade, forest.x, max(ice, snow_lies), v_air, open_land, look);
+			col = look.colour;
+			final_nw = look.normal_ws;
+			rough = look.rough;
+			spec = look.spec;
+			emit += look.emit;
 		}
 		// Rained on: soil and leaves darken and shine, water gathers in the level places, and close by
 		// each drop leaves a ring in it.

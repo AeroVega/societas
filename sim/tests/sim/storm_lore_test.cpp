@@ -189,9 +189,10 @@ TEST_CASE("storms: a save in the middle of a season carries on the same, and an 
     back.run_to(f.pass.years + 2.0);
     CHECK(back.bytes() == c.bytes());
 
-    // Save version 64 ends before the storms' memory.
+    // Save version 64 ends before the storms' memory, and what later versions wrote after it.
     ByteWriter memory;
     c.s.save_storms(memory);
+    c.s.wonders.save(memory);
     const auto all = c.bytes();
     ByteWriter body;
     c.s.save_body(body);

@@ -8,6 +8,7 @@
 
 #include "society_internal.h"
 #include "societas/sim/ruins.h"
+#include "societas/sim/wonders.h"
 #include "societas/util/parallel.h"
 
 namespace societas {
@@ -403,6 +404,8 @@ TakenLand taken_land(const Society &s) {
 
 bool open_to_settlers(SocietyWorld &world, const TakenLand &taken, int cell) {
     if (taken.holds(cell)) return false;
+    // Nobody builds on a salt pan that every year's rains put under water. They live along its shore.
+    if (world.wonder_kind(cell) == wonders::kMirrorBasin && world.wonder_hold(cell) > wonders::kPanBed) return false;
     const HexGrid &grid = world.grid();
     int neighbours = 0;
     bool by_market = false;

@@ -2764,6 +2764,127 @@ BEASTS["bellfrog"] = bellfrog
 BEASTS["shorecrab"] = shorecrab
 
 
+# --- The legendary biomes' own (docs/legendary-biomes.md) -----------------------------------------------------
+
+def dressed(name, dress, **kw):
+    """A four-legged animal with hard things grown out of its hide. `dress(geo, lod)` gives, for each, its
+    points (with the withers 1 m up), faces, colours and bone; `geo` is what quadruped's own `more` is told."""
+    def make():
+        geo, more = {}, kw.get("more")
+
+        def keep(**g):
+            geo.update(g)
+            if more:
+                more(**g)
+        b = quadruped(name, **{**kw, "more": keep})
+        b.extras.append(lambda lod: [(np.asarray(v, float) * b.tall, f, c, 0.8, 0, 0, bone, {"hard": True, "sharp": 40.0}) for v, f, c, bone in dress(geo, lod)])
+        return b
+    BEASTS[name] = make
+
+
+def bone_at(y, L):
+    return "Hips" if y < -0.12 * L else "Chest" if y > 0.08 * L else "Body"
+
+
+def on_back(geo, y, ang, out=1.0):
+    """A point on the hide, `ang` degrees down from the spine, and the way out of it."""
+    top, low, half = geo["top"](y), geo["low"](y), geo["half"](y)
+    mid = lerp(low, top, 0.52)
+    a = math.radians(ang)
+    way = v3(math.sin(a), 0, math.cos(a))
+    return v3(half * 1.02 * math.sin(a) * out, y, mid + (top - mid) * math.cos(a) * out), unit(way * v3(1 / max(half, 1e-3), 0, 1 / max(top - mid, 1e-3)))
+
+
+GLASS, SALT = np.array((0.66, 0.80, 0.76)), np.array((0.74, 0.66, 0.60))
+
+
+def panes(geo, lod):
+    """The silica it has eaten: slates of it, stood on edge in pairs down the back and leaning away from each other."""
+    L, out = geo["L"], []
+    rng = np.random.RandomState(7)
+    n = (11, 8, 5)[lod]
+    for i in range(n):
+        t = i / (n - 1)
+        y = lerp(0.36, -0.47, t) * L
+        size = 0.13 + 0.20 * math.sin(math.pi * min(t * 0.92 + 0.10, 1.0)) ** 1.3
+        for side in (1, -1):
+            root, way = on_back(geo, y, side * (15 + 5 * math.sin(i * 2.1)), 0.93)
+            tip = root + unit(way * 0.95 + v3(side * 0.42, -0.45 - 0.35 * t, 0.10)) * size * rng.uniform(0.86, 1.12)
+            v, f, al, ac = leaf(root, tip, 0.34 * size, (0.35 * side, 1, 0), (6, 4, 2)[lod], (5, 3, 3)[lod], 0.10, 0.52, 0.72)
+            c = el.mix(np.array((0.20, 0.215, 0.19)), GLASS, st(0.0, 0.40, al)[:, None] if al.ndim else al) * (0.78 + 0.30 * al * (0.6 + 0.4 * ac))[:, None]
+            out.append((v, f, c, bone_at(y, L)))
+    return out
+
+
+def splinters(geo, lod):
+    """Quills, and among them splinters of glass bark it has worked in."""
+    L, out = geo["L"], []
+    rng = np.random.RandomState(11)
+    for i in range((190, 80, 30)[lod]):
+        y = rng.uniform(-0.50, 0.24) * L
+        ang = rng.uniform(-78, 78)
+        root, way = on_back(geo, y, ang, 0.95)
+        glass = rng.rand() < 0.34
+        long = (0.46 if glass else 0.60) * (0.55 + 0.45 * math.cos(math.radians(ang))) * (0.65 + 0.35 * st(0.24 * L, -0.10 * L, np.float64(y))) * rng.uniform(0.75, 1.15)
+        tip = root + unit(way * 0.62 + v3(0, -0.85, 0.05) + rng.normal(0, 0.10, 3)) * long
+        r = (0.020 if glass else 0.012) * (1.0, 1.4, 2.2)[lod]
+        v, f, al = sweep([root, lerp(root, tip, 0.5) + v3(0, 0, 0.03 * long), tip], [r, r * 0.8, r * 0.12], 3)
+        bands = 0.5 + 0.5 * np.sin(al * 13.0)
+        c = GLASS * (0.75 + 0.35 * al)[:, None] if glass else el.mix(np.array((0.055, 0.050, 0.050)), np.array((0.70, 0.66, 0.58)), (st(0.35, 0.65, bands) * (al > 0.2))[:, None])
+        out.append((v, f, c, bone_at(y, L)))
+    return out
+
+
+def ploughshare(geo, lod):
+    """Bands of plate over the back, each lapping the next, and the horned blade it opens the crust with."""
+    L, out = geo["L"], []
+    n, m = (11, 8, 6)[lod], (17, 11, 7)[lod]
+    horn = np.array((0.215, 0.160, 0.125))
+    for i in range(n):
+        y1 = lerp(0.41, -0.50, i / n) * L
+        y0 = lerp(0.41, -0.50, (i + 1.32) / n) * L
+        verts, c = [], []
+        for k in range(m):
+            ang = lerp(-86, 86, k / (m - 1))
+            low = abs(ang) / 86
+            for y, lift, crust in ((y1, 1.000, 0.0), (lerp(y1, y0, 0.72), 1.075, 0.22), (y0, 1.110, 0.95)):
+                p0, _ = on_back(geo, max(y, -0.49 * L), ang, lerp(lift, 0.985, low ** 6))   # its foot sinks into the hide
+                p0[1] = y + (0.030 * (k % 2) - 0.045 * low) * L / n * 3                       # a scalloped hem
+                verts.append(p0)
+                scute = 0.80 + 0.34 * (k % 2) + 0.10 * ((k * 7 + i * 3) % 5) / 5
+                c.append(lerp(horn * scute * (0.55 + 0.45 * crust), SALT * 0.92, crust * (1 - 0.65 * low)))
+        faces = []
+        for k in range(m - 1):
+            for j in range(2):
+                a, b2, d, e = k * 3 + j, k * 3 + j + 1, k * 3 + j + 4, k * 3 + j + 3
+                faces += [(a, b2, d), (a, d, e)]
+        out.append((np.array(verts), np.array(faces), np.array(c), bone_at(0.5 * (y0 + y1), L)))
+    at, sk = geo["at"], geo["sk"]
+    v, f, al, ac = leaf(at(0, 0.55, sk * 0.72), at(0, 1.30, sk * 0.02), sk * 1.30, geo["over"], (8, 5, 3)[lod], (7, 5, 3)[lod], 0.55, 0.62, 0.95)
+    out.append((v, f, np.array((0.060, 0.048, 0.042)) * (0.8 + 2.6 * st(0.80, 1.0, al))[:, None], "Head"))
+    return out
+
+
+dressed("paneback", panes, face_of="goat", tone=0.92, tall=1.30, body=1.30, depth=0.56, wide=0.205, hump=0.035, hump_at=0.02, rump=-0.02, muscle=1.02, leg=1.26, foot=1.25, neck=0.34, neck_up=18, neck_r=0.165, neck_r1=0.098, neck_bow=0.8, throat=1.1,
+        head=0.330, head_down=36, skull=0.080, ear=0.115, ear_w=0.040, ear_out=1.0, ear_up=0.10, ear_shape="round", tail=0.30, tail_r=0.030, tail_tuft=0.0, horns=None, iris=(0.16, 0.22, 0.18),
+        back=(0.105, 0.112, 0.100), flank=(0.235, 0.240, 0.205), belly=(0.47, 0.46, 0.38), legs=(0.120, 0.120, 0.105), face=(0.330, 0.330, 0.285), stripe=0.0, face_mask=0.0, throat_pale=0.35, muzzle_pale=0.5, hairy=0.45, feed="crown", run_kind="amble", run=0.7, stride=0.66, tris=6800, hoof=(0.10, 0.10, 0.095),
+        tufts=(T("breast", 40, 0.060, hang=0.8), T("skirt", 60, 0.055, hang=0.8)))
+dressed("needleback", splinters, **{**SMALL, **dict(face_of="marmot", tone=0.80, tall=0.19, body=1.62, depth=0.72, wide=0.330, rump=0.10, leg=1.20, foot=1.35, neck=0.13, neck_up=10, neck_r=0.235, neck_r1=0.170, head=0.470, head_down=22, skull=0.140, ear=0.110, ear_w=0.055, ear_shape="round", tail=0.26, tail_r=0.035, bushy=0.030, tail_up=20,
+        back=(0.060, 0.056, 0.056), flank=(0.125, 0.115, 0.108), belly=(0.42, 0.38, 0.33), legs=(0.070, 0.060, 0.056), face=(0.210, 0.190, 0.170), stripe=0.0, run_kind="bound", hairy=0.9, claws=0.055, iris=(0.05, 0.05, 0.045), nose=(0.05, 0.04, 0.04),
+        tufts=(T("cheek", 30, 0.110, lift=0.35), T("skirt", 60, 0.090, hang=0.4)))})
+beast("slantcat", face_of="cat", plan="cat", tone=0.96, tall=0.66, body=1.28, depth=0.390, wide=0.112, tuck=0.035, leg=1.06, foot=1.30, muscle=1.05, neck=0.225, neck_up=28, neck_r=0.115, neck_r1=0.084, head=0.232, head_down=14, skull=0.080, ear=0.135, ear_w=0.044, ear_out=0.55, ear_up=1.0, ear_back=0.1, ear_shape="point", ear_tip=0.8, tail=1.12, tail_r=0.020, tail_up=22,
+      tail_tuft=0.022, back=(0.400, 0.395, 0.350), flank=(0.560, 0.545, 0.480), belly=(0.80, 0.78, 0.71), stripe=0.5, dark=(0.060, 0.060, 0.062), pattern=2, pat_col=(0.130, 0.135, 0.130), pat_scale=1.7, hairy=0.40, run=1.7, tris=7200, face=(0.590, 0.570, 0.500), iris=(0.32, 0.46, 0.36), throat_pale=0.8, belly_line=0.30,
+      tufts=(T("cheek", 40, 0.060, lift=0.3), T("britch", 24, 0.040)))
+dressed("saltplough", ploughshare, face_of="boar", plan="hog", tall=0.70, body=1.62, depth=0.600, wide=0.235, hump=0.0, rump=-0.05, leg=1.18, foot=2.0, neck=0.150, neck_up=-4, neck_r=0.200, neck_r1=0.135, head=0.400, head_down=34, skull=0.094, ear=0.120, ear_w=0.036, ear_up=0.8, ear_out=0.7, ear_shape="point", tail=0.42, tail_r=0.030, tail_tuft=0.0, horns=None,
+        tone=1.0, back=(0.34, 0.27, 0.235), flank=(0.38, 0.300, 0.265), belly=(0.56, 0.440, 0.390), legs=(0.200, 0.150, 0.130), face=(0.300, 0.230, 0.200), dark=(0.085, 0.060, 0.052), stripe=0.0, bare=True, hairy=0.0, throat_pale=0.3, nose=(0.20, 0.115, 0.100), hoof=(0.10, 0.080, 0.070), run_kind="amble", run=0.8, stride=0.60, tris=6400, tufts=())
+beast("panrunner", **{**HOUND, **dict(face_of="fox", tone=0.96, tall=0.50, body=0.98, depth=0.345, wide=0.102, tuck=0.045, leg=0.80, foot=1.30, neck=0.27, neck_up=44, neck_r=0.092, neck_r1=0.068, head=0.300, head_down=16, skull=0.068, ear=0.350, ear_w=0.092, ear_up=1.0, ear_out=0.62, ear_back=0.05, ear_shape="point", ear_cup=0.55, ear_low=0.62, ear_in=(0.62, 0.40, 0.34),
+      tail=0.72, tail_r=0.014, bushy=0.030, tail_up=8, tail_dark=0.9, back=(0.62, 0.555, 0.480), flank=(0.76, 0.700, 0.620), belly=(0.86, 0.83, 0.77), legs=(0.200, 0.165, 0.145), sock=0.9, dark=(0.050, 0.044, 0.042), stripe=0.0, face=(0.78, 0.710, 0.620), face_mask=0.0, throat_pale=0.9, hairy=0.7, tris=6200, run=1.7, iris=(0.42, 0.20, 0.05), marks=None,
+      tufts=(T("cheek", 34, 0.070, wide=0.18, lift=0.30), T("tail", 60, 0.080, lift=0.3), T("britch", 20, 0.040)))})
+feathered("mirrorstilt", tall=1.12, body=0.36, deep=0.150, wide=0.135, tilt=14, neck=0.46, neck_up=76, neck_r=0.030, neck_r1=0.019, curve=1.5, head=0.060, bill=0.215, bill_r=0.0135, bill_down=-0.42, bill_hook=-0.6, bill_wide=1.9, leg=0.86, leg_r=0.0075, foot=0.080, web=True, span=1.75, chord=0.200, hand=0.54, point=0.55, tail=0.13, tail_w=0.040, wing_long=1.10, crest=0.10,
+          back=(0.185, 0.225, 0.285), breast=(0.83, 0.84, 0.85), belly=(0.86, 0.86, 0.86), neck_c=(0.80, 0.82, 0.84), head_c=(0.235, 0.280, 0.340), bill_c=(0.055, 0.050, 0.060), leg_c=(0.44, 0.115, 0.190), wing_c=(0.205, 0.255, 0.325), tip_c=(0.045, 0.050, 0.065), under=(0.74, 0.77, 0.80), edge_c=(0.70, 0.74, 0.78), crest_c=(0.44, 0.115, 0.190), bill_tip=(0.60, 0.21, 0.26), bill_at=0.70,
+          beats=0.44, fly_neck=(-60, -10, 66), tris=3000, iris=(0.50, 0.10, 0.09), tone=0.95, scallop=0.030, tail_n=7)
+
+
 def main():
     names = sys.argv[sys.argv.index("--") + 1:] if "--" in sys.argv else list(BEASTS)
     for name in names:

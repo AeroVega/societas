@@ -878,7 +878,13 @@ std::shared_ptr<Snapshot> build_snapshot(const Simulation &sim, uint64_t version
         }
         // Build the lake & inland sea GPU texture (RGBAH) whenever drainage changes.
         const Drainage &drain = sim.society_world().drainage();
-        const uint64_t lake_key = drain.built() ? (drain.fingerprint() | 1u) : 0u;
+        std::vector<int32_t> beds;  // (where a mirror basin arose the ground is level for good)
+        uint64_t beds_key = 0;
+        for (const wonders::Region &r : so.wonders.regions) {
+            beds.insert(beds.end(), r.floor.begin(), r.floor.end());
+            if (!r.floor.empty()) fnv1a(beds_key, r.floor.data(), r.floor.size() * sizeof(int32_t));
+        }
+        const uint64_t lake_key = drain.built() ? ((drain.fingerprint() ^ beds_key) | 1u) : 0u;
         if (lake_key == 0u) {
             s->texture_lake.clear();
             s->texture_lake_key = 0;
@@ -891,7 +897,7 @@ std::shared_ptr<Snapshot> build_snapshot(const Simulation &sim, uint64_t version
             } else {
                 const HexGrid &g = *s->grid;
                 auto water = std::make_shared<LakeWater>(
-                    build_lake_water(g, sim.society_world().elevation(), drain, sim.params().radius_km));
+                    build_lake_water(g, sim.society_world().elevation(), drain, sim.params().radius_km, beds));
                 s->texture_lake = pack_lake_texture(g, s->elevation, drain, *water, texels);
                 s->lake_water = std::move(water);
                 s->texture_lake_key = lake_key;

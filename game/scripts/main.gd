@@ -17,6 +17,7 @@ var rig: CameraRig
 var sun_light: DirectionalLight3D
 var _land_contact: MeshInstance3D
 var sky_life: SkyLife            # birds by day, fireflies after dark
+var wonders := WondersView.new() # the legendary biomes, if the world has any (scripts/wonders_view.gd)
 var beast_view: BeastView        # the legendary beasts, if the world has any, near the camera
 var wildlife: WildlifeView       # the animals near the ground
 var falls_view: FallsView        # the water, foam and mist of the waterfalls close by
@@ -232,6 +233,7 @@ func _ready() -> void:
 	sky_life = SkyLife.new()
 	sky_life.setup(self)
 	world_root.add_child(sky_life)
+	wonders.setup(self)
 	beast_view = BeastView.new()
 	beast_view.setup(self)
 	world_root.add_child(beast_view)
@@ -363,6 +365,7 @@ func _ready() -> void:
 func _exit_tree() -> void:
 	if Game.settings_changed.is_connected(_on_settings_changed):
 		Game.settings_changed.disconnect(_on_settings_changed)
+	wonders.finish()
 	if journey:
 		journey.stop()
 	if _society_task >= 0:
@@ -2152,6 +2155,7 @@ func _sync_lighting_and_globals(sun: Vector3, day_night: float) -> void:
 	RenderingServer.global_shader_parameter_set("u_zoom_blend", zoom_blend)
 	RenderingServer.global_shader_parameter_set("u_planet_time", 0.0 if Game.settings.reduce_motion else flow_time)
 	if globe:
+		wonders.update()
 		globe.set_horizon_altitude(altitude)
 		globe.update_horizon_cull(eye)
 	if air:

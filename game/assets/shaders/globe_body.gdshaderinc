@@ -4,6 +4,7 @@
 
 #include "res://assets/shaders/globe_common.gdshaderinc"
 #include "res://assets/shaders/planet_surface.gdshaderinc"
+#include "res://assets/shaders/wonders.gdshaderinc"
 
 varying vec4 v_pack_a;     // elevation, temperature, precipitation, ice
 varying vec3 v_pack_b;     // wind east, annual precipitation, seasonal ice range
@@ -206,6 +207,16 @@ void fragment() {
 				charted ? (pan ? (relief.pan - 0.5 + ragged) * 28.0 : relief.lake_km) : ((pan ? v_lake.a * 4.0 : v_lake.a) - 0.5 + ragged) * 28.0, charted ? 34.0 * max(relief.lake_km, 0.0) : v_lake.r - v_elev,
 				vec4(v_lake.rgb, pan ? 0.25 : 1.0), land,
 				col, final_nw, rough, spec);
+		}
+
+		if (wonder_count > 0) {
+			WonderLook look = WonderLook(col, final_nw, rough, spec, vec3(0.0));
+			paint_wonder(up, view_ws, vec2(0.0), length(fwidth(up)) * radius_m * 0.7, 0.0, 0.0, max(ice, snow_lies), v_air, land, look);
+			col = look.colour;
+			final_nw = look.normal_ws;
+			rough = look.rough;
+			spec = look.spec;
+			emit += look.emit;
 		}
 
 		// Erupting provinces: dark basalt + HDR lava fissures that bloom softly at night.

@@ -85,6 +85,11 @@ public:
     godot::Array beast_traces_near(const godot::Vector3 &direction, double within_km) const;
     godot::Array beasts_everywhere() const;   // for developer mode
     void place_beast(const godot::String &kind, const godot::Vector3 &direction);
+    // Legendary biomes, for drawing (sim_wonders.cpp). `wonder_maps` may be asked from a worker thread.
+    int64_t wonder_key() const;
+    godot::Array wonder_maps(int size) const;
+    double wonder_flood(const godot::Vector3 &direction) const;
+    godot::Array wonder_ties() const;   // for developer mode
     // Circles on the ground where no scenery stands (a cave's mouth in a forest): unit directions and radii.
     // The view that sets them raises the scenery's clearance count (scenery_view.gd).
     void keep_clear(const godot::PackedVector3Array &centres, const godot::PackedFloat64Array &radii_km);

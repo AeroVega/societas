@@ -349,7 +349,8 @@ func add_surface_material(m: ShaderMaterial) -> void:
 			"region_angle", "region_cut", "region_dim", "region_ring", "lava_sites", "lava_count", "lava_reach",
 			"open_world", "life_grow", "hard_age_shown", "data_marks", "marks_on", "relief_chart", "relief_waters", "worn_land", "paint_noise", "relief_chart_on",
 			"society_on", "culture_tex_on", "known_on", "lake_on", "tile_cover_on", "air_tex_on",
-			"forecast_map", "forecast_ramp", "forecast_style", "forecast_steps", "forecast_sea_only", "forecast_on"]:
+			"forecast_map", "forecast_ramp", "forecast_style", "forecast_steps", "forecast_sea_only", "forecast_on",
+			"wonder_count", "wonder_heart", "wonder_east", "wonder_state", "wonder_map"]:
 		var v = _smooth_material.get_shader_parameter(key)
 		if v != null:
 			m.set_shader_parameter(key, v)

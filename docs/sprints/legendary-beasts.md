@@ -39,6 +39,8 @@ They were recorded at a fixed frame rate. They show what is drawn, not how smoot
 
 ## Rarity
 
+> **Changed on December 28, 2026.** Every habitable planet now has two or three kinds alive when its first people arrive. See [how one comes to be](../legendary-beasts.md#how-one-comes-to-be). The odds below are the first version's, and still describe the draws that fill a planet's past.
+
 Merging the technology web did not move these numbers: 64 of the planets, measured again, gave exactly the same result.
 
 Measured with the planets a new game really makes (the default climate and grid), not with small test worlds. For each planet the natural history was drawn 400 times over.
@@ -172,7 +174,7 @@ Each frame result is the mean of two passes of 400 frames, taken in turn, with t
 
 **Worth judging:**
 
-- Is about one world in twelve rare enough? `arise_per_myr` in `kRules` sets it.
+- Two or three kinds on every world: are they still a surprise? `kFewestKinds` and `kMostKinds` in `legends.h` set it.
 - Do the words in the Chronicle give too much away, or too little?
 - Does time stopping for a first sighting feel right, or should it pass in silence?
 - Is each kind recognisable before you are told what it is?

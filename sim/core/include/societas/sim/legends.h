@@ -98,6 +98,8 @@ constexpr int kMaxPatches = 6;         // the largest homes of each kind that ca
 constexpr double kPatchGrowth = 3.0;   // a home this many times the least counts as full-sized
 constexpr double kMaxPatchRate = 2.0;  // and a larger one makes at most this many times more
 constexpr double kMinBodyScale = 0.55; // a world that would shrink it further has none
+constexpr int kFewestKinds = 2, kMostKinds = 3;  // kinds alive when the first people come, on a planet with homes for them
+constexpr double kRelictRoom = 8.0;    // the animals a home too small for a lineage to like must still feed
 constexpr int kLeastBreeders = 3;      // fewer animals than this find no mates
 constexpr double kFossilChance = 0.3;  // a lost lineage leaves bones where people could one day find them
 constexpr double kFossilFind = 0.004;  // a year, for a settlement on or beside them
@@ -284,7 +286,8 @@ private:
 // How large a kind grows on this planet, relative to Earth.
 double body_scale(int kind, double gravity_g, double air);
 
-// The eons before the people: which kinds arose, where and when, and which still live. Pure: the same world
+// The eons before the people: which kinds arose, where and when, and which still live. Two or three kinds do on a
+// planet with homes for them; fewer, or none, where it has not. Nothing keeps them alive after that. Pure: the same world
 // and seed give the same past. `coarse` is the grid `eon.arrival_myr` is on. Fills an empty State.
 // `luck`: another roll of the same planet's dice, for measuring the odds (the game's is always 0).
 void live_through_the_ages(State &st, SocietyWorld &world, const Habitats::Homes &homes, const EonHistory &eon, const HexGrid &coarse,

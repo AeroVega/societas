@@ -2252,6 +2252,8 @@ void Simulation::emerge() {
     // clock starts at zero at the homeland's spring, a year of four seasons.
     era_years_ = 0.0;
     begin_society(society_, society_world_, species_, 0.0, 1.0, 0.0);
+    wonders::arise(society_.wonders, society_world_, eon_, time_years_);  // before the animals, some of which live nowhere else
+    society_world_.set_wonders(society_.wonders);
     populate_wildlife(true);
     {
         // Legendary beasts: what the eons made, out of the final planet (stepping through the ages and
@@ -2375,6 +2377,7 @@ void Simulation::build_society_world() {
         society_world_.set_roads(roads);
     }
     society_world_.set_storms(storms_);
+    society_world_.set_wonders(society_.wonders);  // Legendary biomes: the ground they hold
     sync_powers(society_, society_world_);  // Powers That Grow: great springs and passes
     living::sync_living(society_, society_world_, era_years_);  // Living Resources: the wild ranges on this world
     settle_known_land(society_, society_world_);  // planetwide: the known land's counts on this world

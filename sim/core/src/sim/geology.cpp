@@ -151,7 +151,8 @@ void Society::save_phase4(ByteWriter &w) const {
     }
 }
 
-bool Society::load_phase4(ByteReader &r, int cells) {
+bool Society::load_phase4(ByteReader &r, int cells, uint32_t version) {
+    const int kinds = version >= 67 ? kKinds : kLodestone + 1;  // (67: glasswood)
     uint8_t rule = 0;
     if (!r.get(rule) || rule > 1) return false;
     ore_rule = rule;
@@ -174,7 +175,7 @@ bool Society::load_phase4(ByteReader &r, int cells) {
                 return false;
         }
         if (mask & 2u) {
-            for (int k = kOldKinds; k < kKinds; ++k) {
+            for (int k = kOldKinds; k < kinds; ++k) {
                 if (!r.get(g.econ.stock[k]) || !std::isfinite(g.econ.stock[k]) ||
                     !r.get(g.econ.grown[k]) || !std::isfinite(g.econ.grown[k]))
                     return false;

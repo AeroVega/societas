@@ -248,6 +248,7 @@ Relief terrain_relief(vec3 up, float mesh_km) {
 
 	float inland = smoothstep(-2.0, 34.0, max(-shore, g.r / 12.0));
 	float raised = max(r.strength, 0.55) * smoothstep(0.0, 90.0, g.r);
+	raised *= 1.0 - 0.94 * smoothstep(0.25, 0.70, r.pan);   // a pan's bed is level (lake_ground in lake_water.cpp)
 	float tall = clamp(g.r, 0.0, 3400.0);
 	// Broad swells, which no stream made.
 	float swell = raised * inland * (20.0 + 0.060 * tall);

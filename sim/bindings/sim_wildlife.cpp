@@ -166,7 +166,7 @@ Tiling tiling_of(const wild::Species &sp) {
 
 Air air_of(const wild::Species &sp) {
     const std::string id = sp.id;
-    if (id == "greygoose" || id == "stiltwader") return Air::Lifts;
+    if (id == "greygoose" || id == "stiltwader" || id == "mirrorstilt") return Air::Lifts;
     if (id == "cliffwing" || id == "bonecrest") return Air::Soars;
     if (id == "seedflock") return Air::Swirls;
     return Air::None;
