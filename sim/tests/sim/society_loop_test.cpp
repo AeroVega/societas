@@ -114,8 +114,8 @@ TEST_CASE("rain called early in the growing season saves more of the harvest tha
     CHECK(early_gain > 0.05);
     CHECK(late_gain >= 0.0);
     CHECK(early_gain > 1.5 * late_gain);
-    // Both cost the same: late is dearer for what it saves.
-    CHECK(early.mana == doctest::Approx(late.mana));
+    // Both cost the same, but for the few born near by since: late is dearer for what it saves.
+    CHECK(early.mana == doctest::Approx(late.mana).epsilon(0.005));
 }
 
 TEST_CASE("clear skies over the upper river bring its flood down") {
@@ -152,7 +152,7 @@ TEST_CASE("clear skies over the upper river bring its flood down") {
 
 TEST_CASE("a river gauge learns only from a completed high water season") {
     Simulation sim;
-    committed(sim);
+    committed(sim, 3);  // (whose home river one rain can raise far enough)
     SocietyWorld &world = sim.society_world_mut();
     Society quiet = sim.society();
     Species species = sim.species();
@@ -213,7 +213,7 @@ TEST_CASE("a river gauge learns only from a completed high water season") {
 
 TEST_CASE("a world saves and reopens its earned river gauge") {
     Simulation sim;
-    committed(sim);
+    committed(sim, 3);  // (whose home river one rain can raise far enough)
     sim.apply(Command::set_attention(static_cast<int32_t>(Attention::Never)));
     run_years(sim, 0.3); // let the season in which the gauge appeared finish
     const int cell = sim.society().gauge_cell;

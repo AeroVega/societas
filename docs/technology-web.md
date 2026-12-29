@@ -1,6 +1,6 @@
 # The technology web
 
-**Status: approved in direction by Connie on December 25, 2026. [Phase 1](#phase-1-as-built), [four new entries](#four-new-entries), [Phase 2](#phase-2-as-built), [Phase 3](#phase-3-as-built) and [Phase 4](#phase-4-as-built) are built, played by their authors, and wait for Connie's judgement.** The proposal was written on December 24, 2026, against commit `90c1b2e`. Its account of "today's game" describes the game before phase 1.
+**Status: approved in direction by Connie on December 25, 2026. [Phase 1](#phase-1-as-built), [four new entries](#four-new-entries), [Phase 2](#phase-2-as-built), [Phase 3](#phase-3-as-built) and [Phase 4](#phase-4-as-built) are built, played by their authors, and wait for Connie's judgement. [Phase 5](#phase-5-as-built) is built and in review.** The proposal was written on December 24, 2026, against commit `90c1b2e`. Its account of "today's game" describes the game before phase 1.
 
 This proposal replaces fourteen hand-written practices with a web that can hold hundreds, in which what a society becomes follows from its land, its past and whom it meets. It comes with:
 
@@ -8,7 +8,7 @@ This proposal replaces fourteen hand-written practices with a web that can hold 
 - a [first draft of the web as data](technology-web/web.toml): 81 entries, 119 routes;
 - a [design tool](../tools/technology-web.py) that checks the draft for dead ends and runs its rules on small paper worlds.
 
-**Contents:** [Connie's decisions](#connies-decisions) · [Phase 1 as built](#phase-1-as-built) · [Four new entries](#four-new-entries) · [Phase 2 as built](#phase-2-as-built) · [Phase 3 as built](#phase-3-as-built) · [Phase 4 as built](#phase-4-as-built) · [In short](#in-short) · [What the player gets](#what-the-player-gets) · [What today's game does](#what-todays-game-does) · [How the web works](#how-the-web-works) · [Three peoples](#three-peoples-one-beginning) · [Resources](#resources) · [Speed, saves and determinism](#speed-saves-and-determinism) · [Sandbox and Chronicles](#sandbox-and-chronicles) · [The hard decisions](#the-hard-decisions) · [Roadmap](#roadmap) · [Limits](#limits-of-this-work)
+**Contents:** [Connie's decisions](#connies-decisions) · [Phase 1 as built](#phase-1-as-built) · [Four new entries](#four-new-entries) · [Phase 2 as built](#phase-2-as-built) · [Phase 3 as built](#phase-3-as-built) · [Phase 4 as built](#phase-4-as-built) · [Phase 5 as built](#phase-5-as-built) · [In short](#in-short) · [What the player gets](#what-the-player-gets) · [What today's game does](#what-todays-game-does) · [How the web works](#how-the-web-works) · [Three peoples](#three-peoples-one-beginning) · [Resources](#resources) · [Speed, saves and determinism](#speed-saves-and-determinism) · [Sandbox and Chronicles](#sandbox-and-chronicles) · [The hard decisions](#the-hard-decisions) · [Roadmap](#roadmap) · [Limits](#limits-of-this-work)
 
 ## Connie's decisions
 
@@ -145,6 +145,25 @@ Geological ore provinces replace the 155 km cube hash on new worlds, rare materi
 - **Honest start picker and UI (`start.cpp`, `trade_view.gd`, `palette.gd`, `globe_common.gdshaderinc`).** The start picker's *Stone and ore* line reports nearby ores, missing copper and ores within wider trading reach (650 km). In live Sandbox play on seed 7 (run to year 453), the start picker reported *Near the homeland: iron. Copper lies within trading range. Within wider reach: copper and lead.*, all 11 minerals and 19 goods appeared cleanly in the resource tools, land inspection and globe trade view (202 groups, 277 open routes).
 
 **Limits.** One of three allowed tuning rounds is used. Dedicated ground models for deep shafts and obsidian quarries, and Chronicles fog descriptions for undiscovered ores (*a green stone*, *a stone that always turns to face the same way*), are not built yet.
+
+## Phase 5 as built
+
+Four practices and one new ability give living without fields more to stand on, and let peoples parted by the sea find each other. Save version is 66; earlier saves still load. The evidence, the limits and a playtest guide are in the [Phase 5 report](sprints/phase-5-food-sea-reunion.md).
+
+| Practice | Who works it out | What it does |
+|---|---|---|
+| Smoke-houses | A place whose meat or fish spoils, or who went hungry living from the wild; it needs timber | Meat, fish and game spoil half as fast. A place that does not farm stores half as much again. |
+| Kitchen gardens | A settled village that does not farm, with a crop near | A little crop beside its living, at most a quarter of its people's food. It stays a foraging or herding village. |
+| Milking and felt | Herders who went hungry, or herd through long cold winters | A fifth more food from the herd, and warmer felt homes. Herding holds better against farming. |
+| Sewn-plank ships | Boat builders with a loom or a good hull who carry goods or see land across the water; taught, not copied by sight | Voyages reach 30% farther than without, carry more people and goods, and lose fewer. |
+
+- **Choice stays local.** A farming village that hears of smoke-houses or gardens knows them and does not use them. Without timber, seed, herds or a shore, the page says what is missing.
+- **Voyages of contact (`peoples.cpp`).** A sailing port sometimes sends a ship to another people's shore within its reach: one chance in ten a year for each sailing people, at most three voyages a year on a planet. It prefers peoples lost or never met and skips those at war. The contact stays current while ships keep going, for 40 years after the last. Over it, ways are heard at half the pace of a traded road. Raids and war seasons never cross it.
+- **Reunion.** Near kin (one came from the other, or both from the same parent) meet again when they have been out of touch for at least 200 years: since they last reached each other, or since they parted if they never have. A people has at most one reunion: after it has met kin again, later returns simply reopen the way. The Record gives the years apart, the distance and how well they understand each other. Every people descends from the first, so wider kinship does not count, and strangers who lose touch and return are not reunited.
+- **Watched and unwatched.** Voyages run in the native yearly step from the peoples' own ports, not from the view.
+- **Crafts employ people.** In a farming village, canals, granaries, pottery, the wheel, roads, terraces, iron and looms now let a farmer's work feed more, as the plough and the metals already did. The hands this frees go to the village's crafts, up to 8% of its people for each hand those crafts take and at most 60%. Those left on the fields can still grow 1.3 rations a head where the land allows, which is a plain farm's harvest and what full births need. Makers add timber, fibre, salt and wool for their own village. The share is worked out from what the village uses and is not saved. A village's page says how many live by crafts and trade.
+
+**Not built** from the catalogue: sea gardens, pack saddles, swell lore, and framed or nailed ships. Camps do not show smoke-house or garden models.
 
 ## In short
 
@@ -525,11 +544,11 @@ Each phase is useful alone and ends in something to judge. Phases 1 to 3 decide 
 | **2. A memory with causes** (built, to be judged) | Permanent annals; "why here", "why not here" and "where from" for each place | A player can explain one discovery and one refusal without help |
 | **3. The world beyond the view** (built, to be judged) | Learning, contact and parting run between regions, on and off screen. Farming becomes local. | A watched and an unwatched world develop alike |
 | **4. Land, ore and long roads** (built, to be judged) | Geological provinces, truly scarce materials, deposits that run out, tin, obsidian and lodestone; worth for weight, resale and wanting for standing | No blocks are measurable, a scarce good crosses a continent through at least five towns, and a centre of influence moves in some worlds |
-| **5. Food, sea and reunion** | Gardens, smoke-houses, herds and navigation; voyages of contact; reunion entries | Some societies thrive for millennia without farms, and two related peoples meet again |
+| **5. Food, sea and reunion** (built, in review) | Gardens, smoke-houses, herds and navigation; voyages of contact; reunion entries | Some societies thrive for millennia without farms, and two related peoples meet again |
 | **6. Counting, credit and rule** | Calendars, records, money, schools and keepers; institutions that defend themselves | The same land gives different forms of rule in different worlds |
 | **7. Towns, health and power** | Sanitation, contagion through trade, mills, furnaces, pumps | A town's growth and an epidemic can both be traced to causes |
 
-**Recommended next step: phase 5 (food, sea and reunion), once Connie has judged phases 1 to 4.** The first four entries of phase 5 (weirs, tended wild land, outriggers, star paths) are already built. Art for new entries should follow in each phase and not wait for the end.
+**Recommended next step: judge phase 5 in play, then choose the first slice of phase 6** from the [Phase 5 report](sprints/phase-5-food-sea-reunion.md#phase-6-handoff). Art for new entries should follow in each phase and not wait for the end.
 
 **Main risks:** differences too subtle to notice, too much to read, and tuning that never ends. Each phase should be limited to three tuning rounds, as in the [sprint rules](sprints/README.md#shared-direction-for-future-sprints), and be judged by watching a world, not only by numbers.
 

@@ -5,7 +5,7 @@
 global uniform vec3 u_air_e;
 global uniform vec3 u_air_n;
 global uniform vec3 u_air_at;    // x, z: the camera's place over the cloud map (wind included); y: its height over the ground looked at
-global uniform vec4 u_air_mood;  // cloud cover, storm, dust, mist: each 0..1
+global uniform vec4 u_air_mood;  // cloud cover, storm, dust, mist: each 0..1; negative cover hides clouds even in storms
 // The weather the player sent, or a drought: it has a place and an edge (air_view.gd).
 global uniform vec4 u_air_area;  // its middle from the camera (km along u_air_e and u_air_n), its radius (km), how far it has come, 0..1
 global uniform vec4 u_air_look;  // the cloud within it, the rain within it, rain of no cast's own, and nothing
@@ -80,7 +80,9 @@ float air_amount(vec2 km) {
 }
 float air_raining(vec2 km) { return max(max(u_air_look.z, u_air_look.y * air_area(km)), air_storm(km).g); }
 
-bool air_has_storms() {
+bool air_has_clouds() {
+	if (u_air_mood.x < 0.0) return false;
+	if (u_air_mood.x > 0.01 || u_air_area.w > 0.0) return true;
 #ifdef AIR_FIELD
 	return field_at.w > 0.0;
 #else
@@ -103,7 +105,7 @@ float air_cover(vec2 km, float lod) {
 // The share of the sun the clouds let through to a point of the air frame.
 float air_sunlit(vec3 p, vec3 sun) {
 	float base = air_shadow_base();
-	if (p.y > base + 0.5 || (u_air_mood.x <= 0.01 && u_air_area.w <= 0.0 && !air_has_storms())) return 1.0;
+	if (p.y > base + 0.5 || !air_has_clouds()) return 1.0;
 	vec2 q = p.xz + sun.xz * ((base + 0.3 - p.y) / max(sun.y, 0.12));
 	float c = air_cover(q, 0.0);
 	float amount = air_amount(q) * 0.78;
@@ -165,6 +167,7 @@ vec3 air_sky(vec3 d, vec3 s, vec3 tint) {
 vec3 air_reflected(vec3 d, vec3 s, vec3 from, float lod) {
 	d = normalize(vec3(d.x, max(d.y, 0.035), d.z));
 	vec3 col = air_sky(d, s, vec3(1.0)) * (1.0 - 0.45 * u_air_mood.y);
+	if (u_air_mood.x < 0.0) return col;
 	float reach = (air_cloud_base() + 0.4 - min(from.y, 1.0)) / (d.y + 0.03);
 	vec2 q = from.xz + d.xz * reach;
 	float c = air_cover(q, lod);

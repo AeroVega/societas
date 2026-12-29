@@ -21,6 +21,10 @@ var _path := {}
 var _anchors := PackedVector3Array()
 var _exaggeration := -1.0
 var _close := false
+var _planet := -1
+var _record := -1
+var _landing := {}
+var _landed_ms := 0
 
 # Immediate landing cue state (triggered only on live actions, never on load).
 var _planet := -1
@@ -235,6 +239,9 @@ func _draw() -> void:
 	var points := PackedVector2Array()
 	for at in _anchors:
 		points.append(view._screen_point(camera, at))
+	if not _landing.is_empty():
+		_draw_rain(points, float(Time.get_ticks_msec() - _landed_ms) / LANDING_MS)
+		return
 	var wet: bool = _path.rain
 	var reduced := UiMotion.reduced()
 	var phase := 0.0 if reduced else fmod(Time.get_ticks_msec() / 2300.0, 1.0)

@@ -569,8 +569,8 @@ void apply(Ctx &x, const storm_lore::Due &due, ApplyCache &cache) {
         lose_people(s, *g, dead, 0.0);
         cache.people_pop[g->people] -= dead;
     }
-    if (d.severity > 0.1) g->culture.need[culture::kGranaries] += static_cast<float>(0.2 * d.severity);
-    if (d.severity > 0.2) g->culture.need[culture::kMasonry] += static_cast<float>(0.2 * d.severity);
+    if (d.severity > 0.1) g->culture.trouble(culture::kGranaries, 0.2 * d.severity);
+    if (d.severity > 0.2) g->culture.trouble(culture::kMasonry, 0.2 * d.severity);
 
     if (d.crop > 0.0 || d.catch_ > 0.0) {
         storm_lore::Hit *h = nullptr;

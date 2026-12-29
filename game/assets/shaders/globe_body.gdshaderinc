@@ -4,6 +4,7 @@
 
 #include "res://assets/shaders/globe_common.gdshaderinc"
 #include "res://assets/shaders/planet_surface.gdshaderinc"
+#include "res://assets/shaders/wonders.gdshaderinc"
 
 varying vec4 v_pack_a;     // elevation, temperature, precipitation, ice
 varying vec3 v_pack_b;     // wind east, annual precipitation, seasonal ice range
@@ -117,13 +118,6 @@ void vertex() {
 	v_lake = lk;
 }
 
-// The shore and the edge of the ice run straight from cell to cell, which from afar draws the grid's
-// teeth. This wanders them to either side by up to about half a cell (-1 to 1).
-float edge_wander(vec3 up) {
-	vec3 q = up * plate_radius_km;
-	return (value_noise(q / 62.0) + 0.55 * value_noise(q / 27.0 + 5.3) + 0.25 * value_noise(q / 12.0 + 2.1)) * (2.0 / 1.8) - 1.0;
-}
-
 void fragment() {
 	vec3 up = normalize(sphere_dir);
 	vec3 life_here = life_front(v_life, up);
@@ -133,21 +127,25 @@ void fragment() {
 
 	vec3 east = east_at(up);
 	vec3 north = cross(up, east);
-	vec3 fine = chart_relief(up, east, north);  // craters, cones and valleys finer than the cells
-	float elev = v_elev + fine.z;
+	float elev = v_elev;
 	float ice = season_ice(v_ice, v_season, up);
-	float shore_m = 40.0 * length(v_slope);  // the height the ground gains over the way the shore may wander
-	bool by_shore = abs(elev - ocean_level) < shore_m;
-	bool by_ice = ice > 0.02 && ice < 0.98;
-	if (by_shore || by_ice) {
-		float wander = edge_wander(up);
-		if (by_shore) elev += wander * (1.0 - smoothstep(20.0, 150.0, abs(fine.z))) * shore_m * (1.0 - smoothstep(0.5, 1.0, abs(elev - ocean_level) / max(shore_m, 1e-3)));
-		if (by_ice) ice = smoothstep(0.32, 0.68, ice + 0.42 * wander * (1.0 - pow(abs(2.0 * ice - 1.0), 4.0)));
-	}
+	float snow_lies = ice;
+	float pack_raw = ice;
+	if (ice > 0.02 && ice < 0.98) ice = smoothstep(0.32, 0.68, ice + (0.36 * edge_wander(up) + 0.55 * relief_noise(up * radius_m * 0.001 / 380.0).x) * (1.0 - pow(abs(2.0 * ice - 1.0), 4.0)));
+	bool charted = relief_chart_on > 0.0;   // (off only until the planet's chart is drawn)
+	Relief relief;
 	float above = elev - ocean_level;
 	float land = clamp(above / max(fwidth(above), 1e-3) + 0.5, 0.0, 1.0);
-	vec2 slope = v_slope + fine.xy;
-	vec3 macro_nw = normalize(up - exaggeration * 1e-3 * (slope.x * east + slope.y * north));
+	vec3 macro_nw = normalize(up - exaggeration * 1e-3 * (v_slope.x * east + v_slope.y * north));
+	if (charted) {
+		relief = terrain_relief(up, 0.0, 0.0);
+		land = relief_land(relief);
+		above = relief_above(relief, land);
+		// (low down the open sea has its cells' depth, as the streamed ground beside it has)
+		if (land < 0.5) above = mix(min(v_elev - ocean_level, -1.0), above, smoothstep(130.0, 340.0, length(VERTEX) * radius_m * 0.001));
+		elev = ocean_level + above;
+		macro_nw = relief_normal(up, relief, exaggeration);
+	}
 	vec3 view_ws = normalize((INV_VIEW_MATRIX * vec4(VIEW, 0.0)).xyz);
 
 #ifdef TRUE_COLOUR_ONLY
@@ -169,17 +167,40 @@ void fragment() {
 	{
 #endif
 		float cam_d_km = length(VERTEX) * radius_m * 0.001;
-		PlanetSurface surf = evaluate_true_colour_surface(
-			up, macro_nw, view_ws, land, elev, elev, v_annual_t, v_rain, ice,
-			v_current, vec2(v_wind_u, v_wind_v), v_air, life_here, v_society, vec2(0.0), 0.0,
-			0.0, ground_mix_far(v_ground, ground_on), 0.0, -1
-		);
-		col = regional_colour(surf.albedo, up, macro_nw, land, above, ice, cam_d_km);
-		final_nw = surf.normal_ws;
-		rough = surf.roughness;
-		spec = surf.specular;
-		ao = surf.ao;
-		orbit_look(up, macro_nw, land, above, ice, barren(life_here.x), cam_d_km, col, final_nw, rough, spec);
+		float drawn = charted ? land : 0.0;   // land painted from the chart
+		float own = charted ? 0.0 : land;
+		// Charted land fully replaces the old surface. At a shoreline the
+		// fractional coverage still needs the ocean underneath.
+		col = vec3(0.0);
+		if (drawn < 1.0) {
+			PlanetSurface surf = evaluate_true_colour_surface(
+				up, macro_nw, view_ws, own, elev, elev, v_annual_t, v_rain, ice,
+				v_current, vec2(v_wind_u, v_wind_v), v_air, life_here, v_society, vec2(0.0), 0.0,
+				0.0, ground_mix_far(v_ground, ground_on), 0.0, -1
+			);
+			col = regional_colour(surf.albedo, up, macro_nw, own, above, ice, cam_d_km);
+			final_nw = surf.normal_ws;
+			rough = surf.roughness;
+			spec = surf.specular;
+			ao = surf.ao;
+			orbit_look(up, macro_nw, own, above, ice, pack_raw, v_annual_t, barren(life_here.x), cam_d_km, col, final_nw, rough, spec);
+		}
+		if (drawn > 0.0) {
+			vec3 ground, lie;
+			float snow, ground_rough;
+			float grown = smoothstep(0.02, 0.55, life_here.y) * life_shown(life_here.x, 30.0);
+			snow_lies = max(snow_lies, smoothstep(60.0, -40.0, v_elev - ocean_level) * smoothstep(1.0, -3.0, v_annual_t));
+			paint_far_land(up, relief, v_annual_t, v_rain, snow_lies, grown, grown * smoothstep(700.0, 1500.0, v_rain),
+				vec4(v_ground.rgb, ground_on), ground, snow, ground_rough, lie);
+			ground = with_society(ground, 1.0 - snow, v_society);
+			ground = far_rivers(ground, up, relief, snow, cam_d_km, 240.0);
+			drawn = mix(drawn, 1.0, smoothstep(0.5, 0.9, min(ice, snow)));   // (snow runs on from the shore over the ice: no line between them)
+			col = mix(col, ground, drawn);
+			final_nw = normalize(mix(final_nw, normalize(macro_nw - 0.012 * lie), drawn));
+			rough = mix(rough, ground_rough, drawn);
+			spec = mix(spec, mix(0.08, 0.22, snow), drawn);
+			ao = 1.0;
+		}
 		paint_marks(up, land, v_marks, smoothstep(0.02, 0.55, life_here.y) * life_shown(life_here.x, 30.0), ice, cam_d_km,
 			col, rough, spec, emit);
 
@@ -188,9 +209,19 @@ void fragment() {
 			bool pan = v_lake.a <= 0.25;
 			float ragged = 0.30 * (value_noise(up * radius_m * 0.00006) - 0.5);
 			apply_lake_surface(up, view_ws, vec2(v_wind_u, v_wind_v), v_air, ice,
-				((pan ? v_lake.a * 4.0 : v_lake.a) - 0.5 + ragged) * 28.0, v_lake.r - v_elev,
+				charted ? (pan ? (relief.pan - 0.5 + ragged) * 28.0 : relief.lake_km) : ((pan ? v_lake.a * 4.0 : v_lake.a) - 0.5 + ragged) * 28.0, charted ? 34.0 * max(relief.lake_km, 0.0) : v_lake.r - v_elev,
 				vec4(v_lake.rgb, pan ? 0.25 : 1.0), land,
 				col, final_nw, rough, spec);
+		}
+
+		if (wonder_count > 0) {
+			WonderLook look = WonderLook(col, final_nw, rough, spec, vec3(0.0));
+			paint_wonder(up, view_ws, vec2(0.0), length(fwidth(up)) * radius_m * 0.7, 0.0, 0.0, max(ice, snow_lies), v_air, land, look);
+			col = look.colour;
+			final_nw = look.normal_ws;
+			rough = look.rough;
+			spec = look.spec;
+			emit += look.emit;
 		}
 
 		// Erupting provinces: dark basalt + HDR lava fissures that bloom softly at night.

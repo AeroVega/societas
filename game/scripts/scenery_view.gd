@@ -52,7 +52,7 @@ const FINE_PAINTED_SPECS := [
 # Trees per km2 of fine land by biome row (the family mixes are PLANTS'): a forest stands at about
 # one tree to a 13 m square, open woodland and savanna far fewer.
 const FINE_DENSITY := {
-	3: 80.0, 4: 8000.0, 5: 8.0, 6: 14.0, 7: 90.0, 8: 7500.0, 9: 9000.0, 10: 7.0, 11: 1500.0, 12: 420.0, 13: 6500.0, 14: 9500.0,
+	3: 80.0, 4: 8000.0, 5: 8.0, 6: 14.0, 7: 90.0, 8: 7500.0, 9: 9000.0, 10: 7.0, 11: 1500.0, 12: 420.0, 13: 6500.0, 14: 9500.0, 15: 3400.0,
 }
 const COVER_FINE_PER_SAMPLE := 9    # candidate ground-cover places a fine sample
 const BANK_FINE_KEEP := 0.012       # of the bank candidates a fine sample tries, the share kept (about 130 to a km of bank)
@@ -113,9 +113,12 @@ const PLANTS := {
 		["tree_palm", "mature", 0.18], ["tree_palm", "young", 0.1]]],
 	14: [1.2, [["tree_broadleaf", "mature", 0.44], ["tree_broadleaf", "old", 0.2], ["tree_palm", "mature", 0.2],
 		["tree_palm", "old", 0.1], ["tree_palm", "young", 0.06]]],
+	# The glass wood (WondersView.GLASS_ROW; no cell has this biome): open, so that the light comes down through it.
+	# Its trees are placed as broadleaves and swapped after the fit, as every species is.
+	15: [0.85, [["tree_broadleaf", "mature", 0.46], ["tree_broadleaf", "old", 0.24], ["tree_broadleaf", "young", 0.30]]],
 }
 const DECIDUOUS_BIOMES := [4, 7, 8, 9]
-const FOREST_BIOMES := [4, 8, 9, 13, 14]
+const FOREST_BIOMES := [4, 8, 9, 13, 14, 15]
 # A Wider World: more species, shown in place of trees the mixes above already place. A tree is
 # placed and fitted (SimCore.scenery_fit_tile) as its family, so where trees stand and how many is
 # unchanged; it carries the species in its flags (SPECIES_SHIFT) and split_species moves it to the
@@ -127,7 +130,8 @@ const SPECIES := ["", "tree_birch", "tree_willow", "tree_cypress", "tree_baobab"
 	"tree_spire", "tree_bladder", "tree_cushion", "tree_creeper", "tree_parasol", "tree_puffball", "tree_lantern",
 	"tree_crystal", "tree_pipes", "tree_corkscrew", "tree_fan", "tree_hoop",
 	"oddrock/pillar", "oddrock/cairn", "oddrock/pancake", "oddrock/honeycomb", "oddrock/geode", "oddrock/shards",
-	"oddrock/ice_spire", "oddrock/ring_arch"]
+	"oddrock/ice_spire", "oddrock/ring_arch",
+	"tree_glasswood", "glassfall/stem", "glassfall/slates", "glassfall/stump", "saltform/thrust", "saltform/chimney"]
 const SPECIES_SHIFT := 19               # flag bits 19 to 23 (the shader reads none of them; a float holds them exactly)
 const SPECIES_MASK := 31 << 19
 const ODD_TREE_SHARE := 0.6             # of the trees, at full strangeness
@@ -143,6 +147,7 @@ const SWAPS := {
 	12: {"tree_broadleaf": [[4, 0.6]], "tree_scrub": [[4, 0.06]]},     # savanna: baobab
 	13: {"tree_broadleaf": [[5, 0.08]]},                               # seasonal forest: kapok
 	14: {"tree_broadleaf": [[5, 0.16]]},                               # tropical rainforest: kapok
+	15: {"tree_broadleaf": [[26, 1.0]]},                               # glass wood: glass trees, all of them
 }
 const WILLOW_BIOMES := [7, 8, 11, 13]   # where broadleaves by the water are often willows
 const WILLOW_KM := 2.5                  # within this of a river's bank
@@ -155,7 +160,7 @@ const COVER_SCALE := {   # authored variation, capped at the model size on place
 const BANK_NEAR_KM := 0.06           # bank stones and reeds stand from the water's edge out to this band
 const BANK_FAR_KM := 0.62
 const COVER_BIOME := {   # biome -> chance a ground-cover place holds something (before the fields below)
-	3: 0.45, 4: 0.45, 5: 0.12, 6: 0.14, 7: 0.90, 8: 0.60, 9: 0.75, 10: 0.04, 11: 0.70, 12: 0.85, 13: 0.60, 14: 0.70,
+	3: 0.45, 4: 0.45, 5: 0.12, 6: 0.14, 7: 0.90, 8: 0.60, 9: 0.75, 10: 0.04, 11: 0.70, 12: 0.85, 13: 0.60, 14: 0.70, 15: 0.34,
 }
 const COVER_PER_SAMPLE := 6          # candidate ground-cover places a sample (kept few: each tile has 289 samples)
 const BANK_PER_SAMPLE := 6
@@ -258,7 +263,10 @@ func setup(main_node: Node) -> void:
 	var stone_mat := SceneryAssets.material(main, 3)
 	for key in SceneryAssets.keys():
 		var fam: String = key.get_slice("/", 0)
-		if fam.begins_with("tree_"):
+		if SceneryAssets.GLASS.has(fam):
+			_make(key, SceneryAssets.glass_material(main, fam))
+			_fmats[key] = SceneryAssets.glass_material(main, fam)
+		elif fam.begins_with("tree_"):
 			var plant_mat := SceneryAssets.plant_material(main, fam)
 			_make(key, plant_mat)
 			_fmats[key] = plant_mat
@@ -328,7 +336,7 @@ static func fit_order(all_keys: Array) -> Array:
 
 # A family only split_species brings in (a species or an otherworld's growth or stone): never fitted.
 static func swapped_in(fam: String) -> bool:
-	return fam == "oddrock" or SPECIES.has(fam)
+	return fam in ["oddrock", "glassfall", "saltform"] or SPECIES.has(fam)
 
 
 func _make(key: String, mat: ShaderMaterial, fine := false) -> void:
@@ -452,7 +460,7 @@ func _step() -> void:
 	# Low thins ground cover, High adds river groves. Rebuild on either transition.
 	var geo := "%d|%.3f|%d|%d|%d|%d|%d" % [rv.side, main.globe.exaggeration_now,
 		int(so.get("land_serial", 0)), int(main.state.get("grid_generation", -1)), main.society_view.river_geometry_serial, GroundKind.serial,
-		GraphicsQuality.level()]
+		GraphicsQuality.level()] + "|%d" % main.wonders.serial
 	# The planet's strangeness re-places the land only when a trait or its quarter-step changes.
 	var ow := Otherworld.profile(main.state)
 	geo += "|" + Otherworld.key(ow)
@@ -1013,7 +1021,7 @@ func _sample(key: Vector3i) -> void:
 		"ground": _ground_cells(), "wetness": GroundKind.wetness(), "variants": _variants_map(),
 		"cover_scale": 0.5 if GraphicsQuality.level() == GraphicsQuality.LOW else 1.0,
 		"sea_m": float(main.state.get("params", {}).get("ocean_level_m", 0.0)),
-		"exaggeration": main.globe.exaggeration_now, "otherworld": _otherworld}
+		"exaggeration": main.globe.exaggeration_now, "otherworld": _otherworld, "wonders": main.wonders.maps}
 	_tasks.append(WorkerThreadPool.add_task(_place.bind(job), false, "scenery tile"))
 
 
@@ -1219,6 +1227,7 @@ func _place(job: Dictionary) -> void:
 	var cell_glade := 0.45 if fine else 9.0
 	var tree_scale := (0.6 if GraphicsQuality.level() == GraphicsQuality.LOW else 1.0) if fine else 1.0
 	var hkey_x := key.x * 65537 + key.y
+	var wonders := WondersView.near(job["wonders"], job["centre"], spacing * steps / planet_km)
 	for idx in n:
 		var cell: int = cells[idx]
 		if cell < 0:
@@ -1237,6 +1246,19 @@ func _place(job: Dictionary) -> void:
 		var r3 := _hash3(hkey_x * 53 + gx, key.z * 37 + gy, 13)
 		var at: Vector3 = pts[idx]
 		var up := at.normalized()
+		# A legendary biome's own growths among its neighbours' at the edge, and alone where it holds the ground.
+		var glassy := false
+		if not wonders.is_empty():
+			var held := WondersView.at(wonders, up)
+			if int(held.x) == WondersView.MIRROR_BASIN:
+				held.y = smoothstep(0.08, 0.30, held.y)      # where wonders.gdshaderinc lays the salt, no plant stands in it
+			if held.x >= 0.0 and _hash3(hkey_x * 113 + gx, key.z * 127 + gy, 83) < held.y:
+				if int(held.x) == WondersView.GLASSWOOD:
+					biome = WondersView.GLASS_ROW
+					glassy = true
+				elif int(held.x) == WondersView.MIRROR_BASIN and slope < 45.0:
+					_salt(items, at, unit, cell, slope, held.y, r1, r2, r3, fine)
+					continue
 		var side := up.cross(Vector3.UP if absf(up.y) < 0.9 else Vector3.RIGHT).normalized()
 		var px := (u_tile + (float(gx) + 0.5) * (2.0 / tile_n / float(steps))) * km_scale
 		var py := (v_tile + (float(gy) + 0.5) * (2.0 / tile_n / float(steps))) * km_scale
@@ -1344,6 +1366,10 @@ func _place(job: Dictionary) -> void:
 						placed = true
 						break
 		var tree_here := placed
+		if glassy and not placed and fine and r2 < 0.30:      # what the old trees dropped
+			_add(items, "boulders/" + ROCKS[int(r3 * 2.999)], at, unit * lerpf(0.7, 1.35, r1), r1 * TAU, cell, biome, r3,
+				(27 + mini(int(r2 * 10.0), 2)) << SPECIES_SHIFT, 0.05)
+			placed = true
 		if not placed and (rc >= STONE_RIVER_KM):
 			var dry := 1.0 if biome in [5, 6, 10] else 0.0
 			var p_b := 0.012 + 0.16 * smoothstep(120.0, 420.0, slope) + 0.06 * smoothstep(1500.0, 3000.0, h) + 0.035 * dry
@@ -1537,6 +1563,17 @@ func _place(job: Dictionary) -> void:
 					if sv != "":
 						_add(items, "bank_stones/" + sv, wp, unit * minf(1.0, lerpf(0.8, 1.5, sd)), yaw_b, cell, biome, sd, 0, 0.3)
 	_finish(job, items)
+
+
+# What stands on a mirror basin: plates of salt thrust up along the seams, and the chimneys of brine springs.
+# Little of either: it is the level that makes it.
+static func _salt(items: Dictionary, at: Vector3, unit: float, cell: int, slope: float, held: float, r1: float, r2: float, r3: float, fine: bool) -> void:
+	var some := (0.16 if fine else 0.22) * (1.4 - held) + 0.02 * smoothstep(8.0, 30.0, slope)
+	if r2 >= some:
+		return
+	var spring := r3 < 0.22
+	_add(items, "boulders/rounded", at, unit * (lerpf(0.5, 1.5, r1) if spring else lerpf(0.55, 1.2, r1)), r1 * TAU, cell, 10, r3,
+		(31 if spring else 30) << SPECIES_SHIFT, 0.05)
 
 
 # The species (an index into SPECIES, 0: the family itself) a tree of `fam` shows in `biome`, `rc` km

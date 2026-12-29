@@ -59,6 +59,12 @@ void paint_lake(vec3 up, vec3 view_ws, vec2 gm, vec2 dx, vec2 dy, vec3 east, vec
 	float m = edge * 1000.0 + wobble;             // metres from the waterline
 	float aa = max(0.8 * px, 0.05);
 	float wet = smoothstep(-aa, aa, m) * on;
+	// Snow blows over the edge of the ice both ways: from higher up a frozen lake has no sharp rim.
+	float drifted = smoothstep(6.0, 25.0, px) * smoothstep(0.3, 0.8, ice);
+	if (drifted > 0.0) {
+		float over = 1500.0 * soft_noise(up * radius_m * 0.001 / 5.0).x + 700.0 * soft_noise(up * radius_m * 0.001 / 1.7).x;
+		wet = mix(wet, smoothstep(-1500.0, 1500.0, edge * 1000.0 + over) * on, drifted);
+	}
 	float still = u_planet_time * current_shimmer;
 
 	// The shore. Pale shingle and sand, damp at the water's edge, each year's old waterline a faint step.
@@ -101,7 +107,7 @@ void paint_lake(vec3 up, vec3 view_ws, vec2 gm, vec2 dx, vec2 dy, vec3 east, vec
 	// Looked down on from high up a lake has little sky to give back, and beside the rivers and the pale coast it
 	// would be a black hole in the land: the light in its water shows, and its shallows as a wide paler rim.
 	float above = smoothstep(50.0, 220.0, px) * smoothstep(0.10, 0.45, dot(view_ws, up)) * (1.0 - 0.6 * hot);
-	body = mix(body, mix(vec3(0.010, 0.072, 0.108), vec3(0.018, 0.135, 0.160), exp(-max(m, 0.0) / 2600.0)), 0.85 * above);
+	body = mix(body, mix(vec3(0.010, 0.066, 0.104), vec3(0.046, 0.190, 0.188), exp(-max(m + 2400.0 * (n2k.b - 0.5), 0.0) / 2300.0)), 0.85 * above);
 	// What a river brings in hangs in the water off its mouth.
 	float muddy = 0.8 * smoothstep(0.02, 0.95, silt * 1.05 + 0.5 * silt * (n512.b + n128.b - 1.0));
 	body = mix(body, mix(vec3(0.026, 0.062, 0.052), vec3(0.088, 0.076, 0.044), muddy), 0.75 * muddy);
@@ -122,7 +128,7 @@ void paint_lake(vec3 up, vec3 view_ws, vec2 gm, vec2 dx, vec2 dy, vec3 east, vec
 	away_dir = normalize(away_dir + up * max(0.04 - dot(away_dir, up), 0.0));
 	vec3 sky = sample_ocean_sky(away_dir, up, sun_dir, air.x, air.y);
 	sky /= 1.0 + 1.1 * dot(sky, vec3(0.3, 0.59, 0.11));
-	sky *= vec3(0.84, 0.99, 1.08);   // and gives it back a little bluer than it came
+	sky *= vec3(0.84, 0.99, 1.08) * mix(1.0, 0.45, smoothstep(20.0, 110.0, px));   // and gives it back a little bluer than it came
 	vec3 water = mix(body, sky, clamp(fresnel * mix(0.78, 0.54, lanes), 0.0, 0.80));
 
 	// Surf: the last few waves turn over on an open shore.
@@ -133,16 +139,24 @@ void paint_lake(vec3 up, vec3 view_ws, vec2 gm, vec2 dx, vec2 dy, vec3 east, vec
 	water = mix(water, vec3(0.52, 0.56, 0.57), 0.75 * surf);
 
 	float frozen = smoothstep(0.18, 0.62, ice + 0.35 * (n512.b - 0.5) + 0.25 * shallow);
+	if (px > 6.0 && ice > 0.0) frozen = mix(frozen, pack_ice(up * radius_m * 0.001, clamp(1.4 * ice, 0.0, 1.0), px * 0.001, -30.0).a, smoothstep(6.0, 25.0, px));
 	float rough = mix(mix(0.13, 0.26, lanes * blow), 0.60, surf);
 	if (frozen > 0.0) {
 		// Black ice near the middle, snow blown over it in long tongues, cracks healed white.
 		float tongue = smoothstep(0.40, 0.60, 0.5 * n512.r + 0.3 * n128.g + 0.2 * n32.g);
+		tongue = mix(tongue, 0.86 + 0.5 * (n2k.g - 0.5), smoothstep(6.0, 45.0, px));   // from higher up it is all snow
 		float crack = min(abs(n512.g - 0.5), abs(n128.r - 0.5) * 1.6);
 		vec3 black = mix(vec3(0.022, 0.105, 0.230), vec3(0.070, 0.220, 0.400), n128.b);
 		black = mix(black, vec3(0.28, 0.44, 0.80), 0.8 * (1.0 - smoothstep(0.004, 0.014 + px * 0.0006, crack)));
 		vec3 cover = mix(black, vec3(0.225, 0.370, 0.770), tongue);
+		vec3 ice_nw = up;
+		if (px > 6.0) {
+			vec3 q = up * radius_m * 0.001;
+			cover = mix(cover, pack_ice(q, 1.0, px * 0.001, -30.0).rgb, smoothstep(6.0, 25.0, px));
+			ice_nw = normalize(up - smoothstep(6.0, 25.0, px) * ice_bump(q, px * 0.001));
+		}
 		water = mix(water, cover, frozen);
-		wave = normalize(mix(wave, up, frozen));
+		wave = normalize(mix(wave, ice_nw, frozen));
 		rough = mix(rough, mix(0.24, 0.62, tongue), frozen);
 	}
 	water = mix(water, reed, reed_band * 0.85);
@@ -150,7 +164,8 @@ void paint_lake(vec3 up, vec3 view_ws, vec2 gm, vec2 dx, vec2 dy, vec3 east, vec
 	o.colour = mix(land, water, wet);
 	o.normal_ws = normalize(mix(o.normal_ws, wave, wet));
 	o.normal_ws = normalize(mix(o.normal_ws, up, 0.55 * shore * (1.0 - wet)));
-	o.rough = mix(mix(o.rough, 0.72 - 0.30 * damp, shore), rough, wet);
-	o.spec = mix(mix(o.spec, 0.20, shore), 0.30, wet);
+	float sheen = smoothstep(20.0, 110.0, px) * (1.0 - frozen);   // (from high up the sun would turn it to a silver plate)
+	o.rough = mix(mix(o.rough, 0.72 - 0.30 * damp, shore), mix(rough, 0.46, sheen), wet);
+	o.spec = mix(mix(o.spec, 0.20, shore), mix(0.30, 0.06, sheen), wet);
 	o.water = wet;
 }

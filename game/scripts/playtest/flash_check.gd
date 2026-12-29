@@ -53,6 +53,7 @@ func run(main_node: Node, opts: Dictionary) -> int:
 		if not v.has("view") or String(v.get("save", save_name)) != save_name or not String(v["name"]).begins_with(String(opts.get("only", ""))):
 			continue
 		found += 1
+		main.wonders.hidden_for_test = bool(v.get("plain", false))      # without its legendary biomes, to tell whose a flash is
 		if "lightning" in scenes:
 			await _show(String(v["view"]))
 			main.air.hold = Vector4(1.0, 1.0, 0.0, 0.3)

@@ -47,6 +47,7 @@ const CaptureLog := preload("res://scripts/capture_log.gd")
 var main: Node
 var tree: SceneTree
 var dir := ""
+var _wonder_maps: Array = []    # as they last were drawn
 
 
 func run(main_node: Node, opts: Dictionary) -> int:
@@ -259,6 +260,9 @@ func _shots(views_path: String, save_name: String, only: String) -> int:
 			printerr("settlement shots: no place for ", v["name"])
 			continue
 		main.sun_hold = _sun_of(at, v.get("sun", SUN))
+		main.wonders.flood_hold = float(v.get("flood", -1.0))
+		main.wonders.settle()
+		main.wonders.hidden_for_test = bool(v.get("plain", false))
 		var heading := deg_to_rad(float(v.get("heading", 0.0)))
 		if v.get("at", "") == "port":
 			main.rig.frame(at, 2.0 / _planet_km(), heading, deg_to_rad(40.0))
@@ -340,6 +344,7 @@ func _shots(views_path: String, save_name: String, only: String) -> int:
 			await _lapse(v)
 		else:
 			await _picture(String(v["name"]))
+			print("VIEW ", v["name"], " ", ViewLine.of(main))      # to go there again: the developer panel and the flash check read it
 	return 0
 
 
@@ -568,6 +573,8 @@ func _planet_km() -> float:
 func _place_of(v: Dictionary) -> Vector3:
 	if v.has("lat"):
 		return _lat_lon(v["lat"], v["lon"])
+	if v.has("wonder"):
+		return _wonder_place(v) if not v.has("village") else _village_beside(v)
 	if v.has("dir"):
 		var d: Array = v["dir"]
 		return Vector3(d[0], d[1], d[2]).normalized()
@@ -582,6 +589,47 @@ func _place_of(v: Dictionary) -> Vector3:
 					return (site + ((f[2] as Vector3) * l.x + (f[1] as Vector3) * l.y) * 0.001 / _planet_km()).normalized()
 			return site
 	return Vector3.ZERO
+
+
+# In a legendary biome: "wonder": its id, "held": how fully it should hold the place (1), "nth" (0) another such place.
+# "plain": true draws ordinary land in their place. "flood": 0 to 1 holds the season's water there. "beside": km beyond it, away from its heart, for the neighbouring country.
+func _wonder_place(v: Dictionary) -> Vector3:
+	if not main.wonders.hidden_for_test:
+		_wonder_maps = main.wonders.maps
+	for m: Dictionary in _wonder_maps:
+		if m["name"] != v["wonder"]:
+			continue
+		var want := float(v.get("held", 1.0))
+		var best := Vector3.ZERO
+		var best_off := INF
+		var turn := 2.39996 * int(v.get("nth", 0))
+		for i in 4000:      # outward in a spiral from the heart, to the first that will do
+			var r := sqrt(i / 4000.0) * float(m["reach"])
+			var a := 2.39996 * i + turn
+			var x := r * cos(a)
+			var y := r * sin(a)
+			var at: Vector3 = ((m["heart"] as Vector3) * sqrt(1.0 - x * x - y * y) + (m["east"] as Vector3) * x + (m["north"] as Vector3) * y).normalized()
+			if main.sim.ground_height_m(at) < 5.0:
+				continue
+			var off := absf(WondersView.at([m], at).y - want) + 0.25 * r / float(m["reach"])
+			if off < best_off:
+				best_off = off
+				best = at
+		if best != Vector3.ZERO and v.has("beside"):
+			var heart: Vector3 = m["heart"]
+			best = (best + (best - heart * best.dot(heart)).normalized() * float(v["beside"]) / _planet_km()).normalized()
+		return best
+	return Vector3.ZERO
+
+
+# "village": n, the n-th nearest settlement to the heart of a biome.
+func _village_beside(v: Dictionary) -> Vector3:
+	var heart := _wonder_place(v)
+	if heart == Vector3.ZERO:
+		return heart
+	var sites: Array = main.groups().map(func(g: Dictionary) -> Vector3: return main.society_view.village_site(g))
+	sites.sort_custom(func(a: Vector3, b: Vector3) -> bool: return a.dot(heart) > b.dot(heart))
+	return sites[mini(int(v["village"]), sites.size() - 1)] if not sites.is_empty() else Vector3.ZERO
 
 
 func _sun_of(at: Vector3, sun: Array) -> Vector3:
@@ -657,6 +705,8 @@ func _waiting(p: Object, s: Object) -> String:
 			var held = pair[0].get(n)
 			if held != null and not held.is_empty():
 				out += "%s(%d) " % [n, held.size()]
+	if main.wonders.busy():
+		out += "biomes "
 	return out + ("scan " if s._sc_on else "") + ("dirty " if s._dirty else "") + ("" if s.groves.settled() else "groves ")
 
 

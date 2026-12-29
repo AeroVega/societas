@@ -990,19 +990,22 @@ func _apply_drawn_list(draw_list: Array[Dictionary], sig: String) -> void:
 	var c_levels := PackedInt32Array()
 	var c_txs := PackedInt32Array()
 	var c_tys := PackedInt32Array()
+	var c_revs := PackedInt64Array()
 	var n := draw_list.size()
 	c_faces.resize(n)
 	c_levels.resize(n)
 	c_txs.resize(n)
 	c_tys.resize(n)
+	c_revs.resize(n)
 	for i in n:
 		var e: Dictionary = draw_list[i]
 		c_faces[i] = int(e["face"])
 		c_levels[i] = int(e["level"])
 		c_txs[i] = int(e["tx"])
 		c_tys[i] = int(e["ty"])
+		c_revs[i] = int(e["revision"])
 
-	var commit: Dictionary = main.sim.commit_terrain_tiles(c_faces, c_levels, c_txs, c_tys)
+	var commit: Dictionary = main.sim.commit_terrain_tiles(c_faces, c_levels, c_txs, c_tys, c_revs)
 	var stitches: PackedByteArray = commit.get("stitch_masks", PackedByteArray())
 	var finer_masks: PackedByteArray = commit.get("finer_masks", PackedByteArray())
 	var cover_bytes: PackedByteArray = commit.get("tile_cover", PackedByteArray())

@@ -64,6 +64,7 @@ Invoke-Stage "1. Source and repository hygiene" {
     $lfsFiles = @()
     $lfsFiles += Get-ChildItem (Join-Path $root "game\assets\templates\*.png") -File
     $lfsFiles += Get-ChildItem (Join-Path $root "sim\tests\data\*.societas") -File
+    $lfsFiles += Get-ChildItem (Join-Path $root "game\assets\terrain\*.bin") -File
     if ($lfsFiles.Count -eq 0) {
         throw "expected Git LFS template or fixture files were not found"
     }

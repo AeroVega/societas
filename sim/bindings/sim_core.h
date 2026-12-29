@@ -85,6 +85,11 @@ public:
     godot::Array beast_traces_near(const godot::Vector3 &direction, double within_km) const;
     godot::Array beasts_everywhere() const;   // for developer mode
     void place_beast(const godot::String &kind, const godot::Vector3 &direction);
+    // Legendary biomes, for drawing (sim_wonders.cpp). `wonder_maps` may be asked from a worker thread.
+    int64_t wonder_key() const;
+    godot::Array wonder_maps(int size) const;
+    double wonder_flood(const godot::Vector3 &direction) const;
+    godot::Array wonder_ties() const;   // for developer mode
     // Circles on the ground where no scenery stands (a cave's mouth in a forest): unit directions and radii.
     // The view that sets them raises the scenery's clearance count (scenery_view.gd).
     void keep_clear(const godot::PackedVector3Array &centres, const godot::PackedFloat64Array &radii_km);
@@ -132,6 +137,8 @@ public:
     static constexpr int kChart = 1024, kChartRim = 2;
     godot::Array relief_chart();
     void forget_relief_chart();
+    godot::Ref<godot::Image> worn_land_image();
+    static godot::TypedArray<godot::Image> paint_noise_slices();
     godot::PackedInt32Array tile_revisions(const godot::PackedInt64Array &keys) const;
     godot::Dictionary flow_lines(int kind, double spacing_km, double height) const;
     // Part 2 (sprint 5): begin the age of life, name the species, pay for rain.
@@ -273,7 +280,8 @@ public:
     godot::Dictionary build_terrain_tile_arrays(int face, int level, int tx, int ty, int side, double exaggeration);
     godot::PackedInt32Array get_terrain_tile_indices(int side, int stitch_mask) const;
     godot::Dictionary commit_terrain_tiles(const godot::PackedInt32Array &faces, const godot::PackedInt32Array &levels,
-                                           const godot::PackedInt32Array &txs, const godot::PackedInt32Array &tys);
+                                           const godot::PackedInt32Array &txs, const godot::PackedInt32Array &tys,
+                                           const godot::PackedInt64Array &revisions = godot::PackedInt64Array());
     void clear_terrain_tiles();
     // The known land's rivers: {from, to: directions; flow_km3, ratio}.
     godot::Dictionary get_rivers() const;
@@ -672,6 +680,7 @@ private:
         int grid_generation = -1;
         double planet_radius_km = 0.0;
         societas::TerrainTileKey key{};
+        int64_t ground_revision = 0;
         int side = 0;
         godot::PackedVector3Array vertices;
         godot::AABB bounds;
@@ -704,6 +713,7 @@ private:
     double tile_cache_planet_km_ = 0.0;
     uint64_t tile_revision_ = 0;
     std::unordered_map<uint64_t, std::shared_ptr<const CachedTileHeights>> tile_heights_cache_;
+    std::unordered_map<uint64_t, std::shared_ptr<const CachedTileHeights>> tile_heights_prev_;
     std::shared_ptr<const ActiveTerrainTiles> active_tiles_;
     // surface_points' rule on core directions: each placed on the land as drawn.
     std::vector<societas::Vec3> place_on_land_snap(const societas::Snapshot &s, const godot::Vector3 &center,
@@ -725,7 +735,11 @@ private:
     uint32_t river_count_ = 0;
     std::atomic<uint64_t> rivers_of_{0};  // the planet (Snapshot::planet_serial) river_mask_ belongs to
     // The small relief's pictures for the globe, and the relief they show (main thread).
-    std::array<godot::Ref<godot::Image>, 6> chart_faces_;
+    std::array<godot::Ref<godot::Image>, 6> chart_faces_, chart_waters_;
+    std::vector<float> chart_ground_;    // the cells' heights and lakes as the pictures show them
+    std::vector<uint8_t> chart_kinds_;
+    double chart_sea_ = 0.0, chart_radius_ = 0.0;
+    uint64_t chart_water_key_ = 0;
     std::shared_ptr<const societas::FineRelief> chart_of_;
     std::shared_ptr<const societas_bindings::ClearanceMirror> solid_clearance_;
     std::shared_ptr<const std::vector<std::pair<godot::Vector3, float>>> kept_clear_;  // (direction, reach on a unit planet)

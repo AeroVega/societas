@@ -48,9 +48,11 @@ static func view(kind: String, size_px := 18.0, c := UiTheme.TEXT) -> IconView:
 # A flat button that shows an icon (and optionally a short label after it).
 static func button(kind: String, tip: String, callback: Callable, label := "", size_px := 18.0) -> Button:
 	var b := Button.new()
-	b.focus_mode = Control.FOCUS_NONE
+	b.focus_mode = Control.FOCUS_ALL
+	b.accessibility_name = label if label != "" else kind.capitalize()
 	b.tooltip_text = tip
 	b.pressed.connect(callback)
+	ShellTheme.let_go(b)
 	var row := HBoxContainer.new()
 	row.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	row.add_theme_constant_override("separation", 6)

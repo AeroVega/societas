@@ -50,7 +50,7 @@ double drawn_lake_level(const HexGrid &grid, const std::vector<float> &elevation
 }
 
 LakeWater build_lake_water(const HexGrid &grid, const std::vector<float> &elevation, const Drainage &drainage,
-                           double radius_km) {
+                           double radius_km, const std::vector<int32_t> &beds) {
     LakeWater out;
     if (!drainage.built()) return out;
     const int n = std::min(grid.cell_count(), drainage.cells);
@@ -75,6 +75,8 @@ LakeWater build_lake_water(const HexGrid &grid, const std::vector<float> &elevat
         if (drainage.land[c] && !drainage.lake[c] &&
             holds_salt(drainage.filled_m[c] - elevation[c], drainage.rain_mm[c], drainage.pet_mm[c]))
             out.kind[c] = LakeWater::kPan;
+    for (const int32_t c : beds)
+        if (c >= 0 && c < n && drainage.land[c] && !drainage.lake[c]) out.kind[c] = LakeWater::kPan;
     std::vector<uint8_t> seen(out.kind.size(), 0);
     std::vector<int> members;
     for (int c = 0; c < n; ++c) {
@@ -100,21 +102,28 @@ LakeWater build_lake_water(const HexGrid &grid, const std::vector<float> &elevat
             out.salt[m] = static_cast<float>(1.0 - 0.58 * smooth01(up));
         }
     }
+    if (!beds.empty()) out.bed.assign(out.kind.size(), 0);
+    for (const int32_t c : beds)
+        if (c >= 0 && c < n && out.kind[c] == LakeWater::kPan) {
+            out.salt[c] = 1.0f;
+            out.bed[c] = 1;
+        }
     return out;
 }
 
-LakeShore lake_shore(const LakeWater &water, const GradientNoise &noise, const Vec3 &dir, const int ids[3],
-                     const double weights[3]) {
+LakeShore lake_shore(const LakeWater &water, const GradientNoise &noise, const Vec3 &dir, const CellBlend &at) {
     LakeShore out;
     if (water.empty()) return out;
-    double share = 0.0, level = 0.0, pan = 0.0;
-    for (int i = 0; i < 3; ++i) {
-        const uint8_t kind = water.kind[ids[i]];
+    double share = 0.0, level = 0.0, pan = 0.0, bed = 0.0;
+    for (int i = 0; i < at.n; ++i) {
+        const int c = at.cells[i];
+        const uint8_t kind = water.kind[c];
         if (kind == LakeWater::kWater) {
-            share += weights[i];
-            level += weights[i] * water.level_m[ids[i]];
+            share += at.weights[i];
+            level += at.weights[i] * water.level_m[c];
         } else if (kind == LakeWater::kPan) {
-            pan += weights[i] * water.salt[ids[i]];
+            pan += at.weights[i] * water.salt[c];
+            if (!water.bed.empty() && water.bed[c]) bed += at.weights[i];
         }
     }
     if (share <= 0.0 && pan <= 0.0) return out;
@@ -128,7 +137,8 @@ LakeShore lake_shore(const LakeWater &water, const GradientNoise &noise, const V
     if (pan > 0.0) out.pan = 0.5 + bend(pan);
     if (share <= 0.0) return out;
     out.level_m = level / share;
-    double km = bend(share) * water.cell_km;
+    const double own = water.kind[at.own] == LakeWater::kWater ? 1.0 : 0.0;
+    double km = (own_side(bend(share) + 0.5, at, own) - 0.5) * water.cell_km;
     if (std::abs(km) < 5.0) {  // spits and inlets, down to tens of metres
         const double near = 1.0 - std::abs(km) / 5.0;
         km += near * (1.20 * noise.fbm(p * 17.0, 4) + 0.10 * noise.fbm(p * 260.0, 4));
@@ -136,11 +146,13 @@ LakeShore lake_shore(const LakeWater &water, const GradientNoise &noise, const V
     if (share > lakes::kIslandShare) {
         const double isle = noise.fbm(shore_noise_at(dir, water.radius_km, water.cell_km) * 1.55 + Vec3{8.1, 2.9, 5.2}, 5);
         const double open = smooth01((share - lakes::kIslandShare) / 0.15);
-        km = std::min(km, 9.0 - open * 60.0 * (isle - 0.10));
+        km = std::min(km, 9.0 - open * 60.0 * (isle - 0.16));
     }
     out.shore_km = km;
     // A salt pan beside the lake thins out toward its shore.
     if (km > -12.0) out.pan = std::min(out.pan, std::max(0.0, 0.29 - 0.07 * (km + 1.5)));
+    // (a mirror basin's bed is level right down to the water)
+    if (bed > 0.0) out.pan = std::max(out.pan, std::min(1.0, 0.5 + bend(std::min(1.0, bed / std::max(1.0 - share, 1e-3)))));
     out.island = smooth01((share - 0.45) / 0.2);
     return out;
 }
@@ -163,9 +175,12 @@ double lake_ground(const LakeShore &s, double ground, double smooth, double bank
     const double beach = s.level_m + 0.1 + 0.05 * off +
                          bank * (lakes::kDryShoreM - 0.1 + 1.35 * std::min(off, 4.0));
     if (bank < 1.0) ground = std::max(ground, (s.level_m + 0.1 + 0.05 * off) * (1.0 - bank) + ground * bank);
+    // Low ground beside a lake that stands above it goes down to its own height by degrees, never as a pit.
+    const double least = s.level_m + 0.1 - 9.0 * std::max(0.0, off - 1.5) - (s.level_m + 0.1 - ground) * smooth01((off - 7.0) / 6.0);
+    if (ground < s.level_m) ground += (std::max(ground, least) - ground) * bank;
     // Land that lies lower than the lake falls away only behind the shore flat, never at the water.
     // An island stands on the lake's bed: its hills rise from the water's height, not from the bed's.
-    if (s.island > 0.0) ground += s.island * (std::max(ground, beach + 0.7 * std::max(0.0, ground - smooth)) - ground);
+    if (s.island > 0.0) ground += s.island * (std::max(ground, beach + 0.30 * std::max(0.0, ground - smooth)) - ground);
     const double from = ground < beach && bank >= 1.0 ? 4.0 : 0.15;
     return beach + (ground - beach) * smooth01((off - from) / lakes::kBankKm);
 }

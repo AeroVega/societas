@@ -509,6 +509,14 @@ void send_pioneers(Ctx &x) {
     }
 }
 
+namespace {
+// A village on a coast that keeps boats, of a people that sails out of sight of land.
+bool port_with_boats(SocietyWorld &world, const Group &g) {
+    return !g.survival.mobile() && world.land(g.cell).coast && g.population >= economy::kMinBoatPeople &&
+           g.econ.timber_met >= economy::kBoatMet && g.econ.fiber_met >= economy::kBoatMet;
+}
+}  // namespace
+
 // Planetwide: voyages. A crowded port of a seafaring people, its near land
 // full, sends a boatload across the open sea to free land on another shore.
 void send_voyagers(Ctx &x) {
@@ -525,11 +533,11 @@ void send_voyagers(Ctx &x) {
         if (g.survival.mobile() || x.now < g.voyage_look_years || s.stormlore.closed(world, g.cell, x.now)) continue;
         const People *nation = s.people_of(g.people);
         if (!nation || nation->sail_since < 0.0) continue;
-        // A port with boats kept, crowded, that did not just send people off.
-        if (!world.land(g.cell).coast || g.population < economy::kMinBoatPeople || g.econ.timber_met < economy::kBoatMet ||
-            g.econ.fiber_met < economy::kBoatMet || crowding(s, world, g) < people::kSplitCrowding ||
-            x.now - g.last_split_years < 1.0 || g.population * voyages::kShare < voyages::kMinVoyagers ||
-            !can_found(g, voyages::kShare) || stay_and_grow(world, g, x.now))
+        // A port with boats kept, crowded, that did not just send people off. Plank ships carry more.
+        const double share = voyages::kShare * (1.0 + culture::kPlankVoyagers * g.culture.use[culture::kPlankShips]);
+        if (!port_with_boats(world, g) || crowding(s, world, g) < people::kSplitCrowding ||
+            x.now - g.last_split_years < 1.0 || g.population * share < voyages::kMinVoyagers ||
+            !can_found(g, share) || stay_and_grow(world, g, x.now))
             continue;
         // Not every crowded port sails every year.
         if (unit(key_of(world.seed(), 0x40Ea6Eull, static_cast<uint64_t>(g.id), static_cast<uint64_t>(year))) >= voyages::kSailChance)
@@ -540,7 +548,7 @@ void send_voyagers(Ctx &x) {
         }
         // How far they dare: farther with every generation at sea.
         const double reach = voyage_reach(g, x.now - nation->sail_since);
-        const double need = g.population * voyages::kShare * 1.5;
+        const double need = g.population * share * 1.5;
         const int32_t home_mass = world.landmass(g.cell);
         int best = -1;
         double best_score = 0.0, best_days = 0.0;
@@ -573,7 +581,7 @@ void send_voyagers(Ctx &x) {
         g.voyage_look_years = x.now + voyages::kPortCooldownYears;
         g.last_split_years = x.now;
         taken.take(best);
-        Group &v = found_group(x, s.groups[i], best, voyages::kShare, x.now);
+        Group &v = found_group(x, s.groups[i], best, share, x.now);
         settle_in_aggregate(s, world, s.groups[i], v);
         s.challenges.note_landfall(s.groups[i].id, v.id, first);
         v.last_pioneer_years = x.now;
@@ -599,7 +607,9 @@ void send_voyagers(Ctx &x) {
                       " have sailed out of sight of land for " + thousands(std::round(x.now - nation->sail_since)) +
                       " years: they dare farther with every generation." +
                       (g.culture.uses(culture::kStarPaths) ? " Their pilots steer by the stars." : "") +
-                      (g.culture.uses(culture::kOutrigger) ? " Their canoes carry a float alongside." : "");
+                      (g.culture.uses(culture::kPlankShips)  ? " Their ships are built of sewn planks."
+                       : g.culture.uses(culture::kOutrigger) ? " Their canoes carry a float alongside."
+                                                             : "");
             e.next = "Across the water they will rarely see the rest of " + who(x, v.people) +
                      ". Out of touch and living from new land, they may in time become a people of their own.";
             e.has_place = true;
@@ -814,6 +824,233 @@ void form_people(Ctx &x, const std::vector<int32_t> &cluster, int32_t from_peopl
     ev.people_id = np.id;
     ev.first = s.peoples.size() <= 2 ? news::FirstScope::World : news::FirstScope::People;
     notify_event(x, std::move(ev));
+}
+
+// What one people's villages know that none of the other's do, in words (at most three things), or "".
+std::string ways_new_to(const Society &s, int32_t from, int32_t to) {
+    uint32_t has = 0, lacks = 0;
+    for (const Group &g : s.groups) {
+        if (g.people == from) has |= g.culture.known;
+        if (g.people == to) lacks |= g.culture.known;
+    }
+    std::vector<std::string> names;
+    for (int p = 0; p < culture::kPractices && names.size() < 3; ++p)
+        if (((has >> p) & 1u) && !((lacks >> p) & 1u)) names.push_back(culture::practice_short(p));
+    std::string out;
+    for (size_t i = 0; i < names.size(); ++i) out += (i == 0 ? "" : i + 1 == names.size() ? " and " : ", ") + names[i];
+    return out;
+}
+
+// Two peoples find each other again. `since` is how long they had been out of touch.
+void tell_reunion(Ctx &x, Contact &c, double since, bool met_before) {
+    Society &s = x.s;
+    SocietyWorld &world = x.world;
+    const Group *ga = group_by_id(s, c.group_a);
+    const Group *gb = group_by_id(s, c.group_b);
+    const People *pa = s.people_of(c.a);
+    const People *pb = s.people_of(c.b);
+    if (!ga || !gb || !pa || !pb) return;
+    ++c.reunions;
+    const std::string na = who(x, c.a), nb = who(x, c.b);
+    const std::string years = thousands(std::round(since / 10.0) * 10.0);
+    const double share = understanding(s, c.a, c.b, x.now);
+    const std::string speech = share >= 0.75   ? " They still speak alike."
+                               : share >= 0.35 ? " Their speech has grown apart, but they make themselves understood."
+                                               : " They can barely understand one another.";
+    RecordEntry e;
+    e.years = x.now;
+    e.kind = RecordKind::Contact;
+    e.title = sentence(na) + " and " + nb + " meet again";
+    e.text = years + " years " + (met_before ? "after they last reached each other" : "after their forebears parted") + ", " +
+             na + " (" + life_way_name(pa->way) + ") and " + nb + " (" + life_way_name(pb->way) + ") meet " +
+             (c.sea ? "across " + thousands(std::round(world.distance_km(ga->cell, gb->cell) / 10.0) * 10.0) +
+                          " km of open sea, between " + town(*ga) + " and " + town(*gb) + "."
+                    : "near " + town(*gb) + ".") +
+             speech;
+    const People *sailor = c.sea ? (pa->sail_since >= 0.0 ? pa : pb) : nullptr;
+    e.cause = sailor ? sentence(who(x, sailor->id)) + " have sailed out of sight of land for " +
+                           thousands(std::round(x.now - sailor->sail_since)) + " years, and at last their ships reached this shore."
+                     : "Their ranges have grown together again: the way between them is " + route_words(world, c.path, c.cost) + ".";
+    const std::string a_new = ways_new_to(s, c.a, c.b), b_new = ways_new_to(s, c.b, c.a);
+    std::string effect;
+    if (!a_new.empty()) effect = sentence(na) + " bring ways the others lack: " + a_new + ".";
+    if (!b_new.empty()) effect += std::string(effect.empty() ? "" : " ") + sentence(nb) + " bring " + b_new + ".";
+    e.effect = effect.empty() ? "Neither knows a way the other lacks." : effect;
+    e.next = c.sea ? "While ships keep coming, goods and ways can cross the water. If they stop, the two will drift apart again."
+                   : "Whether they trade, raid or keep apart will follow from what each has and lacks.";
+    e.has_place = true;
+    e.place = world.grid().center(gb->cell);
+    c.record = s.add(e).id;
+    news::Event ev;
+    ev.kind = kInterruptContact;
+    ev.text = e.title;
+    ev.has_place = true;
+    ev.place = e.place;
+    ev.people_id = c.a;
+    ev.other_people_id = c.b;
+    ev.place_name = town(*gb);
+    ev.first = news::FirstScope::People;
+    notify_event(x, std::move(ev));
+}
+
+// One is the other's offshoot, or both went out from the same people. Every people on a world shares forebears
+// far enough back, so further cousins are not kin here.
+bool near_kin(const Society &s, int32_t a, int32_t b) {
+    const People *pa = s.people_of(a), *pb = s.people_of(b);
+    return pa && pb && (pa->parent == b || pb->parent == a || (pa->parent >= 0 && pa->parent == pb->parent));
+}
+
+// The years two peoples have been out of touch: since they last reached each other, or, for kin who never
+// have, since their forebears parted. 0 for strangers who have never met.
+double years_apart(const Society &s, int32_t a, int32_t b, double last_seen, double now) {
+    if (last_seen > -1e8) return now - last_seen;
+    if (!near_kin(s, a, b)) return 0.0;
+    const std::optional<double> parted = parted_years(s, a, b, now);
+    return parted ? now - *parted : 0.0;
+}
+
+// A people comes back to its kin once: near kin long out of touch, neither of whom has had a reunion. Strangers
+// who lose each other and return, and later cousins' returns, simply take the road up again.
+bool reunion_due(const Society &s, const Contact &c, double since) {
+    if (since < voyages::kReunionYears || !near_kin(s, c.a, c.b)) return false;
+    for (const Contact &o : s.contacts)
+        if (o.reunions > 0 && (o.a == c.a || o.b == c.a || o.a == c.b || o.b == c.b)) return false;
+    return true;
+}
+
+// A meeting made by ships, between peoples who did not know each other by that way.
+void tell_sea_meeting(Ctx &x, Contact &c, const Group &from, const Group &to) {
+    Society &s = x.s;
+    SocietyWorld &world = x.world;
+    const People *pf = s.people_of(from.people);
+    const People *pt = s.people_of(to.people);
+    if (!pf || !pt) return;
+    const std::string nf = who(x, pf->id), nt = who(x, pt->id);
+    RecordEntry e;
+    e.years = x.now;
+    e.kind = RecordKind::Contact;
+    e.title = sentence(nf) + " reach " + nt + " across the sea";
+    e.text = "A ship out of " + town(from) + " comes to " + town(to) + ", " +
+             thousands(std::round(world.distance_km(from.cell, to.cell) / 10.0) * 10.0) + " km over open water: " + nf + " (" +
+             life_way_name(pf->way) + ") meet " + nt + " (" + life_way_name(pt->way) + ").";
+    e.cause = sentence(nf) + " have sailed out of sight of land for " + thousands(std::round(x.now - pf->sail_since)) +
+              " years, and put out to see who lives on the other shores." +
+              (from.culture.uses(culture::kStarPaths) ? " Their pilots steer by the stars." : "");
+    const std::string new_to_them = ways_new_to(s, pf->id, pt->id), new_to_us = ways_new_to(s, pt->id, pf->id);
+    std::string effect;
+    if (!new_to_them.empty()) effect = sentence(nf) + " bring ways the others lack: " + new_to_them + ".";
+    if (!new_to_us.empty()) effect += std::string(effect.empty() ? "" : " ") + sentence(nt) + " have " + new_to_us + ".";
+    e.effect = effect.empty() ? "Neither knows a way the other lacks." : effect;
+    e.next = "While ships keep coming, goods and ways can cross the water. If they stop, the two will drift apart again.";
+    e.has_place = true;
+    e.place = world.grid().center(to.cell);
+    c.record = s.add(e).id;
+    news::Event ev;
+    ev.kind = kInterruptContact;
+    ev.text = e.title;
+    ev.has_place = true;
+    ev.place = e.place;
+    ev.people_id = c.a;
+    ev.other_people_id = c.b;
+    ev.place_name = town(to);
+    ev.first = s.contacts.size() <= 1 ? news::FirstScope::World : news::FirstScope::People;
+    notify_event(x, std::move(ev));
+}
+
+// Voyages of contact. Each sailing people may, in a given year, put out from one of its ports to another
+// people's shore within reach: those it has lost or never met first, the nearest first.
+void send_envoys(Ctx &x) {
+    Society &s = x.s;
+    SocietyWorld &world = x.world;
+    if (x.now < s.storm_until) return;
+    const int64_t year = static_cast<int64_t>(std::floor(x.now));
+    struct Port {
+        uint64_t draw;
+        size_t group;
+    };
+    std::unordered_map<int32_t, Port> ports;  // per people that sails this year: the port that goes
+    std::unordered_map<int32_t, size_t> shores;  // coast cell -> the village there
+    for (size_t i = 0; i < s.groups.size(); ++i) {
+        const Group &g = s.groups[i];
+        if (g.survival.mobile() || g.population <= 0.0 || !world.land(g.cell).coast) continue;
+        shores.emplace(g.cell, i);
+        const People *nation = s.people_of(g.people);
+        if (!nation || nation->sail_since < 0.0 || !port_with_boats(world, g) || g.hunger > 0.1 ||
+            s.stormlore.closed(world, g.cell, x.now))
+            continue;
+        const uint64_t draw = key_of(world.seed(), 0x40Eac7ull, static_cast<uint64_t>(g.id), static_cast<uint64_t>(year));
+        auto [it, fresh] = ports.emplace(g.people, Port{draw, i});
+        if (!fresh && draw < it->second.draw) it->second = {draw, i};
+    }
+    std::vector<std::pair<int32_t, Port>> sailing;
+    for (const auto &[people_id, port] : ports)
+        if (unit(key_of(world.seed(), 0x40Eac8ull, static_cast<uint64_t>(people_id), static_cast<uint64_t>(year))) < voyages::kEnvoyChance)
+            sailing.emplace_back(people_id, port);
+    // In an order of the year's own, so that no people always goes first.
+    std::sort(sailing.begin(), sailing.end(), [](const auto &u, const auto &v) {
+        return u.second.draw != v.second.draw ? u.second.draw < v.second.draw : u.first < v.first;
+    });
+    if (sailing.size() > static_cast<size_t>(voyages::kEnvoysPerYear)) sailing.resize(voyages::kEnvoysPerYear);
+    for (const auto &[people_id, port] : sailing) {
+        const Group &from = s.groups[port.group];
+        const People *nation = s.people_of(people_id);
+        const double reach = voyage_reach(from, x.now - nation->sail_since);
+        int best_cell = -1;
+        size_t best_group = 0;
+        double best_score = 0.0, best_days = 0.0;
+        for (const SocietyWorld::Landfall &l : world.sea_reach(from.cell, reach)) {
+            const auto it = shores.find(l.cell);
+            if (it == shores.end()) continue;
+            const Group &to = s.groups[it->second];
+            if (to.people == people_id) continue;
+            const int32_t lo = std::min(people_id, to.people), hi = std::max(people_id, to.people);
+            const Contact *c = nullptr;
+            for (const Contact &o : s.contacts)
+                if (o.a == lo && o.b == hi) c = &o;
+            if (c && ((c->current && !c->sea) || c->war)) continue;  // they meet overland already
+            // Kin long lost, or strangers, draw them most; a route they keep, least.
+            const bool lost = !c || years_apart(s, lo, hi, c->seen_years, x.now) >= voyages::kReunionYears;
+            const double weight = lost ? 3.0 : !c->current ? 2.0 : 1.0;
+            const double score = weight / (1.0 + l.days / 10.0);
+            if (score > best_score) {
+                best_score = score;
+                best_cell = l.cell;
+                best_group = it->second;
+                best_days = l.days;
+            }
+        }
+        if (best_cell < 0) continue;
+        std::vector<int32_t> path = world.path_back(best_cell);  // from the shore back to the port
+        std::reverse(path.begin(), path.end());
+        const Group &to = s.groups[best_group];
+        const int32_t lo = std::min(people_id, to.people), hi = std::max(people_id, to.people);
+        Contact *c = nullptr;
+        for (Contact &o : s.contacts)
+            if (o.a == lo && o.b == hi) c = &o;
+        const bool fresh = c == nullptr;
+        if (fresh) {
+            if (s.contacts.size() >= 4096) continue;  // (a save's limit)
+            s.contacts.push_back(Contact{});
+            c = &s.contacts.back();
+            c->a = lo;
+            c->b = hi;
+            c->met_years = x.now;
+        }
+        const double since = years_apart(s, lo, hi, c->seen_years, x.now);
+        const bool a_first = people_id == lo;
+        c->current = true;
+        c->sea = true;
+        c->seen_years = x.now;
+        c->cost = best_days;
+        c->group_a = a_first ? from.id : to.id;
+        c->group_b = a_first ? to.id : from.id;
+        if (!a_first) std::reverse(path.begin(), path.end());
+        c->path = std::move(path);
+        if (reunion_due(s, *c, since))
+            tell_reunion(x, *c, since, !fresh);
+        else if (fresh)
+            tell_sea_meeting(x, *c, from, to);
+    }
 }
 
 void open_contact(Ctx &x, Contact &c) {
@@ -1182,7 +1419,10 @@ void yearly_peoples(Ctx &x) {
             c->b = key.second;
             c->met_years = x.now;
         }
+        const double since = years_apart(s, c->a, c->b, c->seen_years, x.now);
         c->current = true;
+        c->sea = false;
+        c->seen_years = x.now;
         c->cost = l->cost;
         std::vector<int32_t> path = link_paths[li];
         // The path runs from the lower-numbered group; turn it to run from people a.
@@ -1193,8 +1433,21 @@ void yearly_peoples(Ctx &x) {
         c->path = std::move(path);
         c->carried_last = c->food_ab + c->food_ba;  // the year just ended: the route's traffic
         c->food_ab = c->food_ba = 0.0;
-        if (fresh) open_contact(x, *c);
+        if (reunion_due(s, *c, since))
+            tell_reunion(x, *c, since, !fresh);
+        else if (fresh)
+            open_contact(x, *c);
     }
+    // Over the sea, a meeting holds while ships have come lately and both ends still stand.
+    for (Contact &c : s.contacts) {
+        if (c.current || !c.sea || x.now - c.seen_years >= voyages::kSeaHoldYears) continue;
+        const Group *ga = group_by_id(s, c.group_a), *gb = group_by_id(s, c.group_b);
+        if (!ga || !gb || ga->people != c.a || gb->people != c.b) continue;
+        c.current = true;
+        c.carried_last = c.food_ab + c.food_ba;
+        c.food_ab = c.food_ba = 0.0;
+    }
+    send_envoys(x);
 
     // Sprint 11: salt and food go between villages along the trade network
     // (economy.cpp); what passed between peoples last year sets their state.
@@ -1714,7 +1967,7 @@ void seasonal_contact(Ctx &x) {
             }
             continue;
         }
-        war_season(x, c, lu);
+        if (!c.sea) war_season(x, c, lu);  // nobody fights over shared ground across an ocean
         if (c.war) {
             c.state = ContactState::Raiding;
             continue;  // no trade, and raids give way to the war
@@ -1724,7 +1977,7 @@ void seasonal_contact(Ctx &x) {
         if (ma.empty() || mb.empty()) continue;  // (a village left in a war: the market moves with the routes next year)
         // Sprint 11: the food that came between them this season came along the trade network.
         const double to_b = c.season_ab, to_a = c.season_ba;
-        if (c.cost <= peoples::kRaidCost && !s.market_truce(c.a, c.b)) {
+        if (c.cost <= peoples::kRaidCost && !c.sea && !s.market_truce(c.a, c.b)) {
             raid_check(x, c, ma, mb, true, to_a);
             raid_check(x, c, mb, ma, false, to_b);
         }

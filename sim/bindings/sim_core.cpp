@@ -9,6 +9,7 @@
 #include <unordered_map>
 #include <unordered_set>
 
+#include <godot_cpp/classes/file_access.hpp>
 #include <godot_cpp/classes/mesh.hpp>
 #include <godot_cpp/classes/time.hpp>
 #include <godot_cpp/core/class_db.hpp>
@@ -16,7 +17,9 @@
 #include <godot_cpp/variant/packed_int32_array.hpp>
 #include <godot_cpp/variant/packed_vector2_array.hpp>
 #include <godot_cpp/variant/packed_vector3_array.hpp>
+#include <godot_cpp/variant/utility_functions.hpp>
 
+#include "societas/sim/carved.h"
 #include "societas/sim/globe_mesh.h"
 #include "societas/sim/knowledge.h"
 #include "societas/sim/ledger.h"
@@ -332,6 +335,10 @@ void SimCore::_bind_methods() {
     ClassDB::bind_method(D_METHOD("beasts_everywhere"), &SimCore::beasts_everywhere);
     ClassDB::bind_method(D_METHOD("keep_clear", "centres", "radii_km"), &SimCore::keep_clear);
     ClassDB::bind_method(D_METHOD("place_beast", "kind", "direction"), &SimCore::place_beast);
+    ClassDB::bind_method(D_METHOD("wonder_key"), &SimCore::wonder_key);
+    ClassDB::bind_method(D_METHOD("wonder_maps", "size"), &SimCore::wonder_maps);
+    ClassDB::bind_method(D_METHOD("wonder_flood", "direction"), &SimCore::wonder_flood);
+    ClassDB::bind_method(D_METHOD("wonder_ties"), &SimCore::wonder_ties);
     ClassDB::bind_static_method("SimCore", D_METHOD("beast_kinds"), &SimCore::beast_kinds);
     ClassDB::bind_method(D_METHOD("set_paused", "paused"), &SimCore::set_paused);
     ClassDB::bind_method(D_METHOD("release_hold"), &SimCore::release_hold);
@@ -514,6 +521,8 @@ void SimCore::_bind_methods() {
     ClassDB::bind_method(D_METHOD("marks_image"), &SimCore::marks_image);
     ClassDB::bind_method(D_METHOD("relief_chart"), &SimCore::relief_chart);
     ClassDB::bind_method(D_METHOD("forget_relief_chart"), &SimCore::forget_relief_chart);
+    ClassDB::bind_method(D_METHOD("worn_land_image"), &SimCore::worn_land_image);
+    ClassDB::bind_static_method("SimCore", D_METHOD("paint_noise_slices"), &SimCore::paint_noise_slices);
     ClassDB::bind_method(D_METHOD("tile_revisions", "keys"), &SimCore::tile_revisions);
     ClassDB::bind_method(D_METHOD("flow_lines", "kind", "spacing_km", "height"), &SimCore::flow_lines);
     ClassDB::bind_method(D_METHOD("get_texture_a"), &SimCore::get_texture_a);
@@ -680,8 +689,8 @@ void SimCore::_bind_methods() {
                          &SimCore::build_terrain_tile_arrays);
     ClassDB::bind_method(D_METHOD("get_terrain_tile_indices", "side", "stitch_mask"),
                          &SimCore::get_terrain_tile_indices);
-    ClassDB::bind_method(D_METHOD("commit_terrain_tiles", "faces", "levels", "txs", "tys"),
-                         &SimCore::commit_terrain_tiles);
+    ClassDB::bind_method(D_METHOD("commit_terrain_tiles", "faces", "levels", "txs", "tys", "revisions"),
+                         &SimCore::commit_terrain_tiles, DEFVAL(PackedInt64Array()));
     ClassDB::bind_method(D_METHOD("clear_terrain_tiles"), &SimCore::clear_terrain_tiles);
     ClassDB::bind_static_method("SimCore", D_METHOD("spheres_in_view", "planes", "eye", "turn_margin", "centres", "radii"),
                                 &SimCore::spheres_in_view);
@@ -689,6 +698,11 @@ void SimCore::_bind_methods() {
 }
 
 SimCore::SimCore() : runner_(std::make_unique<core::SimRunner>()) {
+    static const bool worn = [] {
+        const PackedByteArray b = FileAccess::get_file_as_bytes("res://assets/terrain/worn_land.bin");
+        return core::WornLand::use(b.ptr(), static_cast<size_t>(b.size()));
+    }();
+    if (!worn) UtilityFunctions::push_error("assets/terrain/worn_land.bin is missing or damaged: the land is drawn without its valleys");
     held_ = runner_->latest();
     held_preview_ = runner_->latest_preview();
 }
@@ -3127,6 +3141,7 @@ Dictionary SimCore::get_economy(int group) const {
         ec["out"] = pack_goods(g.econ.last.out);
         ec["stock"] = pack_goods(g.econ.stock);
         ec["craft"] = g.econ.craft;
+        ec["crafts"] = core::craft_people(g) + g.econ.craft;  // everyone off the fields for a trade
         ec["specialty"] = g.econ.specialty;
         ec["food_in"] = g.econ.food_in;
         ec["salt_met"] = g.econ.salt_met;
@@ -5251,6 +5266,8 @@ Dictionary SimCore::build_state_impl(bool include_bulk) const {
                 e["cost"] = c.cost;
                 e["state"] = static_cast<int>(c.state);
                 e["current"] = c.current;
+                e["sea"] = c.sea;
+                e["reunions"] = c.reunions;
                 e["missions"] = core::Society::envoy_options(c);
                 e["met_years"] = c.met_years;
                 e["food_ab"] = c.food_ab;
@@ -6485,10 +6502,12 @@ Dictionary SimCore::build_terrain_tile_arrays(int face, int level, int tx, int t
     const core::TerrainTileKey key{face, level, tx, ty};
     const double R = s.params.radius_km;
     const double sea = s.params.ocean_level_m;
+    int64_t ground_rev = 0;
     core::ChannelQuery channel;
     {
         std::lock_guard<std::mutex> lock(spatial_mu_);
-        out["revision"] = tile_revision_of(s, river_counts_, key);
+        ground_rev = tile_revision_of(s, river_counts_, key);
+        out["revision"] = ground_rev;
         channel = channel_query(river_mask_);
     }
     const core::TerrainTile tile = core::build_terrain_tile(*s.grid, s.elevation, *s.terrain_mask, s.config.seed, R,
@@ -6498,6 +6517,7 @@ Dictionary SimCore::build_terrain_tile_arrays(int face, int level, int tx, int t
     cached->grid_generation = s.grid_generation;
     cached->planet_radius_km = R;
     cached->key = key;
+    cached->ground_revision = ground_rev;
     cached->side = tile.side;
     cached->has_known = tile.has_known;
     cached->all_interior = tile.all_interior;
@@ -6654,11 +6674,16 @@ Dictionary SimCore::build_terrain_tile_arrays(int face, int level, int tx, int t
             // A tile stands until its own ground changes (tile_revisions): what is on screen stays there meanwhile.
             std::fabs(tile_cache_planet_km_ - R) > 1e-6) {
             tile_heights_cache_.clear();
+            tile_heights_prev_.clear();
             tile_cache_seed_ = s.config.seed;
             tile_cache_grid_gen_ = s.grid_generation;
             tile_cache_planet_km_ = R;
         }
-        tile_heights_cache_[key.pack()] = std::move(cached);
+        const uint64_t packed = key.pack();
+        auto prev_it = tile_heights_cache_.find(packed);
+        if (prev_it != tile_heights_cache_.end() && prev_it->second && prev_it->second->ground_revision != ground_rev)
+            tile_heights_prev_[packed] = prev_it->second;
+        tile_heights_cache_[packed] = std::move(cached);
     }
     out["arrays"] = arrays;
     out["anchor"] = to_godot(core::terrain_tile_anchor(key));
@@ -6682,9 +6707,11 @@ PackedInt32Array SimCore::get_terrain_tile_indices(int side, int stitch_mask) co
 }
 
 Dictionary SimCore::commit_terrain_tiles(const PackedInt32Array &faces, const PackedInt32Array &levels,
-                                         const PackedInt32Array &txs, const PackedInt32Array &tys) {
+                                         const PackedInt32Array &txs, const PackedInt32Array &tys,
+                                         const PackedInt64Array &revisions) {
     Dictionary out;
     const int64_t n = std::min<int64_t>({faces.size(), levels.size(), txs.size(), tys.size()});
+    const bool match_revs = revisions.size() == n;
     auto next = std::make_shared<ActiveTerrainTiles>();
     next->slot_l6.fill(-1);
     PackedByteArray cover;
@@ -6704,9 +6731,20 @@ Dictionary SimCore::commit_terrain_tiles(const PackedInt32Array &faces, const Pa
             if (key.face < 0 || key.face >= 6 || key.level < 3 || key.level > 16 ||
                 key.tx < 0 || key.ty < 0 || key.tx >= (1 << key.level) || key.ty >= (1 << key.level)) return {};
             committed_keys.push_back(key);
-            const auto it = tile_heights_cache_.find(key.pack());
+            const uint64_t packed = key.pack();
+            const auto it = tile_heights_cache_.find(packed);
             if (it == tile_heights_cache_.end() || !it->second) continue;
-            const auto &cached = it->second;
+            std::shared_ptr<const CachedTileHeights> cached = it->second;
+            if (match_revs) {
+                const int64_t want_rev = revisions[i];
+                if (cached->ground_revision != want_rev) {
+                    const auto pit = tile_heights_prev_.find(packed);
+                    if (pit != tile_heights_prev_.end() && pit->second && pit->second->ground_revision == want_rev)
+                        cached = pit->second;
+                } else {
+                    tile_heights_prev_.erase(packed);
+                }
+            }
             const int32_t eidx = static_cast<int32_t>(next->entries.size());
             source_indices.push_back(i);
             next->entries.push_back(cached);
@@ -6783,5 +6821,6 @@ void SimCore::clear_terrain_tiles() {
     std::lock_guard<std::mutex> lock(patch_mutex_);
     active_tiles_.reset();
     tile_heights_cache_.clear();
+    tile_heights_prev_.clear();
     ++tile_revision_;
 }

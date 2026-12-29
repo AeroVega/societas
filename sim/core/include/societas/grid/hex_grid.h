@@ -77,6 +77,29 @@ public:
     // Cell whose center is nearest to the direction (need not be unit length).
     // Constant-time face lookup plus a short greedy walk.
     int cell_at(const Vec3 &direction) const;
+    // Same result for nearby samples, starting the walk at the previous cell.
+    int cell_near(const Vec3 &direction, int previous) const;
+    // Fast inline path when `unit_dir` is already normalized.
+    int cell_near_unit(const Vec3 &unit_dir, int previous) const {
+        if (previous >= 0 && previous < static_cast<int>(centers_.size())) {
+            int cell = previous;
+            double cur = dot(unit_dir, centers_[cell]);
+            for (int step = 0;; ++step) {
+                int next = cell;
+                const int end = offsets_[cell + 1];
+                for (int k = offsets_[cell]; k < end; ++k) {
+                    const int n = neighbors_[k];
+                    const double dd = dot(unit_dir, centers_[n]);
+                    if (dd == cur) return cell_at_unit(unit_dir);
+                    if (dd > cur) { cur = dd; next = n; }
+                }
+                if (next == cell) return cell;
+                if (step >= 3) return cell_at_unit(unit_dir);
+                cell = next;
+            }
+        }
+        return cell_at_unit(unit_dir);
+    }
     // Nearest cell by exhaustive search. For tests.
     int cell_at_brute_force(const Vec3 &direction) const;
 
@@ -85,6 +108,7 @@ public:
 
 private:
     void build();
+    int cell_at_unit(const Vec3 &d) const;
 
     int level_;
     int n_;

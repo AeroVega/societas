@@ -133,7 +133,7 @@ TEST_CASE("committing locks the planet's settings, terrain and acts") {
 // tick where the sea used to follow the ice.
 TEST_CASE("after the commit the planet is frozen and only the seasons turn") {
     Simulation sim;
-    make(sim, earthlike());
+    make(sim, earthlike(2));  // (its land lies mostly in one half, so the whole planet's mean swings)
     sim.apply(Command::of(CommandType::Commit));
     REQUIRE(sim.locked());
     sim.apply(Command::set_attention(static_cast<int32_t>(Attention::Never)));
@@ -460,7 +460,7 @@ TEST_CASE("Life ashore shelters one native lineage, once, without teaching or mo
 
 TEST_CASE("an ice age crossing leaves a wild herd on the far shore") {
     Simulation sim;
-    make(sim, earthlike(40));
+    make(sim, earthlike(26));
     sim.apply(Command::of(CommandType::Commit));
     if (sim.refuge().kinds) {
         Command decline = Command::of(CommandType::Refuge);
@@ -487,11 +487,11 @@ TEST_CASE("an ice age crossing leaves a wild herd on the far shore") {
     CHECK(loaded.state_hash() == hash);
     CHECK(living::wild_at(loaded.society(), destination) == living::wild_at(sim.society(), destination));
     Simulation replay;
-    make(replay, earthlike(40));
+    make(replay, earthlike(26));
     for (const auto &entry : sim.command_log()) replay.apply(entry.command);
     CHECK(replay.state_hash() == hash);
     Simulation declined;
-    make(declined, earthlike(40));
+    make(declined, earthlike(26));
     declined.apply(Command::of(CommandType::Commit));
     if (declined.refuge().kinds) {
         Command leave_refuge = Command::of(CommandType::Refuge);

@@ -16,6 +16,7 @@
 #include "societas/sim/eon.h"
 #include "societas/sim/land_tools.h"
 #include "societas/sim/legends.h"
+#include "societas/sim/wonders.h"
 #include "societas/climate/storms.h"
 #include "societas/sim/living.h"
 #include "societas/sim/ledger.h"
@@ -593,6 +594,14 @@ public:
     void set_shunned(const std::vector<std::pair<int32_t, float>> &factors);
     const std::vector<std::pair<int32_t, float>> &shunned() const { return shun_list_; }
     const legends::Habitats &habitats();
+    // Legendary biomes: what each cell offers each kind (worked out once for this ground).
+    const wonders::Lands &wonder_lands();
+    // And the ground each region holds now, for whatever reads the land: set when it is made, loaded or changes.
+    void set_wonders(const wonders::State &st);
+    uint64_t wonder_serial() const { return wonder_serial_; }  // changes with it
+    int wonder_kind(int cell) const { return wonder_of_.empty() ? -1 : wonder_of_[static_cast<size_t>(cell)] - 1; }  // -1: none
+    double wonder_hold(int cell) const { return wonder_of_.empty() ? 0.0 : wonder_hold_[static_cast<size_t>(cell)] / 255.0; }
+    double wonder_near(int cell, int kind) const;  // the most of a kind on the cell or beside it, 0 to 1
     // Sandbox and Chronicles: the resource editor's changes to natural sources
     // (sim/modes.h), by cell, sorted. The yields start again; the drainage stays.
     void set_sources(std::vector<std::pair<int32_t, SourceEdit>> sources);
@@ -643,6 +652,9 @@ private:
     // came: 0, and `cv` untouched.
     double storm_departure(const storms::Spot &at, int64_t index, double normal_season_mm, double &cv);
     std::shared_ptr<const legends::Habitats> habitats_;
+    std::shared_ptr<const wonders::Lands> wonder_lands_;
+    std::vector<uint8_t> wonder_of_, wonder_hold_;     // per cell, empty: none
+    uint64_t wonder_serial_ = 0, wonder_state_ = 0;    // (the wonders::State it was last given)
     double sail_days(int c) const;                     // a sea or great lake cell under sail
     mutable std::vector<double> landmass_km2_;
     mutable std::vector<float> forest_cover_;
@@ -1175,6 +1187,7 @@ struct Society {
     double route_years = -1.0;      // when the routes were last worked out
     std::vector<Myth> myths;
     legends::State legends;  // Legendary beasts (save version 62)
+    wonders::State wonders;  // Legendary biomes (save version 67)
     storm_lore::State stormlore;  // Great storms (save version 65): what they did, and what people know of them
     void save_storms(ByteWriter &w) const { stormlore.save(w); }
     int32_t next_myth = 0;
@@ -1229,7 +1242,7 @@ struct Society {
     void save_annals(ByteWriter &w) const;
     bool load_annals(ByteReader &r, int cells);
     void save_phase4(ByteWriter &w) const;
-    bool load_phase4(ByteReader &r, int cells);
+    bool load_phase4(ByteReader &r, int cells, uint32_t version);
     int32_t next_route = 0;
     double storm_until = -1.0;
     double links_years = -1.0;      // when the network was last worked out (-1: never)

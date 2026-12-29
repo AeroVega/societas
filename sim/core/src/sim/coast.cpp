@@ -30,35 +30,72 @@ double cell_spacing_km(const HexGrid &grid, double radius_km) {
 
 Vec3 shore_noise_at(const Vec3 &dir, double radius_km, double cell_km) { return dir * (radius_km / (1.6 * cell_km)); }
 
-void shore_weights(const HexGrid &grid, const GradientNoise &noise, double radius_km, double cell_km, const Vec3 &dir,
-                   int cells[3], double weights[3]) {
-    const Vec3 p = shore_noise_at(dir, radius_km, cell_km);
-    const Vec3 push{noise.fbm(p * 1.9 + Vec3{2.7, 9.1, 5.3}, 4), noise.fbm(p * 1.9 + Vec3{7.9, 1.2, 0.6}, 4),
-                    noise.fbm(p * 1.9 + Vec3{4.1, 6.8, 3.7}, 4)};
-    auto bounded = [](double x) { return std::clamp(3.0 * x, -1.0, 1.0); };
-    const double reach = 0.6 * coasts::kWarp * cell_km / radius_km;  // each axis: together at most kWarp
-    cell_weights(grid, normalize(dir + Vec3{bounded(push.x), bounded(push.y), bounded(push.z)} * reach), cells, weights);
+CellBlend blend_cells(const HexGrid &grid, double cell_rad, const Vec3 &dir, int previous, bool need_off) {
+    CellBlend out;
+    const int p = grid.cell_near_unit(dir, previous);
+    const double per = 1.0 / (CellBlend::kReach * CellBlend::kReach * cell_rad * cell_rad);
+    double sum = 0.0;
+    auto add = [&](int c) {
+        const Vec3 off = dir - grid.center(c);
+        const double t = 1.0 - dot(off, off) * per;
+        if (t <= 0.0) return;
+        out.cells[out.n] = c;
+        const double w = t * t * t;
+        out.weights[out.n++] = w;
+        sum += w;
+    };
+    add(p);
+    if (out.n == 0) {  // (a grid far coarser than its mean here)
+        out.cells[out.n] = p;
+        out.weights[out.n++] = sum = 1.0;
+    }
+    for (int e = grid.neighbor_begin(p); e < grid.neighbor_end(p); ++e) add(grid.neighbor(e));
+    for (int i = 0; i < out.n; ++i) out.weights[i] /= sum;
+    out.own = p;
+    if (need_off) out.off = length(dir - grid.center(p)) / cell_rad;
+    return out;
 }
 
-void shore_weights(const HexGrid &grid, const GradientNoise &noise, double radius_km, const Vec3 &dir,
-                   int cells[3], double weights[3]) {
-    shore_weights(grid, noise, radius_km, cell_spacing_km(grid, radius_km), dir, cells, weights);
+CellBlend shore_cells(const HexGrid &grid, const GradientNoise &noise, double radius_km, double cell_km, const Vec3 &dir, int previous) {
+    const Vec3 p = shore_noise_at(dir, radius_km, cell_km);
+    // Long bends first, then arms and bights within them, each kind of place with its own share of either.
+    const Vec3 broad{noise.fbm(p * 0.62 + Vec3{2.7, 9.1, 5.3}, 2), noise.fbm(p * 0.62 + Vec3{7.9, 1.2, 0.6}, 2),
+                     noise.fbm(p * 0.62 + Vec3{4.1, 6.8, 3.7}, 2)};
+    const Vec3 q = p * 1.9 + broad * 1.1;
+    const Vec3 push = broad * 1.5 + Vec3{noise.fbm(q + Vec3{1.7, 3.1, 8.3}, 4), noise.fbm(q + Vec3{6.9, 0.2, 2.6}, 4),
+                                         noise.fbm(q + Vec3{3.1, 5.8, 9.7}, 4)};
+    const double long_as = 2.4 * length(push);
+    const double reach = coasts::kWarp * cell_km / radius_km * 2.4 / std::max(1.0, long_as);  // together at most kWarp
+    CellBlend out = blend_cells(grid, cell_km / radius_km, normalize(dir + push * reach), previous, false);
+    out.own = grid.cell_near_unit(dir, previous);
+    out.off = length(dir - grid.center(out.own)) * radius_km / cell_km;
+    return out;
+}
+
+double own_side(double x, const CellBlend &at, double is) {
+    const double keep = 1.0 - smooth01(at.off / coasts::kOwn);
+    if (keep <= 0.0) return x;
+    // Only as much as is needed: where the line lies well away, nothing is moved.
+    const double want = 0.5 + (is - 0.5) * (0.10 + 0.5 * keep);
+    const double kept = is > 0.5 ? std::max(x, want) : std::min(x, want);
+    return x + (kept - x) * smooth01(keep * 1.6);
 }
 
 CoastShore coast_shore(const std::vector<float> &elevation, double sea_m, const GradientNoise &noise,
-                       double radius_km, double cell_km, const Vec3 &dir, const int cells[3], const double weights[3]) {
+                       double radius_km, double cell_km, const Vec3 &dir, const CellBlend &at) {
     CoastShore out;
     out.inland_km = coasts::kInland * cell_km;
     double share = 0.0, land = 0.0, depth = 0.0;
-    for (int i = 0; i < 3; ++i) {
-        const double z = elevation[cells[i]] - sea_m;
+    for (int i = 0; i < at.n; ++i) {
+        const double z = elevation[at.cells[i]] - sea_m, w = at.weights[i];
         if (z <= 0.0) {
-            share += weights[i];
-            depth -= weights[i] * z;
+            share += w;
+            depth -= w * z;
         } else {
-            land += weights[i] * z;
+            land += w * z;
         }
     }
+    if (share > 1.0 - 1e-6) share = 1.0;
     if (share <= 0.0) {
         out.land_m = land;
         return out;
@@ -74,7 +111,10 @@ CoastShore coast_shore(const std::vector<float> &elevation, double sea_m, const 
     const Vec3 p = dir * (radius_km / 45.0);
     const double bays = noise.fbm(shore_noise_at(dir, radius_km, cell_km) * 2.6 + Vec3{1.9, 3.3, 8.2}, 5);
     out.headland = std::clamp(-2.6 * bays, -1.0, 1.0);
-    double km = (share - 0.5 + 4.0 * share * (1.0 - share) * std::clamp(1.05 * bays, -0.24, 0.24)) * cell_km;
+    // Where the land is low the sea finds its way far in; high land stands against it.
+    const double low = 0.05 * (1.0 - smooth01(out.land_m / 220.0));
+    const double bent = share + 4.0 * share * (1.0 - share) * std::clamp(1.25 * bays + low, -0.30, 0.30);
+    double km = (own_side(bent, at, elevation[at.own] <= sea_m ? 1.0 : 0.0) - 0.5) * cell_km;
     if (std::abs(km) < 5.0) {
         // Coves and points, down to tens of metres, finer and sharper where the shore is rock.
         const double near = 1.0 - std::abs(km) / 5.0;
@@ -141,7 +181,7 @@ double coast_profile_m(const CoastShore &shore, double cliff_m, double inland_m,
                    dune * std::max(0.0, 0.3 + 1.6 * sand) * bay;
     const double channel = smooth01(bank_km / 0.05);
     beach = mix(std::min(beach, 0.08 + 0.12 * off_km), beach, channel);
-    const double reach = std::clamp(std::max(inland_m, 0.6 * shore.land_m) / 5.0, 3.0, std::max(3.0, shore.inland_km));
+    const double reach = std::clamp(std::max(inland_m, 0.6 * shore.land_m) / 45.0, 3.0, std::max(3.0, shore.inland_km));
     const double height = mix(beach, std::max(inland_m, beach * channel), smooth01(off_km / reach));
     if (cliff_m <= 0.0) return height;
     // The cliff: rubble at its foot, a face of two or three ledges, a level top.

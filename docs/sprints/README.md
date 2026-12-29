@@ -17,11 +17,14 @@ Completed sprint reports and capture archives are retired once their behavior li
 
 ## Reports awaiting review
 
+- [Terrain performance recovery](terrain-recovery.md) compares the same post-#133 world across graphics presets, during edits and on the way down from orbit.
+- [Food, sea and reunion](phase-5-food-sea-reunion.md): Phase 5 of the technology web. Four practices for living without fields and for the sea, voyages that find other peoples and kin who meet again, evidence over six seeds, one failing check that needs a decision, a playtest guide and the Phase 6 handoff.
 - [A decision that can be trusted](a-decision-that-can-be-trusted.md): Sprint 1 of the December 27 plan. One place's situation, prices, forecast, steady buttons and receipt, honest rain advice and voices, with an owner playtest guide.
 - [Volumetric clouds](volumetric-clouds.md) follows Kudau from orbit through its eyewall, compares all three graphics presets and measures the cost against current main.
 - [Living weather](living-weather.md): each planet's own storms, one sky from orbit to the village, storms as history, and a layer that shows what is normal and what a change will do. One storm is followed from the open sea to the Record, with films, measurements and an owner playtest guide.
 - [Performance scorecard](performance-scorecard.md) covers repeated frame and simulation measurements, observation independence and matched captures.
 
+- [Legendary biomes](legendary-biomes.md): the design of nine extraordinary countries, two of them built (Glasswood and Mirror Basin) with their own animals and what peoples make of them, and two or three kinds of beast on every habitable planet. **Stopped for Connie's judgement before the other seven.** It gives the secret away after the playtest checklist.
 - [Legendary beasts and rare wildlife](legendary-beasts.md): eight giants that very few worlds have, how rare they measure, what an encounter does to a society, films, performance and a playtest guide. **It gives the secret away.**
 - [Living ecology](living-ecology.md): the planet's animals as populations before, beside and without people, how peoples use, name and breed them, 45 models that move, with films, measurements and an owner playtest guide.
 - [A reliable journey](a-reliable-journey.md): visits that can be broken off, a camera that stays out of the hills, labels that say where the view is, `G` and Back that return the view, and calmer flights in the ages, with measurements, films and an owner playtest list.

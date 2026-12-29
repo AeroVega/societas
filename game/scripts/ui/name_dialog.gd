@@ -253,6 +253,10 @@ func _confirm() -> void:
 	main.save_emergence()
 	main.sim.name_species(_name)
 	main.sim.choose_mode(_mode)
+	# Leave the evenly lit workbench at the first Chronicles handoff. Later
+	# toggles, replays and ordinary loads keep the player's chosen lighting.
+	if _mode == CHRONICLES:
+		main.ui.day_night_enabled = true
 	is_open = false
 	UiMotion.conceal(_panel, Vector2(0.5, 0.5), true, func(): visible = false)
 	named.emit(_name)

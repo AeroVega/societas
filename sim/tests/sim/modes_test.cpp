@@ -325,7 +325,8 @@ TEST_CASE("resources: goods are edited only in Sandbox; sources in both, Chronic
                 }
             }
             INFO("good " << economy::good_name(k));
-            CHECK((sourced || k == economy::kWool));  // wool: from the herds (a wild herd's flock, kept)
+            // wool: from the herds (a wild herd's flock, kept); glasswood: from the glass wood, which is not made to order
+            CHECK((sourced || k == economy::kWool || k == economy::kGlasswood));
         }
         const ResourcePlan cp = ch.plan_resource(static_cast<int>(ResourceKind::Soil), -1, true, at, 0);
         const ResourcePlan sp = sb.plan_resource(static_cast<int>(ResourceKind::Soil), -1, true, at, 0);
@@ -1006,7 +1007,7 @@ TEST_CASE("a route's two ends each have a trader speaking of it, from its number
 
 TEST_CASE("Sandbox crosses the shore: the sea floor rises into land, and a coast sunk moves its people") {
     Simulation sb;
-    committed(sb);
+    committed(sb, 7);  // (a people with a village on the coast by its 30th year)
     sb.apply(Command::name_species("Tavi"));
     sb.apply(Command::choose_mode(static_cast<int32_t>(PlayMode::Sandbox)));
     run_years(sb, 30.0);

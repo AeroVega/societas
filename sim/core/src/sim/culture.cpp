@@ -264,9 +264,12 @@ void GroupCulture::save(ByteWriter &w) const {
 }
 
 bool GroupCulture::load(ByteReader &r) {
+    // (A band at war could once pile its need past any bound, and the save then would not load: take it, and cap it.)
     if (!get_f(r, use, 0, kFirstPractices) || !get_f(r, heard, 0, kFirstPractices) ||
-        !get_f(r, need, 0, kFirstPractices, 100.0f))
+        !get_f(r, need, 0, kFirstPractices, 1e9f))
         return false;
+    for (int i = 0; i < kFirstPractices; ++i)
+        need[static_cast<size_t>(i)] = std::min(need[static_cast<size_t>(i)], kMostNeed);
     for (int i = 0; i < kFirstPractices; ++i)
         if (!r.get(from[static_cast<size_t>(i)])) return false;
     return r.get(known) && known <= kFirstBits && r.get(stone) && stone <= kFirstBits &&
@@ -550,6 +553,32 @@ bool ContactCulture::load(ByteReader &r) {
 
 double speech_apart(const Society &s, int32_t a, int32_t b, double now) {
     if (a == b) return 0.0;
+    const std::optional<double> t = parted_years(s, a, b, now);
+    // Their speech began to drift a century before they became a people.
+    return t ? std::clamp((now - (*t - peoples::kApartYears)) / kTongueYears, 0.0, 1.0) : 1.0;
+}
+
+double farm_saving(const Group &g) {
+    double saved = 1.0;
+    for (int p = 0; p < kPractices; ++p) saved += web::kWeb[p].saves * g.culture.use[static_cast<size_t>(p)];
+    return saved;
+}
+
+double craft_people(const Group &g) {
+    if (g.way != Way::Farming || g.survival.mobile()) return 0.0;
+    double hands = 0.0;
+    for (int p = 0; p < kPractices; ++p) hands += web::kWeb[p].hands * g.culture.use[static_cast<size_t>(p)];
+    if (hands <= 0.0) return 0.0;
+    // What the fields can spare: only what tools add to a plain farm, so that taking up a craft never leaves
+    // the village short or slows its births.
+    const double grows = way_labour(g.way) * detail::culture_labour(g) * farm_saving(g);
+    const double spare = std::clamp(1.0 - kFarmKept / grows, 0.0, kMostCrafts);
+    const double away = g.econ.craft + g.culture.war_hands;  // already off the fields
+    return std::clamp(std::min(kCraftHands * hands, spare - away), 0.0, kMostCrafts);
+}
+
+std::optional<double> parted_years(const Society &s, int32_t a, int32_t b, double now) {
+    if (a == b) return now;
     auto line = [&](int32_t id) {
         std::vector<int32_t> l;
         while (id >= 0 && l.size() < 64) {
@@ -564,16 +593,15 @@ double speech_apart(const Society &s, int32_t a, int32_t b, double now) {
         const auto it = std::find(lb.begin(), lb.end(), la[i]);
         if (it == lb.end()) continue;
         const size_t j = static_cast<size_t>(it - lb.begin());
-        // The lines parted when the first of them left the common ancestor;
-        // their speech began to drift a century before they became a people.
+        // The lines parted when the first of them left the common ancestor.
         double t = now;
         if (i > 0)
             if (const People *p = s.people_of(la[i - 1])) t = std::min(t, p->founded_years);
         if (j > 0)
             if (const People *p = s.people_of(lb[j - 1])) t = std::min(t, p->founded_years);
-        return std::clamp((now - (t - peoples::kApartYears)) / kTongueYears, 0.0, 1.0);
+        return t;
     }
-    return 1.0;
+    return std::nullopt;
 }
 
 namespace {
@@ -681,9 +709,21 @@ LandYield worked_land(const LandYield &land, const Group &g) {
     const double water = y.forage_water * kWeirFish * g.culture.use[kWeirs];
     const double wild = std::max(0.0, y.forage - y.forage_water) * kTendedFood * g.culture.use[kTendedWild];
     y.forage_water += water;
-    y.forage += water + wild;
+    y.forage += water + wild + garden_food(land, g);
+    y.herd *= 1.0 + kMilk * g.culture.use[kMilkFelt];
     return y;
 }
+
+double garden_food(const LandYield &land, const Group &g) {
+    if (g.way == Way::Farming) return 0.0;
+    // Beds beside the houses: as much as the village can tend, shared over the ground it works.
+    const double tended = kGardenFed * g.population / static_cast<double>(1 + g.extent.size());
+    return std::min(kGardenShare * (land.fields + land.floodplain), tended) * g.culture.use[kGardens];
+}
+
+double larder_spoil(const Group &g) { return 1.0 - kSmokeSpoil * g.culture.use[kSmokeHouses]; }
+double larder_room(const Group &g) { return g.way == Way::Farming ? 1.0 : 1.0 + kSmokeRoom * g.culture.use[kSmokeHouses]; }
+double felt_warmth(const Group &g) { return kFeltWarmth * g.culture.use[kMilkFelt]; }
 
 double cell_land(SocietyWorld &world, const Group &g, int cell) {
     const LandYield y = worked_land(world.land(cell), g);
@@ -724,7 +764,8 @@ double voyage_reach(const Group &port, double years_at_sea) {
     const double learned = std::clamp((years_at_sea + kStarYears * port.culture.use[kStarPaths]) / voyages::kLearnYears, 0.0, 1.0);
     const double days = voyages::kFirstDays + (voyages::kFarDays - voyages::kFirstDays) * learned;
     const double needle = 1.0 + 0.20 * mineral_share(port, economy::kLodestone);
-    return std::min(voyages::kFarDays, days * (1.0 + kOutriggerReach * port.culture.use[kOutrigger]) * needle);
+    const double hull = kOutriggerReach * port.culture.use[kOutrigger] + kPlankReach * port.culture.use[kPlankShips];
+    return std::min(voyages::kFarDays, days * (1.0 + hull) * needle);
 }
 
 void sync_roads(Society &s, SocietyWorld &world) {
@@ -914,7 +955,7 @@ double culture_labour(const Group &g) {
                                  : 1.0 + obsidian;
 }
 
-double hands_free(const Group &g) { return std::max(0.2, 1.0 - g.econ.craft - g.culture.war_hands); }
+double hands_free(const Group &g) { return std::max(0.2, 1.0 - g.econ.craft - g.culture.war_hands - craft_people(g)); }
 
 void culture_shield(const Group &g, SeasonFood &f) {
     if (g.way != Way::Farming) return;
@@ -1112,7 +1153,7 @@ void war_front(Ctx &x, Contact &c, const std::vector<Group *> &fa, const std::ve
             gc.war_lost += lost;
             if (cul) cul->war_lost_year += lost;
             (side == 0 ? c.culture.lost_a : c.culture.lost_b) += lost;
-            gc.need[kPalisades] += static_cast<float>(0.25 * (1.0 + belief_of(s, people, kWarDead)));
+            gc.trouble(kPalisades, 0.25 * (1.0 + belief_of(s, people, kWarDead)));
             if (!gc.knows(kPalisades) && enemy_wall >= kUsed) {
                 gc.heard[kPalisades] = f01(gc.heard[kPalisades] + kHearWar * enemy_wall);
                 if (gc.heard[kPalisades] >= 1.0f) {
@@ -1151,7 +1192,7 @@ void war_dead(Ctx &x, int32_t people, double dead) {
 
 void raided(Ctx &x, Group &target, int32_t raider, double killed) {
     Society &s = x.s;
-    target.culture.need[kPalisades] += static_cast<float>(1.3 * (1.0 + belief_of(s, target.people, kWarDead)));  // a burned village learns
+    target.culture.trouble(kPalisades, 1.3 * (1.0 + belief_of(s, target.people, kWarDead)));  // a burned village learns
     war_dead(x, target.people, killed);
     if (Contact *c = find_contact(s, raider, target.people)) {
         double &g = target.people == c->a ? c->culture.grudge_a : c->culture.grudge_b;
@@ -1375,6 +1416,15 @@ double signal(Ctx &x, const Group &g, size_t i, const Year &yr, web::Signal what
         case Signal::FishLiving: return std::clamp(3.0 * food_parts(y, g.way, false)[economy::kFish], 0.0, 1.0);
         case Signal::WildLiving: return std::clamp(1.5 * food_parts(y, g.way, false)[economy::kWild], 0.0, 1.0);
         case Signal::HungryGatherers: return g.way == Way::Foraging && g.econ.hungry_year ? 1.0 : 0.0;
+        // Food to keep, a plot beside another living, and the herd.
+        case Signal::CatchSpoiled: return (spoiled[economy::kFish] + spoiled[economy::kWild] + spoiled[economy::kLivestock]) / n;
+        case Signal::LarderLiving: return 1.0 - food_parts(y, g.way, false)[economy::kGrain];
+        case Signal::UnfarmedLean: return !farms && g.econ.hungry_year ? 1.0 : 0.0;
+        case Signal::SmokeWood: return std::clamp(g.econ.timber_met + 2.0 * share(g, economy::kCoal), 0.0, 1.0);
+        case Signal::GardenGround: return farms ? 0.0 : std::clamp((y.fields + y.floodplain) / (0.3 * n), 0.0, 1.0);
+        case Signal::SeedNear: return usable_kind(x, g, false, nullptr) >= 0 ? 1.0 : 0.0;
+        case Signal::Herding: return g.way == Way::Herding ? 1.0 : 0.0;
+        case Signal::ColdHerd: return g.way == Way::Herding && y.temp_c < 8.0 ? 1.0 : 0.0;
         // The open sea.
         case Signal::OpenShore: return y.coast ? 1.0 : 0.0;
         case Signal::ShoreNear: return y.coast && x.world.shore_across(g.cell) ? 1.0 : 0.0;
@@ -1799,7 +1849,7 @@ void yearly_culture(Ctx &x) {
                     }
                 }
             float &need = gc.need[static_cast<size_t>(p)];
-            need = std::min(5.0f, need * static_cast<float>(kNeedDecay) + static_cast<float>(push));
+            need = std::min(kMostNeed, need * static_cast<float>(kNeedDecay) + static_cast<float>(push));
         }
     }
     // Hearing: a year of a neighbour's practice along an open link (and across/within merged regions).
@@ -1866,6 +1916,22 @@ void yearly_culture(Ctx &x) {
                 hear_one(taker, able, p, rate, giver.culture.use[p], giver.people, giver.culture.from[p], giver.cell,
                          giver.culture.annal[p]);
             }
+        }
+    }
+    // And over the sea, from those whose ships still meet: sailors' tales.
+    for (const Contact &c : s.contacts) {
+        if (!c.sea || !c.current || c.war) continue;
+        Group *a = s.group(c.group_a), *b = s.group(c.group_b);
+        if (!a || !b || a->population <= 0.0 || b->population <= 0.0) continue;
+        const double rate = kSeaTales * (0.3 + 0.7 * under_of(a->people, b->people));
+        for (int dir = 0; dir < 2; ++dir) {
+            const Group &giver = dir == 0 ? *a : *b;
+            Group &taker = dir == 0 ? *b : *a;
+            const Able able = able_of(taker.culture, static_cast<float>(kUsed));
+            for (int p = 0; p < kPractices; ++p)
+                if (giver.culture.uses(p) && !taker.culture.knows(p))
+                    hear_one(taker, able, p, rate, giver.culture.use[p], giver.people, giver.culture.from[p], giver.cell,
+                             giver.culture.annal[p]);
         }
     }
     if (s.aggregates.any && !reg_info.empty()) {

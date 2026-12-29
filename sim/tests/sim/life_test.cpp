@@ -122,6 +122,7 @@ TEST_CASE("raising islands in a warm sea adds shores and quickens the pace") {
     b.radius_km = 700.0;
     b.strength = 100.0;
     for (int i = 0; i < 80 && sim.elevation()[c] <= sim.params().ocean_level_m; ++i) sim.apply(Command::stroke(b));
+    sim.apply(Command::stroke(b));  // (and once more, so that its shore is longer than one cell's)
     sim.step();  // paused: settles the terrain and the odds, no time passes
     REQUIRE(sim.elevation()[c] > sim.params().ocean_level_m);
     const LifeOdds &after = sim.life_odds();

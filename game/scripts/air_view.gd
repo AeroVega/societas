@@ -286,12 +286,15 @@ func update(sun: Vector3, day_night: float, altitude: float) -> void:
 	warm = _warm * seen
 	clear = _clear * seen
 	var over := (smoothstep(2.0, 5.5, height) if main.journey.playing else smoothstep(14.0, 30.0, height)) * (1.0 - smoothstep(deg_to_rad(26.0), deg_to_rad(40.0), main.rig.tilt))
-	var field := _draw_field(km, seen, moving)
+	# The orbital shell and the close sky share the player's switch.
+	# Keep the weather area intact: it also locates rain below the clouds.
+	var hide_clouds: bool = _no_clouds or not main.globe.show_clouds
+	var field := _draw_field(km, seen, moving, hide_clouds)
 	var under := 1.0 - shell_share()    # the share of the clouds that are this pass's own
 	# Seen from well above, a storm's tops are in the sun: its gloom belongs to what lies under it.
 	var gloomy := 1.0 - 0.8 * smoothstep(log(2.5), log(18.0), log(maxf(height, 0.01)))
-	RenderingServer.global_shader_parameter_set("u_air_mood", Vector4(0.0 if _no_clouds else air.x * (1.0 - over), 0.0 if _no_rain else mood.y * seen * gloomy, air.z, air.w))
-	_mat.set_shader_parameter("field_fair", 0.0 if _no_clouds else _fair * (1.0 - over))
+	RenderingServer.global_shader_parameter_set("u_air_mood", Vector4(-1.0 if hide_clouds else air.x * (1.0 - over), 0.0 if _no_rain else mood.y * seen * gloomy, air.z, air.w))
+	_mat.set_shader_parameter("field_fair", 0.0 if hide_clouds else _fair * (1.0 - over))
 	var look: Dictionary = _area.get("look", PLAIN)
 	var off := Vector2.ZERO
 	if not _area.is_empty():
@@ -300,7 +303,7 @@ func update(sun: Vector3, day_night: float, altitude: float) -> void:
 		off = Vector2(flat.dot(_east), flat.dot(_up.cross(_east))).normalized() * _up.angle_to(there) * km
 	var cloudy: float = look["cloud"]
 	RenderingServer.global_shader_parameter_set("u_air_area", Vector4(off.x, off.y, maxf(float(_area.get("radius_km", 1.0)), 1.0),
-		0.0 if _no_clouds or cloudy < 0.0 else _area_on * minf(seen, under * 1.5)))
+		0.0 if cloudy < 0.0 else _area_on * minf(seen, under * 1.5)))
 	RenderingServer.global_shader_parameter_set("u_air_look", Vector4(maxf(cloudy, 0.0), 0.0 if _no_rain else float(look.get("rain", 0.0)),
 		0.0 if _no_rain or field > 0.0 else _own_rain * seen,
 		maxf(float(look.get("clear", 0.0)), 1.0 if look.has("rain") else 0.0)))
@@ -359,9 +362,9 @@ func _hand_over(eye: Vector3, ground: float, km: float) -> void:
 
 
 # The storms round the view, drawn for the air pass to read. Returns how much of it shows.
-func _draw_field(km: float, seen: float, moving: bool) -> float:
+func _draw_field(km: float, seen: float, moving: bool, hide_clouds: bool) -> float:
 	var tables: Array = main.weather_view.tables()
-	var show := 0.0 if hold != null or int(tables[2]) == 0 or _no_clouds and _no_rain else seen
+	var show := 0.0 if hold != null or int(tables[2]) == 0 or hide_clouds and _no_rain else seen
 	_field.render_target_update_mode = SubViewport.UPDATE_ALWAYS if show > 0.0 else SubViewport.UPDATE_DISABLED
 	var target: Vector3 = main.rig.target
 	var flat := target - _up * target.dot(_up)
@@ -371,7 +374,7 @@ func _draw_field(km: float, seen: float, moving: bool) -> float:
 	var middle := looked * 0.6
 	_mat.set_shader_parameter("field_at", Vector4(middle.x, middle.y, half, show))
 	_mat.set_shader_parameter("field_deck", 1.0 - shell_share())
-	_mat.set_shader_parameter("field_gain", Vector2(0.0 if _no_clouds else 1.0, 0.0 if _no_rain else 1.0))
+	_mat.set_shader_parameter("field_gain", Vector2(0.0 if hide_clouds else 1.0, 0.0 if _no_rain else 1.0))
 	_mat.set_shader_parameter("field_rain", 0.0 if _no_rain else _near_rain * show * (1.0 - smoothstep(0.5, 0.9, shell_share())))   # (under a whole shell no curtain shows)
 	if show <= 0.0:
 		return 0.0

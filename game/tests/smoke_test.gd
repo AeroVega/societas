@@ -455,6 +455,13 @@ func _check_wider_world() -> void:
 		and places.harbour_boat("boats/moored", 2, 10, 0, 0.5) == "boats/dhow" and places.harbour_boat("boats/moored", 2, 14, 0, 0.5) == "boats/junk"
 		and places.harbour_boat("boats/moored", 0, 3, 0, 0.3) == "boats/kayak",
 		"granaries and ships follow the land: rice barns, clay bins, dhows, junks and kayaks")
+	var planks: int = 1 << places.PLANK_SHIPS
+	var felt: int = 1 << places.MILK_FELT
+	_check(places.harbour_boat("boats/moored", 0, 8, 0, 0.5, planks) == "boats/cog"
+		and places.harbour_boat("boats/rowing", 1, 8, 0, 0.9, planks) == "boats/rowing"
+		and places.local_home("hut/settled", 1, 8, W.daub, false, 2, 0.2, felt) == "hut/yurt"
+		and places.local_home("hut/settled", 1, 14, W.daub, false, 2, 0.2, felt) != "hut/yurt",
+		"plank ships lead sea harbours and not river landings, and felt-making herders raise tents outside the tropics")
 	_check(places.local_pen(2, 3, 100.0, 0.5) == "livestock_pen/reindeer" and places.local_pen(2, 12, 100.0, 0.3) == "livestock_pen/zebu"
 		and places.local_pen(2, 10, 100.0, 0.3) == "livestock_pen/camels" and places.local_pen(2, 5, 100.0, 0.3) == "livestock_pen/bactrians"
 		and places.local_pen(2, 7, 2000.0, 0.3) == "livestock_pen/yak" and places.local_pen(2, 11, 2000.0, 0.3) == "livestock_pen/llamas"

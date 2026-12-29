@@ -167,6 +167,8 @@ Ground ground_of(SocietyWorld &world, int c) {
     g.desert = byte(cover[3]);
     g.tundra = byte(cover[4]);
     g.hills = byte(std::max(smooth((world.slope_m_per_km(c) - 9.0) / 34.0), smooth((h - 1300.0) / 1500.0)));
+    g.wonder = static_cast<int8_t>(world.wonder_kind(c));
+    g.hold = byte(world.wonder_hold(c));
     return g;
 }
 
@@ -175,6 +177,7 @@ double bounty(const Ground &g, const Species &sp) { return g.bounty != 0 && sp.h
 std::shared_ptr<const Table> build_table(SocietyWorld &world, const State &st) {
     auto t = std::make_shared<Table>();
     t->generation = world.generation();
+    t->wonders = world.wonder_serial();
     t->cells = HexGrid::get(world.grid().level());
     t->grid = HexGrid::get(std::min(kGridLevel, world.grid().level()));
     const HexGrid &fine = *t->cells, &dg = *t->grid;
@@ -323,7 +326,7 @@ double State::total(int s) const {
 
 void sync(State &st, SocietyWorld &world) {
     if (!world.ready() || (!st.born && st.raw.n.empty())) return;
-    if (st.table && st.table->generation == world.generation() && st.raw.n.empty()) return;
+    if (st.table && st.table->generation == world.generation() && st.table->wonders == world.wonder_serial() && st.raw.n.empty()) return;
     const std::shared_ptr<const Table> was = st.table;
     std::shared_ptr<const Table> now = build_table(world, st);
     std::vector<float> n(now->who.size(), 0.0f);
@@ -655,7 +658,7 @@ void spread(const Table &t, int s, std::vector<uint8_t> &there) {
 constexpr int kWays = 9;
 int way_of(int s) {
     const Species &sp = species(s);
-    if (sp.medium == Medium::Sea) return -1;
+    if (sp.medium == Medium::Sea || sp.native >= 0) return -1;
     if (sp.medium == Medium::Fresh) return sp.size == kGameFish ? 0 : sp.size == kFowl ? 1 : -1;
     if (sp.size == kFowl) return sp.diet == Diet::Carrion ? 2 : 3;
     if (sp.size == kSmall) return sp.diet == Diet::Meat ? 4 : 5;
@@ -712,6 +715,11 @@ void assemble(State &st, SocietyWorld &world, const History &history, const std:
     for (const int s : order) {
         const Species &sp = species(s);
         std::vector<uint8_t> &at = there[s];
+        if (sp.native >= 0) {  // it became what it is with the country it lives in, and is wherever that is
+            for (size_t e = 0; e < t.who.size(); ++e)
+                if (t.who[e] == s && t.cap[e] > 0.0f) st.arose[s] = at[t.home[e]] = 1;
+            continue;
+        }
         // Bone and muscle do not carry the largest bodies on a heavy planet.
         if (sp.kg * std::pow(std::max(history.gravity, 0.1), 3.0) > 9000.0) continue;
         double best_key = -std::numeric_limits<double>::infinity(), whole = 0.0;
@@ -869,7 +877,7 @@ void assemble(State &st, SocietyWorld &world, const History &history, const std:
         std::vector<double> kept(static_cast<size_t>(m), 1.0);
         for (int d = 0; d < m; ++d) kept[d] = ((*history.survival)[static_cast<size_t>(hard_grid->cell_at(t.grid->center(d)))] & 127) / 127.0;
         for (int s = 0; s < kSpecies; ++s) {
-            if (!st.arose[s]) continue;
+            if (!st.arose[s] || species(s).native >= 0) continue;  // (where a biome stands today, it lived through that age)
             const Species &sp = species(s);
             // The cold's own animals bear an ice age, the drylands' a drought; what lives in the sea is spared most of it.
             const bool hardy = (history.hardship == static_cast<int>(PressureKind::Ice) && sp.t1 < -4.0) ||

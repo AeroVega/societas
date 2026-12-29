@@ -379,6 +379,7 @@ func _age_of_life() -> void:
 		"locked settings and terrain stay as committed")
 	_check(main.region_view.mesh_vertex_count > 0, "with close-up terrain over the known land")
 	var terrain: RegionView = main.region_view
+	await _wait_for(func(): return terrain.is_settled() and main.society_view._river_build_task < 0, 15.0)
 	var valid_tiles := not terrain._tiles.is_empty()
 	var max_tris := 2 * (terrain.side - 1) * (terrain.side - 1)
 	var min_tris := max_tris - 2 * (terrain.side - 1)
@@ -869,11 +870,14 @@ func _age_of_life() -> void:
 		_check(main.followed().is_empty(), "unfollowed, it leaves the list")
 	_act("society_view_1")
 	_check(main.globe.overlay == Globe.SOCIETY, "Alt+1 shows the population view")
+	_check(main.globe._surface_params.get("society_map_view") == -1, "the map waits for its own data")
 	await _wait_for(func(): return main._society_task < 0 and main._society_tex != null, 10.0)
 	_check(main._society_tex != null and main._society_tex.get_width() == main.SOCIETY_MAP_SIZE.x, "and its picture is built off the main thread")
+	_check(main.globe._surface_params.get("society_map_view") == 0, "the uploaded picture is for population")
 	# Living Resources: the tenth view, on Alt+0, shows where the wild ancestors grow.
 	_act("society_view_10")
 	_check(main.globe.overlay == Globe.SOCIETY + 9, "Alt+0 shows the crops and herds view")
+	_check(main.globe._surface_params.get("society_map_view") == -1, "crops never read the previous population picture")
 	var crops: PackedByteArray = main.sim.society_map(9, 64, 32)
 	var wild_px := 0
 	for i in range(0, crops.size(), 4):
@@ -991,11 +995,11 @@ func _age_of_life() -> void:
 	await _wait_for(func(): return int(main.state.get("speed_index", -1)) == speed_was, 3.0)
 	# Sprint 11: goods, routes and boats.
 	var so11: Dictionary = main.state["society"]
-	_check((so11.get("goods", PackedStringArray()) as PackedStringArray).size() == 19 and so11.has("routes_key")
+	_check((so11.get("goods", PackedStringArray()) as PackedStringArray).size() == 20 and so11.has("routes_key")
 		and main.sim.get_trade_routes() is Array, "the state carries the goods and a key to the routes, fetched on demand")
 	var g11: Dictionary = main.groups()[0]
 	var e11: Dictionary = main.sim.get_economy(int(g11["id"]))
-	_check((e11.get("made", PackedFloat64Array()) as PackedFloat64Array).size() == 19, "and what each village makes, uses and trades, on demand")
+	_check((e11.get("made", PackedFloat64Array()) as PackedFloat64Array).size() == 20, "and what each village makes, uses and trades, on demand")
 	_check(main.society_view.trade != null and main.society_view.trade.get_parent() == main.society_view, "trade is drawn with the people")
 	var sea_pair := {"a": 1, "b": 2, "open": true, "sea": true, "main_good": 4, "routes": [
 		{"from": 1, "to": 2, "good": 4, "open": true, "arrived_last": 1200.0, "delivered": 0.9, "land_days": 0.5, "river_days": 0.0, "sea_days": 2.0},
@@ -1720,6 +1724,7 @@ func _check_chronicles_branch(hud: Part2Hud) -> void:
 	await _wait_for(func(): return main.name_dialog.is_open, 20.0)
 	_check(main.name_dialog.is_open and String(main.state["species"]["name"]) == "",
 		"the emergence save asks for the name and the mode again")
+	main.ui.day_night_enabled = false
 	main.name_dialog._edit.text = "Chronfolk"
 	main.name_dialog._confirm()
 	main.name_dialog._pick_mode(NameDialog.CHRONICLES)
@@ -1727,6 +1732,12 @@ func _check_chronicles_branch(hud: Part2Hud) -> void:
 	await _wait_for(func(): return int(main.state["society"].get("mode", 0)) == NameDialog.CHRONICLES, 5.0)
 	_check(int(main.state["society"].get("mode", 0)) == NameDialog.CHRONICLES and main.state["species"]["name"] == "Chronfolk",
 		"and the same world goes on as Chronicles")
+	_check(main.ui.day_night_enabled and main.globe.day_night_shown > 0.5, "Chronicles starts with shaded terrain")
+	main.do_action("toggle_day_night")
+	await tree.process_frame
+	await tree.process_frame
+	_check(not main.ui.day_night_enabled and main.globe.day_night_shown < 0.5, "the player can still turn shading off")
+	main.do_action("toggle_day_night")
 	main.set_speed(9)
 	await _wait_for(func(): return int(main.state.get("max_speed_index", 9)) == 4, 5.0)
 	await tree.create_timer(0.3).timeout
@@ -1829,13 +1840,19 @@ func _check_beasts() -> void:
 	var view: BeastView = main.beast_view
 	main.set_paused(true)
 	await _wait_for(func(): return main.state.get("paused", false), 5.0)
-	_check(view.standing().is_empty() and main.sim.beasts_everywhere().is_empty(), "an ordinary world has none")
+	# Every habitable world comes with two or three kinds of its own, far from home, and says nothing of them.
+	var wild: Array = main.sim.beasts_everywhere()
+	var wild_kinds := {}
+	for b in wild:
+		wild_kinds[b.kind] = true
+	_check(wild_kinds.size() in [2, 3], "an ordinary world has two or three kinds (%s)" % ", ".join(wild_kinds.keys()))
+	_check(view.standing().is_empty(), "none of them stands round the first people's home")
 	var entries: int = main.sim.get_record().size()
 	for kind in BeastView.ORDER:
 		main.playtest.place_beast(kind)
-	await _wait_for(func(): return not main.sim.beasts_everywhere().is_empty(), 20.0)
+	await _wait_for(func(): return main.sim.beasts_everywhere().size() > wild.size(), 20.0)
 	var alive: Array = main.sim.beasts_everywhere()
-	_check(alive.size() >= 3, "a developer can set some down (%d)" % alive.size())
+	_check(alive.size() >= wild.size() + 3, "a developer can set some down (%d beside %d)" % [alive.size() - wild.size(), wild.size()])
 	_check(main.sim.get_record().size() == entries, "and the record says nothing of it")
 	_check(main.playtest.next_beast().contains(" m long"), "and go to them")
 	await _wait_for(func(): return not main.rig.flying() and not view.standing().is_empty() and view.standing()[0].show >= 1.0, 60.0)
@@ -2282,7 +2299,12 @@ func _check_far_view() -> void:
 	# Close up, every model buffer holds small offsets about an anchor exact in float32, never
 	# planet-space positions, which float32 rounds to 0.4 m: the land and what stands on it part.
 	# Over a village: its site may be some way from the middle of the homeland.
-	var sites: Array = view.village_sites.values()
+	var sites: Array = []
+	for g in main.groups():
+		if int(g.get("home", 0)) >= PlacesView.Home.VILLAGE and view.village_sites.has(int(g["id"])):
+			sites.append(view.village_sites[int(g["id"])])
+	if sites.is_empty():
+		sites = view.village_sites.values()
 	sites.sort_custom(func(a, b): return homeland.angle_to(a) < homeland.angle_to(b))
 	main.rig.frame(sites[0], 0.0008, old_heading, deg_to_rad(30.0))
 	var anchored_ok := await _wait_for(func(): return _unanchored(view) == "", 30.0)
@@ -2396,10 +2418,21 @@ func _check_terrain_anchors(terrain: RegionView) -> void:
 		xforms.append_array(PackedFloat32Array([1e-7, 0, 0, v.x, 0, 1e-7, 0, v.y, 0, 0, 1e-7, v.z, 0, 0, 0, 0]))
 	var gaps: PackedFloat64Array = main.sim.ground_gaps(xforms, offsets, anchors, PackedVector3Array([Vector3.ZERO]), RegionView.EXAGGERATION)
 	var on_ground := not offsets.is_empty() and gaps.size() == offsets.size() * 2
+	var worst_drawn := 0.0
+	var worst_diff := 0.0
 	for j in range(0, gaps.size(), 2):
 		# The finest tiles (about 150 km) keep their vertices to millimetres; coarser ones stand far off.
 		var close_tile := finest[j / 2] == 1
-		on_ground = on_ground and absf(gaps[j + 1]) < 0.001 and (not close_tile or absf(gaps[j] - gaps[j + 1]) < 0.01)
+		var ad := absf(gaps[j + 1])
+		var df := absf(gaps[j] - gaps[j + 1])
+		if is_nan(ad) or ad > worst_drawn:
+			worst_drawn = ad
+		if close_tile and (is_nan(df) or df > worst_diff):
+			worst_diff = df
+		on_ground = on_ground and ad < 0.001 and (not close_tile or df < 0.01)
+	if not (at_anchor and on_ground):
+		print("    terrain anchor failure: at_anchor=%s tiles=%d settled=%s worst_drawn=%s worst_l6_diff=%s" % [
+			at_anchor, terrain._tiles.size(), terrain.is_settled(), worst_drawn, worst_diff])
 	_check(at_anchor and on_ground, "each tile is drawn at its anchor; a point on its vertex is on the drawn ground to the millimetre, and on a finest tile on the modelled ground to the centimetre")
 	var rig := CameraRig.new()
 	rig.tilt_bias = -PI

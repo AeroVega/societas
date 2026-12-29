@@ -20,6 +20,7 @@ const FROM_BLEND_KM := 0.35
 const TO_KM := 10.0
 const FADE_KM := 5.0
 const SIZE := 2.35                  # a card's size against the tree it pictures (the fine cards stand at 1.8)
+const GLASS_SIZE := 1.55            # and a glass tree's: the wood is open
 const RIVER_KM := 0.020            # from the bank to a stem, before the shader moves it (up to 9 m)
 const RESCAN_S := 0.35
 const REBUILD_MS := 120             # new tiles are drawn at most this often
@@ -41,6 +42,7 @@ var _clearing := -1                 # the task that opens the groves to what was
 var _clearing_job := {}
 var _nodes := {}                    # "grove/<biome>/<kind>/<quarter>" -> MultiMeshInstance3D
 var _material: ShaderMaterial
+var _glass: ShaderMaterial          # the glass wood's
 var _split := Vector3i(-1, 0, 0)
 var _sig := ""
 var _scan_ms := 0
@@ -59,6 +61,7 @@ func setup(main_node: Node, scenery_view: SceneryView) -> void:
 	while not make_next():
 		pass
 	_material = SceneryAssets.grove_material(main)
+	_glass = SceneryAssets.glass_material(main, "tree_glasswood", true)
 	for biome in SceneryView.FOREST_BIOMES:
 		for kind in KINDS:
 			_keys.append("grove/%d/%d" % [biome, kind])
@@ -172,7 +175,7 @@ func _sample(key: Vector3i, clearances: int) -> void:
 	_pending[key] = true
 	var job := {"key": key, "sim": main.sim, "geo": scenery._geo_key, "biomes": scenery._biomes, "planet_km": scenery._planet_km,
 		"exaggeration": main.globe.exaggeration_now, "centre": _centre(key), "cleared": clearances, "lot": _lot,
-		"mask": main.region_view.ground_stamp(key.x, LEVEL, key.y, key.z),
+		"mask": main.region_view.ground_stamp(key.x, LEVEL, key.y, key.z), "wonders": main.wonders.maps,
 		"sea_m": float(main.state.get("params", {}).get("ocean_level_m", 0.0))}
 	_tasks.append(WorkerThreadPool.add_task(_place.bind(job), false, "grove tile"))
 
@@ -202,11 +205,16 @@ func _place(job: Dictionary) -> void:
 	var spacing := km_scale * step_uv
 	var lo := Vector3.INF
 	var hi := -Vector3.INF
+	var wonders := WondersView.near(job["wonders"], centre, spacing * STEPS / km)
 	if cells.size() == pts.size():
 		for j in STEPS:
 			for i in STEPS:
 				var at := j * side + i
 				var biome := SceneryView._biome(job["biomes"], cells[at])
+				if not wonders.is_empty():
+					var held := WondersView.at(wonders, pts[at].normalized())
+					if held.x >= 0.0 and SceneryView._hash3(key.y * 41 + i, key.z * 43 + j, 83) < held.y:
+						biome = WondersView.GLASS_ROW if int(held.x) == WondersView.GLASSWOOD else -1
 				if biome not in SceneryView.FOREST_BIOMES:
 					continue
 				var h := height[at] - float(job["sea_m"])
@@ -384,7 +392,7 @@ func _node(k: String) -> MultiMeshInstance3D:
 	mm.use_custom_data = true
 	mm.mesh = grove_mesh(int(k.get_slice("/", 1)), int(k.get_slice("/", 2)))
 	node.multimesh = mm
-	node.material_override = _material
+	node.material_override = _material if int(k.get_slice("/", 1)) != WondersView.GLASS_ROW else _glass
 	node.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	add_child(node)
 	_nodes[k] = node
@@ -404,7 +412,8 @@ func _set_range(node: MultiMeshInstance3D) -> void:
 	node.set_instance_shader_parameter("lod_far", TO_KM * s)
 	node.set_instance_shader_parameter("foliage_blend", Vector2(FROM_BLEND_KM * s, 0.0))
 	node.set_instance_shader_parameter("fade_out", FADE_KM * s)
-	_material.set_shader_parameter("tree_unit", SceneryAssets.KM_PER_M / scenery._planet_km)
+	for m in [_material, _glass]:
+		m.set_shader_parameter("tree_unit", SceneryAssets.KM_PER_M / scenery._planet_km)
 
 
 # Where a biome's grove has its stems, along its two axes (0..1): five by four, each moved within its place.
@@ -470,7 +479,34 @@ static func grove_mesh(biome: int, kind: int) -> ArrayMesh:
 	return _meshes[key]
 
 
+# A grove of glass: the trees' own farthest model, whole, since there is no picture of glass that would turn with the light.
+static func _make_glass(kind: int) -> ArrayMesh:
+	var verts := PackedVector3Array()
+	var normals := PackedVector3Array()
+	var uvs := PackedVector2Array()
+	var colours := PackedColorArray()
+	var stem := PackedFloat32Array()
+	var index := PackedInt32Array()
+	var stems := grove_stems(WondersView.GLASS_ROW)
+	for t in TREES:
+		var pick := SceneryView._hash3(t, kind, 521)
+		var a := SceneryAssets.mesh("tree_glasswood/%s/CARD" % ("mature" if pick < 0.6 else ("old" if pick < 0.86 else "young"))).surface_get_arrays(0)
+		var v: PackedVector3Array = a[Mesh.ARRAY_VERTEX]
+		var base := verts.size()
+		for i in v.size():
+			verts.append(v[i] * GLASS_SIZE)
+			uvs.append(Vector2.ZERO)
+			stem.append_array([stems[t].x, stems[t].y, SceneryView._hash3(t, kind, 509), float(t)])
+		normals.append_array(a[Mesh.ARRAY_NORMAL])
+		colours.append_array(a[Mesh.ARRAY_COLOR])
+		for i in (a[Mesh.ARRAY_INDEX] as PackedInt32Array):
+			index.append(base + i)
+	return _laid_out(verts, normals, uvs, colours, stem, index)
+
+
 static func _make(biome: int, kind: int) -> ArrayMesh:
+	if biome == WondersView.GLASS_ROW:
+		return _make_glass(kind)
 	var plants: Array = SceneryView.PLANTS[biome][1]
 	var total := 0.0
 	for e in plants:

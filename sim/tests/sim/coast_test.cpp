@@ -106,7 +106,7 @@ TEST_CASE("ground shaped finer than a cell is drawn as it was shaped, and joins 
     const DrawnLand land(*w.grid, elevation, 11, kR, 0.0, {}, nullptr, &fine);
     const DrawnLand plain(*w.grid, elevation, 11, kR, 0.0);
     CHECK_FALSE(land.wet(island));
-    CHECK(land.standing_m(island) > 200.0);
+    CHECK(land.standing_m(island) > 100.0);  // (raised to 400 m; the land's own streams cut into it)
     CHECK(land.wet(strait));
     CHECK(land.standing_m(strait) < -100.0);
     for (const Vec3 &at : {island, strait}) {
@@ -174,10 +174,7 @@ TEST_CASE("high ground meets the sea in cliffs in some places and beaches in oth
             const int k = w.grid->neighbor(e);
             if (w.elevation[c] <= 0.0f || w.elevation[k] > 0.0f) continue;
             const Vec3 d = normalize(w.grid->center(c) + w.grid->center(k));
-            int ids[3];
-            double weights[3];
-            shore_weights(*w.grid, noise, kR, d, ids, weights);
-            const CoastShore shore = coast_shore(w.elevation, 0.0, noise, kR, cell_km, d, ids, weights);
+            const CoastShore shore = coast_shore(w.elevation, 0.0, noise, kR, cell_km, d, shore_cells(*w.grid, noise, kR, cell_km, d));
             const double high = cliff_height_m(shore, noise, kR, d);
             CHECK(high >= 0.0);
             CHECK(high < 60.0);

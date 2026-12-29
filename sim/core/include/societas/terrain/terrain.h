@@ -21,14 +21,50 @@ void generate_blank(const HexGrid &grid, std::vector<float> &elevation);
 
 // Seeded generation: a deterministic, continuous function of position on the
 // unit sphere, so the same seed looks the same at every grid level.
+//
+// The land has a past. Plates that met before the game begins left ranges along their edges (young ones, high
+// and in parallel folds, with a plateau between where two continents met, and old worn ones), rifts, island
+// arcs, trenches and mid-ocean ridges; plumes left chains of islands. Between them lie shields, basins, plains
+// and tablelands. The plates the player gets (tectonics::seed_plates) are fitted to these ranges.
 class TerrainGenerator {
 public:
     explicit TerrainGenerator(uint64_t seed);
     double elevation_at(const Vec3 &dir) const;
 
 private:
-    double continent_signal(const Vec3 &dir) const;
-    GradientNoise warp_, base_, mountains_;
+    // Where two plates meet: the plane between them, and how they moved.
+    struct Seam {
+        int a = 0, b = 0;
+        Vec3 across;           // from b to a, across the seam
+        double closing = 0.0;  // above 0 they closed, below 0 they parted (-1 to 1)
+        double lean = 0.0;     // above 0 plate a is the higher crust, below 0 b
+        double high = 0.0;     // how high both stand: -1 ocean under ocean, 1 continent against continent
+    };
+    struct Era {
+        std::vector<Vec3> plates;
+        std::vector<Seam> seams;
+        double sharp = 0.0;  // how quickly one plate gives way to the next
+    };
+    struct Chain {
+        std::vector<Vec3> at;  // the youngest first
+    };
+    // What the seams near a place have done to it.
+    struct Built {
+        double lift = 0.0;     // to the crust, in the units of the continents' signal
+        double range = 0.0;    // a mountain belt's strength
+        double plateau = 0.0;  // the high plain within it
+        double peaks = 0.0;    // its ridges, 0 to 1, weighted by the belt
+        double rift = 0.0, shoulder = 0.0, ridge = 0.0, trench = 0.0, arc = 0.0;
+    };
+    static Era make_era(uint64_t seed, int count, double sharp, const std::vector<double> &crust);
+    Vec3 bent(const Vec3 &dir) const;
+    Built built(const Era &era, const Vec3 &at, const Vec3 &dir) const;
+    double continent_signal(const Vec3 &dir, const Built &young) const;
+
+    GradientNoise warp_, base_, mountains_, country_;
+    std::vector<double> crust_;  // how high each young plate's crust stands
+    Era young_, old_;
+    std::vector<Chain> chains_;
     double threshold_ = 0.0;  // land/ocean split of the continent signal
     double spread_ = 1.0;     // its standard deviation
 };

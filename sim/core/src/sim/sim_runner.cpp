@@ -7,11 +7,13 @@
 #include <ctime>
 #include <filesystem>
 #include <fstream>
+#include <mutex>
 #include <system_error>
 #include <unordered_set>
 
 #include "societas/sim/land_tools.h"
 #include "societas/util/half.h"
+#include "societas/util/noise.h"
 #include "societas/util/parallel.h"
 #include "societas/util/rng.h"
 
@@ -41,6 +43,25 @@ namespace {
 using Clock = std::chrono::steady_clock;
 double ms_since(Clock::time_point t0) { return std::chrono::duration<double, std::milli>(Clock::now() - t0).count(); }
 }  // namespace
+
+// The cell whose ice each sea cell shows: a few hundred kilometres off at most, by slow noise.
+std::shared_ptr<const std::vector<int32_t>> ice_read_from(const HexGrid &grid, int threads) {
+    static std::mutex mutex;
+    static std::shared_ptr<const std::vector<int32_t>> kept;
+    std::lock_guard<std::mutex> lock(mutex);
+    const int n = grid.cell_count();
+    if (kept && kept->size() == static_cast<size_t>(n)) return kept;
+    auto from = std::make_shared<std::vector<int32_t>>(static_cast<size_t>(n));
+    const GradientNoise drift(0x1CEull);
+    parallel_for(n, threads, [&](int begin, int end) {
+        for (int c = begin; c < end; ++c) {
+            const Vec3 at = grid.center(c), q = at * 3.4;
+            const Vec3 push{drift.fbm(q, 4), drift.fbm(q + Vec3{5.3, 1.7, 8.8}, 4), drift.fbm(q + Vec3{2.9, 7.4, 3.6}, 4)};
+            (*from)[static_cast<size_t>(c)] = grid.cell_at(normalize(at + push * 0.10));
+        }
+    });
+    return kept = std::move(from);
+}
 
 std::shared_ptr<Snapshot> build_snapshot(const Simulation &sim, uint64_t version, int threads,
                                          std::shared_ptr<Snapshot> reuse, const Snapshot *prev,
@@ -488,9 +509,9 @@ std::shared_ptr<Snapshot> build_snapshot(const Simulation &sim, uint64_t version
         const size_t n_contacts = so.contacts.size();
         fnv1a(ckey, &n_contacts, sizeof(n_contacts));
         for (const auto &c : so.contacts) {
-            const int64_t cv[10] = {c.a, c.b, static_cast<int64_t>(c.state), c.current ? 1 : 0, c.war ? 1 : 0,
+            const int64_t cv[12] = {c.a, c.b, static_cast<int64_t>(c.state), c.current ? 1 : 0, c.war ? 1 : 0,
                                     c.war_cells, c.war_seasons, c.raids, static_cast<int64_t>(c.path.size()),
-                                    Society::envoy_options(c)};
+                                    Society::envoy_options(c), c.sea ? 1 : 0, c.reunions};
             fnv1a(ckey, cv, sizeof(cv));
             const double cd[8] = {c.carried_last, c.food_ab, c.food_ba, c.food_total, c.salt_ab, c.salt_ba,
                                   c.war_deaths_a, c.war_deaths_b};
@@ -858,7 +879,13 @@ std::shared_ptr<Snapshot> build_snapshot(const Simulation &sim, uint64_t version
         }
         // Build the lake & inland sea GPU texture (RGBAH) whenever drainage changes.
         const Drainage &drain = sim.society_world().drainage();
-        const uint64_t lake_key = drain.built() ? (drain.fingerprint() | 1u) : 0u;
+        std::vector<int32_t> beds;  // (where a mirror basin arose the ground is level for good)
+        uint64_t beds_key = 0;
+        for (const wonders::Region &r : so.wonders.regions) {
+            beds.insert(beds.end(), r.floor.begin(), r.floor.end());
+            if (!r.floor.empty()) fnv1a(beds_key, r.floor.data(), r.floor.size() * sizeof(int32_t));
+        }
+        const uint64_t lake_key = drain.built() ? ((drain.fingerprint() ^ beds_key) | 1u) : 0u;
         if (lake_key == 0u) {
             s->texture_lake.clear();
             s->texture_lake_key = 0;
@@ -871,7 +898,7 @@ std::shared_ptr<Snapshot> build_snapshot(const Simulation &sim, uint64_t version
             } else {
                 const HexGrid &g = *s->grid;
                 auto water = std::make_shared<LakeWater>(
-                    build_lake_water(g, sim.society_world().elevation(), drain, sim.params().radius_km));
+                    build_lake_water(g, sim.society_world().elevation(), drain, sim.params().radius_km, beds));
                 s->texture_lake = pack_lake_texture(g, s->elevation, drain, *water, texels);
                 s->lake_water = std::move(water);
                 s->texture_lake_key = lake_key;
@@ -957,6 +984,41 @@ std::shared_ptr<Snapshot> build_snapshot(const Simulation &sim, uint64_t version
     }
     // Pack in parallel chunks; each thread writes only its own cells.
     const double sea_level = s->params.ocean_level_m;
+    // The sea's ice ends in the climate's coarse cells, whose corners would show in its edge. As drawn it thins
+    // out over a few cells, and the shaders break that into floes and bays.
+    std::vector<float> ice_shown, ice_season_shown;
+    if (fresh_ad) {
+        const HexGrid &g = *s->grid;
+        const auto kept_from = ice_read_from(g, std::max(1, threads));
+        const std::vector<int32_t> &ice_from = *kept_from;
+        auto eased = [&](const std::vector<float> &from) {
+            std::vector<float> now = from, next(from.size());
+            // Its edge follows the climate's lines of latitude: read from a place some way off, it has capes and bights.
+            for (int c = 0; c < n; ++c)
+                if (s->elevation[c] <= s->params.ocean_level_m && s->elevation[ice_from[c]] <= s->params.ocean_level_m) now[c] = from[ice_from[c]];
+            for (int pass = 0; pass < 7; ++pass) {
+                parallel_for(n, std::max(1, threads), [&](int begin, int end) {
+                    for (int c = begin; c < end; ++c) {
+                        next[c] = now[c];
+                        if (s->elevation[c] > s->params.ocean_level_m) continue;
+                        float sum = 0.0f;
+                        int count = 0;
+                        for (int e = g.neighbor_begin(c); e < g.neighbor_end(c); ++e) {
+                            const int o = g.neighbor(e);
+                            if (s->elevation[o] > s->params.ocean_level_m) continue;
+                            sum += now[o];
+                            ++count;
+                        }
+                        if (count > 0) next[c] = 0.25f * now[c] + 0.75f * sum / static_cast<float>(count);
+                    }
+                }, 1);
+                now.swap(next);
+            }
+            return now;
+        };
+        ice_shown = eased(f.ice);
+        ice_season_shown = eased(f.ice_season);
+    }
     auto pack = [&](int begin, int end) {
     for (int c = begin; c < end; ++c) {
         // Paid rain over this cell: its share of the peak, and how it shows.
@@ -979,7 +1041,7 @@ std::shared_ptr<Snapshot> build_snapshot(const Simulation &sim, uint64_t version
             a[0] = float_to_half(s->elevation[c]);
             a[1] = float_to_half(f.temperature_c[c]);
             a[2] = float_to_half(static_cast<float>(f.precipitation_mm_yr[c] + rain_mm_yr));
-            a[3] = float_to_half(f.ice[c]);
+            a[3] = float_to_half(ice_shown[c]);
             uint16_t *b = &s->texture_b[4 * static_cast<size_t>(c)];
             b[0] = float_to_half(static_cast<float>(f.biome[c]));
             b[1] = float_to_half(f.wind_east[c]);
@@ -989,7 +1051,7 @@ std::shared_ptr<Snapshot> build_snapshot(const Simulation &sim, uint64_t version
             d[0] = float_to_half(f.cloud[c]);
             d[1] = float_to_half(f.current_east[c]);
             d[2] = float_to_half(f.current_north[c]);
-            d[3] = float_to_half(f.ice_season[c]);
+            d[3] = float_to_half(ice_season_shown[c]);
         }
         if (fresh_c) {
             uint16_t *t = &s->texture_c[4 * static_cast<size_t>(c)];
