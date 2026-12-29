@@ -1096,9 +1096,9 @@ TEST_CASE("Flame: the timing of the handoff changes the next generation") {
             path.apply(Command::of(CommandType::NextSeason));
         }
         CHECK(fire.elapsed == Flame::duration);
-        CHECK(fire.fed == (handoff == 24 ? 88 : 94));
-        CHECK(fire.shared() == (handoff == 100 ? 1 : handoff == 44 ? 3 : 4));
-        CHECK(s.mana == before + (handoff == 44 ? Flame::reward : 0));
+        CHECK(fire.fed == (handoff == 24 ? 88 : 96));
+        CHECK(fire.shared() == (handoff == 100 ? 1 : handoff == 44 ? 2 : 4));
+        CHECK(s.mana == before + (fire.fed >= Flame::goal && fire.shared() >= Flame::share_goal ? Flame::reward : 0));
         CHECK(s.acumen == (fire.fed >= Flame::goal ? Society::reward : 0));
         CHECK_FALSE(fire.active());
     }

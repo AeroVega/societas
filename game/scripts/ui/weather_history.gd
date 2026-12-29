@@ -17,6 +17,8 @@ var _sites := HBoxContainer.new()
 var _follow_button: Button
 var _find: Button
 var _aim: Button
+var _run_result: Button
+var _memory_note := UiTheme.note("")
 var _trace := {}
 var _has_rows := false
 var _traces: Array = []
@@ -66,7 +68,26 @@ func setup(game: Node) -> void:
 	_aim.tooltip_text = "Preview rain where this group lives today. No mana is spent until you cast."
 	_follow_button = UiTheme.button("Carry the flame here", func(): main.ui.part2.toggle_flame(_group))
 	add_child(_follow_button)
-	add_child(UiTheme.button("Next season   ›", func(): main.sim.run_until(TimeNote.SEASON)))
+	_memory_note.add_theme_color_override("font_color", ShellTheme.ACCENT)
+	_memory_note.visible = false
+	add_child(_memory_note)
+	var pace := HBoxContainer.new()
+	pace.add_theme_constant_override("separation", 6)
+	add_child(pace)
+	var step := UiTheme.button("Next season   ›", func(): main.sim.run_until(TimeNote.SEASON))
+	step.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	pace.add_child(step)
+	_run_result = UiTheme.button("Run until it shows", _toggle_run_result)
+	_run_result.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	_run_result.tooltip_text = "Pass quiet seasons until this cast settles or a crisis draws attention back."
+	pace.add_child(_run_result)
+
+
+func _toggle_run_result() -> void:
+	if int(main.state.society.get("run_until", 0)) == TimeNote.RESULT and not main.state.get("paused", false):
+		main.set_paused(true)
+	else:
+		main.ui.shell.wait_for_watch()
 
 
 func reset() -> void:
@@ -83,6 +104,7 @@ func refresh(so: Dictionary, force := false) -> void:
 	if not force and _latest == so.last_weather:
 		if _season == so.season:
 			_say_balance()
+			_sync_pace()
 			return
 		if not _trace.is_empty() and not _trace.open:
 			_season = so.season
@@ -188,6 +210,7 @@ func _select(t: Dictionary, keep: int) -> void:
 	_loss = loss
 	_has_rows = not changes.is_empty()
 	_say_balance()
+	_sync_pace()
 	_list.visible = _has_rows
 	_sites.visible = _list.visible
 	_follow_button.visible = _has_rows and not main.state.society.flame.active
@@ -220,11 +243,37 @@ func _follow(c: Dictionary, jump: bool) -> void:
 	if not _current.is_empty():
 		var where := "Still here" if _current.cell == c.cell else "Now at %s" % _current.place
 		words += "\n%s   ·   %s people   ·   %s in store" % [where, Part2Hud.num(_current.population), Part2Hud.months(_current.stores_years)]
+		var rx: Dictionary = main.sim.get_group_exposure(_group)
+		if rx.get("exposed", false):
+			words += "\nWithout extra rain, ordinary yields and trade feed about %s of them." % Part2Hud.num(float(rx.get("ordinary_total", 0.0)))
 	else:
 		words += " This group can no longer be traced."
 	_now.text = words
 	if jump:
 		main.show_problem(c.direction)
+
+
+func _sync_pace() -> void:
+	if _trace.is_empty():
+		_run_result.visible = false
+		_memory_note.visible = false
+		return
+	var so: Dictionary = main.state.get("society", {})
+	var watching := false
+	for w in so.get("watches", []):
+		if int(w.get("state", 1)) == 0:
+			watching = true
+			break
+	var running: bool = int(so.get("run_until", 0)) == TimeNote.RESULT and not main.state.get("paused", false)
+	_run_result.visible = watching or running
+	_run_result.text = "Pause" if running else "Run until it shows"
+	var story := ""
+	for m in so.get("myths", []):
+		if int(m.get("act_record", -1)) == int(_trace.get("record", -2)):
+			story = "Remembered: “%s”" % String(m.get("title", ""))
+			break
+	_memory_note.text = story
+	_memory_note.visible = story != ""
 
 
 func map_trace() -> Dictionary:

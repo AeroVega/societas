@@ -759,6 +759,76 @@ void seasonal_voices(Ctx &x, const std::vector<int32_t> &first_weather) {
         c.can_mislead = true;
         cands.push_back(std::move(c));
     }
+    // Wet years that grew a valley past its ordinary yield, and downwind neighbours losing food:
+    // voices reveal the risk before stores run dry, strictly in their own terms.
+    for (const Group &g : s.groups) {
+        if (g.merged || g.population < people::kMinGroup) continue;
+        const FoodExposure exp = food_exposure(s, world, g, x.now);
+        if (exp.exposed && g.hunger <= society::kCrisisHunger && !spoke_lately(s, g.id, VoiceTopic::Crowded, x.now, 4.0)) {
+            const uint64_t key = key_of(seed, static_cast<uint64_t>(s.season), static_cast<uint64_t>(g.id), 0xE8905Eull);
+            Candidate c;
+            c.key = key;
+            c.priority = 7.5 + std::min(5.0, exp.ordinary_gap / std::max(1.0, g.population) * 20.0);
+            const VoiceRole role = g.way == Way::Farming ? (unit(key ^ 0x11u) < 0.5 ? VoiceRole::Farmer : VoiceRole::Elder)
+                                                         : VoiceRole::Elder;
+            c.v = base(x, g, VoiceTopic::Crowded, role, key);
+            const std::vector<std::string> farm_lines = {
+                "Our granaries are full from the wet years, yet more families live in the valley now. An ordinary dry summer will not feed us all.",
+                "Good rain filled our bins, and the young stayed home. If the clouds return to their old habits, next harvest will come up short.",
+                "We have stores enough for now, but the fields only fed this many because the skies stayed wet."
+            };
+            const std::vector<std::string> wild_lines = {
+                "Good rain made the valley rich, and more mouths stayed. An ordinary dry year will stretch us thin.",
+                "The stores look full today, yet there are more of us here than ordinary years usually feed."
+            };
+            c.v.text = least_told(s, g.id, g.way == Way::Farming && !g.first_crop ? farm_lines : wild_lines, key >> 8);
+            c.v.truth = "Without extra rain, ordinary production and trade feed about " + people_words(exp.ordinary_total) +
+                        " of their " + people_words(g.population) + ".";
+            cands.push_back(std::move(c));
+        }
+        if (exp.weather_downwind_months < -std::max(1.0, 0.2 * g.population) &&
+            !spoke_lately(s, g.id, VoiceTopic::Dry, x.now, 4.0)) {
+            const uint64_t key = key_of(seed, static_cast<uint64_t>(s.season), static_cast<uint64_t>(g.id), 0xD000D0ull);
+            Candidate c;
+            c.key = key;
+            c.priority = 7.0 + std::min(5.0, -exp.weather_downwind_months / std::max(1.0, g.population));
+            c.v = base(x, g, VoiceTopic::Dry, role_for(world, g), key);
+            const std::vector<std::string> lines = {
+                "The rain clouds empty before they cross our ridge. Our stores are thinner than they were.",
+                "The wind brings dry air over our land while the far valley stays green. We bring less home each season.",
+                "Season after season the rain stops short of us. The dry wind is eating into our stores."
+            };
+            c.v.text = least_told(s, g.id, lines, key >> 8);
+            c.v.truth = "Drier air downwind of recent rain reduced food production here.";
+            cands.push_back(std::move(c));
+        }
+    }
+    // Grievances traced to real losses between neighbours in contact (spoken in their own terms).
+    for (const Contact &ct : s.contacts) {
+        if (!ct.current || ct.war) continue;
+        for (int side = 0; side < 2; ++side) {
+            const double grudge = side == 0 ? ct.culture.grudge_a : ct.culture.grudge_b;
+            if (grudge < 0.15) continue;
+            const int32_t aggrieved = side == 0 ? ct.a : ct.b;
+            const int32_t other = side == 0 ? ct.b : ct.a;
+            const Group *g = s.group(side == 0 ? ct.group_a : ct.group_b);
+            if (!g || g->merged || spoke_lately(s, g->id, VoiceTopic::Trade, x.now, 6.0)) continue;
+            const uint64_t key = key_of(seed, static_cast<uint64_t>(s.season), static_cast<uint64_t>(g->id), 0x680D6Eull);
+            Candidate c;
+            c.key = key;
+            c.priority = 6.5 + grudge * 3.0;
+            c.v = base(x, *g, VoiceTopic::Trade, unit(key ^ 0x7u) < 0.5 ? VoiceRole::Elder : VoiceRole::Trader, key);
+            const std::string them = who(x, other);
+            const std::vector<std::string> lines = {
+                "We have not forgotten how " + them + " kept full stores while our side went short. Talk at the border stays cold.",
+                "Old losses between us and " + them + " are not buried yet. Our young still speak bitterly of them.",
+                "When we trade with " + them + ", nobody forgets the lean years their valley escaped and ours paid for."
+            };
+            c.v.text = least_told(s, g->id, lines, key >> 8);
+            c.v.truth = sentence(who(x, aggrieved)) + " hold a grievance against " + them + " from real losses across their border.";
+            cands.push_back(std::move(c));
+        }
+    }
     // A raid's victims, and hunger beside full stores on either side of a route.
     for (const Group &g : s.groups) {
         if (g.merged || x.now - g.raided_years > 1.0 || spoke_lately(s, g.id, VoiceTopic::Raided, x.now, 2.0)) continue;

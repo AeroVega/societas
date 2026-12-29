@@ -92,6 +92,7 @@ std::shared_ptr<Snapshot> build_snapshot(const Simulation &sim, uint64_t version
         s->texture_e_key = reuse->texture_e_key;
         s->texture_e_build_key = reuse->texture_e_build_key;
         s->settlement_levels.swap(reuse->settlement_levels);
+        s->ordinary_foods.swap(reuse->ordinary_foods);
         s->people_looks.swap(reuse->people_looks);
         s->looks_key = reuse->looks_key;
         s->settlement_footprints.swap(reuse->settlement_footprints);
@@ -1538,6 +1539,7 @@ bool SimRunner::handle_queue() {
                 cached_looks_serial_ = 0;
                 cached_footprints_serial_ = 0;
                 cached_settlement_levels_.clear();
+                cached_ordinary_foods_.clear();
                 cached_settlement_footprints_.clear();
                 cached_people_looks_.clear();
                 hardships_.reset();
@@ -1923,6 +1925,7 @@ void SimRunner::publish(double tick_ms) {
                 const double sera = sim_->era_years();
                 if (cached_looks_serial_ != sser || cached_looks_era_ != sera) {
                     cached_settlement_levels_ = sim_->settlement_levels();
+                    cached_ordinary_foods_ = sim_->ordinary_foods();
                     cached_people_looks_ = sim_->people_looks();
                     cached_looks_serial_ = sser;
                     cached_looks_era_ = sera;
@@ -1938,6 +1941,7 @@ void SimRunner::publish(double tick_ms) {
                 lkey |= 1u;
                 if (snap->looks_key != lkey) {
                     snap->settlement_levels = cached_settlement_levels_;
+                    snap->ordinary_foods = cached_ordinary_foods_;
                     snap->people_looks = cached_people_looks_;
                     snap->looks_key = lkey;
                 }
@@ -1947,6 +1951,7 @@ void SimRunner::publish(double tick_ms) {
                 }
             } else {
                 snap->settlement_levels.clear();
+                snap->ordinary_foods.clear();
                 snap->settlement_footprints.clear();
                 snap->people_looks.clear();
                 snap->looks_key = 0;

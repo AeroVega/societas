@@ -2559,6 +2559,14 @@ std::vector<int32_t> Simulation::settlement_levels() {
     return out;
 }
 
+std::vector<float> Simulation::ordinary_foods() {
+    std::vector<float> out;
+    out.reserve(society_.groups.size());
+    for (const Group &g : society_.groups)
+        out.push_back(static_cast<float>(ordinary_food(society_world_, g)));
+    return out;
+}
+
 std::vector<int32_t> Simulation::settlement_footprints() const {
     std::vector<int32_t> out;
     for (size_t i = 0; i < society_.groups.size(); ++i)
