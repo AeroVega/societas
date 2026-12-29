@@ -249,7 +249,7 @@ Median GPU-bound frame times in milliseconds, same card and settings as above. T
 | Regional | 6.2 | 8.5 | 9.0 |
 
 - All 690 native tests pass, in 173 s against a usual 140 s. About 20 of them named a village, a season or a count on the old land and were pinned to new seeds. Some claims changed as well. A group may live beyond 1,500 km from home as long as its people know the land there. An island raised to 400 m need only stand 100 m clear of the sea. Two storms cost the same to within half a percent. The Third Path's bad weather is now a storm over the family's own village. In the shared fire's history the first gift now comes home instead of going out. The river test follows the swaying bed, not the line drawn.
-- Smoke, opening, audio and flow pass. Audio took 68 s against a usual 25 s, twice. Nothing here touches sound and the test makes no world, but it was not timed on main. Flow took 229 s against 180 s.
+- Smoke, opening, audio and flow pass. Audio took 68 s against a usual 25 s, twice. Main takes as long: 68 to 71 s on the CI machine. Flow took 229 s against 180 s.
 - Flow found a real fault: a flight in the Age of Life passed 13 m over a summit. Smoothing took the top off lone sharp peaks. Such flights are now lifted (48 m there). The least heights of the other flights did not change.
 - Low was looked at in six views. The old playtest save loads and keeps its land. Medium was not looked at, and no weaker card was measured.
 
@@ -262,3 +262,6 @@ For the new land: start a new world on the default seed and on seed 3, and judge
 3. Visit Ollauto and Druexesh. Look along the horizon, switch population on and off, then run at a week per second. Can you follow the people and paths against ripe fields? Use F11 for clipping, flashes or a veil that stays.
 
 Owner judgement pending.
+- CI found one more: making a planet had become much slower, about 20 s on its machine against 6 to 10 s on main, and the formation film gave up on it. The film's limit of 60 seconds ran with the game's speed, which the test sets to five; it now goes by the real clock. The noise functions and the drawn land's cell lookups are faster, with results the same byte for byte. On four processors a skipped film takes 10 s, 12 s before this and 6 s on main. Most of what is left is the chart of the whole planet (`SimCore::relief_chart`).
+
+Connie accepted the changed default planet and the slowdown on December 28. Another agent is to win the speed back.

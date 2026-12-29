@@ -10,11 +10,18 @@ namespace societas {
 namespace {
 inline double fade(double t) { return t * t * t * (t * (t * 6.0 - 15.0) + 10.0); }
 inline double lerp(double t, double a, double b) { return a + t * (b - a); }
+// The sixteen slopes, as the shares of x, y and z in each. (A table and no branches: which slope comes next
+// cannot be guessed, and wrong guesses took most of the time.)
+constexpr double kSlopes[16][3] = {{1, 1, 0}, {-1, 1, 0}, {1, -1, 0}, {-1, -1, 0}, {1, 0, 1}, {-1, 0, 1}, {1, 0, -1}, {-1, 0, -1},
+                                   {0, 1, 1}, {0, -1, 1}, {0, 1, -1}, {0, -1, -1}, {1, 1, 0}, {0, -1, 1}, {-1, 1, 0}, {0, -1, -1}};
 inline double grad(int hash, double x, double y, double z) {
-    const int h = hash & 15;
-    const double u = h < 8 ? x : y;
-    const double v = h < 4 ? y : (h == 12 || h == 14 ? x : z);
-    return ((h & 1) ? -u : u) + ((h & 2) ? -v : v);
+    const double *s = kSlopes[hash & 15];
+    return s[0] * x + s[1] * y + s[2] * z;
+}
+// std::floor is a call into the library on the plainest processors this is built for.
+inline int floor_int(double x) {
+    const int i = static_cast<int>(x);
+    return i - (x < i);
 }
 }  // namespace
 
@@ -30,9 +37,9 @@ GradientNoise::GradientNoise(uint64_t seed) {
 }
 
 double GradientNoise::at(const Vec3 &pos) const {
-    const double fx = std::floor(pos.x), fy = std::floor(pos.y), fz = std::floor(pos.z);
-    const int X = static_cast<int>(fx) & 255, Y = static_cast<int>(fy) & 255, Z = static_cast<int>(fz) & 255;
-    const double x = pos.x - fx, y = pos.y - fy, z = pos.z - fz;
+    const int ix = floor_int(pos.x), iy = floor_int(pos.y), iz = floor_int(pos.z);
+    const int X = ix & 255, Y = iy & 255, Z = iz & 255;
+    const double x = pos.x - ix, y = pos.y - iy, z = pos.z - iz;
     const double u = fade(x), v = fade(y), w = fade(z);
     const int A = perm_[X] + Y, AA = perm_[A] + Z, AB = perm_[A + 1] + Z;
     const int B = perm_[X + 1] + Y, BA = perm_[B] + Z, BB = perm_[B + 1] + Z;

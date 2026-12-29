@@ -45,7 +45,7 @@ var main: Node3D
 var reduced := false
 var stage: Primordial
 
-var _waited := 0.0
+var _waiting_from := -1       # when the wait for the planet began, by the real clock (ms)
 var _lava := 0.0
 var _from: Transform3D
 var _ends: Transform3D         # the main camera's place, in the field's axes
@@ -207,11 +207,11 @@ func _process(delta: float) -> void:
 		var next := t + delta
 		if next >= HOLD_AT and t < HOLD_AT + 0.001 and not ready:
 			next = HOLD_AT
-			_waited += delta
+			_wait()
 		t = next
 		if t >= TAKEOVER and not _taken:
 			_take_over()
-	if not ready and _waited > GIVE_UP:
+	if not ready and _waiting_from >= 0 and Time.get_ticks_msec() - _waiting_from > GIVE_UP * 1000.0:
 		push_error("The planet was not made in %d seconds: showing the main scene as it is." % int(GIVE_UP))
 		_finish()
 		return
@@ -234,6 +234,12 @@ func _process(delta: float) -> void:
 		_finish()
 
 
+# By the real clock: how long a planet takes has nothing to do with how fast the film runs.
+func _wait() -> void:
+	if _waiting_from < 0:
+		_waiting_from = Time.get_ticks_msec()
+
+
 # A skip (and reduced motion): dim, wait for the planet if it is still being made, and open on
 # the film's last picture.
 func _cut_short(delta: float, ready: bool) -> void:
@@ -244,7 +250,7 @@ func _cut_short(delta: float, ready: bool) -> void:
 		if not reduced and t < HOLD_AT:
 			t += delta
 		if _fade >= 1.0:
-			_waited += delta
+			_wait()
 			if ready:
 				t = END
 				_take_over()

@@ -186,6 +186,16 @@ private:
     };
     Shores shores(const Vec3 &dir, const ChannelSample &water) const;
     double stepped(int cell) const;
+    struct CellLand {
+        uint64_t land = 0;  // whose cell it is (serial_)
+        int cell = -1;
+        bool sea_near = false, land_near = false, lake_near = false;  // it or a neighbour
+        double z = 0.0, range = 0.0;  // its height as drawn, and the most a neighbour's differs
+        Vec3 slope{};
+    };
+    static constexpr int kKnownCells = 1024;
+    static CellLand *known_cells();
+    const CellLand &of_cell(int cell, CellLand *known) const;
     Vec3 strayed(const Vec3 &dir) const;
     bool shaped_at(const Vec3 &aside, double &shaped, double &rough) const;
     double shore_ease(const Vec3 &aside, double own) const;

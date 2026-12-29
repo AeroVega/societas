@@ -223,6 +223,7 @@ Traps that have each cost someone a wasted round of work, for anyone changing or
 - A tint with fine noise all over the ice reads as cloud from orbit, and a tint by height in even steps reads as contour lines.
 - The first run after a change to a shader stalls for up to a second at a time in the flight and village benchmark segments. Run it again before you believe it.
 - One cold benchmark run stood still for eight minutes after `planet_ready`, before the age of life. It did not happen again in seven more runs, cold ones among them. Not explained: `_enter_part2` in `benchmark.gd` waits without a limit, and would wait for ever if a time jump began and ended within one long frame.
+- **What a new planet costs.** The film waits for the planet's chart (`relief_chart`: 6.3 million points, about 4 s of processor time). To see it as CI does, start Godot with `ProcessorAffinity = 0xF`. `thread_local` is a function call on MinGW and `std::floor` a library call: keep both out of what runs for every point.
 
 ## Blender
 

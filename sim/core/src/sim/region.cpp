@@ -612,12 +612,40 @@ double DrawnLand::stepped(int c) const {
     return k.z;
 }
 
+// What each thread last worked out, a cell a place. (Asked for once for each point drawn: finding a thread's own
+// memory is a call on MinGW, and there was one for each cell and neighbour, some fifty a point.)
+DrawnLand::CellLand *DrawnLand::known_cells() {
+    static thread_local std::array<CellLand, kKnownCells> known;
+    return known.data();
+}
+
+// What a point reads of a cell and the cells round it, which is the same for every point.
+const DrawnLand::CellLand &DrawnLand::of_cell(int c, CellLand *known) const {
+    CellLand &k = known[c & (kKnownCells - 1)];
+    if (k.land == serial_ && k.cell == c) return k;
+    k = CellLand{};
+    k.land = serial_;
+    k.cell = c;
+    auto look = [&](int o) {
+        (elevation_[o] <= sea_m_ ? k.sea_near : k.land_near) = true;
+        k.lake_near = k.lake_near || (water_ && water_->kind[o] != LakeWater::kDry);
+    };
+    look(c);
+    k.z = stepped(c);
+    const double over = std::max(k.z, sea_m_);
+    for (int j = grid_.neighbor_begin(c); j < grid_.neighbor_end(c); ++j) {
+        const int n = grid_.neighbor(j);
+        // The drop to the sea floor is no roughness of the land's.
+        const double rise = std::max(stepped(n), sea_m_) - over;
+        k.range = std::max(k.range, std::abs(rise));
+        if (elevation_[n] > sea_m_) k.slope = k.slope + (grid_.center(n) - grid_.center(c)) * rise;
+        look(n);
+    }
+    return k;
+}
+
 DrawnLand::Shores DrawnLand::shores(const Vec3 &d, const ChannelSample &water) const {
     Shores out;
-    auto look = [&](int c) {
-        (elevation_[c] <= sea_m_ ? out.sea_near : out.land_near) = true;
-        out.lake_near = out.lake_near || (water_ && water_->kind[c] != LakeWater::kDry);
-    };
     // The land's shape is read a little to one side, by slow noise: ranges and valleys then wind between the
     // cells instead of running along them.
     const Vec3 slow = shore_noise_at(d, radius_km_, cell_km_) * 0.8;
@@ -626,27 +654,22 @@ DrawnLand::Shores DrawnLand::shores(const Vec3 &d, const ChannelSample &water) c
     const double cell_rad = cell_km_ / radius_km_;
     const Vec3 at = normalize(d + aside * (0.7 * cell_rad));
     const CellBlend near = blend_cells(grid_, cell_rad, at);
+    CellLand *const known = known_cells();
     double dry = 0.0, wet = 0.0, coast_most = 1e9;
     // How the blend changes with the place gives the slope that water runs down (d_*: by the place, a radian).
     const double per = 1.0 / (CellBlend::kReach * CellBlend::kReach * cell_rad * cell_rad);
     Vec3 d_dry{}, d_height{};
     for (int i = 0; i < near.n; ++i) {
         const int c = near.cells[i];
-        look(c);
-        const double z = stepped(c), over = std::max(z, sea_m_);
+        const CellLand &cell = of_cell(c, known);
+        const double z = cell.z, range = cell.range;
+        const Vec3 &slope = cell.slope;
+        out.sea_near = out.sea_near || cell.sea_near;
+        out.land_near = out.land_near || cell.land_near;
+        out.lake_near = out.lake_near || cell.lake_near;
         if (water_ && water_->kind[c] == LakeWater::kWater) {
             out.lake_share += near.weights[i];
             out.fill_m += near.weights[i] * std::max(0.0, water_->level_m[c] - z);
-        }
-        double range = 0;
-        Vec3 slope{};
-        for (int j = grid_.neighbor_begin(c); j < grid_.neighbor_end(c); ++j) {
-            const int n = grid_.neighbor(j);
-            // The drop to the sea floor is no roughness of the land's.
-            const double rise = std::max(stepped(n), sea_m_) - over;
-            range = std::max(range, std::abs(rise));
-            if (elevation_[n] > sea_m_) slope = slope + (grid_.center(n) - grid_.center(c)) * rise;
-            look(n);
         }
         const double w = near.weights[i];
         out.rise_m += w * range;
