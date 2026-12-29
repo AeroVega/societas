@@ -21,10 +21,6 @@ var _path := {}
 var _anchors := PackedVector3Array()
 var _exaggeration := -1.0
 var _close := false
-var _planet := -1
-var _record := -1
-var _landing := {}
-var _landed_ms := 0
 
 # Immediate landing cue state (triggered only on live actions, never on load).
 var _planet := -1
