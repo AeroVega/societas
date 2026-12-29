@@ -18,6 +18,8 @@ Completed sprint reports and capture archives are retired once their behavior li
 
 ## Reports awaiting review
 
+- [A First Foothold](a-first-foothold.md) covers the first continent edit and a community's response to rain, with both opening clips.
+
 - [Terrain performance recovery](terrain-recovery.md) compares the same post-#133 world across graphics presets, during edits and on the way down from orbit.
 - [Food, sea and reunion](phase-5-food-sea-reunion.md): Phase 5 of the technology web. Four practices for living without fields and for the sea, voyages that find other peoples and kin who meet again, evidence over six seeds, one failing check that needs a decision, a playtest guide and the Phase 6 handoff.
 - [A decision that can be trusted](a-decision-that-can-be-trusted.md): Sprint 1 of the December 27 plan. One place's situation, prices, forecast, steady buttons and receipt, honest rain advice and voices, with an owner playtest guide.
