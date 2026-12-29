@@ -275,7 +275,8 @@ public:
     godot::Dictionary build_terrain_tile_arrays(int face, int level, int tx, int ty, int side, double exaggeration);
     godot::PackedInt32Array get_terrain_tile_indices(int side, int stitch_mask) const;
     godot::Dictionary commit_terrain_tiles(const godot::PackedInt32Array &faces, const godot::PackedInt32Array &levels,
-                                           const godot::PackedInt32Array &txs, const godot::PackedInt32Array &tys);
+                                           const godot::PackedInt32Array &txs, const godot::PackedInt32Array &tys,
+                                           const godot::PackedInt64Array &revisions = godot::PackedInt64Array());
     void clear_terrain_tiles();
     // The known land's rivers: {from, to: directions; flow_km3, ratio}.
     godot::Dictionary get_rivers() const;
@@ -673,6 +674,7 @@ private:
         int grid_generation = -1;
         double planet_radius_km = 0.0;
         societas::TerrainTileKey key{};
+        int64_t ground_revision = 0;
         int side = 0;
         godot::PackedVector3Array vertices;
         godot::AABB bounds;
@@ -705,6 +707,7 @@ private:
     double tile_cache_planet_km_ = 0.0;
     uint64_t tile_revision_ = 0;
     std::unordered_map<uint64_t, std::shared_ptr<const CachedTileHeights>> tile_heights_cache_;
+    std::unordered_map<uint64_t, std::shared_ptr<const CachedTileHeights>> tile_heights_prev_;
     std::shared_ptr<const ActiveTerrainTiles> active_tiles_;
     // surface_points' rule on core directions: each placed on the land as drawn.
     std::vector<societas::Vec3> place_on_land_snap(const societas::Snapshot &s, const godot::Vector3 &center,

@@ -114,6 +114,7 @@ Traps that have each cost someone a wasted round of work, for anyone changing or
 
 - In a planet tour put `{"wait": 0.1}` after `{"times": ""}` before changing graphics quality. The recorder is still awaiting one process frame. Without the gap the next preset's first pipeline work can look like a 30-second hitch at the end of a flight. Keep the switch time separately and distinguish the first visit from a warm repeat.
 - `RegionView.forget()` clears `_ground_bound` (`ground_on = 0`) on world reload without resetting `_ground_asked_ms` (a 4-second throttle). Reloading another world within 4 s of the previous load in a capture tour can shoot before `GroundKind` rebinds, producing a large transient colour mismatch; leave more than 4 s between loads or wait for `ground_on` to settle.
+- `SimCore::build_terrain_tile_arrays()` runs on a worker thread before `RegionView` swaps a batch of `_refreshed` tiles into `_cache`. Keep `tile_heights_prev_` and pass drawn entry `revision`s to `commit_terrain_tiles()` so `active_tiles_` never pairs new heights with still-drawn old meshes mid-refresh.
 
 - A pinned Rain forecast pauses the world. Check the cast before resuming, both above the map and below 26 km. `AirView.WEATHER_KM` fades the local weather out by 60 km, so the map can show the wind sweep while the shower is visible only close up. The tour's `sky` step reports both the storm and the share drawn at that height.
 
