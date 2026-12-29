@@ -22,6 +22,7 @@ public:
 
 private:
     std::array<uint8_t, 512> perm_;
+    std::array<uint8_t, 512> perm15_;
 };
 
 }  // namespace societas

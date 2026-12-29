@@ -552,6 +552,9 @@ Array SimCore::relief_chart() {
     chart_radius_ = radius;
     chart_water_key_ = water_key;
     const core::DrawnLand land = drawn_land(s, nullptr);
+    std::array<double, kChart> tan_uv;
+    for (int i = 0; i < kChart; ++i)
+        tan_uv[static_cast<size_t>(i)] = std::tan((-1.0 + 2.0 * (i - kChartRim + 0.5) / kInner) * (core::kPi * 0.25));
     for (int f = 0; f < 6; ++f) {
         std::vector<int> blocks;
         for (int b = 0; b < kBlocks * kBlocks; ++b)
@@ -560,21 +563,33 @@ Array SimCore::relief_chart() {
         auto *p = reinterpret_cast<uint16_t *>(chart_faces_[static_cast<size_t>(f)]->ptrw());
         uint8_t *q = chart_waters_[static_cast<size_t>(f)]->ptrw();
         core::parallel_for(static_cast<int>(blocks.size()), 4 * core::parallel_threads(), [&](int begin, int end) {
+            core::DrawnLand::BroadCursor cursor = core::DrawnLand::broad_cursor();
             for (int n = begin; n < end; ++n) {
                 const int bx = blocks[static_cast<size_t>(n)] % kBlocks, by = blocks[static_cast<size_t>(n)] / kBlocks;
-                for (int y = by * kBlock; y < (by + 1) * kBlock; ++y)
+                for (int y = by * kBlock; y < (by + 1) * kBlock; ++y) {
+                    const double b = tan_uv[static_cast<size_t>(y)];
                     for (int x = bx * kBlock; x < (bx + 1) * kBlock; ++x) {
-                        const double u = -1.0 + 2.0 * (x - kChartRim + 0.5) / kInner, v = -1.0 + 2.0 * (y - kChartRim + 0.5) / kInner;
-                        const core::DrawnLand::Broad g = land.broad(core::cube_face_dir(f, u, v));
+                        const double a = tan_uv[static_cast<size_t>(x)];
+                        core::Vec3 dir;
+                        switch (f) {
+                            case 0: dir = {1.0, a, b}; break;
+                            case 1: dir = {-1.0, -a, b}; break;
+                            case 2: dir = {-a, 1.0, b}; break;
+                            case 3: dir = {a, -1.0, b}; break;
+                            case 4: dir = {a, b, 1.0}; break;
+                            default: dir = {a, -b, -1.0}; break;
+                        }
+                        const core::DrawnLand::Broad g = land.broad(core::normalize(dir), cursor);
                         uint16_t *t = p + 4 * (y * kChart + x);
                         t[0] = core::float_to_half(static_cast<float>(g.land_m));
                         t[1] = core::float_to_half(static_cast<float>(std::clamp(g.shore_km, -60.0, 60.0)));
                         t[2] = core::float_to_half(static_cast<float>(g.depth_m));
                         t[3] = core::float_to_half(static_cast<float>(g.rough));
                         uint8_t *k = q + 2 * (y * kChart + x);
-                        k[0] = static_cast<uint8_t>(std::lround(127.5 + 127.5 * std::clamp(g.lake_km / 14.0, -1.0, 1.0)));
-                        k[1] = static_cast<uint8_t>(std::lround(255.0 * std::clamp(g.pan, 0.0, 1.0)));
+                        k[0] = static_cast<uint8_t>(127.5 + 127.5 * std::clamp(g.lake_km / 14.0, -1.0, 1.0) + 0.5);
+                        k[1] = static_cast<uint8_t>(255.0 * std::clamp(g.pan, 0.0, 1.0) + 0.5);
                     }
+                }
             }
         }, 4);
         Dictionary e;

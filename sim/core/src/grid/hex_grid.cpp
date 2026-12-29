@@ -289,8 +289,32 @@ Vec3 HexGrid::east(int cell) const {
 
 Vec3 HexGrid::north(int cell) const { return cross(centers_[cell], east(cell)); }
 
+namespace {
+// Greedy walk on the Delaunay triangulation from a canonical face seed.
+int walk_canonical(const HexGrid &grid, const Vec3 &d, int cell) {
+    double cur = dot(d, grid.center(cell));
+    for (;;) {
+        int next = cell;
+        for (int k = grid.neighbor_begin(cell); k < grid.neighbor_end(cell); ++k) {
+            const int n = grid.neighbor(k);
+            const double dd = dot(d, grid.center(n));
+            if (dd > cur) { cur = dd; next = n; }
+        }
+        if (next == cell) return cell;
+        cell = next;
+    }
+}
+}  // namespace
+
+int HexGrid::cell_near(const Vec3 &direction, int previous) const {
+    return cell_near_unit(normalize(direction), previous);
+}
+
 int HexGrid::cell_at(const Vec3 &direction) const {
-    const Vec3 d = normalize(direction);
+    return cell_at_unit(normalize(direction));
+}
+
+int HexGrid::cell_at_unit(const Vec3 &d) const {
     // The face whose centroid is nearest contains the direction (regular icosahedron).
     int best = 0;
     double best_dot = -2.0;
@@ -313,19 +337,7 @@ int HexGrid::cell_at(const Vec3 &direction) const {
     i = std::max(0, std::min(n_, i));
     j = std::max(0, std::min(n_ - i, j));
     const int points_per_face = (n_ + 1) * (n_ + 2) / 2;
-    int cell = face_point_ids_[static_cast<size_t>(best) * points_per_face + face_point_index(i, j)];
-
-    // Greedy walk to the nearest center (terminates on a Delaunay triangulation).
-    double cur = dot(d, centers_[cell]);
-    for (;;) {
-        int next = cell;
-        for (int k = offsets_[cell]; k < offsets_[cell + 1]; ++k) {
-            const double dd = dot(d, centers_[neighbors_[k]]);
-            if (dd > cur) { cur = dd; next = neighbors_[k]; }
-        }
-        if (next == cell) return cell;
-        cell = next;
-    }
+    return walk_canonical(*this, d, face_point_ids_[static_cast<size_t>(best) * points_per_face + face_point_index(i, j)]);
 }
 
 int HexGrid::cell_at_brute_force(const Vec3 &direction) const {

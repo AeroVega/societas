@@ -112,6 +112,7 @@ Array SimCore::surface_cut(const PackedInt64Array &roots, const PackedInt64Array
 void SimCore::discard_terrain_tile(int64_t key) {
     std::lock_guard<std::mutex> lock(patch_mutex_);
     tile_heights_cache_.erase(key);  // active readers retain their own shared_ptr
+    tile_heights_prev_.erase(key);
 }
 
 // First intersection, including the near lip of a bank in front of another
