@@ -636,3 +636,14 @@ TEST_CASE("culture saves and loads exactly, and a loaded society goes on the sam
     g2.s.save(b);
     CHECK(a.bytes() == b.bytes());
 }
+
+TEST_CASE("a village's need past any bound (as a band at war once piled it) loads, capped") {
+    GroupCulture g;
+    g.need[kPalisades] = 120.9f;
+    ByteWriter w;
+    g.save(w);
+    GroupCulture back;
+    ByteReader r(w.bytes().data(), w.bytes().size());
+    REQUIRE(back.load(r));
+    CHECK(back.need[kPalisades] == kMostNeed);
+}

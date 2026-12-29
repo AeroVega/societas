@@ -1,6 +1,8 @@
 #pragma once
+#include <algorithm>
 #include <array>
 #include <cstdint>
+#include <optional>
 #include <string>
 #include <vector>
 
@@ -82,8 +84,12 @@ enum Practice : int32_t {
     kTendedWild = 15, // wild land burned, planted and rested on purpose
     kOutrigger = 16,  // canoes with a float alongside, for open water
     kStarPaths = 17,  // steering by the stars that rise over each shore
+    kSmokeHouses = 18,  // houses that smoke and keep meat, fish and game for the lean season
+    kGardens = 19,      // plots beside a living from water or wild land
+    kMilkFelt = 20,     // milking the herd and felting its wool
+    kPlankShips = 21,   // hulls of sewn planks that carry households and goods
 };
-constexpr int kPractices = 18;
+constexpr int kPractices = 22;
 constexpr int kFirstPractices = 5;   // the practices saved in the village body since save version 14
 constexpr int kOldPractices = 14;    // and up to here, in the appendix since save version 32
 const char *practice_name(int p);    // "raised granaries", "canals and flood banks", ...
@@ -138,6 +144,7 @@ constexpr double kRoomPeople = 150.0;
 constexpr double kRoomTenfold = 0.9;      // and this many more for every ten times the people
 constexpr double kRoomTrade = 0.8;        // and this many more for a place that lives by trade
 constexpr double kHabit = 0.5;            // what they already do counts this much more
+constexpr float kMostNeed = 5.0f;         // trouble piles up no further than this
 constexpr double kPressing = 0.5;         // and so does the trouble they are in now, at its worst
 constexpr double kTrying = 0.4;           // working a thing out shows from this share of the way
 constexpr double kHearWar = 0.25;         // a season on the front: the enemy's works are hard to miss
@@ -243,6 +250,16 @@ constexpr double kTendedFood = 0.25;      // tended wild land: food gathered on 
 constexpr double kOutriggerSea = 0.3;     // outriggers: losses at sea this share lower where both ends sail them
 constexpr double kOutriggerReach = 0.5;   // and a voyage dares this share farther
 constexpr double kStarYears = 500.0;      // star paths: as good as this many more years at sea, for how far they dare
+// Food kept, grown beside, and taken from the living herd (Phase 5).
+constexpr double kSmokeSpoil = 0.5;       // smoke-houses: meat, fish and game spoil this share less
+constexpr double kSmokeRoom = 0.5;        // and a place that doesn't farm stores this much more
+constexpr double kGardenShare = 0.12;     // gardens: this share of what the arable land could feed, beside their living,
+constexpr double kGardenFed = 0.25;       // and at most this share of the village's own people
+constexpr double kMilk = 0.2;             // milking: the herd gives this share more
+constexpr double kFeltWarmth = 0.08;      // felt: this much more of the cold kept out
+constexpr double kSeaTales = 0.5;         // ways are heard this fast over a sea meeting, against a traded road's
+constexpr double kPlankReach = 0.3;       // plank ships: voyages dare this share farther
+constexpr double kPlankVoyagers = 0.3;    // and carry this share more people
 constexpr double kNearShoreKm = 320.0;    // land this near shows in birds, clouds and drifting wood (voyages::kFirstDays under sail)
 constexpr double kMasonryVillage = 600.0; // masonry pays in a village this large (full at twice)
 // A capability a Great Person could teach. The calling table in acumen.cpp
@@ -333,6 +350,8 @@ struct GroupCulture {
     // become known, learned from `people`. Returns whether p was new to them.
     bool teach(int p, int32_t people);
     bool uses(int p) const { return use[p] >= culture::kUsed; }
+    // Every trouble is added here: a save refuses a need that has piled up without bound.
+    void trouble(int p, double more) { need[p] = std::min(culture::kMostNeed, need[p] + static_cast<float>(more)); }
     // The village body holds the first kFirstPractices; those up to kOldPractices
     // are saved in the society's appendix (save version 32), the rest with the web.
     void save(ByteWriter &w) const;
@@ -411,6 +430,9 @@ struct ContactCulture {
 // languages), from their lineage: the time since their lines parted.
 struct Society;
 double speech_apart(const Society &s, int32_t a, int32_t b, double now_years);
+// When two peoples' lines first parted: the earliest a line left their common forebears (`now_years` for one
+// people), or nothing where they share none.
+std::optional<double> parted_years(const Society &s, int32_t a, int32_t b, double now_years);
 // How well they understand each other, 0 to 1: their speech, and the
 // go-betweens years of trade between them have bred.
 double understanding(const Society &s, int32_t a, int32_t b, double now_years);

@@ -70,6 +70,14 @@ great_village = { lack = "land", words = "a village large enough to want stone" 
 hill_fields = { lack = "land", words = "fields on high or steep ground" }
 fish_living = { lack = "land", words = "a living from the water" }
 wild_living = { lack = "land", words = "a living from wild land" }
+catch_spoiled = { lack = "land", words = "meat and fish that spoiled before the lean season" }
+larder_living = { lack = "land", words = "a living from meat, fish and game that must be kept" }
+unfarmed_lean = { lack = "land", words = "lean years while they lived without fields" }
+smoke_wood = { lack = "material", words = "wood to smoke over" }
+garden_ground = { lack = "land", words = "good earth by their houses and no fields of their own" }
+seed_near = { lack = "land", words = "a crop that grows within reach" }
+herding = { lack = "land", words = "a living from herds" }
+cold_herd = { lack = "land", words = "cold nights with the herds" }
 hungry_gatherers = { lack = "land", words = "hungry years while they lived from the wild" }
 open_shore = { lack = "land", words = "a shore on open water" }
 shore_near = { lack = "land", words = "land not far across the water" }
@@ -436,3 +444,90 @@ works_name = "star paths"
 fits = "they cross the open sea"
 said = "Each island has its star. Whoever learns the song can find any of them in the dark."
 lapse = { land = "Nobody crosses the sea from there any more: the songs are forgotten.", accord = "Their people no longer sail out of sight of land.", hands = "Other work has taken the pilots." }
+
+# ---- Food kept, herds, gardens and cargo hulls ----------------------------------------------------
+
+[[entry]]
+id = "smoke_houses"
+name = "smoke-houses"
+short = "smoke-houses"
+does = "Meat, fish and game hung over a slow fire keep half as well again, and a place that doesn't farm can lay much more by."
+grade = 1
+carry = "sight"
+hands = 0.4
+roams = true
+works = true
+routes = [
+  { by = "Meat and fish went bad before the lean season: they hung it in a closed house over a slow fire.", push = { catch_spoiled = 3.0 } },
+  { by = "Hungry winters while they lived without fields: they learned to lay smoked food by against them.", push = { unfarmed_lean = 0.5 } },
+]
+uses = { larder_living = 1.0 }
+asks = ["smoke_wood"]
+verb = "smoke their food in smoke-houses"
+works_name = "smoke-houses"
+fits = "much of their food is meat, fish and game"
+said = "Before, the fat months rotted and the thin months starved us. Now the fat months feed the thin."
+lapse = { land = "They live from their grain now: the smoke-houses stand cold.", material = "No wood to keep the smoke going.", hands = "Other work has taken the hands that tended the smoke." }
+
+[[entry]]
+id = "gardens"
+name = "kitchen gardens"
+short = "gardens"
+does = "A few weeded beds by the houses add to what they catch and gather: they live as before, with something more."
+grade = 1
+carry = "sight"
+hands = 0.4
+routes = [
+  { by = "Seed thrown out by the houses came up thick: they kept the patch weeded.", push = { garden_ground = 0.1 } },
+  { by = "A lean year: they planted what they could beside their houses, and kept their old living too.", push = { unfarmed_lean = 0.5 } },
+]
+uses = { garden_ground = 1.0 }
+asks = ["seed_near"]
+verb = "keep kitchen gardens"
+works_name = "gardens"
+fits = "they live without fields, with good earth by their houses"
+said = "We are not field people. These are only the beans by the door."
+lapse = { land = "They have no earth for beds, or they farm in earnest now.", hands = "Other work has taken the hands that weeded the beds." }
+
+[[entry]]
+id = "milk_and_felt"
+name = "milking and felt"
+short = "milk and felt"
+does = "Milk from the living herd feeds more than its meat alone, and felt of its wool keeps out the wind."
+grade = 2
+carry = "sight"
+hands = 0.3
+roams = true
+routes = [
+  { by = "A lean spring on the grass: they milked the mothers instead of killing them.", push = { unfarmed_lean = 0.5, herding = 0.02 } },
+  { by = "Cold nights with the herds: they rolled the shed wool wet until it held, and raised it over their heads.", push = { cold_herd = 0.12 } },
+]
+uses = { herding = 1.0 }
+asks = ["herding"]
+verb = "milk their herds and felt the wool"
+works_name = "felt tents"
+fits = "they live from their herds"
+said = "A killed beast feeds us a week. A milked one feeds us all summer, and walks beside us."
+lapse = { land = "They keep no herds now.", hands = "Other work has taken the milkers' hands." }
+
+[[entry]]
+id = "plank_ships"
+name = "sewn-plank ships"
+short = "plank ships"
+does = "Hulls built up of planks sewn with cord carry households and cargo: voyages go farther, carry more, and lose less at sea."
+grade = 3
+carry = "taught"
+hands = 0.7
+needs = ["weaving|hull>=0.5"]
+routes = [
+  { by = "Their goods would not fit in a hollowed log: they sewed planks side by side with cord.", push = { sea_goods = 0.3 } },
+  { by = "Land across the water, and canoes too small to carry a household there: they built the hull up with planks.", push = { shore_near = 0.15 } },
+]
+gives = { hull = 0.85 }
+uses = { shore_near = 1.0, sea_goods = 1.0, open_shore = 0.3 }
+asks = ["boats"]
+verb = "build ships of sewn planks"
+works_name = "plank ships"
+fits = "they live by the sea, with things to carry over it"
+said = "My father's canoe held him and his spear. This one holds my house."
+lapse = { land = "They no longer live by the sea.", material = "No timber or fibre comes to their shipwrights.", hands = "Other work has taken the shipwrights' hands." }

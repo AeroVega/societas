@@ -5225,6 +5225,8 @@ Dictionary SimCore::build_state_impl(bool include_bulk) const {
                 e["cost"] = c.cost;
                 e["state"] = static_cast<int>(c.state);
                 e["current"] = c.current;
+                e["sea"] = c.sea;
+                e["reunions"] = c.reunions;
                 e["missions"] = core::Society::envoy_options(c);
                 e["met_years"] = c.met_years;
                 e["food_ab"] = c.food_ab;

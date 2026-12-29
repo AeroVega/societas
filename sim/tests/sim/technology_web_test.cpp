@@ -41,7 +41,8 @@ double hands_used(const GroupCulture &c) {
 TEST_CASE("the web's data and the game's list of practices agree, and every reason has words") {
     const char *ids[kPractices] = {"granaries", "canals", "plough", "palisades", "drying", "pottery", "weaving",
                                    "copper", "bronze", "iron", "wheel", "roads", "masonry", "terraces",
-                                   "weirs", "tended_wild", "outrigger", "star_paths"};
+                                   "weirs", "tended_wild", "outrigger", "star_paths",
+                                   "smoke_houses", "gardens", "milk_and_felt", "plank_ships"};
     for (int p = 0; p < kPractices; ++p) {
         CHECK(practice_named(ids[p]) == p);
         CHECK(std::string(practice_name(p)) != "");

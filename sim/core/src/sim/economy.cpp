@@ -506,8 +506,8 @@ void econ_spoil(Group &g, double years) {
     double food = 0.0;
     for (int k = 0; k < kKinds; ++k) {
         const double before = g.econ.stock[k];
-        const double smoke = g.survival.fire && g.survival.preserve &&
-                             (k == kLivestock || k == kFish || k == kWild) ? 0.45 : 1.0;
+        const bool cured = k == kLivestock || k == kFish || k == kWild;  // what smoke keeps
+        const double smoke = !cured ? 1.0 : (g.survival.fire && g.survival.preserve ? 0.45 : 1.0) * larder_spoil(g);
         const double lost = before * rate[k] * years * smoke;
         g.econ.stock[k] = std::max(0.0, before - lost);
         sync_imported_shrink(g, k, before);
@@ -1856,9 +1856,11 @@ void seasonal_trade(Ctx &x) {
             const Group &ga = s.groups[static_cast<size_t>(ia)];
             const Group &gb = s.groups[static_cast<size_t>(ib)];
             l.carts = static_cast<float>(std::min(ga.culture.use[culture::kWheel], gb.culture.use[culture::kWheel]));
-            l.outriggers = l.sea > 0.0
-                               ? static_cast<float>(std::min(ga.culture.use[culture::kOutrigger], gb.culture.use[culture::kOutrigger]))
-                               : 0.0f;
+            // A hull that keeps out the sea at both ends: an outrigger or a plank ship.
+            const auto hull = [](const Group &g) {
+                return std::max(g.culture.use[culture::kOutrigger], g.culture.use[culture::kPlankShips]);
+            };
+            l.outriggers = l.sea > 0.0 ? static_cast<float>(std::min(hull(ga), hull(gb))) : 0.0f;
         } else {
             l.carts = 0.0f;
             l.outriggers = 0.0f;
