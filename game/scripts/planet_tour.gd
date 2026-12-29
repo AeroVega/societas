@@ -49,7 +49,7 @@
 #   {"probe": [x, y]}                         what lies under a point of the view (0 to 1 across and down)
 #   {"backstage": true}                       what the title gets ready while it shows, before anything else
 #   {"commit": true}                          straight through the ages of life to the first people, named
-#   {"life": "begin" | "rest" | "go" | "skip" | "shape" | "restore" | "replay" | "faster" | "straight" | "seek" | "people" | "ahead" | "text" | "settings"}
+#   {"life": "begin" | "rest" | "go" | "skip" | "replay" | "faster" | "straight" | "seek" | "people" | "text" | "settings"}
 #                                              the journey through the ages (_life below; "chapter", "mode", "limit"; "people" with "shots": the pages of the naming)
 extends RefCounted
 
@@ -141,12 +141,6 @@ func _life(s: Dictionary) -> bool:
 			j.go_on()
 		"skip":
 			j.skip()
-		"shape":
-			j.shape()
-			await main.get_tree().create_timer(2.8).timeout
-		"restore":
-			j.restore()
-			await _next_snapshot()
 		"replay":
 			j.replay(int(s.get("chapter", 0)))
 		"faster":
@@ -165,7 +159,7 @@ func _life(s: Dictionary) -> bool:
 		"people":
 			return await _name_them(int(s.get("mode", NameDialog.SANDBOX)), float(s.get("limit", 90.0)), bool(s.get("shots", false)))
 		"text":
-			print("tour: %s | %s | %s" % [j.hud._title.text, j.hud._cause.text, j.hud._band_says.text])
+			print("tour: %s | %s" % [j.hud._title.text, j.hud._cause.text])
 			for i in j.chapters.size():
 				var c: Dictionary = j.planned(i)
 				var at: Vector3 = c["place"]
@@ -185,11 +179,6 @@ func _life(s: Dictionary) -> bool:
 				print("tour: setting %d.%d  %s" % [set_in["kind"], set_in["detail"], ", ".join(says)])
 			if s.has("out"):
 				FileAccess.open(String(s["out"]), FileAccess.WRITE).store_buffer(var_to_bytes(kept))
-		"ahead":
-			# Until what the changes would do is worked out.
-			return await _until(func():
-				var way: Dictionary = main.state.get("journey", {}).get("outlook", {})
-				return int(main.state["journey"]["edits"]) > 0 and way.get("ready", false) and not main.state["journey"].get("outlook_behind", true), 120.0)
 	return true
 
 

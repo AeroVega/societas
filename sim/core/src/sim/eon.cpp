@@ -1210,10 +1210,8 @@ EonPlan plan_eons(const Simulation &sim, bool suggest) {
         m.planet_scale = true;
         m.title = "Oxygen fills the air";
         m.where = "the whole planet, first in the sunlit shallows";
-        m.cause = "Life in the shallow seas learned to split water and breathe out oxygen. " +
-                  fmt("%.1f", 100.0 * f.shelf_share) + "% of your sea is sunlit shelf (Earth: about 7.5%), so it took " +
-                  years_text(t_oxygen - plan.first_life_years) + " after first life (Earth: about 1.4 billion). The air "
-                  "thickened from " + fmt("%.2f", h.pressure_before_bar) + " to " + fmt("%.2f", h.pressure_after_bar) + " bar.";
+        m.cause = "Life in the shallows learned to breathe out oxygen. With " + fmt("%.1f", 100.0 * f.shelf_share) +
+                  "% of your sea sunlit shelf (Earth: 7.5%), that took " + years_text(t_oxygen - plan.first_life_years) + ".";
         h.milestones.push_back(m);
     }
     {
@@ -1223,12 +1221,9 @@ EonPlan plan_eons(const Simulation &sim, bool suggest) {
         m.place = g.center(landing);
         m.title = "Life comes ashore";
         m.where = "a " + land_words(f.rain_mm[landing], f.temp_c[landing]) + " coast at " + place_text(m.place);
-        m.cause = "Oxygen made an ozone layer, and life could leave the water. It took hold first where plants grow "
-                  "best: " + thousands(f.rain_mm[landing]) + " mm of rain and " + fmt("%.0f", f.temp_c[landing]) +
-                  " °C a year. " +
-                  (steady >= 0.5 ? "Your moon kept the climate steady, so it came sooner. "
-                                 : "Without a moon to steady the tilt, it came later. ") +
-                  "From there it greened the land, fast over fertile ground and slowly across deserts, ice and sea.";
+        m.cause = "An ozone layer let life leave the water, first where plants grow best: " + thousands(f.rain_mm[landing]) +
+                  " mm of rain and " + fmt("%.0f", f.temp_c[landing]) + " °C a year. " +
+                  (steady >= 0.5 ? "A steadying moon brought it sooner." : "With no moon to steady the tilt, it came later.");
         h.milestones.push_back(m);
     }
     {
@@ -1244,16 +1239,12 @@ EonPlan plan_eons(const Simulation &sim, bool suggest) {
         if (mosaic[origin] >= 0.4f) mix.push_back("forest beside open land");
         if (f.sea_km[origin] <= 300.0) mix.push_back("a coast within reach");
         if (dry_near[origin]) mix.push_back("a dry plain nearby");
-        if (mildness(home.annual_temperature_c) >= 0.6) mix.push_back("a climate neither too hot nor too cold");
         std::string listed;
         for (size_t k = 0; k < mix.size(); ++k)
             listed += (k == 0 ? "" : k + 1 == mix.size() ? " and " : ", ") + mix[k];
-        m.cause = chosen ? "You chose where they begin: the " + sp.start_kind + ". Life had " +
-                                years_text(t_end - land_arrival[origin]) + " to grow here, and the people begin with what it offers: " +
-                                listed + "."
-                         : "Life had " + years_text(t_end - land_arrival[origin]) +
-                               " to grow rich here. Of all the land where life had long been established, this place had the best "
-                               "mix of " + listed + ".";
+        m.cause = (chosen ? "You chose the " + sp.start_kind + ". " : std::string()) + "Life had " +
+                  years_text(t_end - land_arrival[origin]) + (chosen ? " to grow here, and offers " : " to grow rich here: the best mix of ") +
+                  listed + ".";
         h.milestones.push_back(m);
     }
     h.film = plan_film(*survey, start_reading, sp, sim.params().tidally_locked);
