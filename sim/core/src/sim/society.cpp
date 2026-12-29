@@ -3987,7 +3987,10 @@ void settle_events(Ctx &x, bool harvest) {
                 }
             }
         }
-        weather_story(x, e, *r);  // sprint 7: it may be remembered
+        // s.add(ge) and weather_story() can both reallocate s.record, invalidating r.
+        if (RecordEntry *cur = s.entry(e.record)) weather_story(x, e, *cur);  // sprint 7: it may be remembered
+        r = s.entry(e.record);
+        if (!r) continue;
         double people_n = 0.0, food = 0.0, w = 0.0;
         for (const int32_t id : e.helped_groups)
             if (const Group *g = s.group(id)) {
