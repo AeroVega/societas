@@ -55,6 +55,7 @@ var _pairs := {}                 # group id -> its trade partners
 var _pairs_key := []
 
 var time_note: TimeNote           # why time stopped, or what it runs to
+var guide := preload("res://scripts/ui/shell/first_steps.gd").new()
 var _stop_seen := -1
 var _run_seen := []               # [paused, run_until]: the page says at once that time runs or stands
 var _settling := 0               # frames until a rebuilt page's wrapped text has its height
@@ -110,6 +111,8 @@ func setup(main_node: Node) -> void:
 	time_note = TimeNote.new()
 	add_child(time_note)
 	time_note.setup(self)
+	add_child(guide)
+	guide.setup(self)
 	_middle.add_child(main.ui.time_row)
 	for b in main.ui.bar_end:
 		_end_slot.add_child(b)
@@ -317,7 +320,8 @@ func sync(state: Dictionary) -> void:
 			_page.live()
 	elif not _welcomed and not main.in_ages():
 		_welcomed = true
-		open("build", {"section": 0})
+		if Game.settings.guide_world < 0 or Game.settings.guide_paused:
+			open("build", {"section": 0})
 
 
 # Before and after the age of life the bar offers different things to do.
@@ -330,14 +334,15 @@ func _arrive() -> void:
 
 # The first look at a world with people in it, once the film and the choice of a mode are over.
 func welcome() -> void:
-	if people and not _welcomed and not main.name_dialog.is_open and not main.journey.playing:
+	if people and not _welcomed and main.play_mode() != 0 and not main.name_dialog.is_open and not main.journey.playing:
 		_welcomed = true
-		if _trail.is_empty():
+		if _trail.is_empty() and (main.free_play() or Game.settings.guide_people < 0 or Game.settings.guide_paused):
 			open("world", {})
 
 
 # Another planet or another save: nothing of this one's trail applies.
 func reset() -> void:
+	guide.reset()
 	_welcomed = false
 	_sync_sig = []
 	before_jump = {}
@@ -1089,6 +1094,7 @@ func _place() -> void:
 	var width := size.x
 	var height := size.y
 	welcome()
+	guide.sync()
 	var ledger: bool = UiMotion.is_shown(main.ledger_panel)
 	var picking: bool = main.start_picker.is_open or main.commit_panel.is_open
 	var want := _page != null and not ledger and not picking
@@ -1103,6 +1109,7 @@ func _place() -> void:
 		ledger, picking, want, _workspace.visible, _workspace.has_meta("ui_motion_closing"),
 		_workspace.size.x, _workspace.size.y, base_w, ShellTheme.text_scale, _settling,
 		time_note.visible, time_note.size.y, time_note.position.x,
+		guide.visible, guide.size,
 		main.ui.continent_map.visible, main.ui.continent_map.offset_top,
 		flash.visible, flash.text, main.weather_target != Vector3.ZERO,
 		part2._alerts.size.x if part2._alerts != null else 0.0,
@@ -1181,6 +1188,9 @@ func _place() -> void:
 	time_note.place(column + EDGE, width - side - EDGE * 2.0 - Compass.SIZE, BAR + 6.0)
 	var under := time_note.size.y + 2.0 if time_note.visible else 0.0
 	var top := BAR + EDGE + (under if time_note.position.x < column else 0.0)
+	if guide.visible:
+		guide.position = Vector2(EDGE, BAR + EDGE + under)
+		top = guide.position.y + guide.size.y + 8.0
 	for c in [[part2._alerts, 68.0], [part2._notice, 112.0]]:
 		if c[0] != null:
 			c[0].position = Vector2((width - side - c[0].size.x) * 0.5, c[1] + under)

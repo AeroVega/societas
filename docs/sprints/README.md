@@ -6,7 +6,8 @@ Completed sprint reports and capture archives are retired once their behavior li
 
 - [When the rain stops](when-the-rain-stops.md) proposes a future sprint on prosperity and dependence, followed by local memory, pacing and physical feedback.
 
-- [Answering the December 27 playtest](december-27-playtest-plan.md): **the proposed current work plan.** Five player-focused sprints, starting with a trustworthy settlement decision.
+- [December 29 blind playtest](december-29-blind-playtest-plan.md) sets out five sprints, starting with guided first steps.
+- [Answering the December 27 playtest](december-27-playtest-plan.md) covers five earlier sprints, starting with a trustworthy settlement decision.
 - [Answering the December 24 playtest](december-24-playtest-plan.md): completed work and earlier playtest evidence.
 - [The road ahead](the-road-ahead.md): longer-term directions from many faiths and fingerprints to rare disasters and sky and light.
 - [Engagement and retention](engagement-and-retention-ideas.md): local history playback and parked ideas for world cards and a history scrubber.

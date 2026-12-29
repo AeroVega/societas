@@ -12,6 +12,8 @@ Traps that have each cost someone a wasted round of work, for anyone changing or
 
 ## Building
 
+- A DLL retrieved from the shared SCons cache can carry an earlier timestamp than a fresh worktree's sources. If `export-playtest.ps1` rejects it after a successful build, move just that worktree's generated DLL aside and rebuild once with `SOCIETAS_NO_CACHE=1` in the build process to relink the current objects. Keep the exporter's freshness check.
+
 - Plain `scons` picks MSVC and fails: pass `platform=windows use_mingw=yes`, or use `tools/build.ps1`.
 - Local builds share `%LOCALAPPDATA%\societas\scons_cache` across worktrees via `SCONS_CACHE` (set `SOCIETAS_NO_CACHE=1` or `SCONS_CACHE=""` to opt out). `Invoke-SCons` and `tools/native-tests.ps1` reduce default parallelism when another build, test or Godot process is active; set `SOCIETAS_JOBS` or pass `-Workers` to override.
 - Local windowed captures and benchmarks (`benchmark.ps1`, `screenshots.ps1`, `settlement-shots.ps1`, `review-kit.ps1`, `flash-check.ps1`) wait on a kernel-managed GPU lock (`Local\SocietasGpuLock`) so concurrent agents do not skew frame timings. Pass `-NoGpuLock` or set `SOCIETAS_NO_GPU_LOCK=1` to bypass.

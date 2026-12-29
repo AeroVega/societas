@@ -8,6 +8,7 @@ extends Control
 
 const WAY_WORDS := ["Hunters and gatherers", "Fishers", "Herders", "Farmers", "River farmers"]
 const HUNGER := Color(0.95, 0.36, 0.28)
+const FOOD_CHANGE_YEARS := 0.01  # smaller forecasts read as little change per person
 const SEASON_NAMES := ["sowing", "growing", "harvest", "lean season"]
 # What the workspace can hold, and its title there.
 const PANELS := {"powers": "Powers", "power": "The power in hand", "flame": "Carry the flame", "weather": "What the weather did",
@@ -1133,9 +1134,9 @@ func _update_preview(state: Dictionary) -> void:
 			var losing := 0.0
 			for fx in pv.get("effects", []):
 				var delta := float(fx.food_after) - float(fx.food_before)
-				if delta >= 0.01:
+				if delta >= FOOD_CHANGE_YEARS:
 					gaining += float(fx.people)
-				elif delta <= -0.01:
+				elif delta <= -FOOD_CHANGE_YEARS:
 					losing += float(fx.people)
 			if gaining + losing > 0:
 				var forecast := PackedStringArray()
@@ -1159,7 +1160,7 @@ func _update_preview(state: Dictionary) -> void:
 				continue
 			if pinned and shown == 0:
 				var delta := (float(fx.food_after) - float(fx.food_before)) * 12
-				if absf(delta) >= 0.12:
+				if absf(delta) >= FOOD_CHANGE_YEARS * 12:
 					var g: Dictionary = main.sim.get_group(fx.group)
 					if not g.is_empty():
 						_mark_forecast(g, "food %+.1f mo" % delta, delta)
@@ -1456,7 +1457,7 @@ func _promised_row(pv: Dictionary, pinned: bool) -> void:
 		var row := _effect_row(fx, false)
 		_preview_box.add_child(row if row != null else ShellPage.fact(GameShell.name_of(g), "no change in food expected", ShellTheme.MUTED))
 		if pinned:
-			_mark_forecast(g, "food %+.1f mo" % delta if absf(delta) >= 0.12 else "little change", delta)
+			_mark_forecast(g, "food %+.1f mo" % delta if absf(delta) >= FOOD_CHANGE_YEARS * 12 else "little change", delta)
 		return
 	var what: String = "The rain" if main.weather_rule(main.weather_tool).rain_mm > 0 else "This weather"
 	var line := ShellTheme.label("%s will not reach %s." % [what, GameShell.name_of(g)], ShellTheme.BODY, UiTheme.WARN, ShellTheme.bold())
@@ -1496,7 +1497,7 @@ func _overlaps(e: Dictionary, pv: Dictionary) -> bool:
 func _effect_row(fx: Dictionary, river: bool) -> Control:
 	var before: float = fx.get("before", 0.0)
 	var after: float = fx.get("after", 0.0)
-	if not river and absf(after - before) < 0.01 and absf(float(fx.get("food_after", 0.0)) - float(fx.get("food_before", 0.0))) < 0.01:
+	if not river and absf(after - before) < 0.01 and absf(float(fx.get("food_after", 0.0)) - float(fx.get("food_before", 0.0))) < FOOD_CHANGE_YEARS:
 		return null
 	var row := HBoxContainer.new()
 	row.add_theme_constant_override("separation", 10)
@@ -1518,7 +1519,7 @@ func _effect_row(fx: Dictionary, river: bool) -> Control:
 		change.text = "feeds %s → %s" % [short_number(before), short_number(after)]
 	else:
 		var food_delta := float(fx.food_after) - float(fx.food_before)
-		if absf(food_delta) >= 0.01:
+		if absf(food_delta) >= FOOD_CHANGE_YEARS:
 			better = food_delta > 0
 			change.text = "food %.1f → %.1f mo" % [float(fx.food_before) * 12, float(fx.food_after) * 12]
 		else:

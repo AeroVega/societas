@@ -41,6 +41,10 @@ var _quitting := false
 var theme: Theme
 var templates: Array = []
 var settings := {
+	"guide_world": 0,
+	"guide_people": 0,
+	"guide_cast": "",
+	"guide_paused": false,
 	"resolution": Vector2i(2560, 1440),
 	"fullscreen": false,
 	"vsync": true,
@@ -158,8 +162,15 @@ func _ready() -> void:
 	# Tool runs use the default settings, so benchmarks and screenshots never
 	# depend on the player's.
 	if not automated and ui_shot == "":
+		# Existing players keep their opening workspace. Help can start either guide.
+		if DirAccess.dir_exists_absolute(save_dir) and not DirAccess.get_files_at(save_dir).is_empty():
+			settings.guide_world = -1
+			settings.guide_people = -1
 		load_settings()
 		apply_display_settings()
+	else:
+		settings.guide_world = -1
+		settings.guide_people = -1
 	apply_ui_scale()
 	apply_text_size()
 	_apply_controls()
@@ -219,6 +230,14 @@ func load_settings() -> void:
 	var cfg := ConfigFile.new()
 	if cfg.load(settings_path) != OK:
 		return
+	for key in ["guide_world", "guide_people"]:
+		var step = cfg.get_value("guide", key, settings[key])
+		if typeof(step) == TYPE_INT:
+			settings[key] = clampi(step, -1, 2)
+	var paused = cfg.get_value("guide", "paused", false)
+	settings.guide_paused = typeof(paused) == TYPE_BOOL and paused
+	var cast = cfg.get_value("guide", "cast", "")
+	settings.guide_cast = cast if typeof(cast) == TYPE_STRING else ""
 	_load_audio(cfg)
 	var res: String = cfg.get_value("display", "resolution", "%dx%d" % [settings.resolution.x, settings.resolution.y])
 	var parts := res.split("x")
@@ -263,6 +282,10 @@ func load_settings() -> void:
 
 func save_settings() -> void:
 	var cfg := ConfigFile.new()
+	for key in ["guide_world", "guide_people"]:
+		cfg.set_value("guide", key, settings[key])
+	cfg.set_value("guide", "paused", settings.guide_paused)
+	cfg.set_value("guide", "cast", settings.guide_cast)
 	cfg.set_value("display", "resolution", "%dx%d" % [settings.resolution.x, settings.resolution.y])
 	cfg.set_value("display", "fullscreen", settings.fullscreen)
 	cfg.set_value("display", "vsync", settings.vsync)

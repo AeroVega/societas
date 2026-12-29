@@ -57,6 +57,7 @@ var _help_box: VBoxContainer
 var _help_search: LineEdit
 var _help_list: VBoxContainer
 var _help_filter := ""
+var _replay_guide: Button
 var _busy: PanelContainer
 var _busy_label: Label
 var _busy_back: Button
@@ -578,6 +579,10 @@ func _build_help() -> void:
 	_help_list.add_theme_constant_override("separation", 14)
 	_help_box.add_child(_help_list)
 	var foot: Control = parts[1]
+	_replay_guide = ShellTheme.button("Replay guide", func():
+		toggle_help()
+		shell.guide.replay())
+	foot.add_child(_replay_guide)
 	foot.add_child(ShellTheme.button("Rebind keys (Options > Controls)", func():
 		toggle_help()
 		main.pause_menu.open()
@@ -1321,6 +1326,7 @@ func help_shown() -> bool:
 func toggle_help() -> void:
 	var show := not UiMotion.is_shown(_help)
 	if show:
+		_replay_guide.visible = shell.guide.available()
 		if _help_search != null:
 			_help_search.custom_minimum_size.x = roundf(380.0 * ShellTheme.text_scale)
 		_fill_help()

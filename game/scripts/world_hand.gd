@@ -8,6 +8,7 @@ class_name WorldHand
 extends RefCounted
 
 signal changed   # another tool, or another setting
+signal raising(at: Vector3)
 
 # How a tool is used: held and drawn like a brush; along a path drawn freehand;
 # at a place clicked; at a place, dragged to aim; from a place to another.
@@ -300,6 +301,10 @@ func flip() -> void:
 		changed.emit()
 
 
+func raise_click() -> String:
+	return "Right-click" if flipped else "Left-click"
+
+
 # What X would make of the tool, in words ("" when it has no other way).
 func flip_text() -> String:
 	match tool:
@@ -333,6 +338,8 @@ func press(at: Vector3, opposite: bool) -> bool:
 		return true
 	_open = true
 	_opposite = opposite != (flipped and tool not in RESOURCE_KIND)
+	if tool == "raise" and not _opposite:
+		raising.emit(at)
 	_last = at
 	match gesture(tool):
 		BRUSH:
