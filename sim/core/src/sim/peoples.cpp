@@ -909,10 +909,13 @@ double years_apart(const Society &s, int32_t a, int32_t b, double last_seen, dou
     return parted ? now - *parted : 0.0;
 }
 
-// A reunion is told once: near kin who were long out of touch. Strangers who lose each other and return, and
-// kin who have been reunited before, simply take the road up again.
+// A people comes back to its kin once: near kin long out of touch, neither of whom has had a reunion. Strangers
+// who lose each other and return, and later cousins' returns, simply take the road up again.
 bool reunion_due(const Society &s, const Contact &c, double since) {
-    return since >= voyages::kReunionYears && c.reunions == 0 && near_kin(s, c.a, c.b);
+    if (since < voyages::kReunionYears || !near_kin(s, c.a, c.b)) return false;
+    for (const Contact &o : s.contacts)
+        if (o.reunions > 0 && (o.a == c.a || o.b == c.a || o.a == c.b || o.b == c.b)) return false;
+    return true;
 }
 
 // A meeting made by ships, between peoples who did not know each other by that way.

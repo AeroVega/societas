@@ -99,6 +99,17 @@ void report(const Simulation &sim, double year, double seconds) {
     }
     std::printf("        without fields %.2f%% of people; villages unfarmed 500y+ %d (%.0f people), 1000y+ %d; meetings by ship now %d; reunions %d\n",
                 100.0 * unfarmed / std::max(1.0, pop), old500, old_pop, old1000, sea, reunions);
+    // Who works the fields: farming places' people, less those on a specialty, at war or living by a craft.
+    double farmers = 0.0, crafts = 0.0, exported = 0.0;
+    for (const Group &g : s.groups) {
+        if (g.way != Way::Farming) continue;
+        const double made = g.econ.craft + craft_people(g);
+        farmers += g.population * std::max(0.0, 1.0 - made - g.culture.war_hands);
+        crafts += g.population * made;
+        exported += g.population * g.econ.craft;
+    }
+    std::printf("        work the fields %.1f%% of all people; live by crafts and trade %.1f%% (export alone %.1f%%)\n",
+                100.0 * farmers / std::max(1.0, pop), 100.0 * crafts / std::max(1.0, pop), 100.0 * exported / std::max(1.0, pop));
     std::printf("        used/known:");
     for (int p = 0; p < culture::kPractices; ++p)
         std::printf(" %s %d/%d;", culture::practice_short(p), used[static_cast<size_t>(p)], known[static_cast<size_t>(p)]);

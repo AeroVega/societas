@@ -119,7 +119,7 @@ constexpr double kSailChance = 0.35;     // a crowded port with boats sails in a
 constexpr double kEnvoyChance = 0.1;     // a sailing people sends such a voyage in a given year with this chance (seeded)
 constexpr int kEnvoysPerYear = 3;        // such voyages in a year, across all peoples
 constexpr double kSeaHoldYears = 40.0;   // and a meeting over the sea lapses when none has sailed for this long
-constexpr double kReunionYears = 200.0;  // near kin out of touch this long are meeting again (told once a pair)
+constexpr double kReunionYears = 200.0;  // near kin out of touch this long are meeting again (once for a people)
 }  // namespace voyages
 
 // Sprint 9: war. A raid is a season's grab at a neighbour's stores; a war is

@@ -96,6 +96,10 @@ func _happening() -> void:
 	var enough := "Their food should last the year" if ahead >= 1.0 else "They are short of food for the year"
 	box.add_child(para("%s: %s in store, and with what they expect to %s, enough for %s." % [
 		enough, Part2Hud.months(held), "harvest" if _g["farming"] else "find", Part2Hud.months(ahead)]))
+	var crafts := float(main.sim.get_economy(int(_g["id"])).get("crafts", 0.0))
+	if crafts >= 0.05:
+		box.add_child(small("%d in 100 of them live by crafts and trade%s." % [roundi(crafts * 100.0),
+			", the rest by their fields" if _g["farming"] else ""]))
 	if _lately() != "":
 		box.add_child(small(_lately()))
 	var said := shell.newest_voice(int(_g["id"])) as Dictionary

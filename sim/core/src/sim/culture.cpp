@@ -558,6 +558,25 @@ double speech_apart(const Society &s, int32_t a, int32_t b, double now) {
     return t ? std::clamp((now - (*t - peoples::kApartYears)) / kTongueYears, 0.0, 1.0) : 1.0;
 }
 
+double farm_saving(const Group &g) {
+    double saved = 1.0;
+    for (int p = 0; p < kPractices; ++p) saved += web::kWeb[p].saves * g.culture.use[static_cast<size_t>(p)];
+    return saved;
+}
+
+double craft_people(const Group &g) {
+    if (g.way != Way::Farming || g.survival.mobile()) return 0.0;
+    double hands = 0.0;
+    for (int p = 0; p < kPractices; ++p) hands += web::kWeb[p].hands * g.culture.use[static_cast<size_t>(p)];
+    if (hands <= 0.0) return 0.0;
+    // What the fields can spare: only what tools add to a plain farm, so that taking up a craft never leaves
+    // the village short or slows its births.
+    const double grows = way_labour(g.way) * detail::culture_labour(g) * farm_saving(g);
+    const double spare = std::clamp(1.0 - kFarmKept / grows, 0.0, kMostCrafts);
+    const double away = g.econ.craft + g.culture.war_hands;  // already off the fields
+    return std::clamp(std::min(kCraftHands * hands, spare - away), 0.0, kMostCrafts);
+}
+
 std::optional<double> parted_years(const Society &s, int32_t a, int32_t b, double now) {
     if (a == b) return now;
     auto line = [&](int32_t id) {
@@ -936,7 +955,7 @@ double culture_labour(const Group &g) {
                                  : 1.0 + obsidian;
 }
 
-double hands_free(const Group &g) { return std::max(0.2, 1.0 - g.econ.craft - g.culture.war_hands); }
+double hands_free(const Group &g) { return std::max(0.2, 1.0 - g.econ.craft - g.culture.war_hands - craft_people(g)); }
 
 void culture_shield(const Group &g, SeasonFood &f) {
     if (g.way != Way::Farming) return;

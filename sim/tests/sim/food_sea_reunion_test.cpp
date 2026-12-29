@@ -194,6 +194,40 @@ TEST_CASE("sewn-plank ships reach farther than canoes, and need timber and fibre
     CHECK(g.culture.against[kPlankShips] != static_cast<uint8_t>(Against::None));
 }
 
+TEST_CASE("crafts employ people: better tools let fewer farm, and nobody goes short for it") {
+    Land l;
+    SocietyWorld w;
+    l.world(w);
+    Species sp = species_at(l);
+    Society s = farming_society(w, sp);
+    add_people(s, l.home, "Craft");
+    add_group(s, w, l.at(0.0, 0.0), 400.0, 0.5, 0);
+    Group &g = s.groups.front();
+    g.way = Way::Farming;
+    CHECK(craft_people(g) == 0.0);  // nothing to make, so everyone farms
+    // Each craft or better tool taken up never sends anyone back to the fields.
+    double crafts = 0.0;
+    for (const int p : {kPottery, kWeaving, kGranaries, kCanals, kWheel, kIronWork}) {
+        give(g, p);
+        CHECK(craft_people(g) >= crafts);
+        crafts = craft_people(g);
+    }
+    CHECK(crafts > 0.15);
+    CHECK(crafts <= kMostCrafts);
+    CHECK(detail::hands_free(g) == doctest::Approx(1.0 - crafts));
+    // Where the land isn't the limit, those left on the fields still grow what a plain farm would.
+    const double a_head = way_labour(g.way) * detail::culture_labour(g) * farm_saving(g) * detail::hands_free(g);
+    CHECK(a_head >= doctest::Approx(kFarmKept));
+    // War and export crafts take their hands from the same people.
+    Group at_war = g;
+    at_war.culture.war_hands = 0.3f;
+    CHECK(craft_people(at_war) <= crafts);
+    CHECK(detail::hands_free(at_war) <= detail::hands_free(g));
+    // Herders and bands have no such split.
+    g.way = Way::Herding;
+    CHECK(craft_people(g) == 0.0);
+}
+
 // --- Kin across the water ---------------------------------------------------------------------------
 
 namespace {
@@ -289,6 +323,19 @@ TEST_CASE("kin across the water: a contact voyage finds them, and the record say
     t.years(150);
     CHECK(t.contact()->current);
     CHECK(t.contact()->reunions == 1);
+}
+
+TEST_CASE("a people comes back to its kin once: a later cousin's return is no second reunion") {
+    Strait t(800.0, true, 900.0);
+    Contact earlier;  // the Eastfolk have already had their reunion, with other cousins
+    earlier.a = t.ep;
+    earlier.b = add_people(t.s, t.l.home, "Northfolk").id;
+    earlier.reunions = 1;
+    t.s.contacts.push_back(earlier);
+    t.years(150);
+    REQUIRE(t.contact() != nullptr);
+    CHECK(t.contact()->current);
+    CHECK(t.contact()->reunions == 0);
 }
 
 TEST_CASE("strangers across the water meet, but it is no reunion") {

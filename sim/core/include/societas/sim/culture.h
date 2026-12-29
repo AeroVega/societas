@@ -251,6 +251,12 @@ constexpr double kOutriggerSea = 0.3;     // outriggers: losses at sea this shar
 constexpr double kOutriggerReach = 0.5;   // and a voyage dares this share farther
 constexpr double kStarYears = 500.0;      // star paths: as good as this many more years at sea, for how far they dare
 // Food kept, grown beside, and taken from the living herd (Phase 5).
+// Crafts employ people. What tools and ways add to a plain farm (web `saves`, the plough, metals) lets that
+// many hands leave the fields, up to what the village's crafts take.
+constexpr double kCraftHands = 0.08;      // of a village's people, for each hand of its crafts (web `hands` x use)
+constexpr double kFarmKept = 1.3;         // rations a head the fields still grow: a plain farm's, and births need it all
+constexpr double kMostCrafts = 0.6;       // and never more than this share of the people live by crafts
+constexpr double kMakerGoods = 0.3;       // timber, fibre, salt and wool a maker adds, against a person's year of work
 constexpr double kSmokeSpoil = 0.5;       // smoke-houses: meat, fish and game spoil this share less
 constexpr double kSmokeRoom = 0.5;        // and a place that doesn't farm stores this much more
 constexpr double kGardenShare = 0.12;     // gardens: this share of what the arable land could feed, beside their living,
@@ -436,5 +442,11 @@ std::optional<double> parted_years(const Society &s, int32_t a, int32_t b, doubl
 // How well they understand each other, 0 to 1: their speech, and the
 // go-betweens years of trade between them have bred.
 double understanding(const Society &s, int32_t a, int32_t b, double now_years);
+
+struct Group;
+// How much more a farmer's work feeds for the tools and ways in use (1 with none).
+double farm_saving(const Group &g);
+// The share of a farming village's people who live by its crafts instead of its fields.
+double craft_people(const Group &g);
 
 }  // namespace societas

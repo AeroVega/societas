@@ -101,6 +101,7 @@ does = "Grain kept off the damp ground spoils half as fast, and the stores hold 
 grade = 1
 carry = "sight"
 hands = 0.8
+saves = 0.08
 routes = [
   { by = "Hungry years with grain rotting in the stores: they learned to keep it off the ground.", push = { hungry_store = 1.0 } },
   { by = "A share of every harvest went to one seat, and it had to be kept dry.", push = { seat_store = 0.15 } },
@@ -119,6 +120,7 @@ does = "Ditches carry the river to more fields, and banks hold back its floods: 
 grade = 2
 carry = "sight"
 hands = 1.4
+saves = 0.1
 works = true
 routes = [
   { by = "Floods drowned their fields, year after year; enough villages now work together to raise banks and dig.", push = { flooded = 1.0 } },
@@ -188,6 +190,7 @@ does = "Pots fired in kilns keep grain and food from damp and vermin: a fifth le
 grade = 1
 carry = "sight"
 hands = 0.8
+saves = 0.08
 routes = [
   { by = "Grain and food spoiled in baskets and pits: they learned to fire clay hard enough to keep it.", push = { food_spoiled = 2.0 } },
   { by = "The clay round their cooking fires baked as hard as stone: they learned to make a kiln of it.", push = { waterside = 0.08 } },
@@ -209,6 +212,7 @@ does = "On the loom the same fibre gives more cloth and rope: a quarter less of 
 grade = 2
 carry = "sight"
 hands = 0.8
+saves = 0.05
 routes = [
   { by = "Short of cloth and rope, they learned to set the threads on a frame.", push = { short_of_cloth = 1.2 } },
   { by = "In the long cold evenings they learned to set the threads on a frame.", push = { cold = 0.15 } },
@@ -264,6 +268,7 @@ does = "Iron smelted with charcoal or coal: iron axes and hoes open forest land 
 grade = 4
 carry = "taught"
 hands = 1.0
+saves = 0.2
 needs = ["heat>=0.25"]
 routes = [
   { by = "Smiths who knew copper tried the heavy red rock in a hotter fire until it gave iron.", needs = ["copper"], push = { iron_near = 1.0 } },
@@ -286,6 +291,7 @@ does = "Oxen draw carts: loads carried overland lose a third less on the way bet
 grade = 3
 carry = "sight"
 hands = 0.7
+saves = 0.15
 routes = [
   { by = "Loads carried far on backs and in sledges: a rolling log taught them the wheel.", push = { goods_sent = 1.0, oxen_farm = 0.05 } },
   { by = "A potter's turning table, set on its side: it carried a load instead of a pot.", needs = ["pottery"], push = { goods_sent = 0.5 } },
@@ -307,6 +313,7 @@ does = "Built roads along the busy ways: travel over the road is nearly twice as
 grade = 2
 carry = "sight"
 hands = 1.0
+saves = 0.08
 works = true
 routes = [
   { by = "Goods pass along their ways every year on carts, and enough villages work together to build a road.", needs = ["rolling>=0.4"], push = { busy_way = 0.3 } },
@@ -349,6 +356,7 @@ does = "Stone-walled terraces hold the thin soil of the hills: more fields on hi
 grade = 2
 carry = "sight"
 hands = 1.0
+saves = 0.05
 works = true
 routes = [
   { by = "Hungry years on thin hill soil: they walled the slopes to hold it.", push = { hungry_hill = 0.3 } },

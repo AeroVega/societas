@@ -2753,7 +2753,8 @@ double store_cap(const Group &g) {
 double normal_food(SocietyWorld &world, const Group &g) {
     // Knowledge travels: practices change the land they can work and what a
     // worker grows; hands at war don't work it.
-    return std::min(way_labour(g.way) * culture_labour(g) * g.population * hands_free(g), culture_land(world, g));
+    const double saved = g.way == Way::Farming ? farm_saving(g) : 1.0;
+    return std::min(way_labour(g.way) * culture_labour(g) * saved * g.population * hands_free(g), culture_land(world, g));
 }
 
 // The share of their land a group works: past about 0.85 it is crowded.

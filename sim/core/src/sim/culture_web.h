@@ -36,6 +36,7 @@ struct Entry {
     const char *lapse[4];  // why it went: the land, a material, accord, hands
     int grade, carry;
     float hands;
+    float saves;     // how much more a farmer's work feeds with it, which frees hands for crafts
     bool works;      // built into the place: it stays behind when people move
     bool roams;      // bands and camps come to it too, not only villages
     int needs_n;

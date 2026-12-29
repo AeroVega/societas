@@ -99,6 +99,7 @@ Traps that have each cost someone a wasted round of work, for anyone changing or
 - **Meetings by land cross water:** the contact search for peoples wades far enough to meet across about 500 km of sea on a test world. A test that needs two peoples apart puts them 800 km apart.
 - **`farming_society` already has a people:** the first village is people 0. A test that makes its own peoples uses the ids it gets back.
 - **Every people descends from the first,** so "common ancestor" is true of any pair. A rule about kin must say how near (parent, child or sibling), or nearly every meeting is a reunion.
+- **Full births need 1.3 rations a head:** a village's births scale with (harvest per head − 1) / 0.3 (`society.cpp`), and food bought from others is not in that figure. A rule that takes hands off the fields cuts births once what is left grows less than 1.3 a head. Craft workers that kept only 1.2 cost 9 to 25% of the population by year 2,000 on six seeds.
 - **One seed cannot judge watched against unwatched roads:** `technology_web_test.cpp`'s comparison passes on its own seed by the timing of single discoveries. On main at 3954ba09 the same scenario failed on seed 5 (roads 33% watched, 0% unwatched) and seed 22.
 
 ## Comparing two builds

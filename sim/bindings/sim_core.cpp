@@ -3136,6 +3136,7 @@ Dictionary SimCore::get_economy(int group) const {
         ec["out"] = pack_goods(g.econ.last.out);
         ec["stock"] = pack_goods(g.econ.stock);
         ec["craft"] = g.econ.craft;
+        ec["crafts"] = core::craft_people(g) + g.econ.craft;  // everyone off the fields for a trade
         ec["specialty"] = g.econ.specialty;
         ec["food_in"] = g.econ.food_in;
         ec["salt_met"] = g.econ.salt_met;

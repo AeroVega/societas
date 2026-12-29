@@ -686,7 +686,8 @@ void econ_crafts(Ctx &x, Group &g) {
     }
     // The off-season's hands go first to what comes easiest to them (fewest
     // hands for the need), then to the rest while hands last.
-    const double home = n * kHomeHands * 0.25;
+    // Everyone's off-season, and the makers' whole year.
+    const double home = n * (kHomeHands + culture::kMakerGoods * craft_people(g)) * 0.25;
     int order[kCraftCount];
     for (int i = 0; i < kCraftCount; ++i) order[i] = i;
     std::sort(order, order + kCraftCount, [&](int p, int q) {
@@ -3333,7 +3334,8 @@ void yearly_trade(Ctx &x) {
                     rates[j] *= (1.0 + 0.10 * mineral_share(g, kCopper) + 0.18 * mineral_share(g, kIron)) * timber_tools(g);
                 if (needs[j] > 0.0 && rates[j] > 0.0) want_hands += needs[j] / rates[j];
             }
-            const double local_scale = want_hands > 0.0 ? std::min(1.0, kHomeHands / want_hands) : 1.0;
+            const double local_scale =
+                want_hands > 0.0 ? std::min(1.0, (kHomeHands + culture::kMakerGoods * craft_people(g)) / want_hands) : 1.0;
             auto met_of = [&](int j, double reg_share, double adj_share) {
                 if (needs[j] <= 0.0) return 1.0;
                 double m = rates[j] > 0.0 ? local_scale : 0.0;

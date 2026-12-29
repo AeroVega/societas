@@ -1006,7 +1006,7 @@ static func village_lines(g: Dictionary, so: Dictionary, econ: Dictionary = {}) 
 	var food_in := got[0] + got[1] + got[2]
 	if food_in >= 0.03 * pop:
 		lines.append("%d%% of their food comes by trade" % int(round(100.0 * food_in / pop)))
-	var craft := float(ec.get("craft", 0.0))
-	if craft >= 0.05:
-		lines.append("%d%% of their hands work for trade" % int(round(craft * 100.0)))
+	var crafts := float(ec.get("crafts", ec.get("craft", 0.0)))
+	if crafts >= 0.05:
+		lines.append("%d%% of them live by crafts and trade" % int(round(crafts * 100.0)))
 	return lines
