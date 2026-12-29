@@ -1006,7 +1006,7 @@ TEST_CASE("a route's two ends each have a trader speaking of it, from its number
 
 TEST_CASE("Sandbox crosses the shore: the sea floor rises into land, and a coast sunk moves its people") {
     Simulation sb;
-    committed(sb);
+    committed(sb, 7);  // (a people with a village on the coast by its 30th year)
     sb.apply(Command::name_species("Tavi"));
     sb.apply(Command::choose_mode(static_cast<int32_t>(PlayMode::Sandbox)));
     run_years(sb, 30.0);

@@ -132,6 +132,8 @@ public:
     static constexpr int kChart = 1024, kChartRim = 2;
     godot::Array relief_chart();
     void forget_relief_chart();
+    godot::Ref<godot::Image> worn_land_image();
+    static godot::TypedArray<godot::Image> paint_noise_slices();
     godot::PackedInt32Array tile_revisions(const godot::PackedInt64Array &keys) const;
     godot::Dictionary flow_lines(int kind, double spacing_km, double height) const;
     // Part 2 (sprint 5): begin the age of life, name the species, pay for rain.
@@ -724,7 +726,11 @@ private:
     uint32_t river_count_ = 0;
     std::atomic<uint64_t> rivers_of_{0};  // the planet (Snapshot::planet_serial) river_mask_ belongs to
     // The small relief's pictures for the globe, and the relief they show (main thread).
-    std::array<godot::Ref<godot::Image>, 6> chart_faces_;
+    std::array<godot::Ref<godot::Image>, 6> chart_faces_, chart_waters_;
+    std::vector<float> chart_ground_;    // the cells' heights and lakes as the pictures show them
+    std::vector<uint8_t> chart_kinds_;
+    double chart_sea_ = 0.0, chart_radius_ = 0.0;
+    uint64_t chart_water_key_ = 0;
     std::shared_ptr<const societas::FineRelief> chart_of_;
     std::shared_ptr<const societas_bindings::ClearanceMirror> solid_clearance_;
     std::shared_ptr<const std::vector<std::pair<godot::Vector3, float>>> kept_clear_;  // (direction, reach on a unit planet)

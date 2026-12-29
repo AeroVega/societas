@@ -3,8 +3,28 @@
 
 #include <cstdio>
 #include <cstdlib>
+#include <vector>
+
+#include "societas/sim/carved.h"
 
 namespace {
+
+// The worn country every drawn land lies under (WornLand), as the game loads it. The tests run from the
+// repository's root.
+const bool g_worn_land = [] {
+    std::FILE *f = std::fopen("game/assets/terrain/worn_land.bin", "rb");
+    std::vector<unsigned char> bytes;
+    if (f) {
+        std::fseek(f, 0, SEEK_END);
+        bytes.resize(static_cast<size_t>(std::ftell(f)));
+        std::rewind(f);
+        bytes.resize(std::fread(bytes.data(), 1, bytes.size(), f));
+        std::fclose(f);
+    }
+    if (societas::WornLand::use(bytes.data(), bytes.size())) return true;
+    std::fprintf(stderr, "no game/assets/terrain/worn_land.bin here: run the tests from the repository's root\n");
+    std::exit(3);
+}();
 
 // The core builds without exceptions, so doctest's REQUIRE cannot unwind out
 // of a failing test case: on its own it carries on like CHECK, into whatever

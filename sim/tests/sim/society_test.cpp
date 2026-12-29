@@ -835,24 +835,24 @@ TEST_CASE("Weather trace follows a group and remembers its first site") {
     CHECK(trace.changes.back().group == 9);
 }
 
-// Seed 1 after 1,200 seasons (pinned to the history, which changes whenever the rules do): straight rain over
-// group 18 floods the river group 2 lives on. With land-hand gathering (people::kLandHandShare) the old story no
+// Seed 7 after 1,200 seasons (pinned to the history, which changes whenever the rules do): straight rain over
+// group 2 floods the river group 17 lives on. With land-hand gathering (people::kLandHandShare) the old story no
 // longer holds (turned right, the storm neither spares that river nor costs group 16 at this history): only
 // that turning the storm changes the river's fate is checked here. The balance pass should write the story again.
 TEST_CASE("Steered weather: turning a storm can spare a river at another group's cost") {
     Simulation sim;
-    committed(sim, 1, 6, Climate::kLatitudeBands);  // pinned to a history on the first circulation, with the planet's animals counted
+    committed(sim, 7, 6, Climate::kLatitudeBands);  // pinned to a history on the first circulation, with the planet's animals counted
     for (int i = 0; i < 1200; ++i) sim.apply(Command::of(CommandType::NextSeason));
     const auto &groups = sim.society().groups;
-    const auto site = std::find_if(groups.begin(), groups.end(), [](const Group &g) { return g.id == 18; });
+    const auto site = std::find_if(groups.begin(), groups.end(), [](const Group &g) { return g.id == 2; });
     REQUIRE(site != groups.end());
     const auto at = sim.grid().center(site->cell);
     const auto start = sim.save();
     const auto before = sim.state_hash();
     const auto typical = sim.preview_weather(WeatherTool::Rain, at);
-    CHECK(typical.river_group == 2);
+    CHECK(typical.river_group == 17);
     CHECK(typical.river_change < -0.03);
-    CHECK(sim.preview_weather(WeatherTool::Rain, at, 1).river_group != 2);
+    CHECK(sim.preview_weather(WeatherTool::Rain, at, 1).river_group != 17);
     CHECK(sim.state_hash() == before);
     double river[3] = {};  // the river's change by turn: -1, 0, 1
     for (int turn : {-1, 0, 1}) {
@@ -868,7 +868,7 @@ TEST_CASE("Steered weather: turning a storm can spare a river at another group's
                 if (c.group == id) return c.local + c.downwind;
             return 0.0;
         };
-        river[turn + 1] = impact(2);
+        river[turn + 1] = impact(17);
     }
     CHECK(river[1] != doctest::Approx(river[0]));
     CHECK(river[2] == doctest::Approx(river[0]));
@@ -909,7 +909,7 @@ Command torch(int id, bool pass = false) {
 
 TEST_CASE("Flame: a third path is judged by what the family eats, which the weather over a village changes") {
     Simulation sim;
-    committed(sim, 1, 6, Climate::kLatitudeBands);  // pinned to a history on the first circulation
+    committed(sim, 106, 6, Climate::kLatitudeBands);  // pinned to a history on the first circulation
     const auto &s = sim.society();
     const auto next = Command::of(CommandType::NextSeason);
     auto challenge = Command::of(CommandType::ThirdPath);
@@ -918,7 +918,7 @@ TEST_CASE("Flame: a third path is judged by what the family eats, which the weat
     challenge.brush.center = Vec3{1, 0, 0};
     sim.apply(challenge);
     CHECK(s.flame.trial.forecast == -1);
-    for (int i = 0; i < 44; ++i) sim.apply(next);
+    for (int i = 0; i < 32; ++i) sim.apply(next);
     sim.apply(torch(0));
     for (int i = 0; i < 12; ++i) sim.apply(next);
     REQUIRE(s.flame.branches.size() == 3);
@@ -939,11 +939,10 @@ TEST_CASE("Flame: a third path is judged by what the family eats, which the weat
     auto bytes = sim.save();
     std::string error;
     REQUIRE(rain.load(bytes.data(), bytes.size(), error));
-    // In this history rain leaves the family's meals as they were; clear skies over the village with id 6
-    // (a dry spell on its fields) costs the family meals it would have had.
-    const auto wet = std::find_if(s.groups.begin(), s.groups.end(), [](const Group &g) { return g.id == 6; });
+    // In this history a storm over the bearer's own village costs the family a meal it would have had.
+    const auto wet = std::find_if(s.groups.begin(), s.groups.end(), [](const Group &g) { return g.id == 0; });
     REQUIRE(wet != s.groups.end());
-    rain.apply(Command::clear_skies(sim.grid().center(wet->cell)));
+    rain.apply(Command::rain(sim.grid().center(wet->cell)));
     for (int i = 0; i < 7; ++i) {
         sim.apply(next);
         rain.apply(next);
@@ -974,7 +973,7 @@ TEST_CASE("Flame: a third path is judged by what the family eats, which the weat
     CHECK(s.flame.trial.score() == 7);
     CHECK(s.acumen == 1);
     CHECK(rain.society().acumen == 0);
-    CHECK(rain.society().flame.trial.score() == 3);
+    CHECK(rain.society().flame.trial.score() == 6);
     CHECK(rain.society().flame.trial.place == challenge.text);
     CHECK(resumed.society().flame.trial.site.x == 1);
     auto final = rain.save();
@@ -984,9 +983,9 @@ TEST_CASE("Flame: a third path is judged by what the family eats, which the weat
 
 TEST_CASE("Flame: a run to the next decision stops for a new branch, and when the fire can be passed on") {
     Simulation sim;
-    committed(sim, 1, 6, Climate::kLatitudeBands);  // the same history as the next test
+    committed(sim, 106, 6, Climate::kLatitudeBands);  // the same history as the next test
     const Flame &fire = sim.society().flame;
-    for (int i = 0; i < 44; ++i) sim.apply(Command::of(CommandType::NextSeason));
+    for (int i = 0; i < 32; ++i) sim.apply(Command::of(CommandType::NextSeason));
     sim.apply(torch(0));
     // The family goes hungry in the season it splits, which would be the reason given.
     for (const int kind : {kInterruptCrisis, kInterruptWarning})
@@ -1014,9 +1013,9 @@ TEST_CASE("Flame: a run to the next decision stops for a new branch, and when th
 
 TEST_CASE("Flame: a new branch stops the year, the fire travels only with kin") {
     Simulation sim;
-    committed(sim, 1, 6, Climate::kLatitudeBands);  // pinned to a history on the first circulation
+    committed(sim, 106, 6, Climate::kLatitudeBands);  // pinned to a history on the first circulation
     const auto &s = sim.society();
-    for (int i = 0; i < 44; ++i) sim.apply(Command::of(CommandType::NextSeason));
+    for (int i = 0; i < 32; ++i) sim.apply(Command::of(CommandType::NextSeason));
     const auto untouched = sim.state_hash();
     sim.apply(torch(-1));
     sim.apply(torch(0, true));
@@ -1072,8 +1071,8 @@ TEST_CASE("Flame: a new branch stops the year, the fire travels only with kin") 
 
 TEST_CASE("Flame: the timing of the handoff changes the next generation") {
     Simulation sim;
-    committed(sim, 1, 6, Climate::kLatitudeBands);  // pinned to a history on the first circulation
-    for (int i = 0; i < 22; ++i) sim.apply(Command::of(CommandType::NextSeason));
+    committed(sim, 106, 6, Climate::kLatitudeBands);  // pinned to a history on the first circulation
+    for (int i = 0; i < 20; ++i) sim.apply(Command::of(CommandType::NextSeason));
     sim.apply(torch(0));
     const auto start = sim.save();
     for (int handoff : {24, 44, 100}) {
@@ -1097,8 +1096,8 @@ TEST_CASE("Flame: the timing of the handoff changes the next generation") {
             path.apply(Command::of(CommandType::NextSeason));
         }
         CHECK(fire.elapsed == Flame::duration);
-        CHECK(fire.fed == (handoff == 24 ? 80 : handoff == 44 ? 90 : 87));
-        CHECK(fire.shared() == (handoff == 100 ? 1 : 4));
+        CHECK(fire.fed == (handoff == 24 ? 88 : 94));
+        CHECK(fire.shared() == (handoff == 100 ? 1 : handoff == 44 ? 3 : 4));
         CHECK(s.mana == before + (handoff == 44 ? Flame::reward : 0));
         CHECK(s.acumen == (fire.fed >= Flame::goal ? Society::reward : 0));
         CHECK_FALSE(fire.active());
@@ -1107,8 +1106,8 @@ TEST_CASE("Flame: the timing of the handoff changes the next generation") {
 
 TEST_CASE("Shared fire: a gift travels a real route between the homeland and a new village") {
     Simulation sim;
-    committed(sim, 1, 6, Climate::kLatitudeBands);  // pinned to a history on the first circulation
-    for (int i = 0; i < 44; ++i) sim.apply(Command::of(CommandType::NextSeason));
+    committed(sim, 106, 6, Climate::kLatitudeBands);  // pinned to a history on the first circulation
+    for (int i = 0; i < 32; ++i) sim.apply(Command::of(CommandType::NextSeason));
     sim.apply(torch(0));
     const auto &s = sim.society();
     const auto &f = s.flame;
@@ -1145,9 +1144,9 @@ TEST_CASE("Shared fire: a gift travels a real route between the homeland and a n
         REQUIRE(m.gifts == 1);
         CHECK(m.member(m.from));
         CHECK(m.member(m.to));
-        // With land-hand gathering the first gift in this history goes out from the homeland to the new village.
-        CHECK(m.from == 0);
-        CHECK(m.to != 0);
+        // In this history the first gift comes home, from the new village to the homeland.
+        CHECK(m.from != 0);
+        CHECK(m.to == 0);
         CHECK(m.sent > m.arrived);
         CHECK(m.arrived > 0.0);  // the first gift can be a small top-up (what the homeland wanted that season)
         const auto r = std::find_if(s.routes.begin(), s.routes.end(), [&](const auto &route) { return route.id == m.route; });

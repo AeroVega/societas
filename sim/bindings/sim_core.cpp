@@ -9,6 +9,7 @@
 #include <unordered_map>
 #include <unordered_set>
 
+#include <godot_cpp/classes/file_access.hpp>
 #include <godot_cpp/classes/mesh.hpp>
 #include <godot_cpp/classes/time.hpp>
 #include <godot_cpp/core/class_db.hpp>
@@ -16,7 +17,9 @@
 #include <godot_cpp/variant/packed_int32_array.hpp>
 #include <godot_cpp/variant/packed_vector2_array.hpp>
 #include <godot_cpp/variant/packed_vector3_array.hpp>
+#include <godot_cpp/variant/utility_functions.hpp>
 
+#include "societas/sim/carved.h"
 #include "societas/sim/globe_mesh.h"
 #include "societas/sim/knowledge.h"
 #include "societas/sim/ledger.h"
@@ -513,6 +516,8 @@ void SimCore::_bind_methods() {
     ClassDB::bind_method(D_METHOD("marks_image"), &SimCore::marks_image);
     ClassDB::bind_method(D_METHOD("relief_chart"), &SimCore::relief_chart);
     ClassDB::bind_method(D_METHOD("forget_relief_chart"), &SimCore::forget_relief_chart);
+    ClassDB::bind_method(D_METHOD("worn_land_image"), &SimCore::worn_land_image);
+    ClassDB::bind_static_method("SimCore", D_METHOD("paint_noise_slices"), &SimCore::paint_noise_slices);
     ClassDB::bind_method(D_METHOD("tile_revisions", "keys"), &SimCore::tile_revisions);
     ClassDB::bind_method(D_METHOD("flow_lines", "kind", "spacing_km", "height"), &SimCore::flow_lines);
     ClassDB::bind_method(D_METHOD("get_texture_a"), &SimCore::get_texture_a);
@@ -688,6 +693,11 @@ void SimCore::_bind_methods() {
 }
 
 SimCore::SimCore() : runner_(std::make_unique<core::SimRunner>()) {
+    static const bool worn = [] {
+        const PackedByteArray b = FileAccess::get_file_as_bytes("res://assets/terrain/worn_land.bin");
+        return core::WornLand::use(b.ptr(), static_cast<size_t>(b.size()));
+    }();
+    if (!worn) UtilityFunctions::push_error("assets/terrain/worn_land.bin is missing or damaged: the land is drawn without its valleys");
     held_ = runner_->latest();
     held_preview_ = runner_->latest_preview();
 }

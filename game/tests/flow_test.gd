@@ -823,11 +823,14 @@ func _age_of_life() -> void:
 		_check(main.followed().is_empty(), "unfollowed, it leaves the list")
 	_act("society_view_1")
 	_check(main.globe.overlay == Globe.SOCIETY, "Alt+1 shows the population view")
+	_check(main.globe._surface_params.get("society_map_view") == -1, "the map waits for its own data")
 	await _wait_for(func(): return main._society_task < 0 and main._society_tex != null, 10.0)
 	_check(main._society_tex != null and main._society_tex.get_width() == main.SOCIETY_MAP_SIZE.x, "and its picture is built off the main thread")
+	_check(main.globe._surface_params.get("society_map_view") == 0, "the uploaded picture is for population")
 	# Living Resources: the tenth view, on Alt+0, shows where the wild ancestors grow.
 	_act("society_view_10")
 	_check(main.globe.overlay == Globe.SOCIETY + 9, "Alt+0 shows the crops and herds view")
+	_check(main.globe._surface_params.get("society_map_view") == -1, "crops never read the previous population picture")
 	var crops: PackedByteArray = main.sim.society_map(9, 64, 32)
 	var wild_px := 0
 	for i in range(0, crops.size(), 4):
@@ -1674,6 +1677,7 @@ func _check_chronicles_branch(hud: Part2Hud) -> void:
 	await _wait_for(func(): return main.name_dialog.is_open, 20.0)
 	_check(main.name_dialog.is_open and String(main.state["species"]["name"]) == "",
 		"the emergence save asks for the name and the mode again")
+	main.ui.day_night_enabled = false
 	main.name_dialog._edit.text = "Chronfolk"
 	main.name_dialog._confirm()
 	main.name_dialog._pick_mode(NameDialog.CHRONICLES)
@@ -1681,6 +1685,12 @@ func _check_chronicles_branch(hud: Part2Hud) -> void:
 	await _wait_for(func(): return int(main.state["society"].get("mode", 0)) == NameDialog.CHRONICLES, 5.0)
 	_check(int(main.state["society"].get("mode", 0)) == NameDialog.CHRONICLES and main.state["species"]["name"] == "Chronfolk",
 		"and the same world goes on as Chronicles")
+	_check(main.ui.day_night_enabled and main.globe.day_night_shown > 0.5, "Chronicles starts with shaded terrain")
+	main.do_action("toggle_day_night")
+	await tree.process_frame
+	await tree.process_frame
+	_check(not main.ui.day_night_enabled and main.globe.day_night_shown < 0.5, "the player can still turn shading off")
+	main.do_action("toggle_day_night")
 	main.set_speed(9)
 	await _wait_for(func(): return int(main.state.get("max_speed_index", 9)) == 4, 5.0)
 	await tree.create_timer(0.3).timeout

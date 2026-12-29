@@ -132,6 +132,7 @@ Traps that have each cost someone a wasted round of work, for anyone changing or
 - In a canvas shader, `COLOR` already holds the texture.
 - Close-up models and terrain are drawn about an anchor. Code that reads their buffers must add the node's position or the chunk's centre.
 - On wide terrain tiles, the height in `CUSTOM0.w` only places the waterline. Displace from the mesh vertex.
+- A value blended from a tile vertex's three cells draws its edge as a zigzag along the 30 km cells. Take water values from the water cells only, or land snow lies on the sea. A zigzag fixed in world scale points at cells; one that goes away up close points at the tile's vertex spacing.
 - Look at a change to the land in a dry world as well as a green one. The year-417 save is forest from coast to coast, and a ring round the camera showed only on seed 1's savanna.
 - Sandbox caps live continuous speed at `1 year/s` (`modes::kSandboxTopSpeed = 6`), and Chronicles caps at `1 week/s` (`modes::kChroniclesTopSpeed = 4`). Faster forward progress uses Time Jump (`GenerationJump`, `1..100` years in Sandbox, `30` years earned in Chronicles). During a Time Jump, `SimRunner::loop()` skips intermediate heavy `build_snapshot()` calls and the 30 Hz sleep and publishes lightweight progress via `SimRunner::jump_progress()` / `SimCore::jump_progress()`, publishing one full snapshot on start and one on completion/stop.
 - Chronicles caps the speed at 1 week/s, silently. A script that asks for more films almost nothing: `settlement_shots.gd`, `_uncap`.
@@ -203,8 +204,26 @@ Traps that have each cost someone a wasted round of work, for anyone changing or
 - A camera tour's `distance` is the view distance in globe radii, not the height: at the automatic tilt 0.0063 is about 12 km up, 0.047 about 155 km, 0.31 about 2,000 km.
 - To judge a change of height for jumps, film a `fly` and compare the whole picture's mean brightness frame by frame. Several fades that each look gentle can add up inside the few kilometres the flight crosses fastest, so give them long ramps in the logarithm of the height.
 - GPU times from the tour mean nothing with vsync on: pass `--disable-vsync`.
+- In a planet tour, a `setting` step for `show_clouds` alone changes the settings dictionary but leaves the globe as it was. Include the current `graphics` value in the same step to apply it. Check the PNG dimensions too. The tool settings can maximize the window despite the launch resolution.
 - `tools/settlement-shots.ps1` draws the ground of some saves (seed 1 year 60, seed 22 year 400) as flat streaked blue-grey. It did so before the weather work too.
 - The headless smoke test compiles no shaders. After changing a shader or a shared `.gdshaderinc` (the storm include is used by `clouds.gdshader` and `air_field.gdshader`), run a windowed capture and search its error output for `SHADER ERROR`: a uniform one user lacks breaks only that one, and the picture still comes out.
+
+### The land from above (the planet's chart and the worn sheet)
+
+- **Two programs draw one land.** Pixels take their shape from `terrain_relief.gdshaderinc`, the streamed ground's triangles from `carved.cpp`. Change the two together, with the same numbers, or the ground jumps as one takes over from the other on the way down (130 to 340 km from the camera). `relief_noise` in the shader and `noise_and_slope` in the core are the same function.
+- **The sheet** `game/assets/terrain/worn_land.bin` (Git LFS) is made by hand with `tools/worn_land.cpp` and `tools/worn_land_pack.py`. Use the compile flags at the top of the file: `-O3 -march=native` gave the shipped file again bit for bit, `-O2` and plain `-O3` did not. The native tests read the sheet too, so run them from the repository's root.
+- **Three noises, by use.** `soft_value` for a tint or a share. `soft_noise` for a slope, or to move a place about. `relief_noise` for shape. A texture is blended in 256 steps from texel to texel: in a slope or a warp these showed as squares in near snow, so `soft_noise` works the number out itself where a step would be as wide as a pixel. That costs a lot: using it for tints as well took 3 ms a frame close up.
+- The drawn ground steps down to its water, so the bed of a river must be capped by the land beside it, or it stands up as a wall.
+- A stroke and the cells under it must be read at the same strayed place (`DrawnLand::strayed`). Read apart, a smooth cliff turns into teeth.
+- A pixel half land and half frozen sea drew a white line round every frozen shore. The snow now runs over it.
+- The worn sheet laid narrower than about 20 km shows its hills in rows. Vary the stretch it is read from with noise, and damp the peaks.
+- `kShaderPadKm` (`sim_trade.cpp`) and `SHADER_PAD_KM` (`river_mask.gd`) must be the same number, and wide enough for `RIVER_LINE_KM` with its banks.
+- **A change to `TerrainGenerator`, `carved.cpp` or the tools' shapes moves every history** the tests are pinned to (about 20 tests in December). Some abort at a `REQUIRE` and print no `ERROR` line, and hide the tests after them in the same part: search the log for `failed: stopping` too. To pin one again, sweep seeds with a skipped test case that prints the property, eight or more processes at once. The Flame tests need a hungry home: seed 106 has one, and most seeds do not.
+- Before calling such a failure a moved history, run the same sweep on the old code. That is how the rarer river gauge was found (`docs/sprints/a-world-that-reads.md`).
+- A tint with fine noise all over the ice reads as cloud from orbit, and a tint by height in even steps reads as contour lines.
+- The first run after a change to a shader stalls for up to a second at a time in the flight and village benchmark segments. Run it again before you believe it.
+- One cold benchmark run stood still for eight minutes after `planet_ready`, before the age of life. It did not happen again in seven more runs, cold ones among them. Not explained: `_enter_part2` in `benchmark.gd` waits without a limit, and would wait for ever if a time jump began and ended within one long frame.
+- **What a new planet costs.** The film waits for the planet's chart (`relief_chart`: 6.3 million points, about 4 s of processor time). To see it as CI does, start Godot with `ProcessorAffinity = 0xF`. `thread_local` is a function call on MinGW and `std::floor` a library call: keep both out of what runs for every point.
 
 ## Blender
 

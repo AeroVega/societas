@@ -77,6 +77,7 @@ uniform int overlay = 0;            // 0 true colour, 1 temperature, 2 rainfall,
 // its colours from Palette.SOCIETY (apply_society) and the peoples' colours.
 uniform sampler2D society_map : filter_nearest, repeat_enable;
 uniform sampler2D society_map_soft : filter_linear, repeat_enable;
+uniform int society_map_view = -1;  // the view encoded by the uploaded bytes
 uniform vec4 society_ramp[5];
 uniform vec4 society_kinds[16];
 uniform vec4 people_colors[12];
@@ -329,6 +330,13 @@ float value_noise(vec3 p) {
 			mix(hash13(i + vec3(0, 1, 1)), hash13(i + vec3(1, 1, 1)), f.x), f.y), f.z);
 }
 
+// The shore and the edge of the ice run straight from cell to cell, which from afar draws the grid's
+// teeth. This wanders them to either side by up to about half a cell (-1 to 1).
+float edge_wander(vec3 up) {
+	vec3 q = up * plate_radius_km;
+	return (value_noise(q / 62.0) + 0.55 * value_noise(q / 27.0 + 5.3) + 0.25 * value_noise(q / 12.0 + 2.1)) * (2.0 / 1.8) - 1.0;
+}
+
 // How grown a stand is at the age shown: 1 outside the age of life. `wait`, how long after life's
 // arrival it starts, and `span`, how long it takes, are shares of life_grow: with the raggedness
 // (0.2 at most) they add up to no more than 1, so that long after the arrival everything stands.
@@ -508,6 +516,7 @@ void cube_local_km(vec3 up_godot, int forced_face, out vec2 lp, out vec3 e0, out
 }
 
 #include "res://assets/shaders/ground_marks.gdshaderinc"
+#include "res://assets/shaders/terrain_relief.gdshaderinc"
 
 // The edge of the known region (radians from its centre): fallback before data_known is bound.
 float region_edge(vec3 up) {
@@ -588,7 +597,9 @@ vec2 flow_phases(float cycle_time) {
 // Ocean currents in True colour: a faint tint of warm water running poleward
 // and cold water equatorward. The flow itself is drawn as lines (flow_view.gd).
 vec3 current_colour(vec3 sea, vec3 up, vec2 current) {
-	float poleward = current.y * (up.y >= 0.0 ? 1.0 : -1.0);
+	// Poleward changes sign at the equator. Fade the tint through neutral
+	// over the nearest degree instead of drawing a line across the ocean.
+	float poleward = current.y * clamp(up.y / 0.01745, -1.0, 1.0);
 	float warmth = clamp(poleward / 0.6, -1.0, 1.0);
 	vec3 tint = warmth > 0.0 ? vec3(0.10, 0.55, 0.62) : vec3(0.06, 0.18, 0.42);
 	return mix(sea, mix(sea, tint, 0.85), abs(warmth) * 0.35);
@@ -728,6 +739,11 @@ vec3 people_colour_of(float code) {
 }
 
 vec3 society_colour(float land, vec3 up) {
+	int view = overlay - 10;
+	vec3 col = mix(hardship_sea(), vec3(0.27, 0.28, 0.29), land);
+	// While the worker builds this layer, use the same neutral ground as
+	// unmapped cells. Another layer's bytes have a different meaning.
+	if (society_map_view != view) return col;
 	vec2 uv = hardship_uv(up);
 	// The picture's pixels (about 20 km) would show as squares close up: the sharp lookup
 	// wanders by up to a pixel with smooth noise, so edges between kinds follow wavy lines.
@@ -736,10 +752,8 @@ vec3 society_colour(float land, vec3 up) {
 	vec2 warp = vec2(value_noise(q), value_noise(q + vec3(7.3, 1.9, 4.7))) - 0.5;
 	vec4 px = texture(society_map, uv + warp * texel * 1.8);
 	vec4 soft = texture(society_map_soft, uv);
-	vec3 col = mix(hardship_sea(), vec3(0.27, 0.28, 0.29), land);
 	if (px.a < 0.5) return col;
 	vec3 k = society_land.rgb;
-	int view = overlay - 10;
 	if (view == 0) {
 		// Population: people per cell, log scale.
 		if (soft.r > 0.01) k = society_ramp_at(soft.r);

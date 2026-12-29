@@ -21,6 +21,7 @@ const KEPT_LEAN := 0.55      # the same over a stretch kept as it was first flow
 const KEPT_LEAN_MAX := 0.24
 const CLEAR_S := 1.1         # the land is cleared this long before and after it is under the eye
 const CLEAR_SHARE := 0.30    # and by this share of the camera's own distance
+const CLEAR_LEAST_M := 60.0   # a sharp summit is never passed lower than this, or half that share
 
 var seconds := 0.0
 var hz := HZ
@@ -366,14 +367,31 @@ func _clear_ground(main: Node) -> void:
 			under.append(eye_dir(i))
 	var below := _land(main, under) if not under.is_empty() else PackedFloat64Array()
 	var need := ground.duplicate()
+	var least := PackedFloat64Array()   # the lowest it may stand
+	least.resize(n)
+	least.fill(-INF)
+	var least_m := CLEAR_LEAST_M / (float(main.state["params"]["radius_km"]) * 1000.0)
 	for k in under_idx.size():
 		var i := under_idx[k]
 		var there := below[k] * CameraRig.exaggeration_at(_dist[i])
 		# What the camera's own height above the place does not already clear.
 		need[i] = maxf(need[i], there + CLEAR_SHARE * _dist[i] * sin(_tilt[i]) - _dist[i] * sin(_tilt[i]))
+		var up := _dist[i] * sin(_tilt[i])
+		least[i] = there + maxf(0.5 * CLEAR_SHARE * up, minf(least_m, CLEAR_SHARE * up)) - up
 	var reach := int(CLEAR_S * hz)
 	var high := _running_max(need, reach)
 	high = _smoothed(high, CLEAR_S * 1.6)
+	# The smoothing takes the top off a lone sharp summit: where that leaves too little, the flight is lifted over it.
+	var short := PackedFloat64Array()
+	short.resize(n)
+	var any := false
+	for i in n:
+		short[i] = maxf(least[i] - high[i], 0.0)
+		any = any or short[i] > 0.0
+	if any:
+		short = _smoothed(_running_max(short, int(ceil(CLEAR_S * 2.0 * hz))), CLEAR_S)
+		for i in n:
+			high[i] += short[i]
 	var level := _smoothed(ground, CLEAR_S)
 	for i in n:
 		var low := 1.0 - smoothstep(0.05, 0.25, _dist[i])

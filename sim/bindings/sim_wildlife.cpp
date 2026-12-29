@@ -1359,10 +1359,7 @@ Vector3 SimCore::wildlife_spot(int species, const Vector3 &direction, double exa
     };
     const auto spot = [&](const core::Vec3 &d, bool with_rivers) {
         Spot p;
-        int cells[3];
-        double weights[3];
-        core::cell_weights(*s.grid, d, cells, weights);
-        const core::DrawnLand::Ground at = land.at(d, cells, weights);
+        const core::DrawnLand::Ground at = land.at(d);
         p.top_m = at.surface_m;
         p.raw_m = at.height_m;
         p.ready = true;

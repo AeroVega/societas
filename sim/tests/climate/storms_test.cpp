@@ -71,7 +71,7 @@ void upright(PlanetParams &p) { p.axial_tilt_deg = 0.0; }
 void on_its_side(PlanetParams &p) { p.axial_tilt_deg = 75.0; }
 void cold_world(PlanetParams &p) { p.orbit_ratio = 1.3; }
 void hot_world(PlanetParams &p) { p.orbit_ratio = 0.9; }
-void dry_world(PlanetParams &p) { p.ocean_level_m = -3800.0; }
+void dry_world(PlanetParams &p) { p.ocean_level_m = -4330.0; }  // only the trenches hold water
 
 double ms_since(std::chrono::steady_clock::time_point t) {
     return std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - t).count();

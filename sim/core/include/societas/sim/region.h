@@ -155,8 +155,17 @@ public:
         float edge = 0.0f;       // lake_edge_value; in the sea off a river's mouth, the share of its silt
         double shore_km = -coasts::kFarKm;  // from the sea's waterline, above 0 in the sea
     };
-    // `cells` and `weights` are cell_weights(dir).
-    Ground at(const Vec3 &dir, const int cells[3], const double weights[3]) const;
+    Ground at(const Vec3 &dir) const;
+    // The ground without its relief, for the picture of the whole planet (SimCore::relief_chart).
+    struct Broad {
+        double land_m = 0.0;    // the land's height above the sea, running on a little under it
+        double depth_m = 0.0;   // the sea's depth
+        double shore_km = coasts::kFarKm;  // above 0 in the sea
+        double rough = 1.0;     // the relief's strength
+        double lake_km = lakes::kNoShoreKm;
+        double pan = 0.0;
+    };
+    Broad broad(const Vec3 &dir) const;
     // Metres above the sea where something could stand; below 0 in the sea and in a lake.
     double standing_m(const Vec3 &dir) const;
     // Whether the sea or a lake lies here, without working out the land's relief.
@@ -171,11 +180,28 @@ private:
         double silt_km = 0.0;  // how wide the built land is here
         bool sea_near = false, land_near = false, lake_near = false;
         double rise_m = 0.0;  // how much the land's height changes from cell to cell
+        double dry_share = 0.0, dry_m = 0.0, wet_m = 0.0;  // the dry cells' share and mean height, the sea cells' mean
+        Vec3 slope{};          // of that height, m per km
+        double lake_share = 0.0, fill_m = 0.0;  // the lake cells' share, and how far their water stands over their beds
     };
-    Shores shores(const Vec3 &dir, const int cells[3], const double weights[3], const ChannelSample &water) const;
-    Ground unshaped(const Vec3 &dir, const int cells[3], const double weights[3], const ChannelSample &water,
-                    const Shores &shores, double rough, double &smooth) const;
-    double relief(const Vec3 &p, double base, double relief, double rough, const ChannelSample &water) const;
+    Shores shores(const Vec3 &dir, const ChannelSample &water) const;
+    double stepped(int cell) const;
+    struct CellLand {
+        uint64_t land = 0;  // whose cell it is (serial_)
+        int cell = -1;
+        bool sea_near = false, land_near = false, lake_near = false;  // it or a neighbour
+        double z = 0.0, range = 0.0;  // its height as drawn, and the most a neighbour's differs
+        Vec3 slope{};
+    };
+    static constexpr int kKnownCells = 1024;
+    static CellLand *known_cells();
+    const CellLand &of_cell(int cell, CellLand *known) const;
+    Vec3 strayed(const Vec3 &dir) const;
+    bool shaped_at(const Vec3 &aside, double &shaped, double &rough) const;
+    double shore_ease(const Vec3 &aside, double own) const;
+    Ground unshaped(const Vec3 &dir, const ChannelSample &water, const Shores &shores, double rough,
+                    double &smooth) const;
+    double relief(const Vec3 &p, double base, const Shores &shores, const Vec3 &slope, double rough, const ChannelSample &water) const;
 
     const HexGrid &grid_;
     const std::vector<float> &elevation_;
@@ -184,6 +210,7 @@ private:
     const ChannelQuery channel_;
     const LakeWater *water_;
     const FineRelief *fine_;
+    const uint64_t serial_;
 };
 
 TerrainTile build_terrain_tile(const HexGrid &grid, const std::vector<float> &elevation,
