@@ -2558,9 +2558,11 @@ func _the_ages(tilt: float) -> void:
 	await _wait_for(func(): return j.stage._port.size == main.get_window().size, 2.0)
 	_check(j.stage._port.size == main.get_window().size and j.stage.covers(), "which goes with the window when that changes")
 	main.get_window().size = size
-	await _close_views()
-	# Paused, it stays, for as long as the player likes; time stands still in the simulation whatever is asked.
+	# Paused, it stays, for as long as the player likes. (Paused before the close views are built: on a
+	# slow machine that takes longer than the film waits, and it would have gone on.)
 	j.toggle_pause()
+	await _close_views()
+	# Time stands still in the simulation whatever is asked.
 	main.set_paused(false)
 	main.set_speed(100)
 	main.sim.set_params({"axial_tilt_deg": tilt + 10.0})
