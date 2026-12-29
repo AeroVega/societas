@@ -38,7 +38,7 @@ func setup(main_node: Node) -> void:
 		_collapsed = not _collapsed
 		_toggle.text = "Show" if _collapsed else "Hide"
 		_rows.visible = not _collapsed)
-	_toggle.focus_mode = Control.FOCUS_NONE
+	_toggle.focus_mode = Control.FOCUS_ALL
 	head.add_child(_toggle)
 	_rows = VBoxContainer.new()
 	_rows.add_theme_constant_override("separation", 2)
@@ -89,7 +89,8 @@ func _build(follows: Array) -> void:
 		row.add_child(sw)
 		var name_button := Button.new()
 		name_button.flat = true
-		name_button.focus_mode = Control.FOCUS_NONE
+		name_button.focus_mode = Control.FOCUS_ALL
+		ShellTheme.let_go(name_button)
 		name_button.alignment = HORIZONTAL_ALIGNMENT_LEFT
 		name_button.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 		name_button.clip_text = true

@@ -1,21 +1,73 @@
-MIT License
-
+Societas Community License (commercial redistribution reserved)
 Copyright (c) 2026 AeroVega
 
-Permission is hereby granted, free of charge, to any person obtaining a copy
-of this software and associated documentation files (the "Software"), to deal
-in the Software without restriction, including without limitation the rights
-to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
-copies of the Software, and to permit persons to whom the Software is
-furnished to do so, subject to the following conditions:
+Effective only upon the copyright holder's approval and merger of this
+license into the official AeroVega/societas default branch.
 
-The above copyright notice and this permission notice shall be included in all
-copies or substantial portions of the Software.
+1. Scope
 
-THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
-IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
-FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
-AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
-LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
-OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
-SOFTWARE.
+This license covers Societas project material in versions published under
+these terms, including source code, documentation, and original game
+assets, only to the extent that the applicable copyright holder has the
+right to license that material. Material identified as third-party or
+separately licensed remains governed by its own license. Nothing here
+changes the license of Godot, godot-cpp, third-party fonts, libraries, or
+other dependencies.
+
+2. Permission
+
+You may copy, run, study, build, and modify the covered material for
+private use, and share original or modified copies for noncommercial
+purposes, in either source or executable form. You may not impose terms
+that grant a recipient commercial redistribution rights in the covered
+material.
+
+When sharing covered material, retain its applicable copyright and license
+notices, include this license with the distribution, and clearly identify
+your modifications. You need not publish your private modifications.
+
+3. Commercial redistribution
+
+Commercial redistribution of covered material, whether original, modified,
+standalone, or embedded in a larger product, requires separate prior written
+permission from AeroVega for rights controlled by AeroVega and from any other
+applicable rights holder for rights they control.
+
+Commercial redistribution includes selling copies, charging for access to
+copies, supplying copies as part of a paid bundle or subscription, and other
+distribution primarily intended for commercial advantage or monetary
+compensation. Offering a free copy as part of an otherwise paid product does
+not avoid this requirement.
+
+This clause concerns distribution of the covered material. It does not
+prohibit ordinary private use or development, or impose restrictions on
+independent work that contains no covered material. It does not restrict
+rights already granted under another applicable license, or rights under
+applicable law.
+
+4. Prior releases and separate licenses
+
+Earlier versions were released under the MIT license. Nothing in this
+license revokes valid permissions previously granted for material under MIT
+or another license. Material already validly licensed under MIT may continue
+to be used under that license; new project material may be available solely
+under these terms. See LICENSE-MIT-LEGACY for the original MIT notice.
+Third-party copyright and license notices must be preserved, and their
+existing rights and obligations are unaffected.
+
+5. Other rights
+
+No permission to imply endorsement by AeroVega or to use Societas branding
+as the name or identity of a different product is granted by this license.
+All rights not expressly granted are reserved. Requests for separate
+commercial redistribution permission may be directed to AeroVega through
+the official Societas repository.
+
+6. Disclaimer
+
+THE COVERED MATERIAL IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND,
+EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF
+MERCHANTABILITY, FITNESS FOR A PARTICULAR PURPOSE, AND NONINFRINGEMENT.
+TO THE MAXIMUM EXTENT PERMITTED BY LAW, THE COPYRIGHT HOLDERS AND
+CONTRIBUTORS SHALL NOT BE LIABLE FOR CLAIMS, DAMAGES, OR OTHER LIABILITY
+ARISING FROM THE MATERIAL OR ITS USE.
