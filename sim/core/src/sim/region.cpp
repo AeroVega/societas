@@ -7,6 +7,7 @@
 #include <array>
 #include <cmath>
 #include <queue>
+#include <type_traits>
 
 #include "societas/sim/fine_relief.h"
 #include "societas/sim/coast.h"
@@ -594,6 +595,7 @@ struct DrawnLand::SteppedCell {
 };
 
 DrawnLand::SteppedCell *DrawnLand::known_stepped() {
+    static_assert(std::is_trivially_destructible_v<SteppedCell>);
     static thread_local std::array<SteppedCell, kKnownCells> known;
     return known.data();
 }
@@ -632,6 +634,7 @@ double DrawnLand::stepped(int c, SteppedCell *known) const {
 // What each thread last worked out, a cell a place. (Asked for once for each point drawn: finding a thread's own
 // memory is a call on MinGW, and there was one for each cell and neighbour, some fifty a point.)
 DrawnLand::CellLand *DrawnLand::known_cells() {
+    static_assert(std::is_trivially_destructible_v<CellLand>);
     static thread_local std::array<CellLand, kKnownCells> known;
     return known.data();
 }

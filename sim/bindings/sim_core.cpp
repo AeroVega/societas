@@ -6554,8 +6554,9 @@ Dictionary SimCore::build_terrain_tile_arrays(int face, int level, int tx, int t
             const float hm = tile.height_m[uv];
             if (hm < min_h) min_h = hm;
             if (hm > max_h) max_h = hm;
-            const double surf_h = tile.surface_m.empty() ? std::max(static_cast<double>(hm), sea)
-                                                         : static_cast<double>(tile.surface_m[uv]);
+            // Clamp to double sea level so a float32 sea_m stored in surface_m that rounded
+            // downward never shifts an anchor-relative vertex by 1 float32 ULP vs sample_triangle.
+            const double surf_h = std::max(static_cast<double>(tile.surface_m.empty() ? hm : tile.surface_m[uv]), sea);
             wv[v] = to_godot(tile.dirs[uv] * (1.0 + scale * surf_h) - anchor);
             wn[v] = to_godot(tile.normals[uv]);
             wc0[4 * v + 0] = static_cast<float>(tile.cells[3 * uv + 0]);

@@ -16,6 +16,7 @@
 #include "societas/sim/river_course.h"
 #include "societas/terrain/road_line.h"
 #include "societas/util/parallel.h"
+#include "societas/util/thread_scratch.h"
 
 using namespace godot;
 namespace core = societas;
@@ -335,7 +336,8 @@ RiverMaskMirror::NearestDirHit RiverMaskMirror::nearest_dir(const Vector3 &dir) 
     struct Beside {
         float dist, bed_m;
     };
-    thread_local std::vector<Beside> beside;
+    static const core::ThreadScratch<std::vector<Beside>> beside_scratch;
+    std::vector<Beside> &beside = beside_scratch.get();
     beside.clear();
     auto as_near = [](float dist) { return 0.02f + std::min(0.5f * std::max(dist, 0.0f), 0.45f); };  // km farther than the nearest
     // The height of the water past a waterfall, which the bed itself leaves out (DrawnLand::relief takes it off).

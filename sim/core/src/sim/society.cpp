@@ -20,6 +20,7 @@
 #include "societas/util/half.h"
 #include "societas/util/parallel.h"
 #include "societas/util/rng.h"
+#include "societas/util/thread_scratch.h"
 
 namespace societas {
 
@@ -1685,7 +1686,8 @@ SocietyWorld::ThreadSearch::ThreadSearch(const SocietyWorld &world) : was_world_
     // One scratch space per thread, kept between uses: only the cells the
     // last search reached are ever other than clear, so it needs clearing
     // only when the grid's size changes. (Nested, the inner one shares it.)
-    thread_local SearchScratch mine;
+    static const ThreadScratch<SearchScratch> mine_scratch;
+    SearchScratch &mine = mine_scratch.get();
     const size_t n = world.grid_ ? static_cast<size_t>(world.grid_->cell_count()) : 0;
     if (mine.dist.size() != n) mine.fit(n);
     t_search_world = &world;
@@ -2015,8 +2017,14 @@ void SocietyWorld::rings_into(int cell, int reach, std::vector<int32_t> &out) co
     // Planetwide: a stamp per cell marks the cells this call has seen, so
     // each call costs only the cells it reaches (no set, nothing to clear).
     // Each thread keeps its own stamps, so calls may run side by side.
-    thread_local std::vector<uint32_t> seen_;
-    thread_local uint32_t seen_stamp_ = 0;
+    struct SeenScratch {
+        std::vector<uint32_t> seen;
+        uint32_t stamp = 0;
+    };
+    static const ThreadScratch<SeenScratch> seen_scratch;
+    SeenScratch &st = seen_scratch.get();
+    std::vector<uint32_t> &seen_ = st.seen;
+    uint32_t &seen_stamp_ = st.stamp;
     const int n_cells = grid_->cell_count();
     if (static_cast<int>(seen_.size()) != n_cells) {
         seen_.assign(static_cast<size_t>(n_cells), 0);
@@ -2147,7 +2155,8 @@ const std::vector<int32_t> &SocietyWorld::search(const std::vector<int32_t> &sou
     }
     sc.reached.clear();
     using Item = std::pair<double, int32_t>;
-    thread_local std::vector<Item> heap_buf;
+    static const ThreadScratch<std::vector<Item>> heap_scratch;
+    std::vector<Item> &heap_buf = heap_scratch.get();
     heap_buf.clear();
     auto cmp = std::greater<Item>{};
     const int n_cells = grid_->cell_count();
@@ -2366,7 +2375,8 @@ const std::vector<int32_t> &SocietyWorld::trade_search(const std::vector<int32_t
     }
     sc.reached.clear();
     using Item = std::pair<double, int32_t>;
-    thread_local std::vector<Item> heap_buf;
+    static const ThreadScratch<std::vector<Item>> heap_scratch;
+    std::vector<Item> &heap_buf = heap_scratch.get();
     heap_buf.clear();
     auto cmp = std::greater<Item>{};
     for (size_t i = 0; i < sources.size(); ++i) {
@@ -2433,7 +2443,8 @@ void SocietyWorld::trade_search_into(TradeLinkCache &cache, const std::vector<in
     }
     cache.reached.clear();
     using Item = std::pair<double, int32_t>;
-    thread_local std::vector<Item> heap_buf;
+    static const ThreadScratch<std::vector<Item>> heap_scratch;
+    std::vector<Item> &heap_buf = heap_scratch.get();
     heap_buf.clear();
     auto cmp = std::greater<Item>{};
     for (size_t i = 0; i < sources.size(); ++i) {
@@ -2489,7 +2500,8 @@ void SocietyWorld::trade_search_incremental(TradeLinkCache &cache, const std::ve
                                             std::vector<uint8_t> &affected_owners) {
     ensure_edge_cross_mask();
     using Item = std::pair<double, int32_t>;
-    thread_local std::vector<Item> heap_buf;
+    static const ThreadScratch<std::vector<Item>> heap_scratch;
+    std::vector<Item> &heap_buf = heap_scratch.get();
     heap_buf.clear();
     auto cmp = std::greater<Item>{};
     const int n = grid_->cell_count();

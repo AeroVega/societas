@@ -15,6 +15,7 @@
 #include "societas/sim/living.h"
 #include "societas/util/parallel.h"
 #include "societas/util/rng.h"
+#include "societas/util/thread_scratch.h"
 #include "society_internal.h"
 
 namespace societas {
@@ -870,18 +871,18 @@ public:
     }
 
 private:
-    static std::vector<uint32_t> &stamp_vec() {
-        thread_local std::vector<uint32_t> v;
-        return v;
+    struct WaterScratch {
+        std::vector<uint32_t> stamps;
+        std::vector<double> vals;
+        uint32_t cur = 0;
+    };
+    static WaterScratch &water_scratch() {
+        static const ThreadScratch<WaterScratch> s;
+        return s.get();
     }
-    static std::vector<double> &val_vec() {
-        thread_local std::vector<double> v;
-        return v;
-    }
-    static uint32_t &stamp_cur() {
-        thread_local uint32_t s = 0;
-        return s;
-    }
+    static std::vector<uint32_t> &stamp_vec() { return water_scratch().stamps; }
+    static std::vector<double> &val_vec() { return water_scratch().vals; }
+    static uint32_t &stamp_cur() { return water_scratch().cur; }
     Ctx &x_;
     int64_t season_;
     double from_, to_, known_cos_, cell_km_;
@@ -894,9 +895,16 @@ void append_river_links(Ctx &x, RiverWater &water) {
     const HexGrid &grid = x.world.grid();
     const size_t n_cells = static_cast<size_t>(grid.cell_count());
 
-    thread_local std::vector<uint32_t> cg_stamp;
-    thread_local std::vector<int32_t> cg_slot;
-    thread_local uint32_t cg_cur = 0;
+    struct CgScratch {
+        std::vector<uint32_t> stamp;
+        std::vector<int32_t> slot;
+        uint32_t cur = 0;
+    };
+    static const ThreadScratch<CgScratch> cg_scratch;
+    CgScratch &cg = cg_scratch.get();
+    std::vector<uint32_t> &cg_stamp = cg.stamp;
+    std::vector<int32_t> &cg_slot = cg.slot;
+    uint32_t &cg_cur = cg.cur;
     if (cg_stamp.size() != n_cells) {
         cg_stamp.assign(n_cells, 0);
         cg_slot.assign(n_cells, -1);
@@ -966,9 +974,16 @@ void append_river_links(Ctx &x, RiverWater &water) {
             return dist != o.dist ? dist > o.dist : cell > o.cell;
         }
     };
-    thread_local std::vector<uint32_t> no_stamp;
-    thread_local std::vector<int32_t> no_idx;
-    thread_local uint32_t no_cur = 0;
+    struct NoScratch {
+        std::vector<uint32_t> stamp;
+        std::vector<int32_t> idx;
+        uint32_t cur = 0;
+    };
+    static const ThreadScratch<NoScratch> no_scratch;
+    NoScratch &no = no_scratch.get();
+    std::vector<uint32_t> &no_stamp = no.stamp;
+    std::vector<int32_t> &no_idx = no.idx;
+    uint32_t &no_cur = no.cur;
     if (no_stamp.size() != n_cells) {
         no_stamp.assign(n_cells, 0);
         no_idx.assign(n_cells, -1);
@@ -1389,7 +1404,8 @@ Best nearest(const Ctx &x, const Net &net, const std::vector<uint8_t> &supplier,
     b.prev.assign(n, -1);
     b.via.assign(n, -1);
     using Item = std::pair<double, int32_t>;
-    thread_local std::vector<Item> open;
+    static const ThreadScratch<std::vector<Item>> open_scratch;
+    std::vector<Item> &open = open_scratch.get();
     open.clear();
     if (open.capacity() < n) open.reserve(n);
     auto cmp = std::greater<Item>{};
@@ -1444,7 +1460,8 @@ Best2 nearest_other_people(const Ctx &x, const Net &net, const std::vector<uint8
             return owner > o.owner;
         }
     };
-    thread_local std::vector<Heap2> open;
+    static const ThreadScratch<std::vector<Heap2>> open_scratch;
+    std::vector<Heap2> &open = open_scratch.get();
     open.clear();
     if (open.capacity() < n * 2) open.reserve(n * 2);
     auto cmp = std::greater<Heap2>{};
@@ -2274,7 +2291,8 @@ void seasonal_trade(Ctx &x) {
             if (!has_choice[i][k] && need[i][k] > 1e-6 && b.owner[i] >= 0 && b.owner[i] != static_cast<int32_t>(i))
                 s.groups[b.owner[i]].econ.year.asked[k] += need[i][k] / std::max(1e-9, 1.0 - b.dist[i]);
     }
-    thread_local RouteIndex by_key;  // (from, to, good) -> route index
+    static const ThreadScratch<RouteIndex> by_key_scratch;
+    RouteIndex &by_key = by_key_scratch.get();  // (from, to, good) -> route index
     by_key.reset(s.routes.size());
     for (size_t ri = 0; ri < s.routes.size(); ++ri)
         by_key.insert_or_assign(RouteKey{s.routes[ri].from, s.routes[ri].to, s.routes[ri].good}, ri);
