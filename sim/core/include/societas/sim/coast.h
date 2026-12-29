@@ -30,7 +30,7 @@ struct CellBlend {
     int own = -1;           // the cell the asked place lies in, before any push aside
     double off = 0.0;       // and how far from its middle, of the way between two cells
 };
-CellBlend blend_cells(const HexGrid &grid, double cell_rad, const Vec3 &dir);
+CellBlend blend_cells(const HexGrid &grid, double cell_rad, const Vec3 &dir, int previous = -1, bool need_off = true);
 
 struct CoastShore {
     double shore_km = -coasts::kFarKm;  // from the waterline: above 0 in the sea
@@ -50,7 +50,7 @@ Vec3 shore_noise_at(const Vec3 &dir, double radius_km, double cell_km);
 
 // The cells a shore is read from at `dir`: blend_cells at a place pushed aside by broad noise, so that a
 // shoreline follows neither the cells nor the brush.
-CellBlend shore_cells(const HexGrid &grid, const GradientNoise &noise, double radius_km, double cell_km, const Vec3 &dir);
+CellBlend shore_cells(const HexGrid &grid, const GradientNoise &noise, double radius_km, double cell_km, const Vec3 &dir, int previous = -1);
 // `x` runs from 0 to 1 over the way between two cells and changes sides at a half: near its own middle a
 // cell (`is` 1 or 0) keeps its kind, however far the line was bent.
 double own_side(double x, const CellBlend &at, double is);

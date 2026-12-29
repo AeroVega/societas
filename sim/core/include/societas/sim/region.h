@@ -165,7 +165,17 @@ public:
         double lake_km = lakes::kNoShoreKm;
         double pan = 0.0;
     };
-    Broad broad(const Vec3 &dir) const;
+    struct CellLand;
+    struct SteppedCell;
+    // Per-worker cursor for SimCore::relief_chart: carries the previous cell hint and
+    // resolves the thread-local cell caches once per worker instead of per texel.
+    struct BroadCursor {
+        int cell = -1;
+        CellLand *known = nullptr;
+        SteppedCell *stepped = nullptr;
+    };
+    static BroadCursor broad_cursor();
+    Broad broad(const Vec3 &dir, BroadCursor &cursor) const;
     // Metres above the sea where something could stand; below 0 in the sea and in a lake.
     double standing_m(const Vec3 &dir) const;
     // Whether the sea or a lake lies here, without working out the land's relief.
@@ -184,18 +194,12 @@ private:
         Vec3 slope{};          // of that height, m per km
         double lake_share = 0.0, fill_m = 0.0;  // the lake cells' share, and how far their water stands over their beds
     };
-    Shores shores(const Vec3 &dir, const ChannelSample &water) const;
-    double stepped(int cell) const;
-    struct CellLand {
-        uint64_t land = 0;  // whose cell it is (serial_)
-        int cell = -1;
-        bool sea_near = false, land_near = false, lake_near = false;  // it or a neighbour
-        double z = 0.0, range = 0.0;  // its height as drawn, and the most a neighbour's differs
-        Vec3 slope{};
-    };
+    Shores shores(const Vec3 &dir, const ChannelSample &water, BroadCursor *chart = nullptr) const;
+    double stepped(int cell, SteppedCell *known) const;
     static constexpr int kKnownCells = 1024;
     static CellLand *known_cells();
-    const CellLand &of_cell(int cell, CellLand *known) const;
+    static SteppedCell *known_stepped();
+    const CellLand &of_cell(int cell, CellLand *known, SteppedCell *stepped_known) const;
     Vec3 strayed(const Vec3 &dir) const;
     bool shaped_at(const Vec3 &aside, double &shaped, double &rough) const;
     double shore_ease(const Vec3 &aside, double own) const;

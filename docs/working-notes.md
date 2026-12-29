@@ -108,8 +108,12 @@ Traps that have each cost someone a wasted round of work, for anyone changing or
 - Look at the other sessions' work before timing anything: a render or a benchmark elsewhere on the machine spoils both results. The graphics card also changes its clock between runs by up to 50%, so one run of each build proves nothing.
 - Time simulation speed on one save opened by both builds, the builds by turns (A, B, B, A) in one sitting. Two worlds grown apart have different numbers of places, and timings from different hours once showed a branch 25% faster that was 12% slower.
 - To find what costs time in the simulation, use the "where a saved world" test and `tools/profile-samples.py`. The normal binary is stripped: link a copy without `-s` to get function names, which also resolves a crash address from the Windows event log.
+- `DrawnLand::broad()` normalizes its input `dir` even when the caller already passed `normalize(dir)`; skipping that second normalization changes `CellBlend::weights` by 1 ULP and flips `dry_share < 1.0` on inland texels. Keep `normalize(dir)` in `broad()` and check chart SHA-256 hashes across several worlds after any chart change.
 
 ## Drawing and first-run stalls
+
+- In a planet tour put `{"wait": 0.1}` after `{"times": ""}` before changing graphics quality. The recorder is still awaiting one process frame. Without the gap the next preset's first pipeline work can look like a 30-second hitch at the end of a flight. Keep the switch time separately and distinguish the first visit from a warm repeat.
+- `RegionView.forget()` clears `_ground_bound` (`ground_on = 0`) on world reload without resetting `_ground_asked_ms` (a 4-second throttle). Reloading another world within 4 s of the previous load in a capture tour can shoot before `GroundKind` rebinds, producing a large transient colour mismatch; leave more than 4 s between loads or wait for `ground_on` to settle.
 
 - A pinned Rain forecast pauses the world. Check the cast before resuming, both above the map and below 26 km. `AirView.WEATHER_KM` fades the local weather out by 60 km, so the map can show the wind sweep while the shower is visible only close up. The tour's `sky` step reports both the storm and the share drawn at that height.
 

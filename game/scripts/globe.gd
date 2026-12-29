@@ -683,11 +683,19 @@ func _sync_marks(sim: RefCounted, state: Dictionary) -> void:
 	_marks_ms = now
 	var made := {}
 	_marks_made = made
+	# Prepare the two static images beside the first chart. Only texture
+	# creation and binding need the main thread at handover.
+	var need_sheet := chart and _worn_land == null
+	var need_noise := chart and _paint_noise == null
 	_marks_task = WorkerThreadPool.add_task(func():
 		if marks:
 			made["marks"] = sim.marks_image()
 		if chart:
-			made["faces"] = sim.relief_chart(), false, "ground marks")
+			made["faces"] = sim.relief_chart()
+			if need_sheet:
+				made["sheet"] = sim.worn_land_image()
+			if need_noise:
+				made["noise"] = SimCore.paint_noise_slices(), false, "ground marks")
 
 
 func _finish_marks() -> void:
@@ -705,7 +713,6 @@ func _finish_marks() -> void:
 				_tex_marks.update(image)
 		_set_surface("marks_on", 0.0 if image == null else 1.0)
 	var faces: Array = _marks_made.get("faces", [])
-	_marks_made = {}
 	if not faces.is_empty():
 		if _relief_chart != null:
 			for f in faces:
@@ -724,11 +731,11 @@ func _finish_marks() -> void:
 			_set_surface("relief_chart", _relief_chart)
 			_set_surface("relief_waters", _relief_waters)
 			if _worn_land == null:
-				var worn: Image = _marks_from[0].worn_land_image()
+				var worn: Image = _marks_made["sheet"]
 				if worn != null:
 					_worn_land = ImageTexture.create_from_image(worn)
 			if _paint_noise == null:
-				var slices := SimCore.paint_noise_slices()
+				var slices: Array[Image] = _marks_made["noise"]
 				_paint_noise = ImageTexture3D.new()
 				_paint_noise.create(Image.FORMAT_RGBAH, slices[0].get_width(), slices[0].get_height(), slices.size(), false, slices)
 			_set_surface("paint_noise", _paint_noise)
@@ -737,6 +744,7 @@ func _finish_marks() -> void:
 		else:
 			_marks_from[0].forget_relief_chart()  # a new array needs all six
 			_chart_key = -1
+	_marks_made = {}
 	_sync_marks(_marks_from[0], _marks_from[1])  # it may have changed again meanwhile
 
 

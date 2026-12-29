@@ -137,7 +137,7 @@ void fragment() {
 	float land = clamp(above / max(fwidth(above), 1e-3) + 0.5, 0.0, 1.0);
 	vec3 macro_nw = normalize(up - exaggeration * 1e-3 * (v_slope.x * east + v_slope.y * north));
 	if (charted) {
-		relief = terrain_relief(up, 0.0);
+		relief = terrain_relief(up, 0.0, 0.0);
 		land = relief_land(relief);
 		above = relief_above(relief, land);
 		// (low down the open sea has its cells' depth, as the streamed ground beside it has)
@@ -168,17 +168,22 @@ void fragment() {
 		float cam_d_km = length(VERTEX) * radius_m * 0.001;
 		float drawn = charted ? land : 0.0;   // land painted from the chart
 		float own = charted ? 0.0 : land;
-		PlanetSurface surf = evaluate_true_colour_surface(
-			up, macro_nw, view_ws, own, elev, elev, v_annual_t, v_rain, ice,
-			v_current, vec2(v_wind_u, v_wind_v), v_air, life_here, v_society, vec2(0.0), 0.0,
-			0.0, ground_mix_far(v_ground, ground_on), 0.0, -1
-		);
-		col = regional_colour(surf.albedo, up, macro_nw, own, above, ice, cam_d_km);
-		final_nw = surf.normal_ws;
-		rough = surf.roughness;
-		spec = surf.specular;
-		ao = surf.ao;
-		orbit_look(up, macro_nw, own, above, ice, pack_raw, v_annual_t, barren(life_here.x), cam_d_km, col, final_nw, rough, spec);
+		// Charted land fully replaces the old surface. At a shoreline the
+		// fractional coverage still needs the ocean underneath.
+		col = vec3(0.0);
+		if (drawn < 1.0) {
+			PlanetSurface surf = evaluate_true_colour_surface(
+				up, macro_nw, view_ws, own, elev, elev, v_annual_t, v_rain, ice,
+				v_current, vec2(v_wind_u, v_wind_v), v_air, life_here, v_society, vec2(0.0), 0.0,
+				0.0, ground_mix_far(v_ground, ground_on), 0.0, -1
+			);
+			col = regional_colour(surf.albedo, up, macro_nw, own, above, ice, cam_d_km);
+			final_nw = surf.normal_ws;
+			rough = surf.roughness;
+			spec = surf.specular;
+			ao = surf.ao;
+			orbit_look(up, macro_nw, own, above, ice, pack_raw, v_annual_t, barren(life_here.x), cam_d_km, col, final_nw, rough, spec);
+		}
 		if (drawn > 0.0) {
 			vec3 ground, lie;
 			float snow, ground_rough;
