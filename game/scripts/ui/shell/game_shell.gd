@@ -31,7 +31,7 @@ const TRAIL_MAX := 16
 const STOP_RESULT := 7            # StopCause (sim/simulation.h)
 const REBUILD_MS := 900          # a page follows running time about once a second
 const GUARD_MS := 400            # a press this soon after another button came under the pointer was meant for the last one
-const COMPACT := 1700.0          # narrower than this, the bar's secondary buttons lose their words
+const COMPACT := 1360.0          # narrower than this, the bar's secondary buttons lose their words
 
 var main: Node
 var active := false               # there is a planet to play with
@@ -565,6 +565,19 @@ func close() -> void:
 		UiMotion.conceal(_workspace, Vector2(1.0, 0.0), false)
 	_marks.marks = []
 	_light(PackedVector3Array())
+	if time_note != null and main != null and not main.state.is_empty():
+		time_note.sync(main.state)
+
+
+# True when the open workspace footer holds an active burnished-gold PrimaryButton.
+func has_primary_footer() -> bool:
+	if _page == null or _foot_row == null or not _workspace.visible or _workspace.has_meta("ui_motion_closing"):
+		return false
+	for c in _foot_row.get_children():
+		if c is Button and not c.is_queued_for_deletion() and c.visible and not (c as Button).disabled \
+				and String(c.theme_type_variation) == "PrimaryButton":
+			return true
+	return false
 
 
 # Esc, once tools and the older panels have had it: stop following, then a step back.
@@ -714,6 +727,8 @@ func _after_build() -> void:
 		_fit = true
 	_marks.marks = _page.marks()
 	_light(_page.lit_path())
+	if time_note != null and not main.state.is_empty():
+		time_note.sync(main.state)
 
 
 func _sync_back() -> void:
@@ -1102,9 +1117,16 @@ func _place() -> void:
 		var words: Label = (b.get_child(0) as HBoxContainer).get_child(1)
 		if words.visible == compact:
 			words.visible = not compact
-	var want_clock_w := clampf(width * 0.5 - (640.0 if people else 560.0), 190.0, 330.0)
+	var want_bar_h := roundf(BAR * clampf(ShellTheme.text_scale, 1.0, 1.18))
+	if not is_equal_approx(_bar.custom_minimum_size.y, want_bar_h):
+		_bar.custom_minimum_size.y = want_bar_h
+	var want_clock_w := clampf((width * 0.5 - (620.0 if people else 540.0)), 185.0 * clampf(ShellTheme.text_scale, 1.0, 1.15), 340.0)
 	if not is_equal_approx(main.ui._clock.custom_minimum_size.x, want_clock_w):
 		main.ui._clock.custom_minimum_size.x = want_clock_w
+	if main.state.has("orbit"):
+		var want_clk: String = main.ui._clock_text(main.state)
+		if main.ui._clock.text != want_clk:
+			main.ui._clock.text = want_clk
 	_mode.visible = width >= 1400.0 or not people or free_now   # Sandbox has no purses to show
 	_free.visible = people and free_now and width >= 1500.0
 	_powers.set_pressed_no_signal(powers_shown())
@@ -1117,13 +1139,16 @@ func _place() -> void:
 		_workspace.visible = want
 		_workspace.modulate.a = 1.0
 	_marks.visible = _page != null and not ledger
-	var tall := height - BAR - EDGE * 2.0
+	var bar_h := maxf(BAR, _bar.size.y)
+	var tall := height - bar_h - EDGE * 2.0
 	if want:
-		var want_w := minf(maxf(base_w, WIDTH * clampf(ShellTheme.text_scale, 1.0, 1.2)), maxf(WIDTH, width - EDGE * 2.0))
+		var want_w := minf(maxf(base_w, WIDTH * clampf(ShellTheme.text_scale, 1.0, 1.24)), maxf(WIDTH, width - EDGE * 2.0))
 		if not is_equal_approx(_workspace.custom_minimum_size.x, want_w):
 			_workspace.custom_minimum_size.x = want_w
 			_workspace.offset_left = -want_w - EDGE
 			_workspace.reset_size()
+		if not is_equal_approx(_workspace.offset_top, bar_h + EDGE):
+			_workspace.offset_top = bar_h + EDGE
 		var column: Control = _workspace.get_child(0)
 		var rest := column.get_combined_minimum_size().y - _scroll.get_combined_minimum_size().y
 		var h := minf(_body.get_combined_minimum_size().y, maxf(120.0, tall - rest))
