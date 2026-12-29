@@ -50,7 +50,7 @@ struct LandYield;
 // range the older game placed (living::Range) is where those herds begin.
 namespace wildlife {
 
-constexpr int kSpecies = 36;
+constexpr int kSpecies = 42;             // (64 at most: the masks of what a district holds have a bit each)
 constexpr int kGridLevel = 6;            // the districts' grid (or the planet's own, where that is coarser)
 constexpr double kMaxStepYears = 4.0;
 
@@ -99,6 +99,9 @@ struct Species {
     uint16_t services;         // Service bits, of the domestic form
     int8_t living_kind;        // living::kHillFlock and so on, for the wild ancestors of those herds (-1: none)
     int16_t band_lo, band_hi;  // animals seen together
+    // The legendary biome it is at home in, and lives nowhere outside of (wonders::Kind; -1: an ordinary animal,
+    // which strays into the edges of one but does not live in its heart).
+    int8_t native = -1;
 };
 const Species &species(int s);
 int species_by_id(const char *id);  // -1 if none
@@ -111,6 +114,8 @@ struct Ground {
     enum Kind : uint8_t { kBarren = 0, kLand = 1, kRiver = 2, kLake = 4, kCoast = 8, kShelf = 16, kDeep = 32, kIce = 64 };
     uint8_t kind = 0;
     int8_t bounty = 0;  // the resource editor's game, percent more or less
+    int8_t wonder = -1;  // the legendary biome that holds it (wonders::Kind), and how fully, 255 = all
+    uint8_t hold = 0;
 };
 // How well a species does on one cell, 0 to 1.
 double suits(int s, const Ground &g);
@@ -118,6 +123,7 @@ double suits(int s, const Ground &g);
 // The districts and what each could carry, worked out from the world (never saved).
 struct Table {
     uint64_t generation = 0;                    // the SocietyWorld it was made from
+    uint64_t wonders = 0;                       // and the ground its legendary biomes held (SocietyWorld::wonder_serial)
     std::shared_ptr<const HexGrid> grid;        // the districts
     std::shared_ptr<const HexGrid> cells;       // the planet's own cells
     std::vector<int32_t> parent;                // per planet cell, its district

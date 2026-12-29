@@ -442,7 +442,8 @@ public:
     // clear message (backwards compatibility is not kept during development).
     // 65: great storms' memory (sim/storm_lore.h).
     // 66: meetings over the sea and reunions; four new practices are saved with the web by name.
-    static constexpr uint32_t kSaveVersion = 66;
+    // 67: legendary biomes (sim/wonders.h).
+    static constexpr uint32_t kSaveVersion = 67;
     // The oldest version that still loads. 64: land carved by its rivers, and one way water runs over it; an
     // older world's towns stand on rivers this version would not draw.
     static constexpr uint32_t kOldestSaveVersion = 64;

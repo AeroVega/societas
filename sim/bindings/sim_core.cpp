@@ -335,6 +335,10 @@ void SimCore::_bind_methods() {
     ClassDB::bind_method(D_METHOD("beasts_everywhere"), &SimCore::beasts_everywhere);
     ClassDB::bind_method(D_METHOD("keep_clear", "centres", "radii_km"), &SimCore::keep_clear);
     ClassDB::bind_method(D_METHOD("place_beast", "kind", "direction"), &SimCore::place_beast);
+    ClassDB::bind_method(D_METHOD("wonder_key"), &SimCore::wonder_key);
+    ClassDB::bind_method(D_METHOD("wonder_maps", "size"), &SimCore::wonder_maps);
+    ClassDB::bind_method(D_METHOD("wonder_flood", "direction"), &SimCore::wonder_flood);
+    ClassDB::bind_method(D_METHOD("wonder_ties"), &SimCore::wonder_ties);
     ClassDB::bind_static_method("SimCore", D_METHOD("beast_kinds"), &SimCore::beast_kinds);
     ClassDB::bind_method(D_METHOD("set_paused", "paused"), &SimCore::set_paused);
     ClassDB::bind_method(D_METHOD("release_hold"), &SimCore::release_hold);

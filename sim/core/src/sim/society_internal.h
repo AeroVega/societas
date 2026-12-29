@@ -250,6 +250,7 @@ void yearly_breeding(Ctx &x);  // and kinds are bred for the land they are grown
 void yearly_living(Ctx &x);
 // Living ecology (wildlife_people.cpp): the year of the planet's animals, and of people's dealings with them.
 void yearly_wildlife(Ctx &x);
+void yearly_wonders(Ctx &x);  // Legendary biomes (wonders_people.cpp)
 
 // Sprint 11 (economy.cpp): goods, trade and seafaring.
 std::array<double, economy::kKinds> food_parts(const LandYield &y, Way way, bool gathering);

@@ -450,6 +450,64 @@ void live_through_the_ages(State &st, SocietyWorld &world, const Habitats::Homes
             st.populations.push_back(std::move(p));
         }
     }
+    // Ours is one of the histories in which two or three kinds were alive when the first people came. Left to
+    // the draws above that is about one planet in a hundred, so what they lack is drawn again, each kind and
+    // home by the odds it had: none in country it could not live in, and none before its time.
+    const uint64_t dice = key_of(world.seed() ^ luck, 0xBEA57ull, 0, 0);
+    const int want = unit(dice) < 0.5 ? kFewestKinds : kMostKinds;
+    std::array<bool, kKinds> lives{};
+    const auto kinds_alive = [&] { return static_cast<int>(std::count(lives.begin(), lives.end(), true)); };
+    for (const Population &p : st.populations) lives[static_cast<size_t>(p.kind)] = true;
+    while (kinds_alive() > kMostKinds) {  // (the youngest kind did not last)
+        const auto last = std::min_element(st.populations.begin(), st.populations.end(), [](const Population &a, const Population &b) { return a.age_myr < b.age_myr; });
+        const int32_t kind = last->kind;
+        lives[static_cast<size_t>(kind)] = false;
+        st.populations.erase(std::remove_if(st.populations.begin(), st.populations.end(), [&](const Population &p) { return p.kind == kind; }), st.populations.end());
+    }
+    for (const bool relict : {false, true}) {
+        if (kinds_alive() >= want) break;
+        struct Chance {
+            double key;
+            int kind;
+            int32_t heart;
+            double start;
+        };
+        std::vector<Chance> chances;
+        for (int kind = 0; kind < kKinds; ++kind) {
+            const KindRules &r = rules(kind);
+            const double scale = body_scale(kind, gravity_g, air);
+            if (lives[static_cast<size_t>(kind)] || scale < kMinBodyScale) continue;
+            // A relict home is smaller than a lineage likes, but holds enough of them to go on breeding.
+            const std::vector<Habitats::Patch> homes =
+                relict ? hab.patches(world, kind, r.home_km2 * std::pow(scale, 2.25) * kRelictRoom) : homes_by_kind[static_cast<size_t>(kind)];
+            for (size_t i = 0; i < homes.size() && i < static_cast<size_t>(kMaxPatches); ++i) {
+                const int k = coarse.cell_at(world.grid().center(homes[i].heart));
+                const double reached = r.sea ? ashore_myr - 120.0 : static_cast<double>(eon.arrival_myr[static_cast<size_t>(k)]);
+                if (!(reached < eon::kNeverMyr * 0.5)) continue;
+                double start = std::max(reached + r.head_start_myr, end_myr - kAnimalsMyr + r.head_start_myr);
+                for (const Lineage &l : st.lineages)  // (never two lineages of a kind in one home at once)
+                    if (l.kind == kind && l.cell == homes[i].heart) start = std::max(start, static_cast<double>(l.ended_myr));
+                if (end_myr - start < kEpochMyr) continue;
+                const double size = std::min(kMaxPatchRate, homes[i].km2 / (r.least_km2 * kPatchGrowth));
+                const double odds = r.arise_per_myr * size * std::min(end_myr - start, r.last_myr);
+                const double u = std::max(1e-12, unit(key_of(dice, 0xC4A2CEull, static_cast<uint64_t>(kind), i)));
+                chances.push_back({-std::log(u) / odds, kind, homes[i].heart, start});
+            }
+        }
+        std::stable_sort(chances.begin(), chances.end(), [](const Chance &a, const Chance &b) { return a.key < b.key; });
+        for (const Chance &c : chances) {
+            if (kinds_alive() >= want) break;
+            if (lives[static_cast<size_t>(c.kind)]) continue;
+            const uint64_t key = key_of(dice, 0x5E771Eull, static_cast<uint64_t>(c.kind), static_cast<uint64_t>(c.heart));
+            Population p = settle(st, world, hab, c.kind, c.heart, 0.0, key);
+            if (p.beasts.empty()) continue;
+            // How long it has lived: as lineages of its kind last, within the time there was.
+            const double last = rules(c.kind).last_myr, span = end_myr - c.start;
+            p.age_myr = std::clamp(-last * std::log(1.0 - unit(key ^ 0xA6Eull) * (1.0 - std::exp(-span / last))), 0.0, span);
+            lives[static_cast<size_t>(c.kind)] = true;
+            st.populations.push_back(std::move(p));
+        }
+    }
 }
 
 bool place(Society &s, SocietyWorld &world, int kind, const Vec3 &where, double now, std::string &why) {

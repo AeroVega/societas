@@ -17,6 +17,8 @@ const FAMILIES := {
 	"tree_spire": "trees", "tree_bladder": "trees", "tree_cushion": "trees", "tree_creeper": "trees", "tree_parasol": "trees",
 	"tree_puffball": "trees", "tree_lantern": "trees", "tree_crystal": "trees", "tree_pipes": "trees", "tree_corkscrew": "trees",
 	"tree_fan": "trees", "tree_hoop": "trees", "oddrock": "rocks",
+	# The legendary biomes (wonders_view.gd): glass trees and what falls from them, and salt.
+	"tree_glasswood": "wonders", "glassfall": "wonders", "saltform": "wonders",
 	"livestock_pen": "farm",
 	"hut": "buildings", "hall": "buildings", "granary": "buildings", "warehouse": "buildings",
 	"quarters": "buildings", "commons": "buildings", "workshop": "buildings", "town_house": "buildings",
@@ -41,7 +43,8 @@ const FAMILIES := {
 	"transport": "structures", "culture": "structures",
 }
 
-const ROCK_FAMILIES := ["boulders", "outcrop", "basalt", "arid_rock", "coast_rock", "scree", "bank_stones", "oddrock"]
+const ROCK_FAMILIES := ["boulders", "outcrop", "basalt", "arid_rock", "coast_rock", "scree", "bank_stones", "oddrock", "glassfall", "saltform"]
+const GLASS := ["tree_glasswood", "glassfall", "saltform"]   # drawn by glasswood.gdshader
 const COVER_FAMILIES := ["grass", "reeds", "shrub", "flowers", "cactus", "deadwood"]
 const LANDSCAPE_FAMILIES := ["outcrop", "basalt", "arid_rock", "coast_rock", "scree", "bank_stones",
 	"grass", "reeds", "shrub", "flowers", "cactus", "deadwood"]
@@ -196,6 +199,18 @@ static func material(main: Node, kind: int) -> ShaderMaterial:
 	_materials[key] = m
 	_ensure_globe_material(main, key, m)
 	return m
+
+
+# The legendary biomes' growths and stones (glasswood.gdshader), one an instance or a grove of them.
+static func glass_material(main: Node, family: String, grove := false) -> ShaderMaterial:
+	var key := "salt" if family == "saltform" else ("glass grove" if grove else "glass")
+	if not _materials.has(key) or not is_instance_valid(_materials[key]):
+		var m := ShaderMaterial.new()
+		m.shader = load("res://assets/shaders/glasswood_grove.gdshader" if grove else "res://assets/shaders/glasswood.gdshader")
+		m.set_shader_parameter("salt", family == "saltform")
+		_materials[key] = m
+	_ensure_globe_material(main, key, _materials[key])
+	return _materials[key]
 
 
 # The material a plant's family is drawn with: leaf cards, or the plain models' (kind 0 trees, 7 ground cover).

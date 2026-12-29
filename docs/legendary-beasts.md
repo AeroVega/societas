@@ -2,7 +2,7 @@
 
 > **This page gives the secret away.** The game never tells a player that these animals exist. If you want to find one yourself first, read the [playtest guide](sprints/legendary-beasts.md#playtest-guide) and stop there.
 
-A planet's evolution may, very rarely, make a giant. There are nine kinds, each tied to one kind of country. Most planets with the right country never have one. Where one does live, it feeds, moves, breeds, ages and dies whether or not anyone is looking, and it can be gone before the first people arrive. How it was tested, with films and measurements, is in the [sprint report](sprints/legendary-beasts.md).
+A habitable planet's evolution makes two or three kinds of giant. There are nine, each tied to one kind of country, so most of what could live on a planet never came about there. Each kind is a few dozen animals at most, usually thousands of kilometres from the first people. Where one lives, it feeds, moves, breeds, ages and dies whether or not anyone is looking, and it can be gone before the first people arrive. How it was tested, with films and measurements, is in the [sprint report](sprints/legendary-beasts.md).
 
 ## The bestiary
 
@@ -173,11 +173,12 @@ An encounter is always local. A kind that lives thousands of kilometres from the
 1. **A home.** At the commit, each kind's country is measured from the finished planet: climate, relief, rock, water and depth. Only connected country of the full size counts, and only the six largest homes of each kind.
 2. **A body that works.** Strong gravity shortens every land animal, and thin air shortens the flyer. A kind that would shrink below 55% has no giants there.
 3. **Life and time.** Life must have reached that place, large animals only had the last 600 million years, and each kind's ancestors need a head start.
-4. **A rare event.** For every two million years after that, a seeded draw decides whether a lineage arises. In a full-sized home the chance is between 0.014% and 0.07% per million years, depending on the kind. A larger home gives up to twice that.
+4. **A rare event.** For every two million years after that, a seeded draw decides whether a lineage arises. In a full-sized home the chance is between 0.014% and 0.07% per million years, depending on the kind. A larger home gives up to twice that. These draws fill the planet's past, and its bones.
 5. **An end.** A lineage lasts some tens of millions of years. A hard age can end it early. Three in ten leave bones.
-6. **The people arrive.** Only a lineage still alive then becomes a population with animals. None arises later, because recorded history is a thousandth of one draw.
+6. **The history we are shown.** Left to those draws, fewer than one planet in ten would have a giant alive when people come. Connie decided on December 28 that every habitable planet should have two or three kinds: rare within a planet, not across playthroughs. So the game shows one of the histories in which two or three are alive. What the draws lack is drawn again, each kind and home by the odds it already had. No kind is put where it could not live, or before its time.
+7. **The people arrive.** The lineages alive then become populations with animals. None arises later, because recorded history is a thousandth of one draw, and nothing replaces a kind that dies out.
 
-A suitable home is therefore common and an animal is rare. The measured odds are in the [sprint report](sprints/legendary-beasts.md#rarity).
+A planet with fewer than two homes makes do with smaller ones that could still feed eight animals, or has fewer kinds, or none. On 50 surveyed planets all had two or three kinds, the nearest a median 5,671 km (Earth-like) or 4,319 km (varied) from the first people. This draw and that of the [legendary biomes](legendary-biomes.md) know nothing of each other. The [first sprint's report](sprints/legendary-beasts.md#rarity) has the odds before December 28.
 
 **After that they live by themselves.** Each season an animal wanders inside the connected country it can reach. Once a year it may breed, age and die. Fields, towns and harbours take country away from it, and so do floods, eruptions, long droughts and anything the player does to the land. A population that loses its room shrinks. Below three animals there are no more young. When the last one dies, that kind is gone from the world for good.
 

@@ -769,6 +769,7 @@ void Society::save_appendix(ByteWriter &w) const {
         w.put(c.seen_years);
         w.put(c.reunions);
     }
+    wonders.save(w);  // version 67: legendary biomes
 }
 
 void Society::save_charts(ByteWriter &w) const {
@@ -1323,7 +1324,7 @@ bool Society::load_appendix(ByteReader &r, int cells, bool before_people, uint32
             g.econ.last.in[k] = g.econ.last.out[k] = g.econ.last.other[k] = g.econ.last.asked[k] = 0.0;
         }
     }
-    if (version >= 60 && !load_phase4(r, cells)) {
+    if (version >= 60 && !load_phase4(r, cells, version)) {
         error = "corrupt ore and long trade";
         return false;
     }
@@ -1360,6 +1361,11 @@ bool Society::load_appendix(ByteReader &r, int cells, bool before_people, uint32
             return false;
         }
         c.sea = sea != 0;
+    }
+    wonders = wonders::State{};  // (a world from before version 67 has none: its past is told already)
+    if (version >= 67 && !wonders.load(r, cells, next_people)) {
+        error = "corrupt wonders";
+        return false;
     }
     first_use_bits_count = road_at_count = static_cast<size_t>(-1);
     return true;
@@ -2679,6 +2685,11 @@ void SocietyWorld::set_shunned(const std::vector<std::pair<int32_t, float>> &fac
 
 double SocietyWorld::sail_days(int c) const {
     return shun_.empty() ? economy::kSailDays : economy::kSailDays * shun_[static_cast<size_t>(c)];
+}
+
+const wonders::Lands &SocietyWorld::wonder_lands() {
+    if (!wonder_lands_ || wonder_lands_->generation() != generation_) wonder_lands_ = std::make_shared<const wonders::Lands>(*this);
+    return *wonder_lands_;
 }
 
 const legends::Habitats &SocietyWorld::habitats() {
@@ -4521,6 +4532,7 @@ void step_season(Ctx &x) {
     if (harvest) yearly_trade(x);  // sprint 11: accounts, specialization, seafaring, the network
     if (harvest) yearly_land(x);  // sprint 10: what came of the reshaped ground and the salt laid bare
     if (harvest) yearly_settlements(x);  // Towns and Cities: ranks, and footprints that grow and shrink
+    if (harvest) yearly_wonders(x);      // Legendary biomes: the ground they gain and lose, and what people make of them
     if (harvest) yearly_wildlife(x);     // Living ecology: the animals' year, hunting, names, and herds in the making
     if (harvest) yearly_living(x);       // Living Resources: wild kinds tamed, and crops and herds carried along trade
     if (harvest) yearly_storms(x);       // Great storms: what is remembered, what spreads, and the good rains
@@ -5082,6 +5094,7 @@ void begin_society(Society &s, SocietyWorld &world, const Species &species, doub
 ClockRequest advance_society(Society &s, SocietyWorld &world, Species &species, double now) {
     Ctx x{s, world, species, {}, now};
     if (!world.ready()) return x.req;
+    world.set_wonders(s.wonders);  // (nothing, unless this world was last told of another society's)
     int guard = 0;
     for (;;) {
         // Great storms strike in their own hour, between the season's steps.

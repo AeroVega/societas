@@ -23,7 +23,7 @@ namespace economy {
 
 const char *good_name(int k) {
     static const char *names[kKinds] = {"grain", "livestock", "fish", "salt", "timber", "fiber", "copper", "iron", "guano", "lead", "silver",
-                                        "gold", "coal", "sulfur", "wool", "wild food", "tin", "obsidian", "lodestone"};
+                                        "gold", "coal", "sulfur", "wool", "wild food", "tin", "obsidian", "lodestone", "glasswood"};
     return k >= 0 && k < kKinds ? names[k] : "goods";
 }
 
@@ -38,7 +38,7 @@ double need_of(int k) {
         case kLead: case kSulfur: return 0.08;
         case kGold: case kSilver: return 0.04;
         case kTin: return 0.06;
-        case kObsidian: return 0.04;
+        case kObsidian: case kGlasswood: return 0.04;
         case kLodestone: return 0.02;
         default: return 0.0;
     }
@@ -61,7 +61,7 @@ const Carry &carry_of(int k, bool salted) {
         case kGrain: return grain;
         case kLivestock: return livestock;
         case kFish: return salted ? fish_salted : fish_fresh;
-        case kTin: case kGold: case kObsidian: case kLodestone: return rare;
+        case kTin: case kGold: case kObsidian: case kLodestone: case kGlasswood: return rare;
         case kSilver: return silver;
         case kSalt: return salt;
         case kCoal: case kGuano: case kTimber: return timber;
@@ -493,7 +493,7 @@ void econ_spoil(Group &g, double years) {
     // Living Resources: a root crop keeps worse than grain (living::kRootSpoil).
     const double root = g.crop == living::kRootCrop ? living::kRootSpoil : 1.0;
     const double rate[kKinds] = {(kSpoilGrain + (kSpoilGrainSalted - kSpoilGrain) * m) * granary_spoil(g) * pottery_spoil(g) *
-                                     (1 - 0.12 * mineral_share(g, kSulfur)) * root,
+                                     (1 - 0.12 * mineral_share(g, kSulfur)) * (1 - kGlasswoodStores * mineral_share(g, kGlasswood)) * root,
                                  kSpoilMeat + (kSpoilMeatSalted - kSpoilMeat) * m,
                                  std::min(kSpoilFish + (kSpoilFishSalted - kSpoilFish) * m, kSpoilFish * drying_spoil(g)),
                                  kSpoilSalt,
@@ -569,6 +569,7 @@ double make_rate(SocietyWorld &world, int cell, int k, const Group *g) {
     const LandYield &y = world.land(cell);
     switch (k) {
         case kSalt: {
+            if (const double pan = world.wonder_near(cell, wonders::kMirrorBasin); pan > 0.0) return kSaltMake * (1.0 + 0.6 * pan);  // a crust that every flood lays down again
             if (y.salt) return kSaltMake;
             const HexGrid &grid = world.grid();
             for (int e = grid.neighbor_begin(cell); e < grid.neighbor_end(cell); ++e)
@@ -588,6 +589,16 @@ double make_rate(SocietyWorld &world, int cell, int k, const Group *g) {
 bool makes_well(SocietyWorld &world, int cell, int k, const Group *g) {
     const double ref = k == kSalt ? kSaltRef : k == kTimber ? kTimberRef : k == kFiber ? kFiberRef : k == kWool ? kWoolRef : 0.0;
     return ref > 0.0 && make_rate(world, cell, k, g) / ref >= kSpecialtyRatio;
+}
+
+// What this season does to it: a flooded pan has no crust to cut, and those who hold the glass trees sacred,
+// or keep away from them, cut none.
+double season_rate(Ctx &x, const Group &g, int k) {
+    if (k == kGlasswood) return kGlasswoodMake * x.world.wonder_near(g.cell, wonders::kGlasswood) * x.s.wonders.harvests(g.people, g.cell, x.world);
+    const double rate = make_rate(x.world, g.cell, k, &g);
+    if (k == kSalt && x.world.wonder_near(g.cell, wonders::kMirrorBasin) > 0.0)
+        return rate * std::clamp(1.8 * (1.0 - wonders::flood(x.world, g.cell, 0.25 * x.s.season_of_year() + 0.125)), 0.1, 1.5);
+    return rate;
 }
 
 // Of the goods their land makes well, the one others ask them for most (or,
@@ -662,7 +673,7 @@ void econ_crafts(Ctx &x, Group &g) {
     for (int i = 0; i < kCraftCount; ++i) {
         const int k = kCraftGoods[i];
         const double rare_mult = is_rare(k) ? 2.0 : 1.0;
-        rate[i] = !is_mineral(k) ? make_rate(world, g.cell, k, &g) :
+        rate[i] = !is_mineral(k) ? season_rate(x, g, k) :
                   (worked & (1u << k)) ? 125.0 * rare_mult * need_of(k) * wo.factor[k] : 0.0;
         if (k == kTimber)
             rate[i] *= (1 + 0.10 * mineral_share(g, kCopper) + 0.18 * mineral_share(g, kIron) +
@@ -671,7 +682,7 @@ void econ_crafts(Ctx &x, Group &g) {
         need[i] = n * loc[i] * 0.25;
         // Wool and standing goods follow local need; rare mineral exporters also stock up for trade orders.
         const double keep = (k == kWool || is_standing(k) || k == kTin) ? loc[i] : need_of(k);
-        const double export_want = (is_mineral(k) && (worked & (1u << k)))
+        const double export_want = ((is_mineral(k) && (worked & (1u << k))) || (k == kGlasswood && rate[i] > 0.0))
                                        ? std::min(n * need_of(k) * (is_rare(k) ? 14.0 : 4.0),
                                                   0.35 * (g.econ.last.asked[k] + g.econ.year.asked[k]))
                                        : 0.0;
@@ -708,7 +719,7 @@ void econ_crafts(Ctx &x, Group &g) {
     if (g.econ.specialty >= 0) {
         const double spare = std::max(0.0, home - total);
         const double hands = spare + n * g.econ.craft * 0.25;
-        const double made = hands * make_rate(world, g.cell, g.econ.specialty, &g) * (g.econ.specialty == kTimber ? grove : 1.0);
+        const double made = hands * season_rate(x, g, g.econ.specialty) * (g.econ.specialty == kTimber ? grove : 1.0);
         g.econ.stock[g.econ.specialty] += made;
         g.econ.year.made[g.econ.specialty] += made;
         g.econ.flow.season_made[g.econ.specialty] += made;
@@ -721,7 +732,7 @@ void econ_crafts(Ctx &x, Group &g) {
         sync_imported_shrink(g, k, before_use);
         g.econ.year.used[k] += used;
         g.econ.flow.season_used[k] += used;
-        const double cap_mult = (is_rare(k) && ((worked >> k) & 1u)) ? 12.0 : (is_standing(k) ? 4.0 : 1.0);
+        const double cap_mult = (is_rare(k) && (((worked >> k) & 1u) || (k == kGlasswood && rate[i] > 0.0))) ? 12.0 : (is_standing(k) ? 4.0 : 1.0);
         const double most = n * std::max(need_of(k), loc[i]) * kMaxGoodsYears * cap_mult;
         if (g.econ.stock[k] > most) {
             const double before_cap = g.econ.stock[k];
@@ -1932,7 +1943,7 @@ void seasonal_trade(Ctx &x) {
             // They look to trade for a good only when their own hands fell short of it last year
             // (or they already leave it to trade): a village that makes what it needs doesn't buy.
             const double met = k == kSalt ? g.econ.salt_met : k == kTimber ? g.econ.timber_met : k == kWool ? g.econ.wool_met : g.econ.fiber_met;
-            const bool short_of = is_mineral(k) || met < 0.95 || ((g.econ.buys >> k) & 1u) != 0u;
+            const bool short_of = is_mineral(k) || k == kGlasswood || met < 0.95 || ((g.econ.buys >> k) & 1u) != 0u;
             need[i][k] = short_of ? std::max(0.0, pop * loc * kKeepGoodsYears - g.econ.stock[k]) * 0.5 : 0.0;
         }
     }
@@ -3623,7 +3634,7 @@ void yearly_trade(Ctx &x) {
                     what += "No other way brought food.";
                 what += " A " + pct(to->econ.craft) + " share of their hands works for trade now.";
             } else {
-                const double met = is_mineral(k) ? mineral_share(*to, k) : k == kTimber ? to->econ.timber_met : k == kFiber ? to->econ.fiber_met :
+                const double met = is_mineral(k) || k == kGlasswood ? mineral_share(*to, k) : k == kTimber ? to->econ.timber_met : k == kFiber ? to->econ.fiber_met :
                                  k == kWool ? to->econ.wool_met : to->econ.salt_met;
                 what = "They made " + thousands(std::round(to->econ.last.made[k])) + " people's year of " + good_name(k) +
                        " themselves, and had " + pct(met) + " of what they need.";

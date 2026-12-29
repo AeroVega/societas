@@ -13,7 +13,7 @@ if (-not $Blender) {
 if (-not (Test-Path $Blender)) { throw "Blender not found; pass -Blender <path to blender.exe>." }
 $script = Join-Path $root "game\assets\art\src\wildlife.py"
 $names = @($Only | ForEach-Object { $_ -split "," } | Where-Object { $_ })
-if (-not $names) { $names = @([regex]::Matches((Get-Content $script -Raw), '(?m)^(?:beast|also|feathered|finned|crawling)\("(\w+)"|^BEASTS\["(\w+)"\]') | ForEach-Object { if ($_.Groups[1].Success) { $_.Groups[1].Value } else { $_.Groups[2].Value } }) }
+if (-not $names) { $names = @([regex]::Matches((Get-Content $script -Raw), '(?m)^(?:beast|also|dressed|feathered|finned|crawling)\("(\w+)"|^BEASTS\["(\w+)"\]') | ForEach-Object { if ($_.Groups[1].Success) { $_.Groups[1].Value } else { $_.Groups[2].Value } }) }
 $jobs = for ($w = 0; $w -lt $Workers; $w++) {
     $part = @(for ($i = $w; $i -lt $names.Count; $i += $Workers) { $names[$i] })
     if ($part) { Start-Process -FilePath $Blender -ArgumentList (@("--background", "--factory-startup", "--python-exit-code", "1", "--python", "`"$script`"", "--") + $part) -NoNewWindow -PassThru }
