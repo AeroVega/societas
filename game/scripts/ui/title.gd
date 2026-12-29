@@ -23,6 +23,7 @@ var _stage: Primordial
 var _emblem: Emblem
 var _shade: TextureRect
 var _version: Label
+var _preparing: Label
 var _splash := -1.0         # seconds into the splash; below 0, it is over
 var _stood := 0.0
 var _dawn := 0.0            # 0 the mark in the middle on black, 1 in its place over the field
@@ -52,6 +53,12 @@ func _ready() -> void:
 	_version.add_theme_color_override("font_color", Color(OpeningLook.DIM, 0.62))
 	_version.set_anchors_and_offsets_preset(Control.PRESET_BOTTOM_LEFT, Control.PRESET_MODE_MINSIZE, 16)
 	add_child(_version)
+	_preparing = UiTheme.note("Preparing the world…   The first launch can take a few minutes.")
+	_preparing.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	_preparing.add_theme_color_override("font_color", OpeningLook.DIM)
+	_preparing.set_anchors_and_offsets_preset(Control.PRESET_BOTTOM_WIDE, Control.PRESET_MODE_MINSIZE, 36)
+	_preparing.hide()
+	add_child(_preparing)
 	_overlay = CenterContainer.new()
 	_overlay.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	_overlay.visible = false
@@ -154,6 +161,7 @@ func _begin_splash() -> void:
 
 # Straight to the menu, from black if the field was not there before it.
 func _open(fade: float) -> void:
+	_preparing.hide()
 	_splash = -1.0
 	_dawn = 1.0
 	_emblem.t = Emblem.LENGTH
@@ -185,13 +193,16 @@ func _process(delta: float) -> void:
 				_emblem.gleam = remap(_splash, Emblem.WHOLE_AT, Emblem.LENGTH, 0.0, 1.0)
 			Backstage.wait = true
 		elif _dawn <= 0.0 and (_stood < STAND_S or (not Backstage.done() and _stood < STAND_MOST_S)):
-			# Nothing moves now, so nothing can be seen to stop.
+			# Draw the explanation before cold shader compilation can block a frame.
 			_emblem.t = Emblem.LENGTH
 			_emblem.gleam = -1.0
 			_emblem.modulate.a = 1.0
-			Backstage.wait = false
+			_preparing.show()
+			Backstage.wait = _stood == 0.0
 			_stood += delta
 		else:
+			_preparing.hide()
+			Backstage.wait = false
 			if _dawn <= 0.0 and Game.soundscape:
 				Game.soundscape.opening("dawn")
 			_dawn = minf(_dawn + delta / DAWN_S, 1.0)

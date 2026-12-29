@@ -22,7 +22,7 @@ Traps that have each cost someone a wasted round of work, for anyone changing or
 - After rebuilding a model (`.glb`), import it the same way before you take a picture: a game or scene started from the command line goes on showing the old import, without a word.
 - Give Godot the `game` folder as `--path`. With the repository root it opens no project and hangs.
 - A new sound (`.ogg`, `.wav`) needs two runs of `--import` before a script that preloads it compiles: the first one meets the script before the sound.
-- `export-playtest.ps1 -NoBuild` refuses when `tests_checked` was built after the DLL, since it counts object files as sources.
+- For an isolated standalone session use `tools/export-playtest.ps1 -NewGameOnly`. Keep `override.cfg` beside the executable. Its profile is in `%APPDATA%\SocietasNewGamePlaytest` and survives re-export. For a second clean run copy the folder and change the custom directory name in the copy before launch.
 
 ## Native tests
 

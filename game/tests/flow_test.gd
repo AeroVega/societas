@@ -258,6 +258,22 @@ func run(main_node: Node) -> int:
 	return 0 if _failures == 0 else 1
 
 
+func _check_weather_names(panel: Control) -> void:
+	var trace: Dictionary = panel._trace.duplicate(true)
+	var home: Dictionary = main.groups()[0]
+	var change := {"group": home.id, "place": "the valley", "cell": home.cell,
+		"population": home.population, "direction": home.direction, "local": 2.0, "downwind": 0.0}
+	var gone := change.duplicate()
+	gone.merge({"group": -1, "local": 1.0}, true)
+	trace.changes = [change, gone]
+	panel._select(trace, int(home.id))
+	var rows: Array = panel._rows.get_children()
+	_check(rows.size() == 2 and rows[0].tooltip_text.begins_with(home.name + " · the valley")
+		and rows[1].tooltip_text.begins_with("The valley") and "−0.0" not in panel._balance.text,
+		"weather names the community, keeps an untraced site and reports zero loss without a minus")
+	panel.refresh(main.state.society, true)
+
+
 # The climate and weather preview: it opens, draws every view, holds a climate, tells what a change did and
 # closes, in Part 1.
 func _weather_preview() -> void:
@@ -606,6 +622,7 @@ func _age_of_life() -> void:
 		"until the first count, the result says when food can change instead of a zero")
 	_check(hud._weather.is_visible_in_tree() and main.sim.get_weather_traces().size() == 1 and
 		main.weather_target == Vector3.ZERO, "casting opens this weather's history and releases the pin")
+	_check_weather_names(hud._weather)
 	hud.close_readings()
 	# The walkthrough plays Sandbox (chosen at the naming): the same rain, free. Chronicles' prices
 	# are checked where they are charged, in the core (sim/tests/sim/modes_test.cpp).
@@ -1654,6 +1671,9 @@ func _check_modes(hud: Part2Hud) -> void:
 	_check(j.get("can", false), "Sandbox can let a generation pass at once")
 	var from := float(main.state.era_years)
 	shell.open("generations", {}, "new")
+	var dates := preload("res://scripts/ui/shell/generations_page.gd").judged_when({"began": 1.4, "judged": 3.1})
+	_check(dates == "You acted in year %d. Judged in year %d." % [Game.part2_year(1.4), Game.part2_year(3.1)],
+		"Generations dates an act and its outcome without rounding the interval down")
 	main.take_generation_jump()
 	await _wait_for(func(): return main.jumping(), 5.0)
 	_check(main.jumping(), "the jump begins")

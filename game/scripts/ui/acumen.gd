@@ -116,6 +116,9 @@ func setup(game: Node) -> void:
 	_view.own_world_3d = true
 	_view.transparent_bg = true
 	_view.msaa_3d = Viewport.MSAA_4X
+	# The shell can reflow after the one-shot portrait has rendered. A resize
+	# replaces its backing texture, so paint the new surface as well.
+	_view.size_changed.connect(_redraw_portrait)
 	frame.add_child(_view)
 	var camera := Camera3D.new()
 	camera.projection = Camera3D.PROJECTION_ORTHOGONAL
@@ -219,6 +222,10 @@ func _build_list_chrome() -> void:
 		_list_kind_btns.append(b)
 	_list_rows.add_theme_constant_override("separation", 4)
 	_list.add_child(_list_rows)
+
+
+func _redraw_portrait() -> void:
+	_view.render_target_update_mode = SubViewport.UPDATE_ONCE
 
 
 # The choices, filterable by what is available at this settlement now, category, or search.
@@ -692,7 +699,7 @@ func refresh(so: Dictionary) -> void:
 	_name.text = "Peace council" if i == PEACE_COUNCIL else NAMES[i]
 	for j in _models.size():
 		_models[j].visible = j == ([0, 1, 0, 2, 2, 2, 1, 1, 2, 2][i] if i < 10 else 2)
-	_view.render_target_update_mode = SubViewport.UPDATE_ONCE
+	_redraw_portrait()
 	var g := _current()
 	_target.text = "No community here. Browse for another home."
 	if not g.is_empty():

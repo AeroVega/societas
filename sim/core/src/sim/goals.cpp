@@ -80,7 +80,6 @@ std::string whole(double n) { return thousands(std::round(n)); }
 std::string at_least(double n) { return thousands(std::ceil(n - 1e-6)); }
 
 // The numbers a goal asks for: the goal sentences and the judgements both read these.
-double goods_goal(double made) { return std::max(modes::kGoodsGain * made, made + 1.0); }
 double harvest_goal(double harvest) { return modes::kHarvestGain * harvest; }
 double people_goal(double people) { return modes::kGrowth * people; }
 
@@ -194,13 +193,19 @@ std::string goal_words(const Society &s, const Watch &w) {
                 return "In two years " + at + " eats at least " + pct(modes::kCameThrough) + " of its need (" + pct(w.fed) +
                        " last year) and still has " + at_least(modes::kSteadyShare * w.people) + " of its " + people_words(w.people) + ".";
             return "Within two years at " + at + ", " + growth_goal(w) + ".";
-        case Aim::Goods:
-            if (w.other == 1)
-                return "Within two years, the places there make at least " + at_least(goods_goal(w.made)) + " " + good_word(w.target) +
-                       " a year. " + (uncounted(s, w) ? "No whole year has been counted there yet."
-                                                    : "They make " + (w.made < 0.5 ? std::string("none") : whole(w.made)) + " now.");
+        case Aim::Goods: {
+            // This sentence stays in the watch as later harvests come in.
+            const std::string start = uncounted(s, w) ? "No whole year has been counted there yet."
+                                                     : "Starting output was " + whole(w.made) + " a year.";
+            if (w.other == 1) {
+                const std::string gain = modes::kGoodsGain * w.made > w.made + 1.0
+                                             ? "at least " + pct(modes::kGoodsGain - 1.0)
+                                             : "more than 1 unit";
+                return "Within two years, annual " + good_word(w.target) + " output there rises by " + gain + ". " + start;
+            }
             return "Within two years, the places there make at most " + whole(modes::kGoodsLoss * w.made) + " " + good_word(w.target) +
-                   " a year and live on without it. They make " + (w.made < 0.5 ? "none" : whole(w.made)) + " now.";
+                   " a year and live on without it. " + start;
+        }
         case Aim::Find: return "Someone finds the " + good_word(w.target) + " within fifteen years. No one knows of it now.";
         case Aim::Taken:
             return "Within fifteen years, one more place near " + at + " keeps the " + std::string(living::kind(w.target).name) + ". " +
