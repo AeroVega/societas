@@ -68,6 +68,11 @@ func sync(state: Dictionary) -> void:
 	_words.tooltip_text = _words.text + ("\nClick to look there" if _at != Vector3.ZERO else "")
 	_continue.visible = paused
 	_continue.tooltip_text = "Time runs on " + goal if goal != "" else "Time runs on"
+	# Keep strictly one burnished-gold PrimaryButton on screen when the workspace holds the main next action.
+	var want_kind := "" if shell != null and shell.has_primary_footer() else "PrimaryButton"
+	if String(_continue.theme_type_variation) != want_kind:
+		_continue.theme_type_variation = want_kind
+		UiMotion.rewire(_continue)
 	_mute.visible = by_news
 	if by_news:
 		_mute.tooltip_text = "“%s” will be told in the news without stopping time.\nThe bell in the top bar turns it back on." % Game.PAUSE_EVENTS[_kind]
