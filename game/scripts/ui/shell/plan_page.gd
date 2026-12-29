@@ -1,6 +1,7 @@
-# Whole-game UI: one change to the land, before it is made. What it does, who
-# it touches, what it costs, and what the game will then look for. Nothing is
-# spent until the button at the foot is pressed.
+# Whole-game UI: one change to the land, before it is made. Structured as a
+# scannable 3-zone decision sheet: Before -> After shift, single-line Cost &
+# Balance ledger strip, and expected outcome / goal. Preserves all frozen
+# preview, quoted price, and refusal guarantees.
 #   args: plan (as SimCore.plan_resource gave it), direction, group (-1: open
 #   land), place, rings (Sandbox: how much land at once)
 extends ShellPage
@@ -22,7 +23,7 @@ func title() -> String:
 
 
 func subtitle() -> String:
-	return "At %s. %s until you confirm." % [_where(), "Nothing changes" if main.free_play() else "Nothing is spent"]
+	return "At %s · %s until you confirm" % [_where(), "Nothing changes" if main.free_play() else "Nothing is spent"]
 
 
 func _place() -> String:
@@ -78,30 +79,56 @@ func build() -> void:
 		_edits = int(society().get("resource_edits", 0))
 		_have = float(society().get("mana", 0.0))
 	if _trouble != "":
-		add_child(para(_trouble, ShellTheme.LOSS))
+		add_child(status_banner("warning", "Change not applied", _trouble, ShellTheme.LOSS))
 	if not _plan.get("valid", false):
 		add_child(para(String(_plan.get("reason", "This can't be done here now.")), ShellTheme.LOSS))
 		return
-	var box := section("What changes")
-	var row := HBoxContainer.new()
-	row.add_theme_constant_override("separation", 12)
-	for side in [["Now", _plan["before"], ShellTheme.regular()], ["After", _plan["after"], ShellTheme.bold()]]:
-		var words := VBoxContainer.new()
-		words.add_theme_constant_override("separation", 0)
-		words.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-		words.add_child(small(side[0]))
-		words.add_child(ShellTheme.label(sentence(String(side[1])), ShellTheme.BODY, ShellTheme.TEXT, side[2]))
-		row.add_child(words)
-	box.add_child(row)
-	box.add_child(small(String(_plan.get("summary", ""))))
-	var wide: int = (_plan.get("cells", PackedVector3Array()) as PackedVector3Array).size()
-	if wide > 1:
-		box.add_child(small("%d districts change together." % wide))
+	_shift()
 	if not main.free_play():
 		_price()
 	_expected()
 	_touched()
 	_goal()
+
+
+# Zone 1: Before -> After shift in a quiet gilded well.
+func _shift() -> void:
+	var box := section("")
+	var plate := PanelContainer.new()
+	plate.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	plate.add_theme_stylebox_override("panel", ShellTheme._row(ShellTheme.WELL, 11, Color(ShellTheme.ACCENT, 0.22)))
+	var col := VBoxContainer.new()
+	col.add_theme_constant_override("separation", 6)
+	col.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	plate.add_child(col)
+	var row := HBoxContainer.new()
+	row.add_theme_constant_override("separation", 10)
+	row.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	col.add_child(row)
+	var now_box := VBoxContainer.new()
+	now_box.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	now_box.add_theme_constant_override("separation", 1)
+	now_box.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	now_box.add_child(ShellTheme.label("Now", ShellTheme.MIN_FONT, ShellTheme.MUTED, null, false))
+	now_box.add_child(ShellTheme.label(sentence(String(_plan["before"])), ShellTheme.BODY, ShellTheme.TEXT, ShellTheme.regular()))
+	row.add_child(now_box)
+	var arrow := ShellTheme.label("→", ShellTheme.SECTION, ShellTheme.ACCENT, ShellTheme.bold(), false)
+	arrow.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	row.add_child(arrow)
+	var after_box := VBoxContainer.new()
+	after_box.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	after_box.add_theme_constant_override("separation", 1)
+	after_box.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	after_box.add_child(ShellTheme.label("After", ShellTheme.MIN_FONT, ShellTheme.ACCENT, null, false))
+	after_box.add_child(ShellTheme.label(sentence(String(_plan["after"])), ShellTheme.BODY, ShellTheme.GOLD_SOFT, ShellTheme.bold()))
+	row.add_child(after_box)
+	var summary := String(_plan.get("summary", ""))
+	if summary != "":
+		col.add_child(small(summary))
+	var wide: int = (_plan.get("cells", PackedVector3Array()) as PackedVector3Array).size()
+	if wide > 1:
+		col.add_child(small("%d districts change together." % wide))
+	box.add_child(plate)
 
 
 # It is made: the result, what was paid and what is left, all from the snapshot that has them.
@@ -119,11 +146,24 @@ func _made() -> void:
 	shell.open.call_deferred("generations", {"made": true, "record": record}, "replace")
 
 
+# Zone 2: Cost and balance in one horizontal ledger strip.
+func _price() -> void:
+	var cost := float(_plan.get("cost", 0.0))
+	var afford: bool = _plan.get("affordable", false)
+	var third: Array = ["Left after", "%s Mana" % Part2Hud.mana_held(_have - cost), ShellTheme.TEXT] if afford \
+		else ["Still needed", "%s Mana" % Part2Hud.mana_price(ceilf((cost - _have) * 10.0) / 10.0), ShellTheme.LOSS]
+	add_child(metric_strip([
+		["Cost", "%s Mana" % Part2Hud.mana_price(cost), ShellTheme.MANA if afford else ShellTheme.LOSS],
+		["You have", "%s Mana" % Part2Hud.mana_held(_have), ShellTheme.TEXT],
+		third,
+	]))
+
+
 # What it is expected to do for their food, and when (SimCore.plan_resource: the simulation's own forecast).
 func _expected() -> void:
 	if not _plan.get("has_food", false):
 		return
-	var box := section("What to expect")
+	var box := section("Expected food effect")
 	var months := (float(_plan["food_after"]) - float(_plan["food_before"])) * 12.0
 	var words := "No more food soon" if bool(_plan["add"]) else "Little food lost soon"
 	var colour := ShellTheme.MUTED
@@ -136,18 +176,18 @@ func _expected() -> void:
 
 func _touched() -> void:
 	var touched: Array = _plan.get("affected", [])
-	if touched.is_empty():
-		section("Who it touches").add_child(small("No one lives near enough to feel it."))
-		return
 	var box := section("Who it touches")
+	if touched.is_empty():
+		box.add_child(small("No one lives near enough to feel it."))
+		return
 	for a in touched:
 		var loses: bool = a.get("loses", false)
 		var maybe: bool = a.get("maybe", false)
 		var word := "Perhaps" if maybe else ("Loses" if loses else "Gains")
 		var row := HBoxContainer.new()
 		row.add_theme_constant_override("separation", 10)
-		var w := ShellTheme.label(word, ShellTheme.BODY, ShellTheme.MUTED if maybe else (ShellTheme.LOSS if loses else ShellTheme.GAIN), ShellTheme.bold(), false)
-		w.custom_minimum_size.x = 66
+		var w := ShellTheme.label(word, ShellTheme.SMALL, ShellTheme.MUTED if maybe else (ShellTheme.LOSS if loses else ShellTheme.GAIN), ShellTheme.bold(), false)
+		w.custom_minimum_size.x = 64
 		w.size_flags_vertical = Control.SIZE_SHRINK_BEGIN
 		row.add_child(w)
 		row.add_child(para("%s: %s" % [sentence(String(a["place"])), String(a["how"])]))
@@ -158,22 +198,15 @@ func _touched() -> void:
 func _goal() -> void:
 	var said := goal(String(_plan.get("goal", "")), String(_plan.get("caveat", "")), main.mode_rules().get("earned_jump", false))
 	if said != null:
-		section("").add_child(said)
-
-
-func _price() -> void:
-	var cost := float(_plan.get("cost", 0.0))
-	var box := section("What it costs")
-	box.add_child(fact("This change", "%s Mana" % Part2Hud.mana_price(cost), ShellTheme.MANA))
-	box.add_child(fact("You have", "%s Mana" % Part2Hud.mana_held(_have)))
-	if _plan.get("affordable", false):
-		box.add_child(fact("Left after", "%s Mana" % Part2Hud.mana_held(_have - cost)))
-	else:
-		box.add_child(fact("Still needed", "%s Mana" % Part2Hud.mana_price(ceilf((cost - _have) * 10.0) / 10.0), ShellTheme.LOSS))
+		var plate := PanelContainer.new()
+		plate.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		plate.add_theme_stylebox_override("panel", ShellTheme._row(Color(ShellTheme.ACCENT, 0.035), 10, Color(ShellTheme.ACCENT, 0.14)))
+		plate.add_child(said)
+		add_child(plate)
 
 
 func footer() -> Array[Control]:
-	var out: Array[Control] = [ShellTheme.button("Don't", func(): shell.back())]
+	var out: Array[Control] = [ShellTheme.button("Cancel", func(): shell.back())]
 	var can: bool = _plan.get("valid", false) and _plan.get("affordable", false) and _sent < 0
 	if main.free_play():
 		var go := ShellTheme.button("Making it…" if _sent >= 0 else "Make this change", _do, "PrimaryButton")
