@@ -24,8 +24,9 @@ func _sample(seconds: float) -> Vector2:
 	for frame in frames:
 		peak = maxf(peak, maxf(absf(frame.x), absf(frame.y)))
 		energy += frame.length_squared()
-	print(frames.size(), " frames  peak ", peak, "  rms ", sqrt(energy / maxf(1, frames.size() * 2)))
-	return Vector2(peak, energy)
+	var rms := sqrt(energy / maxf(1, frames.size() * 2))
+	print(frames.size(), " frames  peak ", peak, "  rms ", rms)
+	return Vector2(peak, rms)
 
 
 # The rain's parts are all there and go round; harder rain is louder, only hard rain whistles, and what it
@@ -56,9 +57,22 @@ func _check_rain() -> void:
 		for i in 40:
 			await process_frame
 			rain.mix(0.1, 1.0)
-		var heard := await _sample(0.8)
-		_check(heard.x > 0.02 and heard.x < 0.995 and heard.y > last, "rain at strength %.2f sounds, louder than lighter rain" % strength)
-		last = heard.y
+		# The live mix starts each loop at random. Compare the same spread of
+		# phases across the 19–53 s loops, leaving the seek out of the capture.
+		var power := 0.0
+		const WINDOWS := 6
+		for i in WINDOWS:
+			for player: AudioStreamPlayer in rain.get_children():
+				if player.playing:
+					player.seek(player.stream.get_length() * (i + 0.5) / WINDOWS)
+			await create_timer(0.12).timeout
+			var heard := await _sample(0.8)
+			_check(heard.x > 0.02 and heard.x < 0.995, "rain at %.2f sounds without clipping in window %d" % [strength, i + 1])
+			power += heard.y * heard.y
+		var rms := sqrt(power / WINDOWS)
+		print("rain %.2f combined RMS %.5f" % [strength, rms])
+		_check(rms > last, "rain at strength %.2f is louder than lighter rain" % strength)
+		last = rms
 	_check(rain.get_children().all(func(p): return p.stream.loop), "and its parts go round")
 	rain.quiet()
 	for i in 60:

@@ -145,11 +145,13 @@ func _run() -> void:
 	await _scene(game.TITLE_SCENE)
 	var title = current_scene
 	_check(title._splash >= 0.0, "the first title opens with the splash")
+	_check(title._preparing.visible and title._preparing.text.contains("first launch"), "explain a long launch with the first frame of the mark")
 	_check_mark(title._emblem)
 	var backstage = load("res://scripts/opening/backstage.gd")
 	title._splash = Emblem.LENGTH
 	title._process(0.016)
 	_check(title._preparing.visible and backstage.wait, "explain the wait before compiling shaders")
+	_check(title._preparing.text.begins_with(backstage.phase()), "name the current preparation work")
 	title._process(0.016)
 	_check(title._preparing.visible and not backstage.wait, "keep the explanation up while preparing")
 	await _escape()

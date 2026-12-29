@@ -53,7 +53,7 @@ func _ready() -> void:
 	_version.add_theme_color_override("font_color", Color(OpeningLook.DIM, 0.62))
 	_version.set_anchors_and_offsets_preset(Control.PRESET_BOTTOM_LEFT, Control.PRESET_MODE_MINSIZE, 16)
 	add_child(_version)
-	_preparing = UiTheme.note("Preparing the world…   The first launch can take a few minutes.")
+	_preparing = UiTheme.note("")
 	_preparing.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	_preparing.add_theme_color_override("font_color", OpeningLook.DIM)
 	_preparing.set_anchors_and_offsets_preset(Control.PRESET_BOTTOM_WIDE, Control.PRESET_MODE_MINSIZE, 36)
@@ -142,6 +142,7 @@ func _place_emblem() -> void:
 # --- The splash --------------------------------------------------------------------------
 
 func _begin_splash() -> void:
+	_show_wait("Starting Societas")
 	_splash = 0.0
 	_dawn = 0.0
 	_menu.modulate.a = 0.0
@@ -157,6 +158,11 @@ func _begin_splash() -> void:
 		_emblem.t = 0.0
 	if Game.soundscape:
 		Game.soundscape.opening("mark")
+
+
+func _show_wait(phase: String) -> void:
+	_preparing.text = phase + "…   On first launch the window may pause for a minute or two."
+	_preparing.show()
 
 
 # Straight to the menu, from black if the field was not there before it.
@@ -197,7 +203,7 @@ func _process(delta: float) -> void:
 			_emblem.t = Emblem.LENGTH
 			_emblem.gleam = -1.0
 			_emblem.modulate.a = 1.0
-			_preparing.show()
+			_show_wait(Backstage.phase())
 			Backstage.wait = _stood == 0.0
 			_stood += delta
 		else:
