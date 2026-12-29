@@ -552,12 +552,14 @@ TEST_CASE("storms: the sky's clock is the world's when time is slow and a sample
         last = clock.years();
     }
     CHECK(std::fabs(clock.years() - world) < 5.0 * slow * frame);
-    // Fast: the sample plays at watching pace, and changes for a later one by a fade.
+    // Fast: a sample advances by only a fiftieth of a storm day per second, including during fades.
     const double fast = 3.0;
+    const double sample = 0.02 / days;
     int samples = 0;
     double shown = 1.0;
     for (int i = 0; i < 60 * 40; ++i) {
         world += fast * frame;
+        const double leaving_before = clock.leaving();
         last = clock.years();
         clock.advance(frame, world, fast, days);
         CHECK(!clock.live());
@@ -565,7 +567,9 @@ TEST_CASE("storms: the sky's clock is the world's when time is slow and a sample
             ++samples;
             CHECK(std::fabs(clock.leaving() - last) <= 1.01 * watch * frame);
         } else {
-            CHECK(clock.years() - last == doctest::Approx(watch * frame).epsilon(0.01));
+            CHECK(clock.years() - last == doctest::Approx(sample * frame).epsilon(0.01));
+            if (clock.shown() < 1.0)
+                CHECK(clock.leaving() - leaving_before == doctest::Approx(sample * frame).epsilon(0.01));
         }
         shown = clock.shown();
     }

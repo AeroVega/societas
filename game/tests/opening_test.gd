@@ -146,7 +146,14 @@ func _run() -> void:
 	var title = current_scene
 	_check(title._splash >= 0.0, "the first title opens with the splash")
 	_check_mark(title._emblem)
+	var backstage = load("res://scripts/opening/backstage.gd")
+	title._splash = Emblem.LENGTH
+	title._process(0.016)
+	_check(title._preparing.visible and backstage.wait, "explain the wait before compiling shaders")
+	title._process(0.016)
+	_check(title._preparing.visible and not backstage.wait, "keep the explanation up while preparing")
 	await _escape()
+	_check(not title._preparing.visible, "skipping clears the preparation message")
 	_check(title._splash < 0.0 and current_scene == title, "any key passes the splash and does nothing else")
 	_check(title._emblem._whole.modulate.a == 1.0 and not title._emblem._making.visible, "and leaves the mark whole")
 	await _until(func(): return title._menu.modulate.a > 0.99, 5.0)

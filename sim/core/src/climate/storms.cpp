@@ -975,9 +975,10 @@ void ViewClock::advance(double delta_s, double world_years, double rate, double 
     }
     const double watch = kWatchDays / year_days, dt = std::clamp(delta_s, 0.0, 0.25);
     const bool fast = rate > watch * 1.05;
+    const double sample_rate = kSampleDays / year_days;
     if (fade_ < 1.0) {
         fade_ = std::min(1.0, fade_ + dt / kFadeS);
-        leaving_ += dt * std::min(rate, watch);
+        leaving_ += dt * (fast ? sample_rate : std::min(rate, watch));
     }
     if (!fast) {
         // The world's own time. A step back to it from a sample is a cross-fade, unless it is close by.
@@ -997,7 +998,7 @@ void ViewClock::advance(double delta_s, double world_years, double rate, double 
         live_ = false;
         sample_s_ = 0.0;
     }
-    years_ += dt * watch;
+    years_ += dt * sample_rate;
     sample_s_ += dt;
     if (sample_s_ >= kSampleS) resample(world_years);
 }

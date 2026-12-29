@@ -273,7 +273,9 @@ Local local(const std::vector<Now> &storms, const Vec3 &dir, double radius_km);
 // stops it goes back to the world's own clock the same way. Pure of the simulation: it only reads.
 class ViewClock {
 public:
-    static constexpr double kWatchDays = 1.5;   // Earth days a second
+    static constexpr double kWatchDays = 1.5;   // last live rate, Earth days a second
+    // At 300 km a fast front can cross the whole view in a few frames at the live limit.
+    static constexpr double kSampleDays = 0.02;  // illustrative storms only
     static constexpr double kFadeS = 2.5;
     static constexpr double kSampleS = 14.0;    // how long one sample plays before the next
     // `world_years`: the world's clock; `rate`: its years a real second (0: paused).

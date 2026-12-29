@@ -113,7 +113,7 @@ func _say_balance() -> void:
 	if _trace.is_empty():
 		return
 	if _has_rows or not _trace.open:
-		_balance.text = "%s   ·   Food production in person-months\n+%.1f gained   /   −%.1f lost" % [
+		_balance.text = "%s   ·   Food production in person-months\n%.1f gained   /   %.1f lost" % [
 			"So far" if _trace.open else "Final", _gain, _loss]
 		if _people >= 1.0:   # the preview speaks of each person: the same result in its measure
 			_balance.text += "\nAbout %+.2f months of food each for the %s people it changed" % [(_gain - _loss) / _people, Part2Hud.num(_people)]
@@ -149,6 +149,11 @@ func _select(t: Dictionary, keep: int) -> void:
 	_people = 0.0
 	var selected := {}
 	var changes: Array = t.changes
+	# Neighbours can share a valley. Keep the site of the cast even if they moved.
+	var names := {}
+	if not changes.is_empty():
+		for g in main.groups():
+			names[g.id] = g.name
 	changes.sort_custom(func(a, b): return absf(_net(a)) > absf(_net(b)))
 	for c in changes:
 		var net := _net(c)
@@ -161,13 +166,15 @@ func _select(t: Dictionary, keep: int) -> void:
 		b.set_meta("group", c.group)
 		b.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 		b.custom_minimum_size.y = 30
-		b.tooltip_text = "%s\nSource %+.2f   ·   Downwind %+.2f person-months" % [Game.sentence(c.place), c.local, c.downwind]
+		var community := String(names.get(c.group, ""))
+		var site := Game.sentence(c.place) if community.is_empty() else "%s · %s" % [community, c.place]
+		b.tooltip_text = "%s\nSource %+.2f   ·   Downwind %+.2f person-months" % [site, c.local, c.downwind]
 		var line := HBoxContainer.new()
 		line.mouse_filter = Control.MOUSE_FILTER_IGNORE
 		b.add_child(line)
 		line.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT, Control.PRESET_MODE_MINSIZE, 6)
 		var name_label := Label.new()
-		name_label.text = Game.sentence(c.place)
+		name_label.text = site
 		name_label.clip_text = true
 		name_label.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
 		name_label.size_flags_horizontal = Control.SIZE_EXPAND_FILL

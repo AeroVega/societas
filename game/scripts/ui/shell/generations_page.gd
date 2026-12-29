@@ -259,14 +259,15 @@ static func result(w: Dictionary, box: Control) -> void:
 	box.add_child(small("%s %s" % [judged_when(w), basis(w)]))
 
 
-# "Judged in year 54, 16 years after you acted in year 38."
+# Calendar years can differ by two even when only one full year has elapsed.
 static func judged_when(w: Dictionary) -> String:
 	if float(w["judged"]) < 0.0:
 		return ""
 	var acted := Game.part2_year(float(w["began"]))
 	var judged := Game.part2_year(float(w["judged"]))
-	var after := floori(float(w["judged"]) - float(w["began"]) + 0.000001)
-	return "Judged in year %d, %s after you acted in year %d." % [judged, "less than a year" if after < 1 else ("1 year" if after == 1 else "%d years" % after), acted]
+	if acted == judged:
+		return "You acted and the result was judged in year %d." % acted
+	return "You acted in year %d. Judged in year %d." % [acted, judged]
 
 
 # What the judgement was made against, in words: only weather has a world without it to compare.

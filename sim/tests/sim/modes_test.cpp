@@ -471,6 +471,7 @@ TEST_CASE("the generation's jump: earned in Chronicles, free in Sandbox, 30 real
         REQUIRE(ch.society().play.watches.size() == 1);
         CHECK(ch.society().play.watches.front().aim == Aim::Goods);
         CHECK_FALSE(ch.society().play.watches.front().goal.empty());
+        CHECK(ch.society().play.watches.front().goal.find("Starting output was 0 a year") != std::string::npos);
         run_years(ch, 2.5);
         {
             const Watch &w = ch.society().play.watches.front();
@@ -486,6 +487,8 @@ TEST_CASE("the generation's jump: earned in Chronicles, free in Sandbox, 30 real
         const Watch &w = ch.society().play.watches.back();
         INFO("watch state " << int(w.state) << ": " << w.outcome);
         REQUIRE(w.state == kMet);
+        CHECK(w.goal.find("Starting output was ") != std::string::npos);
+        CHECK(w.goal.find(" now.") == std::string::npos);
         CHECK(ch.society().acumen == acumen + modes::kHeldAcumen);
         CHECK(ch.society().play.jump_ready());
         CHECK(jump_qualification(ch.society()).empty());
@@ -1241,6 +1244,7 @@ TEST_CASE("an edit is charged once, at the price shown, or refused with the reas
     REQUIRE(p.valid);
     // In their first year nothing has been counted yet: that is not the same as making none.
     CHECK(p.goal.find("No whole year has been counted") != std::string::npos);
+    CHECK(p.goal.find("more than 1 unit") != std::string::npos);
     CHECK(p.caveat.find("Counting starts from nothing") != std::string::npos);
     const auto refused = [&](const Command &c, const char *why) {
         const uint64_t before = sim.state_hash();
