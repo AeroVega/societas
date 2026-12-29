@@ -29,7 +29,6 @@ var state: Dictionary = {}
 var _groups: Array = []
 var _groups_version := -1
 var templates: Array = []
-var _opening := ""
 var slot_name := ""        # the save slot this planet was last saved to or loaded from
 var travel: Travel             # the one way to a place (travel.gd)
 var playtest: PlaytestTools   # the event trace, the bug bundle and developer mode's switches
@@ -268,12 +267,7 @@ func _ready() -> void:
 	sim = ClassDB.instantiate("SimCore")
 	sim.start()
 	var start := Game.take_pending()
-	if start.has("story"):
-		sim.load_bytes(start.bytes)
-		sim.set_attention(int(Game.settings.attention))
-		_forget_planet()
-		_opening = start.story
-	elif start.has("load"):
+	if start.has("load"):
 		load_slot(String(start["load"]))
 	else:
 		new_planet(start.get("new", Game.default_config()))
@@ -560,7 +554,6 @@ func _forget_planet() -> void:
 	plate_info = {}
 	knowledge_info = []
 	craft = {}
-	_opening = ""
 	_follow_pending.clear()
 	_era_seen = -1
 	_jump_progress_serial = -1
@@ -1757,22 +1750,6 @@ func load_slot(slot: String, paused := false) -> void:
 	_forget_planet()
 
 
-func present_story(kind: String, cell: int) -> void:
-	if cell >= 0:
-		show_problem(sim.cell_center(cell))
-	match kind:
-		"bowl":
-			ui.part2.toggle_bowl()
-		"flame":
-			ui.part2.preview_handoff()
-			ui.flash("Two homes. One fire. Where will the next generation live?")
-		"aim-rain":
-			aim_weather(0, sim.cell_center(cell))
-			ui.flash("Who pays for the rain? Try Left or Right to turn the wind.")
-		"promise":
-			ui.part2.toggle_promises()
-
-
 func quit_to_title() -> void:
 	if journey:
 		journey.stop()
@@ -1911,20 +1888,6 @@ func _process(_delta: float) -> void:
 			society_view.sync(state)
 		tu = _prof("society_view", tu)
 		snapshot_applied.emit(state)
-		if _opening != "" and not state.get("busy", true) and state.get("planet_serial", -1) == _planet_wanted:
-			var groups: Array = sim.get_groups() if locked() else []
-			if not locked() or groups.is_empty():
-				Game.story_error = "This story could not be loaded. Try another opening."
-				quit_to_title()
-				return
-			var cell: int = groups[0].cell
-			if _opening == "aim-rain":
-				for group in groups:
-					if group.place.ends_with("of Lilada"):
-						cell = group.cell
-						break
-			present_story(_opening, cell)
-			_opening = ""
 		_prof("hud", tu)
 	elif sim.latest_version() != _version and not (Game.forming() and Game.formation.wants_quiet()):
 		var t := Time.get_ticks_usec()

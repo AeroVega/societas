@@ -1,6 +1,6 @@
 # Gets the main scene's heavy things into memory while the opening shows: its scripts, the
-# shaders it starts with (compiling one stops the picture for up to a tenth of a second, and
-# only the main thread can) and the models. One thing a frame, mostly while the splash holds
+# shaders it starts with (cold shader and pipeline work can block even a single frame for
+# seconds) and the models. One thing a frame, mostly while the splash holds
 # still, so that the main scene can later be put together behind the formation film without
 # stopping it. Nothing depends on this: whatever has not been done yet is loaded where it is
 # used, as ever. What is loaded stays for the rest of the run, as it would after the first game.
@@ -41,6 +41,13 @@ var _booth_effects := -1
 
 static func done() -> bool:
 	return _begun and _todo.is_empty() and _undrawn.is_empty() and _models
+
+
+# Describe the work in flight. Queuing a draw doesn't mean the driver has finished it.
+static func phase() -> String:
+	if not _todo.is_empty():
+		return "Loading the world" if _todo.front().get_method() == &"_load" else "Preparing shaders"
+	return "Preparing the scenery" if _undrawn.is_empty() else "Preparing graphics"
 
 
 func _ready() -> void:

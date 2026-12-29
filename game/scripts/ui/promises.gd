@@ -108,7 +108,8 @@ func _show_offers() -> void:
 		var card := _offer_cards[i]
 		(card.get_child(2).get_child(1) as Button).text = "Not now" if on else "Look closer"
 		card.get_child(3).visible = on
-		(card.get_child(3).get_child(0) as Label).text = "%s\nIt is counted from the season you take it on. Missing it costs nothing. While it runs, no other can be taken." % offer.standing
+		var credit := "" if offer.get("witness", false) else "Their success counts even without your help. "
+		(card.get_child(3).get_child(0) as Label).text = "%s\n%sCounting starts when you take it on. Missing it costs nothing. While it runs, no other can be taken." % [offer.standing, credit]
 
 
 func _consider(i: int) -> void:

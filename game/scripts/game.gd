@@ -121,8 +121,6 @@ var automated := false  # started by a tool script (benchmark, screenshots, revi
 # Where saves and settings live. Test runs point these elsewhere, so they never
 # touch the player's own files.
 var save_dir := "user://saves/"
-var _before_story := ""
-var story_error := ""
 var settings_path := "user://settings.cfg"
 # Menu screenshots for the docs: --ui-shot=<png> captures the menu scene the
 # game opens with and quits; --ui-panel=load|options opens that panel first.
@@ -367,23 +365,6 @@ func apply_text_size() -> void:
 
 # --- The title flow ------------------------------------------------------------------
 
-# Enter this scope before listing story saves as well as starting a new story.
-# Keep the tool/test namespace if the title is being exercised by a test.
-func story_slots(enabled: bool) -> void:
-	if enabled and _before_story == "":
-		_before_story = save_dir
-		save_dir = save_dir.path_join("stories/")
-	elif not enabled and _before_story != "":
-		save_dir = _before_story
-		_before_story = ""
-
-
-func start_story(kind: String, bytes: PackedByteArray) -> void:
-	story_slots(true)
-	_pending = {"story": kind, "bytes": bytes}
-	get_tree().change_scene_to_file(MAIN_SCENE)
-
-
 func start_new(config: Dictionary) -> void:
 	_pending = {"new": config}
 	get_tree().change_scene_to_file(MAIN_SCENE)
@@ -433,7 +414,6 @@ func take_pending() -> Dictionary:
 
 
 func go_to_title() -> void:
-	story_slots(false)
 	get_tree().change_scene_to_file(TITLE_SCENE)
 
 

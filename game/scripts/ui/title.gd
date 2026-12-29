@@ -7,7 +7,6 @@
 class_name TitleScreen
 extends Control
 
-const Stories := preload("res://scripts/ui/aru_stories.gd")
 const FADE_S := 1.7         # with Reduce motion the whole mark comes to light instead
 const DAWN_S := 2.3         # and goes to its place
 const STAND_S := 0.35       # the least it stands still between the two
@@ -53,7 +52,7 @@ func _ready() -> void:
 	_version.add_theme_color_override("font_color", Color(OpeningLook.DIM, 0.62))
 	_version.set_anchors_and_offsets_preset(Control.PRESET_BOTTOM_LEFT, Control.PRESET_MODE_MINSIZE, 16)
 	add_child(_version)
-	_preparing = UiTheme.note("Preparing the world…   The first launch can take a few minutes.")
+	_preparing = UiTheme.note("")
 	_preparing.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	_preparing.add_theme_color_override("font_color", OpeningLook.DIM)
 	_preparing.set_anchors_and_offsets_preset(Control.PRESET_BOTTOM_WIDE, Control.PRESET_MODE_MINSIZE, 36)
@@ -63,20 +62,17 @@ func _ready() -> void:
 	_overlay.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	_overlay.visible = false
 	add_child(_overlay)
-	_overlay.resized.connect(_fit)
 	resized.connect(_lay_out)
 	_lay_out()
 
 	add_child(Backstage.new())
-	var straight_in := Game.ui_shot != "" or Game.ui_panel != "" or Game.story_error != ""
+	var straight_in := Game.ui_shot != "" or Game.ui_panel != ""
 	if _splashed or straight_in:
 		_open(0.0 if here_before or straight_in else 0.7)
 	else:
 		_begin_splash()
 	_splashed = true
-	if Game.ui_panel == "stories" or Game.story_error != "":
-		_show_stories()
-	elif Game.ui_panel == "load":
+	if Game.ui_panel == "load":
 		_show_load()
 	elif Game.ui_panel == "options":
 		_show_options()
@@ -101,8 +97,6 @@ func _lay_out() -> void:
 	_first = null
 	var items := [["New Game", Game.go_to_new_game], ["Load Game", _show_load], ["Options", _show_options],
 			["Quit", Game.quit_game]]
-	if Stories.available():
-		items.push_front(["Stories of the Aru", _show_stories])
 	_menu.add_theme_constant_override("separation", roundi(unit * 0.0135))
 	var again: Button = null
 	for item in items:
@@ -142,6 +136,7 @@ func _place_emblem() -> void:
 # --- The splash --------------------------------------------------------------------------
 
 func _begin_splash() -> void:
+	_show_wait("Starting Societas")
 	_splash = 0.0
 	_dawn = 0.0
 	_menu.modulate.a = 0.0
@@ -157,6 +152,11 @@ func _begin_splash() -> void:
 		_emblem.t = 0.0
 	if Game.soundscape:
 		Game.soundscape.opening("mark")
+
+
+func _show_wait(phase: String) -> void:
+	_preparing.text = phase + "…   On first launch the window may pause for a minute or two."
+	_preparing.show()
 
 
 # Straight to the menu, from black if the field was not there before it.
@@ -197,7 +197,7 @@ func _process(delta: float) -> void:
 			_emblem.t = Emblem.LENGTH
 			_emblem.gleam = -1.0
 			_emblem.modulate.a = 1.0
-			_preparing.show()
+			_show_wait(Backstage.phase())
 			Backstage.wait = _stood == 0.0
 			_stood += delta
 		else:
@@ -263,20 +263,10 @@ static func build_text() -> String:
 	return text
 
 
-func _fit() -> void:
-	if _overlay.get_child_count() == 0 or not _overlay.get_child(-1) is Stories:
-		_overlay.scale = Vector2.ONE
-		return
-	var k := minf(_overlay.size.x / 1200, _overlay.size.y / 780)
-	_overlay.pivot_offset = _overlay.size * 0.5
-	_overlay.scale = Vector2.ONE * clampf(k, 0.85, 1.6)
-
-
 func _show_panel(panel: Control) -> void:
 	for c in _overlay.get_children():
 		c.queue_free()
 	_overlay.add_child(panel)
-	_fit()
 	_overlay.visible = true
 	_menu.visible = false
 	_emblem.visible = false
@@ -292,28 +282,8 @@ func _close_panel() -> void:
 	_light(1.0, 0.4)
 	for c in _overlay.get_children():
 		c.queue_free()
-	Game.story_slots(false)
 	_menu.visible = true
 	_first.grab_focus()
-
-
-func _show_stories() -> void:
-	Game.story_slots(false)
-	var book := Stories.new()
-	book.closed.connect(_close_panel)
-	book.resume.connect(_story_saves)
-	_show_panel(book)
-	if Game.story_error != "":
-		book._status.text = Game.story_error
-		Game.story_error = ""
-
-
-func _story_saves() -> void:
-	Game.story_slots(true)
-	var p := LoadPanel.new("Story saves", "Continue")
-	p.slot_chosen.connect(Game.start_load)
-	p.closed.connect(_show_stories)
-	_show_panel(p)
 
 
 func _show_load() -> void:

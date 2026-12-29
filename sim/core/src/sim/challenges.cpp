@@ -601,7 +601,8 @@ void Board::season(Society &s, SocietyWorld &world, double now) {
             e.kind = kept ? RecordKind::Mana : RecordKind::Milestone;
             e.cause_record = origin;
             e.title = std::string(kept ? "Challenge kept: " : "Challenge ended: ") + terms.title;
-            e.text = active.target + ". " + (kept && active.witness() ? "You were watching when it happened. " :
+            e.text = active.target + ". Terms: " + terms.condition + ". " +
+                     (kept && active.witness() ? "You were watching when it happened. " :
                      counted(hits, "season") + " counted. ") +
                      (result == Lost ? "The original conditions ended." :
                       kept ? "The final season counted too." : "The terms of the challenge were missed.");
@@ -612,7 +613,9 @@ void Board::season(Society &s, SocietyWorld &world, double now) {
             if (kept) {
                 s.mana += active.mana;
                 s.acumen = std::min(100000000, s.acumen + active.acumen);
-                e.text += " You earned " + detail::mana_text(active.mana) + " mana";
+                // The board pays for the agreed outcome. It does not establish
+                // which intervention, if any, brought that outcome about.
+                e.text += " Challenge reward: " + detail::mana_text(active.mana) + " mana";
                 if (active.acumen) e.text += " and " + std::to_string(active.acumen) + " Acumen";
                 e.text += ".";
             }

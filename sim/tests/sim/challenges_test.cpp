@@ -87,6 +87,48 @@ TEST_CASE("challenge progress and quoted rewards survive save and pay once") {
     CHECK(loaded.mana == mana + offer.mana);
 }
 
+TEST_CASE("a cargo challenge rewards deliveries without claiming a player intervention") {
+    Opening f;
+    auto &s = f.society;
+    Route r;
+    r.id = s.next_route++;
+    r.from = s.groups.front().id;
+    r.to = add_group(s, f.world, f.land.at(300, 0), 140.0, 1.0).id;
+    r.open = true;
+    r.good = economy::kSalt;
+    r.carried_bits = 1;
+    s.routes.push_back(r);
+    // The board rotates a subset of the eligible offers every eight seasons.
+    challenges::Offer offer;
+    for (int round = 0; round < 8 && offer.id < 0; ++round) {
+        s.season = s.challenges.refresh_at;
+        s.challenges.refresh(s, f.world);
+        for (const auto &o : s.challenges.offers)
+            if (std::string(o.terms().title) == "The Way Stays Open") offer = o;
+    }
+    REQUIRE(offer.id >= 0);
+    s.challenges.accept(s, f.world, offer.id, 0.0);
+    const int origin = s.challenges.origin;
+    const double mana = s.mana;
+    judge(s, f.world, offer.terms().seasons - 1);
+    Society missed = s;
+    missed.routes.front().carried_bits = 0;
+    missed.challenges.note_spending();
+    judge(missed, f.world, 1);
+    CHECK_FALSE(missed.challenges.kept);
+    CHECK(missed.mana == mana);
+    CHECK(missed.acumen == 0);
+    judge(s, f.world, 1);
+    REQUIRE(s.challenges.kept);
+    CHECK(s.mana == mana + offer.mana);
+    CHECK(s.acumen == offer.acumen);
+    CHECK_FALSE(s.play.jump_ready());
+    REQUIRE_FALSE(s.record.empty());
+    CHECK(s.record.back().cause_record == origin);
+    CHECK(s.record.back().text.find(offer.terms().condition) != std::string::npos);
+    CHECK(s.record.back().text.find("Challenge reward:") != std::string::npos);
+}
+
 TEST_CASE("challenge verdict requires a fed final season") {
     Opening f;
     auto &s = f.society;
