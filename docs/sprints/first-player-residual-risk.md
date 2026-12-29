@@ -45,11 +45,11 @@ Weather watches compare food with and without the cast, require local gain and p
 
 Matched default seed 1, Chronicles, year 4, 30.33 Mana. Thothotur's Bread at the Hearth paid 4 Mana for 12/12 fed seasons in all five branches. Passive finished at 34.63 Mana. Rain immediately before or after acceptance gave +0.2% food against 2% needed. Rain over Ollauto also gave +0.2% there. All three ended at 24.43 Mana. Clearing Thothotur's sky lost 17.6% food and ended at 26.43 Mana. No branch earned Acumen or a jump. The failed intervention still got the settlement outcome reward. The first probe stayed at year zero under the Chronicles speed cap. The comparison used the existing uncapped test aid and verified year 7. An initial antipodal cast was rejected and replaced by the accepted Ollauto cast.
 
-## P2 · Standard Aru export — unresolved
+## P2 · Standard playtest export — resolved (Stories of the Aru removed)
 
-The generator from #54 expects the original family to split by season 42, two divergent eight-season forecasts, a travelling gift and Lilada after 800 seasons. Replaying its seed 1, grid 6, climate 4 setup gave three groups at the opening, one flame branch at season 42 and no Lilada at 800. The [authored scenario](../creative-direction.md) depends on that particular coastal founding. Moving one wait or substituting a different village would misrepresent the story. Keep the independent new-game export for the blind session. Re-author and verify the four linked openings separately.
+The generator from #54 (`tools/first_rains.gd`) expected the original seed 1, grid 6, climate 4 family to split by season 42, produce two divergent eight-season forecasts, a travelling gift and Lilada after 800 seasons. Replaying it gave three groups at the opening, one flame branch at season 42 and no Lilada at 800, failing standard export at “The handoff is missing.” With and without the diagnostic override, the replay reached years 10.5 and 200.
 
-The standard export failed again at “The handoff is missing.” Unlike the capped Chronicles probe, Aru runs with no mode chosen. With and without the diagnostic override, the replay reached years 10.5 and 200. This is stale story evidence. The exact simulation revision that changed the founding is unknown.
+Because the Stories of the Aru mode was out of date, Connie decided to remove it rather than re-author four scripted saves. Removed `aru_stories.gd`, `tools/first_rains.gd`, `story_test.gd`, `generation_test.gd`, and their title/game/main/automation hooks, and removed the generator call from `tools/export-playtest.ps1` (keeping `-NewGameOnly` as the isolated-profile export path). Standard `tools/export-playtest.ps1` now completes cleanly and produces `build/playtest/Societas.exe`.
 
 ## P2 · Integration and performance — accepted
 

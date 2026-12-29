@@ -26,10 +26,6 @@
 #   --report                   print the sky reading, the events and the mean temperature with --shot
 #   --shots=<dir>              capture the documentation screenshot set, then quit
 #   --pace-check=<seconds> --save=<path> [--speed=<index>] [--zoom=<globe radii>] [--home]  Part 2's simulated years a second in the running game (scripts/pace_check.gd)
-#   --promise                  choose a promise when opening a save
-#   --bowl                     open the first gift from the previous generation
-#   --flame                    open the generation in progress when loading a save
-#   --aim-rain                 pin a rain forecast at the --look-cell site when opening a save
 #   --open=<save path> [--look-cell=<cell>]  load a save and hand the game to the player (paused)
 #   --benchmark=<json path>    run the frame-rate benchmark, then quit
 #   --tour=<steps.json> --out=<dir>  a scripted play-through of the worldbuilding tools (scripts/planet_tour.gd)
@@ -217,11 +213,6 @@ func _open_save() -> void:
 	var cell := int(opts.get("look-cell", "-1"))
 	if cell >= 0:
 		await get_tree().create_timer(0.5).timeout
-	for kind in ["bowl", "flame", "aim-rain", "promise"]:
-		if opts.has(kind) and (kind != "aim-rain" or cell >= 0):
-			main.present_story(kind, cell)
-			return
-	if cell >= 0:
 		main.show_problem(main.sim.cell_center(cell))
 	main.ui.flash("The walkthrough's start: year %d. Saves from this run go to the tool runs' own folder." % (
 		int(floor(float(main.state["era_years"]))) + 1))

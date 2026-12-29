@@ -29,7 +29,7 @@ Build a planet, then decide who you want to help. In Part 2, choose **Make a pro
 
 **Climate.** Early thaw costs 7 Mana and warms the growing season at the expense of local rain. Sea mist costs 6 and cools a smaller area while adding rain. Monsoon costs 22 and brings up to 480 mm of rain over nine months. Pin the forecast before you spend. A monsoon over a headwater can flood farms downstream while drying the land downwind.
 
-**The Price of Rain.** Choose Rain, Clear skies or a climate power under **Powers** and click a place to pause with its forecast held there. Compare **Turned left**, **As it blows** and **Turned right**. Spending two extra mana turns the wind 60° and moves the other end of the storm. Click the river warning to visit the valley at risk. After casting, step through the seasons in **Weather history** and select a community to find out where it lives now. [Try the four openings](docs/creative-direction.md#rebuild-the-playtests) to follow the Aru across two centuries.
+**The Price of Rain.** Choose Rain, Clear skies or a climate power under **Powers** and click a place to pause with its forecast held there. Compare **Turned left**, **As it blows** and **Turned right**. Spending two extra mana turns the wind 60° and moves the other end of the storm. Click the river warning to visit the valley at risk. After casting, step through the seasons in **Weather history** and select a community to find out where it lives now.
 
 **Carry the Flame.** Press `B` to follow a community for 25 years. Your fire cuts its food needs by a fifth. Each time a new band leaves home you can visit it and see how it fares. After four seasons you may pass the fire to another branch. Select a branch and choose **See two futures** to compare the next two years before acting. A dashed line marks a possible new home.
 
@@ -37,7 +37,7 @@ Build a planet, then decide who you want to help. In Part 2, choose **Make a pro
 
 **The Spare Bowl.** Share the flame long enough and former keepers may help each other feed their families. Trace a gift over the old road, then follow the next generation from either end of the journey.
 
-**Stories of the Aru** on the playtest title screen takes you straight to four choices on the same planet. Each opening stands alone. Return through **Load a story save** to continue a story. **New Game** and **Load Game** use your usual sandbox slots. Options include separate controls for music and world sounds.
+Options include separate controls for music and world sounds.
 
 The game has two parts.
 
