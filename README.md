@@ -142,4 +142,14 @@ Useful tools include `tools/ci.ps1` (local checks and PR CI), `tools/smoke-test.
 
 ## License
 
-[MIT](LICENSE)
+Societas is source-available under the [Societas Community License](LICENSE).
+You may study, build, modify, and share the covered game material for
+noncommercial purposes, subject to its notice requirements. Commercial
+redistribution requires prior written permission from the applicable rights
+holders. The license does not restrict private use or private modification.
+It is not an OSI-approved open-source license.
+
+Earlier MIT-licensed material retains its existing permissions; see
+[the historical MIT notice](LICENSE-MIT-LEGACY). Third-party components
+and separately licensed assets retain their own terms. This change is
+prospective and cannot withdraw previously granted rights.
