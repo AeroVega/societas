@@ -264,8 +264,7 @@ func _build_sections() -> void:
 	for way in [["What will be hard, and why", "hardships"], ["What this world remembers", "history"]]:
 		var to: String = way[1]
 		var b := ShellTheme.button(way[0], func(): toolbox.show_page(to), "QuietButton")
-		b.focus_mode = Control.FOCUS_NONE
-		b.add_theme_font_size_override("font_size", ShellTheme.SMALL)
+		ShellTheme.set_font_size(b, ShellTheme.SMALL)
 		ways.add_child(b)
 	var box: VBoxContainer = _sections[0]
 
@@ -422,7 +421,7 @@ func _build_alarm() -> void:
 	_alarm_title = Label.new()
 	_alarm_title.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	_alarm_title.add_theme_font_override("font", ShellTheme.display())
-	_alarm_title.add_theme_font_size_override("font_size", 26)
+	ShellTheme.set_font_size(_alarm_title, 26)
 	_alarm_title.add_theme_color_override("font_color", UiTheme.WARN)
 	col.add_child(_alarm_title)
 	col.add_child(GildedOrnament.divider("rule"))
@@ -481,7 +480,8 @@ func _build_time_bar() -> void:
 	# Part 2: Time Jump is the explicit way to fast-forward decades at full simulation speed.
 	_jump_button = MenuButton.new()
 	_jump_button.flat = false
-	_jump_button.focus_mode = Control.FOCUS_NONE
+	_jump_button.focus_mode = Control.FOCUS_ALL
+	ShellTheme.let_go(_jump_button)
 	_jump_button.text = "Jump"
 	_jump_button.accessibility_name = "Time Jump"
 	_jump_button.custom_minimum_size = Vector2(0, 32)
@@ -494,7 +494,6 @@ func _build_time_bar() -> void:
 			shell.open("generations", {}, "new"))
 	row.add_child(_jump_button)
 	_jump_stop_button = ShellTheme.button("Stop jump", func(): main.stop_generation_jump(), "PrimaryButton")
-	_jump_stop_button.focus_mode = Control.FOCUS_NONE
 	_jump_stop_button.size_flags_vertical = Control.SIZE_SHRINK_CENTER
 	_jump_stop_button.tooltip_text = "Stop the Time Jump at the current year and see what changed"
 	_jump_stop_button.visible = false
@@ -505,7 +504,8 @@ func _build_time_bar() -> void:
 	row.add_child(_skip_button)
 	_attention_button = MenuButton.new()
 	_attention_button.flat = false
-	_attention_button.focus_mode = Control.FOCUS_NONE
+	_attention_button.focus_mode = Control.FOCUS_ALL
+	ShellTheme.let_go(_attention_button)
 	_attention_button.accessibility_name = "Pause events"
 	var bell_box := CenterContainer.new()
 	bell_box.mouse_filter = Control.MOUSE_FILTER_IGNORE
@@ -1022,16 +1022,18 @@ func _clock_text(state: Dictionary) -> String:
 	var year_years: float = o["year_days"] / 365.25
 	var t: float = state["time_years"]
 	if state.get("annual_climate", false) and not state.get("locked", false):
-		# Geological speeds: the age of the planet, and whole-year climate.
-		var slowed := "day, seasons and eruptions shown slowed" if state.get("events", {}).get("slowed", false) 			else "day and seasons shown slowed"
-		return "%s   annual mean   ·   %s" % [Game.format_age(t), slowed]
+		# Geological speeds: keep the bar concise so it never truncates at 1080p; put detail in the tooltip.
+		var slowed := "Day, seasons and eruptions shown slowed." if state.get("events", {}).get("slowed", false) else "Day and seasons shown slowed."
+		if _clock != null:
+			_clock.tooltip_text = "%s · annual mean.\n%s" % [Game.format_age(t), slowed]
+		return "%s  ·  annual mean" % Game.format_age(t)
 	var year := int(floor(t / year_years)) + 1
 	var day := int(fmod(t, year_years) / year_years * o["year_days"]) + 1
 	var ls: float = o["solar_longitude_deg"]
 	var season: String = SEASONS[clampi(int(ls / 90.0), 0, 3)]
 	if state["params"]["axial_tilt_deg"] < 0.5:
 		season = "no tilt"
-	var text := "Year %d   day %d of %.0f   %s" % [year, day, o["year_days"], season]
+	var text := "Year %d  ·  day %d  ·  %s" % [year, day, season]
 	if state.get("locked", false):
 		# Part 2 counts the species' own years; the planet's age is in the history.
 		var sp: Dictionary = state.get("species", {})
@@ -1042,9 +1044,11 @@ func _clock_text(state: Dictionary) -> String:
 		var their: String = Part2Hud.SEASON_NAMES[clampi(int(state.get("society", {}).get("season_of_year", 0)), 0, 3)]
 		# Their own season, in their own hemisphere: not the planet's northern one.
 		var word := Game.part2_year_word()
-		text = "%s %d of %s   ·   %s" % [word.substr(0, 1).to_upper() + word.substr(1), Game.part2_year(era), who, their]
-		if shell.active and shell.size.x < GameShell.COMPACT:   # a narrow bar: when, before who
-			text = "%s %d   ·   %s" % [word.substr(0, 1).to_upper() + word.substr(1), Game.part2_year(era), their]
+		var full_date := "%s %d of %s  ·  %s" % [word.substr(0, 1).to_upper() + word.substr(1), Game.part2_year(era), who, their]
+		var tight: bool = (shell.active and shell.size.x < 1820.0) or ShellTheme.text_scale > 1.05
+		text = "%s %d  ·  %s" % [word.substr(0, 1).to_upper() + word.substr(1), Game.part2_year(era), their] if tight else full_date
+		if _clock != null:
+			_clock.tooltip_text = full_date + "\nWhen the real day or year passes too fast to follow, the globe shows them slowed."
 		# Sprint 11 (playtest): at a day a second or slower, the day of the year and the hour.
 		# (Dec 7: the slow speeds count the planet's own day, so the test is the speed, not Earth time.)
 		if int(state.get("speed_index", 99)) <= 3:
@@ -1053,9 +1057,9 @@ func _clock_text(state: Dictionary) -> String:
 			var hours: float = fposmod(float(sp.get("emerged_years", 0.0)) * 365.25 * 24.0, day_hours) + era * float(o["year_days"]) * 24.0
 			var of_day := fposmod(hours / day_hours, 1.0) * day_hours
 			var day_of_year := int(fposmod(era, 1.0) * float(o["year_days"])) + 1
-			text += "   ·   day %d, %02d:%02d" % [day_of_year, int(of_day), int(fposmod(of_day, 1.0) * 60.0)]
-	if main.illustrative_sky:
-		text += "   ·   day shown slowed"
+			text += "  ·  day %d, %02d:%02d" % [day_of_year, int(of_day), int(fposmod(of_day, 1.0) * 60.0)]
+	if main.illustrative_sky and not state.get("locked", false) and (not shell.active or shell.size.x >= 1820.0):
+		text += "  ·  slowed sky"
 	return text
 
 

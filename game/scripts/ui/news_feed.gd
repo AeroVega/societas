@@ -46,7 +46,7 @@ func setup(main_node: Node) -> void:
 		_toggle.text = "Show" if _collapsed else "Hide"
 		_scroll.visible = not _collapsed
 		place(offset_left, _bottom))
-	_toggle.focus_mode = Control.FOCUS_NONE
+	_toggle.focus_mode = Control.FOCUS_ALL
 	head.add_child(_toggle)
 
 	_scroll = ScrollContainer.new()
@@ -65,10 +65,11 @@ func setup(main_node: Node) -> void:
 # Where it stands: its left edge, and its foot from the bottom of the window.
 func place(left: float, bottom: float) -> void:
 	_bottom = bottom
+	var wide := roundf(WIDTH * clampf(ShellTheme.text_scale, 1.0, 1.18))
 	offset_left = left
-	offset_right = left + WIDTH
+	offset_right = left + wide
 	offset_bottom = bottom
-	offset_top = bottom - (40.0 if _collapsed else 230.0)
+	offset_top = bottom - (40.0 if _collapsed else roundf(230.0 * clampf(ShellTheme.text_scale, 1.0, 1.12)))
 
 
 func reset() -> void:
@@ -130,7 +131,8 @@ func _make_row(it: Dictionary) -> Control:
 
 	var btn := Button.new()
 	btn.flat = true
-	btn.focus_mode = Control.FOCUS_NONE
+	btn.focus_mode = Control.FOCUS_ALL
+	ShellTheme.let_go(btn)
 	btn.alignment = HORIZONTAL_ALIGNMENT_LEFT
 	btn.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	btn.clip_text = true

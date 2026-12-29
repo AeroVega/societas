@@ -72,9 +72,19 @@ var _group := -1
 const KINDS := [["A Great Person is born", BIRTHS], ["Rites and beliefs", [3, 4, 24, 32, 36, 45, 47]],
 	["Peace and trade", [8, 9, 51, 25, 26, 34, 37, 40, 41, 42, 43, 44]], ["Shared works", [20, 31, 33, 35, 38, 39, 46, 48, 49]],
 	["Ways for you to see more", [21, 27, 28, 29, 30, 50]]]
+const KIND_SHORT := ["Great People", "Rites", "Peace & Trade", "Works", "Tools"]
 var _doing := 0                       # the choice on show (an index into NAMES; PEACE_COUNCIL after them)
 var _chosen := VBoxContainer.new()    # what it is and what it would do
 var _list := VBoxContainer.new()      # everything there is to choose from
+var _list_rows := VBoxContainer.new() # filtered rows inside _list
+var _list_only_ready := true          # show what can be done here now first; toggle to All anytime
+var _list_kind := -1                  # -1: all categories, 0..4: one KINDS bucket
+var _list_query := ""
+var _list_search: LineEdit
+var _list_ready_btn: Button
+var _list_all_btn: Button
+var _list_balance: Label
+var _list_kind_btns: Array[Button] = []
 var _name := ShellTheme.label("", ShellTheme.SECTION, ShellTheme.GOLD_SOFT, ShellTheme.heading_font())
 var _council := OptionButton.new()
 var _wars: Array[Dictionary] = []
@@ -160,13 +170,58 @@ func setup(game: Node) -> void:
 	_chosen.add_child(_money)
 	_spend = ShellTheme.button("", _apply, "PrimaryButton")
 	_chosen.add_child(_spend)
-	_list.add_theme_constant_override("separation", 6)
+	_list.add_theme_constant_override("separation", 8)
 	_list.hide()
+	_build_list_chrome()
 	add_child(_list)
 	add_child(_archive)
 
 
-# The choices, by kind, each with what it does and its price; what can be done at this place now stands out.
+func _build_list_chrome() -> void:
+	_list_balance = ShellTheme.label("", ShellTheme.BODY, ShellTheme.ACUMEN, ShellTheme.bold())
+	_list.add_child(_list_balance)
+	var scope := HBoxContainer.new()
+	scope.add_theme_constant_override("separation", 6)
+	_list.add_child(scope)
+	_list_ready_btn = ShellTheme.button("Available here", func():
+		_list_only_ready = true
+		_fill_list(), "TabButton")
+	_list_ready_btn.toggle_mode = true
+	_list_ready_btn.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	scope.add_child(_list_ready_btn)
+	_list_all_btn = ShellTheme.button("All choices", func():
+		_list_only_ready = false
+		_fill_list(), "TabButton")
+	_list_all_btn.toggle_mode = true
+	_list_all_btn.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	scope.add_child(_list_all_btn)
+	_list_search = LineEdit.new()
+	_list_search.placeholder_text = "Filter by name or effect…"
+	_list_search.clear_button_enabled = true
+	_list_search.text_changed.connect(func(q: String):
+		_list_query = q.strip_edges().to_lower()
+		_fill_list())
+	_list.add_child(_list_search)
+	var cats := HFlowContainer.new()
+	cats.add_theme_constant_override("h_separation", 12)
+	cats.add_theme_constant_override("v_separation", 4)
+	_list.add_child(cats)
+	_list_kind_btns.clear()
+	for idx in range(-1, KIND_SHORT.size()):
+		var k := idx
+		var lbl: String = "All" if k < 0 else String(KIND_SHORT[k])
+		var b := ShellTheme.button(lbl, func():
+			_list_kind = k
+			_fill_list(), "QuietButton")
+		ShellTheme.set_font_size(b, ShellTheme.MIN_FONT)
+		b.toggle_mode = true
+		cats.add_child(b)
+		_list_kind_btns.append(b)
+	_list_rows.add_theme_constant_override("separation", 4)
+	_list.add_child(_list_rows)
+
+
+# The choices, filterable by what is available at this settlement now, category, or search.
 func _show_list(on: bool) -> void:
 	_list.visible = on
 	_chosen.visible = not on
@@ -174,27 +229,90 @@ func _show_list(on: bool) -> void:
 	get_child(0).visible = not on
 	if not on:
 		return
-	ShellTheme.empty(_list)
 	var so: Dictionary = main.state.society
 	_list_key = [so.acumen, _group]
-	if _pays(so):
-		_list.add_child(ShellTheme.label("You have %d Acumen." % so.acumen, ShellTheme.BODY, ShellTheme.ACUMEN, ShellTheme.bold()))
+	# Default to "Available here" when at least one option is ready now; otherwise show All so nothing feels empty.
+	var ready_count := _count_ready(so)
+	_list_only_ready = ready_count > 0
+	_list_kind = -1
+	_list_query = ""
+	if _list_search != null:
+		_list_search.text = ""
+	_fill_list()
+
+
+func _count_ready(so: Dictionary) -> int:
+	var n := 0
 	for kind in KINDS:
-		var gap := Control.new()
-		gap.custom_minimum_size.y = 6
-		_list.add_child(gap)
-		_list.add_child(UiTheme.heading(kind[0]))
 		for i in kind[1]:
-			var price := "" if not _pays(so) else "%d Acumen" % _price_of(so, i)
+			if _can(so, i):
+				n += 1
+	return n
+
+
+func _fill_list() -> void:
+	ShellTheme.empty(_list_rows)
+	var so: Dictionary = main.state.society
+	var ready_total := _count_ready(so)
+	var all_total := 0
+	for kind in KINDS:
+		all_total += (kind[1] as Array).size()
+	_list_balance.visible = _pays(so)
+	if _pays(so):
+		_list_balance.text = "You have %d Acumen." % so.acumen
+	_list_ready_btn.text = "Available here (%d)" % ready_total
+	_list_ready_btn.set_pressed_no_signal(_list_only_ready)
+	_list_all_btn.text = "All (%d)" % all_total
+	_list_all_btn.set_pressed_no_signal(not _list_only_ready)
+	for bi in _list_kind_btns.size():
+		var active := (bi - 1) == _list_kind
+		_list_kind_btns[bi].set_pressed_no_signal(active)
+		_list_kind_btns[bi].add_theme_color_override("font_color", ShellTheme.GOLD_TITLE if active else ShellTheme.MUTED)
+	var shown := 0
+	for ki in KINDS.size():
+		if _list_kind >= 0 and ki != _list_kind:
+			continue
+		var kind: Array = KINDS[ki]
+		var kept := []
+		for i in kind[1]:
 			var ready := _can(so, i)
+			if _list_only_ready and not ready:
+				continue
+			var cname: String = "Peace council" if i == PEACE_COUNCIL else String(NAMES[i])
+			var cline := _line(so, i)
+			if _list_query != "" and not cname.to_lower().contains(_list_query) and not cline.to_lower().contains(_list_query):
+				continue
+			kept.append([i, cname, cline, ready])
+		if kept.is_empty():
+			continue
+		var gap := Control.new()
+		gap.custom_minimum_size.y = 4
+		_list_rows.add_child(gap)
+		_list_rows.add_child(UiTheme.heading(kind[0]))
+		for item in kept:
+			var i: int = item[0]
+			var cname: String = item[1]
+			var cline: String = item[2]
+			var ready: bool = item[3]
+			var price := "" if not _pays(so) else "%d Acumen" % _price_of(so, i)
 			var short := _short(so, i)
-			var b := ShellPage.choice("Peace council" if i == PEACE_COUNCIL else NAMES[i],
-				_line(so, i) + (". Not enough Acumen yet" if short else "" if ready else ". Not for this place now"), price, select_choice.bind(i),
+			var sub := cline + (" · Not enough Acumen yet" if short else "" if ready else " · Not for this place now")
+			var b := ShellPage.link_row(cname, sub, price, select_choice.bind(i),
 				ShellTheme.LOSS if short else ShellTheme.ACUMEN if ready else ShellTheme.MUTED)
 			b.name = "Choice%d" % i
 			if not ready and not short:
 				b.tooltip_text = "Not at this place now. Choose it to see why."
-			_list.add_child(b)
+			_list_rows.add_child(b)
+			shown += 1
+	if shown == 0:
+		var empty_msg := "No choices match “%s”." % _list_query if _list_query != "" else "Nothing in this category is available at this place right now."
+		_list_rows.add_child(ShellPage.small(empty_msg))
+		if _list_only_ready:
+			var show_all_btn := ShellTheme.button("Show all choices", func():
+				_list_only_ready = false
+				_fill_list(), "QuietButton")
+			show_all_btn.size_flags_horizontal = Control.SIZE_SHRINK_BEGIN
+			_list_rows.add_child(show_all_btn)
 
 
 func show_all() -> void:

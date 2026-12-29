@@ -34,7 +34,7 @@ func tabs() -> Array[Control]:
 	var out: Array[Control] = []
 	for i in main.BUILD_TABS.size():
 		var b := ShellTheme.button(main.BUILD_TABS[i], func(): shell.open("build", {"section": i}, "replace"), "TabButton")
-		b.add_theme_font_size_override("font_size", ShellTheme.SMALL)
+		ShellTheme.set_font_size(b, ShellTheme.SMALL)
 		Controls.tip(b, "%s ({tool_%d})" % [main.ui.SECTIONS[i][0], Controls.TOOL_BANK + i + 1])
 		b.toggle_mode = true
 		b.set_pressed_no_signal(i == args["section"])
