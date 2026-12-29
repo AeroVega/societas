@@ -3136,6 +3136,7 @@ Dictionary SimCore::get_economy(int group) const {
         ec["out"] = pack_goods(g.econ.last.out);
         ec["stock"] = pack_goods(g.econ.stock);
         ec["craft"] = g.econ.craft;
+        ec["crafts"] = core::craft_people(g) + g.econ.craft;  // everyone off the fields for a trade
         ec["specialty"] = g.econ.specialty;
         ec["food_in"] = g.econ.food_in;
         ec["salt_met"] = g.econ.salt_met;
@@ -5225,6 +5226,8 @@ Dictionary SimCore::build_state_impl(bool include_bulk) const {
                 e["cost"] = c.cost;
                 e["state"] = static_cast<int>(c.state);
                 e["current"] = c.current;
+                e["sea"] = c.sea;
+                e["reunions"] = c.reunions;
                 e["missions"] = core::Society::envoy_options(c);
                 e["met_years"] = c.met_years;
                 e["food_ab"] = c.food_ab;

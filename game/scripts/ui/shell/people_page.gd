@@ -99,6 +99,10 @@ func _neighbour(q: Dictionary, c: Dictionary, me: int) -> Control:
 		goods.append("food to us")
 	var days := maxi(1, roundi(float(c["cost"])))
 	var words := "%d %s away" % [days, "day" if days == 1 else "days"]
+	if c.get("sea", false):
+		words = "%d %s under sail" % [days, "day" if days == 1 else "days"]
+	if int(c.get("reunions", 0)) > 0:
+		words += "; found again after long apart"
 	if not goods.is_empty():
 		words += "; " + ", ".join(goods)
 	if int(c.get("threat", 0)) > 0:

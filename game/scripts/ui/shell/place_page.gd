@@ -128,6 +128,10 @@ func _happening() -> void:
 	var summary := _situation_line(hungry_now, ahead)
 	if summary != "":
 		box.add_child(small(summary, ShellTheme.LOSS if hungry_now else ShellTheme.MUTED))
+	var crafts := float(main.sim.get_economy(int(_g["id"])).get("crafts", 0.0))
+	if crafts >= 0.05:
+		box.add_child(small("%d in 100 of them live by crafts and trade%s." % [roundi(crafts * 100.0),
+			", the rest by their fields" if _g["farming"] else ""]))
 	var said := shell.newest_voice(int(_g["id"])) as Dictionary
 	if not said.is_empty() and String(said["text"]).strip_edges() != _note_voice:
 		box.add_child(voice(String(said["text"]), "%s, year %d" % [String(said["speaker"]), Game.part2_year(float(said["years"]))]))

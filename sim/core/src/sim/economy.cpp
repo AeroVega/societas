@@ -506,8 +506,8 @@ void econ_spoil(Group &g, double years) {
     double food = 0.0;
     for (int k = 0; k < kKinds; ++k) {
         const double before = g.econ.stock[k];
-        const double smoke = g.survival.fire && g.survival.preserve &&
-                             (k == kLivestock || k == kFish || k == kWild) ? 0.45 : 1.0;
+        const bool cured = k == kLivestock || k == kFish || k == kWild;  // what smoke keeps
+        const double smoke = !cured ? 1.0 : (g.survival.fire && g.survival.preserve ? 0.45 : 1.0) * larder_spoil(g);
         const double lost = before * rate[k] * years * smoke;
         g.econ.stock[k] = std::max(0.0, before - lost);
         sync_imported_shrink(g, k, before);
@@ -686,7 +686,8 @@ void econ_crafts(Ctx &x, Group &g) {
     }
     // The off-season's hands go first to what comes easiest to them (fewest
     // hands for the need), then to the rest while hands last.
-    const double home = n * kHomeHands * 0.25;
+    // Everyone's off-season, and the makers' whole year.
+    const double home = n * (kHomeHands + culture::kMakerGoods * craft_people(g)) * 0.25;
     int order[kCraftCount];
     for (int i = 0; i < kCraftCount; ++i) order[i] = i;
     std::sort(order, order + kCraftCount, [&](int p, int q) {
@@ -1856,9 +1857,11 @@ void seasonal_trade(Ctx &x) {
             const Group &ga = s.groups[static_cast<size_t>(ia)];
             const Group &gb = s.groups[static_cast<size_t>(ib)];
             l.carts = static_cast<float>(std::min(ga.culture.use[culture::kWheel], gb.culture.use[culture::kWheel]));
-            l.outriggers = l.sea > 0.0
-                               ? static_cast<float>(std::min(ga.culture.use[culture::kOutrigger], gb.culture.use[culture::kOutrigger]))
-                               : 0.0f;
+            // A hull that keeps out the sea at both ends: an outrigger or a plank ship.
+            const auto hull = [](const Group &g) {
+                return std::max(g.culture.use[culture::kOutrigger], g.culture.use[culture::kPlankShips]);
+            };
+            l.outriggers = l.sea > 0.0 ? static_cast<float>(std::min(hull(ga), hull(gb))) : 0.0f;
         } else {
             l.carts = 0.0f;
             l.outriggers = 0.0f;
@@ -3331,7 +3334,8 @@ void yearly_trade(Ctx &x) {
                     rates[j] *= (1.0 + 0.10 * mineral_share(g, kCopper) + 0.18 * mineral_share(g, kIron)) * timber_tools(g);
                 if (needs[j] > 0.0 && rates[j] > 0.0) want_hands += needs[j] / rates[j];
             }
-            const double local_scale = want_hands > 0.0 ? std::min(1.0, kHomeHands / want_hands) : 1.0;
+            const double local_scale =
+                want_hands > 0.0 ? std::min(1.0, (kHomeHands + culture::kMakerGoods * craft_people(g)) / want_hands) : 1.0;
             auto met_of = [&](int j, double reg_share, double adj_share) {
                 if (needs[j] <= 0.0) return 1.0;
                 double m = rates[j] > 0.0 ? local_scale : 0.0;
