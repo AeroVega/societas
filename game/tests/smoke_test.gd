@@ -173,6 +173,7 @@ func _initialize() -> void:
 	_check_otherworlds(state)
 	_check_flight_stability()
 	_check_lifecycle_and_async_regressions(sim)
+	_check_terrain_sea_level_alignment()
 	_check_observation()
 	if _failures == 0:
 		print("PASS")
@@ -767,3 +768,69 @@ func _check_lifecycle_and_async_regressions(sim: RefCounted) -> void:
 	sim.prepare_farm_layout()
 	var tex = sim.commit_farm_layout()
 	_check(tex == null or tex is ImageTexture, "async farm layout prepare/commit returns a valid texture or null")
+
+
+func _check_terrain_sea_level_alignment() -> void:
+	# Regression check: when ocean_level_m drifts to a double whose float32 value rounds downward,
+	# tiles with a populated surface_m (coastal/lake tiles) must still align with ground_gaps()
+	# to well below 1 mm on every interior vertex.
+	var sim: RefCounted = ClassDB.instantiate("SimCore")
+	sim.new_planet({"seed": 1, "start_mode": "seeded", "presets": {}, "grid_level": 6, "climate_level": 4})
+	sim.run_ticks_now(1)
+	sim.set_params({"ocean_level_m": -30.6255946436374})
+	sim.run_ticks_now(1)
+	sim.fetch_snapshot()
+	var sea: float = float(sim.get_state()["params"]["ocean_level_m"])
+	const LEVEL := 3
+	const SIDE := 33
+	const EXAG := 12.0
+	var entries := []
+	var c_faces := PackedInt32Array()
+	var c_levels := PackedInt32Array()
+	var c_txs := PackedInt32Array()
+	var c_tys := PackedInt32Array()
+	var c_revs := PackedInt64Array()
+	for face in 6:
+		for ty in 8:
+			for tx in 8:
+				var built: Dictionary = sim.build_terrain_tile_arrays(face, LEVEL, tx, ty, SIDE, EXAG)
+				if not built.get("has_known", false):
+					continue
+				var arrays: Array = built.get("arrays", [])
+				if arrays.size() <= Mesh.ARRAY_VERTEX:
+					continue
+				entries.append(built)
+				c_faces.append(face)
+				c_levels.append(LEVEL)
+				c_txs.append(tx)
+				c_tys.append(ty)
+				c_revs.append(int(built.get("revision", 0)))
+				if entries.size() >= 12:
+					break
+			if entries.size() >= 12:
+				break
+		if entries.size() >= 12:
+			break
+	sim.commit_terrain_tiles(c_faces, c_levels, c_txs, c_tys, c_revs)
+	var worst_drawn := 0.0
+	var checked_verts := 0
+	var zero_foot := PackedVector3Array([Vector3.ZERO])
+	for built in entries:
+		var verts: PackedVector3Array = built["arrays"][Mesh.ARRAY_VERTEX]
+		var anchor: Vector3 = built.get("anchor", Vector3.ZERO)
+		var xforms := PackedFloat32Array()
+		var offsets := PackedInt32Array()
+		var anchors := PackedVector3Array()
+		for j in range(1, SIDE - 1):
+			for i in range(1, SIDE - 1):
+				var v := verts[j * SIDE + i]
+				anchors.append(anchor)
+				offsets.append(xforms.size())
+				xforms.append_array(PackedFloat32Array([1e-7, 0, 0, v.x, 0, 1e-7, 0, v.y, 0, 0, 1e-7, v.z, 0, 0, 0, 0]))
+		var gaps: PackedFloat64Array = sim.ground_gaps(xforms, offsets, anchors, zero_foot, EXAG)
+		for k in offsets.size():
+			worst_drawn = maxf(worst_drawn, absf(gaps[k * 2 + 1]))
+		checked_verts += offsets.size()
+	_check(absf(sea - (-30.6255946436374)) < 1e-4 and entries.size() > 0 and checked_verts > 0 and worst_drawn < 0.001,
+		"coastal terrain vertices align with drawn ground under drifted sea level (sea=%.6f tiles=%d verts=%d worst=%.6f m)"
+		% [sea, entries.size(), checked_verts, worst_drawn])

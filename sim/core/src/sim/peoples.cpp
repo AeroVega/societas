@@ -14,6 +14,7 @@
 #include "societas/sim/ruins.h"
 #include "societas/util/parallel.h"
 #include "societas/util/rng.h"
+#include "societas/util/thread_scratch.h"
 #include "society_internal.h"
 
 namespace societas {
@@ -2093,9 +2094,16 @@ LandUse land_use(const std::vector<Group> &groups, const HexGrid &grid, const st
         for (size_t k = 2; k < users.size(); ++k) out.more.push_back(users[k].second);
     }
     out.more_begin.push_back(static_cast<int32_t>(out.more.size()));
-    thread_local std::vector<uint32_t> lu_stamp;
-    thread_local std::vector<int32_t> lu_idx;
-    thread_local uint32_t lu_cur = 0;
+    struct LuScratch {
+        std::vector<uint32_t> stamp;
+        std::vector<int32_t> idx;
+        uint32_t cur = 0;
+    };
+    static const ThreadScratch<LuScratch> lu_scratch;
+    LuScratch &lu = lu_scratch.get();
+    std::vector<uint32_t> &lu_stamp = lu.stamp;
+    std::vector<int32_t> &lu_idx = lu.idx;
+    uint32_t &lu_cur = lu.cur;
     const size_t n_grid = static_cast<size_t>(grid.cell_count());
     if (lu_stamp.size() != n_grid) {
         lu_stamp.assign(n_grid, 0);

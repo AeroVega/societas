@@ -451,3 +451,47 @@ TEST_CASE("region_height_m at edge >= 1.0 matches globe_height_m with and withou
         CHECK(h_fine == doctest::Approx(g_fine).epsilon(1e-9));
     }
 }
+
+TEST_CASE("sea vertices with non-float32-exact sea level match sample_terrain_tile_m when clamped to double sea_m") {
+    constexpr int side = 33;
+    constexpr double R_m = 6371000.0;
+    constexpr double scale = 12.0 / R_m;
+    // A drifted geological sea level whose float32 representation rounds downward below double sea_m.
+    constexpr double sea_m = -30.6255946436374;
+    REQUIRE(static_cast<double>(static_cast<float>(sea_m)) < sea_m);
+
+    std::vector<float> surface_m(side * side, static_cast<float>(sea_m));
+    const TerrainTileKey key{2, 3, 2, 4};
+    const Vec3 anchor = terrain_tile_anchor(key);
+    double u0, u1, v0, v1;
+    tile_uv_bounds(key, u0, u1, v0, v1);
+
+    auto f32 = [](const Vec3 &p) {
+        return Vec3{static_cast<float>(p.x), static_cast<float>(p.y), static_cast<float>(p.z)};
+    };
+    double worst_clamped = 0.0;
+    double worst_unclamped = 0.0;
+    for (int j = 1; j < side - 1; ++j) {
+        for (int i = 1; i < side - 1; ++i) {
+            const size_t idx = static_cast<size_t>(j) * side + static_cast<size_t>(i);
+            const double u = u0 + (u1 - u0) * i / (side - 1);
+            const double v = v0 + (v1 - v0) * j / (side - 1);
+            const Vec3 dir = cube_face_dir(key.face, u, v);
+            const Vec3 p_clamped = anchor + f32(dir * (1.0 + scale * std::max(static_cast<double>(surface_m[idx]), sea_m)) - anchor);
+            const Vec3 p_unclamped = anchor + f32(dir * (1.0 + scale * static_cast<double>(surface_m[idx])) - anchor);
+            int f = 0;
+            double su = 0.0, sv = 0.0;
+            dir_to_cube_face(normalize(p_clamped), f, su, sv);
+            const double drawn_c = sample_terrain_tile_m(key, side, surface_m, su, sv, sea_m, scale, 0, nullptr, true);
+            worst_clamped = std::max(worst_clamped, std::abs((1.0 + drawn_c * scale) - length(p_clamped)) * R_m);
+
+            dir_to_cube_face(normalize(p_unclamped), f, su, sv);
+            const double drawn_u = sample_terrain_tile_m(key, side, surface_m, su, sv, sea_m, scale, 0, nullptr, true);
+            worst_unclamped = std::max(worst_unclamped, std::abs((1.0 + drawn_u * scale) - length(p_unclamped)) * R_m);
+        }
+    }
+    // Without clamping surface_m[idx] back to double sea_m, vertices straddling a float32 tie-break flip by 1 ULP (> 1 mm).
+    CHECK(worst_unclamped > 0.001);
+    // With the clamp matching sample_triangle's std::max(p.h, sea_m), every interior vertex agrees well below 0.1 mm.
+    CHECK(worst_clamped < 1e-4);
+}

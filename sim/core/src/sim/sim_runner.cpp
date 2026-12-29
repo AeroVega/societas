@@ -1155,6 +1155,9 @@ void SimRunner::start() {
 
 void SimRunner::stop() {
     if (!running_.exchange(false)) return;
+    {
+        std::lock_guard<std::mutex> lock(wake_mutex_);
+    }
     wake_.notify_all();
     if (thread_.joinable()) thread_.join();
     {

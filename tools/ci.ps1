@@ -33,6 +33,20 @@ Invoke-Stage "1. Source and repository hygiene" {
     }
     Write-Host "  ok    sim/core does not include Godot or bindings headers ($($coreFiles.Count) files checked)"
 
+    # Avoid non-trivially destructible thread_local objects in sim/core and sim/bindings:
+    # under MinGW toolchains with emulated TLS (emutls, as on GitHub's Windows runners),
+    # winpthreads frees the emutls block before DLL_THREAD_DETACH runs tls_atexit.c,
+    # triggering STATUS_HEAP_CORRUPTION (0xC0000374) on thread exit. Use societas::ThreadScratch<T>.
+    $simFiles = Get-ChildItem (Join-Path $root "sim\core"), (Join-Path $root "sim\bindings") -Recurse -File -Include *.h,*.hpp,*.c,*.cpp |
+        Where-Object { $_.Name -ne "thread_scratch.cpp" }
+    $tlsLines = $simFiles | Select-String -Pattern '\bthread_local\b' |
+        Where-Object { $_.Line -notmatch '^\s*//' -and $_.Line -notmatch '\bthread_local\s+(const\s+)?(bool|char|int|uint\d+_t|int\d+_t|size_t|float|double|void\s*\*|[\w:]+\s*\*|std::array<)' }
+    if ($tlsLines) {
+        $tlsLines | ForEach-Object { Write-Host "  FAIL  $($_.Path):$($_.LineNumber): $($_.Line.Trim())" }
+        throw "use societas::ThreadScratch<T> instead of non-trivial thread_local in sim/core and sim/bindings"
+    }
+    Write-Host "  ok    sim/core and sim/bindings have no non-trivial thread_local objects ($($simFiles.Count) files checked)"
+
     # Ensure no generated build outputs or intermediates are tracked in git.
     Push-Location $root
     try {
