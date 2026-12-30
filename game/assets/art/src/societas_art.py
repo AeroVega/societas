@@ -7133,6 +7133,8 @@ def _families():
         if clash:
             raise ValueError("families reuse existing names: " + ", ".join(clash))
         fams.update(more)
+    import building_states
+    fams.update(building_states.families(fams))   # the same buildings, storm-torn and mended
     return fams
 
 
@@ -7232,7 +7234,9 @@ def build_family(name, root, export=True):
         # `card` set: the variant's own function draws its CARD at lod 2.
         for lod in ((0, 1, 2) if card else (0, 1)):
             p = Part(seed=seed)
-            fn(p, lod)
+            if fn(p, lod) is False:   # a state this variant cannot be in
+                p.bm.free()
+                continue
             tag = "CARD" if lod == 2 else "LOD%d" % lod
             ob = p.finish("%s_%s_%s" % (name, vname, tag), coll)
             counts["%s_%s" % (vname, tag)] = sum(len(f.vertices) - 2 for f in ob.data.polygons)

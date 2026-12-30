@@ -133,6 +133,7 @@ Traps that have each cost someone a wasted round of work, for anyone changing or
 
 ## Drawing and first-run stalls
 
+- "Too many instances using shader instance variables" means the per-instance shader buffer is full. Every node whose material has instance uniforms holds 16 of its slots, drawn or not, and `places_view.gd` makes up to four nodes for each model. `buffer_size` in `project.godot` is 131072: 8,192 such nodes. Look for the message in a capture's error log after adding model families.
 - On Windows a new custom user directory also starts Godot's shader and Vulkan caches from scratch. On the same PC and driver, after the same game's disposable export has exited, copying only its `shader_cache` and `vulkan` folders into a new, empty disposable profile cut the first title wait from about 82 to 19 seconds. This is a warm graphics run even with no saves or settings. Keep caches local. In a verbose log a shader cache miss is a request, not a completion time. The last shader named before the stall can finish long before earlier terrain variants.
 
 - In a planet tour put `{"wait": 0.1}` after `{"times": ""}` before changing graphics quality. The recorder is still awaiting one process frame. Without the gap the next preset's first pipeline work can look like a 30-second hitch at the end of a flight. Keep the switch time separately and distinguish the first visit from a warm repeat.
@@ -262,6 +263,7 @@ Traps that have each cost someone a wasted round of work, for anyone changing or
 
 ## Blender
 
+- Many roofs have a darker twin face exactly under the top one, sometimes facing up too. Drawn whole they agree and nothing shows; cut either and they flicker in dark wedges. `building_states.py` moves the twin down first.
 - `societas_art.build_family()` opens an empty file and so discards whatever is open. In a live Blender session, check for unsaved work and ask first.
 - Exporting over a live connection fails without an active object. Call `build_family(..., export=False)`, then the glTF exporter inside `bpy.context.temp_override(...)`.
 - Do not switch or remove the window's scene from a script: it crashed Blender.

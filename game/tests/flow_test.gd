@@ -2658,6 +2658,33 @@ func _check_far_view() -> void:
 	DirAccess.remove_absolute(Game.slot_absolute_path(slot_id))
 
 
+# The homes a storm opened: the same ones season after season, each only ever further on, on the spot the whole one had.
+func _check_storm_homes(places: PlacesView, gid: int, biome: int) -> void:
+	var g: Dictionary = main.sim.get_groups_for_layout(PackedInt32Array([gid]))[0].group
+	var plan: Dictionary = main.sim.town_plan(gid, -1)
+	var towns: Array = [-1.0, 0.0, 1.0, 2.0, 3.0].map(func(season: float) -> TownDresser:
+		var told := g.duplicate()
+		told.storm_homes = Vector3(0.4, season, 7.0) if season >= 0.0 else Vector3.ZERO
+		var town := TownDresser.new(places, told, plan, -1, biome, 100.0)
+		town.chunk_of = func(_x: float, _y: float) -> Dictionary: return {}
+		return town)
+	var hurt: Array = towns.map(func(t: TownDresser) -> Dictionary: return t.hurt)
+	_check(hurt[0].is_empty() and hurt[1].size() >= 2 and hurt[1].values().all(func(n: int) -> bool: return n == 0),
+		"a storm opens some of a village's homes (%d of %d)" % [hurt[1].size(), towns[0].lived])
+	var forward := true
+	var drawn := 0
+	for i: int in hurt[1]:
+		for season in [2, 3, 4]:
+			forward = forward and hurt[season].has(i) and int(hurt[season][i]) >= int(hurt[season - 1][i])
+		var was: PlacesView.Item = towns[0].home(i)
+		var now: PlacesView.Item = towns[1].home(i)
+		forward = forward and was.at == now.at and was.scale == now.scale and SceneryAssets.whole(now.key) == was.key \
+			and places._model_bounds[now.key] == places._model_bounds[was.key]
+		drawn += int(now.key != was.key)
+	_check(forward and hurt[4].size() == hurt[1].size() and hurt[4].values().max() == 2, "and they are put right in their own time, where they stood")
+	_check(drawn > 0, "and are drawn torn (%d)" % drawn)
+
+
 # Close to a village its own people are out, as they are living it (street_life.gd): every condition sets a scene
 # of its own, on the land, and it holds still with time.
 func _check_street(view: SocietyView) -> void:
@@ -2694,6 +2721,7 @@ func _check_street(view: SocietyView) -> void:
 		scenes[str(street._actors)] = true
 		_check(StreetLife.words(r) != "" or c[0] == 0, "and can be asked about")
 	_check(scenes.size() == 9, "each in a scene of its own, but that homes are put back up alike after a storm and a raid (%d)" % scenes.size())
+	_check_storm_homes(view.places, gid, int(layout.biome))
 	# A blow at a pace too fast to act out is not acted out, but want still shows.
 	var fast := StreetLife.shown_at({"condition": 3, "cause": 2, "short_of_food": true, "high_water": 1.0, "harvest": true}, 10.0)
 	_check(int(fast.condition) == StreetLife.Condition.LEAN and float(fast.high_water) == 0.0, "years a second show only the standing states")

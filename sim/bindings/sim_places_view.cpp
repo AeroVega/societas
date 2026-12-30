@@ -15,6 +15,7 @@
 #include "societas/sim/region.h"
 #include "societas/sim/ruins.h"
 #include "societas/sim/settlements.h"
+#include "societas/sim/street_life.h"
 #include "societas/util/parallel.h"
 
 using namespace godot;
@@ -2026,6 +2027,11 @@ Dictionary SimCore::places_diff(const String &geo_key, const Vector3 &focus, dou
 
         // TownFlow bits matching PlacesView._village_sig
         if (!g.survival.mobile()) {
+            const core::street::StormHomes torn = core::street::storm_homes(so, g, s.era_years);
+            if (torn.share > 0.0) {
+                core::fnv1a(gh, &torn.season, sizeof(torn.season));
+                core::fnv1a(gh, &torn.storm, sizeof(torn.storm));
+            }
             next_styles[g.id] = gh;
             const auto &fl = g.econ.flow;
             const auto &st = g.econ.stock;

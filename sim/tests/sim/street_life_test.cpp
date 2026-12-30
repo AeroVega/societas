@@ -247,3 +247,37 @@ TEST_CASE("street life: a reading is the same after a save, and changes nothing"
     CHECK(b.strength == doctest::Approx(a.strength));
     CHECK(b.high_water == doctest::Approx(a.high_water));
 }
+
+TEST_CASE("street life: a storm opens homes by its wind and the repairs follow the seasons") {
+    Village v;
+    const auto homes = [&](double now) { return street::storm_homes(v.s, v.g(), now); };
+    CHECK(homes(100.0).share == 0.0);
+    v.strike(100.0, 20.0f);
+    storm_lore::Strike &k = v.s.stormlore.recent[0];
+    k.storm = 41;
+    k.wind_ms = 41.0f;
+    const double some = homes(100.1).share;
+    CHECK(some > 0.15);
+    CHECK(some < 0.35);
+    CHECK(homes(100.1).season == 0);
+    CHECK(homes(100.3).season == 1);
+    CHECK(homes(100.9).season == 3);
+    CHECK(homes(100.9).share == some);  // the same homes, further on
+    CHECK(homes(101.1).share == 0.0);
+    // They have holes in their roofs whatever else presses harder.
+    v.g().hunger = 0.4;
+    v.g().food_year = 0.2;
+    CHECK(v.at(100.3).condition == street::Condition::Lean);
+    CHECK(homes(100.3).share == some);
+    k.wind_ms = 60.0f;
+    CHECK(homes(100.1).share > 0.8);
+    v.g().culture.use[culture::kMasonry] = 1.0f;
+    CHECK(homes(100.1).share < 0.6);
+    // A lighter storm after it doesn't make the great one's damage good.
+    v.strike(100.2, 5.0f);
+    v.s.stormlore.recent[1].storm = 42;
+    v.s.stormlore.recent[1].wind_ms = 36.0f;
+    CHECK(homes(100.3).storm == 41u);
+    v.g().survival.home = Home::Camp;
+    CHECK(homes(100.1).share == 0.0);
+}

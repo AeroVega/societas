@@ -73,7 +73,7 @@ CPU time is the same. Setting a scene takes 2 to 10 ms, once, when the condition
 
 ## Limits and gaps
 
-- **Storms are the weakest sign.** Buildings cannot look damaged: that needs broken roof and wall models. The record keeps the last 48 strikes on the whole planet, so in a crowded world a village's repairs often go unseen.
+- **Storms are the weakest sign** here: buildings cannot look damaged, and the record of strikes loses most villages' repairs. Both are answered in [Buildings that show what happened to them](building-states.md).
 - **Raids** are covered by tests only. No raid turned up in the saves looked at, so there is no clip.
 - **Town scenes** were looked at in one town and are played out round its heart only.
 - One place at a time. Others keep the plain walkers.

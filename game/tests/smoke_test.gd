@@ -435,6 +435,20 @@ func _check_wider_world() -> void:
 	_check(unbuilt.is_empty() and chosen.size() >= 37, "every home, granary, boat and herd the land calls for has its model (%d)" % chosen.size())
 	if not unbuilt.is_empty():
 		print("    no model: ", ", ".join(unbuilt))
+	# A home torn by a storm, under repair and patched (building_states.py).
+	var states := {}
+	var astray: Array[String] = []
+	for k: String in SceneryAssets.keys():
+		var whole := SceneryAssets.whole(k)
+		if whole != k:
+			var state := k.get_slice("/", 0).get_slice("_", k.get_slice("/", 0).get_slice_count("_") - 1)
+			states[state] = int(states.get(state, 0)) + 1
+			if not SceneryAssets.has(whole) or SceneryAssets.in_state(whole.get_base_dir(), state) != k.get_base_dir():
+				astray.append(k)
+	_check(astray.is_empty() and states.size() == 3 and states.values().all(func(n: int) -> bool: return n == states.torn and n >= 150),
+		"every home a storm can open has its torn, mending and patched models (%s; astray %s)" % [states, ", ".join(astray)])
+	_check(SceneryAssets.whole("town_house/cottage") == "town_house/cottage" and SceneryAssets.in_state("hut/yurt", "torn") == "hut/yurt",
+		"and one without them stays whole")
 	var W: Dictionary = {"daub": 0, "timber": 1, "mudbrick": 2, "stone": 3}
 	_check(places.local_home("hut/settled", 1, 7, W.daub, false, 2, 0.3) == "hut/yurt"
 		and places.local_home("hut/settled", 0, 3, W.timber, false, 0, 0.3) == "hut/hide_tent"

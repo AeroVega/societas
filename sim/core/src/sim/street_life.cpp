@@ -1,6 +1,7 @@
 #include "societas/sim/street_life.h"
 
 #include <algorithm>
+#include <cmath>
 
 #include "societas/sim/society.h"
 
@@ -23,17 +24,38 @@ Cause food_cause(const Society &s, const Group &g) {
     return Cause::Hunger;
 }
 
-// The last storm that took something from them within a year, or null.
+// A storm that took something from them within a year. A gale that cost them nothing is weather, not a blow.
+bool costly(const storm_lore::Strike &k, const Group &g, double now) {
+    return k.group == g.id && k.cell == g.cell && k.years <= now && now - k.years <= kMendYears &&
+           (k.dead >= 1.0f || k.lost >= 0.01 * g.population || k.crop >= 0.05f);
+}
+
+// The last such storm, or null.
 const storm_lore::Strike *last_strike(const Society &s, const Group &g, double now) {
     for (auto it = s.stormlore.recent.rbegin(); it != s.stormlore.recent.rend(); ++it) {
-        if (it->group != g.id || it->cell != g.cell || now - it->years > kMendYears || it->years > now) continue;
-        // A gale that cost them nothing is weather, not a blow.
-        if (it->dead >= 1.0f || it->lost >= 0.01 * g.population || it->crop >= 0.05f) return &*it;
+        if (costly(*it, g, now)) return &*it;
     }
     return nullptr;
 }
 
 }  // namespace
+
+StormHomes storm_homes(const Society &s, const Group &g, double now) {
+    StormHomes out;
+    if (g.survival.mobile()) return out;
+    for (const storm_lore::Strike &k : s.stormlore.recent) {
+        if (!costly(k, g, now)) continue;
+        // A quarter of the homes at 41 m/s and nearly all at 60. Stone and brick hold better, as they do in what
+        // rebuilding costs (storm_lore::damage).
+        const double blow = std::clamp((k.wind_ms - storm_lore::kLossMs) / (storm_lore::kGreatMs - storm_lore::kLossMs), 0.0, 1.0);
+        const double share = 0.9 * std::pow(blow, 1.35) * (g.culture.uses(culture::kMasonry) ? 0.55 : 1.0);
+        if (share <= out.share) continue;
+        out.share = share;
+        out.season = std::clamp(static_cast<int32_t>((now - k.years) / kMendYears * 4.0), 0, 3);
+        out.storm = static_cast<uint32_t>(k.storm ^ (k.storm >> 32));
+    }
+    return out;
+}
 
 Reading read(const Society &s, const Group &g, bool on_river, double now) {
     Reading r;

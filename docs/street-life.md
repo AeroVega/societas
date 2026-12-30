@@ -38,10 +38,10 @@ What else holds is told beside the condition (`short_of_food`, `hungry`, `dry`, 
 | Thriving | A crowd at the stalls, sacks carried from store to stall, knots of talkers | Market stalls with goods beside them |
 | Lean | A line at the store with empty baskets, heads down; people sitting against their walls; slow walkers. When the rain or river has failed, water on yokes. | Empty skids by the store. The roofs' amber and red are older and unchanged. |
 | Struck, flood | From the wet homes with bundles, running to the highest ground their streets reach, and back; others wave them up | Water standing in the low streets |
-| Struck, storm | Planks carried clear, shovels, someone calling for help | Trunks and broken timber before some homes |
+| Struck, storm | Planks carried clear, shovels, someone calling for help | Homes and barns with their roofs torn open, trunks and broken timber before them |
 | Struck, raid | Everyone drawn in to the square with bundles; a watch with spears where the streets leave | None |
 | Mending, flood | Shovels in the mud, baskets of silt carried off | Silt and pools where the water stood |
-| Mending, storm or raid | Mallets at the walls, planks carried from the store | Woodpiles and the last trunks |
+| Mending, storm or raid | Mallets at the walls, planks carried from the store | Woodpiles and the last trunks. After a storm the roofs are re-laid, then patched. |
 | Mending, hunger | Sacks carried in from the edge of the place, hands in the gardens | Some full stacks, one empty skid |
 
 ## What is known and what is drawn
@@ -50,7 +50,7 @@ The simulation knows villages, not villagers. What it does not know is chosen fo
 
 - **Who and how many.** The crew is a sample, 12 to 72 people by population. Nobody has an identity.
 - **Where.** Every route runs between real spots of the town plan (homes, store, landing, street ends, gardens) along its own streets, over the land as drawn.
-- **Which homes.** The simulation knows how far the river stands over the flood ground, not which homes are wet. The water covers the lowest homes first and fills the drawn land to that level from the river's side. Which homes a storm hurt is drawn by lot from the place's seed. The buildings themselves are not damaged.
+- **Which homes.** The simulation knows how far the river stands over the flood ground, not which homes are wet. The water covers the lowest homes first and fills the drawn land to that level from the river's side. How many homes a storm opened follows from its wind and what they build of (`street::storm_homes`), and holds beside any condition. Which ones is drawn by lot from the storm and the place's seed (`TownDresser._storm_hurt`), and the crews work at those. After a raid the buildings are not damaged.
 - **The market.** Stalls stand for the trade the village has had over recent years (`trade_avg`), not for a fair on a given day.
 
 ## Time, motion and distance
@@ -61,6 +61,10 @@ The simulation knows villages, not villagers. What it does not know is chosen fo
 - Faster than a year a second a season's flood lasts a fraction of a second, so only ordinary, thriving and lean are shown.
 - After a load or a long flight the land comes in finer over a few seconds. The scene looks at the ground under it four times a second and is set out again when that has moved.
 - One place at a time, within 0.9 km (times the preset's range scale). Beyond that, and at every other place, the plain walkers of `town_activity_view.gd` go on as before. Carts keep carrying what `TownFlow` says moved, now along the streets at the place in focus.
+
+## Buildings in a state
+
+A home or barn has torn, mending and patched models beside its whole one, made by a pass over it (`game/assets/art/src/building_states.py`). In the game `homestead/ell` torn is `homestead_torn/ell`; `SceneryAssets.in_state` gives the key, or the whole building's where there is no such model, and `SceneryAssets.whole` goes back. Choose the state last: size and place follow from the whole building. What changes a state must also be in the village's layout signature (`SimCore::places_diff`), or the place is not laid out again.
 
 ## Adding a sign
 
