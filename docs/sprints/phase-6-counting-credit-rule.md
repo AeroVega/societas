@@ -138,11 +138,13 @@ An off-screen world already grew about four times larger than an on-screen one b
 
 | Check | Result |
 |---|---|
-| Native suite (`tools/native-tests.ps1`) | passed, including the timed tests; 205 s on a busy reference PC, usually 140 |
+| Native suite (`tools/native-tests.ps1`) | all 735 passed, including the timed tests; 207 s on a busy reference PC, usually 140 |
 | Bounds-checked suite (`tools/ci.ps1 -OnlyChecked`) | passed |
 | Godot smoke, opening, audio and flow | passed; audio (83 s, usually 25; last run before the off-screen change) and flow (278 s, usually 180) ran slow on the reference PC while another Godot window was open |
 | Both web validators | sound |
 | Simulation time and memory, seed 7 to year 1,000, two runs each | 46 s and 46 s against 50 s and 51 s for Phase 5; peak memory about 1,000 MB for both. Phase 6 had 7% fewer villages there |
+
+The diff review then found that a borrower was blamed when the lending village had died out; such a loan now lapses without marking anyone, with a test. The native suite ran again after that fix; the other checks, the six-seed table and the benchmark were measured before it.
 
 New scenario tests are in `sim/tests/sim/counting_test.cpp`. Save and reload, determinism and watched/unwatched parity are covered by the existing suite, which passed.
 
