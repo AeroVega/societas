@@ -19,8 +19,8 @@ Completed sprint reports and capture archives are retired once their behavior li
 
 ## Reports awaiting review
 
+- [A Civilization You Can Understand](a-civilization-you-can-understand.md) introduces progressive disclosure for Mana powers and Acumen choices and a single legible decision loop on World, Place and Generations, with before/after views and a 30-year playthrough check.
 - [The Planet in Your Hand](the-planet-in-your-hand.md) shows the same right drags and camp visit before and after the camera change, plus repeated terrain actions.
-
 - [A First Foothold](a-first-foothold.md) covers the first continent edit and a community's response to rain, with both opening clips.
 
 - [Terrain performance recovery](terrain-recovery.md) compares the same post-#133 world across graphics presets, during edits and on the way down from orbit.

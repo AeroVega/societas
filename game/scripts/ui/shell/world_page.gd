@@ -11,16 +11,21 @@ var _live_watches := {}      # watch record -> end_label
 var _live_acumen: Label
 var _live_challenge: Label
 var _live_flame: Label
+var _slot_decision: VBoxContainer
 var _slot_help: VBoxContainer
 var _slot_motion: VBoxContainer
 var _slot_peoples: VBoxContainer
 var _slot_take_on: VBoxContainer
 var _slot_look_back: VBoxContainer
+var _k_decision := []
 var _k_help := []
 var _k_motion := []
 var _k_peoples := []
 var _k_take_on := []
 var _k_look_back := []
+var _decision_watch := -1
+var _decision_watch_lbl: Label
+var _decision_problem := -1
 var _built_tab := -1
 var _wildlife_planet := -1
 var _wildlife_season := -1
@@ -93,13 +98,22 @@ func _section_keys() -> Array:
 	var plist := _peoples()
 	for p in plist.slice(0, PEOPLES):
 		top_ids.append([int(p["id"]), String(p.get("name", ""))])
-	var k_help := [trouble_sig, war_sig, j.get("can", false) and main.mode_rules().get("earned_jump", false)]
-	var k_motion := [watch_sig, j.get("running", false)]
+	var settled_sig := []
+	for i in range(watches.size() - 1, -1, -1):
+		var w: Dictionary = watches[i]
+		if int(w["state"]) != 0:
+			settled_sig = [int(w.get("record", -1)), int(w["state"]), roundi(float(w.get("judged", -1.0)) * 4.0)]
+			break
+	var k_decision := [shell.guide.visible, int(so.get("season", 0)), floori(float(so.get("mana", 0.0))),
+		int(so.get("acumen", 0)), int(so.get("voice_key", 0)), int(so.get("resource_edits", 0)),
+		main.state.get("paused", false), int(so.get("run_until", 0)), watch_sig, settled_sig, trouble_sig]
+	var k_help := [trouble_sig, war_sig, j.get("can", false) and main.mode_rules().get("earned_jump", false), shell.guide.visible]
+	var k_motion := [watch_sig, j.get("running", false), shell.guide.visible]
 	var k_peoples := [top_ids, plist.size(), so.get("peoples", []).is_empty()]
 	var k_take_on := [main.free_play(), not so.get("promises", {}).is_empty() or not so.get("challenges", {}).is_empty(), so.get("mode", 0)]
 	var k_look_back := [int(so.get("last_weather", -1)) >= 0, not so.get("bowl", {}).is_empty(),
 		_wildlife_ready(so), float(j.get("report_from", -1.0)) >= 0.0]
-	return [_tab(), k_help, k_motion, k_peoples, k_take_on, k_look_back]
+	return [_tab(), k_help, k_motion, k_peoples, k_take_on, k_look_back, k_decision]
 
 
 func key() -> Array:
@@ -110,14 +124,17 @@ func live() -> void:
 	if shell != null and shell._subtitle != null:
 		shell._subtitle.text = subtitle()
 	var so := society()
-	if not _live_watches.is_empty():
+	if not _live_watches.is_empty() or _decision_watch >= 0:
 		for w in so.get("watches", []):
 			if int(w["state"]) == 0:
 				var rec := int(w.get("record", -1))
+				var left_text := "%s left" % seasons(int(w["seasons_left"]))
 				if _live_watches.has(rec):
 					var lbl: Label = _live_watches[rec]
 					if is_instance_valid(lbl):
-						lbl.text = "%s left" % seasons(int(w["seasons_left"]))
+						lbl.text = left_text
+				if rec == _decision_watch and _decision_watch_lbl != null and is_instance_valid(_decision_watch_lbl):
+					_decision_watch_lbl.text = left_text
 	if not _live_peoples.is_empty():
 		for p in so.get("peoples", []):
 			var pid := int(p["id"])
@@ -174,6 +191,10 @@ func build() -> void:
 	_live_acumen = null
 	_live_challenge = null
 	_live_flame = null
+	_decision_watch = -1
+	_decision_watch_lbl = null
+	_decision_problem = -1
+	_slot_decision = null
 	_slot_help = null
 	_slot_motion = null
 	_slot_peoples = null
@@ -186,14 +207,17 @@ func build() -> void:
 	_k_peoples = ks[3]
 	_k_take_on = ks[4]
 	_k_look_back = ks[5]
+	_k_decision = ks[6]
 	if _built_tab == 1:
 		_slot_look_back = _make_slot()
 		_chronicle()
 		return
+	_slot_decision = _make_slot()
 	_slot_help = _make_slot()
 	_slot_motion = _make_slot()
 	_slot_peoples = _make_slot()
 	_slot_take_on = _make_slot()
+	_next_decision()
 	_needs_attention()
 	_being_followed()
 	_the_peoples()
@@ -214,12 +238,20 @@ func update_in_place() -> bool:
 		return true
 	if _slot_help == null:
 		return false
-	if ks[1] != _k_help:
+	if ks[6] != _k_decision:
+		_k_decision = ks[6]
+		_next_decision()
 		_k_help = ks[1]
 		_needs_attention()
-	if ks[2] != _k_motion:
 		_k_motion = ks[2]
 		_being_followed()
+	else:
+		if ks[1] != _k_help:
+			_k_help = ks[1]
+			_needs_attention()
+		if ks[2] != _k_motion:
+			_k_motion = ks[2]
+			_being_followed()
 	if ks[3] != _k_peoples:
 		_k_peoples = ks[3]
 		_the_peoples()
@@ -230,13 +262,28 @@ func update_in_place() -> bool:
 	return true
 
 
+func _next_decision() -> void:
+	_decision_watch = -1
+	_decision_watch_lbl = null
+	_decision_problem = -1
+	if shell.guide.visible:
+		_clear_slot(_slot_decision)
+		_slot_decision.visible = false
+		return
+	var info := ChronicleDecision.populate_world_slot(_slot_decision, main, shell)
+	_decision_watch = int(info.get("watch_record", -1))
+	_decision_watch_lbl = info.get("end_label", null) as Label
+	_decision_problem = int(info.get("problem_id", -1))
+
+
 func _needs_attention() -> void:
 	var so := society()
 	var j: Dictionary = so.get("jump", {})
 	var earned: bool = main.mode_rules().get("earned_jump", false) and j.get("can", false)
-	var troubles: Array = so.get("problems", []).filter(func(p): return int(p["stage"]) in [1, 2] and int(p.get("quiet", 0)) == 0)
+	var troubles: Array = so.get("problems", []).filter(func(p):
+		return int(p["stage"]) in [1, 2] and int(p.get("quiet", 0)) == 0 and int(p["id"]) != _decision_problem)
 	troubles.sort_custom(func(a, b): return [int(a["stage"]), float(a["people"])] > [int(b["stage"]), float(b["people"])])
-	var box := _slot_section(_slot_help, "Needs attention")
+	var box := _slot_section(_slot_help, "Also needs attention" if _decision_problem >= 0 else "Needs attention")
 	if earned:
 		box.add_child(focus_choice("%d years are yours to let pass" % int(j.get("years", 30)),
 			"A change you made met its goal", "Ready", func(): shell.open("generations", {}), ShellTheme.ACCENT))
@@ -251,7 +298,11 @@ func _needs_attention() -> void:
 			func(): main.travel.to_land(at, "War" if war else "Raiders may come"), ShellTheme.LOSS))
 	if troubles.is_empty():
 		if box.get_child_count() == 1:
-			box.add_child(small("No community is in trouble right now. Click any village on the map to visit it."))
+			if _slot_decision != null and _slot_decision.visible:
+				_clear_slot(_slot_help)
+				_slot_help.visible = false
+			else:
+				box.add_child(small("No community is in trouble right now. Click any village on the map to visit it."))
 		return
 	var worst_by_problem := {}
 	for g in main.sim.get_trouble_groups():
@@ -292,12 +343,12 @@ func _trouble(p: Dictionary, worst := {}) -> Control:
 
 func _being_followed() -> void:
 	_live_watches.clear()
-	var open_ones: Array = society().get("watches", []).filter(func(w): return int(w["state"]) == 0)
+	var open_ones: Array = society().get("watches", []).filter(func(w): return int(w["state"]) == 0 and int(w.get("record", -1)) != _decision_watch)
 	if open_ones.is_empty():
 		_clear_slot(_slot_motion)
 		_slot_motion.visible = false
 		return
-	var box := _slot_section(_slot_motion, "Being followed")
+	var box := _slot_section(_slot_motion, "Also being followed" if _decision_watch >= 0 else "Being followed")
 	for w in open_ones.slice(-3):
 		var b := link_row(act_at(w, String(main.sim.get_group(int(w["group"])).get("place", ""))),
 			String(w["goal"]), "%s left" % seasons(int(w["seasons_left"])), func(): shell.open("generations", {}), ShellTheme.ACCENT)

@@ -220,6 +220,7 @@ func _watch() -> void:
 	if at == 0:
 		box.add_child(focus_choice(deed(String(latest["what"]), String(_g.get("place", ""))),
 			said, end, func(): shell.open("generations", {}), ShellTheme.ACCENT))
+		ChronicleDecision.add_outcome_links(box, main, int(_g["id"]), float(latest.get("began", -1.0)), int(latest.get("record", -1)), true)
 		var row := HBoxContainer.new()
 		row.add_theme_constant_override("separation", 6)
 		var running: bool = int(society().get("run_until", 0)) == TimeNote.RESULT and not main.state.get("paused", false)
@@ -235,6 +236,7 @@ func _watch() -> void:
 	else:
 		box.add_child(link_row(deed(String(latest["what"]), String(_g.get("place", ""))),
 			said, end, func(): shell.open("generations", {}), verdict_colour(latest)))
+		ChronicleDecision.add_outcome_links(box, main, int(_g["id"]), float(latest.get("began", -1.0)), int(latest.get("record", -1)), false)
 
 
 # What they know: what they use, what they leave be and why, and what their trouble drives them to try.
@@ -399,7 +401,11 @@ func _actions() -> void:
 			box.add_child(plan_choice(pick["plan"], pick["why"], site))
 	box.add_child(link_row("More land changes", "Forest, ore, salt, fish, soil and wild kinds", "",
 		func(): shell.open("land", {"group": int(_g["id"]), "direction": dir})))
-	box.add_child(link_row("Help its people", "Great People, rites and projects",
+	var ac_plan := ChronicleCatalogue.acumen_plan(main, society(), _g)
+	var ac_ready := (ac_plan["ready"] as Array).size()
+	var ac_sub := "%d fitting choices ready here · Great People, rites and projects" % ac_ready if ac_ready > 0 else (
+		"Early rites and Great People · %s" % ChronicleCatalogue.earn_acumen_hint(society()) if not main.free_play() and int(society().get("acumen", 0)) == 0 else "Great People, rites and projects")
+	box.add_child(link_row("Help its people", ac_sub,
 		"" if main.free_play() else acumen_from(society()),
 		func(): main.ui.part2.open_acumen_at(int(_g["id"]), -1),
 		ShellTheme.ACUMEN if int(society().get("acumen", 0)) >= cheapest(society()) else ShellTheme.LOSS))

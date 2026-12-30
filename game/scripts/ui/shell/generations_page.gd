@@ -173,6 +173,7 @@ func _done(box: Control) -> void:
 		else:
 			left_lbl.visible = false
 			result(w, col)
+		ChronicleDecision.add_outcome_links(col, main, int(w["group"]), float(w.get("began", -1.0)), target_rec, int(w["state"]) == 0)
 		var id := int(w["group"])
 		if not main.sim.get_group(id).is_empty():
 			var back_place := ShellTheme.button("Return to %s" % String(w["place"]), func(): shell.open_place(id, true, true), "QuietButton")
@@ -242,6 +243,7 @@ func _watch(w: Dictionary) -> Control:
 			box.add_child(small(String(w["caveat"]), ShellTheme.ACUMEN))
 	else:
 		result(w, box)
+	ChronicleDecision.add_outcome_links(box, main, int(w["group"]), float(w.get("began", -1.0)), int(w.get("record", -1)), at == 0)
 	var id := int(w["group"])
 	if not g.is_empty():
 		var visit := ShellTheme.button("Visit %s" % String(w["place"]), func(): shell.open_place(id, true, true), "QuietButton")
