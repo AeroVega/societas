@@ -16,7 +16,7 @@ extends Node
 
 signal finished          # the first people are met: their name and the choice of a mode come next
 
-enum { IDLE, WAITING, ROUND, DOWN, REST, ASK }
+enum { IDLE, WAITING, ROUND, DOWN, REST }
 
 const FASTER := 3.0
 const DIP := 0.45            # seconds to dark, and back (a skip; reduced motion)
@@ -64,7 +64,6 @@ var _looked := 0.0           # at rest: how long the land has been looked at sin
 var _turned := ""            # why a saved change was taken back
 var _saved := -1             # the last chapter come to rest at: a new one is kept as the autosave
 var _landed := false         # the camera is on its way to the homeland, and what stands there shows
-var _offers: Array = []      # what nature leaves open before the first camps, still to be asked
 
 # The journey holds the view: the camera, the clock and what stands on the land are its own.
 var playing: bool:
@@ -115,7 +114,7 @@ func end_myr() -> float:
 
 # Whether the ground the camera is over is still before the first people: nothing they made shows.
 func before_people() -> bool:
-	return playing and mode != ASK and not _landing()
+	return playing and not _landing()
 
 
 func _landing() -> bool:
@@ -242,7 +241,7 @@ func stop() -> void:
 # --- What the player asks for ------------------------------------------------------------------
 
 func toggle_pause() -> void:
-	if not playing or mode == WAITING or mode == ASK:
+	if not playing or mode == WAITING:
 		return
 	paused = not paused
 	hud.sync()
@@ -251,10 +250,6 @@ func toggle_pause() -> void:
 # The keys while the journey holds the view. Stopped, the cancel key opens the menu (to save, load or
 # leave); moving, it ends the film.
 func key(event: InputEvent) -> void:
-	if hud.asking():
-		if Controls.pressed(event, "pause") or Controls.pressed(event, "cancel"):
-			leave_alone()
-		return
 	if Controls.pressed(event, "pause"):
 		toggle_pause()
 	elif Controls.pressed(event, "speed_up"):
@@ -626,77 +621,24 @@ func _drift(delta: float) -> void:
 
 
 func _meet_them() -> void:
-	_offers = _open_offers()
-	_ask_next()
+	for o in _open_offers():
+		_decline(o[0])
+	main.globe.set_life_marker(Vector3.UP, 0.0, 1.0)
+	_leave_view()
+	main.rig.fly_to(chapter_now()["place"], main.LAND_DIST, 1.6)
+	finished.emit()
 
 
 # --- What nature leaves open ------------------------------------------------------------------------
 
-# Before the first camps are named, up to three things may still go one way or another (state
-# "eon": a herd that could cross in the ice age, the range of the nearest herd, one more wild
-# lineage that could live on near the camps). Each is asked once; left alone, nature decides.
+# Clears any pending pre-play offers (glaciation, herd passage, refuge) so nature decides.
 func _open_offers() -> Array:
 	var eon: Dictionary = main.state.get("eon", {})
 	var out := []
-	for id in ["glaciation", "herd", "refuge"]:
+	for id in ["refuge", "glaciation", "herd"]:
 		if not (eon.get(id, {}) as Dictionary).is_empty():
 			out.append([id, eon[id]])
 	return out
-
-
-func _ask_next() -> void:
-	if _offers.is_empty():
-		hud.close_card()
-		main.globe.set_life_marker(Vector3.UP, 0.0, 1.0)
-		_leave_view()
-		main.rig.fly_to(chapter_now()["place"], main.LAND_DIST, 1.6)
-		finished.emit()
-		return
-	mode = ASK
-	main.rig.release()
-	main.sun_hold = Vector3.ZERO
-	var id: String = _offers[0][0]
-	var o: Dictionary = _offers[0][1]
-	var radius: float = main.state["params"]["radius_km"]
-	var where: Vector3 = o["to"] if id == "glaciation" else o["direction"]
-	var reach := 380.0 if id == "glaciation" else float(o["radius_km"])
-	main.globe.set_life_marker(where, reach, radius, Palette.LIFE_RING)
-	main.rig.fly_to(where, clampf(reach * 4.2 / radius, 0.09, 1.4), 2.6)
-	match id:
-		"glaciation":
-			hud.ask("The great glaciation", Game.sentence(String(o["name"])),
-				"The sea falls as ice gathers. A shelf joins two shores, and this herd could cross before the sea returns. The ring marks the far shore; only suitable ground there can keep them.",
-				[["Help the herd cross", "", func(): _settle("The herd crossed, and stayed when the sea rose again.", func(): main.sim.glaciation(true))]], leave_alone)
-		"herd":
-			var options := []
-			for change in [1, -1]:
-				options.append(["%s (%d km)" % ["Open a passage" if change > 0 else "Close a passage", roundi(float(o["radius_km"]) * (1.0 + change * 0.5))], "",
-					func(): _settle("The herd's range has changed.", func(): main.sim.herd_passage(change))])
-			hud.ask("The last migration", Game.sentence(String(o["name"])),
-				"The nearest wild herd ranges up to %d km from here. Open a passage to new grazing, or close one and keep it near." % roundi(float(o["radius_km"])), options, leave_alone)
-		"refuge":
-			var options := []
-			for option in o["options"]:
-				options.append([Game.sentence(String(option["name"])), "%s. If people ever tame it: %s." % [Game.sentence(String(option["wild"])), option["role"]],
-					func(): _settle("Wild %s lives on near the first camps." % option["name"], func(): main.sim.choose_refuge(option["kind"]))])
-			hud.ask("A refuge near the first camps", "Room for one more lineage",
-				"One more wild lineage could live on here as the climate shifts. Shelter one, or leave the land as it is. Only suitable ground within %d km can support it." % int(o["radius_km"]), options, leave_alone)
-
-
-func _settle(words: String, order: Callable) -> void:
-	if _offers.is_empty():
-		return
-	order.call()
-	_offers.pop_front()
-	main.ui.flash(words)
-	_ask_next()
-
-
-func leave_alone() -> void:
-	if _offers.is_empty():
-		return
-	_decline(_offers.pop_front()[0])
-	_ask_next()
 
 
 func _decline(id: String) -> void:

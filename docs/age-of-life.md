@@ -60,9 +60,7 @@ The journey runs from the world as it was made to the first people without askin
 
 The words are a chapter's age, name and place, which come when the camera has arrived, and one line under them in a fixed place. While the camera flies, the line says what is being looked at, in the close views too. At the chapter's end it says why the age was what it was. A line is left up for as long as it takes to read (1.2 s and a third of a second a word, at least 3 s), in real seconds, so three times the speed does not hurry it: a line that comes due while another is still being read waits, and only the latest waits. A pause holds everything.
 
-Until December 2026 each chapter stopped and offered the worldbuilding tools. The player now shapes the planet before the age of life only. The simulation still holds the rules for shaping an age (`ages::tool_rule`, `RestoreAge`), so a world saved with changes in it plays on with them; if such a change leaves no way on, the age is put back as it was and the film says so.
-
-**What nature leaves open.** Before the first camps are named, up to three questions can come up: a herd that could cross in a glaciation, how far the nearest herd ranges, and one more wild lineage that could live on near the camps. Each is asked once, and left alone, nature decides.
+Until December 2026 each chapter stopped and offered the worldbuilding tools. The player now shapes the planet before the age of life only. The simulation still holds the rules for shaping an age (`ages::tool_rule`, `RestoreAge`), so a world saved with changes in it plays on with them; if such a change leaves no way on, the age is put back as it was and the film says so. At the end of the first people chapter, the journey goes straight to naming them and choosing a mode; any pending pre-play offers (glaciation, herd passage, refuge) are left to nature.
 
 ## Getting through it
 
@@ -90,7 +88,7 @@ Skipped, sped up, watched, paused, saved or loaded: a journey nobody edits ends 
 
 | File | What it does |
 | --- | --- |
-| `life_journey.gd` | The director: which chapter, which of its modes (waiting, circling, coming down, at rest, asking), the player's requests. It reads `state.journey` and `state.eon.chapters` and never runs ahead of them |
+| `life_journey.gd` | The director: which chapter, which of its modes (waiting, circling, coming down, at rest), the player's requests. It reads `state.journey` and `state.eon.chapters` and never runs ahead of them |
 | `life_passages.gd` | Where the camera goes at each kind of chapter, how fast the years pass on the way, and the light |
 | `life_flight.gd` | A flight as a smooth course over the drawn land, laid out before it is flown: speed, heading (one smooth curve; the forest keeps its own, `keep_from`), lean, and clearance of the ground ahead |
 | `life_stage.gd` | Shows the close views: prepares the next one beside the game, sweeps it in and out, and says when the planet need not be drawn |
@@ -99,7 +97,7 @@ Skipped, sped up, watched, paused, saved or loaded: a journey nobody edits ends 
 | `life_scene.gd` | What every scene is built with: shots with their own set, light and camera, and the ground, water, plants, animals and rocks |
 | `life_scenes/` | The scenes. `life_makers.gd` holds the seven camps of the first people, `life_landfall.gd` the way from the sea to the shore |
 | `life_grazer.gd`, `life_people.gd` | The grazers and the first people: skeletons posed every frame (`life_bones.gd`), with no animation files. A grazer's feet stay where they are set down |
-| `life_hud.gd` | The words and how long they stay, the thread of chapters, the last choices |
+| `life_hud.gd` | The words and how long they stay, and the thread of chapters |
 
 *Fast camera, fast time; slow camera, intimate time.* Round the planet hundreds of millions of years go by, low over the land a few, and at the place itself none.
 
