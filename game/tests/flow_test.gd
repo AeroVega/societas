@@ -2670,6 +2670,11 @@ func _check_street(view: SocietyView) -> void:
 	_check(int(fast.condition) == StreetLife.Condition.LEAN and float(fast.high_water) == 0.0, "years a second show only the standing states")
 	street.reading = actual
 	street.set_scene(gid, layout, float(main.state.params.radius_km), true)
+	# After a load the land comes in finer under them: they are stood on it again, paused or not.
+	var stood := street._stood_on[0]
+	street._stood_on[0] = stood + 5.0
+	await _wait_for(func(): return absf(street._stood_on[0] - stood) < 1.0, 5.0)
+	_check(absf(street._stood_on[0] - stood) < 1.0, "when the land under them moves they are set out on it again")
 	main.rig.frame(layout.site, 0.01, 0.0, deg_to_rad(40.0))
 	await _wait_for(func(): return street.focus < 0, 5.0)
 	_check(street.focus < 0 and street.folk == 0, "from farther off the place goes back to its plain walkers")

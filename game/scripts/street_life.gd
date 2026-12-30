@@ -24,6 +24,7 @@ const SQUARE_STEP := 2.5
 const STREET_STEP := 6.0
 const WATER_CELL := 6.0
 const MOST := 72
+const LOOKED_AT: PackedVector2Array = [Vector2.ZERO, Vector2(45, 0), Vector2(-45, 0), Vector2(0, 45), Vector2(0, -45)]
 const COMING_S := 6.0          # a change of crew is over by then
 
 const P := StreetFolk.Pose
@@ -61,6 +62,7 @@ var _east: Vector3
 var _north: Vector3
 var _up: Vector3
 var _m: float                  # a metre, in planet radii
+var _stood_on := PackedFloat64Array()
 var _r0 := 1.0
 var _biome := 8
 var _net: AStar2D
@@ -143,7 +145,8 @@ func update(delta: float) -> bool:
 	if gid < 0:
 		clear()
 		return false
-	var moving: bool = drive >= 0.0 or (not main.state.get("paused", true) and not UiMotion.reduced())
+	var running: bool = drive >= 0.0 or not main.state.get("paused", true)
+	var moving: bool = drive >= 0.0 or (running and not UiMotion.reduced())
 	var step := drive if drive >= 0.0 else minf(delta, 0.1)
 	if moving:
 		_clock += step
@@ -153,7 +156,7 @@ func update(delta: float) -> bool:
 	var arrived := gid != focus
 	if arrived or _poll <= 0.0:
 		_poll = POLL_S
-		_look(gid, layout, arrived, moving, km)
+		_look(gid, layout, arrived, running, moving, km)
 	if focus < 0:
 		return false
 	var anchor: Vector3 = main.rig.world_origin
@@ -199,30 +202,33 @@ func _nearest(places: PlacesView, km: float) -> int:
 	return best if least < reach else -1
 
 
-# Asks what the people are living through, and sets the scene again when that has changed.
-func _look(gid: int, layout: Dictionary, arrived: bool, moving: bool, km: float) -> void:
+# Asks what the people are living through, and sets the scene again when that has changed. With reduced motion time
+# runs while nobody moves: the scene then changes at once, but no more often.
+func _look(gid: int, layout: Dictionary, arrived: bool, running: bool, moving: bool, km: float) -> void:
 	var got: Dictionary = main.sim.get_street_readings(PackedInt32Array([gid]))
 	if not got.has(gid):
 		clear()
 		return
-	var next := shown_at(got[gid], main.speed_years_per_second() if moving and drive < 0.0 else 0.0)
+	var next := shown_at(got[gid], main.speed_years_per_second() if running and drive < 0.0 else 0.0)
 	var key := key_of(next)
 	var town: Dictionary = layout["street"]
 	var moved: bool = _town.is_empty() or not arrived and (town.site != _town.site or absf(float(town.age) - float(_town.age)) > 0.12 * maxf(float(_town.age), 1.0))
 	# Time stopped with the old crew still on its way off: show how things stand, not the change half made.
 	var halfway := not moving and _clock - _set_at < COMING_S
-	if not arrived and key == _shown and not moved and not halfway:
+	# The land under it comes in finer after a load or a long flight, and people set out on the coarse land would stand in it.
+	var shifted := not arrived and _ground_moved()
+	if not arrived and key == _shown and not moved and not halfway and not shifted:
 		reading = next
 		return
 	var blow := int(next.condition) == Condition.STRUCK
-	if not arrived and moving and not blow and _since < DWELL_S:
+	if not arrived and running and not blow and not shifted and _since < DWELL_S:
 		return
 	focus = gid
 	_town = town
 	reading = next
 	_shown = key
 	_since = 0.0
-	set_scene(gid, layout, km, arrived or moved or not moving)
+	set_scene(gid, layout, km, arrived or moved or shifted or not moving)
 
 
 # What is drawn of a reading at a pace of so many years a second. Faster than a year a second a season's blow
@@ -283,6 +289,7 @@ func set_scene(gid: int, layout: Dictionary, km: float, at_once: bool) -> void:
 	_wet_ground = PackedVector2Array()
 	_r0 = 1.0
 	_r0 = 1.0 + _heights(PackedVector2Array([Vector2.ZERO]))[0] * _m
+	_stood_on = _heights(LOOKED_AT)
 	_net = _streets(layout)
 	var s := _spots(gid, layout)
 	var r := reading
@@ -319,6 +326,15 @@ func _spot(dir: Vector3) -> Vector2:
 
 
 # The ground's height at each spot as it is drawn, in metres over the site's own.
+# Whether the land the scene was set on has changed since, looked at under the square and round it.
+func _ground_moved() -> bool:
+	var now := _heights(LOOKED_AT)
+	for i in now.size():
+		if absf(now[i] - _stood_on[i]) > 0.1:
+			return true
+	return false
+
+
 func _heights(at: PackedVector2Array) -> PackedFloat64Array:
 	var dirs := PackedVector3Array()
 	for p in at:
@@ -600,7 +616,11 @@ func _flooded(s: Dictionary, n: int) -> void:
 	var out := (high as Vector2).normalized()
 	var camp := roundi(n * 0.30)
 	for i in camp:
-		var p: Vector2 = high + Vector2.from_angle(TAU * _r(i, 107)) * (1.5 + 5.5 * sqrt(_r(i, 109)))
+		var p: Vector2 = high
+		for turn in 8:
+			p = high + Vector2.from_angle(TAU * _r(i + 31 * turn, 107)) * (1.5 + 5.5 * sqrt(_r(i + 31 * turn, 109)))
+			if not _taken(p, 0.7) and not _on_plot(p, 5.0) and not _in_close(p):
+				break
 		var toward: Vector2 = (wet[0][0] as Vector2) - p
 		if i % 4 == 0:
 			_stand(p, P.BECKON, toward.angle())
@@ -711,7 +731,9 @@ func _wreck(s: Dictionary, homes: int, amount: float) -> Array:
 		var heap := _open(9, 283, 8.0, 15.0)
 		hurt.append([heap, (-heap).angle()])
 		for i in 5:
-			_put(["deadwood/trunk", "cargo/timber_local", "deadwood/driftwood"][i % 3], heap + Vector2.from_angle(TAU * _r(i, 293)) * (0.8 + 0.7 * i), TAU * _r(i, 307), 0.85)
+			var at := heap + Vector2.from_angle(TAU * _r(i, 293)) * (0.8 + 0.7 * i)
+			if not _taken(at, 1.6):
+				_put(["deadwood/trunk", "cargo/timber_local", "deadwood/driftwood"][i % 3], at, TAU * _r(i, 307), 0.85)
 	for i in homes:
 		var d := _door(s, int(_r(i, 251) * (s.doors as Array).size()))
 		if hurt.has(d):
@@ -728,6 +750,16 @@ func _wreck(s: Dictionary, homes: int, amount: float) -> Array:
 func _on_plot(p: Vector2, room: float) -> bool:
 	for i in int(_town.lived):
 		if p.distance_to(Vector2(_town.homes[i * TownDresser.STRIDE], _town.homes[i * TownDresser.STRIDE + 1])) < room:
+			return true
+	return false
+
+
+# Inside the fence of a garden or a paddock.
+func _in_close(p: Vector2) -> bool:
+	for i in (_town.closes as PackedFloat32Array).size() / TownDresser.STRIDE:
+		var o := i * TownDresser.STRIDE
+		var from := (p - Vector2(_town.closes[o], _town.closes[o + 1])).rotated(-_town.closes[o + 2])
+		if absf(from.x) < 6.6 and absf(from.y) < 6.6:
 			return true
 	return false
 

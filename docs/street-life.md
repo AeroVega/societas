@@ -55,10 +55,11 @@ The simulation knows villages, not villagers. What it does not know is chosen fo
 
 ## Time, motion and distance
 
-- The people move only while time runs. Paused, everything holds still and the posture and props still tell the state. *Reduce motion* does the same with time running.
+- The people move only while time runs. Paused, everything holds still and the posture and props still tell the state. *Reduce motion* does the same with time running: a change of condition is then a cut, never oftener than every three seconds.
 - When the condition changes, the old crew leaves over about four seconds and the new one comes out of its doors. If time stops halfway, the new scene is shown at once, because warnings and crises pause play as they arrive.
 - A scene stands at least three seconds, except that a blow cuts in.
 - Faster than a year a second a season's flood lasts a fraction of a second, so only ordinary, thriving and lean are shown.
+- After a load or a long flight the land comes in finer over a few seconds. The scene looks at the ground under it four times a second and is set out again when that has moved.
 - One place at a time, within 0.9 km (times the preset's range scale). Beyond that, and at every other place, the plain walkers of `town_activity_view.gd` go on as before. Carts keep carrying what `TownFlow` says moved, now along the streets at the place in focus.
 
 ## Adding a sign
