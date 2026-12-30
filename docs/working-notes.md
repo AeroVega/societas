@@ -253,6 +253,7 @@ Traps that have each cost someone a wasted round of work, for anyone changing or
 - **A capture whose views match nothing can hang on quitting** right after it loads, and holds the GPU lock until it is closed (once, December 28, not explained). Check `-Only` first: from Bash, `-Only "a,b"` is one name, not two.
 - One cold benchmark run stood still for eight minutes after `planet_ready`, before the age of life. It did not happen again in seven more runs, cold ones among them. Not explained: `_enter_part2` in `benchmark.gd` waits without a limit, and would wait for ever if a time jump began and ended within one long frame.
 - **What a new planet costs.** The film waits for the planet's chart (`relief_chart`: 6.3 million points, about 4 s of processor time). To see it as CI does, start Godot with `ProcessorAffinity = 0xF`. `thread_local` is a function call on MinGW and `std::floor` a library call: keep both out of what runs for every point.
+- Build scroll lists with `ShellTheme.scroller()`. A `ScrollContainer` that shows and hides its bar changes its own width, which re-wraps its labels, which report their height a step late: at one height the bar and the text chase each other inside a single frame until the message queue fills and Godot dies with signal 11. It happened on loading a save with the World panel open. The dump counts over a million calls on freed objects and names no script; counting each control's layout signals from a driver script (`sort_children`, `resized`) showed the loop.
 
 ## Blender
 

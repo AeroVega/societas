@@ -37,8 +37,7 @@ func _ready() -> void:
 	add_child(box)
 	box.add_child(UiTheme.heading("Options", ShellTheme.TITLE))
 	box.add_child(GildedOrnament.divider("arc"))
-	var scroll := ScrollContainer.new()
-	scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
+	var scroll := ShellTheme.scroller()
 	scroll.follow_focus = true
 	var grid := GridContainer.new()
 	grid.columns = 2

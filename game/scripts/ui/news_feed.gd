@@ -49,8 +49,7 @@ func setup(main_node: Node) -> void:
 	_toggle.focus_mode = Control.FOCUS_ALL
 	head.add_child(_toggle)
 
-	_scroll = ScrollContainer.new()
-	_scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
+	_scroll = ShellTheme.scroller()
 	_scroll.size_flags_vertical = Control.SIZE_EXPAND_FILL
 	_scroll.custom_minimum_size = Vector2(0, 170)
 	_box.add_child(_scroll)

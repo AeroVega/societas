@@ -89,8 +89,7 @@ func _ready() -> void:
 	_status.add_theme_color_override("font_color", UiTheme.ACCENT)
 	add_child(_status)
 
-	var scroll := ScrollContainer.new()
-	scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
+	var scroll := ShellTheme.scroller()
 	scroll.custom_minimum_size.y = clampf(view.y - 430.0, 160.0, 800.0)
 	add_child(scroll)
 	var cols := HBoxContainer.new()

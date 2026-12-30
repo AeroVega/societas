@@ -148,8 +148,7 @@ func _ready() -> void:
 	_lesson = UiTheme.note("")
 	_custom_box.add_child(_lesson)
 
-	var scroll := ScrollContainer.new()
-	scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
+	var scroll := ShellTheme.scroller()
 	scroll.follow_focus = true
 	_custom_box.add_child(scroll)
 	_scroll = scroll

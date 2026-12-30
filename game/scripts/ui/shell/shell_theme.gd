@@ -321,6 +321,16 @@ static func row_button(content: Control, callback: Callable, spoken_name: String
 	return b
 
 
+# A list that scrolls down. The bar's room is kept while it is hidden: with AUTO, showing the bar narrows
+# the text, a line wraps, the bar goes again, and wrapped labels report their height a step late, so the
+# two chased each other within one frame until the game died. tools/ci.ps1 keeps every list built here.
+static func scroller() -> ScrollContainer:
+	var scroll := ScrollContainer.new()
+	scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
+	scroll.vertical_scroll_mode = ScrollContainer.SCROLL_MODE_RESERVE
+	return scroll
+
+
 # A dialog's inside: what it says scrolls if the window is too short, and the
 # buttons at its foot stay in view. Returns [the middle, the foot].
 static func dialog(panel: PanelContainer, width: float) -> Array:
@@ -329,8 +339,7 @@ static func dialog(panel: PanelContainer, width: float) -> Array:
 	var column := VBoxContainer.new()
 	column.add_theme_constant_override("separation", 18)
 	panel.add_child(column)
-	var scroll := ScrollContainer.new()
-	scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
+	var scroll := scroller()
 	scroll.follow_focus = true
 	column.add_child(scroll)
 	var middle := VBoxContainer.new()

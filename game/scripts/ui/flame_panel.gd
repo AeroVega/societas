@@ -10,7 +10,7 @@ var main: Node
 var _art := Art.new()
 var _calendar := preload("res://scripts/ui/two_futures.gd").new()
 var _guide := UiTheme.note("")
-var _list := ScrollContainer.new()
+var _list := ShellTheme.scroller()
 var _rows := VBoxContainer.new()
 var _report := UiTheme.note("")
 var _action: Button
@@ -51,7 +51,6 @@ func setup(game: Node) -> void:
 	add_child(_guide)
 	add_child(_list)
 	_list.custom_minimum_size.y = 72
-	_list.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
 	_rows.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	_list.add_child(_rows)
 	add_child(_report)
