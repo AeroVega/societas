@@ -16,7 +16,7 @@ enum { BRUSH, PATH, PLACE, AIM, PULL }
 
 # A page of the toolbox -> its tools, in the order of the number keys.
 const PAGES := {
-	"land": ["raise", "smooth", "roughen", "flatten", "move", "valley", "ridge", "plateau", "weather"],
+	"land": ["raise", "smooth", "roughen", "flatten", "move", "valley", "ridge", "plateau", "weather", "lower"],
 	"water": ["river", "basin", "strait", "bridge", "delta"],
 	"climate": ["warmer", "cooler", "wetter", "drier", "lift", "paler", "darker", "natural"],
 	"geology": ["volcano", "plume", "age", "push", "split", "weld", "range", "rift"],
@@ -26,10 +26,11 @@ const PAGES := {
 
 # name, gesture, its settings (the first is its size, the second its strength), what it does.
 const TOOLS := {
-	"raise": ["Raise", BRUSH, ["size", "raise_m", "edge"], "Left-drag raises the land, right-drag lowers it. Hold still to keep building."],
-	"smooth": ["Smooth", BRUSH, ["size", "smooth", "edge"], "Left-drag wears roughness away, right-drag brings it back."],
-	"roughen": ["Roughen", BRUSH, ["size", "roughen_m", "edge"], "Left-drag breaks the land into hills, right-drag smooths it."],
-	"flatten": ["Flatten", BRUSH, ["size", "flatten", "edge", "level_m"], "Levels the land to the height where you press. Right-click a place to keep its height, or set one below."],
+	"raise": ["Raise", BRUSH, ["size", "raise_m", "edge"], "Left-click or drag to raise the land."],
+	"lower": ["Lower", BRUSH, ["size", "raise_m", "edge"], "Left-click or drag to lower the land."],
+	"smooth": ["Smooth", BRUSH, ["size", "smooth", "edge"], "Left-click or drag to smooth the land."],
+	"roughen": ["Roughen", BRUSH, ["size", "roughen_m", "edge"], "Left-click or drag to break the land into hills."],
+	"flatten": ["Flatten", BRUSH, ["size", "flatten", "edge", "level_m"], "Levels the land to the height where you press. Shift-left-click a place to keep its height, or set one below."],
 	"move": ["Move", BRUSH, ["size"], "Drag the land itself: coasts and ranges slide with the pointer."],
 	"valley": ["Valley", PATH, ["valley_km", "valley_m"], "Draw its course. The floor falls all the way, so water can follow it."],
 	"ridge": ["Ridge", PATH, ["ridge_km", "ridge_m"], "Draw its crest. It parts the waters, and rain falls on the side the wind meets."],
@@ -127,7 +128,7 @@ const INFLUENCES := {"warmer": 0, "cooler": 1, "wetter": 2, "drier": 3, "lift": 
 const COLOURS := {"paler": 0, "darker": 1, "natural": 2}
 # Which of the ages' tools (sim/ages.h AgeTool) each tool of the hand is.
 const AGE_TOOLS := {
-	"raise": "ground", "smooth": "ground", "roughen": "ground", "flatten": "ground", "move": "ground",
+	"raise": "ground", "lower": "ground", "smooth": "ground", "roughen": "ground", "flatten": "ground", "move": "ground",
 	"valley": "path", "ridge": "path", "river": "path", "strait": "path", "bridge": "path",
 	"plateau": "area", "weather": "area", "basin": "area", "delta": "area",
 	"warmer": "influence", "cooler": "influence", "wetter": "influence", "drier": "influence", "lift": "influence",
@@ -147,13 +148,12 @@ var main: Node
 var tool := ""                  # what is in the hand ("" for nothing)
 var page := "land"              # the page whose tools the number keys pick
 var values := {}                # setting -> value
-var flipped := false            # X: the buttons swapped; for riches, takes away instead of adding
+var flipped := false            # Resource removal only
 var sample_level := true        # Flatten: to the height where the stroke began
 var minerals: Array = []        # [{good, name}]
 var wild_kinds: Array = []
 var points := PackedVector3Array()   # the path or the pull being drawn
 var hover := Vector3.ZERO       # where the pointer is on the globe
-var _opposite := false
 var _open := false              # a gesture is under way
 var _layer_before := -1         # the layer the plate map took the place of, put back with the tool
 var _last := Vector3.ZERO
@@ -295,23 +295,20 @@ func step(which: int, up: bool, factor := 1.12) -> bool:
 	return true
 
 
+const PAIRS := {"raise": "lower", "lower": "raise", "smooth": "roughen", "roughen": "smooth"}
+
+
 func flip() -> void:
-	if tool == "raise" or tool == "smooth" or tool == "roughen" or tool in RESOURCE_KIND:
+	if tool in PAIRS:
+		take(PAIRS[tool])
+	elif tool in RESOURCE_KIND:
 		flipped = not flipped
 		changed.emit()
 
 
-func raise_click() -> String:
-	return "Right-click" if flipped else "Left-click"
-
-
-# What X would make of the tool, in words ("" when it has no other way).
 func flip_text() -> String:
-	match tool:
-		"raise":
-			return "Left-drag lowers, right-drag raises" if flipped else "Left-drag raises, right-drag lowers"
-		"smooth", "roughen":
-			return "Left-drag %s, right-drag %s" % (["roughens", "smooths"] if flipped == (tool == "smooth") else ["smooths", "roughens"])
+	if tool in PAIRS:
+		return "Left button: " + String(TOOLS[tool][0])
 	if tool == "soil":
 		return "Turns richer into poorer" if flipped else "As set below"
 	if tool in RESOURCE_KIND:
@@ -321,24 +318,19 @@ func flip_text() -> String:
 
 # --- The pointer ---------------------------------------------------------------------
 
-# Whether the hand wants this press: `opposite` is the right button.
-func press(at: Vector3, opposite: bool) -> bool:
+func sample_height(at: Vector3) -> void:
+	set_value("level_m", main.sim.ground_height_m(at) - _sea())
+
+
+# Only left presses reach the hand. The selected tool owns the whole stroke.
+func press(at: Vector3) -> bool:
 	if tool == "" or main.locked():
 		return false
-	if opposite:
-		if tool == "flatten":
-			# The right button reads a height and keeps it.
-			if at != Vector3.ZERO:
-				set_value("level_m", main.sim.ground_height_m(at) - _sea())
-			return true
-		if gesture(tool) != BRUSH or tool == "move":
-			return false
 	abort()
 	if at == Vector3.ZERO:
 		return true
 	_open = true
-	_opposite = opposite != (flipped and tool not in RESOURCE_KIND)
-	if tool == "raise" and not _opposite:
+	if tool == "raise":
 		raising.emit(at)
 	_last = at
 	match gesture(tool):
@@ -440,11 +432,8 @@ func working() -> bool:
 # --- Orders ----------------------------------------------------------------------------
 
 func _dab(at: Vector3, share: float) -> void:
-	var how := tool
-	if _opposite:
-		how = {"raise": "lower", "smooth": "roughen", "roughen": "smooth"}.get(tool, tool)
 	var strength := share
-	match how:
+	match tool:
 		"raise", "lower":
 			strength *= float(values["raise_m"])
 		"roughen":
@@ -453,7 +442,7 @@ func _dab(at: Vector3, share: float) -> void:
 			strength = 1.0 - pow(1.0 - minf(values["smooth"], 0.98), share)
 		"flatten":
 			strength = 1.0 - pow(1.0 - minf(values["flatten"], 0.98), share)
-	main.sim.shape("sculpt", {"act": SCULPT[how], "at": at, "radius_km": values["size"], "strength": strength,
+	main.sim.shape("sculpt", {"act": SCULPT[tool], "at": at, "radius_km": values["size"], "strength": strength,
 		"hardness": values["edge"], "level": _level})
 	_last = at
 	_last_ms = Time.get_ticks_msec()
@@ -632,7 +621,7 @@ func preview_text(at: Vector3) -> String:
 	var above: float = sim.ground_height_m(at) - _sea()
 	var here := "%s m %s" % [Part2Hud.num(absf(above)), "above the sea" if above >= 0.0 else "deep"]
 	match tool:
-		"raise", "smooth", "roughen", "move":
+		"raise", "lower", "smooth", "roughen", "move":
 			return here
 		"flatten":
 			return "%s\nto %s" % [here, "this height" if sample_level and not _open else say("sea", _level - _sea() if _open else values["level_m"])]

@@ -934,6 +934,12 @@ func village_site(g: Dictionary) -> Vector3:
 	return village_sites.get(int(g["id"]), village_direction(g))
 
 
+# A band has no town square. Use the same accepted shelter for the visit,
+# the locator and close picking, without moving the simulation's district.
+func visit_site(g: Dictionary) -> Vector3:
+	return places.camp_sites[g.id].dir if places and places.camp_sites.has(g.id) else village_site(g)
+
+
 func _sync_settlements(state: Dictionary) -> void:
 	var so: Dictionary = state.society
 	var close: bool = main.region_view.close
@@ -3223,6 +3229,14 @@ func ruin_at(screen: Vector2) -> Dictionary:
 # The settlement under the pointer: within a few pixels of its place, or of its map symbol's own
 # size while the symbol shows (a city's wide mark is as easy to point at as a farm's dot).
 func _settlement_at(cam: Camera3D, screen: Vector2, close: bool) -> Dictionary:
+	if close and places and main.rig.dist * _planet_km() < 1.0:
+		for id in places.camp_sites:
+			var dir: Vector3 = places.camp_sites[id].dir
+			if dir.angle_to(main.rig.target) * _planet_km() > 2.0:
+				continue
+			var at: Vector3 = main.rig.surface_at(dir)
+			if not main.rig.behind(at) and main.rig.screen_point(at).distance_to(screen) <= 26.0:
+				return {"id": id, "dist": 0.0}
 	var reach := 18.0 if close else 12.0
 	var hit := _nearest_settlement(cam, screen, 56.0)
 	if not hit.is_empty() and float(hit["dist"]) <= reach:

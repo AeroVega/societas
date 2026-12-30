@@ -284,6 +284,7 @@ void vertex() {
 	float near_d = lod_near + jitter.x;
 	float far_d = lod_far + jitter.y;
 	float scale = (cam_d >= near_d && cam_d < far_d) ? 1.0 : 0.0;
+	if (scale > 0.0 && kind == 0 && in_visit_path(v_up, MAIN_CAM_INV_VIEW_MATRIX[3].xyz + u_world_origin)) scale = 0.0;
 	bool is_shadow = distance(INV_VIEW_MATRIX[3].xyz, MAIN_CAM_INV_VIEW_MATRIX[3].xyz) > 0.0005;
 	if (scale > 0.0 && is_shadow && cam_d > shadow_max_dist) {
 		scale = 0.0;

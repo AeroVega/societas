@@ -65,6 +65,17 @@ bool in_painted_field(vec3 up, int c) {
 	return tilth.x >= mix(FARM_CLEARED, FARM_WORKED, 0.35) && tilth.y > 0.05;
 }
 
+// Keep the narrow line from the eye to a visited camp clear of foreground
+// crowns. Work in surface directions so tall trees on slopes count too.
+global uniform vec4 u_visit_site;
+bool in_visit_path(vec3 up, vec3 eye) {
+	if (u_visit_site.w <= 0.0) return false;
+	vec3 to_eye = normalize(eye) - u_visit_site.xyz;
+	vec3 offset = up - u_visit_site.xyz;
+	float t = clamp(dot(offset, to_eye) / max(dot(to_eye, to_eye), 1e-15), 0.0, 1.0);
+	return length(offset - to_eye * t) < u_visit_site.w;
+}
+
 // Whether the core's fields or many people have cleared this tree away.
 bool tree_cleared(vec3 up, int cell, float seed) {
 	float g_raw = texelFetch(data_g, texel(cell), 0).g;

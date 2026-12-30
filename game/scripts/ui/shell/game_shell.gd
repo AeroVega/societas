@@ -1007,7 +1007,7 @@ static func name_of(g: Dictionary) -> String:
 # Where a place stands on the drawn ground: its models' own spot, or the land
 # at its cell while only its map symbol shows.
 func site_of(g: Dictionary) -> Vector3:
-	var at: Vector3 = main.society_view.village_site(g)
+	var at: Vector3 = main.society_view.visit_site(g)
 	return main.rig.surface_at(at.normalized()) if absf(at.length() - 1.0) < 1e-6 else at
 
 
@@ -1275,6 +1275,11 @@ class MapMarks extends Control:
 				if g.is_empty():
 					continue
 				at = shell.site_of(g)
+				# Keep the locator through the descent, including delayed or rejected layouts.
+				if main.rig.held and not main.rig.flying() and come.get("group", -1) == g.id \
+						and main.rig.eye().distance_to(at) * main.travel._planet_km() < 0.08 \
+						and main.society_view.places.shelter_drawn(g.id):
+					continue
 			else:
 				var there: Vector3 = m["where"].call() if m.has("where") else m["direction"]
 				at = main.rig.surface_at(there.normalized())
