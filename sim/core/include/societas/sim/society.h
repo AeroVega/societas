@@ -391,6 +391,15 @@ public:
     const std::vector<int32_t> &added_roads() const { return added_roads_; }
     const HexGrid &grid() const { return *grid_; }
     const Drainage &drainage() const { return drainage_; }
+    // The year's prevailing wind over each cell of a coarser grid (m/s); without it, a middling breeze everywhere.
+    void set_winds(std::shared_ptr<const HexGrid> coarse, std::vector<float> speed) {
+        wind_grid_ = std::move(coarse);
+        wind_speed_ = std::move(speed);
+    }
+    double wind_ms(int c) const {
+        if (!wind_grid_ || wind_speed_.empty()) return 4.0;
+        return wind_speed_[static_cast<size_t>(wind_grid_->cell_at(grid_->center(c)))];
+    }
     const std::vector<float> &elevation() const { return elevation_; }
     // Capabilities You Can See: a cell's height above the sea, and its
     // steepest drop or rise to a neighbour in metres a kilometre.
@@ -614,6 +623,8 @@ public:
                                                              const std::vector<int32_t> &cells);
 
 private:
+    std::shared_ptr<const HexGrid> wind_grid_;
+    std::vector<float> wind_speed_;
     std::vector<std::pair<int32_t, SourceEdit>> sources_;
     std::vector<std::pair<int32_t, double>> springs_;
     std::vector<float> pass_;                          // per cell, empty: none
@@ -1190,6 +1201,7 @@ struct Society {
     legends::State legends;  // Legendary beasts (save version 62)
     wonders::State wonders;  // Legendary biomes (save version 67)
     counting::Accounts accounts;  // technology web Phase 6: who owes whom (save version 68)
+    civic::State civics;          // Phase 7: sicknesses and their courses (save version 69)
     storm_lore::State stormlore;  // Great storms (save version 65): what they did, and what people know of them
     void save_storms(ByteWriter &w) const { stormlore.save(w); }
     int32_t next_myth = 0;

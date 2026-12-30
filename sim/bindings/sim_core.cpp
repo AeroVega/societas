@@ -172,6 +172,7 @@ Dictionary group_to_dict(const core::Snapshot &s, size_t idx, const core::Group 
         e["sailing"] = gp && gp->sail_since >= 0.0;
         e[K.practices] = shown;
         e[K.stone] = g.culture.stone.any() ? 1 : 0;
+        e["civics"] = static_cast<int64_t>(core::civic::seen(g, s.era_years));
         e[K.beliefs] = held;
         e[K.polity] = !gp ? 0 : gp->culture.polity == core::culture::Polity::League ? 1 : static_cast<int>(gp->culture.polity);
         e[K.seat] = gp && gp->culture.polity == core::culture::Polity::Chiefs && gp->culture.seat == g.id;
@@ -2863,6 +2864,58 @@ Dictionary SimCore::get_place_ways(int group) const {
             e["here"] = orig["here"];
             e["place"] = orig["place"];
             idle.push_back(e);
+        }
+        // Water, sickness and power (Phase 7): what the village lives with, whatever it knows.
+        if (!g.survival.mobile()) {
+            const core::civic::Place &c = g.civics;
+            Dictionary t;
+            t["supply"] = c.supply;
+            t["clean"] = c.clean;
+            if (c.wells_for >= 1.0f) {
+                t["wells_for"] = static_cast<int>(std::lround(c.wells_for));
+                t["wells"] = c.wells;
+            }
+            if (c.drains_for >= 1.0f) {
+                t["drains_for"] = static_cast<int>(std::lround(c.drains_for));
+                t["drains"] = c.drains;
+            }
+            Array sickness;
+            for (int k = 0; k < core::civic::kSicknesses; ++k) {
+                const size_t q = static_cast<size_t>(k);
+                const double ago = s.era_years - static_cast<double>(c.struck[q]);
+                if (ago < 0.0 || ago > core::civic::kRemembered) continue;
+                Dictionary e;
+                e["name"] = String(k == core::civic::kFlux ? "the flux" : "spotted fever");
+                e["years_ago"] = ago;
+                const int32_t o = c.outbreak[q];
+                if (o >= 0 && static_cast<size_t>(o) < so.civics.outbreaks.size()) {
+                    const core::civic::Epidemic &ep = so.civics.outbreaks[static_cast<size_t>(o)];
+                    e["rose_here"] = ep.group == g.id;
+                    e["from_place"] = annal_place_name(s, ep.group, ep.cell);
+                }
+                sickness.push_back(e);
+            }
+            t["sickness"] = sickness;
+            t["shut"] = core::civic::gates_shut(g, s.era_years);
+            t["drive"] = String(c.drive == core::civic::Power::Water ? "water" : c.drive == core::civic::Power::Wind ? "wind" : "");
+            t["power"] = c.power;
+            auto idle_why = [](core::civic::Idle i) {
+                switch (i) {
+                    case core::civic::Idle::Stream: return String("the stream is too low to turn it");
+                    case core::civic::Idle::Wind: return String("there is too little wind for it");
+                    case core::civic::Idle::Upkeep: return String("it is out of repair, for want of timber or hands");
+                    case core::civic::Idle::Fuel: return String("there is no wood or coal to burn");
+                    default: return String();
+                }
+            };
+            t["mill_idle"] = idle_why(c.mill_idle);
+            if (g.culture.uses(core::culture::kFurnaces)) {
+                t["furnace"] = c.heat >= 0.15f;
+                t["furnace_idle"] = idle_why(c.furnace_idle);
+            }
+            t["lift"] = c.lift;
+            t["pump"] = c.pump;
+            d["town"] = t;
         }
         d["uses"] = uses;
         d["used"] = used;

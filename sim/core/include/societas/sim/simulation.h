@@ -446,7 +446,7 @@ public:
     // 66: meetings over the sea and reunions; four new practices are saved with the web by name.
     // 67: legendary biomes (sim/wonders.h).
     // 68: the technology web's Phase 6: practice sets wider than a word, loans, keepers and legitimacy.
-    static constexpr uint32_t kSaveVersion = 68;
+    static constexpr uint32_t kSaveVersion = 69;
     // The oldest version that still loads. 64: land carved by its rivers, and one way water runs over it; an
     // older world's towns stand on rivers this version would not draw.
     static constexpr uint32_t kOldestSaveVersion = 64;

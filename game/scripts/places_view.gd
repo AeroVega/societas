@@ -136,6 +136,8 @@ const BURNED := 8
 const ABANDONED := 16
 const BOB := 64
 const SWAY := 128
+const SPIN := 512                   # a mill's wheel or sails, turning about the hub the vertex names
+const SMOKE := 1024                 # a lit kiln's puffs, rising
 const FOOD := 2048                  # a village building: its food outlook is read from village_food by its group id (the seed's integer part)
 const LANTERN := 4096               # ambient street / quay lantern glow
 const STYLED := 262144              # the seed's integer part is a people id: the shader gives the item that people's colours (kinds 1 and 3)
@@ -1667,6 +1669,8 @@ func _village(items: Array, chunk: Dictionary, g: Dictionary, c: Vector3, h_here
 			granary = it.at
 	town.lay_square_edge(rot, has_hall)
 	town.lay_waterfront((_ctx.sea_ports as Dictionary).has(id))
+	layout["mills"] = town.lay_mills()
+	layout["civic"] = town.lay_civic()
 	_early(items, chunk, g, c, f, unit, biome, rot, granary)
 	layout["standing"] = _standing(items, first)
 	layout["street"] = town.for_street()
@@ -1731,6 +1735,8 @@ func _near_place(items: Array, afloat: Array, g: Dictionary, k: int, slot: Strin
 		town.near = true
 		town.lay_yards()
 		town.lay_waterfront(false)
+		town.lay_mills()
+		town.lay_civic()
 		_lay_lane(town)
 	town.lay_near(drawn)
 	town.lay_wall()
@@ -1993,6 +1999,36 @@ const SMOKE_HOUSES := 18
 const GARDENS := 19
 const MILK_FELT := 20
 const PLANK_SHIPS := 21
+const STAR_PATHS := 17
+const TALLIES := 22
+const CALENDAR := 23
+const KNOTS := 24
+const WRITING := 25
+const WEIGHTS := 26
+const SHELL_MONEY := 27
+const COIN := 28
+const LENDING := 29
+const MEMORY_KEEPERS := 30
+const SCHOOLS := 31
+const WRITTEN_LAW := 32
+const WATER_LIFT := 38
+const WATERMILL := 39
+const WINDMILL := 40
+const PUMPS := 42
+const BEDDED := ["drain", "barrier", "sick_mark", "calendar_stones", "star_stones", "keepers_circle"]
+# What of a village's water, power and health shows (the snapshot's "civics": civic::seen, sim/civic.h).
+const SEEN_WATER_TURNS := 1
+const SEEN_WIND_TURNS := 2
+const SEEN_WELLS := 2                # three bits from here: how many dug wells
+const SEEN_DRAINS := 1 << 5
+const SEEN_SPRINGS := 1 << 6
+const SEEN_FURNACE := 1 << 7
+const SEEN_FURNACE_LIT := 1 << 8
+const SEEN_SICK := 9                 # two bits from here: 0 none to 3
+const SEEN_SHUT := 1 << 11
+const SEEN_TENDING := 1 << 12
+const SEEN_LIFT_TURNS := 1 << 13
+const SEEN_PUMP_TURNS := 1 << 14
 const RUN_M := 8.0                   # one palisade or wall model's length
 
 
@@ -2922,9 +2958,13 @@ func _on_land(items: Array, slot: String) -> Array:
 		if not dry or hi - lo > max_rel:
 			continue
 		var grade_lim := PLINTH_MAX_GRADE if levelled else MAX_GRADE
-		if not tree and hi - lo > grade_lim * Vector2(model.size.x, model.size.z).length() * it.scale:
+		# What shows a place's ways (civic_works.py). Drains, posts and set stones reach below ground,
+		# so they are bedded at their middle and follow any slope.
+		var civic := it.key.begins_with("civicworks/")
+		var sunk := civic and it.key.get_slice("/", 1) in BEDDED
+		if not tree and not sunk and hi - lo > grade_lim * Vector2(model.size.x, model.size.z).length() * it.scale:
 			continue
-		if not tree and not levelled and hi - lo > RIGID_RELIEF * model.size.y * it.scale:
+		if not tree and not sunk and not levelled and hi - lo > RIGID_RELIEF * model.size.y * it.scale:
 			continue
 		var basis: Basis = candidate[2]
 		it.plinth = 0.0
@@ -2933,7 +2973,7 @@ func _on_land(items: Array, slot: String) -> Array:
 			# sunk by TREE_SINK_M. Its roots (and a lower LOD's) reach below the origin to be buried,
 			# so seating its lowest point on the ground would hold the trunk in the air.
 			it.trim_height = -TREE_SINK_M * it.scale
-		elif _feet.has(it.key):
+		elif _feet.has(it.key) and not sunk:
 			# Level: the base at the uphill ground, a plinth below it down into the downhill ground.
 			var m := 1.0 / (_planet_km * 1000.0)
 			var feet: Array = _feet[it.key]
@@ -2947,13 +2987,20 @@ func _on_land(items: Array, slot: String) -> Array:
 			var local_up := basis.transposed() * it.dir
 			var radial_low := model.get_support(-local_up).dot(local_up)
 			it.trim_height = lo - radial_low
+		if sunk:
+			it.trim_height = 0.0
 		var xf := Transform3D(basis, base + it.dir * (it.trim_height + it.lift_m * it.scale))
 		var bounds := xf * model
 		if it.row:
 			# A world box round a turned house on a sphere is far wider than the house; its row's spacing
 			# keeps it off its neighbours, so it claims only its middle and still yields to everything else.
 			bounds = AABB(bounds.get_center() - bounds.size * ROW_CLAIM * 0.5, bounds.size * ROW_CLAIM)
-		if _solids.overlaps(bounds, own_near):
+		# The dresser found each civic piece clear ground of its own (TownDresser._free), which a world
+		# box round a turned neighbour would deny it.
+		if not civic and _solids.overlaps(bounds, own_near):
+			continue
+		if sunk and it.key.get_slice("/", 1) in ["drain", "barrier", "sick_mark"]:
+			kept.append(entry)   # and claims nothing: the houses beside it keep their ground
 			continue
 		_solids.add(slot, bounds)
 		if not it.key.begins_with("tree_") and it.key != "commons/garden" and it.key != "town_props/fence":

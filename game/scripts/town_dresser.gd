@@ -613,6 +613,276 @@ func _landing(at: Vector2, n: int, tier: int) -> bool:
 	return true
 
 
+# A water mill on the bank a little way along from the landing, and a windmill out past the end of a
+# street (the technology web's seventh phase). The wheel or the sails turn while the mill is at work.
+func lay_mills() -> Array:
+	var stood := []   # where each stands, for the captures (settlement_shots.gd "at": "mill")
+	var seen := int(g.get("civics", 0))
+	if used & (1 << PlacesView.WATERMILL) and plan.has("landing") and (plan.landing as Vector3).z <= maxf(age, far_age()):
+		var l := Vector2((plan.landing as Vector3).x, (plan.landing as Vector3).y)
+		var along := plan.to_water as Vector2
+		along = Vector2(-along.y, along.x).normalized()
+		for off in [48.0, -55.0]:
+			var edge: Array = pv._water_edge(self, l + along * off)
+			if not edge.is_empty() and (edge[0] as Vector2).distance_to(l + along * off) <= 60.0:
+				var bank: Vector2 = edge[0]
+				var toward: Vector2 = edge[1]
+				# Out past the bankside trees, its footing in the shallows and its wheel to the water.
+				var at := bank + toward * 2.5
+				stood.append(_float("civicworks/water_mill", at, toward.angle(), 1.0, 5900,
+					PlacesView.SPIN if seen & PlacesView.SEEN_WATER_TURNS else 0).dir)
+				break
+	if used & (1 << PlacesView.WINDMILL):
+		for end: Array in _street_ends():
+			var way_out: Vector2 = end[1]
+			if way_out.dot((plan.to_water as Vector2).normalized()) > 0.3:
+				continue
+			var at: Vector2 = end[0] + way_out * 38.0 + way_out.orthogonal() * 16.0
+			stood.append(put("civicworks/windmill", at.x, at.y, way_out.angle() + PI, 1.0, 5910,
+				PlacesView.SPIN if seen & PlacesView.SEEN_WIND_TURNS else 0).dir)
+			break
+	return stood
+
+
+# Where each street of the first two ranks now ends, and the way out of the place there: [spot, direction].
+func _street_ends() -> Array:
+	var ends := []
+	var streets_of: Array = plan.streets
+	for s in streets_of.size():
+		var nodes: PackedVector3Array = streets_of[s]
+		var n := nodes.size() - 1
+		while n > 0 and nodes[n].z > age:
+			n -= 1
+		if n < 1 or int(plan.ranks[s]) > 1:
+			continue
+		var end := Vector2(nodes[n].x, nodes[n].y)
+		ends.append([end, (end - Vector2(nodes[n - 1].x, nodes[n - 1].y)).normalized()])
+	return ends
+
+
+# What each way of counting, keeping and ruling sets up about the square: [the practice, the model].
+const ON_THE_SQUARE := [[PlacesView.WRITTEN_LAW, "law_stone"], [PlacesView.WRITING, "scribe_house"],
+	[PlacesView.SCHOOLS, "school"], [PlacesView.LENDING, "lending_house"], [PlacesView.COIN, "mint"],
+	[PlacesView.WEIGHTS, "scales"], [PlacesView.SHELL_MONEY, "shell_stall"], [PlacesView.MEMORY_KEEPERS, "keepers_circle"],
+	[PlacesView.KNOTS, "knot_frame"], [PlacesView.TALLIES, "tally_post"]]
+
+
+# How far a model reaches from its middle, in metres.
+func _reach(key: String, scale: float) -> float:
+	var size: Vector3 = (pv._model_bounds.get(key, AABB()) as AABB).size * scale * pv._planet_km * 1000.0
+	return 0.5 * maxf(size.x, size.z)
+
+
+# Whether a piece reaching `r` metres from `at` stands on dry ground clear of the streets, the plots homes
+# stand or will stand on, and what is already down.
+func _free(at: Vector2, r: float, ways: Array) -> bool:
+	for way in ways:
+		var pts: PackedVector2Array = way[0]
+		for i in range(1, pts.size()):
+			if Geometry2D.get_closest_point_to_segment(at, pts[i - 1], pts[i]).distance_to(at) < r + 2.0:
+				return false
+	for i in lived:
+		if _at(homes, i, 0.0, 0.0).distance_to(at) < r + 5.5:
+			return false
+	for entry in out:
+		var it: PlacesView.Item = entry[1]
+		if (it.at / M).distance_to(at) < r + _reach(it.key, it.scale):
+			return false
+	var dirs := PackedVector3Array()
+	for corner: Vector2 in [Vector2.ZERO, Vector2(r, 0), Vector2(-r, 0), Vector2(0, r), Vector2(0, -r)]:
+		var p := at + corner
+		dirs.append(pv._offset(c, f, p.x * M, p.y * M))
+	return pv._dry_points(dirs, PlacesView.DRY_MIN_M).find(0) < 0 and not pv._ctx.sim.river_covers_footprint(dirs.slice(1), 0.035)
+
+
+# The free spot for `name` nearest `from`, looking outward ring by ring, or Vector2.INF.
+func _spot(name: String, from: Vector2, turn: float, ways: Array) -> Vector2:
+	var r := _reach("civicworks/" + name, unit)
+	for ring in 14:
+		var d := ring * 4.0
+		var n := 1 if ring == 0 else 12
+		for k in n:
+			var at := from + Vector2.from_angle(turn + TAU * k / n) * d
+			if _free(at, r, ways):
+				return at
+	return Vector2.INF
+
+
+# Everything else that shows what a place knows: water and health, power and fire, and where it counts,
+# pays, teaches and remembers. A hamlet has a well and its own sick. Returns where the first of each
+# stands, for the captures (settlement_shots.gd "at": "civic").
+func lay_civic() -> Dictionary:
+	var seen := int(g.get("civics", 0))
+	var first := {}
+	var ways := streets(-1.0, age)
+	var ends := _street_ends()
+	# Nearest first, for what should stand close in (and on the gentler ground there).
+	var near_ends := ends.duplicate()
+	near_ends.sort_custom(func(a: Array, b: Array) -> bool: return (a[0] as Vector2).length_squared() < (b[0] as Vector2).length_squared())
+	var lay := func(name: String, at: Vector2, face: float, salt: int, fl := 0) -> void:
+		var it := put("civicworks/" + name, at.x, at.y, face, 1.0, salt, fl)
+		if not first.has(name):
+			first[name] = it.dir
+	# A piece beside one of the streets' ends, or wherever near it there is room. Its front looks back in.
+	var out_of_town := func(name: String, end: Array, along: float, aside: float, salt: int, fl := 0) -> void:
+		var way_out: Vector2 = end[1]
+		var from: Vector2 = end[0] + way_out * along + way_out.orthogonal() * aside
+		var at := _spot(name, from, way_out.angle(), ways)
+		if at != Vector2.INF:
+			lay.call(name, at, way_out.angle() + PI, salt, fl)
+
+	# Wells on the verges, spread along the streets from the oldest.
+	var wells := (seen >> PlacesView.SEEN_WELLS) & 7
+	if outlying >= 0:
+		wells = mini(wells, 1)
+	var verges := []
+	for way in ways:
+		var pts: PackedVector2Array = way[0]
+		if int(way[1]) < 2:
+			for i in range(1, pts.size()):
+				verges.append([pts[i - 1].lerp(pts[i], 0.5), (pts[i] - pts[i - 1]).normalized()])
+	verges.sort_custom(func(a: Array, b: Array) -> bool: return (a[0] as Vector2).length_squared() < (b[0] as Vector2).length_squared())
+	var dug: Array[Vector2] = []
+	for v: Array in verges:
+		if dug.size() >= wells:
+			break
+		var at: Vector2 = v[0] + (v[1] as Vector2).orthogonal() * (3.6 if dug.size() % 2 == 0 else -3.6)
+		if at.length() < SQUARE_EDGE_M or dug.any(func(w: Vector2) -> bool: return w.distance_to(at) < 34.0):
+			continue
+		dug.append(at)
+		lay.call("well", at, (v[1] as Vector2).angle(), 5920 + dug.size())
+
+	# Stone drains down one side of the first streets.
+	if seen & PlacesView.SEEN_DRAINS and outlying < 0:
+		var laid := 0
+		var verge := (2.3 if home_tier >= 3 else 1.6) + 0.65   # hard against the paving (PlacesView._lay_streets)
+		for way in ways:
+			var pts: PackedVector2Array = way[0]
+			if int(way[1]) > 0:
+				continue
+			# One every 4 m along the street, however its points are spaced, so the line is unbroken.
+			var next := 2.0
+			var walked := 0.0
+			for i in range(1, pts.size()):
+				var long := pts[i - 1].distance_to(pts[i])
+				while next <= walked + long and laid < 48:
+					var d := (pts[i] - pts[i - 1]).normalized()
+					var at := pts[i - 1] + d * (next - walked) + d.orthogonal() * verge
+					next += 4.0
+					if at.length() < SQUARE_EDGE_M:
+						continue
+					laid += 1
+					lay.call("drain", at, d.angle(), 5930 + laid)
+				walked += long
+
+	if outlying < 0:
+		_lay_health(seen, lay, out_of_town, ways, verges, near_ends)
+		_lay_works(seen, lay, out_of_town, first, near_ends)
+		# The square's side: each way in the order it came to matter, round from the hall's back.
+		var turn := _h(0, 953) * TAU
+		var slot := 0
+		for piece: Array in ON_THE_SQUARE:
+			if not used & (1 << int(piece[0])):
+				continue
+			var a := turn + TAU * 0.381966 * slot
+			slot += 1
+			var at := _spot(String(piece[1]), Vector2.from_angle(a) * (SQUARE_EDGE_M - 2.0), a, ways)
+			if at != Vector2.INF:
+				lay.call(String(piece[1]), at, (-at).angle(), 6000 + slot)
+		# Stones that count the year, out in the open; the star floor toward the water.
+		if used & (1 << PlacesView.CALENDAR) and not near_ends.is_empty():
+			out_of_town.call("calendar_stones", near_ends[near_ends.size() - 1], 22.0, -14.0, 6020)
+		if used & (1 << PlacesView.STAR_PATHS):
+			var shore := (plan.to_water as Vector2).normalized()
+			var from := shore * (SQUARE_EDGE_M + 24.0)
+			if plan.has("landing"):
+				from = Vector2((plan.landing as Vector3).x, (plan.landing as Vector3).y) - shore * 14.0 + shore.orthogonal() * 22.0
+			var at := _spot("star_stones", from, 0.0, ways)
+			if at != Vector2.INF:
+				lay.call("star_stones", at, shore.angle(), 6021)
+
+	# Where the sickness is, a pole with a red cloth stands at the door.
+	var sick := (seen >> PlacesView.SEEN_SICK) & 3
+	if sick > 0:
+		var drawn := mini(lived, 200)
+		var order := range(drawn)
+		order.sort_custom(func(a: int, b: int) -> bool: return _h(int(homes[a * STRIDE + 5]), 947) < _h(int(homes[b * STRIDE + 5]), 947))
+		for i: int in order.slice(0, ceili(drawn * [0.0, 0.1, 0.2, 0.35][sick])):
+			var at := _at(homes, i, 2.6, -PLOT_DEPTH * 0.45)
+			lay.call("sick_mark", at, homes[i * STRIDE + 2], 5970 + i)
+	return first
+
+
+func _lay_health(seen: int, lay: Callable, out_of_town: Callable, ways: Array, verges: Array, near_ends: Array) -> void:
+	if seen & PlacesView.SEEN_SPRINGS:
+		# By the water where there is some at hand, else back from a street near the square.
+		var at := Vector2.INF
+		var face := 0.0
+		if plan.has("landing"):
+			var l := Vector2((plan.landing as Vector3).x, (plan.landing as Vector3).y)
+			var side := (plan.to_water as Vector2).orthogonal().normalized()
+			var edge: Array = pv._water_edge(self, l - side * 30.0)
+			if not edge.is_empty() and (edge[0] as Vector2).distance_to(l - side * 30.0) <= 60.0:
+				at = (edge[0] as Vector2) - (edge[1] as Vector2) * 5.0
+				face = (edge[1] as Vector2).angle()
+		if at == Vector2.INF:
+			var from: Vector2 = Vector2.from_angle(_h(0, 941) * TAU) * (SQUARE_EDGE_M + 8.0)
+			if not verges.is_empty():
+				var v: Array = verges[mini(2, verges.size() - 1)]
+				from = v[0] + (v[1] as Vector2).orthogonal() * 8.0
+			at = _spot("spring_house", from, 0.0, ways)
+			face = (-at).angle()
+		if at != Vector2.INF:
+			lay.call("spring_house", at, face, 5960)
+	if (seen >> PlacesView.SEEN_SICK) & 3 and seen & PlacesView.SEEN_TENDING and not near_ends.is_empty():
+		out_of_town.call("sick_house", near_ends[0], 14.0, 11.0, 5980)   # a house apart
+	# Shut gates: a bar across each road out.
+	if seen & PlacesView.SEEN_SHUT:
+		for end: Array in near_ends:
+			var at: Vector2 = end[0] + (end[1] as Vector2) * 5.0
+			lay.call("barrier", at, (end[1] as Vector2).angle(), 5990)
+
+
+func _lay_works(seen: int, lay: Callable, out_of_town: Callable, first: Dictionary, near_ends: Array) -> void:
+	# Kilns, and in a large town a furnace, out past the streets' ends where their smoke troubles nobody.
+	if seen & PlacesView.SEEN_FURNACE:
+		var lit := (seen & PlacesView.SEEN_FURNACE_LIT) != 0
+		var smoke := PlacesView.SMOKE if lit else 0
+		var kilns := clampi(level - 2, 1, 3)
+		var k := 0
+		for end: Array in near_ends:
+			if k >= kilns:
+				break
+			var furnace := level >= 3 and k == 0
+			var name := ("furnace" if furnace else "kiln") + ("_lit" if lit else "")
+			out_of_town.call(name, end, 14.0, -10.0, 5940 + k, smoke)
+			k += 1
+
+	if used & (1 << PlacesView.PUMPS) and not near_ends.is_empty():
+		out_of_town.call("pump", near_ends[mini(1, near_ends.size() - 1)], 20.0, 14.0, 6030,
+			PlacesView.SPIN if seen & PlacesView.SEEN_PUMP_TURNS else 0)
+
+	# Water raised to the fields: a wheel in the stream where there is one, else a sweep.
+	if used & (1 << PlacesView.WATER_LIFT):
+		var turning := PlacesView.SPIN if seen & PlacesView.SEEN_LIFT_TURNS else 0
+		if plan.has("landing"):
+			var l := Vector2((plan.landing as Vector3).x, (plan.landing as Vector3).y)
+			var along := (plan.to_water as Vector2).orthogonal().normalized()
+			for off: float in [-40.0, 80.0, -90.0, 110.0]:
+				var edge: Array = pv._water_edge(self, l + along * off)
+				if edge.is_empty() or (edge[0] as Vector2).distance_to(l + along * off) > 60.0:
+					continue
+				var bank: Vector2 = edge[0]
+				var toward: Vector2 = edge[1]
+				if front == 1:   # a river turns a wheel of pots; a still shore cannot
+					first["lifting_wheel"] = _float("civicworks/lifting_wheel", bank + toward * 2.0, toward.angle(), 1.0, 6040, turning).dir
+				else:
+					lay.call("sweep", bank - toward * 1.5, toward.angle(), 6041)
+				return
+		if not near_ends.is_empty():
+			out_of_town.call("sweep", near_ends[near_ends.size() - 1], 10.0, 12.0, 6042)
+
+
 func _fishes() -> bool:
 	for held in ["season_made", "stock"]:
 		var goods: PackedFloat64Array = activity.get(held, PackedFloat64Array())

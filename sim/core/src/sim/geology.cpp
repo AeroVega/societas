@@ -641,10 +641,11 @@ double ore_yield_factor(const Society &s, const Group &g, const SocietyWorld::Ou
     // Surface ore (0..40%) is easy; deeper shafts (40..100%) need digging/masonry/iron to keep output up.
     if (used < 0.40) return bog_cap;
     const bool shafts = g.culture.uses(culture::kMasonry) || g.culture.uses(culture::kCanals) ||
-                        g.culture.uses(culture::kIronWork) || g.culture.stone.any();
+                        g.culture.uses(culture::kIronWork) || g.culture.stone.any() || g.civics.pump > 0.0f;
     const double remain = std::clamp((1.0 - used) / 0.60, 0.0, 1.0);
     if (!shafts) return bog_cap * 0.28 * remain;
-    return bog_cap * std::min(1.0, 0.25 + 1.15 * remain);
+    const double dry = std::min(1.0, 0.25 + 1.15 * remain);
+    return bog_cap * (dry + civic::kPumpDeep * g.civics.pump * (1.0 - dry));
 }
 
 inline uint64_t pack_ore_key(int32_t cell, int32_t good) {
@@ -692,10 +693,11 @@ static double ore_yield_factor_indexed(Ctx &x, const Group &g, const SocietyWorl
     const double bog_cap = rock.bog ? 0.55 : 1.0;
     if (used < 0.40) return bog_cap;
     const bool shafts = g.culture.uses(culture::kMasonry) || g.culture.uses(culture::kCanals) ||
-                        g.culture.uses(culture::kIronWork) || g.culture.stone.any();
+                        g.culture.uses(culture::kIronWork) || g.culture.stone.any() || g.civics.pump > 0.0f;
     const double remain = std::clamp((1.0 - used) / 0.60, 0.0, 1.0);
     if (!shafts) return bog_cap * 0.28 * remain;
-    return bog_cap * std::min(1.0, 0.25 + 1.15 * remain);
+    const double dry = std::min(1.0, 0.25 + 1.15 * remain);
+    return bog_cap * (dry + civic::kPumpDeep * g.civics.pump * (1.0 - dry));
 }
 
 void draw_ore(Ctx &x, const Group &g, int root_cell, int good, double amount, double reserve) {

@@ -1,6 +1,6 @@
 # The technology web
 
-**Status: approved in direction by Connie on December 25, 2026. [Phase 1](#phase-1-as-built), [four new entries](#four-new-entries), [Phase 2](#phase-2-as-built), [Phase 3](#phase-3-as-built) and [Phase 4](#phase-4-as-built) are built, played by their authors, and wait for Connie's judgement. [Phase 5](#phase-5-as-built) is merged. [Phase 6](#phase-6-as-built) is built and in review.** The proposal was written on December 24, 2026, against commit `90c1b2e`. Its account of "today's game" describes the game before phase 1.
+**Status: approved in direction by Connie on December 25, 2026. [Phase 1](#phase-1-as-built), [four new entries](#four-new-entries), [Phase 2](#phase-2-as-built), [Phase 3](#phase-3-as-built) and [Phase 4](#phase-4-as-built) are built, played by their authors, and wait for Connie's judgement. [Phase 5](#phase-5-as-built) and [Phase 6](#phase-6-as-built) are merged. [Phase 7](#phase-7-as-built) is built and in review.** The proposal was written on December 24, 2026, against commit `90c1b2e`. Its account of "today's game" describes the game before phase 1.
 
 This proposal replaces fourteen hand-written practices with a web that can hold hundreds, in which what a society becomes follows from its land, its past and whom it meets. It comes with:
 
@@ -8,7 +8,7 @@ This proposal replaces fourteen hand-written practices with a web that can hold 
 - a [first draft of the web as data](technology-web/web.toml): 81 entries, 119 routes;
 - a [design tool](../tools/technology-web.py) that checks the draft for dead ends and runs its rules on small paper worlds.
 
-**Contents:** [Connie's decisions](#connies-decisions) · [Phase 1 as built](#phase-1-as-built) · [Four new entries](#four-new-entries) · [Phase 2 as built](#phase-2-as-built) · [Phase 3 as built](#phase-3-as-built) · [Phase 4 as built](#phase-4-as-built) · [Phase 5 as built](#phase-5-as-built) · [Phase 6 as built](#phase-6-as-built) · [In short](#in-short) · [What the player gets](#what-the-player-gets) · [What today's game does](#what-todays-game-does) · [How the web works](#how-the-web-works) · [Three peoples](#three-peoples-one-beginning) · [Resources](#resources) · [Speed, saves and determinism](#speed-saves-and-determinism) · [Sandbox and Chronicles](#sandbox-and-chronicles) · [The hard decisions](#the-hard-decisions) · [Roadmap](#roadmap) · [Limits](#limits-of-this-work)
+**Contents:** [Connie's decisions](#connies-decisions) · [Phase 1 as built](#phase-1-as-built) · [Four new entries](#four-new-entries) · [Phase 2 as built](#phase-2-as-built) · [Phase 3 as built](#phase-3-as-built) · [Phase 4 as built](#phase-4-as-built) · [Phase 5 as built](#phase-5-as-built) · [Phase 6 as built](#phase-6-as-built) · [Phase 7 as built](#phase-7-as-built) · [In short](#in-short) · [What the player gets](#what-the-player-gets) · [What today's game does](#what-todays-game-does) · [How the web works](#how-the-web-works) · [Three peoples](#three-peoples-one-beginning) · [Resources](#resources) · [Speed, saves and determinism](#speed-saves-and-determinism) · [Sandbox and Chronicles](#sandbox-and-chronicles) · [The hard decisions](#the-hard-decisions) · [Roadmap](#roadmap) · [Limits](#limits-of-this-work)
 
 ## Connie's decisions
 
@@ -172,6 +172,16 @@ Eleven practices let societies keep count, lend, teach and write down what is ow
 - **Built:** tallies, a season calendar, knotted cords, written accounts, common weights, shell money, coin, lending against the harvest, keepers of memory, schools and written law; loans between villages with repayment and default; keepers taken from the fields; crafts that can be forgotten and found again; a league of councils and legitimacy.
 - **Not built from the catalogue draft:** tokens as their own entry, place-value numbers, marked measures of land, banks, houses of credit, guilds, copying, and courts. These remain candidates in [web.toml](technology-web/web.toml).
 - **Weak:** leagues are rare, coin has not appeared in a generated world, and records are not drawn.
+
+## Phase 7 as built
+
+Ten practices: wells, guarded springs, drains, tending the sick, shut gates, lifting wheels, water mills,
+windmills, kilns and furnaces, and pumps. Water has two readings, enough and clean. Two human sicknesses
+travel along trade links. Mills and furnaces need a site, upkeep and fuel. Save version 69.
+
+In six fixed-seed histories the works and sicknesses arise on their own and differ between worlds. Water
+shortage is mostly a dry country's trouble, where wells are dug. Mills, wells, drains, kilns and the signs of sickness show in the streets. The [sprint report](sprints/phase-7-towns-health-power.md#as-built)
+has the figures, the limits and the Phase 8 handoff.
 
 ## In short
 
@@ -554,9 +564,9 @@ Each phase is useful alone and ends in something to judge. Phases 1 to 3 decide 
 | **4. Land, ore and long roads** (built, to be judged) | Geological provinces, truly scarce materials, deposits that run out, tin, obsidian and lodestone; worth for weight, resale and wanting for standing | No blocks are measurable, a scarce good crosses a continent through at least five towns, and a centre of influence moves in some worlds |
 | **5. Food, sea and reunion** (built, in review) | Gardens, smoke-houses, herds and navigation; voyages of contact; reunion entries | Some societies thrive for millennia without farms, and two related peoples meet again |
 | **6. Counting, credit and rule** (built, in review) | Calendars, records, money, schools and keepers; institutions that defend themselves | The same land gives different forms of rule in different worlds |
-| **7. Towns, health and power** | Sanitation, contagion through trade, mills, furnaces, pumps | A town's growth and an epidemic can both be traced to causes |
+| **7. Towns, health and power** (built, in review) | Sanitation, contagion through trade, mills, furnaces, pumps | A town's growth and an epidemic can both be traced to causes |
 
-**Recommended next step: judge phase 6 in play, then choose the first slice of phase 7** from the [Phase 6 report](sprints/phase-6-counting-credit-rule.md#phase-7-handoff). Art for new entries should follow in each phase and not wait for the end.
+**Recommended next step: judge phase 7 in play, then choose the first slice of phase 8** from the [Phase 7 report](sprints/phase-7-towns-health-power.md#phase-8-handoff). Art for new entries should follow in each phase and not wait for the end.
 
 **Main risks:** differences too subtle to notice, too much to read, and tuning that never ends. Each phase should be limited to three tuning rounds, as in the [sprint rules](sprints/README.md#shared-direction-for-future-sprints), and be judged by watching a world, not only by numbers.
 

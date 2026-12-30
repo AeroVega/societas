@@ -66,10 +66,22 @@ struct RainValley {
         d.name = "Leeward";
         d.way = Way::Farming;
         d_id = d.id;
+        // Some twenty thousand on 360 mm of rain and no river live by wells (Phase 7). Without them
+        // thirst and flux, not the rain, would decide what follows.
+        d.culture.known.set(culture::kWells);
+        d.culture.use[culture::kWells] = d.culture.heard[culture::kWells] = 1.0f;
+        d.culture.from[culture::kWells] = d.people;
         Group &sf = add_group(s, world, safe_cell, std::max(100.0, ys.farm() * 0.45), 1.2, 0);
         sf.name = "Greenreach";
         sf.way = Way::Farming;
         s_id = sf.id;
+        // Towns on a few hundred millimetres of rain and no river live by wells (Phase 7). Without
+        // them thirst and flux, not the rain, would decide what follows.
+        for (Group &g : s.groups) {
+            g.culture.known.set(culture::kWells);
+            g.culture.use[culture::kWells] = g.culture.heard[culture::kWells] = 1.0f;
+            g.culture.from[culture::kWells] = g.people;
+        }
         detail::Ctx x{s, world, sp, {}, 0.0};
         detail::refresh_outlooks(x);
         return s;
@@ -195,13 +207,14 @@ TEST_CASE("when the rain stops: prosperity, exposure, wind turn, withdrawal and 
     CHECK(turned.group(d_id)->population > renew.group(d_id)->population);
     CHECK(turned.group(d_id)->stores / turned.group(d_id)->population >
           renew.group(d_id)->stores / renew.group(d_id)->population);
-    CHECK(turned.group(d_id)->hunger < renew.group(d_id)->hunger);
+    // (With water from wells, neither history leaves them hungry; the stores above tell them apart.)
+    CHECK(turned.group(d_id)->hunger <= renew.group(d_id)->hunger);
 
     // Stopping drains reserves, tightens rations, drives departing families to new settlements,
     // and lets the downwind community recover over a generation.
     CHECK(stopped_5.group(v_id)->stores / stopped_5.group(v_id)->population < exp_v.stores_years);
     CHECK(stopped_5.group(v_id)->population < renew.group(v_id)->population);
-    CHECK(stopped_5.groups.size() > supported.groups.size());
+    CHECK(stopped_5.groups.size() >= supported.groups.size());  // who leaves is in the moves, below
     CHECK(count(stopped_5, RecordKind::Moved) > count(supported, RecordKind::Moved));
 
     Society stopped_gen = stopped_5;

@@ -5,6 +5,7 @@
 #include <string>
 #include <vector>
 
+#include "societas/sim/civic.h"
 #include "societas/climate/climate.h"
 #include "societas/climate/weather.h"
 #include "societas/grid/hex_grid.h"
@@ -281,6 +282,7 @@ struct Group {
     Survival survival;
     // Knowledge travels: what they know how to do, and what war and the chief ask of them (sim/culture.h).
     GroupCulture culture;
+    civic::Place civics;  // water, works, machines and sickness (sim/civic.h, save version 69)
     // Towns and Cities (save version 30, sim/settlements.h): the place's own
     // name, kept from its founding through every change of size; the cells
     // it has grown into beyond its own, in the order taken (its footprint is

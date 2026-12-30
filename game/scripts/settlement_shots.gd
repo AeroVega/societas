@@ -279,6 +279,24 @@ func _shots(views_path: String, save_name: String, only: String) -> int:
 			var f := RegionView.frame_at(at)
 			var out: Vector3 = (port["pier_tip"] as Vector3) - (port["quay_pos"] as Vector3)
 			heading += atan2(out.dot(f[2]), out.dot(f[1]))
+		elif v.get("at", "") == "mill":
+			main.rig.frame(at, 2.0 / _planet_km(), heading, deg_to_rad(40.0))
+			await _settle(at)
+			var stood: Array = main.society_view.places.town_layouts.get(int(v["group"]), {}).get("mills", [])
+			if stood.size() <= int(v.get("nth", 0)):
+				printerr("settlement shots: no mill for ", v["name"])
+				continue
+			at = stood[int(v.get("nth", 0))]
+			main.sun_hold = _sun_of(at, v.get("sun", SUN))
+		elif v.get("at", "") == "civic":
+			main.rig.frame(at, 2.0 / _planet_km(), heading, deg_to_rad(40.0))
+			await _settle(at)
+			var seen_at: Dictionary = main.society_view.places.town_layouts.get(int(v["group"]), {}).get("civic", {})
+			if not seen_at.has(v.get("what", "well")):
+				printerr("settlement shots: nothing of that kind for ", v["name"], " (there is ", seen_at.keys(), ")")
+				continue
+			at = seen_at[v.get("what", "well")]
+			main.sun_hold = _sun_of(at, v.get("sun", SUN))
 		elif v.get("at", "") == "fall":
 			var falls: Array = main.sim.waterfalls_near(at, 3000.0).filter(func(w: Dictionary) -> bool: return w["to_sea"] == v.get("sea", false))
 			if falls.is_empty():

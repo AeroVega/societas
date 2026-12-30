@@ -830,6 +830,10 @@ void Society::save_appendix(ByteWriter &w) const {
     }
     w.put(static_cast<uint32_t>(peoples.size()));
     for (const People &p : peoples) w.put(p.culture.legitimacy);
+    // Version 69: Phase 7. Each village's water, works and sickness, and the courses of outbreaks.
+    civics.save(w);
+    w.put(static_cast<uint32_t>(groups.size()));
+    for (const Group &g : groups) g.civics.save(w);
 }
 
 void Society::save_charts(ByteWriter &w) const {
@@ -1433,6 +1437,8 @@ bool Society::load_appendix(ByteReader &r, int cells, bool before_people, uint32
         error = "corrupt wonders";
         return false;
     }
+    civics = civic::State{};  // (before version 69 every village starts watered, clean and never sick)
+    for (Group &g : groups) g.civics = civic::Place{};
     accounts = counting::Accounts{};  // (none before version 68, and every village's name is as good as new)
     for (People &p : peoples) p.culture.legitimacy = culture::kLegitimacyStart;
     for (Group &g : groups) {
@@ -1460,6 +1466,18 @@ bool Society::load_appendix(ByteReader &r, int cells, bool before_people, uint32
         for (People &p : peoples)
             if (!r.get(p.culture.legitimacy) || !(p.culture.legitimacy >= 0.0 && p.culture.legitimacy <= 1.0)) {
                 error = "corrupt accounts";
+                return false;
+            }
+    }
+    if (version >= 69) {
+        uint32_t villages = 0;
+        if (!civics.load(r, cells) || !r.get(villages) || villages != groups.size()) {
+            error = "corrupt civics";
+            return false;
+        }
+        for (Group &g : groups)
+            if (!g.civics.load(r, civics.outbreaks.size())) {
+                error = "corrupt civics";
                 return false;
             }
     }
@@ -3298,6 +3316,8 @@ Group &found_group(Ctx &x, Group &from, int cell, double share, double now) {
     g.tamed = from.tamed;     // Living Resources: seed and animals go with them
     g.ills = from.ills;       // and the herd sicknesses they have come through
     g.among = from.among;     // their years among keepers
+    g.civics.immune = from.civics.immune;  // and the fevers they have had
+    g.civics.struck = from.civics.struck;
     g.ill_ago = from.ill_ago; // and how long since each sickness went round
     g.adapt = from.adapt;     // and their kinds as bred for their land
     build_above_flood(x, g);  // sprint 8: where their people remember a flood, above the flood line from the start
@@ -4234,7 +4254,7 @@ double aggregate_season(Ctx &x, Group &g, int sy, bool harvest, const SeasonWeat
         const double ratio = g.way == Way::Farming ? (g.last_harvest > 0.0 ? (g.last_harvest + g.econ.transit) / n : (cap + g.econ.transit) / n)
                                                    : (cap * rf.total + g.econ.transit) / n;
         const double room = (realized_land(s, world, g) + g.econ.food_in + g.econ.transit) / n;
-        g.population += g.population * way_growth(g.way) * 0.25 * timber_growth_factor(g) * std::clamp((ratio - 1.0) / 0.3, 0.0, 1.0) *
+        g.population += g.population * way_growth(g.way) * 0.25 * timber_growth_factor(g) * thirst_factor(g) * std::clamp((ratio - 1.0) / 0.3, 0.0, 1.0) *
                         std::clamp((room - people::kPrudentSurplus) / 0.3, 0.0, 1.0);
     }
     if (g.hunger > society::kCrisisHunger) {
@@ -4580,7 +4600,7 @@ void step_season(Ctx &x) {
             // Sprint 11: food that comes by trade counts as land they have, and
             // short of timber they build, and grow, more slowly.
             const double room = (realized_land(s, world, g) + g.econ.food_in + g.econ.transit) / n;
-            const double born = g.population * r * 0.25 * timber_growth_factor(g) * std::clamp((ratio - 1.0) / 0.3, 0.0, 1.0) *
+            const double born = g.population * r * 0.25 * timber_growth_factor(g) * thirst_factor(g) * std::clamp((ratio - 1.0) / 0.3, 0.0, 1.0) *
                                 std::clamp((room - people::kPrudentSurplus) / 0.3, 0.0, 1.0);
             g.population += born;
             s.year_births += born;
@@ -4723,6 +4743,7 @@ void step_season(Ctx &x) {
     // Sprint 7: once a year the routes, the peoples and their contacts; every
     // season, what passes between peoples.
     if (harvest) yearly_peoples(x);
+    if (harvest) yearly_civic(x);    // towns: water, filth, mills and the sicknesses of people
     if (harvest) yearly_culture(x);  // knowledge travels: before the accounts close the year
     if (harvest) yearly_trade(x);  // sprint 11: accounts, specialization, seafaring, the network
     if (harvest) yearly_land(x);  // sprint 10: what came of the reshaped ground and the salt laid bare
