@@ -81,14 +81,26 @@ bool State::load(ByteReader &r, int cells) {
     return true;
 }
 
+namespace {
+
+// What one cell's river, lake or springs can water. Heat takes back rain: a spring in hot country
+// gives far less than one under the same rain in a cool one.
+double cell_water(SocietyWorld &world, int cell) {
+    const LandYield &y = world.land(cell);
+    if (y.river) return kRiverServes + 3.0 * kRiverServes * std::clamp(std::log10(1.0 + y.flow_km3) / 2.0, 0.0, 1.0);
+    if (y.lake_shore) return kLakeServes;
+    const double wet = std::clamp((y.rain_mm - 100.0 - 10.0 * std::max(0.0, static_cast<double>(y.temp_c))) / 700.0, 0.0, 1.0);
+    return kSpringServes + kRainServes * wet * std::sqrt(wet);
+}
+
+}  // namespace
+
 double natural_water(SocietyWorld &world, const Group &g) {
-    const LandYield &y = world.land(g.cell);
-    const double rain = std::clamp((y.rain_mm - 200.0) / 800.0, 0.0, 1.0);  // springs fail fast as rain does
-    double serves = y.river      ? kRiverServes + 3.0 * kRiverServes * std::clamp(std::log10(1.0 + y.flow_km3) / 2.0, 0.0, 1.0)
-                    : y.lake_shore ? kLakeServes
-                                   : kSpringServes + kRainServes * rain * std::sqrt(rain);
-    // A town that has grown into the land beside it draws on that land's water too.
-    return serves * (1.0 + 0.6 * static_cast<double>(g.extent.size()));
+    double serves = cell_water(world, g.cell);
+    // A town that has grown into the land beside it draws on that land's water too, though only what
+    // can be carried in.
+    for (const int32_t c : g.extent) serves += kCarriedIn * cell_water(world, c);
+    return serves;
 }
 
 double dig_ground(SocietyWorld &world, const Group &g) {
@@ -123,6 +135,24 @@ double memory_of(const Group &g, int k, double now) {
 }
 
 bool gates_shut(const Group &g, double now) { return now < g.civics.shut_until; }
+
+uint32_t seen(const Group &g, double now) {
+    using namespace culture;
+    const Place &c = g.civics;
+    if (g.survival.mobile()) return 0u;
+    uint32_t v = 0u;
+    if (c.power >= 0.15f) v |= c.drive == Power::Water ? kSeenWaterTurns : c.drive == Power::Wind ? kSeenWindTurns : 0u;
+    // One well where they are dug at all, and more as more are dug.
+    if (g.culture.uses(kWells)) v |= static_cast<uint32_t>(std::min(6, 1 + static_cast<int>(c.wells_for / 1500.0f))) << kSeenWells;
+    if (g.culture.uses(kDrains) && c.drains > 0.15f) v |= kSeenDrains;
+    if (g.culture.uses(kGuardedSprings) && c.drains > 0.15f) v |= kSeenSprings;
+    if (g.culture.uses(kFurnaces)) v |= kSeenFurnace | (c.heat >= 0.15f ? kSeenFurnaceLit : 0u);
+    const uint32_t sick = c.sick > 0.25f ? 3u : c.sick > 0.1f ? 2u : c.sick > 0.02f ? 1u : 0u;
+    v |= sick << kSeenSick;
+    if (gates_shut(g, now)) v |= kSeenShut;
+    if (g.culture.uses(kTending)) v |= kSeenTending;
+    return v;
+}
 
 }  // namespace civic
 

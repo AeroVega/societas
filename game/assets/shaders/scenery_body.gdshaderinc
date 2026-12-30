@@ -394,6 +394,21 @@ void vertex() {
 			VERTEX.y -= v_age * 1.4;
 			VERTEX.y *= 1.0 - 0.45 * v_age;
 		}
+		// (COLOR.b is the motion's parameter: see civic_meshes.gd.)
+		vec3 face = NORMAL;
+		if ((v_flags & SPIN) != 0 && sway > 0.0) {
+			float a = t * 0.9 + v_seed * 6.283;
+			mat2 turn = mat2(vec2(cos(a), sin(a)), vec2(-sin(a), cos(a)));
+			vec2 axle = vec2(0.0, sway * 16.0);
+			VERTEX.xy = axle + turn * (VERTEX.xy - axle);
+			face.xy = turn * face.xy;
+			NORMAL = face;
+		}
+		if ((v_flags & SMOKE) != 0 && sway > 0.0) {
+			float rise = fract(t * 0.16 + sway + v_seed);
+			VERTEX.xz = VERTEX.xz * mix(0.6, 1.8, rise) * (1.0 - smoothstep(0.82, 1.0, rise)) + rise * vec2(4.0, 1.6);
+			VERTEX.y += rise * 7.0;
+		}
 		if ((v_flags & SWAY) != 0) {
 			float ph = v_seed * 6.283;
 			float h = max(VERTEX.y, 0.0);
@@ -427,7 +442,7 @@ void vertex() {
 		// zoom (they grew up to 2.4 times from afar before, so places outgrew the trees and fields).
 		VERTEX *= size;
 		v_normal_ws = normalize((MODEL_MATRIX * vec4(NORMAL, 0.0)).xyz);
-		v_model_n = NORMAL;
+		v_model_n = NORMAL;   // (a turning part's has turned with it)
 		v_basis = mat3(normalize(MODEL_MATRIX[0].xyz), normalize(MODEL_MATRIX[1].xyz), normalize(MODEL_MATRIX[2].xyz));
 	}
 }

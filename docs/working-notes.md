@@ -37,6 +37,7 @@ Traps that have each cost someone a wasted round of work, for anyone changing or
 - A `native-tests.ps1` part that fails can print nothing: its log is removed. Rerun it with `--first=N --last=M -tse=timed` and `-tce=` for every name in `tools/long-tests.txt`, commas escaped.
 - A hand-made `TradeLink` needs `path` (both cells), or `link_closed` says the village has moved.
 - `native-tests.ps1` runs the `build/sim_tests.exe` that is there. It does not build it: build the tests first, or a fix looks as if it did nothing.
+- A civic piece in the streets (`TownDresser.lay_civic`) can be silently left out by `PlacesView._on_land`: in water, on a slope or through a building. Long or flat things (drains, road bars) need the `sunk` exemption there. `"at": "civic"` captures aim at the first piece *asked for*, so try another village before suspecting the model. Captures freeze the view's clock: give two views different `"clock"` values to see a mill turn.
 - A test fixture with under about 400 mm of rain and no river cannot water a town since Phase 7. Give it wells, or thirst and flux, not what the test is about, decide the result.
 - A new practice needs its id in the list in `technology_web_test.cpp`, or that part ends in "construction from null is not valid".
 

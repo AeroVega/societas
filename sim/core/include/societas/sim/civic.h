@@ -38,7 +38,8 @@ constexpr int32_t kNoOutbreak = -1;
 // --- Water ------------------------------------------------------------------------------------------
 constexpr double kRiverServes = 15000.0;   // people a small river can water, and more for a great one (log of its flow)
 constexpr double kLakeServes = 60000.0;
-constexpr double kSpringServes = 4000;   // with no river or lake: springs and pools, at least this many
+constexpr double kSpringServes = 800;   // with no river or lake: springs and pools, at least this many
+constexpr double kCarriedIn = 0.2;        // of the water on each cell a town has spread into
 constexpr double kRainServes = 30000.0;    // and this many more in wet country
 constexpr double kWellsServe = 25000.0;    // people dug wells can water at most, in wet ground
 constexpr double kWorksAhead = 1.25;      // works are dug for this many times the people of the day
@@ -137,6 +138,20 @@ double stream_power(SocietyWorld &world, const Group &g);   // what a wheel in i
 double wind_power(SocietyWorld &world, const Group &g);     // what sails there could do, 0 to 1
 double memory_of(const Group &g, int k, double now);        // how fresh a sickness is in living memory, 0 to 1
 bool gates_shut(const Group &g, double now);
+
+// What of a village's water, power and health shows in its streets, packed for the view (and for the
+// signature that lays it out again when this changes).
+constexpr uint32_t kSeenWaterTurns = 1u;        // a water mill at work
+constexpr uint32_t kSeenWindTurns = 2u;         // a windmill at work
+constexpr int kSeenWells = 2;                   // three bits from here: how many dug wells, 0 to 6
+constexpr uint32_t kSeenDrains = 1u << 5;
+constexpr uint32_t kSeenSprings = 1u << 6;
+constexpr uint32_t kSeenFurnace = 1u << 7;
+constexpr uint32_t kSeenFurnaceLit = 1u << 8;
+constexpr int kSeenSick = 9;                    // two bits from here: sickness this year, 0 (none) to 3
+constexpr uint32_t kSeenShut = 1u << 11;
+constexpr uint32_t kSeenTending = 1u << 12;
+uint32_t seen(const Group &g, double now);
 
 }  // namespace civic
 

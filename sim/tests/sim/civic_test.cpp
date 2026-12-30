@@ -133,7 +133,7 @@ TEST_CASE("phase 7: wells answer a want of water, drains and guarded springs ans
 TEST_CASE("phase 7: a village outgrows its wells, and loses them without timber to mend them") {
     Country c;
     Society s = c.society();
-    give(village(s, c, c.dry, 7500.0), kWells);
+    give(village(s, c, c.dry, 4000.0), kWells);
     const auto years = [&](int n, double people) {
         for (int y = 0; y < n; ++y) {
             s.groups[0].population = people;
@@ -141,18 +141,18 @@ TEST_CASE("phase 7: a village outgrows its wells, and loses them without timber 
         }
         return s.groups[0].civics.supply;
     };
-    const float served = years(40, 7500.0);
+    const float served = years(40, 4000.0);
     REQUIRE(served > 0.9f);
-    s.groups[0].population = 11000.0;
+    s.groups[0].population = 6000.0;
     civic_year(s, c);
     CHECK(s.groups[0].civics.supply < served - 0.08f);  // the same wells, half as many mouths again
-    const float grown = years(40, 11000.0);
+    const float grown = years(40, 6000.0);
     CHECK(grown > 0.9f);                                // more were dug
     s.groups[0].econ.timber_met = 0.0;
-    const float neglected = years(10, 11000.0);
+    const float neglected = years(10, 6000.0);
     CHECK(neglected < grown - 0.3f);
     s.groups[0].econ.timber_met = 1.0;
-    CHECK(years(40, 11000.0) > 0.9f);
+    CHECK(years(40, 6000.0) > 0.9f);
     CHECK(years(40, 40000.0) < 0.6f);  // dry ground holds only so much to dig to
 }
 
@@ -412,4 +412,33 @@ TEST_CASE("phase 7: what a village holds of water and sickness is saved and read
     CHECK(q.furnace_idle == civic::Idle::Fuel);
     CHECK(q.immune[1] == 0.5f);
     CHECK(q.outbreak[0] == 0);
+}
+
+TEST_CASE("phase 7: the view is told what shows of a village's water, power and health") {
+    Group g;
+    g.survival.home = Home::Village;
+    CHECK(civic::seen(g, 100.0) == 0u);
+    give(g, kWells);
+    give(g, kDrains);
+    give(g, kFurnaces);
+    g.civics.wells_for = 3200.0f;
+    g.civics.drains = 0.8f;
+    g.civics.power = 0.5f;
+    g.civics.drive = civic::Power::Wind;
+    g.civics.sick = 0.15f;
+    g.civics.shut_until = 101.0;
+    uint32_t v = civic::seen(g, 100.0);
+    CHECK((v & civic::kSeenWindTurns) != 0u);
+    CHECK((v & civic::kSeenWaterTurns) == 0u);
+    CHECK(((v >> civic::kSeenWells) & 7u) == 3u);
+    CHECK((v & civic::kSeenDrains) != 0u);
+    CHECK((v & civic::kSeenFurnace) != 0u);
+    CHECK((v & civic::kSeenFurnaceLit) == 0u);   // no heat: cold, with no smoke
+    CHECK(((v >> civic::kSeenSick) & 3u) == 2u);
+    CHECK((v & civic::kSeenShut) != 0u);
+    // A mill that stands still does not turn, and gates open again.
+    g.civics.power = 0.0f;
+    v = civic::seen(g, 102.0);
+    CHECK((v & civic::kSeenWindTurns) == 0u);
+    CHECK((v & civic::kSeenShut) == 0u);
 }

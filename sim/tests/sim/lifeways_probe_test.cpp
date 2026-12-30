@@ -190,6 +190,31 @@ void report(const Simulation &sim, double year, double seconds) {
                             at[i]->population, at[i]->civics.supply, at[i]->civics.clean);
             std::printf("\n");
         };
+        // By climate and water at hand: who lives on dry ground, how big, and how watered.
+        const char *bins[4] = {"rain <250", "250-500", "500-800", ">800"};
+        for (int off = 0; off < 2; ++off)
+            for (int b = 0; b < 4; ++b) {
+                std::vector<double> pops;
+                double supply = 0.0, temp = 0.0;
+                int known = 0, used = 0;
+                for (const Group &g : so.groups) {
+                    if (g.survival.mobile()) continue;
+                    const LandYield &y = const_cast<SocietyWorld &>(w).land(g.cell);
+                    const int rb = y.rain_mm < 250 ? 0 : y.rain_mm < 500 ? 1 : y.rain_mm < 800 ? 2 : 3;
+                    if (rb != b || (y.river || y.lake_shore) != (off == 0)) continue;
+                    pops.push_back(g.population);
+                    supply += g.civics.supply;
+                    temp += y.temp_c;
+                    known += g.culture.knows(culture::kWells);
+                    used += g.culture.uses(culture::kWells);
+                }
+                if (pops.empty()) continue;
+                std::sort(pops.begin(), pops.end());
+                const double n = static_cast<double>(pops.size());
+                std::printf("        %s %-9s villages %5zu p50 %6.0f p90 %6.0f max %6.0f supply %.2f temp %.1f wells %d/%d\n",
+                            off == 0 ? "by water" : "dry foot", bins[b], pops.size(), pops[pops.size() / 2],
+                            pops[pops.size() * 9 / 10], pops.back(), supply / n, temp / n, used, known);
+            }
         show("water mill turning", [](const Group &g) { return g.civics.drive == civic::Power::Water && g.civics.power > 0.4f; });
         show("windmill turning", [](const Group &g) { return g.civics.drive == civic::Power::Wind && g.civics.power > 0.4f; });
         show("mill idle", [](const Group &g) { return g.civics.drive != civic::Power::None && g.civics.power < 0.15f; });

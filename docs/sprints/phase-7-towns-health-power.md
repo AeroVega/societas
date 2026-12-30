@@ -56,7 +56,7 @@ Save version 69. Version 68 saves load. Ten practices join the web, and the rule
 
 | What | How it works |
 | --- | --- |
-| Water | Two separate readings: enough, from the river, lake, springs and rain at hand, and clean, from how many people share it. |
+| Water | Two separate readings: enough, from the river, lake, springs and rain at hand, and clean, from how many people share it. Heat takes back rain, and land a town spreads into adds a fifth of its own water, since it must be carried in. |
 | Wells, guarded springs, drains | Dug for a number of people, take hands and timber, and decay without them. |
 | Flux and spotted fever | The flux rises from foul water, the fever from crowding. Both travel along open trade links and are kept in the save with where they rose. The fever leaves some immunity. |
 | Tending the sick, shut gates | Tending saves lives and takes hands. Shut gates keep sickness out and stop the trade that came by the road. |
@@ -64,21 +64,42 @@ Save version 69. Version 68 saves load. Ten practices join the web, and the rule
 | Kilns and furnaces, pumps | A furnace burns wood or coal and goes cold without it. A pump wins back part of a deep vein. |
 
 The village's **Details** tab says what its water, sickness and power are doing, and why a mill stands
-idle. A water mill stands in the shallows and a windmill past the end of a street.
+idle. The streets show it too ([`civic_meshes.gd`](../../game/scripts/civic_meshes.gd)):
+
+| Seen | When |
+| --- | --- |
+| A water mill in the shallows, a windmill past the end of a street | The practice is in use. The wheel or sails turn only while the mill is working, and stop while time is stopped or with reduced motion. |
+| Dug wells on the verges, up to six | Wells are in use; more as more are dug. |
+| Stone drains along the main streets, a roofed spring house | Drains or guarded springs are in use and in repair. |
+| Kilns past the street ends | Furnaces are in use. A lit one has a red mouth and rising smoke. |
+| Red cloths on poles by homes, and a white awning apart where the sick are tended | Sickness this year; more cloths the worse it is. |
+| Bars across the roads out | The gates are shut. |
+
+A piece that would stand in water, on too steep a slope or through a building is left out, as other
+scenery is, so a particular village can lack one.
 
 No step unlocks a town. A village grows or not from food, water, hands and sickness as before.
 
 ### A history from a real world
 
-Seed 7, year 1000:
+Seed 7, year 1500:
 
-- **Thukol's Hearth**, 24,000 people on a great river. Its water is foul although its drains serve about
-  30,000. The flux reached it this year from Swastok, and it remembers a spotted fever from Yahokesh seven
-  years earlier. Its gates are shut, a water mill turns and its kilns are lit.
-- **Ayos**, 36,000 people, takes its power from a windmill instead.
-- Most villages there have neither mill: 34% use a water mill and 7% a windmill.
+- **Rosturad**, 88,000 people, turns a water mill. Its water is plentiful and somewhat foul.
+- **Ayos**, 35,000 people, takes its power from a windmill instead.
+- **Restand**, 24,000 people on dry ground, is short of water.
+- **Thoda's Rest**, 22,000 people, dug wells and is short no more.
+- **Sterkok**, 48,000 people, has sickness in its streets.
+- Most villages there have neither mill in use: 38% use a water mill and 6% a windmill.
 
 These are readings of one year. The sprint did not follow one village through the whole chain year by year.
+
+### Water, corrected after review
+
+The first version found wells in one seed of six. Two faults hid shortage: each neighbouring area a town
+spread into added 60% of the **home** cell's water, so large towns never ran short, and springs on dry ground
+watered 4,000 people however hot it was. Springs now water 800, rain loses 10 mm for each degree above
+freezing, and a spread town gains a fifth of each neighbouring area's own water. This is one change beyond the
+three tuning rounds, made at the reviewer's request.
 
 ## Measured
 
@@ -86,20 +107,21 @@ Six fixed seeds to year 1500, against the unchanged Phase 6 build (41a94e96), no
 
 | Seed | People, millions (before, after) | Crafts and trade, % of people | Villages with a water mill / windmill in use |
 | --- | --- | --- | --- |
-| 7 | 18.8, 21.2 | 18.8, 21.6 | 38% / 6% |
-| 9 | 18.1, 18.1 | 23.5, 24.6 | 27% / 15% |
-| 22 | 19.9, 20.0 | 17.5, 21.4 | 49% / 8% |
-| 1 | 14.6, 15.1 | 17.8, 21.0 | 15% / 27% |
-| 3 | 36.7, 32.8 | 19.1, 21.6 | 23% / 16% |
-| 13 | 26.5, 24.8 | 18.0, 17.3 | 28% / 8% |
+| 7 | 18.8, 20.6 | 18.8, 21.9 | 38% / 6% |
+| 9 | 18.1, 18.4 | 23.5, 24.2 | 30% / 16% |
+| 22 | 19.9, 19.2 | 17.5, 22.2 | 49% / 8% |
+| 1 | 14.6, 14.8 | 17.8, 20.3 | 16% / 27% |
+| 3 | 36.7, 32.8 | 19.1, 20.9 | 20% / 15% |
+| 13 | 26.5, 24.6 | 18.0, 17.4 | 28% / 8% |
 
-- **People:** 2% fewer in total at year 1500, from 11% fewer (seed 3) to 13% more (seed 7).
-- **Old practices:** villages using them fell 2% in total, in line with the people. The number of kinds in use
-  is the same in four seeds, one higher or lower in two.
-- **Sickness:** over 1,500 years, 4.5 to 7.5 million die of spotted fever in a world, 0.1 to 0.25 million of
+- **People:** 3% fewer in total at year 1500, from 11% fewer (seed 3) to 10% more (seed 7).
+- **Old practices:** as many villages use them in total as before. The number of kinds in use is the same in
+  four seeds and one lower in two.
+- **Water:** 0.2 to 3.3% of villages are short in the year read, and 1.9 to 6.1% have foul water.
+- **Sickness:** over 1,500 years, 4.5 to 7.3 million die of spotted fever in a world, 0.1 to 0.23 million of
   the flux and 1.2 to 1.8 million of foul water.
-- **Speed and memory:** seeds 9 and 22 to year 1000 take 46 to 51 s on both builds and peak near 1 GB.
-  Save size at year 1500 moved between 14% smaller and 22% larger.
+- **Speed and memory:** seeds 9 and 22 to year 1000, two runs each, take 47 to 52 s against 50 s before and
+  peak near 1 GB. Save size at year 1500 moved between 12% smaller and 24% larger.
 
 ## Checks
 
@@ -107,9 +129,12 @@ On Windows, December 30, 2026.
 
 - Full native suite and the bounds-checked suite (311 tests) pass. Technology web checks and document links pass.
 - Godot smoke, opening, audio and flow stages pass.
-- Timing: the native suite takes 184 s, audio 83 s and flow 278 s, all over their usual times. Unchanged main takes
-  181 s, 83 s and 281 s on the same machine, so this phase does not cause it. The bounds-checked suite took 79 s
-  against a usual 55 s and was not timed on main.
+- Timing: audio takes 83 s and flow 280 s, over their usual times; unchanged main took 83 s and 281 s on the
+  same machine. The opening stage takes 56 to 57 s against a usual 45 s, alone and with or without the new
+  shader code; it was not timed on main. The bounds-checked suite takes 79 s against a usual 55 s and was not
+  timed on main.
+- In-game captures on a year 1500 save show each new piece, and two captures at different moments show the
+  sails, the wheel and the smoke moving.
 - A Phase 6 save loads.
 - Two older tests changed. `technology_web_test.cpp` lists the ten new ids, and its made-up use values now stay
   under the loader's limit. `rain_stops_test.cpp` gives the downwind village wells, since 20,000 people on 360 mm
@@ -118,31 +143,33 @@ On Windows, December 30, 2026.
 
 ## Limits
 
-- **Water shortage hardly happens in real histories.** Villages settle where water is plentiful and stay small
-  elsewhere, so under 1% are ever short, and wells were found in only one of six seeds. The scenario tests
-  show the rule. The three tuning rounds for water are used up: the first made shortage common and broke
-  older histories, the second removed it, the third kept older histories and did not bring it back.
-- **Unwatched land differs.** Far from the camera, sickness kills about as many per person, but in smaller and
+- **Water shortage is a dry country's trouble.** After review, the water rule was corrected (below). Villages
+  between 250 and 500 mm of rain with no river or lake now dig wells: at year 1500, 18 of the 44 that know
+  wells use them in seed 7, and 231 of 392 in seed 3. Across a whole world 0.5 to 2.5% of villages are short
+  in a given year. Most dry villages stay too small to outgrow their water.
+- **Unwatched land differs.** Measured before the water correction and not repeated: far from the camera, sickness kills about as many per person, but in smaller and
   more numerous outbreaks, and furnaces and shut gates are much rarer. Unwatched land already grew several
   times faster before this phase (25.0 against 7.2 million at year 1000 in seed 7), which is unchanged.
 - Lifting wheels and pumps are rare.
-- Wells, drains, furnaces and sickness have no new picture. Mills do not turn, and an idle mill looks like a
-  working one.
+- The new pieces are simple models built in code, not sculpted in Blender. Lifting wheels and pumps have
+  none. Nobody is drawn working at a well or a kiln.
 - No person has play-tested the pacing.
 
 ## Playtest
 
-`societas-playtest-saves\phase-7\phase7-seed7-year1000.societas`, beside the Phase 6 saves.
+`societas-playtest-saves\phase-7\phase7-seed7-year1500.societas`, beside the Phase 6 saves.
 
-1. Find Vedost (water mill) and Ayos (windmill), and open each one's **Details**.
-2. Open Thukol's Hearth. Read where its sicknesses began, then watch whether its gates open again.
+1. Find Rosturad (water mill) and Ayos (windmill), watch them turn with time running, and open each one's
+   **Details**.
+2. Visit Thoda's Rest (wells), Restand (short of water) and Sterkok (sickness), and compare the streets with
+   what **Details** says.
 3. Judge whether sickness is too deadly, too quiet or about right, and whether the Details section is worth
    its room.
 
 ## Phase 8 handoff
 
-- Decide first whether water shortage should matter. It needs villages to outgrow their water, which means
-  settlement choosing sites by something other than water, or drought that lasts.
+- Decide whether water shortage should matter outside dry country. That needs settlement to choose sites by
+  something other than water, or drought that lasts.
 - Mills, furnaces, fuel and pumps are the base industry can build on. `civic::Place` holds them per village.
 - Close the gap between watched and unwatched land before long supply chains depend on it.
 - The web holds up to 255 entries; 43 are used.

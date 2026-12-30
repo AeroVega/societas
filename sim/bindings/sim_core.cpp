@@ -172,6 +172,7 @@ Dictionary group_to_dict(const core::Snapshot &s, size_t idx, const core::Group 
         e["sailing"] = gp && gp->sail_since >= 0.0;
         e[K.practices] = shown;
         e[K.stone] = g.culture.stone.any() ? 1 : 0;
+        e["civics"] = static_cast<int64_t>(core::civic::seen(g, s.era_years));
         e[K.beliefs] = held;
         e[K.polity] = !gp ? 0 : gp->culture.polity == core::culture::Polity::League ? 1 : static_cast<int>(gp->culture.polity);
         e[K.seat] = gp && gp->culture.polity == core::culture::Polity::Chiefs && gp->culture.seat == g.id;

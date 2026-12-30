@@ -180,7 +180,7 @@ windmills, kilns and furnaces, and pumps. Water has two readings, enough and cle
 travel along trade links. Mills and furnaces need a site, upkeep and fuel. Save version 69.
 
 In six fixed-seed histories the works and sicknesses arise on their own and differ between worlds. Water
-shortage almost never happens in them, so wells rarely appear. The [sprint report](sprints/phase-7-towns-health-power.md#as-built)
+shortage is mostly a dry country's trouble, where wells are dug. Mills, wells, drains, kilns and the signs of sickness show in the streets. The [sprint report](sprints/phase-7-towns-health-power.md#as-built)
 has the figures, the limits and the Phase 8 handoff.
 
 ## In short
