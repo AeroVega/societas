@@ -331,6 +331,10 @@ func _fill_card(page: String) -> void:
 		for i in WorldHand.BODIES.size():
 			var b := _act(row, WorldHand.BODIES[i][0], func(): hand.take_body(i), "")
 			b.size_flags_horizontal = Control.SIZE_FILL
+	box.add_child(ShellTheme.label(WorldHand.GESTURE_WORDS[WorldHand.gesture(id)] if id != "move" else "Drag the land", ShellTheme.SMALL, ShellTheme.TEXT))
+	var sizes: Array = WorldHand.options_of(id)
+	if not sizes.is_empty() and WorldHand.DETAIL.has(sizes[0]):
+		_detail(box, sizes[0])
 	for option in WorldHand.options_of(id):
 		if main.in_ages() and option in BY_THE_CLOCK:
 			continue   # the chapter says how long it lasts
@@ -370,6 +374,20 @@ func _forget_cards() -> void:
 	for page in _cards:
 		_card_for[page] = "?"
 		_fill_card(page)
+
+
+# One click from shaping a continent to shaping one lake or valley; the slider below still sets any size.
+func _detail(box: Control, option: String) -> void:
+	var row := HBoxContainer.new()
+	row.add_theme_constant_override("separation", 6)
+	box.add_child(row)
+	row.add_child(ShellTheme.label("Detail", ShellTheme.SMALL + 1))
+	for i in WorldHand.DETAIL_NAMES.size():
+		var v: float = WorldHand.DETAIL[option][i]
+		var b := _act(row, WorldHand.DETAIL_NAMES[i], func(): hand.set_value(option, v), "")
+		b.toggle_mode = true
+		b.set_pressed_no_signal(is_equal_approx(hand.values[option], v))
+		_sliders["detail%d" % i] = [b, v, option]
 
 
 func _slider_row(box: Control, title: String) -> Label:
@@ -490,6 +508,8 @@ func _on_hand() -> void:
 			_sync_flip()
 		elif option == "sample":
 			(part[0] as CheckBox).set_pressed_no_signal(hand.sample_level)
+		elif String(option).begins_with("detail"):
+			(part[0] as Button).set_pressed_no_signal(is_equal_approx(hand.values[part[2]], part[1]))
 		elif part[0] is HSlider:
 			_sync_setting(option)
 		elif part[0] is OptionButton:

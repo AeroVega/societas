@@ -140,9 +140,14 @@ const AGE_TOOLS := {
 }
 const PLATES := {"push": 0, "split": 1, "weld": 2, "plume": 3, "range": 4, "rift": 5}
 const MOVE_MAX_KM := 2500.0     # each step of the move resamples every cell under it
-const DAB_MS := 50              # dabs at most 20 a second while the pointer moves
-const HOLD_MS := 220            # and about five a second while it rests
-const MOVING_SHARE := 0.34      # a dab on the move works this much of the strength: they overlap about three deep
+const MOVE_STEP_MS := 100       # the Move tool's drag, at most ten steps a second
+# How each gesture is made, shown beside the pointer and in the toolbox.
+const GESTURE_WORDS := {BRUSH: "Click once, or hold to keep working", PATH: "Drag along its course, then let go",
+	PLACE: "Click once", AIM: "Click, or drag to aim", PULL: "Drag across, then let go"}
+# Sizes for one click, [broad, local, fine], in the tool's own size setting.
+const DETAIL := {"size": [300.0, 40.0, 12.0], "area_km": [160.0, 50.0, 24.0], "valley_km": [14.0, 8.0, 4.0],
+	"ridge_km": [30.0, 14.0, 6.0], "river_km": [14.0, 8.0, 4.0], "delta_km": [80.0, 40.0, 20.0], "strait_km": [45.0, 16.0, 6.0]}
+const DETAIL_NAMES := ["Broad", "Local", "Fine"]
 
 var main: Node
 var tool := ""                  # what is in the hand ("" for nothing)
@@ -159,6 +164,10 @@ var _layer_before := -1         # the layer the plate map took the place of, put
 var _last := Vector3.ZERO
 var _last_ms := 0
 var _level := 0.0
+var _brush := BrushEngine.new()
+var _begun := false             # the simulation has been told a stroke is open
+var _told := ""                 # the refusal already said in this gesture
+var seen := {"state": BrushCheck.OK, "reason": ""}   # the last verdict shown beside the pointer
 
 
 func _init(main_node: Node) -> void:
@@ -201,6 +210,9 @@ func toggle(id: String) -> void:
 # Nothing drawn, held or armed carries over to another planet.
 func reset() -> void:
 	_open = false
+	_begun = false
+	_brush.release()
+	seen = BrushCheck.ok()
 	points.clear()
 	tool = ""
 	flipped = false
@@ -333,12 +345,15 @@ func press(at: Vector3) -> bool:
 	if tool == "raise":
 		raising.emit(at)
 	_last = at
+	_told = ""
 	match gesture(tool):
 		BRUSH:
 			_level = main.sim.ground_height_m(at) if sample_level else float(values["level_m"]) + _sea()
-			main.sim.begin_stroke()
-			if tool != "move":
-				_dab(at, 1.0)
+			if tool == "move":
+				_begin()
+			else:
+				for d in _brush.press(at):
+					_dab(d[0], d[1])
 		PATH, PULL, AIM:
 			points = PackedVector3Array([at])
 		PLACE:
@@ -348,29 +363,21 @@ func press(at: Vector3) -> bool:
 
 
 func drag(at: Vector3) -> void:
-	if not _open or at == Vector3.ZERO:
+	if not _open:
+		return
+	if gesture(tool) == BRUSH and tool != "move":
+		_brush.move(at)   # the work itself keeps the brush's own time, in hold()
+		return
+	if at == Vector3.ZERO:
 		return
 	var now := Time.get_ticks_msec()
 	match gesture(tool):
 		BRUSH:
-			if now - _last_ms < (100 if tool == "move" else DAB_MS):
-				return
-			if tool == "move":
-				if _last.distance_to(at) > 1e-5:
-					main.sim.brush_drag(_last, at, minf(values["size"], MOVE_MAX_KM))
-					_edited()
-					_last = at
-					_last_ms = now
-				return
-			# Dabs along the way from the last, so a fast stroke has no gaps.
-			var gap: float = _last.angle_to(at) * _planet_km()
-			var pace: float = maxf(values["size"] * 0.3, 2.0)
-			if gap < pace:
-				return
-			var n := mini(int(gap / pace), 12)
-			var from := _last
-			for i in n:
-				_dab(from.slerp(at, float(i + 1) / n), MOVING_SHARE)
+			if now - _last_ms >= MOVE_STEP_MS and _last.distance_to(at) > 1e-5:
+				main.sim.brush_drag(_last, at, minf(values["size"], MOVE_MAX_KM))
+				_edited()
+				_last = at
+				_last_ms = now
 		PATH:
 			if points[-1].angle_to(at) * _planet_km() > maxf(3.0, float(values[options_of(tool)[0]]) * 0.5):
 				points.append(at)
@@ -378,10 +385,11 @@ func drag(at: Vector3) -> void:
 			points = PackedVector3Array([points[0], at])
 
 
-# Each frame: a brush held still keeps working.
-func hold() -> void:
-	if _open and gesture(tool) == BRUSH and tool != "move" and Time.get_ticks_msec() - _last_ms > HOLD_MS and hover != Vector3.ZERO:
-		_dab(hover, MOVING_SHARE)
+# Each frame: a held brush keeps working, resting or moving.
+func hold(delta: float) -> void:
+	if _open and gesture(tool) == BRUSH and tool != "move":
+		for d in _brush.tick(delta, hover, float(values["size"]), _planet_km()):
+			_dab(d[0], d[1])
 
 
 func release(at: Vector3) -> void:
@@ -394,14 +402,15 @@ func release(at: Vector3) -> void:
 		at = drawn[-1]   # let go off the globe: where the pointer left it
 	match gesture(tool):
 		BRUSH:
-			main.sim.end_stroke()
-			_edited()
+			_end()
 		PATH:
 			if at != Vector3.ZERO and drawn[-1].angle_to(at) * _planet_km() > 1.0:
 				drawn.append(at)
 			var o := options_of(tool)
 			if _length_km(drawn) < 20.0:
 				_say("Draw its course: press, drag along it, then let go")
+			elif _refused(BrushCheck.check(self, tool, drawn[0], drawn, 0.0)):
+				pass
 			elif _previewing():
 				main.water_preview.propose(tool, {"tool": PATHS[tool], "path": _thin(drawn, 60), "half_km": values[o[0]], "amount_m": values[o[1]]})
 			elif main.sim.shape_path(PATHS[tool], _thin(drawn, 60), values[o[0]], values[o[1]]):
@@ -420,7 +429,7 @@ func release(at: Vector3) -> void:
 # A gesture given up (Esc, the window lost, another tool): a stroke keeps what it did, as one step.
 func abort() -> void:
 	if _open and gesture(tool) == BRUSH:
-		main.sim.end_stroke()
+		_end()
 	_open = false
 	points = PackedVector3Array()
 
@@ -431,7 +440,51 @@ func working() -> bool:
 
 # --- Orders ----------------------------------------------------------------------------
 
+func _begin() -> void:
+	if not _begun:
+		main.sim.begin_stroke()
+		_begun = true
+
+
+# The brush stops at once; a stroke that changed nothing was never opened.
+func _end() -> void:
+	_brush.release()
+	if _begun:
+		main.sim.end_stroke()
+		_begun = false
+		_edited()
+
+
+# A verdict that forbids the use: said once a gesture, and nothing is ordered.
+func _refused(verdict: Dictionary) -> bool:
+	if verdict["state"] == BrushCheck.OK:
+		return false
+	if String(verdict["reason"]) != _told:
+		_told = verdict["reason"]
+		_say(_told)
+	return true
+
+
+# What using the tool where the pointer is would come to.
+func look(at: Vector3) -> Dictionary:
+	if tool == "" or at == Vector3.ZERO or tool == "move":
+		return BrushCheck.ok()
+	if gesture(tool) == PATH:
+		if not _open:
+			return BrushCheck.ok()
+		var way := points.duplicate()
+		way.append(at)
+		return BrushCheck.check(self, tool, way[0], way, 0.0)
+	var level := _level
+	if not _open:
+		level = main.sim.ground_height_m(at) if sample_level else float(values["level_m"]) + _sea()
+	return BrushCheck.check(self, tool, at, PackedVector3Array(), level)
+
+
 func _dab(at: Vector3, share: float) -> void:
+	if _refused(BrushCheck.check(self, tool, at, PackedVector3Array(), _level)):
+		return
+	_begin()
 	var strength := share
 	match tool:
 		"raise", "lower":
@@ -450,6 +503,8 @@ func _dab(at: Vector3, share: float) -> void:
 
 
 func _place(at: Vector3) -> void:
+	if _refused(BrushCheck.check(self, tool, at, PackedVector3Array(), 0.0)):
+		return
 	if tool in AREAS:
 		var o := options_of(tool)
 		var order := {"act": AREAS[tool], "at": at, "radius_km": values[o[0]], "strength": values[o[1]], "hardness": values["area_edge"]}
@@ -466,7 +521,7 @@ func _place(at: Vector3) -> void:
 		main.sim.edit_plates(PLATES[tool], at, at, values["push_mm"])
 	elif tool in RESOURCE_KIND:
 		main.sim.shape("endow", {"act": RESOURCE_KIND[tool], "at": at, "radius_km": values["riches_km"], "add": not flipped or tool == "soil",
-			"strength": (-values["soil"] if flipped else values["soil"]) if tool == "soil" else 0.0, "good": _good()})
+			"strength": (-values["soil"] if flipped else values["soil"]) if tool == "soil" else 0.0, "good": good()})
 	else:
 		match tool:
 			"clear":
@@ -505,7 +560,7 @@ func moon_mass() -> float:
 	return float(values["moon_mass"]) * 0.0123
 
 
-func _good() -> int:
+func good() -> int:
 	match tool:
 		"deposit":
 			return int(minerals[int(values["mineral"])]["good"])
@@ -613,6 +668,18 @@ func rings() -> Array:
 	return [[values[options_of(tool)[0]], 1.0]]
 
 
+# How the tool in hand is used, how wide it reaches and how strongly.
+func use_text() -> String:
+	var words: String = "Drag the land" if tool == "move" else GESTURE_WORDS[gesture(tool)]
+	var set_to: PackedStringArray = []
+	var options := options_of(tool)
+	for i in mini(options.size(), 2):
+		var o: Array = OPTIONS[options[i]]
+		if o.size() > 2 and not (main.in_ages() and options[i] == "fade"):
+			set_to.append(say(o[5], values[options[i]]))
+	return words if set_to.is_empty() else "%s\n%s" % [words, " · ".join(set_to)]
+
+
 # What the tool would do where the pointer is, in a line or two.
 func preview_text(at: Vector3) -> String:
 	if at == Vector3.ZERO or tool == "":
@@ -636,7 +703,8 @@ func preview_text(at: Vector3) -> String:
 			return words
 		"basin":
 			var floor_m: float = above - float(values["basin_m"])
-			return "%s\nfloor %s" % [here, say("sea", floor_m)]
+			var open_sea := "\nOpen sea: this deepens its floor, and makes no lake" if above < -200.0 else ""
+			return "%s\nfloor %s%s" % [here, say("sea", floor_m), open_sea]
 		"delta":
 			return here if absf(above) < 60.0 else here + "\nbest at a coast"
 		"paler", "darker", "natural", "warmer", "cooler", "wetter", "drier", "lift":

@@ -461,3 +461,23 @@ TEST_CASE("shaping: geological pace" * doctest::skip(true)) {
                     all[all.size() / 2], all[all.size() * 95 / 100], all.back(), sum.climate_ms / 240, sum.terrain_ms / 240, sum.fate_ms / 240);
     }
 }
+
+TEST_CASE("shaping: a dab or a colour that changes nothing leaves no step and no new weather") {
+    Simulation sim;
+    make(sim);
+    const Vec3 at = inland(sim);
+    // Smoothing with no strength moves nothing.
+    const std::vector<float> before = sim.elevation();
+    const bool had = !sim.undo_label(false).text.empty();
+    sim.apply(order(CommandType::Sculpt, 2, at, 40.0, 0.0));
+    CHECK(sim.elevation() == before);
+    CHECK(!sim.undo_label(false).text.empty() == had);
+    // Ground already its own colour cannot be given it back.
+    sim.apply(order(CommandType::GroundColour, 2, at, 300.0, 1.0));
+    CHECK(!sim.shaping_refusal().empty());
+    CHECK(!sim.undo_label(false).text.empty() == had);
+    // And a dab that does work is a step as before.
+    sim.apply(order(CommandType::Sculpt, 0, at, 40.0, 100.0));
+    CHECK(sim.undo_label(false).text == "raising the land");
+    same_after_load(sim);
+}
