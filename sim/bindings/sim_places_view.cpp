@@ -1984,7 +1984,8 @@ Dictionary SimCore::places_diff(const String &geo_key, const Vector3 &focus, dou
         if (gp)
             for (int b = 0; b < core::culture::kBeliefs; ++b)
                 if (gp->culture.belief[b] >= core::culture::kBeliefHeld) held |= 1u << b;
-        const uint32_t polity = gp ? static_cast<uint32_t>(gp->culture.polity) : 0u;
+        // (A league looks like any councils' village.)
+        const uint32_t polity = !gp ? 0u : gp->culture.polity == core::culture::Polity::League ? 1u : static_cast<uint32_t>(gp->culture.polity);
         const uint32_t seat = (gp && gp->culture.polity == core::culture::Polity::Chiefs && gp->culture.seat == g.id) ? 1u : 0u;
         const uint32_t culture_sig[] = {g.culture.stone.any() ? 1u : 0u, held | (polity << 14) | (seat << 16)};
 

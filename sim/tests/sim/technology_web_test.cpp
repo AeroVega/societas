@@ -43,7 +43,9 @@ TEST_CASE("the web's data and the game's list of practices agree, and every reas
     const char *ids[kPractices] = {"granaries", "canals", "plough", "palisades", "drying", "pottery", "weaving",
                                    "copper", "bronze", "iron", "wheel", "roads", "masonry", "terraces",
                                    "weirs", "tended_wild", "outrigger", "star_paths",
-                                   "smoke_houses", "gardens", "milk_and_felt", "plank_ships"};
+                                   "smoke_houses", "gardens", "milk_and_felt", "plank_ships",
+                                   "tallies", "season_calendar", "knots", "writing", "weights",
+                                   "shell_money", "coin", "lending", "memory_keepers", "schools", "written_law"};
     for (int p = 0; p < kPractices; ++p) {
         CHECK(practice_named(ids[p]) == p);
         CHECK(std::string(practice_name(p)) != "");

@@ -289,7 +289,8 @@ func _ways() -> void:
 	var idle: Array = w.get("idle", [])
 	var hearing: Array = w.get("hearing", [])
 	var box := section("What they know")
-	if used.is_empty() and idle.is_empty() and hearing.is_empty() and not w.has("trying_for"):
+	var loans: Array = w.get("loans", [])
+	if used.is_empty() and idle.is_empty() and hearing.is_empty() and loans.is_empty() and not w.has("trying_for") and not w.has("forgotten"):
 		box.add_child(small("What every village knows, and no more yet."))
 		return
 	for e in used.slice(0, 4):
@@ -301,6 +302,15 @@ func _ways() -> void:
 	if w.has("trying_for"):
 		box.add_child(para("They are close to %s." % w["trying"] if w.has("trying") else "They are trying something new."))
 		box.add_child(small("What drives them: %s." % w["trying_for"]))
+	if w.has("keepers"):
+		box.add_child(small("%s here are fed to remember and teach, and grow no food." % Part2Hud.count(int(w["keepers"]), "person", "people")))
+	for l in loans.slice(0, 3):
+		var fed := Part2Hud.count(int(l["people_fed"]), "person", "people")
+		var other: String = shell.group_name(int(l["other"]))
+		box.add_child(small("Owes %s food for %s for a season, to be given back after a harvest." % [other, fed] if bool(l["owes"])
+			else "%s owes them food for %s for a season." % [other, fed]))
+	if w.has("forgotten"):
+		box.add_child(small("Once known here and forgotten: %s." % ", ".join(w["forgotten"])))
 	for h in hearing.slice(0, 2):
 		var fp := String(h.get("from_place", ""))
 		box.add_child(small("Hearing of %s%s." % [String(h["name"]), " from %s" % fp if fp != "" else ""]))

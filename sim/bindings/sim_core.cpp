@@ -172,7 +172,7 @@ Dictionary group_to_dict(const core::Snapshot &s, size_t idx, const core::Group 
         e[K.practices] = shown;
         e[K.stone] = g.culture.stone.any() ? 1 : 0;
         e[K.beliefs] = held;
-        e[K.polity] = gp ? static_cast<int>(gp->culture.polity) : 0;
+        e[K.polity] = !gp ? 0 : gp->culture.polity == core::culture::Polity::League ? 1 : static_cast<int>(gp->culture.polity);
         e[K.seat] = gp && gp->culture.polity == core::culture::Polity::Chiefs && gp->culture.seat == g.id;
     }
     return e;
@@ -2587,6 +2587,14 @@ Dictionary SimCore::get_culture(int people) const {
     cu["hierarchy"] = pc.hierarchy;
     cu["tension"] = pc.tension;
     cu["war_lost"] = pc.war_lost;
+    cu["legitimacy"] = pc.legitimacy;
+    int written = 0, custom = 0;
+    for (const auto &g : so.groups)
+        if (g.people == p.id) {
+            written += g.culture.uses(core::culture::kWrittenLaw) ? 1 : 0;
+            custom += g.culture.uses(core::culture::kMemoryKeeping) ? 1 : 0;
+        }
+    cu["law"] = written > 0 ? "written" : custom > 0 ? "custom" : "";
     String seat_place;
     for (const auto &g : so.groups)
         if (g.id == pc.seat) seat_place = String::utf8((g.name.empty() ? g.place : g.name).c_str());
@@ -2713,6 +2721,7 @@ String annal_kind_str(core::culture::AnnalKind k) {
         case AnnalKind::Carried: return "carried";
         case AnnalKind::Lapsed: return "lapsed";
         case AnnalKind::Refused: return "refused";
+        case AnnalKind::Lost: return "lost";
     }
     return "unknown";
 }
@@ -2745,6 +2754,7 @@ String annal_how_label(const core::Snapshot &s, const core::culture::Annal &a) {
         }
         case AnnalKind::Lapsed: return "Fell out of use";
         case AnnalKind::Refused: return "Known a century without use";
+        case AnnalKind::Lost: return "Forgotten";
     }
     return "";
 }
@@ -2850,6 +2860,22 @@ Dictionary SimCore::get_place_ways(int group) const {
         d["used"] = used;
         d["idle"] = idle;
         d["hearing"] = hearing;
+        // What they keep and owe (Phase 6). Only what there is: a village with none of it says nothing.
+        if (g.culture.keepers >= 1.0f) d["keepers"] = static_cast<int>(std::lround(g.culture.keepers));
+        PackedStringArray forgotten;
+        for (int p = 0; p < core::culture::kPractices; ++p)
+            if (g.culture.lost[static_cast<size_t>(p)] && !g.culture.knows(p)) forgotten.push_back(core::culture::practice_name(p));
+        if (!forgotten.is_empty()) d["forgotten"] = forgotten;
+        Array loans;  // still owing, either way
+        for (const core::counting::Debt &debt : so.accounts.debts) {
+            if (debt.state != core::counting::DebtState::Owing || (debt.creditor != g.id && debt.debtor != g.id)) continue;
+            Dictionary l;
+            l["owes"] = debt.debtor == g.id;
+            l["other"] = debt.debtor == g.id ? debt.creditor : debt.debtor;
+            l["people_fed"] = static_cast<int>(std::lround((debt.owed - debt.repaid) * 4.0));  // for a season
+            loans.push_back(l);
+        }
+        if (!loans.is_empty()) d["loans"] = loans;
         const int t = g.culture.trying;
         if (t >= 0) {
             d["trying_for"] = String::utf8(core::culture::pushed_by(t, g.culture.route[static_cast<size_t>(t)]).c_str());
@@ -2950,12 +2976,13 @@ Dictionary SimCore::get_way_story(int group, int practice, int annal_id) const {
         d["use"] = 0.0;
         d["status"] = fa->kind == core::culture::AnnalKind::Refused
                           ? "refused"
-                          : (fa->kind == core::culture::AnnalKind::Lapsed ? "lapsed" : "historical");
+                          : (fa->kind == core::culture::AnnalKind::Lapsed ? "lapsed"
+                             : fa->kind == core::culture::AnnalKind::Lost ? "lost" : "historical");
         d["why_not"] = fa->kind == core::culture::AnnalKind::Refused
                            ? String::utf8(core::culture::why_not(p, fa->route).c_str())
                            : (fa->kind == core::culture::AnnalKind::Lapsed
                                   ? String::utf8(core::culture::lapse_words(p, fa->route).c_str())
-                                  : String());
+                                  : String(fa->kind == core::culture::AnnalKind::Lost ? "The last who knew how are gone." : ""));
         d["idle_since"] = -1.0;
         d["idle_years"] = 0.0;
         d["refusal_recorded"] = fa->kind == core::culture::AnnalKind::Refused;
@@ -2978,7 +3005,8 @@ Dictionary SimCore::get_way_story(int group, int practice, int annal_id) const {
     // Walk origin chain backwards from focus_annal (or fa->from_annal if fa is Refused/Lapsed).
     std::vector<int32_t> chain_ids;
     int32_t cur = focus_annal;
-    if (fa && (fa->kind == core::culture::AnnalKind::Refused || fa->kind == core::culture::AnnalKind::Lapsed) && fa->from_annal >= 0)
+    if (fa && (fa->kind == core::culture::AnnalKind::Refused || fa->kind == core::culture::AnnalKind::Lapsed ||
+               fa->kind == core::culture::AnnalKind::Lost) && fa->from_annal >= 0)
         cur = fa->from_annal;
     std::set<int32_t> visited;
     while (cur >= 0 && static_cast<size_t>(cur) < so.annals.size() && chain_ids.size() < 64 && visited.insert(cur).second) {
@@ -3132,7 +3160,8 @@ Dictionary SimCore::get_way_story(int group, int practice, int annal_id) const {
                     en["direction"] = dir_of(a.cell);
                     enabled.push_back(en);
                 }
-            } else if ((a.kind == core::culture::AnnalKind::Lapsed || a.kind == core::culture::AnnalKind::Refused) &&
+            } else if ((a.kind == core::culture::AnnalKind::Lapsed || a.kind == core::culture::AnnalKind::Refused ||
+                        a.kind == core::culture::AnnalKind::Lost) &&
                        (a.from_annal == anchor || (a.practice == p && a.people == anc.people && a.years >= anc.years)) &&
                        lapses.size() < 4) {
                 Dictionary lp;
@@ -3143,6 +3172,7 @@ Dictionary SimCore::get_way_story(int group, int practice, int annal_id) const {
                 lp["years"] = a.years;
                 lp["why"] = a.kind == core::culture::AnnalKind::Lapsed
                                 ? String::utf8(core::culture::lapse_words(p, a.route).c_str())
+                                : a.kind == core::culture::AnnalKind::Lost ? String("The last who knew how are gone.")
                                 : String::utf8(core::culture::why_not(p, a.route).c_str());
                 lp["group"] = so.group(a.group) ? a.group : -1;
                 lp["direction"] = dir_of(a.cell);

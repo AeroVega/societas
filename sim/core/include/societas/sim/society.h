@@ -1,5 +1,6 @@
 #pragma once
 #include "societas/sim/challenges.h"
+#include "societas/sim/counting.h"
 #include <array>
 #include <cstdint>
 #include <future>
@@ -1188,6 +1189,7 @@ struct Society {
     std::vector<Myth> myths;
     legends::State legends;  // Legendary beasts (save version 62)
     wonders::State wonders;  // Legendary biomes (save version 67)
+    counting::Accounts accounts;  // technology web Phase 6: who owes whom (save version 68)
     storm_lore::State stormlore;  // Great storms (save version 65): what they did, and what people know of them
     void save_storms(ByteWriter &w) const { stormlore.save(w); }
     int32_t next_myth = 0;

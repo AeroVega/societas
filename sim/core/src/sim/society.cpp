@@ -820,6 +820,16 @@ void Society::save_appendix(ByteWriter &w) const {
         w.put(c.reunions);
     }
     wonders.save(w);  // version 67: legendary biomes
+    // Version 68: the technology web's Phase 6. Loans, and each village's name for repaying them.
+    accounts.save(w);
+    w.put(static_cast<uint32_t>(groups.size()));
+    for (const Group &g : groups) {
+        w.put(g.culture.standing);
+        w.put(g.culture.keepers);
+        culture::put_known(w, g.culture.lost);
+    }
+    w.put(static_cast<uint32_t>(peoples.size()));
+    for (const People &p : peoples) w.put(p.culture.legitimacy);
 }
 
 void Society::save_charts(ByteWriter &w) const {
@@ -1422,6 +1432,36 @@ bool Society::load_appendix(ByteReader &r, int cells, bool before_people, uint32
     if (version >= 67 && !wonders.load(r, cells, next_people)) {
         error = "corrupt wonders";
         return false;
+    }
+    accounts = counting::Accounts{};  // (none before version 68, and every village's name is as good as new)
+    for (People &p : peoples) p.culture.legitimacy = culture::kLegitimacyStart;
+    for (Group &g : groups) {
+        g.culture.standing = counting::kStandingNew;
+        g.culture.keepers = 0.0f;
+        g.culture.lost.reset();
+    }
+    if (version >= 68) {
+        uint32_t villages = 0;
+        if (!accounts.load(r) || !r.get(villages) || villages != groups.size()) {
+            error = "corrupt accounts";
+            return false;
+        }
+        for (Group &g : groups)
+            if (!r.get(g.culture.standing) || !(g.culture.standing >= 0.0f && g.culture.standing <= 1.0f) || !r.get(g.culture.keepers) ||
+                !(g.culture.keepers >= 0.0f && std::isfinite(g.culture.keepers)) || !culture::get_known(r, g.culture.lost)) {
+                error = "corrupt accounts";
+                return false;
+            }
+        uint32_t ruled = 0;
+        if (!r.get(ruled) || ruled != peoples.size()) {
+            error = "corrupt accounts";
+            return false;
+        }
+        for (People &p : peoples)
+            if (!r.get(p.culture.legitimacy) || !(p.culture.legitimacy >= 0.0 && p.culture.legitimacy <= 1.0)) {
+                error = "corrupt accounts";
+                return false;
+            }
     }
     first_use_bits_count = road_at_count = static_cast<size_t>(-1);
     return true;
@@ -4687,6 +4727,7 @@ void step_season(Ctx &x) {
     if (harvest) yearly_trade(x);  // sprint 11: accounts, specialization, seafaring, the network
     if (harvest) yearly_land(x);  // sprint 10: what came of the reshaped ground and the salt laid bare
     if (harvest) yearly_settlements(x);  // Towns and Cities: ranks, and footprints that grow and shrink
+    if (harvest) yearly_keepers(x);      // those fed to remember and teach
     if (harvest) yearly_wonders(x);      // Legendary biomes: the ground they gain and lose, and what people make of them
     if (harvest) yearly_wildlife(x);     // Living ecology: the animals' year, hunting, names, and herds in the making
     if (harvest) yearly_living(x);       // Living Resources: wild kinds tamed, and crops and herds carried along trade
@@ -4694,6 +4735,7 @@ void step_season(Ctx &x) {
     if (harvest) news::summarize_capabilities(s, world, to);  // News That Scales: gather village capability spreads
     seasonal_contact(x);
     seasonal_culture(x);  // knowledge travels: the chief's stores to the hungry
+    seasonal_credit(x);   // food lent against the harvest, and paid back or not
     seasonal_ground(x);  // Restless Ground: eruptions, earthquakes and their signs
     seasonal_beasts(x, harvest);  // Legendary beasts, in the few worlds that have any
     // The next season begins: the outlook is as of its start.

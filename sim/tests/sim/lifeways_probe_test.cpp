@@ -114,6 +114,26 @@ void report(const Simulation &sim, double year, double seconds) {
     for (int p = 0; p < culture::kPractices; ++p)
         std::printf(" %s %d/%d;", culture::practice_short(p), used[static_cast<size_t>(p)], known[static_cast<size_t>(p)]);
     std::printf("\n");
+    {
+        const counting::Accounts &a = sim.society().accounts;
+        std::printf("        loans %d (repaid %d, unpaid %d, put off %d); food lent %.0f, repaid %.0f, lost %.0f\n", a.made, a.repaid,
+                    a.defaulted, a.put_off, a.food_lent, a.food_repaid, a.food_lost);
+        int rule[culture::kLastPolity + 1] = {};
+        for (const People &p : sim.society().peoples) {
+            const bool lives = std::any_of(sim.society().groups.begin(), sim.society().groups.end(),
+                                           [&](const Group &g) { return g.people == p.id && !g.survival.mobile(); });
+            if (lives) ++rule[static_cast<int>(p.culture.polity)];
+        }
+        double keepers = 0.0, people = 0.0;
+        for (const Group &g : sim.society().groups) {
+            keepers += g.culture.keepers;
+            people += g.population;
+        }
+        int forgotten = 0;
+        for (const culture::Annal &an : sim.society().annals) forgotten += an.kind == culture::AnnalKind::Lost;
+        std::printf("        rule: bands %d, councils %d, chiefs %d, leagues %d; keepers %.2f%% of people; crafts forgotten %d\n", rule[0],
+                    rule[1], rule[2], rule[3], 100.0 * keepers / std::max(1.0, people), forgotten);
+    }
     std::fflush(stdout);
 }
 

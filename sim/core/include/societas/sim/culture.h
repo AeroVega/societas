@@ -89,8 +89,20 @@ enum Practice : int32_t {
     kGardens = 19,      // plots beside a living from water or wild land
     kMilkFelt = 20,     // milking the herd and felting its wool
     kPlankShips = 21,   // hulls of sewn planks that carry households and goods
+    // Phase 6: keeping count (sim/counting.h).
+    kTallies = 22,      // notched sticks and counted stones
+    kCalendar = 23,     // the days of the year counted
+    kKnots = 24,        // accounts knotted into cords
+    kWriting = 25,      // written accounts
+    kWeights = 26,      // a common stone and jar
+    kShellMoneyUse = 27, // shells and beads that pass for goods
+    kCoin = 28,          // struck metal
+    kLending = 29,       // food lent against the harvest
+    kMemoryKeeping = 30, // those fed to remember and to teach
+    kSchools = 31,       // reading and writing taught to many
+    kWrittenLaw = 32,    // what is owed, set down
 };
-constexpr int kPractices = 22;
+constexpr int kPractices = 33;
 constexpr int kFirstPractices = 5;   // the practices saved in the village body since save version 14
 constexpr int kOldPractices = 14;    // and up to here, in the appendix since save version 32
 // A set of practices. It grows with the web, so no mask sets a limit on it. (Annal::practice is a byte with
@@ -119,8 +131,9 @@ constexpr int kBeliefs = 4;
 const char *belief_name(int b);      // "The river gives and takes", ...
 const char *belief_does(int b);      // what it changes, in words
 
-enum class Polity : int32_t { Bands = 0, Elders = 1, Chiefs = 2 };
-constexpr int32_t kLastPolity = 2;
+// A league is councils bound together by what they exchange and can settle between them, with no one over them.
+enum class Polity : int32_t { Bands = 0, Elders = 1, Chiefs = 2, League = 3 };
+constexpr int32_t kLastPolity = 3;
 const char *polity_name(Polity p);   // "bands", "councils of elders", "a chief"
 
 // Practices.
@@ -256,6 +269,46 @@ constexpr double kTendedFood = 0.25;      // tended wild land: food gathered on 
 constexpr double kOutriggerSea = 0.3;     // outriggers: losses at sea this share lower where both ends sail them
 constexpr double kOutriggerReach = 0.5;   // and a voyage dares this share farther
 constexpr double kStarYears = 500.0;      // star paths: as good as this many more years at sea, for how far they dare
+// Keeping count (Phase 6). Accounts long came before writing and need none: tokens in the Fertile Crescent,
+// tallies everywhere, knotted cords that ran the Inca state. Records cut what goes astray in a store; a count
+// of the days (the Nile's year, the Pleiades from Australia to the Andes) gets sowing and runs on time.
+constexpr double kTallyRecord = 0.3;      // how much of what records can do each way does
+constexpr double kKnotRecord = 0.6;       // (writing: all of it)
+constexpr double kRecordKeeps = 0.12;     // full records: stored food spoils or strays this share less
+constexpr double kCalendarGain = 0.02;    // a calendar: this share more from a season
+constexpr double kCalendarShield = 0.08;  // and this share of a bad season's loss kept
+// Money moves goods; it makes none. Where people trust a medium, more of what is spare finds a taker.
+constexpr double kShellMoney = 0.6;       // shells and beads do this share of what coin does
+constexpr double kMoneyTrade = 0.3;       // full money: a village offers this share more of its surplus to trade
+// Keepers and schools. Those who remember, write or teach don't grow food: societies that kept bards,
+// priests and scribes fed them from others' work. What only a few know can be lost with them (Tasmania's
+// forgotten fishing, the Polar Inuit's lost kayaks after an epidemic) and found again.
+constexpr double kMemoryKeepers = 0.006;  // of a village's people, kept to remember, at full use
+constexpr double kScribes = 0.006;        // to write
+constexpr double kTeachers = 0.01;        // to run a school
+constexpr double kApprenticeYear = 0.12;  // a year, this share of the way to the keepers wanted (years to train one)
+constexpr double kKeepersLostHungry = 0.15;  // and this share gone back to the fields in a hungry year
+constexpr double kOralTeaching = 0.5;     // taught by word of mouth: half a school's reach
+constexpr double kTeach = 1.0;            // a full school: a taught craft passes this much faster
+constexpr double kReadAcross = 0.7;       // writing is followed this well even where the speech is not
+constexpr int kForgetGrade = 3;           // only the hard crafts are ever forgotten
+constexpr double kForgetYears = 150.0;    // after this long unused
+constexpr double kForgetPeople = 400.0;   // in a place smaller than this
+// Rule rests on what people get from it and will bear. Leagues of councils and towns (the Hansa, the Swahili
+// coast, the Haudenosaunee) held by exchange and agreement; chiefs and kings by gathering and giving back.
+// Neither is a step past the other.
+constexpr int kLeagueVillages = 4;        // fewer are only neighbours
+constexpr double kLeagueFrom = 0.3;       // food shared and goods traded between peoples (each 0 to 1, summed)
+constexpr double kLeagueReckoners = 0.33; // of its villages, with a way to weigh, record or remember between them
+constexpr double kLeagueDues = 0.01;      // of a harvest, a year: what the meetings and go-betweens eat
+constexpr double kLeagueMuster = 0.1;     // villages that agree turn out together
+constexpr double kLegitimacyStart = 0.6;  // how far a rule is held to be rightful, 0 to 1
+constexpr double kLegitimacyDrift = 0.02; // a year, back toward it
+constexpr double kBearsBase = 0.4;        // resentment borne before the share is refused: this and the legitimacy
+constexpr double kOldRule = 500.0;        // years after which a rule is as settled as it gets
+constexpr double kSettledHold = 0.1;      // and holds this much longer through a weak spell, if rightful
+constexpr double kWrittenEase = 0.3;      // written law: a chief's share breeds this much less resentment
+constexpr double kCustomEase = 0.15;      // and remembered custom
 // Food kept, grown beside, and taken from the living herd (Phase 5).
 // Crafts employ people. What tools and ways add to a plain farm (web `saves`, the plough, metals) lets that
 // many hands leave the fields, up to what the village's crafts take.
@@ -303,8 +356,9 @@ enum class AnnalKind : uint8_t {
     Carried = 2,    // carried by migrants into a new region or people
     Lapsed = 3,     // fell out of use in a people after having been used
     Refused = 4,    // known in a region for kRefusalYears without being taken up
+    Lost = 5,      // the last who knew it here are gone: it must be learned or worked out again
 };
-constexpr uint8_t kLastAnnalKind = 4;
+constexpr uint8_t kLastAnnalKind = 5;
 
 // How a place learned a practice (Annal::how when kind == AnnalKind::Learned).
 enum class LearnWay : uint8_t {
@@ -345,6 +399,9 @@ struct GroupCulture {
     int16_t trying = -1;                             // what they are nearest to working out (culture::trying; derived each year, not saved)
     culture::Known known;                            // practices they know
     culture::Known stone;                            // made of stone, short of timber: an adaptation
+    float standing = 0.5f;                           // their name for giving back what they borrow, 0 to 1 (sim/counting.h)
+    float keepers = 0.0f;                            // people fed to remember, write and teach (of the population)
+    culture::Known lost;                             // things once known here and forgotten
     double war_hands = 0.0;                          // the share of their hands at war this season
     double war_lost = 0.0;                           // food not grown because of it this year (person-years)
     double tribute = 0.0;                            // food paid to the chief's seat at the last harvest
@@ -397,6 +454,7 @@ struct PeopleCulture {
     culture::Polity polity = culture::Polity::Bands;
     int32_t seat = -1;           // the chief's village (group id), or -1
     double tension = 0.0;        // resentment of the chief's share
+    double legitimacy = culture::kLegitimacyStart;  // earned by what rule gives back, lost by what it takes
     int32_t polity_record = -1;
     double polity_since = 0.0;
     std::string polity_why;      // what made it so, in words
