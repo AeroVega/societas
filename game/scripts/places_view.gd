@@ -1594,6 +1594,7 @@ func _village(items: Array, chunk: Dictionary, g: Dictionary, c: Vector3, h_here
 	var plan: Dictionary = _ctx.sim.town_plan(id, -1)
 	if plan.is_empty():
 		return {}
+	var first := items.size()
 	var town := TownDresser.new(self, g, plan, -1, biome, h_here)
 	town.chunk_of = func(_x: float, _y: float) -> Dictionary: return chunk
 	town.out = items
@@ -1659,8 +1660,23 @@ func _village(items: Array, chunk: Dictionary, g: Dictionary, c: Vector3, h_here
 	town.lay_square_edge(rot, has_hall)
 	town.lay_waterfront((_ctx.sea_ports as Dictionary).has(id))
 	_early(items, chunk, g, c, f, unit, biome, rot, granary)
+	layout["standing"] = _standing(items, first)
+	layout["street"] = town.for_street()
 	_note_ways(id, town)
 	return layout
+
+
+# What stands round the square, for the people who walk there: [its spot in metres, how far it reaches].
+func _standing(items: Array, first: int) -> Array:
+	var out := []
+	for i in range(first, items.size()):
+		var it: Item = items[i][1]
+		var at := it.at / PLAN_PER_M
+		if at.length() > 40.0 or it.key.begins_with("town_props/boardwalk") or it.key.begins_with("people/"):
+			continue
+		var size: Vector3 = (_model_bounds.get(it.key, AABB()) as AABB).size * it.scale * _planet_km * 1000.0   # metres
+		out.append([at, 0.55 * sqrt(maxf(size.x * size.z, 0.0))])
+	return out
 
 
 # Where a place's streets run and its landing lies, for the roads and the harbour that meet them.

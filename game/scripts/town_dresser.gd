@@ -132,13 +132,19 @@ func put(key: String, x: float, y: float, face: float, s: float, salt: int, fl :
 
 
 # A spot of a plot: `u` metres along its street, `v` back from its middle.
-func _at(plots: PackedFloat32Array, i: int, u: float, v: float) -> Vector2:
+static func _at(plots: PackedFloat32Array, i: int, u: float, v: float) -> Vector2:
 	var o := i * STRIDE
 	var a := plots[o + 2]
 	return Vector2(plots[o] - sin(a) * u - cos(a) * v, plots[o + 1] + cos(a) * u - sin(a) * v)
 
 
 # --- Homes ----------------------------------------------------------------------------
+
+# What the people in the streets need of the plan (street_life.gd), free of the view and its models.
+func for_street() -> Dictionary:
+	return {"site": c, "seed": seed0, "homes": homes, "closes": closes, "lived": lived, "age": age, "front": front,
+		"streets": streets(-1.0, age), "landing": plan.get("landing", Vector3(0, 0, INF)), "to_water": plan.to_water}
+
 
 # How many homes the far layer draws; the near one draws the rest.
 func far_homes() -> int:

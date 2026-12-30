@@ -193,7 +193,8 @@ static func material(main: Node, kind: int) -> ShaderMaterial:
 		_palette = SceneryPalette.texture()
 	var m := ShaderMaterial.new()
 	var solid := kind != 0 and kind != 7
-	m.shader = load("res://assets/shaders/scenery_solid.gdshader" if solid else "res://assets/shaders/scenery.gdshader")
+	m.shader = load("res://assets/shaders/street_folk.gdshader" if kind == 8 else (
+		"res://assets/shaders/scenery_solid.gdshader" if solid else "res://assets/shaders/scenery.gdshader"))
 	m.set_shader_parameter("palette", _palette)
 	m.set_shader_parameter("kind", kind)
 	_materials[key] = m

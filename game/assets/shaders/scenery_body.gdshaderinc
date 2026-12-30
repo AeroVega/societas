@@ -48,7 +48,7 @@ global uniform vec3 u_world_origin;  // planet-space point drawn at the origin (
 
 uniform sampler2D palette : source_color, filter_nearest, repeat_disable;
 uniform float shadow_max_dist = 100.0;
-uniform int kind = 0;                 // 0 plants, 1 buildings, 2 roads, 3 stone and wood, 4 moored boats, 5 trade boats, 6 opening, 7 ground cover
+uniform int kind = 0;                 // 0 plants, 1 buildings, 2 roads, 3 stone and wood, 4 moored boats, 5 trade boats, 6 opening, 7 ground cover, 8 street folk
 uniform float society_season = 1.0;   // the society's season, 0..4 (0, 1 and 2 grow; the harvest ends 2; 3 is lean)
 // Each village's food outlook by group id (places_view.gd _sync_food): 0 enough, 1/3 lean, 2/3 hungry.
 uniform sampler2D village_food : filter_nearest, repeat_disable;
@@ -266,8 +266,16 @@ vec3 wall_cover(int slot, vec3 own, vec3 q, vec3 n, float m_px, float seed, bool
 	return mix(mix(stone, joint, 0.22), mix(stone, joint, 0.88 * r.x), shows);
 }
 
+#ifdef STREET_FOLK
+#include "res://assets/shaders/street_folk.gdshaderinc"
+#endif
+
 void vertex() {
 	vec4 ic = INSTANCE_CUSTOM;
+#ifdef STREET_FOLK
+	float folk_code = -2.0 - ic.x;
+	ic.x = -1.0;
+#endif
 	v_cell = ic.x;
 	v_flags = int(floor(ic.w));
 	v_age = fract(ic.w);
@@ -325,6 +333,9 @@ void vertex() {
 		int slot_i = int(v_slot);
 		v_mat = clamp(int(round((1.0 - COLOR.a) * 32.0)), 0, 31);
 		v_shade = COLOR.g;
+#ifdef STREET_FOLK
+		folk(int(round(folk_code)), int(round(COLOR.b * 31.0)), ic.w, VERTEX, NORMAL);
+#endif
 		model_pos = VERTEX;
 		float sway = COLOR.b;
 		v_sry = vec2(v_slot, ic.y);
@@ -366,6 +377,12 @@ void vertex() {
 			} else {
 				v_people = -1;
 			}
+#ifdef STREET_FOLK
+			if (slot_i == 7 || slot_i == 12) {
+				v_people = 0;
+				v_own_col = folk_colour(slot_i, v_seed);
+			}
+#endif
 		}
 		float t = u_planet_time;
 		// A left place sinks into the ground over the decades.

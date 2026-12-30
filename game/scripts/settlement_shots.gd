@@ -214,9 +214,9 @@ func _lapse(v: Dictionary) -> void:
 
 
 # Runs the world on, for another season or a later age of the same places.
-func _advance(years: float, keep: String) -> bool:
+func _advance(years: float, keep: String, by_season := false) -> bool:
 	var until := float(main.state.get("era_years", 0.0)) + years
-	var fast := years > 4.0
+	var fast := years > 4.0 and not by_season
 	var developer: bool = Game.settings.developer_mode
 	if fast:   # decades at Chronicles' own speed would take most of an hour
 		await _uncap()
@@ -255,6 +255,8 @@ func _shots(views_path: String, save_name: String, only: String) -> int:
 		if v.has("forecast"):
 			await _forecast_shot(v)
 			continue
+		if v.has("until") and float(v["until"]) > float(main.state.get("era_years", 0.0)) and not await _advance(float(v["until"]) - float(main.state.get("era_years", 0.0)), "", true):
+			return 1
 		var at := _place_of(v) if not v.has("animal") else await _animal_of(v)
 		if at == Vector3.ZERO:
 			printerr("settlement shots: no place for ", v["name"])
@@ -344,6 +346,9 @@ func _shots(views_path: String, save_name: String, only: String) -> int:
 			await _lapse(v)
 		else:
 			await _picture(String(v["name"]))
+			if v.has("group"):
+				var street: StreetLife = main.society_view.town_activity.street
+				print("STREET %s shows %d: %s, %d people, set in %.1f ms" % [v["name"], street.focus, str(street.reading), street.folk, street.set_ms])
 			print("VIEW ", v["name"], " ", ViewLine.of(main))      # to go there again: the developer panel and the flash check read it
 	return 0
 
@@ -436,9 +441,11 @@ func _film(v: Dictionary, at: Vector3) -> void:
 		main.flow_time += 1.0 / 30.0
 		main.air.film_step = 1.0 / 30.0
 		main.wildlife.drive = 1.0 / 30.0
+		main.society_view.town_activity.drive = 1.0 / 30.0
 		await RenderingServer.frame_post_draw
 		main.air.film_step = 0.0
 		main.wildlife.drive = 0.0
+		main.society_view.town_activity.drive = 0.0
 		var img: Image = main.get_viewport().get_texture().get_image()
 		if img.get_width() != WIDTH or img.get_height() != HEIGHT:
 			img.resize(WIDTH, HEIGHT, Image.INTERPOLATE_LANCZOS)
@@ -447,6 +454,7 @@ func _film(v: Dictionary, at: Vector3) -> void:
 			await tree.process_frame   # the land goes on loading between two pictures, as it would in play
 	main.air.film_step = -1.0
 	main.wildlife.drive = -1.0
+	main.society_view.town_activity.drive = -1.0
 	print("filmed %s, %d pictures" % [v["name"], count])
 
 
