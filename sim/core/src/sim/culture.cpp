@@ -2090,6 +2090,16 @@ void yearly_culture(Ctx &x) {
             }
         }
     }
+    const auto used_near = [&](const Group &g, int p) {
+        const int32_t r = world.region_of(g.cell);
+        if (r < 0 || static_cast<size_t>(r) >= reg_info.size()) return false;
+        const auto there = [&](int32_t region) { return reg_info[static_cast<size_t>(region)].prac[static_cast<size_t>(p)].use > 0.0f; };
+        if (there(r)) return true;
+        const HexGrid &regions = world.regions();
+        for (int e = regions.neighbor_begin(r); e < regions.neighbor_end(r); ++e)
+            if (there(regions.neighbor(e))) return true;
+        return false;
+    };
     // Working it out themselves, taking it up, letting it go.
     for (size_t i = 0; i < s.groups.size(); ++i) {
         Group &g = s.groups[i];
@@ -2222,7 +2232,7 @@ void yearly_culture(Ctx &x) {
             }
         }
         // What only a few knew, unused and unwritten where nobody near still does it, can be forgotten.
-        if (!g.merged && !g.survival.mobile() && g.population < kForgetPeople && record_level(g) < kKnotRecord &&
+        if (!g.survival.mobile() && g.population < kForgetPeople && record_level(g) < kKnotRecord &&
             teaching_strength(g) < 0.25)
             for (int p = 0; p < kPractices; ++p) {
                 const size_t q = static_cast<size_t>(p);
@@ -2230,6 +2240,7 @@ void yearly_culture(Ctx &x) {
                 if (!gc.knows(p) || gc.uses(p) || near_use[i][q] || e.grade < kForgetGrade || e.carry == 0 ||
                     gc.idle_since[q] < 0.0f || x.now - gc.idle_since[q] < kForgetYears)
                     continue;
+                if (g.merged && used_near(g, p)) continue;  // off screen: anyone in the region or beside it
                 forget(x, g, p);
             }
         // Where each capability was first used: the knowledge view's fronts.
@@ -2512,7 +2523,7 @@ void yearly_culture(Ctx &x) {
         }
         if (c.polity == Polity::League)
             for (Group &g : s.groups)
-                if (g.people == pp.id && !g.survival.mobile() && !g.merged) {
+                if (g.people == pp.id && !g.survival.mobile()) {
                     econ_follow(g);
                     econ_take(g, kLeagueDues * (g.way == Way::Farming ? g.last_harvest : 0.25 * g.stores), true);
                 }

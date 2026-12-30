@@ -353,3 +353,15 @@ TEST_CASE("phase 6: loans, keepers, lost crafts and legitimacy are saved and com
     CHECK(back.debts[0].lent == t.s.accounts.debts[0].lent);
     CHECK(back.debts[0].debtor == t.s.accounts.debts[0].debtor);
 }
+
+TEST_CASE("phase 6: off screen, with no links between villages, a region's villages still lend") {
+    Loan t;
+    t.s.links.clear();
+    t.s.groups[1].cell = t.s.groups[0].cell;  // one region
+    t.s.aggregates.any = true;
+    for (Group &g : t.s.groups) g.merged = true;
+    const double all = food(t.s);
+    t.season(0.0);
+    REQUIRE(t.s.accounts.debts.size() == 1);
+    CHECK(food(t.s) == doctest::Approx(all));
+}

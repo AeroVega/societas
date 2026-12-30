@@ -197,7 +197,7 @@ void settle(Ctx &x) {
 void lend(Ctx &x) {
     Society &s = x.s;
     counting::Accounts &a = s.accounts;
-    if (s.links.empty()) return;
+    if (s.links.empty() && !s.aggregates.any) return;
     std::vector<int32_t> at(static_cast<size_t>(std::max(0, s.next_group)), -1);
     for (size_t i = 0; i < s.groups.size(); ++i)
         if (s.groups[i].id >= 0 && s.groups[i].id < s.next_group) at[static_cast<size_t>(s.groups[i].id)] = static_cast<int32_t>(i);
@@ -211,21 +211,47 @@ void lend(Ctx &x) {
     // Each short village's best lender among its links: the most to spare.
     std::vector<int32_t> lender(s.groups.size(), -1);
     std::vector<double> best(s.groups.size(), 0.0), rate(s.groups.size(), 0.0);
+    const auto spare_of = [](const Group &g) {
+        return g.stores - g.population * std::min(peoples::kKeepYears, 0.8 * way_store_years(g.way));
+    };
+    const auto is_short = [&](size_t to) {
+        const Group &g = s.groups[to];
+        return !owes[to] && g.food_year < counting::kShortFrom && g.econ.hungry_year;
+    };
+    const auto offer = [&](size_t from, size_t to, const TradeLink *l) {
+        const Group &need = s.groups[to], &give = s.groups[from];
+        if (from == to || !is_short(to) || lending[from] >= counting::kOpenAsLender || give.food_year < 1.0) return;
+        const double spare = spare_of(give);
+        double interest = 0.0;
+        if (spare <= best[to] || !will_lend(x, give, need, interest) || (l && !link_closed(x, *l).empty())) return;
+        lender[to] = static_cast<int32_t>(from);
+        best[to] = spare;
+        rate[to] = interest;
+    };
     for (const TradeLink &l : s.links) {
         const int32_t ia = index(l.a), ib = index(l.b);
         if (ia < 0 || ib < 0) continue;
-        for (int dir = 0; dir < 2; ++dir) {
-            const size_t from = static_cast<size_t>(dir == 0 ? ia : ib), to = static_cast<size_t>(dir == 0 ? ib : ia);
-            const Group &need = s.groups[to], &give = s.groups[from];
-            if (owes[to] || need.food_year >= counting::kShortFrom || !need.econ.hungry_year) continue;
-            if (lending[from] >= counting::kOpenAsLender || give.food_year < 1.0) continue;
-            const double spare = give.stores - give.population * std::min(peoples::kKeepYears, 0.8 * way_store_years(give.way));
-            if (spare <= best[to]) continue;
-            double interest = 0.0;
-            if (!will_lend(x, give, need, interest) || !link_closed(x, l).empty()) continue;
-            lender[to] = static_cast<int32_t>(from);
-            best[to] = spare;
-            rate[to] = interest;
+        offer(static_cast<size_t>(ia), static_cast<size_t>(ib), &l);
+        offer(static_cast<size_t>(ib), static_cast<size_t>(ia), &l);
+    }
+    // Off screen there are no links between villages: a region's villages lend among themselves.
+    if (s.aggregates.any) {
+        std::vector<std::pair<int32_t, size_t>> away;  // region, village
+        for (size_t i = 0; i < s.groups.size(); ++i)
+            if (s.groups[i].merged && s.groups[i].population > 0.0) away.emplace_back(x.world.region_of(s.groups[i].cell), i);
+        std::sort(away.begin(), away.end());
+        for (size_t first = 0, last = 0; first < away.size(); first = last) {
+            while (last < away.size() && away[last].first == away[first].first) ++last;
+            // The few with the most to spare are the ones asked.
+            std::vector<std::pair<double, size_t>> givers;
+            for (size_t k = first; k < last; ++k) {
+                const Group &g = s.groups[away[k].second];
+                if (g.culture.uses(kLending) && g.food_year >= 1.0) givers.emplace_back(-spare_of(g), away[k].second);
+            }
+            std::sort(givers.begin(), givers.end());
+            if (givers.size() > 4) givers.resize(4);
+            for (size_t k = first; k < last; ++k)
+                for (const auto &[spare, from] : givers) offer(from, away[k].second, nullptr);
         }
     }
     for (size_t to = 0; to < s.groups.size(); ++to) {

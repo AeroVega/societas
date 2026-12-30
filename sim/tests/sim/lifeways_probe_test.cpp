@@ -134,6 +134,53 @@ void report(const Simulation &sim, double year, double seconds) {
         std::printf("        rule: bands %d, councils %d, chiefs %d, leagues %d; keepers %.2f%% of people; crafts forgotten %d\n", rule[0],
                     rule[1], rule[2], rule[3], 100.0 * keepers / std::max(1.0, people), forgotten);
     }
+    if (std::getenv("PROBE_CHAIN")) {
+        int shown = 0;
+        for (const counting::Debt &d : sim.society().accounts.debts) {
+            if (d.state != counting::DebtState::Owing || shown >= 6) continue;
+            const Group *from = nullptr, *to = nullptr;
+            for (const Group &g : sim.society().groups) {
+                if (g.id == d.creditor) from = &g;
+                if (g.id == d.debtor) to = &g;
+            }
+            if (!from || !to) continue;
+            ++shown;
+            std::printf("        owing: #%d (%s, keepers %.0f, people %d) owes #%d (%s) food for %.0f\n", to->id,
+                        (to->name.empty() ? to->place : to->name).c_str(), to->culture.keepers, to->people, from->id,
+                        (from->name.empty() ? from->place : from->name).c_str(), 4.0 * d.owed);
+        }
+        // How each of Phase 6's practices was found and passed on: the permanent annals.
+        const Society &so = sim.society();
+        const double began = so.record.empty() ? 0.0 : so.record.front().years;
+        const auto place = [&](int32_t group, int32_t cell) {
+            for (const Group &g : so.groups)
+                if (g.id == group) return (g.name.empty() ? g.place : g.name) + " #" + std::to_string(g.id);
+            return std::string("cell ") + std::to_string(cell);
+        };
+        for (int p = culture::kTallies; p < culture::kPractices; ++p) {
+            int by[culture::kLastAnnalKind + 1] = {};
+            const culture::Annal *first = nullptr, *learned = nullptr, *refused = nullptr;
+            for (const culture::Annal &a : so.annals) {
+                if (a.practice != p) continue;
+                ++by[static_cast<int>(a.kind)];
+                if (a.kind == culture::AnnalKind::WorkedOut && !first) first = &a;
+                if (a.kind == culture::AnnalKind::Learned && !learned) learned = &a;
+                if (a.kind == culture::AnnalKind::Refused && !refused) refused = &a;
+            }
+            std::printf("        %-20s worked out %3d, learned %3d, carried %3d, lapsed %3d, refused %3d, forgotten %3d",
+                        culture::practice_short(p), by[0], by[1], by[2], by[3], by[4], by[5]);
+            if (first)
+                std::printf("; first y%.0f at %s: %s", first->years - began, place(first->group, first->cell).c_str(),
+                            culture::route_by(p, first->route));
+            if (learned)
+                std::printf("; first taught y%.0f to %s from %s", learned->years - began, place(learned->group, learned->cell).c_str(),
+                            place(-1, learned->from_cell).c_str());
+            if (refused)
+                std::printf("; first refusal y%.0f at %s: %s", refused->years - began, place(refused->group, refused->cell).c_str(),
+                            culture::why_not(p, refused->route).c_str());
+            std::printf("\n");
+        }
+    }
     std::fflush(stdout);
 }
 
@@ -156,6 +203,15 @@ TEST_CASE("lifeways probe: how a planet's peoples live, part and meet (diagnosti
         REQUIRE(ok);
         const Society &s = sim.society();
         report(sim, s.record.empty() ? 0.0 : s.season_start_years - s.record.front().years, 0.0);
+        // A playtest save that opens without asking for the people's name.
+        if (const char *save = std::getenv("PROBE_SAVE")) {
+            sim.apply(Command::name_species("Orunu"));
+            const std::vector<uint8_t> out = sim.save();
+            if (FILE *fp = std::fopen(save, "wb")) {
+                std::fwrite(out.data(), 1, out.size(), fp);
+                std::fclose(fp);
+            }
+        }
         return;
     }
     REQUIRE(sim.create(cfg, error));

@@ -9,7 +9,7 @@ Remaining work from the [playtest review](docs/reviews/playtest-2026-12-13.md):
 - **News and history.** Trends over time beside the ledger's tables, and the Historian as an in-world voice.
 - **Reasons to act.** A calm or stormy sailing season, a land bridge or ford, a harbour silted or deepened, a fertile flood, disease that arises on its own from causes other than herds, and costs that depend on a people's beliefs (Miracles with memory); deeper challenge variety and instruments that sharpen the player's sight.
 - **A genesis worth playing.** Complex life and mass extinctions as chapters of the age of life, once the simulation can show their causes.
-- **More capabilities to see.** Writing and records, mills, aqueducts and harbour works; smoke over kilns and forges; boats that change shape with what a people knows.
+- **More capabilities to see.** Tally sticks, knotted cords, scribes and schools (the rules exist; nothing draws them), mills, aqueducts and harbour works; smoke over kilns and forges; boats that change shape with what a people knows.
 
 ## 2. Give players a reason to return
 

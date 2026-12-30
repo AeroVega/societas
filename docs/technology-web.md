@@ -1,6 +1,6 @@
 # The technology web
 
-**Status: approved in direction by Connie on December 25, 2026. [Phase 1](#phase-1-as-built), [four new entries](#four-new-entries), [Phase 2](#phase-2-as-built), [Phase 3](#phase-3-as-built) and [Phase 4](#phase-4-as-built) are built, played by their authors, and wait for Connie's judgement. [Phase 5](#phase-5-as-built) is built and in review.** The proposal was written on December 24, 2026, against commit `90c1b2e`. Its account of "today's game" describes the game before phase 1.
+**Status: approved in direction by Connie on December 25, 2026. [Phase 1](#phase-1-as-built), [four new entries](#four-new-entries), [Phase 2](#phase-2-as-built), [Phase 3](#phase-3-as-built) and [Phase 4](#phase-4-as-built) are built, played by their authors, and wait for Connie's judgement. [Phase 5](#phase-5-as-built) is merged. [Phase 6](#phase-6-as-built) is built and in review.** The proposal was written on December 24, 2026, against commit `90c1b2e`. Its account of "today's game" describes the game before phase 1.
 
 This proposal replaces fourteen hand-written practices with a web that can hold hundreds, in which what a society becomes follows from its land, its past and whom it meets. It comes with:
 
@@ -8,7 +8,7 @@ This proposal replaces fourteen hand-written practices with a web that can hold 
 - a [first draft of the web as data](technology-web/web.toml): 81 entries, 119 routes;
 - a [design tool](../tools/technology-web.py) that checks the draft for dead ends and runs its rules on small paper worlds.
 
-**Contents:** [Connie's decisions](#connies-decisions) · [Phase 1 as built](#phase-1-as-built) · [Four new entries](#four-new-entries) · [Phase 2 as built](#phase-2-as-built) · [Phase 3 as built](#phase-3-as-built) · [Phase 4 as built](#phase-4-as-built) · [Phase 5 as built](#phase-5-as-built) · [In short](#in-short) · [What the player gets](#what-the-player-gets) · [What today's game does](#what-todays-game-does) · [How the web works](#how-the-web-works) · [Three peoples](#three-peoples-one-beginning) · [Resources](#resources) · [Speed, saves and determinism](#speed-saves-and-determinism) · [Sandbox and Chronicles](#sandbox-and-chronicles) · [The hard decisions](#the-hard-decisions) · [Roadmap](#roadmap) · [Limits](#limits-of-this-work)
+**Contents:** [Connie's decisions](#connies-decisions) · [Phase 1 as built](#phase-1-as-built) · [Four new entries](#four-new-entries) · [Phase 2 as built](#phase-2-as-built) · [Phase 3 as built](#phase-3-as-built) · [Phase 4 as built](#phase-4-as-built) · [Phase 5 as built](#phase-5-as-built) · [Phase 6 as built](#phase-6-as-built) · [In short](#in-short) · [What the player gets](#what-the-player-gets) · [What today's game does](#what-todays-game-does) · [How the web works](#how-the-web-works) · [Three peoples](#three-peoples-one-beginning) · [Resources](#resources) · [Speed, saves and determinism](#speed-saves-and-determinism) · [Sandbox and Chronicles](#sandbox-and-chronicles) · [The hard decisions](#the-hard-decisions) · [Roadmap](#roadmap) · [Limits](#limits-of-this-work)
 
 ## Connie's decisions
 
@@ -164,6 +164,14 @@ Four practices and one new ability give living without fields more to stand on, 
 - **Crafts employ people.** In a farming village, canals, granaries, pottery, the wheel, roads, terraces, iron and looms now let a farmer's work feed more, as the plough and the metals already did. The hands this frees go to the village's crafts, up to 8% of its people for each hand those crafts take and at most 60%. Those left on the fields can still grow 1.3 rations a head where the land allows, which is a plain farm's harvest and what full births need. Makers add timber, fibre, salt and wool for their own village. The share is worked out from what the village uses and is not saved. A village's page says how many live by crafts and trade.
 
 **Not built** from the catalogue: sea gardens, pack saddles, swell lore, and framed or nailed ships. Camps do not show smoke-house or garden models.
+
+## Phase 6 as built
+
+Eleven practices let societies keep count, lend, teach and write down what is owed, and councils can bind themselves in a league. Save version is 68; earlier saves still load. The rules, numbers, limits and a playtest guide are in the [Phase 6 report](sprints/phase-6-counting-credit-rule.md).
+
+- **Built:** tallies, a season calendar, knotted cords, written accounts, common weights, shell money, coin, lending against the harvest, keepers of memory, schools and written law; loans between villages with repayment and default; keepers taken from the fields; crafts that can be forgotten and found again; a league of councils and legitimacy.
+- **Not built from the catalogue draft:** tokens as their own entry, place-value numbers, marked measures of land, banks, houses of credit, guilds, copying, and courts. These remain candidates in [web.toml](technology-web/web.toml).
+- **Weak:** leagues are rare, coin has not appeared in a generated world, and records are not drawn.
 
 ## In short
 
@@ -545,10 +553,10 @@ Each phase is useful alone and ends in something to judge. Phases 1 to 3 decide 
 | **3. The world beyond the view** (built, to be judged) | Learning, contact and parting run between regions, on and off screen. Farming becomes local. | A watched and an unwatched world develop alike |
 | **4. Land, ore and long roads** (built, to be judged) | Geological provinces, truly scarce materials, deposits that run out, tin, obsidian and lodestone; worth for weight, resale and wanting for standing | No blocks are measurable, a scarce good crosses a continent through at least five towns, and a centre of influence moves in some worlds |
 | **5. Food, sea and reunion** (built, in review) | Gardens, smoke-houses, herds and navigation; voyages of contact; reunion entries | Some societies thrive for millennia without farms, and two related peoples meet again |
-| **6. Counting, credit and rule** | Calendars, records, money, schools and keepers; institutions that defend themselves | The same land gives different forms of rule in different worlds |
+| **6. Counting, credit and rule** (built, in review) | Calendars, records, money, schools and keepers; institutions that defend themselves | The same land gives different forms of rule in different worlds |
 | **7. Towns, health and power** | Sanitation, contagion through trade, mills, furnaces, pumps | A town's growth and an epidemic can both be traced to causes |
 
-**Recommended next step: judge phase 5 in play, then choose the first slice of phase 6** from the [Phase 5 report](sprints/phase-5-food-sea-reunion.md#phase-6-handoff). Art for new entries should follow in each phase and not wait for the end.
+**Recommended next step: judge phase 6 in play, then choose the first slice of phase 7** from the [Phase 6 report](sprints/phase-6-counting-credit-rule.md#phase-7-handoff). Art for new entries should follow in each phase and not wait for the end.
 
 **Main risks:** differences too subtle to notice, too much to read, and tuning that never ends. Each phase should be limited to three tuning rounds, as in the [sprint rules](sprints/README.md#shared-direction-for-future-sprints), and be judged by watching a world, not only by numbers.
 

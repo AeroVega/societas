@@ -34,6 +34,8 @@ Traps that have each cost someone a wasted round of work, for anyone changing or
 - A failed `REQUIRE` ends the process, so later tests in that part did not run.
 - A timing check over its limit prints `INCONCLUSIVE`, and does not fail, when other programs used over half the processor. That is not a pass: run `build/sim_tests.exe -ts=timed` again on a quiet machine. CI and `SOCIETAS_STRICT_PERF=1` always fail it.
 - To predict CI times, limit the parent shell to four cores (`ProcessorAffinity = 0xF`).
+- A `native-tests.ps1` part that fails can print nothing: its log is removed. Rerun it with `--first=N --last=M -tse=timed` and `-tce=` for every name in `tools/long-tests.txt`, commas escaped.
+- A hand-made `TradeLink` needs `path` (both cells), or `link_closed` says the village has moved.
 
 ## Godot tests and scripts
 
@@ -113,6 +115,9 @@ Traps that have each cost someone a wasted round of work, for anyone changing or
 - **Every people descends from the first,** so "common ancestor" is true of any pair. A rule about kin must say how near (parent, child or sibling), or nearly every meeting is a reunion.
 - **Full births need 1.3 rations a head:** a village's births scale with (harvest per head − 1) / 0.3 (`society.cpp`), and food bought from others is not in that figure. A rule that takes hands off the fields cuts births once what is left grows less than 1.3 a head. Craft workers that kept only 1.2 cost 9 to 25% of the population by year 2,000 on six seeds.
 - **One seed cannot judge watched against unwatched roads:** `technology_web_test.cpp`'s comparison passes on its own seed by the timing of single discoveries. On main at 3954ba09 the same scenario failed on seed 5 (roads 33% watched, 0% unwatched) and seed 22.
+- A new practice takes craft room. Cheap "hands" matter: eleven new entries halved weaving on one seed until their hands were cut. Compare `used/known` for old practices, not only the new ones.
+- The "Steered weather: turning a storm" test is pinned to seed 7's history and fails after almost any rule change. Re-pin the village and say what the storm now does.
+- Editing the game's sources while a build runs can give a test binary that matches neither state. Wait for the build step.
 
 ## Comparing two builds
 
