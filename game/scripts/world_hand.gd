@@ -461,6 +461,7 @@ func _refused(verdict: Dictionary) -> bool:
 		return false
 	if String(verdict["reason"]) != _told:
 		_told = verdict["reason"]
+		Game.onboarding.note_refusal()
 		_say(_told)
 	return true
 

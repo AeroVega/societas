@@ -1,7 +1,22 @@
-# New game, over the same field of rocks as the title: the start (a seed, a template or a blank slate), one preset on
-# each of the six axes with its difficulty, an Earth-like reset, the overall
-# difficulty, and Create. The preset tables come from the core.
+# New game, over the same field of rocks as the title: offers the recommended
+# ready-made world ("A World to Begin With") for immediate Chronicles play and
+# preserves the full custom planet worldbuilder (seed, template, blank slate,
+# six astronomical axes, and formation film). A clearly labeled Guided tutorial
+# toggle is ON by default for new profiles and applies cleanly to either path.
 extends Control
+
+var _tab_curated: Button
+var _tab_custom: Button
+var _curated_box: VBoxContainer
+var _custom_box: VBoxContainer
+var _curated_mode := true
+var _species_edit: LineEdit
+var _tutorial: CheckBox
+var _tutorial_note: Label
+var _begin_btn: Button
+var _create_btn: Button
+var _earth_btn: Button
+var _curated_spacer: Control
 
 var _start: OptionButton
 var _seed: SpinBox
@@ -37,6 +52,7 @@ func _ready() -> void:
 	var outer := VBoxContainer.new()
 	outer.add_theme_constant_override("separation", 12)
 	panel.add_child(outer)
+
 	var title := Label.new()
 	title.text = "New Game"
 	title.add_theme_font_override("font", OpeningLook.serif(34, 0.04, 560))
@@ -44,12 +60,70 @@ func _ready() -> void:
 	title.add_theme_color_override("font_color", ShellTheme.GOLD_TITLE)
 	outer.add_child(title)
 	outer.add_child(GildedOrnament.divider("arc"))
-	outer.add_child(UiTheme.note("Every combination below makes a planet with liquid water. Harder choices make it harder for life to take hold later. Every new planet starts without a moon — form one with a giant impact under Bodies from the sky."))
 
-	# The start.
+	# Top path selector: Recommended ready-made world vs Custom planet worldbuilding.
+	var tabs := HBoxContainer.new()
+	tabs.add_theme_constant_override("separation", 6)
+	outer.add_child(tabs)
+	_tab_curated = ShellTheme.button("Recommended world", func(): _set_mode(true), "TabButton")
+	_tab_curated.name = "TabRecommended"
+	_tab_curated.toggle_mode = true
+	_tab_curated.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	tabs.add_child(_tab_curated)
+	_tab_custom = ShellTheme.button("Custom planet", func(): _set_mode(false), "TabButton")
+	_tab_custom.name = "TabCustom"
+	_tab_custom.toggle_mode = true
+	_tab_custom.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	tabs.add_child(_tab_custom)
+
+	# --- Recommended ready-made world ---
+	_curated_box = VBoxContainer.new()
+	_curated_box.add_theme_constant_override("separation", 12)
+	outer.add_child(_curated_box)
+	var curated_title := ShellTheme.label(CuratedWorld.TITLE, ShellTheme.TITLE - 4, ShellTheme.GOLD_SOFT, ShellTheme.display())
+	_curated_box.add_child(curated_title)
+	_curated_box.add_child(ShellPage.para(CuratedWorld.DESCRIPTION))
+
+	var facts_plate := PanelContainer.new()
+	facts_plate.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	facts_plate.add_theme_stylebox_override("panel", ShellTheme._row(ShellTheme.WELL, 12, Color(ShellTheme.ACCENT, 0.22)))
+	var facts_col := VBoxContainer.new()
+	facts_col.add_theme_constant_override("separation", 6)
+	facts_plate.add_child(facts_col)
+	for pair in CuratedWorld.SUMMARY_FACTS:
+		facts_col.add_child(ShellPage.fact(String(pair[0]), String(pair[1]), ShellTheme.GOLD_SOFT))
+	_curated_box.add_child(facts_plate)
+
+	var name_row := HBoxContainer.new()
+	name_row.add_theme_constant_override("separation", 12)
+	var name_lbl := ShellTheme.label("First people's name", ShellTheme.BODY, ShellTheme.TEXT, ShellTheme.medium(), false)
+	name_lbl.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	name_row.add_child(name_lbl)
+	_species_edit = LineEdit.new()
+	_species_edit.name = "SpeciesNameEdit"
+	_species_edit.max_length = 40
+	_species_edit.text = CuratedWorld.DEFAULT_SPECIES
+	_species_edit.placeholder_text = CuratedWorld.DEFAULT_SPECIES
+	_species_edit.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	_species_edit.accessibility_name = "First people's name"
+	name_row.add_child(_species_edit)
+	_curated_box.add_child(name_row)
+
+	var alt_row := HBoxContainer.new()
+	var alt_btn := ShellTheme.button("Want to sculpt a planet from scratch? Switch to Custom planet →", func(): _set_mode(false), "QuietButton")
+	alt_btn.size_flags_horizontal = Control.SIZE_SHRINK_BEGIN
+	alt_row.add_child(alt_btn)
+	_curated_box.add_child(alt_row)
+
+	# --- Custom planet (existing full worldbuilder + cinematic path) ---
+	_custom_box = VBoxContainer.new()
+	_custom_box.add_theme_constant_override("separation", 10)
+	outer.add_child(_custom_box)
+	_custom_box.add_child(UiTheme.note("Every combination below makes a planet with liquid water. Harder choices make it harder for life to take hold later. Every new planet starts without a moon — form one with a giant impact under Bodies from the sky."))
+
 	var start := HBoxContainer.new()
 	start.add_theme_constant_override("separation", 12)
-	outer.add_child(start)
+	_custom_box.add_child(start)
 	_start = OptionButton.new()
 	_start.add_item("Seeded world")
 	for t in Game.templates:
@@ -72,13 +146,12 @@ func _ready() -> void:
 	_seed_row.add_child(UiTheme.button("Random", func(): _seed.value = randi() % 1000000))
 	start.add_child(_seed_row)
 	_lesson = UiTheme.note("")
-	outer.add_child(_lesson)
+	_custom_box.add_child(_lesson)
 
-	# The six axes.
 	var scroll := ScrollContainer.new()
 	scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
 	scroll.follow_focus = true
-	outer.add_child(scroll)
+	_custom_box.add_child(scroll)
 	_scroll = scroll
 	var axes := VBoxContainer.new()
 	axes.size_flags_horizontal = Control.SIZE_EXPAND_FILL
@@ -87,37 +160,106 @@ func _ready() -> void:
 	for axis in _table:
 		_build_axis(axes, axis)
 
-	# The summary and the actions.
+	# --- Clearly labeled Tutorial toggle (shared by both paths) ---
+	var tut_plate := PanelContainer.new()
+	tut_plate.add_theme_stylebox_override("panel", ShellTheme._row(Color(ShellTheme.ACCENT, 0.06), 10, Color(ShellTheme.ACCENT, 0.24)))
+	var tut_col := VBoxContainer.new()
+	tut_col.add_theme_constant_override("separation", 3)
+	tut_plate.add_child(tut_col)
+	_tutorial = CheckBox.new()
+	_tutorial.name = "TutorialToggle"
+	_tutorial.text = "Guided tutorial"
+	_tutorial.accessibility_name = "Guided tutorial"
+	_tutorial.button_pressed = Game.new_game_tutorial_default()
+	_tutorial.toggled.connect(_on_tutorial_toggled)
+	tut_col.add_child(_tutorial)
+	_tutorial_note = UiTheme.note("")
+	tut_col.add_child(_tutorial_note)
+	outer.add_child(tut_plate)
+
+	# --- Footer actions ---
 	var bottom := HBoxContainer.new()
 	bottom.add_theme_constant_override("separation", 12)
 	outer.add_child(bottom)
 	bottom.add_child(UiTheme.button("Back", _back))
-	bottom.add_child(UiTheme.button("Earth-like", _earth_like))
+	_earth_btn = UiTheme.button("Earth-like", _earth_like)
+	bottom.add_child(_earth_btn)
 	_summary = Label.new()
 	_summary.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	_summary.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
 	_summary.add_theme_font_size_override("font_size", UiTheme.FONT_SIZE + 2)
 	bottom.add_child(_summary)
-	var create := UiTheme.button("Create planet", _create)
-	create.theme_type_variation = "PrimaryButton"
-	create.custom_minimum_size = Vector2(190, 42)
-	create.add_theme_font_size_override("font_size", UiTheme.FONT_SIZE + 3)
-	bottom.add_child(create)
+	_curated_spacer = Control.new()
+	_curated_spacer.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	bottom.add_child(_curated_spacer)
+
+	_begin_btn = UiTheme.button("Begin in this world", _begin_curated)
+	_begin_btn.name = "BeginRecommendedButton"
+	_begin_btn.theme_type_variation = "PrimaryButton"
+	_begin_btn.custom_minimum_size = Vector2(220, 42)
+	_begin_btn.add_theme_font_size_override("font_size", UiTheme.FONT_SIZE + 3)
+	bottom.add_child(_begin_btn)
+
+	_create_btn = UiTheme.button("Create planet", _create)
+	_create_btn.name = "CreatePlanetButton"
+	_create_btn.theme_type_variation = "PrimaryButton"
+	_create_btn.custom_minimum_size = Vector2(190, 42)
+	_create_btn.add_theme_font_size_override("font_size", UiTheme.FONT_SIZE + 3)
+	bottom.add_child(_create_btn)
 
 	_earth_like()
 	_update_start()
+	_set_mode(true)
+	_update_tutorial_note()
 	resized.connect(_lay_out)
 	axes.minimum_size_changed.connect(_lay_out)
 	outer.minimum_size_changed.connect(_lay_out)
 	_lay_out()
 	UiMotion.reveal(_sheet)
-	create.grab_focus()
+	_begin_btn.grab_focus()
+
+
+func _set_mode(curated: bool) -> void:
+	_curated_mode = curated
+	_tab_curated.set_pressed_no_signal(curated)
+	_tab_custom.set_pressed_no_signal(not curated)
+	_curated_box.visible = curated
+	_custom_box.visible = not curated
+	_earth_btn.visible = not curated
+	_summary.visible = not curated
+	_curated_spacer.visible = curated
+	_begin_btn.visible = curated
+	_create_btn.visible = not curated
+	_update_tutorial_note()
+	_lay_out()
+
+
+func _on_tutorial_toggled(_on: bool) -> void:
+	_update_tutorial_note()
+
+
+func _update_tutorial_note() -> void:
+	if _tutorial_note == null:
+		return
+	if _tutorial.button_pressed:
+		if _curated_mode:
+			_tutorial_note.text = "On · One step at a time: camera controls, meeting a community, reading forecasts and Mana, watching real outcomes, Acumen, and an independent decision. Pause, skip, or replay anytime."
+		else:
+			_tutorial_note.text = "On · Guides camera, terrain sculpting, climate and habitat readings, an independent edit, and your first Chronicles decisions. Pause, skip, or replay anytime."
+	else:
+		_tutorial_note.text = "Off · Immediate unrestricted play with no tutorial lessons. You can start the guide anytime from Help (F1)."
 
 
 # The sheet stands at the left and leaves the place the planet will form in view.
 func _lay_out() -> void:
 	var edge := clampf(size.y * 0.045, 16.0, 56.0)
 	_sheet.size.x = minf(clampf(size.x * 0.54, 760.0, 1080.0), size.x - edge * 2.0)
+	if _curated_mode:
+		_scroll.custom_minimum_size.y = 0.0
+		var need := minf(_sheet.get_combined_minimum_size().y, size.y - edge * 2.0)
+		_sheet.size.y = need
+		_sheet.position = Vector2(minf(size.x * 0.05, edge * 2.0), maxf((size.y - need) * 0.5, edge))
+		return
 	# As tall as its rows, or as the window lets it be; then the rows scroll. A note's height is
 	# known only once it has its width, so this runs again whenever a height changes.
 	var rest := _sheet.get_combined_minimum_size().y - _scroll.get_combined_minimum_size().y
@@ -214,10 +356,19 @@ func _update_start() -> void:
 		_lesson.text = "Uniform bare rock under a shallow sea. Raise the land you want."
 
 
+func _begin_curated() -> void:
+	if _leaving:
+		return
+	_leaving = true
+	Game.apply_tutorial_choice(_tutorial.button_pressed)
+	Game.start_curated(CuratedWorld.config(_species_edit.text))
+
+
 func _create() -> void:
 	if _leaving:
 		return
 	_leaving = true
+	Game.apply_tutorial_choice(_tutorial.button_pressed)
 	var idx := _start.selected
 	var cfg := {"seed": int(_seed.value), "presets": choice(), "developer_mode": Game.dev("dev_engine_ranges")}
 	if idx == 0:

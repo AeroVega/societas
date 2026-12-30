@@ -334,7 +334,7 @@ func _arrive() -> void:
 
 # The first look at a world with people in it, once the film and the choice of a mode are over.
 func welcome() -> void:
-	if people and not _welcomed and main.play_mode() != 0 and not main.name_dialog.is_open and not main.journey.playing:
+	if people and not _welcomed and not main.curated_booting and main.play_mode() != 0 and not main.name_dialog.is_open and not main.journey.playing:
 		_welcomed = true
 		if _trail.is_empty() and (main.free_play() or Game.settings.guide_people < 0 or Game.settings.guide_paused):
 			open("world", {})
@@ -952,6 +952,8 @@ func _sync_watches(so: Dictionary) -> void:
 	for w in so.get("watches", []):
 		var k := int(w["record"])
 		var now := int(w["state"])
+		if not _watch_seen.has(k) and now == 0:
+			Game.onboarding.note_action(true, not guide.visible)
 		if _watch_seen.has(k) and int(_watch_seen[k]) == 0 and now != 0:
 			main.ui.flash("“%s” %s." % [String(w["what"]), String(w["verdict"])])
 		_watch_seen[k] = now
@@ -1145,7 +1147,7 @@ func _place() -> void:
 	if not _workspace.has_meta("ui_motion_closing") and _workspace.visible != want:
 		_workspace.visible = want
 		_workspace.modulate.a = 1.0
-	_marks.visible = _page != null and not ledger
+	_marks.visible = (_page != null or not guide.target_mark().is_empty()) and not ledger
 	var bar_h := maxf(BAR, _bar.size.y)
 	var tall := height - bar_h - EDGE * 2.0
 	if want:
@@ -1249,7 +1251,8 @@ class MapMarks extends Control:
 		mouse_filter = Control.MOUSE_FILTER_IGNORE
 
 	func _process(_delta: float) -> void:
-		var has_any: bool = not marks.is_empty() or (main != null and main.travel != null and not main.travel.mark.is_empty())
+		var guide_mark: Dictionary = shell.guide.target_mark() if shell != null and shell.guide != null else {}
+		var has_any: bool = not marks.is_empty() or not guide_mark.is_empty() or (main != null and main.travel != null and not main.travel.mark.is_empty())
 		if has_any or _had_any:
 			_had_any = has_any
 			queue_redraw()
@@ -1259,9 +1262,12 @@ class MapMarks extends Control:
 			return
 		var face := ShellTheme.heading_font()
 		var all := marks
+		var guide_mark: Dictionary = shell.guide.target_mark() if shell != null and shell.guide != null else {}
+		if not guide_mark.is_empty() and not all.any(func(m): return m.get("group", -1) == guide_mark.get("group", -2)):
+			all = all + [guide_mark]
 		var come: Dictionary = main.travel.mark
-		if not come.is_empty() and not marks.any(func(m): return m.get("group", -1) == come.get("group", -2)):
-			all = marks + [come]
+		if not come.is_empty() and not all.any(func(m): return m.get("group", -1) == come.get("group", -2)):
+			all = all + [come]
 		# What is being followed carries its own words: a ring it stands in stays away.
 		var moving := Vector2.INF
 		if come.get("bare", false) and not main.rig.behind(come["at"].call()):

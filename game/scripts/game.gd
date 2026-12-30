@@ -41,8 +41,10 @@ var _quitting := false
 var theme: Theme
 var templates: Array = []
 var settings := {
+	"tutorial_enabled": true,
 	"guide_world": 0,
 	"guide_people": 0,
+	"guide_camera_done": false,
 	"guide_cast": "",
 	"guide_paused": false,
 	"resolution": Vector2i(2560, 1440),
@@ -122,6 +124,9 @@ func part2_year_word() -> String:
 # What the main scene should start with: {"new": config} or {"load": path}.
 var _pending: Dictionary = {}
 var automated := false  # started by a tool script (benchmark, screenshots, review kit)
+var returning_profile := false   # existing saves found on disk or prior tutorial finished
+var _tutorial_saved := false     # user explicitly persisted a tutorial preference
+var onboarding := OnboardingMetrics.new()
 # Where saves and settings live. Test runs point these elsewhere, so they never
 # touch the player's own files.
 var save_dir := "user://saves/"
@@ -162,13 +167,16 @@ func _ready() -> void:
 	# Tool runs use the default settings, so benchmarks and screenshots never
 	# depend on the player's.
 	if not automated and ui_shot == "":
-		# Existing players keep their opening workspace. Help can start either guide.
+		# Existing players keep their opening workspace and load saves without a forced tutorial.
 		if DirAccess.dir_exists_absolute(save_dir) and not DirAccess.get_files_at(save_dir).is_empty():
+			returning_profile = true
+			settings.tutorial_enabled = false
 			settings.guide_world = -1
 			settings.guide_people = -1
 		load_settings()
 		apply_display_settings()
 	else:
+		settings.tutorial_enabled = false
 		settings.guide_world = -1
 		settings.guide_people = -1
 	apply_ui_scale()
@@ -230,10 +238,21 @@ func load_settings() -> void:
 	var cfg := ConfigFile.new()
 	if cfg.load(settings_path) != OK:
 		return
-	for key in ["guide_world", "guide_people"]:
+	var limits := {"guide_world": 4, "guide_people": 5}
+	for key in limits:
 		var step = cfg.get_value("guide", key, settings[key])
 		if typeof(step) == TYPE_INT:
-			settings[key] = clampi(step, -1, 2)
+			settings[key] = clampi(step, -1, int(limits[key]))
+	if cfg.has_section_key("guide", "tutorial_enabled"):
+		var tut = cfg.get_value("guide", "tutorial_enabled", settings.tutorial_enabled)
+		if typeof(tut) == TYPE_BOOL:
+			settings.tutorial_enabled = tut
+			_tutorial_saved = true
+	elif int(settings.guide_world) < 0 and int(settings.guide_people) < 0:
+		returning_profile = true
+		settings.tutorial_enabled = false
+	var cam_done = cfg.get_value("guide", "camera_done", false)
+	settings.guide_camera_done = typeof(cam_done) == TYPE_BOOL and cam_done
 	var paused = cfg.get_value("guide", "paused", false)
 	settings.guide_paused = typeof(paused) == TYPE_BOOL and paused
 	var cast = cfg.get_value("guide", "cast", "")
@@ -282,8 +301,10 @@ func load_settings() -> void:
 
 func save_settings() -> void:
 	var cfg := ConfigFile.new()
+	cfg.set_value("guide", "tutorial_enabled", bool(settings.tutorial_enabled))
 	for key in ["guide_world", "guide_people"]:
 		cfg.set_value("guide", key, settings[key])
+	cfg.set_value("guide", "camera_done", bool(settings.guide_camera_done))
 	cfg.set_value("guide", "paused", settings.guide_paused)
 	cfg.set_value("guide", "cast", settings.guide_cast)
 	cfg.set_value("display", "resolution", "%dx%d" % [settings.resolution.x, settings.resolution.y])
@@ -388,6 +409,35 @@ func apply_text_size() -> void:
 
 # --- The title flow ------------------------------------------------------------------
 
+# New Game tutorial toggle default: ON for fresh profiles, respected when saved or returning.
+func new_game_tutorial_default() -> bool:
+	if _tutorial_saved:
+		return bool(settings.tutorial_enabled)
+	if returning_profile or (DirAccess.dir_exists_absolute(save_dir) and not DirAccess.get_files_at(save_dir).is_empty()):
+		return false
+	return true
+
+
+# Applies the New Game Tutorial toggle before starting a curated or custom campaign.
+func apply_tutorial_choice(enabled: bool, persist := true) -> void:
+	settings.tutorial_enabled = enabled
+	_tutorial_saved = true
+	settings.guide_paused = false
+	settings.guide_cast = ""
+	settings.guide_camera_done = false
+	settings.guide_world = 0 if enabled else -1
+	settings.guide_people = 0 if enabled else -1
+	if persist:
+		save_settings()
+
+
+# Launches the curated ready-made world straight into Chronicles (no formation film wait).
+func start_curated(config: Dictionary) -> void:
+	onboarding.begin_session("curated", bool(settings.tutorial_enabled), returning_profile)
+	_pending = {"curated": config.duplicate()}
+	get_tree().change_scene_to_file(MAIN_SCENE)
+
+
 func start_new(config: Dictionary) -> void:
 	_pending = {"new": config}
 	get_tree().change_scene_to_file(MAIN_SCENE)
@@ -400,6 +450,7 @@ func start_new(config: Dictionary) -> void:
 func form_planet(config: Dictionary, sheet: Control = null) -> void:
 	if forming():
 		return
+	onboarding.begin_session("custom", bool(settings.tutorial_enabled), returning_profile)
 	var cfg := config.duplicate()
 	cfg["hold"] = true
 	_pending = {"new": cfg}
