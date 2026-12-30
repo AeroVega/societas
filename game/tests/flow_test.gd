@@ -2064,6 +2064,22 @@ func _check_shell(hud: Part2Hud, g: Dictionary) -> void:
 		_check(main.ledger_panel._tabs.is_tab_disabled(5) and main.ledger_panel._tabs.get_tab_tooltip(5).contains("Census roll"),
 			"a closed Ledger tab says what opens it")
 		main.ledger_panel.toggle()
+	# Sprint 4: progressive Mana powers disclosure, full catalogue reachability, and legible World decision loop.
+	main.ui.part2._powers_user_chose = false
+	shell.show_powers(true)
+	main.ui.part2.update(main.state, true)
+	await tree.process_frame
+	_check(not main.ui.part2._powers_show_all and main.ui.part2._powers_ready_box.visible and not main.ui.part2._powers_all_box.visible,
+		"Chronicles Powers opens in Ready now mode")
+	main.ui.part2.set_powers_show_all(true)
+	await tree.process_frame
+	_check(main.ui.part2._powers_all_box.visible and main.ui.part2._tools.size() == 18, "and All powers exposes all 18 powers")
+	main.ui.part2.set_powers_show_all(false)
+	shell.open("world", {}, "new")
+	await tree.process_frame
+	var world_said := _said(shell._page)
+	_check(world_said.contains("Next decision") or world_said.contains("Following your decision") or world_said.contains("Recent decision outcome"),
+		"World Overview presents one legible decision or outcome")
 	shell.close()
 	main.cancel(false)
 	_check(main.pause_menu.is_open, "with nothing open, Esc is the menu")
@@ -2138,6 +2154,11 @@ func _check_receipt(shell: GameShell, g: Dictionary, made: Dictionary) -> void:
 	var help = main.ui.part2._acumen
 	var so: Dictionary = main.state.society
 	_check(help._list.visible and _said(help._list).contains("You have %d Acumen." % so.acumen), "helping people opens on what can be done, and what the player has")
+	_check(help._list_only_ready and help._list_rows.find_children("Choice*", "Button", true, false).size() <= 12,
+		"Chronicles Acumen opens progressively on suggested choices")
+	help.set_list_show_all(true)
+	await tree.process_frame
+	_check(help._list_rows.find_children("Choice*", "Button", true, false).size() == 52, "and the full Acumen catalogue keeps all 52 choices reachable")
 	help.select_choice(0)
 	_check(help._money.text == "Costs %d Acumen. You have %d." % [so.costs[0], so.acumen] and (int(so.acumen) >= int(so.costs[0]) or (help._spend.disabled and help._spend.text == "Not enough Acumen")),
 		"and each choice says its price against that before it can be confirmed")

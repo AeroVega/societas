@@ -24,6 +24,17 @@ var _alert_items := {}      # kind -> Array of {direction, line}
 var _alert_cursor := {}     # kind -> next index shown
 var _tools: Array[Button] = []
 var _tool_prices: Array[Label] = []
+var _tool_subtitles: Array[Label] = []
+var _powers_balance: Label
+var _powers_ready_btn: Button
+var _powers_all_btn: Button
+var _powers_ready_box: VBoxContainer
+var _powers_all_box: VBoxContainer
+var _powers_show_all := false
+var _powers_user_chose := false
+var _powers_layout_key := []
+var _tool_names: PackedStringArray = PackedStringArray()
+var _tool_icons: PackedStringArray = PackedStringArray()
 var _river_text: Label
 var _await_cast := -2
 var _weather := preload("res://scripts/ui/weather_history.gd").new()
@@ -134,13 +145,36 @@ func _build_alerts() -> void:
 # Every power in one list, each with what it does and its price. Choosing one
 # takes it in hand; the workspace then shows what it would do (the "power" panel).
 func _build_powers() -> void:
-	var list := _panel("powers", 20)
+	var list := _panel("powers", 12)
+	_powers_balance = ShellTheme.label("", ShellTheme.BODY, ShellTheme.MANA, ShellTheme.medium())
+	list.add_child(_powers_balance)
+	var scope := HBoxContainer.new()
+	scope.add_theme_constant_override("separation", 6)
+	list.add_child(scope)
+	_powers_ready_btn = ShellTheme.button("Ready now", func():
+		_powers_user_chose = true
+		set_powers_show_all(false), "TabButton")
+	_powers_ready_btn.toggle_mode = true
+	_powers_ready_btn.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	scope.add_child(_powers_ready_btn)
+	_powers_all_btn = ShellTheme.button("All powers (18)", func():
+		_powers_user_chose = true
+		set_powers_show_all(true), "TabButton")
+	_powers_all_btn.toggle_mode = true
+	_powers_all_btn.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	scope.add_child(_powers_all_btn)
+	_powers_ready_box = VBoxContainer.new()
+	_powers_ready_box.add_theme_constant_override("separation", 8)
+	list.add_child(_powers_ready_box)
+	_powers_all_box = VBoxContainer.new()
+	_powers_all_box.add_theme_constant_override("separation", 18)
+	list.add_child(_powers_all_box)
 	var groups: Array[VBoxContainer] = []
 	for title in GROUPS:
 		var box := VBoxContainer.new()
 		box.add_theme_constant_override("separation", 6)
 		box.add_child(ShellTheme.label(title, ShellTheme.SECTION, ShellTheme.GOLD_SOFT, ShellTheme.heading_font()))
-		list.add_child(box)
+		_powers_all_box.add_child(box)
 		groups.append(box)
 	var rules: Dictionary = SimCore.society_rules()
 	var defs := [
@@ -197,7 +231,8 @@ func _build_powers() -> void:
 		says.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 		says.mouse_filter = Control.MOUSE_FILTER_IGNORE
 		says.add_child(ShellTheme.label(d[1], ShellTheme.BODY, ShellTheme.TEXT, ShellTheme.medium()))
-		says.add_child(ShellPage.small(TOOL_LINES[tool]))
+		var sub := ShellPage.small(TOOL_LINES[tool])
+		says.add_child(sub)
 		row.add_child(says)
 		var cost := ShellTheme.label(price, ShellTheme.BODY, ShellTheme.MANA, ShellTheme.medium(), false)
 		cost.set_meta("price", price)
@@ -210,6 +245,9 @@ func _build_powers() -> void:
 		groups[TOOL_GROUPS[tool]].add_child(b)
 		_tools.append(b)
 		_tool_prices.append(cost)
+		_tool_subtitles.append(sub)
+		_tool_names.append(String(d[1]))
+		_tool_icons.append(String(d[0]))
 	var held := _panel("power", 16)
 	_controls = VBoxContainer.new()
 	_controls.add_theme_constant_override("separation", 10)
@@ -217,6 +255,147 @@ func _build_powers() -> void:
 	_preview_box = VBoxContainer.new()
 	_preview_box.add_theme_constant_override("separation", 8)
 	held.add_child(_preview_box)
+
+
+func set_powers_show_all(show_all: bool) -> void:
+	_powers_user_chose = true
+	_powers_show_all = show_all
+	_powers_layout_key = []
+	if main != null and not main.state.is_empty():
+		_sync_powers_catalogue(main.state)
+	if main != null and main.ui != null and main.ui.shell != null:
+		main.ui.shell.refit()
+
+
+func _sync_powers_catalogue(state: Dictionary) -> void:
+	if _powers_ready_box == null or _powers_all_box == null or main == null:
+		return
+	var so: Dictionary = state.get("society", {})
+	if so.is_empty():
+		return
+	if not _powers_user_chose:
+		_powers_show_all = main.free_play()
+	var k := ChronicleCatalogue.powers_cache_key(main, state, _powers_show_all)
+	if k == _powers_layout_key:
+		return
+	_powers_layout_key = k
+	var free: bool = main.free_play()
+	var mana := float(so.get("mana", 0.0))
+	var plan := ChronicleCatalogue.powers_plan(main, state)
+	var ready: Array = plan["ready"]
+	var coming: Array = plan["coming_soon"]
+	var all_info: Array = plan["all"]
+
+	_powers_balance.visible = not free
+	if not free:
+		_powers_balance.text = "You have %s Mana · earned at harvest and from history" % mana_held(mana)
+	_powers_ready_btn.text = "Ready now (%d)" % ready.size()
+	_powers_ready_btn.set_pressed_no_signal(not _powers_show_all)
+	_powers_all_btn.text = "All powers (%d)" % _tools.size()
+	_powers_all_btn.set_pressed_no_signal(_powers_show_all)
+	_powers_ready_box.visible = not _powers_show_all
+	_powers_all_box.visible = _powers_show_all
+
+	# Update every full-catalogue button's subtitle with truthful requirements (no hover needed).
+	for i in mini(_tools.size(), all_info.size()):
+		var info: Dictionary = all_info[i]
+		var req := String(info["requirement"])
+		var base_line := String(TOOL_LINES[i])
+		_tool_subtitles[i].text = base_line if req == "" else "%s · %s" % [base_line, req]
+		_tools[i].accessibility_name = "%s, %s. %s" % [
+			_tool_names[i],
+			"free" if free else "%s Mana" % String(_tool_prices[i].get_meta("price")),
+			_tool_subtitles[i].text]
+
+	if _powers_show_all:
+		return
+
+	ShellTheme.empty(_powers_ready_box)
+	if ready.is_empty():
+		_powers_ready_box.add_child(ShellPage.status_banner("mana", "No powers are affordable right now",
+			"You have %s Mana. Let harvests pass or complete a challenge to earn more." % mana_held(mana), ShellTheme.MANA))
+	else:
+		_powers_ready_box.add_child(ShellTheme.label("Ready to use now", ShellTheme.SECTION, ShellTheme.GOLD_SOFT, ShellTheme.heading_font()))
+		for info in ready:
+			_powers_ready_box.add_child(_ready_power_row(info, free))
+	if not coming.is_empty():
+		var gap := Control.new()
+		gap.custom_minimum_size.y = 6
+		_powers_ready_box.add_child(gap)
+		_powers_ready_box.add_child(ShellTheme.label("Coming into reach", ShellTheme.SECTION, ShellTheme.GOLD_SOFT, ShellTheme.heading_font()))
+		for info in coming:
+			_powers_ready_box.add_child(_coming_power_row(info, free))
+	var more_gap := Control.new()
+	more_gap.custom_minimum_size.y = 4
+	_powers_ready_box.add_child(more_gap)
+	var browse := ShellTheme.button("Browse full catalogue (all %d powers)" % _tools.size(), func():
+		_powers_user_chose = true
+		set_powers_show_all(true), "QuietButton")
+	browse.size_flags_horizontal = Control.SIZE_SHRINK_BEGIN
+	_powers_ready_box.add_child(browse)
+
+
+func _ready_power_row(info: Dictionary, free: bool) -> Button:
+	var tool := int(info["tool"])
+	var price := "" if free else String(_tool_prices[tool].get_meta("price"))
+	var row := HBoxContainer.new()
+	row.add_theme_constant_override("separation", 10)
+	var icon := UiIcons.view(_tool_icons[tool], 20.0)
+	icon.size_flags_vertical = Control.SIZE_SHRINK_BEGIN
+	row.add_child(icon)
+	var says := VBoxContainer.new()
+	says.add_theme_constant_override("separation", 1)
+	says.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	says.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	says.add_child(ShellTheme.label(_tool_names[tool], ShellTheme.BODY, ShellTheme.TEXT, ShellTheme.medium()))
+	says.add_child(ShellPage.small(TOOL_LINES[tool]))
+	row.add_child(says)
+	if price != "":
+		var cost_lbl := ShellTheme.label(price, ShellTheme.BODY, ShellTheme.MANA, ShellTheme.medium(), false)
+		cost_lbl.size_flags_vertical = Control.SIZE_SHRINK_BEGIN
+		row.add_child(cost_lbl)
+	var b := ShellTheme.row_button(row, func(): main.set_tool(tool if main.weather_tool != tool else -1),
+		"%s, %s. %s" % [_tool_names[tool], "free" if free else "%s Mana" % price, TOOL_LINES[tool]])
+	b.name = "ReadyPower%d" % tool
+	b.toggle_mode = true
+	b.set_pressed_no_signal(main.weather_tool == tool)
+	if _tools[tool].has_meta("_base_tip"):
+		b.tooltip_text = String(_tools[tool].get_meta("_base_tip"))
+	else:
+		b.tooltip_text = _tools[tool].tooltip_text
+	return b
+
+
+func _coming_power_row(info: Dictionary, free: bool) -> Button:
+	var tool := int(info["tool"])
+	var price := "" if free else String(_tool_prices[tool].get_meta("price"))
+	var req := String(info["requirement"])
+	var row := HBoxContainer.new()
+	row.add_theme_constant_override("separation", 10)
+	var icon := UiIcons.view(_tool_icons[tool], 18.0, ShellTheme.MUTED)
+	icon.size_flags_vertical = Control.SIZE_SHRINK_BEGIN
+	row.add_child(icon)
+	var says := VBoxContainer.new()
+	says.add_theme_constant_override("separation", 1)
+	says.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	says.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	says.add_child(ShellTheme.label(_tool_names[tool], ShellTheme.BODY, ShellTheme.TEXT, ShellTheme.medium()))
+	says.add_child(ShellPage.small(req if req != "" else TOOL_LINES[tool]))
+	row.add_child(says)
+	if price != "":
+		var cost_lbl := ShellTheme.label(price, ShellTheme.BODY, ShellTheme.MANA if bool(info["affordable"]) else ShellTheme.LOSS, ShellTheme.medium(), false)
+		cost_lbl.size_flags_vertical = Control.SIZE_SHRINK_BEGIN
+		row.add_child(cost_lbl)
+	var b := ShellTheme.row_button(row, func():
+		if bool(info["affordable"]):
+			main.set_tool(tool)
+		else:
+			_powers_user_chose = true
+			set_powers_show_all(true),
+		"%s, %s. %s" % [_tool_names[tool], "free" if free else "%s Mana" % price, req], "ListRow")
+	b.name = "ComingPower%d" % tool
+	b.tooltip_text = req if req != "" else TOOL_LINES[tool]
+	return b
 
 
 # A Ledger for a Growing World: the view bar, above the continent map. The society's own
@@ -314,6 +493,11 @@ func lend_panel(id: String, to: Control) -> void:
 	if main.weather_tool >= 0 and id != "power":
 		main.set_tool(-1)
 	match id:
+		"powers":
+			if not _powers_user_chose:
+				_powers_show_all = main.free_play()
+			_powers_layout_key = []
+			_sync_powers_catalogue(main.state)
 		"record":
 			main.history_panel.refresh(true)
 		"voices":
@@ -429,6 +613,9 @@ func reset_readings() -> void:
 	_balance = -1
 	_ages.clear()
 	_await_cast = -2
+	_powers_show_all = false
+	_powers_user_chose = false
+	_powers_layout_key = []
 
 
 func await_weather(previous: int) -> void:
@@ -781,12 +968,14 @@ func update(state: Dictionary, now := false) -> void:
 		_tools[i].disabled = mana < cost
 		_tools[i].set_pressed_no_signal(main.weather_tool == i)
 		_tool_prices[i].text = "" if free else String(_tool_prices[i].get_meta("price"))
+		_tool_prices[i].add_theme_color_override("font_color", ShellTheme.MANA if free or mana >= cost else ShellTheme.LOSS)
 		if _tools[i].disabled:
 			_tools[i].tooltip_text = "Needs at least %s Mana (you have %s)." % [mana_price(cost), mana_held(mana)]
 		elif not _tools[i].has_meta("_base_tip"):
 			_tools[i].set_meta("_base_tip", _tools[i].tooltip_text)
 		else:
 			_tools[i].tooltip_text = String(_tools[i].get_meta("_base_tip"))
+	_sync_powers_catalogue(state)
 	_hold_power()
 	_update_controls()
 	_update_preview(state)

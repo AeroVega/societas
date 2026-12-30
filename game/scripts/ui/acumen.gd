@@ -77,13 +77,15 @@ var _doing := 0                       # the choice on show (an index into NAMES;
 var _chosen := VBoxContainer.new()    # what it is and what it would do
 var _list := VBoxContainer.new()      # everything there is to choose from
 var _list_rows := VBoxContainer.new() # filtered rows inside _list
-var _list_only_ready := true          # show what can be done here now first; toggle to All anytime
+var _list_only_ready := true          # show early/fitting choices first; toggle to Full catalogue anytime
 var _list_kind := -1                  # -1: all categories, 0..4: one KINDS bucket
 var _list_query := ""
 var _list_search: LineEdit
+var _list_cats: HFlowContainer
 var _list_ready_btn: Button
 var _list_all_btn: Button
 var _list_balance: Label
+var _list_earn_box: VBoxContainer
 var _list_kind_btns: Array[Button] = []
 var _name := ShellTheme.label("", ShellTheme.SECTION, ShellTheme.GOLD_SOFT, ShellTheme.heading_font())
 var _council := OptionButton.new()
@@ -183,32 +185,34 @@ func setup(game: Node) -> void:
 func _build_list_chrome() -> void:
 	_list_balance = ShellTheme.label("", ShellTheme.BODY, ShellTheme.ACUMEN, ShellTheme.bold())
 	_list.add_child(_list_balance)
+	_list_earn_box = VBoxContainer.new()
+	_list_earn_box.add_theme_constant_override("separation", 4)
+	_list_earn_box.visible = false
+	_list.add_child(_list_earn_box)
 	var scope := HBoxContainer.new()
 	scope.add_theme_constant_override("separation", 6)
 	_list.add_child(scope)
-	_list_ready_btn = ShellTheme.button("Available here", func():
-		_list_only_ready = true
-		_fill_list(), "TabButton")
+	_list_ready_btn = ShellTheme.button("Suggested here", func():
+		set_list_show_all(false), "TabButton")
 	_list_ready_btn.toggle_mode = true
 	_list_ready_btn.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	scope.add_child(_list_ready_btn)
 	_list_all_btn = ShellTheme.button("All choices", func():
-		_list_only_ready = false
-		_fill_list(), "TabButton")
+		set_list_show_all(true), "TabButton")
 	_list_all_btn.toggle_mode = true
 	_list_all_btn.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	scope.add_child(_list_all_btn)
 	_list_search = LineEdit.new()
-	_list_search.placeholder_text = "Filter by name or effect…"
+	_list_search.placeholder_text = "Filter all 52 choices by name or effect…"
 	_list_search.clear_button_enabled = true
 	_list_search.text_changed.connect(func(q: String):
 		_list_query = q.strip_edges().to_lower()
 		_fill_list())
 	_list.add_child(_list_search)
-	var cats := HFlowContainer.new()
-	cats.add_theme_constant_override("h_separation", 12)
-	cats.add_theme_constant_override("v_separation", 4)
-	_list.add_child(cats)
+	_list_cats = HFlowContainer.new()
+	_list_cats.add_theme_constant_override("h_separation", 12)
+	_list_cats.add_theme_constant_override("v_separation", 4)
+	_list.add_child(_list_cats)
 	_list_kind_btns.clear()
 	for idx in range(-1, KIND_SHORT.size()):
 		var k := idx
@@ -218,10 +222,17 @@ func _build_list_chrome() -> void:
 			_fill_list(), "QuietButton")
 		ShellTheme.set_font_size(b, ShellTheme.MIN_FONT)
 		b.toggle_mode = true
-		cats.add_child(b)
+		_list_cats.add_child(b)
 		_list_kind_btns.append(b)
 	_list_rows.add_theme_constant_override("separation", 4)
 	_list.add_child(_list_rows)
+
+
+func set_list_show_all(show_all_choices: bool) -> void:
+	_list_only_ready = not show_all_choices
+	_fill_list()
+	if main != null and main.ui != null and main.ui.shell != null:
+		main.ui.shell.refit()
 
 
 func _redraw_portrait() -> void:
@@ -238,9 +249,9 @@ func _show_list(on: bool) -> void:
 		return
 	var so: Dictionary = main.state.society
 	_list_key = [so.acumen, _group]
-	# Default to "Available here" when at least one option is ready now; otherwise show All so nothing feels empty.
-	var ready_count := _count_ready(so)
-	_list_only_ready = ready_count > 0
+	# In Chronicles default to progressive "Suggested here" so players see fitting early choices first.
+	# In Sandbox (everything free) show the full catalogue by default, with Suggested here one click away.
+	_list_only_ready = _pays(so)
 	_list_kind = -1
 	_list_query = ""
 	if _list_search != null:
@@ -248,29 +259,67 @@ func _show_list(on: bool) -> void:
 	_fill_list()
 
 
-func _count_ready(so: Dictionary) -> int:
-	var n := 0
-	for kind in KINDS:
-		for i in kind[1]:
-			if _can(so, i):
-				n += 1
-	return n
-
-
 func _fill_list() -> void:
 	ShellTheme.empty(_list_rows)
+	ShellTheme.empty(_list_earn_box)
 	var so: Dictionary = main.state.society
-	var ready_total := _count_ready(so)
-	var all_total := 0
-	for kind in KINDS:
-		all_total += (kind[1] as Array).size()
-	_list_balance.visible = _pays(so)
-	if _pays(so):
+	var g := _current()
+	var plan := ChronicleCatalogue.acumen_plan(main, so, g)
+	var pays := _pays(so)
+	var all_total := int(plan["total_all"])
+	var ready_list: Array = plan["suggested_ready"]
+	var aim_list: Array = plan["aim_for"]
+	var later_list: Array = plan["later"]
+	var all_map: Dictionary = plan["all"]
+
+	_list_balance.visible = pays
+	if pays:
 		_list_balance.text = "You have %d Acumen." % so.acumen
-	_list_ready_btn.text = "Available here (%d)" % ready_total
+	_list_earn_box.visible = pays and int(so.acumen) == 0
+	if _list_earn_box.visible:
+		_list_earn_box.add_child(ShellPage.small(ChronicleCatalogue.earn_acumen_hint(so)))
+		if not so.get("promises", {}).is_empty() or not so.get("challenges", {}).is_empty():
+			var ch_btn := ShellTheme.button("See challenges to earn Acumen", func(): main.ui.part2.toggle_promises(), "QuietButton")
+			ch_btn.size_flags_horizontal = Control.SIZE_SHRINK_BEGIN
+			_list_earn_box.add_child(ch_btn)
+
+	var sug_count := ready_list.size() if not ready_list.is_empty() else aim_list.size()
+	_list_ready_btn.text = "Suggested here (%d)" % sug_count
 	_list_ready_btn.set_pressed_no_signal(_list_only_ready)
 	_list_all_btn.text = "All (%d)" % all_total
 	_list_all_btn.set_pressed_no_signal(not _list_only_ready)
+	_list_search.visible = not _list_only_ready
+	_list_cats.visible = not _list_only_ready
+
+	if _list_only_ready:
+		var who := GameShell.name_of(g) if not g.is_empty() else "this place"
+		if not ready_list.is_empty():
+			_list_rows.add_child(UiTheme.heading("Useful at %s now" % who))
+			for item in ready_list:
+				_list_rows.add_child(_choice_row(so, item))
+		if not aim_list.is_empty():
+			var gap := Control.new()
+			gap.custom_minimum_size.y = 6
+			_list_rows.add_child(gap)
+			_list_rows.add_child(UiTheme.heading("First choices to aim for" if int(so.acumen) == 0 else "Next within reach"))
+			for item in aim_list:
+				_list_rows.add_child(_choice_row(so, item))
+		if not later_list.is_empty():
+			var gap2 := Control.new()
+			gap2.custom_minimum_size.y = 6
+			_list_rows.add_child(gap2)
+			_list_rows.add_child(UiTheme.heading("Unlocks as your realm grows"))
+			for item in later_list:
+				_list_rows.add_child(_choice_row(so, item))
+		var more_gap := Control.new()
+		more_gap.custom_minimum_size.y = 6
+		_list_rows.add_child(more_gap)
+		var all_btn := ShellTheme.button("Browse full catalogue (%d choices)" % all_total, func():
+			set_list_show_all(true), "QuietButton")
+		all_btn.size_flags_horizontal = Control.SIZE_SHRINK_BEGIN
+		_list_rows.add_child(all_btn)
+		return
+
 	for bi in _list_kind_btns.size():
 		var active := (bi - 1) == _list_kind
 		_list_kind_btns[bi].set_pressed_no_signal(active)
@@ -282,44 +331,44 @@ func _fill_list() -> void:
 		var kind: Array = KINDS[ki]
 		var kept := []
 		for i in kind[1]:
-			var ready := _can(so, i)
-			if _list_only_ready and not ready:
+			var st: Dictionary = all_map.get(int(i), {})
+			if st.is_empty():
 				continue
-			var cname: String = "Peace council" if i == PEACE_COUNCIL else String(NAMES[i])
-			var cline := _line(so, i)
-			if _list_query != "" and not cname.to_lower().contains(_list_query) and not cline.to_lower().contains(_list_query):
+			var cname := String(st["name"])
+			var cline := String(st["line"])
+			var snote := String(st["status_note"])
+			if _list_query != "" and not cname.to_lower().contains(_list_query) and not cline.to_lower().contains(_list_query) and not snote.to_lower().contains(_list_query):
 				continue
-			kept.append([i, cname, cline, ready])
+			kept.append(st)
 		if kept.is_empty():
 			continue
 		var gap := Control.new()
 		gap.custom_minimum_size.y = 4
 		_list_rows.add_child(gap)
 		_list_rows.add_child(UiTheme.heading(kind[0]))
-		for item in kept:
-			var i: int = item[0]
-			var cname: String = item[1]
-			var cline: String = item[2]
-			var ready: bool = item[3]
-			var price := "" if not _pays(so) else "%d Acumen" % _price_of(so, i)
-			var short := _short(so, i)
-			var sub := cline + (" · Not enough Acumen yet" if short else "" if ready else " · Not for this place now")
-			var b := ShellPage.link_row(cname, sub, price, select_choice.bind(i),
-				ShellTheme.LOSS if short else ShellTheme.ACUMEN if ready else ShellTheme.MUTED)
-			b.name = "Choice%d" % i
-			if not ready and not short:
-				b.tooltip_text = "Not at this place now. Choose it to see why."
-			_list_rows.add_child(b)
+		for st in kept:
+			_list_rows.add_child(_choice_row(so, st))
 			shown += 1
 	if shown == 0:
-		var empty_msg := "No choices match “%s”." % _list_query if _list_query != "" else "Nothing in this category is available at this place right now."
+		var empty_msg := "No choices match “%s”." % _list_query if _list_query != "" else "No choices in this category."
 		_list_rows.add_child(ShellPage.small(empty_msg))
-		if _list_only_ready:
-			var show_all_btn := ShellTheme.button("Show all choices", func():
-				_list_only_ready = false
-				_fill_list(), "QuietButton")
-			show_all_btn.size_flags_horizontal = Control.SIZE_SHRINK_BEGIN
-			_list_rows.add_child(show_all_btn)
+
+
+func _choice_row(so: Dictionary, st: Dictionary) -> Button:
+	var i := int(st["choice"])
+	var cname := String(st["name"])
+	var cline := String(st["line"])
+	var snote := String(st["status_note"])
+	var short := bool(st["short"])
+	var ready := bool(st["useful_now"])
+	var price := "" if not _pays(so) else "%d Acumen" % int(st["price"])
+	var sub := cline if snote == "" else "%s · %s" % [cline, snote]
+	var col := ShellTheme.LOSS if short else (ShellTheme.ACUMEN if ready else ShellTheme.MUTED)
+	var b := ShellPage.link_row(cname, sub, price, select_choice.bind(i), col)
+	b.name = "Choice%d" % i
+	if snote != "":
+		b.tooltip_text = snote
+	return b
 
 
 func show_all() -> void:
@@ -379,6 +428,7 @@ func begin(cell: int, id := -1) -> void:   # `id`: which of those living there, 
 			break
 	if _current().is_empty() and not main.groups().is_empty():
 		_group = main.groups().front().id
+	_doing = ChronicleCatalogue.pick_default_choice(main, so, _current())
 	refresh(so)
 	_visit()
 
