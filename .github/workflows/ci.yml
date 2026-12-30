@@ -238,12 +238,86 @@ jobs:
           path: .scons_cache
           key: ${{ steps.objects.outputs.cache-primary-key }}
 
+  # Tachi, the research worker, runs Ubuntu x86-64 (docs/research-station.md). This keeps the core,
+  # its tests and the research runner building and passing there, with no Godot and no display.
+  linux:
+    name: Linux core and research runner
+    needs: changes
+    if: needs.changes.outputs.code == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    env:
+      SCONS_CACHE: ${{ github.workspace }}/.scons_cache
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          submodules: recursive
+          lfs: true
+
+      - uses: ./.github/actions/setup-scons
+
+      - name: Restore the Linux objects
+        id: objects
+        uses: actions/cache/restore@v4
+        with:
+          path: .scons_cache
+          key: ${{ runner.os }}-gcc-scons-${{ hashFiles('SConstruct', 'sim/**') }}
+          restore-keys: |
+            ${{ runner.os }}-gcc-scons-
+
+      - name: Build the native tests and the research runner
+        run: scons tests research platform=linux -j"$(nproc)"
+
+      - name: Run the native tests
+        shell: pwsh
+        run: ./tools/native-tests.ps1 -Exe build/sim_tests -Workers 4 -Stage "linux native tests"
+
+      - name: Test the research station
+        env:
+          SOCIETAS_RUNNER: build/societas_research
+        run: python -m unittest discover -s tools/research/tests -v
+
+      - name: Run the example work unit and compare it with the Windows result
+        run: |
+          python - <<'PY'
+          import json, subprocess
+          m = json.load(open("tools/research/examples/manifest.json"))
+          m["build"]["commit"] = subprocess.check_output(["git", "rev-parse", "HEAD"], text=True).strip()
+          json.dump(m, open("build/example-manifest.json", "w"))
+          PY
+          python tools/research/research.py --queue build/research-queue submit build/example-manifest.json
+          python tools/research/research.py --queue build/research-queue run --worker local
+          python tools/research/compare.py tools/research/examples/result.json build/research-queue/jobs/*/result.json
+
+      # What goes to Tachi: take it from a run on main, or one started by hand on a branch, so that
+      # the commit built in is one that exists (a pull request's run builds its merge commit).
+      - name: Package the worker
+        run: |
+          mkdir -p build/worker
+          cp build/societas_research game/assets/terrain/worn_land.bin tools/research/{worker,protocol,guard}.py build/worker/
+          tar -czf build/tachi-worker.tar.gz -C build/worker .
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: tachi-worker
+          path: build/tachi-worker.tar.gz
+          if-no-files-found: error
+          retention-days: 30
+          overwrite: true
+
+      - name: Save the Linux objects
+        if: "!cancelled() && github.ref == 'refs/heads/main' && steps.objects.outputs.cache-hit != 'true'"
+        uses: actions/cache/save@v4
+        with:
+          path: .scons_cache
+          key: ${{ steps.objects.outputs.cache-primary-key }}
+
   # One result for the whole run. A skipped job would read as a pass to branch
   # protection, so this always runs, and fails a skip that Changes did not ask for.
   ci:
     name: CI
     if: always()
-    needs: [changes, checks, build, native, godot, checked]
+    needs: [changes, checks, build, native, godot, checked, linux]
     runs-on: ubuntu-latest
     timeout-minutes: 5
     steps:

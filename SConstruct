@@ -1,6 +1,7 @@
 #!/usr/bin/env python
 # Builds the C++ simulation.
 #   scons                 GDExtension library for Godot (sim/core + sim/bindings)
+#   scons research        the headless research runner (docs/research-station.md)
 #   scons tests           native unit tests for sim/core, no Godot involved
 #                         (run build/sim_tests afterwards)
 import os
@@ -96,6 +97,44 @@ library = ext_env.SharedLibrary(
 )
 Default(library)
 Alias("extension", library)  # sprint 14: named, so one scons run can build it with the tests
+
+# The research runner (docs/research-station.md): core only, linked statically so that the binary CI
+# builds runs on a worker with no packages installed.
+def write_research_info():
+    commit = git("rev-parse", "HEAD")
+    # Untracked sources are compiled too, so they count. No git, or no answer, is dirty.
+    sources = ["sim", "extern", "SConstruct", "tools/webgen.py", "game/assets/terrain"]
+    changed = git("status", "--porcelain", "--untracked-files=all", "--", *sources)
+    worn = 0xCBF29CE484222325
+    with open(os.path.join(Dir("#").abspath, "game", "assets", "terrain", "worn_land.bin"), "rb") as f:
+        data = f.read()
+    for byte in data:
+        worn = ((worn ^ byte) * 0x100000001B3) & 0xFFFFFFFFFFFFFFFF
+    text = (
+        "#pragma once\n"
+        '#define SOCIETAS_RESEARCH_COMMIT "{}"\n'
+        "#define SOCIETAS_RESEARCH_DIRTY {}\n"
+        '#define SOCIETAS_RESEARCH_PLATFORM "{}-{}"\n'
+        "#define SOCIETAS_WORN_LAND_FNV 0x{:016x}ull\n"
+    ).format(commit or "unknown", 1 if changed or not commit else 0, env["platform"], env["arch"], worn)
+    path = os.path.join(Dir("#").abspath, "build", "gen", "societas_research_info.h")
+    old = open(path).read() if os.path.exists(path) else ""
+    if old != text:
+        with open(path, "w") as f:
+            f.write(text)
+
+
+if "research" in COMMAND_LINE_TARGETS:
+    write_research_info()
+research_env = core_env.Clone()
+research_env["LIBS"] = [lib for lib in research_env.get("LIBS", []) if "godot-cpp" not in str(lib)]
+research_env.Append(LINKFLAGS=["-static"])
+if env["platform"] == "windows":
+    research_env.Append(LIBS=["psapi"])
+research = research_env.Program(
+    "build/societas_research", source=core_objects + research_env.Object(cpp_files("sim/research"))
+)
+Alias("research", research)
 
 # Native tests: core only, never linked against Godot.
 test_env = core_env.Clone()

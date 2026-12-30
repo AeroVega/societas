@@ -1,0 +1,279 @@
+// The research runner (docs/research-station.md): one bounded, deterministic experiment on the
+// simulation core, with no Godot. It prints JSON lines: progress while it runs, then the measurements.
+//   societas_research --identity
+//   societas_research --seed 1 --years 100 [--grid-level 6] [--sample-every 25] [--threads 2]
+//       [--metrics population,settlements,technology] [--data game/assets/terrain/worn_land.bin]
+//       [--max-seconds n] [--max-memory-mb n] [--heartbeat]
+// --heartbeat: stop unless a line arrives on stdin at least every 10 s (the worker's dead man's switch).
+// Exit codes: 0 done, 2 bad arguments, 3 bad data or world, 4 heartbeat lost, 5 time limit, 6 memory limit.
+#include <algorithm>
+#include <atomic>
+#include <chrono>
+#include <cmath>
+#include <cstdio>
+#include <cstdlib>
+#include <cstring>
+#include <string>
+#include <thread>
+#include <vector>
+
+#include "societas/sim/carved.h"
+#include "societas/sim/simulation.h"
+#include "societas/util/binary_io.h"
+#include "societas/util/parallel.h"
+#include "societas_research_info.h"
+
+// After the simulation's headers: windows.h defines `far` and `near`, which are names there.
+#ifdef _WIN32
+#define WIN32_LEAN_AND_MEAN
+#ifndef NOMINMAX
+#define NOMINMAX
+#endif
+#include <windows.h>
+// psapi.h needs windows.h first.
+#include <psapi.h>
+#else
+#include <sys/resource.h>
+#endif
+
+using namespace societas;
+
+namespace {
+
+constexpr int kProtocolVersion = 1;
+
+struct Options {
+    bool identity = false, heartbeat = false;
+    long long seed = -1, years = 0, sample_every = 0, grid_level = 6, threads = 1;
+    long long max_seconds = 0, max_memory_mb = 0;
+    bool population = false, settlements = false, technology = false;
+    std::string data = "game/assets/terrain/worn_land.bin";
+};
+
+[[noreturn]] void fail(int code, const std::string &why) {
+    std::fprintf(stderr, "societas_research: %s\n", why.c_str());
+    std::fflush(stdout);
+    std::_Exit(code);  // the watchdog calls this too: no static destructors under a running simulation
+}
+
+long long whole(const char *flag, const char *text, long long least, long long most) {
+    char *end = nullptr;
+    const long long v = std::strtoll(text, &end, 10);
+    if (!*text || *end || v < least || v > most)
+        fail(2, std::string(flag) + " takes a whole number from " + std::to_string(least) + " to " + std::to_string(most));
+    return v;
+}
+
+Options parse(int argc, char **argv) {
+    Options o;
+    std::string metrics = "population,settlements,technology";
+    for (int i = 1; i < argc; ++i) {
+        const std::string flag = argv[i];
+        if (flag == "--identity") {
+            o.identity = true;
+            continue;
+        }
+        if (flag == "--heartbeat") {
+            o.heartbeat = true;
+            continue;
+        }
+        if (i + 1 >= argc) fail(2, "unknown argument or missing value: " + flag);
+        const char *value = argv[++i];
+        if (flag == "--seed") o.seed = whole("--seed", value, 0, (1LL << 53) - 1);
+        else if (flag == "--years") o.years = whole("--years", value, 1, 2000);
+        else if (flag == "--sample-every") o.sample_every = whole("--sample-every", value, 1, 2000);
+        else if (flag == "--grid-level") o.grid_level = whole("--grid-level", value, 5, 7);
+        else if (flag == "--threads") o.threads = whole("--threads", value, 1, 2);
+        else if (flag == "--max-seconds") o.max_seconds = whole("--max-seconds", value, 1, 3600);
+        else if (flag == "--max-memory-mb") o.max_memory_mb = whole("--max-memory-mb", value, 64, 4096);
+        else if (flag == "--metrics") metrics = value;
+        else if (flag == "--data") o.data = value;
+        else fail(2, "unknown argument: " + flag);
+    }
+    for (size_t from = 0; from <= metrics.size();) {
+        const size_t comma = std::min(metrics.find(',', from), metrics.size());
+        const std::string name = metrics.substr(from, comma - from);
+        if (name == "population") o.population = true;
+        else if (name == "settlements") o.settlements = true;
+        else if (name == "technology") o.technology = true;
+        else fail(2, "unknown metric: " + name);
+        from = comma + 1;
+    }
+    if (!o.identity && (o.seed < 0 || o.years < 1)) fail(2, "--seed and --years are needed");
+    if (o.sample_every == 0 || o.sample_every > o.years) o.sample_every = std::max(1LL, o.years);
+    return o;
+}
+
+double peak_memory_mb() {
+#ifdef _WIN32
+    PROCESS_MEMORY_COUNTERS c{};
+    if (!GetProcessMemoryInfo(GetCurrentProcess(), &c, sizeof(c))) return 0.0;
+    return static_cast<double>(c.PeakWorkingSetSize) / (1024.0 * 1024.0);
+#else
+    rusage u{};
+    getrusage(RUSAGE_SELF, &u);
+    return static_cast<double>(u.ru_maxrss) / 1024.0;  // Linux counts in KiB
+#endif
+}
+
+double cpu_seconds() {
+#ifdef _WIN32
+    FILETIME made, ended, kernel, user;
+    if (!GetProcessTimes(GetCurrentProcess(), &made, &ended, &kernel, &user)) return 0.0;
+    const auto s = [](const FILETIME &t) {
+        return static_cast<double>((static_cast<unsigned long long>(t.dwHighDateTime) << 32) | t.dwLowDateTime) / 1e7;
+    };
+    return s(kernel) + s(user);
+#else
+    rusage u{};
+    getrusage(RUSAGE_SELF, &u);
+    const auto s = [](const timeval &t) { return static_cast<double>(t.tv_sec) + static_cast<double>(t.tv_usec) / 1e6; };
+    return s(u.ru_utime) + s(u.ru_stime);
+#endif
+}
+
+long long now_ms() {
+    return std::chrono::duration_cast<std::chrono::milliseconds>(std::chrono::steady_clock::now().time_since_epoch()).count();
+}
+
+// Ends the process when a limit is passed or the worker stops answering, even in the middle of a tick.
+void watch(const Options &o) {
+    static std::atomic<long long> heard{0};
+    heard = now_ms();
+    if (o.heartbeat)
+        std::thread([] {
+            for (int c; (c = std::getchar()) != EOF;)
+                if (c == '\n') heard = now_ms();
+            fail(4, "the worker closed the heartbeat");
+        }).detach();
+    const long long began = now_ms();
+    std::thread([o, began] {
+        for (;;) {
+            std::this_thread::sleep_for(std::chrono::milliseconds(200));
+            if (o.heartbeat && now_ms() - heard > 10000) fail(4, "no heartbeat for 10 s");
+            if (o.max_seconds && now_ms() - began > 1000 * o.max_seconds) fail(5, "over the time limit");
+            if (o.max_memory_mb && peak_memory_mb() > static_cast<double>(o.max_memory_mb)) fail(6, "over the memory limit");
+        }
+    }).detach();
+}
+
+// The worn country the land is drawn under: it changes the simulation, so it must be the build's own file.
+void use_worn_land(const std::string &path) {
+    static std::vector<unsigned char> bytes;
+    std::FILE *f = std::fopen(path.c_str(), "rb");
+    if (!f) fail(3, "cannot read " + path);
+    unsigned char block[65536];
+    for (size_t n; (n = std::fread(block, 1, sizeof(block), f)) > 0;) bytes.insert(bytes.end(), block, block + n);
+    std::fclose(f);
+    uint64_t h = 0xCBF29CE484222325ull;
+    fnv1a(h, bytes.data(), bytes.size());
+    if (h != SOCIETAS_WORN_LAND_FNV) fail(3, path + " is not the file this runner was built with (is it a Git LFS pointer?)");
+    if (!WornLand::use(bytes.data(), bytes.size())) fail(3, "the simulation refused " + path);
+}
+
+std::string number(double v) {
+    char text[32];
+    std::snprintf(text, sizeof(text), "%.10g", std::isfinite(v) ? v : -1.0);
+    return text;
+}
+
+// One measurement of the world, as a JSON object.
+std::string sample(const Simulation &sim, const Options &o, double year) {
+    const Society &s = sim.society();
+    double population = 0.0, largest = 0.0;
+    int villages = 0, bands = 0, peoples = 0, known_here = 0;
+    std::array<int, culture::kPractices> known{}, used{};
+    for (const Group &g : s.groups) {
+        if (g.merged || !(g.population > 0.0)) continue;
+        population += g.population;
+        largest = std::max(largest, g.population);
+        ++(g.survival.mobile() ? bands : villages);
+        for (int p = 0; p < culture::kPractices; ++p) {
+            known[static_cast<size_t>(p)] += g.culture.knows(p);
+            used[static_cast<size_t>(p)] += g.culture.uses(p);
+        }
+    }
+    for (const People &p : s.peoples) peoples += p.population > 0.0;
+
+    std::string out = "{\"year\":" + number(std::round(year * 1000.0) / 1000.0);
+    if (o.population) out += ",\"population\":{\"total\":" + number(std::round(population)) + "}";
+    if (o.settlements)
+        out += ",\"settlements\":{\"villages\":" + std::to_string(villages) + ",\"bands\":" + std::to_string(bands) +
+               ",\"peoples\":" + std::to_string(peoples) + ",\"largest\":" + number(std::round(largest)) + "}";
+    if (o.technology) {
+        std::string each;
+        for (int p = 0; p < culture::kPractices; ++p) {
+            const size_t i = static_cast<size_t>(p);
+            if (!known[i] && !used[i]) continue;
+            ++known_here;
+            each += std::string(each.empty() ? "" : ",") + "\"" + culture::practice_short(p) + "\":{\"known\":" +
+                    std::to_string(known[i]) + ",\"used\":" + std::to_string(used[i]) + "}";
+        }
+        out += ",\"technology\":{\"practices\":" + std::to_string(known_here) + ",\"settlements_by_practice\":{" + each + "}}";
+    }
+    return out + "}";
+}
+
+}  // namespace
+
+int main(int argc, char **argv) {
+    const Options o = parse(argc, argv);
+    if (o.identity) {
+        std::printf("{\"protocol_version\":%d,\"commit\":\"%s\",\"dirty\":%s,\"platform\":\"%s\",\"compiler\":\"%s\"}\n",
+                    kProtocolVersion, SOCIETAS_RESEARCH_COMMIT, SOCIETAS_RESEARCH_DIRTY ? "true" : "false",
+                    SOCIETAS_RESEARCH_PLATFORM,
+#ifdef __clang__
+                    "clang " __clang_version__
+#else
+                    "gcc " __VERSION__
+#endif
+        );
+        return 0;
+    }
+
+    watch(o);
+    set_parallel_threads(static_cast<int>(o.threads));
+    use_worn_land(o.data);
+
+    Simulation sim;
+    WorldConfig config;
+    config.seed = static_cast<uint64_t>(o.seed);
+    config.use_presets = true;  // Earth-like on every axis
+    config.grid_level = static_cast<int>(o.grid_level);
+    config.climate_level = static_cast<int>(o.grid_level) - kClimateLevelOffset;
+    std::string error;
+    if (!sim.create(config, error)) fail(3, "cannot make the world: " + error);
+    sim.apply(Command::of(CommandType::Commit));
+    if (!sim.locked()) fail(3, "the world did not reach its first people");
+    sim.apply(Command::set_attention(static_cast<int32_t>(Attention::Never)));
+    sim.apply(Command::set_speed(society::kLastSpeedIndex));
+    sim.apply(Command::set_paused(false));
+
+    const double first = sim.era_years();
+    std::string samples = sample(sim, o, 0.0);
+    double next = static_cast<double>(o.sample_every), year = 0.0;
+    long long told = now_ms();
+    while (year < static_cast<double>(o.years)) {
+        if (sim.paused()) sim.apply(Command::set_paused(false));
+        const double before = sim.era_years();
+        sim.step();
+        if (!(sim.era_years() > before)) fail(3, "the clock stopped at year " + number(year));
+        year = sim.era_years() - first;
+        if (year >= std::min(next, static_cast<double>(o.years)) - 1e-6) {
+            samples += "," + sample(sim, o, year);
+            while (next <= year + 1e-6) next += static_cast<double>(o.sample_every);
+        }
+        if (now_ms() - told >= 1000) {
+            told = now_ms();
+            std::printf("{\"progress_years\":%s}\n", number(std::floor(year)).c_str());
+            std::fflush(stdout);
+        }
+    }
+
+    std::printf("{\"years_completed\":%s,\"peak_memory_mb\":%s,\"cpu_s\":%s,\"state_hash\":\"%016llx\",\"samples\":[%s]}\n",
+                number(std::floor(year + 1e-6)).c_str(), number(std::round(peak_memory_mb())).c_str(),
+                number(std::round(cpu_seconds() * 100.0) / 100.0).c_str(),
+                static_cast<unsigned long long>(sim.state_hash()), samples.c_str());
+    std::fflush(stdout);
+    std::_Exit(0);  // past the watchdog and heartbeat threads
+}
