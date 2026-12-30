@@ -19,6 +19,7 @@ Completed sprint reports and capture archives are retired once their behavior li
 
 ## Reports awaiting review
 
+- [A World to Begin With](a-world-to-begin-with.md) adds a curated ready-made New Game experience (Seed 7 straight into Chronicles) with a default-ON Guided tutorial toggle, preserves full custom worldbuilding and cinematics, upgrades the one-step-at-a-time onboarding flow with independent practice and contextual Mana/Acumen disclosure, and includes before/after clips and a spoiler-free blind playtest observation sheet.
 - [A Civilization You Can Understand](a-civilization-you-can-understand.md) introduces progressive disclosure for Mana powers and Acumen choices and a single legible decision loop on World, Place and Generations, with before/after views and a 30-year playthrough check.
 - [The Planet in Your Hand](the-planet-in-your-hand.md) shows the same right drags and camp visit before and after the camera change, plus repeated terrain actions.
 - [A First Foothold](a-first-foothold.md) covers the first continent edit and a community's response to rain, with both opening clips.

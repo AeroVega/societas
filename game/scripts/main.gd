@@ -195,6 +195,8 @@ var _overrides_sent := ""
 var interface_hidden := false
 var _era_seen := -1            # the era last seen for this planet; -1 until its first snapshot
 var _jump_progress_serial := -1
+var curated_booting := false   # fast-booting the curated ready-made world straight into Chronicles
+var boot_status := ""
 
 
 func _ready() -> void:
@@ -264,8 +266,14 @@ func _ready() -> void:
 	sim = ClassDB.instantiate("SimCore")
 	sim.start()
 	var start := Game.take_pending()
+	var curated_cfg := {}
 	if start.has("load"):
 		load_slot(String(start["load"]))
+	elif start.has("curated"):
+		curated_cfg = start["curated"]
+		new_planet(curated_cfg)
+		curated_booting = true
+		boot_status = "Preparing A World to Begin With: shaping continents and climate…"
 	else:
 		new_planet(start.get("new", Game.default_config()))
 
@@ -339,6 +347,8 @@ func _ready() -> void:
 	add_child(_autosave)
 	_restart_autosave()
 	_built = true
+	if curated_booting:
+		_finish_curated_world.call_deferred(curated_cfg)
 	if Game.forming():
 		Game.formation.attach(self)
 	elif not world_root.visible:
@@ -502,6 +512,65 @@ func opened(sky: Basis) -> void:
 			c.modulate.a = 0.0
 			create_tween().tween_property(c, "modulate:a", a, 0.3 if UiMotion.reduced() else 1.1)
 	sim.release_hold()
+	Game.onboarding.mark_playable()
+
+
+# Fast-boots the curated ready-made world through stock simulation stages into
+# Chronicles Year 1 while preserving both "Before the age of life" and
+# "The first tool users" checkpoints for ordinary campaign play.
+func _finish_curated_world(cfg: Dictionary) -> void:
+	var serial := _planet_wanted
+	if not await _wait_curated(func(): return state.get("has_planet", false) and not state.get("busy", true) and int(state.get("planet_serial", -1)) == serial, 45.0):
+		curated_booting = false
+		boot_status = ""
+		return
+	var sugg: Dictionary = sim.start_suggestion()
+	if not sugg.is_empty():
+		sim.choose_start(sugg["direction"])
+	DirAccess.make_dir_recursive_absolute(ProjectSettings.globalize_path(Game.save_dir))
+	sim.save_to_file(Game.slot_absolute_path(Game.BEFORE_LIFE_SLOT), "Before the age of life", Game.now_text(), "")
+	boot_status = "Preparing A World to Begin With: evolving life and the first communities…"
+	_sync_attention()
+	sim.begin_ages()
+	if not await _wait_curated(func(): return state.has("journey") and not state.get("busy", true), 45.0):
+		curated_booting = false
+		boot_status = ""
+		return
+	sim.advance_age(int(state["journey"]["stage"]), true)
+	if not await _wait_curated(func(): return locked() and not state.get("busy", true), 45.0):
+		curated_booting = false
+		boot_status = ""
+		return
+	save_emergence()
+	var species_name := String(cfg.get("species_name", CuratedWorld.DEFAULT_SPECIES)).strip_edges()
+	if species_name == "":
+		species_name = CuratedWorld.DEFAULT_SPECIES
+	sim.name_species(species_name)
+	sim.choose_mode(NameDialog.CHRONICLES)
+	ui.day_night_enabled = true
+	set_paused(true)
+	await _wait_curated(func(): return play_mode() == NameDialog.CHRONICLES and String(state.get("species", {}).get("name", "")) != "" and not state.get("busy", true), 15.0)
+	if not is_inside_tree():
+		return
+	curated_booting = false
+	boot_status = ""
+	if region_view.build(state):
+		var home_list: Array = groups()
+		var home_dir: Vector3 = home_list[0]["direction"] if not home_list.is_empty() else Vector3.ZERO
+		come_down(true, home_dir)
+	ui.on_part2_started()
+	ui.shell.sync(state)
+	ui.shell.welcome()
+	Game.onboarding.mark_playable()
+
+
+func _wait_curated(cond: Callable, seconds: float) -> bool:
+	var end := Time.get_ticks_msec() + int(seconds * 1000.0)
+	while is_inside_tree() and curated_booting and Time.get_ticks_msec() < end:
+		if cond.call():
+			return true
+		await get_tree().process_frame
+	return is_inside_tree() and curated_booting and cond.call()
 
 
 # --- Commands to the simulation ------------------------------------------------
@@ -554,6 +623,8 @@ func _forget_planet() -> void:
 	_follow_pending.clear()
 	_era_seen = -1
 	_jump_progress_serial = -1
+	curated_booting = false
+	boot_status = ""
 	reset_interaction_state()
 	_interrupt_seen = -1.0
 	_attention_sent = -1
@@ -802,6 +873,8 @@ func return_to_worldbuilding() -> void:
 # life between. A planet loaded in the ages goes on where it was left; one loaded in Part 2 starts
 # there, with its ages to look back on.
 func _sync_era() -> void:
+	if curated_booting:
+		return
 	var era := 1 if locked() else (2 if in_ages() else 0)
 	var was := _era_seen
 	_era_seen = era
@@ -2490,7 +2563,7 @@ const EDGE_PX := 6.0
 
 
 func _poll_camera(delta: float) -> void:
-	if Game.forming() or (pause_menu and pause_menu.is_open) or (journey and journey.playing) or (name_dialog and name_dialog.is_open) or (
+	if Game.forming() or curated_booting or (pause_menu and pause_menu.is_open) or (journey and journey.playing) or (name_dialog and name_dialog.is_open) or (
 			commit_panel and commit_panel.is_open):
 		return
 	if get_viewport().gui_get_focus_owner() is LineEdit or get_viewport().gui_get_focus_owner() is TextEdit:

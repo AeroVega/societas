@@ -834,13 +834,13 @@ func _process(_delta: float) -> void:
 
 func _on_snapshot(state: Dictionary) -> void:
 	_state = state
-	_busy.visible = state.get("busy", false) or not state.get("has_planet", false)
+	_busy.visible = state.get("busy", false) or not state.get("has_planet", false) or main.curated_booting
 	var msg: String = state.get("message", "")
 	if msg != "":
 		flash(msg)
-	var failed: bool = not state.get("has_planet", false) and not state.get("busy", false) and msg != ""
+	var failed: bool = not state.get("has_planet", false) and not state.get("busy", false) and not main.curated_booting and msg != ""
 	_busy_back.visible = failed
-	_busy_label.text = msg if failed else "Building the planet: terrain, then a few years of climate..."
+	_busy_label.text = main.boot_status if main.boot_status != "" else (msg if failed else "Building the planet: terrain, then a few years of climate...")
 	if not state.get("has_planet", false):
 		return
 	var p: Dictionary = state["params"]
@@ -1319,6 +1319,7 @@ func help_shown() -> bool:
 func toggle_help() -> void:
 	var show := not UiMotion.is_shown(_help)
 	if show:
+		Game.onboarding.note_help()
 		_replay_guide.visible = shell.guide.available()
 		if _help_search != null:
 			_help_search.custom_minimum_size.x = roundf(380.0 * ShellTheme.text_scale)
