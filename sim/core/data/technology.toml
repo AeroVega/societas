@@ -29,6 +29,7 @@ kept = 90
 heat = "a fire hot enough"
 rolling = "wheels"
 hull = "a hull for open water"
+record = "a way to keep a count"
 
 # What the simulation measures of a village, each year. `lack` says which reason it is when it is
 # missing: the land, a material, too few people working together.
@@ -89,6 +90,9 @@ some_accord = { lack = "accord", words = "a few villages working together" }
 oxen = { lack = "material", words = "oxen" }
 kiln_fuel = { lack = "material", words = "fuel for the kilns" }
 smelting_fuel = { lack = "material", words = "charcoal or coal to smelt with" }
+store_count = { lack = "land", words = "food laid by that must be counted" }
+rare_medium = { lack = "material", words = "something scarce and bright to pass from hand to hand" }
+coin_metal = { lack = "material", words = "silver, gold or copper to strike" }
 digging = { lack = "accord", words = "people who know how to dig and set stone" }
 
 # ---- The first five practices --------------------------------------------------------------------
@@ -539,3 +543,249 @@ works_name = "plank ships"
 fits = "they live by the sea, with things to carry over it"
 said = "My father's canoe held him and his spear. This one holds my house."
 lapse = { land = "They no longer live by the sea.", material = "No timber or fibre comes to their shipwrights.", hands = "Other work has taken the shipwrights' hands." }
+
+# ---- Counting and records (Phase 6) ----------------------------------------------------------------
+
+[[entry]]
+id = "tallies"
+name = "tallies"
+short = "tallies"
+does = "Notches and counted stones say what is in the store and who it came from: less of it goes astray."
+grade = 1
+carry = "sight"
+hands = 0.04
+roams = true
+routes = [
+  { by = "A hungry year, and nobody could say what had gone into the store: they began to notch a stick for every basket.", push = { hungry_store = 0.6 } },
+  { by = "Food laid by for many households: a mark for each load kept the peace about whose it was.", push = { store_count = 0.04 } },
+  { by = "Beasts strayed and were not missed for days: they counted them by knots and pebbles.", push = { herding = 0.05 } },
+  { by = "A share of every harvest came to one seat, and each village's share had to be remembered.", push = { seat_store = 0.5 } },
+]
+gives = { record = 0.3 }
+uses = { store_count = 1.0, herding = 0.6 }
+verb = "keep tallies"
+works_name = "tally sticks"
+fits = "they have food or beasts enough that memory loses track"
+said = "One notch, one basket. The stick does not forget who was given what, and neither now do we."
+lapse = { land = "Nothing is laid by that needs counting.", hands = "Other work has taken the hands that kept the count." }
+
+[[entry]]
+id = "season_calendar"
+name = "a count of the seasons"
+short = "the season calendar"
+does = "Days counted and stars watched say when to sow, when the run comes and when the cold will: a little more is taken, and a bad season costs less."
+grade = 1
+carry = "taught"
+hands = 0.08
+roams = true
+needs = ["tallies|memory_keepers"]
+routes = [
+  { by = "The harvest swung from year to year: they notched the days from one sowing to the next, and watched which star came up.", push = { harvest_swing = 0.15 } },
+  { by = "The fish run came and went before the nets were out: they counted the moons between.", push = { fish_living = 0.05 } },
+  { by = "A late move off the high grass cost them beasts: they counted the days to the frosts.", push = { cold_herd = 0.1 } },
+]
+uses = { harvest_swing = 1.0, fish_living = 1.0, herding = 0.6 }
+verb = "count the days of the year"
+works_name = "calendars"
+fits = "their food comes by seasons that can be missed"
+said = "When the seven stars rise before the sun, we sow. My mother waited for the rain, and the rain lied to her."
+lapse = { land = "Their food no longer hangs on the season.", hands = "Other work has taken the hands that watched the days." }
+
+[[entry]]
+id = "knots"
+name = "knotted cords"
+short = "knot records"
+does = "Cords knotted by place and colour hold accounts that can be carried and read by those taught: much less goes astray, without any script."
+grade = 2
+carry = "taught"
+hands = 0.15
+roams = true
+needs = ["tallies"]
+routes = [
+  { by = "Herds too large for one stick: they hung a cord for each herder and tied the count into it.", push = { herding = 0.05 } },
+  { by = "Loads went up and down the hill paths: the carrier took the count along, knotted.", push = { hill_fields = 0.08, goods_sent = 0.15 } },
+  { by = "A seat days away wanted to know what each village held: the answer travelled on a cord.", push = { seat_far = 0.2 } },
+]
+gives = { record = 0.6 }
+uses = { herding = 1.0, goods_sent = 0.8, hill_fields = 0.7, seat_store = 1.0 }
+asks = ["fibre"]
+verb = "keep accounts in knotted cords"
+works_name = "knot cords"
+fits = "they have counts to carry from one place to another, and cord to tie them in"
+said = "Red for barley, brown for goats. My fingers read it in the dark."
+lapse = { land = "Nothing needs carrying on a cord, or they have none.", accord = "No seat asks for their count now.", hands = "Other work has taken the cord keepers' hands." }
+
+[[entry]]
+id = "writing"
+name = "written accounts"
+short = "writing"
+does = "Marks in clay, bark or skin that stand for words and numbers: stores, debts and agreements are kept past any one memory."
+grade = 3
+carry = "taught"
+hands = 0.4
+needs = ["tallies"]
+routes = [
+  { by = "More came into the seat's store than anyone could hold in mind: they pressed a mark for each thing, and then a mark for whose.", push = { seat_store = 0.5 } },
+  { by = "Loads sent far came up short: the sender marked what was in them, and the marks grew into words.", push = { goods_sent = 0.04 } },
+  { by = "So many households in one place that no elder knew them all: what was owed was scratched down.", push = { great_village = 0.05 } },
+]
+gives = { record = 1.0 }
+uses = { great_village = 0.45, seat_store = 1.0, goods_sent = 0.15 }
+asks = ["some_accord"]
+verb = "write their accounts"
+works_name = "written accounts"
+fits = "they have more to keep count of than memory holds"
+said = "The man who sent it is dead, and the clay still says he sent forty jars."
+lapse = { land = "Nothing here is large enough to need writing down.", accord = "The villages that needed one account now go their own ways.", hands = "Other work has taken the scribes' hands." }
+
+[[entry]]
+id = "weights"
+name = "common weights and measures"
+short = "common weights"
+does = "A stone and a jar that both ends agree on: less is lost or quarrelled over between them."
+grade = 2
+carry = "sight"
+hands = 0.04
+needs = ["tallies"]
+routes = [
+  { by = "Loads traded year after year, and a quarrel at the end of each: they agreed on one stone to weigh against.", push = { goods_sent = 0.15 } },
+  { by = "Boats came in with jars of every size: the landing kept one jar to measure the rest by.", push = { sea_goods = 0.2 } },
+]
+uses = { goods_sent = 1.0, sea_goods = 1.0 }
+verb = "weigh with common stones"
+works_name = "common weights"
+fits = "they send and receive goods along the same ways"
+said = "His jar was bigger when he bought and smaller when he sold. Now there is one jar."
+lapse = { land = "Nothing passes to and fro that needs weighing.", hands = "Other work has taken the hands that kept the measure." }
+
+# ---- Money and credit (Phase 6) --------------------------------------------------------------------
+
+[[entry]]
+id = "shell_money"
+name = "shell and bead money"
+short = "shell money"
+does = "Strung shells or bright stones that everyone takes: a village can sell more of what it has spare, and be trusted by strangers."
+grade = 2
+carry = "sight"
+hands = 0.1
+needs = ["tallies"]
+routes = [
+  { by = "Traders wanted something for their load that would keep: they took strung shells, and others took them in turn.", push = { goods_sent = 0.08 } },
+  { by = "Boats came from far shores wanting what could be carried home: the shells of this coast passed for it.", push = { sea_goods = 0.15 } },
+]
+uses = { goods_sent = 1.0, sea_goods = 1.0 }
+asks = ["rare_medium"]
+verb = "pass shell money"
+works_name = "strings of shell money"
+fits = "they trade, and have something scarce that others will take"
+said = "I cannot eat them. But the man with the salt takes them, and so does the man after him."
+lapse = { land = "Nothing is traded that wants paying for.", material = "No more of the scarce things come to hand.", hands = "Other work has taken the bead makers' hands." }
+
+[[entry]]
+id = "coin"
+name = "struck coin"
+short = "coin"
+does = "Pieces of metal of one weight and stamp: what is spare can be sold farther and more easily. Coin moves goods; it makes none."
+grade = 3
+carry = "sight"
+hands = 0.15
+needs = ["weights", "copper"]
+routes = [
+  { by = "Weighing metal at every sale was slow: they cast it in pieces of one weight and marked them.", push = { goods_sent = 0.08 } },
+  { by = "The seat took shares and paid workers, and wanted one thing to do both with.", push = { seat_store = 0.2 } },
+]
+uses = { goods_sent = 1.0, seat_store = 1.0, great_village = 0.6 }
+asks = ["coin_metal"]
+verb = "strike coin"
+works_name = "coins"
+fits = "they trade much, know their weights and have metal to strike"
+said = "Each piece is the weight it says. A stranger does not need to know my face."
+lapse = { land = "Nothing is traded that wants paying for.", material = "No metal comes to strike.", accord = "No seat takes shares or pays in it now.", hands = "Other work has taken the moneyers' hands." }
+
+[[entry]]
+id = "lending"
+name = "lending against the harvest"
+short = "lending"
+does = "Food lent now and counted, to be given back after a harvest: a short year can be got through, and a broken promise is remembered."
+grade = 2
+carry = "taught"
+hands = 0.02
+needs = ["record>=0.3"]
+routes = [
+  { by = "One village went short while its neighbour had plenty: the food was lent, and a notch cut for each basket owed.", push = { hungry_store = 0.5 } },
+  { by = "Good years and bad took turns up and down the valley: they learned to carry each other across them.", push = { harvest_swing = 0.05 } },
+  { by = "Loads went out long before anything came back: the load was counted as owed.", push = { goods_sent = 0.08 } },
+]
+uses = { harvest_swing = 1.0, goods_sent = 0.8 }
+verb = "lend against the harvest"
+works_name = "harvest loans"
+fits = "their harvests swing, and they can keep count of what is owed"
+said = "Take it, and bring it back heavy with barley. The stick has a mark for every basket."
+lapse = { land = "Their harvests no longer swing enough to need it.", hands = "Other work has taken those who kept the loans." }
+
+# ---- Teaching and keepers (Phase 6) ----------------------------------------------------------------
+
+[[entry]]
+id = "memory_keepers"
+name = "keepers of memory"
+short = "keepers"
+does = "Some are fed to learn the songs, counts and ways by heart and to teach the young: what they know passes on surely, and is not easily lost."
+grade = 1
+carry = "taught"
+hands = 0.05
+roams = true
+routes = [
+  { by = "A lean year, and the only one who remembered the last was old: they set the young to learn what the old knew.", push = { hungry_gatherers = 0.3, hungry_store = 0.2 } },
+  { by = "Many villages that must agree: someone had to hold what had been agreed.", push = { some_accord = 0.04 } },
+  { by = "Long winters with the herds: the old taught by the fire, and were fed for it.", push = { cold_herd = 0.1 } },
+]
+uses = { harvest_swing = 0.3, some_accord = 0.6, herding = 0.4, wild_living = 0.4 }
+verb = "keep those who remember"
+works_name = "keepers"
+fits = "they have much to remember that a bad year or a death could lose"
+said = "I do not hunt. I hold the names of the springs, and who may drink at each, and I give them to these children."
+lapse = { land = "Little is left that only the old would know.", accord = "No agreements are left to hold.", hands = "Nobody can be spared to sit and learn." }
+
+[[entry]]
+id = "schools"
+name = "schools of writing"
+short = "schools"
+does = "Children set apart to learn to read and write: crafts are taught from the written page as well as the hand, even to strangers."
+grade = 3
+carry = "taught"
+hands = 0.15
+needs = ["writing"]
+routes = [
+  { by = "The scribes grew old and the accounts must go on: they took pupils, many at once.", push = { seat_store = 0.3 } },
+  { by = "So many wanting to read that one master could not take them singly.", push = { great_village = 0.05 } },
+]
+uses = { great_village = 0.5, seat_store = 1.0 }
+asks = ["some_accord"]
+verb = "open schools"
+works_name = "schools"
+fits = "they are many, and write"
+said = "Copy the line. Copy it again. The man who wrote it never saw this river, and here he is, teaching."
+lapse = { land = "Too few are left here to fill a school.", accord = "Nothing calls for clerks now.", hands = "No child can be spared from the fields." }
+
+# ---- Rule (Phase 6) --------------------------------------------------------------------------------
+
+[[entry]]
+id = "written_law"
+name = "written law"
+short = "written law"
+does = "What may be taken and what is owed is set down where all can point to it: a share is borne with less quarrel, and a debtor gets a fixed grace."
+grade = 3
+carry = "taught"
+hands = 0.08
+needs = ["writing"]
+routes = [
+  { by = "The same quarrel over the seat's share, year after year: they set down what it was to be.", push = { seat_store = 0.3 } },
+  { by = "Too many households for any one judge to remember what was decided last: they wrote it.", push = { great_village = 0.05 } },
+]
+uses = { great_village = 0.45, seat_store = 1.0 }
+asks = ["some_accord"]
+verb = "write down their law"
+works_name = "written laws"
+fits = "many live under one rule, and they write"
+said = "It does not matter who his uncle is. The tablet says one basket in ten."
+lapse = { land = "Too few are left to need it.", accord = "No common rule is left to write down.", hands = "Other work has taken the judges' hands." }

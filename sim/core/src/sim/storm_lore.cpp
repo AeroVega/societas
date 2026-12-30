@@ -128,7 +128,7 @@ Exposure exposure_of(const Society &s, SocietyWorld &world, const Group &g) {
         e.watch = s.active_project(Society::Beacon, g.id) || s.active_project(Society::StoneCircle, g.id);
         e.harbour = s.active_project(Society::CommonHarbour, g.id);
     }
-    if (const People *p = s.people_of(g.people)) e.polity = static_cast<int>(p->culture.polity);
+    if (const People *p = s.people_of(g.people)) e.polity = p->culture.polity == culture::Polity::League ? 1 : static_cast<int>(p->culture.polity);  // a league meets a storm as councils do
     if (const Lore *l = s.stormlore.lore_of(g.people)) e.built = l->stage >= static_cast<int32_t>(Stage::Built);
     return e;
 }

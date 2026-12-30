@@ -1,6 +1,7 @@
 // Capabilities You Can See: the capabilities after the first five practices
 // (sim/culture.h): what each rests on, what it does, roads, the log of where
 // each came first, and saves. Scenarios on the made-up land.
+#include <ostream>
 #include <algorithm>
 #include <cmath>
 #include <cstdio>
@@ -44,7 +45,7 @@ int dry_cell(const Land &l, SocietyWorld &w, double x, double y) {
 }
 
 void give(Group &g, int p, int32_t people, float use = 1.0f) {
-    g.culture.known |= 1u << p;
+    g.culture.known.set(p);
     g.culture.heard[p] = 1.0f;
     g.culture.use[p] = use;
     g.culture.from[p] = people;
@@ -473,7 +474,7 @@ TEST_CASE("a teacher's lesson brings what a capability rests on (the callings' h
     CHECK(d.from[kRoads] == 3);
     GroupCulture e;
     CHECK(e.teach(kGranaries, 1));
-    CHECK(e.known == 1u << kGranaries);    // the first five rest on nothing
+    CHECK(e.known == culture::Known(1u << kGranaries));    // the first five rest on nothing
     CHECK_FALSE(e.teach(kPractices, 1));
 }
 

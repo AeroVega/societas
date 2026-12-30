@@ -185,7 +185,7 @@ void ModesState::save(ByteWriter &w) const {
         w.put(p.level);
         w.put(p.people);
         w.put(p.population);
-        w.put(p.practices);
+        culture::put_known(w, p.practices);
         w.put_string(p.name);
     }
     put_ids(w, b.practice_use);
@@ -237,13 +237,19 @@ bool ModesState::load(ByteReader &r, int cells, int32_t next_record, uint32_t ve
         !get_finite(r, jump.to_years) || !r.get(jump.record) || !r.get(jump.watch_record))
         return false;
     JumpBefore &b = jump.before;
-    if (!r.get(n) || n > kMaxSaved || n > r.remaining() / 28) return false;
+    if (!r.get(n) || n > kMaxSaved || n > r.remaining() / 26) return false;
     b.places.assign(n, JumpBefore::Place{});
     for (JumpBefore::Place &p : b.places)
         if (!r.get(p.id) || !r.get(p.cell) || p.cell < -1 || p.cell >= cells || !r.get(p.rank) || !r.get(p.level) ||
-            !r.get(p.people) || !r.get(p.population) || !std::isfinite(p.population) || !r.get(p.practices) ||
-            !r.get_string(p.name, 1024))
+            !r.get(p.people) || !r.get(p.population) || !std::isfinite(p.population))
             return false;
+        else if (version >= 68) {
+            if (!culture::get_known(r, p.practices) || !r.get_string(p.name, 1024)) return false;
+        } else {
+            uint32_t old = 0;  // before version 68 the web fit in one word
+            if (!r.get(old) || !r.get_string(p.name, 1024)) return false;
+            p.practices = culture::Known(old);
+        }
     double pop = 0.0;
     if (!get_ids(r, b.practice_use) || !r.get(b.next_route) || !r.get(b.next_record) || !r.get(b.next_myth) ||
         !r.get(b.next_voice) || !r.get(b.next_group) || !get_finite(r, pop))
@@ -536,7 +542,7 @@ void begin_jump(Society &s, SocietyWorld &world, double now, double years) {
         p.population = static_cast<float>(g.population);
         for (int k = 0; k < culture::kPractices; ++k)
             if (g.culture.uses(k)) {
-                p.practices |= 1u << k;
+                p.practices.set(static_cast<size_t>(k));
                 ++b.practice_use[static_cast<size_t>(k)];
             }
         p.name = name_of(g);
@@ -735,7 +741,7 @@ void end_jump(Society &s, SocietyWorld &world, double now) {
             for (const Group &g : s.groups) {
                 if (!g.culture.uses(best_p)) continue;
                 const auto it = then.find(g.id);
-                if (it != then.end() && (it->second->practices >> best_p) & 1u) continue;
+                if (it != then.end() && it->second->practices[static_cast<size_t>(best_p)]) continue;
                 if (!adopter || g.population > adopter->population) adopter = &g;
             }
             JumpChange c;

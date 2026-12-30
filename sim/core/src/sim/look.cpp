@@ -46,7 +46,7 @@ Land land_of(const Society &s, SocietyWorld &world, const People &p) {
             rain += w * y.rain_mm;
             temp += w * y.temp_c;
             ++villages;
-            stone += g.culture.stone != 0u;
+            stone += g.culture.stone.any();
             mason += w * (g.culture.uses(culture::kMasonry) ? 1.0 : 0.0);
             tile += w * (g.culture.uses(culture::kMasonry) && g.culture.uses(culture::kPottery) ? 1.0 : 0.0);
         }

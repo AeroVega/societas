@@ -14,7 +14,8 @@
 # The views file is {"shots": [{"name": n, "group": id or "dir": [x, y, z], "km": camera distance,
 # "heading": deg, "tilt": deg above the horizon, "sun": [bearing deg, height deg], "map": true}]}.
 # "lat" and "lon" (deg) name a place too. "ui": true keeps the interface, and "panel" opens one of its readings,
-# "page" the page of the settlement of that name, "open" any page of the workspace, with its arguments in "about";
+# "page" the page of the settlement of that name, "open" any page of the workspace, with its arguments in "about"
+# ("press": a button on it, "scroll": pixels down it);
 # "clock" holds the drift of the weather at that many seconds. "forecast": tool holds weather over the place (or
 # over the community "for": id, or the first with "trouble": kind) and pictures the comparison as the game frames it.
 # "animal": a species' id looks at its nearest herd, and "lens" narrows the view so many times.
@@ -329,6 +330,16 @@ func _shots(views_path: String, save_name: String, only: String) -> int:
 				if about.has("species") and about["species"] is String:
 					about["species"] = main.sim.wildlife_index(about["species"])
 				main.ui.shell.open(v["open"], about)
+			# A tab of that page ("press": its words) and how far down it is read ("scroll": pixels).
+			if v.has("press"):
+				await tree.create_timer(0.5).timeout
+				for b in main.ui.shell.find_children("*", "Button", true, false):
+					if b.text == v["press"]:
+						b.pressed.emit()
+						break
+			if v.has("scroll"):
+				await tree.create_timer(0.5).timeout
+				main.ui.shell._scroll.scroll_vertical = int(v["scroll"])
 		else:
 			_hide_marks(bool(v.get("map", false)))
 		main.flow_time = float(v.get("clock", 30.0))

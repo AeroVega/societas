@@ -1,5 +1,6 @@
 #pragma once
 #include "societas/sim/challenges.h"
+#include "societas/sim/counting.h"
 #include <array>
 #include <cstdint>
 #include <future>
@@ -1188,6 +1189,7 @@ struct Society {
     std::vector<Myth> myths;
     legends::State legends;  // Legendary beasts (save version 62)
     wonders::State wonders;  // Legendary biomes (save version 67)
+    counting::Accounts accounts;  // technology web Phase 6: who owes whom (save version 68)
     storm_lore::State stormlore;  // Great storms (save version 65): what they did, and what people know of them
     void save_storms(ByteWriter &w) const { stormlore.save(w); }
     int32_t next_myth = 0;
@@ -1229,13 +1231,13 @@ struct Society {
     static constexpr size_t kMaxAnnals = 32768;
     // Derived, not saved: per cell, the capabilities logged there (bit per
     // practice) and whether a road crosses it; rebuilt when the sizes differ.
-    std::vector<uint32_t> first_use_bits;
+    std::vector<culture::Known> first_use_bits;
     std::vector<uint8_t> road_at;
     size_t first_use_bits_count = 0, road_at_count = 0;
     // Derived, not saved: per region / people, which practices already have an arrival or refusal annal.
-    std::vector<uint32_t> annal_region_bits;
-    std::vector<uint32_t> annal_refused_bits;
-    std::vector<uint32_t> annal_people_bits;
+    std::vector<culture::Known> annal_region_bits;
+    std::vector<culture::Known> annal_refused_bits;
+    std::vector<culture::Known> annal_people_bits;
     size_t annals_indexed = 0;
     void save_capabilities(ByteWriter &w) const;
     bool load_capabilities(ByteReader &r, int cells);

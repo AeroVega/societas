@@ -829,14 +829,14 @@ void form_people(Ctx &x, const std::vector<int32_t> &cluster, int32_t from_peopl
 
 // What one people's villages know that none of the other's do, in words (at most three things), or "".
 std::string ways_new_to(const Society &s, int32_t from, int32_t to) {
-    uint32_t has = 0, lacks = 0;
+    culture::Known has, lacks;
     for (const Group &g : s.groups) {
         if (g.people == from) has |= g.culture.known;
         if (g.people == to) lacks |= g.culture.known;
     }
     std::vector<std::string> names;
     for (int p = 0; p < culture::kPractices && names.size() < 3; ++p)
-        if (((has >> p) & 1u) && !((lacks >> p) & 1u)) names.push_back(culture::practice_short(p));
+        if (has[static_cast<size_t>(p)] && !lacks[static_cast<size_t>(p)]) names.push_back(culture::practice_short(p));
     std::string out;
     for (size_t i = 0; i < names.size(); ++i) out += (i == 0 ? "" : i + 1 == names.size() ? " and " : ", ") + names[i];
     return out;

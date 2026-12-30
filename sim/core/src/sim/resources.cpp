@@ -433,7 +433,7 @@ ResourcePlan plan_resource(const Society &s, SocietyWorld &world, ResourceKind k
                 break;
             case ResourceKind::Deposit:
                 a.maybe = add;
-                a.how = add ? std::string("may find the ") + good_name(good) + (g->culture.stone || g->culture.knows(culture::kCanals) ||
+                a.how = add ? std::string("may find the ") + good_name(good) + (g->culture.stone.any() || g->culture.knows(culture::kCanals) ||
                                                                                     g->culture.knows(culture::kPlough)
                                                                                     ? " (they dig: likelier)" : " (they rarely dig: in time)")
                             : "loses the bed it could work";

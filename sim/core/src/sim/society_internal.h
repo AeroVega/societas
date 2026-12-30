@@ -310,6 +310,13 @@ double culture_land(SocietyWorld &world, const Group &g);  // the land a group w
 double culture_labour(const Group &g);                     // a worker's food, relative to way_labour
 double hands_free(const Group &g);                         // the share of hands on their own food
 void culture_shield(const Group &g, SeasonFood &f);        // canals keep part of a flood's or a low river's loss
+double record_level(const Group &g);                        // how well their accounts are kept, 0 to 1 (counting.cpp)
+double money_level(const Group &g);                         // how far goods pass for a medium, 0 to 1 (counting.cpp)
+double move_food(Group &from, Group &to, double amount);    // food between two stores, kind by kind (culture.cpp)
+double keeper_want(const Group &g);                         // the keepers its practices ask (counting.cpp)
+double teaching_strength(const Group &g);                   // how well it teaches, 0 to 1
+void yearly_keepers(Ctx &x);                                // keepers trained, and lost to hungry years
+void seasonal_credit(Ctx &x);                               // loans given, repaid and broken (counting.cpp)
 double granary_spoil(const Group &g);                      // grain's spoiling, relative
 double drying_spoil(const Group &g);                       // fresh fish's spoiling, relative
 double granary_room(const Group &g);                       // the stores' room, relative
@@ -322,7 +329,7 @@ double weavers(const Group &g);                            // how fully they wea
 double both_use(const Society &s, const TradeLink &l, int p);  // how fully both ends of a link use a practice, 0 to 1
 double voyage_reach(const Group &port, double years_at_sea);   // the days under sail its voyagers dare
 void sync_roads(Society &s, SocietyWorld &world);          // the world's road cells follow the society's roads
-const std::vector<uint32_t> &first_use_bits(Society &s, int cells);  // per cell, the capabilities logged there
+const std::vector<culture::Known> &first_use_bits(Society &s, int cells);  // per cell, the capabilities logged there
 void carry_culture(const Group &from, Group &to);          // migrants: habits go, works stay
 void carry_annals(Society &s, const SocietyWorld &world, const Group &from, Group &to, double now);
 bool teach_with_annal(Society &s, const SocietyWorld &world, Group &g, int p, int32_t from_people, int32_t from_cell,

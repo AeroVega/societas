@@ -493,6 +493,7 @@ void econ_spoil(Group &g, double years) {
     // Knowledge travels: raised granaries keep grain, drying racks keep fish.
     // Living Resources: a root crop keeps worse than grain (living::kRootSpoil).
     const double root = g.crop == living::kRootCrop ? living::kRootSpoil : 1.0;
+    const double counted = 1.0 - culture::kRecordKeeps * detail::record_level(g);  // records: less food goes astray
     const double rate[kKinds] = {(kSpoilGrain + (kSpoilGrainSalted - kSpoilGrain) * m) * granary_spoil(g) * pottery_spoil(g) *
                                      (1 - 0.12 * mineral_share(g, kSulfur)) * (1 - kGlasswoodStores * mineral_share(g, kGlasswood)) * root,
                                  kSpoilMeat + (kSpoilMeatSalted - kSpoilMeat) * m,
@@ -509,7 +510,7 @@ void econ_spoil(Group &g, double years) {
         const double before = g.econ.stock[k];
         const bool cured = k == kLivestock || k == kFish || k == kWild;  // what smoke keeps
         const double smoke = !cured ? 1.0 : (g.survival.fire && g.survival.preserve ? 0.45 : 1.0) * larder_spoil(g);
-        const double lost = before * rate[k] * years * smoke;
+        const double lost = before * rate[k] * years * smoke * (is_food(k) ? counted : 1.0);
         g.econ.stock[k] = std::max(0.0, before - lost);
         sync_imported_shrink(g, k, before);
         g.econ.year.spoiled[k] += lost;
@@ -1907,7 +1908,10 @@ void seasonal_trade(Ctx &x) {
             l.carts = 0.0f;
             l.outriggers = 0.0f;
         }
-        l.common_measure = has_weights && s.common_measure(l.a, l.b);
+        // Weighed alike: the keeper of weights the powers helped agree, or common stones both ends took up themselves.
+        l.common_measure = (has_weights && s.common_measure(l.a, l.b)) ||
+                           (ia >= 0 && ib >= 0 && s.groups[static_cast<size_t>(ia)].culture.uses(culture::kWeights) &&
+                            s.groups[static_cast<size_t>(ib)].culture.uses(culture::kWeights));
         l.maintained_approach = has_bridge_aid && l.land > 0.0 && std::any_of(s.projects.begin(), s.projects.end(), [&](const auto &p) {
             return p.kind == Society::BridgeAid && p.reading == 1 &&
                    ((p.site == l.a && p.a == l.b) || (p.site == l.b && p.a == l.a)) &&
@@ -1959,9 +1963,11 @@ void seasonal_trade(Ctx &x) {
         const double pop = std::max(g.population, 1.0);
         const double keep = std::min(peoples::kKeepYears, 0.8 * way_store_years(g.way));
         const double spare = std::max(0.0, g.stores - pop * keep);
+        // Money moves what is there: more of a surplus finds a taker (Phase 6).
+        const double taken = 1.0 + culture::kMoneyTrade * detail::money_level(g);
         if (g.stores > 0.0)
             for (const int k : {kGrain, kLivestock, kFish})
-                avail[i][k] = spare * g.econ.stock[k] / g.stores * kFoodTradeShare;
+                avail[i][k] = spare * g.econ.stock[k] / g.stores * kFoodTradeShare * taken;
         // Food, of any kind: when the year ahead looks short; a village that gives
         // hands to trade counts on trade to keep its store fuller.
         need[i][kWild] = pop * std::max(0.0, peoples::kNeedFood + g.econ.craft - g.food_year);
@@ -1969,7 +1975,7 @@ void seasonal_trade(Ctx &x) {
             const int k = kCraftGoods[ci];
             const double loc = local_need(g, x.world.land(g.cell), k, &s);
             const double keep_need = (k == kWool || is_standing(k) || k == kTin) ? loc : need_of(k);
-            avail[i][k] = std::max(0.0, g.econ.stock[k] - pop * keep_need * kKeepGoodsYears) * kGoodsTradeShare;
+            avail[i][k] = std::max(0.0, g.econ.stock[k] - pop * keep_need * kKeepGoodsYears) * kGoodsTradeShare * taken;
             // They look to trade for a good only when their own hands fell short of it last year
             // (or they already leave it to trade): a village that makes what it needs doesn't buy.
             const double met = k == kSalt ? g.econ.salt_met : k == kTimber ? g.econ.timber_met : k == kWool ? g.econ.wool_met : g.econ.fiber_met;

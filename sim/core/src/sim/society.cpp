@@ -820,6 +820,16 @@ void Society::save_appendix(ByteWriter &w) const {
         w.put(c.reunions);
     }
     wonders.save(w);  // version 67: legendary biomes
+    // Version 68: the technology web's Phase 6. Loans, and each village's name for repaying them.
+    accounts.save(w);
+    w.put(static_cast<uint32_t>(groups.size()));
+    for (const Group &g : groups) {
+        w.put(g.culture.standing);
+        w.put(g.culture.keepers);
+        culture::put_known(w, g.culture.lost);
+    }
+    w.put(static_cast<uint32_t>(peoples.size()));
+    for (const People &p : peoples) w.put(p.culture.legitimacy);
 }
 
 void Society::save_charts(ByteWriter &w) const {
@@ -1348,10 +1358,16 @@ bool Society::load_appendix(ByteReader &r, int cells, bool before_people, uint32
         std::vector<PeopleCulture *> nations;
         for (Group &g : groups) villages.push_back(&g.culture);
         for (People &p : peoples) nations.push_back(&p.culture);
-        if (!load_web(r, villages, nations)) {
+        std::vector<int> ids;
+        if (!load_web(r, villages, nations, &ids)) {
             error = "corrupt technology web";
             return false;
         }
+        // The first uses were read before the web's names: put them under this build's numbers.
+        for (FirstUse &f : first_uses)
+            if (static_cast<size_t>(f.practice) < ids.size()) f.practice = static_cast<int16_t>(ids[static_cast<size_t>(f.practice)]);
+        first_uses.erase(std::remove_if(first_uses.begin(), first_uses.end(), [](const FirstUse &f) { return f.practice < 0; }),
+                         first_uses.end());
     }
     annals.clear();
     annal_region_bits.clear();
@@ -1416,6 +1432,36 @@ bool Society::load_appendix(ByteReader &r, int cells, bool before_people, uint32
     if (version >= 67 && !wonders.load(r, cells, next_people)) {
         error = "corrupt wonders";
         return false;
+    }
+    accounts = counting::Accounts{};  // (none before version 68, and every village's name is as good as new)
+    for (People &p : peoples) p.culture.legitimacy = culture::kLegitimacyStart;
+    for (Group &g : groups) {
+        g.culture.standing = counting::kStandingNew;
+        g.culture.keepers = 0.0f;
+        g.culture.lost.reset();
+    }
+    if (version >= 68) {
+        uint32_t villages = 0;
+        if (!accounts.load(r) || !r.get(villages) || villages != groups.size()) {
+            error = "corrupt accounts";
+            return false;
+        }
+        for (Group &g : groups)
+            if (!r.get(g.culture.standing) || !(g.culture.standing >= 0.0f && g.culture.standing <= 1.0f) || !r.get(g.culture.keepers) ||
+                !(g.culture.keepers >= 0.0f && std::isfinite(g.culture.keepers)) || !culture::get_known(r, g.culture.lost)) {
+                error = "corrupt accounts";
+                return false;
+            }
+        uint32_t ruled = 0;
+        if (!r.get(ruled) || ruled != peoples.size()) {
+            error = "corrupt accounts";
+            return false;
+        }
+        for (People &p : peoples)
+            if (!r.get(p.culture.legitimacy) || !(p.culture.legitimacy >= 0.0 && p.culture.legitimacy <= 1.0)) {
+                error = "corrupt accounts";
+                return false;
+            }
     }
     first_use_bits_count = road_at_count = static_cast<size_t>(-1);
     return true;
@@ -4681,6 +4727,7 @@ void step_season(Ctx &x) {
     if (harvest) yearly_trade(x);  // sprint 11: accounts, specialization, seafaring, the network
     if (harvest) yearly_land(x);  // sprint 10: what came of the reshaped ground and the salt laid bare
     if (harvest) yearly_settlements(x);  // Towns and Cities: ranks, and footprints that grow and shrink
+    if (harvest) yearly_keepers(x);      // those fed to remember and teach
     if (harvest) yearly_wonders(x);      // Legendary biomes: the ground they gain and lose, and what people make of them
     if (harvest) yearly_wildlife(x);     // Living ecology: the animals' year, hunting, names, and herds in the making
     if (harvest) yearly_living(x);       // Living Resources: wild kinds tamed, and crops and herds carried along trade
@@ -4688,6 +4735,7 @@ void step_season(Ctx &x) {
     if (harvest) news::summarize_capabilities(s, world, to);  // News That Scales: gather village capability spreads
     seasonal_contact(x);
     seasonal_culture(x);  // knowledge travels: the chief's stores to the hungry
+    seasonal_credit(x);   // food lent against the harvest, and paid back or not
     seasonal_ground(x);  // Restless Ground: eruptions, earthquakes and their signs
     seasonal_beasts(x, harvest);  // Legendary beasts, in the few worlds that have any
     // The next season begins: the outlook is as of its start.
@@ -4956,7 +5004,7 @@ ScoreSample score_now(const Society &s, const SocietyWorld *world, double now) {
     sc.food_made = s.year_food_made;
     sc.food_eaten = s.year_food_eaten;
     double poorest = 9.0, happy = 0.0, n = 0.0, res_sum = 0.0;
-    uint32_t world_prac_mask = 0;
+    culture::Known world_prac_mask;
     double prac_sum = 0.0;
     int32_t settled = 0;
     const Group *worst = nullptr;
@@ -4980,7 +5028,7 @@ ScoreSample score_now(const Society &s, const SocietyWorld *world, double now) {
         int32_t gp = 0;
         for (int p = 0; p < culture::kPractices; ++p)
             if (g.culture.uses(p)) {
-                world_prac_mask |= (1u << p);
+                world_prac_mask.set(static_cast<size_t>(p));
                 ++gp;
             }
         if (!g.survival.mobile()) {
@@ -4995,7 +5043,7 @@ ScoreSample score_now(const Society &s, const SocietyWorld *world, double now) {
     sc.reserves_avg = n > 0.0 ? res_sum / n : 1.0;
     int32_t pw = 0;
     for (int p = 0; p < culture::kPractices; ++p)
-        if ((world_prac_mask >> p) & 1u) ++pw;
+        if (world_prac_mask[static_cast<size_t>(p)]) ++pw;
     sc.practices_world = pw;
     sc.practices_avg = settled > 0 ? prac_sum / settled : 0.0;
     for (const Route &r : s.routes)
@@ -5048,7 +5096,7 @@ ChartSlice chart_slice_now(const Society &s, double now) {
     }
     std::unordered_map<int32_t, ChartEntity> by_people;
     std::unordered_map<int32_t, double> people_food_w;
-    std::unordered_map<int32_t, uint32_t> people_prac;
+    std::unordered_map<int32_t, culture::Known> people_prac;
     std::vector<ChartEntity> all_places;
     all_places.reserve(s.groups.size());
     int32_t poorest_id = -1;
@@ -5059,11 +5107,11 @@ ChartSlice chart_slice_now(const Society &s, double now) {
             poorest_id = g.id;
         }
         int32_t gp = 0;
-        uint32_t pmask = 0;
+        culture::Known pmask;
         for (int p = 0; p < culture::kPractices; ++p)
             if (g.culture.uses(p)) {
                 ++gp;
-                pmask |= (1u << p);
+                pmask.set(static_cast<size_t>(p));
             }
         const double tr = place_trade.count(g.id) ? place_trade[g.id] : 0.0;
         ChartEntity pe;
@@ -5089,9 +5137,9 @@ ChartSlice chart_slice_now(const Society &s, double now) {
     for (auto &[pid, pp] : by_people) {
         pp.food_year = pp.population > 0.0f ? static_cast<float>(people_food_w[pid] / pp.population) : 1.0f;
         int32_t pc = 0;
-        const uint32_t m = people_prac[pid];
+        const culture::Known m = people_prac[pid];
         for (int p = 0; p < culture::kPractices; ++p)
-            if ((m >> p) & 1u) ++pc;
+            if (m[static_cast<size_t>(p)]) ++pc;
         pp.practices = static_cast<float>(pc);
         sl.peoples.push_back(pp);
     }

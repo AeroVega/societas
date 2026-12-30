@@ -23,7 +23,7 @@ std::string practices_of(const Group &g) {
         if (g.culture.use[p] > 0.01f) {
             char buf[64];
             std::snprintf(buf, sizeof buf, "%s%s %.2f%s", out.empty() ? "" : ", ", practice_short(p), g.culture.use[p],
-                          (g.culture.stone >> p) & 1u ? " (stone)" : "");
+                          g.culture.stone[p] ? " (stone)" : "");
             out += buf;
         }
     return out.empty() ? "-" : out;
@@ -173,7 +173,7 @@ bool knows_of(const Society &s, int32_t people, int p) {
 }
 
 void give(Group &g, int p, int32_t people, float use = 1.0f) {
-    g.culture.known |= 1u << p;
+    g.culture.known.set(p);
     g.culture.heard[p] = 1.0f;
     g.culture.use[p] = use;
     g.culture.from[p] = people;

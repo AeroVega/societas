@@ -26,7 +26,7 @@ const web::Entry *entry(int p) { return p >= 0 && p < kPractices ? &web::kWeb[p]
 
 // What a village can do: what it knows, and the best of each means its crafts give.
 struct Able {
-    uint32_t known = 0;
+    Known known;
     std::array<float, web::kMeans> means{};
 };
 
@@ -48,7 +48,7 @@ Able able_of(const GroupCulture &g, float least) {
 bool met(const web::Need &n, const Able &a) {
     for (int k = 0; k < n.n; ++k) {
         const web::Either &t = n.any[k];
-        if (t.what < 0 ? (a.known >> (-1 - t.what)) & 1u : a.means[static_cast<size_t>(t.what)] + 1e-6f >= t.level) return true;
+        if (t.what < 0 ? a.known[static_cast<size_t>(-1 - t.what)] : a.means[static_cast<size_t>(t.what)] + 1e-6f >= t.level) return true;
     }
     return false;
 }
@@ -78,6 +78,27 @@ std::string need_words(const web::Need &n) {
     return out;
 }
 }  // namespace
+
+void put_known(ByteWriter &w, const Known &k) {
+    w.put(static_cast<uint16_t>(k.size()));
+    for (size_t at = 0; at < k.size(); at += 8) {
+        uint8_t byte = 0;
+        for (size_t b = 0; b < 8 && at + b < k.size(); ++b) byte |= static_cast<uint8_t>(k[at + b] << b);
+        w.put(byte);
+    }
+}
+
+bool get_known(ByteReader &r, Known &k) {
+    uint16_t n = 0;
+    if (!r.get(n) || n > 4096) return false;
+    k.reset();
+    for (size_t at = 0; at < n; at += 8) {
+        uint8_t byte = 0;
+        if (!r.get(byte)) return false;
+        for (size_t b = 0; b < 8 && at + b < k.size(); ++b) k[at + b] = (byte >> b) & 1u;
+    }
+    return true;
+}
 
 const char *practice_name(int p) { return entry(p) ? entry(p)->name : ""; }
 const char *practice_short(int p) { return entry(p) ? entry(p)->short_name : ""; }
@@ -223,6 +244,7 @@ const char *polity_name(Polity p) {
         case Polity::Bands: return "bands";
         case Polity::Elders: return "councils of elders";
         case Polity::Chiefs: return "a chief";
+        case Polity::League: return "a league of councils";
     }
     return "";
 }
@@ -236,7 +258,15 @@ using namespace culture;
 namespace {
 // The village body holds practices [0, kFirstPractices); the appendix the rest up to kOldPractices; the web block what came after.
 constexpr uint32_t kFirstBits = (1u << kFirstPractices) - 1u;
-constexpr uint32_t kOldBits = (1u << kOldPractices) - 1u;
+// Practices [from, to) as the bits of a word, from bit 0 (to - from at most 32: the two old save blocks).
+uint32_t word_of(const Known &k, int from, int to) {
+    uint32_t out = 0;
+    for (int p = from; p < to; ++p) out |= static_cast<uint32_t>(k[static_cast<size_t>(p)]) << (p - from);
+    return out;
+}
+void set_word(Known &k, int from, int to, uint32_t bits) {
+    for (int p = from; p < to; ++p) k[static_cast<size_t>(p)] = (bits >> (p - from)) & 1u;
+}
 void put_f(ByteWriter &w, const std::array<float, kPractices> &a, int from, int to) {
     for (int i = from; i < to; ++i) w.put(a[static_cast<size_t>(i)]);
 }
@@ -254,8 +284,8 @@ void GroupCulture::save(ByteWriter &w) const {
     put_f(w, heard, 0, kFirstPractices);
     put_f(w, need, 0, kFirstPractices);
     for (int i = 0; i < kFirstPractices; ++i) w.put(from[static_cast<size_t>(i)]);
-    w.put(known & kFirstBits);
-    w.put(stone & kFirstBits);
+    w.put(word_of(known, 0, kFirstPractices));
+    w.put(word_of(stone, 0, kFirstPractices));
     w.put(war_hands);
     w.put(war_lost);
     w.put(tribute);
@@ -272,8 +302,11 @@ bool GroupCulture::load(ByteReader &r) {
         need[static_cast<size_t>(i)] = std::min(need[static_cast<size_t>(i)], kMostNeed);
     for (int i = 0; i < kFirstPractices; ++i)
         if (!r.get(from[static_cast<size_t>(i)])) return false;
-    return r.get(known) && known <= kFirstBits && r.get(stone) && stone <= kFirstBits &&
-           get_finite(r, war_hands) && get_finite(r, war_lost) && get_finite(r, tribute) && get_finite(r, given) &&
+    uint32_t k = 0, st = 0;
+    if (!r.get(k) || k > kFirstBits || !r.get(st) || st > kFirstBits) return false;
+    set_word(known, 0, kFirstPractices, k);
+    set_word(stone, 0, kFirstPractices, st);
+    return get_finite(r, war_hands) && get_finite(r, war_lost) && get_finite(r, tribute) && get_finite(r, given) &&
            get_finite(r, seat_days);
 }
 
@@ -282,8 +315,8 @@ void GroupCulture::save_more(ByteWriter &w) const {
     put_f(w, heard, kFirstPractices, kOldPractices);
     put_f(w, need, kFirstPractices, kOldPractices);
     for (int i = kFirstPractices; i < kOldPractices; ++i) w.put(from[static_cast<size_t>(i)]);
-    w.put((known & kOldBits) >> kFirstPractices);
-    w.put((stone & kOldBits) >> kFirstPractices);
+    w.put(word_of(known, kFirstPractices, kOldPractices));
+    w.put(word_of(stone, kFirstPractices, kOldPractices));
 }
 
 bool GroupCulture::load_more(ByteReader &r) {
@@ -296,8 +329,8 @@ bool GroupCulture::load_more(ByteReader &r) {
     if (!r.get(k) || !r.get(st) || k >= (1u << (kOldPractices - kFirstPractices)) ||
         st >= (1u << (kOldPractices - kFirstPractices)))
         return false;
-    known = (known & kFirstBits) | (k << kFirstPractices);
-    stone = (stone & kFirstBits) | (st << kFirstPractices);
+    set_word(known, kFirstPractices, kOldPractices, k);
+    set_word(stone, kFirstPractices, kOldPractices, st);
     return true;
 }
 
@@ -314,7 +347,7 @@ void save_web(ByteWriter &w, const std::vector<const GroupCulture *> &villages, 
             w.put(g->heard[p]);
             w.put(g->need[p]);
             w.put(g->from[p]);
-            w.put(static_cast<uint8_t>(((g->known >> p) & 1u) | ((g->stone >> p) & 1u) << 1));
+            w.put(static_cast<uint8_t>(static_cast<int>(g->known[p]) | static_cast<int>(g->stone[p]) << 1));
         }
     for (const PeopleCulture *c : peoples)
         for (size_t p = kOldPractices; p < kPractices; ++p) {
@@ -327,7 +360,8 @@ void save_web(ByteWriter &w, const std::vector<const GroupCulture *> &villages, 
         }
 }
 
-bool load_web(ByteReader &r, const std::vector<GroupCulture *> &villages, const std::vector<PeopleCulture *> &peoples) {
+bool load_web(ByteReader &r, const std::vector<GroupCulture *> &villages, const std::vector<PeopleCulture *> &peoples,
+              std::vector<int> *ids) {
     uint32_t n = 0;
     if (!r.get(n) || n < kOldPractices || n > 4096) return false;
     std::vector<int> at(n);
@@ -336,6 +370,7 @@ bool load_web(ByteReader &r, const std::vector<GroupCulture *> &villages, const 
         if (!r.get_string(id, 64)) return false;
         p = practice_named(id);  // -1: a thing this build's web no longer has
     }
+    if (ids) *ids = at;
     auto share = [&](float &v, float most) { return r.get(v) && std::isfinite(v) && v >= 0.0f && v <= most; };
     for (GroupCulture *g : villages)
         for (size_t i = 0; i < at.size(); ++i) {
@@ -355,8 +390,8 @@ bool load_web(ByteReader &r, const std::vector<GroupCulture *> &villages, const 
             g->heard[p] = heard;
             g->need[p] = need;
             g->from[p] = from;
-            g->known = (g->known & ~(1u << p)) | (bits & 1u) << p;
-            g->stone = (g->stone & ~(1u << p)) | (bits >> 1 & 1u) << p;
+            g->known[p] = bits & 1u;
+            g->stone[p] = (bits >> 1) & 1u;
         }
     for (PeopleCulture *c : peoples)
         for (size_t i = kOldPractices; i < at.size(); ++i) {
@@ -658,6 +693,10 @@ std::string coin_word(uint64_t seed, int32_t people, int p) {
     return lower(person_name(seed, key_of(seed, 0xC0117, static_cast<uint64_t>(people), static_cast<uint64_t>(p))));
 }
 
+std::string village_words(int n) { return n == 1 ? std::string("one village") : thousands(static_cast<double>(n)) + " villages"; }
+
+}  // namespace
+
 // Moves food from one village's stores to another's, kind by kind.
 double move_food(Group &from, Group &to, double amount) {
     using namespace economy;
@@ -680,10 +719,6 @@ double move_food(Group &from, Group &to, double amount) {
     to.stores += amount;
     return amount;
 }
-
-std::string village_words(int n) { return n == 1 ? std::string("one village") : thousands(static_cast<double>(n)) + " villages"; }
-
-}  // namespace
 
 // --- Effects on the people's work ---------------------------------------------------------------------
 
@@ -800,7 +835,7 @@ bool GroupCulture::teach(int p, int32_t people) {
         };
         meet(e.needs, e.needs_n);
         if (!can_know(e, able_of(*this, 0.0f))) meet(e.routes[0].needs, e.routes[0].needs_n);
-        known |= 1u << q;
+        known.set(static_cast<size_t>(q));
         from[static_cast<size_t>(q)] = people;
         heard[static_cast<size_t>(q)] = 1.0f;
         route[static_cast<size_t>(q)] = culture::kTaught;
@@ -815,22 +850,22 @@ namespace {
 
 void index_annal(Society &s, const Annal &a) {
     if (a.practice >= kPractices) return;
-    const uint32_t bit = 1u << a.practice;
+    const size_t bit = a.practice;
     if (a.kind == AnnalKind::WorkedOut || a.kind == AnnalKind::Learned || a.kind == AnnalKind::Carried) {
         if (a.region >= 0) {
             if (static_cast<size_t>(a.region) >= s.annal_region_bits.size())
-                s.annal_region_bits.resize(static_cast<size_t>(a.region) + 1, 0);
-            s.annal_region_bits[static_cast<size_t>(a.region)] |= bit;
+                s.annal_region_bits.resize(static_cast<size_t>(a.region) + 1);
+            s.annal_region_bits[static_cast<size_t>(a.region)].set(bit);
         }
         if (a.people >= 0) {
             if (static_cast<size_t>(a.people) >= s.annal_people_bits.size())
-                s.annal_people_bits.resize(static_cast<size_t>(a.people) + 1, 0);
-            s.annal_people_bits[static_cast<size_t>(a.people)] |= bit;
+                s.annal_people_bits.resize(static_cast<size_t>(a.people) + 1);
+            s.annal_people_bits[static_cast<size_t>(a.people)].set(bit);
         }
     } else if (a.kind == AnnalKind::Refused && a.region >= 0) {
         if (static_cast<size_t>(a.region) >= s.annal_refused_bits.size())
-            s.annal_refused_bits.resize(static_cast<size_t>(a.region) + 1, 0);
-        s.annal_refused_bits[static_cast<size_t>(a.region)] |= bit;
+            s.annal_refused_bits.resize(static_cast<size_t>(a.region) + 1);
+        s.annal_refused_bits[static_cast<size_t>(a.region)].set(bit);
     }
 }
 
@@ -849,19 +884,19 @@ void ensure_annal_index(Society &s) {
 bool region_has_annal(Society &s, int32_t region, int p) {
     ensure_annal_index(s);
     return region >= 0 && static_cast<size_t>(region) < s.annal_region_bits.size() &&
-           ((s.annal_region_bits[static_cast<size_t>(region)] >> p) & 1u) != 0;
+           s.annal_region_bits[static_cast<size_t>(region)][static_cast<size_t>(p)];
 }
 
 bool people_has_annal(Society &s, int32_t people, int p) {
     ensure_annal_index(s);
     return people >= 0 && static_cast<size_t>(people) < s.annal_people_bits.size() &&
-           ((s.annal_people_bits[static_cast<size_t>(people)] >> p) & 1u) != 0;
+           s.annal_people_bits[static_cast<size_t>(people)][static_cast<size_t>(p)];
 }
 
 bool region_has_refusal(Society &s, int32_t region, int p) {
     ensure_annal_index(s);
     return region >= 0 && static_cast<size_t>(region) < s.annal_refused_bits.size() &&
-           ((s.annal_refused_bits[static_cast<size_t>(region)] >> p) & 1u) != 0;
+           s.annal_refused_bits[static_cast<size_t>(region)][static_cast<size_t>(p)];
 }
 
 int32_t find_arrival_annal(const Society &s, int32_t region, int32_t people, int p) {
@@ -931,11 +966,11 @@ std::array<int32_t, 2> find_rests(const GroupCulture &gc, int p, uint8_t route) 
 
 }  // namespace
 
-const std::vector<uint32_t> &first_use_bits(Society &s, int cells) {
+const std::vector<Known> &first_use_bits(Society &s, int cells) {
     if (s.first_use_bits.size() != static_cast<size_t>(std::max(cells, 0)) || s.first_use_bits_count != s.first_uses.size()) {
-        s.first_use_bits.assign(static_cast<size_t>(std::max(cells, 0)), 0);
+        s.first_use_bits.assign(static_cast<size_t>(std::max(cells, 0)), Known{});
         for (const Society::FirstUse &f : s.first_uses)
-            if (f.cell >= 0 && f.cell < cells) s.first_use_bits[static_cast<size_t>(f.cell)] |= 1u << f.practice;
+            if (f.cell >= 0 && f.cell < cells) s.first_use_bits[static_cast<size_t>(f.cell)].set(static_cast<size_t>(f.practice));
         s.first_use_bits_count = s.first_uses.size();
     }
     return s.first_use_bits;
@@ -955,9 +990,20 @@ double culture_labour(const Group &g) {
                                  : 1.0 + obsidian;
 }
 
-double hands_free(const Group &g) { return std::max(0.2, 1.0 - g.econ.craft - g.culture.war_hands - craft_people(g)); }
+double hands_free(const Group &g) {
+    const double kept = g.population > 0.0 ? std::min(0.1, g.culture.keepers / g.population) : 0.0;  // keepers don't farm
+    return std::max(0.2, 1.0 - g.econ.craft - g.culture.war_hands - craft_people(g) - kept);
+}
 
 void culture_shield(const Group &g, SeasonFood &f) {
+    if (const double count = g.culture.use[kCalendar]; count > 0.0) {
+        const double keep = kCalendarShield * count;
+        f.total = (f.total + keep * (f.dry + f.flood + f.low_river + f.cold)) * (1.0 + kCalendarGain * count);
+        f.dry *= 1.0 - keep;
+        f.flood *= 1.0 - keep;
+        f.low_river *= 1.0 - keep;
+        f.cold *= 1.0 - keep;
+    }
     if (g.way != Way::Farming) return;
     const double kept = kCanalShield * g.culture.use[kCanals] * (f.flood + f.low_river);
     if (kept <= 0.0) return;
@@ -979,7 +1025,7 @@ void carry_culture(const Group &from, Group &to) {
     to.culture = from.culture;
     // Habits travel with the migrants; built works (canals, palisades, roads, dressed stone, terraces) stay with the place.
     for (size_t p = 0; p < kPractices; ++p) to.culture.use[p] = web::kWeb[p].works ? 0.0f : f01(from.culture.use[p] * kCarryHabit);
-    to.culture.stone = 0;
+    to.culture.stone.reset();
     for (float &n : to.culture.need) n *= 0.5f;
     for (float &n : to.culture.work) n *= 0.5f;  // half of what they had puzzled out goes with them
     to.culture.war_hands = to.culture.war_lost = to.culture.tribute = to.culture.given = 0.0;
@@ -1018,12 +1064,12 @@ void carry_annals(Society &s, const SocietyWorld &world, const Group &from, Grou
 
 bool teach_with_annal(Society &s, const SocietyWorld &world, Group &g, int p, int32_t from_people, int32_t from_cell,
                       int32_t from_annal, double now, bool always_record) {
-    const uint32_t before = g.culture.known;
+    const Known before = g.culture.known;
     if (!g.culture.teach(p, from_people)) return false;
-    const uint32_t added = g.culture.known & ~before;
+    const Known added = g.culture.known & ~before;
     const int32_t region = world.region_of(g.cell);
     for (int q = 0; q < kPractices; ++q) {
-        if (!((added >> q) & 1u)) continue;
+        if (!added[static_cast<size_t>(q)]) continue;
         const size_t qi = static_cast<size_t>(q);
         g.culture.idle_since[qi] = g.culture.uses(q) ? -1.0f : static_cast<float>(now);
         if ((always_record && q == p) || !region_has_annal(s, region, q) || !people_has_annal(s, g.people, q)) {
@@ -1051,7 +1097,7 @@ bool teach_with_annal(Society &s, const SocietyWorld &world, Group &g, int p, in
 void leave_works(Group &g) {
     for (size_t p = 0; p < kPractices; ++p)
         if (web::kWeb[p].works) g.culture.use[p] = 0.0f;
-    g.culture.stone = 0;
+    g.culture.stone.reset();
 }
 
 void new_people_culture(Ctx &x, int32_t from, int32_t to) {
@@ -1098,7 +1144,9 @@ void new_people_culture(Ctx &x, int32_t from, int32_t to) {
 // --- War and raids ----------------------------------------------------------------------------------
 
 double war_muster(const Society &s, const Group &g) {
-    return 1.0 + kMuster * coordination_of(s, g.people) + 0.25 * g.culture.use[kPalisades] +
+    const People *pp = s.people_of(g.people);
+    const double together = pp && pp->culture.polity == Polity::League ? kLeagueMuster : 0.0;
+    return 1.0 + together + kMuster * coordination_of(s, g.people) + 0.25 * g.culture.use[kPalisades] +
            kBronzeMuster * metal(g, kBronze) + kIronMuster * metal(g, kIronWork);
 }
 
@@ -1157,7 +1205,7 @@ void war_front(Ctx &x, Contact &c, const std::vector<Group *> &fa, const std::ve
             if (!gc.knows(kPalisades) && enemy_wall >= kUsed) {
                 gc.heard[kPalisades] = f01(gc.heard[kPalisades] + kHearWar * enemy_wall);
                 if (gc.heard[kPalisades] >= 1.0f) {
-                    gc.known |= 1u << kPalisades;
+                    gc.known.set(kPalisades);
                     gc.from[kPalisades] = enemy_people;
                     gc.route[kPalisades] = kTaught;
                     gc.idle_since[kPalisades] = static_cast<float>(x.now);
@@ -1220,6 +1268,7 @@ void after_war(Ctx &x, Contact &c) {
         const double h0 = cul->hierarchy;
         std::string change;
         cul->coordination = std::min(1.0, cul->coordination + 0.08);
+        if (beaten) cul->legitimacy = std::max(0.0, cul->legitimacy - 0.15);
         if (beaten && cul->polity == Polity::Chiefs) {
             cul->hierarchy = std::max(0.0, cul->hierarchy - 0.22);
             change = "the chief who led " + who(x, p) + " lost the land, and his standing with it";
@@ -1258,6 +1307,13 @@ void after_war(Ctx &x, Contact &c) {
 
 // --- The chief's stores ------------------------------------------------------------------------------
 
+static double pop_of(const Society &s, int32_t people) {
+    double n = 0.0;
+    for (const Group &g : s.groups)
+        if (g.people == people) n += g.population;
+    return n;
+}
+
 void seasonal_culture(Ctx &x) {
     Society &s = x.s;
     for (People &pp : s.peoples) {
@@ -1277,6 +1333,7 @@ void seasonal_culture(Ctx &x) {
             if (gave <= 0.0) continue;
             surplus -= gave;
             g.culture.given += gave;
+            c.legitimacy = std::min(1.0, c.legitimacy + 0.05 * g.population / std::max(1.0, pop_of(s, pp.id)));
             update_outlook(x, g);
             if (!c.fed_told && gave >= 10.0) {
                 c.fed_told = true;
@@ -1440,9 +1497,15 @@ double signal(Ctx &x, const Group &g, size_t i, const Year &yr, web::Signal what
         case Signal::Oxen: return yr.livestock[i] || g.culture.use[kPlough] >= kUsed || g.culture.use[kWheel] >= kUsed ? 1.0 : 0.0;
         case Signal::KilnFuel: return std::clamp(g.econ.timber_met + 2.0 * share(g, economy::kCoal), 0.0, 1.0);
         case Signal::SmeltingFuel: return share(g, economy::kCoal) > 0.0 || (g.econ.timber_met >= 0.8 && forest_at(y) >= 0.3) ? 1.0 : 0.0;
+        case Signal::RareMedium:
+            return std::max({y.coast ? 0.7 : 0.0, share(g, economy::kGold), share(g, economy::kSilver), share(g, economy::kObsidian),
+                             share(g, economy::kCopper)});
+        case Signal::CoinMetal:
+            return std::max({share(g, economy::kGold), share(g, economy::kSilver), share(g, economy::kCopper)});
+        case Signal::StoreCount: return std::clamp(g.stores / n, 0.0, 1.0);
         // Iron wants digging: miners who know how to follow a bed underground.
         case Signal::Digging:
-            return g.culture.stone != 0 || g.culture.knows(kCanals) || g.culture.knows(kPlough) || g.culture.knows(kMasonry) ? 1.0 : 0.0;
+            return g.culture.stone.any() || g.culture.knows(kCanals) || g.culture.knows(kPlough) || g.culture.knows(kMasonry) ? 1.0 : 0.0;
     }
     return 0.0;
 }
@@ -1610,6 +1673,45 @@ void tell_again(Ctx &x, const Group &g, int p) {
     r.people = g.people;
     r.cause_record = c->practice_record[p];
     x.s.add(r);
+}
+
+// The last who knew how are gone. They remember that it could be done.
+void forget(Ctx &x, Group &g, int p) {
+    Society &s = x.s;
+    GroupCulture &gc = g.culture;
+    const size_t q = static_cast<size_t>(p);
+    const int32_t was = gc.annal[q];
+    gc.known.reset(q);
+    gc.lost.set(q);
+    gc.use[q] = 0.0f;
+    gc.work[q] = 0.0f;
+    gc.heard[q] = static_cast<float>(kHeardOf);
+    gc.idle_since[q] = -1.0f;
+    gc.against[q] = static_cast<uint8_t>(Against::Unknown);
+    const int32_t region = x.world.region_of(g.cell);
+    for (const Group &o : s.groups)
+        if (o.id != g.id && o.culture.knows(p) && x.world.region_of(o.cell) == region) return;  // others near still know: no loss to tell
+    Annal a;
+    a.kind = AnnalKind::Lost;
+    a.practice = static_cast<uint8_t>(p);
+    a.cell = g.cell;
+    a.region = region;
+    a.group = g.id;
+    a.people = g.people;
+    a.years = static_cast<float>(x.now);
+    a.from_annal = was;
+    gc.annal[q] = add_annal(s, a);
+    RecordEntry e;
+    e.years = x.now;
+    e.kind = RecordKind::Culture;
+    e.title = sentence(town(g)) + " forgets " + web::kWeb[p].short_name;
+    e.text = "No one left at " + town_in(g) + " knows how to do it: " + practice_name(p) + " is only a thing the old spoke of.";
+    e.cause = "Unused for generations, never written down, with no one set to teach it and no neighbour still doing it.";
+    e.effect = "They remember it could be done: learning or working it out again comes faster than the first time.";
+    e.has_place = true;
+    e.place = x.world.grid().center(g.cell);
+    e.people = g.people;
+    s.add(e);
 }
 
 void tell_fade(Ctx &x, People &pp, int p, Against against, const Group &best) {
@@ -1862,6 +1964,14 @@ void yearly_culture(Ctx &x) {
         if (it == under.end()) it = under.emplace(key, understanding(s, pa, pb, x.now)).first;
         return it->second;
     };
+    // What a neighbour in reach still does is not forgotten.
+    std::vector<Known> near_use(s.groups.size());
+    for (const Edge &e : edges) {
+        for (int p = 0; p < kPractices; ++p) {
+            if (s.groups[e.a].culture.uses(p)) near_use[e.b].set(static_cast<size_t>(p));
+            if (s.groups[e.b].culture.uses(p)) near_use[e.a].set(static_cast<size_t>(p));
+        }
+    }
     auto hear_one = [&](Group &taker, const Able &able, int p, double rate, float giver_use, int32_t giver_people,
                         int32_t giver_from, int32_t giver_cell, int32_t giver_annal) {
         // Those who lack what it rests on only learn that it can be done.
@@ -1873,12 +1983,12 @@ void yearly_culture(Ctx &x) {
         // Remember who they first heard it from while learning or glimpsing (used for stimulus diffusion and hints).
         if (next_heard > heard && taker.culture.annal[p] < 0 && giver_annal >= 0) taker.culture.annal[p] = giver_annal;
         if (taker.culture.heard[p] >= 1.0f) {
-            taker.culture.known |= 1u << p;
+            taker.culture.known.set(static_cast<size_t>(p));
             taker.culture.route[p] = kTaught;
             taker.culture.from[p] = giver_people != taker.people ? giver_people : giver_from;
             taker.culture.idle_since[p] = static_cast<float>(x.now);
             const int32_t region = world.region_of(taker.cell);
-            if (!region_has_annal(s, region, p) || !people_has_annal(s, taker.people, p)) {
+            if (!region_has_annal(s, region, p) || !people_has_annal(s, taker.people, p) || taker.culture.lost[p]) {
                 Annal an;
                 an.kind = AnnalKind::Learned;
                 an.practice = static_cast<uint8_t>(p);
@@ -1901,10 +2011,13 @@ void yearly_culture(Ctx &x) {
     for (const Edge &e : edges) {
         Group &a = s.groups[e.a], &b = s.groups[e.b];
         const double u = under_of(a.people, b.people);
-        const double rate = (e.traded ? 1.0 : kHearIdle) * (0.3 + 0.7 * u);
         for (int dir = 0; dir < 2; ++dir) {
             const Group &giver = dir == 0 ? a : b;
             Group &taker = dir == 0 ? b : a;
+            // Written ways can be read where the speech is strange; keepers and schools teach what must be taught.
+            const double read = giver.culture.uses(kWriting) ? std::max(u, kReadAcross) : u;
+            const double rate = (e.traded ? 1.0 : kHearIdle) * (0.3 + 0.7 * read);
+            const double teach = 1.0 + kTeach * teaching_strength(giver);
             Able able;
             bool worked_out = false;
             for (int p = 0; p < kPractices; ++p) {
@@ -1913,8 +2026,8 @@ void yearly_culture(Ctx &x) {
                     able = able_of(taker.culture, static_cast<float>(kUsed));
                     worked_out = true;
                 }
-                hear_one(taker, able, p, rate, giver.culture.use[p], giver.people, giver.culture.from[p], giver.cell,
-                         giver.culture.annal[p]);
+                hear_one(taker, able, p, rate * (web::kWeb[p].carry == 0 ? 1.0 : teach), giver.culture.use[p], giver.people,
+                         giver.culture.from[p], giver.cell, giver.culture.annal[p]);
             }
         }
     }
@@ -1977,6 +2090,16 @@ void yearly_culture(Ctx &x) {
             }
         }
     }
+    const auto used_near = [&](const Group &g, int p) {
+        const int32_t r = world.region_of(g.cell);
+        if (r < 0 || static_cast<size_t>(r) >= reg_info.size()) return false;
+        const auto there = [&](int32_t region) { return reg_info[static_cast<size_t>(region)].prac[static_cast<size_t>(p)].use > 0.0f; };
+        if (there(r)) return true;
+        const HexGrid &regions = world.regions();
+        for (int e = regions.neighbor_begin(r); e < regions.neighbor_end(r); ++e)
+            if (there(regions.neighbor(e))) return true;
+        return false;
+    };
     // Working it out themselves, taking it up, letting it go.
     for (size_t i = 0; i < s.groups.size(); ++i) {
         Group &g = s.groups[i];
@@ -2002,14 +2125,14 @@ void yearly_culture(Ctx &x) {
                 if (gc.work[q] >= hidden_amount(world.seed(), world.region_of(g.cell), p)) {
                     const uint8_t chosen_route = gc.route[q] < e.routes_n ? gc.route[q] : 0;
                     const int32_t heard_from = untold ? -1 : gc.annal[q];
-                    gc.known |= 1u << p;
+                    gc.known.set(q);
                     if (p == kCanals || p == kPlough || p == kMasonry)
                         sc.ready &= ~(1ull << static_cast<unsigned>(web::Signal::Digging));
                     gc.from[q] = g.people;
                     gc.heard[q] = 1.0f;
                     gc.idle_since[q] = static_cast<float>(x.now);
                     const int32_t region = world.region_of(g.cell);
-                    if (!region_has_annal(s, region, p) || !people_has_annal(s, g.people, p)) {
+                    if (!region_has_annal(s, region, p) || !people_has_annal(s, g.people, p) || gc.lost[q]) {
                         Annal an;
                         an.kind = AnnalKind::WorkedOut;
                         an.practice = static_cast<uint8_t>(p);
@@ -2056,7 +2179,7 @@ void yearly_culture(Ctx &x) {
             const double sa = scores[static_cast<size_t>(a)], sb = scores[static_cast<size_t>(b)];
             return sa != sb ? sa > sb : a < b;
         });
-        gc.trying = static_cast<int8_t>(trying(world.seed(), world.region_of(g.cell), gc));
+        gc.trying = static_cast<int16_t>(trying(world.seed(), world.region_of(g.cell), gc));
         double room = craft_room(g);
         for (const int p : order) {
             const size_t q = static_cast<size_t>(p);
@@ -2082,8 +2205,7 @@ void yearly_culture(Ctx &x) {
             // Built of what the land gives: stone where timber is short.
             if (before < 0.01f && gc.use[p] >= 0.01f && (p == kPalisades || p == kGranaries)) {
                 const bool short_of_timber = y.forest < 0.25 || g.econ.timber_met < 0.6;
-                if (short_of_timber) gc.stone |= 1u << p;
-                else gc.stone &= ~(1u << p);
+                gc.stone[p] = short_of_timber;
             }
             // Track how long a known practice has gone unused here, and log century-long refusals.
             if (gc.uses(pi)) {
@@ -2109,18 +2231,30 @@ void yearly_culture(Ctx &x) {
                 }
             }
         }
+        // What only a few knew, unused and unwritten where nobody near still does it, can be forgotten.
+        if (!g.survival.mobile() && g.population < kForgetPeople && record_level(g) < kKnotRecord &&
+            teaching_strength(g) < 0.25)
+            for (int p = 0; p < kPractices; ++p) {
+                const size_t q = static_cast<size_t>(p);
+                const web::Entry &e = web::kWeb[p];
+                if (!gc.knows(p) || gc.uses(p) || near_use[i][q] || e.grade < kForgetGrade || e.carry == 0 ||
+                    gc.idle_since[q] < 0.0f || x.now - gc.idle_since[q] < kForgetYears)
+                    continue;
+                if (g.merged && used_near(g, p)) continue;  // off screen: anyone in the region or beside it
+                forget(x, g, p);
+            }
         // Where each capability was first used: the knowledge view's fronts.
         if (g.cell >= 0 && g.cell < world.grid().cell_count()) {
-            const std::vector<uint32_t> &bits = first_use_bits(s, world.grid().cell_count());
+            const std::vector<Known> &bits = first_use_bits(s, world.grid().cell_count());
             for (int p = 0; p < kPractices; ++p) {
-                if (!gc.uses(p) || ((bits[static_cast<size_t>(g.cell)] >> p) & 1u) || s.first_uses.size() >= Society::kMaxFirstUses) continue;
+                if (!gc.uses(p) || bits[static_cast<size_t>(g.cell)][static_cast<size_t>(p)] || s.first_uses.size() >= Society::kMaxFirstUses) continue;
                 s.first_uses.push_back({g.cell, g.people, static_cast<int16_t>(p), static_cast<float>(x.now)});
-                s.first_use_bits[static_cast<size_t>(g.cell)] |= 1u << p;
+                s.first_use_bits[static_cast<size_t>(g.cell)].set(static_cast<size_t>(p));
                 s.first_use_bits_count = s.first_uses.size();
             }
         }
         // Palisades take timber to keep.
-        if (gc.use[kPalisades] > 0.0f && !((gc.stone >> kPalisades) & 1u)) {
+        if (gc.use[kPalisades] > 0.0f && !gc.stone[kPalisades]) {
             const double want = kPalisadeTimber * economy::kNeedTimber * g.population * gc.use[kPalisades];
             const double take = std::min(want, g.econ.stock[economy::kTimber]);
             g.econ.stock[economy::kTimber] -= take;
@@ -2162,7 +2296,7 @@ void yearly_culture(Ctx &x) {
     for (People &pp : s.peoples) {
         PeopleCulture &c = pp.culture;
         double pop = 0.0, farm = 0.0, flooded = 0.0, hungry = 0.0, guest = 0.0, shared = 0.0, works = 0.0, foreign = 0.0;
-        int villages = 0;
+        int villages = 0, reckoners = 0, lawyers = 0, keepers_of_custom = 0;
         Group *big = nullptr;
         for (size_t gi = 0; gi < s.groups.size(); ++gi) {
             Group &g = s.groups[gi];
@@ -2174,6 +2308,11 @@ void yearly_culture(Ctx &x) {
             if (g.way == Way::Farming && y.river && g.harvest_flood > 0.12) flooded += g.population;
             if (g.econ.hungry_year) hungry += g.population;
             works += g.population * g.culture.use[kCanals];
+            const GroupCulture &k = g.culture;
+            reckoners += k.uses(kWeights) || k.uses(kKnots) || k.uses(kWriting) || k.uses(kMemoryKeeping) || k.uses(kShellMoneyUse) ||
+                         k.uses(kCoin);
+            lawyers += k.uses(kWrittenLaw);
+            keepers_of_custom += k.uses(kMemoryKeeping);
             // Off-screen villages have no explicit Route records; count their regional grain sharing
             // and border trade so coordination, polity, accord and roads develop alike off screen.
             if (g.merged && g.econ.last.in[economy::kGrain] > 0.0) {
@@ -2257,10 +2396,18 @@ void yearly_culture(Ctx &x) {
         std::sort(why.begin(), why.end(), [](const auto &l, const auto &r) { return l.first > r.first; });
         const Polity was = c.polity;
         Polity now = was;
-        if (c.coordination < kEldersFrom - (was != Polity::Bands ? kPolityHold : 0.0)) now = Polity::Bands;
-        else if (c.hierarchy >= kChiefsFrom - (was == Polity::Chiefs ? kPolityHold : 0.0) &&
-                 c.coordination >= kChiefsCoordination - (was == Polity::Chiefs ? kPolityHold : 0.0) && big)
+        c.legitimacy += std::clamp(kLegitimacyStart - c.legitimacy, -kLegitimacyDrift, kLegitimacyDrift);
+        // A form long held, and held rightful, outlasts a weak spell.
+        const double settled_in = was == Polity::Bands ? 0.0
+                                  : kSettledHold * std::clamp((x.now - c.polity_since) / kOldRule, 0.0, 1.0) * c.legitimacy;
+        const double hold = kPolityHold + settled_in;
+        if (c.coordination < kEldersFrom - (was != Polity::Bands ? hold : 0.0)) now = Polity::Bands;
+        else if (c.hierarchy >= kChiefsFrom - (was == Polity::Chiefs ? hold : 0.0) &&
+                 c.coordination >= kChiefsCoordination - (was == Polity::Chiefs ? hold : 0.0) && big)
             now = Polity::Chiefs;
+        else if (villages >= kLeagueVillages && share + trade >= kLeagueFrom - (was == Polity::League ? hold : 0.0) &&
+                 reckoners >= kLeagueReckoners * villages && c.coordination >= kChiefsCoordination - (was == Polity::League ? hold : 0.0))
+            now = Polity::League;
         else now = Polity::Elders;
         if (now == Polity::Chiefs) {
             const Group *seat = group_at(c.seat);
@@ -2291,8 +2438,14 @@ void yearly_culture(Ctx &x) {
                 e.effect = "Every village within " + thousands(kSeatReach) + " days gives him a share of its harvest; in lean seasons he gives it to the hungry. "
                            "He can gather hands for works no council could, and musters more of them for war, away from the fields.";
                 e.next = "Far or hungry villages resent his share; a lost war can unseat him.";
+            } else if (now == Polity::League) {
+                e.title = "The villages of " + who(x, pp.id) + " bind themselves in a league";
+                e.text = "Their councils send go-betweens to one another and settle what passes between them; no one rules the rest.";
+                e.cause = "So much passes between their villages and beyond that it must be agreed, and they can keep count of it: " + reasons + ".";
+                e.effect = "Members lend to one another on the league's word and turn out together; each gives a little of its harvest to the meetings.";
+                e.next = "It lasts while the exchange does.";
             } else if (now == Polity::Elders) {
-                e.title = sentence(who(x, pp.id)) + (was == Polity::Chiefs ? " turn from their chief" : " meet in councils");
+                e.title = sentence(who(x, pp.id)) + (was == Polity::Chiefs ? " turn from their chief" : was == Polity::League ? " let their league go" : " meet in councils");
                 e.text = was == Polity::Chiefs ? "No one man decides for them now: each village's elders meet, as before the chief."
                                                : "The elders of their villages meet to decide together what no village can do alone.";
                 e.cause = was == Polity::Chiefs
@@ -2301,7 +2454,8 @@ void yearly_culture(Ctx &x) {
                                      : war_recent < 0.3 ? std::string("the wars that made the chiefs are a lifetime past")
                                                         : std::string("without works to dig together, the villages need no one man to decide")) +
                                     "."
-                              : "What their life asks of them: " + reasons + ".";
+                              : was == Polity::League ? "Too little passes between their villages now to hold them to one another."
+                                                      : "What their life asks of them: " + reasons + ".";
                 e.effect = "They can share food between villages and dig canals together; no one takes a share of every harvest.";
             } else {
                 e.title = sentence(who(x, pp.id)) + " live in bands again";
@@ -2344,8 +2498,12 @@ void yearly_culture(Ctx &x) {
                     if (g.econ.hungry_year) hungry_paying += g.population;
                     if (d > 0.7 * kSeatReach) far += g.population;
                 }
-                c.tension += 0.6 * hungry_paying / pop + 0.1 * far / pop;
-                if (c.tension >= kTensionBreaks) {
+                // A share set down, or fixed by custom, is borne with less quarrel.
+                const double ease = lawyers > 0 ? kWrittenEase : keepers_of_custom > 0 ? kCustomEase : 0.0;
+                c.tension += (1.0 - ease) * (0.6 * hungry_paying / pop + 0.1 * far / pop);
+                c.legitimacy = std::max(0.0, c.legitimacy - 0.05 * (1.0 - ease) * hungry_paying / pop);
+                if (c.tension >= kTensionBreaks * (kBearsBase + c.legitimacy)) {
+                    c.legitimacy = std::max(0.0, c.legitimacy - 0.15);
                     c.hierarchy = std::max(0.0, c.hierarchy - 0.25);
                     c.tension = 0.4;
                     RecordEntry e;
@@ -2363,6 +2521,12 @@ void yearly_culture(Ctx &x) {
                 }
             }
         }
+        if (c.polity == Polity::League)
+            for (Group &g : s.groups)
+                if (g.people == pp.id && !g.survival.mobile()) {
+                    econ_follow(g);
+                    econ_take(g, kLeagueDues * (g.way == Way::Farming ? g.last_harvest : 0.25 * g.stores), true);
+                }
         c.war_lost += c.war_lost_year;
         c.war_lost_year = 0.0;
         for (Group &g : s.groups)

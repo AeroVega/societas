@@ -16,7 +16,7 @@ using namespace societas::culture;
 namespace {
 
 void give(Group &g, int p, float use = 1.0f) {
-    g.culture.known |= 1u << p;
+    g.culture.known.set(p);
     g.culture.heard[p] = 1.0f;
     g.culture.use[p] = use;
     g.culture.from[p] = g.people;

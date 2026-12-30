@@ -36,8 +36,8 @@ def problems(web):
     ids = [e.get("id", "?") for e in web["entry"]]
     if len(set(ids)) != len(ids):
         bad.append("two entries share an id")
-    if len(ids) > 32:
-        bad.append("more than 32 entries: GroupCulture::known holds 32 bits")
+    if len(ids) > 255:
+        bad.append("more than 255 entries: an annal holds its practice in one byte, 255 for none")
 
     def need(where, text):
         for t in text.split("|"):
