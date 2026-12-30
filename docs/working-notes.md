@@ -59,6 +59,9 @@ Traps that have each cost someone a wasted round of work, for anyone changing or
 - `rig.frame()` puts the long lens back to normal. Set `rig.lens` after it, not before.
 - Project a point on the ground with `rig.surface_at(dir)`, not the bare direction, or it lands hundreds of pixels off.
 - A test that waits a fixed number of steps for something the game is allowed to wait for passes until the machine is a little slower. Work its time limit out from the constant the game uses (the look back in `flow_test.gd` and `LifeJourney.GROWN_MS`).
+- Captures do not show what a player meets on arriving. They wait for the land to settle; the real game does not, and a scene laid out in the first seconds after a load stood 5 m under the ground that came in later. Drive the real game once: `godot --path game --script <file>` with `Input.parse_input_event`, a copied save, and `Game.save_dir` and `Game.settings_path` pointed at a scratch folder.
+- An old save that never named its people opens on the naming window and then the choice of mode, which take every key and wheel turn until answered.
+- Open point, on `main` too (Dec 30): in the real game, open `seed1_y550`, name the people, choose Sandbox, go close to a village, save and load that save at once without letting time run. Godot dies with signal 11 after about 1.4 million deferred calls to deleted controls. With a few seconds of play before the save it does not. The cause is not found.
 
 ## Changing the simulation
 
@@ -253,6 +256,9 @@ Traps that have each cost someone a wasted round of work, for anyone changing or
 - **A capture whose views match nothing can hang on quitting** right after it loads, and holds the GPU lock until it is closed (once, December 28, not explained). Check `-Only` first: from Bash, `-Only "a,b"` is one name, not two.
 - One cold benchmark run stood still for eight minutes after `planet_ready`, before the age of life. It did not happen again in seven more runs, cold ones among them. Not explained: `_enter_part2` in `benchmark.gd` waits without a limit, and would wait for ever if a time jump began and ended within one long frame.
 - **What a new planet costs.** The film waits for the planet's chart (`relief_chart`: 6.3 million points, about 4 s of processor time). To see it as CI does, start Godot with `ProcessorAffinity = 0xF`. `thread_local` is a function call on MinGW and `std::floor` a library call: keep both out of what runs for every point.
+- The core's axis stands on z and the view's on y. A frame of east and north built in the bindings from `to_core` positions must use the pole (0, 0, 1), or everything stands mirrored east to west.
+- A site is a point on the unit sphere, but land is drawn exaggerated, so a village on high ground stands kilometres from its own site. Judge closeness by the camera's distance from the ground, not from the site.
+- Arrays in a `PlacesView` layout are shared. Duplicate one before adding to it.
 
 ## Blender
 

@@ -3330,6 +3330,10 @@ func _pointed_at(screen: Vector2) -> Dictionary:
 			lines.append("Hungry now")
 		else:
 			lines.append("Food for %s ahead" % Part2Hud.months(float(g.get("food_year", 1.0))))
+		if close:
+			var living: String = StreetLife.words(main.sim.get_street_readings(PackedInt32Array([int(g["id"])])).get(int(g["id"]), {"condition": 0, "cause": 0, "harvest": false}))
+			if living != "":
+				lines.append(living)
 		if g.has("town_name"):
 			lines.append("District of " + String(g.town_name))
 		if g.get("above_flood", false):

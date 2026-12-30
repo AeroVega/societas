@@ -2635,6 +2635,8 @@ func _check_far_view() -> void:
 	var anchored_ok := await _wait_for(func(): return _unanchored(view) == "", 30.0)
 	_check(anchored_ok, "close up, places, scenery and terrain draw about anchors near the floating origin (%s)" % _unanchored(view))
 
+	await _check_street(view)
+
 	# The ground kinds depend only on the save: a second load gives the same bytes.
 	await _wait_for(func(): return not GroundKind.cells().is_empty(), 30.0)
 	var kinds_first := GroundKind.cells()
@@ -2654,6 +2656,57 @@ func _check_far_view() -> void:
 	main.rig.frame(old_target, old_dist, old_heading, old_tilt)
 	await tree.process_frame
 	DirAccess.remove_absolute(Game.slot_absolute_path(slot_id))
+
+
+# Close to a village its own people are out, as they are living it (street_life.gd): every condition sets a scene
+# of its own, on the land, and it holds still with time.
+func _check_street(view: SocietyView) -> void:
+	var street: StreetLife = view.town_activity.street
+	var near := func(g: Dictionary) -> bool: return view.places.town_layouts.get(int(g["id"]), {}).has("street")
+	var towns: Array = main.groups().filter(near)
+	if towns.is_empty():
+		_check(false, "a village is laid out to look at its streets")
+		return
+	var gid := int(towns[0]["id"])
+	main.rig.frame(view.places.town_layouts[gid].site, 0.1 / float(main.state.params.radius_km), 0.0, deg_to_rad(28.0))
+	await _wait_for(func(): return street.focus == gid and street.folk > 0, 20.0)
+	_check(street.focus == gid and street.folk > 0, "close to a village its people are out in its streets (%d)" % street.folk)
+	if street.focus != gid:
+		return
+	var told: Dictionary = main.sim.get_street_readings(PackedInt32Array([gid, 987654]))
+	_check(told.size() == 1 and int(told[gid].condition) in range(5), "the core reads what they are living through, for a village that is there")
+	_check(StreetLife.key_of(street.reading) == StreetLife.key_of(told[gid]), "and that is what is shown")
+	var layout: Dictionary = view.places.town_layouts[gid]
+	var actual: Dictionary = street.reading
+	var scenes := {}
+	for c: Array in [[0, 0], [1, 0], [2, 1], [3, 2], [3, 5], [3, 6], [4, 2], [4, 5], [4, 6], [4, 7]]:
+		var r: Dictionary = (told[gid] as Dictionary).duplicate()
+		r.merge({"condition": c[0], "cause": c[1], "strength": 0.6, "hungry": c[0] == 2, "dry": c[1] == 1, "harvest": false,
+			"high_water": 0.6 if c == [3, 2] else 0.0}, true)
+		street.reading = r
+		street.set_scene(gid, layout, float(main.state.params.radius_km), true)
+		var at: PackedVector3Array = main.sim.street_folk_at(street._clock)
+		var sound := at.size() >= 6
+		for p in at:
+			sound = sound and p.is_finite() and Vector2(p.x, p.y).length() < 260.0
+		_check(sound, "condition %s sets out %d people about the village" % [c, at.size()])
+		_check(at == main.sim.street_folk_at(street._clock), "who stand still while time does")
+		scenes[str(street._actors)] = true
+		_check(StreetLife.words(r) != "" or c[0] == 0, "and can be asked about")
+	_check(scenes.size() == 9, "each in a scene of its own, but that homes are put back up alike after a storm and a raid (%d)" % scenes.size())
+	# A blow at a pace too fast to act out is not acted out, but want still shows.
+	var fast := StreetLife.shown_at({"condition": 3, "cause": 2, "short_of_food": true, "high_water": 1.0, "harvest": true}, 10.0)
+	_check(int(fast.condition) == StreetLife.Condition.LEAN and float(fast.high_water) == 0.0, "years a second show only the standing states")
+	street.reading = actual
+	street.set_scene(gid, layout, float(main.state.params.radius_km), true)
+	# After a load the land comes in finer under them: they are stood on it again, paused or not.
+	var stood := street._stood_on[0]
+	street._stood_on[0] = stood + 5.0
+	await _wait_for(func(): return absf(street._stood_on[0] - stood) < 1.0, 5.0)
+	_check(absf(street._stood_on[0] - stood) < 1.0, "when the land under them moves they are set out on it again")
+	main.rig.frame(layout.site, 0.01, 0.0, deg_to_rad(40.0))
+	await _wait_for(func(): return street.focus < 0, 5.0)
+	_check(street.focus < 0 and street.folk == 0, "from farther off the place goes back to its plain walkers")
 
 
 # What isn't drawn about an anchor near the floating origin, or "" when everything is (and some
