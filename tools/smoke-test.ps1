@@ -85,6 +85,9 @@ if ($import.Code -ne 0) { Write-Host "Note: the import exited with $($import.Cod
 Write-StageTime "import" $import.Seconds
 $code = Invoke-GodotChecked "script check" @("--headless", "--path", "`"$game`"", "--script", "res://tests/scripts_test.gd") 120
 if ($code -ne 0) { Write-Host "Script check failed ($code)"; exit $code }
+# The held brush's clock, a second or so: the same at any frame rate.
+$code = Invoke-GodotChecked "brush test" @("--headless", "--path", "`"$game`"", "--script", "res://tests/brush_test.gd") 120
+if ($code -ne 0) { Write-Host "Brush test failed ($code)"; exit $code }
 if ($Only -contains "smoke") {
     $code = Invoke-GodotChecked "smoke test" @("--headless", "--path", "`"$game`"", "--script", "res://tests/smoke_test.gd") 300
     if ($code -ne 0) { Write-Host "Smoke test failed ($code)"; exit $code }

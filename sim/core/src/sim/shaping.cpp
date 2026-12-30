@@ -238,6 +238,7 @@ void Simulation::sculpt_dab(const Command &c) {
         stroke_open_ = true;
     }
     const bool broad = dab.radius_km > shaping::kFineSculptKm;
+    const auto fine_was = craft_.fine;
     ReliefEdit edit;
     if (broad && dab.mode != SculptMode::Smooth) {
         // Broad Raise/Lower/Flatten/Roughen only modify cell elevation (cells_only = true in sculpt()).
@@ -248,8 +249,13 @@ void Simulation::sculpt_dab(const Command &c) {
         edit = sculpt(*grid_, params_.radius_km, elevation_, *fine, dab, relief());
         if (fine->serial() != craft_.fine->serial()) craft_.fine = std::move(fine);
     }
-    land_changed(kGradual);
     stroke_limited_ = stroke_limited_ || edit.limited;
+    // A dab that moved nothing leaves the world as it was: no new weather or water, no undo step.
+    if (edit.cells.empty() && craft_.fine == fine_was) {
+        if (lone) close_stroke();
+        return;
+    }
+    land_changed(kGradual);
     remember(edit);
     static const char *const names[] = {"raising the land", "lowering the land", "smoothing the land", "roughening the land", "levelling the land"};
     group_label_ = names[c.act];
@@ -425,6 +431,7 @@ void Simulation::shape(const Command &c) {
         }
         case CommandType::GroundColour: {
             UndoStep step = lists("the new ground");
+            const std::vector<int8_t> was = craft_.pale;
             if (craft_.pale.empty()) craft_.pale.assign(elevation_.size(), 0);
             const BrushFootprint fp = brush_footprint(*grid_, params_.radius_km, c.brush.center, c.brush.radius_km);
             const double to = c.act == 0 ? 100.0 : c.act == 1 ? -60.0 : 0.0;
@@ -434,6 +441,10 @@ void Simulation::shape(const Command &c) {
                 p = static_cast<int8_t>(std::lround(p + (to - p) * w));
             }
             if (std::all_of(craft_.pale.begin(), craft_.pale.end(), [](int8_t v) { return v == 0; })) craft_.pale.clear();
+            if (craft_.pale == was) {
+                shaping_refusal_ = "The ground there already has that colour.";
+                return;
+            }
             keep_lists(std::move(step));
             break;
         }

@@ -16,6 +16,9 @@ var main: Node
 var hand: WorldHand
 var tip: PanelContainer
 var _tip_words: Label
+var _tip_verdict: Label
+var _tip_sign: Control
+var _tip_no: HBoxContainer
 var _tip_ms := 0
 var _tip_at := Vector3.ZERO
 var _eye := Vector3.ZERO
@@ -32,8 +35,22 @@ func setup(main_node: Node, in_hand: WorldHand) -> void:
 	tip.theme_type_variation = "TipPanel"
 	tip.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	add_child(tip)
+	var rows := VBoxContainer.new()
+	rows.add_theme_constant_override("separation", 3)
+	tip.add_child(rows)
+	# Why the tool cannot work here: a sign, words and the reason, in red.
+	_tip_no = HBoxContainer.new()
+	_tip_no.add_theme_constant_override("separation", 6)
+	rows.add_child(_tip_no)
+	_tip_sign = Control.new()
+	_tip_sign.custom_minimum_size = Vector2(16, 16)
+	_tip_sign.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	_tip_sign.draw.connect(_draw_sign)
+	_tip_no.add_child(_tip_sign)
+	_tip_verdict = ShellTheme.label("", ShellTheme.SMALL, ShellTheme.LOSS, ShellTheme.medium(), false)
+	_tip_no.add_child(_tip_verdict)
 	_tip_words = ShellTheme.label("", ShellTheme.SMALL, ShellTheme.TEXT, null, false)
-	tip.add_child(_tip_words)
+	rows.add_child(_tip_words)
 	tip.visible = false
 
 
@@ -57,9 +74,17 @@ func _sync_tip() -> void:
 	if on and (Time.get_ticks_msec() - _tip_ms > TIP_MS or _tip_at == Vector3.ZERO):
 		_tip_ms = Time.get_ticks_msec()
 		_tip_at = hand.hover
-		_tip_words.text = hand.preview_text(hand.hover)
+		hand.seen = hand.look(hand.hover)
+		_tip_no.visible = hand.seen["state"] != BrushCheck.OK
+		if _tip_no.visible:
+			_tip_verdict.text = ("Already so: " if hand.seen["state"] == BrushCheck.ALREADY else "Can't: ") + String(hand.seen["reason"])
+			_tip_sign.queue_redraw()
+		var words := hand.preview_text(hand.hover)
+		_tip_words.text = (words + "\n" if words != "" else "") + hand.use_text()
 		tip.reset_size()
-	tip.visible = on and _tip_words.text != ""
+	if not on:
+		hand.seen = BrushCheck.ok()
+	tip.visible = on
 	if not on:
 		_tip_at = Vector3.ZERO
 		return
@@ -70,6 +95,17 @@ func _sync_tip() -> void:
 	if p.y + tip.size.y > size.y - 8.0:
 		p.y -= tip.size.y + 40.0
 	tip.position = p
+
+
+# Already so: an equals sign in a ring. Cannot: a barred ring.
+func _draw_sign() -> void:
+	var c := Vector2(8, 8)
+	_tip_sign.draw_arc(c, 6.5, 0.0, TAU, 24, ShellTheme.LOSS, 1.8, true)
+	if hand.seen["state"] == BrushCheck.ALREADY:
+		for y in [-2.2, 2.2]:
+			_tip_sign.draw_line(c + Vector2(-3.5, y), c + Vector2(3.5, y), ShellTheme.LOSS, 1.6, true)
+	else:
+		_tip_sign.draw_line(c + Vector2(-4.6, -4.6), c + Vector2(4.6, 4.6), ShellTheme.LOSS, 1.8, true)
 
 
 func _draw() -> void:
@@ -100,7 +136,8 @@ func _draw() -> void:
 				var half: float = hand.values[WorldHand.options_of(hand.tool)[0]]
 				_line(_edge(way, half), Color(ShellTheme.ACCENT, 0.45), 1.4)
 				_line(_edge(way, -half), Color(ShellTheme.ACCENT, 0.45), 1.4)
-				_line(way, ShellTheme.ACCENT, 2.6)
+				var fine: bool = hand.seen["state"] == BrushCheck.OK
+				_line(way, ShellTheme.ACCENT if fine else ShellTheme.LOSS, 2.6)
 		WorldHand.PULL, WorldHand.AIM:
 			if pull.size() == 2:
 				var arc := PackedVector3Array()
@@ -116,7 +153,8 @@ func _draw() -> void:
 	if at != Vector3.ZERO:
 		var all := hand.rings()
 		for i in range(1, all.size()):
-			_ring(at, all[i][0], Color(1, 1, 1, all[i][1]), 1.4)
+			var colour: Color = Color.WHITE if hand.seen["state"] == BrushCheck.OK else ShellTheme.LOSS
+			_ring(at, all[i][0], Color(colour, all[i][1]), 1.4)
 
 
 static func endowment_name(from: WorldHand, e: Dictionary) -> String:

@@ -1442,6 +1442,7 @@ func _brush_mode() -> void:
 		main.undo()
 	await _wait_for(func(): return main.state.get("undo_count", 0) <= undo_base)
 	_check(main.state.get("undo_count", 0) == undo_base, "the strokes undo")
+	await _precise_tools(centre)
 	await _whole_shapes(centre)
 
 
@@ -1459,6 +1460,184 @@ func _move(to: Vector2, by := Vector2.ZERO) -> void:
 	move.position = to
 	move.relative = by
 	main._unhandled_input(move)
+
+
+# A World Worth Sculpting: a held brush works on by the clock and stops at release, at rest and on the
+# move, at any frame rate; a use that cannot do anything orders nothing; fine sizes reach one lake and valley.
+func _precise_tools(centre: Vector2) -> void:
+	var hand: WorldHand = main.hand
+	var at: Vector3 = main.rig.pick(centre)
+	var east := Vector3.UP.cross(at).normalized()
+	# The view as it was, for the checks that follow.
+	var view := {}
+	for k in ["heading", "tilt_bias", "held", "side", "side_goal"]:
+		view[k] = main.rig.get(k)
+	var looking: Vector3 = main.rig.target
+	var distance: float = main.rig.target_distance
+	var seen_at: Vector3 = main.rig.pick(centre)
+	hand.take("raise")
+	hand.set_value("size", WorldHand.DETAIL["size"][1])
+	hand.set_value("raise_m", 100.0)
+	_check(hand.values["size"] == 40.0 and main.ui.toolbox._sliders["detail1"][0].button_pressed, "Local detail sizes the brush to one valley")
+	var undo0: int = main.state.get("undo_count", 0)
+	var start: float = main.sim.ground_height_m(at)
+	var rose := {}
+	var fps_was := Engine.max_fps
+	for fps in [20, 90]:
+		Engine.max_fps = fps
+		main.set_tool_target(at)
+		_click(MOUSE_BUTTON_LEFT, true, centre)
+		await tree.create_timer(1.5).timeout
+		_click(MOUSE_BUTTON_LEFT, false, centre)
+		_check(not hand.working(), "the brush stops at release (%d fps)" % fps)
+		await _wait_for(func(): return main.state.get("undo_count", 0) == undo0 + 1)
+		rose[fps] = main.sim.ground_height_m(at) - start
+		await tree.create_timer(0.5).timeout
+		_check(is_equal_approx(main.sim.ground_height_m(at) - start, rose[fps]), "and nothing arrives after it (%d fps)" % fps)
+		main.undo()
+		await _wait_for(func(): return main.state.get("undo_count", 0) == undo0 and absf(main.sim.ground_height_m(at) - start) < 1.0)
+	_check(rose[20] > 150.0 and rose[90] > 150.0, "held still, it goes on building (%.0f and %.0f m from 100 m a click)" % [rose[20], rose[90]])
+	_check(absf(rose[20] - rose[90]) < 0.2 * rose[90], "as much at 20 frames a second as at 90")
+	Engine.max_fps = fps_was
+	# On the move: one stroke, ground raised all along the way.
+	var way: Array = [at, (at + east * 0.006).normalized(), (at + east * 0.012).normalized()]
+	var before: Array = way.map(func(d): return main.sim.ground_height_m(d))
+	main.set_tool_target(way[0])
+	_click(MOUSE_BUTTON_LEFT, true, centre)
+	for i in 24:
+		main.set_tool_target((way[0] as Vector3).slerp(way[2], (i + 1) / 24.0))
+		await tree.create_timer(0.05).timeout
+	_click(MOUSE_BUTTON_LEFT, false, centre)
+	await _wait_for(func(): return main.state.get("undo_count", 0) == undo0 + 1)
+	await tree.process_frame
+	var up: Array = range(3).map(func(i): return main.sim.ground_height_m(way[i]) - before[i])
+	_check(up.all(func(h): return h > 15.0), "a held brush on the move raises its whole way (%.0f, %.0f, %.0f m)" % up)
+	main.undo()
+	await _wait_for(func(): return main.state.get("undo_count", 0) == undo0)
+	# Already so: levelling to the height it has orders nothing.
+	hand.take("flatten")
+	hand.set_value("size", 12.0)
+	hand.set_value("flatten", 1.0)
+	var plain := _find_plain(at, main.state["params"]["ocean_level_m"])
+	var spot: Vector2 = await _aim(plain)
+	# A little above the plain's own height, so there is something to do first.
+	var goal: float = main.sim.ground_height_m(plain) + 30.0
+	hand.sample_level = false
+	hand.set_value("level_m", goal - main.state["params"]["ocean_level_m"])
+	_click(MOUSE_BUTTON_LEFT, true, spot)
+	await tree.create_timer(3.0).timeout
+	_click(MOUSE_BUTTON_LEFT, false, spot)
+	await _wait_for(func(): return main.state.get("undo_count", 0) == undo0 + 1)
+	var level: float = main.sim.ground_height_m(plain)
+	await tree.create_timer(0.3).timeout
+	var flat: Dictionary = hand.look(plain)
+	var undo1: int = main.state.get("undo_count", 0)
+	var label := String(main.state["shaping"]["undo"]["text"])
+	if flat["state"] == BrushCheck.ALREADY:
+		_click(MOUSE_BUTTON_LEFT, true, spot)
+		await tree.create_timer(0.6).timeout
+		_click(MOUSE_BUTTON_LEFT, false, spot)
+		await tree.create_timer(0.5).timeout
+	_check(flat["state"] == BrushCheck.ALREADY and main.state.get("undo_count", 0) == undo1 and main.sim.ground_height_m(plain) == level
+		and String(main.state["shaping"]["undo"]["text"]) == label, "ground already level is said so, and a hold there changes nothing (%s)" % flat)
+	await tree.create_timer(0.3).timeout
+	_check(main.ui.toolbox.marks.tip.visible and main.ui.toolbox.marks._tip_no.visible and main.ui.toolbox.marks._tip_verdict.text.begins_with("Already so: "),
+		"the pointer says why, with a sign (%s)" % main.ui.toolbox.marks._tip_verdict.text)
+	hand.sample_level = true
+	main.undo()
+	await _wait_for(func(): return main.state.get("undo_count", 0) == undo0)
+	# Cannot: there is no land to wear at sea; partly over the water: allowed.
+	var sea: float = main.state["params"]["ocean_level_m"]
+	var shore := _find_shore(at, sea)
+	hand.take("weather")
+	hand.set_value("area_km", 24.0)
+	var on_screen: Vector2 = await _aim(shore["sea"])
+	var wet_height: float = main.sim.ground_height_m(shore["sea"])
+	_click(MOUSE_BUTTON_LEFT, true, on_screen)
+	_click(MOUSE_BUTTON_LEFT, false, on_screen)
+	await tree.create_timer(0.5).timeout
+	_check(hand.seen["state"] == BrushCheck.NO and main.state.get("undo_count", 0) == undo0 and main.sim.ground_height_m(shore["sea"]) == wet_height,
+		"weathering open sea is refused and nothing changes (%s)" % hand.seen["reason"])
+	_check(hand.look(shore["land"])["state"] == BrushCheck.OK, "and on land beside the water it is allowed")
+	# A brush across the shore: the dabs that can work do, in one stroke.
+	hand.take("raise")
+	hand.set_value("size", 40.0)
+	var coast_before: float = main.sim.ground_height_m(shore["land"])
+	on_screen = await _aim(shore["land"])
+	await _stroke_and_settle(on_screen)
+	var coast_rose: float = main.sim.ground_height_m(shore["land"]) - coast_before
+	_check(coast_rose > 20.0 and main.sim.ground_height_m(shore["sea"]) > wet_height - 1.0,
+		"a brush over a water's edge raises the land and never digs the sea floor (%.0f m, sea %.0f to %.0f)" % [coast_rose, wet_height, main.sim.ground_height_m(shore["sea"])])
+	main.undo()
+	await _wait_for(func(): return main.state.get("undo_count", 0) == undo0)
+	# A river's course that cannot be: all sea.
+	hand.take("river")
+	var course := PackedVector3Array([shore["sea"], (shore["sea"] + (shore["sea"] - shore["land"]).normalized() * 0.006).normalized()])
+	var no_river: Dictionary = BrushCheck.check(hand, "river", course[0], course, 0.0)
+	_check(no_river["state"] == BrushCheck.NO and "sea" in no_river["reason"], "a river over open sea is refused (%s)" % no_river["reason"])
+	main.set_tool_target(Vector3.ZERO)
+	hand.take("")
+	main.rig.frame(looking, distance, view["heading"])
+	for k in view:
+		main.rig.set(k, view[k])
+	await tree.create_timer(0.5).timeout
+	_check(main.rig.pick(centre).angle_to(seen_at) < 0.01, "and the view is back where it was")
+
+
+# Turns the view to a place and aims the pointer there; where it is on the screen.
+func _aim(dir: Vector3) -> Vector2:
+	main.rig.frame(dir, 0.3, 0.0)
+	await tree.create_timer(0.3).timeout
+	main.set_tool_target(dir)
+	await tree.process_frame
+	return main.rig.screen_point(main.rig.surface_at(dir))
+
+
+func _stroke_and_settle(centre: Vector2) -> void:
+	var undo0: int = main.state.get("undo_count", 0)
+	_click(MOUSE_BUTTON_LEFT, true, centre)
+	_click(MOUSE_BUTTON_LEFT, false, centre)
+	await _wait_for(func(): return main.state.get("undo_count", 0) > undo0)
+	await tree.process_frame
+
+
+# The nearest flat country inland: everything within 15 km of it at nearly one height.
+func _find_plain(from: Vector3, sea: float) -> Vector3:
+	var east := Vector3.UP.cross(from).normalized()
+	var north := from.cross(east)
+	var best := from
+	var least := 1.0e9
+	for ring in range(1, 120):
+		for k in 24:
+			var at: Vector3 = (from + (east * cos(TAU * k / 24.0) + north * sin(TAU * k / 24.0)) * ring * 0.006).normalized()
+			var h: float = main.sim.ground_height_m(at)
+			if h < sea + 30.0:
+				continue
+			var worst := 0.0
+			for d in BrushCheck._disc(at, 15.0 / 6371.0):
+				worst = maxf(worst, absf(main.sim.ground_height_m(d) - h))
+			if worst < least:
+				least = worst
+				best = at
+			if worst < 30.0:
+				return at
+	return best
+
+
+# The nearest water to a place, and land a little inland of it.
+func _find_shore(from: Vector3, sea: float) -> Dictionary:
+	var east := Vector3.UP.cross(from).normalized()
+	var north := from.cross(east)
+	for ring in range(1, 400):
+		for k in 24:
+			var side: Vector3 = east * cos(TAU * k / 24.0) + north * sin(TAU * k / 24.0)
+			var out: Vector3 = (from + side * ring * 0.008).normalized()
+			if main.sim.ground_height_m(out) < sea - 300.0:
+				for back in range(1, 240):
+					var land: Vector3 = (out - side * back * 0.002).normalized()
+					if main.sim.ground_height_m(land) > sea + 60.0:
+						return {"sea": out, "land": land}
+	return {"sea": from, "land": from}
 
 
 # Reimagine Part One: a path, an area, riches, an influence, the planet's water, a
@@ -1486,8 +1665,9 @@ func _whole_shapes(centre: Vector2) -> void:
 	await tree.process_frame
 	_check(main.state.get("undo_count", 0) == undo0 + 1 and main.sim.ground_height_m(at) > before + 200.0, "a ridge drawn is one step, and stands")
 	hand.take("basin")
+	var steps: int = main.state.get("undo_count", 0)
 	await _stroke(centre)
-	_check(main.sim.ground_height_m(at) < before + 1500.0, "a basin sinks under it")
+	_check(main.state.get("undo_count", 0) == steps + 1 and main.sim.ground_height_m(at) < before + 1500.0, "a basin sinks under it")
 	hand.take("wetter")
 	_check(main.ui.toolbox.open_page() == "climate", "a tool of another page opens it")
 	await _stroke(centre)

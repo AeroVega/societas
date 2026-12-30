@@ -2,6 +2,7 @@
     "about": "The slowest ordinary time of each test stage in seconds: on GitHub's runners (ci) and on the reference PC with nothing else running (local). Write-StageTime (tools/common.ps1) warns at 1.5 times these. Raise one only when the longer time is wanted.",
     "import": { "ci": 30, "local": 15 },
     "script check": { "ci": 10, "local": 5 },
+    "brush test": { "ci": 10, "local": 4 },
     "smoke test": { "ci": 15, "local": 10 },
     "opening test": { "ci": 85, "local": 45 },
     "audio test": { "ci": 45, "local": 25 },

@@ -1962,7 +1962,7 @@ func _process(_delta: float) -> void:
 	_poll_camera(_delta)
 	_update_sun()
 	_update_cursor()
-	hand.hold()
+	hand.hold(_delta)
 	_prof("per_frame", t2)
 
 
@@ -2296,8 +2296,8 @@ func _update_cursor() -> void:
 		return
 	var radius_km: float = state.get("params", {}).get("radius_km", 6371.0)
 	globe.set_cursor(dir, ring_km / radius_km)
-	# The ring turns amber while a stroke presses against gravity's limit.
-	globe.set_cursor_limited(hand.working() and state.get("stroke_limited", false))
+	# The ring turns red where the tool cannot work, amber while a stroke presses against gravity's limit.
+	globe.set_cursor_state(hand.tool != "" and hand.seen["state"] != BrushCheck.OK, hand.working() and state.get("stroke_limited", false))
 
 
 # The pointer is over the planet's view, not over a panel.

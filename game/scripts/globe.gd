@@ -1462,8 +1462,8 @@ func set_cursor(direction: Vector3, angle: float) -> void:
 	_set_surface("cursor_angle", angle)
 
 
-func set_cursor_limited(limited: bool) -> void:
-	_set_surface("cursor_color", Color(1.0, 0.62, 0.2) if limited else Color.WHITE)
+func set_cursor_state(refused: bool, limited: bool) -> void:
+	_set_surface("cursor_color", Color(1.0, 0.26, 0.22) if refused else (Color(1.0, 0.62, 0.2) if limited else Color.WHITE))
 
 
 func set_selected(cell: int) -> void:
