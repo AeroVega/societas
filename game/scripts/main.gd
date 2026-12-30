@@ -101,12 +101,9 @@ var selected_cell := -1
 
 var _version := -1
 var _preview_version := -1
+var _pending_release := {}
 var _left_down := false
-# Sprint 11 (playtest): a left press that a tool or an act took is the tool's:
-# dragging on with it never moves the camera.
-var _left_tool := false
 var _right_down := false
-var _hand_right := false  # the gesture under way is the right button's
 var _middle_down := false
 var _drag_moved := 0.0
 var _right_moved := 0.0  # how far the right button has dragged: a right-click without a drag cancels
@@ -2324,36 +2321,39 @@ func reset_interaction_state() -> void:
 
 
 func _release_buttons() -> void:
+	_pending_release.clear()
 	_left_down = false
 	_right_down = false
 	_middle_down = false
-	_left_tool = false
-	if rig:
-		rig.dragging = false
-		rig.end_drag()
 
 
 # A drag ended where _unhandled_input never hears it (the button released
 # over a panel) or the window lost focus mid-drag: let go, so the camera
 # doesn't keep turning and no brush stroke stays open.
 func _input(event: InputEvent) -> void:
-	if event is InputEventMouseButton and not (event as InputEventMouseButton).pressed:
-		_after_release.call_deferred((event as InputEventMouseButton).button_index)
+	if event is InputEventMouseButton:
+		var button := (event as InputEventMouseButton).button_index
+		if button not in [MOUSE_BUTTON_LEFT, MOUSE_BUTTON_RIGHT, MOUSE_BUTTON_MIDDLE]:
+			return
+		if event.pressed:
+			# A release over UI can still be queued when the next press arrives.
+			# Finish the old gesture now, never on the next drag's first frame.
+			_after_release(button)
+		else:
+			_pending_release[button] = true
+			_after_release.call_deferred(button)
 
 
 func _after_release(button: int) -> void:
+	if not _pending_release.erase(button):
+		return
 	if button == MOUSE_BUTTON_LEFT and _left_down:
 		_left_down = false
-		_left_tool = false
 		_end_gesture(Vector3.ZERO)
-		_release_camera()
 	elif button == MOUSE_BUTTON_RIGHT and _right_down:
 		_right_down = false
-		_end_gesture(Vector3.ZERO)
-		_release_camera()
 	elif button == MOUSE_BUTTON_MIDDLE and _middle_down:
 		_middle_down = false
-		_release_camera()
 
 
 func _notification(what: int) -> void:
@@ -2397,75 +2397,60 @@ func _unhandled_input(event: InputEvent) -> void:
 			# land behind it: only a click that began on the land is the land's.
 			if not mb.pressed and not _left_down:
 				return
-			_left_down = mb.pressed
-			if not mb.pressed and hand.working() and not _hand_right:
-				_end_gesture(pick(mb.position))
-				_left_tool = false
+			if mb.pressed and (_right_down or _middle_down):
 				return
+			_left_down = mb.pressed
 			if not mb.pressed:
-				_left_tool = false
-			if mb.pressed and weather_tool >= 0:
+				if hand.working():
+					_end_gesture(pick(mb.position))
+				elif _drag_moved < 4.0:
+					_select_at(mb.position)
+				return
+			_drag_moved = 1e9  # consumed presses must never select on release
+			if weather_tool >= 0:
 				# Weather is held where it was clicked, to compare, and paid for in the workspace; Shift casts it at once.
 				if is_weather(weather_tool) and not mb.shift_pressed:
 					aim_weather(weather_tool, pick(mb.position))
 				else:
 					_cast_tool(mb.position)
-				_drag_moved = 1e9
-				_left_tool = true
 				return
-			if mb.pressed and _begin_gesture(mb.position, false):
-				_drag_moved = 1e9  # the release doesn't also select a cell
-				_left_tool = true
+			if hand.tool == "flatten" and mb.shift_pressed:
+				var at := pick(mb.position)
+				if at != Vector3.ZERO:
+					hand.sample_height(at)
 				return
-			if mb.pressed:
+			if hand.tool != "" and hand.press(pick(mb.position)):
+				return
+			if mb.double_click:
+				_focus_at(mb.position)
+			else:
 				_drag_moved = 0.0
-				rig.dragging = true
-				if mb.double_click:
-					_focus_at(mb.position)
-					# The land moves under the pointer: its release selects nothing, and a hand that
-					# shakes on the way doesn't drag it.
-					_drag_moved = 1e9
-					_left_tool = true
-					rig.dragging = false
-			else:
-				_release_camera()
-				if _drag_moved < 4.0:
-					_select_at(mb.position)
-		elif mb.button_index == MOUSE_BUTTON_RIGHT:
-			_right_down = mb.pressed
-			# With a brush in the hand the right button does its opposite; the
-			# other tools leave it to the camera, and a click puts them down.
-			if mb.pressed and _begin_gesture(mb.position, true):
-				_right_moved = 1e9
-			elif mb.pressed:
+		elif mb.pressed:
+			# Navigation takes over a chord. A pending path or aim must not
+			# commit at the new camera position, even on a deferred release.
+			_interrupt_left()
+			if mb.button_index == MOUSE_BUTTON_RIGHT:
+				_right_down = true
 				_right_moved = 0.0
-				rig.dragging = true
 			else:
-				if _hand_right:
-					_end_gesture(pick(mb.position))
-				_release_camera()
-				if _right_moved < 4.0:
-					cancel(true)
+				_middle_down = true
+		elif mb.button_index == MOUSE_BUTTON_RIGHT and _right_down:
+			_right_down = false
+			if _right_moved == 0.0:
+				cancel(true)
 		elif mb.button_index == MOUSE_BUTTON_MIDDLE:
-			# Middle-drag always moves the camera.
-			_middle_down = mb.pressed
-			if mb.pressed:
-				rig.dragging = true
-			else:
-				_release_camera()
+			_middle_down = false
 	elif event is InputEventMouseMotion:
 		var mm := event as InputEventMouseMotion
-		if hand.working() and not _middle_down and not (_right_down and not _hand_right):
-			hand.drag(pick(mm.position))
-		elif _right_down or _middle_down:
-			# Right- or middle-drag turns the view and, close in, tilts it.
+		if _right_down:
 			_right_moved += mm.relative.length()
-			_drag_moved += mm.relative.length()
-			rig.orbit(mm.relative)
-		elif _left_down and not _left_tool:
-			# Left-drag slides the ground with the pointer.
-			_drag_moved += mm.relative.length()
 			rig.drag(mm.relative)
+		elif _middle_down:
+			rig.orbit(mm.relative)
+		elif _left_down:
+			_drag_moved += mm.relative.length()
+			if hand.working():
+				hand.drag(pick(mm.position))
 	elif event.is_pressed() and not event.is_echo():
 		var id := Controls.matched(event)
 		if id != "":
@@ -2522,42 +2507,32 @@ func _poll_camera(delta: float) -> void:
 	var zoom := _held("zoom_in") - _held("zoom_out")
 	if move == Vector2.ZERO and turn == 0.0 and tilt == 0.0 and zoom == 0.0:
 		return
+	_interrupt_left()
 	move = move.limit_length(1.0)
 	if move != Vector2.ZERO:
-		rig.pan(move * CAMERA_PAN_PX * delta)
+		rig.drag(move * CAMERA_PAN_PX * delta)
 	if turn != 0.0 or tilt != 0.0:
 		rig.orbit(Vector2(-turn * CAMERA_TURN_PX, tilt * CAMERA_TILT_PX) * delta)
 	if zoom != 0.0:
 		rig.zoom(zoom * CAMERA_ZOOM_STEPS * delta)
 
 
+func _interrupt_left() -> void:
+	if _left_down:
+		hand.abort()
+		_left_down = false
+
+
 func _held(id: String) -> float:
 	return 1.0 if Input.is_action_pressed(id, true) else 0.0
 
 
-# A press the hand takes: true when the camera must not have it.
-func _begin_gesture(screen_pos: Vector2, right: bool) -> bool:
-	if not hand.press(pick(screen_pos), right):
-		return false
-	_hand_right = right
-	return true
-
-
 # One gesture, button down to button up, is one undo step.
 func _end_gesture(at: Vector3) -> void:
-	_hand_right = false
 	if hand.working():
 		hand.release(at)
 
 
-func _release_camera() -> void:
-	if not (_left_down and not hand.working()) and not (_right_down and not hand.working()) and not _middle_down:
-		rig.dragging = false
-		rig.end_drag()
-
-
-# The wheel zooms. With a brush on, Shift-scroll sizes the brush and
-# Ctrl-scroll sets its strength (some mice send Shift-scroll sideways).
 func _wheel(mb: InputEventMouseButton) -> void:
 	if _over_panel():
 		return
@@ -2572,6 +2547,7 @@ func _wheel(mb: InputEventMouseButton) -> void:
 	elif weather_tool == SHAPE_TOOL and (mb.shift_pressed or sideways) and mode_rules().get("broad_land", false):
 		shape_reach_by(1 if up else -1)
 	elif not sideways:
+		_interrupt_left()
 		# Toward the point under the pointer, as map apps do. Close by the place selected, toward that
 		# place itself: from high up a pointer a little off a town is kilometres off it.
 		rig.zoom(1.0 if up else -1.0, _selected_near(mb.position) if not rig.held else Vector3.ZERO)
@@ -2757,8 +2733,8 @@ func do_action(id: String) -> void:
 
 
 # X: the armed tool's other way. Part 2: the land tool raises or lowers, the
-# weather follows the prevailing wind again. Part 1: a brush swaps its two
-# buttons, so one button can do both; riches are taken away instead of added.
+# weather follows the prevailing wind again. Part 1: select the paired
+# action; riches are taken away instead of added.
 func flip_tool() -> void:
 	if locked():
 		if is_weather(weather_tool):

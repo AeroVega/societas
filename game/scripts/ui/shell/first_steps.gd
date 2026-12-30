@@ -165,8 +165,8 @@ func _say(title: String, words: String, action := "", callback := Callable()) ->
 func _world() -> void:
 	match Game.settings.guide_world:
 		0:
-			var key := Controls.key("camera_rotate_right")
-			_say("1 of 5   ·   Turn the globe", Controls.TURN_GESTURE + " sideways over the globe." + (" Or hold %s to turn." % key if key != "" else ""))
+			var key := Controls.key("camera_right")
+			_say("1 of 5   ·   Turn the globe", Controls.GRAB_GESTURE + " sideways over the globe." + (" Or hold %s to turn." % key if key != "" else ""))
 		1:
 			var key := Controls.key("zoom_in")
 			_say("2 of 5   ·   Find a coast", "Point at a continent and scroll the %s to change your distance." % Controls.ZOOM_GESTURE.to_lower() + (" Hold %s to zoom in." % key if key != "" else ""))
@@ -180,7 +180,7 @@ func _world() -> void:
 			elif main.hand.tool != "raise":
 				_say("3 of 5   ·   Shape a continent", "Choose Raise below to lift a patch of ground. You can undo the stroke.", "Choose Raise", _raise)
 			else:
-				_say("4 of 5   ·   Lift the land", "%s once on land near the coast, then release. Try another spot if the ground is already at its limit." % main.hand.raise_click())
+				_say("4 of 5   ·   Lift the land", "Left-click once on land near the coast, then release. Try another spot if the ground is already at its limit.")
 
 
 func _reading(when: String, info: Dictionary) -> String:
@@ -231,7 +231,7 @@ func _people() -> void:
 	if shell.place_shown() == _group and Game.settings.guide_people == 0:
 		_save(1)
 	if Game.settings.guide_people == 0:
-		_say("1 of 4   ·   Meet your neighbours", "Visit %s. Find out how long their food will last." % who, "Visit community", _visit)
+		_say("1 of 4   ·   Meet your neighbours", "Visit %s. Right-drag moves the land. Find out how long their food will last." % who, "Visit community", _visit)
 		return
 	var cost: float = main.tool_cost(0) if main.rain_armed else main.weather_rule(0).cost
 	if so.mana < cost:
