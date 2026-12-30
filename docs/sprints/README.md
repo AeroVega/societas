@@ -6,7 +6,8 @@ Completed sprint reports and capture archives are retired once their behavior li
 
 - [When the rain stops](when-the-rain-stops.md) proposes a future sprint on prosperity and dependence, followed by local memory, pacing and physical feedback.
 
-- [Answering the December 27 playtest](december-27-playtest-plan.md): **the proposed current work plan.** Five player-focused sprints, starting with a trustworthy settlement decision.
+- [December 29 blind playtest](december-29-blind-playtest-plan.md) sets out five sprints, starting with guided first steps.
+- [Answering the December 27 playtest](december-27-playtest-plan.md) covers five earlier sprints, starting with a trustworthy settlement decision.
 - [Answering the December 24 playtest](december-24-playtest-plan.md): completed work and earlier playtest evidence.
 - [The road ahead](the-road-ahead.md): longer-term directions from many faiths and fingerprints to rare disasters and sky and light.
 - [Engagement and retention](engagement-and-retention-ideas.md): local history playback and parked ideas for world cards and a history scrubber.
@@ -16,6 +17,8 @@ Completed sprint reports and capture archives are retired once their behavior li
 - [Performance optimization pass](performance-optimization-pass.md): Rounds 1–3 optimization notes and remaining CPU/rendering opportunities.
 
 ## Reports awaiting review
+
+- [A First Foothold](a-first-foothold.md) covers the first continent edit and a community's response to rain, with both opening clips.
 
 - [Terrain performance recovery](terrain-recovery.md) compares the same post-#133 world across graphics presets, during edits and on the way down from orbit.
 - [Food, sea and reunion](phase-5-food-sea-reunion.md): Phase 5 of the technology web. Four practices for living without fields and for the sea, voyages that find other peoples and kin who meet again, evidence over six seeds, one failing check that needs a decision, a playtest guide and the Phase 6 handoff.

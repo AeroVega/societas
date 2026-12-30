@@ -13,6 +13,9 @@
 class_name CameraRig
 extends Node3D
 
+signal turned
+signal zoomed
+
 const MIN_DIST := 0.000018      # about 115 m from the target on Earth
 const MAX_DIST := 5.0           # the whole planet with room around it
 const MAX_LENS := 9.0            # as low as the eye goes, the wheel narrows the view up to so many times: a hare is seen from where an ox was
@@ -228,6 +231,8 @@ func pan(relative: Vector2) -> void:
 func orbit(relative: Vector2) -> void:
 	_stop_flight()
 	heading -= relative.x * 0.005 / sqrt(lens)
+	if relative.x != 0.0:
+		turned.emit()
 	_tilt_to(maxf(tilt_at(dist), _sight_tilt) + relative.y * 0.004)
 
 
@@ -256,6 +261,8 @@ func zoom(steps: float, toward := Vector3.ZERO) -> void:
 				_goal = _dslerp(_goal, there, clampf(1.0 - pow(ZOOM_STEP, steps), 0.0, 1.0))
 		return
 	_target_dist = clampf(_target_dist * pow(HELD_STEP if held else ZOOM_STEP, steps), minf(lowest, from), MAX_DIST)
+	if _target_dist != from:
+		zoomed.emit()
 	if toward != Vector3.ZERO and not held and _target_dist != from:
 		# The point under the pointer stays under it: the target moves toward
 		# it in step with the distance (and away from it zooming out).

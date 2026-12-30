@@ -1374,6 +1374,20 @@ func _ground_at(at: Vector2) -> float:
 func _brush_mode() -> void:
 	var hand: WorldHand = main.hand
 	var centre := main.get_viewport().get_visible_rect().size * 0.5
+	var guide = main.ui.shell.guide
+	guide.replay()
+	await tree.process_frame
+	guide._pause.pressed.emit()
+	main.rig.orbit(Vector2(2, 0))
+	_check(Game.settings.guide_world == 0, "turning while the guide is paused leaves the lesson alone")
+	guide._pause.pressed.emit()
+	await tree.process_frame
+	main.rig.orbit(Vector2(-2, 0))
+	_check(Game.settings.guide_world == 1, "a real turn advances the guide")
+	_click(MOUSE_BUTTON_WHEEL_UP, true, centre)
+	_click(MOUSE_BUTTON_WHEEL_DOWN, true, centre)
+	await tree.process_frame
+	_check(Game.settings.guide_world == 2 and guide._action.visible, "zoom reveals just the Raise choice")
 	_check(main.rig.pick(centre) != Vector3.ZERO, "the middle of the view is on the globe")
 	var undo_base: int = main.state.get("undo_count", 0)
 	_act("tool_12")
@@ -1381,8 +1395,14 @@ func _brush_mode() -> void:
 	_act("tool_1")
 	_check(hand.tool == "raise", "1 picks the first tool of the open page")
 	var ground := _ground_at(centre)
+	_check(guide._after.is_empty(), "choosing a brush does not count as editing")
 	await _stroke(centre)
 	var raised := _ground_at(centre)
+	_check(not guide._after.is_empty() and guide._after.elevation_m == raised and guide._before.elevation_m == ground,
+		"the lesson reads the same district before and after a real stroke")
+	guide._skip.pressed.emit()
+	_check(not guide.visible and hand.tool == "", "skip releases the guide brush")
+	hand.take("raise")
 	_check(raised > ground + 50.0, "left click raises the land")
 	_check(String(main.state["shaping"]["undo"]["text"]) == "raising the land", "and the undo step is named for it")
 	await _stroke(centre, MOUSE_BUTTON_RIGHT)
@@ -1934,6 +1954,21 @@ func _check_shell(hud: Part2Hud, g: Dictionary) -> void:
 		"Chronicles is played through the shell, with time in its bar")
 	await tree.process_frame
 	_check(not shell.powers_shown(), "its powers are put away until they are asked for")
+	var guide = shell.guide
+	guide.replay()
+	await tree.process_frame
+	var before_preview: float = main.state.society.mana
+	guide._action.pressed.emit()
+	await tree.process_frame
+	_check(shell.place_shown() == guide._group and Game.settings.guide_people == 1, "the guide visits a living community")
+	guide._action.pressed.emit()
+	await _wait_for(func(): return main.forecast_ready(main.state.get("preview", {})), 5.0)
+	_check(main.rain_armed and main.weather_for == guide._group and guide._trace.is_empty(),
+		"a forecast for that community is not a cast")
+	guide._skip.pressed.emit()
+	await tree.process_frame
+	_check(not guide.visible and main.weather_tool < 0 and main.state.society.mana == before_preview, "declining the rain costs nothing")
+	shell.close()
 	main.set_tool(0)
 	hud.update(main.state, true)
 	_check(shell.panel_open("power"), "a tool taken by its key brings them out")

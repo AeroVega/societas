@@ -81,10 +81,12 @@ const _PANELS := [
 ]
 
 # The mouse, which is not rebound: listed in the help and on the Controls page.
+const TURN_GESTURE := "Hold the middle mouse button and drag"
+const ZOOM_GESTURE := "Wheel"
 const MOUSE := [
 	["Left-drag", "Move the view (spin the globe; close up, slide over the land). With a tool, use it."],
-	["Right-drag or middle-drag", "Turn and tilt the view. Before the age of life, with a brush in hand, right-drag does its opposite."],
-	["Wheel", "Zoom. With a tool: Shift-wheel sizes it, Ctrl-wheel sets its strength (or how deep the land tool cuts)."],
+	["Right-drag or middle-drag", TURN_GESTURE + " to turn and tilt. With a brush in hand, right-drag does its opposite."],
+	[ZOOM_GESTURE, "Zoom. With a tool: Shift-wheel sizes it, Ctrl-wheel sets its strength (or how deep the land tool cuts)."],
 	["Click", "Select and inspect. Double-click centres the view there."],
 	["Right-click", "Put the tool down, or deselect"],
 	["Shift-click", "With weather in hand: cast it at once, without comparing first"],
