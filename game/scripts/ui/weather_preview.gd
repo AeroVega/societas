@@ -651,8 +651,7 @@ func _build_panel() -> void:
 	_panel.visible = false
 	add_child(_panel)
 	# On a short window the panel stops above the small map and its own rows scroll.
-	_scroll = ScrollContainer.new()
-	_scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
+	_scroll = ShellTheme.scroller()
 	_panel.add_child(_scroll)
 	var box := VBoxContainer.new()
 	box.add_theme_constant_override("separation", 6)

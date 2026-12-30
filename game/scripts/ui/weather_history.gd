@@ -12,7 +12,7 @@ var _picker := OptionButton.new()
 var _sky := Control.new()
 var _balance := UiTheme.note("")
 var _outlook := UiTheme.note("")
-var _list := ScrollContainer.new()
+var _list := ShellTheme.scroller()
 var _rows := VBoxContainer.new()
 var _now := UiTheme.note("")
 var _sites := HBoxContainer.new()
@@ -57,7 +57,6 @@ func setup(game: Node) -> void:
 	_balance.add_theme_color_override("font_color", UiTheme.TEXT)
 	add_child(_outlook)
 	add_child(_balance)
-	_list.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
 	_list.custom_minimum_size.y = 104
 	add_child(_list)
 	_rows.size_flags_horizontal = Control.SIZE_EXPAND_FILL

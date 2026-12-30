@@ -74,6 +74,15 @@ Invoke-Stage "1. Source and repository hygiene" {
     }
     Write-Host "  ok    views query the camera in planet space ($($viewFiles.Count) scripts checked)"
 
+    # A scroll list built bare shows and hides its bar by rewrapping its own text, which can loop
+    # until the game dies (ShellTheme.scroller).
+    $bare = $viewFiles | Where-Object { $_.Name -ne "shell_theme.gd" } | Select-String -Pattern 'ScrollContainer\.new\('
+    if ($bare) {
+        $bare | ForEach-Object { Write-Host "  FAIL  $($_.Path):$($_.LineNumber): $($_.Line.Trim())" }
+        throw "build scroll lists with ShellTheme.scroller()"
+    }
+    Write-Host "  ok    every scroll list keeps room for its bar"
+
     # Ensure Git LFS binary fixtures and templates are materialized, not pointer stubs.
     $lfsFiles = @()
     $lfsFiles += Get-ChildItem (Join-Path $root "game\assets\templates\*.png") -File

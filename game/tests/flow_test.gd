@@ -7,6 +7,23 @@ extends RefCounted
 var main: Node
 var tree: SceneTree
 var _failures := 0
+var _section_started_usec := 0
+var _section_name := ""
+
+
+func _timing_start(section: String) -> void:
+	if not _section_name.is_empty():
+		_timing_end()
+	_section_name = section
+	_section_started_usec = Time.get_ticks_usec()
+
+
+func _timing_end() -> void:
+	if _section_name.is_empty():
+		return
+	var elapsed_ms := float(Time.get_ticks_usec() - _section_started_usec) / 1000.0
+	print("TIMING flow section: %s %.0f ms" % [_section_name, elapsed_ms])
+	_section_name = ""
 
 
 func _check(ok: bool, what: String) -> void:
@@ -41,9 +58,11 @@ func run(main_node: Node) -> int:
 	main = main_node
 	tree = main.get_tree()
 	print("Societas flow test")
+	_timing_start("preflight checks")
 	_check_asset_clearance()
 	_check_river_meanders()
 	_check_river_widths()
+	_timing_start("geological time, maps, undo and controls")
 	# Saves and settings in a folder of this run's own: never the player's, and
 	# never another run's, since every worktree shares user://.
 	Game.save_dir = "user://test_saves/flow_%d/" % OS.get_process_id()
@@ -116,6 +135,7 @@ func run(main_node: Node) -> int:
 	await _controls()
 
 	# Save to a named slot; it is written on the sim thread.
+	_timing_start("save slots, loading and planet fate")
 	var saves: int = main.state.get("saves_done", 0)
 	var saved_time: float = main.state["time_years"]
 	main.save_to_slot("Flow test")
@@ -249,9 +269,12 @@ func run(main_node: Node) -> int:
 	Game.settings.autosave_minutes = old_minutes
 	DirAccess.remove_absolute(ProjectSettings.globalize_path(Game.settings_path))
 
+	_timing_start("weather preview")
 	await _weather_preview()
+	_timing_start("planet events")
 	await _events_on_the_planet()
 	await _age_of_life()
+	_timing_end()
 
 	_remove_save_folder()
 	print("PASS" if _failures == 0 else "FAILED: %d" % _failures)
@@ -308,6 +331,7 @@ func _weather_preview() -> void:
 # the species, the homeland's close-up view, paid rain and the first
 # harvest's mana, the history, and the way back to the designed world.
 func _age_of_life() -> void:
+	_timing_start("Age of Life: setup and start picker")
 	DirAccess.remove_absolute(Game.slot_absolute_path(Game.BEFORE_LIFE_SLOT))
 	main.new_planet({"seed": 1, "start_mode": "seeded", "presets": {}, "grid_level": 6, "climate_level": 4})
 	await _wait_for(func(): return main.state.get("has_planet", false) and not main.state.get("busy", true) and main._era_seen == 0)
@@ -380,7 +404,9 @@ func _age_of_life() -> void:
 	var chosen_at: Vector3 = main.start_picker.reading["direction"]
 	var opening_mana: float = main.start_picker.reading["opening_mana"]
 	main.start_picker._confirm()
+	_timing_start("Age of Life: journey through the ages")
 	await _the_ages(tilt)
+	_timing_start("Part 2: locked world and settlement views")
 	_check(main.state.get("locked", false) and main.region_view.close, "the journey ends low over the species' homeland")
 	_check(not main.ui.build_head.is_visible_in_tree() and shell.showing() != "build" and main.ui.part2.visible, "the planet's controls give way to Part 2's")
 	_check(not shell._build.visible and not shell._commit.visible and shell._world.visible and shell._powers.visible and shell._gen.visible and shell._record.visible,
@@ -1298,6 +1324,7 @@ func _age_of_life() -> void:
 		and SocietyView.route_flow({"food_ab": 3.0}, 0.0) == 0.0,
 		"a route's pulse follows the goods' way, both ways stays put, none is still")
 	main.set_tool_target(Vector3.ZERO)
+	_timing_start("Part 2: modes and society actions")
 	await _check_modes(hud)
 	# Time still belongs to the player when a generation is in motion.
 	hud.close_readings()
@@ -1321,8 +1348,10 @@ func _age_of_life() -> void:
 	main.sim.run_until(0)
 	hud.close_readings()
 	_check(hud.fire_sites().is_empty(), "closing the watch restores the unobstructed map")
+	_timing_start("Part 2: Chronicles branch and playtest tools")
 	await _check_chronicles_branch(hud)
 	await _check_playtest_tools()
+	_timing_start("Part 2: beasts and return to worldbuilding")
 	await _check_beasts()
 	# Back to the designed world, to begin again.
 	# Review B9: nothing armed or held carries over to the loaded world.

@@ -257,8 +257,7 @@ func _build_workspace() -> void:
 	_tabs.add_theme_constant_override("separation", 2)
 	stack.add_child(_tabs)
 	column.add_child(GildedOrnament.divider("arc"))
-	_scroll = ScrollContainer.new()
-	_scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
+	_scroll = ShellTheme.scroller()
 	_scroll.follow_focus = true
 	column.add_child(_scroll)
 	_body = _margins(20, 14, 20, 20)
