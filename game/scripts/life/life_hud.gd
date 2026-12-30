@@ -1,26 +1,21 @@
-# What the age of life says and asks, over the picture: which age this is, what happened there and
-# why, the thread of chapters lived through, and, when time stops, the two ways on. Words come when
-# the camera has arrived and go when it leaves. While the world is being shaped only a narrow band
-# stays, with what the changes would do to what lies ahead.
+# What the age of life says and asks, over the picture: which age this is, one line about what is
+# seen there or why it happened, and the thread of chapters lived through. The name comes when the
+# camera has arrived and goes when it leaves. The line stays in one place, and each one is left up
+# for as long as it takes to read before the next may take its place.
 class_name LifeHud
 extends Control
 
 const NAMES := ["The world we made", "First life", "A changing air", "Ashore", "A world takes root", "A hard age", "The first people"]
-# What can be done at each chapter, in a line (sim/ages.h tool_rule has the rules themselves).
-const OPEN_TO := {
-	LifePassages.FIRST_LIFE: "Time has stopped. The basins, the shallows and the warmth of the seas are yours to shape.",
-	LifePassages.OXYGEN: "Time has stopped. Coasts, seas and climate are still yours, for the life that will come ashore.",
-	LifePassages.ASHORE: "Time has stopped. Drainage, land and rain are yours: they decide what will grow, and where.",
-	LifePassages.ROOTS: "Time has stopped. Soils, waters and climate are yours, for the ages these living lands must last through.",
-	LifePassages.PRESSURE: "Time has stopped at the worst of it. You can open ways, shelter a refuge, or leave them to it.",
-}
+const READ_S := 1.2             # to find a line
+const WORD_S := 0.33            # and then for each word of it (about 180 a minute)
+const LEAST_S := 3.0
 
 var journey: LifeJourney
 var main: Node
 var _veil: ColorRect
 var _shade: TextureRect       # behind the words
-var _shade_choice: TextureRect  # and behind the two ways on
 var _words: VBoxContainer
+var _head: VBoxContainer       # the chapter's age, name and place
 var _age: Label
 var _title: Label
 var _where: Label
@@ -34,25 +29,20 @@ var _pause: Button
 var _faster: Button
 var _next: Button
 var _skip: Button
+var _menu: Button
 var _jumping: CenterContainer
 var _jumping_status: Label
 var _jumping_bar: ProgressBar
-var _choice: VBoxContainer
-var _open_to: Label
-var _go: Button
-var _shape: Button
-var _again: Button
-var _straight: Button
-var _band: PanelContainer
-var _band_title: Label
-var _band_says: Label
-var _band_go: Button
-var _band_back: Button
 var _card: PanelContainer
 var _card_box: VBoxContainer
 var _shown_words := false
 var _told := {}               # the chapter the words are about
 var _words_a := 0.0
+var _wanted := ""             # the line the picture asks for
+var _line_a := 0.0
+var _read_s := 0.0             # how long the line shown has been up
+var _aside := false            # the words have been read, and the land is seen without them
+var _aside_a := 1.0
 var _hot := -1               # the chapter on the thread under the pointer
 
 
@@ -71,11 +61,9 @@ func setup(owner_journey: LifeJourney) -> void:
 	add_child(_veil)
 	_shade = _dusk(0.0)
 	add_child(_shade)
-	_shade_choice = _dusk(1.0)
-	add_child(_shade_choice)
 
 	_words = VBoxContainer.new()
-	_words.add_theme_constant_override("separation", 6)
+	_words.add_theme_constant_override("separation", 16)
 	_words.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	add_child(_words)
 	_words.set_anchors_and_offsets_preset(Control.PRESET_BOTTOM_LEFT)
@@ -83,13 +71,21 @@ func setup(owner_journey: LifeJourney) -> void:
 	_words.offset_right = 792
 	_words.offset_bottom = -96
 	_words.grow_vertical = Control.GROW_DIRECTION_BEGIN
+	_head = VBoxContainer.new()
+	_head.add_theme_constant_override("separation", 6)
+	_head.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_head.modulate.a = 0.0
+	_words.add_child(_head)
 	_age = _line(20, OpeningLook.GOLD, OpeningLook.serif(20, 0.10, 500))
 	_title = _line(50, OpeningLook.IVORY, OpeningLook.serif(50, 0.01, 440))
 	_where = _line(18, OpeningLook.DIM, ShellTheme.medium())
 	_cause = _line(19, OpeningLook.IVORY, ShellTheme.regular())
 	for l: Label in [_age, _title, _where, _cause]:
 		l.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-		_words.add_child(l)
+		(_words if l == _cause else _head).add_child(l)
+	# Room for three lines, so that nothing above moves when one line takes another's place.
+	_cause.custom_minimum_size.y = 3.0 * _cause.get_line_height()
+	_cause.modulate.a = 0.0
 
 	_track_plate = PanelContainer.new()
 	_track_plate.mouse_filter = Control.MOUSE_FILTER_IGNORE
@@ -137,58 +133,8 @@ func setup(owner_journey: LifeJourney) -> void:
 	_next.tooltip_text = "Jump straight to the next milestone in the age of life."
 	_skip = _pill("Skip to first people ({cancel})", func(): journey.skip_all(), _controls, true)
 	_skip.tooltip_text = "End the whole age sequence and go straight to the first people."
-
-	_choice = VBoxContainer.new()
-	_choice.add_theme_constant_override("separation", 10)
-	add_child(_choice)
-	_choice.set_anchors_and_offsets_preset(Control.PRESET_BOTTOM_RIGHT)
-	_choice.offset_left = -620
-	_choice.offset_right = -72
-	_choice.offset_bottom = -96
-	_choice.grow_vertical = Control.GROW_DIRECTION_BEGIN
-	_choice.visible = false
-	_open_to = _line(18, OpeningLook.IVORY, ShellTheme.regular())
-	_open_to.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-	_choice.add_child(_open_to)
-	var ways := HBoxContainer.new()
-	ways.add_theme_constant_override("separation", 12)
-	_choice.add_child(ways)
-	_go = _way("Observe and continue", func(): journey.go_on(), ways, true)
-	_shape = _way("Shape this age", func(): journey.shape(), ways, false)
-	var rest := HBoxContainer.new()
-	rest.add_theme_constant_override("separation", 8)
-	_choice.add_child(rest)
-	_again = _pill("See it again", func(): journey.replay(journey.at), rest, false)
-	_straight = _pill("Straight to the first people", func(): journey.straight_to_people(), rest, false)
-	_straight.tooltip_text = "Every age between is lived through without stopping, just as it would be if you watched."
-
-	_band = PanelContainer.new()
-	add_child(_band)
-	_band.set_anchors_and_offsets_preset(Control.PRESET_CENTER_TOP)
-	_band.offset_left = -390
-	_band.offset_right = 390
-	_band.offset_top = GameShell.BAR + 12
-	_band.visible = false
-	var row := HBoxContainer.new()
-	row.add_theme_constant_override("separation", 18)
-	_band.add_child(row)
-	var says := VBoxContainer.new()
-	says.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	says.add_theme_constant_override("separation", 3)
-	row.add_child(says)
-	_band_title = _line(20, OpeningLook.GOLD, OpeningLook.serif(20, 0.03, 480))
-	says.add_child(_band_title)
-	_band_says = _line(16, OpeningLook.IVORY, ShellTheme.regular())
-	_band_says.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-	_band_says.custom_minimum_size.x = 380
-	says.add_child(_band_says)
-	_band_back = _quiet("As it was", func(): journey.restore(), row)
-	_band_back.tooltip_text = "Takes back everything changed at this age, all at once. Undo ({undo}) takes back one step."
-	Controls.tip(_band_back, _band_back.tooltip_text)
-	_band_back.size_flags_vertical = Control.SIZE_SHRINK_CENTER
-	_band_go = ShellTheme.button("Let time go on", func(): journey.go_on(), "PrimaryButton")
-	_band_go.size_flags_vertical = Control.SIZE_SHRINK_CENTER
-	row.add_child(_band_go)
+	_menu = _pill("Menu ({cancel})", func(): main.pause_menu.open(), _controls, false)
+	_menu.visible = false
 
 	_card = PanelContainer.new()
 	add_child(_card)
@@ -308,21 +254,12 @@ static func _quiet(text: String, callback: Callable, into: Control) -> Button:
 	return b
 
 
-static func _way(text: String, callback: Callable, into: Control, first: bool) -> Button:
-	var b := ShellTheme.button(text, callback, "PrimaryButton" if first else "")
-	b.custom_minimum_size = Vector2(250, 48)
-	b.add_theme_font_size_override("font_size", 19)
-	into.add_child(b)
-	return b
-
-
 # --- When it shows what ------------------------------------------------------------------------
 
 func open() -> void:
 	visible = true
-	_band.visible = false
+	hush()
 	_card.visible = false
-	_choice.visible = false
 	_jumping.visible = false
 	for c: Control in [_track_plate, _track, _clock, _controls]:
 		c.visible = true
@@ -331,25 +268,22 @@ func open() -> void:
 
 func close() -> void:
 	visible = false
-	_choice.visible = false
-	_band.visible = false
 	_card.visible = false
 	_jumping.visible = false
 	_say_words(false)
 	_words_a = 0.0
+	hush()
 
 
 func going_to_people() -> void:
 	visible = true
 	_say_words(false)
 	_words_a = 0.0
+	hush()
 	_words.visible = false
 	_shade.modulate.a = 0.0
-	_shade_choice.modulate.a = 0.0
-	_choice.visible = false
 	_track_plate.visible = false
 	_controls.visible = false
-	_band.visible = false
 	_card.visible = false
 	_jumping.visible = true
 	_jumping.move_to_front()
@@ -370,14 +304,12 @@ func waiting() -> void:
 
 func flying() -> void:
 	_say_words(false)
-	if _choice.visible:
-		UiMotion.conceal(_choice, Vector2(1.0, 1.0))
+	hush()
 	_jumping.visible = false
 	_track_plate.visible = true
 	_track.visible = true
 	_controls.visible = true
 	_next.visible = true
-	_skip.text = Controls.text("End replay ({cancel})" if journey.replaying else "Skip to first people ({cancel})")
 	_track.queue_redraw()
 
 
@@ -388,7 +320,6 @@ func arrived(yes: bool) -> void:
 		_told = c
 		_title.text = c["title"]
 		_where.text = Game.sentence(String(c["where"]))
-		_cause.text = c["cause"]
 	_say_words(yes)
 
 
@@ -398,51 +329,40 @@ func passing(yes: bool, title: String, says: String) -> void:
 		_told = {}
 		_title.text = title
 		_where.text = ""
-		_cause.text = says
 	_say_words(yes)
-
-
-# What the camera is passing, in place of where the chapter lies.
-func sight(text: String) -> void:
-	if text != "" and _where.text != text:
-		_where.text = text
-		_where.modulate.a = 0.0
-		create_tween().tween_property(_where, "modulate:a", 1.0, 0.2 if UiMotion.reduced() else 0.7)
+	say(says if yes else "")
 
 
 func _say_words(yes: bool) -> void:
 	_shown_words = yes
 
 
-# Time stands still: go on, or shape the world here.
-func resting() -> void:
-	arrived(true)
-	var c := journey.chapter_now()
-	var kind := int(c["kind"])
-	var looking := journey.replaying
-	_open_to.visible = not looking and journey.can_shape()
-	_open_to.text = OPEN_TO.get(kind, "")
-	_shape.visible = not looking and journey.can_shape()
-	_go.text = "Observe and continue" if not looking else ("Go on" if journey.at < journey._last_replayed() else "Back")
-	_straight.visible = not looking
-	UiMotion.reveal(_choice, Vector2(1.0, 1.0))
-	_controls.visible = false
-	_go.grab_focus.call_deferred()
+# The line to show: it comes once the one before it has been read.
+func say(text: String) -> void:
+	_wanted = text
 
 
-# The tools are out: only the band stays.
-func open_shaping() -> void:
-	visible = true
-	_say_words(false)
-	_choice.visible = false
-	_track_plate.visible = false
-	_track.visible = false
-	_controls.visible = false
-	_clock.visible = false
-	_card.visible = false
-	_jumping.visible = false
-	UiMotion.reveal(_band, Vector2(0.5, 0.0))
-	_sync_band()
+# Whether the line that is wanted is up and has been up long enough to read.
+func read() -> bool:
+	return _cause.text == _wanted and (_wanted == "" or _read_s >= read_time(_wanted))
+
+
+static func read_time(text: String) -> float:
+	return maxf(LEAST_S, READ_S + WORD_S * text.split(" ", false).size())
+
+
+# The picture is cut: what was said of the one before is not carried over.
+func hush() -> void:
+	_wanted = ""
+	_cause.text = ""
+	_line_a = 0.0
+	_cause.modulate.a = 0.0
+	_aside = false
+	_aside_a = 1.0
+
+
+func looking(yes: bool) -> void:
+	_aside = yes
 
 
 # A choice nature leaves open before the first camps (the refuge, the herd, the crossing):
@@ -487,7 +407,6 @@ static func _wrapped(l: Label, text: String) -> Label:
 # --- Every frame ---------------------------------------------------------------------------------
 
 var _track_sig := ""
-var _band_sig := ""
 
 
 func sync() -> void:
@@ -500,16 +419,24 @@ func sync() -> void:
 		_jumping_bar.value = clampf(float(st) / float(total) * 0.88 + pulse, 0.05, 0.98)
 		_jumping_status.text = "Living through the ages (chapter %d of %d) — your planet's history unfolds in full." % [st, total]
 		return
+	var delta := get_process_delta_time()
 	var want := 1.0 if _shown_words else 0.0
-	var step := get_process_delta_time() / (0.25 if UiMotion.reduced() else (0.9 if want > _words_a else 0.35))
+	var step := delta / (0.25 if UiMotion.reduced() else (0.9 if want > _words_a else 0.35))
 	_words_a = move_toward(_words_a, want, step)
-	_words.modulate.a = smoothstep(0.0, 1.0, _words_a)
-	_words.visible = _words_a > 0.0
-	_shade.modulate.a = _words.modulate.a
-	_shade_choice.modulate.a = move_toward(_shade_choice.modulate.a, _choice.modulate.a if _choice.visible else 0.0, step)
-	if journey.mode == LifeJourney.SHAPE:
-		_sync_band()
-		return
+	_head.modulate.a = smoothstep(0.0, 1.0, _words_a)
+	# The line under it: the old one goes once it has been read, then the new one comes.
+	var due: bool = _cause.text != _wanted and (_cause.text == "" or _read_s >= read_time(_cause.text))
+	_line_a = move_toward(_line_a, 0.0 if due or _cause.text == "" else 1.0, delta / (0.2 if UiMotion.reduced() else 0.45))
+	if due and _line_a <= 0.0:
+		_cause.text = _wanted
+		_read_s = 0.0
+	elif _line_a > 0.5 and not journey.paused:
+		_read_s += delta
+	_cause.modulate.a = smoothstep(0.0, 1.0, _line_a)
+	_aside_a = move_toward(_aside_a, 0.0 if _aside else 1.0, delta / (0.25 if UiMotion.reduced() else 0.9))
+	_words.modulate.a = _aside_a
+	_words.visible = maxf(_words_a, _line_a) > 0.0
+	_shade.modulate.a = maxf(_head.modulate.a, _cause.modulate.a) * _aside_a
 	if journey.chapters.is_empty():
 		return
 	var end := journey.end_myr()
@@ -528,56 +455,15 @@ func sync() -> void:
 			_clock.text = clk_str
 	_clock.visible = journey.mode in [LifeJourney.ROUND, LifeJourney.DOWN]
 	_pause.text = Controls.text("Continue ({pause})" if journey.paused else "Pause ({pause})")
+	var ending := "End replay" if journey.replaying else "Skip to first people"
+	_skip.text = ending if journey.paused else Controls.text(ending + " ({cancel})")
+	_menu.visible = journey.paused
 	_faster.text = Controls.text("3× · Slower ({speed_down})" if journey.fast else "Faster · 3× ({speed_up})")
 	_faster.add_theme_color_override("font_color", OpeningLook.GOLD if journey.fast else OpeningLook.IVORY)
 	var track_sig := "%d|%d|%d|%d|%d|%d" % [int(journey.myr * 10.0), journey.at, journey.stage_now(), journey.mode, _hot, hash(journey.chapters)]
 	if track_sig != _track_sig:
 		_track_sig = track_sig
 		_track.queue_redraw()
-
-
-func _sync_band() -> void:
-	var j: Dictionary = main.state.get("journey", {})
-	if j.is_empty():
-		return
-	var out: Dictionary = j.get("outlook", {})
-	var sig := "%d|%d|%d|%s|%s|%d|%d|%s|%s" % [
-		journey.at, int(j.get("edits", 0)), int(j.get("settling", 0)),
-		str(j.get("can_restore", false)), str(j.get("outlook_behind", false)),
-		hash(out), hash(journey.chapter_now()),
-		String(j.get("refusal", "")), str(main.state.get("busy", false))]
-	if sig == _band_sig:
-		return
-	_band_sig = sig
-	var c := journey.chapter_now()
-	_band_title.text = "%s  ·  %s" % [c["title"], ago(journey.end_myr() - float(c["years"]) / 1e6)]
-	_band_back.visible = j.get("can_restore", false)
-	var words := ""
-	var colour := OpeningLook.IVORY
-	var can := true
-	if String(j.get("refusal", "")) != "":
-		words = String(j["refusal"])
-		colour = ShellTheme.LOSS
-	elif int(j.get("edits", 0)) == 0:
-		words = "Time stands still while you work. All that has lived so far stays lived, and what you change can be taken back until time goes on."
-	elif int(j.get("settling", 0)) > 0:
-		words = "The weather is finding its new balance."
-	elif j.get("outlook_behind", false) or not out.get("ready", false):
-		words = "Working out what follows from this."
-	elif not out.get("valid", true):
-		words = String(out.get("reason", "")) + " Change the land again, or take it back."
-		colour = ShellTheme.LOSS
-		can = false
-	else:
-		var changes: PackedStringArray = out.get("changes", PackedStringArray())
-		words = "What this changes: " + " ".join(changes.slice(0, 3)) if not changes.is_empty() else "What lies ahead stays as it was."
-		if String(out.get("note", "")) != "":
-			words += " " + String(out["note"])
-	if _band_says.text != words:
-		_band_says.text = words
-	_band_says.add_theme_color_override("font_color", colour)
-	_band_go.disabled = not can or main.state.get("busy", false)
-	_band_go.tooltip_text = "Waiting for the world to settle or fix the issue shown above before continuing." if _band_go.disabled else "Continue to the next age with these changes."
 
 
 # How long before the first people, in words: their time is where the story is told from.

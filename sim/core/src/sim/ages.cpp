@@ -520,7 +520,7 @@ void plan_chapters(const Simulation &sim, EonPlan &plan, const std::vector<Chapt
         double t = 0.0, mm = 0.0;
         sim.climate().annual_land_at(cell, std::max(0.0, elev[cell] - level), t, mm);
         c.cause = years_text(c.years - of(MilestoneKind::LifeAshore).years) + " after life came ashore, " + percent(c.share) +
-                  " of the land is green. Here, with " + thousands(mm) + " mm of rain and " + fmt("%.0f", t) + " °C a year, it has become " +
+                  " of the land is green. " + thousands(mm) + " mm of rain and " + fmt("%.0f", t) + " °C a year make this " +
                   habitat_words(habitat) + ".";
         finish(std::move(c));
         h.chapters.back().habitat = habitat;
@@ -647,22 +647,18 @@ void plan_chapters(const Simulation &sim, EonPlan &plan, const std::vector<Chapt
             const double change = t.mean_c - rehearsal.mean_c();
             const std::string swing = fmt("%.0f", std::fabs(change)) + " °C";
             const std::string took = "Plants lost " + percent(t.loss) + " of their growth";
-            const std::string soil = "Roots broke rock into soil, and the new soil drew carbon dioxide out of the air: from " +
-                                     thousands(rehearsal.co2_bar() * 1e6) + " to " + thousands(t.co2_bar * 1e6) + " µbar. The planet cooled by " + swing;
+            const std::string cooled = "New soil drew carbon dioxide from the air and the planet cooled " + swing;
             if (t.kind == PressureKind::Ice) {
                 c.title = "The ice comes down";
-                c.cause = soil + ". Ice covered " + percent(t.land.ice_share) + " of the land, up from " + percent(land.ice_share) + ". " + took +
-                          ", and life drew back to the ground that stayed mild.";
+                c.cause = cooled + ". Ice spread to " + percent(t.land.ice_share) + " of the land. " + took + ".";
             } else if (t.kind == PressureKind::Drought) {
                 c.title = "The rains fall short";
-                c.cause = soil + ", and cool air carries less water: rain over the land fell by " +
-                          percent(1.0 - t.land.rain_mean_mm / std::max(1.0, land.rain_mean_mm)) + ". " + took +
-                          ", and life drew back to the ground that was still watered.";
+                c.cause = cooled + ". Rain over land fell " + percent(1.0 - t.land.rain_mean_mm / std::max(1.0, land.rain_mean_mm)) +
+                          ". " + took + ".";
             } else {
                 c.title = "The wandering sky";
                 c.cause = std::string(sim.fate().has_moon() ? "The small moon could not hold the planet steady" : "With no moon to hold it, the planet tipped") +
-                          ": its tilt strayed by " + fmt("%.0f", std::fabs(sim.tilt_wander_at(t.years))) + "°, and every climate belt moved with it. " + took +
-                          ", and what lived had to follow the rain.";
+                          ": its tilt strayed " + fmt("%.0f", std::fabs(sim.tilt_wander_at(t.years))) + "°. " + took + ".";
             }
             finish(std::move(c));
         }

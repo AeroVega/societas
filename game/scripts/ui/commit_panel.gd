@@ -1,6 +1,5 @@
 # "Begin the age of life" (sprint 5): before the player commits, what is set from then on
-# (SimCore.preview_commit) and what stays theirs to shape on the way to the first people. The way
-# on leads to where those people will begin, chosen by the player or left to nature; then "Before
+# (SimCore.preview_commit). The way on leads to where those people will begin, chosen by the player or left to nature; then "Before
 # the age of life" is saved and the ages begin (main.gd: begin_age_of_life).
 class_name CommitPanel
 extends Control
@@ -61,7 +60,7 @@ func _fill() -> void:
 	ShellTheme.empty(_foot)
 	_box.add_child(ShellTheme.label("Begin the age of life", ShellTheme.TITLE, ShellTheme.GOLD_TITLE, ShellTheme.display()))
 	_box.add_child(GildedOrnament.divider("arc"))
-	_box.add_child(ShellPage.para("Billions of years pass, and life takes hold of the world you made. You fly through them, and time stops at each great change: go on, or shape the land for what comes next."))
+	_box.add_child(ShellPage.para("Billions of years pass, and life takes hold of the world you made. You fly through them, as one continuous film. Pause it, or skip to the first people, whenever you like."))
 	var ready: bool = preview.get("ready", false)
 	if not ready:
 		_box.add_child(ShellPage.para("Not yet: " + String(preview.get("reason", "")), ShellTheme.LOSS))
@@ -86,8 +85,7 @@ func _fill() -> void:
 	var after := Control.new()
 	after.custom_minimum_size.y = 8
 	_box.add_child(after)
-	_box.add_child(UiTheme.heading("Still yours at every stop"))
-	_box.add_child(ShellPage.small("Land, rivers, coasts, soils and the weather of a region, until the first people come. What you change decides where life spreads and where they begin. You can also change nothing, or go straight to the first people."))
+	_box.add_child(ShellPage.small("Your land, rivers, coasts and climate decide where life spreads and where people begin. To change them, do it before you begin."))
 	_box.add_child(ShellPage.small("The save “Before the age of life” keeps this world as it is now, so you can come back and begin again."))
 	_foot.add_child(ShellTheme.button("Keep building", func(): close()))
 	var nature := ShellTheme.button("Leave it to nature", _confirm)

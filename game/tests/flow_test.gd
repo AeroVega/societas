@@ -2558,8 +2558,8 @@ func _check_river_meanders() -> void:
 
 
 # The journey through the ages (scripts/life): it is the simulation's own chapters, it can be
-# paused, sped up and skipped; at a chapter the world can be shaped with what that age allows, put
-# back, saved and loaded; the first people come at the end of it.
+# paused, sped up and skipped, it runs on by itself once a chapter's words have been read, it can be
+# saved and loaded; the first people come at the end of it.
 func _the_ages(tilt: float) -> void:
 	var j: LifeJourney = main.journey
 	await _wait_for(func(): return j.mode == LifeJourney.DOWN, 60.0)
@@ -2585,8 +2585,7 @@ func _the_ages(tilt: float) -> void:
 	_check(main.globe.film_eon >= main.state["eon"]["commit_years"] / 1e6 - 0.01, "the journey moves the age the globe shows")
 	await _to_chapter(1)
 	_check(j.at == 1 and j.stage_now() == 1 and float(main.state["time_years"]) == float(chapters[1]["years"]), "skipping ahead comes to rest at the first life, and the simulation stands there too")
-	_check(j.hud._title.text == chapters[1]["title"] and j.hud._cause.text == chapters[1]["cause"], "which has its name and its cause")
-	_check(j.hud._go.is_visible_in_tree() and j.hud._shape.is_visible_in_tree() and j.hud._straight.is_visible_in_tree(), "and offers to go on, or to shape this age")
+	_check(await _wait_for(func(): return j.hud._cause.text == chapters[1]["cause"], 20.0) and j.hud._title.text == chapters[1]["title"], "which has its name and its cause")
 	_check(await _wait_for(func(): return j.stage.covers(), 20.0), "it is seen from close by, in a scene that fills the picture")
 	_cut_is_clean("in the close view")
 	var size: Vector2i = main.get_window().size
@@ -2594,88 +2593,83 @@ func _the_ages(tilt: float) -> void:
 	await _wait_for(func(): return j.stage._port.size == main.get_window().size, 2.0)
 	_check(j.stage._port.size == main.get_window().size and j.stage.covers(), "which goes with the window when that changes")
 	main.get_window().size = size
+	# Paused, it stays, for as long as the player likes. (Paused before the close views are built: on a
+	# slow machine that takes longer than the film waits, and it would have gone on.)
+	j.toggle_pause()
 	await _close_views()
-	# Time stands still, whatever is asked of it, and the great settings stay as they were.
+	# Time stands still in the simulation whatever is asked.
 	main.set_paused(false)
 	main.set_speed(100)
 	main.sim.set_params({"axial_tilt_deg": tilt + 10.0})
+	j._looked = LifeJourney.LOOK_S - 0.01
 	await tree.create_timer(0.5).timeout
+	_check(j.paused and j.mode == LifeJourney.REST and j.at == 1 and j.hud._menu.is_visible_in_tree(), "a paused chapter stays, with the way to the menu")
 	_check(float(main.state["time_years"]) == float(chapters[1]["years"]) and main.state["params"]["axial_tilt_deg"] == tilt, "time stands still there, and the planet's settings are locked")
-	# The tools of the age.
-	j.shape()
-	await tree.process_frame
-	_check(j.mode == LifeJourney.SHAPE and main.ui.visible and not j.playing and j.hud._band.visible, "shaping brings the instruments back")
-	_check(await _wait_for(func(): return not j.stage.active(), 5.0), "and the planet itself, where the close view was")
-	_cut_is_clean("among the tools")
-	_check(main.hand.can_use("raise") and main.hand.can_use("river") and not main.hand.can_use("moon") and not main.hand.can_use("push"),
-		"with the tools this age allows, and no others")
-	_check(main.hand.why_not("moon").contains("life"), "and says why: " + main.hand.why_not("moon"))
+	# A line is not replaced before it has been read.
+	var line: String = j.hud._cause.text
+	j.hud.hush()
+	j.hud.say(line)
+	await _wait_for(func(): return j.hud._cause.text == line and j.hud._line_a >= 1.0, 5.0)
+	_check(not j.hud.read() and LifeHud.read_time(line) >= LifeHud.LEAST_S, "a new line is not yet read (%.1f s for it)" % LifeHud.read_time(line))
+	# Not paused, it goes on by itself once the words have been read and the land looked at.
+	j.toggle_pause()
+	j.hud._read_s = LifeHud.read_time(line)
+	await tree.create_timer(0.3).timeout
+	_check(j.hud._aside and j.mode == LifeJourney.REST, "read, the words step aside and the land is left to be seen")
+	j._looked = LifeJourney.LOOK_S - 0.1
+	_check(await _wait_for(func(): return j.mode == LifeJourney.ROUND or j.at == 2, 5.0), "and then the film goes on by itself")
+	_check(not main.ui.visible and j.playing, "without the instruments coming back")
+	# (A world saved while an age could still be shaped carries its changes: they are kept, through a load too.)
 	var spot := _quiet_land(chapters)
 	var cell: int = main.sim.cell_at(spot)
 	var before: float = main.sim.cell_info(cell)["elevation_m"]
+	await _to_chapter(2)
+	j.toggle_pause()
 	main.sim.brush(0, spot, 400.0, 900.0)
-	await _wait_for(func(): return int(main.state["journey"]["edits"]) > 0, 20.0)
-	_check(main.sim.cell_info(cell)["elevation_m"] > before + 200.0 and main.state["journey"]["can_restore"], "the land rises, and can be put back")
-	_check(await _wait_for(func(): return main.state["journey"].get("outlook", {}).get("ready", false) and not main.state["journey"]["outlook_behind"], 90.0), "what follows from it is worked out")
-	j.restore()
-	await _wait_for(func(): return int(main.state["journey"]["edits"]) == 0 and not main.state.get("busy", false), 30.0)
-	_check(absf(main.sim.cell_info(cell)["elevation_m"] - before) < 0.01 and not main.state["journey"]["can_restore"], "as it was, in one step")
-	main.sim.brush(0, spot, 400.0, 900.0)
-	await _wait_for(func(): return int(main.state["journey"]["edits"]) > 0, 20.0)
+	_check(await _wait_for(func(): return int(main.state["journey"]["edits"]) > 0, 20.0), "a change from an older save is in the world")
 	var raised: float = main.sim.cell_info(cell)["elevation_m"]
-	# Saved and loaded in the middle of it.
 	var saves: int = main.state.get("saves_done", 0)
 	main.save_to_slot("flow_test")
 	await _wait_for(func(): return main.state.get("saves_done", 0) > saves)
+	# Skipped from the middle of a close view, which ends before the chapter comes to rest.
 	j.go_on()
-	# Skipped from the middle of its close view, which ends before the chapter comes to rest.
 	await _wait_for(func():
 		if j.mode == LifeJourney.ROUND:
 			j.t = maxf(j.t, float(j._round["leave"]))
-		return j.mode == LifeJourney.DOWN and j.at == 2, 60.0)
-	if not UiMotion.reduced():
+		return j.mode == LifeJourney.DOWN and j.at == 3, 60.0)
+	if float(j.passage["close"]) >= 0.0 and not UiMotion.reduced():
 		j.t = float(j.passage["close"]) + 3.0
 		_check(await _wait_for(func(): return j.stage.covers(), 20.0), "a close view opens on the way down, too")
+		_check(await _wait_for(func(): return j.hud._cause.text != "" and j.hud._cause.text == j.stage.caption and j.hud._cause.modulate.a > 0.0, 8.0),
+			"with its line on the screen before the chapter's name has come")
 		_cut_is_clean("on the way down")
-	await _to_chapter(2)
-	_check(not j.stage.covers(), "and skipping leaves it for the land it is about")
+	await _to_chapter(3)
 	_cut_is_clean("after a skip")
-	var now: Array = main.state["eon"]["chapters"]
-	_check(j.stage_now() == 2 and now[0] == chapters[0] and now[1]["place"] == chapters[1]["place"] and now[1]["years"] == chapters[1]["years"],
-		"and on to the next chapter: what has been lived through stays as it was")
 	_check(main.sim.cell_info(cell)["elevation_m"] > before + 100.0, "and what was changed stays changed")
-	# Straight on from among the tools: the rest is lived through without a stop.
-	j.shape()
-	await tree.process_frame
-	j.straight_to_people()
-	_check(await _wait_for(func(): return main.name_dialog.is_open, 60.0) and main.locked(), "from the tools the way straight to the first people is open")
-	var lived: Array = main.state["eon"]["chapters"]
-	_check(lived.slice(0, 3) == now.slice(0, 3) and main.state["society"]["peoples"].size() == 1, "past every chapter between, with what was lived through kept, and one people at its end")
-	_check(int(main.state["society"]["peoples"][0]["groups"]) == int(main.state["society"]["group_count"]), "whose camps are counted from the first moment")
 	main.load_slot("flow_test")
-	await _wait_for(func(): return main.state.has("journey") and j.stage_now() == 1 and j.mode == LifeJourney.REST, 60.0)
-	_check(j.at == 1 and j.stage_now() == 1 and absf(main.sim.cell_info(cell)["elevation_m"] - raised) < 0.01 and int(main.state["journey"]["edits"]) > 0,
-		"a save made while shaping opens at that chapter, with what was changed")
-	await _wait_for(func(): return j.stage.covers(), 20.0)
-	_cut_is_clean("in the close view of a loaded game")
+	await _wait_for(func(): return main.state.has("journey") and j.stage_now() == 2 and j.mode == LifeJourney.REST, 60.0)
+	_check(j.at == 2 and absf(main.sim.cell_info(cell)["elevation_m"] - raised) < 0.01 and int(main.state["journey"]["edits"]) > 0,
+		"a save opens at its chapter, with what was in it")
+	await _wait_for(func(): return j.stage.covers() or not j.stage.active(), 20.0)
+	j.toggle_pause()
 	main.load_slot("flow_test")
 	await tree.process_frame
-	await _wait_for(func(): return main.state.has("journey") and j.stage_now() == 1 and j.mode == LifeJourney.REST and j.stage.covers(), 60.0)
-	_check(j.stage.covers() and j.mode == LifeJourney.REST, "and can be loaded again from in there")
-	_cut_is_clean("when loaded from a close view")
-	# Put back, the world goes on as if nothing had been done to it (the picker's promise is checked below).
-	j.restore()
-	await _wait_for(func(): return int(main.state["journey"]["edits"]) == 0 and not main.state.get("busy", false), 30.0)
-	_check(absf(main.sim.cell_info(cell)["elevation_m"] - before) < 0.01, "and can still be put back")
+	await _wait_for(func(): return main.state.has("journey") and j.stage_now() == 2 and j.mode == LifeJourney.REST, 60.0)
+	_check(not j.paused, "a film loaded from a pause is running")
+	_cut_is_clean("when loaded again")
+	# Saved changes that left no way on are taken back, and the film goes on.
+	j._turned_back()
+	_check(await _wait_for(func(): return int(main.state["journey"]["edits"]) == 0 and not main.state.get("busy", false), 30.0)
+		and absf(main.sim.cell_info(cell)["elevation_m"] - before) < 0.01 and j.mode == LifeJourney.REST, "changes that leave no way on are put back")
+	_check(await _wait_for(func(): return j.hud._cause.text == j._turned, 20.0), "and the line says so")
 	j.go_on()
-	await _to_chapter(2)
-	_check(main.state["eon"]["chapters"] == chapters, "after which the chapters are the ones first planned")
+	await _to_chapter(3)
 	# A look back asks nothing of the simulation.
 	var version: int = main.state["journey"]["stage"]
 	j.replay(1)
 	_check(j.replaying and j.playing, "a chapter can be seen again")
 	await _to_chapter(1)
-	_check(j.at == 1 and main.state["journey"]["stage"] == version and not j.hud._shape.is_visible_in_tree(), "while the world stays where it stands")
+	_check(j.at == 1 and main.state["journey"]["stage"] == version, "while the world stays where it stands")
 	_check(await _wait_for(func(): return j.stage.covers(), 20.0), "with its close view")
 	# With less motion too, a close view that is over before the chapter comes to rest is seen: as a still, first.
 	var moves: bool = Game.settings.get("reduce_motion", false)
@@ -2688,15 +2682,14 @@ func _the_ages(tilt: float) -> void:
 	_check(not j.stage.covers() and j.stage.shown() == 0.0, "and then the chapter comes to rest")
 	Game.settings["reduce_motion"] = moves
 	j.go_on()
+	await _to_chapter(3)
+	j.go_on()
 	await _wait_for(func(): return j.mode == LifeJourney.REST and not j.replaying and j._dip == 0, 20.0)
-	_check(j.at == 2 and not j.replaying and j.hud._shape.is_visible_in_tree(), "and the journey is taken up again")
-	for i in range(3, main.state["eon"]["chapters"].size() - 1):
-		# The first of them as a reader who asked for less motion goes, and from among the tools.
+	_check(j.at == 3 and not j.replaying, "and the journey is taken up again")
+	for i in range(4, main.state["eon"]["chapters"].size() - 1):
+		# The first of them as a reader who asked for less motion goes.
 		var calm: bool = Game.settings.get("reduce_motion", false)
-		Game.settings["reduce_motion"] = calm or i == 3
-		if i == 3:
-			j.shape()
-			await tree.process_frame
+		Game.settings["reduce_motion"] = calm or i == 4
 		j.go_on()
 		await _to_chapter(i)
 		_check(j.at == i and j.hud._title.text == j.chapters[i]["title"], "on to %s, by its name" % j.chapters[i]["title"])
@@ -2708,6 +2701,8 @@ func _the_ages(tilt: float) -> void:
 	await _wait_for(func(): return j.mode == LifeJourney.DOWN and j.at == main.state["eon"]["chapters"].size() - 1, 60.0)
 	_check(main.locked() and not main.in_ages(), "the first people are there")
 	j.t = float(j.passage["seconds"]) - 0.1
+	_check(await _wait_for(func(): return j.mode == LifeJourney.REST, 10.0) and j.before_people() == false, "their land is held, with what they have on it")
+	j.go_on()
 	await _wait_for(func(): return j.mode == LifeJourney.ASK or main.name_dialog.is_open, 10.0)
 	var offered: Array = j._offers.map(func(o): return o[0])
 	print("    left open by nature: ", offered)
@@ -2811,8 +2806,10 @@ func _laid_out(n: Node) -> int:
 func _to_chapter(i: int) -> void:
 	var j: LifeJourney = main.journey
 	await _wait_for(func():
+		if j.mode == LifeJourney.REST and j._dip == 0 and j.at == i:
+			return true
 		j.skip()
-		return j.mode == LifeJourney.REST and j._dip == 0 and j.at == i, 120.0)
+		return false, 120.0)
 	# The way down to it was laid over the land as it is drawn: the eye never comes near the ground.
 	var flight: LifeFlight = j.passage["flight"]
 	var low := INF

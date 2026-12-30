@@ -4,6 +4,7 @@ Completed sprint reports and capture archives are retired once their behavior li
 
 ## Active plans and design libraries
 
+- [Let Life Unfold](let-life-unfold.md): the Age of Life as one continuous film, with timings, limits and what awaits the owner's judgement.
 - [When the rain stops](when-the-rain-stops.md) proposes a future sprint on prosperity and dependence, followed by local memory, pacing and physical feedback.
 
 - [December 29 blind playtest](december-29-blind-playtest-plan.md) sets out five sprints, starting with guided first steps.

@@ -651,9 +651,9 @@ func _fill_help() -> void:
 		["Powers in the age of life" if in_people else "Shaping the planet", slots if in_people else building],
 		["Shaping the planet" if in_people else "Powers in the age of life", building if in_people else slots],
 		["The journey through the ages", [
-			[Controls.key("pause"), "Pause, or continue when time has stopped"],
+			[Controls.key("pause"), "Pause or continue"],
 			["%s / %s" % [Controls.key("speed_up"), Controls.key("speed_down")], "Faster (3×), or back to 1×"],
-			[Controls.key("cancel"), "Skip the sequence"],
+			[Controls.key("cancel"), "Skip the sequence (the menu, while paused)"],
 		]],
 	]
 	var shown := 0
@@ -915,13 +915,6 @@ func _sync_part(state: Dictionary) -> void:
 		part2.update(state)
 		main.history_panel.refresh()
 		main.chronicles_panel.refresh()
-
-
-# The tools come out in the ages of life, on the page that suits the chapter best. What it leaves
-# open, and why the rest is not, is on the toolbox's pages.
-func on_age_opened(page: String) -> void:
-	_sync_part(_state)
-	toolbox.show_page(page)
 
 
 func on_part2_started() -> void:

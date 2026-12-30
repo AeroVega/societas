@@ -2068,8 +2068,7 @@ func _update_sun() -> void:
 	# A light to work by: with a tool in the hand the shown sun comes round to the
 	# upper left of the view, so the ground under the pointer can be read at any
 	# hour. The simulated sun is untouched, and the shown one goes back after.
-	# In the ages of life the hour never changes, so it stays while an age is shaped.
-	var at_work: bool = hand.tool != "" or (journey != null and journey.mode == LifeJourney.SHAPE)
+	var at_work: bool = hand.tool != ""
 	_work_light = move_toward(_work_light, 1.0 if at_work else 0.0, delta / (0.01 if Game.settings.reduce_motion else 0.8))
 	if _work_light > 0.0 and sun_hold == Vector3.ZERO:
 		var b := rig.camera.global_transform.basis
