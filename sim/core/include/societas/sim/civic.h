@@ -151,6 +151,8 @@ constexpr uint32_t kSeenFurnaceLit = 1u << 8;
 constexpr int kSeenSick = 9;                    // two bits from here: sickness this year, 0 (none) to 3
 constexpr uint32_t kSeenShut = 1u << 11;
 constexpr uint32_t kSeenTending = 1u << 12;
+constexpr uint32_t kSeenLiftTurns = 1u << 13;   // lifting wheels and sweeps at work
+constexpr uint32_t kSeenPumpTurns = 1u << 14;   // mine pumps at work
 uint32_t seen(const Group &g, double now);
 
 }  // namespace civic

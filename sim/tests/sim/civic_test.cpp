@@ -427,6 +427,7 @@ TEST_CASE("phase 7: the view is told what shows of a village's water, power and 
     g.civics.drive = civic::Power::Wind;
     g.civics.sick = 0.15f;
     g.civics.shut_until = 101.0;
+    g.civics.lift = 0.6f;
     uint32_t v = civic::seen(g, 100.0);
     CHECK((v & civic::kSeenWindTurns) != 0u);
     CHECK((v & civic::kSeenWaterTurns) == 0u);
@@ -436,6 +437,8 @@ TEST_CASE("phase 7: the view is told what shows of a village's water, power and 
     CHECK((v & civic::kSeenFurnaceLit) == 0u);   // no heat: cold, with no smoke
     CHECK(((v >> civic::kSeenSick) & 3u) == 2u);
     CHECK((v & civic::kSeenShut) != 0u);
+    CHECK((v & civic::kSeenLiftTurns) != 0u);
+    CHECK((v & civic::kSeenPumpTurns) == 0u);
     // A mill that stands still does not turn, and gates open again.
     g.civics.power = 0.0f;
     v = civic::seen(g, 102.0);

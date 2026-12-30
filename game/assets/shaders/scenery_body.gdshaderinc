@@ -394,7 +394,7 @@ void vertex() {
 			VERTEX.y -= v_age * 1.4;
 			VERTEX.y *= 1.0 - 0.45 * v_age;
 		}
-		// (COLOR.b is the motion's parameter: see civic_meshes.gd.)
+		// (COLOR.b is the motion's parameter: see civic_works.py.)
 		vec3 face = NORMAL;
 		if ((v_flags & SPIN) != 0 && sway > 0.0) {
 			float a = t * 0.9 + v_seed * 6.283;

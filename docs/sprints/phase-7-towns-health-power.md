@@ -64,18 +64,25 @@ Save version 69. Version 68 saves load. Ten practices join the web, and the rule
 | Kilns and furnaces, pumps | A furnace burns wood or coal and goes cold without it. A pump wins back part of a deep vein. |
 
 The village's **Details** tab says what its water, sickness and power are doing, and why a mill stands
-idle. The streets show it too ([`civic_meshes.gd`](../../game/scripts/civic_meshes.gd)):
+idle. The streets show it too, with models built in Blender
+([`civic_works.py`](../../game/assets/art/src/civic_works.py)):
 
 | Seen | When |
 | --- | --- |
 | A water mill in the shallows, a windmill past the end of a street | The practice is in use. The wheel or sails turn only while the mill is working, and stop while time is stopped or with reduced motion. |
+| A lifting wheel in the river, or a well sweep by other water | Water lifting is in use. |
+| A pump at a street end | Pumps are in use. Lifting wheels and pumps turn while they work. |
 | Dug wells on the verges, up to six | Wells are in use; more as more are dug. |
 | Stone drains along the main streets, a roofed spring house | Drains or guarded springs are in use and in repair. |
-| Kilns past the street ends | Furnaces are in use. A lit one has a red mouth and rising smoke. |
-| Red cloths on poles by homes, and a white awning apart where the sick are tended | Sickness this year; more cloths the worse it is. |
+| Kilns and a tall furnace past the street ends | Furnaces are in use. A lit one glows and smokes. |
+| Red cloths on poles by homes, and an awning apart where the sick are tended | Sickness this year; more cloths the worse it is. |
 | Bars across the roads out | The gates are shut. |
 
-A piece that would stand in water, on too steep a slope or through a building is left out, as other
+The counting, credit and rule practices of Phase 6, which had nothing to see, now have a piece near the square
+or the edge of town: a tally post, calendar stones, a frame of knotted cords, a scribes' house, scales, a shell
+stall, a mint, a lending house, a memory keepers' circle, a school, a law stone and star stones by the shore.
+
+A piece that would stand in water or on too steep a slope is left out, as other
 scenery is, so a particular village can lack one.
 
 No step unlocks a town. A village grows or not from food, water, hands and sickness as before.
@@ -151,8 +158,8 @@ On Windows, December 30, 2026.
   more numerous outbreaks, and furnaces and shut gates are much rarer. Unwatched land already grew several
   times faster before this phase (25.0 against 7.2 million at year 1000 in seed 7), which is unchanged.
 - Lifting wheels and pumps are rare.
-- The new pieces are simple models built in code, not sculpted in Blender. Lifting wheels and pumps have
-  none. Nobody is drawn working at a well or a kiln.
+- The pieces do not yet keep clear of every other piece of scenery, so two can touch.
+- Nobody is drawn working at a well, a kiln or a school.
 - No person has play-tested the pacing.
 
 ## Playtest

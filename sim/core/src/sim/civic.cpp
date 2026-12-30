@@ -151,6 +151,8 @@ uint32_t seen(const Group &g, double now) {
     v |= sick << kSeenSick;
     if (gates_shut(g, now)) v |= kSeenShut;
     if (g.culture.uses(kTending)) v |= kSeenTending;
+    if (c.lift >= 0.15f) v |= kSeenLiftTurns;
+    if (c.pump >= 0.15f) v |= kSeenPumpTurns;
     return v;
 }
 

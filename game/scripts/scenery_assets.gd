@@ -36,7 +36,7 @@ const FAMILIES := {
 	"river_craft": "rivers",
 	"early": "early",
 	# Knowledge travels: what a people does, believes and how it decides (places_view.gd _culture).
-	"defences": "culture", "works": "culture", "shrines": "culture", "seats": "culture",
+	"defences": "culture", "works": "culture", "civicworks": "culture", "shrines": "culture", "seats": "culture",
 	# Built From Every Age: structures by purpose across the ages (structure_catalogue.gd, places_view.gd _signatures).
 	"dwellings": "structures", "industry": "structures", "farmsteads": "structures", "civic": "structures",
 	"faith": "structures", "commerce": "structures", "care": "structures", "forts": "structures",
@@ -78,8 +78,6 @@ static func load_all() -> void:
 # Loads one more family; true once all are in.
 static func load_next() -> bool:
 	if _next >= FAMILIES.size():
-		if not _meshes.has("civicworks/well/LOD0"):
-			_meshes.merge(CivicMeshes.all())   # made in code, not loaded (civic_meshes.gd)
 		return true
 	var family: String = FAMILIES.keys()[_next]
 	_next += 1

@@ -18,7 +18,7 @@ const int CLEARABLE = 32;
 const int BOB = 64;
 const int SWAY = 128;
 const int DECIDUOUS = 256;
-const int SPIN = 512;         // a mill's wheel or sails turning (civic_meshes.gd)
+const int SPIN = 512;         // a mill's wheel or sails turning (civic_works.py)
 const int SMOKE = 1024;       // a lit kiln's puffs rising
 const int FOOD = 2048;
 const int LANTERN = 4096;   // tested under kind == 3 only (A Living Town's lanterns)
