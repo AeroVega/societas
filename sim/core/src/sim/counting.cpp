@@ -163,7 +163,14 @@ void settle(Ctx &x) {
     for (Debt &d : a.debts) {
         if (d.state != DebtState::Owing || x.now < d.due_years) continue;
         Group *from = s.group(d.creditor), *to = s.group(d.debtor);
-        if (!to || to->population <= 0.0 || !from || from->population <= 0.0) {
+        if (!from || from->population <= 0.0) {
+            // Nobody left to repay: the loan lapses, and that is no mark against the borrower.
+            close_debt(x, d, DebtState::Defaulted);
+            ++a.defaulted;
+            a.food_lost += std::max(0.0, d.owed - d.repaid);
+            continue;
+        }
+        if (!to || to->population <= 0.0) {
             broken(x, d, from, to);
             continue;
         }

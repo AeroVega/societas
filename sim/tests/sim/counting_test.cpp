@@ -218,6 +218,17 @@ TEST_CASE("phase 6: a loan not repaid is lost to the lender, told, and remembere
     CHECK(t.s.accounts.made == 1);
 }
 
+TEST_CASE("phase 6: a loan whose lender has died out lapses without marking the borrower") {
+    Loan t;
+    t.season(0.0);
+    REQUIRE(t.s.accounts.debts.size() == 1);
+    const float standing = t.s.groups[1].culture.standing;
+    t.s.groups[0].population = 0.0;
+    t.season(1.0);
+    CHECK(t.s.accounts.debts.front().state == counting::DebtState::Defaulted);
+    CHECK(t.s.groups[1].culture.standing >= standing);
+}
+
 TEST_CASE("phase 6: keepers come from the fields") {
     Land l;
     SocietyWorld w;
