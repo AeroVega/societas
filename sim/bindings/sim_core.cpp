@@ -19,6 +19,7 @@
 #include <godot_cpp/variant/packed_vector3_array.hpp>
 #include <godot_cpp/variant/utility_functions.hpp>
 
+#include "societas/sim/street_life.h"
 #include "societas/sim/carved.h"
 #include "societas/sim/globe_mesh.h"
 #include "societas/sim/knowledge.h"
@@ -363,6 +364,13 @@ void SimCore::_bind_methods() {
     ClassDB::bind_method(D_METHOD("get_groups"), &SimCore::get_groups);
     ClassDB::bind_method(D_METHOD("get_group", "id"), &SimCore::get_group);
     ClassDB::bind_method(D_METHOD("get_group_exposure", "id"), &SimCore::get_group_exposure);
+    ClassDB::bind_method(D_METHOD("get_street_readings", "ids"), &SimCore::get_street_readings);
+    ClassDB::bind_method(D_METHOD("set_street_folk", "site", "ground_r", "routes", "actors", "now", "at_once"),
+                         &SimCore::set_street_folk);
+    ClassDB::bind_method(D_METHOD("step_street_folk", "mesh", "now", "planet_km", "biome", "eye", "planes", "turn_margin",
+                                  "anchor"),
+                         &SimCore::step_street_folk);
+    ClassDB::bind_method(D_METHOD("street_folk_at", "now"), &SimCore::street_folk_at);
     ClassDB::bind_method(D_METHOD("get_trouble_groups"), &SimCore::get_trouble_groups);
     ClassDB::bind_method(D_METHOD("get_drifting_groups"), &SimCore::get_drifting_groups);
     ClassDB::bind_method(D_METHOD("get_land_use"), &SimCore::get_land_use);
@@ -4268,6 +4276,32 @@ Dictionary SimCore::get_group(int id) const {
     return {};
 }
 
+Dictionary SimCore::get_street_readings(const PackedInt32Array &ids) const {
+    const std::shared_ptr<const core::Snapshot> snap = current_snapshot();
+    const core::Snapshot &s = *snap;
+    Dictionary out;
+    if (!s.has_planet) return out;
+    for (size_t i = 0; i < s.society.groups.size(); ++i) {
+        const core::Group &g = s.society.groups[i];
+        if (!ids.has(g.id)) continue;
+        const bool river = i < s.river_homes.size() && s.river_homes[i];
+        const core::street::Reading r = core::street::read(s.society, g, river, s.era_years);
+        Dictionary d;
+        d["condition"] = static_cast<int>(r.condition);
+        d["cause"] = static_cast<int>(r.cause);
+        d["strength"] = r.strength;
+        d["since_years"] = r.since_years;
+        d["short_of_food"] = r.short_of_food;
+        d["hungry"] = r.hungry;
+        d["dry"] = r.dry;
+        d["high_water"] = r.high_water;
+        d["harvest"] = r.harvest;
+        d["crop"] = r.crop;
+        out[g.id] = d;
+    }
+    return out;
+}
+
 Dictionary SimCore::get_group_exposure(int id) const {
     const std::shared_ptr<const core::Snapshot> snap = current_snapshot();
     const core::Snapshot &s = *snap;
@@ -4417,7 +4451,10 @@ Array SimCore::get_groups_for_layout(const PackedInt32Array &ids) const {
         const size_t idx = it->second;
         const core::Group &g = so.groups[idx];
         Dictionary entry;
-        entry[K.group] = group_to_dict(s, idx, g, missions);
+        Dictionary told = group_to_dict(s, idx, g, missions);
+        const core::street::StormHomes torn = core::street::storm_homes(so, g, s.era_years);
+        if (torn.share > 0.0) told["storm_homes"] = Vector3(torn.share, torn.season, torn.storm % 100000u);
+        entry[K.group] = told;
         entry[K.activity] = g.survival.mobile() ? Dictionary() : town_activity_to_dict(g);
         out.push_back(entry);
     }

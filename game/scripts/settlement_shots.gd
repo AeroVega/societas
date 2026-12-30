@@ -19,6 +19,7 @@
 # over the community "for": id, or the first with "trouble": kind) and pictures the comparison as the game frames it.
 # "animal": a species' id looks at its nearest herd, and "lens" narrows the view so many times.
 # "cost": seconds, measures frames with the animals and without them instead of taking a picture.
+# "until": the world runs on to that year first. "film" with "speed" lets it run on, at that speed, meanwhile.
 # "film": seconds and "to": {km, heading, tilt} film a move from the view to that pose, 30 pictures a second.
 # With "auto_tilt" the camera tips as the wheel would tip it.
 # A "trouble" without a forecast is a place like any other.
@@ -214,9 +215,9 @@ func _lapse(v: Dictionary) -> void:
 
 
 # Runs the world on, for another season or a later age of the same places.
-func _advance(years: float, keep: String) -> bool:
+func _advance(years: float, keep: String, by_season := false) -> bool:
 	var until := float(main.state.get("era_years", 0.0)) + years
-	var fast := years > 4.0
+	var fast := years > 4.0 and not by_season
 	var developer: bool = Game.settings.developer_mode
 	if fast:   # decades at Chronicles' own speed would take most of an hour
 		await _uncap()
@@ -255,6 +256,8 @@ func _shots(views_path: String, save_name: String, only: String) -> int:
 		if v.has("forecast"):
 			await _forecast_shot(v)
 			continue
+		if v.has("until") and float(v["until"]) > float(main.state.get("era_years", 0.0)) and not await _advance(float(v["until"]) - float(main.state.get("era_years", 0.0)), "", true):
+			return 1
 		var at := _place_of(v) if not v.has("animal") else await _animal_of(v)
 		if at == Vector3.ZERO:
 			printerr("settlement shots: no place for ", v["name"])
@@ -344,6 +347,9 @@ func _shots(views_path: String, save_name: String, only: String) -> int:
 			await _lapse(v)
 		else:
 			await _picture(String(v["name"]))
+			if v.has("group"):
+				var street: StreetLife = main.society_view.town_activity.street
+				print("STREET %s shows %d: %s, %d people, set in %.1f ms" % [v["name"], street.focus, str(street.reading), street.folk, street.set_ms])
 			print("VIEW ", v["name"], " ", ViewLine.of(main))      # to go there again: the developer panel and the flash check read it
 	return 0
 
@@ -423,6 +429,11 @@ func _film(v: Dictionary, at: Vector3) -> void:
 	var to: Dictionary = v.duplicate()
 	to.merge(v.get("to", {}), true)
 	var count := int(float(v["film"]) * 30.0)
+	var street: StreetLife = main.society_view.town_activity.street
+	street.start_over()   # the same people at the same steps in every run
+	if v.has("speed"):    # the world runs on meanwhile
+		main.sim.set_speed(int(v["speed"]))
+		main.set_paused(false)
 	for i in count:
 		await tree.process_frame
 		var u := smoothstep(0.0, 1.0, i / float(count - 1))
@@ -436,9 +447,11 @@ func _film(v: Dictionary, at: Vector3) -> void:
 		main.flow_time += 1.0 / 30.0
 		main.air.film_step = 1.0 / 30.0
 		main.wildlife.drive = 1.0 / 30.0
+		main.society_view.town_activity.drive = 1.0 / 30.0
 		await RenderingServer.frame_post_draw
 		main.air.film_step = 0.0
 		main.wildlife.drive = 0.0
+		main.society_view.town_activity.drive = 0.0
 		var img: Image = main.get_viewport().get_texture().get_image()
 		if img.get_width() != WIDTH or img.get_height() != HEIGHT:
 			img.resize(WIDTH, HEIGHT, Image.INTERPOLATE_LANCZOS)
@@ -447,18 +460,30 @@ func _film(v: Dictionary, at: Vector3) -> void:
 			await tree.process_frame   # the land goes on loading between two pictures, as it would in play
 	main.air.film_step = -1.0
 	main.wildlife.drive = -1.0
+	main.society_view.town_activity.drive = -1.0
+	if v.has("speed"):
+		main.set_paused(true)
+	print("STREET %s shows %d: %s, %d people" % [v["name"], street.focus, str(street.reading), street.folk])
 	print("filmed %s, %d pictures" % [v["name"], count])
 
 
 # What the animals in view cost: "cost" seconds with them and without them by turns, four times over, to one line.
+# With "of": "street" it is the people of the village street (street_life.gd) against the plain walkers.
 func _cost(v: Dictionary) -> void:
 	var view: RID = main.get_viewport().get_viewport_rid()
 	RenderingServer.viewport_set_measure_render_time(view, true)
 	DisplayServer.window_set_vsync_mode(DisplayServer.VSYNC_DISABLED)
+	var street: StreetLife = main.society_view.town_activity.street
+	var of_street: bool = v.get("of", "") == "street"
+	if of_street:
+		main.society_view.town_activity.drive = 1.0 / 60.0   # they walk, though time is stopped
 	var got := {false: [[], [], []], true: [[], [], []]}   # hidden or not: frame, CPU and GPU ms
 	for turn in 8:
 		var hidden := turn % 2 == 1
-		main.wildlife.hidden_for_test = hidden
+		if of_street:
+			street.hidden_for_test = hidden
+		else:
+			main.wildlife.hidden_for_test = hidden
 		for _i in 90:
 			await tree.process_frame   # herds stand again, and the last turn's frames leave the queue
 		var until := Time.get_ticks_msec() + int(float(v["cost"]) * 1000.0)
@@ -471,6 +496,8 @@ func _cost(v: Dictionary) -> void:
 			got[hidden][2].append(RenderingServer.viewport_get_measured_render_time_gpu(view))
 			last = now
 	main.wildlife.hidden_for_test = false
+	street.hidden_for_test = false
+	main.society_view.town_activity.drive = -1.0
 	for _i in 30:
 		await tree.process_frame
 	var drawn := 0
@@ -482,7 +509,7 @@ func _cost(v: Dictionary) -> void:
 			var ms: Array = got[hidden][k]
 			ms.sort()
 			cells.append("%s %.2f / %.2f / %.2f" % [["frame", "cpu", "gpu"][k], ms[ms.size() / 2], ms[int(ms.size() * 0.95)], ms[int(ms.size() * 0.99)]])
-		print("WILDLIFE cost %s, %s (%d in herds near): median / 95%% / 99%% ms: %s over %d frames" % [
+		print("COST %s, %s (%d animals in herds near): median / 95%% / 99%% ms: %s over %d frames" % [
 			v["name"], "without" if hidden else "with", drawn, ", ".join(cells), got[hidden][0].size()])
 
 

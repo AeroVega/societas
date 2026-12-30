@@ -19,6 +19,8 @@ Completed sprint reports and capture archives are retired once their behavior li
 
 ## Reports awaiting review
 
+- [Buildings that show what happened to them](building-states.md) gives homes storm-torn, mending and patched models, and plans a larger library of building states.
+- [The Village Speaks](the-village-speaks.md) makes a village close up show its own condition, from plenty to flood and clean-up, with matched clips of one village, a blind viewing by models, costs and gaps.
 - [A World to Begin With](a-world-to-begin-with.md) adds a curated ready-made New Game experience (Seed 7 straight into Chronicles) with a default-ON Guided tutorial toggle, preserves full custom worldbuilding and cinematics, upgrades the one-step-at-a-time onboarding flow with independent practice and contextual Mana/Acumen disclosure, and includes before/after clips and a spoiler-free blind playtest observation sheet.
 - [A World That Explains Itself](a-world-that-explains-itself.md) follows a local salt source through access, production, trade and use, and compares a Rain outlook with the outcome the simulation recorded.
 - [A Civilization You Can Understand](a-civilization-you-can-understand.md) introduces progressive disclosure for Mana powers and Acumen choices and a single legible decision loop on World, Place and Generations, with before/after views and a 30-year playthrough check.

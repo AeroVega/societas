@@ -336,6 +336,29 @@ struct ClearanceMirror {
     }
 };
 
+// A place's people out in its streets (SimCore::set_street_folk, game/scripts/street_life.gd).
+struct StreetWalker {
+    int route = 0;
+    float offset = 0, speed = 1, lane = 0;            // s into the round, m/s, m to the right of the way
+    int pose_out = 0, load_out = 0, pose_back = 0, load_back = 0;
+    int pose_end = 0, load_end = 0;
+    float secs_end = 0;
+    int pose_home = 0, load_home = 0;
+    float secs_home = 0;
+    float face_end = -100, face_home = -100;          // radians from east to north; below -50, as they came
+    float seed = 0, scale = 1;
+    float comes = 0, leaves = 1e9f;                   // when on the crew's clock
+};
+struct StreetCrew {
+    godot::Vector3 site;
+    double ground_r = 1.0;
+    double from = 0.0;                                // the view's clock when it was set
+    std::vector<std::vector<godot::Vector3>> routes;  // metres east and north, z metres above ground_r
+    std::vector<std::vector<float>> along;            // metres from the start of the route, at each point
+    std::vector<StreetWalker> people;
+};
+constexpr int kFolkStride = 18;
+
 // The built-up ground of every place: one box a place, and within it the pieces of ground it covers.
 struct TownGround {
     struct Place {

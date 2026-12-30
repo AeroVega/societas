@@ -378,6 +378,9 @@ public:
     godot::Array get_groups() const;
     godot::Dictionary get_group(int id) const;
     godot::Dictionary get_group_exposure(int id) const;
+    // What a village's people are living through (sim/street_life.h), by group id: the shared, read-only
+    // reading the street view draws and any other view may ask for. Ids that are gone are left out.
+    godot::Dictionary get_street_readings(const godot::PackedInt32Array &ids) const;
     godot::Array get_trouble_groups() const;
     godot::Array get_drifting_groups() const;
     godot::Dictionary get_land_use() const;
@@ -424,6 +427,15 @@ public:
         const godot::Array &meshes, double phase, bool moving, double planet_km, double sea,
         const godot::Vector3 &eye, const godot::Array &planes, double turn_margin,
         const godot::Vector3 &anchor = godot::Vector3());
+    // The people of the one place the camera is close to (street_life.gd). `routes` run in metres east and
+    // north of the site, z the ground's radius above `ground_r` in metres; `actors` holds kFolkStride numbers
+    // each. The crew before goes on until each of its people has left. `now` runs in seconds.
+    void set_street_folk(const godot::Vector3 &site, double ground_r, const godot::Array &routes,
+                         const godot::PackedFloat32Array &actors, double now, bool at_once);
+    int step_street_folk(const godot::Ref<godot::MultiMesh> &mm, double now, double planet_km, int biome,
+                         const godot::Vector3 &eye, const godot::Array &planes, double turn_margin,
+                         const godot::Vector3 &anchor);
+    godot::PackedVector3Array street_folk_at(double now) const;  // where each stands (for tests): metres as routes
     godot::PackedInt32Array step_trade_traffic(
         double phase, double planet_km, double range_scale, double sea_r, double exaggeration,
         const godot::Vector3 &known_center, double known_radius_km, bool close, bool show_dots, bool has_hull0,
@@ -782,6 +794,7 @@ public:
 private:
     societas_bindings::ClearanceMirror trade_occupied_;
     societas_bindings::ClearanceMirror town_occupied_;
+    std::vector<societas_bindings::StreetCrew> street_crews_;  // main thread: the crew now, last, and those leaving
     std::shared_ptr<societas_bindings::WildlifeStage> wildlife_stage_;  // main thread
     std::vector<uint32_t> trade_cand_pairs_;
     std::vector<uint32_t> trade_far_buckets_;

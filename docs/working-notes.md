@@ -59,6 +59,10 @@ Traps that have each cost someone a wasted round of work, for anyone changing or
 - `rig.frame()` puts the long lens back to normal. Set `rig.lens` after it, not before.
 - Project a point on the ground with `rig.surface_at(dir)`, not the bare direction, or it lands hundreds of pixels off.
 - A test that waits a fixed number of steps for something the game is allowed to wait for passes until the machine is a little slower. Work its time limit out from the constant the game uses (the look back in `flow_test.gd` and `LifeJourney.GROWN_MS`).
+- Captures do not show what a player meets on arriving. They wait for the land to settle; the real game does not, and a scene laid out in the first seconds after a load stood 5 m under the ground that came in later. Drive the real game once: `godot --path game --script <file>` with `Input.parse_input_event`, a copied save, and `Game.save_dir` and `Game.settings_path` pointed at a scratch folder.
+- An old save that never named its people opens on the naming window and then the choice of mode, which take every key and wheel turn until answered.
+- Open point, on `main` too (Dec 30): in the real game, open `seed1_y550`, name the people, choose Sandbox, go close to a village, save and load that save at once without letting time run. Godot dies with signal 11 after about 1.4 million deferred calls to deleted controls. With a few seconds of play before the save it does not. The cause is not found.
+- Build scroll lists with `ShellTheme.scroller()`. A `ScrollContainer` that shows and hides its bar changes its own width, which re-wraps its labels, which report their height a step late: at one height the bar and the text chase each other inside a single frame until the message queue fills and Godot dies with signal 11. It happened on loading a save with the World panel open. The dump counts over a million calls on freed objects and names no script; counting each control's layout signals from a driver script (`sort_children`, `resized`) showed the loop.
 
 ## Changing the simulation
 
@@ -130,6 +134,7 @@ Traps that have each cost someone a wasted round of work, for anyone changing or
 
 ## Drawing and first-run stalls
 
+- "Too many instances using shader instance variables" means the per-instance shader buffer is full. Every node whose material has instance uniforms holds 16 of its slots, drawn or not, and `places_view.gd` makes up to four nodes for each model. `buffer_size` in `project.godot` is 131072: 8,192 such nodes. Look for the message in a capture's error log after adding model families.
 - On Windows a new custom user directory also starts Godot's shader and Vulkan caches from scratch. On the same PC and driver, after the same game's disposable export has exited, copying only its `shader_cache` and `vulkan` folders into a new, empty disposable profile cut the first title wait from about 82 to 19 seconds. This is a warm graphics run even with no saves or settings. Keep caches local. In a verbose log a shader cache miss is a request, not a completion time. The last shader named before the stall can finish long before earlier terrain variants.
 
 - In a planet tour put `{"wait": 0.1}` after `{"times": ""}` before changing graphics quality. The recorder is still awaiting one process frame. Without the gap the next preset's first pipeline work can look like a 30-second hitch at the end of a flight. Keep the switch time separately and distinguish the first visit from a warm repeat.
@@ -253,10 +258,13 @@ Traps that have each cost someone a wasted round of work, for anyone changing or
 - **A capture whose views match nothing can hang on quitting** right after it loads, and holds the GPU lock until it is closed (once, December 28, not explained). Check `-Only` first: from Bash, `-Only "a,b"` is one name, not two.
 - One cold benchmark run stood still for eight minutes after `planet_ready`, before the age of life. It did not happen again in seven more runs, cold ones among them. Not explained: `_enter_part2` in `benchmark.gd` waits without a limit, and would wait for ever if a time jump began and ended within one long frame.
 - **What a new planet costs.** The film waits for the planet's chart (`relief_chart`: 6.3 million points, about 4 s of processor time). To see it as CI does, start Godot with `ProcessorAffinity = 0xF`. `thread_local` is a function call on MinGW and `std::floor` a library call: keep both out of what runs for every point.
-- Build scroll lists with `ShellTheme.scroller()`. A `ScrollContainer` that shows and hides its bar changes its own width, which re-wraps its labels, which report their height a step late: at one height the bar and the text chase each other inside a single frame until the message queue fills and Godot dies with signal 11. It happened on loading a save with the World panel open. The dump counts over a million calls on freed objects and names no script; counting each control's layout signals from a driver script (`sort_children`, `resized`) showed the loop.
+- The core's axis stands on z and the view's on y. A frame of east and north built in the bindings from `to_core` positions must use the pole (0, 0, 1), or everything stands mirrored east to west.
+- A site is a point on the unit sphere, but land is drawn exaggerated, so a village on high ground stands kilometres from its own site. Judge closeness by the camera's distance from the ground, not from the site.
+- Arrays in a `PlacesView` layout are shared. Duplicate one before adding to it.
 
 ## Blender
 
+- Many roofs have a darker twin face exactly under the top one, sometimes facing up too. Drawn whole they agree and nothing shows; cut either and they flicker in dark wedges. `building_states.py` moves the twin down first.
 - `societas_art.build_family()` opens an empty file and so discards whatever is open. In a live Blender session, check for unsaved work and ask first.
 - Exporting over a live connection fails without an active object. Call `build_family(..., export=False)`, then the glTF exporter inside `bpy.context.temp_override(...)`.
 - Do not switch or remove the window's scene from a script: it crashed Blender.

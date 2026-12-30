@@ -92,6 +92,15 @@ const Lore *State::lore_of(int32_t people) const {
     return it != lore.end() && it->people == people ? &*it : nullptr;
 }
 
+void State::keep(const Strike &k) {
+    recent.push_back(k);
+    if (recent.size() <= kMaxRecent) return;
+    auto out = recent.begin();
+    if (k.years - out->years <= kRepairYears)
+        out = std::min_element(recent.begin(), recent.end(), [](const Strike &a, const Strike &b) { return a.wind_ms < b.wind_ms; });
+    recent.erase(out);
+}
+
 const Hit *State::hit_of(int32_t group) const {
     for (const Hit &h : hits)
         if (h.group == group) return &h;
@@ -639,9 +648,8 @@ void apply(Ctx &x, const storm_lore::Due &due, ApplyCache &cache) {
     l.tally_wind = std::max(l.tally_wind, due.wind_ms);
     const bool worst = due.wind_ms > l.worst_wind * (l.worst_record >= 0 ? 1.15f : 1.0f);
 
-    s.stormlore.recent.push_back({due.storm, g->id, g->people, g->cell, due.years, due.wind_ms, static_cast<float>(dead),
+    s.stormlore.keep({due.storm, g->id, g->people, g->cell, due.years, due.wind_ms, static_cast<float>(dead),
                                   static_cast<float>(soaked + rebuild), static_cast<float>(d.crop), l.tally_record});
-    if (s.stormlore.recent.size() > storm_lore::kMaxRecent) s.stormlore.recent.erase(s.stormlore.recent.begin());
 
     // The record: a storm is one entry for a people, however many of its villages it reached.
     const Vec3 at = world.grid().center(g->cell);

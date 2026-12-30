@@ -20,6 +20,7 @@ var main: Node
 var view: Node
 var drive := -1.0  # fixed-step capture drive (-1: follow simulation play/pause time)
 
+var street: StreetLife     # the place the camera is close to: its people, as they are living it
 var _phase := 0.0
 var _import_carts: MultiMeshInstance3D
 var _import_carts_lod1: MultiMeshInstance3D
@@ -78,6 +79,9 @@ func setup(main_node: Node, society_view: Node) -> void:
 			_actor_nodes.append(node)
 			_meshes.append(node.multimesh)
 	_set_ranges()
+	street = StreetLife.new()
+	add_child(street)
+	street.setup(main, view)
 
 
 static func _lod1_or_lod0(prefix: String) -> Mesh:
@@ -157,6 +161,7 @@ func forget_layout() -> void:
 
 
 func _clear_counts() -> void:
+	street.clear()
 	_candidates.clear()
 	_last_phase = -1.0
 	for inst in [_import_carts, _import_carts_lod1, _local_carts, _local_carts_lod1,
@@ -185,11 +190,17 @@ func _update(delta: float) -> void:
 
 	var moving := false
 	if drive >= 0.0:
-		_phase += drive
+		_phase += drive * 0.22
 		moving = true
 	elif not main.state.get("paused", true) and not UiMotion.reduced():
 		_phase += minf(delta, 0.1) * 0.22
 		moving = true
+
+	var was := street.focus
+	street.drive = drive
+	street.update(delta)
+	if street.focus != was:
+		_last_phase = -1.0   # the plain walkers leave the place to its own people, or take it back
 
 	var known: Array = view._known()
 	var exag: float = view._exaggeration()
@@ -305,6 +316,12 @@ func _gather(places: PlacesView, cp: Vector3, planes: Array[Plane], known: Array
 		var want_p1 := want_ppl and town_d >= person_lod1_min
 
 		var villagers := clampi(int(round(sqrt(pop) * 0.24)), 2, 7) if pop >= 20.0 else 0
+		if gid == street.focus:
+			villagers = 0
+			paths = paths.duplicate()
+			paths.n_lp = 0
+			if not street.cart_ways.is_empty():
+				paths.local_routes = street.cart_ways
 		_candidates.append({"id": gid, "paths": paths, "biome": biome, "villagers": villagers,
 			"cart0": want_c0, "cart1": want_c1, "person0": want_p0, "person1": want_p1})
 
