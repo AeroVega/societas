@@ -33,8 +33,6 @@ var _menu: Button
 var _jumping: CenterContainer
 var _jumping_status: Label
 var _jumping_bar: ProgressBar
-var _card: PanelContainer
-var _card_box: VBoxContainer
 var _shown_words := false
 var _told := {}               # the chapter the words are about
 var _words_a := 0.0
@@ -136,18 +134,6 @@ func setup(owner_journey: LifeJourney) -> void:
 	_menu = _pill("Menu ({cancel})", func(): main.pause_menu.open(), _controls, false)
 	_menu.visible = false
 
-	_card = PanelContainer.new()
-	add_child(_card)
-	_card.set_anchors_and_offsets_preset(Control.PRESET_BOTTOM_LEFT)
-	_card.offset_left = 72
-	_card.offset_right = 652
-	_card.offset_bottom = -110
-	_card.grow_vertical = Control.GROW_DIRECTION_BEGIN
-	_card.visible = false
-	_card_box = VBoxContainer.new()
-	_card_box.add_theme_constant_override("separation", 8)
-	_card.add_child(_card_box)
-
 	# Shown cleanly over the dark veil while "Straight to the first people" simulates the remaining ages.
 	_jumping = CenterContainer.new()
 	_jumping.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
@@ -243,23 +229,11 @@ static func _pill(text: String, callback: Callable, into: Control, prominent: bo
 	return b
 
 
-static func _quiet(text: String, callback: Callable, into: Control) -> Button:
-	var b := Button.new()
-	b.theme_type_variation = "QuietButton"
-	b.text = Controls.text(text)
-	b.set_meta("words", text)
-	b.pressed.connect(callback)
-	b.focus_mode = Control.FOCUS_ALL
-	into.add_child(b)
-	return b
-
-
 # --- When it shows what ------------------------------------------------------------------------
 
 func open() -> void:
 	visible = true
 	hush()
-	_card.visible = false
 	_jumping.visible = false
 	for c: Control in [_track_plate, _track, _clock, _controls]:
 		c.visible = true
@@ -268,7 +242,6 @@ func open() -> void:
 
 func close() -> void:
 	visible = false
-	_card.visible = false
 	_jumping.visible = false
 	_say_words(false)
 	_words_a = 0.0
@@ -284,7 +257,6 @@ func going_to_people() -> void:
 	_shade.modulate.a = 0.0
 	_track_plate.visible = false
 	_controls.visible = false
-	_card.visible = false
 	_jumping.visible = true
 	_jumping.move_to_front()
 
@@ -363,45 +335,6 @@ func hush() -> void:
 
 func looking(yes: bool) -> void:
 	_aside = yes
-
-
-# A choice nature leaves open before the first camps (the refuge, the herd, the crossing):
-# `options` are [label, tooltip, callback]; the last way is always to leave it alone.
-func ask(age: String, title: String, text: String, options: Array, leave: Callable) -> void:
-	ShellTheme.empty(_card_box)
-	_card_box.add_child(_wrapped(_line(17, OpeningLook.GOLD, OpeningLook.serif(17, 0.08, 480)), age))
-	_card_box.add_child(_wrapped(_line(30, OpeningLook.IVORY, OpeningLook.serif(30, 0.01, 440)), title))
-	_card_box.add_child(_wrapped(_line(17, OpeningLook.IVORY, ShellTheme.regular()), text))
-	var row := HFlowContainer.new()
-	row.add_theme_constant_override("h_separation", 8)
-	row.add_theme_constant_override("v_separation", 8)
-	_card_box.add_child(row)
-	for o in options:
-		var b := ShellTheme.button(o[0], o[2])
-		b.tooltip_text = o[1]
-		row.add_child(b)
-	_quiet("Leave it alone ({pause})", leave, row)
-	_say_words(false)
-	_track_plate.visible = false
-	_track.visible = false
-	_clock.visible = false
-	_controls.visible = false
-	UiMotion.reveal(_card, Vector2(0.0, 1.0))
-
-
-func close_card() -> void:
-	if _card.visible:
-		UiMotion.conceal(_card, Vector2(0.0, 1.0))
-
-
-func asking() -> bool:
-	return UiMotion.is_shown(_card)
-
-
-static func _wrapped(l: Label, text: String) -> Label:
-	l.text = text
-	l.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-	return l
 
 
 # --- Every frame ---------------------------------------------------------------------------------

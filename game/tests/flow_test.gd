@@ -3094,26 +3094,17 @@ func _the_ages(tilt: float) -> void:
 		_cut_is_clean("at chapter %d%s" % [i, ", with less motion" if UiMotion.reduced() else ""])
 		Game.settings["reduce_motion"] = calm
 	_check(int(j.chapter_now()["kind"]) != LifePassages.PEOPLE and not main.locked(), "every chapter has its rest, up to the last before the people")
-	# The last: watched to its end, where nature's open questions are asked.
+	# The last: watched to its end, going straight to naming the first people without stopping for pre-play choices.
 	j.go_on()
 	await _wait_for(func(): return j.mode == LifeJourney.DOWN and j.at == main.state["eon"]["chapters"].size() - 1, 60.0)
 	_check(main.locked() and not main.in_ages(), "the first people are there")
 	j.t = float(j.passage["seconds"]) - 0.1
 	_check(await _wait_for(func(): return j.mode == LifeJourney.REST, 10.0) and j.before_people() == false, "their land is held, with what they have on it")
 	j.go_on()
-	await _wait_for(func(): return j.mode == LifeJourney.ASK or main.name_dialog.is_open, 10.0)
-	var offered: Array = j._offers.map(func(o): return o[0])
-	print("    left open by nature: ", offered)
-	while j.mode == LifeJourney.ASK:
-		if String(j._offers[0][0]) == "refuge":
-			var option: Dictionary = j._offers[0][1]["options"][0]
-			j._settle("", func(): main.sim.choose_refuge(option["kind"]))
-			_check(await _wait_for(func(): return not main.state["eon"].has("refuge") and String(main.state["eon"]["milestones"][3]["cause"]).contains("sheltered"), 10.0),
-				"the simulation records the sheltered lineage")
-		else:
-			j.leave_alone()
-		await tree.process_frame
 	await _wait_for(func(): return main.name_dialog.is_open and main.region_view.close, 20.0)
+	_check(not j.playing and main.name_dialog.is_open, "the end of the first people chapter goes straight to naming them")
+	_check(await _wait_for(func(): return not main.state["eon"].has("refuge") and not main.state["eon"].has("herd") and not main.state["eon"].has("glaciation"), 10.0),
+		"any open pre-play offers are declined without asking")
 	_check(main.state["society"]["peoples"].size() == 1, "once, and one people")
 	_check(not j.stage.active() and main.globe._early_air == 0.0, "nothing of the ages lies over the world that is handed over")
 	_cut_is_clean("in Part Two")

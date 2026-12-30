@@ -182,12 +182,10 @@ func _life(s: Dictionary) -> bool:
 	return true
 
 
-# Leaves every last choice alone, names the first people and starts the mode.
+# Waits for the naming dialog, names the first people and starts the mode.
 func _name_them(mode := NameDialog.SANDBOX, limit := 90.0, shots := false) -> bool:
 	var end := Time.get_ticks_msec() + int(limit * (12.0 if OS.has_feature("movie") else 1.0) * 1000.0)   # (_until)
 	while not main.name_dialog.is_open:
-		if main.journey.mode == LifeJourney.ASK:
-			main.journey.leave_alone()
 		if Time.get_ticks_msec() > end:
 			return false
 		await main.get_tree().process_frame
