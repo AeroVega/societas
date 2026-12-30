@@ -155,9 +155,12 @@ Dictionary group_to_dict(const core::Snapshot &s, size_t idx, const core::Group 
     if (g.survival.cache_cell >= 0 && g.survival.cache_cell < cells)
         e[K.cache_direction] = to_godot(s.grid->center(g.survival.cache_cell));
     {
-        int32_t shown = 0, held = 0;
-        for (int k = 0; k < core::culture::kPractices; ++k)
-            if (g.culture.use[k] >= core::culture::kShown) shown |= 1 << k;
+        // The view's mask of practices that have a look of their own: a GDScript int holds the first 63,
+        // and every one a view reads is among them (the loop's bound).
+        int64_t shown = 0;
+        int32_t held = 0;
+        for (int k = 0; k < std::min(core::culture::kPractices, 63); ++k)
+            if (g.culture.use[k] >= core::culture::kShown) shown |= int64_t{1} << k;
         const core::People *gp = so.people_of(g.people);
         if (gp)
             for (int b = 0; b < core::culture::kBeliefs; ++b)
@@ -167,7 +170,7 @@ Dictionary group_to_dict(const core::Snapshot &s, size_t idx, const core::Group 
         e[K.council] = gp && gp->culture.coordination >= core::culture::kEldersFrom;
         e["sailing"] = gp && gp->sail_since >= 0.0;
         e[K.practices] = shown;
-        e[K.stone] = static_cast<int64_t>(g.culture.stone);
+        e[K.stone] = g.culture.stone.any() ? 1 : 0;
         e[K.beliefs] = held;
         e[K.polity] = gp ? static_cast<int>(gp->culture.polity) : 0;
         e[K.seat] = gp && gp->culture.polity == core::culture::Polity::Chiefs && gp->culture.seat == g.id;
@@ -2770,7 +2773,7 @@ Dictionary SimCore::get_place_ways(int group) const {
     const core::Society &so = s.society;
     const bool fog = so.mode == core::PlayMode::Chronicles;
     for (const core::Group &g : so.groups) {
-        if (g.id != group || (g.survival.mobile() && g.culture.known == 0)) continue;
+        if (g.id != group || (g.survival.mobile() && g.culture.known.none())) continue;
         PackedStringArray uses;
         Array used;
         Array idle;

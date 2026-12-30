@@ -1229,13 +1229,13 @@ struct Society {
     static constexpr size_t kMaxAnnals = 32768;
     // Derived, not saved: per cell, the capabilities logged there (bit per
     // practice) and whether a road crosses it; rebuilt when the sizes differ.
-    std::vector<uint32_t> first_use_bits;
+    std::vector<culture::Known> first_use_bits;
     std::vector<uint8_t> road_at;
     size_t first_use_bits_count = 0, road_at_count = 0;
     // Derived, not saved: per region / people, which practices already have an arrival or refusal annal.
-    std::vector<uint32_t> annal_region_bits;
-    std::vector<uint32_t> annal_refused_bits;
-    std::vector<uint32_t> annal_people_bits;
+    std::vector<culture::Known> annal_region_bits;
+    std::vector<culture::Known> annal_refused_bits;
+    std::vector<culture::Known> annal_people_bits;
     size_t annals_indexed = 0;
     void save_capabilities(ByteWriter &w) const;
     bool load_capabilities(ByteReader &r, int cells);

@@ -1348,10 +1348,16 @@ bool Society::load_appendix(ByteReader &r, int cells, bool before_people, uint32
         std::vector<PeopleCulture *> nations;
         for (Group &g : groups) villages.push_back(&g.culture);
         for (People &p : peoples) nations.push_back(&p.culture);
-        if (!load_web(r, villages, nations)) {
+        std::vector<int> ids;
+        if (!load_web(r, villages, nations, &ids)) {
             error = "corrupt technology web";
             return false;
         }
+        // The first uses were read before the web's names: put them under this build's numbers.
+        for (FirstUse &f : first_uses)
+            if (static_cast<size_t>(f.practice) < ids.size()) f.practice = static_cast<int16_t>(ids[static_cast<size_t>(f.practice)]);
+        first_uses.erase(std::remove_if(first_uses.begin(), first_uses.end(), [](const FirstUse &f) { return f.practice < 0; }),
+                         first_uses.end());
     }
     annals.clear();
     annal_region_bits.clear();
@@ -4956,7 +4962,7 @@ ScoreSample score_now(const Society &s, const SocietyWorld *world, double now) {
     sc.food_made = s.year_food_made;
     sc.food_eaten = s.year_food_eaten;
     double poorest = 9.0, happy = 0.0, n = 0.0, res_sum = 0.0;
-    uint32_t world_prac_mask = 0;
+    culture::Known world_prac_mask;
     double prac_sum = 0.0;
     int32_t settled = 0;
     const Group *worst = nullptr;
@@ -4980,7 +4986,7 @@ ScoreSample score_now(const Society &s, const SocietyWorld *world, double now) {
         int32_t gp = 0;
         for (int p = 0; p < culture::kPractices; ++p)
             if (g.culture.uses(p)) {
-                world_prac_mask |= (1u << p);
+                world_prac_mask.set(static_cast<size_t>(p));
                 ++gp;
             }
         if (!g.survival.mobile()) {
@@ -4995,7 +5001,7 @@ ScoreSample score_now(const Society &s, const SocietyWorld *world, double now) {
     sc.reserves_avg = n > 0.0 ? res_sum / n : 1.0;
     int32_t pw = 0;
     for (int p = 0; p < culture::kPractices; ++p)
-        if ((world_prac_mask >> p) & 1u) ++pw;
+        if (world_prac_mask[static_cast<size_t>(p)]) ++pw;
     sc.practices_world = pw;
     sc.practices_avg = settled > 0 ? prac_sum / settled : 0.0;
     for (const Route &r : s.routes)
@@ -5048,7 +5054,7 @@ ChartSlice chart_slice_now(const Society &s, double now) {
     }
     std::unordered_map<int32_t, ChartEntity> by_people;
     std::unordered_map<int32_t, double> people_food_w;
-    std::unordered_map<int32_t, uint32_t> people_prac;
+    std::unordered_map<int32_t, culture::Known> people_prac;
     std::vector<ChartEntity> all_places;
     all_places.reserve(s.groups.size());
     int32_t poorest_id = -1;
@@ -5059,11 +5065,11 @@ ChartSlice chart_slice_now(const Society &s, double now) {
             poorest_id = g.id;
         }
         int32_t gp = 0;
-        uint32_t pmask = 0;
+        culture::Known pmask;
         for (int p = 0; p < culture::kPractices; ++p)
             if (g.culture.uses(p)) {
                 ++gp;
-                pmask |= (1u << p);
+                pmask.set(static_cast<size_t>(p));
             }
         const double tr = place_trade.count(g.id) ? place_trade[g.id] : 0.0;
         ChartEntity pe;
@@ -5089,9 +5095,9 @@ ChartSlice chart_slice_now(const Society &s, double now) {
     for (auto &[pid, pp] : by_people) {
         pp.food_year = pp.population > 0.0f ? static_cast<float>(people_food_w[pid] / pp.population) : 1.0f;
         int32_t pc = 0;
-        const uint32_t m = people_prac[pid];
+        const culture::Known m = people_prac[pid];
         for (int p = 0; p < culture::kPractices; ++p)
-            if ((m >> p) & 1u) ++pc;
+            if (m[static_cast<size_t>(p)]) ++pc;
         pp.practices = static_cast<float>(pc);
         sl.peoples.push_back(pp);
     }

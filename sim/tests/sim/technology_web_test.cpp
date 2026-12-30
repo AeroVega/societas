@@ -1,5 +1,6 @@
 // The technology web's rules (docs/technology-web.md): what each thing rests on and what drives
 // people to it is data (sim/core/data/technology.toml); these check how the simulation reads it.
+#include <ostream>
 #include <algorithm>
 #include <cmath>
 #include <fstream>
@@ -17,7 +18,7 @@ using namespace societas::culture;
 namespace {
 
 void give(Group &g, int p, float use = 1.0f) {
-    g.culture.known |= 1u << p;
+    g.culture.known.set(p);
     g.culture.heard[p] = 1.0f;
     g.culture.use[p] = use;
     g.culture.from[p] = g.people;
@@ -201,7 +202,7 @@ TEST_CASE("bands come to weirs and tended land, and to nothing else; both feed p
     }
     CHECK(g.culture.knows(kWeirs));
     CHECK(g.culture.uses(kWeirs));
-    CHECK((g.culture.known & ~((1u << kWeirs) | (1u << kTendedWild))) == 0u);
+    CHECK((g.culture.known & ~Known().set(kWeirs).set(kTendedWild)).none());
     // What the land gives them.
     const LandYield &bare = w.land(river);
     g.culture.use[kWeirs] = 1.0f;
@@ -243,7 +244,7 @@ TEST_CASE("everything a village and a people know of the web's newest things is 
         g.need[q] = 2.5f;
         g.work[q] = 0.5f;
         g.from[q] = p;
-        g.known |= 1u << p;
+        g.known.set(p);
         c.word[q] = "word" + std::to_string(p);
         c.practice_since[q] = 100.0 + p;
         c.practice_faded[q] = 50.0;
@@ -367,7 +368,7 @@ TEST_CASE("annals permanently record why a discovery happened, what it rested on
 
     // 5. Missing prerequisite names the missing means specifically in why_not().
     GroupCulture missing_heat;
-    missing_heat.known |= 1u << kCopperWork;
+    missing_heat.known.set(kCopperWork);
     missing_heat.against[kCopperWork] = static_cast<uint8_t>(Against::Rests);
     const std::string why_rests = why_not(kCopperWork, missing_heat);
     CHECK(why_rests.find("a fire hot enough") != std::string::npos);
@@ -497,7 +498,7 @@ TEST_CASE("farming is local: global cultivation does not turn distant foragers i
     v.survival.home = Home::Village;
     v.survival.wintered = true;
     v.tamed = 0;  // thrives on wild fish/weirs without already holding a crop
-    v.culture.known |= 1u << kWeirs;
+    v.culture.known.set(kWeirs);
     v.culture.use[kWeirs] = 1.0f;
     v.econ.hungry_year = false;
     const LandYield wy = detail::worked_land(w.land(river), v);
@@ -679,7 +680,7 @@ TEST_CASE("phase 4: tin alloys with copper for bronze and v53 saves still load w
     g.survival.home = Home::Village;
     g.survival.wintered = true;
     g.tamed = living::bit(living::kWarmGrain);
-    g.culture.known |= (1u << kPottery) | (1u << kCopperWork);
+    g.culture.known.set(kPottery).set(kCopperWork);
     g.culture.use[kPottery] = 1.0f;
     g.culture.use[kCopperWork] = 1.0f;
     g.culture.work[kBronze] = 5000.0f;  // nearly worked out

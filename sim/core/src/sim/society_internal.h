@@ -322,7 +322,7 @@ double weavers(const Group &g);                            // how fully they wea
 double both_use(const Society &s, const TradeLink &l, int p);  // how fully both ends of a link use a practice, 0 to 1
 double voyage_reach(const Group &port, double years_at_sea);   // the days under sail its voyagers dare
 void sync_roads(Society &s, SocietyWorld &world);          // the world's road cells follow the society's roads
-const std::vector<uint32_t> &first_use_bits(Society &s, int cells);  // per cell, the capabilities logged there
+const std::vector<culture::Known> &first_use_bits(Society &s, int cells);  // per cell, the capabilities logged there
 void carry_culture(const Group &from, Group &to);          // migrants: habits go, works stay
 void carry_annals(Society &s, const SocietyWorld &world, const Group &from, Group &to, double now);
 bool teach_with_annal(Society &s, const SocietyWorld &world, Group &g, int p, int32_t from_people, int32_t from_cell,

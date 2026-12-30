@@ -137,7 +137,7 @@ TEST_CASE("peoples you can tell apart: one input changes only the traits its row
         LookWorld t;
         t.village(0, t.temperate);
         const PeopleLook base = t.looks(now)[0];
-        t.s.groups[0].culture.stone = 1u << kGranaries;
+        t.s.groups[0].culture.stone.set(kGranaries);
         const PeopleLook stone = t.looks(now)[0];
         CHECK(stone.wall == look::kStone);
         CHECK(stone.wall != base.wall);

@@ -641,7 +641,7 @@ double ore_yield_factor(const Society &s, const Group &g, const SocietyWorld::Ou
     // Surface ore (0..40%) is easy; deeper shafts (40..100%) need digging/masonry/iron to keep output up.
     if (used < 0.40) return bog_cap;
     const bool shafts = g.culture.uses(culture::kMasonry) || g.culture.uses(culture::kCanals) ||
-                        g.culture.uses(culture::kIronWork) || g.culture.stone != 0;
+                        g.culture.uses(culture::kIronWork) || g.culture.stone.any();
     const double remain = std::clamp((1.0 - used) / 0.60, 0.0, 1.0);
     if (!shafts) return bog_cap * 0.28 * remain;
     return bog_cap * std::min(1.0, 0.25 + 1.15 * remain);
@@ -692,7 +692,7 @@ static double ore_yield_factor_indexed(Ctx &x, const Group &g, const SocietyWorl
     const double bog_cap = rock.bog ? 0.55 : 1.0;
     if (used < 0.40) return bog_cap;
     const bool shafts = g.culture.uses(culture::kMasonry) || g.culture.uses(culture::kCanals) ||
-                        g.culture.uses(culture::kIronWork) || g.culture.stone != 0;
+                        g.culture.uses(culture::kIronWork) || g.culture.stone.any();
     const double remain = std::clamp((1.0 - used) / 0.60, 0.0, 1.0);
     if (!shafts) return bog_cap * 0.28 * remain;
     return bog_cap * std::min(1.0, 0.25 + 1.15 * remain);
@@ -789,7 +789,7 @@ WorkedOre prospect_ore(Ctx &x, Group &g) {
     const auto &grid = world.grid();
     WorkedOre out;
     out.root.fill(-1);
-    const bool stone = g.culture.stone != 0;
+    const bool stone = g.culture.stone.any();
     const bool digging = stone || g.culture.knows(culture::kCanals) || g.culture.knows(culture::kPlough);
     const bool contact = g.econ.buys != 0 || g.econ.food_in > 0 ||
         std::any_of(g.econ.last.out.begin(), g.econ.last.out.end(), [](double n) { return n > 0; });

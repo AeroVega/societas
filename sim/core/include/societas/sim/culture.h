@@ -1,6 +1,7 @@
 #pragma once
 #include <algorithm>
 #include <array>
+#include <bitset>
 #include <cstdint>
 #include <optional>
 #include <string>
@@ -92,6 +93,11 @@ enum Practice : int32_t {
 constexpr int kPractices = 22;
 constexpr int kFirstPractices = 5;   // the practices saved in the village body since save version 14
 constexpr int kOldPractices = 14;    // and up to here, in the appendix since save version 32
+// A set of practices. It grows with the web, so no mask sets a limit on it. (Annal::practice is a byte with
+// 255 for none, so the web holds at most 255 entries; tools/webgen.py checks it.)
+using Known = std::bitset<kPractices>;
+void put_known(ByteWriter &w, const Known &k);
+bool get_known(ByteReader &r, Known &k);
 const char *practice_name(int p);    // "raised granaries", "canals and flood banks", ...
 const char *practice_short(int p);   // "granaries", "canals", "the plough", "palisades", "drying racks"
 const char *practice_does(int p);    // what it does, in words
@@ -336,9 +342,9 @@ struct GroupCulture {
     std::array<int32_t, culture::kPractices> from{}; // the people they learned it from (their own: invented)
     std::array<int32_t, culture::kPractices> annal{};    // Society::annals index for how they got it (-1: none yet)
     std::array<float, culture::kPractices> idle_since{}; // era year since which a known practice went unused (-1: in use or unknown)
-    int8_t trying = -1;                              // what they are nearest to working out (culture::trying; derived each year, not saved)
-    uint32_t known = 0;                              // practices they know (bit per practice)
-    uint32_t stone = 0;                              // made of stone, short of timber (bit per practice): an adaptation
+    int16_t trying = -1;                             // what they are nearest to working out (culture::trying; derived each year, not saved)
+    culture::Known known;                            // practices they know
+    culture::Known stone;                            // made of stone, short of timber: an adaptation
     double war_hands = 0.0;                          // the share of their hands at war this season
     double war_lost = 0.0;                           // food not grown because of it this year (person-years)
     double tribute = 0.0;                            // food paid to the chief's seat at the last harvest
@@ -351,7 +357,7 @@ struct GroupCulture {
         route.fill(culture::kTaught);
         against.fill(static_cast<uint8_t>(culture::Against::Unknown));
     }
-    bool knows(int p) const { return (known >> p) & 1u; }
+    bool knows(int p) const { return known[static_cast<size_t>(p)]; }
     // A teacher's lesson: p and all it rests on (the web's needs, followed down)
     // become known, learned from `people`. Returns whether p was new to them.
     bool teach(int p, int32_t people);
@@ -418,7 +424,9 @@ struct PeopleCulture {
 // villages and peoples (save version 58). Everything goes under its own name, so that the web can
 // grow without breaking a world.
 void save_web(ByteWriter &w, const std::vector<const GroupCulture *> &villages, const std::vector<const PeopleCulture *> &peoples);
-bool load_web(ByteReader &r, const std::vector<GroupCulture *> &villages, const std::vector<PeopleCulture *> &peoples);
+// `ids`, if given, gets this build's practice for each of the save's numbers (-1: one it no longer has).
+bool load_web(ByteReader &r, const std::vector<GroupCulture *> &villages, const std::vector<PeopleCulture *> &peoples,
+              std::vector<int> *ids = nullptr);
 
 // Two peoples' speech and memory of each other (saved with their contact).
 struct ContactCulture {

@@ -30,7 +30,8 @@ TEST_CASE("geology: a worked ridge, its trade and memory survive burial and reop
     }
     REQUIRE(site >= 0);
     auto &g = add_group(s, world, site, 500, 1);
-    g.culture.known = g.culture.stone = 1u << culture::kGranaries;
+    g.culture.known.reset().set(culture::kGranaries);
+    g.culture.stone = g.culture.known;
     detail::Ctx x{s, world, sp, {}};
     CHECK(s.finds.empty());
     CHECK(g.econ.stock[kCopper] == 0);
@@ -250,7 +251,7 @@ TEST_CASE("phase 4: deposits age, require digging shafts, run dry, and v60 saves
     }));
     const double no_shaft = detail::ore_yield_factor(s, g, bed);
     CHECK(no_shaft < 0.30);
-    g.culture.known |= 1u << culture::kMasonry;
+    g.culture.known.set(culture::kMasonry);
     g.culture.use[culture::kMasonry] = 1.0f;
     const double with_shaft = detail::ore_yield_factor(s, g, bed);
     CHECK(with_shaft > no_shaft * 2.0);

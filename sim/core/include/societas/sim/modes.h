@@ -26,6 +26,7 @@
 #include <string>
 #include <vector>
 
+#include "societas/sim/culture.h"
 #include "societas/util/binary_io.h"
 #include "societas/util/vec3.h"
 
@@ -273,7 +274,7 @@ struct JumpBefore {
     struct Place {
         int32_t id = -1, cell = -1, rank = 0, level = 0, people = 0;
         float population = 0.0f;
-        uint32_t practices = 0;   // bit per practice in use
+        culture::Known practices;   // those in use
         std::string name;
     };
     std::vector<Place> places;
