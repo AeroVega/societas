@@ -101,8 +101,19 @@ enum Practice : int32_t {
     kMemoryKeeping = 30, // those fed to remember and to teach
     kSchools = 31,       // reading and writing taught to many
     kWrittenLaw = 32,    // what is owed, set down
+    // Phase 7: water, sickness and power (sim/civic.h).
+    kWells = 33,
+    kGuardedSprings = 34,
+    kDrains = 35,
+    kTending = 36,       // some set to nurse the sick
+    kIsolation = 37,     // gates shut and the sick kept apart
+    kWaterLift = 38,     // sweeps and wheels that raise water to fields
+    kWatermill = 39,
+    kWindmill = 40,
+    kFurnaces = 41,
+    kPumps = 42,
 };
-constexpr int kPractices = 33;
+constexpr int kPractices = 43;
 constexpr int kFirstPractices = 5;   // the practices saved in the village body since save version 14
 constexpr int kOldPractices = 14;    // and up to here, in the appendix since save version 32
 // A set of practices. It grows with the web, so no mask sets a limit on it. (Annal::practice is a byte with

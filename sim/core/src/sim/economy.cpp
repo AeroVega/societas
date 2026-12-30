@@ -1302,6 +1302,7 @@ std::string link_closed(Ctx &x, const TradeLink &l, const std::vector<int32_t> *
     if (a->survival.mobile() || b->survival.mobile()) return "one end of the route has become a camp";
     if (l.path.empty() || l.path.front() != a->cell || l.path.back() != b->cell)
         return "a village on the way has moved";
+    if (civic::gates_shut(*a, x.now) || civic::gates_shut(*b, x.now)) return "gates shut against sickness";
     if (a->people != b->people) {
         const Contact *c = contact_of(s, a->people, b->people);
         if (!c || !c->current) return "they no longer reach each other";
@@ -1341,6 +1342,7 @@ bool link_is_open_fast(const Ctx &x, const TradeLink &l, const std::vector<int32
     const Group &b = s.groups[static_cast<size_t>(ib)];
     if (a.survival.mobile() || b.survival.mobile()) return false;
     if (l.path.empty() || l.path.front() != a.cell || l.path.back() != b.cell) return false;
+    if (civic::gates_shut(a, x.now) || civic::gates_shut(b, x.now)) return false;
     if (a.people != b.people) {
         const int32_t pa = std::min(a.people, b.people), pb = std::max(a.people, b.people);
         const auto cit = contacts.find(pack_pair_i32(pa, pb));

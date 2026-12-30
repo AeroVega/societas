@@ -74,6 +74,7 @@ func build() -> void:
 		return
 	if _tab() == 1:
 		_needs()
+		_town()
 		_owners()
 		_ways()
 		_trade()
@@ -277,6 +278,61 @@ func _watch() -> void:
 		box.add_child(link_row(deed(String(latest["what"]), String(_g.get("place", ""))),
 			said, end, func(): shell.open("generations", {}), verdict_colour(latest)))
 		ChronicleDecision.add_outcome_links(box, main, int(_g["id"]), float(latest.get("began", -1.0)), int(latest.get("record", -1)), false)
+
+
+# Water, sickness and power (the technology web's seventh phase): only what there is to say. A village
+# with water enough, no works, no sickness in memory and nothing that turns has no section.
+func _town() -> void:
+	var t: Dictionary = main.sim.get_place_ways(int(_g["id"])).get("town", {})
+	if t.is_empty():
+		return
+	var lines: Array[String] = []
+	var supply := float(t["supply"])
+	var clean := float(t["clean"])
+	if supply < 0.9:
+		lines.append("Short of water: about %d in every 10 of what they need comes to hand." % clampi(roundi(supply * 10.0), 0, 9))
+	if clean < 0.8:
+		lines.append("Their water is foul: there are too many people for their drains to carry everything off." if t.has("drains_for")
+			else "Their water is foul: the waste of so many people gets into it.")
+	elif supply >= 0.9 and (t.has("wells_for") or t.has("drains_for")):
+		lines.append("Water enough, and clean.")
+	if t.has("wells_for"):
+		var falling := ", and are falling in for want of timber or hands" if float(t["wells"]) < 0.7 else ""
+		lines.append("Their wells water about %s%s." % [Part2Hud.count(int(t["wells_for"]), "person", "people"), falling])
+	if t.has("drains_for"):
+		var choked := ", and are choking up for want of hands" if float(t["drains"]) < 0.7 else ""
+		lines.append("Guarded springs and drains serve about %s%s." % [Part2Hud.count(int(t["drains_for"]), "person", "people"), choked])
+	for e in t["sickness"]:
+		var ago := float(e["years_ago"])
+		var sick := String(e["name"])
+		var when := "%s took hold here this past year" % sick if ago < 1.5 else "%s struck here %d years ago, and they remember it" % [sick, roundi(ago)]
+		var from := String(e.get("from_place", ""))
+		if from != "":
+			when += ". It rose among them" if bool(e.get("rose_here", false)) else ". It began at %s" % from
+		lines.append(when.left(1).to_upper() + when.substr(1) + ".")
+	if bool(t["shut"]):
+		lines.append("Their gates are shut against sickness: no one comes to trade until it passes.")
+	var drive := String(t["drive"])
+	if drive != "":
+		var mill := "water mill" if drive == "water" else "windmill"
+		if float(t["power"]) >= 0.15:
+			lines.append("A %s turns here and grinds for them, so hands are free for other work." % mill)
+		elif String(t["mill_idle"]) != "":
+			lines.append("Their %s stands idle: %s." % [mill, t["mill_idle"]])
+	if t.has("furnace"):
+		if bool(t["furnace"]):
+			lines.append("Their kilns and furnaces are lit.")
+		elif String(t["furnace_idle"]) != "":
+			lines.append("Their furnaces are cold: %s." % t["furnace_idle"])
+	if float(t["lift"]) >= 0.15:
+		lines.append("Wheels lift river water to their fields.")
+	if float(t["pump"]) >= 0.15:
+		lines.append("Pumps keep the water out of their mine workings.")
+	if lines.is_empty():
+		return
+	var box := section("Water, health and power")
+	for line in lines:
+		box.add_child(small(line))
 
 
 # What they know: what they use, what they leave be and why, and what their trouble drives them to try.

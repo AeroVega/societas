@@ -2359,6 +2359,12 @@ void Simulation::build_society_world() {
                          normal_rain_, species_.origin, with_guides(craft_.guides, elevation_, society_.diversions),
                          revealed_cells(society_));
     society_world_.set_ore_rule(society_.ore_rule);
+    {
+        const std::vector<float> &east = climate_->climatological_wind_east(), &north = climate_->climatological_wind_north();
+        std::vector<float> speed(std::min(east.size(), north.size()));
+        for (size_t i = 0; i < speed.size(); ++i) speed[i] = std::hypot(east[i], north[i]);
+        society_world_.set_winds(HexGrid::get(climate_->coarse().level()), std::move(speed));
+    }
     // Restless Ground: the ground the frozen plates made (built once per planet state).
     if (!ground_ || ground_serial_ != tectonic_serial_ || ground_grid_ != grid_generation_) {
         ground_ = build_ground_map(*tect_field_, *grid_, &craft_);

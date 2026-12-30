@@ -36,6 +36,9 @@ Traps that have each cost someone a wasted round of work, for anyone changing or
 - To predict CI times, limit the parent shell to four cores (`ProcessorAffinity = 0xF`).
 - A `native-tests.ps1` part that fails can print nothing: its log is removed. Rerun it with `--first=N --last=M -tse=timed` and `-tce=` for every name in `tools/long-tests.txt`, commas escaped.
 - A hand-made `TradeLink` needs `path` (both cells), or `link_closed` says the village has moved.
+- `native-tests.ps1` runs the `build/sim_tests.exe` that is there. It does not build it: build the tests first, or a fix looks as if it did nothing.
+- A test fixture with under about 400 mm of rain and no river cannot water a town since Phase 7. Give it wells, or thirst and flux, not what the test is about, decide the result.
+- A new practice needs its id in the list in `technology_web_test.cpp`, or that part ends in "construction from null is not valid".
 
 ## Godot tests and scripts
 
@@ -77,6 +80,7 @@ Traps that have each cost someone a wasted round of work, for anyone changing or
 - **`EditResource` text** is "group", or "group;price;edits made" when a player was quoted a price. `Simulation::canonical` limits its length and refuses longer text silently. The answer is in the snapshot's `edit_reply`, which is not saved.
 - **A voice line** says what its speakers have: check new lines against `chronicles::voice_fits` (no harvests for gatherers, no "years ago" in year 1), and give each pool at least one line that always fits.
 - **Saves:** raising `kSaveVersion` makes the flow test fail in its first-life checks, because `sim/tests/data/near_life_level4.societas` is refused. Rewrite it with `build/sim_tests.exe -tc="write the near-life fixture" --no-skip`. A merge that takes in another branch's save version conflicts on this fixture (an LFS pointer, so the conflict is in the pointer's oid): take either side, then rewrite it after the merge.
+- **A "village" is a district.** By year 1000 the median is about 2,000 people, the top tenth over 11,000 and the largest over 50,000. Size a threshold from the probe's "towns:" line (`PROBE_CIVIC=1` also lists example villages by id), not from what a village sounds like: Phase 7's first water and sickness numbers were out by a factor of ten.
 - **Two branches, two save versions:** when a merge brings in a version that the branch also bumped, write both parts in version order in `save_appendix` and load them in the same order. A branch that refuses the other version in words must drop that refusal once the other is merged, or its own worlds stop loading there.
 - **The start of history:** the hardship survey reads lakes, rivers and salt, and its difficulty sets when people arrive. A change to `Drainage` or the salt rule therefore gives every seed a different world. Add new hydrology as derived data.
 - **`settlement-shots.ps1` can draw no ground:** on a fresh seed-3 world grown to years 600 and 1750 its pictures had a black or blank blue-grey planet, on main as well, while the play view (`--tour=` with a `load` step) drew the same save correctly. A seed-1 reproduction exposed a zero-delta camera sync hiding the incoming terrain branch before its first positive fade step. Check the first direct load as well as returning from orbit. A nonzero tile count alone did not prove visibility.

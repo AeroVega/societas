@@ -45,7 +45,9 @@ TEST_CASE("the web's data and the game's list of practices agree, and every reas
                                    "weirs", "tended_wild", "outrigger", "star_paths",
                                    "smoke_houses", "gardens", "milk_and_felt", "plank_ships",
                                    "tallies", "season_calendar", "knots", "writing", "weights",
-                                   "shell_money", "coin", "lending", "memory_keepers", "schools", "written_law"};
+                                   "shell_money", "coin", "lending", "memory_keepers", "schools", "written_law",
+                                   "wells", "clean_springs", "drains", "tending", "isolation", "water_lift",
+                                   "watermill", "windmill", "furnaces", "pumps"};
     for (int p = 0; p < kPractices; ++p) {
         CHECK(practice_named(ids[p]) == p);
         CHECK(std::string(practice_name(p)) != "");
@@ -241,7 +243,7 @@ TEST_CASE("everything a village and a people know of the web's newest things is 
     PeopleCulture c;
     for (int p = kOldPractices; p < kPractices; ++p) {
         const size_t q = static_cast<size_t>(p);
-        g.use[q] = 0.25f + 0.05f * (p - kOldPractices);
+        g.use[q] = 0.25f + 0.02f * (p - kOldPractices);  // the loader refuses over 1.5
         g.heard[q] = 0.75f;
         g.need[q] = 2.5f;
         g.work[q] = 0.5f;

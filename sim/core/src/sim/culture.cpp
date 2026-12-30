@@ -596,7 +596,7 @@ double speech_apart(const Society &s, int32_t a, int32_t b, double now) {
 double farm_saving(const Group &g) {
     double saved = 1.0;
     for (int p = 0; p < kPractices; ++p) saved += web::kWeb[p].saves * g.culture.use[static_cast<size_t>(p)];
-    return saved;
+    return saved + mill_saving(g);
 }
 
 double craft_people(const Group &g) {
@@ -776,7 +776,7 @@ double cell_land(SocietyWorld &world, const Group &g, int cell) {
         k = wild;
     if (g.way == Way::Farming && k > 0.0) {
         const double fields = y.fields / std::max(1e-9, y.farm());
-        k *= 1.0 + (y.river ? kCanalLand * g.culture.use[kCanals] : 0.0) + kPloughLand * g.culture.use[kPlough] * fields +
+        k *= 1.0 + (y.river ? kCanalLand * g.culture.use[kCanals] + civic::kLiftLand * g.civics.lift : 0.0) + kPloughLand * g.culture.use[kPlough] * fields +
              (kIronForest * metal(g, kIronWork) * y.forest +
               kTerraceFields * g.culture.use[kTerraces] * terrace_ground(world, cell)) * fields;
     }
@@ -992,7 +992,7 @@ double culture_labour(const Group &g) {
 
 double hands_free(const Group &g) {
     const double kept = g.population > 0.0 ? std::min(0.1, g.culture.keepers / g.population) : 0.0;  // keepers don't farm
-    return std::max(0.2, 1.0 - g.econ.craft - g.culture.war_hands - craft_people(g) - kept);
+    return std::max(0.2, 1.0 - g.econ.craft - g.culture.war_hands - craft_people(g) - kept - civic_hands(g));
 }
 
 void culture_shield(const Group &g, SeasonFood &f) {
@@ -1006,10 +1006,16 @@ void culture_shield(const Group &g, SeasonFood &f) {
     }
     if (g.way != Way::Farming) return;
     const double kept = kCanalShield * g.culture.use[kCanals] * (f.flood + f.low_river);
-    if (kept <= 0.0) return;
-    f.total += kept;
-    f.flood *= 1.0 - kCanalShield * g.culture.use[kCanals];
-    f.low_river *= 1.0 - kCanalShield * g.culture.use[kCanals];
+    if (kept > 0.0) {
+        f.total += kept;
+        f.flood *= 1.0 - kCanalShield * g.culture.use[kCanals];
+        f.low_river *= 1.0 - kCanalShield * g.culture.use[kCanals];
+    }
+    // A lifting wheel still reaches a river that has dropped, though it does nothing against a flood.
+    if (const double lifted = civic::kLiftShield * g.civics.lift; lifted > 0.0) {
+        f.total += lifted * f.low_river;
+        f.low_river *= 1.0 - lifted;
+    }
 }
 
 double granary_spoil(const Group &g) { return 1.0 - kGranarySpoil * g.culture.use[kGranaries]; }
@@ -1372,11 +1378,12 @@ struct Year {
     std::vector<uint8_t> border;      // per group index: linked to a village of another people
     std::vector<uint8_t> busy;        // per group index: goods passed overland along one of its links this year
     std::vector<uint8_t> by_sea;      // and by sea
+    std::vector<uint8_t> deep;        // per group index: a mine by it has gone down past the easy ore
 };
 
 struct SignalCache {
-    uint64_t ready = 0;
-    std::array<double, 64> val{};
+    std::bitset<web::kSignals> ready;
+    std::array<double, web::kSignals> val{};
 };
 
 double share(const Group &g, int k) { return mineral_share(g, k); }
@@ -1506,21 +1513,38 @@ double signal(Ctx &x, const Group &g, size_t i, const Year &yr, web::Signal what
         // Iron wants digging: miners who know how to follow a bed underground.
         case Signal::Digging:
             return g.culture.stone.any() || g.culture.knows(kCanals) || g.culture.knows(kPlough) || g.culture.knows(kMasonry) ? 1.0 : 0.0;
+        // Water and filth as the ground and the crowd make them, before anything is done about it: what
+        // is dug or drained must not take away the reason for keeping it up.
+        case Signal::WaterShort: return std::clamp(3.0 * (1.0 - civic::natural_water(x.world, g) / n), 0.0, 1.0);
+        case Signal::FoulWater: return std::clamp(2.0 * civic::fouling(x.world, g), 0.0, 1.0);
+        case Signal::DigGround: return civic::dig_ground(x.world, g);
+        case Signal::Dense: return std::clamp((g.population - 1000.0) / 4000.0, 0.0, 1.0);
+        case Signal::FluxMemory: return civic::memory_of(g, civic::kFlux, x.now);
+        case Signal::FeverMemory: return civic::memory_of(g, civic::kFever, x.now);
+        case Signal::SickMemory: return std::max(civic::memory_of(g, civic::kFlux, x.now), civic::memory_of(g, civic::kFever, x.now));
+        // Phase 7: power.
+        case Signal::DryFields: return farms && y.river ? std::clamp((900.0 - y.rain_mm) / 500.0, 0.0, 1.0) : 0.0;
+        case Signal::MillStream: return civic::stream_power(x.world, g);
+        case Signal::Windy: return civic::wind_power(x.world, g);
+        case Signal::Grinding:
+            return farms ? std::clamp((g.population - 250.0) / 750.0, 0.0, 1.0) * std::clamp(2.0 * food_parts(y, g.way, false)[economy::kGrain], 0.0, 1.0)
+                         : 0.0;
+        case Signal::MillWood: return std::clamp(g.econ.timber_met, 0.0, 1.0);
+        case Signal::MetalWork:
+            return std::max({g.culture.use[kCopperWork], g.culture.use[kBronze], g.culture.use[kIronWork]});
+        case Signal::WetMine: return i < yr.deep.size() && yr.deep[i] ? 1.0 : 0.0;
+        case Signal::Drive: return g.civics.power > 0.1f || g.civics.lift > 0.1f ? 1.0 : 0.0;
     }
     return 0.0;
 }
 
 inline double signal_cached(Ctx &x, const Group &g, size_t i, const Year &yr, web::Signal what, SignalCache &sc) {
     const unsigned idx = static_cast<unsigned>(what);
-    if (idx < 64u) {
-        const uint64_t bit = 1ull << idx;
-        if (sc.ready & bit) return sc.val[idx];
-        const double v = signal(x, g, i, yr, what);
-        sc.val[idx] = v;
-        sc.ready |= bit;
-        return v;
-    }
-    return signal(x, g, i, yr, what);
+    if (sc.ready[idx]) return sc.val[idx];
+    const double v = signal(x, g, i, yr, what);
+    sc.val[idx] = v;
+    sc.ready.set(idx);
+    return v;
 }
 
 // What a thing would be worth to a village if it had the hands, 0 to 1, and what stands in its way most.
@@ -1830,6 +1854,19 @@ void yearly_culture(Ctx &x) {
     yr.border.assign(s.groups.size(), 0);
     yr.busy.assign(s.groups.size(), 0);
     yr.by_sea.assign(s.groups.size(), 0);
+    yr.deep.assign(s.groups.size(), 0);
+    {
+        std::unordered_set<int32_t> deep;
+        for (const Society::OreDrawn &d : s.ore_drawn)
+            if (d.stage >= 1) deep.insert(d.cell);
+        if (!deep.empty())
+            for (size_t i = 0; i < s.groups.size(); ++i) {
+                const Group &g = s.groups[i];
+                bool near = deep.count(g.cell) > 0;
+                for (const int32_t c : world.rings(g.cell, 1)) near = near || deep.count(c) > 0;
+                yr.deep[i] = near;
+            }
+    }
     for (size_t i = 0; i < s.groups.size(); ++i)
         yr.livestock[i] = s.groups[i].way == Way::Herding || s.groups[i].econ.year.in[economy::kLivestock] > 0.0;
     for (const TradeLink &l : s.links) {
@@ -2127,7 +2164,7 @@ void yearly_culture(Ctx &x) {
                     const int32_t heard_from = untold ? -1 : gc.annal[q];
                     gc.known.set(q);
                     if (p == kCanals || p == kPlough || p == kMasonry)
-                        sc.ready &= ~(1ull << static_cast<unsigned>(web::Signal::Digging));
+                        sc.ready.reset(static_cast<unsigned>(web::Signal::Digging));
                     gc.from[q] = g.people;
                     gc.heard[q] = 1.0f;
                     gc.idle_since[q] = static_cast<float>(x.now);

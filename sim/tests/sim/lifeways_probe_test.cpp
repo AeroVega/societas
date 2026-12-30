@@ -134,6 +134,70 @@ void report(const Simulation &sim, double year, double seconds) {
         std::printf("        rule: bands %d, councils %d, chiefs %d, leagues %d; keepers %.2f%% of people; crafts forgotten %d\n", rule[0],
                     rule[1], rule[2], rule[3], 100.0 * keepers / std::max(1.0, people), forgotten);
     }
+    // Phase 7: how big places are, what water they have, what turns their wheels and what sickness has done.
+    {
+        const Society &so = sim.society();
+        std::vector<double> sizes;
+        double river = 0.0, short_of = 0.0, foul = 0.0, mill_w = 0.0, mill_a = 0.0, hot = 0.0, lifted = 0.0, pumped = 0.0, timber = 0.0;
+        int shut = 0;
+        SocietyWorld &world = const_cast<SocietyWorld &>(w);
+        std::vector<double> naturals, winds, flows;
+        for (const Group &g : so.groups) {
+            if (g.survival.mobile()) continue;
+            sizes.push_back(g.population);
+            river += world.land(g.cell).river;
+            short_of += g.civics.supply < 0.9f;
+            foul += g.civics.clean < 0.7f;
+            mill_w += g.civics.drive == civic::Power::Water && g.civics.power >= 0.15f;
+            mill_a += g.civics.drive == civic::Power::Wind && g.civics.power >= 0.15f;
+            hot += g.civics.heat >= 0.15f;
+            lifted += g.civics.lift >= 0.15f;
+            pumped += g.civics.pump >= 0.15f;
+            shut += civic::gates_shut(g, so.season_start_years);
+            naturals.push_back(civic::natural_water(world, g));
+            winds.push_back(civic::wind_power(world, g));
+            if (world.land(g.cell).river) flows.push_back(civic::stream_power(world, g));
+            timber += g.population > 0.0 ? g.econ.stock[economy::kTimber] / g.population : 0.0;
+        }
+        const auto at = [](std::vector<double> &v, double q) {
+            if (v.empty()) return 0.0;
+            std::sort(v.begin(), v.end());
+            return v[static_cast<size_t>(q * static_cast<double>(v.size() - 1))];
+        };
+        const double n = std::max<size_t>(1, sizes.size());
+        std::printf("        towns: size p10 %.0f p50 %.0f p90 %.0f max %.0f; water p10 %.0f p50 %.0f; on rivers %.0f%%; wind p50 %.2f p90 %.2f; stream p50 %.2f; timber held p50 %.2f\n",
+                    at(sizes, 0.1), at(sizes, 0.5), at(sizes, 0.9), at(sizes, 1.0), at(naturals, 0.1), at(naturals, 0.5), 100.0 * river / n,
+                    at(winds, 0.5), at(winds, 0.9), at(flows, 0.5), timber / n);
+        int big[civic::kSicknesses] = {}, places[civic::kSicknesses] = {};
+        for (const civic::Epidemic &o : so.civics.outbreaks) {
+            ++big[o.kind];
+            places[o.kind] = std::max(places[o.kind], o.places);
+        }
+        std::printf("        civics: short %.1f%% foul %.1f%% watermills %.1f%% windmills %.1f%% furnaces %.0f lifts %.0f pumps %.0f shut %d; flux %d (dead %.0f, widest %d), fever %d (dead %.0f, widest %d), filth dead %.0f\n",
+                    100.0 * short_of / n, 100.0 * foul / n, 100.0 * mill_w / n, 100.0 * mill_a / n, hot, lifted, pumped, shut, big[0],
+                    so.civics.dead[0], places[0], big[1], so.civics.dead[1], places[1], so.civics.fouled);
+    }
+    if (std::getenv("PROBE_CIVIC")) {  // example villages for captures and playtests, by id
+        const Society &so = sim.society();
+        const auto show = [&](const char *what, auto fits) {
+            std::vector<const Group *> at;
+            for (const Group &g : so.groups)
+                if (!g.survival.mobile() && fits(g)) at.push_back(&g);
+            std::sort(at.begin(), at.end(), [](const Group *a, const Group *b) { return a->population > b->population; });
+            std::printf("        %s (%zu):", what, at.size());
+            for (size_t i = 0; i < at.size() && i < 4; ++i)
+                std::printf(" #%d %s %.0f (water %.2f clean %.2f)", at[i]->id, (at[i]->name.empty() ? at[i]->place : at[i]->name).c_str(),
+                            at[i]->population, at[i]->civics.supply, at[i]->civics.clean);
+            std::printf("\n");
+        };
+        show("water mill turning", [](const Group &g) { return g.civics.drive == civic::Power::Water && g.civics.power > 0.4f; });
+        show("windmill turning", [](const Group &g) { return g.civics.drive == civic::Power::Wind && g.civics.power > 0.4f; });
+        show("mill idle", [](const Group &g) { return g.civics.drive != civic::Power::None && g.civics.power < 0.15f; });
+        show("short of water", [](const Group &g) { return g.civics.supply < 0.8f; });
+        show("foul water", [](const Group &g) { return g.civics.clean < 0.6f; });
+        show("wells and short no more", [](const Group &g) { return g.civics.wells_for > 500.0f && g.civics.supply > 0.95f; });
+        show("sick this year", [](const Group &g) { return g.civics.sick > 0.05f; });
+    }
     if (std::getenv("PROBE_CHAIN")) {
         int shown = 0;
         for (const counting::Debt &d : sim.society().accounts.debts) {

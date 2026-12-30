@@ -1166,7 +1166,8 @@ void yearly_sickness(Ctx &x) {
         const int k = struck[j].kind;
         if ((g.ills >> k) & 1u) struck[j].ago = g.ill_ago[living::herd_slot(k)];
         const double share = std::min(living::kSickMaxShare, (living::exposed(g, k) ? living::kSickKeeper : living::kSickStranger) *
-                                                                 plague_crowding(g) * living::unguarded(g, k));
+                                                                 plague_crowding(g) * living::unguarded(g, k) *
+                                                                 (1.0 - 0.25 * g.culture.use[culture::kTending]));
         const double d = std::clamp(g.population * share, 0.0, std::max(0.0, g.population - people::kMinGroup));
         g.population -= d;
         lose_people(s, g, d, 0.0);

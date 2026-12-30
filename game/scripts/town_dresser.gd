@@ -613,6 +613,42 @@ func _landing(at: Vector2, n: int, tier: int) -> bool:
 	return true
 
 
+# A water mill on the bank a little way along from the landing, and a windmill out past the end of a
+# street (the technology web's seventh phase).
+func lay_mills() -> Array:
+	var stood := []   # where each stands, for the captures (settlement_shots.gd "at": "mill")
+	if used & (1 << PlacesView.WATERMILL) and plan.has("landing") and (plan.landing as Vector3).z <= maxf(age, far_age()):
+		var l := Vector2((plan.landing as Vector3).x, (plan.landing as Vector3).y)
+		var along := plan.to_water as Vector2
+		along = Vector2(-along.y, along.x).normalized()
+		for off in [48.0, -55.0]:
+			var edge: Array = pv._water_edge(self, l + along * off)
+			if not edge.is_empty() and (edge[0] as Vector2).distance_to(l + along * off) <= 60.0:
+				var bank: Vector2 = edge[0]
+				var toward: Vector2 = edge[1]
+				# Out past the bankside trees, its footing in the shallows.
+				var at := bank + toward * 2.5
+				stood.append(_float("mills/water", at, toward.angle() + PI, 1.0, 5900).dir)
+				break
+	if used & (1 << PlacesView.WINDMILL):
+		var streets_of: Array = plan.streets
+		for s in streets_of.size():
+			var nodes: PackedVector3Array = streets_of[s]
+			var n := nodes.size() - 1
+			while n > 0 and nodes[n].z > age:
+				n -= 1
+			if n < 1 or int(plan.ranks[s]) > 1:
+				continue
+			var end := Vector2(nodes[n].x, nodes[n].y)
+			var way_out := (end - Vector2(nodes[n - 1].x, nodes[n - 1].y)).normalized()
+			if way_out.dot((plan.to_water as Vector2).normalized()) > 0.3:
+				continue
+			var at := end + way_out * 38.0 + way_out.orthogonal() * 16.0
+			stood.append(put("mills/wind", at.x, at.y, way_out.angle() + PI, 1.0, 5910).dir)
+			break
+	return stood
+
+
 func _fishes() -> bool:
 	for held in ["season_made", "stock"]:
 		var goods: PackedFloat64Array = activity.get(held, PackedFloat64Array())

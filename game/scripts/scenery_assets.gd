@@ -78,6 +78,8 @@ static func load_all() -> void:
 # Loads one more family; true once all are in.
 static func load_next() -> bool:
 	if _next >= FAMILIES.size():
+		if not _meshes.has("mills/water/LOD0"):
+			_meshes.merge(MillMeshes.all())   # made in code, not loaded (mill_meshes.gd)
 		return true
 	var family: String = FAMILIES.keys()[_next]
 	_next += 1

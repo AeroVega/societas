@@ -95,6 +95,23 @@ rare_medium = { lack = "material", words = "something scarce and bright to pass 
 coin_metal = { lack = "material", words = "silver, gold or copper to strike" }
 digging = { lack = "accord", words = "people who know how to dig and set stone" }
 
+# Phase 7: water, sickness and power (sim/civic.h).
+water_short = { lack = "land", words = "too little water for all of them" }
+foul_water = { lack = "land", words = "water fouled by so many living beside it" }
+dig_ground = { lack = "land", words = "ground that holds water to dig down to" }
+dense = { lack = "land", words = "many households close together" }
+flux_memory = { lack = "land", words = "the flux, within living memory" }
+fever_memory = { lack = "land", words = "a fever that came along the road, within living memory" }
+sick_memory = { lack = "land", words = "sickness within living memory" }
+dry_fields = { lack = "land", words = "fields just above a river that the rain does not reach" }
+mill_stream = { lack = "land", words = "a stream that runs the year round, with a fall to it" }
+windy = { lack = "land", words = "open ground where the wind seldom drops" }
+grinding = { lack = "land", words = "grain for many mouths to be ground by hand" }
+mill_wood = { lack = "material", words = "timber to build and mend with" }
+metal_work = { lack = "material", words = "metal to work" }
+wet_mine = { lack = "land", words = "a mine going down past where water stands" }
+drive = { lack = "material", words = "a wheel or a beam to work a pump with" }
+
 # ---- The first five practices --------------------------------------------------------------------
 
 [[entry]]
@@ -789,3 +806,214 @@ works_name = "written laws"
 fits = "many live under one rule, and they write"
 said = "It does not matter who his uncle is. The tablet says one basket in ten."
 lapse = { land = "Too few are left to need it.", accord = "No common rule is left to write down.", hands = "Other work has taken the judges' hands." }
+
+# ---- Water, sickness and power (Phase 7) ----------------------------------------------------------
+
+[[entry]]
+id = "wells"
+name = "dug wells"
+short = "wells"
+does = "Shafts lined with timber and stone reach water under the ground: more people can drink where streams and springs are few. They are dug for so many, and need mending."
+grade = 2
+carry = "sight"
+hands = 0.15
+works = true
+routes = [
+  { by = "The springs could not serve them all: they dug down where the ground stayed green.", push = { water_short = 1.0 } },
+]
+uses = { water_short = 2.0 }
+asks = ["dig_ground"]
+verb = "dig wells"
+works_name = "wells"
+fits = "they have more mouths than their springs and streams can water"
+said = "The stream fails by midsummer. The hole in the yard does not."
+lapse = { land = "Water enough lies at hand again, or the ground holds none to dig for.", hands = "Other work has taken the well diggers' hands." }
+
+[[entry]]
+id = "clean_springs"
+name = "guarded springs"
+short = "guarded springs"
+does = "Springs fenced and roofed, and water drawn above the washing and the beasts: less of the filth gets into what is drunk."
+grade = 1
+carry = "sight"
+hands = 0.08
+works = true
+routes = [
+  { by = "Those who drank below the village fell ill and those above did not: they fenced the spring and let nothing foul it.", push = { foul_water = 0.5 } },
+  { by = "The flux came and came again from the same water: they walled the spring off.", push = { flux_memory = 0.4 } },
+]
+uses = { foul_water = 2.0, flux_memory = 0.6 }
+verb = "guard their springs"
+works_name = "guarded springs"
+fits = "many drink from water that many foul"
+said = "No beast drinks above the stones, and nobody washes there. My mother made it a rule."
+lapse = { land = "So few live here now that the water stays clean by itself.", hands = "Other work has taken the hands that kept the springs." }
+
+[[entry]]
+id = "drains"
+name = "drains and waste pits"
+short = "drains"
+does = "Ditches carry foul water off and pits take the filth, away from what is drunk. They must be dug out again and again."
+grade = 2
+carry = "sight"
+hands = 0.25
+works = true
+routes = [
+  { by = "The lanes stank and the children sickened: they cut ditches to carry it all away.", push = { foul_water = 0.5, dense = 0.1 } },
+  { by = "After the flux they dug pits far from the water, and carried the waste there.", push = { flux_memory = 0.3 } },
+  { by = "They already dug ditches for their fields, and turned one through the houses.", needs = ['canals'], push = { foul_water = 0.6 } },
+]
+uses = { foul_water = 1.6, dense = 0.7 }
+asks = ["some_accord"]
+verb = "dig drains and waste pits"
+works_name = "drains"
+fits = "many households live close together"
+said = "The ditch runs past the last house and on to the fields. The barley there is thick."
+lapse = { land = "The houses stand apart again: nothing needs carrying off.", accord = "Nobody will clear a ditch that serves other people's houses.", hands = "Other work has taken the hands that cleared the drains." }
+
+[[entry]]
+id = "tending"
+name = "tending the sick"
+short = "tending the sick"
+does = "Some are set to nurse the sick, bring clean water and keep them warm: fewer die of what strikes. It takes hands from the fields."
+grade = 1
+carry = "taught"
+hands = 0.06
+roams = true
+routes = [
+  { by = "So many lay sick at once that some were set to care for them, and those cared for lived.", push = { sick_memory = 0.5 } },
+]
+uses = { sick_memory = 0.7, dense = 0.3 }
+verb = "tend their sick"
+works_name = "healers"
+fits = "sickness has come among them"
+said = "I bring them water and sit. Most who are not left alone get up again."
+lapse = { land = "No sickness has troubled them in living memory.", hands = "Nobody can be spared to sit with the sick." }
+
+[[entry]]
+id = "isolation"
+name = "keeping the sick apart"
+short = "shut gates"
+does = "When sickness is on a neighbour, they turn travellers away and set their own sick apart: it comes less often, and so do the goods and food of the road."
+grade = 2
+carry = "taught"
+hands = 0.03
+routes = [
+  { by = "The fever came in with the traders: the next time, they met them outside and let nobody in.", push = { fever_memory = 0.7 } },
+]
+uses = { fever_memory = 0.6 }
+asks = ["some_accord"]
+verb = "shut their gates against sickness"
+works_name = "sick houses"
+fits = "sickness has come to them along the road"
+said = "Leave the salt at the stone and walk back. We will fetch it when the road is empty."
+lapse = { land = "No sickness has come by the road in living memory.", accord = "Nobody will agree to turn a kinsman away.", hands = "Other work has taken those who watched the ways." }
+
+[[entry]]
+id = "water_lift"
+name = "lifting wheels and sweeps"
+short = "lifting wheels"
+does = "A weighted pole, or a wheel hung with pots, raises river water to fields above the bank: more land is watered, and a low river costs less."
+grade = 3
+carry = "sight"
+hands = 0.25
+works = true
+needs = ["canals|wells"]
+routes = [
+  { by = "The fields stood a little above the river and went dry beside it: they hung a bucket on a weighted pole.", push = { dry_fields = 0.6 } },
+]
+uses = { dry_fields = 1.0 }
+asks = ["mill_wood"]
+verb = "lift water to their fields"
+works_name = "water wheels"
+fits = "their fields stand above a river in dry country"
+said = "Dip, swing, pour. My arm does in a morning what took all of us carrying."
+lapse = { land = "They no longer farm dry ground above a river.", material = "No timber to mend the wheels.", hands = "Other work has taken the hands that worked the sweeps." }
+
+[[entry]]
+id = "watermill"
+name = "water mills"
+short = "water mills"
+does = "The stream turns the millstone: hands are freed from the daily grinding for other work. The wheel needs timber, mending and water in the stream."
+grade = 3
+carry = "sight"
+hands = 0.2
+works = true
+needs = ["wheel|water_lift|weirs|canals"]
+routes = [
+  { by = "Too many mouths, and hours at the grinding stone every day: they set a wheel in the stream to turn it.", push = { grinding = 0.4 } },
+  { by = "A wheel that lifted water could as well turn a stone.", needs = ['water_lift'], push = { grinding = 0.5, mill_stream = 0.2 } },
+]
+uses = { mill_stream = 1.0 }
+asks = ["mill_wood", "grinding"]
+verb = "grind their grain with the stream"
+works_name = "water mills"
+fits = "they have grain to grind and a stream that runs the year round"
+said = "The river does the grinding now. My daughters are learning the loom."
+lapse = { land = "No stream here will turn a wheel, or there is too little grain to grind.", material = "No timber to mend the wheel.", hands = "Other work has taken the millers' hands." }
+
+[[entry]]
+id = "windmill"
+name = "windmills"
+short = "windmills"
+does = "Sails turn the millstone where streams run dry: hands are freed from grinding, though the wind is not always there."
+grade = 3
+carry = "taught"
+hands = 0.2
+works = true
+needs = ["wheel|weaving"]
+routes = [
+  { by = "The stream failed and the wind did not: they stretched cloth on arms and set them over the stone.", push = { windy = 0.3, grinding = 0.2 } },
+  { by = "Those who knew sails on the water set one on land.", needs = ['plank_ships|outrigger'], push = { windy = 0.3 } },
+]
+uses = { windy = 1.0 }
+asks = ["mill_wood", "grinding"]
+verb = "grind their grain with the wind"
+works_name = "windmills"
+fits = "they have grain to grind and a wind that seldom drops"
+said = "It creaks all night and by morning there is flour."
+lapse = { land = "The wind is too fitful here, or there is too little grain to grind.", material = "No timber for the sails and frame.", hands = "Other work has taken the millers' hands." }
+
+[[entry]]
+id = "furnaces"
+name = "draught kilns and furnaces"
+short = "furnaces"
+does = "Tall clay furnaces with a strong draught burn far hotter: harder brick and lime, and more and better metal from the same ore where there is ore. They eat wood or coal without end, and go cold without it."
+grade = 3
+carry = "kept"
+hands = 0.3
+works = true
+needs = ["pottery", "heat>=0.25"]
+routes = [
+  { by = "So many houses to build that sun-dried clay would not serve: they made the kiln taller and drove air through it.", push = { great_village = 0.5 } },
+  { by = "Their smiths built the fire higher and drove air through it, and the metal ran freely.", push = { metal_work = 0.6 } },
+  { by = "A wheel in the stream worked the bellows harder than any arm.", needs = ["watermill"], push = { metal_work = 0.6, great_village = 0.3 } },
+]
+uses = { metal_work = 1.0, great_village = 0.7 }
+asks = ["smelting_fuel", "some_accord"]
+verb = "fire draught furnaces"
+works_name = "furnaces"
+fits = "they build and work metal enough to want a fiercer fire, and have the fuel"
+said = "The fire roars like weather. A whole hillside of charcoal for one good day of it."
+lapse = { land = "Nothing here wants so fierce a fire.", material = "No metal, or no fuel, comes to the furnaces.", accord = "Too few work together to feed the fire.", hands = "Other work has taken the furnace hands." }
+
+[[entry]]
+id = "pumps"
+name = "mine pumps"
+short = "pumps"
+does = "Buckets on a chain, worked by a wheel, draw the water out of deep workings: veins thought finished give ore again."
+grade = 4
+carry = "kept"
+hands = 0.25
+works = true
+needs = ["watermill|windmill|water_lift"]
+routes = [
+  { by = "The shaft filled with water above good ore: they set the wheel to lift it out.", push = { wet_mine = 1.0 } },
+]
+uses = { wet_mine = 1.0 }
+asks = ["mill_wood", "drive"]
+verb = "pump their mines dry"
+works_name = "pumps"
+fits = "their mines go deeper than the water stands"
+said = "The old men said the vein was drowned. It was only waiting for the wheel."
+lapse = { land = "No mine here goes deep enough to flood.", material = "No timber, or nothing to drive the pumps.", hands = "Other work has taken the hands that worked the pumps." }

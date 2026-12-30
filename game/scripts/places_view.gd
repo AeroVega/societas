@@ -1667,6 +1667,7 @@ func _village(items: Array, chunk: Dictionary, g: Dictionary, c: Vector3, h_here
 			granary = it.at
 	town.lay_square_edge(rot, has_hall)
 	town.lay_waterfront((_ctx.sea_ports as Dictionary).has(id))
+	layout["mills"] = town.lay_mills()
 	_early(items, chunk, g, c, f, unit, biome, rot, granary)
 	layout["standing"] = _standing(items, first)
 	layout["street"] = town.for_street()
@@ -1731,6 +1732,7 @@ func _near_place(items: Array, afloat: Array, g: Dictionary, k: int, slot: Strin
 		town.near = true
 		town.lay_yards()
 		town.lay_waterfront(false)
+		town.lay_mills()
 		_lay_lane(town)
 	town.lay_near(drawn)
 	town.lay_wall()
@@ -1993,6 +1995,8 @@ const SMOKE_HOUSES := 18
 const GARDENS := 19
 const MILK_FELT := 20
 const PLANK_SHIPS := 21
+const WATERMILL := 39
+const WINDMILL := 40
 const RUN_M := 8.0                   # one palisade or wall model's length
 
 
