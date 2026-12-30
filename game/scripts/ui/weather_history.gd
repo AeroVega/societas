@@ -6,10 +6,12 @@ const GAIN := Color("87e2ce")
 const LOSS := Color("ffa088")
 const SUN := Color("ffda98")
 const WATER := Color("88c9ec")
+const Cause := preload("res://scripts/ui/cause_readout.gd")
 var main: Node
 var _picker := OptionButton.new()
 var _sky := Control.new()
 var _balance := UiTheme.note("")
+var _outlook := UiTheme.note("")
 var _list := ScrollContainer.new()
 var _rows := VBoxContainer.new()
 var _now := UiTheme.note("")
@@ -31,6 +33,8 @@ var _season := -1
 var _current := {}
 var _then := {}
 var _site_name := ""
+var _pending_preview := {}
+var _outlooks := {}
 
 
 func setup(game: Node) -> void:
@@ -51,6 +55,7 @@ func setup(game: Node) -> void:
 		places.add_child(b)
 	places.add_child(UiTheme.button("Record", func(): main.show_record_chain(_trace.record)))
 	_balance.add_theme_color_override("font_color", UiTheme.TEXT)
+	add_child(_outlook)
 	add_child(_balance)
 	_list.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
 	_list.custom_minimum_size.y = 104
@@ -91,6 +96,12 @@ func _toggle_run_result() -> void:
 
 
 func reset() -> void:
+	_outlooks.clear()
+	_pending_preview = {}
+	_reset_selection()
+
+
+func _reset_selection() -> void:
 	_trace = {}
 	_traces.clear()
 	_latest = -1
@@ -98,6 +109,25 @@ func reset() -> void:
 	_group = -1
 	_current = {}
 	_then = {}
+
+
+func expect_cast(preview: Dictionary) -> void:
+	_pending_preview = preview
+
+
+func accept_cast(record: int) -> void:
+	if int(_pending_preview.get("tool", -1)) in [0, 1]:
+		for trace in main.sim.get_weather_traces():
+			if trace.record != record or trace.tool != _pending_preview.tool or trace.turn != _pending_preview.turn:
+				continue
+			if (trace.direction as Vector3).angle_to(_pending_preview.direction) > 0.00001:
+				continue
+			_outlooks[record] = Cause.weather_estimate(_pending_preview.get("effects", []))
+			if _outlooks.size() > 6:
+				_outlooks.erase(_outlooks.keys()[0])
+			break
+	_pending_preview = {}
+	_reset_selection()
 
 
 func refresh(so: Dictionary, force := false) -> void:
@@ -135,8 +165,8 @@ func _say_balance() -> void:
 	if _trace.is_empty():
 		return
 	if _has_rows or not _trace.open:
-		_balance.text = "%s   ·   Food production in person-months\n%.1f gained   /   %.1f lost" % [
-			"So far" if _trace.open else "Final", _gain, _loss]
+		_balance.text = "%s · Food production in person-months\n%.1f gained   /   %.1f lost" % [
+			"Observed so far" if _trace.open else "Observed at close", _gain, _loss]
 		if _people >= 1.0:   # the preview speaks of each person: the same result in its measure
 			_balance.text += "\nAbout %+.2f months of food each for the %s people it changed" % [(_gain - _loss) / _people, Part2Hud.num(_people)]
 		return
@@ -162,6 +192,13 @@ static func _net(c: Dictionary) -> float:
 func _select(t: Dictionary, keep: int) -> void:
 	_trace = t
 	_picker.tooltip_text = t.title
+	_sky.accessibility_name = "More rain at the source, drier downwind" if t.rain else (
+		"Less rain at the source, wetter downwind" if int(t.tool) == 1 else "")
+	_outlook.visible = _outlooks.has(t.record)
+	if _outlook.visible:
+		var estimate: Vector2 = _outlooks[t.record]
+		_outlook.text = "Forecast at casting · Year ahead\n%.1f gained   /   %.1f lost person-months" % [estimate.x, estimate.y]
+		_outlook.tooltip_text = "The outlook compares the year ahead with and without this cast."
 	_sky.queue_redraw()
 	for row in _rows.get_children():
 		_rows.remove_child(row)
@@ -239,7 +276,8 @@ func _follow(c: Dictionary, jump: bool) -> void:
 	var need_rain: float = main.tool_cost(0)
 	_aim.disabled = _current.is_empty() or main.state.society.mana < need_rain
 	_aim.tooltip_text = ("This group can no longer be traced." if _current.is_empty() else ("Needs at least %s Mana to aim rain." % Part2Hud.mana_price(need_rain) if main.state.society.mana < need_rain else "Aim rain at this group."))
-	var words := "When the weather changed, %s lived here." % Part2Hud.num(c.population)
+	var words := "Person-months here · %+.1f from the source, %+.1f from downwind" % [float(c.local), float(c.downwind)]
+	words += "\n%s people when the weather changed" % Part2Hud.num(c.population)
 	if not _current.is_empty():
 		var where := "Still here" if _current.cell == c.cell else "Now at %s" % _current.place
 		words += "\n%s   ·   %s people   ·   %s in store" % [where, Part2Hud.num(_current.population), Part2Hud.months(_current.stores_years)]

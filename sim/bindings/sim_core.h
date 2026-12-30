@@ -197,6 +197,7 @@ public:
     void generation_jump(bool start, double years = 0.0);
     godot::Dictionary jump_progress() const;
     godot::Dictionary resource_site(const godot::Vector3 &direction, int rings);
+    godot::Dictionary get_salt_reading(int group);
     // What an Acumen choice would be judged by, before it is paid for: {goal, caveat} (empty: nothing to judge).
     godot::Dictionary inspire_goal(int group, int choice) const;
     godot::Dictionary peace_council_goal(int war_record) const;

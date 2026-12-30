@@ -618,8 +618,9 @@ func reset_readings() -> void:
 	_powers_layout_key = []
 
 
-func await_weather(previous: int) -> void:
+func await_weather(previous: int, preview: Dictionary) -> void:
 	_await_cast = previous
+	_weather.expect_cast(preview)
 
 
 func toggle_bowl() -> void:
@@ -982,7 +983,7 @@ func update(state: Dictionary, now := false) -> void:
 	_update_fire(so)
 	if _await_cast != -2 and int(so.get("last_weather", -1)) > _await_cast:
 		_await_cast = -2
-		_weather.reset()
+		_weather.accept_cast(int(so["last_weather"]))
 		if not _weather.is_visible_in_tree():
 			toggle_weather()
 	_update_acumen(so)
@@ -1365,7 +1366,7 @@ func _update_preview(state: Dictionary) -> void:
 					dw_losers.append(_named(fx))
 			if not dw_losers.is_empty():
 				var who := ", ".join(dw_losers.slice(0, 2))
-				_preview_box.add_child(_muted("Downwind cost falls on %s. Turning the wind left or right may spare them." % who))
+				_preview_box.add_child(_muted("Less food is expected downwind at %s. Compare another wind direction." % who))
 		if not river and pv.get("river_group", -1) >= 0:
 			var g: Dictionary = main.sim.get_group(pv.river_group)
 			if not g.is_empty():
@@ -1454,9 +1455,16 @@ func _land_preview(state: Dictionary, tool: int) -> void:
 	if not hovering:
 		_preview_box.add_child(_muted("Point at the land to see what it would do."))
 	elif not pv.get("valid", false):
-		_preview_box.add_child(_muted(("Not here: " if shape else "No salt here: ") + String(pv.get("reason", ""))))
+		_preview_box.add_child(_muted("Can't use this here · " + String(pv.get("reason", ""))))
 		_preview_box.add_child(_muted("Nothing is spent."))
 	else:
+		if not shape:
+			var readout := preload("res://scripts/ui/cause_readout.gd")
+			_preview_box.add_child(readout.chain([
+				["Land", "Dry closed hollow", ShellTheme.TEXT],
+				["Change", "Salt laid bare", ShellTheme.GOLD_SOFT],
+				["Later", "People may work it", ShellTheme.MUTED],
+			]))
 		var text := Label.new()
 		text.text = String(pv.get("summary", ""))
 		text.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
@@ -1656,20 +1664,15 @@ func _promised_row(pv: Dictionary, pinned: bool) -> void:
 		_mark_forecast(g, "not reached", -1.0)
 
 
-# The same forecast counted as the report will count it: over everyone it reaches, not for each person. Less
-# than 0.1 month each is "little change", and across a thousand people it is still a hundred person-months.
+# Aggregate the year-ahead estimate in the same units as the later seasonal tally.
 func _total_row(pv: Dictionary) -> void:
-	var gained := 0.0
-	var lost := 0.0
-	var people := 0.0
-	for fx in pv.get("effects", []):
-		var total := (float(fx.food_after) - float(fx.food_before)) * 12.0 * float(fx.people)
-		gained += maxf(total, 0.0)
-		lost += maxf(-total, 0.0)
-		people += float(fx.people)
-	if gained + lost >= 1.0:
-		_preview_box.add_child(_muted("In all, about +%s and −%s person-months of food across the %s people it reaches. Its report counts in these, as the harvests come in." % [
-			num(gained), num(lost), num(people)]))
+	var estimate: Vector2 = preload("res://scripts/ui/cause_readout.gd").weather_estimate(pv.get("effects", []))
+	if estimate.x + estimate.y >= 1.0:
+		_preview_box.add_child(ShellPage.metric_strip([
+			["Forecast gain", "<1" if 0.0 < estimate.x and estimate.x < 1.0 else num(estimate.x), ShellTheme.GAIN],
+			["Forecast loss", "<1" if 0.0 < estimate.y and estimate.y < 1.0 else num(estimate.y), ShellTheme.LOSS],
+		]))
+		_preview_box.add_child(_muted("Person-months of food in the year ahead, with this cast compared to without it."))
 	if main.state.society.get("events", []).any(func(e): return e.get("player", false) and float(e.get("end_years", 0.0)) > float(main.state.get("era_years", 0.0)) and _overlaps(e, pv)):
 		_preview_box.add_child(_muted("Weather you called before is still at work here. This is what the new weather adds to it; where the two overlap, their reports share the result."))
 
@@ -1686,7 +1689,7 @@ func _overlaps(e: Dictionary, pv: Dictionary) -> bool:
 func _effect_row(fx: Dictionary, river: bool) -> Control:
 	var before: float = fx.get("before", 0.0)
 	var after: float = fx.get("after", 0.0)
-	if not river and absf(after - before) < 0.01 and absf(float(fx.get("food_after", 0.0)) - float(fx.get("food_before", 0.0))) < FOOD_CHANGE_YEARS:
+	if not river and not fx.get("floods", false) and absf(after - before) < 0.01 and absf(float(fx.get("food_after", 0.0)) - float(fx.get("food_before", 0.0))) < FOOD_CHANGE_YEARS:
 		return null
 	var row := HBoxContainer.new()
 	row.add_theme_constant_override("separation", 10)
@@ -1717,8 +1720,9 @@ func _effect_row(fx: Dictionary, river: bool) -> Control:
 	row.add_child(change)
 	if fx.get("floods", false):
 		row.add_child(UiIcons.view("warning", 16, UiTheme.WARN))
-		row.tooltip_text = "The river would flood"
-		row.mouse_filter = Control.MOUSE_FILTER_PASS
+		var risk := ShellTheme.label("Flood risk", ShellTheme.SMALL, ShellTheme.LOSS)
+		risk.size_flags_horizontal = Control.SIZE_FILL
+		row.add_child(risk)
 	return row
 
 

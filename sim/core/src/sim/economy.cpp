@@ -565,17 +565,30 @@ double wool_need(const Group &g, const LandYield &y) {
     return kNeedWool * cold + (town ? kWoolCloth * weavers(g) : 0.0);
 }
 
+int salt_source(SocietyWorld &world, int cell, const std::vector<int32_t> &edited, bool add) {
+    const auto has_salt = [&](int c) {
+        return std::find(edited.begin(), edited.end(), c) != edited.end() ? add : world.land(c).salt;
+    };
+    if (has_salt(cell)) return cell;
+    const HexGrid &grid = world.grid();
+    for (int e = grid.neighbor_begin(cell); e < grid.neighbor_end(cell); ++e) {
+        const int neighbor = grid.neighbor(e);
+        if (has_salt(neighbor)) return neighbor;
+    }
+    return -1;
+}
+
+double salt_basin(SocietyWorld &world, int cell) {
+    return world.wonder_near(cell, wonders::kMirrorBasin);
+}
+
 // What a hand makes in a year of each non-food good on this land.
 double make_rate(SocietyWorld &world, int cell, int k, const Group *g) {
     const LandYield &y = world.land(cell);
     switch (k) {
         case kSalt: {
-            if (const double pan = world.wonder_near(cell, wonders::kMirrorBasin); pan > 0.0) return kSaltMake * (1.0 + 0.6 * pan);  // a crust that every flood lays down again
-            if (y.salt) return kSaltMake;
-            const HexGrid &grid = world.grid();
-            for (int e = grid.neighbor_begin(cell); e < grid.neighbor_end(cell); ++e)
-                if (world.land(grid.neighbor(e)).salt) return kSaltMake;
-            return 0.0;
+            if (const double pan = salt_basin(world, cell); pan > 0.0) return kSaltMake * (1.0 + 0.6 * pan);
+            return salt_source(world, cell) >= 0 ? kSaltMake : 0.0;
         }
         case kTimber: return kTimberBase + kTimberForest * y.forest;
         case kFiber:  // Living Resources: what they sow for fibre adds to what the wild gives
@@ -597,7 +610,7 @@ bool makes_well(SocietyWorld &world, int cell, int k, const Group *g) {
 double season_rate(Ctx &x, const Group &g, int k) {
     if (k == kGlasswood) return kGlasswoodMake * x.world.wonder_near(g.cell, wonders::kGlasswood) * x.s.wonders.harvests(g.people, g.cell, x.world);
     const double rate = make_rate(x.world, g.cell, k, &g);
-    if (k == kSalt && x.world.wonder_near(g.cell, wonders::kMirrorBasin) > 0.0)
+    if (k == kSalt && salt_basin(x.world, g.cell) > 0.0)
         return rate * std::clamp(1.8 * (1.0 - wonders::flood(x.world, g.cell, 0.25 * x.s.season_of_year() + 0.125)), 0.1, 1.5);
     return rate;
 }

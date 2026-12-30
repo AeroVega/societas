@@ -7,7 +7,9 @@
 extends ShellPage
 
 const STOCK := 5
+const SALT := 2
 const WAIT_MS := 5000
+const Cause := preload("res://scripts/ui/cause_readout.gd")
 
 var _plan := {}
 var _sent := -1          # the edits counted when it was sent
@@ -83,12 +85,53 @@ func build() -> void:
 	if not _plan.get("valid", false):
 		add_child(para(String(_plan.get("reason", "This can't be done here now.")), ShellTheme.LOSS))
 		return
-	_shift()
+	var salt := int(_plan["kind"]) == SALT
+	if salt:
+		_salt_shift()
+	else:
+		_shift()
 	if not main.free_play():
 		_price()
 	_expected()
-	_touched()
+	if not salt:
+		_touched()
 	_goal()
+
+
+func _salt_shift() -> void:
+	var adding: bool = _plan["add"]
+	var access: Array = _plan["salt_access"]
+	var changed := access.any(func(a): return a["before"] != a["after"])
+	var access_words := "None in reach" if access.is_empty() else "Access changes" if changed else "Same access"
+	if access.size() == 1 and changed:
+		access_words = "Gains a source" if access[0]["after"] else "Loses its source"
+	var box := section("If you apply this")
+	box.add_child(Cause.chain([
+		["Salt on the land", "Source added" if adding else "Source removed", ShellTheme.GOLD_SOFT],
+		["Local access", access_words, ShellTheme.TEXT if changed else ShellTheme.MUTED],
+		["Salt in store", "Unchanged now", ShellTheme.TEXT],
+	]))
+	if access.is_empty():
+		box.add_child(small("Inspect land on or beside a community to see who could work the salt."))
+	elif changed:
+		box.add_child(small("Check Salt supply at the affected places after a season to see what they actually make or get by trade."))
+	else:
+		box.add_child(small("This leaves nearby communities with the same local access."))
+	box.add_child(more("salt_evidence", "salt evidence", func(into: Control):
+		into.add_child(small("People work salt in their own district or an adjoining one. Production depends on available hands and what trade already supplies."))
+		for a in access:
+			var result := "Still no local source"
+			if a["after"]:
+				result = "Keeps local access" if a["before"] else "Gains a local source"
+			elif a["before"]:
+				result = "Loses local access"
+			into.add_child(choice(sentence(String(a["place"])), result, "", func(): shell.open_place(int(a["group"]), false)))
+		for buyer in _plan.get("affected", []):
+			into.add_child(choice(sentence(String(buyer["place"])), String(buyer["how"]) + " · supply may change",
+				"", func(): shell.open_place(int(buyer["group"]), false)))
+		var cells: PackedVector3Array = _plan["cells"]
+		if cells.size() > 1:
+			into.add_child(small("%d districts change together." % cells.size()))))
 
 
 # Zone 1: Before -> After shift in a quiet gilded well.
@@ -215,11 +258,17 @@ func footer() -> Array[Control]:
 			go.tooltip_text = "Applying this change now." if _sent >= 0 else String(_plan.get("reason", "This change cannot be made here."))
 		out.append(go)
 		return out
-	var words := "Making it…" if _sent >= 0 else ("Spend %s Mana" % Part2Hud.mana_price(float(_plan.get("cost", 0.0))) if _plan.get("affordable", false) else "Not enough Mana")
+	var words := "Change unavailable"
+	if _sent >= 0:
+		words = "Making it…"
+	elif _plan.get("valid", false):
+		words = "Spend %s Mana" % Part2Hud.mana_price(float(_plan.get("cost", 0.0))) if _plan.get("affordable", false) else "Not enough Mana"
 	var b := ShellTheme.button(words, _do, "PrimaryButton")
 	b.disabled = not can
 	if b.disabled:
-		b.tooltip_text = "Applying this change now." if _sent >= 0 else ("Wait until you have %s Mana (you earn Mana each year and from milestones)." % Part2Hud.mana_price(float(_plan.get("cost", 0.0))) if not _plan.get("affordable", false) else String(_plan.get("reason", "This change cannot be made here.")))
+		b.tooltip_text = "Applying this change now." if _sent >= 0 else String(_plan.get("reason", ""))
+		if b.tooltip_text == "":
+			b.tooltip_text = "Wait until you have %s Mana (you earn Mana each year and from milestones)." % Part2Hud.mana_price(float(_plan.get("cost", 0.0)))
 	out.append(b)
 	return out
 

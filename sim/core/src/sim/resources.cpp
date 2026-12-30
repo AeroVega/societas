@@ -148,6 +148,36 @@ const SourceEdit *edit_at(const SocietyWorld &world, int cell) { return world.so
 
 }  // namespace
 
+SaltReading read_salt(const Society &s, SocietyWorld &world, int32_t group) {
+    SaltReading reading;
+    const Group *g = s.group(group);
+    if (!world.ready() || !g || !(g->population > 0.0)) return reading;
+    reading.valid = true;
+    reading.here = world.land(g->cell).salt;
+    reading.basin = salt_basin(world, g->cell) > 0.0;
+    reading.source = salt_source(world, g->cell);
+    reading.regional = g->merged;
+    constexpr int k = economy::kSalt;
+    const auto &e = g->econ;
+    reading.buys = ((e.buys >> k) & 1u) != 0;
+    reading.stock = e.stock[k];
+    reading.need_met = e.salt_met;
+    reading.made = e.flow.season_made[k];
+    reading.used = e.flow.season_used[k];
+    reading.received = e.flow.season_land_in[k] + e.flow.season_sea_in[k] + e.flow.season_river_in[k];
+    reading.sent = e.flow.season_land_out[k] + e.flow.season_sea_out[k] + e.flow.season_river_out[k];
+    if (!reading.buys && !reading.regional) {
+        const Route *closed = nullptr;
+        for (const Route &r : s.routes) {
+            if (r.to != group || r.good != k || r.total <= 0.0) continue;
+            if (r.open) return reading;
+            if (!r.closed_why.empty() && (!closed || r.closed_years > closed->closed_years)) closed = &r;
+        }
+        if (closed) reading.closed_why = closed->closed_why;
+    }
+    return reading;
+}
+
 std::vector<std::pair<int32_t, SourceEdit>> source_edits(const Society &s) {
     std::map<int32_t, SourceEdit> by;
     for (const ResourceEdit &e : s.play.edits) {
@@ -252,11 +282,26 @@ ResourcePlan plan_resource(const Society &s, SocietyWorld &world, ResourceKind k
             for (const int32_t c : p.cells) any = any || world.land(c).salt;
             if (add && y0.salt) return refuse("Salt is already at hand here.");
             if (!add && !any) return refuse("There is no salt source here.");
-            p.name = std::string(add ? "Open a salt pan at " : "Take away the salt at ") + here;
+            p.name = std::string(add ? "Open a salt pan at " : "Remove the salt source at ") + here;
             p.before = any ? "a source of salt" : "no salt";
             p.after = add ? "a source of salt" : "no salt";
-            p.summary = add ? "Salt keeps meat and fish and halves grain's spoiling. Villages beside it may work it; trade may carry it far."
-                            : "Salt pans flood and fail along this shore. Those who boiled or scraped salt here must buy it.";
+            p.summary = add ? "This adds a source to the district. Making salt takes time and work."
+                            : "This removes the source. Any salt already held stays in store.";
+            for (const Group *g : local) {
+                const bool touches_home = std::find(p.cells.begin(), p.cells.end(), g->cell) != p.cells.end();
+                const HexGrid &grid = world.grid();
+                bool touches = touches_home;
+                for (int e = grid.neighbor_begin(g->cell); !touches && e < grid.neighbor_end(g->cell); ++e)
+                    touches = std::find(p.cells.begin(), p.cells.end(), grid.neighbor(e)) != p.cells.end();
+                if (!touches || !(g->population > 0.0)) continue;
+                const bool basin = salt_basin(world, g->cell) > 0.0;
+                p.salt_access.push_back({g->id, name_of(*g),
+                    basin || salt_source(world, g->cell) >= 0,
+                    basin || salt_source(world, g->cell, p.cells, add) >= 0});
+            }
+            // Give changed access priority in the short list, even where many communities share these districts.
+            std::stable_partition(p.salt_access.begin(), p.salt_access.end(), [](const auto &a) { return a.before != a.after; });
+            if (p.salt_access.size() > 6) p.salt_access.resize(6);
             break;
         }
         case ResourceKind::Fish: {
@@ -394,8 +439,7 @@ ResourcePlan plan_resource(const Society &s, SocietyWorld &world, ResourceKind k
                             : "loses the bed it could work";
                 break;
             case ResourceKind::Salt:
-                a.how = add ? "salt close at hand" : "loses its salt (" + pct_words(g->econ.salt_met) + " of its need met last year)";
-                break;
+                continue;  // production access and its possible knock-on effects are reported separately
             case ResourceKind::Fish:
                 a.how = add ? "a richer catch" : "loses its fishing";
                 break;
@@ -423,7 +467,11 @@ ResourcePlan plan_resource(const Society &s, SocietyWorld &world, ResourceKind k
         for (const Route &r : s.routes) {
             if (p.affected.size() >= 9) break;
             if (!r.open || r.good != k || r.arrived_last < 1.0) continue;
-            if (std::none_of(local.begin(), local.end(), [&](const Group *g) { return g->id == r.from; })) continue;
+            if (kind == ResourceKind::Salt) {
+                if (add || std::none_of(p.salt_access.begin(), p.salt_access.end(), [&](const auto &a) {
+                        return a.group == r.from && a.before && !a.after;
+                    })) continue;
+            } else if (std::none_of(local.begin(), local.end(), [&](const Group *g) { return g->id == r.from; })) continue;
             const Group *to = s.group(r.to);
             if (!to || std::any_of(p.affected.begin(), p.affected.end(), [&](const auto &a) { return a.group == to->id; })) continue;
             ResourcePlan::Affected a;
@@ -431,13 +479,13 @@ ResourcePlan plan_resource(const Society &s, SocietyWorld &world, ResourceKind k
             a.place = name_of(*to);
             a.people = to->population;
             a.loses = !add;
-            a.maybe = add;
+            a.maybe = add || kind == ResourceKind::Salt;
             a.how = std::string("buys ") + good_name(k) + " from " + (s.group(r.from) ? name_of(*s.group(r.from)) : "them") + " (" +
                     thousands(std::round(r.arrived_last)) + " a year)";
             p.affected.push_back(std::move(a));
         }
         // Taken away: their trade partners who make it well could sell it to them.
-        if (!add && natural_source(kind) && !local.empty()) {
+        if (!add && kind != ResourceKind::Salt && natural_source(kind) && !local.empty()) {
             const int32_t main = local.front()->id;
             for (const TradeLink &l : s.links) {
                 if (p.affected.size() >= 10) break;
@@ -446,7 +494,6 @@ ResourcePlan plan_resource(const Society &s, SocietyWorld &world, ResourceKind k
                 if (!other || std::any_of(p.affected.begin(), p.affected.end(), [&](const auto &a) { return a.group == other->id; })) continue;
                 const bool makes = k == kWild     ? false
                                    : k == kTimber ? world.land(other->cell).forest >= 0.45
-                                   : k == kSalt  ? world.land(other->cell).salt
                                    : k == kFish  ? world.land(other->cell).forage_water > 0.0
                                                  : other->econ.year.made[static_cast<size_t>(k)] + other->econ.last.made[static_cast<size_t>(k)] > 0.0;
                 if (!makes) continue;
@@ -461,7 +508,7 @@ ResourcePlan plan_resource(const Society &s, SocietyWorld &world, ResourceKind k
             }
         }
     }
-    if (p.affected.empty() && natural_source(kind))
+    if (p.affected.empty() && kind != ResourceKind::Salt && natural_source(kind))
         p.summary += " No one works this land yet.";
 
     const int n_cells = std::max<int>(1, static_cast<int>(kind == ResourceKind::Wild ? 1 : p.cells.size()));
@@ -565,10 +612,17 @@ bool edit_resource(Society &s, SocietyWorld &world, const ResourcePlan &plan, do
         rec.before_harvest = g->harvest_outlook;
         rec.people = g->people;
     }
-    std::string who;
-    for (size_t i = 0; i < plan.affected.size() && i < 4; ++i)
-        who += (i ? (i + 1 == std::min<size_t>(plan.affected.size(), 4) ? " and " : ", ") : "") + plan.affected[i].place;
-    rec.effect = who.empty() ? "No one works this land yet." : "It touches " + who + ".";
+    if (plan.kind == ResourceKind::Salt) {
+        rec.effect = "Nearby communities keep the same local access to salt.";
+        if (plan.salt_access.empty()) rec.effect = "No community is close enough to work this source.";
+        else if (const auto &first = plan.salt_access.front(); first.before != first.after)
+            rec.effect = sentence(first.place) + (first.after ? " gains a local source of salt." : " loses local access to salt.");
+    } else {
+        std::string who;
+        for (size_t i = 0; i < plan.affected.size() && i < 4; ++i)
+            who += (i ? (i + 1 == std::min<size_t>(plan.affected.size(), 4) ? " and " : ", ") : "") + plan.affected[i].place;
+        rec.effect = who.empty() ? "No one works this land yet." : "It touches " + who + ".";
+    }
     rec.next = plan.kind == ResourceKind::Deposit && plan.add ? "Whether anyone finds it, and what they do with it, is theirs."
                                                               : "What they do about it is theirs.";
     e.record = s.add(rec).id;

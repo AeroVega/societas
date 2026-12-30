@@ -1460,6 +1460,12 @@ ResourcePlan SimRunner::plan_resource(int kind, int good, bool add, const Vec3 &
     return sim_->plan_resource(kind, good, add, where, rings, amount, group);
 }
 
+SaltReading SimRunner::read_salt(int group) {
+    std::lock_guard<std::mutex> lock(sim_mutex_);
+    if (!has_planet_ || !sim_->locked()) return {};
+    return societas::read_salt(sim_->society(), sim_->society_world_mut(), group);
+}
+
 Explanation SimRunner::explain(int cell) {
     std::lock_guard<std::mutex> lock(sim_mutex_);
     if (!has_planet_ || cell < 0 || cell >= sim_->grid().cell_count()) return Explanation{};

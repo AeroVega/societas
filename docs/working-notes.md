@@ -62,6 +62,8 @@ Traps that have each cost someone a wasted round of work, for anyone changing or
 
 ## Changing the simulation
 
+- A salt source, access to it and salt in store are separate. Pre-society endowments and the land editor set the source flag. The economy works salt in the home or adjacent districts (with a separate basin rule), even when a community's territory reaches farther. Season cargo totals must add land, sea and river columns. Local access today can differ from what the last completed season recorded.
+
 - A cast can settle and retire in the same season when it waits for harvest. Read both event totals before retirement, then judge Bread for all so a rescue on season 20 counts. The six recent weather traces can turn over before a long cast ends. The watch keeps its target's credit and the promise's founding record keeps the first rescue site.
 
 - **Young villages are short of hands, not land:** on the December 27 saves, richer fish, soil or game raises what the land could feed by half and the food people expect by almost nothing, because they already gather all they can. Judge a change to the land with `ResourcePlan::food_after` (a forecast by the simulation's own code), not by the land's richness, and use a crowded village in a test that needs a gain.

@@ -595,6 +595,7 @@ void SimCore::_bind_methods() {
     ClassDB::bind_method(D_METHOD("generation_jump", "start", "years"), &SimCore::generation_jump, DEFVAL(0.0));
     ClassDB::bind_method(D_METHOD("jump_progress"), &SimCore::jump_progress);
     ClassDB::bind_method(D_METHOD("resource_site", "direction", "rings"), &SimCore::resource_site);
+    ClassDB::bind_method(D_METHOD("get_salt_reading", "group"), &SimCore::get_salt_reading);
     ClassDB::bind_method(D_METHOD("route_story", "a", "b"), &SimCore::route_story);
     ClassDB::bind_method(D_METHOD("plan_resource", "kind", "good", "add", "direction", "rings", "amount", "group"),
                          &SimCore::plan_resource);
@@ -940,6 +941,18 @@ Dictionary resource_plan_to_dict(const core::ResourcePlan &p, const core::HexGri
         affected.push_back(e);
     }
     d["affected"] = affected;
+    if (p.kind == core::ResourceKind::Salt) {
+        Array access;
+        for (const auto &a : p.salt_access) {
+            Dictionary row;
+            row["group"] = a.group;
+            row["place"] = String::utf8(a.place.c_str());
+            row["before"] = a.before;
+            row["after"] = a.after;
+            access.push_back(row);
+        }
+        d["salt_access"] = access;
+    }
     return d;
 }
 
@@ -975,6 +988,25 @@ Dictionary SimCore::food_advice(int group) {
     d["rain_helps"] = a.rain_helps;
     d["say"] = String::utf8(a.say.c_str());
     if (a.has_other) d["other"] = resource_plan_to_dict(a.other, nullptr);
+    return d;
+}
+
+Dictionary SimCore::get_salt_reading(int group) {
+    Dictionary d;
+    const core::SaltReading salt = runner_->read_salt(group);
+    if (!salt.valid) return d;
+    d["here"] = salt.here;
+    d["source"] = salt.source;
+    d["basin"] = salt.basin;
+    d["buys"] = salt.buys;
+    d["regional"] = salt.regional;
+    d["stock"] = salt.stock;
+    d["made"] = salt.made;
+    d["received"] = salt.received;
+    d["sent"] = salt.sent;
+    d["used"] = salt.used;
+    d["need_met"] = salt.need_met;
+    d["closed_why"] = String::utf8(salt.closed_why.c_str());
     return d;
 }
 
