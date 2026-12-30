@@ -10,7 +10,7 @@ extends Node
 const CHECK_MS := 200
 const DISTRICT_KM := 45.0        # a valley or a hill: its district and what lies round it
 const BRIDGE_KM := 0.7
-const STREET_KM := 0.32
+const STREET_KM := 0.045
 const LAND_KM := 2.0
 const HERD_KM := 0.22
 const LONG_S := 1.8             # a flight this long says how to skip the rest of it
@@ -157,6 +157,8 @@ static func town_km(g: Dictionary) -> float:
 
 
 static func _homes_km(g: Dictionary) -> float:
+	if g.get("home", 0) in [PlacesView.Home.BAND, PlacesView.Home.CAMP]:
+		return 0.14
 	return clampf(town_km(g) * 2.0, 0.8, 2.5)
 
 
@@ -201,7 +203,7 @@ func _closer_says(near: int, first_km: float, level: String, what: String) -> Di
 
 
 static func _far(km: float) -> String:
-	return "%d m" % (roundi(km * 100.0) * 10) if km < 1.0 else "%s km" % String.num(km, 1).trim_suffix(".0")
+	return "%d m" % roundi(km * 1000.0) if km < 1.0 else "%s km" % String.num(km, 1).trim_suffix(".0")
 
 
 func _nearness(there: Vector3, first_km: float) -> int:
@@ -222,7 +224,7 @@ func _going_km() -> float:
 
 func _site(id: int, district: Vector3) -> Vector3:
 	return (main.society_view.village_sites.get(id, district) as Vector3).normalized() if main.sim.get_group(id).is_empty() \
-		else main.society_view.village_site(main.sim.get_group(id)).normalized()
+		else main.society_view.visit_site(main.sim.get_group(id)).normalized()
 
 
 # The middle of the river in a district; its own middle until the river there is drawn.
@@ -306,5 +308,5 @@ func _process(_delta: float) -> void:
 	if not _where.is_valid():
 		return
 	var there: Vector3 = _where.call()
-	if rig.destination().angle_to(there) * _planet_km() > 0.005:
+	if rig.destination().angle_to(there) * _planet_km() > 0.001:
 		rig.recentre(there)

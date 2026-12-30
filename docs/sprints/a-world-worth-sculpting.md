@@ -11,7 +11,7 @@ Sprint 3 of the [December 29 blind playtest plan](december-29-blind-playtest-pla
 
 ## Checks
 
-Run on Windows, from `4203d09b`.
+Run on Windows, from `4203d09b`, before PR 148 was merged in.
 
 - `tools/smoke-test.ps1 -Only smoke`: passed, with the new `game/tests/brush_test.gd` (clicks, holds and release at 12, 30, 60, 144 and 240 fps).
 - `tools/smoke-test.ps1 -Only flow`: passed. New checks in `flow_test.gd` drive the player's press, drag, hold and release: a stationary hold gave 316 m from 100 m a click at both 20 and 90 fps, nothing arrived after release, refused uses changed nothing, and a brush at a shore raised the land without filling the sea floor.
@@ -30,11 +30,10 @@ Failed runs before the passing flow run: a wrong `rig.frame` call and a water-ed
 
 ## Integration with the camera and input sprint (PR 148)
 
-This branch does not contain PR 148 and has not been built or tested with it. Input handlers are not edited here: on this branch the hand still takes `press(at, opposite)`.
+PR 148 is merged into this branch. Only `game/scripts/world_hand.gd` conflicted:
 
-A read-only trial merge (`git merge-tree`) with PR 148 at `32c4341d` shows one text conflict and one break it does not report, both in `game/scripts/world_hand.gd`:
+- `press(at)` takes left presses only and keeps this sprint's `BRUSH` branch.
+- Lower is its own tool, so the mapping from a tool to its opposite is gone: the brush, its verdict and the order all use `tool`.
+- A camera takeover calls `hand.abort()`, which stops the brush and keeps what it did as one undo step.
 
-- Conflict in `_dab`: keep this branch's four lines (`_how()`, the `BrushCheck` refusal, `_begin()`). The rest of the function comes from PR 148.
-- `_how()` merges without a conflict but reads `_opposite`, which PR 148 removes, so the script will not compile. Make it `return tool`: "lower" is its own tool there, and `flipped` then applies to resources only.
-
-`press`, `main.gd`, `toolbox.gd` and `flow_test.gd` merge without conflicts. `BrushCheck` and `preview_text` already handle "lower". After merging, run `tools/smoke-test.ps1 -Only smoke,flow`.
+On the merged tree the smoke, opening and flow stages passed, with the held-brush checks giving the same results. The flow stage took 274 s. The other figures under Checks, frame times included, were measured before the merge.

@@ -83,7 +83,7 @@ func build_head(box: VBoxContainer) -> void:
 
 
 func build_land(box: VBoxContainer) -> void:
-	_tools(box, ["raise", "smooth", "roughen", "flatten", "move"], "By hand")
+	_tools(box, ["raise", "lower", "smooth", "roughen", "flatten", "move"], "By hand")
 	_tools(box, ["valley", "ridge", "plateau", "weather"], "Whole landforms")
 	_card(box, "land")
 	by_age(box, [_act(_row(box), "Erode all land", func(): main.geological_pulse(main.ERODE),

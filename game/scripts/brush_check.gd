@@ -28,7 +28,7 @@ static func already(reason: String) -> Dictionary:
 	return {"state": ALREADY, "reason": reason}
 
 
-# `how` is the tool as it acts (Raise flipped is "lower"), `path` the course drawn so far,
+# `how` is the tool in hand, `path` the course drawn so far,
 # `level` the height Flatten is heading for.
 static func check(hand: WorldHand, how: String, at: Vector3, path: PackedVector3Array, level: float) -> Dictionary:
 	if at == Vector3.ZERO:

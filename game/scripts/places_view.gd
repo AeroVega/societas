@@ -117,6 +117,7 @@ const PLINTH_KEY := "plinth/earth"
 const PLINTH_FAMILIES := ["hut", "quarters", "commons", "town_house", "homestead", "farmyard", "granary", "warehouse", "hall", "seats",
 	"dwellings", "farmsteads", "commerce", "industry", "care", "civic", "culture"]
 const PLINTH_MIN_H := 2.0
+const SHELTERS := ["dwellings/brush_shelter", "dwellings/bark_lean_to", "early/banked"]
 # Layouts that lie on or are dug into the ground, whatever their props: never put on a plinth.
 const PLINTH_NEVER := ["culture/amphitheatre", "culture/ball_court", "culture/dance_ground", "culture/stadium",
 	"civic/council_fire", "commerce/trading_ground", "commerce/market_stalls", "seats/council_ring",
@@ -257,6 +258,9 @@ var _near_slots := {}               # "n<group>_<k>" -> signature: the places wh
 var _near_focus := Vector3.ZERO     # where the places round the camera were last looked up
 var _near_scan := Vector3.ZERO
 var _town_ways := {}                # group id -> [its site, its street corners (directions), its landing (or ZERO), the way to its water]
+# Accepted shelters only. Publish alongside their chunks, never read the worker's list from the camera.
+var _camp_sites := {}
+var camp_sites := {}
 var _village_layouts := {}          # group id -> village layout anchor dictionary
 var _harbour_layouts := {}          # group id -> harbour layout anchor dictionary
 var town_layouts := {}              # merged group id -> complete town + port layout for TownActivityView
@@ -386,7 +390,9 @@ func _make(key: String, mat: ShaderMaterial, mesh: Mesh = null) -> void:
 		_id_to_lod0_mk.append(base_key + "/LOD0")
 		_id_to_lod1_mk.append(base_key + "/LOD1")
 		_key_tier_bits.append(tbit)
-	if key.ends_with("LOD0") and base_key.get_slice("/", 0) in PLINTH_FAMILIES and not base_key in PLINTH_NEVER and mm.mesh.get_aabb().size.y >= PLINTH_MIN_H:
+	# The early shelters are shorter than a house but need the same level earth on a slope.
+	if key.ends_with("LOD0") and (base_key in SHELTERS or (base_key.get_slice("/", 0) in PLINTH_FAMILIES
+			and not base_key in PLINTH_NEVER and mm.mesh.get_aabb().size.y >= PLINTH_MIN_H)):
 		var feet := _footing(mm.mesh)
 		if feet.size() > 0:
 			_feet[base_key] = feet
@@ -539,6 +545,8 @@ func clear() -> void:
 	_structure_solids = null
 	_road_solids = null
 	_solid_dirty = false
+	_camp_sites = {}
+	camp_sites = {}
 	_village_layouts = {}
 	_near_slots.clear()
 	_near_focus = Vector3.ZERO
@@ -1027,6 +1035,7 @@ func _layout(state: Dictionary, focus: Vector3, moved: bool) -> void:
 	for gid in diff.removed_groups:
 		_remove_slot("g%d" % gid)
 		_village_layouts.erase(gid)
+		_camp_sites.erase(gid)
 		_town_ways.erase(gid)
 	for gid in diff.removed_caches:
 		_remove_slot("cache%d" % gid)
@@ -1150,6 +1159,7 @@ func _work() -> void:
 				view.sync_farms()
 			harbours = old_pub.harbours
 			_harbour_layouts = old_pub.harbour_layouts
+			camp_sites = old_pub.camps
 			town_layouts = old_pub.town_layouts
 			layouts_serial += 1
 			if old_pub.has("far_road_buckets"):
@@ -1253,6 +1263,9 @@ func _build_batch() -> void:
 				var gid := int(g["id"])
 				var vlayout := _village(items, chunk, g, c, h_here, unit, biomes, _ctx.get("activity", {}).get(gid, {}))
 				items = _on_land(items, slot)
+				_camp_sites.erase(gid)
+				if g.get("home", Home.VILLAGE) in [Home.BAND, Home.CAMP] and not _remember_shelter(gid, items):
+					items = _fit_camp(items, slot, chunk, g, c, h_here, unit, biomes)
 				_village_layouts.erase(gid)  # a band or camp has no town for the activity layer
 				if not vlayout.is_empty():
 					var town: TownDresser = vlayout.town
@@ -1361,7 +1374,7 @@ func _build_batch() -> void:
 	var harbours_copy := _ports.duplicate()
 	var harbour_layouts_copy := _port_layouts.duplicate()
 	var merged_town_layouts := _build_town_layouts(_village_layouts, harbour_layouts_copy)
-	_published = {"chunks": chunks, "centres": centres, "radii": radii, "tier_masks": tier_masks,
+	_published = {"camps": _camp_sites.duplicate(), "chunks": chunks, "centres": centres, "radii": radii, "tier_masks": tier_masks,
 		"chunk_ids": chunk_ids, "flags": flags, "chunk_key_starts": chunk_key_starts, "chunk_keys": chunk_keys,
 		"harbours": harbours_copy, "harbour_layouts": harbour_layouts_copy, "town_layouts": merged_town_layouts,
 		"solid_dirty": _solid_dirty}
@@ -2753,6 +2766,69 @@ func _dry_points(dirs: PackedVector3Array, margin_m: float) -> PackedByteArray:
 	for i in heights.size():
 		out[i] = int(heights[i] >= threshold)
 	return out
+
+
+func _remember_shelter(gid: int, items: Array) -> bool:
+	for entry in items:
+		var shelter: Item = entry[1]
+		if shelter.key in SHELTERS:
+			_camp_sites[gid] = {"dir": shelter.dir, "key": shelter.key + "/LOD0", "chunk": entry[0].id}
+			return true
+	return false
+
+
+# A layout can be published several frames before its close models reach the GPU.
+func shelter_drawn(gid: int) -> bool:
+	if not camp_sites.has(gid):
+		return false
+	var camp: Dictionary = camp_sites[gid]
+	var inst: MultiMeshInstance3D = _mmi.get(camp.key)
+	return camp.chunk in _near and camp.key not in _pending_set and inst != null and inst.is_visible_in_tree() and inst.multimesh.instance_count > 0
+
+
+func _fit_camp(original: Array, slot: String, chunk: Dictionary, g: Dictionary, c: Vector3, height: float,
+		unit: float, biomes: PackedByteArray) -> Array:
+	var district: int = _ctx.sim.cell_at(c)
+	var tried := false
+	for nearby in _camp_ground(c):
+		if _ctx.sim.cell_at(nearby) != district:
+			continue
+		var trial := []
+		_village(trial, chunk, g, nearby, height, unit, biomes, {})
+		_solids.remove(slot)
+		_structure_solids.remove(slot)
+		tried = true
+		var fitted := _on_land(trial, slot)
+		if _remember_shelter(g.id, fitted):
+			return fitted
+	if tried:
+		_solids.remove(slot)
+		_structure_solids.remove(slot)
+		return _on_land(original, slot)
+	return original
+
+
+# If every shelter failed the footprint checks, try nearby dry, flatter
+# ground in the same district. Sample in one batch, nearest first.
+func _camp_ground(c: Vector3) -> PackedVector3Array:
+	var f := RegionView.frame_at(c)
+	var dirs := PackedVector3Array()
+	for i in range(1, 97):
+		var angle := i * 2.399963
+		var offset: Vector3 = (f[1] * cos(angle) + f[2] * sin(angle)) * (0.25 * sqrt(i) / _planet_km)
+		for axis: Vector3 in [f[1], -f[1], f[2], -f[2]]:
+			dirs.append((c + offset + axis * (0.01 / _planet_km)).normalized())
+	var known: Array = _ctx.known
+	var samples: Array = _ctx.sim.land_samples(known[0], known[1], dirs, _ctx.exag)
+	var radii: PackedFloat64Array = samples[2]
+	var sites := PackedVector3Array()
+	for i in range(0, radii.size(), 4):
+		var rise := Vector2(radii[i] - radii[i + 1], radii[i + 2] - radii[i + 3]).length()
+		if rise * _planet_km < 0.002 and samples[1][i] > _ctx.sea + DRY_MIN_M:
+			sites.append((dirs[i] + dirs[i + 1]).normalized())
+			if sites.size() == 4:
+				break
+	return sites
 
 
 # Fit the actual oriented base, including its corners and edge midpoints.

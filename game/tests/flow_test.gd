@@ -108,7 +108,7 @@ func run(main_node: Node) -> int:
 	await tree.process_frame
 	_check(main.sim.cell_info(cell)["elevation_m"] == before, "Ctrl+Z restores the drag")
 
-	# Connie's brush mode: left raises, right lowers, middle moves the camera,
+	# Brush mode: left applies, right moves the ground, middle turns,
 	# Shift-scroll sizes the brush, Ctrl-scroll sets its strength.
 	await _brush_mode()
 	await _view_toggles()
@@ -1182,16 +1182,17 @@ func _age_of_life() -> void:
 		main._unhandled_input(drag)
 		_click(MOUSE_BUTTON_LEFT, false, at + Vector2(80, 40))
 		_check(main.rig.heading == heading0 and main.rig.tilt == tilt0, "a drag with a tool armed doesn't turn the camera")
+		var before_grab: Vector3 = main.rig.target
 		_click(MOUSE_BUTTON_RIGHT, true, at)
 		main._unhandled_input(drag)
 		_click(MOUSE_BUTTON_RIGHT, false, at)
-		_check(main.rig.heading != heading0, "a right drag turns it")
+		_check(main.rig.target.angle_to(before_grab) > 1e-6, "right-drag moves the ground with an act selected")
 		var heading1: float = main.rig.heading
 		var tilt1: float = main.rig.tilt
 		await _hold("camera_rotate_left")
 		await _hold("camera_tilt_down")
 		_check(main.rig.heading != heading1 and main.rig.tilt != tilt1, "and the turn and tilt keys turn it and tilt it")
-		# Standard Controls: the move keys and a left-drag without a tool slide the view over the land.
+		# Standard Controls: the move keys slide the view. Left is reserved for actions.
 		var target1: Vector3 = main.rig.target
 		await _hold("camera_forward")
 		_check(main.rig.target.angle_to(target1) > 1e-5, "the move keys slide the close-up view over the land")
@@ -1202,8 +1203,8 @@ func _age_of_life() -> void:
 		_click(MOUSE_BUTTON_LEFT, true, at)
 		main._unhandled_input(drag)
 		_click(MOUSE_BUTTON_LEFT, false, at + Vector2(80, 40))
-		_check(main.rig.target.angle_to(target1) > 1e-5 and main.rig.heading == heading2,
-			"a left drag without a tool slides the view, and doesn't turn it")
+		_check(main.rig.target == target1 and main.rig.heading == heading2,
+			"a left drag without a tool leaves the view alone")
 		# A right-click without a drag puts the tool down.
 		main.weather_tool = main.REVEAL_TOOL
 		_click(MOUSE_BUTTON_RIGHT, true, at)
@@ -1246,6 +1247,15 @@ func _age_of_life() -> void:
 		main._input(up_elsewhere)  # the release a panel took: _unhandled_input never sees it
 		await tree.process_frame
 		_check(not main._right_down, "released over a panel, the drag lets go")
+		_click(MOUSE_BUTTON_RIGHT, true, at)
+		main._input(up_elsewhere)
+		var down_again := up_elsewhere.duplicate() as InputEventMouseButton
+		down_again.pressed = true
+		down_again.position = at
+		main._input(down_again)
+		main._unhandled_input(down_again)
+		await tree.process_frame
+		_check(main._right_down, "a queued release cannot end a new grab")
 		_click(MOUSE_BUTTON_MIDDLE, true, at)
 		main._notification(Node.NOTIFICATION_APPLICATION_FOCUS_OUT)
 		_check(not main._middle_down and not main._left_down and not main._right_down, "losing the window's focus lets go of every drag")
@@ -1382,8 +1392,12 @@ func _brush_mode() -> void:
 	_check(Game.settings.guide_world == 0, "turning while the guide is paused leaves the lesson alone")
 	guide._pause.pressed.emit()
 	await tree.process_frame
-	main.rig.orbit(Vector2(-2, 0))
-	_check(Game.settings.guide_world == 1, "a real turn advances the guide")
+	_click(MOUSE_BUTTON_RIGHT, true, centre)
+	_move(centre + Vector2(2, 0), Vector2(2, 0))
+	_move(centre, Vector2(-2, 0))  # return to the measured district before the stroke
+	_click(MOUSE_BUTTON_RIGHT, false, centre)
+	_check(Game.settings.guide_world == 1, "a right grab advances the guide")
+	await tree.process_frame
 	_click(MOUSE_BUTTON_WHEEL_UP, true, centre)
 	_click(MOUSE_BUTTON_WHEEL_DOWN, true, centre)
 	await tree.process_frame
@@ -1405,14 +1419,41 @@ func _brush_mode() -> void:
 	hand.take("raise")
 	_check(raised > ground + 50.0, "left click raises the land")
 	_check(String(main.state["shaping"]["undo"]["text"]) == "raising the land", "and the undo step is named for it")
-	await _stroke(centre, MOUSE_BUTTON_RIGHT)
-	_check(_ground_at(centre) < raised - 50.0, "right click lowers it")
-	# Standard Controls: X swaps the buttons, so the left button lowers.
-	_act("tool_flip")
-	var lowered := _ground_at(centre)
+	var count: int = main.state.undo_count
+	var start: Vector3 = main.rig.target
+	for id in ["raise", "lower", "smooth", "roughen", "flatten", "move", "river", "impact", "raise"]:
+		hand.take(id)
+		_click(MOUSE_BUTTON_RIGHT, true, centre)
+		_click(MOUSE_BUTTON_LEFT, true, centre)
+		_move(centre + Vector2(12, 0), Vector2(12, 0))
+		_click(MOUSE_BUTTON_LEFT, false, centre)
+		_click(MOUSE_BUTTON_RIGHT, false, centre)
+		_check(hand.tool == id and not hand.working(), "navigation never starts or changes " + id)
+	await tree.process_frame
+	_check(main.state.undo_count == count and main.rig.target != start, "right drags move the planet without edits")
+	main.rig.frame(start, main.rig.dist, main.rig.heading)
+	_act("tool_10")
+	_check(hand.tool == "lower", "0 selects Lower without moving the old slots")
 	await _stroke(centre)
-	_check(hand.flipped and _ground_at(centre) < lowered - 50.0, "flipped, left click lowers it")
+	var lowered := _ground_at(centre)
+	_check(lowered < raised - 50.0, "left click with Lower lowers it")
 	_act("tool_flip")
+	await _stroke(centre)
+	_check(hand.tool == "raise" and _ground_at(centre) > lowered + 50.0, "X selects Raise and left click raises")
+	_act("tool_2")
+	_act("tool_flip")
+	_check(hand.tool == "roughen", "X selects Roughen from Smooth")
+	_click(MOUSE_BUTTON_LEFT, true, centre)
+	await tree.process_frame
+	_move(centre + Vector2(3, 0), Vector2(3, 0))
+	_click(MOUSE_BUTTON_LEFT, false, centre + Vector2(3, 0))
+	await _wait_for(func(): return main.state.undo_count == undo_base + 4)
+	_check(main.state.shaping.undo.text == "roughening the land" and not hand.working(), "a held left drag roughens as one stroke")
+	_act("tool_flip")
+	_check(hand.tool == "smooth", "X selects Smooth from Roughen")
+	await _stroke(centre)
+	_check(main.state.shaping.undo.text == "smoothing the land", "left click smooths after switching")
+	_act("tool_1")
 	var size: float = hand.values["size"]
 	_click(MOUSE_BUTTON_WHEEL_UP, true, centre, true)
 	_check(hand.values["size"] > size * 1.1, "Shift-scroll sizes the tool")
@@ -1427,18 +1468,17 @@ func _brush_mode() -> void:
 	_move(centre + Vector2(80, 0), Vector2(80, 0))
 	_click(MOUSE_BUTTON_MIDDLE, false, centre + Vector2(80, 0))
 	_check(absf(main.rig.heading - heading) > 0.01 and not hand.working(), "middle-drag turns the camera, not the land")
-	# Flatten keeps the height the right button reads.
 	_act("tool_4")
-	_click(MOUSE_BUTTON_RIGHT, true, centre)
-	_click(MOUSE_BUTTON_RIGHT, false, centre)
-	_check(hand.tool == "flatten" and not hand.sample_level, "right click with Flatten keeps the height there")
+	_click(MOUSE_BUTTON_LEFT, true, centre, true)
+	_click(MOUSE_BUTTON_LEFT, false, centre, true)
+	_check(hand.tool == "flatten" and not hand.sample_level, "Shift-left samples a height without a stroke")
 	hand.set_value("level_m", 1234.0)
 	hand.set_value("flatten", 1.0)
 	await _stroke(centre)
 	_check(absf(_ground_at(centre) - 1234.0 - main.state["params"]["ocean_level_m"]) < 200.0, "and levels the land to a height chosen (%.0f m)" % _ground_at(centre))
 	_act("tool_4")
 	_check(hand.tool == "", "the same key puts the tool down")
-	for i in 4:
+	for i in 6:
 		main.undo()
 	await _wait_for(func(): return main.state.get("undo_count", 0) <= undo_base)
 	_check(main.state.get("undo_count", 0) == undo_base, "the strokes undo")
@@ -2233,7 +2273,7 @@ func _check_shell(hud: Part2Hud, g: Dictionary) -> void:
 	await _wait_for(func(): return not main.rig.flying(), 8.0)
 	_check(absf(main.rig.dist - 0.02) < 0.001 and main.rig.target.normalized().angle_to(spot) < 0.00001,
 		"a double-click centres the very point clicked, from as far as before")
-	main.rig.pan(Vector2(5, 0))
+	main.rig.drag(Vector2(5, 0))
 	_check(not main.rig.held, "and a drag lets go")
 	await _check_animals(shell, home)
 	_check(Part2Hud.mana_held(12.7) == "12" and Part2Hud.mana_held(12.7 - 12.0) == "0", "Mana left after a cost reads as the bar will")
@@ -2670,13 +2710,31 @@ func _check_terrain_anchors(terrain: RegionView) -> void:
 			at_anchor, terrain._tiles.size(), terrain.is_settled(), worst_drawn, worst_diff])
 	_check(at_anchor and on_ground, "each tile is drawn at its anchor; a point on its vertex is on the drawn ground to the millimetre, and on a finest tile on the modelled ground to the centimetre")
 	var rig := CameraRig.new()
+	main.add_child(rig)
+	# Identical drags across the equator and both poles must carry the
+	# picture with them, including the frame where geographic north reverses.
+	for distance: float in [1.5, 0.35, 0.002]:
+		var angle := 0.0
+		for sign_y: float in [0.0, 1.0, -1.0]:
+			var start := Vector3.BACK if sign_y == 0 else Vector3(0, sign_y, distance * 0.001).normalized()
+			rig.frame(start, distance, 0.0)
+			var right := rig.camera.global_basis.x
+			rig.drag(Vector2(0.0, -10.0 if sign_y < 0 else 10.0))
+			rig._apply()
+			var moved := start.angle_to(rig.target)
+			if sign_y == 0:
+				angle = moved
+			_check(angle > 0 and absf(moved - angle) < angle * 0.01 and right.dot(rig.camera.global_basis.x) > 0.999,
+				"grab speed and screen direction survive a pole crossing at %s" % distance)
+			var from := rig.target
+			rig.drag(Vector2(10, 0))
+			_check((rig.target - from).dot(right) < 0.0, "a rightward grab still moves the land right")
 	rig.tilt_bias = -PI
 	var d := CameraRig.MIN_DIST
 	var t := rig.tilt_at(d)
 	var bottom := (d - CameraRig.MIN_NEAR) * sin(t) - CameraRig.MIN_NEAR * cos(t) * tan(deg_to_rad(CameraRig.fov_at(d) * 0.5))
 	_check(bottom > 0.0 and is_equal_approx(rig.tilt_at(0.001), CameraRig.MIN_TILT),
 		"the closest camera keeps the foreground visible and restores free tilt farther out")
-	rig.camera = main.rig.camera
 	rig._near_grade = 0.35
 	var steep := rig.tilt_at(d)
 	var half_height := CameraRig.MIN_NEAR * tan(deg_to_rad(CameraRig.fov_at(d) * 0.5))

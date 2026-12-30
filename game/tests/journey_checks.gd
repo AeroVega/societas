@@ -41,7 +41,6 @@ func run(test: Object, main_node: Node, home: Dictionary) -> void:
 	shell.back()
 	await _fly(0.3)
 	rig.drag(Vector2(2, 0))
-	rig._velocity = Vector2.ZERO
 	var heading := rig.heading
 	for i in 30:
 		await main.get_tree().process_frame
@@ -51,13 +50,13 @@ func run(test: Object, main_node: Node, home: Dictionary) -> void:
 	main.travel.to_town(home, false)
 	await _fly(0.3)
 	main.travel.to_town(home, false)
-	flow._check(not rig.flying() and rig.target.angle_to(at) < 1e-6 and rig.held, "the same visit asked for again on the way arrives at once")
+	flow._check(not rig.flying() and rig.target.angle_to(main.society_view.visit_site(home)) < 1e-6 and rig.held, "the same visit asked for again on the way arrives at once")
 	rig.frame(away, 0.09, 0.7)
 	main.travel.to_town(home, false)
 	await _fly(0.2)
 	var bound := rig.destination_dist()
 	main.do_action("arrive")
-	flow._check(not rig.flying() and absf(rig.dist / bound - 1.0) < 1e-4 and rig.target.angle_to(at) < 1e-6, "a key skips the rest of a flight")
+	flow._check(not rig.flying() and absf(rig.dist / bound - 1.0) < 1e-4 and rig.target.angle_to(main.society_view.visit_site(home)) < 1e-6, "a key skips the rest of a flight")
 
 	# What the button says is so.
 	shell.open_place(int(home["id"]), false)
