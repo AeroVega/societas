@@ -5,7 +5,7 @@
 # ground), the field of view, the near plane, the relief's exaggeration and how
 # low it may come (the homeland's detailed patch lets it come to walking height;
 # elsewhere it stops at the globe's own detail). The wheel zooms toward the
-# point under the pointer; left-drag slides the ground; right- or middle-drag
+# point under the pointer; right-drag slides the ground; middle-drag
 # turns the view and, close in, tilts it. "Going to" a place is a flight: up,
 # across and down again. A flight may end with the view `held` on its place: the
 # wheel and a turn then keep that place where it stands on the screen, and any
@@ -16,17 +16,16 @@ extends Node3D
 signal turned
 signal zoomed
 
-const MIN_DIST := 0.000018      # about 115 m from the target on Earth
+const MIN_DIST := 0.0000045     # about 29 m from the target on Earth
 const MAX_DIST := 5.0           # the whole planet with room around it
 const MAX_LENS := 9.0            # as low as the eye goes, the wheel narrows the view up to so many times: a hare is seen from where an ox was
-const MIN_NEAR := 0.000011     # Godot rejects frustum planes below its float epsilon
+const MIN_NEAR := 0.000001     # about 6 m, inside the floating-origin region
 const FILM_CLEAR := 0.7        # a flight keeps this share of its height over the place looked at above the land under it
 const WAY_STEPS := 240          # a flight's way over the ground is laid out in so many steps
 const CARRY_S := 0.8           # a flight set off in the middle of another takes so long to lose the pace it had
 const HOP := 0.1               # a held place found this many distances away is flown to, not slid to
 const LOW_DIST := 0.03         # below this distance the land may stand in the way
 const SIGHT_CLEAR := 0.045     # the line of sight to a place held passes over the land by this share of the distance
-const SIGHT_RISE := 20.0       # how fast the view tilts up over a hill in that line, and down again after it (1/s)
 const SIGHT_FALL := 2.5
 const MIN_TILT := deg_to_rad(10.0)
 const MAX_TILT := deg_to_rad(90.0)
@@ -46,12 +45,9 @@ const EXAG_FAR := 0.42
 const ZOOM_STEP := 0.80         # one wheel notch
 const HELD_STEP := 0.70         # and while the view holds a place, which the wheel can't lose
 const FOLLOW_RATE := 10.0       # how fast distance and target catch up with a zoom (1/s)
-const PAN_PER_PX := 0.0022      # radians of ground per pixel of drag, per globe radius of distance
-const PAN_MAX_PER_PX := 0.0063  # from far out
-const MAX_LAT := deg_to_rad(87.0)  # the poles: heading is measured from north
 const ORBIT_NEAREST := 1.35     # set_view's nearest, from the planet's centre (the old orbit camera's)
 # A float32 point on the unit sphere is good to about 0.4 m on an Earth: too
-# coarse for a camera 115 m from the ground, whose view would shake as it moved.
+# coarse for a camera 29 m from the ground, whose view would shake as it moved.
 # The rig keeps the point it looks at in doubles, and close in the world is
 # drawn about a nearby origin (`world_origin`, under `main.world_root`), so the
 # numbers the GPU sees stay small. What is drawn close up never holds planet-space
@@ -81,7 +77,6 @@ var world_origin := Vector3.ZERO  # the planet-space point drawn at the scene's 
 var heading := 0.0              # 0: north is up the screen
 var dist := 2.2                 # from the ground point looked at, in globe radii
 var tilt_bias := 0.0            # the player's tilt, added to the distance's own
-var dragging := false
 var held := false               # the view keeps to its target: the wheel zooms about it, and moving the ground lets go
 # Where the target stands on the screen: this share of half the width left of the middle, so a
 # place can stand in the middle of the map a panel leaves clear. From far out, the middle again.
@@ -96,8 +91,6 @@ var _goal := _t                 # where a zoom toward the pointer is taking the 
 var _pivot_r := 1.0             # the ground's radius under the target, and as shown (smoothed)
 var _pivot_shown := -1.0
 var _clear_shown := -1.0
-var _velocity := Vector2.ZERO   # pan inertia, pixels per second
-var _last_drag_time := 0
 var _fly := {}                  # a flight in progress (fly_to)
 var _pivot := Vector3.ZERO      # the point looked at on the ground (float32 copy, for picking)
 var _pivot_key := ""
@@ -169,7 +162,9 @@ func tilt_at(d: float) -> float:
 		var half_width := half_height * size.x / maxf(size.y, 1.0)
 		var span := Vector2(reach, half_height).length()
 		var slope := _near_grade * (1.0 - smoothstep(0.00004, 0.00012, d))
-		var rise := slope * Vector2(span, half_width).length()
+		# Only the horizontal component of the span climbs the slope.
+		# Using the full span forces a sudden 90 degree tilt at grade 1.
+		var rise := sin(atan(slope)) * Vector2(span, half_width).length()
 		clear_tilt = minf(MAX_TILT, clear_tilt + asin(minf(1.0, rise / span)))
 	return clampf(auto_tilt(d) + tilt_bias * tilt_weight(d), maxf(MIN_TILT, clear_tilt), MAX_TILT)
 
@@ -192,23 +187,24 @@ func min_dist_at(_dir: Vector3) -> float:
 
 # --- Moving the view -------------------------------------------------------------------
 
-# Left-drag: the ground slides with the pointer, with a glide after.
+# Dragging stops on release. Carry the tangent frame with the surface so that
+# the change of meridian at either pole never turns the picture.
+func _transported_heading(to: PackedFloat64Array) -> float:
+	var old := RegionView.frame_at(target)
+	var forward: Vector3 = old[1] * cos(heading) + old[2] * sin(heading)
+	var axis := _dcross(_t, to)
+	if _dlen(axis) > 1e-15:
+		forward = forward.rotated(_vec(_dnorm(axis)), _dangle(_t, to))
+	var next := RegionView.frame_at(_vec(to))
+	return atan2(forward.dot(next[2]), forward.dot(next[1]))
+
+
+func _transport(to: PackedFloat64Array) -> void:
+	heading = _transported_heading(to)
+	_t = to
+
+
 func drag(relative: Vector2) -> void:
-	_stop_flight()
-	pan(relative)
-	var now := Time.get_ticks_msec()
-	var dt := maxf((now - _last_drag_time) / 1000.0, 1.0 / 240.0)
-	_last_drag_time = now
-	_velocity = _velocity.lerp(relative / dt, 0.5)
-
-
-func end_drag() -> void:
-	if Time.get_ticks_msec() - _last_drag_time > 80:
-		_velocity = Vector2.ZERO
-
-
-# Moves the point looked at over the ground, by a drag of `relative` pixels.
-func pan(relative: Vector2) -> void:
 	_stop_flight()
 	if held and _sight_tilt > tilt_at(dist):   # let go, the view stays as it is
 		_tilt_to(_sight_tilt)
@@ -216,18 +212,21 @@ func pan(relative: Vector2) -> void:
 	var f := RegionView.frame_at(target)
 	var fwd: Vector3 = (f[1] as Vector3) * cos(heading) + (f[2] as Vector3) * sin(heading)
 	var right: Vector3 = fwd.cross(f[0])
-	var step := minf(dist * PAN_PER_PX, PAN_MAX_PER_PX) / lens
-	var axis_move: Vector3 = -right * relative.x + fwd * relative.y
-	if axis_move.length() < 1e-9:
+	# One pixel on the tangent plane at the focus, accounting for the
+	# viewport, zoom lens and foreshortening of the ground at low tilt.
+	var height := maxf(camera.get_viewport().get_visible_rect().size.y, 1.0)
+	var step := 2.0 * dist * tan(deg_to_rad(camera.fov * 0.5)) / (height * _pivot_r)
+	var move := -right * relative.x + fwd * relative.y / maxf(sin(tilt), 0.25)
+	if move.length() < 1e-9:
 		return
-	var axis := _dnorm(_dvec((f[0] as Vector3).cross(axis_move)))
-	var turn_by := axis_move.length() * step
-	_t = _dclamp_lat(_drotate(_t, axis, turn_by))
-	_goal = _dclamp_lat(_drotate(_goal, axis, turn_by))
+	var axis := _dnorm(_dvec((f[0] as Vector3).cross(move)))
+	var turn_by := move.length() * step
+	_transport(_drotate(_t, axis, turn_by))
+	_goal = _drotate(_goal, axis, turn_by)
+	turned.emit()
 
 
-# A held turn key or a right-drag: turns the view about the point looked at,
-# and (close in) tilts it.
+# A held turn key or middle-drag turns and tilts about the point looked at.
 func orbit(relative: Vector2) -> void:
 	_stop_flight()
 	heading -= relative.x * 0.005 / sqrt(lens)
@@ -273,14 +272,14 @@ func zoom(steps: float, toward := Vector3.ZERO) -> void:
 		var to := _dnorm(_dvec(toward))
 		var a := _dangle(_goal, to)
 		if a > 1e-12 and a < 1.2:
-			_goal = _dclamp_lat(_drotate(_goal, _dnorm(_dcross(_goal, to)), clampf(a * share, -0.6, 0.6)))
+			_goal = _drotate(_goal, _dnorm(_dcross(_goal, to)), clampf(a * share, -0.6, 0.6))
 
 
 # Instantly: face a direction from yaw and pitch at a distance from the
 # planet's centre (no nearer than the orbit camera's 1.35), looking straight
 # down (the orbit camera's terms, which the film and the tool runs use).
 func set_view(new_yaw: float, new_pitch: float, new_distance: float) -> void:
-	var p := clampf(new_pitch, -MAX_LAT, MAX_LAT)
+	var p := clampf(new_pitch, -PI / 2, PI / 2)
 	tilt_bias = 0.0
 	frame(Vector3(sin(new_yaw) * cos(p), sin(p), cos(new_yaw) * cos(p)), clampf(new_distance, ORBIT_NEAREST, 1.0 + MAX_DIST) - 1.0, 0.0)
 
@@ -294,7 +293,7 @@ func frame(at: Vector3, d: float, new_heading: float, new_tilt := NAN) -> void:
 	_lens_goal = 1.0
 	side = 0.0
 	side_goal = 0.0
-	_t = _dclamp_lat(_dnorm(_dvec(at)))
+	_t = _dnorm(_dvec(at))
 	_goal = _t
 	dist = clampf(d, MIN_DIST, MAX_DIST)
 	_target_dist = dist
@@ -302,7 +301,6 @@ func frame(at: Vector3, d: float, new_heading: float, new_tilt := NAN) -> void:
 	if not is_nan(new_tilt):
 		var w := tilt_weight(dist)
 		tilt_bias = (clampf(new_tilt, MIN_TILT, MAX_TILT) - auto_tilt(dist)) / w if w > 0.02 else 0.0
-	_velocity = Vector2.ZERO
 	_lift = 0.0
 	_sight_tilt = 0.0
 	_apply()
@@ -331,7 +329,7 @@ func frame_lat_lon(lat: float, lon: float, d: float, new_heading: float, new_til
 	var lo := deg_to_rad(lon)
 	var at := PackedFloat64Array([cos(la) * cos(lo), sin(la), -cos(la) * sin(lo)])
 	frame(_vec(at), d, new_heading, new_tilt)
-	_t = _dclamp_lat(_dnorm(at))
+	_t = _dnorm(at)
 	_goal = _t
 	_apply()
 
@@ -342,7 +340,7 @@ func frame_lat_lon(lat: float, lon: float, d: float, new_heading: float, new_til
 func fly_to(direction: Vector3, to_dist: float, seconds := -1.0, to_side := 0.0, wait := 0.0) -> void:
 	held = false
 	var pace := _pace()
-	var to := _clamp_lat(direction.normalized())
+	var to := direction.normalized()
 	var d1 := clampf(to_dist, minf(min_dist_at(to), _target_dist), MAX_DIST)
 	if main and main.playtest:
 		main.playtest.flew(to, d1, UiMotion.reduced())
@@ -364,7 +362,6 @@ func fly_to(direction: Vector3, to_dist: float, seconds := -1.0, to_side := 0.0,
 		_apply()
 		return
 	side_goal = to_side
-	_velocity = Vector2.ZERO
 	var l0 := log(d0)
 	var l1 := log(d1)
 	var lp := log(peak)
@@ -433,7 +430,8 @@ func turn_to(new_heading: float, bias: float) -> void:
 		heading = new_heading
 		tilt_bias = bias
 		return
-	_fly["h0"] = heading
+	_fly["turn"] = angle_difference(_transported_heading(_fly["goal"]), new_heading)
+	_fly["turned"] = 0.0
 	_fly["h1"] = new_heading
 	_fly["b0"] = tilt_bias
 	_fly["b1"] = bias
@@ -441,7 +439,9 @@ func turn_to(new_heading: float, bias: float) -> void:
 
 # Where the view faces once it has arrived, and the player's tilt there.
 func destination_heading() -> float:
-	return float(_fly.get("h1", heading))
+	if _fly.is_empty():
+		return heading
+	return float(_fly["h1"]) if _fly.has("h1") else _transported_heading(_fly["goal"])
 
 
 func destination_tilt() -> float:
@@ -504,7 +504,7 @@ func standing_from(origin: Vector3) -> Vector3:
 # The place held turns out to stand a little elsewhere (its town is laid out as the land comes
 # in, or it moves): the view goes on to it.
 func recentre(direction: Vector3) -> void:
-	var to := _dclamp_lat(_dnorm(_dvec(direction)))
+	var to := _dnorm(_dvec(direction))
 	if flying():
 		_fly["goal"] = to
 	elif _dangle(_goal, to) > dist * HOP:
@@ -526,7 +526,6 @@ func drive(at: PackedFloat64Array, pivot_r: float, d: float, new_heading: float,
 	held = false
 	side = 0.0
 	side_goal = 0.0
-	_velocity = Vector2.ZERO
 	_left = {}
 	_sight_tilt = 0.0
 	_t = at
@@ -583,15 +582,6 @@ func focus_on(direction: Vector3, new_distance: float, seconds := -1.0) -> void:
 	fly_to(direction, new_distance - 1.0, seconds)
 
 
-func _clamp_lat(d: Vector3) -> Vector3:
-	var lat := asin(clampf(d.y, -1.0, 1.0))
-	if absf(lat) <= MAX_LAT:
-		return d
-	var lon := atan2(d.x, d.z)
-	var l := signf(lat) * MAX_LAT
-	return Vector3(sin(lon) * cos(l), sin(l), cos(lon) * cos(l))
-
-
 # --- Each frame ---------------------------------------------------------------------------
 
 func _process(delta: float) -> void:
@@ -615,11 +605,15 @@ func _process(delta: float) -> void:
 		_target_dist = dist
 		_lens_goal = 1.0
 		lens = lerpf(lens, 1.0, 1.0 - exp(-FOLLOW_RATE * delta))
-		_t = now[0]
+		_transport(now[0])
 		_goal = _t
 		if _fly.has("h1"):
 			var turned := smoothstep(0.0, 1.0, s)
-			heading = lerp_angle(float(_fly["h0"]), float(_fly["h1"]), turned)
+			# Turn relative to the transported frame even on a polar return.
+			heading += float(_fly["turn"]) * (turned - float(_fly["turned"]))
+			_fly["turned"] = turned
+			if s >= 1.0:
+				heading = float(_fly["h1"])
 			tilt_bias = lerpf(float(_fly["b0"]), float(_fly["b1"]), turned)
 		if s >= 1.0:
 			var goal: PackedFloat64Array = _fly["goal"]
@@ -630,12 +624,6 @@ func _process(delta: float) -> void:
 				recentre(_vec(goal))
 				held = kept
 	else:
-		if not dragging and _velocity.length() > 1.0:
-			var v := _velocity
-			pan(v * delta)
-			_velocity = v * exp(-4.0 * delta)
-		elif not dragging:
-			_velocity = Vector2.ZERO
 		var k := 1.0 - exp(-FOLLOW_RATE * delta)
 		# Panning off the detailed land, the camera rises to the globe's own detail.
 		_target_dist = maxf(_target_dist, min_dist_at(target))
@@ -644,7 +632,7 @@ func _process(delta: float) -> void:
 			lens = _lens_goal
 		dist = exp(lerpf(log(dist), log(_target_dist), k))
 		if _dangle(_t, _goal) > 1e-12:
-			_t = _dslerp(_t, _goal, k)
+			_transport(_dslerp(_t, _goal, k))
 	_apply(delta)
 
 
@@ -667,7 +655,7 @@ func _ground_grade(up: Vector3, north: Vector3, east: Vector3) -> float:
 	if rv == null or not rv.terrain_at(up):
 		return 0.0
 	var dirs := PackedVector3Array()
-	var radius := MIN_NEAR * 1.25 + absf(_aside())
+	var radius := maxf(MIN_NEAR * 1.25, 0.000006) + absf(_aside())
 	for i in 12:
 		var angle := i * TAU / 12.0
 		dirs.append(up + (north * cos(angle) + east * sin(angle)) * radius)
@@ -769,6 +757,13 @@ func _apply(delta := -1.0) -> void:
 	camera.fov = fov_at(dist) + (float(_driven["wide"]) if film else _leaving("wide"))
 	if lens > 1.0 and not film:
 		camera.fov = rad_to_deg(2.0 * atan(tan(deg_to_rad(camera.fov) * 0.5) / lens))
+	# Draw through nearby crowns only on a held settlement visit.
+	var visit := Vector4.ZERO
+	if held and dist < 0.00005 and main and main.travel and main.society_view and main.society_view.places and main.travel.mark.has("group") \
+			and main.society_view.places.camp_sites.has(main.travel.mark.group):
+		var width := 12.0 / _planet_m() * (1.0 - smoothstep(0.000025, 0.00005, dist))
+		visit = Vector4(aim.x, aim.y, aim.z, width)
+	RenderingServer.global_shader_parameter_set("u_visit_site", visit)
 	# Shorten the far plane down here to preserve the inverse projection.
 	var near := dist * 0.05
 	if film:
@@ -777,14 +772,14 @@ func _apply(delta := -1.0) -> void:
 		if _clear_shown >= 0.0:
 			near = minf(near, 0.3 * (_dlen(pos) - _clear_r))
 	camera.near = clampf(near, MIN_NEAR, 0.01)
-	camera.far = lerpf(2.5, 100.0, smoothstep(0.0002, 0.015, dist))
+	camera.far = lerpf(0.5, 100.0, smoothstep(0.0002, 0.015, dist))
 
 
 # On its way to a place, or holding one, the view tilts up as far as it must to see that place over the
 # land that stands before it.
 func _see_over(pivot: PackedFloat64Array, up: Vector3, fwd: Vector3, delta: float) -> void:
 	var need := 0.0
-	if main and held and dist < LOW_DIST:
+	if main and (held or flying()) and dist < LOW_DIST:
 		var t := tilt_at(dist)
 		var flat := dist * cos(t)
 		var dirs := PackedVector3Array()
@@ -799,13 +794,13 @@ func _see_over(pivot: PackedFloat64Array, up: Vector3, fwd: Vector3, delta: floa
 			if off > 0.0:
 				need = maxf(need, atan2(from.dot(up) + SIGHT_CLEAR * dist, off))
 		need = minf(need, MAX_TILT) if need > t else 0.0
-	if delta < 0.0:
+	if delta < 0.0 or need > _sight_tilt:
 		_sight_tilt = need
 		return
 	var own := tilt_at(dist)
 	var shown := maxf(_sight_tilt, own)
 	var goal := maxf(need, own)
-	shown = lerpf(shown, goal, 1.0 - exp(-(SIGHT_RISE if goal > shown else SIGHT_FALL) * delta))
+	shown = lerpf(shown, goal, 1.0 - exp(-SIGHT_FALL * delta))
 	_sight_tilt = shown if shown > own + 1e-5 else 0.0
 
 
@@ -825,7 +820,11 @@ func _lift_needed(pos: PackedFloat64Array, pivot: PackedFloat64Array, aside: Vec
 		if over.dot(up) < 0.0:
 			over = -over
 		var edge := -back * near - over * high
-		var points := PackedVector3Array([Vector3.ZERO, edge, edge - right * wide, edge + right * wide])
+		var points := PackedVector3Array([Vector3.ZERO])
+		for x in range(-2, 3):
+			points.append(edge + right * (wide * x * 0.5))
+		for x in [-1, 1]:
+			points.append(-back * near + over * high + right * (wide * x))
 		var dirs := PackedVector3Array()
 		for p in points:
 			dirs.append(_vec(_dnorm(PackedFloat64Array([eye[0] + p.x, eye[1] + p.y, eye[2] + p.z]))))
@@ -850,6 +849,7 @@ func _aside() -> float:
 
 
 func _exit_tree() -> void:
+	RenderingServer.global_shader_parameter_set("u_visit_site", Vector4.ZERO)
 	RenderingServer.global_shader_parameter_set("u_world_origin", Vector3.ZERO)
 
 
@@ -884,7 +884,15 @@ func about_eye(basis: Basis) -> Transform3D:
 
 # A planet-space point on the screen, exactly: the subtraction happens before the camera's.
 func screen_point(p: Vector3) -> Vector2:
-	return camera.unproject_position(p - world_origin)
+	var local := p - world_origin
+	# Godot treats a clip w below 1e-5 as zero. Project in camera space
+	# without that absolute cutoff when the target is only metres away.
+	if dist < 0.0001:
+		var v := camera.global_transform.affine_inverse() * local
+		var size := camera.get_viewport().get_visible_rect().size
+		var focal := size.y * 0.5 / tan(deg_to_rad(camera.fov * 0.5))
+		return size * 0.5 + Vector2(v.x, -v.y) * (focal / maxf(-v.z, 1e-10))
+	return camera.unproject_position(local)
 
 
 func behind(p: Vector3) -> bool:
@@ -1071,12 +1079,3 @@ static func _dslerp(a: PackedFloat64Array, b: PackedFloat64Array, t: float) -> P
 	if _dlen(axis) < 1e-300:
 		return b.duplicate()
 	return _drotate(a, _dnorm(axis), angle * t)
-
-
-static func _dclamp_lat(d: PackedFloat64Array) -> PackedFloat64Array:
-	var lat := asin(clampf(d[1], -1.0, 1.0))
-	if absf(lat) <= MAX_LAT:
-		return d
-	var lon := atan2(d[0], d[2])
-	var l := signf(lat) * MAX_LAT
-	return PackedFloat64Array([sin(lon) * cos(l), sin(l), cos(lon) * cos(l)])

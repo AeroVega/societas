@@ -19,6 +19,8 @@ Completed sprint reports and capture archives are retired once their behavior li
 
 ## Reports awaiting review
 
+- [The Planet in Your Hand](the-planet-in-your-hand.md) shows the same right drags and camp visit before and after the camera change, plus repeated terrain actions.
+
 - [A First Foothold](a-first-foothold.md) covers the first continent edit and a community's response to rain, with both opening clips.
 
 - [Terrain performance recovery](terrain-recovery.md) compares the same post-#133 world across graphics presets, during edits and on the way down from orbit.
