@@ -9,6 +9,7 @@ extends ShellPage
 # Needs the ledger reports a share met for: [key, good's index].
 const NEEDS := [["salt_met", 3], ["timber_met", 4], ["fiber_met", 5], ["wool_met", 14]]
 const MET := 0.97
+const Cause := preload("res://scripts/ui/cause_readout.gd")
 
 var _g := {}
 var _note_voice := ""
@@ -79,12 +80,51 @@ func build() -> void:
 		_animals()
 		return
 	_happening()
+	add_child(more("salt_supply", "salt supply", _salt_supply))
 	var active_watch := _has_active_watch()
 	if active_watch:
 		_watch()
 	_actions()
 	if not active_watch:
 		_watch()
+
+
+func _salt_supply(box: Control) -> void:
+	var salt: Dictionary = main.sim.get_salt_reading(int(_g["id"]))
+	if salt.is_empty():
+		return
+	var access := "No source in reach"
+	if salt["basin"]:
+		access = "Salt basin in reach"
+	elif salt["here"]:
+		access = "Source here"
+	elif int(salt["source"]) >= 0:
+		access = "Source next door"
+	var local: bool = salt["basin"] or int(salt["source"]) >= 0
+	var supply := "%s made\n%s received" % [Cause.salt_units(salt["made"]), Cause.salt_units(salt["received"])]
+	if salt["regional"]:
+		supply = "Regional estimate"
+	box.add_child(Cause.chain([
+		["Access now", access, ShellTheme.TEXT if local else ShellTheme.LOSS],
+		["Last season", supply, ShellTheme.TEXT],
+		["In store now", "%s units" % Cause.salt_units(salt["stock"]), ShellTheme.GOLD_SOFT],
+	], false))
+	if salt["regional"]:
+		box.add_child(small("This community’s supply is estimated from local and regional sources."))
+	else:
+		box.add_child(small("Last season · %s units used · %s sent" % [
+			Cause.salt_units(salt["used"]), Cause.salt_units(salt["sent"])]))
+		if salt["buys"]:
+			box.add_child(small("They rely on an established supply by trade."))
+		elif String(salt["closed_why"]) != "":
+			box.add_child(small("Last closed supply route · " + sentence(String(salt["closed_why"])), ShellTheme.LOSS))
+		elif local and float(salt["made"]) == 0.0:
+			box.add_child(small("A local source can sit idle. Hands, demand and existing supplies determine how much gets made."))
+		if salt["basin"]:
+			box.add_child(small("Seasonal flooding reduces what they can work from this basin."))
+	box.add_child(small("Salt helps preserve food · %d%% of need met last year." % roundi(float(salt["need_met"]) * 100.0)))
+	box.add_child(ShellTheme.button("Inspect the land for salt", func():
+		shell.open("land", {"group": int(_g["id"]), "direction": _g["direction"]}), "QuietButton"))
 
 
 # What the report sent the player here to see.

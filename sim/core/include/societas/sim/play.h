@@ -46,6 +46,14 @@ struct ResourcePlan {
     bool hands = false;          // the land could give more, but they have no hands to gather it yet
     std::string when;
     std::string forecast;        // all of it, in words
+    // Salt: communities with a potential local source in the edited districts.
+    // A district can be in a community's territory without being worked for salt.
+    struct SaltAccess {
+        int32_t group;
+        std::string place;
+        bool before, after;
+    };
+    std::vector<SaltAccess> salt_access;
     struct Affected {
         int32_t group = -1;
         std::string place;
@@ -82,6 +90,16 @@ struct ResourceSite {
 ResourceSite resource_site(const Society &s, SocietyWorld &world, const Vec3 &where, int rings, double now_years);
 ResourcePlan plan_resource(const Society &s, SocietyWorld &world, ResourceKind kind, int32_t good, bool add,
                            const Vec3 &where, int rings, double amount, int32_t group, double now_years);
+
+// Current geography and the selected community's latest seasonal accounts.
+// Access is production potential; none of the account values are forecasts.
+struct SaltReading {
+    bool valid = false, here = false, basin = false, buys = false, regional = false;
+    int32_t source = -1;  // home or adjacent district, else -1; a basin is a separate source
+    double made = 0.0, stock = 0.0, received = 0.0, sent = 0.0, used = 0.0, need_met = 0.0;
+    std::string closed_why;
+};
+SaltReading read_salt(const Society &s, SocietyWorld &world, int32_t group);
 // Pays (by the mode) and makes a supported edit, and records it. The world's
 // sources must then be set again (source_edits) and the wild kinds synced.
 bool edit_resource(Society &s, SocietyWorld &world, const ResourcePlan &plan, double now_years);

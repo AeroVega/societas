@@ -320,6 +320,13 @@ func _fill_card(page: String) -> void:
 		box.add_child(ShellTheme.label("Choose a tool, then use it on the globe.", ShellTheme.SMALL, ShellTheme.MUTED))
 		return
 	box.add_child(ShellTheme.label(WorldHand.TOOLS[id][3], ShellTheme.SMALL, ShellTheme.SPOKEN))
+	if id == "salt":
+		var readout := preload("res://scripts/ui/cause_readout.gd")
+		box.add_child(readout.chain([
+			["Target", "Land", ShellTheme.TEXT],
+			["Change", "Salt source", ShellTheme.GOLD_SOFT],
+			["Later", "People may work it", ShellTheme.MUTED],
+		]))
 	var rule := hand.age_rule(id)
 	if String(rule.get("text", "")) != "":
 		box.add_child(ShellTheme.label(rule["text"], ShellTheme.SMALL, ShellTheme.ACCENT))

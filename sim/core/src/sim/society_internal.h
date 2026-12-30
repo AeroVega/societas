@@ -286,6 +286,10 @@ double timber_growth_factor(const Group &g);
 double wool_need(const Group &g, const LandYield &y);
 // `g` (optional): the village making it, whose fibre plants add to the land's fibre and whose flock gives wool (living.h).
 double make_rate(SocietyWorld &world, int cell, int good, const Group *g = nullptr);
+// The economy works ordinary salt at home or in one adjacent district.
+// An optional source edit supplies the post-edit salt flag for its districts.
+int salt_source(SocietyWorld &world, int cell, const std::vector<int32_t> &edited = {}, bool add = false);
+double salt_basin(SocietyWorld &world, int cell);
 bool makes_well(SocietyWorld &world, int cell, int good, const Group *g = nullptr);
 int specialty_of(SocietyWorld &world, int cell, const std::array<double, economy::kKinds> &asked, const Group *g = nullptr);
 std::string link_closed(Ctx &x, const TradeLink &l, const std::vector<int32_t> *index = nullptr);

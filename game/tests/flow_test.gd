@@ -622,6 +622,8 @@ func _age_of_life() -> void:
 		"until the first count, the result says when food can change instead of a zero")
 	_check(hud._weather.is_visible_in_tree() and main.sim.get_weather_traces().size() == 1 and
 		main.weather_target == Vector3.ZERO, "casting opens this weather's history and releases the pin")
+	_check(hud._weather._outlook.visible and hud._weather._outlook.text.begins_with("Forecast at casting"),
+		"the receipt keeps the pinned outlook separate from food counted later")
 	_check_weather_names(hud._weather)
 	hud.close_readings()
 	# The walkthrough plays Sandbox (chosen at the naming): the same rain, free. Chronicles' prices
@@ -2200,6 +2202,7 @@ func _check_shell(hud: Part2Hud, g: Dictionary) -> void:
 	await tree.process_frame
 	_check(shell.showing() == "place" and shell._workspace.visible and shell._title.text == GameShell.name_of(main.sim.get_group(int(g["id"]))),
 		"a place chosen on the map opens its page")
+	await _check_salt_supply(shell, int(g["id"]))
 	var stood: Vector3 = shell.pose()["at"]
 	shell.open("land", {"group": int(g["id"]), "direction": g["direction"]})
 	var plan := {}
@@ -2304,6 +2307,32 @@ func _check_shell(hud: Part2Hud, g: Dictionary) -> void:
 	main.cancel(false)
 	_check(main.pause_menu.is_open, "with nothing open, Esc is the menu")
 	main.pause_menu.back()
+
+# The local explanation is a normal shell control with the guide on or off.
+func _check_salt_supply(shell: GameShell, id: int) -> void:
+	for tutorial in [true, false]:
+		shell.close()
+		Game.apply_tutorial_choice(tutorial, false)
+		shell.select_place(id)
+		await tree.process_frame
+		var salt := main.sim.get_salt_reading(id) as Dictionary
+		var fold: Button = null
+		for b in GameShell._buttons(shell._page):
+			if b.text == "Show salt supply":
+				fold = b
+				break
+		_check(fold != null and not salt.is_empty(), "the selected place offers salt supply with Tutorial %s" % ("on" if tutorial else "off"))
+		if fold == null:
+			continue
+		fold.grab_focus()
+		tree.root.push_input(_key_event(KEY_ENTER))
+		var release := _key_event(KEY_ENTER)
+		release.pressed = false
+		tree.root.push_input(release)
+		await tree.process_frame
+		_check(fold.text == "Hide salt supply" and GameShell._buttons(shell._page).any(func(b):
+			return b.text == "Inspect the land for salt" and b.is_visible_in_tree()), "the salt evidence and land action open from the keyboard")
+
 
 
 func _said(from: Node) -> String:

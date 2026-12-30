@@ -1412,7 +1412,7 @@ func _cast_tool(screen_pos: Vector2) -> void:
 		var vp: Dictionary = state.get("reveal_preview", {})
 		if not vp.get("valid", false):
 			if ui:
-				ui.flash("No salt here: " + String(vp.get("reason", "")))
+				ui.flash("Can't use this here · " + String(vp.get("reason", "")))
 			return
 		if not vp.get("affordable", false):
 			if ui:
@@ -1518,7 +1518,7 @@ func _cast_weather(dir: Vector3) -> void:
 			ui.flash("Not here: " + String(wp.get("reason", "")))
 		return
 	if weather_target != Vector3.ZERO:
-		ui.part2.await_weather(state.society.last_weather)
+		ui.part2.await_weather(state.society.last_weather, wp if forecast_ready(wp) else {})
 	if tool > EASE_TOOL:
 		sim.climate(WEATHER_SLOTS[tool], dir, wind_turn)
 	elif tool == 0:

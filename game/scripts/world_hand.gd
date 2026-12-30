@@ -58,7 +58,7 @@ const TOOLS := {
 	"range": ["Raise a range", PULL, ["push_mm"], "Drag across a plate, then run time: the halves close on the line and mountains rise."],
 	"rift": ["Open a rift", PULL, ["push_mm"], "Drag across a plate, then run time: the halves part, and a rift or a new sea opens."],
 	"deposit": ["Ore and stone", PLACE, ["riches_km", "", "mineral"], "Click land to lay a deposit."],
-	"salt": ["Salt", PLACE, ["riches_km"], "Click land to lay salt."],
+	"salt": ["Salt", PLACE, ["riches_km"], "Set what this land will hold when people arrive."],
 	"soil": ["Soil", PLACE, ["riches_km", "soil"], "Click land to make its soil richer or poorer. Water and warmth still decide what grows."],
 	"wild": ["Wild kinds", PLACE, ["riches_km", "", "wild"], "Click land to favour the ancestors of a plant or animal people can tame. It comes with life, where the climate suits it."],
 	"clear": ["Clear", PLACE, ["riches_km"], "Click to take back what you placed or took away here."],
@@ -714,7 +714,11 @@ func preview_text(at: Vector3) -> String:
 		"volcano", "plume", "age":
 			var v: Dictionary = sim.volcanic_setting(at)
 			return "%s\n%s" % [here, v.get("text", "")]
-		"deposit", "salt", "soil", "wild", "clear":
+		"salt":
+			if above <= 0.0:
+				return "Sea: choose land"
+			return "Salt source → %s" % ("remove" if flipped else "place")
+		"deposit", "soil", "wild", "clear":
 			if above <= 0.0:
 				return "Sea: choose land"
 			var land: Dictionary = sim.cell_info(sim.cell_at(at))

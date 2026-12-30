@@ -393,6 +393,81 @@ TEST_CASE("salt laid bare only where the planet holds it: a dry closed hollow, n
     CHECK(w2.land(sl.dry_hollow).salt);
 }
 
+TEST_CASE("salt readings distinguish local access, empty stores and trade from a change to the land") {
+    SaltLand sl;
+    Land &l = sl.l;
+    Normals n(l);
+    SocietyWorld w;
+    rebuild(l, n, Society{}, w);
+    Society s = farming_society(w, species_at(l));
+    s.mana = 1000.0;
+    s.known_km = people::kMaxKnownKm;
+    const int c = sl.dry_hollow;
+    int beside = -1;
+    for (int e = l.grid->neighbor_begin(c); e < l.grid->neighbor_end(c); ++e)
+        if (w.land(l.grid->neighbor(e)).settle) beside = l.grid->neighbor(e);
+    REQUIRE(beside >= 0);
+    add_group(s, w, beside, 600.0, 0.5);
+    const int yard = s.groups.back().id;
+    add_group(s, w, l.at(0.0, 0.0), 1000.0, 1.0);
+    const int buyer = s.groups.back().id;
+    Group &supplier = *s.group(yard);
+    s.group(buyer)->extent.push_back(c);  // territory alone brings no salt to their home
+    CHECK_FALSE(read_salt(s, w, -1).valid);
+    CHECK(read_salt(s, w, yard).source == -1);
+    CHECK(read_salt(s, w, buyer).source == -1);
+    const ResourcePlan add = plan_resource(s, w, ResourceKind::Salt, -1, true, l.grid->center(c), 0, 0, yard, 0);
+    REQUIRE(add.valid);
+    REQUIRE(add.salt_access.size() == 1);
+    CHECK(add.salt_access[0].group == yard);
+    CHECK_FALSE(add.salt_access[0].before);
+    CHECK(add.salt_access[0].after);
+    CHECK(read_salt(s, w, yard).source == -1);  // preview did not change geography
+    REQUIRE(edit_resource(s, w, add, 0));
+    CHECK(s.record.back().effect.find("gains a local source of salt") != std::string::npos);
+    w.swap_sources(source_edits(s), add.cells);
+    const SaltReading first = read_salt(s, w, yard);
+    CHECK_FALSE(first.here);
+    CHECK(first.source == c);
+    CHECK(first.stock == 0.0);
+    CHECK(first.made == 0.0);
+    CHECK_FALSE(plan_resource(s, w, ResourceKind::Salt, -1, true, l.grid->center(c), 0, 0, yard, 0).valid);
+    constexpr int salt = economy::kSalt;
+    supplier.econ.stock[salt] = 4.0;
+    supplier.econ.flow.season_made[salt] = 10.0;
+    supplier.econ.flow.season_river_out[salt] = 2.0;
+    supplier.econ.flow.season_used[salt] = 3.0;
+    Route trail;
+    trail.from = yard;
+    trail.to = buyer;
+    trail.good = salt;
+    trail.arrived_last = trail.total = 1.5;
+    s.routes.push_back(trail);
+    const ResourcePlan remove = plan_resource(s, w, ResourceKind::Salt, -1, false, l.grid->center(c), 0, 0, yard, 0);
+    REQUIRE(remove.valid);
+    CHECK(std::any_of(remove.salt_access.begin(), remove.salt_access.end(), [yard](const auto &a) {
+        return a.group == yard && a.before && !a.after;
+    }));
+    REQUIRE(remove.affected.size() == 1);
+    CHECK(remove.affected[0].group == buyer);
+    CHECK(remove.affected[0].maybe);
+    REQUIRE(edit_resource(s, w, remove, 0));
+    CHECK(s.record.back().effect.find("loses local access to salt") != std::string::npos);
+    w.swap_sources(source_edits(s), remove.cells);
+    const auto gone = read_salt(s, w, yard);
+    CHECK(gone.source == -1);
+    CHECK(gone.stock == 4.0);
+    CHECK(gone.made == 10.0);
+    CHECK(gone.sent == 2.0);
+    CHECK(gone.used == 3.0);
+    CHECK_FALSE(plan_resource(s, w, ResourceKind::Salt, -1, false, l.grid->center(c), 0, 0, yard, 0).valid);
+    s.routes.front().open = false;
+    s.routes.front().closed_why = "The way is closed by war.";
+    const auto blocked = read_salt(s, w, buyer);
+    CHECK(blocked.source == -1);
+    CHECK(blocked.closed_why == "The way is closed by war.");
+}
+
 // Sprint 12 (review A3): laying bare salt no longer rebuilds the planet's
 // drainage; the world it leaves is the one a full rebuild gives.
 TEST_CASE("salt laid bare keeps the drainage and gives the world a full rebuild would") {

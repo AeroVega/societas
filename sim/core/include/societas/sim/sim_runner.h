@@ -439,6 +439,7 @@ public:
     FoodAdvice food_advice(int group);
     RouteStory route_story(int a, int b);
     ResourcePlan plan_resource(int kind, int good, bool add, const Vec3 &where, int rings, double amount, int group);
+    SaltReading read_salt(int group);
 
     // Synchronous queries; they wait for the current tick to finish.
     std::vector<uint8_t> save();
