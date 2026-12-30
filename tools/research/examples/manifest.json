@@ -1,0 +1,24 @@
+{
+  "protocol_version": 1,
+  "work_unit_id": "example-settlement-growth",
+  "build": {
+    "commit": "c828f505fb40deb4867ed798d74759fcef48ffbf"
+  },
+  "experiment": "settlement_growth",
+  "seed": 1,
+  "config": {
+    "grid_level": 6
+  },
+  "horizon_years": 200,
+  "sample_every_years": 50,
+  "metrics": [
+    "population",
+    "settlements",
+    "technology"
+  ],
+  "limits": {
+    "max_runtime_s": 600,
+    "max_memory_mb": 1024,
+    "threads": 2
+  }
+}
