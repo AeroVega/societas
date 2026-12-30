@@ -76,6 +76,7 @@ var closes: PackedFloat32Array      # the plots kept for later homes: gardens an
 var activity: Dictionary = {}
 var yard_uses: Array = []           # [what, argument] by yard
 var compound_uses: Array = []       # model keys by compound
+var hurt := {}                      # home -> which of SceneryAssets.STATES the last storm left it in (_storm_hurt)
 var _plot_at := {}                  # home by 6 m square, for its neighbours
 
 
@@ -115,6 +116,7 @@ func _init(view: PlacesView, group: Dictionary, town: Dictionary, k: int, ground
 	lived = int(town.lived)
 	age = float(town.age)
 	front = int(town.front)
+	_storm_hurt()
 
 
 func _h(k: int, salt: int) -> float:
@@ -140,10 +142,35 @@ static func _at(plots: PackedFloat32Array, i: int, u: float, v: float) -> Vector
 
 # --- Homes ----------------------------------------------------------------------------
 
+# The homes the last storm opened (sim/street_life.h, storm_homes: their share, the seasons since, the storm). The
+# storm picks the same ones every time; each is put right at its own pace: all torn in the first season, most under
+# repair in the second, all but a few closed again by the fourth. After a year the roofs are whole.
+func _storm_hurt() -> void:
+	var storm: Vector3 = g.get("storm_homes", Vector3.ZERO)
+	if storm.x <= 0.0:
+		return
+	var luck := {}
+	for i in lived:
+		luck[i] = _h(int(homes[i * STRIDE + 5]), 883 + int(storm.z))
+	# At least two of those by the square: the storm cost them something, and that is where its crews are (street_life.gd).
+	var worst := range(lived)
+	worst.sort_custom(func(a: int, b: int) -> bool: return _at(homes, a, 0.0, 0.0).length_squared() < _at(homes, b, 0.0, 0.0).length_squared())
+	worst = worst.slice(0, 8)
+	worst.sort_custom(func(a: int, b: int) -> bool: return luck[a] < luck[b])
+	worst = worst.slice(0, 2)
+	for i in lived:
+		if luck[i] < storm.x or i in worst:
+			hurt[i] = _repaired(int(homes[i * STRIDE + 5]), storm.y)
+
+
+func _repaired(k: int, season: float) -> int:
+	var done := season - 1.2 * _h(k, 887)
+	return 0 if done <= 0.0 else (1 if done < 1.5 else 2)
+
 # What the people in the streets need of the plan (street_life.gd), free of the view and its models.
 func for_street() -> Dictionary:
 	return {"site": c, "seed": seed0, "homes": homes, "closes": closes, "lived": lived, "age": age, "front": front,
-		"streets": streets(-1.0, age), "landing": plan.get("landing", Vector3(0, 0, INF)), "to_water": plan.to_water}
+		"hurt": hurt, "streets": streets(-1.0, age), "landing": plan.get("landing", Vector3(0, 0, INF)), "to_water": plan.to_water}
 
 
 # How many homes the far layer draws; the near one draws the rest.
@@ -222,6 +249,8 @@ func home(i: int) -> PlacesView.Item:
 		back = -maxf(0.0, 0.5 * (PLOT_DEPTH - deep) - 0.8 - 2.2 * _h(k, 91) * (0.35 if home_tier >= 3 else 1.0))
 	var at := _at(homes, i, 0.6 * (_h(k, 97) - 0.5), back)
 	var face := homes[o + 2] + (0.0 if home_tier >= 3 else 0.16 * (_h(k, 101) - 0.5))
+	if hurt.has(i):   # last, so that the same home stands on the same spot whatever state it is in
+		key = SceneryAssets.in_state(key, SceneryAssets.STATES[hurt[i]])
 	return PlacesView._fed(put(key, at.x, at.y, face + (PI * 0.5 if turned else 0.0), s, k, flags), id)
 
 
@@ -377,13 +406,21 @@ func _barn(j: int, k: int) -> void:
 		return
 	# Behind them the barn, the stacks of a good year beside it.
 	if outlying < 0 and pop >= 150.0:
-		_put_in(yards, j, _barn_kind(), 2.5, 7.6, 0.0, 0.92, 5060 + k, flags)
+		_put_in(yards, j, _storm_barn(_barn_kind(), k), 2.5, 7.6, 0.0, 0.92, 5060 + k, flags)
 	elif way != 2:
-		_put_in(yards, j, "farmyard/hay_barn", 4.0, 7.0, 0.0, 0.9, 5060 + k)
+		_put_in(yards, j, _storm_barn("farmyard/hay_barn", k), 4.0, 7.0, 0.0, 0.9, 5060 + k)
 	if not empty:
 		_put_in(yards, j, "farmyard/rick_round" if _h(k, 463) < 0.6 else "farmyard/rick_long", -8.6, 6.5, PI * 0.5, 0.95, 5070 + k)
 	if used & (1 << PlacesView.WHEEL) and k > 0:
 		_put_in(yards, j, "farmyard/cart_shed", -5.0, -5.5, 0.0, 0.95, 5080 + k)
+
+
+# Their barns are roofed as their homes are, and fare as they do.
+func _storm_barn(key: String, k: int) -> String:
+	var storm: Vector3 = g.get("storm_homes", Vector3.ZERO)
+	if _h(k, 907 + int(storm.z)) >= storm.x:
+		return key
+	return SceneryAssets.in_state(key, SceneryAssets.STATES[_repaired(5060 + k, storm.y)])
 
 
 # Boarded and thatched where there is timber, walled in earth where there is none.

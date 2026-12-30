@@ -4451,7 +4451,10 @@ Array SimCore::get_groups_for_layout(const PackedInt32Array &ids) const {
         const size_t idx = it->second;
         const core::Group &g = so.groups[idx];
         Dictionary entry;
-        entry[K.group] = group_to_dict(s, idx, g, missions);
+        Dictionary told = group_to_dict(s, idx, g, missions);
+        const core::street::StormHomes torn = core::street::storm_homes(so, g, s.era_years);
+        if (torn.share > 0.0) told["storm_homes"] = Vector3(torn.share, torn.season, torn.storm % 100000u);
+        entry[K.group] = told;
         entry[K.activity] = g.survival.mobile() ? Dictionary() : town_activity_to_dict(g);
         out.push_back(entry);
     }

@@ -1,6 +1,8 @@
 #pragma once
 #include <cstdint>
 
+#include "societas/sim/storm_lore.h"
+
 namespace societas {
 
 struct Group;
@@ -24,7 +26,7 @@ enum class Cause : int32_t { None = 0, Drought = 1, Flood = 2, Cold = 3, Crowdin
 
 // A season, in the shares of a year the simulation steps by.
 constexpr double kFreshYears = 0.25;
-constexpr double kMendYears = 1.0;      // a blow's repairs go on this long
+constexpr double kMendYears = storm_lore::kRepairYears;  // a blow's repairs go on this long
 constexpr double kHighRiver = 1.5;      // above this the river soaks stores (society.cpp, simulate_season)
 constexpr double kFloodRiver = 2.0;     // a flood: it soaks an eighth of the stores and more
 constexpr double kTopRiver = 3.0;       // and here it takes the most
@@ -52,6 +54,16 @@ struct Reading {
 
 // `on_river`: a river runs by their home (Snapshot::river_homes). `now_years`: the era's.
 Reading read(const Society &s, const Group &g, bool on_river, double now_years);
+
+// Which of a village's homes the wind opened, for the view that draws them so (town_dresser.gd). It holds whatever
+// else the village is going through: the hungry have holes in their roofs too. The simulation knows how hard the
+// wind blew and what they build of, not which homes: the view picks them by `storm`, the same ones every time.
+struct StormHomes {
+    double share = 0.0;   // of the homes, 0 when none show it
+    int32_t season = 0;   // seasons since, 0 to 3: how far the repairs have come
+    uint32_t storm = 0;
+};
+StormHomes storm_homes(const Society &s, const Group &g, double now_years);
 
 }  // namespace street
 }  // namespace societas

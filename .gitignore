@@ -29,3 +29,6 @@ __pycache__/
 
 # The surface texture bake's intermediate renders (game/assets/art/src/surface_textures.py)
 game/assets/textures/.work/
+
+# Made whole by game/assets/art/src/building_states.py; nobody edits them by hand.
+game/assets/art/damage/*.blend

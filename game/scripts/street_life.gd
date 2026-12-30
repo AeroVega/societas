@@ -212,7 +212,8 @@ func _look(gid: int, layout: Dictionary, arrived: bool, running: bool, moving: b
 	var next := shown_at(got[gid], main.speed_years_per_second() if running and drive < 0.0 else 0.0)
 	var key := key_of(next)
 	var town: Dictionary = layout["street"]
-	var moved: bool = _town.is_empty() or not arrived and (town.site != _town.site or absf(float(town.age) - float(_town.age)) > 0.12 * maxf(float(_town.age), 1.0))
+	var moved: bool = _town.is_empty() or not arrived and (town.site != _town.site or absf(float(town.age) - float(_town.age)) > 0.12 * maxf(float(_town.age), 1.0)
+		or town.hurt != _town.hurt)
 	# Time stopped with the old crew still on its way off: show how things stand, not the change half made.
 	var halfway := not moving and _clock - _set_at < COMING_S
 	# The land under it comes in finer after a load or a long flight, and people set out on the coarse land would stand in it.
@@ -395,7 +396,7 @@ func _spots(gid: int, layout: Dictionary) -> Dictionary:
 	for i in mini(int(_town.lived), 90):
 		var o := i * TownDresser.STRIDE
 		var face: float = _town.homes[o + 2]
-		doors.append([TownDresser._at(_town.homes, i, 0.0, -(TownDresser.PLOT_DEPTH * 0.5 + 0.6)), face])
+		doors.append([TownDresser._at(_town.homes, i, 0.0, -(TownDresser.PLOT_DEPTH * 0.5 + 0.6)), face, i])
 	doors.sort_custom(func(a: Array, b: Array) -> bool: return (a[0] as Vector2).length_squared() < (b[0] as Vector2).length_squared())
 	doors.resize(mini(doors.size(), 26))   # a town's crowd is played out round its heart, where the camera is
 	var store := _spot(layout.storehouse_pos)
@@ -723,8 +724,9 @@ func _mending(s: Dictionary, n: int) -> void:
 			_send(_door(s, i)[0], s.store, {"back": P.CARRY, "back_load": L.SACK, "end_s": 3.0, "face": s.store_face})
 
 
-# Homes the wind tore at, with what came down lying in front of them. Which homes isn't recorded, only how many
-# people the storm cost, so they are drawn by lot from the place's own seed.
+# Homes the wind tore at, with what came down lying in front of them. After a storm they are the ones drawn with
+# their roofs open (TownDresser.hurt); after a raid which homes isn't recorded, so they
+# are drawn by lot from the place's own seed.
 func _wreck(s: Dictionary, homes: int, amount: float) -> Array:
 	var hurt: Array = []
 	if amount > 0.5:   # and what blew into the square, where everyone sets to
@@ -734,9 +736,12 @@ func _wreck(s: Dictionary, homes: int, amount: float) -> Array:
 			var at := heap + Vector2.from_angle(TAU * _r(i, 293)) * (0.8 + 0.7 * i)
 			if not _taken(at, 1.6):
 				_put(["deadwood/trunk", "cargo/timber_local", "deadwood/driftwood"][i % 3], at, TAU * _r(i, 307), 0.85)
+	var open := (s.doors as Array).filter(func(d: Array) -> bool: return int(_town.hurt.get(d[2], 2)) < 2)   # not those closed again
+	if int(reading.cause) != Cause.STORM:
+		open.clear()
 	for i in homes:
-		var d := _door(s, int(_r(i, 251) * (s.doors as Array).size()))
-		if hurt.has(d):
+		var d: Array = open[i] if i < open.size() else _door(s, int(_r(i, 251) * (s.doors as Array).size()))
+		if hurt.has(d) or i >= open.size() and not open.is_empty():
 			continue
 		hurt.append(d)
 		var at: Vector2 = d[0]

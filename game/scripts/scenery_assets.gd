@@ -41,7 +41,15 @@ const FAMILIES := {
 	"dwellings": "structures", "industry": "structures", "farmsteads": "structures", "civic": "structures",
 	"faith": "structures", "commerce": "structures", "care": "structures", "forts": "structures",
 	"transport": "structures", "culture": "structures",
+	# Homes and barns as a storm leaves them and as they are put right (assets/art/src/building_states.py). After the
+	# whole ones: a model in a state stands on the whole one's footprint (places_view.gd _make).
+	"hut_torn": "damage", "quarters_torn": "damage", "commons_torn": "damage", "town_house_torn": "damage", "homestead_torn": "damage", "dwellings_torn": "damage", "farmyard_torn": "damage",
+	"hut_mending": "damage", "quarters_mending": "damage", "commons_mending": "damage", "town_house_mending": "damage", "homestead_mending": "damage", "dwellings_mending": "damage", "farmyard_mending": "damage",
+	"hut_patched": "damage", "quarters_patched": "damage", "commons_patched": "damage", "town_house_patched": "damage", "homestead_patched": "damage", "dwellings_patched": "damage", "farmyard_patched": "damage",
 }
+
+# The states a building can be drawn in besides whole: "homestead/ell" torn is "homestead_torn/ell".
+const STATES := ["torn", "mending", "patched"]
 
 const ROCK_FAMILIES := ["boulders", "outcrop", "basalt", "arid_rock", "coast_rock", "scree", "bank_stones", "oddrock", "glassfall", "saltform"]
 const GLASS := ["tree_glasswood", "glassfall", "saltform"]   # drawn by glasswood.gdshader
@@ -155,6 +163,19 @@ static func variants(family: String) -> Array:
 	out.append_array(extra)
 	_variants[family] = out
 	return out
+
+
+# A building's model in one of STATES, or the whole one where none was made for it.
+static func in_state(key: String, state: String) -> String:
+	var hurt := "%s_%s/%s" % [key.get_slice("/", 0), state, key.get_slice("/", 1)]
+	return hurt if has(hurt + "/LOD0") else key
+
+
+# The whole building's key, whatever state (and LOD) `key` names.
+static func whole(key: String) -> String:
+	var family := key.get_slice("/", 0)
+	var cut := family.rfind("_")
+	return family.left(cut) + key.substr(family.length()) if cut > 0 and family.substr(cut + 1) in STATES else key
 
 
 static func has(key: String) -> bool:

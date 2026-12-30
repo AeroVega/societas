@@ -290,7 +290,7 @@ func setup(main_node: Node, society_view: Node) -> void:
 		made += 1
 		if made % 48 == 0:
 			await main.step()
-		var fam: String = key.get_slice("/", 0)
+		var fam: String = SceneryAssets.whole(key).get_slice("/", 0)
 		if key.ends_with("CARD") or fam == "boulders":
 			continue
 		var mat: ShaderMaterial = stone
@@ -378,7 +378,12 @@ func _make(key: String, mat: ShaderMaterial, mesh: Mesh = null) -> void:
 	_range_quality = -1
 	var base_key := key.substr(0, key.length() - 5)
 	var bounds := mm.mesh.get_aabb()
-	if _model_bounds.has(base_key):
+	# A building in a state (torn, mending) claims the ground the whole one does, not what lies about it.
+	var near_mark := NEAR_MARK if base_key.begins_with(NEAR_MARK) else ""
+	var whole := near_mark + SceneryAssets.whole(base_key.trim_prefix(near_mark))
+	if whole != base_key and _model_bounds.has(whole):
+		bounds = _model_bounds[whole]
+	elif _model_bounds.has(base_key):
 		bounds = bounds.merge(_model_bounds[base_key])
 	_model_bounds[base_key] = bounds
 	var tbit := 1 << TIERS.keys().find(_tier_name(base_key))
@@ -391,7 +396,10 @@ func _make(key: String, mat: ShaderMaterial, mesh: Mesh = null) -> void:
 		_id_to_lod1_mk.append(base_key + "/LOD1")
 		_key_tier_bits.append(tbit)
 	# The early shelters are shorter than a house but need the same level earth on a slope.
-	if key.ends_with("LOD0") and (base_key in SHELTERS or (base_key.get_slice("/", 0) in PLINTH_FAMILIES
+	if whole != base_key:
+		if _feet.has(whole):
+			_feet[base_key] = _feet[whole]
+	elif key.ends_with("LOD0") and (base_key in SHELTERS or (base_key.get_slice("/", 0) in PLINTH_FAMILIES
 			and not base_key in PLINTH_NEVER and mm.mesh.get_aabb().size.y >= PLINTH_MIN_H)):
 		var feet := _footing(mm.mesh)
 		if feet.size() > 0:
@@ -410,7 +418,7 @@ func _make(key: String, mat: ShaderMaterial, mesh: Mesh = null) -> void:
 static func _tier_name(item_key: String) -> String:
 	if item_key.begins_with(NEAR_MARK):
 		return "near_low" if NEAR_LOW.any(func(low: String) -> bool: return item_key.begins_with(low)) else "near"
-	var fam := item_key.get_slice("/", 0)
+	var fam := SceneryAssets.whole(item_key).get_slice("/", 0)
 	if fam == "plinth":
 		return "building"
 	if fam in ["seats", "hall", "defences", "works", "shrines", "walls", "early", "civic", "faith", "forts", "transport"]:
@@ -3011,7 +3019,7 @@ static func _plinth_mesh() -> ArrayMesh:
 
 
 static func _placement_priority(key: String) -> int:
-	var family := key.get_slice("/", 0)
+	var family := SceneryAssets.whole(key).get_slice("/", 0)
 	# A new residential block must never displace a civic landmark.
 	if family in ["hall", "seats"] or key == "commons/hall":
 		return -1
@@ -4041,7 +4049,7 @@ func _set_ranges() -> void:
 		var inst: MultiMeshInstance3D = _mmi[mk]
 		# Only close architecture casts on High at close altitude. Keep crowds, fields, distant
 		# buffers and small props out of the shadow passes.
-		var model_key := item_key.trim_prefix(NEAR_MARK)
+		var model_key := SceneryAssets.whole(item_key.trim_prefix(NEAR_MARK))
 		var building := model_key.begins_with("tree_") or model_key.get_slice("/", 0) in ["quarters", "commons", "hall", "hut", "seats", "town_house", "homestead", "granary", "warehouse"]
 		var detailed := lod0 and building and GraphicsQuality.level() == GraphicsQuality.HIGH
 		if detailed:
