@@ -30,13 +30,11 @@ Failed runs before the passing flow run: a wrong `rig.frame` call and a water-ed
 
 ## Integration with the camera and input sprint (PR 148)
 
-This branch does not contain PR 148 and was not tested with it. Input handlers are not edited here. On this branch the brush still takes `press(at, opposite)`.
+This branch does not contain PR 148 and has not been built or tested with it. Input handlers are not edited here: on this branch the hand still takes `press(at, opposite)`.
 
-When merging the two:
+A read-only trial merge (`git merge-tree`) with PR 148 at `32c4341d` shows one text conflict and one break it does not report, both in `game/scripts/world_hand.gd`:
 
-- Take PR 148's `press(at)` and keep this branch's `BRUSH` branch inside it (`_brush.press`, `_begin` for the move tool).
-- `_how()` becomes `return tool`: PR 148 makes "lower" its own tool, and `flipped` then applies to resources only.
-- `_dab` keeps the check and `_begin()` from here and takes PR 148's use of `tool`.
-- Keep `hold(delta)` and its caller in `main.gd`, `release`, `drag`, `abort` with `_end()`, and `_place`.
-- `BrushCheck` and `preview_text` already handle "lower".
-- Run `tools/smoke-test.ps1 -Only smoke,flow` after the merge. The flow checks here use left-button presses.
+- Conflict in `_dab`: keep this branch's four lines (`_how()`, the `BrushCheck` refusal, `_begin()`). The rest of the function comes from PR 148.
+- `_how()` merges without a conflict but reads `_opposite`, which PR 148 removes, so the script will not compile. Make it `return tool`: "lower" is its own tool there, and `flipped` then applies to resources only.
+
+`press`, `main.gd`, `toolbox.gd` and `flow_test.gd` merge without conflicts. `BrushCheck` and `preview_text` already handle "lower". After merging, run `tools/smoke-test.ps1 -Only smoke,flow`.
