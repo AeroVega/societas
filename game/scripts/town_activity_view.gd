@@ -190,7 +190,7 @@ func _update(delta: float) -> void:
 
 	var moving := false
 	if drive >= 0.0:
-		_phase += drive
+		_phase += drive * 0.22
 		moving = true
 	elif not main.state.get("paused", true) and not UiMotion.reduced():
 		_phase += minf(delta, 0.1) * 0.22

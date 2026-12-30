@@ -7,6 +7,7 @@
 #include <vector>
 
 #include "doctest/doctest.h"
+#include "made_up_land.h"
 #include "societas/sim/simulation.h"
 #include "societas/sim/street_life.h"
 
@@ -83,4 +84,166 @@ TEST_CASE("street life: survey a saved world (diagnostic)" * doctest::skip()) {
         std::printf("\n");
     }
     for (const auto &[id, text] : path_of) std::printf("path %d %s\n", id, text.c_str());
+}
+
+namespace {
+
+// A settled farming village with nothing the matter, on a river, in a world of its own.
+struct Village {
+    Society s;
+    Village() {
+        s.groups.emplace_back();
+        Group &g = s.groups[0];
+        g.id = 7;
+        g.cell = 3;
+        g.population = 200.0;
+        g.way = Way::Farming;
+        g.survival.home = Home::Village;
+        g.food_year = 1.3;
+        g.ration_ahead = 1.0;
+        g.trade_avg = 20.0;
+        g.well_seasons = 3;
+    }
+    Group &g() { return s.groups[0]; }
+    street::Reading at(double now = 100.0, bool river = true) const { return street::read(s, s.groups[0], river, now); }
+    void strike(double when, float lost, float dead = 0.0f) {
+        storm_lore::Strike k;
+        k.group = 7;
+        k.cell = 3;
+        k.years = when;
+        k.lost = lost;
+        k.dead = dead;
+        s.stormlore.recent.push_back(k);
+    }
+};
+
+}  // namespace
+
+TEST_CASE("street life: a village with nothing the matter goes about its day") {
+    Village v;
+    const street::Reading r = v.at();
+    CHECK(r.condition == street::Condition::Ordinary);
+    CHECK(r.cause == street::Cause::None);
+    CHECK_FALSE(r.short_of_food);
+    CHECK(r.high_water == 0.0);
+}
+
+TEST_CASE("street life: thriving takes years of plenty and goods changing hands") {
+    Village v;
+    v.g().food_year = 1.9;
+    v.g().well_seasons = 12;
+    v.g().trade_avg = 200.0;
+    CHECK(v.at().condition == street::Condition::Thriving);
+    SUBCASE("not without trade") {
+        v.g().trade_avg = 10.0;
+        CHECK(v.at().condition == street::Condition::Ordinary);
+    }
+    SUBCASE("not soon after hunger") {
+        v.g().well_seasons = 2;
+        CHECK(v.at().condition == street::Condition::Ordinary);
+    }
+    SUBCASE("not for people on the move") {
+        v.g().survival.home = Home::Camp;
+        CHECK(v.at().condition == street::Condition::Ordinary);
+    }
+}
+
+TEST_CASE("street life: of two conditions the one people act on first is read") {
+    Village v;
+    Group &g = v.g();
+    g.food_year = 0.2;
+    g.hunger = 0.4;
+    CHECK(v.at().condition == street::Condition::Lean);
+    CHECK(v.at().hungry);
+    // The river over the flood ground comes before hunger, and hunger is still told beside it.
+    g.season_river = 2.6;
+    street::Reading r = v.at();
+    CHECK(r.condition == street::Condition::Struck);
+    CHECK(r.cause == street::Cause::Flood);
+    CHECK(r.hungry);
+    CHECK(r.high_water > 0.5);
+    // A storm this season comes before the river, and raiders after the storm before the storm.
+    v.strike(99.9, 20.0f);
+    CHECK(v.at().cause == street::Cause::Storm);
+    g.raided_years = 99.95;
+    CHECK(v.at().cause == street::Cause::Raid);
+    g.raided_years = 99.85;
+    CHECK(v.at().cause == street::Cause::Storm);
+}
+
+TEST_CASE("street life: high water only reaches those who live where it stands") {
+    Village v;
+    v.g().season_river = 2.6;
+    CHECK(v.at().cause == street::Cause::Flood);
+    CHECK(v.at(100.0, false).condition == street::Condition::Ordinary);
+    v.g().above_flood_years = 50.0;
+    CHECK(v.at().condition == street::Condition::Ordinary);
+    CHECK(v.at().high_water == 0.0);
+}
+
+TEST_CASE("street life: a blow is struck, then mended, then past") {
+    Village v;
+    v.strike(100.0, 20.0f);
+    CHECK(v.at(100.0).condition == street::Condition::Struck);
+    CHECK(v.at(100.0 + street::kFreshYears).condition == street::Condition::Struck);
+    const street::Reading early = v.at(100.3), late = v.at(100.9);
+    CHECK(early.condition == street::Condition::Mending);
+    CHECK(early.cause == street::Cause::Storm);
+    CHECK(late.strength < early.strength);
+    CHECK(v.at(101.1).condition == street::Condition::Ordinary);
+    // Hunger while mending is hunger.
+    v.g().hunger = 0.4;
+    CHECK(v.at(100.3).condition == street::Condition::Lean);
+    // And a storm that is still to come, or cost them nothing, is no blow.
+    Village calm;
+    calm.strike(100.0, 0.0f);
+    CHECK(calm.at(100.1).condition == street::Condition::Ordinary);
+    calm.strike(105.0, 50.0f);
+    CHECK(calm.at(100.1).condition == street::Condition::Ordinary);
+}
+
+TEST_CASE("street life: hunger leaves a year of mending behind it") {
+    Village v;
+    v.g().ate_recent = 0.8;
+    const street::Reading r = v.at();
+    CHECK(r.condition == street::Condition::Mending);
+    CHECK(r.cause == street::Cause::Hunger);
+    v.g().ate_recent = 0.99;
+    CHECK(v.at().condition == street::Condition::Ordinary);
+    v.g().year_flood = 0.2;
+    CHECK(v.at().cause == street::Cause::Flood);
+    CHECK(v.at().condition == street::Condition::Mending);
+}
+
+TEST_CASE("street life: a reading is the same after a save, and changes nothing") {
+    Land land{6};
+    SocietyWorld world;
+    const int cell = land.at(0.0, 0.0);
+    land.rain[cell] = 650.0f;
+    land.world(world);
+    Species sp = species_at(land);
+    Society s = farming_society(world, sp);
+    Group &g = add_group(s, world, cell, 200.0, 1.2, 0);
+    g.way = Way::Farming;
+    g.season_river = 2.6;
+    const int32_t id = g.id;
+    const auto bytes = [](const Society &of) {
+        ByteWriter w;
+        of.save(w);
+        return w.bytes();
+    };
+    const auto before = bytes(s);
+    const double now = s.season_start_years;
+    const street::Reading a = street::read(s, *s.group(id), true, now);
+    CHECK(bytes(s) == before);
+    CHECK(a.condition == street::Condition::Struck);
+    Society again;
+    ByteReader r(before.data(), before.size());
+    REQUIRE(again.load(r, land.grid->cell_count()));
+    REQUIRE(again.group(id));
+    const street::Reading b = street::read(again, *again.group(id), true, now);
+    CHECK(b.condition == a.condition);
+    CHECK(b.cause == a.cause);
+    CHECK(b.strength == doctest::Approx(a.strength));
+    CHECK(b.high_water == doctest::Approx(a.high_water));
 }

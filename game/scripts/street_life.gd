@@ -33,6 +33,7 @@ const PACE := {P.IDLE: 1.6, P.WALK: 1.6, P.RUN: 3.9, P.CARRY: 1.35, P.TRUDGE: 0.
 var main: Node
 var view: Node
 var drive := -1.0              # as TownActivityView.drive: seconds a frame in a capture
+var hidden_for_test := false   # every place left to the plain walkers, for comparing
 var focus := -1                # the place shown, or -1
 var reading := {}              # what is shown there now
 var set_ms := 0.0              # what setting the last scene took
@@ -123,6 +124,14 @@ func clear() -> void:
 	_ground.visible = false
 
 
+# Sets the scene afresh from the first moment of its clock, so that a capture shows the same every time.
+func start_over() -> void:
+	_clock = 0.0
+	focus = -1      # as if just come to: no waiting out the state shown
+	_poll = 0.0
+	_shown = ""
+
+
 # --- Each frame -----------------------------------------------------------------------
 
 # Which place is shown, and its people a step further on. True while a place is shown.
@@ -130,7 +139,7 @@ func update(delta: float) -> bool:
 	var places: PlacesView = view.places
 	var km: float = view._planet_km()
 	var eye: Vector3 = main.rig.eye()
-	var gid := _nearest(places, eye, km)
+	var gid := _nearest(places, km)
 	if gid < 0:
 		clear()
 		return false
@@ -169,9 +178,11 @@ func _about(anchor: Vector3) -> Vector3:
 
 
 # The place nearest what the camera looks at, while the camera is close; the one shown keeps it on a near tie.
-func _nearest(places: PlacesView, eye: Vector3, km: float) -> int:
+# Told by the camera's distance from the ground it looks at: a site is a point on the unit sphere, and the land
+# over it is drawn exaggerated, so a place on high ground stands kilometres from its own site.
+func _nearest(places: PlacesView, km: float) -> int:
 	var reach := REACH_KM * GraphicsQuality.range_scale()
-	if main.rig.dist * km > reach * 1.2:
+	if hidden_for_test or main.rig.dist * km > reach * 1.2:
 		return -1
 	var aim: Vector3 = (main.rig.target as Vector3).normalized()
 	var best := -1
@@ -182,7 +193,7 @@ func _nearest(places: PlacesView, eye: Vector3, km: float) -> int:
 			continue
 		var site: Vector3 = layout.site
 		var far := aim.distance_to(site) * km - (KEEP_KM if gid == focus else 0.0)
-		if far < least and eye.distance_to(site) * km < reach + 0.4:
+		if far < least:
 			least = far
 			best = gid
 	return best if least < reach else -1
@@ -322,7 +333,7 @@ func _heights(at: PackedVector2Array) -> PackedFloat64Array:
 # The town's own streets as a net to walk on, and the square as a fine grid round what stands there.
 func _streets(layout: Dictionary) -> AStar2D:
 	var net := AStar2D.new()
-	_solid = layout.get("standing", [])
+	_solid = (layout.get("standing", []) as Array).duplicate()   # a market adds its stalls
 	var at := {}
 	var span := int(SQUARE_M / SQUARE_STEP)
 	for x in range(-span, span + 1):
@@ -609,7 +620,7 @@ func _storm_struck(s: Dictionary, n: int) -> void:
 	var busy := roundi(n * (0.45 + 0.55 * float(reading.strength)))
 	while _actors.size() / 18 < busy:
 		var i := _actors.size() / 18
-		var at: Array = hurt[i % hurt.size()]
+		var at: Array = hurt[0 if i % 2 == 0 else i % hurt.size()]
 		if i % 5 == 0:
 			_stand((at[0] as Vector2) + Vector2.from_angle(TAU * _r(i, 139)) * 2.2, P.BECKON, TAU * _r(i, 149))
 		elif i % 5 == 1:
@@ -696,6 +707,11 @@ func _mending(s: Dictionary, n: int) -> void:
 # people the storm cost, so they are drawn by lot from the place's own seed.
 func _wreck(s: Dictionary, homes: int, amount: float) -> Array:
 	var hurt: Array = []
+	if amount > 0.5:   # and what blew into the square, where everyone sets to
+		var heap := _open(9, 283, 8.0, 15.0)
+		hurt.append([heap, (-heap).angle()])
+		for i in 5:
+			_put(["deadwood/trunk", "cargo/timber_local", "deadwood/driftwood"][i % 3], heap + Vector2.from_angle(TAU * _r(i, 293)) * (0.8 + 0.7 * i), TAU * _r(i, 307), 0.85)
 	for i in homes:
 		var d := _door(s, int(_r(i, 251) * (s.doors as Array).size()))
 		if hurt.has(d):
