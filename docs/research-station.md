@@ -1,6 +1,6 @@
 # Tachi research station
 
-A private system that runs reproducible Societas experiments away from the desk and brings the measurements back. **Laconia** (the Windows development machine) keeps the queue, the manifests and the results. **Tachi** (an Ubuntu x86-64 laptop, reached with `ssh tachi`) is disposable compute. Each queue has one worker and one job in flight. Phase 5 runs one queue per machine.
+A private system that runs reproducible Societas experiments away from the desk and brings the measurements back. **Laconia** (the Windows development machine) keeps the queue, the manifests and the results. **Tachi** (an Ubuntu x86-64 laptop, reached with `ssh tachi`) is disposable compute. Each queue has one worker and one job in flight. Phases 5 and 6 run one queue per machine.
 
 **State:** commissioned on Tachi on December 30, 2026 ([record](#commissioning-record)). [The baseline](sprints/research-baseline.md) and [the farming and migration screen](sprints/farming-migration-screening.md) have run. Tachi is left idle, with Folding@home stopped; nothing runs there unless someone dispatches a job.
 
@@ -185,6 +185,14 @@ are accepted. Older protocols keep their original metrics and overrides. The new
 use selection 2 and name protocol 5 in the predeclaration. The report checks both
 queues against their exact designs, worker identities, kept files and seals.
 
+## Protocol version 6
+
+[Before the Village](sprints/before-the-village.md) adds two switches, `rounds` and `fission`, each 0 or 1 with the
+game's own bars and no plots, the metric `mobility` (how people move, settle and part, from the ledger in
+`sim/mobility.h`) and a `journeys` section with every founding and each region's stays. The ledger only reads: the
+state hashes are the same with and without it. [`before_village.py`](../tools/research/before_village.py) declares,
+runs, checks and judges its panels.
+
 ## States and retries
 
 `queued` → `running` → `completed`, `failed`, `rejected` or `interrupted`. Completed is final. The others go back to `queued` only by `retry`.
@@ -328,4 +336,4 @@ CI runs them on Windows and Linux, with stand-in sensors. The guard and the syst
 
 ## Next
 
-Connie reviews [the gradual agriculture study](sprints/gradual-agriculture.md). No candidate is adopted. Phase 9 and mobile-band fission remain paused.
+Connie reviews [Before the Village](sprints/before-the-village.md): settling later did not spread people, and no arm passed. No rule is adopted, seeds 2001 to 2012 are unused, and Phase 9 remains paused.

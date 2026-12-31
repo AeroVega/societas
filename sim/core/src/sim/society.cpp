@@ -4712,6 +4712,7 @@ void step_season(Ctx &x) {
         send_pioneers(x);
         // Planetwide: where a seafaring people's ports are crowded, across the sea.
         send_voyagers(x);
+        if (world.research_rules().fission) part_bands(x);  // research only: bands and camps, not villages
     }
     survival_moves(x);
     // The hungry leave for better land, if they can find it.
@@ -4818,6 +4819,7 @@ void step_season(Ctx &x) {
     seasonal_credit(x);   // food lent against the harvest, and paid back or not
     seasonal_ground(x);  // Restless Ground: eruptions, earthquakes and their signs
     seasonal_beasts(x, harvest);  // Legendary beasts, in the few worlds that have any
+    if (world.mobility.on) watch_season(s, world);  // research only
     // The next season begins: the outlook is as of its start.
     s.stormlore.hits.clear();  // (this season's)
     if (s.flame.active()) {

@@ -21,6 +21,7 @@ Completed sprint reports and capture archives are retired once their behavior li
 
 - [The baseline](research-baseline.md) measures 30 worlds under the Phase 8 rules: where development stalls, a proposed scorecard, and what Connie is asked to decide.
 - [Farming, migration and the screening funnel](farming-migration-screening.md) tries two existing numbers on the research station: what changes, and whether it carries to the game's own planet.
+- [Before the Village](before-the-village.md) tries two rules for people without a village, alone and together: whether they settle too early, and whether only villages may divide.
 - [Buildings that show what happened to them](building-states.md) gives homes storm-torn, mending and patched models, and plans a larger library of building states.
 - [The Village Speaks](the-village-speaks.md) makes a village close up show its own condition, from plenty to flood and clean-up, with matched clips of one village, a blind viewing by models, costs and gaps.
 - [A World to Begin With](a-world-to-begin-with.md) adds a curated ready-made New Game experience (Seed 7 straight into Chronicles) with a default-ON Guided tutorial toggle, preserves full custom worldbuilding and cinematics, upgrades the one-step-at-a-time onboarding flow with independent practice and contextual Mana/Acumen disclosure, and includes before/after clips and a spoiler-free blind playtest observation sheet.

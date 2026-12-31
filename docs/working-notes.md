@@ -149,6 +149,8 @@ Traps that have each cost someone a wasted round of work, for anyone changing or
 - **A report reads numbers out of the source** (`tools/research/parameters.py`): naming or moving a literal it lists breaks the research tests until the inventory follows.
 - **A Level 6 screen misleads about side effects:** screen-1 got the direction of a migration change right and missed a fourfold population growth at Level 8.
 - **A sealed manifest cannot take new fields:** its digest would change. Stage checks (`screening.declared_as`) regenerate the plan from the screen's rules and compare it field by field; do not add a marker to the manifest to make a check pass.
+- **Two instruments, two clocks:** the expansion figures look once a year and the mobility ledger every season, so a short stay can be in one and not the other. Add up counts only over the same looks. CI's Linux histories find such cases sooner than one Windows seed does: when an exact check fails there, look for the same thing on more Windows seeds before touching the check.
+- **Reading a running job's limits on Tachi:** find it with `pgrep -x societas_resear` (names are cut at 15 letters). `pgrep -f` also finds your own `ssh` shell, which has no limits.
 - **Launching the runner from Python under Git Bash:** `subprocess` fails with `WinError 2` on `/c/...` paths and on relative `build/...` paths. Pass `os.path.abspath(...)`, as `test_screening.py` does.
 
 ## Comparing two builds

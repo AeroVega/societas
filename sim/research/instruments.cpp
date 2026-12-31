@@ -363,6 +363,9 @@ void Instruments::observe(const Society &s, const SocietyWorld &world, double ye
                 founding_km_.push_back(static_cast<float>(km));
                 ++(km <= (people::kSplitReach + 0.5) * spacing ? counts_.daughters : counts_.pioneers);
                 counts_.daughters_mobile += old && old->home != Home::Village;
+                ++foundings_told_;
+                if (world.mobility.on && foundings_.size() < kFoundings)
+                    foundings_.push_back({static_cast<float>(year), static_cast<float>(km), from, g.cell, old && old->home != Home::Village});
                 cross(world.landmass(from));
             }
         }
@@ -1079,6 +1082,73 @@ std::string Instruments::established(const Society &s, const SocietyWorld &world
     o.raw("ever", Object().num("footholds", footholds_ever).num("regions", open_ever).num("habitable_km2", ever_km2)
                       .num("ever", open_ever_lived).done());
     return member("established", o);
+}
+
+// --- Moving, settling and parting (protocol 6) ------------------------------------------------------
+
+namespace {
+constexpr int kLastingSeasons = 80;  // lived in for twenty years without a break
+constexpr int kReturns = 3;          // arrivals that make a region one people come back to
+}  // namespace
+
+std::string Instruments::mobility(const Society &s, const SocietyWorld &world) const {
+    static const char *homes[] = {"bands", "new_camps", "known_camps", "villages"};
+    static const char *choices[] = {"none", "food", "known_fields", "packed", "dry", "lean_season", "lean_year", "better", "no_ground"};
+    static const char *parts[] = {"few", "cooling", "unready", "unreachable", "taken", "poor", "no_better", "opportunity", "pressure"};
+    const mobility::Ledger &m = world.mobility;
+    Object years, settled_by, weighed, parted, o;
+    for (size_t i = 0; i < m.people_years.size(); ++i) years.num(homes[i], m.people_years[i]);
+    for (size_t i = 1; i < m.settled.size(); ++i) {
+        settled_by.num(choices[i], m.settled[i]);
+        weighed.num(choices[i], m.weighed[i]);
+    }
+    for (size_t i = 0; i < m.parted.size(); ++i) parted.num(parts[i], m.parted[i]);
+    int alive = 0, now_settled = 0;
+    double daughters = 0.0;
+    for (const int32_t id : m.daughters)
+        if (const Group *g = s.group(id); g && lives(*g)) {
+            ++alive;
+            now_settled += settled(*g);
+            daughters += g->population;
+        }
+    // Each region the expansion figures call lived in counts once, by the best of: lived in for twenty years on end,
+    // come back to, or passed through. They look once a year and the ledger every season, so a stay that began and
+    // ended between two looks is in none of them. It is counted apart, as `between`.
+    int lasting = 0, held = 0, recurring = 0, passing = 0, between = 0;
+    for (const Region &r : survey_.regions) {
+        if (!r.counts || static_cast<size_t>(r.id) >= m.visits.size()) continue;
+        const auto &v = m.visits[static_cast<size_t>(r.id)];
+        if (r.first_year < 0.0) {
+            between += v.seasons > 0;
+            continue;
+        }
+        held += v.run >= kLastingSeasons;
+        ++(v.longest >= kLastingSeasons ? lasting : v.arrivals >= kReturns ? recurring : passing);
+    }
+    o.raw("people_years", years.done()).raw("settled", settled_by.done()).raw("weighed", weighed.done()).raw("parted", parted.done());
+    o.raw("daughters", Object().num("sent", static_cast<double>(m.daughters.size())).num("alive", alive).num("settled", now_settled)
+                           .num("people", daughters).num("provisions", m.provisions, 2).num("over_water", m.sea_parted)
+                           .num("water_in_the_way", m.sea_blocked).done());
+    o.raw("moves", Object().num("all", m.moves).num("returns", m.returns).done());
+    o.raw("regions", Object().num("lasting", lasting).num("held", held).num("recurring", recurring).num("passing", passing).num("between", between).done());
+    return member("mobility", o);
+}
+
+std::string Instruments::journeys(const SocietyWorld &world) const {
+    const auto place = [&](int32_t cell) {
+        const Vec3 p = world.grid().center(cell);
+        return text_of(std::asin(std::clamp(p.z, -1.0, 1.0)) * 57.29577951308232, 1) + "," + text_of(std::atan2(p.y, p.x) * 57.29577951308232, 1);
+    };
+    std::string founded, stays;
+    for (const Founding &f : foundings_)
+        founded += (founded.empty() ? "[" : ",[") + text_of(f.year, 0) + "," + std::to_string(static_cast<int>(f.by_mobile)) + "," +
+                   place(f.from) + "," + place(f.to) + "," + text_of(f.km, 0) + "]";
+    for (const Region &r : survey_.regions) {
+        const auto v = static_cast<size_t>(r.id) < world.mobility.visits.size() ? world.mobility.visits[static_cast<size_t>(r.id)]
+                                                                                : mobility::Ledger::Visit{};
+        stays += (stays.empty() ? "[" : ",[") + std::to_string(v.seasons) + "," + std::to_string(v.longest) + "," + std::to_string(v.arrivals) + "]";
+    }
+    return Object().num("founded", foundings_told_).raw("foundings", "[" + founded + "]").raw("stays", "[" + stays + "]").done();
 }
 
 std::string Instruments::screening(const SocietyWorld &) const {

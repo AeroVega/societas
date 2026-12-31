@@ -13,6 +13,7 @@
 #include "societas/hydrology/drainage.h"
 #include "societas/sim/culture.h"
 #include "societas/sim/economy.h"
+#include "societas/sim/mobility.h"
 #include "societas/sim/wildlife.h"
 #include "societas/util/binary_io.h"
 #include "societas/util/vec3.h"
@@ -110,7 +111,10 @@ struct ResearchRules {
     double sow_people = kSowPeople;          // the sowing bar of survival_finish
     double split_crowding = kSplitCrowding;  // how crowded a village is before it sends settlers or a boat out
     double plots = 0.0;  // maximum additional fraction of food workers trained per year
+    bool rounds = false;   // bands keep their camps and settle only where staying beats moving (sim/mobility.h)
+    bool fission = false;  // bands and camps send daughter bands out themselves
     bool valid() const {
+        if (rounds || fission) return plots == 0.0 && sow_people == kSowPeople && split_crowding == kSplitCrowding;
         if (plots != 0.0)
             return (plots == 0.001 || plots == 0.005 || plots == 0.02) &&
                    sow_people == kSowPeople && split_crowding == kSplitCrowding;
@@ -238,6 +242,7 @@ struct Plots {
 
 struct Group {
     Plots plots;
+    mobility::Rounds rounds;  // research only, never serialized
     int32_t id = 0;
     int32_t cell = -1;
     int32_t parent = -1;     // the group it came from (-1: the first bands)

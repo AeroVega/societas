@@ -1,0 +1,76 @@
+Before the Village, Phase 6: declaration before the runs
+
+Question. Is it early permanent settlement, and not farming itself, that keeps early peoples from living across
+their worlds?
+
+Design. Two switches, four arms, one seed a block: control (neither), rounds (A), fission (B), both (A and B).
+The rules, their constants and units are in docs/sprints/before-the-village.md and sim/mobility.h at the runner's
+commit. Sowing stays at 1.45, the village split at 1.0, plots at 0. No player, no camera, no aggregation.
+World, limits, horizon (500 years) and samples (every 25 years) are those of screen-1 and full-1.
+
+Panels.
+  guard   Tachi, level 6, seed 1, control. Must repeat the screen's control in every measurement.
+  screen  Tachi, level 6, seeds 1 3 7 9 13 22, four arms: 24 runs.
+  pilot   Laconia, level 8, seeds 1 7, four arms: 8 runs, beside the screen.
+Controls must match the state hashes of Phase 5's controls (plots-screen, plots-pilot) at every shared sample.
+A mismatch stops the study.
+
+Expected before any run.
+  A: more of the people mobile for longer, later grain, smaller populations. More land only if bands that stay mobile
+     also divide or move; the engine lets no mobile group divide, so A alone is expected to add little land.
+  B: more, smaller groups farther apart from the first decades; settling and farming as early as in the control.
+  A and B: the most land before grain, if mobility feeds fission. Otherwise about the same as B.
+Tuning. Seeds 5 and 11 were used to find faults in the two rules while they were written, and to 300 years showed
+A adding no land and B adding 3 to 9 regions at level 6. They are in no panel.
+
+Terms, for one run.
+  grain year   first year half of locally produced food goes into store as grain. None by 500 is censored, not late.
+  before grain regions first lived in no later than the grain year, or by year 500 if it never came (a lower bound).
+  region       about 220 km across, a quarter of it able to feed 0.04 people a km2. Lived in: anyone, however briefly.
+  lasting      lived in for 20 years without a break at any time; recurring: not that, and arrived in 3 times or more;
+               passing: neither.
+
+Signal, for one seed against its own control. All of:
+  1. before grain: at least 5 regions more, and at least twice as many;
+  2. year 200: at least 2 regions more ever lived in (so later farming alone is not counted as spread).
+
+An arm advances when, on the screen, all of:
+  1. at least 4 of 6 seeds show the signal;
+  2. the median paired change in regions ever lived in by year 500 is not below 0;
+  3. the median paired change in lasting regions by year 500 is not below 0;
+  4. at least 5 of 6 seeds are healthy, and no seed of the screen or the pilot shows demographic collapse;
+  5. it is distinct from the control and from every arm before it (same outcomes: merged, the earlier arm kept).
+
+Health, for one seed.
+  collapse  fewer than twice the founders at year 500, or a fall of more than 20% between two samples 25 years apart,
+            at any time.
+  hunger    mean hungry share from year 100 at most 0.05 above the control's.
+  losses    worst single year at most 0.05 of the people above the control's.
+  cost      processor time at most twice the control's.
+Fewer people than the control is not collapse when they are fed and growing. Under a quarter of the control's
+people is flagged "slower growth" and reported in every table; it does not veto. This differs from Phase 5, where it
+did, because the question here is about people who do not yet farm. The report also says what Phase 5's rule would
+have decided.
+
+Effects. For each measure and seed: A = ((A - control) + (both - B)) / 2, B = ((B - control) + (both - A)) / 2,
+interaction = both - A - B + control. Medians and the count of seeds of each sign, no pooled estimate, no score.
+
+What the answer will be, by these rules.
+  A advances and B does not: early settlement is the bottleneck.
+  B advances and A does not: it is the engine's rule that only villages divide, not settlement itself.
+  Only both advances, or both beats the better single arm by the signal's margins on 4 of 6 seeds: they are joined.
+  A and B both advance: either relieves it; the larger median effect on regions before grain is named the larger.
+  None advances: neither rule is shown to govern expansion. That is a result.
+
+Transfer. For each arm, the level 8 pilot agrees when both its seeds have the sign of the screen's median change, in
+regions before grain and at year 200. Two seeds can contradict the coarse screen. They cannot confirm it.
+
+If any arm advances, it and the control, unchanged, run on the other 24 familiar seeds, 101 to 124:
+  retest  Tachi, level 6, 101 to 124.
+  local   Laconia, level 6, 101 to 124: an independent build and machine.
+  full    Laconia, level 8, 101 to 108.
+There an arm holds when at least two thirds of the seeds show the signal, the medians in rules 2 and 3 are not below
+0, at least five in six seeds are healthy and none collapses. The screen's seeds are not counted again.
+Seeds 2001 to 2012 stay unused, for a confirmation the owner approves.
+
+Nothing is adopted whatever the result. Phase 9 stays paused.

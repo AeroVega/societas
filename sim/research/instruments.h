@@ -98,6 +98,10 @@ public:
     // landmass opens none of the land beyond its water. Its own section, requested as "established".
     std::string adoption(const SocietyWorld &world) const;
     std::string established(const Society &s, const SocietyWorld &world) const;
+    // How people move, settle and part (version 6), from the world's own ledger (sim/mobility.h).
+    std::string mobility(const Society &s, const SocietyWorld &world) const;
+    // Who founded what from where, and how long each region was lived in, as a JSON object (version 6).
+    std::string journeys(const SocietyWorld &world) const;
     // What a screening campaign adds to the history, as a JSON object (version 3).
     std::string screening(const SocietyWorld &world) const;
     // The history so far: milestones, practices, landmasses and the map, as a JSON object.
@@ -142,6 +146,14 @@ private:
     std::array<Craft, culture::kPractices> crafts_{};
     Counts counts_;
     std::vector<float> founding_km_;
+    struct Founding {
+        float year, km;
+        int32_t from, to;  // cells
+        bool by_mobile;    // its parent was a band or a camp at the last yearly look
+    };
+    static constexpr size_t kFoundings = 4000;
+    std::vector<Founding> foundings_;
+    int foundings_told_ = 0;
     std::vector<float> sowing_;  // what a place's fields could feed over its people, at the first look after it sowed
     double first_plot_ = -1, partial_ = -1, majority_ = -1, homeland_ = -1, global_ = -1;
     double mobile_years_ = 0, mixed_years_ = 0, gardens_ = 0, mixed_ = 0, settled_wild_ = 0;

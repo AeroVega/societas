@@ -69,7 +69,8 @@ class Job:
             names = {1: ("state_hash", "samples"), 2: ("state_hash", "samples", "state_hashes", "history"),
                      3: ("state_hash", "samples", "state_hashes", "history", "rules", "screening"),
                      4: ("state_hash", "samples", "state_hashes", "history", "rules", "screening"),
-                     5: ("state_hash", "samples", "state_hashes", "history", "rules", "screening")}[m["protocol_version"]]
+                     5: ("state_hash", "samples", "state_hashes", "history", "rules", "screening"),
+                     6: ("state_hash", "samples", "state_hashes", "history", "rules", "screening", "journeys")}[m["protocol_version"]]
             metrics = {name: done[name] for name in names}
         campaign = {} if m["protocol_version"] == 1 else {"campaign": m["campaign"]}
         figures = {} if m["protocol_version"] == 1 else {name: done.get(name) for name in protocol.RUN_FIGURES}
@@ -107,11 +108,11 @@ class Job:
             return f"the runner is built from {self.build['commit']}, not {self.manifest['build']['commit']}"
         if self.build["dirty"] is not False:
             return "the runner is built from uncommitted source"
-        if self.guard and self.manifest["protocol_version"] == 5:
+        if self.guard and self.manifest["protocol_version"] >= 5:
             limits = self.manifest["limits"]
             if (self.manifest["config"]["grid_level"] != 6 or limits["threads"] != 2
                     or limits["max_runtime_s"] > 120 or limits["max_memory_mb"] > 1024):
-                return "outside Tachi's gradual agriculture envelope"
+                return "outside Tachi's commissioned envelope"
         return self.guard.before() if self.guard else None
 
     def run(self):
@@ -129,8 +130,10 @@ class Job:
             command += ["--stop-after-s", str(limits["stop_after_s"]), "--stop-at-memory-mb", str(limits["stop_at_memory_mb"])]
         if m["protocol_version"] in protocol.SCREENING:  # (a runner is one process for one work unit: nothing outlives it)
             command += ["--sow-people", str(m["overrides"]["sow_people"]), "--split-crowding", str(m["overrides"]["split_crowding"])]
-        if m["protocol_version"] == 5:
+        if m["protocol_version"] >= 5:
             command += ["--plots", str(m["overrides"]["plots"])]
+        if m["protocol_version"] == 6:
+            command += ["--rounds", str(m["overrides"]["rounds"]), "--fission", str(m["overrides"]["fission"])]
         if self.guard:
             command = self.guard.wrap(command, limits)
         # The verified identity is kept now: if this process dies, its record must still name the build.

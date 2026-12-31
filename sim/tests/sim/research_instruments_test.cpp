@@ -506,3 +506,41 @@ TEST_CASE("research: plots partition hands and land, cost stores and can fail") 
     CHECK(g.plots.share == 0.02);  // seed survived, but preparing the land costs food again
     CHECK(g.stores < paid);
 }
+
+TEST_CASE("research: a stay between two yearly looks is counted apart, and the kinds of stay add up to the land lived in") {
+    Sea l;
+    SocietyWorld w;
+    l.world(w);
+    w.mobility.on = true;
+    Species sp = species_at(l);
+    Society s = farming_society(w, sp);
+    const int home = l.at(0.0, 0.0), crossed = l.at(700.0, 0.0), visited = l.at(-700.0, 0.0);
+    REQUIRE(w.region_of(home) != w.region_of(crossed));
+    REQUIRE(w.region_of(home) != w.region_of(visited));
+    add_group(s, w, home, 100.0, 1.0);
+    Instruments tools(s, w);
+    tools.observe(s, w, 0.0);
+    const auto year = [&](double y, int second_season, int last_season) {
+        for (const int cell : {home, second_season, home, last_season}) {
+            s.groups[0].cell = cell;
+            detail::watch_season(s, w);
+        }
+        tools.observe(s, w, y);
+    };
+    const auto kinds = [&](double lasting, double recurring, double passing, double between) {
+        const std::string json = tools.mobility(s, w);
+        CHECK(figure_of(json, "regions", "lasting") == lasting);
+        CHECK(figure_of(json, "regions", "recurring") == recurring);
+        CHECK(figure_of(json, "regions", "passing") == passing);
+        CHECK(figure_of(json, "regions", "between") == between);
+        CHECK(figure_of(tools.expansion(s, w), "inhabited", "regions_ever") == lasting + recurring + passing);
+    };
+    year(1.0, crossed, home);     // one season away, home again by the yearly look
+    kinds(0, 0, 1, 1);
+    year(2.0, home, visited);     // away at the yearly look
+    kinds(0, 0, 2, 1);            // (home has been come to twice)
+    year(3.0, home, crossed);     // the first one again, and this time it is seen
+    kinds(0, 1, 2, 0);            // and home for the third time
+    for (int y = 4; y < 24; ++y) year(y, home, home);
+    kinds(1, 0, 2, 0);
+}
