@@ -4,6 +4,7 @@ Traps that have each cost someone a wasted round of work, for anyone changing or
 
 ## Editing files on Windows
 
+- Windows PowerShell sends non-ASCII punctuation to a piped native script as question marks by default. Use UTF-8 input or escaped code points, and inspect the text before sealing a manifest.
 - Python is `py -3.12`. Plain `python` opens the Microsoft Store.
 - The repository uses LF line endings. In Python, open files with `newline=''` for both reading and writing, or every line ending changes. To repair them, replace `\r\n` in binary mode, by file extension: a loop over all changed files once corrupted the binary save fixture.
 - Never read and rewrite a source file through Windows PowerShell. `Get-Content` misreads UTF-8 without a BOM (`°` becomes `Â°`) and `Set-Content -Encoding utf8` adds a BOM.

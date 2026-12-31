@@ -19,7 +19,7 @@ HERE = Path(__file__).resolve().parent
 def plan(stage):
     worker, level, seeds = PANELS[stage]
     template = protocol.read(HERE / "campaigns" / ("screen-1.json" if level == 6 else "full-1.json"))
-    declaration = (HERE.parents[1] / "docs/sprints/gradual-agriculture.md").read_text(encoding="utf8").split("## Mechanism")[0]
+    declaration = (HERE / "campaigns/plots-5.txt").read_text(encoding="utf8")
     return dict(campaign_id="plots-" + stage, rules_commit=BUILD, build_commit=BUILD,
                 platform=campaign.LINUX if worker == "tachi" else "windows-x86_64",
                 question="Do people spread before half of local production comes from crops?",
