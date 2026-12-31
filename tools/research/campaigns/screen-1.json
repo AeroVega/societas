@@ -7,8 +7,8 @@
   "Cultures should develop differently in response to geography, resources, history and contact. Industrialization after a few thousand years should be exceptional, not inevitable.",
   "No global unlock gates or artificial deadlines. These are desired emergent outcomes, not permission to change rules."
  ],
- "rules_commit": "0d939fe90681ad4b632461a72adf91342bc9ac36",
- "build_commit": "0d939fe90681ad4b632461a72adf91342bc9ac36",
+ "rules_commit": "f489c877114249da36b3b318d2def266ed57e462",
+ "build_commit": "f489c877114249da36b3b318d2def266ed57e462",
  "world": {
   "kind": "Earth-like seeded world (use_presets), climate grid two levels coarser than the ground",
   "player": "none: no powers, no camera, attention set to never",
