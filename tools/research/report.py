@@ -361,14 +361,14 @@ def chain(arm, good, year):
         n = w.figure({"figure": ["supply.settled"]}, year)
         if n:
             settled[w.seed] = w
-            stops = {k: w.figure({"figure": [f"supply.{good}.stops.{k}"]}, year) / n for k in measures.BROKEN}
+            stops = {k: w.figure({"figure": [f"supply.{good}.stops.{k}"]}, year) for k in measures.BROKEN}
             if good == "coal":  # coal has no craft to know: it is burned as it comes
                 stops["in_use"] = 0
-            left, line = 1.0, {}
+            left, line = n, {}  # whole places, so that none left is 0 and not a rounding error
             for stage, breaks in BROKEN_IN.items():
                 left -= sum(stops[b] for b in breaks)
-                line[stage] = max(0.0, left)
-            at[w.seed] = (line, stops)
+                line[stage] = left / n
+            at[w.seed] = (line, {k: v / n for k, v in stops.items()})
     rows = [("Settled places", 1.0, None, None, "100%")]
     stages = STAGES if good != "coal" else {"in reach": STAGES["in reach"], "arriving": "And some is dug or sent, and burned"}
     for stage, words in stages.items():

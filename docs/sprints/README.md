@@ -4,7 +4,6 @@ Completed sprint reports and capture archives are retired once their behavior li
 
 ## Active plans and design libraries
 
-- [Research questions and scorecards](research-questions-and-scorecards.md): the next research station sprint, after Tachi's commissioning.
 - [Let Life Unfold](let-life-unfold.md): the Age of Life as one continuous film, with timings, limits and what awaits the owner's judgement.
 - [When the rain stops](when-the-rain-stops.md) proposes a future sprint on prosperity and dependence, followed by local memory, pacing and physical feedback.
 
@@ -20,6 +19,7 @@ Completed sprint reports and capture archives are retired once their behavior li
 
 ## Reports awaiting review
 
+- [The baseline](research-baseline.md) measures 30 worlds under the Phase 8 rules: where development stalls, a proposed scorecard, and what Connie is asked to decide.
 - [Buildings that show what happened to them](building-states.md) gives homes storm-torn, mending and patched models, and plans a larger library of building states.
 - [The Village Speaks](the-village-speaks.md) makes a village close up show its own condition, from plenty to flood and clean-up, with matched clips of one village, a blind viewing by models, costs and gaps.
 - [A World to Begin With](a-world-to-begin-with.md) adds a curated ready-made New Game experience (Seed 7 straight into Chronicles) with a default-ON Guided tutorial toggle, preserves full custom worldbuilding and cinematics, upgrades the one-step-at-a-time onboarding flow with independent practice and contextual Mana/Acumen disclosure, and includes before/after clips and a spoiler-free blind playtest observation sheet.

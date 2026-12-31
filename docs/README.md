@@ -11,7 +11,7 @@ Read these as the project's current sources of truth:
 - [Legendary biomes](legendary-biomes.md): the nine extraordinary countries a planet may have, why each exists, its own animals, and the rules that place them. Two are built. **It gives the secret away.**
 - [Street life](street-life.md): how a village close up shows what its people are living through, what each sign rests on and how to add one.
 - [The technology web](technology-web.md): how knowledge arises, spreads, is refused and is lost: Connie's decisions, what phase 1 put in the game, the phases to come, a [scenario catalogue](technology-web/scenarios.md) and a wider draft of the web as data.
-- [Research station](research-station.md): experiments run on a second machine: the work-unit protocol, the queue, the worker, how Tachi is protected and how to commission it.
+- [Research station](research-station.md): experiments run on a second machine: the work-unit protocol, the queue, campaigns and what they measure, the worker, how Tachi is protected and how to commission it.
 - [Development guide](development-guide.md): player-focused development, verification and documentation practices, plus a benchmark-tool follow-up.
 - [Working notes](working-notes.md): traps in editing, building, testing, comparing builds, drawing and Blender that have cost time before.
 - [Graphics pipeline](graphics-pipeline.md): rendering constraints and asset workflow.
