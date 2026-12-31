@@ -307,6 +307,10 @@ public:
     // yields (derived from saved state; rebuilt at the commit and on load).
     const SocietyWorld &society_world() const { return society_world_; }
     SocietyWorld &society_world_mut() { return society_world_; }
+    // The Dawn of Peoples (sim/dawn.h): makes this an experimental world, for good. Only a research run or the
+    // development demonstration asks for it, and only before the people's first season: false, and nothing changes, else.
+    bool begin_dawn(const dawn::Rules &rules);
+    bool experimental() const { return society_.dawn.on(); }
     // Sprint 11 (tests and the walkthrough's saves): storms close every sea crossing for `years`.
     void storm_the_sea(double years) { close_the_sea(society_, era_years_ + years); bump_society_serial(); }
     // What the view draws of the society (texture G and the rivers), brought

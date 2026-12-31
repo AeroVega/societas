@@ -323,6 +323,22 @@ void leave_camp(Group &g, double now);                          // before it mov
 double camp_standing(const Group &g, int cell, double now);     // the building left at a camp it remembers
 void reach_camp(Group &g, double now);                          // after it moves: a remembered camp is taken up again
 void part_bands(Ctx &x);
+// The Dawn of Peoples (sim/dawn.h, dawn.cpp). Each does nothing in an ordinary world.
+void dawn_begin(Society &s, SocietyWorld &world, const dawn::Rules &rules);  // before the first season
+void dawn_season(Ctx &x, int sy);                                 // who works which ground, and what is there
+void dawn_gathered(Ctx &x, const Group &g, const LandYield &reached, const SeasonWeather &w, int sy, double herd, double got);
+void dawn_arrived(Ctx &x, Group &g, const Group *from);           // on new ground; `from`: the community they left
+void dawn_moved(Ctx &x, const Group &g, int from, bool whole_village);
+void dawn_parting(Ctx &x, bool harvest);                          // founding, scouts, kin, and the end of a community
+void dawn_settle(Ctx &x, Group &g, const LandYield &y, int sy, bool flooded);
+void dawn_gardens(Ctx &x, Group &g, const LandYield &y, const SeasonWeather &w, int sy);
+double dawn_camp_food(Ctx &x, const Group &g, int cell, const SeasonWeather &w, int sy);
+bool dawn_knows(Ctx &x, const Group &g, int cell);
+double dawn_wild(SocietyWorld &world, const Group &g);
+double dawn_growth(const Group &g, double room);                  // births a year, over the way of life's own
+double dawn_room(const Group &g);                                 // years of food they can keep
+double hands_left(const Group &g);                                // the share of hands at the gathering (1 in an ordinary world)
+void village_founded(Ctx &x, const Group &g, const std::string &cause);
 void watch_season(const Society &s, SocietyWorld &world);
 double cell_land(SocietyWorld &world, const Group &g, int cell);
 double culture_land(SocietyWorld &world, const Group &g);  // the land a group works, with its practices

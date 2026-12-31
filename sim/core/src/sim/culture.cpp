@@ -770,7 +770,8 @@ double plot_land(SocietyWorld &world, const Group &g, int cell) {
 }
 
 double cell_land(SocietyWorld &world, const Group &g, int cell) {
-    const LandYield y = worked_land(world.land(cell), g);
+    LandYield y = worked_land(world.land(cell), g);
+    if (g.life.on) dawn::narrow(y, g, cell == g.cell ? g.life.year : dawn::Reach{});  // what they can walk to
     // Living Resources: fields yield as the best crop the village holds does on
     // this land, herds as its best herd (sim/living.h).
     double k = y.for_way(g.way);
@@ -779,6 +780,8 @@ double cell_land(SocietyWorld &world, const Group &g, int cell) {
     if (g.plots.share > 0) {
         const double other = g.plots.alternative == Way::Herding
             ? y.herd * living::herd_factor(world, g, cell) * g.animals.pasture + people::kGatherAlongside * wild : wild;
+        if (g.life.on)  // (hands are divided, not the ground; and a garden is as big as its gardeners can make it in some years)
+            return other + g.plots.efficiency() * std::min(plot_land(world, g, cell), people::kFarmLabour * g.population * std::min(1.0, g.plots.share + 0.2));
         return g.plots.mix(other, plot_land(world, g, cell));
     }
     if (g.way == Way::Farming)
@@ -1255,6 +1258,7 @@ void war_front(Ctx &x, Contact &c, const std::vector<Group *> &fa, const std::ve
 }
 
 void war_dead(Ctx &x, int32_t people, double dead) {
+    if (x.s.dawn.on()) x.s.dawn.counts.dead += dead;
     if (PeopleCulture *c = pc(x.s, people)) c->dead_year += dead;
 }
 
