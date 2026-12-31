@@ -37,17 +37,17 @@ namespace economy {
 // store but isn't traded: it is eaten where it is gathered.
 enum Good : int32_t { kGrain = 0, kLivestock = 1, kFish = 2, kSalt = 3, kTimber = 4, kFiber = 5, kCopper = 6, kIron = 7,
                       kGuano = 8, kLead = 9, kSilver = 10, kGold = 11, kCoal = 12, kSulfur = 13, kWool = 14, kWild = 15,
-                      kTin = 16, kObsidian = 17, kLodestone = 18, kGlasswood = 19 };
+                      kTin = 16, kObsidian = 17, kLodestone = 18, kGlasswood = 19, kWares = 20 };
 constexpr int kOldKinds = 16;   // goods stored in the v51-v59 GroupEconomy block (0..15)
 constexpr int kTradeGoods = kWild;
-constexpr int kKinds = kGlasswood + 1;
+constexpr int kKinds = kWares + 1;  // (wares: tools, hardware and cloth from workshops, Phase 8)
 constexpr bool is_food(int k) { return k == kGrain || k == kLivestock || k == kFish || k == kWild; }
 constexpr bool is_traded(int k) { return k >= 0 && k < kKinds && k != kWild; }
 constexpr bool is_mineral(int k) { return (k >= kCopper && k <= kSulfur) || (k >= kTin && k <= kLodestone); }
 constexpr bool is_rare(int k) { return k == kTin || k == kGold || k == kObsidian || k == kLodestone || k == kGlasswood; }
 constexpr bool is_standing(int k) { return k == kGold || k == kSilver || k == kObsidian || k == kLodestone || k == kGlasswood; }
 constexpr int kCraftGoods[] = {kSalt, kTimber, kFiber, kCopper, kIron, kGuano, kLead, kSilver,
-                               kGold, kCoal, kSulfur, kWool, kTin, kObsidian, kLodestone, kGlasswood};
+                               kGold, kCoal, kSulfur, kWool, kTin, kObsidian, kLodestone, kGlasswood, kWares};
 constexpr int kCraftCount = static_cast<int>(sizeof(kCraftGoods) / sizeof(kCraftGoods[0]));
 const char *good_name(int k);
 
@@ -234,6 +234,8 @@ struct TradeLink {
     // wheel), 0 to 1. Not saved: worked out from the villages each season.
     float carts = 0.0f;
     float outriggers = 0.0f;         // and how fully both sail outriggers
+    bool rail = false;               // a line runs along it this season, derived
+    bool steam = false;              // steamers cross it from one of its ends this season, derived
     bool common_measure = false;    // working agreement for this season, derived
     bool maintained_approach = false;  // joint bridge crews worked this link
     int32_t port_a = -1, port_b = -1;  // the coast cells where the sea part begins and ends

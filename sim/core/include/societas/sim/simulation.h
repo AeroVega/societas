@@ -65,7 +65,7 @@ struct WorldConfig {
     // How its winds and seas run (Climate::Circulation).
     int circulation = Climate::kLatestCirculation;
     // Phase 4: how mineral beds are laid (0 = legacy 155 km cubes for pre-v60 saves, 1 = geological provinces).
-    int ore_rule = 1;
+    int ore_rule = 2;
 };
 
 // Seconds of real time per tick and the time speeds, in simulated years per
@@ -446,7 +446,8 @@ public:
     // 66: meetings over the sea and reunions; four new practices are saved with the web by name.
     // 67: legendary biomes (sim/wonders.h).
     // 68: the technology web's Phase 6: practice sets wider than a word, loans, keepers and legitimacy.
-    static constexpr uint32_t kSaveVersion = 69;
+    // 71: why each village's steamers lie idle (70, the same phase before release, still loads).
+    static constexpr uint32_t kSaveVersion = 71;
     // The oldest version that still loads. 64: land carved by its rivers, and one way water runs over it; an
     // older world's towns stand on rivers this version would not draw.
     static constexpr uint32_t kOldestSaveVersion = 64;

@@ -75,6 +75,7 @@ func build() -> void:
 	if _tab() == 1:
 		_needs()
 		_town()
+		_industry()
 		_owners()
 		_ways()
 		_trade()
@@ -331,6 +332,58 @@ func _town() -> void:
 	if lines.is_empty():
 		return
 	var box := section("Water, health and power")
+	for line in lines:
+		box.add_child(small(line))
+
+
+# Workshops, engines, lines and ships (the technology web's eighth phase): what goes in, what comes of
+# it and where it goes, as one chain; then what stops it, and what has happened to it.
+func _industry() -> void:
+	var t: Dictionary = main.sim.get_place_ways(int(_g["id"])).get("industry", {})
+	if t.is_empty():
+		return
+	var lines: Array[String] = []
+	var makes := String(t["makes"])
+	if bool(t["open"]):
+		var comes: Array[String] = []
+		for n in t["needs"]:
+			var from: PackedStringArray = n["from"]
+			comes.append("%s (%s)" % [n["good"], "from " + ", ".join(from) if not from.is_empty() else "their own"])
+		var buyers: PackedStringArray = t["buyers"]
+		var chain := " + ".join(comes) if not comes.is_empty() else "what they have"
+		chain += "  →  workshops, driven by %s  →  %s" % [t["drive"], makes]
+		if not buyers.is_empty():
+			chain += "  →  " + ", ".join(buyers)
+		lines.append(chain)
+		if int(t["hands"]) > 0:
+			lines.append("%s at the benches. In a year they make what %s use." % [
+				Part2Hud.count(int(t["hands"]), "person works", "people work"),
+				Part2Hud.count(roundi(float(t["made"]) / 0.5), "person", "people")])
+		if String(t["why"]) != "":
+			lines.append("Idle or short of work: %s." % t["why"])
+	elif not (t["history"] as Array).is_empty():
+		lines.append("Their workshops are gone.")
+	for n in t["needs"]:
+		for cut in n["cut"]:
+			lines.append("No more %s from %s." % [n["good"], cut])
+	if int(t["engines"]) > 0:
+		lines.append("Their engines burn fuel and run." if float(t["steam"]) > 0.1
+			else "Their engines stand cold: without fuel, water, iron to mend them and work to do, they do nothing.")
+	for l in t["lines"]:
+		if bool(l["running"]):
+			lines.append("A line runs to %s: trains carried %s last year." % [l["to"], Part2Hud.count(roundi(float(l["carried"])), "load")])
+		else:
+			lines.append("The line to %s lies idle: %s." % [l["to"], l["why"]])
+	if bool(t["sailing"]):
+		lines.append("Steamers put out from here, whatever the wind.")
+	elif float(t["fleet"]) > 0.0:
+		lines.append("Their steamers are laid up: %s." % t["fleet_why"])
+	for h in t["history"]:
+		var ago := roundi(float(h["years_ago"]))
+		lines.append("%s: %s." % ["This year" if ago < 1 else "%d years ago" % ago, h["text"]])
+	if lines.is_empty():
+		return
+	var box := section("Workshops and works")
 	for line in lines:
 		box.add_child(small(line))
 

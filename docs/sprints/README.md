@@ -29,6 +29,7 @@ Completed sprint reports and capture archives are retired once their behavior li
 - [A First Foothold](a-first-foothold.md) covers the first continent edit and a community's response to rain, with both opening clips.
 
 - [Terrain performance recovery](terrain-recovery.md) compares the same post-#133 world across graphics presets, during edits and on the way down from orbit.
+- [Industry and networks](phase-8-industry-networks.md): Phase 8 of the technology web. Workshops, engines, railways and steamers from real materials, evidence over six seeds, what does not yet arise unaided, a playtest guide and the Phase 9 handoff.
 - [Food, sea and reunion](phase-5-food-sea-reunion.md): Phase 5 of the technology web. Four practices for living without fields and for the sea, voyages that find other peoples and kin who meet again, evidence over six seeds, one failing check that needs a decision, a playtest guide and the Phase 6 handoff.
 - [A decision that can be trusted](a-decision-that-can-be-trusted.md): Sprint 1 of the December 27 plan. One place's situation, prices, forecast, steady buttons and receipt, honest rain advice and voices, with an owner playtest guide.
 - [Volumetric clouds](volumetric-clouds.md) follows Kudau from orbit through its eyewall, compares all three graphics presets and measures the cost against current main.

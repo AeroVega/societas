@@ -172,7 +172,7 @@ Dictionary group_to_dict(const core::Snapshot &s, size_t idx, const core::Group 
         e["sailing"] = gp && gp->sail_since >= 0.0;
         e[K.practices] = shown;
         e[K.stone] = g.culture.stone.any() ? 1 : 0;
-        e["civics"] = static_cast<int64_t>(core::civic::seen(g, s.era_years));
+        e["civics"] = static_cast<int64_t>(core::civic::seen(g, s.era_years) | core::industry::seen(g));
         e[K.beliefs] = held;
         e[K.polity] = !gp ? 0 : gp->culture.polity == core::culture::Polity::League ? 1 : static_cast<int>(gp->culture.polity);
         e[K.seat] = gp && gp->culture.polity == core::culture::Polity::Chiefs && gp->culture.seat == g.id;
@@ -437,6 +437,7 @@ void SimCore::_bind_methods() {
     ClassDB::bind_method(D_METHOD("roads_laid"), &SimCore::roads_laid);
     ClassDB::bind_method(D_METHOD("get_crossing_places", "focus", "reach_km"), &SimCore::get_crossing_places);
     ClassDB::bind_method(D_METHOD("get_trade_road_edges"), &SimCore::get_trade_road_edges);
+    ClassDB::bind_method(D_METHOD("get_industry_lines"), &SimCore::get_industry_lines);
     ClassDB::bind_method(D_METHOD("build_territory_meshes", "center", "radius_km", "exaggeration", "detail", "lift",
                                   "cache_key", "palette", "outline_width_km"),
                          &SimCore::build_territory_meshes);
@@ -2380,6 +2381,51 @@ Dictionary SimCore::get_acumen_project(int group, int kind) const {
     return d;
 }
 
+// Where trains and steamers run, for industry_view.gd: the cells of each line, and of each crossing steamers serve.
+Array SimCore::get_industry_lines() const {
+    Array out;
+    const auto snap = current_snapshot();
+    if (!snap->has_planet || !snap->grid) return out;
+    const core::Society &so = snap->society;
+    const int cells = snap->grid->cell_count();
+    const auto add = [&](const core::TradeLink &l, bool sea, bool running, double load) {
+        PackedVector3Array path;
+        for (size_t i = 0; i < l.path.size(); ++i) {
+            const int32_t c = l.path[i];
+            if (c < 0 || c >= cells) continue;
+            if (sea && !(i < l.modes.size() ? l.modes[i] == core::TravelMode::Sea : i > 0 && l.modes[i - 1] == core::TravelMode::Sea))
+                continue;
+            path.push_back(to_godot(snap->grid->center(c)));
+        }
+        if (path.size() < 2) return;
+        Dictionary e;
+        e["path"] = path;
+        e["sea"] = sea;
+        e["running"] = running;
+        e["load"] = load;
+        e["a"] = l.a;
+        e["b"] = l.b;
+        out.push_back(e);
+    };
+    for (const core::industry::Rail &line : so.industry.rails) {
+        for (const core::TradeLink &l : so.links)
+            if (l.a == line.a && l.b == line.b && l.sea <= 0.0 && l.land > 0.0) {
+                add(l, false, line.running != 0, line.carried_last);
+                break;
+            }
+    }
+    // Steamers cross only where one end's ships were mended and fuelled this year (not merely built), read from
+    // the villages themselves: the links' own flags are not saved, so a loaded game has none until a season runs.
+    for (const core::TradeLink &l : so.links) {
+        if (l.sea <= 0.0) continue;
+        const core::Group *a = so.group(l.a), *b = so.group(l.b);
+        const core::People *sailor = so.people_of(l.sailor);
+        if (a && b && sailor && sailor->sail_since >= 0.0 && (a->works.sailing() || b->works.sailing()))
+            add(l, true, true, 0.0);
+    }
+    return out;
+}
+
 Dictionary SimCore::get_census() const {
     const auto snap = current_snapshot();
     const auto &so = snap->society;
@@ -2768,6 +2814,98 @@ String annal_how_label(const core::Snapshot &s, const core::culture::Annal &a) {
     return "";
 }
 
+// A village's workshops, engines, line and ships for its page: what they work and are short of, who sends
+// it and who buys, and what has happened to them.
+Dictionary industry_to_dict(const core::Snapshot &s, const core::Group &g) {
+    namespace ind = core::industry;
+    namespace eco = core::economy;
+    const ind::Works &w = g.works;
+    Dictionary d;
+    d["open"] = w.open();
+    d["makes"] = String(w.recipe == ind::Recipe::Cloth ? "cloth" : "ironware");
+    d["hands"] = static_cast<int>(std::lround(w.hands));
+    d["made"] = w.made_last;
+    d["drive"] = String(w.drive == ind::Drive::Steam ? "engines" : w.drive == ind::Drive::Water ? "the stream"
+                        : w.drive == ind::Drive::Wind ? "the wind" : "hand");
+    d["why"] = w.idle == ind::Idle::Working ? String() : String(ind::idle_words(w.idle));
+    d["skill"] = w.skill;
+    d["engines"] = static_cast<int>(std::lround(w.engines));
+    d["steam"] = w.steam;
+    d["line"] = static_cast<int>(w.line);
+    d["fleet"] = w.fleet;
+    d["sailing"] = w.sailing();
+    d["fleet_why"] = w.sailing() ? String() : String(ind::idle_words(w.ships == ind::Idle::Working ? ind::Idle::Upkeep : w.ships));
+    Array lines;
+    for (const ind::Rail &l : s.society.industry.rails) {
+        if (l.a != g.id && l.b != g.id) continue;
+        Dictionary e;
+        e["to"] = annal_place_name(s, l.a == g.id ? l.b : l.a, -1);
+        e["running"] = l.running != 0;
+        e["why"] = l.running ? String() : String(ind::idle_words(static_cast<ind::Idle>(l.why)));
+        e["carried"] = l.carried_last;
+        lines.push_back(e);
+    }
+    d["lines"] = lines;
+    // What the works use, what came by road or water last year, and from whom; and what was once sent and stopped.
+    Array needs;
+    if (w.open() || w.engines >= 1.0f) {
+        const int goods[3] = {eco::kIron, eco::kTimber, w.recipe == ind::Recipe::Cloth ? eco::kFiber : eco::kCoal};
+        for (const int k : goods) {
+            const double want = ind::input_wanted(g, k);
+            double came = 0.0;
+            PackedStringArray from, cut;
+            for (const core::Route &r : s.society.routes) {
+                if (r.to != g.id || r.good != k) continue;
+                if (r.open && r.arrived_last > 0.0) {
+                    came += r.arrived_last;
+                    if (from.size() < 3) from.push_back(annal_place_name(s, r.from, -1));
+                } else if (!r.open && !r.closed_why.empty() && cut.size() < 2) {
+                    cut.push_back(annal_place_name(s, r.from, -1) + String(" (") + String::utf8(r.closed_why.c_str()) + ")");
+                }
+            }
+            if (want < 1.0 && came < 1.0) continue;
+            // Not what they would like but never had: coal no one can reach is no part of the chain.
+            if (came < 1.0 && g.econ.last.used[static_cast<size_t>(k)] < 1.0 && cut.is_empty()) continue;
+            Dictionary e;
+            e["good"] = String(eco::good_name(k));
+            e["want"] = want;
+            e["used"] = g.econ.last.used[static_cast<size_t>(k)];
+            e["came"] = came;
+            e["from"] = from;
+            e["cut"] = cut;
+            needs.push_back(e);
+        }
+    }
+    d["needs"] = needs;
+    PackedStringArray buyers;
+    for (const core::Route &r : s.society.routes)
+        if (r.from == g.id && r.good == eco::kWares && r.open && r.arrived_last > 0.0 && buyers.size() < 4)
+            buyers.push_back(annal_place_name(s, r.to, -1));
+    d["buyers"] = buyers;
+    Array history;
+    for (const ind::Event &ev : w.history) {
+        String what;
+        const String why = ev.why <= ind::kLastIdle ? String(ind::idle_words(static_cast<ind::Idle>(ev.why))) : String();
+        switch (static_cast<ind::Kind>(ev.kind)) {
+            case ind::Kind::Opened: what = String("Workshops opened, making ") + (ev.why == static_cast<uint8_t>(ind::Recipe::Cloth) ? "cloth" : "ironware"); break;
+            case ind::Kind::Stood: what = String("The benches stood empty: ") + why; break;
+            case ind::Kind::Resumed: what = "Work began again"; break;
+            case ind::Kind::Closed: what = "The workshops fell to ruin"; break;
+            case ind::Kind::Engines: what = "The first engine was raised"; break;
+            case ind::Kind::Line: what = String("A line was laid to ") + annal_place_name(s, ev.other, -1); break;
+            case ind::Kind::LineLost: what = String("The line to ") + annal_place_name(s, ev.other, -1) + " was given up: " + why; break;
+            case ind::Kind::Fleet: what = "The first steamer put out"; break;
+            case ind::Kind::FleetLost: what = String("The steamers were laid up: ") + why; break;
+        }
+        Dictionary e;
+        e["years_ago"] = s.era_years - static_cast<double>(ev.years);
+        e["text"] = what;
+        history.push_back(e);
+    }
+    d["history"] = history;
+    return d;
+}
+
 void append_arc(PackedVector3Array &path, const Vector3 &a, const Vector3 &b) {
     if (a.length_squared() < 1e-6f || b.length_squared() < 1e-6f) return;
     const Vector3 na = a.normalized(), nb = b.normalized();
@@ -2917,6 +3055,10 @@ Dictionary SimCore::get_place_ways(int group) const {
             t["pump"] = c.pump;
             d["town"] = t;
         }
+        // Workshops, engines, lines and ships (Phase 8): only for a village that has had any.
+        if (!g.survival.mobile() && (g.works.open() || g.works.engines >= 1.0f || g.works.line > 0 || g.works.fleet > 0.0f ||
+                                     !g.works.history.empty()))
+            d["industry"] = industry_to_dict(s, g);
         d["uses"] = uses;
         d["used"] = used;
         d["idle"] = idle;

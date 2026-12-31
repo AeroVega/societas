@@ -7,6 +7,8 @@
 #include "doctest/doctest.h"
 #include "societas/sim/globe_mesh.h"
 #include "societas/sim/sim_runner.h"
+#include "societas/sim/society.h"
+#include "societas/sim/simulation.h"
 #include "timing.h"
 #include "societas/util/half.h"
 #include "societas/util/thread_scratch.h"
@@ -545,3 +547,63 @@ TEST_CASE("thread scratch isolates per-thread storage and destroys entries clean
     CHECK(alive.load() == 0);
     CHECK(destroyed.load() == kThreads);
 }
+
+// What the game tells the simulation as the camera moves: the watched cell, the tool previews under the
+// cursor, and (only while a "watch" challenge is running) the place being looked at. None of it may change
+// what happens. Regions are never merged by the view here; that path is reachable only by
+// Simulation::set_diagnostic_aggregate_view, which SimRunner does not offer.
+TEST_CASE("moving the camera never changes history: two camera paths and a headless run agree byte for byte") {
+    WorldConfig cfg;
+    cfg.seed = 3;
+    cfg.use_presets = true;
+    cfg.grid_level = 6;
+    cfg.climate_level = 4;
+    Simulation base;
+    std::string error;
+    REQUIRE(base.create(cfg, error));
+    base.apply(Command::of(CommandType::Commit));
+    REQUIRE(base.locked());
+    base.apply(Command::set_attention(static_cast<int32_t>(Attention::Never)));
+    base.apply(Command::set_paused(true));
+    const std::vector<uint8_t> start = base.save();
+    const int cells = base.grid().cell_count();
+    constexpr int kTicks = 400;
+    const std::vector<Command> actions = {Command::set_speed(society::kLastSpeedIndex), Command::set_paused(false)};
+
+    Simulation headless;
+    REQUIRE(headless.load(start.data(), start.size(), error));
+    for (const Command &c : actions) headless.apply(c);
+    for (int i = 0; i < kTicks; ++i) {
+        if (headless.paused()) headless.apply(Command::set_paused(false));
+        headless.step();
+    }
+    MESSAGE("compared " << headless.era_years() - base.era_years() << " years, " << headless.society().groups.size() << " groups");
+    CHECK(headless.era_years() - base.era_years() > 50.0);
+    const std::vector<uint8_t> want = headless.save();
+
+    for (const int path : {1, 2}) {
+        SimRunner runner;
+        const uint64_t serial = runner.load(start);
+        for (const Command &c : actions) runner.push(c);
+        runner.run_ticks_now(0);
+        REQUIRE(runner.latest()->planet_serial == serial);
+        for (int i = 0; i < kTicks; ++i) {
+            const int cell = (i * (path == 1 ? 37 : 911) + path) % cells;
+            const Vec3 where = headless.grid().center(cell);
+            if (i % (path == 1 ? 3 : 7) == 0) runner.set_watched_cell(cell);
+            if (i % (path == 1 ? 11 : 5) == 0) runner.set_preview(path, where);
+            if (i % 13 == 0) runner.set_shape_preview(path == 1, 100.0 * path, path);
+            if (i % 17 == 0) {
+                Command look = Command::of(CommandType::ObserveChallenge);
+                look.act = cell;
+                runner.push(look);
+            }
+            if (runner.latest()->paused) runner.push(Command::set_paused(false));
+            runner.run_ticks_now(1);
+        }
+        const std::vector<uint8_t> got = runner.save();
+        CHECK(got.size() == want.size());
+        CHECK(got == want);
+    }
+}
+

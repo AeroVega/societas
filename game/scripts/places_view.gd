@@ -115,7 +115,7 @@ const PLINTH_KEY := "plinth/earth"
 # The buildings to level: a model of these families at least PLINTH_MIN_H tall whose base fills
 # PLINTH_COVER of its footprint (walls all round: not a threshing floor, a fence or a stone ring).
 const PLINTH_FAMILIES := ["hut", "quarters", "commons", "town_house", "homestead", "farmyard", "granary", "warehouse", "hall", "seats",
-	"dwellings", "farmsteads", "commerce", "industry", "care", "civic", "culture"]
+	"dwellings", "farmsteads", "commerce", "industry", "care", "civic", "culture", "manufacture"]
 const PLINTH_MIN_H := 2.0
 const SHELTERS := ["dwellings/brush_shelter", "dwellings/bark_lean_to", "early/banked"]
 # Layouts that lie on or are dug into the ground, whatever their props: never put on a plinth.
@@ -1671,6 +1671,7 @@ func _village(items: Array, chunk: Dictionary, g: Dictionary, c: Vector3, h_here
 	town.lay_waterfront((_ctx.sea_ports as Dictionary).has(id))
 	layout["mills"] = town.lay_mills()
 	layout["civic"] = town.lay_civic()
+	layout["works"] = town.lay_works()
 	_early(items, chunk, g, c, f, unit, biome, rot, granary)
 	layout["standing"] = _standing(items, first)
 	layout["street"] = town.for_street()
@@ -1737,6 +1738,7 @@ func _near_place(items: Array, afloat: Array, g: Dictionary, k: int, slot: Strin
 		town.lay_waterfront(false)
 		town.lay_mills()
 		town.lay_civic()
+		town.lay_works()
 		_lay_lane(town)
 	town.lay_near(drawn)
 	town.lay_wall()
@@ -2015,7 +2017,7 @@ const WATER_LIFT := 38
 const WATERMILL := 39
 const WINDMILL := 40
 const PUMPS := 42
-const BEDDED := ["drain", "barrier", "sick_mark", "calendar_stones", "star_stones", "keepers_circle"]
+const BEDDED := ["drain", "barrier", "sick_mark", "calendar_stones", "star_stones", "keepers_circle", "track"]
 # What of a village's water, power and health shows (the snapshot's "civics": civic::seen, sim/civic.h).
 const SEEN_WATER_TURNS := 1
 const SEEN_WIND_TURNS := 2
@@ -2029,6 +2031,13 @@ const SEEN_SHUT := 1 << 11
 const SEEN_TENDING := 1 << 12
 const SEEN_LIFT_TURNS := 1 << 13
 const SEEN_PUMP_TURNS := 1 << 14
+const SEEN_SHOPS := 15               # two bits from here: 0 none, 1 standing idle, 2 at work (industry::seen)
+const SEEN_FORGE := 1 << 17
+const SEEN_BLAST := 1 << 18
+const SEEN_BLAST_LIT := 1 << 19
+const SEEN_ENGINE := 1 << 20
+const SEEN_ENGINE_RUNS := 1 << 21
+const SEEN_HALT := 1 << 22
 const RUN_M := 8.0                   # one palisade or wall model's length
 
 
@@ -2960,7 +2969,7 @@ func _on_land(items: Array, slot: String) -> Array:
 		var grade_lim := PLINTH_MAX_GRADE if levelled else MAX_GRADE
 		# What shows a place's ways (civic_works.py). Drains, posts and set stones reach below ground,
 		# so they are bedded at their middle and follow any slope.
-		var civic := it.key.begins_with("civicworks/")
+		var civic := it.key.begins_with("civicworks/") or it.key.begins_with("manufacture/")
 		var sunk := civic and it.key.get_slice("/", 1) in BEDDED
 		if not tree and not sunk and hi - lo > grade_lim * Vector2(model.size.x, model.size.z).length() * it.scale:
 			continue

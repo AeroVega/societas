@@ -596,7 +596,7 @@ double speech_apart(const Society &s, int32_t a, int32_t b, double now) {
 double farm_saving(const Group &g) {
     double saved = 1.0;
     for (int p = 0; p < kPractices; ++p) saved += web::kWeb[p].saves * g.culture.use[static_cast<size_t>(p)];
-    return saved + mill_saving(g);
+    return saved + mill_saving(g) + industry::wares_saving(g);
 }
 
 double craft_people(const Group &g) {
@@ -608,7 +608,7 @@ double craft_people(const Group &g) {
     // the village short or slows its births.
     const double grows = way_labour(g.way) * detail::culture_labour(g) * farm_saving(g);
     const double spare = std::clamp(1.0 - kFarmKept / grows, 0.0, kMostCrafts);
-    const double away = g.econ.craft + g.culture.war_hands;  // already off the fields
+    const double away = g.econ.craft + g.culture.war_hands + industry::hands_share(g);  // already off the fields
     return std::clamp(std::min(kCraftHands * hands, spare - away), 0.0, kMostCrafts);
 }
 
@@ -992,7 +992,7 @@ double culture_labour(const Group &g) {
 
 double hands_free(const Group &g) {
     const double kept = g.population > 0.0 ? std::min(0.1, g.culture.keepers / g.population) : 0.0;  // keepers don't farm
-    return std::max(0.2, 1.0 - g.econ.craft - g.culture.war_hands - craft_people(g) - kept - civic_hands(g));
+    return std::max(0.2, 1.0 - g.econ.craft - g.culture.war_hands - craft_people(g) - kept - civic_hands(g) - industry::hands_share(g));
 }
 
 void culture_shield(const Group &g, SeasonFood &f) {
@@ -1534,6 +1534,26 @@ double signal(Ctx &x, const Group &g, size_t i, const Year &yr, web::Signal what
             return std::max({g.culture.use[kCopperWork], g.culture.use[kBronze], g.culture.use[kIronWork]});
         case Signal::WetMine: return i < yr.deep.size() && yr.deep[i] ? 1.0 : 0.0;
         case Signal::Drive: return g.civics.power > 0.1f || g.civics.lift > 0.1f ? 1.0 : 0.0;
+        // Phase 8: industry. A town whose fields can spare hands; workshops that are busy, or that no wheel can drive.
+        case Signal::ManyHands: return farms ? std::clamp((g.population - industry::kFromPeople) / 4000.0, 0.0, 1.0) : 0.0;
+        case Signal::WorksBusy: return g.works.open() ? std::clamp(g.works.hands / 300.0, 0.0, 1.0) : 0.0;
+        case Signal::WorksShortPower:
+            return g.works.open() ? std::clamp(g.works.hands / 300.0, 0.0, 1.0) * std::clamp(1.2 - 1.5 * g.works.powered, 0.0, 1.0) : 0.0;
+        case Signal::HeavyLoads: {
+            double loads = 0.0;
+            for (const int k : {economy::kGrain, economy::kTimber, economy::kIron, economy::kCoal, economy::kCopper, economy::kWares})
+                loads += g.econ.last.in[k] + g.econ.last.out[k];
+            return std::clamp(loads / (2.0 * industry::kRailFrom), 0.0, 1.0);
+        }
+        case Signal::IronCome:
+            return std::max(metal_fit(share(g, economy::kIron)),
+                            std::clamp((g.econ.last.used[economy::kIron] + g.econ.year.in[economy::kIron]) / (0.06 * n), 0.0, 1.0));
+        case Signal::WorksStuff:
+            return std::clamp((g.econ.stock[economy::kIron] + g.econ.last.in[economy::kIron] + g.econ.year.in[economy::kIron]) /
+                                      (industry::kIronPer * 200.0) +
+                                  share(g, economy::kIron) + (g.culture.uses(kWeaving) ? g.econ.fiber_met : 0.0),
+                              0.0, 1.0) *
+                   std::clamp(g.econ.timber_met, 0.0, 1.0);
     }
     return 0.0;
 }

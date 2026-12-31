@@ -34,6 +34,12 @@ record = "a way to keep a count"
 # What the simulation measures of a village, each year. `lack` says which reason it is when it is
 # missing: the land, a material, too few people working together.
 [signals]
+many_hands = { lack = "land", words = "a town with more hands than its fields need" }
+works_busy = { lack = "hands", words = "great workshops with more orders than hands" }
+works_short_power = { lack = "land", words = "workshops no stream or wind could drive" }
+heavy_loads = { lack = "land", words = "heavy loads by the same road year after year" }
+iron_come = { lack = "material", words = "iron, dug or bought" }
+works_stuff = { lack = "material", words = "iron or fibre to work, and fuel" }
 hungry_store = { lack = "land", words = "hungry years, and grain lost in the store" }
 seat_store = { lack = "accord", words = "a seat that gathers a share of every harvest" }
 flooded = { lack = "land", words = "floods over their fields" }
@@ -1017,3 +1023,179 @@ works_name = "pumps"
 fits = "their mines go deeper than the water stands"
 said = "The old men said the vein was drowned. It was only waiting for the wheel."
 lapse = { land = "No mine here goes deep enough to flood.", material = "No timber, or nothing to drive the pumps.", hands = "Other work has taken the hands that worked the pumps." }
+
+[[entry]]
+id = "workshops"
+name = "specialised workshops"
+short = "workshops"
+does = "Many hands work under one roof, each at one part of a thing, and make tools and cloth for people far off. A town needs hands its fields can spare and a steady supply of iron or fibre; without them the benches stand empty."
+grade = 2
+carry = "taught"
+hands = 0.05
+works = true
+needs = ["iron|weaving", "weights|shell_money|coin|tallies"]
+routes = [
+  { by = "So many wanted the same things that each took one part of the work, and more was made than any household could.", push = { many_hands = 0.7 } },
+  { by = "Traders took whatever they made, so they made more of it, side by side.", push = { goods_sent = 1.5, many_hands = 0.3 } },
+]
+uses = { many_hands = 1.0, goods_sent = 1.0 }
+asks = ["works_stuff", "some_accord"]
+verb = "work together in workshops"
+works_name = "workshops"
+fits = "there are many of them, hands to spare and something to work"
+said = "I set the handles. She grinds the edges. Neither of us could make a sickle as fast alone."
+lapse = { land = "Too few live here to fill a workshop.", material = "Nothing to work comes to the benches.", accord = "Too few work together to run a workshop.", hands = "Every hand is wanted in the fields." }
+
+[[entry]]
+id = "water_forges"
+name = "water-driven forges"
+short = "water forges"
+does = "A stream lifts the hammers and works the bellows. More iron is worked with far less charcoal, where water runs the year round."
+grade = 2
+carry = "kept"
+hands = 0.05
+works = true
+needs = ["watermill", "iron"]
+routes = [
+  { by = "The mill wheel was idle half the year: they hung a hammer on it.", push = { metal_work = 0.7, many_hands = 0.3 } },
+  { by = "Charcoal was dear and the river was not: they let the water do the smith's beating.", push = { timber_short = 0.7, metal_work = 0.3 } },
+]
+uses = { mill_stream = 1.0, metal_work = 0.6 }
+asks = ["iron_come", "mill_stream"]
+verb = "beat iron with water hammers"
+works_name = "water forges"
+fits = "a stream runs by their smiths"
+said = "The hammer never tires. We only turn the iron under it."
+lapse = { land = "No stream here is strong enough to lift a hammer.", material = "No iron comes to the forge.", hands = "Other work has taken the smiths." }
+
+[[entry]]
+id = "blast_furnaces"
+name = "blast furnaces"
+short = "blast furnaces"
+does = "A tall furnace under a ceaseless blast runs iron like water: far more of it from the same ore, for far more fuel."
+grade = 3
+carry = "kept"
+hands = 0.05
+works = true
+needs = ["furnaces", "iron"]
+routes = [
+  { by = "Good ore was running short: they built the stack higher and got more out of what they dug.", push = { iron_near = 0.7, metal_work = 0.4 } },
+  { by = "The smiths could not keep up with all who wanted iron.", push = { many_hands = 0.6, metal_work = 0.5 } },
+]
+uses = { metal_work = 1.0, many_hands = 0.5 }
+asks = ["iron_come", "smelting_fuel", "some_accord"]
+verb = "smelt iron in blast furnaces"
+works_name = "blast furnaces"
+fits = "they work much iron and have fuel to feed a great fire"
+said = "Iron came out running. My grandmother would not have believed it."
+lapse = { land = "Nothing here wants so much iron.", material = "No ore, or no fuel, comes to the furnace.", accord = "Too few work together to keep it blowing.", hands = "Other work has taken the furnace hands." }
+
+[[entry]]
+id = "machine_tools"
+name = "machine tools"
+short = "machine tools"
+does = "Lathes and borers that hold the cutter themselves: round things come out round, and each workshop hand makes much more."
+grade = 3
+carry = "kept"
+hands = 0.04
+works = true
+needs = ["workshops", "iron", "watermill|windmill"]
+routes = [
+  { by = "Orders outran the hands: they built a frame to hold the blade, and let a wheel turn the work.", push = { works_busy = 1.0 } },
+  { by = "No two smiths bored alike, so they made a machine that did it the same way every time.", needs = ["weights"], push = { works_busy = 0.6, metal_work = 0.4 } },
+]
+uses = { works_busy = 1.0, metal_work = 0.4 }
+asks = ["iron_come", "works_stuff"]
+verb = "cut metal on machine tools"
+works_name = "lathes and borers"
+fits = "their workshops are busy and work in metal"
+said = "The machine holds the blade steadier than my father ever could."
+lapse = { land = "No workshop here is busy enough to want them.", material = "No iron comes to build or mend them.", hands = "Other work has taken the machinists." }
+
+[[entry]]
+id = "standard_parts"
+name = "gauges and like parts"
+short = "like parts"
+does = "Everything is made to one gauge, so any part fits any other: workshops make more, and engines and tools are mended with less."
+grade = 2
+carry = "taught"
+hands = 0.02
+works = true
+needs = ["machine_tools", "weights"]
+routes = [
+  { by = "A broken part meant a broken machine until they made every part to the same gauge.", push = { works_busy = 1.0 } },
+  { by = "Buyers far off wanted pieces that would fit what they already had.", push = { goods_sent = 1.5, works_busy = 0.4 } },
+]
+uses = { works_busy = 1.0 }
+asks = ["iron_come", "some_accord"]
+verb = "make their parts alike"
+works_name = "gauges"
+fits = "they make many things that must be mended"
+said = "Take any one from the box. It will fit."
+lapse = { land = "No workshop here makes enough to need gauges.", material = "No iron comes to work to gauge.", accord = "Too few agree on one measure.", hands = "Other work has taken the gauge makers." }
+
+[[entry]]
+id = "steam_engines"
+name = "steam engines"
+short = "engines"
+does = "Fire boils water and the steam drives a piston: work where no stream runs, and pumps for drowned mines. An engine eats fuel and iron, and does nothing without them."
+grade = 3
+carry = "kept"
+hands = 0.04
+works = true
+needs = ["blast_furnaces", "machine_tools"]
+routes = [
+  { by = "The mine filled faster than any wheel could empty it, and fuel lay at the pithead.", push = { wet_mine = 1.0, iron_near = 0.3 } },
+  { by = "There were more benches than the river could drive: they made fire do the river's work.", push = { works_short_power = 1.0 } },
+]
+uses = { works_short_power = 1.0, wet_mine = 0.8 }
+asks = ["iron_come", "smelting_fuel"]
+verb = "drive their work by steam"
+works_name = "engines"
+fits = "there is more to drive than water and wind can, and fuel to burn"
+said = "It breathes. All the town can hear it, and while it breathes there is bread."
+lapse = { land = "Nothing here is more than wheels and hands can do.", material = "No iron to mend the engines, or nothing to burn.", hands = "Other work has taken the engine men." }
+
+[[entry]]
+id = "railways"
+name = "railways"
+short = "railways"
+does = "Iron rails and engines that haul on them: heavy goods cross country with little lost. Each line costs iron and timber to lay, and more every year to keep and to fuel."
+grade = 2
+carry = "kept"
+hands = 0.03
+works = true
+needs = ["steam_engines", "roads"]
+routes = [
+  { by = "The road broke under the ore carts: they laid iron on it and set an engine to pull.", push = { heavy_loads = 1.0 } },
+  { by = "What they dug lay far from where it was wanted, and no beast could haul enough.", push = { heavy_loads = 0.6, iron_near = 0.4 } },
+]
+uses = { heavy_loads = 1.0, busy_way = 0.5 }
+asks = ["iron_come", "smelting_fuel", "accord"]
+verb = "haul on iron rails"
+works_name = "lines"
+fits = "much goes overland by the same way every year"
+said = "Ten days of carts, gone by before the porridge was cold."
+lapse = { land = "Too little goes by any one road to pay for a line.", material = "No iron for the rails, or nothing to burn.", accord = "Too few work together to keep a line.", hands = "Other work has taken the line's hands." }
+
+[[entry]]
+id = "steamships"
+name = "steam ships"
+short = "steamers"
+does = "An engine in the hull: a ship goes when it is wanted and not when the wind allows, and more of the cargo arrives. It needs fuel at home and iron to mend."
+grade = 2
+carry = "kept"
+hands = 0.03
+works = true
+needs = ["steam_engines", "plank_ships|outrigger"]
+routes = [
+  { by = "Their ships lay waiting on the wind while the buyers waited on the goods.", push = { sea_goods = 1.0, seafaring = 0.3 } },
+  { by = "An engine that could turn a mill could turn a wheel in the water.", push = { seafaring = 0.6, works_short_power = 0.4 } },
+]
+uses = { sea_goods = 1.0, seafaring = 0.6 }
+asks = ["iron_come", "smelting_fuel", "boats"]
+verb = "cross the sea by steam"
+works_name = "steamers"
+fits = "their goods go by sea and they have engines"
+said = "She went straight into the wind. The old sailors would not look."
+lapse = { land = "No goods of theirs go by sea.", material = "No iron to mend the engines, or nothing to burn.", accord = "Too few work together to keep the steamers.", hands = "Other work has taken the stokers." }

@@ -644,6 +644,73 @@ func lay_mills() -> Array:
 	return stood
 
 
+# Workshops, forges, furnaces, engines and the halt on a line (the technology web's eighth phase). Each
+# stands only where the village has it, and shows whether it is at work. Returns where the first of each
+# stands, for the captures (settlement_shots.gd "at": "works").
+func lay_works() -> Dictionary:
+	var seen := int(g.get("civics", 0))
+	var first := {}
+	var shops := (seen >> PlacesView.SEEN_SHOPS) & 3
+	if outlying >= 0 or (seen >> PlacesView.SEEN_SHOPS) == 0:
+		return first
+	var ways := streets(-1.0, age)
+	var ends := _street_ends()
+	var lay := func(key: String, name: String, at: Vector2, face: float, salt: int, fl := 0) -> void:
+		var it := put("manufacture/" + key, at.x, at.y, face, 1.0, salt, fl)
+		if not first.has(name):
+			first[name] = it.dir
+	# Beside the end of a street, or wherever near it there is room, its front looking back in.
+	var by_end := func(key: String, name: String, n: int, along: float, aside: float, salt: int, fl := 0) -> void:
+		if ends.is_empty():
+			return
+		var end: Array = ends[n % ends.size()]
+		var way_out: Vector2 = end[1]
+		var at := _spot("manufacture/" + key, end[0] + way_out * along + way_out.orthogonal() * aside, way_out.angle(), ways)
+		if at != Vector2.INF:
+			lay.call(key, name, at, way_out.angle() + PI, salt, fl)
+	if shops > 0:
+		# One for every few thousand people, up to four: standing idle, they are all still there.
+		var busy := shops == 2
+		var count := clampi(1 + int(float(g.get("population", 0.0)) / 6000.0), 1, 4)
+		for k in count:
+			by_end.call("workshop_busy" if busy else "workshop", "workshop", k + 1, 16.0, 20.0 if k % 2 == 0 else -20.0,
+				6100 + k, PlacesView.SMOKE if busy else 0)
+	if seen & PlacesView.SEEN_FORGE and plan.has("landing"):
+		var l := Vector2((plan.landing as Vector3).x, (plan.landing as Vector3).y)
+		var along := (plan.to_water as Vector2).normalized().orthogonal()
+		for off in [-92.0, 96.0, -130.0]:
+			var edge: Array = pv._water_edge(self, l + along * off)
+			if not edge.is_empty() and (edge[0] as Vector2).distance_to(l + along * off) <= 70.0:
+				var toward: Vector2 = edge[1]
+				first["forge"] = _float("manufacture/water_forge", (edge[0] as Vector2) + toward * 2.3, toward.angle(), 1.0, 6120,
+					PlacesView.SPIN | PlacesView.SMOKE).dir
+				break
+	if seen & PlacesView.SEEN_BLAST:
+		var lit := seen & PlacesView.SEEN_BLAST_LIT != 0
+		by_end.call("blast_furnace_lit" if lit else "blast_furnace", "blast", 2, 44.0, -24.0, 6130, PlacesView.SMOKE if lit else 0)
+	if seen & PlacesView.SEEN_ENGINE:
+		var runs := seen & PlacesView.SEEN_ENGINE_RUNS != 0
+		by_end.call("engine_house_run" if runs else "engine_house", "engine", 3, 34.0, 26.0, 6140,
+			PlacesView.SPIN | PlacesView.SMOKE if runs else 0)
+	if seen & PlacesView.SEEN_HALT:
+		by_end.call("station", "station", 0, 30.0, 14.0, 6150)
+		# The rails run past the platform's front, out of town both ways.
+		var halt: Vector2 = Vector2.INF
+		var face := 0.0
+		for entry in out:
+			var it: PlacesView.Item = entry[1]
+			if it.key == "manufacture/station":
+				halt = it.at / M
+				face = ((ends[0] as Array)[1] as Vector2).angle() + PI
+		if halt != Vector2.INF:
+			var front := Vector2.from_angle(face) * 3.4
+			var line := Vector2.from_angle(face).orthogonal()
+			for k in range(-7, 8):
+				var at := halt + front + line * (8.0 * k)
+				put("manufacture/track", at.x, at.y, face, 1.0, 6160 + k)
+	return first
+
+
 # Where each street of the first two ranks now ends, and the way out of the place there: [spot, direction].
 func _street_ends() -> Array:
 	var ends := []
@@ -697,7 +764,7 @@ func _free(at: Vector2, r: float, ways: Array) -> bool:
 
 # The free spot for `name` nearest `from`, looking outward ring by ring, or Vector2.INF.
 func _spot(name: String, from: Vector2, turn: float, ways: Array) -> Vector2:
-	var r := _reach("civicworks/" + name, unit)
+	var r := _reach(name if "/" in name else "civicworks/" + name, unit)
 	for ring in 14:
 		var d := ring * 4.0
 		var n := 1 if ring == 0 else 12

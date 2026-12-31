@@ -164,7 +164,7 @@ TEST_CASE("phase 4: geological ore provinces have no 155 km cube blocks and rare
     sim.apply(Command::of(CommandType::Commit));
     auto &world = sim.society_world_mut();
     REQUIRE(world.ready());
-    REQUIRE(world.ore_rule() == 1);
+    REQUIRE(world.ore_rule() == 2);
 
     const HexGrid &grid = world.grid();
     const int n = grid.cell_count();

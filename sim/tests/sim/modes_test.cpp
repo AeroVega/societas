@@ -325,8 +325,9 @@ TEST_CASE("resources: goods are edited only in Sandbox; sources in both, Chronic
                 }
             }
             INFO("good " << economy::good_name(k));
-            // wool: from the herds (a wild herd's flock, kept); glasswood: from the glass wood, which is not made to order
-            CHECK((sourced || k == economy::kWool || k == economy::kGlasswood));
+            // wool: from the herds (a wild herd's flock, kept); glasswood: from the glass wood, which is not made
+            // to order; wares: made in workshops from what the land gives.
+            CHECK((sourced || k == economy::kWool || k == economy::kGlasswood || k == economy::kWares));
         }
         const ResourcePlan cp = ch.plan_resource(static_cast<int>(ResourceKind::Soil), -1, true, at, 0);
         const ResourcePlan sp = sb.plan_resource(static_cast<int>(ResourceKind::Soil), -1, true, at, 0);

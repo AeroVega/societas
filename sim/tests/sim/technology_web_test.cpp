@@ -47,7 +47,9 @@ TEST_CASE("the web's data and the game's list of practices agree, and every reas
                                    "tallies", "season_calendar", "knots", "writing", "weights",
                                    "shell_money", "coin", "lending", "memory_keepers", "schools", "written_law",
                                    "wells", "clean_springs", "drains", "tending", "isolation", "water_lift",
-                                   "watermill", "windmill", "furnaces", "pumps"};
+                                   "watermill", "windmill", "furnaces", "pumps",
+                                   "workshops", "water_forges", "blast_furnaces", "machine_tools",
+                                   "standard_parts", "steam_engines", "railways", "steamships"};
     for (int p = 0; p < kPractices; ++p) {
         CHECK(practice_named(ids[p]) == p);
         CHECK(std::string(practice_name(p)) != "");
@@ -612,6 +614,13 @@ TEST_CASE("phase 4: a scarce good crosses five middleman towns, sustains a poor 
     const int src_cell = l.at(xs[0], 0.0);
     w.set_sources({{src_cell, SourceEdit{0.0f, 0.0f, static_cast<int8_t>(economy::kGold), 0, 0.0f, 0.0f}}});
     s.finds.push_back({0, src_cell, economy::kGold});
+    // It is the only rare bed in the country: others (dug since a worked bed gets hands before timber)
+    // would keep the road paying after this one fails.
+    std::vector<std::pair<int, SourceEdit>> sources{{src_cell, SourceEdit{0.0f, 0.0f, static_cast<int8_t>(economy::kGold), 0, 0.0f, 0.0f}}};
+    for (int c = 0; c < l.grid->cell_count(); ++c)
+        if (c != src_cell && l.on_land(c) && (economy::is_rare(w.outcrop(c).good) || w.outcrop(c).good == economy::kSilver))
+            sources.push_back({c, SourceEdit{0.0f, 0.0f, -2, 0, 0.0f, 0.0f}});
+    w.set_sources(sources);
     int32_t mid_id = -1, src_id = -1, dst_id = -1;
     for (int i = 0; i < 7; ++i) {
         const int c = l.at(xs[i], 0.0);
@@ -661,7 +670,8 @@ TEST_CASE("phase 4: a scarce good crosses five middleman towns, sustains a poor 
     CHECK(poor_peak > std::max(poor_start, poor_local_cap) * 1.15);
 
     // Now the scarce source fails: remove the gold bed and clear stock at town 0.
-    w.set_sources({{src_cell, SourceEdit{0.0f, 0.0f, -2, 0, 0.0f, 0.0f}}});
+    sources.front().second.mineral = -2;
+    w.set_sources(sources);
     for (Group &g : s.groups) g.econ.stock[economy::kGold] = 0.0;
     run(s, w, sp, 80.0);
     const Group *mid_end = s.group(mid_id);
