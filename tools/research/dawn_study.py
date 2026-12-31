@@ -38,7 +38,7 @@ LANES = {
     "long-c": ("long", [9], ("control", "all"), 1800, 50, 3500),
 }
 # The refined ecology (campaigns/dawn-8.txt).
-BUILD8 = "0" * 40
+BUILD8 = "5dd76c07ace6a812a33728ad1e3b3c6eb6b631dc"
 CONFIRM = list(campaign.RESERVED)
 LANES8 = {
     "refined-guard": ("refined-guard", [3], ("control", "all", "refined"), 500, 10, 840),
