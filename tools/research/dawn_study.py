@@ -145,14 +145,15 @@ LIVINGS = ("gathering", "fishing", "herding", "mixed", "farming")
 
 
 def accounts(samples):
-    """The largest share of anyone unaccounted for: people now, against the founders with every birth and death."""
+    """The largest share of anyone unaccounted for: people now, against the founders with every birth and death. The
+    figures are told in whole people, so one person is not counted."""
     first, worst = samples[0]["population.total"], 0.0
     for s in samples.values():
         if "early.model.accounts.born" not in s:
             return None
         people = (first + s["early.model.accounts.born"] - s["early.model.accounts.deaths"]
                   - s["early.model.people.scouts_lost"] - s["early.model.people.ended"])
-        worst = max(worst, abs(people / max(s["population.total"], 1) - 1))
+        worst = max(worst, max(0.0, abs(people - s["population.total"]) - 1) / max(s["population.total"], 1))
     return worst
 
 

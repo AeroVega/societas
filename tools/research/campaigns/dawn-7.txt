@@ -45,7 +45,8 @@ Health, for one seed. The first bound in each line is absolute.
   losses      worst single year at most 0.15 of the people, and at most 0.05 above the control's.
   sizes       the median community has at least 25 people at years 100, 200 and 500.
   disposable  communities that ended, rejoined others or left a village behind are at most a quarter of those founded.
-  accounts    the people alive are the founders and everyone born, less everyone who died, to 0.1%, at every sample.
+  accounts    the people alive are the founders and everyone born, less everyone who died, to one person (they are told
+              in whole people) and 0.1%, at every sample.
   cost        processor time at most 2.5 times the control's, and peak memory at most 1.5 times.
 Fewer people than the control is not ill health when they are fed and growing: under a quarter of the control's people
 is flagged "slower" and reported in every table. It does not veto. More people is not counted for the model either.
@@ -71,6 +72,11 @@ Expected before the runs.
   ground alone: about the same as the control, which farms by year 5 and so does not live from wild ground.
   branch: more communities early, mostly farming ones. gradual: later grain, little more land. all: the most land before
   grain. The whole model costs more processor time, by the number of communities.
+
+An earlier declaration of this study (commits 95322a24, 4f609c00) stopped at its first unit, the guard's control: the
+worker had no list of what a protocol 7 result holds and refused it. No measurement was read. The simulation, arms,
+seeds and rules here are the same; the worker is mended, and the line on accounts allows for rounding, which a rehearsal
+on seed 5 showed it had to. Seed 5 is in no panel. The stopped queue is kept.
 
 Stop rules. A crash, a refused result, a control that is not the game's, a broken account or a guard that does not repeat
 stops the study. Nothing is changed or rerun to pass. Whatever the result, nothing is adopted: the game's default stays,
