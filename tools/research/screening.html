@@ -1,0 +1,157 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>@TITLE@</title>
+<style>@STYLE@
+.heat { table-layout: fixed; min-width: 520px; } .heat th { font-size: 12px; white-space: nowrap; } .heat thead th:first-child { width: 76px; }
+.heat .cell { padding: 6px 8px; border: 2px solid var(--card); text-align: center; vertical-align: middle; }
+.heat .cell b { display: block; font-variant-numeric: tabular-nums; } .heat .cell small { color: var(--ink); opacity: .8; font-size: 11.5px; line-height: 1.3; }
+.heat .control { background: var(--nonebg); }
+:root { --better: #257de0; --worse: #ec4647; --plain: #6a4ce2; --lived: #257de0; --reach: #cce3fd; --opened: #f2a600; }
+@media (prefers-color-scheme: dark) { :root:not([data-theme="light"]) { --better: #338ced; --worse: #eb6263; --plain: #9887ef; --lived: #338ced; --reach: #1d3d63; --opened: #d28e05; } }
+:root[data-theme="dark"] { --better: #338ced; --worse: #eb6263; --plain: #9887ef; --lived: #338ced; --reach: #1d3d63; --opened: #d28e05; }
+.panels { display: grid; gap: 10px 12px; grid-template-columns: repeat(var(--cols, 4), minmax(0, 1fr)); } .panels h4 { margin: 0 0 2px; font-size: 12px; }
+.panels svg .tick { font-size: 15px; } .panels .world { opacity: .55; }
+.armline { fill: none; stroke: var(--c1); stroke-width: 3; } .base { fill: none; stroke: var(--ink2); stroke-width: 2.5; stroke-dasharray: 6 4; }
+.zero { stroke: var(--ink2); stroke-width: 1.5; } .need { stroke: var(--better); stroke-width: 1.5; stroke-dasharray: 3 4; } .pdot { fill: var(--c1); stroke: var(--card); stroke-width: 1; opacity: .85; }
+@media (max-width: 900px) { .panels { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+</style>
+</head>
+<body>
+<header class="top"><h1>@TITLE@</h1><p>@UNDER@</p></header>
+<div class="bar"><div><nav aria-label="Sections">@NAV@</nav><button id="theme" type="button">Light or dark</button></div></div>
+<main>@BODY@</main>
+<div id="tip" role="status"></div>
+<script id="data" type="application/json">@DATA@</script>
+<script>
+"use strict";
+const D = JSON.parse(document.getElementById("data").textContent), tip = document.getElementById("tip");
+const $ = id => document.getElementById(id);
+const css = name => getComputedStyle(document.documentElement).getPropertyValue(name).trim();
+const say = (words, e) => { tip.textContent = words; tip.style.display = words ? "block" : "none";
+  if (words) { const w = tip.offsetWidth; tip.style.left = Math.max(4, Math.min(innerWidth - w - 8, e.clientX + 14)) + "px"; tip.style.top = Math.max(4, e.clientY - 34) + "px"; } };
+document.addEventListener("pointermove", e => { const t = e.target.closest && e.target.closest("[data-t]"); if (t) say(t.dataset.t, e); else if (!e.target.closest("canvas")) say("", e); });
+const median = a => { if (!a.length) return null; const s = [...a].sort((x, y) => x - y), m = (s.length - 1) / 2; return (s[Math.floor(m)] + s[Math.ceil(m)]) / 2; };
+const num = (v, unit, diff) => {
+  if (v === null || v === undefined) return "–";
+  const sign = diff && v > 0 ? "+" : "";
+  if (unit === "share") return sign + (v * 100).toFixed(Math.abs(v) < .1 ? 1 : 0) + (diff ? " pts" : "%");
+  const a = Math.abs(v);
+  return sign + (a >= 1e6 ? (v / 1e6).toPrecision(3) + " M" : a >= 1e4 ? (v / 1e3).toPrecision(3) + " k" : a >= 100 || Number.isInteger(v) ? Math.round(v).toLocaleString("en") : v.toPrecision(2));
+};
+const el = (tag, attrs, inner = "") => `<${tag} ${Object.entries(attrs).map(([k, v]) => `${k}="${String(v).replace(/&/g, "&amp;").replace(/"/g, "&quot;").replace(/</g, "&lt;")}"`).join(" ")}>${inner}</${tag}>`;
+const fill = (select, pairs, chosen) => { select.innerHTML = ""; pairs.forEach(([v, t]) => select.add(new Option(t, v))); if (chosen !== undefined) select.value = chosen; };
+const stages = Object.entries(D.stages);
+
+// Paired differences: a row for each arm, a dot for each seed.
+function dots() {
+  const stage = $("dstage").value, m = $("dmeasure").value, info = D.measures[m], arms = Object.keys(D.diffs[stage]);
+  const all = arms.flatMap(a => Object.values(D.diffs[stage][a][m] || {}));
+  const need = D.thresholds[m] === undefined ? null : (info.better === "lower" ? -1 : 1) * D.thresholds[m];
+  let low = Math.min(0, ...all, need ?? 0), high = Math.max(0, ...all, need ?? 0);
+  if (low === high) high = low + 1;
+  const pad = (high - low) * .05; low -= pad; high += pad;
+  const W = 1060, left = 130, right = 90, row = 24, H = arms.length * row + 30, x = v => left + (v - low) / (high - low) * (W - left - right);
+  let body = "";
+  for (let i = 0; i <= 6; i++) { const v = low + (high - low) * i / 6; body += el("line", { class: "grid", x1: x(v), x2: x(v), y1: 0, y2: H - 24 }) + el("text", { class: "tick", x: x(v), y: H - 8, "text-anchor": "middle" }, num(v, info.unit, true)); }
+  body += el("line", { class: "zero", x1: x(0), x2: x(0), y1: 0, y2: H - 24 });
+  if (need !== null) body += el("line", { class: "need", x1: x(need), x2: x(need), y1: 0, y2: H - 24 });
+  arms.forEach((a, i) => {
+    const y = row * i + row / 2, values = D.diffs[stage][a][m] || {}, mid = median(Object.values(values));
+    body += el("text", { x: left - 12, y: y + 4, "text-anchor": "end" }, D.picked.includes(a) ? a + " ★" : a);
+    Object.entries(values).forEach(([seed, v]) => body += el("circle", { class: "pdot", cx: x(v), cy: y, r: 4.5, "data-t": `${a} (${D.names[a]}), world ${seed}: ${num(v, info.unit, true)}` }));
+    if (mid !== null) body += el("line", { class: "tickmark", x1: x(mid), x2: x(mid), y1: y - 10, y2: y + 10 }) + el("text", { class: "value", x: W - right + 10, y: y + 4 }, num(mid, info.unit, true));
+  });
+  $("dots").innerHTML = `<p class="note">${info.label}: arm minus control, the same world. Solid line: no difference. ${need !== null ? "Dashed: the declared threshold. " : ""}Blue tick: the median. ★ went on.</p>`
+    + el("svg", { viewBox: `0 0 ${W} ${H}`, role: "img", "aria-label": "Paired differences by arm" }, body);
+}
+
+// Trajectories: a panel for each arm, laid out as the design (sowing bar down, split bar across).
+function panels() {
+  const stage = $("tstage").value, key = $("tfigure").value, info = D.series[key], tracks = D.tracks[stage];
+  const arms = Object.keys(tracks), sows = [...new Set(arms.map(a => D.arms[a][0]))].sort((a, b) => a - b), splits = [...new Set(arms.map(a => D.arms[a][1]))].sort((a, b) => b - a);
+  const every = arms.flatMap(a => Object.values(tracks[a]).flatMap(t => t[key])).filter(v => v !== null);
+  const log = key === "population" || key === "villages" || key === "size";
+  const top = Math.max(...every, info.unit === "share" ? .01 : 1), bottom = log ? Math.max(1, Math.min(...every.filter(v => v > 0))) : 0;
+  const W = 260, H = 170, L = 52, B = 22, x = y => L + y / 500 * (W - L - 6);
+  const y = v => log ? H - B - (Math.log(Math.max(v, bottom) / bottom) / Math.log(top / bottom || 10)) * (H - B - 8) : H - B - v / top * (H - B - 8);
+  const path = pts => pts.length ? "M" + pts.map(([t, v]) => `${x(t).toFixed(1)} ${y(v).toFixed(1)}`).join("L") : "";
+  const points = t => t.y.map((year, i) => [year, t[key][i]]).filter(p => p[1] !== null);
+  const middle = arm => { const by = {}; Object.values(tracks[arm]).forEach(t => points(t).forEach(([year, v]) => (by[year] ||= []).push(v)));
+    return Object.keys(by).map(Number).sort((a, b) => a - b).filter(year => by[year].length === Object.keys(tracks[arm]).length).map(year => [year, median(by[year])]); };
+  const base = middle(D.control);
+  const panel = arm => {
+    let body = "";
+    for (let i = 0; i <= 2; i++) { const v = log ? bottom * Math.pow(top / bottom, i / 2) : top * i / 2;
+      body += el("line", { class: "grid", x1: L, x2: W - 6, y1: y(v), y2: y(v) }) + el("text", { class: "tick", x: L - 5, y: y(v) + 5, "text-anchor": "end" }, num(v, info.unit)); }
+    [0, 250, 500].forEach(t => body += el("text", { class: "tick", x: x(t), y: H - 4, "text-anchor": t === 500 ? "end" : "middle" }, t));
+    Object.entries(tracks[arm]).forEach(([seed, t]) => body += el("path", { class: "world", d: path(points(t)), "data-t": `${arm}, world ${seed}` }));
+    body += el("path", { class: "base", d: path(base) }) + el("path", { class: "armline", d: path(middle(arm)) });
+    const [s, c] = D.arms[arm];
+    return `<div><h4>sow ${s} × · split ${c}${arm === D.control ? " (control)" : D.picked.includes(arm) ? " ★" : ""}</h4>${el("svg", { viewBox: `0 0 ${W} ${H}`, role: "img", "aria-label": `${info.label}, ${arm}` }, body)}</div>`;
+  };
+  const whole = arms.length === sows.length * splits.length;
+  const order = whole ? sows.flatMap(s => splits.map(c => arms.find(a => D.arms[a][0] === s && D.arms[a][1] === c))) : arms;
+  $("panels").style.setProperty("--cols", whole ? splits.length : Math.min(4, arms.length));
+  $("panels").innerHTML = order.map(panel).join("");
+}
+
+// Maps: the control beside one arm, the same world and year.
+function draw(i, key, year) {
+  const canvas = $("map" + i), m = D.maps[key], ratio = devicePixelRatio || 1, W = canvas.clientWidth, H = Math.round(W / 2);
+  canvas.style.height = H + "px"; canvas.width = W * ratio; canvas.height = H * ratio;
+  const g = canvas.getContext("2d"); g.scale(ratio, ratio); g.fillStyle = css("--ocean"); g.fillRect(0, 0, W, H);
+  const spots = [], tally = { lived: 0, fixed: 0, fixedLived: 0, opened: 0 };
+  if (!m) { $("msay" + i).textContent = "Not measured."; canvas.spots = []; return; }
+  for (let k = 0; k < m.r.length; k += 4) {
+    const [lat, lon] = D.places[m.r[k]], reach = m.r[k + 1], first = m.r[k + 2], opened = m.r[k + 3];
+    const lived = first >= 0 && first <= year, near = reach < 2, open = opened >= 0 && opened <= year;
+    tally.lived += lived; tally.fixed += near; tally.fixedLived += near && lived; tally.opened += !near && open;
+    if (!lived && !near && !open) continue;
+    const x = (lon + 180) / 360 * W, y = (90 - lat) / 180 * H, h = 2.05 / 180 * H, w = Math.min(W, 2.05 / 360 * W / Math.max(.12, Math.cos(lat * Math.PI / 180)));
+    g.fillStyle = css(lived ? "--lived" : near ? "--reach" : "--opened"); g.globalAlpha = !lived && !near ? .45 : 1; g.fillRect(x - w / 2, y - h / 2, w, h); g.globalAlpha = 1;
+    spots.push([x, y, (lived ? `First lived in year ${first}. ` : "Not lived in. ") + (near ? "Within early reach of the homeland." : open ? `Beyond early reach; opened by a foothold in year ${opened}.` : "Beyond early reach.")]);
+  }
+  canvas.spots = spots;
+  $("msay" + i).textContent = `Year ${year}: ${tally.lived} regions lived in; ${tally.fixedLived} of ${tally.fixed} within early reach; ${tally.opened} more opened by footholds.` + (m.to < year ? ` Measured only to year ${m.to}.` : "");
+}
+function maps() {
+  const stage = $("mstage").value, seed = $("mseed").value, arm = $("marm").value, year = +$("myear").value;
+  $("mleft").textContent = `control, world ${seed}`; $("mright").textContent = `${arm}: ${D.names[arm]}`;
+  draw(0, `${stage}|${D.control}|${seed}`, year); draw(1, `${stage}|${arm}|${seed}`, year);
+  $("maplegend").innerHTML = [["--lived", "lived in"], ["--reach", "within early reach, not lived in"], ["--opened", "opened by a foothold across wider water, not lived in"], ["--ocean", "not open, or not land"]]
+    .map(([c, t]) => `<span><i style="background:${css(c)};${c === "--opened" ? "opacity:.45" : ""}"></i>${t}</span>`).join("");
+}
+function mapChoices() {
+  const stage = $("mstage").value, keys = Object.keys(D.maps).map(k => k.split("|")).filter(k => k[0] === stage);
+  const seeds = [...new Set(keys.map(k => k[2]))].sort((a, b) => a - b), arms = [...new Set(keys.map(k => k[1]))].filter(a => a !== D.control);
+  const had = [$("mseed").value, $("marm").value];
+  fill($("mseed"), seeds.map(s => [s, s]), seeds.includes(had[0]) ? had[0] : seeds[0]);
+  fill($("marm"), arms.map(a => [a, a]), arms.includes(had[1]) ? had[1] : arms[0]);
+  maps();
+}
+[0, 1].forEach(i => { const c = $("map" + i);
+  c.onpointermove = e => { const b = c.getBoundingClientRect(), x = e.clientX - b.left, y = e.clientY - b.top; let best = null, near = 100;
+    for (const s of c.spots || []) { const d = (s[0] - x) ** 2 + (s[1] - y) ** 2; if (d < near) { near = d; best = s; } } say(best ? best[2] : "", e); };
+  c.onpointerleave = () => say("", null); });
+document.querySelectorAll(".pick").forEach(b => b.onclick = () => { $("mstage").value = "screen"; mapChoices(); $("marm").value = b.dataset.arm; $("mseed").value = b.dataset.seed; maps(); $("maps").scrollIntoView(); });
+
+fill($("dmeasure"), Object.entries(D.measures).map(([k, m]) => [k, m.label]), "reach_500");
+fill($("tfigure"), Object.entries(D.series).map(([k, s]) => [k, s.label]), "reach");
+fill($("dstage"), stages.filter(([k]) => D.diffs[k]), "screen");
+fill($("tstage"), stages.filter(([k]) => D.tracks[k]), "screen");
+fill($("mstage"), stages.filter(([k]) => Object.keys(D.maps).some(m => m.startsWith(k + "|"))), "screen");
+$("dmeasure").onchange = $("dstage").onchange = dots;
+$("tfigure").onchange = $("tstage").onchange = panels;
+$("mstage").onchange = mapChoices; $("mseed").onchange = $("marm").onchange = $("myear").onchange = maps;
+const all = () => { dots(); panels(); maps(); };
+$("theme").onclick = () => { const dark = getComputedStyle(document.documentElement).colorScheme.includes("dark");
+  document.documentElement.dataset.theme = dark ? "light" : "dark"; all(); };
+matchMedia("(prefers-color-scheme: dark)").addEventListener("change", all);
+let wait; addEventListener("resize", () => { clearTimeout(wait); wait = setTimeout(maps, 120); });
+dots(); panels(); mapChoices();
+</script>
+</body>
+</html>

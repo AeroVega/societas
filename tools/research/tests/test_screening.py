@@ -3,13 +3,16 @@ import copy
 import csv
 import json
 import os
+import re
 import shutil
 import unittest
 from unittest import mock
 
 import campaign
+import parameters
 import protocol
 import research
+import screening
 from test_campaign import COMMIT, Stationed, baseline
 from test_research import FAKE, Folder, manifest
 
@@ -170,6 +173,25 @@ class Screenings(Stationed):
         with self.assertRaises(research.Refused):
             self.station.seal(c)
 
+    def test_the_report_builds_from_what_was_run(self):
+        """Every stand-in figure is 0 and no run reaches 500: the page must say so and not fall over."""
+        plan = protocol.read(os.path.join(ROOT, "tools", "research", "campaigns", "screen-1.json"))
+        c = self.declare(predeclared=plan["predeclared"])
+        self.run_all(c)
+        stage = screening.Stage(self.station, "camp")
+        self.assertEqual(stage.control, "control")
+        page = screening.Page({"screen": stage}, c["predeclared"], parameters.inventory("HEAD", ROOT),
+                              {"title": "A <title>", "under": "{total} runs", "lead": "{{screen | late | population_500 | arm}}."})
+        self.assertEqual(page.funnel["shortlist"], [])  # none reached 500, so none is within the guardrails
+        text = page.html()
+        self.assertIn("A &lt;title&gt;", text)
+        self.assertIn("6 runs", text)
+        self.assertIsNone(re.search(r"@[A-Z]+@", text))
+        self.assertEqual(re.findall(r"(?:src|href)=\"(?!#)[^\"]*|url\(|https?://", text), [])  # nothing fetched, nothing linked
+        json.loads(re.search(r'<script id="data" type="application/json">(.*?)</script>', text, re.S)[1])
+        with self.assertRaises(protocol.Invalid):
+            page.look_up("screen | late | nothing | arm")
+
     def test_exports_hold_the_rules(self):
         c = self.declare()
         self.run_all(c)
@@ -182,6 +204,62 @@ class Screenings(Stationed):
             self.assertIn("opened_year", next(csv.reader(f)))
         with open(os.path.join(out, "results.json")) as f:
             self.assertEqual(len(json.load(f)["results"]), 6)
+
+
+class Made(screening.Stage):
+    """A stage with made-up measures, to hold the choosing rules."""
+
+    def __init__(self, gains, hashes=None, seeds=range(1, 7)):
+        """gains: {arm: (overrides, {measure: [difference per seed]})}. The control's primary measures are 0.2."""
+        arms = {"control": ((1.45, 1.0), {}), **gains}
+        self.control, self.seeds = "control", list(seeds)
+        self.overrides = {n: {"sow_people": o[0], "split_crowding": o[1]} for n, (o, _) in arms.items()}
+        self.values = {}
+        for name, (_, moved) in arms.items():
+            self.values[name] = {}
+            for i, seed in enumerate(self.seeds):
+                v = {**dict.fromkeys(screening.MEASURES), "measured_years": 500, "population_500": 1000, "hunger": 0.01,
+                     "worst_fall": 0.01, "cpu_s": 10, "half_farm": 2, "reach_200": 0.2, "reach_500": 0.2,
+                     "hash": (hashes or {}).get(name, name) + str(seed)}
+                for measure, values in moved.items():
+                    v[measure] = (v[measure] or 0) + values[i]
+                self.values[name][seed] = v
+
+
+class Choosing(unittest.TestCase):
+    PRE = protocol.read(os.path.join(ROOT, "tools", "research", "campaigns", "screen-1.json"))["predeclared"]
+
+    def test_only_a_gain_on_enough_seeds_that_costs_nothing_named_is_promising(self):
+        stage = Made({
+            "wide": ((1.45, 0.25), {"reach_500": [0.1] * 6}),
+            "late": ((3, 1.0), {"half_farm": [40] * 5 + [0]}),
+            "four-seeds": ((3, 0.5), {"reach_500": [0.1] * 4 + [-0.1] * 2}),
+            "small": ((6, 1.0), {"reach_500": [0.01] * 6}),
+            "trade": ((6, 0.5), {"reach_500": [0.3] * 6, "reach_200": [-0.1] * 6}),
+            "costly": ((12, 0.1), {"reach_500": [0.5] * 6, "cpu_s": [15] * 6}),
+            "echo": ((12, 1.0), {}),
+        }, hashes={"echo": "control"})
+        out = screening.choose(stage, self.PRE)
+        self.assertEqual(sorted(n for n, j in out["judged"].items() if j["promising"]), ["late", "wide"])
+        self.assertEqual(out["shortlist"], ["late", "wide"])  # the half-farming delay is asked for first
+        self.assertEqual(out["stands"]["echo"], "control")
+        self.assertIn("cost", out["judged"]["costly"]["failed"][1])
+        self.assertEqual(out["contrast"], "small")  # ...the smallest gain by year 500 of the rest, not the echo
+
+    def test_with_nothing_promising_two_go_on_and_say_they_did_not_meet_the_rule(self):
+        stage = Made({"a": ((3, 1.0), {"reach_500": [0.01] * 6}), "b": ((1.45, 0.5), {"reach_500": [0.015] * 6}),
+                      "c": ((6, 1.0), {"reach_500": [-0.001] * 6})})
+        out = screening.choose(stage, self.PRE)
+        self.assertEqual(out["shortlist"], ["b", "a"])
+        self.assertTrue(all("did not meet" in out["why"][n] for n in out["shortlist"]))
+        self.assertEqual(out["contrast"], "c")
+
+    def test_a_later_stage_must_see_half_as_much_the_same_way(self):
+        first = Made({"wide": ((1.45, 0.25), {"reach_500": [0.1] * 6})})
+        for gain, seeds, holds in ((0.05, 6, True), (0.04, 6, False), (-0.1, 6, False), (0.1, 3, False)):
+            with self.subTest(gain=gain, seeds=seeds):
+                later = Made({"wide": ((1.45, 0.25), {"reach_500": [gain] * seeds + [-gain] * (6 - seeds)})})
+                self.assertEqual(screening.repeats(first, later, "wide", "reach_500", 4, self.PRE)["repeats"], holds)
 
 
 @unittest.skipUnless(os.environ.get("SOCIETAS_RUNNER"), "set SOCIETAS_RUNNER to a built societas_research")
