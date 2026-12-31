@@ -89,7 +89,7 @@ def effect_dots(panel, measures_):
             continue
         high = max(abs(v) for r in rows for v in r) or 1
         w, left = 520, 120
-        x, body, points = f.Axis(-high, high, left, w - 90), [], []
+        x, body, points = f.Axis(-high, high, left, w - 140), [], []
         body.append(f'<line class="axis" x1="{x(0):.1f}" x2="{x(0):.1f}" y1="4" y2="88"/>')
         for i, (what, cls) in enumerate((("Effect of A", "rounds"), ("Effect of B", "fission"), ("Interaction", "both"))):
             y, vals = 18 + 28 * i, [r[i] for r in rows]
@@ -99,7 +99,7 @@ def effect_dots(panel, measures_):
                 points.append((x(v), y, None, f"{what}: {v:+,.4g}"))
             m = med(vals)
             body += [f'<line class="mid" x1="{x(m):.1f}" x2="{x(m):.1f}" y1="{y - 10}" y2="{y + 10}"/>',
-                     f.text(w - 82, y + 4, f"{m:+,.3g}  {sum(v > 0 for v in vals)}+ {sum(v < 0 for v in vals)}−", "value")]
+                     f.text(w - 128, y + 4, f"{'+' if m > 0 else ''}{num(m)} ({sum(v > 0 for v in vals)} up, {sum(v < 0 for v in vals)} down)", "value")]
         body += [f.text(x.a, 106, f"−{num(high)}", "tick", "middle"), f.text(x(0), 106, "0", "tick", "middle"), f.text(x.b, 106, num(high), "tick", "middle")]
         parts.append(f"<figure><figcaption>{esc(name)}</figcaption>{f.svg(w, 112, body, points, name)}</figure>")
     return '<div class="wide">' + "".join(parts) + "</div>"
@@ -175,7 +175,7 @@ STYLE = """
 h1{font-size:2.3rem;line-height:1.15;max-width:24ch;margin:.2em 0 .5em}h2{font-size:1.5rem;margin:2.6em 0 .4em}h3{font-size:1.08rem;margin:1.8em 0 .4em}
 p,li,pre{max-width:80ch}.soft,small{color:var(--soft)}small{display:block;font-weight:400}
 .answer{font-size:1.15rem}.scroll{overflow-x:auto;margin:.6rem 0 1.2rem}table{border-collapse:collapse;font-size:.86rem;font-variant-numeric:tabular-nums;width:100%}
-th,td{padding:.42rem .6rem;text-align:left;border-bottom:1px solid var(--line);vertical-align:top}th{color:var(--soft);font-weight:600}.n{text-align:right;white-space:nowrap}
+th,td{padding:.42rem .6rem;text-align:left;border-bottom:1px solid var(--line);vertical-align:top}th{color:var(--soft);font-weight:600}td:first-child{min-width:7.5em}.n{text-align:right;white-space:nowrap}
 .multi{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,330px),1fr));gap:14px}.wide{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,460px),1fr));gap:14px}
 .maps{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,270px),1fr));gap:10px;margin-bottom:14px}
 figure{margin:0;background:var(--card);border:1px solid var(--line);border-radius:6px;padding:10px 12px}figcaption{font-weight:600;font-size:.92rem}svg{width:100%;display:block}
@@ -246,7 +246,7 @@ def spread_section(p):
                 *((f"Landmasses ever lived on, year {y}", f"continents_{y}") for y in (50, 200, 500)),
                 ("Fixed reach from the homeland, lived in by 500", "fixed_500"), ("Reach opened by settled footholds, year 500", "opened_500"),
                 ("Lived in now, year 500", "now_500"), ("Held for the last 20 years, year 500", "held_500"),
-                ("Lasting (20 years unbroken)", "lasting_500"), ("Recurring (3 or more arrivals)", "recurring_500"), ("Passing", "passing_500")])]
+                ("Lasting (20 years unbroken)", "lasting_500"), ("Recurring (3 or more arrivals)", "recurring_500"), ("Passing", "passing_500"), ("Seen only between two yearly looks", "regions_between")])]
     return "".join(out)
 
 

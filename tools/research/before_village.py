@@ -102,8 +102,8 @@ def checked(stage, seen):
 
 def dispatch(stage):
     """Runs a panel once, then seals it. Taking it up again after a stop is a person's decision."""
-    if stage != "guard":
-        checked("guard", set())
+    if stage != "guard" and PANELS[stage][0] == "tachi":
+        checked("guard", set())  # (Tachi's own guarded repeat; Laconia's panels do not wait for it)
     st, c = declared(stage)
     cid = c["campaign_id"]
     if PANELS[stage][0] == "laconia":

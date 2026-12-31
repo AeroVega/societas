@@ -1111,12 +1111,17 @@ std::string Instruments::mobility(const Society &s, const SocietyWorld &world) c
             now_settled += settled(*g);
             daughters += g->population;
         }
-    // A region counts once, by the best of: lived in for twenty years on end, come back to, or passed through.
-    int lasting = 0, held = 0, recurring = 0, passing = 0;
+    // Each region the expansion figures call lived in counts once, by the best of: lived in for twenty years on end,
+    // come back to, or passed through. They look once a year and the ledger every season, so a stay that began and
+    // ended between two looks is in none of them. It is counted apart, as `between`.
+    int lasting = 0, held = 0, recurring = 0, passing = 0, between = 0;
     for (const Region &r : survey_.regions) {
         if (!r.counts || static_cast<size_t>(r.id) >= m.visits.size()) continue;
         const auto &v = m.visits[static_cast<size_t>(r.id)];
-        if (!v.seasons) continue;
+        if (r.first_year < 0.0) {
+            between += v.seasons > 0;
+            continue;
+        }
         held += v.run >= kLastingSeasons;
         ++(v.longest >= kLastingSeasons ? lasting : v.arrivals >= kReturns ? recurring : passing);
     }
@@ -1125,7 +1130,7 @@ std::string Instruments::mobility(const Society &s, const SocietyWorld &world) c
                            .num("people", daughters).num("provisions", m.provisions, 2).num("over_water", m.sea_parted)
                            .num("water_in_the_way", m.sea_blocked).done());
     o.raw("moves", Object().num("all", m.moves).num("returns", m.returns).done());
-    o.raw("regions", Object().num("lasting", lasting).num("held", held).num("recurring", recurring).num("passing", passing).done());
+    o.raw("regions", Object().num("lasting", lasting).num("held", held).num("recurring", recurring).num("passing", passing).num("between", between).done());
     return member("mobility", o);
 }
 
