@@ -1,0 +1,141 @@
+{
+ "campaign_id": "full-1",
+ "question": "Do they do the same on the game's own planet?",
+ "design_direction": [
+  "Broad habitation of reachable continents should precede widespread farming. Coastal travel and narrow-strait crossings should be viable early; distant ocean islands can remain isolated.",
+  "Mobile bands, recurring seasonal camps, settled subsistence and agricultural villages should form a gradual, understandable progression. Nonagricultural societies should remain viable.",
+  "Cultures should develop differently in response to geography, resources, history and contact. Industrialization after a few thousand years should be exceptional, not inevitable.",
+  "No global unlock gates or artificial deadlines. These are desired emergent outcomes, not permission to change rules."
+ ],
+ "rules_commit": "f489c877114249da36b3b318d2def266ed57e462",
+ "build_commit": "f489c877114249da36b3b318d2def266ed57e462",
+ "world": {
+  "kind": "Earth-like seeded world (use_presets), climate grid two levels coarser than the ground",
+  "player": "none: no powers, no camera, attention set to never",
+  "clock": "top speed; one step of the clock is one year of four seasons",
+  "path": "the ordinary simulation path, with no region turned into an aggregate"
+ },
+ "limits": {
+  "max_runtime_s": 900,
+  "stop_after_s": 840,
+  "max_memory_mb": 4096,
+  "stop_at_memory_mb": 4000,
+  "threads": 2
+ },
+ "seeds": {
+  "panel": [
+   1,
+   3,
+   7,
+   9,
+   13,
+   22
+  ]
+ },
+ "arms": [
+  {
+   "name": "control",
+   "purpose": "The game's own rules.",
+   "grid_level": 8,
+   "horizon_years": 500,
+   "sample_every_years": 25,
+   "seeds": [
+    "panel"
+   ],
+   "overrides": {
+    "sow_people": 1.45,
+    "split_crowding": 1.0
+   }
+  },
+  {
+   "name": "f145-m10",
+   "purpose": "Graduated on reach_500.",
+   "grid_level": 8,
+   "horizon_years": 500,
+   "sample_every_years": 25,
+   "seeds": [
+    "panel"
+   ],
+   "overrides": {
+    "sow_people": 1.45,
+    "split_crowding": 0.1
+   }
+  },
+  {
+   "name": "f6-m10",
+   "purpose": "Graduated on reach_500.",
+   "grid_level": 8,
+   "horizon_years": 500,
+   "sample_every_years": 25,
+   "seeds": [
+    "panel"
+   ],
+   "overrides": {
+    "sow_people": 6,
+    "split_crowding": 0.1
+   }
+  },
+  {
+   "name": "f12-m10",
+   "purpose": "Graduated on reach_500.",
+   "grid_level": 8,
+   "horizon_years": 500,
+   "sample_every_years": 25,
+   "seeds": [
+    "panel"
+   ],
+   "overrides": {
+    "sow_people": 12,
+    "split_crowding": 0.1
+   }
+  },
+  {
+   "name": "f6-m100",
+   "purpose": "Contrast.",
+   "grid_level": 8,
+   "horizon_years": 500,
+   "sample_every_years": 25,
+   "seeds": [
+    "panel"
+   ],
+   "overrides": {
+    "sow_people": 6,
+    "split_crowding": 1.0
+   }
+  }
+ ],
+ "predeclared": {
+  "screen": "screen-1",
+  "screen_manifest_sha256": "4fddb37a9987b1561b85fba6b463b993de81b9c66c3cf3af3792c6013cb5c9e7",
+  "stage": "Each graduate, the contrast and the control on Laconia, Level 8 (the game's own planet), year 500",
+  "why": {
+   "f145-m10": "graduated on reach_500",
+   "f6-m10": "graduated on reach_500",
+   "f12-m10": "graduated on reach_500",
+   "f6-m100": "contrast"
+  },
+  "rules": "The screen's manifest holds them; nothing here changes one."
+ },
+ "control_reference": {
+  "campaign": null,
+  "says": "Laconia's full-resolution controls are compared with Laconia's arms alone."
+ },
+ "targets": [],
+ "earlier_evidence": {
+  "screen": "screen-1"
+ },
+ "stop_rules": [
+  "thermal stop",
+  "guard refusal",
+  "lost or busy worker",
+  "any failure but a unit's own time or memory limit",
+  "a result that does not check out",
+  "another runner file than the declared one"
+ ],
+ "notes": [
+  "No target range is used or approved: the baseline report's ranges stay proposed.",
+  "No score weighs one measure against another. The rules above pick what to look at again, not what to adopt.",
+  "Nothing here changes a game default."
+ ],
+ "platform": "windows-x86_64"
+}
