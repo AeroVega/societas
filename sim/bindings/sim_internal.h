@@ -602,4 +602,7 @@ struct PlacesDiffState {
     std::unordered_map<std::string, uint64_t> ruin_sigs;
 };
 
+// Stable historical identity derived from immutable Mark fields (no save change).
+std::string atlas_ruin_key(const societas::Mark &m);
+
 }  // namespace societas_bindings

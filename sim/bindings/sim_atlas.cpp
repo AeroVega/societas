@@ -6,6 +6,8 @@
 #include <algorithm>
 #include <cmath>
 #include <cstdint>
+#include <cstdio>
+#include <cstring>
 #include <limits>
 #include <map>
 #include <sstream>
@@ -197,7 +199,8 @@ std::string ruin_display_name(const core::Snapshot &s, const core::Mark &m) {
 Dictionary make_event(double years, const char *category, int importance, const std::string &title,
                       const std::string &detail, const std::string &recorded_cause, const std::string &effect,
                       bool has_place, const Vector3 &direction, const char *source, int64_t source_id,
-                      const char *target_kind = "", int64_t target_id = -1) {
+                      const char *target_kind = "", int64_t target_id = -1,
+                      const std::string &source_key = "", const std::string &target_key = "") {
     Dictionary ev;
     ev["years"] = years;
     ev["year_num"] = display_year(years);
@@ -211,14 +214,17 @@ Dictionary make_event(double years, const char *category, int importance, const 
     ev["direction"] = direction;
     ev["source"] = String(source);
     ev["source_id"] = source_id;
+    ev["source_key"] = String::utf8(source_key.c_str());
     ev["target_kind"] = String(target_kind);
     ev["target_id"] = target_id;
+    ev["target_key"] = String::utf8(target_key.c_str());
     return ev;
 }
 
 Dictionary make_endpoint_link(const char *role, const Vector3 &from, const Vector3 &to, double year,
                               const std::string &label, bool across_water, bool primary,
-                              const char *target_kind = "", int64_t target_id = -1) {
+                              const char *target_kind = "", int64_t target_id = -1,
+                              const std::string &target_key = "") {
     Dictionary lk;
     lk["kind"] = String("endpoint_arc");
     lk["role"] = String(role);
@@ -232,6 +238,7 @@ Dictionary make_endpoint_link(const char *role, const Vector3 &from, const Vecto
     lk["primary"] = primary;
     lk["target_kind"] = String(target_kind);
     lk["target_id"] = target_id;
+    lk["target_key"] = String::utf8(target_key.c_str());
     return lk;
 }
 
@@ -408,6 +415,36 @@ int count_descendants(int32_t root, const std::unordered_map<int32_t, std::vecto
 
 }  // namespace
 
+std::string societas_bindings::atlas_ruin_key(const core::Mark &m) {
+    // Derive a deterministic key solely from immutable Mark fields (excludes
+    // mutable later_years/later_people and myth so the key survives age_marks).
+    double yr = (m.years == 0.0) ? 0.0 : m.years;
+    uint64_t yr_bits = 0;
+    std::memcpy(&yr_bits, &yr, sizeof(yr_bits));
+    uint64_t h = 14695981039346656037ull;
+    auto mix_bytes = [&](const void *p, size_t n) {
+        const auto *bytes = static_cast<const uint8_t *>(p);
+        for (size_t i = 0; i < n; ++i) {
+            h ^= bytes[i];
+            h *= 1099511628211ull;
+        }
+    };
+    const int32_t cause = static_cast<int32_t>(m.cause);
+    const uint8_t burned = m.burned ? 1u : 0u;
+    mix_bytes(&cause, sizeof(cause));
+    mix_bytes(&burned, sizeof(burned));
+    mix_bytes(&m.material, sizeof(m.material));
+    mix_bytes(&m.homes, sizeof(m.homes));
+    mix_bytes(&m.level, sizeof(m.level));
+    mix_bytes(m.clue.data(), m.clue.size());
+    char buf[128];
+    std::snprintf(buf, sizeof(buf), "ruin:%d:%016llx:%d:%d:%d:%d:%08x",
+                  m.cell, static_cast<unsigned long long>(yr_bits),
+                  static_cast<int>(m.kind), m.people, m.group, m.record,
+                  static_cast<unsigned int>((h ^ (h >> 32)) & 0xffffffffu));
+    return std::string(buf);
+}
+
 Dictionary SimCore::get_historical_atlas_index() const {
     const std::shared_ptr<const core::Snapshot> snap = current_snapshot();
     if (!snap || !snap->has_planet || !snap->grid || snap->era != core::Era::Intelligence) return {};
@@ -523,6 +560,9 @@ Dictionary SimCore::get_historical_atlas_index() const {
         se["parent_alive"] = g.parent >= 0 && group_idx.find(g.parent) != group_idx.end();
         auto rit = g.parent >= 0 ? ruin_by_group.find(g.parent) : ruin_by_group.end();
         se["parent_ruin_index"] = rit != ruin_by_group.end() ? rit->second : -1;
+        se["parent_ruin_key"] = rit != ruin_by_group.end()
+                                    ? String(atlas_ruin_key(so.marks[static_cast<size_t>(rit->second)]).c_str())
+                                    : String();
         se["founded_years"] = g.founded_years;
         se["year_num"] = display_year(g.founded_years);
         se["direction"] = dir_of(g.cell);
@@ -547,6 +587,8 @@ Dictionary SimCore::get_historical_atlas_index() const {
         const double age = std::max(0.0, s.era_years - m.years);
         const core::ruins::StageAt house = core::ruins::ruin_stage(age, m.material, m.reclaim);
         Dictionary re;
+        const std::string rkey = atlas_ruin_key(m);
+        re["key"] = String(rkey.c_str());
         re["index"] = static_cast<int64_t>(i);
         re["name"] = String::utf8(ruin_display_name(s, m).c_str());
         re["cell"] = m.cell;
@@ -623,7 +665,7 @@ Dictionary SimCore::get_historical_atlas_index() const {
     return out;
 }
 
-Dictionary SimCore::get_historical_atlas_subject(const String &kind, int id) const {
+Dictionary SimCore::get_historical_atlas_subject(const String &kind, const Variant &id_var) const {
     const std::shared_ptr<const core::Snapshot> snap = current_snapshot();
     if (!snap || !snap->has_planet || !snap->grid || snap->era != core::Era::Intelligence) return {};
     const core::Snapshot &s = *snap;
@@ -633,6 +675,21 @@ Dictionary SimCore::get_historical_atlas_subject(const String &kind, int id) con
     auto dir_of = [&](int32_t cell) -> Vector3 {
         return cell >= 0 && cell < cells ? to_godot(s.grid->center(cell)) : Vector3();
     };
+
+    // Ruins are addressed strictly by stable identity string (never ephemeral vector index).
+    std::string ruin_key_req;
+    int id = -1;
+    if (kind == "ruin") {
+        if (id_var.get_type() != Variant::STRING && id_var.get_type() != Variant::STRING_NAME) return {};
+        const CharString utf = String(id_var).utf8();
+        ruin_key_req.assign(utf.get_data(), static_cast<size_t>(utf.length()));
+        if (ruin_key_req.empty()) return {};
+    } else {
+        if (id_var.get_type() != Variant::INT) return {};
+        const int64_t raw_id = static_cast<int64_t>(id_var);
+        if (raw_id < 0 || raw_id > std::numeric_limits<int32_t>::max()) return {};
+        id = static_cast<int>(raw_id);
+    }
 
     // Index record entries by id for causal chains.
     std::unordered_map<int32_t, const core::RecordEntry *> rec_by_id;
@@ -701,6 +758,7 @@ Dictionary SimCore::get_historical_atlas_subject(const String &kind, int id) con
         bool direct_parent_across_water = false;
         int direct_parent_id = g->parent;
         int direct_parent_ruin = -1;
+        std::string direct_parent_ruin_key;
         Vector3 direct_parent_dir;
 
         int32_t cur_child_cell = g->cell;
@@ -735,6 +793,7 @@ Dictionary SimCore::get_historical_atlas_subject(const String &kind, int id) con
                 anc["direction"] = pdir;
                 anc["alive"] = true;
                 anc["ruin_index"] = -1;
+                anc["ruin_key"] = String();
                 anc["people"] = pg->people;
                 anc["people_name"] = String::utf8(core::people_label(so, sp, pg->people).c_str());
                 anc["across_water"] = across;
@@ -759,6 +818,7 @@ Dictionary SimCore::get_historical_atlas_subject(const String &kind, int id) con
                 if (mit != marks_by_group.end() && !mit->second.empty()) {
                     const size_t ridx = mit->second.front();
                     const core::Mark &rm = so.marks[ridx];
+                    const std::string rkey = atlas_ruin_key(rm);
                     const Vector3 rdir = dir_of(rm.cell);
                     const std::string rname = ruin_display_name(s, rm);
                     const bool across = water_between_cells(s, rm.cell, cur_child_cell);
@@ -770,6 +830,7 @@ Dictionary SimCore::get_historical_atlas_subject(const String &kind, int id) con
                         direct_parent_name = rname;
                         direct_parent_across_water = across;
                         direct_parent_ruin = static_cast<int>(ridx);
+                        direct_parent_ruin_key = rkey;
                         direct_parent_dir = rdir;
                     }
                     Dictionary anc;
@@ -780,6 +841,7 @@ Dictionary SimCore::get_historical_atlas_subject(const String &kind, int id) con
                     anc["direction"] = rdir;
                     anc["alive"] = false;
                     anc["ruin_index"] = static_cast<int>(ridx);
+                    anc["ruin_key"] = String(rkey.c_str());
                     anc["people"] = rm.people;
                     anc["people_name"] = String::utf8(core::people_label(so, sp, rm.people).c_str());
                     anc["across_water"] = across;
@@ -789,7 +851,7 @@ Dictionary SimCore::get_historical_atlas_subject(const String &kind, int id) con
 
                     links.push_back(make_endpoint_link("origin", rdir, cur_child_dir, cur_child_year,
                                                        rname + " → " + cur_child_name, across, hop == 0,
-                                                       "ruin", static_cast<int64_t>(ridx)));
+                                                       "ruin", -1, rkey));
                 } else {
                     origin_missing = true;
                 }
@@ -850,8 +912,10 @@ Dictionary SimCore::get_historical_atlas_subject(const String &kind, int id) con
         for (size_t i = 0; i < so.marks.size(); ++i) {
             const core::Mark &m = so.marks[i];
             if (m.group != g->id && m.cell != g->cell) continue;
+            const std::string rkey = atlas_ruin_key(m);
             const Vector3 mdir = dir_of(m.cell);
             Dictionary rm;
+            rm["key"] = String(rkey.c_str());
             rm["index"] = static_cast<int64_t>(i);
             rm["name"] = String::utf8(ruin_display_name(s, m).c_str());
             rm["years"] = m.years;
@@ -866,7 +930,7 @@ Dictionary SimCore::get_historical_atlas_subject(const String &kind, int id) con
             if (m.kind == core::MarkKind::OldVillage && m.cell != g->cell) {
                 links.push_back(make_endpoint_link("flood_move", mdir, g_dir, m.years,
                                                    "Moved above flood line from old riverbank site", false, true,
-                                                   "ruin", static_cast<int64_t>(i)));
+                                                   "ruin", -1, rkey));
             }
         }
         d["related_ruins"] = related_ruins;
@@ -930,7 +994,9 @@ Dictionary SimCore::get_historical_atlas_subject(const String &kind, int id) con
             events.push_back(make_event(g->founded_years, "founding", 3, ftitle, fdetail, "", "", true, g_dir,
                                         "group", g->id,
                                         direct_parent_ruin >= 0 ? "ruin" : (direct_parent_id >= 0 && !direct_parent_name.empty() ? "settlement" : ""),
-                                        direct_parent_ruin >= 0 ? direct_parent_ruin : direct_parent_id));
+                                        direct_parent_ruin >= 0 ? -1 : direct_parent_id,
+                                        "",
+                                        direct_parent_ruin >= 0 ? direct_parent_ruin_key : ""));
         }
 
         // Daughter foundings.
@@ -1395,6 +1461,7 @@ Dictionary SimCore::get_historical_atlas_subject(const String &kind, int id) con
             const core::Mark &m = so.marks[i];
             if (m.people != p->id) continue;
             Dictionary rm;
+            rm["key"] = String(atlas_ruin_key(m).c_str());
             rm["index"] = static_cast<int64_t>(i);
             rm["name"] = String::utf8(ruin_display_name(s, m).c_str());
             rm["years"] = m.years;
@@ -1507,11 +1574,12 @@ Dictionary SimCore::get_historical_atlas_subject(const String &kind, int id) con
         for (size_t i = 0; i < so.marks.size(); ++i) {
             const core::Mark &m = so.marks[i];
             if (m.people != p->id) continue;
+            const std::string rkey = atlas_ruin_key(m);
             const std::string rname = ruin_display_name(s, m);
             events.push_back(make_event(m.years, "abandonment", 2, rname,
                                         m.clue.empty() ? std::string("Ended after ") + ruin_cause_name(m.cause) + "." : m.clue,
                                         std::string("Recorded cause: ") + ruin_cause_name(m.cause) + ".", "", true,
-                                        dir_of(m.cell), "ruin", static_cast<int64_t>(i), "ruin", static_cast<int64_t>(i)));
+                                        dir_of(m.cell), "ruin", -1, "ruin", -1, rkey, rkey));
         }
 
         sort_events_chronological(events);
@@ -1578,8 +1646,15 @@ Dictionary SimCore::get_historical_atlas_subject(const String &kind, int id) con
     // 3. ABANDONED SITE / RUIN DOSSIER
     // =========================================================================
     if (kind == "ruin") {
-        if (id < 0 || static_cast<size_t>(id) >= so.marks.size()) return {};
-        const core::Mark &m = so.marks[static_cast<size_t>(id)];
+        size_t found_idx = so.marks.size();
+        for (size_t i = 0; i < so.marks.size(); ++i) {
+            if (atlas_ruin_key(so.marks[i]) == ruin_key_req) {
+                found_idx = i;
+                break;
+            }
+        }
+        if (found_idx >= so.marks.size()) return {};
+        const core::Mark &m = so.marks[found_idx];
         const Vector3 m_dir = dir_of(m.cell);
         const std::string rname = ruin_display_name(s, m);
         const std::string p_name = core::people_label(so, sp, m.people);
@@ -1598,7 +1673,8 @@ Dictionary SimCore::get_historical_atlas_subject(const String &kind, int id) con
         Dictionary d;
         d["valid"] = true;
         d["kind"] = String("ruin");
-        d["id"] = id;
+        d["key"] = String(ruin_key_req.c_str());
+        d["id"] = String(ruin_key_req.c_str());
         d["name"] = String::utf8(rname.c_str());
         d["alive"] = false;
         d["years"] = m.years;
@@ -1669,7 +1745,7 @@ Dictionary SimCore::get_historical_atlas_subject(const String &kind, int id) con
                                            : (std::string("Site of ") + p_name + " ended by " + ruin_cause_name(m.cause) + ".");
             events.push_back(make_event(m.years, "abandonment", 3, rname, detail,
                                         std::string("Recorded cause: ") + ruin_cause_name(m.cause) + ".", "", true,
-                                        m_dir, "ruin", id));
+                                        m_dir, "ruin", -1, "", -1, ruin_key_req));
         }
         if (m.later_years >= 0.0 && m.later_people >= 0) {
             const std::string lp = core::people_label(so, sp, m.later_people);

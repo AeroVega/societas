@@ -37,7 +37,7 @@ var _focus_anchor := Vector3.ZERO
 var _focus_label := ""
 var _origin_dir := Vector3.ZERO
 var _origin_name := ""
-var _hits: Array = []          # [{rect: Rect2, kind: String, id: int}]
+var _hits: Array = []          # [{rect: Rect2, kind: String, id: Variant}]
 
 
 func setup(society: SocietyView) -> void:
@@ -96,10 +96,11 @@ func _geo_key() -> Array:
 	var rv: RegionView = view.main.region_view
 	return [
 		String(_dossier.get("kind", "")),
-		int(_dossier.get("id", -1)),
+		str(_dossier.get("key", _dossier.get("id", -1))),
 		_scrub_year,
 		String(_focused_event.get("source", "")),
 		int(_focused_event.get("source_id", -1)),
+		String(_focused_event.get("source_key", "")),
 		rv.close if rv != null else false,
 		snappedf(view._exaggeration(), 0.01),
 		rv.terrain_revision if (rv != null and rv.close and rv.is_settled()) else 0,
@@ -126,10 +127,10 @@ func _rebuild_geometry() -> void:
 	var raw_pins: Array = []
 	var pin_dirs := PackedVector3Array()
 	var seen_pin := {}
-	var add_pin := func(dir: Vector3, kind: String, id: int, pname: String, sub: String, role: String, prio: int, col: Color, alive := true):
+	var add_pin := func(dir: Vector3, kind: String, id: Variant, pname: String, sub: String, role: String, prio: int, col: Color, alive := true):
 		if dir == Vector3.ZERO or dir.length_squared() < 1e-8:
 			return
-		var pkey := "%s:%d:%s" % [kind, id, role]
+		var pkey := "%s:%s:%s" % [kind, str(id), role]
 		if seen_pin.has(pkey):
 			return
 		seen_pin[pkey] = true
@@ -138,7 +139,7 @@ func _rebuild_geometry() -> void:
 		pin_dirs.append(dir.normalized())
 
 	var skind := String(_dossier.get("kind", ""))
-	var sid := int(_dossier.get("id", -1))
+	var sid: Variant = String(_dossier.get("key", "")) if skind == "ruin" else int(_dossier.get("id", -1))
 	var sname := String(_dossier.get("name", ""))
 	var sdir: Vector3 = _dossier.get("direction", Vector3.ZERO)
 	var syr := int(_dossier.get("year_num", 1))
@@ -152,7 +153,7 @@ func _rebuild_geometry() -> void:
 				_origin_dir = (a.get("direction", Vector3.ZERO) as Vector3).normalized()
 				_origin_name = String(a.get("name", ""))
 			var ak := "settlement" if bool(a.get("alive", true)) else "ruin"
-			var aid := int(a["id"]) if ak == "settlement" else int(a.get("ruin_index", -1))
+			var aid: Variant = int(a["id"]) if ak == "settlement" else String(a.get("ruin_key", ""))
 			add_pin.call(a.get("direction", Vector3.ZERO), ak, aid, String(a["name"]),
 				"Origin · Yr %d" % int(a["year_num"]) if i == 0 else "Yr %d" % int(a["year_num"]),
 				"origin" if i == 0 else "ancestor", 90 - i * 5, GOLD, bool(a.get("alive", true)))
@@ -165,7 +166,7 @@ func _rebuild_geometry() -> void:
 		for rm in _dossier.get("related_ruins", []):
 			if int(rm.get("year_num", 1)) > _scrub_year:
 				continue
-			add_pin.call(rm.get("direction", Vector3.ZERO), "ruin", int(rm["index"]),
+			add_pin.call(rm.get("direction", Vector3.ZERO), "ruin", String(rm.get("key", "")),
 				String(rm["name"]), "Yr %d" % int(rm["year_num"]), "ruin", 80, RUIN, false)
 
 	elif skind == "people":
@@ -195,7 +196,7 @@ func _rebuild_geometry() -> void:
 		for rm in _dossier.get("ruins", []).slice(0, 8):
 			if int(rm.get("year_num", 1)) > _scrub_year:
 				continue
-			add_pin.call(rm.get("direction", Vector3.ZERO), "ruin", int(rm["index"]), String(rm["name"]),
+			add_pin.call(rm.get("direction", Vector3.ZERO), "ruin", String(rm.get("key", "")), String(rm["name"]),
 				"Yr %d" % int(rm["year_num"]), "ruin", 65, RUIN, false)
 
 	elif skind == "ruin":
@@ -300,7 +301,7 @@ func _gui_input(event: InputEvent) -> void:
 		for h in _hits:
 			if (h["rect"] as Rect2).has_point(event.position):
 				if on_pick.is_valid():
-					on_pick.call(String(h["kind"]), int(h["id"]))
+					on_pick.call(String(h["kind"]), h["id"])
 				accept_event()
 				return
 

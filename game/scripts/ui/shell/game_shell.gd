@@ -819,8 +819,9 @@ func open_people(id: int) -> void:
 	open("people", {"people": id})
 
 
-func open_atlas(kind := "", id := -1, how := "push") -> void:
-	if showing() == "atlas" and _page != null and _page.has_method("select_subject") and kind != "" and id >= 0:
+func open_atlas(kind := "", id: Variant = -1, how := "push") -> void:
+	var valid_ref := ((typeof(id) == TYPE_STRING or typeof(id) == TYPE_STRING_NAME) and String(id) != "") if kind == "ruin" else (typeof(id) == TYPE_INT and int(id) >= 0)
+	if showing() == "atlas" and _page != null and _page.has_method("select_subject") and kind != "" and valid_ref:
 		_page.select_subject(kind, id, true)
 		return
 	main.close_open_panel()

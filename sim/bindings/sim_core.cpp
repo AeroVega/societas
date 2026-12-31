@@ -5641,6 +5641,7 @@ Dictionary SimCore::build_state_impl(bool include_bulk) const {
                 e["group"] = m.group;
                 e["myth"] = m.myth;
                 e["record"] = m.record;
+                e["atlas_key"] = String(atlas_ruin_key(m).c_str());
                 e["clue"] = String::utf8(m.clue.c_str());
                 e["people_name"] = String::utf8(core::people_label(so, sp, m.people).c_str());
                 // Ruins That Remain: how it ended, what it was, how worn it is now (worked out here from the

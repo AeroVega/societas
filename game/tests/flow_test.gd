@@ -1008,6 +1008,23 @@ func _age_of_life() -> void:
 		await tree.process_frame
 		_check(atlas_page._kind == "people" and atlas_page._id == 0,
 			"Historical Atlas switches cleanly to a people's lineage")
+		# Removed/missing ruin or event must stay explicitly unavailable (never silently replaced).
+		atlas_page.select_subject("ruin", "ruin:missing:0000000000000000:0:0:0:0:00000000", false)
+		await tree.process_frame
+		await tree.process_frame
+		_check(atlas_page._unavailable and atlas_page._dossier.is_empty() and atlas_page._kind == "ruin"
+			and not main.society_view.atlas_overlay.is_active(),
+			"missing ruin shows unavailable state and clears map overlay instead of jumping to another site")
+		atlas_page.select_subject("ruin", 0, false)
+		await tree.process_frame
+		await tree.process_frame
+		_check(atlas_page._unavailable and atlas_page._dossier.is_empty() and atlas_page._kind == "ruin",
+			"legacy integer ruin index is rejected as unavailable instead of resolving an arbitrary mark")
+		atlas_page.select_subject("event", 9999999, false)
+		await tree.process_frame
+		await tree.process_frame
+		_check(atlas_page._unavailable and atlas_page._dossier.is_empty() and atlas_page._kind == "event",
+			"missing event id shows unavailable state instead of jumping to another subject")
 	main.ui.shell.close()
 	await tree.process_frame
 	await tree.process_frame

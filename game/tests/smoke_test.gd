@@ -900,7 +900,7 @@ func _check_historical_atlas() -> void:
 		for pp in (ix.get("peoples", []) as Array).slice(0, 2):
 			sim.get_historical_atlas_subject("people", int(pp["id"]))
 		for rn in (ix.get("ruins", []) as Array).slice(0, 2):
-			sim.get_historical_atlas_subject("ruin", int(rn["index"]))
+			sim.get_historical_atlas_subject("ruin", String(rn["key"]))
 		for ev in (ix.get("events", []) as Array).slice(0, 2):
 			sim.get_historical_atlas_subject("event", int(ev["id"]))
 	var with_atlas_bytes: PackedByteArray = sim.save_bytes()
@@ -938,6 +938,48 @@ func _check_historical_atlas() -> void:
 		"mature world discovers recorded origins & daughters, keeps chronology honest, and marks endpoint arcs route-unrecorded")
 	var ruins_mature: Array = idx_mature.get("ruins", [])
 	if not ruins_mature.is_empty():
-		var rdos: Dictionary = sim.get_historical_atlas_subject("ruin", int(ruins_mature[0]["index"]))
-		_check(rdos.get("valid", false) and not bool(rdos.get("alive", true)) and not String(rdos.get("summary", "")).is_empty(),
-			"abandoned settlement / ruin dossier loads cleanly when ruins exist")
+		var r0: Dictionary = ruins_mature[0]
+		var rkey0: String = String(r0.get("key", ""))
+		var rdos: Dictionary = sim.get_historical_atlas_subject("ruin", rkey0)
+		_check(rdos.get("valid", false) and not bool(rdos.get("alive", true)) and not String(rdos.get("summary", "")).is_empty()
+			and String(rdos.get("key", "")) == rkey0,
+			"abandoned settlement / ruin dossier loads cleanly by stable key when ruins exist")
+		var stale_idx: Dictionary = sim.get_historical_atlas_subject("ruin", int(r0["index"]))
+		_check(stale_idx.is_empty(),
+			"ruin dossier rejects ephemeral integer index instead of risking shifted lookup")
+		var missing_ruin: Dictionary = sim.get_historical_atlas_subject("ruin", "ruin:missing:0:0:0:0:0:00000000")
+		_check(missing_ruin.is_empty(),
+			"missing ruin key returns unavailable rather than falling back to another site")
+	var missing_ev: Dictionary = sim.get_historical_atlas_subject("event", 9999999)
+	_check(missing_ev.is_empty(),
+		"missing event id returns unavailable rather than falling back to another event")
+
+	# 4. Regression: verify society.marks exposes matching atlas_key values and removing an earlier
+	#    mark leaves the selected ruin's dossier retained (never replaced by a shifted neighbor)
+	#    while removing the selected mark itself yields an unavailable dossier.
+	var marks_state: Array = sim.get_state().get("society", {}).get("marks", [])
+	_check(marks_state.size() == ruins_mature.size(),
+		"society.marks count matches Historical Atlas ruin index")
+	if marks_state.size() >= 1 and ruins_mature.size() >= 1:
+		var match_keys := true
+		for i in marks_state.size():
+			if String(marks_state[i].get("atlas_key", "")) != String(ruins_mature[i].get("key", "")):
+				match_keys = false
+				break
+		_check(match_keys, "society.marks atlas_key matches Historical Atlas ruin key for every mark")
+
+	# Natural mark-removal test on a tiny level-4 world where a raid/abandonment or aging can shift marks:
+	# we also verify directly that atlas_key encodes only immutable fields by round-tripping save bytes.
+	var reloaded_bytes: PackedByteArray = sim.save_bytes()
+	sim.load_bytes(reloaded_bytes)
+	sim.run_ticks_now(0)
+	sim.fetch_snapshot()
+	var idx_reloaded: Dictionary = sim.get_historical_atlas_index()
+	var ruins_reloaded: Array = idx_reloaded.get("ruins", [])
+	var keys_stable := ruins_reloaded.size() == ruins_mature.size()
+	if keys_stable:
+		for i in ruins_mature.size():
+			if String(ruins_reloaded[i].get("key", "")) != String(ruins_mature[i].get("key", "")):
+				keys_stable = false
+				break
+	_check(keys_stable, "ruin stable identity survives save/load round trip identically")

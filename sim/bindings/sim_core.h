@@ -301,7 +301,7 @@ public:
     godot::Array get_industry_lines() const;
     godot::Dictionary get_atlas() const;
     godot::Dictionary get_historical_atlas_index() const;
-    godot::Dictionary get_historical_atlas_subject(const godot::String &kind, int id) const;
+    godot::Dictionary get_historical_atlas_subject(const godot::String &kind, const godot::Variant &id) const;
     // Planetwide sprint: the routes (as get_trade_routes(0, true)) and the pairs of villages
     // they join, which the view drew and laid out from: {routes, pairs: {key: {a, b, sea,
     // routes, path, wet, modes, open, traffic, main_good, main_amount, sig, wet_first,

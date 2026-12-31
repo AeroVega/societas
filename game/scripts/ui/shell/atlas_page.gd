@@ -41,7 +41,8 @@ const CATEGORY_COLOURS := {
 var _index := {}
 var _dossier := {}
 var _kind := ""
-var _id := -1
+var _id: Variant = -1
+var _unavailable := false
 var _scrub_year := 1
 var _current_year := 1
 var _focused_event := {}
@@ -61,7 +62,20 @@ func _tab() -> int:
 
 
 func title() -> String:
-	if _tab() == 1 or _dossier.is_empty():
+	if _tab() == 1:
+		return "Historical Atlas"
+	if _unavailable:
+		match _kind:
+			"ruin":
+				return "Site no longer available"
+			"event":
+				return "Event no longer available"
+			"settlement":
+				return "Settlement no longer available"
+			"people":
+				return "People no longer available"
+		return "Record no longer available"
+	if _dossier.is_empty():
 		return "Historical Atlas"
 	return String(_dossier.get("name", "Historical Atlas"))
 
@@ -69,6 +83,8 @@ func title() -> String:
 func subtitle() -> String:
 	if _index.is_empty():
 		return "Recorded memory of the world"
+	if _unavailable and _tab() == 0:
+		return "Historical record unavailable"
 	if _tab() == 1 or _dossier.is_empty():
 		var np: int = (_index.get("peoples", []) as Array).size()
 		var ns: int = (_index.get("settlements", []) as Array).size()
@@ -119,6 +135,7 @@ func key() -> Array:
 		_tab(),
 		_kind,
 		_id,
+		_unavailable,
 		int(so.get("season", 0)),
 		int(so.get("record_key", 0)),
 		int(so.get("marks_key", 0)),
@@ -127,6 +144,7 @@ func key() -> Array:
 		String(opened.get("search", "")),
 		String(_focused_event.get("source", "")),
 		int(_focused_event.get("source_id", -1)),
+		String(_focused_event.get("source_key", "")),
 	]
 
 
@@ -151,27 +169,47 @@ func build() -> void:
 
 	# Resolve subject from opened override, args, or best default subject.
 	var want_kind := String(opened.get("kind", args.get("kind", "")))
-	var want_id := int(opened.get("id", args.get("id", -1)))
-	if want_kind == "" or want_id < 0:
-		var picked := _pick_default_subject()
-		want_kind = String(picked["kind"])
-		want_id = int(picked["id"])
-		opened["kind"] = want_kind
-		opened["id"] = want_id
+	var want_id: Variant = opened.get("id", args.get("id", -1))
+	var has_explicit := _valid_subject_ref(want_kind, want_id)
+	if not has_explicit:
+		if want_kind == "":
+			var picked := _pick_default_subject()
+			want_kind = String(picked["kind"])
+			want_id = picked["id"]
+			opened["kind"] = want_kind
+			opened["id"] = want_id
+		else:
+			# Explicit kind with missing/invalid reference (e.g. legacy ephemeral index):
+			# stay unavailable instead of silently jumping to another site.
+			_kind = want_kind
+			_id = want_id
+			_dossier = {}
+			_unavailable = true
+			_sync_overlay()
+			if _tab() == 1:
+				_build_browse()
+			else:
+				_build_unavailable()
+			return
 
 	if want_kind != _kind or want_id != _id:
 		_focused_event = {}
 		opened["event_open"] = {}
 	_kind = want_kind
 	_id = want_id
-	_dossier = main.sim.get_historical_atlas_subject(_kind, _id) if _kind != "" and _id >= 0 else {}
+	_dossier = main.sim.get_historical_atlas_subject(_kind, _id) if _valid_subject_ref(_kind, _id) else {}
 	if _dossier.is_empty() or not _dossier.get("valid", false):
-		var fallback := _pick_default_subject()
-		_kind = String(fallback["kind"])
-		_id = int(fallback["id"])
-		opened["kind"] = _kind
-		opened["id"] = _id
-		_dossier = main.sim.get_historical_atlas_subject(_kind, _id) if _kind != "" and _id >= 0 else {}
+		_unavailable = has_explicit
+		if not has_explicit:
+			var fallback := _pick_default_subject()
+			_kind = String(fallback["kind"])
+			_id = fallback["id"]
+			opened["kind"] = _kind
+			opened["id"] = _id
+			_dossier = main.sim.get_historical_atlas_subject(_kind, _id) if _valid_subject_ref(_kind, _id) else {}
+			_unavailable = false
+	else:
+		_unavailable = false
 
 	# Keep scrubbed year clamped to [1, _current_year]; default to Present (_current_year).
 	var stored_scrub := int(opened.get("scrub_year", -1))
@@ -187,13 +225,24 @@ func build() -> void:
 	if _tab() == 1:
 		_build_browse()
 		return
+	if _unavailable:
+		_build_unavailable()
+		return
 	if _dossier.is_empty():
 		add_child(para("No recorded communities exist on this world yet."))
 		return
 	_build_story()
 
 
-func select_subject(new_kind: String, new_id: int, fly := true) -> void:
+static func _valid_subject_ref(kind: String, ref: Variant) -> bool:
+	if kind == "":
+		return false
+	if kind == "ruin":
+		return (typeof(ref) == TYPE_STRING or typeof(ref) == TYPE_STRING_NAME) and String(ref) != ""
+	return typeof(ref) == TYPE_INT and int(ref) >= 0
+
+
+func select_subject(new_kind: String, new_id: Variant, fly := true) -> void:
 	opened["kind"] = new_kind
 	opened["id"] = new_id
 	opened["tab"] = 0
@@ -203,10 +252,32 @@ func select_subject(new_kind: String, new_id: int, fly := true) -> void:
 	_focused_event = {}
 	shell.refresh_page()
 	shell.refit()
-	if fly:
+	if fly and _valid_subject_ref(new_kind, new_id):
 		var dos: Dictionary = main.sim.get_historical_atlas_subject(new_kind, new_id)
 		if not dos.is_empty() and dos.get("valid", false):
 			_frame_dossier(dos)
+
+
+func _build_unavailable() -> void:
+	var box := section("Record unavailable")
+	var msg := "This historical record is no longer available and will not be replaced with a different site."
+	match _kind:
+		"ruin":
+			msg = "This abandoned site is no longer present in the world's surviving ruin records. Ruins can wear away with time or be pruned past the 384-site limit."
+		"event":
+			msg = "This chronicle entry is no longer available. The daily record holds the latest 240 entries."
+		"settlement":
+			msg = "This settlement is no longer living, so its dossier cannot be shown."
+		"people":
+			msg = "This people record could not be found."
+	box.add_child(para(msg, ShellTheme.TEXT))
+	var act := HBoxContainer.new()
+	act.add_theme_constant_override("separation", 8)
+	act.add_child(ShellTheme.button("Browse records", func():
+		opened["tab"] = 1
+		shell.refresh_page()
+		shell.refit()))
+	box.add_child(act)
 
 
 func _pick_default_subject() -> Dictionary:
@@ -232,7 +303,7 @@ func _pick_default_subject() -> Dictionary:
 		return {"kind": "people", "id": int(peoples[0]["id"])}
 	var ruins: Array = _index.get("ruins", [])
 	if not ruins.is_empty():
-		return {"kind": "ruin", "id": int(ruins[0]["index"])}
+		return {"kind": "ruin", "id": String(ruins[0].get("key", ""))}
 	return {"kind": "", "id": -1}
 
 
@@ -242,8 +313,8 @@ func _sync_overlay() -> void:
 	if _dossier.is_empty() or not _dossier.get("valid", false):
 		main.society_view.atlas_overlay.clear()
 		return
-	main.society_view.atlas_overlay.set_atlas_state(_dossier, _scrub_year, _focused_event, func(k: String, target_id: int):
-		select_subject(k, target_id, true))
+	main.society_view.atlas_overlay.set_atlas_state(_dossier, _scrub_year, _focused_event, func(k: String, target_ref: Variant):
+		select_subject(k, target_ref, true))
 
 
 # --- Story Tab -----------------------------------------------------------------------------------
@@ -381,9 +452,9 @@ func _step_milestone(delta: int) -> void:
 	# Find current milestone index.
 	var cur := -1
 	if not _focused_event.is_empty():
+		var fkey := _event_key(_focused_event)
 		for i in events.size():
-			if String(events[i].get("source", "")) == String(_focused_event.get("source", "")) \
-					and int(events[i].get("source_id", -1)) == int(_focused_event.get("source_id", -1)):
+			if _event_key(events[i]) == fkey:
 				cur = i
 				break
 	if cur < 0:
@@ -473,6 +544,9 @@ func _build_milestones() -> void:
 
 
 func _event_key(ev: Dictionary) -> String:
+	var sk := String(ev.get("source_key", ""))
+	if sk != "":
+		return "%s:%s:%d" % [String(ev.get("source", "")), sk, int(ev.get("year_num", 0))]
 	return "%s:%d:%d" % [String(ev.get("source", "")), int(ev.get("source_id", -1)), int(ev.get("year_num", 0))]
 
 
@@ -536,10 +610,10 @@ func _event_row(ev: Dictionary) -> Control:
 			if dir != Vector3.ZERO:
 				act_row.add_child(ShellTheme.button("Jump on map", func(): main.travel.to_land(dir, title_s, 120.0), "QuietButton"))
 		var tk := String(ev.get("target_kind", ""))
-		var tid := int(ev.get("target_id", -1))
-		if tk != "" and tid >= 0 and not (tk == _kind and tid == _id):
+		var tref: Variant = String(ev.get("target_key", "")) if tk == "ruin" else int(ev.get("target_id", -1))
+		if _valid_subject_ref(tk, tref) and not (tk == _kind and tref == _id):
 			var open_lbl := "Inspect %s" % ({"settlement": "settlement", "people": "people", "ruin": "site", "event": "record chain"}.get(tk, "subject"))
-			act_row.add_child(ShellTheme.button(open_lbl, func(): select_subject(tk, tid, true), "QuietButton"))
+			act_row.add_child(ShellTheme.button(open_lbl, func(): select_subject(tk, tref, true), "QuietButton"))
 		if act_row.get_child_count() > 0:
 			det.add_child(act_row)
 		wrap.add_child(inset)
@@ -573,19 +647,19 @@ func _build_settlement_links() -> void:
 	else:
 		var direct: Dictionary = ancs[0]
 		var ak := "settlement" if bool(direct.get("alive", true)) else "ruin"
-		var aid := int(direct["id"]) if ak == "settlement" else int(direct.get("ruin_index", -1))
+		var aref: Variant = int(direct["id"]) if ak == "settlement" else String(direct.get("ruin_key", ""))
 		var dist_s := "%s km" % Part2Hud.num(roundf(float(direct.get("distance_km", 0.0))))
 		var sub := "Parent settlement · %s%s" % [dist_s, " across water" if bool(direct.get("across_water", false)) else ""]
 		if not bool(direct.get("alive", true)):
 			sub = "Former parent site (now abandoned) · " + dist_s
-		box.add_child(link_row(String(direct["name"]), sub, "Origin", func(): select_subject(ak, aid, true), ShellTheme.GOLD_TITLE))
+		box.add_child(link_row(String(direct["name"]), sub, "Origin", func(): select_subject(ak, aref, true), ShellTheme.GOLD_TITLE))
 		if ancs.size() > 1:
 			box.add_child(more("ancestry", "earlier ancestral line (%d more generations)" % (ancs.size() - 1), func(into: Control):
 				for a in ancs.slice(1):
 					var k2 := "settlement" if bool(a.get("alive", true)) else "ruin"
-					var i2 := int(a["id"]) if k2 == "settlement" else int(a.get("ruin_index", -1))
+					var r2: Variant = int(a["id"]) if k2 == "settlement" else String(a.get("ruin_key", ""))
 					into.add_child(link_row(String(a["name"]), "Generation -%d · founded year %d" % [int(a["depth"]), int(a["year_num"])],
-						"Living" if bool(a.get("alive", true)) else "Ruins", func(): select_subject(k2, i2, true)))))
+						"Living" if bool(a.get("alive", true)) else "Ruins", func(): select_subject(k2, r2, true)))))
 
 	if not kids.is_empty():
 		var desc_total := int(_dossier.get("descendant_count", kids.size()))
@@ -600,9 +674,9 @@ func _build_settlement_links() -> void:
 	if not ruins.is_empty():
 		box.add_child(small("Related abandoned or former sites:"))
 		for rm in ruins:
-			var ridx := int(rm["index"])
+			var rkey := String(rm.get("key", ""))
 			box.add_child(link_row(String(rm["name"]), "Ended year %d (%s)" % [int(rm["year_num"]), String(rm["cause_name"])],
-				"Site", func(): select_subject("ruin", ridx, true), ShellTheme.LOSS))
+				"Site", func(): select_subject("ruin", rkey, true), ShellTheme.LOSS))
 
 	# Direct link to its people's lineage.
 	var pid := int(_dossier.get("people", -1))
@@ -702,15 +776,15 @@ func _build_people_links() -> void:
 	if not ruins.is_empty():
 		var rbox := section("Abandoned sites")
 		for rm in ruins.slice(0, 4):
-			var ridx := int(rm["index"])
+			var rkey := String(rm.get("key", ""))
 			rbox.add_child(link_row(String(rm["name"]), "Year %d · %s" % [int(rm["year_num"]), String(rm["cause_name"])],
-				"Site", func(): select_subject("ruin", ridx, true), ShellTheme.LOSS))
+				"Site", func(): select_subject("ruin", rkey, true), ShellTheme.LOSS))
 		if ruins.size() > 4:
 			rbox.add_child(more("more_ruins", "%d more abandoned sites" % (ruins.size() - 4), func(into: Control):
 				for rm in ruins.slice(4):
-					var ridx := int(rm["index"])
+					var rkey := String(rm.get("key", ""))
 					into.add_child(link_row(String(rm["name"]), "Year %d · %s" % [int(rm["year_num"]), String(rm["cause_name"])],
-						"Site", func(): select_subject("ruin", ridx, true), ShellTheme.LOSS))))
+						"Site", func(): select_subject("ruin", rkey, true), ShellTheme.LOSS))))
 
 
 func _branch_row(br: Dictionary) -> Control:
@@ -848,10 +922,10 @@ func _build_browse() -> void:
 		if list.is_empty():
 			box.add_child(small("No abandoned settlements or ruins have been recorded in this world yet." if ruins.is_empty() else "No matching abandoned sites."))
 		for r in list.slice(0, cap):
-			var ridx := int(r["index"])
+			var rkey := String(r.get("key", ""))
 			var sub := "%s · %s · %s" % [String(r["people_name"]), sentence(String(r["cause_name"])), String(r["left"])]
 			box.add_child(link_row(String(r["name"]), sub, "Yr %d" % int(r["year_num"]),
-				func(): select_subject("ruin", ridx, true), ShellTheme.LOSS))
+				func(): select_subject("ruin", rkey, true), ShellTheme.LOSS))
 		if not show_more and list.size() > cap:
 			box.add_child(_show_more_btn(list.size() - cap))
 
@@ -923,10 +997,10 @@ func footer() -> Array[Control]:
 	if not _dossier.is_empty() and _dossier.get("valid", false):
 		out.append(ShellTheme.button("Frame on map", func(): _frame_dossier(_dossier)))
 		if _kind == "settlement" and bool(_dossier.get("alive", true)):
-			var gid := _id
+			var gid := int(_id)
 			out.append(ShellTheme.button("Inspect place", func(): shell.open_place(gid, false, false)))
 		elif _kind == "people" and bool(_dossier.get("alive", true)):
-			var pid := _id
+			var pid := int(_id)
 			out.append(ShellTheme.button("Inspect people", func(): shell.open("people", {"people": pid}, "new")))
 	out.append(ShellTheme.button("Exit Atlas", func(): shell.close(), "QuietButton"))
 	return out

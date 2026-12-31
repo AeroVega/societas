@@ -2928,10 +2928,10 @@ func _select_at(screen_pos: Vector2) -> void:
 		var ruin: Dictionary = society_view.ruin_at(screen_pos)
 		if not ruin.is_empty():
 			if ui.shell.showing() == "atlas":
-				var ridx := _find_ruin_index(ruin)
-				if ridx >= 0:
-					playtest.clicked(screen_pos, dir, "an old site in Atlas (index %d)" % ridx)
-					ui.shell.open_atlas("ruin", ridx)
+				var rkey := String(ruin.get("atlas_key", ""))
+				if rkey != "":
+					playtest.clicked(screen_pos, dir, "an old site in Atlas (%s)" % rkey)
+					ui.shell.open_atlas("ruin", rkey)
 					return
 			playtest.clicked(screen_pos, dir, "an old site (record %d)" % int(ruin["record"]))
 			show_record_chain(int(ruin["record"]))
@@ -2974,13 +2974,3 @@ func _select_at(screen_pos: Vector2) -> void:
 	if ui:
 		ui.show_inspector(true)
 
-
-func _find_ruin_index(ruin: Dictionary) -> int:
-	var marks: Array = state.get("society", {}).get("marks", [])
-	var rcell := int(ruin.get("cell", -1))
-	var ryr := float(ruin.get("years", -1.0))
-	for i in marks.size():
-		var m: Dictionary = marks[i]
-		if int(m.get("cell", -2)) == rcell and absf(float(m.get("years", -99.0)) - ryr) < 0.01:
-			return i
-	return -1
