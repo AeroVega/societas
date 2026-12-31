@@ -82,3 +82,7 @@ Remaining work from the [playtest review](docs/reviews/playtest-2026-12-13.md):
 - Keep the simulation core independent of Godot and covered by native tests.
 - Choose the best design for the evolving game; do not add compatibility work for old builds unless a current need calls for it.
 - Keep open design questions in the design notes and resolve them as the related work approaches.
+
+## Ongoing: measure the game away from the desk
+
+Run reproducible experiments, benchmarks and balancing studies on spare hardware and bring back comparable evidence, never automatic changes to the game. The first loop is described in the [research station](docs/research-station.md).
