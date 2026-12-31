@@ -146,11 +146,50 @@ health.sickness.filth_deaths | people | So far, of everyday filth.
 health.sickness.sick_people_share | share | Of everyone, sickened last year.
 """
 
-SAMPLE = {}
-for _line in _TEXT.strip().splitlines():
-    _path, _unit, _what = (part.strip() for part in _line.split("|", 2))
-    SAMPLE[_path] = (_unit, _what)
+# What a screening work unit (protocol 3) adds: the theoretical frontier, beside what is inhabited. A region or
+# landmass is "open" to a set of footholds when it is within the homeland's own reach (home or strait), or stands
+# on a landmass that chains of straits of at most 100 km join to a foothold. It is a measure of the land, not a
+# rule of migration: it asks nothing of anyone's boats, and nothing in the simulation reads it. A foothold is a
+# landmass with any living group on it, band, camp or village, at a yearly look.
+_SCREEN = """
+expansion.global.regions | regions | Regions anywhere at least a quarter habitable, however they are reached.
+expansion.global.habitable_km2 | km2 | Habitable land anywhere.
+expansion.fixed.regions | regions | Static early reach: regions reachable from the first homeland over straits of at most 100 km.
+expansion.fixed.habitable_km2 | km2 | Habitable land in it.
+expansion.fixed.lived_in | regions | Of those regions, with anyone living there now.
+expansion.fixed.ever | regions | Of those, ever lived in.
+expansion.current.footholds | landmasses | Landmasses with anyone living on them now.
+expansion.current.regions | regions | The frontier today: static reach, and what footholds held now open.
+expansion.current.habitable_km2 | km2 | Habitable land in it.
+expansion.current.lived_in | regions | Of those regions, with anyone living there now.
+expansion.historical.footholds | landmasses | Landmasses anyone has ever lived on.
+expansion.historical.regions | regions | The frontier ever opened: static reach, and what any foothold so far opens.
+expansion.historical.habitable_km2 | km2 | Habitable land in it.
+expansion.historical.ever | regions | Of those regions, ever lived in.
+expansion.inhabited.regions_now | regions | Regions anywhere with anyone living there now.
+expansion.inhabited.regions_ever | regions | Ever lived in, anywhere.
+expansion.inhabited.landmasses_now | landmasses | Landmasses of 10,000 km2 habitable or more with anyone now.
+expansion.inhabited.landmasses_ever | landmasses | Ever lived on.
+expansion.over_split_bar | places | Settled places as crowded as the run's split bar, or more.
+"""
+
+
+def _table(text):
+    out = {}
+    for line in text.strip().splitlines():
+        path, unit, what = (part.strip() for part in line.split("|", 2))
+        out[path] = (unit, what)
+    return out
+
+
+SAMPLE = _table(_TEXT)
+SCREEN = _table(_SCREEN)
 REACH = _REACH
+# A screening history's own milestones, and what the sowing margin holds: at the first yearly look after a
+# place sowed, what its own fields could feed with its crop, over its people (the figure the sowing bar tests).
+SCREEN_MILESTONES = {"farm_tenth": "A tenth of all people live in farming groups",
+                     "farm_nine_tenths": "Nine tenths of all people live in farming groups"}
+MARGIN = ("sowings", "least", "p10", "median")
 
 BROKEN = {
     "in_use": "In use (for coal: burned)",
@@ -225,7 +264,7 @@ def flat(value, at=""):
         yield at, value
 
 
-_EXACT = {tuple(path.split(".")): what for path, what in SAMPLE.items() if "*" not in path}
+_EXACT = {tuple(path.split(".")): what for path, what in (*SAMPLE.items(), *SCREEN.items()) if "*" not in path}
 _WILD = {}
 for _path, _what in SAMPLE.items():
     if "*" in _path:

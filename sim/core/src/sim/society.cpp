@@ -4645,7 +4645,7 @@ void step_season(Ctx &x) {
         TakenLand taken = taken_land(s);  // kept as groups are founded
         for (size_t i = 0; i < n_groups; ++i) {
             Group &g = s.groups[i];
-            if (g.survival.mobile() || to < g.split_look_years || crowding(s, world, g) < people::kSplitCrowding ||
+            if (g.survival.mobile() || to < g.split_look_years || crowding(s, world, g) < world.research_rules().split_crowding ||
                 to - g.last_split_years < people::kSplitCooldownYears || !can_found(g, people::kSplitShare) || stay_and_grow(world, g, to))
                 continue;
             if (can_work_more_land(x, g, taken.cells)) continue;

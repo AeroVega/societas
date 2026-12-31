@@ -500,6 +500,7 @@ void yearly_settlements(Ctx &x) {
     std::vector<size_t> growing;
     for (size_t i = 0; i < s.groups.size(); ++i) {
         const Group &g = s.groups[i];
+        // (Taking another field, not migration: a research experiment's split bar does not move it.)
         if (!needs_land(g, x.now) ||
             crowding(world, g) < people::kSplitCrowding)
             continue;

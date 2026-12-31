@@ -10,6 +10,7 @@
 #include <utility>
 
 #include "societas/sim/coast.h"
+#include "societas/sim/living.h"
 #include "../core/src/sim/society_internal.h"
 
 namespace societas::research {
@@ -78,6 +79,14 @@ const char *broken_name(Broken b) {
 }
 
 // --- The land ---------------------------------------------------------------------------------------
+
+bool Survey::open(const Landmass &l, const std::vector<uint8_t> &open_clusters) const {
+    return l.reach <= Reach::Strait || open_clusters[static_cast<size_t>(l.cluster)];
+}
+
+bool Survey::open(const Region &r, const std::vector<uint8_t> &open_clusters) const {
+    return r.reach <= Reach::Strait || open_clusters[static_cast<size_t>(landmasses[static_cast<size_t>(r.stands_on)].cluster)];
+}
 
 double Survey::water_between(int32_t a, int32_t b) const {
     if (a > b) std::swap(a, b);
@@ -212,9 +221,28 @@ Survey survey_land(const SocietyWorld &world, int home_cell) {
                                                   : Reach::NearShore;
     }
 
-    for (const auto &[c, km2] : fed)
-        by_reach[static_cast<size_t>(world.region_of(c))]
-                [static_cast<size_t>(out.landmasses[static_cast<size_t>(mass[static_cast<size_t>(c)])].reach)] += km2;
+    // Landmasses that chains of straits join, whoever's homeland they are.
+    std::vector<int32_t> root(static_cast<size_t>(most + 1));
+    std::iota(root.begin(), root.end(), 0);
+    const auto top = [&](int32_t i) {
+        while (root[static_cast<size_t>(i)] != i) i = root[static_cast<size_t>(i)] = root[static_cast<size_t>(root[static_cast<size_t>(i)])];
+        return i;
+    };
+    for (const auto &g : out.gaps)
+        if (g[2] <= kStraitKm) root[static_cast<size_t>(top(static_cast<int32_t>(g[0])))] = top(static_cast<int32_t>(g[1]));
+    std::vector<int32_t> named(static_cast<size_t>(most + 1), -1);
+    for (int32_t m = 0; m <= most; ++m) {
+        int32_t &name = named[static_cast<size_t>(top(m))];
+        if (name < 0) name = out.clusters++;
+        out.landmasses[static_cast<size_t>(m)].cluster = name;
+    }
+
+    std::map<std::pair<int32_t, int32_t>, double> by_mass;  // habitable km2 by region and landmass
+    for (const auto &[c, km2] : fed) {
+        const int32_t r = world.region_of(c), m = mass[static_cast<size_t>(c)];
+        by_reach[static_cast<size_t>(r)][static_cast<size_t>(out.landmasses[static_cast<size_t>(m)].reach)] += km2;
+        by_mass[{r, m}] += km2;
+    }
     out.region_index.assign(static_cast<size_t>(regions), -1);
     for (int r = 0; r < regions; ++r) {
         const size_t i = static_cast<size_t>(r);
@@ -227,6 +255,12 @@ Survey survey_land(const SocietyWorld &world, int home_cell) {
         const double whole = world.regions().area(r) * world.radius_km() * world.radius_km();
         reg.counts = habitable[i] >= kRegionHabitable * whole;
         reg.forager_counts = forager[i] >= kRegionHabitable * whole;
+        double most_km2 = 0.0;
+        for (auto it = by_mass.lower_bound({r, 0}); it != by_mass.end() && it->first.first == r; ++it)
+            if (out.landmasses[static_cast<size_t>(it->first.second)].reach == reg.reach && it->second > most_km2) {
+                most_km2 = it->second;
+                reg.stands_on = it->first.second;
+            }
         out.region_index[i] = static_cast<int32_t>(out.regions.size());
         out.regions.push_back(reg);
     }
@@ -311,6 +345,13 @@ void Instruments::observe(const Society &s, const SocietyWorld &world, double ye
             counts_.settled += !was && is;
             counts_.unsettled += was && !is;
             counts_.to_farming += before->way != Way::Farming && g.way == Way::Farming;
+            if (before->way != Way::Farming && g.way == Way::Farming) {
+                // The same fields the sowing bar weighs against the people, with the crop now held.
+                const LandYield &y = caches(world).land(g.cell);
+                sowing_.push_back(static_cast<float>((y.fields * living::field_factor(caches(world), g, g.cell) +
+                                                      y.floodplain * living::flood_factor(caches(world), g, g.cell)) /
+                                                     g.population));
+            }
             counts_.from_farming += before->way == Way::Farming && g.way != Way::Farming;
         } else if (!first) {
             // Founded since the last look. Its parent may have gone the same year: then where it stood before.
@@ -378,6 +419,8 @@ void Instruments::observe(const Society &s, const SocietyWorld &world, double ye
         if (crafts_[i].half < 0.0 && 2 * used[i] >= places) crafts_[i].half = year;
     }
     reached("half_farm", year, 2.0 * farm_people >= people && people > 0.0);
+    if (farm_tenth_ < 0.0 && people > 0.0 && 10.0 * farm_people >= people) farm_tenth_ = year;
+    if (farm_nine_tenths_ < 0.0 && people > 0.0 && 10.0 * farm_people >= 9.0 * people) farm_nine_tenths_ = year;
     reached("half_settled", year, 2.0 * settled_people >= people && people > 0.0);
     reached("people_10k", year, people >= 1e4);
     reached("people_100k", year, people >= 1e5);
@@ -873,6 +916,102 @@ std::string Instruments::health(const Society &s, const SocietyWorld &) const {
                           .num("flux_deaths", s.civics.dead[civic::kFlux]).num("fever_deaths", s.civics.dead[civic::kFever])
                           .num("filth_deaths", s.civics.fouled).num("sick_people_share", share(sick, people), 4).done());
     return member("health", o);
+}
+
+// --- The theoretical frontier ----------------------------------------------------------------------
+
+std::string Instruments::expansion(const Society &s, const SocietyWorld &world) const {
+    std::vector<uint8_t> here(survey_.regions.size(), 0), on(survey_.landmasses.size(), 0);
+    std::vector<uint8_t> now(static_cast<size_t>(survey_.clusters), 0), ever(static_cast<size_t>(survey_.clusters), 0);
+    int over = 0;
+    for (const Group &g : s.groups) {
+        if (!lives(g)) continue;
+        const int32_t r = survey_.region_index[static_cast<size_t>(world.region_of(g.cell))];
+        if (r >= 0) here[static_cast<size_t>(r)] = 1;
+        const int32_t m = world.landmass(g.cell);
+        if (m >= 0) {
+            on[static_cast<size_t>(m)] = 1;
+            now[static_cast<size_t>(survey_.landmasses[static_cast<size_t>(m)].cluster)] = 1;
+        }
+        over += settled(g) && detail::crowding(s, caches(world), g) >= world.research_rules().split_crowding;
+    }
+    int footholds_now = 0, footholds_ever = 0, masses_now = 0, masses_ever = 0;
+    double global_km2 = 0.0, fixed_km2 = 0.0, now_km2 = 0.0, ever_km2 = 0.0;
+    for (size_t i = 0; i < survey_.landmasses.size(); ++i) {
+        const Landmass &l = survey_.landmasses[i];
+        if (l.first_year < 0.0) continue;
+        ++footholds_ever;
+        ever[static_cast<size_t>(l.cluster)] = 1;
+        masses_ever += l.counts();
+    }
+    for (size_t i = 0; i < survey_.landmasses.size(); ++i) {
+        const Landmass &l = survey_.landmasses[i];
+        footholds_now += on[i];
+        masses_now += l.counts() && on[i];
+        global_km2 += l.habitable_km2;
+        fixed_km2 += l.reach <= Reach::Strait ? l.habitable_km2 : 0.0;
+        now_km2 += survey_.open(l, now) ? l.habitable_km2 : 0.0;
+        ever_km2 += survey_.open(l, ever) ? l.habitable_km2 : 0.0;
+    }
+    int global = 0, fixed = 0, fixed_here = 0, fixed_ever = 0, open_now = 0, open_now_here = 0, open_ever = 0, open_ever_ever = 0;
+    int here_n = 0, ever_n = 0;
+    for (size_t i = 0; i < survey_.regions.size(); ++i) {
+        const Region &r = survey_.regions[i];
+        if (!r.counts) continue;
+        const bool lived = r.first_year >= 0.0, in = here[i] != 0;
+        ++global;
+        here_n += in;
+        ever_n += lived;
+        if (r.reach <= Reach::Strait) {
+            ++fixed;
+            fixed_here += in;
+            fixed_ever += lived;
+        }
+        if (survey_.open(r, now)) {
+            ++open_now;
+            open_now_here += in;
+        }
+        if (survey_.open(r, ever)) {
+            ++open_ever;
+            open_ever_ever += lived;
+        }
+    }
+    Object o;
+    o.raw("global", Object().num("regions", global).num("habitable_km2", global_km2).done());
+    o.raw("fixed", Object().num("regions", fixed).num("habitable_km2", fixed_km2).num("lived_in", fixed_here).num("ever", fixed_ever).done());
+    o.raw("current", Object().num("footholds", footholds_now).num("regions", open_now).num("habitable_km2", now_km2)
+                         .num("lived_in", open_now_here).done());
+    o.raw("historical", Object().num("footholds", footholds_ever).num("regions", open_ever).num("habitable_km2", ever_km2)
+                            .num("ever", open_ever_ever).done());
+    o.raw("inhabited", Object().num("regions_now", here_n).num("regions_ever", ever_n).num("landmasses_now", masses_now)
+                           .num("landmasses_ever", masses_ever).done());
+    o.num("over_split_bar", over);
+    return member("expansion", o);
+}
+
+std::string Instruments::screening(const SocietyWorld &) const {
+    // When a region first came within the historical frontier: at once, or with the first foothold that opens it.
+    std::vector<double> cluster_since(static_cast<size_t>(survey_.clusters), -1.0);
+    for (const Landmass &l : survey_.landmasses) {
+        double &since = cluster_since[static_cast<size_t>(l.cluster)];
+        if (l.first_year >= 0.0 && (since < 0.0 || l.first_year < since)) since = l.first_year;
+    }
+    std::string opened;
+    for (const Region &r : survey_.regions) {
+        const double y = r.reach <= Reach::Strait
+                             ? 0.0
+                             : cluster_since[static_cast<size_t>(survey_.landmasses[static_cast<size_t>(r.stands_on)].cluster)];
+        opened += (opened.empty() ? "" : ",") + (y < 0.0 ? std::string("null") : text_of(y, 1));
+    }
+    std::vector<double> margin(sowing_.begin(), sowing_.end());
+    std::sort(margin.begin(), margin.end());
+    const auto of = [&](double q) { return margin.empty() ? std::string("null") : text_of(at(margin, q), 2); };
+    Object o;
+    o.year("farm_tenth", farm_tenth_).year("farm_nine_tenths", farm_nine_tenths_);
+    o.raw("sowing_margin", Object().num("sowings", static_cast<double>(margin.size())).raw("least", of(0.0))
+                               .raw("p10", of(0.1)).raw("median", of(0.5)).done());
+    o.raw("opened", "[" + opened + "]");
+    return o.done();
 }
 
 // --- The history -----------------------------------------------------------------------------------

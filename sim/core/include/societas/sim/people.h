@@ -68,6 +68,7 @@ constexpr double kStartPopulation = 300.0;  // the homeland's bands together
 constexpr int kStartBands = 3;
 constexpr double kStartShareOfLand = 0.85; // of what their land feeds
 constexpr double kMinGroup = 20.0;          // no hardship takes a group below this (an archnid can: sim/legends.h)
+constexpr double kSowPeople = 1.45;         // a village sows once its fields would feed this many times its people
 constexpr double kSplitShare = 0.3;
 constexpr double kSplitCrowding = 1.0;      // a group splits once its people could work more land than they have
 constexpr double kSplitCooldownYears = 10.0;
@@ -102,6 +103,16 @@ constexpr double kGrowthHerding = 0.015;
 constexpr double kStoreYearsHerding = 0.5;
 constexpr double kDryFarmMinMm = 250.0;     // no rain-fed fields below this
 constexpr double kDryFarmFullMm = 450.0;    // full rain-fed fields from this (the grain's own need still applies)
+// The two bars a research experiment may move (docs/research-station.md), and only as far as a declared
+// experiment has studied them. The game never sets them: nothing in the bindings does, they are neither
+// saved nor hashed, and a new or loaded world starts with the game's own.
+struct ResearchRules {
+    double sow_people = kSowPeople;          // the sowing bar of survival_finish
+    double split_crowding = kSplitCrowding;  // how crowded a village is before it sends settlers or a boat out
+    bool valid() const {
+        return sow_people >= kSowPeople && sow_people <= 12.0 && split_crowding >= 0.1 && split_crowding <= kSplitCrowding;
+    }
+};
 }  // namespace people
 
 enum class Way : int32_t { Foraging = 0, Farming = 1, Herding = 2 };

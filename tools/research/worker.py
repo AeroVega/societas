@@ -66,10 +66,13 @@ class Job:
         m, done = self.manifest, done or {}
         metrics = None
         if outcome in protocol.MEASURED:
-            names = ("state_hash", "samples") if m["protocol_version"] == 1 else ("state_hash", "samples", "state_hashes", "history")
+            names = {1: ("state_hash", "samples"), 2: ("state_hash", "samples", "state_hashes", "history"),
+                     3: ("state_hash", "samples", "state_hashes", "history", "rules", "screening")}[m["protocol_version"]]
             metrics = {name: done[name] for name in names}
         campaign = {} if m["protocol_version"] == 1 else {"campaign": m["campaign"]}
         figures = {} if m["protocol_version"] == 1 else {name: done.get(name) for name in protocol.RUN_FIGURES}
+        if m["protocol_version"] == 3:
+            campaign["overrides"] = m["overrides"]
         return protocol.seal({
             **campaign, "protocol_version": m["protocol_version"], "work_unit_id": m["work_unit_id"], "attempt": self.attempt,
             "manifest_sha256": protocol.digest(m), "build": self.build, "experiment": m["experiment"],
@@ -115,8 +118,10 @@ class Job:
                    "--metrics", ",".join(m["metrics"]), "--threads", str(limits["threads"]),
                    "--max-seconds", str(limits["max_runtime_s"]), "--max-memory-mb", str(limits["max_memory_mb"]),
                    "--data", self.data, "--heartbeat"]
-        if m["protocol_version"] == 2:
+        if m["protocol_version"] >= 2:
             command += ["--stop-after-s", str(limits["stop_after_s"]), "--stop-at-memory-mb", str(limits["stop_at_memory_mb"])]
+        if m["protocol_version"] == 3:  # (a runner is one process for one work unit: nothing outlives it)
+            command += ["--sow-people", str(m["overrides"]["sow_people"]), "--split-crowding", str(m["overrides"]["split_crowding"])]
         if self.guard:
             command = self.guard.wrap(command, limits)
         # The verified identity is kept now: if this process dies, its record must still name the build.

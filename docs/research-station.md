@@ -55,10 +55,12 @@ A campaign has its own commands (`py -3.12 tools/research/campaign.py <command>`
 | Command | Does |
 | --- | --- |
 | `keep-build <tachi-worker.tar.gz> <commit> --source "<CI run>"` | Files a CI-built worker bundle under its commit, with the hash of every file. A kept build is never overwritten. |
+| `keep-local <commit>` | The same for this machine's own build of the runner, in `builds/<commit>.<platform>`, once the runner says it is built from that commit with nothing uncommitted. |
 | `deploy <commit>` | Copies a kept build to `tachi-research/builds/<commit>/`, compares every hash there and asks the runner who it is. |
 | `declare <plan.json>` | Writes the campaign's manifest. It cannot be changed afterwards: a changed plan is a new campaign. |
 | `run <id> --worker ssh` | Runs what is left of it. Run it again to go on where it stopped. |
 | `status <id>`, `verify <id>` | Each unit's state; every manifest, result and checksum checked again from disk. |
+| `seal <id>` | Once every unit is settled, writes `seal.json`: each result's outcome, checksum, state hash and effective rules. Never written over; `verify` holds the results to it. |
 | `export <id>` | `units.csv`, `samples.csv`, `milestones.csv`, `practices.csv`, `regions.csv`, `figures.csv` (what each figure is) and `results.json`. |
 
 `py -3.12 tools/research/report.py <id> --findings <findings.json>` writes the page and the exports beside it.
@@ -120,6 +122,31 @@ Version 1 still works and is unchanged. A version 2 work unit runs `civilization
 A **campaign** is a plan (`tools/research/campaigns/*.json`) that `declare` turns into a manifest in the queue's `campaigns/<id>/`. The manifest pins the question, the owner's design direction, the rules commit, the build and the hash of each of its files, the world settings, limits, seeds, arms, the definition of every figure, the proposed targets, the earlier evidence and the stop rules. `declare` refuses a build whose simulation (`sim/core`, `extern`, `tools/webgen.py`, the land data) differs from the rules commit's. The work units follow from the manifest, always the same and in the same order.
 
 `run` goes on past a unit that completed, was censored, or failed at its own time or memory limit: those are findings, and all are reported. **Anything else stops the campaign**: a thermal stop, a refusal, a lost worker, a crash, a result that does not check out, another runner file. It never retries and never clears a latch. `log.jsonl` beside the manifest keeps what happened when.
+
+## Protocol version 3 and screening campaigns
+
+A version 3 work unit runs `farming_migration_screen`: a version 2 run with two of the game's numbers changed for that run alone, and more measured. It adds:
+
+- `overrides`, with exactly these two keys. Anything else is refused by the protocol and again by the runner:
+
+| Override | The game's value | Allowed | What it is in the code |
+| --- | --- | --- | --- |
+| `sow_people` | 1.45 | 1.45 to 12 | The sowing rule in `survival.cpp`: a village sows only if its fields would feed this many times its people (and it passes the rule's other tests). |
+| `split_crowding` | 1.0 | 0.1 to 1.0 | `people::kSplitCrowding` in the three places that send settlers out: an ordinary split, a pioneer party and a boat. **Not** the fourth place that reads the constant, field take-up in `yearly_settlements`, which is not migration and stays at 1.0. |
+
+- The values live in the world (`SocietyWorld::set_research_rules`), start at the game's own for every new or loaded world, are never saved or hashed, and nothing in the game or its bindings sets them. The runner reports the rules it read back from the world, and a result whose rules differ from the manifest's is refused.
+- The metric `expansion`, and a `screening` block: the years a tenth and nine tenths of people farm, how far above the sowing bar each first sowing was, and the year each region of the history came within reach.
+
+**Reach, three ways.** `exploration` keeps the baseline's *static* reach: from the first people's landmass, over straits of at most 100 km. `expansion` adds, and never changes a movement rule:
+
+- *fixed*: that same static reach, with who lives there now and who ever has;
+- *current*: the frontier today. Every landmass with anyone living on it now opens itself and every landmass that chains of straits join to it, besides the fixed reach;
+- *historical*: the same for every landmass anyone has ever lived on;
+- *inhabited* (where people are) and *global* (all habitable land, however it is reached).
+
+At 112 km cells a strait of 100 km or less only partly resolves: two shores show as apart only if whole cells of sea lie between them.
+
+A **screening campaign** is a plan with `predeclared` (factors, measures, guardrails and the rules for choosing what to look at again, written before any result) and `control_reference`. It must hold the unchanged control for every seed, and runs seed by seed with the control first. Seeds 2001 to 2012 are refused in any campaign. [The first one](sprints/farming-migration-screening.md) studied farming and migration.
 
 ## Measurements
 
