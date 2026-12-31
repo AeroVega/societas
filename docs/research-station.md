@@ -2,7 +2,7 @@
 
 A private system that runs reproducible Societas experiments away from the desk and brings the measurements back. **Laconia** (the Windows development machine) keeps the queue, the manifests and the results. **Tachi** (an Ubuntu x86-64 laptop, reached with `ssh tachi`) is disposable compute. There is one worker and one job in flight.
 
-**State:** commissioned on Tachi on December 30, 2026 ([record](#commissioning-record)). The first campaign, [the baseline](sprints/research-baseline.md), has run. Tachi is left idle, with Folding@home stopped; nothing runs there unless someone dispatches a job.
+**State:** commissioned on Tachi on December 30, 2026 ([record](#commissioning-record)). [The baseline](sprints/research-baseline.md) and [the farming and migration screen](sprints/farming-migration-screening.md) have run. Tachi is left idle, with Folding@home stopped; nothing runs there unless someone dispatches a job.
 
 ## Parts
 
@@ -145,6 +145,8 @@ A version 3 work unit runs `farming_migration_screen`: a version 2 run with two 
 - *inhabited* (where people are) and *global* (all habitable land, however it is reached).
 
 At 112 km cells a strait of 100 km or less only partly resolves: two shores show as apart only if whole cells of sea lie between them.
+
+`screening.py` (`choose`, `plan`, `report`) judges each arm against its own control by the screen's declared rules, writes the next stages' plans from them and builds the report.
 
 A **screening campaign** is a plan with `predeclared` (factors, measures, guardrails and the rules for choosing what to look at again, written before any result) and `control_reference`. It must hold the unchanged control for every seed, and runs seed by seed with the control first. Seeds 2001 to 2012 are refused in any campaign. [The first one](sprints/farming-migration-screening.md) studied farming and migration.
 
@@ -304,4 +306,4 @@ CI runs them on Windows and Linux, with stand-in sensors. The guard and the syst
 
 ## Next
 
-The owner reads [the baseline](sprints/research-baseline.md) and decides which outcomes make a better history. Until then nothing is tuned and no experiment runs.
+The owner reads [the screen](sprints/farming-migration-screening.md) and chooses a direction. Until then nothing is tuned, no candidate is adopted and no further campaign runs.

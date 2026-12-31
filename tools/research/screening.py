@@ -594,7 +594,7 @@ class Page:
         if g:
             rows = []
             for name, v in g.items():
-                by = "; ".join(f"{k}: A {'holds' if m['a']['repeats'] else 'fails'} ({show(m['a']['diff'], MEASURES[k][1], True)}, {m['a']['better']}/{m['a']['n']}), "
+                by = "; ".join(f"{MEASURES[k][0]}: A {'holds' if m['a']['repeats'] else 'fails'} ({show(m['a']['diff'], MEASURES[k][1], True)}, {m['a']['better']}/{m['a']['n']}), "
                                f"B {'holds' if m['b']['repeats'] else 'fails'} ({show(m['b']['diff'], MEASURES[k][1], True)}, {m['b']['better']}/{m['b']['n']})"
                                for k, m in v["measures"].items()) or "no primary measure moved by the threshold in the screen"
                 rows.append([name, by, f"{v['guard_a'][0]} of {v['guard_a'][1]}; {v['guard_b'][0]} of {v['guard_b'][1]}",
@@ -602,7 +602,7 @@ class Page:
             out.append("<h3>Who goes to the game's own planet</h3>" + f.table(["Arm", "Repeatability", "Within guardrails, A; B", "Verdict"], rows))
         t = self.funnel.get("transfer")
         if t:
-            rows = [[name, k, show(m["screen"], MEASURES[k][1], True), show(m["diff"], MEASURES[k][1], True), f"{m['better']} of {m['n']}",
+            rows = [[name, MEASURES[k][0], show(m["screen"], MEASURES[k][1], True), show(m["diff"], MEASURES[k][1], True), f"{m['better']} of {m['n']}",
                      f"{v['guard'][0]} of {v['guard'][1]}", "transfers" if v["transfers"][k] else "does not transfer"]
                     for name, v in t.items() for k, m in v["measures"].items()]
             out.append("<h3>Whether it carries to Level 8</h3>" + f.table(["Arm", "Measure", "Level 6 screen", "Level 8", "Seeds better", "Within guardrails", "Verdict"], rows, (2, 3)))
@@ -618,9 +618,11 @@ class Page:
         for k in PRIMARY:
             def order(stage, k=k):
                 sign = -1 if MEASURES[k][2] == "lower" else 1
-                value = {n: stage.summary(n, k)["diff"] for n in names}
-                return " > ".join(f"{n} ({show(value[n], MEASURES[k][1], True)})" for n in
-                                  sorted(names, key=lambda n: -math.inf if value[n] is None else -sign * value[n]))
+                tied = {}  # arms whose figure reads the same are not put in an order
+                for n in names:
+                    d = stage.summary(n, k)["diff"]
+                    tied.setdefault((-math.inf if d is None else sign * d, show(d, MEASURES[k][1], True)), []).append(n)
+                return " > ".join(f"{' = '.join(tied[key])} ({key[1]})" for key in sorted(tied, key=lambda key: -key[0]))
             rows.append([MEASURES[k][0], order(self.screen), order(full)])
         return "<h3>Order of the arms</h3>" + f.table(["Measure", "Level 6 screen", "Level 8"], rows)
 

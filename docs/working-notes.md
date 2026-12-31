@@ -141,6 +141,13 @@ Traps that have each cost someone a wasted round of work, for anyone changing or
 - The "Steered weather: turning a storm" test is pinned to seed 7's history and fails after almost any rule change. Re-pin the village and say what the storm now does.
 - Editing the game's sources while a build runs can give a test binary that matches neither state. Wait for the build step.
 
+## Research campaigns
+
+- **One coordinator per queue:** a second `campaign.py run` is refused while one is running. Run a Tachi stage and a Laconia stage one after the other.
+- **A branch's Tachi worker:** CI builds the branch head, so push the commit the plan names, start `ci.yml` by hand, and only then push later commits. `keep-local` needs a clean checkout of that same commit.
+- **A report reads numbers out of the source** (`tools/research/parameters.py`): naming or moving a literal it lists breaks the research tests until the inventory follows.
+- **A Level 6 screen misleads about side effects:** screen-1 got the direction of a migration change right and missed a fourfold population growth at Level 8.
+
 ## Comparing two builds
 
 - Benchmark world hashes and target speeds must match. Wall-clock runs reach different years, so compare authoritative state in the fixed-year replay instead. A long frame crossing the warmup boundary can have empty phase counters. Keep its full wall time and leave attribution open.

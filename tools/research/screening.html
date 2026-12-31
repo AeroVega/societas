@@ -36,6 +36,7 @@ document.addEventListener("pointermove", e => { const t = e.target.closest && e.
 const median = a => { if (!a.length) return null; const s = [...a].sort((x, y) => x - y), m = (s.length - 1) / 2; return (s[Math.floor(m)] + s[Math.ceil(m)]) / 2; };
 const num = (v, unit, diff) => {
   if (v === null || v === undefined) return "–";
+  if (v === 0) return unit === "share" ? (diff ? "0" : "0%") : "0";
   const sign = diff && v > 0 ? "+" : "";
   if (unit === "share") return sign + (v * 100).toFixed(Math.abs(v) < .1 ? 1 : 0) + (diff ? " pts" : "%");
   const a = Math.abs(v);
@@ -115,7 +116,7 @@ function draw(i, key, year) {
     spots.push([x, y, (lived ? `First lived in year ${first}. ` : "Not lived in. ") + (near ? "Within early reach of the homeland." : open ? `Beyond early reach; opened by a foothold in year ${opened}.` : "Beyond early reach.")]);
   }
   canvas.spots = spots;
-  $("msay" + i).textContent = `Year ${year}: ${tally.lived} regions lived in; ${tally.fixedLived} of ${tally.fixed} within early reach; ${tally.opened} more opened by footholds.` + (m.to < year ? ` Measured only to year ${m.to}.` : "");
+  $("msay" + i).textContent = `By year ${year}: ${tally.lived} regions ever lived in; ${tally.fixedLived} of ${tally.fixed} within early reach; ${tally.opened} more opened by footholds.` + (m.to < year ? ` Measured only to year ${m.to}.` : "");
 }
 function maps() {
   const stage = $("mstage").value, seed = $("mseed").value, arm = $("marm").value, year = +$("myear").value;

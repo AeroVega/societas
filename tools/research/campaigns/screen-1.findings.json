@@ -1,0 +1,71 @@
+{
+ "title": "Farming, migration and the screening funnel",
+ "under": "{total} runs of screen-1, retest-1, laconia-1 and full-1, on Tachi and Laconia, December 30 and 31, 2026. Nothing in the game was changed.",
+ "lead": "**Neither number delays farming.** Half of all people still farm by year {{screen | f12-m10 | half_farm | arm}} with the sowing bar at 12 times. A lower split bar does spread villages wider by year 500, and that carried to the game's own planet. There it also brought side effects the coarse planet did not show. Simple tuning is not enough for the history you described.",
+ "tiles": [
+  {"value": "year {{full | f145-m10 | half_farm | arm}}", "says": "Half of all people farm. The same in every arm, at every stage"},
+  {"value": "{{full | f145-m10 | reach_500 | diff}}", "says": "Nearby land lived in by year 500 with split 0.1, Level 8, median of 6 worlds"},
+  {"value": "{{full | f145-m10 | population_500 | arm}}", "says": "People at year 500 on those runs, against {{full | f145-m10 | population_500 | control}} in their controls"},
+  {"value": "{{full | f145-m10 | mobile_200 | arm}}", "says": "Still in bands and camps at year 200, against {{full | f145-m10 | mobile_200 | control}}"}
+ ],
+ "answer": [
+  "**The farming bar is nearly inert.** A village sows in its first lean season after wintering, once it holds a crop and enough stored food, if its fields could feed 1.45 times its people. At a village's first sowing its fields could usually feed it many times over, so asking for 3, 6 or 12 times changes almost nothing. Arms that differ only in the farming bar give the same result on every primary measure.",
+  "**The split bar spreads people, late.** With settlers leaving at a tenth of full (0.1), land within early reach lived in by year 500 rose by {{screen | f145-m10 | reach_500 | diff}} on the six screening worlds, {{retest | f145-m10 | reach_500 | diff}} on 24 others, {{laconia | f145-m10 | reach_500 | diff}} on Laconia and {{full | f145-m10 | reach_500 | diff}} at full resolution. Nothing about when farming spreads moved, so this is not broader habitation before farming. It is farming villages spreading sooner.",
+  "**No value here is a recommendation to adopt.** Whether wider spread is worth a much larger, more farming-heavy world by year 500 is your call."
+ ],
+ "parameters": [
+  "Both values are research-only. A world starts with the game's own, never saves them, and nothing in the game can set them. The control arm repeats baseline-1's state hashes on Tachi, seed for seed.",
+  "`kSplitCrowding` is also read where a crowded place takes another field. That is not migration, so it stayed at 1.0. Adopting a split value by editing the constant would move both."
+ ],
+ "screen": [
+  "Six worlds, sixteen arms, year 500, Level 6. Each arm is set against the control of the same world. The three heatmaps are the measures the plan named as primary.",
+  "Year 200 barely moved on the coarse planet: split 0.1 changed it in {{screen | f145-m10 | reach_200 | better}} worlds, and the median paired difference is {{screen | f145-m10 | reach_200 | diff}}."
+ ],
+ "tradeoffs": [
+  "What moved besides reach, at split 0.1 on the coarse planet: more regions lived in ({{screen | f145-m10 | inhabited_500 | diff}} at year 500), more settled places ({{screen | f145-m10 | villages_500 | diff}}), less of everyone in one place ({{screen | f145-m10 | largest_share_500 | diff}}), and {{screen | f145-m10 | cpu_s | diff}} seconds more processor time on a {{screen | f145-m10 | cpu_s | control}} second run."
+ ],
+ "pairs": ["One dot for each world. A wide row means the arm helps some worlds much more than others."],
+ "trajectories": ["The grid is the design: the sowing bar down, the split bar across. In the farming figure every panel looks alike, which is the finding."],
+ "shape": [
+  "An arm that delayed farming would move the year a tenth farm, half farm and nine tenths farm together. An arm that changed the shape of the transition would widen the gap between a tenth and nine tenths. No arm did either: in the median world all three fall in the first few years, with or without the change."
+ ],
+ "maps": [
+  "Three kinds of land are drawn apart: lived in; within early reach of the homeland (connected land and straits up to 100 km) but not lived in; and opened by a foothold across wider water but not lived in. The last is a measurement only. No movement rule changed.",
+  "**World 7**, at full resolution under the game's own rules, has an early reach of only 5 regions of 1,962. By year 500 its footholds across the ocean had widened the frontier to 1,069 regions, with 15 lived in, and by year 750, 64 were lived in. The static measure alone would call that world full.",
+  "**World 110** under the game's own rules has 1,927 of 2,016 regions within early reach of home. Footholds add nothing to speak of, and by year 850 only 20 regions were lived in. Its land is open and unused."
+ ],
+ "retest": ["The same arms and their control on seeds 101 to 124."],
+ "laconia": ["Windows against its own controls. The direction and size of the change agree with Tachi. The state hashes of the two platforms are not expected to match."],
+ "full": [
+  "The game's own planet, six worlds. The year-500 gain holds. Two things differ from the coarse planet. Early reach also rose here ({{full | f145-m10 | reach_200 | diff}} at year 200, against none at Level 6). And the median population at year 500 went from {{full | f145-m10 | population_500 | control}} to {{full | f145-m10 | population_500 | arm}}. Level 6 did not predict that: there it went from {{screen | f145-m10 | population_500 | control}} to {{screen | f145-m10 | population_500 | arm}}.",
+  "The share of people in bands and camps at year 200 fell from {{full | f145-m10 | mobile_200 | control}} to {{full | f145-m10 | mobile_200 | arm}}, and farming rose to {{full | f145-m10 | farming_200 | arm}}. Both go against the history you described."
+ ],
+ "funnel": [
+  "The rules in the screen's manifest picked the shortlist, the contrast and who graduated. The three shortlisted arms share the split bar of 0.1 and give almost the same histories, so the funnel tested one setting thoroughly and says little about 0.25 or 0.5. That is a weakness of the rule: it counted arms as different if any state hash differed.",
+  "The contrast, `f6-m100`, changes only the farming bar. Its median difference was zero on every primary measure at every stage."
+ ],
+ "platforms": [
+  "Tachi and Laconia give different histories for the same seed, because the two C libraries round differently. They agree on direction: {{screen | f145-m10 | reach_500 | better}} worlds better on Tachi, {{laconia | f145-m10 | reach_500 | better}} on Laconia."
+ ],
+ "cost": ["Every job completed; none was censored, refused or interrupted. Tachi's hottest reading stayed far below its 80 °C stop. Laconia has no thermal guard and reports no temperature."],
+ "limits": [
+  "Only split 0.1 went past the screen, in three arms that are one setting in effect. 0.25 and 0.5 have six coarse worlds each and nothing more.",
+  "Level 8 is six worlds to year 500. The twelve held-back seeds, 2001 to 2012, were not run.",
+  "Level 6 cells are about 112 km across. Straits of 100 km or less only partly resolve, and crowding means much more people per cell than at Level 8. Level 6 got the direction of reach right and missed the growth in population and the loss of mobile life.",
+  "Reach counts regions about 220 km across that anyone has lived in, not how many people live there.",
+  "Laconia's runs have no thermal guard and were on a desktop in use, so their processor times are rougher than Tachi's.",
+  "No target range is approved, and nothing here ranks arms by a combined score."
+ ],
+ "next": [
+  "Change the structure, one rule at a time, as research-only switches judged by the same funnel. Check Level 8 earlier, because Level 6 misjudged the side effects."
+ ],
+ "next_list": [
+  "**Gradual farming uptake.** Today a village changes its whole way of life in one step. Let fields be a share of its food that grows over years, with their own labour and risk, so that a village can gather and sow for generations. Read: the year half farm, and the years from a tenth to nine tenths.",
+  "**Mobile-band fission.** Bands never split: settlers and pioneers leave only villages, and most people are settled within a few years. Let a band divide and move on before anyone settles. Read: nearby land lived in at years 50 and 200, and the share still mobile.",
+  "**Then the split bar again.** With those two in place, try 0.5 and 0.25 at Level 8, watching population and the mobile share.",
+  "Do not adopt split 0.1 on its own."
+ ],
+ "evidence": [
+  "Every result and checksum was checked again before this page was written, and each campaign is sealed. The raw validated CSV and JSON are beside this file: one folder a campaign, `paired.csv` with every paired difference, and `funnel.json` with the rules' verdicts."
+ ]
+}
