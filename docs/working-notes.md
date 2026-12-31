@@ -26,6 +26,8 @@ Traps that have each cost someone a wasted round of work, for anyone changing or
 - A new sound (`.ogg`, `.wav`) needs two runs of `--import` before a script that preloads it compiles: the first one meets the script before the sound.
 - For an isolated standalone session use `tools/export-playtest.ps1 -NewGameOnly`. Keep `override.cfg` beside the executable. Its profile is in `%APPDATA%\SocietasNewGamePlaytest` and survives re-export. For a second clean run copy the folder and change the custom directory name in the copy before launch.
 
+- A new industrial or other civic model must be in `PLINTH_FAMILIES` (places_view.gd), or a hall on a gentle slope is silently not drawn.
+
 ## Native tests
 
 - **Linux drifts from Windows:** the same seed gives a slightly different history there (research station, "Measured differences"). A new test that follows one seed's exact history can pass on Windows and fail the Linux job: test the rule instead, or add the test's name to `tools/linux-skipped-tests.txt`.
@@ -75,6 +77,8 @@ Traps that have each cost someone a wasted round of work, for anyone changing or
 - Build scroll lists with `ShellTheme.scroller()`. A `ScrollContainer` that shows and hides its bar changes its own width, which re-wraps its labels, which report their height a step late: at one height the bar and the text chase each other inside a single frame until the message queue fills and Godot dies with signal 11. It happened on loading a save with the World panel open. The dump counts over a million calls on freed objects and names no script; counting each control's layout signals from a driver script (`sort_children`, `resized`) showed the loop.
 
 ## Changing the simulation
+
+- A material chain can be dead long before the rule you wrote: check with the lifeways probe that villages really dig, ship and use a good (Phase 8 found no metal in use on any seed). A trade want reaches a producer only for the goods in `heard_goods` (economy.cpp).
 
 - A salt source, access to it and salt in store are separate. Pre-society endowments and the land editor set the source flag. The economy works salt in the home or adjacent districts (with a separate basin rule), even when a community's territory reaches farther. Season cargo totals must add land, sea and river columns. Local access today can differ from what the last completed season recorded.
 

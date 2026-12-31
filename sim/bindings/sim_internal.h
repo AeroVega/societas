@@ -455,6 +455,7 @@ struct TradeRouteSummary {
     double closed_years = -1.0;
     std::string closed_why;
     bool carts = false;  // Capabilities You Can See: both ends cart their loads (the wheel)
+    bool rail = false;   // a line with trains runs between these two neighbours: no wagons on it
 };
 
 // Simulation indices stay in cells and modes. Only the drawn path is denser.

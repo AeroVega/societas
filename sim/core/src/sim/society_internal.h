@@ -317,6 +317,8 @@ double keeper_want(const Group &g);                         // the keepers its p
 double teaching_strength(const Group &g);                   // how well it teaches, 0 to 1
 void yearly_keepers(Ctx &x);                                // keepers trained, and lost to hungry years
 void yearly_civic(Ctx &x);                                  // water, works, machines and sickness (civic.cpp)
+void works_season(Ctx &x, Group &g);                        // what its workshops and engines do (industry.cpp)
+void yearly_industry(Ctx &x);                               // what is built, mended and lost (industry.cpp)
 void seasonal_credit(Ctx &x);                               // loans given, repaid and broken (counting.cpp)
 double granary_spoil(const Group &g);                      // grain's spoiling, relative
 double drying_spoil(const Group &g);                       // fresh fish's spoiling, relative

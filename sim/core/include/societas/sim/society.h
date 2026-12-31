@@ -427,7 +427,7 @@ public:
     // Hold one immutable ore map for the parallel pass, between edits.
     // Only the river cover varies with this season's flow.
     auto outcrop_reader() {
-        return [this, map = ore_rule_ == 1 ? ore_map() : nullptr](int cell, double flow) {
+        return [this, map = ore_rule_ >= 1 ? ore_map() : nullptr](int cell, double flow) {
             return read_outcrop(cell, flow, map.get());
         };
     }
@@ -685,7 +685,9 @@ private:
         return crossing_days_.get(static_cast<size_t>(cell), [&] { return crossing_days(cell, crossing_kind(cell, services_)); });
     }
     std::map<int, double> overburden_;
-    int ore_rule_ = 1;  // 0: legacy 155 km cube hash, 1: geological provinces
+    int ore_rule_ = 2;  // 0: legacy 155 km cube hash, 1: geological provinces, 2: and beds deep enough for districts
+    // Phase 8: what ore_rule 2 holds, against rule 1 (sized for villages of hundreds, emptied in years by districts).
+    static constexpr double kDeepBeds = 40.0, kDeepBog = 10.0;
     struct OreCell {
         int8_t good = -1;
         int8_t sign_kind = -1;
@@ -1139,7 +1141,7 @@ struct Society {
         uint8_t stage = 0;  // 0: fresh, 1: deepening shafts told, 2: exhausted told
     };
     std::vector<OreDrawn> ore_drawn;
-    uint8_t ore_rule = 1;   // 0: legacy 155 km cube hash (pre-v60 saves), 1: geological provinces
+    uint8_t ore_rule = 2;   // 0: legacy 155 km cube hash (pre-v60 saves), 1: geological provinces, 2: deeper beds (v70)
     std::vector<Group> groups;
     int32_t next_group = 0;
     double known_km = eon::kHomelandRadiusKm;  // the known disc round the homeland (to people::kMaxKnownKm)
@@ -1202,6 +1204,7 @@ struct Society {
     wonders::State wonders;  // Legendary biomes (save version 67)
     counting::Accounts accounts;  // technology web Phase 6: who owes whom (save version 68)
     civic::State civics;          // Phase 7: sicknesses and their courses (save version 69)
+    industry::State industry;     // Phase 8: lines laid and what has been told (save version 70)
     storm_lore::State stormlore;  // Great storms (save version 65): what they did, and what people know of them
     void save_storms(ByteWriter &w) const { stormlore.save(w); }
     int32_t next_myth = 0;

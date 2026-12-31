@@ -2384,6 +2384,9 @@ Dictionary SimCore::prepare_trade_view(double now_years, double shown_closed_yea
         {
             const core::Group *ga = so.group(r.from), *gb = so.group(r.to);
             rs.carts = ga && gb && ga->culture.uses(core::culture::kWheel) && gb->culture.uses(core::culture::kWheel);
+            const int32_t lo = std::min(r.from, r.to), hi = std::max(r.from, r.to);
+            for (const core::industry::Rail &line : so.industry.rails)
+                rs.rail = rs.rail || (line.running && line.a == lo && line.b == hi);
         }
         rs.from_port = r.from;
         rs.to_port = r.to;
@@ -3763,12 +3766,13 @@ PackedInt32Array SimCore::step_trade_traffic(
         if (dots_full && near_km > wagon_far_max) continue;
 
         int pair_wagons = 0;
-        const bool want_wagons = has_wagons && !wagons_full && near_km <= wagon_far_max;
-        if (!want_wagons && dots_full) continue;
+        const bool want_wagons_here = has_wagons && !wagons_full && near_km <= wagon_far_max;
+        if (!want_wagons_here && dots_full) continue;
 
         for (uint32_t ri = p.route_begin; ri < p.route_end; ++ri) {
             const TradeRouteSummary &r = data->routes[ri];
             if (!r.open) continue;
+            const bool want_wagons = want_wagons_here && !r.rail;  // (its loads go by train: industry_view.gd)
             if ((!want_wagons || pair_wagons >= kDotsMax) && (!show_dots || static_cast<int>(dots.size()) >= kDotsMax))
                 break;
             if (pair_wagons + wagons0.size() + wagons1.size() >= kDotsMax * 2 && dots.size() >= kDotsMax)

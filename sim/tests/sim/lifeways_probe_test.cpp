@@ -177,6 +177,46 @@ void report(const Simulation &sim, double year, double seconds) {
                     100.0 * short_of / n, 100.0 * foul / n, 100.0 * mill_w / n, 100.0 * mill_a / n, hot, lifted, pumped, shut, big[0],
                     so.civics.dead[0], places[0], big[1], so.civics.dead[1], places[1], so.civics.fouled);
     }
+    if (std::getenv("PROBE_INDUSTRY")) {  // workshops, engines, lines and who buys from whom
+        const Society &so = sim.society();
+        int open = 0, working = 0, idle[7] = {}, engines = 0, fleets = 0, iron_way = 0, cloth_way = 0, drive[4] = {}, running = 0, iron_used = 0;
+        double made = 0.0, hands = 0.0, pop = 0.0, coal = 0.0;
+        for (const Group &g : so.groups) {
+            pop += g.population;
+            iron_used += g.culture.uses(culture::kIronWork);
+            coal += g.econ.last.used[economy::kCoal];
+            if (g.works.engines > 0.0f) ++engines;
+            if (g.works.fleet > 0.0f) ++fleets;
+            if (!g.works.open()) continue;
+            ++open;
+            working += g.works.made_last > 0.0f;
+            ++idle[static_cast<int>(g.works.idle)];
+            ++drive[static_cast<int>(g.works.drive)];
+            (g.works.recipe == industry::Recipe::Iron ? iron_way : cloth_way) += 1;
+            made += g.works.made_last;
+            hands += g.works.hands;
+        }
+        double line_cells = 0.0, line_load = 0.0;
+        for (const industry::Rail &r : so.industry.rails) {
+            running += r.running;
+            line_cells += r.cells;
+            line_load += r.carried_last;
+        }
+        double ware_routes = 0.0, ware_arrived = 0.0, iron_arrived = 0.0;
+        for (const Route &r : so.routes) {
+            if (r.arrived_last <= 0.0) continue;
+            if (r.good == economy::kWares) ware_routes += 1.0, ware_arrived += r.arrived_last;
+            if (r.good == economy::kIron) iron_arrived += r.arrived_last;
+        }
+        std::printf("        industry: pop %.0f villages %zu ironworking %d | workshops %d (%d made; iron %d cloth %d; hand/water/wind/steam %d/%d/%d/%d; "
+                    "idle work/material/fuel/hands/demand/upkeep %d/%d/%d/%d/%d/%d) hands %.0f made %.0f\n",
+                    pop, so.groups.size(), iron_used, open, working, iron_way, cloth_way, drive[0], drive[1], drive[2], drive[3], idle[0], idle[1],
+                    idle[2], idle[3], idle[4], idle[5], hands, made);
+        std::printf("        engines %d fleets %d lines %zu (%d running, %.0f cells, %.0f carried) ware routes %.0f carrying %.0f, iron carried %.0f, "
+                    "coal used %.0f, all wares %.0f\n",
+                    engines, fleets, so.industry.rails.size(), running, line_cells, line_load, ware_routes, ware_arrived, iron_arrived, coal,
+                    so.industry.wares_made);
+    }
     if (std::getenv("PROBE_CIVIC")) {  // example villages for captures and playtests, by id
         const Society &so = sim.society();
         const auto show = [&](const char *what, auto fits) {
@@ -301,10 +341,11 @@ TEST_CASE("lifeways probe: how a planet's peoples live, part and meet (diagnosti
                 std::fclose(fp);
             }
         }
-        return;
+        if (!std::getenv("PROBE_CONTINUE")) return;
+    } else {
+        REQUIRE(sim.create(cfg, error));
+        sim.apply(Command::of(CommandType::Commit));
     }
-    REQUIRE(sim.create(cfg, error));
-    sim.apply(Command::of(CommandType::Commit));
     REQUIRE(sim.locked());
     sim.apply(Command::set_attention(static_cast<int32_t>(Attention::Never)));
     sim.apply(Command::set_speed(society::kLastSpeedIndex));

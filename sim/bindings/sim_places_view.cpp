@@ -2013,7 +2013,7 @@ Dictionary SimCore::places_diff(const String &geo_key, const Vector3 &focus, dou
             if (shown[p]) core::fnv1a(gh, &p, sizeof(p));
         core::fnv1a(gh, &res_count, sizeof(res_count));
         core::fnv1a(gh, &g.roles, sizeof(g.roles));
-        const uint32_t civics = core::civic::seen(g, s.era_years);
+        const uint32_t civics = core::civic::seen(g, s.era_years) | core::industry::seen(g);
         core::fnv1a(gh, &civics, sizeof(civics));
 
         // Style sig from snap->people_looks

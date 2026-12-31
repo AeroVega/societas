@@ -112,8 +112,17 @@ enum Practice : int32_t {
     kWindmill = 40,
     kFurnaces = 41,
     kPumps = 42,
+    // Phase 8: industry and networks (sim/industry.h).
+    kWorkshops = 43,     // many hands making one thing for others
+    kWaterForges = 44,
+    kBlastFurnaces = 45,
+    kMachineTools = 46,
+    kStandardParts = 47,
+    kSteamEngines = 48,
+    kRailways = 49,
+    kSteamships = 50,
 };
-constexpr int kPractices = 43;
+constexpr int kPractices = 51;
 constexpr int kFirstPractices = 5;   // the practices saved in the village body since save version 14
 constexpr int kOldPractices = 14;    // and up to here, in the appendix since save version 32
 // A set of practices. It grows with the web, so no mask sets a limit on it. (Annal::practice is a byte with

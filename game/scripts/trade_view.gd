@@ -21,7 +21,7 @@ extends Node3D
 const GOOD_COLOURS := [Color(0.97, 0.80, 0.36), Color(0.80, 0.56, 0.38), Color(0.56, 0.80, 0.96), Color(0.78, 0.76, 0.86),
 	Color(0.47, 0.72, 0.36), Color(0.78, 0.92, 0.46), Color("bc7751"), Color("a04b32"), Color("efe8c9"),
 	Color("7586a2"), Color("c6d6ec"), Color("ffc451"), Color("494546"), Color("e8dc43"), Color("f2ead8"), Color(0.7, 0.7, 0.7),
-	Color("adb6bf"), Color("4a3d5c"), Color("4c688a")]
+	Color("adb6bf"), Color("4a3d5c"), Color("4c688a"), Color("8fd6c4"), Color("c9713f")]
 const SEA := Color(0.80, 0.92, 1.0)
 const SICK_RETURN := 20  # sim living.h kSickReturn: years after which a sickness that died out can strike again
 const CLOSED := Color(0.75, 0.70, 0.66)
@@ -825,7 +825,7 @@ static func place_short(g: Dictionary) -> String:
 
 
 static func route_info(p: Dictionary, groups: Dictionary, so: Dictionary) -> Dictionary:
-	var goods: PackedStringArray = so.get("goods", PackedStringArray(["grain", "livestock", "fish", "salt", "timber", "fiber", "copper", "iron", "guano", "lead", "silver", "gold", "coal", "sulfur", "wool", "wild food", "tin", "obsidian", "lodestone", "glasswood"]))
+	var goods: PackedStringArray = so.get("goods", PackedStringArray(["grain", "livestock", "fish", "salt", "timber", "fiber", "copper", "iron", "guano", "lead", "silver", "gold", "coal", "sulfur", "wool", "wild food", "tin", "obsidian", "lodestone", "glasswood", "wares"]))
 	var lines: Array = []
 	var open_routes: Array = []
 	var closed_routes: Array = []
@@ -964,7 +964,7 @@ static func village_lines(g: Dictionary, so: Dictionary, econ: Dictionary = {}) 
 	var ec: Dictionary = econ if not econ.is_empty() else g.get("econ", {})
 	if ec.is_empty():
 		return []
-	var goods: PackedStringArray = so.get("goods", PackedStringArray(["grain", "livestock", "fish", "salt", "timber", "fiber", "copper", "iron", "guano", "lead", "silver", "gold", "coal", "sulfur", "wool", "wild food", "tin", "obsidian", "lodestone", "glasswood"]))
+	var goods: PackedStringArray = so.get("goods", PackedStringArray(["grain", "livestock", "fish", "salt", "timber", "fiber", "copper", "iron", "guano", "lead", "silver", "gold", "coal", "sulfur", "wool", "wild food", "tin", "obsidian", "lodestone", "glasswood", "wares"]))
 	var made: PackedFloat64Array = ec.get("made", PackedFloat64Array())
 	var got: PackedFloat64Array = ec.get("in", PackedFloat64Array())
 	var sent: PackedFloat64Array = ec.get("out", PackedFloat64Array())

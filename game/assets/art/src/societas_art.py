@@ -7006,6 +7006,7 @@ HERD_PENS = ("cattle", "zebu", "buffalo", "yak", "sheep", "goats", "horses", "ca
 
 def _families():
     import civic_works
+    import manufacture
     import settlement_kit
     import structures
     T = lambda f, a: (lambda p, lod: f(p, lod, a))
@@ -7017,6 +7018,7 @@ def _families():
         "commons": ("buildings", [("garden", commons_garden), ("market", commons_market), ("lodge", T(commons_house, False)),
                                    ("hall", T(commons_house, True))], None),
         "civicworks": ("culture", [(fn.__name__, fn) for fn in civic_works.VARIANTS], None),
+        "manufacture": ("culture", [(fn.__name__, fn) for fn in manufacture.VARIANTS], None),
         "tree_copse": ("trees", [("spruce", spruce_stand)], "lod2"),
         "tree_conifer": ("trees", [("young", T(conifer, 0)), ("mature", T(conifer, 1)), ("old", T(conifer, 2))], "lod2"),
         "tree_broadleaf": ("trees", [("young", T(broadleaf, 0)), ("mature", T(broadleaf, 1)), ("old", T(broadleaf, 2))], "lod2"),

@@ -298,6 +298,7 @@ public:
     godot::Dictionary get_reserve_charter(int id) const;
     godot::Dictionary get_acumen_project(int group, int kind) const;
     godot::Dictionary get_census() const;
+    godot::Array get_industry_lines() const;
     godot::Dictionary get_atlas() const;
     // Planetwide sprint: the routes (as get_trade_routes(0, true)) and the pairs of villages
     // they join, which the view drew and laid out from: {routes, pairs: {key: {a, b, sea,

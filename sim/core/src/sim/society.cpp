@@ -834,6 +834,9 @@ void Society::save_appendix(ByteWriter &w) const {
     civics.save(w);
     w.put(static_cast<uint32_t>(groups.size()));
     for (const Group &g : groups) g.civics.save(w);
+    // Version 70: Phase 8. Each village's workshops, engines and ships, and the lines between villages.
+    industry.save(w);
+    for (const Group &g : groups) g.works.save(w);
 }
 
 void Society::save_charts(ByteWriter &w) const {
@@ -1383,7 +1386,7 @@ bool Society::load_appendix(ByteReader &r, int cells, bool before_people, uint32
         return false;
     }
     ore_drawn.clear();
-    ore_rule = version >= 60 ? 1 : 0;
+    ore_rule = version >= 70 ? 2 : version >= 60 ? 1 : 0;
     for (Group &g : groups) {
         g.econ.transit = g.econ.transit_year = 0.0;
         for (int k = economy::kOldKinds; k < economy::kKinds; ++k) {
@@ -1480,6 +1483,16 @@ bool Society::load_appendix(ByteReader &r, int cells, bool before_people, uint32
                 error = "corrupt civics";
                 return false;
             }
+    }
+    industry = industry::State{};  // (before version 70 no village has a workshop, an engine or a line)
+    for (Group &g : groups) g.works = industry::Works{};
+    if (version >= 70) {
+        bool good = industry.load(r);
+        for (Group &g : groups) good = good && g.works.load(r);
+        if (!good) {
+            error = "corrupt industry";
+            return false;
+        }
     }
     first_use_bits_count = road_at_count = static_cast<size_t>(-1);
     return true;
@@ -4744,6 +4757,7 @@ void step_season(Ctx &x) {
     // season, what passes between peoples.
     if (harvest) yearly_peoples(x);
     if (harvest) yearly_civic(x);    // towns: water, filth, mills and the sicknesses of people
+    if (harvest) yearly_industry(x);  // Phase 8: workshops, engines, lines and ships
     if (harvest) yearly_culture(x);  // knowledge travels: before the accounts close the year
     if (harvest) yearly_trade(x);  // sprint 11: accounts, specialization, seafaring, the network
     if (harvest) yearly_land(x);  // sprint 10: what came of the reshaped ground and the salt laid bare

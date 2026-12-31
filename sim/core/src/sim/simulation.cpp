@@ -1812,7 +1812,7 @@ bool Simulation::load(const uint8_t *data, size_t size, std::string &error) {
         error = "corrupt winds and currents";
         return false;
     }
-    const int32_t ore_rule = version >= 60 ? 1 : 0;
+    const int32_t ore_rule = version >= 70 ? 2 : version >= 60 ? 1 : 0;
     Craft made;
     if (version < 53) {
         made.rules = 0;  // its volcanoes stay as they were
@@ -2212,7 +2212,7 @@ void Simulation::emerge() {
     climate_->freeze(species_.emerged_years, drivers(o));
     make_storms();
     society_ = Society{};
-    society_.ore_rule = static_cast<uint8_t>(std::clamp(config_.ore_rule, 0, 1));
+    society_.ore_rule = static_cast<uint8_t>(std::clamp(config_.ore_rule, 0, 2));
     society_.sea_level_m = params_.ocean_level_m;
     // The natural endowment the player gave the planet: the resource editor's own edits, from before anyone was there.
     society_.play.edits = endowment_edits(craft_, *grid_, elevation_, params_.ocean_level_m, params_.radius_km, society_.play.next_edit);

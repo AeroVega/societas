@@ -288,10 +288,10 @@ func _shots(views_path: String, save_name: String, only: String) -> int:
 				continue
 			at = stood[int(v.get("nth", 0))]
 			main.sun_hold = _sun_of(at, v.get("sun", SUN))
-		elif v.get("at", "") == "civic":
+		elif v.get("at", "") == "civic" or v.get("at", "") == "works":
 			main.rig.frame(at, 2.0 / _planet_km(), heading, deg_to_rad(40.0))
 			await _settle(at)
-			var seen_at: Dictionary = main.society_view.places.town_layouts.get(int(v["group"]), {}).get("civic", {})
+			var seen_at: Dictionary = main.society_view.places.town_layouts.get(int(v["group"]), {}).get(String(v["at"]), {})
 			if not seen_at.has(v.get("what", "well")):
 				printerr("settlement shots: nothing of that kind for ", v["name"], " (there is ", seen_at.keys(), ")")
 				continue

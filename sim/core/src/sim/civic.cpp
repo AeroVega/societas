@@ -229,7 +229,8 @@ void yearly_works(Ctx &x, Group &g) {
     if (guards || g.culture.uses(kWells)) burn(g, kWorksTimber * std::min(n, static_cast<double>(c.wells_for) + 0.2 * c.drains_for));
     c.supply = static_cast<float>(std::clamp((natural * weather + static_cast<double>(c.wells_for) * c.wells) / n, 0.0, 1.0));
     const double cover = std::min(1.0, c.drains_for / n) * c.drains;
-    const double foul = fouling(world, g) * (1.0 - kSpringGuard * cover * use[kGuardedSprings]) * (1.0 - kDrainsClear * cover * use[kDrains]);
+    const double works = industry::kSmokeFoul * g.works.smoke;  // waste from furnaces and engines
+    const double foul = std::min(1.0, fouling(world, g) + works) * (1.0 - kSpringGuard * cover * use[kGuardedSprings]) * (1.0 - kDrainsClear * cover * use[kDrains]);
     c.clean = static_cast<float>(std::clamp(1.0 - foul, 0.0, 1.0));
 
     // Power: a wheel in a stream or sails in the wind, and what they drive.
