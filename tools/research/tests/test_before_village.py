@@ -116,8 +116,9 @@ class RealRuns(unittest.TestCase):
                         overrides={**protocol.MOBILE_CONTROL, "rounds": a, "fission": b})
             protocol.check_metrics({k: out[k] for k in keep}, unit)
             last = dict(measures.flat(out["samples"][-1]))
-            self.assertEqual(last["mobility.regions.lasting"] + last["mobility.regions.recurring"] + last["mobility.regions.passing"],
-                             last["expansion.inhabited.regions_ever"])
+            # (Counted each season; the regions ever lived in are looked for once a year.)
+            seen = last["mobility.regions.lasting"] + last["mobility.regions.recurring"] + last["mobility.regions.passing"]
+            self.assertGreaterEqual(seen, last["expansion.inhabited.regions_ever"])
             self.assertEqual(last["mobility.daughters.sent"], last["mobility.parted.opportunity"] + last["mobility.parted.pressure"])
             self.assertEqual(last["mobility.daughters.sent"] > 0, bool(b))
             if a:

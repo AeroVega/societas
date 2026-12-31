@@ -260,3 +260,25 @@ TEST_CASE("research: rounds and fission go with the game's own bars only, and a 
     REQUIRE(sim.create(config, error));
     plain();
 }
+
+TEST_CASE("research: looking at the bands, or counting them, changes nothing they do") {
+    const auto lived = [](bool view, bool counted) {
+        Scene a(Land(), true, true);
+        a.w.mobility.on = counted;
+        a.band(a.l.at(0.0, 0.0), 200.0, 0.3, Home::Band);
+        std::vector<double> out;
+        for (int year = 0; year < 40; ++year) {
+            if (view) aggregates::set_view(a.s, a.w, true, a.l.home, 5000.0);  // near enough that nobody is merged
+            run(a.s, a.w, a.sp, 1.0);
+            for (const Group &g : a.s.groups) {
+                CHECK_FALSE(g.merged);
+                out.insert(out.end(), {double(g.id), double(g.cell), g.population, g.stores, double(g.survival.home), g.survival.work});
+            }
+        }
+        CHECK(a.s.groups.size() > 1);
+        return out;
+    };
+    const std::vector<double> plain = lived(false, false);
+    CHECK(lived(true, false) == plain);
+    CHECK(lived(false, true) == plain);
+}

@@ -263,7 +263,7 @@ mobility.daughters.over_water | bands | To another landmass.
 mobility.daughters.water_in_the_way | group-years | Looks that found no land, with land a band could live on within 320 km on another landmass.
 mobility.moves.all | moves | Of bands and camps to another cell, so far.
 mobility.moves.returns | moves | Of those, to a camp or a cache they had left.
-mobility.regions.lasting | regions | Lived in for twenty years without a break, at any time. Each region ever lived in is in one of these three.
+mobility.regions.lasting | regions | Lived in for twenty years without a break, at any time. Each region with anyone in it at the end of a season is in one of these three; expansion looks once a year and can miss a short stay.
 mobility.regions.recurring | regions | Not that, and arrived in at least three times.
 mobility.regions.passing | regions | Neither.
 mobility.regions.held | regions | Lived in without a break for the last twenty years.
