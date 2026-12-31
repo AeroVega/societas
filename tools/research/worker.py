@@ -64,8 +64,14 @@ class Job:
 
     def result(self, outcome, reason, done=None):
         m, done = self.manifest, done or {}
+        metrics = None
+        if outcome in protocol.MEASURED:
+            names = ("state_hash", "samples") if m["protocol_version"] == 1 else ("state_hash", "samples", "state_hashes", "history")
+            metrics = {name: done[name] for name in names}
+        campaign = {} if m["protocol_version"] == 1 else {"campaign": m["campaign"]}
+        figures = {} if m["protocol_version"] == 1 else {name: done.get(name) for name in protocol.RUN_FIGURES}
         return protocol.seal({
-            "protocol_version": protocol.VERSION, "work_unit_id": m["work_unit_id"], "attempt": self.attempt,
+            **campaign, "protocol_version": m["protocol_version"], "work_unit_id": m["work_unit_id"], "attempt": self.attempt,
             "manifest_sha256": protocol.digest(m), "build": self.build, "experiment": m["experiment"],
             "seed": m["seed"], "config": m["config"], "horizon_years": m["horizon_years"],
             "sample_every_years": m["sample_every_years"], "requested_metrics": m["metrics"],
@@ -73,9 +79,9 @@ class Job:
             "duration_s": round(time.monotonic() - self.began, 3),
             "resources": {"peak_memory_mb": done.get("peak_memory_mb"), "cpu_s": done.get("cpu_s"),
                           "threads": m["limits"]["threads"],
-                          "max_temperature_c": self.guard.hottest if self.guard else None},
+                          "max_temperature_c": self.guard.hottest if self.guard else None, **figures},
             "worker": {"host": platform.node() or "unknown", "guarded": self.guarded},
-            "metrics": {"state_hash": done["state_hash"], "samples": done["samples"]} if outcome == "completed" else None,
+            "metrics": metrics,
         })
 
     def publish(self, result):
@@ -90,8 +96,8 @@ class Job:
             version, self.build = identity(self.runner)
         except (OSError, subprocess.SubprocessError, protocol.Invalid) as error:
             return f"the runner cannot be identified: {error}"
-        if version != protocol.VERSION:
-            return f"the runner speaks protocol {version}, not {protocol.VERSION}"
+        if type(version) is not int or version < self.manifest["protocol_version"]:
+            return f"the runner speaks protocol {version}, not {self.manifest['protocol_version']}"
         if self.build["commit"] != self.manifest["build"]["commit"]:
             return f"the runner is built from {self.build['commit']}, not {self.manifest['build']['commit']}"
         if self.build["dirty"] is not False:
@@ -109,6 +115,8 @@ class Job:
                    "--metrics", ",".join(m["metrics"]), "--threads", str(limits["threads"]),
                    "--max-seconds", str(limits["max_runtime_s"]), "--max-memory-mb", str(limits["max_memory_mb"]),
                    "--data", self.data, "--heartbeat"]
+        if m["protocol_version"] == 2:
+            command += ["--stop-after-s", str(limits["stop_after_s"]), "--stop-at-memory-mb", str(limits["stop_at_memory_mb"])]
         if self.guard:
             command = self.guard.wrap(command, limits)
         # The verified identity is kept now: if this process dies, its record must still name the build.
@@ -190,7 +198,7 @@ class Job:
         code = child.returncode
         if code == 0 and done is not None:
             try:
-                result = self.result("completed", None, done)
+                result = self.result(*self.ending(done), done)
                 protocol.check_result(result, self.manifest, self.attempt)
                 return result
             except (protocol.Invalid, KeyError, TypeError) as error:
@@ -199,6 +207,15 @@ class Job:
         if code < 0:
             return self.result("interrupted", f"the runner was killed by signal {-code}: {said}")
         return self.result("failed", f"the runner exited with code {code}: {said}")
+
+    def ending(self, done):
+        """The outcome and reason of a run that ended by itself."""
+        stopped = done.get("stopped")
+        if stopped is None:
+            return "completed", None
+        limit = protocol.STOPS[stopped]
+        return "censored", (f"stopped at its {stopped} budget ({limit} {self.manifest['limits'][limit]}) in year "
+                            f"{done['reached_years']}; measured to year {done['years_completed']}")
 
     @staticmethod
     def kill(child):

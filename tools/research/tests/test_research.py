@@ -57,7 +57,7 @@ class Manifests(unittest.TestCase):
 
     def test_invalid(self):
         bad = [
-            manifest(command="rm -rf /"), manifest(protocol_version=2), manifest(protocol_version=True),
+            manifest(command="rm -rf /"), manifest(protocol_version=2), manifest(protocol_version=3), manifest(protocol_version=True),
             manifest(wid="../escape"), manifest(wid="A b"), manifest(build={"commit": "HEAD"}),
             manifest(experiment="shell"), manifest(seed=-1), manifest(seed="7"), manifest(seed=True),
             manifest(config={"grid_level": 9}), manifest(config={"grid_level": 6, "extra": 1}),

@@ -146,9 +146,13 @@ test_env.Append(CPPPATH=["extern/"])
 # The core shares godot-cpp's -fno-exceptions, so REQUIRE cannot unwind a test
 # case; sim/tests/main.cpp stops the whole run on a failed REQUIRE instead.
 test_env.Append(CPPDEFINES=["DOCTEST_CONFIG_NO_EXCEPTIONS_BUT_WITH_ALL_ASSERTS"])
+# The research runner's measurements are tested on worlds with known answers.
+instruments = "sim/research/instruments"
 tests = test_env.Program(
     "build/sim_tests",
-    source=core_objects + test_env.Object(cpp_files("sim/tests")),
+    source=core_objects
+    + test_env.Object(cpp_files("sim/tests"))
+    + test_env.Object(instruments + ".tests$OBJSUFFIX", instruments + ".cpp"),
 )
 Alias("tests", tests)
 
@@ -159,6 +163,6 @@ checked_env.Append(CPPDEFINES=["_GLIBCXX_ASSERTIONS"])
 checked_env["OBJSUFFIX"] = ".checked" + env["OBJSUFFIX"]
 checked = checked_env.Program(
     "build/sim_tests_checked",
-    source=checked_env.Object(cpp_files("sim/core/src")) + checked_env.Object(cpp_files("sim/tests")),
+    source=checked_env.Object(cpp_files("sim/core/src") + cpp_files("sim/tests") + [instruments + ".cpp"]),
 )
 Alias("tests_checked", checked)

@@ -15,7 +15,7 @@ Societas is a Godot game (`game/`) driven by a C++ planetary simulation (`sim/`)
 | Sim core | `sim/core/` | Pure C++17. Never includes Godot headers. All simulation logic lives here. |
 | Bindings | `sim/bindings/` | Thin GDExtension wrappers that convert types and forward calls to the core. No simulation logic. |
 | Game | `game/` | Godot project: scenes, scripts, UI, assets. Draws sim output and sends player actions to the sim. |
-| Research runner | `sim/research/`, `tools/research/` | A headless command that runs bounded experiments on the core, and the queue and worker that send them to another machine ([research station](research-station.md)). |
+| Research runner | `sim/research/`, `tools/research/` | A headless command that runs bounded experiments on the core, and the queue, campaigns and worker that send them to another machine ([research station](research-station.md)). |
 
 The core/bindings split keeps the simulation testable without launching Godot and keeps it replaceable if the engine layer changes.
 

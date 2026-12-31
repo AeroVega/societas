@@ -321,7 +321,7 @@ jobs:
         if: matrix.shard == 1
         run: |
           mkdir -p build/worker
-          cp build/societas_research game/assets/terrain/worn_land.bin tools/research/{worker,protocol,guard}.py build/worker/
+          cp build/societas_research game/assets/terrain/worn_land.bin tools/research/{worker,protocol,guard,measures}.py build/worker/
           tar -czf build/tachi-worker.tar.gz -C build/worker .
 
       - uses: actions/upload-artifact@v4

@@ -1,0 +1,180 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>@TITLE@</title>
+<style>
+:root {
+  color-scheme: light;
+  --page: #f6f6f4; --card: #ffffff; --ink: #191919; --ink2: #666666; --line: #e4e4e0; --axis: #b9b9b4;
+  --c1: #257de0; --c2: #f47230; --c3: #00b894; --c4: #f2a600; --hot: #f47230; --quiet: #9db4cf;
+  --bar: #257de0; --band: #cce3fd; --good: #0a7d1b; --goodbg: #e2f5e5; --warn: #8a5a00; --warnbg: #fdf0d0; --nonebg: #ececea;
+  --r0: #cce3fd; --r1: #8fc1f7; --r2: #4f97e8; --r3: #2468b8; --r4: #0e3d7e; --never: #cfc3ad; --ocean: #ebe7df; --mapbg: #ffffff;
+}
+@media (prefers-color-scheme: dark) { :root:not([data-theme="light"]) {
+  color-scheme: dark;
+  --page: #111111; --card: #191919; --ink: #efefef; --ink2: #9c9c9c; --line: #2c2c2c; --axis: #555555;
+  --c1: #338ced; --c2: #e76624; --c3: #00a888; --c4: #d28e05; --hot: #e76624; --quiet: #47617f;
+  --bar: #338ced; --band: #1d3d63; --good: #5fd070; --goodbg: #12301a; --warn: #f2c14e; --warnbg: #3a2c0a; --nonebg: #2a2a2a;
+  --r0: #1f4a80; --r1: #2f6cb5; --r2: #4f97e8; --r3: #8fc1f7; --r4: #dcecff; --never: #6b6150; --ocean: #302d29; --mapbg: #191919;
+} }
+:root[data-theme="dark"] {
+  color-scheme: dark;
+  --page: #111111; --card: #191919; --ink: #efefef; --ink2: #9c9c9c; --line: #2c2c2c; --axis: #555555;
+  --c1: #338ced; --c2: #e76624; --c3: #00a888; --c4: #d28e05; --hot: #e76624; --quiet: #47617f;
+  --bar: #338ced; --band: #1d3d63; --good: #5fd070; --goodbg: #12301a; --warn: #f2c14e; --warnbg: #3a2c0a; --nonebg: #2a2a2a;
+  --r0: #1f4a80; --r1: #2f6cb5; --r2: #4f97e8; --r3: #8fc1f7; --r4: #dcecff; --never: #6b6150; --ocean: #302d29; --mapbg: #191919;
+}
+* { box-sizing: border-box; }
+html { scroll-behavior: smooth; scroll-padding-top: 64px; }
+body { margin: 0; background: var(--page); color: var(--ink); font: 16px/1.55 system-ui, "Segoe UI", sans-serif; }
+header.top { max-width: 1180px; margin: 0 auto; padding: 48px 24px 20px; }
+h1 { font-size: 34px; line-height: 1.15; margin: 0 0 10px; letter-spacing: -.01em; text-wrap: balance; }
+header.top p { margin: 0; color: var(--ink2); max-width: 75ch; }
+.bar { position: sticky; top: 0; z-index: 5; background: var(--page); border-bottom: 1px solid var(--line); }
+.bar > div { max-width: 1180px; margin: 0 auto; padding: 8px 24px; display: flex; gap: 16px; align-items: center; }
+.bar nav { display: flex; gap: 14px; overflow-x: auto; flex: 1; scrollbar-width: thin; }
+.bar nav a { color: var(--ink2); text-decoration: none; font-size: 13px; white-space: nowrap; padding: 4px 0; }
+.bar nav a:hover, .bar nav a:focus-visible { color: var(--ink); }
+select, button { font: inherit; font-size: 13px; color: var(--ink); background: var(--card); border: 1px solid var(--axis); border-radius: 6px; padding: 4px 8px; cursor: pointer; }
+main { max-width: 1180px; margin: 0 auto; padding: 0 24px 80px; }
+section { background: var(--card); border: 1px solid var(--line); border-radius: 10px; padding: 26px 28px 30px; margin-top: 22px; }
+h2 { font-size: 23px; margin: 0 0 12px; letter-spacing: -.005em; }
+h3 { font-size: 17px; margin: 26px 0 8px; }
+h4 { font-size: 13px; font-weight: 600; color: var(--ink2); margin: 8px 0 4px; }
+section > p, section > ul { max-width: 78ch; }
+p { margin: 0 0 12px; } li { margin-bottom: 7px; }
+.lead { font-size: 20px; line-height: 1.45; }
+.note { font-size: 13.5px; color: var(--ink2); }
+code { font: 12.5px/1.4 ui-monospace, Consolas, monospace; overflow-wrap: anywhere; }
+td code { white-space: nowrap; } #evidence td code { white-space: normal; }
+#parameters .scroll { max-height: 620px; overflow: auto; } #parameters thead th { position: sticky; top: 0; background: var(--card); }
+.tiles { display: flex; flex-wrap: wrap; gap: 1px; background: var(--line); border: 1px solid var(--line); border-radius: 8px; overflow: hidden; margin: 18px 0 22px; }
+.tiles div { flex: 1 1 170px; background: var(--card); padding: 14px 16px; } .tiles b { display: block; font-size: 25px; font-weight: 600; line-height: 1.25; } .tiles span { font-size: 13.5px; color: var(--ink2); }
+figure { margin: 26px 0 0; } figcaption b { display: block; font-size: 16px; } figcaption span { color: var(--ink2); font-size: 14px; }
+.pair, .grid2 { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 440px), 1fr)); gap: 8px 28px; }
+.grid2 figure { margin-top: 14px; }
+svg { display: block; width: 100%; height: auto; overflow: visible; }
+svg text { font: 12px system-ui, "Segoe UI", sans-serif; fill: var(--ink); } svg .tick { fill: var(--ink2); font-size: 11.5px; font-variant-numeric: tabular-nums; }
+svg .direct { font-size: 11.5px; paint-order: stroke; stroke: var(--card); stroke-width: 3px; } svg .value { font-variant-numeric: tabular-nums; }
+.grid { stroke: var(--line); } .axis { stroke: var(--axis); } .mark { stroke: var(--ink2); stroke-width: 1.5; stroke-dasharray: 5 4; }
+.world { fill: none; stroke: var(--quiet); stroke-width: 1.2; opacity: .75; } .end { fill: var(--quiet); }
+.halo { fill: none; stroke: var(--card); stroke-width: 6; } .median { fill: none; stroke: var(--c1); stroke-width: 2.5; stroke-linejoin: round; }
+.dot { fill: var(--quiet); stroke: var(--card); stroke-width: 1; } .band { fill: var(--band); } .tickmark { stroke: var(--c1); stroke-width: 2.5; }
+.ring { fill: var(--card); stroke: var(--c1); stroke-width: 2; } .full { fill: var(--c1); } .span { stroke: var(--c1); stroke-width: 2; opacity: .5; }
+.bar path, path.bar { fill: var(--bar); } .whisker { stroke: var(--ink); stroke-width: 1.5; opacity: .6; }
+.c1 { fill: var(--c1); background: var(--c1); } .c2 { fill: var(--c2); background: var(--c2); } .c3 { fill: var(--c3); background: var(--c3); } .c4 { fill: var(--c4); background: var(--c4); }
+svg .chosen.world { stroke: var(--hot); stroke-width: 2.6; opacity: 1; } svg .chosen.dot, svg .chosen.end { fill: var(--hot); r: 5px; }
+.legend { display: flex; flex-wrap: wrap; gap: 4px 18px; font-size: 13px; margin: 8px 0; } .legend i { display: inline-block; width: 11px; height: 11px; border-radius: 3px; margin-right: 6px; }
+.scroll { overflow-x: auto; margin: 10px 0; } table { border-collapse: collapse; width: 100%; font-size: 13.5px; } th, td { text-align: left; vertical-align: top; padding: 7px 12px 7px 0; border-bottom: 1px solid var(--line); }
+th { font-weight: 600; color: var(--ink2); font-size: 12.5px; } .n { text-align: right; font-variant-numeric: tabular-nums; white-space: nowrap; } td small { display: block; color: var(--ink2); font-size: 12.5px; }
+.score .group th { padding-top: 20px; font-size: 14.5px; color: var(--ink); } .score td:first-child { min-width: 260px; } .score td b { font-weight: 550; }
+.chip { display: inline-block; font-size: 12.5px; padding: 1px 9px; border-radius: 99px; background: var(--nonebg); white-space: nowrap; } .chip.good { color: var(--good); background: var(--goodbg); } .chip.warn { color: var(--warn); background: var(--warnbg); }
+details { margin-top: 10px; } summary { cursor: pointer; font-size: 13px; color: var(--ink2); }
+.finding { display: grid; grid-template-columns: 44px 1fr; border-top: 1px solid var(--line); padding: 20px 0 6px; } .rank { font-size: 25px; font-weight: 600; color: var(--c1); }
+.finding h3 { margin: 2px 0 6px; font-size: 18px; } .kind { font-size: 13.5px; color: var(--ink2); } dl { display: grid; grid-template-columns: 150px 1fr; gap: 6px 14px; margin: 0; max-width: 95ch; font-size: 14.5px; } dt { color: var(--ink2); } dd { margin: 0; }
+canvas { display: block; width: 100%; } .mapbar { display: flex; flex-wrap: wrap; gap: 8px 18px; align-items: center; font-size: 13.5px; margin-bottom: 8px; } #mapsays { color: var(--ink2); }
+.maplegend { display: flex; flex-wrap: wrap; gap: 4px 16px; font-size: 13px; margin-top: 8px; } .maplegend i { display: inline-block; width: 12px; height: 12px; border-radius: 2px; margin-right: 6px; vertical-align: -1px; }
+.small { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 320px), 1fr)); gap: 16px 20px; } .small p { margin: 4px 0 0; font-size: 13px; }
+#tip { position: fixed; z-index: 9; pointer-events: none; background: var(--ink); color: var(--card); font-size: 13px; padding: 5px 9px; border-radius: 6px; max-width: 320px; display: none; }
+@media (max-width: 640px) { section { padding: 20px 16px; } dl { grid-template-columns: 1fr; } dt { margin-top: 6px; } .bar > div { flex-wrap: wrap; } }
+@media print { .bar, #tip { display: none !important; } section { break-inside: auto; border: 0; } }
+</style>
+</head>
+<body>
+<header class="top"><h1>@TITLE@</h1><p>@UNDER@</p></header>
+<div class="bar"><div><nav aria-label="Sections">@NAV@</nav>
+<label style="font-size:13px">Follow <select id="follow"><option value="">no world</option>@OPTIONS@</select></label>
+<button id="theme" type="button">Light or dark</button></div></div>
+<main>@BODY@</main>
+<div id="tip" role="status"></div>
+<script id="data" type="application/json">@DATA@</script>
+<script>
+"use strict";
+const data = JSON.parse(document.getElementById("data").textContent), tip = document.getElementById("tip");
+const css = name => getComputedStyle(document.documentElement).getPropertyValue(name).trim();
+const say = (words, e) => { tip.textContent = words; tip.style.display = words ? "block" : "none";
+  if (words) { const w = tip.offsetWidth; tip.style.left = Math.max(4, Math.min(innerWidth - w - 8, e.clientX + 14)) + "px"; tip.style.top = Math.max(4, e.clientY - 34) + "px"; } };
+
+// Follow one world through every picture.
+const follow = document.getElementById("follow");
+let hover = null;
+function paint() {
+  const seed = hover ?? follow.value;
+  document.querySelectorAll(".chosen").forEach(n => n.classList.remove("chosen"));
+  if (seed !== "") document.querySelectorAll(`svg [data-seed="${seed}"]`).forEach(n => n.classList.add("chosen"));
+}
+follow.onchange = () => { paint(); if (follow.value) { world.value = follow.value; drawMap(); } };
+document.querySelectorAll(".pick").forEach(b => b.onclick = () => { follow.value = b.dataset.world; follow.onchange(); document.getElementById("maps").scrollIntoView(); });
+
+document.querySelectorAll("svg[data-points]").forEach(svg => {
+  const points = JSON.parse(svg.dataset.points);
+  svg.onpointermove = e => {
+    const box = svg.getBoundingClientRect(), k = svg.viewBox.baseVal.width / box.width;
+    const x = (e.clientX - box.left) * k, y = (e.clientY - box.top) * k;
+    let best = null, near = 26 * 26;
+    for (const p of points) { const d = (p[0] - x) ** 2 + (p[1] - y) ** 2; if (d < near) { near = d; best = p; } }
+    say(best ? best[3] : "", e);
+    const seed = best && best[2] !== null ? String(best[2]) : null;
+    if (seed !== hover) { hover = seed; paint(); }
+  };
+  svg.onpointerleave = () => { say("", null); hover = null; paint(); };
+});
+
+// Maps: equal steps of latitude and longitude; each region a small block, the stronger the earlier it was reached.
+const steps = [[50, "--r4"], [200, "--r3"], [500, "--r2"], [1000, "--r1"], [1e9, "--r0"]];
+const world = document.getElementById("mapworld"), set = document.getElementById("mapset"), big = document.getElementById("map");
+const colour = (reach, year) => year >= 0 ? css(steps.find(s => year <= s[0])[1]) : reach % 4 < 2 ? css("--never") : css("--ocean");
+function draw(canvas, key) {
+  const w = data.maps.worlds[key], r = w.r, ratio = devicePixelRatio || 1, W = canvas.clientWidth, H = Math.round(W / 2);
+  canvas.style.height = H + "px"; canvas.width = W * ratio; canvas.height = H * ratio;
+  const g = canvas.getContext("2d"); g.scale(ratio, ratio); g.fillStyle = css("--mapbg"); g.fillRect(0, 0, W, H);
+  const spots = [];
+  for (let i = 0; i < r.length; i += 4) {
+    const [lat, lon] = data.maps.places[r[i]], x = (lon + 180) / 360 * W, y = (90 - lat) / 180 * H;
+    const h = 2.05 / 180 * H, wide = Math.min(W, 2.05 / 360 * W / Math.max(.12, Math.cos(lat * Math.PI / 180)));
+    if (r[i + 1] > 3 && r[i + 2] < 0) continue;
+    g.fillStyle = colour(r[i + 1], r[i + 2]); g.fillRect(x - wide / 2, y - h / 2, wide, h);
+    spots.push([x, y, r[i + 1], r[i + 2], r[i + 3]]);
+  }
+  g.strokeStyle = css("--line"); g.strokeRect(.5, .5, W - 1, H - 1);
+  return spots;
+}
+let spots = [];
+function fillWorlds() {
+  const had = world.value; world.innerHTML = "";
+  Object.keys(data.maps.worlds).filter(k => k.startsWith(set.value + "-")).forEach(k => { const s = k.split("-")[1]; world.add(new Option(s, s)); });
+  if ([...world.options].some(o => o.value === had)) world.value = had;
+}
+const lived = r => { let all = 0, yes = 0; for (let i = 0; i < r.length; i += 4) if (r[i + 1] < 2) { all++; if (r[i + 2] >= 0) yes++; } return [yes, all]; };
+function drawMap() {
+  const w = data.maps.worlds[set.value + "-" + world.value], [yes, all] = lived(w.r);
+  spots = draw(big, set.value + "-" + world.value);
+  document.getElementById("mapsays").textContent = `Watched to year ${w.to}. ${yes} of ${all} regions within reach ever lived in.`;
+}
+const people = n => n >= 1e6 ? (n / 1e6).toFixed(1) + " M" : n >= 1e4 ? Math.round(n / 1e3) + " k" : n.toLocaleString("en");
+big.onpointermove = e => { const b = big.getBoundingClientRect(), x = e.clientX - b.left, y = e.clientY - b.top; let best = null, near = 100;
+  for (const s of spots) { const d = (s[0] - x) ** 2 + (s[1] - y) ** 2; if (d < near) { near = d; best = s; } }
+  const where = ["home landmass", "over a strait of 100 km or less", "over 100 to 320 km of water", "over more than 320 km of water"];
+  say(best ? (best[3] >= 0 ? `First lived in: year ${best[3]}. ${people(best[4])} people at the end. ` : "Never lived in. ") + where[best[2] % 4] : "", e); };
+big.onpointerleave = () => say("", null);
+function legend() {
+  const names = ["by year 50", "by 200", "by 500", "by 1,000", "later"];
+  document.getElementById("maplegend").innerHTML = "First lived in " + steps.map((s, i) => `<span><i style="background:${css(s[1])}"></i>${names[i]}</span>`).join("")
+    + `<span><i style="background:${css("--never")}"></i>within reach, never lived in</span><span><i style="background:${css("--ocean")}"></i>behind more than 100 km of water</span>`;
+}
+const small = document.getElementById("small");
+data.six.forEach(([seed, words]) => { const d = document.createElement("div"), c = document.createElement("canvas"), p = document.createElement("p");
+  const w = data.maps.worlds["full-" + seed]; if (!w) return; const [yes, all] = lived(w.r);
+  p.innerHTML = `<b>World ${seed}</b> to year ${w.to}: ${yes} of ${all} regions. `; p.append(words); d.append(c, p); small.append(d); c.dataset.key = "full-" + seed; });
+function all() { legend(); drawMap(); small.querySelectorAll("canvas").forEach(c => draw(c, c.dataset.key)); }
+set.onchange = () => { fillWorlds(); drawMap(); }; world.onchange = drawMap;
+document.getElementById("theme").onclick = () => { const dark = getComputedStyle(document.documentElement).colorScheme.includes("dark");
+  document.documentElement.dataset.theme = dark ? "light" : "dark"; all(); };
+matchMedia("(prefers-color-scheme: dark)").addEventListener("change", all);
+let wait; addEventListener("resize", () => { clearTimeout(wait); wait = setTimeout(all, 120); });
+fillWorlds(); all();
+</script>
+</body>
+</html>

@@ -65,13 +65,20 @@ def local_transport(home, runner, data):
                                "--data", data, "--unguarded"])
 
 
-def ssh_transport(host, folder):
-    # Both reach the remote shell, so only plain names get through.
+def ssh_transport(host, folder, commit=None):
+    """`commit`: a build kept in the worker's builds/<commit> (campaign.py deploy); None: the one at its top.
+    Jobs, lock and thermal latch are the worker's own either way."""
+    # All of it reaches the remote shell, so only plain names get through.
     if not re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9._@-]*", host) or not re.fullmatch(r"[A-Za-z0-9_][A-Za-z0-9_./-]*", folder):
         raise Refused("the host or remote folder has characters a shell would read")
+    home, more = folder, ""
+    if commit is not None:
+        protocol._text(commit, protocol._COMMIT, "commit")
+        home = f"{folder}/builds/{commit}"
+        more = f" --runner {home}/societas_research --data {home}/worn_land.bin"
     return Transport(f"ssh {host}", [
         "ssh", "-o", "BatchMode=yes", "-o", "ConnectTimeout=10", "-o", "ServerAliveInterval=10",
-        "-o", "ServerAliveCountMax=3", host, f"python3 {folder}/worker.py --home {folder}"])
+        "-o", "ServerAliveCountMax=3", host, f"python3 {home}/worker.py --home {folder}{more}"])
 
 
 class Queue:
@@ -158,8 +165,9 @@ class Queue:
         self.set_state(work_unit_id, "interrupted", reason=why)
         return f"{work_unit_id}: interrupted: {why}"
 
-    def run(self, transport):
-        """Settles the job left in flight, or else runs the oldest queued one. Never two."""
+    def run(self, transport, only=None):
+        """Settles the job left in flight, or else runs the oldest queued one. Never two.
+        `only`: the one queued job it may start."""
         jobs = self.all()
         in_flight = [(w, s) for w, s in jobs if s["state"] == "running"]
         if in_flight:
@@ -171,7 +179,7 @@ class Queue:
             except Unreachable as error:
                 return f"{wid}: still in flight; the worker cannot be asked ({error})"
             return self.accept(wid, answer)
-        waiting = [w for w, s in jobs if s["state"] == "queued"]
+        waiting = [w for w, s in jobs if s["state"] == "queued" and only in (None, w)]
         if not waiting:
             return "nothing is queued"
         wid = waiting[0]
@@ -197,8 +205,8 @@ def default_queue():
 def new_manifest(args):
     commit = subprocess.run(["git", "rev-parse", "HEAD"], cwd=ROOT, capture_output=True, text=True, check=True).stdout.strip()
     return protocol.check_manifest({
-        "protocol_version": protocol.VERSION, "work_unit_id": args.id, "build": {"commit": args.commit or commit},
-        "experiment": "settlement_growth", "seed": args.seed, "config": {"grid_level": args.grid_level},
+        "protocol_version": 1, "work_unit_id": args.id, "build": {"commit": args.commit or commit},
+        "experiment": protocol.EXPERIMENTS[1], "seed": args.seed, "config": {"grid_level": args.grid_level},
         "horizon_years": args.years, "sample_every_years": min(args.sample_every, args.years),
         "metrics": list(protocol.METRICS),
         "limits": {"max_runtime_s": args.max_runtime, "max_memory_mb": args.max_memory, "threads": args.threads},
@@ -226,6 +234,7 @@ def main(argv=None):
     run.add_argument("--runner", default=os.path.join(ROOT, "build", "societas_research" + exe), help="local worker's runner")
     run.add_argument("--host", default="tachi")
     run.add_argument("--remote-dir", default="tachi-research", help="the worker's folder, from the remote home")
+    run.add_argument("--build", metavar="COMMIT", help="a build deployed with campaign.py; default: the worker's top one")
     verbs.add_parser("status")
     verbs.add_parser("show").add_argument("id")
     verbs.add_parser("retry").add_argument("id")
@@ -252,7 +261,7 @@ def main(argv=None):
             elif args.verb == "retry":
                 print(queue.retry(args.id))
             else:
-                transport = (ssh_transport(args.host, args.remote_dir) if args.worker == "ssh" else
+                transport = (ssh_transport(args.host, args.remote_dir, args.build) if args.worker == "ssh" else
                              local_transport(os.path.join(queue.root, "local-worker"), args.runner,
                                              os.path.join(ROOT, "game", "assets", "terrain", "worn_land.bin")))
                 line = queue.run(transport)

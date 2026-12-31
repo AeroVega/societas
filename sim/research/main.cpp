@@ -4,7 +4,12 @@
 //   societas_research --seed 1 --years 100 [--grid-level 6] [--sample-every 25] [--threads 2]
 //       [--metrics population,settlements,technology] [--data game/assets/terrain/worn_land.bin]
 //       [--max-seconds n] [--max-memory-mb n] [--heartbeat]
+//       [--stop-after-s n] [--stop-at-memory-mb n]
+// --metrics also takes exploration, subsistence, cultures, supply and health (sim/research/instruments.h),
+// which add the run's history and a state hash for each sample.
 // --heartbeat: stop unless a line arrives on stdin at least every 10 s (the worker's dead man's switch).
+// --stop-after-s, --stop-at-memory-mb: past these, stop at once and give the samples taken so far, with
+// "stopped" saying why. The --max- limits end the process and give nothing.
 // Exit codes: 0 done, 2 bad arguments, 3 bad data or world, 4 heartbeat lost, 5 time limit, 6 memory limit.
 #include <algorithm>
 #include <atomic>
@@ -13,10 +18,12 @@
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
+#include <memory>
 #include <string>
 #include <thread>
 #include <vector>
 
+#include "instruments.h"
 #include "societas/sim/carved.h"
 #include "societas/sim/simulation.h"
 #include "societas/util/binary_io.h"
@@ -40,13 +47,16 @@ using namespace societas;
 
 namespace {
 
-constexpr int kProtocolVersion = 1;
+constexpr int kProtocolVersion = 2;
 
 struct Options {
     bool identity = false, heartbeat = false;
     long long seed = -1, years = 0, sample_every = 0, grid_level = 6, threads = 1;
     long long max_seconds = 0, max_memory_mb = 0;
+    long long stop_after_s = 0, stop_at_memory_mb = 0;
     bool population = false, settlements = false, technology = false;
+    bool exploration = false, subsistence = false, cultures = false, supply = false, health = false;
+    bool instruments() const { return exploration || subsistence || cultures || supply || health; }
     std::string data = "game/assets/terrain/worn_land.bin";
 };
 
@@ -82,10 +92,12 @@ Options parse(int argc, char **argv) {
         if (flag == "--seed") o.seed = whole("--seed", value, 0, (1LL << 53) - 1);
         else if (flag == "--years") o.years = whole("--years", value, 1, 2000);
         else if (flag == "--sample-every") o.sample_every = whole("--sample-every", value, 1, 2000);
-        else if (flag == "--grid-level") o.grid_level = whole("--grid-level", value, 5, 7);
+        else if (flag == "--grid-level") o.grid_level = whole("--grid-level", value, 5, 8);
         else if (flag == "--threads") o.threads = whole("--threads", value, 1, 2);
         else if (flag == "--max-seconds") o.max_seconds = whole("--max-seconds", value, 1, 3600);
         else if (flag == "--max-memory-mb") o.max_memory_mb = whole("--max-memory-mb", value, 64, 4096);
+        else if (flag == "--stop-after-s") o.stop_after_s = whole("--stop-after-s", value, 1, 3600);
+        else if (flag == "--stop-at-memory-mb") o.stop_at_memory_mb = whole("--stop-at-memory-mb", value, 64, 4096);
         else if (flag == "--metrics") metrics = value;
         else if (flag == "--data") o.data = value;
         else fail(2, "unknown argument: " + flag);
@@ -96,6 +108,11 @@ Options parse(int argc, char **argv) {
         if (name == "population") o.population = true;
         else if (name == "settlements") o.settlements = true;
         else if (name == "technology") o.technology = true;
+        else if (name == "exploration") o.exploration = true;
+        else if (name == "subsistence") o.subsistence = true;
+        else if (name == "cultures") o.cultures = true;
+        else if (name == "supply") o.supply = true;
+        else if (name == "health") o.health = true;
         else fail(2, "unknown metric: " + name);
         from = comma + 1;
     }
@@ -178,7 +195,7 @@ std::string number(double v) {
 }
 
 // One measurement of the world, as a JSON object.
-std::string sample(const Simulation &sim, const Options &o, double year) {
+std::string sample(const Simulation &sim, const Options &o, double year, research::Instruments *more) {
     const Society &s = sim.society();
     double population = 0.0, largest = 0.0;
     int villages = 0, bands = 0, peoples = 0, known_here = 0;
@@ -211,7 +228,19 @@ std::string sample(const Simulation &sim, const Options &o, double year) {
         }
         out += ",\"technology\":{\"practices\":" + std::to_string(known_here) + ",\"settlements_by_practice\":{" + each + "}}";
     }
+    const SocietyWorld &w = sim.society_world();
+    if (o.exploration) out += "," + more->exploration(s, w, year);
+    if (o.subsistence) out += "," + more->subsistence(s, w, year);
+    if (o.cultures) out += "," + more->cultures(s, w, year);
+    if (o.supply) out += "," + more->supply(s, w);
+    if (o.health) out += "," + more->health(s, w);
     return out + "}";
+}
+
+std::string hash_text(uint64_t h) {
+    char text[20];
+    std::snprintf(text, sizeof(text), "%016llx", static_cast<unsigned long long>(h));
+    return text;
 }
 
 }  // namespace
@@ -231,6 +260,7 @@ int main(int argc, char **argv) {
         return 0;
     }
 
+    const long long started = now_ms();
     watch(o);
     set_parallel_threads(static_cast<int>(o.threads));
     use_worn_land(o.data);
@@ -250,17 +280,49 @@ int main(int argc, char **argv) {
     sim.apply(Command::set_paused(false));
 
     const double first = sim.era_years();
-    std::string samples = sample(sim, o, 0.0);
+    const long long began = now_ms();
+    const double world_s = static_cast<double>(began - started) / 1000.0, world_cpu = cpu_seconds();
+    std::unique_ptr<research::Instruments> more;
+    std::string samples, hashes, timeline, history, hash;
+    long long reading_ms = 0;  // spent measuring, not simulating
+    double sampled = 0.0;
+    const auto take = [&](double year) {
+        const long long from = now_ms();
+        samples += (samples.empty() ? "" : ",") + sample(sim, o, year, more.get());
+        sampled = year;
+        if (more || o.stop_after_s || o.stop_at_memory_mb) hash = hash_text(sim.state_hash());
+        if (more) {
+            hashes += (hashes.empty() ? "\"" : ",\"") + hash + "\"";
+            history = more->history(sim.society(), sim.society_world());
+        }
+        reading_ms += now_ms() - from;
+        if (more)
+            timeline += (timeline.empty() ? "[" : ",[") + number(std::floor(year + 1e-6)) + "," +
+                        number(static_cast<double>(now_ms() - started) / 1000.0) + "," +
+                        number(std::round(cpu_seconds() * 100.0) / 100.0) + "," + number(std::round(peak_memory_mb())) + "]";
+    };
+    if (o.instruments()) more = std::make_unique<research::Instruments>(sim.society(), sim.society_world());
+    reading_ms += now_ms() - began;
+    take(0.0);
     double next = static_cast<double>(o.sample_every), year = 0.0;
     long long told = now_ms();
+    std::string stopped;
     while (year < static_cast<double>(o.years)) {
+        if (o.stop_after_s && now_ms() - started >= 1000 * o.stop_after_s) stopped = "time";
+        else if (o.stop_at_memory_mb && peak_memory_mb() >= static_cast<double>(o.stop_at_memory_mb)) stopped = "memory";
+        if (!stopped.empty()) break;
         if (sim.paused()) sim.apply(Command::set_paused(false));
         const double before = sim.era_years();
         sim.step();
         if (!(sim.era_years() > before)) fail(3, "the clock stopped at year " + number(year));
         year = sim.era_years() - first;
+        if (more) {
+            const long long from = now_ms();
+            more->observe(sim.society(), sim.society_world(), year);
+            reading_ms += now_ms() - from;
+        }
         if (year >= std::min(next, static_cast<double>(o.years)) - 1e-6) {
-            samples += "," + sample(sim, o, year);
+            take(year);
             while (next <= year + 1e-6) next += static_cast<double>(o.sample_every);
         }
         if (now_ms() - told >= 1000) {
@@ -270,10 +332,18 @@ int main(int argc, char **argv) {
         }
     }
 
-    std::printf("{\"years_completed\":%s,\"peak_memory_mb\":%s,\"cpu_s\":%s,\"state_hash\":\"%016llx\",\"samples\":[%s]}\n",
-                number(std::floor(year + 1e-6)).c_str(), number(std::round(peak_memory_mb())).c_str(),
-                number(std::round(cpu_seconds() * 100.0) / 100.0).c_str(),
-                static_cast<unsigned long long>(sim.state_hash()), samples.c_str());
+    // Cut short, it answers for the last sample: the years past it are not in any measurement.
+    const double done = stopped.empty() ? year : sampled;
+    if (stopped.empty()) hash = hash_text(sim.state_hash());
+    std::printf("{\"years_completed\":%s,\"peak_memory_mb\":%s,\"cpu_s\":%s,\"state_hash\":\"%s\",\"samples\":[%s]",
+                number(std::floor(done + 1e-6)).c_str(), number(std::round(peak_memory_mb())).c_str(),
+                number(std::round(cpu_seconds() * 100.0) / 100.0).c_str(), hash.c_str(), samples.c_str());
+    if (more)
+        std::printf(",\"state_hashes\":[%s],\"history\":%s,\"timeline\":[%s],\"world_s\":%s,\"world_cpu_s\":%s,\"measuring_s\":%s",
+                    hashes.c_str(), history.c_str(), timeline.c_str(), number(world_s).c_str(),
+                    number(std::round(world_cpu * 100.0) / 100.0).c_str(), number(static_cast<double>(reading_ms) / 1000.0).c_str());
+    if (!stopped.empty()) std::printf(",\"stopped\":\"%s\",\"reached_years\":%s", stopped.c_str(), number(std::floor(year + 1e-6)).c_str());
+    std::printf("}\n");
     std::fflush(stdout);
     std::_Exit(0);  // past the watchdog and heartbeat threads
 }

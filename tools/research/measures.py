@@ -1,0 +1,243 @@
+"""What each figure of a version 2 sample is (docs/research-station.md). One list, used three ways: to check
+that a sample holds these figures and no others, to define them in a campaign's manifest, and to label them
+in its exports and report. `*` stands for a name that varies (a practice, a reason).
+
+    path                          unit       what it is
+A unit ending in `?` may be null: the simulation has no such state, or there is nothing to take it over.
+"""
+
+_REACH = "home = the first people's own landmass; strait = over water at most 100 km wide, by way of any land " \
+         "people can live on; near_shore = at most 320 km; ocean = wider"
+
+_TEXT = """
+year | years | Since the first people appeared.
+population.total | people | In all living groups.
+settlements.villages | places | Settled places: Home::Village. One can hold thousands and stands for a district about 28 km across.
+settlements.bands | groups | Groups not settled: bands and camps.
+settlements.peoples | peoples | Peoples with anyone left.
+settlements.largest | people | In the largest group.
+technology.practices | practices | Of the 51, those anyone knows or uses now.
+technology.settlements_by_practice.*.known | groups | Groups that know it.
+technology.settlements_by_practice.*.used | groups | Groups that use it, at 0.25 of full use or more.
+exploration.regions.*.reachable | regions | Regions (about 220 km across) at least a quarter habitable, by how they can be reached. Taken from the land alone, before anyone moves.
+exploration.regions.*.lived_in | regions | Of those, with anyone living there now.
+exploration.regions.*.ever | regions | Of those, ever lived in.
+exploration.forager_regions.*.reachable | regions | The same, counting only land that feeds foragers.
+exploration.forager_regions.*.lived_in | regions | Of those, with anyone living there now.
+exploration.landmasses.*.reachable | landmasses | Landmasses with 10,000 km2 of habitable land or more.
+exploration.landmasses.*.lived_on | landmasses | Of those, lived on now.
+exploration.km2.*.habitable | km2 | Land that can feed 0.04 people a km2 or more by gathering, fields or herds.
+exploration.km2.*.worked | km2 | Land some people lives on or works (the engine's own land use).
+exploration.founded.daughters | groups | Founded so far within 3 cells of the parent, the engine's reach for an ordinary split.
+exploration.founded.pioneers | groups | Founded so far farther off: by pioneers, voyagers or the hungry.
+exploration.founded.by_bands | groups | Of all those, founded by a place that had still been a band or camp the year before: it settled, and sent people on at once.
+exploration.founded.ended | groups | Groups gone so far: died out, emptied or taken into a town.
+exploration.founded.km_median | km | From parent to daughter.
+exploration.founded.km_most | km | The farthest.
+exploration.crossings.strait | groups | Groups that moved to or were founded on another landmass, over water of at most 100 km.
+exploration.crossings.near_shore | groups | Over at most 320 km.
+exploration.crossings.ocean | groups | Over more.
+exploration.crossings.before_sailing | groups | Of all those, by a people that had not learned to sail out of sight of land.
+exploration.frontier.settled | places | Settled places.
+exploration.frontier.crowded | places | Of those, whose people could work more land than they have. Only these ever send anyone away for want of land.
+exploration.frontier.found_no_land | places | Of those, that looked for free land near them, found none and are waiting to look again.
+exploration.frontier.too_big_to_split | places | Of those, so large that no cell within 3 would feed the 45% of their people the engine asks of a new site.
+exploration.frontier.years_still | years | Since anyone last reached a region nobody had lived in.
+exploration.farthest_km | km | From the homeland to the farthest group.
+subsistence.band.*.groups | groups | Mobile bands (Home::Band), by way of life.
+subsistence.band.*.people | people | In them.
+subsistence.camp.*.groups | groups | Seasonal camps (Home::Camp).
+subsistence.camp.*.people | people | In them.
+subsistence.village.*.groups | groups | Settled places (Home::Village).
+subsistence.village.*.people | people | In them.
+subsistence.food_share.grain | share | Of the food made last year. Grain includes roots and garden crops.
+subsistence.food_share.livestock | share | From herds.
+subsistence.food_share.fish | share | From the water.
+subsistence.food_share.wild | share | Gathered and hunted.
+subsistence.sizes.p10 | people | In settled places: a tenth are smaller.
+subsistence.sizes.median | people | Half are smaller.
+subsistence.sizes.p90 | people | A tenth are larger.
+subsistence.sizes.largest | people | The largest settled place.
+subsistence.sizes.largest_share | share | Of everyone, living in it.
+subsistence.ranks.towns | places | That the engine ranks a town.
+subsistence.ranks.cities | places | A city or great city.
+subsistence.camps.caches_kept | groups | Mobile groups with a cache standing somewhere else now.
+subsistence.camps.returns_to_cache | moves | Moves back to a cache so far, from the Record.
+subsistence.camps.camp_moves | moves | Other camp moves so far, from the Record.
+subsistence.camps.moves | moves | Groups seen on another cell than the year before, so far. Moves within a year and back do not show.
+subsistence.camps.unread | entries | Record entries lost before they were read. Above 0, the two counts from the Record are too low.
+subsistence.changes.settled | changes | Bands and camps that became villages so far.
+subsistence.changes.unsettled | changes | And villages that went back.
+subsistence.changes.to_farming | changes | Groups that took up farming so far.
+subsistence.changes.from_farming | changes | And that gave it up.
+subsistence.without_fields.villages_100_years | places | Settled places a century old or more that do not farm.
+subsistence.without_fields.people | people | In them.
+subsistence.crowding.median | ratio | Land a settled place's people could work, over the land it has. At 1 it is full.
+subsistence.crowding.p90 | ratio | A tenth are above this.
+cultures.peoples | peoples | Peoples with anyone left.
+cultures.sailing_peoples | peoples | Of those, that sail out of sight of land.
+cultures.live_by.* | peoples | By the engine's five ways of life for a people.
+cultures.rule.* | peoples | By how they are governed.
+cultures.unlikeness | share? | How unlike the peoples are: over all pairs, the mean share of the practices either uses that only one does. Null with fewer than two settled peoples.
+cultures.contacts.current | pairs | Pairs of peoples in touch.
+cultures.contacts.by_sea | pairs | Of those, by ship.
+cultures.contacts.trading | pairs | Trading.
+cultures.contacts.raiding | pairs | Raiding.
+cultures.contacts.at_war | pairs | At war.
+cultures.contacts.trade_links | links | Pairs of settled places near enough to trade.
+cultures.contacts.open_routes | routes | Open trade routes, one for each good from one place to another.
+cultures.practices.ever_known | practices | Of the 51, ever known by anyone.
+cultures.practices.ever_used | practices | Ever used by anyone.
+cultures.annals.worked_out | entries | Practices worked out, not learned: the first in a region or people.
+cultures.annals.learned | entries | Learned from another place, as the first in a region or people.
+cultures.annals.carried | entries | Carried by migrants into a new region or people.
+cultures.annals.lapsed | entries | Fallen out of use in a whole people.
+cultures.annals.refused | entries | Known in a region for 100 years and not taken up.
+cultures.annals.lost | entries | Forgotten in a place.
+cultures.annals.full | flag | 1 once the annals hold their most (32,768): later entries are missing.
+supply.settled | places | Settled places.
+supply.*.stops.* | places | Settled places by where the chain from the ground to use first breaks for them.
+supply.*.people.* | people | In them.
+supply.*.facts.beds | cells | Cells over a bed of it, on land reached over at most 100 km of water.
+supply.*.facts.linked_to_digger | places | With somebody along their trade links who dug any last year.
+supply.*.facts.dug | places | That dug any last year.
+supply.*.facts.sent | places | That were sent any.
+supply.*.facts.enough | places | That used at least 0.15 of their full need, the least a smith works with.
+supply.*.facts.knows | places? | That know the craft. Null for coal: it is burned as it comes.
+supply.*.facts.uses | places? | That use it.
+supply.*.facts.made_a_year | units | Dug last year, in all.
+supply.*.facts.used_a_year | units | Used last year, in all.
+supply.*.facts.bed_km_nearest | km? | From any settled place to a bed, at the least.
+supply.*.facts.bed_km_median | km? | From half the settled places to the nearest bed.
+supply.food.facts.hungry_and_sent_nothing | places | Hungry places no trade brings food to.
+supply.industry.thousand_people | places | Settled places of 1,000 people or more, the least for workshops.
+supply.industry.and_iron_or_cloth | places | Of those, that also work iron or weave.
+supply.industry.and_counting | places | Of those, that also use weights, tallies, shell money or coin.
+supply.industry.and_know_workshops | places | Of those, that also know workshops.
+supply.industry.and_use_them | places | Of those, that also use them.
+supply.industry.open | places | Of all settled places, with workshops standing.
+supply.industry.working | places | That made wares last year.
+supply.industry.powered | places | Driven by water, wind or steam.
+supply.industry.engines | places | With steam engines built.
+supply.industry.railways | lines | Laid.
+supply.industry.steam_fleets | places | With steamers.
+supply.industry.wares_a_year | wares | Made last year, in all.
+supply.industry.hands_share | share | Of the people in settled places, at workshops.
+supply.industry.idle.* | places | Workshops by what holds them back.
+supply.industry.not_used_because.* | places | Places that know workshops and do not use them, by the engine's reason.
+health.births | people | So far, net of ordinary deaths, which the engine does not count apart.
+health.deaths | people | So far, of hunger, sickness, filth and storms. Raids and war are not in it.
+health.years_falling | years | Years so far that ended with fewer people.
+health.years_counted | years | Of so many.
+health.worst_yearly_fall | share | Of everyone, lost in the worst year.
+health.hunger.groups | groups | Hungry last season.
+health.hunger.people_share | share | Of everyone, in them.
+health.hunger.stores_years | years | Food in store, a person.
+health.water.settled | places | Settled places.
+health.water.short_places | places | With under 0.9 of the water they need.
+health.water.short_people_share | share | Of everyone, in them.
+health.water.foul_places | places | With water under 0.7 clean.
+health.water.foul_people_share | share | Of everyone, in them.
+health.sickness.outbreaks | outbreaks | Of people's sicknesses, so far.
+health.sickness.places_struck | places | By them, so far; a place counts each time.
+health.sickness.flux_deaths | people | So far.
+health.sickness.fever_deaths | people | So far.
+health.sickness.filth_deaths | people | So far, of everyday filth.
+health.sickness.sick_people_share | share | Of everyone, sickened last year.
+"""
+
+SAMPLE = {}
+for _line in _TEXT.strip().splitlines():
+    _path, _unit, _what = (part.strip() for part in _line.split("|", 2))
+    SAMPLE[_path] = (_unit, _what)
+REACH = _REACH
+
+BROKEN = {
+    "in_use": "In use (for coal: burned)",
+    "no_bed": "No bed in digging reach, and nobody along their trade links digs any",
+    "no_shipment": "Somebody along their trade links digs it; none came",
+    "buried": "A bed in reach, too deep for them",
+    "unfound": "A bed in reach, not found yet",
+    "spent": "Found, and worked out",
+    "undug": "Found, and nobody digs it",
+    "trickle": "Some is dug or sent, less than a smith needs",
+    "no_knowledge": "Enough of it, and nobody knows the craft",
+    "against_land": "Known; the place or its life has no use for it",
+    "against_material": "Known; something else it takes does not come",
+    "against_accord": "Known; too few work together",
+    "against_hands": "Known; the hands are wanted elsewhere",
+    "against_rests": "Known; it rests on a craft they lack",
+}
+
+# The years a history first reached each of these, or null.
+MILESTONES = {
+    "camp": "A seasonal camp",
+    "village": "A settled village",
+    "herding": "A group lives by herding",
+    "farming": "A group farms",
+    "half_farm": "Half of all people live in farming groups",
+    "half_settled": "Half of all people live in settled places",
+    "strait_crossing": "People settle across water of at most 100 km",
+    "near_crossing": "Across at most 320 km",
+    "ocean_crossing": "Across more than 320 km",
+    "sailing": "A people sails out of sight of land",
+    "second_people": "Two living peoples",
+    "tenth_people": "Ten living peoples",
+    "trade": "Goods arrive by a trade route",
+    "regions_10": "A tenth of the regions reachable at home and over straits have been lived in",
+    "regions_25": "A quarter of them",
+    "regions_50": "Half of them",
+    "regions_75": "Three quarters of them",
+    "people_10k": "10,000 people",
+    "people_100k": "100,000 people",
+    "people_1m": "1 million people",
+    "people_10m": "10 million people",
+    "town": "A town, as the engine ranks it",
+    "city": "A city",
+    "elders": "A people governed by councils of elders",
+    "chiefs": "By a chief",
+    "league": "By a league",
+    "copper_dug": "Copper is dug",
+    "iron_dug": "Iron is dug",
+    "coal_dug": "Coal is dug",
+    "writing": "Writing in use",
+    "coin": "Coin in use",
+    "watermill": "A water mill at work",
+    "windmill": "A windmill at work",
+    "workshop": "Workshops stand",
+    "workshop_wares": "Workshops make wares",
+    "steam_engine": "A steam engine runs",
+    "railway": "A railway runs",
+    "steamship": "A steamer sails",
+    "sickness": "An outbreak among people",
+    "famine": "A settled place goes hungry",
+    "craft_lost": "A craft is forgotten somewhere",
+}
+PRACTICE = ("known", "used", "tenth", "half", "worked_out", "learned", "carried", "lapsed", "refused", "lost")
+
+
+def flat(value, at=""):
+    """(path, leaf) for every figure in a sample."""
+    if isinstance(value, dict):
+        for key, inner in value.items():
+            yield from flat(inner, f"{at}.{key}" if at else key)
+    else:
+        yield at, value
+
+
+_EXACT = {tuple(path.split(".")): what for path, what in SAMPLE.items() if "*" not in path}
+_WILD = {}
+for _path, _what in SAMPLE.items():
+    if "*" in _path:
+        _WILD.setdefault(len(_path.split(".")), []).append((tuple(_path.split(".")), _what))
+
+
+def definition(path):
+    """(unit, what it is) of a figure, or None if there is no such figure."""
+    parts = tuple(path.split("."))
+    if parts in _EXACT:
+        return _EXACT[parts]
+    for pattern, what in _WILD.get(len(parts), ()):
+        if all(p in ("*", q) for p, q in zip(pattern, parts)):
+            return what
+    return None
