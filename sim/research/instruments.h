@@ -96,6 +96,7 @@ public:
     std::string expansion(const Society &s, const SocietyWorld &world) const;
     // The footholds a settled place holds, and the frontier they open (version 4): a band or a camp that visits a
     // landmass opens none of the land beyond its water. Its own section, requested as "established".
+    std::string adoption(const SocietyWorld &world) const;
     std::string established(const Society &s, const SocietyWorld &world) const;
     // What a screening campaign adds to the history, as a JSON object (version 3).
     std::string screening(const SocietyWorld &world) const;
@@ -142,6 +143,8 @@ private:
     Counts counts_;
     std::vector<float> founding_km_;
     std::vector<float> sowing_;  // what a place's fields could feed over its people, at the first look after it sowed
+    double first_plot_ = -1, partial_ = -1, majority_ = -1, homeland_ = -1, global_ = -1;
+    double mobile_years_ = 0, mixed_years_ = 0, gardens_ = 0, mixed_ = 0, settled_wild_ = 0;
     double farm_tenth_ = -1.0, farm_nine_tenths_ = -1.0;  // the years that share of all people farmed
     double births_ = 0.0, deaths_ = 0.0, scored_ = -1.0, last_people_ = 0.0, worst_fall_ = 0.0;
     int years_falling_ = 0, years_scored_ = 0;

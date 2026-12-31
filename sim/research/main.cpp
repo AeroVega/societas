@@ -50,7 +50,7 @@ using namespace societas;
 
 namespace {
 
-constexpr int kProtocolVersion = 4;  // the newest the runner accepts (protocol.py's VERSION)
+constexpr int kProtocolVersion = 5;  // the newest the runner accepts (protocol.py's VERSION)
 
 struct Options {
     bool identity = false, heartbeat = false;
@@ -59,8 +59,8 @@ struct Options {
     long long stop_after_s = 0, stop_at_memory_mb = 0;
     bool population = false, settlements = false, technology = false;
     bool exploration = false, subsistence = false, cultures = false, supply = false, health = false, expansion = false;
-    bool established = false;
-    bool instruments() const { return exploration || subsistence || cultures || supply || health || expansion || established; }
+    bool established = false, adoption = false;
+    bool instruments() const { return exploration || subsistence || cultures || supply || health || expansion || established || adoption; }
     people::ResearchRules rules;
     std::string data = "game/assets/terrain/worn_land.bin";
 };
@@ -113,6 +113,7 @@ Options parse(int argc, char **argv) {
         else if (flag == "--metrics") metrics = value;
         else if (flag == "--data") o.data = value;
         else if (flag == "--sow-people") o.rules.sow_people = real("--sow-people", value);
+        else if (flag == "--plots") o.rules.plots = real("--plots", value);
         else if (flag == "--split-crowding") o.rules.split_crowding = real("--split-crowding", value);
         else fail(2, "unknown argument: " + flag);
     }
@@ -128,11 +129,13 @@ Options parse(int argc, char **argv) {
         else if (name == "supply") o.supply = true;
         else if (name == "health") o.health = true;
         else if (name == "expansion") o.expansion = true;
+        else if (name == "adoption") o.adoption = true;
         else if (name == "established") o.established = true;
         else fail(2, "unknown metric: " + name);
         from = comma + 1;
     }
     if (!o.identity && (o.seed < 0 || o.years < 1)) fail(2, "--seed and --years are needed");
+    if (o.rules.plots != 0 && (!o.rules.valid() || !o.adoption)) fail(2, "invalid plot experiment");
     if (!o.rules.valid()) fail(2, "--sow-people takes 1.45 to 12 and --split-crowding 0.1 to 1: nothing else has been studied");
     if (o.sample_every == 0 || o.sample_every > o.years) o.sample_every = std::max(1LL, o.years);
     return o;
@@ -252,6 +255,7 @@ std::string sample(const Simulation &sim, const Options &o, double year, researc
     if (o.supply) out += "," + more->supply(s, w);
     if (o.health) out += "," + more->health(s, w);
     if (o.expansion) out += "," + more->expansion(s, w);
+    if (o.adoption) out += "," + more->adoption(w);
     if (o.established) out += "," + more->established(s, w);
     return out + "}";
 }
@@ -293,6 +297,7 @@ int main(int argc, char **argv) {
     std::string error;
     if (!sim.create(config, error)) fail(3, "cannot make the world: " + error);
     if (!sim.society_world_mut().set_research_rules(o.rules)) fail(2, "the simulation refused the research rules");
+    sim.society_world_mut().measure_food = o.adoption;
     sim.apply(Command::of(CommandType::Commit));
     if (!sim.locked()) fail(3, "the world did not reach its first people");
     sim.apply(Command::set_attention(static_cast<int32_t>(Attention::Never)));
@@ -365,7 +370,9 @@ int main(int argc, char **argv) {
                     number(std::round(world_cpu * 100.0) / 100.0).c_str(), number(static_cast<double>(reading_ms) / 1000.0).c_str());
     // The rules as the world that was run holds them: what was in effect, not what was asked.
     const people::ResearchRules &effective = sim.society_world().research_rules();
-    std::printf(",\"rules\":{\"sow_people\":%.17g,\"split_crowding\":%.17g}", effective.sow_people, effective.split_crowding);
+    std::printf(",\"rules\":{\"sow_people\":%.17g,\"split_crowding\":%.17g", effective.sow_people, effective.split_crowding);
+    if (o.adoption) std::printf(",\"plots\":%.17g", effective.plots);
+    std::printf("}");
     if (o.expansion) std::printf(",\"screening\":%s", screening.c_str());
     if (!stopped.empty()) std::printf(",\"stopped\":\"%s\",\"reached_years\":%s", stopped.c_str(), number(std::floor(year + 1e-6)).c_str());
     std::printf("}\n");

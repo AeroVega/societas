@@ -194,6 +194,7 @@ void Group::save(ByteWriter &w) const {
 }
 
 bool Group::load(ByteReader &r, int cells) {
+    plots = {};
     int32_t w = 0;
     if (!r.get(id) || !r.get(cell) || !r.get(parent) || !r.get(people) || people < 0 || !get_finite(r, apart_since) ||
         !get_finite(r, last_pioneer_years) || !get_finite(r, raided_years) || !r.get(raided_by) || !r.get(w) || w < 0 ||

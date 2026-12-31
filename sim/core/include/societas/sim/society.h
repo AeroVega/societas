@@ -382,6 +382,11 @@ public:
     // The same world as build() with these salt cells.
     void set_salt(const std::vector<int32_t> &salt_cells);
     bool ready() const { return grid_ != nullptr; }
+    // Harvest receipts and labour assignments in the four seasons of the runner's year.
+    struct FoodLedger {
+        double grain = 0, wild = 0, fish = 0, herd = 0, fields = 0, other = 0;
+    } receipts;
+    bool measure_food = false;
     // Research only (people::ResearchRules): false, and nothing changes, for values outside the studied range.
     bool set_research_rules(const people::ResearchRules &rules) {
         if (!rules.valid()) return false;

@@ -1,4 +1,4 @@
-"""The work-unit and result formats, versions 1 to 4 (docs/research-station.md).
+"""The work-unit and result formats, versions 1 to 5 (docs/research-station.md).
 
 Both ends use this file: the coordinator before it queues and before it accepts, the worker before it runs.
 Every object has an exact set of keys, so nothing unknown gets through.
@@ -11,15 +11,16 @@ import tempfile
 
 import measures
 
-VERSION = 4  # the newest; older work units and their results keep their form and meaning
-EXPERIMENTS = {1: "settlement_growth", 2: "civilization_baseline", 3: "farming_migration_screen", 4: "farming_migration_screen"}
+VERSION = 5  # the newest; older work units and their results keep their form and meaning
+EXPERIMENTS = {1: "settlement_growth", 2: "civilization_baseline", 3: "farming_migration_screen", 4: "farming_migration_screen", 5: "gradual_agriculture"}
 METRICS = ("population", "settlements", "technology")
 BASELINE_METRICS = (*METRICS, "exploration", "subsistence", "cultures", "supply", "health")
 SCREEN_METRICS = (*BASELINE_METRICS, "expansion")
 # Version 4 adds the established footholds: a settled place on a landmass, not a band or camp (measures.ESTABLISHED).
 ESTABLISHED_METRICS = (*SCREEN_METRICS, "established")
 # The versions whose work units set research rules and carry a screening.
-SCREENING = (3, 4)
+ADOPTION_METRICS = (*ESTABLISHED_METRICS, "adoption")
+SCREENING = (3, 4, 5)
 # The only research rules a version 3 work unit may set, with the range that has been studied
 # (people::ResearchRules; the game's own values are the first of one and the last of the other).
 OVERRIDES = {"sow_people": (1.45, 12), "split_crowding": (0.1, 1)}
@@ -28,7 +29,7 @@ CONTROL = {"sow_people": 1.45, "split_crowding": 1.0}
 OUTCOMES = {1: ("completed", "failed", "interrupted", "rejected"),
             2: ("completed", "censored", "failed", "interrupted", "rejected")}
 OUTCOMES[3] = OUTCOMES[2]
-OUTCOMES[4] = OUTCOMES[2]
+OUTCOMES[5] = OUTCOMES[4] = OUTCOMES[2]
 MEASURED = ("completed", "censored")
 STOPS = {"time": "stop_after_s", "memory": "stop_at_memory_mb"}
 MAX_BYTES = 4 * 1024 * 1024
@@ -130,7 +131,13 @@ def _version(value):
     return version
 
 
-def check_overrides(o):
+def check_overrides(o, version=3):
+    if version == 5:
+        _keys(o, (*CONTROL, "plots"), "overrides")
+        _need(type(o["plots"]) in (int, float) and o["plots"] in (0, 0.001, 0.005, 0.02)
+              and all(type(o[k]) in (int, float) and o[k] == v for k, v in CONTROL.items()),
+              "only the declared plot rates with both original bars are allowed")
+        return o
     _keys(o, OVERRIDES, "overrides")
     for name, (least, most) in OVERRIDES.items():
         _need(type(o[name]) in (int, float) and least <= o[name] <= most,
@@ -158,13 +165,13 @@ def check_manifest(m):
         _need(isinstance(wanted, list) and wanted and all(x in METRICS for x in wanted) and len(set(wanted)) == len(wanted),
               f"metrics must list some of {METRICS}, once each")
     if version >= 2:
-        measured = {2: BASELINE_METRICS, 3: SCREEN_METRICS, 4: ESTABLISHED_METRICS}[version]
+        measured = {2: BASELINE_METRICS, 3: SCREEN_METRICS, 4: ESTABLISHED_METRICS, 5: ADOPTION_METRICS}[version]
         _need(wanted == list(measured), f"metrics must be {measured}")
         _keys(m["campaign"], ("id", "sha256"), "campaign")
         _text(m["campaign"]["id"], _ID, "campaign.id")
         _text(m["campaign"]["sha256"], _HASH64, "campaign.sha256")
     if version in SCREENING:
-        check_overrides(m["overrides"])
+        check_overrides(m["overrides"], version)
     _keys(m["limits"], ("max_runtime_s", "max_memory_mb", "threads",
                         *(("stop_after_s", "stop_at_memory_mb") if version >= 2 else ())), "limits")
     _whole(m["limits"]["max_runtime_s"], 1, 3600, "limits.max_runtime_s")
@@ -200,7 +207,7 @@ def _check_baseline_sample(s, version):
         _need(version >= 4 or not path.startswith("established."), f"{path:.80} is a protocol 4 figure")
         if what is not None and not (value is None and what[0].endswith("?")):
             _amount(value, path)
-    asked = (*measures.SAMPLE, *(measures.SCREEN if "expansion" in s else ()), *(measures.ESTABLISHED if "established" in s else ()))
+    asked = (*(measures.ADOPTION if version == 5 else ()), *measures.SAMPLE, *(measures.SCREEN if "expansion" in s else ()), *(measures.ESTABLISHED if "established" in s else ()))
     missing = [path for path in asked if "*" not in path and path not in figures]
     _need(not missing, f"figures missing: {missing[:5]}")
 
@@ -275,7 +282,7 @@ def check_metrics(metrics, manifest, reached=None):
         _need(hashes[-1] == metrics["state_hash"], "the state hash is not the last sample's")
         _check_history(metrics["history"])
     if version in SCREENING:
-        _need(check_overrides(metrics["rules"]) == manifest["overrides"], "the rules in effect are not the rules asked for")
+        _need(check_overrides(metrics["rules"], version) == manifest["overrides"], "the rules in effect are not the rules asked for")
         _check_screening(metrics["screening"], len(metrics["history"]["regions"]))
 
 

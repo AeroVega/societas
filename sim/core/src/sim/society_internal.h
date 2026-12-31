@@ -305,6 +305,7 @@ double garden_food(const LandYield &land, const Group &g);     // what a place w
 double larder_spoil(const Group &g);                           // smoked meat, fish and game spoiling, relative
 double larder_room(const Group &g);                            // the stores' room for a place without fields, relative
 double felt_warmth(const Group &g);                            // cold kept out by felt
+double plot_land(SocietyWorld &world, const Group &g, int cell);
 double cell_land(SocietyWorld &world, const Group &g, int cell);
 double culture_land(SocietyWorld &world, const Group &g);  // the land a group works, with its practices
 double culture_labour(const Group &g);                     // a worker's food, relative to way_labour

@@ -155,7 +155,9 @@ double survival_gather(const Group &g, const LandYield &y, const SeasonWeather &
     food[kWild] = std::max(0.0, y.forage - y.forage_water) * g.animals.game * wild_season[sy] * forage_ratio(w.rain) * (1.0 - 0.32 * chill);
     const double open_water = 1.0 - (y.coast ? 0.30 : 0.48) * chill;
     food[kFish] = y.forage_water * g.animals.fishery * fish_season[sy] * open_water * (1.0 - 0.45 * high_water);
-    if (g.way == Way::Herding) {
+    const bool mixed = g.plots.share > 0;
+    const Way source = mixed ? g.plots.alternative : g.way;
+    if (source == Way::Herding) {
         food[kWild] *= people::kGatherAlongside;
         food[kFish] *= people::kGatherAlongside;
         food[kLivestock] = y.herd * herd * g.animals.pasture * herd_season[sy] * season_food(y, Way::Herding, w).total *
@@ -164,11 +166,12 @@ double survival_gather(const Group &g, const LandYield &y, const SeasonWeather &
     const double total = std::accumulate(food.begin(), food.end(), 0.0);
     if (parts && total > 0.0)
         for (int k = 0; k < kKinds; ++k) (*parts)[k] = food[k] / total;
-    const double labour = (g.way == Way::Farming ? 1.25 : way_labour(g.way)) * g.population * (1.0 - g.econ.craft);
+    const double labour = mixed ? way_labour(source) * g.population * hands_free(g) :
+                          (g.way == Way::Farming ? 1.25 : way_labour(g.way)) * g.population * (1.0 - g.econ.craft);
     // Less food fits in a day's work when part of it goes to keeping warm or off the water.
     const double hands = labour * (0.25 + (sy == 3 ? -0.035 : 0.02)) / (survival_need(g, y, w, sy) + 0.14 * high_water);
     // Richer land lets each hand gather more: a share of what the land offers beyond the hands' day counts.
-    return std::min(total, hands + people::kLandHandShare * std::max(0.0, total - hands));
+    return (1 - g.plots.share) * std::min(total, hands + people::kLandHandShare * std::max(0.0, total - hands));
 }
 
 void survival_prepare(Ctx &x, Group &g, const LandYield &y, const SeasonWeather &w, int sy) {
@@ -281,6 +284,32 @@ void survival_finish(Ctx &x, Group &g, const LandYield &y, const SeasonWeather &
     // keeps its way of life unless crowding or hunger pushes it to domesticate,
     // or (when it already carries seed) fields clearly outproduce its wild food.
     // Living Resources: only a crop they hold, or one that grows wild here, can be sown.
+    const double rate = x.world.research_rules().plots;
+    Plots &p = g.plots;
+    if (sy == 3 && p.share > 0) {
+        // Compare a year's receipts per assigned worker. Crowded ground also makes
+        // reliable grain worth growing when a free gatherer could collect more.
+        const double crop_return = g.last_harvest / (n * p.share);
+        const double other_return = p.gathered / (n * (1 - p.share));
+        p.last_food = g.last_harvest + p.gathered;
+        p.gathered = 0;
+        if (crop_return < 0.75 || !(g.tamed & living::kFood)) {
+            p.skill *= 0.8;
+            p.share = std::max(0.0, p.share * 0.8 - rate);
+        } else {
+            p.skill += 0.1 * (1 - p.skill);
+            const double add = std::min(rate * p.efficiency(), 0.95 - p.share);
+            if (add > 0 && crop_return >= 1 && (crop_return >= other_return || crowding(x.world, g) >= 0.85) &&
+                invest(g, 0.35 * add, 0.24))
+                p.share += add;
+        }
+        g.way = p.share >= 0.5 ? Way::Farming : p.alternative;
+        if (p.share == 0) {
+            p = {};
+            g.last_harvest = 0;
+        }
+        return;
+    }
     if (sy != 3 || h.home != Home::Village || g.way == Way::Farming || !h.wintered) return;
     const bool wild_way = g.way == Way::Foraging && (g.culture.uses(culture::kWeirs) || g.culture.uses(culture::kTendedWild) ||
                                                      g.culture.uses(culture::kGardens) || g.culture.uses(culture::kSmokeHouses));
@@ -295,9 +324,14 @@ void survival_finish(Ctx &x, Group &g, const LandYield &y, const SeasonWeather &
                                                               : 1.0);
     const double forage_bar = wild_way ? forage * 1.5 : y.forage * 0.7;
     if (grain > std::max(n * x.world.research_rules().sow_people, forage_bar) && grain > herd_food &&
-        y.rain_mm * w.rain + (y.river ? 160.0 : 0.0) >= people::kDryFarmMinMm && invest(g, 0.035, 0.24)) {
+        y.rain_mm * w.rain + (y.river ? 160.0 : 0.0) >= people::kDryFarmMinMm && invest(g, rate > 0 ? 0.35 * rate : 0.035, 0.24)) {
         tame(x, g, crop, wild_crop, nullptr);
-        g.way = Way::Farming;
+        if (rate > 0) {
+            p.alternative = g.way;
+            p.share = rate;
+        } else {
+            g.way = Way::Farming;
+        }
         g.first_crop = true;
         g.crop = static_cast<int8_t>(crop);
         const living::Kind &kd = living::kind(crop);
@@ -343,6 +377,7 @@ void survival_relocate(Ctx &x, Group &g, int cell) {
     g.peak = g.population;
     g.founded_years = x.now;
     g.way = g.way == Way::Herding ? mobile_way(x.world.land(cell), living::herd_factor(x.world, g, cell)) : Way::Foraging;
+    g.plots = {};
     g.first_crop = false;
     g.grown = g.grown_natural = 0.0;
     econ_forget_crop(g);
