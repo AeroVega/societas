@@ -17,7 +17,7 @@ import protocol
 import research
 import screening
 
-BUILD = "0000000000000000000000000000000000000000"  # the runner's commit, set in the commit after it
+BUILD = "95322a243bff6fa85ed36e4cc7a65704c8243aea"
 BASE = "f77eeb648cfdc4dfb262c01ec4b21c8a018b3c61"
 PLATFORM = "windows-x86_64"
 ARMS = {"control": "none", "ground": "ground", "branch": "ground+branch", "gradual": "ground+gradual", "all": "all"}
