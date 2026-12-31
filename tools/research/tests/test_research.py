@@ -20,7 +20,7 @@ import compare
 import protocol
 import research
 import worker
-from guard import Guard
+from guard import INVENTORY, Guard
 
 FAKE = os.path.join(HERE, "fake_runner.py")
 
@@ -301,7 +301,9 @@ class Guarding(Folder):
         self.sys = os.path.join(self.dir, "sys")
         self.proc = os.path.join(self.dir, "proc")
         self.put("class/hwmon/hwmon4/name", "coretemp")
-        self.put("class/hwmon/hwmon4/temp1_input", "45000")
+        for n, label in enumerate(INVENTORY, 1):
+            self.put(f"class/hwmon/hwmon4/temp{n}_label", label)
+            self.put(f"class/hwmon/hwmon4/temp{n}_input", "45000")
         self.put("devices/system/cpu/intel_pstate/no_turbo", "1")
         os.makedirs(self.proc)
         self.fah = "inactive"
@@ -360,15 +362,20 @@ class Guarding(Folder):
         self.assertTrue(os.path.exists(self.guard.latch))
 
     def test_one_vanished_sensor_of_several_kills_the_job(self):
-        self.put("class/hwmon/hwmon4/temp2_input", "46000")
         self.assertIsNone(self.guard.before())
         result = self.run_and_then(lambda: os.remove(os.path.join(self.sys, "class/hwmon/hwmon4/temp2_input")))
         self.assertEqual(result["outcome"], "interrupted")
         self.assertIn("temp2_input", result["reason"])
         self.assertTrue(os.path.exists(self.guard.latch))
 
+    def test_a_sensor_gone_between_jobs_refuses_the_start(self):
+        for name in ("temp3_label", "temp3_input"):
+            os.remove(os.path.join(self.sys, "class/hwmon/hwmon4", name))
+        self.assertIn("absent: Core 1", self.guard.before())  # a new Guard has nothing else to go by
+        self.assertFalse(os.path.exists(self.guard.latch))
+
     def test_a_named_sensor_with_no_reading_refuses_the_start(self):
-        self.put("class/hwmon/hwmon4/temp3_label", "Core 1")
+        os.remove(os.path.join(self.sys, "class/hwmon/hwmon4/temp3_input"))
         self.assertIn("temp3_input", self.guard.before())
 
     def test_folding_starting_kills_the_job(self):

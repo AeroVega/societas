@@ -9,6 +9,9 @@ import subprocess
 
 LIMIT_C = 80.0  # the Folding@home guard's limit
 START_C = 70.0  # a job starts only well below it
+# Tachi's processor sensors, by coretemp label, as commissioned: the package and four cores. One that
+# vanished between jobs, label and all, leaves nothing else to show it was ever there.
+INVENTORY = ("Package id 0", "Core 0", "Core 1", "Core 2", "Core 3")
 
 
 class SensorError(Exception):
@@ -56,6 +59,12 @@ class Guard:
         self.hottest = max(max(values), self.hottest or 0)
         return max(values)
 
+    def absent(self):
+        """The commissioned sensors that no coretemp label names. temperature() holds each to a reading."""
+        labels = {_read(p) for p in glob.glob(os.path.join(self.sys_root, "class/hwmon/hwmon*/temp*_label"))
+                  if _read(os.path.join(os.path.dirname(p), "name")) == "coretemp"}
+        return [name for name in INVENTORY if name not in labels]
+
     def folding(self):
         """Why folding rules out research, or None."""
         state = self.fah_state()
@@ -75,9 +84,12 @@ class Guard:
             return f"a thermal stop is latched; the owner removes {self.latch} after checking the machine"
         try:
             now = self.temperature()
+            absent = self.absent()
             turbo_off = _read(os.path.join(self.sys_root, "devices/system/cpu/intel_pstate/no_turbo")) == "1"
         except (SensorError, OSError) as error:
             return str(error)
+        if absent:
+            return f"a commissioned CPU temperature sensor is absent: {', '.join(absent)}"
         if now >= START_C:
             return f"the CPU is at {now:.0f} °C; a job starts only below {START_C:.0f} °C"
         if not turbo_off:

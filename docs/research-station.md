@@ -2,7 +2,7 @@
 
 A private system that runs reproducible Societas experiments away from the desk and brings the measurements back. **Laconia** (the Windows development machine) keeps the queue, the manifests and the results. **Tachi** (an Ubuntu x86-64 laptop, reached with `ssh tachi`) is disposable compute. Phase 1 has one experiment, one worker and one job in flight.
 
-**State:** the loop works with a local worker on Windows and, in CI, on Linux. It has not run on Tachi. That needs the owner's approval ([commissioning](#commissioning-tachi)).
+**State:** commissioned on Tachi on December 30, 2026 with the worker built from `3205fa4d` ([record](#commissioning-record)). Tachi is left idle, with Folding@home stopped; nothing runs there unless someone dispatches a job.
 
 ## Parts
 
@@ -137,7 +137,7 @@ The Folding@home guard on Tachi stops `fah-client` only. It does not protect res
 
 | Protection | Value |
 | --- | --- |
-| Start | CPU below 70 °C, turbo off, `fah-client` stopped, no `FahCore` process, no thermal latch |
+| Start | All five commissioned sensors present (package and four cores), CPU below 70 °C, turbo off, `fah-client` stopped, no `FahCore` process, no thermal latch |
 | Watch, every second | Any `coretemp` sensor at 80 °C or more kills the job. So does any one sensor that goes missing or unreadable, or that has a label and no reading, whatever the others say. |
 | Thermal latch | A heat or sensor stop writes `tachi-research/thermal-latch`. Every later job is rejected until the owner deletes it. Nothing restarts by itself. |
 | Folding@home | If it starts during a job, the job is killed. Restarting folding afterwards is manual. |
@@ -146,62 +146,94 @@ The Folding@home guard on Tachi stops `fah-client` only. It does not protect res
 
 It reads sensors and settings. It changes no fan, turbo, firmware, firewall or Folding@home setting, and nothing needs `sudo`.
 
-## Commissioning Tachi
+## Running on Tachi
 
-**Not yet done. Each step needs the owner's approval.** Read-only inspection on December 30, 2026 found: Ubuntu x86-64 with glibc 2.43, 8 logical processors, 16 GB; `python3` and `systemd-run` present; `g++` and SCons absent (not needed with the CI bundle); `coretemp` readable at 40–44 °C; fans at their 3,000 RPM floor; `no_turbo` 1; `fah-client` **active**; the T3 Code desktop app and GNOME Resources open. The cgroup controllers a user scope needs (`cpu`, `memory`) are delegated.
+The owner approves every Folding@home stop and start, and runs it on Tachi: `sudo systemctl stop fah-client`, later `sudo systemctl start fah-client`. A job is rejected while folding is active. Leave Tachi idle afterwards unless the owner says to resume folding.
 
-1. On Laconia, after the pull request is merged, fetch the bundle that `main` built and note its commit:
-   ```
-   gh run list --workflow ci.yml --branch main -L 3
-   gh run download <run-id> -n tachi-worker -D build/tachi
-   ```
-2. Copy it (user space only, no packages):
-   ```
-   ssh tachi "mkdir -p tachi-research"
-   scp build/tachi/tachi-worker.tar.gz tachi:tachi-research/
-   ssh tachi "tar -xzf tachi-research/tachi-worker.tar.gz -C tachi-research && tachi-research/societas_research --identity"
-   ```
-3. On Tachi, close the desktop apps. The owner stops folding: `sudo systemctl stop fah-client`.
-4. Check the guard and the scope without any load. The first line must print `None`:
-   ```
-   ssh tachi "cd tachi-research && python3 -c 'from guard import Guard; print(Guard(\".\").before())'"
-   ssh tachi "systemd-run --user --scope --quiet -p MemoryMax=64M -p MemorySwapMax=0 -p CPUQuota=100% -- true && echo scope ok"
-   ```
-5. One small job (50 years, grid 5, a few seconds):
-   ```
-   py -3.12 tools/research/research.py new --id tachi-first --years 50 --grid-level 5 --max-runtime 120 --commit <commit> > build/tachi/first.json
-   py -3.12 tools/research/research.py submit build/tachi/first.json
-   py -3.12 tools/research/research.py run --worker ssh
-   py -3.12 tools/research/research.py show tachi-first
-   ```
-   Expect `completed`, `"guarded": true`, and the commit from step 2.
-6. The example job (the same, with `--id tachi-example --years 200`), then compare it with `tools/research/examples/result.json`.
-7. Interruption, with a longer job (`--years 600`): press Ctrl+C on Laconia mid-run, run `run --worker ssh` again, and expect `interrupted`, or `completed` if the job outlived the connection. Never `completed` twice.
-8. The owner restarts folding: `sudo systemctl start fah-client`.
+To deploy a new build (user space only, no packages, no service, port or firewall rule):
+
+1. Download the bundle that a successful `main` run built, and note its commit: `gh run download <run-id> -n tachi-worker -D <empty folder>`.
+2. Extract it on Laconia and take `sha256sum` of every file.
+3. `ssh tachi "mkdir -p -m 700 tachi-research"`, `scp` the archive there, extract it, and compare `sha256sum` on Tachi with step 2 **before** running anything.
+4. `ssh tachi tachi-research/societas_research --identity` must name the commit from step 1.
+5. `ssh tachi "cd tachi-research && python3 -c 'from guard import Guard; print(Guard(\".\").before())'"` prints `None` when a job may start.
+
+Then queue a job with `--commit` naming that build, and `run --worker ssh`. Keep the limits at or below those used to commission it: `--max-runtime 120 --max-memory 1024 --threads 2`.
 
 To remove everything: `ssh tachi "rm -rf tachi-research"`.
 
-The thermal stop itself is tested with a stand-in sensor (`tools/research/tests`). Do not heat the machine to try it.
+The thermal stop and the missing-sensor paths are tested with stand-in sensors (`tools/research/tests`). Do not heat the machine to try them.
+
+## Commissioning record
+
+December 30, 2026. Tachi: MacBookPro11,5, Ubuntu x86-64, Linux 7.0.0-56, glibc 2.43, Python 3.14.4, 8 logical processors, 15 GB of memory (about 11.8 GB free for use), 411–441 GB of disk free.
+
+| Identity | Value |
+| --- | --- |
+| Source commit | `3205fa4d532b931e2d2618d8f4cd7fd626745616` (PR #160 merged) |
+| CI run | [52874493419](https://github.com/AeroVega/societas/actions/runs/52874493419), push to `main`, all jobs passed |
+| `tachi-worker` artifact | 18292477556, `sha256:4d64c11ef57e83f452020db48a4375fa0fd04c7680aee36f0d4b3a87334ff5f0` |
+| Archive inside | `sha256:dd790cd04160d45f9b1bb80b322c7e6ff9724acd0b55754061154bf245962653` |
+| Runner | `linux-x86_64`, gcc 15.2.0, `sha256:7b744c1fd7c95c891287bacac67b4da7239be1ed33cbb9279ee5cbf7e4da6330` |
+
+All five files matched their Laconia hashes on Tachi. This bundle predates the five-sensor check, so during commissioning a read-only script checked the inventory, turbo, fans, memory, disk, cgroup controllers and leftover processes before and after each of the three work units below. The refusal and interruption jobs were not each preceded by it.
+
+**The machine.** Before, between and after jobs the five sensors read 37–50 °C, turbo was off (`no_turbo` 1), both fans ran at their 3,000 RPM floor under automatic control (`fan*_manual` 0), and `cpu`, `memory` and `pids` were delegated to the user's systemd. The hottest reading during any job was 51 °C. No thermal latch was written, and no fan, turbo, firmware, firewall or Folding@home setting changed.
+
+**Scope.** Read from the kernel, for a no-load command and again for running jobs: `memory.max` 1,073,741,824, `memory.swap.max` 0, `cpu.max` 100000 100000 (one processor), `cpu.weight` 1, nice 19, `RuntimeMaxUSec` 2 min 10 s. The kernel throttled the jobs in about 95% of CPU periods, so the quota binds.
+
+**Work units.** Seed 1, all guarded, all `completed`:
+
+| Job | Grid, years | Wall time | CPU time | Peak memory | Hottest | State hash |
+| --- | --- | --- | --- | --- | --- | --- |
+| `tachi-first` | 5, 50 | 2.8 s | 2.7 s | 104 MB | 47 °C | `3d5087fcc4591eef` |
+| `tachi-example` | 6, 200 | 11.3 s | 11.3 s | 168 MB | 49 °C | `3060917c7a0d0cf5` |
+| `tachi-example-repeat` | 6, 200 | 11.4 s | 11.3 s | 168 MB | 51 °C | `3060917c7a0d0cf5` |
+
+The two 200-year runs gave identical measurements. So did the same commit's Linux CI output, state hash included (the runner file is the same). Against the Windows CI output the state hash differs and the largest gap is 0.8% (largest village at year 200: 12,008 against 12,102), inside the 5% tolerance.
+
+**Refusals and repeats**, at the real coordinator–worker boundary:
+
+| Tried | Happened |
+| --- | --- |
+| Folding@home active | The guard refused directly, and a dispatched job came back `rejected` without starting the runner |
+| Submitting the same manifest again | "already submitted" |
+| The same ID with another seed | Refused by the queue, and by the worker when sent straight to it |
+| Sending a completed attempt again (`run`, then `fetch`) | The stored result, in 0.3 s; the worker's files did not change |
+| A manifest naming another commit | `rejected`; the runner was not started |
+
+**Interruptions**, each two seconds into an 11-second job:
+
+| Cut | Attempt 1 | Attempt 2, after `retry` |
+| --- | --- | --- |
+| The `ssh` process on Laconia killed | The coordinator's `fetch` found the worker still stopping and left the job `running`; the next `run` recorded `interrupted` | `completed`, identical to the reference |
+| The coordinator and its `ssh` killed | Left `running`; the next `run` recorded `interrupted` | `completed`, identical |
+| The worker process on Tachi killed with `SIGKILL` | `interrupted`: the worker died before it wrote a result | `completed`, identical |
+
+Three seconds after each cut there was no runner, worker or scope left on Tachi. No interrupted attempt has a `result.json` or metrics.
+
+**Where the evidence is**, on Laconia: the queue in `%LOCALAPPDATA%\societas\research-queue\jobs`, and `commissioning\` beside it with the downloaded artifacts and hashes, the scripts used, the per-job sensor and scope observations, the recovery log, a copy of the worker's job folders and Tachi's journal lines. It is not in the repository and nothing backs it up.
 
 ## Tests
 
 `python -m unittest discover -s tools/research/tests -v` (with `SOCIETAS_RUNNER` set to a built runner for the checks on the real simulation). They cover invalid manifests, duplicate submission and duplicate runs, wrong and dirty builds, corrupt, partial and foreign results, crashes, time limits, lost connections, a killed worker process, missing and extra samples, a busy worker, hostile host names, the guard's refusals and stops, and, on the real runner, exact repeats, refused arguments, the memory limit and the dead man's switch.
 
-CI runs them on Windows and Linux. No test has exercised the guard or the systemd scope on a real Linux machine with sensors.
+CI runs them on Windows and Linux, with stand-in sensors. The guard and the systemd scope on real hardware were checked [by hand](#commissioning-record).
 
 ## Limits
 
 - One experiment. It measures a world with no player, so it says nothing about powers, challenges or how a player plays.
 - One worker and one job; `run` takes one job and returns.
 - Progress reaches the coordinator only when the job ends.
-- A sensor that has vanished, label and all, before a job's first reading is not noticed; one that vanishes later is.
+- The sensor inventory is Tachi's, named in `guard.py`. Another worker machine needs its own.
+- No thermal stop has happened on real hardware, by design.
+- Jobs have run for seconds at most, so long-run temperatures are unknown.
+- The user's systemd manager does not linger. A dropped connection stopped its job cleanly; a logout of every session during a job was not tried.
+- Progress stays 0 for a job interrupted before its first sample.
 - The data file's checksum in the runner is 64-bit FNV, a guard against the wrong file and not against tampering. The SSH account is trusted.
 - The worker keeps every result; nothing prunes its folder.
 - A job cannot start while folding is active, and nothing stops or restarts folding for you.
 
 ## Next sprint
 
-1. Commission Tachi with the steps above and record the measured temperature, time and memory here.
-2. Choose the first research questions, then add experiments as named types with their own validated `config`, not as free parameters. Likely first: many seeds of one horizon, and a performance benchmark from a saved world (which needs file transfer with checksums).
-3. A `run` that drains the queue, stopping at any thermal stop.
-4. Only then consider automating the hand-over to and from Folding@home. That needs a narrow privileged rule for `systemctl stop`/`start` of `fah-client`, which the owner must approve.
+[Research questions and scorecards](sprints/research-questions-and-scorecards.md): a durable queue of questions and comparisons that can be read side by side. No broad balance changes and no automatic optimizer.

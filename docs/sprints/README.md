@@ -4,6 +4,7 @@ Completed sprint reports and capture archives are retired once their behavior li
 
 ## Active plans and design libraries
 
+- [Research questions and scorecards](research-questions-and-scorecards.md): the next research station sprint, after Tachi's commissioning.
 - [Let Life Unfold](let-life-unfold.md): the Age of Life as one continuous film, with timings, limits and what awaits the owner's judgement.
 - [When the rain stops](when-the-rain-stops.md) proposes a future sprint on prosperity and dependence, followed by local memory, pacing and physical feedback.
 
