@@ -66,13 +66,13 @@ def protocol_for(c):
     if "predeclared" not in c:
         return 2
     pre = c["predeclared"]
-    protocol._need(isinstance(pre, dict) and pre.get("protocol", 3) in (3, 5, 6), "unknown campaign protocol")
+    protocol._need(isinstance(pre, dict) and pre.get("protocol", 3) in (3, 5, 6, 7), "unknown campaign protocol")
     return pre.get("protocol", 3)
 
 
 def metric_names(version):
     return list({2: protocol.BASELINE_METRICS, 3: protocol.SCREEN_METRICS, 5: protocol.ADOPTION_METRICS,
-                 6: protocol.MOBILITY_METRICS}[version])
+                 6: protocol.MOBILITY_METRICS, 7: protocol.EARLY_METRICS}[version])
 
 
 def check_campaign(c):
@@ -114,10 +114,10 @@ def check_campaign(c):
             need(c["predeclared"].get("selection") == {"version": 2}, "plots require selection 2")
             need(c["metrics"] == list(protocol.ADOPTION_METRICS), "plots require protocol 5 metrics")
             control = {**control, "plots": 0}
-        elif protocol_for(c) == 6:
-            need(c["predeclared"].get("selection") == {"version": 2}, "protocol 6 requires selection 2")
-            need(c["metrics"] == list(protocol.MOBILITY_METRICS), "protocol 6 requires its metrics")
-            control = protocol.MOBILE_CONTROL
+        elif protocol_for(c) >= 6:
+            need(c["predeclared"].get("selection") == {"version": 2}, "protocols 6 and 7 require selection 2")
+            need(c["metrics"] == metric_names(protocol_for(c)), "protocols 6 and 7 require their metrics")
+            control = protocol.MOBILE_CONTROL if protocol_for(c) == 6 else protocol.DAWN_CONTROL
         need(any(arm["overrides"] == control for arm in c["arms"]), "a screening campaign needs its unchanged control")
         controls = {s for arm in c["arms"] if arm["overrides"] == control for s in arm["seeds"]}
         need(all(set(arm["seeds"]) <= controls for arm in c["arms"]), "every seed needs its control, to be compared with")
@@ -166,7 +166,7 @@ def laid_out(c):
 
 def figures_of(screening, version=3):
     return {**measures.SAMPLE, **(measures.SCREEN if screening else {}),
-            **({**measures.ESTABLISHED, **measures.ADOPTION} if version >= 5 else {}), **(measures.MOBILITY if version == 6 else {})}
+            **({**measures.ESTABLISHED, **measures.ADOPTION} if version >= 5 else {}), **(measures.MOBILITY if version >= 6 else {}), **(measures.EARLY if version >= 7 else {})}
 
 
 def units(c):
@@ -484,7 +484,7 @@ class Station:
         rows = self.rows(c)
         screening = c["campaign_version"] == 2
         version = protocol_for(c)
-        overrides = protocol.MOBILE_CONTROL if version == 6 else (*protocol.OVERRIDES, "plots") if version == 5 else protocol.OVERRIDES
+        overrides = protocol.DAWN_CONTROL if version == 7 else protocol.MOBILE_CONTROL if version == 6 else (*protocol.OVERRIDES, "plots") if version == 5 else protocol.OVERRIDES
         stones = [*measures.MILESTONES, *(measures.SCREEN_MILESTONES if screening else ())]
         tables = {"units.csv": [["unit", "arm", "seed", "grid_level", "horizon_years", "outcome", "measured_years", "reached_years",
                                  "reason", "attempt", "wall_s", "cpu_s", "world_s", "measuring_s", "peak_memory_mb",

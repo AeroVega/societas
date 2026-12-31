@@ -423,7 +423,9 @@ void write_event(Ctx &x, const Event &e) {
     State &st = x.s.dawn;
     st.counts.events[static_cast<size_t>(e.what)] += 1.0;
     st.counts.people[static_cast<size_t>(e.what)] += e.people;
-    if (st.events.size() < kMostEvents) st.events.push_back(e);
+    // Parties are many: they get a quarter of the room, so that they cannot crowd out who founded what.
+    const bool party = e.what == What::ScoutsOut || e.what == What::ScoutsHome || e.what == What::ScoutsLost;
+    if (st.events.size() < (party ? kMostEvents / 4 : kMostEvents)) st.events.push_back(e);
     else st.unkept += 1.0;
 }
 
@@ -655,7 +657,7 @@ void part(Ctx &x, size_t i, const Weighed &c, TakenLand &taken) {
     st.counts.fare += eaten;
     from.life.tension *= 0.35;
     d.life.tension = 0.5 * from.life.tension;
-    from.life.bent = std::min(0.9, from.life.bent + 0.02);
+    from.life.bent = std::min(0.9, from.life.bent + kBentGains);
     // Those who go are the ones most ready to.
     d.life.bent = std::clamp(from.life.bent + 0.12 * (unit(key_of(world.seed(), 0xDA3BE27ull, static_cast<uint64_t>(d.id), 1)) - 0.35), 0.05, 0.9);
     d.life.parted = x.now;
@@ -757,11 +759,11 @@ void send_scouts(Ctx &x, Group &g, double pressure) {
     for (const int32_t c : world.search({g.cell}, kScoutDays)) {
         const LandYield &y = world.land(c);
         const double days = world.searched_cost(c);
-        if (days < 5.0 || !y.settle) continue;
+        if (days < 5.0 || !y.settle || x.s.dawn.camps[static_cast<size_t>(c)] > 0.0f) continue;  // of lived-in country they need only ask
         const bool known = std::any_of(l.known.begin(), l.known.end(), [&](const Place &p) { return p.cell == c; });
         // Rivers and shores lead people on; and one way is as good as another until somebody has gone it.
         const double score = 0.5 * unit(key_of(trip, static_cast<uint64_t>(world.region_of(c)), 1, 0)) + 0.3 * days / kScoutDays +
-                             (y.river || y.coast ? 0.2 : 0.0) - (known ? 0.6 : 0.0) - (x.s.dawn.camps[static_cast<size_t>(c)] > 0.0f ? 0.4 : 0.0) +
+                             (y.river || y.coast ? 0.2 : 0.0) - (known ? 0.6 : 0.0) +
                              0.05 * unit(key_of(trip, static_cast<uint64_t>(c), 2, 0));
         if (score > best_score || (score == best_score && c < best)) {
             best_score = score;
@@ -769,7 +771,7 @@ void send_scouts(Ctx &x, Group &g, double pressure) {
             best_days = days;
         }
     }
-    l.scouted = x.now;
+    l.scouted = x.now + (best < 0 ? 2.0 * kScoutEvery : 0.0);  // (country that is all lived in stays so)
     if (best < 0) return;
     l.party = {best, static_cast<float>(kScouts), 0.0f, static_cast<float>(best_days), x.now + 2.0 * best_days / 365.0};
     // They would have eaten at home as well: a journey takes half as much again.
@@ -853,7 +855,7 @@ void scouts_home(Ctx &x, Group &g) {
         for (const Place &q : seen)
             if (q.cell != o.cell && q.sure > 0.7f) { learn_place(o.life, {q.cell, q.years, q.sure * 0.7f, q.says, static_cast<float>(q.days + days), q.sea}); break; }
     }
-    if (kept) l.bent = std::min(0.9, l.bent + 0.03);
+    if (kept) l.bent = std::min(0.9, l.bent + kBentGains);
     e.food = static_cast<float>(kept);
     write_event(x, e);
 }
@@ -1040,6 +1042,7 @@ void dawn_parting(Ctx &x, bool harvest) {
             const double together = 1.0 + 2.0 * (p ? p->culture.coordination : 0.0) + (g.culture.uses(culture::kMemoryKeeping) ? 0.3 : 0.0) + 1.5 * g.rank;
             const double holds = (kMobileHolds + (kVillageHolds - kMobileHolds) * permanent + (kFarmersHold - kVillageHolds) * fields) * together;
             l.tension += (std::clamp((n / holds - kEases) / 0.8, 0.0, 1.0) - l.tension) / kTensionYears;
+            l.bent += kBentFades * (kBentRests - l.bent);
             l.lean = 0.9 * l.lean + (g.econ.hungry_year || g.hunger > society::kCrisisHunger ? 0.35 : 0.0);
             if (!g.econ.hungry_year && l.hungry > 0) --l.hungry;
         }
@@ -1155,7 +1158,7 @@ void dawn_settle(Ctx &x, Group &g, const LandYield &y, int sy, bool flooded) {
         const bool farmers = fields >= 1.0;
         const double staying = year_with(x, g, g.cell, n, true, g.plots.share, farmers).fed;
         const double moving = farmers ? 0.0 : year_with(x, g, g.cell, n, false, g.plots.share, false).fed;
-        const double worth = std::min(staying, 1.6) - std::min(moving, 1.6) + (staying >= kPrudent ? kComfort : 0.0) + 0.15 * h.work / 0.43 + 0.3 * fields;
+        const double worth = std::min(staying, 1.6) - std::min(moving, 1.6) + (staying >= kPrudent ? kComfort * (1.0 - l.bent / kNoPull) : 0.0) + 0.12 * h.work / 0.43 + 0.3 * fields;
         l.stay = std::clamp(l.stay + std::clamp(worth, -kStayStep, kStayStep), 0.0, 1.0);
     }
     if (h.home == Home::Band) return;

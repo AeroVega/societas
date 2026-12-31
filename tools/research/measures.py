@@ -1,4 +1,4 @@
-"""What each figure of a version 2 sample is (docs/research-station.md). One list, used three ways: to check
+"""What each figure of a sample is, from version 2 on (docs/research-station.md). One list, used three ways: to check
 that a sample holds these figures and no others, to define them in a campaign's manifest, and to label them
 in its exports and report. `*` stands for a name that varies (a practice, a reason).
 
@@ -269,6 +269,42 @@ mobility.regions.passing | regions | Neither.
 mobility.regions.between | regions | Lived in for some seasons between two yearly looks and at none of them, so in no other count of regions.
 mobility.regions.held | regions | Lived in without a break for the last twenty years.
 """)
+# What protocol 7 adds: how the first centuries were lived, for the game's own model and the experimental one alike,
+# and under `early.model`, for the experimental one alone, what it counted (sim/dawn.h, sim/research/early.cpp).
+EARLY = _table("""
+early.communities | places | Communities: groups with anyone in them.
+early.size.p10 | people | A tenth of communities are smaller.
+early.size.median | people | Half are smaller.
+early.size.p90 | people | A tenth are larger.
+early.size.most | people | The largest.
+early.homes.*.communities | places | By where they live: bands on the move, camps, settled_camps (a camp lived in all year; the experimental model only) and villages.
+early.homes.*.people | people | In them.
+early.living.*.communities | places | By what they live from: fields for at least half their work (farming), some fields (mixed), herds, or else more from the water (fishing) or the land (gathering). In the game's own model that is the ground's, not the catch.
+early.living.*.people | people | In them.
+early.hungry | share | Of everyone, in communities past the engine's hunger mark last season.
+early.stores | years | Food in store, a person.
+early.villages_unfarmed | people | In villages with under half their work in fields.
+early.food.grain | rations | Food really brought in last year, before spoiling: field crops.
+early.food.wild | rations | Gathered and hunted.
+early.food.fish | rations | From the water.
+early.food.herd | rations | From herds.
+early.work.fields | workers | Food hands in fields, mean of the year.
+early.work.other | workers | Other food hands.
+early.model.events.* | events | So far, by kind.
+early.model.people.* | people | In them.
+early.model.strongest.* | foundings | By the reason that weighed most.
+early.model.reasons.* | weight | What each reason added, over all foundings.
+early.model.stayed.* | community-years | That could have sent out a daughter and did not, by why.
+early.model.person_years.* | person-years | Lived so far, by where.
+early.model.hands.* | worker-years | Work so far: gathering, in fields, lost to moving and carrying, and scouting.
+early.model.accounts.* | - | Births, deaths, and food eaten on the way, left behind, given to kin, or used while building and clearing.
+early.model.fed.* | ratio | Food a year at home gives over what they need; 1 is just enough.
+early.model.drawn | share | Of the standing food, gone from the cells people have drawn on.
+early.model.cells_used | cells | Such cells.
+early.model.tension | share | Mean over people: 1 is most of a community wanting a place of their own.
+early.model.bent | share | Mean readiness to go and see, over people.
+early.model.stay | share | Mean leaning to living in one place all year, over people.
+""")
 REACH = _REACH
 # A screening history's own milestones, and what the sowing margin holds: at the first yearly look after a
 # place sowed, what its own fields could feed with its crop, over its people (the figure the sowing bar tests).
@@ -349,9 +385,9 @@ def flat(value, at=""):
         yield at, value
 
 
-_EXACT = {tuple(path.split(".")): what for path, what in (*SAMPLE.items(), *SCREEN.items(), *ESTABLISHED.items(), *ADOPTION.items(), *MOBILITY.items()) if "*" not in path}
+_EXACT = {tuple(path.split(".")): what for path, what in (*SAMPLE.items(), *SCREEN.items(), *ESTABLISHED.items(), *ADOPTION.items(), *MOBILITY.items(), *EARLY.items()) if "*" not in path}
 _WILD = {}
-for _path, _what in SAMPLE.items():
+for _path, _what in (*SAMPLE.items(), *EARLY.items()):
     if "*" in _path:
         _WILD.setdefault(len(_path.split(".")), []).append((tuple(_path.split(".")), _what))
 

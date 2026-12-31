@@ -13,6 +13,8 @@
 // set (protocol 6, sim/mobility.h).
 // early adds what the first centuries looked like, and takes --dawn ground, ground+branch, ground+gradual or all: an
 // experimental world (protocol 7, sim/dawn.h, level 8 only).
+// --save-start, --save-end: also write the world as a save the game can open (tools/dawn-demo.ps1), as it stands when
+// its people appear and at the last year.
 // --heartbeat: stop unless a line arrives on stdin at least every 10 s (the worker's dead man's switch).
 // --stop-after-s, --stop-at-memory-mb: past these, stop at once and give the samples taken so far, with
 // "stopped" saying why. The --max- limits end the process and give nothing.
@@ -67,7 +69,7 @@ struct Options {
     bool instruments() const { return exploration || subsistence || cultures || supply || health || expansion || established || adoption || mobility || early; }
     people::ResearchRules rules;
     dawn::Rules dawn;
-    std::string data = "game/assets/terrain/worn_land.bin";
+    std::string data = "game/assets/terrain/worn_land.bin", save_start, save_end;
 };
 
 [[noreturn]] void fail(int code, const std::string &why) {
@@ -117,6 +119,8 @@ Options parse(int argc, char **argv) {
         else if (flag == "--stop-at-memory-mb") o.stop_at_memory_mb = whole("--stop-at-memory-mb", value, 64, 4096);
         else if (flag == "--metrics") metrics = value;
         else if (flag == "--data") o.data = value;
+        else if (flag == "--save-start") o.save_start = value;
+        else if (flag == "--save-end") o.save_end = value;
         else if (flag == "--sow-people") o.rules.sow_people = real("--sow-people", value);
         else if (flag == "--plots") o.rules.plots = real("--plots", value);
         else if (flag == "--rounds") o.rules.rounds = whole("--rounds", value, 0, 1) != 0;
@@ -327,6 +331,16 @@ int main(int argc, char **argv) {
     sim.apply(Command::of(CommandType::Commit));
     if (!sim.locked()) fail(3, "the world did not reach its first people");
     if (o.dawn.any() && !sim.begin_dawn(o.dawn)) fail(2, "the simulation refused the experimental model");
+    const Command as_begun[] = {Command::set_attention(static_cast<int32_t>(sim.society().attention)), Command::set_speed(sim.speed_index()),
+                                Command::set_paused(true)};
+    const auto write_save = [&](const std::string &path) {
+        if (path.empty()) return;
+        for (const Command &c : as_begun) sim.apply(c);  // (a player's clock, not a run's)
+        const std::vector<uint8_t> bytes = sim.save(SaveInfo{});
+        std::FILE *f = std::fopen(path.c_str(), "wb");
+        if (!f || std::fwrite(bytes.data(), 1, bytes.size(), f) != bytes.size() || std::fclose(f) != 0) fail(3, "cannot write " + path);
+    };
+    write_save(o.save_start);
     sim.apply(Command::set_attention(static_cast<int32_t>(Attention::Never)));
     sim.apply(Command::set_speed(society::kLastSpeedIndex));
     sim.apply(Command::set_paused(false));
@@ -393,6 +407,7 @@ int main(int argc, char **argv) {
     // Cut short, it answers for the last sample: the years past it are not in any measurement.
     const double done = stopped.empty() ? year : sampled;
     if (stopped.empty()) hash = hash_text(sim.state_hash());
+    write_save(o.save_end);
     std::printf("{\"years_completed\":%s,\"peak_memory_mb\":%s,\"cpu_s\":%s,\"state_hash\":\"%s\",\"samples\":[%s]",
                 number(std::floor(done + 1e-6)).c_str(), number(std::round(peak_memory_mb())).c_str(),
                 number(std::round(cpu_seconds() * 100.0) / 100.0).c_str(), hash.c_str(), samples.c_str());

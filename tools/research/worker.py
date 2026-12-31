@@ -132,7 +132,9 @@ class Job:
             command += ["--sow-people", str(m["overrides"]["sow_people"]), "--split-crowding", str(m["overrides"]["split_crowding"])]
         if m["protocol_version"] >= 5:
             command += ["--plots", str(m["overrides"]["plots"])]
-        if m["protocol_version"] == 6:
+        if m["protocol_version"] >= 7 and m["overrides"]["dawn"] != "none":
+            command += ["--dawn", m["overrides"]["dawn"]]
+        if m["protocol_version"] >= 6:
             command += ["--rounds", str(m["overrides"]["rounds"]), "--fission", str(m["overrides"]["fission"])]
         if self.guard:
             command = self.guard.wrap(command, limits)

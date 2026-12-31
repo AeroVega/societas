@@ -38,8 +38,9 @@ double at(const std::vector<double> &v, double q) {
     return v.empty() ? 0.0 : v[std::min(v.size() - 1, static_cast<size_t>(q * static_cast<double>(v.size())))];
 }
 
-std::string latlon(const SocietyWorld &world, int32_t cell) {
-    const Vec3 p = world.grid().center(cell);
+constexpr size_t kMostPlaces = 2000;  // past this, places are told by region
+
+std::string latlon(const Vec3 &p) {
     return num(std::asin(std::clamp(p.z, -1.0, 1.0)) * 57.29577951308232, 2) + "," + num(std::atan2(p.y, p.x) * 57.29577951308232, 2);
 }
 
@@ -72,8 +73,8 @@ std::string early(const Society &s, const SocietyWorld &world) {
     }
     std::sort(sizes.begin(), sizes.end());
     Object o, homes, ways, size, food, work;
-    for (size_t i = 0; i < 4; ++i) homes.raw(modes[i], "[" + num(places_by[i]) + "," + num(people_by[i]) + "]");
-    for (size_t i = 0; i < 5; ++i) ways.raw(livings[i], "[" + num(living_places[i]) + "," + num(living_people[i]) + "]");
+    for (size_t i = 0; i < 4; ++i) homes.raw(modes[i], Object().add("communities", places_by[i]).add("people", people_by[i]).done());
+    for (size_t i = 0; i < 5; ++i) ways.raw(livings[i], Object().add("communities", living_places[i]).add("people", living_people[i]).done());
     size.add("p10", at(sizes, 0.1)).add("median", at(sizes, 0.5)).add("p90", at(sizes, 0.9)).add("most", sizes.empty() ? 0.0 : sizes.back());
     o.add("communities", static_cast<double>(sizes.size())).raw("size", size.done()).raw("homes", homes.done()).raw("living", ways.done());
     o.add("hungry", total > 0.0 ? hungry / total : 0.0, 4).add("stores", total > 0.0 ? stores / total : 0.0, 3);
@@ -122,31 +123,56 @@ std::string early(const Society &s, const SocietyWorld &world) {
 
 std::string places(const Society &s, const SocietyWorld &world) {
     std::string out;
-    for (const Group &g : s.groups)
-        if (lives(g))
-            out += (out.empty() ? "[" : ",[") + latlon(world, g.cell) + "," + num(g.population) + "," + std::to_string(mode(g)) + "," +
-                   num(fields(g), 2) + "," + std::to_string(g.id) + "," + std::to_string(g.people) + "]";
-    return "[" + out + "]";
+    size_t n = 0;
+    for (const Group &g : s.groups) n += lives(g);
+    const auto row = [&](const std::string &where, double people, int how, double share, int32_t id, int32_t of) {
+        out += (out.empty() ? "" : ";") + where + "," + num(people) + "," + std::to_string(how) + "," + num(share, 2) + "," + std::to_string(id) + "," +
+               std::to_string(of);
+    };
+    if (n <= kMostPlaces) {
+        for (const Group &g : s.groups)
+            if (lives(g)) row(latlon(world.grid().center(g.cell)), g.population, mode(g), fields(g), g.id, g.people);
+        return "\"" + out + "\"";
+    }
+    struct Region {
+        double people = 0.0, fields = 0.0, most = 0.0;
+        int how = 0, communities = 0;
+        int32_t of = -1;
+    };
+    std::vector<Region> regions(static_cast<size_t>(world.regions().cell_count()));
+    for (const Group &g : s.groups) {
+        if (!lives(g)) continue;
+        Region &r = regions[static_cast<size_t>(world.region_of(g.cell))];
+        r.people += g.population;
+        r.fields += fields(g) * g.population;
+        ++r.communities;
+        if (g.population > r.most) {
+            r.most = g.population;
+            r.how = mode(g);
+            r.of = g.people;
+        }
+    }
+    for (size_t i = 0; i < regions.size(); ++i)
+        if (const Region &r = regions[i]; r.communities) row(latlon(world.regions().center(static_cast<int>(i))), r.people, r.how, r.fields / r.people, -r.communities, r.of);
+    return "\"" + out + "\"";
 }
 
 std::string events(const Society &s, const SocietyWorld &world) {
     using namespace dawn;
     std::string out;
+    const auto at_cell = [&](int32_t c) { return c >= 0 ? latlon(world.grid().center(c)) : std::string(","); };
     for (const Event &e : s.dawn.events) {
-        const bool moved = e.what <= What::GaveUp;
-        out += (out.empty() ? "[" : ",[") + num(e.years, 2) + ",\"" + what_name(e.what) + "\"," + std::to_string(e.group) + "," + std::to_string(e.other) +
-               "," + (e.from >= 0 ? latlon(world, e.from) : "null,null") + "," + (e.to >= 0 ? latlon(world, e.to) : "null,null") + "," + num(e.people, 1) +
-               "," + num(e.food, 2) + "," + (e.sea ? "1" : "0");
-        if (moved) {
-            out += ",\"" + std::string(reason_name(static_cast<Reason>(e.reason))) + "\",[";
-            for (size_t i = 0; i < e.reasons.size(); ++i) out += (i ? "," : "") + num(e.reasons[i], 3);
-            out += "],[";
-            for (size_t i = 0; i < e.costs.size(); ++i) out += (i ? "," : "") + num(e.costs[i], 3);
-            out += "]," + num(e.here, 2) + "," + num(e.there, 2);
+        if (e.what == What::ScoutsOut || e.what == What::ScoutsHome) continue;  // the counts have them
+        out += (out.empty() ? "" : ";") + num(e.years, 2) + "," + what_name(e.what) + "," + std::to_string(e.group) + "," + std::to_string(e.other) + "," +
+               at_cell(e.from) + "," + at_cell(e.to) + "," + num(e.people, 1) + "," + num(e.food, 2) + "," + (e.sea ? "1" : "0");
+        if (e.what == What::Founded) {
+            out += "," + std::string(reason_name(static_cast<Reason>(e.reason)));
+            for (const float v : e.reasons) out += "," + num(v, 3);
+            for (const float v : e.costs) out += "," + num(v, 3);
+            out += "," + num(e.here, 2) + "," + num(e.there, 2);
         }
-        out += "]";
     }
-    return Object().add("unkept", s.dawn.unkept).raw("events", "[" + out + "]").done();
+    return Object().add("unkept", s.dawn.unkept).raw("events", "\"" + out + "\"").done();
 }
 
 }  // namespace societas::research

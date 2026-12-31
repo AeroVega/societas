@@ -1,0 +1,77 @@
+The Dawn of Peoples, Phase 7: declaration before the runs
+
+Question. Do people who live from the ground they can walk to, and who may part for more reasons than hunger, spread,
+settle and diversify by themselves?
+
+Design. An experimental model of three switches (sim/dawn.h; every constant and unit is there at the runner's commit):
+  ground   food from the ground a camp can reach, shared, drawn down and growing back;
+  branch   daughter communities for five reasons that add up, scouts, coming together, dying out;
+  gradual  building over many years, and gardens that grow while they pay.
+branch and gradual both need ground's account and refuse to run without it. Five arms: control (the game's own rules),
+ground, branch (ground+branch), gradual (ground+gradual), all. Level 8, the game's own planet, on Laconia only. No
+player, no camera, no aggregation. Samples every 10 years to year 500; every 50 in the long panel.
+
+Panels.
+  guard  seed 1, control and all, each run twice. Both runs of each must agree in every sample.
+  main   seeds 1 3 7 9 13 22, all five arms: 30 runs. What each part does.
+  wide   seeds 101 to 124, control and all: 48 runs. Whether the whole model does it on worlds it was not made with.
+  long   seeds 1 7 9, control and all, to year 1800: 6 runs. What becomes of the wider game. A run may end at its hour
+         and is then read up to the year it reached.
+Every control of the six familiar seeds must have the state hash the game had at year 500 before this model was
+written (commit f77eeb64). A mismatch stops the study.
+
+What was seen before this was written. The model was written and tuned on seeds 1 3 7 9 13 22, on the whole model and
+seed 7 for the parts, in eight rounds to year 500 and two seeds (9, 22) to year 1000 on earlier constants. The last
+round, on the constants used here, had passed the signal below on 4 of the 6. So the main panel explains; it does not
+test. The test is the wide panel: no world of seeds 101 to 124 has been run with any form of the model.
+Seeds 2001 to 2012 stay unused, for a confirmation the owner approves.
+
+Terms, for one run.
+  region       about 220 km across, a quarter of it able to feed 0.04 people a km2. Lived in: anyone, however briefly.
+  held         lived in without a break for the last 20 years.
+  grain year   first year half of locally produced food goes into store as grain. None by 500 is censored, not late.
+  before grain regions first lived in no later than the grain year, or by year 500 if it never came (a lower bound).
+
+Signal, for one seed against its own control. All of:
+  1. before grain: at least 5 regions more, and at least twice as many;
+  2. year 200: at least 2 regions more ever lived in;
+  3. year 200: at least 2 regions more held.
+1 and 2 are Phase 6's signal, unchanged. 3 is new: expansion has to last.
+
+Health, for one seed. The first bound in each line is absolute.
+  collapse    fewer than twice the founders at year 500, or a fall of more than 20% between two samples.
+  hunger      mean share of people in hungry communities, over the samples from year 100: at most 0.10, and at most 0.05
+              above the control's.
+  losses      worst single year at most 0.15 of the people, and at most 0.05 above the control's.
+  sizes       the median community has at least 25 people at years 100, 200 and 500.
+  disposable  communities that ended, rejoined others or left a village behind are at most a quarter of those founded.
+  accounts    the people alive are the founders and everyone born, less everyone who died, to 0.1%, at every sample.
+  cost        processor time at most 2.5 times the control's, and peak memory at most 1.5 times.
+Fewer people than the control is not ill health when they are fed and growing: under a quarter of the control's people
+is flagged "slower" and reported in every table. It does not veto. More people is not counted for the model either.
+
+The whole model passes when, on the wide panel, all of:
+  1. at least two thirds of the seeds show the signal;
+  2. at least five in six seeds are healthy, and none collapses;
+  3. the median paired change in regions held at year 500 is not below 0.
+The same rule is worked out for every arm of the main panel and reported as an explanation, not a test.
+
+Effects, on the main panel. For each measure and seed: ground = ground - control. branch = the mean of (branch - ground)
+and (all - gradual). gradual = the mean of (gradual - ground) and (all - branch). together = all - branch - gradual +
+ground. Medians, and the count of seeds of each sign; no pooled estimate, no single score.
+  Isolated: branch and gradual, over ground. Not isolated: either without ground, which has no meaning in the model; and
+  the parts inside a switch (scouting from founding, building from gardens), which share its account.
+
+Reported beside the rule, whichever way it goes: how people live at years 50, 100, 200, 300 and 500 (on the move, in
+villages without fields, by what they live from); community sizes; peoples, practices, trade routes; why communities
+were founded and why others stayed; births, deaths and hunger; processor time. Practices more than five fewer than the
+control's at year 500, in the median, are named as harm to the later game.
+
+Expected before the runs.
+  ground alone: about the same as the control, which farms by year 5 and so does not live from wild ground.
+  branch: more communities early, mostly farming ones. gradual: later grain, little more land. all: the most land before
+  grain. The whole model costs more processor time, by the number of communities.
+
+Stop rules. A crash, a refused result, a control that is not the game's, a broken account or a guard that does not repeat
+stops the study. Nothing is changed or rerun to pass. Whatever the result, nothing is adopted: the game's default stays,
+and Phase 9 stays paused.

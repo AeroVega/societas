@@ -1,4 +1,4 @@
-"""The work-unit and result formats, versions 1 to 6 (docs/research-station.md).
+"""The work-unit and result formats, versions 1 to 7 (docs/research-station.md).
 
 Both ends use this file: the coordinator before it queues and before it accepts, the worker before it runs.
 Every object has an exact set of keys, so nothing unknown gets through.
@@ -11,9 +11,9 @@ import tempfile
 
 import measures
 
-VERSION = 6  # the newest; older work units and their results keep their form and meaning
+VERSION = 7  # the newest; older work units and their results keep their form and meaning
 EXPERIMENTS = {1: "settlement_growth", 2: "civilization_baseline", 3: "farming_migration_screen", 4: "farming_migration_screen", 5: "gradual_agriculture",
-               6: "before_the_village"}
+               6: "before_the_village", 7: "dawn_of_peoples"}
 METRICS = ("population", "settlements", "technology")
 BASELINE_METRICS = (*METRICS, "exploration", "subsistence", "cultures", "supply", "health")
 SCREEN_METRICS = (*BASELINE_METRICS, "expansion")
@@ -22,7 +22,8 @@ ESTABLISHED_METRICS = (*SCREEN_METRICS, "established")
 # The versions whose work units set research rules and carry a screening.
 ADOPTION_METRICS = (*ESTABLISHED_METRICS, "adoption")
 MOBILITY_METRICS = (*ADOPTION_METRICS, "mobility")
-SCREENING = (3, 4, 5, 6)
+EARLY_METRICS = (*MOBILITY_METRICS, "early")
+SCREENING = (3, 4, 5, 6, 7)
 # The only research rules a version 3 work unit may set, with the range that has been studied
 # (people::ResearchRules; the game's own values are the first of one and the last of the other).
 OVERRIDES = {"sow_people": (1.45, 12), "split_crowding": (0.1, 1)}
@@ -30,14 +31,18 @@ CONTROL = {"sow_people": 1.45, "split_crowding": 1.0}
 # Version 6: two switches (sim/mobility.h), with everything else at the game's own.
 SWITCHES = ("rounds", "fission")
 MOBILE_CONTROL = {**CONTROL, "plots": 0, "rounds": 0, "fission": 0}
+# Version 7: the experimental model of early peoples, whole or in part (sim/dawn.h), with everything else at the
+# game's own. Only on the game's own planet: level 6 is retired as a basis for choosing (docs/research-station.md).
+DAWN = ("none", "ground", "ground+branch", "ground+gradual", "all")
+DAWN_CONTROL = {**MOBILE_CONTROL, "dawn": "none"}
 # censored (version 2): stopped at its time or memory budget, with every sample up to `progress_years`.
 OUTCOMES = {1: ("completed", "failed", "interrupted", "rejected"),
             2: ("completed", "censored", "failed", "interrupted", "rejected")}
 OUTCOMES[3] = OUTCOMES[2]
-OUTCOMES[6] = OUTCOMES[5] = OUTCOMES[4] = OUTCOMES[2]
+OUTCOMES[7] = OUTCOMES[6] = OUTCOMES[5] = OUTCOMES[4] = OUTCOMES[2]
 MEASURED = ("completed", "censored")
 STOPS = {"time": "stop_after_s", "memory": "stop_at_memory_mb"}
-MAX_BYTES = 4 * 1024 * 1024
+MAX_BYTES = 16 * 1024 * 1024
 MAX_SAMPLES = 201
 
 _ID = re.compile(r"[a-z0-9][a-z0-9_-]{2,63}")
@@ -137,6 +142,12 @@ def _version(value):
 
 
 def check_overrides(o, version=3):
+    if version == 7:
+        _keys(o, DAWN_CONTROL, "overrides")
+        _need(isinstance(o["dawn"], str) and o["dawn"] in DAWN
+              and all(type(o[k]) in (int, float) and o[k] == v for k, v in MOBILE_CONTROL.items()),
+              f"only the experimental model may be asked for, as one of {DAWN}, with every other rule the game's own")
+        return o
     if version == 6:
         _keys(o, MOBILE_CONTROL, "overrides")
         _need(all(type(o[k]) is int and o[k] in (0, 1) for k in SWITCHES)
@@ -167,7 +178,7 @@ def check_manifest(m):
     _need(m["experiment"] == EXPERIMENTS[version], f"unknown experiment: {m['experiment']!r:.80}")
     _whole(m["seed"], 0, 2**53 - 1, "seed")
     _keys(m["config"], ("grid_level",), "config")
-    _whole(m["config"]["grid_level"], 5, 7 if version == 1 else 8, "config.grid_level")
+    _whole(m["config"]["grid_level"], 8 if version >= 7 else 5, 7 if version == 1 else 8, "config.grid_level")
     _whole(m["horizon_years"], 1, 2000, "horizon_years")
     _whole(m["sample_every_years"], 1, m["horizon_years"], "sample_every_years")
     _need(m["horizon_years"] / m["sample_every_years"] <= MAX_SAMPLES - 1, "too many samples")
@@ -176,7 +187,7 @@ def check_manifest(m):
         _need(isinstance(wanted, list) and wanted and all(x in METRICS for x in wanted) and len(set(wanted)) == len(wanted),
               f"metrics must list some of {METRICS}, once each")
     if version >= 2:
-        measured = {2: BASELINE_METRICS, 3: SCREEN_METRICS, 4: ESTABLISHED_METRICS, 5: ADOPTION_METRICS, 6: MOBILITY_METRICS}[version]
+        measured = {2: BASELINE_METRICS, 3: SCREEN_METRICS, 4: ESTABLISHED_METRICS, 5: ADOPTION_METRICS, 6: MOBILITY_METRICS, 7: EARLY_METRICS}[version]
         _need(wanted == list(measured), f"metrics must be {measured}")
         _keys(m["campaign"], ("id", "sha256"), "campaign")
         _text(m["campaign"]["id"], _ID, "campaign.id")
@@ -216,10 +227,11 @@ def _check_baseline_sample(s, version):
         what = measures.definition(path)
         _need(what is not None or value == {}, f"unknown figure: {path:.80}")
         _need(version >= 4 or not path.startswith("established."), f"{path:.80} is a protocol 4 figure")
-        _need(version == 6 or not path.startswith("mobility."), f"{path:.80} is a protocol 6 figure")
+        _need(version >= 6 or not path.startswith("mobility."), f"{path:.80} is a protocol 6 figure")
+        _need(version >= 7 or not path.startswith("early."), f"{path:.80} is a protocol 7 figure")
         if what is not None and not (value is None and what[0].endswith("?")):
             _amount(value, path)
-    asked = (*(measures.ADOPTION if version >= 5 else ()), *(measures.MOBILITY if version == 6 else ()), *measures.SAMPLE, *(measures.SCREEN if "expansion" in s else ()), *(measures.ESTABLISHED if "established" in s else ()))
+    asked = (*(measures.ADOPTION if version >= 5 else ()), *(measures.MOBILITY if version >= 6 else ()), *(p for p in measures.EARLY if version >= 7 and (not p.startswith("early.model.") or "model" in s["early"])), *measures.SAMPLE, *(measures.SCREEN if "expansion" in s else ()), *(measures.ESTABLISHED if "established" in s else ()))
     missing = [path for path in asked if "*" not in path and path not in figures]
     _need(not missing, f"figures missing: {missing[:5]}")
 
@@ -273,11 +285,39 @@ def _check_journeys(j, regions):
     _need(len(j["stays"]) == regions, "journeys.stays: one row for each region of the map")
 
 
+def rows(text):
+    """The rows of a table told as one string (sim/research/early.h)."""
+    return [row.split(",") for row in text.split(";")] if text else []
+
+
+_ROWS = re.compile(r"[a-z0-9_.,;-]*")
+
+
+def _check_table(text, widths, what):
+    _need(isinstance(text, str) and _ROWS.fullmatch(text) is not None, f"{what} is malformed")
+    _need(all(len(row) in widths for row in rows(text)), f"{what}: bad row")
+
+
+def _check_early(metrics, samples, on):
+    """Where everyone lived at each sample, and an experimental world's own events (sim/research/early.h)."""
+    places = metrics["places"]
+    _need(isinstance(places, list) and all(isinstance(p, list) and len(p) == 2 for p in places)
+          and [p[0] for p in places] == [s["year"] for s in samples], "metrics.places: one table for each sample")
+    for _, text in places:
+        _check_table(text, (7,), "metrics.places")
+    _keys(metrics["dawn"], ("unkept", "events"), "metrics.dawn")
+    _amount(metrics["dawn"]["unkept"], "metrics.dawn.unkept")
+    _check_table(metrics["dawn"]["events"], (11, 22), "metrics.dawn.events")
+    _need(on or not metrics["dawn"]["events"], "the game's own world has events of the experimental model")
+    _need(all(("model" in s["early"]) == on for s in samples), "the experimental model's figures go with the model")
+
+
 def check_metrics(metrics, manifest, reached=None):
     """`reached`: the last sample of a run cut short; None for a whole one."""
     version = manifest["protocol_version"]
     _keys(metrics, ("state_hash", "samples", *(("state_hashes", "history") if version >= 2 else ()),
-                    *(("rules", "screening") if version in SCREENING else ()), *(("journeys",) if version == 6 else ())), "metrics")
+                    *(("rules", "screening") if version in SCREENING else ()), *(("journeys",) if version >= 6 else ()),
+                    *(("places", "dawn") if version >= 7 else ())), "metrics")
     _text(metrics["state_hash"], _HASH16, "metrics.state_hash")
     samples = metrics["samples"]
     _need(isinstance(samples, list) and len(samples) <= MAX_SAMPLES, "metrics.samples: wrong count")
@@ -310,8 +350,10 @@ def check_metrics(metrics, manifest, reached=None):
     if version in SCREENING:
         _need(check_overrides(metrics["rules"], version) == manifest["overrides"], "the rules in effect are not the rules asked for")
         _check_screening(metrics["screening"], len(metrics["history"]["regions"]))
-    if version == 6:
+    if version >= 6:
         _check_journeys(metrics["journeys"], len(metrics["history"]["regions"]))
+    if version >= 7:
+        _check_early(metrics, samples, manifest["overrides"]["dawn"] != "none")
 
 
 RUN_FIGURES = ("timeline", "world_s", "world_cpu_s", "measuring_s", "reached_years")
