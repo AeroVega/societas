@@ -187,7 +187,7 @@ has the figures, the limits and the Phase 8 handoff.
 
 Eight practices: specialised workshops, water-driven forges, blast furnaces, machine tools, standard parts,
 steam engines, railways and steamships. Workshops turn real stocks of iron and fuel, or fibre, into wares.
-Engines, lines and fleets cost iron and timber to build and keep, and stop without them. Save version 70.
+Engines, lines and fleets cost iron and timber to build and keep, and stop without them. Save version 71.
 
 In generated worlds cloth workshops arise and spread; ironworking is rare, and no engine, line or fleet
 appears without the player's hand. The [sprint report](sprints/phase-8-industry-networks.md) has the figures,

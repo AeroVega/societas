@@ -368,16 +368,16 @@ func _industry() -> void:
 			lines.append("No more %s from %s." % [n["good"], cut])
 	if int(t["engines"]) > 0:
 		lines.append("Their engines burn fuel and run." if float(t["steam"]) > 0.1
-			else "Their engines stand cold: without fuel, water and iron to mend them they do nothing.")
+			else "Their engines stand cold: without fuel, water, iron to mend them and work to do, they do nothing.")
 	for l in t["lines"]:
 		if bool(l["running"]):
 			lines.append("A line runs to %s: trains carried %s last year." % [l["to"], Part2Hud.count(roundi(float(l["carried"])), "load")])
 		else:
 			lines.append("The line to %s lies idle: %s." % [l["to"], l["why"]])
-	if float(t["fleet"]) >= 0.5:
+	if bool(t["sailing"]):
 		lines.append("Steamers put out from here, whatever the wind.")
 	elif float(t["fleet"]) > 0.0:
-		lines.append("Their steamers are laid up.")
+		lines.append("Their steamers are laid up: %s." % t["fleet_why"])
 	for h in t["history"]:
 		var ago := roundi(float(h["years_ago"]))
 		lines.append("%s: %s." % ["This year" if ago < 1 else "%d years ago" % ago, h["text"]])

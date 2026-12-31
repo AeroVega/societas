@@ -1488,7 +1488,7 @@ bool Society::load_appendix(ByteReader &r, int cells, bool before_people, uint32
     for (Group &g : groups) g.works = industry::Works{};
     if (version >= 70) {
         bool good = industry.load(r);
-        for (Group &g : groups) good = good && g.works.load(r);
+        for (Group &g : groups) good = good && g.works.load(r, version);
         if (!good) {
             error = "corrupt industry";
             return false;

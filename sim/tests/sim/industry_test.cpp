@@ -113,6 +113,13 @@ int events(const Group &g, Kind kind) {
     return n;
 }
 
+// A settled cell on the sea.
+int shore_of(Country &c, int but = -1) {
+    for (int cell = 0; cell < c.land.grid->cell_count(); ++cell)
+        if (cell != but && c.land.on_land(cell) && c.world.land(cell).settle && c.world.land(cell).coast) return cell;
+    return -1;
+}
+
 const Supply kRich{20000.0, 40000.0, 0.0, 0.0};
 const Supply kPoor{0.0, 40000.0, 0.0, 0.0};
 
@@ -318,6 +325,169 @@ TEST_CASE("phase 8: a port builds steamers out of iron and timber, and lays them
     CHECK(events(s.groups[0], Kind::FleetLost) == 1);
 }
 
+TEST_CASE("phase 8: an unfed steamer keeps its hull and stops serving until it is mended and fuelled again") {
+    Country c;
+    const int port = shore_of(c), other = shore_of(c, shore_of(c));
+    REQUIRE(port >= 0);
+    REQUIRE(other >= 0);
+    Society s = c.society();
+    give(town_of(s, c, port, 8000.0), kSteamships);
+    town_of(s, c, other, 4000.0);
+    for (People &p : s.peoples) p.sail_since = 0.0;
+    TradeLink l;
+    l.a = s.groups[0].id;
+    l.b = s.groups[1].id;
+    l.sea = 1.0;
+    l.sailor = s.groups[0].people;
+    l.port_a = port;
+    l.port_b = other;
+    l.path = {port, other};
+    l.modes = {TravelMode::Sea};
+    s.links.push_back(l);
+    s.links_years = 0.0;  // these links stand; none are worked out afresh
+    const auto serves = [&] {
+        detail::Ctx x{s, c.world, c.sp, {}, s.season_end_years()};
+        detail::seasonal_trade(x);
+        REQUIRE(s.links.size() == 1);
+        return s.links[0].steam;
+    };
+    // Exactly what is given is there when the year is reckoned; what is left shows what was taken.
+    const auto reckon = [&](double iron, double timber) {
+        detail::Ctx x{s, c.world, c.sp, {}, s.season_end_years()};
+        Group &g = s.groups[0];
+        g.econ.stock[economy::kIron] = iron;
+        g.econ.stock[economy::kTimber] = timber;
+        g.econ.stock[economy::kCoal] = 0.0;
+        detail::yearly_industry(x);
+        s.season_start_years += 1.0;
+        s.season += people::kSeasons;
+    };
+    const auto iron = [&] { return s.groups[0].econ.stock[economy::kIron]; };
+    const auto timber = [&] { return s.groups[0].econ.stock[economy::kTimber]; };
+    const industry::Works &w = s.groups[0].works;
+
+    // Gathered before, launched where there is nothing to burn: a hull, and no service.
+    s.groups[0].works.rail_iron = static_cast<float>(industry::kFleetIron);
+    s.groups[0].works.rail_timber = static_cast<float>(industry::kFleetTimber);
+    reckon(0.0, 0.0);
+    REQUIRE(w.fleet == 1.0f);
+    CHECK_FALSE(w.sailing());
+    CHECK_FALSE(serves());
+    reckon(industry::kFleetKeepIron, 0.0);
+    CHECK(w.fleet == 1.0f);
+    CHECK_FALSE(w.sailing());
+    CHECK(w.ships == Idle::Fuel);
+    CHECK_FALSE(serves());
+    CHECK(events(s.groups[0], Kind::Fleet) == 1);
+
+    // Part of a year's fuel runs nothing and is not burned.
+    reckon(industry::kFleetKeepIron, industry::kFleetFuel - 1.0);
+    CHECK_FALSE(w.sailing());
+    CHECK(timber() == doctest::Approx(industry::kFleetFuel - 1.0));
+    CHECK(iron() == doctest::Approx(0.0));
+
+    // Mended and fuelled: it serves, for exactly what it takes.
+    reckon(industry::kFleetKeepIron + 5.0, industry::kFleetFuel + 7.0);
+    CHECK(w.sailing());
+    CHECK(serves());
+    CHECK(iron() == doctest::Approx(5.0));
+    CHECK(timber() == doctest::Approx(7.0));
+
+    // Saved and read back while laid up and while at work.
+    for (const bool fed : {true, false}) {
+        reckon(industry::kFleetKeepIron, fed ? industry::kFleetFuel : 0.0);
+        ByteWriter out;
+        w.save(out);
+        ByteReader in(out.bytes().data(), out.bytes().size());
+        industry::Works back;
+        REQUIRE(back.load(in, Simulation::kSaveVersion));
+        CHECK(in.remaining() == 0);
+        CHECK(back.fleet == w.fleet);
+        CHECK(back.sailing() == fed);
+        CHECK(back.ships == w.ships);
+    }
+
+    // Unmended, the hull itself wears, and it stops at once.
+    reckon(0.0, industry::kFleetFuel);
+    CHECK(w.fleet < 1.0f);
+    CHECK_FALSE(w.sailing());
+    CHECK(timber() == doctest::Approx(industry::kFleetFuel));  // no fuel for a ship that cannot go
+}
+
+TEST_CASE("phase 8: a line waits for fuel like any other year, and idle it burns none") {
+    Country c;
+    Society s = c.society();
+    town_of(s, c, c.river, 8000.0);
+    const int near = c.land.grid->neighbor(c.land.grid->neighbor_begin(c.river));
+    town_of(s, c, near, 4000.0);
+    give(s.groups[0], kRailways);
+    s.industry.rails.push_back(industry::Rail{s.groups[0].id, s.groups[1].id, 2.0f, 0.0f});
+    CHECK(s.industry.rails[0].running == 0);  // no service before a year is paid for
+    TradeLink l;
+    l.a = s.groups[0].id;
+    l.b = s.groups[1].id;
+    l.land = 1.0;
+    l.path = {s.groups[0].cell, s.groups[1].cell};
+    l.modes = {TravelMode::Land};
+    s.links.push_back(l);
+    s.links_years = 0.0;  // these links stand; none are worked out afresh
+    const double iron = 2.0 * industry::kRailKeepIron, mend = 2.0 * industry::kRailKeepTimber, fuel = 2.0 * industry::kRailFuel;
+    const auto reckon = [&](double wood) {
+        detail::Ctx x{s, c.world, c.sp, {}, s.season_end_years()};
+        for (Group &g : s.groups) {
+            g.econ.stock[economy::kIron] = iron / 2.0;
+            g.econ.stock[economy::kTimber] = wood / 2.0;
+            g.econ.stock[economy::kCoal] = 0.0;
+        }
+        detail::yearly_industry(x);
+        detail::seasonal_trade(x);
+        return s.groups[0].econ.stock[economy::kTimber] + s.groups[1].econ.stock[economy::kTimber];
+    };
+    CHECK(reckon(mend + 0.5 * fuel) == doctest::Approx(0.5 * fuel));  // half the fuel: none of it is burned
+    CHECK(s.industry.rails[0].running == 0);
+    CHECK(s.industry.rails[0].why == static_cast<uint8_t>(Idle::Fuel));
+    CHECK(s.industry.rails[0].kept == 1.0f);  // mended: as sound as ever
+    CHECK(s.groups[0].works.line == 1);
+    CHECK_FALSE(s.links[0].rail);
+    CHECK(reckon(mend + fuel + 3.0) == doctest::Approx(3.0));
+    CHECK(s.industry.rails[0].running == 1);
+    CHECK(s.groups[0].works.line == 2);
+    CHECK(s.links[0].rail);
+}
+
+TEST_CASE("phase 8: engines that go unmended stand, and burn nothing") {
+    Country c;
+    Society s = c.society();
+    Group &g = town_of(s, c, c.river, 20000.0);
+    give(g, kIronWork);
+    give(g, kWorkshops);
+    give(g, kSteamEngines);
+    g.works.rooms = 2000.0f;
+    g.works.rooms_kept = 1.0f;
+    g.works.engines = 1000.0f;
+    g.works.engines_kept = 1.0f;
+    g.works.recipe = Recipe::Iron;
+    const auto season = [&](double iron) {
+        detail::Ctx x{s, c.world, c.sp, {}, s.season_end_years()};
+        Group &t = s.groups[0];
+        t.econ.stock[economy::kIron] = iron;
+        t.econ.stock[economy::kTimber] = 100000.0;
+        t.econ.stock[economy::kCoal] = 0.0;
+        t.econ.stock[economy::kWares] = 0.0;
+        t.econ.last.asked[economy::kWares] = 1.0e6;
+        t.works.burned = 0.0f;
+        detail::works_season(x, t);
+    };
+    season(0.0);
+    CHECK(s.groups[0].works.steam == 0.0f);
+    CHECK(s.groups[0].works.burned == 0.0f);
+    CHECK(s.groups[0].works.engines == 1000.0f);  // still built
+    CHECK(s.groups[0].works.engines_kept < 1.0f);
+    season(60000.0);
+    CHECK(s.groups[0].works.steam > 0.5f);
+    CHECK(s.groups[0].works.burned > 0.0f);
+}
+
 TEST_CASE("phase 8: works and lines are saved as they stand") {
     Country c;
     Society s = c.society();
@@ -333,7 +503,7 @@ TEST_CASE("phase 8: works and lines are saved as they stand") {
     ByteReader r(w.bytes().data(), w.bytes().size());
     industry::Works works;
     industry::State back;
-    REQUIRE(works.load(r));
+    REQUIRE(works.load(r, Simulation::kSaveVersion));
     REQUIRE(back.load(r));
     CHECK(works.rooms == s.groups[0].works.rooms);
     CHECK(works.skill == s.groups[0].works.skill);

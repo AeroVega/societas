@@ -10,6 +10,7 @@
 
 #include "doctest/doctest.h"
 #include "societas/sim/simulation.h"
+#include "../../core/src/sim/society_internal.h"
 
 using namespace societas;
 using namespace societas::culture;
@@ -232,9 +233,34 @@ TEST_CASE("industry showcase: a town supplied and at work (diagnostic)" * doctes
                           kStandardParts, kSteamEngines, kRailways});
                 g->econ.stock[economy::kIron] = std::max(g->econ.stock[economy::kIron], 2.0 * g->population);
                 g->econ.stock[economy::kTimber] = std::max(g->econ.stock[economy::kTimber], 4.0 * g->population);
+                // The first neighbour has no wheel in any stream, so that its engines are what drive it.
+                if (near.size() > 1 && id == near[1])
+                    for (const int p : {kWatermill, kWaterForges, kWindmill}) g->culture.use[p] = 0.0f;
             }
         run(sim, 1.0);
     }
     show_works(sim, 40, near);
     keep(sim, "showcase");
+
+    // And the same towns cut off: nothing in store to mend or burn when the year is reckoned, nor for a season
+    // after. What was built still stands; none of it works.
+    Species species = sim.species();
+    detail::Ctx x{s, world, species, {}, s.season_end_years()};
+    const auto empty = [&] {
+        for (const int32_t id : near)
+            if (Group *g = s.group(id))
+                for (const int k : {economy::kIron, economy::kTimber, economy::kCoal}) g->econ.stock[k] = 0.0;
+    };
+    empty();
+    detail::yearly_industry(x);
+    for (const int32_t id : near)
+        if (Group *g = s.group(id)) {
+            detail::works_season(x, *g);
+            CHECK(g->works.steam == 0.0f);
+        }
+    for (const industry::Rail &l : s.industry.rails)
+        if (std::find(near.begin(), near.end(), l.a) != near.end() && std::find(near.begin(), near.end(), l.b) != near.end())
+            CHECK(l.running == 0);  // (a line with a fed village at its far end can still be fuelled from there)
+    show_works(sim, 41, near);
+    keep(sim, "showcase-idle");
 }

@@ -79,6 +79,7 @@ Traps that have each cost someone a wasted round of work, for anyone changing or
 ## Changing the simulation
 
 - A material chain can be dead long before the rule you wrote: check with the lifeways probe that villages really dig, ship and use a good (Phase 8 found no metal in use on any seed). A trade want reaches a producer only for the goods in `heard_goods` (economy.cpp).
+- Keep built, condition and service apart for anything that needs upkeep: transport and pictures must ask the service (`Works::sailing()`, `Rail::running`), never the condition. A test that reads trade link flags must set `links_years >= 0`, or `seasonal_trade` rebuilds the links and every flag reads false.
 
 - A salt source, access to it and salt in store are separate. Pre-society endowments and the land editor set the source flag. The economy works salt in the home or adjacent districts (with a separate basin rule), even when a community's territory reaches farther. Season cargo totals must add land, sea and river columns. Local access today can differ from what the last completed season recorded.
 

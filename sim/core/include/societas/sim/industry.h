@@ -95,7 +95,7 @@ struct Works {
     float engines_kept = 0.0f;
     float hands = 0.0f;       // people at its works now
     float skill = 0.0f;       // 0 to 1: learned by working, lost by standing
-    float fleet = 0.0f;       // the condition of its steamers, 0 to 1
+    float fleet = 0.0f;       // the condition of its steamers' hulls, 0 to 1
     float steam = 0.0f;       // how much of its engines ran last season, 0 to 1
     float powered = 0.0f;     // how much of the work power reached, 0 to 1
     float smoke = 0.0f;       // 0 to 1
@@ -110,11 +110,14 @@ struct Works {
     Idle idle = Idle::Working;
     uint8_t stood = 0;        // told as standing idle, until it works again
     uint8_t line = 0;         // a line ends here (1), and trains run on it (2)
+    Idle ships = Idle::Working;  // why its steamers lie idle, as last reckoned (Upkeep or Fuel)
     std::vector<Event> history;
     bool open() const { return rooms >= kFirstHands && rooms_kept > 0.0f; }
+    // A hull is not a service: the year's mending and fuel must have been paid too.
+    bool sailing() const { return fleet >= 0.5f && ships == Idle::Working; }
     void note(double years, Kind kind, uint8_t why = 0, int32_t other = -1);
     void save(ByteWriter &w) const;
-    bool load(ByteReader &r);
+    bool load(ByteReader &r, uint32_t version);
 };
 
 // A line laid between two villages along the way their goods already went.
@@ -123,7 +126,7 @@ struct Rail {
     float cells = 0.0f;
     float built = 0.0f;       // years
     float kept = 1.0f;        // condition, 0 to 1
-    uint8_t running = 1;      // mended and fuelled this year
+    uint8_t running = 0;      // mended and fuelled this year
     uint8_t why = 0;          // why it stands (Idle)
     float carried = 0.0f;     // units this year
     float carried_last = 0.0f;

@@ -669,9 +669,9 @@ func lay_works() -> Dictionary:
 		if at != Vector2.INF:
 			lay.call(key, name, at, way_out.angle() + PI, salt, fl)
 	if shops > 0:
-		# One for every few hundred at the benches, up to four.
+		# One for every few thousand people, up to four: standing idle, they are all still there.
 		var busy := shops == 2
-		var count := clampi(1 + int(float(g.get("population", 0.0)) / 6000.0), 1, 4) if busy else 1
+		var count := clampi(1 + int(float(g.get("population", 0.0)) / 6000.0), 1, 4)
 		for k in count:
 			by_end.call("workshop_busy" if busy else "workshop", "workshop", k + 1, 16.0, 20.0 if k % 2 == 0 else -20.0,
 				6100 + k, PlacesView.SMOKE if busy else 0)

@@ -2414,8 +2414,15 @@ Array SimCore::get_industry_lines() const {
                 break;
             }
     }
-    for (const core::TradeLink &l : so.links)
-        if (l.sea > 0.0 && l.steam) add(l, true, true, 0.0);
+    // Steamers cross only where one end's ships were mended and fuelled this year (not merely built), read from
+    // the villages themselves: the links' own flags are not saved, so a loaded game has none until a season runs.
+    for (const core::TradeLink &l : so.links) {
+        if (l.sea <= 0.0) continue;
+        const core::Group *a = so.group(l.a), *b = so.group(l.b);
+        const core::People *sailor = so.people_of(l.sailor);
+        if (a && b && sailor && sailor->sail_since >= 0.0 && (a->works.sailing() || b->works.sailing()))
+            add(l, true, true, 0.0);
+    }
     return out;
 }
 
@@ -2826,6 +2833,8 @@ Dictionary industry_to_dict(const core::Snapshot &s, const core::Group &g) {
     d["steam"] = w.steam;
     d["line"] = static_cast<int>(w.line);
     d["fleet"] = w.fleet;
+    d["sailing"] = w.sailing();
+    d["fleet_why"] = w.sailing() ? String() : String(ind::idle_words(w.ships == ind::Idle::Working ? ind::Idle::Upkeep : w.ships));
     Array lines;
     for (const ind::Rail &l : s.society.industry.rails) {
         if (l.a != g.id && l.b != g.id) continue;
@@ -2855,6 +2864,8 @@ Dictionary industry_to_dict(const core::Snapshot &s, const core::Group &g) {
                 }
             }
             if (want < 1.0 && came < 1.0) continue;
+            // Not what they would like but never had: coal no one can reach is no part of the chain.
+            if (came < 1.0 && g.econ.last.used[static_cast<size_t>(k)] < 1.0 && cut.is_empty()) continue;
             Dictionary e;
             e["good"] = String(eco::good_name(k));
             e["want"] = want;

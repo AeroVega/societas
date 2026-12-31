@@ -1938,7 +1938,7 @@ void seasonal_trade(Ctx &x) {
             for (const int32_t id : {l.a, l.b})
                 if (id >= 0 && id <= top_group_id && group_index[static_cast<size_t>(id)] >= 0) {
                     const Group &end = s.groups[static_cast<size_t>(group_index[static_cast<size_t>(id)])];
-                    l.steam = l.steam || end.works.fleet >= 0.5f;
+                    l.steam = l.steam || end.works.sailing();
                 }
     }
     std::vector<float> sea_room(n, static_cast<float>(industry::kShipCarry));  // each port's steamers, this season
@@ -2443,7 +2443,7 @@ void seasonal_trade(Ctx &x) {
             } else if (l.steam) {
                 for (const int32_t id : {l.a, l.b}) {
                     const int32_t at = id >= 0 && id < static_cast<int32_t>(net.index.size()) ? net.index[static_cast<size_t>(id)] : -1;
-                    if (at >= 0 && s.groups[static_cast<size_t>(at)].works.fleet >= 0.5f) {
+                    if (at >= 0 && s.groups[static_cast<size_t>(at)].works.sailing()) {
                         room = &sea_room[static_cast<size_t>(at)];
                         break;
                     }

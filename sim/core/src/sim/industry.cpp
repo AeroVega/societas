@@ -45,6 +45,7 @@ void Works::save(ByteWriter &w) const {
     w.put(static_cast<uint8_t>(idle));
     w.put(stood);
     w.put(line);
+    w.put(static_cast<uint8_t>(ships));
     w.put(static_cast<uint8_t>(history.size()));
     for (const Event &e : history) {
         w.put(e.years);
@@ -54,13 +55,18 @@ void Works::save(ByteWriter &w) const {
     }
 }
 
-bool Works::load(ByteReader &r) {
+bool Works::load(ByteReader &r, uint32_t version) {
     for (float *v : amounts(*this))
         if (!r.get(*v) || !std::isfinite(*v) || *v < 0.0f) return false;
     uint8_t rc = 0, d = 0, i = 0, n = 0;
     if (!r.get(rc) || rc > 2 || !r.get(d) || d > 3 || !r.get(i) || i > kLastIdle || !r.get(stood) || stood > 1 || !r.get(line) ||
-        line > 2 || !r.get(n) || n > kMostEvents)
+        line > 2)
         return false;
+    // Version 70 (never released) did not keep it: its fleets count as paid until the next reckoning.
+    uint8_t sh = 0;
+    if (version >= 71 && (!r.get(sh) || sh > kLastIdle)) return false;
+    ships = static_cast<Idle>(sh);
+    if (!r.get(n) || n > kMostEvents) return false;
     recipe = static_cast<Recipe>(rc);
     drive = static_cast<Drive>(d);
     idle = static_cast<Idle>(i);
@@ -218,10 +224,11 @@ void works_season(Ctx &x, Group &g) {
         const bool mended = use[kWorkshops] > 0.0f && n >= kFromPeople && take(g, economy::kTimber, upkeep) >= 0.8 * upkeep;
         w.rooms_kept = static_cast<float>(std::clamp(w.rooms_kept + (mended ? 0.06 : -0.03), 0.0, 1.0));
     }
+    bool engines_mended = false;
     if (w.engines > 0.0f) {
         const double upkeep = w.engines * kEngineKeep * (1.0 - 0.4 * use[kStandardParts]) * 0.25;
-        const bool mended = use[kSteamEngines] > 0.0f && take(g, economy::kIron, upkeep) >= 0.8 * upkeep;
-        w.engines_kept = static_cast<float>(std::clamp(w.engines_kept + (mended ? 0.06 : -0.05), 0.0, 1.0));
+        engines_mended = use[kSteamEngines] > 0.0f && take(g, economy::kIron, upkeep) >= 0.8 * upkeep;
+        w.engines_kept = static_cast<float>(std::clamp(w.engines_kept + (engines_mended ? 0.06 : -0.05), 0.0, 1.0));
         if (w.engines_kept <= 0.0f) w.engines = 0.0f;
     }
     const bool shops = w.open() && use[kWorkshops] > 0.0f;
@@ -242,7 +249,8 @@ void works_season(Ctx &x, Group &g) {
     double hands = std::min(sound, hands_spare(g));
     double powered_hands = std::min(hands, water + wind);
     double steam_hands = 0.0;
-    const double engines = w.engines * w.engines_kept * use[kSteamEngines];
+    // Engines not mended this season stand, however sound they still are.
+    const double engines = engines_mended ? w.engines * w.engines_kept * use[kSteamEngines] : 0.0;
     if (engines > 0.0 && wet) steam_hands = std::min(std::max(0.0, hands - powered_hands), engines);
     double powered = hands > 0.0 ? (powered_hands + steam_hands) / hands : 0.0;
     const double each = per_hand(g, powered);
@@ -461,6 +469,24 @@ void keep_up(Ctx &x, Group &g) {
     w.made = w.could = w.burned = 0.0f;
 }
 
+// A year's fuel, all of it or none: a part ration runs nothing and is left in the store.
+bool fuel_year(Group &g, double fuel) {
+    if (fuel_at_hand(g) < fuel) return false;
+    g.works.burned += static_cast<float>(burn(g, fuel));
+    return true;
+}
+
+// The same for a line, from the two villages it joins, half each where both can.
+bool fuel_year(Group &a, Group &b, double fuel) {
+    if (fuel_at_hand(a) + fuel_at_hand(b) < fuel) return false;
+    double from_a = burn(a, 0.5 * fuel);
+    const double from_b = burn(b, fuel - from_a);
+    from_a += burn(a, fuel - from_a - from_b);
+    a.works.burned += static_cast<float>(from_a);
+    b.works.burned += static_cast<float>(from_b);
+    return true;
+}
+
 // What is gathered toward a line or a fleet: true once there is enough.
 bool gather(Group &g, double iron, double timber) {
     Works &w = g.works;
@@ -498,16 +524,10 @@ void yearly_lines(Ctx &x) {
             if (got_iron < 0.8 * iron || got_timber < 0.8 * timber) why = Idle::Upkeep;
         }
         l.kept = static_cast<float>(std::clamp(l.kept + (why == Idle::Working ? 0.25 : -0.15), 0.0, 1.0));
-        if (why == Idle::Working) {
-            double burned = burn(*a, 0.5 * fuel);
-            burned += burn(*b, fuel - burned);
-            a->works.burned += static_cast<float>(0.5 * burned);
-            b->works.burned += static_cast<float>(0.5 * burned);
-            if (burned < 0.5 * fuel) why = Idle::Fuel;
-        }
+        if (why == Idle::Working && l.kept < 0.5f) why = Idle::Upkeep;  // too broken to run: no fuel is burned
+        if (why == Idle::Working && !fuel_year(*a, *b, fuel)) why = Idle::Fuel;
         const bool ran = l.running != 0;
-        l.running = why == Idle::Working && l.kept >= 0.5f ? 1 : 0;
-        if (why == Idle::Working && !l.running) why = Idle::Upkeep;
+        l.running = why == Idle::Working ? 1 : 0;
         l.why = static_cast<uint8_t>(why);
         l.carried_last = l.carried;
         l.carried = 0.0f;
@@ -573,6 +593,8 @@ void yearly_lines(Ctx &x) {
         l.b = b;
         l.cells = static_cast<float>(cells);
         l.built = static_cast<float>(x.now);
+        l.running = fuel_year(*ga, *gb, cells * kRailFuel) ? 1 : 0;  // trains wait for fuel like any other year
+        if (!l.running) l.why = static_cast<uint8_t>(Idle::Fuel);
         st.rails.push_back(l);
         ga->works.note(x.now, Kind::Line, 0, b);
         gb->works.note(x.now, Kind::Line, 0, a);
@@ -588,30 +610,29 @@ void yearly_lines(Ctx &x) {
         for (const int32_t id : {l.a, l.b})
             if (Group *g = s.group(id)) g->works.line = std::max<uint8_t>(g->works.line, l.running ? 2 : 1);
 
-    // Steamers, at the ports that sail them.
+    // Steamers, at the ports that sail them. Mending keeps the hull; only mending and fuel together send it out.
     for (Group &g : s.groups) {
         Works &w = g.works;
         const bool sails = !g.survival.mobile() && g.culture.uses(kSteamships) && x.world.land(g.cell).coast;
         if (w.fleet > 0.0f) {
             const bool mended = sails && take(g, economy::kIron, kFleetKeepIron) >= 0.8 * kFleetKeepIron;
-            const bool fed = mended && burn(g, kFleetFuel) >= 0.5 * kFleetFuel;
-            if (fed) w.burned += static_cast<float>(kFleetFuel);
-            w.fleet = static_cast<float>(std::clamp(w.fleet + (fed ? 0.25 : -0.2), 0.0, 1.0));
+            w.fleet = static_cast<float>(std::clamp(w.fleet + (mended ? 0.25 : -0.2), 0.0, 1.0));
+            w.ships = !mended || w.fleet < 0.5f ? Idle::Upkeep : fuel_year(g, kFleetFuel) ? Idle::Working : Idle::Fuel;
             if (w.fleet <= 0.0f) {
-                w.note(x.now, Kind::FleetLost, static_cast<uint8_t>(mended ? Idle::Fuel : Idle::Upkeep));
+                w.note(x.now, Kind::FleetLost, static_cast<uint8_t>(Idle::Upkeep));
                 made_record(x, g, "The steamers of " + town(g) + " are laid up", "They rot at their moorings.",
-                            mended ? "There was nothing to burn." : "No one could keep them mended.",
-                            "Only boats under sail cross now.", RecordKind::Problem);
+                            "No one could keep them mended.", "Only boats under sail cross now.", RecordKind::Problem);
             }
         } else if (sails && gather(g, kFleetIron, kFleetTimber)) {
             w.fleet = 1.0f;
+            w.ships = fuel_year(g, kFleetFuel) ? Idle::Working : Idle::Fuel;
             w.note(x.now, Kind::Fleet);
-            if (!(st.told & 8)) {
-                st.told |= 8;
-                made_record(x, g, "A ship without sails puts out from " + town(g), "It goes against the wind.",
-                            "Engines that could be carried in a hull, and iron to build it.",
-                            "More of a load arrives over the water, and ordinary storms no longer stop the crossing.");
-            }
+        }
+        if (w.sailing() && !(st.told & 8)) {
+            st.told |= 8;
+            made_record(x, g, "A ship without sails puts out from " + town(g), "It goes against the wind.",
+                        "Engines that could be carried in a hull, iron to build it and fuel to burn.",
+                        "While it is mended and fed, more of a load arrives and ordinary storms no longer stop the crossing.");
         }
     }
 }
