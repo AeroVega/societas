@@ -2,13 +2,13 @@
   "protocol_version": 1,
   "work_unit_id": "example-settlement-growth",
   "attempt": 1,
-  "manifest_sha256": "a90e935bdba7c928625f883519f495350a02ca93af6e866eb5ac4e7bd5b56de2",
+  "manifest_sha256": "b3090c3b5fac4749a5017a392ad88b8759e6ad623760ecf9ef1042a1acb80005",
   "build": {
-    "commit": "c828f505fb40deb4867ed798d74759fcef48ffbf",
+    "commit": "955368eb66f39209a6060df47fe27cd5c0d4f2c7",
     "dirty": false,
     "platform": "windows-x86_64",
     "compiler": "gcc 16.1.0",
-    "runner_sha256": "72c3f5a278062bb12995de2ca6f12ffe5cdbee99115d3efd37fe27377822aa0f"
+    "runner_sha256": "4d384c8d94fb75f3e8ce04f7dca67b2285e1624280546c4bae0e49bbf906cffe"
   },
   "experiment": "settlement_growth",
   "seed": 1,
@@ -16,13 +16,19 @@
     "grid_level": 6
   },
   "horizon_years": 200,
+  "sample_every_years": 50,
+  "requested_metrics": [
+    "population",
+    "settlements",
+    "technology"
+  ],
   "outcome": "completed",
   "reason": null,
   "progress_years": 200,
-  "duration_s": 3.187,
+  "duration_s": 3.015,
   "resources": {
     "peak_memory_mb": 156,
-    "cpu_s": 5.09,
+    "cpu_s": 5.11,
     "threads": 2,
     "max_temperature_c": null
   },
@@ -130,5 +136,5 @@
       }
     ]
   },
-  "checksum": "ec6fc3b44158a2b46c0d5d542a138e925efcc955c11469551644405c97da7ede"
+  "checksum": "e991b95172523a7b7647f759cbf40a102790b985c6ce0487886815db915cb650"
 }

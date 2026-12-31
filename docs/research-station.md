@@ -30,7 +30,7 @@ pwsh tools/native-tests.ps1 -Exe build/sim_tests      # or build/sim_tests alone
 
 Leave out the tests in [linux-skipped-tests.txt](../tools/linux-skipped-tests.txt), as CI does ([why](#measured-differences)).
 
-The CI job **Linux core and research runner** does this on every pull request that changes code, runs the research tests and one work unit, and uploads the worker bundle (`tachi-worker`).
+The CI job **Linux core and research runner** does this on every pull request that changes code, runs the research tests and one work unit, and uploads the worker bundle (`tachi-worker`). **Research station (Windows)** runs the same tests and work unit from the same commit, and **Windows and Linux measurements agree** compares the two results. Neither compares with a stored result, so a deliberate change to the game's balance moves both and fails nothing.
 
 ## Commands
 
@@ -74,11 +74,12 @@ Every object takes exactly these keys. Anything unknown is refused, as are dupli
 
 A result repeats the ID, experiment, seed, config and horizon, and adds:
 
+- `sample_every_years` and `requested_metrics`, so that a result can be checked without its manifest;
 - `attempt`, and `manifest_sha256` over the manifest's canonical JSON;
 - `build`: commit, dirty flag, platform, compiler and the runner file's SHA-256;
 - `outcome`: `completed`, `failed`, `interrupted` or `rejected`, with a `reason` unless completed;
 - `progress_years`, `duration_s`, `resources` (peak memory, CPU seconds, threads, hottest sensor reading) and `worker` (host, whether guarded);
-- `metrics`, only when completed: a sample at year 0, every `sample_every_years` and the horizon, plus `state_hash`, a digest of the whole simulation state;
+- `metrics`, only when completed: one sample for each scheduled year and no other (year 0, every multiple of `sample_every_years` below the horizon, and the horizon), plus `state_hash`, a digest of the whole simulation state;
 - `checksum`, SHA-256 over everything else.
 
 No files or saves are transferred in version 1, so the checksum covers the result itself. The data file the simulation reads (`worn_land.bin`) must match the one the runner was built with, or it exits.
@@ -103,6 +104,7 @@ No files or saves are transferred in version 1, so the checksum covers the resul
 | A result that is damaged, partial, or for another job, build or attempt | refused and kept as `refused-<n>.json`; the job is `interrupted` |
 | Connection lost and the worker unreachable | stays `running`. The next `run` asks the worker for that attempt and starts nothing else until it is settled. |
 | The same attempt asked twice | the stored result is returned; it does not run again |
+| The worker process died during a job | the next `run` or `fetch` writes an `interrupted` result for that attempt, naming the build verified when it started; it does not run again |
 | The worker is busy | stays `queued` |
 
 Results and state files are written to a temporary file and renamed, and `result.json` is never overwritten.
@@ -110,7 +112,7 @@ Results and state files are written to a temporary file and renamed, and `result
 ## Reproducibility
 
 - **Same build, same machine type:** identical measurements and `state_hash` on every run, with 1 or 2 threads (tested).
-- **Across platforms:** see [measured differences](#measured-differences). `tools/research/compare.py a.json b.json --tolerance 0.05` compares two results: each number may differ by 5% of the larger one, or by 1. Do not mix platforms inside one comparison of game rules; run both arms of an experiment on the same machine and build.
+- **Across platforms:** see [measured differences](#measured-differences). `tools/research/compare.py a.json b.json --tolerance 0.05` first verifies both results' checksums and schedules, then compares them (`--same-commit` also refuses different source): each number may differ by 5% of the larger one, or by 1. Do not mix platforms inside one comparison of game rules; run both arms of an experiment on the same machine and build.
 
 ### Measured differences
 
@@ -125,7 +127,9 @@ The example work unit on December 30, 2026, Windows (GCC 16.1) against Linux (GC
 
 Villages, bands, peoples and every technology count were equal. The state hashes differ. The largest gap was 0.8%, well inside the 5% `compare.py` allows, but it grows with the horizon and a rare event can then fall on one side only.
 
-The likely cause is that the two C libraries round `sin`, `exp`, `pow` and the like differently in the last bit; this was not isolated. Six native tests that follow one seed's exact history fail on Linux for the same reason and are skipped there, by name, in [linux-skipped-tests.txt](../tools/linux-skipped-tests.txt). Windows still runs them. Nothing in the simulation was changed for Linux.
+CI repeats this comparison on every change, at 5%. A change that made a rare event fall on one platform only could fail it without a fault in the research station; read the differences before raising the tolerance.
+
+The likely cause is that the two C libraries round `sin`, `exp`, `pow` and the like differently in the last bit; this was not isolated. Six native tests that follow one seed's exact history fail on Linux for the same reason and are skipped there, by name, in [linux-skipped-tests.txt](../tools/linux-skipped-tests.txt). Windows still runs them. The rules those six exercise are held on both platforms by [flame_rules_test.cpp](../sim/tests/sim/flame_rules_test.cpp), which looks through several worlds for one where each rule is in play and names no village, season or count. The list is closed: CI refuses a seventh name. Nothing in the simulation was changed for Linux.
 
 ## Protecting Tachi
 
@@ -134,7 +138,7 @@ The Folding@home guard on Tachi stops `fah-client` only. It does not protect res
 | Protection | Value |
 | --- | --- |
 | Start | CPU below 70 °C, turbo off, `fah-client` stopped, no `FahCore` process, no thermal latch |
-| Watch, every second | Any `coretemp` sensor at 80 °C or more, or unreadable, kills the job |
+| Watch, every second | Any `coretemp` sensor at 80 °C or more kills the job. So does any one sensor that goes missing or unreadable, or that has a label and no reading, whatever the others say. |
 | Thermal latch | A heat or sensor stop writes `tachi-research/thermal-latch`. Every later job is rejected until the owner deletes it. Nothing restarts by itself. |
 | Folding@home | If it starts during a job, the job is killed. Restarting folding afterwards is manual. |
 | Limits | A systemd user scope: `CPUQuota=100%`, `MemoryMax` from the manifest, no swap, lowest CPU weight and `nice 19`, `RuntimeMaxSec` as a backstop. At most 2 threads. |
@@ -181,15 +185,16 @@ The thermal stop itself is tested with a stand-in sensor (`tools/research/tests`
 
 ## Tests
 
-`python -m unittest discover -s tools/research/tests -v` (with `SOCIETAS_RUNNER` set to a built runner for the checks on the real simulation). They cover invalid manifests, duplicate submission and duplicate runs, wrong and dirty builds, corrupt, partial and foreign results, crashes, time limits, lost connections, a dead worker, a busy worker, hostile host names, the guard's refusals and stops, and, on the real runner, exact repeats, refused arguments, the memory limit and the dead man's switch.
+`python -m unittest discover -s tools/research/tests -v` (with `SOCIETAS_RUNNER` set to a built runner for the checks on the real simulation). They cover invalid manifests, duplicate submission and duplicate runs, wrong and dirty builds, corrupt, partial and foreign results, crashes, time limits, lost connections, a killed worker process, missing and extra samples, a busy worker, hostile host names, the guard's refusals and stops, and, on the real runner, exact repeats, refused arguments, the memory limit and the dead man's switch.
 
-On December 30, 2026 all 27 passed on Laconia and on GitHub's Ubuntu runner. On Ubuntu the native suite passed apart from the six tests above. No test has exercised the guard or the systemd scope on a real Linux machine with sensors.
+CI runs them on Windows and Linux. No test has exercised the guard or the systemd scope on a real Linux machine with sensors.
 
 ## Limits
 
 - One experiment. It measures a world with no player, so it says nothing about powers, challenges or how a player plays.
 - One worker and one job; `run` takes one job and returns.
 - Progress reaches the coordinator only when the job ends.
+- A sensor that has vanished, label and all, before a job's first reading is not noticed; one that vanishes later is.
 - The data file's checksum in the runner is 64-bit FNV, a guard against the wrong file and not against tampering. The SSH account is trusted.
 - The worker keeps every result; nothing prunes its folder.
 - A job cannot start while folding is active, and nothing stops or restarts folding for you.
