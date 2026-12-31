@@ -1,4 +1,4 @@
-"""The work-unit and result formats, version 1 (docs/research-station.md).
+"""The work-unit and result formats, versions 1 and 2 (docs/research-station.md).
 
 Both ends use this file: the coordinator before it queues and before it accepts, the worker before it runs.
 Every object has an exact set of keys, so nothing unknown gets through.
@@ -9,16 +9,24 @@ import os
 import re
 import tempfile
 
-VERSION = 1
-EXPERIMENTS = ("settlement_growth",)
+import measures
+
+VERSION = 2  # the newest; a version 1 work unit and its result keep their form and meaning
+EXPERIMENTS = {1: "settlement_growth", 2: "civilization_baseline"}
 METRICS = ("population", "settlements", "technology")
-OUTCOMES = ("completed", "failed", "interrupted", "rejected")
+BASELINE_METRICS = (*METRICS, "exploration", "subsistence", "cultures", "supply", "health")
+# censored (version 2): stopped at its time or memory budget, with every sample up to `progress_years`.
+OUTCOMES = {1: ("completed", "failed", "interrupted", "rejected"),
+            2: ("completed", "censored", "failed", "interrupted", "rejected")}
+MEASURED = ("completed", "censored")
+STOPS = {"time": "stop_after_s", "memory": "stop_at_memory_mb"}
 MAX_BYTES = 4 * 1024 * 1024
 MAX_SAMPLES = 201
 
 _ID = re.compile(r"[a-z0-9][a-z0-9_-]{2,63}")
 _COMMIT = re.compile(r"[0-9a-f]{40}")
 _HASH64 = re.compile(r"[0-9a-f]{64}")
+_HASH16 = re.compile(r"[0-9a-f]{16}")
 
 
 class Invalid(ValueError):
@@ -105,27 +113,44 @@ def read(path):
         return parse(f.read(MAX_BYTES + 1))
 
 
+def _version(value):
+    version = value.get("protocol_version") if isinstance(value, dict) else None
+    _need(type(version) is int and version in EXPERIMENTS, f"protocol_version must be one of {list(EXPERIMENTS)}")
+    return version
+
+
 def check_manifest(m):
+    version = _version(m)
     _keys(m, ("protocol_version", "work_unit_id", "build", "experiment", "seed", "config",
-              "horizon_years", "sample_every_years", "metrics", "limits"), "manifest")
-    _need(type(m["protocol_version"]) is int and m["protocol_version"] == VERSION, f"protocol_version must be {VERSION}")
+              "horizon_years", "sample_every_years", "metrics", "limits",
+              *(("campaign",) if version == 2 else ())), "manifest")
     _text(m["work_unit_id"], _ID, "work_unit_id")
     _keys(m["build"], ("commit",), "build")
     _text(m["build"]["commit"], _COMMIT, "build.commit")
-    _need(m["experiment"] in EXPERIMENTS, f"unknown experiment: {m['experiment']!r:.80}")
+    _need(m["experiment"] == EXPERIMENTS[version], f"unknown experiment: {m['experiment']!r:.80}")
     _whole(m["seed"], 0, 2**53 - 1, "seed")
     _keys(m["config"], ("grid_level",), "config")
-    _whole(m["config"]["grid_level"], 5, 7, "config.grid_level")
+    _whole(m["config"]["grid_level"], 5, 7 if version == 1 else 8, "config.grid_level")
     _whole(m["horizon_years"], 1, 2000, "horizon_years")
     _whole(m["sample_every_years"], 1, m["horizon_years"], "sample_every_years")
     _need(m["horizon_years"] / m["sample_every_years"] <= MAX_SAMPLES - 1, "too many samples")
     wanted = m["metrics"]
-    _need(isinstance(wanted, list) and wanted and all(x in METRICS for x in wanted) and len(set(wanted)) == len(wanted),
-          f"metrics must list some of {METRICS}, once each")
-    _keys(m["limits"], ("max_runtime_s", "max_memory_mb", "threads"), "limits")
+    if version == 1:
+        _need(isinstance(wanted, list) and wanted and all(x in METRICS for x in wanted) and len(set(wanted)) == len(wanted),
+              f"metrics must list some of {METRICS}, once each")
+    if version == 2:
+        _need(wanted == list(BASELINE_METRICS), f"metrics must be {BASELINE_METRICS}")
+        _keys(m["campaign"], ("id", "sha256"), "campaign")
+        _text(m["campaign"]["id"], _ID, "campaign.id")
+        _text(m["campaign"]["sha256"], _HASH64, "campaign.sha256")
+    _keys(m["limits"], ("max_runtime_s", "max_memory_mb", "threads",
+                        *(("stop_after_s", "stop_at_memory_mb") if version == 2 else ())), "limits")
     _whole(m["limits"]["max_runtime_s"], 1, 3600, "limits.max_runtime_s")
     _whole(m["limits"]["max_memory_mb"], 64, 4096, "limits.max_memory_mb")
     _whole(m["limits"]["threads"], 1, 2, "limits.threads")
+    if version == 2:
+        _whole(m["limits"]["stop_after_s"], 1, m["limits"]["max_runtime_s"], "limits.stop_after_s")
+        _whole(m["limits"]["stop_at_memory_mb"], 64, m["limits"]["max_memory_mb"], "limits.stop_at_memory_mb")
     return m
 
 
@@ -134,9 +159,53 @@ def sample_years(horizon, every):
     return [0, *range(every, horizon, every), horizon]
 
 
-def check_metrics(metrics, manifest):
-    _keys(metrics, ("state_hash", "samples"), "metrics")
-    _text(metrics["state_hash"], re.compile(r"[0-9a-f]{16}"), "metrics.state_hash")
+def _check_technology(t):
+    _keys(t, ("practices", "settlements_by_practice"), "technology")
+    _need(isinstance(t["settlements_by_practice"], dict), "settlements_by_practice must be an object")
+    _need(t["practices"] == len(t["settlements_by_practice"]), "technology.practices does not match its list")
+    for counts in t["settlements_by_practice"].values():
+        _keys(counts, ("known", "used"), "practice")
+        _whole(counts["known"], 0, 10**7, "known")
+        _whole(counts["used"], 0, 10**7, "used")
+
+
+def _check_baseline_sample(s):
+    """Every figure measures.py names, and no other."""
+    figures = dict(measures.flat(s))
+    for path, value in figures.items():
+        what = measures.definition(path)
+        _need(what is not None or value == {}, f"unknown figure: {path:.80}")
+        if what is not None and not (value is None and what[0].endswith("?")):
+            _amount(value, path)
+    missing = [path for path in measures.SAMPLE if "*" not in path and path not in figures]
+    _need(not missing, f"figures missing: {missing[:5]}")
+
+
+def _check_history(h, regions=20000):
+    """The history up to the last sample (sim/research/instruments.cpp, history())."""
+    _keys(h, ("milestones", "practices", "landmasses", "regions"), "history")
+    _keys(h["milestones"], measures.MILESTONES, "history.milestones")
+    for name, year in h["milestones"].items():
+        _need(year is None or (type(year) in (int, float) and 0 <= year <= 2001), f"milestones.{name} is not a year")
+    _need(isinstance(h["practices"], dict) and len(h["practices"]) <= 255, "history.practices is malformed")
+    for name, p in h["practices"].items():
+        _keys(p, measures.PRACTICE, f"history.practices.{name:.40}")
+        for key, value in p.items():
+            if value is not None or key not in ("known", "used", "tenth", "half"):
+                _amount(value, f"practices.{name:.40}.{key}")
+    for name, width in (("landmasses", 6), ("regions", 8)):
+        rows = h[name]
+        _need(isinstance(rows, list) and len(rows) <= regions, f"history.{name} is malformed")
+        for row in rows:
+            _need(isinstance(row, list) and len(row) == width
+                  and all(v is None or (type(v) in (int, float) and -180 <= v < 1e15) for v in row), f"history.{name}: bad row")
+
+
+def check_metrics(metrics, manifest, reached=None):
+    """`reached`: the last sample of a run cut short; None for a whole one."""
+    version = manifest["protocol_version"]
+    _keys(metrics, ("state_hash", "samples", *(("state_hashes", "history") if version == 2 else ())), "metrics")
+    _text(metrics["state_hash"], _HASH16, "metrics.state_hash")
     samples = metrics["samples"]
     _need(isinstance(samples, list) and len(samples) <= MAX_SAMPLES, "metrics.samples: wrong count")
     for s in samples:
@@ -150,16 +219,24 @@ def check_metrics(metrics, manifest):
             for name, value in s["settlements"].items():
                 _amount(value, f"settlements.{name}")
         if "technology" in s:
-            t = s["technology"]
-            _keys(t, ("practices", "settlements_by_practice"), "technology")
-            _need(isinstance(t["settlements_by_practice"], dict), "settlements_by_practice must be an object")
-            _need(t["practices"] == len(t["settlements_by_practice"]), "technology.practices does not match its list")
-            for counts in t["settlements_by_practice"].values():
-                _keys(counts, ("known", "used"), "practice")
-                _whole(counts["known"], 0, 10**7, "known")
-                _whole(counts["used"], 0, 10**7, "used")
+            _check_technology(s["technology"])
+        if version == 2:
+            _check_baseline_sample(s)
     wanted = sample_years(manifest["horizon_years"], manifest["sample_every_years"])
+    if reached is not None:
+        wanted = [y for y in wanted if y <= reached]
+        _need(wanted[-1] == reached, "a run cut short ends at a scheduled sample")
     _need([s["year"] for s in samples] == wanted, "the samples are not of the scheduled years: some are missing or extra")
+    if version == 2:
+        hashes = metrics["state_hashes"]
+        _need(isinstance(hashes, list) and len(hashes) == len(samples), "metrics.state_hashes: one for each sample")
+        for h in hashes:
+            _text(h, _HASH16, "metrics.state_hashes")
+        _need(hashes[-1] == metrics["state_hash"], "the state hash is not the last sample's")
+        _check_history(metrics["history"])
+
+
+RUN_FIGURES = ("timeline", "world_s", "world_cpu_s", "measuring_s", "reached_years")
 
 
 def seal(result):
@@ -170,25 +247,37 @@ def seal(result):
 
 def check_record(r):
     """Raises unless `r` is a whole, untouched result that agrees with itself. Needs no manifest."""
+    version = _version(r)
     _keys(r, ("protocol_version", "work_unit_id", "attempt", "manifest_sha256", "build", "experiment", "seed",
               "config", "horizon_years", "sample_every_years", "requested_metrics", "outcome", "reason",
-              "progress_years", "duration_s", "resources", "worker", "metrics", "checksum"), "result")
+              "progress_years", "duration_s", "resources", "worker", "metrics", "checksum",
+              *(("campaign",) if version == 2 else ())), "result")
     _text(r["checksum"], _HASH64, "checksum")
     _need(r["checksum"] == digest({k: v for k, v in r.items() if k != "checksum"}), "checksum does not match: corrupt result")
-    _keys(r["resources"], ("peak_memory_mb", "cpu_s", "threads", "max_temperature_c"), "resources")
+    _keys(r["resources"], ("peak_memory_mb", "cpu_s", "threads", "max_temperature_c",
+                           *(RUN_FIGURES if version == 2 else ())), "resources")
     for name, value in r["resources"].items():
-        if value is not None:
+        if name == "timeline":  # [year, seconds, CPU seconds, peak MB] at each sample
+            _need(value is None or (isinstance(value, list) and len(value) <= MAX_SAMPLES), "resources.timeline is malformed")
+            for row in value or ():
+                _need(isinstance(row, list) and len(row) == 4, "resources.timeline: bad row")
+                for figure in row:
+                    _amount(figure, "resources.timeline")
+        elif value is not None:
             _amount(value, f"resources.{name}")
     # What the result says was asked must itself be a work unit. (The limits are not repeated in it.)
+    more = {} if version == 1 else {"campaign": r["campaign"]}
+    stops = {} if version == 1 else {"stop_after_s": 1, "stop_at_memory_mb": 64}
     asked = check_manifest({
+        **more,
         "protocol_version": r["protocol_version"], "work_unit_id": r["work_unit_id"], "build": {"commit": "0" * 40},
         "experiment": r["experiment"], "seed": r["seed"], "config": r["config"], "horizon_years": r["horizon_years"],
         "sample_every_years": r["sample_every_years"], "metrics": r["requested_metrics"],
-        "limits": {"max_runtime_s": 1, "max_memory_mb": 64, "threads": r["resources"]["threads"]},
+        "limits": {"max_runtime_s": 1, "max_memory_mb": 64, "threads": r["resources"]["threads"], **stops},
     })
     _whole(r["attempt"], 1, 10**6, "attempt")
     _text(r["manifest_sha256"], _HASH64, "manifest_sha256")
-    _need(r["outcome"] in OUTCOMES, "unknown outcome")
+    _need(r["outcome"] in OUTCOMES[version], "unknown outcome")
     _amount(r["progress_years"], "progress_years")
     _amount(r["duration_s"], "duration_s")
     _keys(r["worker"], ("host", "guarded"), "worker")
@@ -204,6 +293,10 @@ def check_record(r):
         _need(r["reason"] is None, "a completed result gives no reason")
         _need(r["progress_years"] == r["horizon_years"], "completed short of or past the horizon")
         check_metrics(r["metrics"], asked)
+    elif r["outcome"] == "censored":
+        _need(isinstance(r["reason"], str) and r["reason"] != "", "a censored result must say what stopped it")
+        _need(r["progress_years"] < r["horizon_years"], "censored at its horizon")
+        check_metrics(r["metrics"], asked, r["progress_years"])
     else:
         _need(isinstance(r["reason"], str) and r["reason"] != "", "an unfinished result must say why")
         _need(r["metrics"] is None, "an unfinished result carries no metrics")
@@ -215,7 +308,8 @@ def check_result(r, manifest, attempt):
     check_record(r)
     for key, asked in (("work_unit_id", "work_unit_id"), ("experiment", "experiment"), ("seed", "seed"),
                        ("config", "config"), ("horizon_years", "horizon_years"),
-                       ("sample_every_years", "sample_every_years"), ("requested_metrics", "metrics")):
+                       ("sample_every_years", "sample_every_years"), ("requested_metrics", "metrics"),
+                       *((("campaign", "campaign"),) if "campaign" in manifest else ())):
         _need(r[key] == manifest[asked], f"{key} is not the manifest's: a result of another experiment")
     _need(r["manifest_sha256"] == digest(manifest), "manifest_sha256 differs: a result of another experiment")
     _need(r["attempt"] == attempt, "a result of another attempt")
