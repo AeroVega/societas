@@ -2,9 +2,77 @@
 
 A redesign of the first centuries of Chronicles, behind a switch the game never sets. It asks whether people who live from the ground they can walk to, and who may part for more reasons than hunger, spread, settle and diversify by themselves.
 
-**Written before the code** (this section and the next two). What was built, and what the runs showed, follows.
+## Findings
+
+**The model passed the test declared before the runs.** On 24 seeds it had never seen, 22 showed the signal (16 were needed), 23 were healthy (20 were needed) and none collapsed. The game's own rules are unchanged, and nothing here proposes to adopt the model yet.
+
+| 24 unseen seeds, median (range) | The game now | Experimental model |
+| --- | ---: | ---: |
+| Regions lived in before half of all food is grain | 2 (0 to 2) | 15 (4 to 58) |
+| Regions held for 20 years, at year 200 | 2 (0 to 5) | 11 (4 to 22) |
+| Regions held for 20 years, at year 500 | 11 (7 to 39) | 37 (7 to 108) |
+| Communities at year 100 | 3 (3 to 19) | 23 (7 to 46) |
+| People in the median community, year 100 | 714 | 62 |
+| Year half of all food is grain | 4 (4 to 21) | 244 (134 to 478) |
+| People at year 200 | 12,300 | 11,000 |
+| People at year 500 | 320,000 | 443,000 |
+| People in hungry communities, mean from year 100 | 2.4% | 0.4% |
+| Practices in use, year 500 | 22 | 28 |
+| Processor time to year 500 | 40 s | 51 s |
+
+- **People spread while they still live from the wild.** At year 100, 76% of people live mainly from the water, 17% keep some gardens and 6% farm. In the game now, 99% farm by year 50.
+- **They leave because things go well.** In the first century 548 communities were founded on the 24 worlds. Better ground was the strongest reason for 270, a place of their own for 199, seeing what lies beyond for 69 and hunger for 10. Shortage at home is the strongest reason for 40% of foundings only after year 300, when most of them farm.
+- **Worlds differ.** At year 100 nobody moves with the seasons on 8 seeds, and nearly everyone does on 4. At year 200, fishing is the main living on half of the seeds and farming on the other half.
+- **Neither half does it alone.** On the six seeds it was made on, parting without gradual settling spread farmers, and showed the signal on no seed. Gradual settling without parting showed it on one. Together they showed it on four.
+- **Most people still end up farming.** By year 500, 91% do. The model changes the road and its length more than where it goes.
+
+**In the long run** the wider game goes on, at a price. Three seeds were followed towards year 1800.
+
+| Year 1500 | Seed 1, now / model | Seed 7, now / model | Seed 9, now / model |
+| --- | ---: | ---: | ---: |
+| People, millions | 16.1 / 25.5 | 20.8 / 39.3 | 18.2 / 13.8 |
+| Communities | 5,984 / 16,171 | 5,737 / 15,381 | 3,501 / 11,256 |
+| Regions ever lived in | 322 / 548 | 299 / 542 | 260 / 356 |
+| Practices in use | 40 / 41 | 39 / 41 | 41 / 40 |
+| Trade routes | 12,378 / 24,302 | 12,188 / 24,430 | 6,408 / 11,383 |
+| People in hungry communities | 1.5% / 1.1% | 0.1% / 0.2% | 2.3% / 3.5% |
+| Processor seconds so far | 479 / 2,628 | 650 / 2,313 | 430 / 2,351 |
+
+Seed 9 reached year 1800. Seeds 1 and 7 were stopped by their hour in years 1671 and 1720, as the declaration allows, and are read to 1650 and 1700.
+
+![The same country at year 200, in the game now and in the experimental model](dawn-of-peoples/same-country.jpg)
+
+![Four communities of one world at year 200: farming, gardens, fishing in a village and in a camp](dawn-of-peoples/four-ways.jpg)
+
+**What is asked of Connie.** Play two or three of the [worlds below](#playing-it), and say whether the early centuries read better. Then decide whether to run the confirmation on seeds 2001 to 2012, to change the model first, or to stop.
+
+## Strengths and weaknesses
+
+**What it does well**
+
+- It passed on worlds it was not made with, and by more than on the six it was.
+- Every founding has reasons with numbers, kept with the world and shown in the panel.
+- People, food and work add up. No one was unaccounted for at any sample of any run.
+- The same history comes out of the research runner and out of the game when it is played: seed 22 reaches year 100 with 2,002 people in 29 communities in both.
+
+**What it does not do, or does poorly**
+
+- **Farming still wins almost everywhere.** At year 500 only one unseen seed keeps a large share of people in other livings (110, with 41%). The rest keep 3 to 15%. The engine's fields feed far more people than any other living, and nothing yet wears them out.
+- **Early people are nearly all fishers.** The engine puts first homes near water, and its water is generous. In the mean, gathering is the main living of 1 to 3% of people and herding of under 1%.
+- **Resilience hardly matters.** It was the strongest reason 5 times in 14,661. Bad years are rare in the early centuries, so few remember any.
+- **Few come together again.** A world sees about two reunions in 500 years, and no community died out. Kin send food instead, about 1,100 times a world. That may be too kind.
+- **Crossing water is rare:** 77 foundings over water in 24 worlds. Half of the worlds have one at most.
+- **Peoples stay few.** Three at year 500 in the median, against one now. The model spreads people; the engine's own drift, untouched, makes them differ.
+- **Three unseen seeds fell short.** 105 took to farming early (year 134) and spread later. 117 had 7 regions at year 500, as the game now has. 116 spread to 91 regions, and broke the limit on processor time (2.7 times the control, against 2.5).
+- **The yearly look for a home sees one cell at a time,** 28 km across. A community is drawn at one place in it.
+- **It is too slow for a long game.** To year 500 it costs a quarter more than the game now. By year 1500 it has cost 3.6 to 5.5 times as much, and one year then takes 5 to 7 seconds of processor time against about 1.4, because there are three times as many communities and none is ever merged out of view. This has to be solved before anyone could propose it as the default.
+- **Seed 9 falls behind later:** 13.8 million people at year 1500 against 18.2, and 40 practices at year 1800 against 43.
+- **Some things are not taken apart.** Parting and gradual settling were measured only on top of the new account of the ground. Scouting was not measured apart from parting, nor gardens apart from building.
+- **The six familiar seeds are not evidence.** The model was tuned on them. Only seeds 101 to 124 tested it, and once looked at, they cannot test the next version.
 
 ## How the game does it now
+
+*This section and the next were written before the code. Where the model differs is told under [What was built](#what-was-built).*
 
 Read from the source at `f77eeb64`.
 
@@ -209,6 +277,8 @@ A world is made the first time it is opened, in about 20 seconds, and kept in `b
 5. Open `camps -Year 200 -Control` and look at the same country.
 6. Try `close`, to see where it does little.
 
+![The game at year 100 of `camps`, with the panel and the marks on the map](dawn-of-peoples/played-year-100.jpg)
+
 **What you see, and what stands behind it**
 
 | On screen | In the model | How true |
@@ -221,3 +291,29 @@ A world is made the first time it is opened, in about 20 seconds, and kept in `b
 | The lines | Parent to daughter | Where the parent lives now, not the path that was walked |
 
 `--dawn-shots=<folder> --saves=<name>:<save>,...` takes the same views of several worlds in one run ([`dawn_shots.gd`](../../game/scripts/playtest/dawn_shots.gd)).
+
+## Evidence
+
+| | |
+| --- | --- |
+| Runner | commit `2c16f44b8fcf75db90a582b9798b7a2d35286dbf`, Windows, on Laconia only. The simulation in this branch is the same |
+| Runs | 86: a guard of 2, a main panel of 30, a wide panel of 48, a long panel of 6. All at Level 8 |
+| Store | `%LOCALAPPDATA%\societas\research-queue\phase7`, a queue for each lane, with `report.html`, `paired.csv` and `results.json` |
+| Archive | `D:\Societas Research Archive\Societas-research-queue-2026-12-31-dawn-of-peoples`, with a checksum for every file beside it |
+
+- **The declaration** is [dawn-7.txt](../../tools/research/campaigns/dawn-7.txt), sealed in every manifest before its first run. An earlier one stopped at its first unit, because the kept worker did not know the new metric. Nothing had been read. The stopped queue is kept beside the archive as `phase7-stopped`.
+- **Repeats.** Seed 1 was run twice as the game now and twice with the model, and both pairs are equal in every figure of every sample. **One departure from the declaration:** it says that the guard runs each of them twice. In a manifest, `repeat: 2` names a second run and does not make two, so the guard ran each once and the main panel's run is the other. The comparison was therefore made after main-a, not before it.
+- **The default game.** The controls of seeds 1, 3, 7, 9, 13 and 22 have the state hashes that the build before this work gave at year 500.
+- **Seeds 2001 to 2012** were not used.
+- **Processor time** was measured with three jobs side by side, while the demonstration was built and the tests ran on the same machine. Both arms of a seed ran in the same lane.
+
+```
+python tools/research/dawn_study.py keep
+python tools/research/dawn_study.py declare guard main wide long
+python tools/research/dawn_study.py dispatch guard          (then each lane: main-a, main-b, ...)
+python tools/research/dawn_study.py verify guard main wide long
+python tools/research/dawn_study.py judge
+python tools/research/dawn_report.py
+```
+
+`keep` needs a clean checkout of the runner's commit, built with `scons research`.

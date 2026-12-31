@@ -1,5 +1,6 @@
 """The Phase 7 report, The Dawn of Peoples: one self-contained page, paired.csv and results.json, from checked and
 sealed lanes only (dawn_study.py). `python dawn_report.py` writes them to the phase7 folder of the queue."""
+import base64
 import csv
 import json
 import math
@@ -425,6 +426,21 @@ EFFECTS = (("before_grain", "Regions before grain"), ("held_200", "Regions held 
            ("grain_year", "Year half of all food is grain"), ("people_500", "People, year 500"), ("unfarmed_villages_200", "Share of people in villages without fields, year 200"),
            ("hunger_mean", "Share hungry, mean from year 100"))
 PANELS = {}
+DOC = study.HERE.parents[1] / "docs/sprints/dawn-of-peoples.md"
+
+
+def prose(text):
+    """The page's Markdown, with its pictures carried inside the report so that it can be moved."""
+    out = []
+    for n, part in enumerate(re.split(r"^!\[([^\]]*)\]\(([^)]+)\)$", text, flags=re.M)):
+        if n % 3 == 0:
+            out.append(markdown(part))
+        elif n % 3 == 1:
+            caption = part
+        else:
+            data = base64.b64encode((DOC.parent / part).read_bytes()).decode()
+            out.append(f'<figure><img src="data:image/jpeg;base64,{data}" alt="{esc(caption)}" style="max-width:100%"><figcaption class="soft">{esc(caption)}</figcaption></figure>')
+    return "".join(out)
 
 
 def render(doc):
@@ -432,7 +448,7 @@ def render(doc):
     return "".join([
         '<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">',
         f"<title>Societas: The Dawn of Peoples</title><style>{STYLE}</style></head><body><p class=\"soft\">Societas research station, Phase 7. An experiment: the game's own rules are unchanged.</p>",
-        "<h1>Can peoples spread, settle and differ by themselves?</h1>", f'<div class="answer">{markdown(section(doc, "Findings"))}</div>',
+        "<h1>Can peoples spread, settle and differ by themselves?</h1>", f'<div class="answer">{prose(section(doc, "Findings"))}</div>',
         "<h2>Against the rules declared before the runs</h2>", verdicts(PANELS),
         '<p class="soft">Differences are medians over seeds, each against the game as it is on the same seed. The wide panel with all three parts is the test. The main panel holds the seeds '
         "the model was made on: it explains, and proves nothing.</p>", land_section(PANELS), maps_section(main), life_section(wide), reasons_section(wide),
@@ -440,7 +456,7 @@ def render(doc):
         "and on. “The two together” is what both do beyond their sum. None can be measured without ground, and what is inside a part is not taken apart.</p>", effect_dots(main, EFFECTS),
         "<details><summary>All five sets of rules, as numbers</summary>", main.table([(n, k, "share" if k in ("unfarmed_villages_200", "hunger_mean") else "") for k, n in EFFECTS]
                                                                                      + [("Practices, year 500", "practices_500"), ("Communities undone, of those founded", "undone", "share"), ("Processor seconds", "cpu_s")]),
-        "</details>", accounts_section(wide), long_section(PANELS["long"]), "<h2>Strengths and weaknesses</h2>", markdown(section(doc, "Strengths and weaknesses")),
+        "</details>", accounts_section(wide), long_section(PANELS["long"]), "<h2>Strengths and weaknesses</h2>", prose(section(doc, "Strengths and weaknesses")),
         "<h2>The model's numbers</h2>", "<details><summary>Every constant at the commit that ran</summary>", f.table(["Constant", "Value", "What it is"], constants()), "</details>",
         "<h2>Evidence</h2>", provenance(PANELS), f"<details><summary>The declaration, as sealed in every manifest</summary><pre>{esc(main.lanes[0][1]['predeclared']['criteria'])}</pre></details>",
         f'<div id="tip"></div><script>{SCRIPT}</script></body></html>'])
@@ -462,7 +478,7 @@ def main():
     judged = study.judge()
     protocol.write_atomic(str(study.ROOT / "results.json"), dict(
         runner=study.BUILD, judged=judged, effects={k: study.effects(PANELS["main"].values, k) for k, _ in EFFECTS}, runs=pairs))
-    doc = (study.HERE.parents[1] / "docs/sprints/dawn-of-peoples.md").read_text(encoding="utf8")
+    doc = DOC.read_text(encoding="utf8")
     (study.ROOT / "report.html").write_text(render(doc), encoding="utf8", newline="\n")
     print(json.dumps(judged, indent=1))
 
