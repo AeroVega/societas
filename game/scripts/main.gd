@@ -2316,7 +2316,7 @@ func _sync_lighting_and_globals(sun: Vector3, day_night: float) -> void:
 func _update_cursor() -> void:
 	var ring_km := 0.0
 	hand.hover = Vector3.ZERO
-	if hand.tool != "":
+	if hand.tool != "" and not (_right_down or _middle_down):
 		hand.hover = _hover_override if _hover_override != Vector3.ZERO else (pick(get_viewport().get_mouse_position()) if _pointer_on_map() else Vector3.ZERO)
 	if hand.hover != Vector3.ZERO:
 		ring_km = hand.rings()[0][0]

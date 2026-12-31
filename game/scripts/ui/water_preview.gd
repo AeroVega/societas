@@ -345,7 +345,7 @@ func _build_panel() -> void:
 	var keys := HFlowContainer.new()
 	keys.add_theme_constant_override("h_separation", 12)
 	box.add_child(keys)
-	for entry in [["River", RIVER], ["Drainage", STREAM], ["Divide", DIVIDE], ["New", GAINED], ["Lost", LOST]]:
+	for entry in [["River", RIVER], ["Drainage", STREAM], ["Divide", DIVIDE], ["New flow", GAINED], ["Lost flow", LOST]]:
 		var item := HBoxContainer.new()
 		var mark := ColorRect.new()
 		mark.color = Color(COLOURS[entry[1]], 1.0)
@@ -387,9 +387,9 @@ func _say_layer() -> void:
 
 func _sync_panel() -> void:
 	var waiting := pending()
-	var text := "Water: as the land is now"
+	var text := "Current drainage · arrows show flow"
 	if not proposal.is_empty():
-		text = "Working out your change…" if waiting else "Forecast: not yet applied"
+		text = "Working out your change…" if waiting else "%s forecast · not applied" % WorldHand.title(proposal["tool"])
 	elif waiting:
 		text = "Working out the water…"
 	if _title.text != text:

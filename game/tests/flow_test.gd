@@ -1630,6 +1630,15 @@ func _precise_tools(centre: Vector2) -> void:
 	_check(hand.seen["state"] == BrushCheck.NO and main.state.get("undo_count", 0) == undo0 and main.sim.ground_height_m(shore["sea"]) == wet_height,
 		"weathering open sea is refused and nothing changes (%s)" % hand.seen["reason"])
 	_check(hand.look(shore["land"])["state"] == BrushCheck.OK, "and on land beside the water it is allowed")
+	var marks: HandMarks = main.ui.toolbox.marks
+	_check(marks._tip_no.visible and hand.seen.reason in marks._tip_verdict.text and "Click once" not in marks._tip_words.text,
+		"a refusal names the obstacle without inviting a click")
+	hand.take("move")
+	hand.set_value("size", 4000.0)
+	_check(hand.rings()[0][0] == WorldHand.MOVE_MAX_KM and WorldHand.say("across", WorldHand.MOVE_MAX_KM) in hand.use_text(),
+		"Move reports the same capped width that it draws")
+	hand.step(0, false)
+	_check(hand.rings()[0][0] < WorldHand.MOVE_MAX_KM, "one wheel step shrinks even an oversized Move brush")
 	# A brush across the shore: the dabs that can work do, in one stroke.
 	hand.take("raise")
 	hand.set_value("size", 40.0)
@@ -1644,6 +1653,13 @@ func _precise_tools(centre: Vector2) -> void:
 	# A river's course that cannot be: all sea.
 	hand.take("river")
 	var course := PackedVector3Array([shore["sea"], (shore["sea"] + (shore["sea"] - shore["land"]).normalized() * 0.006).normalized()])
+	_check("rises" in WorldHand.slope_text(20.0) and "falls" in WorldHand.slope_text(-20.0)
+		and "level" in WorldHand.slope_text(0.0), "a course describes the existing slope in the direction drawn")
+	hand.press(course[0])
+	var end := course[0].slerp(course[1], 0.65)
+	_check(hand.course(end).size() == 2 and "km drawn" in hand.preview_text(end) and hand.points.size() == 1,
+		"a live course includes the release point without adding a dab")
+	hand.abort()
 	var no_river: Dictionary = BrushCheck.check(hand, "river", course[0], course, 0.0)
 	_check(no_river["state"] == BrushCheck.NO and "sea" in no_river["reason"], "a river over open sea is refused (%s)" % no_river["reason"])
 	main.set_tool_target(Vector3.ZERO)
