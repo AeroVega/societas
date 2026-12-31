@@ -1,6 +1,7 @@
 # Technology web Phase 8: industry and networks
 
-Branch `industrial-networks-phase-8`, from main at bc457310 (PR #159). Phases 1 to 7 are merged.
+Branch `industrial-networks-phase-8`, started from main at bc457310 (PR #159); the six-seed baseline below is
+that commit. Phases 1 to 7 are merged.
 
 **In short:** the rules for workshops, water forges, blast furnaces, engines, railways and steamers are built
 and pass their scenarios. In generated worlds only cloth workshops and, rarely, ironworking appear by year
@@ -154,9 +155,10 @@ appeared in these runs; the runs were not repeated.
 
 ## Checks
 
-On Windows, December 30, 2026, after the closeout changes.
+On Windows, December 30, 2026, after the closeout changes. The bounds-checked, Godot and export checks ran
+just before that rebase, which brought in only the Tachi research station.
 
-- Full native suite: 774 tests pass, in 189 s (usually up to 140 s). Bounds-checked suite: 312 pass, in 77 s
+- Full native suite: 779 tests pass after rebasing onto main at 817b53c4, in 192 s (usually up to 140 s). Bounds-checked suite: 312 pass, in 77 s
   (usually up to 55 s). The machine was running other work.
 - Godot brush, smoke, opening, audio and flow stages pass. Smoke and flow were run again after the last script
   and binding changes. Opening (55 s), audio (83 s) and flow (261 s) are over their usual times, as the Phase 7
