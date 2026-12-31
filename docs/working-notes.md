@@ -140,6 +140,7 @@ Traps that have each cost someone a wasted round of work, for anyone changing or
 - **Full births need 1.3 rations a head:** a village's births scale with (harvest per head − 1) / 0.3 (`society.cpp`), and food bought from others is not in that figure. A rule that takes hands off the fields cuts births once what is left grows less than 1.3 a head. Craft workers that kept only 1.2 cost 9 to 25% of the population by year 2,000 on six seeds.
 - **One seed cannot judge watched against unwatched roads:** `technology_web_test.cpp`'s comparison passes on its own seed by the timing of single discoveries. On main at 3954ba09 the same scenario failed on seed 5 (roads 33% watched, 0% unwatched) and seed 22.
 - A new practice takes craft room. Cheap "hands" matter: eleven new entries halved weaving on one seed until their hands were cut. Compare `used/known` for old practices, not only the new ones.
+- **One threshold for everybody tips a whole world:** with a single number for what houses are worth, a change of 0.01 made every community a camp or every one a village. Give each community its own state that drifts, as `bent` does in `dawn.cpp`, and both kinds live side by side.
 - The "Steered weather: turning a storm" test is pinned to seed 7's history and fails after almost any rule change. Re-pin the village and say what the storm now does.
 - Editing the game's sources while a build runs can give a test binary that matches neither state. Wait for the build step.
 
@@ -152,6 +153,9 @@ Traps that have each cost someone a wasted round of work, for anyone changing or
 - **A sealed manifest cannot take new fields:** its digest would change. Stage checks (`screening.declared_as`) regenerate the plan from the screen's rules and compare it field by field; do not add a marker to the manifest to make a check pass.
 - **Two instruments, two clocks:** the expansion figures look once a year and the mobility ledger every season, so a short stay can be in one and not the other. Add up counts only over the same looks. CI's Linux histories find such cases sooner than one Windows seed does: when an exact check fails there, look for the same thing on more Windows seeds before touching the check.
 - **Reading a running job's limits on Tachi:** find it with `pgrep -x societas_resear` (names are cut at 15 letters). `pgrep -f` also finds your own `ssh` shell, which has no limits.
+- **A new protocol has four lists to join:** `protocol.py` (names and shape), `measures.py` (what a figure means), `campaign.py` (exports) and `worker.py` (what it accepts back). The worker is a kept copy, so a gap there shows only when the first unit comes home. Rehearse one unit through the whole queue, on a seed outside every panel, before you declare.
+- **A result has a size limit.** One JSON object for each community at each sample reached 6 MB by year 1000. Tables go in as strings of rows (`places`, `dawn.events`).
+- **The kept worker is compared with the checkout at every dispatch:** do not edit `worker.py`, `guard.py`, `protocol.py` or `measures.py` while a study has lanes left to run.
 - **Launching the runner from Python under Git Bash:** `subprocess` fails with `WinError 2` on `/c/...` paths and on relative `build/...` paths. Pass `os.path.abspath(...)`, as `test_screening.py` does.
 
 ## Comparing two builds

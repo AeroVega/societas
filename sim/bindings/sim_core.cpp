@@ -666,6 +666,7 @@ void SimCore::_bind_methods() {
     ClassDB::bind_method(D_METHOD("get_record"), &SimCore::get_record);
     ClassDB::bind_method(D_METHOD("get_news_feed"), &SimCore::get_news_feed);
     ClassDB::bind_method(D_METHOD("get_scores"), &SimCore::get_scores);
+    ClassDB::bind_method(D_METHOD("get_dawn_view", "near", "since", "most"), &SimCore::get_dawn_view, DEFVAL(-1.0), DEFVAL(8));
     ClassDB::bind_method(D_METHOD("get_trade_routes", "min_carried", "with_closed"), &SimCore::get_trade_routes, DEFVAL(0.0), DEFVAL(true));
     ClassDB::bind_method(D_METHOD("get_trade_manifest", "id"), &SimCore::get_trade_manifest);
     ClassDB::bind_method(D_METHOD("get_reserve_charter", "id"), &SimCore::get_reserve_charter);

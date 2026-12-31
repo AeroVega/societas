@@ -2,7 +2,13 @@
 
 A private system that runs reproducible Societas experiments away from the desk and brings the measurements back. **Laconia** (the Windows development machine) keeps the queue, the manifests and the results. **Tachi** (an Ubuntu x86-64 laptop, reached with `ssh tachi`) is disposable compute. Each queue has one worker and one job in flight. Phases 5 and 6 run one queue per machine.
 
-**State:** commissioned on Tachi on December 30, 2026 ([record](#commissioning-record)). [The baseline](sprints/research-baseline.md) and [the farming and migration screen](sprints/farming-migration-screening.md) have run. Tachi is left idle, with Folding@home stopped; nothing runs there unless someone dispatches a job.
+**State since Phase 7 (December 31, 2026).** Connie's rules for all research on civilizations:
+
+- **Level 8 only,** the game's own planet, on Laconia. Level 6 screens no longer choose candidates: they exaggerated how far people spread and hid what it cost them. Earlier Level 6 results stay as a record of what was tried.
+- **Tachi is out of this work.** Its tools stay as they are for other use, and what runs on it is its own business. Nothing below that names Tachi is part of the current way of working.
+- **Seeds 2001 to 2012 are held back** for a final confirmation that Connie approves by name.
+
+Tachi was commissioned on December 30, 2026 ([record](#commissioning-record)), and ran [the baseline](sprints/research-baseline.md), [the farming and migration screen](sprints/farming-migration-screening.md) and parts of Phases 5 and 6.
 
 ## Parts
 
@@ -192,6 +198,25 @@ game's own bars and no plots, the metric `mobility` (how people move, settle and
 `sim/mobility.h`) and a `journeys` section with every founding and each region's stays. The ledger only reads: the
 state hashes are the same with and without it. [`before_village.py`](../tools/research/before_village.py) declares,
 runs, checks and judges its panels.
+
+## Protocol version 7
+
+[The Dawn of Peoples](sprints/dawn-of-peoples.md) adds the experimental model of early peoples. Level 8 only; a manifest
+for another level is refused.
+
+- `overrides.dawn`: `none`, `ground`, `ground+branch`, `ground+gradual` or `all`. Every other override must be at the
+  game's own value. The runner's flag is `--dawn`.
+- The metric `early` (`sim/research/early.cpp`): communities by size, home and living, the year's real food and work,
+  and, in an experimental world, the model's own counts of events, reasons, person-years, births, deaths and food.
+- Two tables beside the samples, as strings of rows to keep a result small: `places`, every community at every sample
+  (past 2,000, one row a region), and `dawn.events`, the history with what weighed for and against each founding.
+- `--save-start` and `--save-end <path>` write a save the game can open, at the first season or the last. They do not
+  change the history. `tools/dawn-demo.ps1` uses them.
+
+[`dawn_study.py`](../tools/research/dawn_study.py) keeps the build, declares, runs, checks and judges the panels. Each
+lane has a queue of its own under `phase7`, so three can run side by side on Laconia.
+[`dawn_report.py`](../tools/research/dawn_report.py) writes the report. The control of every familiar seed must have
+the state hash that the game had before the model was written, or the study stops.
 
 ## States and retries
 
