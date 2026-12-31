@@ -143,7 +143,7 @@ Traps that have each cost someone a wasted round of work, for anyone changing or
 
 ## Research campaigns
 
-- **One coordinator per queue:** a second `campaign.py run` is refused while one is running. Run a Tachi stage and a Laconia stage one after the other.
+- **One coordinator per queue:** a second `campaign.py run` is refused while one is running. Phase 5 uses separate roots under the research store, phase5/tachi and phase5/laconia. Pass --queue before the verb. Keep one root per worker and keep the remote home constant so all Tachi builds share its lock and thermal latch.
 - **A branch's Tachi worker:** CI builds the branch head, so push the commit the plan names, start `ci.yml` by hand, and only then push later commits. `keep-local` needs a clean checkout of that same commit.
 - **A report reads numbers out of the source** (`tools/research/parameters.py`): naming or moving a literal it lists breaks the research tests until the inventory follows.
 - **A Level 6 screen misleads about side effects:** screen-1 got the direction of a migration change right and missed a fourfold population growth at Level 8.

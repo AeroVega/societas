@@ -1,6 +1,6 @@
 # Tachi research station
 
-A private system that runs reproducible Societas experiments away from the desk and brings the measurements back. **Laconia** (the Windows development machine) keeps the queue, the manifests and the results. **Tachi** (an Ubuntu x86-64 laptop, reached with `ssh tachi`) is disposable compute. There is one worker and one job in flight.
+A private system that runs reproducible Societas experiments away from the desk and brings the measurements back. **Laconia** (the Windows development machine) keeps the queue, the manifests and the results. **Tachi** (an Ubuntu x86-64 laptop, reached with `ssh tachi`) is disposable compute. Each queue has one worker and one job in flight. Phase 5 runs one queue per machine.
 
 **State:** commissioned on Tachi on December 30, 2026 ([record](#commissioning-record)). [The baseline](sprints/research-baseline.md) and [the farming and migration screen](sprints/farming-migration-screening.md) have run. Tachi is left idle, with Folding@home stopped; nothing runs there unless someone dispatches a job.
 
@@ -164,7 +164,7 @@ A version 4 work unit is a version 3 unit that also lists the metric `establishe
 - *established now*: landmasses with a settled place (a village, not a band or a camp) on them now, the frontier they open, the habitable land in it, and how much of it anyone lives on;
 - *established ever*: landmasses a settled place has ever stood on, and the frontier and regions they have opened.
 
-A band that walks over the water and moves on is present and has lived there, so it is in `current` and `historical`; it opens none of the land beyond. A daughter village across the water is established, and opens it. Protocol 3's figures, and any protocol 3 result, are unchanged: a version 3 result that carries `established` is refused. No campaign declares version 4 yet; the first one to do so must say so in its plan.
+A band that walks over the water and moves on is present and has lived there, so it is in `current` and `historical`; it opens none of the land beyond. A daughter village across the water is established, and opens it. Protocol 3's figures, and any protocol 3 result, are unchanged: a version 3 result that carries `established` is refused. Phase 5 retains these figures under protocol 5.
 
 [`measures.py`](../tools/research/measures.py) defines all of them in one table: path, unit, meaning. The worker refuses a sample that lacks one or has another. The exports and the manifest carry the same table. What they rest on:
 
@@ -176,6 +176,14 @@ A band that walks over the water and moves on is present and has lived there, so
 - **Null is not 0.** Null means that the simulation has no such state or there is nothing to take the figure over.
 
 Not measured, because the engine does not hold it: ordinary deaths apart from births, ages, households, why a craft was forgotten, trade by distance.
+
+## Protocol version 5
+
+[Gradual agriculture](sprints/gradual-agriculture.md) adds annual local food and worker
+assignments, adoption milestones and land at majority. Only the four declared plot rates
+are accepted. Older protocols keep their original metrics and overrides. The new plans
+use selection 2 and name protocol 5 in the predeclaration. The report checks both
+queues against their exact designs, worker identities, kept files and seals.
 
 ## States and retries
 
@@ -306,7 +314,7 @@ CI runs them on Windows and Linux, with stand-in sensors. The guard and the syst
 ## Limits
 
 - The experiments measure a world with no player, so they say nothing about powers, challenges or how a player plays.
-- One worker and one job at a time.
+- One job at a time per worker.
 - 120 s a job is not enough for a whole history at full resolution. See [the baseline](sprints/research-baseline.md#longer-histories).
 - Progress reaches the coordinator only when the job ends.
 - The sensor inventory is Tachi's, named in `guard.py`. Another worker machine needs its own.
@@ -320,4 +328,4 @@ CI runs them on Windows and Linux, with stand-in sensors. The guard and the syst
 
 ## Next
 
-The owner reads [the screen](sprints/farming-migration-screening.md) and chooses a direction. Until then nothing is tuned, no candidate is adopted and no further campaign runs.
+Connie reviews [the gradual agriculture study](sprints/gradual-agriculture.md). No candidate is adopted. Phase 9 and mobile-band fission remain paused.

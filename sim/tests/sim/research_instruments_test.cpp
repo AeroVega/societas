@@ -387,10 +387,23 @@ TEST_CASE("research: a world's rules are the game's own unless a research run se
     }
     SUBCASE("a save carries none of it, and loading or making a world starts again from the game's own") {
         REQUIRE(w.set_research_rules({1.45, 1, 0.005}));
+        w.measure_food = true;
+        sim.apply(Command::set_attention(static_cast<int32_t>(Attention::Never)));
+        sim.apply(Command::set_speed(society::kLastSpeedIndex));
+        for (int i = 0; i < 8; ++i) {
+            sim.apply(Command::set_paused(false));
+            sim.step();
+        }
+        const auto planted = [](const Group &g) { return g.plots.share > 0; };
+        REQUIRE(std::any_of(sim.society().groups.begin(), sim.society().groups.end(), planted));
+        REQUIRE(w.receipts.grain > 0);
         std::vector<uint8_t> saved = sim.save();
         REQUIRE(sim.load(saved.data(), saved.size(), error));
         CHECK(game(sim.society_world()));
-        REQUIRE(sim.society_world_mut().set_research_rules({12.0, 0.1}));
+        CHECK_FALSE(sim.society_world().measure_food);
+        CHECK(sim.society_world().receipts.grain == 0);
+        CHECK_FALSE(std::any_of(sim.society().groups.begin(), sim.society().groups.end(), planted));
+        REQUIRE(sim.society_world_mut().set_research_rules({1.45, 1, 0.02}));
         REQUIRE(sim.create(config, error));
         CHECK(game(sim.society_world()));
     }
@@ -475,6 +488,11 @@ TEST_CASE("research: plots partition hands and land, cost stores and can fail") 
     CHECK(detail::survival_gather(g, y, {}, 0) == doctest::Approx(0.98 * gathered));
     CHECK(detail::culture_land(w, g) <= 0.98 * land + 0.02 * 1.5 * g.population + 1e-6);
     g.last_harvest = 1.2 * g.population * g.plots.share;
+    const double paid = g.stores;
+    g.stores = 0;
+    detail::survival_finish(x, g, y, {}, 3);
+    CHECK(g.plots.share == 0.02);
+    g.stores = paid;
     detail::survival_finish(x, g, y, {}, 3);
     CHECK(g.plots.share > 0.02);
     CHECK(g.plots.share <= 0.04);
@@ -484,4 +502,7 @@ TEST_CASE("research: plots partition hands and land, cost stores and can fail") 
     detail::survival_finish(x, g, y, {}, 3);
     CHECK(g.plots.share == 0);
     CHECK(detail::survival_gather(g, y, {}, 0) == gathered);
+    detail::survival_finish(x, g, y, {}, 3);
+    CHECK(g.plots.share == 0.02);  // seed survived, but preparing the land costs food again
+    CHECK(g.stores < paid);
 }
