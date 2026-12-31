@@ -206,6 +206,24 @@ def _table(text):
 SAMPLE = _table(_TEXT)
 SCREEN = _table(_SCREEN)
 ESTABLISHED = _table(_ESTABLISHED)
+ADOPTION = _table("""
+adoption.first | years? | First annual observation of plots.
+adoption.partial | years? | First year with at least 10% grain in local production.
+adoption.majority | years? | First year with at least half grain in local production.
+adoption.fixed_at_half | regions? | Fixed reachable regions ever inhabited by majority.
+adoption.global_at_half | regions? | Global regions ever inhabited by majority.
+adoption.grain | rations | Local grain harvested this year.
+adoption.fish | rations | Local fish brought in this year.
+adoption.wild | rations | Local wild food brought in this year.
+adoption.herd | rations | Local livestock food brought in this year.
+adoption.fields | worker-seasons | Food hands assigned to fields.
+adoption.other | worker-seasons | Food hands assigned to other sources.
+adoption.gardens | people | At places assigning under a tenth but some food hands to plots.
+adoption.mixed | people | At places assigning 10 to under 90 percent of food hands to plots.
+adoption.settled_wild | people | Settled without plots.
+adoption.mobile_years | years | Sum of annual mobile population shares.
+adoption.mixed_years | years | Sum of annual mixed population shares.
+""")
 REACH = _REACH
 # A screening history's own milestones, and what the sowing margin holds: at the first yearly look after a
 # place sowed, what its own fields could feed with its crop, over its people (the figure the sowing bar tests).
@@ -286,7 +304,7 @@ def flat(value, at=""):
         yield at, value
 
 
-_EXACT = {tuple(path.split(".")): what for path, what in (*SAMPLE.items(), *SCREEN.items(), *ESTABLISHED.items()) if "*" not in path}
+_EXACT = {tuple(path.split(".")): what for path, what in (*SAMPLE.items(), *SCREEN.items(), *ESTABLISHED.items(), *ADOPTION.items()) if "*" not in path}
 _WILD = {}
 for _path, _what in SAMPLE.items():
     if "*" in _path:

@@ -420,6 +420,35 @@ void Instruments::observe(const Society &s, const SocietyWorld &world, double ye
         if (crafts_[i].tenth < 0.0 && 10 * used[i] >= places) crafts_[i].tenth = year;
         if (crafts_[i].half < 0.0 && 2 * used[i] >= places) crafts_[i].half = year;
     }
+    if (world.measure_food && people > 0) {
+        double mobile = 0;
+        gardens_ = mixed_ = settled_wild_ = 0;
+        for (const Group &g : s.groups) {
+            if (!lives(g)) continue;
+            if (g.survival.mobile()) mobile += g.population;
+            else if (g.plots.share > 0 || g.way == Way::Farming) {
+                if (first_plot_ < 0) first_plot_ = year;
+                if (g.plots.share > 0 && g.plots.share < 0.1) gardens_ += g.population;
+                if (g.plots.share >= 0.1 && g.plots.share < 0.9) mixed_ += g.population;
+            } else settled_wild_ += g.population;
+        }
+        if (year > 0) {
+            mobile_years_ += mobile / people;
+            mixed_years_ += mixed_ / people;
+        }
+        const auto &r = world.receipts;
+        const double food = r.grain + r.wild + r.fish + r.herd;
+        if (food > 0 && partial_ < 0 && 10 * r.grain >= food) partial_ = year;
+        if (food > 0 && majority_ < 0 && 2 * r.grain >= food) {
+            majority_ = year;
+            homeland_ = global_ = 0;
+            for (const Region &reg : survey_.regions)
+                if (reg.counts && reg.first_year >= 0) {
+                    ++global_;
+                    if (reg.reach <= Reach::Strait) ++homeland_;
+                }
+        }
+    }
     reached("half_farm", year, 2.0 * farm_people >= people && people > 0.0);
     if (farm_tenth_ < 0.0 && people > 0.0 && 10.0 * farm_people >= people) farm_tenth_ = year;
     if (farm_nine_tenths_ < 0.0 && people > 0.0 && 10.0 * farm_people >= 9.0 * people) farm_nine_tenths_ = year;
@@ -487,6 +516,15 @@ void Instruments::observe(const Society &s, const SocietyWorld &world, double ye
 }
 
 // --- The figures at one moment ---------------------------------------------------------------------
+
+std::string Instruments::adoption(const SocietyWorld &w) const {
+    const auto &r = w.receipts;
+    return member("adoption", Object().year("first", first_plot_).year("partial", partial_).year("majority", majority_)
+        .year("fixed_at_half", homeland_).year("global_at_half", global_)
+        .num("grain", r.grain, 6).num("fish", r.fish, 6).num("wild", r.wild, 6).num("herd", r.herd, 6)
+        .num("fields", r.fields, 6).num("other", r.other, 6).num("gardens", gardens_).num("mixed", mixed_)
+        .num("settled_wild", settled_wild_).num("mobile_years", mobile_years_, 4).num("mixed_years", mixed_years_, 4));
+}
 
 std::string Instruments::exploration(const Society &s, const SocietyWorld &world, double year) const {
     std::vector<uint8_t> here(survey_.regions.size(), 0);

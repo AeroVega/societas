@@ -2899,7 +2899,24 @@ double store_cap(const Group &g) {
 
 // What a group's people can raise in a normal year: their labour or their
 // land, whichever is less (sprint 11: less the hands given to their specialty).
+double plot_food(SocietyWorld &world, const Group &g) {
+    double land = plot_land(world, g, g.cell);
+    for (int cell : g.extent) land += plot_land(world, g, cell);
+    const double hands = people::kFarmLabour * culture_labour(g) * farm_saving(g) * g.population * hands_free(g);
+    return g.plots.share * g.plots.efficiency() * std::min(land, hands);
+}
+
+double food_labour(const Group &g) {
+    return g.plots.share > 0 ? g.plots.mix(way_labour(g.plots.alternative), people::kFarmLabour) : way_labour(g.way);
+}
+
 double normal_food(SocietyWorld &world, const Group &g) {
+    if (g.plots.share > 0) {
+        double land = plot_land(world, g, g.cell);
+        for (int cell : g.extent) land += plot_land(world, g, cell);
+        return plot_food(world, g) + std::min(culture_land(world, g) - g.plots.share * land,
+            (1 - g.plots.share) * way_labour(g.plots.alternative) * g.population * hands_free(g));
+    }
     // Knowledge travels: practices change the land they can work and what a
     // worker grows; hands at war don't work it.
     const double saved = g.way == Way::Farming ? farm_saving(g) : 1.0;
@@ -2927,13 +2944,13 @@ double realized_land(const Society &s, SocietyWorld &world, const Group &g) {
 double crowding(SocietyWorld &world, const Group &g) {
     const double k = culture_land(world, g);
     if (k <= 0.0) return 9.0;
-    return way_labour(g.way) * culture_labour(g) * g.population / k;
+    return food_labour(g) * culture_labour(g) * g.population / k;
 }
 
 double crowding(const Society &s, SocietyWorld &world, const Group &g) {
     const double k = realized_land(s, world, g);
     if (k <= 0.0) return 9.0;
-    return way_labour(g.way) * culture_labour(g) * g.population / k;
+    return food_labour(g) * culture_labour(g) * g.population / k;
 }
 
 bool stay_and_grow(SocietyWorld &world, const Group &g, double now) {
@@ -4390,6 +4407,7 @@ void step_season(Ctx &x) {
         if (s.gauge_last_flow > 1.5) s.gauge_improved = true;
     }
     const bool harvest = sy == people::kHarvestSeason;
+    if (world.measure_food && sy == 0) world.receipts = {};
     std::vector<int32_t> first_weather;
     for (const auto &t : s.weather_traces)
         if (t.changes.empty()) first_weather.push_back(t.record);
@@ -4472,7 +4490,13 @@ void step_season(Ctx &x) {
         const LandYield y = worked_land(world.land(g.cell), g);
         const SeasonWeather w = g.cell == weather_cell[i] ? weather[i] : world.season_weather(g.cell, yi, s.season, from, to, s.events);
         survival_prepare(x, g, y, w, sy);
-        SeasonFood f = season_food(y, g.way, w), fn = season_food(y, g.way, w, true);
+        const bool mixed = g.plots.share > 0;
+        const bool fields = mixed || g.way == Way::Farming;
+        const bool gather = mixed || !fields || g.first_crop;
+        LandYield crop = y;
+        if (mixed) crop.forage = crop.forage_water = 0;  // wild food enters storage separately
+        const Way way = fields ? Way::Farming : g.way;
+        SeasonFood f = season_food(crop, way, w), fn = season_food(crop, way, w, true);
         culture_shield(g, f);  // knowledge travels: canals
         culture_shield(g, fn);
         g.season_rain = w.rain;
@@ -4487,9 +4511,16 @@ void step_season(Ctx &x) {
             g.year_warm_natural += w.warm_natural_c;
             ++g.year_seasons;
         }
-        const double cap = normal_food(world, g);
+        const double cap = mixed ? plot_food(world, g) : normal_food(world, g);
+        if (world.measure_food) {
+            // Control's first crop and gathering overlap. Count both assignments.
+            if (fields) world.receipts.fields += g.population * hands_free(g) *
+                (mixed ? g.plots.share : g.first_crop ? 0.65 : 1.0);
+            if (gather) world.receipts.other += g.population * (1 - g.plots.share) *
+                (mixed ? hands_free(g) : 1 - g.econ.craft);
+        }
         double gained = 0.0, gained_natural = 0.0;
-        if (g.way != Way::Farming || g.first_crop) {
+        if (gather) {
             std::array<double, economy::kKinds> parts{};
             const SeasonWeather natural{w.rain_natural, w.rain_natural, w.river_natural, w.river_natural,
                                         w.warm_natural_c, w.warm_natural_c};
@@ -4500,21 +4531,27 @@ void step_season(Ctx &x) {
             const double nets = 1 + 0.15 * parts[economy::kFish] * mineral_share(g, economy::kLead);
             gained *= nets;
             gained_natural *= nets;
+            if (mixed) g.plots.gathered += gained;
+            if (world.measure_food) {
+                world.receipts.wild += gained * parts[economy::kWild];
+                world.receipts.fish += gained * parts[economy::kFish];
+                world.receipts.herd += gained * parts[economy::kLivestock];
+            }
             econ_store(g, parts, gained);
             if (gained > 0.0)
                 g.survival.provision = parts[economy::kLivestock] > 0.5 ? Provision::Herded :
                                        parts[economy::kFish] > 0.5 ? Provision::Fished : Provision::Gathered;
         }
-        if (g.way == Way::Farming) {
+        if (fields) {
             if (sy <= people::kHarvestSeason) {
                 // Powers That Grow: a blight takes its share of the crop.
-                const double planted = cap / 3.0 * (g.first_crop ? 0.65 : 1.0) *
+                const double planted = cap / 3.0 * (!mixed && g.first_crop ? 0.65 : 1.0) *
                                        (1 + 0.08 * mineral_share(g, economy::kGuano)) * (1.0 - blight_loss(s, g, s.season)) *
                                        (1.0 - storm_crop(s, g));
                 gained += planted * f.total;
                 gained_natural += planted * fn.total;
                 g.grown += planted * f.total;
-                econ_grow(g, food_parts(y, g.way, false), planted * f.total);
+                econ_grow(g, food_parts(crop, way, false), planted * f.total);
                 g.grown_natural += planted * fn.total;
                 g.year_dry += f.dry / 3.0;
                 g.year_flood += f.flood / 3.0;
@@ -4545,7 +4582,8 @@ void step_season(Ctx &x) {
         // farmers still gathering while their first crop grows, live from
         // season to season.
         const bool seasonal = g.way != Way::Farming || g.first_crop;  // herders too
-        const double horizon = seasonal ? 1.15 : (sy == people::kHarvestSeason ? 1 : seasons_to_harvest(sy) + 1);
+        const double wait = sy == people::kHarvestSeason ? 1 : seasons_to_harvest(sy) + 1;
+        const double horizon = mixed ? g.plots.mix(1.15, wait) : seasonal ? 1.15 : wait;
         const double ration = std::clamp(g.stores / (need * horizon), 0.0, 1.0);
         const double eaten = need * ration;
         econ_take(g, eaten, true);
@@ -4568,7 +4606,7 @@ void step_season(Ctx &x) {
         econ_spoil(g, 0.25);  // sprint 11: each kind at its own rate, slower with salt
         econ_crafts(x, g);    // sprint 11: timber, fiber and salt made, used and spoiled
         // The harvest comes in at the end of its season.
-        if (g.way == Way::Farming && harvest) {
+        if (fields && harvest) {
             g.last_harvest = g.grown;
             g.last_harvest_ratio = cap > 0.0 ? g.grown / cap : 1.0;
             g.harvest_dry = g.year_dry;
@@ -4579,6 +4617,11 @@ void step_season(Ctx &x) {
                 g.harvest_river = g.year_river / g.year_seasons;
             }
             const double grain = g.econ.grown[economy::kGrain];
+            if (world.measure_food) {
+                world.receipts.grain += grain;
+                world.receipts.wild += g.econ.grown[economy::kWild];
+                world.receipts.fish += g.econ.grown[economy::kFish];
+            }
             econ_harvest(g);  // the crop, by kind, into the store
             if (grain > 0.0) {
                 g.survival.provision = Provision::Stored;
@@ -4605,9 +4648,11 @@ void step_season(Ctx &x) {
             s.year_deaths += dead;
             lose_people(s, g, dead, 0.0);
         } else if (g.hunger < 0.02) {
-            const double ratio = g.way == Way::Farming ? (g.last_harvest > 0.0 ? (g.last_harvest + g.econ.transit) / n : (cap + g.econ.transit) / n)
+            const double ratio = g.plots.share > 0 ? (g.plots.last_food + g.econ.transit) / n :
+                                 g.way == Way::Farming ? (g.last_harvest > 0.0 ? (g.last_harvest + g.econ.transit) / n : (cap + g.econ.transit) / n)
                                                        : (cap * f.total + g.econ.transit) / n;
-            const double r = way_growth(g.way);
+            const double r = g.plots.share > 0 ? g.plots.mix(way_growth(g.plots.alternative), people::kGrowthFarming)
+                                               : way_growth(g.way);
             // They keep a margin (the preventive check): growth slows as what
             // their land could feed per person falls toward it, and stops there.
             // Sprint 11: food that comes by trade counts as land they have, and
@@ -4681,7 +4726,7 @@ void step_season(Ctx &x) {
             const SeasonWeather w_here = g.merged ? SeasonWeather{} : world.season_weather(g.cell, yi, s.season, from, to, s.events);
             // Living Resources: their land as they live on it now, with the kinds they hold.
             const double gather = people::kGatherAlongside * here.forage;
-            const double land_here = g.way == Way::Farming ? here.fields * living::field_factor(world, g, g.cell) +
+            const double land_here = g.plots.share > 0 ? culture_land(world, g) : g.way == Way::Farming ? here.fields * living::field_factor(world, g, g.cell) +
                                                                  here.floodplain * living::flood_factor(world, g, g.cell) + gather
                                      : g.way == Way::Herding ? here.herd * living::herd_factor(world, g, g.cell) + gather
                                                              : here.forage;

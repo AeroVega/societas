@@ -62,6 +62,18 @@ def file_sha(path):
 
 # --- The campaign's manifest --------------------------------------------------------------------------
 
+def protocol_for(c):
+    if "predeclared" not in c:
+        return 2
+    pre = c["predeclared"]
+    protocol._need(isinstance(pre, dict) and pre.get("protocol", 3) in (3, 5), "unknown campaign protocol")
+    return pre.get("protocol", 3)
+
+
+def metric_names(version):
+    return list({2: protocol.BASELINE_METRICS, 3: protocol.SCREEN_METRICS, 5: protocol.ADOPTION_METRICS}[version])
+
+
 def check_campaign(c):
     """Raises unless `c` is a whole campaign manifest. Version 2 is a screening campaign: its arms set research
     rules, and it says beforehand how they will be judged."""
@@ -96,8 +108,13 @@ def check_campaign(c):
         need(not any(type(s) is int and s in RESERVED for s in arm["seeds"]),
              f"{arm['name']}: seeds {RESERVED.start} to {RESERVED.stop - 1} are held back for a confirmation the owner approves")
     if screening:
-        need(any(arm["overrides"] == protocol.CONTROL for arm in c["arms"]), "a screening campaign needs its unchanged control")
-        controls = {s for arm in c["arms"] if arm["overrides"] == protocol.CONTROL for s in arm["seeds"]}
+        control = protocol.CONTROL
+        if protocol_for(c) == 5:
+            need(c["predeclared"].get("selection") == {"version": 2}, "plots require selection 2")
+            need(c["metrics"] == list(protocol.ADOPTION_METRICS), "plots require protocol 5 metrics")
+            control = {**control, "plots": 0}
+        need(any(arm["overrides"] == control for arm in c["arms"]), "a screening campaign needs its unchanged control")
+        controls = {s for arm in c["arms"] if arm["overrides"] == control for s in arm["seeds"]}
         need(all(set(arm["seeds"]) <= controls for arm in c["arms"]), "every seed needs its control, to be compared with")
     for unit in units(c):
         protocol.check_manifest(unit)
@@ -142,15 +159,16 @@ def laid_out(c):
     return [(arm, seed) for seed in seeds for arm in c["arms"] if seed in arm["seeds"]]
 
 
-def figures_of(screening):
-    return {**measures.SAMPLE, **(measures.SCREEN if screening else {})}
+def figures_of(screening, adoption=False):
+    return {**measures.SAMPLE, **(measures.SCREEN if screening else {}),
+            **(measures.ESTABLISHED if adoption else {}), **(measures.ADOPTION if adoption else {})}
 
 
 def units(c):
     """The campaign's work units, always the same and in the same order."""
     sha = protocol.digest(c)
     screening = c["campaign_version"] == 2
-    version = 3 if screening else 2
+    version = protocol_for(c)
     out = []
     for arm, seed in laid_out(c):
         tail = "" if arm["repeat"] == 1 else f"-r{arm['repeat']}"
@@ -159,7 +177,7 @@ def units(c):
             "campaign": {"id": c["campaign_id"], "sha256": sha}, "build": {"commit": c["build"]["commit"]},
             "experiment": protocol.EXPERIMENTS[version], "seed": seed, "config": {"grid_level": arm["grid_level"]},
             "horizon_years": arm["horizon_years"], "sample_every_years": arm["sample_every_years"],
-            "metrics": list(protocol.SCREEN_METRICS if screening else protocol.BASELINE_METRICS), "limits": dict(c["limits"]),
+            "metrics": metric_names(version), "limits": dict(c["limits"]),
             **({"overrides": dict(arm["overrides"])} if screening else {}),
         })
     return out
@@ -288,6 +306,7 @@ class Station:
     def declare(self, plan):
         """Writes the campaign's manifest: the plan, with the build and rules it names looked up and pinned."""
         screening = "predeclared" in plan
+        version = protocol_for(plan)
         protocol._keys(plan, ("campaign_id", "question", "design_direction", "rules_commit", "build_commit", "world", "limits",
                               "arms", "seeds", "targets", "earlier_evidence", "stop_rules", "notes",
                               *(("predeclared", "control_reference") if screening else ()),
@@ -317,11 +336,11 @@ class Station:
             "build": {"commit": plan["build_commit"], "platform": said["platform"], "compiler": said["compiler"],
                       "files": record["files"], "source": record["source"]},
             "world": plan["world"], "limits": plan["limits"],
-            "metrics": list(protocol.SCREEN_METRICS if screening else protocol.BASELINE_METRICS),
+            "metrics": metric_names(version),
             "arms": arms, "seeds": seeds,
             "definitions": {"reach": measures.REACH, "broken_links": measures.BROKEN,
                             "milestones": {**measures.MILESTONES, **(measures.SCREEN_MILESTONES if screening else {})},
-                            "figures": {path: {"unit": u, "is": w} for path, (u, w) in figures_of(screening).items()}},
+                            "figures": {path: {"unit": u, "is": w} for path, (u, w) in figures_of(screening, version == 5).items()}},
             **({"predeclared": plan["predeclared"], "control_reference": plan["control_reference"]} if screening else {}),
             "targets": plan["targets"], "earlier_evidence": plan["earlier_evidence"],
             "stop_rules": plan["stop_rules"], "notes": plan["notes"],
@@ -459,12 +478,14 @@ class Station:
         os.makedirs(out, exist_ok=True)
         rows = self.rows(c)
         screening = c["campaign_version"] == 2
+        version = protocol_for(c)
+        overrides = (*protocol.OVERRIDES, "plots") if version == 5 else protocol.OVERRIDES
         stones = [*measures.MILESTONES, *(measures.SCREEN_MILESTONES if screening else ())]
         tables = {"units.csv": [["unit", "arm", "seed", "grid_level", "horizon_years", "outcome", "measured_years", "reached_years",
                                  "reason", "attempt", "wall_s", "cpu_s", "world_s", "measuring_s", "peak_memory_mb",
                                  "max_temperature_c", "state_hash", "checksum",
-                                 *(("platform", *(f"declared_{k}" for k in protocol.OVERRIDES),
-                                    *(f"effective_{k}" for k in protocol.OVERRIDES), *measures.MARGIN) if screening else ())]],
+                                 *(("platform", *(f"declared_{k}" for k in overrides),
+                                    *(f"effective_{k}" for k in overrides), *measures.MARGIN) if screening else ())]],
                   "milestones.csv": [["unit", "arm", "seed", "grid_level", "measured_years", *stones]],
                   "practices.csv": [["unit", "arm", "seed", "practice", *measures.PRACTICE]],
                   "regions.csv": [["unit", "arm", "seed", "latitude", "longitude", "reach", "counts", "first_year", "people",
@@ -482,8 +503,8 @@ class Station:
                                         state["attempt"] if state else None, result["duration_s"] if result else None,
                                         *(res.get(k) for k in ("cpu_s", "world_s", "measuring_s", "peak_memory_mb", "max_temperature_c")),
                                         metrics["state_hash"] if metrics else None, result["checksum"] if result else None,
-                                        *((c["build"]["platform"], *(unit["overrides"][k] for k in protocol.OVERRIDES),
-                                           *((metrics or {}).get("rules", {}).get(k) for k in protocol.OVERRIDES),
+                                        *((c["build"]["platform"], *(unit["overrides"][k] for k in overrides),
+                                           *((metrics or {}).get("rules", {}).get(k) for k in overrides),
                                            *(screen.get("sowing_margin", {}).get(k) for k in measures.MARGIN)) if screening else ())])
             if not metrics:
                 continue
@@ -501,7 +522,7 @@ class Station:
         paths = ["year", *sorted(p for p in paths if p != "year" and "settlements_by_practice" not in p)]
         tables["samples.csv"] = [["unit", "arm", "seed", "grid_level", *paths],
                                  *([*head, grid, *(figures.get(p) for p in paths)] for head, grid, figures in flat)]
-        tables["figures.csv"] = [["figure", "unit", "what it is"], *([p, u, w] for p, (u, w) in figures_of(screening).items())]
+        tables["figures.csv"] = [["figure", "unit", "what it is"], *([p, u, w] for p, (u, w) in figures_of(screening, version == 5).items())]
         for name, table in tables.items():
             text = io.StringIO()
             csv.writer(text, lineterminator="\n").writerows(table)

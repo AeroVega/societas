@@ -760,6 +760,15 @@ double larder_spoil(const Group &g) { return 1.0 - kSmokeSpoil * g.culture.use[k
 double larder_room(const Group &g) { return g.way == Way::Farming ? 1.0 : 1.0 + kSmokeRoom * g.culture.use[kSmokeHouses]; }
 double felt_warmth(const Group &g) { return kFeltWarmth * g.culture.use[kMilkFelt]; }
 
+// The same fraction of the district and food labour is assigned to plots.
+// Clearing is limited to 1.5 annual rations of land per assigned worker.
+double plot_land(SocietyWorld &world, const Group &g, int cell) {
+    const LandYield &y = world.land(cell);
+    const double grain = (y.fields * living::field_factor(world, g, cell) +
+                          y.floodplain * living::flood_factor(world, g, cell)) * g.animals.fields;
+    return std::min(grain, 1.5 * g.population / static_cast<double>(1 + g.extent.size()));
+}
+
 double cell_land(SocietyWorld &world, const Group &g, int cell) {
     const LandYield y = worked_land(world.land(cell), g);
     // Living Resources: fields yield as the best crop the village holds does on
@@ -767,6 +776,11 @@ double cell_land(SocietyWorld &world, const Group &g, int cell) {
     double k = y.for_way(g.way);
     // Living ecology: the game, the fish, the grass and the crop raiders as they are now (sim/wildlife.h).
     const double wild = wildlife::wild_food(g, y);
+    if (g.plots.share > 0) {
+        const double other = g.plots.alternative == Way::Herding
+            ? y.herd * living::herd_factor(world, g, cell) * g.animals.pasture + people::kGatherAlongside * wild : wild;
+        return g.plots.mix(other, plot_land(world, g, cell));
+    }
     if (g.way == Way::Farming)
         k = (y.fields * living::field_factor(world, g, cell) + y.floodplain * living::flood_factor(world, g, cell)) * g.animals.fields +
             people::kGatherAlongside * wild;

@@ -158,6 +158,22 @@ class Screenings(Stationed):
         self.assertIsNone(why)
         return ran
 
+    def test_plots_require_fixed_bars_and_an_unchanged_control(self):
+        import gradual
+        plan = gradual.plan("screen")
+        c = self.declare(arms=plan["arms"], seeds=plan["seeds"], predeclared=plan["predeclared"])
+        units = campaign.units(c)
+        self.assertEqual(len(units), 24)
+        self.assertEqual(units[0]["protocol_version"], 5)
+        self.assertEqual(units[0]["metrics"], list(protocol.ADOPTION_METRICS))
+        for change in ({"plots": True}, {"plots": .03}, {"split_crowding": .1}, {"sow_people": 12}):
+            with self.assertRaises(protocol.Invalid):
+                protocol.check_manifest({**units[1], "overrides": {**units[1]["overrides"], **change}})
+        with self.assertRaises(protocol.Invalid):
+            campaign.check_campaign({**c, "arms": c["arms"][1:]})
+        with self.assertRaises(protocol.Invalid):
+            campaign.check_campaign({**c, "predeclared": {"protocol": 5, "selection": {"version": 1}}})
+
     def test_seed_by_seed_with_the_control_first(self):
         c = self.declare()
         self.assertEqual([u["work_unit_id"] for u in campaign.units(c)],
@@ -546,6 +562,26 @@ class RealScreen(unittest.TestCase):
         self.assertEqual(plain["state_hashes"], control["state_hashes"])
         self.assertEqual(plain["state_hashes"], again["state_hashes"])
         self.assertNotEqual(plain["state_hash"], changed["state_hash"])
+
+    def test_plots_are_repeatable_and_measure_real_receipts(self):
+        def run(*args):
+            return self.history(*args, metrics=protocol.ADOPTION_METRICS)
+        plain = run()
+        a = run("--plots", "0.005")
+        b = run("--plots", "0.005")
+        self.assertEqual(a["samples"], b["samples"])
+        self.assertEqual(a["state_hashes"], b["state_hashes"])
+        self.assertNotEqual(a["state_hash"], plain["state_hash"])
+        self.assertEqual(plain["state_hashes"], self.history()["state_hashes"])
+        self.assertTrue(any(s["adoption"]["grain"] > 0 and s["adoption"]["wild"] > 0 for s in a["samples"]))
+        keep = ("state_hash", "samples", "state_hashes", "history", "rules", "screening")
+        metrics = {k: a[k] for k in keep}
+        asked = dict(protocol_version=5, metrics=list(protocol.ADOPTION_METRICS), horizon_years=250,
+                     sample_every_years=50, overrides={**protocol.CONTROL, "plots": .005})
+        protocol.check_metrics(metrics, asked)
+        del metrics["samples"][0]["adoption"]["fields"]
+        with self.assertRaises(protocol.Invalid):
+            protocol.check_metrics(metrics, asked)
 
     def test_it_refuses_rules_nobody_has_studied(self):
         for rules in (("--sow-people", "1"), ("--sow-people", "13"), ("--sow-people", "nan"), ("--split-crowding", "0"),

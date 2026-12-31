@@ -103,13 +103,17 @@ constexpr double kGrowthHerding = 0.015;
 constexpr double kStoreYearsHerding = 0.5;
 constexpr double kDryFarmMinMm = 250.0;     // no rain-fed fields below this
 constexpr double kDryFarmFullMm = 450.0;    // full rain-fed fields from this (the grain's own need still applies)
-// The two bars a research experiment may move (docs/research-station.md), and only as far as a declared
+// The rules a research experiment may move (docs/research-station.md), and only as far as a declared
 // experiment has studied them. The game never sets them: nothing in the bindings does, they are neither
 // saved nor hashed, and a new or loaded world starts with the game's own.
 struct ResearchRules {
     double sow_people = kSowPeople;          // the sowing bar of survival_finish
     double split_crowding = kSplitCrowding;  // how crowded a village is before it sends settlers or a boat out
+    double plots = 0.0;  // maximum additional fraction of food workers trained per year
     bool valid() const {
+        if (plots != 0.0)
+            return (plots == 0.001 || plots == 0.005 || plots == 0.02) &&
+                   sow_people == kSowPeople && split_crowding == kSplitCrowding;
         return sow_people >= kSowPeople && sow_people <= 12.0 && split_crowding >= 0.1 && split_crowding <= kSplitCrowding;
     }
 };
@@ -223,7 +227,17 @@ struct Survival {
     bool load(ByteReader &r, int cells);
 };
 
+// Research only. Like ResearchRules, local to this run and never serialized.
+struct Plots {
+    Way alternative = Way::Foraging;
+    double share = 0.0, skill = 0.0;
+    double gathered = 0.0, last_food = 0.0;
+    double mix(double other, double farm) const { return (1 - share) * other + share * farm; }
+    double efficiency() const { return 0.8 + 0.2 * skill; }
+};
+
 struct Group {
+    Plots plots;
     int32_t id = 0;
     int32_t cell = -1;
     int32_t parent = -1;     // the group it came from (-1: the first bands)

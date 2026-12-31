@@ -2734,6 +2734,12 @@ func _check_street(view: SocietyView) -> void:
 	_check(StreetLife.key_of(street.reading) == StreetLife.key_of(told[gid]), "and that is what is shown")
 	var layout: Dictionary = view.places.town_layouts[gid]
 	var actual: Dictionary = street.reading
+	# Compare the same undamaged plan for all synthetic readings. The live village
+	# can have open roofs, which only storm repairs use to choose their destinations.
+	var live_town: Dictionary = street._town
+	street._town = live_town.duplicate()
+	street._town.hurt = {}
+	var storm_crew := PackedFloat32Array()
 	var scenes := {}
 	for c: Array in [[0, 0], [1, 0], [2, 1], [3, 2], [3, 5], [3, 6], [4, 2], [4, 5], [4, 6], [4, 7]]:
 		var r: Dictionary = (told[gid] as Dictionary).duplicate()
@@ -2747,9 +2753,23 @@ func _check_street(view: SocietyView) -> void:
 			sound = sound and p.is_finite() and Vector2(p.x, p.y).length() < 260.0
 		_check(sound, "condition %s sets out %d people about the village" % [c, at.size()])
 		_check(at == main.sim.street_folk_at(street._clock), "who stand still while time does")
+		if c == [4, 5]:
+			storm_crew = street._actors
+		elif c == [4, 6]:
+			_check(street._actors == storm_crew, "without recorded damage storm and raid crews rebuild alike")
 		scenes[str(street._actors)] = true
 		_check(StreetLife.words(r) != "" or c[0] == 0, "and can be asked about")
-	_check(scenes.size() == 9, "each in a scene of its own, but that homes are put back up alike after a storm and a raid (%d)" % scenes.size())
+	_check(scenes.size() == 9, "nine distinct scenes with no recorded damage (%d)" % scenes.size())
+	# Put the only open roof opposite the door a raid picks by lot.
+	var pair := {"doors": [[Vector2.LEFT, 0.0, 0], [Vector2.RIGHT, 0.0, 1]]}
+	street.reading = {"cause": StreetLife.Cause.RAID}
+	var by_lot: Array = street._wreck(pair, 1, 0.4)
+	var open_home := 1 - int(by_lot[0][2])
+	street._town.hurt[open_home] = 0
+	_check(street._wreck(pair, 1, 0.4) == by_lot, "raid repairs ignore the storm damage record")
+	street.reading = {"cause": StreetLife.Cause.STORM}
+	_check(street._wreck(pair, 1, 0.4) == [pair.doors[open_home]], "storm repairs go to the recorded open roof")
+	street._town = live_town
 	_check_storm_homes(view.places, gid, int(layout.biome))
 	# A blow at a pace too fast to act out is not acted out, but want still shows.
 	var fast := StreetLife.shown_at({"condition": 3, "cause": 2, "short_of_food": true, "high_water": 1.0, "harvest": true}, 10.0)
