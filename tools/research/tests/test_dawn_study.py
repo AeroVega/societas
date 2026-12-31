@@ -8,6 +8,7 @@ from concurrent.futures import ThreadPoolExecutor
 from test_campaign import campaign, protocol
 import dawn_study as study
 import measures
+import worker
 
 ROOT = os.path.abspath(os.path.join(os.path.dirname(__file__), "..", "..", ".."))
 KEEP = ("state_hash", "samples", "state_hashes", "history", "rules", "screening", "journeys", "places", "dawn")
@@ -139,6 +140,15 @@ class RealRuns(unittest.TestCase):
             self.assertEqual(sum(last[f"early.homes.{h}.communities"] for h in ("bands", "camps", "settled_camps", "villages")),
                              last["early.communities"])
             self.assertEqual(len(protocol.rows(out["places"][-1][1])), last["early.communities"])
+        # And the worker makes a record of it that the coordinator accepts.
+        manifest = campaign.units({
+            "campaign_version": 2, "campaign_id": "abc", "predeclared": {"protocol": 7}, "build": {"commit": "a" * 40},
+            "limits": dict(max_runtime_s=900, stop_after_s=840, max_memory_mb=4096, stop_at_memory_mb=4000, threads=2),
+            "arms": [dict(name="all", seeds=[5], grid_level=8, horizon_years=100, sample_every_years=50, repeat=1,
+                          overrides={**protocol.DAWN_CONTROL, "dawn": "all"})]})[0]
+        job = worker.Job("nowhere", manifest, 1, "runner", "data", None)
+        job.build = {"commit": "a" * 40, "dirty": False, "platform": "x", "compiler": "y", "runner_sha256": "0" * 64}
+        protocol.check_result(json.loads(json.dumps(job.result("completed", None, whole))), manifest, 1)
         founded = [r for r in protocol.rows(whole["dawn"]["events"]) if r[1] == "founded"]
         self.assertEqual(len(founded), last["early.model.events.founded"])
         self.assertGreater(len(founded), 0)

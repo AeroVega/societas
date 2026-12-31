@@ -70,7 +70,8 @@ class Job:
                      3: ("state_hash", "samples", "state_hashes", "history", "rules", "screening"),
                      4: ("state_hash", "samples", "state_hashes", "history", "rules", "screening"),
                      5: ("state_hash", "samples", "state_hashes", "history", "rules", "screening"),
-                     6: ("state_hash", "samples", "state_hashes", "history", "rules", "screening", "journeys")}[m["protocol_version"]]
+                     6: ("state_hash", "samples", "state_hashes", "history", "rules", "screening", "journeys"),
+                     7: ("state_hash", "samples", "state_hashes", "history", "rules", "screening", "journeys", "places", "dawn")}[m["protocol_version"]]
             metrics = {name: done[name] for name in names}
         campaign = {} if m["protocol_version"] == 1 else {"campaign": m["campaign"]}
         figures = {} if m["protocol_version"] == 1 else {name: done.get(name) for name in protocol.RUN_FIGURES}
