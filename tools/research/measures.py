@@ -224,6 +224,50 @@ adoption.settled_wild | people | Settled without plots.
 adoption.mobile_years | years | Sum of annual mobile population shares.
 adoption.mixed_years | years | Sum of annual mixed population shares.
 """)
+MOBILITY = _table("""
+mobility.people_years.bands | person-years | Lived so far in groups on the move without a camp, counted each season.
+mobility.people_years.new_camps | person-years | In camps built where they stand, not come back to.
+mobility.people_years.known_camps | person-years | In camps they left and came back to while the building stood. Only the rounds rule remembers camps.
+mobility.people_years.villages | person-years | In permanent villages.
+mobility.settled.food | villages | Built so far where, by weighing the year, wild food and water carry them through a lean year and moving gains nothing.
+mobility.settled.known_fields | villages | Where they held a crop the ground would feed them by.
+mobility.settled.packed | villages | Where their round no longer fed them and a crop grew that would.
+mobility.settled.dry | villages | Built although no water could be counted on in a lean year. This and the next four are only possible without the rounds rule.
+mobility.settled.lean_season | villages | Although staying leaves them short in an ordinary year.
+mobility.settled.lean_year | villages | Although a lean year would.
+mobility.settled.better | villages | Although moving on would do better.
+mobility.settled.no_ground | villages | Although neither staying nor moving feeds them by the weighing.
+mobility.weighed.food | camp-years | Yearly looks by camps so far, by the same answers. Only the rounds rule acts on them.
+mobility.weighed.known_fields | camp-years | As above.
+mobility.weighed.packed | camp-years | As above.
+mobility.weighed.dry | camp-years | As above.
+mobility.weighed.lean_season | camp-years | As above.
+mobility.weighed.lean_year | camp-years | As above.
+mobility.weighed.better | camp-years | As above.
+mobility.weighed.no_ground | camp-years | As above.
+mobility.parted.few | group-years | Yearly looks by bands and camps that sent nobody: too few people for two bands of 25. All of parted is 0 without the fission rule.
+mobility.parted.cooling | group-years | Parted within ten years, or found no land within five.
+mobility.parted.unready | group-years | Hungry, or without the food to share.
+mobility.parted.unreachable | group-years | No other ground to live on within 12 days on foot.
+mobility.parted.taken | group-years | Some, and all of it taken.
+mobility.parted.poor | group-years | Free ground, too poor for a band.
+mobility.parted.no_better | group-years | Free ground that would feed a band, worse than their own, or too far for their stores.
+mobility.parted.opportunity | bands | Parted, for land as good as their own.
+mobility.parted.pressure | bands | Parted, because a season asked more than three camps of them.
+mobility.daughters.sent | bands | Daughter bands so far.
+mobility.daughters.alive | bands | Of those, with anyone left.
+mobility.daughters.settled | bands | Of those, in a village now.
+mobility.daughters.people | people | In them now.
+mobility.daughters.provisions | person-years | Food they ate on the way, so far.
+mobility.daughters.over_water | bands | To another landmass.
+mobility.daughters.water_in_the_way | group-years | Looks that found no land, with land a band could live on within 320 km on another landmass.
+mobility.moves.all | moves | Of bands and camps to another cell, so far.
+mobility.moves.returns | moves | Of those, to a camp or a cache they had left.
+mobility.regions.lasting | regions | Lived in for twenty years without a break, at any time. Each region ever lived in is in one of these three.
+mobility.regions.recurring | regions | Not that, and arrived in at least three times.
+mobility.regions.passing | regions | Neither.
+mobility.regions.held | regions | Lived in without a break for the last twenty years.
+""")
 REACH = _REACH
 # A screening history's own milestones, and what the sowing margin holds: at the first yearly look after a
 # place sowed, what its own fields could feed with its crop, over its people (the figure the sowing bar tests).
@@ -304,7 +348,7 @@ def flat(value, at=""):
         yield at, value
 
 
-_EXACT = {tuple(path.split(".")): what for path, what in (*SAMPLE.items(), *SCREEN.items(), *ESTABLISHED.items(), *ADOPTION.items()) if "*" not in path}
+_EXACT = {tuple(path.split(".")): what for path, what in (*SAMPLE.items(), *SCREEN.items(), *ESTABLISHED.items(), *ADOPTION.items(), *MOBILITY.items()) if "*" not in path}
 _WILD = {}
 for _path, _what in SAMPLE.items():
     if "*" in _path:

@@ -66,12 +66,13 @@ def protocol_for(c):
     if "predeclared" not in c:
         return 2
     pre = c["predeclared"]
-    protocol._need(isinstance(pre, dict) and pre.get("protocol", 3) in (3, 5), "unknown campaign protocol")
+    protocol._need(isinstance(pre, dict) and pre.get("protocol", 3) in (3, 5, 6), "unknown campaign protocol")
     return pre.get("protocol", 3)
 
 
 def metric_names(version):
-    return list({2: protocol.BASELINE_METRICS, 3: protocol.SCREEN_METRICS, 5: protocol.ADOPTION_METRICS}[version])
+    return list({2: protocol.BASELINE_METRICS, 3: protocol.SCREEN_METRICS, 5: protocol.ADOPTION_METRICS,
+                 6: protocol.MOBILITY_METRICS}[version])
 
 
 def check_campaign(c):
@@ -113,6 +114,10 @@ def check_campaign(c):
             need(c["predeclared"].get("selection") == {"version": 2}, "plots require selection 2")
             need(c["metrics"] == list(protocol.ADOPTION_METRICS), "plots require protocol 5 metrics")
             control = {**control, "plots": 0}
+        elif protocol_for(c) == 6:
+            need(c["predeclared"].get("selection") == {"version": 2}, "protocol 6 requires selection 2")
+            need(c["metrics"] == list(protocol.MOBILITY_METRICS), "protocol 6 requires its metrics")
+            control = protocol.MOBILE_CONTROL
         need(any(arm["overrides"] == control for arm in c["arms"]), "a screening campaign needs its unchanged control")
         controls = {s for arm in c["arms"] if arm["overrides"] == control for s in arm["seeds"]}
         need(all(set(arm["seeds"]) <= controls for arm in c["arms"]), "every seed needs its control, to be compared with")
@@ -159,9 +164,9 @@ def laid_out(c):
     return [(arm, seed) for seed in seeds for arm in c["arms"] if seed in arm["seeds"]]
 
 
-def figures_of(screening, adoption=False):
+def figures_of(screening, version=3):
     return {**measures.SAMPLE, **(measures.SCREEN if screening else {}),
-            **(measures.ESTABLISHED if adoption else {}), **(measures.ADOPTION if adoption else {})}
+            **({**measures.ESTABLISHED, **measures.ADOPTION} if version >= 5 else {}), **(measures.MOBILITY if version == 6 else {})}
 
 
 def units(c):
@@ -340,7 +345,7 @@ class Station:
             "arms": arms, "seeds": seeds,
             "definitions": {"reach": measures.REACH, "broken_links": measures.BROKEN,
                             "milestones": {**measures.MILESTONES, **(measures.SCREEN_MILESTONES if screening else {})},
-                            "figures": {path: {"unit": u, "is": w} for path, (u, w) in figures_of(screening, version == 5).items()}},
+                            "figures": {path: {"unit": u, "is": w} for path, (u, w) in figures_of(screening, version).items()}},
             **({"predeclared": plan["predeclared"], "control_reference": plan["control_reference"]} if screening else {}),
             "targets": plan["targets"], "earlier_evidence": plan["earlier_evidence"],
             "stop_rules": plan["stop_rules"], "notes": plan["notes"],
@@ -479,7 +484,7 @@ class Station:
         rows = self.rows(c)
         screening = c["campaign_version"] == 2
         version = protocol_for(c)
-        overrides = (*protocol.OVERRIDES, "plots") if version == 5 else protocol.OVERRIDES
+        overrides = protocol.MOBILE_CONTROL if version == 6 else (*protocol.OVERRIDES, "plots") if version == 5 else protocol.OVERRIDES
         stones = [*measures.MILESTONES, *(measures.SCREEN_MILESTONES if screening else ())]
         tables = {"units.csv": [["unit", "arm", "seed", "grid_level", "horizon_years", "outcome", "measured_years", "reached_years",
                                  "reason", "attempt", "wall_s", "cpu_s", "world_s", "measuring_s", "peak_memory_mb",
@@ -522,7 +527,7 @@ class Station:
         paths = ["year", *sorted(p for p in paths if p != "year" and "settlements_by_practice" not in p)]
         tables["samples.csv"] = [["unit", "arm", "seed", "grid_level", *paths],
                                  *([*head, grid, *(figures.get(p) for p in paths)] for head, grid, figures in flat)]
-        tables["figures.csv"] = [["figure", "unit", "what it is"], *([p, u, w] for p, (u, w) in figures_of(screening, version == 5).items())]
+        tables["figures.csv"] = [["figure", "unit", "what it is"], *([p, u, w] for p, (u, w) in figures_of(screening, version).items())]
         for name, table in tables.items():
             text = io.StringIO()
             csv.writer(text, lineterminator="\n").writerows(table)

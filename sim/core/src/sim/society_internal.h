@@ -164,6 +164,11 @@ double survival_need(const Group &g, const LandYield &y, const SeasonWeather &w,
 // `herd`: what the group's herds make of this land's grass (living::herd_factor).
 double survival_gather(const Group &g, const LandYield &y, const SeasonWeather &w, int season,
                        std::array<double, economy::kKinds> *parts = nullptr, double herd = 1.0);
+// Its two halves: what the land offers, and what the hands can bring in; and how they meet.
+double survival_catch(const Group &g, const LandYield &y, const SeasonWeather &w, int season,
+                      std::array<double, economy::kKinds> *parts, double herd);
+double survival_hands(const Group &g, const LandYield &y, const SeasonWeather &w, int season);
+double gathered(double offered, double hands);
 void survival_prepare(Ctx &x, Group &g, const LandYield &y, const SeasonWeather &w, int season);
 void survival_finish(Ctx &x, Group &g, const LandYield &y, const SeasonWeather &w, int season);
 void survival_moves(Ctx &x);
@@ -306,6 +311,19 @@ double larder_spoil(const Group &g);                           // smoked meat, f
 double larder_room(const Group &g);                            // the stores' room for a place without fields, relative
 double felt_warmth(const Group &g);                            // cold kept out by felt
 double plot_land(SocietyWorld &world, const Group &g, int cell);
+// Research only (sim/mobility.h). What a season's round gives on land like this, at most `kMostCamps` camps: `fresh`
+// ranges nobody camped on this year, and `shores` stretches of water. `camps`: how many of them it takes.
+double round_food(const Group &g, const LandYield &y, const SeasonWeather &w, int sy, double herd, double fresh, double shores,
+                  int *camps = nullptr);
+double fresh_ground(const Group &g, const LandYield &y, int cell, double now);  // ranges left in this cell
+double shores_of(const LandYield &y);
+void use_ground(Group &g, int camps);  // a season stayed in this cell, in so many camps
+mobility::Choice weigh_settling(Ctx &x, const Group &g, int next_season);  // changes nothing
+void leave_camp(Group &g, double now);                          // before it moves: the camp is remembered
+double camp_standing(const Group &g, int cell, double now);     // the building left at a camp it remembers
+void reach_camp(Group &g, double now);                          // after it moves: a remembered camp is taken up again
+void part_bands(Ctx &x);
+void watch_season(const Society &s, SocietyWorld &world);
 double cell_land(SocietyWorld &world, const Group &g, int cell);
 double culture_land(SocietyWorld &world, const Group &g);  // the land a group works, with its practices
 double culture_labour(const Group &g);                     // a worker's food, relative to way_labour

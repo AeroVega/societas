@@ -143,8 +143,8 @@ double survival_need(const Group &g, const LandYield &y, const SeasonWeather &w,
     return 1.0 + 0.32 * cold(y, w, sy) * (1.0 - protection);
 }
 
-double survival_gather(const Group &g, const LandYield &y, const SeasonWeather &w, int sy,
-                       std::array<double, economy::kKinds> *parts, double herd) {
+double survival_catch(const Group &g, const LandYield &y, const SeasonWeather &w, int sy,
+                      std::array<double, economy::kKinds> *parts, double herd) {
     using namespace economy;
     constexpr double wild_season[] = {0.24, 0.33, 0.29, 0.14};
     constexpr double fish_season[] = {0.25, 0.28, 0.30, 0.17};
@@ -166,12 +166,27 @@ double survival_gather(const Group &g, const LandYield &y, const SeasonWeather &
     const double total = std::accumulate(food.begin(), food.end(), 0.0);
     if (parts && total > 0.0)
         for (int k = 0; k < kKinds; ++k) (*parts)[k] = food[k] / total;
-    const double labour = mixed ? way_labour(source) * g.population * hands_free(g) :
+    return total;
+}
+
+double survival_hands(const Group &g, const LandYield &y, const SeasonWeather &w, int sy) {
+    const bool mixed = g.plots.share > 0;
+    const double high_water = flood(y, w);
+    const double labour = mixed ? way_labour(g.plots.alternative) * g.population * hands_free(g) :
                           (g.way == Way::Farming ? 1.25 : way_labour(g.way)) * g.population * (1.0 - g.econ.craft);
     // Less food fits in a day's work when part of it goes to keeping warm or off the water.
-    const double hands = labour * (0.25 + (sy == 3 ? -0.035 : 0.02)) / (survival_need(g, y, w, sy) + 0.14 * high_water);
-    // Richer land lets each hand gather more: a share of what the land offers beyond the hands' day counts.
-    return (1 - g.plots.share) * std::min(total, hands + people::kLandHandShare * std::max(0.0, total - hands));
+    return labour * (0.25 + (sy == 3 ? -0.035 : 0.02)) / (survival_need(g, y, w, sy) + 0.14 * high_water);
+}
+
+// Richer land lets each hand gather more: a share of what the land offers beyond the hands' day counts.
+double gathered(double offered, double hands) {
+    return std::min(offered, hands + people::kLandHandShare * std::max(0.0, offered - hands));
+}
+
+double survival_gather(const Group &g, const LandYield &y, const SeasonWeather &w, int sy,
+                       std::array<double, economy::kKinds> *parts, double herd) {
+    const double total = survival_catch(g, y, w, sy, parts, herd);
+    return (1 - g.plots.share) * gathered(total, survival_hands(g, y, w, sy));
 }
 
 void survival_prepare(Ctx &x, Group &g, const LandYield &y, const SeasonWeather &w, int sy) {
@@ -247,14 +262,23 @@ void survival_finish(Ctx &x, Group &g, const LandYield &y, const SeasonWeather &
                "The people at " + town_in(g) + " came through the lean season with food left.",
                "The season's food and the camp's stores covered their needs.", "They can put work into staying here.");
     }
+    // Research only: once a year a camp weighs staying against moving on. Without the rounds rule it is only counted.
+    const bool rounds = x.world.research_rules().rounds;
+    mobility::Ledger &ledger = x.world.mobility;
+    if (sy == 3 && h.home == Home::Camp && (rounds || ledger.on)) {
+        const mobility::Choice c = weigh_settling(x, g, 0);
+        if (rounds) g.rounds.choice = c;
+        if (ledger.on) ++ledger.weighed[static_cast<size_t>(c)];
+    }
     const double winter = cold(y, SeasonWeather{}, 3);
     const double building_cost = 0.075 * (1.0 + 0.65 * winter);
     const double winter_reserve = 0.25 + 0.31 * winter;
-    if (h.home == Home::Camp && h.wintered && (water < 0.35 || g.above_flood()) && g.hunger < 0.06 &&
+    if (h.home == Home::Camp && (!rounds || mobility::settles(g.rounds.choice)) && h.wintered && (water < 0.35 || g.above_flood()) && g.hunger < 0.06 &&
         (sy != 3 || winter < 0.50 || (h.fire && h.insulated)) && invest(g, building_cost, winter_reserve)) {
         h.work += 0.075;
         h.provision = Provision::Stored;
         if (h.work >= kVillageWork) {
+            if (ledger.on) ++ledger.settled[static_cast<size_t>(rounds ? g.rounds.choice : weigh_settling(x, g, (sy + 1) % people::kSeasons))];
             h.home = Home::Village;
             x.s.challenges.witness_event(challenges::Board::Hearth, g.id, g.cell, x.world);
             const std::string title = "A permanent village at " + town(g);
@@ -368,6 +392,8 @@ void survival_harvest(Ctx &x, const Group &g, double grain) {
 
 void survival_relocate(Ctx &x, Group &g, int cell) {
     Survival &h = g.survival;
+    const bool rounds = x.world.research_rules().rounds;
+    if (rounds) leave_camp(g, x.now);
     g.extent.clear();  // Towns and Cities: a place that moves leaves its footprint behind
     g.rank = 0;
     g.cell = cell;
@@ -385,6 +411,7 @@ void survival_relocate(Ctx &x, Group &g, int cell) {
     h.fire = h.insulated = h.wintered = false;
     h.work = 0.0;
     h.provision = Provision::None;
+    if (rounds) reach_camp(g, x.now);
     if (h.cache_cell == cell) {
         econ_follow(g);
         econ_recover_cache(g);
@@ -398,6 +425,8 @@ void survival_moves(Ctx &x) {
     SocietyWorld &world = x.world;
     const int sy = (s.season_of_year() + 1) % people::kSeasons;
     if (std::none_of(s.groups.begin(), s.groups.end(), [](const Group &g) { return g.survival.mobile(); })) return;
+    // Research only: a band on its rounds weighs the coming season wherever it is, by what a camp's range gives.
+    const auto on_rounds = [&](const Group &g) { return world.research_rules().rounds && !mobility::settles(g.rounds.choice); };
     TakenLand taken = taken_land(s);  // kept as the bands move
     // Planetwide: the season's outlook at a cell is the same for every band
     // that weighs it, so each cell's is worked out once.
@@ -465,7 +494,11 @@ void survival_moves(Ctx &x) {
                 const SeasonWeather &weather = camp_weather[slot[cell]];
                 const double herd = living::herd_factor(world, traveller, cell);
                 traveller.way = g.way == Way::Herding ? mobile_way(there, herd) : Way::Foraging;
-                camps[m].push_back(Camp{cell, days, survival_gather(traveller, there, weather, sy, nullptr, herd) / g.population,
+                double food = survival_gather(traveller, there, weather, sy, nullptr, herd);
+                if (on_rounds(g))
+                    food = std::min({food, round_food(traveller, there, weather, sy, herd, fresh_ground(g, there, cell, x.now), shores_of(there)),
+                                     g.population * (0.25 * survival_need(traveller, there, weather, sy) + kPackYears)});
+                camps[m].push_back(Camp{cell, days, food / g.population,
                                         survival_need(traveller, there, weather, sy), flood(there, weather),
                                         cold(there, weather, sy), stored_at(g, cell)});
             }
@@ -481,14 +514,20 @@ void survival_moves(Ctx &x) {
         // Water high this season is a reason to leave even if the event expires before next season.
         const double water = std::max(flood(land, w), land.river ? std::clamp((g.season_river - 1.45) / 1.2, 0.0, 1.0) : 0.0);
         const double stores = g.stores / g.population;
-        const double land_food = survival_gather(g, land, w, sy, nullptr, living::herd_factor(world, g, here)) / g.population;
+        double land_food = survival_gather(g, land, w, sy, nullptr, living::herd_factor(world, g, here)) / g.population;
         const double need = 0.25 * survival_need(g, land, w, sy);
+        const bool rounds = on_rounds(g);
+        int camps_here = 1;
+        if (rounds)
+            land_food = std::min({land_food, round_food(g, land, w, sy, living::herd_factor(world, g, here),
+                                                       fresh_ground(g, land, here, x.now), shores_of(land), &camps_here) / g.population,
+                                  need + survival_capacity(g)});
         const double shelter = h.work * 0.27 + (h.insulated ? 0.035 : 0.0) + (h.fire ? 0.024 : 0.0);
         const double risk = g.above_flood() ? 0.0 : water;
         const bool returning = h.cache_cell >= 0 && stored_at(g, h.cache_cell) > g.population * 0.06;
         const double chill = cold(land, w, sy);
         const bool exposed = risk > 0.25 || chill > 0.65;
-        if (land.settle && land_food + stores >= need * 1.15 && !returning && !exposed &&
+        if (!rounds && land.settle && land_food + stores >= need * 1.15 && !returning && !exposed &&
             g.hunger < 0.12)
             continue;
         const double crop = g.way == Way::Farming ? std::min(0.25, g.grown / g.population + 0.13) : 0.0;
@@ -524,10 +563,11 @@ void survival_moves(Ctx &x) {
             if (c.cell == here || taken.holds(c.cell)) continue;
             const double score = c.food + std::min(stores, kPackYears) + can_cache + c.stored / g.population -
                                  0.25 * c.need - 0.26 * c.flood - 0.12 * c.cold - 0.006 * c.days +
-                                 (offered_near(c.cell) ? aid / g.population : 0.0);
+                                 (offered_near(c.cell) ? aid / g.population : 0.0) +
+                                 (rounds ? mobility::kShelterWorth * camp_standing(g, c.cell, x.now) : 0.0);
             // Among settled people who sow, a camp grows into a village: it needs the country a village does,
             // unless a host has asked them in or their own cache waits there.
-            if (score > best && (!taken.established || c.stored > 0.0 || offered_near(c.cell) ||
+            if (score > best && (!taken.established || c.stored > 0.0 || (rounds && camp_standing(g, c.cell, x.now) > 0.0) || offered_near(c.cell) ||
                                  open_to_settlers(world, taken, c.cell))) {
                 best = score;
                 target = c.cell;
@@ -535,7 +575,10 @@ void survival_moves(Ctx &x) {
             }
         }
         taken.take(target);
-        if (target == here) continue;
+        if (target == here) {
+            if (rounds) use_ground(g, camps_here);
+            continue;
+        }
         const bool welcomed = offered_near(target);
         const double travel = welcomed ? target_days : 0.0;
         const double recovered = stored_at(g, target);
@@ -552,6 +595,10 @@ void survival_moves(Ctx &x) {
         }
         econ_take(g, excess - left, false);
         survival_relocate(x, g, target);
+        if (world.mobility.on) {
+            ++world.mobility.moves;
+            world.mobility.returns += recovered > 0.0 || g.rounds.returned;
+        }
         if (welcomed) {
             double &grain = host->econ.stock[economy::kGrain];
             host->econ.flow.imported_stock[economy::kGrain] *= (grain - aid) / grain;

@@ -387,6 +387,7 @@ public:
         double grain = 0, wild = 0, fish = 0, herd = 0, fields = 0, other = 0;
     } receipts;
     bool measure_food = false;
+    mobility::Ledger mobility;  // research only (sim/mobility.h)
     // Research only (people::ResearchRules): false, and nothing changes, for values outside the studied range.
     bool set_research_rules(const people::ResearchRules &rules) {
         if (!rules.valid()) return false;
