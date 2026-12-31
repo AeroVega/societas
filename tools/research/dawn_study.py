@@ -1,8 +1,9 @@
-"""Phase 7, the Dawn of Peoples: declare, run and check its panels, and judge them by the declared rules
-(campaigns/dawn-7.txt). Level 8, on Laconia alone. A panel is split into lanes, each a campaign with a queue of its
-own, so that a few can run at once; no lane runs more than one job.
+"""The Dawn of Peoples: declare, run and check its panels, and judge them by the declared rules. Phase 7's study is
+campaigns/dawn-7.txt; that of its refined ecology, with the confirmation on the reserved seeds, campaigns/dawn-8.txt.
+Level 8, on Laconia alone. A panel is split into lanes, each a campaign with a queue of its own, so that a few can run
+at once; no lane runs more than one job.
 
-    dawn_study.py keep                         keep this checkout's own build in every lane
+    dawn_study.py keep                         keep this checkout's own build in every lane of the newest study
     dawn_study.py declare|dispatch|verify <lane or panel>...
     dawn_study.py judge
 """
@@ -21,6 +22,7 @@ BUILD = "2c16f44b8fcf75db90a582b9798b7a2d35286dbf"
 BASE = "f77eeb648cfdc4dfb262c01ec4b21c8a018b3c61"
 PLATFORM = "windows-x86_64"
 ARMS = {"control": "none", "ground": "ground", "branch": "ground+branch", "gradual": "ground+gradual", "all": "all"}
+RULES = {**ARMS, "refined": "refined"}
 FAMILIAR = list(range(101, 125))
 # lane: (panel, seeds, arms, horizon, years between samples, seconds it may take)
 LANES = {
@@ -35,30 +37,65 @@ LANES = {
     "long-b": ("long", [7], ("control", "all"), 1800, 50, 3500),
     "long-c": ("long", [9], ("control", "all"), 1800, 50, 3500),
 }
+# The refined ecology (campaigns/dawn-8.txt).
+BUILD8 = "0" * 40
+CONFIRM = list(campaign.RESERVED)
+LANES8 = {
+    "refined-guard": ("refined-guard", [3], ("control", "all", "refined"), 500, 10, 840),
+    "refined-dev-a": ("refined-dev", [1, 3], ("control", "all", "refined"), 500, 10, 840),
+    "refined-dev-b": ("refined-dev", [7, 9], ("control", "all", "refined"), 500, 10, 840),
+    "refined-dev-c": ("refined-dev", [13, 22], ("control", "all", "refined"), 500, 10, 840),
+    "refined-wide-a": ("refined-wide", FAMILIAR[:8], ("control", "refined"), 500, 10, 840),
+    "refined-wide-b": ("refined-wide", FAMILIAR[8:16], ("control", "refined"), 500, 10, 840),
+    "refined-wide-c": ("refined-wide", FAMILIAR[16:], ("control", "refined"), 500, 10, 840),
+    "confirm-a": ("confirm", CONFIRM[:4], ("control", "refined"), 500, 10, 840),
+    "confirm-b": ("confirm", CONFIRM[4:8], ("control", "refined"), 500, 10, 840),
+    "confirm-c": ("confirm", CONFIRM[8:], ("control", "refined"), 500, 10, 840),
+}
+LANES.update(LANES8)
 PANELS = tuple(dict.fromkeys(v[0] for v in LANES.values()))
 # The game's own histories at year 500, from the build before this model existed.
 BEFORE = {1: "01abdad464b89f9b", 3: "8436a9ca38f12b6e", 7: "bf4cc26e3c1cd35a", 9: "9e70cbb7f032a1bc",
           13: "e30c550f24c45482", 22: "74ea5c954512a900"}
-ROOT = Path(research.default_queue()) / "phase7"
+QUEUE = Path(research.default_queue())
+ROOT = QUEUE / "phase7"
+ROOT8 = QUEUE / "phase7-refined"
 HERE = Path(__file__).resolve().parent
+QUESTION = {False: "Do people who live from the ground they can walk to, and may part for more reasons than hunger, "
+                   "spread, settle and diversify by themselves?",
+            True: "Does the refined ecology of the Dawn of Peoples keep what Phase 7 found, on worlds nobody has seen?"}
+
+
+def build_of(lane):
+    return BUILD8 if lane in LANES8 else BUILD
+
+
+def known(lane):
+    """{arm: {seed: the state at year 500 that an earlier build gave}}: the same rules must still give it."""
+    out = {"control": dict(BEFORE)}
+    if lane in LANES8:
+        for arm, states in protocol.read(HERE / "dawn_known.json").items():
+            out.setdefault(arm, {}).update({int(s): h for s, h in states.items()})
+    return out
 
 
 def plan(lane):
     panel, seeds, arms, horizon, every, seconds = LANES[lane]
+    new, build = lane in LANES8, build_of(lane)
+    campaign_id = "dawn8-" + lane.removeprefix("refined-") if new else "dawn-" + lane
     template = protocol.read(HERE / "campaigns" / "full-1.json")
-    return dict(campaign_id="dawn-" + lane, rules_commit=BUILD, build_commit=BUILD, platform=PLATFORM,
-                question="Do people who live from the ground they can walk to, and may part for more reasons than hunger, "
-                         "spread, settle and diversify by themselves?",
+    return dict(campaign_id=campaign_id, rules_commit=build, build_commit=build, platform=PLATFORM,
+                question=QUESTION[new],
                 world=template["world"],
                 limits=dict(max_runtime_s=seconds + 60, stop_after_s=seconds, max_memory_mb=4096, stop_at_memory_mb=4000, threads=2),
                 seeds={"panel": seeds}, design_direction=template["design_direction"], earlier_evidence="village-pilot",
                 targets=[], notes=lane, stop_rules=template["stop_rules"],
                 predeclared=dict(protocol=7, selection={"version": 2},
-                                 criteria=(HERE / "campaigns/dawn-7.txt").read_text(encoding="ascii").strip()),
+                                 criteria=(HERE / f"campaigns/dawn-{8 if new else 7}.txt").read_text(encoding="ascii").strip()),
                 control_reference={"commit": BASE, "campaign": "village-pilot"},
-                arms=[dict(name=name, purpose="The game's own rules." if name == "control" else f"--dawn {ARMS[name]}",
+                arms=[dict(name=name, purpose="The game's own rules." if name == "control" else f"--dawn {RULES[name]}",
                            seeds=["panel"], grid_level=8, horizon_years=horizon, sample_every_years=every,
-                           repeat=2 if panel == "guard" else 1, overrides={**protocol.DAWN_CONTROL, "dawn": ARMS[name]})
+                           repeat=2 if panel == "guard" else 1, overrides={**protocol.DAWN_CONTROL, "dawn": RULES[name]})
                       for name in arms])
 
 
@@ -73,22 +110,22 @@ def lanes_of(names):
 
 
 def station(lane):
-    return campaign.Station(ROOT / lane)
+    return campaign.Station((ROOT8 if lane in LANES8 else ROOT) / lane)
 
 
 def declared(lane):
     """The lane's station and manifest, refused unless it is this very design on this very build."""
-    st, expected = station(lane), plan(lane)
+    st, expected, build = station(lane), plan(lane), build_of(lane)
     c = st.campaign(expected["campaign_id"])
-    record = st.kept(BUILD, PLATFORM)
-    identity = protocol.read(Path(st.build(BUILD, PLATFORM)) / "identity.json")
+    record = st.kept(build, PLATFORM)
+    identity = protocol.read(Path(st.build(build, PLATFORM)) / "identity.json")
     expected["arms"] = [{**arm, "seeds": LANES[lane][1]} for arm in expected["arms"]]
     for k in ("rules_commit", "build_commit", "platform"):
         del expected[k]
-    if (any(c[k] != v for k, v in expected.items()) or c["rules"] != dict(commit=BUILD, objects=campaign.rules_of(BUILD))
-            or c["build"] != dict(commit=BUILD, platform=PLATFORM, compiler=identity["compiler"], files=record["files"],
+    if (any(c[k] != v for k, v in expected.items()) or c["rules"] != dict(commit=build, objects=campaign.rules_of(build))
+            or c["build"] != dict(commit=build, platform=PLATFORM, compiler=identity["compiler"], files=record["files"],
                                   source=record["source"])
-            or identity["commit"] != BUILD or identity["dirty"] or identity["protocol_version"] != 7):
+            or identity["commit"] != build or identity["dirty"] or identity["protocol_version"] != 7):
         raise campaign.Refused(f"{c['campaign_id']}: another design or build")
     return st, c
 
@@ -102,22 +139,37 @@ def checked(lane):
         raise campaign.Refused(f"{cid}: incomplete or unsealed {counts} {errors[:1]}")
     if set(counts) - {"completed", *(("censored",) if LANES[lane][0] == "long" else ())}:
         raise campaign.Refused(f"{cid}: only the long panel may stop at its budget {counts}")
-    rows = st.rows(c)
+    rows, build, before = st.rows(c), build_of(lane), known(lane)
     for row in rows:
         r = row["result"]
-        if r["build"]["commit"] != BUILD or r["build"]["dirty"] or r["metrics"]["rules"] != row["unit"]["overrides"]:
+        if r["build"]["commit"] != build or r["build"]["dirty"] or r["metrics"]["rules"] != row["unit"]["overrides"]:
             raise campaign.Refused(f"{r['work_unit_id']}: on another build or rule")
-        # The game's own worlds are what they were before the model existed.
-        if row["arm"] == "control" and r["horizon_years"] == 500 and BEFORE.get(r["seed"], r["metrics"]["state_hash"]) != r["metrics"]["state_hash"]:
-            raise campaign.Refused(f"{r['work_unit_id']}: the control is not the game's own history")
+        # The game's own worlds are what they were before the model existed, and Phase 7's model what it was then.
+        state = r["metrics"]["state_hash"]
+        if r["horizon_years"] == 500 and before.get(row["arm"], {}).get(r["seed"], state) != state:
+            raise campaign.Refused(f"{r['work_unit_id']}: {row['arm']} is not the history it was")
     return c, rows
+
+
+def repeats(guard, panel):
+    """The guard's runs against the same worlds in a panel: equal in every figure of every sample."""
+    again = {(r["arm"], r["result"]["seed"]): r["result"]["metrics"] for lane in lanes_of([panel]) for r in checked(lane)[1]}
+    rows = [r for lane in lanes_of([guard]) for r in checked(lane)[1]]
+    for r in rows:
+        if r["result"]["metrics"] != again[r["arm"], r["result"]["seed"]]:
+            raise campaign.Refused(f"{r['result']['work_unit_id']}: run twice, it differs")
+    return len(rows)
 
 
 def dispatch(lane):
     """Runs a lane once, then seals it. Taking it up again after a stop is a person's decision."""
     st, c = declared(lane)
-    cid = c["campaign_id"]
-    folder = Path(st.build(BUILD, PLATFORM))
+    cid, build = c["campaign_id"], build_of(lane)
+    if LANES[lane][0] == "confirm":  # the reserved seeds are opened once, and only for a candidate that got this far
+        repeats("refined-guard", "refined-dev")
+        if not verdict(pairs_of(panel_values("refined-wide"), "refined"))["passes"]:
+            raise campaign.Refused("the wide panel did not pass: the reserved seeds stay closed")
+    folder = Path(st.build(build, PLATFORM))
     for name in ("worker.py", "guard.py", "protocol.py", "measures.py"):
         if campaign.file_sha(HERE / name) != c["build"]["files"][name]:
             raise campaign.Refused(f"{name} differs from the kept worker")
@@ -254,26 +306,30 @@ def effects(panel, measure):
     return out
 
 
-def judge():
+def judge(panels=("main", "wide")):
     out = {}
-    for panel in ("main", "wide"):
+    for panel in panels:
         v = panel_values(panel)
         out[panel] = {arm: verdict(pairs_of(v, arm)) for arm in v if arm != "control"}
-    out["the whole model passes"] = out["wide"]["all"]["passes"]
+    if "wide" in panels:
+        out["the whole model passes"] = out["wide"]["all"]["passes"]
+    if "confirm" in panels:
+        out["the refined model is confirmed"] = out["confirm"]["refined"]["passes"]
     return out
 
 
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument("action", choices=["keep", "declare", "dispatch", "verify", "judge"])
-    parser.add_argument("lanes", nargs="*", help=", ".join((*PANELS, *LANES)))
+    parser.add_argument("lanes", nargs="*", help="lanes or panels (judge: panels): " + ", ".join((*PANELS, *LANES)))
     args = parser.parse_args()
     if args.action == "judge":
-        print(json.dumps(judge(), indent=1))
+        print(json.dumps(judge(args.lanes or ("main", "wide")), indent=1))
+        raise SystemExit
     if args.action == "keep":
-        for lane in LANES:
-            station(lane).keep_local(BUILD, str(Path(research.ROOT) / "build" / "societas_research.exe"), "built on Laconia")
-        print(f"kept {BUILD} in {len(LANES)} lanes")
+        for lane in LANES8:
+            station(lane).keep_local(BUILD8, str(Path(research.ROOT) / "build" / "societas_research.exe"), "built on Laconia")
+        print(f"kept {BUILD8} in {len(LANES8)} lanes")
     for lane in lanes_of(args.lanes):
         if args.action == "declare":
             c = station(lane).declare(plan(lane))

@@ -1,6 +1,7 @@
 [
-  {"name": "camps", "seed": 22, "look_for": "Camps and lasting villages side by side for two centuries, two river countries filling up, the widest spread. By year 200: 126 communities, a quarter of the people still in camps."},
-  {"name": "fishers", "seed": 13, "look_for": "Villages that last without fields: at year 200 more than half of the people still live from the water. Farming overtakes them by year 300."},
-  {"name": "gardens", "seed": 9, "look_for": "Fishing, gardens and farming at once, a third of the people each at year 200. Three peoples by year 500."},
-  {"name": "close", "seed": 7, "look_for": "Where the model does least: few free places near home, so people stay close together and hardly spread before they farm."}
+  {"name": "fishers", "seed": 13, "year": 150, "look": 13, "look_for": "A fishing settlement: a village of about 215 people without a field, on a river that gives three quarters of its food. Most of the villages near it live the same way."},
+  {"name": "inland", "seed": 9, "year": 200, "look": 14, "look_for": "A mixed livelihood away from the water: a forest village of about 140 people that hunts, gathers, fishes a river some way off and has begun gardens, each about a third of its food."},
+  {"name": "herders", "seed": 3, "year": 400, "look": 159, "look_for": "People who live from herds, late and on grass alone: a village of about 340 people, with farmers and fishing villages in the country beside it."},
+  {"name": "camps", "seed": 22, "year": 150, "look": 0, "look_for": "Camps and lasting villages side by side, two river countries filling up, the widest spread."},
+  {"name": "close", "seed": 7, "year": 100, "look": 0, "look_for": "Where the model does least: few free places near home, so people stay close together, live through short years, and hardly spread before they farm."}
 ]

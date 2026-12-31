@@ -10,6 +10,7 @@ const REFRESH_MS := 600
 const HOMES := ["on the move", "in camps", "in camps lived in all year", "in villages"]
 const HOME_NOW := ["On the move, with no camp of their own", "A camp they come and go from", "A camp they live in all year", "A lasting village"]
 const LIVINGS := ["gathering", "fishing", "herding", "some gardens", "farming"]
+const FOODS := ["hunting and gathering", "fishing", "herds", "fields"]
 const LIVING_NOW := ["what they gather and hunt", "the water", "their herds", "the wild, and gardens beside it", "their fields"]
 const COLOURS := [Color(0.60, 0.86, 0.45), Color(0.40, 0.78, 1.0), Color(1.0, 0.62, 0.72), Color(0.93, 0.90, 0.45), Color(1.0, 0.66, 0.25)]
 const REASONS := ["short of food at home", "a place of their own", "better ground", "not all in one place", "to see beyond"]
@@ -192,6 +193,9 @@ func _tell() -> void:
 	lines.append("Communities by living: " + "  ".join(lives))
 	var why := _ranked(REASONS, view["reasons"])
 	lines.append("Why people founded new ones: " + (why if why != "" else "nobody has yet"))
+	var stayed := _ranked(STAYS, view["stayed"])
+	if stayed != "":
+		lines.append("Why others stayed, each year: " + stayed)
 	_summary.text = "\n".join(lines)
 	_near.text = "\n".join(_community(view.get("nearest", {})))
 	var news := PackedStringArray(["[b]Lately, anywhere[/b]"])
@@ -206,7 +210,15 @@ func _community(n: Dictionary) -> PackedStringArray:
 		return out
 	out.append("[b]Nearest the view: %s[/b]" % _name(n["place"]))
 	out.append("%s, %s people. They live from %s." % [HOME_NOW[n["how"]], _n(n["people"]), LIVING_NOW[n["living"]]])
-	out.append("A year here gives %s of the food they need; %s of a year's food in store." % [_pct(n["fed"]), _pct(n["stores"])])
+	var food := PackedStringArray()
+	for i: int in [1, 0, 2, 3]:
+		if n["food"][i] >= 0.005:
+			food.append("%s %s" % [_pct(n["food"][i]), FOODS[i]])
+	out.append("Last year's food: %s." % ", ".join(food))
+	out.append("The country in reach could feed %s by hunting and gathering, %s by fishing%s." % [_n(n["offers"][0]), _n(n["offers"][1]),
+		", %s from herds" % _n(n["offers"][2]) if n["offers"][2] >= 0.5 else ""])
+	out.append("A year here gives %s of the food they need; %s of a year's food in store.%s" % [_pct(n["fed"]), _pct(n["stores"]),
+		" They remember bad years." if n["lean"] >= 0.1 else ""])
 	out.append("Lasting houses and stores: %s built. Work in fields and gardens: %s." % [_pct(n["built"]), _pct(n["fields"])])
 	out.append("Want a place of their own: %s. Ready to go and see: %s. Mean to stay all year: %s." % [_pct(n["tension"]), _pct(n["bent"]), _pct(n["stay"])])
 	var scouts := float(n["scouts_back"])

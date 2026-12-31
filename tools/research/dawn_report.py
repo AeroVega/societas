@@ -15,8 +15,8 @@ import screening
 from figures import Raw, esc, num
 from village_report import SCRIPT, STYLE as BASE_STYLE, markdown, med, section, spread
 
-ARMS = list(study.ARMS)
-SAY = {"control": "The game now", "ground": "ground", "branch": "ground + branch", "gradual": "ground + gradual", "all": "All three"}
+ARMS = list(study.RULES)
+SAY = {"control": "The game now", "ground": "ground", "branch": "ground + branch", "gradual": "ground + gradual", "all": "All three", "refined": "Refined ecology"}
 PANEL = {"main": "Main panel: the six seeds it was made on", "wide": "Wide panel: 24 seeds it had never seen", "long": "Long panel: to year 1800"}
 HOMES = (("bands", "On the move"), ("camps", "In camps"), ("settled_camps", "In camps all year"), ("villages", "In villages"))
 # In these orders, each part of a bar beside colours that everyone can tell from its own.
@@ -35,7 +35,7 @@ YEARS = study.YEARS
 
 STYLE = BASE_STYLE + """
 :root{--yellow:#f2a600;--pink:#ee7fac}@media(prefers-color-scheme:dark){:root{--yellow:#d28e05;--pink:#e24d8b}}
-.line.all{stroke:var(--rounds)}.all{--c:var(--rounds)}.ground{--c:var(--yellow)}.branch{--c:var(--rounds)}.gradual{--c:var(--both)}.together{--c:var(--fission)}
+.line.all{stroke:var(--rounds)}.all,.refined{--c:var(--rounds)}.ground{--c:var(--yellow)}.branch{--c:var(--rounds)}.gradual{--c:var(--both)}.together{--c:var(--fission)}
 .t1{fill:var(--yellow);--c:var(--yellow)}.t2{fill:var(--rounds);--c:var(--rounds)}.t3{fill:var(--pink);--c:var(--pink)}.t4{fill:var(--both);--c:var(--both)}.t5{fill:var(--fission);--c:var(--fission)}
 .shore{fill:none;stroke:var(--land1);stroke-linecap:round}.home{stroke:var(--card);stroke-width:.8}.way{stroke:var(--soft);stroke-width:1;stroke-opacity:.45;fill:none}
 td:nth-child(2){white-space:nowrap}
@@ -137,19 +137,19 @@ def chart(tracks, title, unit="", log=False, marks=(), w=360, h=230, high=None, 
     return f"<figure><figcaption>{esc(title)}</figcaption>{f.svg(w, h, body, points, title)}</figure>"
 
 
-def dumbbells(p, name, title):
+def dumbbells(p, name, title, arm="all"):
     """A row a seed: the game now and the model, joined."""
-    rows = sorted(p.seeds, key=lambda s: -p.values["all"][s][name])
+    rows = sorted(p.seeds, key=lambda s: -p.values[arm][s][name])
     w, h, step = 520, 22 * len(rows) + 44, 22
-    x = f.Axis(0, max(p.values[a][s][name] for a in ("control", "all") for s in rows) * 1.05, 76, w - 60)
+    x = f.Axis(0, max(p.values[a][s][name] for a in ("control", arm) for s in rows) * 1.05, 76, w - 60)
     body, points = [], []
     for t in x.ticks(6):
         body += [f'<line class="grid" x1="{x(t):.1f}" x2="{x(t):.1f}" y1="4" y2="{h - 34}"/>', f.text(x(t), h - 18, num(t), "tick", "middle")]
     for i, s in enumerate(rows):
-        y, a, b = 4 + step * (i + .5), p.values["control"][s][name], p.values["all"][s][name]
+        y, a, b = 4 + step * (i + .5), p.values["control"][s][name], p.values[arm][s][name]
         body += [f.text(66, y + 4, f"Seed {s}", "label", "end"), f'<line class="join" x1="{x(a):.1f}" x2="{x(b):.1f}" y1="{y}" y2="{y}"/>',
-                 f'<circle class="dot control" cx="{x(a):.1f}" cy="{y}" r="4.5"/>', f'<circle class="dot all" cx="{x(b):.1f}" cy="{y}" r="4.5"/>',
-                 f.text(x(max(a, b)) + 9, y + 4, "signal" if p.pairs["all"][s]["signal"] else "", "tick")]
+                 f'<circle class="dot control" cx="{x(a):.1f}" cy="{y}" r="4.5"/>', f'<circle class="dot {arm}" cx="{x(b):.1f}" cy="{y}" r="4.5"/>',
+                 f.text(x(max(a, b)) + 9, y + 4, "signal" if p.pairs[arm][s]["signal"] else "", "tick")]
         points += [(x(a), y, None, f"Seed {s}, the game now: {num(a)}"), (x(b), y, None, f"Seed {s}, the model: {num(b)}")]
     return f"<figure><figcaption>{esc(title)}</figcaption>{f.svg(w, h, body, points, title)}</figure>"
 
@@ -402,7 +402,7 @@ def scouting_only(panels):
     return (f"The histories of all {runs} experimental runs hold every founding, move, joining and end to year 500. Scouting is counted in full and its trips are not all listed.")
 
 
-def provenance(panels):
+def provenance(panels, build_commit=study.BUILD):
     rows, units = [], []
     for name in panels:
         for lane, c, done in panels[name].lanes:
@@ -415,8 +415,8 @@ def provenance(panels):
                 r = row["result"]
                 units.append([r["work_unit_id"], r["progress_years"], f'{r["duration_s"]:.0f}', f'{r["resources"]["cpu_s"]:.0f}', Raw(f'<code>{r["metrics"]["state_hash"]}</code>'),
                               Raw(f'<code>{r["checksum"]}</code>')])
-    build = panels["main"].lanes[0][1]["build"]
-    return (f'<p>Runner commit <code>{study.BUILD}</code>, {esc(build["platform"])}, {esc(build["compiler"])}, all on Laconia, three jobs at a time while the demonstration was being built beside them.</p>'
+    build = next(iter(panels.values())).lanes[0][1]["build"]
+    return (f'<p>Runner commit <code>{build_commit}</code>, {esc(build["platform"])}, {esc(build["compiler"])}, all on Laconia, three jobs at a time while other work went on beside them.</p>'
             + f.table(["Campaign", "Runs", "World-years", "Elapsed s", "Processor s", "Peak MB", "Manifest SHA-256"], rows, range(1, 6))
             + f"<p>{esc(scouting_only(panels))}</p>"
             + "<details><summary>Every work unit and its checksum</summary>" + f.table(["Work unit", "Years", "Wall s", "Processor s", "State", "Result SHA-256"], units, range(1, 4)) + "</details>")

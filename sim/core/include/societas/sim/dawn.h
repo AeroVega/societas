@@ -7,6 +7,9 @@
 //   ground   Food comes from the ground a camp can walk to, shared with everyone else who works it, and drawn down.
 //   branch   A community parts for reasons that add up, towards places it has heard of; scouts; rejoins kin; can end.
 //   gradual  Building follows the choice to stay; gardens grow while they pay. Permanence is not farming.
+//   ecology  (over all three) A river's fish go by its size and fall with its water; herds are weighed against gathering
+//            by the same account of the ground, by people on the move and in villages, and are no larger than they can mind
+//            (people::kHerdLabour); a year lived off the stores is remembered. Added after the Phase 7 campaign.
 //
 // Units: food in years of food for one person; land as LandYield has it, the people it feeds in a year.
 #include <array>
@@ -46,6 +49,19 @@ constexpr double kStanding = 1.0;           // a season's gathering on rested gr
 constexpr double kDrawn = 0.7;              // what of a cell's standing food one such season takes, were all of it covered
 constexpr double kGrowBack = 0.15;          // of what is missing, in each of the three growing seasons
 constexpr double kFarmersGather = 0.3;      // people::kGatherAlongside: how hard farmers work the wild ground
+
+// --- Ecology --------------------------------------------------------------------------------------
+// The catch along a river goes as the square of its length (C = 0.0032 L^1.98 tonnes: Welcomme 1985, FAO Fisheries
+// Technical Paper 262), and its length as the 0.6th power of the land it drains (Hack 1957). So 28 km of a river of
+// 8 km3 a year feed what the engine gives any river, coast or lake, and others in this proportion.
+constexpr double kRiverFishKm3 = 8.0;
+constexpr double kRiverFishPower = 0.6;
+constexpr double kRiverFishMost = 2.0;      // a great river's reach has more than the people of one camp's nets can work
+constexpr double kHerdsPay = 1.05;          // a year with herds must feed them this much better before they change to it
+constexpr double kHerdsKeep = 0.95;         // and this much worse before they leave it
+constexpr double kBadYear = 0.35;           // what a hungry year adds to the bad years they remember
+constexpr double kShortBy = 0.3;            // and a year that brought in this share less than they ate, though their stores fed them
+constexpr double kFirstHerd = 0.02;         // years of food a head, to pen and mind the first of them
 
 // --- Branch ---------------------------------------------------------------------------------------
 constexpr double kLeast = 22.0;             // people in each half: three or four households
@@ -108,9 +124,9 @@ constexpr double kCrowdedHomes = 0.009;     // fewer children live among fields 
                                             // grain dry and clean, and to nurse the sick (granaries, pots, tending)
 
 struct Rules {
-    bool ground = false, branch = false, gradual = false;
-    bool any() const { return ground || branch || gradual; }
-    bool valid() const { return ground || !(branch || gradual); }  // both stand on the ground's account
+    bool ground = false, branch = false, gradual = false, ecology = false;
+    bool any() const { return ground || branch || gradual || ecology; }
+    bool valid() const { return (ground || !(branch || gradual)) && (!ecology || (ground && branch && gradual)); }  // each stands on the ones before
 };
 
 enum class Reason : uint8_t { Pressure = 0, Autonomy, Opportunity, Resilience, Exploration };
@@ -224,6 +240,27 @@ struct Counts {
     double by_sea = 0.0;
 };
 
+// One community's yearly weighing, as a research run can ask to have it written down. Never saved, and changes nothing.
+struct Option {
+    Place place;
+    float score = -1e9f, there = 0.0f;
+    std::array<float, kReasons> reasons{};
+    std::array<float, kCosts> costs{};
+};
+struct Look {
+    float years = 0.0f, here = 0.0f, people = 0.0f, leaving = 0.0f;
+    int32_t group = -1, cell = -1;
+    int32_t outcome = 0;                     // a Stay, or -1: they went
+    int32_t places = 0, poor = 0, shores = 0, poor_shores = 0;  // free places in mind, and those that would not feed them; over water
+    Option best, over_water;
+};
+// And one season of a community: what it brought in by kind (as economy.h orders food), ate and kept, in what weather.
+struct Season {
+    int32_t season = 0, group = -1, cell = -1;
+    uint8_t home = 0, way = 0;
+    float people = 0.0f, fields = 0.0f, grain = 0.0f, herd = 0.0f, fish = 0.0f, wild = 0.0f, used = 0.0f, stores = 0.0f, hunger = 0.0f, rain = 1.0f, river = 1.0f;
+};
+
 // The society's part.
 struct State {
     Rules rules;
@@ -235,6 +272,9 @@ struct State {
     std::vector<float> camps;           // per cell, everyone's camps this season (worked out each season)
     std::vector<int32_t> worked;
     std::vector<std::pair<int32_t, float>> takings;  // what each took this season, until all have
+    bool trace = false;                 // research only: keep `looks`
+    std::vector<Look> looks;
+    std::vector<Season> seasons;
     bool on() const { return rules.any(); }
     void save(ByteWriter &w) const;
     bool load(ByteReader &r, int cells);
@@ -242,6 +282,7 @@ struct State {
 
 const char *what_name(What w);      // "founded", "moved", ...
 const char *reason_name(Reason r);
+const char *rules_name(const Rules &r);  // "none", "ground", "ground+branch", "ground+gradual", "all" (Phase 7's), "refined"
 const char *stay_name(Stay s);
 
 // The land as a community on this account reaches it (unchanged for any other).

@@ -46,6 +46,33 @@ Seed 9 reached year 1800. Seeds 1 and 7 were stopped by their hour in years 1671
 
 **What is asked of Connie.** Play two or three of the [worlds below](#playing-it), and say whether the early centuries read better. Then decide whether to run the confirmation on seeds 2001 to 2012, to change the model first, or to stop.
 
+## The refined ecology
+
+The candidate is frozen and its runs are not yet read. The declaration is [dawn-8.txt](../../tools/research/campaigns/dawn-8.txt).
+
+## What the audit found
+
+After Phase 7 the food, the seasons and every yearly choice of the six development worlds were written out (`societas_research --audit`, digested by [`dawn_audit.py`](../../tools/research/dawn_audit.py)) and compared with the land. Four things came from the model and not from the land. They are changed, in a mode of their own called *refined* (`--dawn refined`). Phase 7's model (`--dawn all`) still gives its histories to the last bit.
+
+### Changed
+
+| Found | Now | Why |
+| --- | --- | --- |
+| **Any river fed as many as a sea coast.** A stream of 1.5 km³ a year and a river of 200 both fed about 136 people for each cell. | A river's fish go by (flow / 8 km³)^0.6, twice the old figure at most. Seas and lakes are as they were. | Catch in rivers goes about as the square of their length ([FAO](https://www.fao.org/4/T0537E/T0537E00.htm)), and length as the 0.6th power of the land drained. Together they give about 46 people for 28 km of river at 1.5 km³ and 123 at 8. |
+| **A dry year left the river's fish untouched.** | Low water costs a river's fish as much as it costs the wild food beside it. | That low water cuts the catch is well known ([FAO](https://www.fao.org/4/F9051E/F9051E07.htm)). That it does so as strongly as on land is an assumption. |
+| **Hardly anyone could begin to herd.** Only people on the move could, their grass was compared with the grain they might not know how to grow, every daughter began without animals, and a village of under 150 people had no hands to tame any. | People who have animals weigh a year with herds against a year without, by the account their gathering already has. They begin at 5% better and stop at 5% worse. Villages can, and daughters keep the animals. A herd is no larger than they can mind: animals that feed 1.4 people for each herder, the engine's own figure (`kHerdLabour`). | These were errors of accounting. Herding still needs animals that live wild near by, generations of taming, and grass. |
+| **A year lived off the stores was forgotten.** Only hunger counted as a bad year. | A year that brought in less than they ate is remembered, by how far short it fell. | About one community-year in twenty falls short, and in fewer than one in a hundred does anyone go hungry. |
+
+The bound on herds was found by following single communities. In the round before it, 43 people with herds brought in food for 280, because rich grass multiplied what each pair of hands could do. Herds then made up about a quarter of all food on two seeds at year 500. With the bound they make 6 and 8%.
+
+### Looked into, and left alone
+
+- **Fishing first is mostly the land's doing.** The first homes are near water, and most early communities stay within reach of a river or a shore. At year 100 fish is 60% of the food, and hunting and gathering 31%. **Phase 7's "76% of people live mainly from the water" misled:** it counted whole communities by what their ground offered most of, not by what they ate.
+- **Farming's lead is the engine's.** Fields feed many times more people than wild ground, so whoever farms grows. At year 500, 88% of food is from fields.
+- **Few cross water because there is little to cross to.** On seeds 1, 7, 13 and 22 no other land of any size lies within 230 km of the home shores. On seed 3 it does, on shores 840 km from the first home. There the best place over water would feed people as well as the best on land (1.60 against 1.63), and loses on doubt and on the way there.
+- **Few leave so as not to be all in one place.** To year 300 a usual year brings in 1.4 to 1.6 times what is eaten, and stores hold most of a year's food. Now that short years are remembered, this reason counts in 7% of yearly looks instead of 3%, and is still the strongest in no more than two foundings a world. Its weight was not raised.
+- **Few come together again** because communities hardly ever shrink under 22 people. Kin send food first, hundreds of times a world. That may still be too kind.
+
 ## Strengths and weaknesses
 
 **What it does well**

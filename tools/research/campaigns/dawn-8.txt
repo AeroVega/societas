@@ -1,0 +1,57 @@
+The Dawn of Peoples, refined ecology, and its confirmation: declaration before the runs
+
+Question. Phase 7's experimental model spread people as declared on 22 of 24 unseen seeds. An audit of its food and of
+its communities' choices then found four things in the model, not in the land, that shaped how people lived. With those
+mended, does it still do so, and does it do so on twelve worlds that nobody has seen with any form of the model?
+
+The candidate. --dawn refined: Phase 7's three switches with every constant unchanged, and a fourth, ecology
+(sim/dawn.h; every constant and unit is there at the runner's commit):
+  rivers       fish by the size of the river, (flow / 8 km3 a year)^0.6, at most 2; seas and lakes as before. Before, a
+               stream of 1.5 km3 a year fed as many people as a sea coast.
+  low water    a river's fish fall in a dry year as the food of the land beside it does.
+  herds        people who have animals weigh a year with them against a year without, by the same account of the ground
+               their gathering has, on the move and in villages; they start at 5% better and leave at 5% worse; a daughter
+               community keeps them; villages under 150 people have hands for one kind of animal. Herds are no larger than
+               they can mind: animals that feed 1.4 of them for each herder, the engine's own figure. Before, only people
+               on the move could begin, against the yield of grain they might not know, and every daughter began without.
+  bad years    a year that brought in less than they ate is remembered as a bad one, by how far short it fell, though
+               their stores fed them. Before, only hunger was.
+Crossings of water, food kept from the wild, and the weights of every reason and cost are as they were: the audit found
+no fault there, and nothing was changed to make them commoner.
+
+Design. Level 8, the game's own planet, on Laconia only, to year 500, samples every 10 years. No player, no camera, no
+aggregation. Arms: control (the game's own rules), all (Phase 7's model), refined (the candidate).
+  refined-guard  seed 3, the three arms: 3 runs. The same three are run again in the next panel, and both runs of each
+                 must agree in every figure of every sample.
+  refined-dev    seeds 1 3 7 9 13 22, the three arms: 18 runs. Matched effects on the seeds it was made with.
+  refined-wide   seeds 101 to 124, control and refined: 48 runs. Not unseen: Phase 7's model ran on them. The refined
+                 model has not, and nothing about it was chosen from them.
+  confirm        seeds 2001 to 2012, control and refined: 24 runs, once. The test.
+Controls of the first three, and Phase 7's model on the six seeds, must give the states they gave in Phase 7
+(dawn_known.json).
+
+What was seen before this was written. The refinement was written on seeds 1 3 7 9 13 22 alone, in three rounds to
+year 500. The last, on the constants used here: signal on 5 of 6 (not 7), all healthy, none collapsed; herds 6, 8 and 1%
+of the food of seeds 3, 9 and 22 at year 500, and none on the others. The round before had no bound on herds, which made
+them about a quarter on 3 and 9: a few dozen people lived from grass for thousands. No world of seeds 2001 to 2012 has
+been made or looked at, with any rules, by this study or by the ones before it.
+
+Rules. Terms, signal and health are Phase 7's, word for word (campaigns/dawn-7.txt); the code that judges is the same
+(dawn_study.py: values, paired, verdict). The whole model passes a panel when at least two thirds of the seeds show the
+signal, at least five in six are healthy, none collapses, and the median paired change in regions held at year 500 is
+not below 0. For the twelve seeds of the test: at least 8 show the signal, at least 10 are healthy, none collapses.
+
+Order. guard, dev and wide run first. The reserved seeds are opened only if those finish whole and the wide panel
+passes; else they stay closed, and the study stops and reports. Once opened, every one of their 24 runs is kept and
+told, whatever it shows. Nothing is tuned on them, and none is run again to pass.
+
+Reported beside the rule: food by kind, and how people live, against the land they live on; herds; crossings; why
+communities were founded and why others stayed; processor time; each seed's pair.
+
+Expected before the runs. Later or the same grain year as Phase 7's model; fewer people on small rivers; herds only
+where their wild ancestors lived within reach, late (after about year 200) and never as most of anyone's food; seeds
+with few free places near home, like 7, still without the signal. Rare crossings and rare risk-spreading, as before.
+
+Stop rules. A crash, a refused result, a control or Phase 7 state that is not what it was, a broken account or a guard
+that does not repeat stops the study. Whatever the result, nothing is adopted: the game's default stays, and Phase 9
+stays paused.

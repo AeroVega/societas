@@ -99,15 +99,37 @@ class Version7(unittest.TestCase):
             with self.subTest(bad=bad), self.assertRaises(protocol.Invalid):
                 protocol._check_table(bad, (7,), "x")
 
-    def test_every_panel_avoids_the_reserved_seeds_and_runs_each_world_once(self):
+    def test_only_the_confirmation_has_the_reserved_seeds_and_each_panel_runs_a_world_once(self):
         for panel in study.PANELS:
             seeds = [s for lane in study.lanes_of([panel]) for s in study.LANES[lane][1]]
             self.assertEqual(len(set(seeds)), len(seeds))
-            self.assertFalse(set(seeds) & set(campaign.RESERVED))
-        self.assertEqual(sorted(s for lane in study.lanes_of(["wide"]) for s in study.LANES[lane][1]), study.FAMILIAR)
+            self.assertEqual(set(seeds) & set(campaign.RESERVED), set(campaign.RESERVED) if panel == "confirm" else set())
+        for panel in ("wide", "refined-wide"):
+            self.assertEqual(sorted(s for lane in study.lanes_of([panel]) for s in study.LANES[lane][1]), study.FAMILIAR)
 
-    def test_the_declaration_is_plain_ascii(self):
-        (study.HERE / "campaigns/dawn-7.txt").read_text(encoding="ascii")
+    def test_the_reserved_seeds_are_open_to_that_campaign_alone(self):
+        def manifest(lane, **changes):
+            c = {**study.plan(lane), "campaign_version": 2, "declared": "2026-12-31T00:00:00Z", "metrics": campaign.metric_names(7),
+                 "definitions": {}, "rules": {"commit": "a" * 40, "objects": dict.fromkeys(campaign.RULES, "b" * 40)},
+                 "build": dict(commit="a" * 40, platform=study.PLATFORM, compiler="x", files=dict.fromkeys(campaign.BUNDLE, "c" * 64), source="x"), **changes}
+            for k in ("rules_commit", "build_commit", "platform"):
+                del c[k]
+            c["arms"] = [{**arm, "seeds": study.LANES[lane][1]} for arm in c["arms"]]
+            return c
+        c = manifest("confirm-a")
+        campaign.check_campaign(c)
+        with self.assertRaisesRegex(Exception, "held back"):
+            campaign.check_campaign({**c, "campaign_id": "dawn-other"})
+
+    def test_the_declarations_are_plain_ascii_and_the_rule_of_the_twelve_is_the_one_declared(self):
+        for n in (7, 8):
+            (study.HERE / f"campaigns/dawn-{n}.txt").read_text(encoding="ascii")
+        def twelve(signals, healthy, collapse=0, held=40):
+            runs = {s: world(**{**WIDE, "held_500": held, **({} if s < signals else {"before_grain": 3}), **({} if s < healthy else {"cpu_s": 101}),
+                                **({"people_500": 599} if s < collapse else {})}) for s in range(12)}
+            return study.verdict(study.pairs_of({"control": {s: world() for s in range(12)}, "refined": runs}, "refined"))["passes"]
+        self.assertTrue(twelve(8, 10))
+        self.assertFalse(twelve(7, 12) or twelve(12, 9) or twelve(12, 12, collapse=1) or twelve(12, 12, held=11))
 
 
 @unittest.skipUnless(os.environ.get("SOCIETAS_RUNNER"), "set SOCIETAS_RUNNER to a built societas_research")
@@ -122,7 +144,7 @@ class RealRuns(unittest.TestCase):
 
     def test_repeatable_whole_and_the_control_is_the_game(self):
         asked = [((), protocol.MOBILITY_METRICS), ((), protocol.EARLY_METRICS),
-                 *((("--dawn", d), protocol.EARLY_METRICS) for d in ("ground", "ground+branch", "all", "all"))]
+                 *((("--dawn", d), protocol.EARLY_METRICS) for d in ("ground", "ground+branch", "refined", "refined"))]
         with ThreadPoolExecutor(2) as pool:
             done = list(pool.map(lambda x: self.run_one(*x[0], metrics=x[1]), asked))
         self.assertEqual({r[0] for r in done}, {0})
@@ -130,7 +152,7 @@ class RealRuns(unittest.TestCase):
         self.assertEqual(game["state_hashes"], control["state_hashes"])
         self.assertEqual([whole[k] for k in KEEP], [again[k] for k in KEEP])
         self.assertEqual(len({r["state_hash"] for r in (control, ground, branch, whole)}), 4)
-        for out, dawn in ((control, "none"), (ground, "ground"), (branch, "ground+branch"), (whole, "all")):
+        for out, dawn in ((control, "none"), (ground, "ground"), (branch, "ground+branch"), (whole, "refined")):
             unit = dict(protocol_version=7, metrics=list(protocol.EARLY_METRICS), horizon_years=100, sample_every_years=50,
                         overrides={**protocol.DAWN_CONTROL, "dawn": dawn})
             protocol.check_metrics({k: out[k] for k in KEEP}, unit)
@@ -146,7 +168,7 @@ class RealRuns(unittest.TestCase):
             "campaign_version": 2, "campaign_id": "abc", "predeclared": {"protocol": 7}, "build": {"commit": "a" * 40},
             "limits": dict(max_runtime_s=900, stop_after_s=840, max_memory_mb=4096, stop_at_memory_mb=4000, threads=2),
             "arms": [dict(name="all", seeds=[5], grid_level=8, horizon_years=100, sample_every_years=50, repeat=1,
-                          overrides={**protocol.DAWN_CONTROL, "dawn": "all"})]})[0]
+                          overrides={**protocol.DAWN_CONTROL, "dawn": "refined"})]})[0]
         job = worker.Job("nowhere", manifest, 1, "runner", "data", None)
         job.build = {"commit": "a" * 40, "dirty": False, "platform": "x", "compiler": "y", "runner_sha256": "0" * 64}
         protocol.check_result(json.loads(json.dumps(job.result("completed", None, whole))), manifest, 1)

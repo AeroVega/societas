@@ -289,7 +289,7 @@ constexpr double kNotForUs = 0.2;  // a people that leans less than this takes n
 // How many kinds a place has the hands for: a camp one, a hamlet of a few families none, a town of thousands most.
 int hands_for(const Group &g) {
     if (g.survival.home != Home::Village) return 1;
-    if (g.population < 150.0) return 0;
+    if (g.population < 150.0) return g.life.rules.ecology ? 1 : 0;  // (its villages are of sixty people, not of hundreds)
     return 1 + static_cast<int>(std::clamp(std::log2(std::max(g.population, 1.0) / 250.0), 0.0, 6.0));
 }
 int bred_kinds(const Folk &f) {

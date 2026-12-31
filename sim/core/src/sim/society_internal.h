@@ -336,7 +336,8 @@ double dawn_camp_food(Ctx &x, const Group &g, int cell, const SeasonWeather &w, 
 bool dawn_knows(Ctx &x, const Group &g, int cell);
 double dawn_wild(SocietyWorld &world, const Group &g);
 double dawn_growth(const Group &g, double room);                  // births a year, over the way of life's own
-double dawn_room(const Group &g);                                 // years of food they can keep
+double dawn_room(const Group &g);
+double dawn_low_water(const Group &g, const LandYield &y, const SeasonWeather &w);  // 1 but for a river's fish under the ecology rules                                 // years of food they can keep
 double hands_left(const Group &g);                                // the share of hands at the gathering (1 in an ordinary world)
 void village_founded(Ctx &x, const Group &g, const std::string &cause);
 void watch_season(const Society &s, SocietyWorld &world);

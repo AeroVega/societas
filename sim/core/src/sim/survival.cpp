@@ -155,7 +155,7 @@ double survival_catch(const Group &g, const LandYield &y, const SeasonWeather &w
     std::array<double, kKinds> food{};
     food[kWild] = std::max(0.0, y.forage - y.forage_water) * g.animals.game * wild_season[sy] * forage_ratio(w.rain) * (1.0 - 0.32 * chill);
     const double open_water = 1.0 - (y.coast ? 0.30 : 0.48) * chill;
-    food[kFish] = y.forage_water * g.animals.fishery * fish_season[sy] * open_water * (1.0 - 0.45 * high_water);
+    food[kFish] = y.forage_water * g.animals.fishery * fish_season[sy] * open_water * (1.0 - 0.45 * high_water) * dawn_low_water(g, y, w);
     const bool mixed = g.plots.share > 0;
     const Way source = mixed ? g.plots.alternative : g.way;
     if (source == Way::Herding) {
@@ -247,7 +247,7 @@ void survival_finish(Ctx &x, Group &g, const LandYield &y, const SeasonWeather &
     const double stored = g.stores / n;
     // Living Resources: only a herd they hold, or one that runs wild here, can be kept.
     bool wild_herd = false;
-    const int herd_kind = h.mobile() && g.way == Way::Foraging ? usable_kind(x, g, true, &wild_herd) : -1;
+    const int herd_kind = !g.life.rules.ecology && h.mobile() && g.way == Way::Foraging ? usable_kind(x, g, true, &wild_herd) : -1;
     if (herd_kind >= 0 && mobile_way(y, kind_factor(x.world, g, herd_kind, g.cell, 2)) == Way::Herding && invest(g, 0.02, 0.11)) {
         tame(x, g, herd_kind, wild_herd, nullptr);
         g.way = Way::Herding;

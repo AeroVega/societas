@@ -18,6 +18,7 @@ using namespace societas::dawn;
 namespace {
 
 constexpr Rules kAll{true, true, true};
+constexpr Rules kRefined{true, true, true, true};
 
 double plots_of(const Group &g) { return g.plots.share > 0.0 ? g.plots.share : g.way == Way::Farming ? 1.0 : 0.0; }
 
@@ -482,44 +483,182 @@ TEST_CASE("dawn: parting, joining, moving and ending keep the books of people an
     CHECK(books(b.s).food == doctest::Approx(was.food).epsilon(1e-9));
 }
 
-TEST_CASE("dawn: the same beginning gives the same history, and what is saved is all of it") {
-    const auto bytes = [](const Society &s) {
-        ByteWriter w;
-        s.save(w);
-        s.save_dawn(w);
-        return w.bytes();
+TEST_CASE("dawn: refined, a small river feeds fewer than a great one, less in a dry year, and a coast as before") {
+    // The water within reach, with the refinement and without.
+    const Land l(8);
+    const auto reached = [&](int cell, const Rules &rules) {
+        Scene a(l);
+        a.band(cell, 60.0, 0.4, Home::Camp);
+        a.begin(rules);
+        return a.s.groups[0].life.year.water;
     };
-    const auto start = [] {
-        auto a = std::make_unique<Scene>(Land(8));
-        a->band(a->best(water), 140.0, 0.3);
-        a->band(a->l.at(0.0, 0.0), 80.0, 0.3);
-        a->begin();
-        return a;
-    };
-    const auto a = start(), b = start();
-    live(*a, 60.0);
-    live(*b, 25.0);
-    // Read back halfway, in the middle of a year, it goes on as if nothing had happened.
-    ByteWriter w;
-    b->s.save_dawn(w);
-    Society back = b->s;
-    back.dawn = {};
-    for (Group &g : back.groups) {
-        g.life = {};
-        g.plots = {};
+    Scene probe(l);
+    const auto inland = [](const LandYield &y) { return y.river && !y.coast && !y.lake_shore; };
+    const int great = probe.best([&](const LandYield &y) { return inland(y) ? y.flow_km3 : -1.0; });
+    int small = -1;  // a small river with no greater water within reach of a camp on it
+    double least = 1e18;
+    for (int c = 0; c < l.grid->cell_count(); ++c) {
+        if (!l.on_land(c) || !probe.w.land(c).settle || !inland(probe.w.land(c)) || angle_between(l.grid->center(c), l.home) * Land::R > 1200.0) continue;
+        double most = 0.0;
+        for (const int n : probe.w.rings(c, 1)) most = std::max(most, inland(probe.w.land(n)) ? probe.w.land(n).flow_km3 : water(probe.w.land(n)) > 0.0 ? 1e9 : 0.0);
+        if (most < least) {
+            least = most;
+            small = c;
+        }
     }
-    ByteReader r(w.bytes().data(), w.bytes().size());
-    REQUIRE(back.load_dawn(r, b->w.grid().cell_count()));
-    CHECK(r.at_end());
-    b->s = back;
-    live(*b, 35.0);
-    CHECK(a->s.groups.size() > 3);
-    CHECK(bytes(a->s) == bytes(b->s));
-    // Cut short or changed, it is refused and not half read.
-    for (const size_t keep : {size_t(0), size_t(3), size_t(40), w.bytes().size() / 2, w.bytes().size() - 1}) {
-        Society broken = b->s;
-        ByteReader cut(w.bytes().data(), keep);
-        CHECK_FALSE(broken.load_dawn(cut, b->w.grid().cell_count()));
+    REQUIRE(small >= 0);
+    REQUIRE(inland(probe.w.land(great)));
+    REQUIRE(inland(probe.w.land(small)));
+    MESSAGE("rivers of " << probe.w.land(small).flow_km3 << " and " << probe.w.land(great).flow_km3 << " km3 a year");
+    REQUIRE(probe.w.land(small).flow_km3 < 0.5 * kRiverFishKm3);
+    REQUIRE(probe.w.land(great).flow_km3 > 2.0 * probe.w.land(small).flow_km3);
+    const double kept_small = reached(small, kRefined) / reached(small, kAll), kept_great = reached(great, kRefined) / reached(great, kAll);
+    CHECK(kept_small < 0.8);
+    CHECK(kept_great > kept_small);
+
+    Scene a(l);
+    Group &g = a.band(small, 60.0, 0.4);
+    a.begin(kRefined);
+    SeasonWeather dry, wet;
+    dry.river = 0.4;
+    wet.river = 1.6;
+    const LandYield &river = a.w.land(small);
+    CHECK(detail::dawn_low_water(g, river, dry) < 0.9);
+    CHECK(detail::dawn_low_water(g, river, wet) == 1.0);
+    LandYield coast = river;
+    coast.coast = true;
+    CHECK(detail::dawn_low_water(g, coast, dry) == 1.0);
+    g.life.rules.ecology = false;
+    CHECK(detail::dawn_low_water(g, river, dry) == 1.0);
+}
+
+TEST_CASE("dawn: refined, people with animals live from herds where the grass feeds them better, in camps and villages, and nowhere else") {
+    Land steppe(8);
+    for (float &r : steppe.rain) r = 300.0f;
+    for (float &t : steppe.temp) t = 9.0f;
+    const auto grass_of = [](Scene &a) {
+        return a.best([](const LandYield &y) { return y.forage_water > 0.0 || y.river ? -1.0 : y.herd - y.forage; }, 500.0);
+    };
+    struct Seen {
+        int herding = 0, villages_herding = 0, daughters_herding = 0, all = 0;
+        double herd_food = 0.0;
+    };
+    const auto after = [&](living::Bits animals, bool on_grass) {
+        Scene a(on_grass ? steppe : cold_country());
+        const int home = on_grass ? grass_of(a) : a.best(water);
+        if (on_grass) REQUIRE(a.w.land(home).herd > a.w.land(home).forage);
+        a.band(home, 70.0, 0.4, Home::Camp).tamed = animals;
+        a.s.wildlife.born = animals == 0;  // animals come from their herds in the wild, and here there are none
+        a.begin(kRefined);
+        a.w.measure_food = true;
+        Seen out;
+        live(a, 140.0, [&] {
+            out.herd_food += a.w.receipts.herd;
+            // However much grass there is, a herder's animals feed little more than people::kHerdLabour of them.
+            for (const Group &g : a.s.groups) {
+                const auto &year = g.econ.last;  // (against what they ate, as some may have left since)
+                const double ate = year.used[economy::kGrain] + year.used[economy::kLivestock] + year.used[economy::kFish] + year.used[economy::kWild];
+                if (g.way == Way::Herding && ate > 20.0) CHECK(year.made[economy::kLivestock] < 1.25 * people::kHerdLabour * ate);
+            }
+        });
+        for (const Group &g : a.s.groups) {
+            const bool herds = g.way == Way::Herding;
+            ++out.all;
+            out.herding += herds;
+            out.villages_herding += herds && g.survival.home == Home::Village;
+            out.daughters_herding += herds && g.parent >= 0;
+            if (herds) CHECK((g.tamed & living::kAnimals) != 0);
+        }
+        return out;
+    };
+    const Seen keepers = after(living::kAnimals, true), none = after(0, true), fishers = after(living::kAnimals, false);
+    MESSAGE(keepers.herding << " of " << keepers.all << " herd, " << keepers.villages_herding << " in villages; by the water " << fishers.herding << " of " << fishers.all);
+    CHECK(keepers.herding >= 1);
+    CHECK(keepers.daughters_herding >= 1);  // a daughter takes the animals with her
+    CHECK(keepers.herd_food > 0.0);
+    CHECK(none.herding == 0);               // grass alone makes nobody a herder
+    CHECK(none.herd_food == 0.0);
+    CHECK(fishers.herding * keepers.all < keepers.herding * fishers.all);  // nor do animals where the water feeds them better
+
+    // The same weighing in a village, which the engine's own rule never gives one.
+    Scene v(steppe);
+    const int grass = grass_of(v);
+    Group &g = v.band(grass, 70.0, 0.5, Home::Village);
+    g.survival.work = 0.5;
+    g.tamed = living::kAnimals;
+    v.begin(kRefined);
+    v.s.groups[0].life.stay = 1.0;
+    const double before = books(v.s).food;
+    detail::Ctx x = v.ctx();
+    detail::dawn_settle(x, v.s.groups[0], v.w.land(grass), 3, false);
+    CHECK(v.s.groups[0].way == Way::Herding);
+    CHECK(books(v.s).food + v.s.dawn.counts.cleared + v.s.dawn.counts.built == doctest::Approx(before).epsilon(1e-9));  // and it is paid for
+}
+
+TEST_CASE("dawn: refined, a year lived off the stores is remembered as a bad one, by how far it fell short") {
+    const auto remembered = [](const Rules &rules, double made, double hunger) {
+        Scene a(cold_country());
+        a.band(a.best(water), 60.0, 0.6, Home::Camp);
+        a.begin(rules);
+        Group &g = a.s.groups[0];
+        g.founded_years = a.s.season_start_years - 20.0;
+        g.econ.year.clear();
+        g.econ.year.made[economy::kFish] = made * 60.0;
+        g.econ.year.used[economy::kFish] = 60.0;
+        g.hunger = hunger;
+        detail::Ctx x = a.ctx();
+        detail::dawn_parting(x, true);
+        return a.s.groups[0].life.lean;
+    };
+    CHECK(remembered(kRefined, 1.2, 0.0) == 0.0);
+    CHECK(remembered(kRefined, 0.85, 0.0) == doctest::Approx(0.5 * kBadYear));
+    CHECK(remembered(kRefined, 0.3, 0.0) == doctest::Approx(kBadYear));
+    CHECK(remembered(kRefined, 1.2, 0.5) == doctest::Approx(kBadYear));
+    CHECK(remembered(kAll, 0.3, 0.0) == 0.0);  // the Phase 7 model remembers hunger only
+}
+
+TEST_CASE("dawn: the same beginning gives the same history, and what is saved is all of it") {
+    for (const Rules &rules : {kAll, kRefined}) {
+        CAPTURE(rules.ecology);
+        const auto bytes = [](const Society &s) {
+            ByteWriter w;
+            s.save(w);
+            s.save_dawn(w);
+            return w.bytes();
+        };
+        const auto start = [&] {
+            auto a = std::make_unique<Scene>(Land(8));
+            a->band(a->best(water), 140.0, 0.3);
+            a->band(a->l.at(0.0, 0.0), 80.0, 0.3);
+            a->begin(rules);
+            return a;
+        };
+        const auto a = start(), b = start();
+        live(*a, 60.0);
+        live(*b, 25.0);
+        // Read back halfway, in the middle of a year, it goes on as if nothing had happened.
+        ByteWriter w;
+        b->s.save_dawn(w);
+        Society back = b->s;
+        back.dawn = {};
+        for (Group &g : back.groups) {
+            g.life = {};
+            g.plots = {};
+        }
+        ByteReader r(w.bytes().data(), w.bytes().size());
+        REQUIRE(back.load_dawn(r, b->w.grid().cell_count()));
+        CHECK(r.at_end());
+        CHECK(back.dawn.rules.ecology == rules.ecology);
+        b->s = back;
+        live(*b, 35.0);
+        CHECK(a->s.groups.size() > 3);
+        CHECK(bytes(a->s) == bytes(b->s));
+        // Cut short or changed, it is refused and not half read.
+        for (const size_t keep : {size_t(0), size_t(3), size_t(40), w.bytes().size() / 2, w.bytes().size() - 1}) {
+            Society broken = b->s;
+            ByteReader cut(w.bytes().data(), keep);
+            CHECK_FALSE(broken.load_dawn(cut, b->w.grid().cell_count()));
+        }
     }
 }
 
@@ -542,6 +681,7 @@ TEST_CASE("dawn: an experimental world is one from its first season, keeps its o
     const uint64_t hash = plain.state_hash();
     CHECK_FALSE(plain.begin_dawn(Rules{}));                    // nothing asked for
     CHECK_FALSE(plain.begin_dawn(Rules{false, true, true}));   // both stand on the ground's account
+    CHECK_FALSE(plain.begin_dawn(Rules{true, true, false, true}));  // and the refinement on all three
     CHECK(plain.state_hash() == hash);
     CHECK(plain.save() == first);
 

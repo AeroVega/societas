@@ -24,10 +24,26 @@ int home(const core::Group &g) {
     return g.life.rules.gradual && g.life.stay >= 0.5 ? 2 : 1;
 }
 
+// What they brought in last year: from the wild, the water, their herds and their fields, as shares of it all. A
+// community in its first year has none yet, and what its ground offers stands for it.
+std::array<double, 4> brought(const core::Group &g) {
+    namespace e = core::economy;
+    const auto &made = g.econ.last.made;
+    std::array<double, 4> out{made[e::kWild], made[e::kFish], made[e::kLivestock], made[e::kGrain]};
+    double all = out[0] + out[1] + out[2] + out[3];
+    if (all <= 0.0) {
+        out = {g.life.year.wild, g.life.year.water, g.life.year.herd, 0.0};
+        all = out[0] + out[1] + out[2];
+    }
+    for (double &v : out) v = all > 0.0 ? v / all : 0.0;
+    return out;
+}
+
 // 0 gathering, 1 fishing, 2 herding, 3 some fields, 4 farming.
 int living(const core::Group &g) {
     const double f = fields(g);
-    return f >= 0.5 ? 4 : f > 0.0 ? 3 : g.way == core::Way::Herding ? 2 : g.life.year.water > g.life.year.wild ? 1 : 0;
+    const std::array<double, 4> food = brought(g);
+    return f >= 0.5 ? 4 : f > 0.0 ? 3 : g.way == core::Way::Herding ? 2 : food[1] > food[0] ? 1 : 0;
 }
 
 template <class A> PackedFloat64Array floats(const A &a) {
@@ -53,7 +69,7 @@ Dictionary SimCore::get_dawn_view(const Vector3 &near, double since, int most) c
         const core::Group *g = so.group(id);
         return g ? String::utf8((g->name.empty() ? g->place : g->name).c_str()) : String();
     };
-    out["rules"] = String(st.rules.branch && st.rules.gradual ? "all" : st.rules.branch ? "ground+branch" : st.rules.gradual ? "ground+gradual" : "ground");
+    out["rules"] = String(dawn::rules_name(st.rules));
 
     std::array<double, 4> homes{}, home_people{};
     std::array<double, 5> livings{}, living_people{};
@@ -141,6 +157,9 @@ Dictionary SimCore::get_dawn_view(const Vector3 &near, double since, int most) c
         n["living"] = living(g);
         n["built"] = std::min(1.0, g.survival.work / 0.43);
         n["fields"] = fields(g);
+        n["food"] = floats(brought(g));
+        n["offers"] = floats(std::array<double, 3>{l.year.wild, l.year.water, l.year.herd});  // the people it would feed all year
+        n["lean"] = l.lean;
         n["stores"] = g.stores / std::max(g.population, 1.0);
         n["fed"] = l.fed;
         n["hunger"] = g.hunger;

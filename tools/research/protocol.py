@@ -33,7 +33,7 @@ SWITCHES = ("rounds", "fission")
 MOBILE_CONTROL = {**CONTROL, "plots": 0, "rounds": 0, "fission": 0}
 # Version 7: the experimental model of early peoples, whole or in part (sim/dawn.h), with everything else at the
 # game's own. Only on the game's own planet: level 6 is retired as a basis for choosing (docs/research-station.md).
-DAWN = ("none", "ground", "ground+branch", "ground+gradual", "all")
+DAWN = ("none", "ground", "ground+branch", "ground+gradual", "all", "refined")
 DAWN_CONTROL = {**MOBILE_CONTROL, "dawn": "none"}
 # censored (version 2): stopped at its time or memory budget, with every sample up to `progress_years`.
 OUTCOMES = {1: ("completed", "failed", "interrupted", "rejected"),

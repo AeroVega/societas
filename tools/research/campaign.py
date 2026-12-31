@@ -41,6 +41,7 @@ RULES = ("sim/core", "extern", "tools/webgen.py", "game/assets/terrain/worn_land
 _NAME = re.compile(r"[a-z0-9][a-z0-9-]{0,15}")
 # Held back for a later confirmation that the owner approves: no campaign may look at them before that.
 RESERVED = range(2001, 2013)
+CONFIRMATION = "dawn8-confirm-"  # the one campaign the owner has opened them to (campaigns/dawn-8.txt)
 LINUX = "linux-x86_64"
 _PLATFORM = re.compile(r"[a-z0-9_-]{3,30}")
 GOES_ON = ("over the time limit", "over the memory limit")
@@ -106,7 +107,7 @@ def check_campaign(c):
         need(isinstance(arm["seeds"], list) and arm["seeds"] and len(set(arm["seeds"])) == len(arm["seeds"]),
              f"{arm['name']}: seeds must be listed once each")
         protocol._whole(arm["repeat"], 1, 9, "arm.repeat")
-        need(not any(type(s) is int and s in RESERVED for s in arm["seeds"]),
+        need(c["campaign_id"].startswith(CONFIRMATION) or not any(type(s) is int and s in RESERVED for s in arm["seeds"]),
              f"{arm['name']}: seeds {RESERVED.start} to {RESERVED.stop - 1} are held back for a confirmation the owner approves")
     if screening:
         control = protocol.CONTROL

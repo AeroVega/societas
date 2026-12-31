@@ -17,6 +17,10 @@ const char *what_name(What w) {
                                               "ended", "helped", "village", "unsettled", "gardens", "farming", "gardens_left"};
     return names[static_cast<size_t>(w)];
 }
+const char *rules_name(const Rules &r) {
+    return r.ecology ? "refined" : r.branch && r.gradual ? "all" : r.branch ? "ground+branch" : r.gradual ? "ground+gradual" : r.ground ? "ground" : "none";
+}
+
 const char *reason_name(Reason r) {
     static const char *const names[kReasons] = {"pressure", "autonomy", "opportunity", "resilience", "exploration"};
     return names[static_cast<size_t>(r)];
@@ -120,7 +124,7 @@ bool Life::load(ByteReader &r, int cells) {
 
 void State::save(ByteWriter &w) const {
     w.put(kSection);
-    w.put<uint8_t>((rules.ground ? 1 : 0) | (rules.branch ? 2 : 0) | (rules.gradual ? 4 : 0));
+    w.put<uint8_t>((rules.ground ? 1 : 0) | (rules.branch ? 2 : 0) | (rules.gradual ? 4 : 0) | (rules.ecology ? 8 : 0));
     w.put<uint32_t>(static_cast<uint32_t>(events.size()));
     for (const Event &e : events) put(w, e);
     w.put(unkept);
@@ -137,8 +141,8 @@ void State::save(ByteWriter &w) const {
 bool State::load(ByteReader &r, int cells) {
     uint32_t section = 0, n = 0;
     uint8_t bits = 0;
-    if (!r.get(section) || section != kSection || !r.get(bits) || bits > 7) return false;
-    rules = {(bits & 1) != 0, (bits & 2) != 0, (bits & 4) != 0};
+    if (!r.get(section) || section != kSection || !r.get(bits) || bits > 15) return false;
+    rules = {(bits & 1) != 0, (bits & 2) != 0, (bits & 4) != 0, (bits & 8) != 0};
     if (!rules.any() || !rules.valid()) return false;
     if (!r.get(n) || n > kMostEvents) return false;
     events.resize(n);
@@ -202,6 +206,8 @@ namespace {
 
 double fare(double days) { return kFare * days / 365.0; }
 
+void write_record(Ctx &x, const Group &g, RecordKind kind, std::string title, std::string text, std::string cause, std::string next, int cell);
+
 // --- The ground --------------------------------------------------------------------------------------
 
 // One cell as a community could work it: what it grows in a year for them, who else is there, how rested it is.
@@ -212,9 +218,32 @@ struct Ground {
 struct Country {
     std::array<Ground, kCells> at;
     int n = 0;
+    double herd_worth = 0.0;  // the food their animals make of a unit of pasture, where only so many can be minded; else 0
 };
 
+// Pasture beyond the animals their hands can mind feeds nobody. (`hands` is people::kHerdLabour for each of them.)
+double minded(const Country &k, double herd, double hands) { return k.herd_worth > 0.0 ? std::min(herd, hands / k.herd_worth) : herd; }
+
 double cover(double camps, double reach_km2, double area) { return 1.0 - std::exp(-camps * reach_km2 / area); }
+
+// How far the animals they keep have filled the pasture they could: a herd starts small.
+double herd_grown(const Society &s, const Group &g) {
+    if (!g.life.rules.ecology || !s.wildlife.born) return 1.0;
+    double most = 0.35;  // (what the engine counts for animals just come to them, before the year's end counts theirs)
+    if (const wildlife::Folk *f = s.wildlife.of(g.id)) {
+        double theirs = 0.0;
+        for (const wildlife::Keep &k : f->keeps)
+            if (wildlife::species(k.species).living_kind >= 0 && k.bond >= 1.0f) theirs = std::max(theirs, static_cast<double>(k.stock));
+        if (theirs > 0.0) most = theirs;
+    }
+    return std::min(1.0, most);
+}
+
+// What a river's size makes of its fish. Seas and lakes are as the engine has them.
+double river_fish(const LandYield &y) {
+    if (!y.river || y.coast || y.lake_shore) return 1.0;
+    return std::min(kRiverFishMost, std::pow(y.flow_km3 / kRiverFishKm3, kRiverFishPower));
+}
 
 Country country_of(Ctx &x, const Group &g, int cell) {
     Country out;
@@ -230,7 +259,8 @@ Country country_of(Ctx &x, const Group &g, int cell) {
         k.area = land.area_km2;
         k.water = y.forage_water;
         k.wild = std::max(0.0, y.forage - y.forage_water - garden_food(land, g));
-        k.herd = g.way == Way::Herding || (g.plots.share > 0.0 && g.plots.alternative == Way::Herding) ? y.herd : 0.0;
+        if (g.life.rules.ecology) k.water *= river_fish(land);
+        k.herd = g.way == Way::Herding || (g.plots.share > 0.0 && g.plots.alternative == Way::Herding) ? y.herd * herd_grown(x.s, g) : 0.0;
         double own = 0.0;
         for (int i = 0; i < kCells; ++i)
             if (g.life.work.cell[i] == c) own = g.life.work.camps[i];
@@ -241,6 +271,7 @@ Country country_of(Ctx &x, const Group &g, int cell) {
     };
     add(cell);
     if (out.n == 0) return out;
+    if (g.life.rules.ecology && out.at[0].herd > 0.0) out.herd_worth = living::herd_factor(world, g, cell) * g.animals.pasture;
     for (int e = grid.neighbor_begin(cell); e < grid.neighbor_end(cell) && out.n < kCells; ++e) add(grid.neighbor(e));
     return out;
 }
@@ -250,7 +281,7 @@ double wild_effort(const Group &g) {
     return g.plots.share > 0.0 ? 1.0 - (1.0 - kFarmersGather) * g.plots.share : g.way == Way::Farming ? kFarmersGather : 1.0;
 }
 
-Reach reach_of(const Country &k, const Work &w, bool standing, bool lived_in) {
+Reach reach_of(const Country &k, const Work &w, bool standing, bool lived_in, double hands) {
     Reach r;
     for (int i = 0; i < k.n; ++i) {
         const Ground &a = k.at[static_cast<size_t>(i)];
@@ -263,6 +294,7 @@ Reach reach_of(const Country &k, const Work &w, bool standing, bool lived_in) {
         r.water += a.water * cover(all, kWaterKm2, a.area) * part;
         r.herd += a.herd * cover(all, kHerdKm2, a.area) * part;
     }
+    r.herd = minded(k, r.herd, hands);
     return r;
 }
 
@@ -282,10 +314,17 @@ Work share_out(const Country &k, const Group &g, double n, bool settled, bool li
         return part * (a.wild * g.animals.game * cover(all, kWildKm2, a.area) * (1.0 + rest) +
                        a.water * g.animals.fishery * cover(all, kWaterKm2, a.area) + a.herd * herd_factor * cover(all, kHerdKm2, a.area));
     };
-    std::array<double, kCells> now{};
+    const auto grazed = [&](int i, double mine, double keeps) {  // the herds' part of it
+        const Ground &a = k.at[static_cast<size_t>(i)];
+        const double all = mine * effort + a.others;
+        return k.herd_worth > 0.0 ? keeps * effort / all * a.herd * cover(all, kHerdKm2, a.area) : 0.0;
+    };
+    const auto unminded = [&](double herd, double can) { return (herd - minded(k, herd, can)) * herd_factor; };
+    std::array<double, kCells> now{}, graze{};
     now[0] = gives(0, camps[0], kept[0]);
-    double total = now[0], lost = 0.0;
-    double food = gathered(total, hands);
+    graze[0] = grazed(0, camps[0], kept[0]);
+    double total = now[0], lost = 0.0, herd = graze[0];
+    double food = gathered(total - unminded(herd, hands), hands);
     const int most = settled ? std::min(kMostParties, static_cast<int>(n / kPartyPeople)) : kMostMoves;
     const double carry = settled ? kPartyCarry : 1.0;
     for (int m = 0; m < most; ++m) {
@@ -296,7 +335,8 @@ Work share_out(const Country &k, const Group &g, double n, bool settled, bool li
             const double got = gives(i, camps[j] + 1.0, kept[j] + carry);
             const double gone = lost + (settled ? kPartyHands * (i == 0 ? 1.0 : 1.5) / n
                                                 : (kMoveDays + (i == 0 ? 0.0 : kFarDays)) / kDaysInSeason);
-            const double f = gathered(total - now[j] + got, hands * (1.0 - gone));
+            const double can = hands * (1.0 - gone);
+            const double f = gathered(total - now[j] + got - unminded(herd - graze[j] + grazed(i, camps[j] + 1.0, kept[j] + carry), can), can);
             if (f > best_food) {
                 best = i;
                 best_food = f;
@@ -310,6 +350,8 @@ Work share_out(const Country &k, const Group &g, double n, bool settled, bool li
         kept[j] += carry;
         total += best_gives - now[j];
         now[j] = best_gives;
+        herd -= graze[j];
+        herd += graze[j] = grazed(best, camps[j], kept[j]);
         lost = best_lost;
         food = best_food;
     }
@@ -370,14 +412,14 @@ Year year_with(Ctx &x, const Group &g, int cell, double n, bool settled, double 
     const double hands = way_labour(g.way == Way::Farming ? Way::Foraging : g.way) * n * free * (1.0 - share);
     const Work w = share_out(k, g, n, settled, settled && here && long_here(x, g), hands);
     if (farmers) {  // they gather beside the fields: the engine's own yearly account
-        const Reach r = reach_of(k, w, false, true);
+        const Reach r = reach_of(k, w, false, true, hands);
         const double land_gives = fields + kFarmersGather * (r.wild * g.animals.game + r.water * g.animals.fishery);
         out.got = std::min(people::kFarmLabour * culture_labour(g) * n * free, land_gives) / n;
         out.fed = std::min(1.6, land_gives / n);  // their labour always feeds them; land is what they can be short of
         return out;
     }
     LandYield y = worked_land(land, g);
-    narrow(y, g, reach_of(k, w, true, settled && here && long_here(x, g)));
+    narrow(y, g, reach_of(k, w, true, settled && here && long_here(x, g), hands));
     const double left = std::max(0.05, hands_left(g));
     const double room = settled ? 0.9 : 0.3;
     const SeasonWeather normal;
@@ -406,6 +448,64 @@ Year year_at(Ctx &x, const Group &g, int cell, double n, bool settled) {
     return year_with(x, g, cell, n, settled, g.plots.share, g.way == Way::Farming && g.plots.share == 0.0);
 }
 
+// --- Herds ------------------------------------------------------------------------------------------------
+
+Way gathering_way(const Group &g) { return g.plots.share > 0.0 ? g.plots.alternative : g.way; }
+
+// The same people, living from their herds instead of from the wild, or the other way about.
+Group other_way(const Group &g, Way way) {
+    Group o = g;
+    (o.plots.share > 0.0 ? o.plots.alternative : o.way) = way;
+    return o;
+}
+
+// Whether they have animals that would live on a cell's grass. Full farmers keep theirs beside the fields.
+bool could_herd(Ctx &x, const Group &g, int cell) {
+    return g.life.rules.ecology && (g.tamed & living::kAnimals) && gathering_way(g) != Way::Farming && x.world.land(cell).herd > 0.0 &&
+           living::herd_factor(x.world, g, cell) > 0.0;
+}
+
+// The better of a year with herds and a year without, for people who could have either.
+Year best_year(Ctx &x, const Group &g, int cell, double n, bool settled) {
+    const Year as_now = year_at(x, g, cell, n, settled);
+    if (!g.life.rules.ecology || !(g.tamed & living::kAnimals) || gathering_way(g) == Way::Farming) return as_now;
+    const bool herds = gathering_way(g) == Way::Herding;
+    if (!herds && !could_herd(x, g, cell)) return as_now;
+    const Year other = year_at(x, other_way(g, herds ? Way::Foraging : Way::Herding), cell, n, settled);
+    return other.fed > as_now.fed ? other : as_now;
+}
+
+// Once a year, and wherever they come to live: do herds or gathering feed them better here?
+void weigh_herds(Ctx &x, Group &g, bool arriving) {
+    if (!g.life.rules.ecology || gathering_way(g) == Way::Farming || !(g.tamed & living::kAnimals)) return;
+    Way &way = g.plots.share > 0.0 ? g.plots.alternative : g.way;
+    const Way was = way;
+    bool herds = false;
+    if (could_herd(x, g, g.cell)) {
+        const bool settled = lives_all_year(g);
+        const double with = year_at(x, other_way(g, Way::Herding), g.cell, g.population, settled).fed;
+        const double without = year_at(x, other_way(g, Way::Foraging), g.cell, g.population, settled).fed;
+        herds = with > (was == Way::Herding ? kHerdsKeep : kHerdsPay) * without;
+    }
+    if (herds == (was == Way::Herding)) return;
+    if (herds && !arriving) {
+        if (g.stores < (0.11 + kFirstHerd) * g.population) return;
+        econ_take(g, kFirstHerd * g.population, false);
+        x.s.dawn.counts.cleared += kFirstHerd * g.population;
+    }
+    way = herds ? Way::Herding : Way::Foraging;
+    if (herds) g.herd = static_cast<int8_t>(living::herd_of(x.world, g));
+    if (arriving) return;
+    const std::string animals = g.herd >= 0 ? living::kind(g.herd).name : "animals";
+    if (herds)
+        write_record(x, g, RecordKind::Survival, "Herds at " + town(g), "The people at " + town_in(g) + " now live from the " + animals + " they keep on the grass.",
+                     "By their own reckoning a year with the herds feeds them better here than a year of gathering.",
+                     "They can take the animals with them, or keep them round a village.", g.cell);
+    else
+        write_record(x, g, RecordKind::Survival, "Fewer animals at " + town(g), "The people at " + town_in(g) + " go back to living from the wild.",
+                     "The grass here no longer feeds their herds as well as the country feeds them.", "They still know how to keep them.", g.cell);
+}
+
 void work_ground(Ctx &x, Group &g) {
     g.life.work = share_out(country_of(x, g, g.cell), g, g.population, lives_all_year(g), long_here(x, g), year_hands(g, g.population));
 }
@@ -413,8 +513,9 @@ void work_ground(Ctx &x, Group &g) {
 void read_ground(Ctx &x, Group &g) {
     const Country k = country_of(x, g, g.cell);
     const bool lived_in = long_here(x, g);
-    g.life.year = reach_of(k, g.life.work, false, lived_in);
-    g.life.season = reach_of(k, g.life.work, true, lived_in);
+    const double hands = year_hands(g, g.population);
+    g.life.year = reach_of(k, g.life.work, false, lived_in, hands);
+    g.life.season = reach_of(k, g.life.work, true, lived_in, hands);
 }
 
 // --- The history they leave ------------------------------------------------------------------------------
@@ -571,6 +672,17 @@ double pressure_of(const Group &g, double fed) {
     return 0.8 * std::clamp((kPrudent - fed) / 0.5, 0.0, 1.0) + 0.3 * std::min(1.0, g.life.hungry / 4.0);
 }
 
+// By how much the year to this harvest brought in less than they ate, as a share of what they ate.
+double short_year(const Group &g) {
+    double made = 0.0, used = 0.0;
+    for (int k = 0; k < economy::kKinds; ++k)
+        if (economy::is_food(k)) {
+            made += g.econ.year.made[static_cast<size_t>(k)];
+            used += g.econ.year.used[static_cast<size_t>(k)];
+        }
+    return used > 0.0 ? std::clamp(1.0 - made / used, 0.0, 1.0) : 0.0;
+}
+
 // What different ground this is from their own: another water, another country, and farther from the same bad year.
 double difference(SocietyWorld &world, int a, int b) {
     const LandYield &p = world.land(a), &q = world.land(b);
@@ -578,7 +690,7 @@ double difference(SocietyWorld &world, int a, int b) {
     return (water(p) != water(q) ? 0.4 : 0.0) + (p.biome != q.biome ? 0.3 : 0.0) + 0.3 * std::min(1.0, world.distance_km(a, b) / 150.0);
 }
 
-Weighed weigh_places(Ctx &x, const Group &g, const TakenLand &taken, double leaving, double here, Lived &lived, bool *ground, bool whole) {
+Weighed weigh_places(Ctx &x, const Group &g, const TakenLand &taken, double leaving, double here, Lived &lived, bool *ground, bool whole, Look *look = nullptr) {
     SocietyWorld &world = x.world;
     if (lived.people != g.people) {
         lived.people = g.people;
@@ -596,7 +708,13 @@ Weighed weigh_places(Ctx &x, const Group &g, const TakenLand &taken, double leav
         if (stores < kKeepBack + kFirstSeason + fare(p.days) && !whole) continue;
         if (sows && !open_to_settlers(world, taken, p.cell)) continue;  // fields need the country round them (sim/settlements.h)
         const LandYield &there = world.land(p.cell);
-        const double fed = year_at(x, g, p.cell, leaving, settled).fed * p.says;
+        const double fed = best_year(x, g, p.cell, leaving, settled).fed * p.says;
+        if (look) {
+            ++look->places;
+            look->poor += fed < kViable;
+            look->shores += p.sea;
+            look->poor_shores += p.sea && fed < kViable;
+        }
         if (fed < kViable) continue;
         *ground = true;
         Weighed c;
@@ -617,6 +735,9 @@ Weighed weigh_places(Ctx &x, const Group &g, const TakenLand &taken, double leav
                   0.05 * (story_pull(x.s, world, g.people, p.cell) - 1.0) +
                   0.02 * unit(key_of(world.seed() ^ 0xDA3Aull, static_cast<uint64_t>(g.id), static_cast<uint64_t>(p.cell), static_cast<uint64_t>(x.s.season)));
         if (c.score > best.score || (c.score == best.score && p.cell < best.place.cell)) best = c;
+        if (look)
+            for (Option *o : {&look->best, p.sea ? &look->over_water : nullptr})
+                if (o && c.score > o->score) *o = {p, static_cast<float>(c.score), static_cast<float>(fed), c.why.reasons, c.why.costs};
     }
     return best;
 }
@@ -901,6 +1022,7 @@ void dawn_arrived(Ctx &x, Group &g, const Group *from) {
         count_camps(x.s.dawn, g.life.work, -1.0);
         g.life.work = {};
     }
+    weigh_herds(x, g, true);
     work_ground(x, g);
     read_ground(x, g);
     count_camps(x.s.dawn, g.life.work, 1.0);
@@ -984,7 +1106,7 @@ double dawn_camp_food(Ctx &x, const Group &g, int cell, const SeasonWeather &w, 
     if (k.n == 0) return 0.0;
     const Work work = share_out(k, g, g.population, false, false, year_hands(g, g.population));
     LandYield y = worked_land(x.world.land(cell), g);
-    narrow(y, g, reach_of(k, work, true, false));
+    narrow(y, g, reach_of(k, work, true, false, year_hands(g, g.population)));
     const double left = std::max(0.05, hands_left(g));
     return gathered(survival_catch(g, y, w, sy, nullptr, living::herd_factor(x.world, g, cell)),
                     survival_hands(g, y, w, sy) / left * (1.0 - work.lost) * (1.0 - g.plots.share));
@@ -1017,6 +1139,16 @@ void dawn_parting(Ctx &x, bool harvest) {
         d = std::min(1.0f, d + more);
     }
     st.takings.clear();
+    if (st.trace)
+        for (const Group &g : s.groups) {
+            const auto &made = g.econ.flow.season_made, &used = g.econ.flow.season_used;
+            using namespace economy;
+            const auto f = [](double v) { return static_cast<float>(v); };
+            st.seasons.push_back({static_cast<int32_t>(s.season), g.id, g.cell, static_cast<uint8_t>(g.survival.home), static_cast<uint8_t>(g.way),
+                                  f(g.population), f(g.plots.share > 0.0 ? g.plots.share : g.way == Way::Farming ? 1.0 : 0.0), f(made[kGrain]), f(made[kLivestock]),
+                                  f(made[kFish]), f(made[kWild]), f(used[kGrain] + used[kLivestock] + used[kFish] + used[kWild]), f(g.stores), f(g.hunger),
+                                  f(g.season_rain), f(g.season_river)});
+        }
     if (!st.rules.branch) return;
     for (Group &g : s.groups) {
         scouts_home(x, g);
@@ -1043,7 +1175,8 @@ void dawn_parting(Ctx &x, bool harvest) {
             const double holds = (kMobileHolds + (kVillageHolds - kMobileHolds) * permanent + (kFarmersHold - kVillageHolds) * fields) * together;
             l.tension += (std::clamp((n / holds - kEases) / 0.8, 0.0, 1.0) - l.tension) / kTensionYears;
             l.bent += kBentFades * (kBentRests - l.bent);
-            l.lean = 0.9 * l.lean + (g.econ.hungry_year || g.hunger > society::kCrisisHunger ? 0.35 : 0.0);
+            const bool starved = g.econ.hungry_year || g.hunger > society::kCrisisHunger;
+            l.lean = 0.9 * l.lean + (starved ? kBadYear : l.rules.ecology && x.now - g.founded_years > 1.0 ? kBadYear * std::min(1.0, short_year(g) / kShortBy) : 0.0);
             if (!g.econ.hungry_year && l.hungry > 0) --l.hungry;
         }
         const double pressure = pressure_of(g, here);
@@ -1057,7 +1190,18 @@ void dawn_parting(Ctx &x, bool harvest) {
         else if (g.stores < n * (kKeepBack + kFirstSeason) && !hungry) tell(Stay::Hungry);
         else if (x.now >= g.split_look_years || hungry) {
             bool ground = false;
-            const Weighed c = weigh_places(x, g, taken, leaving, here, lived, &ground, hungry);
+            Look look;
+            const Weighed c = weigh_places(x, g, taken, leaving, here, lived, &ground, hungry, st.trace ? &look : nullptr);
+            if (st.trace) {
+                look.years = static_cast<float>(x.now);
+                look.here = static_cast<float>(here);
+                look.people = static_cast<float>(n);
+                look.leaving = static_cast<float>(leaving);
+                look.group = g.id;
+                look.cell = g.cell;
+                look.outcome = c.score >= kBar ? -1 : static_cast<int32_t>(ground ? Stay::Content : Stay::Nowhere);
+                st.looks.push_back(look);
+            }
             if (c.score >= kBar) {
                 part(x, i, c, taken);
                 lived.people = -2;
@@ -1139,6 +1283,12 @@ void dawn_parting(Ctx &x, bool harvest) {
 
 // --- Settling down, and gardens ----------------------------------------------------------------------------------
 
+double dawn_low_water(const Group &g, const LandYield &y, const SeasonWeather &w) {
+    // Where the fish come from a river, a dry year's low water costs them as it costs the land beside it (the
+    // direction is known, Welcomme 1985; that it is as strong as the land's is an assumption).
+    return g.life.rules.ecology && y.river && !y.coast && !y.lake_shore ? forage_ratio(std::min(1.0, w.river)) : 1.0;
+}
+
 double dawn_room(const Group &g) {
     // From what they can carry, through raised stores, to a village's; and a farmer's granary by how much they farm.
     const double built = std::min(1.0, g.survival.work / 0.43);
@@ -1153,6 +1303,7 @@ void dawn_settle(Ctx &x, Group &g, const LandYield &y, int sy, bool flooded) {
     State &st = x.s.dawn;
     const double n = g.population;
     if (sy == 3) {
+        weigh_herds(x, g, false);
         // A year here all year round, against a year on the move from here.
         const double fields = g.plots.share > 0.0 ? g.plots.share : g.way == Way::Farming ? 1.0 : 0.0;
         const bool farmers = fields >= 1.0;
@@ -1218,7 +1369,7 @@ void dawn_gardens(Ctx &x, Group &g, const LandYield &y, const SeasonWeather &w, 
         const double each = way_labour(p.share > 0.0 ? p.alternative : g.way) * hands_free(g);
         const auto brings = [&](double hands) {
             const Work v = share_out(k, g, n, settled, lived_in, each * hands);
-            const Reach r = reach_of(k, v, false, lived_in);
+            const Reach r = reach_of(k, v, false, lived_in, each * hands);
             return gathered(r.wild * g.animals.game + r.water * g.animals.fishery + r.herd * living::herd_factor(world, g, g.cell) * g.animals.pasture,
                             each * hands * (1.0 - v.lost));
         };
