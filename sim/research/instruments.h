@@ -24,10 +24,12 @@ constexpr double kLandmassKm2 = 10000.0;     // and a landmass, with this much h
 
 struct Landmass {
     Reach reach = Reach::Ocean;
+    int32_t cluster = -1;        // landmasses joined by chains of straits share one (the home's: Home and Strait)
     double gap_km = -1.0;        // the widest water on the way (-1: beyond kNearKm)
     double habitable_km2 = 0.0;  // by any way of life
     double forager_km2 = 0.0;    // by gathering alone
-    double first_year = -1.0;    // lived on since (-1: never)
+    double first_year = -1.0;    // lived on since, by anyone (-1: never)
+    double first_settled_year = -1.0;  // a settled place has stood on it since (-1: never): an established foothold
     bool counts() const { return habitable_km2 >= kLandmassKm2; }
 };
 
@@ -37,6 +39,7 @@ struct Region {  // about 220 km across, whatever the world's resolution (Societ
     double habitable_km2 = 0.0, forager_km2 = 0.0;
     bool counts = false, forager_counts = false;
     double first_year = -1.0;
+    int32_t stands_on = -1;  // the landmass holding most of its habitable land of its own reach
 };
 
 // The land as the first people find it.
@@ -46,6 +49,11 @@ struct Survey {
     std::vector<int32_t> region_index;        // by region: where in `regions`, or -1
     std::vector<std::array<double, 3>> gaps;  // {landmass, landmass, km of water}, within kNearKm, a < b
     double water_between(int32_t a, int32_t b) const;  // -1: more than kNearKm
+    // The theoretical frontier with footholds in these clusters (a flag each): within reach of the homeland
+    // as ever, or standing on a landmass that straits join to a foothold. It asks nothing of anyone's boats.
+    bool open(const Region &r, const std::vector<uint8_t> &clusters) const;
+    bool open(const Landmass &l, const std::vector<uint8_t> &clusters) const;
+    int clusters = 0;
 };
 Survey survey_land(const SocietyWorld &world, int home_cell);
 
@@ -83,6 +91,14 @@ public:
     std::string cultures(const Society &s, const SocietyWorld &world, double year) const;
     std::string supply(const Society &s, const SocietyWorld &world);
     std::string health(const Society &s, const SocietyWorld &world) const;
+    // The theoretical frontier, static and as footholds open it, beside what is inhabited (version 3). A foothold
+    // here is any landmass with a living group on it, a band or camp included: present now, or lived on ever.
+    std::string expansion(const Society &s, const SocietyWorld &world) const;
+    // The footholds a settled place holds, and the frontier they open (version 4): a band or a camp that visits a
+    // landmass opens none of the land beyond its water. Its own section, requested as "established".
+    std::string established(const Society &s, const SocietyWorld &world) const;
+    // What a screening campaign adds to the history, as a JSON object (version 3).
+    std::string screening(const SocietyWorld &world) const;
     // The history so far: milestones, practices, landmasses and the map, as a JSON object.
     std::string history(const Society &s, const SocietyWorld &world) const;
 
@@ -125,6 +141,8 @@ private:
     std::array<Craft, culture::kPractices> crafts_{};
     Counts counts_;
     std::vector<float> founding_km_;
+    std::vector<float> sowing_;  // what a place's fields could feed over its people, at the first look after it sowed
+    double farm_tenth_ = -1.0, farm_nine_tenths_ = -1.0;  // the years that share of all people farmed
     double births_ = 0.0, deaths_ = 0.0, scored_ = -1.0, last_people_ = 0.0, worst_fall_ = 0.0;
     int years_falling_ = 0, years_scored_ = 0;
     double last_new_region_ = 0.0;

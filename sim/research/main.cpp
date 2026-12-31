@@ -2,11 +2,14 @@
 // simulation core, with no Godot. It prints JSON lines: progress while it runs, then the measurements.
 //   societas_research --identity
 //   societas_research --seed 1 --years 100 [--grid-level 6] [--sample-every 25] [--threads 2]
+//       [--sow-people 1.45] [--split-crowding 1]  (research-only rules: people::ResearchRules)
 //       [--metrics population,settlements,technology] [--data game/assets/terrain/worn_land.bin]
 //       [--max-seconds n] [--max-memory-mb n] [--heartbeat]
 //       [--stop-after-s n] [--stop-at-memory-mb n]
 // --metrics also takes exploration, subsistence, cultures, supply and health (sim/research/instruments.h),
-// which add the run's history and a state hash for each sample.
+// which add the run's history and a state hash for each sample; and expansion, which adds the theoretical
+// frontier and the screening figures (protocol 3). established adds the footholds a settled place holds, with
+// expansion (protocol 4).
 // --heartbeat: stop unless a line arrives on stdin at least every 10 s (the worker's dead man's switch).
 // --stop-after-s, --stop-at-memory-mb: past these, stop at once and give the samples taken so far, with
 // "stopped" saying why. The --max- limits end the process and give nothing.
@@ -47,7 +50,7 @@ using namespace societas;
 
 namespace {
 
-constexpr int kProtocolVersion = 2;
+constexpr int kProtocolVersion = 4;  // the newest the runner accepts (protocol.py's VERSION)
 
 struct Options {
     bool identity = false, heartbeat = false;
@@ -55,8 +58,10 @@ struct Options {
     long long max_seconds = 0, max_memory_mb = 0;
     long long stop_after_s = 0, stop_at_memory_mb = 0;
     bool population = false, settlements = false, technology = false;
-    bool exploration = false, subsistence = false, cultures = false, supply = false, health = false;
-    bool instruments() const { return exploration || subsistence || cultures || supply || health; }
+    bool exploration = false, subsistence = false, cultures = false, supply = false, health = false, expansion = false;
+    bool established = false;
+    bool instruments() const { return exploration || subsistence || cultures || supply || health || expansion || established; }
+    people::ResearchRules rules;
     std::string data = "game/assets/terrain/worn_land.bin";
 };
 
@@ -71,6 +76,13 @@ long long whole(const char *flag, const char *text, long long least, long long m
     const long long v = std::strtoll(text, &end, 10);
     if (!*text || *end || v < least || v > most)
         fail(2, std::string(flag) + " takes a whole number from " + std::to_string(least) + " to " + std::to_string(most));
+    return v;
+}
+
+double real(const char *flag, const char *text) {
+    char *end = nullptr;
+    const double v = std::strtod(text, &end);
+    if (!*text || *end || !std::isfinite(v)) fail(2, std::string(flag) + " takes a number");
     return v;
 }
 
@@ -100,6 +112,8 @@ Options parse(int argc, char **argv) {
         else if (flag == "--stop-at-memory-mb") o.stop_at_memory_mb = whole("--stop-at-memory-mb", value, 64, 4096);
         else if (flag == "--metrics") metrics = value;
         else if (flag == "--data") o.data = value;
+        else if (flag == "--sow-people") o.rules.sow_people = real("--sow-people", value);
+        else if (flag == "--split-crowding") o.rules.split_crowding = real("--split-crowding", value);
         else fail(2, "unknown argument: " + flag);
     }
     for (size_t from = 0; from <= metrics.size();) {
@@ -113,10 +127,13 @@ Options parse(int argc, char **argv) {
         else if (name == "cultures") o.cultures = true;
         else if (name == "supply") o.supply = true;
         else if (name == "health") o.health = true;
+        else if (name == "expansion") o.expansion = true;
+        else if (name == "established") o.established = true;
         else fail(2, "unknown metric: " + name);
         from = comma + 1;
     }
     if (!o.identity && (o.seed < 0 || o.years < 1)) fail(2, "--seed and --years are needed");
+    if (!o.rules.valid()) fail(2, "--sow-people takes 1.45 to 12 and --split-crowding 0.1 to 1: nothing else has been studied");
     if (o.sample_every == 0 || o.sample_every > o.years) o.sample_every = std::max(1LL, o.years);
     return o;
 }
@@ -234,6 +251,8 @@ std::string sample(const Simulation &sim, const Options &o, double year, researc
     if (o.cultures) out += "," + more->cultures(s, w, year);
     if (o.supply) out += "," + more->supply(s, w);
     if (o.health) out += "," + more->health(s, w);
+    if (o.expansion) out += "," + more->expansion(s, w);
+    if (o.established) out += "," + more->established(s, w);
     return out + "}";
 }
 
@@ -273,6 +292,7 @@ int main(int argc, char **argv) {
     config.climate_level = static_cast<int>(o.grid_level) - kClimateLevelOffset;
     std::string error;
     if (!sim.create(config, error)) fail(3, "cannot make the world: " + error);
+    if (!sim.society_world_mut().set_research_rules(o.rules)) fail(2, "the simulation refused the research rules");
     sim.apply(Command::of(CommandType::Commit));
     if (!sim.locked()) fail(3, "the world did not reach its first people");
     sim.apply(Command::set_attention(static_cast<int32_t>(Attention::Never)));
@@ -283,7 +303,7 @@ int main(int argc, char **argv) {
     const long long began = now_ms();
     const double world_s = static_cast<double>(began - started) / 1000.0, world_cpu = cpu_seconds();
     std::unique_ptr<research::Instruments> more;
-    std::string samples, hashes, timeline, history, hash;
+    std::string samples, hashes, timeline, history, screening, hash;
     long long reading_ms = 0;  // spent measuring, not simulating
     double sampled = 0.0;
     const auto take = [&](double year) {
@@ -294,6 +314,7 @@ int main(int argc, char **argv) {
         if (more) {
             hashes += (hashes.empty() ? "\"" : ",\"") + hash + "\"";
             history = more->history(sim.society(), sim.society_world());
+            if (o.expansion) screening = more->screening(sim.society_world());
         }
         reading_ms += now_ms() - from;
         if (more)
@@ -342,6 +363,10 @@ int main(int argc, char **argv) {
         std::printf(",\"state_hashes\":[%s],\"history\":%s,\"timeline\":[%s],\"world_s\":%s,\"world_cpu_s\":%s,\"measuring_s\":%s",
                     hashes.c_str(), history.c_str(), timeline.c_str(), number(world_s).c_str(),
                     number(std::round(world_cpu * 100.0) / 100.0).c_str(), number(static_cast<double>(reading_ms) / 1000.0).c_str());
+    // The rules as the world that was run holds them: what was in effect, not what was asked.
+    const people::ResearchRules &effective = sim.society_world().research_rules();
+    std::printf(",\"rules\":{\"sow_people\":%.17g,\"split_crowding\":%.17g}", effective.sow_people, effective.split_crowding);
+    if (o.expansion) std::printf(",\"screening\":%s", screening.c_str());
     if (!stopped.empty()) std::printf(",\"stopped\":\"%s\",\"reached_years\":%s", stopped.c_str(), number(std::floor(year + 1e-6)).c_str());
     std::printf("}\n");
     std::fflush(stdout);

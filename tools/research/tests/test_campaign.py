@@ -206,7 +206,8 @@ class Campaigns(Stationed):
 
     def test_a_units_own_limit_is_a_finding_and_does_not_stop_it(self):
         c = self.declare()
-        with mock.patch.object(self.station, "result", lambda unit, state: {"build": {"runner_sha256": self.sha}}):
+        built = {"build": {"runner_sha256": self.sha, "platform": "fake"}}
+        with mock.patch.object(self.station, "result", lambda unit, state: built):
             for reason, goes_on in (("the runner exited with code 5: societas_research: over the time limit", True),
                                     ("the runner exited with code 6: societas_research: over the memory limit", True),
                                     ("the runner exited with code 1: boom", False)):

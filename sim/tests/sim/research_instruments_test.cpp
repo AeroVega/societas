@@ -8,6 +8,8 @@
 #include "doctest/doctest.h"
 #include "made_up_land.h"
 #include "../../research/instruments.h"
+#include "../../core/src/sim/society_internal.h"
+#include "societas/sim/living.h"
 
 using namespace societas;
 using namespace societas::research;
@@ -35,6 +37,15 @@ Reach reach_at(const Survey &s, const SocietyWorld &w, int cell) {
 }
 
 bool has(const std::string &json, const std::string &part) { return json.find(part) != std::string::npos; }
+
+// The number a figure holds in a JSON block: figure_of(json, "now", "footholds").
+double figure_of(const std::string &json, const char *block, const char *name) {
+    const size_t at = json.find(std::string("\"") + block + "\":{");
+    REQUIRE(at != std::string::npos);
+    const size_t key = json.find(std::string("\"") + name + "\":", at);
+    REQUIRE(key != std::string::npos);
+    return std::stod(json.substr(key + std::string(name).size() + 3));
+}
 
 }  // namespace
 
@@ -106,6 +117,119 @@ TEST_CASE("research: land is reachable by the water before it, whoever has been 
         CHECK(t.landmasses[static_cast<size_t>(cold.landmass(l.at(1950.0, 0.0)))].habitable_km2 == 0.0);
         CHECK(reach_at(t, cold, l.at(2370.0, 0.0)) == Reach::Ocean);
     }
+}
+
+TEST_CASE("research: a foothold opens its own land and the straits beyond it, and moves nothing else") {
+    // The made-up sea, with a second island a strait past the far ocean one.
+    struct FarSea : Sea {
+        FarSea() { island(*this, -3000.0, 500.0, 170.0); }  // a strait from the ocean island, far from all else
+    } l;
+    SocietyWorld w;
+    l.world(w);
+    const int home = l.at(0.0, 0.0), far = l.at(-3000.0, 0.0), beyond = l.at(-3000.0, 500.0);
+    REQUIRE(w.landmass(far) != w.landmass(home));
+    REQUIRE(w.landmass(beyond) != w.landmass(far));
+    const Survey land = survey_land(w, home);
+    const auto &of = [&](int cell) -> const Landmass & { return land.landmasses[static_cast<size_t>(w.landmass(cell))]; };
+    REQUIRE(of(far).reach == Reach::Ocean);
+    REQUIRE(of(beyond).reach == Reach::Ocean);
+    CHECK(of(far).cluster != of(home).cluster);
+    CHECK(of(beyond).cluster == of(far).cluster);                            // a strait joins them
+    CHECK(of(l.at(1950.0, 0.0)).cluster == of(home).cluster);                // and the home's strait islands to home
+    CHECK(of(l.at(2370.0, 0.0)).cluster == of(home).cluster);
+    CHECK(of(l.at(0.0, 2150.0)).cluster != of(home).cluster);                // 250 km is no strait
+
+    Species sp = species_at(l);
+    Society s = farming_society(w, sp);
+    if (s.peoples.empty()) add_people(s, l.home, "Far");
+    s.groups.reserve(4);
+    add_group(s, w, home, 100.0, 1.0);
+    Instruments t(s, w);
+    const auto figure = [&](const std::string &json, const char *block, const char *name) {
+        const size_t at = json.find(std::string("\"") + block + "\":{");
+        const size_t key = json.find(std::string("\"") + name + "\":", at);
+        REQUIRE(at != std::string::npos);
+        REQUIRE(key != std::string::npos);
+        return std::stod(json.substr(key + std::string(name).size() + 3));
+    };
+    const std::string before = t.expansion(s, w), reach_before = t.exploration(s, w, 0.0);
+    const double fixed = figure(before, "fixed", "habitable_km2");
+    CHECK(figure(before, "current", "footholds") == 1);
+    CHECK(figure(before, "current", "habitable_km2") == fixed);
+    CHECK(figure(before, "current", "regions") == figure(before, "fixed", "regions"));
+    CHECK(figure(before, "global", "habitable_km2") > fixed);
+
+    // A daughter settlement across the ocean: its island and the one a strait beyond it open; home reach is as it was.
+    add_group(s, w, far, 50.0, 1.0).parent = s.groups[0].id;
+    t.observe(s, w, 40.0);
+    const std::string after = t.expansion(s, w);
+    CHECK(figure(after, "fixed", "habitable_km2") == fixed);
+    CHECK(figure(after, "fixed", "regions") == figure(before, "fixed", "regions"));
+    CHECK(figure(after, "current", "footholds") == 2);
+    CHECK(figure(after, "current", "habitable_km2") == doctest::Approx(fixed + of(far).habitable_km2 + of(beyond).habitable_km2));
+    CHECK(figure(after, "current", "regions") > figure(before, "current", "regions"));
+    CHECK(figure(after, "inhabited", "landmasses_now") == 2);
+    CHECK(t.counts().crossings == std::array<int, 3>{0, 0, 1});  // the move was what it always was
+    CHECK(has(t.screening(w), "40"));                             // the regions there opened in year 40
+    // The static reach figures are the old ones: nothing about them moved.
+    CHECK(has(t.exploration(s, w, 40.0), "\"strait\":{\"reachable\":2"));
+    CHECK(has(reach_before, "\"strait\":{\"reachable\":2"));
+
+    // The daughter gone: what is held today closes again, what was ever opened does not.
+    s.groups.pop_back();
+    t.observe(s, w, 41.0);
+    const std::string gone = t.expansion(s, w);
+    CHECK(figure(gone, "current", "footholds") == 1);
+    CHECK(figure(gone, "current", "habitable_km2") == fixed);
+    CHECK(figure(gone, "historical", "footholds") == 2);
+    CHECK(figure(gone, "historical", "habitable_km2") == figure(after, "current", "habitable_km2"));
+}
+
+TEST_CASE("research: a band that visits a landmass is present and has lived there, but opens none of it") {
+    struct FarSea : Sea {
+        FarSea() { island(*this, -3000.0, 500.0, 170.0); }
+    } l;
+    SocietyWorld w;
+    l.world(w);
+    const int home = l.at(0.0, 0.0), far = l.at(-3000.0, 0.0);
+    Species sp = species_at(l);
+    Society s = farming_society(w, sp);
+    if (s.peoples.empty()) add_people(s, l.home, "Far");
+    s.groups.reserve(4);
+    add_group(s, w, home, 100.0, 1.0);  // a village at home
+    Instruments t(s, w);
+    t.observe(s, w, 0.0);
+    const std::string only_home = t.established(s, w);
+    CHECK(figure_of(only_home, "now", "footholds") == 1);
+    CHECK(figure_of(only_home, "ever", "footholds") == 1);
+
+    // A band walks over the water to the far island and stays a while: presence and habitation, not a settlement.
+    add_group(s, w, far, 30.0, 1.0).survival.home = Home::Band;
+    t.observe(s, w, 40.0);
+    const std::string visit = t.expansion(s, w);
+    CHECK(figure_of(visit, "current", "footholds") == 2);      // present now
+    CHECK(figure_of(visit, "historical", "footholds") == 2);   // and lived on
+    CHECK(figure_of(visit, "current", "regions") > figure_of(visit, "fixed", "regions"));
+    CHECK(t.established(s, w) == only_home);                   // but no settled place stands there, so nothing opens
+
+    // The band moves on: presence and habitation close or stay as they were; the established figures never move.
+    s.groups.pop_back();
+    t.observe(s, w, 41.0);
+    CHECK(t.established(s, w) == only_home);
+    CHECK(figure_of(t.expansion(s, w), "historical", "footholds") == 2);
+
+    // A daughter village across the ocean: now an established foothold, and it opens the land beyond the water.
+    add_group(s, w, far, 50.0, 1.0).parent = s.groups[0].id;
+    t.observe(s, w, 42.0);
+    const std::string daughter = t.established(s, w);
+    CHECK(figure_of(daughter, "now", "footholds") == 2);
+    CHECK(figure_of(daughter, "ever", "footholds") == 2);
+    CHECK(figure_of(daughter, "now", "regions") > figure_of(only_home, "now", "regions"));
+    CHECK(figure_of(daughter, "ever", "regions") >= figure_of(daughter, "now", "regions"));
+    CHECK(figure_of(daughter, "now", "habitable_km2") > figure_of(only_home, "now", "habitable_km2"));
+    // With no band left, the presence frontier and the established one agree.
+    CHECK(figure_of(daughter, "now", "regions") == figure_of(t.expansion(s, w), "current", "regions"));
+    CHECK(figure_of(daughter, "now", "lived_in") == figure_of(t.expansion(s, w), "current", "lived_in"));
 }
 
 TEST_CASE("research: foundings, crossings, camps and ways of life are counted as they happen") {
@@ -226,4 +350,99 @@ TEST_CASE("research: a craft's chain is cut where it is cut") {
     const std::string all = t.supply(s, w);
     CHECK(has(all, "\"iron\":{\"stops\":{\"in_use\":1}"));
     CHECK(has(all, "\"knows\":null,\"uses\":null"));
+}
+
+// --- The two research rules (people::ResearchRules) --------------------------------------------------
+
+TEST_CASE("research: a world's rules are the game's own unless a research run sets them, and only as far as studied") {
+    const auto game = [](const SocietyWorld &w) {
+        return w.research_rules().sow_people == people::kSowPeople && w.research_rules().split_crowding == people::kSplitCrowding;
+    };
+    CHECK(people::kSowPeople == 1.45);  // the game's balance: a research campaign's control
+    CHECK(people::kSplitCrowding == 1.0);
+
+    WorldConfig config;
+    config.seed = 7;
+    config.use_presets = true;
+    config.grid_level = 5;
+    config.climate_level = 5 - kClimateLevelOffset;
+    std::string error;
+    Simulation sim;
+    REQUIRE(sim.create(config, error));
+    CHECK(game(sim.society_world()));
+    SocietyWorld &w = sim.society_world_mut();
+    for (const auto &[sow, split] : {std::pair<double, double>{1.0, 1.0}, {13.0, 1.0}, {3.0, 0.05}, {3.0, 2.0},
+                                     {std::nan(""), 1.0}, {1.45, std::nan("")}}) {
+        CHECK_FALSE(w.set_research_rules({sow, split}));
+        CHECK(game(w));
+    }
+    CHECK(w.set_research_rules({6.0, 0.25}));
+    sim.apply(Command::of(CommandType::Commit));  // the world is built for its people: the rules stay
+    CHECK(sim.society_world().research_rules().sow_people == 6.0);
+
+    SUBCASE("another simulation beside it is untouched") {
+        Simulation other;
+        REQUIRE(other.create(config, error));
+        CHECK(game(other.society_world()));
+    }
+    SUBCASE("a save carries none of it, and loading or making a world starts again from the game's own") {
+        std::vector<uint8_t> saved = sim.save();
+        REQUIRE(sim.load(saved.data(), saved.size(), error));
+        CHECK(game(sim.society_world()));
+        REQUIRE(sim.society_world_mut().set_research_rules({12.0, 0.1}));
+        REQUIRE(sim.create(config, error));
+        CHECK(game(sim.society_world()));
+    }
+}
+
+TEST_CASE("research: the sowing rule asks the fields to feed the run's number of times the people") {
+    Land l;
+    const int cell = l.at(0.0, 0.0);
+    for (const double bar : {1.45, 3.0, 6.0, 12.0}) {
+        CAPTURE(bar);
+        SocietyWorld w;
+        l.world(w);
+        REQUIRE(w.set_research_rules({bar, 1.0}));
+        Species sp = species_at(l);
+        Society s = farming_society(w, sp);
+        if (s.peoples.empty()) add_people(s, l.home, "Far");
+        add_group(s, w, cell, 100.0, 1.0);
+        Group &g = s.groups[0];
+        g.way = Way::Foraging;
+        g.survival.home = Home::Village;
+        g.survival.wintered = true;
+        const LandYield &y = w.land(cell);
+        const double fields = y.fields * living::field_factor(w, g, cell) + y.floodplain * living::flood_factor(w, g, cell);
+        g.population = fields / 5.0;  // their fields would feed them five times over
+        g.stores = g.population;
+        REQUIRE(fields > 0.7 * y.forage);  // (the other bar, against wild food, is not the one in question)
+        detail::Ctx x{s, w, sp, {}, 100.0};
+        detail::survival_finish(x, g, y, SeasonWeather{}, 3);
+        CHECK((g.way == Way::Farming) == (bar < 5.0));
+    }
+}
+
+TEST_CASE("research: the split bar moves when a village sends settlers out, and not when it takes a field") {
+    Land l;
+    const int cell = l.at(0.0, 0.0);
+    for (const double bar : {1.0, 0.25}) {
+        CAPTURE(bar);
+        SocietyWorld w;
+        l.world(w);
+        REQUIRE(w.set_research_rules({1.45, bar}));
+        Species sp = species_at(l);
+        Society s = farming_society(w, sp);
+        if (s.peoples.empty()) add_people(s, l.home, "Far");
+        add_group(s, w, cell, 100.0, 2.0);
+        Group &g = s.groups[0];
+        g.way = Way::Farming;
+        g.survival.home = Home::Village;
+        while (detail::crowding(w, g) < 0.5) g.population *= 1.05;  // half full
+        g.stores = 2.0 * g.population;
+        detail::Ctx x{s, w, sp, {}, 100.0};
+        detail::yearly_settlements(x);  // a half-full place takes no field, whatever the split bar
+        CHECK(s.groups[0].extent.empty());
+        run(s, w, sp, 2.0);
+        CHECK((s.groups.size() > 1) == (bar < 0.5));
+    }
 }

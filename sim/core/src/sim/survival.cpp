@@ -294,7 +294,7 @@ void survival_finish(Ctx &x, Group &g, const LandYield &y, const SeasonWeather &
                                                                     (1.0 + culture::kMilk * g.culture.use[culture::kMilkFelt])
                                                               : 1.0);
     const double forage_bar = wild_way ? forage * 1.5 : y.forage * 0.7;
-    if (grain > std::max(n * 1.45, forage_bar) && grain > herd_food &&
+    if (grain > std::max(n * x.world.research_rules().sow_people, forage_bar) && grain > herd_food &&
         y.rain_mm * w.rain + (y.river ? 160.0 : 0.0) >= people::kDryFarmMinMm && invest(g, 0.035, 0.24)) {
         tame(x, g, crop, wild_crop, nullptr);
         g.way = Way::Farming;

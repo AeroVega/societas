@@ -382,6 +382,13 @@ public:
     // The same world as build() with these salt cells.
     void set_salt(const std::vector<int32_t> &salt_cells);
     bool ready() const { return grid_ != nullptr; }
+    // Research only (people::ResearchRules): false, and nothing changes, for values outside the studied range.
+    bool set_research_rules(const people::ResearchRules &rules) {
+        if (!rules.valid()) return false;
+        rules_ = rules;
+        return true;
+    }
+    const people::ResearchRules &research_rules() const { return rules_; }
     // Unique to each build, across every simulation in the process: views
     // derived from this world key on it, so a rebuilt or different world is
     // never mistaken for the one they were made from.
@@ -623,6 +630,7 @@ public:
                                                              const std::vector<int32_t> &cells);
 
 private:
+    people::ResearchRules rules_;  // the game's own, unless a research run says otherwise
     std::shared_ptr<const HexGrid> wind_grid_;
     std::vector<float> wind_speed_;
     std::vector<std::pair<int32_t, SourceEdit>> sources_;
