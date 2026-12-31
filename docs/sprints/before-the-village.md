@@ -4,6 +4,28 @@ Is it early permanent settlement, and not farming itself, that keeps early peopl
 
 The criteria were written before any run: [the declaration](../../tools/research/campaigns/village-6.txt), sealed inside every campaign's manifest.
 
+## Findings
+
+**No. Keeping people mobile for longer did not spread them, and no arm passes.** Not one of the six level 6 worlds or the two level 8 worlds shows the declared signal in any arm. Nothing goes on to more seeds and nothing is adopted. The runs point instead to how seldom a group founds another, which this study did not set out to test.
+
+**A, rounds: refuted as the bottleneck, as far as this rule tests it.** It did what it was meant to: at level 6, 34 to 52% of the first 25 years was lived on the move or in camps, against 5 to 7% in the control. Half of food became grain later in five worlds of six, by 15 to 93 years. Not one more region was lived in before grain on any seed. Seed 9 is the plainest: grain in year 97 and not 4, and the same three regions. By year 500 four worlds of six had less land than their control (median 8 fewer). A band that stays mobile is still one band.
+
+**B, fission: a small early gain, a large late one, and it does not carry over.** At level 6 it added one or two regions before grain on five seeds of six, where the signal asks for five. By year 500 it had a median of 23.5 more regions, nearly all of it after farming. At level 8, the game's own size, it added none before grain on either seed; by year 500 one world had 2 more and the other 10 fewer.
+
+**Together: no better than B alone.** The regions before grain show no interaction, and those by year 200 no consistent one. In the first 25 years the two together kept people no more mobile than the control. Each founding band parts at once, and its halves are then small enough for the fishing ground they stand on to feed all year, so both settle by A's own rule. B undoes A.
+
+**What the runs point to.** In the control, three of the six level 6 worlds and both level 8 worlds still have only their three founding groups at year 100, with 2,300 to 2,900 people in them. In those worlds villages found nobody, because a village sends settlers only when it is full. B adds three groups in the first years and then stops as well: its bands have become villages. This was seen after the runs and tested by none of them.
+
+**Recommendation.** If one mechanism deserves another study, it is division, not settlement: what makes a group, settled or not, found another long before it is full, and go on doing so. [Phase 4](farming-migration-screening.md) shows that a lower split bar is not that by itself: it spread farming villages sooner, not people before farming. Try it at level 8 from the start, because the coarse screen overstated B here as it did a migration change in Phase 4. Drop A as a cure for narrow spread; whether seasonal rounds are worth having for their own sake is another question. Phase 9 stays paused.
+
+### How sure this is
+
+- **A is a fair test of settling later, not of a world without early villages.** Every arm still has a village in year 2, because the founders start beside rich fishing. At level 8 A kept only 19 and 29% of the first 25 years mobile.
+- **A and B together do not test lasting mobility with division**, since B's halves settle at once. That combination remains untested.
+- Six coarse worlds and two fine ones. The absence of a signal is clear (the best of 24 paired runs added 2 regions before grain, against 5 needed); the sizes of the late effects are not.
+- **A has a health failure.** Level 8 seed 7 lost 22% of its people between two samples and recovered; by the declared rule that is collapse, and would have stopped A alone. On level 6 seed 1 its worst year was 6.7 points worse than the control's. No arm fell under a quarter of its control's people, so Phase 5's veto would have changed nothing.
+- No sign of a sea barrier: under B, no band that found no land had good land just across the water. The game's own planet has narrow homelands (seed 7 can reach 5 regions on foot and by straits), so this is about these bands' 12 days on foot, not about crossing.
+
 ## How the game does it now
 
 Read from the source at `4c32aba2`, the commit Phase 5 was merged as.
@@ -76,3 +98,31 @@ Unchanged in every arm: sowing at 1.45, village splits at 1.0, no plots, world g
 - A group chooses by food, water, shelter and work done. Kin, trade and safety do not enter.
 - Bands that part do not come together again except by the engine's own rules.
 - **Saves.** The switches, the camps a band remembers and the ledger are never saved. A world loaded from a save has the game's rules, whatever it was made with. What followed from the rules (who lives where, what they hold) is ordinary state and stays. Research runs always start from the seed.
+
+## Reproduction
+
+Runner commit `ddd829ea750f8e982b095c20ef72eaba9b77f1d3` on both machines. From the repository root:
+
+```
+python tools/research/campaign.py --queue <store>/phase6/tachi keep-build tachi-worker.tar.gz ddd829ea750f8e982b095c20ef72eaba9b77f1d3
+python tools/research/campaign.py --queue <store>/phase6/tachi deploy ddd829ea750f8e982b095c20ef72eaba9b77f1d3
+python tools/research/campaign.py --queue <store>/phase6/laconia keep-local ddd829ea750f8e982b095c20ef72eaba9b77f1d3
+python tools/research/before_village.py declare guard screen pilot
+python tools/research/before_village.py dispatch pilot     (Laconia)
+python tools/research/before_village.py dispatch guard     (Tachi, then the screen)
+python tools/research/before_village.py dispatch screen
+python tools/research/before_village.py verify guard screen pilot
+python tools/research/before_village.py judge
+python tools/research/village_report.py
+```
+
+`<store>` is `%LOCALAPPDATA%\societas\research-queue`. `keep-local` needs a clean checkout of that commit with the runner built from it. A finished panel refuses to run again. One run by hand: `societas_research --data game/assets/terrain/worn_land.bin --seed 9 --years 500 --sample-every 25 --grid-level 6 --metrics population,...,mobility --rounds 1 --fission 0`.
+
+## Evidence
+
+The report, `paired.csv` and `results.json` are in `phase6` under the research store, with both queues.
+
+- **Controls.** The unmodified control repeated Phase 5's state hashes at 126 of 126 checkpoints on Tachi and 42 of 42 on Laconia. The guarded repeat equals the screen's control in every measurement.
+- **Unchanged default.** The last runner and one built from `4c32aba2` gave the same hashes and the same earlier figures over 500 years on level 6 seeds 1 and 13 and level 8 seed 7.
+- **Order.** Laconia's pilot ran while the Linux worker was being built, before Tachi's guarded repeat, at Connie's instruction. The declaration names it as running beside the screen; no criterion depends on it.
+- **Withdrawn before any run.** Two earlier declarations of the pilot, on `bc498c49` and `3c5f06d5`, are kept under `phase6/withdrawn`. CI's Linux history showed that the yearly land figures and the seasonal ledger counted different regions (8 against 7). The kinds of stay now cover exactly the regions ever lived in, and those seen only between two yearly looks are counted apart. The rules and the declaration did not change between the three.

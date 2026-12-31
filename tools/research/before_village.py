@@ -15,7 +15,7 @@ import protocol
 import research
 import screening
 
-BUILD = "0" * 40
+BUILD = "ddd829ea750f8e982b095c20ef72eaba9b77f1d3"
 BASE = "4c32aba22b33dc3fd388f52aec148f49950ff1a2"
 ARMS = {"control": (0, 0), "rounds": (1, 0), "fission": (0, 1), "both": (1, 1)}
 FAMILIAR = list(range(101, 125))
@@ -232,7 +232,7 @@ def effects(panel, measure):
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument("action", choices=["declare", "dispatch", "verify", "judge"])
-    parser.add_argument("stages", nargs="*", choices=list(PANELS), default=[])
+    parser.add_argument("stages", nargs="*", metavar="panel", help=", ".join(PANELS))
     args = parser.parse_args()
     done = set()
     if args.action == "judge":

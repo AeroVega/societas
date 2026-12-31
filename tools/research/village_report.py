@@ -207,12 +207,12 @@ def verdicts(judged):
     rows = []
     for d in judged:
         m = d["medians"]
-        rows.append([SAY[d["arm"]], f'{d["signals"]} of 6', f'{m["before_grain"]:+.3g}', f'{m["regions_200"]:+.3g}', f'{m["regions_500"]:+.3g}',
+        rows.append([SAY[d["arm"]], ("advances" if d["advances"] else "stops") + (f', same as {SAY[d["same_as"]]}' if d["same_as"] else ""),
+                     f'{d["signals"]} of 6', f'{m["before_grain"]:+.3g}', f'{m["regions_200"]:+.3g}', f'{m["regions_500"]:+.3g}',
                      f'{m["lasting_500"]:+.3g}', f'{d["healthy"]} of 6', d["collapse"], f'{m["people_ratio"]:.2f}',
-                     "yes" if d["transfers"] else "no", "yes" if d["phase5_veto"] else "no",
-                     ("advances" if d["advances"] else "stops") + (f', same as {SAY[d["same_as"]]}' if d["same_as"] else "")])
-    return f.table(["Arm", "Seeds with the signal", "Regions before grain", "Regions by 200", "Regions by 500", "Lasting regions", "Healthy seeds",
-                    "Collapses, both panels", "People, × control", "Pilot agrees", "Phase 5's veto", "Outcome"], rows, range(1, 11))
+                     "yes" if d["transfers"] else "no", "yes" if d["phase5_veto"] else "no"])
+    return f.table(["Arm", "Outcome", "Seeds with the signal", "Regions before grain", "Regions by 200", "Regions by 500", "Lasting regions", "Healthy seeds",
+                    "Collapses, both panels", "People, × control", "Pilot agrees", "Phase 5's veto"], rows, range(2, 12))
 
 
 def pair_table(p):
@@ -340,10 +340,11 @@ def provenance(panels, matched):
             r = row["result"]
             units.append([r["work_unit_id"], r["duration_s"], r["resources"]["cpu_s"], r["resources"]["max_temperature_c"],
                           Raw(f'<code>{r["metrics"]["state_hash"]}</code>'), Raw(f'<code>{r["checksum"]}</code>')])
-    both = min(clocks["screen"][1], clocks["pilot"][1]) - max(clocks["screen"][0], clocks["pilot"][0])
     builds = [[b["platform"], b["compiler"], Raw(f'<code>{b["files"]["societas_research"]}</code>'), b["source"]]
               for b in {p.c["build"]["platform"]: p.c["build"] for p in panels}.values()]
-    return (f"<p>Every run reached year 500. The screen and the pilot ran at the same time for {both:.0f} seconds. The two machines differ in "
+    order = ("Laconia ran the pilot while the matching Linux worker was still being built, before Tachi's guarded repeat and screen."
+             if clocks["pilot"][1] <= clocks["screen"][0] else "The pilot and the screen overlapped.")
+    return (f"<p>Every run reached year 500. {order} The two machines differ in "
             "compiler, system and, for the pilot, resolution, so a difference between them has no single cause.</p>"
             + f.table(["Campaign", "Worker", "Level", "Runs", "World-years", "Elapsed s", "Processor s", "Peak MB", "Hottest °C",
                        "Control hashes equal to Phase 5's", "Manifest SHA-256"], rows, range(2, 10))
@@ -387,7 +388,7 @@ def render(panels, judged, matched, doc):
     by = {p.stage: p for p in panels}
     page = ['<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">',
             f"<title>Societas: Before the Village</title><style>{STYLE}</style></head><body><p class=\"soft\">Societas research station, Phase 6</p>",
-            "<h1>What keeps early peoples close to home?</h1>", f'<div class="answer">{markdown(section(doc, "Findings"))}</div>',
+            "<h1>Do early villages keep peoples close to home?</h1>", f'<div class="answer">{markdown(section(doc, "Findings"))}</div>',
             "<h2>Against the rules declared before the runs</h2>", verdicts(judged),
             '<p class="soft">Differences are medians over the six screen seeds, each against its own control. '
             "The signal needs 5 more regions before grain, twice the control's, and 2 more by year 200. "

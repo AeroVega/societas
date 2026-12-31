@@ -336,4 +336,4 @@ CI runs them on Windows and Linux, with stand-in sensors. The guard and the syst
 
 ## Next
 
-Connie reviews [the gradual agriculture study](sprints/gradual-agriculture.md). No candidate is adopted. Phase 9 and mobile-band fission remain paused.
+Connie reviews [Before the Village](sprints/before-the-village.md): settling later did not spread people, and no arm passed. No rule is adopted, seeds 2001 to 2012 are unused, and Phase 9 remains paused.
