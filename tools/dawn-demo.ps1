@@ -4,6 +4,8 @@
 #   tools/dawn-demo.ps1 -World <name> [-Year 0]      the experimental model, from its first people or a later year
 #   tools/dawn-demo.ps1 -World <name> -Control       the game's own rules, same planet, same first people
 #   tools/dawn-demo.ps1 -Seed <n> ...                any other seed
+#   tools/dawn-demo.ps1 -World <name> -Year 200 -Shots <folder> [-Advance 25,25]   pictures of both, instead of playing;
+#                                                    -Advance then plays the last one on, in years, and takes it again
 # The first opening of a world makes it (about 20 s for year 0, up to a few minutes for a late year) and keeps it in
 # build/dawn-demo. Your saves and settings are not touched: a run like this has files of its own.
 param(
@@ -12,7 +14,9 @@ param(
     [ValidateRange(0, 1000)][int]$Year = 0,
     [switch]$Control,
     [switch]$NoBuild,
-    [switch]$MakeOnly)
+    [switch]$MakeOnly,
+    [string]$Shots = "",
+    [string]$Advance = "")
 $ErrorActionPreference = "Stop"
 . "$PSScriptRoot\common.ps1"
 $root = Get-RepoRoot
@@ -33,18 +37,45 @@ $folder = Join-Path $root "build\dawn-demo"
 New-Item -ItemType Directory -Force $folder | Out-Null
 # Named by the runner's own commit too, so that a world made by an older build is not opened by mistake.
 $commit = ((& $runner --identity) | ConvertFrom-Json).commit.Substring(0, 8)
-$kind = if ($Control) { "game" } else { "experiment" }
-$save = Join-Path $folder "seed$Seed-$kind-year$Year-$commit.societas"
-if (-not (Test-Path $save)) {
-    Write-Host "Making seed $Seed ($kind) up to year $Year..."
-    $arguments = @("--seed", $Seed, "--years", [Math]::Max($Year, 1), "--sample-every", 500, "--grid-level", 8, "--threads", 2, "--metrics",
-        "population,early", "--data", (Join-Path $root "game\assets\terrain\worn_land.bin"), $(if ($Year -eq 0) { "--save-start" } else { "--save-end" }), "$save.part")
-    if (-not $Control) { $arguments += @("--dawn", "all") }
-    & $runner @arguments | Out-Null
-    if ($LASTEXITCODE -ne 0) { throw "the runner failed ($LASTEXITCODE)" }
-    Move-Item "$save.part" $save
+
+function Get-World([bool]$Experimental) {
+    $kind = if ($Experimental) { "experiment" } else { "game" }
+    $save = Join-Path $folder "seed$Seed-$kind-year$Year-$commit.societas"
+    if (-not (Test-Path $save)) {
+        Write-Host "Making seed $Seed ($kind) up to year $Year..."
+        $arguments = @("--seed", $Seed, "--years", [Math]::Max($Year, 1), "--sample-every", 500, "--grid-level", 8, "--threads", 2,
+            "--metrics", "population,early", "--data", (Join-Path $root "game\assets\terrain\worn_land.bin"),
+            $(if ($Year -eq 0) { "--save-start" } else { "--save-end" }), "$save.part")
+        if ($Experimental) { $arguments += @("--dawn", "all") }
+        & $runner @arguments | Out-Null
+        if ($LASTEXITCODE -ne 0) { throw "the runner failed ($LASTEXITCODE)" }
+        Move-Item "$save.part" $save
+    }
+    return $save
 }
+
+$game = Join-Path $root "game"
+if ($Shots) {
+    $out = [System.IO.Path]::GetFullPath([System.IO.Path]::Combine($root, $Shots))
+    New-Item -ItemType Directory -Force $out | Out-Null
+    $name = if ($World) { $World } else { "seed$Seed" }
+    $saves = "${name}:$(Get-World $true)"
+    if (-not $Advance) { $saves += ",${name}-game:$(Get-World $false)" }
+    & (Get-GodotPath) --headless --path $game --import 2>&1 | Out-Null
+    $code = Invoke-WithGpuLock -Label "dawn-demo shots" -Body {
+        $arguments = @("--path", "`"$game`"", "--resolution", "1920x1080", "--", "`"--dawn-shots=$out`"", "`"--saves=$saves`"")
+        if ($Advance) { $arguments += "--advance=$Advance" }
+        $p = Start-Process -FilePath (Get-GodotPath) -PassThru -NoNewWindow -ArgumentList $arguments -RedirectStandardOutput "$out\$name.log" -RedirectStandardError "$out\$name.log.err"
+        $null = $p.Handle      # keeps the exit code readable
+        if (-not $p.WaitForExit(600000)) { $p.Kill(); throw "The capture ran past 10 minutes: see $out\$name.log" }
+        return $p.ExitCode
+    }
+    Get-Content "$out\$name.log" | Select-String "^(saved|DAWN)"
+    Get-Content "$out\$name.log.err" | Select-String "SCRIPT ERROR" -Context 0, 2 | Select-Object -First 5
+    exit $code
+}
+$save = Get-World (-not $Control)
 Write-Host $save
 if ($MakeOnly) { exit 0 }
-& (Get-GodotPath) --headless --path (Join-Path $root "game") --import 2>&1 | Out-Null
-Start-Process -FilePath (Get-GodotPath -Windowed) -ArgumentList @("--path", "`"$(Join-Path $root 'game')`"", "--", "`"--open=$save`"", "--chronicles")
+& (Get-GodotPath) --headless --path $game --import 2>&1 | Out-Null
+Start-Process -FilePath (Get-GodotPath -Windowed) -ArgumentList @("--path", "`"$game`"", "--", "`"--open=$save`"", "--chronicles", "--look-group=0")

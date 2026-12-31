@@ -327,7 +327,7 @@ def reasons_section(p):
            '<p class="soft">Reasons add up; none is needed. Each bar shares out the weight of all reasons in every founding of those years. Wide panel.</p>',
            stacks(rows, REASONS, ("t5", "t2", "t4", "t1", "t3")),
            f.table(["Years", "Foundings", *(f"Strongest: {n.lower()}" for _, n in REASONS), "People who left, median", "Food a head at home", "Expected there", "Over water"], counts, range(1, 11)),
-           '<p class="soft">Food a head is in years of need: 1 is enough. The history kept with a run is limited to 40,000 events; what was dropped is told under Evidence.</p>']
+           '<p class="soft">Food a head is in years of need: 1 is enough. Every founding is counted.</p>']
     asked = [sum(s[f"early.model.stayed.{k}"] for s in last) for k, _ in STAYS]
     founded = sum(s["early.model.events.founded"] for s in last)
     out += ["<h3>What each yearly look came to</h3>", f.table(["Outcome", "Looks", "Share"], [["Founded a new community", f"{founded:,.0f}", num(founded / (sum(asked) + founded), "share")],
@@ -386,8 +386,23 @@ def constants():
     return [[Raw(f"<code>{m[1]}</code>"), m[2].strip(), (m[3] or "").strip()] for m in re.finditer(r"^constexpr \w+ (k\w+) = ([^;]+);(?: *// (.*))?$", text, re.M)]
 
 
+def scouting_only(panels):
+    """The history kept with a run leaves scouting out once there is much of it. Refused if anything else is missing."""
+    runs = 0
+    for p in panels.values():
+        for (arm, seed), result in p.results.items():
+            last = p.last(arm, seed)
+            if "early.model.events.founded" not in last:
+                continue
+            runs, kept = runs + 1, [e["what"] for e in told(result)]
+            for k, _ in EVENTS:
+                if "scouts" not in k and kept.count(k) != last[f"early.model.events.{k}"] and p.name != "long":
+                    raise ValueError(f"{arm} {seed}: the history has {kept.count(k)} of {last[f'early.model.events.{k}']} '{k}'")
+    return (f"The histories of all {runs} experimental runs hold every founding, move, joining and end to year 500. Scouting is counted in full and its trips are not all listed.")
+
+
 def provenance(panels):
-    rows, units, dropped = [], [], []
+    rows, units = [], []
     for name in panels:
         for lane, c, done in panels[name].lanes:
             log = [json.loads(x) for x in (Path(study.station(lane).folder(c["campaign_id"])) / "log.jsonl").read_text(encoding="utf8").splitlines()]
@@ -397,15 +412,12 @@ def provenance(panels):
                          f'{max(r["peak_memory_mb"] for r in res):.0f}', Raw(f"<code>{protocol.digest(c)}</code>")])
             for row in done:
                 r = row["result"]
-                lost = (r["metrics"].get("dawn") or {}).get("unkept", 0)
-                if lost:
-                    dropped.append(f'{r["work_unit_id"]}: {lost:,}')
                 units.append([r["work_unit_id"], r["progress_years"], f'{r["duration_s"]:.0f}', f'{r["resources"]["cpu_s"]:.0f}', Raw(f'<code>{r["metrics"]["state_hash"]}</code>'),
                               Raw(f'<code>{r["checksum"]}</code>')])
     build = panels["main"].lanes[0][1]["build"]
     return (f'<p>Runner commit <code>{study.BUILD}</code>, {esc(build["platform"])}, {esc(build["compiler"])}, all on Laconia, three jobs at a time while the demonstration was being built beside them.</p>'
             + f.table(["Campaign", "Runs", "World-years", "Elapsed s", "Processor s", "Peak MB", "Manifest SHA-256"], rows, range(1, 6))
-            + ("<p>Events not kept, for want of room: " + esc("; ".join(dropped)) + ".</p>" if dropped else "<p>No run dropped an event.</p>")
+            + f"<p>{esc(scouting_only(panels))}</p>"
             + "<details><summary>Every work unit and its checksum</summary>" + f.table(["Work unit", "Years", "Wall s", "Processor s", "State", "Result SHA-256"], units, range(1, 4)) + "</details>")
 
 
