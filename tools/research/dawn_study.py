@@ -17,7 +17,7 @@ import protocol
 import research
 import screening
 
-BUILD = "95322a243bff6fa85ed36e4cc7a65704c8243aea"
+BUILD = "2c16f44b8fcf75db90a582b9798b7a2d35286dbf"
 BASE = "f77eeb648cfdc4dfb262c01ec4b21c8a018b3c61"
 PLATFORM = "windows-x86_64"
 ARMS = {"control": "none", "ground": "ground", "branch": "ground+branch", "gradual": "ground+gradual", "all": "all"}
