@@ -156,10 +156,17 @@ class Stage:
         self.counts, wrong = station.verify(self.c)
         if wrong:
             raise research.Refused("the evidence does not check out: " + "; ".join(wrong[:5]))
+        if not os.path.exists(os.path.join(station.folder(campaign_id), "seal.json")):
+            raise research.Refused(f"{campaign_id} is not sealed: its results are not judged until they are")
         self.rows = station.rows(self.c)
         self.grid, self.platform = self.c["arms"][0]["grid_level"], self.c["build"]["platform"]
+        if any(a["grid_level"] != self.grid for a in self.c["arms"]):
+            raise research.Refused(f"{campaign_id} mixes resolutions: its arms cannot be compared")
         self.overrides = {a["name"]: a["overrides"] for a in self.c["arms"]}
-        self.control = next(n for n, o in self.overrides.items() if o == protocol.CONTROL)
+        controls = [n for n, o in self.overrides.items() if o == protocol.CONTROL]
+        if len(controls) != 1:
+            raise research.Refused(f"{campaign_id} needs exactly one arm with the game's own rules, not {len(controls)}")
+        self.control = controls[0]
         self.results = {(r["arm"], r["unit"]["seed"]): r for r in self.rows}
         self.values = {name: {} for name in self.overrides}
         for (arm, seed), row in self.results.items():
@@ -271,10 +278,48 @@ def configurations(judged, control):
     return stands
 
 
+# The selection rules, by version: predeclared as "selection": {"version": n} in the screen's own manifest, and
+# version 1 when none is declared. Version 1 is the screen-1 rules, judged as written: it reads state hashes. Version
+# 2 is for campaigns declared later. It reads measured outcomes, and no guardrail may waive a collapse.
+OUTCOME_MEASURES = tuple(m for m in MEASURES if m not in ("cpu_s", "memory_mb"))
+
+
+def selection_version(predeclared):
+    version = (predeclared.get("selection") or {}).get("version", 1)
+    if version not in (1, 2):
+        raise protocol.Invalid(f"selection version {version!r} is not one this funnel knows")
+    return version
+
+
+def same_outcome(stage, a, b):
+    """Whether two arms measure the same outcome on every seed of the panel, to the precision the page shows (a
+    share to 0.05 points, anything else exactly). Their state hashes may differ."""
+    if set(stage.values[a]) != set(stage.values[b]):
+        return False
+    for seed in stage.values[a]:
+        for m in OUTCOME_MEASURES:
+            x, y = stage.values[a][seed][m], stage.values[b][seed][m]
+            if (x is None) != (y is None) or (x is not None and abs(x - y) > (0.0005 if MEASURES[m][1] == "share" else 0.0)):
+                return False
+    return True
+
+
+def outcome_configurations(stage, judged):
+    """{arm: the arm that stands for its outcome}. An arm that repeats an earlier arm's outcome on every seed is a
+    duplicate of it and is reported as one. Nothing is dropped: each arm stays in the funnel's table."""
+    stands, reps = {}, []
+    for name in sorted(judged, key=lambda n: (n != stage.control, nearness(judged[n]["overrides"]))):
+        rep = next((r for r in reps if same_outcome(stage, r, name)), None)
+        if rep is None:
+            reps.append(name)
+        stands[name] = rep or name
+    return stands
+
+
 def choose(stage, predeclared):
     """The shortlist and the contrast, each with why."""
     judged = judge(stage, predeclared)
-    stands = configurations(judged, stage.control)
+    stands = configurations(judged, stage.control) if selection_version(predeclared) == 1 else outcome_configurations(stage, judged)
     distinct = [n for n in judged if stands[n] == n and n != stage.control]
     th = predeclared["thresholds"]
 
@@ -332,28 +377,38 @@ def moved(screen, predeclared, arm):
     return [r["id"] for r in predeclared["primary"] if (judged[r["id"]]["gain"] or 0) >= r["threshold"] - 1e-12]
 
 
+def collapsed(stage, arm, predeclared):
+    """The seeds where an arm ends below the collapse ratio of its control's people."""
+    return guardrails(stage, arm, guard_limits(predeclared), predeclared["thresholds"]["collapse_population_ratio"])[1]
+
+
 def graduate(screen, retest, laconia, shortlist, predeclared):
-    """Stage A and B per shortlisted arm: 80% and 5 of 6 seeds within the guardrails; 16 of 24 and 4 of 6 better."""
+    """Stage A and B per shortlisted arm: 80% and 5 of 6 seeds within the guardrails; 16 of 24 and 4 of 6 better.
+    Under selection version 2, a collapse in either stage also fails the arm, whatever the guardrails' share."""
     out = {}
     for arm in shortlist:
         guard_a, guard_b = guard_share(retest, arm, predeclared), guard_share(laconia, arm, predeclared)
         by = {k: {"a": repeats(screen, retest, arm, k, 16, predeclared), "b": repeats(screen, laconia, arm, k, 4, predeclared)}
               for k in moved(screen, predeclared, arm)}
         passed = [k for k, v in by.items() if v["a"]["repeats"] and v["b"]["repeats"]]
-        out[arm] = {"guard_a": guard_a, "guard_b": guard_b, "measures": by, "graduates_on": passed,
-                    "graduates": bool(passed) and guard_a[0] >= 0.8 * guard_a[1] and guard_b[0] >= 5}
+        graduates = bool(passed) and guard_a[0] >= 0.8 * guard_a[1] and guard_b[0] >= 5
+        if selection_version(predeclared) == 2:
+            graduates = graduates and not collapsed(retest, arm, predeclared) and not collapsed(laconia, arm, predeclared)
+        out[arm] = {"guard_a": guard_a, "guard_b": guard_b, "measures": by, "graduates_on": passed, "graduates": graduates}
     return out
 
 
 def transfer(screen, full, graduated, predeclared):
-    """Stage C: whether what an arm graduated on holds on the game's own planet."""
+    """Stage C: whether what an arm graduated on holds on the game's own planet. Under selection version 2, a
+    collapse there fails every measure."""
     out = {}
     for arm, g in graduated.items():
         if not g["graduates"]:
             continue
         guard = guard_share(full, arm, predeclared)
+        held = selection_version(predeclared) == 2 and bool(collapsed(full, arm, predeclared))
         by = {k: repeats(screen, full, arm, k, 4, predeclared) for k in g["graduates_on"]}
-        out[arm] = {"guard": guard, "measures": by, "transfers": {k: v["repeats"] and guard[0] >= 5 for k, v in by.items()}}
+        out[arm] = {"guard": guard, "measures": by, "transfers": {k: v["repeats"] and guard[0] >= 5 and not held for k, v in by.items()}}
     return out
 
 
@@ -398,6 +453,47 @@ def reference(stage):
     return matched, compared
 
 
+# --- The stages --------------------------------------------------------------------------------------
+
+# Each stage after the screen, with what its own rules say of it. A campaign fills a stage only if its manifest is
+# the plan those rules produce for that stage; the argument it was given says nothing.
+STAGE_RULE = {"retest": "stage_a", "laconia": "stage_b", "full": "stage_c"}
+STAGE_GRID = {"retest": 6, "laconia": 6, "full": 8}
+STAGE_PLATFORM = {"retest": campaign.LINUX, "laconia": "windows-x86_64", "full": "windows-x86_64"}
+HORIZON_YEARS, SAMPLE_EVERY_YEARS = 500, 25
+
+
+def panel_of(seeds):
+    """A seed panel as declared (a list, or {from, count}) and as a manifest holds it: the list."""
+    return list(range(seeds["from"], seeds["from"] + seeds["count"])) if isinstance(seeds, dict) else list(seeds)
+
+
+def declared_fields(plan):
+    """What a stage's manifest holds of its plan, as declare writes it: seeds and arms expanded."""
+    panel = panel_of(plan["seeds"]["panel"])
+    out = {k: plan[k] for k in ("campaign_id", "question", "design_direction", "world", "limits", "predeclared",
+                                "control_reference", "targets", "earlier_evidence", "stop_rules", "notes")}
+    out["seeds"] = {"panel": panel}
+    out["arms"] = [{**arm, "repeat": arm.get("repeat", 1), "seeds": panel} for arm in plan["arms"]]
+    return out
+
+
+def declared_as(stage, key, screen, plan):
+    """Raises unless `stage` is the campaign the screen's rules declare for `key`: the same plan, arms, overrides,
+    grid, seeds, horizon, limits and text, on the platform that stage runs on, and built from the screen's own
+    simulation rules. (A platform may need its own binary; the source and the rules are the same.)"""
+    if stage.c["build"]["platform"] != STAGE_PLATFORM[key]:
+        raise research.Refused(f"{stage.id} runs on {stage.c['build']['platform']}; stage {key} runs on {STAGE_PLATFORM[key]}")
+    frozen = ("commit", "objects")
+    if {k: stage.c["rules"][k] for k in frozen} != {k: screen.c["rules"][k] for k in frozen} \
+            or stage.c["build"]["commit"] != screen.c["build"]["commit"]:
+        raise research.Refused(f"{stage.id} was built from other simulation rules than {screen.id}")
+    want = declared_fields(plan)
+    differ = [k for k in want if stage.c.get(k) != want[k]]
+    if differ:
+        raise research.Refused(f"{stage.id} is not stage {key} of {screen.id} as its rules declare it: differs in {', '.join(differ)}")
+
+
 # --- The next stage's plan ----------------------------------------------------------------------------
 
 def plan_next(stages, stage, build, predeclared):
@@ -418,7 +514,7 @@ def plan_next(stages, stage, build, predeclared):
     seeds = said["seeds"]
     source = screen.c
     arms = [{"name": n, "purpose": "The game's own rules." if n == screen.control else why[n][0].upper() + why[n][1:] + ".",
-             "grid_level": 8 if stage == "full" else 6, "horizon_years": 500, "sample_every_years": 25, "seeds": ["panel"],
+             "grid_level": STAGE_GRID[stage], "horizon_years": HORIZON_YEARS, "sample_every_years": SAMPLE_EVERY_YEARS, "seeds": ["panel"],
              "overrides": screen.overrides[n]} for n in [screen.control, *names]]
     reference_to = {"retest": source["control_reference"], "laconia": {"campaign": None, "says":
                     "Laconia's controls are compared with Laconia's arms alone. The same runner without overrides repeated "
@@ -441,7 +537,7 @@ def plan_next(stages, stage, build, predeclared):
         "notes": source["notes"],
     }
     if stage != "retest":
-        plan["platform"] = "windows-x86_64"
+        plan["platform"] = STAGE_PLATFORM[stage]
     return plan
 
 
@@ -847,16 +943,24 @@ def paired_csv(stages, out):
 
 def load(station, args):
     screen = Stage(station, args.id)
-    if "predeclared" not in screen.c or "primary" not in screen.c["predeclared"]:
+    pre = screen.c.get("predeclared") or {}
+    if "primary" not in pre:
         raise research.Refused(f"{args.id} holds no rules to judge by")
+    given = {key: getattr(args, key) for key in STAGE_RULE if getattr(args, key, None)}
+    ids = [args.id, *given.values()]
+    if len(set(ids)) != len(ids):
+        raise research.Refused(f"each campaign fills one stage, and not the screen: {', '.join(ids)}")
     stages = {"screen": screen}
-    for key in ("retest", "laconia", "full"):
-        if getattr(args, key, None):
-            stage = Stage(station, getattr(args, key))
-            if stage.c["predeclared"].get("screen_manifest_sha256") != protocol.digest(screen.c):
-                raise research.Refused(f"{stage.id} was not declared for this screen")
-            stages[key] = stage
-    return stages, screen.c["predeclared"]
+    for key, campaign_id in given.items():
+        if key == "full" and not {"retest", "laconia"} <= stages.keys():
+            raise research.Refused("stage C follows stages A and B: give both, or neither")
+        stage = Stage(station, campaign_id)
+        plan = plan_next(stages, key, screen.c["build"]["commit"], pre)
+        if plan is None:
+            raise research.Refused("nothing graduated, so no stage C is declared")
+        declared_as(stage, key, screen, plan)
+        stages[key] = stage
+    return stages, pre
 
 
 def main(argv=None):

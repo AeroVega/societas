@@ -28,7 +28,8 @@ struct Landmass {
     double gap_km = -1.0;        // the widest water on the way (-1: beyond kNearKm)
     double habitable_km2 = 0.0;  // by any way of life
     double forager_km2 = 0.0;    // by gathering alone
-    double first_year = -1.0;    // lived on since (-1: never)
+    double first_year = -1.0;    // lived on since, by anyone (-1: never)
+    double first_settled_year = -1.0;  // a settled place has stood on it since (-1: never): an established foothold
     bool counts() const { return habitable_km2 >= kLandmassKm2; }
 };
 
@@ -90,8 +91,12 @@ public:
     std::string cultures(const Society &s, const SocietyWorld &world, double year) const;
     std::string supply(const Society &s, const SocietyWorld &world);
     std::string health(const Society &s, const SocietyWorld &world) const;
-    // The theoretical frontier, static and as footholds open it, beside what is inhabited (version 3).
+    // The theoretical frontier, static and as footholds open it, beside what is inhabited (version 3). A foothold
+    // here is any landmass with a living group on it, a band or camp included: present now, or lived on ever.
     std::string expansion(const Society &s, const SocietyWorld &world) const;
+    // The footholds a settled place holds, and the frontier they open (version 4): a band or a camp that visits a
+    // landmass opens none of the land beyond its water. Its own section, requested as "established".
+    std::string established(const Society &s, const SocietyWorld &world) const;
     // What a screening campaign adds to the history, as a JSON object (version 3).
     std::string screening(const SocietyWorld &world) const;
     // The history so far: milestones, practices, landmasses and the map, as a JSON object.

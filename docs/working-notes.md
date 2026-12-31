@@ -147,6 +147,8 @@ Traps that have each cost someone a wasted round of work, for anyone changing or
 - **A branch's Tachi worker:** CI builds the branch head, so push the commit the plan names, start `ci.yml` by hand, and only then push later commits. `keep-local` needs a clean checkout of that same commit.
 - **A report reads numbers out of the source** (`tools/research/parameters.py`): naming or moving a literal it lists breaks the research tests until the inventory follows.
 - **A Level 6 screen misleads about side effects:** screen-1 got the direction of a migration change right and missed a fourfold population growth at Level 8.
+- **A sealed manifest cannot take new fields:** its digest would change. Stage checks (`screening.declared_as`) regenerate the plan from the screen's rules and compare it field by field; do not add a marker to the manifest to make a check pass.
+- **Launching the runner from Python under Git Bash:** `subprocess` fails with `WinError 2` on `/c/...` paths and on relative `build/...` paths. Pass `os.path.abspath(...)`, as `test_screening.py` does.
 
 ## Comparing two builds
 

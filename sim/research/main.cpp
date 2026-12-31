@@ -8,7 +8,8 @@
 //       [--stop-after-s n] [--stop-at-memory-mb n]
 // --metrics also takes exploration, subsistence, cultures, supply and health (sim/research/instruments.h),
 // which add the run's history and a state hash for each sample; and expansion, which adds the theoretical
-// frontier and the screening figures (protocol 3).
+// frontier and the screening figures (protocol 3). established adds the footholds a settled place holds, with
+// expansion (protocol 4).
 // --heartbeat: stop unless a line arrives on stdin at least every 10 s (the worker's dead man's switch).
 // --stop-after-s, --stop-at-memory-mb: past these, stop at once and give the samples taken so far, with
 // "stopped" saying why. The --max- limits end the process and give nothing.
@@ -49,7 +50,7 @@ using namespace societas;
 
 namespace {
 
-constexpr int kProtocolVersion = 3;
+constexpr int kProtocolVersion = 4;  // the newest the runner accepts (protocol.py's VERSION)
 
 struct Options {
     bool identity = false, heartbeat = false;
@@ -58,7 +59,8 @@ struct Options {
     long long stop_after_s = 0, stop_at_memory_mb = 0;
     bool population = false, settlements = false, technology = false;
     bool exploration = false, subsistence = false, cultures = false, supply = false, health = false, expansion = false;
-    bool instruments() const { return exploration || subsistence || cultures || supply || health || expansion; }
+    bool established = false;
+    bool instruments() const { return exploration || subsistence || cultures || supply || health || expansion || established; }
     people::ResearchRules rules;
     std::string data = "game/assets/terrain/worn_land.bin";
 };
@@ -126,6 +128,7 @@ Options parse(int argc, char **argv) {
         else if (name == "supply") o.supply = true;
         else if (name == "health") o.health = true;
         else if (name == "expansion") o.expansion = true;
+        else if (name == "established") o.established = true;
         else fail(2, "unknown metric: " + name);
         from = comma + 1;
     }
@@ -249,6 +252,7 @@ std::string sample(const Simulation &sim, const Options &o, double year, researc
     if (o.supply) out += "," + more->supply(s, w);
     if (o.health) out += "," + more->health(s, w);
     if (o.expansion) out += "," + more->expansion(s, w);
+    if (o.established) out += "," + more->established(s, w);
     return out + "}";
 }
 

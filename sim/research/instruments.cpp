@@ -409,6 +409,8 @@ void Instruments::observe(const Society &s, const SocietyWorld &world, double ye
         }
         if (mass >= 0 && survey_.landmasses[static_cast<size_t>(mass)].first_year < 0.0)
             survey_.landmasses[static_cast<size_t>(mass)].first_year = year;
+        if (mass >= 0 && settled(g) && survey_.landmasses[static_cast<size_t>(mass)].first_settled_year < 0.0)
+            survey_.landmasses[static_cast<size_t>(mass)].first_settled_year = year;
     }
     if (!first) counts_.ended += static_cast<int>(seen_.size() - kept);
     seen_ = std::move(now);
@@ -987,6 +989,58 @@ std::string Instruments::expansion(const Society &s, const SocietyWorld &world) 
                            .num("landmasses_ever", masses_ever).done());
     o.num("over_split_bar", over);
     return member("expansion", o);
+}
+
+// --- Established footholds (protocol 4) ------------------------------------------------------------
+
+// A foothold a settled place holds, counted as expansion() counts footholds, but only for a village (not a band or
+// a camp). A visitor that moves on leaves this frontier as it found it; a daughter settlement opens its land.
+std::string Instruments::established(const Society &s, const SocietyWorld &world) const {
+    std::vector<uint8_t> here(survey_.regions.size(), 0), on(survey_.landmasses.size(), 0);
+    std::vector<uint8_t> now(static_cast<size_t>(survey_.clusters), 0), ever(static_cast<size_t>(survey_.clusters), 0);
+    for (const Group &g : s.groups) {
+        if (!lives(g)) continue;
+        const int32_t r = survey_.region_index[static_cast<size_t>(world.region_of(g.cell))];
+        if (r >= 0) here[static_cast<size_t>(r)] = 1;
+        const int32_t m = world.landmass(g.cell);
+        if (m >= 0 && settled(g)) {
+            on[static_cast<size_t>(m)] = 1;
+            now[static_cast<size_t>(survey_.landmasses[static_cast<size_t>(m)].cluster)] = 1;
+        }
+    }
+    int footholds_now = 0, footholds_ever = 0;
+    double now_km2 = 0.0, ever_km2 = 0.0;
+    for (size_t i = 0; i < survey_.landmasses.size(); ++i) {
+        const Landmass &l = survey_.landmasses[i];
+        footholds_now += on[i];
+        if (l.first_settled_year >= 0.0) {
+            ++footholds_ever;
+            ever[static_cast<size_t>(l.cluster)] = 1;
+        }
+    }
+    for (const Landmass &l : survey_.landmasses) {
+        now_km2 += survey_.open(l, now) ? l.habitable_km2 : 0.0;
+        ever_km2 += survey_.open(l, ever) ? l.habitable_km2 : 0.0;
+    }
+    int open_now = 0, open_now_here = 0, open_ever = 0, open_ever_lived = 0;
+    for (size_t i = 0; i < survey_.regions.size(); ++i) {
+        const Region &r = survey_.regions[i];
+        if (!r.counts) continue;
+        if (survey_.open(r, now)) {
+            ++open_now;
+            open_now_here += here[i] != 0;
+        }
+        if (survey_.open(r, ever)) {
+            ++open_ever;
+            open_ever_lived += r.first_year >= 0.0;
+        }
+    }
+    Object o;
+    o.raw("now", Object().num("footholds", footholds_now).num("regions", open_now).num("habitable_km2", now_km2)
+                         .num("lived_in", open_now_here).done());
+    o.raw("ever", Object().num("footholds", footholds_ever).num("regions", open_ever).num("habitable_km2", ever_km2)
+                      .num("ever", open_ever_lived).done());
+    return member("established", o);
 }
 
 std::string Instruments::screening(const SocietyWorld &) const {

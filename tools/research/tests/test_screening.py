@@ -1,14 +1,20 @@
 """Screening work units and campaigns, version 3 (docs/research-station.md). Runs with test_research.py."""
+import argparse
+import contextlib
 import copy
 import csv
+import io
 import json
 import os
 import re
 import shutil
+import tempfile
+import types
 import unittest
 from unittest import mock
 
 import campaign
+import measures
 import parameters
 import protocol
 import research
@@ -95,6 +101,31 @@ class Version3(Folder):
         self.assertEqual(found, [])
 
 
+class Version4(unittest.TestCase):
+    """Protocol 4 asks for the established footholds by name. Protocol 3 cannot ask for them, and its figures stay as they were."""
+
+    def unit(self, **changes):
+        return screen("unit-4", **{"protocol_version": 4, "metrics": list(protocol.ESTABLISHED_METRICS), **changes})
+
+    def test_it_asks_for_the_established_figures_and_nothing_else(self):
+        protocol.check_manifest(self.unit())
+        for name, bad in {"without the established figures": self.unit(metrics=list(protocol.SCREEN_METRICS)),
+                          "protocol 3 asking for them": screen("unit-3", metrics=list(protocol.ESTABLISHED_METRICS)),
+                          "another experiment": self.unit(experiment="civilization_baseline")}.items():
+            with self.subTest(bad=name), self.assertRaises(protocol.Invalid):
+                protocol.check_manifest(bad)
+
+    def test_each_established_figure_is_defined(self):
+        for path in measures.ESTABLISHED:
+            self.assertIsNotNone(measures.definition(path), path)
+        self.assertTrue(all(path.startswith("established.") for path in measures.ESTABLISHED))
+
+    def test_the_v3_definitions_say_presence_and_habitation(self):
+        self.assertIn("Presence", measures.definition("expansion.current.footholds")[1])
+        self.assertIn("Habitation", measures.definition("expansion.historical.footholds")[1])
+        self.assertIn("settled", measures.definition("established.now.footholds")[1])
+
+
 class Screenings(Stationed):
     """A station with a small screening campaign: a control and two arms on two seeds."""
 
@@ -173,11 +204,22 @@ class Screenings(Stationed):
         with self.assertRaises(research.Refused):
             self.station.seal(c)
 
+    def test_a_result_from_another_platform_is_not_judged(self):
+        c = self.declare()
+        self.run_all(c)
+        path = self.station.queue.path("camp-late-s1", "result-1.json")
+        moved = protocol.read(path)
+        moved["build"]["platform"] = "elsewhere"
+        protocol.write_atomic(path, protocol.seal(moved))
+        counts, wrong = self.station.verify(c)
+        self.assertTrue(any("elsewhere" in line for line in wrong), wrong)
+
     def test_the_report_builds_from_what_was_run(self):
         """Every stand-in figure is 0 and no run reaches 500: the page must say so and not fall over."""
         plan = protocol.read(os.path.join(ROOT, "tools", "research", "campaigns", "screen-1.json"))
         c = self.declare(predeclared=plan["predeclared"])
         self.run_all(c)
+        self.station.seal(c)  # a stage is judged only once it is sealed
         stage = screening.Stage(self.station, "camp")
         self.assertEqual(stage.control, "control")
         page = screening.Page({"screen": stage}, c["predeclared"], parameters.inventory("HEAD", ROOT),
@@ -262,6 +304,204 @@ class Choosing(unittest.TestCase):
                 self.assertEqual(screening.repeats(first, later, "wide", "reach_500", 4, self.PRE)["repeats"], holds)
 
 
+class SelectionVersions(unittest.TestCase):
+    """Version 1 is the screen-1 rules as judged. Version 2, declared later, reads outcomes and never waives a collapse."""
+    V1 = Choosing.PRE
+    V2 = {**Choosing.PRE, "selection": {"version": 2}}
+
+    def test_an_arm_that_repeats_another_outcome_is_its_duplicate_under_version_2(self):
+        gains = {"wide": ((1.45, 0.25), {"reach_500": [0.1] * 6}), "twin": ((3, 0.25), {"reach_500": [0.1] * 6})}
+        stage = Made(gains)  # different state hashes, the same outcome on every seed
+        self.assertEqual(screening.choose(stage, self.V1)["stands"]["twin"], "twin")
+        self.assertEqual(screening.choose(stage, self.V1)["shortlist"], ["wide", "twin"])
+        out = screening.choose(stage, self.V2)
+        self.assertEqual(out["stands"]["twin"], "wide")  # the nearer to the game's rules stands for it
+        self.assertTrue(out["judged"]["twin"]["promising"])  # still judged, and reported as a duplicate
+        self.assertEqual(out["shortlist"], ["wide"])
+
+    def test_outcomes_that_differ_on_one_seed_are_not_duplicates(self):
+        gains = {"wide": ((1.45, 0.25), {"reach_500": [0.1] * 6}), "near": ((3, 0.25), {"reach_500": [0.1] * 5 + [0.101]})}
+        stage = Made(gains)
+        self.assertEqual(screening.choose(stage, self.V2)["stands"]["near"], "near")
+
+    def test_a_collapse_fails_the_stage_under_version_2_whatever_the_guard_share(self):
+        screen = Made({"wide": ((1.45, 0.25), {"reach_500": [0.1] * 6})})
+        retest = Made({"wide": ((1.45, 0.25), {"reach_500": [0.1] * 24})}, seeds=range(101, 125))
+        laconia = Made({"wide": ((1.45, 0.25), {"reach_500": [0.1] * 6})}, seeds=[1, 3, 7, 9, 13, 22])
+        retest.values["wide"][110]["population_500"] = 100  # one seed of 24 ends at a tenth of its control's people
+        self.assertTrue(screening.graduate(screen, retest, laconia, ["wide"], self.V1)["wide"]["graduates"])
+        self.assertFalse(screening.graduate(screen, retest, laconia, ["wide"], self.V2)["wide"]["graduates"])
+        full = Made({"wide": ((1.45, 0.25), {"reach_500": [0.1] * 6})}, seeds=[1, 3, 7, 9, 13, 22])
+        full.values["wide"][7]["population_500"] = 100
+        graduated = {"wide": {"graduates": True, "graduates_on": ["reach_500"]}}
+        self.assertTrue(screening.transfer(screen, full, graduated, self.V1)["wide"]["transfers"]["reach_500"])
+        self.assertFalse(screening.transfer(screen, full, graduated, self.V2)["wide"]["transfers"]["reach_500"])
+
+    def test_the_version_is_one_the_funnel_knows(self):
+        self.assertEqual(screening.selection_version(self.V1), 1)
+        self.assertEqual(screening.selection_version(self.V2), 2)
+        with self.assertRaises(protocol.Invalid):
+            screening.selection_version({"selection": {"version": 3}})
+
+
+PLAN = protocol.read(os.path.join(ROOT, "tools", "research", "campaigns", "screen-1.json"))
+
+
+def stage_gains(n):
+    """Made-up outcomes for n seeds: 'wide' and 'far' are promising, 'late' is the contrast."""
+    return {"wide": ((1.45, 0.25), {"reach_500": [0.1] * n}), "far": ((6, 0.5), {"reach_500": [0.03] * n}),
+            "late": ((6, 1.0), {"reach_500": [0.0] * n})}
+
+
+SEEDS = {"screen": [1, 3, 7, 9, 13, 22], "retest": list(range(101, 125)), "laconia": [1, 3, 7, 9, 13, 22],
+         "full": [1, 3, 7, 9, 13, 22]}
+
+
+def stage_made(name, campaign_id, c, seeds):
+    """A stage with made-up outcomes and the manifest c, as load would hold it."""
+    stage = Made(stage_gains(len(seeds)), seeds=seeds)
+    stage.id, stage.c = campaign_id, c
+    return stage
+
+
+class StageDeclarations(unittest.TestCase):
+    """A campaign fills stage A, B or C only as the screen's own rules declare that stage."""
+
+    def setUp(self):
+        screen_c = {**copy.deepcopy(PLAN), "campaign_id": "screen-1", "campaign_version": 2,
+                    "build": {"commit": COMMIT, "platform": campaign.LINUX}, "rules": {"commit": COMMIT, "objects": {"sim/core": "a" * 40}}}
+        self.screen = stage_made("screen", "screen-1", screen_c, SEEDS["screen"])
+        self.stages, self.plans = {"screen": self.screen}, {}
+        for key in ("retest", "laconia", "full"):
+            plan = screening.plan_next(self.stages, key, COMMIT, PLAN["predeclared"])
+            self.plans[key] = plan
+            c = {**screening.declared_fields(plan), "campaign_id": plan["campaign_id"], "campaign_version": 2,
+                 "build": {"commit": COMMIT, "platform": screening.STAGE_PLATFORM[key]},
+                 "rules": {"commit": COMMIT, "objects": screen_c["rules"]["objects"]}}
+            self.stages[key] = stage_made(key, plan["campaign_id"], c, SEEDS[key])
+
+    def test_the_stages_the_rules_declare_are_accepted(self):
+        for key in ("retest", "laconia", "full"):
+            with self.subTest(stage=key):
+                screening.declared_as(self.stages[key], key, self.screen, self.plans[key])
+
+    def test_a_campaign_that_is_not_the_stage_is_refused(self):
+        cases = {
+            "another stage's text": lambda c: c["predeclared"].update(stage="A different question, on other seeds."),
+            "another screen": lambda c: c["predeclared"].update(screen_manifest_sha256="0" * 64),
+            "one arm at another resolution": lambda c: c["arms"][1].update(grid_level=8 if c["arms"][1]["grid_level"] == 6 else 6),
+            "an arm at other overrides under its name": lambda c: c["arms"][1].update(overrides={"sow_people": 12, "split_crowding": 0.1}),
+            "a control that is not the game's rules": lambda c: c["arms"][0].update(overrides={"sow_people": 1.45, "split_crowding": 0.5}),
+            "a seed missing from one arm": lambda c: c["arms"][2].update(seeds=c["arms"][2]["seeds"][:-1]),
+            "another horizon": lambda c: c["arms"][1].update(horizon_years=400),
+            "another sample schedule": lambda c: c["arms"][1].update(sample_every_years=20),
+            "an arm the rules did not pick": lambda c: c["arms"].append({**c["arms"][1], "name": "extra"}),
+            "other limits": lambda c: c["limits"].update(max_runtime_s=999),
+            "another simulation rule": lambda c: c["rules"]["objects"].update({"sim/core": "b" * 40}),
+            "another build": lambda c: c["build"].update(commit="1" * 40),
+            "another platform": lambda c: c["build"].update(platform="elsewhere"),
+            "another campaign id": lambda c: c.update(campaign_id="other-1"),
+        }
+        for key in ("retest", "laconia", "full"):
+            for name, edit in cases.items():
+                with self.subTest(stage=key, change=name):
+                    c = copy.deepcopy(self.stages[key].c)
+                    edit(c)
+                    with self.assertRaises(research.Refused):
+                        screening.declared_as(types.SimpleNamespace(id="other", c=c), key, self.screen, self.plans[key])
+
+    def test_one_campaign_fills_one_stage_and_stage_c_follows_a_and_b(self):
+        fake = {"screen-1": self.screen, **{s.id: s for k, s in self.stages.items() if k != "screen"}}
+
+        def load(**stages):
+            args = argparse.Namespace(**{"id": "screen-1", "retest": None, "laconia": None, "full": None, **stages})
+            with mock.patch.object(screening, "Stage", side_effect=lambda station, cid: fake[cid]):
+                return screening.load(None, args)
+
+        self.assertEqual(set(load(retest="retest-1", laconia="laconia-1", full="full-1")[0]), {"screen", "retest", "laconia", "full"})
+        for stages in (dict(retest="retest-1", laconia="retest-1", full="retest-1"),  # the reproduced false funnel
+                       dict(retest="retest-1", laconia="laconia-1", full="retest-1"),
+                       dict(retest="retest-1", laconia="retest-1"),
+                       dict(retest="laconia-1", laconia="retest-1"),  # swapped: the platforms say so
+                       dict(retest="retest-1", full="full-1"),  # stage C without B
+                       dict(retest="full-1", laconia="laconia-1"),
+                       dict(retest="screen-1")):
+            with self.subTest(**stages), self.assertRaises(research.Refused):
+                load(**stages)
+
+
+class FakeStation:
+    """Gives a Stage its manifest and no results, so that what Stage itself checks is what is tested."""
+
+    def __init__(self, c, folder):
+        self.c, self.folder_path = c, folder
+
+    def campaign(self, campaign_id):
+        return self.c
+
+    def verify(self, c):
+        return {}, []
+
+    def rows(self, c):
+        return []
+
+    def folder(self, campaign_id):
+        return self.folder_path
+
+
+class StageChecks(unittest.TestCase):
+    """What a stage must be before anything is judged from it: one resolution, one control, sealed."""
+
+    def stage(self, c, sealed=True):
+        with tempfile.TemporaryDirectory() as folder:
+            if sealed:
+                open(os.path.join(folder, "seal.json"), "w").close()
+            return screening.Stage(FakeStation(c, folder), "laconia-1")
+
+    def setUp(self):
+        self.c = {**copy.deepcopy(PLAN), "campaign_id": "laconia-1", "campaign_version": 2,
+                  "build": {"commit": COMMIT, "platform": "windows-x86_64"}, "rules": {"commit": COMMIT, "objects": {}}}
+        self.stage(self.c)  # the base is sound
+
+    def test_refused_when_unsound(self):
+        def change(edit):
+            c = copy.deepcopy(self.c)
+            edit(c)
+            return c
+        cases = {
+            "mixed resolutions": (change(lambda c: c["arms"][1].update(grid_level=8)), "mixes resolutions"),
+            "two arms that are the control": (change(lambda c: c["arms"].append({**c["arms"][0], "name": "twin"})), "exactly one"),
+            "no control": (change(lambda c: c["arms"][0].update(overrides={"sow_people": 3, "split_crowding": 1.0})), "exactly one"),
+            "not a screening campaign": (change(lambda c: c.update(campaign_version=1)), "not a screening campaign"),
+        }
+        for name, (c, why) in cases.items():
+            with self.subTest(change=name), self.assertRaisesRegex(research.Refused, why):
+                self.stage(c)
+        with self.subTest(change="not sealed"), self.assertRaisesRegex(research.Refused, "not sealed"):
+            self.stage(self.c, sealed=False)
+
+
+@unittest.skipUnless(os.path.isfile(os.path.join(research.default_queue(), "campaigns", "screen-1", "seal.json")),
+                     "needs the sealed research queue on this machine")
+class TheReproduction(unittest.TestCase):
+    """The sealed campaigns: the true four are judged, and the false funnel that reused one campaign is refused."""
+
+    def choose(self, *stages):
+        err = io.StringIO()
+        with contextlib.redirect_stdout(io.StringIO()), contextlib.redirect_stderr(err):
+            code = screening.main(["choose", "screen-1", *stages])
+        return code, err.getvalue()
+
+    def test_the_true_funnel_is_judged(self):
+        self.assertEqual(self.choose("--retest", "retest-1", "--laconia", "laconia-1", "--full", "full-1")[0], 0)
+
+    def test_the_false_funnel_is_refused(self):
+        code, err = self.choose("--retest", "retest-1", "--laconia", "retest-1", "--full", "retest-1")
+        self.assertEqual(code, 2)
+        self.assertIn("fills one stage", err)
+        self.assertEqual(self.choose("--retest", "laconia-1", "--laconia", "retest-1")[0], 2)
+
+
 @unittest.skipUnless(os.environ.get("SOCIETAS_RUNNER"), "set SOCIETAS_RUNNER to a built societas_research")
 class RealScreen(unittest.TestCase):
     """On the real simulation: the control is the game, and a changed rule stays in its own run."""
@@ -274,12 +514,27 @@ class RealScreen(unittest.TestCase):
         lines = [json.loads(line) for line in done.stdout.splitlines() if not line.startswith(b'{"progress_years"')]
         return done.returncode, lines[-1] if lines else None
 
-    def history(self, *rules, seed=1):
+    def history(self, *rules, seed=1, metrics=protocol.SCREEN_METRICS):
         # (Seed 1 at level 6 has a village crowded past 0.1, and none past 1, within 250 years.)
         code, out = self.run_runner("--seed", str(seed), "--years", "250", "--sample-every", "50", "--grid-level", "6",
-                                    "--metrics", ",".join(protocol.SCREEN_METRICS), *rules)
+                                    "--metrics", ",".join(metrics), *rules)
         self.assertEqual(code, 0)
         return out
+
+    def test_the_established_figures_add_to_a_run_and_change_nothing_else(self):
+        plain = self.history()  # protocol 3's figures
+        more = self.history(metrics=protocol.ESTABLISHED_METRICS)
+        self.assertEqual(plain["state_hashes"], more["state_hashes"])
+        self.assertEqual([s["expansion"] for s in plain["samples"]], [s["expansion"] for s in more["samples"]])
+        self.assertTrue(all("established" not in s for s in plain["samples"]))
+        self.assertTrue(all("established" in s for s in more["samples"]))
+        # Each run is checked against the protocol it was asked under, and a protocol 3 result cannot carry them.
+        keep = ("state_hash", "samples", "state_hashes", "history", "rules", "screening")
+        as_asked = {"horizon_years": 250, "sample_every_years": 50, "overrides": dict(protocol.CONTROL)}
+        protocol.check_metrics({k: plain[k] for k in keep}, {**as_asked, "protocol_version": 3, "metrics": list(protocol.SCREEN_METRICS)})
+        protocol.check_metrics({k: more[k] for k in keep}, {**as_asked, "protocol_version": 4, "metrics": list(protocol.ESTABLISHED_METRICS)})
+        with self.assertRaises(protocol.Invalid):
+            protocol.check_metrics({k: more[k] for k in keep}, {**as_asked, "protocol_version": 3, "metrics": list(protocol.SCREEN_METRICS)})
 
     def test_the_control_is_the_game_and_a_changed_rule_stays_in_its_run(self):
         plain = self.history()

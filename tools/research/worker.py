@@ -67,11 +67,12 @@ class Job:
         metrics = None
         if outcome in protocol.MEASURED:
             names = {1: ("state_hash", "samples"), 2: ("state_hash", "samples", "state_hashes", "history"),
-                     3: ("state_hash", "samples", "state_hashes", "history", "rules", "screening")}[m["protocol_version"]]
+                     3: ("state_hash", "samples", "state_hashes", "history", "rules", "screening"),
+                     4: ("state_hash", "samples", "state_hashes", "history", "rules", "screening")}[m["protocol_version"]]
             metrics = {name: done[name] for name in names}
         campaign = {} if m["protocol_version"] == 1 else {"campaign": m["campaign"]}
         figures = {} if m["protocol_version"] == 1 else {name: done.get(name) for name in protocol.RUN_FIGURES}
-        if m["protocol_version"] == 3:
+        if m["protocol_version"] in protocol.SCREENING:
             campaign["overrides"] = m["overrides"]
         return protocol.seal({
             **campaign, "protocol_version": m["protocol_version"], "work_unit_id": m["work_unit_id"], "attempt": self.attempt,
@@ -120,7 +121,7 @@ class Job:
                    "--data", self.data, "--heartbeat"]
         if m["protocol_version"] >= 2:
             command += ["--stop-after-s", str(limits["stop_after_s"]), "--stop-at-memory-mb", str(limits["stop_at_memory_mb"])]
-        if m["protocol_version"] == 3:  # (a runner is one process for one work unit: nothing outlives it)
+        if m["protocol_version"] in protocol.SCREENING:  # (a runner is one process for one work unit: nothing outlives it)
             command += ["--sow-people", str(m["overrides"]["sow_people"]), "--split-crowding", str(m["overrides"]["split_crowding"])]
         if self.guard:
             command = self.guard.wrap(command, limits)

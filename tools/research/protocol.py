@@ -1,4 +1,4 @@
-"""The work-unit and result formats, versions 1 to 3 (docs/research-station.md).
+"""The work-unit and result formats, versions 1 to 4 (docs/research-station.md).
 
 Both ends use this file: the coordinator before it queues and before it accepts, the worker before it runs.
 Every object has an exact set of keys, so nothing unknown gets through.
@@ -11,11 +11,15 @@ import tempfile
 
 import measures
 
-VERSION = 3  # the newest; older work units and their results keep their form and meaning
-EXPERIMENTS = {1: "settlement_growth", 2: "civilization_baseline", 3: "farming_migration_screen"}
+VERSION = 4  # the newest; older work units and their results keep their form and meaning
+EXPERIMENTS = {1: "settlement_growth", 2: "civilization_baseline", 3: "farming_migration_screen", 4: "farming_migration_screen"}
 METRICS = ("population", "settlements", "technology")
 BASELINE_METRICS = (*METRICS, "exploration", "subsistence", "cultures", "supply", "health")
 SCREEN_METRICS = (*BASELINE_METRICS, "expansion")
+# Version 4 adds the established footholds: a settled place on a landmass, not a band or camp (measures.ESTABLISHED).
+ESTABLISHED_METRICS = (*SCREEN_METRICS, "established")
+# The versions whose work units set research rules and carry a screening.
+SCREENING = (3, 4)
 # The only research rules a version 3 work unit may set, with the range that has been studied
 # (people::ResearchRules; the game's own values are the first of one and the last of the other).
 OVERRIDES = {"sow_people": (1.45, 12), "split_crowding": (0.1, 1)}
@@ -24,6 +28,7 @@ CONTROL = {"sow_people": 1.45, "split_crowding": 1.0}
 OUTCOMES = {1: ("completed", "failed", "interrupted", "rejected"),
             2: ("completed", "censored", "failed", "interrupted", "rejected")}
 OUTCOMES[3] = OUTCOMES[2]
+OUTCOMES[4] = OUTCOMES[2]
 MEASURED = ("completed", "censored")
 STOPS = {"time": "stop_after_s", "memory": "stop_at_memory_mb"}
 MAX_BYTES = 4 * 1024 * 1024
@@ -137,7 +142,7 @@ def check_manifest(m):
     version = _version(m)
     _keys(m, ("protocol_version", "work_unit_id", "build", "experiment", "seed", "config",
               "horizon_years", "sample_every_years", "metrics", "limits",
-              *(("campaign",) if version >= 2 else ()), *(("overrides",) if version == 3 else ())), "manifest")
+              *(("campaign",) if version >= 2 else ()), *(("overrides",) if version in SCREENING else ())), "manifest")
     _text(m["work_unit_id"], _ID, "work_unit_id")
     _keys(m["build"], ("commit",), "build")
     _text(m["build"]["commit"], _COMMIT, "build.commit")
@@ -153,12 +158,12 @@ def check_manifest(m):
         _need(isinstance(wanted, list) and wanted and all(x in METRICS for x in wanted) and len(set(wanted)) == len(wanted),
               f"metrics must list some of {METRICS}, once each")
     if version >= 2:
-        measured = BASELINE_METRICS if version == 2 else SCREEN_METRICS
+        measured = {2: BASELINE_METRICS, 3: SCREEN_METRICS, 4: ESTABLISHED_METRICS}[version]
         _need(wanted == list(measured), f"metrics must be {measured}")
         _keys(m["campaign"], ("id", "sha256"), "campaign")
         _text(m["campaign"]["id"], _ID, "campaign.id")
         _text(m["campaign"]["sha256"], _HASH64, "campaign.sha256")
-    if version == 3:
+    if version in SCREENING:
         check_overrides(m["overrides"])
     _keys(m["limits"], ("max_runtime_s", "max_memory_mb", "threads",
                         *(("stop_after_s", "stop_at_memory_mb") if version >= 2 else ())), "limits")
@@ -186,15 +191,16 @@ def _check_technology(t):
         _whole(counts["used"], 0, 10**7, "used")
 
 
-def _check_baseline_sample(s):
+def _check_baseline_sample(s, version):
     """Every figure measures.py names for the sections the sample has, and no other."""
     figures = dict(measures.flat(s))
     for path, value in figures.items():
         what = measures.definition(path)
         _need(what is not None or value == {}, f"unknown figure: {path:.80}")
+        _need(version >= 4 or not path.startswith("established."), f"{path:.80} is a protocol 4 figure")
         if what is not None and not (value is None and what[0].endswith("?")):
             _amount(value, path)
-    asked = (*measures.SAMPLE, *(measures.SCREEN if "expansion" in s else ()))
+    asked = (*measures.SAMPLE, *(measures.SCREEN if "expansion" in s else ()), *(measures.ESTABLISHED if "established" in s else ()))
     missing = [path for path in asked if "*" not in path and path not in figures]
     _need(not missing, f"figures missing: {missing[:5]}")
 
@@ -238,7 +244,7 @@ def check_metrics(metrics, manifest, reached=None):
     """`reached`: the last sample of a run cut short; None for a whole one."""
     version = manifest["protocol_version"]
     _keys(metrics, ("state_hash", "samples", *(("state_hashes", "history") if version >= 2 else ()),
-                    *(("rules", "screening") if version == 3 else ())), "metrics")
+                    *(("rules", "screening") if version in SCREENING else ())), "metrics")
     _text(metrics["state_hash"], _HASH16, "metrics.state_hash")
     samples = metrics["samples"]
     _need(isinstance(samples, list) and len(samples) <= MAX_SAMPLES, "metrics.samples: wrong count")
@@ -255,7 +261,7 @@ def check_metrics(metrics, manifest, reached=None):
         if "technology" in s:
             _check_technology(s["technology"])
         if version >= 2:
-            _check_baseline_sample(s)
+            _check_baseline_sample(s, version)
     wanted = sample_years(manifest["horizon_years"], manifest["sample_every_years"])
     if reached is not None:
         wanted = [y for y in wanted if y <= reached]
@@ -268,7 +274,7 @@ def check_metrics(metrics, manifest, reached=None):
             _text(h, _HASH16, "metrics.state_hashes")
         _need(hashes[-1] == metrics["state_hash"], "the state hash is not the last sample's")
         _check_history(metrics["history"])
-    if version == 3:
+    if version in SCREENING:
         _need(check_overrides(metrics["rules"]) == manifest["overrides"], "the rules in effect are not the rules asked for")
         _check_screening(metrics["screening"], len(metrics["history"]["regions"]))
 
@@ -288,7 +294,7 @@ def check_record(r):
     _keys(r, ("protocol_version", "work_unit_id", "attempt", "manifest_sha256", "build", "experiment", "seed",
               "config", "horizon_years", "sample_every_years", "requested_metrics", "outcome", "reason",
               "progress_years", "duration_s", "resources", "worker", "metrics", "checksum",
-              *(("campaign",) if version >= 2 else ()), *(("overrides",) if version == 3 else ())), "result")
+              *(("campaign",) if version >= 2 else ()), *(("overrides",) if version in SCREENING else ())), "result")
     _text(r["checksum"], _HASH64, "checksum")
     _need(r["checksum"] == digest({k: v for k, v in r.items() if k != "checksum"}), "checksum does not match: corrupt result")
     _keys(r["resources"], ("peak_memory_mb", "cpu_s", "threads", "max_temperature_c",
@@ -304,7 +310,7 @@ def check_record(r):
             _amount(value, f"resources.{name}")
     # What the result says was asked must itself be a work unit. (The limits are not repeated in it.)
     more = {} if version == 1 else {"campaign": r["campaign"]}
-    if version == 3:
+    if version in SCREENING:
         more["overrides"] = r["overrides"]
     stops = {} if version == 1 else {"stop_after_s": 1, "stop_at_memory_mb": 64}
     asked = check_manifest({

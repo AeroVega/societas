@@ -38,6 +38,15 @@ Reach reach_at(const Survey &s, const SocietyWorld &w, int cell) {
 
 bool has(const std::string &json, const std::string &part) { return json.find(part) != std::string::npos; }
 
+// The number a figure holds in a JSON block: figure_of(json, "now", "footholds").
+double figure_of(const std::string &json, const char *block, const char *name) {
+    const size_t at = json.find(std::string("\"") + block + "\":{");
+    REQUIRE(at != std::string::npos);
+    const size_t key = json.find(std::string("\"") + name + "\":", at);
+    REQUIRE(key != std::string::npos);
+    return std::stod(json.substr(key + std::string(name).size() + 3));
+}
+
 }  // namespace
 
 TEST_CASE("research: measuring a history leaves it as it was, to the last bit") {
@@ -174,6 +183,53 @@ TEST_CASE("research: a foothold opens its own land and the straits beyond it, an
     CHECK(figure(gone, "current", "habitable_km2") == fixed);
     CHECK(figure(gone, "historical", "footholds") == 2);
     CHECK(figure(gone, "historical", "habitable_km2") == figure(after, "current", "habitable_km2"));
+}
+
+TEST_CASE("research: a band that visits a landmass is present and has lived there, but opens none of it") {
+    struct FarSea : Sea {
+        FarSea() { island(*this, -3000.0, 500.0, 170.0); }
+    } l;
+    SocietyWorld w;
+    l.world(w);
+    const int home = l.at(0.0, 0.0), far = l.at(-3000.0, 0.0);
+    Species sp = species_at(l);
+    Society s = farming_society(w, sp);
+    if (s.peoples.empty()) add_people(s, l.home, "Far");
+    s.groups.reserve(4);
+    add_group(s, w, home, 100.0, 1.0);  // a village at home
+    Instruments t(s, w);
+    t.observe(s, w, 0.0);
+    const std::string only_home = t.established(s, w);
+    CHECK(figure_of(only_home, "now", "footholds") == 1);
+    CHECK(figure_of(only_home, "ever", "footholds") == 1);
+
+    // A band walks over the water to the far island and stays a while: presence and habitation, not a settlement.
+    add_group(s, w, far, 30.0, 1.0).survival.home = Home::Band;
+    t.observe(s, w, 40.0);
+    const std::string visit = t.expansion(s, w);
+    CHECK(figure_of(visit, "current", "footholds") == 2);      // present now
+    CHECK(figure_of(visit, "historical", "footholds") == 2);   // and lived on
+    CHECK(figure_of(visit, "current", "regions") > figure_of(visit, "fixed", "regions"));
+    CHECK(t.established(s, w) == only_home);                   // but no settled place stands there, so nothing opens
+
+    // The band moves on: presence and habitation close or stay as they were; the established figures never move.
+    s.groups.pop_back();
+    t.observe(s, w, 41.0);
+    CHECK(t.established(s, w) == only_home);
+    CHECK(figure_of(t.expansion(s, w), "historical", "footholds") == 2);
+
+    // A daughter village across the ocean: now an established foothold, and it opens the land beyond the water.
+    add_group(s, w, far, 50.0, 1.0).parent = s.groups[0].id;
+    t.observe(s, w, 42.0);
+    const std::string daughter = t.established(s, w);
+    CHECK(figure_of(daughter, "now", "footholds") == 2);
+    CHECK(figure_of(daughter, "ever", "footholds") == 2);
+    CHECK(figure_of(daughter, "now", "regions") > figure_of(only_home, "now", "regions"));
+    CHECK(figure_of(daughter, "ever", "regions") >= figure_of(daughter, "now", "regions"));
+    CHECK(figure_of(daughter, "now", "habitable_km2") > figure_of(only_home, "now", "habitable_km2"));
+    // With no band left, the presence frontier and the established one agree.
+    CHECK(figure_of(daughter, "now", "regions") == figure_of(t.expansion(s, w), "current", "regions"));
+    CHECK(figure_of(daughter, "now", "lived_in") == figure_of(t.expansion(s, w), "current", "lived_in"));
 }
 
 TEST_CASE("research: foundings, crossings, camps and ways of life are counted as they happen") {

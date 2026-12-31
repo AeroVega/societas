@@ -140,17 +140,31 @@ A version 3 work unit runs `farming_migration_screen`: a version 2 run with two 
 **Reach, three ways.** `exploration` keeps the baseline's *static* reach: from the first people's landmass, over straits of at most 100 km. `expansion` adds, and never changes a movement rule:
 
 - *fixed*: that same static reach, with who lives there now and who ever has;
-- *current*: the frontier today. Every landmass with anyone living on it now opens itself and every landmass that chains of straits join to it, besides the fixed reach;
-- *historical*: the same for every landmass anyone has ever lived on;
+- *current*: the frontier with present groups as footholds. Every landmass with anyone living on it now, a band or a camp included, opens itself and every landmass that chains of straits join to it, besides the fixed reach;
+- *historical*: the same for every landmass anyone has ever lived on: habitation, not settlement;
 - *inhabited* (where people are) and *global* (all habitable land, however it is reached).
 
 At 112 km cells a strait of 100 km or less only partly resolves: two shores show as apart only if whole cells of sea lie between them.
 
 `screening.py` (`choose`, `plan`, `report`) judges each arm against its own control by the screen's declared rules, writes the next stages' plans from them and builds the report.
 
+**Which campaign is which stage.** A campaign fills stage A, B or C only as the screen's own rules declare that stage: its manifest must be the plan those rules produce for it (question, arms and their overrides, grid level, seed panel, horizon, sample schedule, limits and predeclared text), run on the platform that stage names, built from the screen's simulation rules, and sealed. Each campaign may fill one stage, and stage C follows A and B. The argument a campaign is given says nothing about its stage.
+
+**Selection versions.** The screen's `predeclared` may say `"selection": {"version": n}`; none means version 1.
+
+- *Version 1* is the screen-1 rules as judged. Arms are one configuration when their state hashes repeat on every seed.
+- *Version 2*, for campaigns declared later, reads measured outcomes. Arms are one configuration when every outcome repeats on every matched seed (a share to 0.05 points, anything else exactly), even if their state hashes differ. Duplicates are reported beside the arm they repeat, and none is dropped from the table. A collapse (an arm ending below a quarter of its control's people on any seed) fails a stage whatever the share of guardrails passed; version 1 let the share waive it.
+
 A **screening campaign** is a plan with `predeclared` (factors, measures, guardrails and the rules for choosing what to look at again, written before any result) and `control_reference`. It must hold the unchanged control for every seed, and runs seed by seed with the control first. Seeds 2001 to 2012 are refused in any campaign. [The first one](sprints/farming-migration-screening.md) studied farming and migration.
 
-## Measurements
+## Protocol version 4: established footholds
+
+A version 4 work unit is a version 3 unit that also lists the metric `established`. It adds a section of its own to each sample, measured beside the frontier and with the same land counted:
+
+- *established now*: landmasses with a settled place (a village, not a band or a camp) on them now, the frontier they open, the habitable land in it, and how much of it anyone lives on;
+- *established ever*: landmasses a settled place has ever stood on, and the frontier and regions they have opened.
+
+A band that walks over the water and moves on is present and has lived there, so it is in `current` and `historical`; it opens none of the land beyond. A daughter village across the water is established, and opens it. Protocol 3's figures, and any protocol 3 result, are unchanged: a version 3 result that carries `established` is refused. No campaign declares version 4 yet; the first one to do so must say so in its plan.
 
 [`measures.py`](../tools/research/measures.py) defines all of them in one table: path, unit, meaning. The worker refuses a sample that lacks one or has another. The exports and the manifest carry the same table. What they rest on:
 

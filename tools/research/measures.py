@@ -149,8 +149,15 @@ health.sickness.sick_people_share | share | Of everyone, sickened last year.
 # What a screening work unit (protocol 3) adds: the theoretical frontier, beside what is inhabited. A region or
 # landmass is "open" to a set of footholds when it is within the homeland's own reach (home or strait), or stands
 # on a landmass that chains of straits of at most 100 km join to a foothold. It is a measure of the land, not a
-# rule of migration: it asks nothing of anyone's boats, and nothing in the simulation reads it. A foothold is a
-# landmass with any living group on it, band, camp or village, at a yearly look.
+# rule of migration: it asks nothing of anyone's boats, and nothing in the simulation reads it.
+#
+# Three things are easy to mix up, and the figures name them apart:
+#   presence    anyone living on a landmass now, a band or a camp included (`current`, `inhabited.*_now`)
+#   habitation  anyone who has ever lived on one (`historical`, `inhabited.*_ever`)
+#   established a settled place (a village, not a band or camp) standing on one, now or ever (`established`)
+# In protocol 3, a "foothold" in `current` and `historical` is presence or habitation: a band that visits and moves
+# on counts for as long as it stays. Protocol 3's figures keep their names and their meaning. The footholds that
+# open the next land are the established ones, which protocol 4 adds as the `established` section.
 _SCREEN = """
 expansion.global.regions | regions | Regions anywhere at least a quarter habitable, however they are reached.
 expansion.global.habitable_km2 | km2 | Habitable land anywhere.
@@ -158,12 +165,12 @@ expansion.fixed.regions | regions | Static early reach: regions reachable from t
 expansion.fixed.habitable_km2 | km2 | Habitable land in it.
 expansion.fixed.lived_in | regions | Of those regions, with anyone living there now.
 expansion.fixed.ever | regions | Of those, ever lived in.
-expansion.current.footholds | landmasses | Landmasses with anyone living on them now.
-expansion.current.regions | regions | The frontier today: static reach, and what footholds held now open.
+expansion.current.footholds | landmasses | Presence: landmasses with anyone living on them now, a band or a camp included.
+expansion.current.regions | regions | The frontier with present groups as footholds: static reach, and what the landmasses anyone lives on now open.
 expansion.current.habitable_km2 | km2 | Habitable land in it.
 expansion.current.lived_in | regions | Of those regions, with anyone living there now.
-expansion.historical.footholds | landmasses | Landmasses anyone has ever lived on.
-expansion.historical.regions | regions | The frontier ever opened: static reach, and what any foothold so far opens.
+expansion.historical.footholds | landmasses | Habitation: landmasses anyone has ever lived on, a band or a camp included.
+expansion.historical.regions | regions | The frontier with past habitation as footholds: static reach, and what those landmasses open.
 expansion.historical.habitable_km2 | km2 | Habitable land in it.
 expansion.historical.ever | regions | Of those regions, ever lived in.
 expansion.inhabited.regions_now | regions | Regions anywhere with anyone living there now.
@@ -171,6 +178,20 @@ expansion.inhabited.regions_ever | regions | Ever lived in, anywhere.
 expansion.inhabited.landmasses_now | landmasses | Landmasses of 10,000 km2 habitable or more with anyone now.
 expansion.inhabited.landmasses_ever | landmasses | Ever lived on.
 expansion.over_split_bar | places | Settled places as crowded as the run's split bar, or more.
+"""
+
+# What a version 4 screening work unit adds: the established footholds, a settled place (a village) standing on a
+# landmass, beside the presence and habitation of `expansion`. A band or a camp opens none of the land beyond its
+# water. The frontier and the land are counted as `expansion` counts them, so the two sections compare directly.
+_ESTABLISHED = """
+established.now.footholds | landmasses | Established: landmasses with a settled place on them now (a village, not a band or camp).
+established.now.regions | regions | The frontier held by established footholds now: static reach, and what those landmasses open.
+established.now.habitable_km2 | km2 | Habitable land in it.
+established.now.lived_in | regions | Of those regions, with anyone living there now.
+established.ever.footholds | landmasses | Landmasses a settled place has ever stood on.
+established.ever.regions | regions | The frontier ever opened by established footholds: static reach, and what those landmasses open.
+established.ever.habitable_km2 | km2 | Habitable land in it.
+established.ever.ever | regions | Of those, ever lived in.
 """
 
 
@@ -184,6 +205,7 @@ def _table(text):
 
 SAMPLE = _table(_TEXT)
 SCREEN = _table(_SCREEN)
+ESTABLISHED = _table(_ESTABLISHED)
 REACH = _REACH
 # A screening history's own milestones, and what the sowing margin holds: at the first yearly look after a
 # place sowed, what its own fields could feed with its crop, over its people (the figure the sowing bar tests).
@@ -264,7 +286,7 @@ def flat(value, at=""):
         yield at, value
 
 
-_EXACT = {tuple(path.split(".")): what for path, what in (*SAMPLE.items(), *SCREEN.items()) if "*" not in path}
+_EXACT = {tuple(path.split(".")): what for path, what in (*SAMPLE.items(), *SCREEN.items(), *ESTABLISHED.items()) if "*" not in path}
 _WILD = {}
 for _path, _what in SAMPLE.items():
     if "*" in _path:

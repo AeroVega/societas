@@ -79,7 +79,7 @@ The rules shortlisted `f145-m10`, `f6-m10` and `f12-m10` (split 0.1 with the sow
 
 ## Reach, measured three ways
 
-The frontier that footholds open was checked on a made-up geography (a daughter settlement across a wider ocean, in `research_instruments_test.cpp`) and on two of the baseline's worlds under the game's own rules at Level 8:
+The frontier that footholds open was checked on a made-up geography (a daughter settlement across a wider ocean, in `research_instruments_test.cpp`) and on two of the baseline's worlds under the game's own rules at Level 8. In these runs a foothold is *presence or habitation*: any landmass with a living group on it, a band or camp included. The footholds that open the next land, settled places, were not measured here; protocol 4 measures them as `established` ([research station](../research-station.md#protocol-version-4-established-footholds)). The figures below are as first reported.
 
 - **World 7** has an early reach of 5 regions of 1,962. By year 500 its footholds had widened the frontier to 1,069 regions, with 15 lived in; by year 750, 64 were lived in.
 - **World 110** has 1,927 of 2,016 regions within early reach. Footholds add nothing to speak of, and by year 850 only 20 were lived in.
@@ -101,3 +101,14 @@ A recommendation, for Connie to decide. Change the structure, one research-only 
 3. **Then the split bar again**, at 0.5 and 0.25, watching population and the mobile share.
 
 Do not adopt split 0.1 on its own.
+
+## Re-verification after the screen
+
+A review found that stage validation accepted one campaign as every stage: `choose screen-1 --retest retest-1 --laconia retest-1 --full retest-1` succeeded and reported three arms transferring. The reported analysis did not depend on it. Its four campaigns are the ones in the table above, and the funnel rebuilt from them is byte-identical to the report.
+
+What changed, and what did not:
+
+- **Changed, infrastructure only:** a campaign now fills a stage only as the screen's rules declare it, is sealed, and runs on its declared platform; the reproduction above is refused. Protocol 4 adds the `established` section. A selection version 2 is declared for later campaigns. The full list is in the pull request.
+- **Unchanged:** the four manifests, results and seals (all verify, with the digests in the table above); the screen's shortlist, contrast, graduations and transfers; `report.html`, `funnel.json` and `paired.csv`, regenerated into a scratch folder and compared byte for byte; the report and the dated backup on Laconia's D drive, which matches its own SHA-256 manifest.
+- **Checked, no effect on the findings:** the lowest population ratio against control was 0.709 at stage A, 0.625 at B and 0.865 at C, far from the 0.25 collapse line, so no stage was waived by a guardrail share. Protocol 3's figures are identical with the historical runner (`f489c877`) and the new one, on seed 22.
+- **Not run:** no simulation was run again for these campaigns, and no new campaign was declared.

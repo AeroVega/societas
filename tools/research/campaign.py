@@ -382,6 +382,8 @@ class Station:
             sha = result["build"]["runner_sha256"]
             if sha != c["build"]["files"]["societas_research"]:
                 return f"{wid} was run by another build of the runner ({sha})"
+            if result["build"]["platform"] != c["build"]["platform"]:
+                return f"{wid} was run on {result['build']['platform']}, not the {c['build']['platform']} its campaign declares"
             return None
         return f"{wid} is {state['state']}: {reason or 'the worker did not settle it'}"
 
