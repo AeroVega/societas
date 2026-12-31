@@ -175,6 +175,7 @@ func _initialize() -> void:
 	_check_lifecycle_and_async_regressions(sim)
 	_check_terrain_sea_level_alignment()
 	_check_observation()
+	_check_historical_atlas()
 	if _failures == 0:
 		print("PASS")
 		quit(0)
@@ -848,3 +849,95 @@ func _check_terrain_sea_level_alignment() -> void:
 	_check(absf(sea - (-30.6255946436374)) < 1e-4 and entries.size() > 0 and checked_verts > 0 and worst_drawn < 0.001,
 		"coastal terrain vertices align with drawn ground under drifted sea level (sea=%.6f tiles=%d verts=%d worst=%.6f m)"
 		% [sea, entries.size(), checked_verts, worst_drawn])
+
+
+func _check_historical_atlas() -> void:
+	# 1. Newly created world (Year 1): graceful minimal-history behavior with no fabricated origins or routes.
+	var sim: RefCounted = ClassDB.instantiate("SimCore")
+	sim.new_planet({"seed": 7, "start_mode": "seeded", "presets": {}, "grid_level": 6, "climate_level": 5})
+	sim.run_ticks_now(0)
+	sim.commit()
+	sim.run_ticks_now(0)
+	sim.fetch_snapshot()
+	var idx1: Dictionary = sim.get_historical_atlas_index()
+	_check(idx1.get("valid", false) and int(idx1.get("current_year", 0)) == 1,
+		"Historical Atlas index loads gracefully on a newly created world (Year 1)")
+	var s1_list: Array = idx1.get("settlements", [])
+	_check(not s1_list.is_empty(), "Year 1 atlas lists opening communities")
+	if not s1_list.is_empty():
+		var dos1: Dictionary = sim.get_historical_atlas_subject("settlement", int(s1_list[0]["id"]))
+		_check(dos1.get("valid", false) and (dos1.get("ancestors", []) as Array).is_empty() and not String(dos1.get("summary", "")).is_empty(),
+			"Year 1 settlement dossier reports no fabricated parent and a concise honest summary")
+	var p1: Dictionary = sim.get_historical_atlas_subject("people", 0)
+	_check(p1.get("valid", false) and bool(p1.get("alive", false)) and (p1.get("ancestors", []) as Array).is_empty(),
+		"Year 1 people dossier works for founding people")
+
+	# 2. Determinism: querying/navigating the Historical Atlas during a seeded run produces
+	#    byte-for-byte identical simulation state to an identical run that never opens the Atlas.
+	var start_bytes: PackedByteArray = sim.save_bytes()
+	sim.load_bytes(start_bytes)
+	sim.run_ticks_now(0)
+	sim.fetch_snapshot()
+	sim.set_attention(0)
+	sim.set_speed(9)
+	sim.set_paused(false)
+	sim.run_ticks_now(360)
+	sim.fetch_snapshot()
+	var baseline_bytes: PackedByteArray = sim.save_bytes()
+
+	sim.load_bytes(start_bytes)
+	sim.run_ticks_now(0)
+	sim.fetch_snapshot()
+	sim.set_attention(0)
+	sim.set_speed(9)
+	sim.set_paused(false)
+	for step in 3:
+		sim.run_ticks_now(120)
+		sim.fetch_snapshot()
+		var ix: Dictionary = sim.get_historical_atlas_index()
+		for st in (ix.get("settlements", []) as Array).slice(0, 3):
+			sim.get_historical_atlas_subject("settlement", int(st["id"]))
+		for pp in (ix.get("peoples", []) as Array).slice(0, 2):
+			sim.get_historical_atlas_subject("people", int(pp["id"]))
+		for rn in (ix.get("ruins", []) as Array).slice(0, 2):
+			sim.get_historical_atlas_subject("ruin", int(rn["index"]))
+		for ev in (ix.get("events", []) as Array).slice(0, 2):
+			sim.get_historical_atlas_subject("event", int(ev["id"]))
+	var with_atlas_bytes: PackedByteArray = sim.save_bytes()
+	_check(with_atlas_bytes == baseline_bytes,
+		"Historical Atlas queries leave seeded simulation outcomes byte-for-byte identical")
+
+	# 3. Mature world check: cache hit stability, origin/daughter relationships, and recorded-route honesty.
+	var idx_mature: Dictionary = sim.get_historical_atlas_index()
+	var idx_cached: Dictionary = sim.get_historical_atlas_index()
+	_check(int(idx_mature.get("key", 0)) == int(idx_cached.get("key", -1)) and int(idx_mature.get("key", 0)) != 0,
+		"Historical Atlas index caches cleanly between queries on the same snapshot")
+	var found_origin := false
+	var found_daughters := false
+	var links_honest := true
+	var chronology_honest := true
+	for st in idx_mature.get("settlements", []):
+		if int(st.get("parent", -1)) >= 0 and bool(st.get("parent_alive", false)) and not found_origin:
+			var dos: Dictionary = sim.get_historical_atlas_subject("settlement", int(st["id"]))
+			var ancs: Array = dos.get("ancestors", [])
+			var lks: Array = dos.get("links", [])
+			var f_yr: float = float(dos.get("founded_years", 0.0))
+			for ev in dos.get("events", []):
+				if float(ev.get("years", 0.0)) < f_yr - 0.02 and not bool(ev.get("prior_camp", false)):
+					chronology_honest = false
+			if not ancs.is_empty() and not lks.is_empty():
+				found_origin = true
+				for lk in lks:
+					if String(lk.get("role", "")) in ["origin", "daughter"] and bool(lk.get("recorded_route", true)):
+						links_honest = false
+		if int(st.get("daughter_count", 0)) > 0 and not found_daughters:
+			var ddos: Dictionary = sim.get_historical_atlas_subject("settlement", int(st["id"]))
+			if not (ddos.get("daughters", []) as Array).is_empty():
+				found_daughters = true
+	_check(found_origin and found_daughters and links_honest and chronology_honest,
+		"mature world discovers recorded origins & daughters, keeps chronology honest, and marks endpoint arcs route-unrecorded")
+	var ruins_mature: Array = idx_mature.get("ruins", [])
+	if not ruins_mature.is_empty():
+		var rdos: Dictionary = sim.get_historical_atlas_subject("ruin", int(ruins_mature[0]["index"]))
+		_check(rdos.get("valid", false) and not bool(rdos.get("alive", true)) and not String(rdos.get("summary", "")).is_empty(),
+			"abandoned settlement / ruin dossier loads cleanly when ruins exist")

@@ -1000,6 +1000,23 @@ func toggle_history() -> void:
 		history_panel.toggle()
 
 
+func toggle_atlas() -> void:
+	if interface_hidden or not locked() or ui == null or ui.shell == null:
+		return
+	if ui.shell.showing() == "atlas":
+		ui.shell.back()
+		return
+	# Preserve the player's current settlement or people context when entering the Atlas.
+	var cur: String = ui.shell.showing()
+	var about: Dictionary = ui.shell.about()
+	if cur == "place" and int(about.get("group", -1)) >= 0:
+		ui.shell.open_atlas("settlement", int(about["group"]), "push")
+	elif cur == "people" and int(about.get("people", -1)) >= 0:
+		ui.shell.open_atlas("people", int(about["people"]), "push")
+	else:
+		ui.shell.open_atlas("", -1, "push")
+
+
 # Sprint 8: opens the record at an entry and what it traces back to (an old
 # village site's story, back to the flood and what caused it).
 func show_record_chain(record_id: int) -> void:
@@ -2797,6 +2814,9 @@ func do_action(id: String) -> void:
 		"record":
 			if locked():
 				toggle_history()
+		"atlas":
+			if locked():
+				toggle_atlas()
 		"chronicles":
 			if locked():
 				toggle_chronicles()
@@ -2907,13 +2927,29 @@ func _select_at(screen_pos: Vector2) -> void:
 			return
 		var ruin: Dictionary = society_view.ruin_at(screen_pos)
 		if not ruin.is_empty():
+			if ui.shell.showing() == "atlas":
+				var ridx := _find_ruin_index(ruin)
+				if ridx >= 0:
+					playtest.clicked(screen_pos, dir, "an old site in Atlas (index %d)" % ridx)
+					ui.shell.open_atlas("ruin", ridx)
+					return
 			playtest.clicked(screen_pos, dir, "an old site (record %d)" % int(ruin["record"]))
 			show_record_chain(int(ruin["record"]))
 			return
 		var info: Dictionary = society_view.hover_info(screen_pos)
 		if info.has("site"):
 			playtest.clicked(screen_pos, dir, _place_hit(info))
-			ui.shell.select_place(int(info["group"]))
+			if ui.shell.showing() == "atlas":
+				ui.shell.open_atlas("settlement", int(info["group"]))
+			else:
+				ui.shell.select_place(int(info["group"]))
+			return
+		if ui.shell.showing() == "atlas":
+			var pid: int = sim.land_people_at(dir)
+			if pid >= 0:
+				playtest.clicked(screen_pos, dir, "people %d in Atlas" % pid)
+				ui.shell.open_atlas("people", pid)
+				return
 			return
 		if info.has("pair_a"):   # before the river it crosses: a click takes what the tip named
 			playtest.clicked(screen_pos, dir, "a trade route (places %d and %d)" % [int(info["pair_a"]), int(info["pair_b"])])
@@ -2937,3 +2973,14 @@ func _select_at(screen_pos: Vector2) -> void:
 	globe.set_selected(selected_cell)
 	if ui:
 		ui.show_inspector(true)
+
+
+func _find_ruin_index(ruin: Dictionary) -> int:
+	var marks: Array = state.get("society", {}).get("marks", [])
+	var rcell := int(ruin.get("cell", -1))
+	var ryr := float(ruin.get("years", -1.0))
+	for i in marks.size():
+		var m: Dictionary = marks[i]
+		if int(m.get("cell", -2)) == rcell and absf(float(m.get("years", -99.0)) - ryr) < 0.01:
+			return i
+	return -1

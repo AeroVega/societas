@@ -425,6 +425,7 @@ func _chronicle() -> void:
 	var part2: Part2Hud = main.ui.part2
 	var so := society()
 	var box := _slot_section(_slot_look_back, "History & figures")
+	box.add_child(link_row("Historical Atlas", "Explore origins, migrations, cultural branches and timeline on the map", "Atlas", func(): main.toggle_atlas(), ShellTheme.GOLD_SOFT))
 	box.add_child(link_row("Generations & outcomes", "What you changed, how it held, and Time Jump", "", func(): shell.open("generations", {})))
 	var j: Dictionary = so.get("jump", {})
 	if float(j.get("report_from", -1.0)) >= 0.0:
