@@ -28,6 +28,7 @@ Traps that have each cost someone a wasted round of work, for anyone changing or
 
 ## Native tests
 
+- **Linux drifts from Windows:** the same seed gives a slightly different history there (research station, "Measured differences"). A new test that follows one seed's exact history can pass on Windows and fail the Linux job: test the rule instead, or add the test's name to `tools/linux-skipped-tests.txt`.
 - A change to a food or labour rule moves every seed history. Tests pinned to one (the steered weather, Promises and shared fire tests) fail by losing a group id or a sign, not by crashing: search the new history for the group or turn that matches before rewriting a check, and say in the test what no longer holds.
 - Run them from the repository root. A running `sim_tests.exe` locks itself; copy it to run it while you build.
 - doctest splits `-tc` at commas, so a test name with a comma matches nothing and still reports success. Use a prefix and `*`, or escape the comma. In `-sf`, use a backslash: `-sf="*\land_test.cpp"`.
@@ -41,6 +42,8 @@ Traps that have each cost someone a wasted round of work, for anyone changing or
 - A turning wheel spins about an axle along Blender y through x = 0, with the hub height / 16 in the vertex's motion value, at 0.9 rad/s. Captures freeze the clock, so compare two views 0.2 s apart: a longer gap can move a 10-spoke wheel exactly one spoke and look still. Smoke puffs spread from the model's middle, so put a chimney at Blender x = y = 0.
 - A test fixture with under about 400 mm of rain and no river cannot water a town since Phase 7. Give it wells, or thirst and flux, not what the test is about, decide the result.
 - A new practice needs its id in the list in `technology_web_test.cpp`, or that part ends in "construction from null is not valid".
+
+- `windows.h` defines `far` and `near`, which are names in the core's headers: include it after them (`sim/research/main.cpp`).
 
 ## Godot tests and scripts
 

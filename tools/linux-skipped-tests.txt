@@ -1,0 +1,10 @@
+# Native tests the Linux CI job leaves out; Windows runs every one of them. One doctest name pattern
+# a line, with no commas. Each follows one seed's exact history, and on Linux that history differs
+# (docs/research-station.md, "Measured differences"), so the village or branch it names is not there.
+# Only tests of that kind belong here: a test of a rule must pass on both.
+Steered weather: turning a storm*
+Flame: a third path*
+Flame: a run to the next decision*
+Flame: a new branch stops the year*
+Flame: the timing of the handoff*
+Shared fire: a gift travels*

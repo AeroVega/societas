@@ -241,11 +241,15 @@ jobs:
   # Tachi, the research worker, runs Ubuntu x86-64 (docs/research-station.md). This keeps the core,
   # its tests and the research runner building and passing there, with no Godot and no display.
   linux:
-    name: Linux core and research runner
+    name: Linux core and research runner ${{ matrix.shard }}
     needs: changes
     if: needs.changes.outputs.code == 'true'
     runs-on: ubuntu-latest
     timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: [1, 2]
     env:
       SCONS_CACHE: ${{ github.workspace }}/.scons_cache
     steps:
@@ -270,14 +274,19 @@ jobs:
 
       - name: Run the native tests
         shell: pwsh
-        run: ./tools/native-tests.ps1 -Exe build/sim_tests -Workers 4 -Stage "linux native tests"
+        run: |
+          $skip = (Get-Content tools/linux-skipped-tests.txt | Where-Object { $_ -and -not $_.StartsWith("#") }) -join ","
+          ./tools/native-tests.ps1 -Exe build/sim_tests -Workers 4 -Exclude $skip -Stage "linux native tests" `
+            -Shard ${{ matrix.shard }} -Shards ${{ strategy.job-total }}
 
       - name: Test the research station
+        if: matrix.shard == 1
         env:
           SOCIETAS_RUNNER: build/societas_research
         run: python -m unittest discover -s tools/research/tests -v
 
       - name: Run the example work unit and compare it with the Windows result
+        if: matrix.shard == 1
         run: |
           python - <<'PY'
           import json, subprocess
@@ -292,12 +301,14 @@ jobs:
       # What goes to Tachi: take it from a run on main, or one started by hand on a branch, so that
       # the commit built in is one that exists (a pull request's run builds its merge commit).
       - name: Package the worker
+        if: matrix.shard == 1
         run: |
           mkdir -p build/worker
           cp build/societas_research game/assets/terrain/worn_land.bin tools/research/{worker,protocol,guard}.py build/worker/
           tar -czf build/tachi-worker.tar.gz -C build/worker .
 
       - uses: actions/upload-artifact@v4
+        if: matrix.shard == 1
         with:
           name: tachi-worker
           path: build/tachi-worker.tar.gz
@@ -306,7 +317,7 @@ jobs:
           overwrite: true
 
       - name: Save the Linux objects
-        if: "!cancelled() && github.ref == 'refs/heads/main' && steps.objects.outputs.cache-hit != 'true'"
+        if: "!cancelled() && matrix.shard == 1 && github.ref == 'refs/heads/main' && steps.objects.outputs.cache-hit != 'true'"
         uses: actions/cache/save@v4
         with:
           path: .scons_cache

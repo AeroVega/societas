@@ -124,7 +124,7 @@ def write_research_info():
             f.write(text)
 
 
-if "research" in COMMAND_LINE_TARGETS:
+if any("research" in str(target) for target in COMMAND_LINE_TARGETS):
     write_research_info()
 research_env = core_env.Clone()
 research_env["LIBS"] = [lib for lib in research_env.get("LIBS", []) if "godot-cpp" not in str(lib)]
