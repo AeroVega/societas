@@ -95,7 +95,9 @@ class Version2(Folder):
             protocol.check_result(result, baseline(campaign={"id": "camp", "sha256": "d" * 64}), 1)
 
 
-class Campaigns(Folder):
+class Stationed(Folder):
+    """A station with a small campaign, a stand-in runner and no Git."""
+
     def setUp(self):
         super().setUp()
         self.station = campaign.Station(os.path.join(self.dir, "queue"))
@@ -143,6 +145,8 @@ class Campaigns(Folder):
         with mock.patch.dict(os.environ, {"FAKE_MODE": mode}):
             return self.station.run(c, self.transport, say=lambda line: None, **options)
 
+
+class Campaigns(Stationed):
     def test_units_follow_from_the_manifest(self):
         c = self.declare()
         ids = [u["work_unit_id"] for u in campaign.units(c)]

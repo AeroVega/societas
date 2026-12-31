@@ -87,6 +87,34 @@ def check_campaign(c):
     return c
 
 
+TARGET = ("id", "group", "says", "how", "arm", "measure", "unit", "low", "high", "status")
+
+
+def check_targets(c):
+    """Raises unless every target asks for something the campaign will measure, so that none can be found wanting
+    (or bent to fit) after the runs. They are checked when declared; check_campaign leaves them alone."""
+    need, arms = protocol._need, {arm["name"]: arm for arm in c["arms"]}
+    ids = [t.get("id") for t in c["targets"]]
+    need(len(set(ids)) == len(ids), "two targets have one id")
+    for t in c["targets"]:
+        protocol._keys(t, TARGET, "target")
+        name, m = f"target {t['id']}", dict(t["measure"])
+        need(t["status"] == "proposed", f"{name}: a campaign can only propose; approving is the owner's")
+        need(t["arm"] in arms, f"{name}: no arm {t['arm']!r}")
+        need(t["low"] is not None or t["high"] is not None, f"{name}: it asks for nothing")
+        years = protocol.sample_years(arms[t["arm"]]["horizon_years"], arms[t["arm"]]["sample_every_years"])
+        kinds = {"figure": ("over", "year"), "milestone": (), "worlds": ("by",), "regions_at": ()}
+        kind = [k for k in kinds if k in m]
+        need(len(kind) == 1 and set(m) <= {kind[0], *kinds[kind[0]], "where"}, f"{name}: measure is not one kind")
+        asked = [m] + ([m["where"]] if "where" in m else [])
+        for a in asked:
+            for path in [*a.get("figure", ()), *a.get("over", ())]:
+                need(measures.definition(path) is not None, f"{name}: {path} is not measured")
+            need("figure" not in a or a.get("year") in years, f"{name}: no sample is taken in year {a.get('year')}")
+        need(kind[0] == "figure" or m[kind[0]] in measures.MILESTONES, f"{name}: no such milestone")
+        need(kind[0] != "worlds" or type(m.get("by")) is int, f"{name}: by which year?")
+
+
 def units(c):
     """The campaign's work units, always the same and in the same order."""
     sha = protocol.digest(c)
@@ -147,8 +175,9 @@ class Station:
                 if not member.isfile() or name not in BUNDLE or member.size > 64 * 1024 * 1024:
                     raise Refused(f"the bundle holds something else: {member.name!r:.80}")
                 files[name] = tar.extractfile(member).read()
-        if set(files) != set(BUNDLE):
-            raise Refused(f"the bundle lacks {sorted(set(BUNDLE) - set(files))}")
+        lacks = sorted(set(BUNDLE) - set(files) - {"measures.py"})  # (which came with version 2)
+        if lacks:
+            raise Refused(f"the bundle lacks {lacks}")
         if commit.encode() not in files["societas_research"]:  # (deploy asks the runner itself)
             raise Refused(f"the runner in the bundle is not built from {commit}")
         folder = self.build(commit)
@@ -234,6 +263,7 @@ class Station:
             "stop_rules": plan["stop_rules"], "notes": plan["notes"],
         }
         check_campaign(c)
+        check_targets(c)
         os.makedirs(folder, exist_ok=True)
         with open(os.path.join(folder, "campaign.sha256"), "w", encoding="ascii", newline="\n") as f:
             f.write(protocol.digest(c) + "\n")

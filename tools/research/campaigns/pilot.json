@@ -1,0 +1,30 @@
+{
+  "campaign_id": "pilot-dec30",
+  "question": "Does the instrumented runner reproduce the Phase 8 histories on Tachi exactly, repeat itself exactly, and stay inside the commissioned limits; and how far does a history get in one job at each resolution?",
+  "design_direction": [],
+  "rules_commit": "8ef1f565514090423eff8b52af7f9842068e7e8b",
+  "build_commit": "bca3ba882a08a273b046914708f9dc98583520e6",
+  "world": {
+    "kind": "Earth-like seeded world (use_presets), climate grid two levels coarser than the ground",
+    "player": "none: no powers, no camera, attention set to never",
+    "clock": "top speed; one step of the clock is one year of four seasons",
+    "path": "the ordinary simulation path, with no region turned into an aggregate"
+  },
+  "limits": {"max_runtime_s": 120, "stop_after_s": 110, "max_memory_mb": 1024, "stop_at_memory_mb": 980, "threads": 2},
+  "seeds": {"first": [1], "other": [22]},
+  "arms": [
+    {"name": "check50", "purpose": "The commissioning step: 50 years at the commissioned resolution.", "grid_level": 6, "horizon_years": 50, "sample_every_years": 50, "seeds": ["first"]},
+    {"name": "check200", "purpose": "200 years, against the same unit on the unmeasured Phase 8 build.", "grid_level": 6, "horizon_years": 200, "sample_every_years": 50, "seeds": ["first"]},
+    {"name": "check200b", "purpose": "The same again: it must repeat to the last bit.", "grid_level": 6, "horizon_years": 200, "sample_every_years": 50, "seeds": ["first"], "repeat": 2},
+    {"name": "l7", "purpose": "How far 110 seconds reaches at 56 km cells.", "grid_level": 7, "horizon_years": 1800, "sample_every_years": 50, "seeds": ["first"]},
+    {"name": "full50", "purpose": "Full resolution, 50 years: time and memory of making the world.", "grid_level": 8, "horizon_years": 50, "sample_every_years": 50, "seeds": ["first"]},
+    {"name": "full200", "purpose": "Full resolution, 200 years.", "grid_level": 8, "horizon_years": 200, "sample_every_years": 50, "seeds": ["first"]},
+    {"name": "full", "purpose": "How far 110 seconds reaches at full resolution.", "grid_level": 8, "horizon_years": 1800, "sample_every_years": 50, "seeds": ["first", "other"]},
+    {"name": "l6", "purpose": "How far 110 seconds reaches at 112 km cells.", "grid_level": 6, "horizon_years": 1800, "sample_every_years": 50, "seeds": ["first", "other"]},
+    {"name": "l5", "purpose": "How far 110 seconds reaches at 224 km cells.", "grid_level": 5, "horizon_years": 1800, "sample_every_years": 50, "seeds": ["first", "other"]}
+  ],
+  "targets": [],
+  "earlier_evidence": {"reference": "The same two seed-1 units (grid 6, 50 and 200 years; grid 7, 200 years) run on the bundle main's CI built from the Phase 8 commit, which has no measuring code."},
+  "stop_rules": ["thermal stop", "guard refusal", "lost or busy worker", "any failure but a unit's own time or memory limit", "a result that does not check out", "another runner file than the declared one"],
+  "notes": ["Declared before any of its units ran. Its results are used to plan the baseline campaign and are not part of it."]
+}

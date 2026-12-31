@@ -234,6 +234,7 @@ def main(argv=None):
     run.add_argument("--runner", default=os.path.join(ROOT, "build", "societas_research" + exe), help="local worker's runner")
     run.add_argument("--host", default="tachi")
     run.add_argument("--remote-dir", default="tachi-research", help="the worker's folder, from the remote home")
+    run.add_argument("--build", metavar="COMMIT", help="a build deployed with campaign.py; default: the worker's top one")
     verbs.add_parser("status")
     verbs.add_parser("show").add_argument("id")
     verbs.add_parser("retry").add_argument("id")
@@ -260,7 +261,7 @@ def main(argv=None):
             elif args.verb == "retry":
                 print(queue.retry(args.id))
             else:
-                transport = (ssh_transport(args.host, args.remote_dir) if args.worker == "ssh" else
+                transport = (ssh_transport(args.host, args.remote_dir, args.build) if args.worker == "ssh" else
                              local_transport(os.path.join(queue.root, "local-worker"), args.runner,
                                              os.path.join(ROOT, "game", "assets", "terrain", "worn_land.bin")))
                 line = queue.run(transport)

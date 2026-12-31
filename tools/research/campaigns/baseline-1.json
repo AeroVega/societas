@@ -1,0 +1,601 @@
+{
+ "campaign_id": "baseline-1",
+ "question": "What do unmodified Societas civilizations look like across diverse worlds, where does their development stall, and what evidence would the owner need to decide what a better history looks like?",
+ "design_direction": [
+  "Broad habitation of reachable continents should precede widespread farming. Coastal travel and narrow-strait crossings should be viable early; distant ocean islands can remain isolated.",
+  "Mobile bands, recurring seasonal camps, settled subsistence and agricultural villages should form a gradual, understandable progression. Nonagricultural societies should remain viable.",
+  "Cultures should develop differently in response to geography, resources, history and contact. Industrialization after a few thousand years should be exceptional, not inevitable.",
+  "No global unlock gates or artificial deadlines. These are desired emergent outcomes, not permission to change rules."
+ ],
+ "rules_commit": "8ef1f565514090423eff8b52af7f9842068e7e8b",
+ "build_commit": "bca3ba882a08a273b046914708f9dc98583520e6",
+ "world": {
+  "kind": "Earth-like seeded world (use_presets), climate grid two levels coarser than the ground",
+  "player": "none: no powers, no camera, attention set to never",
+  "clock": "top speed; one step of the clock is one year of four seasons",
+  "path": "the ordinary simulation path, with no region turned into an aggregate"
+ },
+ "limits": {
+  "max_runtime_s": 120,
+  "stop_after_s": 110,
+  "max_memory_mb": 1024,
+  "stop_at_memory_mb": 980,
+  "threads": 2
+ },
+ "seeds": {
+  "historical": [
+   1,
+   3,
+   7,
+   9,
+   13,
+   22
+  ],
+  "extra": {
+   "from": 101,
+   "count": 24
+  },
+  "again": [
+   1,
+   13
+  ]
+ },
+ "arms": [
+  {
+   "name": "full",
+   "purpose": "The game's own planet size. What the scorecard reads first.",
+   "grid_level": 8,
+   "horizon_years": 1800,
+   "sample_every_years": 50,
+   "seeds": [
+    "historical",
+    "extra"
+   ]
+  },
+  {
+   "name": "screen",
+   "purpose": "A coarser planet that gets further in the same time. A different world for each seed, not a cheaper copy: read for what may come later, never in place of the full set.",
+   "grid_level": 6,
+   "horizon_years": 1800,
+   "sample_every_years": 50,
+   "seeds": [
+    "historical",
+    "extra"
+   ]
+  },
+  {
+   "name": "bridge",
+   "purpose": "Between the two, to show how much the grid itself changes a history.",
+   "grid_level": 7,
+   "horizon_years": 1800,
+   "sample_every_years": 50,
+   "seeds": [
+    "historical"
+   ]
+  },
+  {
+   "name": "again",
+   "purpose": "Two full-resolution worlds run a second time: they must repeat to the last bit.",
+   "grid_level": 8,
+   "horizon_years": 1800,
+   "sample_every_years": 50,
+   "seeds": [
+    "again"
+   ],
+   "repeat": 2
+  }
+ ],
+ "targets": [
+  {
+   "id": "spread-200",
+   "group": "Exploration",
+   "says": "People reach much of the land within reach early",
+   "how": "Regions ever lived in, of those reachable on the home landmass and over straits of at most 100 km, year 200",
+   "arm": "full",
+   "measure": {
+    "figure": [
+     "exploration.regions.home.ever",
+     "exploration.regions.strait.ever"
+    ],
+    "over": [
+     "exploration.regions.home.reachable",
+     "exploration.regions.strait.reachable"
+    ],
+    "year": 200
+   },
+   "unit": "share",
+   "low": 0.15,
+   "high": 0.6,
+   "status": "proposed"
+  },
+  {
+   "id": "spread-500",
+   "group": "Exploration",
+   "says": "And most of it within five centuries",
+   "how": "The same, year 500",
+   "arm": "full",
+   "measure": {
+    "figure": [
+     "exploration.regions.home.ever",
+     "exploration.regions.strait.ever"
+    ],
+    "over": [
+     "exploration.regions.home.reachable",
+     "exploration.regions.strait.reachable"
+    ],
+    "year": 500
+   },
+   "unit": "share",
+   "low": 0.5,
+   "high": 0.95,
+   "status": "proposed"
+  },
+  {
+   "id": "before-farming",
+   "group": "Exploration",
+   "says": "Broad habitation comes before widespread farming",
+   "how": "The same share, in the year when half of all people first live in farming groups",
+   "arm": "full",
+   "measure": {
+    "regions_at": "half_farm"
+   },
+   "unit": "share",
+   "low": 0.5,
+   "high": null,
+   "status": "proposed"
+  },
+  {
+   "id": "strait-crossing",
+   "group": "Exploration",
+   "says": "Straits are crossed early",
+   "how": "Year of the first settlement over water of at most 100 km, in worlds that have a landmass there to settle",
+   "arm": "full",
+   "measure": {
+    "milestone": "strait_crossing",
+    "where": {
+     "figure": [
+      "exploration.landmasses.strait.reachable"
+     ],
+     "year": 0
+    }
+   },
+   "unit": "years",
+   "low": 20,
+   "high": 300,
+   "status": "proposed"
+  },
+  {
+   "id": "before-sailing",
+   "group": "Exploration",
+   "says": "Coasts are travelled before anyone sails the open sea",
+   "how": "Groups that crossed water before their people had learned to sail, of all that crossed, year 500, in worlds where anyone had crossed",
+   "arm": "full",
+   "measure": {
+    "figure": [
+     "exploration.crossings.before_sailing"
+    ],
+    "over": [
+     "exploration.crossings.strait",
+     "exploration.crossings.near_shore",
+     "exploration.crossings.ocean"
+    ],
+    "year": 500
+   },
+   "unit": "share",
+   "low": 0.3,
+   "high": null,
+   "status": "proposed"
+  },
+  {
+   "id": "ocean",
+   "group": "Exploration",
+   "says": "Distant islands can stay empty",
+   "how": "Worlds where anyone has settled over more than 320 km of water by year 500",
+   "arm": "full",
+   "measure": {
+    "worlds": "ocean_crossing",
+    "by": 500
+   },
+   "unit": "share of worlds",
+   "low": null,
+   "high": 0.2,
+   "status": "proposed"
+  },
+  {
+   "id": "half-settled",
+   "group": "Settling down",
+   "says": "Settling down takes generations",
+   "how": "Year when half of all people first live in settled places",
+   "arm": "full",
+   "measure": {
+    "milestone": "half_settled"
+   },
+   "unit": "years",
+   "low": 150,
+   "high": 800,
+   "status": "proposed"
+  },
+  {
+   "id": "half-farm",
+   "group": "Settling down",
+   "says": "Farming spreads later still",
+   "how": "Year when half of all people first live in farming groups",
+   "arm": "full",
+   "measure": {
+    "milestone": "half_farm"
+   },
+   "unit": "years",
+   "low": 400,
+   "high": 2000,
+   "status": "proposed"
+  },
+  {
+   "id": "mobile-200",
+   "group": "Settling down",
+   "says": "Mobile life is still common after two centuries",
+   "how": "People in bands and camps, of everyone, year 200",
+   "arm": "full",
+   "measure": {
+    "figure": [
+     "subsistence.band.foraging.people",
+     "subsistence.band.farming.people",
+     "subsistence.band.herding.people",
+     "subsistence.camp.foraging.people",
+     "subsistence.camp.farming.people",
+     "subsistence.camp.herding.people"
+    ],
+    "over": [
+     "population.total"
+    ],
+    "year": 200
+   },
+   "unit": "share",
+   "low": 0.3,
+   "high": 0.9,
+   "status": "proposed"
+  },
+  {
+   "id": "mobile-500",
+   "group": "Settling down",
+   "says": "And survives after five",
+   "how": "The same, year 500",
+   "arm": "full",
+   "measure": {
+    "figure": [
+     "subsistence.band.foraging.people",
+     "subsistence.band.farming.people",
+     "subsistence.band.herding.people",
+     "subsistence.camp.foraging.people",
+     "subsistence.camp.farming.people",
+     "subsistence.camp.herding.people"
+    ],
+    "over": [
+     "population.total"
+    ],
+    "year": 500
+   },
+   "unit": "share",
+   "low": 0.05,
+   "high": 0.5,
+   "status": "proposed"
+  },
+  {
+   "id": "still-500",
+   "group": "Settling down",
+   "says": "Some people settle without farming",
+   "how": "People in settled places that gather, fish or herd, of everyone, year 500",
+   "arm": "full",
+   "measure": {
+    "figure": [
+     "subsistence.village.foraging.people",
+     "subsistence.village.herding.people"
+    ],
+    "over": [
+     "population.total"
+    ],
+    "year": 500
+   },
+   "unit": "share",
+   "low": 0.1,
+   "high": 0.4,
+   "status": "proposed"
+  },
+  {
+   "id": "place-size",
+   "group": "Settling down",
+   "says": "Villages stay village-sized",
+   "how": "People in the median settled place, year 500",
+   "arm": "full",
+   "measure": {
+    "figure": [
+     "subsistence.sizes.median"
+    ],
+    "year": 500
+   },
+   "unit": "people",
+   "low": 50,
+   "high": 500,
+   "status": "proposed"
+  },
+  {
+   "id": "one-place",
+   "group": "Settling down",
+   "says": "No single place holds most of the world",
+   "how": "Of everyone, in the largest settled place, year 500",
+   "arm": "full",
+   "measure": {
+    "figure": [
+     "subsistence.sizes.largest_share"
+    ],
+    "year": 500
+   },
+   "unit": "share",
+   "low": null,
+   "high": 0.1,
+   "status": "proposed"
+  },
+  {
+   "id": "peoples-500",
+   "group": "Peoples and what they know",
+   "says": "Several peoples by year 500",
+   "how": "Living peoples, year 500",
+   "arm": "full",
+   "measure": {
+    "figure": [
+     "cultures.peoples"
+    ],
+    "year": 500
+   },
+   "unit": "peoples",
+   "low": 3,
+   "high": 15,
+   "status": "proposed"
+  },
+  {
+   "id": "unlike",
+   "group": "Peoples and what they know",
+   "says": "And they live differently",
+   "how": "Practices that only one of two peoples uses, of those either uses, mean over pairs, year 500, in worlds with two settled peoples or more",
+   "arm": "full",
+   "measure": {
+    "figure": [
+     "cultures.unlikeness"
+    ],
+    "year": 500
+   },
+   "unit": "share",
+   "low": 0.3,
+   "high": 0.8,
+   "status": "proposed"
+  },
+  {
+   "id": "ways",
+   "group": "Peoples and what they know",
+   "says": "Not every people farms",
+   "how": "Peoples who live by gathering, fishing or herding, of all peoples, year 500",
+   "arm": "full",
+   "measure": {
+    "figure": [
+     "cultures.live_by.foragers",
+     "cultures.live_by.fishers",
+     "cultures.live_by.herders"
+    ],
+    "over": [
+     "cultures.peoples"
+    ],
+    "year": 500
+   },
+   "unit": "share",
+   "low": 0.2,
+   "high": 0.7,
+   "status": "proposed"
+  },
+  {
+   "id": "practices-500",
+   "group": "Peoples and what they know",
+   "says": "What is in use grows step by step",
+   "how": "Practices ever used anywhere, of 51, year 500",
+   "arm": "full",
+   "measure": {
+    "figure": [
+     "cultures.practices.ever_used"
+    ],
+    "year": 500
+   },
+   "unit": "practices",
+   "low": 8,
+   "high": 22,
+   "status": "proposed"
+  },
+  {
+   "id": "writing",
+   "group": "Peoples and what they know",
+   "says": "Writing comes to some worlds and not others",
+   "how": "Worlds where writing is in use by year 1,000",
+   "arm": "screen",
+   "measure": {
+    "worlds": "writing",
+    "by": 1000
+   },
+   "unit": "share of worlds",
+   "low": 0.1,
+   "high": 0.6,
+   "status": "proposed"
+  },
+  {
+   "id": "town",
+   "group": "Metal, towns and industry",
+   "says": "Towns are uncommon by year 500",
+   "how": "Worlds with a town, as the engine ranks it, by year 500",
+   "arm": "full",
+   "measure": {
+    "worlds": "town",
+    "by": 500
+   },
+   "unit": "share of worlds",
+   "low": 0.1,
+   "high": 0.6,
+   "status": "proposed"
+  },
+  {
+   "id": "copper",
+   "group": "Metal, towns and industry",
+   "says": "Copper is worked where geography allows",
+   "how": "Settled places that use copper working, of all, year 1,000",
+   "arm": "screen",
+   "measure": {
+    "figure": [
+     "supply.copper.facts.uses"
+    ],
+    "over": [
+     "supply.settled"
+    ],
+    "year": 1000
+   },
+   "unit": "share",
+   "low": 0.02,
+   "high": 0.3,
+   "status": "proposed"
+  },
+  {
+   "id": "iron",
+   "group": "Metal, towns and industry",
+   "says": "Iron is rarer",
+   "how": "Settled places that use iron working, of all, year 1,000",
+   "arm": "screen",
+   "measure": {
+    "figure": [
+     "supply.iron.facts.uses"
+    ],
+    "over": [
+     "supply.settled"
+    ],
+    "year": 1000
+   },
+   "unit": "share",
+   "low": null,
+   "high": 0.15,
+   "status": "proposed"
+  },
+  {
+   "id": "workshops",
+   "group": "Metal, towns and industry",
+   "says": "Workshops are exceptional in the first thousand years",
+   "how": "Worlds with a workshop standing by year 1,000",
+   "arm": "screen",
+   "measure": {
+    "worlds": "workshop",
+    "by": 1000
+   },
+   "unit": "share of worlds",
+   "low": null,
+   "high": 0.2,
+   "status": "proposed"
+  },
+  {
+   "id": "steam",
+   "group": "Metal, towns and industry",
+   "says": "Steam is exceptional",
+   "how": "Worlds with a steam engine by year 1,000",
+   "arm": "screen",
+   "measure": {
+    "worlds": "steam_engine",
+    "by": 1000
+   },
+   "unit": "share of worlds",
+   "low": null,
+   "high": 0.05,
+   "status": "proposed"
+  },
+  {
+   "id": "hunger",
+   "group": "Health",
+   "says": "Hunger is real and not the rule",
+   "how": "People in groups that were hungry last season, of everyone, year 500",
+   "arm": "full",
+   "measure": {
+    "figure": [
+     "health.hunger.people_share"
+    ],
+    "year": 500
+   },
+   "unit": "share",
+   "low": 0.0,
+   "high": 0.1,
+   "status": "proposed"
+  },
+  {
+   "id": "setbacks",
+   "group": "Health",
+   "says": "Histories have setbacks",
+   "how": "Years that ended with fewer people, of all years so far, year 500",
+   "arm": "full",
+   "measure": {
+    "figure": [
+     "health.years_falling"
+    ],
+    "over": [
+     "health.years_counted"
+    ],
+    "year": 500
+   },
+   "unit": "share",
+   "low": 0.05,
+   "high": 0.3,
+   "status": "proposed"
+  }
+ ],
+ "earlier_evidence": {
+  "what": "Six seeds to year 1800 on Windows, unguarded, run during Phase 8 on the unmeasured build. Historical evidence, not data of this campaign, and not pooled with it.",
+  "source": "docs/sprints/phase-8-industry-networks.md",
+  "people_millions": {
+   "1": 30.7,
+   "3": 55.9,
+   "7": 35.3,
+   "9": 22.5,
+   "13": 37.6,
+   "22": 29.0
+  },
+  "villages_with_workshops": {
+   "1": 2344,
+   "3": 2725,
+   "7": 1865,
+   "9": 1103,
+   "13": 1738,
+   "22": 1951
+  },
+  "villages_using_copper": {
+   "1": 0,
+   "3": 7,
+   "7": 2,
+   "9": 0,
+   "13": 29,
+   "22": 0
+  },
+  "villages_using_iron": {
+   "1": 1,
+   "3": 6,
+   "7": 0,
+   "9": 1,
+   "13": 0,
+   "22": 0
+  },
+  "engines_railways_steamers": "none on any seed"
+ },
+ "stop_rules": [
+  "thermal stop",
+  "guard refusal",
+  "lost or busy worker",
+  "any failure but a unit's own time or memory limit",
+  "a result that does not check out",
+  "another runner file than the declared one"
+ ],
+ "notes": [
+  "Every target range is a draft by the agent from the owner's design direction. None is approved.",
+  "Milestone years are 50, 200, 500, 1,000 and 1,800. Every unit asks for 1,800; a unit that uses up its 110 seconds ends at its last 50-year sample and is censored there. No unit is dropped for being slow.",
+  "Worlds with more people run slower, so the worlds still measured late are the smaller ones. Late figures must be read with their count of worlds.",
+  "The extra seeds were fixed as 101 to 124 before any of them was run. Seeds 2001 to 2012 are held out for checking a future change and are not to be looked at before then.",
+  "Seed 1 had been run while the measurements were being written, and seeds 1 and 22 in the pilot, so parts of their histories were known when the targets were drafted. The other 28 were not.",
+  "The pilot campaign pilot-dec30 set the lengths and is not part of this one."
+ ]
+}
