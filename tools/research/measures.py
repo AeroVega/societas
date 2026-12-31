@@ -30,7 +30,7 @@ exploration.km2.*.habitable | km2 | Land that can feed 0.04 people a km2 or more
 exploration.km2.*.worked | km2 | Land some people lives on or works (the engine's own land use).
 exploration.founded.daughters | groups | Founded so far within 3 cells of the parent, the engine's reach for an ordinary split.
 exploration.founded.pioneers | groups | Founded so far farther off: by pioneers, voyagers or the hungry.
-exploration.founded.by_bands | groups | Of all those, founded by a parent that was itself a band or camp.
+exploration.founded.by_bands | groups | Of all those, founded by a place that had still been a band or camp the year before: it settled, and sent people on at once.
 exploration.founded.ended | groups | Groups gone so far: died out, emptied or taken into a town.
 exploration.founded.km_median | km | From parent to daughter.
 exploration.founded.km_most | km | The farthest.

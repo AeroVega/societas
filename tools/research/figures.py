@@ -49,11 +49,14 @@ def share_interval(hits, n):
 
 def reached_by(times, quantiles=(0.25, 0.5, 0.75)):
     """For [(year reached or None, year watched to)]: the years by which these shares of worlds got there, allowing
-    for worlds watched for less time (Kaplan and Meier's estimate). None where the watch ended first."""
+    for worlds watched for less time (Kaplan and Meier's estimate). None where the watch ended first, or where fewer
+    than a fifth of the worlds were still watched: the last one or two would otherwise speak for all."""
     events = sorted({t for t, _ in times if t is not None})
     left, out = 1.0, [None] * len(quantiles)
     for year in events:
         at_risk = sum(1 for t, w in times if (t if t is not None else w) >= year)
+        if 5 * sum(1 for _, w in times if w >= year) < len(times):
+            break
         left *= 1 - sum(1 for t, _ in times if t == year) / at_risk
         for i, q in enumerate(quantiles):
             if out[i] is None and 1 - left >= q - 1e-9:
@@ -210,6 +213,42 @@ def strip(rows, end, w=1060, row_h=24, unit_name="Year"):
             body.append(f'<line class="tickmark" x1="{x(mid):.1f}" x2="{x(mid):.1f}" y1="{y - 9:.1f}" y2="{y + 9:.1f}"/>')
         body.append(text(w - right + 12, y + 4, words, "value"))
     return svg(w, h, body, points, "Dots: one for each world")
+
+
+def scatter(dots, x_name, y_name, w=1060, h=330):
+    """{seed: (x, y)} on a scale of tens across."""
+    if not dots:
+        return '<p class="note">No world was measured then.</p>'
+    xs, ys = [x for x, _ in dots.values()], [y for _, y in dots.values()]
+    low = 10 ** math.floor(math.log10(max(min(xs), 1)))
+    x = Axis(low, max(low * 10, 10 ** math.ceil(math.log10(max(*xs, 1)))), 60, w - 30, True)
+    y, body, points = Axis(0, max(ys) * 1.1 or 1, h - 42, 24), [], []
+    body += frame(x, y, w, h, "", x_name)
+    body.append(text(x.a - 40, 12, y_name, "tick"))
+    for seed, (a, b) in dots.items():
+        body.append(f'<circle class="dot" data-seed="{seed}" cx="{x(a):.1f}" cy="{y(b):.1f}" r="5"/>')
+        points.append((x(a), y(b), seed, f"World {seed}: {num(b)} lived in, of {num(a)} within reach"))
+    return svg(w, h, body, points, f"{y_name} against {x_name}")
+
+
+def spans(rows, end, w=1060, row_h=19):
+    """(name, year known, year used, words): an open ring, a line and a filled dot. A row with neither says so in its words."""
+    left, right = 230, 170
+    x, h = Axis(0, end, left, w - right), row_h * len(rows) + 40
+    body, points = [], []
+    for t in x.ticks(8):
+        body += [f'<line class="grid" x1="{x(t):.1f}" x2="{x(t):.1f}" y1="6" y2="{h - 32}"/>', text(x(t), h - 16, f"{t:,.0f}", "tick", "middle")]
+    body.append(text(x.b, h - 2, "Year", "tick", "end"))
+    for i, (name, known, used, words) in enumerate(rows):
+        y = 6 + row_h * (i + 0.5)
+        body += [text(left - 12, y + 4, name, "label", "end"), text(w - right + 12, y + 4, words, "value")]
+        if known is not None and used is not None:
+            body.append(f'<line class="span" x1="{x(known):.1f}" x2="{x(used):.1f}" y1="{y:.1f}" y2="{y:.1f}"/>')
+        for year, cls, said in ((known, "ring", "known"), (used, "full", "used")):
+            if year is not None:
+                body.append(f'<circle class="{cls}" cx="{x(year):.1f}" cy="{y:.1f}" r="{5 if cls == "ring" else 4}"/>')
+                points.append((x(year), y, None, f"{name}: {said} in half the worlds by year {year}"))
+    return svg(w, h, body, points, "From known to used")
 
 
 def bars(rows, unit="share", high=1.0, w=520, left=230, right=96, row_h=26, tone=""):

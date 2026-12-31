@@ -18,6 +18,9 @@ people.h | kFieldDensity | people a km2 | Rain-fed fields on the best land | Pop
 people.h | kFloodplainDensity | people a km2 | Fields on a floodplain | Population, first towns
 people.h | kGatherAlongside | share | Wild food farmers still gather | Whether farming beats gathering
 society.cpp | y\.farm\(\) > ([\d.]+) \* y\.forage | ratio | How much more fields must feed than gathering before a settled group farms | Farming, lifeways
+survival.cpp | grain > std::max\(n \* ([\d.]+), forage_bar\) | ratio | A village that has come through one lean season sows once its fields would feed this many times its people | When farming begins
+survival.cpp | wild_way \? forage \* ([\d.]+) : y\.forage \* ([\d.]+) | ratio, living from weirs, groves, gardens or smoke-houses / not | And feed this many times what the land gives wild | When farming begins
+survival.cpp | h\.work \+= ([\d.]+);\n        h\.provision = Provision::Stored | share a season | A wintered camp builds toward a village | How soon a camp settles
 people.h | kFarmLabour | rations a farmer | Food a farmer grows in a normal year | Surplus, crafts, crowding
 people.h | kGrowthForaging | a year | Growth of a well-fed gathering group | Spread of foragers
 people.h | kGrowthFarming | a year | Growth of a well-fed farming group | Population, pace of everything
@@ -72,8 +75,8 @@ geology.cpp | cover > \(digging \? (\d+) : (\d+)\) | m, digging / not | How deep
 geology.cpp | chance = \(digging \? ([\d.]+) : ([\d.]+)\) | chance a season, digging / not | A group notices a bed on its own cell | Metals
 geology.cpp | if \(c != g\.cell\) chance \*= ([\d.]+) | times | On one of the six cells round it | Metals
 geology.cpp | k == kIron\) chance \*= digging \? ([\d.]+) : ([\d.]+) | times, digging / not | For coal and iron | Metals
-society.h | kDeepBeds = ([\d.]+) | times | What a deep bed holds, against the first rule | Metals
-society.h | kDeepBog = ([\d.]+) | times | What bog iron holds | Metals
+society.h | (kDeepBeds) = ([\d.]+) | times | What a deep bed holds, against the first rule | Metals
+society.h | (kDeepBog) = ([\d.]+) | times | What bog iron holds | Metals
 culture.h | kMetalFrom | share of need | A smith works with at least this much metal | Metals in use
 culture.h | kMetalFull | share of need | And fully with this | Metals in use
 economy.h | kMinDelivered | share | A trade link that delivers less is not used | Trade, metals
@@ -116,7 +119,7 @@ def inventory(commit, root):
             raise ValueError(f"{path}: {find} is there {len(hits)} times")
         groups = list(hits[0].groups())
         called = find if plain else next((g for g in groups if g.startswith("k")), None)
-        value = " / ".join(g for g in groups if g != called).strip()
+        value = " / ".join(re.sub(r"\.0$", "", g.strip()) for g in groups if g != called)
         out.append({"name": called or decides, "named": bool(called), "value": value, "unit": unit, "decides": decides,
                     "affects": affects, "file": path, "line": files[path].count("\n", 0, hits[0].start()) + 1})
     return out

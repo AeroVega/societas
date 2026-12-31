@@ -10,21 +10,21 @@
   --page: #f6f6f4; --card: #ffffff; --ink: #191919; --ink2: #666666; --line: #e4e4e0; --axis: #b9b9b4;
   --c1: #257de0; --c2: #f47230; --c3: #00b894; --c4: #f2a600; --hot: #f47230; --quiet: #9db4cf;
   --bar: #257de0; --band: #cce3fd; --good: #0a7d1b; --goodbg: #e2f5e5; --warn: #8a5a00; --warnbg: #fdf0d0; --nonebg: #ececea;
-  --r0: #cce3fd; --r1: #8fc1f7; --r2: #4f97e8; --r3: #2468b8; --r4: #0e3d7e; --never: #d9d2c5; --ocean: #eeebe4; --mapbg: #ffffff;
+  --r0: #cce3fd; --r1: #8fc1f7; --r2: #4f97e8; --r3: #2468b8; --r4: #0e3d7e; --never: #cfc3ad; --ocean: #ebe7df; --mapbg: #ffffff;
 }
 @media (prefers-color-scheme: dark) { :root:not([data-theme="light"]) {
   color-scheme: dark;
   --page: #111111; --card: #191919; --ink: #efefef; --ink2: #9c9c9c; --line: #2c2c2c; --axis: #555555;
   --c1: #338ced; --c2: #e76624; --c3: #00a888; --c4: #d28e05; --hot: #e76624; --quiet: #47617f;
   --bar: #338ced; --band: #1d3d63; --good: #5fd070; --goodbg: #12301a; --warn: #f2c14e; --warnbg: #3a2c0a; --nonebg: #2a2a2a;
-  --r0: #1f4a80; --r1: #2f6cb5; --r2: #4f97e8; --r3: #8fc1f7; --r4: #dcecff; --never: #4a4439; --ocean: #262421; --mapbg: #191919;
+  --r0: #1f4a80; --r1: #2f6cb5; --r2: #4f97e8; --r3: #8fc1f7; --r4: #dcecff; --never: #6b6150; --ocean: #302d29; --mapbg: #191919;
 } }
 :root[data-theme="dark"] {
   color-scheme: dark;
   --page: #111111; --card: #191919; --ink: #efefef; --ink2: #9c9c9c; --line: #2c2c2c; --axis: #555555;
   --c1: #338ced; --c2: #e76624; --c3: #00a888; --c4: #d28e05; --hot: #e76624; --quiet: #47617f;
   --bar: #338ced; --band: #1d3d63; --good: #5fd070; --goodbg: #12301a; --warn: #f2c14e; --warnbg: #3a2c0a; --nonebg: #2a2a2a;
-  --r0: #1f4a80; --r1: #2f6cb5; --r2: #4f97e8; --r3: #8fc1f7; --r4: #dcecff; --never: #4a4439; --ocean: #262421; --mapbg: #191919;
+  --r0: #1f4a80; --r1: #2f6cb5; --r2: #4f97e8; --r3: #8fc1f7; --r4: #dcecff; --never: #6b6150; --ocean: #302d29; --mapbg: #191919;
 }
 * { box-sizing: border-box; }
 html { scroll-behavior: smooth; scroll-padding-top: 64px; }
@@ -48,6 +48,8 @@ p { margin: 0 0 12px; } li { margin-bottom: 7px; }
 .lead { font-size: 20px; line-height: 1.45; }
 .note { font-size: 13.5px; color: var(--ink2); }
 code { font: 12.5px/1.4 ui-monospace, Consolas, monospace; overflow-wrap: anywhere; }
+td code { white-space: nowrap; } #evidence td code { white-space: normal; }
+#parameters .scroll { max-height: 620px; overflow: auto; } #parameters thead th { position: sticky; top: 0; background: var(--card); }
 .tiles { display: grid; grid-template-columns: repeat(auto-fit, minmax(200px, 1fr)); gap: 1px; background: var(--line); border: 1px solid var(--line); border-radius: 8px; overflow: hidden; margin: 18px 0 22px; }
 .tiles div { background: var(--card); padding: 14px 16px; } .tiles b { display: block; font-size: 25px; font-weight: 600; line-height: 1.25; } .tiles span { font-size: 13.5px; color: var(--ink2); }
 figure { margin: 26px 0 0; } figcaption b { display: block; font-size: 16px; } figcaption span { color: var(--ink2); font-size: 14px; }
@@ -60,6 +62,7 @@ svg .direct { font-size: 11.5px; paint-order: stroke; stroke: var(--card); strok
 .world { fill: none; stroke: var(--quiet); stroke-width: 1.2; opacity: .75; } .end { fill: var(--quiet); }
 .halo { fill: none; stroke: var(--card); stroke-width: 6; } .median { fill: none; stroke: var(--c1); stroke-width: 2.5; stroke-linejoin: round; }
 .dot { fill: var(--quiet); stroke: var(--card); stroke-width: 1; } .band { fill: var(--band); } .tickmark { stroke: var(--c1); stroke-width: 2.5; }
+.ring { fill: var(--card); stroke: var(--c1); stroke-width: 2; } .full { fill: var(--c1); } .span { stroke: var(--c1); stroke-width: 2; opacity: .5; }
 .bar path, path.bar { fill: var(--bar); } .whisker { stroke: var(--ink); stroke-width: 1.5; opacity: .6; }
 .c1 { fill: var(--c1); background: var(--c1); } .c2 { fill: var(--c2); background: var(--c2); } .c3 { fill: var(--c3); background: var(--c3); } .c4 { fill: var(--c4); background: var(--c4); }
 svg .chosen.world { stroke: var(--hot); stroke-width: 2.6; opacity: 1; } svg .chosen.dot, svg .chosen.end { fill: var(--hot); r: 5px; }

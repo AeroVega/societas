@@ -19,7 +19,7 @@ from test_campaign import Stationed
 FULL = {"id": "t", "group": "g", "says": "s", "how": "h", "arm": "full", "unit": "share", "low": 0.5, "high": None, "status": "proposed"}
 FINDINGS = {
     **dict.fromkeys(("title", "under", "lead", "decide", "censoring", "scorecard", "parameters"), "words"),
-    **dict.fromkeys(("answer", "run", "histories", "lifeways", "maps", "milestones", "supply", "health", "outliers", "ranking", "resolution",
+    **dict.fromkeys(("answer", "run", "histories", "lifeways", "maps", "milestones", "knowledge", "supply", "health", "outliers", "ranking", "resolution",
                      "plan", "plan_rules", "longer", "limits", "questions", "evidence"), ["{{full | population.total @ 40 | median}} <people>"]),
     "tiles": [{"value": "{{full | milestone:farming | count}}", "says": "farm"}], "six_maps": [[1, "the first"]],
     "bottlenecks": [{"title": "t", "kind": "Works, rare", "strength": "strong", "seen": "s", "matters": "m", "cause": "`kSplitReach`", "unknown": "u"}],
@@ -43,6 +43,8 @@ class Arithmetic(unittest.TestCase):
         # Two of four got there, one was lost sight of before the second did: half got there by 30, not by 10.
         self.assertEqual(figures.reached_by([(10, 100), (None, 20), (30, 100), (None, 100)])[1], 30)
         self.assertEqual(figures.reached_by([(None, 50)] * 3), [None] * 3)
+        # One world watched far longer than nine others does not speak for them.
+        self.assertEqual(figures.reached_by([(None, 50)] * 9 + [(90, 100)]), [None] * 3)
 
     def test_numbers_a_person_can_read(self):
         for value, unit, words in ((302_000, "", "302 k"), (1_240_000, "", "1.24 M"), (0.074, "share", "7.4%"), (0.5, "share", "50%"),

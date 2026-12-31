@@ -32,6 +32,15 @@ BROKEN_IN = {  # where in the chain each break is
 }
 STAGES = {"in reach": "A bed in reach, or a trading partner who digs", "arriving": "And some is dug or sent",
           "enough": "And enough for a smith to work", "known": "And the craft is known", "worth it": "And it is in use"}
+CALLED = {  # milestones by a name that stands alone on a chart
+    "strait_crossing": "Settled over up to 100 km of water", "near_crossing": "Settled over 100 to 320 km of water", "ocean_crossing": "Settled over more than 320 km",
+    "regions_10": "A tenth of the regions in reach lived in", "regions_25": "A quarter of the regions in reach", "regions_50": "Half of the regions in reach",
+    "regions_75": "Three quarters of the regions", "elders": "Ruled by councils of elders", "chiefs": "Ruled by a chief", "league": "Ruled by a league",
+    "half_farm": "Half of all people farm", "half_settled": "Half of all people are settled",
+}
+FOOD = {"fed": "Fed all year", "drought": "Hungry: drought", "flood": "Hungry: flood", "cold": "Hungry: cold", "too_many_for_the_land": "Hungry: too many for the land",
+        "other": "Hungry: another reason"}
+WHY_IDLE = {"material": "nothing to work reaches them", "fuel": "no fuel", "hands": "no hands to spare", "demand": "nobody wants more", "upkeep": "not mended", "water": "no water"}
 LIVES = (("band", "Mobile bands", "c1"), ("camp", "Seasonal camps", "c2"), ("still", "Settled, not farming", "c3"), ("farm", "Settled, farming", "c4"))
 
 
@@ -209,7 +218,7 @@ def by_year(arm, spec, unit):
     years = [y for y in YEARS if any(y in w.samples for w in arm.measured)]
     years = sorted({*years, arm.common})
     rows = [[w.seed, *(num(w.figure(spec, y), unit) if y in w.samples else "not measured" for y in years), w.watched] for w in arm.measured]
-    return f.table(["World", *(f"Year {y}" for y in years), "Measured to"], rows, range(1, len(years) + 2))
+    return f.table(["World", *(f"Year {y:,}" for y in years), "Measured to"], rows, range(1, len(years) + 2))
 
 
 def trajectories(ev, title, says, spec, unit="", log=False, high=None, marks=(), arms=("full", "screen")):
@@ -222,7 +231,7 @@ def trajectories(ev, title, says, spec, unit="", log=False, high=None, marks=(),
     return figure(title, says, f'<div class="pair">{"".join(out)}</div>', tables)
 
 
-LABEL = {"full": "Full resolution, {km} km cells", "screen": "Coarse screen, {km} km cells", "bridge": "Middle resolution, {km} km cells"}
+LABEL = {"full": "Full resolution, {km} km cells", "screen": "Coarse screen, {km} km cells", "bridge": "Middle resolution, {km} km cells", "again": "Repeat of two worlds, {km} km cells"}
 
 
 def coverage(ev):
@@ -295,7 +304,7 @@ def lifeways(ev, name):
     for y in years:
         shares = {k: arm.at({"figure": p, "over": ["population.total"]}, y) for k, p in spec.items()}
         average = {k: mean(v.values()) for k, v in shares.items()}
-        rows.append((f"Year {y}", average))
+        rows.append((f"Year {y:,}", average))
         table.append([y, len(shares["farm"]), *(f"{num(f.median(list(v.values())), 'share')} ({num(min(v.values(), default=None), 'share')}–{num(max(v.values(), default=None), 'share')})" for v in shares.values())])
     return (f.legend(parts) + f.stack(rows, parts),
             f.table(["Year", "Worlds", *(f"{p[1]}: median (range)" for p in parts)], table, (0, 1)))
@@ -306,6 +315,7 @@ def milestones(ev, name):
     end = max(w.watched for w in arm.measured)
     rows, table, never = [], [], []
     for m, words in measures.MILESTONES.items():
+        words = CALLED.get(m, words)
         times = arm.times(m)
         got = {s: t for s, t, _ in times if t is not None}
         if not got:
@@ -318,6 +328,30 @@ def milestones(ev, name):
     rows.sort(key=lambda r: (r[4] if r[4] is not None else 9e9, min(r[1].values())))
     note = f"No world got there while it was watched: {esc('; '.join(w[0].lower() + w[1:] for w in never))}." if never else ""
     return f.strip(rows, end), f.table(["Milestone", "Worlds", "A quarter by", "Half by", "Three quarters by"], table, (1, 2, 3, 4)), note
+
+
+def knowledge(ev, name):
+    """Each practice from first known to first used, and how it came and went."""
+    arm = ev.arms[name]
+    rows, table, never = [], [], []
+    n = len(arm.measured)
+    for p in arm.measured[0].history["practices"] if arm.measured else ():
+        of = [(w.history["practices"][p], w.watched) for w in arm.measured if p in w.history["practices"]]
+        known, used = (f.reached_by([(h[k], w) for h, w in of])[1] for k in ("known", "used"))
+        count = {k: sum(h[k] is not None for h, _ in of) for k in ("known", "used", "tenth", "half")}
+        if not count["known"]:
+            never.append(p)
+            continue
+        got = [num(mean(h[k] for h, _ in of)) for k in ("worked_out", "learned", "carried", "refused", "lapsed", "lost")]
+        rows.append((p[0].upper() + p[1:], known, used, f"{count['known']} know, {count['used']} use"))
+        table.append([p, *(f"{count[k]} of {n}" for k in ("known", "used", "tenth", "half")), num(known), num(used), *got])
+    late = 1e9
+    order = sorted(range(len(rows)), key=lambda i: (rows[i][1] or late, rows[i][2] or late, -int(rows[i][3].split()[0]), rows[i][0]))
+    end = max((w.watched for w in arm.measured), default=1)
+    return (f.spans([rows[i] for i in order], end),
+            f.table(["Practice", "Worlds know it", "Use it", "In a tenth of places", "In half", "Known by half, year", "Used by half, year", "Worked out", "Learned", "Carried",
+                     "Refused", "Lapsed", "Forgotten"], [table[i] for i in order], range(1, 13)),
+            f"Never known in any of these worlds while they were watched: {esc(', '.join(never))}." if never else "")
 
 
 def chain(arm, good, year):
@@ -336,7 +370,8 @@ def chain(arm, good, year):
                 line[stage] = max(0.0, left)
             at[w.seed] = (line, stops)
     rows = [("Settled places", 1.0, None, None, "100%")]
-    for stage, words in STAGES.items():
+    stages = STAGES if good != "coal" else {"in reach": STAGES["in reach"], "arriving": "And some is dug or sent, and burned"}
+    for stage, words in stages.items():
         v = [line[stage] for line, _ in at.values()]
         rows.append((words, mean(v), min(v, default=None), max(v, default=None), num(mean(v), "share")))
     first = {k: mean(stops[k] for _, stops in at.values()) for k in measures.BROKEN}
@@ -352,7 +387,7 @@ def supply(ev, name):
         breaks = sorted(((v, k) for k, v in first.items() if v > 0 and k != "in_use"), reverse=True)
         words = "; ".join(f"{num(v, 'share')} {measures.BROKEN[k][0].lower() + measures.BROKEN[k][1:]}" for v, k in breaks[:3])
         table = f.table(["Where the chain first breaks", "Mean share of settled places"], [[measures.BROKEN[k], num(v, "share")] for v, k in breaks], (1,))
-        out.append(figure(f"{good.capitalize()}, year {year}", f"Mean over {n} worlds, whiskers from the lowest to the highest. First breaks: {esc(words)}.",
+        out.append(figure(f"{good.capitalize()}, year {year:,}", f"Mean over {n} worlds, whiskers from the lowest to the highest. First breaks: {esc(words)}.",
                           f.bars(rows, left=290, right=60), table))
     steps = (("Settled places", "supply.settled"), ("Of 1,000 people or more", "supply.industry.thousand_people"), ("That also weave or work iron", "supply.industry.and_iron_or_cloth"),
              ("That also count value", "supply.industry.and_counting"), ("That also know workshops", "supply.industry.and_know_workshops"),
@@ -361,7 +396,17 @@ def supply(ev, name):
     for words, path in steps:
         v = list(arm.at({"figure": [path], "over": ["supply.settled"]}, year).values())
         rows.append((words, mean(v), min(v, default=None), max(v, default=None), num(mean(v), "share")))
-    out.append(figure(f"Workshops, year {year}", f"Mean over {len(v)} worlds, whiskers from the lowest to the highest.", f.bars(rows, left=290, right=60)))
+    idle = {k: mean(arm.at({"figure": [f"supply.industry.idle.{k}"], "over": ["supply.industry.open"]}, year).values()) for k in WHY_IDLE}
+    short = "; ".join(f"{num(v, 'share')} {WHY_IDLE[k]}" for k, v in sorted(idle.items(), key=lambda i: -i[1]) if v >= .005)
+    out.append(figure(f"Workshops, year {year:,}", f"Mean over {len(v)} worlds, whiskers from the lowest to the highest." + (f" Of those standing: {esc(short)}." if short else ""),
+                      f.bars(rows, left=290, right=60)))
+    rows = []
+    for k, words in FOOD.items():
+        v = list(arm.at({"figure": [f"supply.food.stops.{k}"], "over": ["supply.settled"]}, year).values())
+        rows.append((words, mean(v), min(v, default=None), max(v, default=None), num(mean(v), "share")))
+    sent = arm.at({"figure": ["supply.food.facts.hungry_and_sent_nothing"], "over": ["supply.settled"]}, year)
+    out.append(figure(f"Food, year {year:,}", f"What the past year brought each settled place. {num(mean(sent.values()), 'share')} were hungry and trade sent them nothing.",
+                      f.bars(rows, left=290, right=60)))
     return f'<div class="grid2">{"".join(out)}</div>'
 
 
@@ -394,8 +439,9 @@ def outliers(ev, name):
 
 def resolution(ev):
     """The same seeds at the same year on each grid: why the sets are never mixed."""
-    year = min(a.common for a in ev.arms.values())
-    seeds = set.intersection(*({w.seed for w in a.measured} for a in ev.arms.values()))
+    arms = sorted({a.grid: a for a in reversed(ev.arms.values())}.values(), key=lambda a: -a.grid)  # the first set on each grid
+    year = min(a.common for a in arms)
+    seeds = set.intersection(*({w.seed for w in a.measured} for a in arms))
     asks = (("People", {"figure": ["population.total"]}, ""), ("Settled places", {"figure": ["settlements.villages"]}, ""),
             ("Median settled place", {"figure": ["subsistence.sizes.median"]}, ""), ("Reachable regions ever lived in",
              {"figure": ["exploration.regions.home.ever"], "over": ["exploration.regions.home.reachable"]}, "share"),
@@ -403,11 +449,27 @@ def resolution(ev):
     rows = []
     for words, spec, unit in asks:
         row = [words]
-        for a in ev.arms.values():
+        for a in arms:
             v = [v for s, v in a.at(spec, year).items() if s in seeds]
             row.append(f"{num(f.median(v), unit)} ({num(min(v), unit)} – {num(max(v), unit)})" if v else "–")
         rows.append(row)
-    return f.table([f"Median (range), year {year}", *(f"{a.name}: {a.km} km" for a in ev.arms.values())], rows, range(1, len(ev.arms) + 1)), len(seeds), year
+    return f.table([f"Median (range), year {year:,}", *(LABEL.get(a.name, a.name).format(km=a.km) for a in arms)], rows, range(1, len(arms) + 1)), len(seeds), year
+
+
+def repeats(ev):
+    """Units run twice: how many gave every figure and every state hash again."""
+    first, same, of = {}, 0, 0
+    for r in ev.rows:
+        metrics, unit = (r["result"] or {}).get("metrics"), r["unit"]
+        key = (unit["seed"], unit["config"]["grid_level"], unit["horizon_years"], unit["sample_every_years"])
+        if not metrics:
+            continue
+        if key in first:
+            n = min(len(m["samples"]) for m in (first[key], metrics))  # one may have been cut short a sample earlier
+            of += 1
+            same += all(first[key][k][:n] == metrics[k][:n] for k in ("samples", "state_hashes"))
+        first.setdefault(key, metrics)
+    return f"{same} of {of} worlds run twice gave every figure and state hash again" if of else "none in this campaign"
 
 
 def maps(ev):
@@ -442,7 +504,7 @@ def health(ev, name):
             v = list(arm.at(spec, y).values())
             row.append(f"{num(f.median(v), unit)} ({num(min(v), unit)} – {num(max(v), unit)})" if v else "–")
         rows.append(row)
-    return f.table(["Median (range)", *(f"Year {y}" for y in years)], rows, range(1, len(years) + 1))
+    return f.table(["Median (range)", *(f"Year {y:,}" for y in years)], rows, range(1, len(years) + 1))
 
 
 def units_table(ev):
@@ -499,7 +561,7 @@ def page(ev, words, params):
                                 f'<p class="note">{fill(words["censoring"])}</p>'),
         ("Scorecard", "scorecard", f'<p><b>Every range here is proposed. None is approved.</b> {fill(words["scorecard"])}</p>{scorecard(ev)}'
                                    '<p class="note">Uncertainty is a 95% interval: for the median world from ranks, for a share of worlds Wilson’s. '
-                                   'Years to a milestone allow for worlds whose watch ended first (Kaplan and Meier).</p>'),
+                                   'Years to a milestone allow for worlds whose watch ended first (Kaplan and Meier), and are left out where fewer than a fifth were still watched.</p>'),
         ("Histories", "histories", paras(words["histories"])
          + trajectories(ev, "People", "Each line is one world; the scale multiplies by ten at each step.", {"figure": ["population.total"]}, log=True)
          + trajectories(ev, "Reachable regions ever lived in", "Of the regions at least a quarter habitable, on the home landmass or over water of at most 100 km.", reach, "share", high=1.0)
@@ -512,12 +574,19 @@ def page(ev, words, params):
          + trajectories(ev, "Middle size of a settled place", "People in the median settled place of each world.", {"figure": ["subsistence.sizes.median"]}, log=True)
          + trajectories(ev, "Share of everyone in the largest place", "", {"figure": ["subsistence.sizes.largest_share"]}, "share", high=1.0)),
         ("Where people went", "maps", paras(words["maps"])
+         + figure("Land within reach, and land lived in by year 500", "Regions about 220 km across, full resolution. One dot for each world; the scale across multiplies by ten.",
+                  f.scatter({w.seed: (w.figure({"figure": reach["over"]}, 0), w.figure({"figure": reach["figure"]}, 500)) for w in full.measured if 500 in w.samples},
+                            "Regions within reach", "Regions ever lived in"))
+         + "<h3>World by world</h3>"
          + '<div class="mapbar"><label>World <select id="mapworld"></select></label><label>Set <select id="mapset"><option value="full">Full resolution</option>'
            '<option value="screen">Coarse screen</option></select></label><span id="mapsays"></span></div><canvas id="map" height="500"></canvas>'
            '<div class="maplegend" id="maplegend"></div><h3>Six worlds side by side, full resolution</h3><div class="small" id="small"></div>'),
         ("Milestones", "milestones", paras(words["milestones"])
          + figure("Full resolution", "One dot for each world. The bar is the middle half of worlds, the tick the median.", strip1, strip1_table, never1)
          + figure("Coarse screen", "The same, watched for longer.", strip2, strip2_table, never2)),
+        ("What people know", "knowledge", paras(words["knowledge"])
+         + figure("Full resolution", "From the year half the worlds first knew it (open) to the year half first used it (filled). An open ring alone: half never used it.", *knowledge(ev, "full"))
+         + "<details><summary>Coarse screen</summary>" + figure("Coarse screen", "The same, watched for longer.", *knowledge(ev, "screen")) + "</details>"),
         ("Supply chains", "supply", paras(words["supply"]) + "<h3>Full resolution</h3>" + supply(ev, "full") + "<h3>Coarse screen</h3>" + supply(ev, "screen")),
         ("Health", "health", paras(words["health"]) + "<h3>Full resolution</h3>" + health(ev, "full") + "<h3>Coarse screen</h3>" + health(ev, "screen")),
         ("Unusual worlds", "outliers", paras(words["outliers"]) + odd),
@@ -535,7 +604,7 @@ def page(ev, words, params):
              ["Runner SHA-256", Raw(f"<code>{esc(c['build']['files']['societas_research'])}</code>")], ["Built by", c["build"]["source"]],
              ["Limits of a job", ", ".join(f"{k} {v}" for k, v in c["limits"].items())], ["World", "; ".join(f"{k}: {v}" for k, v in c["world"].items())],
              ["Seeds", "; ".join(f"{k}: {', '.join(map(str, v))}" for k, v in c["seeds"].items())],
-             ["Units", ", ".join(f"{n} {s}" for s, n in sorted(ev.counts.items()))], ["Checked again for this page", f"{total} units, {len(ev.wrong)} problems"]])
+             ["Units", ", ".join(f"{n} {s}" for s, n in sorted(ev.counts.items()))], ["Checked again for this page", f"{total} units, {len(ev.wrong)} problems"], ["Repeats", repeats(ev)]])
          + f'<div class="pair"><div><h4>Seconds to reach a year, full resolution</h4>{cost(ev, "full")}</div><div><h4>Coarse screen</h4>{cost(ev, "screen")}</div></div>'
          + f"<details><summary>Every work unit</summary>{units_table(ev)}</details><details><summary>What every figure is</summary><p>{esc(measures.REACH)}.</p>{definitions}</details>"),
     ]
