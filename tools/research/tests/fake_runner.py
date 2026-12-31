@@ -27,9 +27,9 @@ if mode == "garbage":
     print("not json", flush=True)
     time.sleep(30)
 
-years = int(value["--years"])
+years, every = int(value["--years"]), int(value["--sample-every"])
 sample = lambda year: {"year": year, "population": {"total": 300 + year},
                        "settlements": {"villages": 1, "bands": 0, "peoples": 1, "largest": 300},
                        "technology": {"practices": 0, "settlements_by_practice": {}}}
 print(json.dumps({"years_completed": years, "peak_memory_mb": 10, "cpu_s": 0.1, "state_hash": "0" * 16,
-                  "samples": [sample(0), sample(years)]}))
+                  "samples": [sample(y) for y in [0, *range(every, years, every), years]]}))

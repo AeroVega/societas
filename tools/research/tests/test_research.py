@@ -10,11 +10,13 @@ import shutil
 import subprocess
 import sys
 import tempfile
+import time
 import unittest
 from unittest import mock
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, os.path.dirname(HERE))
+import compare
 import protocol
 import research
 import worker
@@ -209,13 +211,74 @@ class Loop(Folder):
                 with research.Queue(self.queue.root):
                     pass
 
-    def test_a_worker_that_died_is_not_restarted(self):
-        folder = os.path.join(self.home, "jobs", "job-1")
-        protocol.write_atomic(os.path.join(folder, "started-1.json"), {})
+    def kill_a_worker_mid_run(self):
+        """Starts a real worker process on job-1 and kills it while the runner is at work."""
+        command = [*self.transport.command, "run"]
+        with mock.patch.dict(os.environ, {"FAKE_MODE": "hang"}):
+            process = subprocess.Popen(command, stdin=subprocess.PIPE, stdout=subprocess.PIPE)
+            process.stdin.write(json.dumps({"manifest": manifest(), "attempt": 1}).encode())
+            process.stdin.close()
+            self.assertIn(b"progress_years", process.stdout.readline())  # the runner is going
+            process.kill()
+            process.wait()
+            process.stdout.close()
+        time.sleep(0.5)  # the orphan finds its pipe closed and ends
+
+    def check_recovery(self, settle):
         self.queue.submit(manifest())
-        self.queue.run(self.transport)
+        self.queue.set_state("job-1", "running", worker="local")
+        self.kill_a_worker_mid_run()
+        settle()
         self.assertEqual(self.state(), "interrupted")
-        self.assertEqual(self.times_run(), 0)
+        self.assertFalse(os.path.exists(self.queue.path("job-1", "refused-1.json")), "the recovery record was refused")
+        record = protocol.read(self.queue.path("job-1", "result-1.json"))
+        protocol.check_result(record, manifest(), 1)
+        self.assertEqual(record["build"]["commit"], "a" * 40)
+        self.assertIn("died", record["reason"])
+        self.assertEqual(self.times_run(), 1)
+
+    def test_a_killed_worker_leaves_a_record_naming_its_build(self):
+        self.check_recovery(lambda: self.queue.run(self.transport))
+
+    def test_asking_a_killed_worker_to_run_again_records_and_does_not_rerun(self):
+        def run_again():
+            answer = self.transport.ask("run", {"manifest": manifest(), "attempt": 1}, 60)
+            self.queue.accept("job-1", answer)
+
+        self.check_recovery(run_again)
+
+    def test_missing_or_extra_samples_are_refused(self):
+        wanted = manifest(horizon_years=50, sample_every_years=20)  # years 0, 20, 40, 50
+        good = self.transport.ask("run", {"manifest": wanted, "attempt": 1}, 60)["result"]
+        self.assertEqual([s["year"] for s in good["metrics"]["samples"]], [0, 20, 40, 50])
+        samples = good["metrics"]["samples"]
+        changed = {"one missing": [samples[0], samples[1], samples[3]], "ends only": [samples[0], samples[3]],
+                   "extra": [*samples, {**samples[3], "year": 60}], "off schedule": [samples[0], {**samples[1], "year": 21},
+                                                                                     samples[2], samples[3]]}
+        for name, altered in changed.items():
+            with self.subTest(name):
+                bad = copy.deepcopy(good)
+                bad["metrics"]["samples"] = altered
+                protocol.seal(bad)
+                with self.assertRaises(protocol.Invalid):
+                    protocol.check_result(bad, wanted, 1)
+                with self.assertRaises(protocol.Invalid):
+                    compare.differences(bad, bad, 0.05)
+
+    def test_compare_verifies_what_it_reads(self):
+        good = self.genuine()
+        self.assertEqual(compare.differences(good, good, 0.05), [])
+        flipped = copy.deepcopy(good)
+        flipped["metrics"]["samples"][1]["population"]["total"] += 1  # the checksum no longer matches
+        for pair in ((flipped, good), (good, flipped)):
+            with self.assertRaisesRegex(protocol.Invalid, "checksum"):
+                compare.differences(*pair, 0.05)
+
+    def test_the_checked_in_example_is_sound(self):
+        folder = os.path.join(os.path.dirname(HERE), "examples")
+        asked = protocol.check_manifest(protocol.read(os.path.join(folder, "manifest.json")))
+        answer = protocol.check_result(protocol.read(os.path.join(folder, "result.json")), asked, 1)
+        self.assertEqual(answer["outcome"], "completed")
 
     def test_exit_code_is_about_the_job_just_run(self):
         self.queue.submit(manifest("job-1"))
@@ -295,6 +358,18 @@ class Guarding(Folder):
         result = self.run_and_then(lambda: self.put("class/hwmon/hwmon4/name", "gone"))
         self.assertIn("thermal stop", result["reason"])
         self.assertTrue(os.path.exists(self.guard.latch))
+
+    def test_one_vanished_sensor_of_several_kills_the_job(self):
+        self.put("class/hwmon/hwmon4/temp2_input", "46000")
+        self.assertIsNone(self.guard.before())
+        result = self.run_and_then(lambda: os.remove(os.path.join(self.sys, "class/hwmon/hwmon4/temp2_input")))
+        self.assertEqual(result["outcome"], "interrupted")
+        self.assertIn("temp2_input", result["reason"])
+        self.assertTrue(os.path.exists(self.guard.latch))
+
+    def test_a_named_sensor_with_no_reading_refuses_the_start(self):
+        self.put("class/hwmon/hwmon4/temp3_label", "Core 1")
+        self.assertIn("temp3_input", self.guard.before())
 
     def test_folding_starting_kills_the_job(self):
         result = self.run_and_then(lambda: setattr(self, "fah", "active"))

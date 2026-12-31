@@ -33,17 +33,26 @@ class Guard:
         self.sys_root, self.proc_root, self.fah_state = sys_root, proc_root, fah_state
         self.latch = os.path.join(home, "thermal-latch")
         self.hottest = None
+        self.sensors = set()  # every sensor seen: one that goes missing fails the reading
 
     def temperature(self):
-        """The hottest of the processor's sensors, in °C."""
+        """The hottest of the processor's sensors, in °C. All of them, or an error: a sensor that stops
+        answering may be the hot one, so the others say nothing for it."""
         try:
             zones = [os.path.dirname(p) for p in glob.glob(os.path.join(self.sys_root, "class/hwmon/hwmon*/name"))
                      if _read(p) == "coretemp"]
-            values = [int(_read(p)) / 1000 for z in zones for p in glob.glob(os.path.join(z, "temp*_input"))]
+            inputs = {p for z in zones for p in glob.glob(os.path.join(z, "temp*_input"))}
+            # A label with no reading beside it is a sensor already gone at the first look.
+            named = {p[:-len("label")] + "input" for z in zones for p in glob.glob(os.path.join(z, "temp*_label"))}
+            missing = (self.sensors | named) - inputs
+            if missing:
+                raise SensorError(f"a CPU temperature sensor is missing: {os.path.basename(sorted(missing)[0])}")
+            values = [int(_read(p)) / 1000 for p in sorted(inputs)]
         except (OSError, ValueError) as error:
             raise SensorError(f"cannot read the CPU temperature: {error}") from None
         if not values or not all(1 <= v <= 125 for v in values):
             raise SensorError("no believable CPU temperature sensor")
+        self.sensors |= inputs
         self.hottest = max(max(values), self.hottest or 0)
         return max(values)
 

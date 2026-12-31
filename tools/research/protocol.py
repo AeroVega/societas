@@ -129,17 +129,19 @@ def check_manifest(m):
     return m
 
 
+def sample_years(horizon, every):
+    """The years a finished run measures: 0, each step of `every`, and the horizon."""
+    return [0, *range(every, horizon, every), horizon]
+
+
 def check_metrics(metrics, manifest):
     _keys(metrics, ("state_hash", "samples"), "metrics")
     _text(metrics["state_hash"], re.compile(r"[0-9a-f]{16}"), "metrics.state_hash")
     samples = metrics["samples"]
-    _need(isinstance(samples, list) and 2 <= len(samples) <= MAX_SAMPLES, "metrics.samples: wrong count")
-    last = -1
+    _need(isinstance(samples, list) and len(samples) <= MAX_SAMPLES, "metrics.samples: wrong count")
     for s in samples:
         _keys(s, ["year", *manifest["metrics"]], "sample")
         _amount(s["year"], "year")
-        _need(s["year"] > last, "sample years must rise")
-        last = s["year"]
         if "population" in s:
             _keys(s["population"], ("total",), "population")
             _amount(s["population"]["total"], "population.total")
@@ -156,7 +158,8 @@ def check_metrics(metrics, manifest):
                 _keys(counts, ("known", "used"), "practice")
                 _whole(counts["known"], 0, 10**7, "known")
                 _whole(counts["used"], 0, 10**7, "used")
-    _need(samples[0]["year"] == 0 and last >= manifest["horizon_years"], "the samples do not span the horizon")
+    wanted = sample_years(manifest["horizon_years"], manifest["sample_every_years"])
+    _need([s["year"] for s in samples] == wanted, "the samples are not of the scheduled years: some are missing or extra")
 
 
 def seal(result):
@@ -165,25 +168,29 @@ def seal(result):
     return result
 
 
-def check_result(r, manifest, attempt):
-    """Raises unless `r` is a whole, untouched answer to this very attempt at this very manifest."""
+def check_record(r):
+    """Raises unless `r` is a whole, untouched result that agrees with itself. Needs no manifest."""
     _keys(r, ("protocol_version", "work_unit_id", "attempt", "manifest_sha256", "build", "experiment", "seed",
-              "config", "horizon_years", "outcome", "reason", "progress_years", "duration_s", "resources",
-              "worker", "metrics", "checksum"), "result")
+              "config", "horizon_years", "sample_every_years", "requested_metrics", "outcome", "reason",
+              "progress_years", "duration_s", "resources", "worker", "metrics", "checksum"), "result")
     _text(r["checksum"], _HASH64, "checksum")
     _need(r["checksum"] == digest({k: v for k, v in r.items() if k != "checksum"}), "checksum does not match: corrupt result")
-    _need(type(r["protocol_version"]) is int and r["protocol_version"] == VERSION, "protocol_version differs")
-    for key in ("work_unit_id", "experiment", "seed", "config", "horizon_years"):
-        _need(r[key] == manifest[key], f"{key} is not the manifest's: a result of another experiment")
-    _need(r["manifest_sha256"] == digest(manifest), "manifest_sha256 differs: a result of another experiment")
-    _need(type(r["attempt"]) is int and r["attempt"] == attempt, "a result of another attempt")
-    _need(r["outcome"] in OUTCOMES, "unknown outcome")
-    _amount(r["progress_years"], "progress_years")
-    _amount(r["duration_s"], "duration_s")
     _keys(r["resources"], ("peak_memory_mb", "cpu_s", "threads", "max_temperature_c"), "resources")
     for name, value in r["resources"].items():
         if value is not None:
             _amount(value, f"resources.{name}")
+    # What the result says was asked must itself be a work unit. (The limits are not repeated in it.)
+    asked = check_manifest({
+        "protocol_version": r["protocol_version"], "work_unit_id": r["work_unit_id"], "build": {"commit": "0" * 40},
+        "experiment": r["experiment"], "seed": r["seed"], "config": r["config"], "horizon_years": r["horizon_years"],
+        "sample_every_years": r["sample_every_years"], "metrics": r["requested_metrics"],
+        "limits": {"max_runtime_s": 1, "max_memory_mb": 64, "threads": r["resources"]["threads"]},
+    })
+    _whole(r["attempt"], 1, 10**6, "attempt")
+    _text(r["manifest_sha256"], _HASH64, "manifest_sha256")
+    _need(r["outcome"] in OUTCOMES, "unknown outcome")
+    _amount(r["progress_years"], "progress_years")
+    _amount(r["duration_s"], "duration_s")
     _keys(r["worker"], ("host", "guarded"), "worker")
     _need(isinstance(r["worker"]["host"], str) and isinstance(r["worker"]["guarded"], bool), "worker is malformed")
     build = r["build"]
@@ -191,15 +198,29 @@ def check_result(r, manifest, attempt):
         _keys(build, ("commit", "dirty", "platform", "compiler", "runner_sha256"), "build")
         _text(build["runner_sha256"], _HASH64, "build.runner_sha256")
     if r["outcome"] != "rejected":
-        _need(build is not None and build["commit"] == manifest["build"]["commit"] and build["dirty"] is False,
-              "built from other source than the manifest names")
+        _need(build is not None and isinstance(build["commit"], str) and _COMMIT.fullmatch(build["commit"]) is not None
+              and build["dirty"] is False, "no verified build identity")
     if r["outcome"] == "completed":
         _need(r["reason"] is None, "a completed result gives no reason")
-        _need(r["progress_years"] >= manifest["horizon_years"], "completed short of the horizon")
-        check_metrics(r["metrics"], manifest)
+        _need(r["progress_years"] == r["horizon_years"], "completed short of or past the horizon")
+        check_metrics(r["metrics"], asked)
     else:
         _need(isinstance(r["reason"], str) and r["reason"] != "", "an unfinished result must say why")
         _need(r["metrics"] is None, "an unfinished result carries no metrics")
+    return r
+
+
+def check_result(r, manifest, attempt):
+    """Raises unless `r` is a sound answer to this very attempt at this very manifest."""
+    check_record(r)
+    for key, asked in (("work_unit_id", "work_unit_id"), ("experiment", "experiment"), ("seed", "seed"),
+                       ("config", "config"), ("horizon_years", "horizon_years"),
+                       ("sample_every_years", "sample_every_years"), ("requested_metrics", "metrics")):
+        _need(r[key] == manifest[asked], f"{key} is not the manifest's: a result of another experiment")
+    _need(r["manifest_sha256"] == digest(manifest), "manifest_sha256 differs: a result of another experiment")
+    _need(r["attempt"] == attempt, "a result of another attempt")
+    if r["outcome"] != "rejected":
+        _need(r["build"]["commit"] == manifest["build"]["commit"], "built from other source than the manifest names")
     return r
 
 

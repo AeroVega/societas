@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Compares the measurements of two results of the same experiment, from different machines or builds.
 
-    compare.py <a.json> <b.json> [--tolerance 0.05]
+    compare.py <a.json> <b.json> [--tolerance 0.05] [--same-commit]
 
 A number passes when the two differ by no more than the tolerance, as a share of the larger one, or
 by no more than 1. The state hash is reported and does not fail: see docs/research-station.md.
@@ -23,15 +23,15 @@ def numbers(value, at=""):
 
 
 def differences(a, b, tolerance):
-    """(name, first, second) of every measurement beyond the tolerance."""
-    for key in ("experiment", "seed", "config", "horizon_years"):
+    """(name, first, second) of every measurement beyond the tolerance. Both are checked first."""
+    protocol.check_record(a)
+    protocol.check_record(b)
+    for key in ("experiment", "seed", "config", "horizon_years", "sample_every_years", "requested_metrics"):
         if a[key] != b[key]:
             raise protocol.Invalid(f"not the same experiment: {key} differs")
     if a["outcome"] != "completed" or b["outcome"] != "completed":
         raise protocol.Invalid("both results must be completed")
     one, two = a["metrics"]["samples"], b["metrics"]["samples"]
-    if [s["year"] for s in one] != [s["year"] for s in two]:
-        raise protocol.Invalid("the samples are of different years")
     out = []
     for first, second in zip(one, two):
         x, y = dict(numbers(first)), dict(numbers(second))
@@ -47,10 +47,13 @@ def main():
     parser.add_argument("first")
     parser.add_argument("second")
     parser.add_argument("--tolerance", type=float, default=0.05)
+    parser.add_argument("--same-commit", action="store_true", help="refuse results of different source")
     args = parser.parse_args()
     try:
         a, b = protocol.read(args.first), protocol.read(args.second)
         out = differences(a, b, args.tolerance)
+        if args.same_commit and a["build"]["commit"] != b["build"]["commit"]:
+            raise protocol.Invalid("the results were built from different commits")
     except (protocol.Invalid, KeyError, TypeError, OSError) as error:
         print(f"compare: {error}", file=sys.stderr)
         return 2

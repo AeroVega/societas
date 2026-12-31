@@ -3,7 +3,9 @@
 # own, spread over the shards. One name per line, as in the test; a name that matches no test
 # fails the run.
 every preset combination starts and stays a living planet (corners, axis sweeps)
+Flame rules: handing the fire on decides how many hold it, and the watch pays by its goals
 the default world spreads the same way from its seed and a save continues exactly
+Flame rules: a new branch stops the run, and only kin who may can take the fire
 the land brush stays local: a height bound, the shore, and a cap on the districts changed
 1,000 and 1 million years per second end close to the same state
 piling up volcanic ages boils the oceans away; fewer warn and recover

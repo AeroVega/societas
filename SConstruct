@@ -108,6 +108,9 @@ def write_research_info():
     worn = 0xCBF29CE484222325
     with open(os.path.join(Dir("#").abspath, "game", "assets", "terrain", "worn_land.bin"), "rb") as f:
         data = f.read()
+    if data.startswith(b"version https://git-lfs"):
+        print("game/assets/terrain/worn_land.bin is a Git LFS pointer: run git lfs pull.")
+        Exit(1)
     for byte in data:
         worn = ((worn ^ byte) * 0x100000001B3) & 0xFFFFFFFFFFFFFFFF
     text = (

@@ -53,6 +53,7 @@ def identity(runner):
 class Job:
     def __init__(self, home, manifest, attempt, runner, data, guard):
         self.manifest, self.attempt, self.runner, self.data, self.guard = manifest, attempt, runner, data, guard
+        self.guarded = guard is not None
         folder = os.path.join(home, "jobs", manifest["work_unit_id"])
         self.folder = folder
         self.result_path = os.path.join(folder, f"result-{attempt}.json")
@@ -67,12 +68,13 @@ class Job:
             "protocol_version": protocol.VERSION, "work_unit_id": m["work_unit_id"], "attempt": self.attempt,
             "manifest_sha256": protocol.digest(m), "build": self.build, "experiment": m["experiment"],
             "seed": m["seed"], "config": m["config"], "horizon_years": m["horizon_years"],
+            "sample_every_years": m["sample_every_years"], "requested_metrics": m["metrics"],
             "outcome": outcome, "reason": reason, "progress_years": done.get("years_completed", self.progress),
             "duration_s": round(time.monotonic() - self.began, 3),
             "resources": {"peak_memory_mb": done.get("peak_memory_mb"), "cpu_s": done.get("cpu_s"),
                           "threads": m["limits"]["threads"],
                           "max_temperature_c": self.guard.hottest if self.guard else None},
-            "worker": {"host": platform.node() or "unknown", "guarded": self.guard is not None},
+            "worker": {"host": platform.node() or "unknown", "guarded": self.guarded},
             "metrics": {"state_hash": done["state_hash"], "samples": done["samples"]} if outcome == "completed" else None,
         })
 
@@ -109,7 +111,8 @@ class Job:
                    "--data", self.data, "--heartbeat"]
         if self.guard:
             command = self.guard.wrap(command, limits)
-        protocol.write_atomic(self.started_path, {"manifest_sha256": protocol.digest(m)})
+        # The verified identity is kept now: if this process dies, its record must still name the build.
+        protocol.write_atomic(self.started_path, {"build": self.build, "guarded": self.guarded})
         try:
             return self.publish(self.supervise(command, limits))
         except (Gone, KeyboardInterrupt):
@@ -208,6 +211,28 @@ class Job:
             pass
 
 
+def recover(home, work_unit_id, attempt):
+    """The result of an attempt: the stored one, one written now for an attempt whose worker died before
+    it could, or None if it never started. Call with the worker's lock held."""
+    folder = os.path.join(home, "jobs", work_unit_id)
+    path = os.path.join(folder, f"result-{attempt}.json")
+    started = os.path.join(folder, f"started-{attempt}.json")
+    if os.path.exists(path):
+        return protocol.read(path)
+    if not os.path.exists(started):
+        return None
+    job = Job(home, protocol.check_manifest(protocol.read(os.path.join(folder, "manifest.json"))), attempt,
+              None, None, None)
+    marker = protocol.read(started)
+    protocol._keys(marker, ("build", "guarded"), "started marker")
+    job.build, job.guarded = marker["build"], marker["guarded"]
+    result = job.result("interrupted", "the worker died before it wrote a result")
+    result["duration_s"] = 0  # unknown
+    result = protocol.seal(result)
+    protocol.check_record(result)
+    return job.publish(result)
+
+
 def handle(args, request):
     home = os.path.abspath(args.home)
     lock = protocol.Lock(os.path.join(home, "worker.lock"))
@@ -216,12 +241,11 @@ def handle(args, request):
             raise protocol.Invalid("fetch takes work_unit_id and attempt")
         protocol._text(request["work_unit_id"], protocol._ID, "work_unit_id")
         protocol._whole(request["attempt"], 1, 10**6, "attempt")
-        folder = os.path.join(home, "jobs", request["work_unit_id"])
-        path = os.path.join(folder, f"result-{request['attempt']}.json")
         if not lock.acquire():
             return {"running": True}
         try:
-            return {"result": protocol.read(path)} if os.path.exists(path) else {"none": True}
+            result = recover(home, request["work_unit_id"], request["attempt"])
+            return {"none": True} if result is None else {"result": result}
         finally:
             lock.release()
 
@@ -241,10 +265,9 @@ def handle(args, request):
         protocol.write_atomic(named, manifest, replace=False)
         if protocol.digest(protocol.read(named)) != protocol.digest(manifest):
             return {"error": "this work_unit_id already names another manifest on the worker"}
-        if os.path.exists(job.result_path):
-            return {"result": protocol.read(job.result_path)}  # asked twice: run once
-        if os.path.exists(job.started_path):
-            return {"result": job.publish(job.result("interrupted", "the worker died before it wrote a result"))}
+        stored = recover(home, manifest["work_unit_id"], request["attempt"])
+        if stored is not None:
+            return {"result": stored}  # asked twice, or the worker died: never run again
         return {"result": job.run()}
     finally:
         lock.release()
