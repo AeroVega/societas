@@ -6,8 +6,6 @@
 #include <algorithm>
 #include <cmath>
 #include <cstdint>
-#include <cstdio>
-#include <cstring>
 #include <limits>
 #include <map>
 #include <sstream>
@@ -414,36 +412,6 @@ int count_descendants(int32_t root, const std::unordered_map<int32_t, std::vecto
 }
 
 }  // namespace
-
-std::string societas_bindings::atlas_ruin_key(const core::Mark &m) {
-    // Derive a deterministic key solely from immutable Mark fields (excludes
-    // mutable later_years/later_people and myth so the key survives age_marks).
-    double yr = (m.years == 0.0) ? 0.0 : m.years;
-    uint64_t yr_bits = 0;
-    std::memcpy(&yr_bits, &yr, sizeof(yr_bits));
-    uint64_t h = 14695981039346656037ull;
-    auto mix_bytes = [&](const void *p, size_t n) {
-        const auto *bytes = static_cast<const uint8_t *>(p);
-        for (size_t i = 0; i < n; ++i) {
-            h ^= bytes[i];
-            h *= 1099511628211ull;
-        }
-    };
-    const int32_t cause = static_cast<int32_t>(m.cause);
-    const uint8_t burned = m.burned ? 1u : 0u;
-    mix_bytes(&cause, sizeof(cause));
-    mix_bytes(&burned, sizeof(burned));
-    mix_bytes(&m.material, sizeof(m.material));
-    mix_bytes(&m.homes, sizeof(m.homes));
-    mix_bytes(&m.level, sizeof(m.level));
-    mix_bytes(m.clue.data(), m.clue.size());
-    char buf[128];
-    std::snprintf(buf, sizeof(buf), "ruin:%d:%016llx:%d:%d:%d:%d:%08x",
-                  m.cell, static_cast<unsigned long long>(yr_bits),
-                  static_cast<int>(m.kind), m.people, m.group, m.record,
-                  static_cast<unsigned int>((h ^ (h >> 32)) & 0xffffffffu));
-    return std::string(buf);
-}
 
 Dictionary SimCore::get_historical_atlas_index() const {
     const std::shared_ptr<const core::Snapshot> snap = current_snapshot();
@@ -1646,13 +1614,7 @@ Dictionary SimCore::get_historical_atlas_subject(const String &kind, const Varia
     // 3. ABANDONED SITE / RUIN DOSSIER
     // =========================================================================
     if (kind == "ruin") {
-        size_t found_idx = so.marks.size();
-        for (size_t i = 0; i < so.marks.size(); ++i) {
-            if (atlas_ruin_key(so.marks[i]) == ruin_key_req) {
-                found_idx = i;
-                break;
-            }
-        }
+        const size_t found_idx = atlas_resolve_ruin_index(so.marks, ruin_key_req);
         if (found_idx >= so.marks.size()) return {};
         const core::Mark &m = so.marks[found_idx];
         const Vector3 m_dir = dir_of(m.cell);
