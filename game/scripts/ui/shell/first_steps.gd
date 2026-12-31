@@ -349,9 +349,9 @@ func _world() -> void:
 					"", 3.0 / 6.0)
 			else:
 				_say("3 of 6 · Lift the land",
-					"Left-click or hold briefly on land near a coast, then release. A red ring marks a limit and changes nothing.",
+					"Left-click near a coast. Hold to keep lifting, or drag to shape a ridge.",
 					"", Callable(),
-					"Left-click / hold / drag on land · Right-drag still turns the globe",
+					Controls.text("Right-drag to turn the globe · {undo} to undo"),
 					"", 3.5 / 6.0)
 		3:
 			var undo_now := int(main.state.get("undo_count", 0))
@@ -363,10 +363,10 @@ func _world() -> void:
 				_world()
 				return
 			_say("5 of 6 · Try one edit on your own",
-				"Try another change yourself — Lower, Smooth, Ridge, or River — under Shape the planet. Use Broad, Local, or Fine detail to scale the brush.",
+				"Try Lower on the Land tab. Choose Fine for a valley or Broad for a continent.",
 				"Open Shape the planet", func(): shell.open("build", {"section": 1}),
-				"1–0 pick tools · %s flips Raise/Lower · Red ring = refused (free)" % Controls.key("tool_flip"),
-				"Hand-holding steps back here: any terrain or water edit completes this step.",
+				"%s swaps Raise and Lower · Shift-scroll changes size" % Controls.key("tool_flip"),
+				"Any land or water edit counts.",
 				5.0 / 6.0, "I'm ready ›", func():
 					Game.onboarding.note_step_completed("world:3_ready")
 					_save(4))

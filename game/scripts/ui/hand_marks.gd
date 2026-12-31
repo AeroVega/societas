@@ -20,7 +20,8 @@ var _tip_verdict: Label
 var _tip_sign: Control
 var _tip_no: HBoxContainer
 var _tip_ms := 0
-var _tip_at := Vector3.ZERO
+var _tip_working := false
+var _radius_px := 0.0
 var _eye := Vector3.ZERO
 var _drew := false
 
@@ -28,6 +29,7 @@ var _drew := false
 func setup(main_node: Node, in_hand: WorldHand) -> void:
 	main = main_node
 	hand = in_hand
+	hand.changed.connect(func(): _tip_ms = -TIP_MS)
 	name = "HandMarks"
 	set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	mouse_filter = Control.MOUSE_FILTER_IGNORE
@@ -71,30 +73,46 @@ func _placed_shown() -> bool:
 
 func _sync_tip() -> void:
 	var on: bool = hand.tool != "" and hand.hover != Vector3.ZERO and not main.locked()
-	if on and (Time.get_ticks_msec() - _tip_ms > TIP_MS or _tip_at == Vector3.ZERO):
+	# Keep measured length and the release verdict together as the path crosses 20 km.
+	var drawing := hand.working() and hand.tool in WorldHand.PATHS
+	if on and (drawing or Time.get_ticks_msec() - _tip_ms > TIP_MS or not tip.visible or _tip_working != hand.working()):
 		_tip_ms = Time.get_ticks_msec()
-		_tip_at = hand.hover
+		_tip_working = hand.working()
 		hand.seen = hand.look(hand.hover)
 		_tip_no.visible = hand.seen["state"] != BrushCheck.OK
 		if _tip_no.visible:
 			_tip_verdict.text = ("Already so: " if hand.seen["state"] == BrushCheck.ALREADY else "Can't: ") + String(hand.seen["reason"])
 			_tip_sign.queue_redraw()
 		var words := hand.preview_text(hand.hover)
-		_tip_words.text = (words + "\n" if words != "" else "") + hand.use_text()
+		var guided: bool = main.ui.shell.guide.visible and not Game.settings.guide_paused \
+				and Game.settings.guide_world == 2 and hand.tool == "raise"
+		if not guided and not _tip_no.visible and not hand.working() and main.ui.toolbox.open_page() == "":
+			var gesture: String = "Drag the land" if hand.tool == "move" else WorldHand.GESTURE_WORDS[WorldHand.gesture(hand.tool)]
+			words += ("\n" if words != "" else "") + gesture
+		_tip_words.text = hand.use_text() + ("\n" + words if words != "" else "")
 		tip.reset_size()
 	if not on:
 		hand.seen = BrushCheck.ok()
 	tip.visible = on
 	if not on:
-		_tip_at = Vector3.ZERO
 		return
-	var scripted: bool = main._hover_override != Vector3.ZERO
-	var p: Vector2 = (main.rig.screen_point(main.rig.surface_at(hand.hover)) if scripted else get_local_mouse_position()) + Vector2(22.0, 20.0)
-	if p.x + tip.size.x > size.x - 8.0:
-		p.x -= tip.size.x + 44.0
-	if p.y + tip.size.y > size.y - 8.0:
-		p.y -= tip.size.y + 40.0
-	tip.position = p
+	var p := get_local_mouse_position()
+	if main._hover_override != Vector3.ZERO:
+		p = main.rig.screen_point(main.rig.surface_at(hand.hover))
+	# Leave the footprint clear until it fills the view. The ring itself stays at world scale.
+	var angle: float = hand.rings()[0][0] / main.state["params"]["radius_km"]
+	var span: float = 2.0 * main.rig.dist * tan(deg_to_rad(main.rig.camera.fov * 0.5))
+	_radius_px = angle * size.y / span
+	var gap := clampf(_radius_px + 12.0, 26.0, size.y * 0.24)
+	var right: float = size.x - main.ui.shell.covered() - tip.size.x - 8.0
+	var x := clampf(p.x - tip.size.x * 0.5, 8.0, maxf(8.0, right))
+	var y := p.y + gap
+	var bottom := size.y - 8.0
+	if main.water_preview.on:
+		bottom -= main.water_preview.panel_height() + 76.0
+	if y + tip.size.y > bottom and p.y - gap - tip.size.y >= GameShell.BAR:
+		y = p.y - gap - tip.size.y
+	tip.position = Vector2(x, maxf(GameShell.BAR, y)).round()
 
 
 # Already so: an equals sign in a ring. Cannot: a barred ring.
@@ -130,14 +148,12 @@ func _draw() -> void:
 	match WorldHand.gesture(hand.tool):
 		WorldHand.PATH:
 			if pull.size() > 0:
-				var way := pull.duplicate()
-				if hand.hover != Vector3.ZERO:
-					way.append(hand.hover)
+				var way := hand.course(hand.hover)
 				var half: float = hand.values[WorldHand.options_of(hand.tool)[0]]
-				_line(_edge(way, half), Color(ShellTheme.ACCENT, 0.45), 1.4)
-				_line(_edge(way, -half), Color(ShellTheme.ACCENT, 0.45), 1.4)
-				var fine: bool = hand.seen["state"] == BrushCheck.OK
-				_line(way, ShellTheme.ACCENT if fine else ShellTheme.LOSS, 2.6)
+				var ink := ShellTheme.ACCENT if hand.seen["state"] == BrushCheck.OK else ShellTheme.LOSS
+				_line(_edge(way, half), Color(ink, 0.75), 1.5)
+				_line(_edge(way, -half), Color(ink, 0.75), 1.5)
+				_line(way, ink, 2.6)
 		WorldHand.PULL, WorldHand.AIM:
 			if pull.size() == 2:
 				var arc := PackedVector3Array()
@@ -151,6 +167,13 @@ func _draw() -> void:
 	# The nearest ring is the globe's own (Globe.set_cursor); the others are drawn here.
 	var at := pull[0] if hand.working() and pull.size() > 0 and WorldHand.gesture(hand.tool) == WorldHand.AIM else hand.hover
 	if at != Vector3.ZERO:
+		# A locator, separate from the true ring, for subpixel or off-screen edges.
+		if _radius_px < 9.0 or _radius_px > size.y * 0.45 or hand.working() or absf(at.y) > 0.95:
+			var centre: Vector2 = main.rig.screen_point(main.rig.surface_at(at))
+			var ink := ShellTheme.ACCENT if hand.seen["state"] == BrushCheck.OK else ShellTheme.LOSS
+			for axis in [Vector2.LEFT, Vector2.RIGHT, Vector2.UP, Vector2.DOWN]:
+				draw_line(centre + axis * 6.0, centre + axis * 13.0, DARK, 4.0, true)
+				draw_line(centre + axis * 6.0, centre + axis * 13.0, ink, 2.0, true)
 		var all := hand.rings()
 		for i in range(1, all.size()):
 			var colour: Color = Color.WHITE if hand.seen["state"] == BrushCheck.OK else ShellTheme.LOSS

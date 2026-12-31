@@ -667,6 +667,8 @@ func _draw_with_mouse(s: Dictionary) -> void:
 		main.set_tool_target(p)
 		var mm := InputEventMouseMotion.new()
 		mm.position = main.rig.screen_point(main.rig.surface_at(p))
+		var previous: Vector3 = at.call(float(k - 1) / steps)
+		mm.relative = mm.position - main.rig.screen_point(main.rig.surface_at(previous))
 		main._unhandled_input(mm)
 		if s.has("shot_at") and k == int(steps * float(s["shot_at"])):
 			await RenderingServer.frame_post_draw

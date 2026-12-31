@@ -319,7 +319,8 @@ func _fill_card(page: String) -> void:
 	if id == "":
 		box.add_child(ShellTheme.label("Choose a tool, then use it on the globe.", ShellTheme.SMALL, ShellTheme.MUTED))
 		return
-	box.add_child(ShellTheme.label(WorldHand.TOOLS[id][3], ShellTheme.SMALL, ShellTheme.SPOKEN))
+	if id not in WorldHand.PAIRS:
+		box.add_child(ShellTheme.label(WorldHand.TOOLS[id][3], ShellTheme.SMALL, ShellTheme.SPOKEN))
 	if id == "salt":
 		var readout := preload("res://scripts/ui/cause_readout.gd")
 		box.add_child(readout.chain([
@@ -362,7 +363,7 @@ func _fill_card(page: String) -> void:
 	var keys: PackedStringArray = []
 	var parts: Array = WorldHand.TOOLS[id][2]
 	if not parts.is_empty():
-		keys.append("Shift-scroll or {tool_less} {tool_more}: size")
+		keys.append("Shift-scroll or {tool_less} {tool_more}: " + String(WorldHand.OPTIONS[parts[0]][0]).to_lower())
 	if parts.size() > 1 and parts[1] != "":
 		keys.append("Ctrl-scroll: " + String(WorldHand.OPTIONS[parts[1]][0]).to_lower())
 	if hand.flip_text() != "":
@@ -419,13 +420,13 @@ func _setting(box: Control, option: String) -> void:
 	_sliders[option] = [s, value]
 	_sync_setting(option)
 	s.value_changed.connect(func(t: float):
-		hand.set_value(option, o[1] * pow(o[2] / o[1], t) if o[3] else lerpf(o[1], o[2], t)))
+		hand.set_value(option, o[1] * pow(hand.maximum(option) / o[1], t) if o[3] else lerpf(o[1], o[2], t)))
 
 
 func _sync_setting(option: String) -> void:
 	var o: Array = WorldHand.OPTIONS[option]
-	var v: float = hand.values[option]
-	(_sliders[option][0] as HSlider).set_value_no_signal(log(v / o[1]) / log(o[2] / o[1]) if o[3] else inverse_lerp(o[1], o[2], v))
+	var v := hand.setting(option)
+	(_sliders[option][0] as HSlider).set_value_no_signal(log(v / o[1]) / log(hand.maximum(option) / o[1]) if o[3] else inverse_lerp(o[1], o[2], v))
 	(_sliders[option][1] as Label).text = WorldHand.say(o[5], v)
 
 
