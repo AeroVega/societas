@@ -217,6 +217,15 @@ class Loop(Folder):
         self.assertEqual(self.state(), "interrupted")
         self.assertEqual(self.times_run(), 0)
 
+    def test_exit_code_is_about_the_job_just_run(self):
+        self.queue.submit(manifest("job-1"))
+        self.queue.submit(manifest("job-2"))
+        argv = ["--queue", self.queue.root, "run", "--worker", "local", "--runner", FAKE]
+        with mock.patch("builtins.print"):
+            with mock.patch.dict(os.environ, {"FAKE_MODE": "crash"}):
+                self.assertEqual(research.main(argv), 1)
+            self.assertEqual(research.main(argv), 0)
+
     def test_hostile_ssh_names(self):
         for host, folder in (("tachi; reboot", "d"), ("-oProxyCommand=x", "d"), ("tachi", "d; rm -rf ~"), ("tachi", "$(x)")):
             with self.subTest(host=host, folder=folder), self.assertRaises(research.Refused):

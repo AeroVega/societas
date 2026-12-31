@@ -183,7 +183,7 @@ The thermal stop itself is tested with a stand-in sensor (`tools/research/tests`
 
 `python -m unittest discover -s tools/research/tests -v` (with `SOCIETAS_RUNNER` set to a built runner for the checks on the real simulation). They cover invalid manifests, duplicate submission and duplicate runs, wrong and dirty builds, corrupt, partial and foreign results, crashes, time limits, lost connections, a dead worker, a busy worker, hostile host names, the guard's refusals and stops, and, on the real runner, exact repeats, refused arguments, the memory limit and the dead man's switch.
 
-On December 30, 2026 all 26 passed on Laconia and on GitHub's Ubuntu runner. On Ubuntu the native suite passed apart from the six tests above. No test has exercised the guard or the systemd scope on a real Linux machine with sensors.
+On December 30, 2026 all 27 passed on Laconia and on GitHub's Ubuntu runner. On Ubuntu the native suite passed apart from the six tests above. No test has exercised the guard or the systemd scope on a real Linux machine with sensors.
 
 ## Limits
 

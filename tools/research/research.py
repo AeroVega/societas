@@ -129,7 +129,6 @@ class Queue:
         state = self.state(work_unit_id)
         if state["state"] not in ("failed", "interrupted", "rejected"):
             raise Refused(f"{work_unit_id} is {state['state']}; only failed, interrupted or rejected jobs are retried")
-        # A rejection the worker did not keep reuses its attempt number harmlessly; the others need a new one.
         self.set_state(work_unit_id, "queued", attempt=state["attempt"] + 1, worker=None)
         return f"queued {work_unit_id}, attempt {state['attempt'] + 1}"
 
@@ -256,9 +255,9 @@ def main(argv=None):
                 transport = (ssh_transport(args.host, args.remote_dir) if args.worker == "ssh" else
                              local_transport(os.path.join(queue.root, "local-worker"), args.runner,
                                              os.path.join(ROOT, "game", "assets", "terrain", "worn_land.bin")))
-                print(queue.run(transport))
-                states = [s["state"] for _, s in queue.all()]
-                return 0 if not any(s in ("running", "failed", "interrupted", "rejected") for s in states) else 1
+                line = queue.run(transport)
+                print(line)
+                return 0 if line.endswith(": completed") or line == "nothing is queued" else 1
         return 0
     except (Refused, protocol.Invalid, OSError, subprocess.CalledProcessError) as error:
         print(f"research: {error}", file=sys.stderr)
