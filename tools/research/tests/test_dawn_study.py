@@ -6,6 +6,7 @@ import unittest
 from concurrent.futures import ThreadPoolExecutor
 
 from test_campaign import campaign, protocol
+import dawn_report as report
 import dawn_study as study
 import measures
 import worker
@@ -152,6 +153,11 @@ class RealRuns(unittest.TestCase):
         founded = [r for r in protocol.rows(whole["dawn"]["events"]) if r[1] == "founded"]
         self.assertEqual(len(founded), last["early.model.events.founded"])
         self.assertGreater(len(founded), 0)
+        # The report reads both tables whole.
+        read = {"metrics": whole}
+        self.assertEqual(sum(e["what"] == "founded" for e in report.told(read)), len(founded))
+        self.assertAlmostEqual(sum(p[2] for p in report.places(read, 100)), last["population.total"], delta=last["early.communities"])
+        self.assertEqual(report.Atlas([read], (100,)).draw(read, 100, "", True).count("<circle"), last["early.communities"])
         del out["samples"][0]["early"]["model"]
         with self.assertRaises(protocol.Invalid):
             protocol.check_metrics({k: out[k] for k in KEEP}, unit)
