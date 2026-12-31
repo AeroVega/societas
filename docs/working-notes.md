@@ -46,6 +46,9 @@ Traps that have each cost someone a wasted round of work, for anyone changing or
 - A new practice needs its id in the list in `technology_web_test.cpp`, or that part ends in "construction from null is not valid".
 
 - `windows.h` defines `far` and `near`, which are names in the core's headers: include it after them (`sim/research/main.cpp`).
+- `Home` starts at 1 (Band 1, Camp 2, Village 3): a table indexed by it writes past its end and spoils something else, silently in a release build. The bounds-checked tests catch it.
+- A distance counted in steps between cells is up to 15% too long, by direction. Measure between the cells' centres.
+- A coarser grid is a different world for the same seed: seed 1 at year 500 has 0.30 million people at level 8 and 1.4 million at level 6. Compare two builds only on one grid.
 
 ## Godot tests and scripts
 

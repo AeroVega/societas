@@ -1,8 +1,8 @@
 # Tachi research station
 
-A private system that runs reproducible Societas experiments away from the desk and brings the measurements back. **Laconia** (the Windows development machine) keeps the queue, the manifests and the results. **Tachi** (an Ubuntu x86-64 laptop, reached with `ssh tachi`) is disposable compute. Phase 1 has one experiment, one worker and one job in flight.
+A private system that runs reproducible Societas experiments away from the desk and brings the measurements back. **Laconia** (the Windows development machine) keeps the queue, the manifests and the results. **Tachi** (an Ubuntu x86-64 laptop, reached with `ssh tachi`) is disposable compute. There is one worker and one job in flight.
 
-**State:** commissioned on Tachi on December 30, 2026 with the worker built from `3205fa4d` ([record](#commissioning-record)). Tachi is left idle, with Folding@home stopped; nothing runs there unless someone dispatches a job.
+**State:** commissioned on Tachi on December 30, 2026 ([record](#commissioning-record)). The first campaign, [the baseline](sprints/research-baseline.md), has run. Tachi is left idle, with Folding@home stopped; nothing runs there unless someone dispatches a job.
 
 ## Parts
 
@@ -12,6 +12,9 @@ A private system that runs reproducible Societas experiments away from the desk 
 | Protocol | `tools/research/protocol.py` | The manifest and result formats and their validation, used by both ends. |
 | Coordinator | `tools/research/research.py` | The queue on Laconia. |
 | Worker | `tools/research/worker.py` | Checks a work unit, runs the runner under limits and keeps the result until it is fetched. |
+| Campaigns | `tools/research/campaign.py` | One question, one manifest, many work units through the same queue; kept worker builds; exports. |
+| Measurements | `sim/research/instruments.cpp`, `tools/research/measures.py` | What a history is measured by, and what each figure means. |
+| Report | `tools/research/report.py` | One HTML page from a campaign's checked results. |
 | Guard | `tools/research/guard.py` | The thermal stop and the exclusion with Folding@home. |
 
 The Python uses the standard library only. There is no service, port or firewall rule: the coordinator runs `ssh tachi "python3 tachi-research/worker.py --home tachi-research run"`, writes the request to its input and reads JSON lines back. Nothing from a manifest reaches a command line on the way.
@@ -41,11 +44,24 @@ On Laconia, from the repository root (`py -3.12 tools/research/research.py <comm
 | `new --id <id> --seed 1 --years 200` | Prints a manifest naming this checkout's commit. Also `--grid-level`, `--sample-every`, `--max-runtime`, `--max-memory`, `--threads`, `--commit`. |
 | `submit <manifest.json>` | Queues it. |
 | `run --worker local` | Runs the next job on this machine, with no thermal guard. `--runner` names another build of the runner. |
-| `run --worker ssh` | Runs the next job on Tachi. |
+| `run --worker ssh` | Runs the next job on Tachi. `--build` names a kept build; without it, the worker's top one runs. |
 | `status`, `show <id>` | The queue; one job's manifest, state and result. |
 | `retry <id>` | Queues a failed, interrupted or rejected job again, as a new attempt. |
 
 The queue is in `%LOCALAPPDATA%\societas\research-queue` (`--queue` or `SOCIETAS_RESEARCH_QUEUE` to change it), outside the repository. Each job is a folder holding `manifest.json`, `state.json`, every attempt's `result-<n>.json` and, once completed, `result.json`. Back it up if the results matter.
+
+A campaign has its own commands (`py -3.12 tools/research/campaign.py <command>`), over the same queue:
+
+| Command | Does |
+| --- | --- |
+| `keep-build <tachi-worker.tar.gz> <commit> --source "<CI run>"` | Files a CI-built worker bundle under its commit, with the hash of every file. A kept build is never overwritten. |
+| `deploy <commit>` | Copies a kept build to `tachi-research/builds/<commit>/`, compares every hash there and asks the runner who it is. |
+| `declare <plan.json>` | Writes the campaign's manifest. It cannot be changed afterwards: a changed plan is a new campaign. |
+| `run <id> --worker ssh` | Runs what is left of it. Run it again to go on where it stopped. |
+| `status <id>`, `verify <id>` | Each unit's state; every manifest, result and checksum checked again from disk. |
+| `export <id>` | `units.csv`, `samples.csv`, `milestones.csv`, `practices.csv`, `regions.csv`, `figures.csv` (what each figure is) and `results.json`. |
+
+`py -3.12 tools/research/report.py <id> --findings <findings.json>` writes the page and the exports beside it.
 
 To run one experiment without the queue, for debugging:
 
@@ -84,13 +100,39 @@ A result repeats the ID, experiment, seed, config and horizon, and adds:
 
 No files or saves are transferred in version 1, so the checksum covers the result itself. The data file the simulation reads (`worn_land.bin`) must match the one the runner was built with, or it exits.
 
-### The experiment
+### The first experiment
 
 `settlement_growth` makes an Earth-like seeded world, commits it (the age of life runs and the first people appear), then lets time run at the top speed with no player and no stops. `year` counts the planet's years since the people appeared.
 
 - `population.total`: people in living groups.
 - `settlements`: `villages`, `bands` (not yet settled), `peoples`, and `largest`, the biggest group. A "village" is a district and can hold thousands.
 - `technology`: `practices` (how many practices anyone knows or uses) and, for each, the number of groups that `known` and `used` it.
+
+## Protocol version 2 and campaigns
+
+Version 1 still works and is unchanged. A version 2 work unit runs `civilization_baseline`: the same world and clock, measured far more widely. It differs in these ways:
+
+- `config.grid_level` goes to 8, the game's own planet (cells about 28 km across). 7 is 56 km, 6 is 112 km. **A coarser grid is a different world for the same seed, not a cheaper copy of it.** Never pool them.
+- `campaign` names the campaign and the SHA-256 of its manifest, so a result cannot be moved to another question.
+- `limits` adds `stop_after_s` and `stop_at_memory_mb`, below the hard limits. A run that uses them up ends at its last sample with the outcome `censored`: every figure up to that year, and no word about later. A censored run's samples are the start of the longer run, to the last bit.
+- Every sample has its own `state_hashes` entry. `history` holds the milestones, the practices and the map of regions. `resources.timeline` holds the cost by year.
+
+A **campaign** is a plan (`tools/research/campaigns/*.json`) that `declare` turns into a manifest in the queue's `campaigns/<id>/`. The manifest pins the question, the owner's design direction, the rules commit, the build and the hash of each of its files, the world settings, limits, seeds, arms, the definition of every figure, the proposed targets, the earlier evidence and the stop rules. `declare` refuses a build whose simulation (`sim/core`, `extern`, `tools/webgen.py`, the land data) differs from the rules commit's. The work units follow from the manifest, always the same and in the same order.
+
+`run` goes on past a unit that completed, was censored, or failed at its own time or memory limit: those are findings, and all are reported. **Anything else stops the campaign**: a thermal stop, a refusal, a lost worker, a crash, a result that does not check out, another runner file. It never retries and never clears a latch. `log.jsonl` beside the manifest keeps what happened when.
+
+## Measurements
+
+[`measures.py`](../tools/research/measures.py) defines all of them in one table: path, unit, meaning. The worker refuses a sample that lacks one or has another. The exports and the manifest carry the same table. What they rest on:
+
+- **They only read.** The same seed gives the same state hash with and without them; a native test and the campaign's own checks hold that. Measuring takes about 1% of a full-resolution run.
+- **Reachable land** is worked out from the land alone, before anyone moves: the widest water that must be crossed on the way from the first people's landmass, going by any land people can live on. *Home* needs none, *strait* at most 100 km, *near shore* 320 km (the engine's own limit for land that shows its signs), *ocean* more. A region (about 220 km) counts if a quarter of it can feed 0.04 people a km².
+- **Bands, camps and villages** are the engine's own three states, crossed with its three ways of getting food. A seasonal round is not a state in the engine; returns to a cache and camp moves are counted instead, from the Record.
+- **Known, used and adopted** are kept apart: first known, first used at a quarter of full use, used by a tenth and by half of the settled places.
+- **A broken chain** is charged to its first broken link, for each settled place: no bed in reach and no trading partner who digs; a partner digs and nothing comes; too deep; not found; worked out; not dug; less than a smith needs; nobody knows the craft; known, and the engine's own reason for not using it.
+- **Null is not 0.** Null means that the simulation has no such state or there is nothing to take the figure over.
+
+Not measured, because the engine does not hold it: ordinary deaths apart from births, ages, households, why a craft was forgotten, trade by distance.
 
 ## States and retries
 
@@ -152,13 +194,11 @@ The owner approves every Folding@home stop and start, and runs it on Tachi: `sud
 
 To deploy a new build (user space only, no packages, no service, port or firewall rule):
 
-1. Download the bundle that a successful `main` run built, and note its commit: `gh run download <run-id> -n tachi-worker -D <empty folder>`.
-2. Extract it on Laconia and take `sha256sum` of every file.
-3. `ssh tachi "mkdir -p -m 700 tachi-research"`, `scp` the archive there, extract it, and compare `sha256sum` on Tachi with step 2 **before** running anything.
-4. `ssh tachi tachi-research/societas_research --identity` must name the commit from step 1.
-5. `ssh tachi "cd tachi-research && python3 -c 'from guard import Guard; print(Guard(\".\").before())'"` prints `None` when a job may start.
+1. Download the bundle that a successful CI run built, and note its commit: `gh run download <run-id> -n tachi-worker -D <empty folder>`. For a branch, start the run by hand (`gh workflow run ci.yml --ref <branch>`).
+2. `campaign.py keep-build <archive> <commit> --source "<run>"`, then `campaign.py deploy <commit>`. Each build has its own folder on both machines, so an old one can always be run again.
+3. `ssh tachi "cd tachi-research && python3 -c 'from guard import Guard; print(Guard(\".\").before())'"` prints `None` when a job may start.
 
-Then queue a job with `--commit` naming that build, and `run --worker ssh`. Keep the limits at or below those used to commission it: `--max-runtime 120 --max-memory 1024 --threads 2`.
+Then queue a job with `--commit` naming that build and `run --worker ssh --build <commit>`, or declare a campaign. Keep the limits at or below those used to commission it: `--max-runtime 120 --max-memory 1024 --threads 2`.
 
 To remove everything: `ssh tachi "rm -rf tachi-research"`.
 
@@ -216,24 +256,25 @@ Three seconds after each cut there was no runner, worker or scope left on Tachi.
 
 ## Tests
 
-`python -m unittest discover -s tools/research/tests -v` (with `SOCIETAS_RUNNER` set to a built runner for the checks on the real simulation). They cover invalid manifests, duplicate submission and duplicate runs, wrong and dirty builds, corrupt, partial and foreign results, crashes, time limits, lost connections, a killed worker process, missing and extra samples, a busy worker, hostile host names, the guard's refusals and stops, and, on the real runner, exact repeats, refused arguments, the memory limit and the dead man's switch.
+`python -m unittest discover -s tools/research/tests -v` (with `SOCIETAS_RUNNER` set to a built runner for the checks on the real simulation). They cover invalid manifests, duplicate submission and duplicate runs, wrong and dirty builds, corrupt, partial and foreign results, crashes, time limits, lost connections, a killed worker process, missing and extra samples, a busy worker, hostile host names, the guard's refusals and stops, and, on the real runner, exact repeats, refused arguments, the memory limit and the dead man's switch. For campaigns: exact expansion, resuming, stopping for each reason a person must see, tampered manifests and results, bundles with something else in them, targets that name nothing measured, the report's arithmetic and that its page needs nothing from outside. `sim/tests/sim/research_instruments_test.cpp` checks the measurements in known worlds.
 
 CI runs them on Windows and Linux, with stand-in sensors. The guard and the systemd scope on real hardware were checked [by hand](#commissioning-record).
 
 ## Limits
 
-- One experiment. It measures a world with no player, so it says nothing about powers, challenges or how a player plays.
-- One worker and one job; `run` takes one job and returns.
+- The experiments measure a world with no player, so they say nothing about powers, challenges or how a player plays.
+- One worker and one job at a time.
+- 120 s a job is not enough for a whole history at full resolution. See [the baseline](sprints/research-baseline.md#longer-histories).
 - Progress reaches the coordinator only when the job ends.
 - The sensor inventory is Tachi's, named in `guard.py`. Another worker machine needs its own.
 - No thermal stop has happened on real hardware, by design.
-- Jobs have run for seconds at most, so long-run temperatures are unknown.
+- Jobs have run for two minutes at most, so temperatures over longer runs are unknown.
 - The user's systemd manager does not linger. A dropped connection stopped its job cleanly; a logout of every session during a job was not tried.
 - Progress stays 0 for a job interrupted before its first sample.
 - The data file's checksum in the runner is 64-bit FNV, a guard against the wrong file and not against tampering. The SSH account is trusted.
 - The worker keeps every result; nothing prunes its folder.
 - A job cannot start while folding is active, and nothing stops or restarts folding for you.
 
-## Next sprint
+## Next
 
-[Research questions and scorecards](sprints/research-questions-and-scorecards.md): a durable queue of questions and comparisons that can be read side by side. No broad balance changes and no automatic optimizer.
+The owner reads [the baseline](sprints/research-baseline.md) and decides which outcomes make a better history. Until then nothing is tuned and no experiment runs.
