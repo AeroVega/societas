@@ -18,7 +18,7 @@ people.h | kFieldDensity | people a km2 | Rain-fed fields on the best land | Pop
 people.h | kFloodplainDensity | people a km2 | Fields on a floodplain | Population, first towns
 people.h | kGatherAlongside | share | Wild food farmers still gather | Whether farming beats gathering
 society.cpp | y\.farm\(\) > ([\d.]+) \* y\.forage | ratio | How much more fields must feed than gathering before a settled group farms | Farming, lifeways
-survival.cpp | grain > std::max\(n \* ([\d.]+), forage_bar\) | ratio | A village that has come through one lean season sows once its fields would feed this many times its people | When farming begins
+people.h | kSowPeople | ratio | A village that has come through one lean season sows once its fields would feed this many times its people | When farming begins
 survival.cpp | wild_way \? forage \* ([\d.]+) : y\.forage \* ([\d.]+) | ratio, living from weirs, groves, gardens or smoke-houses / not | And feed this many times what the land gives wild | When farming begins
 survival.cpp | h\.work \+= ([\d.]+);\n        h\.provision = Provision::Stored | share a season | A wintered camp builds toward a village | How soon a camp settles
 people.h | kFarmLabour | rations a farmer | Food a farmer grows in a normal year | Surplus, crafts, crowding
@@ -94,6 +94,10 @@ industry.h | kRailFrom | units a year | On one way before a line is worth laying
 """
 
 
+# Where a number stood before it had a name, for campaigns on rules of that time.
+_UNNAMED = {"kSowPeople": ("survival.cpp", r"grain > std::max\(n \* ([\d.]+), forage_bar\)")}
+
+
 def read(commit, path, root):
     """A file's text at a commit."""
     return subprocess.run(["git", "show", f"{commit}:{path}"], cwd=root, capture_output=True, check=True).stdout.decode("utf-8")
@@ -115,6 +119,11 @@ def inventory(commit, root):
         plain = re.fullmatch(r"k\w+", find)
         pattern = rf"constexpr \w+ {find} = ([^;,]+)[;,]" if plain else find
         hits = list(re.finditer(pattern, files[path]))
+        if not hits and find in _UNNAMED:
+            name, pattern = _UNNAMED[find]
+            path, find = where[name], pattern
+            files.setdefault(path, read(commit, path, root))
+            plain, hits = None, list(re.finditer(pattern, files[path]))
         if len(hits) != 1:
             raise ValueError(f"{path}: {find} is there {len(hits)} times")
         groups = list(hits[0].groups())
