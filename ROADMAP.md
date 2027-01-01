@@ -2,7 +2,13 @@
 
 What is still to be built, in a loose order, without dates. The direction it serves is in [docs/vision.md](docs/vision.md). The next pull requests in detail, with what each depends on, are in the [Simulation First report](docs/sprints/simulation-first.md#the-next-pull-requests).
 
-Work goes to the `simulation-first` branch. `main` holds the earlier game and is left as it is.
+Work goes to `main`. The earlier game is frozen on `archive/game-era`.
+
+## Immediate playtest priorities (January 1)
+
+- **Terrain believability is a major engineering workstream, not asset polish.** Reproduce the steep village, straight mountain road, uphill river, floating cliffside dock and missing hillside building cases. Establish shared terrain constraints (slope, elevation, water level, buildable footprint and path cost), then fix sites, infrastructure and their rendering at the source. Preserve historical simulation independence from the camera. Prioritize this workstream after consolidation.
+- **Time pacing:** offer usable speed choices and event cues, so the passage of history is neither boring nor too fast to absorb.
+- **Cartography:** offer a flat 2D thematic map option; restrict close zoom while thematic layers are active, with full orbit-to-street zoom in true color.
 
 ## 1. Find your way through a world
 
@@ -49,5 +55,5 @@ Work goes to the `simulation-first` branch. `main` holds the earlier game and is
 
 - Same seed, same history, wherever the camera was.
 - Keep fast time true as worlds fill.
-- Measure away from the desk on the [research station](docs/research-station.md), and never let a measurement change the game by itself.
+- Use Level 8 on Laconia for calibration and preserve earlier [research station](docs/research-station.md) evidence. Never let a measurement change the simulation by itself.
 - Watch people who have not read these pages use it.

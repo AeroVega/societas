@@ -2,7 +2,7 @@
 
 An explorable alternate-history simulator. Shape a planet, let its world and its civilizations evolve, then go anywhere in it, from orbit down to a village street, and find out what emerged and why.
 
-> **Status: pre-alpha, changing direction.** Since January 1, 2027 Societas is something to explore, not a game to manage ([the vision](docs/vision.md)). Work for it is on the `simulation-first` branch. The earlier design, with its Mana, Acumen, powers and challenges, is switched off but still there: **Options > Management layer (retired)** brings it back.
+> **Status: pre-alpha, changing direction.** Since January 1, 2027 Societas is something to explore, not a game to manage ([the vision](docs/vision.md)). Development continues on `main`; the earlier game is preserved on `archive/game-era`. The earlier design, with its Mana, Acumen, powers and challenges, is switched off but still there: **Options > Management layer (retired)** brings it back.
 
 ## What it is
 

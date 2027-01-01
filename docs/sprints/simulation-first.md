@@ -90,11 +90,11 @@ The direction this should go: the core says what happened and why, and nothing a
 
 ## The next pull requests
 
-Each goes to `simulation-first`, stands alone, and can be undone. Steps 1 to 6 make a world readable, 7 to 10 settle what may be changed and take the old game out, 11 to 16 deepen the histories and the land. The order within a group can change after play.
+Subsequent work goes to `main`, stands alone, and can be undone. The earlier game is frozen on `archive/game-era`; the original sprint branch is historical. Steps 1 to 6 make a world readable, 7 to 10 settle what may be changed and take the old game out, 11 to 16 deepen the histories and the land. The order within a group can change after play.
 
 1. **This one.** The direction, and Chronicles as a world to watch.
 2. **The ready-made world begins the same every time.** Its planet's clock runs while the game waits for it, so a busy machine can start its people a little earlier or later and give another history (see [Evidence](#evidence)). Hold the clock until the age of life begins. Small, but it changes the recommended world once, so it is Connie's to approve. *Independent.*
-3. **The Historical Atlas** (PR 168), retargeted: its page and time slider join Planet, Region and Place. *Needs 1.*
+3. **The Historical Atlas** (PR 168), integrated during branch consolidation: its page and time slider join Planet, Region and Place in PR 172.
 4. **Names and marks by height.** From orbit: peoples and wonders. From a region: its few great places, roads and rivers. Close up: everything. Ranked by importance, not by room on the screen. *Needs 3, which changes the same marks.* Judge it by the number of names at three fixed views.
 5. **Regions as places.** A region has a name already; give it a page: its land, who lived there and when, what it makes, what happened. A region's history is what people can hold in mind when villages are too many. *Needs 3 and 4.*
 6. **A memory that lasts, and events that explain themselves.** The record keeps 240 entries and drops the rest, so a town of 20,000 can have nothing to tell of 400 years. Keep what shaped a world for good, group it into stories (a war, a migration, a drought and what it caused), rank by what changed, and walk from cause to effect on the map. Replaces urgency in the news. Needs a save version. *Needs 3.*

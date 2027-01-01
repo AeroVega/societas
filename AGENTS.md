@@ -4,7 +4,7 @@
 - Retired as product requirements: Mana, Acumen, goals, promises, challenges, quests, reward loops and society-management powers. Build nothing new on them. They still run behind **Options > Management layer (retired)**; `docs/sprints/simulation-first.md` says what goes when, and what to keep from each.
 - What a person may change after the age of life is not decided. Watching is the default. Do not delete useful environmental controls, and do not add new ones to Chronicles.
 - Where the camera stands must never change what happens in the world.
-- Branch from `simulation-first` and open pull requests against it. Do not change `main`, which keeps the earlier game.
+- Branch from `main` and open pull requests against it for simulation-first development. Preserve `archive/game-era` as the historical game snapshot; do not develop on it.
 
 ## Work with the user
 
