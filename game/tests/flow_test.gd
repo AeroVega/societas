@@ -91,6 +91,7 @@ func run(main_node: Node) -> int:
 	main.set_overlay(Globe.HARDSHIPS)
 	_check(main.globe.overlay == Globe.HARDSHIPS and main.ui.hardships._cards.size() == 9, "the hardship overlay has nine selectable maps")
 	_check(main.ui.hardships._textures.size() == 9 and main.ui.hardships.selected >= 0, "the cards and the globe have the survey textures")
+	await _check_hardship_layers_stay_put()
 	main.set_overlay(0)
 
 	# The living planet and the mini maps.
@@ -2216,6 +2217,88 @@ func _check_watching(hud: Part2Hud) -> void:
 		and float(main.state.society.mana) >= held, "with the setting on, the earlier design is back with its Mana")
 	hud.close_readings()
 	shell.close()
+
+
+# Selecting any of the nine hardship categories updates only the thematic layer:
+# no automatic guided-tour flight, no target ring, and stale markers are cleared
+# on entry, category change, and switching away (in both 2D and 3D at both scales).
+func _check_hardship_layers_stay_put() -> void:
+	var rig: CameraRig = main.rig
+	var flat: FlatMapView = main.flat_map
+	var saved_proj: String = main.thematic_projection()
+	var saved_target: Vector3 = rig.target
+	var saved_dist: float = rig.target_distance
+	var saved_heading: float = rig.heading
+	var saved_tilt: float = rig.tilt_bias
+	# Pick an anchor away from any hardship reading's direction so a guided flight would clearly move.
+	var anchor := Vector3(0.42, 0.31, -0.85).normalized()
+	var stale := Vector3(-0.7, 0.5, 0.5).normalized()
+	var scales := [["planetary", 2.6], ["regional", maxf(rig.thematic_min_dist, 0.25)]]
+	var projs := ["globe", "flat"]
+	var all_ok := true
+	for proj in projs:
+		for sc in scales:
+			var dist: float = sc[1]
+			var want_flat: bool = proj == "flat"
+			main.set_overlay(0)
+			main.set_thematic_projection(proj)
+			rig.frame(anchor, dist, 0.0)
+			flat.frame(anchor, dist)
+			# Inject a stale marker before entering Hardships.
+			main.globe._set_surface("hardship_focus", stale)
+			main.set_overlay(Globe.HARDSHIPS)
+			if want_flat:
+				await _wait_for(func(): return flat._lookup_cells != null, 15.0)
+			for _f in 2:
+				await tree.process_frame
+			var entry_focus_3d: Vector3 = main.globe._smooth_material.get_shader_parameter("hardship_focus")
+			var entry_focus_2d: Vector3 = flat._material.get_shader_parameter("hardship_focus")
+			if entry_focus_3d != Vector3.ZERO or entry_focus_2d != Vector3.ZERO:
+				all_ok = false
+				_check(false, "hardship entry cleared stale marker (%s %s)" % [proj, sc[0]])
+			# Measure movement relative to the settled pose in this projection (2D planetary clamps zoom/lat to the full-world frame).
+			var start_dir: Vector3 = main.view_target_dir()
+			var start_dist: float = main.view_dist()
+			var order := [0, 1, 2, 3, 4, 5, 6, 7, 8, 2, 6, 0]
+			for idx in order:
+				# Inject a stale marker before every category change.
+				main.globe._set_surface("hardship_focus", stale)
+				main.ui.hardships._cards[idx].pressed.emit()
+				for _f in 2:
+					await tree.process_frame
+				var tex: Texture2D = main.ui.hardships._textures[idx]
+				var layer_3d: int = main.globe._smooth_material.get_shader_parameter("hardship_layer")
+				var layer_2d: int = flat._material.get_shader_parameter("hardship_layer")
+				var map_3d: Texture2D = main.globe._smooth_material.get_shader_parameter("hardship_map")
+				var map_2d: Texture2D = flat._material.get_shader_parameter("hardship_map")
+				var focus_3d: Vector3 = main.globe._smooth_material.get_shader_parameter("hardship_focus")
+				var focus_2d: Vector3 = flat._material.get_shader_parameter("hardship_focus")
+				var moved: float = main.view_target_dir().angle_to(start_dir)
+				var zoomed: float = absf(main.view_dist() - start_dist)
+				var ok: bool = main.globe.overlay == Globe.HARDSHIPS \
+					and main.ui.hardships.selected == idx \
+					and main.flat_map_active() == want_flat \
+					and layer_3d == idx and layer_2d == idx \
+					and map_3d == tex and map_2d == tex \
+					and focus_3d == Vector3.ZERO and focus_2d == Vector3.ZERO \
+					and moved < 0.005 and zoomed < 0.005
+				if not ok:
+					all_ok = false
+					_check(false, "hardship %d %s %s stayed put (moved=%.4f zoomed=%.4f layer=%d/%d focus=%s/%s flat=%s)" % [
+						idx, proj, sc[0], moved, zoomed, layer_3d, layer_2d, str(focus_3d), str(focus_2d), str(main.flat_map_active())])
+			# Switching away to True colour clears any stale marker.
+			main.globe._set_surface("hardship_focus", stale)
+			main.set_overlay(0)
+			for _f in 2:
+				await tree.process_frame
+			var exit_focus_3d: Vector3 = main.globe._smooth_material.get_shader_parameter("hardship_focus")
+			var exit_focus_2d: Vector3 = flat._material.get_shader_parameter("hardship_focus")
+			if exit_focus_3d != Vector3.ZERO or exit_focus_2d != Vector3.ZERO or main.flat_map_active():
+				all_ok = false
+				_check(false, "leaving hardships to True colour cleared marker (%s %s)" % [proj, sc[0]])
+	_check(all_ok, "all nine hardship layers preserve camera, projection, and clear target markers in 2D/3D at planetary and regional scales")
+	main.set_thematic_projection(saved_proj)
+	rig.frame(saved_target, saved_dist, saved_heading, saved_tilt)
 
 
 # Cartography, 2D flat thematic projection, thematic zoom policy, picking, Atlas and save/reopen.
