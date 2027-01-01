@@ -1699,6 +1699,7 @@ void SocietyWorld::build(std::shared_ptr<const HexGrid> grid, const std::vector<
     basin_spot_.reset(n);
     clear_years();
     event_flow_->by_id.clear();
+    scouts_.clear();
     travel_.reset(n);
     road_.assign(n, 0);
     road_count_ = 0;
@@ -1738,6 +1739,7 @@ void SocietyWorld::set_salt(const std::vector<int32_t> &salt_cells) {
     basin_spot_.reset(n);
     clear_years();
     event_flow_->by_id.clear();
+    scouts_.clear();
     travel_.reset(n);
     scratch_.fit(n);
 }
@@ -2189,6 +2191,60 @@ double SocietyWorld::slope_m_per_km(int c) const {
     return relief / cell_km_;
 }
 
+void SocietyWorld::forget_travel(size_t cell) {
+    travel_.forget(cell);
+    if (scouts_.changed.empty()) return;
+    // A cheaper edge can bring a previously unreachable cell inside the
+    // limit. Stamp both ends so even a change just outside the tree is seen.
+    const int c = static_cast<int>(cell);
+    scouts_.changed[cell] = ++scouts_.revision;
+    for (int e = grid_->neighbor_begin(c); e < grid_->neighbor_end(c); ++e)
+        scouts_.changed[grid_->neighbor(e)] = scouts_.revision;
+}
+
+const std::vector<int32_t> &SocietyWorld::scout_search(int32_t home, double limit) {
+    auto &cache = scouts_;
+    if (cache.changed.empty()) cache.changed.resize(grid_->cell_count());
+    SearchScratch &sc = scratch();
+    auto it = cache.trees.find(home);
+    if (it != cache.trees.end()) {
+        auto &tree = it->second;
+        if (tree.limit == limit && (tree.revision == cache.revision ||
+            std::none_of(tree.steps.begin(), tree.steps.end(), [&](const auto &step) {
+                return cache.changed[step.cell] > tree.revision;
+            }))) {
+            tree.revision = cache.revision;
+            sc.clear_reached();
+            for (const auto &step : tree.steps) {
+                sc.reached.push_back(step.cell);
+                sc.owner[step.cell] = 0;
+                sc.dist[step.cell] = step.cost;
+                sc.from[step.cell] = step.from;
+            }
+            return sc.reached;
+        }
+    }
+    search({home}, limit);
+    // FIFO bounds retained path data even as communities move or disappear.
+    constexpr size_t budget = 64 * 1024 * 1024 / sizeof(ScoutRoutes::Step);
+    if (sc.reached.empty() || sc.reached.size() > budget) return sc.reached;
+    while (cache.steps + sc.reached.size() > budget || cache.trees.size() >= 16384) {
+        const int32_t oldest = cache.fifo.front();
+        cache.fifo.pop_front();
+        cache.steps -= cache.trees.at(oldest).steps.size();
+        cache.trees.erase(oldest);
+    }
+    auto [pos, inserted] = cache.trees.try_emplace(home);
+    if (inserted) cache.fifo.push_back(home);
+    auto &tree = pos->second;
+    cache.steps -= tree.steps.size();
+    tree = {cache.revision, limit, {}};
+    tree.steps.reserve(sc.reached.size());
+    for (int32_t c : sc.reached) tree.steps.push_back({sc.dist[c], c, sc.from[c]});
+    cache.steps += tree.steps.size();
+    return sc.reached;
+}
+
 void SocietyWorld::set_roads(const std::vector<int32_t> &cells) {
     if (!grid_) return;
     const size_t n = static_cast<size_t>(grid_->cell_count());
@@ -2202,7 +2258,7 @@ void SocietyWorld::set_roads(const std::vector<int32_t> &cells) {
     for (size_t c = 0; c < n; ++c) {
         count += now[c];
         if (now[c] != road_[c]) {
-            travel_.forget(c);
+            forget_travel(c);
             changed = true;
             if (now[c] != 0)
                 added_roads_.push_back(static_cast<int32_t>(c));
@@ -2223,14 +2279,18 @@ double SocietyWorld::step_cost(int from, int e) {
     return 0.5 * (travel(from) + travel(to)) * grid_->neighbor_distance(e) * radius_km_ / cell_km_;
 }
 
+void SocietyWorld::SearchScratch::clear_reached() {
+    for (const int32_t c : reached) {
+        dist[c] = std::numeric_limits<double>::infinity();
+        owner[c] = -1;
+        from[c] = -1;
+    }
+    reached.clear();
+}
+
 const std::vector<int32_t> &SocietyWorld::search(const std::vector<int32_t> &sources, double max_cost) {
     SearchScratch &sc = scratch();
-    for (const int32_t c : sc.reached) {
-        sc.dist[c] = std::numeric_limits<double>::infinity();
-        sc.owner[c] = -1;
-        sc.from[c] = -1;
-    }
-    sc.reached.clear();
+    sc.clear_reached();
     using Item = std::pair<double, int32_t>;
     static const ThreadScratch<std::vector<Item>> heap_scratch;
     std::vector<Item> &heap_buf = heap_scratch.get();
@@ -2256,6 +2316,7 @@ const std::vector<int32_t> &SocietyWorld::search(const std::vector<int32_t> &sou
         const int32_t oc = sc.owner[c];
         for (int e = grid_->neighbor_begin(c); e < grid_->neighbor_end(c); ++e) {
             const int k = grid_->neighbor(e);
+            if (sc.dist[k] <= d) continue;  // positive edge costs
             const double nd = d + 0.5 * (tc + travel(k)) * grid_->neighbor_distance(e) * radius_km_ / cell_km_;
             if (nd > max_cost || nd >= sc.dist[k]) continue;
             if (sc.owner[k] < 0) sc.reached.push_back(k);
@@ -2766,6 +2827,7 @@ void SocietyWorld::set_springs(const std::vector<std::pair<int32_t, double>> &sp
     const int n = grid_->cell_count();
     land_.reset(n);
     event_flow_->by_id.clear();
+    scouts_.clear();
     travel_.reset(n);  // a river speeds the crossing
 }
 
@@ -2796,7 +2858,7 @@ void SocietyWorld::set_passes(const std::vector<std::pair<int32_t, float>> &fact
     bool changed = false;
     for (size_t c = 0; c < n; ++c)
         if (now[c] != pass_[c]) {
-            travel_.forget(c);
+            forget_travel(c);
             changed = true;
         }
     pass_ = factors.empty() ? std::vector<float>{} : std::move(now);
@@ -2810,7 +2872,7 @@ void SocietyWorld::set_shunned(const std::vector<std::pair<int32_t, float>> &fac
     // Only the cells named before or now can differ.
     for (const auto &list : {shun_list_, factors})
         for (const auto &[cell, f] : list)
-            if (cell >= 0 && static_cast<size_t>(cell) < n) travel_.forget(static_cast<size_t>(cell));
+            if (cell >= 0 && static_cast<size_t>(cell) < n) forget_travel(static_cast<size_t>(cell));
     shun_.clear();
     if (!factors.empty()) {
         shun_.assign(n, 1.0f);

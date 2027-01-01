@@ -119,6 +119,49 @@ Land cold_country() {
 
 }  // namespace
 
+TEST_CASE("scout routes match fresh paths after travel changes inside and outside the frontier") {
+    Land l(8);
+    SocietyWorld w;
+    l.world(w);
+    const int home = l.at(0, 0);
+    const int edge = l.grid->neighbor_begin(home);
+    const int next = l.grid->neighbor(edge);
+    const double limit = w.step_cost(home, edge) * 0.99;
+    w.scout_search(home, limit);
+    CHECK(w.searched_owner(next) == -1);
+    w.set_roads({next});
+    w.scout_search(home, limit);
+    CHECK(w.searched_owner(next) == 0);
+    w.set_roads({});
+    w.scout_search(home, limit);
+    CHECK(w.searched_owner(next) == -1);
+
+    const auto compare = [&] {
+        const double days = kScoutDays + 4.0;
+        const auto cells = w.search({home}, days);
+        std::vector<double> costs;
+        std::vector<std::vector<int32_t>> paths;
+        for (int c : cells) {
+            costs.push_back(w.searched_cost(c));
+            paths.push_back(w.path_back(c));
+        }
+        w.search({l.at(1000, 0)}, 2.0);
+        REQUIRE(w.scout_search(home, days) == cells);
+        for (size_t i = 0; i < cells.size(); ++i) {
+            CHECK(w.searched_cost(cells[i]) == costs[i]);
+            CHECK(w.path_back(cells[i]) == paths[i]);
+        }
+    };
+    compare();
+    compare();
+    w.set_passes({{next, 0.5f}});
+    compare();
+    w.set_shunned({{home, 2.0f}});
+    compare();
+    w.set_roads({l.at(1400, 0)});
+    compare();
+}
+
 TEST_CASE("dawn: a prosperous community sends out a daughter before it is crowded, and both live well") {
     Scene a{Land(8)};
     a.band(a.best(water), 95.0, 0.5, Home::Camp);

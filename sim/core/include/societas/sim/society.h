@@ -3,6 +3,7 @@
 #include "societas/sim/counting.h"
 #include <array>
 #include <cstdint>
+#include <deque>
 #include <future>
 #include <map>
 #include <memory>
@@ -491,6 +492,8 @@ public:
     // `sources`) and the cell it was reached from. Returns the cells reached.
     // The results stay until the next search.
     const std::vector<int32_t> &search(const std::vector<int32_t> &sources, double max_cost);
+    // Serial Dawn phase only. Same scratch results as search({home}, limit).
+    const std::vector<int32_t> &scout_search(int32_t home, double limit);
     double searched_cost(int cell) const { return scratch().dist[cell]; }
     int32_t searched_owner(int cell) const { return scratch().owner[cell]; }
     // Simulation Pace: searches on a worker thread. While one of these lives,
@@ -818,12 +821,33 @@ private:
         EventFlows *operator->() const { return p.get(); }
     } event_flow_;
     CellOnce<float> travel_;
+    void forget_travel(size_t cell);
+    // Derived geography only. World copies and reloads can start cold.
+    struct ScoutRoutes {
+        struct Step { double cost; int32_t cell, from; };
+        struct Tree { uint64_t revision; double limit; std::vector<Step> steps; };
+        uint64_t revision = 0;
+        size_t steps = 0;
+        std::vector<uint64_t> changed;
+        std::unordered_map<int32_t, Tree> trees;
+        std::deque<int32_t> fifo;
+        ScoutRoutes() = default;
+        ScoutRoutes(const ScoutRoutes &) {}
+        ScoutRoutes &operator=(const ScoutRoutes &) { clear(); return *this; }
+        void clear() {
+            trees.clear();
+            fifo.clear();
+            changed.clear();
+            steps = revision = 0;
+        }
+    } scouts_;
     std::vector<uint8_t> road_;      // per cell: a road crosses it
     size_t road_count_ = 0;
     // The last search, per cell: its cost (infinity where not reached), the
     // source that reached it and the cell it was reached from; and the cells
     // reached. Only the reached cells are ever other than clear.
     struct SearchScratch {
+        void clear_reached();
         std::vector<double> dist;
         std::vector<int32_t> owner, from, reached;
         void fit(size_t n);  // clear, `n` cells long
