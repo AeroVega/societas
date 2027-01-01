@@ -63,7 +63,7 @@ Every harbour in both worlds had also lost its warehouse, boathouse and beached 
 ## Checks
 
 - **Same history, wherever the camera is.** The three saves were run on 15 years by both builds, unobserved and from home, the far side and orbit (`tools/scorecard-observation.gd`). All eight results are the same bytes for each save. The save version stays 71.
-- **Tests.** The whole native suite passes, with new cases for footprints, river beds, roads over ridges and harbour shores, gentle ground included. Smoke, opening and flow pass. Several stages ran over their usual time because other work was on the machine; the smoke test, run on both builds in turn, took 14 s before and 13 s after. @@FLOW@@
+- **Tests.** The whole native suite passes, with new cases for footprints, river beds, roads over ridges and harbour shores, gentle ground included. Smoke, opening and flow pass. Several stages ran over their usual time because other work was on the machine; the smoke test, run on both builds in turn, took 14 s before and 13 s after. The flow test took 295 s on both, against a usual 180 s, so its slowness is not from this change.
 - **Speed**, seed 3 at 2560 × 1440, runs in the order before, after, after, before:
 
 | | Before | After |
