@@ -11,6 +11,11 @@
 // frontier and the screening figures (protocol 3). established adds the footholds a settled place holds, with
 // expansion (protocol 4). mobility adds how people move, settle and part, and lets --rounds 1 and --fission 1 be
 // set (protocol 6, sim/mobility.h).
+// early adds what the first centuries looked like, and takes --dawn ground, ground+branch, ground+gradual, all or refined: an
+// experimental world (protocol 7, sim/dawn.h, level 8 only).
+// --save-start, --save-end: also write the world as a save the game can open (tools/dawn-demo.ps1), as it stands when
+// its people appear and at the last year.
+// --audit <prefix>: with --dawn, also write <prefix>-communities.csv, -looks.csv, -seasons.csv and -land.csv (sim/research/audit.h).
 // --heartbeat: stop unless a line arrives on stdin at least every 10 s (the worker's dead man's switch).
 // --stop-after-s, --stop-at-memory-mb: past these, stop at once and give the samples taken so far, with
 // "stopped" saying why. The --max- limits end the process and give nothing.
@@ -27,6 +32,8 @@
 #include <thread>
 #include <vector>
 
+#include "audit.h"
+#include "early.h"
 #include "instruments.h"
 #include "societas/sim/carved.h"
 #include "societas/sim/simulation.h"
@@ -51,7 +58,7 @@ using namespace societas;
 
 namespace {
 
-constexpr int kProtocolVersion = 6;  // the newest the runner accepts (protocol.py's VERSION)
+constexpr int kProtocolVersion = 7;  // the newest the runner accepts (protocol.py's VERSION)
 
 struct Options {
     bool identity = false, heartbeat = false;
@@ -60,10 +67,11 @@ struct Options {
     long long stop_after_s = 0, stop_at_memory_mb = 0;
     bool population = false, settlements = false, technology = false;
     bool exploration = false, subsistence = false, cultures = false, supply = false, health = false, expansion = false;
-    bool established = false, adoption = false, mobility = false;
-    bool instruments() const { return exploration || subsistence || cultures || supply || health || expansion || established || adoption || mobility; }
+    bool established = false, adoption = false, mobility = false, early = false;
+    bool instruments() const { return exploration || subsistence || cultures || supply || health || expansion || established || adoption || mobility || early; }
     people::ResearchRules rules;
-    std::string data = "game/assets/terrain/worn_land.bin";
+    dawn::Rules dawn;
+    std::string data = "game/assets/terrain/worn_land.bin", save_start, save_end, audit;
 };
 
 [[noreturn]] void fail(int code, const std::string &why) {
@@ -113,10 +121,22 @@ Options parse(int argc, char **argv) {
         else if (flag == "--stop-at-memory-mb") o.stop_at_memory_mb = whole("--stop-at-memory-mb", value, 64, 4096);
         else if (flag == "--metrics") metrics = value;
         else if (flag == "--data") o.data = value;
+        else if (flag == "--save-start") o.save_start = value;
+        else if (flag == "--save-end") o.save_end = value;
+        else if (flag == "--audit") o.audit = value;
         else if (flag == "--sow-people") o.rules.sow_people = real("--sow-people", value);
         else if (flag == "--plots") o.rules.plots = real("--plots", value);
         else if (flag == "--rounds") o.rules.rounds = whole("--rounds", value, 0, 1) != 0;
         else if (flag == "--fission") o.rules.fission = whole("--fission", value, 0, 1) != 0;
+        else if (flag == "--dawn") {
+            const std::string v = value;
+            if (v == "ground") o.dawn = {true, false, false};
+            else if (v == "ground+branch") o.dawn = {true, true, false};
+            else if (v == "ground+gradual") o.dawn = {true, false, true};
+            else if (v == "all") o.dawn = {true, true, true};
+            else if (v == "refined") o.dawn = {true, true, true, true};
+            else fail(2, "--dawn takes ground, ground+branch, ground+gradual, all or refined");
+        }
         else if (flag == "--split-crowding") o.rules.split_crowding = real("--split-crowding", value);
         else fail(2, "unknown argument: " + flag);
     }
@@ -135,6 +155,7 @@ Options parse(int argc, char **argv) {
         else if (name == "adoption") o.adoption = true;
         else if (name == "established") o.established = true;
         else if (name == "mobility") o.mobility = true;
+        else if (name == "early") o.early = true;
         else fail(2, "unknown metric: " + name);
         from = comma + 1;
     }
@@ -143,6 +164,11 @@ Options parse(int argc, char **argv) {
     if ((o.rules.rounds || o.rules.fission) && (!o.rules.valid() || !o.mobility))
         fail(2, "--rounds and --fission go with the mobility metric and the game's own bars");
     if (!o.rules.valid()) fail(2, "--sow-people takes 1.45 to 12 and --split-crowding 0.1 to 1: nothing else has been studied");
+    const people::ResearchRules own;
+    if (o.dawn.any() && (!o.early || o.grid_level != 8 || o.rules.plots != 0 || o.rules.rounds || o.rules.fission ||
+                         o.rules.sow_people != own.sow_people || o.rules.split_crowding != own.split_crowding))
+        fail(2, "--dawn goes with the early metric, level 8 and the game's own rules");
+    if (!o.audit.empty() && !o.dawn.any()) fail(2, "--audit goes with --dawn");
     if (o.sample_every == 0 || o.sample_every > o.years) o.sample_every = std::max(1LL, o.years);
     return o;
 }
@@ -264,6 +290,7 @@ std::string sample(const Simulation &sim, const Options &o, double year, researc
     if (o.adoption) out += "," + more->adoption(w);
     if (o.established) out += "," + more->established(s, w);
     if (o.mobility) out += "," + more->mobility(s, w);
+    if (o.early) out += "," + research::early(s, w);
     return out + "}";
 }
 
@@ -304,10 +331,27 @@ int main(int argc, char **argv) {
     std::string error;
     if (!sim.create(config, error)) fail(3, "cannot make the world: " + error);
     if (!sim.society_world_mut().set_research_rules(o.rules)) fail(2, "the simulation refused the research rules");
-    sim.society_world_mut().measure_food = o.adoption;
+    sim.society_world_mut().measure_food = o.adoption || o.early;
     sim.society_world_mut().mobility.on = o.mobility;
     sim.apply(Command::of(CommandType::Commit));
     if (!sim.locked()) fail(3, "the world did not reach its first people");
+    if (o.dawn.any() && !sim.begin_dawn(o.dawn)) fail(2, "the simulation refused the experimental model");
+    if (!o.audit.empty()) sim.trace_dawn();
+    const Command as_begun[] = {Command::set_attention(static_cast<int32_t>(sim.society().attention)), Command::set_speed(sim.speed_index()),
+                                Command::set_paused(true)};
+    const auto write_text = [](const std::string &path, const std::string &text) {
+        std::FILE *f = std::fopen(path.c_str(), "wb");
+        if (!f || std::fwrite(text.data(), 1, text.size(), f) != text.size() || std::fclose(f) != 0) fail(3, "cannot write " + path);
+    };
+    std::string communities = research::audit_header();
+    const auto write_save = [&](const std::string &path) {
+        if (path.empty()) return;
+        for (const Command &c : as_begun) sim.apply(c);  // (a player's clock, not a run's)
+        const std::vector<uint8_t> bytes = sim.save(SaveInfo{});
+        std::FILE *f = std::fopen(path.c_str(), "wb");
+        if (!f || std::fwrite(bytes.data(), 1, bytes.size(), f) != bytes.size() || std::fclose(f) != 0) fail(3, "cannot write " + path);
+    };
+    write_save(o.save_start);
     sim.apply(Command::set_attention(static_cast<int32_t>(Attention::Never)));
     sim.apply(Command::set_speed(society::kLastSpeedIndex));
     sim.apply(Command::set_paused(false));
@@ -316,18 +360,23 @@ int main(int argc, char **argv) {
     const long long began = now_ms();
     const double world_s = static_cast<double>(began - started) / 1000.0, world_cpu = cpu_seconds();
     std::unique_ptr<research::Instruments> more;
-    std::string samples, hashes, timeline, history, screening, journeys, hash;
+    std::string samples, hashes, timeline, history, screening, journeys, places, events, hash;
     long long reading_ms = 0;  // spent measuring, not simulating
     double sampled = 0.0;
     const auto take = [&](double year) {
         const long long from = now_ms();
         samples += (samples.empty() ? "" : ",") + sample(sim, o, year, more.get());
+        if (!o.audit.empty()) communities += research::audit(sim.society(), sim.society_world_mut(), year);
         sampled = year;
         if (more || o.stop_after_s || o.stop_at_memory_mb) hash = hash_text(sim.state_hash());
         if (more) {
             hashes += (hashes.empty() ? "\"" : ",\"") + hash + "\"";
             history = more->history(sim.society(), sim.society_world());
             if (o.expansion) screening = more->screening(sim.society_world());
+            if (o.early) {
+                places += (places.empty() ? "[" : ",[") + number(std::floor(year + 1e-6)) + "," + research::places(sim.society(), sim.society_world()) + "]";
+                events = research::events(sim.society(), sim.society_world());
+            }
             if (o.mobility) journeys = more->journeys(sim.society_world());
         }
         reading_ms += now_ms() - from;
@@ -370,6 +419,13 @@ int main(int argc, char **argv) {
     // Cut short, it answers for the last sample: the years past it are not in any measurement.
     const double done = stopped.empty() ? year : sampled;
     if (stopped.empty()) hash = hash_text(sim.state_hash());
+    if (!o.audit.empty()) {
+        write_text(o.audit + "-communities.csv", communities);
+        write_text(o.audit + "-looks.csv", research::audit_looks(sim.society(), sim.society_world_mut()));
+        write_text(o.audit + "-seasons.csv", research::audit_seasons(sim.society(), 300.0));
+        write_text(o.audit + "-land.csv", research::audit_land(sim.society(), sim.society_world_mut(), 1500.0));
+    }
+    write_save(o.save_end);
     std::printf("{\"years_completed\":%s,\"peak_memory_mb\":%s,\"cpu_s\":%s,\"state_hash\":\"%s\",\"samples\":[%s]",
                 number(std::floor(done + 1e-6)).c_str(), number(std::round(peak_memory_mb())).c_str(),
                 number(std::round(cpu_seconds() * 100.0) / 100.0).c_str(), hash.c_str(), samples.c_str());
@@ -382,7 +438,9 @@ int main(int argc, char **argv) {
     std::printf(",\"rules\":{\"sow_people\":%.17g,\"split_crowding\":%.17g", effective.sow_people, effective.split_crowding);
     if (o.adoption) std::printf(",\"plots\":%.17g", effective.plots);
     if (o.mobility) std::printf(",\"rounds\":%d,\"fission\":%d", effective.rounds, effective.fission);
+    if (o.early) std::printf(",\"dawn\":\"%s\"", dawn::rules_name(sim.society().dawn.rules));
     std::printf("}");
+    if (o.early) std::printf(",\"places\":[%s],\"dawn\":%s", places.c_str(), events.c_str());
     if (o.mobility) std::printf(",\"journeys\":%s", journeys.c_str());
     if (o.expansion) std::printf(",\"screening\":%s", screening.c_str());
     if (!stopped.empty()) std::printf(",\"stopped\":\"%s\",\"reached_years\":%s", stopped.c_str(), number(std::floor(year + 1e-6)).c_str());

@@ -70,7 +70,8 @@ class Job:
                      3: ("state_hash", "samples", "state_hashes", "history", "rules", "screening"),
                      4: ("state_hash", "samples", "state_hashes", "history", "rules", "screening"),
                      5: ("state_hash", "samples", "state_hashes", "history", "rules", "screening"),
-                     6: ("state_hash", "samples", "state_hashes", "history", "rules", "screening", "journeys")}[m["protocol_version"]]
+                     6: ("state_hash", "samples", "state_hashes", "history", "rules", "screening", "journeys"),
+                     7: ("state_hash", "samples", "state_hashes", "history", "rules", "screening", "journeys", "places", "dawn")}[m["protocol_version"]]
             metrics = {name: done[name] for name in names}
         campaign = {} if m["protocol_version"] == 1 else {"campaign": m["campaign"]}
         figures = {} if m["protocol_version"] == 1 else {name: done.get(name) for name in protocol.RUN_FIGURES}
@@ -132,7 +133,9 @@ class Job:
             command += ["--sow-people", str(m["overrides"]["sow_people"]), "--split-crowding", str(m["overrides"]["split_crowding"])]
         if m["protocol_version"] >= 5:
             command += ["--plots", str(m["overrides"]["plots"])]
-        if m["protocol_version"] == 6:
+        if m["protocol_version"] >= 7 and m["overrides"]["dawn"] != "none":
+            command += ["--dawn", m["overrides"]["dawn"]]
+        if m["protocol_version"] >= 6:
             command += ["--rounds", str(m["overrides"]["rounds"]), "--fission", str(m["overrides"]["fission"])]
         if self.guard:
             command = self.guard.wrap(command, limits)

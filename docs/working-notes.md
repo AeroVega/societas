@@ -80,6 +80,7 @@ Traps that have each cost someone a wasted round of work, for anyone changing or
 - An old save that never named its people opens on the naming window and then the choice of mode, which take every key and wheel turn until answered.
 - Open point, on `main` too (Dec 30): in the real game, open `seed1_y550`, name the people, choose Sandbox, go close to a village, save and load that save at once without letting time run. Godot dies with signal 11 after about 1.4 million deferred calls to deleted controls. With a few seconds of play before the save it does not. The cause is not found.
 - Build scroll lists with `ShellTheme.scroller()`. A `ScrollContainer` that shows and hides its bar changes its own width, which re-wraps its labels, which report their height a step late: at one height the bar and the text chase each other inside a single frame until the message queue fills and Godot dies with signal 11. It happened on loading a save with the World panel open. The dump counts over a million calls on freed objects and names no script; counting each control's layout signals from a driver script (`sort_children`, `resized`) showed the loop.
+- **A flight check that follows the frame rate:** "a flight set off in the middle of another" (`journey_checks.gd`) reads the longest step between two frames, so one slow frame on a CI runner can fail it. On December 31 one commit gave 0.39 and then 0.15 against a limit of 0.35; four other runs gave 0.15 to 0.24.
 
 ## Changing the simulation
 
@@ -140,6 +141,7 @@ Traps that have each cost someone a wasted round of work, for anyone changing or
 - **Full births need 1.3 rations a head:** a village's births scale with (harvest per head − 1) / 0.3 (`society.cpp`), and food bought from others is not in that figure. A rule that takes hands off the fields cuts births once what is left grows less than 1.3 a head. Craft workers that kept only 1.2 cost 9 to 25% of the population by year 2,000 on six seeds.
 - **One seed cannot judge watched against unwatched roads:** `technology_web_test.cpp`'s comparison passes on its own seed by the timing of single discoveries. On main at 3954ba09 the same scenario failed on seed 5 (roads 33% watched, 0% unwatched) and seed 22.
 - A new practice takes craft room. Cheap "hands" matter: eleven new entries halved weaving on one seed until their hands were cut. Compare `used/known` for old practices, not only the new ones.
+- **One threshold for everybody tips a whole world:** with a single number for what houses are worth, a change of 0.01 made every community a camp or every one a village. Give each community its own state that drifts, as `bent` does in `dawn.cpp`, and both kinds live side by side.
 - The "Steered weather: turning a storm" test is pinned to seed 7's history and fails after almost any rule change. Re-pin the village and say what the storm now does.
 - Editing the game's sources while a build runs can give a test binary that matches neither state. Wait for the build step.
 
@@ -152,6 +154,13 @@ Traps that have each cost someone a wasted round of work, for anyone changing or
 - **A sealed manifest cannot take new fields:** its digest would change. Stage checks (`screening.declared_as`) regenerate the plan from the screen's rules and compare it field by field; do not add a marker to the manifest to make a check pass.
 - **Two instruments, two clocks:** the expansion figures look once a year and the mobility ledger every season, so a short stay can be in one and not the other. Add up counts only over the same looks. CI's Linux histories find such cases sooner than one Windows seed does: when an exact check fails there, look for the same thing on more Windows seeds before touching the check.
 - **Reading a running job's limits on Tachi:** find it with `pgrep -x societas_resear` (names are cut at 15 letters). `pgrep -f` also finds your own `ssh` shell, which has no limits.
+- **A new protocol has four lists to join:** `protocol.py` (names and shape), `measures.py` (what a figure means), `campaign.py` (exports) and `worker.py` (what it accepts back). The worker is a kept copy, so a gap there shows only when the first unit comes home. Rehearse one unit through the whole queue, on a seed outside every panel, before you declare.
+- **Follow single communities, not only shares.** A herding share of a quarter looked plausible until one village of 43 turned out to bring in food for 280. `societas_research --audit <prefix>` writes every community's food and choices; compare what a group makes with the hands it has.
+- **Every `.json` in `tools/research/campaigns` is read as a plan.** Keep known states and other data beside the scripts.
+- **`people::Home` starts at 1** (band 1, camp 2, village 3), and tables from the runner use those numbers.
+- **`repeat` in a manifest is a name, not a number of runs:** `repeat: 2` makes one unit called `-r2`. To run a world twice, give it two arms or two campaigns.
+- **A result has a size limit.** One JSON object for each community at each sample reached 6 MB by year 1000. Tables go in as strings of rows (`places`, `dawn.events`).
+- **The kept worker is compared with the checkout at every dispatch:** do not edit `worker.py`, `guard.py`, `protocol.py` or `measures.py` while a study has lanes left to run.
 - **Launching the runner from Python under Git Bash:** `subprocess` fails with `WinError 2` on `/c/...` paths and on relative `build/...` paths. Pass `os.path.abspath(...)`, as `test_screening.py` does.
 
 ## Comparing two builds
@@ -169,6 +178,8 @@ Traps that have each cost someone a wasted round of work, for anyone changing or
 - `DrawnLand::broad()` normalizes its input `dir` even when the caller already passed `normalize(dir)`; skipping that second normalization changes `CellBlend::weights` by 1 ULP and flips `dry_share < 1.0` on inland texels. Keep `normalize(dir)` in `broad()` and check chart SHA-256 hashes across several worlds after any chart change.
 
 ## Drawing and first-run stalls
+
+- Batch `SimCore.surface_points()` when many short paths go into one mesh. The sampler runs batches of at least 1,024 points in parallel. On the year-400 Dawn of Peoples save, batching 199 terrain calls into one and submitting packed arrays cut the overlay rebuild from 2.0 ms to 1.4 ms. The vertex and colour arrays matched exactly.
 
 - "Too many instances using shader instance variables" means the per-instance shader buffer is full. Every node whose material has instance uniforms holds 16 of its slots, drawn or not, and `places_view.gd` makes up to four nodes for each model. `buffer_size` in `project.godot` is 131072: 8,192 such nodes. Look for the message in a capture's error log after adding model families.
 - On Windows a new custom user directory also starts Godot's shader and Vulkan caches from scratch. On the same PC and driver, after the same game's disposable export has exited, copying only its `shader_cache` and `vulkan` folders into a new, empty disposable profile cut the first title wait from about 82 to 19 seconds. This is a warm graphics run even with no saves or settings. Keep caches local. In a verbose log a shader cache miss is a request, not a completion time. The last shader named before the stall can finish long before earlier terrain variants.

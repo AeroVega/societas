@@ -21,6 +21,7 @@ Completed sprint reports and capture archives are retired once their behavior li
 
 - [The baseline](research-baseline.md) measures 30 worlds under the Phase 8 rules: where development stalls, a proposed scorecard, and what Connie is asked to decide.
 - [Farming, migration and the screening funnel](farming-migration-screening.md) tries two existing numbers on the research station: what changes, and whether it carries to the game's own planet.
+- [The Dawn of Peoples](dawn-of-peoples.md) is an experimental model of the first centuries, off in the game: people live from the ground they can walk to, part for five reasons that add up, settle over a generation and take up gardens only while they pay. It has a playable demonstration and a Level 8 study of 30 seeds.
 - [Before the Village](before-the-village.md) tries two rules for people without a village, alone and together: whether they settle too early, and whether only villages may divide.
 - [Buildings that show what happened to them](building-states.md) gives homes storm-torn, mending and patched models, and plans a larger library of building states.
 - [The Village Speaks](the-village-speaks.md) makes a village close up show its own condition, from plenty to flood and clean-up, with matched clips of one village, a blind viewing by models, costs and gaps.

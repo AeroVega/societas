@@ -1311,6 +1311,9 @@ struct Society {
     // Living Resources (sim/living.h, save version 36): the wild ranges, the
     // first tamed of each kind, and (in the section) each group's kinds.
     living::State living;
+    dawn::State dawn;  // The Dawn of Peoples (sim/dawn.h): empty in every ordinary world
+    void save_dawn(ByteWriter &w) const;  // after everything else, and only in an experimental world
+    bool load_dawn(ByteReader &r, int cells);
     wildlife::State wildlife;  // Living ecology: the planet's animals, and people's dealings with them (sim/wildlife.h)
 
     double population() const;

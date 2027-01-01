@@ -33,6 +33,7 @@
 #   --flash-check=<dir> --save=<path> --views=<json>  capture frames at every speed for the flash check (scripts/playtest/flash_check.gd)
 #   --journey-probe=<dir> --save=<path> [--towns=6] [--only=visits,streets,back,g] [--film]  flies visits and measures every frame (scripts/playtest/journey_probe.gd); add --fixed-fps 60
 #   --beast-shots=<dir> --save=<path> [--kinds=a,b] [--film] [--graphics=<0..2>]  a picture of each legendary beast where it lives (scripts/legends/beast_shots.gd)
+#   --dawn-shots=<dir> --saves=<name>:<path>,...  pictures of experimental worlds of early peoples (scripts/playtest/dawn_shots.gd)
 #   --flow                     run the scripted play-scene walkthrough (tests/flow_test.gd), exit 0 on pass
 #   --kit=<dir>                render the template review kit (scripts/review_kit.gd), then quit
 extends Node
@@ -95,6 +96,9 @@ func _process(_delta: float) -> void:
 		return
 	elif opts.has("beast-shots"):
 		get_tree().quit(await load("res://scripts/legends/beast_shots.gd").new().run(main, opts))
+		return
+	elif opts.has("dawn-shots"):
+		get_tree().quit(await load("res://scripts/playtest/dawn_shots.gd").new().run(main, opts))
 		return
 	elif opts.has("flash-check"):
 		get_tree().quit(await load("res://scripts/playtest/flash_check.gd").new().run(main, opts))

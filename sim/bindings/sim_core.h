@@ -291,6 +291,8 @@ public:
     godot::Array get_news_feed() const;
     godot::Array get_weather_traces() const;
     godot::Dictionary get_scores() const;
+    // The experimental model of early peoples, for its playtest panel (sim_dawn.cpp). {on: false} in any other world.
+    godot::Dictionary get_dawn_view(const godot::Vector3 &near, double since = -1.0, int most = 8) const;
     // Sprint 11: on demand, not in every state: open routes that carried at least `min_carried` a
     // year (0: all), and closed ones on the map for a while (with `with_closed`; else only by sea).
     godot::Array get_trade_routes(double min_carried = 0.0, bool with_closed = true) const;

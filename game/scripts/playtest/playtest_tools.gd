@@ -16,6 +16,7 @@ var main: Node
 var trace := EventTrace.new()
 var layers := LayerSwitches.new()
 var panel: PlaytestPanel
+var dawn: DawnView   # only shows itself in an experimental world
 var _stops_seen := -1
 var _paused_seen := true
 var _speed_seen := -1
@@ -33,6 +34,9 @@ func setup(main_node: Node, ui_layer: CanvasLayer) -> void:
 	panel.name = "PlaytestPanel"
 	ui_layer.add_child(panel)
 	panel.setup(main, self)
+	dawn = DawnView.new()
+	ui_layer.add_child(dawn)
+	dawn.setup(main)
 	main.snapshot_applied.connect(_on_snapshot)
 
 
