@@ -2131,8 +2131,8 @@ func _check_watching(hud: Part2Hud) -> void:
 	await _wait_for(func(): return main.state.get("paused", false), 5.0)
 	var held: float = main.state.society.mana
 	Game.set_setting("management", false)
-	await _wait_for(func(): return main.state["playtest"]["observing"] and int(main.state["max_speed_index"]) == 6, 5.0)
-	_check(main.observing() and int(main.state["max_speed_index"]) == 6, "watched, Chronicles can run a year a second")
+	await _wait_for(func(): return main.state["playtest"]["observing"] and int(main.state["max_speed_index"]) == 9, 5.0)
+	_check(main.observing() and int(main.state["max_speed_index"]) == 9, "watched, Chronicles can run at any of the people's speeds")
 	hud.update(main.state, true)
 	await tree.process_frame
 	await tree.process_frame
@@ -2201,8 +2201,9 @@ func _check_watching(hud: Part2Hud) -> void:
 	var planets: int = main._planet_wanted
 	main.load_slot("flow_test_watched")
 	await _wait_for(func(): return main._planet_wanted != planets and int(main.state.get("planet_serial", -1)) == main._planet_wanted, 30.0)
-	await _wait_for(func(): return int(main.state["max_speed_index"]) == 6 and main.state["playtest"]["observing"], 30.0)
-	_check(main.observing() and int(main.state["max_speed_index"]) == 6, "a save opens as a world that is watched")
+	await _wait_for(func(): return int(main.state["max_speed_index"]) == 9 and main.state["playtest"]["observing"], 30.0)
+	_check(main.observing() and int(main.state["max_speed_index"]) == 9, "a save opens as a world that is watched")
+	await _check_chronicle()
 	# The management layer comes back whole.
 	Game.set_setting("management", true)
 	main.set_paused(true)
@@ -2213,6 +2214,61 @@ func _check_watching(hud: Part2Hud) -> void:
 	_check(int(main.state["max_speed_index"]) == 4 and (shell._mana.get_parent() as Control).is_visible_in_tree() and shell._powers.is_visible_in_tree() and not shell._scales.is_visible_in_tree()
 		and float(main.state.society.mana) >= held, "with the setting on, the earlier design is back with its Mana")
 	hud.close_readings()
+	shell.close()
+
+
+# Time and the chronicle, in the watched world: a pause holds history and not the scene, the speeds
+# are listed, and the record is read through without turning anything back.
+func _check_chronicle() -> void:
+	var shell: GameShell = main.ui.shell
+	shell.close()
+	main.set_paused(true)
+	await _wait_for(func(): return main.state.get("paused", false), 5.0)
+	# Presentation time.
+	_check(not main.motion_running(), "a tool run's pause holds the picture still for captures")
+	Game.living_tools = true
+	var flowed: float = main.flow_time
+	var era := float(main.state.era_years)
+	var entries: int = main.sim.get_record().size()
+	var people := float(main.state.society.population)
+	await tree.create_timer(0.5).timeout
+	_check(main.motion_running() and main.flow_time > flowed, "time stopped, the water and clouds go on")
+	_check(float(main.state.era_years) == era and main.sim.get_record().size() == entries and float(main.state.society.population) == people,
+		"and nothing happens in history")
+	Game.set_setting("living_pause", false)
+	flowed = main.flow_time
+	await tree.create_timer(0.3).timeout
+	_check(main.flow_time == flowed, "with the option off the picture stands")
+	Game.set_setting("living_pause", true)
+	Game.living_tools = false
+	# The speeds.
+	main.ui._fill_speed_menu()
+	var pop: PopupMenu = main.ui._speed_label.get_popup()
+	_check(pop.item_count == 2 + 10 and pop.get_item_text(pop.get_item_index(9)).begins_with("30 years/s"), "every speed is listed, and stopping")
+	main.ui._pick_speed(0)
+	await _wait_for(func(): return int(main.state.speed_index) == 0, 5.0)
+	_check(int(main.state.speed_index) == 0 and main.state.paused, "a speed can be chosen while time is stopped")
+	# The Chronicle and the record.
+	await _wait_for(func(): return main.news_feed.visible, 5.0)
+	_check(main.news_feed._title.text == "Chronicle" and main.news_feed._foot.text.contains("Open the record"), "the Chronicle says what mattered since time last ran")
+	main.news_feed._refresh()   # as when more news comes and nothing that mattered has changed
+	await tree.process_frame
+	await tree.process_frame
+	_check(main.news_feed._rows.get_child_count() > 0, "and its events stay while news comes in")
+	main.toggle_history()
+	await _wait_for(func(): return shell.panel_open("record"), 5.0)
+	main.history_panel._show_filter(1)
+	var told: Dictionary = main.sim.get_chronicle({"limit": 5})
+	_check(int(told.get("held", 0)) >= entries and not (told.get("moments", []) as Array).is_empty() and _said(main.history_panel).contains("kept, back to"),
+		"the record says how far back it goes")
+	var m: Dictionary = told.moments[-1]
+	var speed := int(main.state.speed_index)
+	main.visit_moment(m)
+	await _wait_for(func(): return shell.panel_open("record") and not main.rig.flying(), 10.0)
+	_check(main.history_panel._chain_from == int(m.id) and _said(main.history_panel).contains(String(m.text)), "an event opens at what it is about, with its context")
+	_check(float(main.state.era_years) == era and main.state.paused and int(main.state.speed_index) == speed, "and reading it turns nothing back")
+	main.history_panel._clear_chain()
+	main.history_panel._show_filter(0)
 	shell.close()
 
 

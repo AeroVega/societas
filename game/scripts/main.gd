@@ -1032,6 +1032,16 @@ func show_record_chain(record_id: int) -> void:
 		history_panel.show_chain(record_id)
 
 
+# From the Chronicle or the record to what an entry is about: its place, or else its people, with the
+# entry and what led to it open beside it. Only the view moves; the world goes on from where it is.
+func visit_moment(e: Dictionary) -> void:
+	if e.get("has_place", false):
+		travel.to_record(e)
+	elif int(e.get("people", -1)) >= 0:
+		ui.shell.open("people", {"people": int(e["people"])}, "push")
+	show_record_chain(int(e["id"]))
+
+
 # Closes what lies over the map and the workspace (the ledger, the help); false if neither was open.
 func close_open_panel() -> bool:
 	# (Shown, not visible: a panel stays visible while it fades out.)
@@ -2119,6 +2129,17 @@ func _update_sun_from_state() -> void:
 		_sun_rate = -TAU * (1.0 / sidereal_years - cos(tilt) / year_years)
 
 
+# Presentation time. A pause holds history, not the scene: once people live on the land, water, clouds,
+# smoke, street life, boats and animals go on moving where the core says nothing has happened. Views only
+# draw, so none of this reaches the simulation. Still: Reduce motion, the option turned off, and tool runs
+# (captures compare frozen pictures; --living-pause asks for the motion).
+func motion_running() -> bool:
+	if not state.get("paused", false):
+		return true
+	return state.get("locked", false) and Game.settings.living_pause and not Game.settings.reduce_motion \
+		and (not Game.automated or Game.living_tools)
+
+
 # Sprint 11: Part 2's speed nearest to so many years a second (the scripts
 # name speeds by what they are, not by their place in the list).
 static func part2_speed(years_per_second: float) -> int:
@@ -2163,7 +2184,7 @@ func _update_sun() -> void:
 	var locked: bool = params.get("tidally_locked", false)
 	if journey.playing:
 		flow_time += delta * journey.rush()
-	elif not paused:
+	elif motion_running():
 		flow_time += delta
 	var elapsed := Time.get_ticks_usec() / 1e6 - _sun_time
 	var real := _sun_base.rotated(Vector3.UP, _sun_rate * earth_years_per_second() * minf(elapsed, 0.5))
@@ -2219,7 +2240,7 @@ func _update_sun() -> void:
 	globe.set_sun(sun, day_night)
 	_sync_lighting_and_globals(sun, day_night)
 	moon_view.sun_dir = sun
-	moon_view.advance(delta, not paused, Game.settings.reduce_motion)
+	moon_view.advance(delta, motion_running(), Game.settings.reduce_motion)
 	weather_view.advance(delta)
 	event_view.advance(delta, flow_time, sun, day_night, Game.settings.reduce_motion)
 	flow_view.advance(delta, flow_time, Game.settings.reduce_motion)

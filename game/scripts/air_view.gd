@@ -240,7 +240,7 @@ func update(sun: Vector3, day_night: float, altitude: float) -> void:
 	var now := Time.get_ticks_msec() / 1000.0
 	var delta := minf(now - _last_s, 0.1)
 	_last_s = now
-	var moving: bool = not Game.settings.reduce_motion and not main.state.get("paused", false)
+	var moving: bool = not Game.settings.reduce_motion and main.motion_running()
 	if film_step >= 0.0:
 		delta = film_step
 		moving = true

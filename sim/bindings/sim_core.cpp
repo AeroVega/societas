@@ -19,6 +19,7 @@
 #include <godot_cpp/variant/packed_vector3_array.hpp>
 #include <godot_cpp/variant/utility_functions.hpp>
 
+#include "societas/sim/digest.h"
 #include "societas/sim/street_life.h"
 #include "societas/sim/carved.h"
 #include "societas/sim/globe_mesh.h"
@@ -664,6 +665,8 @@ void SimCore::_bind_methods() {
     ClassDB::bind_method(D_METHOD("get_rivers"), &SimCore::get_rivers);
     ClassDB::bind_method(D_METHOD("get_weather_traces"), &SimCore::get_weather_traces);
     ClassDB::bind_method(D_METHOD("get_record"), &SimCore::get_record);
+    ClassDB::bind_method(D_METHOD("get_chronicle", "query"), &SimCore::get_chronicle);
+    ClassDB::bind_method(D_METHOD("get_record_story", "id"), &SimCore::get_record_story);
     ClassDB::bind_method(D_METHOD("get_news_feed"), &SimCore::get_news_feed);
     ClassDB::bind_method(D_METHOD("get_scores"), &SimCore::get_scores);
     ClassDB::bind_method(D_METHOD("get_dawn_view", "near", "since", "most"), &SimCore::get_dawn_view, DEFVAL(-1.0), DEFVAL(8));
@@ -2158,40 +2161,95 @@ Array SimCore::get_weather_traces() const {
     return out;
 }
 
+// One entry of the record or its archive, for the interface.
+Dictionary SimCore::record_entry(const core::RecordEntry &e) const {
+    Dictionary r;
+    r["id"] = e.id;
+    r["years"] = e.years;
+    r["updated_years"] = e.updated_years;
+    r["kind"] = static_cast<int>(e.kind);
+    r["title"] = String::utf8(e.title.c_str());
+    r["text"] = String::utf8(e.text.c_str());
+    r["cause"] = String::utf8(e.cause.c_str());
+    r["effect"] = String::utf8(e.effect.c_str());
+    r["next"] = String::utf8(e.next.c_str());
+    r["has_place"] = e.has_place;
+    r["direction"] = to_godot(e.place);
+    r["has_before"] = e.has_before;
+    r["before_people"] = e.before_people;
+    r["before_food_year"] = e.before_food_year;
+    r["before_harvest"] = e.before_harvest;
+    r["has_after"] = e.has_after;
+    r["after_people"] = e.after_people;
+    r["after_food_year"] = e.after_food_year;
+    r["after_harvest"] = e.after_harvest;
+    r["problem"] = e.problem;
+    r["open"] = e.open;
+    r["people"] = e.people;
+    r["cause_record"] = e.cause_record;
+    // A bridge's entry: the river cell it spans, so the way there is to the bridge itself.
+    if (held_->grid)
+        for (const core::Bridge &b : held_->society.bridges)
+            if (b.record == e.id && b.cell >= 0 && b.cell < held_->grid->cell_count())
+                r["bridge"] = to_godot(held_->grid->center(b.cell));
+    return r;
+}
+
 Array SimCore::get_record() const {
     Array out;
-    for (const auto &e : held_->society.record) {
-        Dictionary r;
-        r["id"] = e.id;
-        r["years"] = e.years;
-        r["updated_years"] = e.updated_years;
-        r["kind"] = static_cast<int>(e.kind);
-        r["title"] = String::utf8(e.title.c_str());
-        r["text"] = String::utf8(e.text.c_str());
-        r["cause"] = String::utf8(e.cause.c_str());
-        r["effect"] = String::utf8(e.effect.c_str());
-        r["next"] = String::utf8(e.next.c_str());
-        r["has_place"] = e.has_place;
-        r["direction"] = to_godot(e.place);
-        r["has_before"] = e.has_before;
-        r["before_people"] = e.before_people;
-        r["before_food_year"] = e.before_food_year;
-        r["before_harvest"] = e.before_harvest;
-        r["has_after"] = e.has_after;
-        r["after_people"] = e.after_people;
-        r["after_food_year"] = e.after_food_year;
-        r["after_harvest"] = e.after_harvest;
-        r["problem"] = e.problem;
-        r["open"] = e.open;
-        r["people"] = e.people;
-        r["cause_record"] = e.cause_record;
-        // A bridge's entry: the river cell it spans, so the way there is to the bridge itself.
-        if (held_->grid)
-            for (const core::Bridge &b : held_->society.bridges)
-                if (b.record == e.id && b.cell >= 0 && b.cell < held_->grid->cell_count())
-                    r["bridge"] = to_godot(held_->grid->center(b.cell));
-        out.push_back(r);
+    for (const auto &e : held_->society.record) out.push_back(record_entry(e));
+    return out;
+}
+
+// The chronicle (sim/digest.h): the record and its archive gathered, ranked and paged.
+Dictionary SimCore::get_chronicle(const Dictionary &query) const {
+    Dictionary out;
+    if (!held_->grid) return out;
+    namespace digest = core::digest;
+    digest::Query q;
+    q.from_years = static_cast<double>(query.get("from_years", q.from_years));
+    q.to_years = static_cast<double>(query.get("to_years", q.to_years));
+    q.min_weight = static_cast<double>(query.get("min_weight", q.min_weight));
+    q.followed_only = static_cast<bool>(query.get("followed_only", false));
+    q.by_weight = static_cast<bool>(query.get("by_weight", false));
+    q.offset = static_cast<int>(query.get("offset", 0));
+    q.limit = static_cast<int>(query.get("limit", q.limit));
+    const digest::Chronicle c = digest::chronicle(held_->society, *held_->grid, q);
+    Array moments;
+    for (const digest::Moment &m : c.moments) {
+        Dictionary d = record_entry(*m.lead);
+        d["count"] = m.count;
+        d["first_years"] = m.first_years;
+        d["last_years"] = m.last_years;
+        d["weight"] = m.weight;
+        d["followed"] = m.followed;
+        moments.push_back(d);
     }
+    out["moments"] = moments;
+    out["total_moments"] = c.total_moments;
+    out["total_entries"] = c.total_entries;
+    out["held"] = c.held;
+    out["dropped"] = static_cast<int64_t>(c.dropped);
+    out["dropped_lasting"] = static_cast<int64_t>(c.dropped_lasting);
+    out["span_entries"] = c.span_entries;
+    out["earliest_years"] = c.earliest_years;
+    PackedInt32Array by_kind;
+    for (int n : c.by_kind) by_kind.push_back(n);
+    out["by_kind"] = by_kind;
+    return out;
+}
+
+// An entry wherever it is kept, what it grew from and what grew from it. Empty when it is gone.
+Dictionary SimCore::get_record_story(int id) const {
+    Dictionary out;
+    const core::RecordEntry *at = core::digest::find(held_->society, id);
+    if (!at) return out;
+    out["entry"] = record_entry(*at);
+    Array before, after;
+    for (const core::RecordEntry *e : core::digest::grew_from(held_->society, id, 6)) before.push_back(record_entry(*e));
+    for (const core::RecordEntry *e : core::digest::led_to(held_->society, id, 6)) after.push_back(record_entry(*e));
+    out["grew_from"] = before;
+    out["led_to"] = after;
     return out;
 }
 

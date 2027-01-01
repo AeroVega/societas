@@ -1,4 +1,5 @@
 #pragma once
+#include "societas/sim/record_archive.h"
 #include "societas/sim/challenges.h"
 #include "societas/sim/counting.h"
 #include <array>
@@ -1174,6 +1175,8 @@ struct Society {
     int32_t next_problem = 0;
     std::vector<RecordEntry> record;
     int32_t next_record = 0;
+    // What the record has let go, for reading only (sim/record_archive.h).
+    RecordArchive archive;
     // Mana from history: what has been earned once, and counts.
     uint32_t earned = 0;            // bits of kEarned*
     int32_t hard_times_survived = 0;

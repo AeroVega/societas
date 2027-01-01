@@ -217,7 +217,7 @@ func _lightning(delta: float) -> void:
 	if calm_to != _calm:
 		_calm = calm_to
 		globe.set_calm_glow(calm_to)
-	var still: bool = main.state.get("paused", false)
+	var still: bool = not main.motion_running()
 	if calm or (still and not hold_flash):
 		_strokes.clear()
 		_next.clear()

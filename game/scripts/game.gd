@@ -63,6 +63,8 @@ var settings := {
 	"dev_uncapped": true,         # every speed in Chronicles
 	"dev_no_stops": false,        # news never stops time
 	"reduce_motion": false,
+	# Time stopped, the scene still moves: water, smoke, people, animals (main.gd, motion_running).
+	"living_pause": true,
 	"reduce_flashes": false,      # impacts dimmed, no lightning, the seasons' colours held steady at every fast speed
 	"formation_film": true,  # a new planet's formation plays before Part 1 (scripts/opening/formation_film.gd)
 	"minimaps_shown": false,
@@ -127,6 +129,7 @@ func part2_year_word() -> String:
 # What the main scene should start with: {"new": config} or {"load": path}.
 var _pending: Dictionary = {}
 var automated := false  # started by a tool script (benchmark, screenshots, review kit)
+var living_tools := false  # a tool run that wants the scene to move while time stands
 var returning_profile := false   # existing saves found on disk or prior tutorial finished
 var _tutorial_saved := false     # user explicitly persisted a tutorial preference
 var onboarding := OnboardingMetrics.new()
@@ -159,6 +162,7 @@ func _ready() -> void:
 		elif a.begins_with("--graphics="):  # sprint 12: a graphics preset for tool runs (0 Low, 1 Medium, 2 High)
 			settings.graphics = clampi(int(a.trim_prefix("--graphics=")), 0, 2)
 	automated = args.size() > 0 and ui_shot == ""
+	living_tools = "--living-pause" in args
 	# Tool runs save (safe points, quicksaves, settings) in files of their
 	# own, so a screenshot or benchmark never overwrites the player's.
 	if args.size() > 0:
@@ -274,6 +278,7 @@ func load_settings() -> void:
 	for key in DEV_SETTINGS:
 		settings[key] = bool(cfg.get_value("developer", key, settings[key]))
 	settings.reduce_motion = bool(cfg.get_value("interface", "reduce_motion", settings.reduce_motion))
+	settings.living_pause = bool(cfg.get_value("interface", "living_pause", settings.living_pause))
 	settings.reduce_flashes = bool(cfg.get_value("interface", "reduce_flashes", settings.reduce_flashes))
 	settings.formation_film = bool(cfg.get_value("interface", "formation_film", settings.formation_film))
 	settings.minimaps_shown = bool(cfg.get_value("interface", "minimaps_shown", settings.minimaps_shown))
@@ -322,6 +327,7 @@ func save_settings() -> void:
 	for key in DEV_SETTINGS:
 		cfg.set_value("developer", key, settings[key])
 	cfg.set_value("interface", "reduce_motion", settings.reduce_motion)
+	cfg.set_value("interface", "living_pause", settings.living_pause)
 	cfg.set_value("interface", "reduce_flashes", settings.reduce_flashes)
 	cfg.set_value("interface", "formation_film", settings.formation_film)
 	cfg.set_value("interface", "minimaps_shown", settings.minimaps_shown)

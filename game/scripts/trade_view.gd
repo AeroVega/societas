@@ -695,7 +695,7 @@ func _move(delta: float) -> void:
 				node.multimesh.instance_count = 0
 				node.visible = false
 		return
-	var running: bool = not main.state.get("paused", true)
+	var running: bool = main.motion_running()
 	if drive >= 0.0:
 		_phase += drive  # a capture steps the boats a fixed amount a frame (sprint 13)
 	elif running and not UiMotion.reduced():

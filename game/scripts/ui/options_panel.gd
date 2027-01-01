@@ -17,6 +17,7 @@ var _text_size: OptionButton
 var _autosave: OptionButton
 var _developer: CheckBox
 var _reduce_motion: CheckBox
+var _living_pause: CheckBox
 var _reduce_flashes: CheckBox
 var _formation: CheckBox
 var _attention: MenuButton
@@ -139,6 +140,12 @@ func _ready() -> void:
 	_reduce_motion.toggled.connect(func(on): Game.set_setting("reduce_motion", on))
 	_row(grid, "Reduce motion", _reduce_motion)
 
+	_living_pause = CheckBox.new()
+	_living_pause.text = "Water, people and animals go on moving"
+	_living_pause.tooltip_text = "While time is stopped, nothing happens in history: no one ages, eats or builds. The scene still moves, unless Reduce motion is on."
+	_living_pause.toggled.connect(func(on): Game.set_setting("living_pause", on))
+	_row(grid, "While time is stopped", _living_pause)
+
 	_reduce_flashes = CheckBox.new()
 	_reduce_flashes.text = "Dim impacts, no lightning, steady seasons"
 	_reduce_flashes.tooltip_text = "Impacts and collisions glow instead of flashing, storms have no lightning, and the land's seasonal colours hold still when time runs at a season a second or faster."
@@ -239,6 +246,7 @@ func refresh() -> void:
 	_autosave.select(maxi(0, Game.AUTOSAVE_MINUTES.find(s.autosave_minutes)))
 	_developer.set_pressed_no_signal(s.developer_mode)
 	_reduce_motion.set_pressed_no_signal(s.get("reduce_motion", false))
+	_living_pause.set_pressed_no_signal(s.get("living_pause", true))
 	_reduce_flashes.set_pressed_no_signal(s.get("reduce_flashes", false))
 	_formation.set_pressed_no_signal(s.get("formation_film", true))
 	_graphics.select(clampi(int(s.get("graphics", GraphicsQuality.DEFAULT)), 0, GraphicsQuality.NAMES.size() - 1))

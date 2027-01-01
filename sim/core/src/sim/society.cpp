@@ -527,6 +527,7 @@ RecordEntry &Society::add(RecordEntry e) {
         // The arrival stays; then the oldest finished entry goes.
         for (size_t i = 1; i < record.size(); ++i)
             if (!record[i].open && std::find(kept.begin(), kept.end(), record[i].id) == kept.end()) {
+                archive.push(record[i]);
                 record.erase(record.begin() + static_cast<long>(i));
                 break;
             }
@@ -543,6 +544,7 @@ RecordEntry &Society::add(RecordEntry e) {
                 return std::none_of(weather_traces.begin(), weather_traces.end(),
                                     [&](const WeatherTrace &trace) { return trace.record == r.id; });
             });
+            archive.push(*discard);
             record.erase(discard);
         }
     }
@@ -837,6 +839,7 @@ void Society::save_appendix(ByteWriter &w) const {
     // Version 70: Phase 8. Each village's workshops, engines and ships, and the lines between villages.
     industry.save(w);
     for (const Group &g : groups) g.works.save(w);
+    archive.save(w);  // version 72: what the record has let go
 }
 
 void Society::save_charts(ByteWriter &w) const {
@@ -1493,6 +1496,11 @@ bool Society::load_appendix(ByteReader &r, int cells, bool before_people, uint32
             error = "corrupt industry";
             return false;
         }
+    }
+    archive.clear();  // (a world from before version 72 kept nothing the record let go)
+    if (version >= 72 && !archive.load(r, next_record)) {
+        error = "corrupt record archive";
+        return false;
     }
     first_use_bits_count = road_at_count = static_cast<size_t>(-1);
     return true;

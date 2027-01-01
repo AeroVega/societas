@@ -38,7 +38,7 @@ const WATCHED := {
 	SANDBOX: ["Sandbox", "An experiment: change the conditions", ["The same world and the same peoples, going their own way", "Bring rain or drought, move a river, raise ranges, change what the land holds",
 		"Compare it with the history that Chronicles tells"]],
 	CHRONICLES: ["Chronicles", "Watch their history unfold", ["Go anywhere, from orbit down to a village street", "Follow peoples, places and events, and what each one grew from",
-		"Let time run at up to a year a second, or let 10, 30 or 100 years pass at once"]],
+		"Let time run from a second a second to 30 years a second, or stop it and look"]],
 }
 
 

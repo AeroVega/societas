@@ -34,7 +34,7 @@ ModeRules mode_rules(PlayMode m, bool observing) {
             r.chosen = true;
             break;
         case PlayMode::Chronicles:
-            r.top_speed = observing ? modes::kSandboxTopSpeed : modes::kChroniclesTopSpeed;
+            r.top_speed = observing ? society::kLastSpeedIndex : modes::kChroniclesTopSpeed;
             r.earned_jump = !observing;
             r.chosen = true;
             break;

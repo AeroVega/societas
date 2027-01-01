@@ -186,7 +186,7 @@ TEST_CASE("playtest: a world that is watched lets its years pass freely, and is 
     watched.apply(Command::playtest(PlaytestAid::Observe, true));
     CHECK(watched.society().observing);
     CHECK(watched.state_hash() == hash);
-    CHECK(watched.max_speed_index() == modes::kSandboxTopSpeed);
+    CHECK(watched.max_speed_index() == society::kLastSpeedIndex);
     CHECK(managed.max_speed_index() == modes::kChroniclesTopSpeed);
     CHECK(watched.society().rules().pays);  // what a power costs is not touched
     const size_t logged = watched.command_log().size();

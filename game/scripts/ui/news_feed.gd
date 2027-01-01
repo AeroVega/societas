@@ -1,3 +1,7 @@
+# In a watched world this is the Chronicle: the few moments of the record that mattered since time was
+# last set going, gathered and ranked by the core (sim/digest.h). It changes at most every few seconds,
+# however fast the years go; the record keeps all of it. Under management it is the news feed below.
+#
 # News That Scales: the live news feed. Lists headlines (events that crossed
 # the world's bar, or touched a followed or recently acted-on place) alongside
 # decade and regional summaries of smaller events. A click flies to the place;
@@ -7,6 +11,10 @@ extends PanelContainer
 
 const WIDTH := 360
 const MAX_VISIBLE := 12
+const MOMENTS := 4           # the Chronicle's rows
+const HOLD_MS := 4000        # and the least time between two changes of them while years pass
+const LOOK_BACK := 30.0      # years told of a world just opened
+const LEAST_BACK := 10.0     # and never fewer than this, so a short run still says something
 const Watching := preload("res://scripts/ui/watching.gd")
 
 var main: Node
@@ -19,6 +27,14 @@ var crowded := false      # whole-game UI: the left edge is full, so the news wa
 var _bottom := -96.0
 var _last_key := -1
 var _headline_followed := {}  # "kind:id" -> years of latest headline
+var _title: Label
+var _foot: Button
+var _planet := -1
+var _since := -1.0           # the year time was last set going
+var _was_paused := true
+var _shown := []             # what the rows were last made from
+var _next_ms := 0
+var changes := 0             # how often the Chronicle's rows have changed (checks read it)
 
 
 func setup(main_node: Node) -> void:
@@ -37,6 +53,7 @@ func setup(main_node: Node) -> void:
 	var head := HBoxContainer.new()
 	_box.add_child(head)
 	var title := Label.new()
+	_title = title
 	title.text = "News"
 	title.add_theme_font_override("font", ShellTheme.heading_font())
 	title.add_theme_color_override("font_color", ShellTheme.GOLD_TITLE)
@@ -46,6 +63,7 @@ func setup(main_node: Node) -> void:
 		_collapsed = not _collapsed
 		_toggle.text = "Show" if _collapsed else "Hide"
 		_scroll.visible = not _collapsed
+		_foot.visible = not _collapsed and main.observing()
 		place(offset_left, _bottom))
 	_toggle.focus_mode = Control.FOCUS_ALL
 	head.add_child(_toggle)
@@ -59,6 +77,15 @@ func setup(main_node: Node) -> void:
 	_rows.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	_rows.add_theme_constant_override("separation", 2)
 	_scroll.add_child(_rows)
+
+	_foot = UiTheme.button("", func(): main.ui.shell.open_panel("record"))
+	_foot.flat = true
+	_foot.focus_mode = Control.FOCUS_ALL
+	_foot.clip_text = true
+	_foot.alignment = HORIZONTAL_ALIGNMENT_LEFT
+	ShellTheme.set_font_size(_foot, ShellTheme.SMALL)
+	_foot.visible = false
+	_box.add_child(_foot)
 	visible = false
 
 
@@ -75,6 +102,8 @@ func place(left: float, bottom: float) -> void:
 func reset() -> void:
 	_last_key = -1
 	_headline_followed.clear()
+	_since = -1.0
+	_shown = []
 	for c in _rows.get_children():
 		c.queue_free()
 	visible = false
@@ -91,17 +120,29 @@ func _process(_delta: float) -> void:
 	var so: Dictionary = main.state.get("society", {})
 	var news_key := int(so.get("news_key", 0))
 	var blocked: bool = not main.locked() or main.interface_hidden or UiMotion.is_shown(main.ledger_panel)
+	var watched: bool = main.observing()
+	if watched != (_title.text == "Chronicle"):
+		_title.text = "Chronicle" if watched else "News"
+		_foot.visible = watched and not _collapsed
+		_last_key = -1
+		_shown = []
+		for c in _rows.get_children():
+			c.queue_free()
 	if news_key != _last_key and main.locked():
 		_last_key = news_key
 		_refresh()
+	if watched and main.locked() and not main.jumping():
+		_sync_chronicle(so)
 	var show: bool = not blocked and not crowded and _rows.get_child_count() > 0
 	if show != visible:
 		visible = show
 
 
 func _refresh() -> void:
-	for c in _rows.get_children():
-		c.queue_free()
+	# The watched world's rows are _sync_chronicle's, which leaves them be while they are unchanged.
+	if not main.observing():
+		for c in _rows.get_children():
+			c.queue_free()
 	_headline_followed.clear()
 	var items: Array = main.sim.get_news_feed()
 	for it in items:
@@ -115,8 +156,71 @@ func _refresh() -> void:
 			if pid >= 0:
 				var pk := "0:%d" % pid
 				_headline_followed[pk] = maxf(yr, float(_headline_followed.get(pk, -1e9)))
+	if main.observing():
+		return
 	for it in items.slice(0, MAX_VISIBLE):
 		_rows.add_child(_make_row(it))
+
+
+# The span told of starts when time is set going and reaches back at least LEAST_BACK years.
+func _sync_chronicle(so: Dictionary) -> void:
+	var now := float(main.state.get("era_years", 0.0))
+	var paused: bool = main.state.get("paused", false)
+	var planet := int(main.state.get("planet_serial", -1))
+	var fresh := planet != _planet or _since < 0.0 or now < _since
+	if fresh:
+		_planet = planet
+		_since = maxf(0.0, now - LOOK_BACK)
+	elif _was_paused and not paused:
+		_since = now
+	var stopped := paused != _was_paused
+	_was_paused = paused
+	var from := maxf(0.0, minf(_since, now - LEAST_BACK))
+	var ticks := Time.get_ticks_msec()
+	var key := [int(so.get("record_key", 0)), so.get("follows", PackedInt32Array()), int(floor(from))]
+	if not (fresh or stopped) and (ticks < _next_ms or (_shown.size() > 0 and _shown[0] == key)):
+		return
+	_next_ms = ticks + HOLD_MS
+	var slow: bool = main.speed_years_per_second() < 0.25
+	var told: Dictionary = main.sim.get_chronicle({"from_years": from, "min_weight": Watching.ALSO if slow else Watching.MATTERS,
+		"by_weight": true, "limit": MOMENTS})
+	var moments: Array = told.get("moments", [])
+	moments.sort_custom(func(a, b): return [float(a.last_years), int(a.id)] > [float(b.last_years), int(b.id)])
+	var word := Game.part2_year_word()
+	var entries := int(told.get("span_entries", 0))
+	_foot.text = "Since %s %d: %s · Open the record" % [word, Game.part2_year(from), "nothing written" if entries == 0 else Part2Hud.count(entries, "entry", "entries")]
+	var rows := moments.map(func(m): return [int(m.id), int(m.count), bool(m.followed)])
+	var same: bool = _shown.size() > 1 and _shown[1] == rows
+	_shown = [key, rows]
+	if same and not fresh:
+		return
+	changes += 1
+	for c in _rows.get_children():
+		c.queue_free()
+	if moments.is_empty():
+		_rows.add_child(ShellPage.small("Nothing that changed much since %s %d." % [word, Game.part2_year(from)]))
+		return
+	for m in moments:
+		_rows.add_child(_make_moment(m))
+
+
+func _make_moment(m: Dictionary) -> Button:
+	var mine := bool(m.get("followed", false))
+	var told := Watching.title_of(m)
+	var btn := Button.new()
+	btn.flat = true
+	btn.focus_mode = Control.FOCUS_ALL
+	ShellTheme.let_go(btn)
+	btn.alignment = HORIZONTAL_ALIGNMENT_LEFT
+	btn.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	btn.clip_text = true
+	btn.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
+	ShellTheme.set_font_size(btn, ShellTheme.SMALL)
+	btn.text = "%s%d  %s%s" % ["★ " if mine else "", Game.part2_year(float(m.last_years)), told, Watching.and_more(m)]
+	btn.add_theme_color_override("font_color", ShellTheme.GOLD_TITLE if mine else UiTheme.TEXT)
+	btn.tooltip_text = "%s\n%s%s%s\nClick to go there and read it." % [told, Watching.years_of(m), " · Followed" if mine else "", Watching.and_more(m)]
+	btn.pressed.connect(func(): main.visit_moment(m))
+	return btn
 
 
 func _make_row(it: Dictionary) -> Control:

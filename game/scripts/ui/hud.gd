@@ -40,7 +40,7 @@ var _history: Control
 var _legend_overlay := 0
 var _legend_annual := false
 var _clock: Label
-var _speed_label: Label
+var _speed_label: MenuButton
 var _pace_behind := false  # the label shows the pace kept, not the speed chosen
 const PACE_BEHIND_COLOUR := Color(1.0, 0.72, 0.3)
 var _history_ms := 0
@@ -469,12 +469,16 @@ func _build_time_bar() -> void:
 	row.add_child(_pause_button)
 	_slower_button = UiIcons.button("slower", "", func(): main.set_speed(maxi(_state.get("speed_index", 3) - 1, 0)))
 	row.add_child(Controls.tip(_slower_button, "Slower ({speed_down})"))
-	_speed_label = Label.new()
-	_speed_label.custom_minimum_size = Vector2(110, 0)
-	_speed_label.clip_text = true
-	_speed_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	# The speed chosen, and a list of all of them under it.
+	_speed_label = MenuButton.new()
+	_speed_label.custom_minimum_size = Vector2(124, 32)
+	_speed_label.alignment = HORIZONTAL_ALIGNMENT_CENTER
 	_speed_label.size_flags_vertical = Control.SIZE_SHRINK_CENTER
-	_speed_label.mouse_filter = Control.MOUSE_FILTER_PASS  # its tip explains a pace that falls behind
+	_speed_label.focus_mode = Control.FOCUS_ALL
+	_speed_label.accessibility_name = "Speed of time"
+	ShellTheme.let_go(_speed_label)
+	_speed_label.get_popup().about_to_popup.connect(_fill_speed_menu)
+	_speed_label.get_popup().id_pressed.connect(_pick_speed)
 	row.add_child(_speed_label)
 	_faster_button = UiIcons.button("faster", "", func(): main.set_speed(int(_state.get("speed_index", 3)) + 1))
 	row.add_child(Controls.tip(_faster_button, "Faster ({speed_up})"))
@@ -1341,9 +1345,8 @@ func on_settings_changed() -> void:
 		_readout.text = _readout_text(_state)
 
 
-# The time bar's speed: the speed chosen, or, when a large world can't keep up
-# with it, the pace time really keeps (in amber, the chosen speed in the tip).
-# Hysteresis keeps the label from flickering around the threshold.
+# The time bar's speed: the speed chosen, and beside it, when a large world can't keep up, the pace time
+# really keeps (in amber). Hysteresis keeps the label from flickering around the threshold.
 func _show_pace(speed_name: String, wanted: float, achieved: float, paused: bool) -> void:
 	var behind := not paused and wanted >= 1.0 and achieved >= 0.0
 	if behind:
@@ -1352,12 +1355,40 @@ func _show_pace(speed_name: String, wanted: float, achieved: float, paused: bool
 	if not behind:
 		_speed_label.text = speed_name
 		_speed_label.remove_theme_color_override("font_color")
-		_speed_label.tooltip_text = ""
+		_speed_label.tooltip_text = "%s: %s. Click to choose a speed." % ["Chosen, time stopped" if paused else "Chosen and kept", speed_name]
 		return
-	_speed_label.text = "%s years/s" % _pace_text(achieved)
+	_speed_label.text = "%s · now %s" % [speed_name.trim_suffix("/s"), _pace_text(achieved)]
 	_speed_label.add_theme_color_override("font_color", PACE_BEHIND_COLOUR)
-	_speed_label.tooltip_text = "Set to %s. The world is too busy to keep that pace: time is running at %s years a second." % [
+	_speed_label.tooltip_text = "Chosen: %s. The world is too busy to keep that pace: time is running at %s years a second." % [
 		speed_name, _pace_text(achieved)]
+
+
+# What each of the people's speeds is good for, by index (SimCore.society_rules).
+const SPEED_USES := ["as they live it", "a day in a day of play", "a day in a few seconds", "a day a second", "a week a second",
+	"watch the seasons turn", "a lifetime in a minute", "generations go by", "a century in ten seconds", "a century in three seconds"]
+
+
+func _fill_speed_menu() -> void:
+	var pop := _speed_label.get_popup()
+	pop.clear()
+	var names: PackedStringArray = _state.get("speed_names", SimCore.speed_names())
+	var locked: bool = _state.get("locked", false)
+	var earth := locked and bool(_state.get("earth_units", false))
+	pop.add_item("Resume" if _state.get("paused", false) else "Stop time", 100)
+	pop.add_separator()
+	for i in mini(names.size(), main.max_speed_index() + 1):
+		var said: String = names[i].replace("1 ", "1 Earth ") if earth and i < 5 else names[i]
+		if locked and i < SPEED_USES.size():
+			said += "  ·  " + SPEED_USES[i]
+		pop.add_radio_check_item(said, i)
+		pop.set_item_checked(pop.get_item_index(i), i == int(_state.get("speed_index", -1)))
+
+
+func _pick_speed(id: int) -> void:
+	if id == 100:
+		main.toggle_pause()
+		return
+	main.set_speed(id)
 
 
 # Lightweight per-frame progress while a Time Jump runs (no heavy snapshot rebuilds).

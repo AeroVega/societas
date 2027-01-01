@@ -7,7 +7,8 @@ Work goes to `main`. The earlier game is frozen on `archive/game-era`.
 ## Immediate playtest priorities (January 1)
 
 - **Terrain believability is a major engineering workstream, not asset polish.** Reproduce the steep village, straight mountain road, uphill river, floating cliffside dock and missing hillside building cases. Establish shared terrain constraints (slope, elevation, water level, buildable footprint and path cost), then fix sites, infrastructure and their rendering at the source. Preserve historical simulation independence from the camera. Prioritize this workstream after consolidation.
-- **Time pacing:** offer usable speed choices and event cues, so the passage of history is neither boring nor too fast to absorb.
+- **Time pacing:** play-test the speeds and the Chronicle strip ([Time and the Chronicle](docs/sprints/time-and-chronicle.md)); set what "mattered" means from what people wanted to hear.
+- **One mode:** Chronicles becomes the only way on from the age of life, once the environmental experiments have a place inside it ([the transition](docs/sprints/time-and-chronicle.md#one-mode)).
 - **Cartography:** offer a flat 2D thematic map option; restrict close zoom while thematic layers are active, with full orbit-to-street zoom in true color.
 
 ## 1. Find your way through a world

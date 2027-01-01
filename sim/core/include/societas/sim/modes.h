@@ -86,8 +86,8 @@ struct ModeRules {
     bool edit_stocks = false;  // goods people already hold can be added or taken directly
     bool chosen = false;       // Sandbox or Chronicles
 };
-// `observing`: a Chronicles world watched rather than managed (Society::observing). Its years may be let
-// pass freely, as in Sandbox; what things cost and what may be changed stay Chronicles' own.
+// `observing`: a Chronicles world watched rather than managed (Society::observing). Its years run at any
+// speed from a second to thirty years a second and may be let pass freely; what things cost and what may be changed stay Chronicles' own.
 ModeRules mode_rules(PlayMode m, bool observing = false);
 
 // --- Resources ---------------------------------------------------------------------------

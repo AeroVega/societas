@@ -452,7 +452,8 @@ public:
     // 67: legendary biomes (sim/wonders.h).
     // 68: the technology web's Phase 6: practice sets wider than a word, loans, keepers and legitimacy.
     // 71: why each village's steamers lie idle (70, the same phase before release, still loads).
-    static constexpr uint32_t kSaveVersion = 71;
+    // 72: what the record let go (sim/record_archive.h).
+    static constexpr uint32_t kSaveVersion = 72;
     // The oldest version that still loads. 64: land carved by its rivers, and one way water runs over it; an
     // older world's towns stand on rivers this version would not draw.
     static constexpr uint32_t kOldestSaveVersion = 64;
