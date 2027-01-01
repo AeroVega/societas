@@ -798,7 +798,7 @@ func _check_terrain_sea_level_alignment() -> void:
 	var sea: float = float(sim.get_state()["params"]["ocean_level_m"])
 	const LEVEL := 3
 	const SIDE := 33
-	const EXAG := 12.0
+	var relief: float = SimCore.close_relief()
 	var entries := []
 	var c_faces := PackedInt32Array()
 	var c_levels := PackedInt32Array()
@@ -808,7 +808,7 @@ func _check_terrain_sea_level_alignment() -> void:
 	for face in 6:
 		for ty in 8:
 			for tx in 8:
-				var built: Dictionary = sim.build_terrain_tile_arrays(face, LEVEL, tx, ty, SIDE, EXAG)
+				var built: Dictionary = sim.build_terrain_tile_arrays(face, LEVEL, tx, ty, SIDE, relief)
 				if not built.get("has_known", false):
 					continue
 				var arrays: Array = built.get("arrays", [])
@@ -842,7 +842,7 @@ func _check_terrain_sea_level_alignment() -> void:
 				anchors.append(anchor)
 				offsets.append(xforms.size())
 				xforms.append_array(PackedFloat32Array([1e-7, 0, 0, v.x, 0, 1e-7, 0, v.y, 0, 0, 1e-7, v.z, 0, 0, 0, 0]))
-		var gaps: PackedFloat64Array = sim.ground_gaps(xforms, offsets, anchors, zero_foot, EXAG)
+		var gaps: PackedFloat64Array = sim.ground_gaps(xforms, offsets, anchors, zero_foot, relief)
 		for k in offsets.size():
 			worst_drawn = maxf(worst_drawn, absf(gaps[k * 2 + 1]))
 		checked_verts += offsets.size()

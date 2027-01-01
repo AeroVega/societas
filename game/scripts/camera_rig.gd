@@ -38,7 +38,7 @@ const TILT_FLAT_DIST := 0.6
 # TILT_FREE_TOP, so from orbit the planet always sits in the middle.
 const TILT_FREE_DIST := 0.3
 const TILT_FREE_TOP := 0.6
-# The relief's exaggeration: the patch's (12) below EXAG_NEAR, the globe's (30)
+# The relief's exaggeration: the patch's (1, its true height) below EXAG_NEAR, the globe's (30)
 # above EXAG_FAR. Everything placed close up stands at the patch's.
 const EXAG_NEAR := 0.2
 const EXAG_FAR := 0.42
@@ -682,7 +682,7 @@ func _apply(delta := -1.0) -> void:
 	if main and main.globe:
 		var exag := exaggeration_at(dist)
 		# Small steps are skipped, but the ends are always reached exactly: what is
-		# placed close up must stand on the patch's own relief, not 12.002.
+		# placed close up must stand on the patch's own relief, not 1.002.
 		var at_end := exag == RegionView.EXAGGERATION or exag == Globe.EXAGGERATION
 		if absf(exag - _exaggeration_sent) > 0.01 or (at_end and exag != _exaggeration_sent):
 			_exaggeration_sent = exag

@@ -6,7 +6,7 @@ Work goes to `main`. The earlier game is frozen on `archive/game-era`.
 
 ## Immediate playtest priorities (January 1)
 
-- **Terrain believability is a major engineering workstream, not asset polish.** Reproduce the steep village, straight mountain road, uphill river, floating cliffside dock and missing hillside building cases. Establish shared terrain constraints (slope, elevation, water level, buildable footprint and path cost), then fix sites, infrastructure and their rendering at the source. Preserve historical simulation independence from the camera. Prioritize this workstream after consolidation.
+- **Terrain believability:** the land is now drawn true to scale close up, and towns, roads, rivers and harbours follow one set of rules ([report](docs/sprints/terrain-believability.md)). Next, in order: mountains with local relief of the real size, which true scale shows they lack; rivers whose course goes round water that is not theirs; junctions and streets that follow the ground; and a lower planet view, if Connie wants it. Keep historical simulation independent of the camera.
 - **Time pacing:** offer usable speed choices and event cues, so the passage of history is neither boring nor too fast to absorb.
 - **Cartography:** offer a flat 2D thematic map option; restrict close zoom while thematic layers are active, with full orbit-to-street zoom in true color.
 

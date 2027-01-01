@@ -35,6 +35,7 @@ func run(main_node: Node, dir: String, groups: String, shots: RefCounted) -> voi
 			rows[column] = Array(values).map(_lat_lon) if values is PackedVector3Array else Array(values)
 		out[kind] = rows
 	_say(world)
+	out["shores"] = _shores(shots)
 	if groups != "":
 		out["visited"] = []
 		for id in _asked(groups):
@@ -78,6 +79,32 @@ func _say(world: Dictionary) -> void:
 		up += int(w["up_m"][i] > UPHILL_M)
 		worst = maxf(worst, w["up_m"][i])
 	print("SETTLEMENTS ground: %d of %d river courses climb more than %.0f m as drawn (worst %.0f m)" % [up, n, UPHILL_M, worst])
+
+
+# Where every harbour of the world lies, and what the ground does behind it.
+func _shores(shots: RefCounted) -> Array:
+	var out := []
+	var walked := 0
+	var cliffs := 0
+	var none := 0
+	var started := Time.get_ticks_usec()
+	for l: Dictionary in main.sim.get_sea_landings():
+		var from: Vector3 = shots._place_of({"group": int(l["group_id"])})
+		if from == Vector3.ZERO:
+			from = l["land"]
+		var s: Dictionary = main.sim.find_shore(from, l["sea"])
+		var row := {"group": int(l["group_id"]), "from": _lat_lon(from), "found": not s.is_empty()}
+		if s.is_empty():
+			none += 1
+		else:
+			row.merge({"at": _lat_lon(s["at"]), "climb_m": s["climb_m"], "gentle": s["gentle"], "walked": s["walked"],
+				"along_km": s["along_km"], "away_km": from.angle_to(s["at"]) * _planet_km()})
+			walked += int(s["walked"])
+			cliffs += int(not s["gentle"])
+		out.append(row)
+	print("SETTLEMENTS ground: %d harbours, %d of them on a beach along the coast, %d still under a cliff, %d with no shore (%.1f ms each)"
+		% [out.size(), walked, cliffs, none, (Time.get_ticks_usec() - started) * 0.001 / maxi(out.size(), 1)])
+	return out
 
 
 # The places named, "ports" for the largest harbours of the world.

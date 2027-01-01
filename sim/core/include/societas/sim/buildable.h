@@ -9,12 +9,12 @@ namespace societas {
 // a road or a path to the water may be, and how a river must run. The sites of places, the roads between them,
 // the harbours and the survey that checks the finished world (SimCore::survey_ground) all ask here.
 //
-// Every slope here is rise over run on the ground AS DRAWN close up. The land is drawn with its heights
-// kCloseRelief times their own, while a house, a street and a boat are drawn at their own size, so a real
-// slope of 3% is a climb of 36% for anything that stands on it. A rule that reads the land's own slope lets a
-// town onto what the eye sees as a cliff.
+// Every slope here is rise over run on the ground AS DRAWN close up: its heights times kCloseRelief, which is 1, the
+// land's true shape. Until 2027 it was 12, while houses, streets and boats were drawn at their own size, so a real
+// slope of 3% was a climb of 36% for anything that stood on it. The number stays, and every rule reads it, so that
+// land drawn at another scale would again be judged as the eye sees it.
 namespace buildable {
-constexpr double kCloseRelief = 12.0;  // RegionView.EXAGGERATION
+constexpr double kCloseRelief = 1.0;  // RegionView.EXAGGERATION
 
 constexpr double kHomeGrade = town_plan::kMaxPlotGrade;      // a house, levelled on its plinth
 constexpr double kStreetGrade = town_plan::kMaxStreetGrade;  // a street of a place
@@ -33,6 +33,11 @@ struct Footprint {
     double reach_m = 0.0;    // the farthest of it from the square
 };
 Footprint footprint(const TownGround &ground, double reach_m, double enough_m2);
+
+// The ground the main place of a district should have to grow over, and an outlying place. They do not depend on how
+// many live there: a site is chosen once, for a village and for the town it may become.
+constexpr double kTownRoomM2 = 120000.0, kTownReachM = 420.0;
+constexpr double kHamletRoomM2 = 10000.0, kHamletReachM = 200.0;
 
 // A way over the ground, as its heights (metres, as drawn) at even steps along it.
 struct WayGrade {

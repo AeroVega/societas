@@ -11,6 +11,7 @@
 #include "societas/sim/buildable.h"
 #include "societas/sim/region.h"
 #include "societas/sim/settlements.h"
+#include "societas/sim/shore_site.h"
 #include "societas/util/parallel.h"
 
 using namespace godot;
@@ -23,8 +24,41 @@ namespace {
 constexpr double kFootprintReachM = 620.0;
 constexpr double kRoadStepM = 40.0;
 constexpr double kRiverStepM = 100.0;
+constexpr float kBridgeKm = 0.075f;
 
 }  // namespace
+
+double SimCore::close_relief() { return core::buildable::kCloseRelief; }
+
+Dictionary SimCore::find_shore(const Vector3 &from, const Vector3 &sea) const {
+    Dictionary out;
+    const auto snap = current_snapshot();
+    if (!snap || !snap->grid || !snap->has_planet) return out;
+    std::shared_ptr<const RiverMaskMirror> water;
+    {
+        std::lock_guard<std::mutex> lock(spatial_mu_);
+        water = river_mask_;
+    }
+    const core::DrawnLand land = drawn_land(*snap, water.get());
+    const double sea_m = snap->params.ocean_level_m;
+    core::ShoreGround ground;
+    ground.height_m = [&](const core::Vec3 &d) {
+        const core::DrawnLand::Ground g = land.at(d);
+        // (a lake on the way is not the sea)
+        return core::buildable::kCloseRelief * ((g.height_m < sea_m ? g.height_m : std::max(g.height_m, g.surface_m)) - sea_m);
+    };
+    if (water && !water->is_empty())
+        ground.river_clear_km = [&](const core::Vec3 &d) { return static_cast<double>(water->clearance_dir(to_godot(d))); };
+    const core::ShoreSite s = core::find_shore(core::normalize(to_core(from)), core::normalize(to_core(sea)), snap->params.radius_km, ground);
+    if (!s.found) return out;
+    out["at"] = to_godot(s.at);
+    out["inland"] = to_godot(s.inland);
+    out["gentle"] = s.gentle;
+    out["walked"] = s.walked;
+    out["climb_m"] = s.climb_m;
+    out["along_km"] = s.along_km;
+    return out;
+}
 
 Dictionary SimCore::survey_ground() const {
     Dictionary out;
@@ -38,7 +72,7 @@ Dictionary SimCore::survey_ground() const {
     }
     if (!water) return out;
     const double planet_m = s.params.radius_km * 1000.0;
-    const core::DrawnLand dry_land = drawn_land(s, nullptr), wet_land = drawn_land(s, water.get());
+    const core::DrawnLand wet_land = drawn_land(s, water.get());
 
     // --- Places: the homes they ask for, the homes their plan finds room for, and the ground round them.
     struct Place {
@@ -121,7 +155,7 @@ Dictionary SimCore::survey_ground() const {
         out["places"] = d;
     }
 
-    // --- Roads, over the ground without its rivers: a bridge carries them over those.
+    // --- Roads, over the ground with its rivers, but not where a bridge carries them.
     std::shared_ptr<TradeViewData> trade;
     {
         std::lock_guard<std::mutex> lock(trade_mu_);
@@ -147,7 +181,8 @@ Dictionary SimCore::survey_ground() const {
                     const double len = a.distance_to(b) * planet_m;
                     for (; left < len; left += kRoadStepM) {
                         at.push_back(a.lerp(b, static_cast<float>(left / len)).normalized());
-                        high.push_back(core::buildable::kCloseRelief * std::max(0.0, dry_land.standing_m(to_core(at.back()))));
+                        high.push_back(water->clearance_dir(at.back()) < kBridgeKm && !high.empty()
+                                           ? high.back() : core::buildable::kCloseRelief * std::max(0.0, wet_land.standing_m(to_core(at.back()))));
                     }
                     left -= len;
                     r.km += 0.001 * len;

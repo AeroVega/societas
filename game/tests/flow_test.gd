@@ -1365,6 +1365,8 @@ func _age_of_life() -> void:
 		await _wait_for(func(): return not main.rig.flying(), 6.0)
 		for _i in 3:
 			await tree.process_frame
+		_check(is_equal_approx(RegionView.EXAGGERATION, SimCore.close_relief()),
+			"the land close up is as high as its places, roads and harbours are laid out for")
 		_check(main.region_view.close and main.society_view._settle_key.begins_with("true|%.3f|" % RegionView.EXAGGERATION),
 			"and flying back down places them on the close-up land (close %s key %s dist %.4f target_over_terrain %s)" % [
 				str(main.region_view.close), main.society_view._settle_key, main.rig.dist, str(main.region_view.terrain_at(main.rig.target))])

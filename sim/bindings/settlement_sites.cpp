@@ -4,6 +4,8 @@
 #include <cmath>
 #include <limits>
 
+#include "place_plans.h"
+#include "societas/sim/buildable.h"
 #include "societas/sim/lake_water.h"
 #include "societas/sim/region.h"
 #include "societas/sim/settlements.h"
@@ -23,11 +25,10 @@ inline Vector3 offset_dir(const Vector3 &c, const Vector3 &north, const Vector3 
 }
 
 constexpr double kVillageYardKm = 0.070;
-// Close up the land is drawn with its relief exaggerated (RegionView.EXAGGERATION), and the buildings
-// stand on the land as drawn. A village's yard is first choice only where its drawn grade stays within
-// kSiteMaxGrade (rise over run), as the layout keeps each building's footprint (PlacesView.MAX_GRADE):
-// the plinths that level the buildings then stay low.
-constexpr double kCloseRelief = 12.0;
+// The buildings stand on the land as drawn. A village's yard is first choice only where its drawn grade stays
+// within kSiteMaxGrade (rise over run), as the layout keeps each building's footprint (PlacesView.MAX_GRADE): the
+// plinths that level the buildings then stay low.
+constexpr double kCloseRelief = core::buildable::kCloseRelief;
 constexpr double kSiteMaxGrade = 0.10;
 
 // Site rule 0: the rule places were founded by before save version 52, kept so that each of them stands
@@ -168,6 +169,7 @@ constexpr double kHamletGapKm = 1.5;     // between two outlying places, more or
 constexpr double kHamletOffKm = 1.3;     // from the main place
 constexpr int kSpiral = 34;              // points looked at across a district, besides the banks and shores near them
 constexpr int kLookedOver = 14;          // of the best of them, how many yards are measured on the drawn ground
+constexpr double kNoRoom = 8.0;          // what a site with no ground for a town loses: more than any water is worth
 
 struct Spot {
     Vector3 dir;
@@ -287,6 +289,17 @@ struct Survey {
         return 0.15 * dry;
     }
 
+    // How much of the ground a town needs lies round a site, all of it within reach of its square over ground that
+    // streets can climb: 1 for all of it, 0 for a ledge under a cliff.
+    double town_ground(const Vector3 &d) const {
+        namespace b = core::buildable;
+        return b::footprint(*ground_round(s, water, d), b::kTownReachM, b::kTownRoomM2).open_m2 / b::kTownRoomM2;
+    }
+    bool hamlet_ground(const Vector3 &d) const {
+        namespace b = core::buildable;
+        return b::footprint(*ground_round(s, water, d), b::kHamletReachM, b::kHamletRoomM2).open_m2 >= b::kHamletRoomM2;
+    }
+
     void add(std::vector<Spot> &out, const Vector3 &d, double shore_km) const {
         if (inside_km(d) < kEdgeKm || (water && water->clearance_dir(d) < 0.06) || wet(d)) return;
         Spot p{d, shore_km, 0.0};
@@ -385,7 +398,9 @@ Vector3 above_the_flood(const Survey &land, const Vector3 &old_site, int uphill)
             bool fits = false;
             const double cost = land.yard_cost(d, fits);
             if (!fits || score - cost <= best) continue;
-            best = score - cost;
+            const double stands = score - cost - kNoRoom * (1.0 - land.town_ground(d));
+            if (stands <= best) continue;
+            best = stands;
             site = d;
         }
     }
@@ -417,16 +432,20 @@ Vector3 pick_main_site(const core::Snapshot &s, const core::Group &g, const Rive
     std::stable_sort(spots.begin(), spots.end(), [](const Spot &a, const Spot &b) { return a.score > b.score; });
     double best = -1e30;
     Vector3 site;
-    for (int i = 0; i < static_cast<int>(spots.size()) && i < kLookedOver; ++i) {
+    bool roomy = false;  // where none of the best has the ground for a town, the rest of the district is looked over
+    for (int i = 0; i < static_cast<int>(spots.size()) && (i < kLookedOver || !roomy); ++i) {
         if (spots[i].score + 1.2 <= best) break;  // no yard could make up for it
         bool fits = false;
         const double cost = land.yard_cost(spots[i].dir, fits);
         if (cost >= 1e8) continue;
-        const double score = spots[i].score - cost + land.room(spots[i].dir);
-        if (score > best && fits) {
-            best = score;
-            site = spots[i].dir;
-        }
+        double score = spots[i].score - cost + land.room(spots[i].dir);
+        if (score <= best || !fits) continue;
+        const double ground = land.town_ground(spots[i].dir);
+        score -= kNoRoom * (1.0 - ground);
+        if (score <= best) continue;
+        best = score;
+        site = spots[i].dir;
+        roomy = ground >= 1.0;
     }
     if (best <= -1e29) return founded_before_v52(s, g, water);
     return g.above_flood() && g.uphill >= 0 && g.uphill < land.grid.cell_count() ? above_the_flood(land, site, g.uphill) : site;
@@ -445,16 +464,18 @@ std::vector<Vector3> pick_outlying_sites(const Survey &land, const Vector3 &main
         p.score += 2.0 * std::exp(-std::max(0.0, km - 1.5) / 4.0);
     }
     std::stable_sort(spots.begin(), spots.end(), [](const Spot &a, const Spot &b) { return a.score > b.score; });
+    std::vector<Vector3> seen;  // the sites there would be if all ground were level, so that leaving one out moves no other
     for (const Spot &p : spots) {
         if (static_cast<int>(out.size()) >= core::outlying::kMost) break;
         if (p.score < 0.8) break;  // steep, dry ground: no one stays
         if (p.dir.distance_to(main_site) * land.radius < kHamletOffKm) continue;
-        const double gap = kHamletGapKm * (0.75 + 1.25 * land.whim(6000 + static_cast<int>(out.size())));
-        if (std::any_of(out.begin(), out.end(), [&](const Vector3 &o) { return o.distance_to(p.dir) * land.radius < gap; }))
+        const double gap = kHamletGapKm * (0.75 + 1.25 * land.whim(6000 + static_cast<int>(seen.size())));
+        if (std::any_of(seen.begin(), seen.end(), [&](const Vector3 &o) { return o.distance_to(p.dir) * land.radius < gap; }))
             continue;
         bool fits = false;
         if (land.yard_cost(p.dir, fits) > 4.0 || !fits) continue;
-        out.push_back(p.dir);
+        seen.push_back(p.dir);
+        if (land.hamlet_ground(p.dir)) out.push_back(p.dir);
     }
     return out;
 }
