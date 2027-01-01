@@ -4,14 +4,11 @@
 
 #include <algorithm>
 #include <cmath>
-#include <map>
-#include <set>
-#include <unordered_map>
-#include <unordered_set>
 #include <vector>
 
 #include "societas/sim/eon.h"
 #include "societas/util/rng.h"
+#include "societas/util/thread_scratch.h"
 #include "culture_web.h"
 #include "society_internal.h"
 
@@ -459,7 +456,7 @@ bool Society::load_annals(ByteReader &r, int cells) {
     }
     if (!r.get(an) || an > kMaxAnnals) return false;
     annals.assign(an, Annal{});
-    for (Annal &a : annals) {
+    for (Annal &a : annals.mut()) {
         uint8_t kind = 0, prac = 0;
         if (!r.get(kind) || kind > kLastAnnalKind || !r.get(prac) || !r.get(a.route) || !r.get(a.how) || !r.get(a.cell) ||
             !r.get(a.region) || !r.get(a.group) || !r.get(a.people) || !r.get(a.years) || !std::isfinite(a.years) ||
@@ -493,10 +490,10 @@ bool Society::load_annals(ByteReader &r, int cells) {
             g.culture.idle_since[p] = idle;
         }
     }
-    annal_region_bits.clear();
-    annal_refused_bits.clear();
-    annal_people_bits.clear();
-    annals_indexed = 0;
+    derived.annal_region_bits.clear();
+    derived.annal_refused_bits.clear();
+    derived.annal_people_bits.clear();
+    derived.annals_indexed = 0;
     return true;
 }
 
@@ -711,9 +708,9 @@ double move_food(Group &from, Group &to, double amount) {
     for (const int k : kinds) {
         const double t = from.econ.stock[k] * f;
         from.econ.stock[k] -= t;
-        from.econ.year.other[k] -= t;
+        from.econ.year.write().other[k] -= t;
         to.econ.stock[k] += t;
-        to.econ.year.other[k] += t;
+        to.econ.year.write().other[k] += t;
     }
     from.stores = std::max(0.0, from.stores - amount);
     to.stores += amount;
@@ -771,7 +768,7 @@ double plot_land(SocietyWorld &world, const Group &g, int cell) {
 
 double cell_land(SocietyWorld &world, const Group &g, int cell) {
     LandYield y = worked_land(world.land(cell), g);
-    if (g.life.on) dawn::narrow(y, g, cell == g.cell ? g.life.year : dawn::Reach{});  // what they can walk to
+    if (g.life->on) dawn::narrow(y, g, cell == g.cell ? g.life->year : dawn::Reach{});  // what they can walk to
     // Living Resources: fields yield as the best crop the village holds does on
     // this land, herds as its best herd (sim/living.h).
     double k = y.for_way(g.way);
@@ -780,7 +777,7 @@ double cell_land(SocietyWorld &world, const Group &g, int cell) {
     if (g.plots.share > 0) {
         const double other = g.plots.alternative == Way::Herding
             ? y.herd * living::herd_factor(world, g, cell) * g.animals.pasture + people::kGatherAlongside * wild : wild;
-        if (g.life.on)  // (hands are divided, not the ground; and a garden is as big as its gardeners can make it in some years)
+        if (g.life->on)  // (hands are divided, not the ground; and a garden is as big as its gardeners can make it in some years)
             return other + g.plots.efficiency() * std::min(plot_land(world, g, cell), people::kFarmLabour * g.population * std::min(1.0, g.plots.share + 0.2));
         return g.plots.mix(other, plot_land(world, g, cell));
     }
@@ -870,50 +867,50 @@ void index_annal(Society &s, const Annal &a) {
     const size_t bit = a.practice;
     if (a.kind == AnnalKind::WorkedOut || a.kind == AnnalKind::Learned || a.kind == AnnalKind::Carried) {
         if (a.region >= 0) {
-            if (static_cast<size_t>(a.region) >= s.annal_region_bits.size())
-                s.annal_region_bits.resize(static_cast<size_t>(a.region) + 1);
-            s.annal_region_bits[static_cast<size_t>(a.region)].set(bit);
+            if (static_cast<size_t>(a.region) >= s.derived.annal_region_bits.size())
+                s.derived.annal_region_bits.resize(static_cast<size_t>(a.region) + 1);
+            s.derived.annal_region_bits[static_cast<size_t>(a.region)].set(bit);
         }
         if (a.people >= 0) {
-            if (static_cast<size_t>(a.people) >= s.annal_people_bits.size())
-                s.annal_people_bits.resize(static_cast<size_t>(a.people) + 1);
-            s.annal_people_bits[static_cast<size_t>(a.people)].set(bit);
+            if (static_cast<size_t>(a.people) >= s.derived.annal_people_bits.size())
+                s.derived.annal_people_bits.resize(static_cast<size_t>(a.people) + 1);
+            s.derived.annal_people_bits[static_cast<size_t>(a.people)].set(bit);
         }
     } else if (a.kind == AnnalKind::Refused && a.region >= 0) {
-        if (static_cast<size_t>(a.region) >= s.annal_refused_bits.size())
-            s.annal_refused_bits.resize(static_cast<size_t>(a.region) + 1);
-        s.annal_refused_bits[static_cast<size_t>(a.region)].set(bit);
+        if (static_cast<size_t>(a.region) >= s.derived.annal_refused_bits.size())
+            s.derived.annal_refused_bits.resize(static_cast<size_t>(a.region) + 1);
+        s.derived.annal_refused_bits[static_cast<size_t>(a.region)].set(bit);
     }
 }
 
 void ensure_annal_index(Society &s) {
-    if (s.annals_indexed == s.annals.size()) return;
-    if (s.annals_indexed > s.annals.size()) {
-        s.annal_region_bits.clear();
-        s.annal_refused_bits.clear();
-        s.annal_people_bits.clear();
-        s.annals_indexed = 0;
+    if (s.derived.annals_indexed == s.annals.size()) return;
+    if (s.derived.annals_indexed > s.annals.size()) {
+        s.derived.annal_region_bits.clear();
+        s.derived.annal_refused_bits.clear();
+        s.derived.annal_people_bits.clear();
+        s.derived.annals_indexed = 0;
     }
-    for (size_t i = s.annals_indexed; i < s.annals.size(); ++i) index_annal(s, s.annals[i]);
-    s.annals_indexed = s.annals.size();
+    for (size_t i = s.derived.annals_indexed; i < s.annals.size(); ++i) index_annal(s, s.annals[i]);
+    s.derived.annals_indexed = s.annals.size();
 }
 
 bool region_has_annal(Society &s, int32_t region, int p) {
     ensure_annal_index(s);
-    return region >= 0 && static_cast<size_t>(region) < s.annal_region_bits.size() &&
-           s.annal_region_bits[static_cast<size_t>(region)][static_cast<size_t>(p)];
+    return region >= 0 && static_cast<size_t>(region) < s.derived.annal_region_bits.size() &&
+           s.derived.annal_region_bits[static_cast<size_t>(region)][static_cast<size_t>(p)];
 }
 
 bool people_has_annal(Society &s, int32_t people, int p) {
     ensure_annal_index(s);
-    return people >= 0 && static_cast<size_t>(people) < s.annal_people_bits.size() &&
-           s.annal_people_bits[static_cast<size_t>(people)][static_cast<size_t>(p)];
+    return people >= 0 && static_cast<size_t>(people) < s.derived.annal_people_bits.size() &&
+           s.derived.annal_people_bits[static_cast<size_t>(people)][static_cast<size_t>(p)];
 }
 
 bool region_has_refusal(Society &s, int32_t region, int p) {
     ensure_annal_index(s);
-    return region >= 0 && static_cast<size_t>(region) < s.annal_refused_bits.size() &&
-           s.annal_refused_bits[static_cast<size_t>(region)][static_cast<size_t>(p)];
+    return region >= 0 && static_cast<size_t>(region) < s.derived.annal_refused_bits.size() &&
+           s.derived.annal_refused_bits[static_cast<size_t>(region)][static_cast<size_t>(p)];
 }
 
 int32_t find_arrival_annal(const Society &s, int32_t region, int32_t people, int p) {
@@ -934,7 +931,7 @@ int32_t add_annal(Society &s, const Annal &a) {
     const int32_t id = static_cast<int32_t>(s.annals.size());
     s.annals.push_back(a);
     index_annal(s, a);
-    s.annals_indexed = s.annals.size();
+    s.derived.annals_indexed = s.annals.size();
     return id;
 }
 
@@ -984,13 +981,13 @@ std::array<int32_t, 2> find_rests(const GroupCulture &gc, int p, uint8_t route) 
 }  // namespace
 
 const std::vector<Known> &first_use_bits(Society &s, int cells) {
-    if (s.first_use_bits.size() != static_cast<size_t>(std::max(cells, 0)) || s.first_use_bits_count != s.first_uses.size()) {
-        s.first_use_bits.assign(static_cast<size_t>(std::max(cells, 0)), Known{});
+    if (s.derived.first_use_bits.size() != static_cast<size_t>(std::max(cells, 0)) || s.derived.first_use_bits_count != s.first_uses.size()) {
+        s.derived.first_use_bits.assign(static_cast<size_t>(std::max(cells, 0)), Known{});
         for (const Society::FirstUse &f : s.first_uses)
-            if (f.cell >= 0 && f.cell < cells) s.first_use_bits[static_cast<size_t>(f.cell)].set(static_cast<size_t>(f.practice));
-        s.first_use_bits_count = s.first_uses.size();
+            if (f.cell >= 0 && f.cell < cells) s.derived.first_use_bits[static_cast<size_t>(f.cell)].set(static_cast<size_t>(f.practice));
+        s.derived.first_use_bits_count = s.first_uses.size();
     }
-    return s.first_use_bits;
+    return s.derived.first_use_bits;
 }
 
 double culture_land(SocietyWorld &world, const Group &g) {
@@ -1389,10 +1386,10 @@ inline uint64_t pack_pair_i32(int32_t a, int32_t b) {
 
 struct Year {
     std::vector<int32_t> at;          // group id -> index
-    std::unordered_set<uint64_t> traded;          // group id pairs goods passed between this year
-    std::unordered_set<uint64_t> peoples_traded;
+    std::vector<uint64_t> traded;     // sorted group id pairs goods passed between this year
+    std::vector<uint64_t> peoples_traded;  // sorted people id pairs
     std::vector<uint8_t> livestock;   // per group index: oxen within reach
-    std::unordered_map<int32_t, double> threat;   // per people: how near the last raid or war (0 to 1)
+    std::vector<std::pair<int32_t, double>> threat;  // sorted per people: how near the last raid or war (0 to 1)
     std::vector<uint8_t> border;      // per group index: linked to a village of another people
     std::vector<uint8_t> busy;        // per group index: goods passed overland along one of its links this year
     std::vector<uint8_t> by_sea;      // and by sea
@@ -1417,7 +1414,7 @@ double signal(Ctx &x, const Group &g, size_t i, const Year &yr, web::Signal what
     const LandYield &y = x.world.land(g.cell);
     const double n = std::max(1.0, g.population);
     const bool farms = g.way == Way::Farming;
-    const auto &spoiled = g.econ.year.spoiled;
+    const auto &spoiled = g.econ.year->spoiled;
     const PeopleCulture *people = pc(x.s, g.people);
     const bool chiefs = people && people->polity == Polity::Chiefs;
     switch (what) {
@@ -1442,7 +1439,7 @@ double signal(Ctx &x, const Group &g, size_t i, const Year &yr, web::Signal what
         case Signal::GoodsSent: {
             double sent = 0.0;
             for (int k = 0; k < economy::kKinds; ++k)
-                if (economy::is_traded(k)) sent += g.econ.last.out[k];
+                if (economy::is_traded(k)) sent += g.econ.last->out[k];
             return std::min(0.3, 3.0 * sent / n);
         }
         case Signal::OxenFarm: return farms && yr.livestock[i] ? 1.0 : 0.0;
@@ -1466,8 +1463,9 @@ double signal(Ctx &x, const Group &g, size_t i, const Year &yr, web::Signal what
             if (x.now - g.raided_years < kThreatYears) threat = 1.0 - (x.now - g.raided_years) / kThreatYears * 0.5;
             if (g.culture.war_hands > 0.0) threat = 1.0;
             // A people's last raid or war worries its villages on the border, not those deep inside.
-            const auto it = yr.threat.find(g.people);
-            if (it != yr.threat.end() && yr.border[i]) threat = std::max(threat, 0.6 * it->second);
+            const auto it = std::lower_bound(yr.threat.begin(), yr.threat.end(), g.people,
+                                             [](const auto &e, int32_t id) { return e.first < id; });
+            if (it != yr.threat.end() && it->first == g.people && yr.border[i]) threat = std::max(threat, 0.6 * it->second);
             return threat * (farms ? 1.0 : g.way == Way::Herding ? 0.4 : 0.3);
         }
         case Signal::FreshFish:
@@ -1560,14 +1558,14 @@ double signal(Ctx &x, const Group &g, size_t i, const Year &yr, web::Signal what
         case Signal::HeavyLoads: {
             double loads = 0.0;
             for (const int k : {economy::kGrain, economy::kTimber, economy::kIron, economy::kCoal, economy::kCopper, economy::kWares})
-                loads += g.econ.last.in[k] + g.econ.last.out[k];
+                loads += g.econ.last->in[k] + g.econ.last->out[k];
             return std::clamp(loads / (2.0 * industry::kRailFrom), 0.0, 1.0);
         }
         case Signal::IronCome:
             return std::max(metal_fit(share(g, economy::kIron)),
-                            std::clamp((g.econ.last.used[economy::kIron] + g.econ.year.in[economy::kIron]) / (0.06 * n), 0.0, 1.0));
+                            std::clamp((g.econ.last->used[economy::kIron] + g.econ.year->in[economy::kIron]) / (0.06 * n), 0.0, 1.0));
         case Signal::WorksStuff:
-            return std::clamp((g.econ.stock[economy::kIron] + g.econ.last.in[economy::kIron] + g.econ.year.in[economy::kIron]) /
+            return std::clamp((g.econ.stock[economy::kIron] + g.econ.last->in[economy::kIron] + g.econ.year->in[economy::kIron]) /
                                       (industry::kIronPer * 200.0) +
                                   share(g, economy::kIron) + (g.culture.uses(kWeaving) ? g.econ.fiber_met : 0.0),
                               0.0, 1.0) *
@@ -1622,7 +1620,7 @@ double craft_room(const Group &g) {
     const double n = std::max(1.0, g.population);
     double traded = g.econ.transit;
     for (int k = 0; k < economy::kKinds; ++k)
-        if (economy::is_traded(k)) traded += g.econ.last.out[k] + g.econ.last.in[k];
+        if (economy::is_traded(k)) traded += g.econ.last->out[k] + g.econ.last->in[k];
     return kRoomSmall + kRoomTenfold * std::max(0.0, std::log10(n / kRoomPeople)) + kRoomTrade * std::min(1.0, 4.0 * traded / n);
 }
 
@@ -1865,20 +1863,31 @@ void yearly_culture(Ctx &x) {
     // Goods that passed along the links this year.
     yr.traded.reserve(s.routes.size() * 2 + 16);
     yr.peoples_traded.reserve(s.contacts.size() * 2 + 8);
-    yr.threat.reserve(s.peoples.size() * 2 + 8);
+    yr.threat.reserve(s.contacts.size() * 2 + 8);
     for (const Route &r : s.routes) {
         if (!r.open || r.arrived <= 0.0) continue;
         for (size_t k = 1; k < r.hops.size(); ++k)
-            yr.traded.insert(pack_pair_i32(std::min(r.hops[k - 1], r.hops[k]), std::max(r.hops[k - 1], r.hops[k])));
+            yr.traded.push_back(pack_pair_i32(std::min(r.hops[k - 1], r.hops[k]), std::max(r.hops[k - 1], r.hops[k])));
         const Group *a = group_at(r.from), *b = group_at(r.to);
         if (a && b && a->people != b->people)
-            yr.peoples_traded.insert(pack_pair_i32(std::min(a->people, b->people), std::max(a->people, b->people)));
+            yr.peoples_traded.push_back(pack_pair_i32(std::min(a->people, b->people), std::max(a->people, b->people)));
     }
+    std::sort(yr.traded.begin(), yr.traded.end());
+    yr.traded.erase(std::unique(yr.traded.begin(), yr.traded.end()), yr.traded.end());
+    std::sort(yr.peoples_traded.begin(), yr.peoples_traded.end());
+    yr.peoples_traded.erase(std::unique(yr.peoples_traded.begin(), yr.peoples_traded.end()), yr.peoples_traded.end());
     // Who is threatened: the last raid or war each people lived through.
+    std::vector<std::pair<int32_t, double>> threat_cands;
+    threat_cands.reserve(s.contacts.size() * 2 + 8);
     for (const Contact &c : s.contacts) {
         double last = c.war ? x.now : std::max(c.war_ended_years, c.raids > 0 ? c.last_raid_years : -1e9);
         const double t = std::clamp(1.0 - (x.now - last) / kThreatYears, 0.0, 1.0);
-        for (const int32_t p : {c.a, c.b}) yr.threat[p] = std::max(yr.threat[p], t);
+        for (const int32_t p : {c.a, c.b}) threat_cands.emplace_back(p, t);
+    }
+    std::sort(threat_cands.begin(), threat_cands.end(), [](const auto &u, const auto &v) { return u.first < v.first; });
+    for (const auto &[p, t] : threat_cands) {
+        if (yr.threat.empty() || yr.threat.back().first != p) yr.threat.emplace_back(p, t);
+        else yr.threat.back().second = std::max(yr.threat.back().second, t);
     }
     // Open links, and oxen within reach of each village.
     struct Edge {
@@ -1894,26 +1903,44 @@ void yearly_culture(Ctx &x) {
     yr.by_sea.assign(s.groups.size(), 0);
     yr.deep.assign(s.groups.size(), 0);
     {
-        std::unordered_set<int32_t> deep;
-        for (const Society::OreDrawn &d : s.ore_drawn)
-            if (d.stage >= 1) deep.insert(d.cell);
-        if (!deep.empty())
+        const int n_cells = world.grid().cell_count();
+        struct DeepScratch {
+            std::vector<uint8_t> flag;
+            std::vector<int32_t> touched;
+        };
+        static const ThreadScratch<DeepScratch> deep_scratch;
+        DeepScratch &ds = deep_scratch.get();
+        if (static_cast<int>(ds.flag.size()) != n_cells) {
+            ds.flag.assign(static_cast<size_t>(std::max(n_cells, 0)), 0);
+            ds.touched.clear();
+        } else {
+            for (const int32_t c : ds.touched) ds.flag[static_cast<size_t>(c)] = 0;
+            ds.touched.clear();
+        }
+        for (const Society::OreDrawn &d : s.ore_drawn) {
+            if (d.stage >= 1 && d.cell >= 0 && d.cell < n_cells && !ds.flag[static_cast<size_t>(d.cell)]) {
+                ds.flag[static_cast<size_t>(d.cell)] = 1;
+                ds.touched.push_back(d.cell);
+            }
+        }
+        if (!ds.touched.empty())
             for (size_t i = 0; i < s.groups.size(); ++i) {
                 const Group &g = s.groups[i];
-                bool near = deep.count(g.cell) > 0;
-                for (const int32_t c : world.rings(g.cell, 1)) near = near || deep.count(c) > 0;
+                bool near = g.cell >= 0 && g.cell < n_cells && ds.flag[static_cast<size_t>(g.cell)] != 0;
+                for (const int32_t c : world.rings(g.cell, 1))
+                    if (c >= 0 && c < n_cells && ds.flag[static_cast<size_t>(c)] != 0) near = true;
                 yr.deep[i] = near;
             }
     }
     for (size_t i = 0; i < s.groups.size(); ++i)
-        yr.livestock[i] = s.groups[i].way == Way::Herding || s.groups[i].econ.year.in[economy::kLivestock] > 0.0;
+        yr.livestock[i] = s.groups[i].way == Way::Herding || s.groups[i].econ.year->in[economy::kLivestock] > 0.0;
     for (const TradeLink &l : s.links) {
         Group *a = group_at(l.a), *b = group_at(l.b);
         if (!a || !b) continue;
         const size_t ia = static_cast<size_t>(a - s.groups.data()), ib = static_cast<size_t>(b - s.groups.data());
         if (a->people != b->people) yr.border[ia] = yr.border[ib] = 1;  // open or closed: the border is there
         if (!link_closed(x, l, &yr.at).empty()) continue;
-        edges.push_back({ia, ib, yr.traded.find(pack_pair_i32(std::min(l.a, l.b), std::max(l.a, l.b))) != yr.traded.end(), &l});
+        edges.push_back({ia, ib, std::binary_search(yr.traded.begin(), yr.traded.end(), pack_pair_i32(std::min(l.a, l.b), std::max(l.a, l.b))), &l});
         if (edges.back().traded && l.land > 0.0 && a->people == b->people) yr.busy[ia] = yr.busy[ib] = 1;
         if (edges.back().traded && l.sea > 0.0) yr.by_sea[ia] = yr.by_sea[ib] = 1;
         if (a->way == Way::Herding) yr.livestock[ib] = 1;
@@ -1950,7 +1977,7 @@ void yearly_culture(Ctx &x) {
             if (r < 0 || static_cast<size_t>(r) >= nr) continue;
             RegInfo &ri = reg_info[static_cast<size_t>(r)];
             if (ri.landmass < 0) ri.landmass = world.landmass(g.cell);
-            if (g.way == Way::Herding || g.econ.year.in[economy::kLivestock] > 0.0) ri.livestock = 1;
+            if (g.way == Way::Herding || g.econ.year->in[economy::kLivestock] > 0.0) ri.livestock = 1;
             if (world.land(g.cell).coast) ri.coast = 1;
             if (!g.survival.mobile()) {
                 ++ri.settled;
@@ -2030,14 +2057,17 @@ void yearly_culture(Ctx &x) {
         }
     }
     // Hearing: a year of a neighbour's practice along an open link (and across/within merged regions).
-    std::unordered_map<uint64_t, double> under;
-    under.reserve(s.contacts.size() * 2 + 8);
+    std::vector<std::pair<uint64_t, double>> under;
+    under.reserve(s.contacts.size() + 8);
     auto under_of = [&](int32_t pa, int32_t pb) {
         if (pa == pb || pa < 0 || pb < 0) return 1.0;
         const uint64_t key = pack_pair_i32(std::min(pa, pb), std::max(pa, pb));
-        auto it = under.find(key);
-        if (it == under.end()) it = under.emplace(key, understanding(s, pa, pb, x.now)).first;
-        return it->second;
+        const auto it = std::lower_bound(under.begin(), under.end(), key,
+                                         [](const auto &e, uint64_t k) { return e.first < k; });
+        if (it != under.end() && it->first == key) return it->second;
+        const double val = understanding(s, pa, pb, x.now);
+        under.emplace(it, key, val);
+        return val;
     };
     // What a neighbour in reach still does is not forgotten.
     std::vector<Known> near_use(s.groups.size());
@@ -2324,8 +2354,8 @@ void yearly_culture(Ctx &x) {
             for (int p = 0; p < kPractices; ++p) {
                 if (!gc.uses(p) || bits[static_cast<size_t>(g.cell)][static_cast<size_t>(p)] || s.first_uses.size() >= Society::kMaxFirstUses) continue;
                 s.first_uses.push_back({g.cell, g.people, static_cast<int16_t>(p), static_cast<float>(x.now)});
-                s.first_use_bits[static_cast<size_t>(g.cell)].set(static_cast<size_t>(p));
-                s.first_use_bits_count = s.first_uses.size();
+                s.derived.first_use_bits[static_cast<size_t>(g.cell)].set(static_cast<size_t>(p));
+                s.derived.first_use_bits_count = s.first_uses.size();
             }
         }
         // Palisades take timber to keep.
@@ -2333,7 +2363,7 @@ void yearly_culture(Ctx &x) {
             const double want = kPalisadeTimber * economy::kNeedTimber * g.population * gc.use[kPalisades];
             const double take = std::min(want, g.econ.stock[economy::kTimber]);
             g.econ.stock[economy::kTimber] -= take;
-            g.econ.year.used[economy::kTimber] += take;
+            g.econ.year.write().used[economy::kTimber] += take;
         }
     }
 
@@ -2341,26 +2371,33 @@ void yearly_culture(Ctx &x) {
     // busy way between them, a few dozen cells a year at most for each people.
     {
         const int cells = world.grid().cell_count();
-        if (s.road_at.size() != static_cast<size_t>(cells) || s.road_at_count != s.roads.size()) {
-            s.road_at.assign(static_cast<size_t>(cells), 0);
-            for (const Society::Road &r : s.roads) s.road_at[static_cast<size_t>(r.cell)] = 1;
-            s.road_at_count = s.roads.size();
+        if (s.derived.road_at.size() != static_cast<size_t>(cells) || s.derived.road_at_count != s.roads.size()) {
+            s.derived.road_at.assign(static_cast<size_t>(cells), 0);
+            for (const Society::Road &r : s.roads) s.derived.road_at[static_cast<size_t>(r.cell)] = 1;
+            s.derived.road_at_count = s.roads.size();
         }
-        std::map<int32_t, int> laid;
+        std::vector<std::pair<int32_t, int>> laid;
+        laid.reserve(s.peoples.size());
+        auto laid_of = [&](int32_t pid) -> int & {
+            const auto it = std::lower_bound(laid.begin(), laid.end(), pid,
+                                             [](const auto &e, int32_t id) { return e.first < id; });
+            if (it != laid.end() && it->first == pid) return it->second;
+            return laid.emplace(it, pid, 0)->second;
+        };
         for (const Edge &e : edges) {
             const Group &a = s.groups[e.a], &b = s.groups[e.b];
             if (!e.traded || a.people != b.people || !a.culture.uses(kRoads) || !b.culture.uses(kRoads)) continue;
             const TradeLink &l = *e.link;
-            int &n = laid[a.people];
+            int &n = laid_of(a.people);
             for (size_t k = 0; k < l.path.size() && n < kRoadCellsPerYear; ++k) {
                 const int32_t c = l.path[k];
                 // Over land only: a road ends at the water.
                 const bool land_step = (k < l.modes.size() && l.modes[k] == TravelMode::Land) ||
                                        (k > 0 && k - 1 < l.modes.size() && l.modes[k - 1] == TravelMode::Land);
-                if (c < 0 || c >= cells || !land_step || s.road_at[static_cast<size_t>(c)]) continue;
-                s.road_at[static_cast<size_t>(c)] = 1;
+                if (c < 0 || c >= cells || !land_step || s.derived.road_at[static_cast<size_t>(c)]) continue;
+                s.derived.road_at[static_cast<size_t>(c)] = 1;
                 s.roads.push_back({c, a.people, static_cast<float>(x.now)});
-                s.road_at_count = s.roads.size();
+                s.derived.road_at_count = s.roads.size();
                 ++n;
             }
         }
@@ -2390,9 +2427,9 @@ void yearly_culture(Ctx &x) {
             keepers_of_custom += k.uses(kMemoryKeeping);
             // Off-screen villages have no explicit Route records; count their regional grain sharing
             // and border trade so coordination, polity, accord and roads develop alike off screen.
-            if (g.merged && g.econ.last.in[economy::kGrain] > 0.0) {
-                shared += g.econ.last.in[economy::kGrain];
-                if (yr.border[gi]) foreign += g.econ.last.in[economy::kGrain];
+            if (g.merged && g.econ.last->in[economy::kGrain] > 0.0) {
+                shared += g.econ.last->in[economy::kGrain];
+                if (yr.border[gi]) foreign += g.econ.last->in[economy::kGrain];
             }
             if (g.apart_since < 0.0 && (!big || g.population > big->population)) big = &g;
         }
@@ -2612,7 +2649,7 @@ void yearly_culture(Ctx &x) {
     for (Contact &ct : s.contacts) {
         People *pa = s.people_of(ct.a), *pb = s.people_of(ct.b);
         if (!pa || !pb) continue;
-        const bool traded = ct.current && !ct.war && yr.peoples_traded.find(pack_pair_i32(ct.a, ct.b)) != yr.peoples_traded.end();
+        const bool traded = ct.current && !ct.war && std::binary_search(yr.peoples_traded.begin(), yr.peoples_traded.end(), pack_pair_i32(ct.a, ct.b));
         ContactCulture &cc = ct.culture;
         cc.familiar = std::clamp(cc.familiar + (traded ? kFamiliarPerYear : ct.current && !ct.war ? 0.0 : -kFamiliarFade), 0.0, 1.0);
         cc.grudge_a *= 0.98;

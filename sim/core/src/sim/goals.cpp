@@ -53,7 +53,7 @@ int practices_of(const Group &g) {
 double made_near(const Society &s, const SocietyWorld &world, const std::vector<int32_t> &cells, int good) {
     if (good < 0 || good >= economy::kKinds) return 0.0;
     double made = 0.0;
-    for (const Group *g : groups_at(s, world, cells)) made += g->econ.last.made[static_cast<size_t>(good)];
+    for (const Group *g : groups_at(s, world, cells)) made += g->econ.last->made[static_cast<size_t>(good)];
     return made;
 }
 
@@ -175,7 +175,7 @@ std::string growth_goal(const Watch &w) {
 bool uncounted(const Society &s, const Watch &w) {
     const Group *g = s.group(w.group);
     if (w.made >= 0.5 || !g) return false;
-    for (const double made : g->econ.last.made)
+    for (const double made : g->econ.last->made)
         if (made > 0.0) return false;
     return true;
 }

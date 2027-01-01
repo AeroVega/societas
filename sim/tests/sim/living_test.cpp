@@ -693,11 +693,11 @@ TEST_CASE("wool is its own good: flocks give it, cold lands and weaving towns wa
     CHECK(wool->total > 0.0);
     const Group *fg = s.group(farmers);
     REQUIRE(fg != nullptr);
-    CHECK(fg->econ.last.made[economy::kWool] == 0.0);
+    CHECK(fg->econ.last->made[economy::kWool] == 0.0);
     CHECK(fg->econ.wool_met > 0.0);
     const Group *hg = s.group(herders);
     REQUIRE(hg != nullptr);
-    CHECK(hg->econ.last.made[economy::kWool] > 0.0);
+    CHECK(hg->econ.last->made[economy::kWool] > 0.0);
 }
 
 TEST_CASE("a kind grown at the edge of its climate is bred for the land, and the bred kind spreads beyond") {
@@ -1024,9 +1024,9 @@ TEST_CASE("living resources over a long game (diagnostic)" * doctest::skip()) {
         int makers = 0, specialists = 0, routes = 0, sea = 0;
         double made = 0.0, carried = 0.0, met = 0.0, want = 0.0;
         for (const Group &g : s.groups) {
-            makers += g.econ.last.made[economy::kWool] > 0.0;
+            makers += g.econ.last->made[economy::kWool] > 0.0;
             specialists += g.econ.specialty == economy::kWool && g.econ.craft > 0.0;
-            made += g.econ.last.made[economy::kWool];
+            made += g.econ.last->made[economy::kWool];
             const double need = wool_need(g, w.land(g.cell));
             if (need > 0.0) {
                 met += g.econ.wool_met * g.population;

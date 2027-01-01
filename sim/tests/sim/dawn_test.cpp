@@ -46,8 +46,8 @@ struct Scene {
     void begin(const Rules &rules = kAll, double bent = 0.5) {
         detail::dawn_begin(s, w, rules);
         for (Group &g : s.groups) {
-            g.life.bent = bent;
-            g.life.parted = -100.0;
+            g.life.write().bent = bent;
+            g.life.write().parted = -100.0;
         }
         detail::Ctx x = ctx();
         detail::dawn_season(x, 0);
@@ -96,12 +96,12 @@ void live(Scene &a, double years, const std::function<void()> &each = [] {}) {
         advance_society(a.s, a.w, a.sp, a.s.season_end_years());
         CHECK(books(a.s).people == doctest::Approx(before).epsilon(1e-9));
         for (const Group &g : a.s.groups) {
-            CHECK(g.life.on);
+            CHECK(g.life->on);
             CHECK(std::isfinite(g.population));
             CHECK(g.population >= kEnds - 1.0);
             CHECK(g.stores >= 0.0);
             CHECK(detail::hands_left(g) >= 0.0);
-            CHECK(detail::hands_left(g) + g.life.work.lost <= 1.0 + 1e-6);
+            CHECK(detail::hands_left(g) + g.life->work.lost <= 1.0 + 1e-6);
             CHECK(std::fabs(g.stores - (g.econ.stock[economy::kGrain] + g.econ.stock[economy::kLivestock] + g.econ.stock[economy::kFish] +
                                         g.econ.stock[economy::kWild])) < 1e-6 * std::max(1.0, g.stores));
         }
@@ -158,7 +158,7 @@ TEST_CASE("dawn: people stay where every other place is barren or out of reach, 
     Scene a(l);
     a.band(l.at(0.0, 0.0), 120.0, 0.5, Home::Camp);
     a.begin(kAll, 0.9);
-    a.s.groups[0].life.tension = 1.0;
+    a.s.groups[0].life.write().tension = 1.0;
     live(a, 40.0, [&] {
         // Nobody rushes out into it: wherever they live, they still work the green ground.
         for (const Group &g : a.s.groups) CHECK(std::hypot(l.x(g.cell), l.y(g.cell)) < 65.0);
@@ -175,7 +175,7 @@ TEST_CASE("dawn: people stay where every other place is barren or out of reach, 
     Scene b(sea);
     b.band(island, 60.0, 0.5, Home::Camp);
     b.begin(kAll, 0.9);
-    b.s.groups[0].life.tension = 1.0;
+    b.s.groups[0].life.write().tension = 1.0;
     live(b, 40.0);
     CHECK(b.events(What::Founded) == 0.0);
     CHECK(b.events(What::Moved) == 0.0);
@@ -288,7 +288,7 @@ TEST_CASE("dawn: two communities on one rich country share its food, and neither
     REQUIRE(beside >= 0);
     a.band(here, 180.0, 0.3, Home::Camp);
     a.begin(Rules{true, false, false});
-    const auto reach = [&](const Group &g) { return g.life.year.wild + g.life.year.water; };
+    const auto reach = [&](const Group &g) { return g.life->year.wild + g.life->year.water; };
     const double alone = reach(a.s.groups[0]);
     a.s.groups.clear();
     a.band(here, 180.0, 0.3, Home::Camp);
@@ -302,7 +302,7 @@ TEST_CASE("dawn: two communities on one rich country share its food, and neither
     double all = 0.0;
     std::vector<int32_t> cells;
     for (const Group *g : {&p, &q})
-        for (const int32_t c : g->life.work.cell)
+        for (const int32_t c : g->life->work.cell)
             if (c >= 0 && std::find(cells.begin(), cells.end(), c) == cells.end()) {
                 cells.push_back(c);
                 all += a.w.land(c).forage;
@@ -413,7 +413,7 @@ TEST_CASE("dawn: parting, joining, moving and ending keep the books of people an
     Scene a{Land(8)};
     a.band(a.best(water), 200.0, 0.6, Home::Camp);
     a.begin();
-    a.s.groups[0].life.tension = 1.0;
+    a.s.groups[0].life.write().tension = 1.0;
     a.s.groups[0].survival.cache_cell = a.w.rings(a.s.groups[0].cell, 1)[1];
     a.s.groups[0].survival.cache[economy::kWild] = 3.0;
     Books was = books(a.s);
@@ -425,7 +425,7 @@ TEST_CASE("dawn: parting, joining, moving and ending keep the books of people an
     CHECK(a.s.dawn.counts.fare > 0.0);  // the way cost something
     CHECK(std::min(a.s.groups[0].population, a.s.groups[1].population) >= kLeast);
     CHECK(a.s.groups[1].stores <= detail::survival_capacity(a.s.groups[1]) * a.s.groups[1].population + 1e-9);
-    CHECK(a.s.groups[1].life.known.size() >= 1);  // they know where they came from
+    CHECK(a.s.groups[1].life->known.size() >= 1);  // they know where they came from
     detail::dawn_parting(x, true);                // and nobody parts twice
     CHECK(a.s.groups.size() == 2);
 
@@ -466,11 +466,11 @@ TEST_CASE("dawn: parting, joining, moving and ending keep the books of people an
     Scene b(l);
     b.band(l.at(0.0, 0.0), 60.0, 0.4, Home::Village);
     b.begin();
-    b.s.groups[0].life.hungry = 6;
+    b.s.groups[0].life.write().hungry = 6;
     b.s.groups[0].survival.work = 0.5;
-    b.s.groups[0].life.parted = b.s.season_start_years;  // (they cannot part: they have just done so)
+    b.s.groups[0].life.write().parted = b.s.season_start_years;  // (they cannot part: they have just done so)
     const int from = b.s.groups[0].cell, better = l.at(150.0, 0.0);
-    b.s.groups[0].life.known = {{better, static_cast<float>(b.s.season_start_years), 0.9f, 1.0f, 6.0f, false}};
+    b.s.groups[0].life.write().known = {{better, static_cast<float>(b.s.season_start_years), 0.9f, 1.0f, 6.0f, false}};
     was = books(b.s);
     detail::Ctx z = b.ctx();
     detail::dawn_parting(z, true);
@@ -490,7 +490,7 @@ TEST_CASE("dawn: refined, a small river feeds fewer than a great one, less in a 
         Scene a(l);
         a.band(cell, 60.0, 0.4, Home::Camp);
         a.begin(rules);
-        return a.s.groups[0].life.year.water;
+        return a.s.groups[0].life->year.water;
     };
     Scene probe(l);
     const auto inland = [](const LandYield &y) { return y.river && !y.coast && !y.lake_shore; };
@@ -528,7 +528,7 @@ TEST_CASE("dawn: refined, a small river feeds fewer than a great one, less in a 
     LandYield coast = river;
     coast.coast = true;
     CHECK(detail::dawn_low_water(g, coast, dry) == 1.0);
-    g.life.rules.ecology = false;
+    g.life.write().rules.ecology = false;
     CHECK(detail::dawn_low_water(g, river, dry) == 1.0);
 }
 
@@ -556,7 +556,7 @@ TEST_CASE("dawn: refined, people with animals live from herds where the grass fe
             out.herd_food += a.w.receipts.herd;
             // However much grass there is, a herder's animals feed little more than people::kHerdLabour of them.
             for (const Group &g : a.s.groups) {
-                const auto &year = g.econ.last;  // (against what they ate, as some may have left since)
+                const auto &year = g.econ.last.read();  // (against what they ate, as some may have left since)
                 const double ate = year.used[economy::kGrain] + year.used[economy::kLivestock] + year.used[economy::kFish] + year.used[economy::kWild];
                 if (g.way == Way::Herding && ate > 20.0) CHECK(year.made[economy::kLivestock] < 1.25 * people::kHerdLabour * ate);
             }
@@ -587,7 +587,7 @@ TEST_CASE("dawn: refined, people with animals live from herds where the grass fe
     g.survival.work = 0.5;
     g.tamed = living::kAnimals;
     v.begin(kRefined);
-    v.s.groups[0].life.stay = 1.0;
+    v.s.groups[0].life.write().stay = 1.0;
     const double before = books(v.s).food;
     detail::Ctx x = v.ctx();
     detail::dawn_settle(x, v.s.groups[0], v.w.land(grass), 3, false);
@@ -602,13 +602,13 @@ TEST_CASE("dawn: refined, a year lived off the stores is remembered as a bad one
         a.begin(rules);
         Group &g = a.s.groups[0];
         g.founded_years = a.s.season_start_years - 20.0;
-        g.econ.year.clear();
-        g.econ.year.made[economy::kFish] = made * 60.0;
-        g.econ.year.used[economy::kFish] = 60.0;
+        g.econ.year.write().clear();
+        g.econ.year.write().made[economy::kFish] = made * 60.0;
+        g.econ.year.write().used[economy::kFish] = 60.0;
         g.hunger = hunger;
         detail::Ctx x = a.ctx();
         detail::dawn_parting(x, true);
-        return a.s.groups[0].life.lean;
+        return a.s.groups[0].life->lean;
     };
     CHECK(remembered(kRefined, 1.2, 0.0) == 0.0);
     CHECK(remembered(kRefined, 0.85, 0.0) == doctest::Approx(0.5 * kBadYear));
@@ -642,7 +642,7 @@ TEST_CASE("dawn: the same beginning gives the same history, and what is saved is
         Society back = b->s;
         back.dawn = {};
         for (Group &g : back.groups) {
-            g.life = {};
+            g.life.reset();
             g.plots = {};
         }
         ByteReader r(w.bytes().data(), w.bytes().size());
@@ -734,7 +734,7 @@ TEST_CASE("dawn: an experimental world is one from its first season, keeps its o
     CHECK_FALSE(again.experimental());
     go(again, 8);
     CHECK_FALSE(again.begin_dawn(kAll));
-    for (const Group &g : again.society().groups) CHECK_FALSE(g.life.on);
+    for (const Group &g : again.society().groups) CHECK_FALSE(g.life->on);
     REQUIRE(dawn.create(config, error));
     CHECK_FALSE(dawn.experimental());
 }

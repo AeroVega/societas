@@ -1904,23 +1904,49 @@ double SimCore::snow_shown() const { return eased(seasons_since_ms_, kSnowS); }
 void SimCore::ease_seasons(uint16_t *texels, const core::Snapshot &s, bool ease) {
     const size_t cells = s.texture_d.size() / 4;
     if (s.texture_a.size() != s.texture_d.size()) return;
+    static const std::array<uint16_t, 45 * 45> kCloudPacked = [] {
+        std::array<uint16_t, 45 * 45> lut{};
+        for (int f = 0; f <= 44; ++f)
+            for (int t = 0; t <= 44; ++t)
+                lut[static_cast<size_t>(f * 45 + t)] = core::float_to_half(static_cast<float>(f * 45 + t));
+        return lut;
+    }();
     ease = ease && cloud_to_.size() == cells && seasons_grid_ == s.grid_generation;
     seasons_grid_ = s.grid_generation;
     const float shown = static_cast<float>(clouds_shown()), settled = static_cast<float>(snow_shown());
     for (std::vector<float> *v : {&cloud_from_, &cloud_to_, &ice_from_, &ice_to_}) v->resize(cells);
-    core::parallel_for(static_cast<int>(cells), 8, [&](int begin, int end) {
-        for (int c = begin; c < end; ++c) {
-            uint16_t &cover = texels[4 * static_cast<size_t>(c)];
-            const float to = std::clamp(core::half_to_float(cover), 0.0f, 1.0f);
-            float &from = cloud_from_[static_cast<size_t>(c)], &last = cloud_to_[static_cast<size_t>(c)];
-            from = ease ? from + (last - from) * shown : to;
-            last = to;
-            cover = core::float_to_half(std::round(from * kCloudSteps) * (kCloudSteps + 1.0f) + std::round(to * kCloudSteps));
-            const float ice = std::clamp(core::half_to_float(s.texture_a[4 * static_cast<size_t>(c) + 3]), 0.0f, 1.0f);
-            float &ice_from = ice_from_[static_cast<size_t>(c)], &ice_last = ice_to_[static_cast<size_t>(c)];
-            ice_from = ease ? ice_from + (ice_last - ice_from) * settled : ice;
-            ice_last = ice;
-            if (ease) texels[4 * static_cast<size_t>(c) + 3] = core::float_to_half(ice_from - ice);
+    const size_t active_cells = s.grid ? std::min(cells, static_cast<size_t>(s.grid->cell_count())) : cells;
+    core::parallel_for(static_cast<int>(active_cells), core::parallel_threads(), [&](int begin, int end) {
+        if (ease) {
+            for (int c = begin; c < end; ++c) {
+                const size_t ci = static_cast<size_t>(c);
+                uint16_t &cover = texels[4 * ci];
+                const float to = std::clamp(core::half_to_float(cover), 0.0f, 1.0f);
+                float &from = cloud_from_[ci], &last = cloud_to_[ci];
+                from += (last - from) * shown;
+                last = to;
+                const int fi = std::clamp(static_cast<int>(std::lround(from * kCloudSteps)), 0, 44);
+                const int ti = std::clamp(static_cast<int>(std::lround(to * kCloudSteps)), 0, 44);
+                cover = kCloudPacked[static_cast<size_t>(fi * 45 + ti)];
+                const float ice = std::clamp(core::half_to_float(s.texture_a[4 * ci + 3]), 0.0f, 1.0f);
+                float &ice_from = ice_from_[ci], &ice_last = ice_to_[ci];
+                ice_from += (ice_last - ice_from) * settled;
+                ice_last = ice;
+                texels[4 * ci + 3] = core::float_to_half(ice_from - ice);
+            }
+        } else {
+            for (int c = begin; c < end; ++c) {
+                const size_t ci = static_cast<size_t>(c);
+                uint16_t &cover = texels[4 * ci];
+                const float to = std::clamp(core::half_to_float(cover), 0.0f, 1.0f);
+                cloud_from_[ci] = to;
+                cloud_to_[ci] = to;
+                const int ti = std::clamp(static_cast<int>(std::lround(to * kCloudSteps)), 0, 44);
+                cover = kCloudPacked[static_cast<size_t>(ti * 45 + ti)];
+                const float ice = std::clamp(core::half_to_float(s.texture_a[4 * ci + 3]), 0.0f, 1.0f);
+                ice_from_[ci] = ice;
+                ice_to_[ci] = ice;
+            }
         }
     });
     seasons_since_ms_ = ease ? Time::get_singleton()->get_ticks_msec() : 0;
@@ -2866,11 +2892,11 @@ Dictionary industry_to_dict(const core::Snapshot &s, const core::Group &g) {
             }
             if (want < 1.0 && came < 1.0) continue;
             // Not what they would like but never had: coal no one can reach is no part of the chain.
-            if (came < 1.0 && g.econ.last.used[static_cast<size_t>(k)] < 1.0 && cut.is_empty()) continue;
+            if (came < 1.0 && g.econ.last->used[static_cast<size_t>(k)] < 1.0 && cut.is_empty()) continue;
             Dictionary e;
             e["good"] = String(eco::good_name(k));
             e["want"] = want;
-            e["used"] = g.econ.last.used[static_cast<size_t>(k)];
+            e["used"] = g.econ.last->used[static_cast<size_t>(k)];
             e["came"] = came;
             e["from"] = from;
             e["cut"] = cut;
@@ -3404,10 +3430,10 @@ Dictionary SimCore::get_economy(int group) const {
     const core::Snapshot &s = *snap;
     for (const core::Group &g : s.society.groups) {
         if (g.id != group) continue;
-        ec["made"] = pack_goods(g.econ.last.made);
-        ec["used"] = pack_goods(g.econ.last.used);
-        ec["in"] = pack_goods(g.econ.last.in);
-        ec["out"] = pack_goods(g.econ.last.out);
+        ec["made"] = pack_goods(g.econ.last->made);
+        ec["used"] = pack_goods(g.econ.last->used);
+        ec["in"] = pack_goods(g.econ.last->in);
+        ec["out"] = pack_goods(g.econ.last->out);
         ec["stock"] = pack_goods(g.econ.stock);
         ec["craft"] = g.econ.craft;
         ec["crafts"] = core::craft_people(g) + g.econ.craft;  // everyone off the fields for a trade
@@ -4490,19 +4516,18 @@ Dictionary SimCore::get_group(int id) const {
     const core::Snapshot &s = *snap;
     if (!s.has_planet) return {};
     const core::Society &so = s.society;
-    for (size_t i = 0; i < so.groups.size(); ++i) {
-        if (so.groups[i].id != id) continue;
-        std::unordered_map<int, int> missions;
-        if (so.can_pay_acumen(core::Society::cost(8))) {
-            for (const auto &link : so.contacts) {
-                const int mask = core::Society::envoy_options(link);
-                missions[link.a] |= mask;
-                missions[link.b] |= mask;
-            }
+    const core::Group *gp = so.group(id);
+    if (!gp) return {};
+    const size_t i = static_cast<size_t>(gp - so.groups.data());
+    std::unordered_map<int, int> missions;
+    if (so.can_pay_acumen(core::Society::cost(8))) {
+        int mask = 0;
+        for (const auto &link : so.contacts) {
+            if (link.a == gp->people || link.b == gp->people) mask |= core::Society::envoy_options(link);
         }
-        return group_to_dict(s, i, so.groups[i], missions);
+        if (mask != 0) missions.emplace(gp->people, mask);
     }
-    return {};
+    return group_to_dict(s, i, *gp, missions);
 }
 
 Dictionary SimCore::get_street_readings(const PackedInt32Array &ids) const {
@@ -5862,17 +5887,17 @@ Dictionary SimCore::build_state_impl(bool include_bulk) const {
             for (const core::Group &g : so.groups) {
                 town_key = town_key * 131u + static_cast<uint64_t>(g.id) * 17u +
                            static_cast<uint64_t>(g.econ.specialty + 2) * 3u +
-                           static_cast<uint64_t>(g.econ.flow.storm_blocked_goods) * 7u +
-                           static_cast<uint64_t>(g.econ.flow.storm_draw_goods) * 11u +
-                           static_cast<uint64_t>(g.econ.flow.local_shift_goods) * 19u +
-                           (g.econ.flow.sea_closed_by_storm ? 29u : 0u) + (g.econ.flow.local_work_shift ? 43u : 0u);
+                           static_cast<uint64_t>(g.econ.flow->storm_blocked_goods) * 7u +
+                           static_cast<uint64_t>(g.econ.flow->storm_draw_goods) * 11u +
+                           static_cast<uint64_t>(g.econ.flow->local_shift_goods) * 19u +
+                           (g.econ.flow->sea_closed_by_storm ? 29u : 0u) + (g.econ.flow->local_work_shift ? 43u : 0u);
                 for (int k = 0; k < core::economy::kKinds; ++k) {
                     town_key = town_key * 31u +
                                static_cast<uint64_t>(std::round(g.econ.stock[k] * 0.25)) +
-                               static_cast<uint64_t>(std::round(g.econ.flow.imported_stock[k] * 0.25)) * 3u +
-                               static_cast<uint64_t>(std::round((g.econ.flow.port_sea_in[k] + g.econ.flow.port_sea_out[k]) * 2.0)) * 5u +
-                               static_cast<uint64_t>(std::round(g.econ.flow.season_made[k] * 0.5)) * 13u +
-                               static_cast<uint64_t>(std::round(g.econ.flow.reserve_draw[k] * 2.0)) * 23u;
+                               static_cast<uint64_t>(std::round(g.econ.flow->imported_stock[k] * 0.25)) * 3u +
+                               static_cast<uint64_t>(std::round((g.econ.flow->port_sea_in[k] + g.econ.flow->port_sea_out[k]) * 2.0)) * 5u +
+                               static_cast<uint64_t>(std::round(g.econ.flow->season_made[k] * 0.5)) * 13u +
+                               static_cast<uint64_t>(std::round(g.econ.flow->reserve_draw[k] * 2.0)) * 23u;
                 }
             }
             society["town_activity_key"] = static_cast<int64_t>(town_key);

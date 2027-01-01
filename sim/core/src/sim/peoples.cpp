@@ -3,12 +3,11 @@
 #include "societas/sim/peoples.h"
 
 #include <algorithm>
+#include <array>
 #include <cmath>
 #include <limits>
-#include <map>
 #include <numeric>
 #include <queue>
-#include <set>
 
 #include "societas/sim/living.h"
 #include "societas/sim/ruins.h"
@@ -261,7 +260,8 @@ void NameBook::save(ByteWriter &w) const {
         w.put(k);
         w.put_string(v);
     }
-    const std::set<uint64_t> in_order(used.begin(), used.end());  // the same names, the same bytes
+    std::vector<uint64_t> in_order(used.begin(), used.end());  // the same names, the same bytes
+    std::sort(in_order.begin(), in_order.end());
     w.put(static_cast<uint32_t>(in_order.size()));
     for (const uint64_t k : in_order) w.put(k);
 }
@@ -678,21 +678,26 @@ struct Practice3 {
 };
 
 Practice3 practice_of(Ctx &x, const std::vector<int32_t> &members) {
-    std::map<int32_t, double> ways;
+    std::array<double, 5> ways{};
+    std::array<uint8_t, 5> seen_way{};
     double n = 0.0, salt = 0.0, flood = 0.0;
     for (const int32_t gi : members) {
         const Group &g = x.s.groups[gi];
-        ways[static_cast<int32_t>(group_life(x.world, g))] += g.population;
+        const int wi = static_cast<int>(group_life(x.world, g));
+        if (wi >= 0 && wi < 5) {
+            ways[static_cast<size_t>(wi)] += g.population;
+            seen_way[static_cast<size_t>(wi)] = 1;
+        }
         n += g.population;
         if (salt_near(x.world, g.cell)) salt += g.population;
         if (g.above_flood()) flood += g.population;
     }
     Practice3 p;
     double most = -1.0;
-    for (const auto &[w, people_n] : ways)
-        if (people_n > most) {
-            most = people_n;
-            p.way = static_cast<LifeWay>(w);
+    for (int wi = 0; wi < 5; ++wi)
+        if (seen_way[static_cast<size_t>(wi)] && ways[static_cast<size_t>(wi)] > most) {
+            most = ways[static_cast<size_t>(wi)];
+            p.way = static_cast<LifeWay>(wi);
         }
     p.salt = salt > 0.5 * n;
     p.flood = flood > 0.5 * n;
@@ -768,13 +773,20 @@ void form_people(Ctx &x, const std::vector<int32_t> &cluster, int32_t from_peopl
     const std::string across = barrier_kind(world, barrier_path);
     np.barrier = across.empty() ? "distance" : across;
     // Their way of life, from their land.
-    std::map<int32_t, double> ways;
-    for (const int32_t gi : cluster) ways[static_cast<int32_t>(group_life(world, s.groups[gi]))] += s.groups[gi].population;
+    std::array<double, 5> ways{};
+    std::array<uint8_t, 5> seen_way{};
+    for (const int32_t gi : cluster) {
+        const int wi = static_cast<int>(group_life(world, s.groups[gi]));
+        if (wi >= 0 && wi < 5) {
+            ways[static_cast<size_t>(wi)] += s.groups[gi].population;
+            seen_way[static_cast<size_t>(wi)] = 1;
+        }
+    }
     double most = -1.0;
-    for (const auto &[w, people_n] : ways)
-        if (people_n > most) {
-            most = people_n;
-            np.way = static_cast<LifeWay>(w);
+    for (int wi = 0; wi < 5; ++wi)
+        if (seen_way[static_cast<size_t>(wi)] && ways[static_cast<size_t>(wi)] > most) {
+            most = ways[static_cast<size_t>(wi)];
+            np.way = static_cast<LifeWay>(wi);
         }
     np.population = n;
     np.groups = static_cast<int32_t>(cluster.size());
@@ -969,24 +981,55 @@ void send_envoys(Ctx &x) {
         uint64_t draw;
         size_t group;
     };
-    std::unordered_map<int32_t, Port> ports;  // per people that sails this year: the port that goes
-    std::unordered_map<int32_t, size_t> shores;  // coast cell -> the village there
+    struct PortCand {
+        int32_t people;
+        uint64_t draw;
+        size_t group;
+    };
+    struct ShoreScratch {
+        std::vector<int32_t> group_at;
+        std::vector<int32_t> touched;
+    };
+    static const ThreadScratch<ShoreScratch> shore_scratch;
+    ShoreScratch &sh = shore_scratch.get();
+    const int n_cells = world.grid().cell_count();
+    if (static_cast<int>(sh.group_at.size()) != n_cells) {
+        sh.group_at.assign(static_cast<size_t>(std::max(n_cells, 0)), -1);
+        sh.touched.clear();
+    } else {
+        for (const int32_t c : sh.touched) sh.group_at[static_cast<size_t>(c)] = -1;
+        sh.touched.clear();
+    }
+    std::vector<PortCand> port_cands;
     for (size_t i = 0; i < s.groups.size(); ++i) {
         const Group &g = s.groups[i];
         if (g.survival.mobile() || g.population <= 0.0 || !world.land(g.cell).coast) continue;
-        shores.emplace(g.cell, i);
+        if (g.cell >= 0 && g.cell < n_cells && sh.group_at[static_cast<size_t>(g.cell)] < 0) {
+            sh.group_at[static_cast<size_t>(g.cell)] = static_cast<int32_t>(i);
+            sh.touched.push_back(g.cell);
+        }
         const People *nation = s.people_of(g.people);
         if (!nation || nation->sail_since < 0.0 || !port_with_boats(world, g) || g.hunger > 0.1 ||
             s.stormlore.closed(world, g.cell, x.now))
             continue;
         const uint64_t draw = key_of(world.seed(), 0x40Eac7ull, static_cast<uint64_t>(g.id), static_cast<uint64_t>(year));
-        auto [it, fresh] = ports.emplace(g.people, Port{draw, i});
-        if (!fresh && draw < it->second.draw) it->second = {draw, i};
+        port_cands.push_back({g.people, draw, i});
     }
+    std::sort(port_cands.begin(), port_cands.end(), [](const PortCand &u, const PortCand &v) {
+        if (u.people != v.people) return u.people < v.people;
+        if (u.draw != v.draw) return u.draw < v.draw;
+        return u.group < v.group;
+    });
     std::vector<std::pair<int32_t, Port>> sailing;
-    for (const auto &[people_id, port] : ports)
-        if (unit(key_of(world.seed(), 0x40Eac8ull, static_cast<uint64_t>(people_id), static_cast<uint64_t>(year))) < voyages::kEnvoyChance)
-            sailing.emplace_back(people_id, port);
+    int32_t prev_people = std::numeric_limits<int32_t>::min();
+    bool have_prev = false;
+    for (const PortCand &pc : port_cands) {
+        if (have_prev && pc.people == prev_people) continue;
+        have_prev = true;
+        prev_people = pc.people;
+        if (unit(key_of(world.seed(), 0x40Eac8ull, static_cast<uint64_t>(pc.people), static_cast<uint64_t>(year))) < voyages::kEnvoyChance)
+            sailing.emplace_back(pc.people, Port{pc.draw, pc.group});
+    }
     // In an order of the year's own, so that no people always goes first.
     std::sort(sailing.begin(), sailing.end(), [](const auto &u, const auto &v) {
         return u.second.draw != v.second.draw ? u.second.draw < v.second.draw : u.first < v.first;
@@ -1000,9 +1043,11 @@ void send_envoys(Ctx &x) {
         size_t best_group = 0;
         double best_score = 0.0, best_days = 0.0;
         for (const SocietyWorld::Landfall &l : world.sea_reach(from.cell, reach)) {
-            const auto it = shores.find(l.cell);
-            if (it == shores.end()) continue;
-            const Group &to = s.groups[it->second];
+            if (l.cell < 0 || l.cell >= n_cells) continue;
+            const int32_t to_idx = sh.group_at[static_cast<size_t>(l.cell)];
+            if (to_idx < 0) continue;
+            const size_t ti = static_cast<size_t>(to_idx);
+            const Group &to = s.groups[ti];
             if (to.people == people_id) continue;
             const int32_t lo = std::min(people_id, to.people), hi = std::max(people_id, to.people);
             const Contact *c = nullptr;
@@ -1016,7 +1061,7 @@ void send_envoys(Ctx &x) {
             if (score > best_score) {
                 best_score = score;
                 best_cell = l.cell;
-                best_group = it->second;
+                best_group = ti;
                 best_days = l.days;
             }
         }
@@ -1115,19 +1160,25 @@ void yearly_peoples(Ctx &x) {
     // How far each group lives from its people's homeland, in days.
     std::vector<uint8_t> near_home(n, 0);
     {
-        std::unordered_map<int32_t, std::vector<size_t>> groups_by_people;
-        groups_by_people.reserve(s.peoples.size() * 2 + 8);
-        for (size_t i = 0; i < n; ++i) groups_by_people[s.groups[i].people].push_back(i);
+        std::vector<std::pair<int32_t, size_t>> pid_map;
+        pid_map.reserve(s.peoples.size());
+        for (size_t pi = 0; pi < s.peoples.size(); ++pi) pid_map.emplace_back(s.peoples[pi].id, pi);
+        std::sort(pid_map.begin(), pid_map.end());
+        std::vector<std::vector<size_t>> groups_by_people(s.peoples.size());
+        for (size_t i = 0; i < n; ++i) {
+            const auto it = std::lower_bound(pid_map.begin(), pid_map.end(), s.groups[i].people,
+                                             [](const auto &e, int32_t id) { return e.first < id; });
+            if (it != pid_map.end() && it->first == s.groups[i].people) groups_by_people[it->second].push_back(i);
+        }
         struct HomeJob {
             int32_t home_cell;
             const std::vector<size_t> *groups;
         };
         std::vector<HomeJob> home_jobs;
         home_jobs.reserve(s.peoples.size());
-        for (const People &p : s.peoples) {
-            const auto it = groups_by_people.find(p.id);
-            if (it != groups_by_people.end() && !it->second.empty())
-                home_jobs.push_back({grid.cell_at(p.home), &it->second});
+        for (size_t pi = 0; pi < s.peoples.size(); ++pi) {
+            if (!groups_by_people[pi].empty())
+                home_jobs.push_back({grid.cell_at(s.peoples[pi].home), &groups_by_people[pi]});
         }
         if (home_jobs.size() > 1) {
             parallel_for(static_cast<int>(home_jobs.size()), static_cast<int>(home_jobs.size()), [&](int begin, int end) {
@@ -1153,8 +1204,8 @@ void yearly_peoples(Ctx &x) {
     sources.reserve(n);
     for (const Group &g : s.groups) sources.push_back(g.cell);
     const std::vector<int32_t> &reached = world.search(sources, peoples::kContactCost);
-    std::unordered_map<uint64_t, Link> best;
-    best.reserve(n * 8 + 16);
+    std::vector<Link> link_cands;
+    link_cands.reserve(n * 8 + 16);
     for (const int32_t c : reached) {
         const int32_t oc = world.searched_owner(c);
         for (int e = grid.neighbor_begin(c); e < grid.neighbor_end(c); ++e) {
@@ -1163,23 +1214,34 @@ void yearly_peoples(Ctx &x) {
             if (ok < 0 || ok <= oc) continue;  // each meeting once, from the lower owner's side
             const double cost = world.searched_cost(c) + world.step_cost(c, e) + world.searched_cost(k);
             if (cost > peoples::kContactCost) continue;
-            const uint64_t key = (static_cast<uint64_t>(static_cast<uint32_t>(oc)) << 32) | static_cast<uint32_t>(ok);
-            auto [it, inserted] = best.emplace(key, Link{oc, ok, cost, c, k});
-            if (!inserted && cost < it->second.cost) it->second = Link{oc, ok, cost, c, k};
+            link_cands.push_back(Link{oc, ok, cost, c, k});
         }
     }
-    std::vector<Link> links;
-    links.reserve(best.size());
-    for (const auto &[key, l] : best) links.push_back(l);
-    std::sort(links.begin(), links.end(), [](const Link &u, const Link &v) {
-        return u.a != v.a ? u.a < v.a : u.b < v.b;
+    std::sort(link_cands.begin(), link_cands.end(), [](const Link &u, const Link &v) {
+        if (u.a != v.a) return u.a < v.a;
+        if (u.b != v.b) return u.b < v.b;
+        if (u.cost != v.cost) return u.cost < v.cost;
+        if (u.u != v.u) return u.u < v.u;
+        return u.v < v.v;
     });
+    std::vector<Link> links;
+    links.reserve(link_cands.size());
+    for (const Link &l : link_cands) {
+        if (!links.empty() && links.back().a == l.a && links.back().b == l.b) continue;
+        links.push_back(l);
+    }
     // Each link's way on the land (later searches overwrite the one they come from).
     std::vector<std::vector<int32_t>> link_paths;
     link_paths.reserve(links.size());
     for (const Link &l : links) link_paths.push_back(link_path(world, l));
     std::vector<int32_t> group_people(n);
     for (size_t i = 0; i < n; ++i) group_people[i] = s.groups[i].people;
+    std::vector<int32_t> pids = group_people;
+    std::sort(pids.begin(), pids.end());
+    pids.erase(std::unique(pids.begin(), pids.end()), pids.end());
+    std::vector<size_t> group_pidx(n, 0);
+    for (size_t i = 0; i < n; ++i)
+        group_pidx[i] = static_cast<size_t>(std::lower_bound(pids.begin(), pids.end(), group_people[i]) - pids.begin());
 
     // Each people's groups stay one people while a chain of short routes
     // links them (through any group's land).
@@ -1189,16 +1251,20 @@ void yearly_peoples(Ctx &x) {
     for (const Link &l : links)
         if (l.cost <= peoples::kTouchCost && group_people[static_cast<size_t>(l.a)] == group_people[static_cast<size_t>(l.b)])
             uf.join(l.a, l.b);
-    std::unordered_map<int32_t, int32_t> first_root;
-    first_root.reserve(s.peoples.size() * 2 + 8);
-    std::unordered_set<int32_t> split_peoples;
+    std::vector<int32_t> first_root(pids.size(), -1);
+    std::vector<uint8_t> split_peoples(pids.size(), 0);
+    bool any_split = false;
     for (size_t i = 0; i < n; ++i) {
-        const int32_t p = group_people[i];
+        const size_t pi = group_pidx[i];
         const int32_t root = uf.find(static_cast<int32_t>(i));
-        auto [it, inserted] = first_root.emplace(p, root);
-        if (!inserted && it->second != root) split_peoples.insert(p);
+        if (first_root[pi] < 0) {
+            first_root[pi] = root;
+        } else if (first_root[pi] != root) {
+            split_peoples[pi] = 1;
+            any_split = true;
+        }
     }
-    if (!split_peoples.empty()) {
+    if (any_split) {
         struct AdjEdge {
             int32_t to;
             double cost;
@@ -1221,8 +1287,8 @@ void yearly_peoples(Ctx &x) {
         std::vector<int32_t> sources_to_run;
         sources_to_run.reserve(n);
         for (size_t i = 0; i < n; ++i) {
+            if (!split_peoples[group_pidx[i]]) continue;
             const int32_t pi = group_people[i];
-            if (split_peoples.find(pi) == split_peoples.end()) continue;
             const int32_t eb = adj_off[i], ee = adj_off[i + 1];
             bool boundary = false;
             for (int32_t ei = eb; ei < ee; ++ei) {
@@ -1290,19 +1356,38 @@ void yearly_peoples(Ctx &x) {
 
     // Each people's heart is its biggest cluster; the others are apart, and
     // a cluster apart for a century becomes a people of its own.
-    std::map<int32_t, std::vector<int32_t>> clusters;  // root -> group indices
-    for (size_t i = 0; i < n; ++i) clusters[uf.find(static_cast<int32_t>(i))].push_back(static_cast<int32_t>(i));
-    std::map<int32_t, int32_t> heart;  // people -> root of its heart: the biggest cluster near its homeland
-    std::map<int32_t, double> heart_n;
-    for (const auto &[root, members] : clusters) {
+    struct Cluster {
+        int32_t root = -1;
+        size_t pidx = 0;
+        std::vector<int32_t> members;
+        Practice3 practice;
+    };
+    std::vector<std::pair<int32_t, int32_t>> root_groups;
+    root_groups.reserve(n);
+    for (size_t i = 0; i < n; ++i)
+        root_groups.emplace_back(uf.find(static_cast<int32_t>(i)), static_cast<int32_t>(i));
+    std::sort(root_groups.begin(), root_groups.end());
+    std::vector<Cluster> clusters;
+    for (const auto &[root, gi] : root_groups) {
+        if (clusters.empty() || clusters.back().root != root) {
+            Cluster cl;
+            cl.root = root;
+            cl.pidx = group_pidx[static_cast<size_t>(gi)];
+            clusters.push_back(std::move(cl));
+        }
+        clusters.back().members.push_back(gi);
+    }
+    std::vector<size_t> heart(pids.size(), SIZE_MAX);  // people idx -> cluster idx of its heart
+    std::vector<double> heart_n(pids.size(), 0.0);
+    for (size_t ci = 0; ci < clusters.size(); ++ci) {
+        const Cluster &cl = clusters[ci];
         double pop = 0.0;
-        for (const int32_t gi : members) pop += s.groups[gi].population;
-        const int32_t p = s.groups[members.front()].people;
+        for (const int32_t gi : cl.members) pop += s.groups[gi].population;
         // Near the homeland first; a people that has left its homeland keeps its biggest cluster.
-        const double score = pop + (near_home[members.front()] ? 1e12 : 0.0);
-        if (!heart.count(p) || score > heart_n[p]) {
-            heart[p] = root;
-            heart_n[p] = score;
+        const double score = pop + (near_home[cl.members.front()] ? 1e12 : 0.0);
+        if (heart[cl.pidx] == SIZE_MAX || score > heart_n[cl.pidx]) {
+            heart[cl.pidx] = ci;
+            heart_n[cl.pidx] = score;
         }
     }
     std::vector<std::vector<int32_t>> to_form;
@@ -1310,11 +1395,13 @@ void yearly_peoples(Ctx &x) {
     std::vector<double> apart_for;
     std::vector<std::string> drift_words;
     // Each cluster's practice, to set against its people's heart's.
-    std::map<int32_t, Practice3> practice;  // root -> practice
-    for (const auto &[root, members] : clusters) practice[root] = practice_of(x, members);
-    for (const auto &[root, members] : clusters) {
+    for (Cluster &cl : clusters) cl.practice = practice_of(x, cl.members);
+    for (size_t ci = 0; ci < clusters.size(); ++ci) {
+        const Cluster &cl = clusters[ci];
+        const auto &members = cl.members;
         const int32_t p = s.groups[members.front()].people;
-        if (heart[p] == root) {
+        const size_t hci = heart[cl.pidx];
+        if (hci == ci) {
             for (const int32_t gi : members) {
                 s.groups[gi].apart_since = -1.0;
                 s.groups[gi].diverged_since = -1.0;
@@ -1331,7 +1418,7 @@ void yearly_peoples(Ctx &x) {
             if (g.population > s.groups[lead].population) lead = gi;
         }
         // How they live now, against how their people's heart lives.
-        const int32_t differs = practice_differs(practice[root], practice[heart[p]]);
+        const int32_t differs = practice_differs(cl.practice, clusters[hci].practice);
         for (const int32_t gi : members) {
             Group &g = s.groups[gi];
             if (differs == 0) {
@@ -1347,14 +1434,14 @@ void yearly_peoples(Ctx &x) {
         // The record tells of a drift once it has lasted (a passing one isn't told).
         if (differs != 0 && drift >= 0.0 && x.now - drift >= peoples::kDriftNoticeYears &&
             x.now - since >= peoples::kDriftNoticeYears && s.groups[lead].drift_record < 0)
-            note_drift(x, members, lead, p, practice[root], practice[heart[p]], since);
+            note_drift(x, members, lead, p, cl.practice, clusters[hci].practice, since);
         if (differs == 0 || drift < 0.0 || x.now - since < peoples::kApartYears || x.now - drift < peoples::kDivergeYears ||
             pop < peoples::kMinPopulation || static_cast<int>(s.peoples.size() + to_form.size()) >= peoples::kMaxPeoples)
             continue;
         to_form.push_back(members);
         barrier_paths.push_back({});
         apart_for.push_back(x.now - since);
-        drift_words.push_back(practice_words(x, practice[root], practice[heart[p]], p));
+        drift_words.push_back(practice_words(x, cl.practice, clusters[hci].practice, p));
     }
     // The way from their people's homeland names what set them apart.
     for (size_t i = 0; i < to_form.size(); ++i) {
@@ -1373,34 +1460,55 @@ void yearly_peoples(Ctx &x) {
 
     // Each people's way of life, salt, numbers.
     for (People &p : s.peoples) {
-        std::map<int32_t, double> ways;
+        std::array<double, 5> ways{};
+        std::array<uint8_t, 5> seen_way{};
         p.population = 0.0;
         p.groups = 0;
         p.salt = false;
         for (const Group &g : s.groups) {
             if (g.people != p.id) continue;
-            ways[static_cast<int32_t>(group_life(world, g))] += g.population;
+            const int wi = static_cast<int>(group_life(world, g));
+            if (wi >= 0 && wi < 5) {
+                ways[static_cast<size_t>(wi)] += g.population;
+                seen_way[static_cast<size_t>(wi)] = 1;
+            }
             p.population += g.population;
             ++p.groups;
             p.salt = p.salt || salt_near(world, g.cell);
         }
         double most = -1.0;
-        for (const auto &[w, people_n] : ways)
-            if (people_n > most) {
-                most = people_n;
-                p.way = static_cast<LifeWay>(w);
+        for (int wi = 0; wi < 5; ++wi)
+            if (seen_way[static_cast<size_t>(wi)] && ways[static_cast<size_t>(wi)] > most) {
+                most = ways[static_cast<size_t>(wi)];
+                p.way = static_cast<LifeWay>(wi);
             }
     }
 
     // Contacts: the cheapest direct route between each pair of peoples.
-    std::map<std::pair<int32_t, int32_t>, size_t> pairs;  // the best link's index
+    struct PairCand {
+        int32_t a, b;
+        double cost;
+        size_t li;
+    };
+    std::vector<PairCand> pair_cands;
+    pair_cands.reserve(links.size());
     for (size_t li = 0; li < links.size(); ++li) {
         const Link &l = links[li];
-        int32_t pa = s.groups[l.a].people, pb = s.groups[l.b].people;
+        const int32_t pa = s.groups[l.a].people, pb = s.groups[l.b].people;
         if (pa == pb) continue;
-        const auto key = std::make_pair(std::min(pa, pb), std::max(pa, pb));
-        auto it = pairs.find(key);
-        if (it == pairs.end() || l.cost < links[it->second].cost) pairs[key] = li;
+        pair_cands.push_back({std::min(pa, pb), std::max(pa, pb), l.cost, li});
+    }
+    std::sort(pair_cands.begin(), pair_cands.end(), [](const PairCand &u, const PairCand &v) {
+        if (u.a != v.a) return u.a < v.a;
+        if (u.b != v.b) return u.b < v.b;
+        if (u.cost != v.cost) return u.cost < v.cost;
+        return u.li < v.li;
+    });
+    std::vector<std::pair<std::pair<int32_t, int32_t>, size_t>> pairs;  // the best link's index
+    pairs.reserve(pair_cands.size());
+    for (const PairCand &pc : pair_cands) {
+        if (!pairs.empty() && pairs.back().first.first == pc.a && pairs.back().first.second == pc.b) continue;
+        pairs.emplace_back(std::make_pair(pc.a, pc.b), pc.li);
     }
     for (Contact &c : s.contacts) {
         // A route no one walks any more carries nothing.

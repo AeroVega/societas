@@ -399,10 +399,10 @@ TEST_CASE("resources: a town that loses its forest adapts through the simulation
     // The village that makes the most timber.
     const Group *maker = nullptr;
     for (const Group &g : sim.society().groups)
-        if (!maker || g.econ.last.made[economy::kTimber] > maker->econ.last.made[economy::kTimber]) maker = &g;
+        if (!maker || g.econ.last->made[economy::kTimber] > maker->econ.last->made[economy::kTimber]) maker = &g;
     REQUIRE(maker != nullptr);
     const int gid = maker->id;
-    const double made_before = maker->econ.last.made[economy::kTimber];
+    const double made_before = maker->econ.last->made[economy::kTimber];
     INFO("timber made the year before: " << made_before);
     REQUIRE(made_before > 0.0);
     const Vec3 at = sim.grid().center(maker->cell);
@@ -417,7 +417,7 @@ TEST_CASE("resources: a town that loses its forest adapts through the simulation
     for (int c : plan.cells) CHECK(sim.society_world_mut().land(c).forest == doctest::Approx(0.0));
     run_years(sim, 3.0);
     const Group *after = sim.society().group(gid);
-    if (after) CHECK(after->econ.last.made[economy::kTimber] < made_before);
+    if (after) CHECK(after->econ.last->made[economy::kTimber] < made_before);
     // The editor's change is part of the record, traced to the player.
     bool told = false;
     for (const RecordEntry &e : sim.society().record) told = told || (e.kind == RecordKind::Intervention && e.title.find("orest") != std::string::npos);
@@ -462,11 +462,11 @@ TEST_CASE("the generation's jump: earned in Chronicles, free in Sandbox, 30 real
         const Group *maker = nullptr;
         for (const Group &g : ch.society().groups)
             if (ch.plan_resource(static_cast<int>(ResourceKind::Forest), -1, false, grid.center(g.cell), 0).valid &&
-                (!maker || g.econ.last.made[economy::kTimber] > maker->econ.last.made[economy::kTimber]))
+                (!maker || g.econ.last->made[economy::kTimber] > maker->econ.last->made[economy::kTimber]))
                 maker = &g;
         REQUIRE(idle >= 0);
         REQUIRE(maker);
-        REQUIRE(maker->econ.last.made[economy::kTimber] > 10.0);
+        REQUIRE(maker->econ.last->made[economy::kTimber] > 10.0);
         const Vec3 idle_at = grid.center(idle), maker_at = grid.center(maker->cell);
         ch.apply(Command::edit_resource(static_cast<int>(ResourceKind::Forest), -1, false, idle_at, 0));
         REQUIRE(ch.society().play.watches.size() == 1);
@@ -619,7 +619,7 @@ struct TimberView {
 TimberView timber_of(const Society &s, int gid) {
     TimberView v;
     if (const Group *g = s.group(gid)) {
-        v.made = g->econ.last.made[economy::kTimber];
+        v.made = g->econ.last->made[economy::kTimber];
         v.met = g->econ.timber_met;
     }
     for (const Route &r : s.routes)
@@ -652,7 +652,7 @@ TEST_CASE("resource edits on a saved world, followed (diagnostic)" * doctest::sk
     mut(sim).mana = 10000.0;
     const Group *maker = nullptr;
     for (const Group &g : sim.society().groups)
-        if (!maker || g.econ.last.made[economy::kTimber] > maker->econ.last.made[economy::kTimber]) maker = &g;
+        if (!maker || g.econ.last->made[economy::kTimber] > maker->econ.last->made[economy::kTimber]) maker = &g;
     REQUIRE(maker);
     const int gid = maker->id;
     const std::string name = maker->name.empty() ? maker->place : maker->name;
@@ -771,8 +771,8 @@ TEST_CASE("interventions judged by what they were for, on a saved world (diagnos
                 sim.society().groups.size(), want, problem, hungry, modes::kNeedFed * 100.0, short_fed, harvest, outlook);
     const Group *maker = nullptr, *hamlet = nullptr;
     for (const Group &g : sim.society().groups) {
-        if (!maker || g.econ.last.made[economy::kTimber] > maker->econ.last.made[economy::kTimber]) maker = &g;
-        if (g.population > 100 && g.population < 600 && (!hamlet || g.econ.last.made[economy::kTimber] < hamlet->econ.last.made[economy::kTimber]))
+        if (!maker || g.econ.last->made[economy::kTimber] > maker->econ.last->made[economy::kTimber]) maker = &g;
+        if (g.population > 100 && g.population < 600 && (!hamlet || g.econ.last->made[economy::kTimber] < hamlet->econ.last->made[economy::kTimber]))
             hamlet = &g;
     }
     // Weather where it answers the trouble: rain on the worst drought outlook, clear skies on the worst flood.

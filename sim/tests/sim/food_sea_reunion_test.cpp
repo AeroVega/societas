@@ -55,7 +55,7 @@ TEST_CASE("smoke-houses: a fishing place whose catch spoils works them out, and 
         Group &v = so.groups.front();
         v.way = Way::Foraging;
         v.econ.timber_met = 1.0;
-        v.econ.year.spoiled[economy::kFish] = 0.3 * v.population;
+        v.econ.year.write().spoiled[economy::kFish] = 0.3 * v.population;
     });
     REQUIRE(g.culture.knows(kSmokeHouses));
     CHECK(g.culture.uses(kSmokeHouses));

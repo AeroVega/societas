@@ -61,7 +61,7 @@ void nearly(Group &g, SocietyWorld &w, int p) {
 void stock(Group &g, int k, double share = 1.0) {
     const double need = std::max(1.0, g.population) * economy::need_of(k) * share;
     g.econ.stock[k] = std::max(g.econ.stock[k], need);
-    g.econ.last.used[k] = std::max(g.econ.last.used[k], need);
+    g.econ.last.write().used[k] = std::max(g.econ.last->used[k], need);
 }
 
 // Runs a year a season at a time, keeping the given metals to hand.

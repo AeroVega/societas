@@ -90,8 +90,8 @@ void year(Society &s, Country &c, const std::vector<Supply> &sent) {
         g.econ.stock[economy::kFiber] = in.fibre;
         g.econ.stock[economy::kWool] = 0.0;
         g.econ.stock[economy::kWares] = 0.0;
-        g.econ.last.in[economy::kIron] = in.iron;
-        g.econ.last.in[economy::kFiber] = in.fibre;
+        g.econ.last.write().in[economy::kIron] = in.iron;
+        g.econ.last.write().in[economy::kFiber] = in.fibre;
     }
     detail::yearly_industry(x);
     for (Group &g : s.groups)
@@ -211,7 +211,7 @@ TEST_CASE("phase 8: water drives forges by a stream, and engines do it where the
         t.econ.stock[economy::kTimber] = timber;
         t.econ.stock[economy::kCoal] = 0.0;
         t.econ.stock[economy::kWares] = 0.0;
-        t.econ.last.asked[economy::kWares] = 1.0e6;
+        t.econ.last.write().asked[economy::kWares] = 1.0e6;
         const double could = t.works.could;
         detail::works_season(x, t);
         return std::make_pair(static_cast<double>(t.works.steam), t.works.could - could);
@@ -474,7 +474,7 @@ TEST_CASE("phase 8: engines that go unmended stand, and burn nothing") {
         t.econ.stock[economy::kTimber] = 100000.0;
         t.econ.stock[economy::kCoal] = 0.0;
         t.econ.stock[economy::kWares] = 0.0;
-        t.econ.last.asked[economy::kWares] = 1.0e6;
+        t.econ.last.write().asked[economy::kWares] = 1.0e6;
         t.works.burned = 0.0f;
         detail::works_season(x, t);
     };

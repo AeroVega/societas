@@ -1163,9 +1163,9 @@ struct Society {
     // cell: within people::kKnownMarginKm of every place a group has lived
     // (kLived). It only grows. The player's tools reach the disc and these.
     enum : uint8_t { kKnown = 1, kLived = 2 };
-    std::vector<uint8_t> known;
+    CowVector<uint8_t> known;
     int32_t known_count = 0;              // cells marked known (derived): views key on it
-    std::vector<int32_t> known_regions;   // marked cells in each region (derived; SocietyWorld::region_of)
+    CowVector<int32_t> known_regions;     // marked cells in each region (derived; SocietyWorld::region_of)
     std::vector<int32_t> known_region_list;  // the regions with any (derived, in the order first marked)
     std::vector<WeatherEvent> events;
     int32_t next_event = 0;
@@ -1246,28 +1246,42 @@ struct Society {
         int32_t cell = -1, people = -1;
         float years = 0.0f;
     };
-    std::vector<Road> roads;
+    CowVector<Road> roads;
     struct FirstUse {
         int32_t cell = -1, people = -1;
         int16_t practice = 0;
         float years = 0.0f;
     };
-    std::vector<FirstUse> first_uses;
+    CowVector<FirstUse> first_uses;
     static constexpr size_t kMaxFirstUses = 400000;
     // The Chronicle's permanent annals (save version 59, docs/technology-web.md phase 2):
     // typed history of discoveries, spread, lapses and century-long refusals.
-    std::vector<culture::Annal> annals;
+    CowVector<culture::Annal> annals;
     static constexpr size_t kMaxAnnals = 32768;
-    // Derived, not saved: per cell, the capabilities logged there (bit per
-    // practice) and whether a road crosses it; rebuilt when the sizes differ.
-    std::vector<culture::Known> first_use_bits;
-    std::vector<uint8_t> road_at;
-    size_t first_use_bits_count = 0, road_at_count = 0;
-    // Derived, not saved: per region / people, which practices already have an arrival or refusal annal.
-    std::vector<culture::Known> annal_region_bits;
-    std::vector<culture::Known> annal_refused_bits;
-    std::vector<culture::Known> annal_people_bits;
-    size_t annals_indexed = 0;
+    // Derived, not saved: skipped on Society copies (snapshots) and rebuilt lazily if queried.
+    struct DerivedCaches {
+        std::vector<culture::Known> first_use_bits;
+        std::vector<uint8_t> road_at;
+        size_t first_use_bits_count = static_cast<size_t>(-1), road_at_count = static_cast<size_t>(-1);
+        std::vector<culture::Known> annal_region_bits;
+        std::vector<culture::Known> annal_refused_bits;
+        std::vector<culture::Known> annal_people_bits;
+        size_t annals_indexed = 0;
+        DerivedCaches() = default;
+        DerivedCaches(const DerivedCaches &) {}
+        DerivedCaches &operator=(const DerivedCaches &) {
+            first_use_bits.clear();
+            road_at.clear();
+            first_use_bits_count = road_at_count = static_cast<size_t>(-1);
+            annal_region_bits.clear();
+            annal_refused_bits.clear();
+            annal_people_bits.clear();
+            annals_indexed = 0;
+            return *this;
+        }
+        DerivedCaches(DerivedCaches &&) noexcept = default;
+        DerivedCaches &operator=(DerivedCaches &&) noexcept = default;
+    } derived;
     void save_capabilities(ByteWriter &w) const;
     bool load_capabilities(ByteReader &r, int cells);
     void save_annals(ByteWriter &w) const;

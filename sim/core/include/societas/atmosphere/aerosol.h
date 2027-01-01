@@ -71,8 +71,12 @@ private:
 
     const HexGrid *grid_ = nullptr;
     std::vector<int> rev_;
-    std::vector<float> ash_, haze_, ash_steady_;
-    std::vector<float> source_, out_rate_, out_total_;
+    std::vector<int> nb6_;
+    std::vector<uint8_t> deg_;
+    std::vector<float> ash_, haze_, ash_steady_, ash_next_;
+    std::vector<float> source_, out_rate_, out_total_, inv_denom_;
+    std::vector<float> in_coeff6_;
+    std::vector<double> lat_src_;
     double mean_ash_ = 0.0, mean_haze_ = 0.0;
     bool active_ = false;
 };

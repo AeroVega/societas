@@ -17,6 +17,7 @@
 #include "societas/sim/mobility.h"
 #include "societas/sim/wildlife.h"
 #include "societas/util/binary_io.h"
+#include "societas/util/cow.h"
 #include "societas/util/vec3.h"
 
 namespace societas {
@@ -243,125 +244,116 @@ struct Plots {
 };
 
 struct Group {
-    Plots plots;
-    mobility::Rounds rounds;  // research only, never serialized
-    dawn::Life life;  // experimental worlds only (sim/dawn.h), saved in a section of their own
+    // Hot scalars accessed across society, economy, view, and snapshot loops
+    // sit in the leading cache lines; heavy sub-structs and cold research/
+    // experimental state live at the tail (with large ledgers behind CowBox).
     int32_t id = 0;
     int32_t cell = -1;
     int32_t parent = -1;     // the group it came from (-1: the first bands)
     int32_t people = 0;      // the people it belongs to (sprint 7)
+    int32_t problem = -1;    // the problem it belongs to
+    int32_t town = -1;       // centre this named district belongs to, if any
+    int32_t rank = 0;        // SettlementLevel from Town up, or 0 (below a town: settlement_level's own score)
+    int32_t best_rank = 0;   // the highest it has reached
+    uint32_t roles = 0;      // towns::Role bits, as of the last harvest
+    int32_t site_rule = 1;
+    int32_t toward = -1;
+    int32_t raided_by = -1;  // and the people that did
+    int32_t hungry_seasons = 0;
+    int32_t well_seasons = 0;     // seasons in a row without hunger (capped)
+    int32_t year_seasons = 0;
+    int32_t uphill = -1;          // the neighbouring cell on the side they built toward
+    int32_t flood_myth = -1;      // the story that keeps them there
+    int32_t divergence = 0;       // what differs (peoples::Practice bits)
+    int32_t drift_record = -1;    // the record's entry that told of it
+    Way way = Way::Foraging;
+    // Newly farming: they keep gathering as before until their first crop is in.
+    bool first_crop = false;
+    bool renamed = false;         // the player named it
+    // Simulation Pace, path 3 (not saved; set each season, sim/aggregates.h):
+    // its region lies far from the player's view and is simulated as one.
+    bool merged = false;
+    int8_t crop = -1, herd = -1;
+    int8_t fibre = -1;            // the fibre plant a farming place sows (derived each year as crop and herd are; -1 none)
+    uint16_t tamed = 0;
+    uint16_t ills = 0;
+    std::array<uint8_t, 3> among{};
+    std::array<uint8_t, 3> ill_ago{};
+    std::array<int16_t, 10> adapt{};
+
+    double population = 0.0;
+    double stores = 0.0;          // food stored, in person-years (a year's food for one person)
+    // The outlook: food for the year ahead (1 = a year's need) and the coming
+    // harvest relative to a normal one, and what is holding it back.
+    double food_year = 1.0;
+    double ration_ahead = 1.0;    // the ration expected in the season under way (hunger comes season by season)
+    double hunger = 0.0;          // the unmet share of the last season's need
+    double ate_recent = 1.0;      // the share of their need eaten over the last year
+    double harvest_outlook = 1.0;
+    double last_harvest = 0.0;
+    double last_harvest_ratio = 1.0;
+    double fed_at_harvest = 1.0;
+    double peak = 0.0;
+    double trade_avg = 0.0;       // goods in and out a year, averaged over about kMarketYears (a market's memory)
+    double chart_food_made = 0.0;  // derived annual accumulator for per-place charts (reset at year end)
+    double chart_food_eaten = 0.0;
+    double founded_years = 0.0;
     double apart_since = -1.0;      // out of touch with the rest of its people since (-1: in touch)
     double last_pioneer_years = -1e9;  // the last time it sent pioneers far away
     double raided_years = -1e9;     // the last time raiders struck it
-    int32_t raided_by = -1;         // and the people that did
-    Way way = Way::Foraging;
-    double population = 0.0;
-    double stores = 0.0;      // food stored, in person-years (a year's food for one person)
-    double founded_years = 0.0;
     double last_split_years = -1e9;
     // Planetwide (saved in the appendix): when a crowded group that found no
     // free land near it, by a route, or across the sea looks again.
     double split_look_years = -1e9, pioneer_look_years = -1e9, voyage_look_years = -1e9;
-    std::string place;        // "the dry plain 230 km east of the homeland"
     // The year in progress.
     double grown = 0.0;           // a farming group's crop so far this year (person-years)
     double grown_natural = 0.0;   // the same without the player's weather
     double season_rain = 1.0;     // the last season's water on the land, relative to normal
     double season_river = 1.0;
     double season_warm_c = 0.0;
-    SeasonFood last_food;         // the last season's food, relative to normal
-    // The outlook: food for the year ahead (1 = a year's need) and the coming
-    // harvest relative to a normal one, and what is holding it back.
-    double food_year = 1.0;
-    double chart_food_made = 0.0;  // derived annual accumulator for per-place charts (reset at year end)
-    double chart_food_eaten = 0.0;
-    double ration_ahead = 1.0;    // the ration expected in the season under way (hunger comes season by season)
-    double harvest_outlook = 1.0;
     double outlook_dry = 0.0, outlook_flood = 0.0, outlook_cold = 0.0, outlook_crowd = 0.0;
     // This growing year's losses so far (shares of a normal crop), kept at
     // the harvest as its causes.
     double year_dry = 0.0, year_flood = 0.0, year_cold = 0.0;
     double harvest_dry = 0.0, harvest_flood = 0.0, harvest_cold = 0.0;
-    // The last harvest (person-years) and food per person then (stores after it / population).
-    double last_harvest = 0.0;
-    double last_harvest_ratio = 1.0;
-    double fed_at_harvest = 1.0;
-    double hunger = 0.0;          // the unmet share of the last season's need
-    int32_t hungry_seasons = 0;
-    int32_t well_seasons = 0;     // seasons in a row without hunger (capped)
-    double ate_recent = 1.0;      // the share of their need eaten over the last year
-    int32_t problem = -1;         // the problem it belongs to
-    // Newly farming: they keep gathering as before until their first crop is in.
-    bool first_crop = false;
     // This growing year's rain and river so far (sums of the seasons'
     // ratios), and their means at the last harvest: the causes in words.
     double year_rain = 0.0, year_river = 0.0;
     double year_rain_natural = 0.0, year_river_natural = 0.0, year_warm_natural = 0.0;
-    int32_t year_seasons = 0;
     double harvest_rain = 1.0, harvest_river = 1.0;
     // Sprint 8: a flood remembered (sim/myths.h). Where their people tell of a
     // flood on this flood ground, they keep their houses and granaries above
     // the flood line, on the valley side, and still farm the flood ground.
     double above_flood_years = -1.0;  // since when (-1: they live on the flood ground, or it isn't flood ground)
-    int32_t uphill = -1;              // the neighbouring cell on the side they built toward
-    int32_t flood_myth = -1;          // the story that keeps them there
     double kept_dry = 0.0;            // stores a flood would have soaked, kept dry, not yet told (person-years)
     // Sprint 9: out of touch with its people, a cluster's local practice
     // (how it lives, its salt, a remembered habit) may drift from theirs.
     double diverged_since = -1.0;     // its cluster's practice has differed from its people's since (-1: it doesn't)
-    int32_t divergence = 0;           // what differs (peoples::Practice bits)
-    int32_t drift_record = -1;        // the record's entry that told of it
-    // Sprint 11: its goods, its work and its accounts (sim/economy.h).
-    GroupEconomy econ;
-    Survival survival;
-    // Knowledge travels: what they know how to do, and what war and the chief ask of them (sim/culture.h).
-    GroupCulture culture;
-    civic::Place civics;  // water, works, machines and sickness (sim/civic.h, save version 69)
-    industry::Works works;  // workshops, engines and what they made (sim/industry.h, save version 70)
+    double rank_since = -1.0;     // when it reached its rank
+    double released_years = -1e9; // when it last gave up a cell
+    double rank_wane = -1.0;      // since when it has fallen short of its rank (-1: it hasn't)
+    SeasonFood last_food;         // the last season's food, relative to normal
+    wildlife::Around animals;     // Living ecology: what the wild and kept animals round it make of its food (sim/wildlife.h)
+
+    // Cold strings, footprint vector, and per-subsystem state.
+    std::string place;        // "the dry plain 230 km east of the homeland"
     // Towns and Cities (save version 30, sim/settlements.h): the place's own
     // name, kept from its founding through every change of size; the cells
     // it has grown into beyond its own, in the order taken (its footprint is
     // `cell` and these); its rank and the roles that earned it.
     std::string name;
     std::vector<int32_t> extent;  // additional worked land
-    int32_t town = -1;  // centre this named district belongs to, if any
-    int32_t rank = 0;             // SettlementLevel from Town up, or 0 (below a town: settlement_level's own score)
-    int32_t best_rank = 0;        // the highest it has reached
-    uint32_t roles = 0;           // towns::Role bits, as of the last harvest
-    double rank_since = -1.0;     // when it reached its rank
-    double released_years = -1e9; // when it last gave up a cell
-    double rank_wane = -1.0;      // since when it has fallen short of its rank (-1: it hasn't)
-    double trade_avg = 0.0;       // goods in and out a year, averaged over about kMarketYears (a market's memory)
-    bool renamed = false;         // the player named it
-    // Where in its district the place stands, worked out from the land by the views (save version 52).
-    // `site_rule` is the rule its founders followed: a place keeps it, and so its site, for as long as
-    // it stays (towns::kSiteRule for new places; 0 for places founded before version 52). `toward` is
-    // the market town's cell next door that drew them, or -1. `peak` is the most people it has held,
-    // fading over generations of decline: what its streets and empty plots remember.
-    int32_t site_rule = 1;
-    int32_t toward = -1;
-    double peak = 0.0;
-    // Living Resources (save version 36, sim/living.h): the crops and herds it
-    // holds (bit per living::kind), and the crop and herd it lives by on its
-    // own land (derived each year: -1 none). Version 37: the herd sicknesses
-    // its people have come through (a bit per herd kind). Version 38: how far
-    // each kind it holds has been bred from its wild climate, in hundredths of
-    // a degree (living::shift_of; below 0 for colder land).
-    // Version 39 (living.h, sickness by contact), a byte per herd kind (index
-    // kind - living::kFirstAnimal): years they have lived among keepers of it
-    // (their own herds, their trade, their neighbours; at most 255), and years
-    // since its sickness last went round among them (0: it goes round now).
-    uint16_t tamed = 0;
-    uint16_t ills = 0;
-    std::array<uint8_t, 3> among{};
-    std::array<uint8_t, 3> ill_ago{};
-    std::array<int16_t, 10> adapt{};
-    int8_t crop = -1, herd = -1;
-    wildlife::Around animals;  // Living ecology: what the wild and kept animals round it make of its food (sim/wildlife.h)
-    int8_t fibre = -1;  // the fibre plant a farming place sows (derived each year as crop and herd are; -1 none)
-    // Simulation Pace, path 3 (not saved; set each season, sim/aggregates.h):
-    // its region lies far from the player's view and is simulated as one.
-    bool merged = false;
+    civic::Place civics;          // water, works, machines and sickness (sim/civic.h, save version 69)
+    industry::Works works;        // workshops, engines and what they made (sim/industry.h, save version 70)
+    Survival survival;
+    // Sprint 11: its goods, its work and its accounts (sim/economy.h).
+    GroupEconomy econ;
+    // Knowledge travels: what they know how to do, and what war and the chief ask of them (sim/culture.h).
+    GroupCulture culture;
+    Plots plots;
+    // Lazy CoW: stays null (no heap allocation) in ordinary games without rounds or Dawn rules.
+    CowBox<mobility::Rounds> rounds;  // research only, never serialized
+    CowBox<dawn::Life> life;          // experimental worlds only (sim/dawn.h), saved in a section of their own
     int footprint() const { return 1 + static_cast<int>(extent.size()); }
     bool above_flood() const { return above_flood_years >= 0.0; }
     void save(ByteWriter &w) const;

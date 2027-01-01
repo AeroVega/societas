@@ -525,6 +525,33 @@ TectonicField derive_field(const TectonicState &s, double radius_km, uint64_t se
         }
     }
     // Plumes: a shield where the plume is, and older, lower ones downstream of the plate's motion.
+    std::vector<uint32_t> bfs_stamp(static_cast<size_t>(n), 0);
+    uint32_t bfs_gen = 0;
+    std::vector<int32_t> bfs_queue;
+    bfs_queue.reserve(128);
+    auto for_each_within = [&](const Vec3 &pos, double cos_reach, auto &&fn) {
+        const int start = g.cell_at(pos);
+        ++bfs_gen;
+        if (bfs_gen == 0) {
+            std::fill(bfs_stamp.begin(), bfs_stamp.end(), 0);
+            bfs_gen = 1;
+        }
+        bfs_queue.assign(1, start);
+        bfs_stamp[static_cast<size_t>(start)] = bfs_gen;
+        for (size_t qi = 0; qi < bfs_queue.size(); ++qi) {
+            const int c = bfs_queue[qi];
+            const double dd = dot(g.center(c), pos);
+            if (dd < cos_reach && qi > 0) continue;
+            if (dd >= cos_reach) fn(c, dd);
+            for (int e = g.neighbor_begin(c); e < g.neighbor_end(c); ++e) {
+                const int nb = g.neighbor(e);
+                if (bfs_stamp[static_cast<size_t>(nb)] != bfs_gen && dot(g.center(nb), pos) >= cos_reach) {
+                    bfs_stamp[static_cast<size_t>(nb)] = bfs_gen;
+                    bfs_queue.push_back(nb);
+                }
+            }
+        }
+    };
     for (const Hotspot &hs : s.hotspots) {
         const int at_cell = g.cell_at(hs.at);
         const Plate &p = s.plates[s.plate[at_cell]];
@@ -538,12 +565,10 @@ TectonicField derive_field(const TectonicState &s, double radius_km, uint64_t se
             }
             const double height = kHotspotM * std::pow(kHotspotFade, k);
             const double reach = std::cos(std::min(kPi, 3.0 * kHotspotWidthKm / radius_km));
-            for (int c = 0; c < n; ++c) {
-                const double dd = dot(g.center(c), pos);
-                if (dd < reach) continue;
+            for_each_within(pos, reach, [&](int c, double dd) {
                 const double d = std::acos(std::clamp(dd, -1.0, 1.0)) * radius_km;
                 pull_up(c, gauss(d, 0.0, kHotspotWidthKm), height, kUpliftMPerMyr * (k == 0 ? 1.0 : 0.6));
-            }
+            });
         }
     }
     // Volcanoes: along the overriding side of a subduction edge, in rifts, and over each plume.
@@ -621,13 +646,11 @@ TectonicField derive_field(const TectonicState &s, double radius_km, uint64_t se
         const double reach = std::cos(std::min(kPi, std::max(kVolcanoReachKm, kSoilReachKm) / radius_km));
         const double vk = v.kind == VolcanoKind::Arc ? 1.0 : v.kind == VolcanoKind::Rift ? 0.75 : 0.6;
         const double sk = v.kind == VolcanoKind::Rift ? 0.8 : 1.0;
-        for (int c = 0; c < n; ++c) {
-            const double dd = dot(g.center(c), v.at);
-            if (dd < reach) continue;
+        for_each_within(v.at, reach, [&](int c, double dd) {
             const double d = std::acos(std::clamp(dd, -1.0, 1.0)) * radius_km;
             f.volcanic[c] = std::max(f.volcanic[c], static_cast<float>(vk * std::max(0.0, 1.0 - d / kVolcanoReachKm)));
             f.soil[c] = std::max(f.soil[c], static_cast<float>(sk * std::max(0.0, 1.0 - d / kSoilReachKm)));
-        }
+        });
     }
     // Faults: each boundary cut into segments, counted once (from the lower plate's side).
     {
@@ -638,6 +661,21 @@ TectonicField derive_field(const TectonicState &s, double radius_km, uint64_t se
             order.push_back({unit_hash(seed ^ (0xFA17ull << 32) ^ static_cast<uint64_t>(c)), c});
         }
         std::sort(order.begin(), order.end());
+        // Group boundary cells by (plate, across) preserving exact `order` sequence inside each bucket.
+        std::vector<uint64_t> bucket_keys;
+        std::vector<std::vector<int32_t>> buckets;
+        auto bucket_of = [&](int32_t p, int32_t q) -> std::vector<int32_t> & {
+            const uint64_t key = (static_cast<uint64_t>(static_cast<uint32_t>(p)) << 32) | static_cast<uint32_t>(q);
+            for (size_t bi = 0; bi < bucket_keys.size(); ++bi)
+                if (bucket_keys[bi] == key) return buckets[bi];
+            bucket_keys.push_back(key);
+            buckets.emplace_back();
+            return buckets.back();
+        };
+        for (const auto &[o, c] : order) {
+            (void)o;
+            bucket_of(s.plate[c], f.across[c]).push_back(c);
+        }
         std::vector<uint8_t> taken(n, 0);
         const double half = std::cos(std::min(kPi, 0.5 * kSegmentKm / radius_km));
         for (const auto &[o, start] : order) {
@@ -647,9 +685,9 @@ TectonicField derive_field(const TectonicState &s, double radius_km, uint64_t se
             std::array<int, kBoundaryKinds> votes{};
             Vec3 sum{0.0, 0.0, 0.0};
             double rate = 0.0;
-            for (const auto &[o2, c] : order) {
-                (void)o2;
-                if (taken[c] || s.plate[c] != s.plate[start] || f.across[c] != f.across[start]) continue;
+            const auto &bcells = bucket_of(s.plate[start], f.across[start]);
+            for (const int32_t c : bcells) {
+                if (taken[c]) continue;
                 if (dot(g.center(c), g.center(start)) < half) continue;
                 taken[c] = 1;
                 fl.cells.push_back(c);

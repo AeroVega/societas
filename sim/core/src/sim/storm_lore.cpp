@@ -569,7 +569,7 @@ void apply(Ctx &x, const storm_lore::Due &due, ApplyCache &cache) {
     if (ex.surge > 0.0 && d.severity > 0.02) {
         const double drift = 0.02 * d.severity * n;
         g->econ.stock[economy::kTimber] += drift;
-        g->econ.year.made[economy::kTimber] += drift;
+        g->econ.year.write().made[economy::kTimber] += drift;
     }
     double dead = std::min(n * d.deaths, std::max(0.0, n - people::kMinGroup));
     if (dead > 0.0) {

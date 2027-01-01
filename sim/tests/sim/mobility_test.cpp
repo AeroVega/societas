@@ -111,7 +111,7 @@ TEST_CASE("research: with rounds alone a band lives on without a village, and be
             CHECK(std::all_of(m.parted.begin(), m.parted.end(), [](int32_t v) { return v == 0; }));
             if (!rounds) {
                 CHECK(m.people_years[2] == 0.0);
-                for (const Group &g : a.s.groups) CHECK(g.rounds.choice == Choice::None);
+                for (const Group &g : a.s.groups) CHECK(g.rounds->choice == Choice::None);
             } else if (contrast) {
                 CHECK(m.returns >= 10);
                 CHECK(m.people_years[2] > m.people_years[1]);  // mostly in camps they had left standing
@@ -141,7 +141,7 @@ TEST_CASE("research: a camp is remembered with its building, which decays, and i
     detail::reach_camp(g, 10.5);
     CHECK(g.survival.home == Home::Camp);
     CHECK(g.survival.wintered);
-    CHECK(g.rounds.returned);
+    CHECK(g.rounds->returned);
     CHECK(g.survival.work == doctest::Approx(0.3 * std::sqrt(kCampKeeps)));
 }
 
@@ -170,7 +170,7 @@ TEST_CASE("research: with fission alone a band parts in two, and people, food an
             CHECK(d.tamed == from.tamed);
             CHECK(d.survival.home == Home::Band);
             CHECK(d.cell != from.cell);
-            CHECK(from.rounds.choice == Choice::None);
+            CHECK(from.rounds->choice == Choice::None);
             detail::part_bands(x);  // a year later: ten between partings
             CHECK(b.s.groups.size() == 2);
         }
@@ -251,8 +251,8 @@ TEST_CASE("research: rounds and fission go with the game's own bars only, and a 
         CHECK_FALSE(now.mobility.on);
         CHECK(now.mobility.people_years[1] == 0.0);
         for (const Group &g : sim.society().groups) {
-            CHECK(g.rounds.choice == Choice::None);
-            CHECK(g.rounds.camps[0].cell < 0);
+            CHECK(g.rounds->choice == Choice::None);
+            CHECK(g.rounds->camps[0].cell < 0);
         }
     };
     plain();

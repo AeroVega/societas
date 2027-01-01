@@ -66,7 +66,7 @@ void show_works(Simulation &sim, double t, const std::vector<int32_t> &watched) 
                     id, name_of(*g).c_str(), g->population, w.rooms, w.hands, w.made_last,
                     w.recipe == industry::Recipe::Iron ? "iron" : w.recipe == industry::Recipe::Cloth ? "cloth" : "-",
                     static_cast<int>(w.drive), industry::idle_words(w.idle), w.engines, w.steam, static_cast<int>(w.line), iron_in, from.c_str(),
-                    g->econ.last.made[economy::kIron], wares_out);
+                    g->econ.last->made[economy::kIron], wares_out);
         {
             SocietyWorld &sw = sim.society_world_mut();
             int finds = 0;
@@ -119,13 +119,13 @@ TEST_CASE("industry history: a network followed through time (diagnostic)" * doc
     int bed = -1;
     double best = 0.0;
     for (const Group &g : s.groups) {
-        if (g.survival.mobile() || g.way != Way::Farming || g.econ.last.made[economy::kIron] <= 0.0) continue;
+        if (g.survival.mobile() || g.way != Way::Farming || g.econ.last->made[economy::kIron] <= 0.0) continue;
         for (const int c : grid_near(g.cell)) {
             const auto o = world.outcrop(c);
             if (o.good != economy::kIron || o.cover > 55.0 || o.reserve <= 20000.0) continue;
             for (const TradeLink &l : s.links) {
                 const Group *other = l.a == g.id ? s.group(l.b) : l.b == g.id ? s.group(l.a) : nullptr;
-                if (!other || other->way != Way::Farming || other->survival.mobile() || other->econ.last.made[economy::kIron] > 0.0) continue;
+                if (!other || other->way != Way::Farming || other->survival.mobile() || other->econ.last->made[economy::kIron] > 0.0) continue;
                 const double pair = other->population + 0.001 * g.population;  // (the biggest town that digs none)
                 if (pair > best) mine = g.id, town = other->id, bed = c, best = pair;
             }

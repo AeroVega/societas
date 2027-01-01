@@ -363,8 +363,8 @@ TEST_CASE("wonders: a people beside one comes to its own way with it, and lives 
                 if (!now) break;
                 now->cell = r->heart;  // (a band would move on; this test asks what the land gives those who stay)
                 now->population = 260.0;
-                made_glass += now->econ.flow.season_made[economy::kGlasswood];
-                const double q = now->econ.flow.season_made[economy::kSalt];
+                made_glass += now->econ.flow->season_made[economy::kGlasswood];
+                const double q = now->econ.flow->season_made[economy::kSalt];
                 made_salt += q;
                 (wonders::flood(s->society_world(), r->heart, 0.25 * ((m.season_of_year() + 3) % 4) + 0.125) > 0.5 ? wet : dry) += q;
             }
@@ -557,7 +557,7 @@ TEST_CASE("wonders: a history left to itself (diagnostic)" * doctest::skip()) {
             named = named || !t.name.empty();
         }
         double glass = 0.0;
-        for (const auto &g : soc.groups) glass += g.econ.last.made[economy::kGlasswood];
+        for (const auto &g : soc.groups) glass += g.econ.last->made[economy::kGlasswood];
         std::printf(" glass %.2f | beasts", glass);
         for (const auto &p : soc.legends.populations) std::printf(" %s:%zu", legends::rules(p.kind).id, p.beasts.size());
         std::printf("\n");

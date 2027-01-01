@@ -5,6 +5,7 @@
 #include <vector>
 
 #include "societas/util/binary_io.h"
+#include "societas/util/cow.h"
 
 namespace societas {
 
@@ -188,7 +189,7 @@ struct GroupEconomy {
     // Stocks. The food kinds sum to the village's food store (Group::stores).
     std::array<double, economy::kKinds> stock{};
     std::array<double, economy::kKinds> grown{};  // the crop in the field, by kind (farming)
-    GoodsLedger year, last;           // this year so far, and the last full year (to the harvest)
+    CowBox<GoodsLedger> year, last;   // this year so far, and the last full year (to the harvest)
     double craft = 0.0;               // share of hands on the specialty, from food work
     int32_t specialty = -1;           // the good their land makes best (-1: none)
     double food_in = 0.0;             // food that came by trade a year, smoothed (person-years)
@@ -201,7 +202,7 @@ struct GroupEconomy {
     bool hungry_year = false;         // hungry in a season this year
     int32_t record = -1;              // the record's entry that told of their specialising
     uint32_t buys = 0;                // goods (bit per good) they leave to trade: an open route brings a good share of what they use
-    TownFlow flow;
+    CowBox<TownFlow> flow;
     void save(ByteWriter &w) const;
     bool load(ByteReader &r);
 };

@@ -61,7 +61,8 @@ var _sun_material: ShaderMaterial
 var _tex_a: ImageTexture
 var _tex_b: ImageTexture
 var _tex_c: ImageTexture
-var _tex_d: ImageTexture
+var _tex_d: Texture2D
+var _season_easer: SeasonEaserRD
 var _tex_e: ImageTexture
 var _e_key := -1              # texture E's key as last uploaded (0: it changes every snapshot)
 var _air_tex_on := true       # false when data_e has zero ash/haze/steam (e_key != 0)
@@ -477,17 +478,26 @@ func update_data(sim: RefCounted, state: Dictionary) -> void:
 		var img_a := Image.create_from_data(w, h, false, Image.FORMAT_RGBAH, sim.get_texture_a())
 		var img_b := Image.create_from_data(w, h, false, Image.FORMAT_RGBAH, sim.get_texture_b())
 		var img_c := Image.create_from_data(w, h, false, Image.FORMAT_RGBAH, sim.get_texture_c())
-		var img_d := Image.create_from_data(w, h, false, Image.FORMAT_RGBAH, sim.get_texture_d())
 		var img_e := Image.create_from_data(w, h, false, Image.FORMAT_RGBA8, sim.get_texture_e())
 		var img_f := Image.create_from_data(w, h, false, Image.FORMAT_RGBA8, sim.get_texture_f())
 		_img_c = img_c
 		_tex_a = ImageTexture.create_from_image(img_a)
 		_tex_b = ImageTexture.create_from_image(img_b)
 		_tex_c = ImageTexture.create_from_image(img_c)
-		_tex_d = ImageTexture.create_from_image(img_d)
 		_tex_e = ImageTexture.create_from_image(img_e)
 		_tex_f = ImageTexture.create_from_image(img_f)
 		_tex_size = Vector2i(w, h)
+		if _season_easer == null:
+			_season_easer = SeasonEaserRD.new()
+			_season_easer.try_init()
+		var active_cells: int = mini(w * h, int(state.get("cell_count", w * h)))
+		var grid_gen: int = int(state.get("grid_generation", -1))
+		if _season_easer.is_active():
+			_season_easer.update(sim.get_texture_a(), sim.get_texture_d(), w, h, active_cells, grid_gen, false)
+			_tex_d = _season_easer.texture()
+		else:
+			var img_d := Image.create_from_data(w, h, false, Image.FORMAT_RGBAH, sim.get_texture_d())
+			_tex_d = ImageTexture.create_from_image(img_d)
 		for m in [_smooth_material, _smooth_solid_material, _cells_material, _cloud_material] + _extra:
 			m.set_shader_parameter("data_a", _tex_a)
 			m.set_shader_parameter("data_b", _tex_b)
@@ -497,7 +507,8 @@ func update_data(sim: RefCounted, state: Dictionary) -> void:
 			m.set_shader_parameter("data_f", _tex_f)
 			m.set_shader_parameter("tex_width", w)
 			m.set_shader_parameter("arrival_per_myr", SimCore.society_rules()["arrival_per_myr"])
-		sim.sync_gpu_textures(_tex_a, _tex_b, _tex_c, _tex_d, _tex_e, _tex_f, 8)   # with its cloud cover packed (clouds.gdshader)
+		if not _season_easer.is_active():
+			sim.sync_gpu_textures(_tex_a, _tex_b, _tex_c, _tex_d, _tex_e, _tex_f, 8)   # with its cloud cover packed (clouds.gdshader)
 	else:
 		# Zero-allocation native C++ update into persistent staging Images -> ImageTexture.update().
 		# While time runs, throttle dynamic rain/ash keys (key == 0) and stagger multi-channel
@@ -552,7 +563,16 @@ func update_data(sim: RefCounted, state: Dictionary) -> void:
 		if fresh_d and locked_now:
 			mask |= 64   # the clouds and the snow ease from the last season's to this one's
 		if mask != 0:
-			sim.sync_gpu_textures(_tex_a, _tex_b, _tex_c, _tex_d, _tex_e, _tex_f, mask)
+			if (mask & 8) != 0 and _season_easer != null and _season_easer.is_active():
+				var cpu_mask := mask & ~8
+				if cpu_mask != 0:
+					sim.sync_gpu_textures(_tex_a, _tex_b, _tex_c, null, _tex_e, _tex_f, cpu_mask)
+				var raw_a: PackedByteArray = sim.get_texture_a() if (mask & 1) != 0 else PackedByteArray()
+				var active_cells: int = mini(w * h, int(state.get("cell_count", w * h)))
+				var grid_gen: int = int(state.get("grid_generation", -1))
+				_season_easer.update(raw_a, sim.get_texture_d(), w, h, active_cells, grid_gen, (mask & 64) != 0)
+			else:
+				sim.sync_gpu_textures(_tex_a, _tex_b, _tex_c, _tex_d, _tex_e, _tex_f, mask)
 			_show_seasons()
 		ad_uploads += 1 if fresh_ad else 0
 
@@ -763,6 +783,9 @@ func marks_ready() -> bool:
 
 func _exit_tree() -> void:
 	_drop_marks()
+	if _season_easer != null:
+		_season_easer.dispose()
+		_season_easer = null
 
 
 # A map view's name, the planet's layers and the society views alike.
@@ -1486,11 +1509,12 @@ var _snow_behind := 0.0    # and u_snow_behind
 
 # How far the sky and the snow have gone over to the season's (SimCore::ease_seasons).
 func _show_seasons() -> void:
-	var clouds: float = _sim.clouds_shown() if _sim != null else 1.0
+	var use_rd := _season_easer != null and _season_easer.is_active()
+	var clouds: float = _season_easer.clouds_shown() if use_rd else (_sim.clouds_shown() if _sim != null else 1.0)
 	if clouds != _clouds_shown:
 		_clouds_shown = clouds
 		_cloud_material.set_shader_parameter("cover_shown", clouds)
-	var behind: float = 1.0 - _sim.snow_shown() if _sim != null else 0.0
+	var behind: float = 1.0 - (_season_easer.snow_shown() if use_rd else (_sim.snow_shown() if _sim != null else 1.0))
 	if behind != _snow_behind:
 		_snow_behind = behind
 		RenderingServer.global_shader_parameter_set("u_snow_behind", behind)

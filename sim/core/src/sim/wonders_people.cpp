@@ -111,7 +111,7 @@ void yearly_wonders(Ctx &x) {
         const double care = t && t->stance == Stance::Kept ? kSpared : 1.0;
         double wear = g.population * (r->kind == kMirrorBasin ? kPannedKm2 : kClearedKm2) * care;
         // What is felled stays bare for as long as the forest takes to come back over it.
-        if (r->kind == kGlasswood) wear += g.econ.last.made[economy::kGlasswood] * kCutKm2 * rules(r->kind).grow_years;
+        if (r->kind == kGlasswood) wear += g.econ.last->made[economy::kGlasswood] * kCutKm2 * rules(r->kind).grow_years;
         for (const auto &[c, a] : ground) taken[c] += wear / km2;
     }
     std::vector<std::pair<int32_t, float>> list;

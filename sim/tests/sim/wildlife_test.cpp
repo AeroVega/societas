@@ -207,14 +207,14 @@ struct Wild {
     void take(std::initializer_list<const char *> ids) {
         for (const char *id : ids)
             for (size_t e = 0; e < st.n.size(); ++e)
-                if (st.table->who[e] == wl::species_by_id(id)) st.n[e] = 0.0f;
+                if (st.table->who[e] == wl::species_by_id(id)) st.n.mut()[e] = 0.0f;
     }
     // Enough of them everywhere they could live, whatever this world's own history gave it.
     void bring(std::initializer_list<const char *> ids) {
         for (const char *id : ids)
             for (size_t e = 0; e < st.n.size(); ++e)
                 if (st.table->who[e] == wl::species_by_id(id)) {
-                    st.n[e] = 0.5f * st.table->cap[e];
+                    st.n.mut()[e] = 0.5f * st.table->cap[e];
                     st.arose[st.table->who[e]] = 1;
                 }
     }
@@ -391,7 +391,7 @@ TEST_CASE("wildlife: a kind wiped out of a region comes back from next door; gon
     for (size_t e = 0; e < w.st.n.size(); ++e)
         if (t.who[e] == s && angle_between(t.grid->center(t.home[e]), t.grid->center(t.home[heart])) * Land::R < 260.0) {
             had += w.st.n[e];
-            w.st.n[e] = 0.0f;
+            w.st.n.mut()[e] = 0.0f;
             emptied.push_back(e);
         }
     REQUIRE(emptied.size() >= 7);

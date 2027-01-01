@@ -14,9 +14,9 @@ bool connected(const Route &r, int a, int b) {
 bool timber(Group &g, double amount) {
     auto &stock = g.econ.stock[economy::kTimber];
     if (stock < amount) return false;
-    g.econ.flow.imported_stock[economy::kTimber] *= (stock - amount) / stock;
+    g.econ.flow.write().imported_stock[economy::kTimber] *= (stock - amount) / stock;
     stock -= amount;
-    g.econ.year.used[economy::kTimber] += amount;
+    g.econ.year.write().used[economy::kTimber] += amount;
     return true;
 }
 
@@ -193,10 +193,10 @@ bool Society::season_craft(AcumenProject &p, SocietyWorld &world, double now, bo
             g->stores - grain < 0.75 * g->population || other->stores - grain < 0.75 * other->population) return cancel(p.b);
         for (Group *d : {g, other}) {
             double &stock = d->econ.stock[economy::kGrain];
-            d->econ.flow.imported_stock[economy::kGrain] *= (stock - grain) / stock;
+            d->econ.flow.write().imported_stock[economy::kGrain] *= (stock - grain) / stock;
             stock -= grain;
             d->stores -= grain;
-            d->econ.year.used[economy::kGrain] += grain;
+            d->econ.year.write().used[economy::kGrain] += grain;
         }
         detail::Ctx x{*this, world, *species, {}, now};
         detail::tame(x, *other, a, false, nullptr, g->adapt[a]);

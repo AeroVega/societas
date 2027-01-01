@@ -99,7 +99,7 @@ TEST_CASE("trouble alone sets the pace: no push, no work, however long; and the 
     int found[2] = {-1, -1};
     for (int y = 0; y < 400; ++y) {
         for (int i = 0; i < 2; ++i) {
-            s.groups[i].econ.year.spoiled[economy::kWild] = s.groups[i].population;  // a full year's push toward pottery
+            s.groups[i].econ.year.write().spoiled[economy::kWild] = s.groups[i].population;  // a full year's push toward pottery
             s.groups[i].econ.fiber_met = 1.0;
         }
         culture_year(s, w, sp);
@@ -296,7 +296,7 @@ TEST_CASE("annals permanently record why a discovery happened, what it rested on
     // 1. Work out pottery at group 0 -> records WorkedOut annal with route & cause signals.
     s.groups[0].econ.timber_met = 1.0;
     for (int y = 0; y < 400 && !s.groups[0].culture.knows(kPottery); ++y) {
-        s.groups[0].econ.year.spoiled[economy::kWild] = s.groups[0].population;
+        s.groups[0].econ.year.write().spoiled[economy::kWild] = s.groups[0].population;
         culture_year(s, w, sp);
     }
     REQUIRE(s.groups[0].culture.knows(kPottery));
@@ -315,7 +315,7 @@ TEST_CASE("annals permanently record why a discovery happened, what it rested on
     s.groups[0].culture.use[kPottery] = 1.0f;
     for (int y = 0; y < 900 && !s.groups[0].culture.knows(kCopperWork); ++y) {
         s.groups[0].econ.timber_met = 1.0;
-        s.groups[0].econ.last.used[economy::kCopper] = s.groups[0].population;
+        s.groups[0].econ.last.write().used[economy::kCopper] = s.groups[0].population;
         culture_year(s, w, sp);
     }
     REQUIRE(s.groups[0].culture.knows(kCopperWork));
@@ -698,10 +698,10 @@ TEST_CASE("phase 4: tin alloys with copper for bronze and v53 saves still load w
     g.culture.use[kPottery] = 1.0f;
     g.culture.use[kCopperWork] = 1.0f;
     g.culture.work[kBronze] = 5000.0f;  // nearly worked out
-    g.econ.year.used[economy::kCopper] = g.population * economy::need_of(economy::kCopper);
-    g.econ.last.used[economy::kCopper] = g.econ.year.used[economy::kCopper];
-    g.econ.year.used[economy::kTin] = g.population * economy::need_of(economy::kTin);
-    g.econ.last.used[economy::kTin] = g.econ.year.used[economy::kTin];
+    g.econ.year.write().used[economy::kCopper] = g.population * economy::need_of(economy::kCopper);
+    g.econ.last.write().used[economy::kCopper] = g.econ.year->used[economy::kCopper];
+    g.econ.year.write().used[economy::kTin] = g.population * economy::need_of(economy::kTin);
+    g.econ.last.write().used[economy::kTin] = g.econ.year->used[economy::kTin];
     detail::Ctx x{s, w, sp, {}, 10.0};
     detail::yearly_culture(x);
     CHECK(g.culture.knows(kBronze));

@@ -81,15 +81,15 @@ double round_food(const Group &g, const LandYield &y, const SeasonWeather &w, in
 
 double fresh_ground(const Group &g, const LandYield &y, int cell, double now) {
     double used = 0.0;
-    if (cell == g.cell) used = g.rounds.used;
-    else if (const KnownCamp *c = g.rounds.at(cell)) used = c->used * std::max(0.0, 1.0 - (now - c->left));
+    if (cell == g.cell) used = g.rounds->used;
+    else if (const KnownCamp *c = g.rounds->at(cell)) used = c->used * std::max(0.0, 1.0 - (now - c->left));
     return std::max(0.0, y.area_km2 / kDiscKm2 - used);
 }
 
 double shores_of(const LandYield &y) { return std::max(1.0, y.area_km2 / kWaterKm2); }
 
 void use_ground(Group &g, int camps) {
-    g.rounds.used = g.rounds.used * (1.0 - 1.0 / kFreshSeasons) + camps;  // a year's growth comes back over the year
+    g.rounds.write().used = g.rounds->used * (1.0 - 1.0 / kFreshSeasons) + camps;  // a year's growth comes back over the year
 }
 
 Choice weigh_settling(Ctx &x, const Group &g, int next) {
@@ -132,7 +132,7 @@ Choice weigh_settling(Ctx &x, const Group &g, int next) {
 }
 
 void leave_camp(Group &g, double now) {
-    Rounds &r = g.rounds;
+    Rounds &r = g.rounds.write();
     r.choice = Choice::None;
     r.returned = false;
     const double used = r.used;
@@ -149,20 +149,20 @@ void leave_camp(Group &g, double now) {
 }
 
 double camp_standing(const Group &g, int cell, double now) {
-    const KnownCamp *c = g.rounds.at(cell);
+    const KnownCamp *c = g.rounds->at(cell);
     if (!c) return 0.0;
     const double work = c->work * std::pow(kCampKeeps, std::max(0.0, now - c->left));
     return work >= kCampGone ? work : 0.0;
 }
 
 void reach_camp(Group &g, double now) {
-    if (const KnownCamp *c = g.rounds.at(g.cell)) g.rounds.used = c->used * std::max(0.0, 1.0 - (now - c->left));
+    if (const KnownCamp *c = g.rounds->at(g.cell)) g.rounds.write().used = c->used * std::max(0.0, 1.0 - (now - c->left));
     const double work = camp_standing(g, g.cell, now);
     if (work <= 0.0) return;
     g.survival.home = Home::Camp;
     g.survival.work = work;
-    g.survival.wintered = g.rounds.at(g.cell)->wintered;
-    g.rounds.returned = true;
+    g.survival.wintered = g.rounds->at(g.cell)->wintered;
+    g.rounds.write().returned = true;
 }
 
 void part_bands(Ctx &x) {
@@ -180,7 +180,7 @@ void part_bands(Ctx &x) {
         if (!g.survival.mobile() || g.merged || !(g.population > 0.0)) continue;
         const double n = g.population, leaving = n * kDaughterShare;
         if (leaving < kLeastBand || n - leaving < kLeastBand) { tell(Part::Few); continue; }
-        if (x.now - g.rounds.parted_years < people::kSplitCooldownYears || x.now < g.rounds.look_years) { tell(Part::Cooling); continue; }
+        if (x.now - g.rounds->parted_years < people::kSplitCooldownYears || x.now < g.rounds->look_years) { tell(Part::Cooling); continue; }
         const bool herds = g.way == Way::Herding;
         const LandYield &home = world.land(g.cell);
         const double here = strain(home, n, herds);
@@ -210,7 +210,7 @@ void part_bands(Ctx &x) {
             }
         }
         if (best < 0) {
-            g.rounds.look_years = x.now + kLookAgain;
+            g.rounds.write().look_years = x.now + kLookAgain;
             tell(feeds ? Part::NoBetter : free ? Part::Poor : ground ? Part::Taken : Part::Unreachable);
             // Land they could have lived on, in sight of the engine's near shore and off their own landmass.
             if (ledger.on) {
@@ -240,9 +240,9 @@ void part_bands(Ctx &x) {
         if (d.stores > most) {
             Group &from = s.groups[i];
             const double share = (d.stores - most) / d.stores, back = d.stores * share;
-            const auto start = from.econ.flow.season_start_stock;
+            const auto start = from.econ.flow->season_start_stock;
             econ_split(d, from, share);
-            from.econ.flow.season_start_stock = start;
+            from.econ.flow.write().season_start_stock = start;
             d.stores -= back;
             from.stores += back;
         }
@@ -251,7 +251,7 @@ void part_bands(Ctx &x) {
             ledger.sea_parted += sea;
             ledger.daughters.push_back(d.id);
         }
-        d.rounds.parted_years = s.groups[i].rounds.parted_years = x.now;
+        d.rounds.write().parted_years = s.groups[i].rounds.write().parted_years = x.now;
         const Group copy = d;
         firsts_for(x, copy);
     }
@@ -263,7 +263,7 @@ void watch_season(const Society &s, SocietyWorld &world) {
     for (Ledger::Visit &v : m.visits) v.here = false;
     for (const Group &g : s.groups) {
         if (!(g.population > 0.0) || g.cell < 0) continue;
-        const size_t home = g.survival.home == Home::Band ? 0 : g.survival.home == Home::Village ? 3 : g.rounds.returned ? 2 : 1;
+        const size_t home = g.survival.home == Home::Band ? 0 : g.survival.home == Home::Village ? 3 : g.rounds->returned ? 2 : 1;
         m.people_years[home] += 0.25 * g.population;
         m.visits[static_cast<size_t>(world.region_of(g.cell))].here = true;
     }

@@ -62,10 +62,10 @@ std::string audit(const Society &s, SocietyWorld &world, double year) {
     std::string out;
     for (const Group &g : s.groups) {
         if (g.population <= 0.0 || g.merged) continue;
-        const dawn::Life &l = g.life;
+        const dawn::Life &l = g.life.read();
         double camps = 0.0, used = 0.0, spoiled = 0.0, bond = 0.0;
         for (const float c : l.work.camps) camps += c;
-        const GoodsLedger &b = g.econ.last;
+        const GoodsLedger &b = g.econ.last.read();
         for (int k = 0; k < kKinds; ++k)
             if (is_food(k)) {
                 used += b.used[static_cast<size_t>(k)];

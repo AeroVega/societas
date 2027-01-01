@@ -434,9 +434,9 @@ TEST_CASE("salt readings distinguish local access, empty stores and trade from a
     CHECK_FALSE(plan_resource(s, w, ResourceKind::Salt, -1, true, l.grid->center(c), 0, 0, yard, 0).valid);
     constexpr int salt = economy::kSalt;
     supplier.econ.stock[salt] = 4.0;
-    supplier.econ.flow.season_made[salt] = 10.0;
-    supplier.econ.flow.season_river_out[salt] = 2.0;
-    supplier.econ.flow.season_used[salt] = 3.0;
+    supplier.econ.flow.write().season_made[salt] = 10.0;
+    supplier.econ.flow.write().season_river_out[salt] = 2.0;
+    supplier.econ.flow.write().season_used[salt] = 3.0;
     Route trail;
     trail.from = yard;
     trail.to = buyer;

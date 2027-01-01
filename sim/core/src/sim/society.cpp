@@ -13,8 +13,6 @@
 #include <cstdio>
 #include <limits>
 #include <queue>
-#include <set>
-#include <unordered_map>
 
 #include "societas/util/check.h"
 #include "societas/util/half.h"
@@ -586,7 +584,7 @@ FoodExposure food_exposure(const Society &s, const Group &g, double ordinary_foo
     out.trade_food = std::max(0.0, g.econ.food_in + g.econ.transit);
     out.ordinary_total = out.ordinary_food + out.trade_food;
     out.stores_years = g.population > 0.0 ? g.stores / g.population : 0.0;
-    std::unordered_map<int32_t, double> downwind_by_group;
+    std::vector<std::pair<int32_t, double>> downwind_by_group;
     for (const WeatherTrace &t : s.weather_traces) {
         double local_here = 0.0;
         for (const auto &c : t.changes) {
@@ -597,10 +595,19 @@ FoodExposure food_exposure(const Society &s, const Group &g, double ordinary_foo
         }
         if (local_here > 0.5) {
             for (const auto &c : t.changes)
-                if (c.group != g.id && c.downwind < -0.5) downwind_by_group[c.group] += c.downwind;
+                if (c.group != g.id && c.downwind < -0.5) downwind_by_group.emplace_back(c.group, c.downwind);
         }
     }
-    for (const auto &[gid, loss] : downwind_by_group) {
+    std::sort(downwind_by_group.begin(), downwind_by_group.end(), [](const auto &a, const auto &b) {
+        return a.first < b.first;
+    });
+    for (size_t i = 0; i < downwind_by_group.size();) {
+        const int32_t gid = downwind_by_group[i].first;
+        double loss = 0.0;
+        while (i < downwind_by_group.size() && downwind_by_group[i].first == gid) {
+            loss += downwind_by_group[i].second;
+            ++i;
+        }
         if (!s.group(gid)) continue;
         if (out.downwind_harmed < 0 || loss < out.downwind_loss_months) {
             out.downwind_harmed = gid;
@@ -663,13 +670,17 @@ bool Society::load_traces(ByteReader &r, int cells) {
         previous = t.record;
         t.tool = static_cast<WeatherTool>(tool);
         t.changes.resize(n);
-        std::set<int32_t> seen;
+        std::vector<int32_t> seen;
+        seen.reserve(n);
         for (auto &c : t.changes) {
-            if (!r.get(c.group) || c.group < 0 || c.group >= next_group || !seen.insert(c.group).second ||
+            if (!r.get(c.group) || c.group < 0 || c.group >= next_group ||
                 !r.get(c.cell) || c.cell < 0 || c.cell >= cells || !get_finite(r, c.population) ||
                 c.population < 0.0 || !r.get_string(c.place, 4096) || !get_finite(r, c.local) ||
                 !get_finite(r, c.downwind) || !std::isfinite(c.local + c.downwind)) return false;
+            seen.push_back(c.group);
         }
+        std::sort(seen.begin(), seen.end());
+        if (std::adjacent_find(seen.begin(), seen.end()) != seen.end()) return false;
     }
     return true;
 }
@@ -990,17 +1001,17 @@ bool Society::load_capabilities(ByteReader &r, int cells) {
         if (!p.culture.load_more(r)) return false;
     if (!r.get(n) || n > static_cast<uint32_t>(std::max(cells, 0))) return false;
     roads.assign(n, Road{});
-    for (Road &road : roads)
+    for (Road &road : roads.mut())
         if (!r.get(road.cell) || road.cell < 0 || road.cell >= cells || !r.get(road.people) || !r.get(road.years) ||
             !std::isfinite(road.years))
             return false;
     if (!r.get(n) || n > kMaxFirstUses) return false;
     first_uses.assign(n, FirstUse{});
-    for (FirstUse &f : first_uses)
+    for (FirstUse &f : first_uses.mut())
         if (!r.get(f.cell) || f.cell < 0 || f.cell >= cells || !r.get(f.people) || !r.get(f.practice) ||
             f.practice < 0 || f.practice >= culture::kPractices || !r.get(f.years) || !std::isfinite(f.years))
             return false;
-    first_use_bits_count = road_at_count = static_cast<size_t>(-1);  // rebuilt when next asked
+    derived.first_use_bits_count = derived.road_at_count = static_cast<size_t>(-1);  // rebuilt when next asked
     return true;
 }
 
@@ -1110,6 +1121,7 @@ bool Society::load_reach(ByteReader &r, int cells) {
     uint32_t n = 0, runs = 0;
     if (!r.get(n) || (n != 0 && n != static_cast<uint32_t>(std::max(cells, 0))) || !r.get(runs) || runs > n) return false;
     known.assign(n, 0);
+    std::vector<uint8_t> &known_mut = known.mut();
     uint32_t at = 0;
     for (uint32_t i = 0; i < runs; ++i) {
         uint8_t k = 0;
@@ -1117,7 +1129,7 @@ bool Society::load_reach(ByteReader &r, int cells) {
         if (!r.get(k) || !r.get(len) || k > (kKnown | kLived) || ((k & kLived) && !(k & kKnown)) || len == 0 ||
             len > n - at)
             return false;
-        std::fill(known.begin() + at, known.begin() + at + len, k);
+        std::fill(known_mut.begin() + at, known_mut.begin() + at + len, k);
         at += len;
     }
     if (at != n) return false;
@@ -1371,16 +1383,16 @@ bool Society::load_appendix(ByteReader &r, int cells, bool before_people, uint32
             return false;
         }
         // The first uses were read before the web's names: put them under this build's numbers.
-        for (FirstUse &f : first_uses)
+        std::vector<FirstUse> &fu = first_uses.mut();
+        for (FirstUse &f : fu)
             if (static_cast<size_t>(f.practice) < ids.size()) f.practice = static_cast<int16_t>(ids[static_cast<size_t>(f.practice)]);
-        first_uses.erase(std::remove_if(first_uses.begin(), first_uses.end(), [](const FirstUse &f) { return f.practice < 0; }),
-                         first_uses.end());
+        fu.erase(std::remove_if(fu.begin(), fu.end(), [](const FirstUse &f) { return f.practice < 0; }), fu.end());
     }
     annals.clear();
-    annal_region_bits.clear();
-    annal_refused_bits.clear();
-    annal_people_bits.clear();
-    annals_indexed = 0;
+    derived.annal_region_bits.clear();
+    derived.annal_refused_bits.clear();
+    derived.annal_people_bits.clear();
+    derived.annals_indexed = 0;
     if (version >= 59 && !load_annals(r, cells)) {
         error = "corrupt annals";
         return false;
@@ -1391,10 +1403,10 @@ bool Society::load_appendix(ByteReader &r, int cells, bool before_people, uint32
         g.econ.transit = g.econ.transit_year = 0.0;
         for (int k = economy::kOldKinds; k < economy::kKinds; ++k) {
             g.econ.stock[k] = g.econ.grown[k] = 0.0;
-            g.econ.year.made[k] = g.econ.year.used[k] = g.econ.year.spoiled[k] = 0.0;
-            g.econ.year.in[k] = g.econ.year.out[k] = g.econ.year.other[k] = g.econ.year.asked[k] = 0.0;
-            g.econ.last.made[k] = g.econ.last.used[k] = g.econ.last.spoiled[k] = 0.0;
-            g.econ.last.in[k] = g.econ.last.out[k] = g.econ.last.other[k] = g.econ.last.asked[k] = 0.0;
+            g.econ.year.write().made[k] = g.econ.year.write().used[k] = g.econ.year.write().spoiled[k] = 0.0;
+            g.econ.year.write().in[k] = g.econ.year.write().out[k] = g.econ.year.write().other[k] = g.econ.year.write().asked[k] = 0.0;
+            g.econ.last.write().made[k] = g.econ.last.write().used[k] = g.econ.last.write().spoiled[k] = 0.0;
+            g.econ.last.write().in[k] = g.econ.last.write().out[k] = g.econ.last.write().other[k] = g.econ.last.write().asked[k] = 0.0;
         }
     }
     if (version >= 60 && !load_phase4(r, cells, version)) {
@@ -1494,7 +1506,7 @@ bool Society::load_appendix(ByteReader &r, int cells, bool before_people, uint32
             return false;
         }
     }
-    first_use_bits_count = road_at_count = static_cast<size_t>(-1);
+    derived.first_use_bits_count = derived.road_at_count = static_cast<size_t>(-1);
     return true;
 }
 
@@ -2904,7 +2916,7 @@ double plot_food(SocietyWorld &world, const Group &g) {
     double land = plot_land(world, g, g.cell);
     for (int cell : g.extent) land += plot_land(world, g, cell);
     const double hands = people::kFarmLabour * culture_labour(g) * farm_saving(g) * g.population * hands_free(g);
-    if (g.life.on) return g.plots.efficiency() * std::min(land, g.plots.share * hands);
+    if (g.life->on) return g.plots.efficiency() * std::min(land, g.plots.share * hands);
     return g.plots.share * g.plots.efficiency() * std::min(land, hands);
 }
 
@@ -2913,7 +2925,7 @@ double food_labour(const Group &g) {
 }
 
 double normal_food(SocietyWorld &world, const Group &g) {
-    if (g.plots.share > 0 && g.life.on)
+    if (g.plots.share > 0 && g.life->on)
         return plot_food(world, g) + std::min(dawn_wild(world, g), (1 - g.plots.share) * way_labour(g.plots.alternative) * g.population * hands_free(g));
     if (g.plots.share > 0) {
         double land = plot_land(world, g, g.cell);
@@ -3001,7 +3013,7 @@ void update_outlook_with(const Society &s, SocietyWorld &world, const std::vecto
     const double L = s.season_years;
     const double n = std::max(g.population, 1.0);
     LandYield y = worked_land(world.land(g.cell), g);
-    if (g.life.on) dawn::narrow(y, g, g.life.season);
+    if (g.life->on) dawn::narrow(y, g, g.life->season);
     const double herd = living::herd_factor(world, g, g.cell);  // Living Resources
     if (g.way == Way::Farming) {
         // The growing seasons still ahead before the harvest, this one included;
@@ -3396,7 +3408,7 @@ void firsts_for(Ctx &x, const Group &g) {
 }
 
 void lose_people(Society &s, Group &g, double dead, double left) {
-    if (g.life.on) s.dawn.counts.dead += dead;
+    if (g.life->on) s.dawn.counts.dead += dead;
     if (g.problem < 0) return;
     for (Problem &p : s.problems)
         if (p.id == g.problem) {
@@ -3643,19 +3655,25 @@ void update_problems(Ctx &x) {
     Society &s = x.s;
     SocietyWorld &world = x.world;
     const double now = x.now;
-    std::unordered_map<int32_t, size_t> prob_by_id;
-    prob_by_id.reserve(s.problems.size() * 2 + 16);
+    std::vector<std::pair<int32_t, size_t>> prob_by_id;
+    prob_by_id.reserve(s.problems.size() + 8);
     std::vector<size_t> open_probs, reopenable_probs;
     open_probs.reserve(64);
     reopenable_probs.reserve(64);
     for (size_t pi = 0; pi < s.problems.size(); ++pi) {
         const Problem &p = s.problems[pi];
-        prob_by_id[p.id] = pi;
+        prob_by_id.emplace_back(p.id, pi);
         if (p.stage != ProblemStage::Over)
             open_probs.push_back(pi);
         else if (now - p.ended_years <= society::kReopenYears)
             reopenable_probs.push_back(pi);
     }
+    std::sort(prob_by_id.begin(), prob_by_id.end(), [](const auto &a, const auto &b) { return a.first < b.first; });
+    auto find_prob_idx = [&](int32_t pid) -> size_t {
+        const auto it = std::lower_bound(prob_by_id.begin(), prob_by_id.end(), pid,
+                                         [](const auto &e, int32_t id) { return e.first < id; });
+        return (it != prob_by_id.end() && it->first == pid) ? it->second : SIZE_MAX;
+    };
     bool open_unsorted = false;
     // Each group's issue, attached to an open problem of its kind nearby.
     std::vector<Issue> issues(s.groups.size());
@@ -3667,11 +3685,11 @@ void update_problems(Ctx &x) {
         size_t home_idx = SIZE_MAX;
         // Keep its problem while the kind holds; a crisis keeps it whatever the kind.
         if (g.problem >= 0) {
-            if (const auto pit = prob_by_id.find(g.problem); pit != prob_by_id.end()) {
-                const Problem &p = s.problems[pit->second];
+            if (const size_t pit = find_prob_idx(g.problem); pit != SIZE_MAX) {
+                const Problem &p = s.problems[pit];
                 if (p.stage != ProblemStage::Over &&
                     (p.kind == issues[i].kind || issues[i].stage == ProblemStage::Crisis)) {
-                    home_idx = pit->second;
+                    home_idx = pit;
                 }
             }
         }
@@ -3727,7 +3745,7 @@ void update_problems(Ctx &x) {
             p.center = at;
             home_idx = s.problems.size();
             s.problems.push_back(p);
-            prob_by_id[p.id] = home_idx;
+            prob_by_id.emplace_back(p.id, home_idx);
             open_probs.push_back(home_idx);
         }
         Problem &home = s.problems[home_idx];
@@ -3741,8 +3759,8 @@ void update_problems(Ctx &x) {
         if (g.kept_dry <= 0.0) continue;
         Problem *flood = nullptr;
         if (g.problem >= 0) {
-            if (const auto pit = prob_by_id.find(g.problem); pit != prob_by_id.end()) {
-                Problem &cand = s.problems[pit->second];
+            if (const size_t pit = find_prob_idx(g.problem); pit != SIZE_MAX) {
+                Problem &cand = s.problems[pit];
                 if (cand.kind == ProblemKind::Flood && cand.stage != ProblemStage::Over) flood = &cand;
             }
         }
@@ -3766,19 +3784,23 @@ void update_problems(Ctx &x) {
         }
         g.kept_dry = 0.0;
     }
-    // Pre-group s.groups by problem id in ascending order for O(1) problem membership lookups.
-    std::unordered_map<int32_t, std::vector<size_t>> groups_by_prob;
-    groups_by_prob.reserve(open_probs.size() * 2 + 16);
+    // Pre-group s.groups by open problem slot in ascending order for O(1) membership lookups.
+    std::vector<int32_t> open_slot(s.problems.size(), -1);
+    for (size_t oi = 0; oi < open_probs.size(); ++oi) open_slot[open_probs[oi]] = static_cast<int32_t>(oi);
+    std::vector<std::vector<size_t>> groups_by_open(open_probs.size());
     for (size_t i = 0; i < s.groups.size(); ++i) {
         const int32_t pid = s.groups[i].problem;
-        if (pid >= 0) groups_by_prob[pid].push_back(i);
+        if (pid < 0) continue;
+        const size_t pit = find_prob_idx(pid);
+        if (pit != SIZE_MAX && open_slot[pit] >= 0) groups_by_open[static_cast<size_t>(open_slot[pit])].push_back(i);
     }
     // Each open problem: its groups now, its stage, its story. Only a
     // problem that puts enough people at risk warns; smaller ones show on the
     // land alone.
     const double total = s.population();
     const double significant = std::max(society::kWarnPeople, society::kWarnShare * total);
-    for (const size_t pi : open_probs) {
+    for (size_t oi = 0; oi < open_probs.size(); ++oi) {
+        const size_t pi = open_probs[oi];
         Problem &p = s.problems[pi];
         if (p.stage == ProblemStage::Over) continue;
         std::vector<int32_t> alive;
@@ -3786,9 +3808,7 @@ void update_problems(Ctx &x) {
         bool any = false;
         double people_n = 0.0, food = 9.0, outlook = 9.0;
         Vec3 sum{0.0, 0.0, 0.0};
-        const auto git = groups_by_prob.find(p.id);
-        static const std::vector<size_t> kEmptyIndices;
-        const std::vector<size_t> &p_groups = git != groups_by_prob.end() ? git->second : kEmptyIndices;
+        const std::vector<size_t> &p_groups = groups_by_open[oi];
         alive.reserve(p_groups.size());
         for (const size_t i : p_groups) {
             const Group &g = s.groups[i];
@@ -4534,8 +4554,8 @@ void step_season(Ctx &x) {
                                         w.warm_natural_c, w.warm_natural_c};
             const double herd = living::herd_factor(world, g, g.cell);  // Living Resources: what its herds make of the grass
             LandYield reached;
-            if (g.life.on) dawn::narrow(reached = y, g, g.life.season);  // the ground they work, as it stands
-            const LandYield &ground = g.life.on ? reached : y;
+            if (g.life->on) dawn::narrow(reached = y, g, g.life->season);  // the ground they work, as it stands
+            const LandYield &ground = g.life->on ? reached : y;
             gained = survival_gather(g, ground, w, sy, &parts, herd);
             dawn_gathered(x, g, ground, w, sy, herd, gained);
             gained = storm_catch(s, g, parts, gained);  // boats and nets a great storm broke
@@ -4658,7 +4678,7 @@ void step_season(Ctx &x) {
             dead = std::min(dead, std::max(0.0, g.population - (s.dawn.rules.branch ? 0.0 : people::kMinGroup)));
             g.population -= dead;
             s.year_deaths += dead;
-            if (g.life.on) s.dawn.counts.died += dead;
+            if (g.life->on) s.dawn.counts.died += dead;
             lose_people(s, g, dead, 0.0);
         } else if (g.hunger < 0.02) {
             const double ratio = g.plots.share > 0 ? (g.plots.last_food + g.econ.transit) / n :
@@ -4671,12 +4691,12 @@ void step_season(Ctx &x) {
             // Sprint 11: food that comes by trade counts as land they have, and
             // short of timber they build, and grow, more slowly.
             const double room = (realized_land(s, world, g) + g.econ.food_in + g.econ.transit) / n;
-            if (g.life.on) r += dawn_growth(g, room);
+            if (g.life->on) r += dawn_growth(g, room);
             const double born = g.population * r * 0.25 * timber_growth_factor(g) * thirst_factor(g) * std::clamp((ratio - 1.0) / 0.3, 0.0, 1.0) *
                                 std::clamp((room - people::kPrudentSurplus) / 0.3, 0.0, 1.0);
             g.population += born;
             s.year_births += born;
-            if (g.life.on) s.dawn.counts.born += born;
+            if (g.life->on) s.dawn.counts.born += born;
         }
         if (g.hunger > society::kCrisisHunger) {
             g.econ.hungry_year = true;
@@ -4969,8 +4989,15 @@ void build_society_view(SocietyView &v, const Society &s, SocietyWorld &world, d
     // Trace occupied river cells in each direction separately. Downstream
     // towns belong to the main stem, so follow its largest incoming reach.
     const int n_cells = grid.cell_count();
-    std::vector<uint8_t> downstream(static_cast<size_t>(n_cells), 0);
-    std::vector<uint8_t> upstream(static_cast<size_t>(n_cells), 0);
+    struct ViewMarkScratch {
+        std::vector<uint8_t> downstream, upstream;
+    };
+    static const ThreadScratch<ViewMarkScratch> mark_scratch;
+    ViewMarkScratch &ms = mark_scratch.get();
+    ms.downstream.assign(static_cast<size_t>(n_cells), 0);
+    ms.upstream.assign(static_cast<size_t>(n_cells), 0);
+    std::vector<uint8_t> &downstream = ms.downstream;
+    std::vector<uint8_t> &upstream = ms.upstream;
     for (const Group &g : s.groups) {
         if (g.population <= 0.0 || !d.river(g.cell)) continue;
         for (int c = g.cell; c >= 0 && d.river(c) && !downstream[static_cast<size_t>(c)]; c = d.receiver[c]) {
@@ -5151,9 +5178,38 @@ ScoreSample score_now(const Society &s, const SocietyWorld *world, double now) {
     if (world && world->ready()) {
         const auto &drain = world->drainage();
         double farmed = 0.0;
-        std::unordered_map<int32_t, double> clearance;
+        const int n_cells = world->grid().cell_count();
+        struct ClearanceScratch {
+            std::vector<double> acc;
+            std::vector<uint8_t> seen;
+            std::vector<int32_t> touched;
+        };
+        static const ThreadScratch<ClearanceScratch> clearance_scratch;
+        ClearanceScratch &cs = clearance_scratch.get();
+        if (static_cast<int>(cs.acc.size()) != n_cells) {
+            cs.acc.assign(static_cast<size_t>(std::max(n_cells, 0)), 0.0);
+            cs.seen.assign(static_cast<size_t>(std::max(n_cells, 0)), 0);
+            cs.touched.clear();
+        } else {
+            for (const int32_t c : cs.touched) {
+                cs.acc[static_cast<size_t>(c)] = 0.0;
+                cs.seen[static_cast<size_t>(c)] = 0;
+            }
+            cs.touched.clear();
+        }
+        auto mark_clearance = [&](int32_t c, double val) {
+            if (c < 0 || c >= n_cells) return;
+            const size_t ci = static_cast<size_t>(c);
+            if (!cs.seen[ci]) {
+                cs.seen[ci] = 1;
+                cs.acc[ci] = val;
+                cs.touched.push_back(c);
+            } else {
+                cs.acc[ci] = std::max(cs.acc[ci], val);
+            }
+        };
         for (const Group &g : s.groups) {
-            if (g.cell < 0 || g.cell >= world->grid().cell_count()) continue;
+            if (g.cell < 0 || g.cell >= n_cells) continue;
             const LandYield y = world->yield_with_flow(g.cell, drain.flow_km3[static_cast<size_t>(g.cell)]);
             double fields = 0.0;
             if (g.way == Way::Farming && y.farm() > 0.0)
@@ -5162,22 +5218,21 @@ ScoreSample score_now(const Society &s, const SocietyWorld *world, double now) {
             const double built = std::clamp((std::log1p(g.population) / std::log1p(50000.0) - 0.62) / 0.33, 0.0, 1.0);
             const double clr = std::clamp(fields * 0.88 + built * 0.44, 0.0, 0.94);
             if (clr > 0.0) {
-                clearance[g.cell] = std::max(clearance[g.cell], clr);
-                for (int32_t ec : g.extent) clearance[ec] = std::max(clearance[ec], clr * 0.85);
+                mark_clearance(g.cell, clr);
+                for (int32_t ec : g.extent) mark_clearance(ec, clr * 0.85);
             }
         }
         sc.farmed_cells = farmed;
         const std::vector<float> &fcover = world->forest_cover();
         double forest_orig = 0.0, forest_cleared = 0.0;
-        const int n_cells = world->grid().cell_count();
         const int lim = std::min(n_cells, static_cast<int>(s.known.size()));
         const uint8_t *known_ptr = s.known.data();
         const float *f_ptr = fcover.data();
         for (int c = 0; c < lim; ++c) {
             if (known_ptr[c]) forest_orig += static_cast<double>(f_ptr[c]);
         }
-        for (const auto &[c, clr] : clearance) {
-            if (c >= 0 && c < lim && known_ptr[c]) forest_cleared += static_cast<double>(f_ptr[c]) * clr;
+        for (const int32_t c : cs.touched) {
+            if (c >= 0 && c < lim && known_ptr[c]) forest_cleared += static_cast<double>(f_ptr[c]) * cs.acc[static_cast<size_t>(c)];
         }
         sc.forest_left = forest_orig > 1e-4 ? std::clamp((forest_orig - forest_cleared) / forest_orig, 0.0, 1.0) : 1.0;
     }
@@ -5187,21 +5242,33 @@ ScoreSample score_now(const Society &s, const SocietyWorld *world, double now) {
 ChartSlice chart_slice_now(const Society &s, double now) {
     ChartSlice sl;
     sl.years = now;
-    std::unordered_map<int32_t, double> place_trade;
+    auto find_group_idx = [&](int32_t gid) -> size_t {
+        const auto it = std::lower_bound(s.groups.begin(), s.groups.end(), gid,
+                                         [](const Group &g, int32_t id) { return g.id < id; });
+        return (it != s.groups.end() && it->id == gid) ? static_cast<size_t>(it - s.groups.begin()) : SIZE_MAX;
+    };
+    std::vector<double> place_trade(s.groups.size(), 0.0);
     for (const Route &r : s.routes) {
         if (!r.open) continue;
         const double amt = std::max(r.arrived_last, r.arrived);
-        place_trade[r.from] += amt;
-        place_trade[r.to] += amt;
+        if (const size_t fi = find_group_idx(r.from); fi != SIZE_MAX) place_trade[fi] += amt;
+        if (const size_t ti = find_group_idx(r.to); ti != SIZE_MAX) place_trade[ti] += amt;
     }
-    std::unordered_map<int32_t, ChartEntity> by_people;
-    std::unordered_map<int32_t, double> people_food_w;
-    std::unordered_map<int32_t, culture::Known> people_prac;
+    std::vector<int32_t> pids;
+    pids.reserve(s.groups.size());
+    for (const Group &g : s.groups) pids.push_back(g.people);
+    std::sort(pids.begin(), pids.end());
+    pids.erase(std::unique(pids.begin(), pids.end()), pids.end());
+    std::vector<ChartEntity> by_people(pids.size());
+    std::vector<double> people_food_w(pids.size(), 0.0);
+    std::vector<culture::Known> people_prac(pids.size());
+    for (size_t i = 0; i < pids.size(); ++i) by_people[i].id = pids[i];
     std::vector<ChartEntity> all_places;
     all_places.reserve(s.groups.size());
     int32_t poorest_id = -1;
     double poorest_val = 9.0;
-    for (const Group &g : s.groups) {
+    for (size_t gi = 0; gi < s.groups.size(); ++gi) {
+        const Group &g = s.groups[gi];
         if (g.food_year < poorest_val) {
             poorest_val = g.food_year;
             poorest_id = g.id;
@@ -5213,7 +5280,7 @@ ChartSlice chart_slice_now(const Society &s, double now) {
                 ++gp;
                 pmask.set(static_cast<size_t>(p));
             }
-        const double tr = place_trade.count(g.id) ? place_trade[g.id] : 0.0;
+        const double tr = place_trade[gi];
         ChartEntity pe;
         pe.id = g.id;
         pe.population = static_cast<float>(g.population);
@@ -5224,26 +5291,26 @@ ChartSlice chart_slice_now(const Society &s, double now) {
         pe.practices = static_cast<float>(gp);
         all_places.push_back(pe);
 
-        ChartEntity &pp = by_people[g.people];
-        pp.id = g.people;
+        const size_t pi = static_cast<size_t>(std::lower_bound(pids.begin(), pids.end(), g.people) - pids.begin());
+        ChartEntity &pp = by_people[pi];
         pp.population += static_cast<float>(g.population);
-        people_food_w[g.people] += g.population * std::clamp(g.food_year, 0.0, 4.0);
+        people_food_w[pi] += g.population * std::clamp(g.food_year, 0.0, 4.0);
         pp.food_made += static_cast<float>(g.chart_food_made);
         pp.food_eaten += static_cast<float>(g.chart_food_eaten);
         pp.trade += static_cast<float>(tr);
-        people_prac[g.people] |= pmask;
+        people_prac[pi] |= pmask;
     }
     sl.peoples.reserve(by_people.size());
-    for (auto &[pid, pp] : by_people) {
-        pp.food_year = pp.population > 0.0f ? static_cast<float>(people_food_w[pid] / pp.population) : 1.0f;
+    for (size_t pi = 0; pi < by_people.size(); ++pi) {
+        ChartEntity pp = by_people[pi];
+        pp.food_year = pp.population > 0.0f ? static_cast<float>(people_food_w[pi] / pp.population) : 1.0f;
         int32_t pc = 0;
-        const culture::Known m = people_prac[pid];
+        const culture::Known m = people_prac[pi];
         for (int p = 0; p < culture::kPractices; ++p)
             if (m[static_cast<size_t>(p)]) ++pc;
         pp.practices = static_cast<float>(pc);
         sl.peoples.push_back(pp);
     }
-    std::sort(sl.peoples.begin(), sl.peoples.end(), [](const ChartEntity &a, const ChartEntity &b) { return a.id < b.id; });
     // Keep up to 160 largest places plus any followed places and the lowest-reserve place.
     constexpr size_t kMaxSlicePlaces = 160;
     if (all_places.size() > kMaxSlicePlaces) {
@@ -5449,15 +5516,17 @@ void know_land(Society &s, const SocietyWorld &world, int cell) {
     if (cell < 0 || cell >= n) return;
     if (s.known.size() != static_cast<size_t>(n)) settle_known_land(s, world);
     if (s.known[cell] & Society::kLived) return;
-    s.known[cell] |= Society::kLived;
+    std::vector<uint8_t> &known_mut = s.known.mut();
+    std::vector<int32_t> &kr_mut = s.known_regions.mut();
+    known_mut[cell] |= Society::kLived;
     const double cell_km = std::sqrt(4.0 * kPi / n) * world.radius_km();
     const int reach = static_cast<int>(std::ceil(people::kKnownMarginKm / (0.85 * cell_km))) + 1;
     for (const int c : world.rings(cell, reach)) {
-        if ((s.known[c] & Society::kKnown) || world.distance_km(cell, c) > people::kKnownMarginKm) continue;
-        s.known[c] |= Society::kKnown;
+        if ((known_mut[c] & Society::kKnown) || world.distance_km(cell, c) > people::kKnownMarginKm) continue;
+        known_mut[c] |= Society::kKnown;
         ++s.known_count;
         const int32_t r = world.region_of(c);
-        if (r >= 0 && static_cast<size_t>(r) < s.known_regions.size() && s.known_regions[r]++ == 0)
+        if (r >= 0 && static_cast<size_t>(r) < kr_mut.size() && kr_mut[r]++ == 0)
             s.known_region_list.push_back(r);
     }
 }
@@ -5468,12 +5537,13 @@ void settle_known_land(Society &s, const SocietyWorld &world) {
     if (s.known.size() != static_cast<size_t>(n)) s.known.assign(n, 0);
     s.known_count = 0;
     s.known_regions.assign(world.regions().cell_count(), 0);
+    std::vector<int32_t> &kr_mut = s.known_regions.mut();
     s.known_region_list.clear();
     for (int c = 0; c < n; ++c) {
         if (!(s.known[c] & Society::kKnown)) continue;
         ++s.known_count;
         const int32_t r = world.region_of(c);
-        if (r >= 0 && static_cast<size_t>(r) < s.known_regions.size() && s.known_regions[r]++ == 0)
+        if (r >= 0 && static_cast<size_t>(r) < kr_mut.size() && kr_mut[r]++ == 0)
             s.known_region_list.push_back(r);
     }
     for (const Group &g : s.groups) know_land(s, world, g.cell);

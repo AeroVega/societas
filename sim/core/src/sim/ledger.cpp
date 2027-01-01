@@ -3,10 +3,9 @@
 #include <algorithm>
 #include <array>
 #include <cmath>
-#include <map>
+#include <limits>
 #include <mutex>
 #include <numeric>
-#include <unordered_map>
 
 #include "societas/sim/culture.h"
 #include "societas/sim/economy.h"
@@ -135,14 +134,13 @@ std::vector<int32_t> speech_families(const Society &s, double now_years) {
                 if (a != b) root[std::max(a, b)] = std::min(a, b);
             }
     std::vector<int32_t> family(np, -1);
-    for (size_t i = 0; i < np; ++i) family[i] = s.peoples[find(i)].id;
     // The smallest id in each family names it (peoples are in id order, but make sure).
-    std::unordered_map<int32_t, int32_t> least;
+    std::vector<int32_t> least(np, std::numeric_limits<int32_t>::max());
     for (size_t i = 0; i < np; ++i) {
-        auto [it, fresh] = least.emplace(family[i], s.peoples[i].id);
-        if (!fresh) it->second = std::min(it->second, s.peoples[i].id);
+        const size_t r = find(i);
+        least[r] = std::min(least[r], s.peoples[i].id);
     }
-    for (int32_t &f : family) f = least[f];
+    for (size_t i = 0; i < np; ++i) family[i] = least[find(i)];
     return family;
 }
 
@@ -285,17 +283,21 @@ std::vector<uint8_t> cells(const Society &s, const HexGrid &grid, const std::vec
         }
         case View::Beliefs:
         case View::Speech: {
-            std::unordered_map<int32_t, std::pair<int, float>> belief;  // people -> (belief, strength)
-            std::unordered_map<int32_t, int32_t> family;
+            std::vector<std::pair<int32_t, std::pair<int, float>>> belief;  // people -> (belief, strength)
+            std::vector<std::pair<int32_t, int32_t>> family;
             if (v == View::Beliefs) {
+                belief.reserve(s.peoples.size());
                 for (const People &p : s.peoples) {
                     float strength = 0.0f;
                     const int b = strongest_belief(p, strength);
-                    belief[p.id] = {b, strength};
+                    belief.push_back({p.id, {b, strength}});
                 }
+                std::sort(belief.begin(), belief.end(), [](const auto &a, const auto &b) { return a.first < b.first; });
             } else {
                 const std::vector<int32_t> f = speech_families(s, now);
-                for (size_t i = 0; i < s.peoples.size(); ++i) family[s.peoples[i].id] = f[i];
+                family.reserve(s.peoples.size());
+                for (size_t i = 0; i < s.peoples.size(); ++i) family.emplace_back(s.peoples[i].id, f[i]);
+                std::sort(family.begin(), family.end(), [](const auto &a, const auto &b) { return a.first < b.first; });
             }
             for (size_t i = 0; i < lu.cell.size(); ++i) {
                 const int32_t c = lu.cell[i];
@@ -303,13 +305,15 @@ std::vector<uint8_t> cells(const Society &s, const HexGrid &grid, const std::vec
                 uint8_t *p = px(c);
                 p[3] = 255;
                 if (v == View::Beliefs) {
-                    const auto it = belief.find(lu.people[i]);
-                    if (it == belief.end() || it->second.first < 0) continue;
+                    const auto it = std::lower_bound(belief.begin(), belief.end(), lu.people[i],
+                                                     [](const auto &e, int32_t id) { return e.first < id; });
+                    if (it == belief.end() || it->first != lu.people[i] || it->second.first < 0) continue;
                     p[0] = byte_of(it->second.second);
                     p[1] = static_cast<uint8_t>(it->second.first + 1);
                 } else {
-                    const auto it = family.find(lu.people[i]);
-                    p[1] = it == family.end() ? 0 : people_code(it->second);
+                    const auto it = std::lower_bound(family.begin(), family.end(), lu.people[i],
+                                                     [](const auto &e, int32_t id) { return e.first < id; });
+                    p[1] = (it == family.end() || it->first != lu.people[i]) ? 0 : people_code(it->second);
                 }
             }
             if (v == View::Speech) {
@@ -391,25 +395,24 @@ std::vector<uint8_t> cells(const Society &s, const HexGrid &grid, const std::vec
 
 std::shared_ptr<const std::vector<int32_t>> map_cells(const HexGrid &grid, int width, int height) {
     static std::mutex mutex;
-    static std::map<std::array<int, 4>, std::shared_ptr<const std::vector<int32_t>>> cache;
+    static std::vector<std::pair<std::array<int, 4>, std::shared_ptr<const std::vector<int32_t>>>> cache;
     // Keyed by the grid's level and size (and its cell count, in case two grids share a level).
     const std::array<int, 4> key = {grid.level(), width, height, grid.cell_count()};
     std::lock_guard<std::mutex> lock(mutex);
-    auto &slot = cache[key];
-    if (!slot) {
-        auto cells_at = std::make_shared<std::vector<int32_t>>(static_cast<size_t>(std::max(width, 0)) * std::max(height, 0));
-        int hint = 0;
-        for (int y = 0; y < height; ++y) {
-            const double lat = kPi * (0.5 - (y + 0.5) / height);
-            for (int x = 0; x < width; ++x) {
-                const double lon = kTwoPi * ((x + 0.5) / width - 0.5);
-                hint = grid.cell_at({std::cos(lat) * std::cos(lon), std::cos(lat) * std::sin(lon), std::sin(lat)});
-                (*cells_at)[static_cast<size_t>(y) * width + x] = hint;
-            }
+    for (const auto &entry : cache)
+        if (entry.first == key) return entry.second;
+    auto cells_at = std::make_shared<std::vector<int32_t>>(static_cast<size_t>(std::max(width, 0)) * std::max(height, 0));
+    int hint = 0;
+    for (int y = 0; y < height; ++y) {
+        const double lat = kPi * (0.5 - (y + 0.5) / height);
+        for (int x = 0; x < width; ++x) {
+            const double lon = kTwoPi * ((x + 0.5) / width - 0.5);
+            hint = grid.cell_at({std::cos(lat) * std::cos(lon), std::cos(lat) * std::sin(lon), std::sin(lat)});
+            (*cells_at)[static_cast<size_t>(y) * width + x] = hint;
         }
-        slot = cells_at;
     }
-    return slot;
+    cache.emplace_back(key, cells_at);
+    return cells_at;
 }
 
 std::vector<uint8_t> map(const std::vector<uint8_t> &cell_bytes, const HexGrid &grid, int width, int height) {
@@ -436,9 +439,17 @@ void remember_year(Society &s, double years) {
         y.group_ids.push_back(g.id);
         y.group_people.push_back(static_cast<float>(g.population));
     }
-    std::map<int32_t, double> by_people;
-    for (const Group &g : s.groups) by_people[g.people] += g.population;
-    for (const auto &[id, people] : by_people) {
+    std::vector<std::pair<int32_t, double>> by_people;
+    by_people.reserve(s.groups.size());
+    for (const Group &g : s.groups) by_people.emplace_back(g.people, g.population);
+    std::sort(by_people.begin(), by_people.end(), [](const auto &a, const auto &b) { return a.first < b.first; });
+    for (size_t i = 0; i < by_people.size();) {
+        const int32_t id = by_people[i].first;
+        double people = 0.0;
+        while (i < by_people.size() && by_people[i].first == id) {
+            people += by_people[i].second;
+            ++i;
+        }
         y.people_ids.push_back(id);
         y.people_people.push_back(static_cast<float>(people));
     }
@@ -495,7 +506,8 @@ bool follow(Society &s, FollowKind kind, int32_t id, bool on) {
 
 Book book(const Society &s, const Species &species, const std::vector<int32_t> &levels, double now_years) {
     Book b;
-    std::unordered_map<int32_t, size_t> people_row;
+    std::vector<std::pair<int32_t, size_t>> people_row;
+    people_row.reserve(s.peoples.size());
     const std::vector<int32_t> families = speech_families(s, now_years);
     b.peoples.reserve(s.peoples.size());
     for (size_t i = 0; i < s.peoples.size(); ++i) {
@@ -517,17 +529,28 @@ Book book(const Society &s, const Species &species, const std::vector<int32_t> &
                 r.newest = q;
             }
         }
-        people_row[p.id] = b.peoples.size();
+        people_row.emplace_back(p.id, b.peoples.size());
         b.peoples.push_back(std::move(r));
     }
-    std::unordered_map<int32_t, double> hungry_people;
+    std::sort(people_row.begin(), people_row.end(), [](const auto &a, const auto &b) { return a.first < b.first; });
+    auto find_people_row = [&](int32_t pid) -> size_t {
+        const auto it = std::lower_bound(people_row.begin(), people_row.end(), pid,
+                                         [](const auto &e, int32_t id) { return e.first < id; });
+        return (it != people_row.end() && it->first == pid) ? it->second : SIZE_MAX;
+    };
+    auto find_group_idx = [&](int32_t gid) -> size_t {
+        const auto it = std::lower_bound(s.groups.begin(), s.groups.end(), gid,
+                                         [](const Group &g, int32_t id) { return g.id < id; });
+        return (it != s.groups.end() && it->id == gid) ? static_cast<size_t>(it - s.groups.begin()) : SIZE_MAX;
+    };
+    std::vector<double> hungry_people(b.peoples.size(), 0.0);
     // Goods in and out of each place a year, along its open routes (the same figures as the trade tab).
-    std::unordered_map<int32_t, double> place_trade;
+    std::vector<double> place_trade(s.groups.size(), 0.0);
     for (const Route &r : s.routes) {
         if (!r.open) continue;
         const double amount = std::max(r.arrived_last, r.arrived);
-        place_trade[r.from] += amount;
-        place_trade[r.to] += amount;
+        if (const size_t fi = find_group_idx(r.from); fi != SIZE_MAX) place_trade[fi] += amount;
+        if (const size_t ti = find_group_idx(r.to); ti != SIZE_MAX) place_trade[ti] += amount;
     }
     b.places.reserve(s.groups.size());
     for (size_t i = 0; i < s.groups.size(); ++i) {
@@ -545,7 +568,7 @@ Book book(const Society &s, const Species &species, const std::vector<int32_t> &
         r.food_year = g.food_year;
         r.hunger = g.hunger;
         r.capabilities = capabilities_in_use(g);
-        if (const auto it = place_trade.find(g.id); it != place_trade.end()) r.trade = it->second;
+        r.trade = place_trade[i];
         if (g.problem >= 0) {
             const ProblemStage st = group_trouble_stage(g);
             if (st == ProblemStage::Warning) r.trouble = 1;
@@ -553,14 +576,14 @@ Book book(const Society &s, const Species &species, const std::vector<int32_t> &
         }
         if (r.trouble == 0 && g.culture.war_hands > 0.0) r.trouble = 3;
         if (r.trouble == 0 && now_years - g.raided_years >= 0.0 && now_years - g.raided_years < 10.0) r.trouble = 4;
-        if (const auto it = people_row.find(g.people); it != people_row.end()) {
-            PeopleRow &pr = b.peoples[it->second];
+        if (const size_t pri = find_people_row(g.people); pri != SIZE_MAX) {
+            PeopleRow &pr = b.peoples[pri];
             pr.population += g.population;
             if (r.mobile) ++pr.camps;
             else if (r.rank >= static_cast<int32_t>(SettlementLevel::City)) ++pr.cities;
             else if (r.rank == static_cast<int32_t>(SettlementLevel::Town)) ++pr.towns;
             else ++pr.villages;
-            if (g.hunger > 0.1) hungry_people[g.people] += g.population;
+            if (g.hunger > 0.1) hungry_people[pri] += g.population;
             if (pr.largest < 0 || g.population > s.group(pr.largest)->population) {
                 pr.largest = g.id;
                 pr.heart = g.cell;
@@ -568,49 +591,58 @@ Book book(const Society &s, const Species &species, const std::vector<int32_t> &
         }
         b.places.push_back(std::move(r));
     }
-    for (PeopleRow &r : b.peoples) {
+    for (size_t i = 0; i < b.peoples.size(); ++i) {
+        PeopleRow &r = b.peoples[i];
         r.growth = people_growth(s, r.id, r.population);
-        if (r.population > 0.0) r.hungry = hungry_people[r.id] / r.population;
+        if (r.population > 0.0) r.hungry = hungry_people[i] / r.population;
     }
     // Contacts by kind, each people counting the peoples it trades with, raids or fights.
     for (const Contact &k : s.contacts) {
         if (!k.current) continue;
         for (const int32_t me : {k.a, k.b}) {
-            const auto it = people_row.find(me);
-            if (it == people_row.end()) continue;
-            PeopleRow &r = b.peoples[it->second];
+            const size_t pri = find_people_row(me);
+            if (pri == SIZE_MAX) continue;
+            PeopleRow &r = b.peoples[pri];
             if (k.war) ++r.at_war;
             else if (k.state == ContactState::Raiding) ++r.raiding;
             else if (k.state == ContactState::Trading) ++r.trading;
         }
     }
-    // Trade: the open routes, by the pair of places at their ends.
-    std::map<std::pair<int32_t, int32_t>, RouteRow> pairs;
-    for (const Route &r : s.routes) {
-        if (!r.open) continue;
-        const double amount = std::max(r.arrived_last, r.arrived);
-        const auto key = std::minmax(r.from, r.to);
-        RouteRow &row = pairs[key];
-        if (row.routes == 0) {
-            row.from = r.from;
-            row.to = r.to;
-            row.days = r.land + r.river + r.sea;
-            row.from_cell = r.path.empty() ? -1 : r.path.front();
-            row.to_cell = r.path.empty() ? -1 : r.path.back();
-        }
-        ++row.routes;
-        row.carried += amount;
-        row.sea = row.sea || r.by_sea();
-        if (r.good >= 0 && r.good < 32) row.goods |= 1u << r.good;
+    // Trade: the open routes, by the pair of places at their ends (single fused sorted pass).
+    struct OpenRouteRef {
+        std::pair<int32_t, int32_t> key;
+        size_t idx;
+    };
+    std::vector<OpenRouteRef> open_refs;
+    open_refs.reserve(s.routes.size());
+    for (size_t ri = 0; ri < s.routes.size(); ++ri) {
+        const Route &r = s.routes[ri];
+        if (r.open) open_refs.push_back({std::minmax(r.from, r.to), ri});
     }
-    // The good most carried on each pair (a second pass over the same routes).
-    std::map<std::pair<int32_t, int32_t>, std::array<double, economy::kKinds>> pair_goods;
-    for (const Route &r : s.routes)
-        if (r.open && r.good >= 0 && r.good < economy::kKinds)
-            pair_goods[std::minmax(r.from, r.to)][static_cast<size_t>(r.good)] += std::max(r.arrived_last, r.arrived);
-    for (auto &[key, row] : pairs) {
-        const auto &g = pair_goods[key];
-        if (row.goods != 0) row.main_good = static_cast<int32_t>(std::max_element(g.begin(), g.end()) - g.begin());
+    std::stable_sort(open_refs.begin(), open_refs.end(), [](const OpenRouteRef &x, const OpenRouteRef &y) {
+        return x.key < y.key;
+    });
+    for (size_t i = 0; i < open_refs.size();) {
+        const auto key = open_refs[i].key;
+        RouteRow row;
+        std::array<double, economy::kKinds> goods{};
+        for (; i < open_refs.size() && open_refs[i].key == key; ++i) {
+            const Route &r = s.routes[open_refs[i].idx];
+            const double amount = std::max(r.arrived_last, r.arrived);
+            if (row.routes == 0) {
+                row.from = r.from;
+                row.to = r.to;
+                row.days = r.land + r.river + r.sea;
+                row.from_cell = r.path.empty() ? -1 : r.path.front();
+                row.to_cell = r.path.empty() ? -1 : r.path.back();
+            }
+            ++row.routes;
+            row.carried += amount;
+            row.sea = row.sea || r.by_sea();
+            if (r.good >= 0 && r.good < 32) row.goods |= 1u << r.good;
+            if (r.good >= 0 && r.good < economy::kKinds) goods[static_cast<size_t>(r.good)] += amount;
+        }
+        if (row.goods != 0) row.main_good = static_cast<int32_t>(std::max_element(goods.begin(), goods.end()) - goods.begin());
         b.routes.push_back(row);
     }
     std::stable_sort(b.routes.begin(), b.routes.end(), [](const RouteRow &x, const RouteRow &y) { return x.carried > y.carried; });

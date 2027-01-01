@@ -31,7 +31,7 @@ double fields(const Group &g) { return g.plots.share > 0.0 ? g.plots.share : g.w
 int mode(const Group &g) {
     if (g.survival.home == Home::Village) return 3;
     if (g.survival.home == Home::Band) return 0;
-    return g.life.rules.gradual && g.life.stay >= 0.5 ? 2 : 1;
+    return g.life->rules.gradual && g.life->stay >= 0.5 ? 2 : 1;
 }
 
 double at(const std::vector<double> &v, double q) {
@@ -64,8 +64,8 @@ std::string early(const Society &s, const SocietyWorld &world) {
         if (g.hunger > society::kCrisisHunger) hungry += g.population;
         const double f = fields(g);
         const LandYield &y = const_cast<SocietyWorld &>(world).land(g.cell);
-        const double water = g.life.on ? g.life.year.water : y.forage_water;
-        const double wild = g.life.on ? g.life.year.wild : y.forage - y.forage_water;
+        const double water = g.life->on ? g.life->year.water : y.forage_water;
+        const double wild = g.life->on ? g.life->year.wild : y.forage - y.forage_water;
         const size_t living = f >= 0.5 ? 4 : f > 0.0 ? 3 : g.way == Way::Herding ? 2 : water > wild ? 1 : 0;
         ++living_places[living];
         living_people[living] += g.population;
@@ -104,10 +104,10 @@ std::string early(const Society &s, const SocietyWorld &world) {
         for (const int32_t cell : s.dawn.used) drawn += s.dawn.drawn[static_cast<size_t>(cell)];
         for (const Group &g : s.groups)
             if (lives(g)) {
-                fed.push_back(g.life.fed);
-                tension += g.life.tension * g.population;
-                bent += g.life.bent * g.population;
-                stay += g.life.stay * g.population;
+                fed.push_back(g.life->fed);
+                tension += g.life->tension * g.population;
+                bent += g.life->bent * g.population;
+                stay += g.life->stay * g.population;
             }
         std::sort(fed.begin(), fed.end());
         model.raw("events", what.done()).raw("people", who.done()).raw("strongest", first.done()).raw("reasons", weight.done())

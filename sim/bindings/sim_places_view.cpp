@@ -2039,7 +2039,7 @@ Dictionary SimCore::places_diff(const String &geo_key, const Vector3 &focus, dou
                 core::fnv1a(gh, &torn.storm, sizeof(torn.storm));
             }
             next_styles[g.id] = gh;
-            const auto &fl = g.econ.flow;
+            const auto &fl = g.econ.flow.read();
             const auto &st = g.econ.stock;
             uint32_t bits = 0;
             static constexpr int kTradeGoods[3] = {3, 5, 4};

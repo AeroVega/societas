@@ -121,7 +121,7 @@ TEST_CASE("every village's goods add up: made, used, spoiled, carried and lost, 
             GoodsLedger year, last;
         };
         std::vector<Before> before;
-        for (Group &gr : g.s.groups) before.push_back({gr.id, gr.econ.stock, gr.econ.year, gr.econ.last});
+        for (Group &gr : g.s.groups) before.push_back({gr.id, gr.econ.stock, gr.econ.year.read(), gr.econ.last.read()});
         const size_t groups = g.s.groups.size();
         advance_society(g.s, g.w, g.sp, g.s.season_end_years());
         for (const Group &gr : g.s.groups) {
@@ -132,11 +132,11 @@ TEST_CASE("every village's goods add up: made, used, spoiled, carried and lost, 
         for (const Before &b : before) {
             const Group *gr = g.s.group(b.id);
             REQUIRE(gr != nullptr);
-            const bool rolled = gr->econ.last.made != b.last.made || gr->econ.last.used != b.last.used;
+            const bool rolled = gr->econ.last->made != b.last.made || gr->econ.last->used != b.last.used;
             for (int k = 0; k < kKinds; ++k) {
                 auto delta = [&](const std::array<double, kKinds> GoodsLedger::*f) {
-                    const double y = (gr->econ.year.*f)[k] - (rolled ? 0.0 : (b.year.*f)[k]);
-                    return y + (rolled ? (gr->econ.last.*f)[k] - (b.year.*f)[k] : 0.0);
+                    const double y = (gr->econ.year.read().*f)[k] - (rolled ? 0.0 : (b.year.*f)[k]);
+                    return y + (rolled ? (gr->econ.last.read().*f)[k] - (b.year.*f)[k] : 0.0);
                 };
                 const double booked = delta(&GoodsLedger::made) + delta(&GoodsLedger::in) - delta(&GoodsLedger::used) -
                                       delta(&GoodsLedger::spoiled) - delta(&GoodsLedger::out) + delta(&GoodsLedger::other);
@@ -163,16 +163,16 @@ TEST_CASE("villages make different things by their land; alone, no village speci
     const Group *a = g.s.group(g.a), *b = g.s.group(g.b);
     REQUIRE((a && b));
     auto food_made = [](const Group &x) {
-        return x.econ.last.made[kGrain] + x.econ.last.made[kLivestock] + x.econ.last.made[kFish] + x.econ.last.made[kWild];
+        return x.econ.last->made[kGrain] + x.econ.last->made[kLivestock] + x.econ.last->made[kFish] + x.econ.last->made[kWild];
     };
-    MESSAGE("timber shore: pop " << a->population << ", made timber " << a->econ.last.made[kTimber] << ", food " << food_made(*a)
+    MESSAGE("timber shore: pop " << a->population << ", made timber " << a->econ.last->made[kTimber] << ", food " << food_made(*a)
             << "; timber met " << a->econ.timber_met << ", fiber met " << a->econ.fiber_met);
-    MESSAGE("grain shore: pop " << b->population << ", made timber " << b->econ.last.made[kTimber] << ", food " << food_made(*b)
+    MESSAGE("grain shore: pop " << b->population << ", made timber " << b->econ.last->made[kTimber] << ", food " << food_made(*b)
             << "; timber met " << b->econ.timber_met);
     // The forest shore makes the timber it needs in its off-seasons; the grassland shore, with the same hands, can't.
     CHECK(a->econ.timber_met > 0.9);
     CHECK(b->econ.timber_met < 0.8);
-    CHECK(a->econ.last.made[kTimber] / a->population > 1.5 * b->econ.last.made[kTimber] / b->population);
+    CHECK(a->econ.last->made[kTimber] / a->population > 1.5 * b->econ.last->made[kTimber] / b->population);
     // The grassland feeds more people from the same district.
     CHECK(b->population > 1.3 * a->population);
     // Nothing crosses the water before boats, and alone nobody gives hands to trade.
@@ -191,9 +191,9 @@ TEST_CASE("the timber shore learns to sail; one sea route changes what two villa
     };
     auto shot = [&](int32_t id) {
         const Group &x = *g.s.group(id);
-        const double food = x.econ.last.made[kGrain] + x.econ.last.made[kLivestock] + x.econ.last.made[kFish] + x.econ.last.made[kWild];
-        return Shot{x.population, x.econ.craft, x.econ.last.made[kTimber] / x.population, food / x.population, x.econ.timber_met,
-                    x.econ.last.out[kGrain] + x.econ.last.out[kLivestock]};
+        const double food = x.econ.last->made[kGrain] + x.econ.last->made[kLivestock] + x.econ.last->made[kFish] + x.econ.last->made[kWild];
+        return Shot{x.population, x.econ.craft, x.econ.last->made[kTimber] / x.population, food / x.population, x.econ.timber_met,
+                    x.econ.last->out[kGrain] + x.econ.last->out[kLivestock]};
     };
     const Shot a0 = shot(g.a), b0 = shot(g.b);
     CHECK(g.s.links.empty());
@@ -221,7 +221,7 @@ TEST_CASE("the timber shore learns to sail; one sea route changes what two villa
     CHECK(a1.craft >= kSpecialisedNotice);
     CHECK(a1.timber_pp > 1.5 * a0.timber_pp);
     CHECK(a1.food_pp < 0.9 * a0.food_pp);
-    CHECK(a->econ.last.out[kTimber] > 0.0);
+    CHECK(a->econ.last->out[kTimber] > 0.0);
     // It lives partly on food from across the water: it depends on the route.
     const double by_sea = arrived_total(g.s, g.a, kGrain, true) + arrived_total(g.s, g.a, kLivestock, true) + arrived_total(g.s, g.a, kFish, true);
     MESSAGE("food that came by sea to the timber shore: " << by_sea / (g.s.season_start_years - t_open) << " a year, for " << a1.pop << " people");
@@ -249,8 +249,8 @@ TEST_CASE("the timber shore learns to sail; one sea route changes what two villa
     const Shot a2 = shot(g.a), b2 = shot(g.b);
     MESSAGE("storms: timber shore pop " << a2.pop << " craft " << a2.craft << " food/person " << a2.food_pp << "; grain shore timber/person "
             << b2.timber_pp << " timber met " << b2.timber_met);
-    CHECK(a->econ.last.in[kGrain] + a->econ.last.in[kLivestock] + a->econ.last.in[kFish] == 0.0);
-    CHECK(b->econ.last.in[kTimber] == 0.0);
+    CHECK(a->econ.last->in[kGrain] + a->econ.last->in[kLivestock] + a->econ.last->in[kFish] == 0.0);
+    CHECK(b->econ.last->in[kTimber] == 0.0);
     CHECK(a2.craft < a1.craft);
     CHECK(b2.timber_pp > 1.3 * b1.timber_pp);
     bool closed = false, storms = false;
@@ -402,8 +402,8 @@ TEST_CASE("settlement levels follow the people, their land, their trade and how 
     g.founded_years = 0.0;
     auto level = [&](double pop, double age, double traded_pp) {
         g.population = pop;
-        g.econ.last = GoodsLedger{};
-        g.econ.last.out[kTimber] = traded_pp * pop;
+        g.econ.last.reset();
+        g.econ.last.write().out[kTimber] = traded_pp * pop;
         return settlement_level(g, y, age);
     };
     g.survival.home = Home::Band;
@@ -489,16 +489,16 @@ TEST_CASE("town flow tracks sea arrivals, imported stocks, storm reserve drawdow
     const Group *a = g.s.group(g.a), *b = g.s.group(g.b);
     REQUIRE((a && b));
     // Open crossing: sea arrivals, exports, port flows, and imported stocks are populated truthfully.
-    CHECK(a->econ.flow.season_sea_out[kTimber] > 0.0);
-    CHECK(b->econ.flow.season_sea_in[kTimber] > 0.0);
-    CHECK(b->econ.flow.port_sea_in[kTimber] > 0.0);
-    CHECK(a->econ.flow.port_sea_out[kTimber] > 0.0);
-    CHECK(b->econ.flow.imported_stock[kTimber] > 0.0);
-    CHECK(b->econ.flow.imported_stock[kTimber] <= b->econ.stock[kTimber] + 1e-9);
-    CHECK(a->econ.flow.sea_closed_by_storm == 0);
-    CHECK(b->econ.flow.sea_closed_by_storm == 0);
-    CHECK(b->econ.flow.storm_blocked_goods == 0u);
-    CHECK(a->econ.flow.imported_stock[kGrain] > 0.0);
+    CHECK(a->econ.flow->season_sea_out[kTimber] > 0.0);
+    CHECK(b->econ.flow->season_sea_in[kTimber] > 0.0);
+    CHECK(b->econ.flow->port_sea_in[kTimber] > 0.0);
+    CHECK(a->econ.flow->port_sea_out[kTimber] > 0.0);
+    CHECK(b->econ.flow->imported_stock[kTimber] > 0.0);
+    CHECK(b->econ.flow->imported_stock[kTimber] <= b->econ.stock[kTimber] + 1e-9);
+    CHECK(a->econ.flow->sea_closed_by_storm == 0);
+    CHECK(b->econ.flow->sea_closed_by_storm == 0);
+    CHECK(b->econ.flow->storm_blocked_goods == 0u);
+    CHECK(a->econ.flow->imported_stock[kGrain] > 0.0);
 
     // Storms close the crossing for strictly < 3.0 years: sea flow stops, reserves draw down, local work shifts back.
     close_the_sea(g.s, g.s.season_start_years + 3.0);
@@ -509,15 +509,15 @@ TEST_CASE("town flow tracks sea arrivals, imported stocks, storm reserve drawdow
         a = g.s.group(g.a);
         b = g.s.group(g.b);
         REQUIRE((a && b));
-        CHECK(b->econ.flow.season_sea_in[kTimber] == 0.0);
-        CHECK(b->econ.flow.port_sea_in[kTimber] == 0.0);
-        CHECK(a->econ.flow.season_sea_out[kTimber] == 0.0);
-        CHECK(a->econ.flow.port_sea_out[kTimber] == 0.0);
-        CHECK(b->econ.flow.sea_closed_by_storm == 1);
-        CHECK((b->econ.flow.storm_blocked_goods & (1u << kTimber)) != 0u);
-        if (b->econ.flow.reserve_draw[kTimber] > 1e-6 || (b->econ.flow.storm_draw_goods & (1u << kTimber)) != 0u)
+        CHECK(b->econ.flow->season_sea_in[kTimber] == 0.0);
+        CHECK(b->econ.flow->port_sea_in[kTimber] == 0.0);
+        CHECK(a->econ.flow->season_sea_out[kTimber] == 0.0);
+        CHECK(a->econ.flow->port_sea_out[kTimber] == 0.0);
+        CHECK(b->econ.flow->sea_closed_by_storm == 1);
+        CHECK((b->econ.flow->storm_blocked_goods & (1u << kTimber)) != 0u);
+        if (b->econ.flow->reserve_draw[kTimber] > 1e-6 || (b->econ.flow->storm_draw_goods & (1u << kTimber)) != 0u)
             saw_draw = true;
-        if (b->econ.flow.local_work_shift != 0u || a->econ.flow.local_work_shift != 0u) saw_local_shift = true;
+        if (b->econ.flow->local_work_shift != 0u || a->econ.flow->local_work_shift != 0u) saw_local_shift = true;
     }
     CHECK(saw_draw);
     CHECK(saw_local_shift);
@@ -526,8 +526,8 @@ TEST_CASE("town flow tracks sea arrivals, imported stocks, storm reserve drawdow
     a = g.s.group(g.a);
     b = g.s.group(g.b);
     REQUIRE((a && b));
-    CHECK(b->econ.flow.season_sea_in[kTimber] > 0.0);
-    CHECK(b->econ.flow.sea_closed_by_storm == 0);
+    CHECK(b->econ.flow->season_sea_in[kTimber] > 0.0);
+    CHECK(b->econ.flow->sea_closed_by_storm == 0);
 
     // Verify full save/load round-trip preserves TownFlow state identically via Simulation.
     WorldConfig cfg;
@@ -545,7 +545,7 @@ TEST_CASE("town flow tracks sea arrivals, imported stocks, storm reserve drawdow
     auto sea_flow = [&]() {
         for (const Group &gr : sim.society().groups)
             for (int k = 0; k < kKinds; ++k)
-                if (gr.econ.flow.port_sea_in[k] > 0.0 || gr.econ.flow.port_sea_out[k] > 0.0) return true;
+                if (gr.econ.flow->port_sea_in[k] > 0.0 || gr.econ.flow->port_sea_out[k] > 0.0) return true;
         return false;
     };
     const double t0 = sim.time_years();

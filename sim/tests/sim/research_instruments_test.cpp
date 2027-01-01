@@ -335,9 +335,9 @@ TEST_CASE("research: a craft's chain is cut where it is cut") {
     s.ore_drawn.push_back({cell, economy::kIron, 1e9f, 0});
     CHECK(stop() == "spent");
     s.ore_drawn.clear();
-    g.econ.last.made[k] = 5.0;
+    g.econ.last.write().made[k] = 5.0;
     CHECK(stop() == "trickle");
-    g.econ.last.used[k] = 0.5 * g.population * economy::need_of(economy::kIron);
+    g.econ.last.write().used[k] = 0.5 * g.population * economy::need_of(economy::kIron);
     CHECK(stop() == "no_knowledge");
     g.culture.known.set(p);
     g.culture.against[p] = static_cast<uint8_t>(culture::Against::Hands);

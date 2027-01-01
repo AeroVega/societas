@@ -109,7 +109,7 @@ RecordEntry town_entry(Ctx &x, const Group &g, const std::string &title, const s
 // Goods in and out of a place last year.
 double year_trade(const Group &g) {
     double traded = 0.0;
-    for (int k = 0; k < economy::kTradeGoods; ++k) traded += g.econ.last.in[k] + g.econ.last.out[k];
+    for (int k = 0; k < economy::kTradeGoods; ++k) traded += g.econ.last->in[k] + g.econ.last->out[k];
     return traded;
 }
 

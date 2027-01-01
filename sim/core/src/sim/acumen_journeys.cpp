@@ -38,8 +38,8 @@ bool spend_stock(Group &g, int good, double amount) {
     if (amount <= 0.0 || g.econ.stock[good] < amount) return false;
     const double before = g.econ.stock[good];
     g.econ.stock[good] -= amount;
-    g.econ.flow.imported_stock[good] *= g.econ.stock[good] / before;
-    g.econ.year.used[good] += amount;
+    g.econ.flow.write().imported_stock[good] *= g.econ.stock[good] / before;
+    g.econ.year.write().used[good] += amount;
     if (economy::is_food(good)) g.stores -= amount;
     return true;
 }

@@ -45,7 +45,7 @@ TEST_CASE("geology: a worked ridge, its trade and memory survive burial and reop
         detail::econ_crafts(x, g);
     }
     REQUIRE(found());
-    CHECK(g.econ.year.used[kCopper] > 0);
+    CHECK(g.econ.year->used[kCopper] > 0);
     CHECK(std::any_of(s.record.begin(), s.record.end(), [](auto &e) {
         return e.title.find("Copper near") == 0 && e.effect.find("cutting tools") != std::string::npos;
     }));
@@ -56,8 +56,8 @@ TEST_CASE("geology: a worked ridge, its trade and memory survive burial and reop
     const int other = l.grid->neighbor(l.grid->neighbor_begin(site));
     add_group(s, world, other, 350, 1);
     detail::seasonal_trade(x);
-    CHECK(s.groups.back().econ.year.in[kCopper] > 0);
-    CHECK(s.groups.front().econ.year.out[kCopper] > 0);
+    CHECK(s.groups.back().econ.year->in[kCopper] > 0);
+    CHECK(s.groups.front().econ.year->out[kCopper] > 0);
     ByteWriter w;
     s.save(w);
     ByteReader r(w.bytes().data(), w.bytes().size());

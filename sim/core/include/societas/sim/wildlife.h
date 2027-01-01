@@ -9,6 +9,7 @@
 #include "societas/climate/weather.h"
 #include "societas/grid/hex_grid.h"
 #include "societas/util/binary_io.h"
+#include "societas/util/cow.h"
 #include "societas/util/vec3.h"
 
 namespace societas {
@@ -231,8 +232,8 @@ struct State {
     bool born = false;            // the planet has animals
     bool natural = false;         // from its own deep history (false: first counted when an older world was opened)
     int32_t year = -2147483647;   // the last year stepped
-    std::vector<float> n;         // animals, per entry of the table
-    std::vector<float> cover;     // per district: the state of its grazing and browse, 1 as in the wild
+    CowVector<float> n;         // animals, per entry of the table
+    CowVector<float> cover;     // per district: the state of its grazing and browse, 1 as in the wild
     std::vector<Loss> losses;
     std::vector<uint8_t> arose;   // per species: it has lived on this planet
     std::vector<Lore> lore;       // by people, then species
@@ -243,7 +244,7 @@ struct State {
 
     // Derived.
     std::shared_ptr<const Table> table;
-    std::vector<float> shift;     // per entry: where migrants stand this season (1 for those that stay)
+    CowVector<float> shift;     // per entry: where migrants stand this season (1 for those that stay)
     int shift_season = -1;
     uint64_t serial = 0;          // changes with every step, for the view
     struct Raw { std::vector<int32_t> district; std::vector<uint8_t> who; std::vector<float> n; } raw;  // as loaded, until the world is ready

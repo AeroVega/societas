@@ -248,8 +248,8 @@ TEST_CASE("town flow counts river cargo as river and nothing at the transfer vil
     REQUIRE((r && r->open));
     REQUIRE(r->modes.front() == TravelMode::River);
     REQUIRE(r->modes.back() == TravelMode::River);
-    const TownFlow &out = v.group(upstream).econ.flow;
-    const TownFlow &in = v.group(downstream).econ.flow;
+    const TownFlow &out = v.group(upstream).econ.flow.read();
+    const TownFlow &in = v.group(downstream).econ.flow.read();
     CHECK(out.season_river_out[kTimber] > 0.0);
     CHECK(out.season_land_out[kTimber] == 0.0);
     CHECK(in.season_river_in[kTimber] > 0.0);
@@ -258,7 +258,7 @@ TEST_CASE("town flow counts river cargo as river and nothing at the transfer vil
     CHECK(in.port_sea_in[kTimber] == 0.0);
     CHECK(in.season_river_in[kTimber] == doctest::Approx(r->arrived));
     for (const int id : {transfer_a, transfer_b}) {
-        const TownFlow &t = v.group(id).econ.flow;
+        const TownFlow &t = v.group(id).econ.flow.read();
         CHECK(t.season_river_in[kTimber] == 0.0);
         CHECK(t.season_river_out[kTimber] == 0.0);
         CHECK(t.season_land_in[kTimber] == 0.0);
@@ -273,7 +273,7 @@ TEST_CASE("town flow counts river cargo as river and nothing at the transfer vil
     REQUIRE(reopened.load(reader, v.world.grid().cell_count()));
     const Group *again = reopened.group(downstream);
     REQUIRE(again != nullptr);
-    CHECK(again->econ.flow.season_river_in[kTimber] == in.season_river_in[kTimber]);
+    CHECK(again->econ.flow->season_river_in[kTimber] == in.season_river_in[kTimber]);
 }
 
 // A route that runs down the river to its mouth and then crosses water: the
@@ -381,7 +381,7 @@ TEST_CASE("a sea route and a river route deliver to the same village, each count
     INFO("salt route: land " << salt->land << ", sea " << salt->sea << ", closed: " << salt->closed_why);
     CHECK(salt->from == far);
     CHECK(salt->by_sea());
-    const TownFlow &m = v.group(mouth).econ.flow;
+    const TownFlow &m = v.group(mouth).econ.flow.read();
     CHECK(m.season_river_in[kTimber] > 0.0);
     CHECK(m.season_land_in[kTimber] == 0.0);
     CHECK(m.season_sea_in[kTimber] == 0.0);
@@ -390,7 +390,7 @@ TEST_CASE("a sea route and a river route deliver to the same village, each count
     CHECK(m.season_land_in[kSalt] == 0.0);
     CHECK(m.port_sea_in[kSalt] > 0.0);  // the mouth is its own harbour
     CHECK(m.port_sea_in[kTimber] == 0.0);
-    CHECK(v.group(far).econ.flow.port_sea_out[kSalt] > 0.0);
+    CHECK(v.group(far).econ.flow->port_sea_out[kSalt] > 0.0);
 }
 
 // Before the first village: a band or camp keeps no boats and no links. A river
@@ -423,7 +423,7 @@ TEST_CASE("a river route closes while one end is a camp and reopens when it is a
     r = v.timber(upstream, downstream);
     REQUIRE(r != nullptr);
     CHECK_FALSE(r->open);
-    CHECK(v.group(downstream).econ.flow.season_river_in[kTimber] == 0.0);
+    CHECK(v.group(downstream).econ.flow->season_river_in[kTimber] == 0.0);
 
     v.group(downstream).survival.home = Home::Village;
     v.tree_trade(upstream, downstream);
@@ -508,7 +508,7 @@ TEST_CASE("a save with a mixed river route, a camp's cache, a town's flow and a 
     REQUIRE((route && route->open));
     REQUIRE(std::count(route->modes.begin(), route->modes.end(), TravelMode::Land) == 1);
     REQUIRE(std::count(route->modes.begin(), route->modes.end(), TravelMode::River) == 4);
-    const double river_in = v.group(downstream).econ.flow.season_river_in[kTimber];
+    const double river_in = v.group(downstream).econ.flow->season_river_in[kTimber];
     REQUIRE(river_in > 0.0);
     const std::vector<TravelMode> modes = route->modes;
 
@@ -538,7 +538,7 @@ TEST_CASE("a save with a mixed river route, a camp's cache, a town's flow and a 
 
     v.society = std::move(reopened);
     CHECK(v.timber(upstream, downstream)->modes == modes);
-    CHECK(v.group(downstream).econ.flow.season_river_in[kTimber] == river_in);
+    CHECK(v.group(downstream).econ.flow->season_river_in[kTimber] == river_in);
     CHECK(v.group(camp).survival.home == Home::Camp);
     CHECK(v.group(camp).survival.cache_cell == v.south[1]);
     CHECK(v.group(camp).survival.cached_food() == c_cached);

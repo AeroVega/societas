@@ -1,0 +1,14 @@
+[remap]
+
+importer="glsl"
+type="RDShaderFile"
+uid="uid://ppuah5eqsw0t"
+path="res://.godot/imported/ease_seasons.glsl-48fda360fed2a1971117f784ba3e3a11.res"
+
+[deps]
+
+source_file="res://assets/shaders/ease_seasons.glsl"
+dest_files=["res://.godot/imported/ease_seasons.glsl-48fda360fed2a1971117f784ba3e3a11.res"]
+
+[params]
+

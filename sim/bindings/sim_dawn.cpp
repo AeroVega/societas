@@ -21,18 +21,18 @@ double fields(const core::Group &g) { return g.plots.share > 0.0 ? g.plots.share
 int home(const core::Group &g) {
     if (g.survival.home == core::Home::Village) return 3;
     if (g.survival.home == core::Home::Band) return 0;
-    return g.life.rules.gradual && g.life.stay >= 0.5 ? 2 : 1;
+    return g.life->rules.gradual && g.life->stay >= 0.5 ? 2 : 1;
 }
 
 // What they brought in last year: from the wild, the water, their herds and their fields, as shares of it all. A
 // community in its first year has none yet, and what its ground offers stands for it.
 std::array<double, 4> brought(const core::Group &g) {
     namespace e = core::economy;
-    const auto &made = g.econ.last.made;
+    const auto &made = g.econ.last->made;
     std::array<double, 4> out{made[e::kWild], made[e::kFish], made[e::kLivestock], made[e::kGrain]};
     double all = out[0] + out[1] + out[2] + out[3];
     if (all <= 0.0) {
-        out = {g.life.year.wild, g.life.year.water, g.life.year.herd, 0.0};
+        out = {g.life->year.wild, g.life->year.water, g.life->year.herd, 0.0};
         all = out[0] + out[1] + out[2];
     }
     for (double &v : out) v = all > 0.0 ? v / all : 0.0;
@@ -147,7 +147,7 @@ Dictionary SimCore::get_dawn_view(const Vector3 &near, double since, int most) c
 
     if (nearest) {
         const core::Group &g = *nearest;
-        const dawn::Life &l = g.life;
+        const dawn::Life &l = g.life.read();
         Dictionary n;
         n["id"] = g.id;
         n["place"] = place(g.id);

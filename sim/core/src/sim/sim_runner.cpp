@@ -9,13 +9,13 @@
 #include <fstream>
 #include <mutex>
 #include <system_error>
-#include <unordered_set>
 
 #include "societas/sim/land_tools.h"
 #include "societas/util/half.h"
 #include "societas/util/noise.h"
 #include "societas/util/parallel.h"
 #include "societas/util/rng.h"
+#include "societas/util/thread_scratch.h"
 
 namespace societas {
 
@@ -212,8 +212,10 @@ std::shared_ptr<Snapshot> build_snapshot(const Simulation &sim, uint64_t version
     }
     s->tilt_wander_deg = sim.tilt_wander_deg();
     s->escape_velocity_kms = sim.physics().escape_velocity_kms;
+    s->ages.reserve(sim.fate().ages.size());
     for (const VolcanicAge &a : sim.fate().ages)
         s->ages.push_back({a.center, a.start_years, a.years_left, sim.age_shown(a), a.erupting()});
+    s->strikes.reserve(sim.fate().strikes.size());
     for (const Strike &k : sim.fate().strikes) s->strikes.push_back({k.center, k.years, sim.strike_shown(k), sim.strike_severity(k)});
     s->events_slowed = sim.events_slowed();
     s->era = sim.era();
@@ -273,8 +275,10 @@ std::shared_ptr<Snapshot> build_snapshot(const Simulation &sim, uint64_t version
     s->film = sim.eon().film;
     s->seeds = sim.eon().seeds;
     s->species = sim.species();
-    s->society = reuse_soc_match ? std::move(reuse->society) : sim.society();
+    if (reuse) s->society = std::move(reuse->society);
+    if (!reuse_soc_match) s->society = sim.society();
     s->society_serial = soc_serial;
+    s->events.reserve(s->society.events.size());
     for (const WeatherEvent &e : s->society.events) {
         Snapshot::EventView v;
         v.id = e.id;
@@ -775,11 +779,16 @@ std::shared_ptr<Snapshot> build_snapshot(const Simulation &sim, uint64_t version
                     if (a > b) std::swap(a, b);
                     return (static_cast<uint64_t>(static_cast<uint32_t>(a)) << 32) | static_cast<uint32_t>(b);
                 };
-                std::unordered_set<uint64_t> war_pairs;
+                std::vector<uint64_t> war_pairs;
                 for (const auto &c : so.contacts) {
-                    if (c.war && c.current && c.a != c.b && c.a >= 0 && c.b >= 0) war_pairs.insert(pack_pair(c.a, c.b));
+                    if (c.war && c.current && c.a != c.b && c.a >= 0 && c.b >= 0) war_pairs.push_back(pack_pair(c.a, c.b));
                 }
                 if (!war_pairs.empty()) {
+                    std::sort(war_pairs.begin(), war_pairs.end());
+                    war_pairs.erase(std::unique(war_pairs.begin(), war_pairs.end()), war_pairs.end());
+                    const auto is_war = [&](int32_t a, int32_t b) {
+                        return std::binary_search(war_pairs.begin(), war_pairs.end(), pack_pair(a, b));
+                    };
                     const bool has_more = lu.more_begin.size() == lu.cell.size() + 1;
                     std::vector<int32_t> cell_peoples;
                     for (size_t i = 0; i < lu.cell.size(); ++i) {
@@ -788,7 +797,7 @@ std::shared_ptr<Snapshot> build_snapshot(const Simulation &sim, uint64_t version
                         const int32_t p0 = lu.people[i];
                         const int32_t p1 = lu.other[i];
                         if (p1 < 0 && (!has_more || lu.more_begin[i] >= lu.more_begin[i + 1])) continue;
-                        bool any_war = (p0 >= 0 && p1 >= 0 && p0 != p1 && war_pairs.count(pack_pair(p0, p1)));
+                        bool any_war = (p0 >= 0 && p1 >= 0 && p0 != p1 && is_war(p0, p1));
                         if (!any_war && has_more && lu.more_begin[i] < lu.more_begin[i + 1]) {
                             cell_peoples.clear();
                             if (p0 >= 0) cell_peoples.push_back(p0);
@@ -799,8 +808,7 @@ std::shared_ptr<Snapshot> build_snapshot(const Simulation &sim, uint64_t version
                             }
                             for (size_t a = 0; a < cell_peoples.size() && !any_war; ++a) {
                                 for (size_t b = a + 1; b < cell_peoples.size(); ++b) {
-                                    if (cell_peoples[a] != cell_peoples[b] &&
-                                        war_pairs.count(pack_pair(cell_peoples[a], cell_peoples[b]))) {
+                                    if (cell_peoples[a] != cell_peoples[b] && is_war(cell_peoples[a], cell_peoples[b])) {
                                         any_war = true;
                                         break;
                                     }
@@ -986,38 +994,111 @@ std::shared_ptr<Snapshot> build_snapshot(const Simulation &sim, uint64_t version
     const double sea_level = s->params.ocean_level_m;
     // The sea's ice ends in the climate's coarse cells, whose corners would show in its edge. As drawn it thins
     // out over a few cells, and the shaders break that into floes and bays.
-    std::vector<float> ice_shown, ice_season_shown;
+    // Fused double-buffered smoothing over only sea cells within 7 hops of non-zero ice (bit-identical).
+    const float *ice_shown_ptr = f.ice.data();
+    const float *ice_season_shown_ptr = f.ice_season.data();
     if (fresh_ad) {
+        struct IceScratch {
+            std::vector<float> now_a, next_a, now_b, next_b;
+            std::vector<uint8_t> seen;
+            std::vector<int32_t> active, prev_active, frontier, next_frontier;
+        };
+        static const ThreadScratch<IceScratch> ice_scratch;
+        IceScratch &sc = ice_scratch.get();
+        if (static_cast<int>(sc.now_a.size()) != n) {
+            sc.now_a.assign(static_cast<size_t>(n), 0.0f);
+            sc.next_a.assign(static_cast<size_t>(n), 0.0f);
+            sc.now_b.assign(static_cast<size_t>(n), 0.0f);
+            sc.next_b.assign(static_cast<size_t>(n), 0.0f);
+            sc.seen.assign(static_cast<size_t>(n), 0);
+            sc.prev_active.clear();
+        } else {
+            for (const int32_t c : sc.prev_active) {
+                sc.now_a[static_cast<size_t>(c)] = 0.0f;
+                sc.next_a[static_cast<size_t>(c)] = 0.0f;
+                sc.now_b[static_cast<size_t>(c)] = 0.0f;
+                sc.next_b[static_cast<size_t>(c)] = 0.0f;
+                sc.seen[static_cast<size_t>(c)] = 0;
+            }
+        }
+        sc.active.clear();
+        sc.frontier.clear();
         const HexGrid &g = *s->grid;
         const auto kept_from = ice_read_from(g, std::max(1, threads));
         const std::vector<int32_t> &ice_from = *kept_from;
-        auto eased = [&](const std::vector<float> &from) {
-            std::vector<float> now = from, next(from.size());
-            // Its edge follows the climate's lines of latitude: read from a place some way off, it has capes and bights.
-            for (int c = 0; c < n; ++c)
-                if (s->elevation[c] <= s->params.ocean_level_m && s->elevation[ice_from[c]] <= s->params.ocean_level_m) now[c] = from[ice_from[c]];
+        const float *elev_ptr = s->elevation.data();
+        const float *src_a = f.ice.data();
+        const float *src_b = f.ice_season.data();
+        // Its edge follows the climate's lines of latitude: read from a place some way off, it has capes and bights.
+        for (int c = 0; c < n; ++c) {
+            if (elev_ptr[c] > sea_level) continue;
+            const int from_c = ice_from[static_cast<size_t>(c)];
+            const int read_c = elev_ptr[from_c] <= sea_level ? from_c : c;
+            const float va = src_a[read_c];
+            const float vb = src_b[read_c];
+            if (va != 0.0f || vb != 0.0f) {
+                sc.now_a[static_cast<size_t>(c)] = va;
+                sc.now_b[static_cast<size_t>(c)] = vb;
+                sc.seen[static_cast<size_t>(c)] = 1;
+                sc.active.push_back(c);
+                sc.frontier.push_back(c);
+            }
+        }
+        for (int hop = 0; hop < 7 && !sc.frontier.empty(); ++hop) {
+            sc.next_frontier.clear();
+            for (const int32_t c : sc.frontier) {
+                const int eb = g.neighbor_begin(c), ee = g.neighbor_end(c);
+                for (int e = eb; e < ee; ++e) {
+                    const int o = g.neighbor(e);
+                    if (sc.seen[static_cast<size_t>(o)] || elev_ptr[o] > sea_level) continue;
+                    sc.seen[static_cast<size_t>(o)] = 1;
+                    sc.active.push_back(o);
+                    sc.next_frontier.push_back(o);
+                }
+            }
+            sc.frontier.swap(sc.next_frontier);
+        }
+        const int na = static_cast<int>(sc.active.size());
+        if (na > 0) {
+            const int32_t *act = sc.active.data();
+            const int nt = std::max(1, threads);
             for (int pass = 0; pass < 7; ++pass) {
-                parallel_for(n, std::max(1, threads), [&](int begin, int end) {
-                    for (int c = begin; c < end; ++c) {
-                        next[c] = now[c];
-                        if (s->elevation[c] > s->params.ocean_level_m) continue;
-                        float sum = 0.0f;
+                const float *na_ptr = sc.now_a.data();
+                float *xa_ptr = sc.next_a.data();
+                const float *nb_ptr = sc.now_b.data();
+                float *xb_ptr = sc.next_b.data();
+                auto smooth_range = [&](int begin, int end) {
+                    for (int i = begin; i < end; ++i) {
+                        const int c = act[i];
+                        float sum_a = 0.0f, sum_b = 0.0f;
                         int count = 0;
-                        for (int e = g.neighbor_begin(c); e < g.neighbor_end(c); ++e) {
+                        const int eb = g.neighbor_begin(c), ee = g.neighbor_end(c);
+                        for (int e = eb; e < ee; ++e) {
                             const int o = g.neighbor(e);
-                            if (s->elevation[o] > s->params.ocean_level_m) continue;
-                            sum += now[o];
+                            if (elev_ptr[o] > sea_level) continue;
+                            sum_a += na_ptr[o];
+                            sum_b += nb_ptr[o];
                             ++count;
                         }
-                        if (count > 0) next[c] = 0.25f * now[c] + 0.75f * sum / static_cast<float>(count);
+                        if (count > 0) {
+                            const float fc = static_cast<float>(count);
+                            xa_ptr[c] = 0.25f * na_ptr[c] + 0.75f * sum_a / fc;
+                            xb_ptr[c] = 0.25f * nb_ptr[c] + 0.75f * sum_b / fc;
+                        } else {
+                            xa_ptr[c] = na_ptr[c];
+                            xb_ptr[c] = nb_ptr[c];
+                        }
                     }
-                }, 1);
-                now.swap(next);
+                };
+                if (na >= 2048 && nt > 1) parallel_for(na, nt, smooth_range, 256);
+                else smooth_range(0, na);
+                sc.now_a.swap(sc.next_a);
+                sc.now_b.swap(sc.next_b);
             }
-            return now;
-        };
-        ice_shown = eased(f.ice);
-        ice_season_shown = eased(f.ice_season);
+        }
+        sc.prev_active.swap(sc.active);
+        ice_shown_ptr = sc.now_a.data();
+        ice_season_shown_ptr = sc.now_b.data();
     }
     auto pack = [&](int begin, int end) {
     for (int c = begin; c < end; ++c) {
@@ -1037,11 +1118,12 @@ std::shared_ptr<Snapshot> build_snapshot(const Simulation &sim, uint64_t version
         if (fresh_ad) {
             // The clouds (texture D) stay the climate's own: a cast's sky is drawn close to the land (air_view.gd).
             if (clear > 0.0) rain_mm_yr -= f.precipitation_mm_yr[c] * clear;
+            const bool is_sea = s->elevation[c] <= sea_level;
             uint16_t *a = &s->texture_a[4 * static_cast<size_t>(c)];
             a[0] = float_to_half(s->elevation[c]);
             a[1] = float_to_half(f.temperature_c[c]);
             a[2] = float_to_half(static_cast<float>(f.precipitation_mm_yr[c] + rain_mm_yr));
-            a[3] = float_to_half(ice_shown[c]);
+            a[3] = float_to_half(is_sea ? ice_shown_ptr[c] : f.ice[c]);
             uint16_t *b = &s->texture_b[4 * static_cast<size_t>(c)];
             b[0] = float_to_half(static_cast<float>(f.biome[c]));
             b[1] = float_to_half(f.wind_east[c]);
@@ -1051,7 +1133,7 @@ std::shared_ptr<Snapshot> build_snapshot(const Simulation &sim, uint64_t version
             d[0] = float_to_half(f.cloud[c]);
             d[1] = float_to_half(f.current_east[c]);
             d[2] = float_to_half(f.current_north[c]);
-            d[3] = float_to_half(ice_season_shown[c]);
+            d[3] = float_to_half(is_sea ? ice_season_shown_ptr[c] : f.ice_season[c]);
         }
         if (fresh_c) {
             uint16_t *t = &s->texture_c[4 * static_cast<size_t>(c)];

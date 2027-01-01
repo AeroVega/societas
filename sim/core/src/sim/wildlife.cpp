@@ -382,6 +382,7 @@ void step(State &st, SocietyWorld &world, int32_t year_index, double years, cons
         }
     }
     std::vector<float> mid(st.n.size(), 0.0f);
+    std::vector<float> &cover_mut = st.cover.mut();
     parallel_for(m, 64, [&](int from, int to) {
         for (int d = from; d < to; ++d) {
             const int a = t.first[d], b = t.first[d + 1];
@@ -389,7 +390,7 @@ void step(State &st, SocietyWorld &world, int32_t year_index, double years, cons
             for (int i = a; i < b && !any; ++i) any = st.n[i] > 0.0f;
             const Table::District &q = t.district[d];
             if (!any) {
-                st.cover[d] += static_cast<float>((1.0 - st.cover[d]) * (1.0 - survives(0.25, years)));
+                cover_mut[d] += static_cast<float>((1.0 - cover_mut[d]) * (1.0 - survives(0.25, years)));
                 continue;
             }
             const Pressure &p = people ? pressure[d] : kNone;
@@ -443,7 +444,7 @@ void step(State &st, SocietyWorld &world, int32_t year_index, double years, cons
                     // Fields shut out the shy and the large; the bold live off them.
                     c *= std::max(0.0, 1.0 - p.farmed * (sp.pest > 0.5f ? 0.45 : sp.size == kSmall || sp.size == kFowl ? 0.7 : 1.15));
                     if (eats_plants(sp)) {
-                        c *= food * st.cover[d];
+                        c *= food * cover_mut[d];
                         if (sp.diet != Diet::Browse) c *= 1.0 - 0.7 * p.grazed;
                         usual += t.cap[i] * r.weight[s];
                         mouths += st.n[i] * r.weight[s];
@@ -507,10 +508,11 @@ void step(State &st, SocietyWorld &world, int32_t year_index, double years, cons
             // The plants answer: more mouths than the country usually feeds wear it thin.
             const double worn = usual > 0.0 ? mouths / (0.62 * usual) : 0.0;
             const double target = std::clamp(1.12 - 0.12 * worn * worn - 0.25 * p.grazed * p.grazed, 0.35, 1.08);
-            st.cover[d] += static_cast<float>((target - st.cover[d]) * (1.0 - survives(target > st.cover[d] ? 0.12 : 0.3, years)));
+            cover_mut[d] += static_cast<float>((target - cover_mut[d]) * (1.0 - survives(target > cover_mut[d] ? 0.12 : 0.3, years)));
         }
     }, 256);
     // Some move on, more of them where they are crowded; too few arriving in empty country do not last.
+    std::vector<float> &n_mut = st.n.mut();
     parallel_for(static_cast<int>(mid.size()), 64, [&](int from, int to) {
         for (int i = from; i < to; ++i) {
             const int s = t.who[i];
@@ -526,7 +528,7 @@ void step(State &st, SocietyWorld &world, int32_t year_index, double years, cons
             }
             double v = mid[i] * (1.0 - share * ways) + in;
             if (mid[i] < 0.5f * few && in < 0.25 * few) v = 0.0;
-            st.n[i] = static_cast<float>(v < 0.4 * few ? 0.0 : v);
+            n_mut[i] = static_cast<float>(v < 0.4 * few ? 0.0 : v);
         }
     });
     // Now and then a few cross open water, or a stretch no one of their kind could live in.
@@ -538,12 +540,12 @@ void step(State &st, SocietyWorld &world, int32_t year_index, double years, cons
                 const uint64_t key = key_of(seed, static_cast<uint64_t>(year_index), static_cast<uint64_t>(s), static_cast<uint64_t>(k));
                 const int d = static_cast<int>(unit(key) * m) % m;
                 const int i = t.entry(d, s);
-                if (i < 0 || st.n[i] < 200.0f) continue;
+                if (i < 0 || n_mut[i] < 200.0f) continue;
                 const double way = 2.0 * kPi * unit(key_of(key, 1, 0, 0)), far = species(s).crossing_km * unit(key_of(key, 2, 0, 0)) / world.radius_km();
                 const Vec3 at = t.grid->center(d);
                 const Vec3 to = normalize(at * std::cos(far) + (t.grid->east(d) * std::cos(way) + t.grid->north(d) * std::sin(way)) * std::sin(far));
                 const int j = t.entry(t.grid->cell_at(to), s);
-                if (j >= 0 && t.cap[j] > 0.0f && st.n[j] <= 0.0f) st.n[j] = std::min(24.0f, 0.1f * st.n[i]);
+                if (j >= 0 && t.cap[j] > 0.0f && n_mut[j] <= 0.0f) n_mut[j] = std::min(24.0f, 0.1f * n_mut[i]);
             }
         }
     }
@@ -571,6 +573,7 @@ void season(State &st, const SocietyWorld &world, int sy) {
     (void)world;
     const Table &t = *st.table;
     if (st.shift.size() != st.n.size()) st.shift.assign(st.n.size(), 1.0f);
+    std::vector<float> &shift_mut = st.shift.mut();
     st.shift_season = sy;
     std::vector<double> all(static_cast<size_t>(t.pools)), pull(static_cast<size_t>(t.pools));
     for (size_t a = 0, b = 0; a < t.movers.size(); a = b) {
@@ -586,7 +589,7 @@ void season(State &st, const SocietyWorld &world, int sy) {
         for (size_t i = a; i < b; ++i) {
             const Table::Mover &m = t.movers[i];
             const int32_t pool = t.district[t.home[m.entry]].pool;
-            st.shift[m.entry] = st.n[m.entry] > 0.0f ? static_cast<float>(m.likes[sy] * all[pool] / std::max(pull[pool], 1e-9)) : 1.0f;
+            shift_mut[m.entry] = st.n[m.entry] > 0.0f ? static_cast<float>(m.likes[sy] * all[pool] / std::max(pull[pool], 1e-9)) : 1.0f;
         }
     }
 }
@@ -600,7 +603,7 @@ double introduce(State &st, SocietyWorld &world, int s, int cell, double animals
     const int i = st.table->entry(d, s);
     if (i < 0 || st.table->cap[i] <= 0.0f) return 0.0;
     const double had = st.n[i];
-    st.n[i] = static_cast<float>(std::max(had, std::min(had + animals, static_cast<double>(st.table->cap[i]))));
+    st.n.mut()[i] = static_cast<float>(std::max(had, std::min(had + animals, static_cast<double>(st.table->cap[i]))));
     if (st.arose.size() != kSpecies) st.arose.assign(kSpecies, 0);
     st.arose[s] = 1;
     if (had <= 0.0) {
@@ -916,10 +919,13 @@ void assemble(State &st, SocietyWorld &world, const History &history, const std:
             }
         }
     }
-    for (int s = 0; s < kSpecies; ++s)
-        for (int d = 0; d < m; ++d)
-            if (there[s][d])
-                if (const int i = t.entry(d, s); i >= 0) st.n[i] = 0.6f * t.cap[i];
+    {
+        std::vector<float> &n_init = st.n.mut();
+        for (int s = 0; s < kSpecies; ++s)
+            for (int d = 0; d < m; ++d)
+                if (there[s][d])
+                    if (const int i = t.entry(d, s); i >= 0) n_init[i] = 0.6f * t.cap[i];
+    }
     // Long enough together to have found their numbers.
     const std::vector<Loss> hard = st.losses;
     for (int i = 0; i < 45; ++i) step(st, world, std::numeric_limits<int32_t>::min(), kMaxStepYears, {});
@@ -962,7 +968,7 @@ double hunted_kg(const State &st, int cell, bool fish) {
 
 double density_at(const State &st, int s, int cell, bool of_year) {
     if (!st.table || st.n.size() != st.table->who.size()) return 0.0;
-    return density(*st.table, st.n, !of_year && st.shift.size() == st.n.size() ? &st.shift : nullptr, s, cell);
+    return density(*st.table, st.n, !of_year && st.shift.size() == st.n.size() ? &st.shift.vec() : nullptr, s, cell);
 }
 
 double fullness_at(const State &st, int s, int cell, bool of_year) {
@@ -1064,7 +1070,7 @@ void State::save(ByteWriter &w) const {
     w.put_array(d);
     w.put_array(who);
     w.put_array(num);
-    w.put_array(cover);
+    w.put_array(cover.vec());
     w.put<uint32_t>(static_cast<uint32_t>(losses.size()));
     for (const Loss &l : losses) {
         w.put(l.species);
@@ -1134,7 +1140,7 @@ bool State::load(ByteReader &r, int cells, int32_t next_people, int32_t next_gro
     const int districts = std::min(static_cast<int>(most), cells);
     for (size_t e = 0; e < raw.n.size(); ++e)
         if (raw.district[e] < 0 || raw.district[e] >= districts || raw.who[e] >= kSpecies || !fine(raw.n[e], 0.0f, 1e15f)) return false;
-    if (!r.get_array(cover, most) || (!cover.empty() && cover.size() != static_cast<size_t>(districts))) return false;
+    if (!r.get_array(cover.mut(), most) || (!cover.empty() && cover.size() != static_cast<size_t>(districts))) return false;
     for (const float v : cover)
         if (!fine(v, 0.0f, 2.0f)) return false;
     uint32_t count = 0;

@@ -290,7 +290,7 @@ TEST_CASE("phase 6: villages that trade and keep count make a league; with no wa
             for (Group &g : s.groups) {
                 if (counts) give(g, kWeights);
                 g.merged = true;  // the regional path's way of counting what villages pass to each other
-                g.econ.last.in[economy::kGrain] = 0.2 * g.population;
+                g.econ.last.write().in[economy::kGrain] = 0.2 * g.population;
             }
             culture_year(s, w, sp);
         }

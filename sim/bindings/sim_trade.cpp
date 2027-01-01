@@ -2271,7 +2271,7 @@ Dictionary SimCore::prepare_trade_view(double now_years, double shown_closed_yea
             all_village_dirs.push_back(d);
             double pf = 0.0;
             for (int k = 0; k < core::economy::kKinds; ++k)
-                pf += g.econ.flow.port_sea_in[k] + g.econ.flow.port_sea_out[k];
+                pf += g.econ.flow->port_sea_in[k] + g.econ.flow->port_sea_out[k];
             port_flow_by_id[g.id] = pf;
         }
     }

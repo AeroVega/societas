@@ -240,14 +240,14 @@ TEST_CASE("a pilot speeds up coastal practice while timber and fibre still matte
     auto &port = add_group(s, world, coast, 2.0 * economy::kMinBoatPeople, 1.0);
     const int id = port.id;
     port.survival.home = Home::Village;
-    port.econ.year.used[economy::kTimber] = 10000.0;
-    port.econ.year.used[economy::kFiber] = 10000.0;
+    port.econ.year.write().used[economy::kTimber] = 10000.0;
+    port.econ.year.write().used[economy::kFiber] = 10000.0;
     s.acumen = Society::cost(Society::pilot);
     s.inspire(id, Society::pilot, world.grid(), 0.0);
     REQUIRE(s.lives.size() == 1);
     s.season += 64;
     Society no_fibre = s;
-    no_fibre.group(id)->econ.year.used[economy::kFiber] = 0.0;
+    no_fibre.group(id)->econ.year.write().used[economy::kFiber] = 0.0;
     detail::Ctx inadequate{no_fibre, world, species, {}, 16.0};
     detail::yearly_trade(inadequate);
     CHECK(no_fibre.peoples.front().boat_years == 0.0);

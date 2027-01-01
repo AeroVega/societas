@@ -107,18 +107,21 @@ void Society::save_phase4(ByteWriter &w) const {
     }
     w.put<uint32_t>(static_cast<uint32_t>(groups.size()));
     auto has_extra_goods = [](const GroupEconomy &e) {
+        const GoodsLedger &yr = e.year.read();
+        const GoodsLedger &ls = e.last.read();
+        const TownFlow &fl = e.flow.read();
         for (int k = kOldKinds; k < kKinds; ++k) {
             if (e.stock[k] != 0.0 || e.grown[k] != 0.0 ||
-                e.year.made[k] != 0.0 || e.year.used[k] != 0.0 || e.year.spoiled[k] != 0.0 ||
-                e.year.in[k] != 0.0 || e.year.out[k] != 0.0 || e.year.other[k] != 0.0 || e.year.asked[k] != 0.0 ||
-                e.last.made[k] != 0.0 || e.last.used[k] != 0.0 || e.last.spoiled[k] != 0.0 ||
-                e.last.in[k] != 0.0 || e.last.out[k] != 0.0 || e.last.other[k] != 0.0 || e.last.asked[k] != 0.0 ||
-                e.flow.season_start_stock[k] != 0.0 || e.flow.season_made[k] != 0.0 || e.flow.season_used[k] != 0.0 ||
-                e.flow.season_sea_in[k] != 0.0 || e.flow.season_land_in[k] != 0.0 ||
-                e.flow.season_sea_out[k] != 0.0 || e.flow.season_land_out[k] != 0.0 ||
-                e.flow.port_sea_in[k] != 0.0 || e.flow.port_sea_out[k] != 0.0 ||
-                e.flow.reserve_draw[k] != 0.0 || e.flow.imported_stock[k] != 0.0 ||
-                e.flow.season_river_in[k] != 0.0 || e.flow.season_river_out[k] != 0.0)
+                yr.made[k] != 0.0 || yr.used[k] != 0.0 || yr.spoiled[k] != 0.0 ||
+                yr.in[k] != 0.0 || yr.out[k] != 0.0 || yr.other[k] != 0.0 || yr.asked[k] != 0.0 ||
+                ls.made[k] != 0.0 || ls.used[k] != 0.0 || ls.spoiled[k] != 0.0 ||
+                ls.in[k] != 0.0 || ls.out[k] != 0.0 || ls.other[k] != 0.0 || ls.asked[k] != 0.0 ||
+                fl.season_start_stock[k] != 0.0 || fl.season_made[k] != 0.0 || fl.season_used[k] != 0.0 ||
+                fl.season_sea_in[k] != 0.0 || fl.season_land_in[k] != 0.0 ||
+                fl.season_sea_out[k] != 0.0 || fl.season_land_out[k] != 0.0 ||
+                fl.port_sea_in[k] != 0.0 || fl.port_sea_out[k] != 0.0 ||
+                fl.reserve_draw[k] != 0.0 || fl.imported_stock[k] != 0.0 ||
+                fl.season_river_in[k] != 0.0 || fl.season_river_out[k] != 0.0)
                 return true;
         }
         return false;
@@ -135,16 +138,16 @@ void Society::save_phase4(ByteWriter &w) const {
             for (int k = kOldKinds; k < kKinds; ++k) {
                 w.put(g.econ.stock[k]);
                 w.put(g.econ.grown[k]);
-                for (const auto *a : {&g.econ.year.made, &g.econ.year.used, &g.econ.year.spoiled, &g.econ.year.in,
-                                      &g.econ.year.out, &g.econ.year.other, &g.econ.year.asked,
-                                      &g.econ.last.made, &g.econ.last.used, &g.econ.last.spoiled, &g.econ.last.in,
-                                      &g.econ.last.out, &g.econ.last.other, &g.econ.last.asked,
-                                      &g.econ.flow.season_start_stock, &g.econ.flow.season_made, &g.econ.flow.season_used,
-                                      &g.econ.flow.season_sea_in, &g.econ.flow.season_land_in,
-                                      &g.econ.flow.season_sea_out, &g.econ.flow.season_land_out,
-                                      &g.econ.flow.port_sea_in, &g.econ.flow.port_sea_out,
-                                      &g.econ.flow.reserve_draw, &g.econ.flow.imported_stock,
-                                      &g.econ.flow.season_river_in, &g.econ.flow.season_river_out})
+                for (const auto *a : {&g.econ.year->made, &g.econ.year->used, &g.econ.year->spoiled, &g.econ.year->in,
+                                      &g.econ.year->out, &g.econ.year->other, &g.econ.year->asked,
+                                      &g.econ.last->made, &g.econ.last->used, &g.econ.last->spoiled, &g.econ.last->in,
+                                      &g.econ.last->out, &g.econ.last->other, &g.econ.last->asked,
+                                      &g.econ.flow->season_start_stock, &g.econ.flow->season_made, &g.econ.flow->season_used,
+                                      &g.econ.flow->season_sea_in, &g.econ.flow->season_land_in,
+                                      &g.econ.flow->season_sea_out, &g.econ.flow->season_land_out,
+                                      &g.econ.flow->port_sea_in, &g.econ.flow->port_sea_out,
+                                      &g.econ.flow->reserve_draw, &g.econ.flow->imported_stock,
+                                      &g.econ.flow->season_river_in, &g.econ.flow->season_river_out})
                     w.put((*a)[k]);
             }
         }
@@ -175,22 +178,23 @@ bool Society::load_phase4(ByteReader &r, int cells, uint32_t version) {
                 return false;
         }
         if (mask & 2u) {
+            GoodsLedger &yr = g.econ.year.write();
+            GoodsLedger &ls = g.econ.last.write();
+            TownFlow &fl = g.econ.flow.write();
             for (int k = kOldKinds; k < kinds; ++k) {
                 if (!r.get(g.econ.stock[k]) || !std::isfinite(g.econ.stock[k]) ||
                     !r.get(g.econ.grown[k]) || !std::isfinite(g.econ.grown[k]))
                     return false;
-                for (auto *a : {&g.econ.year.made, &g.econ.year.used, &g.econ.year.spoiled, &g.econ.year.in,
-                                &g.econ.year.out, &g.econ.year.other, &g.econ.year.asked,
-                                &g.econ.last.made, &g.econ.last.used, &g.econ.last.spoiled, &g.econ.last.in,
-                                &g.econ.last.out, &g.econ.last.other, &g.econ.last.asked,
-                                &g.econ.flow.season_start_stock, &g.econ.flow.season_made, &g.econ.flow.season_used,
-                                &g.econ.flow.season_sea_in, &g.econ.flow.season_land_in,
-                                &g.econ.flow.season_sea_out, &g.econ.flow.season_land_out,
-                                &g.econ.flow.port_sea_in, &g.econ.flow.port_sea_out,
-                                &g.econ.flow.reserve_draw, &g.econ.flow.imported_stock,
-                                &g.econ.flow.season_river_in, &g.econ.flow.season_river_out})
+                for (auto *a : {&yr.made, &yr.used, &yr.spoiled, &yr.in, &yr.out, &yr.other, &yr.asked,
+                                &ls.made, &ls.used, &ls.spoiled, &ls.in, &ls.out, &ls.other, &ls.asked,
+                                &fl.season_start_stock, &fl.season_made, &fl.season_used,
+                                &fl.season_sea_in, &fl.season_land_in,
+                                &fl.season_sea_out, &fl.season_land_out,
+                                &fl.port_sea_in, &fl.port_sea_out,
+                                &fl.reserve_draw, &fl.imported_stock,
+                                &fl.season_river_in, &fl.season_river_out})
                     if (!r.get((*a)[k]) || !std::isfinite((*a)[k])) return false;
-                g.econ.flow.imported_stock[k] = std::min(g.econ.flow.imported_stock[k], std::max(0.0, g.econ.stock[k]));
+                fl.imported_stock[k] = std::min(fl.imported_stock[k], std::max(0.0, g.econ.stock[k]));
             }
         }
     }
@@ -795,7 +799,7 @@ WorkedOre prospect_ore(Ctx &x, Group &g) {
     const bool stone = g.culture.stone.any();
     const bool digging = stone || g.culture.knows(culture::kCanals) || g.culture.knows(culture::kPlough);
     const bool contact = g.econ.buys != 0 || g.econ.food_in > 0 ||
-        std::any_of(g.econ.last.out.begin(), g.econ.last.out.end(), [](double n) { return n > 0; });
+        std::any_of(g.econ.last->out.begin(), g.econ.last->out.end(), [](double n) { return n > 0; });
     auto visit = [&](int c) {
         if (!knows_cell(x.s, world, c)) return;
         const auto rock = [&] {

@@ -241,7 +241,7 @@ SettlementLevel settlement_level(const Group &g, const LandYield &y, double now)
     const double land = std::max(y.for_way(g.way), 1.0);
     const double worked = std::clamp(way_labour(g.way) * n / land, 0.0, 1.2);  // how fully they work their land
     double traded = 0.0;
-    for (int k = 0; k < economy::kTradeGoods; ++k) traded += g.econ.last.in[k] + g.econ.last.out[k];
+    for (int k = 0; k < economy::kTradeGoods; ++k) traded += g.econ.last->in[k] + g.econ.last->out[k];
     const double market = std::clamp(traded / n, 0.0, 2.0) / 2.0;                 // goods in and out a person, up to 2
     const double rooted = std::clamp((now - g.founded_years) / 150.0, 0.0, 1.0) + (g.above_flood() ? 0.3 : 0.0);
     const double score = std::log10(n) + 0.6 * worked + 0.6 * market + 0.5 * rooted;

@@ -301,9 +301,9 @@ TEST_CASE("duration and stock words avoid redundant food phrasing") {
     REQUIRE(!s.groups.empty());
     Group &g = s.groups.front();
     g.econ.stock[economy::kSalt] = 15.0;
-    g.econ.last.used[economy::kSalt] = 60.0;
+    g.econ.last.write().used[economy::kSalt] = 60.0;
     g.econ.stock[economy::kGrain] = 30.0;
-    g.econ.last.used[economy::kGrain] = 120.0;
+    g.econ.last.write().used[economy::kGrain] = 120.0;
 
     const Vec3 where = sim.society_world().grid().center(g.cell);
     const ResourceSite site = resource_site(s, sim.society_world_mut(), where, 0, sim.era_years());

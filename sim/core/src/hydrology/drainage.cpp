@@ -7,6 +7,7 @@
 
 #include "societas/hydrology/flood.h"
 #include "societas/util/parallel.h"
+#include "societas/util/thread_scratch.h"
 
 namespace societas {
 
@@ -423,21 +424,39 @@ double FlowChange::at(int cell) const {
 }
 
 FlowChange route_extra(const Drainage &d, const std::vector<std::pair<int32_t, double>> &extra) {
-    std::map<int32_t, double> acc;
+    struct Scratch {
+        std::vector<double> acc;
+        std::vector<uint8_t> seen;
+        std::vector<int32_t> touched;
+    };
+    static const ThreadScratch<Scratch> scratch;
+    Scratch &sc = scratch.get();
+    if (static_cast<int>(sc.acc.size()) < d.cells) {
+        sc.acc.assign(static_cast<size_t>(d.cells), 0.0);
+        sc.seen.assign(static_cast<size_t>(d.cells), 0);
+    }
+    sc.touched.clear();
     for (const auto &[source, km3] : extra) {
         if (source < 0 || source >= d.cells || km3 == 0.0 || !d.land[source]) continue;
         int at = source;
         for (int steps = 0; at >= 0 && d.land[at] && steps < d.cells; ++steps) {
-            acc[at] += km3;
+            if (!sc.seen[static_cast<size_t>(at)]) {
+                sc.seen[static_cast<size_t>(at)] = 1;
+                sc.touched.push_back(at);
+            }
+            sc.acc[static_cast<size_t>(at)] += km3;
             at = d.receiver[at];  // the sea ends it
         }
     }
+    std::sort(sc.touched.begin(), sc.touched.end());
     FlowChange f;
-    f.cells.reserve(acc.size());
-    f.km3.reserve(acc.size());
-    for (const auto &[c, v] : acc) {
+    f.cells.reserve(sc.touched.size());
+    f.km3.reserve(sc.touched.size());
+    for (const int32_t c : sc.touched) {
         f.cells.push_back(c);
-        f.km3.push_back(static_cast<float>(v));
+        f.km3.push_back(static_cast<float>(sc.acc[static_cast<size_t>(c)]));
+        sc.acc[static_cast<size_t>(c)] = 0.0;
+        sc.seen[static_cast<size_t>(c)] = 0;
     }
     return f;
 }

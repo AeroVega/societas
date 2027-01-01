@@ -5,6 +5,7 @@
 
 #include "societas/grid/hex_grid.h"
 #include "societas/sim/region.h"
+#include "societas/util/parallel.h"
 #include "societas/util/rng.h"
 
 namespace societas {
@@ -58,15 +59,17 @@ WeatherYear weather_year(uint64_t seed, int32_t year) {
         norm += a[j] * a[j];
     }
     norm = std::sqrt(norm);
-    for (int c = 0; c < n; ++c) {
-        double r = 0.0, t = 0.0;
-        for (int j = 0; j < weather::kMemoryYears; ++j) {
-            r += a[j] * gaussian(key_of(seed, 11, year - j, c));
-            t += a[j] * gaussian(key_of(seed, 12, year - j, c));
+    parallel_for(n, parallel_threads(), [&](int b, int e) {
+        for (int c = b; c < e; ++c) {
+            double r = 0.0, t = 0.0;
+            for (int j = 0; j < weather::kMemoryYears; ++j) {
+                r += a[j] * gaussian(key_of(seed, 11, year - j, c));
+                t += a[j] * gaussian(key_of(seed, 12, year - j, c));
+            }
+            w.rain_z[c] = static_cast<float>(r / norm);
+            w.warm_z[c] = static_cast<float>(t / norm);
         }
-        w.rain_z[c] = static_cast<float>(r / norm);
-        w.warm_z[c] = static_cast<float>(t / norm);
-    }
+    }, 512);
     if (uniform(key_of(seed, 13, year)) < weather::kColdYearChance)
         w.cold_c = weather::kColdYearMinC +
                    (weather::kColdYearMaxC - weather::kColdYearMinC) * uniform(key_of(seed, 14, year));

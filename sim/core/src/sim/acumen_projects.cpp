@@ -144,11 +144,11 @@ void Society::begin_project(int32_t id, int kind, const HexGrid &grid, double no
     if (kind == HarvestFeast) {
         const double used = host->population / 48.0;
         double &grain = host->econ.stock[economy::kGrain];
-        auto &imports = host->econ.flow.imported_stock[economy::kGrain];
+        auto &imports = host->econ.flow.write().imported_stock[economy::kGrain];
         imports *= (grain - used) / grain;
         grain -= used;
         host->stores -= used;
-        host->econ.year.used[economy::kGrain] += used;
+        host->econ.year.write().used[economy::kGrain] += used;
         for (auto &contact : contacts)
             if ((contact.group_a == id || contact.group_b == id) && trading(contact, now))
                 contact.culture.familiar = std::min(1.0, contact.culture.familiar + 0.04);

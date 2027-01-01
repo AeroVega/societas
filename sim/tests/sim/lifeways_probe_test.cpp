@@ -184,7 +184,7 @@ void report(const Simulation &sim, double year, double seconds) {
         for (const Group &g : so.groups) {
             pop += g.population;
             iron_used += g.culture.uses(culture::kIronWork);
-            coal += g.econ.last.used[economy::kCoal];
+            coal += g.econ.last->used[economy::kCoal];
             if (g.works.engines > 0.0f) ++engines;
             if (g.works.fleet > 0.0f) ++fleets;
             if (!g.works.open()) continue;

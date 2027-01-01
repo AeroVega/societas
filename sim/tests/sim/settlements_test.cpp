@@ -273,8 +273,8 @@ struct Fix {
     }
     // An established market: this year's trade, and years of it behind.
     void market(int32_t id) {
-        at(id).econ.last.in[economy::kGrain] = std::max(at(id).population, towns::kMarketGoods);
-        at(id).trade_avg = at(id).econ.last.in[economy::kGrain];
+        at(id).econ.last.write().in[economy::kGrain] = std::max(at(id).population, towns::kMarketGoods);
+        at(id).trade_avg = at(id).econ.last->in[economy::kGrain];
     }
     // Crowded enough to send people away (more people, not more land).
     void crowd(int32_t id) {
@@ -466,7 +466,7 @@ TEST_CASE("ranks need roles, and hold down to three quarters of the people that 
     // Without its roles a town is a town no more, once it has gone without them for years.
     f.at(id).population = towns::kTownPeople;
     f.s.people_of(0)->culture.seat = -1;
-    f.at(id).econ.last = GoodsLedger{};
+    f.at(id).econ.last.reset();
     // A market's quiet years: it stays a market while its trade over the years holds (see kMarketYears) ...
     REQUIRE(f.at(id).trade_avg >= towns::kMarketKeep);
     double now = 1040.0;
@@ -489,7 +489,7 @@ TEST_CASE("a market is made by years of trade, not one busy year, and kept throu
     REQUIRE(cell >= 0);
     const int32_t id = f.place(cell, 8000.0).id;
     // One busy year is not a market: its average has not reached the mark.
-    f.at(id).econ.last.in[economy::kGrain] = 2.0 * towns::kMarketGoods;
+    f.at(id).econ.last.write().in[economy::kGrain] = 2.0 * towns::kMarketGoods;
     f.year(1000.0);
     CHECK((f.at(id).roles & towns::kMarket) == 0);
     CHECK(f.at(id).rank < static_cast<int>(SettlementLevel::Town));
@@ -505,7 +505,7 @@ TEST_CASE("a market is made by years of trade, not one busy year, and kept throu
     for (int y = made + 1; y <= 40; ++y) f.year(1000.0 + y);
     CHECK(f.at(id).trade_avg > 1.5 * towns::kMarketGoods);
     // A quiet year after them takes nothing away.
-    f.at(id).econ.last = GoodsLedger{};
+    f.at(id).econ.last.reset();
     f.year(1041.0);
     CHECK((f.at(id).roles & towns::kMarket) != 0);
     // A place that lost its market needs its average back, not one busy year, to be one again.
@@ -513,7 +513,7 @@ TEST_CASE("a market is made by years of trade, not one busy year, and kept throu
     for (; y <= 80 && (f.at(id).roles & towns::kMarket); ++y) f.year(1000.0 + y);
     REQUIRE((f.at(id).roles & towns::kMarket) == 0);
     CHECK(y - 41 > 0.5 * towns::kMarketYears);   // years of quiet first
-    f.at(id).econ.last.in[economy::kGrain] = 2.0 * towns::kMarketGoods;
+    f.at(id).econ.last.write().in[economy::kGrain] = 2.0 * towns::kMarketGoods;
     f.year(1000.0 + y);
     CHECK((f.at(id).roles & towns::kMarket) == 0);
 }

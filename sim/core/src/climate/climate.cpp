@@ -257,6 +257,32 @@ Climate::Climate(std::shared_ptr<const HexGrid> fine, int climate_level, Climate
             west_dist_[c] = cg.neighbor_distance(best_w);
         }
     }
+    // Deterministic greedy coloring of the coarse grid so no two neighbors share
+    // a color, allowing lock-free parallel Gauss-Seidel sweeps per color.
+    std::vector<int> color(n, -1);
+    int num_colors = 0;
+    for (int c = 0; c < n; ++c) {
+        uint64_t used = 0;
+        const int d = deg_[c];
+        const int *nb = nb6_.data() + 6 * static_cast<size_t>(c);
+        for (int k = 0; k < d; ++k) {
+            const int j = nb[k];
+            if (j >= 0 && color[j] >= 0 && color[j] < 64) used |= (1ull << color[j]);
+        }
+        int col = 0;
+        while (col < 64 && (used & (1ull << col))) ++col;
+        SOCIETAS_CHECK(col < 64, "coarse grid coloring exceeded 64 colors");
+        color[c] = col;
+        num_colors = std::max(num_colors, col + 1);
+    }
+    ms_color_off_.assign(static_cast<size_t>(num_colors) + 1, 0);
+    for (int c = 0; c < n; ++c) ++ms_color_off_[static_cast<size_t>(color[c]) + 1];
+    for (int col = 0; col < num_colors; ++col)
+        ms_color_off_[static_cast<size_t>(col) + 1] += ms_color_off_[static_cast<size_t>(col)];
+    std::vector<int> cursor = ms_color_off_;
+    ms_color_order_.resize(static_cast<size_t>(n));
+    for (int c = 0; c < n; ++c)
+        ms_color_order_[static_cast<size_t>(cursor[static_cast<size_t>(color[c])]++)] = c;
 }
 
 // --- Terrain-derived inputs -------------------------------------------------
@@ -1035,11 +1061,12 @@ void Climate::step_temperature(double dt_years, const ClimateDrivers &drv, bool 
     // surface's equilibrium moves per kelvin of the global mean that the
     // heat transport pulls it toward.
     const bool regional = !regional_.land_wm2.empty();
-    std::vector<float> sens_o, sens_l;
     if (annual) {
-        sens_o.resize(n);
-        sens_l.resize(n);
+        st_sens_o_.resize(n);
+        st_sens_l_.resize(n);
     }
+    std::vector<float> &sens_o = st_sens_o_;
+    std::vector<float> &sens_l = st_sens_l_;
     parallel_for(
         n, parallel_threads(),
         [&](int b, int e) {
@@ -1323,20 +1350,26 @@ void Climate::step_temperature(double dt_years, const ClimateDrivers &drv, bool 
             }
         },
         256);
-    std::vector<int> year_cells;
-    std::vector<float> year_wet;
+    st_year_cells_.clear();
+    st_year_wet_compact_.clear();
     if (annual) {
+        st_year_cells_.reserve(n);
+        st_year_wet_compact_.reserve(n);
         for (int c = 0; c < n; ++c) {
             if (st_need_year_[c]) {
-                year_cells.push_back(c);
-                year_wet.push_back(st_year_wet_[c]);
+                st_year_cells_.push_back(c);
+                st_year_wet_compact_.push_back(st_year_wet_[c]);
             }
         }
     }
+    const std::vector<int> &year_cells = st_year_cells_;
+    const std::vector<float> &year_wet = st_year_wet_compact_;
     if (!year_cells.empty()) {
         // Each model year reads only its own cell and the step's shared
         // drivers, so the result never depends on the thread split.
-        std::vector<LandYear> years(year_cells.size());
+        static const ThreadScratch<std::vector<LandYear>> years_scratch;
+        std::vector<LandYear> &years = years_scratch.get();
+        years.resize(year_cells.size());
         parallel_for(
             static_cast<int>(year_cells.size()), parallel_threads(),
             [&](int b, int e) {
@@ -1385,7 +1418,6 @@ void Climate::step_moisture(double dt_years, int sweeps) {
     ms_rate_.resize(n);
     ms_dry_.resize(n);
     ms_cap_.resize(n);
-    ms_in_coeff_.resize(n_edges);
     ms_in_coeff6_.resize(6 * static_cast<size_t>(n));
     ms_inv_loss_.resize(n);
     ms_inv_loss_cap_.resize(n);
@@ -1395,7 +1427,6 @@ void Climate::step_moisture(double dt_years, int sweeps) {
     float *rate = ms_rate_.data();
     float *dry = ms_dry_.data();
     float *cap = ms_cap_.data();
-    double *in_coeff = ms_in_coeff_.data();
     double *in_coeff6 = ms_in_coeff6_.data();
     double *inv_loss = ms_inv_loss_.data();
     double *inv_loss_cap = ms_inv_loss_cap_.data();
@@ -1451,7 +1482,6 @@ void Climate::step_moisture(double dt_years, int sweeps) {
                 for (int e = eb; e < ee; ++e) {
                     const int j = g.neighbor(e);
                     const double coeff = static_cast<double>(out_rate[rev[e]]) * coarse_area_km2_[j] * inv_area_c;
-                    in_coeff[e] = coeff;
                     ic6[e - eb] = coeff;
                 }
                 const int count = ee - eb;
@@ -1462,35 +1492,50 @@ void Climate::step_moisture(double dt_years, int sweeps) {
         },
         256);
 
-    // Steady state of carried moisture by Gauss-Seidel sweeps (warm-started
-    // from the previous step). Fixed sweep order keeps it deterministic.
+    // Steady state of carried moisture by deterministic graph-colored
+    // Gauss-Seidel sweeps (warm-started from the previous step). No two
+    // neighbors share a color, so each color sweeps safely in parallel.
     float *moist = moisture_.data();
     const int *nb6 = nb6_.data();
     const uint8_t *deg = deg_.data();
+    const int num_colors = static_cast<int>(ms_color_off_.size()) - 1;
+    const int threads = parallel_threads();
+    const bool par = threads > 1 && n >= 8192;
     for (int it = 0; it < sweeps; ++it) {
-        for (int c = 0; c < n; ++c) {
-            const int *nb = nb6 + 6 * static_cast<size_t>(c);
-            const double *ic = in_coeff6 + 6 * static_cast<size_t>(c);
-            double in = 0.0, mixed = 0.0;
-            if (deg[c] == 6) {
-                const double m0 = moist[nb[0]], m1 = moist[nb[1]], m2 = moist[nb[2]];
-                const double m3 = moist[nb[3]], m4 = moist[nb[4]], m5 = moist[nb[5]];
-                in = (((((m0 * ic[0] + m1 * ic[1]) + m2 * ic[2]) + m3 * ic[3]) + m4 * ic[4]) + m5 * ic[5]);
-                mixed = (((((m0 + m1) + m2) + m3) + m4) + m5);
-            } else {
-                const int d = deg[c];
-                for (int k = 0; k < d; ++k) {
-                    const double mj = moist[nb[k]];
-                    in += mj * ic[k];
-                    mixed += mj;
+        for (int col = 0; col < num_colors; ++col) {
+            const int cb = ms_color_off_[static_cast<size_t>(col)];
+            const int ce = ms_color_off_[static_cast<size_t>(col) + 1];
+            const int count = ce - cb;
+            const int *order = ms_color_order_.data() + cb;
+            auto sweep_range = [&](int begin, int end) {
+                for (int i = begin; i < end; ++i) {
+                    const int c = order[i];
+                    const int *nb = nb6 + 6 * static_cast<size_t>(c);
+                    const double *ic = in_coeff6 + 6 * static_cast<size_t>(c);
+                    double in = 0.0, mixed = 0.0;
+                    if (deg[c] == 6) {
+                        const double m0 = moist[nb[0]], m1 = moist[nb[1]], m2 = moist[nb[2]];
+                        const double m3 = moist[nb[3]], m4 = moist[nb[4]], m5 = moist[nb[5]];
+                        in = (((((m0 * ic[0] + m1 * ic[1]) + m2 * ic[2]) + m3 * ic[3]) + m4 * ic[4]) + m5 * ic[5]);
+                        mixed = (((((m0 + m1) + m2) + m3) + m4) + m5);
+                    } else {
+                        const int d = deg[c];
+                        for (int k = 0; k < d; ++k) {
+                            const double mj = moist[nb[k]];
+                            in += mj * ic[k];
+                            mixed += mj;
+                        }
+                    }
+                    // Eddies also mix moisture with every neighbor, which keeps
+                    // convergence lines from piling water into single cells.
+                    const double supply = evap[c] + in + mix * mixed;
+                    double w = supply * inv_loss[c];
+                    if (w > cap[c]) w = (supply + cap[c]) * inv_loss_cap[c];  // cold air rains the excess out
+                    moist[c] = static_cast<float>(w);
                 }
-            }
-            // Eddies also mix moisture with every neighbor, which keeps
-            // convergence lines from piling water into single cells.
-            const double supply = evap[c] + in + mix * mixed;
-            double w = supply * inv_loss[c];
-            if (w > cap[c]) w = (supply + cap[c]) * inv_loss_cap[c];  // cold air rains the excess out
-            moist[c] = static_cast<float>(w);
+            };
+            if (par && count >= 2048) parallel_for(count, threads, sweep_range, 1024);
+            else sweep_range(0, count);
         }
     }
 
@@ -1614,6 +1659,12 @@ struct FineValues {
 // deserts, under sinking dry air, are among the clearest. Each is a
 // chance of cloud; together they combine as independent chances.
 std::vector<float> Climate::cloud_cover() const {
+    std::vector<float> cloud;
+    fill_cloud_cover(cloud);
+    return cloud;
+}
+
+void Climate::fill_cloud_cover(std::vector<float> &cloud) const {
     const HexGrid &g = coarse();
     const int n = g.cell_count();
     // Zonal means in 5-degree bands: the air's temperature and the sea's.
@@ -1622,7 +1673,9 @@ std::vector<float> Climate::cloud_cover() const {
     auto band_of = [&](int c) {
         return std::clamp(static_cast<int>((g.latitude(c) * kRadToDeg + 90.0) / 5.0), 0, kBands - 1);
     };
-    std::vector<float> t_air(n);
+    static const ThreadScratch<std::vector<float>> t_air_scratch;
+    std::vector<float> &t_air = t_air_scratch.get();
+    t_air.resize(n);
     for (int c = 0; c < n; ++c) {
         const double lf = land_frac_[c];
         t_air[c] = static_cast<float>(lf * t_land_[c] + (1.0 - lf) * t_ocean_[c]);
@@ -1643,7 +1696,7 @@ std::vector<float> Climate::cloud_cover() const {
         const int lo = std::max(0, b - 1), hi = std::min(kBands - 1, b + 1);
         grad[b] = std::fabs(t_band[hi] - t_band[lo]) / (5.0 * (hi - lo));
     }
-    std::vector<float> cloud(n);
+    cloud.resize(n);
     parallel_for(
         n, parallel_threads(),
         [&](int b, int e) {
@@ -1675,7 +1728,6 @@ std::vector<float> Climate::cloud_cover() const {
             }
         },
         256);
-    return cloud;
 }
 
 void Climate::downscale(const std::vector<float> &elev, double ocean_level, FineClimate &out, int threads) const {
@@ -1708,7 +1760,9 @@ void Climate::downscale(const std::vector<float> &elev, double ocean_level, Fine
         out.current_heat.resize(nf);
     }
     const double lapse = tuning_.lapse_rate_k_per_km * 1e-3;
-    const std::vector<float> cloud = cloud_cover();
+    static const ThreadScratch<std::vector<float>> cloud_scratch;
+    std::vector<float> &cloud = cloud_scratch.get();
+    fill_cloud_cover(cloud);
     // The year's rain falls on the year's winds: the annual rain and the biome
     // take their slopes' factor from the annual-mean circulation (the frozen
     // one in Part 2), not from the season's winds, which swing it each season.
@@ -1732,16 +1786,25 @@ void Climate::downscale(const std::vector<float> &elev, double ocean_level, Fine
         const CoarseStaticCell *const cs_data = cs.data();
         parallel_for(nf, threads, [&](int b, int e) {
             bool chunk_steam = false;
-            for (int f = b; f < e; ++f) {
-                const double h = elev[f] - ocean_level;
-                const int c0 = mapping_.interp_cell(f, 0);
-                const int c1 = mapping_.interp_cell(f, 1);
-                const int c2 = mapping_.interp_cell(f, 2);
-                const double w0 = mapping_.interp_weight(f, 0);
-                const double w1 = mapping_.interp_weight(f, 1);
-                const double w2 = mapping_.interp_weight(f, 2);
-                const CoarseStaticCell &s0 = cs_data[c0], &s1 = cs_data[c1], &s2 = cs_data[c2];
-                if (h > 0.0) {
+            constexpr int kTile = 512;
+            int32_t land_ids[kTile], ocean_ids[kTile];
+            for (int base = b; base < e; base += kTile) {
+                const int stop = std::min(e, base + kTile);
+                int nl = 0, no = 0;
+                for (int f = base; f < stop; ++f) {
+                    if (elev[f] - ocean_level > 0.0) land_ids[nl++] = f;
+                    else ocean_ids[no++] = f;
+                }
+                for (int li = 0; li < nl; ++li) {
+                    const int f = land_ids[li];
+                    const double h = elev[f] - ocean_level;
+                    const int c0 = mapping_.interp_cell(f, 0);
+                    const int c1 = mapping_.interp_cell(f, 1);
+                    const int c2 = mapping_.interp_cell(f, 2);
+                    const double w0 = mapping_.interp_weight(f, 0);
+                    const double w1 = mapping_.interp_weight(f, 1);
+                    const double w2 = mapping_.interp_weight(f, 2);
+                    const CoarseStaticCell &s0 = cs_data[c0], &s1 = cs_data[c1], &s2 = cs_data[c2];
                     const double t = (w0 * s0.t_land + w1 * s1.t_land + w2 * s2.t_land) - lapse * h;
                     const double p = w0 * s0.precip + w1 * s1.precip + w2 * s2.precip;
                     const double pa_c = w0 * s0.annual_precip + w1 * s1.annual_precip + w2 * s2.annual_precip;
@@ -1770,7 +1833,16 @@ void Climate::downscale(const std::vector<float> &elev, double ocean_level, Fine
                     out.ice[f] = static_cast<float>(ice);
                     out.wind_east[f] = static_cast<float>(u);
                     out.wind_north[f] = static_cast<float>(v);
-                } else {
+                }
+                for (int oi = 0; oi < no; ++oi) {
+                    const int f = ocean_ids[oi];
+                    const int c0 = mapping_.interp_cell(f, 0);
+                    const int c1 = mapping_.interp_cell(f, 1);
+                    const int c2 = mapping_.interp_cell(f, 2);
+                    const double w0 = mapping_.interp_weight(f, 0);
+                    const double w1 = mapping_.interp_weight(f, 1);
+                    const double w2 = mapping_.interp_weight(f, 2);
+                    const CoarseStaticCell &s0 = cs_data[c0], &s1 = cs_data[c1], &s2 = cs_data[c2];
                     const double t = w0 * s0.t_ocean + w1 * s1.t_ocean + w2 * s2.t_ocean;
                     const double p = w0 * s0.precip + w1 * s1.precip + w2 * s2.precip;
                     const double ice = w0 * s0.ice_ocean + w1 * s1.ice_ocean + w2 * s2.ice_ocean;
@@ -1835,16 +1907,25 @@ void Climate::downscale(const std::vector<float> &elev, double ocean_level, Fine
     const bool flowing = circulation_ == kFlowing && static_cast<int>(ocean_flow_.fine_east.size()) == nf;
     parallel_for(nf, threads, [&](int b, int e) {
         bool chunk_steam = false;
-        for (int f = b; f < e; ++f) {
-            const float h = elev[f] - ocean_f;
-            const int c0 = mapping_.interp_cell(f, 0);
-            const int c1 = mapping_.interp_cell(f, 1);
-            const int c2 = mapping_.interp_cell(f, 2);
-            const float w0 = mapping_.interp_weight(f, 0);
-            const float w1 = mapping_.interp_weight(f, 1);
-            const float w2 = mapping_.interp_weight(f, 2);
-            const CoarseFullCell &s0 = cf_data[c0], &s1 = cf_data[c1], &s2 = cf_data[c2];
-            if (h > 0.0f) {
+        constexpr int kTile = 512;
+        int32_t land_ids[kTile], ocean_ids[kTile];
+        for (int base = b; base < e; base += kTile) {
+            const int stop = std::min(e, base + kTile);
+            int nl = 0, no = 0;
+            for (int f = base; f < stop; ++f) {
+                if (elev[f] - ocean_f > 0.0f) land_ids[nl++] = f;
+                else ocean_ids[no++] = f;
+            }
+            for (int li = 0; li < nl; ++li) {
+                const int f = land_ids[li];
+                const float h = elev[f] - ocean_f;
+                const int c0 = mapping_.interp_cell(f, 0);
+                const int c1 = mapping_.interp_cell(f, 1);
+                const int c2 = mapping_.interp_cell(f, 2);
+                const float w0 = mapping_.interp_weight(f, 0);
+                const float w1 = mapping_.interp_weight(f, 1);
+                const float w2 = mapping_.interp_weight(f, 2);
+                const CoarseFullCell &s0 = cf_data[c0], &s1 = cf_data[c1], &s2 = cf_data[c2];
                 const float t = (w0 * s0.t_land + w1 * s1.t_land + w2 * s2.t_land) - lapse_f * h;
                 const float ta = (w0 * s0.annual_t_land + w1 * s1.annual_t_land + w2 * s2.annual_t_land) - lapse_f * h;
                 float p = w0 * s0.precip + w1 * s1.precip + w2 * s2.precip;
@@ -1894,7 +1975,16 @@ void Climate::downscale(const std::vector<float> &elev, double ocean_level, Fine
                 out.wind_east[f] = u;
                 out.wind_north[f] = v;
                 out.biome[f] = static_cast<uint8_t>(classify_biome(true, ta, pa, ta < -10.0f ? 1.0 : 0.0));
-            } else {
+            }
+            for (int oi = 0; oi < no; ++oi) {
+                const int f = ocean_ids[oi];
+                const int c0 = mapping_.interp_cell(f, 0);
+                const int c1 = mapping_.interp_cell(f, 1);
+                const int c2 = mapping_.interp_cell(f, 2);
+                const float w0 = mapping_.interp_weight(f, 0);
+                const float w1 = mapping_.interp_weight(f, 1);
+                const float w2 = mapping_.interp_weight(f, 2);
+                const CoarseFullCell &s0 = cf_data[c0], &s1 = cf_data[c1], &s2 = cf_data[c2];
                 const float t = w0 * s0.t_ocean + w1 * s1.t_ocean + w2 * s2.t_ocean;
                 const float ta = w0 * s0.annual_t_ocean + w1 * s1.annual_t_ocean + w2 * s2.annual_t_ocean;
                 float p = w0 * s0.precip + w1 * s1.precip + w2 * s2.precip;

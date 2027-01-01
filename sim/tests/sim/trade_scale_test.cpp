@@ -136,7 +136,7 @@ TEST_CASE("sprint 11: trade on the default world over five centuries (diagnostic
         for (const Group &g : s.groups) {
             specialised += g.econ.craft >= economy::kSpecialisedNotice ? 1 : 0;
             buying += g.econ.buys != 0 ? 1 : 0;
-            food_trade += g.econ.last.in[economy::kGrain] + g.econ.last.in[economy::kLivestock] + g.econ.last.in[economy::kFish];
+            food_trade += g.econ.last->in[economy::kGrain] + g.econ.last->in[economy::kLivestock] + g.econ.last->in[economy::kFish];
             food_need += g.population;
         }
         std::printf("year %4d: %3zu villages, pop %8.0f | routes grain %d livestock %d fish %d salt %d timber %d fiber %d, by sea %d | "
@@ -216,7 +216,7 @@ TEST_CASE("the trade overhaul: write the walkthrough's saves (tool)" * doctest::
             const Group *to = sim.society().group(r.to);
             std::printf("  sea route %s %d->%d open %d closed %.2f why '%s' arrived_last %.0f total %.0f used_last %.0f storm_record %d\n",
                         economy::good_name(r.good), r.from, r.to, r.open ? 1 : 0, r.closed_years, r.closed_why.c_str(), r.arrived_last,
-                        r.total, to ? to->econ.last.used[r.good] : -1.0, r.storm_record);
+                        r.total, to ? to->econ.last->used[r.good] : -1.0, r.storm_record);
         }
     for (const RecordEntry &e : sim.society().record)
         if (e.kind == RecordKind::Trade && e.years > 190.0) std::printf("  year %6.1f %s\n", e.years, e.title.c_str());

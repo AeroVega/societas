@@ -262,8 +262,8 @@ Result judge(const Society &s, const Offer &o, SocietyWorld &world) {
     case NewHearth: return fed(a) && fed(b) && b->survival.home == Home::Village ? Hit : Miss;
     case CopperFind:
         return fed(a) && copper_at(s, a->people, o.cell) &&
-               (a->econ.year.used[economy::kCopper] > 0.0 || a->econ.year.out[economy::kCopper] > 0.0 ||
-                a->econ.last.used[economy::kCopper] > 0.0 || a->econ.last.out[economy::kCopper] > 0.0) ? Hit : Miss;
+               (a->econ.year->used[economy::kCopper] > 0.0 || a->econ.year->out[economy::kCopper] > 0.0 ||
+                a->econ.last->used[economy::kCopper] > 0.0 || a->econ.last->out[economy::kCopper] > 0.0) ? Hit : Miss;
     case BridgeUse:
     case WatchBridge: {
         if (condition == WatchBridge &&

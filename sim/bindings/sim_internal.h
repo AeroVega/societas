@@ -185,7 +185,7 @@ inline godot::PackedFloat64Array pack_goods(const std::array<double, societas::e
 
 inline void put_flow_fields(godot::Dictionary &d, const societas::GroupEconomy &econ) {
     const StateKeys &K = state_keys();
-    const societas::TownFlow &fl = econ.flow;
+    const societas::TownFlow &fl = econ.flow.read();
     d[K.imported_stock] = pack_goods(fl.imported_stock);
     d[K.season_made] = pack_goods(fl.season_made);
     d[K.season_used] = pack_goods(fl.season_used);

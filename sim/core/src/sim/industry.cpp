@@ -112,7 +112,7 @@ double hands_share(const Group &g) { return std::min(kMostShare, static_cast<dou
 double wares_saving(const Group &g) {
     if (g.way != Way::Farming) return 0.0;
     const double want = kNeedWares * std::max(1.0, g.population);
-    return kWaresSave * std::clamp(g.econ.last.used[economy::kWares] / want, 0.0, 1.0);
+    return kWaresSave * std::clamp(g.econ.last->used[economy::kWares] / want, 0.0, 1.0);
 }
 
 double input_wanted(const Group &g, int good) {
@@ -167,10 +167,10 @@ double take(Group &g, int k, double want) {
     const double got = std::clamp(before, 0.0, std::max(0.0, want));
     if (got <= 0.0) return 0.0;
     g.econ.stock[static_cast<size_t>(k)] = before - got;
-    g.econ.flow.imported_stock[static_cast<size_t>(k)] =
-        std::min(g.econ.flow.imported_stock[static_cast<size_t>(k)], g.econ.stock[static_cast<size_t>(k)]);
-    g.econ.year.used[static_cast<size_t>(k)] += got;
-    g.econ.flow.season_used[static_cast<size_t>(k)] += got;
+    g.econ.flow.write().imported_stock[static_cast<size_t>(k)] =
+        std::min(g.econ.flow->imported_stock[static_cast<size_t>(k)], g.econ.stock[static_cast<size_t>(k)]);
+    g.econ.year.write().used[static_cast<size_t>(k)] += got;
+    g.econ.flow.write().season_used[static_cast<size_t>(k)] += got;
     return got;
 }
 
@@ -243,7 +243,7 @@ void works_season(Ctx &x, Group &g) {
 
     // What the orders call for: their own want of wares, and what others have asked for.
     const double stock = g.econ.stock[economy::kWares];
-    const double wanted = n * kNeedWares + 1.2 * std::max(g.econ.last.asked[economy::kWares], g.econ.year.asked[economy::kWares]);
+    const double wanted = n * kNeedWares + 1.2 * std::max(g.econ.last->asked[economy::kWares], g.econ.year->asked[economy::kWares]);
     const double order = std::max(0.0, 0.25 * wanted + 0.5 * (0.5 * wanted - stock));
 
     double hands = std::min(sound, hands_spare(g));
@@ -308,8 +308,8 @@ void works_season(Ctx &x, Group &g) {
     }
     if (make > 0.0) {
         g.econ.stock[economy::kWares] += make;
-        g.econ.year.made[economy::kWares] += make;
-        g.econ.flow.season_made[economy::kWares] += make;
+        g.econ.year.write().made[economy::kWares] += make;
+        g.econ.flow.write().season_made[economy::kWares] += make;
         w.made += static_cast<float>(make);
         s.industry.wares_made += make;
     }
@@ -363,10 +363,10 @@ void keep_up(Ctx &x, Group &g) {
 
     // What they work: the one of the two they have more of.
     const bool iron_way = use[kIronWork] > 0.0f || use[kBlastFurnaces] > 0.0f || use[kWaterForges] > 0.0f;
-    const double iron = iron_way ? (g.econ.stock[economy::kIron] + g.econ.last.in[economy::kIron]) / kIronPer +
+    const double iron = iron_way ? (g.econ.stock[economy::kIron] + g.econ.last->in[economy::kIron]) / kIronPer +
                                        (mineral_share(g, economy::kIron) > 0.05 ? n : 0.0)
                                  : 0.0;
-    const double cloth = use[kWeaving] > 0.0f ? (cloth_at_hand(g) + g.econ.last.in[economy::kFiber]) / kFibrePer : 0.0;
+    const double cloth = use[kWeaving] > 0.0f ? (cloth_at_hand(g) + g.econ.last->in[economy::kFiber]) / kFibrePer : 0.0;
     const Recipe was = w.recipe;
     if (iron > 0.0 || cloth > 0.0) {
         const bool change = was == Recipe::None || (was == Recipe::Iron ? cloth > 2.0 * iron : iron > 2.0 * cloth);
@@ -377,7 +377,7 @@ void keep_up(Ctx &x, Group &g) {
 
     // Rooms: toward the hands that could be spared and that the orders would keep busy.
     const bool wants = use[kWorkshops] > 0.0f && w.recipe != Recipe::None && n >= kFromPeople;
-    const double orders = n * kNeedWares + g.econ.last.asked[economy::kWares];
+    const double orders = n * kNeedWares + g.econ.last->asked[economy::kWares];
     const double busy = orders / std::max(1.0, per_hand(g, w.powered));
     const double target = wants ? std::min({1.25 * busy, hands_spare(g), kMostShare * n}) : 0.0;
     if (wants && target >= kFirstHands && target > w.rooms * 1.05 && !g.econ.hungry_year) {

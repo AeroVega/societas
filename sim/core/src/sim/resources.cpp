@@ -55,7 +55,7 @@ std::string forest_words(double f) {
 std::string stock_words(const Group &g, int k) {
     const double held = g.econ.stock[static_cast<size_t>(k)];
     std::string t = counted(std::round(held), is_food(k) ? "person-year" : "unit");
-    const double use = std::max(0.0, g.econ.last.used[static_cast<size_t>(k)]);
+    const double use = std::max(0.0, g.econ.last->used[static_cast<size_t>(k)]);
     if (held >= 0.5 && use > 0.5) t += ", " + duration_words(held / use) + " of what they use";
     return t;
 }
@@ -162,10 +162,10 @@ SaltReading read_salt(const Society &s, SocietyWorld &world, int32_t group) {
     reading.buys = ((e.buys >> k) & 1u) != 0;
     reading.stock = e.stock[k];
     reading.need_met = e.salt_met;
-    reading.made = e.flow.season_made[k];
-    reading.used = e.flow.season_used[k];
-    reading.received = e.flow.season_land_in[k] + e.flow.season_sea_in[k] + e.flow.season_river_in[k];
-    reading.sent = e.flow.season_land_out[k] + e.flow.season_sea_out[k] + e.flow.season_river_out[k];
+    reading.made = e.flow->season_made[k];
+    reading.used = e.flow->season_used[k];
+    reading.received = e.flow->season_land_in[k] + e.flow->season_sea_in[k] + e.flow->season_river_in[k];
+    reading.sent = e.flow->season_land_out[k] + e.flow->season_sea_out[k] + e.flow->season_river_out[k];
     if (!reading.buys && !reading.regional) {
         const Route *closed = nullptr;
         for (const Route &r : s.routes) {
@@ -495,7 +495,7 @@ ResourcePlan plan_resource(const Society &s, SocietyWorld &world, ResourceKind k
                 const bool makes = k == kWild     ? false
                                    : k == kTimber ? world.land(other->cell).forest >= 0.45
                                    : k == kFish  ? world.land(other->cell).forage_water > 0.0
-                                                 : other->econ.year.made[static_cast<size_t>(k)] + other->econ.last.made[static_cast<size_t>(k)] > 0.0;
+                                                 : other->econ.year->made[static_cast<size_t>(k)] + other->econ.last->made[static_cast<size_t>(k)] > 0.0;
                 if (!makes) continue;
                 ResourcePlan::Affected a;
                 a.group = other->id;
@@ -593,9 +593,9 @@ bool edit_resource(Society &s, SocietyWorld &world, const ResourcePlan &plan, do
         const double before = v->econ.stock[k];
         v->econ.stock[k] = std::max(0.0, before + plan.amount);
         const double moved = v->econ.stock[k] - before;
-        v->econ.year.other[k] += moved;
+        v->econ.year.write().other[k] += moved;
         if (is_food(plan.good)) v->stores = std::max(0.0, v->stores + moved);
-        v->econ.flow.imported_stock[k] = std::min(v->econ.flow.imported_stock[k], v->econ.stock[k]);
+        v->econ.flow.write().imported_stock[k] = std::min(v->econ.flow->imported_stock[k], v->econ.stock[k]);
     }
     RecordEntry rec;
     rec.years = now;
@@ -759,7 +759,7 @@ RouteStory route_story(const Society &s, SocietyWorld &world, int32_t a, int32_t
         const size_t k = static_cast<size_t>(r.good);
         const std::string good = good_name(r.good);
         // The taker: how much of what they use this brings, and who else sells it to them.
-        const double used = std::max(0.0, taker.econ.last.used[k]);
+        const double used = std::max(0.0, taker.econ.last->used[k]);
         double others = 0.0;
         int other_sellers = 0;
         for (const Route &o : s.routes)
@@ -771,14 +771,14 @@ RouteStory route_story(const Society &s, SocietyWorld &world, int32_t a, int32_t
         if (used > 0.5) t += ": " + pct_words(std::min(1.0, r.arrived_last / used)) + " of what they use";
         t += ".";
         if (other_sellers == 0)
-            t += taker.econ.last.made[k] > 0.5 ? " They make some themselves; no one else sells it to them."
+            t += taker.econ.last->made[k] > 0.5 ? " They make some themselves; no one else sells it to them."
                                                : " No one else sells it to them: without it they go without.";
         else
             t += " " + thousands(other_sellers) + (other_sellers == 1 ? " other seller brings " : " other sellers bring ") +
                  thousands(std::round(others)) + " more.";
         take_end.lines.push_back(t);
         // The giver: what share of what they make leaves this way.
-        const double made = std::max(0.0, giver.econ.last.made[k]);
+        const double made = std::max(0.0, giver.econ.last->made[k]);
         std::string g = "Sends " + thousands(std::round(r.sent_last)) + " " + good + " a year to " + name_of(taker);
         if (made > 0.5) g += ": " + pct_words(std::min(1.0, r.sent_last / made)) + " of what they make";
         g += ".";
@@ -833,7 +833,7 @@ RouteStory route_story(const Society &s, SocietyWorld &world, int32_t a, int32_t
         const std::string fresh = years < 6.0 ? " It only began " + (years < 1.5 ? std::string("last year") : thousands(std::round(years)) + " years ago") + "."
                                               : "";
         {
-            const double used = std::max(0.0, taker.econ.last.used[k]);
+            const double used = std::max(0.0, taker.econ.last->used[k]);
             const double share = used > 0.5 ? std::min(1.0, r.arrived_last / used) : 0.0;
             int others = 0;
             for (const Route &o : s.routes) others += o.open && o.to == taker.id && o.good == r.good && o.id != r.id;
@@ -845,7 +845,7 @@ RouteStory route_story(const Society &s, SocietyWorld &world, int32_t a, int32_t
             else if (share > 0.0)
                 t = name_of(giver) + " brings us " + pct_words(share) + " of the " + good + " we use" +
                     (others > 0 ? "; " + thousands(others) + (others == 1 ? " other place sells" : " other places sell") + " to us too."
-                                : taker.econ.last.made[k] > 0.5 ? ". The rest we make ourselves." : ". No one else sells it to us.");
+                                : taker.econ.last->made[k] > 0.5 ? ". The rest we make ourselves." : ". No one else sells it to us.");
             else
                 t = "We take " + thousands(std::round(r.arrived_last)) + " " + good + " a year from " + name_of(giver) + ".";
             t += fresh + lost;
@@ -854,7 +854,7 @@ RouteStory route_story(const Society &s, SocietyWorld &world, int32_t a, int32_t
                         now, true, name_of(taker)};
         }
         {
-            const double made = std::max(0.0, giver.econ.last.made[k]);
+            const double made = std::max(0.0, giver.econ.last->made[k]);
             const double share = made > 0.5 ? std::min(1.0, r.sent_last / made) : 0.0;
             std::string t = share > 0.0 ? pct_words(share) + " of the " + good + " we make goes to " + name_of(taker) + "." +
                                               (share >= 0.5 ? " They are our best buyer." : "")

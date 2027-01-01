@@ -391,7 +391,7 @@ void Instruments::observe(const Society &s, const SocietyWorld &world, double ye
             reached("town", year, g.rank >= static_cast<int32_t>(SettlementLevel::Town));
             reached("city", year, g.rank >= static_cast<int32_t>(SettlementLevel::City));
             for (const Metal &m : kMetals)
-                if (g.econ.year.made[static_cast<size_t>(m.good)] > 0.0 || g.econ.last.made[static_cast<size_t>(m.good)] > 0.0)
+                if (g.econ.year->made[static_cast<size_t>(m.good)] > 0.0 || g.econ.last->made[static_cast<size_t>(m.good)] > 0.0)
                     reached(m.good == economy::kCopper ? "copper_dug" : m.good == economy::kIron ? "iron_dug" : "coal_dug", year, true);
             reached("watermill", year, g.civics.drive == civic::Power::Water && g.civics.power >= 0.15f);
             reached("windmill", year, g.civics.drive == civic::Power::Wind && g.civics.power >= 0.15f);
@@ -621,7 +621,7 @@ std::string Instruments::subsistence(const Society &s, const SocietyWorld &world
         people[h][w] += g.population;
         ++groups[h][w];
         total += g.population;
-        const auto &made = g.econ.last.made;
+        const auto &made = g.econ.last->made;
         food[0] += made[economy::kGrain];
         food[1] += made[economy::kLivestock];
         food[2] += made[economy::kFish];
@@ -734,10 +734,10 @@ std::string Instruments::cultures(const Society &s, const SocietyWorld &, double
 // The same order the engine works in: ground, a find, digging or a delivery, enough of it, the craft, its use.
 Broken Instruments::broken_link(const Society &s, const SocietyWorld &world, const Group &g, const Metal &m, bool linked_digger) const {
     const size_t k = static_cast<size_t>(m.good);
-    if (m.practice >= 0 ? g.culture.uses(m.practice) : g.econ.last.used[k] > 0.0) return Broken::InUse;
+    if (m.practice >= 0 ? g.culture.uses(m.practice) : g.econ.last->used[k] > 0.0) return Broken::InUse;
     const double enough = detail::mineral_share(g, m.good);
     if (enough < culture::kMetalFrom) {
-        if (g.econ.last.made[k] > 0.0 || g.econ.last.in[k] > 0.0) return Broken::Trickle;
+        if (g.econ.last->made[k] > 0.0 || g.econ.last->in[k] > 0.0) return Broken::Trickle;
         const bool digging = g.culture.stone.any() || g.culture.knows(culture::kCanals) || g.culture.knows(culture::kPlough);
         int bed = 0, shallow = 0, found = 0, left = 0;  // (prospect_ore's own tests, in order)
         const auto look = [&](int c) {
@@ -810,7 +810,7 @@ std::string Instruments::supply(const Society &s, const SocietyWorld &world) {
         const size_t k = static_cast<size_t>(m.good);
         std::vector<uint8_t> digs(s.groups.size(), 0);
         for (size_t j = 0; j < s.groups.size(); ++j)
-            if (s.groups[j].econ.last.made[k] > 0.0) digs[static_cast<size_t>(top(static_cast<int32_t>(j)))] = 1;
+            if (s.groups[j].econ.last->made[k] > 0.0) digs[static_cast<size_t>(top(static_cast<int32_t>(j)))] = 1;
         std::array<int, kBroken> stop{};
         std::array<double, kBroken> stop_people{};
         int dug = 0, sent = 0, enough = 0, knows = 0, uses = 0, linked = 0;
@@ -824,10 +824,10 @@ std::string Instruments::supply(const Society &s, const SocietyWorld &world) {
             ++stop[b];
             stop_people[b] += g.population;
             linked += tied;
-            dug += g.econ.last.made[k] > 0.0;
-            sent += g.econ.last.in[k] > 0.0;
-            made += g.econ.last.made[k];
-            burned += g.econ.last.used[k];
+            dug += g.econ.last->made[k] > 0.0;
+            sent += g.econ.last->in[k] > 0.0;
+            made += g.econ.last->made[k];
+            burned += g.econ.last->used[k];
             enough += detail::mineral_share(g, m.good) >= culture::kMetalFrom;
             if (m.practice >= 0) {
                 knows += g.culture.knows(m.practice);

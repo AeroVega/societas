@@ -445,9 +445,14 @@ private:
 
     // Persistent scratch buffers reused across climate ticks.
     std::vector<float> ms_out_rate_, ms_out_total_, ms_evap_, ms_rate_, ms_dry_, ms_cap_;
-    std::vector<double> ms_in_coeff_, ms_in_coeff6_, ms_inv_loss_, ms_inv_loss_cap_;
+    std::vector<double> ms_in_coeff6_, ms_inv_loss_, ms_inv_loss_cap_;
+    std::vector<int> ms_color_off_, ms_color_order_;
     std::vector<uint8_t> st_need_year_;
     std::vector<float> st_year_wet_;
+    std::vector<float> st_sens_o_, st_sens_l_;
+    std::vector<int> st_year_cells_;
+    std::vector<float> st_year_wet_compact_;
+    void fill_cloud_cover(std::vector<float> &cloud) const;
 };
 
 }  // namespace societas
