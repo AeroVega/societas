@@ -166,6 +166,7 @@ const ARID_BIOMES := [5, 6, 10, 11]     # the deserts and shrubland: reed boats
 # ground drawn later.
 static var log_placements := false
 static var placement_log: Array = []
+static var refused_log: Array = []   # what the ground turned away in the same time: [key, why, direction]
 static var _log_lock := Mutex.new()
 var main: Node
 var view: Node                      # the society view
@@ -2922,6 +2923,7 @@ func _on_land(items: Array, slot: String) -> Array:
 			corners.append(edge)
 			dirs.append(edge)
 		if _ctx.sim.river_covers_footprint(corners, 0.035):
+			_refuse(it, "river")
 			dirs.resize(start)
 			continue
 		for k in 4:
@@ -2965,6 +2967,7 @@ func _on_land(items: Array, slot: String) -> Array:
 		var levelled := _feet.has(it.key)
 		var max_rel := maxf(model.size.y * it.scale * (0.75 if levelled else 0.55), 0.002 / _planet_km)
 		if not dry or hi - lo > max_rel:
+			_refuse(it, "steep" if dry else "wet")
 			continue
 		var grade_lim := PLINTH_MAX_GRADE if levelled else MAX_GRADE
 		# What shows a place's ways (civic_works.py). Drains, posts and set stones reach below ground,
@@ -2972,8 +2975,10 @@ func _on_land(items: Array, slot: String) -> Array:
 		var civic := it.key.begins_with("civicworks/") or it.key.begins_with("manufacture/")
 		var sunk := civic and it.key.get_slice("/", 1) in BEDDED
 		if not tree and not sunk and hi - lo > grade_lim * Vector2(model.size.x, model.size.z).length() * it.scale:
+			_refuse(it, "steep")
 			continue
 		if not tree and not sunk and not levelled and hi - lo > RIGID_RELIEF * model.size.y * it.scale:
+			_refuse(it, "steep")
 			continue
 		var basis: Basis = candidate[2]
 		it.plinth = 0.0
@@ -3007,6 +3012,7 @@ func _on_land(items: Array, slot: String) -> Array:
 		# The dresser found each civic piece clear ground of its own (TownDresser._free), which a world
 		# box round a turned neighbour would deny it.
 		if not civic and _solids.overlaps(bounds, own_near):
+			_refuse(it, "taken")
 			continue
 		if sunk and it.key.get_slice("/", 1) in ["drain", "barrier", "sick_mark"]:
 			kept.append(entry)   # and claims nothing: the houses beside it keep their ground
@@ -3016,6 +3022,13 @@ func _on_land(items: Array, slot: String) -> Array:
 			_structure_solids.add(slot, bounds)
 		kept.append(entry)
 	return kept
+
+
+static func _refuse(it: Item, why: String) -> void:
+	if log_placements:
+		_log_lock.lock()
+		refused_log.append([it.key, why, it.dir])
+		_log_lock.unlock()
 
 
 # Where a building's base meets the ground: the footprint (x and z) of its vertices within half a

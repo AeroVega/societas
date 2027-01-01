@@ -1,5 +1,5 @@
 # Runs the settlement capture driver (game/scripts/settlement_shots.gd) on a saved world.
-#   tools/settlement-shots.ps1 -Save <path.societas> [-Out build/settlements] [-Stage shots|survey|water|flight]
+#   tools/settlement-shots.ps1 -Save <path.societas> [-Out build/settlements] [-Stage shots|survey|water|ground|flight]
 #                              [-Views tools/settlement-views.json] [-Group <id>] [-Only <prefix>] [-Film]
 #                              [-Game <other checkout>/game] [-TimeoutMinutes 15] [-Advance <years> [-Keep <path>]]
 # -Groups 325,991 also writes the plans of those places with the survey. -Game points at another checkout, for matched pictures of two builds. The survey's sites.json goes to
@@ -9,7 +9,7 @@
 param(
     [Parameter(Mandatory = $true)][string]$Save,
     [string]$Out = "build/settlements",
-    [ValidateSet("shots", "survey", "water", "flight")][string]$Stage = "shots",
+    [ValidateSet("shots", "survey", "water", "ground", "flight")][string]$Stage = "shots",
     [string]$Views = "tools/settlement-views.json",
     [int]$Group = -1,
     [string]$Groups = "",

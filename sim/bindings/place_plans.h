@@ -45,6 +45,9 @@ private:
     std::unordered_map<int64_t, Entry> entries_;
 };
 
+// The drawn ground round a site, as the plans read it: metres east and north of it, heights as drawn close up.
+std::unique_ptr<societas::TownGround> ground_round(const societas::Snapshot &s, const RiverMaskMirror *water, const godot::Vector3 &site);
+
 // The built-up ground of a place of `homes` homes: discs (metres east, metres north, radius in metres).
 std::vector<godot::Vector3> footprint(const PlacePlan &place, int homes);
 

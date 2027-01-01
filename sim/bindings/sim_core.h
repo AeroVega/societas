@@ -398,6 +398,7 @@ public:
     godot::Dictionary build_river_geometry(int64_t serial, double planet_km, const godot::Vector3 &cam_target,
                                            double window_km);
     godot::Dictionary survey_rivers() const;
+    godot::Dictionary survey_ground() const;  // (ground_survey.cpp)
     godot::Array waterfalls_near(const godot::Vector3 &dir, double within_km) const;
     godot::Dictionary dry_bed(const godot::PackedVector3Array &districts, double flow_km3) const;
     godot::Dictionary prepare_river_gpu_window(const godot::Vector3 &cam_target, double planet_km,
