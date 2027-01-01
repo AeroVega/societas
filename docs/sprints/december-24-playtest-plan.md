@@ -1,5 +1,7 @@
 # Plan: answering the December 24 playtest
 
+> **Not an active plan.** It was written for the earlier game. The direction since January 1, 2027 is in [the vision](../vision.md) and the next work in [Simulation First](simulation-first.md). Kept as evidence.
+
 **Source:** [Connie's playtest report](../reviews/playtest-2026-12-24.md), findings R1 to R90. **Code read at:** `b601238`.
 
 This plan turns the playtest into one batch of small fixes and seven sprints, worked through one item at a time. Each item has a number and the findings it answers.

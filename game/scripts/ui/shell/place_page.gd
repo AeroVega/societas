@@ -10,6 +10,8 @@ extends ShellPage
 const NEEDS := [["salt_met", 3], ["timber_met", 4], ["fiber_met", 5], ["wool_met", 14]]
 const MET := 0.97
 const Cause := preload("res://scripts/ui/cause_readout.gd")
+const Watching := preload("res://scripts/ui/watching.gd")
+const TOLD := 4          # entries of the record shown about a place that is watched
 
 var _g := {}
 var _note_voice := ""
@@ -72,16 +74,25 @@ func build() -> void:
 		if int(args.get("group", -1)) >= 0:
 			add_child(para("No one lives here now."))
 		return
+	var watched: bool = not main.can_shape()
 	if _tab() == 1:
 		_needs()
 		_town()
 		_industry()
-		_owners()
+		if not watched:
+			_owners()
 		_ways()
-		_trade()
+		if not watched:
+			_trade()
 		_animals()
 		return
 	_happening()
+	if watched:   # how it came to be and whom it is tied to, where the changes that could be made here would stand
+		_told()
+		_trade()
+		_owners()
+		add_child(more("salt_supply", "salt supply", _salt_supply))
+		return
 	add_child(more("salt_supply", "salt supply", _salt_supply))
 	var active_watch := _has_active_watch()
 	if active_watch:
@@ -129,6 +140,28 @@ func _salt_supply(box: Control) -> void:
 		shell.open("land", {"group": int(_g["id"]), "direction": _g["direction"]}), "QuietButton"))
 
 
+# What the record tells of this place, the newest first: each entry opens on its causes.
+func _told() -> void:
+	var here: Vector3 = _g["direction"]
+	var told: Array = main.sim.get_record().filter(func(e):
+		return e.get("has_place", false) and (e["direction"] as Vector3).distance_squared_to(here) < 1e-11 and Watching.tells(e))
+	var box := section("What happened here")
+	if told.is_empty():
+		box.add_child(small("Founded in year %d. The record has kept nothing else of it." % Game.part2_year(float(_g.get("founded_years", 0.0)))))
+		return
+	told.reverse()
+	var row := func(into: Control, e: Dictionary) -> void:
+		var why := Watching.cause_of(e)
+		into.add_child(link_row(Watching.title_of(e), why if why != "" else String(e["text"]), "Year %d" % Game.part2_year(float(e["years"])),
+			func(): main.show_record_chain(int(e["id"]))))
+	for e in told.slice(0, TOLD):
+		row.call(box, e)
+	if told.size() > TOLD:
+		box.add_child(more("told", "%d older" % (told.size() - TOLD), func(into: Control):
+			for e in told.slice(TOLD):
+				row.call(into, e)))
+
+
 # What the report sent the player here to see.
 func _note(note: Dictionary) -> void:
 	var box := section("What you came to see")
@@ -152,7 +185,7 @@ func _happening() -> void:
 		var body_parts := PackedStringArray()
 		if String(trouble.get("cause", "")) != "":
 			body_parts.append(sentence(String(trouble["cause"])))
-		if String(trouble.get("advice", "")) != "":
+		if String(trouble.get("advice", "")) != "" and main.can_shape():
 			body_parts.append(sentence(String(trouble["advice"])))
 		box.add_child(status_banner("hunger" if crisis else "warning", head, "\n".join(body_parts), ShellTheme.LOSS))
 	var held := float(_g["stores_years"])
@@ -560,6 +593,8 @@ func _actions() -> void:
 			box.add_child(plan_choice(pick["plan"], pick["why"], site))
 	box.add_child(link_row("More land changes", "Forest, ore, salt, fish, soil and wild kinds", "",
 		func(): shell.open("land", {"group": int(_g["id"]), "direction": dir})))
+	if not main.managing():
+		return
 	var ac_plan := ChronicleCatalogue.acumen_plan(main, society(), _g)
 	var ac_ready := (ac_plan["ready"] as Array).size()
 	var ac_sub := "%d fitting choices ready here · Great People, rites and projects" % ac_ready if ac_ready > 0 else (

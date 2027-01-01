@@ -1,5 +1,7 @@
 # December 29 blind playtest
 
+> **Not an active plan.** It was written for the earlier game. The direction since January 1, 2027 is in [the vision](../vision.md) and the next work in [Simulation First](simulation-first.md). Kept as evidence.
+
 One new player reached the world controls and could not tell where to begin. The number of choices also kept them from understanding Chronicles. Watching time pass was easier than deciding when an intervention would help. These are observations from one session. The proposals below need another blind playtest.
 
 The first question for the next session is whether a new player can explain one change they made to the land and one decision they made for a community. Let them play without coaching. Ask what they expected, what they saw and what they would try next.

@@ -4885,6 +4885,7 @@ Dictionary SimCore::build_state_impl(bool include_bulk) const {
     Dictionary playtest;
     playtest["uncapped"] = s.playtest.uncapped;
     playtest["no_stops"] = s.society.news_never_stops;
+    playtest["observing"] = s.society.observing;
     playtest["run_to_years"] = s.playtest.run_to_years;
     d["playtest"] = playtest;
     Dictionary stop;

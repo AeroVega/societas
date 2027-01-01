@@ -7,6 +7,7 @@ extends PanelContainer
 
 const WIDTH := 360
 const MAX_VISIBLE := 12
+const Watching := preload("res://scripts/ui/watching.gd")
 
 var main: Node
 var _box: VBoxContainer
@@ -140,13 +141,14 @@ func _make_row(it: Dictionary) -> Control:
 
 	var yr := int(floor(float(it.get("years", 0.0)))) + 1
 	var prefix := "★ " if is_followed else ("● " if is_headline else ("▪ " if is_summary else "· "))
-	btn.text = "%s%d  %s" % [prefix, yr, String(it.get("title", ""))]
+	var told := String(it.get("title", "")) if main.managing() else Watching.title_of(it)
+	btn.text = "%s%d  %s" % [prefix, yr, told]
 
 	var tint: Color = pin[2] if is_headline else (UiTheme.TEXT if is_summary else UiTheme.MUTED)
 	btn.add_theme_color_override("font_color", tint)
 	btn.add_theme_color_override("font_hover_color", UiTheme.TEXT)
 
-	var tip_parts: Array = [String(it.get("title", ""))]
+	var tip_parts: Array = [told]
 	var meta: Array = []
 	if is_headline:
 		meta.append("Headline" + (" (paused)" if bool(it.get("paused", false)) else " (slowed)"))

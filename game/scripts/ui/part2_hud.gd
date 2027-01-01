@@ -590,6 +590,9 @@ func panel_footer(id: String) -> Array[Control]:
 
 # From a key or a button: show it, or put it away.
 func toggle_panel(id: String) -> void:
+	if not main.panel_open_to_player(id):
+		main.ui.flash("This belongs to the retired management layer, which Options can bring back.")
+		return
 	if UiMotion.is_shown(main.ledger_panel):
 		main.ledger_panel.toggle()
 	if main.ui.shell.panel_open(id):
@@ -624,7 +627,7 @@ func await_weather(previous: int, preview: Dictionary) -> void:
 
 
 func toggle_bowl() -> void:
-	if main.state.society.bowl.is_empty():
+	if main.state.society.bowl.is_empty() or not main.managing():
 		return
 	if not main.ui.shell.panel_open("bowl"):
 		main.set_paused(true, "the spare bowl is open")
@@ -664,7 +667,7 @@ func select_branch(id: int) -> void:
 
 func _update_fire(so: Dictionary) -> void:
 	var f: Dictionary = so.flame
-	if not _flame_seen.is_empty() and _flame_seen[0] == f.origin and f.origin >= 0:
+	if main.managing() and not _flame_seen.is_empty() and _flame_seen[0] == f.origin and f.origin >= 0:
 		if f.get("outcome", -1) >= 0 and _flame_seen[4] < 0:
 			if not _flame.is_visible_in_tree():
 				toggle_flame()
@@ -733,7 +736,7 @@ func _update_acumen(so: Dictionary) -> void:
 						notice = "%d years since the birth of %s. See what remains under Help their people." % [age, life.name]
 			_ages[i] = life.age
 	_balance = so.acumen
-	if not notice.is_empty():
+	if not notice.is_empty() and main.managing():
 		main.ui.flash(notice)
 
 
@@ -745,7 +748,7 @@ func toggle_acumen() -> void:
 	elif main.selected_cell >= 0:
 		cell = main.selected_cell
 	toggle_panel("acumen")
-	if opening:
+	if opening and main.managing():
 		main.set_paused(true, "Acumen is open")
 		_acumen.begin(cell)
 
@@ -776,7 +779,7 @@ func open_resources(at: Vector3) -> void:
 # From a place's or a route's page: help for the people at one place, with a choice made.
 func open_acumen_at(group: int, choice: int) -> void:
 	var g: Dictionary = main.sim.get_group(group)
-	if g.is_empty():
+	if g.is_empty() or not main.managing():
 		return
 	main.ui.shell.open_panel("acumen")
 	_acumen.begin(int(g.cell), group)
@@ -1170,6 +1173,7 @@ func _mana_tip(so: Dictionary) -> String:
 
 func _update_alerts(state: Dictionary) -> void:
 	var so: Dictionary = state.get("society", {})
+	_alerts.visible = not main.observing()   # a watcher finds who is in trouble on the World page and the map
 	var akey := [int(state.get("planet_serial", -1)), int(so.get("problems_key", 0)),
 		int(so.get("contacts_key", 0)), (so.get("peoples", []) as Array).size()]
 	if akey == _alerts_key:

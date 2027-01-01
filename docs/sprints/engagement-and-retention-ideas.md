@@ -1,5 +1,7 @@
 # Engagement and retention ideas
 
+> **Not an active plan.** It was written for the earlier game. The direction since January 1, 2027 is in [the vision](../vision.md) and the next work in [Simulation First](simulation-first.md). Kept as evidence.
+
 Societas gives the player a reason to stay when there is something happening in the world worth watching. The loop is already there: notice a change, understand its cause, change the conditions if you choose, and see what the people do. These ideas should make that loop clearer or give it more depth.
 
 ## Already built

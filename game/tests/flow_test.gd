@@ -70,6 +70,11 @@ func run(main_node: Node) -> int:
 	_remove_save_folder()  # a stopped run with the same process number may have left one
 	DirAccess.make_dir_recursive_absolute(ProjectSettings.globalize_path(Game.save_dir))
 
+	# The retired management layer stays whole behind its setting, so most of this test plays with it on;
+	# _check_watching plays the world as it opens by default.
+	_check(Game.settings.management == false, "the world is watched unless the management layer is brought back")
+	Game.settings.management = true
+
 	# The title screen names the build's commit.
 	var sha := String(SimCore.build_info().get("sha", ""))
 	_check(TitleScreen.build_text().begins_with("Build " + sha) and sha.length() >= 7, "the title screen names the build's commit (%s)" % sha)
@@ -1351,6 +1356,8 @@ func _age_of_life() -> void:
 	_timing_start("Part 2: Chronicles branch and playtest tools")
 	await _check_chronicles_branch(hud)
 	await _check_playtest_tools()
+	_timing_start("Part 2: watching")
+	await _check_watching(hud)
 	_timing_start("Part 2: beasts and return to worldbuilding")
 	await _check_beasts()
 	# Back to the designed world, to begin again.
@@ -2068,6 +2075,99 @@ func _check_chronicles_branch(hud: Part2Hud) -> void:
 			forest = r["add"] if r["add"].get("valid", false) else r["remove"]
 	_check(forest.get("valid", false) and float(forest.get("cost", 0.0)) > 0.0, "while a forest there has a Mana price")
 	await _check_shell(hud, g)
+
+
+# Simulation First: the same Chronicles world with the management layer off, which is how the game opens.
+func _check_watching(hud: Part2Hud) -> void:
+	var shell: GameShell = main.ui.shell
+	hud.close_readings()
+	main.set_paused(true)
+	await _wait_for(func(): return main.state.get("paused", false), 5.0)
+	var held: float = main.state.society.mana
+	Game.set_setting("management", false)
+	await _wait_for(func(): return main.state["playtest"]["observing"] and int(main.state["max_speed_index"]) == 6, 5.0)
+	_check(main.observing() and int(main.state["max_speed_index"]) == 6, "watched, Chronicles can run a year a second")
+	hud.update(main.state, true)
+	await tree.process_frame
+	await tree.process_frame
+	_check(not (shell._mana.get_parent() as Control).is_visible_in_tree() and not shell._powers.is_visible_in_tree() and not shell._gen.is_visible_in_tree()
+		and shell._scales.is_visible_in_tree(), "the bar has the scales of the world where the purses and powers were")
+	# What is left of the management layer cannot be opened by a key either.
+	_act("flame")
+	for panel in ["flame", "acumen", "promises", "powers"]:
+		hud.toggle_panel(panel)
+		await tree.process_frame
+		_check(not shell.panel_open(panel) and main.state["paused"], "%s stays put away" % panel)
+	main.set_tool(0)
+	_check(main.weather_tool < 0, "no weather can be taken in hand")
+	# From orbit to the street and back.
+	for to in [0, 1, 2]:
+		shell.go_scale(to)
+		await _wait_for(func(): return not main.rig.flying(), 10.0)
+		await tree.process_frame
+		await tree.process_frame
+		_check(shell.scale_now() == to and (shell._scales.get_child(to) as Button).button_pressed, "%s takes the view there, and says so" % ["Planet", "Region", "Place"][to])
+	# The pages: what happened and where, and nothing to buy or obey.
+	shell.open("world", {}, "new")
+	await tree.process_frame
+	var said := _said(shell._page)
+	_check(said.contains("What shaped this world") and said.contains("Places to visit") and not said.contains("Mana") and not said.contains("Acumen") and not said.contains("Next decision"),
+		"the World page tells of the world, and asks for nothing")
+	var g: Dictionary = main.groups()[0]
+	for tab in [0, 1]:
+		shell.open("place", {"group": int(g["id"]), "tab": tab}, "new")
+		await tree.process_frame
+		said = _said(shell._page)
+		_check(not said.contains("Mana") and not said.contains("What you can do here") and (tab == 1 or said.contains("What happened here")), "a place's page (%d) tells of the place" % tab)
+	shell.open("land", {"group": int(g["id"]), "direction": g["direction"]}, "new")
+	await tree.process_frame
+	said = _said(shell._page)
+	_check(shell.showing() == "land" and not said.contains("Mana") and not said.contains("Plan"), "its land can be read, and not changed")
+	main.toggle_history()
+	await tree.create_timer(0.3).timeout
+	_check(shell.panel_open("record") and not _said(main.history_panel).contains("Mana +"), "the record tells what happened without what it paid")
+	# The guide: go somewhere, let years pass, find out what changed.
+	shell.close()
+	shell.guide.replay()
+	await _wait_for(func(): return shell.guide.visible and shell.guide._title.text.begins_with("1 of 3"), 5.0)
+	shell.guide._action.pressed.emit()
+	await _wait_for(func(): return Game.settings.guide_people == 1, 5.0)
+	_check(shell.place_shown() == shell.guide._group and Game.settings.guide_people == 1, "the guide begins with a visit")
+	# Ten years at once, unearned.
+	var from := float(main.state.era_years)
+	_check(main.state.society.jump.get("can", false), "years may be let pass at any time")
+	main.take_generation_jump(10.0)
+	await _wait_for(func(): return main.jumping(), 5.0)
+	await _wait_for(func(): return not main.jumping() and main.state.get("paused", false), 120.0)
+	_check(absf(float(main.state.era_years) - from - 10.0) < 0.01, "ten years pass at once (%.2f)" % (float(main.state.era_years) - from))
+	await _wait_for(func(): return shell.showing() == "report", 5.0)
+	_check(shell.showing() == "report" and _said(shell._page).contains("People in the known world"), "and the page tells what changed")
+	await _wait_for(func(): return Game.settings.guide_people == 2, 5.0)
+	_check(Game.settings.guide_people == 2, "which is the guide's last step")
+	await _wait_for(func(): return shell.guide._secondary.visible, 5.0)
+	shell.guide._secondary.pressed.emit()
+	await tree.process_frame
+	_check(Game.settings.guide_people == -1 and not shell.guide.visible, "and it ends when asked to")
+	# A save keeps none of this, and is watched again when it opens.
+	var saves: int = main.state.get("saves_done", 0)
+	main.save_to_slot("Flow test, watched")
+	await _wait_for(func(): return main.state.get("saves_done", 0) > saves, 20.0)
+	var planets: int = main._planet_wanted
+	main.load_slot("flow_test_watched")
+	await _wait_for(func(): return main._planet_wanted != planets and int(main.state.get("planet_serial", -1)) == main._planet_wanted, 30.0)
+	await _wait_for(func(): return int(main.state["max_speed_index"]) == 6 and main.state["playtest"]["observing"], 30.0)
+	_check(main.observing() and int(main.state["max_speed_index"]) == 6, "a save opens as a world that is watched")
+	# The management layer comes back whole.
+	Game.set_setting("management", true)
+	main.set_paused(true)
+	await _wait_for(func(): return not main.state["playtest"]["observing"] and int(main.state["max_speed_index"]) == 4, 5.0)
+	hud.update(main.state, true)
+	await tree.process_frame
+	await tree.process_frame
+	_check(int(main.state["max_speed_index"]) == 4 and (shell._mana.get_parent() as Control).is_visible_in_tree() and shell._powers.is_visible_in_tree() and not shell._scales.is_visible_in_tree()
+		and float(main.state.society.mana) >= held, "with the setting on, the earlier design is back with its Mana")
+	hud.close_readings()
+	shell.close()
 
 
 # The playtester's instruments (scripts/playtest), in the Chronicles world the branch check leaves.
