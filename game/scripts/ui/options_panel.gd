@@ -20,6 +20,7 @@ var _reduce_motion: CheckBox
 var _reduce_flashes: CheckBox
 var _formation: CheckBox
 var _attention: MenuButton
+var _management: CheckBox
 var _graphics: OptionButton
 var _earth_years: CheckBox
 var _audio_save := Timer.new()
@@ -120,6 +121,12 @@ func _ready() -> void:
 	_attention.flat = false
 	Game.setup_pause_menu(_attention)
 	_row(grid, "Automatic pauses (age of life)", _attention)
+
+	_management = CheckBox.new()
+	_management.text = "Bring back Mana, Acumen, powers and challenges"
+	_management.tooltip_text = "Off: a world is watched, and Sandbox is where it can be changed.\nOn: the earlier design, whole. Chronicles pays for powers with Mana and Acumen and earns its jumps, and challenges and the Flame can be taken on.\nThe people and their history are simulated the same way either way."
+	_management.toggled.connect(func(on): Game.set_setting("management", on))
+	_row(grid, "Management layer (retired)", _management)
 
 	_earth_years = CheckBox.new()
 	_earth_years.text = "Count Earth years, not the planet's"
@@ -235,4 +242,5 @@ func refresh() -> void:
 	_reduce_flashes.set_pressed_no_signal(s.get("reduce_flashes", false))
 	_formation.set_pressed_no_signal(s.get("formation_film", true))
 	_graphics.select(clampi(int(s.get("graphics", GraphicsQuality.DEFAULT)), 0, GraphicsQuality.NAMES.size() - 1))
+	_management.set_pressed_no_signal(bool(s.get("management", false)))
 	_earth_years.set_pressed_no_signal(bool(s.get("earth_years", false)))

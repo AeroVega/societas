@@ -554,6 +554,7 @@ func _troubled(kind: String) -> int:
 
 # Weather opened for a community and held over a place, seen as the game itself frames the comparison.
 func _forecast_shot(v: Dictionary) -> void:
+	Game.settings.management = true   # the forecast belongs to the powers, which a watched world has put away
 	var tool := int(v["forecast"])
 	var id := int(v.get("for", -1))
 	if v.has("trouble"):

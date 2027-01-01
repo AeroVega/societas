@@ -81,9 +81,12 @@ Traps that have each cost someone a wasted round of work, for anyone changing or
 - Open point, on `main` too (Dec 30): in the real game, open `seed1_y550`, name the people, choose Sandbox, go close to a village, save and load that save at once without letting time run. Godot dies with signal 11 after about 1.4 million deferred calls to deleted controls. With a few seconds of play before the save it does not. The cause is not found.
 - Build scroll lists with `ShellTheme.scroller()`. A `ScrollContainer` that shows and hides its bar changes its own width, which re-wraps its labels, which report their height a step late: at one height the bar and the text chase each other inside a single frame until the message queue fills and Godot dies with signal 11. It happened on loading a save with the World panel open. The dump counts over a million calls on freed objects and names no script; counting each control's layout signals from a driver script (`sort_children`, `resized`) showed the loop.
 - **A flight check that follows the frame rate:** "a flight set off in the middle of another" (`journey_checks.gd`) reads the longest step between two frames, so one slow frame on a CI runner can fail it. On December 31 one commit gave 0.39 and then 0.15 against a limit of 0.35; four other runs gave 0.15 to 0.24.
+- The game opens as a world that is watched: Mana, Acumen and the powers of Chronicles are behind `Game.settings.management` (off). Most of the flow test turns it on at its start; `_check_watching` plays without it. A tool that takes a power in hand in Chronicles must set it, or `main.set_tool` refuses.
+- To play the real front door from a script outside the project, run `--script <file>` **without** arguments after `--` (any argument starts `automation.gd`, which quits), and pass what it needs in environment variables. Without arguments the game reads the player's own settings: set `Game.save_dir` and `Game.settings_path` to a folder of your own first, turn off each of `Game.DEV_SETTINGS`, and add `--audio-driver Dummy`.
 
 ## Changing the simulation
 
+- **The ready-made world does not always begin the same.** Its planet's clock runs on while the game waits for it, so a busy machine can start the peoples a few hundred thousand years earlier or later: seen once in six headless starts, on `a6f1d889`, before Simulation First. From a save, a world repeats exactly. Compare histories from one save, never from two starts.
 - A material chain can be dead long before the rule you wrote: check with the lifeways probe that villages really dig, ship and use a good (Phase 8 found no metal in use on any seed). A trade want reaches a producer only for the goods in `heard_goods` (economy.cpp).
 - Keep built, condition and service apart for anything that needs upkeep: transport and pictures must ask the service (`Works::sailing()`, `Rail::running`), never the condition. A test that reads trade link flags must set `links_years >= 0`, or `seasonal_trade` rebuilds the links and every flag reads false.
 
@@ -165,6 +168,7 @@ Traps that have each cost someone a wasted round of work, for anyone changing or
 
 ## Comparing two builds
 
+- To compare histories between builds, load one save in each build's own `SimCore` headless, run on with `set_playtest(2, true, year)`, and digest people and record. Take one snapshot at the end: a snapshot every few ticks makes 30 years at a week a second take over eight minutes instead of five seconds.
 - Benchmark world hashes and target speeds must match. Wall-clock runs reach different years, so compare authoritative state in the fixed-year replay instead. A long frame crossing the warmup boundary can have empty phase counters. Keep its full wall time and leave attribution open.
 
 - Use a detached worktree of the base commit, load the same paused save in both, and give both the same DLL when only scripts changed.

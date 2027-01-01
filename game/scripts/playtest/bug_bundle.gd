@@ -17,7 +17,7 @@ const DIR := "user://bug_reports/"
 const WORLD := "world.societas"
 const KEPT_SETTINGS := ["graphics", "ui_scale", "vsync", "fullscreen", "reduce_motion", "reduce_flashes", "earth_years", "show_sun", "show_moon",
 	"show_clouds", "show_labels", "show_routes", "minimaps_shown", "attention", "news_overrides", "developer_mode", "dev_readout",
-	"dev_raw_cells", "dev_engine_ranges", "dev_uncapped", "dev_no_stops"]
+	"dev_raw_cells", "dev_engine_ranges", "dev_uncapped", "dev_no_stops", "management"]
 
 
 # Writes a bundle and returns {"dir": its folder, "error": "" or why not}.

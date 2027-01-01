@@ -23,6 +23,8 @@ func title() -> String:
 
 
 func subtitle() -> String:
+	if not main.can_shape():
+		return "What the land holds, and what lives on it"
 	return "You change the land. What they do with it is theirs." if int(args["group"]) >= 0 else "Click any other land to read it instead."
 
 
@@ -131,6 +133,9 @@ func _open(plan: Dictionary) -> void:
 func _group(heading: String, rows: Array) -> void:
 	if rows.is_empty():
 		return
+	if not main.can_shape():   # only what there is
+		_read(heading, rows)
+		return
 	var box := section(heading)
 	var closed := PackedStringArray()
 	for r in rows:
@@ -156,12 +161,26 @@ func _group(heading: String, rows: Array) -> void:
 				into.add_child(small(c))))
 
 
+# What there is, to be read: nothing is offered.
+func _read(heading: String, rows: Array) -> void:
+	var box := section(heading)
+	for r in rows:
+		if r["present"]:
+			box.add_child(para(sentence(String(r["label"]))))
+			box.add_child(small(sentence(String(r["state"]))))
+	if box.get_child_count() == 1:
+		box.add_child(small("Nothing of note."))
+
+
 # Many of a kind: a line each, what is there now, and less or more of it. What is here comes first.
 func _brief(heading: String, rows: Array) -> void:
 	if rows.is_empty():
 		return
 	var here: Array = rows.filter(func(r): return r["present"])
 	var not_here: Array = rows.filter(func(r): return not r["present"])
+	if not main.can_shape():
+		_read(heading, rows)
+		return
 	var box := section(heading)
 	if here.is_empty():
 		box.add_child(small("None here now."))

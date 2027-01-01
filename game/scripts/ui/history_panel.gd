@@ -9,6 +9,7 @@ class_name HistoryPanel
 extends VBoxContainer
 
 const SHOWN := 40
+const Watching := preload("res://scripts/ui/watching.gd")
 
 var main: Node
 var _key := ""
@@ -77,6 +78,8 @@ func refresh(force := false) -> void:
 		_add_chain(record)
 		return
 	record.reverse()
+	if not main.managing():
+		record = record.filter(Watching.tells)
 	if record.is_empty():
 		add_child(ShellPage.para("Nothing has happened yet that anyone will remember."))
 	for e in record.slice(0, SHOWN):
@@ -126,7 +129,7 @@ func _add_entry(e: Dictionary) -> void:
 	head.add_child(mark)
 	head.add_child(ShellPage.small("Year %d%s" % [Game.part2_year(float(e["years"])), ", still unfolding" if e.get("open", false) else ""]))
 	box.add_child(head)
-	box.add_child(ShellTheme.label(String(e["title"]), ShellTheme.BODY, ShellTheme.TEXT, ShellTheme.bold()))
+	box.add_child(ShellTheme.label(String(e["title"]) if main.managing() else Watching.title_of(e), ShellTheme.BODY, ShellTheme.TEXT, ShellTheme.bold()))
 	box.add_child(ShellPage.small(String(e["text"])))
 	var detail := _detail(e)
 	var actions := HBoxContainer.new()
@@ -153,7 +156,7 @@ func _detail(e: Dictionary) -> Control:
 	var box := VBoxContainer.new()
 	box.add_theme_constant_override("separation", 4)
 	for part in [["Why", "cause"], ["What it did", "effect"], ["What next", "next"]]:
-		var text := String(e.get(part[1], ""))
+		var text := Watching.cause_of(e) if part[1] == "cause" and not main.managing() else String(e.get(part[1], ""))
 		if text != "":
 			box.add_child(ShellPage.para("%s: %s" % [part[0], text]))
 	if e.get("has_before", false):

@@ -2,7 +2,9 @@
 
 Dec 2, 2026 · @Connie
 
-## The player’s question
+> **Read [the vision](vision.md) first.** It decides the product's direction since January 1, 2027. These notes still explain how the planet, its life, its peoples and its history were designed. What they say of Mana, Acumen, promises, challenges, scoring, powers and the player as a god is the earlier design, kept as evidence.
+
+## The earlier question (retired)
 
 [Who pays for the world I want?](creative-direction.md) The first playable test is an optional five-year promise in Part 2. The player chooses a priority and gets the means to act. The world judges the outcome season by season. People never hear the promise.
 
@@ -14,7 +16,7 @@ A weather decision has two addresses. The player can hold the source still and t
 
 **The Spare Bowl** lets an earlier decision matter after the player stops tending the fire. Former keepers can share real food over real routes. An elder can tell of the first gift, and the player can follow the journey back to its source. Leave room for a history in which nobody ever sends a bowl.
 
-## The pitch
+## The earlier pitch
 
 Societas is a real-time god game on a planetary scale, spanning billions of years from a lifeless rock to a modern civilization. You shape the planet, and life, culture and history grow out of what you built, in the spirit of *Guns, Germs, and Steel*.
 

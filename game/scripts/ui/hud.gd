@@ -614,7 +614,7 @@ func _fill_help() -> void:
 				or id.begins_with("society_view_") and id.trim_prefix("society_view_").is_valid_int():
 			continue
 		var keys := Controls.keys(id)
-		if keys == "":
+		if keys == "" or (id == "flame" and not main.managing()):
 			continue
 		if not rows.has(a[1]):
 			rows[a[1]] = []
@@ -648,8 +648,8 @@ func _fill_help() -> void:
 		["Time", rows.get("Time", [])],
 		["Views and panels", views],
 		["Tools and game", rows.get("Tools", []) + rows.get("Game", [])],
-		["Powers in the age of life" if in_people else "Shaping the planet", slots if in_people else building],
-		["Shaping the planet" if in_people else "Powers in the age of life", building if in_people else slots],
+		["Powers in the age of life" if in_people else "Shaping the planet", (slots if main.can_shape() else []) if in_people else building],
+		["Shaping the planet" if in_people else "Powers in the age of life" if main.managing() else "Changing a Sandbox world", building if in_people else slots],
 		["The journey through the ages", [
 			[Controls.key("pause"), "Pause or continue"],
 			["%s / %s" % [Controls.key("speed_up"), Controls.key("speed_down")], "Faster (3×), or back to 1×"],
@@ -1403,7 +1403,7 @@ func _sync_jump_controls(state: Dictionary) -> void:
 			pop.add_item("Jump 30 years (a generation)", 30)
 			pop.add_item("Jump 100 years", 100)
 		pop.add_separator()
-		pop.add_item("Open Generations…", 0)
+		pop.add_item("Open Generations…" if main.managing() else "What changed last time…", 0)
 	_jump_button.visible = (not earned) or can
 	_jump_button.disabled = not can
 	_jump_button.text = "Jump 30y" if earned else "Jump"

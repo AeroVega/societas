@@ -22,7 +22,7 @@ const char *play_mode_name(PlayMode m) {
     }
 }
 
-ModeRules mode_rules(PlayMode m) {
+ModeRules mode_rules(PlayMode m, bool observing) {
     ModeRules r;
     r.top_speed = society::kLastSpeedIndex;
     switch (m) {
@@ -34,8 +34,8 @@ ModeRules mode_rules(PlayMode m) {
             r.chosen = true;
             break;
         case PlayMode::Chronicles:
-            r.top_speed = modes::kChroniclesTopSpeed;
-            r.earned_jump = true;
+            r.top_speed = observing ? modes::kSandboxTopSpeed : modes::kChroniclesTopSpeed;
+            r.earned_jump = !observing;
             r.chosen = true;
             break;
         default:

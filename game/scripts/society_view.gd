@@ -1421,7 +1421,7 @@ func town_troubles(so: Dictionary) -> Dictionary:
 	for group in groups:
 		var problem: Dictionary = problems.get(int(group.get("problem", -1)), {})
 		var stage := int(group.get("trouble_stage", 0))
-		if problem.is_empty() or stage not in [1, 2]:
+		if problem.is_empty() or stage not in [1, 2] or (stage == 1 and main.observing()):   # a watcher's map marks hunger, not warnings of it
 			continue
 		towns[int(group["id"])] = {"group": group, "problem": problem, "stage": stage}
 	return towns
@@ -1480,7 +1480,7 @@ func _sync_trouble_badges(state: Dictionary) -> void:
 		var lines: Array = [String(problem["cause"]),
 			"Food for %s" % Part2Hud.months(float(g["food_year"]))]
 		var advice := String(problem.get("advice", ""))
-		if advice != "":
+		if advice != "" and main.can_shape():
 			lines.append(advice)
 		if not _trouble_badges.has(id):
 			var button := UiIcons.button(icon, "", _inspect_trouble.bind(id), "", 12.0)

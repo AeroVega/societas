@@ -214,7 +214,8 @@ func _fill() -> void:
 		rows.sort_custom(func(a, b): return a["score"] > b["score"])
 		for row in rows.slice(0, 4):
 			_box.add_child(ShellPage.small("%s, %d%%: %s" % [row["short_name"], roundi(float(row["score"]) * 100.0), row["cause"]]))
-		_box.add_child(ShellPage.small("You begin with %.0f Mana. What the people reach pays %.1f times the usual here." % [float(r["opening_mana"]), float(r["mana_scale"])]))
+		if main.managing():
+			_box.add_child(ShellPage.small("You begin with %.0f Mana. What the people reach pays %.1f times the usual here." % [float(r["opening_mana"]), float(r["mana_scale"])]))
 	if r["passes"]:
 		_section("What they start with")
 		for b in r["begins"]:

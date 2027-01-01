@@ -11,7 +11,7 @@ const START_MODE := "seeded"
 const PRESETS := {}
 const DEFAULT_SPECIES := "Kalen"
 
-const DESCRIPTION := "A ready-made, living Earth-like world with varied coastlines, river valleys, and young communities facing real choices right away. Plays as a full Chronicles campaign with genuine simulated outcomes, independent civilizations, and ordinary saves."
+const DESCRIPTION := "A ready-made, living Earth-like world with varied coastlines, river valleys, and its first communities. Their history has not been written: go anywhere, let years pass, and see what becomes of them."
 
 const SUMMARY_FACTS := [
 	["World", "Reproducible Earth-like planet · Seed 7"],

@@ -1055,7 +1055,8 @@ struct Society {
     // command executes.
     PlayMode mode = PlayMode::Unchosen;
     ModesState play;
-    ModeRules rules() const { return mode_rules(mode); }
+    bool observing = false;  // watched, not managed (PlaytestAid::Observe): how the view is used, so neither saved nor hashed
+    ModeRules rules() const { return mode_rules(mode, observing); }
     bool free_play() const { return !rules().pays; }
     bool can_pay(double cost) const { return free_play() || mana >= cost - 1e-9; }
     double pay(double cost);  // takes the Mana (none in Sandbox); returns what was taken

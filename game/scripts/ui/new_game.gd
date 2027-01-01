@@ -242,9 +242,9 @@ func _update_tutorial_note() -> void:
 		return
 	if _tutorial.button_pressed:
 		if _curated_mode:
-			_tutorial_note.text = "On · One step at a time: camera controls, meeting a community, reading forecasts and Mana, watching real outcomes, Acumen, and an independent decision. Pause, skip, or replay anytime."
+			_tutorial_note.text = "On · One step at a time: camera controls, visiting a community, letting years pass, and finding out what changed and why. Pause, skip, or replay anytime."
 		else:
-			_tutorial_note.text = "On · Guides camera, terrain sculpting, climate and habitat readings, an independent edit, and your first Chronicles decisions. Pause, skip, or replay anytime."
+			_tutorial_note.text = "On · Guides camera, terrain sculpting, climate and habitat readings, an independent edit, and then how to watch the history of its people. Pause, skip, or replay anytime."
 	else:
 		_tutorial_note.text = "Off · Immediate unrestricted play with no tutorial lessons. You can start the guide anytime from Help (F1)."
 

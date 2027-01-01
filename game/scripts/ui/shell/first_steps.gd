@@ -34,6 +34,7 @@ var _trace := {}
 var _watch_record := -1
 var _season := -1
 var _indep_base := {}
+var _from_years := -1.0   # the year the watching guide asked for time to pass
 var _do: Callable
 var _do_secondary: Callable
 var _last := []
@@ -114,6 +115,7 @@ func reset() -> void:
 	_watch_record = -1
 	_season = -1
 	_indep_base = {}
+	_from_years = -1.0
 	_last = []
 
 
@@ -201,7 +203,7 @@ func _skip_current_step() -> void:
 				_practice_undo = int(main.state.get("undo_count", 0))
 			_save(cur + 1)
 	else:
-		if cur >= 3:
+		if cur >= _people_last():
 			_finish(false)
 		else:
 			if cur == 2:
@@ -253,7 +255,9 @@ func sync() -> void:
 		return
 	if _key != key:
 		_key = key
-		if shell.people:
+		if shell.people and not main.managing():
+			pass   # watching: nothing was cast, and no decision is followed
+		elif shell.people:
 			var so: Dictionary = main.state.get("society", {})
 			_previous = int(so.get("last_weather", -1))
 			_previous_edits = int(so.get("resource_edits", 0))
@@ -273,7 +277,7 @@ func sync() -> void:
 	if signature == _last:
 		return
 	_last = signature
-	var is_last := (int(Game.settings.guide_people) >= 3) if shell.people else (int(Game.settings.guide_world) >= 4)
+	var is_last := (int(Game.settings.guide_people) >= _people_last()) if shell.people else (int(Game.settings.guide_world) >= 4)
 	_pause.text = "Resume guide" if paused else "Pause guide"
 	_progress.visible = not paused
 	_title.visible = not paused
@@ -287,11 +291,17 @@ func sync() -> void:
 		_cue_plate.visible = false
 		_action.hide()
 		_secondary.hide()
+	elif shell.people and not main.managing():
+		_watching()
 	elif shell.people:
 		_people()
 	else:
 		_world()
 	reset_size()
+
+
+func _people_last() -> int:
+	return 3 if main.managing() else 2
 
 
 func _say(title: String, words: String, action := "", callback := Callable(), cue := "", callout := "",
@@ -381,6 +391,56 @@ func _world() -> void:
 func _reading(when: String, info: Dictionary) -> String:
 	return "%s · %.0f m · %.1f °C · %.0f mm/yr · %s" % [when, float(info.elevation_m), float(info.annual_temperature_c),
 		float(info.annual_precipitation_mm), String(info.biome_name) if bool(info.land) else "Sea"]
+
+
+# --- Watching (Simulation First) -----------------------------------------------------------
+# Three steps: go somewhere, let years pass, find out what changed. Nothing is asked of the world.
+# Track B below is the guide of the management layer.
+
+func _watching() -> void:
+	var step := mini(int(Game.settings.guide_people), 2)
+	var groups: Array = main.groups()
+	if groups.is_empty():
+		_say("No one lives here", "There is no community to visit. Replay this guide from Help in a populated world.", "Finish", func(): _finish(false), "", "", 1.0)
+		return
+	if step == 0 and shell.place_shown() >= 0:
+		Game.onboarding.note_step_completed("people:0_visit")
+		_save(1)
+		step = 1
+	if step == 0:
+		if main.sim.get_group(_group).is_empty():
+			var largest: Dictionary = groups[0]
+			for g in groups:
+				if float(g["population"]) > float(largest["population"]):
+					largest = g
+			_group = int(largest["id"])
+		var who := GameShell.name_of(main.sim.get_group(_group))
+		_say("1 of 3 · Visit %s" % who,
+			"This is their world now, and they will live in it as they see fit. Go down and see how they live.",
+			"Visit %s" % who, _visit,
+			Controls.GRAB_GESTURE + " to move · Scroll to go from orbit to the street · Click any place", "", 1.0 / 3.0)
+		return
+	var now := float(main.state.get("era_years", 0.0))
+	if step == 1:
+		if _from_years < 0.0:
+			_from_years = now
+		if now >= _from_years + 10.0 and not main.jumping():
+			Game.onboarding.note_step_completed("people:1_years")
+			_save(2)
+			step = 2
+	if step == 1:
+		_say("2 of 3 · Let years pass",
+			"A season shows how they live, a generation where they are going. Let time run, or let 30 years pass at once.",
+			"" if main.jumping() else "Let 30 years pass", func(): main.take_generation_jump(30.0),
+			Controls.text("{pause} stops and starts time · The speed stands beside it"), "", 2.0 / 3.0)
+		return
+	_say("3 of 3 · Find out what changed",
+		"The World page tells what shaped this world and why, and where something is worth seeing. Every entry leads to the place it happened.",
+		"Open World", func(): shell.open("world", {}, "new"),
+		Controls.text("{record} opens the whole record · Planet, Region and Place change how far you look"), "", 1.0,
+		"Finish guide", func():
+			Game.onboarding.note_step_completed("people:2_finish")
+			_finish(true))
 
 
 # --- Track B: Chronicles (Curated ready-made world & post-emergence) ---------------------

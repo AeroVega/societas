@@ -653,6 +653,7 @@ func _forget_planet() -> void:
 		ui.part2.forget_wars()
 		ui.part2.reset_readings()
 		ui.shell.reset()
+		ui.hide_interrupt()   # why time stopped in the world before
 
 
 func set_params(params: Dictionary) -> void:
@@ -669,7 +670,9 @@ func set_speed(index: int) -> void:
 			ui.flash("A generation is passing. Pause to stop it where it is.")
 		return
 	if locked() and index > max_speed_index() and ui:
-		if play_mode() == MODE_CHRONICLES:
+		if observing():
+			ui.flash("Live time runs at up to %s. Jump lets 10, 30 or 100 years pass at once." % state["speed_names"][max_speed_index()])
+		elif play_mode() == MODE_CHRONICLES:
 			ui.flash("Chronicles runs at up to %s. A skip of 30 years is earned: see Generations." % state["speed_names"][max_speed_index()])
 		elif play_mode() == MODE_SANDBOX:
 			ui.flash("Sandbox runs at up to %s. Use Time Jump to move decades forward." % state["speed_names"][max_speed_index()])
@@ -692,10 +695,15 @@ func run_to_event() -> void:
 # Set the player's pause preferences before time can advance in Part 2.
 func _sync_attention() -> void:
 	var level: int = int(Game.settings.get("attention", Game.ATTENTION_DEFAULT))
+	if observing() and level == Game.ATTENTION_SCALED:
+		level = WATCHING_ATTENTION
 	if level != _attention_sent:
 		_attention_sent = level
 		sim.set_attention(level)
-	var ov: Dictionary = Game.settings.get("news_overrides", {})
+	var ov: Dictionary = Game.settings.get("news_overrides", {}).duplicate()
+	if observing():   # what asks the player to act is told in the news, and stops no one who only watches
+		for k in WATCHING_QUIET:
+			ov.get_or_add(k, 2)
 	var ov_key := str(ov)
 	if ov_key != _overrides_sent:
 		_overrides_sent = ov_key
@@ -1191,6 +1199,42 @@ func free_play() -> bool:
 	return locked() and not bool(mode_rules().get("pays", true))
 
 
+# --- Watching (Simulation First, January 1, 2027) -----------------------------------------------
+
+# Attention::Crises: a watcher is stopped only for what is large in their world, or touches what they follow.
+const WATCHING_ATTENTION := 1
+const WATCHING_QUIET := [0, 3, 9, 15]   # Game.PAUSE_EVENTS: food and raid warnings, Mana, signs under the ground
+
+
+# The management layer that Simulation First retired is brought back by a setting (Options), whole: every gate
+# on it asks here or can_shape. The simulation underneath is the same either way.
+func managing() -> bool:
+	return bool(Game.settings.get("management", false))
+
+
+# A world that is watched: Chronicles, with that layer away.
+func observing() -> bool:
+	return locked() and not managing() and not free_play()
+
+
+# Whether the player may change the land and its weather once people live on it: freely in Sandbox, for Mana under management.
+func can_shape() -> bool:
+	return managing() or free_play()
+
+
+# Whether a panel of the age of life (Part2Hud.PANELS) may be opened now. A Flame carried in an older save can
+# always be seen, and ended: while it burns no years can be let pass.
+func panel_open_to_player(id: String) -> bool:
+	match id:
+		"flame":
+			return managing() or bool(state.get("society", {}).get("flame", {}).get("active", false))
+		"acumen", "promises", "bowl":
+			return managing()
+		"powers", "power", "weather":
+			return can_shape()
+	return true
+
+
 func jumping() -> bool:
 	return bool(state.get("society", {}).get("jump", {}).get("running", false))
 
@@ -1288,6 +1332,10 @@ func set_wind_turn(turn: int) -> void:
 # Arm a dock tool, or clear the current selection (-1).
 func set_tool(tool: int) -> void:
 	if tool >= 0 and not locked():
+		return
+	if tool >= 0 and not can_shape():
+		if ui:
+			ui.flash("This world is watched. A Sandbox world can be changed.")
 		return
 	weather_target = Vector3.ZERO
 	weather_for = -1
@@ -2007,6 +2055,8 @@ func _process(_delta: float) -> void:
 		t = _prof("sync_era", t)
 		_sync_developer_mode()
 		_sync_earth_units()
+		if locked():
+			_sync_attention()   # what stops time depends on the mode, which may just have been chosen
 		var saves: int = state.get("saves_done", 0)
 		if saves != _saves_seen:
 			_saves_seen = saves
@@ -2973,4 +3023,3 @@ func _select_at(screen_pos: Vector2) -> void:
 	globe.set_selected(selected_cell)
 	if ui:
 		ui.show_inspector(true)
-

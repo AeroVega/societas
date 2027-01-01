@@ -646,6 +646,7 @@ bool Simulation::canonical(Command &c) const {
             if (!locked() || c.act < 0 || c.act > kLastPlaytestAid) return false;
             if (c.act == static_cast<int32_t>(PlaytestAid::Uncapped) && c.flag == playtest_.uncapped) return false;
             if (c.act == static_cast<int32_t>(PlaytestAid::NoStops) && c.flag == society_.news_never_stops) return false;
+            if (c.act == static_cast<int32_t>(PlaytestAid::Observe) && c.flag == society_.observing) return false;
             if (c.act == static_cast<int32_t>(PlaytestAid::RunToYear) &&
                 (c.flag ? !(c.brush.strength > era_years_) || society_.play.jump.running() : playtest_.run_to_years < 0.0))
                 return false;
@@ -1125,6 +1126,10 @@ void Simulation::apply(const Command &raw) {
                     break;
                 case PlaytestAid::NoStops:
                     society_.news_never_stops = command.flag;
+                    break;
+                case PlaytestAid::Observe:
+                    society_.observing = command.flag;
+                    speed_index_ = std::min(speed_index_, max_speed_index());
                     break;
                 case PlaytestAid::RunToYear:
                     playtest_.run_to_years = command.flag ? command.brush.strength : -1.0;

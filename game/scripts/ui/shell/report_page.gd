@@ -43,8 +43,9 @@ func build() -> void:
 		var box := section("What they say of you")
 		for c in told:
 			box.add_child(_change(c))
-	var box := section("What else happened")
-	box.add_child(small("Seen in the world, not judged. Nothing here shows that your change was the cause."))
+	var box := section("What happened" if site.is_empty() else "What else happened")
+	if not site.is_empty():
+		box.add_child(small("Seen in the world, not judged. Nothing here shows that your change was the cause."))
 	box.add_child(fact("People in the known world", "%s, from %s" % [Part2Hud.num(float(j.get("people_after", 0.0))), Part2Hud.num(float(j.get("people_before", 0.0)))]))
 	if rest.is_empty():
 		box.add_child(para("Little else that the record can point to."))

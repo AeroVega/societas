@@ -74,6 +74,9 @@ var settings := {
 	"show_routes": true,
 	# Part 2 (sprint 6, News That Scales): scaled by default, with per-kind overrides.
 	"attention": ATTENTION_DEFAULT,
+	# Simulation First (January 1, 2027): the world is watched. On, this brings back the management layer that
+	# direction retired: Mana, Acumen, powers and prices in Chronicles, challenges, the Flame (main.gd, managing).
+	"management": false,
 	"news_overrides": {},  # kind (int) -> 1 (Always) or 2 (Never); omitted is 0 (Auto)
 	# Sprint 12: graphics quality (GraphicsQuality.NAMES; High is the game as before).
 	"graphics": 2,
@@ -278,6 +281,7 @@ func load_settings() -> void:
 		settings[key] = bool(cfg.get_value("view", key, settings[key]))
 	var attention := int(cfg.get_value("game", "attention", ATTENTION_DEFAULT))
 	settings.attention = attention if (attention >= 0 and attention <= 3) else ATTENTION_DEFAULT
+	settings.management = bool(cfg.get_value("game", "management", settings.management))
 	var overrides = cfg.get_value("game", "news_overrides", {})
 	var clean_overrides := {}
 	if overrides is Dictionary:
@@ -325,6 +329,7 @@ func save_settings() -> void:
 		cfg.set_value("view", key, settings[key])
 	cfg.set_value("game", "attention", settings.attention)
 	cfg.set_value("game", "news_overrides", settings.news_overrides)
+	cfg.set_value("game", "management", settings.management)
 	cfg.set_value("display", "graphics", settings.graphics)
 	cfg.set_value("game", "earth_years", settings.earth_years)
 	cfg.set_value("controls", "preset", settings.controls_preset)
