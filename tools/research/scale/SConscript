@@ -1,0 +1,20 @@
+# Two programs. Growth uses the original core unchanged. Replays substitute
+# only build-local translation units with probes at checked source anchors.
+Import("research_env", "core_objects")
+scale = research_env.Clone()
+scale.Prepend(CPPPATH=["#sim/core/include", "#extern", "#build/gen"])
+grow = scale.Program("#build/society_scale", source=core_objects + scale.Object("scale.cpp"))
+
+probe = scale.Clone()
+probe.Append(CPPPATH=["#sim/core/src/sim", "#tools/research/scale"],
+             LINKFLAGS=["-Wl,--wrap=_Znwy"])
+replay = list(core_objects)
+for name in ["society", "peoples", "dawn"]:
+    original = File("#sim/core/src/sim/" + name + ".cpp")
+    replay = [obj for obj in replay if original not in obj.sources]
+    staged = probe.Command("#build/scale_src/" + name + ".cpp", [original, "stage.py"],
+                           'py -3.12 "${SOURCES[1]}" "$SOURCE" "$TARGET"')
+    replay += probe.Object(staged)
+
+bench = probe.Program("#build/scale_replay", source=replay + probe.Object("replay.cpp"))
+Alias("society_scale", [grow, bench])

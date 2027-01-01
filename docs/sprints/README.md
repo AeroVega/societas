@@ -8,6 +8,7 @@ Completed sprint reports and capture archives are retired once their behavior li
 
 ## Still useful as they are
 
+- [Society architecture and planetary scale](society-scale.md) measures the cost of keeping communities, their movement and their histories explicit.
 - [Let Life Unfold](let-life-unfold.md): the Age of Life as one continuous film, with timings, limits and what awaits the owner's judgement.
 - [Simulation pace](simulation-pace.md): why simulation speed falls behind on large worlds and paths for keeping up.
 - [Performance optimization pass](performance-optimization-pass.md): Rounds 1–3 optimization notes and remaining CPU/rendering opportunities.

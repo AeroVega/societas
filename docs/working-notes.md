@@ -168,6 +168,8 @@ Traps that have each cost someone a wasted round of work, for anyone changing or
 
 ## Comparing two builds
 
+- Check the first hash **after reopening** as well as the saved input. On `acaa28f2`, Level 8 refined seed 9 at year 750, saving again without stepping changed 21 bytes. The three changed doubles match `GroupEconomy::load` clamping imported stock to stock. Compare arms from the same reopened state and keep the uninterrupted run separate.
+
 - To compare histories between builds, load one save in each build's own `SimCore` headless, run on with `set_playtest(2, true, year)`, and digest people and record. Take one snapshot at the end: a snapshot every few ticks makes 30 years at a week a second take over eight minutes instead of five seconds.
 - Benchmark world hashes and target speeds must match. Wall-clock runs reach different years, so compare authoritative state in the fixed-year replay instead. A long frame crossing the warmup boundary can have empty phase counters. Keep its full wall time and leave attribution open.
 
