@@ -249,10 +249,12 @@ func _situation_line(hungry_now: bool, ahead: float) -> String:
 func _owners() -> void:
 	var id := int(_g.get("people", -1))
 	var p: Dictionary = main.ui.part2.find_people(id)
-	if p.is_empty():
-		return
-	var box := section("Their people")
-	box.add_child(link_row(Part2Hud.people_name(p), "How they live, and their neighbours", "", func(): shell.open_people(id)))
+	var box := section("History & people")
+	var gid := int(_g["id"])
+	box.add_child(link_row("Explore history in Atlas", "Origins, daughter settlements and recorded timeline", "Atlas",
+		func(): shell.open_atlas("settlement", gid), ShellTheme.GOLD_SOFT))
+	if not p.is_empty():
+		box.add_child(link_row(Part2Hud.people_name(p), "How they live, and their neighbours", "", func(): shell.open_people(id)))
 
 
 func footer() -> Array[Control]:

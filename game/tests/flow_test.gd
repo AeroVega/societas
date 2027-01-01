@@ -990,6 +990,52 @@ func _age_of_life() -> void:
 	main.history_panel._clear_chain()
 	main.toggle_history()
 	await _wait_for(func(): return not main.history_panel.is_visible_in_tree(), 2.0)
+	# Historical Atlas: open from Chronicles, scrub timeline without altering simulation, browse, and exit cleanly.
+	var era_before_atlas := float(main.state.get("era_years", 0.0))
+	var pose_before_atlas: Dictionary = main.ui.shell.pose()
+	main.set_paused(true)
+	await _wait_for(func(): return main.state.get("paused", false), 5.0)
+	main.do_action("atlas")
+	await tree.process_frame
+	await tree.process_frame
+	_check(main.ui.shell.showing() == "atlas" and main.society_view.atlas_overlay.is_active(),
+		"Historical Atlas opens via action and activates its map overlay")
+	var atlas_page = main.ui.shell._page
+	_check(atlas_page != null and not atlas_page._dossier.is_empty(),
+		"Historical Atlas selects an initial recorded subject")
+	if atlas_page != null:
+		atlas_page._set_scrub_year(1)
+		await tree.process_frame
+		_check(atlas_page._scrub_year == 1 and absf(float(main.state.get("era_years", 0.0)) - era_before_atlas) < 1e-6,
+			"scrubbing Historical Atlas year does not rewind or alter simulation time")
+		atlas_page.select_subject("people", 0, false)
+		await tree.process_frame
+		await tree.process_frame
+		_check(atlas_page._kind == "people" and atlas_page._id == 0,
+			"Historical Atlas switches cleanly to a people's lineage")
+		# Removed/missing ruin or event must stay explicitly unavailable (never silently replaced).
+		atlas_page.select_subject("ruin", "ruin:missing:0000000000000000:0:0:0:0:00000000", false)
+		await tree.process_frame
+		await tree.process_frame
+		_check(atlas_page._unavailable and atlas_page._dossier.is_empty() and atlas_page._kind == "ruin"
+			and not main.society_view.atlas_overlay.is_active(),
+			"missing ruin shows unavailable state and clears map overlay instead of jumping to another site")
+		atlas_page.select_subject("ruin", 0, false)
+		await tree.process_frame
+		await tree.process_frame
+		_check(atlas_page._unavailable and atlas_page._dossier.is_empty() and atlas_page._kind == "ruin",
+			"legacy integer ruin index is rejected as unavailable instead of resolving an arbitrary mark")
+		atlas_page.select_subject("event", 9999999, false)
+		await tree.process_frame
+		await tree.process_frame
+		_check(atlas_page._unavailable and atlas_page._dossier.is_empty() and atlas_page._kind == "event",
+			"missing event id shows unavailable state instead of jumping to another subject")
+	main.ui.shell.close()
+	await tree.process_frame
+	await tree.process_frame
+	_check(main.ui.shell.showing() != "atlas" and not main.society_view.atlas_overlay.is_active(),
+		"exiting Historical Atlas clears its map overlay and returns to Chronicles play")
+	main.ui.shell.restore_pose(pose_before_atlas)
 	# Sprint 7: the peoples, renaming, the chronicles, the river tool.
 	var so: Dictionary = main.state["society"]
 	_check(so["peoples"].size() >= 1 and String(so["peoples"][0]["name"]) == "the Flowfolk", "the first people carry the species' name")
@@ -2091,7 +2137,7 @@ func _check_watching(hud: Part2Hud) -> void:
 	await tree.process_frame
 	await tree.process_frame
 	_check(not (shell._mana.get_parent() as Control).is_visible_in_tree() and not shell._powers.is_visible_in_tree() and not shell._gen.is_visible_in_tree()
-		and shell._scales.is_visible_in_tree(), "the bar has the scales of the world where the purses and powers were")
+		and shell._scales.is_visible_in_tree() and shell._atlas.is_visible_in_tree(), "the bar has the scales of the world and Atlas where the purses and powers were")
 	# What is left of the management layer cannot be opened by a key either.
 	_act("flame")
 	for panel in ["flame", "acumen", "promises", "powers"]:
@@ -2665,6 +2711,12 @@ func _check_landscape_view() -> void:
 			"the badge anchors above the actual village site")
 		_check(button.focus_mode == Control.FOCUS_ALL and "A dry growing season" in button.accessibility_description
 			and warn["info"]["icon"] != hungry["info"]["icon"], "the keyboard text and distinct badge icons explain each cause")
+		var warn_style := button.get_theme_stylebox("normal") as StyleBoxFlat
+		var crisis_btn: Button = hungry["button"]
+		var crisis_style := crisis_btn.get_theme_stylebox("normal") as StyleBoxFlat
+		_check(button.custom_minimum_size.x <= 24.0 and warn_style != null and crisis_style != null
+			and warn_style.corner_radius_top_left != crisis_style.corner_radius_top_left,
+			"trouble pips stay compact and distinguish warning from crisis by shape as well as colour")
 	var rv: RegionView = main.region_view
 	var target: Vector3 = main.rig.target
 	var selected: int = main.selected_cell

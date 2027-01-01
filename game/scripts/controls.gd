@@ -67,6 +67,7 @@ const _PANELS := [
 	["toggle_day_night", "Views and panels", "Day-night shading", ["N"], []],
 	["help", "Views and panels", "Help: every control", ["F1", "H"], []],
 	["record", "Views and panels", "The record (age of life)", ["F2", "Y"], []],
+	["atlas", "Views and panels", "Historical Atlas: origins, migrations and lineages (age of life)", ["M"], []],
 	["chronicles", "Views and panels", "The chronicles (age of life)", ["F3", "L"], []],
 	["ledger", "Views and panels", "The ledger: peoples, places, trade, knowledge (age of life)", ["F8", "K"], []],
 	["flame", "Views and panels", "Carry the flame (age of life)", ["F4", "B"], []],

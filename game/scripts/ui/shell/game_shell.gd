@@ -22,6 +22,7 @@ const PAGES := {
 	"plan": preload("res://scripts/ui/shell/plan_page.gd"),
 	"generations": preload("res://scripts/ui/shell/generations_page.gd"),
 	"report": preload("res://scripts/ui/shell/report_page.gd"),
+	"atlas": preload("res://scripts/ui/shell/atlas_page.gd"),
 }
 const WATCH_PAGE := preload("res://scripts/ui/shell/world_watch_page.gd")   # the "world" page of a world that is watched
 const HOMES := ["build", "world"]   # where a trail starts, before the age of life and after it
@@ -82,6 +83,7 @@ var _acumen: Label
 var _gen: Button
 var _powers: Button
 var _record: Button
+var _atlas: Button
 var _world: Button
 var _layers: Button
 var _build: Button
@@ -198,6 +200,9 @@ func _build_bar() -> void:
 	_record = _bar_button("record", "Record", func(): main.toggle_history())
 	Controls.tip(_record, "The record ({record}): what happened, and why")
 	_record.toggle_mode = true
+	_atlas = _bar_button("atlas", "Atlas", func(): main.toggle_atlas())
+	Controls.tip(_atlas, "Historical Atlas ({atlas}): origins, migrations, lineages and timeline")
+	_atlas.toggle_mode = true
 	_end_slot = HBoxContainer.new()
 	_end_slot.add_theme_constant_override("separation", 6)
 	_end_slot.size_flags_vertical = Control.SIZE_SHRINK_CENTER
@@ -351,7 +356,7 @@ func sync(state: Dictionary) -> void:
 # Before and after the age of life the bar offers different things to do.
 func _arrive() -> void:
 	_build.visible = not people
-	for c in [_world, _powers, _gen, _record, _scales]:
+	for c in [_world, _powers, _gen, _record, _atlas, _scales]:
 		c.visible = people
 	main.ui.layers.set_part(people)
 
@@ -573,7 +578,7 @@ func open(page: String, args: Dictionary, how := "push") -> void:
 
 # The same subject: a drawn path or a planned price may differ.
 static func _same(a: Dictionary, b: Dictionary) -> bool:
-	for k in ["group", "a", "b", "direction", "panel", "section", "cell", "people"]:
+	for k in ["group", "a", "b", "direction", "panel", "section", "cell", "people", "kind", "id"]:
 		if a.get(k) != b.get(k):
 			return false
 	return a.has("plan") == b.has("plan") and a.get("note", {}) == b.get("note", {}) and (not a.has("plan") or a["plan"].get("name") == b["plan"].get("name"))
@@ -850,6 +855,8 @@ func _title_of(step: Dictionary) -> String:
 			var pr: PackedStringArray = SocietyLegend.rules().get("practices", PackedStringArray())
 			var idx := int(a.get("practice", -1))
 			return Game.sentence(String(pr[idx])) if idx >= 0 and idx < pr.size() else "What they know"
+		"atlas":
+			return "Historical Atlas"
 	return "Generations"
 
 
@@ -886,6 +893,15 @@ func select_land(direction: Vector3) -> void:
 
 func open_people(id: int) -> void:
 	open("people", {"people": id})
+
+
+func open_atlas(kind := "", id: Variant = -1, how := "push") -> void:
+	var valid_ref := ((typeof(id) == TYPE_STRING or typeof(id) == TYPE_STRING_NAME) and String(id) != "") if kind == "ruin" else (typeof(id) == TYPE_INT and int(id) >= 0)
+	if showing() == "atlas" and _page != null and _page.has_method("select_subject") and kind != "" and valid_ref:
+		_page.select_subject(kind, id, true)
+		return
+	main.close_open_panel()
+	open("atlas", {"kind": kind, "id": id}, how)
 
 
 # The settlement whose page is open (its group's id), or -1.
@@ -1198,7 +1214,7 @@ func _place() -> void:
 		return
 	_place_key = pkey
 	var compact := width < COMPACT
-	for b in [_world, _powers, _record, _layers, _build]:
+	for b in [_world, _powers, _record, _atlas, _layers, _build]:
 		var words: Label = (b.get_child(0) as HBoxContainer).get_child(1)
 		if words.visible == compact:
 			words.visible = not compact
@@ -1218,6 +1234,7 @@ func _place() -> void:
 	_gen.visible = people and (main.managing() or (free_now and width >= 1500.0))
 	_powers.set_pressed_no_signal(powers_shown())
 	_record.set_pressed_no_signal(panel_open("record"))
+	_atlas.set_pressed_no_signal(showing() == "atlas")
 	_world.set_pressed_no_signal(showing() == "world")
 	_build.set_pressed_no_signal(showing() == "build")
 	_layers.set_pressed_no_signal(layers.is_open)

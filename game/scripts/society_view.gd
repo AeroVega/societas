@@ -114,6 +114,7 @@ var _preview_lines: MeshInstance3D
 var _family := preload("res://scripts/ui/flame_map.gd").new()
 var _wind_path := preload("res://scripts/ui/wind_path.gd").new()
 var _weather_marks := preload("res://scripts/ui/weather_marks.gd").new()
+var atlas_overlay := AtlasOverlay.new()
 var _overlay: Control              # names and voices, laid out on the screen over their places
 var _names: Array = []             # [{label: Label, anchor: Vector3, weight: float}]
 var glyphs := MapGlyphs.new()                  # the land's hand-inked trees, peaks, dunes and waves for the high views
@@ -251,6 +252,7 @@ var _trouble_ms := 0
 var _river_reaches := {}
 var _river_indices := {}
 var _selected_river := Vector3.ZERO
+var _focus_ruin_dir := Vector3.ZERO
 var _mark_list: Array = []
 var _mark_points := PackedVector3Array()
 var _site_list: Array = []
@@ -340,7 +342,7 @@ func setup(main_node: Node) -> void:
 	_lands.visible = false
 	_marks_mat = ShaderMaterial.new()
 	_marks_mat.shader = load("res://assets/shaders/far_mark.gdshader")
-	_marks_mm = _ring_multimesh("Marks", _marks_mat)
+	_marks_mm = _ruin_mark_multimesh("Marks", _marks_mat)
 	_cones = _cone_multimesh("Volcanoes", 0.25, 1.0, 1.0)
 	_plumes = _cone_multimesh("Steam", 0.9, 0.35, 0.45)
 	_traffic = MultiMeshInstance3D.new()
@@ -383,6 +385,8 @@ func setup(main_node: Node) -> void:
 	layer.add_child(_wind_path)
 	_wind_path.setup(self)
 	layer.add_child(_overlay)
+	layer.add_child(atlas_overlay)
+	atlas_overlay.setup(self)
 	_overlay.add_child(_weather_marks)
 	_weather_marks.setup(self)
 	_overlay.add_child(_family)
@@ -432,6 +436,8 @@ func clear() -> void:
 	_mask_serial += 1
 	river_geometry_serial += 1
 	_river_gpu_serial += 1
+	if atlas_overlay != null:
+		atlas_overlay.clear()
 	river_mask = RiverMask.new()
 	river_mask.serial = _mask_serial
 	_river_geometry_key = ""
@@ -464,6 +470,7 @@ func clear() -> void:
 	_outline.mesh = null
 	_territory_key = ""
 	_marks_mm.multimesh.instance_count = 0
+	_set_focus_ruin(Vector3.ZERO)
 	_sites_key = ""
 	_sites_fast_key = ""
 	_traffic.multimesh.instance_count = 0
@@ -1476,8 +1483,8 @@ func _sync_trouble_badges(state: Dictionary) -> void:
 		if advice != "" and main.can_shape():
 			lines.append(advice)
 		if not _trouble_badges.has(id):
-			var button := UiIcons.button(icon, "", _inspect_trouble.bind(id), "", 22.0)
-			UiIcons.solid(button)
+			var button := UiIcons.button(icon, "", _inspect_trouble.bind(id), "", 12.0)
+			button.custom_minimum_size = Vector2(20, 20)
 			var focus := StyleBoxFlat.new()
 			focus.draw_center = false
 			focus.border_color = UiTheme.TEXT
@@ -1490,9 +1497,14 @@ func _sync_trouble_badges(state: Dictionary) -> void:
 			_trouble_badges[id] = {"button": button}
 		var badge: Dictionary = _trouble_badges[id]
 		var button: Button = badge["button"]
+		if not badge.has("styled") or bool(badge.get("crisis", false)) != crisis:
+			_style_trouble_pip(button, crisis, colour)
+			badge["styled"] = true
+			badge["size"] = Vector2(20, 20)
+		var glyph_col := Color(1.0, 0.66, 0.56) if crisis else Color(1.0, 0.84, 0.42)
 		var glyph: UiIcons.IconView = button.get_meta("icon")
-		if glyph.kind != icon or glyph.colour != colour:
-			glyph.set_kind(icon, colour)
+		if glyph.kind != icon or glyph.colour != glyph_col:
+			glyph.set_kind(icon, glyph_col)
 		var desc := "\n".join(lines)
 		if button.accessibility_name != title:
 			button.accessibility_name = title
@@ -1504,12 +1516,57 @@ func _sync_trouble_badges(state: Dictionary) -> void:
 		badge["icon"] = icon
 		badge["crisis"] = crisis
 		badge["people"] = float(g.get("population", 0.0))
+		badge["group"] = g
 		badge["place"] = String(g.get("place", ""))
 		badge["cause"] = String(problem.get("cause", ""))
 		badge["followed"] = main.follows(1, int(id))
 		badge["info"] = {"icon": icon, "colour": colour, "title": title, "lines": lines}
 		index += 1
 	_cluster_zoom_key = ""  # force regional clusters to refresh on next placement
+
+
+# Compact, shape-coded corner pip for active settlement troubles so the map avoids heavy black
+# boxes while preserving non-colour-only cues: soft circle for Warning, sharper framed square-emblem
+# for Crisis, paired with the distinct cause icon (sun, river, cold, people).
+static func _style_trouble_pip(b: Button, crisis: bool, colour: Color) -> void:
+	var base := StyleBoxFlat.new()
+	base.bg_color = Color(0.14, 0.04, 0.04, 0.80) if crisis else Color(0.07, 0.06, 0.05, 0.64)
+	base.border_color = Color(colour, 0.94 if crisis else 0.80)
+	base.set_border_width_all(2 if crisis else 1)
+	base.set_corner_radius_all(3 if crisis else 10)
+	base.set_content_margin_all(3)
+	var hover: StyleBoxFlat = base.duplicate()
+	hover.bg_color = Color(0.22, 0.07, 0.06, 0.94) if crisis else Color(0.14, 0.11, 0.08, 0.88)
+	hover.border_color = colour
+	for st in ["normal", "disabled"]:
+		b.add_theme_stylebox_override(st, base)
+	b.add_theme_stylebox_override("hover", hover)
+	b.add_theme_stylebox_override("pressed", hover)
+	if b.get_child_count() > 0:
+		var row := b.get_child(0) as Control
+		if row != null:
+			row.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT, Control.PRESET_MODE_MINSIZE, 2)
+	b.custom_minimum_size = Vector2(20, 20)
+
+
+# Compact translucent pill for regional trouble clusters in mid-zoom transitions.
+static func _style_cluster_pill(b: Button, crisis: bool, colour: Color) -> void:
+	var base := StyleBoxFlat.new()
+	base.bg_color = Color(0.13, 0.04, 0.04, 0.76) if crisis else Color(0.07, 0.06, 0.05, 0.66)
+	base.border_color = Color(colour, 0.85 if crisis else 0.68)
+	base.set_border_width_all(2 if crisis else 1)
+	base.set_corner_radius_all(4 if crisis else 11)
+	base.content_margin_left = 6
+	base.content_margin_right = 7
+	base.content_margin_top = 2
+	base.content_margin_bottom = 2
+	var hover: StyleBoxFlat = base.duplicate()
+	hover.bg_color = Color(0.20, 0.07, 0.06, 0.92) if crisis else Color(0.13, 0.10, 0.08, 0.88)
+	hover.border_color = colour
+	for st in ["normal", "focus", "disabled"]:
+		b.add_theme_stylebox_override(st, base)
+	b.add_theme_stylebox_override("hover", hover)
+	b.add_theme_stylebox_override("pressed", hover)
 
 
 func _inspect_trouble(id: int) -> void:
@@ -1615,20 +1672,23 @@ func _update_trouble_clusters() -> void:
 		]
 		while _cluster_badges.size() <= ci:
 			var idx := _cluster_badges.size()
-			var button := UiIcons.button(top_icon, "", _inspect_cluster.bind(idx), count_str, 20.0)
-			UiIcons.solid(button)
+			var button := UiIcons.button(top_icon, "", _inspect_cluster.bind(idx), count_str, 13.0)
 			button.focus_mode = Control.FOCUS_ALL
 			button.set_meta("pin", true)
 			_overlay.add_child(button)
 			_cluster_badges.append({"button": button})
 		var cb: Dictionary = _cluster_badges[ci]
 		var button: Button = cb["button"]
+		_style_cluster_pill(button, any_crisis, colour)
 		var glyph: UiIcons.IconView = button.get_meta("icon")
 		if glyph.kind != top_icon or glyph.colour != colour:
 			glyph.set_kind(top_icon, colour)
 		var lbl: Label = (button.get_child(0) as HBoxContainer).get_child(1)
 		lbl.text = count_str
+		lbl.add_theme_font_size_override("font_size", 12)
 		lbl.add_theme_color_override("font_color", colour)
+		button.custom_minimum_size = Vector2(36, 22)
+		cb["size"] = Vector2.ZERO
 		button.accessibility_name = title
 		button.accessibility_description = "\n".join(lines)
 		cb["anchor"] = sum_anchor / maxf(1.0, total_people) if total_people > 0.0 else (members[0]["anchor"] as Vector3)
@@ -1749,25 +1809,13 @@ func _disc_multimesh(node_name: String, alpha: float) -> MultiMeshInstance3D:
 	return inst
 
 
-# A broken ring lying on the ground (unit radius): seven arcs of weathered stone with gaps, the mark of a ruin.
-func _ring_multimesh(node_name: String, material: Material) -> MultiMeshInstance3D:
-	var verts := PackedVector3Array()
-	var arcs := 7
-	var span := TAU / float(arcs) * 0.72
-	var steps := 3
-	for k in arcs:
-		var a0 := TAU * float(k) / float(arcs)
-		for i in steps:
-			var t0 := a0 + span * float(i) / float(steps)
-			var t1 := a0 + span * float(i + 1) / float(steps)
-			var i0 := Vector3(cos(t0) * 0.62, 0.02, sin(t0) * 0.62)
-			var o0 := Vector3(cos(t0) * 0.86, 0.02, sin(t0) * 0.86)
-			var i1 := Vector3(cos(t1) * 0.62, 0.02, sin(t1) * 0.62)
-			var o1 := Vector3(cos(t1) * 0.86, 0.02, sin(t1) * 0.86)
-			verts.append_array([i0, o0, o1, i0, o1, i1])
+# Compact billboard quad for abandoned-settlement / ruin markers (far_mark.gdshader sizes it in screen space).
+func _ruin_mark_multimesh(node_name: String, material: Material) -> MultiMeshInstance3D:
 	var arrays := []
 	arrays.resize(Mesh.ARRAY_MAX)
-	arrays[Mesh.ARRAY_VERTEX] = verts
+	arrays[Mesh.ARRAY_VERTEX] = PackedVector3Array([
+		Vector3(-1, 0, -1), Vector3(1, 0, -1), Vector3(1, 0, 1),
+		Vector3(-1, 0, -1), Vector3(1, 0, 1), Vector3(-1, 0, 1)])
 	var mesh := ArrayMesh.new()
 	mesh.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, arrays)
 	mesh.surface_set_material(0, material)
@@ -1776,6 +1824,7 @@ func _ring_multimesh(node_name: String, material: Material) -> MultiMeshInstance
 	var mm := MultiMesh.new()
 	mm.transform_format = MultiMesh.TRANSFORM_3D
 	mm.use_colors = true
+	mm.use_custom_data = true
 	mm.mesh = mesh
 	inst.multimesh = mm
 	inst.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
@@ -2404,7 +2453,7 @@ func _sync_land_marks(state: Dictionary) -> void:
 	var points: PackedVector3Array = main.sim.surface_points(known[0], known[1], dirs, _exaggeration(), close)
 	_mark_list = marks
 	_mark_points = points
-	var lift := 70.0 * _exaggeration() / (_planet_km() * 1000.0)
+	var lift := 35.0 * _exaggeration() / (_planet_km() * 1000.0)
 	for i in marks.size():
 		var m: Dictionary = marks[i]
 		var wear := ruin_wear(m)
@@ -2413,10 +2462,12 @@ func _sync_land_marks(state: Dictionary) -> void:
 			c = RUIN_RING_FLOOD
 		elif bool(m.get("burned", false)):
 			c = RUIN_RING_BURNED
-		c.a = 0.5 * pow(1.0 - wear, 1.3) + (0.03 if wear < 0.95 else 0.0)
-		var km := (13.0 if close else 26.0) * clampf(0.75 + 0.07 * float(m.get("homes", 3)), 0.9, 1.35)
-		mm.set_instance_transform(i, _disc_at(points[i] if i < points.size() else dirs[i], km, lift))
+		c.a = 0.66 * pow(1.0 - wear, 0.85) + (0.24 if wear < 0.95 else 0.08)
+		var at: Vector3 = points[i] if i < points.size() else dirs[i]
+		var size_mul := clampf(0.84 + 0.03 * float(m.get("homes", 3)), 0.86, 1.14)
+		mm.set_instance_transform(i, Transform3D(Basis.IDENTITY, at + at.normalized() * lift))
 		mm.set_instance_color(i, c)
+		mm.set_instance_custom_data(i, Color(wear, size_mul, float(int(m.get("cause", 0))), 0.0))
 
 
 # The places the pointer can find a ruin at, close up where they are drawn (PlacesView sets a ruin
@@ -2598,11 +2649,11 @@ func _sync_recurring_voices(state: Dictionary) -> void:
 			button = Button.new()
 			button.flat = true
 			button.focus_mode = Control.FOCUS_NONE
-			button.custom_minimum_size = Vector2(26, 26)
+			button.custom_minimum_size = Vector2(20, 20)
 			button.tooltip_text = String(voice["label"]) + " - follow this voice"
 			button.pressed.connect(func(): main.chronicles_panel.watch_voice(cell, role))
-			var icon := UiIcons.view("voices", 26)
-			icon.fill = Color(0.08, 0.09, 0.11, 0.85)
+			var icon := UiIcons.view("voices", 20, Color(0.92, 0.87, 0.76, 0.92))
+			icon.fill = Color(0.08, 0.07, 0.06, 0.68)
 			icon.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 			button.add_child(icon)
 			_overlay.add_child(button)
@@ -2809,12 +2860,15 @@ func _place_labels() -> void:
 				landmark.size = size
 			taken.append(rect)
 	# Trouble is readable with or without settlement names.
-	# At a distance, nearby troubles merge into regional signs; close up, each place stands alone.
+	# Hierarchy: planet dominates from orbit (top HUD alert pill summarizes crises); regional/local
+	# zoom reveals compact shape-coded trouble indicators; Historical Atlas clears live HUD clutter.
 	_update_trouble_clusters()
-	var horizon_dot := maxf(0.0, 1.0 / (1.0 + maxf(main.rig.dist, 0.0)) - 0.04)
+	var rig_dist: float = main.rig.dist if main.rig != null else 0.5
+	var atlas_open: bool = atlas_overlay != null and atlas_overlay.is_active()
+	var horizon_dot := maxf(0.0, 1.0 / (1.0 + maxf(rig_dist, 0.0)) - 0.04)
 	for c in _cluster_badges:
 		var button: Button = c["button"]
-		if not bool(c.get("active", false)):
+		if not bool(c.get("active", false)) or atlas_open or rig_dist > 0.45:
 			if button.visible:
 				button.visible = false
 			continue
@@ -2832,7 +2886,7 @@ func _place_labels() -> void:
 		if size == Vector2.ZERO:
 			size = button.get_combined_minimum_size()
 			c["size"] = size
-		var rect := Rect2(at - Vector2(size.x * 0.5, size.y + 16.0), size)
+		var rect := Rect2(at - Vector2(size.x * 0.5, size.y + 18.0), size)
 		var show_c := screen.intersects(rect)
 		if button.visible != show_c:
 			button.visible = show_c
@@ -2846,6 +2900,11 @@ func _place_labels() -> void:
 			taken.append(rect)
 	for badge in _unclustered_troubles:
 		var button: Button = badge["button"]
+		var followed_b: bool = bool(badge.get("followed", false))
+		if atlas_open or (rig_dist > 0.32 and not followed_b):
+			if button.visible:
+				button.visible = false
+			continue
 		var anchor: Vector3 = badge["anchor"]
 		if anchor.dot(cam_dir) <= horizon_dot:
 			if button.visible:
@@ -2860,12 +2919,15 @@ func _place_labels() -> void:
 		if size == Vector2.ZERO:
 			size = button.get_combined_minimum_size()
 			badge["size"] = size
-		var rect := Rect2(at - Vector2(size.x * 0.5, size.y + 16.0), size)
+		# Tuck the compact cause pip cleanly beside the settlement symbol's upper-right shoulder
+		# instead of covering the settlement icon itself.
+		var sym_px := MapSymbols.size_px(badge.get("group", {}), screen.size.y) if badge.has("group") else 24.0
+		var rect := Rect2(at + Vector2(sym_px * 0.34, -sym_px * 0.90 - size.y * 0.35), size)
 		var show_b := screen.intersects(rect)
 		if button.visible != show_b:
 			button.visible = show_b
 		if show_b:
-			# Lift overlapping badges in screen space so each can be inspected.
+			# Lift overlapping pips in screen space so each can be inspected.
 			for other in taken:
 				if rect.intersects(other.grow(2.0)):
 					rect.position.y = other.position.y - size.y - 3.0
@@ -2873,10 +2935,11 @@ func _place_labels() -> void:
 			if button.size != size:
 				button.size = size
 			taken.append(rect)
+	var show_close_voices: bool = main.region_view.close and rig_dist <= 0.055 and not atlas_open
 	for mark in _recurring_marks:
 		var button: Button = mark["button"]
 		var point := _screen_point(cam, mark["anchor"])
-		var show_m: bool = main.region_view.close and point.x > -1e8 and screen.has_point(point)
+		var show_m: bool = show_close_voices and point.x > -1e8 and screen.has_point(point)
 		if not show_m:
 			if button.visible:
 				button.visible = false
@@ -2915,9 +2978,16 @@ func _place_labels() -> void:
 			b.size = bs
 		taken.append(brect)
 	# Wars, peoples drifting apart and salt laid bare, by their places.
+	# Cultural drift pills stay hidden from orbit and while Historical Atlas is open so the planet
+	# and active civilizations dominate.
 	for group_list in [_war_badges, _drift, _deposit_badges, _pass_badges]:
+		var is_drift: bool = is_same(group_list, _drift)
 		for d in group_list:
 			var db: Control = d["badge"]
+			if is_drift and (atlas_open or rig_dist > 0.16):
+				if db.visible:
+					db.visible = false
+				continue
 			var dp := _screen_point(cam, d["anchor"])
 			if dp.x < -1e8:
 				if db.visible:
@@ -2958,11 +3028,12 @@ func _place_labels() -> void:
 			continue
 		label.position = rect.position
 		taken.append(rect)
-	# Voices only close up; they keep clear of the names, each other and the panels at the sides.
-	if not main.region_view.close:
+	# Voices only at close settlement/valley zoom; they keep clear of names and other indicators.
+	if not show_close_voices:
 		for v in _voice_labels:
-			(v["label"] as Node).queue_free()
-		_voice_labels.clear()
+			var panel: Control = v["label"]
+			if panel.visible:
+				panel.visible = false
 		return
 	for i in range(_voice_labels.size() - 1, -1, -1):
 		var v: Dictionary = _voice_labels[i]
@@ -3146,10 +3217,24 @@ func _age_pins() -> void:
 func hover_info(screen: Vector2) -> Dictionary:
 	var info := _pointed_at(screen)
 	set_focus(info.get("focus", {}))
+	_set_focus_ruin(info.get("ruin_dir", Vector3.ZERO))
+	info.erase("ruin_dir")
 	if info.has("focus"):
 		info["route"] = true
 	info.erase("focus")   # the tip need not carry it
 	return info
+
+
+func _set_focus_ruin(dir: Vector3) -> void:
+	if _marks_mat == null:
+		return
+	var norm := dir.normalized() if dir.length_squared() > 1e-8 else Vector3.ZERO
+	if norm.is_equal_approx(_focus_ruin_dir):
+		return
+	_focus_ruin_dir = norm
+	_marks_mat.set_shader_parameter("focus_ruin_on", 1.0 if norm != Vector3.ZERO else 0.0)
+	if norm != Vector3.ZERO:
+		_marks_mat.set_shader_parameter("focus_ruin_dir", norm)
 
 
 # A route under the pointer lights up.
@@ -3224,7 +3309,7 @@ func ruin_at(screen: Vector2) -> Dictionary:
 	if marks.is_empty() or cam == null:
 		return {}
 	var index := SimCore.nearest_point_on_screen(points, screen, main.rig.view_transform(),
-		cam.get_camera_projection(), get_viewport().get_visible_rect().size, cam.near, 15.0 if close else 10.0)
+		cam.get_camera_projection(), get_viewport().get_visible_rect().size, cam.near, 15.0 if close else 12.0)
 	if index < 0 or index >= marks.size():
 		return {}
 	var distance := _screen_point(cam, points[index]).distance_to(screen)
@@ -3306,7 +3391,7 @@ func _pointed_at(screen: Vector2) -> Dictionary:
 		var tip_lines := ruin_lines(site)
 		tip_lines.append("Click to read its history")
 		return {"icon": "raid" if bool(site.get("burned", false)) else "village", "colour": UiTheme.MUTED,
-			"title": ruin_title(site), "lines": tip_lines}
+			"title": ruin_title(site), "lines": tip_lines, "ruin_dir": site.get("direction", Vector3.ZERO)}
 	# The nearest settlement within reach of the pointer.
 	var hit := _settlement_at(cam, screen, close)
 	if not hit.is_empty():
@@ -3335,6 +3420,20 @@ func _pointed_at(screen: Vector2) -> Dictionary:
 			lines.append("Hungry now")
 		else:
 			lines.append("Food for %s ahead" % Part2Hud.months(float(g.get("food_year", 1.0))))
+		# Preserve distinct trouble cause & advice directly in the settlement tooltip.
+		var t_stage := int(g.get("trouble_stage", 0))
+		var t_pid := int(g.get("problem", -1))
+		if t_stage in [1, 2] and t_pid >= 0:
+			for prob in so.get("problems", []):
+				if int(prob.get("id", -1)) == t_pid and int(prob.get("stage", 0)) in [1, 2] and int(prob.get("quiet", 0)) == 0:
+					var sev := "Crisis" if t_stage == 2 else "Warning"
+					var kname := String(prob.get("kind_name", "")).capitalize()
+					var cause_s := String(prob.get("cause", ""))
+					lines.append("%s · %s%s" % [sev, kname, (": " + cause_s) if cause_s != "" else ""])
+					var adv_s := String(prob.get("advice", ""))
+					if adv_s != "":
+						lines.append(adv_s)
+					break
 		if close:
 			var living: String = StreetLife.words(main.sim.get_street_readings(PackedInt32Array([int(g["id"])])).get(int(g["id"]), {"condition": 0, "cause": 0, "harvest": false}))
 			if living != "":
@@ -3459,21 +3558,21 @@ func _sync_drift(state: Dictionary) -> void:
 		row.mouse_filter = Control.MOUSE_FILTER_IGNORE
 		row.add_theme_constant_override("separation", 2)
 		var col := people_colour(int(g["people"])).lightened(0.25)
-		row.add_child(UiIcons.view("split", 20, col))
+		row.add_child(UiIcons.view("split", 14, col))
 		if bits & 1:
-			row.add_child(UiIcons.view(["forage", "farm", "herd"][clampi(int(g.get("way", 0)), 0, 2)], 20, col))
+			row.add_child(UiIcons.view(["forage", "farm", "herd"][clampi(int(g.get("way", 0)), 0, 2)], 14, col))
 		if bits & 2:
-			row.add_child(UiIcons.view("salt", 20, col))
+			row.add_child(UiIcons.view("salt", 14, col))
 		if bits & 4:
-			row.add_child(UiIcons.view("village", 20, col))
+			row.add_child(UiIcons.view("village", 14, col))
 		var panel := PanelContainer.new()
 		panel.mouse_filter = Control.MOUSE_FILTER_IGNORE
 		var style := StyleBoxFlat.new()
-		style.bg_color = Color(0.06, 0.06, 0.08, 0.8)
-		style.border_color = Color(col, 0.8)
+		style.bg_color = Color(0.07, 0.06, 0.05, 0.58)
+		style.border_color = Color(col, 0.45)
 		style.set_border_width_all(1)
-		style.set_corner_radius_all(12)
-		style.set_content_margin_all(4)
+		style.set_corner_radius_all(9)
+		style.set_content_margin_all(3)
 		panel.add_theme_stylebox_override("panel", style)
 		panel.add_child(row)
 		_overlay.add_child(panel)
