@@ -7,6 +7,7 @@
 #include <string>
 
 #include "doctest/doctest.h"
+#include "../../bindings/atlas_ruin_key.h"
 #include "societas/sim/ruins.h"
 #include "societas/sim/settlements.h"
 #include "societas/sim/simulation.h"
@@ -477,4 +478,109 @@ TEST_CASE("what a mark costs to keep") {
     CHECK(memory < 600);
     // Marks are kept evidence, not records: the marks' share of a save at the cap stays small.
     CHECK(bytes * ruins::kMaxRuins < 150u * 1024u);
+}
+
+TEST_CASE("Atlas ruin identity stays stable across shifts, aging, save/load, and rejects ambiguity") {
+    using societas_bindings::atlas_resolve_ruin_index;
+    using societas_bindings::atlas_ruin_key;
+
+    War n;  // provides a valid HexGrid
+    Society s;
+
+    Mark earlier = sample(0, static_cast<ruins::Works>(0));
+    earlier.cell = n.l.at(0.0, 0.0);
+    earlier.years = 10.0;
+    earlier.material = kTimber;
+    earlier.reclaim = 1.0f;
+    earlier.group = 1;
+    earlier.record = 11;
+    earlier.clue = "Timber hall burned in a raid.";
+
+    Mark target = sample(1, static_cast<ruins::Works>(ruins::kRoad));
+    target.cell = n.l.at(330.0, 0.0);
+    target.years = 25.0;
+    target.material = kStone;
+    target.reclaim = 0.0f;
+    target.group = 2;
+    target.record = 22;
+    target.cause = RuinCause::Flood;
+    target.kind = MarkKind::OldVillage;
+    target.clue = "Stone riverbank site left after a flood.";
+
+    Mark trailing = sample(2, static_cast<ruins::Works>(0));
+    trailing.cell = n.l.at(660.0, 0.0);
+    trailing.years = 40.0;
+    trailing.material = kStone;
+    trailing.reclaim = 0.0f;
+    trailing.group = 3;
+    trailing.record = 33;
+    trailing.clue = "Later abandoned outpost.";
+
+    ruins::add_mark(s, earlier);
+    ruins::add_mark(s, target);
+    ruins::add_mark(s, trailing);
+    REQUIRE(s.marks.size() == 3);
+
+    const std::string key_earlier = atlas_ruin_key(s.marks[0]);
+    const std::string key_target = atlas_ruin_key(s.marks[1]);
+    const std::string key_trailing = atlas_ruin_key(s.marks[2]);
+    CHECK(key_earlier != key_target);
+    CHECK(key_target != key_trailing);
+    CHECK(atlas_resolve_ruin_index(s.marks, "") == s.marks.size());
+
+    // Positive path: every real mark resolves to its exact index and record.
+    REQUIRE(atlas_resolve_ruin_index(s.marks, key_earlier) == 0);
+    REQUIRE(atlas_resolve_ruin_index(s.marks, key_target) == 1);
+    REQUIRE(atlas_resolve_ruin_index(s.marks, key_trailing) == 2);
+
+    // Aging: later village settling on/beside the target populates mutable fields
+    // (later_years, later_people) without changing key_target; expiring the earlier
+    // timber mark shifts target to index 0, and resolution still returns target.
+    Group later_home;
+    later_home.id = 99;
+    later_home.people = 0;
+    later_home.population = 100.0;
+    later_home.cell = target.cell;
+    later_home.founded_years = 100.0;
+    s.groups.push_back(later_home);
+
+    ruins::age_marks(s, n.w.grid(), 1500.0);
+    REQUIRE(s.marks.size() == 2);  // earlier timber mark wore away; target shifted to index 0
+    const size_t resolved_after_age = atlas_resolve_ruin_index(s.marks, key_target);
+    REQUIRE(resolved_after_age == 0);
+    CHECK(s.marks[resolved_after_age].group == target.group);
+    CHECK(s.marks[resolved_after_age].record == target.record);
+    CHECK(s.marks[resolved_after_age].later_years == doctest::Approx(100.0));
+    CHECK(atlas_ruin_key(s.marks[resolved_after_age]) == key_target);
+    CHECK(atlas_resolve_ruin_index(s.marks, key_earlier) == s.marks.size());  // gone -> unavailable
+
+    // Save/load round trip: keys stay identical after Mark serialization.
+    ByteWriter bw;
+    bw.put<uint32_t>(static_cast<uint32_t>(s.marks.size()));
+    for (const Mark &m : s.marks) m.save(bw);
+    ByteReader br(bw.bytes().data(), bw.bytes().size());
+    uint32_t count = 0;
+    REQUIRE(br.get(count));
+    std::vector<Mark> reloaded(count);
+    for (Mark &m : reloaded) REQUIRE(m.load(br, n.w.grid().cell_count()));
+    REQUIRE(atlas_resolve_ruin_index(reloaded, key_target) == 0);
+    REQUIRE(atlas_resolve_ruin_index(reloaded, key_trailing) == 1);
+
+    // Direct deletion of an earlier mark leaves the selected ruin's identity unchanged.
+    reloaded.insert(reloaded.begin(), earlier);
+    REQUIRE(atlas_resolve_ruin_index(reloaded, key_target) == 1);
+    reloaded.erase(reloaded.begin());
+    const size_t after_shift = atlas_resolve_ruin_index(reloaded, key_target);
+    REQUIRE(after_shift == 0);
+    CHECK(reloaded[after_shift].record == target.record);
+
+    // Deleting the selected mark returns unavailable rather than substituting trailing.
+    reloaded.erase(reloaded.begin() + static_cast<long>(after_shift));
+    CHECK(reloaded.size() == 1);
+    CHECK(atlas_resolve_ruin_index(reloaded, key_target) == reloaded.size());
+
+    // Ambiguous duplicate keys must be rejected rather than selecting the first match.
+    std::vector<Mark> dupes = {target, trailing, target};
+    CHECK(atlas_resolve_ruin_index(dupes, key_target) == dupes.size());
+    CHECK(atlas_resolve_ruin_index(dupes, key_trailing) == 1);
 }

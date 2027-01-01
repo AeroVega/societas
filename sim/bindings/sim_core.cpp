@@ -672,6 +672,8 @@ void SimCore::_bind_methods() {
     ClassDB::bind_method(D_METHOD("get_acumen_project", "group", "kind"), &SimCore::get_acumen_project);
     ClassDB::bind_method(D_METHOD("get_census"), &SimCore::get_census);
     ClassDB::bind_method(D_METHOD("get_atlas"), &SimCore::get_atlas);
+    ClassDB::bind_method(D_METHOD("get_historical_atlas_index"), &SimCore::get_historical_atlas_index);
+    ClassDB::bind_method(D_METHOD("get_historical_atlas_subject", "kind", "id"), &SimCore::get_historical_atlas_subject);
     ClassDB::bind_method(D_METHOD("get_economy", "group"), &SimCore::get_economy);
     ClassDB::bind_method(D_METHOD("get_town_activity"), &SimCore::get_town_activity);
     ClassDB::bind_method(D_METHOD("get_culture", "people"), &SimCore::get_culture);
@@ -5639,6 +5641,7 @@ Dictionary SimCore::build_state_impl(bool include_bulk) const {
                 e["group"] = m.group;
                 e["myth"] = m.myth;
                 e["record"] = m.record;
+                e["atlas_key"] = String(atlas_ruin_key(m).c_str());
                 e["clue"] = String::utf8(m.clue.c_str());
                 e["people_name"] = String::utf8(core::people_label(so, sp, m.people).c_str());
                 // Ruins That Remain: how it ended, what it was, how worn it is now (worked out here from the
