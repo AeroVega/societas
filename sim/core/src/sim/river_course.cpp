@@ -241,6 +241,62 @@ std::vector<Point> course(const Point &a, const Point &b, const Point &start, co
     return cut_necks(thinned(out, std::max(0.016, 0.07 * half_km)), 2.4 * half_km);
 }
 
+std::vector<Point> around_water(std::vector<Point> course, double from_km, double to_km, double margin_km,
+                                const std::function<double(const Point &)> &shore_km) {
+    constexpr double kStepKm = 0.4;
+    const auto wet = [&](const Point &p) { return shore_km(p) > -margin_km; };
+    for (int pass = 0; pass < 4; ++pass) {
+        // The course in short steps, and how far along it each is.
+        std::vector<Point> fine{course.front()};
+        std::vector<double> at{0.0};
+        for (size_t i = 1; i < course.size(); ++i) {
+            const double len = length(course[i] - course[i - 1]);
+            const int n = std::max(1, static_cast<int>(std::ceil(len / kStepKm)));
+            for (int k = 1; k <= n; ++k) {
+                fine.push_back(k == n ? course[i] : course[i - 1] + (course[i] - course[i - 1]) * (static_cast<double>(k) / n));
+                at.push_back(at.back() + len / n);
+            }
+        }
+        const double total = at.back();
+        const double end_km = std::min(to_km, total);
+        size_t first = 0;
+        while (first < fine.size() && (at[first] < from_km || at[first] > end_km || !wet(fine[first]))) ++first;
+        if (first == fine.size()) return course;
+        size_t last = first;
+        // (a second arm of the same water close behind the first is gone round with it)
+        for (size_t k = first; k < fine.size() && at[k] <= end_km && at[k] < at[last] + 3.0; ++k)
+            if (wet(fine[k])) last = k;
+        bool bent = false;
+        for (const double push : {0.7, 1.4, 2.4, 3.6, 5.0, 7.0, 9.5, 12.5}) {
+            for (const double side : {1.0, -1.0}) {
+                // It leaves its old way far enough back to turn aside gently, where there is room for that.
+                const double lead = std::max(1.5, 1.6 * push);
+                const double from = std::max(at[first] - lead, 0.0), to = std::min(at[last] + lead, total);
+                const Point way = fine[last] - fine[first];
+                const size_t before = first > 0 ? first - 1 : first, after = std::min(last + 1, fine.size() - 1);
+                const Point along = length(way) > 0.5 ? way : fine[after] - fine[before];
+                const Point aside = left_of(along * (1.0 / std::max(length(along), 1e-9))) * (side * push);
+                std::vector<Point> tried = fine;
+                bool dry = true;
+                for (size_t k = 0; k < fine.size() && dry; ++k) {
+                    if (at[k] <= from || at[k] >= to) continue;
+                    const double in = at[first] > from ? smooth01((at[k] - from) / (at[first] - from)) : 1.0;
+                    const double out = to > at[last] ? smooth01((to - at[k]) / (to - at[last])) : 1.0;
+                    tried[k] = fine[k] + aside * std::min(in, out);
+                    dry = at[k] < from_km || at[k] > end_km || !wet(tried[k]);
+                }
+                if (!dry) continue;
+                course = std::move(tried);
+                bent = true;
+                break;
+            }
+            if (bent) break;
+        }
+        if (!bent) from_km = at[last] + 1e-6;  // (no way round this one: what lies beyond may still have one)
+    }
+    return course;
+}
+
 double sinuosity(const std::vector<Point> &course) {
     double along = 0.0;
     for (size_t i = 1; i < course.size(); ++i) along += length(course[i] - course[i - 1]);

@@ -153,6 +153,38 @@ vec2 lay_sheet(vec3 c, vec3 q, vec3 qx, vec3 qy, float wide_km, float pick, floa
 	return vec2(sum.x * lift, sum.y);
 }
 
+// What the streamed ground's triangles leave out of a mountain (mountains_m in carved.cpp, the same sheets lying the
+// same way): the slope of the shapes smaller than `mesh_km`, m per km, in the globe's own frame. `lean` is how steep
+// the triangles stand (m per km): where the core drew no mountain they lie nearly level, and nothing is added.
+// w: how near a crest of its crags this is, 1, or the floor of a gully between them, -1.
+vec4 mountain_grain(vec3 up, vec3 up_x, vec3 up_y, float height_m, float lean, float mesh_km) {
+	float lift = smoothstep(700.0, 2700.0, height_m) * smoothstep(25.0, 140.0, lean);
+	if (lift <= 0.0) return vec4(0.0);
+	float r_km = radius_m * 0.001;
+	vec3 c = vec3(up.x, -up.z, up.y);
+	vec3 q = c * r_km, qx = vec3(up_x.x, -up_x.z, up_x.y) * r_km, qy = vec3(up_y.x, -up_y.z, up_y.y) * r_km;
+	float pick = 31.0 + 4.5 * relief_noise(q / 170.0 + 61.7).x;
+	vec3 more, tiny;
+	vec3 s = vec3(0.0);
+	if (mesh_km > 0.10) {
+		vec3 bent = q + 2.2 * vec3(relief_noise(q / 31.0 + 4.4).x, relief_noise(q / 31.0 + 15.9).x, relief_noise(q / 31.0 + 27.3).x);
+		lay_sheet(c, bent, qx, qy, 52.0, pick, mesh_km, more, tiny);
+		s += 430.0 * tiny * smoothstep(0.10, 0.30, mesh_km);
+	}
+	float gully = 0.0;
+	float spurs = smoothstep(70.0, 380.0, lean);
+	if (spurs > 0.0) {
+		lay_sheet(c, q, qx, qy, 13.7, 9.0 + pick, mesh_km, more, tiny);
+		s += 72.0 * spurs * tiny;
+		gully = lift * smoothstep(70.0, 200.0, lean) * lay_sheet(c, q, qx, qy, 3.1, 23.0 + 9.0 * relief_noise(q / 7.0 + 9.2).x, mesh_km, more, tiny).y;
+		s += 11.0 * smoothstep(150.0, 480.0, lean) * tiny;
+	}
+	s *= lift;
+	s -= c * dot(s, c);
+	s /= 1.0 + length(s) / 900.0;
+	return vec4(s.x, s.z, -s.y, gully);
+}
+
 vec4 spline_weights(float t) {
 	float s = 1.0 - t;
 	return vec4(s * s * s, 3.0 * t * t * t - 6.0 * t * t + 4.0, 3.0 * s * s * s - 6.0 * s * s + 4.0, t * t * t) / 6.0;
