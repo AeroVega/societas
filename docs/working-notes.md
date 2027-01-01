@@ -179,6 +179,8 @@ Traps that have each cost someone a wasted round of work, for anyone changing or
 
 ## Drawing and first-run stalls
 
+- Batch `SimCore.surface_points()` when many short paths go into one mesh. The sampler runs batches of at least 1,024 points in parallel. On the year-400 Dawn of Peoples save, batching 199 terrain calls into one and submitting packed arrays cut the overlay rebuild from 2.0 ms to 1.4 ms. The vertex and colour arrays matched exactly.
+
 - "Too many instances using shader instance variables" means the per-instance shader buffer is full. Every node whose material has instance uniforms holds 16 of its slots, drawn or not, and `places_view.gd` makes up to four nodes for each model. `buffer_size` in `project.godot` is 131072: 8,192 such nodes. Look for the message in a capture's error log after adding model families.
 - On Windows a new custom user directory also starts Godot's shader and Vulkan caches from scratch. On the same PC and driver, after the same game's disposable export has exited, copying only its `shader_cache` and `vulkan` folders into a new, empty disposable profile cut the first title wait from about 82 to 19 seconds. This is a warm graphics run even with no saves or settings. Keep caches local. In a verbose log a shader cache miss is a request, not a completion time. The last shader named before the stall can finish long before earlier terrain variants.
 

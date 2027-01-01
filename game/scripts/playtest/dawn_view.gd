@@ -29,7 +29,9 @@ var _near: RichTextLabel
 var _news: RichTextLabel
 var _marks_on := true
 var _marks: MeshInstance3D
-var _mesh := ImmediateMesh.new()
+var _mesh := ArrayMesh.new()
+var _vertices := PackedVector3Array()
+var _colours := PackedColorArray()
 var _drawn := ""
 var _lift := 0.0035   # planet radii above the ground as it is drawn
 var _shown_ms := 0
@@ -289,41 +291,52 @@ func _draw_marks() -> void:
 		return
 	_drawn = key
 	_mesh.clear_surfaces()
-	var dirs := _on_ground(view["dirs"])
+	var dirs: PackedVector3Array = view["dirs"]
 	if dirs.is_empty():
 		return
-	_mesh.surface_begin(Mesh.PRIMITIVE_TRIANGLES)
 	var links: PackedVector3Array = view["links"]
+	# Sample the marks and all the ribbons against the same terrain snapshot.
+	var samples := dirs.duplicate()
+	var ends := PackedInt32Array()
+	ends.append(samples.size())
 	for i in links.size() / 2:
-		_ribbon(links[2 * i], links[2 * i + 1], size * 0.16)
+		var a := links[2 * i]
+		var b := links[2 * i + 1]
+		var angle := a.angle_to(b)
+		if angle >= 1e-5:
+			var steps := clampi(int(angle / 0.004) + 1, 1, 40)
+			for k in steps + 1:
+				samples.append(a.slerp(b, float(k) / steps))
+		ends.append(samples.size())
+	# The globe's drawn relief keeps the marks above hills.
+	var ground: PackedVector3Array = main.sim.surface_points(Vector3.UP, 0.0, samples, main.globe.exaggeration_now, false, _lift)
+	if ground.size() != samples.size():
+		_drawn = ""
+		return
+	for i in links.size() / 2:
+		if ends[i] < ends[i + 1]:
+			var side := links[2 * i].cross(links[2 * i + 1]).normalized() * (size * 0.16)
+			_ribbon(ground, ends[i], ends[i + 1] - ends[i] - 1, side)
 	var lives: PackedInt32Array = view["lives"]
 	var how: PackedInt32Array = view["how"]
 	for i in dirs.size():
-		_mark(dirs[i], size, COLOURS[lives[i]], how[i])
-	_mesh.surface_end()
-
-
-# The globe's drawn relief under each place: a fixed height would leave the marks inside the hills.
-func _on_ground(dirs: PackedVector3Array) -> PackedVector3Array:
-	return main.sim.surface_points(Vector3.UP, 0.0, dirs, main.globe.exaggeration_now, false, _lift)
+		_mark(ground[i], size, COLOURS[lives[i]], how[i])
+	var arrays := []
+	arrays.resize(Mesh.ARRAY_MAX)
+	arrays[Mesh.ARRAY_VERTEX] = _vertices
+	arrays[Mesh.ARRAY_COLOR] = _colours
+	_mesh.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, arrays)
+	_vertices.clear()
+	_colours.clear()
 
 
 # From the parent (faint) to the daughter (bright), over the ground between.
-func _ribbon(a: Vector3, b: Vector3, half: float) -> void:
-	var angle := a.angle_to(b)
-	if angle < 1e-5:
-		return
-	var steps := clampi(int(angle / 0.004) + 1, 1, 40)
-	var side := a.cross(b).normalized() * half
-	var way := PackedVector3Array()
-	for k in steps + 1:
-		way.append(a.slerp(b, float(k) / steps))
-	way = _on_ground(way)
+func _ribbon(ground: PackedVector3Array, start: int, steps: int, side: Vector3) -> void:
 	for k in steps:
 		var t0 := float(k) / steps
 		var t1 := float(k + 1) / steps
-		var p := way[k]
-		var q := way[k + 1]
+		var p := ground[start + k]
+		var q := ground[start + k + 1]
 		var c0 := Color(1.0, 0.96, 0.86, 0.12 + 0.55 * t0)
 		var c1 := Color(1.0, 0.96, 0.86, 0.12 + 0.55 * t1)
 		_triangle(p - side, c0, p + side, c0, q + side, c1)
@@ -355,9 +368,9 @@ func _square(at: Vector3, east: Vector3, north: Vector3, s: float, c: Color) -> 
 
 
 func _triangle(a: Vector3, ca: Color, b: Vector3, cb: Color, c: Vector3, cc: Color) -> void:
-	_mesh.surface_set_color(ca)
-	_mesh.surface_add_vertex(a)
-	_mesh.surface_set_color(cb)
-	_mesh.surface_add_vertex(b)
-	_mesh.surface_set_color(cc)
-	_mesh.surface_add_vertex(c)
+	_vertices.append(a)
+	_vertices.append(b)
+	_vertices.append(c)
+	_colours.append(ca)
+	_colours.append(cb)
+	_colours.append(cc)

@@ -250,6 +250,7 @@ Country country_of(Ctx &x, const Group &g, int cell) {
     SocietyWorld &world = x.world;
     const HexGrid &grid = world.grid();
     const State &st = x.s.dawn;
+    const double herd = g.way == Way::Herding || (g.plots.share > 0.0 && g.plots.alternative == Way::Herding) ? herd_grown(x.s, g) : 0.0;
     const auto add = [&](int c) {
         const LandYield &land = world.land(c);
         if (!land.land || !(land.area_km2 > 0.0)) return;
@@ -260,7 +261,7 @@ Country country_of(Ctx &x, const Group &g, int cell) {
         k.water = y.forage_water;
         k.wild = std::max(0.0, y.forage - y.forage_water - garden_food(land, g));
         if (g.life.rules.ecology) k.water *= river_fish(land);
-        k.herd = g.way == Way::Herding || (g.plots.share > 0.0 && g.plots.alternative == Way::Herding) ? y.herd * herd_grown(x.s, g) : 0.0;
+        k.herd = y.herd * herd;
         double own = 0.0;
         for (int i = 0; i < kCells; ++i)
             if (g.life.work.cell[i] == c) own = g.life.work.camps[i];
@@ -425,19 +426,27 @@ Year year_with(Ctx &x, const Group &g, int cell, double n, bool settled, double 
     const SeasonWeather normal;
     const double herd = living::herd_factor(world, g, cell);
     double stores = std::min(room, g.stores / std::max(g.population, 1.0)), needs = 0.0, got = 0.0, short_of = 0.0;
-    for (int i = 0; i < 2 * people::kSeasons; ++i) {
+    // The second year repeats the same weather and work. Only the stores carry over.
+    std::array<double, people::kSeasons> season_need, season_food;
+    for (int i = 0; i < people::kSeasons; ++i) {
         const int sy = (people::kHarvestSeason + 1 + i) % people::kSeasons;
-        const double need = kSeasonOf[sy] * survival_need(g, y, normal, sy);
+        season_need[i] = kSeasonOf[sy] * survival_need(g, y, normal, sy);
         double food = gathered(survival_catch(g, y, normal, sy, nullptr, herd),
                                survival_hands(g, y, normal, sy) / left * (1.0 - share) * (1.0 - w.lost) * n / std::max(g.population, 1.0)) / n;
         if (sy == people::kHarvestSeason) food += grain / n;
-        stores += food - need;
-        if (i >= people::kSeasons) {
-            needs += need;
-            got += food;
-            short_of += std::max(0.0, -stores);
+        season_food[i] = food;
+    }
+    const double capacity = share > 0.3 ? 1.5 : room;
+    for (int year = 0; year < 2; ++year) {
+        for (int i = 0; i < people::kSeasons; ++i) {
+            stores += season_food[i] - season_need[i];
+            if (year == 1) {
+                needs += season_need[i];
+                got += season_food[i];
+                short_of += std::max(0.0, -stores);
+            }
+            stores = std::clamp(stores, 0.0, capacity);
         }
-        stores = std::clamp(stores, 0.0, share > 0.3 ? 1.5 : room);
     }
     out.got = got;
     out.fed = (got - 2.0 * short_of) / needs;
