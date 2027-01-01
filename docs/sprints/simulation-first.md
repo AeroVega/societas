@@ -77,7 +77,7 @@ The direction this should go: the core says what happened and why, and nothing a
 | PR | State | What to do |
 |---|---|---|
 | 169, Dawn of Peoples | Already in this branch by ancestry; its model is off | Nothing. Do not merge it to `main` from here |
-| 168, Historical Atlas | Based on `main`; merges into this branch with conflicts only where noted in the roadmap | Retarget and merge next (step 3) |
+| 168, Historical Atlas | Based on `main`; a trial merge into this branch conflicts in one file, `game_shell.gd` | Retarget and merge next (step 3) |
 | 171, memory layout and climate solver | Left out | Its climate solver dries worlds systematically and brings grain earlier, and no faster late Chronicles was shown at a comparable workload. Keep its audit. Anything taken from it later comes one change at a time, with identical histories |
 | 136, full technology web (draft, documents) | Left alone | Ideas for step 12. Its stages must not become a ladder |
 
